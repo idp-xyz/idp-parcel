@@ -1,6 +1,11 @@
 package domain
 
-import "time"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"time"
+)
 
 // 本文件是渠道交回的面单载荷在领域侧的落点（ADR-0092）。
 //
@@ -64,10 +69,21 @@ func NewLabelDocumentDigest(value string) (LabelDocumentDigest, error) {
 	return LabelDocumentDigest{required}, err
 }
 
+// DigestLabelDocumentBody 对收到的本体算摘要。算法钉死为 SHA-256 并把算法名写进值里：摘要是「同一份件」
+// 的唯一判据，存放方与录入方各算一遍必须得到同一个串，所以算法不留给调用方选，也不能只存裸十六进制——
+// 换算法那天旧值要能认出自己是哪一种。空本体不算：没有本体就没有「收到过」可证。
+func DigestLabelDocumentBody(body []byte) (LabelDocumentDigest, error) {
+	if len(body) == 0 {
+		return LabelDocumentDigest{}, fmt.Errorf("%w: label document body", ErrBlankValue)
+	}
+	sum := sha256.Sum256(body)
+	return LabelDocumentDigest{requiredValue{value: "sha256:" + hex.EncodeToString(sum[:])}}, nil
+}
+
 // LabelDocumentLocator 说本体此刻在哪。
 //
-// 它**可缺**，缺席即「本体尚无存放处」——文件能力属技术组件而那个组件今天不存在
-// （ADR-0092 决定二）。缺席是一格如实的答复，不是失败，也不表示件没收到：那由摘要作证。
+// 它**可缺**，缺席即「本体尚无存放处」——文件能力属技术组件（ports.LabelDocumentStore），渠道只交回摘要、
+// 或本体没能落下时就没有它（ADR-0092 决定二）。缺席是一格如实的答复，不是失败，也不表示件没收到：那由摘要作证。
 type LabelDocumentLocator struct{ requiredValue }
 
 func NewLabelDocumentLocator(value string) (LabelDocumentLocator, error) {

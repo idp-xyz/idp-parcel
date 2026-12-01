@@ -149,6 +149,7 @@
 - 面单交易由操作员经办：没有渠道连接器时走手工路——照合同指名渠道依据建立、在渠道门户或邮件里办完再标成已提交、照回执录入结果。建立时的依据与录入的结果各记录入人与原件（结果必须有原件，建立可以没有）；择优建立是同一组口里的另一形，择优停在未配置就答 `CHANNEL_SELECTION_STOPPED`。
 - 经办（建立、提交、结果不确定、后续动作）与录入渠道结果是两种授予：`LABEL_TRANSACTION_OPERATION`、`LABEL_CHANNEL_RESULT_ENTRY`。交易标识由调用方给，同一标识再建即已应用。
 - 交易结果与逐包裹结果分别保存，互不覆盖。渠道结果不确定不等于失败；交易级失败不推导包裹失败，面单成功也不自动构成包裹终局。
+- 渠道交回的面单文件按件记在交易上：名目与格式按渠道叫法，粒度只有逐件、一批两格，摘要必带（`sha256:` 前缀）、定位符可缺。本体落在本产品自己的库里（`label_document_body`，按租户与摘要唯一），与记录同一笔；记录只在`已提交渠道`之后收。操作员从渠道门户下载后上传的，本体上记录入人与原件（原件必填）；连接器交来的两格为空。本体按摘要下载，响应带媒体类型，浏览器能直接打印。
 - 面单服务终局跨该包裹全部相关交易判断：实际承运商首次有效收寄即终局；否则须受控关闭已生效且未重开、全部交易已定案、没有有效或待确认的面单结果。
 - 受控关闭与重开由授权的运营角色明确形成，系统不自动形成，决定只追加。关闭只拒绝截断边界之后的新尝试，不动既有交易。当前存在有效终局时不得重开。原关闭因货主指令形成的，重开要同一货主账户新的授权证据。
 - 一次择优形成一条渠道择优决定，重跑形成新记录。只按成本比，不拷金额；候选成本币种不齐时不形成记录。
@@ -180,8 +181,8 @@
 | 运营：取消先后冲突 | `/cancellation-order-conflicts` `/cancellation-order-conflict-decisions` |
 | 运营：释放未受理册 | `/control-release-refusals` `/control-release-refusal-handlings` |
 | 运营：收寄后处置 | `/post-intake-disposition-decisions` `/post-intake-disposition-requests` `/post-intake-disposition-manual-items` `/post-intake-disposition-manual-item-results` |
-| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` |
-| 运营：只读 | `/shipment-request-views` `/acceptance-review-queue` `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` |
+| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果） |
+| 运营：只读 | `/shipment-request-views` `/acceptance-review-queue` `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` `/label-documents`（按摘要下载面单文件本体） |
 
 后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，判面单服务终局，承接收寄后处置，续办取消。
 

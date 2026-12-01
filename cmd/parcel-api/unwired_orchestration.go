@@ -2468,6 +2468,24 @@ func (unwiredLabelTransactionOperations) AppendFollowUpAction(
 	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
 }
 
+func (unwiredLabelTransactionOperations) AttachLabelDocument(
+	context.Context,
+	shipmentapp.AttachLabelDocumentCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
+// unwiredLabelDocuments 是面单文件下载口的读占位；读不回交回稳定错误而不是「不在册」，理由同 unwiredLabelTransactions。
+type unwiredLabelDocuments struct{}
+
+func (unwiredLabelDocuments) FindLabelDocument(
+	context.Context,
+	shipmentdomain.TenantID,
+	shipmentdomain.LabelDocumentDigest,
+) (shipmentports.LabelDocumentBody, bool, error) {
+	return shipmentports.LabelDocumentBody{}, false, errOrchestrationNotWired
+}
+
 type unwiredClaims struct{}
 
 func (unwiredClaims) ReceiveClaim(

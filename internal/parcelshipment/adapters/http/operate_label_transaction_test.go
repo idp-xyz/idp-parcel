@@ -19,6 +19,7 @@ type labelOperatorRecorder struct {
 	results        []application.RecordLabelChannelResultManuallyCommand
 	followUps      []application.AppendLabelFollowUpActionCommand
 	selected       []application.EstablishSelectedLabelTransactionCommand
+	attachments    []application.AttachLabelDocumentCommand
 }
 
 func (recorder *labelOperatorRecorder) EstablishManually(_ context.Context, command application.EstablishLabelTransactionManuallyCommand) (application.LabelTransactionResult, error) {
@@ -47,6 +48,54 @@ func (recorder *labelOperatorRecorder) RecordChannelResultManually(_ context.Con
 func (recorder *labelOperatorRecorder) AppendFollowUpAction(_ context.Context, command application.AppendLabelFollowUpActionCommand) (application.LabelTransactionResult, error) {
 	recorder.followUps = append(recorder.followUps, command)
 	return application.LabelTransactionResult{}, nil
+}
+
+func (recorder *labelOperatorRecorder) AttachLabelDocument(_ context.Context, command application.AttachLabelDocumentCommand) (application.LabelTransactionResult, error) {
+	recorder.attachments = append(recorder.attachments, command)
+	return application.LabelTransactionResult{}, nil
+}
+
+// Covers: 上传面单文件口按录入渠道结果这一种决定认证；本体 base64 解码后原样进命令、媒体类型缺席时按格式词推；原件必带；
+// 粒度只认两格；空本体与坏 base64 是坏报文。
+func TestLabelDocumentAttachmentDecodesTheBodyAndRequiresTheOriginal(t *testing.T) {
+	var asked []shipmenthttp.OperatorDecision
+	recorder := &labelOperatorRecorder{}
+	intake := decisionIntake(t, decisionAuthenticator{asked: &asked}, decisionTargets{})
+	now := func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }
+	endpoint := shipmenthttp.NewAttachLabelDocumentEndpoint(intake, recorder, now)
+
+	body := `{"transaction":"SYN-LT-1","role":"LABEL","format":"pdf","granularity":"PER_PARCEL","parcels":["SYN-PARCEL-1"],"observedAt":"2026-12-01T09:00:00Z","original":"USPS-PORTAL/ORDER-7","body":"JVBERi0xLjQK"}`
+	if status, _ := labelPost(t, endpoint, "token", body); status != http.StatusInternalServerError {
+		t.Fatalf("status = %d，want 零值结果答 500 UNNAMED_OUTCOME", status)
+	}
+	if len(asked) != 1 || asked[0] != shipmenthttp.OperatorDecisionLabelChannelResultEntry {
+		t.Fatalf("asked = %v", asked)
+	}
+	if len(recorder.attachments) != 1 {
+		t.Fatalf("到达编排 %d 次", len(recorder.attachments))
+	}
+	command := recorder.attachments[0]
+	if command.TransactionID.String() != "SYN-LT-1" || command.Role.String() != "LABEL" || command.Format.String() != "PDF" ||
+		command.MediaType != "application/pdf" || string(command.Body) != "%PDF-1.4\n" || len(command.CoveredParcels) != 1 ||
+		command.Entry.Original != "USPS-PORTAL/ORDER-7" || command.Entry.EnteredBy != "OPERATOR/"+decisionOperator {
+		t.Fatalf("command = %+v", command)
+	}
+
+	for name, body := range map[string]string{
+		"no original":  `{"transaction":"SYN-LT-1","role":"LABEL","format":"PDF","granularity":"PER_PARCEL","parcels":["SYN-PARCEL-1"],"observedAt":"2026-12-01T09:00:00Z","body":"JVBERi0xLjQK"}`,
+		"bad base64":   `{"transaction":"SYN-LT-1","role":"LABEL","format":"PDF","granularity":"PER_PARCEL","parcels":["SYN-PARCEL-1"],"observedAt":"2026-12-01T09:00:00Z","original":"X","body":"%%%"}`,
+		"empty body":   `{"transaction":"SYN-LT-1","role":"LABEL","format":"PDF","granularity":"PER_PARCEL","parcels":["SYN-PARCEL-1"],"observedAt":"2026-12-01T09:00:00Z","original":"X","body":""}`,
+		"granularity":  `{"transaction":"SYN-LT-1","role":"LABEL","format":"PDF","granularity":"PER_PAGE","parcels":["SYN-PARCEL-1"],"observedAt":"2026-12-01T09:00:00Z","original":"X","body":"JVBERi0xLjQK"}`,
+		"future time":  `{"transaction":"SYN-LT-1","role":"LABEL","format":"PDF","granularity":"PER_PARCEL","parcels":["SYN-PARCEL-1"],"observedAt":"2026-12-01T11:00:00Z","original":"X","body":"JVBERi0xLjQK"}`,
+		"blank format": `{"transaction":"SYN-LT-1","role":"LABEL","format":" ","granularity":"PER_PARCEL","parcels":["SYN-PARCEL-1"],"observedAt":"2026-12-01T09:00:00Z","original":"X","body":"JVBERi0xLjQK"}`,
+	} {
+		if status, code := labelPost(t, endpoint, "token", body); status != http.StatusBadRequest || code != "MALFORMED_REQUEST" {
+			t.Fatalf("%s: %d %s，want 400 MALFORMED_REQUEST", name, status, code)
+		}
+	}
+	if len(recorder.attachments) != 1 {
+		t.Fatal("坏报文到达了编排")
+	}
 }
 
 func labelPost(t *testing.T, endpoint http.Handler, token, body string) (int, string) {

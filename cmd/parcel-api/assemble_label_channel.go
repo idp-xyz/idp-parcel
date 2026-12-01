@@ -63,6 +63,8 @@ type labelChannelOrchestration struct {
 	Flow         *shipmentapp.EstablishSelectedLabelTransactionHandler
 	Transactions transactionalLabelTransactions
 	Gateway      shipmentports.LabelChannelGateway
+	// Documents 是面单文件本体的存放口；下载口读它的读半边，上传口经 Operator 走带存放的追加。
+	Documents shipmentports.LabelDocumentStore
 	// Operator 是运营六口背后的组合（dox/decisions.md「产品形态」）：手工两步（建立、录结果）各带留痕同笔，择优建立走 Flow，
 	// 其余三步走 Transactions。
 	Operator shipmenthttp.LabelTransactionOperator
@@ -215,14 +217,30 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: manual label transaction handler: %w", err)
 	}
+	// 面单文件本体的存放口与带存放的追加编排：本体与载荷记录同一笔（事务壳在 operator 上套）。下载口读的是同一只存放适配器。
+	documents, err := pspostgres.NewLabelDocumentBodies(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label document bodies: %w", err)
+	}
+	attach, err := shipmentapp.NewAttachLabelDocumentHandler(shipmentapp.AttachLabelDocumentDeps{
+		Documents: documents,
+		Steps:     handler,
+		Clock:     clock,
+	})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: attach label document handler: %w", err)
+	}
 	return labelChannelOrchestration{
 		Flow:         flow,
 		Transactions: steps,
 		Gateway:      unconfiguredLabelChannelGateway{},
+		Documents:    documents,
 		Operator: labelTransactionOperator{
-			flow:   flow,
-			steps:  steps,
-			manual: transactionalManualLabelTransactions{transactor: transactor, inner: manual},
+			flow:       flow,
+			steps:      steps,
+			manual:     transactionalManualLabelTransactions{transactor: transactor, inner: manual},
+			attach:     attach,
+			transactor: transactor,
 		},
 	}, nil
 }
@@ -233,9 +251,28 @@ type labelTransactionOperator struct {
 	flow   *shipmentapp.EstablishSelectedLabelTransactionHandler
 	steps  transactionalLabelTransactions
 	manual transactionalManualLabelTransactions
+	// attach 的事务壳就地套：本体存放与载荷记录同一笔，壳只管提交与回滚。
+	attach     *shipmentapp.AttachLabelDocumentHandler
+	transactor bentoapp.Transactor
 }
 
 var _ shipmenthttp.LabelTransactionOperator = labelTransactionOperator{}
+
+func (operator labelTransactionOperator) AttachLabelDocument(ctx context.Context, command shipmentapp.AttachLabelDocumentCommand) (shipmentapp.LabelTransactionResult, error) {
+	var result shipmentapp.LabelTransactionResult
+	err := operator.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		attached, attachErr := operator.attach.Attach(txCtx, command)
+		if attachErr != nil {
+			return attachErr
+		}
+		result = attached
+		return nil
+	})
+	if err != nil {
+		return shipmentapp.LabelTransactionResult{}, err
+	}
+	return result, nil
+}
 
 func (operator labelTransactionOperator) EstablishManually(ctx context.Context, command shipmentapp.EstablishLabelTransactionManuallyCommand) (shipmentapp.LabelTransactionResult, error) {
 	return operator.manual.EstablishManually(ctx, command)

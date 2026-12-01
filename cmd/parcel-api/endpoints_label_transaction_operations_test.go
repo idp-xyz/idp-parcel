@@ -1,5 +1,5 @@
 package main
 
 func init() {
-	registerUnwired(labelTransactionOperationsWiring{labelTransactions: unwiredLabelTransactionOperations{}})
+	registerUnwired(labelTransactionOperationsWiring{labelTransactions: unwiredLabelTransactionOperations{}, labelDocuments: unwiredLabelDocuments{}})
 }

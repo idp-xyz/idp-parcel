@@ -2173,11 +2173,8 @@ type LabelTransactionDocumentRow struct {
 	Granularity    domain.LabelDocumentGranularity
 	CoveredParcels []domain.DeclaredParcelID
 	Digest         string
-	// BodyStored 派生自定位符在不在，不是存下来的一格。
-	//
-	// **它今天恒为假，而这是真话不是默认值**：本体存放是一条未配置的出向缝（ADR-0092
-	// 决定二），文件组件尚不存在，所以每一条载荷都只有摘要没有本体。读面要在页头把这条
-	// 依据讲明白，免得读成「存过但取不回来」——那是两件事。
+	// BodyStored 派生自定位符在不在，不是存下来的一格。为真时本体在 LabelDocumentStore 里、按 Digest 取得回；
+	// 为假是「收到过、没处放」——两者是两件事，读面不把前者画成后者。
 	BodyStored bool
 	ObservedAt time.Time
 }

@@ -10,6 +10,7 @@ import (
 
 type labelTransactionOperationsWiring struct {
 	labelTransactions shipmenthttp.LabelTransactionOperator
+	labelDocuments    shipmenthttp.LabelDocumentReader
 }
 
 func init() {
@@ -21,10 +22,12 @@ func init() {
 			"/label-transactions/result-uncertainties":    {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelTransactionOperation)},
 			"/label-transactions/channel-results":         {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelChannelResultEntry)},
 			"/label-transactions/follow-up-actions":       {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelTransactionOperation)},
+			"/label-transactions/label-documents":         {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelChannelResultEntry)},
+			"/label-documents":                            {method: http.MethodGet, face: operationsReadFace(), probe: "/label-documents?digest=sha256:probe"},
 		},
 		build: func(sources endpointSources) (labelTransactionOperationsWiring, error) {
 			chain, err := buildLabelChannelOrchestration(sources.db)
-			return labelTransactionOperationsWiring{labelTransactions: chain.Operator}, err
+			return labelTransactionOperationsWiring{labelTransactions: chain.Operator, labelDocuments: chain.Documents}, err
 		},
 		mount: func(channels endpointChannels, wiring labelTransactionOperationsWiring) []httpapi.BusinessEndpoint {
 			intake := channels.operatorDecisions.shipment
@@ -39,6 +42,10 @@ func init() {
 				{Pattern: "/label-transactions/result-uncertainties", Handler: shipmenthttp.NewMarkLabelResultUncertainEndpoint(intake, wiring.labelTransactions)},
 				{Pattern: "/label-transactions/channel-results", Handler: shipmenthttp.NewRecordLabelChannelResultEndpoint(intake, wiring.labelTransactions, now)},
 				{Pattern: "/label-transactions/follow-up-actions", Handler: shipmenthttp.NewAppendLabelFollowUpActionEndpoint(intake, wiring.labelTransactions, now)},
+				// 面单文件：操作员把从渠道门户下载的件上传（与录入渠道结果同一种授予，录入人与原件记在本体上），本体与载荷记录
+				// 同一笔落；下载口挂操作者查阅读，按载荷记录上那一格摘要取本体。
+				{Pattern: "/label-transactions/label-documents", Handler: shipmenthttp.NewAttachLabelDocumentEndpoint(intake, wiring.labelTransactions, now)},
+				{Pattern: "/label-documents", Handler: shipmenthttp.NewReadLabelDocumentEndpoint(channels.labelTransactions(), wiring.labelDocuments)},
 			}
 		},
 	})

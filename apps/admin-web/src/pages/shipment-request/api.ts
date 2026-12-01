@@ -27,7 +27,7 @@
 
 import { accessRefusalOf } from '../../auth/access-refusal';
 import { withBearer } from '../../auth/bearer';
-import type { ApiResult } from '../catalogue-api';
+import { exchangeMasterDataFile, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 import { problemCodeOf, problemDetailOf } from '../problem-body';
 
@@ -565,6 +565,18 @@ export interface LabelTransactionRow {
   resultObservedAt?: string;
   priorTransactionId?: string;
   priorLinkKind?: string;
+  /** 覆盖到本件包裹的面单文件记录;bodyStored 为真的那条拿 digest 去 /label-documents 取本体。 */
+  labelDocuments: LabelDocumentRow[];
+}
+
+/** 一条面单文件记录:渠道叫它什么(role)、什么格式、覆盖一件还是一批、摘要、本体在不在、渠道交出它的时刻。 */
+export interface LabelDocumentRow {
+  role: string;
+  format: string;
+  granularity: 'PER_PARCEL' | 'PER_BATCH' | string;
+  digest: string;
+  bodyStored: boolean;
+  observedAt: string;
 }
 
 /**
@@ -1077,6 +1089,11 @@ export function listLabelTransactions(
     catalogueRequestPath('/label-transactions', conditions, after),
     { method: 'GET' },
   );
+}
+
+/** 按摘要取一份面单文件的本体(GET /label-documents?digest=…)。交回字节与文件名,或读口的 JSON 答复。 */
+export function fetchLabelDocument(digest: string) {
+  return exchangeMasterDataFile(`/label-documents?digest=${encodeURIComponent(digest)}`);
 }
 
 export function completeManualReview(
