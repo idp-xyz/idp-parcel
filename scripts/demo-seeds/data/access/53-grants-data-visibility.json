@@ -1,0 +1,41 @@
+{
+  "tenantId": "SYN-TENANT-01",
+  "grants": [
+    {
+      "grantId": "SYN-GRANT-DEX-CONFIG-VISIBILITY-CUSTOMERS-ALL-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "DATA_VISIBILITY",
+      "dataVisibility": {"kind": "CUSTOMER_ACCOUNT", "reference": "*"},
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-VISIBILITY-01"
+    },
+    {
+      "grantId": "SYN-GRANT-DEX-CONFIG-VISIBILITY-WAREHOUSES-ALL-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "DATA_VISIBILITY",
+      "dataVisibility": {"kind": "WAREHOUSE", "reference": "*"},
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-VISIBILITY-01"
+    },
+    {
+      "grantId": "SYN-GRANT-DEX-VIEWER-VISIBILITY-CUSTOMERS-ALL-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItVklFV0VSLTAxEgVsb2NhbA",
+      "capabilityFace": "DATA_VISIBILITY",
+      "dataVisibility": {"kind": "CUSTOMER_ACCOUNT", "reference": "*"},
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-VISIBILITY-02"
+    },
+    {
+      "grantId": "SYN-GRANT-DEX-VIEWER-VISIBILITY-WAREHOUSES-ALL-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItVklFV0VSLTAxEgVsb2NhbA",
+      "capabilityFace": "DATA_VISIBILITY",
+      "dataVisibility": {"kind": "WAREHOUSE", "reference": "*"},
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-VISIBILITY-02"
+    }
+  ]
+}

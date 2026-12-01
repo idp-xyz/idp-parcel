@@ -183,7 +183,7 @@ var connectionFamily = catalogFamily[ports.ConnectionDefinitionVersion]{
 var lineFamily = catalogFamily[ports.LineDefinitionVersion]{
 	operation: "list line versions",
 	table:     "network_routing.line_version",
-	selection: "line_code, version, segments, business_timezone, applicable_scope, effective_from, effective_to, basis_ref",
+	selection: "line_code, version, segments, sole_node, business_timezone, applicable_scope, effective_from, effective_to, basis_ref",
 	pages: ports.LineVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"code": "line_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"line_code", "version"},
@@ -193,15 +193,17 @@ var lineFamily = catalogFamily[ports.LineDefinitionVersion]{
 	scan: func(rows pgx.Rows) (ports.LineDefinitionVersion, error) {
 		var row ports.LineDefinitionVersion
 		var segmentsRaw []byte
+		var soleNode *string
 		var effectiveTo *time.Time
 		var basis *string
-		if err := rows.Scan(&row.Code, &row.Version, &segmentsRaw, &row.BusinessTimezone,
+		if err := rows.Scan(&row.Code, &row.Version, &segmentsRaw, &soleNode, &row.BusinessTimezone,
 			&row.ApplicableScope, &row.EffectiveFrom, &effectiveTo, &basis); err != nil {
 			return row, err
 		}
 		if err := json.Unmarshal(segmentsRaw, &row.Segments); err != nil {
 			return row, fmt.Errorf("译回段链：%w", err)
 		}
+		row.SoleNode = stringOf(soleNode)
 		row.EffectiveTo, row.HasEffectiveTo = timeOf(effectiveTo), effectiveTo != nil
 		var err error
 		row.Basis, err = basisOf(basis)

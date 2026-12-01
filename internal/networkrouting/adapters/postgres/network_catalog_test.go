@@ -331,6 +331,11 @@ func TestASoleNodeLineVersionRoundTripsAndTheCheckKeepsTheTwoFormsApart(t *testi
 	if len(snapshot.Lines) != 1 || snapshot.Lines[0].SoleNode != "node-lm" || len(snapshot.Lines[0].Segments) != 0 {
 		t.Fatalf("单节点线路读回 = %+v", snapshot.Lines)
 	}
+	// 管理台的线路表走分页列表读口，不走判断用的快照：唯一节点那一格两条路都要读得回。
+	page, err := catalog.ListLineVersions(ctx, tenant, 10, firstPage(t, ports.LineVersionCatalogue))
+	if err != nil || len(page.Rows) != 1 || page.Rows[0].SoleNode != "node-lm" || len(page.Rows[0].Segments) != 0 {
+		t.Fatalf("分页列表读回单节点线路 = %+v err=%v", page.Rows, err)
+	}
 	bases, err := catalog.LoadLineCostBases(ctx, tenant, "line-lm", 1)
 	if err != nil || len(bases) != 1 || bases[0].SegmentIndex != 0 {
 		t.Fatalf("交付段依据 = %+v err=%v", bases, err)
