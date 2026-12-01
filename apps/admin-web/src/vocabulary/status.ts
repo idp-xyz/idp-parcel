@@ -390,6 +390,8 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   OUTBOUND_CONFIRMATION_CORRECTION: muted('出库确认更正'),
   RETURN_RECORD_ON_BEHALF: muted('退货代录'),
   STOCK_IMPORT_SUBMISSION: muted('建账导入提交'),
+  LABEL_TRANSACTION_OPERATION: muted('经办面单交易'),
+  LABEL_CHANNEL_RESULT_ENTRY: muted('录入面单渠道结果'),
   EXTERNAL_FUNDS_FACT: muted('外部收付款'),
   EXTERNAL_FUNDS_FACT_ADOPTION: muted('收付款登记'),
   CLAIM_SUBMISSION: muted('索赔提交'),

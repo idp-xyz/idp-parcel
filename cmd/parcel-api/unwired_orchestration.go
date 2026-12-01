@@ -2407,6 +2407,52 @@ func (unwiredContinuedAttemptDecisions) FormReopening(
 	return shipmentapp.ContinuedAttemptDecisionResult{}, errOrchestrationNotWired
 }
 
+// unwiredLabelTransactionOperations 是面单交易写链六个运营口的占位：装配测试用它证六行都接到了处理器、且未配置 Intake
+// 拒在编排之前。
+type unwiredLabelTransactionOperations struct{}
+
+func (unwiredLabelTransactionOperations) EstablishManually(
+	context.Context,
+	shipmentapp.EstablishLabelTransactionManuallyCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelTransactionOperations) EstablishSelected(
+	context.Context,
+	shipmentapp.EstablishSelectedLabelTransactionCommand,
+) (shipmentapp.SelectedLabelTransactionResult, error) {
+	return shipmentapp.SelectedLabelTransactionResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelTransactionOperations) SubmitToChannel(
+	context.Context,
+	shipmentapp.SubmitLabelTransactionCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelTransactionOperations) MarkResultUncertain(
+	context.Context,
+	shipmentapp.MarkLabelResultUncertainCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelTransactionOperations) RecordChannelResultManually(
+	context.Context,
+	shipmentapp.RecordLabelChannelResultManuallyCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelTransactionOperations) AppendFollowUpAction(
+	context.Context,
+	shipmentapp.AppendLabelFollowUpActionCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
 type unwiredClaims struct{}
 
 func (unwiredClaims) ReceiveClaim(

@@ -1,4 +1,6 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, useAddressKeyword, type ListColumn } from '../../templates';
+import { MultiRegistrationPanel } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { CodeRef } from '../../components/CodeRef';
 import { labelFor } from '../../vocabulary/status';
@@ -7,6 +9,7 @@ import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { listLabelTransactions, type LabelTransactionRow } from './api';
+import { labelTransactionEntryProblemNote, labelTransactionEntryTargets } from './label-transaction-entry';
 import { ParcelNo } from './refs';
 
 // 页面标题取导航登记的那一份;主责上下文(parcel-shipment)只在代码里出现,屏上不说系统的话。
@@ -23,8 +26,9 @@ const info = moduleInfoById['label-transactions'];
  * 不出另一级。
  *
  * 本页无关闭/重开动作入口:受控关闭与重开是授权业务角色形成的追加式决定(请求方、实际
- * 决定方、授权依据快照缺一不可),查阅面不取得决定权;页面也不设「作废 / 退款」入口——
- * 查询、重打、渠道作废、替换和渠道退款是不同业务动作,各走其责任入口。
+ * 决定方、授权依据快照缺一不可),查阅面不取得决定权。「经办」签是面单交易写链的运营入口(dox/decisions.md
+ * 「产品形态」):没有渠道连接器的租户在这里手工指名渠道建立、标成已提交、照回执录结果、追加作废 / 退款 / 替换;
+ * 查询与重打不在其列,它们不形成新记录。
  *
  * 「还能再试」一列由每件包裹的继续尝试决定登记册(受控关闭 / 重开决定)与当前有效终局按规则现算
  * (continuedAttemptBasis 说明派生依据),不是存下来的状态;派生依据的码不上屏。
@@ -111,7 +115,25 @@ const columns: ListColumn<LabelTransactionRow>[] = [
   { id: 'business-time', header: '时间', className: 'w-[170px]', render: (row) => <span className="type-body">{formatInstant(row.establishedAt)}</span> },
 ];
 
+/** 面单交易页。「面单交易」签是查阅面;「经办」签是写链的运营入口,六口一组,选口即换草稿。 */
 export function LabelTransactionsPage() {
+  return (
+    <Tabs defaultValue="review" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+      <TabsList className="px-4 shrink-0">
+        <TabsTrigger value="review">面单交易</TabsTrigger>
+        <TabsTrigger value="entry">经办</TabsTrigger>
+      </TabsList>
+      <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <LabelTransactionsReview />
+      </TabsContent>
+      <TabsContent value="entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <MultiRegistrationPanel moduleId="label-transactions" targets={labelTransactionEntryTargets} problemNote={labelTransactionEntryProblemNote} />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function LabelTransactionsReview() {
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = { q: useSettledKeyword(keyword) };
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listLabelTransactions);
@@ -135,7 +157,7 @@ export function LabelTransactionsPage() {
         module: info,
         endpoint: 'GET /label-transactions',
         emptyTitle: '还没有面单交易',
-        emptyDescription: '面单交易由渠道对接写入;渠道接上之前这里是空的。',
+        emptyDescription: '还没有人建立过面单交易;在「经办」签手工指名渠道建立,或接上渠道连接器之后由它写入。',
         narrowed: catalogueConditionsNarrow(conditions),
       })}
     />

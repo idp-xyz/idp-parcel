@@ -335,6 +335,15 @@ const DecisionReturnRecordOnBehalf DecisionKind = "RETURN_RECORD_ON_BEHALF"
 // 带决定标识的是提交，重放身份就是导入标识。批准与驳回是另一种授予。谁持有是租户取值。
 const DecisionStockImportSubmission DecisionKind = "STOCK_IMPORT_SUBMISSION"
 
+// DecisionLabelTransactionOperation 是面单交易的经办：建立（手工指名渠道依据或按映射择优）、提交渠道、标记结果
+// 不确定、追加后续动作。它是运营企业自己对一笔面单交易的动作，与下面那种「照渠道门户或邮件录入渠道结果」分开授予
+// （dox/decisions.md「产品形态」里手工口的同一条纪律）：经办的人不因此取得替渠道作答的资格。谁持有是租户取值。
+const DecisionLabelTransactionOperation DecisionKind = "LABEL_TRANSACTION_OPERATION"
+
+// DecisionLabelChannelResultEntry 是人工录入面单渠道结果：没有渠道连接器时，操作员照渠道门户、回执或邮件把一笔
+// 面单交易的渠道结果（成功 / 部分成功 / 失败与逐件面单号）录进来，录入人与所凭原件另记留痕。谁持有是租户取值。
+const DecisionLabelChannelResultEntry DecisionKind = "LABEL_CHANNEL_RESULT_ENTRY"
+
 var decisionKinds = []DecisionKind{
 	DecisionManualReviewCompletion, DecisionActiveRejection, DecisionAuthorizedDisposition,
 	DecisionControlledClosure, DecisionControlledReopening,
@@ -399,6 +408,8 @@ var decisionKinds = []DecisionKind{
 	DecisionOutboundConfirmationCorrection,
 	DecisionReturnRecordOnBehalf,
 	DecisionStockImportSubmission,
+	DecisionLabelTransactionOperation,
+	DecisionLabelChannelResultEntry,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

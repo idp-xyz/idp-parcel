@@ -9,6 +9,7 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	pricingdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
+	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	psidentity "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/identity"
 	pspricing "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/parcelpricing"
 	pscommercial "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/partycommercial"
@@ -24,15 +25,14 @@ import (
 // 票 26 的定案触发，整条链在这一处接线。它照既有 build*Orchestration 家族只接线不加规则：候选收窄归 PC、评价归 PP、
 // 并列归 PS 比较器、七类依据的翻译归 adapters/partycommercial（票 29）。
 //
-// `main` 的 `run` 在启动时装配它（票 label-channel/34），**只为 fail-fast**：组合根里任一读适配器或 outbox 构造失败，
-// 进程带原因退出，产物构造即丢。**今天没有运营端点、也没有进程内触发面调它**（乙路无运营端点；谁在什么业务时点发起
-// 一笔面单交易的建立是产品题，触发面另票）。装配函数存在的意义是让「已装配、未触发」有一处可核：每一段的真适配器、
-// 留痕三件、事务壳与显式未配置的缝都在这里，接触发面的那张票只需要调 labelChannelOrchestration.Flow。
+// 触发面是 `/label-transactions/*` 六个运营口（endpoints_label_transaction_operations.go；dox/decisions.md「产品形态」）：
+// 没有渠道连接器的租户，操作员照合同手工指名渠道依据建立、在渠道门户下单后标成已提交、照回执录入结果；择优建立
+// 是同一组口里的另一形。特性的 build 装配本组合根，构造失败进程启动即退出。
 //
 // 渠道约束、计价输入、BUY 价卡，以及翻译器的账号使用授权选法、供应商协议选法，仍是实例半边
 // （`PAR-INT-02` / `PAR-COM-10` / `PAR-SET-03`）：生产装配交显式未配置的实现。接受时解析回指不是那一类，
-// 生产装配直接装接受决定读口（ADR-0159），没有可替换的缝。链在择优那一格仍会因约束未配置停下，不建立交易、
-// 不写决定记录；不为变绿种任何映射、价卡或约束。
+// 生产装配直接装接受决定读口（ADR-0159），没有可替换的缝。择优建立那一形在择优那一格仍会因约束未配置停下，不建立交易、
+// 不写决定记录；不为变绿种任何映射、价卡或约束。手工建立不经择优，不受这几格影响。
 
 // labelChannelSources 是组合根留给实例半边的缝。每一格为 nil 即按显式未配置装配——这不是默认值，是「租户尚未
 // 登记」这一事实在装配点上的写法。接受时解析回指不在这些缝里。
@@ -63,6 +63,9 @@ type labelChannelOrchestration struct {
 	Flow         *shipmentapp.EstablishSelectedLabelTransactionHandler
 	Transactions transactionalLabelTransactions
 	Gateway      shipmentports.LabelChannelGateway
+	// Operator 是运营六口背后的组合（dox/decisions.md「产品形态」）：手工两步（建立、录结果）各带留痕同笔，择优建立走 Flow，
+	// 其余三步走 Transactions。
+	Operator shipmenthttp.LabelTransactionOperator
 }
 
 // buildLabelChannelOrchestration 是生产装配：实例半边缝全部显式未配置，装配、成本、翻译都是真适配器，
@@ -200,11 +203,105 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 		Translator:   translator,
 		Transactions: steps,
 	})
+	entries, err := pspostgres.NewLabelTransactionManualEntries(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label transaction manual entries: %w", err)
+	}
+	manual, err := shipmentapp.NewManualLabelTransactionHandler(shipmentapp.ManualLabelTransactionDeps{
+		Steps:   handler,
+		Entries: entries,
+		Clock:   clock,
+	})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: manual label transaction handler: %w", err)
+	}
 	return labelChannelOrchestration{
 		Flow:         flow,
 		Transactions: steps,
 		Gateway:      unconfiguredLabelChannelGateway{},
+		Operator: labelTransactionOperator{
+			flow:   flow,
+			steps:  steps,
+			manual: transactionalManualLabelTransactions{transactor: transactor, inner: manual},
+		},
 	}, nil
+}
+
+// labelTransactionOperator 把三只编排合成运营六口看到的一只，实现 shipmenthttp.LabelTransactionOperator。它不加规则：
+// 哪一步进哪只编排是接线，每只编排自己的事务壳照旧。
+type labelTransactionOperator struct {
+	flow   *shipmentapp.EstablishSelectedLabelTransactionHandler
+	steps  transactionalLabelTransactions
+	manual transactionalManualLabelTransactions
+}
+
+var _ shipmenthttp.LabelTransactionOperator = labelTransactionOperator{}
+
+func (operator labelTransactionOperator) EstablishManually(ctx context.Context, command shipmentapp.EstablishLabelTransactionManuallyCommand) (shipmentapp.LabelTransactionResult, error) {
+	return operator.manual.EstablishManually(ctx, command)
+}
+
+func (operator labelTransactionOperator) EstablishSelected(ctx context.Context, command shipmentapp.EstablishSelectedLabelTransactionCommand) (shipmentapp.SelectedLabelTransactionResult, error) {
+	return operator.flow.Establish(ctx, command)
+}
+
+func (operator labelTransactionOperator) SubmitToChannel(ctx context.Context, command shipmentapp.SubmitLabelTransactionCommand) (shipmentapp.LabelTransactionResult, error) {
+	return operator.steps.SubmitToChannel(ctx, command)
+}
+
+func (operator labelTransactionOperator) MarkResultUncertain(ctx context.Context, command shipmentapp.MarkLabelResultUncertainCommand) (shipmentapp.LabelTransactionResult, error) {
+	return operator.steps.MarkResultUncertain(ctx, command)
+}
+
+func (operator labelTransactionOperator) RecordChannelResultManually(ctx context.Context, command shipmentapp.RecordLabelChannelResultManuallyCommand) (shipmentapp.LabelTransactionResult, error) {
+	return operator.manual.RecordChannelResultManually(ctx, command)
+}
+
+func (operator labelTransactionOperator) AppendFollowUpAction(ctx context.Context, command shipmentapp.AppendLabelFollowUpActionCommand) (shipmentapp.LabelTransactionResult, error) {
+	return operator.steps.AppendFollowUpAction(ctx, command)
+}
+
+// transactionalManualLabelTransactions 是手工两步的事务壳：那一步的交易写回与留痕同一笔，留痕写不下整步回滚。
+type transactionalManualLabelTransactions struct {
+	transactor bentoapp.Transactor
+	inner      *shipmentapp.ManualLabelTransactionHandler
+}
+
+func (steps transactionalManualLabelTransactions) EstablishManually(
+	ctx context.Context,
+	command shipmentapp.EstablishLabelTransactionManuallyCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return steps.within(ctx, func(txCtx context.Context) (shipmentapp.LabelTransactionResult, error) {
+		return steps.inner.EstablishManually(txCtx, command)
+	})
+}
+
+func (steps transactionalManualLabelTransactions) RecordChannelResultManually(
+	ctx context.Context,
+	command shipmentapp.RecordLabelChannelResultManuallyCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return steps.within(ctx, func(txCtx context.Context) (shipmentapp.LabelTransactionResult, error) {
+		return steps.inner.RecordChannelResultManually(txCtx, command)
+	})
+}
+
+func (steps transactionalManualLabelTransactions) within(
+	ctx context.Context,
+	step func(context.Context) (shipmentapp.LabelTransactionResult, error),
+) (shipmentapp.LabelTransactionResult, error) {
+	var result shipmentapp.LabelTransactionResult
+	err := steps.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		handled, stepErr := step(txCtx)
+		if stepErr != nil {
+			return stepErr
+		}
+		result = handled
+		return nil
+	})
+	if err != nil {
+		return shipmentapp.LabelTransactionResult{}, err
+	}
+	return result, nil
 }
 
 // transactionalChannelSelection 把择优那一段包进一笔事务：决定记录经登记册写口落库，按框架合同无事务即拒，

@@ -1,0 +1,760 @@
+package shipmenthttp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/application"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
+)
+
+// 本文件是面单交易写链的运营入口（dox/decisions.md「产品形态」：依赖外部的环节先有手工口，渠道连接器后做）。
+// 六口对应链上的六步：建立两形（操作员照合同手工指名渠道依据；按产品—渠道映射择优）、提交渠道、结果不确定、
+// 记录渠道结果（照渠道回执录入）、后续动作。适配器不判断任何业务结果，只认证、译命令、映射答复。
+//
+// 两种授予：经办（建立、提交、不确定、后续动作）与录入渠道结果分开——经办的人不因此取得替渠道作答的资格。
+// 载荷只有内容、没有身份：租户与录入人取认证结果；覆盖包裹按信封的租户核它当前已接受的委托，查不到与越权探针同答。
+// 交易标识由调用方给：它是这一笔的重放身份，同标识再建一次读回既有那一笔（编排的重放规则）。
+
+const (
+	// OperatorDecisionLabelTransactionOperation 是面单交易经办。
+	OperatorDecisionLabelTransactionOperation OperatorDecision = "LABEL_TRANSACTION_OPERATION"
+	// OperatorDecisionLabelChannelResultEntry 是人工录入面单渠道结果。
+	OperatorDecisionLabelChannelResultEntry OperatorDecision = "LABEL_CHANNEL_RESULT_ENTRY"
+)
+
+const (
+	// codeChannelSelectionStopped：择优那一段停下（约束 / 计价输入 / 价卡未配置、成本不全、依赖故障）。登记参数或救依赖，不改请求。
+	codeChannelSelectionStopped = "CHANNEL_SELECTION_STOPPED"
+	// codeChannelBasisTranslationStopped：择优落定、译成七类依据那一段停下（账号使用授权或供应商协议未配置或对不上）。
+	codeChannelBasisTranslationStopped = "CHANNEL_BASIS_TRANSLATION_STOPPED"
+)
+
+// labelBasisPayload 是手工指名的七类依据，键名与面单交易查阅读面同字（channelServicer 在读面上是服务提供方）。
+// candidate 是这组依据在渠道候选上的名字，可缺席：手工指名时没有择优，用渠道账号充当候选名。evaluation 是 BUY
+// 评价引用，手工指名时一般没有。
+type labelBasisPayload struct {
+	Candidate              string `json:"candidate"`
+	ChannelAccount         string `json:"channelAccount"`
+	AccountHolder          string `json:"accountHolder"`
+	ChannelServicer        string `json:"channelServicer"`
+	SettlementCounterparty string `json:"settlementCounterparty"`
+	Contract               string `json:"contract"`
+	Rate                   string `json:"rate"`
+	ResponsibilityBasis    string `json:"responsibilityBasis"`
+	Evaluation             string `json:"evaluation"`
+}
+
+// labelEstablishmentPayload 是手工建立的线格式。original 是所凭原件（合同、指令）的引用，可缺席。
+type labelEstablishmentPayload struct {
+	Transaction      string            `json:"transaction"`
+	Parcels          []string          `json:"parcels"`
+	Basis            labelBasisPayload `json:"basis"`
+	PriorTransaction string            `json:"priorTransaction"`
+	PriorLink        string            `json:"priorLink"`
+	Original         string            `json:"original"`
+}
+
+// labelSelectedEstablishmentPayload 是择优建立的线格式：渠道不在里面，调用方给的是按哪笔映射、在哪个商业范围择优；
+// 时点取现在。接受时解析回指取第一件覆盖包裹所属的委托。
+type labelSelectedEstablishmentPayload struct {
+	Transaction      string   `json:"transaction"`
+	Parcels          []string `json:"parcels"`
+	Scope            string   `json:"scope"`
+	Mapping          string   `json:"mapping"`
+	PriorTransaction string   `json:"priorTransaction"`
+	PriorLink        string   `json:"priorLink"`
+}
+
+// labelTransactionStepPayload 是提交渠道与结果不确定的线格式：只指名交易。
+type labelTransactionStepPayload struct {
+	Transaction string `json:"transaction"`
+}
+
+type labelParcelResultPayload struct {
+	Parcel     string `json:"parcel"`
+	Accepted   bool   `json:"accepted"`
+	Identifier string `json:"identifier"`
+	Reason     string `json:"reason"`
+}
+
+// labelChannelResultPayload 是照渠道回执录入结果的线格式。observedAt 是渠道给出结果的时刻，不得晚于现在；original
+// 必带——渠道的回执、邮件或门户截图的编号或存档引用。
+type labelChannelResultPayload struct {
+	Transaction string                     `json:"transaction"`
+	Outcome     string                     `json:"outcome"`
+	ObservedAt  string                     `json:"observedAt"`
+	Parcels     []labelParcelResultPayload `json:"parcels"`
+	Original    string                     `json:"original"`
+}
+
+// labelFollowUpPayload 是后续动作的线格式。parcels 为空即整笔范围。
+type labelFollowUpPayload struct {
+	Transaction string   `json:"transaction"`
+	Kind        string   `json:"kind"`
+	Parcels     []string `json:"parcels"`
+	Reason      string   `json:"reason"`
+	OccurredAt  string   `json:"occurredAt"`
+}
+
+// LabelTransactionIntake 把一次已认证的接入请求翻译成链上某一步的命令。
+type LabelTransactionIntake interface {
+	IntakeLabelEstablishment(ctx context.Context, request *http.Request) (application.EstablishLabelTransactionManuallyCommand, error)
+	IntakeLabelSelectedEstablishment(ctx context.Context, request *http.Request, now time.Time) (application.EstablishSelectedLabelTransactionCommand, error)
+	IntakeLabelSubmission(ctx context.Context, request *http.Request) (application.SubmitLabelTransactionCommand, error)
+	IntakeLabelResultUncertainty(ctx context.Context, request *http.Request) (application.MarkLabelResultUncertainCommand, error)
+	IntakeLabelChannelResult(ctx context.Context, request *http.Request, now time.Time) (application.RecordLabelChannelResultManuallyCommand, error)
+	IntakeLabelFollowUpAction(ctx context.Context, request *http.Request, now time.Time) (application.AppendLabelFollowUpActionCommand, error)
+}
+
+var _ LabelTransactionIntake = (*OperatorDecisionIntake)(nil)
+
+// LabelTransactionOperator 是本适配器转交的编排：手工两步进手工编排，择优建立进前置步编排，其余三步进 06 编排。
+type LabelTransactionOperator interface {
+	EstablishManually(ctx context.Context, command application.EstablishLabelTransactionManuallyCommand) (application.LabelTransactionResult, error)
+	EstablishSelected(ctx context.Context, command application.EstablishSelectedLabelTransactionCommand) (application.SelectedLabelTransactionResult, error)
+	SubmitToChannel(ctx context.Context, command application.SubmitLabelTransactionCommand) (application.LabelTransactionResult, error)
+	MarkResultUncertain(ctx context.Context, command application.MarkLabelResultUncertainCommand) (application.LabelTransactionResult, error)
+	RecordChannelResultManually(ctx context.Context, command application.RecordLabelChannelResultManuallyCommand) (application.LabelTransactionResult, error)
+	AppendFollowUpAction(ctx context.Context, command application.AppendLabelFollowUpActionCommand) (application.LabelTransactionResult, error)
+}
+
+// IntakeLabelEstablishment 译手工建立（`/label-transactions/establishments`）。
+func (intake *OperatorDecisionIntake) IntakeLabelEstablishment(ctx context.Context, request *http.Request) (application.EstablishLabelTransactionManuallyCommand, error) {
+	none := application.EstablishLabelTransactionManuallyCommand{}
+	operator, err := intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), OperatorDecisionLabelTransactionOperation)
+	if err != nil {
+		return none, err
+	}
+	var payload labelEstablishmentPayload
+	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
+		return none, err
+	}
+	original, err := optionalReferenceText("original", payload.Original)
+	if err != nil {
+		return none, err
+	}
+	basis, err := labelBasisOf(payload.Basis)
+	if err != nil {
+		return none, err
+	}
+	establishment, err := intake.labelEstablishmentOf(ctx, operator.Tenant, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
+	if err != nil {
+		return none, err
+	}
+	establishment.Basis = basis
+	return application.EstablishLabelTransactionManuallyCommand{
+		Establishment: establishment,
+		Entry:         application.ManualLabelEntry{EnteredBy: operatorEvidence(operator), Original: original},
+	}, nil
+}
+
+// IntakeLabelSelectedEstablishment 译择优建立（`/label-transactions/selected-establishments`）。
+func (intake *OperatorDecisionIntake) IntakeLabelSelectedEstablishment(ctx context.Context, request *http.Request, now time.Time) (application.EstablishSelectedLabelTransactionCommand, error) {
+	none := application.EstablishSelectedLabelTransactionCommand{}
+	operator, err := intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), OperatorDecisionLabelTransactionOperation)
+	if err != nil {
+		return none, err
+	}
+	var payload labelSelectedEstablishmentPayload
+	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
+		return none, err
+	}
+	scope, err := domain.NewCommercialScopeReference(payload.Scope)
+	if err != nil {
+		return none, fmt.Errorf("%w: scope: %v", ErrMalformedRequest, err)
+	}
+	mapping, err := domain.NewProductChannelMappingReference(payload.Mapping)
+	if err != nil {
+		return none, fmt.Errorf("%w: mapping: %v", ErrMalformedRequest, err)
+	}
+	establishment, err := intake.labelEstablishmentOf(ctx, operator.Tenant, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
+	if err != nil {
+		return none, err
+	}
+	// 接受时解析回指按第一件覆盖包裹所属的委托取：择优查询只认一件，覆盖多件时它们同属一份委托是调用方的事。
+	_, identity, err := intake.locateParcel(ctx, operator.Tenant, payload.Parcels[0])
+	if err != nil {
+		return none, err
+	}
+	return application.EstablishSelectedLabelTransactionCommand{
+		Tenant:         establishment.Tenant,
+		TransactionID:  establishment.TransactionID,
+		CoveredParcels: establishment.CoveredParcels,
+		Selection: ports.ChannelSelectionQuery{
+			Tenant:   operator.Tenant,
+			Scope:    scope,
+			Mapping:  mapping,
+			At:       now.UTC(),
+			Shipment: identity,
+			Parcel:   establishment.CoveredParcels[0],
+		},
+		PriorTransactionID: establishment.PriorTransactionID,
+		PriorLinkKind:      establishment.PriorLinkKind,
+	}, nil
+}
+
+// IntakeLabelSubmission 译提交渠道（`/label-transactions/channel-submissions`）：操作员已在渠道门户下了单，把交易标成已提交。
+func (intake *OperatorDecisionIntake) IntakeLabelSubmission(ctx context.Context, request *http.Request) (application.SubmitLabelTransactionCommand, error) {
+	tenant, transaction, err := intake.labelStepOf(ctx, request, OperatorDecisionLabelTransactionOperation)
+	if err != nil {
+		return application.SubmitLabelTransactionCommand{}, err
+	}
+	return application.SubmitLabelTransactionCommand{Tenant: tenant, TransactionID: transaction}, nil
+}
+
+// IntakeLabelResultUncertainty 译结果不确定（`/label-transactions/result-uncertainties`）。
+func (intake *OperatorDecisionIntake) IntakeLabelResultUncertainty(ctx context.Context, request *http.Request) (application.MarkLabelResultUncertainCommand, error) {
+	tenant, transaction, err := intake.labelStepOf(ctx, request, OperatorDecisionLabelTransactionOperation)
+	if err != nil {
+		return application.MarkLabelResultUncertainCommand{}, err
+	}
+	return application.MarkLabelResultUncertainCommand{Tenant: tenant, TransactionID: transaction}, nil
+}
+
+// IntakeLabelChannelResult 译照渠道回执录入的渠道结果（`/label-transactions/channel-results`）。按录入渠道结果这一种决定认证。
+func (intake *OperatorDecisionIntake) IntakeLabelChannelResult(ctx context.Context, request *http.Request, now time.Time) (application.RecordLabelChannelResultManuallyCommand, error) {
+	none := application.RecordLabelChannelResultManuallyCommand{}
+	operator, err := intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), OperatorDecisionLabelChannelResultEntry)
+	if err != nil {
+		return none, err
+	}
+	var payload labelChannelResultPayload
+	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
+		return none, err
+	}
+	transaction, err := domain.NewLabelTransactionID(payload.Transaction)
+	if err != nil {
+		return none, fmt.Errorf("%w: transaction: %v", ErrMalformedRequest, err)
+	}
+	original, err := optionalReferenceText("original", payload.Original)
+	if err != nil {
+		return none, err
+	}
+	if original == "" {
+		return none, fmt.Errorf("%w: original is required for a manually entered channel result", ErrMalformedRequest)
+	}
+	outcome, err := parseLabelResultOutcome(payload.Outcome)
+	if err != nil {
+		return none, err
+	}
+	observedAt, err := parsePastInstant("observedAt", payload.ObservedAt, now)
+	if err != nil {
+		return none, err
+	}
+	results := make([]domain.LabelTransactionParcelResultSpec, 0, len(payload.Parcels))
+	for index, row := range payload.Parcels {
+		parcel, err := domain.NewDeclaredParcelID(row.Parcel)
+		if err != nil {
+			return none, fmt.Errorf("%w: parcels[%d].parcel: %v", ErrMalformedRequest, index, err)
+		}
+		spec := domain.LabelTransactionParcelResultSpec{Parcel: parcel, Accepted: row.Accepted}
+		if strings.TrimSpace(row.Identifier) != "" {
+			if spec.Identifier, err = domain.NewChannelParcelIdentifier(row.Identifier); err != nil {
+				return none, fmt.Errorf("%w: parcels[%d].identifier: %v", ErrMalformedRequest, index, err)
+			}
+		}
+		if strings.TrimSpace(row.Reason) != "" {
+			if spec.Reason, err = domain.NewChannelResultReasonReference(row.Reason); err != nil {
+				return none, fmt.Errorf("%w: parcels[%d].reason: %v", ErrMalformedRequest, index, err)
+			}
+		}
+		results = append(results, spec)
+	}
+	return application.RecordLabelChannelResultManuallyCommand{
+		Result: application.RecordLabelChannelResultCommand{
+			Tenant:        operator.Tenant,
+			TransactionID: transaction,
+			Outcome:       outcome,
+			ParcelResults: results,
+			ObservedAt:    observedAt,
+		},
+		Entry: application.ManualLabelEntry{EnteredBy: operatorEvidence(operator), Original: original},
+	}, nil
+}
+
+// IntakeLabelFollowUpAction 译后续动作（`/label-transactions/follow-up-actions`）。
+func (intake *OperatorDecisionIntake) IntakeLabelFollowUpAction(ctx context.Context, request *http.Request, now time.Time) (application.AppendLabelFollowUpActionCommand, error) {
+	none := application.AppendLabelFollowUpActionCommand{}
+	operator, err := intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), OperatorDecisionLabelTransactionOperation)
+	if err != nil {
+		return none, err
+	}
+	var payload labelFollowUpPayload
+	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
+		return none, err
+	}
+	transaction, err := domain.NewLabelTransactionID(payload.Transaction)
+	if err != nil {
+		return none, fmt.Errorf("%w: transaction: %v", ErrMalformedRequest, err)
+	}
+	kind, err := parseFollowUpActionKind(payload.Kind)
+	if err != nil {
+		return none, err
+	}
+	reason, err := domain.NewChannelResultReasonReference(payload.Reason)
+	if err != nil {
+		return none, fmt.Errorf("%w: reason: %v", ErrMalformedRequest, err)
+	}
+	occurredAt, err := parsePastInstant("occurredAt", payload.OccurredAt, now)
+	if err != nil {
+		return none, err
+	}
+	parcels, err := declaredParcelsOf(payload.Parcels)
+	if err != nil {
+		return none, err
+	}
+	return application.AppendLabelFollowUpActionCommand{
+		Tenant:        operator.Tenant,
+		TransactionID: transaction,
+		Kind:          kind,
+		Parcels:       parcels,
+		Reason:        reason,
+		OccurredAt:    occurredAt,
+	}, nil
+}
+
+// labelStepOf 是只指名交易的两步共用的认证与解码。
+func (intake *OperatorDecisionIntake) labelStepOf(ctx context.Context, request *http.Request, decision OperatorDecision) (domain.TenantID, domain.LabelTransactionID, error) {
+	operator, err := intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), decision)
+	if err != nil {
+		return domain.TenantID{}, domain.LabelTransactionID{}, err
+	}
+	var payload labelTransactionStepPayload
+	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
+		return domain.TenantID{}, domain.LabelTransactionID{}, err
+	}
+	transaction, err := domain.NewLabelTransactionID(payload.Transaction)
+	if err != nil {
+		return domain.TenantID{}, domain.LabelTransactionID{}, fmt.Errorf("%w: transaction: %v", ErrMalformedRequest, err)
+	}
+	return operator.Tenant, transaction, nil
+}
+
+// labelEstablishmentOf 收两形建立共有的几格：交易标识、覆盖包裹（逐件按租户核它当前已接受的委托）、原交易关系。
+// 关系两格成对：给了一格没给另一格是坏报文。
+func (intake *OperatorDecisionIntake) labelEstablishmentOf(
+	ctx context.Context,
+	tenant domain.TenantID,
+	rawTransaction string,
+	rawParcels []string,
+	rawPrior, rawLink string,
+) (application.EstablishLabelTransactionCommand, error) {
+	none := application.EstablishLabelTransactionCommand{}
+	transaction, err := domain.NewLabelTransactionID(rawTransaction)
+	if err != nil {
+		return none, fmt.Errorf("%w: transaction: %v", ErrMalformedRequest, err)
+	}
+	if len(rawParcels) == 0 {
+		return none, fmt.Errorf("%w: parcels: at least one covered parcel is required", ErrMalformedRequest)
+	}
+	command := application.EstablishLabelTransactionCommand{Tenant: tenant, TransactionID: transaction}
+	hasPrior, hasLink := strings.TrimSpace(rawPrior) != "", strings.TrimSpace(rawLink) != ""
+	if hasPrior != hasLink {
+		return none, fmt.Errorf("%w: priorTransaction and priorLink come together", ErrMalformedRequest)
+	}
+	if hasPrior {
+		if command.PriorTransactionID, err = domain.NewLabelTransactionID(rawPrior); err != nil {
+			return none, fmt.Errorf("%w: priorTransaction: %v", ErrMalformedRequest, err)
+		}
+		if command.PriorLinkKind, err = parseLabelLinkKind(rawLink); err != nil {
+			return none, err
+		}
+	}
+	for index, raw := range rawParcels {
+		parcel, _, err := intake.locateParcel(ctx, tenant, raw)
+		if err != nil {
+			if errors.Is(err, ErrMalformedRequest) {
+				return none, fmt.Errorf("%w: parcels[%d]: %v", ErrMalformedRequest, index, err)
+			}
+			return none, err
+		}
+		command.CoveredParcels = append(command.CoveredParcels, parcel)
+	}
+	return command, nil
+}
+
+// labelBasisOf 把手工指名的七类依据译成择优结果同一份对象：候选名缺席时用渠道账号充当。空白格由构造门拒。
+func labelBasisOf(payload labelBasisPayload) (domain.SelectedChannelBasis, error) {
+	none := domain.SelectedChannelBasis{}
+	candidateName := strings.TrimSpace(payload.Candidate)
+	if candidateName == "" {
+		candidateName = strings.TrimSpace(payload.ChannelAccount)
+	}
+	var spec domain.SelectedChannelBasisSpec
+	var err error
+	if spec.Candidate, err = domain.NewChannelCandidateID(candidateName); err != nil {
+		return none, fmt.Errorf("%w: basis.channelAccount: %v", ErrMalformedRequest, err)
+	}
+	if spec.ChannelAccount, err = domain.NewChannelAccountReference(payload.ChannelAccount); err != nil {
+		return none, fmt.Errorf("%w: basis.channelAccount: %v", ErrMalformedRequest, err)
+	}
+	if spec.AccountHolder, err = domain.NewChannelAccountHolderReference(payload.AccountHolder); err != nil {
+		return none, fmt.Errorf("%w: basis.accountHolder: %v", ErrMalformedRequest, err)
+	}
+	if spec.ServiceProvider, err = domain.NewChannelServiceProviderReference(payload.ChannelServicer); err != nil {
+		return none, fmt.Errorf("%w: basis.channelServicer: %v", ErrMalformedRequest, err)
+	}
+	if spec.SettlementCounterparty, err = domain.NewSettlementCounterpartyReference(payload.SettlementCounterparty); err != nil {
+		return none, fmt.Errorf("%w: basis.settlementCounterparty: %v", ErrMalformedRequest, err)
+	}
+	if spec.Contract, err = domain.NewChannelContractReference(payload.Contract); err != nil {
+		return none, fmt.Errorf("%w: basis.contract: %v", ErrMalformedRequest, err)
+	}
+	if spec.Rate, err = domain.NewChannelRateReference(payload.Rate); err != nil {
+		return none, fmt.Errorf("%w: basis.rate: %v", ErrMalformedRequest, err)
+	}
+	if spec.ResponsibilityBasis, err = domain.NewResponsibilityBasisSnapshotReference(payload.ResponsibilityBasis); err != nil {
+		return none, fmt.Errorf("%w: basis.responsibilityBasis: %v", ErrMalformedRequest, err)
+	}
+	if strings.TrimSpace(payload.Evaluation) != "" {
+		if spec.Evaluation, err = domain.NewChannelCostEvaluationReference(payload.Evaluation); err != nil {
+			return none, fmt.Errorf("%w: basis.evaluation: %v", ErrMalformedRequest, err)
+		}
+	}
+	basis, err := domain.NewSelectedChannelBasis(spec)
+	if err != nil {
+		return none, fmt.Errorf("%w: basis: %v", ErrMalformedRequest, err)
+	}
+	return basis, nil
+}
+
+func declaredParcelsOf(raw []string) ([]domain.DeclaredParcelID, error) {
+	parcels := make([]domain.DeclaredParcelID, 0, len(raw))
+	for index, value := range raw {
+		parcel, err := domain.NewDeclaredParcelID(value)
+		if err != nil {
+			return nil, fmt.Errorf("%w: parcels[%d]: %v", ErrMalformedRequest, index, err)
+		}
+		parcels = append(parcels, parcel)
+	}
+	return parcels, nil
+}
+
+// optionalReferenceText 收一格可缺席的引用文字：去两端空白，长度与控制字符的门同订舱答复手工口。
+func optionalReferenceText(field, raw string) (string, error) {
+	text := strings.TrimSpace(raw)
+	if len(text) > 500 || strings.IndexFunc(text, unicode.IsControl) >= 0 {
+		return "", fmt.Errorf("%w: %s is too long or carries control characters", ErrMalformedRequest, field)
+	}
+	return text, nil
+}
+
+// parsePastInstant 解一格必带、不得晚于现在的时刻：渠道结果与后续动作都是渠道那边已经发生的事。
+func parsePastInstant(field, raw string, now time.Time) (time.Time, error) {
+	if strings.TrimSpace(raw) == "" {
+		return time.Time{}, fmt.Errorf("%w: %s is required", ErrMalformedRequest, field)
+	}
+	instant, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(raw))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %s: %v", ErrMalformedRequest, field, err)
+	}
+	if instant.After(now) {
+		return time.Time{}, fmt.Errorf("%w: %s is in the future", ErrMalformedRequest, field)
+	}
+	return instant.UTC(), nil
+}
+
+func parseLabelResultOutcome(raw string) (domain.LabelTransactionState, error) {
+	for _, state := range []domain.LabelTransactionState{domain.LabelTransactionSucceeded, domain.LabelTransactionPartiallySucceeded, domain.LabelTransactionFailed} {
+		if state.String() == raw {
+			return state, nil
+		}
+	}
+	return domain.LabelTransactionStateInvalid, fmt.Errorf("%w: outcome %q is not a channel result (SUCCEEDED, PARTIALLY_SUCCEEDED, FAILED)", ErrMalformedRequest, raw)
+}
+
+func parseFollowUpActionKind(raw string) (domain.FollowUpActionKind, error) {
+	for _, kind := range []domain.FollowUpActionKind{domain.ChannelVoidAction, domain.ChannelRefundAction, domain.ChannelReplacementAction} {
+		if kind.String() == raw {
+			return kind, nil
+		}
+	}
+	return domain.FollowUpActionKindInvalid, fmt.Errorf("%w: kind %q is not a follow-up action (CHANNEL_VOID, CHANNEL_REFUND, REPLACEMENT)", ErrMalformedRequest, raw)
+}
+
+func parseLabelLinkKind(raw string) (domain.LabelTransactionLinkKind, error) {
+	for _, kind := range []domain.LabelTransactionLinkKind{domain.LabelTransactionRetry, domain.LabelTransactionReplacement} {
+		if kind.String() == strings.TrimSpace(raw) {
+			return kind, nil
+		}
+	}
+	return domain.LabelTransactionLinkKindInvalid, fmt.Errorf("%w: priorLink %q is not a link kind (RETRY, REPLACEMENT)", ErrMalformedRequest, raw)
+}
+
+// NewEstablishLabelTransactionEndpoint 交回手工建立口（POST /label-transactions/establishments）。
+func NewEstablishLabelTransactionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator) http.Handler {
+	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
+		command, err := intake.IntakeLabelEstablishment(ctx, request)
+		if err != nil {
+			return application.LabelTransactionResult{}, err, nil
+		}
+		result, err := operator.EstablishManually(ctx, command)
+		return result, nil, err
+	})
+}
+
+// NewSubmitLabelTransactionEndpoint 交回提交渠道口（POST /label-transactions/channel-submissions）。
+func NewSubmitLabelTransactionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator) http.Handler {
+	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
+		command, err := intake.IntakeLabelSubmission(ctx, request)
+		if err != nil {
+			return application.LabelTransactionResult{}, err, nil
+		}
+		result, err := operator.SubmitToChannel(ctx, command)
+		return result, nil, err
+	})
+}
+
+// NewMarkLabelResultUncertainEndpoint 交回结果不确定口（POST /label-transactions/result-uncertainties）。
+func NewMarkLabelResultUncertainEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator) http.Handler {
+	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
+		command, err := intake.IntakeLabelResultUncertainty(ctx, request)
+		if err != nil {
+			return application.LabelTransactionResult{}, err, nil
+		}
+		result, err := operator.MarkResultUncertain(ctx, command)
+		return result, nil, err
+	})
+}
+
+// NewRecordLabelChannelResultEndpoint 交回渠道结果录入口（POST /label-transactions/channel-results）。
+func NewRecordLabelChannelResultEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator, now func() time.Time) http.Handler {
+	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
+		command, err := intake.IntakeLabelChannelResult(ctx, request, now())
+		if err != nil {
+			return application.LabelTransactionResult{}, err, nil
+		}
+		result, err := operator.RecordChannelResultManually(ctx, command)
+		return result, nil, err
+	})
+}
+
+// NewAppendLabelFollowUpActionEndpoint 交回后续动作口（POST /label-transactions/follow-up-actions）。
+func NewAppendLabelFollowUpActionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator, now func() time.Time) http.Handler {
+	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
+		command, err := intake.IntakeLabelFollowUpAction(ctx, request, now())
+		if err != nil {
+			return application.LabelTransactionResult{}, err, nil
+		}
+		result, err := operator.AppendFollowUpAction(ctx, command)
+		return result, nil, err
+	})
+}
+
+// NewEstablishSelectedLabelTransactionEndpoint 交回择优建立口（POST /label-transactions/selected-establishments）。择优或翻译
+// 停下时按段标答 503：那两格的续办是登记参数（约束、价卡、账号使用授权、供应商协议）或救依赖，不是改请求。
+func NewEstablishSelectedLabelTransactionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator, now func() time.Time) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost {
+			response.Header().Set("Allow", http.MethodPost)
+			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+			return
+		}
+		command, err := intake.IntakeLabelSelectedEstablishment(request.Context(), request, now())
+		if err != nil {
+			writeIntakeProblem(response, err)
+			return
+		}
+		result, err := operator.EstablishSelected(request.Context(), command)
+		switch {
+		case errors.Is(err, application.ErrChannelSelectionStopped):
+			writeProblem(response, http.StatusServiceUnavailable, codeChannelSelectionStopped)
+			return
+		case errors.Is(err, application.ErrChannelBasisTranslationStopped):
+			writeProblem(response, http.StatusServiceUnavailable, codeChannelBasisTranslationStopped)
+			return
+		case err != nil:
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		writeSelectedLabelTransactionOutcome(response, result)
+	})
+}
+
+// labelTransactionEndpoint 是五口共用的传输层分流（与继续尝试决定口同款）：非 POST 405；接入失败按 Intake 映射；编排没形成
+// 答案 5xx `NO_ANSWER_FORMED`。step 交回两个 error 位：第一个是接入那一段的，第二个是编排那一段的。
+func labelTransactionEndpoint(
+	step func(context.Context, *http.Request) (application.LabelTransactionResult, error, error),
+) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost {
+			response.Header().Set("Allow", http.MethodPost)
+			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+			return
+		}
+		result, intakeErr, handleErr := step(request.Context(), request)
+		if intakeErr != nil {
+			writeIntakeProblem(response, intakeErr)
+			return
+		}
+		if handleErr != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		writeLabelTransactionOutcome(response, result)
+	})
+}
+
+// labelTransactionResponse 是五口共用的封闭响应形状。`outcome` 取应用结果枚举的原名；交易在场时带它此刻的身份几格；
+// `包裹未开放`时带哪几件。
+type labelTransactionResponse struct {
+	Outcome       string                `json:"outcome"`
+	Transaction   *labelTransactionBody `json:"transaction,omitempty"`
+	ClosedParcels []string              `json:"closedParcels,omitempty"`
+}
+
+type labelTransactionBody struct {
+	TransactionID string                   `json:"transactionId"`
+	State         string                   `json:"state"`
+	Revision      int64                    `json:"revision"`
+	Parcels       []string                 `json:"parcels"`
+	ParcelResults []labelParcelResultBody  `json:"parcelResults,omitempty"`
+	FollowUps     []labelFollowUpBody      `json:"followUpActions,omitempty"`
+	Established   string                   `json:"establishedAt"`
+	Submitted     string                   `json:"submittedAt,omitempty"`
+	Observed      string                   `json:"resultObservedAt,omitempty"`
+	PriorLink     *labelPriorLinkBody      `json:"priorLink,omitempty"`
+	Basis         labelTransactionBasisRow `json:"basis"`
+}
+
+type labelTransactionBasisRow struct {
+	ChannelAccount         string `json:"channelAccount"`
+	AccountHolder          string `json:"accountHolder"`
+	ChannelServicer        string `json:"channelServicer"`
+	SettlementCounterparty string `json:"settlementCounterparty"`
+	Contract               string `json:"contract"`
+	Rate                   string `json:"rate"`
+	ResponsibilityBasis    string `json:"responsibilityBasis"`
+}
+
+type labelParcelResultBody struct {
+	Parcel     string `json:"parcel"`
+	Accepted   bool   `json:"accepted"`
+	Identifier string `json:"identifier,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
+type labelFollowUpBody struct {
+	Kind       string   `json:"kind"`
+	Parcels    []string `json:"parcels,omitempty"`
+	Reason     string   `json:"reason"`
+	OccurredAt string   `json:"occurredAt"`
+}
+
+type labelPriorLinkBody struct {
+	Transaction string `json:"transaction"`
+	Kind        string `json:"kind"`
+}
+
+// selectedLabelTransactionResponse 是择优建立口的响应：前置步停在哪一格、选中的候选、建立一步的答复。
+type selectedLabelTransactionResponse struct {
+	Outcome       string                    `json:"outcome"`
+	Selected      string                    `json:"selectedCandidate,omitempty"`
+	Establishment *labelTransactionResponse `json:"establishment,omitempty"`
+}
+
+func labelTransactionResponseOf(result application.LabelTransactionResult) (labelTransactionResponse, bool) {
+	outcome := result.Outcome().String()
+	if outcome == "" {
+		return labelTransactionResponse{}, false
+	}
+	body := labelTransactionResponse{Outcome: outcome}
+	if transaction, present := result.Transaction(); present {
+		body.Transaction = labelTransactionBodyOf(transaction)
+	}
+	for _, parcel := range result.ClosedParcels() {
+		body.ClosedParcels = append(body.ClosedParcels, parcel.String())
+	}
+	return body, true
+}
+
+func labelTransactionBodyOf(transaction domain.LabelTransaction) *labelTransactionBody {
+	body := &labelTransactionBody{
+		TransactionID: transaction.ID().String(),
+		State:         transaction.State().String(),
+		Revision:      transaction.Revision(),
+		Parcels:       []string{},
+		Established:   transaction.EstablishedAt().UTC().Format(time.RFC3339Nano),
+		Basis: labelTransactionBasisRow{
+			ChannelAccount:         transaction.ChannelAccount().String(),
+			AccountHolder:          transaction.AccountHolder().String(),
+			ChannelServicer:        transaction.ServiceProvider().String(),
+			SettlementCounterparty: transaction.SettlementCounterparty().String(),
+			Contract:               transaction.Contract().String(),
+			Rate:                   transaction.Rate().String(),
+			ResponsibilityBasis:    transaction.ResponsibilityBasis().String(),
+		},
+	}
+	for _, parcel := range transaction.CoveredParcels() {
+		body.Parcels = append(body.Parcels, parcel.String())
+	}
+	for _, result := range transaction.ParcelResults() {
+		body.ParcelResults = append(body.ParcelResults, labelParcelResultBody{
+			Parcel: result.Parcel().String(), Accepted: result.Accepted(),
+			Identifier: result.Identifier().String(), Reason: result.Reason().String(),
+		})
+	}
+	for _, action := range transaction.FollowUpActions() {
+		row := labelFollowUpBody{Kind: action.Kind().String(), Reason: action.Reason().String(), OccurredAt: action.OccurredAt().UTC().Format(time.RFC3339Nano)}
+		for _, parcel := range action.Parcels() {
+			row.Parcels = append(row.Parcels, parcel.String())
+		}
+		body.FollowUps = append(body.FollowUps, row)
+	}
+	if !transaction.SubmittedAt().IsZero() {
+		body.Submitted = transaction.SubmittedAt().UTC().Format(time.RFC3339Nano)
+	}
+	if !transaction.ResultObservedAt().IsZero() {
+		body.Observed = transaction.ResultObservedAt().UTC().Format(time.RFC3339Nano)
+	}
+	if link, present := transaction.PriorLink(); present {
+		body.PriorLink = &labelPriorLinkBody{Transaction: link.PriorTransactionID().String(), Kind: link.Kind().String()}
+	}
+	return body
+}
+
+func writeLabelTransactionOutcome(response http.ResponseWriter, result application.LabelTransactionResult) {
+	body, named := labelTransactionResponseOf(result)
+	if !named {
+		writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
+		return
+	}
+	status := http.StatusOK
+	if result.Outcome() == application.LabelTransactionApplied {
+		status = http.StatusCreated
+	}
+	writeJSON(response, status, body)
+}
+
+func writeSelectedLabelTransactionOutcome(response http.ResponseWriter, result application.SelectedLabelTransactionResult) {
+	outcome := result.Outcome().String()
+	if outcome == "" {
+		writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
+		return
+	}
+	body := selectedLabelTransactionResponse{Outcome: outcome}
+	if selected, present := result.Selected(); present {
+		body.Selected = selected.Candidate().String()
+	}
+	status := http.StatusOK
+	if establishment, present := result.Establishment(); present {
+		inner, named := labelTransactionResponseOf(establishment)
+		if !named {
+			writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
+			return
+		}
+		body.Establishment = &inner
+		if establishment.Outcome() == application.LabelTransactionApplied {
+			status = http.StatusCreated
+		}
+	}
+	writeJSON(response, status, body)
+}
