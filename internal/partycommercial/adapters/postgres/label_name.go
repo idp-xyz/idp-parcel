@@ -42,24 +42,21 @@ func (catalogue *OperationsCatalogue) ListScopeNames(ctx context.Context, tenant
 	return names, rows.Err()
 }
 
+// 两个写口与本包其余写口同一条纪律：只在调用方的事务里跑，无事务被 RequireExecutor 拒——插入与「撞上同键时读回已有叫法」
+// 要看同一份快照，事务边界由组合根给。
 func (catalogue *OperationsCatalogue) SaveScopeName(ctx context.Context, tenant domain.TenantID, scope, name string) (ports.LabelSaveOutcome, error) {
-	var outcome ports.LabelSaveOutcome
-	err := catalogue.db.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
-		executor, err := catalogue.db.RequireExecutor(txCtx)
-		if err != nil {
-			return err
-		}
-		saved, err := insertLabel(txCtx, executor,
-			`INSERT INTO party_commercial.commercial_scope_name (tenant_id, scope_ref, name)
-			 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-			`SELECT name FROM party_commercial.commercial_scope_name WHERE tenant_id = $1 AND scope_ref = $2`,
-			[]any{tenant.String(), scope, name},
-			[]any{tenant.String(), scope},
-			name,
-		)
-		outcome = saved
-		return err
-	})
+	executor, err := catalogue.db.RequireExecutor(ctx)
+	if err != nil {
+		return "", fmt.Errorf("save scope name: %w", err)
+	}
+	outcome, err := insertLabel(ctx, executor,
+		`INSERT INTO party_commercial.commercial_scope_name (tenant_id, scope_ref, name)
+		 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		`SELECT name FROM party_commercial.commercial_scope_name WHERE tenant_id = $1 AND scope_ref = $2`,
+		[]any{tenant.String(), scope, name},
+		[]any{tenant.String(), scope},
+		name,
+	)
 	if err != nil {
 		return "", fmt.Errorf("save scope name: %w", err)
 	}
@@ -71,38 +68,32 @@ func (catalogue *OperationsCatalogue) SaveDisplayName(
 	tenant domain.TenantID,
 	objectID, version, name string,
 ) (ports.LabelSaveOutcome, error) {
-	var outcome ports.LabelSaveOutcome
-	err := catalogue.db.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
-		executor, err := catalogue.db.RequireExecutor(txCtx)
-		if err != nil {
-			return err
-		}
-		var kind int16
-		err = executor.QueryRow(txCtx,
-			`SELECT object_kind FROM party_commercial.commercial_version
-			  WHERE tenant_id = $1 AND object_id = $2 AND version_label = $3 AND object_kind = $4`,
-			tenant.String(), objectID, version, uint8(domain.ServiceProductObject),
-		).Scan(&kind)
-		if errors.Is(err, pgx.ErrNoRows) {
-			outcome = ports.LabelNotFound
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		saved, err := insertLabel(txCtx, executor,
-			`INSERT INTO party_commercial.service_product_display_name
-			    (tenant_id, object_kind, object_id, version_label, name)
-			 VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-			`SELECT name FROM party_commercial.service_product_display_name
-			  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
-			[]any{tenant.String(), kind, objectID, version, name},
-			[]any{tenant.String(), kind, objectID, version},
-			name,
-		)
-		outcome = saved
-		return err
-	})
+	executor, err := catalogue.db.RequireExecutor(ctx)
+	if err != nil {
+		return "", fmt.Errorf("save display name: %w", err)
+	}
+	var kind int16
+	err = executor.QueryRow(ctx,
+		`SELECT object_kind FROM party_commercial.commercial_version
+		  WHERE tenant_id = $1 AND object_id = $2 AND version_label = $3 AND object_kind = $4`,
+		tenant.String(), objectID, version, uint8(domain.ServiceProductObject),
+	).Scan(&kind)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.LabelNotFound, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("save display name: %w", err)
+	}
+	outcome, err := insertLabel(ctx, executor,
+		`INSERT INTO party_commercial.service_product_display_name
+		    (tenant_id, object_kind, object_id, version_label, name)
+		 VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+		`SELECT name FROM party_commercial.service_product_display_name
+		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
+		[]any{tenant.String(), kind, objectID, version, name},
+		[]any{tenant.String(), kind, objectID, version},
+		name,
+	)
 	if err != nil {
 		return "", fmt.Errorf("save display name: %w", err)
 	}

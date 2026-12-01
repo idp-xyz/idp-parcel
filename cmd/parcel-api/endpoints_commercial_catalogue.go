@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"net/http"
+
+	bentoapp "go.idp.xyz/idp-bento-go/application"
 
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	commercialapp "go.idp.xyz/idp-parcel/internal/partycommercial/application"
+	commercialdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	commercialports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
@@ -23,7 +28,29 @@ type commercialCatalogueWiring struct {
 	businessPartyProfiles      commercialhttp.BusinessPartyProfileHistoryReader
 	referenceEnablements       commercialhttp.ReferenceEnablementReader
 	signingEvidences           commercialhttp.SigningEvidenceReader
-	labelNames                 commercialhttp.LabelNameStore
+	scopeNames                 commercialhttp.LabelNameReader
+	// labelNameRegistration 是两个名册登记口的写面，与同文件的查阅行共一只目录适配器；事务壳在 build 里套上。
+	labelNameRegistration commercialhttp.LabelNameRegistrar
+}
+
+// transactionalLabelNames 是名册两个登记口的事务壳：一笔登记一笔事务，插入与撞键读回看同一份快照。
+type transactionalLabelNames struct {
+	transactor bentoapp.Transactor
+	inner      commercialhttp.LabelNameRegistrar
+}
+
+var _ commercialhttp.LabelNameRegistrar = transactionalLabelNames{}
+
+func (names transactionalLabelNames) SaveScopeName(ctx context.Context, tenant commercialdomain.TenantID, scope, name string) (commercialports.LabelSaveOutcome, error) {
+	return commercialInTransaction(ctx, names.transactor, func(txCtx context.Context) (commercialports.LabelSaveOutcome, error) {
+		return names.inner.SaveScopeName(txCtx, tenant, scope, name)
+	})
+}
+
+func (names transactionalLabelNames) SaveDisplayName(ctx context.Context, tenant commercialdomain.TenantID, objectID, version, name string) (commercialports.LabelSaveOutcome, error) {
+	return commercialInTransaction(ctx, names.transactor, func(txCtx context.Context) (commercialports.LabelSaveOutcome, error) {
+		return names.inner.SaveDisplayName(txCtx, tenant, objectID, version, name)
+	})
 }
 
 func init() {
@@ -123,16 +150,18 @@ func init() {
 				businessPartyProfiles:      businessPartyProfiles,
 				referenceEnablements:       commercialapp.NewQueryReferenceEnablementsHandler(referenceEnablements, systemClock{}),
 				signingEvidences:           commercialapp.NewQuerySigningEvidenceHandler(signingEvidenceStore),
-				labelNames:                 commercialCatalog,
+				scopeNames:                 commercialCatalog,
+				labelNameRegistration:      transactionalLabelNames{transactor: sources.db.Transactor(), inner: commercialCatalog},
 			}, nil
 		},
 		mount: func(channels endpointChannels, wiring commercialCatalogueWiring) []httpapi.BusinessEndpoint {
 			commercialCatalogueIntake := channels.commercialCatalogue()
 			return []httpapi.BusinessEndpoint{
 				{Pattern: "/commercial-service-products", Handler: commercialhttp.NewQueryServiceProductsEndpoint(commercialCatalogueIntake, wiring.serviceProducts)},
-				{Pattern: "/commercial-scope-names", Handler: commercialhttp.NewQueryScopeNamesEndpoint(commercialCatalogueIntake, wiring.labelNames)},
-				{Pattern: "/commercial-scope-name-registrations", Handler: commercialhttp.NewRegisterScopeNameEndpoint(commercialCatalogueIntake, wiring.labelNames)},
-				{Pattern: "/commercial-service-product-display-name-registrations", Handler: commercialhttp.NewRegisterDisplayNameEndpoint(commercialCatalogueIntake, wiring.labelNames)},
+				{Pattern: "/commercial-scope-names", Handler: commercialhttp.NewQueryScopeNamesEndpoint(commercialCatalogueIntake, wiring.scopeNames)},
+				// 名册两个登记口是登记册配置写（上面登记处那两行的 face），挂操作者渠道的登记册 Intake，不挂查阅行的 Intake。
+				{Pattern: "/commercial-scope-name-registrations", Handler: commercialhttp.NewRegisterScopeNameEndpoint(channels.operatorRegistries.commercial, wiring.labelNameRegistration)},
+				{Pattern: "/commercial-service-product-display-name-registrations", Handler: commercialhttp.NewRegisterDisplayNameEndpoint(channels.operatorRegistries.commercial, wiring.labelNameRegistration)},
 				{Pattern: "/commercial-policies", Handler: commercialhttp.NewQueryCommercialPoliciesEndpoint(commercialCatalogueIntake, wiring.commercialPolicies)},
 				{Pattern: "/commercial-customer-contracts", Handler: commercialhttp.NewQueryCustomerContractsEndpoint(commercialCatalogueIntake, wiring.commercialRelations)},
 				{Pattern: "/commercial-supplier-agreements", Handler: commercialhttp.NewQuerySupplierAgreementsEndpoint(commercialCatalogueIntake, wiring.commercialRelations)},

@@ -15,5 +15,7 @@ func init() {
 		businessPartyProfiles:      unwiredBusinessPartyProfileRevisions{},
 		referenceEnablements:       unwiredReferenceEnablements{},
 		signingEvidences:           unwiredSigningEvidenceRead{},
+		scopeNames:                 unwiredLabelNames{},
+		labelNameRegistration:      unwiredLabelNames{},
 	})
 }

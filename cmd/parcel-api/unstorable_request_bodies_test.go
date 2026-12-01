@@ -128,6 +128,9 @@ func (register everyOperatorGrant) FindOperator(_ context.Context, subject acces
 			return accessidentity.OperatorStanding{}, false, err
 		}
 	}
+	if err := record(allWarehousesVisibility("SYN-TENANT-01", "SYN-GRANT-WAREHOUSES", subject, interval)); err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
 	standing, err := accessidentity.NewOperatorStanding(binding, grants)
 	return standing, err == nil, err
 }

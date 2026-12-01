@@ -37,8 +37,18 @@ func (warehouseOperatorVerifier) VerifyOperatorCredential(_ context.Context, cre
 	return accessidentity.OperatorSubject{}, accessidentity.ErrCredentialRejected
 }
 
-// twoTenantOperators 是操作者册的替身：SYN-OPERATOR-01 绑 SYN-TENANT-01，SYN-OPERATOR-02 绑 SYN-TENANT-02，各持登记册配置写与
-// 主数据与运营查阅读的授予。
+// allWarehousesVisibility 是「本租户全部仓」的数据可见范围授予（ADR-0385 决定二：没授不是全部，所以替身要显式持有它，
+// 仓册的查阅口才走得到读口）。它不是端点门，加在任何替身上都不改各口认授予那一格。
+func allWarehousesVisibility(tenant, grantID string, subject accessidentity.OperatorSubject, interval accessidentity.EffectiveInterval) (accessidentity.OperatorGrant, error) {
+	visibility, err := accessidentity.NewDataVisibility(accessidentity.DataVisibilityWarehouse, accessidentity.DataVisibilityAll)
+	if err != nil {
+		return accessidentity.OperatorGrant{}, err
+	}
+	return accessidentity.NewDataVisibilityGrant(tenant, grantID, subject, visibility, interval, "SYN-BASIS-GRANT")
+}
+
+// twoTenantOperators 是操作者册的替身：SYN-OPERATOR-01 绑 SYN-TENANT-01，SYN-OPERATOR-02 绑 SYN-TENANT-02，各持登记册配置写、
+// 主数据与运营查阅读与全部仓可见的授予。
 type twoTenantOperators struct{}
 
 func (twoTenantOperators) FindOperator(_ context.Context, subject accessidentity.OperatorSubject) (accessidentity.OperatorStanding, bool, error) {
@@ -67,6 +77,15 @@ func (twoTenantOperators) FindOperator(_ context.Context, subject accessidentity
 		}
 		grants = append(grants, recorded)
 	}
+	visibility, err := allWarehousesVisibility(tenant, "SYN-GRANT-WAREHOUSES", subject, interval)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	recorded, err := accessidentity.NewRecordedGrant(visibility, nil)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	grants = append(grants, recorded)
 	standing, err := accessidentity.NewOperatorStanding(binding, grants)
 	return standing, err == nil, err
 }

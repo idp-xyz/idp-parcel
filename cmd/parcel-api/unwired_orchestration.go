@@ -1782,6 +1782,21 @@ func (unwiredPublicationDraftRead) ListOpenDrafts(
 	return cataloguepage.Result[commercialports.OpenPublicationDraft]{}, errOrchestrationNotWired
 }
 
+// unwiredLabelNames 是范围叫法与服务产品名称两册读写口的占位。
+type unwiredLabelNames struct{}
+
+func (unwiredLabelNames) ListScopeNames(context.Context, commercialdomain.TenantID) ([]commercialports.CommercialScopeName, error) {
+	return nil, errOrchestrationNotWired
+}
+
+func (unwiredLabelNames) SaveScopeName(context.Context, commercialdomain.TenantID, string, string) (commercialports.LabelSaveOutcome, error) {
+	return "", errOrchestrationNotWired
+}
+
+func (unwiredLabelNames) SaveDisplayName(context.Context, commercialdomain.TenantID, string, string, string) (commercialports.LabelSaveOutcome, error) {
+	return "", errOrchestrationNotWired
+}
+
 type unwiredCommercialCatalogue struct{}
 
 func (unwiredCommercialCatalogue) ListServiceProducts(

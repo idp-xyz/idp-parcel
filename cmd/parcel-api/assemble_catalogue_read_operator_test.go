@@ -41,7 +41,15 @@ func (operationsReaderRegister) FindOperator(_ context.Context, subject accessid
 	if err != nil {
 		return accessidentity.OperatorStanding{}, false, err
 	}
-	standing, err := accessidentity.NewOperatorStanding(binding, []accessidentity.RecordedGrant{recorded})
+	visibility, err := allWarehousesVisibility("SYN-TENANT-01", "SYN-GRANT-WAREHOUSES", subject, interval)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	visible, err := accessidentity.NewRecordedGrant(visibility, nil)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	standing, err := accessidentity.NewOperatorStanding(binding, []accessidentity.RecordedGrant{recorded, visible})
 	return standing, err == nil, err
 }
 
