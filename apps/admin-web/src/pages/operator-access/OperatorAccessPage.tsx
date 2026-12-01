@@ -16,7 +16,7 @@ import type { ApiResult } from '../catalogue-api';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment';
 import { useOperatorAccessGrant } from '../use-operator-grants';
 import { RegisterView } from '../party/RegisterView';
@@ -749,7 +749,7 @@ export function OperatorAccessPage() {
         ) : undefined
       }
       search={{ value: search, onChange: setSearch, placeholder: '搜姓名、主体标识、登记依据' }}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       columns={columns}
       rows={operators}
       rowKey={keyOf}

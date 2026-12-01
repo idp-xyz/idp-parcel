@@ -306,6 +306,18 @@ type requestSummaryBody struct {
 	SubmissionVersionID   string `json:"submissionVersionId"`
 	DeclaredParcelCount   int    `json:"declaredParcelCount"`
 	SubmittedAt           string `json:"submittedAt"`
+	// Completion 是已接受委托按包裹结果派生的完成度；委托不是已接受时整键缺席。
+	Completion *completionBody `json:"completion,omitempty"`
+}
+
+// completionBody 的 state 是委托完成度的封闭三值（NONE / PARTIAL / COMPLETE）。finalized 是已有结果的件数，取消也算；
+// cancelled 与 delivered 是其中取消的与有效交付的件数，total 是成员件数。
+type completionBody struct {
+	State     string `json:"state"`
+	Finalized int    `json:"finalized"`
+	Cancelled int    `json:"cancelled"`
+	Delivered int    `json:"delivered"`
+	Total     int    `json:"total"`
 }
 
 type requestDetailBody struct {
@@ -327,6 +339,33 @@ type requestDetailBody struct {
 	// FinancialControl 是受理判断记下的接受前财务控制结论（ADR-0379 决定三），形状与复核详情的 recordedJudgments.financialControl
 	// 同一份（financialControlBodyOf）；没判过即整键缺席。不带金额：估价与占用由页面另向结算的读口取。
 	FinancialControl *financialControlBody `json:"financialControl,omitempty"`
+	// Origin 与 Destination 是当前提交版本申报的寄件、收件地址要素。没申报即整键缺席。
+	Origin      *addressPlaceBody `json:"origin,omitempty"`
+	Destination *addressPlaceBody `json:"destination,omitempty"`
+	// RequestedServiceProduct 是客户在当前提交版本上声明的服务产品，原样；没声明即整键缺席。
+	RequestedServiceProduct string `json:"requestedServiceProduct,omitempty"`
+	// OnBehalf 是这份委托上的运单代录留痕（dox/decisions.md「运单代录」），按记下的先后；没有代录过即整键缺席。
+	OnBehalf []onBehalfBody `json:"onBehalf,omitempty"`
+}
+
+// onBehalfBody 是一次代录：kind 是 SUBMISSION、WITHDRAWAL 或 PARCEL_CANCELLATION，只有取消指名包裹；recordedBy 是代录的
+// 操作者（发行方#sub），original 是所凭的客户指令原件。
+type onBehalfBody struct {
+	Kind       string `json:"kind"`
+	ParcelID   string `json:"parcelId,omitempty"`
+	RecordedBy string `json:"recordedBy"`
+	Original   string `json:"original"`
+	RecordedAt string `json:"recordedAt"`
+}
+
+type addressPlaceBody struct {
+	PostalCode   string `json:"postalCode,omitempty"`
+	CountryCode  string `json:"countryCode,omitempty"`
+	Region       string `json:"region,omitempty"`
+	City         string `json:"city,omitempty"`
+	AddressLine  string `json:"addressLine,omitempty"`
+	ContactName  string `json:"contactName,omitempty"`
+	ContactPhone string `json:"contactPhone,omitempty"`
 }
 
 type declaredParcelBody struct {
@@ -339,6 +378,8 @@ type declaredParcelBody struct {
 	PlatformBoxLabel     string            `json:"platformBoxLabel,omitempty"`
 	TrackingNumbers      []string          `json:"trackingNumbers,omitempty"`
 	Packing              []packingViewBody `json:"packing,omitempty"`
+	// CancelledAt 只在这一件此刻算已取消时在场（有有效取消、没有当前终局），是取消决定的时刻。
+	CancelledAt string `json:"cancelledAt,omitempty"`
 }
 
 type parcelDimensionsBody struct {
@@ -399,7 +440,31 @@ func summaryBodyOf(record ports.ShipmentRequestSummaryRecord) requestSummaryBody
 	if absence, absent := record.DocumentNumbering.Absence(); absent {
 		body.DocumentNumberAbsence = absence.String()
 	}
+	if record.HasCompletion {
+		body.Completion = &completionBody{
+			State:     record.Completion.State().String(),
+			Finalized: record.Completion.Finalized(),
+			Cancelled: record.Completion.Cancelled(),
+			Delivered: record.DeliveredParcels,
+			Total:     record.Completion.Total(),
+		}
+	}
 	return body
+}
+
+func addressPlaceBodyOf(place ports.AddressPlaceViewRecord) *addressPlaceBody {
+	if place.Empty() {
+		return nil
+	}
+	return &addressPlaceBody{
+		PostalCode:   place.PostalCode,
+		CountryCode:  place.CountryCode,
+		Region:       place.Region,
+		City:         place.City,
+		AddressLine:  place.AddressLine,
+		ContactName:  place.ContactName,
+		ContactPhone: place.ContactPhone,
+	}
 }
 
 func detailBodyOf(record ports.ShipmentRequestDetailRecord) requestDetailBody {
@@ -411,6 +476,10 @@ func detailBodyOf(record ports.ShipmentRequestDetailRecord) requestDetailBody {
 		DeclaredParcels:    make([]declaredParcelBody, 0, len(record.DeclaredParcels)),
 		PriorVersionCount:  record.PriorVersionCount,
 		AcceptanceTask:     acceptanceTaskBody{State: record.Task.State.String()},
+		Origin:             addressPlaceBodyOf(record.Origin),
+		Destination:        addressPlaceBodyOf(record.Destination),
+
+		RequestedServiceProduct: record.RequestedServiceProduct,
 	}
 	for _, gap := range record.Task.SupplementGaps {
 		body.AcceptanceTask.SupplementGaps = append(body.AcceptanceTask.SupplementGaps,
@@ -427,6 +496,9 @@ func detailBodyOf(record ports.ShipmentRequestDetailRecord) requestDetailBody {
 			TrackingNumbers:      parcel.TrackingNumbers,
 			Packing:              packing[parcel.Parcel],
 		}
+		if parcel.Cancelled {
+			parcelBody.CancelledAt = parcel.CancelledAt.UTC().Format(time.RFC3339Nano)
+		}
 		if parcel.HasDimensions {
 			parcelBody.Dimensions = &parcelDimensionsBody{
 				Length: parcel.Length,
@@ -436,6 +508,15 @@ func detailBodyOf(record ports.ShipmentRequestDetailRecord) requestDetailBody {
 			}
 		}
 		body.DeclaredParcels = append(body.DeclaredParcels, parcelBody)
+	}
+	for _, onBehalf := range record.OnBehalf {
+		body.OnBehalf = append(body.OnBehalf, onBehalfBody{
+			Kind:       onBehalf.Kind.String(),
+			ParcelID:   onBehalf.Parcel,
+			RecordedBy: onBehalf.RecordedBy,
+			Original:   onBehalf.Original,
+			RecordedAt: onBehalf.RecordedAt.UTC().Format(time.RFC3339Nano),
+		})
 	}
 	body.Goods = goodsViewBodyOf(record.Goods)
 	// 提交时没报、也没修订过的委托不带这一格：那是绝大多数委托，交一个「出自提交」却没有 goods 只是噪声。

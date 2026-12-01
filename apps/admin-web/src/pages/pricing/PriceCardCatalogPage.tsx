@@ -10,7 +10,6 @@ import { useAddressKeyword } from '../../templates/use-address-keyword';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState } from '../catalogue-view';
 import { InstantRange } from '../party/detail-primitives';
-import { CursorPager } from '../shipment-request/cursor-pager';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { PriceCardEditorPanel, type PriceCardRevision } from './card-editor/PriceCardEditorPanel';
@@ -147,7 +146,7 @@ function PriceCardCatalogTable({
       search={{ value: search, onChange: setSearch, placeholder: '搜价卡编号或适用范围…' }}
       statusChips={statusChips}
       extraFilters={scopeNote ? <span className="shrink-0 type-caption text-idpxyz-textMuted">{scopeNote}</span> : undefined}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       primaryAction={
         mayWrite ? (
           <Button variant="default" className={primaryActionClass} onClick={onCreate}>

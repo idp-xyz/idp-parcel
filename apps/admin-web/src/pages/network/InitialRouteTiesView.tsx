@@ -13,7 +13,6 @@ import { useShipmentNumbers } from '../shipment-request/use-shipment-numbers';
 import type { StatusTone } from '../../vocabulary/status';
 import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 import { PageOnlySearch } from '../visibility/page-only';
-import { CursorPager } from '../shipment-request/cursor-pager';
 import { matchesSearch } from '../party/list-order';
 import { RecordDetailPanel, RouteWorkbench, techRows, type RowStatus } from './route-workbench';
 import {
@@ -108,7 +107,7 @@ export function InitialRouteTiesView({ header }: { header: RoutePlansHeader }) {
         <TieDetail key={tieKey(row)} row={row} names={names} numberOf={numberOf} onClose={close} onLanded={list.refresh} />
       )}
       onRefresh={list.refresh}
-      toolbarRight={list.pagination ? <CursorPager pagination={list.pagination} /> : undefined}
+      pagination={list.pagination}
       viewState={catalogueViewState(list.answer, ties.length, list.refresh, {
         module: info,
         endpoint: 'GET /route-initial-route-ties',

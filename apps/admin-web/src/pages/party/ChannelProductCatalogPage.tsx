@@ -3,7 +3,7 @@ import { partyAnswersDomain } from './party-writes';
 import { useAnswer } from '../../query/answers';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
@@ -152,7 +152,7 @@ function ProductChannelMappingWorkbench({ mayWrite, onOpenRegister }: { mayWrite
         ) : undefined
       }
       search={{ value: search, onChange: setSearch, placeholder: '搜索服务产品或渠道' }}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       columns={workbenchColumns}
       rows={mappings}
       rowKey={(row) => row.mappingId}

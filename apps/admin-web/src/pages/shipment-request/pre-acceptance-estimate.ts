@@ -154,8 +154,10 @@ function sectionTechnicalRows(estimate: PreAcceptanceEstimateRecord): TechnicalR
     { label: '提交版本', value: estimate.submissionVersion },
     { label: '估价形态', value: estimate.form },
     { label: '计价范围', value: estimate.pricingScope },
-    { label: '价卡内容指纹', value: estimate.priceCard.fingerprint },
   ];
+  // 价卡字面没有摘要时读口不带指纹。塞一行 undefined，技术详情一 trim 就把整张运单详情打成出错页。
+  const fingerprint = estimate.priceCard.fingerprint?.trim() ?? '';
+  if (fingerprint !== '') rows.push({ label: '价卡内容指纹', value: fingerprint });
   for (const parcel of estimate.parcels) rows.push({ label: `试算评价 · ${parcel.parcel}`, value: parcel.evaluation });
   for (const occupation of estimate.occupations) {
     rows.push({ label: `${occupationKindWords[occupation.kind] ?? occupation.kind}标识`, value: occupation.id });

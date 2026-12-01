@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { pendingText } from '../../components/action-feedback';
 import { submitShipmentRequest, type ApiResult, type DeclaredParcelDraft, type ShipmentRequestDraft, type SubmitResponseBody } from './api';
+import { emptyEnvelope, envelopeProblems, onBehalfSubmissionOf, type OnBehalfEnvelope } from './on-behalf';
+import { OnBehalfEnvelopeSection } from './OnBehalfEnvelopeSection';
 import { emptyGoodsLine, goodsDraftOfLines, validateGoodsLines, type GoodsLineForm } from './goods-form';
 import {
   packingDraftsOf,
@@ -19,9 +21,9 @@ import { PackingMatrixEditor } from './PackingMatrixEditor';
 import { SubmitOutcomeCard } from './SubmitOutcomeCard';
 import { ResultPanel } from './ResultPanel';
 
-// 新建运单(UC-PS-001 提交表单页)。字段只覆盖输入语义契约里「客户可声明」的各组;来源信封
-// (租户、客户账户、来源、请求标识、两类时间)整组客户不可声明,只能来自认证结果,
-// 所以页面上没有它们——放出来就是替接入适配器造信封。
+// 新建运单(UC-PS-001 提交表单页)。这一页是运单代录(dox/decisions.md「运单代录」):运营照客户的指令原件替客户录。
+// 运单内容只覆盖输入语义契约里「客户可声明」的各组;此外只多两格——替哪个客户录、凭的是哪一份原件
+// (OnBehalfEnvelopeSection)。租户与代录人由服务端按登录身份记下,页面不送。
 //
 // 校验只做形状级(必填与格式),必填的依据是文档或领域构造期就要求在场的东西;
 // 真实产品的业务必填、枚举与跨字段条件属 PAR-COM-05/06 与适用 PAR-CUS-*,未登记
@@ -32,11 +34,28 @@ interface HeadFormState {
   requestedServiceProduct: string;
   requestEffectiveAt: string;
   senderRelation: string;
+  senderName: string;
+  senderPhone: string;
+  senderCountryCode: string;
+  senderPostalCode: string;
+  senderRegion: string;
+  senderCity: string;
   senderAddress: string;
   recipientRelation: string;
+  recipientName: string;
+  recipientPhone: string;
+  recipientCountryCode: string;
+  recipientPostalCode: string;
+  recipientRegion: string;
+  recipientCity: string;
   recipientAddress: string;
   destinationServiceScope: string;
 }
+
+/** 寄件与收件各自那一组格。字段名只差前缀,两边用同一个组件摆。 */
+type PartySide = 'sender' | 'recipient';
+type PartyField = 'Relation' | 'Name' | 'Phone' | 'CountryCode' | 'PostalCode' | 'Region' | 'City' | 'Address';
+const partyKey = (side: PartySide, field: PartyField) => `${side}${field}` as keyof HeadFormState;
 
 interface ParcelFormState {
   customerParcelReference: string;
@@ -54,8 +73,20 @@ const emptyHead: HeadFormState = {
   requestedServiceProduct: '',
   requestEffectiveAt: '',
   senderRelation: '',
+  senderName: '',
+  senderPhone: '',
+  senderCountryCode: '',
+  senderPostalCode: '',
+  senderRegion: '',
+  senderCity: '',
   senderAddress: '',
   recipientRelation: '',
+  recipientName: '',
+  recipientPhone: '',
+  recipientCountryCode: '',
+  recipientPostalCode: '',
+  recipientRegion: '',
+  recipientCity: '',
   recipientAddress: '',
   destinationServiceScope: '',
 };
@@ -169,6 +200,19 @@ function buildDraft(head: HeadFormState, parcels: ParcelFormState[], goods: Good
     senderAddress: head.senderAddress.trim(),
     recipientRelation: head.recipientRelation.trim(),
     recipientAddress: head.recipientAddress.trim(),
+    // 联系人、电话与城市邮编这几格留空即键缺席:服务端把缺席读成「没报」,送空串也一样不进内容,但键缺席才是这一格的原话。
+    senderName: optional(head.senderName),
+    senderPhone: optional(head.senderPhone),
+    senderCity: optional(head.senderCity),
+    senderRegion: optional(head.senderRegion),
+    senderPostalCode: optional(head.senderPostalCode),
+    senderCountryCode: optional(head.senderCountryCode),
+    recipientName: optional(head.recipientName),
+    recipientPhone: optional(head.recipientPhone),
+    recipientCity: optional(head.recipientCity),
+    recipientRegion: optional(head.recipientRegion),
+    recipientPostalCode: optional(head.recipientPostalCode),
+    recipientCountryCode: optional(head.recipientCountryCode),
     destinationServiceScope: head.destinationServiceScope.trim(),
     parcels: parcels.map<DeclaredParcelDraft>((parcel, index) => ({
       customerParcelReference: parcel.customerParcelReference.trim(),
@@ -189,11 +233,12 @@ export function SubmitShipmentRequestPage() {
   const [head, setHead] = useState<HeadFormState>(emptyHead);
   const [parcels, setParcels] = useState<ParcelFormState[]>([{ ...emptyParcel }]);
   const [goods, setGoods] = useState<GoodsFormState>(emptyGoods);
+  const [envelope, setEnvelope] = useState<OnBehalfEnvelope>(emptyEnvelope);
   // 错误在第一次提交之后随表单现算,不存快照:包裹与货物行都按位置编键,去掉一件后存下的快照会把错挂到别的件上。
   const [attempted, setAttempted] = useState(false);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<ApiResult<SubmitResponseBody> | null>(null);
-  const errors = attempted ? validate(head, parcels, goods) : {};
+  const errors = attempted ? { ...envelopeProblems(envelope), ...validate(head, parcels, goods) } : {};
 
   const setHeadField = (field: keyof HeadFormState) => (value: string) => setHead((current) => ({ ...current, [field]: value }));
 
@@ -219,13 +264,13 @@ export function SubmitShipmentRequestPage() {
     const nextGoods = { ...goods, lines: compacted.lines, packing: compacted.matrix };
     setGoods(nextGoods);
     setAttempted(true);
-    if (Object.keys(validate(head, parcels, nextGoods)).length > 0) {
+    if (Object.keys({ ...envelopeProblems(envelope), ...validate(head, parcels, nextGoods) }).length > 0) {
       setResult(null);
       return;
     }
     setPending(true);
     try {
-      setResult(await submitShipmentRequest(buildDraft(head, parcels, nextGoods)));
+      setResult(await submitShipmentRequest(onBehalfSubmissionOf(buildDraft(head, parcels, nextGoods), envelope)));
     } finally {
       setPending(false);
     }
@@ -239,13 +284,15 @@ export function SubmitShipmentRequestPage() {
         <header>
           <h1 className="type-title font-bold text-idpxyz-textBright">新建运单</h1>
           <p className="type-body leading-5 text-idpxyz-textMuted mt-1">
-            替客户录一票运单。提交后由系统判断能不能受理;受理之前它在运单列表里是「待受理」。
+            照客户的指令替客户录一票运单。提交后由系统判断能不能受理;受理之前它在运单列表里是「待受理」。
           </p>
         </header>
 
+        <OnBehalfEnvelopeSection envelope={envelope} errors={errors} onChange={setEnvelope} />
+
         <Section title="运单信息">
           <div className="grid grid-cols-2 gap-3">
-            <Field label="客户单号" required error={errors.customerShipmentReference} hint="客户自己的单号,之后查运单、取消都要用它。">
+            <Field label="客户单号" required error={errors.customerShipmentReference} hint="客户自己的单号。同一个客户的同一个单号再录一次,系统认得出是同一票,不会建出第二票。">
               <input
                 className={inputClass}
                 value={head.customerShipmentReference}
@@ -275,24 +322,19 @@ export function SubmitShipmentRequestPage() {
         </Section>
 
         <Section title="寄件与收件">
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="寄件人" required error={errors.senderRelation}>
-              <input className={inputClass} value={head.senderRelation} onChange={(event) => setHeadField('senderRelation')(event.target.value)} />
-            </Field>
-            <Field label="收件人" required error={errors.recipientRelation}>
-              <input className={inputClass} value={head.recipientRelation} onChange={(event) => setHeadField('recipientRelation')(event.target.value)} />
-            </Field>
-            <Field label="寄件地址" required error={errors.senderAddress}>
-              <textarea className={`${inputClass} min-h-[56px]`} value={head.senderAddress} onChange={(event) => setHeadField('senderAddress')(event.target.value)} />
-            </Field>
-            <Field label="收件地址" required error={errors.recipientAddress}>
-              <textarea className={`${inputClass} min-h-[56px]`} value={head.recipientAddress} onChange={(event) => setHeadField('recipientAddress')(event.target.value)} />
-            </Field>
+          <div className="grid grid-cols-2 gap-6">
+            <PartyFields side="sender" title="寄件" head={head} errors={errors} onChange={setHeadField} />
+            <PartyFields side="recipient" title="收件" head={head} errors={errors} onChange={setHeadField} />
+          </div>
+          <div className="grid grid-cols-2 gap-6 mt-3">
             <Field label="目的地" required error={errors.destinationServiceScope} hint="送到哪个国家或地区。">
               <input className={inputClass} value={head.destinationServiceScope} onChange={(event) => setHeadField('destinationServiceScope')(event.target.value)} />
             </Field>
           </div>
-          <p className="type-caption leading-4 text-idpxyz-textMuted mt-3">一票运单里的包裹寄收件人和目的地相同;寄收件不同的货请分开建运单。</p>
+          <p className="type-caption leading-4 text-idpxyz-textMuted mt-3">
+            联系人、电话、国家、邮编和城市哪几格必须填,由这票的服务产品定;缺了运单会停在待受理,补齐才继续。
+          </p>
+          <p className="type-caption leading-4 text-idpxyz-textMuted mt-1">一票运单里的包裹寄收件人和目的地相同;寄收件不同的货请分开建运单。</p>
         </Section>
 
         <Section title="包裹">
@@ -370,6 +412,58 @@ export function SubmitShipmentRequestPage() {
 
         <ResultPanel result={result} pending={pending} renderOutcome={(body, status) => <SubmitOutcomeCard body={body} status={status} />} />
       </div>
+    </div>
+  );
+}
+
+function PartyFields({
+  side,
+  title,
+  head,
+  errors,
+  onChange,
+}: {
+  side: PartySide;
+  title: string;
+  head: HeadFormState;
+  errors: Record<string, string>;
+  onChange: (field: keyof HeadFormState) => (value: string) => void;
+}) {
+  const bind = (field: PartyField) => ({
+    className: inputClass,
+    value: head[partyKey(side, field)],
+    onChange: (event: { target: { value: string } }) => onChange(partyKey(side, field))(event.target.value),
+  });
+  const error = (field: PartyField) => errors[partyKey(side, field)];
+  return (
+    <div className="space-y-3">
+      <p className="type-value font-bold text-idpxyz-textBright">{title}</p>
+      <Field label={`${title}方`} required error={error('Relation')} hint="公司、店铺或个人,照客户的说法填。">
+        <input {...bind('Relation')} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="联系人" error={error('Name')}>
+          <input {...bind('Name')} autoComplete="off" />
+        </Field>
+        <Field label="电话" error={error('Phone')}>
+          <input {...bind('Phone')} inputMode="tel" autoComplete="off" />
+        </Field>
+        <Field label="国家或地区" error={error('CountryCode')}>
+          <input {...bind('CountryCode')} placeholder="两位代码,如 SG" />
+        </Field>
+        <Field label="邮编" error={error('PostalCode')}>
+          <input {...bind('PostalCode')} />
+        </Field>
+        <Field label="省或州" error={error('Region')}>
+          <input {...bind('Region')} />
+        </Field>
+        <Field label="城市" error={error('City')}>
+          <input {...bind('City')} />
+        </Field>
+      </div>
+      <Field label="街道地址" required error={error('Address')}>
+        <textarea {...bind('Address')} className={`${inputClass} min-h-[56px]`} />
+      </Field>
     </div>
   );
 }

@@ -20,7 +20,7 @@ import { formatInstant } from '../moment';
 import { hiddenDecisionHint, supplierBillReceptionDecision } from '../operator-grants';
 import { listGroupLegalEntities } from '../party/api';
 import { matchesSearch } from '../party/list-order';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { useCatalogueCursor, useSettledKeyword, type CatalogueCursor } from '../use-catalogue-cursor';
 import { useMayMakeDecision } from '../use-operator-grants';
 import { DocumentNumberCell } from '../visibility/DocumentNumberCell';
@@ -262,7 +262,7 @@ function SupplierBillsWorkbench({
             {answered ? <PageOnlyNote>{pageOnlyNote(rows.length, visible.length, filteringOnPage, '份')}</PageOnlyNote> : null}
           </>
         }
-        toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+        pagination={pagination}
         columns={billColumns(names)}
         rows={visible}
         rowKey={billKey}
@@ -465,7 +465,7 @@ function AuditedPayablesWorkbench({
           {answered ? <PageOnlyNote>{pageOnlyNote(rows.length, visible.length, filteringOnPage, '笔')}</PageOnlyNote> : null}
         </>
       }
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       columns={payableColumns(names)}
       rows={visible}
       rowKey={(row) => row.payable}

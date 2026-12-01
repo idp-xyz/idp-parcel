@@ -228,6 +228,15 @@ test('认不得的形态、费用方向、占用种类与状态都照原码', ()
   equal(section.occupations[0]?.summary, 'NEW_KIND · NEW_STATUS · 1 CNY');
 });
 
+test('价卡字面没有摘要时读口不带指纹：这一行不出，也不把整张详情打成出错页', () => {
+  const bare = estimate({ priceCard: { plan: 'IDP-PLAN-CN-SG-SELL-01', version: 'v2' } });
+  const section = estimateSectionOf(bare, current);
+  equal(section.priceCard.text, 'IDP-PLAN-CN-SG-SELL-01@v2');
+  equal(section.technical.some((row) => row.label === '价卡内容指纹'), false);
+  const state = estimateBlockStateOf(listed([bare]), current, null);
+  equal(state.kind, 'formed');
+});
+
 test('Go 的 nil 切片编成 null：估价、逐件、费用行、占用几格是 null 也照常摊开，不抛错', () => {
   const nulls = {
     ...estimate(),

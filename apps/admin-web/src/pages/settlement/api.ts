@@ -721,8 +721,11 @@ export interface PreAcceptanceEstimateRecord {
   submissionVersion: string;
   form: string;
   pricingScope: string;
-  /** 价卡字面引用拆成的三格。 */
-  priceCard: { plan: string; version: string; fingerprint: string };
+  /**
+   * 价卡字面引用拆成的几格。指纹可缺：留痕字面没有摘要时读口不带这一键（omitempty），
+   * 不是空串。按必有的字符串去 trim，会把整张运单详情打成出错页。
+   */
+  priceCard: { plan: string; version: string; fingerprint?: string };
   /** 没申报或未记即不带。 */
   serviceProduct?: string;
   /** false 是补记之前的旧行：逐件只有评价标识与小计。 */

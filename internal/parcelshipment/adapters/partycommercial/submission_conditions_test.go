@@ -56,6 +56,28 @@ func TestEveryReleasedSubmissionConditionReferencePassesTheGate(t *testing.T) {
 			t.Fatalf("FBA 头程条件 = %v, want %v", got, want)
 		}
 	}
+
+	direct, err := referenceconfig.ParseReference("parcel-shipment/submission-conditions/DIRECT-PARCEL@1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conditions, err = adapter.SubmissionConditionsOf(direct); err != nil {
+		t.Fatal(err)
+	}
+	wantDirect := []psdomain.SubmissionCondition{
+		psdomain.DeliveryCountryDeclaredCondition, psdomain.DeliveryPostalCodeDeclaredCondition,
+		psdomain.DeliveryAddressDeclaredCondition, psdomain.RecipientContactDeclaredCondition,
+		psdomain.EveryParcelHasDeclaredWeightCondition, psdomain.GoodsLinesDeclaredCondition,
+	}
+	gotDirect := conditions.Conditions()
+	if len(gotDirect) != len(wantDirect) {
+		t.Fatalf("直发小包条件 = %v, want %v", gotDirect, wantDirect)
+	}
+	for index := range wantDirect {
+		if gotDirect[index] != wantDirect[index] {
+			t.Fatalf("直发小包条件 = %v, want %v", gotDirect, wantDirect)
+		}
+	}
 }
 
 type rulePackageDouble struct {

@@ -50,6 +50,30 @@ func buildOperatorName(minter *accessidentity.OperatorMinter, transactor bentoap
 	return identityhttp.NewRecordOperatorNameEndpoint(authenticator, transactor, book)
 }
 
+// buildWorkScopeName 装登作业范围显示名的口：守口同操作者姓名。
+func buildWorkScopeName(minter *accessidentity.OperatorMinter, transactor bentoapp.Transactor, book accessidentity.WorkScopeNameBook) (http.Handler, error) {
+	if minter == nil || transactor == nil || book == nil {
+		return nil, errors.New("work scope name needs a minter, a transactor and a name book")
+	}
+	authenticator, err := identityhttp.NewOperatorAccessAdministrationAuthenticator(minter)
+	if err != nil {
+		return nil, err
+	}
+	return identityhttp.NewRecordWorkScopeNameEndpoint(authenticator, transactor, book)
+}
+
+// buildWorkScopeNameList 装作业范围显示名的查阅口：守口是主数据与运营查阅读。
+func buildWorkScopeNameList(minter *accessidentity.OperatorMinter, book accessidentity.WorkScopeNameBook) (http.Handler, error) {
+	if minter == nil || book == nil {
+		return nil, errors.New("work scope name list needs a minter and a name book")
+	}
+	authenticator, err := identityhttp.NewOperatorCatalogueAuthenticator(minter)
+	if err != nil {
+		return nil, err
+	}
+	return identityhttp.NewQueryWorkScopeNamesEndpoint(authenticator, book)
+}
+
 // buildOperatorNameList 装操作者姓名的查阅口：守口是主数据与运营查阅读，认证件同操作者绑定。
 func buildOperatorNameList(minter *accessidentity.OperatorMinter, book accessidentity.OperatorNameBook) (http.Handler, error) {
 	if minter == nil || book == nil {

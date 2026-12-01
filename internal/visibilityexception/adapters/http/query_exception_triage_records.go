@@ -133,6 +133,7 @@ func serveSignalEpisodes(
 			Hits:            row.Hits,
 			StartedAt:       catalogueInstant(row.StartedAt),
 			ReleaseBasis:    row.ReleaseBasis,
+			EndedBy:         row.EndedBy,
 			PriorEpisode:    row.PriorEpisode,
 			LastHitAt:       catalogueInstant(row.LastHitAt),
 		}
@@ -229,6 +230,7 @@ type signalEpisodeBody struct {
 	LastHitAt       string                `json:"lastHitAt"`
 	ReleaseBasis    string                `json:"releaseBasis,omitempty"`
 	EndedAt         string                `json:"endedAt,omitempty"`
+	EndedBy         string                `json:"endedBy,omitempty"`
 	PriorEpisode    string                `json:"priorEpisode,omitempty"`
 	Triage          *triageConclusionBody `json:"triage,omitempty"`
 }

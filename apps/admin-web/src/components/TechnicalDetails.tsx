@@ -29,8 +29,16 @@ export interface TechnicalDetailsProps {
   title?: string;
 }
 
+// 类型上 value 是字符串。读口缺键时运行期仍是 undefined，按字符串 trim 会把包着这一格的整页打成出错页。
+function rowText(value: string): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 export function TechnicalDetails({ rows, className, title }: TechnicalDetailsProps) {
-  const shown = rows.filter((row) => row.value.trim() !== '');
+  const shown = rows.flatMap((row) => {
+    const value = rowText(row.value);
+    return value === '' ? [] : [{ label: row.label, value }];
+  });
   if (shown.length === 0) return null;
   return (
     <details className={`type-body ${className ?? ''}`.trim()}>

@@ -59,6 +59,12 @@ export function heldGrantsOf(answer: ApiResult<OperatorGrantsResponseBody> | nul
   return { faces: new Set(grants), decisions: new Set(decisions) };
 }
 
+/** 结束信号发作期的授予（运营决定一族），原词取自 accessidentity.DecisionSignalEpisodeEnd。 */
+export const signalEpisodeEndDecision = 'SIGNAL_EPISODE_END';
+
+/** 运单代录的授予（运营决定一族）：替客户提交、撤回运单与取消包裹共用这一种，原词取自 accessidentity.DecisionShipmentRequestRecordOnBehalf。 */
+export const shipmentRecordOnBehalfDecision = 'SHIPMENT_REQUEST_RECORD_ON_BEHALF';
+
 /** 收寄后服务处置决定的授予（运营决定一族），原词取自 accessidentity.DecisionPostIntakeServiceDisposition。 */
 export const postIntakeDispositionDecision = 'POST_INTAKE_SERVICE_DISPOSITION';
 

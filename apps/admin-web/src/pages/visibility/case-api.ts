@@ -11,7 +11,7 @@
 // 裸路径。registry 是册子选择器（决定四），与条件并在同一组里，换册即换条件签名。每册收哪些键以
 // internal/visibilityexception/ports 的 catalogue_pages.go 为准——集外的键答 400，这里不自造。
 
-import { exchangeMasterData, type ApiResult } from '../catalogue-api';
+import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 
 export type { ApiResult } from '../catalogue-api';
@@ -57,8 +57,29 @@ export interface SignalEpisodeRecord {
   lastHitAt: string;
   releaseBasis?: string;
   endedAt?: string;
+  /** 结束这一期的操作者（「发行方#sub」）；没结束即缺席。 */
+  endedBy?: string;
   priorEpisode?: string;
   triage?: TriageConclusionRecord;
+}
+
+/** 结束信号发作期的载荷（POST /exception-signal-episode-ends）：指名包裹、信号类型与哪一期，加一份解除依据。 */
+export interface SignalEpisodeEndDraft {
+  parcel: string;
+  signalKind: string;
+  episodeId: string;
+  releaseBasis: string;
+}
+
+/** outcome 取 ENDED / ALREADY_ENDED / NOT_FOUND / NOT_ACCEPTED；解除依据与结束时刻只在答复带着发作期时在场。 */
+export interface SignalEpisodeEndResponseBody {
+  outcome: string;
+  releaseBasis?: string;
+  endedAt?: string;
+}
+
+export function endSignalEpisode(draft: SignalEpisodeEndDraft): Promise<ApiResult<SignalEpisodeEndResponseBody>> {
+  return postMasterData<SignalEpisodeEndResponseBody>('/exception-signal-episode-ends', draft);
 }
 
 /**

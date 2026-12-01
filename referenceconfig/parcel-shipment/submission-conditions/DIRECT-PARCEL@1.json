@@ -1,0 +1,33 @@
+{
+  "identifier": "parcel-shipment/submission-conditions/DIRECT-PARCEL",
+  "version": 1,
+  "title": "直发小包的提交条件",
+  "source": "dox/decisions.md「寄收件人资料」（2026-12-01 用户定：直发小包建单就要收件人与货物，按服务产品声明）；ADR-0376 决定一（在「必要资料」组判，未满足等客户受控补充）。",
+  "note": "判断方法随产品发布，租户显式采用才生效（ADR-0146 决定三、ADR-0147 决定四）：服务产品的接单规则包同时做两件事——在适用判组里声明「必要资料」组适用，并以一条 CROSS_FIELD_CONDITION 规则引用这一版；只引用不声明适用，这些条件不判。各条按委托当前提交版本判，只看报了没有，不核格式、不核数与数之间的关系；判法在消费方执行器里，不在这份文件里。未满足不退单：委托停在待受理、等客户受控补充。只写条件，不含任何租户、平台或承运商的取值。目的地没有邮编的线路不适用这一版；要不含邮编那一条的条件集，另发一版参考配置。",
+  "conditions": [
+    {
+      "code": "DELIVERY_COUNTRY_DECLARED",
+      "requirement": "收件资料范围报了国家 / 地区码。"
+    },
+    {
+      "code": "DELIVERY_POSTAL_CODE_DECLARED",
+      "requirement": "收件资料范围报了邮编。"
+    },
+    {
+      "code": "DELIVERY_ADDRESS_DECLARED",
+      "requirement": "收件资料范围报了城市与街道地址。省州不要求。"
+    },
+    {
+      "code": "RECIPIENT_CONTACT_DECLARED",
+      "requirement": "收件资料范围报了联系人姓名与联系电话。"
+    },
+    {
+      "code": "EVERY_PARCEL_HAS_DECLARED_WEIGHT",
+      "requirement": "当前提交版本的每件包裹都报了毛重。"
+    },
+    {
+      "code": "GOODS_LINES_DECLARED",
+      "requirement": "当前提交版本报了货物明细，每一行都有品名、数量、币种，以及单价或行价值。"
+    }
+  ]
+}

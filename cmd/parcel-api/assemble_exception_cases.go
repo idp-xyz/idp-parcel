@@ -31,6 +31,29 @@ func (faces exceptionCaseFaces) Merge(ctx context.Context, command visibilityapp
 	return faces.merge.Handle(ctx, command)
 }
 
+// buildSignalEpisodeEndFace 装配结束信号发作期那一口背后的真编排：缝是发作期册（按标识找回与落结束是同一只适配器）与
+// 生产时钟。包进一笔事务，理由同案件三口：发作期册的写口无事务即拒；未决整笔回滚。
+func buildSignalEpisodeEndFace(db *bentopg.DB) (customsDecisionTransaction[visibilityapp.EndSignalEpisodeCommand, visibilityapp.EndSignalEpisodeResult], error) {
+	none := customsDecisionTransaction[visibilityapp.EndSignalEpisodeCommand, visibilityapp.EndSignalEpisodeResult]{}
+	episodes, err := vepostgres.NewSignalEpisodes(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: signal episodes: %w", err)
+	}
+	handler, err := visibilityapp.NewEndSignalEpisodeHandler(visibilityapp.EndSignalEpisodeDeps{
+		Episodes: episodes, Endings: episodes, Clock: systemClock{},
+	})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: end signal episode: %w", err)
+	}
+	return customsDecisionTransaction[visibilityapp.EndSignalEpisodeCommand, visibilityapp.EndSignalEpisodeResult]{
+		transactor: db.Transactor(),
+		handle:     handler.Handle,
+		rollBack: func(result visibilityapp.EndSignalEpisodeResult) bool {
+			return result.Outcome() == visibilityapp.SignalEpisodeEndUndecided
+		},
+	}, nil
+}
+
 // buildExceptionCaseFaces 装配异常案件三口背后的真编排：缝只有案件册一只与生产时钟。案件由分诊规则命中建立；册上没有
 // 案件时三口都如实答不在册。
 func buildExceptionCaseFaces(db *bentopg.DB) (exceptionCaseFaces, error) {

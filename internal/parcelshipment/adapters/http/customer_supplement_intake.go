@@ -69,11 +69,19 @@ type supplementDraft struct {
 	RequestedServiceProduct   string                  `json:"requestedServiceProduct"`
 	RequestEffectiveAt        *string                 `json:"requestEffectiveAt"`
 	SenderRelation            string                  `json:"senderRelation"`
+	SenderName                string                  `json:"senderName"`
+	SenderPhone               string                  `json:"senderPhone"`
 	SenderAddress             string                  `json:"senderAddress"`
+	SenderCity                string                  `json:"senderCity"`
+	SenderRegion              string                  `json:"senderRegion"`
 	SenderPostalCode          string                  `json:"senderPostalCode"`
 	SenderCountryCode         string                  `json:"senderCountryCode"`
 	RecipientRelation         string                  `json:"recipientRelation"`
+	RecipientName             string                  `json:"recipientName"`
+	RecipientPhone            string                  `json:"recipientPhone"`
 	RecipientAddress          string                  `json:"recipientAddress"`
+	RecipientCity             string                  `json:"recipientCity"`
+	RecipientRegion           string                  `json:"recipientRegion"`
 	RecipientPostalCode       string                  `json:"recipientPostalCode"`
 	RecipientCountryCode      string                  `json:"recipientCountryCode"`
 	DestinationServiceScope   string                  `json:"destinationServiceScope"`
@@ -103,11 +111,19 @@ func (draft supplementDraft) content() submissionDraft {
 		RequestedServiceProduct:   draft.RequestedServiceProduct,
 		RequestEffectiveAt:        draft.RequestEffectiveAt,
 		SenderRelation:            draft.SenderRelation,
+		SenderName:                draft.SenderName,
+		SenderPhone:               draft.SenderPhone,
 		SenderAddress:             draft.SenderAddress,
+		SenderCity:                draft.SenderCity,
+		SenderRegion:              draft.SenderRegion,
 		SenderPostalCode:          draft.SenderPostalCode,
 		SenderCountryCode:         draft.SenderCountryCode,
 		RecipientRelation:         draft.RecipientRelation,
+		RecipientName:             draft.RecipientName,
+		RecipientPhone:            draft.RecipientPhone,
 		RecipientAddress:          draft.RecipientAddress,
+		RecipientCity:             draft.RecipientCity,
+		RecipientRegion:           draft.RecipientRegion,
 		RecipientPostalCode:       draft.RecipientPostalCode,
 		RecipientCountryCode:      draft.RecipientCountryCode,
 		DestinationServiceScope:   draft.DestinationServiceScope,

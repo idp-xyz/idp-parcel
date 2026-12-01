@@ -4,7 +4,7 @@ import { moduleInfoById } from '../../navigation';
 import { catalogueViewState } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { entryHint } from '../operator-grants';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
@@ -150,7 +150,7 @@ export function PendingPublicationsPage() {
           ))}
         </>
       }
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       noMatchText={
         pageOnly && rows.length > 0
           ? `这一页上没有${unreadableWord}的改动；只筛本页的条件不看其余几页，翻页看看`

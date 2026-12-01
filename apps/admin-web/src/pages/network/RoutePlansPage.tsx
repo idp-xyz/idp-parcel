@@ -4,7 +4,6 @@ import { moduleInfoById } from '../../navigation';
 import { useCustomerNames } from '../shipment-request/use-customer-names';
 import { useShipmentNumbers } from '../shipment-request/use-shipment-numbers';
 import type { CustomerNameIndex } from '../shipment-request/shipment-request-list';
-import { CursorPager } from '../shipment-request/cursor-pager';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { matchesSearch } from '../party/list-order';
 import { codeStatus } from '../visibility/exception-list';
@@ -275,7 +274,7 @@ function InitialRoutesView({ header }: { header: RoutePlansHeader }) {
       pushedSort={list.pushedSort}
       renderDetail={(row, close) => <InitialRouteDetail row={row} names={names} places={places} numberOf={numberOf} onClose={close} />}
       onRefresh={list.refresh}
-      toolbarRight={list.pagination ? <CursorPager pagination={list.pagination} /> : undefined}
+      pagination={list.pagination}
       viewState={catalogueViewState(list.answer, judgments.length, list.refresh, {
         module: info,
         endpoint: 'GET /route-plans?register=initial-route',
@@ -310,7 +309,7 @@ function ReassessmentsView({ header }: { header: RoutePlansHeader }) {
       columns={reassessmentColumns(names, numberOf)}
       renderDetail={(row, close) => <ReassessmentDetail row={row} names={names} numberOf={numberOf} onClose={close} />}
       onRefresh={list.refresh}
-      toolbarRight={list.pagination ? <CursorPager pagination={list.pagination} /> : undefined}
+      pagination={list.pagination}
       viewState={catalogueViewState(list.answer, reassessments.length, list.refresh, {
         module: info,
         endpoint: 'GET /route-plans?register=reassessment',

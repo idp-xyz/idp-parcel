@@ -126,3 +126,19 @@ export interface OperatorNameListResponseBody {
 export function listOperatorNames(): Promise<ApiResult<OperatorNameListResponseBody>> {
   return exchangeMasterData<OperatorNameListResponseBody>('/operator-name-list');
 }
+
+export interface WorkScopeNameRecord {
+  kind: string;
+  reference: string;
+  name: string;
+}
+
+export interface WorkScopeNameListResponseBody {
+  outcome: 'WORK_SCOPE_NAMES_LISTED';
+  names: WorkScopeNameRecord[];
+}
+
+/** 本租户登了显示名的作业范围。没登的不在名单里。 */
+export function listWorkScopeNames(): Promise<ApiResult<WorkScopeNameListResponseBody>> {
+  return exchangeMasterData<WorkScopeNameListResponseBody>('/work-scope-name-list');
+}

@@ -410,6 +410,24 @@ func (details GoodsDetails) Lines() []GoodsLine {
 	return append([]GoodsLine(nil), details.lines...)
 }
 
+// linesPriced 报告至少报了一行，且每一行都有品名、数量、币种，以及单价或行价值。提交条件 GOODS_LINES_DECLARED 按它判；
+// 只看在场，数与数之间不核。
+func (details GoodsDetails) linesPriced() bool {
+	if len(details.lines) == 0 {
+		return false
+	}
+	for _, line := range details.lines {
+		_, quantity := line.Quantity()
+		_, currency := line.Currency()
+		_, unitValue := line.UnitValue()
+		_, lineValue := line.LineValue()
+		if len(line.descriptions) == 0 || !quantity || !currency || (!unitValue && !lineValue) {
+			return false
+		}
+	}
+	return true
+}
+
 // Packing 交回装箱分配；空即没报（单件委托，或多件委托只报整票清单）。
 func (details GoodsDetails) Packing() []PackingAllocation {
 	return append([]PackingAllocation(nil), details.packing...)

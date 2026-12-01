@@ -43,7 +43,7 @@ import {
   type VersionFacts,
   type VersionStatusFilter,
 } from './version-groups';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { RefLink } from './RefLink';
 import { loadCustomerAccountSuggestions } from './reference-inputs';
 import { useLoaded } from './PublicationFormFields';
@@ -363,7 +363,7 @@ function CustomerContractsWorkbench({
         search={{ value: search, onChange: setSearch, placeholder: '搜索合同、客户账户或规则包' }}
         // 胶囊常摆：筛空了也要能点回「全部」。
         extraFilters={<VersionStatusChips value={statusFilter} onChange={setStatusFilter} />}
-        toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+        pagination={pagination}
         columns={contractColumns}
         rows={visibleContracts}
         rowKey={keyOf}

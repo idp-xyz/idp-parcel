@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { pendingText } from '../../components/action-feedback';
 import { submitShipmentRequest, type ApiResult, type SubmitResponseBody } from './api';
+import { emptyEnvelope, envelopeProblems, onBehalfSubmissionOf, type OnBehalfEnvelope } from './on-behalf';
+import { OnBehalfEnvelopeSection } from './OnBehalfEnvelopeSection';
 import { emptyGoodsLine } from './goods-form';
 import { withoutBlankGoodsLines, withoutPackingBox, withoutPackingLine } from './packing-form';
 import {
@@ -22,7 +24,7 @@ import { ResultPanel } from './ResultPanel';
 import { objectNouns } from '../../vocabulary/objects';
 import { currentDisplayTimeZone, zoneLabel } from '../moment';
 
-// 平台货件下单(ADR-0374 决定三:模型统一、入口按场景分;票 declared-goods-lines/05)。提交的是同一个 /v1/shipment-requests,
+// 平台货件下单(ADR-0374 决定三:模型统一、入口按场景分;票 declared-goods-lines/05)。提交进的是与普通运单同一只提交编排(管理台走代录提交口),
 // 一个平台货件一份委托、一箱一个包裹;表单逻辑在 fba-form.ts,这里只排版。
 //
 // 平台货件号、箱标号不标必填:要不要必填由服务产品的接单规则说(决定三),页面只拦服务端必拒的形状。
@@ -36,10 +38,12 @@ const cellInput =
 
 export function FbaShipmentPage() {
   const [form, setForm] = useState<FbaForm>(emptyFbaForm);
+  // 这一页与新建运单同是运单代录(dox/decisions.md「运单代录」):替哪个客户录、凭的是哪一份原件。
+  const [envelope, setEnvelope] = useState<OnBehalfEnvelope>(emptyEnvelope);
   const [attempted, setAttempted] = useState(false);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<ApiResult<SubmitResponseBody> | null>(null);
-  const errors = attempted ? validateFba(form) : {};
+  const errors = attempted ? { ...envelopeProblems(envelope), ...validateFba(form) } : {};
 
   const update = (change: (current: FbaForm) => Partial<FbaForm>) => setForm((current) => ({ ...current, ...change(current) }));
   const headInput = (field: keyof FbaHeadForm) => ({
@@ -57,13 +61,13 @@ export function FbaShipmentPage() {
     const next = { ...form, lines: compacted.lines, packing: compacted.matrix };
     setForm(next);
     setAttempted(true);
-    if (Object.keys(validateFba(next)).length > 0) {
+    if (Object.keys({ ...envelopeProblems(envelope), ...validateFba(next) }).length > 0) {
       setResult(null);
       return;
     }
     setPending(true);
     try {
-      setResult(await submitShipmentRequest(fbaDraftOf(next)));
+      setResult(await submitShipmentRequest(onBehalfSubmissionOf(fbaDraftOf(next), envelope)));
     } finally {
       setPending(false);
     }
@@ -82,6 +86,8 @@ export function FbaShipmentPage() {
             整柜、海卡与卡派不走这里。
           </p>
         </header>
+
+        <OnBehalfEnvelopeSection envelope={envelope} errors={errors} onChange={setEnvelope} />
 
         <Section title="运单信息">
           <div className="grid grid-cols-3 gap-3">

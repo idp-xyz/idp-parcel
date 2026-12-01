@@ -4,6 +4,7 @@ import { Button } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { useSplitResize, useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { pageTitleById } from '../navigation';
+import { CursorPaginationBar, type ListCursorPaginationProps } from './ListPageTemplate';
 import { useAddressSavedViews } from './saved-address-view';
 import { clearSelection, selectedOnPage, toggleAllOnPage, toggleSelected } from './list-selection';
 import { skeletonOf } from './loading-shape';
@@ -106,7 +107,12 @@ export interface WorkbenchPageTemplateProps<Row> {
   sort?: WorkbenchSort;
   onSort?: (key: string) => void;
   /**
-   * 列表栏的底。翻页条放这里：它说的是左边这一栏的页，详情打开后也不伸到右边那一栏下面。
+   * 读口分页的翻页条。永远摆在列表栏的底，不进工具条：行多行少它都在同一处，说的是左边这一栏的页，详情打开后也不伸到右边
+   * 那一栏下面（2026-12-01 用户定，与仓配各页同一种摆法）。只在 ready 态摆——没读到、读空了时没有页可翻。
+   */
+  pagination?: ListCursorPaginationProps;
+  /**
+   * 列表栏的底，摆在翻页条之下。要垫着上一页的翻页条重读的页（仓配各页）不给 pagination，自己把翻页条放这里。
    * 不给时列表栏底下什么也不加。
    */
   listFooter?: ReactNode;
@@ -142,7 +148,7 @@ function focusOf(target: EventTarget | null): WorkbenchFocus {
  * 橙底、选中行左侧强调条 · ↑/↓ 换行、Esc 收详情。
  *
  * 与参照页的差别都是本仓规矩逼出来的：页面态走 StateSlot（未配置 ≠ 暂无数据）；批量勾选列只在调用方接了 selection 时
- * 才长（有批量命令端点的册才接，没有的摆出来就是假动作），没有分页位——翻页条由页面自己摆；键盘只在本标签是工作区活动标签时生效，壳层会把非活动标签
+ * 才长（有批量命令端点的册才接，没有的摆出来就是假动作）；翻页条在列表栏的底（pagination）；键盘只在本标签是工作区活动标签时生效，壳层会把非活动标签
  * 留在 DOM 里。行上不接双击：第一击开栏会收列、行跟着重排，第二击可能落到另一行上；开整页对象归详情栏的动作。
  */
 export function WorkbenchPageTemplate<Row>({
@@ -172,6 +178,7 @@ export function WorkbenchPageTemplate<Row>({
   sort,
   onSort,
   noMatchText,
+  pagination,
   listFooter,
   onClearFilters,
   renderDetail,
@@ -666,6 +673,11 @@ export function WorkbenchPageTemplate<Row>({
               </div>
             )}
           </div>
+          {ready && pagination ? (
+            <div className="shrink-0 border-t border-idpxyz-border px-4 py-1.5">
+              <CursorPaginationBar pagination={pagination} />
+            </div>
+          ) : null}
           {listFooter}
         </div>
         {detailOpen && selectedKey !== null && (

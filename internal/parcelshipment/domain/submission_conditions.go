@@ -24,6 +24,19 @@ const (
 	// PackingDeclaredCondition：当前提交版本报了货物明细与装箱分配。这一条只要求在场：报了就是报全，NewGoodsDetails 拒收漏掉
 	// 任何一件的装箱分配。
 	PackingDeclaredCondition
+	// DeliveryCountryDeclaredCondition：收件资料范围报了国家 / 地区码。
+	DeliveryCountryDeclaredCondition
+	// DeliveryPostalCodeDeclaredCondition：收件资料范围报了邮编。单列一条：有的国家和地区没有邮编，租户按线路决定引不引。
+	DeliveryPostalCodeDeclaredCondition
+	// DeliveryAddressDeclaredCondition：收件资料范围报了城市与街道地址。省州不在这一条里——不是每个国家都分省州。
+	DeliveryAddressDeclaredCondition
+	// RecipientContactDeclaredCondition：收件资料范围报了联系人姓名与联系电话。
+	RecipientContactDeclaredCondition
+	// EveryParcelHasDeclaredWeightCondition：当前提交版本的每件包裹都报了毛重。
+	EveryParcelHasDeclaredWeightCondition
+	// GoodsLinesDeclaredCondition：当前提交版本报了货物明细，每一行都有品名、数量、币种，以及单价或行价值。只看在场，
+	// 数与数之间不核（GoodsLineSpec.checkShape 头注那一句）。
+	GoodsLinesDeclaredCondition
 
 	// submissionConditionEnd 不是条件，是遍历的上界：新条件加在它前面，Conditions 与落库就都看得见，不会存时静默丢掉。
 	submissionConditionEnd
@@ -33,6 +46,12 @@ var submissionConditionWords = map[SubmissionCondition]string{
 	PlatformShipmentDeclaredCondition:       "PLATFORM_SHIPMENT_DECLARED",
 	EveryParcelHasPlatformBoxLabelCondition: "EVERY_PARCEL_HAS_PLATFORM_BOX_LABEL",
 	PackingDeclaredCondition:                "PACKING_DECLARED",
+	DeliveryCountryDeclaredCondition:        "DELIVERY_COUNTRY_DECLARED",
+	DeliveryPostalCodeDeclaredCondition:     "DELIVERY_POSTAL_CODE_DECLARED",
+	DeliveryAddressDeclaredCondition:        "DELIVERY_ADDRESS_DECLARED",
+	RecipientContactDeclaredCondition:       "RECIPIENT_CONTACT_DECLARED",
+	EveryParcelHasDeclaredWeightCondition:   "EVERY_PARCEL_HAS_DECLARED_WEIGHT",
+	GoodsLinesDeclaredCondition:             "GOODS_LINES_DECLARED",
 }
 
 func (condition SubmissionCondition) String() string {
@@ -51,7 +70,7 @@ func ParseSubmissionCondition(word string) (SubmissionCondition, bool) {
 // SubmissionConditions 是一份依据快照上要判的条件集。用位集而不是切片：快照要能整值比较（重建时比对决定与预计承诺的
 // 依据），条件的次序也不是内容。零值即没有条件。
 type SubmissionConditions struct {
-	bits uint8
+	bits uint16
 }
 
 func NewSubmissionConditions(conditions ...SubmissionCondition) (SubmissionConditions, error) {
@@ -127,6 +146,36 @@ func (request ShipmentRequest) RequiredDocumentChecks(conditions SubmissionCondi
 	}
 	if conditions.Has(PackingDeclaredCondition) && len(request.currentVersion.goods.Packing()) == 0 {
 		if err := unmet(DeclaredParcelID{}, PackingDeclaredCondition); err != nil {
+			return nil, err
+		}
+	}
+	delivery := request.currentVersion.elements.InGroup(DeliveryPlaceDataGroup())
+	for _, item := range []struct {
+		condition SubmissionCondition
+		elements  []AddressElementName
+	}{
+		{DeliveryCountryDeclaredCondition, []AddressElementName{CountryCodeElement}},
+		{DeliveryPostalCodeDeclaredCondition, []AddressElementName{PostalCodeElement}},
+		{DeliveryAddressDeclaredCondition, []AddressElementName{CityElement, AddressLineElement}},
+		{RecipientContactDeclaredCondition, []AddressElementName{ContactNameElement, ContactPhoneElement}},
+	} {
+		if conditions.Has(item.condition) && !delivery.filled(item.elements...) {
+			if err := unmet(DeclaredParcelID{}, item.condition); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if conditions.Has(EveryParcelHasDeclaredWeightCondition) {
+		for _, parcel := range request.currentVersion.DeclaredParcelIDs() {
+			if _, profiled := request.currentVersion.ProfileFor(parcel); !profiled {
+				if err := unmet(parcel, EveryParcelHasDeclaredWeightCondition); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	if conditions.Has(GoodsLinesDeclaredCondition) && !request.currentVersion.goods.linesPriced() {
+		if err := unmet(DeclaredParcelID{}, GoodsLinesDeclaredCondition); err != nil {
 			return nil, err
 		}
 	}

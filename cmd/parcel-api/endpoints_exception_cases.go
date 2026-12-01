@@ -9,7 +9,8 @@ import (
 )
 
 type exceptionCasesWiring struct {
-	manager visibilityhttp.CaseManager
+	manager  visibilityhttp.CaseManager
+	episodes visibilityhttp.SignalEpisodeEnder
 }
 
 func init() {
@@ -18,10 +19,17 @@ func init() {
 			"/exception-case-take-ups": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionExceptionCaseTakeUp)},
 			"/exception-case-closures": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionExceptionCaseClosure)},
 			"/exception-case-merges":   {method: http.MethodPost, face: decisionFace(accessidentity.DecisionExceptionCaseMerge)},
+			"/exception-signal-episode-ends": {
+				method: http.MethodPost, face: decisionFace(accessidentity.DecisionSignalEpisodeEnd),
+			},
 		},
 		build: func(sources endpointSources) (exceptionCasesWiring, error) {
 			faces, err := buildExceptionCaseFaces(sources.db)
-			return exceptionCasesWiring{manager: faces}, err
+			if err != nil {
+				return exceptionCasesWiring{}, err
+			}
+			episodes, err := buildSignalEpisodeEndFace(sources.db)
+			return exceptionCasesWiring{manager: faces, episodes: episodes}, err
 		},
 		mount: func(channels endpointChannels, wiring exceptionCasesWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
@@ -30,6 +38,8 @@ func init() {
 				{Pattern: "/exception-case-take-ups", Handler: visibilityhttp.NewTakeUpExceptionCaseEndpoint(channels.operatorDecisions.visibility, wiring.manager)},
 				{Pattern: "/exception-case-closures", Handler: visibilityhttp.NewCloseExceptionCaseEndpoint(channels.operatorDecisions.visibility, wiring.manager)},
 				{Pattern: "/exception-case-merges", Handler: visibilityhttp.NewMergeExceptionCaseEndpoint(channels.operatorDecisions.visibility, wiring.manager)},
+				// 结束信号发作期（UC-VE-005 的信号半边）：同是异常运营人员作出的生产决定，按它自己那一种认证。
+				{Pattern: "/exception-signal-episode-ends", Handler: visibilityhttp.NewEndSignalEpisodeEndpoint(channels.operatorDecisions.visibility, wiring.episodes)},
 			}
 		},
 	})

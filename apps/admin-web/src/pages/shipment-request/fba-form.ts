@@ -4,7 +4,7 @@ import { duplicatedAt, positiveDecimal, requestEffectiveAtOf } from './form-shap
 import { packingDraftsOf, packingErrorsOf, type PackingMatrix } from './packing-form';
 
 // 平台货件下单页的表单状态与组装(ADR-0374,票 declared-goods-lines/05)。平台货件(如亚马逊 FBA)就是一份普通委托——一个平台
-// 货件一份委托、一箱一个包裹,同一个 /v1/shipment-requests;这一页只是按这个场景排表单:收件资料是平台仓,箱子成表,货物明细加
+// 货件一份委托、一箱一个包裹,与普通运单同一只提交编排;这一页只是按这个场景排表单:收件资料是平台仓,箱子成表,货物明细加
 // 装箱矩阵。
 //
 // 不设 FBA 标志(决定三):平台货件号、箱标号要不要必填、装箱分配要不要报全,由服务产品的接单规则说,页面不拦。页面只拦服务端

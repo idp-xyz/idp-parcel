@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/application"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 )
 
 // ErrAccessChannelNotConfigured 表示当前没有任何已启用的接入渠道：真实渠道分两族
@@ -43,6 +44,7 @@ var (
 	_ SupplementIntake               = UnconfiguredIntake{}
 	_ SourceDataAmendmentIntake      = UnconfiguredIntake{}
 	_ ContinuedAttemptDecisionIntake = UnconfiguredIntake{}
+	_ OnBehalfSubmissionReception    = UnconfiguredIntake{}
 )
 
 // IntakeControlledClosure 同上：请求方、货主账户与授权证据整组来自认证结果，采信自报的就是让任何调用方替任何货主签字。
@@ -58,6 +60,11 @@ func (UnconfiguredIntake) IntakeReopening(context.Context, *http.Request) (appli
 // IntakeSubmission 不读请求。参数刻意匿名：连签名都不给「读一眼再决定」留位置。
 func (UnconfiguredIntake) IntakeSubmission(context.Context, *http.Request) (application.SubmitShipmentRequestCommand, error) {
 	return application.SubmitShipmentRequestCommand{}, ErrAccessChannelNotConfigured
+}
+
+// IntakeSubmissionOnBehalf 同 IntakeSubmission。
+func (UnconfiguredIntake) IntakeSubmissionOnBehalf(context.Context, *http.Request) (application.SubmitShipmentRequestCommand, ports.OnBehalfRecord, error) {
+	return application.SubmitShipmentRequestCommand{}, ports.OnBehalfRecord{}, ErrAccessChannelNotConfigured
 }
 
 // IntakeWithdrawal 同 IntakeSubmission：不读请求，只答未配置。

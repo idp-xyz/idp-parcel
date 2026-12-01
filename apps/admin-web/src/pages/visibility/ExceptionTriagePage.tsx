@@ -1,5 +1,17 @@
 import { useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { Button, ConfirmDialog, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
+import { TechnicalDetails } from '../../components/TechnicalDetails';
+import { signalEpisodeEndDecision } from '../operator-grants';
+import { useMayMakeDecision } from '../use-operator-grants';
+import { Field, inputClass } from '../shipment-request/controls';
+import { commandNoteOf, type OperatorNote } from '../shipment-request/words';
+import {
+  releaseBasisBlockedReason,
+  signalEpisodeEndConfirmText,
+  signalEpisodeEndDraftOf,
+  signalEpisodeEndOutcomeText,
+} from './signal-episode-end';
 import {
   WorkbenchPageTemplate,
   toggleWorkbenchSort,
@@ -17,8 +29,9 @@ import { formatInstant } from '../moment';
 import { matchesSearch } from '../party/list-order';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import {
+  endSignalEpisode,
   listExceptionTriageRecords,
   type DispositionRequestRecord,
   type ExceptionTriageConditions,
@@ -135,12 +148,92 @@ function episodeTechnical(episode: SignalEpisodeRecord): TechnicalRow[] {
     })),
     { label: '上一次信号', value: episode.priorEpisode ?? '' },
     { label: '结束依据', value: episode.releaseBasis ?? '' },
+    { label: '结束人', value: episode.endedBy ?? '' },
     { label: '分诊规则', value: episode.triage?.rule ?? '' },
     { label: '分诊结果码', value: episode.triage?.outcome ?? '' },
   ];
 }
 
-function EpisodeDetail({ episode, onClose }: { episode: SignalEpisodeRecord; onClose: () => void }) {
+/**
+ * 结束这条信号：写明解除依据，确认后提交。只在信号还在发生、且操作者持有这一种运营决定时摆；摆不摆只是呈现，写口照旧由
+ * 服务端判授予。结束不能撤回，所以按下之后再拦一道确认。
+ */
+function EndEpisodeAction({ episode, onEnded }: { episode: SignalEpisodeRecord; onEnded: () => void }) {
+  const mayEnd = useMayMakeDecision(signalEpisodeEndDecision);
+  const [basis, setBasis] = useState('');
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [note, setNote] = useState<OperatorNote | null>(null);
+  const kindLabel = labelFor(episode.kind, episodeKindScope);
+
+  const submit = () => {
+    setConfirming(false);
+    setPending(true);
+    setNote(null);
+    void endSignalEpisode(signalEpisodeEndDraftOf(episode, basis)).then((answer) => {
+      setPending(false);
+      setNote(commandNoteOf('结束这条信号', answer, signalEpisodeEndOutcomeText, (body) => body.outcome));
+      if (answer.kind === 'outcome') {
+        setBasis('');
+        onEnded();
+      }
+    });
+  };
+
+  return (
+    <div className="space-y-2">
+      {episode.endedAt ? null : mayEnd ? (
+        <>
+          <Field label="解除依据" hint="凭什么说这条信号已经过去，例如放行结果的编号、复核结论。结束后同一原因再出现会另开一条信号。">
+            <input
+              className={inputClass}
+              value={basis}
+              onChange={(event) => {
+                setBasis(event.target.value);
+                setBlocked(null);
+              }}
+              placeholder="依据的编号或一句话结论"
+            />
+          </Field>
+          {blocked ? <p className="type-caption text-idpxyz-text">{blocked}</p> : null}
+          <Button
+            variant="secondary"
+            disabled={pending}
+            onClick={() => {
+              const reason = releaseBasisBlockedReason(basis);
+              setBlocked(reason ?? null);
+              if (!reason) setConfirming(true);
+            }}
+          >
+            {pending ? '正在提交…' : '结束这条信号'}
+          </Button>
+        </>
+      ) : (
+        <p>只有获得「结束异常信号」权限的操作员能结束这条信号。</p>
+      )}
+      {note ? (
+        <div className={note.tone === 'outcome' ? 'text-idpxyz-text' : 'text-idpxyz-textMuted'}>
+          {note.text}
+          <TechnicalDetails rows={note.technical} />
+        </div>
+      ) : null}
+      <ConfirmDialog
+        renderFooter={confirmDialogFooter}
+        open={confirming}
+        tone="danger"
+        title="结束这条信号"
+        message={signalEpisodeEndConfirmText(episode.parcel, kindLabel, basis)}
+        confirmLabel="确认结束"
+        cancelLabel="先不结束"
+        onConfirm={submit}
+        onCancel={() => setConfirming(false)}
+      />
+    </div>
+  );
+}
+
+function EpisodeDetail({ episode, onClose, onChanged }: { episode: SignalEpisodeRecord; onClose: () => void; onChanged: () => void }) {
   const status = episodeStatus(episode);
   return (
     <ExceptionDetailPanel
@@ -160,9 +253,10 @@ function EpisodeDetail({ episode, onClose }: { episode: SignalEpisodeRecord; onC
     >
       <p>
         {episode.triage ? `分诊结论：${status.label}。` : '这条信号还没有分诊结论。'}
-        信号按「设置 · 追踪规则」里的分诊规则自动分诊；管理台里还不能手工分诊，这里只能查看。
+        信号按「设置 · 追踪规则」里的分诊规则自动分诊，管理台里不能改分诊结论；复核过、确认这段影响已经过去的信号，可以在下面结束它。
       </p>
       {episode.factBasis.length === 0 ? <p>这条信号记录得较早，当时没有保存它依据的业务事实。</p> : null}
+      <EndEpisodeAction key={episode.episodeId} episode={episode} onEnded={onChanged} />
     </ExceptionDetailPanel>
   );
 }
@@ -194,7 +288,7 @@ function SignalEpisodesWorkbench() {
       search={{ value: search, onChange: setSearch, placeholder: '搜包裹号、信号编号…' }}
       statusChips={statusChips}
       extraFilters={<PageOnlySearch value={refine} onChange={setRefine} subject="异常类型" />}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       columns={episodeColumns}
       rows={visible}
       rowKey={(row) => row.episodeId}
@@ -213,7 +307,7 @@ function SignalEpisodesWorkbench() {
       }}
       renderDetail={(key) => {
         const episode = visible.find((row) => row.episodeId === key);
-        return episode ? <EpisodeDetail episode={episode} onClose={() => setSelectedKey(null)} /> : null;
+        return episode ? <EpisodeDetail episode={episode} onClose={() => setSelectedKey(null)} onChanged={retry} /> : null;
       }}
       viewState={exceptionViewState(answer, rows.length, retry, {
         module: info,
@@ -329,7 +423,7 @@ function DispositionRequestsWorkbench() {
       search={{ value: search, onChange: setSearch, placeholder: '搜案件号、请求编号…' }}
       statusChips={statusChips}
       extraFilters={<PageOnlySearch value={refine} onChange={setRefine} subject="处置、交给哪个环节" />}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       columns={requestColumns}
       rows={visible}
       rowKey={(row) => row.requestId}

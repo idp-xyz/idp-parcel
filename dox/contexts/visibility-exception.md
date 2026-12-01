@@ -115,6 +115,7 @@
 
 - 信号与案件是两个对象，都不产生业务限制，也不认定责任。同一发作期内重复命中只更新判断历史；结束后再命中开关联的新发作期并重新分诊。
 - 分诊按租户登记的版本化规则；规则没登记时不建案。
+- 发作期由人结束：结束是一种单独授予的运营决定，指名包裹、信号类型与哪一期，必带解除依据；结束时刻取服务端落决定的那一刻，结束人记在发作期上。已结束的再结束不改先落的依据与结束人。结束只动发作期自己，不关闭关联的案件，不改分诊结论。
 - 案件主状态只有待响应、处理中、已关闭三格。接单、关闭、归并是三种分开授予的运营决定，时刻取服务端落决定的那一刻，接单人与关闭人记在案件上。接单只形成一次首次响应时间；待响应可不经接单直接关闭，关闭必带结论。重复案件只能并进一份仍在处置的主案件，以「已归并」关闭并指向它，两边的单据号都不动。两个人同时处置同一份案件，后落的不盖掉先落的；归并先把两份案件一起锁住再读，对向的两笔归并不会把两份都关掉。
 - 建案时在同一事务内取单据号；归并不改两边的号。租户没登记单据编号时区时照常建案，记无号原因。撞号到跳号上限时这一次建案不落，记进重驱队列，按时原样再交分诊。
 
@@ -168,6 +169,7 @@
 | 客户查追踪 | `/v1/customer-tracking-view` `/v1/customer-shipment-tracking` |
 | 客户提交索赔 | `/v1/claims` |
 | 案件决定 | `/exception-case-take-ups` `/exception-case-closures` `/exception-case-merges` |
+| 结束信号发作期 | `/exception-signal-episode-ends` |
 | 证据决定 | `/evidence-submissions` `/evidence-appraisals` `/evidence-disclosure-preparations` |
 | 披露与通知 | `/customer-disclosure-decisions` `/customer-disclosure-authorizations` `/customer-exception-notifications` |
 | 运营只读 | `/tracking-projections` `/eta-prediction-records` `/exception-triage-records` `/exception-case-records` `/claims-recovery-records` `/visibility-catalogues` |
@@ -184,7 +186,7 @@
 - **形成 ETA 与可见性缺口**：ETA 的形成有了一个生产入口——手工录入口 `/eta-prediction-manual-entries`，操作员把承运商告知的或运营自己估的预计到达录进来（两种各成一条线，输入版本按内容派生、带 `ETAMANUAL/` 前缀，必带原件，每版另记留痕）；录进来的预测照样要经 ETA 可见性判断才对客展示，判断规则没登记时客户视图仍答待确认。预测来源的自动对接没有；可见性缺口的形成（`FormVisibilityGap`）仍没有装配。
 - **处置请求**（`SendDispositionRequestHandler`）：没有装配。披露决定与客户异常通知已接上，但都只由操作员逐条发起：信号命中时不自动判，披露成立后不自动发。通知只记到已提交渠道，渠道受理、送达、客户确认三个节点没有回执入口；通知决定的下游交接没有订阅者，未入队。
 - **索赔受理之后的各步**：`/v1/claims` 只接受理。资格审核已装配但没有端点；责任结论、复核、开立追偿、记录追偿动作没有调用方。
-- **发作期结束，索赔撤回，补充延期**：领域方法在（`End` `Withdraw` `ExtendSupplementDeadline`），应用层没有编排调用它们。案件关闭前「未完成的处置请求都已移交或完成取消核对」此刻没有可核的对象，因为处置请求没有生产入口。
+- **索赔撤回，补充延期**：领域方法在（`Withdraw` `ExtendSupplementDeadline`），应用层没有编排调用它们。发作期的结束只有人工这一个入口，没有按恢复事实自动结束的编排。案件关闭前「未完成的处置请求都已移交或完成取消核对」此刻没有可核的对象，因为处置请求没有生产入口。
 - **生产里信号的来源只有两处**：替代链分叉裁不出，以及出发门禁阻断。旧文档说的关务异常信号、ETA 与缺口信号没有接到信号编排上。
 
 **代码里找不到机制**：

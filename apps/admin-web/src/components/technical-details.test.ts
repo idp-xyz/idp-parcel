@@ -30,6 +30,16 @@ test('值为空的行不显；一行都没有就不出折叠', () => {
   equal(some.includes('空'), false);
   equal(renderToStaticMarkup(createElement(TechnicalDetails, { rows: [{ label: '空', value: '' }] })), '');
   equal(renderToStaticMarkup(createElement(TechnicalDetails, { rows: [] })), '');
+  const missing = renderToStaticMarkup(
+    createElement(TechnicalDetails, {
+      rows: [
+        { label: '有', value: 'x' },
+        { label: '缺', value: undefined as unknown as string },
+      ],
+    }),
+  );
+  equal(missing.includes('缺'), false);
+  match(missing, /有/);
 });
 
 test('一次 HTTP 答复交两行：状态码与问题码', () => {

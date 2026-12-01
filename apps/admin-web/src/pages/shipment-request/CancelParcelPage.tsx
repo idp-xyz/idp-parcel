@@ -8,12 +8,12 @@ import {
   findShipmentRequestView,
   findShipmentRequestViewsByDocumentNumber,
   type ApiResult,
-  type CancellationDraft,
   type CancellationResponseBody,
 } from './api';
 import { documentTypeWords } from '../../vocabulary/document-numbering';
 import { lookUpShipmentRef, shipmentRefProblem, shipmentRefText, type ShipmentRef } from './shipment-ref';
 import { cancellationOutcomeViews, cancellationPendingReasonViews, type OutcomeView } from './presentation';
+import { cancellationDraftOf, instructionProblems, originalHint } from './on-behalf';
 import { DetailRow, Field, inputClass, NoticeCard, Section } from './controls';
 import { ParcelNo } from './refs';
 import { ResultPanel } from './ResultPanel';
@@ -21,39 +21,30 @@ import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 
 // 取消运单(UC-PS-006 接受后取消入口):取消已接受委托中的明确包裹;货已收寄的包裹不能取消,转收寄后服务处置。
 //
-// 端点 POST /shipment-requests/parcel-cancellations 已真挂载(cmd/parcel-api 装配取消编排),本页照 withdraw 页模式
-// 对形状接线:api.ts 收编端点形状、presentation 收编结果词表、表单只收客户可声明部分——来源信封与请求方身份由
-// 接入适配器从认证结果铸造,业务发生时间由渠道契约声明,页面都不送。授权规则未登记时服务端答未决 +
-// AUTHORITY_UNCONFIGURED,按未配置态如实呈现,不画成错误。
+// 这一页是运单代录(dox/decisions.md「运单代录」):运营照客户的指令原件替客户取消。页面只送委托、包裹、原因、客户提出
+// 取消的时刻与所凭原件;租户与代录人由服务端按登录身份记下。取消授权没配置时服务端答未决 + AUTHORITY_UNCONFIGURED,
+// 按未配置态如实呈现,不画成错误。
 //
 // 批量语义(UC-PS-006 步骤 1):端点一次受理一件包裹,批量只归组、不拥有共同状态。页面把多件包裹逐件分发、
 // 逐件呈现结果,部分成功由此自然表达;一件的结果不回滚其他件已合法形成的决定。已收寄包裹这里绝不提供改回
 // 「已取消」的口子:边界后的走向是待处置或明确拒绝,由服务端裁决,页面不预判。
 //
 // 屏上的话按运营的说法:指名委托的那一格收运单号(单据号,ADR-0355 决定十一),也收委托标识(上线前的老运单没有运单号);
-// 取消口照首方契约按委托标识找委托,提交前先经委托查阅解析(shipment-ref.ts),确认弹层两样都写出来。「客户单号」是
-// 原提交的来源请求键;边界规则不摆在表单上讲,
+// 提交前先经委托查阅解析(shipment-ref.ts),确认弹层两样都写出来。边界规则不摆在表单上讲,
 // 结果卡里按答案说。出处:parcel-shipment CONTEXT.md「包裹取消决定」「收寄后服务处置决定」与 UC-PS-006 决定矩阵。
 
 const shipmentNumberName = documentTypeWords.SHIPMENT.numberName;
 
 interface CancellationFormState {
-  originalRequestKey: string;
   /** 运单号或委托标识,提交前解析成委托标识。 */
   shipmentRef: string;
   /** 每行一件包裹号;逐件分发时按行序受理。 */
   parcelIds: string;
-  requesterReference: string;
-  reasonReference: string;
+  reason: string;
+  original: string;
 }
 
-const emptyForm: CancellationFormState = {
-  originalRequestKey: '',
-  shipmentRef: '',
-  parcelIds: '',
-  requesterReference: '',
-  reasonReference: '',
-};
+const emptyForm: CancellationFormState = { shipmentRef: '', parcelIds: '', reason: '', original: '' };
 
 /** 一件包裹的裁决结果,逐件并存(AT-PS-078:部分成功不以整单状态覆盖成员差异)。 */
 interface ParcelCancellationEntry {
@@ -74,26 +65,12 @@ function parcelIdsOf(form: CancellationFormState): string[] {
   );
 }
 
-// 必填集取 UC-PS-006 取消请求的最低业务语义:目标委托、目标包裹、请求方与原因
-// 缺一即构造不出取消请求(服务端同判 REQUEST_NOT_ACCEPTED)。授权判定属服务端,页面不判。
+// 必填集:目标委托、目标包裹、原因与所凭原件缺一即构造不出代录取消。授权判定属服务端,页面不判。
 function validate(form: CancellationFormState): Record<string, string> {
-  const errors: Record<string, string> = {};
+  const errors: Record<string, string> = { ...instructionProblems(form, '取消') };
   if (!form.shipmentRef.trim()) errors.shipmentRef = `请填写${shipmentNumberName}或委托标识。`;
-  if (!form.originalRequestKey.trim()) errors.originalRequestKey = '请填写客户单号。';
   if (parcelIdsOf(form).length === 0) errors.parcelIds = '至少填写一个包裹号。';
-  if (!form.requesterReference.trim()) errors.requesterReference = '请填写是谁提出取消。';
-  if (!form.reasonReference.trim()) errors.reasonReference = '请填写取消原因。';
   return errors;
-}
-
-function buildDraft(form: CancellationFormState, ref: ShipmentRef, parcelId: string): CancellationDraft {
-  return {
-    originalRequestKey: form.originalRequestKey.trim(),
-    shipmentRequestId: ref.shipmentRequestId,
-    parcelId,
-    requesterReference: form.requesterReference.trim(),
-    reasonReference: form.reasonReference.trim(),
-  };
 }
 
 // 确认弹层的正文(票 admin-web-workspace-form/05 第 3 条,蓝图 21.2):逐件列出要取消的包裹、影响什么、以谁的名义,
@@ -101,9 +78,9 @@ function buildDraft(form: CancellationFormState, ref: ShipmentRef, parcelId: str
 function cancellationConfirmText(form: CancellationFormState, ref: ShipmentRef): string {
   const parcels = parcelIdsOf(form);
   return (
-    `${shipmentRefText(ref)}这一票(客户单号 ${form.originalRequestKey.trim()})里的 ${parcels.length} 件包裹将逐件申请取消:` +
+    `将替客户逐件申请取消${shipmentRefText(ref)}这一票里的 ${parcels.length} 件包裹:` +
     `${parcels.join('、')}。每件单独判,可能只取消一部分;已经收寄的包裹取消不了,会转到货物处置。` +
-    `申请人 ${form.requesterReference.trim()},原因:${form.reasonReference.trim()}。`
+    `原因:${form.reason.trim()}。所凭原件:${form.original.trim()}。代录人记为你本人。`
   );
 }
 
@@ -151,12 +128,14 @@ export function CancelParcelPage() {
     if (resolved === null) return;
     const ref = resolved;
     const parcels = parcelIdsOf(form);
+    // 客户提出取消的时刻在确认这一刻定下,这一轮各件共用。
+    const requestedAt = new Date();
     setPending(true);
     setEntries([]);
     try {
       // 顺序逐件受理:每件独立请求独立作答,先答的结果当场入列,后件失败不动前件。
       for (const parcelId of parcels) {
-        const result = await cancelParcel(buildDraft(form, ref, parcelId));
+        const result = await cancelParcel(cancellationDraftOf(ref.shipmentRequestId, parcelId, form, requestedAt));
         setEntries((current) => [...(current ?? []), { parcelId, result }]);
       }
     } finally {
@@ -170,13 +149,13 @@ export function CancelParcelPage() {
         <header>
           <h1 className="type-title font-bold text-idpxyz-textBright">取消运单</h1>
           <p className="type-body leading-5 text-idpxyz-textMuted mt-1">
-            客户要停一票已受理的运单时,在这里按包裹逐件申请取消。货已经收寄的包裹取消不了,会转到「货物处置」由运营决定去向;
+            客户要停一票已受理的运单时,在这里照客户的指令替他按包裹逐件申请取消。货已经收寄的包裹取消不了,会转到「货物处置」由运营决定去向;
             还没受理的运单要停请走「提交与撤回」。
           </p>
         </header>
 
         <Section title="哪一票运单">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             <Field
               label={`${shipmentNumberName}(或委托标识)`}
               required
@@ -187,13 +166,6 @@ export function CancelParcelPage() {
                 className={`${inputClass} font-mono`}
                 value={form.shipmentRef}
                 onChange={(event) => setField('shipmentRef')(event.target.value)}
-              />
-            </Field>
-            <Field label="客户单号" required error={errors.originalRequestKey} hint={`客户下单时自己的单号;与${shipmentNumberName}一起才能找到这票运单。`}>
-              <input
-                className={`${inputClass} font-mono`}
-                value={form.originalRequestKey}
-                onChange={(event) => setField('originalRequestKey')(event.target.value)}
               />
             </Field>
           </div>
@@ -210,19 +182,11 @@ export function CancelParcelPage() {
               />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="谁提出取消" required error={errors.requesterReference} hint="客户或联系人的名字 / 编号,记在取消记录里。">
-                <input
-                  className={inputClass}
-                  value={form.requesterReference}
-                  onChange={(event) => setField('requesterReference')(event.target.value)}
-                />
+              <Field label="取消原因" required error={errors.reason} hint="一句话说明,记在取消记录里。">
+                <input className={inputClass} value={form.reason} onChange={(event) => setField('reason')(event.target.value)} />
               </Field>
-              <Field label="取消原因" required error={errors.reasonReference} hint="一句话说明,记在取消记录里。">
-                <input
-                  className={inputClass}
-                  value={form.reasonReference}
-                  onChange={(event) => setField('reasonReference')(event.target.value)}
-                />
+              <Field label="客户指令原件" required error={errors.original} hint={originalHint}>
+                <input className={inputClass} value={form.original} onChange={(event) => setField('original')(event.target.value)} />
               </Field>
             </div>
           </div>
@@ -284,7 +248,7 @@ const unknownOutcome: OutcomeView = {
   note: '系统交回了本页还不认识的结果,请按技术详情里的结果码核对记录。',
 };
 
-function CancellationOutcomeCard({ body, status }: { body: CancellationResponseBody; status: number }) {
+export function CancellationOutcomeCard({ body, status }: { body: CancellationResponseBody; status: number }) {
   const view = cancellationOutcomeViews[body.outcome] ?? unknownOutcome;
   const pendingView = body.pendingReason ? cancellationPendingReasonViews[body.pendingReason] : undefined;
   return (

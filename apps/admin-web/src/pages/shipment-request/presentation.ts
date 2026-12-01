@@ -113,11 +113,12 @@ export const cancellationOutcomeViews: Record<CancellationOutcome, OutcomeView> 
   },
   REQUEST_CONFLICT: {
     label: '请求冲突',
-    note: '同一请求身份携带了与原取消请求不一致的内容,原请求不被覆盖。请核对后以新的请求身份重新提出。',
+    // 一件包裹只有一个取消请求身份(原提交的来源身份加包裹),代录时换不出「新的请求身份」,所以这里不叫人换一个身份重提。
+    note: '这件包裹已经提过一次取消,这次填的原因或提出时刻与那次不一样。原来那次不被覆盖,结果以那次为准。',
   },
   REQUEST_NOT_ACCEPTED: {
     label: '请求未受理',
-    note: '必要内容缺失(信封客户账户、包裹、请求方、原因或业务时间),请求立不起来。请补齐后以新的请求身份重新提出。',
+    note: '必要内容缺失(包裹、原因或提出取消的时刻),请求立不起来。请补齐后重新提出。',
   },
   REQUEST_ENDED: {
     label: '委托已终结',

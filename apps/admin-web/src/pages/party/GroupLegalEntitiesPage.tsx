@@ -29,7 +29,7 @@ import { statusToneSurface, statusToneText } from '../../components/status-tone'
 import { catalogueViewState } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { useAnswer } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
@@ -625,7 +625,7 @@ function LegalEntityListView({
           ) : null}
         </div>
       }
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       columns={columns}
       rows={visible}
       rowKey={(row) => row.legalEntityId}
