@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "grants": [
+    {
+      "grantId": "IDP-GRANT-CARRIER-BOOKING-ANSWER-01",
+      "issuer": "http://127.0.0.1:5558/dex",
+      "subject": "CiBzeW4taW50ZWdyYXRpb24tY2Fycmllci10cnVuay0wMQ",
+      "factType": "CARRIER_BOOKING_ANSWER",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-INTEGRATION-GRANT-BASIS-CARRIER-01"
+    }
+  ]
+}

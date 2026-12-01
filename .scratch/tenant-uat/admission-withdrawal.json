@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "mappings": [
+    {
+      "mappingId": "IDP-MAP-CC-SHIPMENT-REQUEST-WITHDRAWAL-01",
+      "capability": "CUSTOMER_COMMAND",
+      "factKind": "SHIPMENT_REQUEST_WITHDRAWAL",
+      "objectScope": "SYN-PILOT-SCOPE/customer-commands@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-WITHDRAWAL-01"
+    }
+  ]
+}

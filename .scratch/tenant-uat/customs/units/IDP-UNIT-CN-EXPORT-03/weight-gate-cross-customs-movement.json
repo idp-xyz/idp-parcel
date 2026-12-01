@@ -1,0 +1,7 @@
+{
+  "tenantId": "IDP-DEMO",
+  "scopeRef": "IDP-UNIT-CN-EXPORT-03",
+  "action": "CROSS_CUSTOMS_MOVEMENT",
+  "boundaryRef": "IDP-PROC-CN-EXPORT",
+  "notAPrecondition": true
+}

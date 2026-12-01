@@ -1,0 +1,8 @@
+{
+  "tenantId": "IDP-DEMO",
+  "scopeRef": "IDP-UNIT-CN-EXPORT-04",
+  "action": "OUTBOUND_RELEASE",
+  "boundaryRef": "IDP-PROC-CN-EXPORT",
+  "preconditionRef": "IDP-PRE-EXPORT-RELEASED",
+  "state": "MET"
+}

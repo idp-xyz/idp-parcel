@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "mappings": [
+    {
+      "mappingId": "IDP-MAP-OD-TRANSPORT-COMMISSION-SUBMISSION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "TRANSPORT_COMMISSION_SUBMISSION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-COMMISSION-01"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "tenantId": "IDP-DEMO",
+  "scope": "SYN-SCOPE-01",
+  "forms": [
+    { "productId": "SYN-PROD-CN-SG-EXPRESS", "version": "v2", "form": "NETWORK_SERVICE" }
+  ]
+}

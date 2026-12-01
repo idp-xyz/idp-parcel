@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "grants": [
+    {
+      "grantId": "IDP-GRANT-BROKER-EXTERNAL-RESULT-01",
+      "issuer": "http://127.0.0.1:5558/dex",
+      "subject": "CiFzeW4taW50ZWdyYXRpb24tY3VzdG9tcy1icm9rZXItMDE",
+      "factType": "CUSTOMS_EXTERNAL_RESULT",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-INTEGRATION-GRANT-BASIS-BROKER-01"
+    }
+  ]
+}

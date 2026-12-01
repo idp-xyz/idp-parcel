@@ -1,0 +1,5 @@
+{
+  "tenantId": "IDP-DEMO",
+  "target": "IDP-CHANNEL-CN-EXPORT",
+  "endpoint": "http://127.0.0.1:19182/declarations"
+}

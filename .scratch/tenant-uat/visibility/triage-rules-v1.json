@@ -1,0 +1,14 @@
+{
+  "tenantId": "IDP-DEMO",
+  "version": "IDP-VE-TRIAGE-V1",
+  "approvedBy": "IDP-OPS-TRACKING-LEAD",
+  "effectiveFrom": "2026-01-05T00:00:00Z",
+  "entries": [
+    {
+      "kind": "DEPARTURE_GATE_BLOCKED",
+      "confidence": "SOURCE_CONFIRMED",
+      "outcome": "AUTO_ESTABLISH",
+      "team": "IDP-TEAM-EXCEPTION"
+    }
+  ]
+}

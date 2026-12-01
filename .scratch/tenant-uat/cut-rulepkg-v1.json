@@ -1,0 +1,14 @@
+{
+  "tenantId": "IDP-DEMO",
+  "cuts": [
+    {
+      "kind": "ACCEPTANCE_RULE_PACKAGE",
+      "scope": "SYN-SCOPE-01",
+      "objectId": "IDP-RULEPKG-CN-SG-EXPRESS-01",
+      "version": "v1",
+      "successorVersion": "v2",
+      "reference": "IDP-CUT-RULEPKG-CN-SG-EXPRESS-V1",
+      "correctedAt": "2026-12-01T04:35:00Z"
+    }
+  ]
+}

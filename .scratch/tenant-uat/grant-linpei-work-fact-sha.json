@@ -1,0 +1,14 @@
+{
+  "tenantId": "IDP-DEMO",
+  "grants": [
+    {
+      "grantId": "IDP-GRANT-LINPEI-WORK-FACT-SHA-HUB-01",
+      "issuer": "http://127.0.0.1:5557/dex",
+      "subject": "CgZMSU5QRUkSBWxvY2Fs",
+      "capabilityFace": "WORK_FACT_REGISTRATION",
+      "workScope": {"kind": "NODE", "reference": "SYN-NODE-SHA-HUB"},
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-GRANT-BASIS-WF-SHA-01"
+    }
+  ]
+}

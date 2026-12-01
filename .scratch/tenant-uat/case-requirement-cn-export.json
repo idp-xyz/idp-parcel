@@ -1,0 +1,8 @@
+{
+  "tenantId": "IDP-DEMO",
+  "jurisdictionRef": "IDP-JUR-CN",
+  "direction": "EXPORT",
+  "procedureRef": "IDP-PROC-CN-EXPORT",
+  "required": true,
+  "basis": "IDP-BASIS-CASE-REQ-CN-EXPORT"
+}
