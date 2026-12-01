@@ -147,7 +147,7 @@ SELECT
       WHERE tenant_id = $1 AND effective_from <= $2
         AND (effective_to IS NULL OR effective_to > $2)),
     (SELECT coalesce(jsonb_agg(jsonb_build_object(
-            'code', line_code, 'version', version, 'segments', segments,
+            'code', line_code, 'version', version, 'segments', segments, 'sole_node', sole_node,
             'timezone', business_timezone, 'scope', applicable_scope,
             'effective_from', effective_from, 'effective_to', effective_to
         ) ORDER BY line_code, version), '[]'::jsonb)
@@ -278,7 +278,7 @@ func rebuildCatalogSnapshot(
 	}
 	for _, row := range lines {
 		snapshot.Lines = append(snapshot.Lines, ports.LineDefinitionVersion{
-			Code: row.Code, Version: row.Version, Segments: row.Segments,
+			Code: row.Code, Version: row.Version, Segments: row.Segments, SoleNode: stringOf(row.SoleNode),
 			BusinessTimezone: row.Timezone, ApplicableScope: row.Scope,
 			EffectiveFrom: row.EffectiveFrom, EffectiveTo: timeOf(row.EffectiveTo),
 			HasEffectiveTo: row.EffectiveTo != nil,
@@ -410,6 +410,7 @@ type lineVersionRow struct {
 	Code          string     `json:"code"`
 	Version       int32      `json:"version"`
 	Segments      []string   `json:"segments"`
+	SoleNode      *string    `json:"sole_node"`
 	Timezone      string     `json:"timezone"`
 	Scope         string     `json:"scope"`
 	EffectiveFrom time.Time  `json:"effective_from"`
@@ -683,8 +684,8 @@ func (catalog *NetworkCatalog) RegisterConnectionVersion(
 }
 
 // RegisterLineVersion 追加一条线路版本。Segments 是连接身份的有序数组，序即语义
-// （「线路由一个或多个网络连接按明确顺序组成」），原样落 jsonb；至少一段由库上
-// CHECK 守。版本纪律同 RegisterNodeVersion。
+// （「线路由一个或多个网络连接按明确顺序组成」），原样落 jsonb；「至少一段，或者不带段而指名
+// 唯一节点」由库上 CHECK 守（迁移 0038）。版本纪律同 RegisterNodeVersion。
 func (catalog *NetworkCatalog) RegisterLineVersion(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -694,9 +695,18 @@ func (catalog *NetworkCatalog) RegisterLineVersion(
 	if err != nil {
 		return fmt.Errorf("register line version: %w", err)
 	}
-	segments, err := json.Marshal(row.Segments)
+	// nil 切片会编成 null，撞 jsonb_typeof = 'array' 的 CHECK；单节点线路的空段链要落成 []。
+	segmentList := row.Segments
+	if segmentList == nil {
+		segmentList = []string{}
+	}
+	segments, err := json.Marshal(segmentList)
 	if err != nil {
 		return fmt.Errorf("register line version: 编码段链：%w", err)
+	}
+	var soleNode *string
+	if row.SoleNode != "" {
+		soleNode = &row.SoleNode
 	}
 	if !row.HasEffectiveTo {
 		if _, err := executor.Exec(ctx,
@@ -711,10 +721,10 @@ func (catalog *NetworkCatalog) RegisterLineVersion(
 	}
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO network_routing.line_version
-			(tenant_id, line_code, version, segments, business_timezone,
+			(tenant_id, line_code, version, segments, sole_node, business_timezone,
 			 applicable_scope, effective_from, effective_to, basis_ref)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		tenant.String(), row.Code, row.Version, segments,
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		tenant.String(), row.Code, row.Version, segments, soleNode,
 		row.BusinessTimezone, row.ApplicableScope, row.EffectiveFrom.UTC(),
 		optionalTime(row.EffectiveTo, row.HasEffectiveTo), basisColumn(row.Basis),
 	); err != nil {

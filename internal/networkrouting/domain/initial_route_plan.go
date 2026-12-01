@@ -322,7 +322,9 @@ func FormInitialRoutePlan(spec InitialRoutePlanSpec) (InitialRoutePlan, error) {
 		return InitialRoutePlan{}, ErrSelectedCandidateNotFound
 	}
 
-	if len(spec.Legs) == 0 || spec.Legs[0].kind != BetweenNodesLeg {
+	// 段链至少一段；首段可以就是交付段——单节点线路的计划只有「从派送站交到交付范围」这一段，
+	// 它的唯一计划节点是那个派送站。交付段只许在末尾，所以首段是交付段时它也是全部。
+	if len(spec.Legs) == 0 {
 		return InitialRoutePlan{}, ErrInvalidRoutePlan
 	}
 	for index, leg := range spec.Legs {
@@ -514,15 +516,25 @@ func (citation PlannedLegCostCitation) valid() bool {
 }
 
 // Nodes 按节点间段推导有序计划节点序列。节点不单独存一份：两份就可能各说各话，而段链连续
-// 由构造期保证。交付范围不是计划节点，不进序列。
+// 由构造期保证。交付范围不是计划节点，不进序列；只有交付段的计划，序列就是交付段起点那一个节点。
 func (plan InitialRoutePlan) Nodes() []PlanNodeReference {
 	legs := plan.NodeLegs()
 	nodes := make([]PlanNodeReference, 0, len(legs)+1)
-	nodes = append(nodes, legs[0].from)
+	nodes = append(nodes, plan.legs[0].from)
 	for _, leg := range legs {
 		nodes = append(nodes, leg.to)
 	}
 	return nodes
+}
+
+// NodeSequence 是 Nodes 的字符串形态，供已执行前缀与冻结判断用（JudgeExecutedPrefix 按名字切前缀）。
+func (plan InitialRoutePlan) NodeSequence() []string {
+	nodes := plan.Nodes()
+	sequence := make([]string, 0, len(nodes))
+	for _, node := range nodes {
+		sequence = append(sequence, node.String())
+	}
+	return sequence
 }
 
 func (plan InitialRoutePlan) Strategy() RouteStrategyReference {

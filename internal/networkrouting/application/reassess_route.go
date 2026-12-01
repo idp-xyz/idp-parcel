@@ -373,12 +373,12 @@ func (handler *ReassessRouteHandler) startingPoint(
 }
 
 // planNodesOf 取计划的节点序列，只由节点间段推（ADR-0217）：交付段之后没有可控节点，把它计入
-// 剩余段数，冻结边界会整体提前一个节点。答不出只可能是计划绕过了构造门——FormInitialRoutePlan
-// 保证节点间段连续且至少一段——那是编程错误，响亮报错；折成「冻结形态未配置」会把它伪装成租户
-// 配置缺口。
+// 剩余段数，冻结边界会整体提前一个节点。只有交付段的计划（单节点线路）序列就是那个派送站，
+// 剩余段数为零。答不出只可能是计划绕过了构造门——FormInitialRoutePlan 保证段链连续且至少一段——
+// 那是编程错误，响亮报错；折成「冻结形态未配置」会把它伪装成租户配置缺口。
 func planNodesOf(plan domain.InitialRoutePlan) ([]string, error) {
-	nodes, ok := domain.PlanNodes(plan.NodeLegs())
-	if !ok {
+	nodes := plan.NodeSequence()
+	if len(nodes) == 0 {
 		return nil, fmt.Errorf("network routing: plan %s yields no node sequence", plan.Version().String())
 	}
 	return nodes, nil

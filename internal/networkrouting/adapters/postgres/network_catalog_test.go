@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -300,6 +301,52 @@ func TestCatalogRevisionAdvancesWithEveryRegistrationKind(t *testing.T) {
 	}
 	if second.Revision == first.Revision {
 		t.Fatal("目录变了修订必须换代——重校靠它发现证据已被替代")
+	}
+}
+
+// Covers: 单节点线路落库读回——不带段链、只指名唯一节点的线路版本原样落回（段链为空数组、sole_node 有值），交付段
+// 的成本依据挂在段号 0；库上 CHECK（迁移 0038）拒两格都空与两格都给。
+func TestASoleNodeLineVersionRoundTripsAndTheCheckKeepsTheTwoFormsApart(t *testing.T) {
+	catalog, transactor, _ := newNetworkCatalog(t)
+	ctx := t.Context()
+	tenant := scalar(t, domain.NewTenantID, "tenant-1")
+	effective := catalogAsOf.Add(-time.Hour)
+
+	within(t, transactor, ctx, func(txCtx context.Context) error {
+		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
+			Code: "line-lm", Version: 1, SoleNode: "node-lm",
+			BusinessTimezone: "Asia/Singapore", ApplicableScope: "scope-declared", EffectiveFrom: effective,
+		}); err != nil {
+			return err
+		}
+		return catalog.RegisterLineCostBases(txCtx, tenant, "line-lm", 1, []ports.LineSegmentCostBasis{
+			{SegmentIndex: 0, Kind: ports.SupplierBuyPlanBasis, Reference: "plan-lm/v1"},
+		})
+	})
+
+	snapshot, _, err := catalog.LoadDefinitionsAt(ctx, tenant, catalogAsOf)
+	if err != nil {
+		t.Fatalf("读回：%v", err)
+	}
+	if len(snapshot.Lines) != 1 || snapshot.Lines[0].SoleNode != "node-lm" || len(snapshot.Lines[0].Segments) != 0 {
+		t.Fatalf("单节点线路读回 = %+v", snapshot.Lines)
+	}
+	bases, err := catalog.LoadLineCostBases(ctx, tenant, "line-lm", 1)
+	if err != nil || len(bases) != 1 || bases[0].SegmentIndex != 0 {
+		t.Fatalf("交付段依据 = %+v err=%v", bases, err)
+	}
+
+	for name, row := range map[string]ports.LineDefinitionVersion{
+		"两格都空": {Code: "line-blank", Version: 1, BusinessTimezone: "Asia/Singapore", ApplicableScope: "scope-declared", EffectiveFrom: effective},
+		"两格都给": {Code: "line-both", Version: 1, Segments: []string{"conn-a-b"}, SoleNode: "node-lm",
+			BusinessTimezone: "Asia/Singapore", ApplicableScope: "scope-declared", EffectiveFrom: effective},
+	} {
+		err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+			return catalog.RegisterLineVersion(txCtx, tenant, row)
+		})
+		if err == nil || !strings.Contains(err.Error(), "line_version_segments_or_sole_node") {
+			t.Fatalf("%s：err = %v，想要撞 line_version_segments_or_sole_node", name, err)
+		}
 	}
 }
 

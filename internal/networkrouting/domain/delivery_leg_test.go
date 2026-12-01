@@ -87,16 +87,42 @@ func TestAPlanEndsWithADeliveryLegToTheDeliveryScope(t *testing.T) {
 	}
 }
 
-// Covers: AT-NR-056——交付段至多一段、只在末尾、起于末个计划节点；整条段链没有节点间段也不成计划。
+// Covers: 单节点线路的计划只有一段交付段：唯一计划节点是交付段起点那个派送站，节点间段为空，已执行前缀在
+// 该站建立、剩余段数为零；段引用照旧按整条段链数，交付段序位为 1。
+func TestAPlanMayConsistOfADeliveryLegAlone(t *testing.T) {
+	spec := planSpec(t)
+	spec.Legs = []domain.PlannedLeg{deliveryLeg(t, "node-destination", "area-sg@1", 60)}
+	plan, err := domain.FormInitialRoutePlan(spec)
+	if err != nil {
+		t.Fatalf("只有交付段的计划：%v", err)
+	}
+	if len(plan.NodeLegs()) != 0 {
+		t.Fatalf("节点间段 = %+v，想要空", plan.NodeLegs())
+	}
+	nodes := plan.Nodes()
+	if len(nodes) != 1 || nodes[0].String() != "node-destination" {
+		t.Fatalf("计划节点 = %v，想要只有派送站", nodes)
+	}
+	if sequence := plan.NodeSequence(); len(sequence) != 1 || sequence[0] != "node-destination" {
+		t.Fatalf("节点序列 = %v", sequence)
+	}
+	first, found := plan.LegAt(1)
+	if !found || first.Kind() != domain.DeliveryLeg {
+		t.Fatalf("首段 = %+v found=%v，想要交付段", first, found)
+	}
+	prefix := domain.JudgeExecutedPrefix(plan.NodeSequence(), domain.TransportHandoverControl, "node-destination")
+	if prefix.Grade() != domain.ExecutedPrefixEstablished || prefix.RemainingSegments() != 0 {
+		t.Fatalf("在派送站的前缀 = %v 剩余 %d，想要已建立且剩余 0", prefix.Grade(), prefix.RemainingSegments())
+	}
+}
+
+// Covers: AT-NR-056——交付段至多一段、只在末尾、起于末个计划节点。
 func TestAPlanRefusesAMisplacedDeliveryLeg(t *testing.T) {
 	cases := map[string][]domain.PlannedLeg{
 		"交付段在中间": {
 			plannedLeg(t, "node-origin", "node-hub", false),
 			deliveryLeg(t, "node-hub", "area-sg@1", 60),
 			plannedLeg(t, "node-hub", "node-destination", false),
-		},
-		"只有交付段": {
-			deliveryLeg(t, "node-destination", "area-sg@1", 60),
 		},
 		"交付段起点不是末个节点": {
 			plannedLeg(t, "node-origin", "node-hub", false),

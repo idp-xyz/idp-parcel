@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { useAddressKeyword, type WorkbenchColumn } from '../../templates';
@@ -120,7 +120,7 @@ function columnsOf(family: NetworkCatalogFamily, names: PlaceNameIndex): Workben
     case 'connection':
       return [identity, { key: 'endpoints', header: '从 → 到', render: (row) => placePairLabel(names, row.fromNode, row.toNode) }, status, zone, period];
     case 'line':
-      return [identity, { key: 'segments', header: '途经的运输连接', render: (row) => mono((row.segments ?? []).join(' → ') || '—') }, status, scope, period];
+      return [identity, { key: 'segments', header: '途经的运输连接', render: (row) => lineRouteCell(row, names) }, status, scope, period];
     case 'availability-adjustment':
       return [
         identity,
@@ -150,6 +150,17 @@ function columnsOf(family: NetworkCatalogFamily, names: PlaceNameIndex): Workben
   }
 }
 
+/** 线路的走向：经运输连接的列出连接顺序；只有一个派送网点、不经连接的线路说出那个网点。 */
+function lineRouteCell(row: Row, names: PlaceNameIndex): ReactNode {
+  if (row.segments && row.segments.length > 0) {
+    return mono(row.segments.join(' → '));
+  }
+  if (row.soleNode) {
+    return <span>仅 {placeLabel(names, row.soleNode)}（不经运输连接）</span>;
+  }
+  return mono('—');
+}
+
 function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex): DetailFact[] {
   const period: DetailFact = { label: '有效期', value: <span className="font-mono">{periodText(row)}</span> };
   switch (family) {
@@ -162,7 +173,7 @@ function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex):
       ];
     case 'line':
       return [
-        { label: '途经', value: <span className="font-mono">{(row.segments ?? []).join(' → ') || '—'}</span> },
+        { label: '途经', value: lineRouteCell(row, names) },
         { label: '适用服务', value: row.applicableScope ? labelFor(row.applicableScope) : '—' },
         { label: '时区', value: timeZoneLabel(row.businessTimezone) },
         period,

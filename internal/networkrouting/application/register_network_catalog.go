@@ -109,6 +109,9 @@ const (
 	// CatalogCoverageCountryNotInCatalogue 是覆盖国家形状对、却不在产品内置的国家 / 地区目录里（ADR-0345 决定五）：
 	// 要改的是那个国家码。与覆盖不成形分开，因为恢复动作不同——前者是码写错了形状，后者是码合法而目录不认。
 	CatalogCoverageCountryNotInCatalogue
+	// CatalogSoleNodeWithSegments 是线路既给了段链又指名了唯一节点：两种形态互斥——带连接的线路两端由连接定，
+	// 再指一个节点就有两处说起讫。要删的是其中一格，与零段（两格都没给）分开。
+	CatalogSoleNodeWithSegments
 )
 
 func (reason CatalogRefusalReason) String() string {
@@ -163,6 +166,8 @@ func (reason CatalogRefusalReason) String() string {
 		return "LEG_ZONE_WITHOUT_COST_BASIS"
 	case CatalogConnectionCodeCarriesBasisSeparator:
 		return "CONNECTION_CODE_CARRIES_BASIS_SEPARATOR"
+	case CatalogSoleNodeWithSegments:
+		return "SOLE_NODE_WITH_SEGMENTS"
 	default:
 		return ""
 	}
@@ -313,8 +318,14 @@ func (service *NetworkCatalogRegistration) RegisterLineVersion(
 		row.EffectiveFrom, row.EffectiveTo, row.HasEffectiveTo); reason != CatalogRefusalReasonNone {
 		return catalogRefused(reason), nil
 	}
-	if len(row.Segments) == 0 {
+	// 线路两种形态：带连接的段链，或不带连接只指名唯一节点（只做尾程的租户用一个派送站开网）。
+	// 两格都空是零段；两格都给是两处说起讫。
+	soleNode := catalogPresent(row.SoleNode)
+	switch {
+	case len(row.Segments) == 0 && !soleNode:
 		return catalogRefused(CatalogSegmentsMissing), nil
+	case len(row.Segments) > 0 && soleNode:
+		return catalogRefused(CatalogSoleNodeWithSegments), nil
 	}
 	// 段链里的空身份是登记方漏填，不是一段「无名连接」——序即语义，缺一环链就断。
 	for _, segment := range row.Segments {
@@ -328,7 +339,8 @@ func (service *NetworkCatalogRegistration) RegisterLineVersion(
 	case !catalogPresent(row.ApplicableScope):
 		return catalogRefused(CatalogApplicableScopeMissing), nil
 	}
-	if !costBasesWellFormed(command.CostBases, len(row.Segments)) {
+	// 段号对段链数组下标；段链之后再多一格给交付段——它在计划里排在全部节点间段之后，序位正是段链长度。
+	if !costBasesWellFormed(command.CostBases, len(row.Segments)+1) {
 		return catalogRefused(CatalogCostBasisMalformed), nil
 	}
 
@@ -344,12 +356,12 @@ func (service *NetworkCatalogRegistration) RegisterLineVersion(
 	return catalogRegistered(), nil
 }
 
-// costBasesWellFormed 与迁移 0016 的 CHECK 与主键同格：段号对段链数组下标、一段至多一条依据、种类在封闭两类里、
-// 引用非空白。撞库上约束会把整个环境事务打进中止态，登记方只拿到一段约束名。
-func costBasesWellFormed(bases []ports.LineSegmentCostBasis, segments int) bool {
+// costBasesWellFormed 与迁移 0016 的 CHECK 与主键同格：段号落在可挂依据的序位内（段链各段加末尾的交付段）、
+// 一段至多一条依据、种类在封闭两类里、引用非空白。撞库上约束会把整个环境事务打进中止态，登记方只拿到一段约束名。
+func costBasesWellFormed(bases []ports.LineSegmentCostBasis, positions int) bool {
 	seen := make(map[int]struct{}, len(bases))
 	for _, basis := range bases {
-		if basis.SegmentIndex < 0 || basis.SegmentIndex >= segments {
+		if basis.SegmentIndex < 0 || basis.SegmentIndex >= positions {
 			return false
 		}
 		if _, duplicated := seen[basis.SegmentIndex]; duplicated {

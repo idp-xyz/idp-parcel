@@ -303,6 +303,7 @@ type lineVersionBody struct {
 	Code             string   `json:"code"`
 	Version          int32    `json:"version"`
 	Segments         []string `json:"segments"`
+	SoleNode         string   `json:"soleNode,omitempty"`
 	BusinessTimezone string   `json:"businessTimezone"`
 	ApplicableScope  string   `json:"applicableScope"`
 	EffectiveFrom    string   `json:"effectiveFrom"`
@@ -314,6 +315,7 @@ func lineVersionBodyOf(row ports.LineDefinitionVersion) lineVersionBody {
 		Code:             row.Code,
 		Version:          row.Version,
 		Segments:         row.Segments,
+		SoleNode:         row.SoleNode,
 		BusinessTimezone: row.BusinessTimezone,
 		ApplicableScope:  row.ApplicableScope,
 		EffectiveFrom:    utcText(row.EffectiveFrom),

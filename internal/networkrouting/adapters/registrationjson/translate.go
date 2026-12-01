@@ -562,9 +562,11 @@ type connectionPayload struct {
 }
 
 type lineContent struct {
-	Segments         []string `json:"segments"`
-	BusinessTimezone string   `json:"business_timezone"`
-	ApplicableScope  string   `json:"applicable_scope"`
+	Segments []string `json:"segments"`
+	// SoleNode 是不带连接的线路指名的唯一节点；与 segments 互斥，由受理门核。
+	SoleNode         string `json:"sole_node"`
+	BusinessTimezone string `json:"business_timezone"`
+	ApplicableScope  string `json:"applicable_scope"`
 	// CostBases 缺席即这一版不挂成本依据；段号对 segments 数组下标。
 	CostBases []costBasisPayload `json:"cost_bases"`
 }
@@ -578,6 +580,7 @@ func (content lineContent) row(header versionHeader) (ports.LineDefinitionVersio
 		Code:             header.code,
 		Version:          header.version,
 		Segments:         content.Segments,
+		SoleNode:         content.SoleNode,
 		BusinessTimezone: content.BusinessTimezone,
 		ApplicableScope:  content.ApplicableScope,
 		EffectiveFrom:    header.effectiveFrom,

@@ -364,3 +364,17 @@ func TestALineRowCarriesItsCostBases(t *testing.T) {
 		t.Fatal("集外的成本依据种类应在入库前拒")
 	}
 }
+
+// Covers: 单节点线路的登记行——不带 segments、以 sole_node 指名唯一节点，原样译到行上；两格互斥由受理门核，译装不拒。
+func TestASoleNodeLineRowCarriesItsNode(t *testing.T) {
+	command, err := registrationjson.LineVersionFromJSON([]byte(`{"tenant_id": "SYN-TENANT-01",
+		"code": "SYN-LINE-LM", "version": 1, "sole_node": "SYN-NODE-LM",
+		"business_timezone": "Asia/Singapore", "applicable_scope": "NETWORK_SERVICE", "effective_from": "2026-09-01T00:00:00Z",
+		"cost_bases": [{"segment_index": 0, "kind": "SUPPLIER_BUY_PLAN", "reference": "SYN-PLAN-LM/v1"}]}`))
+	if err != nil {
+		t.Fatalf("译装：%v", err)
+	}
+	if command.Line.SoleNode != "SYN-NODE-LM" || len(command.Line.Segments) != 0 || len(command.CostBases) != 1 {
+		t.Fatalf("行 = %+v 依据 = %+v", command.Line, command.CostBases)
+	}
+}

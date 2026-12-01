@@ -207,9 +207,12 @@ func (adapter *RouteCandidateCostAdapter) LoadCandidateCosts(
 	out := nrports.RouteCandidateCosts{FactsBasis: facts.Basis}
 	offset := 0
 	for _, path := range evidence.Paths {
-		count := len(path.Legs)
-		legSlice := legs[offset : offset+count]
-		offset += count
+		// 各候选的段在 legs 里连续排列；没挂依据而跳过的交付段不占位，所以按候选切而不按段数切。
+		start := offset
+		for offset < len(legs) && legs[offset].candidate == path.Candidate {
+			offset++
+		}
+		legSlice := legs[start:offset]
 
 		citations, amountMinor, currency, pending, err := adapter.compose(legSlice, evidence.HasComparisonCurrency, facts.Basis)
 		if err != nil {
@@ -246,6 +249,10 @@ func (adapter *RouteCandidateCostAdapter) LoadCandidateCosts(
 
 // resolveLegs 逐候选逐段解引用：外包段引用即方案「id/version」；内部段经解析桥拿方案引用；
 // 没挂依据、政策没登正文或方案不在册，段如实缺目标（待判断）。段号对段链数组下标。
+//
+// 交付段排在全部节点间段之后，依据位就是段链长度。它没挂依据时与节点间段不同：有节点间段的候选照旧只比
+// 节点间段（派送那一截此前从不计价，不能因为多了一格可挂而把所有没挂的租户整体推成待判断）；候选只有交付段
+// 时（单节点线路），没挂依据就是没有任何一段可比，如实待判断。
 func (adapter *RouteCandidateCostAdapter) resolveLegs(
 	ctx context.Context,
 	key nrdomain.InitialRouteJudgmentKey,
@@ -267,10 +274,14 @@ func (adapter *RouteCandidateCostAdapter) resolveLegs(
 		if err != nil {
 			return nil, fmt.Errorf("load line cost bases for %s: %w", code, err)
 		}
-		for ordinal := range path.Legs {
-			entry := legEvaluation{ordinal: ordinal + 1, candidate: path.Candidate, leg: path.Legs[ordinal]}
+		planLegs := path.PlanLegs()
+		for ordinal := range planLegs {
+			entry := legEvaluation{ordinal: ordinal + 1, candidate: path.Candidate, leg: planLegs[ordinal]}
 			basis := basisAt(bases, ordinal)
 			if basis == nil {
+				if planLegs[ordinal].Kind() == nrdomain.DeliveryLeg && len(path.Legs) > 0 {
+					continue
+				}
 				// 段没挂依据：缺依据如实待判断，不以零或邻段顶替。
 				legs = append(legs, entry)
 				continue
@@ -443,6 +454,10 @@ func (adapter *RouteCandidateCostAdapter) compose(
 	var citations []nrdomain.PlannedLegCostCitation
 	var sum ppdomain.Money
 	sumStarted := false
+	// 一段都没有（单节点候选的交付范围没解析出来，交付段不成）：没有东西可比，整体不可计价；它在区域那一层已出局。
+	if len(legs) == 0 {
+		return nil, nil, "", false, nil
+	}
 	for _, leg := range legs {
 		if !leg.hasEvaluation {
 			return nil, nil, "", true, nil

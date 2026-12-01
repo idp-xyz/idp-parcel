@@ -134,10 +134,14 @@ type ConnectionDefinitionVersion struct {
 
 // LineDefinitionVersion 是一条线路的适用版本行；Segments 是连接身份的有序数组。逐段成本依据是另一张表上
 // 的行，随登记命令到达（RegisterLineVersionCommand.CostBases），不在本行类型里。
+//
+// 线路也可以只声明一个节点而不带连接（SoleNode 非空、Segments 为空）：只做尾程的租户用一个派送站就能开网，
+// 候选只有交付段。两种形态互斥——带连接的线路两端由连接定，不再另指节点。
 type LineDefinitionVersion struct {
 	Code             string
 	Version          int32
 	Segments         []string
+	SoleNode         string
 	BusinessTimezone string
 	ApplicableScope  string
 	EffectiveFrom    time.Time

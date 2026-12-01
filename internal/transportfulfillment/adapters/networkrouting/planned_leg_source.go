@@ -107,6 +107,11 @@ func (adapter *PrepareOnInitialRoute) HandleFormedInitialRoute(ctx context.Conte
 	if err != nil {
 		return err
 	}
+	// 计划成了、却一段节点间段都没有（单节点线路：只有交付段），就没有一条网络连接可备班次。这不是「无路线」
+	// ——路线有，只是不经运输连接——也不能交编排：编排把「成了路线却零段」当命令写坏了拒掉。零写入入账。
+	if command.Route == tfapplication.PlannedRouteFormed && len(command.Legs) == 0 {
+		return nil
+	}
 	result, err := adapter.prepare.Prepare(ctx, command)
 	if err != nil {
 		return err

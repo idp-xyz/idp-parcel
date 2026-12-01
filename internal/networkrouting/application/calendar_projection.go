@@ -14,6 +14,9 @@ import (
 // 末个节点的日历登了派送时长、且候选的交付范围已解析出来（scoped），段链末尾接一段交付段，
 // 候选的投影窗口也延到交付段的终点（ADR-0217）：预计承诺说的是交到收件人，止于交付节点的投影
 // 会把派送那一截算成零。没登派送时长就不成段，投影止于离开交付节点。
+//
+// 单节点线路的候选只有这一段交付段可成：它的节点日历没登派送时长，候选就一段都没有，与没登日历
+// 同一格——第三返回值点名那个节点，不交一条零段的路径。
 func projectCandidateTime(
 	candidate catalogCandidate,
 	scope domain.ServiceAreaVersionReference,
@@ -24,7 +27,7 @@ func projectCandidateTime(
 ) (domain.CandidateTimeProjection, ports.CandidatePath, string, error) {
 	none := domain.CandidateTimeProjection{}
 	noPath := ports.CandidatePath{}
-	order := nodeOrder(candidate)
+	order := candidate.nodes()
 	cursor := asOf.UTC()
 	var basis []string
 	path := ports.CandidatePath{Candidate: candidate.id, Legs: make([]domain.PlannedLeg, 0, len(candidate.legs))}
@@ -35,6 +38,9 @@ func projectCandidateTime(
 		}
 		calendar, registered := nodeCalendar(calendars, node)
 		if !registered || calendar.ProcessingMinutes == nil {
+			return none, noPath, node, nil
+		}
+		if len(candidate.legs) == 0 && calendar.DeliveryMinutes == nil {
 			return none, noPath, node, nil
 		}
 		departed, err := departAt(cursor, definition.BusinessTimezone, calendar)
@@ -81,17 +87,6 @@ func projectCandidateTime(
 		return none, noPath, "", err
 	}
 	return projection, path, "", nil
-}
-
-func nodeOrder(candidate catalogCandidate) []string {
-	if len(candidate.legs) == 0 {
-		return nil
-	}
-	order := []string{candidate.legs[0].FromNode}
-	for _, leg := range candidate.legs {
-		order = append(order, leg.ToNode)
-	}
-	return order
 }
 
 func nodeCalendar(calendars []ports.ServiceCalendarDefinitionVersion, node string) (ports.ServiceCalendarDefinitionVersion, bool) {

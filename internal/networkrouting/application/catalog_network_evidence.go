@@ -205,13 +205,28 @@ func catalogConfiguredFor(snapshot ports.NetworkCatalogSnapshot, configured bool
 }
 
 // catalogCandidate 是一条候选线路在判断时点的折叠结果：线路版本、按序解析出的连接，以及首节点所服务的始发
-// 区域与末节点所服务的交付区域。
+// 区域与末节点所服务的交付区域。单节点线路没有连接，首末节点都是它指名的那一个。
 type catalogCandidate struct {
 	id               domain.CandidateID
 	line             ports.LineDefinitionVersion
 	legs             []ports.ConnectionDefinitionVersion
 	originAreas      []areaCoverage
 	destinationAreas []areaCoverage
+}
+
+// nodes 交回候选途经的节点顺序：段链首节点起、逐段到达节点止；单节点线路只有它指名的那一个。
+func (candidate catalogCandidate) nodes() []string {
+	if len(candidate.legs) == 0 {
+		if candidate.line.SoleNode == "" {
+			return nil
+		}
+		return []string{candidate.line.SoleNode}
+	}
+	order := []string{candidate.legs[0].FromNode}
+	for _, leg := range candidate.legs {
+		order = append(order, leg.ToNode)
+	}
+	return order
 }
 
 type areaCoverage struct {
@@ -228,6 +243,9 @@ type areaCoverage struct {
 //
 // 首段或末段连接在判断时点没有适用版本时，定不出线路两端，就判不了它是不是候选，候选空间闭合不了，交回
 // ErrCatalogUnresolvable；判定为候选的线路再逐段核连接、段链与节点。
+//
+// 单节点线路（只做尾程的租户）两端都是它指名的那个节点：同一节点要同时服务某区域的始发与交付角色——包裹在
+// 这里收进来、也从这里派出去。它没有连接可解析，只核节点有适用版本。
 func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, purpose domain.ServicePurpose) ([]catalogCandidate, error) {
 	connections := make(map[string]ports.ConnectionDefinitionVersion, len(snapshot.Connections))
 	for _, connection := range snapshot.Connections {
@@ -248,16 +266,22 @@ func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, purpose do
 			continue
 		}
 		lineReference := versionReference(line.Code, line.Version)
-		if len(line.Segments) == 0 {
-			return nil, fmt.Errorf("%w: line %s has no segments", ErrCatalogUnresolvable, lineReference)
+		var firstNode, lastNode string
+		switch {
+		case len(line.Segments) > 0:
+			first, firstFound := connections[line.Segments[0]]
+			last, lastFound := connections[line.Segments[len(line.Segments)-1]]
+			if !firstFound || !lastFound {
+				return nil, fmt.Errorf("%w: line %s: its first or last connection has no applicable version, so its ends are unknown",
+					ErrCatalogUnresolvable, lineReference)
+			}
+			firstNode, lastNode = first.FromNode, last.ToNode
+		case line.SoleNode != "":
+			firstNode, lastNode = line.SoleNode, line.SoleNode
+		default:
+			return nil, fmt.Errorf("%w: line %s has neither segments nor a sole node", ErrCatalogUnresolvable, lineReference)
 		}
-		first, firstFound := connections[line.Segments[0]]
-		last, lastFound := connections[line.Segments[len(line.Segments)-1]]
-		if !firstFound || !lastFound {
-			return nil, fmt.Errorf("%w: line %s: its first or last connection has no applicable version, so its ends are unknown",
-				ErrCatalogUnresolvable, lineReference)
-		}
-		origin, destination := originByNode[first.FromNode], destinationByNode[last.ToNode]
+		origin, destination := originByNode[firstNode], destinationByNode[lastNode]
 		if len(origin) == 0 || len(destination) == 0 {
 			continue
 		}
@@ -302,13 +326,21 @@ func areasByNodeRole(areas []ports.ServiceAreaDefinitionVersion) (map[string][]a
 }
 
 // resolveLineLegs 按序解析一条候选线路的连接：每段在判断时点都要有适用版本、相邻两段首尾相接、途经节点都要
-// 有适用版本。缺一格就是必需网络版本未发布或目录配置损坏，交回 ErrCatalogUnresolvable。
+// 有适用版本。缺一格就是必需网络版本未发布或目录配置损坏，交回 ErrCatalogUnresolvable。单节点线路没有连接，
+// 只核那个节点有适用版本，交回空段链。
 func resolveLineLegs(
 	line ports.LineDefinitionVersion,
 	lineReference string,
 	connections map[string]ports.ConnectionDefinitionVersion,
 	nodes map[string]struct{},
 ) ([]ports.ConnectionDefinitionVersion, error) {
+	if len(line.Segments) == 0 {
+		if _, found := nodes[line.SoleNode]; !found {
+			return nil, fmt.Errorf("%w: line %s: node %s has no applicable version",
+				ErrCatalogUnresolvable, lineReference, line.SoleNode)
+		}
+		return nil, nil
+	}
 	legs := make([]ports.ConnectionDefinitionVersion, 0, len(line.Segments))
 	for index, segment := range line.Segments {
 		connection, found := connections[segment]
@@ -494,8 +526,8 @@ func (candidate catalogCandidate) touches(kind ports.CatalogTargetKind, code str
 			}
 		}
 	case ports.TargetNode:
-		for _, leg := range candidate.legs {
-			if leg.FromNode == code || leg.ToNode == code {
+		for _, node := range candidate.nodes() {
+			if node == code {
 				return true
 			}
 		}

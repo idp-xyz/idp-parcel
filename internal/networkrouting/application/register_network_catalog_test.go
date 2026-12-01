@@ -268,10 +268,21 @@ func TestCatalogRegistrationRefusesIncompleteRowsBySlot(t *testing.T) {
 			row.ApplicableScope = ""
 			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: row})
 		}, application.CatalogApplicableScopeMissing},
-		{"线路成本依据段号越出段链", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+		// 段链之后还有一格给交付段（段号等于段链长度），再往后才是越界。
+		{"线路成本依据段号越出段链与交付段", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: validLine(),
-				CostBases: []ports.LineSegmentCostBasis{{SegmentIndex: 1, Kind: ports.SupplierBuyPlanBasis, Reference: "SYN-PLAN-1/v1"}}})
+				CostBases: []ports.LineSegmentCostBasis{{SegmentIndex: 2, Kind: ports.SupplierBuyPlanBasis, Reference: "SYN-PLAN-1/v1"}}})
 		}, application.CatalogCostBasisMalformed},
+		{"线路既给段链又指名唯一节点", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validLine()
+			row.SoleNode = "SYN-NODE-A"
+			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: row})
+		}, application.CatalogSoleNodeWithSegments},
+		{"单节点线路的节点空白等于零段", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validLine()
+			row.Segments, row.SoleNode = nil, "  "
+			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: row})
+		}, application.CatalogSegmentsMissing},
 		{"线路成本依据段号为负", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: validLine(),
 				CostBases: []ports.LineSegmentCostBasis{{SegmentIndex: -1, Kind: ports.SupplierBuyPlanBasis, Reference: "SYN-PLAN-1/v1"}}})
@@ -582,6 +593,34 @@ func TestALineVersionRegistersItsCostBasesAfterTheVersionRow(t *testing.T) {
 	if double.costBasesLine != line.Code || double.costBasesVersion != line.Version || !reflect.DeepEqual(double.costBases, bases) {
 		t.Fatalf("依据行 = %s@%d %+v，想要 %s@%d %+v",
 			double.costBasesLine, double.costBasesVersion, double.costBases, line.Code, line.Version, bases)
+	}
+}
+
+// Covers: 单节点线路——只指名一个节点、不带连接的线路版本原样登进去；交付段的成本依据挂在段号等于段链长度的那一格
+// （单节点线路即段号 0），带段链的线路同样多这一格。只做尾程的租户用一个派送站就能开网。
+func TestASoleNodeLineRegistersWithADeliveryLegCostBasis(t *testing.T) {
+	double := &catalogRegistryDouble{}
+	service := newCatalogRegistration(t, double)
+	tenant := catalogTenant(t)
+	line := validLine()
+	line.Segments, line.SoleNode = nil, "SYN-NODE-LM"
+	bases := []ports.LineSegmentCostBasis{{SegmentIndex: 0, Kind: ports.SupplierBuyPlanBasis, Reference: "SYN-PLAN-LM/v1"}}
+
+	result, err := service.RegisterLineVersion(t.Context(),
+		application.RegisterLineVersionCommand{TenantID: tenant, Line: line, CostBases: bases})
+	if err != nil || result.Outcome() != application.CatalogRegistered {
+		t.Fatalf("outcome=%s refusal=%s err=%v", result.Outcome(), result.RefusalReason(), err)
+	}
+	if double.line.SoleNode != "SYN-NODE-LM" || len(double.line.Segments) != 0 || !reflect.DeepEqual(double.costBases, bases) {
+		t.Fatalf("写入口收到 line=%+v bases=%+v", double.line, double.costBases)
+	}
+
+	withSegments := validLine()
+	withSegments.Segments = []string{"SYN-CONN-A-B", "SYN-CONN-B-C"}
+	result, err = service.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant, Line: withSegments,
+		CostBases: []ports.LineSegmentCostBasis{{SegmentIndex: 2, Kind: ports.InternalPolicyBasis, Reference: "SYN-POLICY-LM/v1"}}})
+	if err != nil || result.Outcome() != application.CatalogRegistered {
+		t.Fatalf("两段线路挂交付段依据 outcome=%s refusal=%s err=%v", result.Outcome(), result.RefusalReason(), err)
 	}
 }
 

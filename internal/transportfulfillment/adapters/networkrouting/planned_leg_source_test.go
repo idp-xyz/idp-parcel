@@ -241,3 +241,29 @@ func TestTheDeliveryLegIsNotTranslatedIntoAPreparationLeg(t *testing.T) {
 		t.Fatalf("第二段引用 = %s，跳过交付段不该动前面的序位", got)
 	}
 }
+
+// Covers: 单节点线路的计划只有交付段——没有一条网络连接可备班次，零写入入账：不交编排（编排会把「成了路线却零段」
+// 当命令写坏了拒掉），也不当无路线、不报译不过去。
+func TestADeliveryOnlyPlanPreparesNothingAndIsConsumed(t *testing.T) {
+	window, err := nrdomain.NewPlannedTimeWindow(routeJudgedAt.Add(2*time.Hour), routeJudgedAt.Add(5*time.Hour),
+		nr(t, nrdomain.NewWindowBasisReference, "NODE/SYN-NODE-SIN-LM@2"))
+	if err != nil {
+		t.Fatalf("交付段窗口：%v", err)
+	}
+	delivery, err := nrdomain.NewDeliveryLeg(nrdomain.DeliveryLegSpec{
+		From:        nr(t, nrdomain.NewPlanNodeReference, "SYN-NODE-SIN-LM"),
+		Scope:       nr(t, nrdomain.NewServiceAreaVersionReference, "SYN-AREA-SG@1"),
+		Responsible: nr(t, nrdomain.NewResponsiblePartyReference, "SYN-AREA-SG@1"),
+		Window:      window,
+	})
+	if err != nil {
+		t.Fatalf("交付段：%v", err)
+	}
+	trigger := &preparationTriggerStub{}
+	if err := handle(t, routeFinderStub{record: formedRecord(t, delivery), found: true}, trigger); err != nil {
+		t.Fatalf("只有交付段的计划：%v", err)
+	}
+	if trigger.calls != 0 {
+		t.Fatalf("交编排 %d 次，想要零次", trigger.calls)
+	}
+}

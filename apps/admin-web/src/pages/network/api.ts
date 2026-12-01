@@ -48,6 +48,8 @@ export interface NetworkVersionRecord {
   fromNode?: string;
   toNode?: string;
   segments?: string[];
+  /** 不经运输连接的线路指名的唯一网点；与 segments 互斥。 */
+  soleNode?: string;
   applicableScope?: string;
   /** 路线策略的排序形态；登记方没声明即缺席。 */
   rankingForm?: string;
@@ -160,8 +162,9 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
   ENDPOINT_MISSING: '运输连接缺出发网点或到达网点；两端都要写',
   ENDPOINTS_NOT_DISTINCT: '出发网点和到达网点是同一个；改成两个不同的网点',
   CONNECTION_CODE_CARRIES_BASIS_SEPARATOR: '连接编码里带了「+」；换一个不带「+」的编码',
-  SEGMENTS_MISSING: '线路没写由哪些运输连接组成；按先后顺序列出',
+  SEGMENTS_MISSING: '线路没写由哪些运输连接组成；按先后顺序列出，只有一个派送网点、不经运输连接的线路改填 sole_node',
   SEGMENT_BLANK: '线路的运输连接里有一项是空的；补上或删掉那一项',
+  SOLE_NODE_WITH_SEGMENTS: '线路既列了运输连接又填了 sole_node；二选一，经运输连接的线路删掉 sole_node',
   APPLICABLE_SCOPE_MISSING: '没写适用服务；补上这一版管哪类服务',
   EFFECTIVE_TIME_MISSING: '没写生效时间；补上从何时起生效',
   EFFECTIVE_RANGE_REVERSED: '截止时间不晚于生效时间；把截止时间改到生效时间之后，或不填截止时间',
