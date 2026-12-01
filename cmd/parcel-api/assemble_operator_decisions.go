@@ -614,6 +614,7 @@ func buildOperatorOperationsReads(minter *accessidentity.OperatorMinter) (operat
 // ownership 与首方提交口、提交编排读同一本登记册（buildProductionOwnership 头注）。
 func buildOnBehalfSubmissionIntake(
 	minter *accessidentity.OperatorMinter,
+	accounts psports.CustomerAccountStanding,
 	ownership psports.ProductionOwnershipAuthority,
 ) (*shipmenthttp.OnBehalfSubmissionIntake, error) {
 	if minter == nil {
@@ -623,5 +624,5 @@ func buildOnBehalfSubmissionIntake(
 	if err != nil {
 		return nil, err
 	}
-	return shipmenthttp.NewOnBehalfSubmissionIntake(authenticator, ownership, systemClock{})
+	return shipmenthttp.NewOnBehalfSubmissionIntake(authenticator, accounts, ownership, systemClock{})
 }

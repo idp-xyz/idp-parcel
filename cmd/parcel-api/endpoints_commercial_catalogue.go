@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"net/http"
+
+	bentoapp "go.idp.xyz/idp-bento-go/application"
 
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	commercialapp "go.idp.xyz/idp-parcel/internal/partycommercial/application"
+	pcdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	pcports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
@@ -123,7 +128,7 @@ func init() {
 				businessPartyProfiles:      businessPartyProfiles,
 				referenceEnablements:       commercialapp.NewQueryReferenceEnablementsHandler(referenceEnablements, systemClock{}),
 				signingEvidences:           commercialapp.NewQuerySigningEvidenceHandler(signingEvidenceStore),
-				labelNames:                 commercialCatalog,
+				labelNames:                 labelNamesInTransaction{transactor: sources.db.Transactor(), store: commercialCatalog},
 			}, nil
 		},
 		mount: func(channels endpointChannels, wiring commercialCatalogueWiring) []httpapi.BusinessEndpoint {
@@ -131,8 +136,9 @@ func init() {
 			return []httpapi.BusinessEndpoint{
 				{Pattern: "/commercial-service-products", Handler: commercialhttp.NewQueryServiceProductsEndpoint(commercialCatalogueIntake, wiring.serviceProducts)},
 				{Pattern: "/commercial-scope-names", Handler: commercialhttp.NewQueryScopeNamesEndpoint(commercialCatalogueIntake, wiring.labelNames)},
-				{Pattern: "/commercial-scope-name-registrations", Handler: commercialhttp.NewRegisterScopeNameEndpoint(commercialCatalogueIntake, wiring.labelNames)},
-				{Pattern: "/commercial-service-product-display-name-registrations", Handler: commercialhttp.NewRegisterDisplayNameEndpoint(commercialCatalogueIntake, wiring.labelNames)},
+				// 叫法两个写口挂登记册配置写，认的是登记写面的 Intake，不是上面查阅读的那一只：两面各认各的授予。
+				{Pattern: "/commercial-scope-name-registrations", Handler: commercialhttp.NewRegisterScopeNameEndpoint(channels.operatorRegistries.commercial, wiring.labelNames)},
+				{Pattern: "/commercial-service-product-display-name-registrations", Handler: commercialhttp.NewRegisterDisplayNameEndpoint(channels.operatorRegistries.commercial, wiring.labelNames)},
 				{Pattern: "/commercial-policies", Handler: commercialhttp.NewQueryCommercialPoliciesEndpoint(commercialCatalogueIntake, wiring.commercialPolicies)},
 				{Pattern: "/commercial-customer-contracts", Handler: commercialhttp.NewQueryCustomerContractsEndpoint(commercialCatalogueIntake, wiring.commercialRelations)},
 				{Pattern: "/commercial-supplier-agreements", Handler: commercialhttp.NewQuerySupplierAgreementsEndpoint(commercialCatalogueIntake, wiring.commercialRelations)},
@@ -195,4 +201,34 @@ func init() {
 			}
 		},
 	})
+}
+
+// labelNamesInTransaction 给叫法两个写口包上事务：适配器的写口只认框架事务（PBC-08），边界归装配点。读照直转。
+type labelNamesInTransaction struct {
+	transactor bentoapp.Transactor
+	store      *pcpostgres.OperationsCatalogue
+}
+
+func (names labelNamesInTransaction) ListScopeNames(ctx context.Context, tenant pcdomain.TenantID) ([]pcports.CommercialScopeName, error) {
+	return names.store.ListScopeNames(ctx, tenant)
+}
+
+func (names labelNamesInTransaction) SaveScopeName(ctx context.Context, tenant pcdomain.TenantID, scope, name string) (pcports.LabelSaveOutcome, error) {
+	var outcome pcports.LabelSaveOutcome
+	err := names.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		saved, err := names.store.SaveScopeName(txCtx, tenant, scope, name)
+		outcome = saved
+		return err
+	})
+	return outcome, err
+}
+
+func (names labelNamesInTransaction) SaveDisplayName(ctx context.Context, tenant pcdomain.TenantID, objectID, version, name string) (pcports.LabelSaveOutcome, error) {
+	var outcome pcports.LabelSaveOutcome
+	err := names.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		saved, err := names.store.SaveDisplayName(txCtx, tenant, objectID, version, name)
+		outcome = saved
+		return err
+	})
+	return outcome, err
 }

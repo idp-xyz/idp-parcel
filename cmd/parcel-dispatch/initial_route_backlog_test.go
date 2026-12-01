@@ -14,6 +14,7 @@ import (
 	nrapplication "go.idp.xyz/idp-parcel/internal/networkrouting/application"
 	nrdomain "go.idp.xyz/idp-parcel/internal/networkrouting/domain"
 	nrports "go.idp.xyz/idp-parcel/internal/networkrouting/ports"
+	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	psdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 )
 
@@ -169,7 +170,11 @@ func routeBacklogged(t *testing.T, fixture *reassessBothLanesFixture) {
 		Identities:    identities,
 		Clock:         clock,
 	})
-	decisions, err := nrparcelshipment.NewRouteOnAcceptanceAdapter(syn.requests, handler,
+	cancellations, err := pspostgres.NewParcelCancellations(syn.db)
+	if err != nil {
+		t.Fatalf("取消册：%v", err)
+	}
+	decisions, err := nrparcelshipment.NewRouteOnAcceptanceAdapter(syn.requests, cancellations, handler,
 		mustNR(t, nrdomain.NewServicePurpose, "NETWORK_SERVICE"))
 	if err != nil {
 		t.Fatalf("装配接受决定适配器：%v", err)

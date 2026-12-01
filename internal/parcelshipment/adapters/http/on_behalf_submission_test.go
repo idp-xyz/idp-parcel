@@ -1,9 +1,11 @@
 package shipmenthttp_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
@@ -16,9 +18,34 @@ func onBehalfDraft(extra string) string {
 
 const onBehalfEnvelope = `"customerAccountId": " SYN-ACCOUNT-02 ", "original": " SYN-MAIL-0001 "`
 
+// accountStandingDouble 替身的是客户账户册：只有 inEffect 里的账户此刻算已生效；err 在场即读不动。
+type accountStandingDouble struct {
+	inEffect []string
+	err      error
+	asked    []string
+}
+
+func (double *accountStandingDouble) CustomerAccountInEffect(_ context.Context, tenant domain.TenantID, account domain.CustomerAccountID, at time.Time) (bool, error) {
+	double.asked = append(double.asked, tenant.String()+"/"+account.String())
+	if double.err != nil || at.IsZero() {
+		return false, double.err
+	}
+	for _, known := range double.inEffect {
+		if known == account.String() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func onBehalfSubmissionIntake(t *testing.T, authenticator shipmenthttp.OperatorAuthenticator) *shipmenthttp.OnBehalfSubmissionIntake {
 	t.Helper()
-	intake, err := shipmenthttp.NewOnBehalfSubmissionIntake(authenticator, &permittingOwnershipDouble{revision: "SYN-REVISION-01"}, onBehalfClock{})
+	return onBehalfSubmissionIntakeWith(t, authenticator, &accountStandingDouble{inEffect: []string{"SYN-ACCOUNT-02"}})
+}
+
+func onBehalfSubmissionIntakeWith(t *testing.T, authenticator shipmenthttp.OperatorAuthenticator, accounts *accountStandingDouble) *shipmenthttp.OnBehalfSubmissionIntake {
+	t.Helper()
+	intake, err := shipmenthttp.NewOnBehalfSubmissionIntake(authenticator, accounts, &permittingOwnershipDouble{revision: "SYN-REVISION-01"}, onBehalfClock{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,5 +124,26 @@ func TestTheOnBehalfSubmissionIntakeRefusesWhatCannotBeRecorded(t *testing.T) {
 				t.Fatalf("err = %v, want %v", err, probe.want)
 			}
 		})
+	}
+}
+
+// Covers: 代录人指名的客户账户要在本租户的客户账户册上、此刻已生效——不在册（含没生效、已停用，册只答在不在生效）的不建
+// 委托，答坏请求并点名 customerAccountId；问册时带的是认证出的租户，不是载荷里的；册读不动是依赖故障，不折成坏请求。
+func TestTheOnBehalfSubmissionIntakeRefusesAnAccountThatIsNotInEffect(t *testing.T) {
+	accounts := &accountStandingDouble{inEffect: []string{"SYN-ACCOUNT-02"}}
+	intake := onBehalfSubmissionIntakeWith(t, decisionAuthenticator{}, accounts)
+	body := onBehalfDraft(`"customerAccountId": "SYN-ACCOUNT-NOT-ON-THE-BOOK", "original": "SYN-MAIL-0001"`)
+	_, _, err := intake.IntakeSubmissionOnBehalf(t.Context(), onBehalfRequest("token", body))
+	if !errors.Is(err, shipmenthttp.ErrMalformedRequest) || !strings.Contains(err.Error(), "customerAccountId") {
+		t.Fatalf("err = %v, want 点名 customerAccountId 的坏请求", err)
+	}
+	if len(accounts.asked) != 1 || accounts.asked[0] != decisionTenant+"/SYN-ACCOUNT-NOT-ON-THE-BOOK" {
+		t.Fatalf("问册 = %v, want 认证出的租户加指名的账户", accounts.asked)
+	}
+
+	down := onBehalfSubmissionIntakeWith(t, decisionAuthenticator{}, &accountStandingDouble{err: errors.New("register unreachable")})
+	_, _, err = down.IntakeSubmissionOnBehalf(t.Context(), onBehalfRequest("token", onBehalfDraft(onBehalfEnvelope)))
+	if err == nil || errors.Is(err, shipmenthttp.ErrMalformedRequest) {
+		t.Fatalf("册读不动：err = %v, want 依赖故障而不是坏请求", err)
 	}
 }

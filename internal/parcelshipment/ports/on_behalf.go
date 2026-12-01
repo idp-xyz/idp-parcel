@@ -26,3 +26,12 @@ type OnBehalfRecord struct {
 type OnBehalfRecordStore interface {
 	RecordOnBehalf(ctx context.Context, record OnBehalfRecord) error
 }
+
+// CustomerAccountStanding 答一个客户账户此刻能不能替它建新委托：在本租户的客户账户册上、已生效、没停用。
+//
+// 只有代录提交问它：首方客户渠道的账户取自客户端册上那一行的绑定，登记那一行时已经核过；代录的账户是代录人指名的，不核
+// 就会建出一份挂在不存在的账户名下的委托——它没有合同可解析，接受链永远停在商业依据未定，谁也续办不了。读不动交回错误，
+// 不折成不在册。
+type CustomerAccountStanding interface {
+	CustomerAccountInEffect(ctx context.Context, tenant domain.TenantID, account domain.CustomerAccountID, at time.Time) (bool, error)
+}

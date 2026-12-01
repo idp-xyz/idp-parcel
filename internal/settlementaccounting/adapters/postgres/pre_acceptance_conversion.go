@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,7 @@ func NewPreAcceptanceConversions(db *bentopg.DB) (*PreAcceptanceConversions, err
 }
 
 var _ ports.PreAcceptanceConversionBook = (*PreAcceptanceConversions)(nil)
+var _ ports.OccupationShareReleaseBook = (*PreAcceptanceConversions)(nil)
 
 // ParcelOfCharge 经 SELL 评价请求册上的费用标识回找包裹：只有形成了费用的请求带费用标识（表上 CHECK）。
 func (book *PreAcceptanceConversions) ParcelOfCharge(
@@ -146,6 +148,110 @@ func (book *PreAcceptanceConversions) RecordConversion(
 	)
 	if err != nil {
 		return false, fmt.Errorf("record conversion: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// ParcelOccupations 与 ParcelShares 读同一份留痕、同一种平铺，只是不限作用域：按包裹把它挂着份额的各作用域都找出来。
+func (book *PreAcceptanceConversions) ParcelOccupations(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel string,
+) ([]ports.ParcelOccupation, error) {
+	querier, err := book.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("parcel occupations: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT trace.legal_entity, trace.account_id, trace.currency, trace.control_request_id,
+		        SUM((trial->>'totalMinor')::bigint)::bigint
+		   FROM settlement_accounting.pre_acceptance_estimate_trace AS trace
+		  CROSS JOIN LATERAL jsonb_array_elements(trace.trials) AS trial
+		  WHERE trace.tenant_id = $1
+		    AND trial->>'parcel' = $2
+		  GROUP BY trace.legal_entity, trace.account_id, trace.currency, trace.control_request_id
+		  ORDER BY trace.legal_entity, trace.account_id, trace.currency, trace.control_request_id`,
+		tenant.String(),
+		parcel,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("parcel occupations: %w", err)
+	}
+	defer rows.Close()
+
+	var occupations []ports.ParcelOccupation
+	for rows.Next() {
+		var legalEntity, account, currency, requestID string
+		var share int64
+		if err := rows.Scan(&legalEntity, &account, &currency, &requestID, &share); err != nil {
+			return nil, fmt.Errorf("parcel occupations: %w", err)
+		}
+		entity, err := domain.NewLegalEntityReference(legalEntity)
+		if err != nil {
+			return nil, fmt.Errorf("parcel occupations: %w", err)
+		}
+		accountID, err := domain.NewSettlementAccountID(account)
+		if err != nil {
+			return nil, fmt.Errorf("parcel occupations: %w", err)
+		}
+		code, err := domain.NewCurrencyCode(currency)
+		if err != nil {
+			return nil, fmt.Errorf("parcel occupations: %w", err)
+		}
+		scope, err := domain.NewSettlementScope(entity, accountID, code)
+		if err != nil {
+			return nil, fmt.Errorf("parcel occupations: %w", err)
+		}
+		id, err := domain.NewControlRequestID(requestID)
+		if err != nil {
+			return nil, fmt.Errorf("parcel occupations: %w", err)
+		}
+		occupations = append(occupations, ports.ParcelOccupation{Scope: scope, RequestID: id, ShareMinor: share})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("parcel occupations: %w", err)
+	}
+	return occupations, nil
+}
+
+// RecordShareRelease 插一行放掉；键撞上即这一份已经离开过占用（转出过或放过），不覆盖先到者。
+func (book *PreAcceptanceConversions) RecordShareRelease(
+	ctx context.Context,
+	tenant domain.TenantID,
+	scope domain.SettlementScope,
+	requestID domain.ControlRequestID,
+	parcel string,
+	kind ports.OccupationKind,
+	minor int64,
+	basis string,
+	releasedAt time.Time,
+) (bool, error) {
+	if kind.String() == "" || strings.TrimSpace(basis) == "" {
+		return false, fmt.Errorf("record share release: occupation kind and release basis are required")
+	}
+	executor, err := book.db.RequireExecutor(ctx)
+	if err != nil {
+		return false, fmt.Errorf("record share release: %w", err)
+	}
+	tag, err := executor.Exec(ctx,
+		`INSERT INTO settlement_accounting.pre_acceptance_control_conversion
+			(tenant_id, legal_entity, account_id, currency, control_request_id,
+			 parcel_id, occupation_kind, converted_minor, disposition, release_basis, converted_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'RELEASED', $9, $10)
+		 ON CONFLICT ON CONSTRAINT pre_acceptance_control_conversion_pkey DO NOTHING`,
+		tenant.String(),
+		scope.LegalEntity().String(),
+		scope.Account().String(),
+		scope.Currency().String(),
+		requestID.String(),
+		parcel,
+		kind.String(),
+		minor,
+		basis,
+		releasedAt.UTC(),
+	)
+	if err != nil {
+		return false, fmt.Errorf("record share release: %w", err)
 	}
 	return tag.RowsAffected() == 1, nil
 }

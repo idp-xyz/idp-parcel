@@ -233,8 +233,10 @@ func (repository *PreAcceptanceEstimateTraces) ListPreAcceptanceEstimates(
 		        trace.trial_at, trace.recorded_at, trace.trials,
 		        funds.freeze_id, funds.status, funds.amount_minor, funds.frozen_at,
 		        funds.released_at, funds.converted_minor, funds.converted_at,
+		        funds.share_released_minor, funds.share_released_at,
 		        credit.exposure_id, credit.status, credit.amount_minor, credit.exposed_at,
-		        credit.released_at, credit.converted_minor, credit.converted_at
+		        credit.released_at, credit.converted_minor, credit.converted_at,
+		        credit.share_released_minor, credit.share_released_at
 		   FROM settlement_accounting.pre_acceptance_estimate_trace AS trace
 		   LEFT JOIN settlement_accounting.funds_freeze AS funds
 		          ON funds.tenant_id = trace.tenant_id AND funds.legal_entity = trace.legal_entity
@@ -270,8 +272,10 @@ func (repository *PreAcceptanceEstimateTraces) ListPreAcceptanceEstimates(
 			&entry.TrialAt, &entry.RecordedAt, &trialsRaw,
 			&freeze.id, &freeze.status, &freeze.amountMinor, &freeze.formedAt,
 			&freeze.releasedAt, &freeze.convertedMinor, &freeze.convertedAt,
+			&freeze.shareReleasedMinor, &freeze.shareReleasedAt,
 			&exposure.id, &exposure.status, &exposure.amountMinor, &exposure.formedAt,
 			&exposure.releasedAt, &exposure.convertedMinor, &exposure.convertedAt,
+			&exposure.shareReleasedMinor, &exposure.shareReleasedAt,
 		); err != nil {
 			return nil, fmt.Errorf("list pre-acceptance estimates: %w", err)
 		}
@@ -347,6 +351,9 @@ type occupationColumns struct {
 	releasedAt     *time.Time
 	convertedMinor *int64
 	convertedAt    *time.Time
+
+	shareReleasedMinor *int64
+	shareReleasedAt    *time.Time
 }
 
 // occupation 把状态码译成各自账本的词：译法就是两本账写入时存的 uint8(status)。受限那一格从不入账（迁移 0001 的状态约束），读到它
@@ -355,7 +362,8 @@ func (columns occupationColumns) occupation(kind ports.PreAcceptanceOccupationKi
 	if columns.id == nil {
 		return ports.PreAcceptanceOccupation{}, false, nil
 	}
-	if columns.status == nil || columns.amountMinor == nil || columns.formedAt == nil || columns.convertedMinor == nil {
+	if columns.status == nil || columns.amountMinor == nil || columns.formedAt == nil || columns.convertedMinor == nil ||
+		columns.shareReleasedMinor == nil {
 		return ports.PreAcceptanceOccupation{}, false, fmt.Errorf("%s %s 缺必有的列", kind, *columns.id)
 	}
 	var status string
@@ -384,5 +392,8 @@ func (columns occupationColumns) occupation(kind ports.PreAcceptanceOccupationKi
 		ReleasedAt:     catalogueInstant(columns.releasedAt),
 		ConvertedMinor: *columns.convertedMinor,
 		ConvertedAt:    catalogueInstant(columns.convertedAt),
+
+		ShareReleasedMinor: *columns.shareReleasedMinor,
+		ShareReleasedAt:    catalogueInstant(columns.shareReleasedAt),
 	}, true, nil
 }

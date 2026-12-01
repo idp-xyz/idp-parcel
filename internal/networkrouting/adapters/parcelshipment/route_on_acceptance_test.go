@@ -76,6 +76,7 @@ func TestAnAddressRevisionChangesTheAcceptanceHandoffDigest(t *testing.T) {
 		})
 		subject, err := adapter.NewRouteOnAcceptanceAdapter(
 			&acceptedRequestSourceDouble{request: acceptedShipmentRequest(t)},
+			cancelledParcels{},
 			handler,
 			value(t, nrdomain.NewServicePurpose, "NETWORK_SERVICE"),
 		)
@@ -209,6 +210,7 @@ func TestANotFormedParcelIsAccountedNotRetried(t *testing.T) {
 	})
 	subject, err := adapter.NewRouteOnAcceptanceAdapter(
 		&acceptedRequestSourceDouble{request: acceptedShipmentRequest(t)},
+		cancelledParcels{},
 		handler,
 		value(t, nrdomain.NewServicePurpose, "NETWORK_SERVICE"),
 	)
@@ -250,7 +252,7 @@ func TestRoutingOnAcceptanceNeedsAConfiguredPurpose(t *testing.T) {
 		Identities:    &identityDouble{},
 		Clock:         fixedClock{at: acceptedAt},
 	})
-	subject, err := adapter.NewRouteOnAcceptanceAdapter(requests, handler, nrdomain.ServicePurpose{})
+	subject, err := adapter.NewRouteOnAcceptanceAdapter(requests, cancelledParcels{}, handler, nrdomain.ServicePurpose{})
 	if err != nil {
 		t.Fatalf("构造适配器：%v", err)
 	}
@@ -283,6 +285,55 @@ func newRouteOnAcceptance(
 	evidenceErr error,
 ) (*adapter.RouteOnAcceptanceAdapter, *acceptanceRouteStore) {
 	t.Helper()
+	return newRouteOnAcceptanceWith(t, evidence, evidenceErr, cancelledParcels{})
+}
+
+// cancelledParcels 是取消册的替身：列在 cancelled 里的包裹有有效取消；err 非空时读不动。
+type cancelledParcels struct {
+	cancelled map[string]bool
+	err       error
+}
+
+func (double cancelledParcels) FindCancellation(
+	_ context.Context,
+	_ psdomain.TenantID,
+	parcel psdomain.DeclaredParcelID,
+) (psdomain.ParcelCancellation, bool, error) {
+	return psdomain.ParcelCancellation{}, double.cancelled[parcel.String()], double.err
+}
+
+// Covers: 接受之后、初始路由这一拍之前取消的包裹不排路线——没有包裹会去走它；成员全取消时这份投递入账收工。
+func TestAParcelCancelledBeforeTheInitialRouteIsNotRouted(t *testing.T) {
+	subject, routes := newRouteOnAcceptanceWith(t, excludedEvidence(t), nil,
+		cancelledParcels{cancelled: map[string]bool{"parcel-1": true}})
+	if err := subject.HandleAcceptedDecision(context.Background(), acceptedEnvelope()); err != nil {
+		t.Fatalf("处理接受决定：%v", err)
+	}
+	if len(routes.saved) != 0 {
+		t.Fatalf("给已取消的包裹排了 %d 份路线", len(routes.saved))
+	}
+}
+
+// Covers: 取消册读不动是未决，回滚重投；跳过核对等于照旧给它排。
+func TestAnUnreadableCancellationRegisterRollsTheInitialRouteBack(t *testing.T) {
+	subject, routes := newRouteOnAcceptanceWith(t, excludedEvidence(t), nil,
+		cancelledParcels{err: errors.New("stalled")})
+	err := subject.HandleAcceptedDecision(context.Background(), acceptedEnvelope())
+	if !errors.Is(err, adapter.ErrRouteHandoffUndecided) {
+		t.Fatalf("err = %v，want ErrRouteHandoffUndecided", err)
+	}
+	if len(routes.saved) != 0 {
+		t.Fatalf("取消册读不动仍排了 %d 份路线", len(routes.saved))
+	}
+}
+
+func newRouteOnAcceptanceWith(
+	t *testing.T,
+	evidence nrports.InitialRouteEvidence,
+	evidenceErr error,
+	cancellations adapter.EffectiveCancellationSource,
+) (*adapter.RouteOnAcceptanceAdapter, *acceptanceRouteStore) {
+	t.Helper()
 
 	routes := newAcceptanceRouteStore()
 	handler := nrapplication.NewCreateInitialRouteHandler(nrapplication.CreateInitialRouteDeps{
@@ -297,6 +348,7 @@ func newRouteOnAcceptance(
 	})
 	subject, err := adapter.NewRouteOnAcceptanceAdapter(
 		&acceptedRequestSourceDouble{request: acceptedShipmentRequest(t)},
+		cancellations,
 		handler,
 		value(t, nrdomain.NewServicePurpose, "NETWORK_SERVICE"),
 	)

@@ -31,6 +31,8 @@ export interface HoldOccupation {
   kind: string;
   status: string;
   amount: string;
+  /** 包裹取消放掉的份额；没放过缺席。 */
+  shareReleased?: string;
 }
 
 /** 当前版本占用写成「现在」那一句。没有占用答 null。 */
@@ -38,6 +40,13 @@ export function holdPhraseOf(occupations: readonly HoldOccupation[]): string | n
   if (occupations.length === 0) return null;
   return occupations
     .map((item) => {
+      // 取消了几件、余下的还占着：只报占用金额会让人以为那一整笔都还冻着。
+      if (item.shareReleased && item.kind === '资金冻结' && item.status === '资金冻结中，部分已释放') {
+        return `冻结 ${item.amount}，其中包裹取消已释放 ${item.shareReleased}`;
+      }
+      if (item.shareReleased && item.kind === '信用占用' && item.status === '信用占用中，部分已释放') {
+        return `占用信用 ${item.amount}，其中包裹取消已释放 ${item.shareReleased}`;
+      }
       if (item.kind === '资金冻结' && item.status === '资金冻结中') return `冻结 ${item.amount}`;
       if (item.kind === '资金冻结' && item.status === '已释放') return `已释放 ${item.amount}`;
       if (item.kind === '信用占用' && item.status === '信用占用中') return `占用信用 ${item.amount}`;

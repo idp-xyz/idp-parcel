@@ -174,6 +174,9 @@ type CreditExposure struct {
 	// convertedMinor 与 convertedAt 的含义同 FundsFreeze：已转入已确认未结的金额与最近一次转出的时刻，原金额不改写。
 	convertedMinor int64
 	convertedAt    time.Time
+	// shareReleasedMinor 与 shareReleasedAt 的含义同 FundsFreeze：按份额放掉的额度与最近一次放的时刻。
+	shareReleasedMinor int64
+	shareReleasedAt    time.Time
 }
 
 func (exposure CreditExposure) ExposureID() ExposureID {
@@ -214,12 +217,22 @@ func (exposure CreditExposure) ConvertedAt() time.Time {
 	return exposure.convertedAt
 }
 
-// RemainingMinor 是这笔暴露此刻还占着的额度：记录中时是原金额减已转出，其余状态不占。
+// ShareReleasedMinor 是按份额放掉的额度。
+func (exposure CreditExposure) ShareReleasedMinor() int64 {
+	return exposure.shareReleasedMinor
+}
+
+// ShareReleasedAt 是最近一次按份额放的时刻；从未放过为零值。
+func (exposure CreditExposure) ShareReleasedAt() time.Time {
+	return exposure.shareReleasedAt
+}
+
+// RemainingMinor 是这笔暴露此刻还占着的额度：记录中时是原金额减已转出、再减按份额放掉的，其余状态不占。
 func (exposure CreditExposure) RemainingMinor() int64 {
 	if exposure.status != ExposureRecorded {
 		return 0
 	}
-	return exposure.amountMinor - exposure.convertedMinor
+	return exposure.amountMinor - exposure.convertedMinor - exposure.shareReleasedMinor
 }
 
 // Policy 是这次暴露据以判额度的信用政策版本。它取自形成时那份状况快照，重放交回原暴露时
@@ -330,8 +343,34 @@ func (ledger *CreditExposureLedger) Convert(requestID ControlRequestID, minor in
 	}
 	exposure.convertedMinor += minor
 	exposure.convertedAt = convertedAt.UTC()
-	if exposure.convertedMinor == exposure.amountMinor {
+	if exposure.convertedMinor+exposure.shareReleasedMinor == exposure.amountMinor {
 		exposure.status = ExposureConverted
+	}
+	ledger.byExposure[exposureID] = exposure
+	return exposure, nil
+}
+
+// ReleaseShare 把一笔记录中的暴露按金额放掉一份。与 FreezeLedger.ReleaseShare 同一份纪律，但是另一本账上的另一份
+// 实现（ADR-0047 两轨不借用）。
+func (ledger *CreditExposureLedger) ReleaseShare(requestID ControlRequestID, minor int64, releasedAt time.Time) (CreditExposure, error) {
+	exposureID, found := ledger.byRequest[requestID]
+	if !found {
+		return CreditExposure{}, ErrExposureNotFound
+	}
+	exposure := ledger.byExposure[exposureID]
+	if minor <= 0 || releasedAt.IsZero() || releasedAt.Before(exposure.exposedAt) ||
+		exposure.status != ExposureRecorded || minor > exposure.RemainingMinor() {
+		return CreditExposure{}, ErrInvalidShareRelease
+	}
+	exposure.shareReleasedMinor += minor
+	exposure.shareReleasedAt = releasedAt.UTC()
+	if exposure.convertedMinor+exposure.shareReleasedMinor == exposure.amountMinor {
+		if exposure.convertedMinor > 0 {
+			exposure.status = ExposureConverted
+		} else {
+			exposure.status = ExposureReleased
+			exposure.releasedAt = releasedAt.UTC()
+		}
 	}
 	ledger.byExposure[exposureID] = exposure
 	return exposure, nil

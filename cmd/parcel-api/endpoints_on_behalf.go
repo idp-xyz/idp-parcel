@@ -11,9 +11,11 @@ import (
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	psaccess "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/accessidentity"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
+	pspc "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/partycommercial"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	shipmentapp "go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 	psports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
+	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
@@ -57,7 +59,16 @@ func init() {
 			if err != nil {
 				return onBehalfWiring{}, err
 			}
-			wiring.submissionIntake, err = buildOnBehalfSubmissionIntake(sources.operatorMinter, ownership)
+			// 代录人指名的客户账户要在 party-commercial 的客户账户册上、此刻已生效。
+			identities, err := pcpostgres.NewPartyIdentityRegistrations(sources.db)
+			if err != nil {
+				return onBehalfWiring{}, err
+			}
+			accounts, err := pspc.NewCustomerAccountStanding(identities)
+			if err != nil {
+				return onBehalfWiring{}, err
+			}
+			wiring.submissionIntake, err = buildOnBehalfSubmissionIntake(sources.operatorMinter, accounts, ownership)
 			if err != nil {
 				return onBehalfWiring{}, err
 			}

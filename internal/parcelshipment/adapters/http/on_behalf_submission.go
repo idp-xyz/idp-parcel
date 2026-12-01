@@ -22,7 +22,7 @@ import (
 const OnBehalfSubmissionSource = "OPERATOR_ON_BEHALF"
 
 // onBehalfSubmissionPayload 是代录提交的线格式：首方提交口的草案，加客户账户与所凭原件。首方渠道里客户账户取自客户端册上
-// 那一行的绑定；这里没有那一行，由代录的人指名，指的是哪一个随留痕记下。接入请求标识仍是来源请求键：同一客户账户下同一
+// 那一行的绑定；这里没有那一行，由代录的人指名，指的是哪一个随留痕记下——指名的账户要在本租户的客户账户册上、此刻已生效。接入请求标识仍是来源请求键：同一客户账户下同一
 // 标识再录一次是重放，内容不同是来源冲突。
 type onBehalfSubmissionPayload struct {
 	submissionDraft
@@ -33,22 +33,24 @@ type onBehalfSubmissionPayload struct {
 // OnBehalfSubmissionIntake 是代录提交的 Intake。租户与代录人只取认证结果。
 type OnBehalfSubmissionIntake struct {
 	authenticator OperatorAuthenticator
+	accounts      ports.CustomerAccountStanding
 	commands      *submissionCommands
 }
 
 func NewOnBehalfSubmissionIntake(
 	authenticator OperatorAuthenticator,
+	accounts ports.CustomerAccountStanding,
 	ownership ports.ProductionOwnershipAuthority,
 	clock ports.Clock,
 ) (*OnBehalfSubmissionIntake, error) {
-	if authenticator == nil {
-		return nil, errors.New("parcel shipment http: on-behalf submission intake needs an authenticator, an ownership authority and a clock")
+	if authenticator == nil || accounts == nil {
+		return nil, errors.New("parcel shipment http: on-behalf submission intake needs an authenticator, a customer account standing, an ownership authority and a clock")
 	}
 	commands, err := newSubmissionCommands(ownership, clock)
 	if err != nil {
 		return nil, fmt.Errorf("parcel shipment http: on-behalf submission intake: %w", err)
 	}
-	return &OnBehalfSubmissionIntake{authenticator: authenticator, commands: commands}, nil
+	return &OnBehalfSubmissionIntake{authenticator: authenticator, accounts: accounts, commands: commands}, nil
 }
 
 // IntakeSubmissionOnBehalf 把一次代录提交译成提交命令与留痕。先认证、后读载荷。留痕上的委托标识此刻还没有：委托建没建成、
@@ -69,6 +71,14 @@ func (intake *OnBehalfSubmissionIntake) IntakeSubmissionOnBehalf(
 	account, err := domain.NewCustomerAccountID(strings.TrimSpace(payload.CustomerAccountID))
 	if err != nil {
 		return none, ports.OnBehalfRecord{}, malformedField("customerAccountId", err)
+	}
+	// 账户不在册、没生效或已停用就不建委托：改指名的账户才会好，所以是坏请求那一格；册读不动是依赖故障，原样上抛。
+	inEffect, err := intake.accounts.CustomerAccountInEffect(ctx, operator.Tenant, account, intake.commands.clock.Now())
+	if err != nil {
+		return none, ports.OnBehalfRecord{}, fmt.Errorf("parcel shipment http: on-behalf submission: %w", err)
+	}
+	if !inEffect {
+		return none, ports.OnBehalfRecord{}, malformedField("customerAccountId", errors.New("is not a customer account in effect for this tenant"))
 	}
 	key, err := domain.NewSourceRequestKey(strings.TrimSpace(payload.AccessRequestID))
 	if err != nil {

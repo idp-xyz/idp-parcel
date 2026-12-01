@@ -102,7 +102,8 @@ func (repository *FreezeLedgers) LoadForScope(
 
 	rows, err := querier.Query(ctx,
 		`SELECT control_request_id, freeze_id, status, amount_minor, association,
-		        request_digest, frozen_at, released_at, converted_minor, converted_at
+		        request_digest, frozen_at, released_at, converted_minor, converted_at,
+		        share_released_minor, share_released_at
 		   FROM settlement_accounting.funds_freeze
 		  WHERE tenant_id = $1
 		    AND legal_entity = $2
@@ -125,10 +126,11 @@ func (repository *FreezeLedgers) LoadForScope(
 		var status uint8
 		var amountMinor int64
 		var frozenAt time.Time
-		var releasedAt, convertedAt *time.Time
-		var convertedMinor int64
+		var releasedAt, convertedAt, shareReleasedAt *time.Time
+		var convertedMinor, shareReleasedMinor int64
 		if err := rows.Scan(&requestID, &freezeID, &status, &amountMinor,
-			&association, &digest, &frozenAt, &releasedAt, &convertedMinor, &convertedAt); err != nil {
+			&association, &digest, &frozenAt, &releasedAt, &convertedMinor, &convertedAt,
+			&shareReleasedMinor, &shareReleasedAt); err != nil {
 			return nil, fmt.Errorf("load freeze ledger: %w", err)
 		}
 		decoded, err := decodeDigest(digest)
@@ -141,6 +143,10 @@ func (repository *FreezeLedgers) LoadForScope(
 			spec.ConvertedMinor = convertedMinor
 			if convertedAt != nil {
 				spec.ConvertedAt = *convertedAt
+			}
+			spec.ShareReleasedMinor = shareReleasedMinor
+			if shareReleasedAt != nil {
+				spec.ShareReleasedAt = *shareReleasedAt
 			}
 		}
 		if err != nil {
@@ -162,7 +168,7 @@ func (repository *FreezeLedgers) LoadForScope(
 // Save 把整册写回。UPSERT 的 SET 只有状态与释放时间——冻结不可改写，释放是唯一的
 // 状态推进；重复保存同一册是幂等。
 //
-// DO UPDATE 只放行「库里占着、这一册已释放」那一种推进，别的行撞上键就原样留着、一行不写。整册里绝大多数行这一次并没有变，
+// DO UPDATE 只放行库里占着的行往前推进（整笔释放、转出变多、按份额放掉的变多），别的行撞上键就原样留着、一行不写。整册里绝大多数行这一次并没有变，
 // 无条件 SET 就是拿读到的快照覆盖库里的现状：快照读得比库旧，库里已释放的那一行会被改回占着、释放时间清空，钱被静默占回去。
 // 编排在作用域锁下读写，这里不靠它，绕过编排的写入同样压不回一次释放。
 func (repository *FreezeLedgers) Save(
@@ -182,7 +188,7 @@ func (repository *FreezeLedgers) Save(
 			// 账本自己的不变量：入册的冻结必有指纹。走到这里是领域或适配器的 bug。
 			return fmt.Errorf("save freeze ledger: 冻结 %s 没有幂等指纹", freeze.FreezeID())
 		}
-		var releasedAt, convertedAt *time.Time
+		var releasedAt, convertedAt, shareReleasedAt *time.Time
 		if freeze.Status() == domain.FreezeReleased {
 			at := freeze.ReleasedAt().UTC()
 			releasedAt = &at
@@ -191,22 +197,30 @@ func (repository *FreezeLedgers) Save(
 			at := freeze.ConvertedAt().UTC()
 			convertedAt = &at
 		}
+		if !freeze.ShareReleasedAt().IsZero() {
+			at := freeze.ShareReleasedAt().UTC()
+			shareReleasedAt = &at
+		}
 		if _, err := executor.Exec(ctx,
 			`INSERT INTO settlement_accounting.funds_freeze
 				(tenant_id, legal_entity, account_id, currency, control_request_id,
 				 freeze_id, status, amount_minor, association, request_digest,
-				 frozen_at, released_at, converted_minor, converted_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $15, $16)
+				 frozen_at, released_at, converted_minor, converted_at, share_released_minor, share_released_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $15, $16, $17, $18)
 			 ON CONFLICT ON CONSTRAINT funds_freeze_pkey DO UPDATE
 			    SET status = EXCLUDED.status,
 			        released_at = EXCLUDED.released_at,
 			        converted_minor = EXCLUDED.converted_minor,
 			        converted_at = EXCLUDED.converted_at,
+			        share_released_minor = EXCLUDED.share_released_minor,
+			        share_released_at = EXCLUDED.share_released_at,
 			        saved_at = now()
 			  WHERE funds_freeze.status = $13
 			    AND EXCLUDED.converted_minor >= funds_freeze.converted_minor
+			    AND EXCLUDED.share_released_minor >= funds_freeze.share_released_minor
 			    AND (EXCLUDED.status = $14
-			         OR EXCLUDED.converted_minor > funds_freeze.converted_minor)`,
+			         OR EXCLUDED.converted_minor > funds_freeze.converted_minor
+			         OR EXCLUDED.share_released_minor > funds_freeze.share_released_minor)`,
 			tenant.String(),
 			scope.LegalEntity().String(),
 			scope.Account().String(),
@@ -223,6 +237,8 @@ func (repository *FreezeLedgers) Save(
 			uint8(domain.FreezeReleased),
 			freeze.ConvertedMinor(),
 			convertedAt,
+			freeze.ShareReleasedMinor(),
+			shareReleasedAt,
 		); err != nil {
 			return fmt.Errorf("save freeze ledger: %w", err)
 		}
@@ -291,7 +307,7 @@ func (repository *CreditExposureLedgers) LoadForScope(
 	rows, err := querier.Query(ctx,
 		`SELECT control_request_id, exposure_id, status, amount_minor, association,
 		        request_digest, exposed_at, released_at, credit_policy_ref,
-		        converted_minor, converted_at
+		        converted_minor, converted_at, share_released_minor, share_released_at
 		   FROM settlement_accounting.credit_exposure
 		  WHERE tenant_id = $1
 		    AND legal_entity = $2
@@ -314,12 +330,12 @@ func (repository *CreditExposureLedgers) LoadForScope(
 		var status uint8
 		var amountMinor int64
 		var exposedAt time.Time
-		var releasedAt, convertedAt *time.Time
+		var releasedAt, convertedAt, shareReleasedAt *time.Time
 		var policyRef *string
-		var convertedMinor int64
+		var convertedMinor, shareReleasedMinor int64
 		if err := rows.Scan(&requestID, &exposureID, &status, &amountMinor,
 			&association, &digest, &exposedAt, &releasedAt, &policyRef,
-			&convertedMinor, &convertedAt); err != nil {
+			&convertedMinor, &convertedAt, &shareReleasedMinor, &shareReleasedAt); err != nil {
 			return nil, fmt.Errorf("load credit exposure ledger: %w", err)
 		}
 		controlRequest, err := domain.NewControlRequestID(requestID)
@@ -344,13 +360,17 @@ func (repository *CreditExposureLedgers) LoadForScope(
 			ExposedAt:   exposedAt,
 			Digest:      decoded,
 
-			ConvertedMinor: convertedMinor,
+			ConvertedMinor:     convertedMinor,
+			ShareReleasedMinor: shareReleasedMinor,
 		}
 		if releasedAt != nil {
 			spec.ReleasedAt = *releasedAt
 		}
 		if convertedAt != nil {
 			spec.ConvertedAt = *convertedAt
+		}
+		if shareReleasedAt != nil {
+			spec.ShareReleasedAt = *shareReleasedAt
 		}
 		if policyRef != nil {
 			// NULL 是政策引用列落地之前的存量行，如实读回为零值；非 NULL 的值 CHECK 已保证非空白，
@@ -394,7 +414,7 @@ func (repository *CreditExposureLedgers) Save(
 		if !found {
 			return fmt.Errorf("save credit exposure ledger: 暴露 %s 没有幂等指纹", exposure.ExposureID())
 		}
-		var releasedAt, convertedAt *time.Time
+		var releasedAt, convertedAt, shareReleasedAt *time.Time
 		if exposure.Status() == domain.ExposureReleased {
 			at := exposure.ReleasedAt().UTC()
 			releasedAt = &at
@@ -402,6 +422,10 @@ func (repository *CreditExposureLedgers) Save(
 		if !exposure.ConvertedAt().IsZero() {
 			at := exposure.ConvertedAt().UTC()
 			convertedAt = &at
+		}
+		if !exposure.ShareReleasedAt().IsZero() {
+			at := exposure.ShareReleasedAt().UTC()
+			shareReleasedAt = &at
 		}
 		// 零值出处只属于重建回来的存量行，原样写回 NULL；新形成的暴露一律带出处（Expose 不收没换上
 		// 授权额度的状况，领域门保证）。
@@ -414,18 +438,23 @@ func (repository *CreditExposureLedgers) Save(
 			`INSERT INTO settlement_accounting.credit_exposure
 				(tenant_id, legal_entity, account_id, currency, control_request_id,
 				 exposure_id, status, amount_minor, association, request_digest,
-				 exposed_at, released_at, credit_policy_ref, converted_minor, converted_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $16, $17)
+				 exposed_at, released_at, credit_policy_ref, converted_minor, converted_at,
+				 share_released_minor, share_released_at)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $16, $17, $18, $19)
 			 ON CONFLICT ON CONSTRAINT credit_exposure_pkey DO UPDATE
 			    SET status = EXCLUDED.status,
 			        released_at = EXCLUDED.released_at,
 			        converted_minor = EXCLUDED.converted_minor,
 			        converted_at = EXCLUDED.converted_at,
+			        share_released_minor = EXCLUDED.share_released_minor,
+			        share_released_at = EXCLUDED.share_released_at,
 			        saved_at = now()
 			  WHERE credit_exposure.status = $14
 			    AND EXCLUDED.converted_minor >= credit_exposure.converted_minor
+			    AND EXCLUDED.share_released_minor >= credit_exposure.share_released_minor
 			    AND (EXCLUDED.status = $15
-			         OR EXCLUDED.converted_minor > credit_exposure.converted_minor)`,
+			         OR EXCLUDED.converted_minor > credit_exposure.converted_minor
+			         OR EXCLUDED.share_released_minor > credit_exposure.share_released_minor)`,
 			tenant.String(),
 			scope.LegalEntity().String(),
 			scope.Account().String(),
@@ -443,6 +472,8 @@ func (repository *CreditExposureLedgers) Save(
 			uint8(domain.ExposureReleased),
 			exposure.ConvertedMinor(),
 			convertedAt,
+			exposure.ShareReleasedMinor(),
+			shareReleasedAt,
 		); err != nil {
 			return fmt.Errorf("save credit exposure ledger: %w", err)
 		}

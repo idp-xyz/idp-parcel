@@ -194,6 +194,27 @@ test('扣过一部分再放掉余下的：状态是已释放，不加部分已�
   deepEqual(view.times.map((time) => time.label), ['冻结时刻', '释放时刻', '扣费时刻']);
 });
 
+test('包裹取消放掉份额：余下的还占着时加一句部分已释放并写出放了多少；整笔放完只说已释放', () => {
+  const partial = occupationViewOf(
+    freeze({ status: 'HELD', shareReleasedAmount: '76800', shareReleasedAt: '2026-11-12T00:00:00Z' }),
+  );
+  equal(partial.status, '资金冻结中，部分已释放');
+  equal(partial.shareReleased, '76,800 CNY');
+  equal(partial.summary, '资金冻结 · 资金冻结中，部分已释放 · 153,600 CNY · 包裹取消已释放 76,800 CNY');
+  deepEqual(partial.times.map((time) => time.label), ['冻结时刻', '取消释放时刻']);
+  const both = occupationViewOf(
+    credit({ convertedAmount: '100', convertedAt: '2026-11-12T00:00:00Z', shareReleasedAmount: '200', shareReleasedAt: '2026-11-13T00:00:00Z' }),
+  );
+  equal(both.status, '信用占用中，部分已扣费、部分已释放');
+  const whole = occupationViewOf(
+    freeze({ status: 'RELEASED', shareReleasedAmount: '153600', shareReleasedAt: '2026-11-12T00:00:00Z', releasedAt: '2026-11-12T00:00:00Z' }),
+  );
+  equal(whole.status, '已释放');
+  equal(whole.summary, '资金冻结 · 已释放 · 153,600 CNY · 包裹取消已释放 153,600 CNY');
+  deepEqual(whole.times.map((time) => time.label), ['冻结时刻', '释放时刻']);
+  equal(occupationViewOf(freeze({ shareReleasedAmount: '0' })).shareReleased, undefined);
+});
+
 test('组合策略：冻结与信用占用同时在场，各出一行、标识各自的', () => {
   const section = estimateSectionOf(estimate({ occupations: [freeze(), credit({ id: 'EXP-0002', amount: '20000' })] }), current);
   deepEqual(

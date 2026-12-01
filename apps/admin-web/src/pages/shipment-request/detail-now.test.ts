@@ -48,6 +48,10 @@ test('占用写成冻结、已释放或占用信用', () => {
   equal(holdPhraseOf([]), null);
   equal(holdPhraseOf([{ kind: '资金冻结', status: '资金冻结中', amount: '91.00 CNY' }]), '冻结 91.00 CNY');
   equal(holdPhraseOf([{ kind: '资金冻结', status: '已释放', amount: '91.00 CNY' }]), '已释放 91.00 CNY');
+  equal(
+    holdPhraseOf([{ kind: '资金冻结', status: '资金冻结中，部分已释放', amount: '182.00 CNY', shareReleased: '91.00 CNY' }]),
+    '冻结 182.00 CNY，其中包裹取消已释放 91.00 CNY',
+  );
   equal(holdPhraseOf([{ kind: '信用占用', status: '信用占用中', amount: '91.00 CNY' }]), '占用信用 91.00 CNY');
 });
 

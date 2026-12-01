@@ -1,6 +1,7 @@
 package commercialhttp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,6 +12,9 @@ import (
 )
 
 // 范围叫法与服务产品名称。不进发布摘要。同内容再写答已登记，换叫法不覆盖。
+//
+// 读口挂主数据与运营查阅读；两个写口挂登记册配置写，各认各的授予——写口若也拿查阅读的 Intake 认证，只持查阅授予的人
+// 就改得了叫法，而持写授予、没有查阅授予的人反被拒。租户只取认证结果，载荷里自报的任何别的格即拒。
 
 type LabelNameStore interface {
 	ListScopeNames(ctx context.Context, tenant domain.TenantID) ([]ports.CommercialScopeName, error)
@@ -43,11 +47,27 @@ func NewQueryScopeNamesEndpoint(intake CommercialCatalogueIntake, store LabelNam
 	})
 }
 
-func NewRegisterScopeNameEndpoint(intake CommercialCatalogueIntake, store LabelNameStore) http.Handler {
+// LabelNameRegistrationIntake 认证一次叫法登记（登记册配置写），交回操作者绑定的租户。先认证、后读载荷。
+type LabelNameRegistrationIntake interface {
+	IntakeLabelNameRegistration(ctx context.Context, request *http.Request) (domain.TenantID, error)
+}
+
+var _ LabelNameRegistrationIntake = (*OperatorRegistryIntake)(nil)
+
+// IntakeLabelNameRegistration 只认证、不读载荷：叫法两口的载荷各不相同，由各口自己封闭解码。
+func (intake *OperatorRegistryIntake) IntakeLabelNameRegistration(ctx context.Context, request *http.Request) (domain.TenantID, error) {
+	operator, err := intake.authenticate(ctx, request)
+	if err != nil {
+		return domain.TenantID{}, err
+	}
+	return operator.Tenant, nil
+}
+
+func NewRegisterScopeNameEndpoint(intake LabelNameRegistrationIntake, store LabelNameStore) http.Handler {
 	return newLabelEndpoint(intake, store, func(ctx context.Context, store LabelNameStore, tenant domain.TenantID, raw json.RawMessage) (ports.LabelSaveOutcome, error) {
 		var body scopeNameBody
-		if err := json.Unmarshal(raw, &body); err != nil {
-			return "", errMalformed{detail: "不是一份对象"}
+		if err := decodeLabelBody(raw, &body); err != nil {
+			return "", err
 		}
 		if strings.TrimSpace(body.Scope) == "" || strings.TrimSpace(body.Name) == "" {
 			return "", errMalformed{detail: "范围编号和叫法都不能留空"}
@@ -56,11 +76,11 @@ func NewRegisterScopeNameEndpoint(intake CommercialCatalogueIntake, store LabelN
 	})
 }
 
-func NewRegisterDisplayNameEndpoint(intake CommercialCatalogueIntake, store LabelNameStore) http.Handler {
+func NewRegisterDisplayNameEndpoint(intake LabelNameRegistrationIntake, store LabelNameStore) http.Handler {
 	return newLabelEndpoint(intake, store, func(ctx context.Context, store LabelNameStore, tenant domain.TenantID, raw json.RawMessage) (ports.LabelSaveOutcome, error) {
 		var body displayNameBody
-		if err := json.Unmarshal(raw, &body); err != nil {
-			return "", errMalformed{detail: "不是一份对象"}
+		if err := decodeLabelBody(raw, &body); err != nil {
+			return "", err
 		}
 		if strings.TrimSpace(body.ObjectID) == "" || strings.TrimSpace(body.Version) == "" || strings.TrimSpace(body.Name) == "" {
 			return "", errMalformed{detail: "产品、版本和名称都不能留空"}
@@ -89,18 +109,28 @@ type errMalformed struct{ detail string }
 
 func (err errMalformed) Error() string { return err.detail }
 
+// decodeLabelBody 封闭解码：多带任何一格即拒——自报的租户就是这一类，它只取自认证结果。
+func decodeLabelBody(raw json.RawMessage, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return errMalformed{detail: "不是这一口的载荷：只收它自己的那几格"}
+	}
+	return nil
+}
+
 type labelSave func(ctx context.Context, store LabelNameStore, tenant domain.TenantID, raw json.RawMessage) (ports.LabelSaveOutcome, error)
 
-func newLabelEndpoint(intake CommercialCatalogueIntake, store LabelNameStore, save labelSave) http.Handler {
+func newLabelEndpoint(intake LabelNameRegistrationIntake, store LabelNameStore, save labelSave) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodPost {
 			response.Header().Set("Allow", http.MethodPost)
 			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
 			return
 		}
-		query, err := intake.IntakeCatalogueQuery(request.Context(), request)
+		tenant, err := intake.IntakeLabelNameRegistration(request.Context(), request)
 		if err != nil {
-			writeCatalogueIntakeProblem(response, err)
+			writeRegistrationIntakeProblem(response, err)
 			return
 		}
 		var raw json.RawMessage
@@ -108,7 +138,7 @@ func newLabelEndpoint(intake CommercialCatalogueIntake, store LabelNameStore, sa
 			writeProblemWithDetail(response, http.StatusBadRequest, codeMalformedRequest, "不是合法 JSON")
 			return
 		}
-		outcome, err := save(request.Context(), store, query.Scope.Tenant(), raw)
+		outcome, err := save(request.Context(), store, tenant, raw)
 		if malformed, ok := err.(errMalformed); ok {
 			writeProblemWithDetail(response, http.StatusBadRequest, codeMalformedRequest, malformed.detail)
 			return

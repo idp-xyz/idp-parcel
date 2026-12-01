@@ -68,6 +68,9 @@ function holdPhrase(
         kind: occupation.kind,
         status: occupation.status,
         amount: shownAmount(occupation.amount, source?.amount, source?.currency, scaleOf),
+        ...(occupation.shareReleased
+          ? { shareReleased: shownAmount(occupation.shareReleased, source?.shareReleasedAmount, source?.currency, scaleOf) }
+          : {}),
       };
     }),
   );
@@ -229,6 +232,10 @@ function EstimateSection({ section, raw }: { section: EstimateSectionView; raw: 
       {section.occupations.map((occupation, index) => {
         const source = raw?.occupations[index];
         const amount = source ? majorUnitMoney(source.amount, source.currency, currencyMinorScale(source.currency)) : occupation.amount;
+        const shareReleased =
+          occupation.shareReleased && source?.shareReleasedAmount
+            ? majorUnitMoney(source.shareReleasedAmount, source.currency, currencyMinorScale(source.currency))
+            : occupation.shareReleased;
         return (
           <div key={occupation.id}>
             <p>
@@ -240,6 +247,11 @@ function EstimateSection({ section, raw }: { section: EstimateSectionView; raw: 
                 </>
               ) : null}
             </p>
+            {shareReleased ? (
+              <p>
+                包裹取消已释放 <span className="font-mono">{shareReleased}</span>
+              </p>
+            ) : null}
             <p className="type-caption text-idpxyz-textMuted">
               {occupation.times.map((time) => `${time.label} ${formatInstant(time.at)}`).join('；')}
             </p>

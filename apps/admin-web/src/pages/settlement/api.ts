@@ -701,6 +701,7 @@ export interface PreAcceptanceParcelEstimateRecord {
 /**
  * 一笔占用。kind 取 FUNDS_FREEZE / CREDIT_EXPOSURE；status 按种类各一套：冻结 HELD / RELEASED / CONVERTED，信用占用
  * RECORDED / RELEASED / CONVERTED。部分转扣费的占用状态不变、convertedAmount 大于零。释放、转扣的时刻没有即不带。
+ * 包裹取消放掉的那几件的份额记在 shareReleasedAmount；余下的各件还占着时状态不变。
  */
 export interface PreAcceptanceOccupationRecord {
   kind: string;
@@ -714,6 +715,9 @@ export interface PreAcceptanceOccupationRecord {
   /** 最小币单位整数串；"0" 即没转扣费。 */
   convertedAmount?: string;
   convertedAt?: string;
+  /** 最小币单位整数串；"0" 即没有包裹取消放掉过份额。 */
+  shareReleasedAmount?: string;
+  shareReleasedAt?: string;
 }
 
 /** 一个提交版本的受理前估价。 */
