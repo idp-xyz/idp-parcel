@@ -266,6 +266,7 @@ Status: Accepted——2026-10-27 用户同意（会话 tops-20 提议：「定�
 - 2026-11-12｜用户点名：[commercial-four-module-requirements](./commercial-four-module-requirements/spec.md) 开着的子票全部保留、照做（会话建议只留 ADR-0380 那条链与毛利、其余搁置，用户答「都留」）。属 [AGENTS.md「交付模式」](../AGENTS.md#交付模式)第三种，不必再问；同日核对：本文件「一」「一之二」与「六」必须解决的各票均已在 main。其余 feature 下开着的散票未被点名，照旧不开工。
 
 - 2026-11-20｜ADR-0384 决定二的表把待认领到货的撤销认领写成重放取被指名对象、把处置写成带决定标识。UC-WF-005 与实现是撤销按决定标识重放、处置不带决定标识，已处置的到货以同一方式再处置答已有结果。代码跟用例，不改。｜[pn-09-build/12](./pn-09-build/issues/12-w06-unclaimed-arrivals.md)｜不挡上线
+- 2026-12-01｜面单渠道写链与单节点网络（分支 `feat/lastmile-and-label-entry`）评审非阻断余项：①手工建立口 `IntakeLabelSelectedEstablishment` 对首件包裹的委托身份多读一次；②线路登记对 `SoleNode` 不去首尾空白（与 `Segments` 现状一致）；③单节点候选在区域未覆盖但日历齐全时 `evidence.Paths` 多出一条零段空路径（区域层已出局、成本侧答不可计价）；④`label_transaction_manual_entry` 无到 `label_transaction` 的外键，一致性靠同笔事务；⑤`labelTransactionEndpoint` 的 `step` 回调返回两个 error，`staticcheck` ST1008 会报；⑥名册两个登记口改挂登记册配置写 Intake 是授予面变化，`dox/` 没有列这两条路径；⑦管理台「经办」签与线路表 `soleNode` 展示没在浏览器走过，种子没有单节点网络样例｜隔离评审（子代理，钉 `253cad3bb`）｜不挡上线
 
 ## 六、docs-consistency/code 队列的复核（2026-10-27，tops-26）
 

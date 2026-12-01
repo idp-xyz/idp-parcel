@@ -4,7 +4,7 @@ import { postMasterData, type ApiResult } from '../catalogue-api';
 /**
  * 面单交易的经办入口（dox/decisions.md「产品形态」）：没有接渠道连接器的租户，操作员照合同手工指名渠道依据建立交易、
  * 在渠道门户上下单后标成已提交、再照渠道的回执或邮件录入结果。先用登记面板接上——照提示填一份 JSON——不是引导式表单。
- * 五口一组，选口即换草稿；按映射择优建立也在这一组里，租户没登记渠道约束与价卡之前它会如实答停下。
+ * 六口一组，选口即换草稿；按映射择优建立也在这一组里，租户没登记渠道约束与价卡之前它会如实答停下。
  */
 
 export const labelTransactionEntryEndpoints = {
@@ -18,7 +18,7 @@ export const labelTransactionEntryEndpoints = {
 
 const transactionHint = 'transaction 是这笔面单交易的标识，在「面单交易」签的交易列里。';
 
-/** 五步共用的答案代数（应用层 LabelTransactionOutcome 原名）。 */
+/** 六口共用的答案代数（应用层 LabelTransactionOutcome 原名）。 */
 export const labelTransactionOutcomeLabels: Record<string, string> = {
   APPLIED: '这一步已记下',
   ALREADY_APPLIED: '这一步先前已经记过（交回的是既有那一笔，没有覆盖）',

@@ -180,7 +180,7 @@
 | 运营：取消先后冲突 | `/cancellation-order-conflicts` `/cancellation-order-conflict-decisions` |
 | 运营：释放未受理册 | `/control-release-refusals` `/control-release-refusal-handlings` |
 | 运营：收寄后处置 | `/post-intake-disposition-decisions` `/post-intake-disposition-requests` `/post-intake-disposition-manual-items` `/post-intake-disposition-manual-item-results` |
-| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/submissions` `/label-transactions/uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` |
+| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` |
 | 运营：只读 | `/shipment-request-views` `/acceptance-review-queue` `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` |
 
 后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，判面单服务终局，承接收寄后处置，续办取消。
