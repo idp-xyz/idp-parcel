@@ -603,7 +603,8 @@ func TestASoleNodeLineRegistersWithADeliveryLegCostBasis(t *testing.T) {
 	service := newCatalogRegistration(t, double)
 	tenant := catalogTenant(t)
 	line := validLine()
-	line.Segments, line.SoleNode = nil, "SYN-NODE-LM"
+	// 带首尾空白的节点身份按去空白后的落库：候选生成拿它逐字对节点与区域角色。
+	line.Segments, line.SoleNode = nil, " SYN-NODE-LM "
 	bases := []ports.LineSegmentCostBasis{{SegmentIndex: 0, Kind: ports.SupplierBuyPlanBasis, Reference: "SYN-PLAN-LM/v1"}}
 
 	result, err := service.RegisterLineVersion(t.Context(),

@@ -491,62 +491,35 @@ func parseLabelLinkKind(raw string) (domain.LabelTransactionLinkKind, error) {
 
 // NewEstablishLabelTransactionEndpoint 交回手工建立口（POST /label-transactions/establishments）。
 func NewEstablishLabelTransactionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator) http.Handler {
-	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
-		command, err := intake.IntakeLabelEstablishment(ctx, request)
-		if err != nil {
-			return application.LabelTransactionResult{}, err, nil
-		}
-		result, err := operator.EstablishManually(ctx, command)
-		return result, nil, err
-	})
+	return labelTransactionEndpoint(intake.IntakeLabelEstablishment, operator.EstablishManually)
 }
 
 // NewSubmitLabelTransactionEndpoint 交回提交渠道口（POST /label-transactions/channel-submissions）。
 func NewSubmitLabelTransactionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator) http.Handler {
-	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
-		command, err := intake.IntakeLabelSubmission(ctx, request)
-		if err != nil {
-			return application.LabelTransactionResult{}, err, nil
-		}
-		result, err := operator.SubmitToChannel(ctx, command)
-		return result, nil, err
-	})
+	return labelTransactionEndpoint(intake.IntakeLabelSubmission, operator.SubmitToChannel)
 }
 
 // NewMarkLabelResultUncertainEndpoint 交回结果不确定口（POST /label-transactions/result-uncertainties）。
 func NewMarkLabelResultUncertainEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator) http.Handler {
-	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
-		command, err := intake.IntakeLabelResultUncertainty(ctx, request)
-		if err != nil {
-			return application.LabelTransactionResult{}, err, nil
-		}
-		result, err := operator.MarkResultUncertain(ctx, command)
-		return result, nil, err
-	})
+	return labelTransactionEndpoint(intake.IntakeLabelResultUncertainty, operator.MarkResultUncertain)
 }
 
 // NewRecordLabelChannelResultEndpoint 交回渠道结果录入口（POST /label-transactions/channel-results）。
 func NewRecordLabelChannelResultEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator, now func() time.Time) http.Handler {
-	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
-		command, err := intake.IntakeLabelChannelResult(ctx, request, now())
-		if err != nil {
-			return application.LabelTransactionResult{}, err, nil
-		}
-		result, err := operator.RecordChannelResultManually(ctx, command)
-		return result, nil, err
-	})
+	return labelTransactionEndpoint(
+		func(ctx context.Context, request *http.Request) (application.RecordLabelChannelResultManuallyCommand, error) {
+			return intake.IntakeLabelChannelResult(ctx, request, now())
+		},
+		operator.RecordChannelResultManually)
 }
 
 // NewAppendLabelFollowUpActionEndpoint 交回后续动作口（POST /label-transactions/follow-up-actions）。
 func NewAppendLabelFollowUpActionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator, now func() time.Time) http.Handler {
-	return labelTransactionEndpoint(func(ctx context.Context, request *http.Request) (application.LabelTransactionResult, error, error) {
-		command, err := intake.IntakeLabelFollowUpAction(ctx, request, now())
-		if err != nil {
-			return application.LabelTransactionResult{}, err, nil
-		}
-		result, err := operator.AppendFollowUpAction(ctx, command)
-		return result, nil, err
-	})
+	return labelTransactionEndpoint(
+		func(ctx context.Context, request *http.Request) (application.AppendLabelFollowUpActionCommand, error) {
+			return intake.IntakeLabelFollowUpAction(ctx, request, now())
+		},
+		operator.AppendFollowUpAction)
 }
 
 // NewEstablishSelectedLabelTransactionEndpoint 交回择优建立口（POST /label-transactions/selected-establishments）。择优或翻译
@@ -580,9 +553,10 @@ func NewEstablishSelectedLabelTransactionEndpoint(intake LabelTransactionIntake,
 }
 
 // labelTransactionEndpoint 是五口共用的传输层分流（与继续尝试决定口同款）：非 POST 405；接入失败按 Intake 映射；编排没形成
-// 答案 5xx `NO_ANSWER_FORMED`。step 交回两个 error 位：第一个是接入那一段的，第二个是编排那一段的。
-func labelTransactionEndpoint(
-	step func(context.Context, *http.Request) (application.LabelTransactionResult, error, error),
+// 答案 5xx `NO_ANSWER_FORMED`。接入与编排两段各自交错误，分流按段看，不在一个返回位上混两种来路。
+func labelTransactionEndpoint[Command any](
+	intake func(context.Context, *http.Request) (Command, error),
+	handle func(context.Context, Command) (application.LabelTransactionResult, error),
 ) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodPost {
@@ -590,12 +564,13 @@ func labelTransactionEndpoint(
 			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
 			return
 		}
-		result, intakeErr, handleErr := step(request.Context(), request)
-		if intakeErr != nil {
-			writeIntakeProblem(response, intakeErr)
+		command, err := intake(request.Context(), request)
+		if err != nil {
+			writeIntakeProblem(response, err)
 			return
 		}
-		if handleErr != nil {
+		result, err := handle(request.Context(), command)
+		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}

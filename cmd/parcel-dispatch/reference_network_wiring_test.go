@@ -44,6 +44,14 @@ func registerDemoNetworkSeeds(t *testing.T, db *bentopg.DB) {
 // registerDemoNetworkSeedsKeeping 同 registerDemoNetworkSeeds，只登 keep 答真的那几份：要证「某一册没登」的用例用它略过那一份。
 func registerDemoNetworkSeedsKeeping(t *testing.T, db *bentopg.DB, keep func(name string) bool) {
 	t.Helper()
+	if adopted := registerNetworkSeedsFrom(t, db, demoNetworkSeeds, keep); adopted == 0 {
+		t.Fatal("种子里没有一行是采用行：这条取证要的是经参考配置采用的网络")
+	}
+}
+
+// registerNetworkSeedsFrom 把 dir 下 keep 答真的每份登记行送进登记用例，交回其中采用行的份数。
+func registerNetworkSeedsFrom(t *testing.T, db *bentopg.DB, dir string, keep func(name string) bool) int {
+	t.Helper()
 	catalog, err := nrpostgres.NewNetworkCatalog(db)
 	if err != nil {
 		t.Fatalf("构造网络目录：%v", err)
@@ -52,7 +60,7 @@ func registerDemoNetworkSeedsKeeping(t *testing.T, db *bentopg.DB, keep func(nam
 	if err != nil {
 		t.Fatalf("构造登记用例：%v", err)
 	}
-	entries, err := os.ReadDir(demoNetworkSeeds)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatalf("读种子目录：%v", err)
 	}
@@ -66,7 +74,7 @@ func registerDemoNetworkSeedsKeeping(t *testing.T, db *bentopg.DB, keep func(nam
 		if !keep(name) {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(demoNetworkSeeds, name))
+		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatalf("读 %s：%v", name, err)
 		}
@@ -138,9 +146,7 @@ func registerDemoNetworkSeedsKeeping(t *testing.T, db *bentopg.DB, keep func(nam
 			t.Fatalf("登记 %s：outcome=%s refusal=%s err=%v", name, result.Outcome(), result.RefusalReason(), err)
 		}
 	}
-	if adopted == 0 {
-		t.Fatal("种子里没有一行是采用行：这条取证要的是经参考配置采用的网络")
-	}
+	return adopted
 }
 
 func mustTranslate(t *testing.T, name string, err error) {

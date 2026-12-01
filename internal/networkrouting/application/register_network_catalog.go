@@ -320,7 +320,9 @@ func (service *NetworkCatalogRegistration) RegisterLineVersion(
 	}
 	// 线路两种形态：带连接的段链，或不带连接只指名唯一节点（只做尾程的租户用一个派送站开网）。
 	// 两格都空是零段；两格都给是两处说起讫。
-	soleNode := catalogPresent(row.SoleNode)
+	// 唯一节点按去掉首尾空白的身份落库：候选生成拿它对节点与区域的节点角色逐字比，带空白的会对不上任何节点。
+	row.SoleNode = strings.TrimSpace(row.SoleNode)
+	soleNode := row.SoleNode != ""
 	switch {
 	case len(row.Segments) == 0 && !soleNode:
 		return catalogRefused(CatalogSegmentsMissing), nil

@@ -1,0 +1,13 @@
+{
+  "tenant_id": "SYN-TENANT-01",
+  "code": "SYN-LINE-SG-LM-01",
+  "version": 1,
+  "effective_from": "2026-01-01T00:00:00Z",
+  "basis": "SYN-NET-OPS/LAST-MILE-SG-LOCAL-01",
+  "sole_node": "SYN-NODE-SIN-LM",
+  "business_timezone": "Asia/Singapore",
+  "applicable_scope": "NETWORK_SERVICE",
+  "cost_bases": [
+    {"segment_index": 0, "kind": "SUPPLIER_BUY_PLAN", "reference": "SYN-PLAN-CN-SG-COST-01/v1"}
+  ]
+}
