@@ -1,6 +1,6 @@
 // Package usps 是对着 USPS APIs v3 公开规范接的轨迹源适配器（dox/decisions.md「产品形态」：连接器对着公开规范、沙箱或
 // 模拟源接）。它只做线格式翻译与处置判定：一份凭证问一次，把 USPS 交回的每条轨迹事件原样包成一条待收编的素材——状态词
-// 不解释，发生时间只取 USPS 给的。
+// 不解释，发生时间只取 USPS 给的 GMT 时间戳。
 //
 // 用到的两个口（都在登记的端点地址之下）：`POST /oauth2/v3/token`（client_credentials）、
 // `GET /tracking/v3/tracking/{trackingNumber}?expand=DETAIL`。
@@ -168,9 +168,9 @@ type trackingEvent struct {
 
 // materialOf 把一条 USPS 事件包成素材。
 //
-// 状态词取 eventCode，没有就取 eventType——原样，不解释。发生时间取 GMTTimestamp；没有它而 eventTimestamp 自己带时区的取
-// 后者；两样都不成就是「源没给」，不拿接到的时刻顶替（eventTimestamp 不带时区时是事件所在地的当地时间，本适配器不替它
-// 猜时区）。
+// 状态词取 eventCode，没有就取 eventType——原样，不解释。发生时间只取 GMTTimestamp（它没写时区时按 UTC 读，这一格的
+// 定义就是 GMT）；没有它就是「源没给」，不拿接到的时刻顶替，也不读 eventTimestamp——那是事件所在地的当地时间，带不带
+// 时区后缀都不能当成绝对时刻用，本适配器不替它猜时区。
 //
 // 源事件标识由 USPS 自己给的几格拼成（跟踪号、时间戳、事件码、邮编）：USPS 不给事件号，而它每次都把全部事件再交回来
 // 一遍，没有一个稳定的标识，同一条事件每个拉取间隔都会落成一条新事实。拼的都是源给的格，不取内容摘要——事件上别的格
@@ -196,8 +196,8 @@ func materialOf(sourceReference ports.TrackingSourceReference, subject ports.Tra
 		PayloadDigest:   hex.EncodeToString(digest[:]),
 		Payload:         append([]byte(nil), raw...),
 	}
-	for _, candidate := range []string{event.GMTTimestamp, event.EventTimestamp} {
-		if at, err := time.Parse(time.RFC3339, strings.TrimSpace(candidate)); err == nil {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05"} {
+		if at, err := time.Parse(layout, strings.TrimSpace(event.GMTTimestamp)); err == nil {
 			material.OccurredAt = ports.SourceTime{Given: true, At: at.UTC()}
 			break
 		}

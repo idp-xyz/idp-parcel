@@ -108,18 +108,41 @@ func seedTrackingPull(t *testing.T, db *bentopg.DB, address string) {
 	})
 }
 
-// Covers: dox/contexts/transport-fulfillment.md「轨迹事实、单证、监管处置」——拉取节拍。登了凭证与轨迹源端点之后，一拍就把
-// 对端交回的每条事件认领成事实（凭证解析到那件包裹，没登有效时间规则，停在待判断），并记一笔问过；拉取间隔之内的下一拍
-// 不再问对端；满了间隔再问，对端把旧事件连同一条新事件一起交回，只有新的那条多成一条事实。
-func TestTheDispatchBeatPullsCarrierTrackingAndAdoptsEachEventOnce(t *testing.T) {
+// wiredTrackingPull 交回生产装配里的两拍：派发那一拍，与进程另起循环跑的拉取那一拍。
+func wiredTrackingPull(t *testing.T) (dispatching, pulling Beat, db *bentopg.DB) {
+	t.Helper()
+	beat, db, _ := wiredBeat(t)
+	beside, has := beat.(besideDispatch)
+	if !has {
+		t.Fatal("生产装配交回的那一拍没有带旁拍")
+	}
+	pulling, found := beside.SideBeats()["tracking pull"]
+	if !found {
+		t.Fatal("旁拍里没有轨迹拉取")
+	}
+	return beat, pulling, db
+}
+
+// Covers: dox/contexts/transport-fulfillment.md「轨迹事实、单证、监管处置」——拉取节拍。登了凭证与轨迹源端点之后，派发那一拍
+// 不碰对端（拉取在自己的循环里，对端不答时不拖住事件派发）；拉取一拍就把对端交回的每条事件认领成事实（凭证解析到那件
+// 包裹，没登有效时间规则，停在待判断），并记一笔问过；拉取间隔之内的下一拍不再问对端；满了间隔再问，对端把旧事件连同
+// 一条新事件一起交回，只有新的那条多成一条事实。
+func TestTheTrackingPullBeatAdoptsEachCarrierEventOnce(t *testing.T) {
 	peer, address := newSyntheticTrackingPeer(t)
 	t.Setenv(trackingPullVariable, "SYN-CLIENT:SYN-SECRET")
-	beat, db, _ := wiredBeat(t)
+	dispatching, beat, db := wiredTrackingPull(t)
 	seedTrackingPull(t, db, address)
 	const facts = `SELECT count(*) FROM transport_fulfillment.external_carrier_tracking_fact WHERE tenant_id = $1 AND object_ref = 'SYN-PARCEL-TRK-1'`
 
-	if _, err := beat.DispatchOnce(t.Context()); err != nil {
-		t.Fatalf("拉取那一拍：%v", err)
+	if _, err := dispatching.DispatchOnce(t.Context()); err != nil {
+		t.Fatalf("派发那一拍：%v", err)
+	}
+	if peer.trackingCalls.Load() != 0 {
+		t.Fatalf("派发那一拍问了对端 %d 次：拉取不该挂在它上面", peer.trackingCalls.Load())
+	}
+	adopted, err := beat.DispatchOnce(t.Context())
+	if err != nil || adopted != 2 {
+		t.Fatalf("拉取那一拍新成 %d 条事实：%v，want 2", adopted, err)
 	}
 	if n := countRows(t, db, facts, trackingPullTenant); n != 2 || peer.trackingCalls.Load() != 1 {
 		t.Fatalf("一拍之后 %d 条事实、对端被问 %d 次，want 2 / 1", n, peer.trackingCalls.Load())
@@ -150,8 +173,8 @@ func TestTheDispatchBeatPullsCarrierTrackingAndAdoptsEachEventOnce(t *testing.T)
 	 {"eventType":"Delivered, In/At Mailbox","eventCode":"01","GMTTimestamp":"2026-12-01T20:05:00Z","eventZIP":"73301"},
 	 {"eventType":"Arrived at Post Office","eventCode":"07","GMTTimestamp":"2026-12-01T12:10:00Z","eventZIP":"73301"},
 	 {"eventType":"Shipping Label Created, USPS Awaiting Item","eventCode":"GX","GMTTimestamp":"2026-11-29T15:00:00Z","eventZIP":"90745"}]}`)
-	if _, err := beat.DispatchOnce(t.Context()); err != nil {
-		t.Fatalf("满了间隔的那一拍：%v", err)
+	if adopted, err := beat.DispatchOnce(t.Context()); err != nil || adopted != 1 {
+		t.Fatalf("满了间隔的那一拍新成 %d 条事实：%v，want 1", adopted, err)
 	}
 	if n := countRows(t, db, facts, trackingPullTenant); n != 3 || peer.trackingCalls.Load() != 2 {
 		t.Fatalf("再拉之后 %d 条事实、对端被问 %d 次，want 3 / 2", n, peer.trackingCalls.Load())
@@ -161,13 +184,17 @@ func TestTheDispatchBeatPullsCarrierTrackingAndAdoptsEachEventOnce(t *testing.T)
 	}
 }
 
-// Covers: 凭据变量在运行环境里没有值——这一拍对那个源什么也不发、不记问过，错误里点名它没准备好；派发本身照常跑完。
-// 配上凭据之后下一拍照常拉。
-func TestTheDispatchBeatReportsATrackingSourceWithoutItsCredentialAndSendsNothing(t *testing.T) {
+// Covers: 凭据变量在运行环境里没有值——这一拍对那个源什么也不发、不记问过，错误里点名它没准备好；派发那一拍不受它
+// 牵连。配上凭据之后下一拍照常拉。
+func TestTheTrackingPullBeatReportsASourceWithoutItsCredentialAndSendsNothing(t *testing.T) {
 	peer, address := newSyntheticTrackingPeer(t)
 	t.Setenv(trackingPullVariable, "")
-	beat, db, _ := wiredBeat(t)
+	dispatching, beat, db := wiredTrackingPull(t)
 	seedTrackingPull(t, db, address)
+
+	if _, err := dispatching.DispatchOnce(t.Context()); err != nil {
+		t.Fatalf("派发那一拍被没配齐的轨迹源牵连：%v", err)
+	}
 
 	if _, err := beat.DispatchOnce(t.Context()); !errors.Is(err, tfapp.ErrTrackingSourceNotReady) {
 		t.Fatalf("没配凭据的那一拍 = %v，want ErrTrackingSourceNotReady", err)

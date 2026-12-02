@@ -11,20 +11,24 @@ import (
 )
 
 // 本文件是「轨迹源端点」：一个轨迹源对到的连接器配置——走哪家适配器、去哪个地址、凭据在运行环境里叫什么、等多久，以及
-// 拉取节拍要的四样：替哪个分配方的凭证去问、同一份凭证隔多久再问、一份凭证问多久为止、一拍最多问几份。它是实例半边
-// （ADR-0090 决定五「未配置即不得发起」里那个「配置」），登记进来之前拉取节拍对这个源什么也不做。
+// 拉取节拍要的节拍参数：替哪个分配方的凭证去问、同一份凭证隔多久再问、一份凭证问多久为止、一拍最多问几份。它是实例半边
+// （ADR-0090「未配置即拒」里那个「配置」），登记进来之前拉取节拍对这个源什么也不做。
 //
-// 四样节拍参数都没有默认：隔多久再问、问多久为止取决于承运商给这个账号的调用配额与这门生意的时效，产品替租户猜一个，
+// 节拍参数都没有默认：隔多久再问、问多久为止取决于承运商给这个账号的调用配额与这门生意的时效，产品替租户猜一个，
 // 猜短了把配额耗尽、猜长了客户看不到轨迹。
 
 var ErrInvalidTrackingSourceEndpoint = errors.New("transport fulfillment: invalid tracking source endpoint")
+
+// MaxTrackingSourceTimeout 是一次调用最多等多久的上界。等多久是租户取值，上界是产品的：各租户的源排在同一只拉取循环里
+// 依次问，一个源等着的时候别的租户的源都在它后面等，不设上界，一个租户登的数就能把别家的轨迹拖住。
+const MaxTrackingSourceTimeout = time.Minute
 
 // TrackingSourceCredentialPrefix 是轨迹源凭据变量名必带的前缀；其后是租户段、两个下划线、租户自己起的名字。变量名是不是
 // 这个租户的、地址收不收，判据在 outbound 包里，与面单渠道端点共用一份。
 const TrackingSourceCredentialPrefix = "IDP_PARCEL_TRACKING_"
 
-// TrackingSourceKind 是走哪家适配器的名字（`USPS`……）。它是产品策略的词：随产品发布的适配器各认一个，登记一个产品里
-// 没有的词不是错——那是「这家适配器还没随产品发布」，拉取节拍对它不发起任何调用。
+// TrackingSourceKind 是走哪家适配器的名字（`USPS`……）。它是产品策略的词：随产品发布的适配器各认一个。登记一个产品里
+// 没有的词收得下——那是「这家适配器还没随产品发布」；拉取节拍对它不发起任何调用，每一拍报它没准备好。
 type TrackingSourceKind struct{ requiredValue }
 
 func NewTrackingSourceKind(value string) (TrackingSourceKind, error) {
@@ -64,7 +68,8 @@ type TrackingSourceEndpoint struct {
 	maxSubjectsPerBeat int
 }
 
-// NewTrackingSourceEndpoint 把登记输入过门：地址与凭据变量名过 outbound 包那两道门；超时与三样节拍参数必须给且为正。
+// NewTrackingSourceEndpoint 把登记输入过门：地址过 outbound.ParseEndpointAddress，凭据变量名过
+// outbound.CredentialVariableBelongsTo；超时、拉取间隔、拉取期与一拍份数必须给且为正，超时不超过 MaxTrackingSourceTimeout。
 func NewTrackingSourceEndpoint(spec TrackingSourceEndpointSpec) (TrackingSourceEndpoint, error) {
 	if !spec.Tenant.valid() || !spec.Source.valid() || !spec.Kind.valid() || !spec.Assigner.valid() {
 		return TrackingSourceEndpoint{}, fmt.Errorf("%w: tenant, source, kind and assigner are required", ErrInvalidTrackingSourceEndpoint)
@@ -80,6 +85,9 @@ func NewTrackingSourceEndpoint(spec TrackingSourceEndpointSpec) (TrackingSourceE
 	}
 	if spec.Timeout <= 0 || spec.PullInterval <= 0 || spec.PullWindow <= 0 || spec.MaxSubjectsPerBeat <= 0 {
 		return TrackingSourceEndpoint{}, fmt.Errorf("%w: timeout, pull interval, pull window and subjects per beat must be positive", ErrInvalidTrackingSourceEndpoint)
+	}
+	if spec.Timeout > MaxTrackingSourceTimeout {
+		return TrackingSourceEndpoint{}, fmt.Errorf("%w: timeout must not exceed %s", ErrInvalidTrackingSourceEndpoint, MaxTrackingSourceTimeout)
 	}
 	return TrackingSourceEndpoint{
 		tenant: spec.Tenant, source: spec.Source, kind: spec.Kind, endpoint: parsed, credentialVar: credential,

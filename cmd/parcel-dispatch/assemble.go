@@ -774,14 +774,14 @@ func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispat
 	if err != nil {
 		return nil, err
 	}
-	return trackingPullBeat{
-		inner: caseNumberingRedriveBeat{
+	return dispatchBesideTrackingPull{
+		Beat: caseNumberingRedriveBeat{
 			inner:      cycleCutBeat{dispatch: dispatcher, cycles: cycles, transactor: db.Transactor()},
 			derive:     projectionDerive,
 			redrive:    caseNumberingRedrive,
 			transactor: db.Transactor(),
 		},
-		pull: trackingPull,
+		trackingPull: trackingPullBeat{pull: trackingPull},
 	}, nil
 }
 

@@ -16,25 +16,37 @@ import (
 	tfports "go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
-// 外部承运轨迹的拉取节拍：派发器每一拍之后，对登记了轨迹源端点的租户各问一遍此刻该问的凭证。拉回的素材进的是手工录入口
-// 后面的同一只认领编排，认领出的事实经 Outbox 交给 visibility-exception——下一拍的派发把它投出去。
+// 外部承运轨迹的拉取节拍：对登记了轨迹源端点的租户各问一遍此刻该问的凭证。拉回的素材进的是手工录入口后面的同一只认领
+// 编排，认领出的事实经 Outbox 交给 visibility-exception——派发那一拍把它投出去。
 //
 // 一拍里出的错（哪个源没配齐、哪份凭证没问成）合进这一拍的错误，进程循环照记、下一拍再来；别的源照问。
 
-// trackingPullBeat 是派发器外面的那一层。
+// trackingPullBeat 是拉取自己的一拍，交回这一拍新成了几条事实。
 type trackingPullBeat struct {
-	inner Beat
-	pull  *tfapp.PullTrackingHandler
+	pull *tfapp.PullTrackingHandler
 }
 
 func (beat trackingPullBeat) DispatchOnce(ctx context.Context) (int, error) {
-	published, err := beat.inner.DispatchOnce(ctx)
-	_, pullErr := beat.pull.PullDue(ctx)
-	return published, errors.Join(err, pullErr)
+	summary, err := beat.pull.PullDue(ctx)
+	return summary.Adopted, err
 }
 
-// trackingSources 是随产品发布的轨迹源适配器表：轨迹源端点上的 kind 对到哪只适配器。登了一个表里没有的 kind 不是错，
-// 那个源这一拍不问。
+// dispatchBesideTrackingPull 是 wireDispatcher 交回的那一只：它的 DispatchOnce 只是派发那一拍，拉取经 SideBeats 交给进程
+// 另起一只循环跑。拉取要等对端答复，对端不答时一拍要等满超时；挂在派发那一拍后面，所有上下文、所有租户的事件派发都得
+// 陪它等。
+type dispatchBesideTrackingPull struct {
+	Beat
+	trackingPull Beat
+}
+
+var _ besideDispatch = dispatchBesideTrackingPull{}
+
+func (beats dispatchBesideTrackingPull) SideBeats() map[string]Beat {
+	return map[string]Beat{"tracking pull": beats.trackingPull}
+}
+
+// trackingSources 是随产品发布的轨迹源适配器表：轨迹源端点上的 kind 对到哪只适配器。登了一个表里没有的 kind，那个源
+// 每一拍都报没准备好、什么也不发。
 type trackingSources map[string]tfports.TrackingSource
 
 var _ tfapp.TrackingSourceResolver = trackingSources{}

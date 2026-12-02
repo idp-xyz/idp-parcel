@@ -2,6 +2,7 @@ package tfhttp
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"time"
 
@@ -31,7 +32,7 @@ type TrackingSourceEndpointRegistrar interface {
 // TrackingSourceEndpointRegistrationPayload 是登记的线格式。source 是轨迹源（与有效时间规则、里程碑映射里登记的同一个词）；
 // kind 是连接器；endpoint 是那家源的接口地址；credentialVar 是凭据在运行环境里的变量名（值不进来）；assigner 是外部承运
 // 凭证登记册上的分配方——这个源只替它发出的凭证去问。时长都以整数传：timeoutMs 一次调用等多久，pullIntervalSeconds 同
-// 一份凭证隔多久再问，pullWindowSeconds 一份凭证从适用起点起问多久为止；maxSubjectsPerBeat 一拍最多问几份。五样都必填、
+// 一份凭证隔多久再问，pullWindowSeconds 一份凭证从适用起点起问多久为止；maxSubjectsPerBeat 一拍最多问几份。每一格都必填、
 // 没有默认。
 type TrackingSourceEndpointRegistrationPayload struct {
 	Source              string `json:"source"`
@@ -56,12 +57,21 @@ func (payload TrackingSourceEndpointRegistrationPayload) Command(tenant domain.T
 		Kind:               payload.Kind,
 		Endpoint:           payload.Endpoint,
 		CredentialVar:      payload.CredentialVar,
-		Timeout:            time.Duration(payload.TimeoutMs) * time.Millisecond,
+		Timeout:            scaledDuration(payload.TimeoutMs, time.Millisecond),
 		Assigner:           payload.Assigner,
-		PullInterval:       time.Duration(payload.PullIntervalSeconds) * time.Second,
-		PullWindow:         time.Duration(payload.PullWindowSeconds) * time.Second,
+		PullInterval:       scaledDuration(payload.PullIntervalSeconds, time.Second),
+		PullWindow:         scaledDuration(payload.PullWindowSeconds, time.Second),
 		MaxSubjectsPerBeat: payload.MaxSubjectsPerBeat,
 	}, nil
+}
+
+// scaledDuration 把线上的整数格乘成时长。不为正的、乘出来装不下的都交回一个负数：领域门按「必须为正」拒掉它，不让溢出
+// 回绕出来的数被当成一个成立的时长收下。
+func scaledDuration(value int64, unit time.Duration) time.Duration {
+	if value <= 0 || value > math.MaxInt64/int64(unit) {
+		return -1
+	}
+	return time.Duration(value) * unit
 }
 
 func (intake *OperatorRegistryIntake) IntakeTrackingSourceEndpointRegistration(ctx context.Context, request *http.Request) (application.RegisterTrackingSourceEndpointCommand, error) {

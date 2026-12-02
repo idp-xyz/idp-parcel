@@ -223,7 +223,7 @@ func TestPullDueSendsNothingForASourceThatIsNotReadyAndStillPullsTheOthers(t *te
 		t.Fatalf("另一个源没照问：summary=%+v asked=%d recorded=%d", summary, len(fixture.source.asked), len(fixture.ledger.recorded))
 	}
 
-	// 下面两格只留认得的那个源：报出来的「没准备好」只能是它自己的。
+	// 自查没配齐与源不提供拉取这两格只留认得的那个源：报出来的「没准备好」只能是它自己的。
 	fixture.endpoints.records = fixture.endpoints.records[1:]
 	fixture.source.missing = []string{"credential variable IDP_PARCEL_TRACKING_TENANT_1__SYN"}
 	fixture.source.asked, fixture.ledger.recorded = nil, nil
@@ -246,7 +246,7 @@ func TestPullDueSendsNothingForASourceThatIsNotReadyAndStillPullsTheOthers(t *te
 }
 
 // Covers: 一处出错不拖累别处——一条素材没收编成、一笔问过没记下，各报各的错，别的素材照交、别的凭证照问照记；说不清的
-// 那一次同样记一笔问过（等满间隔再问，不在下一拍立刻重拉）。
+// 那一次同样记一笔问过（等满间隔再问，不在下一拍立刻重拉）并报进错误里。
 func TestPullDueKeepsGoingPastAFailedMaterialOrAnUnrecordedPull(t *testing.T) {
 	fixture := newTrackingPullFixture(t)
 	fixture.endpoints.records = []ports.TrackingSourceEndpointRecord{trackingPullEndpoint(t, "SYN-SOURCE", "synth")}
@@ -270,20 +270,31 @@ func TestPullDueKeepsGoingPastAFailedMaterialOrAnUnrecordedPull(t *testing.T) {
 	}
 }
 
-// Covers: 请求没被对端接下（令牌取不到、凭据被挡回）要人去改配置——照记一笔问过，并把对端给的实据报进这一拍的错误里；
-// 对端读过之后的拒绝是常态，不报错（TestPullDueAsksEachDueCredentialOnceAndRecordsThePull 里那一份被拒的凭证）。
-func TestPullDueReportsAPullTheSourceDidNotTake(t *testing.T) {
-	fixture := newTrackingPullFixture(t)
-	fixture.endpoints.records = []ports.TrackingSourceEndpointRecord{trackingPullEndpoint(t, "SYN-SOURCE", "synth")}
-	fixture.ledger.due["SYN-SOURCE"] = []string{"1Z-A"}
-	fixture.source.answers["1Z-A"] = []ports.TrackingPullOutcome{{Support: ports.TrackingPullOffered, Outcome: outbound.NotAccepted("token endpoint answered HTTP 401")}}
+// Covers: 源这一次没给出答复（请求没被接下、说不清）——照记一笔问过，把对端给的实据报进这一拍的错误里，这一拍对这个源
+// 收手：排在后面的凭证不问（对端不答时每问一份都要等到超时），它们仍是该问的，下一拍再问。对端读过之后的拒绝是答复，
+// 不报错、接着问（TestPullDueAsksEachDueCredentialOnceAndRecordsThePull 里那一份被拒的凭证）。
+func TestPullDueStopsASourceForTheBeatOnceItGivesNoAnswer(t *testing.T) {
+	for name, outcome := range map[string]outbound.Outcome{
+		"not taken":    outbound.NotAccepted("token endpoint answered HTTP 401"),
+		"undetermined": outbound.Undetermined(),
+	} {
+		fixture := newTrackingPullFixture(t)
+		fixture.endpoints.records = []ports.TrackingSourceEndpointRecord{trackingPullEndpoint(t, "SYN-SOURCE", "synth")}
+		fixture.ledger.due["SYN-SOURCE"] = []string{"1Z-A", "1Z-B"}
+		fixture.source.answers["1Z-A"] = []ports.TrackingPullOutcome{{Support: ports.TrackingPullOffered, Outcome: outcome}}
 
-	_, err := fixture.handler.PullDue(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "token endpoint answered HTTP 401") || !strings.Contains(err.Error(), "1Z-A") {
-		t.Fatalf("err = %v，want 点名凭证并带对端给的实据", err)
-	}
-	if len(fixture.ledger.recorded) != 1 || fixture.ledger.recorded[0].Disposition != outbound.ProvenNotAccepted {
-		t.Fatalf("问过 = %+v", fixture.ledger.recorded)
+		_, err := fixture.handler.PullDue(context.Background())
+		if err == nil || !strings.Contains(err.Error(), outcome.Disposition().String()) || !strings.Contains(err.Error(), "1Z-A") ||
+			!strings.Contains(err.Error(), outcome.Evidence()) {
+			t.Fatalf("%s: err = %v，want 点名凭证并带那一格与对端给的实据", name, err)
+		}
+		if len(fixture.source.asked) != 1 {
+			t.Fatalf("%s: 源没给出答复之后又问了 %d 份", name, len(fixture.source.asked)-1)
+		}
+		if len(fixture.ledger.recorded) != 1 || fixture.ledger.recorded[0].Credential.String() != "1Z-A" ||
+			fixture.ledger.recorded[0].Disposition != outcome.Disposition() {
+			t.Fatalf("%s: 问过 = %+v", name, fixture.ledger.recorded)
+		}
 	}
 }
 

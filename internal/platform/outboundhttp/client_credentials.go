@@ -98,7 +98,7 @@ func (tokens *ClientCredentialTokens) Forget(cacheKey string) {
 }
 
 // TransportDisposition 判线路上的错落哪一格：连接没建立（拨号失败、域名解不出）是请求没发出去的实据，`确证未受理`；
-// 超时与其余的错请求都可能已经写出，一律`答案未确定`（ADR-0090 决定二：超时没有例外）。
+// 超时与其余的错请求都可能已经写出，一律`答案未确定`（ADR-0090：超时没有例外）。
 //
 // 这一步不读状态码——没有答复可读；读状态码判处置仍是各家适配器自己的事。
 func TransportDisposition(err error) outbound.Outcome {

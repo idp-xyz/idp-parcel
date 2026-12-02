@@ -31,8 +31,8 @@ type fakeUSPS struct {
 
 const syntheticTrackingBody = `{"trackingNumber":"9400100000000000000001","trackingEvents":[
  {"eventType":"Delivered, In/At Mailbox","eventCode":"01","eventTimestamp":"2026-12-01T14:05:00","GMTTimestamp":"2026-12-01T20:05:00Z","eventZIP":"73301","eventCity":"AUSTIN","eventState":"TX"},
- {"eventType":"Arrived at Post Office","eventCode":"07","eventTimestamp":"2026-12-01T06:10:00-06:00","eventZIP":"73301"},
- {"eventType":"Shipping Label Created, USPS Awaiting Item","eventCode":"GX","eventTimestamp":"2026-11-29T09:00:00","eventZIP":"90745"},
+ {"eventType":"Arrived at Post Office","eventCode":"07","eventTimestamp":"2026-12-01T06:10:00","GMTTimestamp":"2026-12-01T12:10:00","eventZIP":"73301"},
+ {"eventType":"Shipping Label Created, USPS Awaiting Item","eventCode":"GX","eventTimestamp":"2026-11-29T09:00:00Z","eventZIP":"90745"},
  {"eventType":"In Transit to Next Facility","eventTimestamp":"2026-11-30T09:00:00","GMTTimestamp":"2026-11-30T15:00:00Z"}
 ]}`
 
@@ -90,7 +90,7 @@ func pullRequest(t *testing.T, endpoint string) ports.TrackingPullRequest {
 }
 
 // Covers: 受理那一格——按跟踪号问一次（带 expand=DETAIL）；每条事件包成一条素材：状态词取事件码、没有码取事件类型，原样
-// 不解释；发生时间取 GMT 时间戳，没有它而事件时间自己带时区的取后者，两样都不成即「源没给」；接到的时刻由本仓铸；源事件
+// 不解释；发生时间只取 GMT 时间戳（没写时区按 UTC 读），没有它即「源没给」，事件时间不顶替；接到的时刻由本仓铸；源事件
 // 标识由跟踪号、时间戳、状态词、邮编拼成，同一份答复再问一遍标识不变；不分页。
 func TestUSPSEventsBecomeMaterialsWithSourceGivenTimesAndStableEventIdentities(t *testing.T) {
 	fake := &fakeUSPS{}
@@ -117,10 +117,10 @@ func TestUSPSEventsBecomeMaterialsWithSourceGivenTimesAndStableEventIdentities(t
 		t.Fatalf("妥投那一条 = %+v", delivered)
 	}
 	if !arrived.OccurredAt.Given || !arrived.OccurredAt.At.Equal(time.Date(2026, 12, 1, 12, 10, 0, 0, time.UTC)) {
-		t.Fatalf("没有 GMT 时间戳、事件时间带时区的那一条：%+v", arrived.OccurredAt)
+		t.Fatalf("GMT 时间戳没写时区的那一条该按 UTC 读：%+v", arrived.OccurredAt)
 	}
 	if created.OccurredAt.Given {
-		t.Fatalf("事件时间不带时区又没有 GMT 时间戳，不该给出发生时间：%+v", created.OccurredAt)
+		t.Fatalf("没有 GMT 时间戳的那一条不该给出发生时间——事件时间是当地时间，带着 Z 也不算：%+v", created.OccurredAt)
 	}
 	if transit.StatusReference != "In Transit to Next Facility" {
 		t.Fatalf("没有事件码的那一条状态词 = %q，want 事件类型原样", transit.StatusReference)

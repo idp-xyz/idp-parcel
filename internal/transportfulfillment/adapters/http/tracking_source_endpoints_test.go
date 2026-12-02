@@ -123,6 +123,11 @@ func TestRegisteringATrackingSourceEndpointAnswersTheRevisionOrTheRefusedField(t
 	if recorder.Code != http.StatusOK || view.Outcome != "INPUT_NOT_ACCEPTED" || view.Refusal == "" || view.Endpoint != nil {
 		t.Fatalf("缺拉取间隔：status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
+	// 乘成时长会溢出的数：回绕出来可能是个小正数，不能被当成一个成立的时长收下。
+	overflowing := strings.Replace(trackingEndpointRegistrationBody, `"pullWindowSeconds":1209600`, `"pullWindowSeconds":9223372036854775807`, 1)
+	if recorder, view = post(overflowing); recorder.Code != http.StatusOK || view.Outcome != "INPUT_NOT_ACCEPTED" {
+		t.Fatalf("拉取期大到溢出：status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
 	if len(registry.records) != 2 {
 		t.Fatalf("未受理却落了修订：%d 条", len(registry.records))
 	}

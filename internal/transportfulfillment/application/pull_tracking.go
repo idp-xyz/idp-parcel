@@ -21,8 +21,9 @@ import (
 //   - 一份凭证问过之后，不论那一次落在哪一格，都要等满一个拉取间隔再问（ADR-0090：`答案未确定`不在同一拍里重拉；
 //     间隔多长是租户取值）。
 //   - 源每次都把一份凭证的全部轨迹交回来。重复的那些靠收编执行器按（源，源事件）认出来，本编排不记「上次看到第几条」。
-//   - 一个源出错不拖累别的源，一份凭证出错不拖累别的凭证；出错的合进这一拍的错误里交回，下一拍照旧。请求没被对端
-//     接下（`确证未受理`、`未配置`）也算出错：那要人去改配置。
+//   - 一个源出错不拖累别的源；出错的合进这一拍的错误里交回，下一拍再来。一份凭证的素材没收编成、问过没记下，同一个
+//     源的别的凭证照问；源这一次没给出答复（请求没被接下、说不清）则这一拍对它收手——对端不答时每问一份都要等到
+//     超时，一份一份问下去，排在它后面的别的租户的源都得陪着等。
 
 // ErrTrackingSourceNotReady 标明一个登记了的轨迹源这一拍没法问：产品里没有它登记的那家适配器、适配器自查出配置没齐、
 // 或这家源不提供拉取。这一拍什么也没发出去；续办是补登端点或在运行环境里配上凭据。
@@ -125,21 +126,22 @@ func (handler *PullTrackingHandler) pullSource(ctx context.Context, endpoint dom
 		request.Subjects = []ports.TrackingSubject{{
 			Tenant: endpoint.Tenant(), CredentialReference: credential.String(), CarrierReference: endpoint.Assigner().String(),
 		}}
-		notOffered, err := handler.pullCredential(ctx, source, request, endpoint, credential, summary)
+		answered, err := handler.pullCredential(ctx, source, request, endpoint, credential, summary)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("credential %s: %w", credential, err))
 		}
-		if notOffered {
-			// 这家源不提供拉取：问下一份也是同一句，不必再问。
-			failures = append(failures, fmt.Errorf("%w: the source does not offer pulling", ErrTrackingSourceNotReady))
+		if !answered {
+			// 这家源这一次没给出答复（不提供拉取、请求没被接下、说不清）：问下一份多半也是同一句，而每问一份都要等到
+			// 超时。这一拍对它收手；没问到的仍是该问的，下一拍最久没问的先问。
 			break
 		}
 	}
 	return errors.Join(failures...)
 }
 
-// pullCredential 对一份凭证问一次（源分页时翻到头或翻满上限），收编交回的素材，记一笔问过。第一个返回值为真即这家源
-// 不提供拉取。
+// pullCredential 对一份凭证问一次（源分页时翻到头或翻满上限），收编交回的素材，记一笔问过。第一个返回值说这家源这一次
+// 给没给出答复：`受理`与`拒绝`（对端读过请求后的拒绝，刚买的面单还没有扫描时就是这一格）是答复；其余的——不提供拉取、
+// `确证未受理`、`未配置`、`答案未确定`——不是，连同对端给的实据报进错误里。
 func (handler *PullTrackingHandler) pullCredential(
 	ctx context.Context,
 	source ports.TrackingSource,
@@ -158,13 +160,11 @@ func (handler *PullTrackingHandler) pullCredential(
 			return false, err
 		}
 		if answer.Support == ports.TrackingPullNotOfferedBySource {
-			return true, nil
+			return false, fmt.Errorf("%w: the source does not offer pulling", ErrTrackingSourceNotReady)
 		}
 		disposition = answer.Outcome.Disposition()
-		if disposition == outbound.ProvenNotAccepted || disposition == outbound.NotConfigured {
-			// 请求没被对端接下：凭据不对、令牌取不到、地址连不上。这要人去改配置，报出来；对端读过之后的拒绝（刚买的面单
-			// 还没有扫描）与说不清的那一次是常态，只记在拉取册上。
-			failures = append(failures, fmt.Errorf("the source did not take the request (%s): %s", disposition, answer.Outcome.Evidence()))
+		if disposition != outbound.Accepted && disposition != outbound.Rejected {
+			failures = append(failures, fmt.Errorf("the source gave no answer (%s): %s", disposition, answer.Outcome.Evidence()))
 		}
 		if disposition != outbound.Accepted {
 			break
@@ -195,5 +195,5 @@ func (handler *PullTrackingHandler) pullCredential(
 	}); err != nil {
 		failures = append(failures, err)
 	}
-	return false, errors.Join(failures...)
+	return disposition == outbound.Accepted || disposition == outbound.Rejected, errors.Join(failures...)
 }

@@ -15,7 +15,7 @@ import (
 // TrackingPulls 实现 ports.TrackingSourceEndpointRegistry 与 ports.TrackingPullLedger：轨迹源端点落
 // transport_fulfillment.tracking_source_endpoint（只增修订），拉取进度落 transport_fulfillment.tracking_pull（覆盖写）。
 //
-// 一个类型担两个端口，是因为「此刻该问谁」是端点上的四样节拍参数、凭证登记册与拉取进度三处一起答的一问；装配处仍按端口
+// 一个类型担两个端口，是因为「此刻该问谁」是端点上的节拍参数、凭证登记册与拉取进度一起答的一问；装配处仍按端口
 // 各自注入。
 type TrackingPulls struct {
 	db *bentopg.DB

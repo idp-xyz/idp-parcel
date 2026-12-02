@@ -30,9 +30,5 @@ func run(logger *slog.Logger, getenv func(string) string) error {
 	}
 	defer cleanup()
 
-	loop, err := NewLoop(beat, interval, logger)
-	if err != nil {
-		return err
-	}
-	return loop.Run(ctx)
+	return runBeats(ctx, beat, interval, logger)
 }
