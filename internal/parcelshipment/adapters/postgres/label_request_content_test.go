@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 
@@ -209,5 +210,58 @@ func TestLabelRequestContentAnswersAbsentAddressesAndForeignParcels(t *testing.T
 	otherTenant := loadLabelRequestContent(t, repository, establishedLabelTransactionFixture(t, "tenant-b", "lt-3", "parcel-1"))
 	if otherTenant.Outcome != ports.LabelRequestContentSourceMissing {
 		t.Fatalf("别的租户的交易读到了本租户的委托：%s", otherTenant.Outcome)
+	}
+}
+
+// Covers: 客户补报或更正了重量、那一版被采用之后，面单按那一版自己的重量买——不是基线的 2.5 kg，也不答缺重量；那一版没报
+// 外廓，基线的外廓不顶上来。
+func TestLabelRequestContentTakesTheAdoptedMeasurementVersion(t *testing.T) {
+	repository, transactor, _ := newShipmentRequests(t)
+	ctx := t.Context()
+	acceptedRequestWithLabelContent(t, repository, transactor, labelContentAddress, labelContentAddress)
+
+	scope, err := domain.NewParcelScopedSourceData(
+		mustBuild(t, domain.NewShipmentRequestID, "request-1"), mustBuild(t, domain.NewDeclaredParcelID, "parcel-1"), domain.DeclaredMeasurementDataGroup())
+	if err != nil {
+		t.Fatalf("申报测量资料范围：%v", err)
+	}
+	weight, err := domain.NewDeclaredWeight(mustBuild(t, domain.NewMeasurementValue, "3.25"), mustBuild(t, domain.NewMeasurementUnitReference, "kg"))
+	if err != nil {
+		t.Fatalf("申报重量：%v", err)
+	}
+	measurement, err := domain.NewDeclaredMeasurement(weight, domain.DeclaredDimensions{})
+	if err != nil {
+		t.Fatalf("申报测量：%v", err)
+	}
+	content, err := domain.NewMeasurementContent(measurement)
+	if err != nil {
+		t.Fatalf("测量内容：%v", err)
+	}
+	version, err := domain.FormCustomerSourceDataVersion(domain.CustomerSourceDataVersionSpec{
+		VersionID: mustBuild(t, domain.NewSourceDataVersionID, "measure-v1"),
+		Scope:     scope,
+		Basis:     domain.NewSupplementOnAcceptanceBaseline(),
+		Intent:    domain.SupplementIntent,
+		Request:   requestFingerprint(t, "req-key-1-amend-measure-v1", "digest-measure-v1"),
+		Reason:    mustBuild(t, domain.NewAmendmentReasonReference, "WEIGHT_RESTATED"),
+		Requester: mustBuild(t, domain.NewRequesterReference, "CUSTOMER-1"),
+		Decider:   mustBuild(t, domain.NewDeciderReference, "OPERATOR-1"),
+		Authority: mustBuild(t, domain.NewAmendmentAuthoritySnapshot, "AUTH-SNAP-1"),
+		FormedAt:  submittedAtFixture.Add(2 * time.Hour),
+		Content:   content,
+	})
+	if err != nil {
+		t.Fatalf("形成资料版本：%v", err)
+	}
+	amended, err := mustFind(t, repository, ctx, "req-key-1").AmendCustomerSourceData(version)
+	if err != nil {
+		t.Fatalf("追加资料版本：%v", err)
+	}
+	mustSave(t, transactor, ctx, repository, requestIdentity(t, "req-key-1"), amended)
+
+	answer := loadLabelRequestContent(t, repository, establishedLabelTransactionFixture(t, "tenant-1", "lt-1", "parcel-1"))
+	want := []ports.LabelParcelContent{{Parcel: mustBuild(t, domain.NewDeclaredParcelID, "parcel-1"), WeightValue: "3.25", WeightUnit: "kg"}}
+	if answer.Outcome != ports.LabelRequestContentComplete || len(answer.Missing) != 0 || !reflect.DeepEqual(answer.Content.Parcels, want) {
+		t.Fatalf("outcome = %s missing = %v 逐件 = %+v，want COMPLETE 且重量取已采用那一版的 3.25 kg", answer.Outcome, answer.Missing, answer.Content.Parcels)
 	}
 }
