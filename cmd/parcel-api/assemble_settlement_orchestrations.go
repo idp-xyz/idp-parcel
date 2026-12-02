@@ -32,7 +32,10 @@ type settlementOrchestrations struct {
 	adjust     *saapplication.RecordChargeAdjustmentHandler
 	allocate   *saapplication.AllocateCostsHandler
 	supplier   *saapplication.ReceiveSupplierBillHandler
-	claims     *saapplication.SettleClaimAmountsHandler
+	// costAdjust 是承运商调整成本的登记与撤下；costAdjustments 是它的册，查看口读它。
+	costAdjust      *saapplication.SupplierCostAdjustmentHandler
+	costAdjustments *sapostgres.SupplierCostAdjustments
+	claims          *saapplication.SettleClaimAmountsHandler
 }
 
 // buildSettlementOrchestrations 装结算编排。issuer 是编号组件的取号编排（endpointSources.documentNumbers 那一套，接在同一个 db
@@ -208,8 +211,18 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: customer receipt postings for adjustments: %w", err)
 	}
+	// 账单逐行匹配认两种来源的预期成本：评价形成的，与人凭承运商原件登的调整成本。两者在这里并成一问，之后的匹配、审核
+	// 与应付不分来源。
+	costAdjustments, err := sapostgres.NewSupplierCostAdjustments(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: supplier cost adjustments: %w", err)
+	}
+	costAdjust, err := saapplication.NewSupplierCostAdjustmentHandler(saapplication.SupplierCostAdjustmentDeps{Adjustments: costAdjustments, Clock: clock})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: supplier cost adjustment handler: %w", err)
+	}
 	supplier := saapplication.NewReceiveSupplierBillHandler(saapplication.ReceiveSupplierBillDeps{
-		Receptions: receptions, Costs: costs, Successions: costs, Authority: catalogues, Accounts: catalogues, Escalation: ceilings,
+		Receptions: receptions, Costs: saapplication.MatchableExpectedCosts{Evaluated: costs, Adjustments: costAdjustments}, Successions: costs, Authority: catalogues, Accounts: catalogues, Escalation: ceilings,
 		Payables: payables, Decisions: decisions, CreditNotes: creditNotes, Numbers: numbers, Arrangements: arrangements,
 		Downstream: billHandoff, Clock: clock,
 	})
@@ -219,11 +232,13 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	}
 	confirm.NoticeDirectOperating(direct)
 	supplier.NoticeDirectOperating(direct)
+	costAdjust.NoticeDirectOperating(direct)
 	return settlementOrchestrations{
 		transactor: db.Transactor(),
 		moments:    moments,
 		confirm:    confirm,
 		cutoff:     cutoff,
+		costAdjust: costAdjust, costAdjustments: costAdjustments,
 		adjust: saapplication.NewRecordChargeAdjustmentHandler(saapplication.RecordChargeAdjustmentDeps{
 			Charges: charges, Adjustments: adjustments, Clock: clock, Balances: adjustmentPostings, Books: adjustmentPostings,
 		}),
@@ -481,4 +496,38 @@ func (orchestrations settlementOrchestrations) IncludeAdjustment(ctx context.Con
 	return orchestrations.statementFollowUp(ctx, func(txCtx context.Context) (saapplication.StatementResult, error) {
 		return orchestrations.cutoff.IncludeAdjustment(txCtx, command)
 	})
+}
+
+// RegisterSupplierCostAdjustment 与 WithdrawSupplierCostAdjustment 各包一笔事务：调整成本落库与那件包裹按件直接成本的
+// 重选料同生同灭。
+func (orchestrations settlementOrchestrations) RegisterSupplierCostAdjustment(
+	ctx context.Context,
+	command saapplication.RegisterSupplierCostAdjustmentCommand,
+) (saapplication.SupplierCostAdjustmentResult, error) {
+	var result saapplication.SupplierCostAdjustmentResult
+	err := orchestrations.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		registered, handleErr := orchestrations.costAdjust.Register(txCtx, command)
+		result = registered
+		return handleErr
+	})
+	if err != nil {
+		return saapplication.SupplierCostAdjustmentResult{}, err
+	}
+	return result, nil
+}
+
+func (orchestrations settlementOrchestrations) WithdrawSupplierCostAdjustment(
+	ctx context.Context,
+	command saapplication.WithdrawSupplierCostAdjustmentCommand,
+) (saapplication.SupplierCostAdjustmentResult, error) {
+	var result saapplication.SupplierCostAdjustmentResult
+	err := orchestrations.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		withdrawn, handleErr := orchestrations.costAdjust.Withdraw(txCtx, command)
+		result = withdrawn
+		return handleErr
+	})
+	if err != nil {
+		return saapplication.SupplierCostAdjustmentResult{}, err
+	}
+	return result, nil
 }

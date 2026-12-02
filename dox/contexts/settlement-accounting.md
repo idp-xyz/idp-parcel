@@ -109,6 +109,7 @@
 - 供应商预期成本首版按 BUY 评价回指的那份请求形成，一份请求至多一份首版；评价不是已完成、或合计为零，不形成成本行。每一版记下所依协议的供应商，取自 `party-commercial`，不设默认。
 - 计价纠错是重述全额的新成本版本，不是带方向的差额。
 - 发生项某一版失效时，依它的各条成本链头各追加一版失效纠错版本；当前有效供应商预期成本不采用它。替代版本的评价形成时接在后面重述全额。实测变化另起一代、发生项版本没变时，同样按新评价重述全额；合计与链头相同不追加。那一代停下之后续办出来的下一代照样重述。一版至多被纠正一次。
+- 承运商调整成本是预期成本的另一个来源：承运商事后单方面加在账单上、评价算不出来的钱（按它的实测改了计费依据 `MEASUREMENT_CORRECTION`，或加了一项附加费 `SURCHARGE`），由持专门授予的人凭原件按件登一笔，带供应商、包裹、费用项目、币种、正的金额、承运商的理由与原件，没有默认，登记的人与时刻由服务端给。版本标识是 `ADJ/` 加登记的人起的标识，账单行点名它之后照评价形成的成本一样匹配与审核；金额就是结算币金额，不换算。同一标识同内容再投读回原来那一笔，内容不同答冲突、不覆盖。登错了撤下一次并带原因，撤下的那一版账单行再点名答不是当前版本；已有审核应付依着它的撤不下，要冲回走供应商费用贷项。登记时不核对供应商与包裹在不在册。按件直接成本把没撤下的调整成本与依它的应付算在这一件上。
 
 **供应商账单与审核**
 
@@ -160,7 +161,7 @@
 ## 生命周期
 
 - **评价请求**：已提交 → 上表各结论之一；停下的经续办另起一代。
-- **费用明细**：预估 → 确认 →（调整追加）。形成即定阶段，预估不随时间自动变暂估。**供应商预期成本**：首版 →（纠错版本、失效纠错版本）追加成链，只有链头当前有效。
+- **费用明细**：预估 → 确认 →（调整追加）。形成即定阶段，预估不随时间自动变暂估。**供应商预期成本**：首版 →（纠错版本、失效纠错版本）追加成链，只有链头当前有效。**承运商调整成本**：已登记 →（已撤下，终局）。
 - **供应商主张**：已接收并匹配 → 各段通过、争议或拒绝；争议 → 再审。通过与拒绝是终局。
 - **对账单**：草稿（可重算）→ 已发布 →（已作废，原单保留）。争议：已登记 → 接受、部分接受或拒绝为终局；待复核可再处置。
 - **资金冻结 / 信用暴露**：占用 → 已转出（费用确认）或已释放（接受失败、拒绝、放弃，或各件的份额都因取消放完）。两种都发生过记已转出。
@@ -172,10 +173,10 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` |
+| 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` `/settlement-supplier-cost-adjustment-registrations` `/settlement-supplier-cost-adjustment-withdrawals` |
 | 资金事实采用（集成客户端） | `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations` |
 | 资金事实采用（人工） | `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations` |
-| 只读 | `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-audited-payables` |
+| 只读 | `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` |
 
 事件消费（`cmd/parcel-dispatch`）：发生项已形成发起 BUY 评价并处理失效；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代；评价未形成记停因；参数已登记触发续办；有效交付已终局记确认依据；到点截单；税费付款核对的采用；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额。
 

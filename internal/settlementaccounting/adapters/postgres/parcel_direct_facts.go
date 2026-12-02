@@ -110,7 +110,15 @@ func (reader *ParcelDirectFacts) ParcelsOfPayable(
 		tenant.String(), payable.String(),
 	).Scan(&occurrence, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+		// 不是评价形成的成本：这笔应付依的若是一笔承运商调整成本，它直接指着包裹。
+		return reader.parcels(ctx,
+			`SELECT adjustment.parcel_id
+			   FROM settlement_accounting.audited_payable AS payable
+			   JOIN settlement_accounting.supplier_cost_adjustment AS adjustment
+			     ON adjustment.tenant_id = payable.tenant_id
+			    AND adjustment.version = payable.expected_version
+			  WHERE payable.tenant_id = $1 AND payable.payable_id = $2`,
+			tenant.String(), payable.String())
 	}
 	if err != nil {
 		return nil, fmt.Errorf("parcels of payable: %w", err)
@@ -201,7 +209,8 @@ SELECT charge.charge_id,
    )
    AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')`
 
-// 链头且发生项恰有这一件成员。预期成本没有账期列，PeriodStated 恒假。
+// 链头且发生项恰有这一件成员；另并上这件包裹上没撤下的承运商调整成本——它直接指着包裹，不经发生项。预期成本没有账期列，
+// PeriodStated 恒假。
 const expectedCostSQL = `
 SELECT cost.version,
        cost.settlement_currency,
@@ -232,9 +241,21 @@ SELECT cost.version,
            AND member.validity_version = cost.occurrence_version
            AND member.object_ref = $2
    )
+   AND $3::boolean IS FALSE
+UNION ALL
+SELECT adjustment.version,
+       adjustment.currency,
+       adjustment.amount_minor,
+       '',
+       FALSE
+  FROM settlement_accounting.supplier_cost_adjustment AS adjustment
+ WHERE adjustment.tenant_id = $1
+   AND adjustment.parcel_id = $2
+   AND adjustment.withdrawn_at IS NULL
    AND $3::boolean IS FALSE`
 
-// 应付的账期是主张的账期。同一主张各版本账期不一致时 Period 空而 PeriodStated 为真，选料答待判断。
+// 应付的账期是主张的账期。同一主张各版本账期不一致时 Period 空而 PeriodStated 为真，选料答待判断。依着承运商调整成本的
+// 应付另成一支：它经调整成本直接指到包裹。
 const payableSQL = `
 SELECT payable.payable_id,
        payable.currency,
@@ -268,6 +289,26 @@ SELECT payable.payable_id,
            AND member.validity_version = cost.occurrence_version
            AND member.object_ref = $2
    )
+   AND $3::boolean IS FALSE
+UNION ALL
+SELECT payable.payable_id,
+       payable.currency,
+       payable.amount_minor,
+       CASE WHEN periods.period_count = 1 THEN periods.period_ref ELSE '' END,
+       TRUE
+  FROM settlement_accounting.audited_payable AS payable
+  JOIN settlement_accounting.supplier_cost_adjustment AS adjustment
+    ON adjustment.tenant_id = payable.tenant_id
+   AND adjustment.version = payable.expected_version
+  JOIN LATERAL (
+        SELECT count(DISTINCT reception.period_ref)::int AS period_count,
+               min(reception.period_ref) AS period_ref
+          FROM settlement_accounting.supplier_bill_reception AS reception
+         WHERE reception.tenant_id = payable.tenant_id
+           AND reception.claim_id = payable.claim_id
+  ) AS periods ON TRUE
+ WHERE payable.tenant_id = $1
+   AND adjustment.parcel_id = $2
    AND $3::boolean IS FALSE`
 
 // 贷项的账期随它所回指的应付，不另立一套。
@@ -313,6 +354,35 @@ SELECT note.note_id || '@' || note.note_version,
            AND member.validity_version = cost.occurrence_version
            AND member.object_ref = $2
    )
+   AND $3::boolean IS FALSE
+UNION ALL
+SELECT note.note_id || '@' || note.note_version,
+       note.currency,
+       note.amount_minor,
+       CASE WHEN periods.period_count = 1 THEN periods.period_ref ELSE '' END,
+       TRUE
+  FROM settlement_accounting.supplier_credit_note AS note
+  JOIN settlement_accounting.audited_payable AS payable
+    ON payable.tenant_id = note.tenant_id
+   AND payable.payable_id = note.payable_id
+  JOIN settlement_accounting.supplier_cost_adjustment AS adjustment
+    ON adjustment.tenant_id = payable.tenant_id
+   AND adjustment.version = payable.expected_version
+  JOIN LATERAL (
+        SELECT count(DISTINCT reception.period_ref)::int AS period_count,
+               min(reception.period_ref) AS period_ref
+          FROM settlement_accounting.supplier_bill_reception AS reception
+         WHERE reception.tenant_id = payable.tenant_id
+           AND reception.claim_id = payable.claim_id
+  ) AS periods ON TRUE
+ WHERE note.tenant_id = $1
+   AND note.recorded_at = (
+        SELECT max(current_note.recorded_at)
+          FROM settlement_accounting.supplier_credit_note AS current_note
+         WHERE current_note.tenant_id = note.tenant_id
+           AND current_note.note_id = note.note_id
+   )
+   AND adjustment.parcel_id = $2
    AND $3::boolean IS FALSE`
 
 // 取已接受委托上、接受基线那一版提交申报的服务产品，再取它当前生效版本的形态。

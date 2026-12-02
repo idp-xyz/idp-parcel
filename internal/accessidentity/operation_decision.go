@@ -348,6 +348,11 @@ const DecisionLabelChannelResultEntry DecisionKind = "LABEL_CHANNEL_RESULT_ENTRY
 // 渠道要的固定取值。它决定钱从哪个账号出、面单从哪里买，与经办交易分开授予。谁持有是租户取值。
 const DecisionLabelChannelEndpointRegistration DecisionKind = "LABEL_CHANNEL_ENDPOINT_REGISTRATION"
 
+// DecisionSupplierCostAdjustmentRegistration 是登记与撤下承运商调整成本：承运商事后在账单上单方面加的钱，评价算不出来，
+// 凭承运商的原件按件登成一份预期成本，账单行才有成本可对、审核才通过得了。它等于认下一笔应付的依据，与接收账单、审核
+// 账单分开授予——能审核的人不因此能给自己要通过的那一行造出成本来。谁持有是租户取值。
+const DecisionSupplierCostAdjustmentRegistration DecisionKind = "SUPPLIER_COST_ADJUSTMENT_REGISTRATION"
+
 // DecisionSignalEpisodeEnd 是异常运营人员结束一期信号发作期：凭一份解除依据说明这段影响已经过去。它与案件的三种决定分开
 // 授予——能关案件的不因此能说信号背后的那件事已经解除；发作期结束也不关闭关联的案件。谁持有是租户取值。
 const DecisionSignalEpisodeEnd DecisionKind = "SIGNAL_EPISODE_END"
@@ -425,6 +430,7 @@ var decisionKinds = []DecisionKind{
 	DecisionLabelChannelEndpointRegistration,
 	DecisionSignalEpisodeEnd,
 	DecisionShipmentRequestRecordOnBehalf,
+	DecisionSupplierCostAdjustmentRegistration,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。
