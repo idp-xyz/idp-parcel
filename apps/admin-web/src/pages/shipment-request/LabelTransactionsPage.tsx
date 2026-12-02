@@ -8,9 +8,13 @@ import { moduleInfoById } from '../../navigation';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { fetchLabelDocument, listLabelTransactions, type LabelDocumentRow, type LabelTransactionRow } from './api';
+import { listLabelTransactions, type LabelTransactionRow } from './api';
 import { labelTransactionEntryProblemNote, labelTransactionEntryTargets } from './label-transaction-entry';
 import { LabelDocumentUploadForm } from './LabelDocumentUploadForm';
+import { LabelChannelEndpointsView } from './LabelChannelEndpointsView';
+import { LabelManifestsView } from './LabelManifestsView';
+import { openLabelDocument } from './label-document-open';
+import { labelManifestProblemNote, labelManifestTargets } from './label-manifest-entry';
 import { ParcelNo } from './refs';
 
 // 页面标题取导航登记的那一份;主责上下文(parcel-shipment)只在代码里出现,屏上不说系统的话。
@@ -77,24 +81,6 @@ function continuedAttemptCell(row: LabelTransactionRow) {
   );
 }
 
-/** 打开一份面单文件:带令牌取回本体,在新标签里开(PDF 直接能打印)。 */
-async function openLabelDocument(document: LabelDocumentRow) {
-  const answer = await fetchLabelDocument(document.digest);
-  if (answer.kind !== 'file') {
-    window.alert(answer.kind === 'transport' ? answer.message : '这份文件没有取回来');
-    return;
-  }
-  const url = URL.createObjectURL(answer.blob);
-  const opened = window.open(url, '_blank');
-  if (!opened) {
-    const link = window.document.createElement('a');
-    link.href = url;
-    link.download = answer.fileName;
-    link.click();
-  }
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
 /**
  * 「面单文件」一格:逐条列渠道交回的件。本体在的能打开;只有摘要的如实说——「收到过」与「拿得到」是两件事(ADR-0092),
  * 不把后者画成前者。
@@ -111,7 +97,7 @@ function labelDocumentsCell(row: LabelTransactionRow) {
             {document.granularity === 'PER_BATCH' ? ' · 一批' : ''}
           </span>
           {document.bodyStored ? (
-            <button type="button" className="text-idpxyz-accent underline-offset-2 hover:underline" onClick={() => void openLabelDocument(document)}>
+            <button type="button" className="text-idpxyz-accent underline-offset-2 hover:underline" onClick={() => void openLabelDocument(document.digest)}>
               打开
             </button>
           ) : (
@@ -163,7 +149,10 @@ const columns: ListColumn<LabelTransactionRow>[] = [
   { id: 'business-time', header: '时间', className: 'w-[170px]', render: (row) => <span className="type-body">{formatInstant(row.establishedAt)}</span> },
 ];
 
-/** 面单交易页。「面单交易」签是查阅面;「经办」签是写链的运营入口,手工与连接器各口一组,选口即换草稿。 */
+/**
+ * 面单交易页。「面单交易」签是查阅面;「经办」签是写链的运营入口,手工与连接器各口一组,选口即换草稿。交接清单与渠道端点
+ * 各有自己的查看签:清单是面单买到之后、交货之前的那一步,渠道端点说的是哪些渠道账号接了连接器。
+ */
 export function LabelTransactionsPage() {
   return (
     <Tabs defaultValue="review" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
@@ -171,6 +160,9 @@ export function LabelTransactionsPage() {
         <TabsTrigger value="review">面单交易</TabsTrigger>
         <TabsTrigger value="entry">经办</TabsTrigger>
         <TabsTrigger value="document">上传面单文件</TabsTrigger>
+        <TabsTrigger value="manifests">交接清单</TabsTrigger>
+        <TabsTrigger value="manifest-entry">清单经办</TabsTrigger>
+        <TabsTrigger value="endpoints">渠道端点</TabsTrigger>
       </TabsList>
       <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <LabelTransactionsReview />
@@ -180,6 +172,15 @@ export function LabelTransactionsPage() {
       </TabsContent>
       <TabsContent value="document" className="flex-1 overflow-auto data-[state=inactive]:hidden">
         <LabelDocumentUploadForm />
+      </TabsContent>
+      <TabsContent value="manifests" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <LabelManifestsView />
+      </TabsContent>
+      <TabsContent value="manifest-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <MultiRegistrationPanel moduleId="label-transactions" targets={labelManifestTargets} problemNote={labelManifestProblemNote} />
+      </TabsContent>
+      <TabsContent value="endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <LabelChannelEndpointsView />
       </TabsContent>
     </Tabs>
   );
