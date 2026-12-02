@@ -2,6 +2,8 @@ package application_test
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,6 +139,7 @@ func newDispatchFixture(t *testing.T) *dispatchFixture {
 	recordedUnder := new(error)
 	handler, err := application.NewDispatchLabelToChannelHandler(application.DispatchLabelToChannelDeps{
 		Transactions: base.repository,
+		ByParcel:     transactionsByParcel{repository: base.repository},
 		Endpoints:    registry,
 		Content:      content,
 		Gateways:     resolver,
@@ -342,5 +345,87 @@ func TestDispatchStopsBeforeSubmittingWhenItCannotSend(t *testing.T) {
 	refused := fixture.dispatch(t, "LT-1")
 	if refused.Outcome() != application.LabelDispatchStepRefused || refused.Step().Outcome() != application.LabelTransactionStepNotAdmitted {
 		t.Fatalf("outcome = %s step = %s", refused.Outcome(), refused.Step().Outcome())
+	}
+}
+
+// transactionsByParcel 在内存仓储上答「这件包裹关联着哪些交易」，按交易标识排稳。
+type transactionsByParcel struct {
+	repository *labelTransactionRepositoryDouble
+}
+
+func (view transactionsByParcel) ListByCoveredParcel(_ context.Context, _ domain.TenantID, parcel domain.DeclaredParcelID) ([]domain.LabelTransaction, error) {
+	var covering []domain.LabelTransaction
+	for _, transaction := range view.repository.stored {
+		for _, covered := range transaction.CoveredParcels() {
+			if covered == parcel {
+				covering = append(covering, transaction)
+				break
+			}
+		}
+	}
+	sort.Slice(covering, func(left, right int) bool { return covering[left].ID().String() < covering[right].ID().String() })
+	return covering, nil
+}
+
+// Covers: dox/contexts/parcel-shipment.md 发往渠道——发起之前逐件核覆盖的包裹在别的交易上的面单。重试交易照抄原交易的
+// 覆盖：原交易上两件都已买到，这一笔不发、逐件点名是哪张面单在哪笔交易上，渠道零次调用、状态不动。其中一件的面单被渠道
+// 作废之后只剩另一件拦着；两件都作废才放行。`替代`关系指回的那一笔不算。别的交易渠道结果还没定的也拦。
+func TestDispatchDoesNotBuyASecondLabelForAParcelThatStillHoldsOne(t *testing.T) {
+	fixture := newDispatchFixture(t)
+	base := fixture.base
+	first := base.mustEstablish(t, "LT-1")
+	fixture.registerEndpoint(t, first)
+	base.mustSubmit(t, "LT-1")
+	base.mustRecordResult(t, "LT-1", domain.LabelTransactionSucceeded, true)
+
+	linked := func(id string, kind domain.LabelTransactionLinkKind) {
+		t.Helper()
+		command := base.establishCommand(t, id)
+		command.PriorTransactionID, command.PriorLinkKind = first.ID(), kind
+		result, err := base.handler.Establish(context.Background(), command)
+		if err != nil || result.Outcome() != application.LabelTransactionApplied {
+			t.Fatalf("建立 %s：%q %v", id, result.Outcome(), err)
+		}
+	}
+	linked("LT-2-RETRY", domain.LabelTransactionRetry)
+	refused := fixture.dispatch(t, "LT-2-RETRY")
+	if refused.Outcome() != application.LabelDispatchParcelAlreadyLabelled || len(refused.Missing()) != 2 ||
+		!strings.Contains(refused.Missing()[0], base.parcels[0].String()) || !strings.Contains(refused.Missing()[0], "CN-1") || !strings.Contains(refused.Missing()[0], "LT-1") ||
+		!strings.Contains(refused.Missing()[1], base.parcels[1].String()) || !strings.Contains(refused.Missing()[1], "CN-2") {
+		t.Fatalf("outcome = %s missing = %v，want PARCEL_ALREADY_LABELLED 并逐件点名", refused.Outcome(), refused.Missing())
+	}
+	if fixture.gateway.calls != 0 || base.repository.stored[mustValue(t, domain.NewLabelTransactionID, "LT-2-RETRY")].State() != domain.LabelTransactionEstablished {
+		t.Fatal("拦下的这一笔改了状态或调了渠道")
+	}
+
+	voidLabel := func(parcels ...domain.DeclaredParcelID) {
+		t.Helper()
+		voided, err := base.repository.stored[first.ID()].AppendFollowUpAction(domain.FollowUpActionSpec{
+			Kind: domain.ChannelVoidAction, Parcels: parcels,
+			Reason: mustValue(t, domain.NewChannelResultReasonReference, "SYN-VOID"), OccurredAt: handlerClockAt.Add(2 * time.Hour),
+		})
+		if err != nil {
+			t.Fatalf("作废：%v", err)
+		}
+		base.repository.stored[first.ID()] = voided
+	}
+	voidLabel(base.parcels[0])
+	half := fixture.dispatch(t, "LT-2-RETRY")
+	if half.Outcome() != application.LabelDispatchParcelAlreadyLabelled || len(half.Missing()) != 1 || !strings.Contains(half.Missing()[0], base.parcels[1].String()) {
+		t.Fatalf("一件作废之后应只剩另一件拦着：%s %v", half.Outcome(), half.Missing())
+	}
+
+	linked("LT-3-REPLACEMENT", domain.LabelTransactionReplacement)
+	fixture.gateway.answer = ports.LabelSubmissionOutcome{Outcome: outbound.Undetermined()}
+	replacing := fixture.dispatch(t, "LT-3-REPLACEMENT")
+	if replacing.Outcome() != application.LabelDispatchResultUncertain || fixture.gateway.calls != 1 {
+		t.Fatalf("换单指回的那一笔不该拦着：%s（渠道调用 %d 次）", replacing.Outcome(), fixture.gateway.calls)
+	}
+
+	voidLabel(base.parcels[1])
+	pending := fixture.dispatch(t, "LT-2-RETRY")
+	if pending.Outcome() != application.LabelDispatchParcelAlreadyLabelled || len(pending.Missing()) != 2 || !strings.Contains(pending.Missing()[0], "LT-3-REPLACEMENT") ||
+		!strings.Contains(pending.Missing()[0], "no settled channel result") || fixture.gateway.calls != 1 {
+		t.Fatalf("另一笔渠道结果还没定时也该拦：%s %v（渠道调用 %d 次）", pending.Outcome(), pending.Missing(), fixture.gateway.calls)
 	}
 }

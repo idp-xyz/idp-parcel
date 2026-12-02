@@ -317,6 +317,7 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	}
 	dispatch, err := shipmentapp.NewDispatchLabelToChannelHandler(shipmentapp.DispatchLabelToChannelDeps{
 		Transactions: transactions,
+		ByParcel:     transactions,
 		Endpoints:    endpoints,
 		Content:      requests,
 		Gateways:     productLabelChannelGateways(),

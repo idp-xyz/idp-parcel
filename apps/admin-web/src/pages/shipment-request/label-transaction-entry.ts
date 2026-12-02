@@ -55,6 +55,9 @@ export const labelDispatchOutcomeLabels: Record<string, string> = {
   CONTENT_INCOMPLETE:
     '运单资料缺面单要的内容（答复的 missing 列出缺哪几格），什么也没发出去；请客户补报或更正之后再发。missing 里若说某件包裹属于另一张运单：一笔交易只能给同一张运单的包裹买面单，请按运单分开建交易',
   STEP_REFUSED: '这笔交易此刻不在能发往渠道的状态上（只有刚建立、还没提交的交易能发），或交易不存在',
+  PARCEL_ALREADY_LABELLED:
+    '覆盖的包裹里有的已经有一张还算数的面单，或它所在的另一笔交易渠道结果还没定（答复的 missing 逐件列出是哪一笔），什么也没发出去。' +
+    '重试请只覆盖没买到的那几件；要换单请建「替代」关系的交易，或先在渠道上作废原面单',
 };
 
 /** 查渠道结果口的答案代数（应用层 LabelSettlementOutcome 原名）。 */

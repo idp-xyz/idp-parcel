@@ -20,7 +20,10 @@ import (
 //     下一次有人点「发往渠道」被状态门挡住——重发一次取面单调用产生的是真实的供应商成本与第二个运输标识。
 //   - **`答案未确定`不得重发**：只标`结果不确定`，之后走查询口（SettleLabelSubmission）去问对端受理了没有。
 //
-// 未配置与缺格都在改状态之前拦：那两格的续办是登记端点、补资料，不该在交易上留下一次「提交」。
+//   - **一件包裹不替它买第二张还算数的面单**。发起之前逐件核覆盖的包裹在别的交易上的面单：重试交易照抄原交易的覆盖时，
+//     原交易上已经买到、没作废的那几件不该再买一张。
+//
+// 未配置、缺格与已有面单都在改状态之前拦：那几格的续办是登记端点、补资料、改覆盖，不该在交易上留下一次「提交」。
 //
 // 它不持 Transactor：每段事务由组合根的壳开（dispatchStep 收的是已套好壳的步）。
 
@@ -44,6 +47,9 @@ const (
 	LabelDispatchContentIncomplete
 	// LabelDispatchStepRefused：06 编排拒了某一步（状态不允许、交易不在、版本冲突），原答复在 Step()。
 	LabelDispatchStepRefused
+	// LabelDispatchParcelAlreadyLabelled：覆盖的包裹里有的在别的交易上还拿着一张算数的面单，或那一笔的渠道结果还没定
+	// （Missing() 逐件列出是哪一笔）；状态没动。
+	LabelDispatchParcelAlreadyLabelled
 )
 
 func (outcome LabelDispatchOutcome) String() string {
@@ -58,6 +64,8 @@ func (outcome LabelDispatchOutcome) String() string {
 		return "CONTENT_INCOMPLETE"
 	case LabelDispatchStepRefused:
 		return "STEP_REFUSED"
+	case LabelDispatchParcelAlreadyLabelled:
+		return "PARCEL_ALREADY_LABELLED"
 	default:
 		return ""
 	}
@@ -109,12 +117,14 @@ type LabelChannelGatewayResolver interface {
 
 type DispatchLabelToChannelDeps struct {
 	Transactions ports.LabelTransactionRepository
-	Endpoints    ports.LabelChannelEndpointRegistry
-	Content      ports.LabelRequestContentSource
-	Gateways     LabelChannelGatewayResolver
-	Steps        LabelDispatchSteps
-	Documents    LabelDocumentAttacher
-	Clock        ports.Clock
+	// ByParcel 答一件包裹还关联着哪些面单交易：发起之前核它在别的交易上有没有还算数的面单。
+	ByParcel  ports.LabelTransactionsByParcelView
+	Endpoints ports.LabelChannelEndpointRegistry
+	Content   ports.LabelRequestContentSource
+	Gateways  LabelChannelGatewayResolver
+	Steps     LabelDispatchSteps
+	Documents LabelDocumentAttacher
+	Clock     ports.Clock
 }
 
 type DispatchLabelToChannelHandler struct {
@@ -127,6 +137,7 @@ func NewDispatchLabelToChannelHandler(deps DispatchLabelToChannelDeps) (*Dispatc
 		missing bool
 	}{
 		{"label transaction repository", deps.Transactions == nil},
+		{"label transactions by parcel view", deps.ByParcel == nil},
 		{"label channel endpoint registry", deps.Endpoints == nil},
 		{"label request content source", deps.Content == nil},
 		{"label channel gateway resolver", deps.Gateways == nil},
@@ -155,6 +166,14 @@ func (handler *DispatchLabelToChannelHandler) Dispatch(ctx context.Context, comm
 	if transaction.State() != domain.LabelTransactionEstablished {
 		// 先用状态门答，省得为一笔不可能提交的交易去查端点、译内容。
 		return LabelDispatchResult{outcome: LabelDispatchStepRefused, step: labelTransactionRefused(LabelTransactionStepNotAdmitted, &transaction)}, nil
+	}
+
+	standing, err := handler.standingLabels(ctx, transaction)
+	if err != nil {
+		return LabelDispatchResult{}, err
+	}
+	if len(standing) > 0 {
+		return LabelDispatchResult{outcome: LabelDispatchParcelAlreadyLabelled, step: readBack, missing: standing}, nil
 	}
 
 	endpoint, gateway, configured, err := handler.resolve(ctx, transaction)
@@ -291,6 +310,39 @@ func (handler *DispatchLabelToChannelHandler) attach(ctx context.Context, comman
 		return LabelTransactionResult{}, fmt.Errorf("dispatch label to channel: attach document: %w", err)
 	}
 	return attached, nil
+}
+
+// standingLabels 逐件核覆盖的包裹在别的交易上的面单，交回不该再买的那几件各一句。两种情形都拦：那一笔的渠道结果还没定
+// （已提交渠道、结果不确定——可能已经买到了），或那一件已受理而没被渠道作废、也没被换单替代。`替代`关系指回的那一笔不算：
+// 换单就是要在原面单还在的时候买新的。手工一路不在这里拦——操作员在渠道门户上已经下了单，拦着不让记是把事实藏起来。
+func (handler *DispatchLabelToChannelHandler) standingLabels(ctx context.Context, transaction domain.LabelTransaction) ([]string, error) {
+	var replaced domain.LabelTransactionID
+	replacing := false
+	if link, linked := transaction.PriorLink(); linked && link.Kind() == domain.LabelTransactionReplacement {
+		replaced, replacing = link.PriorTransactionID(), true
+	}
+	var standing []string
+	for _, parcel := range transaction.CoveredParcels() {
+		others, err := handler.deps.ByParcel.ListByCoveredParcel(ctx, transaction.Tenant(), parcel)
+		if err != nil {
+			return nil, fmt.Errorf("dispatch label to channel: list transactions of parcel %s: %w", parcel, err)
+		}
+		for _, other := range others {
+			if other.ID() == transaction.ID() || (replacing && other.ID() == replaced) {
+				continue
+			}
+			if state := other.State(); state == domain.LabelTransactionSubmitted || state == domain.LabelTransactionResultUncertain {
+				standing = append(standing, fmt.Sprintf("parcel %s: transaction %s has no settled channel result yet", parcel, other.ID()))
+				continue
+			}
+			identifier, accepted := acceptedLabelIdentifier(other, parcel)
+			if !accepted || channelVoidRecorded(other, parcel) || labelReplaced(other, parcel) {
+				continue
+			}
+			standing = append(standing, fmt.Sprintf("parcel %s: label %s on transaction %s still stands", parcel, identifier, other.ID()))
+		}
+	}
+	return standing, nil
 }
 
 // resolve 查这笔交易的渠道账号有没有登端点、那家适配器在不在产品里。
