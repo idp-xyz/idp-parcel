@@ -6,7 +6,7 @@
 
 ## 管什么，不管什么
 
-管：委托及其提交版本、接受判断任务、接受或拒绝决定、撤回、委托接受基线、包裹身份、客户原始资料及其版本、面单交易、渠道择优决定、面单继续尝试决定、外部标识关联、包裹取消、收寄后服务处置决定、包裹终局服务结果与委托完成汇总、预计承诺与正式承诺。
+管：委托及其提交版本、接受判断任务、接受或拒绝决定、撤回、委托接受基线、包裹身份、客户原始资料及其版本、面单交易、渠道交接清单、渠道择优决定、面单继续尝试决定、外部标识关联、包裹取消、收寄后服务处置决定、包裹终局服务结果与委托完成汇总、预计承诺与正式承诺。
 
 不管：
 
@@ -154,6 +154,7 @@
 - 交易结果与逐包裹结果分别保存，互不覆盖。渠道结果不确定不等于失败；交易级失败不推导包裹失败，面单成功也不自动构成包裹终局。
 - 渠道交回的面单文件按件记在交易上：名目与格式按渠道叫法，粒度只有逐件、一批两格，摘要必带（`sha256:` 前缀）、定位符可缺。本体落在本产品自己的库里（`label_document_body`，按租户与摘要唯一），与记录同一笔；记录只在`已提交渠道`之后收。操作员从渠道门户下载后上传的，本体上记录入人与原件（原件必填）；连接器交来的两格为空。本体按摘要下载，响应带媒体类型，浏览器能直接打印。
 - 面单服务终局跨该包裹全部相关交易判断：实际承运商首次有效收寄即终局；否则须受控关闭已生效且未重开、全部交易已定案、没有有效或待确认的面单结果。受控关闭与重开由授权的运营角色明确形成，系统不自动形成，决定只追加。关闭只拒绝截断边界之后的新尝试，不动既有交易。当前存在有效终局时不得重开。原关闭因货主指令形成的，重开要同一货主账户新的授权证据。
+- 渠道交接清单把一批买到的面单汇成一张交给渠道服务方，换回清单号与清单文件（USPS 叫 SCAN form），交货的人带着它让承运方一次认下整批。清单标识由调用方给，同一标识再建即已建立。进得了清单的面单：那笔交易在、属清单指名的渠道账号、那一件有受理的面单号、没被渠道作废、各笔的渠道服务方是同一个、没列在另一张没被拒绝的清单上；哪一条没过点名那一张。交接日期（交接地点的当地日历日）、交接地点邮编与发件地址逐张填，没有默认；内容建立后不改，要改另建。两条路落同一格：连接器路先把`已发往渠道`单独落库再调渠道，受理记清单号与文件，拒绝与请求确证没到渠道记`已拒绝`并带原因，说不清只标`结果不确定`、不重发；手工路在渠道门户办完后照回执录入，必带原件，录入人与原件同记。没登端点、凭据没有值、渠道没有清单口都拦在改状态之前。`已拒绝`的清单放出它列的面单。清单不是交接事实：承运方收没收仍由 `transport-fulfillment` 的实际承运商首次有效收寄判断。授予沿用面单交易那两种。
 - 一次择优形成一条渠道择优决定，重跑形成新记录。只按成本比，不拷金额；候选成本币种不齐时不形成记录。
 
 **外部标识**
@@ -167,7 +168,7 @@
 - **委托**：已提交 →（新提交版本，可多次）→ 已接受、已拒绝或已撤回，三者单向、互不转换。已接受之后只按包裹结果派生完成度，不能人工设置；全部成员都是取消终局时派生为已取消。委托查阅对已接受的委托带这份完成度（已有结果、其中取消与有效交付各几件），没接受的不带；单份另带哪几件已取消（有有效取消、没有当前终局，连同取消时刻）与这份委托上的代录留痕。
 - **客户原始资料版本**：收到请求先保全 → 受理后形成版本 → 派生采用判断 → 下游各自重新判断。
 - **包裹**：接受时进入成员基线 → 取消边界前可取消 → 有效网络收寄形成正式承诺 → 越界后只能处置 → 终局服务结果。
-- **面单交易**：建立 → 已提交渠道 →（结果不确定）→ 成功、部分成功或失败；之后可追加渠道作废、渠道退款、替代。 **面单继续尝试**：开放 ⇄ 受控关闭；有效终局存在时禁止重开。 **外部标识关联**：适用 → 已作废或已被替代，两者都是终态。
+- **面单交易**：建立 → 已提交渠道 →（结果不确定）→ 成功、部分成功或失败；之后可追加渠道作废、渠道退款、替代。 **面单继续尝试**：开放 ⇄ 受控关闭；有效终局存在时禁止重开。 **外部标识关联**：适用 → 已作废或已被替代，两者都是终态。 **渠道交接清单**：`ESTABLISHED` → `SUBMITTED_TO_CHANNEL` →（`RESULT_UNCERTAIN`）→ `ACCEPTED` 或 `REJECTED`；手工录入可从已建立直接定局；定局只落一次。
 
 ## 入口
 
@@ -181,8 +182,8 @@
 | 运营：受控关闭与重开 | `/shipment-requests/continued-attempt-closures` `/shipment-requests/continued-attempt-reopenings` |
 | 运营：取消先后冲突、释放未受理册 | `/cancellation-order-conflicts` `/cancellation-order-conflict-decisions` `/control-release-refusals` `/control-release-refusal-handlings` |
 | 运营：收寄后处置 | `/post-intake-disposition-decisions` `/post-intake-disposition-requests` `/post-intake-disposition-manual-items` `/post-intake-disposition-manual-item-results` |
-| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果）；连接器一路 `/label-transactions/channel-dispatches`（发往渠道） `/label-transactions/channel-settlements`（查渠道结果） `/label-transactions/channel-voids`（在渠道上作废） `/label-channel-endpoint-registrations` |
-| 运营：只读 | `/shipment-request-views` `/acceptance-review-queue` `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` `/label-documents`（按摘要下载面单文件本体） `/label-channel-endpoints`（各渠道账号的当前渠道端点） |
+| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果）；连接器一路 `/label-transactions/channel-dispatches`（发往渠道） `/label-transactions/channel-settlements`（查渠道结果） `/label-transactions/channel-voids`（在渠道上作废） `/label-channel-endpoint-registrations`；渠道交接清单 `/label-manifests/establishments` `/label-manifests/channel-dispatches`（发往渠道） `/label-manifests/channel-results`（照回执录入，可带清单文件） |
+| 运营：只读 | `/shipment-request-views` `/acceptance-review-queue` `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` `/label-documents`（按摘要下载面单文件本体） `/label-channel-endpoints`（各渠道账号的当前渠道端点） `/label-manifests`（渠道交接清单，清单文件按摘要经 `/label-documents` 下载） |
 
 后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，判面单服务终局，承接收寄后处置，续办取消。
 
