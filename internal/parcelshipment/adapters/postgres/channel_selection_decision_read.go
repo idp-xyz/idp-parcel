@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
@@ -198,4 +199,61 @@ func rehydrateChannelSelectionDecisions(
 		decisions = append(decisions, decision)
 	}
 	return decisions, nil
+}
+
+// ListChannelTieRulings 取这几条决定上已有的裁决。裁决册与决定册同在本上下文的库里，读它不另立适配器：查阅面要的是
+// 「这条决定连它的裁决」，两样一只读口答。
+func (registry *ChannelSelectionDecisions) ListChannelTieRulings(
+	ctx context.Context,
+	tenant domain.TenantID,
+	decisions []domain.ChannelSelectionDecisionID,
+) ([]domain.ChannelTieRuling, error) {
+	if len(decisions) == 0 {
+		return nil, nil
+	}
+	querier, err := registry.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list channel tie rulings: %w", err)
+	}
+	identifiers := make([]string, 0, len(decisions))
+	for _, decision := range decisions {
+		identifiers = append(identifiers, decision.String())
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT decision_id, candidate, basis, ruled_by, ruled_at
+		   FROM parcel_shipment.channel_tie_ruling
+		  WHERE tenant_id = $1
+		    AND decision_id = ANY($2)
+		  ORDER BY decision_id`,
+		tenant.String(), identifiers,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list channel tie rulings: %w", err)
+	}
+	defer rows.Close()
+	var rulings []domain.ChannelTieRuling
+	for rows.Next() {
+		var decision, candidate, basis, ruledBy string
+		var ruledAt time.Time
+		if err := rows.Scan(&decision, &candidate, &basis, &ruledBy, &ruledAt); err != nil {
+			return nil, fmt.Errorf("list channel tie rulings: %w", err)
+		}
+		decisionID, err := domain.NewChannelSelectionDecisionID(decision)
+		if err != nil {
+			return nil, fmt.Errorf("list channel tie rulings: %w", err)
+		}
+		candidateID, err := domain.NewChannelCandidateID(candidate)
+		if err != nil {
+			return nil, fmt.Errorf("list channel tie rulings: %w", err)
+		}
+		ruling, err := domain.RehydrateChannelTieRuling(tenant, decisionID, candidateID, basis, ruledBy, ruledAt)
+		if err != nil {
+			return nil, fmt.Errorf("list channel tie rulings: %w", err)
+		}
+		rulings = append(rulings, ruling)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list channel tie rulings: %w", err)
+	}
+	return rulings, nil
 }

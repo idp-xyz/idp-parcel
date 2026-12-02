@@ -45,6 +45,7 @@ import {
   decisionRowsOf,
   decisionTechnicalRows,
   ruleLabels,
+  rulerWords,
   tiedListViewState,
   wordOf,
   type DecisionDetailState,
@@ -62,7 +63,8 @@ const info = moduleInfoById['channel-selection-decisions'];
  * 不在列表里的决定(选出唯一者的、无人参选的)。商业范围与产品—渠道映射引用是收窄条件与技术详情,不上列。
  *
  * 裁决在「裁决并列」签:决定面板里并列的候选各有「裁给它」,点了带过去商业范围、映射与点名的渠道,包裹与依据由裁的人填。
- * 裁决是重比一遍再按点名的建立面单交易,记在重比出的那条决定上——原来那条并列决定照旧列在这里,读面此刻不标它裁没裁过。
+ * 裁决是重比一遍再按点名的建立面单交易,记在重比出的那条决定上:那一条在表里标着裁给了谁,面板里有依据、裁的人与时刻。
+ * 先前停在并列的那条旧决定上没有裁决,照旧显示未裁——决定不记是给哪件包裹比的,两条对不回去。
  * 「取数登记」「登记取数」两签管择优去哪里取约束、授权、协议与价卡。**没有金额**:金额留在 parcel-pricing 的评价上,
  * 这里只透评价引用;不按时间隐式截断,窄口只有对象一维,由输入框显式给。
  *
@@ -84,6 +86,7 @@ function col(id: string, header: string, options?: { mono?: boolean; className?:
 const columns: ListColumn<DecisionRow>[] = [
   col('decidedAt', '比较时间', { className: 'w-[190px]' }),
   col('tiedCandidates', '并列的渠道', { mono: true }),
+  col('ruling', '裁决', { className: 'w-[260px]' }),
   col('candidateCount', '参与比较', { className: 'w-[90px]' }),
   col('rule', '比法', { className: 'w-[96px]' }),
 ];
@@ -164,7 +167,7 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <ListPageTemplate<DecisionRow>
         title={info.title}
-        description="系统给一票货比渠道时,几家并列、选不出唯一一家的列在这里;点一行看各家的比较结果,在并列的那一家上点「裁给它」。裁过的也还在这张表里。"
+        description="系统给一票货比渠道时,几家并列、选不出唯一一家的列在这里;点一行看各家的比较结果,在并列的那一家上点「裁给它」。裁决记在重比出的那一条上,先前停下的那条照旧显示未裁。"
         headerActions={
           <div className="flex items-center gap-2">
             <Input
@@ -316,8 +319,8 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
     case 'decision': {
       const decision = state.decision;
       const candidates = candidateRowsOf(decision);
-      // 只有结论是并列的决定才有可裁的东西;选出唯一一家的与无人参选的,候选行上不摆裁决。
-      const rulable = decision.conclusion === 'TIED';
+      // 只有结论是并列、还没裁过的决定才有可裁的东西;选出唯一一家的、无人参选的与裁过的,候选行上不摆裁决。
+      const rulable = decision.conclusion === 'TIED' && !decision.ruling;
       return (
         <>
           <p className="type-body leading-4 text-idpxyz-text">
@@ -329,6 +332,12 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
             ) : null}
             ;比法:{wordOf(ruleLabels, decision.rule)};比较时间 {formatInstant(decision.decidedAt)}。
           </p>
+          {decision.ruling ? (
+            <p className="type-body leading-4 text-idpxyz-text">
+              已裁给 <span className="font-mono">{decision.ruling.candidate}</span>;依据:{decision.ruling.basis};裁的人{' '}
+              <span className="font-mono">{rulerWords(decision.ruling.ruledBy)}</span>;裁决时间 {formatInstant(decision.ruling.ruledAt)}。
+            </p>
+          ) : null}
           <Table>
             <TableHeader>
               <TableRow>

@@ -81,6 +81,7 @@ export function decisionRowsOf(body: TiedChannelSelectionDecisionsResponseBody):
         .filter((candidate) => candidate.outcome === 'TIED')
         .map((candidate) => candidate.candidate)
         .join('、'),
+      ruling: decision.ruling ? `已裁给 ${decision.ruling.candidate}` : '未裁',
     },
   }));
 }
@@ -104,6 +105,11 @@ export function candidateRowsOf(decision: ChannelSelectionDecisionRecord): Candi
       exclusion: candidate.exclusion ? wordOf(exclusionLabels, candidate.exclusion) : '',
     },
   }));
+}
+
+/** 裁的人:操作证据 `OPERATOR/<发行方>#<sub>` 去掉种类前缀;别的形状原样示出。 */
+export function rulerWords(ruledBy: string): string {
+  return ruledBy.startsWith('OPERATOR/') ? ruledBy.slice('OPERATOR/'.length) : ruledBy;
 }
 
 /** 一条决定的技术详情:决定号、范围与映射引用、候选装配时点、各候选所用的评价引用。 */

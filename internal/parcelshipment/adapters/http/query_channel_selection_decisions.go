@@ -16,9 +16,9 @@ import (
 // 渠道择优决定查阅端点（票 label-channel/23；票 14 裁决「谁读它：运营查阅面，沿 ADR-0077 读面通例另立读口
 // 与票；本票只落登记」——本文件就是那个读面）。
 //
-// 本端点只有读。并列冲突的人工裁决**不在这里**：裁决人与裁决规则属 `PAR-NET-16` 待提供的实例半边，机制侧
-// 「人工裁决」是什么形状（一条规则引用换成人工那一格的新决定记录，还是别的）要先过 /domain-modeling，
-// 不在读面票里顺手定。读面只把冲突列出来，不给动作。
+// 本端点只有读。并列的人工裁决在 `/label-transactions/tie-rulings`：它重比一遍，裁决挂在重比出的那条并列决定上。
+// 读面把决定上已有的裁决一并带出（裁给了谁、谁裁的、凭什么、何时），没裁过的决定那一格缺席。先前停在并列、之后
+// 另起一次裁掉的那条旧决定上没有裁决——决定不记是给哪件包裹比的，两条对不回去。
 //
 // 读面透出的是**引用与四格**：候选引用、评价引用、选中/落选/出局/并列、出局因由。没有金额、没有评价内容——
 // 金额要看去 parcel-pricing 的评价（票 23 红线，与决定记录本身「只引用不拷贝」同一条）。
@@ -54,6 +54,11 @@ type ChannelSelectionDecisionsReader interface {
 		tenant domain.TenantID,
 		id domain.ChannelSelectionDecisionID,
 	) (domain.ChannelSelectionDecision, bool, error)
+	ListChannelTieRulings(
+		ctx context.Context,
+		tenant domain.TenantID,
+		decisions []domain.ChannelSelectionDecisionID,
+	) ([]domain.ChannelTieRuling, error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本适配器不新造查询语义。
@@ -146,10 +151,15 @@ func serveTiedChannelSelectionDecisions(
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
+	rulings, err := channelTieRulingsOf(request.Context(), reader, query.Tenant, page.Rows)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
 	// 空列表交回空数组而不是 null：调用方判「没有冲突」不该先判「有没有字段」。
 	bodies := make([]channelSelectionDecisionBody, 0, len(page.Rows))
 	for _, decision := range page.Rows {
-		bodies = append(bodies, channelSelectionDecisionBodyOf(decision))
+		bodies = append(bodies, channelSelectionDecisionBodyOf(decision, rulings))
 	}
 	writeJSON(response, http.StatusOK, channelSelectionDecisionsListResponse{
 		Outcome:   outcomeTiedChannelSelectionDecisionsListed,
@@ -214,7 +224,12 @@ func serveChannelSelectionDecision(
 		writeProblem(response, http.StatusNotFound, codeChannelSelectionDecisionNotVisible)
 		return
 	}
-	body := channelSelectionDecisionBodyOf(decision)
+	rulings, err := channelTieRulingsOf(request.Context(), reader, query.Tenant, []domain.ChannelSelectionDecision{decision})
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	body := channelSelectionDecisionBodyOf(decision, rulings)
 	writeJSON(response, http.StatusOK, channelSelectionDecisionResponse{
 		Outcome:  outcomeChannelSelectionDecision,
 		Decision: &body,
@@ -244,6 +259,43 @@ type channelSelectionDecisionBody struct {
 	Conclusion        string                          `json:"conclusion"`
 	SelectedCandidate string                          `json:"selectedCandidate,omitempty"`
 	Candidates        []channelSelectionCandidateBody `json:"candidates"`
+	// Ruling 只在这条决定上有并列裁决时在场。它不改 conclusion：决定照实记的是「比出来并列」。
+	Ruling *channelTieRulingBody `json:"ruling,omitempty"`
+}
+
+// channelTieRulingBody 是一条并列裁决：点名的候选、依据、裁的人与时刻。
+type channelTieRulingBody struct {
+	Candidate string `json:"candidate"`
+	Basis     string `json:"basis"`
+	RuledBy   string `json:"ruledBy"`
+	RuledAt   string `json:"ruledAt"`
+}
+
+// channelTieRulingsOf 取这一批决定上的裁决，按决定标识索引。只有结论为并列的决定才可能有裁决，别的不去问。
+func channelTieRulingsOf(
+	ctx context.Context,
+	reader ChannelSelectionDecisionsReader,
+	tenant domain.TenantID,
+	decisions []domain.ChannelSelectionDecision,
+) (map[domain.ChannelSelectionDecisionID]domain.ChannelTieRuling, error) {
+	var tied []domain.ChannelSelectionDecisionID
+	for _, decision := range decisions {
+		if decision.Conclusion() == domain.ChannelSelectionConcludedTied {
+			tied = append(tied, decision.ID())
+		}
+	}
+	if len(tied) == 0 {
+		return nil, nil
+	}
+	rulings, err := reader.ListChannelTieRulings(ctx, tenant, tied)
+	if err != nil {
+		return nil, err
+	}
+	indexed := make(map[domain.ChannelSelectionDecisionID]domain.ChannelTieRuling, len(rulings))
+	for _, ruling := range rulings {
+		indexed[ruling.Decision()] = ruling
+	}
+	return indexed, nil
 }
 
 // channelSelectionCandidateBody 是逐候选一行：评价引用有则带（没登记价卡的候选没经过评价，如实缺席），出局因由
@@ -255,7 +307,10 @@ type channelSelectionCandidateBody struct {
 	Exclusion  string `json:"exclusion,omitempty"`
 }
 
-func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision) channelSelectionDecisionBody {
+func channelSelectionDecisionBodyOf(
+	decision domain.ChannelSelectionDecision,
+	rulings map[domain.ChannelSelectionDecisionID]domain.ChannelTieRuling,
+) channelSelectionDecisionBody {
 	results := decision.Results()
 	body := channelSelectionDecisionBody{
 		DecisionID:    decision.ID().String(),
@@ -269,6 +324,12 @@ func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision) ch
 	}
 	if selected, chosen := decision.Selected(); chosen {
 		body.SelectedCandidate = selected.String()
+	}
+	if ruling, ruled := rulings[decision.ID()]; ruled {
+		body.Ruling = &channelTieRulingBody{
+			Candidate: ruling.Candidate().String(), Basis: ruling.Basis(), RuledBy: ruling.RuledBy(),
+			RuledAt: ruling.RuledAt().UTC().Format(time.RFC3339Nano),
+		}
 	}
 	for _, result := range results {
 		candidate := channelSelectionCandidateBody{

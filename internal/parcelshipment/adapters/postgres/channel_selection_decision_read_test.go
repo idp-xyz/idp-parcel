@@ -1,11 +1,16 @@
 package postgres_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
+
+	adapter "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
+	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 )
 
 // 本文件对真实 PostgreSQL 16 证「渠道择优决定」登记册的伴生运营查阅读口（票 label-channel/23）：
@@ -177,4 +182,68 @@ func ids(decisions []domain.ChannelSelectionDecision) []string {
 		out = append(out, decision.ID().String())
 	}
 	return out
+}
+
+// Covers: dox/contexts/parcel-shipment.md「渠道并列裁决」读面——按一批决定标识读回它们上面的裁决：裁过的原样读回（点名的
+// 候选、依据、裁的人与时刻），没裁过的不在交回里；别的租户拿同样的标识读不到；一条标识都不给不去读库。
+func TestChannelTieRulingsAreReadBackForTheDecisionsAsked(t *testing.T) {
+	registry, transactor, pool := newChannelSelectionDecisions(t)
+	ctx := t.Context()
+	subject := selectionSubjectFixture(t, "scope-a", "mapping-1")
+	ruledAt := selectionDecidedAt.Add(5 * time.Minute)
+	var ruled []domain.ChannelTieRuling
+	for _, id := range []string{"tie-ruled", "tie-waiting", "tie-ruled-too"} {
+		decision := decisionFixture(t, id, "tenant-1", subject, selectionDecidedAt,
+			pricedCandidateFixture(t, "cand-a", "10.00", ""), pricedCandidateFixture(t, "cand-b", "10.00", ""))
+		mustAppendDecision(t, transactor, ctx, registry, decision)
+		if id == "tie-waiting" {
+			continue
+		}
+		ruling, err := domain.RuleChannelTie(decision, mustBuild(t, domain.NewChannelCandidateID, "cand-b"), "SYN-BASIS-"+id, "OPERATOR/SYN-RULER", ruledAt)
+		if err != nil {
+			t.Fatalf("形成裁决：%v", err)
+		}
+		ruled = append(ruled, ruling)
+	}
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	rulings, err := adapter.NewChannelTieRulings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWithinTransaction(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+		for _, ruling := range ruled {
+			if err := rulings.Append(txCtx, ruling); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
+	tenant := mustBuild(t, domain.NewTenantID, "tenant-1")
+	asked := []domain.ChannelSelectionDecisionID{
+		mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-ruled"),
+		mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-waiting"),
+		mustBuild(t, domain.NewChannelSelectionDecisionID, "never-decided"),
+	}
+	read, err := registry.ListChannelTieRulings(ctx, tenant, asked)
+	if err != nil {
+		t.Fatalf("读裁决：%v", err)
+	}
+	if len(read) != 1 || read[0] != ruled[0] {
+		t.Fatalf("只该读回问到的、裁过的那一条，原样：%+v", read)
+	}
+	if read[0].Decision().String() != "tie-ruled" || read[0].Candidate().String() != "cand-b" || read[0].Basis() != "SYN-BASIS-tie-ruled" ||
+		read[0].RuledBy() != "OPERATOR/SYN-RULER" || !read[0].RuledAt().Equal(ruledAt) {
+		t.Fatalf("裁决各格读回不对：%+v", read[0])
+	}
+
+	if other, err := registry.ListChannelTieRulings(ctx, mustBuild(t, domain.NewTenantID, "tenant-2"), asked); err != nil || len(other) != 0 {
+		t.Fatalf("别的租户拿同样的标识应读不到：%+v %v", other, err)
+	}
+	if none, err := registry.ListChannelTieRulings(ctx, tenant, nil); err != nil || none != nil {
+		t.Fatalf("一条标识都不给应答空：%+v %v", none, err)
+	}
 }

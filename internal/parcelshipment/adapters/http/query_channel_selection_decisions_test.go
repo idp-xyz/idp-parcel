@@ -55,6 +55,19 @@ type channelSelectionReaderDouble struct {
 	filter   ports.TiedChannelSelectionFilter
 	limit    int
 	askedFor domain.ChannelSelectionDecisionID
+
+	rulings    []domain.ChannelTieRuling
+	rulingsErr error
+	ruledFor   []domain.ChannelSelectionDecisionID
+}
+
+func (double *channelSelectionReaderDouble) ListChannelTieRulings(
+	_ context.Context,
+	_ domain.TenantID,
+	decisions []domain.ChannelSelectionDecisionID,
+) ([]domain.ChannelTieRuling, error) {
+	double.ruledFor = decisions
+	return double.rulings, double.rulingsErr
 }
 
 func (double *channelSelectionReaderDouble) ListTiedChannelSelectionDecisions(
@@ -178,6 +191,12 @@ type channelSelectionDecisionBody struct {
 		Outcome    string `json:"outcome"`
 		Exclusion  string `json:"exclusion"`
 	} `json:"candidates"`
+	Ruling *struct {
+		Candidate string `json:"candidate"`
+		Basis     string `json:"basis"`
+		RuledBy   string `json:"ruledBy"`
+		RuledAt   string `json:"ruledAt"`
+	} `json:"ruling"`
 }
 
 type channelSelectionListBody struct {
@@ -401,5 +420,70 @@ func TestChannelSelectionDecisionsAnswersSplitByRecoveryAction(t *testing.T) {
 	}
 	if got := posted.Header().Get("Allow"); got != http.MethodGet {
 		t.Fatalf("Allow = %q, want GET；本端点只有读", got)
+	}
+}
+
+// Covers: dox/contexts/parcel-shipment.md「渠道并列裁决」读面——并列的决定上有裁决的带出裁给了谁、依据、裁的人与时刻，
+// 没裁过的那一格缺席；裁决不改结论，也不冒充选中者。读口一次问这一页全部并列的决定；裁决读不回答未形成答案，不把
+// 决定当成没裁过交出去。
+func TestTiedDecisionsCarryTheirRulings(t *testing.T) {
+	ruledDecision := tiedDecision(t, "CSDN-2", selectionDecidedAtFixture.Add(time.Hour))
+	ruledAt := selectionDecidedAtFixture.Add(61 * time.Minute)
+	ruling, err := domain.RuleChannelTie(ruledDecision, mustValue(t, domain.NewChannelCandidateID, "cand-b"), "SYN-BASIS-CAPACITY", "OPERATOR/SYN-RULER", ruledAt)
+	if err != nil {
+		t.Fatalf("形成裁决：%v", err)
+	}
+	reader := &channelSelectionReaderDouble{
+		listed:  []domain.ChannelSelectionDecision{ruledDecision, tiedDecision(t, "CSDN-1", selectionDecidedAtFixture)},
+		rulings: []domain.ChannelTieRuling{ruling},
+	}
+	response := getChannelSelectionDecisions(t, channelSelectionIntake(t), reader, http.MethodGet, "/channel-selection-decisions?view=tied")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200；body = %s", response.Code, response.Body)
+	}
+	var body channelSelectionListBody
+	decodeInto(t, response, &body)
+	if len(body.Decisions) != 2 {
+		t.Fatalf("两条并列都该在：%+v", body.Decisions)
+	}
+	ruled, unruled := body.Decisions[0], body.Decisions[1]
+	if ruled.Ruling == nil || ruled.Ruling.Candidate != "cand-b" || ruled.Ruling.Basis != "SYN-BASIS-CAPACITY" ||
+		ruled.Ruling.RuledBy != "OPERATOR/SYN-RULER" || ruled.Ruling.RuledAt != ruledAt.Format(time.RFC3339Nano) {
+		t.Fatalf("裁过的决定应带出裁决：%+v", ruled.Ruling)
+	}
+	if ruled.Conclusion != "TIED" || ruled.SelectedCandidate != "" {
+		t.Fatalf("裁决不改结论、不冒充选中者：%+v", ruled)
+	}
+	if unruled.Ruling != nil {
+		t.Fatalf("没裁过的决定不该带裁决：%+v", unruled.Ruling)
+	}
+	if len(reader.ruledFor) != 2 || reader.ruledFor[0].String() != "CSDN-2" || reader.ruledFor[1].String() != "CSDN-1" {
+		t.Fatalf("应一次问这一页全部并列的决定：%v", reader.ruledFor)
+	}
+
+	single := &channelSelectionReaderDouble{found: ruledDecision, has: true, rulings: []domain.ChannelTieRuling{ruling}}
+	detail := getChannelSelectionDecisions(t, channelSelectionIntake(t), single, http.MethodGet, "/channel-selection-decisions?decisionId=CSDN-2")
+	var detailBody channelSelectionDetailBody
+	decodeInto(t, detail, &detailBody)
+	if detail.Code != http.StatusOK || detailBody.Decision == nil || detailBody.Decision.Ruling == nil || detailBody.Decision.Ruling.Candidate != "cand-b" {
+		t.Fatalf("按标识取一条也带出裁决：%d %s", detail.Code, detail.Body)
+	}
+
+	selected := &channelSelectionReaderDouble{
+		found: decisionOf(t, "CSDN-9", selectionDecidedAtFixture, pricedCandidate(t, "cand-a", "8.00", "eval-a"), pricedCandidate(t, "cand-b", "9.00", "eval-b")),
+		has:   true, rulingsErr: errors.New("不该被问到"),
+	}
+	unasked := getChannelSelectionDecisions(t, channelSelectionIntake(t), selected, http.MethodGet, "/channel-selection-decisions?decisionId=CSDN-9")
+	if unasked.Code != http.StatusOK || selected.ruledFor != nil {
+		t.Fatalf("选出唯一者的决定没有可裁的，不去读裁决册：%d %v", unasked.Code, selected.ruledFor)
+	}
+
+	for _, target := range []string{"/channel-selection-decisions?view=tied", "/channel-selection-decisions?decisionId=CSDN-2"} {
+		failing := getChannelSelectionDecisions(t, channelSelectionIntake(t),
+			&channelSelectionReaderDouble{listed: []domain.ChannelSelectionDecision{ruledDecision}, found: ruledDecision, has: true, rulingsErr: errors.New("库连不上")},
+			http.MethodGet, target)
+		if failing.Code != http.StatusInternalServerError || problemCode(t, failing) != "NO_ANSWER_FORMED" {
+			t.Fatalf("%s 裁决读不回应答未形成答案：%d %s", target, failing.Code, failing.Body)
+		}
 	}
 }

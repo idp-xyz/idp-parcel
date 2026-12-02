@@ -11,6 +11,7 @@ import {
   candidateRowsOf,
   decisionDetailState,
   decisionRowsOf,
+  rulerWords,
   tiedListViewState,
 } from './channel-selection-decisions';
 
@@ -70,6 +71,15 @@ test('并列冲突行：结论译回原词，并列的那几家单独列出，�
   equal(rows[0].values.conclusion, '几家并列,等人裁');
   equal(rows[0].values.rule, '只比成本');
   equal(rows[0].values.tiedCandidates, 'cand-a、cand-b');
+  equal(rows[0].values.ruling, '未裁');
+  const ruled = decisionRowsOf({
+    ...body,
+    decisions: [{ ...tied, ruling: { candidate: 'cand-b', basis: 'SYN-BASIS', ruledBy: 'OPERATOR/syn-issuer#syn-ruler', ruledAt: '2026-09-04T18:35:00Z' } }],
+  });
+  equal(ruled[0].values.ruling, '已裁给 cand-b');
+  equal(ruled[0].values.conclusion, '几家并列,等人裁');
+  equal(rulerWords('OPERATOR/syn-issuer#syn-ruler'), 'syn-issuer#syn-ruler');
+  equal(rulerWords('SYN-OTHER'), 'SYN-OTHER');
   equal(rows[0].values.candidateCount, '4');
   equal(rows[0].values.decidedAt, '2026-09-04 18:30:00 UTC');
   equal(rows[0].values.assembledAsOf, '2026-09-04 18:29:00 UTC');

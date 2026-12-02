@@ -58,4 +58,11 @@ type ChannelSelectionDecisionRead interface {
 		tenant domain.TenantID,
 		id domain.ChannelSelectionDecisionID,
 	) (domain.ChannelSelectionDecision, bool, error)
+	// ListChannelTieRulings 取这几条决定上已有的并列裁决。没裁过的决定不在交回里；交回的次序不作约定，调用方按决定标识
+	// 对回去。查阅面拿它在并列的决定上标出「裁给了谁、谁裁的、凭什么」。
+	ListChannelTieRulings(
+		ctx context.Context,
+		tenant domain.TenantID,
+		decisions []domain.ChannelSelectionDecisionID,
+	) ([]domain.ChannelTieRuling, error)
 }

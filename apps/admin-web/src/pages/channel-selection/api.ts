@@ -2,7 +2,7 @@
 //
 // 形状以 internal/parcelshipment/adapters/http 的 query_channel_selection_decisions.go 为准，此处只做镜像
 // 不虚构。列表与单份共用一个端点，按 decisionId 分派（与 /shipment-request-views 同形）；传输与五格判读
-// 收敛在共享 catalogue-api。本页只有读——并列冲突的人工裁决不在本票（票 23「先答再开工」第一条）。
+// 收敛在共享 catalogue-api。并列的决定上已有的裁决随决定一并带出；裁决的写口在面单交易那一组里。
 //
 // 并列清单按 ADR-0144 翻页：view、scope、mapping 是册子选择器，与游标、`q` 同进一个查询串，答复多一格 page；
 // 收哪些键见 ports.TiedChannelSelectionPages，集外的键答 400。按决定号取单份是有界查找，不翻页。
@@ -37,6 +37,16 @@ export interface ChannelSelectionDecisionRecord {
   conclusion: string;
   selectedCandidate?: string;
   candidates: ChannelSelectionCandidateRecord[];
+  /** 只在这条决定上有并列裁决时在场。它不改 conclusion：决定照实记的是「比出来并列」。 */
+  ruling?: ChannelTieRulingRecord;
+}
+
+/** 一条并列裁决：裁给了哪个候选、依据、裁的人（操作证据）与时刻。 */
+export interface ChannelTieRulingRecord {
+  candidate: string;
+  basis: string;
+  ruledBy: string;
+  ruledAt: string;
 }
 
 export interface TiedChannelSelectionDecisionsResponseBody {

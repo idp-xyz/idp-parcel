@@ -60,3 +60,12 @@ func (ruling ChannelTieRuling) Candidate() ChannelCandidateID        { return ru
 func (ruling ChannelTieRuling) Basis() string                        { return ruling.basis }
 func (ruling ChannelTieRuling) RuledBy() string                      { return ruling.ruledBy }
 func (ruling ChannelTieRuling) RuledAt() time.Time                   { return ruling.ruledAt }
+
+// RehydrateChannelTieRuling 从登记册读回一条裁决。只核各格在场：点名的是不是并列的候选之一，是形成时对着决定核过的，
+// 读回不带着决定再核一遍。
+func RehydrateChannelTieRuling(tenant TenantID, decision ChannelSelectionDecisionID, candidate ChannelCandidateID, basis, ruledBy string, ruledAt time.Time) (ChannelTieRuling, error) {
+	if !tenant.valid() || !decision.valid() || !candidate.valid() || strings.TrimSpace(basis) == "" || strings.TrimSpace(ruledBy) == "" || ruledAt.IsZero() {
+		return ChannelTieRuling{}, fmt.Errorf("%w: a stored ruling misses a field", ErrInvalidChannelTieRuling)
+	}
+	return ChannelTieRuling{tenant: tenant, decision: decision, candidate: candidate, basis: basis, ruledBy: ruledBy, ruledAt: ruledAt.UTC()}, nil
+}
