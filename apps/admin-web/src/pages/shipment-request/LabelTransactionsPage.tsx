@@ -29,7 +29,7 @@ const info = moduleInfoById['label-transactions'];
  * 本页无关闭/重开动作入口:受控关闭与重开是授权业务角色形成的追加式决定(请求方、实际
  * 决定方、授权依据快照缺一不可),查阅面不取得决定权。「经办」签是面单交易写链的运营入口(dox/decisions.md
  * 「产品形态」):没有渠道连接器的租户在这里手工指名渠道建立、标成已提交、照回执录结果、追加作废 / 退款 / 替换;
- * 查询与重打不在其列,它们不形成新记录。
+ * 渠道账号登了渠道端点的,在这里发往渠道、查渠道结果、在渠道上作废。重打不在其列,它不形成新记录。
  *
  * 「还能再试」一列由每件包裹的继续尝试决定登记册(受控关闭 / 重开决定)与当前有效终局按规则现算
  * (continuedAttemptBasis 说明派生依据),不是存下来的状态;派生依据的码不上屏。
@@ -163,7 +163,7 @@ const columns: ListColumn<LabelTransactionRow>[] = [
   { id: 'business-time', header: '时间', className: 'w-[170px]', render: (row) => <span className="type-body">{formatInstant(row.establishedAt)}</span> },
 ];
 
-/** 面单交易页。「面单交易」签是查阅面;「经办」签是写链的运营入口,六口一组,选口即换草稿。 */
+/** 面单交易页。「面单交易」签是查阅面;「经办」签是写链的运营入口,手工与连接器各口一组,选口即换草稿。 */
 export function LabelTransactionsPage() {
   return (
     <Tabs defaultValue="review" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
@@ -209,7 +209,7 @@ function LabelTransactionsReview() {
         module: info,
         endpoint: 'GET /label-transactions',
         emptyTitle: '还没有面单交易',
-        emptyDescription: '还没有人建立过面单交易;在「经办」签手工指名渠道建立,或接上渠道连接器之后由它写入。',
+        emptyDescription: '还没有人建立过面单交易;在「经办」签建立,再手工标成已提交并录结果,或登记渠道端点之后发往渠道。',
         narrowed: catalogueConditionsNarrow(conditions),
       })}
     />

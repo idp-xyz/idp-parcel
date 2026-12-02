@@ -9,8 +9,10 @@ import (
 )
 
 type labelTransactionOperationsWiring struct {
-	labelTransactions shipmenthttp.LabelTransactionOperator
-	labelDocuments    shipmenthttp.LabelDocumentReader
+	labelTransactions     shipmenthttp.LabelTransactionOperator
+	labelDocuments        shipmenthttp.LabelDocumentReader
+	labelChannel          shipmenthttp.LabelChannelOperator
+	labelChannelEndpoints shipmenthttp.LabelChannelEndpointsReader
 }
 
 func init() {
@@ -24,18 +26,28 @@ func init() {
 			"/label-transactions/follow-up-actions":       {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelTransactionOperation)},
 			"/label-transactions/label-documents":         {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelChannelResultEntry)},
 			"/label-documents":                            {method: http.MethodGet, face: operationsReadFace(), probe: "/label-documents?digest=sha256:probe"},
+			"/label-transactions/channel-dispatches":      {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelTransactionOperation)},
+			"/label-transactions/channel-settlements":     {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelTransactionOperation)},
+			"/label-transactions/channel-voids":           {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelTransactionOperation)},
+			"/label-channel-endpoint-registrations":       {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelChannelEndpointRegistration)},
+			"/label-channel-endpoints":                    {method: http.MethodGet, face: operationsReadFace()},
 		},
 		build: func(sources endpointSources) (labelTransactionOperationsWiring, error) {
 			chain, err := buildLabelChannelOrchestration(sources.db)
-			return labelTransactionOperationsWiring{labelTransactions: chain.Operator, labelDocuments: chain.Documents}, err
+			return labelTransactionOperationsWiring{
+				labelTransactions:     chain.Operator,
+				labelDocuments:        chain.Documents,
+				labelChannel:          chain.Channel,
+				labelChannelEndpoints: chain.Endpoints,
+			}, err
 		},
 		mount: func(channels endpointChannels, wiring labelTransactionOperationsWiring) []httpapi.BusinessEndpoint {
 			intake := channels.operatorDecisions.shipment
 			now := systemClock{}.Now
 			return []httpapi.BusinessEndpoint{
-				// 面单交易写链的运营六口（dox/decisions.md「产品形态」：依赖外部的环节先有手工口，渠道连接器后做）。挂操作者渠道的
-				// 「运营决定」能力面：经办一种授予管建立（手工指名依据或按映射择优）、提交渠道、结果不确定与后续动作；照渠道回执录入
-				// 结果另一种授予，录入人与原件与结果同笔留痕。覆盖包裹按租户核它当前已接受的委托。
+				// 面单交易写链手工那条路的运营六口（dox/decisions.md「产品形态」：依赖外部的环节先有手工口，渠道连接器后做）。挂操作者
+				// 渠道的「运营决定」能力面：经办一种授予管建立（手工指名依据或按映射择优）、提交渠道、结果不确定与后续动作；照渠道
+				// 回执录入结果另一种授予，录入人与原件与结果同笔留痕。覆盖包裹按租户核它当前已接受的委托。
 				{Pattern: "/label-transactions/establishments", Handler: shipmenthttp.NewEstablishLabelTransactionEndpoint(intake, wiring.labelTransactions)},
 				{Pattern: "/label-transactions/selected-establishments", Handler: shipmenthttp.NewEstablishSelectedLabelTransactionEndpoint(intake, wiring.labelTransactions, now)},
 				{Pattern: "/label-transactions/channel-submissions", Handler: shipmenthttp.NewSubmitLabelTransactionEndpoint(intake, wiring.labelTransactions)},
@@ -46,6 +58,13 @@ func init() {
 				// 同一笔落；下载口挂操作者查阅读，按载荷记录上那一格摘要取本体。
 				{Pattern: "/label-transactions/label-documents", Handler: shipmenthttp.NewAttachLabelDocumentEndpoint(intake, wiring.labelTransactions, now)},
 				{Pattern: "/label-documents", Handler: shipmenthttp.NewReadLabelDocumentEndpoint(channels.labelTransactions(), wiring.labelDocuments)},
+				// 连接器那条路：渠道账号登了渠道端点的交易，发往渠道、收口不确定、在渠道上作废由产品调那家适配器，与手工各口
+				// 进同一套编排、同一种经办授予。登记渠道端点另一种授予——它决定面单从哪里买、钱从哪个账号出；查看口挂操作者查阅读。
+				{Pattern: "/label-transactions/channel-dispatches", Handler: shipmenthttp.NewDispatchLabelToChannelEndpoint(intake, wiring.labelChannel)},
+				{Pattern: "/label-transactions/channel-settlements", Handler: shipmenthttp.NewSettleLabelSubmissionEndpoint(intake, wiring.labelChannel)},
+				{Pattern: "/label-transactions/channel-voids", Handler: shipmenthttp.NewVoidLabelAtChannelEndpoint(intake, wiring.labelChannel)},
+				{Pattern: "/label-channel-endpoint-registrations", Handler: shipmenthttp.NewRegisterLabelChannelEndpointEndpoint(intake, wiring.labelChannel)},
+				{Pattern: "/label-channel-endpoints", Handler: shipmenthttp.NewQueryLabelChannelEndpointsEndpoint(channels.labelTransactions(), wiring.labelChannelEndpoints)},
 			}
 		},
 	})

@@ -344,6 +344,10 @@ const DecisionLabelTransactionOperation DecisionKind = "LABEL_TRANSACTION_OPERAT
 // 面单交易的渠道结果（成功 / 部分成功 / 失败与逐件面单号）录进来，录入人与所凭原件另记留痕。谁持有是租户取值。
 const DecisionLabelChannelResultEntry DecisionKind = "LABEL_CHANNEL_RESULT_ENTRY"
 
+// DecisionLabelChannelEndpointRegistration 是登记渠道端点：一个渠道账号走哪家连接器、去哪个地址、凭据变量叫什么、等多久、
+// 渠道要的固定取值。它决定钱从哪个账号出、面单从哪里买，与经办交易分开授予。谁持有是租户取值。
+const DecisionLabelChannelEndpointRegistration DecisionKind = "LABEL_CHANNEL_ENDPOINT_REGISTRATION"
+
 var decisionKinds = []DecisionKind{
 	DecisionManualReviewCompletion, DecisionActiveRejection, DecisionAuthorizedDisposition,
 	DecisionControlledClosure, DecisionControlledReopening,
@@ -410,6 +414,7 @@ var decisionKinds = []DecisionKind{
 	DecisionStockImportSubmission,
 	DecisionLabelTransactionOperation,
 	DecisionLabelChannelResultEntry,
+	DecisionLabelChannelEndpointRegistration,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

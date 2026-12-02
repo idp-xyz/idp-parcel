@@ -36,7 +36,7 @@
 | 资金释放待处理 | 可用 | 预付冻结没能自动释放的运单，核对后在结算侧释放，或标记已处理。 | 处理释放失败 | parcel-shipment |
 | 取消运单 | 可用 | 客户或运营要求取消某件包裹时，在这里发起。 | 发起取消；取消顺序冲突的裁决有接口、没有页面 | parcel-shipment |
 | 货物处置 | 可用 | 已收寄后客户要求停止服务的包裹，决定退运、改派或继续，并跟进待办。 | 处置决定、人工待办结果 | parcel-shipment |
-| 面单 | 可用 | 向渠道购买面单的每一笔记录及其结果；「经办」签按 JSON 建立（手工指名渠道依据或择优）、标成已提交、录入渠道结果、标结果不确定、追加后续动作；「上传面单文件」签把从渠道门户下载的件交进来，列表「面单文件」一列能打开、打印。 | 没有渠道连接器，渠道那一步由操作员在渠道门户办完后录入；继续尝试的关闭与重开有接口、没有页面 | parcel-shipment |
+| 面单 | 可用 | 向渠道购买面单的每一笔记录及其结果；「经办」签按 JSON 建立（手工指名渠道依据或择优）、标成已提交、录入渠道结果、标结果不确定、追加后续动作，渠道账号登了渠道端点的另可发往渠道、查渠道结果、在渠道上作废；「上传面单文件」签把从渠道门户下载的件交进来，列表「面单文件」一列能打开、打印。 | 登记渠道端点也在「经办」签（填 JSON），已登的端点没有页面看；随产品的连接器只有 USPS，没登端点的账号渠道那一步由操作员在渠道门户办完后录入；继续尝试的关闭与重开有接口、没有页面 | parcel-shipment |
 | 渠道择优 | 只能看 | 多个渠道并列、需要人工定夺的运单。 | 页面只列出择优决定，没有定夺动作 | parcel-shipment |
 | 路线规划 | 可用 | 每件包裹的运输路线怎么定、改过几次。 | 初始路由并列裁决、改路决定 | network-routing |
 | 网点作业 | 部分可用 | 网点收寄、集运与交接的作业记录。 | 能确认送站交接、做身份重核与处置；「称重量方」签看每条实测与作废；协作承接、称重量方的手工录入与作废有接口没页面，集运作业只能离线导入 | node-operations |
@@ -235,7 +235,7 @@
 ### 操作员与作业端接口
 
 其余各面的接口太多，不在这里逐条列；登记处就是完整清单。客户接口之外的 304 个按路径首词的数量（含上表集成客户端那 8 个）。`warehouse` 那 29 个是仓配的，部署没打开仓配开关时不提供业务答复：
-`transport` 52、`commercial` 43、`customs` 40、`pricing` 23、`settlement` 23、`node` 20、`visibility` 9、`network` 8、`shipment` 6、`reference` 5、`route` 5、`operator` 5、`document` 4、`post` 4、`cancellation` 2、`exception` 5、`evidence` 3、`eta` 2、`customer` 4、`control` 2、`claims` 1、`channel` 1、`collection` 1、`governance` 1、`label` 1、`work` 1、`operators` 1、`acceptance` 1、`authorized` 1、`tracking` 1、`warehouse` 29。
+`transport` 52、`commercial` 43、`customs` 40、`pricing` 23、`settlement` 23、`node` 20、`visibility` 9、`network` 8、`shipment` 6、`reference` 5、`route` 5、`operator` 5、`document` 4、`post` 4、`cancellation` 2、`exception` 5、`evidence` 3、`eta` 2、`customer` 4、`control` 2、`claims` 1、`channel` 1、`collection` 1、`governance` 1、`label` 14、`work` 1、`operators` 1、`acceptance` 1、`authorized` 1、`tracking` 1、`warehouse` 29。
 
 ## 离线登记命令
 

@@ -9,6 +9,7 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	pricingdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/channel/usps"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	psidentity "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/identity"
 	pspricing "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/parcelpricing"
@@ -18,16 +19,16 @@ import (
 	shipmentdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	shipmentports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
-	"go.idp.xyz/idp-parcel/internal/platform/outbound"
 )
 
 // 本文件是面单渠道写链的组合根（票 label-channel/28 裁乙）：择优 → 建立 → 提交渠道 →（07 出向）→ 记录结果 →
 // 票 26 的定案触发，整条链在这一处接线。它照既有 build*Orchestration 家族只接线不加规则：候选收窄归 PC、评价归 PP、
 // 并列归 PS 比较器、七类依据的翻译归 adapters/partycommercial（票 29）。
 //
-// 触发面是 `/label-transactions/*` 六个运营口（endpoints_label_transaction_operations.go；dox/decisions.md「产品形态」）：
-// 没有渠道连接器的租户，操作员照合同手工指名渠道依据建立、在渠道门户下单后标成已提交、照回执录入结果；择优建立
-// 是同一组口里的另一形。特性的 build 装配本组合根，构造失败进程启动即退出。
+// 触发面是 endpoints_label_transaction_operations.go 登的那一组运营口（dox/decisions.md「产品形态」），两条路进同一套编排：
+// 没有渠道连接器的租户，操作员照合同手工指名渠道依据建立、在渠道门户下单后标成已提交、照回执录入结果；渠道账号登了
+// 渠道端点的，「发往渠道」由出向编排调那家适配器、按处置记结果并收面单文件，「收口不确定」「在渠道上作废」同走适配器。
+// 择优建立是建立的另一形。特性的 build 装配本组合根，构造失败进程启动即退出。
 //
 // 渠道约束、计价输入、BUY 价卡，以及翻译器的账号使用授权选法、供应商协议选法，仍是实例半边
 // （`PAR-INT-02` / `PAR-COM-10` / `PAR-SET-03`）：生产装配交显式未配置的实现。接受时解析回指不是那一类，
@@ -55,19 +56,40 @@ type labelChannelSeams struct {
 	Translator shipmentports.ChannelSelectionBasisTranslator
 }
 
-// labelChannelOrchestration 是接线的产物：前置步编排（择优 → 翻译 → 建立）、事务壳里的 06 五步、07 出向端口。
+// labelChannelOrchestration 是接线的产物：前置步编排（择优 → 翻译 → 建立）、事务壳里的 06 五步、07 出向编排。
 //
 // Flow 内部已经套了事务壳（择优一段、建立一段各一个），调用方直接调；Transactions 是同一只 06 编排的事务壳，
 // 供 Flow 之后的四步（提交渠道 / 结果不确定 / 记录结果 / 后续动作）用——它们都要事务，且后两步与判断意图入队同笔。
 type labelChannelOrchestration struct {
 	Flow         *shipmentapp.EstablishSelectedLabelTransactionHandler
 	Transactions transactionalLabelTransactions
-	Gateway      shipmentports.LabelChannelGateway
 	// Documents 是面单文件本体的存放口；下载口读它的读半边，上传口经 Operator 走带存放的追加。
 	Documents shipmentports.LabelDocumentStore
-	// Operator 是运营六口背后的组合（dox/decisions.md「产品形态」）：手工两步（建立、录结果）各带留痕同笔，择优建立走 Flow，
-	// 其余三步走 Transactions。
+	// Operator 是手工那条路的运营口背后的组合（dox/decisions.md「产品形态」）：手工两步（建立、录结果）各带留痕同笔，
+	// 择优建立走 Flow，其余三步走 Transactions。
 	Operator shipmenthttp.LabelTransactionOperator
+	// Channel 是连接器那条路的运营口背后的组合：发往渠道、收口不确定、在渠道上作废、登记渠道端点。前三只调的适配器按
+	// 交易的渠道账号登记的渠道端点选；没登端点的账号一律答未配置、不发起任何调用（ADR-0090 决定五）。
+	Channel shipmenthttp.LabelChannelOperator
+	// Endpoints 是渠道端点登记册；查看口读它。
+	Endpoints shipmentports.LabelChannelEndpointRegistry
+}
+
+// labelChannelGateways 是随产品发布的渠道适配器表：渠道端点上的 kind 对到哪只适配器。登了一个表里没有的 kind 不是错，
+// 那个账号答未配置。
+type labelChannelGateways map[string]shipmentports.LabelChannelGateway
+
+var _ shipmentapp.LabelChannelGatewayResolver = labelChannelGateways{}
+
+func (gateways labelChannelGateways) GatewayFor(kind shipmentdomain.LabelChannelKind) (shipmentports.LabelChannelGateway, bool) {
+	gateway, found := gateways[kind.String()]
+	return gateway, found
+}
+
+// productLabelChannelGateways 列出随产品发布的适配器。适配器自己不带地址与凭据：两样逐次取自渠道端点，凭据值取自
+// 运行环境里端点指名的那个变量。
+func productLabelChannelGateways() labelChannelGateways {
+	return labelChannelGateways{usps.Kind: usps.New(nil, nil, nil)}
 }
 
 // buildLabelChannelOrchestration 是生产装配：实例半边缝全部显式未配置，装配、成本、翻译都是真适配器，
@@ -230,19 +252,96 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: attach label document handler: %w", err)
 	}
+	operator := labelTransactionOperator{
+		flow:       flow,
+		steps:      steps,
+		manual:     transactionalManualLabelTransactions{transactor: transactor, inner: manual},
+		attach:     attach,
+		transactor: transactor,
+	}
+
+	// 07 出向编排：渠道端点登记册答「这个账号配了没有」，委托仓储答「这笔交易的面单内容齐不齐」（与地址要素读口同一只
+	// 适配器），适配器表答「那家在不在产品里」。它要的 06 各步与收件一步都是已套壳的：先把`已提交渠道`单独提交，再调渠道。
+	endpoints, err := pspostgres.NewLabelChannelEndpoints(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label channel endpoints: %w", err)
+	}
+	dispatch, err := shipmentapp.NewDispatchLabelToChannelHandler(shipmentapp.DispatchLabelToChannelDeps{
+		Transactions: transactions,
+		Endpoints:    endpoints,
+		Content:      requests,
+		Gateways:     productLabelChannelGateways(),
+		Steps:        steps,
+		Documents:    operator,
+		Clock:        clock,
+	})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label channel dispatch handler: %w", err)
+	}
+	settle, err := shipmentapp.NewSettleLabelSubmissionHandler(dispatch)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label submission settlement handler: %w", err)
+	}
+	void, err := shipmentapp.NewVoidLabelAtChannelHandler(dispatch, steps)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label void handler: %w", err)
+	}
 	return labelChannelOrchestration{
 		Flow:         flow,
 		Transactions: steps,
-		Gateway:      unconfiguredLabelChannelGateway{},
 		Documents:    documents,
-		Operator: labelTransactionOperator{
-			flow:       flow,
-			steps:      steps,
-			manual:     transactionalManualLabelTransactions{transactor: transactor, inner: manual},
-			attach:     attach,
+		Operator:     operator,
+		Channel: labelChannelOperator{
+			dispatch:   dispatch,
+			settle:     settle,
+			void:       void,
+			endpoints:  endpoints,
 			transactor: transactor,
+			clock:      clock,
 		},
+		Endpoints: endpoints,
 	}, nil
+}
+
+// labelChannelOperator 把连接器那条路的三只编排与渠道端点登记合成运营口看到的一只，实现 shipmenthttp.LabelChannelOperator。
+// 三只编排自己不持事务（各步的壳已在它们的依赖上）；登记端点在这里套一笔。
+type labelChannelOperator struct {
+	dispatch   *shipmentapp.DispatchLabelToChannelHandler
+	settle     *shipmentapp.SettleLabelSubmissionHandler
+	void       *shipmentapp.VoidLabelAtChannelHandler
+	endpoints  shipmentports.LabelChannelEndpointRegistry
+	transactor bentoapp.Transactor
+	clock      shipmentports.Clock
+}
+
+var _ shipmenthttp.LabelChannelOperator = labelChannelOperator{}
+
+func (operator labelChannelOperator) Dispatch(ctx context.Context, command shipmentapp.DispatchLabelToChannelCommand) (shipmentapp.LabelDispatchResult, error) {
+	return operator.dispatch.Dispatch(ctx, command)
+}
+
+func (operator labelChannelOperator) Settle(ctx context.Context, command shipmentapp.SettleLabelSubmissionCommand) (shipmentapp.LabelSettlementResult, error) {
+	return operator.settle.Settle(ctx, command)
+}
+
+func (operator labelChannelOperator) Void(ctx context.Context, command shipmentapp.VoidLabelAtChannelCommand) (shipmentapp.LabelVoidResult, error) {
+	return operator.void.Void(ctx, command)
+}
+
+func (operator labelChannelOperator) RegisterEndpoint(ctx context.Context, command shipmenthttp.LabelChannelEndpointRegistrationCommand) (shipmentports.LabelChannelEndpointRecord, error) {
+	record := shipmentports.LabelChannelEndpointRecord{Endpoint: command.Endpoint, RegisteredAt: operator.clock.Now(), RegisteredBy: command.RegisteredBy}
+	err := operator.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		revision, registerErr := operator.endpoints.Register(txCtx, record.Endpoint, record.RegisteredAt, record.RegisteredBy)
+		if registerErr != nil {
+			return registerErr
+		}
+		record.Revision = revision
+		return nil
+	})
+	if err != nil {
+		return shipmentports.LabelChannelEndpointRecord{}, err
+	}
+	return record, nil
 }
 
 // labelTransactionOperator 把三只编排合成运营六口看到的一只，实现 shipmenthttp.LabelTransactionOperator。它不加规则：
@@ -442,35 +541,6 @@ func (steps transactionalLabelTransactions) within(
 		return shipmentapp.LabelTransactionResult{}, err
 	}
 	return result, nil
-}
-
-// unconfiguredLabelChannelGateway 是 07 出向端口的未配置壳：真渠道适配器一家都没有（ports.LabelChannelGateway
-// 头注「本口今天没有生产实现，这是设计而不是欠账」），生产装配交入它——三个操作一律答 outbound.Unconfigured()，
-// **不发起任何调用**（ADR-0090 决定五：未配置即不得发起）。它不读请求里的 Configuration：真适配器才按
-// outbound.AdmitCall 判，这里连地址都没有。合成替身归票 08、只在测试包，红线不许进生产装配；本壳与替身
-// 不同——它不模拟任何答复，只说「没配」。
-type unconfiguredLabelChannelGateway struct{}
-
-var _ shipmentports.LabelChannelGateway = unconfiguredLabelChannelGateway{}
-
-func (unconfiguredLabelChannelGateway) SubmitLabelRequest(
-	context.Context, shipmentports.LabelChannelRequest,
-) (shipmentports.LabelSubmissionOutcome, error) {
-	return shipmentports.LabelSubmissionOutcome{Outcome: outbound.Unconfigured()}, nil
-}
-
-func (unconfiguredLabelChannelGateway) FetchLabelDocuments(
-	context.Context, shipmentports.LabelChannelRequest,
-) (shipmentports.LabelDocumentFetchOutcome, error) {
-	return shipmentports.LabelDocumentFetchOutcome{Outcome: outbound.Unconfigured()}, nil
-}
-
-func (unconfiguredLabelChannelGateway) QuerySubmission(
-	context.Context, shipmentports.LabelChannelRequest,
-) (shipmentports.LabelSubmissionQueryOutcome, error) {
-	// 「这家渠道提不提供查询口」是渠道的事实；渠道都没配，这一问没有对象。Support 留零值不作任何主张——答「提供」
-	// 是编一个事实，答「该源无查询口」会把这一笔交人对账；读的人先看 Outcome 的未配置格：调用没有发生过。
-	return shipmentports.LabelSubmissionQueryOutcome{Outcome: outbound.Unconfigured()}, nil
 }
 
 // 渠道约束、计价输入、BUY 价卡的显式未配置实现。它们不读请求、不构造任何东西、不作任何业务判断。约束口交零值

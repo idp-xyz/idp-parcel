@@ -16,15 +16,32 @@ func SenderPlaceDataGroup() SourceDataGroupReference {
 	return SourceDataGroupReference{requiredValue{value: senderPlaceDataGroupWord}}
 }
 
-// AddressElementName 是地址要素的封闭名集。首批两个：邮编与国家 / 地区码——分区表（PP）与服务区域（NR）要的就是
-// 这两格；再长一格要先回 CONTEXT 词条改封闭集。
+// AddressElementName 是地址要素的封闭名集。头两个是邮编与国家 / 地区码——分区表（PP）与服务区域（NR）要的就是这两格；
+// 其余八格是向渠道买面单要的（dox/contexts/parcel-shipment.md「地址要素」）：姓名、公司、街道两行、城市、州 / 省、电话、
+// 邮箱。再长一格仍要先回 CONTEXT 词条改封闭集。
 type AddressElementName uint8
 
 const (
 	AddressElementNameInvalid AddressElementName = iota
 	PostalCodeElement
 	CountryCodeElement
+	NameElement
+	CompanyElement
+	Street1Element
+	Street2Element
+	CityElement
+	RegionElement
+	PhoneElement
+	EmailElement
 )
+
+// AddressElementNames 按稳定次序列出全部要素；读值、落库与线格式都从这里取，不各自列一遍。
+func AddressElementNames() []AddressElementName {
+	return []AddressElementName{
+		PostalCodeElement, CountryCodeElement, NameElement, CompanyElement, Street1Element, Street2Element,
+		CityElement, RegionElement, PhoneElement, EmailElement,
+	}
+}
 
 func (name AddressElementName) String() string {
 	switch name {
@@ -32,13 +49,29 @@ func (name AddressElementName) String() string {
 		return "POSTAL_CODE"
 	case CountryCodeElement:
 		return "COUNTRY_CODE"
+	case NameElement:
+		return "NAME"
+	case CompanyElement:
+		return "COMPANY"
+	case Street1Element:
+		return "STREET_1"
+	case Street2Element:
+		return "STREET_2"
+	case CityElement:
+		return "CITY"
+	case RegionElement:
+		return "REGION"
+	case PhoneElement:
+		return "PHONE"
+	case EmailElement:
+		return "EMAIL"
 	default:
 		return ""
 	}
 }
 
 func (name AddressElementName) valid() bool {
-	return name == PostalCodeElement || name == CountryCodeElement
+	return name.String() != ""
 }
 
 // addressElementEntrySeparator 沿用既有 name/value 条目的点号命名法（隔离形态词表 `sender.address` 一类）。
@@ -57,45 +90,57 @@ func AddressElementEntryName(group SourceDataGroupReference, element AddressElem
 // 含显式清空，而显式清空按 CanonicalContentEntry 的定义就是一条值为空串的条目——值层面只认这一种缺席，空白串不是
 // 空串，原样在场；同名多条互相矛盾那一路的缺席由 AddressElementsOf 自己的头注讲。
 type AddressElements struct {
-	postalCode          string
-	postalCodeDeclared  bool
-	countryCode         string
-	countryCodeDeclared bool
+	// 按要素名（减一）下标存值与在场标志。用定长数组而不是 map：本类型要能用 == 比（提交命令的重放比对、各处测试都靠它），
+	// 零值即「一格都没报」。
+	values   [addressElementCount]string
+	declared [addressElementCount]bool
+}
+
+const addressElementCount = int(EmailElement)
+
+func (element AddressElementName) index() (int, bool) {
+	if !element.valid() {
+		return 0, false
+	}
+	return int(element) - 1, true
+}
+
+// Value 交回某个要素的取值；第二个返回值为假即该范围上没报（含显式清空），不是「读不到」。
+func (elements AddressElements) Value(element AddressElementName) (string, bool) {
+	index, ok := element.index()
+	if !ok || !elements.declared[index] {
+		return "", false
+	}
+	return elements.values[index], true
 }
 
 // PostalCode 的第二个返回值为假即该范围上没报邮编（含显式清空），不是「读不到」。
 func (elements AddressElements) PostalCode() (string, bool) {
-	return elements.postalCode, elements.postalCodeDeclared
+	return elements.Value(PostalCodeElement)
 }
 
 // CountryCode 的第二个返回值为假即该范围上没报国家 / 地区码。
 func (elements AddressElements) CountryCode() (string, bool) {
-	return elements.countryCode, elements.countryCodeDeclared
+	return elements.Value(CountryCodeElement)
 }
 
-// Empty 报告两个要素都缺席——「要素缺席答缺」那一格的整体判据，读口据此不必逐格问。
+// Empty 报告全部要素都缺席——「要素缺席答缺」那一格的整体判据，读口据此不必逐格问。
 func (elements AddressElements) Empty() bool {
-	return !elements.postalCodeDeclared && !elements.countryCodeDeclared
+	return elements.declared == [addressElementCount]bool{}
 }
 
-// with 记下某个要素的取值；集外的名字不落任何一格。
+// with 记下某个要素的取值；集外的名字不落任何一格。值接收者：改的是副本，调用方拿返回值。
 func (elements AddressElements) with(element AddressElementName, value string) AddressElements {
-	switch element {
-	case PostalCodeElement:
-		elements.postalCode, elements.postalCodeDeclared = value, true
-	case CountryCodeElement:
-		elements.countryCode, elements.countryCodeDeclared = value, true
+	if index, ok := element.index(); ok {
+		elements.values[index], elements.declared[index] = value, true
 	}
 	return elements
 }
 
 // without 抹掉某个要素——同名多条互相矛盾时两条都不认走这里。
 func (elements AddressElements) without(element AddressElementName) AddressElements {
-	switch element {
-	case PostalCodeElement:
-		elements.postalCode, elements.postalCodeDeclared = "", false
-	case CountryCodeElement:
-		elements.countryCode, elements.countryCodeDeclared = "", false
+	if index, ok := element.index(); ok {
+		elements.values[index], elements.declared[index] = "", false
 	}
 	return elements
 }

@@ -2,9 +2,10 @@ import type { RegistrationResponseBody, RegistrationTarget } from '../../compone
 import { postMasterData, type ApiResult } from '../catalogue-api';
 
 /**
- * 面单交易的经办入口（dox/decisions.md「产品形态」）：没有接渠道连接器的租户，操作员照合同手工指名渠道依据建立交易、
- * 在渠道门户上下单后标成已提交、再照渠道的回执或邮件录入结果。先用登记面板接上——照提示填一份 JSON——不是引导式表单。
- * 六口一组，选口即换草稿；按映射择优建立也在这一组里，租户没登记渠道约束与价卡之前它会如实答停下。
+ * 面单交易的经办入口（dox/decisions.md「产品形态」），两条路进同一套交易：没有接渠道连接器的租户，操作员照合同手工指名
+ * 渠道依据建立交易、在渠道门户上下单后标成已提交、再照渠道的回执或邮件录入结果；渠道账号登了渠道端点的，建立之后
+ * 「发往渠道」由系统去买面单并记下结果，「查渠道结果」「在渠道上作废」同走连接器。先用登记面板接上——照提示填一份
+ * JSON——不是引导式表单。选口即换草稿；按映射择优建立也在这一组里，租户没登记渠道约束与价卡之前它会如实答停下。
  */
 
 export const labelTransactionEntryEndpoints = {
@@ -14,6 +15,10 @@ export const labelTransactionEntryEndpoints = {
   uncertainty: '/label-transactions/result-uncertainties',
   channelResult: '/label-transactions/channel-results',
   followUp: '/label-transactions/follow-up-actions',
+  channelDispatch: '/label-transactions/channel-dispatches',
+  channelSettlement: '/label-transactions/channel-settlements',
+  channelVoid: '/label-transactions/channel-voids',
+  channelEndpoint: '/label-channel-endpoint-registrations',
 } as const;
 
 const transactionHint = 'transaction 是这笔面单交易的标识，在「面单交易」签的交易列里。';
@@ -34,6 +39,41 @@ export const selectedLabelTransactionOutcomeLabels: Record<string, string> = {
   ESTABLISHED: '择优落定并建立了交易',
   SELECTION_TIED: '候选并列，择优已记下待人裁，没有建立交易',
   NO_QUALIFIED_CANDIDATE: '没有合格的候选，择优已记下；请补价卡或放宽约束',
+};
+
+/** 发往渠道口的答案代数（应用层 LabelDispatchOutcome 原名）。 */
+export const labelDispatchOutcomeLabels: Record<string, string> = {
+  RESULT_RECORDED: '渠道答了，结果已记在交易上；买到的面单在「面单交易」签的面单文件一列（被渠道拒绝的也在这一格，交易结果是失败）',
+  RESULT_UNCERTAIN: '渠道没答清楚，交易已标成结果不确定；不要重发，用「查渠道结果」问，或照渠道门户录入结果。答复的 evidence 里若列了面单号，那几张已经买到',
+  CHANNEL_NOT_CONFIGURED:
+    '渠道连接器还没配好，什么也没发出去：这笔交易的渠道账号没登记渠道端点（或登的那家连接器产品里没有）；答复的 missing 若列了项，是端点上缺的固定取值（setting）或服务器上还没配值的凭据变量（credential variable）。补齐后再发，或改走手工标成已提交',
+  CONTENT_INCOMPLETE: '运单资料缺面单要的内容（答复的 missing 列出缺哪几格），什么也没发出去；请客户补报或更正之后再发',
+  STEP_REFUSED: '这笔交易此刻不在能发往渠道的状态上（只有刚建立、还没提交的交易能发），或交易不存在',
+};
+
+/** 查渠道结果口的答案代数（应用层 LabelSettlementOutcome 原名）。 */
+export const labelSettlementOutcomeLabels: Record<string, string> = {
+  RESULT_RECORDED: '查到了渠道对原提交的答复，结果已记在交易上',
+  STILL_UNCERTAIN: '渠道仍说不清原提交受理了没有，稍后再查',
+  QUERY_NOT_OFFERED_BY_CHANNEL: '这家渠道没有查询口；请到渠道门户核对后，用「录入渠道结果」照回执录入',
+  CHANNEL_NOT_CONFIGURED: '这笔交易的渠道账号没有登记渠道端点，没有去查',
+  STEP_REFUSED: '这笔交易不在结果不确定的状态上，不需要查',
+};
+
+/** 在渠道上作废口的答案代数（应用层 LabelVoidOutcome 原名）。 */
+export const labelVoidOutcomeLabels: Record<string, string> = {
+  VOID_RECORDED: '渠道已作废这张面单，交易上记下了渠道作废',
+  VOID_REFUSED: '渠道没有作废这张面单（原因在答复的 evidence 里），交易上什么也没记',
+  VOID_UNCERTAIN: '渠道没答清楚作废了没有，交易上什么也没记；请到渠道门户核对，作废了再用「后续动作」记下',
+  VOID_NOT_OFFERED_BY_CHANNEL: '这家渠道的连接器没有作废口；请在渠道门户作废，再用「后续动作」记下',
+  CHANNEL_NOT_CONFIGURED: '这笔交易的渠道账号没有登记渠道端点，没有去作废',
+  NO_ACCEPTED_LABEL: '这件包裹在这笔交易上没有买到面单，无可作废',
+  VOID_ALREADY_RECORDED: '这件包裹在这笔交易上已经记过渠道作废，没有再调渠道',
+  STEP_REFUSED: '交易不存在，或渠道已作废但交易上没记下（请重读交易后用「后续动作」补记）',
+};
+
+export const labelChannelEndpointOutcomeLabels: Record<string, string> = {
+  REGISTERED: '渠道端点已登记（每次登记是一条新修订，此后按最新一条发）',
 };
 
 export const labelTransactionEntryTargets: RegistrationTarget[] = [
@@ -102,15 +142,64 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
     submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.followUp, snapshot),
     outcomeLabels: labelTransactionOutcomeLabels,
   },
+  {
+    id: 'channel-dispatch',
+    label: '发往渠道（连接器）',
+    title: '由系统向渠道买面单并记下结果',
+    endpoint: `POST ${labelTransactionEntryEndpoints.channelDispatch}`,
+    snapshotHint:
+      `请填 transaction。${transactionHint}只对刚建立、还没提交的交易有效，并且它的渠道账号要先登记过渠道端点。` +
+      '面单上的寄收件地址与重量尺寸取自运单资料（下单时报的姓名、街道、城市、州 / 省、邮编、国家与逐件重量），缺了会答缺哪几格。' +
+      '同一笔交易只发一次：渠道没答清楚时不要再发，否则可能买到两张面单。需要持有「经办面单交易」的授予。',
+    submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.channelDispatch, snapshot),
+    outcomeLabels: labelDispatchOutcomeLabels,
+  },
+  {
+    id: 'channel-settlement',
+    label: '查渠道结果（连接器）',
+    title: '向渠道查一笔结果不确定的交易落在哪',
+    endpoint: `POST ${labelTransactionEntryEndpoints.channelSettlement}`,
+    snapshotHint: `请填 transaction。${transactionHint}只对结果不确定的交易有效；渠道没有查询口时会如实说，请改用「录入渠道结果」。需要持有「经办面单交易」的授予。`,
+    submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.channelSettlement, snapshot),
+    outcomeLabels: labelSettlementOutcomeLabels,
+  },
+  {
+    id: 'channel-void',
+    label: '在渠道上作废（连接器）',
+    title: '向渠道作废一张已买的面单',
+    endpoint: `POST ${labelTransactionEntryEndpoints.channelVoid}`,
+    snapshotHint:
+      `请填 transaction、parcel（要作废面单的那件包裹号，一次一件）、reason（原因引用）。${transactionHint}` +
+      '渠道受理之后交易上自动记一条渠道作废；渠道没受理就什么也不记。需要持有「经办面单交易」的授予。',
+    submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.channelVoid, snapshot),
+    outcomeLabels: labelVoidOutcomeLabels,
+  },
+  {
+    id: 'channel-endpoint',
+    label: '登记渠道端点',
+    title: '登记一个渠道账号走哪家连接器',
+    endpoint: `POST ${labelTransactionEntryEndpoints.channelEndpoint}`,
+    snapshotHint:
+      '请填 channelAccount（渠道账号，与建立交易时 basis 里填的同一个）、kind（连接器，目前只有 USPS）、endpoint（渠道接口地址，只收 https）、' +
+      'credentialVar（凭据在服务器环境里的变量名，必须以 IDP_PARCEL_LABEL_ 开头；这里只填名字，凭据的值由部署方配在服务器上，USPS 的值是 clientId:clientSecret）、' +
+      'timeoutMs（一次调用最多等多少毫秒，必填）、settings（这家渠道要的固定取值。USPS 必填 mailClass 邮寄类别、rateIndicator、processingCategory、CRID、MID、' +
+      'accountType（EPS 或 PERMIT）、accountNumber；可填 imageType、labelType、manifestMID、senderZIPCode、destinationEntryFacilityType）。' +
+      '再登一次即新修订，此后按最新一条发。需要持有「登记渠道端点」的授予。',
+    submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.channelEndpoint, snapshot),
+    outcomeLabels: labelChannelEndpointOutcomeLabels,
+  },
 ];
 
 /** 这一组口自己的错误说明：页面上别的口的说明讲的是别的字段。 */
 export function labelTransactionEntryProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') {
-    return '内容格式不对：请核对是否多填了字段、basis 七格是否填齐、outcome / kind / priorLink 是否用了提示里的词、original 是否填了（录结果必填）、时间是否 RFC 3339 且不晚于现在（北京时间请写 +08:00，不要写 Z）。';
+    return '内容格式不对：请核对是否多填了字段、basis 七格是否填齐、outcome / kind / priorLink 是否用了提示里的词、original 是否填了（录结果必填）、时间是否 RFC 3339 且不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否以 IDP_PARCEL_LABEL_ 开头、timeoutMs 是否填了。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') {
-    return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果），或填的包裹不在本公司已接受的委托里。';
+    return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果 / 登记渠道端点），或填的包裹不在本公司已接受的委托里。';
+  }
+  if (code === 'LABEL_CHANNEL_CALL_FAILED') {
+    return '向渠道的这次调用没有进行到拿回答复。发往渠道时交易已经停在「已提交渠道」：不要再发，到渠道门户核对之后标成结果不确定或照回执录入结果。';
   }
   if (code === 'CHANNEL_SELECTION_STOPPED') {
     return '择优停下了：渠道约束、计价输入或价卡还没登记，或依赖暂不可用。可以改走「建立（手工指名渠道）」。';

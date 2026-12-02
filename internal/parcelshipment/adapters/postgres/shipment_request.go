@@ -395,9 +395,46 @@ type elementsDocument struct {
 
 // addressElementsDocument 是一个资料范围上的地址要素取值，键取要素名的驼峰；值原样落（不去空白），缺席的要素不写键——
 // 与 domain.AddressElementsOf 的读法对得上：在场的要素值恒非空串，读回时按要素名重新读一遍即得同一份在场标志。
+// 头两格保留原键名（早于其余八格的快照只有它们），其余按同一套驼峰。
 type addressElementsDocument struct {
 	PostalCode  string `json:"postalCode,omitempty"`
 	CountryCode string `json:"countryCode,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Company     string `json:"company,omitempty"`
+	Street1     string `json:"street1,omitempty"`
+	Street2     string `json:"street2,omitempty"`
+	City        string `json:"city,omitempty"`
+	Region      string `json:"region,omitempty"`
+	Phone       string `json:"phone,omitempty"`
+	Email       string `json:"email,omitempty"`
+}
+
+// fieldFor 交回某要素在文档上的那一格的指针；两头（摊开与读回）共用这一张对照，要素集扩一格只改这里。
+func (document *addressElementsDocument) fieldFor(element domain.AddressElementName) *string {
+	switch element {
+	case domain.PostalCodeElement:
+		return &document.PostalCode
+	case domain.CountryCodeElement:
+		return &document.CountryCode
+	case domain.NameElement:
+		return &document.Name
+	case domain.CompanyElement:
+		return &document.Company
+	case domain.Street1Element:
+		return &document.Street1
+	case domain.Street2Element:
+		return &document.Street2
+	case domain.CityElement:
+		return &document.City
+	case domain.RegionElement:
+		return &document.Region
+	case domain.PhoneElement:
+		return &document.Phone
+	case domain.EmailElement:
+		return &document.Email
+	default:
+		return nil
+	}
 }
 
 type sourceDocument struct {
@@ -578,11 +615,12 @@ func addressElementsDocumentOf(elements domain.AddressElements) *addressElements
 		return nil
 	}
 	document := &addressElementsDocument{}
-	if postal, declared := elements.PostalCode(); declared {
-		document.PostalCode = postal
-	}
-	if country, declared := elements.CountryCode(); declared {
-		document.CountryCode = country
+	for _, element := range domain.AddressElementNames() {
+		if value, declared := elements.Value(element); declared {
+			if field := document.fieldFor(element); field != nil {
+				*field = value
+			}
+		}
 	}
 	return document
 }
@@ -593,15 +631,13 @@ func (document *addressElementsDocument) addressElements(group domain.SourceData
 	if document == nil {
 		return domain.AddressElements{}, nil
 	}
-	entries := make([]domain.CanonicalContentEntry, 0, 2)
-	for element, value := range map[domain.AddressElementName]string{
-		domain.PostalCodeElement:  document.PostalCode,
-		domain.CountryCodeElement: document.CountryCode,
-	} {
-		if value == "" {
+	entries := make([]domain.CanonicalContentEntry, 0, len(domain.AddressElementNames()))
+	for _, element := range domain.AddressElementNames() {
+		field := document.fieldFor(element)
+		if field == nil || *field == "" {
 			continue
 		}
-		entry, err := domain.NewCanonicalContentEntry(domain.AddressElementEntryName(group, element), value)
+		entry, err := domain.NewCanonicalContentEntry(domain.AddressElementEntryName(group, element), *field)
 		if err != nil {
 			return domain.AddressElements{}, err
 		}

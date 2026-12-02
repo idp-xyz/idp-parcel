@@ -129,12 +129,31 @@ type submissionDraft struct {
 	// SenderPostalCode / SenderCountryCode 与收件那一对是寄 / 收两范围的地址要素（PS CONTEXT「地址要素」；pp-seams/05）：
 	// 译成按封闭要素名命名的范围条目，随同一次规范化既进摘要又挑成要素子段进命令。四格都可缺席——缺席即那一格没报。
 	// 它们是本仓自己那张页面的草案字段，不是任何租户的渠道字段名。
-	SenderPostalCode        string                `json:"senderPostalCode"`
-	SenderCountryCode       string                `json:"senderCountryCode"`
-	RecipientRelation       string                `json:"recipientRelation"`
-	RecipientAddress        string                `json:"recipientAddress"`
-	RecipientPostalCode     string                `json:"recipientPostalCode"`
-	RecipientCountryCode    string                `json:"recipientCountryCode"`
+	SenderPostalCode     string `json:"senderPostalCode"`
+	SenderCountryCode    string `json:"senderCountryCode"`
+	RecipientRelation    string `json:"recipientRelation"`
+	RecipientAddress     string `json:"recipientAddress"`
+	RecipientPostalCode  string `json:"recipientPostalCode"`
+	RecipientCountryCode string `json:"recipientCountryCode"`
+	// 寄 / 收两方的结构化地址要素（dox/contexts/parcel-shipment.md「地址要素」）：向渠道买面单要的那几格。与上面的单行地址
+	// 并存——单行地址只进摘要给人看，这几格进要素子段给面单请求用。都可缺席。
+	SenderName       string `json:"senderName"`
+	SenderCompany    string `json:"senderCompany"`
+	SenderStreet1    string `json:"senderStreet1"`
+	SenderStreet2    string `json:"senderStreet2"`
+	SenderCity       string `json:"senderCity"`
+	SenderRegion     string `json:"senderRegion"`
+	SenderPhone      string `json:"senderPhone"`
+	SenderEmail      string `json:"senderEmail"`
+	RecipientName    string `json:"recipientName"`
+	RecipientCompany string `json:"recipientCompany"`
+	RecipientStreet1 string `json:"recipientStreet1"`
+	RecipientStreet2 string `json:"recipientStreet2"`
+	RecipientCity    string `json:"recipientCity"`
+	RecipientRegion  string `json:"recipientRegion"`
+	RecipientPhone   string `json:"recipientPhone"`
+	RecipientEmail   string `json:"recipientEmail"`
+
 	DestinationServiceScope string                `json:"destinationServiceScope"`
 	Parcels                 []declaredParcelDraft `json:"parcels"`
 	// Goods 是委托级的货物明细（ADR-0373），PlatformShipment 是平台货件段（ADR-0374），都可缺席。
@@ -484,17 +503,32 @@ func (intake *CustomerSubmissionIntake) mintInternalIdentities(
 // 那是 AddressElementsOf 唯一认的名字，本形状用别的名字它们就只进摘要、进不了要素子段。
 func scopeEntries(draft submissionDraft) []domain.CanonicalContentEntry {
 	sender, delivery := domain.SenderPlaceDataGroup(), domain.DeliveryPlaceDataGroup()
-	return canonicalEntries(map[string]string{
+	values := map[string]string{
 		"sender.relation":          draft.SenderRelation,
 		"sender.address":           draft.SenderAddress,
 		"recipient.relation":       draft.RecipientRelation,
 		"recipient.address":        draft.RecipientAddress,
 		"destination.serviceScope": draft.DestinationServiceScope,
-		domain.AddressElementEntryName(sender, domain.PostalCodeElement):    draft.SenderPostalCode,
-		domain.AddressElementEntryName(sender, domain.CountryCodeElement):   draft.SenderCountryCode,
-		domain.AddressElementEntryName(delivery, domain.PostalCodeElement):  draft.RecipientPostalCode,
-		domain.AddressElementEntryName(delivery, domain.CountryCodeElement): draft.RecipientCountryCode,
-	})
+	}
+	for element, value := range map[domain.AddressElementName]string{
+		domain.PostalCodeElement: draft.SenderPostalCode, domain.CountryCodeElement: draft.SenderCountryCode,
+		domain.NameElement: draft.SenderName, domain.CompanyElement: draft.SenderCompany,
+		domain.Street1Element: draft.SenderStreet1, domain.Street2Element: draft.SenderStreet2,
+		domain.CityElement: draft.SenderCity, domain.RegionElement: draft.SenderRegion,
+		domain.PhoneElement: draft.SenderPhone, domain.EmailElement: draft.SenderEmail,
+	} {
+		values[domain.AddressElementEntryName(sender, element)] = value
+	}
+	for element, value := range map[domain.AddressElementName]string{
+		domain.PostalCodeElement: draft.RecipientPostalCode, domain.CountryCodeElement: draft.RecipientCountryCode,
+		domain.NameElement: draft.RecipientName, domain.CompanyElement: draft.RecipientCompany,
+		domain.Street1Element: draft.RecipientStreet1, domain.Street2Element: draft.RecipientStreet2,
+		domain.CityElement: draft.RecipientCity, domain.RegionElement: draft.RecipientRegion,
+		domain.PhoneElement: draft.RecipientPhone, domain.EmailElement: draft.RecipientEmail,
+	} {
+		values[domain.AddressElementEntryName(delivery, element)] = value
+	}
+	return canonicalEntries(values)
 }
 
 func serviceEntries(draft submissionDraft) []domain.CanonicalContentEntry {

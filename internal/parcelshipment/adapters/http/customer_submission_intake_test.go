@@ -596,6 +596,38 @@ func TestCustomerSubmissionIntakeRefusesACustomerParcelReferenceTheRegisterCanno
 	}
 }
 
+// Covers: dox/contexts/parcel-shipment.md「地址要素」——向渠道买面单要的八格（姓名、公司、街道两行、城市、州 / 省、电话、
+// 邮箱）与邮编、国家 / 地区码走同一条路进要素子段，寄件与收件各归各位；没报的那格如实缺席。
+func TestCustomerSubmissionIntakeCarriesTheStructuredAddressALabelNeeds(t *testing.T) {
+	intake := newCustomerIntake(t, &customerAuthenticatorDouble{}, &permittingOwnershipDouble{revision: "SYN-REV-1"})
+	declared := strings.Replace(customerDraft, `"recipientAddress"`,
+		`"recipientName": "Ada Lovelace", "recipientCompany": "SYN Analytical", "recipientStreet1": "2 Analytical Ave", "recipientStreet2": "Apt 3", `+
+			`"recipientCity": "Austin", "recipientRegion": "TX", "recipientPhone": "5125550100", "recipientEmail": "ada@syn.example", `+
+			`"senderName": "SYN Hub", "senderStreet1": "1 Hub Rd", "senderCity": "Carson", "senderRegion": "CA", "recipientAddress"`, 1)
+	command, err := intake.IntakeSubmission(context.Background(), draftRequest(declared))
+	if err != nil {
+		t.Fatalf("接入带结构化地址的草案：%v", err)
+	}
+	for group, want := range map[domain.SourceDataGroupReference]map[domain.AddressElementName]string{
+		domain.DeliveryPlaceDataGroup(): {
+			domain.NameElement: "Ada Lovelace", domain.CompanyElement: "SYN Analytical", domain.Street1Element: "2 Analytical Ave",
+			domain.Street2Element: "Apt 3", domain.CityElement: "Austin", domain.RegionElement: "TX", domain.PhoneElement: "5125550100",
+			domain.EmailElement: "ada@syn.example",
+		},
+		domain.SenderPlaceDataGroup(): {
+			domain.NameElement: "SYN Hub", domain.Street1Element: "1 Hub Rd", domain.CityElement: "Carson", domain.RegionElement: "CA",
+		},
+	} {
+		elements := command.DeclaredElements.InGroup(group)
+		for _, element := range domain.AddressElementNames() {
+			value, present := elements.Value(element)
+			if expected, declared := want[element]; present != declared || value != expected {
+				t.Fatalf("%s.%s = %q present = %v, want %q / %v", group, element, value, present, expected, declared)
+			}
+		}
+	}
+}
+
 func customerNumbersOf(command application.SubmitShipmentRequestCommand) []string {
 	numbers := make([]string, len(command.CustomerParcelNumbers))
 	for index, declaration := range command.CustomerParcelNumbers {

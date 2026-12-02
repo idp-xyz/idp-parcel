@@ -19,6 +19,7 @@ import (
 	pricingapp "go.idp.xyz/idp-parcel/internal/parcelpricing/application"
 	pricingdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	pricingports "go.idp.xyz/idp-parcel/internal/parcelpricing/ports"
+	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	shipmentapp "go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 	shipmentdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	shipmentports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
@@ -2473,6 +2474,44 @@ func (unwiredLabelTransactionOperations) AttachLabelDocument(
 	shipmentapp.AttachLabelDocumentCommand,
 ) (shipmentapp.LabelTransactionResult, error) {
 	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
+// unwiredLabelChannelOperations 是连接器那条路各写口的占位：装配测试用它证每一行都接到了处理器、且未配置 Intake 拒在编排之前。
+type unwiredLabelChannelOperations struct{}
+
+func (unwiredLabelChannelOperations) Dispatch(
+	context.Context,
+	shipmentapp.DispatchLabelToChannelCommand,
+) (shipmentapp.LabelDispatchResult, error) {
+	return shipmentapp.LabelDispatchResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelChannelOperations) Settle(
+	context.Context,
+	shipmentapp.SettleLabelSubmissionCommand,
+) (shipmentapp.LabelSettlementResult, error) {
+	return shipmentapp.LabelSettlementResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelChannelOperations) Void(
+	context.Context,
+	shipmentapp.VoidLabelAtChannelCommand,
+) (shipmentapp.LabelVoidResult, error) {
+	return shipmentapp.LabelVoidResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelChannelOperations) RegisterEndpoint(
+	context.Context,
+	shipmenthttp.LabelChannelEndpointRegistrationCommand,
+) (shipmentports.LabelChannelEndpointRecord, error) {
+	return shipmentports.LabelChannelEndpointRecord{}, errOrchestrationNotWired
+}
+
+// unwiredLabelChannelEndpoints 是渠道端点查看口的读占位；读不回交回稳定错误而不是空册，理由同 unwiredLabelTransactions。
+type unwiredLabelChannelEndpoints struct{}
+
+func (unwiredLabelChannelEndpoints) ListCurrent(context.Context, shipmentdomain.TenantID) ([]shipmentports.LabelChannelEndpointRecord, error) {
+	return nil, errOrchestrationNotWired
 }
 
 // unwiredLabelDocuments 是面单文件下载口的读占位；读不回交回稳定错误而不是「不在册」，理由同 unwiredLabelTransactions。

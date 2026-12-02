@@ -129,6 +129,47 @@ type LabelChannelRequest struct {
 	TransactionID  domain.LabelTransactionID
 	CoveredParcels []domain.DeclaredParcelID
 	Configuration  outbound.ChannelConfiguration
+	// Settings 是渠道端点上登记的固定取值（domain.LabelChannelEndpoint.Settings）：mailClass 一类渠道要的、委托资料里没有的格。
+	// 键由各家适配器定义；适配器只读自己认识的键。
+	Settings map[string]string
+	// Content 是这一次要买的面单的内容：寄收件、逐件重量尺寸、渠道面单号（查询与作废用）。由编排按渠道端点的字段映射从
+	// 委托资料译出，适配器不再读任何册——它只做线格式翻译。提交时必带；查询与取件时可只带 Parcels 与渠道面单号。
+	Content LabelRequestContent
+}
+
+// LabelPartyContent 是面单上一方（寄件或收件）的内容。空串即委托资料里没映到或没报——哪些必填由渠道定，适配器判。
+type LabelPartyContent struct {
+	Name       string
+	Company    string
+	Street1    string
+	Street2    string
+	City       string
+	Region     string
+	PostalCode string
+	Country    string
+	Phone      string
+	Email      string
+}
+
+// LabelParcelContent 是一件包裹在面单请求上的内容：重量与尺寸取客户申报的字面值与单位（不换算，换算归适配器按渠道要求做）；
+// ChannelIdentifier 是渠道已给的面单号（查询下落、作废、取件时带）。
+type LabelParcelContent struct {
+	Parcel            domain.DeclaredParcelID
+	WeightValue       string
+	WeightUnit        string
+	Length            string
+	Width             string
+	Height            string
+	DimensionUnit     string
+	CustomerReference string
+	ChannelIdentifier string
+}
+
+// LabelRequestContent 是一次面单请求的内容：两方加逐件。
+type LabelRequestContent struct {
+	Shipper   LabelPartyContent
+	Recipient LabelPartyContent
+	Parcels   []LabelParcelContent
 }
 
 // LabelSubmissionOutcome 是提交给渠道那一次的结果。
@@ -179,11 +220,26 @@ type LabelSubmissionQueryOutcome struct {
 // 把超时或连接失败交回 error，就等于把「对端受理了没有」这一问漏掉了，而那正是整条出向链
 // 上唯一难逆转的一问。
 //
-// **本口今天没有生产实现，这是设计而不是欠账。** 各家渠道的适配器按渠道适配缝备忘「一类
-// 数据一张票」逐家另立，合成替身归票 `08`。先立端口是因为形状一旦发布，此后每一家适配器
-// 都按它写；等第一家能接入时再定，改的就是既有契约而不是空白。
+// 各家渠道的适配器逐家另立在 `adapters/channel/<渠道>` 下，每家认一个渠道端点上的 kind；合成替身只在测试包。
+// 哪一笔交易走哪一家，由交易的渠道账号登记的渠道端点决定（LabelChannelEndpointRegistry），本口不选。
 type LabelChannelGateway interface {
 	SubmitLabelRequest(ctx context.Context, request LabelChannelRequest) (LabelSubmissionOutcome, error)
 	FetchLabelDocuments(ctx context.Context, request LabelChannelRequest) (LabelDocumentFetchOutcome, error)
 	QuerySubmission(ctx context.Context, request LabelChannelRequest) (LabelSubmissionQueryOutcome, error)
+}
+
+// LabelChannelReadiness 是适配器在发起之前能自查的那一半配置：凭据变量有没有值、这家渠道要的固定取值齐不齐。实现了它的
+// 适配器，出向编排在改交易状态之前先问一次；列出缺口即按未配置答，不发起调用、不动交易（ADR-0090 决定五）。不问它的话，
+// 这些缺口要等调用时才以`确证未受理`露出来，而那时交易已经标成`已提交渠道`、只能定成失败再另建一笔重试。
+type LabelChannelReadiness interface {
+	MissingConfiguration(request LabelChannelRequest) []string
+}
+
+// LabelChannelVoider 是作废一张已买面单的出向口。不是每家渠道都有：适配器实现了它，这家渠道才有作废；没实现的由编排答
+// 「该渠道无作废口」，操作员在渠道门户上作废之后走后续动作口记下。identifier 是渠道给那张面单的号。
+//
+// 处置格与 LabelChannelGateway 同一套纪律：线路上的一切落进处置，error 只留给调用方的错。作废不带内容——request 上只读
+// Configuration 与 Settings。
+type LabelChannelVoider interface {
+	VoidLabel(ctx context.Context, request LabelChannelRequest, identifier string) (outbound.Outcome, error)
 }

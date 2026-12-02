@@ -61,6 +61,14 @@ type amendmentDraft struct {
 
 	PostalCode             *string `json:"postalCode"`
 	CountryCode            *string `json:"countryCode"`
+	Name                   *string `json:"name"`
+	Company                *string `json:"company"`
+	Street1                *string `json:"street1"`
+	Street2                *string `json:"street2"`
+	City                   *string `json:"city"`
+	Region                 *string `json:"region"`
+	Phone                  *string `json:"phone"`
+	Email                  *string `json:"email"`
 	DeclaredWeightValue    string  `json:"declaredWeightValue"`
 	DeclaredWeightUnit     string  `json:"declaredWeightUnit"`
 	DeclaredLength         string  `json:"declaredLength"`
@@ -70,6 +78,23 @@ type amendmentDraft struct {
 
 	Goods   *goodsDraft             `json:"goods"`
 	Packing []amendmentPackingDraft `json:"packing"`
+}
+
+// addressElementValues 收齐草案上给了的地址要素（指针非 nil 即给了，空串是显式清空那一格的值）。
+func (draft amendmentDraft) addressElementValues() map[domain.AddressElementName]string {
+	values := map[domain.AddressElementName]string{}
+	for element, value := range map[domain.AddressElementName]*string{
+		domain.PostalCodeElement: draft.PostalCode, domain.CountryCodeElement: draft.CountryCode,
+		domain.NameElement: draft.Name, domain.CompanyElement: draft.Company,
+		domain.Street1Element: draft.Street1, domain.Street2Element: draft.Street2,
+		domain.CityElement: draft.City, domain.RegionElement: draft.Region,
+		domain.PhoneElement: draft.Phone, domain.EmailElement: draft.Email,
+	} {
+		if value != nil {
+			values[element] = *value
+		}
+	}
+	return values
 }
 
 func (draft amendmentDraft) parcelDraft() declaredParcelDraft {
@@ -204,7 +229,8 @@ func (intake *CustomerAmendmentIntake) IntakeSourceDataAmendment(
 func amendmentContent(draft amendmentDraft, group domain.SourceDataGroupReference, intent domain.AmendmentIntent) (domain.SourceDataAmendmentPayloadSpec, error) {
 	var spec domain.SourceDataAmendmentPayloadSpec
 	parcel := draft.parcelDraft()
-	hasElements := draft.PostalCode != nil || draft.CountryCode != nil
+	elementValues := draft.addressElementValues()
+	hasElements := len(elementValues) > 0
 	hasMeasurement := weightDeclared(parcel) || strings.TrimSpace(draft.DeclaredLength+draft.DeclaredWidth+draft.DeclaredHeight+draft.DeclaredDimensionsUnit) != ""
 	hasGoods := draft.Goods != nil || len(draft.Packing) > 0
 	if hasGoods && group != domain.GoodsDetailsDataGroup() {
@@ -221,13 +247,12 @@ func amendmentContent(draft amendmentDraft, group domain.SourceDataGroupReferenc
 		if hasMeasurement {
 			return spec, fmt.Errorf("%w: measurement fields do not belong to %s", ErrMalformedRequest, group)
 		}
-		for element, value := range map[domain.AddressElementName]*string{
-			domain.PostalCodeElement: draft.PostalCode, domain.CountryCodeElement: draft.CountryCode,
-		} {
-			if value == nil {
+		for _, element := range domain.AddressElementNames() {
+			value, present := elementValues[element]
+			if !present {
 				continue
 			}
-			entry, err := domain.NewCanonicalContentEntry(domain.AddressElementEntryName(group, element), *value)
+			entry, err := domain.NewCanonicalContentEntry(domain.AddressElementEntryName(group, element), value)
 			if err != nil {
 				return spec, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
 			}
