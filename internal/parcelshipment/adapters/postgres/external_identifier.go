@@ -22,7 +22,10 @@ type ExternalIdentifiers struct {
 	db *bentopg.DB
 }
 
-var _ ports.ParcelExternalIdentifierView = (*ExternalIdentifiers)(nil)
+var (
+	_ ports.ParcelExternalIdentifierView = (*ExternalIdentifiers)(nil)
+	_ ports.ParcelChannelNumberView      = (*ExternalIdentifiers)(nil)
+)
 
 func NewExternalIdentifiers(db *bentopg.DB) (*ExternalIdentifiers, error) {
 	if db == nil {
@@ -209,4 +212,73 @@ func insertExternalIdentifierChanges(
 		}
 	}
 	return nil
+}
+
+// ListChannelParcelNumbers 交回渠道给这件包裹签发过的包裹件号，适用的与已有终态的都在，按形成时刻先后（同一时刻按形成依据，
+// 只为次序稳定）。终态至多一行（终态一次、只插不改），所以左连不会把一条关联摊成两行。按（租户，包裹）走迁移 0045 的索引。
+func (view *ExternalIdentifiers) ListChannelParcelNumbers(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel domain.DeclaredParcelID,
+) ([]ports.ChannelParcelNumber, error) {
+	if tenant.String() == "" || parcel.String() == "" {
+		return nil, fmt.Errorf("list channel parcel numbers: tenant and parcel are required")
+	}
+	querier, err := view.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list channel parcel numbers: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT relation.allocator, relation.identifier_number, relation.basis, relation.formed_at,
+		        change.change_kind, change.changed_at, change.successor_number
+		   FROM parcel_shipment.external_identifier_relation AS relation
+		   LEFT JOIN parcel_shipment.external_identifier_relation_change AS change
+		          ON change.tenant_id = relation.tenant_id
+		         AND change.identifier_kind = relation.identifier_kind
+		         AND change.allocator = relation.allocator
+		         AND change.identifier_number = relation.identifier_number
+		         AND change.object_ref = relation.object_ref
+		         AND change.basis = relation.basis
+		  WHERE relation.tenant_id = $1
+		    AND relation.object_ref = $2
+		    AND relation.object_kind = 'PARCEL'
+		    AND relation.identifier_kind = $3
+		  ORDER BY relation.formed_at, relation.basis`,
+		tenant.String(), parcel.String(), domain.ChannelParcelNumber.String(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list channel parcel numbers: %w", err)
+	}
+	defer rows.Close()
+	var numbers []ports.ChannelParcelNumber
+	for rows.Next() {
+		var number ports.ChannelParcelNumber
+		var changeKind, successor *string
+		var changedAt *time.Time
+		if err := rows.Scan(&number.Allocator, &number.Number, &number.Basis, &number.FormedAt, &changeKind, &changedAt, &successor); err != nil {
+			return nil, fmt.Errorf("list channel parcel numbers: %w", err)
+		}
+		number.FormedAt = number.FormedAt.UTC()
+		if changeKind != nil {
+			switch *changeKind {
+			case domain.ExternalIdentifierVoided.String():
+				number.Change = domain.ExternalIdentifierVoided
+			case domain.ExternalIdentifierReplaced.String():
+				number.Change = domain.ExternalIdentifierReplaced
+			default:
+				return nil, fmt.Errorf("list channel parcel numbers: change kind %q is outside the closed set", *changeKind)
+			}
+			if changedAt != nil {
+				number.ChangedAt = changedAt.UTC()
+			}
+			if successor != nil {
+				number.SuccessorNumber = *successor
+			}
+		}
+		numbers = append(numbers, number)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list channel parcel numbers: %w", err)
+	}
+	return numbers, nil
 }
