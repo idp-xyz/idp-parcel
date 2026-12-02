@@ -123,6 +123,17 @@ func (repository *ParcelCancellations) FindByKey(
 	return record, true, nil
 }
 
+// effectiveCancellation 是「取消表别名 c 的这一行是有效取消」的判法：已成立、且没有被冲突解开决定认定为依据不成立
+// （ADR-0295 决定三）。按包裹读有效取消与委托查阅派生完成度都用这一段，免得两处对「有效」各说各的。
+const effectiveCancellation = `c.kind = 'PARCEL_CANCELLED'
+		    AND NOT EXISTS (
+		        SELECT 1
+		          FROM parcel_shipment.cancellation_order_conflict_decision d
+		         WHERE d.tenant_id = c.tenant_id
+		           AND d.parcel_id = c.parcel_id
+		           AND d.cancellation_id = c.cancellation_id
+		           AND d.decision_kind = 'CANCELLATION_NOT_UPHELD')`
+
 // FindCancellation 按包裹读回有效的取消决定（ParcelCancellationView）：已成立、且没有被冲突解开决定认定为依据不成立（ADR-0295 决定三）。
 // 被认定不成立的取消仍在本表里作历史，只是不被任何判断当作有效取消读到。同一包裹多份有效取消时按业务时间取最早——「先合法形成者赢」
 // 用的比对时间正是它。
@@ -145,14 +156,7 @@ func (repository *ParcelCancellations) FindCancellation(
 		   FROM parcel_shipment.parcel_cancellation c
 		  WHERE c.tenant_id = $1
 		    AND c.parcel_id = $2
-		    AND c.kind = 'PARCEL_CANCELLED'
-		    AND NOT EXISTS (
-		        SELECT 1
-		          FROM parcel_shipment.cancellation_order_conflict_decision d
-		         WHERE d.tenant_id = c.tenant_id
-		           AND d.parcel_id = c.parcel_id
-		           AND d.cancellation_id = c.cancellation_id
-		           AND d.decision_kind = 'CANCELLATION_NOT_UPHELD')
+		    AND `+effectiveCancellation+`
 		  ORDER BY c.requested_at
 		  LIMIT 1`,
 		tenant.String(),

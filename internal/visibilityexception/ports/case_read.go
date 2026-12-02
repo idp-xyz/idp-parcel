@@ -51,10 +51,12 @@ type SignalEpisodeCatalogueRow struct {
 	LastHitAt       time.Time
 	ReleaseBasis    string
 	EndedAt         *time.Time
-	PriorEpisode    string
-	Outcome         string
-	OutcomeRule     string
-	TriagedAt       *time.Time
+	// EndedBy 是结束这一期的操作者（「发行方#sub」）；没结束即空串。
+	EndedBy      string
+	PriorEpisode string
+	Outcome      string
+	OutcomeRule  string
+	TriagedAt    *time.Time
 }
 
 // SignalEpisodeFactBasisRow 是发作期行上一条事实依据的转写。Judgement 缺席即那份源事实没有随带判断标识。

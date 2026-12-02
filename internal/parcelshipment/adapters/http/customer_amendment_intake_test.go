@@ -192,29 +192,3 @@ func TestCustomerAmendmentIntakeTakesAWholeGoodsGroupWithItsPacking(t *testing.T
 		}
 	}
 }
-
-// Covers: dox/contexts/parcel-shipment.md「地址要素」——地址范围上的修订同样收向渠道买面单要的那几格：给了的各进内容，
-// 没给的不在这一版上（修订只带它改的那几格）。
-func TestCustomerAmendmentIntakeCarriesTheStructuredAddressElements(t *testing.T) {
-	draft := strings.Replace(customerAmendmentDraft, `"postalCode": "SYN-POSTAL-9"`,
-		`"postalCode": "SYN-POSTAL-9", "name": "SYN Recipient", "street1": "2 Analytical Ave", "city": "Austin", "region": "TX", "phone": "5125550100"`, 1)
-	intake, request := intakeAmendmentOf(t, amendmentAuthenticatorDouble{}, draft)
-	command, err := intake.IntakeSourceDataAmendment(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	elements, ok := command.Content.AddressElements()
-	if !ok {
-		t.Fatal("内容缺席")
-	}
-	want := map[domain.AddressElementName]string{
-		domain.PostalCodeElement: "SYN-POSTAL-9", domain.NameElement: "SYN Recipient", domain.Street1Element: "2 Analytical Ave",
-		domain.CityElement: "Austin", domain.RegionElement: "TX", domain.PhoneElement: "5125550100",
-	}
-	for _, element := range domain.AddressElementNames() {
-		value, present := elements.Value(element)
-		if expected, declared := want[element]; present != declared || value != expected {
-			t.Fatalf("%s = %q present = %v, want %q / %v", element, value, present, expected, declared)
-		}
-	}
-}

@@ -69,7 +69,7 @@ func (review *CaseReview) ListSignalEpisodes(
 			page:  source,
 			selection: `e.episode_id, e.parcel_ref, e.kind_ref, e.causal_condition, e.fact_basis, e.rule_ref, e.confidence_ref,
 				e.hits, e.started_at, e.last_hit_at,
-				COALESCE(e.release_basis, ''), e.ended_at,
+				COALESCE(e.release_basis, ''), e.ended_at, COALESCE(e.ended_by, ''),
 				COALESCE(e.prior_episode, ''),
 				COALESCE(c.outcome, ''), COALESCE(c.rule_ref, ''), c.triaged_at`,
 		},
@@ -91,7 +91,7 @@ func scanSignalEpisode(rows pgx.Rows) (ports.SignalEpisodeCatalogueRow, error) {
 	if err := rows.Scan(
 		&row.EpisodeID, &row.Parcel, &row.Kind, &row.CausalCondition, &basisJSON, &row.Rule, &row.Confidence,
 		&hits, &row.StartedAt, &row.LastHitAt,
-		&row.ReleaseBasis, &endedAt,
+		&row.ReleaseBasis, &endedAt, &row.EndedBy,
 		&row.PriorEpisode,
 		&row.Outcome, &row.OutcomeRule, &triagedAt,
 	); err != nil {

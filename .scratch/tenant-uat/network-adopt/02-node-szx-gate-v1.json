@@ -1,0 +1,8 @@
+{
+  "tenant_id": "IDP-DEMO",
+  "code": "SYN-NODE-SZX-GATE",
+  "display_name": "深圳口岸站",
+  "version": 1,
+  "effective_from": "2026-01-01T00:00:00Z",
+  "adopt": "network-routing/network-catalog/SYN-CN-SG@1"
+}

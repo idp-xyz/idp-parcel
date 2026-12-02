@@ -308,19 +308,21 @@ function NumberedPageBar({ pagination }: { pagination: ListPaginationProps }) {
   );
 }
 
-// 游标形的翻页条。不用 vendor Pagination：它由 total 推能不能翻下一页，答不了「next 为 null 即末页」与「total 为 null 不显总数」，
+// 游标形的翻页条，工作台模板的列表栏底也摆这一条。不用 vendor Pagination：它由 total 推能不能翻下一页，答不了「next 为 null 即末页」与「total 为 null 不显总数」，
 // 文案也是英文。上一页 / 下一页用 disabled 而不是 DisabledSlot 那种 aria-disabled + 说明：到头了不是「功能没接」，没什么要解释的。
-function CursorPaginationBar({ pagination }: { pagination: ListCursorPaginationProps }) {
+export function CursorPaginationBar({ pagination }: { pagination: ListCursorPaginationProps }) {
   const { page, size, total, next, onPrevious, onNext } = pagination;
   const { canPrevious, canNext } = cursorPagerControls(page, next);
+  // 这一条也摆在工作台的列表栏底，详情打开后那一栏可以很窄：字句与各钮都不折行，摆不下时两个钮整组落到第二行，
+  // 不让「上一页」竖着排成一字一行。
   return (
     <nav
       aria-label="翻页"
-      className="flex items-center justify-between gap-4 type-caption text-idpxyz-textMuted"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 type-caption text-idpxyz-textMuted"
       data-cursor-pagination
     >
-      <span className="tabular-nums">{cursorPageSummary(page, size, total)}</span>
-      <div className="flex items-center gap-1">
+      <span className="whitespace-nowrap tabular-nums">{cursorPageSummary(page, size, total)}</span>
+      <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
         <CursorPageSizeSelect control={pagination.pageSize} />
         <Button variant="ghost" size="sm" disabled={!canPrevious} onClick={onPrevious}>
           <ChevronLeft className="h-3 w-3" aria-hidden="true" />

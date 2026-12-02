@@ -13,7 +13,6 @@ import { useShipmentNumbers } from '../shipment-request/use-shipment-numbers';
 import type { StatusTone } from '../../vocabulary/status';
 import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 import { PageOnlySearch } from '../visibility/page-only';
-import { CursorPager } from '../shipment-request/cursor-pager';
 import { matchesSearch } from '../party/list-order';
 import { placeLabel } from './place-names';
 import { usePlaceNames } from './use-place-names';
@@ -107,7 +106,7 @@ export function RerouteSuggestionsView({ header }: { header: RoutePlansHeader })
         <SuggestionDetail key={row.correlationId} row={row} names={names} numberOf={numberOf} onClose={close} onLanded={list.refresh} />
       )}
       onRefresh={list.refresh}
-      toolbarRight={list.pagination ? <CursorPager pagination={list.pagination} /> : undefined}
+      pagination={list.pagination}
       viewState={catalogueViewState(list.answer, suggestions.length, list.refresh, {
         module: info,
         endpoint: 'GET /route-reroute-suggestions',

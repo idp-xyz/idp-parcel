@@ -1,0 +1,14 @@
+{
+  "tenantId": "IDP-DEMO",
+  "grants": [
+    {
+      "grantId": "IDP-GRANT-LINPEI-WORK-FACT-OFFSITE-CN-EAST-01",
+      "issuer": "http://127.0.0.1:5557/dex",
+      "subject": "CgZMSU5QRUkSBWxvY2Fs",
+      "capabilityFace": "WORK_FACT_REGISTRATION",
+      "workScope": {"kind": "OFFSITE", "reference": "IDP-OFFSITE-CN-EAST"},
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-GRANT-BASIS-WF-OFFSITE-CN-EAST-01"
+    }
+  ]
+}

@@ -59,6 +59,8 @@ var releases = []release{
 	// ADR-0376 决定一：专线型 FBA 头程的提交条件，服务产品的接单规则包以 CROSS_FIELD_CONDITION 引用；构造门是小包托运消费侧
 	// 适配器的 SubmissionConditionsOf，已发布的每一版由它的测试逐版过一遍。
 	{"parcel-shipment/submission-conditions/FBA-HEADHAUL", 1, "4d98c30c301fbaf831545b45f155787d2dc8c47099143c818f5b6951ff6c6d21"},
+	// 直发小包的提交条件：建单就要收件人、地址、毛重与货物明细（dox/decisions.md「寄收件人资料」）。引用与过门的办法同上一行。
+	{"parcel-shipment/submission-conditions/DIRECT-PARCEL", 1, "b367c1cb3e41f7fceb8a3c7b047867489e21177507cd4dbc2ad82601b66ebfb0"},
 	// ADR-0359 决定二：注册号类型参考表——CN、SG 各出第 2 版增列资料层类型，另加 HK、US、GB、JP 与欧盟各成员国；
 	// 只收公开规范有明确格式的类型，其余不随附、不猜。
 	{"party-commercial/registration-number-types/AT", 1, "04edd2c49a01c8164d29a4f9e2c2c2273ef59edea857d2ae3480cc7cb7be11ca"},

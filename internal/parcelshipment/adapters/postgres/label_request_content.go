@@ -10,7 +10,7 @@ import (
 )
 
 // 本文件让 ShipmentRequests 同时实现 ports.LabelRequestContentSource：面单请求的内容全从委托资料上读——寄收件两段走
-// AddressElementsFor（地址要素的十格），逐件重量尺寸走 DeclaredMeasurementFor，客户件号走 CustomerParcelNumbers。与地址要素
+// AddressElementsFor（地址要素），逐件重量尺寸走 DeclaredMeasurementFor，客户件号走 CustomerParcelNumbers。与地址要素
 // 读口同一只适配器、同一条「按（租户，包裹）找到已接受委托」的路；SQL 里没有第二套派生。
 //
 // 必填在这里判（寄收件的姓名、街道一、城市、邮编、国家，逐件的重量，各件同属一份委托）：缺哪格列哪格，答`缺格`而不是让渠道去拒——渠道的拒绝
@@ -98,17 +98,16 @@ func labelPartyOf(resolution domain.AddressElementsResolution, side string, miss
 		text, _ := elements.Value(element)
 		return text
 	}
+	// 地址要素是七格（dox/decisions.md「寄收件人资料」）：街道地址只有一行，公司、街道第二行与邮箱不在封闭集里，面单请求
+	// 上这三格因此总是空的。
 	party := ports.LabelPartyContent{
-		Name:       value(domain.NameElement),
-		Company:    value(domain.CompanyElement),
-		Street1:    value(domain.Street1Element),
-		Street2:    value(domain.Street2Element),
+		Name:       value(domain.ContactNameElement),
+		Street1:    value(domain.AddressLineElement),
 		City:       value(domain.CityElement),
 		Region:     value(domain.RegionElement),
 		PostalCode: value(domain.PostalCodeElement),
 		Country:    value(domain.CountryCodeElement),
-		Phone:      value(domain.PhoneElement),
-		Email:      value(domain.EmailElement),
+		Phone:      value(domain.ContactPhoneElement),
 	}
 	for field, text := range map[string]string{
 		"name": party.Name, "street1": party.Street1, "city": party.City, "postalCode": party.PostalCode, "country": party.Country,

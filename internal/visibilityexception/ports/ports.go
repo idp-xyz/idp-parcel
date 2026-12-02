@@ -358,6 +358,14 @@ type SignalEpisodeLookup interface {
 	) (*domain.SignalEpisode, bool, error)
 }
 
+// SignalEpisodeEnding 落一期发作期的结束：解除依据、结束时刻与结束人同一笔写下。与 SignalEpisodeStore 分开，是因为结束
+// 是人作的决定、另带结束人这一格，信号命中那一路用不到它。
+//
+// 只落在仍然活跃的那一行上：另一个人先结束了，这一笔不改它的依据与结束人，答 false，由编排读回先落的那一份作答。
+type SignalEpisodeEnding interface {
+	SaveEnd(ctx context.Context, tenant domain.TenantID, episode *domain.SignalEpisode, endedBy string) (bool, error)
+}
+
 // SignalEpisodeIdentityFactory 签发发作期标识。与视图、投影身份工厂分开，理由相同：
 // 不同用例触发，合并会让一个编排依赖它根本不签发的身份。
 type SignalEpisodeIdentityFactory interface {

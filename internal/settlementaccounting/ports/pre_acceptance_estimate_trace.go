@@ -100,6 +100,7 @@ const (
 
 // PreAcceptanceOccupation 是一条冻结或信用暴露。Status 用各自账本的词（domain.FreezeStatus、domain.ExposureStatus）：两本账的「占着」
 // 本就是两个词，并成一个就得替其中一本改名。部分转出时状态仍是占着，ConvertedMinor 大于零、ConvertedAt 是最近一次转出。
+// ShareReleasedMinor 是包裹取消放掉的份额累计、ShareReleasedAt 是最近一次；余下还占着的是 Amount 减去这两项。
 type PreAcceptanceOccupation struct {
 	Kind           PreAcceptanceOccupationKind
 	ID             string
@@ -110,6 +111,9 @@ type PreAcceptanceOccupation struct {
 	ReleasedAt     *time.Time
 	ConvertedMinor int64
 	ConvertedAt    *time.Time
+
+	ShareReleasedMinor int64
+	ShareReleasedAt    *time.Time
 }
 
 // PreAcceptanceEstimateRead 按（租户，委托）列出各次受理前估价，按试算时点排；没有留痕答空列表。委托标识是 parcel-shipment 的原样，

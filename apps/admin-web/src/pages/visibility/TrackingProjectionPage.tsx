@@ -16,7 +16,7 @@ import { StatusPill } from '../../components/StatusPill';
 import { objectNouns } from '../../vocabulary/objects';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { problemNote } from './presentation';
 import { listTrackingProjections, type ApiResult, type ProjectionListResponseBody } from './api';
 import { TrackingDetailPanel } from './TrackingDetailPanel';
@@ -221,7 +221,7 @@ function TrackingProjections() {
       search={{ value: search, onChange: setSearch, placeholder: '搜包裹号…' }}
       statusChips={statusChips}
       extraFilters={answered ? <PageOnlyNote>状态只筛本页</PageOnlyNote> : undefined}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       columns={columns}
       rows={visible}
       rowKey={(row) => row.projectionVersion}

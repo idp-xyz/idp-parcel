@@ -40,29 +40,43 @@ type AcceptedRequestSource interface {
 	) (psdomain.ShipmentRequest, bool, error)
 }
 
+// EffectiveCancellationSource 按包裹取回有效的取消决定，由 PS 的 *pspostgres.ParcelCancellations 满足。有效的口径归 PS。
+type EffectiveCancellationSource interface {
+	FindCancellation(
+		ctx context.Context,
+		tenant psdomain.TenantID,
+		parcel psdomain.DeclaredParcelID,
+	) (psdomain.ParcelCancellation, bool, error)
+}
+
 // RouteOnAcceptanceAdapter 把 PS 接受决定信封接到 NR 的初始路由编排（UC-NR-001），
 // 是 nrinbox.AcceptanceConsumer 的真实处理方。
 //
 // Purpose 是装配参数，与 ReassessOnIntakeAdapter 同一条纪律：判断键含服务目的，而
 // 目的属服务产品的话语，未配置时停下不猜。
 type RouteOnAcceptanceAdapter struct {
-	requests AcceptedRequestSource
-	route    *nrapplication.CreateInitialRouteHandler
-	purpose  nrdomain.ServicePurpose
+	requests      AcceptedRequestSource
+	cancellations EffectiveCancellationSource
+	route         *nrapplication.CreateInitialRouteHandler
+	purpose       nrdomain.ServicePurpose
 }
 
 func NewRouteOnAcceptanceAdapter(
 	requests AcceptedRequestSource,
+	cancellations EffectiveCancellationSource,
 	route *nrapplication.CreateInitialRouteHandler,
 	purpose nrdomain.ServicePurpose,
 ) (*RouteOnAcceptanceAdapter, error) {
 	if requests == nil {
 		return nil, fmt.Errorf("network routing parcelshipment adapter: request source is nil")
 	}
+	if cancellations == nil {
+		return nil, fmt.Errorf("network routing parcelshipment adapter: effective cancellation source is nil")
+	}
 	if route == nil {
 		return nil, fmt.Errorf("network routing parcelshipment adapter: route handler is nil")
 	}
-	return &RouteOnAcceptanceAdapter{requests: requests, route: route, purpose: purpose}, nil
+	return &RouteOnAcceptanceAdapter{requests: requests, cancellations: cancellations, route: route, purpose: purpose}, nil
 }
 
 var _ nrinbox.DecisionHandler = (*RouteOnAcceptanceAdapter)(nil)
@@ -117,7 +131,15 @@ func (adapter *RouteOnAcceptanceAdapter) HandleAcceptedDecision(
 	if err != nil {
 		return err
 	}
-	spec, err := adapter.handoffSpecFor(decision, baseline)
+	live, err := adapter.liveMembers(ctx, identity.TenantID(), baseline)
+	if err != nil {
+		return err
+	}
+	if len(live) == 0 {
+		// 接受之后、这一拍之前成员全取消了：没有要走的包裹，是答案，入账收工。
+		return nil
+	}
+	spec, err := adapter.handoffSpecFor(decision, baseline, live)
 	if err != nil {
 		return err
 	}
@@ -132,6 +154,30 @@ func (adapter *RouteOnAcceptanceAdapter) HandleAcceptedDecision(
 		return fmt.Errorf("create initial route: %w", err)
 	}
 	return outcomeToConsumption(result)
+}
+
+// liveMembers 交回基线成员里此刻没有有效取消的那几件。
+//
+// 接受决定与这一拍之间隔着一次投递，客户可以在其间取消包裹（取消只要求委托`已接受`、包裹没越过取消边界）。给已取消的
+// 包裹排路线，册上就多一份没有包裹会去走的计划，下游按它备运力。只在这一拍读一次：路线排出之后才取消的，那份判断当时
+// 成立、照旧留着，包裹不会被收寄，没有东西沿它往下走。取消册读不动是未决——跳过核对等于照旧给它排。
+func (adapter *RouteOnAcceptanceAdapter) liveMembers(
+	ctx context.Context,
+	tenant psdomain.TenantID,
+	baseline psdomain.AcceptanceBaseline,
+) ([]psdomain.DeclaredParcelID, error) {
+	members := baseline.DeclaredParcelIDs()
+	live := make([]psdomain.DeclaredParcelID, 0, len(members))
+	for _, member := range members {
+		_, cancelled, err := adapter.cancellations.FindCancellation(ctx, tenant, member)
+		if err != nil {
+			return nil, fmt.Errorf("%w: parcel %q cancellation: %v", ErrRouteHandoffUndecided, member, err)
+		}
+		if !cancelled {
+			live = append(live, member)
+		}
+	}
+	return live, nil
 }
 
 // routableBaseline 核对信封与权威是否说的是同一件事，并交回可路由的基线。
@@ -207,10 +253,11 @@ func sourceIdentityOf(decision nrinbox.AcceptedDecision) (psdomain.SourceIdentit
 }
 
 // handoffSpecFor 把基线译成 NR 的交接原料。成员与固定时间都取自基线本体而不是信封：
-// 信封只带引用，基线才是「接受时固定下来的不可覆盖成员集合」。
+// 信封只带引用，基线才是「接受时固定下来的不可覆盖成员集合」。members 是基线成员里没取消的那几件。
 func (adapter *RouteOnAcceptanceAdapter) handoffSpecFor(
 	decision nrinbox.AcceptedDecision,
 	baseline psdomain.AcceptanceBaseline,
+	members []psdomain.DeclaredParcelID,
 ) (nrdomain.RouteHandoffSpec, error) {
 	none := nrdomain.RouteHandoffSpec{}
 
@@ -244,7 +291,6 @@ func (adapter *RouteOnAcceptanceAdapter) handoffSpecFor(
 		return none, fmt.Errorf("%w: acceptance baseline: %v", ErrUntranslatableAnswer, err)
 	}
 
-	members := baseline.DeclaredParcelIDs()
 	parcels := make([]nrdomain.DeclaredParcelID, 0, len(members))
 	for _, member := range members {
 		parcel, err := nrdomain.NewDeclaredParcelID(member.String())

@@ -65,36 +65,27 @@ type supplementDraft struct {
 	ShipmentRequestID        string `json:"shipmentRequestId"`
 	BasisSubmissionVersionID string `json:"basisSubmissionVersionId"`
 
-	CustomerShipmentReference string  `json:"customerShipmentReference"`
-	RequestedServiceProduct   string  `json:"requestedServiceProduct"`
-	RequestEffectiveAt        *string `json:"requestEffectiveAt"`
-	SenderRelation            string  `json:"senderRelation"`
-	SenderAddress             string  `json:"senderAddress"`
-	SenderPostalCode          string  `json:"senderPostalCode"`
-	SenderCountryCode         string  `json:"senderCountryCode"`
-	RecipientRelation         string  `json:"recipientRelation"`
-	RecipientAddress          string  `json:"recipientAddress"`
-	RecipientPostalCode       string  `json:"recipientPostalCode"`
-	RecipientCountryCode      string  `json:"recipientCountryCode"`
-	// 寄 / 收两方的结构化地址要素，与提交口同名同义：补充整份重报，没带即这一版不报。
-	SenderName              string                  `json:"senderName"`
-	SenderCompany           string                  `json:"senderCompany"`
-	SenderStreet1           string                  `json:"senderStreet1"`
-	SenderStreet2           string                  `json:"senderStreet2"`
-	SenderCity              string                  `json:"senderCity"`
-	SenderRegion            string                  `json:"senderRegion"`
-	SenderPhone             string                  `json:"senderPhone"`
-	SenderEmail             string                  `json:"senderEmail"`
-	RecipientName           string                  `json:"recipientName"`
-	RecipientCompany        string                  `json:"recipientCompany"`
-	RecipientStreet1        string                  `json:"recipientStreet1"`
-	RecipientStreet2        string                  `json:"recipientStreet2"`
-	RecipientCity           string                  `json:"recipientCity"`
-	RecipientRegion         string                  `json:"recipientRegion"`
-	RecipientPhone          string                  `json:"recipientPhone"`
-	RecipientEmail          string                  `json:"recipientEmail"`
-	DestinationServiceScope string                  `json:"destinationServiceScope"`
-	Parcels                 []supplementParcelDraft `json:"parcels"`
+	CustomerShipmentReference string                  `json:"customerShipmentReference"`
+	RequestedServiceProduct   string                  `json:"requestedServiceProduct"`
+	RequestEffectiveAt        *string                 `json:"requestEffectiveAt"`
+	SenderRelation            string                  `json:"senderRelation"`
+	SenderName                string                  `json:"senderName"`
+	SenderPhone               string                  `json:"senderPhone"`
+	SenderAddress             string                  `json:"senderAddress"`
+	SenderCity                string                  `json:"senderCity"`
+	SenderRegion              string                  `json:"senderRegion"`
+	SenderPostalCode          string                  `json:"senderPostalCode"`
+	SenderCountryCode         string                  `json:"senderCountryCode"`
+	RecipientRelation         string                  `json:"recipientRelation"`
+	RecipientName             string                  `json:"recipientName"`
+	RecipientPhone            string                  `json:"recipientPhone"`
+	RecipientAddress          string                  `json:"recipientAddress"`
+	RecipientCity             string                  `json:"recipientCity"`
+	RecipientRegion           string                  `json:"recipientRegion"`
+	RecipientPostalCode       string                  `json:"recipientPostalCode"`
+	RecipientCountryCode      string                  `json:"recipientCountryCode"`
+	DestinationServiceScope   string                  `json:"destinationServiceScope"`
+	Parcels                   []supplementParcelDraft `json:"parcels"`
 	// Goods 是新版本的货物明细，补充整份重报（ADR-0373 决定四）。
 	Goods *goodsDraft `json:"goods"`
 	// PlatformShipment 与逐件的 platformBoxLabel 是这一版起委托的平台声明：受理前可经补充补报或更正（ADR-0376 决定二），
@@ -120,29 +111,21 @@ func (draft supplementDraft) content() submissionDraft {
 		RequestedServiceProduct:   draft.RequestedServiceProduct,
 		RequestEffectiveAt:        draft.RequestEffectiveAt,
 		SenderRelation:            draft.SenderRelation,
+		SenderName:                draft.SenderName,
+		SenderPhone:               draft.SenderPhone,
 		SenderAddress:             draft.SenderAddress,
+		SenderCity:                draft.SenderCity,
+		SenderRegion:              draft.SenderRegion,
 		SenderPostalCode:          draft.SenderPostalCode,
 		SenderCountryCode:         draft.SenderCountryCode,
 		RecipientRelation:         draft.RecipientRelation,
-		RecipientAddress:          draft.RecipientAddress,
-		RecipientPostalCode:       draft.RecipientPostalCode,
-		RecipientCountryCode:      draft.RecipientCountryCode,
-		SenderName:                draft.SenderName,
-		SenderCompany:             draft.SenderCompany,
-		SenderStreet1:             draft.SenderStreet1,
-		SenderStreet2:             draft.SenderStreet2,
-		SenderCity:                draft.SenderCity,
-		SenderRegion:              draft.SenderRegion,
-		SenderPhone:               draft.SenderPhone,
-		SenderEmail:               draft.SenderEmail,
 		RecipientName:             draft.RecipientName,
-		RecipientCompany:          draft.RecipientCompany,
-		RecipientStreet1:          draft.RecipientStreet1,
-		RecipientStreet2:          draft.RecipientStreet2,
+		RecipientPhone:            draft.RecipientPhone,
+		RecipientAddress:          draft.RecipientAddress,
 		RecipientCity:             draft.RecipientCity,
 		RecipientRegion:           draft.RecipientRegion,
-		RecipientPhone:            draft.RecipientPhone,
-		RecipientEmail:            draft.RecipientEmail,
+		RecipientPostalCode:       draft.RecipientPostalCode,
+		RecipientCountryCode:      draft.RecipientCountryCode,
 		DestinationServiceScope:   draft.DestinationServiceScope,
 		Parcels:                   parcels,
 		Goods:                     draft.Goods,

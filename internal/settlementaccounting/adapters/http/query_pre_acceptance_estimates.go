@@ -83,6 +83,9 @@ type estimateOccupationBody struct {
 	ReleasedAt      string `json:"releasedAt,omitempty"`
 	ConvertedAmount string `json:"convertedAmount"`
 	ConvertedAt     string `json:"convertedAt,omitempty"`
+	// 包裹取消放掉的份额累计与最近一次的时刻；没放过是 "0"、不带时刻。
+	ShareReleasedAmount string `json:"shareReleasedAmount"`
+	ShareReleasedAt     string `json:"shareReleasedAt,omitempty"`
 }
 
 // NewQueryPreAcceptanceEstimatesEndpoint 交回一份委托受理前估价查阅的 HTTP 入口（GET /settlement-pre-acceptance-estimates?shipmentRequest=，
@@ -165,6 +168,9 @@ func preAcceptanceEstimateBodyOf(entry ports.PreAcceptanceEstimateEntry) preAcce
 			ReleasedAt:      optionalInstant(occupation.ReleasedAt),
 			ConvertedAmount: minorAmount(occupation.ConvertedMinor),
 			ConvertedAt:     optionalInstant(occupation.ConvertedAt),
+
+			ShareReleasedAmount: minorAmount(occupation.ShareReleasedMinor),
+			ShareReleasedAt:     optionalInstant(occupation.ShareReleasedAt),
 		})
 	}
 	return body

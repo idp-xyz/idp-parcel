@@ -47,11 +47,24 @@ type confirmationBasisDocument struct {
 	RecordedAt time.Time `json:"recordedAt"`
 }
 
-// customerChargePages 把客户费用册的声明落到列上。筛选与 q 只碰费用行自己的列，总数因此只数费用表，不带确认条件目录的连接。
+// customerChargeParcels 是一笔费用所属的包裹：形成它的销售评价请求指名的那一件，或委托级请求当时的各件。写成只引费用行
+// 的相关子查询而不是连接：总数那一句只数费用表，筛选条件得在没有连接的句子里也成立。
+const customerChargeParcels = `ARRAY(
+		SELECT r.parcel_id
+		  FROM settlement_accounting.sell_evaluation_request AS r
+		 WHERE r.tenant_id = c.tenant_id AND r.customer_charge_id = c.charge_id
+		UNION
+		SELECT unnest(s.member_ids)
+		  FROM settlement_accounting.shipment_sell_evaluation_request AS s
+		 WHERE s.tenant_id = c.tenant_id AND s.customer_charge_id = c.charge_id)`
+
+// customerChargePages 把客户费用册的声明落到列上。筛选与 q 只碰费用行自己的列（parcel 是引费用行的相关子查询），总数因此
+// 只数费用表，不带确认条件目录的连接。
 var customerChargePages = ports.CustomerChargePages.MustBind(cataloguepage.Columns{
-	Sorts:    map[string]string{"charge": "c.charge_id", "formedAt": "c.formed_at"},
-	Identity: []string{"c.charge_id"},
-	Filters:  map[string]string{"stage": "c.stage"},
+	Sorts:       map[string]string{"charge": "c.charge_id", "formedAt": "c.formed_at"},
+	Identity:    []string{"c.charge_id"},
+	Filters:     map[string]string{"stage": "c.stage", "parcel": customerChargeParcels},
+	MultiValued: []string{"parcel"},
 	Keyword: []string{
 		"c.charge_id", "c.fee_item", "c.evaluation_ref", "c.counterparty_ref",
 		"c.source_fact_ref", "c.confirmation_basis",

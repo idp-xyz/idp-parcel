@@ -10,12 +10,13 @@ test('缺口摊成行:委托级在前、逐件按包裹号,同一件并成一行
       { group: 'REQUIRED_DOCUMENT', parcelId: 'DPCL-2', reason: 'EVERY_PARCEL_HAS_PLATFORM_BOX_LABEL' },
       { group: 'REQUIRED_DOCUMENT', reason: 'PACKING_DECLARED' },
       { group: 'REQUIRED_DOCUMENT', parcelId: 'DPCL-1', reason: 'EVERY_PARCEL_HAS_PLATFORM_BOX_LABEL' },
-      { group: 'NETWORK_REACHABILITY', parcelId: 'DPCL-1', reason: 'REACHABILITY_INSUFFICIENT_EVIDENCE' },
+      { group: 'NETWORK_REACHABILITY', parcelId: 'DPCL-1', reason: 'SYN_REASON_THE_PAGE_DOES_NOT_KNOW' },
+      { group: 'NETWORK_REACHABILITY', parcelId: 'DPCL-2', reason: 'REACHABILITY_INSUFFICIENT_EVIDENCE' },
     ]),
     [
       { parcelId: '', missing: '装箱分配' },
-      { parcelId: 'DPCL-1', missing: '平台箱标号、REACHABILITY_INSUFFICIENT_EVIDENCE' },
-      { parcelId: 'DPCL-2', missing: '平台箱标号' },
+      { parcelId: 'DPCL-1', missing: '平台箱标号、SYN_REASON_THE_PAGE_DOES_NOT_KNOW' },
+      { parcelId: 'DPCL-2', missing: '平台箱标号、判断能否送达所需的资料(通常是寄收两头的国家或地区与邮编)' },
     ],
   );
   deepEqual(supplementGapLinesOf(undefined), []);

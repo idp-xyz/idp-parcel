@@ -1,0 +1,6 @@
+{
+  "tenantId": "IDP-DEMO",
+  "nodeRef": "SYN-NODE-SIN-HUB",
+  "zoneRef": "IDP-ZONE-SG",
+  "appliesFrom": "2026-01-01T00:00:00Z"
+}

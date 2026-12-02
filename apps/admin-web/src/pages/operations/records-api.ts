@@ -262,7 +262,9 @@ export type TransportFulfillmentRegistry =
   | 'effective-delivery'
   | 'carrier-master-document'
   | 'booking-request'
-  | 'booking-answer-bounce';
+  | 'booking-answer-bounce'
+  | 'transport-preparation'
+  | 'delivery-dispatch-pending';
 
 /**
  * 一个具体班次。没有执行准备键、也没有实际执行键——那两组在存储上没有登记格
@@ -321,6 +323,11 @@ export interface TransportHandoverRecord {
   correctedAt?: string;
   judgedAt: string;
   recordedAt: string;
+  /** 登记方声明的交出、接收、去向节点；没声明的那格缺席。 */
+  releasingNode?: string;
+  receivingNode?: string;
+  onwardNode?: string;
+  gateReading?: string;
 }
 
 /**
@@ -420,6 +427,37 @@ export interface BookingAnswerBounceRecord {
   count: string;
 }
 
+/** 一份运输准备结果。selectedSchedule 只在已准备上在场；candidates 是判断当时的候选。 */
+export interface TransportPreparationRecord {
+  plannedLeg: string;
+  object: string;
+  rule: string;
+  outcome: string;
+  connection: string;
+  fromNode: string;
+  toNode: string;
+  windowStart: string;
+  windowEnd: string;
+  demandSource: string;
+  demandAnchor?: string;
+  demand: { dimension: string; amount: string; unit: string }[];
+  selectedSchedule?: string;
+  candidates: { schedule: string; version: number; departsAt: string; arrivesAt: string; verdict: string }[];
+  judgedAt: string;
+  recordedAt: string;
+}
+
+/** 派送待形成册上还没形成的一件。missing 是缺件名单的原词。 */
+export interface DeliveryDispatchPendingRecord {
+  segment: string;
+  object: string;
+  entryBasis: string;
+  missing: string[];
+  firstAnsweredAt: string;
+  lastAnsweredAt: string;
+  lastAskedAt: string;
+}
+
 export type TransportFulfillmentListResponseBody =
   | { outcome: 'TRANSPORT_SCHEDULES_LISTED'; schedules: TransportScheduleRecord[]; page: CataloguePage }
   | { outcome: 'CAPACITY_POOLS_LISTED'; pools: CapacityPoolRecord[]; page: CataloguePage }
@@ -431,7 +469,9 @@ export type TransportFulfillmentListResponseBody =
       page: CataloguePage;
     }
   | { outcome: 'BOOKING_REQUESTS_LISTED'; bookings: BookingRequestRecord[]; page: CataloguePage }
-  | { outcome: 'BOOKING_ANSWER_BOUNCES_LISTED'; bounces: BookingAnswerBounceRecord[]; page: CataloguePage };
+  | { outcome: 'BOOKING_ANSWER_BOUNCES_LISTED'; bounces: BookingAnswerBounceRecord[]; page: CataloguePage }
+  | { outcome: 'TRANSPORT_PREPARATIONS_LISTED'; preparations: TransportPreparationRecord[]; page: CataloguePage }
+  | { outcome: 'DELIVERY_DISPATCH_PENDINGS_LISTED'; pendings: DeliveryDispatchPendingRecord[]; page: CataloguePage };
 
 interface TransportBodyByRegistry {
   'transport-schedule': Extract<
@@ -461,6 +501,14 @@ interface TransportBodyByRegistry {
   'booking-answer-bounce': Extract<
     TransportFulfillmentListResponseBody,
     { outcome: 'BOOKING_ANSWER_BOUNCES_LISTED' }
+  >;
+  'transport-preparation': Extract<
+    TransportFulfillmentListResponseBody,
+    { outcome: 'TRANSPORT_PREPARATIONS_LISTED' }
+  >;
+  'delivery-dispatch-pending': Extract<
+    TransportFulfillmentListResponseBody,
+    { outcome: 'DELIVERY_DISPATCH_PENDINGS_LISTED' }
   >;
 }
 

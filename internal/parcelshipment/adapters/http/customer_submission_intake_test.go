@@ -291,10 +291,10 @@ func TestCustomerSubmissionIntakeCarriesTheRequestedServiceProductFromOneCanonic
 	}
 }
 
-// Covers: pp-seams/05 裁决 3 与完成判据 (3)「接单入口用例断言摘要与内容出自同一次调用」——草案的寄 / 收邮编与国家 / 地区码
-// 字段译成按封闭要素名命名的范围条目，随同一次 CanonicalizeSubmission 既进摘要又挑成要素子段进命令：带了邮编摘要就变
-// （它是内容），要素子段里就有同一个值（它是内容的那一半）；不带则子段缺席、摘要与从前一字不差——新字段留空不改任何
-// 既有草案的摘要。
+// Covers: pp-seams/05 裁决 3 与完成判据 (3)「接单入口用例断言摘要与内容出自同一次调用」——草案的寄 / 收地址要素各格
+// （姓名、电话、街道地址、城市、省州、邮编、国家 / 地区码）译成按封闭要素名命名的范围条目，随同一次 CanonicalizeSubmission
+// 既进摘要又挑成要素子段进命令：带了哪一格摘要就变（它是内容），要素子段里就有同一个值（它是内容的那一半）；不带的那一格
+// 缺席，留空的字段不改摘要。
 func TestCustomerSubmissionIntakeCarriesTheClosedElementsWithTheDigestFromOneCanonicalization(t *testing.T) {
 	intake := newCustomerIntake(t, &customerAuthenticatorDouble{}, &permittingOwnershipDouble{revision: "SYN-REV-1"})
 
@@ -302,17 +302,49 @@ func TestCustomerSubmissionIntakeCarriesTheClosedElementsWithTheDigestFromOneCan
 	if err != nil {
 		t.Fatalf("接入不带要素的草案：%v", err)
 	}
-	if !plain.DeclaredElements.Empty() {
-		t.Fatalf("没报邮编的草案带出了要素 %#v", plain.DeclaredElements)
+	// 草案里的街道地址是封闭要素，随版本留下；没报的邮编、姓名、电话各格如实缺席。
+	plainDestination := plain.DeclaredElements.InGroup(domain.DeliveryPlaceDataGroup())
+	if line, present := plainDestination.Value(domain.AddressLineElement); !present || line != "合成收件地址" {
+		t.Fatalf("收件街道地址 = %q present = %v, want 合成收件地址", line, present)
+	}
+	for _, element := range []domain.AddressElementName{
+		domain.PostalCodeElement, domain.CountryCodeElement, domain.RegionElement, domain.CityElement,
+		domain.ContactNameElement, domain.ContactPhoneElement,
+	} {
+		if value, present := plainDestination.Value(element); present {
+			t.Fatalf("没报的 %s 带出了值 %q", element, value)
+		}
 	}
 	blank := strings.Replace(customerDraft, `"recipientAddress"`,
-		`"recipientPostalCode": "", "senderPostalCode": "   ", "recipientAddress"`, 1)
+		`"recipientPostalCode": "", "senderPostalCode": "   ", "recipientName": "", "recipientPhone": " ", "recipientAddress"`, 1)
 	blanked, err := intake.IntakeSubmission(context.Background(), draftRequest(blank))
 	if err != nil {
 		t.Fatalf("接入新字段留空的草案：%v", err)
 	}
-	if blanked.PayloadDigest != plain.PayloadDigest || !blanked.DeclaredElements.Empty() {
+	if blanked.PayloadDigest != plain.PayloadDigest || blanked.DeclaredElements != plain.DeclaredElements {
 		t.Fatal("新字段留空改了摘要或长出了要素——缺席的字段整条不进（canonicalEntries 头注）")
+	}
+
+	contact := strings.Replace(customerDraft, `"recipientAddress"`,
+		`"recipientName": "合成收件人", "recipientPhone": "+65 0000 0000", "recipientCity": "合成城市", "recipientRegion": "合成省州", "senderName": "合成寄件人", "recipientAddress"`, 1)
+	contacted, err := intake.IntakeSubmission(context.Background(), draftRequest(contact))
+	if err != nil {
+		t.Fatalf("接入带收件人的草案：%v", err)
+	}
+	if contacted.PayloadDigest == plain.PayloadDigest {
+		t.Fatal("报了收件人摘要没变——姓名电话是内容，不进摘要就检不出同键异容")
+	}
+	contactedDestination := contacted.DeclaredElements.InGroup(domain.DeliveryPlaceDataGroup())
+	for element, want := range map[domain.AddressElementName]string{
+		domain.ContactNameElement: "合成收件人", domain.ContactPhoneElement: "+65 0000 0000",
+		domain.CityElement: "合成城市", domain.RegionElement: "合成省州", domain.AddressLineElement: "合成收件地址",
+	} {
+		if value, present := contactedDestination.Value(element); !present || value != want {
+			t.Fatalf("收件 %s = %q present = %v, want %q", element, value, present, want)
+		}
+	}
+	if name, present := contacted.DeclaredElements.InGroup(domain.SenderPlaceDataGroup()).Value(domain.ContactNameElement); !present || name != "合成寄件人" {
+		t.Fatalf("寄件人 = %q present = %v", name, present)
 	}
 
 	declared := strings.Replace(customerDraft, `"recipientAddress"`,
@@ -593,38 +625,6 @@ func TestCustomerSubmissionIntakeRefusesACustomerParcelReferenceTheRegisterCanno
 	}
 	if got := customerNumbersOf(command); !slices.Equal(got, []string{"SYN-PCLREF-0000", longest}) {
 		t.Fatalf("客户包裹件号 = %d 个, want 第二个逐字是那 512 字节", len(got))
-	}
-}
-
-// Covers: dox/contexts/parcel-shipment.md「地址要素」——向渠道买面单要的八格（姓名、公司、街道两行、城市、州 / 省、电话、
-// 邮箱）与邮编、国家 / 地区码走同一条路进要素子段，寄件与收件各归各位；没报的那格如实缺席。
-func TestCustomerSubmissionIntakeCarriesTheStructuredAddressALabelNeeds(t *testing.T) {
-	intake := newCustomerIntake(t, &customerAuthenticatorDouble{}, &permittingOwnershipDouble{revision: "SYN-REV-1"})
-	declared := strings.Replace(customerDraft, `"recipientAddress"`,
-		`"recipientName": "SYN Recipient", "recipientCompany": "SYN Analytical", "recipientStreet1": "2 Analytical Ave", "recipientStreet2": "Apt 3", `+
-			`"recipientCity": "Austin", "recipientRegion": "TX", "recipientPhone": "5125550100", "recipientEmail": "recipient@syn.example", `+
-			`"senderName": "SYN Hub", "senderStreet1": "1 Hub Rd", "senderCity": "Carson", "senderRegion": "CA", "recipientAddress"`, 1)
-	command, err := intake.IntakeSubmission(context.Background(), draftRequest(declared))
-	if err != nil {
-		t.Fatalf("接入带结构化地址的草案：%v", err)
-	}
-	for group, want := range map[domain.SourceDataGroupReference]map[domain.AddressElementName]string{
-		domain.DeliveryPlaceDataGroup(): {
-			domain.NameElement: "SYN Recipient", domain.CompanyElement: "SYN Analytical", domain.Street1Element: "2 Analytical Ave",
-			domain.Street2Element: "Apt 3", domain.CityElement: "Austin", domain.RegionElement: "TX", domain.PhoneElement: "5125550100",
-			domain.EmailElement: "recipient@syn.example",
-		},
-		domain.SenderPlaceDataGroup(): {
-			domain.NameElement: "SYN Hub", domain.Street1Element: "1 Hub Rd", domain.CityElement: "Carson", domain.RegionElement: "CA",
-		},
-	} {
-		elements := command.DeclaredElements.InGroup(group)
-		for _, element := range domain.AddressElementNames() {
-			value, present := elements.Value(element)
-			if expected, declared := want[element]; present != declared || value != expected {
-				t.Fatalf("%s.%s = %q present = %v, want %q / %v", group, element, value, present, expected, declared)
-			}
-		}
 	}
 }
 

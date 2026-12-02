@@ -15,9 +15,8 @@ import (
 // 必填缺哪格列哪格。夹具委托（submittedShipmentRequest）的 parcel-1 带 2.5 kg / 30×20×10 cm 的画像、parcel-2 没有画像。
 
 var labelContentAddress = map[domain.AddressElementName]string{
-	domain.NameElement: "SYN Recipient", domain.CompanyElement: "SYN Analytical", domain.Street1Element: "2 Analytical Ave",
-	domain.Street2Element: "Apt 3", domain.CityElement: "Austin", domain.RegionElement: "TX", domain.PostalCodeElement: "73301",
-	domain.CountryCodeElement: "US", domain.PhoneElement: "5125550100", domain.EmailElement: "recipient@syn.example",
+	domain.ContactNameElement: "SYN Recipient", domain.AddressLineElement: "2 Analytical Ave Apt 3", domain.CityElement: "Austin",
+	domain.RegionElement: "TX", domain.PostalCodeElement: "73301", domain.CountryCodeElement: "US", domain.ContactPhoneElement: "5125550100",
 }
 
 func labelContentElements(t *testing.T, group domain.SourceDataGroupReference, values map[domain.AddressElementName]string) domain.AddressElements {
@@ -68,11 +67,11 @@ func loadLabelRequestContent(t *testing.T, source ports.LabelRequestContentSourc
 	return answer
 }
 
-// Covers: 内容齐——寄收件两方的十格要素各归各位，重量与外廓取客户申报的字面值与单位、不换算。
+// Covers: 内容齐——寄收件两方的地址要素各归各位（公司、街道第二行与邮箱不在要素里，面单请求上是空的），重量与外廓取客户申报的字面值与单位、不换算。
 func TestLabelRequestContentIsReadFromTheAcceptedRequest(t *testing.T) {
 	repository, transactor, _ := newShipmentRequests(t)
 	sender := map[domain.AddressElementName]string{
-		domain.NameElement: "SYN Hub", domain.Street1Element: "1 Hub Rd", domain.CityElement: "Carson", domain.RegionElement: "CA",
+		domain.ContactNameElement: "SYN Hub", domain.AddressLineElement: "1 Hub Rd", domain.CityElement: "Carson", domain.RegionElement: "CA",
 		domain.PostalCodeElement: "90745", domain.CountryCodeElement: "US",
 	}
 	acceptedRequestWithLabelContent(t, repository, transactor, sender, labelContentAddress)
@@ -82,8 +81,8 @@ func TestLabelRequestContentIsReadFromTheAcceptedRequest(t *testing.T) {
 		t.Fatalf("outcome = %s missing = %v, want COMPLETE", answer.Outcome, answer.Missing)
 	}
 	wantRecipient := ports.LabelPartyContent{
-		Name: "SYN Recipient", Company: "SYN Analytical", Street1: "2 Analytical Ave", Street2: "Apt 3", City: "Austin", Region: "TX",
-		PostalCode: "73301", Country: "US", Phone: "5125550100", Email: "recipient@syn.example",
+		Name: "SYN Recipient", Street1: "2 Analytical Ave Apt 3", City: "Austin", Region: "TX",
+		PostalCode: "73301", Country: "US", Phone: "5125550100",
 	}
 	wantShipper := ports.LabelPartyContent{Name: "SYN Hub", Street1: "1 Hub Rd", City: "Carson", Region: "CA", PostalCode: "90745", Country: "US"}
 	if answer.Content.Recipient != wantRecipient || answer.Content.Shipper != wantShipper {
@@ -104,7 +103,7 @@ func TestLabelRequestContentListsEveryMissingField(t *testing.T) {
 	repository, transactor, _ := newShipmentRequests(t)
 	withoutStreet := map[domain.AddressElementName]string{}
 	for element, value := range labelContentAddress {
-		if element != domain.Street1Element {
+		if element != domain.AddressLineElement {
 			withoutStreet[element] = value
 		}
 	}
@@ -155,7 +154,7 @@ func TestLabelRequestContentRefusesParcelsOfAnotherShipmentRequest(t *testing.T)
 	spec.Elements = domain.NewDeclaredAddressElements(
 		labelContentElements(t, domain.SenderPlaceDataGroup(), labelContentAddress),
 		labelContentElements(t, domain.DeliveryPlaceDataGroup(), map[domain.AddressElementName]string{
-			domain.NameElement: "SYN Recipient Two", domain.Street1Element: "9 Elsewhere Rd", domain.CityElement: "Reno", domain.RegionElement: "NV",
+			domain.ContactNameElement: "SYN Recipient Two", domain.AddressLineElement: "9 Elsewhere Rd", domain.CityElement: "Reno", domain.RegionElement: "NV",
 			domain.PostalCodeElement: "89501", domain.CountryCodeElement: "US",
 		}),
 	)

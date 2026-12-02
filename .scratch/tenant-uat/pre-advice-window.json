@@ -1,0 +1,7 @@
+{
+  "tenantId": "IDP-DEMO",
+  "leadMinutes": 1440,
+  "graceMinutes": 720,
+  "effectiveFrom": "2026-01-01T00:00:00Z",
+  "basis": "IDP-BASIS-PRE-ADVICE-WINDOW-01"
+}

@@ -1417,7 +1417,11 @@ func acceptanceConsumer(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: shipment requests: %w", err)
 	}
-	decisions, err := nrparcelshipment.NewRouteOnAcceptanceAdapter(requests, routeHandler, settings.purpose)
+	cancellations, err := pspostgres.NewParcelCancellations(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: parcel cancellations for initial route: %w", err)
+	}
+	decisions, err := nrparcelshipment.NewRouteOnAcceptanceAdapter(requests, cancellations, routeHandler, settings.purpose)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: route on acceptance: %w", err)
 	}

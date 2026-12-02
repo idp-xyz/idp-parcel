@@ -194,6 +194,27 @@ test('扣过一部分再放掉余下的：状态是已释放，不加部分已�
   deepEqual(view.times.map((time) => time.label), ['冻结时刻', '释放时刻', '扣费时刻']);
 });
 
+test('包裹取消放掉份额：余下的还占着时加一句部分已释放并写出放了多少；整笔放完只说已释放', () => {
+  const partial = occupationViewOf(
+    freeze({ status: 'HELD', shareReleasedAmount: '76800', shareReleasedAt: '2026-11-12T00:00:00Z' }),
+  );
+  equal(partial.status, '资金冻结中，部分已释放');
+  equal(partial.shareReleased, '76,800 CNY');
+  equal(partial.summary, '资金冻结 · 资金冻结中，部分已释放 · 153,600 CNY · 包裹取消已释放 76,800 CNY');
+  deepEqual(partial.times.map((time) => time.label), ['冻结时刻', '取消释放时刻']);
+  const both = occupationViewOf(
+    credit({ convertedAmount: '100', convertedAt: '2026-11-12T00:00:00Z', shareReleasedAmount: '200', shareReleasedAt: '2026-11-13T00:00:00Z' }),
+  );
+  equal(both.status, '信用占用中，部分已扣费、部分已释放');
+  const whole = occupationViewOf(
+    freeze({ status: 'RELEASED', shareReleasedAmount: '153600', shareReleasedAt: '2026-11-12T00:00:00Z', releasedAt: '2026-11-12T00:00:00Z' }),
+  );
+  equal(whole.status, '已释放');
+  equal(whole.summary, '资金冻结 · 已释放 · 153,600 CNY · 包裹取消已释放 153,600 CNY');
+  deepEqual(whole.times.map((time) => time.label), ['冻结时刻', '释放时刻']);
+  equal(occupationViewOf(freeze({ shareReleasedAmount: '0' })).shareReleased, undefined);
+});
+
 test('组合策略：冻结与信用占用同时在场，各出一行、标识各自的', () => {
   const section = estimateSectionOf(estimate({ occupations: [freeze(), credit({ id: 'EXP-0002', amount: '20000' })] }), current);
   deepEqual(
@@ -226,6 +247,15 @@ test('认不得的形态、费用方向、占用种类与状态都照原码', ()
   equal(section.form, 'NEW_FORM');
   equal(section.parcels[0]?.charges?.[0]?.effect, 'NEW_EFFECT');
   equal(section.occupations[0]?.summary, 'NEW_KIND · NEW_STATUS · 1 CNY');
+});
+
+test('价卡字面没有摘要时读口不带指纹：这一行不出，也不把整张详情打成出错页', () => {
+  const bare = estimate({ priceCard: { plan: 'IDP-PLAN-CN-SG-SELL-01', version: 'v2' } });
+  const section = estimateSectionOf(bare, current);
+  equal(section.priceCard.text, 'IDP-PLAN-CN-SG-SELL-01@v2');
+  equal(section.technical.some((row) => row.label === '价卡内容指纹'), false);
+  const state = estimateBlockStateOf(listed([bare]), current, null);
+  equal(state.kind, 'formed');
 });
 
 test('Go 的 nil 切片编成 null：估价、逐件、费用行、占用几格是 null 也照常摊开，不抛错', () => {

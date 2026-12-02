@@ -12,7 +12,7 @@ import { OperatorRefusalNote } from '../../components/states';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { catalogueConditionsNarrow, type CatalogueConditions } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword, type CatalogueCursor } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { PageOnlySearch } from '../visibility/page-only';
 import { documentTypeWords } from '../../vocabulary/document-numbering';
 import { useMayMakeDecision } from '../use-operator-grants';
@@ -174,7 +174,7 @@ function HandoverNoteWorkbench({
       columns={workbenchColumnsOf(columns, { labelKey: 'state' })}
       renderDetail={(row, close) => <HandoverNoteDetail key={row.noteId} noteId={row.noteId} onClose={close} onLanded={retry} />}
       onRefresh={cursor?.retry}
-      toolbarRight={cursor?.pagination ? <CursorPager pagination={cursor.pagination} /> : undefined}
+      pagination={cursor?.pagination}
       viewState={viewState}
     />
   );

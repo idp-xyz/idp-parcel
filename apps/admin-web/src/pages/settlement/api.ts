@@ -701,6 +701,7 @@ export interface PreAcceptanceParcelEstimateRecord {
 /**
  * 一笔占用。kind 取 FUNDS_FREEZE / CREDIT_EXPOSURE；status 按种类各一套：冻结 HELD / RELEASED / CONVERTED，信用占用
  * RECORDED / RELEASED / CONVERTED。部分转扣费的占用状态不变、convertedAmount 大于零。释放、转扣的时刻没有即不带。
+ * 包裹取消放掉的那几件的份额记在 shareReleasedAmount；余下的各件还占着时状态不变。
  */
 export interface PreAcceptanceOccupationRecord {
   kind: string;
@@ -714,6 +715,9 @@ export interface PreAcceptanceOccupationRecord {
   /** 最小币单位整数串；"0" 即没转扣费。 */
   convertedAmount?: string;
   convertedAt?: string;
+  /** 最小币单位整数串；"0" 即没有包裹取消放掉过份额。 */
+  shareReleasedAmount?: string;
+  shareReleasedAt?: string;
 }
 
 /** 一个提交版本的受理前估价。 */
@@ -721,8 +725,11 @@ export interface PreAcceptanceEstimateRecord {
   submissionVersion: string;
   form: string;
   pricingScope: string;
-  /** 价卡字面引用拆成的三格。 */
-  priceCard: { plan: string; version: string; fingerprint: string };
+  /**
+   * 价卡字面引用拆成的几格。指纹可缺：留痕字面没有摘要时读口不带这一键（omitempty），
+   * 不是空串。按必有的字符串去 trim，会把整张运单详情打成出错页。
+   */
+  priceCard: { plan: string; version: string; fingerprint?: string };
   /** 没申报或未记即不带。 */
   serviceProduct?: string;
   /** false 是补记之前的旧行：逐件只有评价标识与小计。 */

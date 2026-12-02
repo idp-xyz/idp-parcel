@@ -1,0 +1,33 @@
+{
+  "tenantId": "IDP-DEMO",
+  "template": "IDP-SCHED-SIN-LM-DAILY",
+  "connection": "SYN-CONN-SIN-LM",
+  "fromNode": "SYN-NODE-SIN-HUB",
+  "toNode": "SYN-NODE-SIN-LM",
+  "weekdays": [
+    "MON",
+    "TUE",
+    "WED",
+    "THU",
+    "FRI",
+    "SAT",
+    "SUN"
+  ],
+  "departureLocalTime": "15:12",
+  "durationMinutes": 30,
+  "timeZone": "Asia/Singapore",
+  "serviceScope": "SYN-SCOPE-01",
+  "effectiveFrom": "2026-01-01",
+  "capacities": [
+    {
+      "dimension": "WEIGHT",
+      "unit": "KG",
+      "capacity": 20000
+    },
+    {
+      "dimension": "PIECES",
+      "unit": "PCS",
+      "capacity": 4000
+    }
+  ]
+}

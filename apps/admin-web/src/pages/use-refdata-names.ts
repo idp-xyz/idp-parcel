@@ -33,9 +33,11 @@ function ensureLoaded(): void {
       const result = refdataNamesFromAnswers(countries, currencies);
       loaded = result.complete;
       // 这次没读全时不拿空表盖掉之前已经读回的那一本：读不回只是这一次的事，不是目录变空了。
+      const scales = result.names.currencyScales;
       publish({
         countries: result.names.countries.size > 0 ? result.names.countries : snapshot.countries,
         currencies: result.names.currencies.size > 0 ? result.names.currencies : snapshot.currencies,
+        currencyScales: scales !== undefined && scales.size > 0 ? scales : snapshot.currencyScales,
       });
     })
     .catch(() => undefined)

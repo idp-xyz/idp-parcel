@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "mappings": [
+    {
+      "mappingId": "IDP-MAP-OD-SHIPMENT-RECORD-ON-BEHALF-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "SHIPMENT_REQUEST_RECORD_ON_BEHALF",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-SHIPMENT-RECORD-ON-BEHALF-01"
+    }
+  ]
+}

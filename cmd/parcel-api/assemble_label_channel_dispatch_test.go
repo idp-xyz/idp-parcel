@@ -83,14 +83,14 @@ func labelContentShape(t *testing.T, weighed ...string) func(*shipmentdomain.Sub
 		return shipmentdomain.AddressElementsOf(group, entries)
 	}
 	sender := elementsOf(shipmentdomain.SenderPlaceDataGroup(), map[shipmentdomain.AddressElementName]string{
-		shipmentdomain.NameElement: "SYN Hub", shipmentdomain.CompanyElement: "SYN Logistics", shipmentdomain.Street1Element: "1 Hub Rd",
+		shipmentdomain.ContactNameElement: "SYN Hub", shipmentdomain.AddressLineElement: "1 Hub Rd",
 		shipmentdomain.CityElement: "Carson", shipmentdomain.RegionElement: "CA", shipmentdomain.PostalCodeElement: "90745",
 		shipmentdomain.CountryCodeElement: "US",
 	})
 	recipient := elementsOf(shipmentdomain.DeliveryPlaceDataGroup(), map[shipmentdomain.AddressElementName]string{
-		shipmentdomain.NameElement: "SYN Recipient", shipmentdomain.Street1Element: "2 Analytical Ave", shipmentdomain.Street2Element: "Apt 3",
+		shipmentdomain.ContactNameElement: "SYN Recipient", shipmentdomain.AddressLineElement: "2 Analytical Ave Apt 3",
 		shipmentdomain.CityElement: "Austin", shipmentdomain.RegionElement: "TX", shipmentdomain.PostalCodeElement: "73301-0001",
-		shipmentdomain.CountryCodeElement: "US", shipmentdomain.PhoneElement: "5125550100",
+		shipmentdomain.CountryCodeElement: "US", shipmentdomain.ContactPhoneElement: "5125550100",
 	})
 	var profiles []shipmentdomain.DeclaredParcelProfile
 	for _, parcel := range weighed {

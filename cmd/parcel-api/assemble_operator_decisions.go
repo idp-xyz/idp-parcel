@@ -39,12 +39,14 @@ import (
 // （ADR-0227 决定一），以及监管凭证的手工登记（ADR-0236 决定二）。settlement 是外部资金事实的手工采用与手工更正（ADR-0236 决定二）。
 // networkRouting 是授权改路（ADR-0284 决定一）。
 type operatorDecisionIntakes struct {
-	shipment       *shipmenthttp.OperatorDecisionIntake
-	transport      *tfhttp.OperatorDecisionIntake
-	nodeOperations *nodeopshttp.OperatorDecisionIntake
-	customs        *customshttp.OperatorDecisionIntake
-	settlement     *settlementhttp.OperatorDecisionIntake
-	networkRouting *networkhttp.OperatorDecisionIntake
+	shipment *shipmenthttp.OperatorDecisionIntake
+	// shipmentOnBehalf 是运单代录的撤回与取消（dox/decisions.md「运单代录」），与 shipment 同一只认证方、同一只委托寻址。
+	shipmentOnBehalf *shipmenthttp.OnBehalfIntake
+	transport        *tfhttp.OperatorDecisionIntake
+	nodeOperations   *nodeopshttp.OperatorDecisionIntake
+	customs          *customshttp.OperatorDecisionIntake
+	settlement       *settlementhttp.OperatorDecisionIntake
+	networkRouting   *networkhttp.OperatorDecisionIntake
 	// visibility 是异常案件的接单、关闭与归并（UC-VE-005）。
 	visibility *visibilityhttp.OperatorDecisionIntake
 	// warehouseGoods 是商品代录（ADR-0384 决定二）。仓配开关关着时它照样建出来，只是没有任何端点问到它。
@@ -358,7 +360,12 @@ func buildOperatorDecisionIntakes(
 	if err != nil {
 		return operatorDecisionIntakes{}, err
 	}
-	return operatorDecisionIntakes{shipment: shipment, transport: transport, nodeOperations: nodeOperations, customs: customs,
+	shipmentOnBehalf, err := shipmenthttp.NewOnBehalfIntake(shipmentAuthenticator, targets, systemClock{})
+	if err != nil {
+		return operatorDecisionIntakes{}, err
+	}
+	return operatorDecisionIntakes{shipment: shipment, shipmentOnBehalf: shipmentOnBehalf,
+		transport: transport, nodeOperations: nodeOperations, customs: customs,
 		settlement: settlement, networkRouting: networkRouting, visibility: visibility, warehouseGoods: warehouseGoods,
 		warehousePreAdvice: warehousePreAdvice, warehousePreAdviceClose: warehousePreAdviceClose,
 		warehouseDiscrepancyConclusion: warehouseDiscrepancyConclusion,
@@ -601,4 +608,21 @@ func buildOperatorOperationsReads(minter *accessidentity.OperatorMinter) (operat
 		settlementOperationsRead: settlement,
 		governanceOperationsRead: governance,
 	}, nil
+}
+
+// buildOnBehalfSubmissionIntake 装运单代录的提交口 Intake（dox/decisions.md「运单代录」）：认证方与委托侧各运营决定同一只铸造器，
+// ownership 与首方提交口、提交编排读同一本登记册（buildProductionOwnership 头注）。
+func buildOnBehalfSubmissionIntake(
+	minter *accessidentity.OperatorMinter,
+	accounts psports.CustomerAccountStanding,
+	ownership psports.ProductionOwnershipAuthority,
+) (*shipmenthttp.OnBehalfSubmissionIntake, error) {
+	if minter == nil {
+		return nil, errors.New("on-behalf submission intake needs a minter")
+	}
+	authenticator, err := psaccess.NewOperatorAuthenticator(minter)
+	if err != nil {
+		return nil, err
+	}
+	return shipmenthttp.NewOnBehalfSubmissionIntake(authenticator, accounts, ownership, systemClock{})
 }

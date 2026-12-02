@@ -5,6 +5,7 @@ import {
   customerNameIndexOf,
   defaultShipmentSort,
   shipmentListConditions,
+  shipmentStandingOf,
   shipmentStates,
 } from './shipment-request-list';
 import { catalogueConditionsNarrow, catalogueRequestPath } from '../catalogue-query';
@@ -27,6 +28,27 @@ const row = (overrides: Partial<ShipmentRequestSummary>): ShipmentRequestSummary
 });
 
 const names = new Map([['SYN-ACCOUNT-01', '合成货主一号']]);
+
+test('状态那一格：各件有了结果就换成结果的词，只完成一部分带几件里的几件；还没有结果照旧显运单状态', () => {
+  const completion = (finalized: number, cancelled: number, delivered: number, total: number) => ({
+    state: finalized === 0 ? 'NONE' : finalized < total ? 'PARTIAL' : 'COMPLETE',
+    finalized,
+    cancelled,
+    delivered,
+    total,
+  });
+  const standing = (overrides: Partial<ShipmentRequestSummary>) => shipmentStandingOf(row({ state: 'ACCEPTED', ...overrides }));
+  // 没受理的不带完成度；受理了还没有哪一件有结果：都显运单状态。
+  deepEqual(shipmentStandingOf(row({})), { code: 'SUBMITTED', tally: '' });
+  deepEqual(standing({ completion: completion(0, 0, 0, 2) }), { code: 'ACCEPTED', tally: '' });
+  // 都签收、两件签了一件、都取消。
+  deepEqual(standing({ completion: completion(1, 0, 1, 1) }), { code: 'effective-delivery', tally: '' });
+  deepEqual(standing({ completion: completion(1, 0, 1, 2) }), { code: 'effective-delivery', tally: '1/2 件' });
+  deepEqual(standing({ completion: completion(2, 2, 0, 2) }), { code: 'PARCEL_CANCELLED', tally: '' });
+  // 一件签收一件取消、或是退回之类别的结果：说已完结，不冒充签收。
+  deepEqual(standing({ completion: completion(2, 1, 1, 2) }), { code: 'final-outcome-adopted', tally: '' });
+  deepEqual(standing({ completion: completion(1, 0, 0, 3) }), { code: 'final-outcome-adopted', tally: '1/3 件' });
+});
 
 test('客户账户册答复建名称索引；非业务答案交回 null；转写不到的账户不进索引', () => {
   const index = customerNameIndexOf({

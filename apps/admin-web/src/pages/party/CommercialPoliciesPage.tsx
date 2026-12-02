@@ -19,7 +19,7 @@ import { RegistrationPanel, chipClass } from '../../components/registration';
 import { catalogueViewState } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import {
   commercialPolicyConditions,
   commercialPolicyLoaders,
@@ -187,7 +187,7 @@ function PolicyRegisters({
         search={{ value: search, onChange: setSearch, placeholder: '搜编号、版本或引用' }}
         // 带状态的册胶囊常摆：筛空了也要能点回「全部」。
         extraFilters={withStatus ? <VersionStatusChips value={statusFilter} onChange={setStatusFilter} /> : undefined}
-        toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+        pagination={pagination}
         columns={workbenchColumns}
         rows={visibleRows}
         rowKey={(row) => row.key}

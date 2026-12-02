@@ -7,7 +7,7 @@ import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState, formatRange } from '../catalogue-view';
 import { matchesSearch } from '../party/list-order';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { allStatuses, pageStatusChips } from '../operations/list-conditions';
 import { PageOnlyNote, PageOnlySearch } from '../visibility/page-only';
 import {
@@ -225,7 +225,7 @@ function CatalogueSection({ view, sections }: { view: Exclude<View, 'regions'>; 
       columns={columnsOf[view]}
       renderDetail={(row, close) => <CatalogueDetail view={view} row={row} onClose={close} />}
       onRefresh={retry}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       viewState={catalogueViewState(answer, pageRows.length, retry, {
         module: info,
         endpoint: `GET /customs-ports-paths?registry=${registry}`,

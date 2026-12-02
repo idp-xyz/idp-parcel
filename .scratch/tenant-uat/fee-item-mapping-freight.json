@@ -1,0 +1,6 @@
+{
+  "tenantId": "IDP-DEMO",
+  "pricingChargeCode": "BASE_FREIGHT",
+  "feeItem": "IDP-FEE-ITEM-FREIGHT-01",
+  "basisRef": "IDP-FEE-MAPPING-BASIS-FREIGHT-01"
+}

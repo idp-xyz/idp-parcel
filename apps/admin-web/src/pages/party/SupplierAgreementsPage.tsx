@@ -14,7 +14,7 @@ import { primaryActionClass } from '../../components/primary-action';
 import { catalogueViewState } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { usePushedAddress } from '../../templates/use-pushed-address';
@@ -125,7 +125,7 @@ function SupplierAgreementWorkbench({
         search={{ value: search, onChange: setSearch, placeholder: '搜索协议、供应商或价格表' }}
         // 胶囊常摆：筛空了也要能点回「全部」。
         extraFilters={<VersionStatusChips value={statusFilter} onChange={setStatusFilter} />}
-        toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+        pagination={pagination}
         columns={workbenchColumns}
         rows={visibleRows}
         rowKey={(row) => row.key}

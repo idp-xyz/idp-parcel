@@ -8,12 +8,12 @@ import {
   findShipmentRequestViewsByDocumentNumber,
   withdrawShipmentRequest,
   type ApiResult,
-  type WithdrawalDraft,
   type WithdrawalResponseBody,
 } from './api';
 import { documentTypeWords } from '../../vocabulary/document-numbering';
 import { lookUpShipmentRef, shipmentRefProblem, shipmentRefText, type ShipmentRef } from './shipment-ref';
 import { withdrawalOutcomeViews, type OutcomeView } from './presentation';
+import { instructionProblems, originalHint, withdrawalDraftOf } from './on-behalf';
 import { Field, inputClass, NoticeCard, Section } from './controls';
 import { ResultPanel } from './ResultPanel';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
@@ -22,61 +22,35 @@ import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 // 走 UC-PS-006,不在本页;部分成员的删改走新提交版本,也不在本页——放一个
 // 「按包裹撤回」的口子就是替客户绕过整份判断。
 //
-// 撤回请求自己的来源信封与原提交分开(合用会被判成原提交的重放),两者都由接入
-// 适配器从认证结果铸造;页面只声明客户可声明的部分:指名哪份委托、谁在请求、
-// 依据什么原因。指名委托的那一格收运单号(单据号,ADR-0355 决定十一),也收委托标识(上线前的老运单没有运单号):撤回口
-// 照首方契约按委托标识找委托,所以提交前先经委托查阅把它解析成委托标识(shipment-ref.ts),确认弹层两样都写出来;
-// 「客户单号」是原提交的来源请求键。
+// 这一页是运单代录(dox/decisions.md「运单代录」):运营照客户的指令原件替客户撤。页面只送三样——指名哪份委托、
+// 为什么撤、凭的是哪一份原件;租户与代录人由服务端按登录身份记下。指名委托的那一格收运单号(单据号,ADR-0355 决定十一),
+// 也收委托标识(上线前的老运单没有运单号),提交前先经委托查阅解析成委托标识(shipment-ref.ts),确认弹层两样都写出来。
 
 const shipmentNumberName = documentTypeWords.SHIPMENT.numberName;
 
 interface WithdrawalFormState {
-  originalRequestKey: string;
   /** 运单号或委托标识,提交前解析成委托标识。 */
   shipmentRef: string;
-  submissionVersionId: string;
-  requesterReference: string;
-  reasonReference: string;
+  reason: string;
+  original: string;
 }
 
-const emptyForm: WithdrawalFormState = {
-  originalRequestKey: '',
-  shipmentRef: '',
-  submissionVersionId: '',
-  requesterReference: '',
-  reasonReference: '',
-};
+const emptyForm: WithdrawalFormState = { shipmentRef: '', reason: '', original: '' };
 
-// 必填集取 UC-PS-005 撤回请求的最低业务语义:目标委托、来源请求身份、请求方与
-// 原因缺一即构造不出撤回请求。授权判定属服务端,页面不判。
+// 必填集:目标委托、原因与所凭原件缺一即构造不出代录撤回。授权判定属服务端,页面不判。
 function validate(form: WithdrawalFormState): Record<string, string> {
-  const errors: Record<string, string> = {};
+  const errors: Record<string, string> = { ...instructionProblems(form, '撤回') };
   if (!form.shipmentRef.trim()) errors.shipmentRef = `请填写${shipmentNumberName}或委托标识。`;
-  if (!form.originalRequestKey.trim()) errors.originalRequestKey = '请填写客户单号。';
-  if (!form.requesterReference.trim()) errors.requesterReference = '请填写是谁提出撤回。';
-  if (!form.reasonReference.trim()) errors.reasonReference = '请填写撤回原因。';
   return errors;
-}
-
-function buildDraft(form: WithdrawalFormState, ref: ShipmentRef): WithdrawalDraft {
-  const version = form.submissionVersionId.trim();
-  return {
-    originalRequestKey: form.originalRequestKey.trim(),
-    shipmentRequestId: ref.shipmentRequestId,
-    submissionVersionId: version === '' ? undefined : version,
-    requesterReference: form.requesterReference.trim(),
-    reasonReference: form.reasonReference.trim(),
-  };
 }
 
 // 确认弹层的正文(票 admin-web-workspace-form/05 第 3 条,蓝图 21.2):写明撤的是哪票运单、影响什么、以谁的名义,
 // 不写「确定吗」。边界句取 UC-PS-005 的口径:撤回终止整份尚未决定的委托,不删除原始提交与判断历史。
 function withdrawalConfirmText(form: WithdrawalFormState, ref: ShipmentRef): string {
-  const draft = buildDraft(form, ref);
   return (
-    `将撤回${shipmentRefText(ref)}这一票,客户单号 ${draft.originalRequestKey}:` +
+    `将替客户撤回${shipmentRefText(ref)}这一票:` +
     `它不再等受理;录过的内容与记录都保留,撤回本身也记在案。` +
-    `申请人 ${draft.requesterReference},原因:${draft.reasonReference}。`
+    `原因:${form.reason.trim()}。所凭原件:${form.original.trim()}。代录人记为你本人。`
   );
 }
 
@@ -123,7 +97,7 @@ export function WithdrawShipmentRequestPage() {
     if (resolved === null) return;
     setPending(true);
     try {
-      setResult(await withdrawShipmentRequest(buildDraft(form, resolved)));
+      setResult(await withdrawShipmentRequest(withdrawalDraftOf(resolved.shipmentRequestId, form)));
     } finally {
       setPending(false);
     }
@@ -135,12 +109,12 @@ export function WithdrawShipmentRequestPage() {
         <header>
           <h1 className="type-title font-bold text-idpxyz-textBright">撤回运单</h1>
           <p className="type-body leading-5 text-idpxyz-textMuted mt-1">
-            客户在运单受理之前要停掉它,在这里整票撤回;录过的内容不会删。已经受理的运单要停,请走「取消运单」。
+            客户在运单受理之前要停掉它,在这里照客户的指令替他整票撤回;录过的内容不会删。已经受理的运单要停,请走「取消运单」。
           </p>
         </header>
 
         <Section title="哪一票运单">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3">
             <Field
               label={`${shipmentNumberName}(或委托标识)`}
               required
@@ -149,22 +123,16 @@ export function WithdrawShipmentRequestPage() {
             >
               <input className={`${inputClass} font-mono`} value={form.shipmentRef} onChange={(event) => setField('shipmentRef')(event.target.value)} />
             </Field>
-            <Field label="客户单号" required error={errors.originalRequestKey} hint={`客户下单时自己的单号;与${shipmentNumberName}一起才能找到这票运单。`}>
-              <input className={`${inputClass} font-mono`} value={form.originalRequestKey} onChange={(event) => setField('originalRequestKey')(event.target.value)} />
-            </Field>
-            <Field label="哪一版" hint="客户改过资料时才需要填版本;不填就按最新一版。">
-              <input className={`${inputClass} font-mono`} value={form.submissionVersionId} onChange={(event) => setField('submissionVersionId')(event.target.value)} />
-            </Field>
           </div>
         </Section>
 
-        <Section title="谁要撤、为什么">
+        <Section title="为什么撤、凭什么">
           <div className="grid grid-cols-2 gap-3">
-            <Field label="谁提出撤回" required error={errors.requesterReference} hint="客户或联系人的名字 / 编号,记在撤回记录里。">
-              <input className={inputClass} value={form.requesterReference} onChange={(event) => setField('requesterReference')(event.target.value)} />
+            <Field label="撤回原因" required error={errors.reason} hint="一句话说明,记在撤回记录里。">
+              <input className={inputClass} value={form.reason} onChange={(event) => setField('reason')(event.target.value)} />
             </Field>
-            <Field label="撤回原因" required error={errors.reasonReference} hint="一句话说明,记在撤回记录里。">
-              <input className={inputClass} value={form.reasonReference} onChange={(event) => setField('reasonReference')(event.target.value)} />
+            <Field label="客户指令原件" required error={errors.original} hint={originalHint}>
+              <input className={inputClass} value={form.original} onChange={(event) => setField('original')(event.target.value)} />
             </Field>
           </div>
         </Section>
@@ -205,7 +173,7 @@ const unknownOutcome: OutcomeView = {
   note: '系统交回了本页还不认识的结果,请按技术详情里的结果码核对记录。',
 };
 
-function WithdrawalOutcomeCard({ body, status }: { body: WithdrawalResponseBody; status: number }) {
+export function WithdrawalOutcomeCard({ body, status }: { body: WithdrawalResponseBody; status: number }) {
   const view = withdrawalOutcomeViews[body.outcome] ?? unknownOutcome;
   return (
     <NoticeCard title={view.label} titleClass={view.affirmative ? 'text-idpxyz-accent' : 'text-idpxyz-textBright'}>

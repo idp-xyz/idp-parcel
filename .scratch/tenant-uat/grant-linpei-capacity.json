@@ -1,0 +1,23 @@
+{
+  "tenantId": "IDP-DEMO",
+  "grants": [
+    {
+      "grantId": "IDP-GRANT-LINPEI-CAPACITY-RESERVATION-01",
+      "issuer": "http://127.0.0.1:5557/dex",
+      "subject": "CgZMSU5QRUkSBWxvY2Fs",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "CAPACITY_RESERVATION",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-GRANT-BASIS-CAPACITY-01"
+    },
+    {
+      "grantId": "IDP-GRANT-LINPEI-LOAD-ASSIGNMENT-01",
+      "issuer": "http://127.0.0.1:5557/dex",
+      "subject": "CgZMSU5QRUkSBWxvY2Fs",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "LOAD_ASSIGNMENT",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-GRANT-BASIS-CAPACITY-01"
+    }
+  ]
+}

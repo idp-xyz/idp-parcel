@@ -72,11 +72,17 @@ type CustomerClientAuthenticator interface {
 // 提交口的生产写不在铸造侧判准入范围：它的生产归属由编排自己判（ADR-0139 决定八）。
 type CustomerSubmissionIntake struct {
 	authenticator CustomerClientAuthenticator
-	ownership     ports.ProductionOwnershipAuthority
-	clock         ports.Clock
-	requests      platformidentity.Minter
-	batches       platformidentity.Minter
-	parcels       platformidentity.Minter
+	*submissionCommands
+}
+
+// submissionCommands 把一份来源身份已定的草案译成提交命令：上面四件事里认证之后的那三件半。首方客户渠道与运单代录
+// （on_behalf_submission.go）共用这一只——两边差的只是来源身份从哪来，同一份内容经哪一边进来都得出同一个摘要、同一组要素。
+type submissionCommands struct {
+	ownership ports.ProductionOwnershipAuthority
+	clock     ports.Clock
+	requests  platformidentity.Minter
+	batches   platformidentity.Minter
+	parcels   platformidentity.Minter
 }
 
 var _ SubmissionIntake = (*CustomerSubmissionIntake)(nil)
@@ -90,29 +96,33 @@ func NewCustomerSubmissionIntake(
 	fail := func(err error) (*CustomerSubmissionIntake, error) {
 		return nil, fmt.Errorf("parcel shipment http: customer submission intake: %w", err)
 	}
-	if authenticator == nil || ownership == nil || clock == nil {
+	if authenticator == nil {
 		return fail(errors.New("needs an authenticator, an ownership authority and a clock"))
+	}
+	commands, err := newSubmissionCommands(ownership, clock)
+	if err != nil {
+		return fail(err)
+	}
+	return &CustomerSubmissionIntake{authenticator: authenticator, submissionCommands: commands}, nil
+}
+
+func newSubmissionCommands(ownership ports.ProductionOwnershipAuthority, clock ports.Clock) (*submissionCommands, error) {
+	if ownership == nil || clock == nil {
+		return nil, errors.New("needs an authenticator, an ownership authority and a clock")
 	}
 	requests, err := platformidentity.NewMinter(identity.ShipmentRequestPrefix)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 	batches, err := platformidentity.NewMinter(identity.SubmissionBatchPrefix)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
 	parcels, err := platformidentity.NewMinter(identity.DeclaredParcelPrefix)
 	if err != nil {
-		return fail(err)
+		return nil, err
 	}
-	return &CustomerSubmissionIntake{
-		authenticator: authenticator,
-		ownership:     ownership,
-		clock:         clock,
-		requests:      requests,
-		batches:       batches,
-		parcels:       parcels,
-	}, nil
+	return &submissionCommands{ownership: ownership, clock: clock, requests: requests, batches: batches, parcels: parcels}, nil
 }
 
 // submissionDraft 是首方提交口的载荷形状：管理台提交页的草案形状（`apps/admin-web` 的 `ShipmentRequestDraft`）加一格接入
@@ -125,35 +135,25 @@ type submissionDraft struct {
 	RequestedServiceProduct   string  `json:"requestedServiceProduct"`
 	RequestEffectiveAt        *string `json:"requestEffectiveAt"`
 	SenderRelation            string  `json:"senderRelation"`
-	SenderAddress             string  `json:"senderAddress"`
-	// SenderPostalCode / SenderCountryCode 与收件那一对是寄 / 收两范围的地址要素（PS CONTEXT「地址要素」；pp-seams/05）：
-	// 译成按封闭要素名命名的范围条目，随同一次规范化既进摘要又挑成要素子段进命令。四格都可缺席——缺席即那一格没报。
+	// 寄件与收件各七格是寄 / 收两范围的地址要素（PS CONTEXT「地址要素」）：姓名、电话、街道地址、城市、省州、邮编、
+	// 国家 / 地区码。译成按封闭要素名命名的范围条目，随同一次规范化既进摘要又挑成要素子段进命令。每格都可缺席——缺席即
+	// 那一格没报；哪几格必须报由服务产品采用的提交条件说，不在这道口上拒。
 	// 它们是本仓自己那张页面的草案字段，不是任何租户的渠道字段名。
-	SenderPostalCode     string `json:"senderPostalCode"`
-	SenderCountryCode    string `json:"senderCountryCode"`
-	RecipientRelation    string `json:"recipientRelation"`
-	RecipientAddress     string `json:"recipientAddress"`
-	RecipientPostalCode  string `json:"recipientPostalCode"`
-	RecipientCountryCode string `json:"recipientCountryCode"`
-	// 寄 / 收两方的结构化地址要素（dox/contexts/parcel-shipment.md「地址要素」）：向渠道买面单要的那几格。与上面的单行地址
-	// 并存——单行地址只进摘要给人看，这几格进要素子段给面单请求用。都可缺席。
-	SenderName       string `json:"senderName"`
-	SenderCompany    string `json:"senderCompany"`
-	SenderStreet1    string `json:"senderStreet1"`
-	SenderStreet2    string `json:"senderStreet2"`
-	SenderCity       string `json:"senderCity"`
-	SenderRegion     string `json:"senderRegion"`
-	SenderPhone      string `json:"senderPhone"`
-	SenderEmail      string `json:"senderEmail"`
-	RecipientName    string `json:"recipientName"`
-	RecipientCompany string `json:"recipientCompany"`
-	RecipientStreet1 string `json:"recipientStreet1"`
-	RecipientStreet2 string `json:"recipientStreet2"`
-	RecipientCity    string `json:"recipientCity"`
-	RecipientRegion  string `json:"recipientRegion"`
-	RecipientPhone   string `json:"recipientPhone"`
-	RecipientEmail   string `json:"recipientEmail"`
-
+	SenderName              string                `json:"senderName"`
+	SenderPhone             string                `json:"senderPhone"`
+	SenderAddress           string                `json:"senderAddress"`
+	SenderCity              string                `json:"senderCity"`
+	SenderRegion            string                `json:"senderRegion"`
+	SenderPostalCode        string                `json:"senderPostalCode"`
+	SenderCountryCode       string                `json:"senderCountryCode"`
+	RecipientRelation       string                `json:"recipientRelation"`
+	RecipientName           string                `json:"recipientName"`
+	RecipientPhone          string                `json:"recipientPhone"`
+	RecipientAddress        string                `json:"recipientAddress"`
+	RecipientCity           string                `json:"recipientCity"`
+	RecipientRegion         string                `json:"recipientRegion"`
+	RecipientPostalCode     string                `json:"recipientPostalCode"`
+	RecipientCountryCode    string                `json:"recipientCountryCode"`
 	DestinationServiceScope string                `json:"destinationServiceScope"`
 	Parcels                 []declaredParcelDraft `json:"parcels"`
 	// Goods 是委托级的货物明细（ADR-0373），PlatformShipment 是平台货件段（ADR-0374），都可缺席。
@@ -195,6 +195,15 @@ func (intake *CustomerSubmissionIntake) IntakeSubmission(
 	if err != nil {
 		return application.SubmitShipmentRequestCommand{}, err
 	}
+	return intake.commandFor(ctx, identity, draft)
+}
+
+// commandFor 把一份草案译成提交命令。来源身份由调用方给：它只取自认证结果，草案里没有它的任何一格。
+func (intake *submissionCommands) commandFor(
+	ctx context.Context,
+	identity domain.SourceIdentity,
+	draft submissionDraft,
+) (application.SubmitShipmentRequestCommand, error) {
 	scope, err := domain.NewCustomerAccountAdmissionScope(identity.TenantID(), identity.CustomerAccountID())
 	if err != nil {
 		return application.SubmitShipmentRequestCommand{}, err
@@ -461,7 +470,7 @@ func customerDeclaredReferences(
 // 的端口注释把这条写死了：「客户参考号不得变成内部标识」。代价是同一份内容重发两次会
 // 签出两组新标识。委托已建时那一组用不上：重放在来源身份上就被认出，答的是原委托。只有上一次
 // 保全之后没建成单，重发接着建单时才用这一组——上一组从没落库，客户手里也没有它。
-func (intake *CustomerSubmissionIntake) mintInternalIdentities(
+func (intake *submissionCommands) mintInternalIdentities(
 	parcelCount int,
 ) (domain.ShipmentRequestID, domain.SubmissionBatchID, []domain.DeclaredParcelID, error) {
 	requestValue, err := intake.requests.Next()
@@ -499,36 +508,36 @@ func (intake *CustomerSubmissionIntake) mintInternalIdentities(
 // 缺席的字段整条不进——`CanonicalContentEntry` 把「显式清空」与「条目缺席」定为两种内容，
 // 给缺席字段补一条空值条目会把前者的语义安在后者头上。
 //
-// 邮编与国家 / 地区码四格不用本文件自造的点号名，而取 domain.AddressElementEntryName 拼出的封闭名字：
-// 那是 AddressElementsOf 唯一认的名字，本形状用别的名字它们就只进摘要、进不了要素子段。
+// 寄 / 收两范围的地址要素各格不用本文件自造的点号名，而取 domain.AddressElementEntryName 拼出的封闭名字：
+// 那是 AddressElementsOf 唯一认的名字，本形状用别的名字它们就只进摘要、进不了要素子段。街道地址原先叫
+// `sender.address` / `recipient.address`、只进摘要；改用封闭名之后带这两格的载荷摘要随之不同，跨这次部署重发的同一请求
+// 会答来源冲突（dox/decisions.md「寄收件人资料」）。
 func scopeEntries(draft submissionDraft) []domain.CanonicalContentEntry {
 	sender, delivery := domain.SenderPlaceDataGroup(), domain.DeliveryPlaceDataGroup()
-	values := map[string]string{
+	entries := map[string]string{
 		"sender.relation":          draft.SenderRelation,
-		"sender.address":           draft.SenderAddress,
 		"recipient.relation":       draft.RecipientRelation,
-		"recipient.address":        draft.RecipientAddress,
 		"destination.serviceScope": draft.DestinationServiceScope,
 	}
-	for element, value := range map[domain.AddressElementName]string{
-		domain.PostalCodeElement: draft.SenderPostalCode, domain.CountryCodeElement: draft.SenderCountryCode,
-		domain.NameElement: draft.SenderName, domain.CompanyElement: draft.SenderCompany,
-		domain.Street1Element: draft.SenderStreet1, domain.Street2Element: draft.SenderStreet2,
-		domain.CityElement: draft.SenderCity, domain.RegionElement: draft.SenderRegion,
-		domain.PhoneElement: draft.SenderPhone, domain.EmailElement: draft.SenderEmail,
+	for group, values := range map[domain.SourceDataGroupReference]map[domain.AddressElementName]string{
+		sender: {
+			domain.ContactNameElement: draft.SenderName, domain.ContactPhoneElement: draft.SenderPhone,
+			domain.AddressLineElement: draft.SenderAddress, domain.CityElement: draft.SenderCity,
+			domain.RegionElement: draft.SenderRegion, domain.PostalCodeElement: draft.SenderPostalCode,
+			domain.CountryCodeElement: draft.SenderCountryCode,
+		},
+		delivery: {
+			domain.ContactNameElement: draft.RecipientName, domain.ContactPhoneElement: draft.RecipientPhone,
+			domain.AddressLineElement: draft.RecipientAddress, domain.CityElement: draft.RecipientCity,
+			domain.RegionElement: draft.RecipientRegion, domain.PostalCodeElement: draft.RecipientPostalCode,
+			domain.CountryCodeElement: draft.RecipientCountryCode,
+		},
 	} {
-		values[domain.AddressElementEntryName(sender, element)] = value
+		for element, value := range values {
+			entries[domain.AddressElementEntryName(group, element)] = value
+		}
 	}
-	for element, value := range map[domain.AddressElementName]string{
-		domain.PostalCodeElement: draft.RecipientPostalCode, domain.CountryCodeElement: draft.RecipientCountryCode,
-		domain.NameElement: draft.RecipientName, domain.CompanyElement: draft.RecipientCompany,
-		domain.Street1Element: draft.RecipientStreet1, domain.Street2Element: draft.RecipientStreet2,
-		domain.CityElement: draft.RecipientCity, domain.RegionElement: draft.RecipientRegion,
-		domain.PhoneElement: draft.RecipientPhone, domain.EmailElement: draft.RecipientEmail,
-	} {
-		values[domain.AddressElementEntryName(delivery, element)] = value
-	}
-	return canonicalEntries(values)
+	return canonicalEntries(entries)
 }
 
 func serviceEntries(draft submissionDraft) []domain.CanonicalContentEntry {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -338,6 +339,38 @@ func (repository *SignalEpisodes) SaveHit(
 		return fmt.Errorf("save signal hit: episode %s not found", snapshot.ID)
 	}
 	return nil
+}
+
+var _ ports.SignalEpisodeEnding = (*SignalEpisodes)(nil)
+
+// SaveEnd 落一期发作期的结束。条件里带「仍然活跃」：两个人同时结束同一期，后落的那一笔零行、答 false，先落的依据与
+// 结束人不被盖掉。租户条件进语句，理由同 SaveHit。
+func (repository *SignalEpisodes) SaveEnd(
+	ctx context.Context,
+	tenant domain.TenantID,
+	episode *domain.SignalEpisode,
+	endedBy string,
+) (bool, error) {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return false, fmt.Errorf("save signal episode end: %w", err)
+	}
+	if episode == nil || episode.Active() {
+		return false, fmt.Errorf("save signal episode end: episode has not ended")
+	}
+	if strings.TrimSpace(endedBy) == "" {
+		return false, fmt.Errorf("save signal episode end: who ended it is blank")
+	}
+	snapshot := episode.Snapshot()
+	tag, err := executor.Exec(ctx,
+		`UPDATE visibility_exception.signal_episode
+		    SET release_basis = $3, ended_at = $4, ended_by = $5
+		  WHERE tenant_id = $1 AND episode_id = $2 AND ended_at IS NULL`,
+		tenant.String(), snapshot.ID.String(), snapshot.ReleaseBasis, snapshot.EndedAt, endedBy)
+	if err != nil {
+		return false, fmt.Errorf("save signal episode end: %w", err)
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 func nullIfBlank(value string) *string {

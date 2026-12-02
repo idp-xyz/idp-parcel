@@ -1,0 +1,20 @@
+{
+  "tenantId": "IDP-DEMO",
+  "customerAccountId": "IDP-ACCOUNT-QINGHE",
+  "scope": "SYN-SCOPE-01",
+  "legalEntity": "IDP-LE-SH",
+  "anchorPolicyVersion": "IDP-ANCHOR-POLICY-QINGHE-01",
+  "anchorAt": "2026-01-02T00:00:00Z",
+  "requiredBases": [
+    "SERVICE_PRODUCT",
+    "ACCEPTANCE_RULE_PACKAGE",
+    "CUSTOMER_CONTRACT",
+    "SETTLEMENT_POLICY",
+    "PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY"
+  ],
+  "settlement": {
+    "counterparty": "IDP-PARTY-QINGHE",
+    "chargeScope": "IDP-CHARGE-FREIGHT",
+    "currency": "CNY"
+  }
+}

@@ -18,7 +18,7 @@ import { objectNouns } from '../../vocabulary/objects';
 import { formatInstant } from '../moment';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { listExceptionCaseRecords, type ExceptionCaseRecord } from './case-api';
 import { casePhaseCodes } from './case-presentation';
 import { ExceptionDetailPanel, RowStatusPill } from './ExceptionDetailPanel';
@@ -164,7 +164,7 @@ export function ExceptionCasesPage() {
             refreshing={answer === null}
             search={{ value: search, onChange: setSearch, placeholder: '搜案件号、包裹号、处理团队…' }}
             statusChips={statusChips}
-            toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+            pagination={pagination}
             columns={columns}
             rows={rows}
             rowKey={(row) => row.caseId}

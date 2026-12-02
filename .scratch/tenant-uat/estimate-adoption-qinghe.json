@@ -1,0 +1,6 @@
+{
+  "tenantId": "IDP-DEMO",
+  "accountId": "IDP-SETTLEMENT-ACCOUNT-QINGHE-01",
+  "form": "PER_PARCEL_SELL_TRIAL_SUM",
+  "pricingScopeId": "SYN-SCOPE-01"
+}

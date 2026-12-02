@@ -1,0 +1,15 @@
+{
+  "tenant_id": "IDP-DEMO",
+  "code": "SYN-LINE-CN-SG-01",
+  "version": 2,
+  "segments": ["SYN-CONN-SHA-SZX", "SYN-CONN-SZX-SIN", "SYN-CONN-SIN-LM"],
+  "business_timezone": "Asia/Shanghai",
+  "applicable_scope": "NETWORK_SERVICE",
+  "effective_from": "2026-01-02T00:00:00Z",
+  "basis": "IDP-NET-OPS/LINE-CN-SG-COST-01",
+  "cost_bases": [
+    {"segment_index": 0, "kind": "SUPPLIER_BUY_PLAN", "reference": "IDP-PLAN-CN-SG-COST-01/v1"},
+    {"segment_index": 1, "kind": "SUPPLIER_BUY_PLAN", "reference": "IDP-PLAN-CN-SG-COST-01/v1"},
+    {"segment_index": 2, "kind": "SUPPLIER_BUY_PLAN", "reference": "IDP-PLAN-CN-SG-COST-01/v1"}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "tenantId": "IDP-DEMO",
+  "scopeRef": "IDP-UNIT-CN-EXPORT-04",
+  "action": "FINAL_DELIVERY",
+  "boundaryRef": "IDP-PROC-CN-EXPORT",
+  "notAPrecondition": true
+}

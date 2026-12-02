@@ -30,12 +30,12 @@
 | 接受判断任务 | 针对当前提交版本的可续办判断工作。不是委托状态；任务未完成时委托仍为`已提交` |
 | 控制项结果 | 接受前财务控制里一项控制（预付冻结或信用校验）的结论。成立即表示提供方账本上有占用 |
 | 授权处置 | 财务控制不通过且策略交给授权角色时，对去向的决定：拒绝，或交客户补充。从不形成接受 |
-| 委托撤回 | 客户在决定形成前终止整份待决请求。不是运营企业拒绝 |
+| 委托撤回 | 客户在决定形成前终止整份待决请求，客户自己提或由运营照客户指令代录。不是运营企业拒绝 |
 | 委托接受基线 | 接受时形成的不可覆盖快照：成员、依据、资料 |
 | 客户原始资料 | 客户声明的寄收件、货物、申报与服务要求。不是节点实测、正式申报或计费资料 |
 | 客户原始资料版本 | 接受后经补充/更正请求形成的不可覆盖来源版本 |
 | 当前客户资料版本采用判断 | 某资料范围上当前可供下游消费的引用，派生而来，不可手工覆盖 |
-| 地址要素、声明测量 | 寄件与收件各一组：邮编、国家/地区码，以及向渠道买面单要的姓名、公司、街道两行、城市、州/省、电话、邮箱；客户给的毛重、可选尺寸与单位。都原样保存，不校验、不换算、不算体积重 |
+| 地址要素、声明测量 | 寄件与收件各七格：联系人姓名、联系电话、街道地址、城市、省州、邮编、国家/地区码；客户给的毛重、可选尺寸与单位。都原样保存，不校验、不换算、不算体积重 |
 | 货物明细 | 客户对一份委托装了什么的声明：内件性质、货物明细行、装箱分配 |
 | 收件地点引用 | 对外交出的复合引用（租户、委托、收件资料范围、资料版本锚）。地址本体留在本上下文 |
 | 来源请求身份 | 租户、客户账户、来源、来源请求键四段。只用于重放与冲突分类，不授予权限 |
@@ -57,13 +57,13 @@
 |---|---|
 | 生产归属 | `IDP_PARCEL` `OTHER` `UNRESOLVED` |
 | 接受校验组 | `CUSTOMER_RELATIONSHIP` `LEGAL_ENTITY_AND_CONTRACT` `PRODUCT_AND_SERVICE` `MEMBER_BASELINE` `REQUIRED_DOCUMENT` `PRE_ACCEPTANCE_FINANCIAL_CONTROL` `NETWORK_REACHABILITY`；结论 `PASSED` `FAILED` `UNDETERMINED` |
-| 提交条件 | `PLATFORM_SHIPMENT_DECLARED` `EVERY_PARCEL_HAS_PLATFORM_BOX_LABEL` `PACKING_DECLARED` |
+| 提交条件 | `PLATFORM_SHIPMENT_DECLARED` `EVERY_PARCEL_HAS_PLATFORM_BOX_LABEL` `PACKING_DECLARED` `DELIVERY_COUNTRY_DECLARED` `DELIVERY_POSTAL_CODE_DECLARED` `DELIVERY_ADDRESS_DECLARED` `RECIPIENT_CONTACT_DECLARED` `EVERY_PARCEL_HAS_DECLARED_WEIGHT` `GOODS_LINES_DECLARED` |
 | 控制项 | `PREPAID_FREEZE` `CREDIT_CHECK`；结论 `SATISFIED` `RESTRICTED`；共同通过条件 `ALL_CONTROLS_PASS`；失败处置 `REJECT` `AUTHORIZED_DISPOSITION` |
 | 财务控制接受侧结论 | `HELD` `CREDIT_EXPOSED` `RESTRICTED` `NOT_APPLICABLE`；授权处置去向 `REJECT` `CUSTOMER_SUPPLEMENT` |
 | 委托关联方向 | `REJECTED_CORRECTION` `ACCEPTED_RESHAPING` `WITHDRAWN_RESUBMISSION` |
 | 资料修订阶段 | `ACCEPTED_NOT_YET_RECEIVED` `RECEIVED_OR_MEASURED` `LABELLED_OR_BAGGED` `CUSTOMS_DATA_FORMING_NOT_SUBMITTED` `CUSTOMS_SUBMITTED` `CASE_CLOSED_OR_SERVICE_COMPLETED` |
 | 修订意图 | `SUPPLEMENT` `CORRECTION` `EXPLICIT_CLEAR`；资料采用判断 `ADOPTED` `AWAITING_REVIEW` |
-| 地址要素 | `POSTAL_CODE` `COUNTRY_CODE` `NAME` `COMPANY` `STREET_1` `STREET_2` `CITY` `REGION` `PHONE` `EMAIL` |
+| 地址要素 | `POSTAL_CODE` `COUNTRY_CODE` `REGION` `CITY` `ADDRESS_LINE` `CONTACT_NAME` `CONTACT_PHONE` |
 | 内件性质 | `GIFT` `DOCUMENTS` `COMMERCIAL_SAMPLE` `RETURNED_GOODS` `SALE_OF_GOODS` `OTHER`；申报格来源标记 `THIS_DECLARATION` `BOX_LIST` `COMMODITY_DECLARATION` |
 | 外部标识类型 | `CUSTOMER_PARCEL_NUMBER` `CHANNEL_PARCEL_NUMBER` `PLATFORM_BOX_LABEL`（三种都标识包裹）；关联终态 `VOIDED` `REPLACED` |
 | 面单交易状态 | `ESTABLISHED` `SUBMITTED_TO_CHANNEL` `RESULT_UNCERTAIN` `SUCCEEDED` `PARTIALLY_SUCCEEDED` `FAILED` |
@@ -106,6 +106,7 @@
 - 来源请求身份四段整体比较。同身份同摘要是重放，答原结果；同身份不同内容是冲突。`occurredAt`、`receivedAt` 变了仍是重放。
 - 提交时在同一事务里取单据号（类型 `SHIPMENT`）；重放答原号，新提交版本不换号。租户没登单据编号时区时照常提交、不带号；撞号这一次不建立委托。
 - 查询只认传入的授权查询作用域。不存在、越界、不覆盖答统一不可见结果；可见但无动作授权答未获授权。
+- 运单代录：运营照客户的指令原件替客户提交委托、补充委托、撤回委托或取消包裹，凭「运单代录」一种运营决定的授予，原件必填，不问合同委派。进的是客户渠道同一只编排，边界与判重不变；请求方记成代录的操作者，代录人与原件另记留痕（`on_behalf_record`），只在这次建成了委托、立下了新版本、落下了决定或是它们的重放时记。代录补充只带客户这次补的格，没提到的照当前提交版本原样带进新版本，货物明细连同装箱分配、平台货件各自整段换，不增减包裹；基准版本不是当前版本时不落。代录提交的客户账户由代录人指名，须是此刻有效的客户账户，不是的当场拒、不建委托；来源固定为 `OPERATOR_ON_BEHALF`。决定在 [decisions.md「运单代录」](../decisions.md#运单代录)。
 
 **接受、拒绝、撤回**
 
@@ -128,6 +129,7 @@
 - 资料修订阶段多格同时成立取靠后的一格；所需事实不可知时请求停在未决，不默认为最早阶段。允许什么由接单规则包的资料修订允许声明说，本上下文不自带矩阵。基础版本过期且与当前版本在同一范围重叠时停在`待复核`，不按最后到达覆盖。
 - 平台货件（如专线型 FBA 头程）是普通委托：一个平台货件一份委托、一箱一个包裹，差异由服务产品的接单规则承载，不设标志。场景见 [scenarios.md](../scenarios.md)。
 - 货物明细按委托整组替换，至多 999 行。本上下文只核形状，不核单价乘数量、净重或价值；装箱分配要么不报，要么报全。
+- 地址要素随提交版本进快照，每格可缺。哪几格必须报，由服务产品采用的接单规则包引用的提交条件说（随产品发布的有 FBA 头程与直发小包两份）；未满足不退单，停在等待受控补充。姓名、电话与街道只留在委托快照与资料版本上，由委托查阅交出；过界的地理投影只带国家/地区码与邮编。一版资料修订留下的是那一版自己的要素，不与前一版合并。
 - 收件地点引用按（租户，包裹）答：范围上无修订答接受基线锚，`已采用`答该版本锚，其余答收件地点未定。引用一经交出含义不变。
 
 **包裹取消、收寄与终局**
@@ -146,10 +148,9 @@
 
 **面单交易与继续尝试**
 
-- 面单交易由操作员经办，交易标识由调用方给，同一标识再建即已应用。没有渠道连接器时走手工路——照合同指名渠道依据建立、在渠道门户或邮件里办完再标成已提交、照回执录入结果。建立时的依据与录入的结果各记录入人与原件（结果必须有原件，建立可以没有）；择优建立是同一组口里的另一形，择优停在未配置就答 `CHANNEL_SELECTION_STOPPED`。
+- 面单交易由操作员经办，交易标识由调用方给，同一标识再建即已应用。没有渠道连接器时走手工路——照合同指名渠道依据建立、在渠道门户或邮件里办完再标成已提交、照回执录入结果。建立时的依据与录入的结果各记录入人与原件（结果必须有原件，建立可以没有）；择优建立是同一组口里的另一形，择优停在未配置就答 `CHANNEL_SELECTION_STOPPED`。授予三种：经办（建立、提交、结果不确定、后续动作、发往渠道、查渠道结果、在渠道上作废）`LABEL_TRANSACTION_OPERATION`，录入渠道结果与上传面单文件 `LABEL_CHANNEL_RESULT_ENTRY`，登记渠道端点 `LABEL_CHANNEL_ENDPOINT_REGISTRATION`。
 - 渠道账号登了渠道端点的交易可以「发往渠道」：先把`已提交渠道`单独落库，再调那家连接器，按渠道的处置记——受理或拒绝记结果并收下面单文件；请求确证没到渠道也记成失败（重发是另建一笔指回它的重试交易）；说不清只标`结果不确定`、绝不重发，已经交出的面单文件照收、面单号写进答复。调用发出之后调用方断开不影响结果落库。`结果不确定`经渠道的查询口收口，渠道没有查询口就如实说、交人照回执录入。没登端点、登的连接器产品里没有、端点登了而凭据变量在运行环境里没有值或固定取值没登全，都答未配置并列出缺的；委托资料缺面单要的格，答缺哪几格。这两种都不动交易、不调渠道。在渠道上作废一次一件：渠道受理才记`渠道作废`；渠道没有作废口的，在门户作废后走后续动作口。
-- 渠道端点按渠道账号登记，只增修订、取最新一条：哪家连接器、地址（只收 https，回环上的 http 给本机沙箱用）、凭据的环境变量名（形如 `IDP_PARCEL_LABEL_<租户段>__<名字>`，只能指名本租户的，值不进库；见 [decisions.md「面单渠道」](../decisions.md#面单渠道)）、超时（必给，没有默认）、这家渠道要的固定取值。面单内容全取自委托资料：寄收件两方读地址要素，必填姓名、街道一、城市、邮编、国家；逐件读声明测量，必填重量；一笔交易覆盖的各件必须属同一份委托（一次请求只有一组寄收件），不是就按缺格点名那一件。范围上有已采用的修订时只读那一版自己带的格，不回退基线——更正地址要把整段重报。随产品的连接器只有 USPS：国内面单，一件一次调用，面单随下单交回，没有查询口。
-- 授予三种：经办（建立、提交、结果不确定、后续动作、发往渠道、查渠道结果、在渠道上作废）`LABEL_TRANSACTION_OPERATION`，录入渠道结果与上传面单文件 `LABEL_CHANNEL_RESULT_ENTRY`，登记渠道端点 `LABEL_CHANNEL_ENDPOINT_REGISTRATION`。
+- 渠道端点按渠道账号登记，只增修订、取最新一条：哪家连接器、地址（只收 https，回环上的 http 给本机沙箱用）、凭据的环境变量名（形如 `IDP_PARCEL_LABEL_<租户段>__<名字>`，只能指名本租户的，值不进库；见 [decisions.md「面单渠道」](../decisions.md#面单渠道)）、超时（必给，没有默认）、这家渠道要的固定取值。面单内容全取自委托资料：寄收件两方读地址要素，必填联系人姓名、街道地址、城市、邮编、国家/地区码（公司、街道第二行与邮箱不在地址要素里，面单上没有）；逐件读声明测量，必填重量；一笔交易覆盖的各件必须属同一份委托（一次请求只有一组寄收件），不是就按缺格点名那一件。范围上有已采用的修订时只读那一版自己带的格，不回退基线——更正地址要把整段重报。随产品的连接器只有 USPS：国内面单，一件一次调用，面单随下单交回，没有查询口。
 - 交易结果与逐包裹结果分别保存，互不覆盖。渠道结果不确定不等于失败；交易级失败不推导包裹失败，面单成功也不自动构成包裹终局。
 - 渠道交回的面单文件按件记在交易上：名目与格式按渠道叫法，粒度只有逐件、一批两格，摘要必带（`sha256:` 前缀）、定位符可缺。本体落在本产品自己的库里（`label_document_body`，按租户与摘要唯一），与记录同一笔；记录只在`已提交渠道`之后收。操作员从渠道门户下载后上传的，本体上记录入人与原件（原件必填）；连接器交来的两格为空。本体按摘要下载，响应带媒体类型，浏览器能直接打印。
 - 面单服务终局跨该包裹全部相关交易判断：实际承运商首次有效收寄即终局；否则须受控关闭已生效且未重开、全部交易已定案、没有有效或待确认的面单结果。受控关闭与重开由授权的运营角色明确形成，系统不自动形成，决定只追加。关闭只拒绝截断边界之后的新尝试，不动既有交易。当前存在有效终局时不得重开。原关闭因货主指令形成的，重开要同一货主账户新的授权证据。
@@ -163,7 +164,7 @@
 
 ## 生命周期
 
-- **委托**：已提交 →（新提交版本，可多次）→ 已接受、已拒绝或已撤回，三者单向、互不转换。已接受之后只按包裹结果派生完成度，不能人工设置；全部成员都是取消终局时派生为已取消。
+- **委托**：已提交 →（新提交版本，可多次）→ 已接受、已拒绝或已撤回，三者单向、互不转换。已接受之后只按包裹结果派生完成度，不能人工设置；全部成员都是取消终局时派生为已取消。委托查阅对已接受的委托带这份完成度（已有结果、其中取消与有效交付各几件），没接受的不带；单份另带哪几件已取消（有有效取消、没有当前终局，连同取消时刻）与这份委托上的代录留痕。
 - **客户原始资料版本**：收到请求先保全 → 受理后形成版本 → 派生采用判断 → 下游各自重新判断。
 - **包裹**：接受时进入成员基线 → 取消边界前可取消 → 有效网络收寄形成正式承诺 → 越界后只能处置 → 终局服务结果。
 - **面单交易**：建立 → 已提交渠道 →（结果不确定）→ 成功、部分成功或失败；之后可追加渠道作废、渠道退款、替代。 **面单继续尝试**：开放 ⇄ 受控关闭；有效终局存在时禁止重开。 **外部标识关联**：适用 → 已作废或已被替代，两者都是终态。
@@ -174,15 +175,13 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 客户：提交、补充、撤回 | `/v1/shipment-requests` `/v1/shipment-requests/supplements` `/v1/shipment-requests/withdrawals` |
-| 客户：资料修订、包裹取消 | `/v1/shipment-requests/source-data-amendments` `/v1/shipment-requests/parcel-cancellations` |
+| 客户：提交、补充、撤回、资料修订、包裹取消 | `/v1/shipment-requests` 及其下的 `/supplements` `/withdrawals` `/source-data-amendments` `/parcel-cancellations` |
 | 运营：复核、拒绝、授权处置 | `/shipment-requests/manual-review-completions` `/shipment-requests/rejections` `/shipment-requests/authorized-dispositions` |
+| 运营：代录提交、补充、撤回、取消 | `/shipment-requests-on-behalf` `/shipment-request-supplements-on-behalf` `/shipment-request-withdrawals-on-behalf` `/shipment-request-parcel-cancellations-on-behalf` |
 | 运营：受控关闭与重开 | `/shipment-requests/continued-attempt-closures` `/shipment-requests/continued-attempt-reopenings` |
-| 运营：取消先后冲突 | `/cancellation-order-conflicts` `/cancellation-order-conflict-decisions` |
-| 运营：释放未受理册 | `/control-release-refusals` `/control-release-refusal-handlings` |
+| 运营：取消先后冲突、释放未受理册 | `/cancellation-order-conflicts` `/cancellation-order-conflict-decisions` `/control-release-refusals` `/control-release-refusal-handlings` |
 | 运营：收寄后处置 | `/post-intake-disposition-decisions` `/post-intake-disposition-requests` `/post-intake-disposition-manual-items` `/post-intake-disposition-manual-item-results` |
-| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果） |
-| 运营：面单渠道连接器 | `/label-transactions/channel-dispatches`（发往渠道） `/label-transactions/channel-settlements`（查渠道结果） `/label-transactions/channel-voids`（在渠道上作废） `/label-channel-endpoint-registrations` |
+| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果）；连接器一路 `/label-transactions/channel-dispatches`（发往渠道） `/label-transactions/channel-settlements`（查渠道结果） `/label-transactions/channel-voids`（在渠道上作废） `/label-channel-endpoint-registrations` |
 | 运营：只读 | `/shipment-request-views` `/acceptance-review-queue` `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` `/label-documents`（按摘要下载面单文件本体） `/label-channel-endpoints`（各渠道账号的当前渠道端点） |
 
 后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，判面单服务终局，承接收寄后处置，续办取消。
@@ -192,9 +191,9 @@
 - **包裹身份谱系**（真实拆分、合并形成新包裹身份）：领域里没有模型，代码注释自己写明「谱系今天在领域里还没有模型」；当前有效包裹恒等于接受基线成员。
 - **当前资料版本采用判断的`待补充`、`冲突`、`未决`三格**：`SourceDataAdoptionOutcome` 只有 `ADOPTED` 与 `AWAITING_REVIEW`。修订意图「来源更正与撤销关系」同样没有，`AmendmentIntent` 只有三格。
 - **标识委托或面单交易的外部标识关联**（客户参考号、平台货件号、平台参考号、渠道订单号或主号）：`ExternalIdentifierKind` 只有三种包裹级类型。平台货件声明随委托保存，但不形成关联。
-- **来源「仓配出库」的其余出向信封**：提交来源字面是 `WAREHOUSE_OUTBOUND`。接受决定、待受控补充、资料版本与包裹取消都已交给仓配。开关关着时后两封没有订阅者。
+- **来源「仓配出库」的其余出向信封**：提交来源字面是 `WAREHOUSE_OUTBOUND`。接受决定、待受控补充、资料版本与包裹取消都已交给仓配。开关关着时资料版本没有订阅者；包裹取消不论开关都另交给结算放掉占用份额。
 - **保价要求**、**代收货款要求进接受基线**：搜 `保价`、`Insur`、`代收货款`、`CashOnDelivery`，没有对应类型。
 - **补充期限届满复核形成确定性拒绝**：搜 `Deadline`、`届满`、`补充期限`，只有一处注释提到。
-- **客户指定渠道产品时锁定该次选择**、**面单服务正式承诺**：搜 `锁定`、`Specified`、`Pin`，择优代码里没有；`FormalCommitment` 只在有效网络收寄上形成，没有面单渠道受理这一路。
+- **客户指定渠道产品时锁定该次选择**：搜 `锁定`、`Specified`、`Pin`，择优代码里没有。 **面单服务正式承诺**：`FormalCommitment` 只在有效网络收寄上形成，没有面单渠道受理这一路。
 - **重开前硬限制须由来源责任方解除**：重开编排注释写明这一格的「解除」今天没有来源可读。
 - **批量关闭、重开、取消的归组**：端点一次只受理一件包裹，批量由调用方逐件分发；提交批次有模型（`SubmissionBatchCandidate`）。委托的「草稿」也不是存下来的状态，`ShipmentRequestState` 从已提交开始。

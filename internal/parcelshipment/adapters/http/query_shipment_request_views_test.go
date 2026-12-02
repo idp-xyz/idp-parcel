@@ -307,6 +307,37 @@ func TestViewsListCarriesTheDocumentNumberOrWhyThereIsNone(t *testing.T) {
 	}
 }
 
+// Covers: 列表行带完成度——读面给了完成摘要的行带 `completion`，五格照摘要原样；没给的行（委托不是已接受）不带这个键，不答一份全零的。
+func TestViewsListCarriesTheCompletionOnlyWhereTheReaderDerivedOne(t *testing.T) {
+	parcel := func(id string) domain.DeclaredParcelID { return mustValue(t, domain.NewDeclaredParcelID, id) }
+	summary, err := domain.DeriveShipmentCompletion([]domain.MemberFinalState{
+		{Parcel: parcel("parcel-1"), Finalized: true},
+		{Parcel: parcel("parcel-2"), Finalized: true, Cancelled: true},
+		{Parcel: parcel("parcel-3")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := viewSummaryRecord(t, "REQ-2")
+	accepted.Completion, accepted.HasCompletion, accepted.DeliveredParcels = summary, true, 1
+
+	response := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)},
+		&viewsReaderDouble{rows: []ports.ShipmentRequestSummaryRecord{accepted, viewSummaryRecord(t, "REQ-1")}},
+		http.MethodGet, "/shipment-request-views")
+	var body struct {
+		Requests []map[string]json.RawMessage `json:"requests"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Requests) != 2 {
+		t.Fatalf("decode: %v %s", err, response.Body.Bytes())
+	}
+	if got, want := string(body.Requests[0]["completion"]), `{"state":"PARTIAL","finalized":2,"cancelled":1,"delivered":1,"total":3}`; got != want {
+		t.Fatalf("completion = %s, want %s", got, want)
+	}
+	if _, present := body.Requests[1]["completion"]; present {
+		t.Fatalf("没有完成摘要的行带了 completion 键：%s", response.Body.Bytes())
+	}
+}
+
 // Covers: `AT-PS-178`；ADR-0355 决定十一「可按单据号检索」——列表带 `documentNumber` 只问按号查的那一口、逐字递给读口，答 LISTED；
 // 没查到是空数组不是 404；空号是坏请求；读不动是 5xx。
 func TestViewsListFiltersByTheDocumentNumber(t *testing.T) {
@@ -755,5 +786,40 @@ func TestViewsDetailNamesWhatTheSupplementIsWaitingFor(t *testing.T) {
 		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1").Body.String()
 	if strings.Contains(plain, `"supplementGaps"`) {
 		t.Fatalf("不在等补充也带了缺口：%s", plain)
+	}
+}
+
+// Covers: 详情说得出取消的是哪一件、谁凭哪份原件代录的（dox/decisions.md「运单代录」）——取消的那一件带 cancelledAt，没取消的
+// 整键缺席；代录留痕逐条带命令种类、代录人、原件与时刻，只有取消指名包裹；没有代录过的委托不带 onBehalf。
+func TestViewsDetailNamesTheCancelledParcelsAndTheOnBehalfRecords(t *testing.T) {
+	record := viewDetailRecord(t)
+	if len(record.DeclaredParcels) == 0 {
+		t.Fatal("夹具没有包裹")
+	}
+	cancelledAt := time.Date(2026, 12, 1, 8, 28, 57, 0, time.UTC)
+	record.DeclaredParcels[0].Cancelled, record.DeclaredParcels[0].CancelledAt = true, cancelledAt
+	cancelled := record.DeclaredParcels[0].Parcel.String()
+	record.OnBehalf = []ports.OnBehalfRecord{
+		{Kind: domain.OnBehalfSubmission, RecordedBy: "https://issuer#alice", Original: "SYN-MAIL-1", RecordedAt: cancelledAt.Add(-time.Hour)},
+		{Kind: domain.OnBehalfParcelCancellation, Parcel: cancelled, RecordedBy: "https://issuer#alice", Original: "SYN-TICKET-2", RecordedAt: cancelledAt},
+	}
+	body := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)}, &viewsReaderDouble{detail: record, found: true},
+		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1").Body.String()
+	for _, want := range []string{
+		`"cancelledAt":"2026-12-01T08:28:57Z"`,
+		`"onBehalf":[{"kind":"SUBMISSION","recordedBy":"https://issuer#alice","original":"SYN-MAIL-1","recordedAt":"2026-12-01T07:28:57Z"},` +
+			`{"kind":"PARCEL_CANCELLATION","parcelId":"` + cancelled + `","recordedBy":"https://issuer#alice","original":"SYN-TICKET-2","recordedAt":"2026-12-01T08:28:57Z"}]`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("缺 %s：%s", want, body)
+		}
+	}
+	if strings.Count(body, `"cancelledAt"`) != 1 {
+		t.Fatalf("没取消的包裹也带了 cancelledAt：%s", body)
+	}
+	plain := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)}, &viewsReaderDouble{detail: viewDetailRecord(t), found: true},
+		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1").Body.String()
+	if strings.Contains(plain, `"onBehalf"`) || strings.Contains(plain, `"cancelledAt"`) {
+		t.Fatalf("没取消、没代录过的委托带了这两格：%s", plain)
 	}
 }

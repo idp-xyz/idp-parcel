@@ -395,43 +395,35 @@ type elementsDocument struct {
 
 // addressElementsDocument 是一个资料范围上的地址要素取值，键取要素名的驼峰；值原样落（不去空白），缺席的要素不写键——
 // 与 domain.AddressElementsOf 的读法对得上：在场的要素值恒非空串，读回时按要素名重新读一遍即得同一份在场标志。
-// 头两格保留原键名（早于其余八格的快照只有它们），其余按同一套驼峰。
 type addressElementsDocument struct {
 	PostalCode  string `json:"postalCode,omitempty"`
 	CountryCode string `json:"countryCode,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Company     string `json:"company,omitempty"`
-	Street1     string `json:"street1,omitempty"`
-	Street2     string `json:"street2,omitempty"`
-	City        string `json:"city,omitempty"`
-	Region      string `json:"region,omitempty"`
-	Phone       string `json:"phone,omitempty"`
-	Email       string `json:"email,omitempty"`
+	// 下面五格是后来加进封闭集的（dox/decisions.md「寄收件人资料」）：早于它的快照没有这几个键，读回即没报。零迁移。
+	Region       string `json:"region,omitempty"`
+	City         string `json:"city,omitempty"`
+	AddressLine  string `json:"addressLine,omitempty"`
+	ContactName  string `json:"contactName,omitempty"`
+	ContactPhone string `json:"contactPhone,omitempty"`
 }
 
-// fieldFor 交回某要素在文档上的那一格的指针；两头（摊开与读回）共用这一张对照，要素集扩一格只改这里。
-func (document *addressElementsDocument) fieldFor(element domain.AddressElementName) *string {
+// cell 交回某个要素在文档里的那一格；集外的名字没有格。存与读都按 domain.AddressElementNames 走这一处，封闭集加了名字
+// 而这里没加格，往返测试会看见那一格丢了。
+func (document *addressElementsDocument) cell(element domain.AddressElementName) *string {
 	switch element {
 	case domain.PostalCodeElement:
 		return &document.PostalCode
 	case domain.CountryCodeElement:
 		return &document.CountryCode
-	case domain.NameElement:
-		return &document.Name
-	case domain.CompanyElement:
-		return &document.Company
-	case domain.Street1Element:
-		return &document.Street1
-	case domain.Street2Element:
-		return &document.Street2
-	case domain.CityElement:
-		return &document.City
 	case domain.RegionElement:
 		return &document.Region
-	case domain.PhoneElement:
-		return &document.Phone
-	case domain.EmailElement:
-		return &document.Email
+	case domain.CityElement:
+		return &document.City
+	case domain.AddressLineElement:
+		return &document.AddressLine
+	case domain.ContactNameElement:
+		return &document.ContactName
+	case domain.ContactPhoneElement:
+		return &document.ContactPhone
 	default:
 		return nil
 	}
@@ -609,17 +601,16 @@ func elementsDocumentOf(elements domain.DeclaredAddressElements) *elementsDocume
 	}
 }
 
-// addressElementsDocumentOf 摊一个范围上的取值；两格都缺交回 nil。
+// addressElementsDocumentOf 摊一个范围上的取值；各格都缺交回 nil。
 func addressElementsDocumentOf(elements domain.AddressElements) *addressElementsDocument {
 	if elements.Empty() {
 		return nil
 	}
 	document := &addressElementsDocument{}
 	for _, element := range domain.AddressElementNames() {
-		if value, declared := elements.Value(element); declared {
-			if field := document.fieldFor(element); field != nil {
-				*field = value
-			}
+		value, declared := elements.Value(element)
+		if cell := document.cell(element); declared && cell != nil {
+			*cell = value
 		}
 	}
 	return document
@@ -631,13 +622,15 @@ func (document *addressElementsDocument) addressElements(group domain.SourceData
 	if document == nil {
 		return domain.AddressElements{}, nil
 	}
-	entries := make([]domain.CanonicalContentEntry, 0, len(domain.AddressElementNames()))
-	for _, element := range domain.AddressElementNames() {
-		field := document.fieldFor(element)
-		if field == nil || *field == "" {
+	names := domain.AddressElementNames()
+	entries := make([]domain.CanonicalContentEntry, 0, len(names))
+	for _, element := range names {
+		cell := document.cell(element)
+		if cell == nil || *cell == "" {
 			continue
 		}
-		entry, err := domain.NewCanonicalContentEntry(domain.AddressElementEntryName(group, element), *field)
+		value := *cell
+		entry, err := domain.NewCanonicalContentEntry(domain.AddressElementEntryName(group, element), value)
 		if err != nil {
 			return domain.AddressElements{}, err
 		}

@@ -1,0 +1,9 @@
+{
+  "tenantId": "IDP-DEMO",
+  "mappingRef": "IDP-FUNDS-MAP-QINGHE-02",
+  "factRef": "IDP-FUNDS-QINGHE-TOPUP-02",
+  "targetKind": "ACCOUNT",
+  "targetRef": "IDP-SETTLEMENT-ACCOUNT-QINGHE-01",
+  "basis": "IDP-PREPAY-QINGHE-02",
+  "mappedAt": "2026-12-01T09:01:00Z"
+}

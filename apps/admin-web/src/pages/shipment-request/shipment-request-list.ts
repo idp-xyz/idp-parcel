@@ -33,6 +33,30 @@ export function customerDisplayOf(row: ShipmentRequestSummary, names: CustomerNa
   return name !== undefined ? { text: name, isCode: false } : { text: row.customerAccountId, isCode: true };
 }
 
+export interface ShipmentStanding {
+  /** 用语词典里的码：运单状态，或各件有了结果之后那个结果的词。 */
+  code: string;
+  /** 只有一部分件有了结果时的「几件里的几件」；都有了、或还没有就是空串。 */
+  tally: string;
+}
+
+/**
+ * 状态那一格显什么。运单的状态停在已受理不再往后走，之后看的是各件的结果：有件有了结果，这一格就换成结果的词——
+ * 都是签收写已签收，都是取消写已取消，混着的写已完结；只完成一部分时带上几件里的几件。还没有哪一件有结果就照旧显运单状态。
+ * 运单列表与详情标题共用这一个判法，两处不会一个说已受理、一个说已签收。
+ */
+export function shipmentStandingOf(row: Pick<ShipmentRequestSummary, 'state' | 'completion'>): ShipmentStanding {
+  const completion = row.completion;
+  if (completion === undefined || completion.finalized <= 0) return { code: row.state, tally: '' };
+  const code =
+    completion.cancelled === completion.finalized
+      ? 'PARCEL_CANCELLED'
+      : completion.delivered === completion.finalized
+        ? 'effective-delivery'
+        : 'final-outcome-adopted';
+  return { code, tally: completion.finalized < completion.total ? `${completion.finalized}/${completion.total} 件` : '' };
+}
+
 /**
  * 状态维的封闭词表，与 ports.ShipmentRequestViewPages 里 state 那一维一一对应——读口按它校验值，集外的答 400。按运单生命周期排：
  * 待受理 → 已受理 → 已拒绝 → 已撤回；状态胶囊照这个次序摆。

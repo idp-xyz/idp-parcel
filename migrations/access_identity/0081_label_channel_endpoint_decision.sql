@@ -2,7 +2,7 @@
 -- 等多久、渠道要的固定取值。与 accessidentity.DecisionLabelChannelEndpointRegistration 同笔放开。本迁移不种任何行：谁持有
 -- 是租户取值。它决定钱从哪个账号出、面单从哪里买，与经办交易分开授予。
 --
--- 只重建决定种类这一条 CHECK。全集取 0077 再并上一词。
+-- 只重建决定种类这一条 CHECK。全集取 0080 再并上一词。
 
 ALTER TABLE access_identity.operator_grant
     DROP CONSTRAINT operator_grant_decision_kind_decided;
@@ -43,6 +43,6 @@ ALTER TABLE access_identity.operator_grant
             'STOCK_FREEZE', 'STOCK_COUNT', 'STOCK_ADJUSTMENT_SUBMISSION', 'STOCK_ADJUSTMENT_APPROVAL',
             'OUTBOUND_REQUEST_RECORD_ON_BEHALF', 'WAVE_RELEASE', 'OUTBOUND_CONFIRMATION_CORRECTION',
             'RETURN_RECORD_ON_BEHALF', 'STOCK_IMPORT_SUBMISSION',
-            'LABEL_TRANSACTION_OPERATION', 'LABEL_CHANNEL_RESULT_ENTRY',
-            'LABEL_CHANNEL_ENDPOINT_REGISTRATION'
+            'LABEL_TRANSACTION_OPERATION', 'LABEL_CHANNEL_RESULT_ENTRY', 'SIGNAL_EPISODE_END',
+            'SHIPMENT_REQUEST_RECORD_ON_BEHALF', 'LABEL_CHANNEL_ENDPOINT_REGISTRATION'
         ));

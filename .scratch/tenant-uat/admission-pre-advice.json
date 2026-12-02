@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "mappings": [
+    {
+      "mappingId": "IDP-MAP-CC-DELIVERY-PRE-ADVICE-SUBMISSION-01",
+      "capability": "CUSTOMER_COMMAND",
+      "factKind": "DELIVERY_PRE_ADVICE_SUBMISSION",
+      "objectScope": "SYN-PILOT-SCOPE/customer-commands@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-PRE-ADVICE-01"
+    }
+  ]
+}

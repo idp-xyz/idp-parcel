@@ -4,7 +4,7 @@ import { duplicatedAt, positiveDecimal, requestEffectiveAtOf } from './form-shap
 import { packingDraftsOf, packingErrorsOf, type PackingMatrix } from './packing-form';
 
 // 平台货件下单页的表单状态与组装(ADR-0374,票 declared-goods-lines/05)。平台货件(如亚马逊 FBA)就是一份普通委托——一个平台
-// 货件一份委托、一箱一个包裹,同一个 /v1/shipment-requests;这一页只是按这个场景排表单:收件资料是平台仓,箱子成表,货物明细加
+// 货件一份委托、一箱一个包裹,与普通运单同一只提交编排;这一页只是按这个场景排表单:收件资料是平台仓,箱子成表,货物明细加
 // 装箱矩阵。
 //
 // 不设 FBA 标志(决定三):平台货件号、箱标号要不要必填、装箱分配要不要报全,由服务产品的接单规则说,页面不拦。页面只拦服务端
@@ -16,12 +16,26 @@ export interface FbaHeadForm {
   requestEffectiveAt: string;
   senderRelation: string;
   senderAddress: string;
+  /** 发货地的联系人、电话、国家或地区、邮编、省州、城市。页面不拦:按邮编分区计价、要判可达的服务产品缺了会停在待补充。 */
+  senderName: string;
+  senderPhone: string;
+  senderCountryCode: string;
+  senderPostalCode: string;
+  senderRegion: string;
+  senderCity: string;
   platform: string;
   shipmentId: string;
   referenceId: string;
   /** 平台仓代码(如亚马逊的 ONT8),作委托的收件人;平台仓地址作收件地址。 */
   warehouseCode: string;
   warehouseAddress: string;
+  /** 平台仓的收货联系人、电话、国家或地区、邮编、省州、城市,作委托的收件地址要素。同样不拦。 */
+  warehouseContactName: string;
+  warehouseContactPhone: string;
+  warehouseCountryCode: string;
+  warehousePostalCode: string;
+  warehouseRegion: string;
+  warehouseCity: string;
   destinationServiceScope: string;
   /** 一票货件的箱子用同一个重量单位与尺寸单位,填一次。 */
   weightUnit: string;
@@ -52,11 +66,23 @@ export const emptyFbaHead: FbaHeadForm = {
   requestEffectiveAt: '',
   senderRelation: '',
   senderAddress: '',
+  senderName: '',
+  senderPhone: '',
+  senderCountryCode: '',
+  senderPostalCode: '',
+  senderRegion: '',
+  senderCity: '',
   platform: '',
   shipmentId: '',
   referenceId: '',
   warehouseCode: '',
   warehouseAddress: '',
+  warehouseContactName: '',
+  warehouseContactPhone: '',
+  warehouseCountryCode: '',
+  warehousePostalCode: '',
+  warehouseRegion: '',
+  warehouseCity: '',
   destinationServiceScope: '',
   weightUnit: '',
   dimensionsUnit: '',
@@ -200,8 +226,20 @@ export function fbaDraftOf(form: FbaForm, timeZone?: string): ShipmentRequestDra
     requestEffectiveAt: requestEffectiveAtOf(head.requestEffectiveAt, timeZone) ?? undefined,
     senderRelation: head.senderRelation.trim(),
     senderAddress: head.senderAddress.trim(),
+    senderName: optional(head.senderName),
+    senderPhone: optional(head.senderPhone),
+    senderCity: optional(head.senderCity),
+    senderRegion: optional(head.senderRegion),
+    senderPostalCode: optional(head.senderPostalCode),
+    senderCountryCode: optional(head.senderCountryCode),
     recipientRelation: head.warehouseCode.trim(),
     recipientAddress: head.warehouseAddress.trim(),
+    recipientName: optional(head.warehouseContactName),
+    recipientPhone: optional(head.warehouseContactPhone),
+    recipientCity: optional(head.warehouseCity),
+    recipientRegion: optional(head.warehouseRegion),
+    recipientPostalCode: optional(head.warehousePostalCode),
+    recipientCountryCode: optional(head.warehouseCountryCode),
     destinationServiceScope: head.destinationServiceScope.trim(),
     parcels,
     goods: goodsDraftOfLines(form.lines, form.contentCategory, form.contentCategoryNote),

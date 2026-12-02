@@ -4,6 +4,7 @@ import type { ApiResult, CountryListResponseBody, CurrencyListResponseBody } fro
 import {
   countryLabel,
   currencyLabel,
+  currencyMinorScale,
   currentRefdataNames,
   emptyRefdataNames,
   refdataNamesFromAnswers,
@@ -39,6 +40,8 @@ test('码译成“名称（码）”，国家与币种各查各的表', () => {
   equal(countryLabel('CN', names), '中国（CN）');
   equal(countryLabel('SG', names), '新加坡（SG）');
   equal(currencyLabel('CNY', names), '人民币（CNY）');
+  equal(currencyMinorScale('CNY', names), 2);
+  equal(currencyMinorScale('ZZZ', names), undefined);
   equal(currencyLabel('THB', names), '泰铢（THB）');
   // 两个码空间互不串：CN 不是币种，CNY 不是国家。
   equal(currencyLabel('CN', names), 'CN');

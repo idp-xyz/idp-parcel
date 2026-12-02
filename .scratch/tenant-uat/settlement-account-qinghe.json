@@ -1,0 +1,10 @@
+{
+  "tenantId": "IDP-DEMO",
+  "accountId": "IDP-SETTLEMENT-ACCOUNT-QINGHE-01",
+  "legalEntityId": "IDP-LE-SH",
+  "counterpartyId": "IDP-PARTY-QINGHE",
+  "direction": "RECEIVABLE",
+  "currency": "CNY",
+  "settlementPolicyId": "IDP-SETTLEMENT-PREPAID-QINGHE-01",
+  "responsibilityBasis": "IDP-CONTRACT-QINGHE-01"
+}

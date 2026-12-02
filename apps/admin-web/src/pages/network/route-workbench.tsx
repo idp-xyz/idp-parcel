@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import {
-  CursorPageSizeSelect,
   WorkbenchPageTemplate,
   toggleWorkbenchSort,
   type ListCursorPaginationProps,
@@ -59,7 +58,10 @@ export interface RouteWorkbenchProps<Row> {
   viewState: TemplateViewState;
   stateOverride?: StateSlotProps['override'];
   onRefresh?: () => void;
-  /** 读口分页时的游标（useCatalogueCursor 交回的那一份）；给了就在工具条右侧摆上一页 / 下一页。 */
+  /**
+   * 读口分页时的游标（useCatalogueCursor 交回的那一份）；给了就在列表栏的底摆翻页条（模板的 pagination）。分页时到手的只是一页，
+   * 工具条右端不再报「共几条」——总数在翻页条上；在本页里筛过才说本页几条、显示几条。
+   */
   pagination?: ListCursorPaginationProps;
   /**
    * 调用方持有的状态胶囊：已下推到读口的筛选维，或字面注明只筛本页的页内筛选。给了就不摆本件按到手行计数的胶囊与指标，也不在本件里
@@ -68,8 +70,6 @@ export interface RouteWorkbenchProps<Row> {
   statusChips?: WorkbenchChip[];
   /** 「清除筛选」时调用方一并清掉的那几格（它持有的胶囊、页内筛选框）。 */
   onClearFilters?: () => void;
-  /** 工具条右端由调用方摆（如带总数的翻页条）；给了就不摆本件的条数摘要与上一页 / 下一页。 */
-  toolbarRight?: ReactNode;
   noun?: string;
 }
 
@@ -98,7 +98,6 @@ export function RouteWorkbench<Row>({
   pagination,
   statusChips,
   onClearFilters,
-  toolbarRight,
   noun = '条',
 }: RouteWorkbenchProps<Row>) {
   const [localSearch, setLocalSearch] = useState('');
@@ -119,7 +118,14 @@ export function RouteWorkbench<Row>({
   const filter = answered && statusOf && !statusChips ? statusFilterParts(counts, rows.length, status, setStatus) : undefined;
   const close = () => setSelectedKey(null);
 
-  const summary = answered ? `共 ${rows.length} ${noun}${visible.length === rows.length ? '' : `，当前显示 ${visible.length} ${noun}`}` : undefined;
+  const narrowedNote = visible.length === rows.length ? '' : `，当前显示 ${visible.length} ${noun}`;
+  const summary = !answered
+    ? undefined
+    : pagination
+      ? narrowedNote === ''
+        ? undefined
+        : `本页 ${rows.length} ${noun}${narrowedNote}`
+      : `共 ${rows.length} ${noun}${narrowedNote}`;
 
   return (
     <WorkbenchPageTemplate<Row>
@@ -138,17 +144,8 @@ export function RouteWorkbench<Row>({
           </>
         ) : undefined
       }
-      toolbarRight={
-        toolbarRight ??
-        (pagination ? (
-          <span className="inline-flex items-center gap-2">
-            {summary ? <span>{summary}</span> : null}
-            <CursorPager pagination={pagination} />
-          </span>
-        ) : (
-          summary
-        ))
-      }
+      toolbarRight={summary}
+      pagination={pagination}
       columns={columns}
       rows={visible}
       rowKey={rowKey}
@@ -176,28 +173,6 @@ export function RouteWorkbench<Row>({
       viewState={viewState}
       stateOverride={stateOverride}
     />
-  );
-}
-
-/** 读口分页的上一页 / 下一页：页码与总数照答复回显，末页（next 为 null）下一页钮不能按。 */
-function CursorPager({ pagination }: { pagination: ListCursorPaginationProps }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      <CursorPageSizeSelect control={pagination.pageSize} />
-      <Button variant="ghost" size="sm" className="h-6 px-2 type-body" disabled={pagination.page <= 1} onClick={pagination.onPrevious}>
-        上一页
-      </Button>
-      <span>第 {pagination.page} 页</span>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-6 px-2 type-body"
-        disabled={pagination.next === null}
-        onClick={() => pagination.next !== null && pagination.onNext(pagination.next)}
-      >
-        下一页
-      </Button>
-    </span>
   );
 }
 

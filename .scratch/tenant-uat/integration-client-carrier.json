@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "clients": [
+    {
+      "issuer": "http://127.0.0.1:5558/dex",
+      "subject": "CiBzeW4taW50ZWdyYXRpb24tY2Fycmllci10cnVuay0wMQ",
+      "sourceIdentity": "IDP-PARTY-CARRIER-TRUNK",
+      "credentialRef": "IDP-CREDENTIAL-REF/carrier-trunk-01",
+      "certificateBoundTokenRequired": false,
+      "basis": "IDP-INTEGRATION-CLIENT-BASIS-CARRIER-01"
+    }
+  ]
+}
