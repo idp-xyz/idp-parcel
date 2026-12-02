@@ -13,7 +13,8 @@
 # idp-parcel-customer-api），见 README「首方客户渠道」一节。
 #
 # 不进 seed.sh。种子灌的是主数据；这一步是运行时命令，重复跑会多一笔委托（跨秒各落一笔）；同一 UTC 秒内再跑撞同一来源键，提交口答 200 EXISTING_RESULT，脚本因要求 201 失败退出、不落第二笔。
-# 列表与详情在读 Intake 未配置时答 403（PAR-INT-01）。本脚本看到 401 / 403 就停，不换入口、不写库。
+# 列表与详情是操作者查阅读：带配置员的操作者令牌去读（operator-channel/operator-token.sh；设了 IDP_PARCEL_OPERATOR_TOKEN 就
+# 直接用它）。读 Intake 未配置或这位操作者没有查阅授予时答 403（PAR-INT-01）。本脚本看到 401 / 403 就停，不换入口、不写库。
 # 要让查阅答得上来、归属答得出本产品承接，隔离读、隔离写两个开关都设成 SYN-TENANT-01：读开关注入委托查阅的可见账户
 # （票 operator-channel/53 之前），写开关只给这个租户的委托受理注入归属坐标（PS 生产归属目录立起之前）——合成货主系统绑的
 # 也是这个租户，两值不一致时提交停在 OWNERSHIP_UNRESOLVED。两个开关都不放行提交口。
@@ -40,6 +41,14 @@ token="${IDP_PARCEL_CUSTOMER_TOKEN:-}"
 if [[ -z "$token" ]]; then
   if ! token="$("$(dirname "$0")/operator-channel/customer-token.sh")"; then
     printf 'submit-one-shipment: 取不到首方客户端令牌——演示发行方起了没有（operator-channel/compose.yaml）\n' >&2
+    exit 1
+  fi
+fi
+
+operator_token="${IDP_PARCEL_OPERATOR_TOKEN:-}"
+if [[ -z "$operator_token" ]]; then
+  if ! operator_token="$("$(dirname "$0")/operator-channel/operator-token.sh" syn-operator-config-01@syn-tenant-01.example.invalid)"; then
+    printf 'submit-one-shipment: 取不到操作者令牌——演示发行方起了没有（operator-channel/compose.yaml）\n' >&2
     exit 1
   fi
 fi
@@ -139,13 +148,13 @@ PY
 
 list_file="$(mktemp)"
 trap 'rm -f "$post_file" "$tracking_file" "$list_file"' EXIT
-list_code="$(curl -sS -o "$list_file" -w '%{http_code}' "${base}/shipment-request-views")"
+list_code="$(curl -sS -o "$list_file" -w '%{http_code}' -H "Authorization: Bearer ${operator_token}" "${base}/shipment-request-views")"
 python3 - "$list_code" "$list_file" "$request_id" <<'PY'
 import json, sys
 code, path, request_id = sys.argv[1], sys.argv[2], sys.argv[3]
 raw = open(path, encoding="utf-8").read()
 if code == "403":
-    sys.exit("委托列表 403：读 Intake 仍未配置。提交已经落成已提交，查阅面不因写开关打开。本脚本不绕过。应答：\n" + raw)
+    sys.exit("委托列表 403：读 Intake 未配置，或这位操作者没有查阅授予。提交已经落成已提交。本脚本不绕过。应答：\n" + raw)
 if code != "200":
     sys.exit(f"委托列表 HTTP {code}，要 200。应答：\n" + raw)
 body = json.loads(raw)
@@ -158,14 +167,14 @@ PY
 
 detail_file="$(mktemp)"
 trap 'rm -f "$post_file" "$tracking_file" "$list_file" "$detail_file"' EXIT
-detail_code="$(curl -sS -o "$detail_file" -w '%{http_code}' \
+detail_code="$(curl -sS -o "$detail_file" -w '%{http_code}' -H "Authorization: Bearer ${operator_token}" \
   --get "${base}/shipment-request-views" --data-urlencode "shipmentRequestId=${request_id}")"
 python3 - "$detail_code" "$detail_file" "$request_id" "$ref" "$parcel_id" "$parcel_ref" "$document_number" <<'PY'
 import json, sys
 code, path, request_id, ref, parcel_id, parcel_ref, document_number = sys.argv[1:8]
 raw = open(path, encoding="utf-8").read()
 if code == "403":
-    sys.exit("委托详情 403：读 Intake 仍未配置。本脚本不绕过。应答：\n" + raw)
+    sys.exit("委托详情 403：读 Intake 未配置，或这位操作者没有查阅授予。本脚本不绕过。应答：\n" + raw)
 if code != "200":
     sys.exit(f"委托详情 HTTP {code}，要 200。应答：\n" + raw)
 body = json.loads(raw)

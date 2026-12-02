@@ -561,3 +561,16 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 | `506-shipment-sell-settlement.sh` | 结算账户 `SYN-SETTLEMENT-ACCOUNT-23`、不带范围的受理前估价采用、委托级计费时点采用 `SHIPMENT_MEMBERS_INTAKE_ADOPTED`（范围 `SYN-SCOPE-SHIP-23`） |
 
 `demo-run/75-shipment-sell.sh`（要 `up.sh` 起好的环境）用这一户交一份两件委托。少一件时不形成客户费用；两件都完成有效网络收寄之后，形成一份委托级销售请求和一笔客户费用，不另起逐包裹的销售请求。
+
+## 面单渠道择优
+
+面单渠道产品 `SYN-PROD-CN-SG-LABEL` 的择优一路。映射登两个渠道候选，取数登记上只有平邮登了成本卡，优先故意不登——它参选时没有报价表，择优把它记成待判断。成本卡沿用 `SYN-PLAN-CN-SG-COST-01`（绑分区目录 `SYN-CAT-ZONE-CN-SG`），协议沿用干线协议 v3：演示租户的面单成本本来就按这一份协议与这张卡算。
+
+| 步骤 | 灌什么 |
+|---|---|
+| `121-commercial-label-channel-candidates.sh` | 映射 `SYN-MAP-CN-SG-LABEL-01` 修订 2：候选 `SYN-CHANNEL-LABEL-GROUND-01`（平邮）与 `SYN-CHANNEL-LABEL-PRIORITY-01`（优先） |
+| `493-access-label-channel-selection.sh` | 配置员的四种运营决定授予、准入对照与权威区间：登记渠道端点、登记渠道择优取数、裁决渠道并列、登记承运商调整成本 |
+| `520-label-channel-selection-sourcing.sh` | `labelwalk`：两条账号使用授权（`SYN-CAUTH-LABEL-GROUND-01`、`-PRIORITY-01`，授给 `SYN-PARTY-OPERATOR-01`）与商业范围 `SYN-SCOPE-01` 的渠道择优取数登记（无约束，计价范围 `SYN-SCOPE-01`，只登平邮）。这两本册没有受控 CLI；册上已有这个范围的登记时不动它 |
+
+`demo-run/72-label-channel-selection.sh`（要 `up.sh` 起好的环境）走两件：第一件自动选出平邮并建立面单交易；第二件先把优先登上、与平邮同一张成本卡，择优答并列，再由配置员裁给优先并建立。收尾把取数登回只有平邮。种子不登渠道端点：发往渠道要一个真的或合成的渠道对端，演示里面单交易停在已建立，之后手工标成已提交、录结果。
+

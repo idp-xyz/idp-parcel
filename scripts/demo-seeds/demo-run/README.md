@@ -19,7 +19,7 @@ scripts/demo-seeds/demo-run/up.sh <库名> [--reset]   # 例：up.sh demo_a --re
 scripts/demo-seeds/demo-run/down.sh [--drop-db]
 ```
 
-- `up.sh` 依次：建库（不存在就建；已存在不带 `--reset` 则沿用已灌的种子）、起/确认演示发行方（5556、5558 已在跑就不碰；集成客户端发行方答 `invalid_client` 时改起私有的 5559，`iss` 串不变）、`seed.sh`、编译、起 `parcel-api`（`:19080`，三族发行方、治理自授权、隔离读写两个开关都是 `SYN-TENANT-01`）与 `parcel-dispatch`（七变量齐，拍间隔 2s），最后补演示账户余额（`topup-funds.sh`：合成银行客户端经 `/settlement-external-funds-fact-registrations` 登 100000，再用 `parcel-settlement-register funds-mapping` 映射；种子余额 20000，每件冻结 9600，补完约够十二件）。
+- `up.sh` 依次：建库（不存在就建；已存在不带 `--reset` 则沿用已灌的种子）、起/确认演示发行方（5556、5558 已在跑就不碰；集成客户端发行方答 `invalid_client` 时改起私有的 5559，`iss` 串不变；5559 被另一套演示环境占着时用 `IDP_PARCEL_DEMO_PRIVATE_ISSUER_PORT` 另指一个端口）、`seed.sh`、编译、起 `parcel-api`（`:19080`，三族发行方、治理自授权、隔离读写两个开关都是 `SYN-TENANT-01`）与 `parcel-dispatch`（七变量齐，拍间隔 2s），最后补演示账户余额（`topup-funds.sh`：合成银行客户端经 `/settlement-external-funds-fact-registrations` 登 100000，再用 `parcel-settlement-register funds-mapping` 映射；种子余额 20000，每件冻结 9600，补完约够十二件）。
 - 运行态都在 `demo-run/.run/`（已进 `.gitignore`）：`bin/` 二进制、`parcel-api.log`、`parcel-dispatch.log`、`*.pid`、`env.sh`（进程与发行方坐标）、`state.env`（各分段写、后段读的状态）。每次 `up.sh` 清空 `state.env`。
 - `down.sh` 停进程与合成报关服务商、删私有发行方容器、清 `.run/`；库默认保留，`--drop-db` 才删（只删 `up.sh` 自己新建的库）。共享发行方 5556/5558 不停。
 - 余额再用尽：`scripts/demo-seeds/demo-run/topup-funds.sh 100000 02`（换一个后缀再补）。
@@ -40,6 +40,7 @@ scripts/demo-seeds/demo-run/down.sh [--drop-db]
 | `60-sell-price-sources.sh` | 销售价格来源（票 commercial-four-module-requirements/21）：给 `SYN-SETTLEMENT-ACCOUNT-21`、`-22` 各补一笔预收款 → 两位在合同上声明销售价格来源的客户用各自的客户端提交：只声明公共范围的一件、专属在前的两件（邮编 018 走专属卡，邮编 238 专属卡没有这一格、落到公共卡）→ 每件走到收寄、预估客户费用形成 → 对受理前估价与费用同额（96.00、87.00、83.00）、费用的主要计费范围是评价实际用上的那一个、评价解释里逐个来源的那几行。邮编 238 那一件不等初始路由（成本卡只有 Z1，候选成本待定），不能接着走运输各段。每跑一次多三票委托、三件收寄 | 60 s |
 | `65-reweigh.sh` | 复磅差额：一件新包裹收寄后称重量方——重量与长宽高都必填，只称重不量方的那一条答 400、不收 → 申报预估被实测预估替代 → 走完主链到费用确认 → 复测，重量不变、尺寸量大，体积重把计价重量抬上去；中间故意同一时刻多录一条，走一次「定不下」再作废 → 借项随截单进对账单 → 作废复测形成贷项 → 贷项单独出一张只有调整行的对账单。自己发两张对账单，不写 `MAIN_*`，不影响 `30`。每跑一次一件新包裹 | 85 s |
 | `70-label-channel.sh` | 面单渠道一件：产品 `SYN-PROD-CN-SG-LABEL`。接受后不等初始路由（这一形态不形成网络计划）。收寄形成客户费用；一段不挂计划段的末端交接采用干线协议。没有计划段，派送任务由运营建立口写下时间窗，不走重问口。有效交付结束参与并形成供应商预期成本，同时把费用确认。不订舱、不集运。主张账期 `SYN-PERIOD-DEMO-` 前缀。读经营结果，这件要有 `ESTIMATED` 与 `CONFIRMED`，账期都是 `DIRECT`，组成项都在，否则失败退出。不写 `MAIN_*`，不影响 `10`/`30`。库要已灌步骤 `117`。每跑一次一件新包裹 | 40 s |
+| `72-label-channel-selection.sh` | 面单渠道择优两件：第一件取数登记上只有平邮登了成本卡，择优自动选出平邮并建立面单交易；第二件把优先也登上、与平邮同价，择优答并列，裁决点名优先之后建立，重放读回同一笔。成本由成本卡按申报重量与两端邮编评出。收尾把取数登回只有平邮。可单跑、可重复跑 | 15 s |
 
 **关务段一库一件的处理。** `declare-one-parcel.sh` 写死一个申报单元与义务引用，同库第二件关务包裹立案会答 `200 SCOPE_CONFLICT`。要换单元得往种子里再登一组单元就绪与门禁目录行，那是改种子，不在本票范围。所以 `20` 在一个库里只走一次，已走过会直接停并说明；再走先 `up.sh <库名> --reset`。申报单元只绑关务包裹，主链 `10` 的包裹不立案，不受影响。
 

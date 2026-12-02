@@ -7,7 +7,8 @@
 #   库名     55432 上的库；不存在就建。已存在而不带 --reset：沿用库里已灌的种子，不重灌。
 #   --reset  先 DROP 全部 parcel schema 再重迁重灌（seed.sh --reset），演示前复灌用。
 # 环境变量可改：IDP_PARCEL_DEMO_PG_CONTAINER（缺省 idp-parcel-postgres-gate）、IDP_PARCEL_DEMO_PG_HOSTPORT（缺省 127.0.0.1:55432）、
-# IDP_PARCEL_DEMO_API_ADDR（缺省 :19080）。
+# IDP_PARCEL_DEMO_API_ADDR（缺省 :19080）、IDP_PARCEL_DEMO_PRIVATE_ISSUER_PORT（缺省 5559；共享集成发行方不可用时另起的那只
+# 私有发行方听的本机端口。两套演示环境同时在跑时各取各的，不然后起的那套抢不到端口）。
 #
 # 运行态落 .run/：bin/ 二进制、*.log 与 *.pid 进程日志与 PID、env.sh 坐标、state.env 各分段的状态（每次 up 清空）。
 set -euo pipefail
@@ -25,6 +26,7 @@ fi
 pg_container="${IDP_PARCEL_DEMO_PG_CONTAINER:-idp-parcel-postgres-gate}"
 pg_hostport="${IDP_PARCEL_DEMO_PG_HOSTPORT:-127.0.0.1:55432}"
 api_addr="${IDP_PARCEL_DEMO_API_ADDR:-:19080}"
+private_issuer_port="${IDP_PARCEL_DEMO_PRIVATE_ISSUER_PORT:-5559}"
 api_port="${api_addr##*:}"
 dsn="postgres://parcel:parcel@${pg_hostport}/${db}?sslmode=disable"
 
@@ -82,15 +84,15 @@ else
   # 共享那只起得早于配置里后加的客户端会答 invalid_client；不 --force-recreate 它（会让别人手里的令牌作废），另起私有的。
   private_container="idp-parcel-demo-integration-issuer-${db}"
   docker rm -f "$private_container" >/dev/null 2>&1 || true
-  docker run -d --name "$private_container" -p 127.0.0.1:5559:5556 \
+  docker run -d --name "$private_container" -p "127.0.0.1:${private_issuer_port}:5556" \
     -v "$SEEDS_DIR/operator-channel/integration-dex.yaml:/etc/dex/dex.yaml:ro" \
     ghcr.io/dexidp/dex:v2.46.0 dex serve /etc/dex/dex.yaml >/dev/null
-  export IDP_PARCEL_DEMO_INTEGRATION_ISSUER="http://127.0.0.1:5559/dex"
-  export IDP_PARCEL_DEMO_CUSTOMER_ISSUER="http://127.0.0.1:5559/dex"
-  integration_jwks="http://127.0.0.1:5559/dex/keys"
+  export IDP_PARCEL_DEMO_INTEGRATION_ISSUER="http://127.0.0.1:${private_issuer_port}/dex"
+  export IDP_PARCEL_DEMO_CUSTOMER_ISSUER="http://127.0.0.1:${private_issuer_port}/dex"
+  integration_jwks="http://127.0.0.1:${private_issuer_port}/dex/keys"
   for _ in $(seq 30); do curl -sf "$integration_jwks" >/dev/null 2>&1 && break; sleep 1; done
   probe_ok || { printf '私有集成发行方也取不到令牌，停\n' >&2; docker rm -f "$private_container" >/dev/null; exit 1; }
-  echo "共享发行方答 invalid_client，改用私有的 ${private_container}（5559，iss 串不变）"
+  echo "共享发行方答 invalid_client，改用私有的 ${private_container}（${private_issuer_port}，iss 串不变）"
 fi
 
 # 到这里起才写 env.sh：之后 down.sh 才认得这套环境。
