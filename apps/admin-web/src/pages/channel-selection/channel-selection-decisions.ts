@@ -81,7 +81,8 @@ export function decisionRowsOf(body: TiedChannelSelectionDecisionsResponseBody):
         .filter((candidate) => candidate.outcome === 'TIED')
         .map((candidate) => candidate.candidate)
         .join('、'),
-      ruling: decision.ruling ? `已裁给 ${decision.ruling.candidate}` : '未裁',
+      // 没有裁决只说明这一条上没有：裁决挂在重比出的那条决定上，这一条之后有没有被另起一次裁掉，读面答不出。
+      ruling: decision.ruling ? `已裁给 ${decision.ruling.candidate}` : '这条上没有裁决',
     },
   }));
 }

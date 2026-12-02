@@ -71,7 +71,7 @@ test('并列冲突行：结论译回原词，并列的那几家单独列出，�
   equal(rows[0].values.conclusion, '几家并列,等人裁');
   equal(rows[0].values.rule, '只比成本');
   equal(rows[0].values.tiedCandidates, 'cand-a、cand-b');
-  equal(rows[0].values.ruling, '未裁');
+  equal(rows[0].values.ruling, '这条上没有裁决');
   const ruled = decisionRowsOf({
     ...body,
     decisions: [{ ...tied, ruling: { candidate: 'cand-b', basis: 'SYN-BASIS', ruledBy: 'OPERATOR/syn-issuer#syn-ruler', ruledAt: '2026-09-04T18:35:00Z' } }],

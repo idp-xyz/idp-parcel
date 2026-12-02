@@ -434,7 +434,7 @@ func TestTiedDecisionsCarryTheirRulings(t *testing.T) {
 		t.Fatalf("形成裁决：%v", err)
 	}
 	reader := &channelSelectionReaderDouble{
-		listed:  []domain.ChannelSelectionDecision{ruledDecision, tiedDecision(t, "CSDN-1", selectionDecidedAtFixture)},
+		listed:  []domain.ChannelSelectionDecision{tiedDecision(t, "CSDN-3", selectionDecidedAtFixture.Add(2*time.Hour)), ruledDecision},
 		rulings: []domain.ChannelTieRuling{ruling},
 	}
 	response := getChannelSelectionDecisions(t, channelSelectionIntake(t), reader, http.MethodGet, "/channel-selection-decisions?view=tied")
@@ -446,7 +446,7 @@ func TestTiedDecisionsCarryTheirRulings(t *testing.T) {
 	if len(body.Decisions) != 2 {
 		t.Fatalf("两条并列都该在：%+v", body.Decisions)
 	}
-	ruled, unruled := body.Decisions[0], body.Decisions[1]
+	unruled, ruled := body.Decisions[0], body.Decisions[1]
 	if ruled.Ruling == nil || ruled.Ruling.Candidate != "cand-b" || ruled.Ruling.Basis != "SYN-BASIS-CAPACITY" ||
 		ruled.Ruling.RuledBy != "OPERATOR/SYN-RULER" || ruled.Ruling.RuledAt != ruledAt.Format(time.RFC3339Nano) {
 		t.Fatalf("裁过的决定应带出裁决：%+v", ruled.Ruling)
@@ -457,7 +457,7 @@ func TestTiedDecisionsCarryTheirRulings(t *testing.T) {
 	if unruled.Ruling != nil {
 		t.Fatalf("没裁过的决定不该带裁决：%+v", unruled.Ruling)
 	}
-	if len(reader.ruledFor) != 2 || reader.ruledFor[0].String() != "CSDN-2" || reader.ruledFor[1].String() != "CSDN-1" {
+	if len(reader.ruledFor) != 2 || reader.ruledFor[0].String() != "CSDN-3" || reader.ruledFor[1].String() != "CSDN-2" {
 		t.Fatalf("应一次问这一页全部并列的决定：%v", reader.ruledFor)
 	}
 

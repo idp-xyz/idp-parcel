@@ -324,7 +324,7 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
       return (
         <>
           <p className="type-body leading-4 text-idpxyz-text">
-            结论:<strong>{wordOf(conclusionLabels, decision.conclusion)}</strong>
+            结论:<strong>{decision.ruling ? '几家并列' : wordOf(conclusionLabels, decision.conclusion)}</strong>
             {decision.selectedCandidate ? (
               <>
                 ,选中 <span className="font-mono">{decision.selectedCandidate}</span>
