@@ -32,6 +32,7 @@
 | 能力面 | 操作者授予的单位：能在哪一族端点上做什么 |
 | 决定种类 | 「运营决定」能力面下的细分，授予按种类登 |
 | 作业范围 | 「作业事实登记」授予与设备登记的单位：一个节点、一个场外作业范围或一个仓 |
+| 数据可见范围 | 「数据可见范围」授予的单位：看得见哪些客户账户、哪些仓；它不是端点门，只把范围放进信封 |
 | 作业设备 | 一线作业端登事实所用、登在册上的设备 |
 | 外部事实类型 | 集成客户端授予的单位：外部系统能交哪一类事实 |
 | 客户面能力 | 首方客户端授予的单位：一口一词 |
@@ -46,9 +47,10 @@
 
 | 轴 | 取值 |
 |---|---|
-| 能力面 `CapabilityFace` | `REGISTRY_CONFIGURATION_WRITE`（登记册配置写） `MASTER_DATA_AND_OPERATIONS_READ`（主数据与运营查阅读） `OPERATION_DECISION`（运营决定） `WORK_FACT_REGISTRATION`（作业事实登记） `OPERATOR_ACCESS_ADMINISTRATION`（操作者接入管理） |
+| 能力面 `CapabilityFace` | `REGISTRY_CONFIGURATION_WRITE`（登记册配置写） `MASTER_DATA_AND_OPERATIONS_READ`（主数据与运营查阅读） `OPERATION_DECISION`（运营决定） `WORK_FACT_REGISTRATION`（作业事实登记） `OPERATOR_ACCESS_ADMINISTRATION`（操作者接入管理） `DATA_VISIBILITY`（数据可见范围） |
 | 预留、此刻不可授 | `GOVERNANCE_REGISTRATION`（治理登记） |
 | 作业范围种类 | `NODE` `OFFSITE` `WAREHOUSE` |
+| 数据可见范围种类 `DataVisibilityKind` | `CUSTOMER_ACCOUNT` `WAREHOUSE`；引用是该租户的客户账户标识或仓编码，`*` 是这一类全部 |
 | 外部事实类型 | `CUSTOMS_EXTERNAL_RESULT` `REGULATORY_CREDENTIAL` `CARRIER_TRACKING` `CARRIER_FIRST_EFFECTIVE_PICKUP_EVIDENCE` `EXTERNAL_FUNDS_FACT` `CARRIER_BOOKING_ANSWER` `EXTERNAL_REGULATORY_MANIFEST` |
 | 客户面能力 | `SHIPMENT_REQUEST_SUBMISSION` `SHIPMENT_REQUEST_WITHDRAWAL` `PARCEL_CANCELLATION` `SOURCE_DATA_AMENDMENT` `SHIPMENT_REQUEST_SUPPLEMENT` `CLAIM_SUBMISSION` `DELIVERY_PRE_ADVICE_SUBMISSION` `DELIVERY_PRE_ADVICE_WITHDRAWAL` `DELIVERY_HANDOVER_CONFIRMATION` `CUSTOMER_TRACKING_VIEW_QUERY` `CUSTOMER_SHIPMENT_TRACKING_QUERY` `GOODS_MAINTENANCE` `INBOUND_PRE_ADVICE_SUBMISSION` `INBOUND_PRE_ADVICE_ARRIVAL_NOTICE` `INBOUND_PRE_ADVICE_WITHDRAWAL` `RECEIPT_DISCREPANCY_CONCLUSION` `WAREHOUSE_READ` `PROCESSING_INSTRUCTION_SUBMISSION` `PROCESSING_INSTRUCTION_WITHDRAWAL` `RELABEL_INSTRUCTION_SUBMISSION` `RELABEL_INSTRUCTION_WITHDRAWAL` `OUTBOUND_REQUEST_SUBMISSION` `OUTBOUND_CANCELLATION` `RETURN_PRE_ADVICE_SUBMISSION` `RETURN_DISPOSITION` |
 | 铸造侧判准入的作业事实 `WorkFactKind` | `DELIVERY_HANDOVER_NOTE_OPENING` `DELIVERY_HANDOVER_NOTE_ASSIGNMENT` `DELIVERY_HANDOVER_NOTE_CLOSURE` `NODE_COLLABORATION_EXECUTION` `RECEIPT_CONFIRMATION` `WAREHOUSE_MEASUREMENT` `UNCLAIMED_ARRIVAL` `INTERNAL_MOVE` `FORM_CONVERSION` `CONDITION_CONVERSION` `SHORTAGE` `PROCESSING_EXECUTION` `RELABEL_EXECUTION` `UNBOXING` `COUNT_ENTRY` `PICK` `OUTBOUND_CHECK` `PACK` `OUTBOUND_CONFIRMATION` `PICKUP_HANDOVER` `RETURN_RECEIPT` |
@@ -105,6 +107,7 @@
 - 授予带自己的登记标识。撤了再授是两笔授予，不覆盖前一笔。
 - 生效区间含起点、不含终点；终点缺席即不设终点。「是否生效」由区间与撤销对时点导出，不存成状态。
 - 「运营决定」的授予必须带决定种类，「作业事实登记」的授予必须带作业范围；整格问 `HoldsAt` 对这两格一律答否，要按种类问 `HoldsDecisionAt`、按范围问 `HoldsWorkFactAt`。
+- 「数据可见范围」的授予必须带种类与引用（`NewDataVisibilityGrant`）。没授不是全部：某一类一笔都没授，这一类什么都看不见；要全部就显式授引用 `*`。同一类里既有 `*` 又有点名时全部覆盖点名。铸造时按生效中的这几笔折成信封上的客户可见范围与仓可见范围（`CustomerVisibility`、`WarehouseVisibility`），委托查阅与仓册各按自己那一类切；它不进能力面持有集，端点门仍是主数据与运营查阅读。
 - 预留的治理登记一格登不进册（`ErrCapabilityFaceReserved`），与认不得的格（`ErrCapabilityFaceUnknown`）分开答。
 - 操作者接入管理与登记册配置写分格：能登业务数据的人不因此能给人授权，反之亦然。
 - 在线撤销不许把调用者自己锁在操作者接入管理面之外（`LocksOutCallerIfRevoked`）；只挡调用者自己这一条，不数全租户还剩几个管理员。
