@@ -48,6 +48,10 @@ const (
 	ChannelSelectionTied
 	// NoQualifiedChannelCandidate：无人参选，择优步已记决定；不建立交易。续办是补价卡或放宽约束，不是重试。
 	NoQualifiedChannelCandidate
+	// ChannelTieRulingWithoutTie：带着并列裁决来，这一次却没有并列；不建立交易，不带裁决重新提交。
+	ChannelTieRulingWithoutTie
+	// ChannelTieRuledCandidateNotTied：裁决点名的候选不在这一次并列的几家之中；不建立交易。
+	ChannelTieRuledCandidateNotTied
 )
 
 func (outcome SelectedLabelTransactionOutcome) String() string {
@@ -58,6 +62,10 @@ func (outcome SelectedLabelTransactionOutcome) String() string {
 		return "SELECTION_TIED"
 	case NoQualifiedChannelCandidate:
 		return "NO_QUALIFIED_CANDIDATE"
+	case ChannelTieRulingWithoutTie:
+		return "RULING_WITHOUT_TIE"
+	case ChannelTieRuledCandidateNotTied:
+		return "RULED_CANDIDATE_NOT_TIED"
 	default:
 		return ""
 	}
@@ -107,6 +115,8 @@ type EstablishSelectedLabelTransactionCommand struct {
 	// PriorTransactionID 与 PriorLinkKind 成对给出，语义同 EstablishLabelTransactionCommand。
 	PriorTransactionID domain.LabelTransactionID
 	PriorLinkKind      domain.LabelTransactionLinkKind
+	// Ruling 在场即这一次带着对并列的裁决：择优照样重比一遍，并列仍在且点名的在并列之中才按它建立。
+	Ruling *ChannelTieRulingRequest
 }
 
 // ChannelSelector 是择优那一段的窄面：SelectChannelCandidateHandler.Select 就是它。收接口而不是那个具体类型，
@@ -115,6 +125,7 @@ type EstablishSelectedLabelTransactionCommand struct {
 // 壳因此不必认任何领域哨兵（票 35 做法二）。
 type ChannelSelector interface {
 	Select(ctx context.Context, query ports.ChannelSelectionQuery) (ChannelSelectionResult, error)
+	SelectWithRuling(ctx context.Context, query ports.ChannelSelectionQuery, ruling ChannelTieRulingRequest) (ChannelSelectionResult, error)
 }
 
 // LabelTransactionEstablisher 是建立那一段的窄面：LabelTransactionHandler.Establish 就是它。理由同上——
@@ -177,7 +188,12 @@ func (handler *EstablishSelectedLabelTransactionHandler) Establish(
 		}, nil
 	}
 
-	selection, err := deps.Selector.Select(ctx, command.Selection)
+	var selection ChannelSelectionResult
+	if command.Ruling != nil {
+		selection, err = deps.Selector.SelectWithRuling(ctx, command.Selection, *command.Ruling)
+	} else {
+		selection, err = deps.Selector.Select(ctx, command.Selection)
+	}
 	if err != nil {
 		return SelectedLabelTransactionResult{}, fmt.Errorf("%w: %w", ErrChannelSelectionStopped, err)
 	}
@@ -187,7 +203,11 @@ func (handler *EstablishSelectedLabelTransactionHandler) Establish(
 		return SelectedLabelTransactionResult{outcome: ChannelSelectionTied}, nil
 	case ChannelSelectionNoQualifiedCandidate:
 		return SelectedLabelTransactionResult{outcome: NoQualifiedChannelCandidate}, nil
-	case ChannelSelectionSelected:
+	case ChannelSelectionRulingWithoutTie:
+		return SelectedLabelTransactionResult{outcome: ChannelTieRulingWithoutTie}, nil
+	case ChannelSelectionRulingCandidateNotTied:
+		return SelectedLabelTransactionResult{outcome: ChannelTieRuledCandidateNotTied}, nil
+	case ChannelSelectionSelected, ChannelSelectionRuled:
 		var present bool
 		if selected, present = selection.Selected(); !present {
 			return SelectedLabelTransactionResult{}, fmt.Errorf("%w: selected outcome without a candidate", ErrChannelSelectionStopped)

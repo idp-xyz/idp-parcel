@@ -13,6 +13,9 @@ type labelTransactionOperationsWiring struct {
 	labelDocuments        shipmenthttp.LabelDocumentReader
 	labelChannel          shipmenthttp.LabelChannelOperator
 	labelChannelEndpoints shipmenthttp.LabelChannelEndpointsReader
+	// 渠道择优取数登记：登记经带事务壳的那一只写，查看读登记册。
+	channelSelectionSourcing  shipmenthttp.ChannelSelectionSourcingRegistrar
+	channelSelectionSourcings shipmenthttp.ChannelSelectionSourcingsReader
 }
 
 func init() {
@@ -31,6 +34,9 @@ func init() {
 			"/label-transactions/channel-voids":           {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelTransactionOperation)},
 			"/label-channel-endpoint-registrations":       {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelChannelEndpointRegistration)},
 			"/label-channel-endpoints":                    {method: http.MethodGet, face: operationsReadFace()},
+			"/label-transactions/tie-rulings":             {method: http.MethodPost, face: decisionFace(accessidentity.DecisionLabelChannelTieRuling)},
+			"/channel-selection-sourcing-registrations":   {method: http.MethodPost, face: decisionFace(accessidentity.DecisionChannelSelectionSourcingRegistration)},
+			"/channel-selection-sourcings":                {method: http.MethodGet, face: operationsReadFace()},
 		},
 		build: func(sources endpointSources) (labelTransactionOperationsWiring, error) {
 			chain, err := buildLabelChannelOrchestration(sources.db)
@@ -39,6 +45,9 @@ func init() {
 				labelDocuments:        chain.Documents,
 				labelChannel:          chain.Channel,
 				labelChannelEndpoints: chain.Endpoints,
+
+				channelSelectionSourcing:  chain.SourcingRegistrar,
+				channelSelectionSourcings: chain.Sourcings,
 			}, err
 		},
 		mount: func(channels endpointChannels, wiring labelTransactionOperationsWiring) []httpapi.BusinessEndpoint {
@@ -65,6 +74,12 @@ func init() {
 				{Pattern: "/label-transactions/channel-voids", Handler: shipmenthttp.NewVoidLabelAtChannelEndpoint(intake, wiring.labelChannel)},
 				{Pattern: "/label-channel-endpoint-registrations", Handler: shipmenthttp.NewRegisterLabelChannelEndpointEndpoint(intake, wiring.labelChannel)},
 				{Pattern: "/label-channel-endpoints", Handler: shipmenthttp.NewQueryLabelChannelEndpointsEndpoint(channels.labelTransactions(), wiring.labelChannelEndpoints)},
+				// 择优那一形要的租户取值登在渠道择优取数登记上：客户渠道约束、采购计价范围，以及每个渠道产品走哪条账号使用
+				// 授权、按哪版供应商协议、用哪版采购价卡。登记是单独一种授予；查看口挂操作者查阅读。择优在最低价上并列时，持
+				// 并列裁决授予的人点名并列中的一条，走择优建立同一只编排。
+				{Pattern: "/label-transactions/tie-rulings", Handler: shipmenthttp.NewRuleLabelChannelTieEndpoint(intake, wiring.labelTransactions, now)},
+				{Pattern: "/channel-selection-sourcing-registrations", Handler: shipmenthttp.NewRegisterChannelSelectionSourcingEndpoint(intake, wiring.channelSelectionSourcing)},
+				{Pattern: "/channel-selection-sourcings", Handler: shipmenthttp.NewQueryChannelSelectionSourcingsEndpoint(channels.labelTransactions(), wiring.channelSelectionSourcings)},
 			}
 		},
 	})

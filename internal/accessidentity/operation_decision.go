@@ -353,6 +353,15 @@ const DecisionLabelChannelEndpointRegistration DecisionKind = "LABEL_CHANNEL_END
 // 账单分开授予——能审核的人不因此能给自己要通过的那一行造出成本来。谁持有是租户取值。
 const DecisionSupplierCostAdjustmentRegistration DecisionKind = "SUPPLIER_COST_ADJUSTMENT_REGISTRATION"
 
+// DecisionChannelSelectionSourcingRegistration 是登记渠道择优取数：一个商业范围下客户对渠道有没有约束、各候选在哪个采购
+// 计价范围里比，以及每个渠道产品走哪条账号使用授权、按哪一版供应商协议、用哪一版采购价卡。它定下面单从哪个账号、按
+// 什么价买，与经办交易分开授予。谁持有是租户取值。
+const DecisionChannelSelectionSourcingRegistration DecisionKind = "CHANNEL_SELECTION_SOURCING_REGISTRATION"
+
+// DecisionLabelChannelTieRuling 是裁决渠道并列：择优在最低价上并列、选不出唯一一条时，点名并列中的一条并给依据。它是在
+// 比不出高下时替系统指定渠道，经办交易的人不因此能指定。谁持有是租户取值。
+const DecisionLabelChannelTieRuling DecisionKind = "LABEL_CHANNEL_TIE_RULING"
+
 // DecisionSignalEpisodeEnd 是异常运营人员结束一期信号发作期：凭一份解除依据说明这段影响已经过去。它与案件的三种决定分开
 // 授予——能关案件的不因此能说信号背后的那件事已经解除；发作期结束也不关闭关联的案件。谁持有是租户取值。
 const DecisionSignalEpisodeEnd DecisionKind = "SIGNAL_EPISODE_END"
@@ -431,6 +440,8 @@ var decisionKinds = []DecisionKind{
 	DecisionSignalEpisodeEnd,
 	DecisionShipmentRequestRecordOnBehalf,
 	DecisionSupplierCostAdjustmentRegistration,
+	DecisionChannelSelectionSourcingRegistration,
+	DecisionLabelChannelTieRuling,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

@@ -399,6 +399,8 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   LABEL_CHANNEL_RESULT_ENTRY: muted('录入面单渠道结果'),
   LABEL_CHANNEL_ENDPOINT_REGISTRATION: muted('登记渠道端点'),
   SUPPLIER_COST_ADJUSTMENT_REGISTRATION: muted('登记承运商调整成本'),
+  CHANNEL_SELECTION_SOURCING_REGISTRATION: muted('登记渠道择优取数'),
+  LABEL_CHANNEL_TIE_RULING: muted('裁决渠道并列'),
   EXTERNAL_FUNDS_FACT: muted('外部收付款'),
   EXTERNAL_FUNDS_FACT_ADOPTION: muted('收付款登记'),
   CLAIM_SUBMISSION: muted('索赔提交'),

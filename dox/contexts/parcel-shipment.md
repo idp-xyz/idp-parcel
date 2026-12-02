@@ -6,7 +6,7 @@
 
 ## 管什么，不管什么
 
-管：委托及其提交版本、接受判断任务、接受或拒绝决定、撤回、委托接受基线、包裹身份、客户原始资料及其版本、面单交易、渠道交接清单、渠道择优决定、面单继续尝试决定、外部标识关联、包裹取消、收寄后服务处置决定、包裹终局服务结果与委托完成汇总、预计承诺与正式承诺。
+管：委托及其提交版本、接受判断任务、接受或拒绝决定、撤回、委托接受基线、包裹身份、客户原始资料及其版本、面单交易、渠道交接清单、渠道择优决定、渠道择优取数登记、渠道并列裁决、面单继续尝试决定、外部标识关联、包裹取消、收寄后服务处置决定、包裹终局服务结果与委托完成汇总、预计承诺与正式承诺。
 
 不管：
 
@@ -42,7 +42,7 @@
 | `PayloadDigest` | 规范化业务内容摘要。覆盖 `requestEffectiveAt` 的值与有无，不覆盖 `occurredAt`、`receivedAt`，也不由它们补齐 |
 | 包裹 | 有独立身份、可被分别收寄、跟踪并形成服务结果的物理服务件。不是委托行、面单交易或号码 |
 | 面单交易 | 向渠道服务方发起的一次渠道业务请求及其结果，可覆盖多个包裹；每个包裹的结果分别保存。结果都已明确叫定案 |
-| 渠道择优决定 | 一次面单渠道择优的只追加记录：候选、规则、结论、逐候选结果 |
+| 渠道择优决定 | 一次面单渠道择优的只追加记录：候选、规则、结论、逐候选结果。并列时的人工裁决另记一条挂在它上面，不改它 |
 | 面单继续尝试决定 | 针对包裹的追加式决定（受控关闭或重开），控制今后能否发起新的面单尝试。关闭带权威业务截断边界，裁决并发的新尝试是否合法 |
 | 外部标识关联 | 外部号码与被标识对象之间的版本化关系，只追加 |
 | 终局服务结果 | 运营企业对某包裹的本次服务责任已形成最终业务结果 |
@@ -68,7 +68,7 @@
 | 外部标识类型 | `CUSTOMER_PARCEL_NUMBER` `CHANNEL_PARCEL_NUMBER` `PLATFORM_BOX_LABEL`（三种都标识包裹）；关联终态 `VOIDED` `REPLACED` |
 | 面单交易状态 | `ESTABLISHED` `SUBMITTED_TO_CHANNEL` `RESULT_UNCERTAIN` `SUCCEEDED` `PARTIALLY_SUCCEEDED` `FAILED` |
 | 面单交易关系与后续动作 | 关系 `RETRY` `REPLACEMENT`；动作 `CHANNEL_VOID` `CHANNEL_REFUND` `REPLACEMENT` |
-| 渠道择优 | 规则 `COST_ONLY`；结论 `SELECTED` `TIED` `NONE_QUALIFIED`；逐候选 `SELECTED` `NOT_SELECTED` `EXCLUDED` `TIED` |
+| 渠道择优 | 规则 `COST_ONLY`；结论 `SELECTED` `TIED` `NONE_QUALIFIED`；逐候选 `SELECTED` `NOT_SELECTED` `EXCLUDED` `TIED`；客户渠道约束 `UNCONSTRAINED` `CONSTRAINED` |
 | 继续尝试决定 | `CONTROLLED_CLOSURE` `REOPENING`；派生判断 `OPEN` `CONTROLLED_CLOSED` |
 | 面单服务终局判断 | `FINAL_BY_FIRST_PICKUP` `FINAL_OUTCOME_BY_CLOSURE` `FINAL_FAILURE_BY_CLOSURE` `NOT_FINAL` `CANCELLATION_STANDS` |
 | 收寄来源与取消边界 | 来源 `NODE_INTAKE` `OFFSITE_PICKUP`；边界 `NETWORK_INTAKE` `CARRIER_FIRST_EFFECTIVE_PICKUP`；取消先后冲突决定 `CANCELLATION_NOT_UPHELD` `BOUNDARY_FACT_REFERRED` |
@@ -148,14 +148,14 @@
 
 **面单交易与继续尝试**
 
-- 面单交易由操作员经办，交易标识由调用方给，同一标识再建即已应用。没有渠道连接器时走手工路——照合同指名渠道依据建立、在渠道门户或邮件里办完再标成已提交、照回执录入结果。建立时的依据与录入的结果各记录入人与原件（结果必须有原件，建立可以没有）；择优建立是同一组口里的另一形，择优停在未配置就答 `CHANNEL_SELECTION_STOPPED`。授予三种：经办（建立、提交、结果不确定、后续动作、发往渠道、查渠道结果、在渠道上作废）`LABEL_TRANSACTION_OPERATION`，录入渠道结果与上传面单文件 `LABEL_CHANNEL_RESULT_ENTRY`，登记渠道端点 `LABEL_CHANNEL_ENDPOINT_REGISTRATION`。
+- 面单交易由操作员经办，交易标识由调用方给，同一标识再建即已应用。没有渠道连接器时走手工路——照合同指名渠道依据建立、在渠道门户或邮件里办完再标成已提交、照回执录入结果。建立时的依据与录入的结果各记录入人与原件（结果必须有原件，建立可以没有）；择优建立是同一组口里的另一形，择优停在未配置就答 `CHANNEL_SELECTION_STOPPED`。授予五种：经办（建立、提交、结果不确定、后续动作、发往渠道、查渠道结果、在渠道上作废）`LABEL_TRANSACTION_OPERATION`，录入渠道结果与上传面单文件 `LABEL_CHANNEL_RESULT_ENTRY`，登记渠道端点 `LABEL_CHANNEL_ENDPOINT_REGISTRATION`，登记渠道择优取数 `CHANNEL_SELECTION_SOURCING_REGISTRATION`，裁决渠道并列 `LABEL_CHANNEL_TIE_RULING`。
 - 渠道账号登了渠道端点的交易可以「发往渠道」：先把`已提交渠道`单独落库，再调那家连接器，按渠道的处置记——受理或拒绝记结果并收下面单文件；请求确证没到渠道也记成失败（重发是另建一笔指回它的重试交易）；说不清只标`结果不确定`、绝不重发，已经交出的面单文件照收、面单号写进答复。调用发出之后调用方断开不影响结果落库。`结果不确定`经渠道的查询口收口，渠道没有查询口就如实说、交人照回执录入。没登端点、登的连接器产品里没有、端点登了而凭据变量在运行环境里没有值或固定取值没登全，都答未配置并列出缺的；委托资料缺面单要的格，答缺哪几格。这两种都不动交易、不调渠道。在渠道上作废一次一件：渠道受理才记`渠道作废`；渠道没有作废口的，在门户作废后走后续动作口。
 - 渠道端点按渠道账号登记，只增修订、取最新一条：哪家连接器、地址（只收 https，回环上的 http 给本机沙箱用）、凭据的环境变量名（形如 `IDP_PARCEL_LABEL_<租户段>__<名字>`，只能指名本租户的，值不进库；见 [decisions.md「面单渠道」](../decisions.md#面单渠道)）、超时（必给，没有默认）、这家渠道要的固定取值。面单内容全取自委托资料：寄收件两方读地址要素，必填联系人姓名、街道地址、城市、邮编、国家/地区码（公司、街道第二行与邮箱不在地址要素里，面单上没有）；逐件读声明测量，必填重量；一笔交易覆盖的各件必须属同一份委托（一次请求只有一组寄收件），不是就按缺格点名那一件。范围上有已采用的修订时只读那一版自己带的格，不回退基线——更正地址要把整段重报。随产品的连接器只有 USPS：国内面单，一件一次调用，面单随下单交回，没有查询口。
 - 交易结果与逐包裹结果分别保存，互不覆盖。渠道结果不确定不等于失败；交易级失败不推导包裹失败，面单成功也不自动构成包裹终局。
 - 渠道交回的面单文件按件记在交易上：名目与格式按渠道叫法，粒度只有逐件、一批两格，摘要必带（`sha256:` 前缀）、定位符可缺。本体落在本产品自己的库里（`label_document_body`，按租户与摘要唯一），与记录同一笔；记录只在`已提交渠道`之后收。操作员从渠道门户下载后上传的，本体上记录入人与原件（原件必填）；连接器交来的两格为空。本体按摘要下载，响应带媒体类型，浏览器能直接打印。
 - 面单服务终局跨该包裹全部相关交易判断：实际承运商首次有效收寄即终局；否则须受控关闭已生效且未重开、全部交易已定案、没有有效或待确认的面单结果。受控关闭与重开由授权的运营角色明确形成，系统不自动形成，决定只追加。关闭只拒绝截断边界之后的新尝试，不动既有交易。当前存在有效终局时不得重开。原关闭因货主指令形成的，重开要同一货主账户新的授权证据。
 - 渠道交接清单把一批买到的面单汇成一张交给渠道服务方，换回清单号与清单文件（USPS 叫 SCAN form），交货的人带着它让承运方一次认下整批。清单标识由调用方给，同一标识再建即已建立。进得了清单的面单：那笔交易在、属清单指名的渠道账号、那一件有受理的面单号、没被渠道作废也没被换单替代、各笔的渠道服务方是同一个、没列在另一张没被拒绝的清单上；哪一条没过点名那一张。交接日期（交接地点的当地日历日）、交接地点邮编与发件地址逐张填，没有默认；内容建立后不改，要改另建。两条路落同一格：连接器路先把`已发往渠道`单独落库再调渠道，受理记清单号与文件，拒绝与请求确证没到渠道记`已拒绝`并带原因，说不清只标`结果不确定`、不重发；手工路在渠道门户办完后照回执录入，必带原件，录入人与原件同记。没登端点、凭据没有值、渠道没有清单口都拦在改状态之前。`已拒绝`的清单放出它列的面单。清单不是交接事实：承运方收没收仍由 `transport-fulfillment` 的实际承运商首次有效收寄判断。授予不另立：建立与发往渠道凭 `LABEL_TRANSACTION_OPERATION`，录入结果凭 `LABEL_CHANNEL_RESULT_ENTRY`。
-- 一次择优形成一条渠道择优决定，重跑形成新记录。只按成本比，不拷金额；候选成本币种不齐时不形成记录。
+- 一次择优形成一条渠道择优决定，重跑形成新记录。只按成本比，不拷金额；候选成本币种不齐时不形成记录。择优要的租户取值登在渠道择优取数登记上，按商业范围一份、只增修订、只记引用：客户渠道约束（无约束，或限定哪几个渠道）、各候选的采购价卡所在的计价范围、被授权人，以及每个渠道产品走哪条账号使用授权、按哪一版供应商协议、用哪一版采购价卡，每一格都没有默认。范围没登，择优停在约束未配置；候选没登或登的那一版价卡不在册，那个候选带着待判断参选；登记指着的授权与协议用时照旧核有效与对得上。计价输入取这一件在委托上申报的重量、尺寸与两端邮编，分区由价卡按邮编解，申报不够就停下、不拿默认值顶。最低价并列时不建立交易；持并列裁决授予的人点名并列中的一条并给依据，择优重比一遍，并列仍在且点名的在其中才按它译依据、建立交易，裁决记下所裁的决定、候选、依据与人；没有并列或点名的不在并列之中，各答各的、不建立。
 
 **外部标识**
 
@@ -182,8 +182,8 @@
 | 运营：受控关闭与重开 | `/shipment-requests/continued-attempt-closures` `/shipment-requests/continued-attempt-reopenings` |
 | 运营：取消先后冲突、释放未受理册 | `/cancellation-order-conflicts` `/cancellation-order-conflict-decisions` `/control-release-refusals` `/control-release-refusal-handlings` |
 | 运营：收寄后处置 | `/post-intake-disposition-decisions` `/post-intake-disposition-requests` `/post-intake-disposition-manual-items` `/post-intake-disposition-manual-item-results` |
-| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果）；连接器一路 `/label-transactions/channel-dispatches`（发往渠道） `/label-transactions/channel-settlements`（查渠道结果） `/label-transactions/channel-voids`（在渠道上作废） `/label-channel-endpoint-registrations`；渠道交接清单 `/label-manifests/establishments` `/label-manifests/channel-dispatches`（发往渠道） `/label-manifests/channel-results`（照回执录入，可带清单文件） |
-| 运营：只读 | `/shipment-request-views` `/acceptance-review-queue` `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` `/label-documents`（按摘要下载面单文件本体） `/label-channel-endpoints`（各渠道账号的当前渠道端点） `/label-manifests`（渠道交接清单，清单文件按摘要经 `/label-documents` 下载） |
+| 运营：经办面单交易 | `/label-transactions/establishments` `/label-transactions/selected-establishments` `/label-transactions/channel-submissions` `/label-transactions/result-uncertainties` `/label-transactions/channel-results` `/label-transactions/follow-up-actions` `/label-transactions/label-documents`（上传面单文件，授予同录入渠道结果）；连接器一路 `/label-transactions/channel-dispatches`（发往渠道） `/label-transactions/channel-settlements`（查渠道结果） `/label-transactions/channel-voids`（在渠道上作废） `/label-channel-endpoint-registrations`；择优 `/channel-selection-sourcing-registrations`（登记取数） `/label-transactions/tie-rulings`（裁决并列）；渠道交接清单 `/label-manifests/establishments` `/label-manifests/channel-dispatches`（发往渠道） `/label-manifests/channel-results`（照回执录入，可带清单文件） |
+| 运营：只读 | `/shipment-request-views` `/acceptance-review-queue` `/authorized-disposition-queue` `/label-transactions` `/channel-selection-decisions` `/label-documents`（按摘要下载面单文件本体） `/label-channel-endpoints`（各渠道账号的当前渠道端点） `/channel-selection-sourcings`（各商业范围的当前择优取数登记） `/label-manifests`（渠道交接清单，清单文件按摘要经 `/label-documents` 下载） |
 
 后台（`cmd/parcel-dispatch`，按节拍消费信封，不监听端口）：推进接受链，采用节点收寄与场外揽收，形成包裹终局，判面单服务终局，承接收寄后处置，续办取消。
 

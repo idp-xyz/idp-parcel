@@ -190,6 +190,17 @@ func (intake *OperatorDecisionIntake) IntakeLabelSelectedEstablishment(ctx conte
 	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
 		return none, err
 	}
+	return intake.selectedEstablishmentOf(ctx, operator.Tenant, payload, now)
+}
+
+// selectedEstablishmentOf 把择优建立的那几格译成命令。择优建立口与并列裁决口共用：后者在命令上再挂一份裁决。
+func (intake *OperatorDecisionIntake) selectedEstablishmentOf(
+	ctx context.Context,
+	tenant domain.TenantID,
+	payload labelSelectedEstablishmentPayload,
+	now time.Time,
+) (application.EstablishSelectedLabelTransactionCommand, error) {
+	none := application.EstablishSelectedLabelTransactionCommand{}
 	scope, err := domain.NewCommercialScopeReference(payload.Scope)
 	if err != nil {
 		return none, fmt.Errorf("%w: scope: %v", ErrMalformedRequest, err)
@@ -198,12 +209,12 @@ func (intake *OperatorDecisionIntake) IntakeLabelSelectedEstablishment(ctx conte
 	if err != nil {
 		return none, fmt.Errorf("%w: mapping: %v", ErrMalformedRequest, err)
 	}
-	establishment, err := intake.labelEstablishmentOf(ctx, operator.Tenant, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
+	establishment, err := intake.labelEstablishmentOf(ctx, tenant, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
 	if err != nil {
 		return none, err
 	}
 	// 接受时解析回指按第一件覆盖包裹所属的委托取：择优查询只认一件，覆盖多件时它们同属一份委托是调用方的事。
-	_, identity, err := intake.locateParcel(ctx, operator.Tenant, payload.Parcels[0])
+	_, identity, err := intake.locateParcel(ctx, tenant, payload.Parcels[0])
 	if err != nil {
 		return none, err
 	}
@@ -212,7 +223,7 @@ func (intake *OperatorDecisionIntake) IntakeLabelSelectedEstablishment(ctx conte
 		TransactionID:  establishment.TransactionID,
 		CoveredParcels: establishment.CoveredParcels,
 		Selection: ports.ChannelSelectionQuery{
-			Tenant:   operator.Tenant,
+			Tenant:   tenant,
 			Scope:    scope,
 			Mapping:  mapping,
 			At:       now.UTC(),
@@ -732,18 +743,30 @@ func labelDocumentFileName(digest domain.LabelDocumentDigest, format domain.Labe
 // NewEstablishSelectedLabelTransactionEndpoint 交回择优建立口（POST /label-transactions/selected-establishments）。择优或翻译
 // 停下时按段标答 503：那两格的续办是登记参数（约束、价卡、账号使用授权、供应商协议）或救依赖，不是改请求。
 func NewEstablishSelectedLabelTransactionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator, now func() time.Time) http.Handler {
+	return selectedEstablishmentEndpoint(
+		func(ctx context.Context, request *http.Request) (application.EstablishSelectedLabelTransactionCommand, error) {
+			return intake.IntakeLabelSelectedEstablishment(ctx, request, now())
+		},
+		operator.EstablishSelected)
+}
+
+// selectedEstablishmentEndpoint 是择优建立口与并列裁决口共用的传输层分流。
+func selectedEstablishmentEndpoint(
+	intake func(context.Context, *http.Request) (application.EstablishSelectedLabelTransactionCommand, error),
+	establish func(context.Context, application.EstablishSelectedLabelTransactionCommand) (application.SelectedLabelTransactionResult, error),
+) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodPost {
 			response.Header().Set("Allow", http.MethodPost)
 			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
 			return
 		}
-		command, err := intake.IntakeLabelSelectedEstablishment(request.Context(), request, now())
+		command, err := intake(request.Context(), request)
 		if err != nil {
 			writeIntakeProblem(response, err)
 			return
 		}
-		result, err := operator.EstablishSelected(request.Context(), command)
+		result, err := establish(request.Context(), command)
 		switch {
 		case errors.Is(err, application.ErrChannelSelectionStopped):
 			writeProblem(response, http.StatusServiceUnavailable, codeChannelSelectionStopped)

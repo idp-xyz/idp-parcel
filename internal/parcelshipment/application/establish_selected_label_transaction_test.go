@@ -20,10 +20,17 @@ type selectorDouble struct {
 	result application.ChannelSelectionResult
 	err    error
 	calls  int
+	// rulings 依次记下带裁决那一形收到的裁决；它交回的同样是 result 与 err。
+	rulings []application.ChannelTieRulingRequest
 }
 
 func (double *selectorDouble) Select(context.Context, ports.ChannelSelectionQuery) (application.ChannelSelectionResult, error) {
 	double.calls++
+	return double.result, double.err
+}
+
+func (double *selectorDouble) SelectWithRuling(_ context.Context, _ ports.ChannelSelectionQuery, ruling application.ChannelTieRulingRequest) (application.ChannelSelectionResult, error) {
+	double.rulings = append(double.rulings, ruling)
 	return double.result, double.err
 }
 
