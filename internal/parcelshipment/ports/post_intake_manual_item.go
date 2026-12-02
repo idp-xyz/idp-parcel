@@ -52,8 +52,8 @@ type PostIntakeManualItems interface {
 		key domain.ManualItemKey,
 		result domain.ManualItemResult,
 	) (PostIntakeManualRegistrationOutcome, PostIntakeManualItem, bool, error)
-	// ListPendingPostIntakeManualItems 取待登记项的一页，查询对象由端点按 PostIntakeManualItemPages 解出。
-	ListPendingPostIntakeManualItems(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query) (PendingPostIntakeManualItems, error)
+	// ListPendingPostIntakeManualItems 取读作用域里待登记项的一页（客户账户按包裹所属的委托认），查询对象由端点按 PostIntakeManualItemPages 解出。
+	ListPendingPostIntakeManualItems(ctx context.Context, scope domain.ShipmentReadScope, limit int, query cataloguepage.Query) (PendingPostIntakeManualItems, error)
 	// ListPostIntakeManualItemsOfParcel 读一件包裹名下的全部项（含已登记的），决定版本小的在前：PS 读回各项承接结果走这里。
-	ListPostIntakeManualItemsOfParcel(ctx context.Context, tenant domain.TenantID, parcel domain.DeclaredParcelID) ([]PostIntakeManualItem, error)
+	ListPostIntakeManualItemsOfParcel(ctx context.Context, scope domain.ShipmentReadScope, parcel domain.DeclaredParcelID) ([]PostIntakeManualItem, error)
 }

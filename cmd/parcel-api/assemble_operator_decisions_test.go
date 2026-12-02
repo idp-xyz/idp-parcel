@@ -30,7 +30,8 @@ func (unwiredDecisionTargets) FindCurrentAcceptedByParcel(context.Context, psdom
 	return psdomain.CurrentAcceptedParcelTarget{}, false, errors.New("unwired: current accepted parcel target lookup")
 }
 
-// decisionRegister 是操作者册的替身：主体绑在 SYN-TENANT-01 上，持有 kinds 里每一种运营决定的授予。
+// decisionRegister 是操作者册的替身：主体绑在 SYN-TENANT-01 上，持有 kinds 里每一种运营决定的授予，并看得见全部客户账户
+// （数据可见范围不是端点门，带上不改哪个口放不放行；不带的话委托侧按委托寻址的决定一份也办不了）。
 type decisionRegister struct{ kinds []accessidentity.DecisionKind }
 
 func (register decisionRegister) FindOperator(_ context.Context, subject accessidentity.OperatorSubject) (accessidentity.OperatorStanding, bool, error) {
@@ -54,6 +55,19 @@ func (register decisionRegister) FindOperator(_ context.Context, subject accessi
 		}
 		grants = append(grants, recorded)
 	}
+	visibility, err := accessidentity.NewDataVisibility(accessidentity.DataVisibilityCustomerAccount, accessidentity.DataVisibilityAll)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	visible, err := accessidentity.NewDataVisibilityGrant("SYN-TENANT-01", "SYN-GRANT-CUSTOMERS", subject, visibility, interval, "SYN-BASIS-GRANT")
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	recorded, err := accessidentity.NewRecordedGrant(visible, nil)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	grants = append(grants, recorded)
 	standing, err := accessidentity.NewOperatorStanding(binding, grants)
 	return standing, err == nil, err
 }

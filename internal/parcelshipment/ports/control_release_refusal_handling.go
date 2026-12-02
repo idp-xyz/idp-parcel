@@ -106,12 +106,12 @@ type UnhandledControlReleaseRefusals struct {
 	DocumentNumbers map[domain.ShipmentRequestID]domain.ShipmentDocumentNumbering
 }
 
-// ControlReleaseRefusalCatalogue 是释放未受理册的运营查阅读口：按租户列未处理的行加计数，查询对象由端点按 ControlReleaseRefusalPages
+// ControlReleaseRefusalCatalogue 是释放未受理册的运营查阅读口：按读作用域（租户，加操作者看得见的客户账户）列未处理的行加计数，查询对象由端点按 ControlReleaseRefusalPages
 // 解出。租户条件进每条语句，否定结果不区分「没有」与「属于另一个租户」。
 type ControlReleaseRefusalCatalogue interface {
 	ListUnhandledControlReleaseRefusals(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		limit int,
 		query cataloguepage.Query,
 	) (UnhandledControlReleaseRefusals, error)

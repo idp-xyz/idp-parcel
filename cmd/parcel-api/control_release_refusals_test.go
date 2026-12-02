@@ -28,7 +28,11 @@ const (
 	refusalsTenantB = "SYN-TENANT-02"
 	refusalsReaderA = "SYN-READER-CODE95-A"
 	refusalsReaderB = "SYN-READER-CODE95-B"
-	refusalsNoRead  = "SYN-DECIDER-CODE95"
+	// 三位只在租户 A：看得见这些行的客户、只看得见别的客户、一个客户都没授。
+	refusalsReaderOfOne   = "SYN-READER-CODE95-OF-ONE"
+	refusalsReaderOfOther = "SYN-READER-CODE95-OF-OTHER"
+	refusalsReaderOfNone  = "SYN-READER-CODE95-OF-NONE"
+	refusalsNoRead        = "SYN-DECIDER-CODE95"
 )
 
 type refusalsFixture struct {
@@ -36,7 +40,15 @@ type refusalsFixture struct {
 	endpoints map[string]http.Handler
 }
 
+// registerOperationsReader 登一个持查阅读、看得见全部客户账户的操作者。
 func registerOperationsReader(t *testing.T, db *bentopg.DB, operators *aipg.OperatorRegistry, tenant, subject string) {
+	t.Helper()
+	registerOperationsReaderSeeing(t, db, operators, tenant, subject, accessidentity.DataVisibilityAll)
+}
+
+// registerOperationsReaderSeeing 登一个持查阅读的操作者，客户可见范围由调用方给：一个客户账户标识、accessidentity.DataVisibilityAll，
+// 或空串——不另登可见范围（这位操作者的可见范围在别处登过，或要的就是什么都看不见）。
+func registerOperationsReaderSeeing(t *testing.T, db *bentopg.DB, operators *aipg.OperatorRegistry, tenant, subject, customers string) {
 	t.Helper()
 	operator, err := accessidentity.NewOperatorSubject(customsDecisionIssuer, subject)
 	if err != nil {
@@ -55,11 +67,30 @@ func registerOperationsReader(t *testing.T, db *bentopg.DB, operators *aipg.Oper
 	if err != nil {
 		t.Fatal(err)
 	}
+	var visible *accessidentity.OperatorGrant
+	if customers != "" {
+		visibility, err := accessidentity.NewDataVisibility(accessidentity.DataVisibilityCustomerAccount, customers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant, err := accessidentity.NewDataVisibilityGrant(tenant, "SYN-GRANT-READ-CUSTOMERS-"+subject, operator, visibility, interval, "SYN-GRANT-BASIS-CODE95")
+		if err != nil {
+			t.Fatal(err)
+		}
+		visible = &grant
+	}
 	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
 		if _, err := operators.RegisterOperator(txCtx, binding); err != nil {
 			return err
 		}
-		_, err := operators.RegisterGrant(txCtx, grant)
+		if _, err := operators.RegisterGrant(txCtx, grant); err != nil {
+			return err
+		}
+		// 没授不是全部：只持查阅读、没有客户可见范围的人，委托侧各清单是空的。
+		if visible == nil {
+			return nil
+		}
+		_, err := operators.RegisterGrant(txCtx, *visible)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -82,6 +113,9 @@ func newRefusalsFixture(t *testing.T) *refusalsFixture {
 	}
 	registerOperationsReader(t, db, operators, refusalsTenantA, refusalsReaderA)
 	registerOperationsReader(t, db, operators, refusalsTenantB, refusalsReaderB)
+	registerOperationsReaderSeeing(t, db, operators, refusalsTenantA, refusalsReaderOfOne, "SYN-CUST-CODE95")
+	registerOperationsReaderSeeing(t, db, operators, refusalsTenantA, refusalsReaderOfOther, "SYN-CUST-SOMEONE-ELSE")
+	registerOperationsReaderSeeing(t, db, operators, refusalsTenantA, refusalsReaderOfNone, "")
 	registerOperatorIn(t, db, operators, refusalsTenantA, refusalsNoRead, interval, accessidentity.DecisionControlReleaseRefusalHandling)
 	minter, err := buildOperatorMinter(tokenSubjectVerifier{}, operators, admitAll{})
 	if err != nil {
@@ -194,6 +228,16 @@ func TestTheWiredRefusalQueryIsScopedToTheOperatorsTenant(t *testing.T) {
 	rows, _ = answer["refusals"].([]any)
 	if status != http.StatusOK || len(rows) != 1 || rows[0].(map[string]any)["shipmentRequestId"] != "SYN-REQ-B1" {
 		t.Fatalf("租户 B = %d %v, want 只有 B 自己那一行", status, answer)
+	}
+
+	// 按客户可见范围收窄（ADR-0385）：点名这两行的客户的人看得见两行；点名别的客户的、一个客户都没授的，同一个租户里什么都看不见，
+	// 计数也是 0——与册上没有行同答。
+	for token, want := range map[string]int{refusalsReaderOfOne: 2, refusalsReaderOfOther: 0, refusalsReaderOfNone: 0} {
+		status, answer = fixture.get(t, "/control-release-refusals", token)
+		rows, _ = answer["refusals"].([]any)
+		if status != http.StatusOK || len(rows) != want || answer["unhandledCount"] != float64(want) {
+			t.Fatalf("%s = %d %v, want 200 与 %d 行（计数同）", token, status, answer, want)
+		}
 	}
 
 	if status, answer = fixture.get(t, "/control-release-refusals", refusalsNoRead); status != http.StatusForbidden || problemCodeOf(answer) != "OPERATOR_NOT_GRANTED" {

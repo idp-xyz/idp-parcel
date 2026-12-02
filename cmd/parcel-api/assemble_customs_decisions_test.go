@@ -67,9 +67,17 @@ func registerOperator(t *testing.T, db *bentopg.DB, operators *aipg.OperatorRegi
 	return registerOperatorIn(t, db, operators, customsDecisionTenant, subject, interval, kinds...)
 }
 
-// registerOperatorIn 同 registerOperator，租户由调用方给。
+// registerOperatorIn 同 registerOperator，租户由调用方给。另登一笔同区间的「客户账户：全部」可见范围：没授不是全部，
+// 委托侧按委托或包裹寻址的决定只办看得见的客户账户。它不进交回的授予号——那些号是用例拿去撤销决定授予的。
 func registerOperatorIn(t *testing.T, db *bentopg.DB, operators *aipg.OperatorRegistry, tenant, subject string,
 	interval accessidentity.EffectiveInterval, kinds ...accessidentity.DecisionKind) []string {
+	t.Helper()
+	return registerOperatorSeeing(t, db, operators, tenant, subject, interval, accessidentity.DataVisibilityAll, kinds...)
+}
+
+// registerOperatorSeeing 同 registerOperatorIn，客户可见范围由调用方给：一个客户账户标识，或 accessidentity.DataVisibilityAll。
+func registerOperatorSeeing(t *testing.T, db *bentopg.DB, operators *aipg.OperatorRegistry, tenant, subject string,
+	interval accessidentity.EffectiveInterval, customers string, kinds ...accessidentity.DecisionKind) []string {
 	t.Helper()
 	operator, err := accessidentity.NewOperatorSubject(customsDecisionIssuer, subject)
 	if err != nil {
@@ -112,6 +120,26 @@ func registerOperatorIn(t *testing.T, db *bentopg.DB, operators *aipg.OperatorRe
 		if outcome != accessidentity.OperatorRegistrationRecorded {
 			t.Fatalf("登记操作者 %s：%v", subject, outcomes)
 		}
+	}
+	visibility, err := accessidentity.NewDataVisibility(accessidentity.DataVisibilityCustomerAccount, customers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 同一个操作者按不同区间登几次时各登各的可见范围，授予号带上区间起点；同区间再登一次答已登记，不算错。
+	visible, err := accessidentity.NewDataVisibilityGrant(tenant, fmt.Sprintf("SYN-GRANT-%s-CUSTOMERS-%d", subject, interval.StartsAt().UnixNano()),
+		operator, visibility, interval, "SYN-GRANT-BASIS-PSB18")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen accessidentity.OperatorRegistrationOutcome
+	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		seen, err = operators.RegisterGrant(txCtx, visible)
+		return err
+	}); err != nil {
+		t.Fatalf("登记操作者 %s 的客户可见范围：%v", subject, err)
+	}
+	if seen != accessidentity.OperatorRegistrationRecorded && seen != accessidentity.OperatorRegistrationAlreadyRegistered {
+		t.Fatalf("登记操作者 %s 的客户可见范围：%v", subject, seen)
 	}
 	return ids
 }

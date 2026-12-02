@@ -37,11 +37,13 @@ const (
 	pidHandler    = "SYN-HANDLER-LW05"
 	// pidForeignHandler 持有他租户的处理结果登记授予，用来证明跨租户同号的项不可见。
 	pidForeignHandler = "SYN-FOREIGN-HANDLER-LW05"
-	pidForeignTen     = "SYN-TENANT-FOREIGN"
-	pidDecisionURL    = "/post-intake-disposition-decisions"
-	pidListURL        = "/post-intake-disposition-requests"
-	pidEventType      = "parcel-shipment.post-intake-disposition.decided"
-	pidIntakeAt       = "2026-10-04T08:00:00Z"
+	// pidUnseeing 在本租户、持有处置决定与待办项登记两种授予，但客户可见范围里只有另一个客户账户。
+	pidUnseeing    = "SYN-DECIDER-PID-UNSEEING"
+	pidForeignTen  = "SYN-TENANT-FOREIGN"
+	pidDecisionURL = "/post-intake-disposition-decisions"
+	pidListURL     = "/post-intake-disposition-requests"
+	pidEventType   = "parcel-shipment.post-intake-disposition.decided"
+	pidIntakeAt    = "2026-10-04T08:00:00Z"
 )
 
 type postIntakeE2E struct {
@@ -78,8 +80,12 @@ func newPostIntakeE2E(t *testing.T) *postIntakeE2E {
 	registerOperatorIn(t, db, operators, pidForeignTen, pidForeigner, interval, accessidentity.DecisionPostIntakeServiceDisposition)
 	registerOperatorIn(t, db, operators, pidTenant, pidHandler, interval, accessidentity.DecisionPostIntakeManualItemHandling)
 	registerOperatorIn(t, db, operators, pidForeignTen, pidForeignHandler, interval, accessidentity.DecisionPostIntakeManualItemHandling)
+	registerOperatorSeeing(t, db, operators, pidTenant, pidUnseeing, interval, "SYN-ACCOUNT-SOMEONE-ELSE",
+		accessidentity.DecisionPostIntakeServiceDisposition, accessidentity.DecisionPostIntakeManualItemHandling)
 	registerOperationsReader(t, db, operators, pidTenant, pidDecider)
 	registerOperationsReader(t, db, operators, pidForeignTen, pidForeigner)
+	// pidUnseeing 也持查阅读；客户可见范围已在上面登过（只有另一个客户账户）。
+	registerOperationsReaderSeeing(t, db, operators, pidTenant, pidUnseeing, "")
 	minter, err := buildOperatorMinter(tokenSubjectVerifier{}, operators, admitAll{})
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +94,8 @@ func newPostIntakeE2E(t *testing.T) *postIntakeE2E {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := buildOperatorDecisionIntakes(minter, views, unwiredDecisionTargets{})
+	// 决定口与待人工处理项登记口先按包裹核它所属委托的客户看不看得见：包裹反查用替身，任何包裹都落在 SYN-CUSTOMER-OC15 名下。
+	decisions, err := buildOperatorDecisionIntakes(minter, views, operatorChannelParcels{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,13 +439,15 @@ func TestTheWiredDecisionIsOpenOnlyToItsOwnGrantAndWritesNothingWhenRefused(t *t
 		status int
 		code   string
 	}{
-		"只持别种授予":   {pidOtherGrant, good, http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
-		"没有令牌":     {"", good, http.StatusUnauthorized, "OPERATOR_CREDENTIAL_REJECTED"},
-		"载荷带租户":    {pidDecider, strings.Replace(good, `"direction"`, `"tenantId":"SYN-TENANT-FOREIGN","direction"`, 1), http.StatusBadRequest, "MALFORMED_REQUEST"},
-		"改送缺目的地":   {pidDecider, pidBody("SYN-PARCEL-1", 0, "REDIRECT", "cancel-key-1", ""), http.StatusBadRequest, "MALFORMED_REQUEST"},
-		"继续带目的地":   {pidDecider, pidBody("SYN-PARCEL-1", 0, "CONTINUE", "cancel-key-1", "SYN-PLACE"), http.StatusBadRequest, "MALFORMED_REQUEST"},
-		"去向不在封闭集":  {pidDecider, pidBody("SYN-PARCEL-1", 0, "DESTROY", "cancel-key-1", ""), http.StatusBadRequest, "MALFORMED_REQUEST"},
-		"别的租户":     {pidForeigner, good, http.StatusOK, "BOUNDARY_NOT_CROSSED"},
+		"只持别种授予":  {pidOtherGrant, good, http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
+		"没有令牌":    {"", good, http.StatusUnauthorized, "OPERATOR_CREDENTIAL_REJECTED"},
+		"载荷带租户":   {pidDecider, strings.Replace(good, `"direction"`, `"tenantId":"SYN-TENANT-FOREIGN","direction"`, 1), http.StatusBadRequest, "MALFORMED_REQUEST"},
+		"改送缺目的地":  {pidDecider, pidBody("SYN-PARCEL-1", 0, "REDIRECT", "cancel-key-1", ""), http.StatusBadRequest, "MALFORMED_REQUEST"},
+		"继续带目的地":  {pidDecider, pidBody("SYN-PARCEL-1", 0, "CONTINUE", "cancel-key-1", "SYN-PLACE"), http.StatusBadRequest, "MALFORMED_REQUEST"},
+		"去向不在封闭集": {pidDecider, pidBody("SYN-PARCEL-1", 0, "DESTROY", "cancel-key-1", ""), http.StatusBadRequest, "MALFORMED_REQUEST"},
+		"别的租户":    {pidForeigner, good, http.StatusOK, "BOUNDARY_NOT_CROSSED"},
+		// 持有这一种决定、同一个租户，但包裹所属委托的客户不在他的客户可见范围里：答不可见，不是没有授予，也到不了编排。
+		"看不见这个客户":  {pidUnseeing, good, http.StatusNotFound, "SHIPMENT_REQUEST_NOT_VISIBLE"},
 		"册上没有这份请求": {pidDecider, strings.Replace(good, "cancel-key-1", "cancel-key-9", 1), http.StatusNotFound, "POST_INTAKE_DISPOSITION_REQUEST_NOT_VISIBLE"},
 	} {
 		status, raw := fixture.post(test.token, test.body)
@@ -493,6 +502,10 @@ func TestTheWiredDecisionIsOpenOnlyToItsOwnGrantAndWritesNothingWhenRefused(t *t
 		t.Fatalf("确定拒绝写了东西：留痕 %d 行、信封 %d 封", fixture.decisionRows(t), fixture.envelopes(t))
 	}
 
+	// 同一个租户里只看得见别的客户的查阅者：等回应的那一份看不见，计数也是 0。
+	if status, pending, listed := fixture.list(t, pidUnseeing); status != http.StatusOK || pending != 0 || listed != 0 {
+		t.Errorf("看不见这个客户的查阅者 = %d 计数 %d 行 %d, want 200 与空清单", status, pending, listed)
+	}
 	if status, _, _ := fixture.list(t, pidDeciderB); status != http.StatusForbidden {
 		t.Errorf("没有查阅读授予 = %d, want 403", status)
 	}

@@ -74,7 +74,7 @@ func (intake *OnBehalfSubmissionIntake) IntakeSubmissionOnBehalf(
 	}
 	// 指名的账户要在代录人的可见范围里。先于问册判：看不见的账户不论在不在册都同一个答复，不让人拿这个口试出册上有谁。
 	if !operator.Customers.Sees(account) {
-		return none, ports.OnBehalfRecord{}, ErrOperatorNotGranted
+		return none, ports.OnBehalfRecord{}, ErrCustomerAccountNotVisible
 	}
 	// 账户不在册、没生效或已停用就不建委托：改指名的账户才会好，所以是坏请求那一格；册读不动是依赖故障，原样上抛。
 	inEffect, err := intake.accounts.CustomerAccountInEffect(ctx, operator.Tenant, account, intake.commands.clock.Now())

@@ -261,6 +261,10 @@ func answerIntakeFailure(problem problemWriter, err error) {
 		problem(http.StatusUnauthorized, codeOperatorCredentialRejected, "")
 	case errors.Is(err, ErrOperatorNotGranted):
 		problem(http.StatusForbidden, codeOperatorNotGranted, "")
+	case errors.Is(err, ErrShipmentRequestNotVisible):
+		problem(http.StatusNotFound, codeRequestNotVisible, "")
+	case errors.Is(err, ErrCustomerAccountNotVisible):
+		problem(http.StatusNotFound, codeCustomerAccountNotVisible, "")
 	case errors.Is(err, ErrCustomerClientCredentialRejected):
 		problem(http.StatusUnauthorized, codeCustomerClientCredentialRejected, "")
 	case errors.Is(err, ErrCustomerClientNotGranted):

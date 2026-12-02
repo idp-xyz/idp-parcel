@@ -189,7 +189,7 @@ func TestAReturnAndAnInterceptDecisionLeaveManualItemsThatOperatorsRegisterAndPS
 	if n := fixture.countSQL(t, `SELECT count(*) FROM bento.outbox WHERE event_type = 'parcel-shipment.post-intake-disposition.decided' AND failure_code IS NOT NULL`); n != 0 {
 		t.Fatalf("带失败码的处置信封 %d 封, want 0", n)
 	}
-	pending, err := fixture.items.ListPendingPostIntakeManualItems(t.Context(), fixture.identity.TenantID(), 50, firstPage(t, psports.PostIntakeManualItemPages))
+	pending, err := fixture.items.ListPendingPostIntakeManualItems(t.Context(), wholeTenantScope(fixture.identity.TenantID()), 50, firstPage(t, psports.PostIntakeManualItemPages))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestAReturnAndAnInterceptDecisionLeaveManualItemsThatOperatorsRegisterAndPS
 	if n := fixture.countSQL(t, `SELECT count(*) FROM transport_fulfillment.alternate_journey WHERE journey_id = 'JRN/`+intercepted+`/PID-1'`); n != 0 {
 		t.Fatalf("拦截开出了旅程 %d 条, want 0", n)
 	}
-	if pending, err = fixture.items.ListPendingPostIntakeManualItems(t.Context(), fixture.identity.TenantID(), 50, firstPage(t, psports.PostIntakeManualItemPages)); err != nil || pending.Count != 4 {
+	if pending, err = fixture.items.ListPendingPostIntakeManualItems(t.Context(), wholeTenantScope(fixture.identity.TenantID()), 50, firstPage(t, psports.PostIntakeManualItemPages)); err != nil || pending.Count != 4 {
 		t.Fatalf("拦截之后待人工处理项 %d（%v）, want 4——退运两项加拦截两项", pending.Count, err)
 	}
 
@@ -226,10 +226,10 @@ func TestAReturnAndAnInterceptDecisionLeaveManualItemsThatOperatorsRegisterAndPS
 	fixture.registerResult(t, intercepted, no, psdomain.DispositionActionHoldAtControl, handled, "已在控制处扣住")
 	fixture.registerResult(t, intercepted, tf, psdomain.DispositionActionHoldOnwardMovement, unable, "承运商已提货，无法截停")
 
-	if pending, err = fixture.items.ListPendingPostIntakeManualItems(t.Context(), fixture.identity.TenantID(), 50, firstPage(t, psports.PostIntakeManualItemPages)); err != nil || pending.Count != 0 {
+	if pending, err = fixture.items.ListPendingPostIntakeManualItems(t.Context(), wholeTenantScope(fixture.identity.TenantID()), 50, firstPage(t, psports.PostIntakeManualItemPages)); err != nil || pending.Count != 0 {
 		t.Fatalf("全部登记后待人工处理项 %d（%v）, want 0", pending.Count, err)
 	}
-	read, err := fixture.items.ListPostIntakeManualItemsOfParcel(t.Context(), fixture.identity.TenantID(), mustPS(t, psdomain.NewDeclaredParcelID, intercepted))
+	read, err := fixture.items.ListPostIntakeManualItemsOfParcel(t.Context(), wholeTenantScope(fixture.identity.TenantID()), mustPS(t, psdomain.NewDeclaredParcelID, intercepted))
 	if err != nil || len(read) != 2 {
 		t.Fatalf("PS 读回拦截包裹的项 %d（%v）, want 2", len(read), err)
 	}
@@ -242,7 +242,7 @@ func TestAReturnAndAnInterceptDecisionLeaveManualItemsThatOperatorsRegisterAndPS
 		}
 	}
 	// 冲突没有覆盖先前的结果。
-	read, _ = fixture.items.ListPostIntakeManualItemsOfParcel(t.Context(), fixture.identity.TenantID(), mustPS(t, psdomain.NewDeclaredParcelID, returned))
+	read, _ = fixture.items.ListPostIntakeManualItemsOfParcel(t.Context(), wholeTenantScope(fixture.identity.TenantID()), mustPS(t, psdomain.NewDeclaredParcelID, returned))
 	for _, item := range read {
 		if item.Key.Owner == nr && item.Result.Outcome != handled {
 			t.Fatalf("异内容的登记覆盖了先前的结果 %+v", item.Result)

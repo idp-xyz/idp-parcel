@@ -76,7 +76,7 @@ func TestTheOnBehalfWithdrawalIntakeNamesTheStoredIdentityAndRecordsWhoAndOnWhat
 		"没给原因":  {intake, "token", `{"shipmentRequestId":"SHR-1","reason":" ","original":"O"}`, shipmenthttp.ErrMalformedRequest},
 		"自报代录人": {intake, "token", `{"shipmentRequestId":"SHR-1","reason":"R","original":"O","recordedBy":"mallory"}`, shipmenthttp.ErrMalformedRequest},
 		"没令牌":   {intake, "", `{"shipmentRequestId":"SHR-1","reason":"R","original":"O"}`, shipmenthttp.ErrOperatorCredentialRejected},
-		"委托查不到": {onBehalfIntake(t, decisionAuthenticator{}, decisionTargets{missing: true}), "token", `{"shipmentRequestId":"SHR-1","reason":"R","original":"O"}`, shipmenthttp.ErrOperatorNotGranted},
+		"委托查不到": {onBehalfIntake(t, decisionAuthenticator{}, decisionTargets{missing: true}), "token", `{"shipmentRequestId":"SHR-1","reason":"R","original":"O"}`, shipmenthttp.ErrShipmentRequestNotVisible},
 	} {
 		if _, _, err := probe.intake.IntakeWithdrawalOnBehalf(t.Context(), onBehalfRequest(probe.token, probe.body)); !errors.Is(err, probe.want) {
 			t.Errorf("%s：err = %v, want %v", name, err, probe.want)
@@ -117,7 +117,8 @@ func TestTheOnBehalfCancellationIntakeNamesOneParcelAndRecordsWhoAndOnWhat(t *te
 }
 
 // Covers: 代录只办代录人看得见的客户账户（dox/decisions.md「运单代录」）——撤回、取消、补充指名的委托属于看不见的客户时，
-// 与委托查不到同答；没授任何客户可见范围是什么都看不见，不是全部；点名看得见这个客户的照常受理。
+// 与委托查不到同答不可见，而不是没有授予（缺的是客户可见范围，不是「运单代录」）；没授任何客户可见范围是什么都看不见，
+// 不是全部；点名看得见这个客户的照常受理。
 func TestOnBehalfIntakesOnlyActForCustomersTheOperatorSees(t *testing.T) {
 	withdrawal := `{"shipmentRequestId":"SHR-1","reason":"SYN-REASON-CUSTOMER-ASKED","original":"SYN-MAIL-0001"}`
 	cancellation := `{"shipmentRequestId":"SHR-1","parcelId":"DPCL-1","reason":"R","requestedAt":"2026-12-01T07:30:00Z","original":"O"}`
@@ -141,8 +142,8 @@ func TestOnBehalfIntakesOnlyActForCustomersTheOperatorSees(t *testing.T) {
 		_, _, cancelErr := intake.IntakeCancellationOnBehalf(t.Context(), onBehalfRequest("token", cancellation))
 		_, _, supplementErr := supplements.IntakeSupplementOnBehalf(t.Context(), onBehalfRequest("token", supplement))
 		for face, got := range map[string]error{"撤回": withdrawErr, "取消": cancelErr, "补充": supplementErr} {
-			if probe.refused && !errors.Is(got, shipmenthttp.ErrOperatorNotGranted) {
-				t.Errorf("%s·%s：err = %v, want 与委托查不到同答", name, face, got)
+			if probe.refused && (!errors.Is(got, shipmenthttp.ErrShipmentRequestNotVisible) || errors.Is(got, shipmenthttp.ErrOperatorNotGranted)) {
+				t.Errorf("%s·%s：err = %v, want 与委托查不到同答不可见", name, face, got)
 			}
 			if !probe.refused && got != nil {
 				t.Errorf("%s·%s：err = %v, want 受理", name, face, got)

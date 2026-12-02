@@ -40,8 +40,8 @@ const (
 
 var continuedAttemptSeedAt = time.Date(2026, 8, 24, 9, 0, 0, 0, time.UTC)
 
-// synContinuedAttemptRequestSource 是实例半边映射的合成替身：不管问什么，都交回与 seedSYNContinuedAttemptGrant
-// 同键的坐标。生产为 nil，这里配上只为走到落册之后。
+// synContinuedAttemptRequestSource 是坐标固定的合成映射：不管问什么，都交回与 seedSYNContinuedAttemptGrant
+// 同键的坐标。生产映射读解析键登记行，另由 TestTheProductionContinuedAttemptAssemblyAsksAtTheProductLevel 取证。
 type synContinuedAttemptRequestSource struct{ t *testing.T }
 
 func (source synContinuedAttemptRequestSource) FormRequestCoordinates(
@@ -64,8 +64,8 @@ func (failingContinuedAttemptHandoff) HandOffContinuedAttemptDecision(context.Co
 	return errors.New("outbox unavailable (synthetic)")
 }
 
-// Covers: 判据 4 前半与红线「无授权规则 → 未决不是拒绝」在生产装配上的形——映射未配置（实例半边）时编排停在
-// `未决 · 授权口不可用`，不代拟坐标、不冒充`授权规则未配置`、不默认任何角色有关闭权；册上无行、outbox 无封。
+// Covers: 判据 4 前半与红线「无授权规则 → 未决不是拒绝」在生产装配上的形——客户账户没登解析键、映射折不出坐标时编排
+// 停在`未决 · 授权口不可用`，不代拟坐标、不冒充`授权规则未配置`、不默认任何角色有关闭权；册上无行、outbox 无封。
 func TestTheWiredContinuedAttemptDecisionStopsHonestlyWhenTheAuthorizationMappingIsNotConfigured(t *testing.T) {
 	pool := pgtest.Pool(t)
 	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
@@ -84,13 +84,99 @@ func TestTheWiredContinuedAttemptDecisionStopsHonestlyWhenTheAuthorizationMappin
 	}
 	if result.Outcome() != shipmentapp.ContinuedAttemptDecisionUndecided ||
 		result.PendingReason() != shipmentapp.ContinuedAttemptAuthorityUnavailable {
-		t.Fatalf("outcome / pending = %v / %v, want UNDECIDED / AUTHORITY_UNAVAILABLE——映射未配置时只能停下", result.Outcome(), result.PendingReason())
+		t.Fatalf("outcome / pending = %v / %v, want UNDECIDED / AUTHORITY_UNAVAILABLE——坐标折不出来时只能停下", result.Outcome(), result.PendingReason())
 	}
 	if _, found := continuedAttemptRegisterOf(t, db, identity.TenantID(), parcel); found {
 		t.Fatal("未决却开了册")
 	}
 	if got := envelopeCountOfType(t, db, pspostgres.ContinuedAttemptDecisionEventType); got != 0 {
 		t.Fatalf("outbox 里有 %d 封判断意图, want 0", got)
+	}
+}
+
+// Covers: 生产装配的关闭 / 重开授权映射——法人与范围取包裹所属委托的客户账户的解析键登记行，等级是产品常量
+// OPERATION_DECISION_HOLDER。解析键在而这个范围没有授予，答`未决 · 授权规则未配置`、不开册；只登关闭的授予，关闭形成
+// 而重开答未获授权（两格互不蕴含）；再登重开的授予，重开形成。落在决定上的决定方是责任法人名下的那一类操作者，授权角色
+// 是产品等级，授权依据快照是所采用的规则版本——登录操作人不作决定方。测试输入是合成数据，只记 `S`。
+func TestTheProductionContinuedAttemptAssemblyAsksAtTheProductLevel(t *testing.T) {
+	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	decisions, err := buildContinuedAttemptDecisionOrchestration(db)
+	if err != nil {
+		t.Fatalf("装配关闭 / 重开编排：%v", err)
+	}
+	identity, parcel := continuedAttemptIdentity(t, "SYN-PARCEL-CA-PRODUCT-LEVEL")
+
+	keys, err := pspostgres.NewCommercialResolutionKeyStore(db)
+	if err != nil {
+		t.Fatalf("构造解析键登记面：%v", err)
+	}
+	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		outcome, err := keys.RegisterResolutionKey(txCtx, psparty.ResolutionKeyRow{
+			TenantID: identity.TenantID().String(), CustomerAccountID: identity.CustomerAccountID().String(),
+			Scope: synContinuedAttemptScope, LegalEntity: synContinuedAttemptLegalEntity,
+			AnchorPolicy: "SYN-ANCHOR-POLICY-CA", AnchorAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
+			RequiredBases: []string{"ACCEPTANCE_RULE_PACKAGE"},
+		})
+		if err == nil && outcome != psparty.ResolutionKeySaved {
+			err = errors.New("resolution key: " + outcome.String())
+		}
+		return err
+	}); err != nil {
+		t.Fatalf("登解析键：%v", err)
+	}
+
+	unconfigured, err := decisions.FormControlledClosure(t.Context(), continuedAttemptClosureCommand(t, identity, parcel))
+	if err != nil {
+		t.Fatalf("形成关闭：%v", err)
+	}
+	if unconfigured.Outcome() != shipmentapp.ContinuedAttemptDecisionUndecided ||
+		unconfigured.PendingReason() != shipmentapp.ContinuedAttemptAuthorityRulesNotConfigured {
+		t.Fatalf("没有授予时 = %v / %v, want UNDECIDED / AUTHORITY_RULES_NOT_CONFIGURED", unconfigured.Outcome(), unconfigured.PendingReason())
+	}
+	if _, found := continuedAttemptRegisterOf(t, db, identity.TenantID(), parcel); found {
+		t.Fatal("未决却开了册")
+	}
+
+	seedSYNContinuedAttemptGrantAt(t, db, synContinuedAttemptTenant, psparty.OperationDecisionHolderLevel, pcdomain.ControlledClosureAction, "SYN-AUTH-CLOSE-CA-PRODUCT")
+	closed, err := decisions.FormControlledClosure(t.Context(), continuedAttemptClosureCommand(t, identity, parcel))
+	if err != nil {
+		t.Fatalf("形成关闭：%v", err)
+	}
+	if closed.Outcome() != shipmentapp.ContinuedAttemptDecisionFormed {
+		t.Fatalf("outcome = %v（pending %v / refusal %v）, want FORMED", closed.Outcome(), closed.PendingReason(), closed.Refusal())
+	}
+	closure, _ := closed.Decision()
+	if closure.Decider().String() != synContinuedAttemptLegalEntity+"/OPERATION_DECISION_HOLDER" ||
+		closure.AuthorityRole().String() != "OPERATION_DECISION_HOLDER" ||
+		closure.AuthoritySnapshot().String() != "SYN-AUTH-CLOSE-CA-PRODUCT/v1" {
+		t.Fatalf("决定方 %q / 授权角色 %q / 授权依据 %q", closure.Decider(), closure.AuthorityRole(), closure.AuthoritySnapshot())
+	}
+
+	refused, err := decisions.FormReopening(t.Context(), continuedAttemptReopeningCommand(t, identity, parcel, closure.ID()))
+	if err != nil {
+		t.Fatalf("形成重开：%v", err)
+	}
+	if refused.Outcome() != shipmentapp.ContinuedAttemptDecisionNotAuthorized {
+		t.Fatalf("只有关闭授予时重开 = %v（pending %v）, want NOT_AUTHORIZED", refused.Outcome(), refused.PendingReason())
+	}
+
+	seedSYNContinuedAttemptGrantAt(t, db, synContinuedAttemptTenant, psparty.OperationDecisionHolderLevel, pcdomain.ReopeningAction, "SYN-AUTH-REOPEN-CA-PRODUCT")
+	reopened, err := decisions.FormReopening(t.Context(), continuedAttemptReopeningCommand(t, identity, parcel, closure.ID()))
+	if err != nil {
+		t.Fatalf("形成重开：%v", err)
+	}
+	if reopened.Outcome() != shipmentapp.ContinuedAttemptDecisionFormed {
+		t.Fatalf("outcome = %v（pending %v / refusal %v）, want FORMED", reopened.Outcome(), reopened.PendingReason(), reopened.Refusal())
+	}
+	if reopening, _ := reopened.Decision(); reopening.AuthoritySnapshot().String() != "SYN-AUTH-REOPEN-CA-PRODUCT/v1" {
+		t.Fatalf("重开的授权依据 = %q", reopening.AuthoritySnapshot())
+	}
+	register, found := continuedAttemptRegisterOf(t, db, identity.TenantID(), parcel)
+	if !found || len(register.Decisions()) != 2 {
+		t.Fatalf("册 found=%v decisions=%d, want 关闭与重开两条", found, len(register.Decisions()))
 	}
 }
 
@@ -417,6 +503,12 @@ func seedSYNContinuedAttemptGrant(t *testing.T, db *bentopg.DB, action pcdomain.
 // seedSYNContinuedAttemptGrantFor 同上，租户由调用方给：经操作者渠道走的用例里，租户是信封绑定的那一个。
 func seedSYNContinuedAttemptGrantFor(t *testing.T, db *bentopg.DB, tenant string, action pcdomain.AuthorizedAction, objectID string) {
 	t.Helper()
+	seedSYNContinuedAttemptGrantAt(t, db, tenant, synContinuedAttemptLevel, action, objectID)
+}
+
+// seedSYNContinuedAttemptGrantAt 同上，等级也由调用方给：生产映射问的是产品等级，不是合成等级。
+func seedSYNContinuedAttemptGrantAt(t *testing.T, db *bentopg.DB, tenant, level string, action pcdomain.AuthorizedAction, objectID string) {
+	t.Helper()
 	approvedAt := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	interval, err := pcdomain.NewEffectiveInterval(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Time{})
 	if err != nil {
@@ -450,7 +542,7 @@ func seedSYNContinuedAttemptGrantFor(t *testing.T, db *bentopg.DB, tenant string
 		version,
 		action,
 		mustValue(t, pcdomain.NewLegalEntityReference, synContinuedAttemptLegalEntity),
-		mustValue(t, pcdomain.NewAuthorityLevel, synContinuedAttemptLevel),
+		mustValue(t, pcdomain.NewAuthorityLevel, level),
 		mustValue(t, pcdomain.NewCommercialScopeReference, synContinuedAttemptScope),
 		interval,
 	)

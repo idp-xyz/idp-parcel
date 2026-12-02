@@ -36,9 +36,9 @@ import (
 // manual_review_resume_loop_test 在链形状上取证，这里钉的是本包装配点自己的壳。
 //
 // 票 wiring-baseline-remainder/04 之后多钉一件：复核授权真的去问了 party-commercial 的授权册
-// ——留痕里的授权引用是那边所采用的授权规则版本，不是命令自报的；空册答`授权规则未配置`；
-// 生产装配（映射留 nil）停在未形成。四样里只有请求映射是合成 S 替身（实例半边），其余全是
-// 生产实现。
+// ——留痕里的授权引用是那边所采用的授权规则版本，不是命令自报的；空册答`授权规则未配置`。
+// 这几条用一份坐标固定的合成映射，其余全是生产实现；生产映射（解析键登记行 + 产品等级）另由
+// TestTheProductionReviewAssemblyAsksAtTheProductLevelInTheResolutionKeysScope 一类用例取证。
 
 // resumeEnvelopeType 与发布侧适配器的类型常量同字面（手抄，理由同 submittedEnvelopeType）。
 const resumeEnvelopeType = "parcel-shipment.shipment-request.manual-review-completed"
@@ -321,10 +321,45 @@ func TestAReviewAgainstTwoMatchingGrantsAnswersAnApplicabilityConflict(t *testin
 	assertNoReviewCompletionRecorded(t, db)
 }
 
-// Covers: 生产装配的实例半边形状——复核授权的请求映射留 nil（`PAR-COM-14` 待提供），编排停在
-// 未形成：不落库、不铸信封，也不冒充`授权规则未配置`或`不允许`。与 buildRejectionOrchestration
-// 对拒绝授权映射的处置同款；谁把这里的 nil 换成一份「开发用」坐标，这条会先红。
-func TestTheProductionReviewAssemblyStopsWithoutAnAuthorityMapping(t *testing.T) {
+// 生产映射的合成坐标：客户账户的解析键登记行给出的商业范围，法人沿用复核那一组。
+const (
+	synOperatorDecisionScope      = "SYN-SCOPE-OPERATOR-1"
+	synOperatorReviewRuleObject   = "SYN-OPERATOR-REVIEW-RULE-1"
+	synOperatorRejectRuleObject   = "SYN-OPERATOR-REJECTION-RULE-1"
+	synOperatorDecisionKeyAnchor  = "SYN-ANCHOR-POLICY-OPERATOR-1"
+	synOperatorDecisionKeyBasis   = "ACCEPTANCE_RULE_PACKAGE"
+	synOperatorDecisionOtherScope = "SYN-SCOPE-OPERATOR-OTHER"
+)
+
+// registerOperatorDecisionKey 给提交夹具那份委托的客户账户登一行解析键：生产映射的法人与范围取自它。
+func registerOperatorDecisionKey(t *testing.T, db *bentopg.DB) {
+	t.Helper()
+	keys, err := pspostgres.NewCommercialResolutionKeyStore(db)
+	if err != nil {
+		t.Fatalf("构造解析键登记面：%v", err)
+	}
+	identity := submissionCommand(t).Identity
+	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		outcome, err := keys.RegisterResolutionKey(txCtx, psparty.ResolutionKeyRow{
+			TenantID: identity.TenantID().String(), CustomerAccountID: identity.CustomerAccountID().String(),
+			Scope: synOperatorDecisionScope, LegalEntity: synReviewLegalEntity,
+			AnchorPolicy: synOperatorDecisionKeyAnchor, AnchorAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
+			RequiredBases: []string{synOperatorDecisionKeyBasis},
+		})
+		if err == nil && outcome != psparty.ResolutionKeySaved {
+			err = errors.New("resolution key: " + outcome.String())
+		}
+		return err
+	}); err != nil {
+		t.Fatalf("登解析键：%v", err)
+	}
+}
+
+// Covers: 生产装配的复核授权映射——法人与范围取客户账户的解析键登记行，等级是产品常量 OPERATION_DECISION_HOLDER。
+// 三格按租户登到哪一步依次答：解析键没登记，这个客户账户还没有商业范围，答`授权规则未配置`；解析键在而这个范围没有
+// 授予（别的范围、别的等级上各有一条也不算），同答`授权规则未配置`；登了 `MANUAL_REVIEW` × 产品等级的授予，复核落库，
+// 留痕里的授权引用是那一版规则。前两格都不落库、不铸信封。测试输入是合成数据，只记 `S`。
+func TestTheProductionReviewAssemblyAsksAtTheProductLevelInTheResolutionKeysScope(t *testing.T) {
 	pool := pgtest.Pool(t)
 	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
 	if err != nil {
@@ -338,13 +373,102 @@ func TestTheProductionReviewAssemblyStopsWithoutAnAuthorityMapping(t *testing.T)
 		t.Fatalf("装配复核完成编排：%v", err)
 	}
 
-	if _, err := review.Handle(t.Context(), reviewCompletionCommand(t, version, "1")); err == nil {
-		t.Fatal("映射未配置时编排仍形成了答案——实例半边被默认掉了")
+	keyless, err := review.Handle(t.Context(), reviewCompletionCommand(t, version, "1"))
+	if err != nil {
+		t.Fatalf("完成复核：%v", err)
+	}
+	if got := keyless.Outcome(); got != shipmentapp.ManualReviewAuthorityRulesNotConfigured {
+		t.Fatalf("解析键没登记时 outcome = %q, want AUTHORITY_RULES_NOT_CONFIGURED——法人与范围不得被默认掉", got)
 	}
 	if got := envelopeCountOfType(t, db, resumeEnvelopeType); got != 0 {
-		t.Fatalf("未形成时信封 = %d 封, want 0", got)
+		t.Fatalf("解析键没登记时信封 = %d 封, want 0", got)
 	}
 	assertNoReviewCompletionRecorded(t, db)
+
+	registerOperatorDecisionKey(t, db)
+	seedSYNGrant(t, db, pcdomain.ManualReviewAction, psparty.OperationDecisionHolderLevel, synOperatorDecisionOtherScope, "SYN-OPERATOR-REVIEW-RULE-OTHER")
+	unconfigured, err := review.Handle(t.Context(), reviewCompletionCommand(t, version, "1"))
+	if err != nil {
+		t.Fatalf("完成复核：%v", err)
+	}
+	if got := unconfigured.Outcome(); got != shipmentapp.ManualReviewAuthorityRulesNotConfigured {
+		t.Fatalf("这个范围没有授予时 outcome = %q, want AUTHORITY_RULES_NOT_CONFIGURED", got)
+	}
+	if got := envelopeCountOfType(t, db, resumeEnvelopeType); got != 0 {
+		t.Fatalf("未配置时信封 = %d 封, want 0", got)
+	}
+	assertNoReviewCompletionRecorded(t, db)
+
+	seedSYNGrant(t, db, pcdomain.ManualReviewAction, psparty.OperationDecisionHolderLevel, synOperatorDecisionScope, synOperatorReviewRuleObject)
+	recorded, err := review.Handle(t.Context(), reviewCompletionCommand(t, version, "1"))
+	if err != nil {
+		t.Fatalf("完成复核：%v", err)
+	}
+	if got := recorded.Outcome(); got != shipmentapp.ManualReviewCompletionRecorded {
+		t.Fatalf("outcome = %q, want RECORDED", got)
+	}
+	completion, present := recorded.Completion()
+	if !present {
+		t.Fatal("已记录的完成没带留痕")
+	}
+	if got, want := completion.Authority().String(), synOperatorReviewRuleObject+"/"+synReviewRuleVersion; got != want {
+		t.Fatalf("authority = %q, want %q", got, want)
+	}
+	if got := envelopeCountOfType(t, db, resumeEnvelopeType); got != 1 {
+		t.Fatalf("完成落库后「复核已完成」信封 = %d 封, want 恰好 1", got)
+	}
+}
+
+// Covers: 获准复核不等于获准拒绝——租户只登了 `MANUAL_REVIEW` × 产品等级的授予时，生产装配的主动拒绝答`不允许`
+// （这个范围有规则，只是没把拒绝放进去）；再登 `ACTIVE_REJECTION` × 产品等级的授予，拒绝形成，决定上的授权引用是
+// 那一版规则。两个动作共用一个等级，分开它们的是授予上的动作。测试输入是合成数据，只记 `S`。
+func TestTheProductionRejectionAssemblyNeedsItsOwnGrantAtTheProductLevel(t *testing.T) {
+	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	version := submittedRequestOnRealAssembly(t, db)
+	registerOperatorDecisionKey(t, db)
+	seedSYNGrant(t, db, pcdomain.ManualReviewAction, psparty.OperationDecisionHolderLevel, synOperatorDecisionScope, synOperatorReviewRuleObject)
+
+	production, err := buildRejectionOrchestration(db)
+	if err != nil {
+		t.Fatalf("装配主动拒绝编排：%v", err)
+	}
+	command := submissionCommand(t)
+	reject := shipmentapp.RejectShipmentRequestCommand{
+		Identity:          command.Identity,
+		ShipmentRequestID: command.ShipmentRequestID,
+		SubmissionVersion: version,
+		Decider:           mustValue(t, domain.NewDeciderReference, "SYN-OPERATOR-01"),
+		Reason:            mustValue(t, domain.NewRejectionReasonReference, "SYN-REJECTION-REASON-1"),
+		Evidence:          mustValue(t, domain.NewRejectionEvidenceReference, "SYN-REJECTION-EVIDENCE-1"),
+	}
+
+	refused, err := production.Handle(t.Context(), reject)
+	if err != nil {
+		t.Fatalf("拒绝：%v", err)
+	}
+	if got := refused.Outcome(); got != shipmentapp.ActiveRejectionNotAuthorized {
+		t.Fatalf("只有复核授予时拒绝答 %q / %q，want NOT_AUTHORIZED", got, refused.PendingReason())
+	}
+
+	seedSYNGrant(t, db, pcdomain.ActiveRejectionAction, psparty.OperationDecisionHolderLevel, synOperatorDecisionScope, synOperatorRejectRuleObject)
+	formed, err := production.Handle(t.Context(), reject)
+	if err != nil {
+		t.Fatalf("拒绝：%v", err)
+	}
+	decision, present := formed.AcceptanceDecision()
+	if formed.Outcome() != shipmentapp.ActiveRejectionFormed || !present || decision.Accepted() {
+		t.Fatalf("登了拒绝授予之后答 %q / %q（decision present=%v），want FORMED 的拒绝", formed.Outcome(), formed.PendingReason(), present)
+	}
+	rejection, rejected := decision.ActiveRejection()
+	if !rejected {
+		t.Fatal("形成的决定上没有主动拒绝留痕")
+	}
+	if got, want := rejection.Authority().String(), synOperatorRejectRuleObject+"/"+synReviewRuleVersion; got != want {
+		t.Fatalf("authority = %q, want %q", got, want)
+	}
 }
 
 // channelOperatorAuthenticator 是操作者渠道认证那一段的替身：令牌即操作者 sub，租户取提交夹具那份委托的租户，只放行
@@ -366,7 +490,10 @@ func (fake channelOperatorAuthenticator) AuthenticateOperatorDecision(
 	if decision != fake.decision {
 		return shipmenthttp.OperatorIdentity{}, shipmenthttp.ErrOperatorNotGranted
 	}
-	return shipmenthttp.OperatorIdentity{Tenant: fake.tenant, Operator: "https://id.syn.example/dex#" + token}, nil
+	return shipmenthttp.OperatorIdentity{
+		Tenant: fake.tenant, Operator: "https://id.syn.example/dex#" + token,
+		Customers: shipmenthttp.NewOperatorCustomerVisibility(true, nil),
+	}, nil
 }
 
 // Covers: 票 operator-channel/34 与 ADR-0132 决定二「撞上换代答`版本已换代`」、ADR-0045 决定三（新版本携带自己的判断
@@ -631,9 +758,9 @@ func TestARejectionAfterAnAutomaticAcceptanceAnswersTaskAlreadyClosed(t *testing
 	}
 }
 
-// Covers: 票 15 完成判据「生产装配如实停在该口今天的格」——拒绝授权映射为 nil 时授权仍排最前：对一份已拒绝的委托，生产
-// 装配照旧答`未决`/`REJECTION_AUTHORITY_UNAVAILABLE`，不因委托已决就绕过授权去交回决定。没有授权的操作者不能拿重放探册
-// （ADR-0183 复核记录二）。
+// Covers: 票 15 完成判据「生产装配如实停在该口今天的格」——拒绝授权的映射折不出来（客户账户没登解析键）时授权仍排最前：
+// 对一份已拒绝的委托，生产装配照旧答`未决`/`REJECTION_AUTHORITY_RULES_NOT_CONFIGURED`，不因委托已决就绕过授权去交回决定。
+// 没有授权的操作者不能拿重放探册（ADR-0183 复核记录二）。
 func TestTheProductionRejectionAssemblyStaysUndecidedOnARejectedRequest(t *testing.T) {
 	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
 	if err != nil {
@@ -662,8 +789,8 @@ func TestTheProductionRejectionAssemblyStaysUndecidedOnARejectedRequest(t *testi
 	if err != nil {
 		t.Fatalf("拒绝：%v", err)
 	}
-	if result.Outcome() != shipmentapp.ActiveRejectionUndecided || result.PendingReason() != shipmentapp.RejectionAuthorityUnavailable {
-		t.Fatalf("生产装配答 %q / %q，want UNDECIDED / REJECTION_AUTHORITY_UNAVAILABLE", result.Outcome(), result.PendingReason())
+	if result.Outcome() != shipmentapp.ActiveRejectionUndecided || result.PendingReason() != shipmentapp.RejectionAuthorityRulesNotConfigured {
+		t.Fatalf("生产装配答 %q / %q，want UNDECIDED / REJECTION_AUTHORITY_RULES_NOT_CONFIGURED", result.Outcome(), result.PendingReason())
 	}
 }
 

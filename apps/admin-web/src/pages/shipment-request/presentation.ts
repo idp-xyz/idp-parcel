@@ -322,7 +322,8 @@ export const problemCodeNotes: Record<string, string> = {
   NO_ANSWER_FORMED: '服务端处理未能完成,本次没有形成任何业务答案,可稍后重试。',
   UNNAMED_OUTCOME: '服务端交回了无法命名的结果,已按未形成答案处理,可稍后重试。',
   SHIPMENT_REQUEST_NOT_VISIBLE:
-    '指名的委托或包裹在当前范围内查不到。统一不可见结果,不区分「不存在」与「无权查看」,也不提示差在哪一段指名。请核对后再提交,重发同样的内容不会改变结果。',
+    '指名的委托或包裹在当前范围内查不到。统一不可见结果,不区分「不存在」与「客户不在数据可见范围内」,也不提示差在哪一段指名。请核对后再提交,重发同样的内容不会改变结果。',
+  CUSTOMER_ACCOUNT_NOT_VISIBLE: '指名的客户账户不在操作者的数据可见范围内。要替它办理,先登记这个客户的可见范围。',
   SHIPMENT_REQUEST_NOT_YET_ACCEPTED: '委托尚未接受,资料修订不成立。决定前的纠错请走受控补充。',
 };
 

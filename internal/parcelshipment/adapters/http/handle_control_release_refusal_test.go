@@ -71,8 +71,12 @@ func TestTheRefusalHandlingIntakeRefusesAMalformedPayloadAndHidesForeignRequests
 	}
 
 	missing := decisionIntake(t, decisionAuthenticator{}, decisionTargets{missing: true})
-	if _, err := missing.IntakeControlReleaseRefusalHandling(ctx, decisionRequest("t", refusalHandlingBody)); !errors.Is(err, shipmenthttp.ErrOperatorNotGranted) {
-		t.Errorf("委托查不到: err = %v, want ErrOperatorNotGranted（与越权探针同答）", err)
+	if _, err := missing.IntakeControlReleaseRefusalHandling(ctx, decisionRequest("t", refusalHandlingBody)); !errors.Is(err, shipmenthttp.ErrShipmentRequestNotVisible) {
+		t.Errorf("委托查不到: err = %v, want ErrShipmentRequestNotVisible", err)
+	}
+	unseen := decisionIntake(t, decisionAuthenticator{sees: []string{"SYN-ACCOUNT-09"}}, decisionTargets{})
+	if _, err := unseen.IntakeControlReleaseRefusalHandling(ctx, decisionRequest("t", refusalHandlingBody)); !errors.Is(err, shipmenthttp.ErrShipmentRequestNotVisible) {
+		t.Errorf("委托的客户看不见: err = %v, want 与查不到同答", err)
 	}
 	if _, err := intake.IntakeControlReleaseRefusalHandling(ctx, decisionRequest("", refusalHandlingBody)); !errors.Is(err, shipmenthttp.ErrOperatorCredentialRejected) {
 		t.Errorf("没有令牌: err = %v, want ErrOperatorCredentialRejected", err)

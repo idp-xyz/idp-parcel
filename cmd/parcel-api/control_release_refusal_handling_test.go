@@ -41,6 +41,8 @@ const (
 	handlingOperatorB     = "SYN-HANDLER-CODE95-B"
 	handlingDispositioner = "SYN-DISPOSITIONER-CODE95"
 	handlingForeigner     = "SYN-FOREIGNER-CODE95"
+	// handlingUnseeing 在本租户、持有这一种决定，但客户可见范围里只有另一个客户账户。
+	handlingUnseeing      = "SYN-HANDLER-CODE95-UNSEEING"
 	handlingForeignTenant = "SYN-TENANT-FOREIGN"
 	handlingEventType     = "parcel-shipment.shipment-request.control-release-refusal-handled"
 	handlingPath          = "/control-release-refusal-handlings"
@@ -83,6 +85,7 @@ func newRefusalHandlingE2E(t *testing.T) *refusalHandlingE2E {
 	registerOperatorIn(t, db, operators, handlingTenant, handlingOperatorB, interval, accessidentity.DecisionControlReleaseRefusalHandling)
 	registerOperatorIn(t, db, operators, handlingTenant, handlingDispositioner, interval, accessidentity.DecisionAuthorizedDisposition)
 	registerOperatorIn(t, db, operators, handlingForeignTenant, handlingForeigner, interval, accessidentity.DecisionControlReleaseRefusalHandling)
+	registerOperatorSeeing(t, db, operators, handlingTenant, handlingUnseeing, interval, "SYN-ACCOUNT-SOMEONE-ELSE", accessidentity.DecisionControlReleaseRefusalHandling)
 	registerOperationsReader(t, db, operators, handlingTenant, handlingOperatorA)
 	minter, err := buildOperatorMinter(tokenSubjectVerifier{}, operators, admitAll{})
 	if err != nil {
@@ -384,20 +387,22 @@ func TestTheWiredHandlingIsOpenOnlyToItsOwnGrantWithinTheOwnTenant(t *testing.T)
 		code   string
 	}{
 		"只持授权处置授予": {handlingDispositioner, fixture.body(t, "MARK_HANDLED"), http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
-		"别的租户":     {handlingForeigner, fixture.body(t, "MARK_HANDLED"), http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
-		"没有令牌":     {"", fixture.body(t, "MARK_HANDLED"), http.StatusUnauthorized, "OPERATOR_CREDENTIAL_REJECTED"},
-		"载荷带租户":    {handlingOperatorA, strings.Replace(fixture.body(t, "MARK_HANDLED"), `"action"`, `"tenantId":"SYN-TENANT-FOREIGN","action"`, 1), http.StatusBadRequest, "MALFORMED_REQUEST"},
-		"册上没有这一版":  {handlingOperatorA, strings.Replace(fixture.body(t, "MARK_HANDLED"), fixture.version.String(), "SYN-VER-NOT-ON-REGISTER", 2), http.StatusNotFound, "SHIPMENT_REQUEST_NOT_VISIBLE"},
+		"别的租户":     {handlingForeigner, fixture.body(t, "MARK_HANDLED"), http.StatusNotFound, "SHIPMENT_REQUEST_NOT_VISIBLE"},
+		// 持有这一种决定、同一个租户，但这份委托的客户不在他的客户可见范围里：与查不到同答不可见，不是没有授予。
+		"看不见这个客户": {handlingUnseeing, fixture.body(t, "MARK_HANDLED"), http.StatusNotFound, "SHIPMENT_REQUEST_NOT_VISIBLE"},
+		"没有令牌":    {"", fixture.body(t, "MARK_HANDLED"), http.StatusUnauthorized, "OPERATOR_CREDENTIAL_REJECTED"},
+		"载荷带租户":   {handlingOperatorA, strings.Replace(fixture.body(t, "MARK_HANDLED"), `"action"`, `"tenantId":"SYN-TENANT-FOREIGN","action"`, 1), http.StatusBadRequest, "MALFORMED_REQUEST"},
+		"册上没有这一版": {handlingOperatorA, strings.Replace(fixture.body(t, "MARK_HANDLED"), fixture.version.String(), "SYN-VER-NOT-ON-REGISTER", 2), http.StatusNotFound, "SHIPMENT_REQUEST_NOT_VISIBLE"},
 	} {
 		status, raw := fixture.post(test.token, test.body)
 		if status != test.status || !strings.Contains(raw, test.code) {
 			t.Errorf("%s = %d %s, want %d %s", name, status, raw, test.status, test.code)
 		}
 	}
-	// 别的租户的操作者在请求上自报本租户：租户只取信封，委托仍落在它自己的租户里查不到，答同一个 403。
+	// 别的租户的操作者在请求上自报本租户：租户只取信封，委托仍落在它自己的租户里查不到，答同一个不可见。
 	status, raw := fixture.postTo(handlingPath+"?tenant="+handlingTenant, handlingForeigner, fixture.body(t, "MARK_HANDLED"))
-	if status != http.StatusForbidden || !strings.Contains(raw, "OPERATOR_NOT_GRANTED") {
-		t.Errorf("别的租户自报本租户 = %d %s, want 403 OPERATOR_NOT_GRANTED——请求里自报的租户不采信", status, raw)
+	if status != http.StatusNotFound || !strings.Contains(raw, "SHIPMENT_REQUEST_NOT_VISIBLE") {
+		t.Errorf("别的租户自报本租户 = %d %s, want 404 SHIPMENT_REQUEST_NOT_VISIBLE——请求里自报的租户不采信", status, raw)
 	}
 	if fixture.handlingRows(t) != 0 || fixture.resumeEnvelopes(t) != 0 {
 		t.Fatalf("被拒的请求写了留痕 %d 行、信封 %d 封", fixture.handlingRows(t), fixture.resumeEnvelopes(t))

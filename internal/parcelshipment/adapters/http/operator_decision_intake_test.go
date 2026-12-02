@@ -213,18 +213,26 @@ func TestReopeningTakesTheShipperAccountFromTheAcceptedRequestOfTheParcel(t *tes
 	}
 }
 
-// Covers: ADR-0183 决定一——包裹查不到当前已接受委托与越权探针同答；反查读不动是依赖故障，不是拒绝。
-func TestClosureAndReopeningOnAnUnknownParcelAnswerLikeAProbe(t *testing.T) {
+// Covers: ADR-0183 决定一——包裹查不到当前已接受委托答不可见；那份委托的客户账户不在操作者的可见范围里与查不到同答；
+// 反查读不动是依赖故障，不是拒绝。
+func TestClosureAndReopeningOnAnUnknownOrUnseenParcelAnswerNotVisible(t *testing.T) {
 	ctx := context.Background()
 	const closure = `{"parcel": "SYN-PARCEL-99", "reason": "r", "responsibilitySource": "SHIPPER-INSTRUCTION", "shipperInstructionEvidence": "SYN-CALL-99"}`
 	const reopening = `{"parcel": "SYN-PARCEL-99", "reason": "r", "relatedPriorClosure": "SYN-CAD-01"}`
 
 	missing := decisionIntakeWithParcels(t, decisionAuthenticator{}, decisionTargets{}, parcelTargets{missing: true})
-	if _, err := missing.IntakeControlledClosure(ctx, decisionRequest("t", closure)); !errors.Is(err, shipmenthttp.ErrOperatorNotGranted) {
-		t.Fatalf("closure on an unknown parcel: err = %v, want the same answer as an unauthorized probe", err)
+	if _, err := missing.IntakeControlledClosure(ctx, decisionRequest("t", closure)); !errors.Is(err, shipmenthttp.ErrShipmentRequestNotVisible) {
+		t.Fatalf("closure on an unknown parcel: err = %v, want not visible", err)
 	}
-	if _, err := missing.IntakeReopening(ctx, decisionRequest("t", reopening)); !errors.Is(err, shipmenthttp.ErrOperatorNotGranted) {
-		t.Fatalf("reopening on an unknown parcel: err = %v, want the same answer as an unauthorized probe", err)
+	if _, err := missing.IntakeReopening(ctx, decisionRequest("t", reopening)); !errors.Is(err, shipmenthttp.ErrShipmentRequestNotVisible) {
+		t.Fatalf("reopening on an unknown parcel: err = %v, want not visible", err)
+	}
+	unseen := decisionIntakeWithParcels(t, decisionAuthenticator{sees: []string{"SYN-ACCOUNT-09"}}, decisionTargets{}, parcelTargets{})
+	if _, err := unseen.IntakeControlledClosure(ctx, decisionRequest("t", closure)); !errors.Is(err, shipmenthttp.ErrShipmentRequestNotVisible) {
+		t.Fatalf("closure on a parcel of an unseen customer: err = %v, want the same answer as an unknown parcel", err)
+	}
+	if _, err := unseen.IntakeReopening(ctx, decisionRequest("t", reopening)); !errors.Is(err, shipmenthttp.ErrShipmentRequestNotVisible) {
+		t.Fatalf("reopening on a parcel of an unseen customer: err = %v, want the same answer as an unknown parcel", err)
 	}
 	ambiguous := decisionIntakeWithParcels(t, decisionAuthenticator{}, decisionTargets{}, parcelTargets{err: domain.ErrAmbiguousParcelTarget})
 	if _, err := ambiguous.IntakeControlledClosure(ctx, decisionRequest("t", closure)); err == nil || errors.Is(err, shipmenthttp.ErrOperatorNotGranted) || errors.Is(err, shipmenthttp.ErrMalformedRequest) {
@@ -327,8 +335,33 @@ func TestDecisionPayloadsCarryNoIdentityAndUnknownRequestsAnswerLikeAProbe(t *te
 	}
 
 	missing := decisionIntake(t, decisionAuthenticator{}, decisionTargets{missing: true})
-	if _, err := missing.IntakeActiveRejection(ctx, decisionRequest("t", `{"shipmentRequestId": "SYN-REQ-99", "reason": "r"}`)); !errors.Is(err, shipmenthttp.ErrOperatorNotGranted) {
-		t.Fatalf("unknown shipment request: err = %v, want the same answer as an unauthorized probe", err)
+	if _, err := missing.IntakeActiveRejection(ctx, decisionRequest("t", `{"shipmentRequestId": "SYN-REQ-99", "reason": "r"}`)); !errors.Is(err, shipmenthttp.ErrShipmentRequestNotVisible) {
+		t.Fatalf("unknown shipment request: err = %v, want not visible", err)
+	}
+	// 委托侧按委托寻址的决定只办操作者看得见的客户账户的委托：看不见与查不到同答不可见，不是没有授予；看得见的照常受理。
+	review := `{"shipmentRequestId": "SYN-REQ-01", "submissionVersionId": "SYN-VERSION-01", "reason": "r"}`
+	rejection := `{"shipmentRequestId": "SYN-REQ-01", "reason": "r"}`
+	disposition := `{"shipmentRequestId": "SYN-REQ-01", "submissionVersionId": "SYN-VERSION-01", "choice": "REJECT", "reason": "r"}`
+	for name, probe := range map[string]struct {
+		sees    []string
+		refused bool
+	}{
+		"only another customer": {[]string{"SYN-ACCOUNT-09"}, true},
+		"no visibility granted": {[]string{}, true},
+		"this customer named":   {[]string{"SYN-ACCOUNT-01"}, false},
+	} {
+		scoped := decisionIntake(t, decisionAuthenticator{sees: probe.sees}, decisionTargets{})
+		_, reviewErr := scoped.IntakeManualReviewCompletion(ctx, decisionRequest("t", review))
+		_, rejectionErr := scoped.IntakeActiveRejection(ctx, decisionRequest("t", rejection))
+		_, dispositionErr := scoped.IntakeAuthorizedDisposition(ctx, decisionRequest("t", disposition))
+		for face, got := range map[string]error{"review": reviewErr, "rejection": rejectionErr, "disposition": dispositionErr} {
+			if probe.refused && (!errors.Is(got, shipmenthttp.ErrShipmentRequestNotVisible) || errors.Is(got, shipmenthttp.ErrOperatorNotGranted)) {
+				t.Fatalf("%s/%s: err = %v, want not visible, the same answer as an unknown request", name, face, got)
+			}
+			if !probe.refused && got != nil {
+				t.Fatalf("%s/%s: err = %v, want accepted", name, face, got)
+			}
+		}
 	}
 	down := decisionIntake(t, decisionAuthenticator{}, decisionTargets{err: errors.New("connection refused")})
 	if _, err := down.IntakeActiveRejection(ctx, decisionRequest("t", `{"shipmentRequestId": "SYN-REQ-01", "reason": "r"}`)); errors.Is(err, shipmenthttp.ErrOperatorNotGranted) || err == nil {

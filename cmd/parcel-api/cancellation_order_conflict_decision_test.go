@@ -41,6 +41,8 @@ const (
 	conflictDeciderB      = "SYN-DECIDER-CODE76-B"
 	conflictDispositioner = "SYN-DISPOSITIONER-CODE76"
 	conflictForeigner     = "SYN-FOREIGNER-CODE76"
+	// conflictUnseeing 在本租户、持有这一种决定，但客户可见范围里只有另一个客户账户。
+	conflictUnseeing      = "SYN-DECIDER-CODE76-UNSEEING"
 	conflictForeignTenant = "SYN-TENANT-FOREIGN"
 	conflictEventType     = "parcel-shipment.parcel-cancellation.not-upheld"
 	conflictDecisionPath  = "/cancellation-order-conflict-decisions"
@@ -86,8 +88,11 @@ func newConflictDecisionE2E(t *testing.T) *conflictDecisionE2E {
 	registerOperatorIn(t, db, operators, conflictTenant, conflictDeciderB, interval, accessidentity.DecisionCancellationOrderConflictResolution)
 	registerOperatorIn(t, db, operators, conflictTenant, conflictDispositioner, interval, accessidentity.DecisionAuthorizedDisposition, accessidentity.DecisionControlReleaseRefusalHandling)
 	registerOperatorIn(t, db, operators, conflictForeignTenant, conflictForeigner, interval, accessidentity.DecisionCancellationOrderConflictResolution)
+	registerOperatorSeeing(t, db, operators, conflictTenant, conflictUnseeing, interval, "SYN-ACCOUNT-SOMEONE-ELSE", accessidentity.DecisionCancellationOrderConflictResolution)
 	registerOperationsReader(t, db, operators, conflictTenant, conflictDeciderA)
 	registerOperationsReader(t, db, operators, conflictForeignTenant, conflictForeigner)
+	// conflictUnseeing 也持查阅读；客户可见范围已在上面登过（只有另一个客户账户）。
+	registerOperationsReaderSeeing(t, db, operators, conflictTenant, conflictUnseeing, "")
 	minter, err := buildOperatorMinter(tokenSubjectVerifier{}, operators, admitAll{})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +101,8 @@ func newConflictDecisionE2E(t *testing.T) *conflictDecisionE2E {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decisions, err := buildOperatorDecisionIntakes(minter, views, unwiredDecisionTargets{})
+	// 决定口先按包裹核它所属委托的客户看不看得见：包裹反查用替身，任何包裹都落在 SYN-CUSTOMER-OC15 名下。
+	decisions, err := buildOperatorDecisionIntakes(minter, views, operatorChannelParcels{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,10 +480,12 @@ func TestTheWiredDecisionIsOpenOnlyToItsOwnGrantWithinTheOwnTenant(t *testing.T)
 		status int
 		code   string
 	}{
-		"只持别种授予":   {conflictDispositioner, good, http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
-		"没有令牌":     {"", good, http.StatusUnauthorized, "OPERATOR_CREDENTIAL_REJECTED"},
-		"载荷带租户":    {conflictDeciderA, strings.Replace(good, `"decision"`, `"tenantId":"SYN-TENANT-FOREIGN","decision"`, 1), http.StatusBadRequest, "MALFORMED_REQUEST"},
-		"别的租户":     {conflictForeigner, good, http.StatusNotFound, "CANCELLATION_ORDER_CONFLICT_NOT_VISIBLE"},
+		"只持别种授予": {conflictDispositioner, good, http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
+		"没有令牌":   {"", good, http.StatusUnauthorized, "OPERATOR_CREDENTIAL_REJECTED"},
+		"载荷带租户":  {conflictDeciderA, strings.Replace(good, `"decision"`, `"tenantId":"SYN-TENANT-FOREIGN","decision"`, 1), http.StatusBadRequest, "MALFORMED_REQUEST"},
+		"别的租户":   {conflictForeigner, good, http.StatusNotFound, "CANCELLATION_ORDER_CONFLICT_NOT_VISIBLE"},
+		// 持有这一种决定、同一个租户，但包裹所属委托的客户不在他的客户可见范围里：答不可见，不是没有授予，也到不了编排。
+		"看不见这个客户":  {conflictUnseeing, good, http.StatusNotFound, "SHIPMENT_REQUEST_NOT_VISIBLE"},
 		"册上没有这一代":  {conflictDeciderA, strings.Replace(good, "NODE_INTAKE/v1", "NODE_INTAKE/v9", 1), http.StatusNotFound, "CANCELLATION_ORDER_CONFLICT_NOT_VISIBLE"},
 		"册上没有这份取消": {conflictDeciderA, strings.Replace(good, "PCXL-1", "PCXL-9", 1), http.StatusNotFound, "CANCELLATION_ORDER_CONFLICT_NOT_VISIBLE"},
 	} {
@@ -495,6 +503,13 @@ func TestTheWiredDecisionIsOpenOnlyToItsOwnGrantWithinTheOwnTenant(t *testing.T)
 		t.Fatalf("被拒的请求写了东西：留痕 %d 行、信封 %d 封", fixture.decisionRows(t), fixture.envelopes(t))
 	}
 
+	// 同一个租户里只看得见别的客户的查阅者：册上那一行看不见，计数也是 0。
+	if status, unresolved, listed := fixture.list(t, conflictUnseeing); status != http.StatusOK || unresolved != 0 || listed != 0 {
+		t.Errorf("看不见这个客户的查阅者 = %d 计数 %d 行 %d, want 200 与空册", status, unresolved, listed)
+	}
+	if status, unresolved, listed := fixture.list(t, conflictDeciderA); status != http.StatusOK || unresolved != 1 || listed != 1 {
+		t.Errorf("看得见全部客户的查阅者 = %d 计数 %d 行 %d, want 200 与一行", status, unresolved, listed)
+	}
 	if status, _, _ := fixture.list(t, conflictDeciderB); status != http.StatusForbidden {
 		t.Errorf("没有查阅读授予 = %d, want 403", status)
 	}

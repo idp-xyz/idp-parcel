@@ -142,7 +142,7 @@ export type RefusalHandlingNote = OperatorNote;
 export function refusalHandlingNoteOf(label: string, answer: ApiResult<ControlReleaseRefusalHandlingResponseBody>): RefusalHandlingNote {
   return commandNoteOf(label, answer, handlingOutcomeText, (body) => body.outcome, (problem) =>
     // 统一不可见结果:这一笔在册上已没有(或不属于当前租户),重发同样内容不会改变;提示重读清单,不暗示是权限问题。
-    problem.code === REQUEST_NOT_VISIBLE_CODE ? `「${label}」没有执行:清单上已经没有这一笔,可能刚被别人处理了。请刷新清单再看。` : undefined,
+    problem.code === REQUEST_NOT_VISIBLE_CODE ? `「${label}」没有执行:清单上已经没有这一笔(可能刚被别人处理了),或者这票运单的客户不在你的数据可见范围里。请刷新清单再看。` : undefined,
   );
 }
 

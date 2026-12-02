@@ -58,6 +58,16 @@ func TestRegisteringManualItemResultsIsAuthorizedIdempotentAndReadBackPerParcel(
 		t.Fatalf("清单 = %d %s, want 200 与 2 项", status, raw)
 	}
 
+	// 同一个租户里只看得见别的客户的查阅者：清单与按包裹读回都是空的，与这件包裹名下没有项同答。
+	for _, query := range []string{"", "?parcel=SYN-PARCEL-M1"} {
+		if status, unseen := fixture.manualGet(pidUnseeing, query); status != http.StatusOK || !strings.Contains(unseen, `"pendingCount":0`) || strings.Contains(unseen, "HOLD_AT_CONTROL") {
+			t.Fatalf("看不见这个客户的查阅者读 %q = %d %s, want 200 与空清单", query, status, unseen)
+		}
+	}
+	if status, seen := fixture.manualGet(pidDecider, "?parcel=SYN-PARCEL-M1"); status != http.StatusOK || !strings.Contains(seen, `"pendingCount":2`) {
+		t.Fatalf("看得见全部客户的查阅者按包裹读回 = %d %s, want 200 与两项待办", status, seen)
+	}
+
 	if !strings.Contains(raw, `"supersededByLaterDecision":false`) || strings.Contains(raw, `"supersededByLaterDecision":true`) {
 		t.Fatalf("链尾就是这一版时的标志 = %s, want 全为 false", raw)
 	}
@@ -96,6 +106,10 @@ func TestRegisteringManualItemResultsIsAuthorizedIdempotentAndReadBackPerParcel(
 	}
 	if status, _ := fixture.manualPost(pidForeignHandler, body); status != http.StatusNotFound {
 		t.Fatalf("他租户登记 = %d, want 404 统一不可见", status)
+	}
+	// 持有登记授予、同一个租户，但包裹所属委托的客户不在他的客户可见范围里：登记答不可见；他也没有查阅读授予以外的路读到这些项。
+	if status, raw := fixture.manualPost(pidUnseeing, body); status != http.StatusNotFound || !strings.Contains(raw, "SHIPMENT_REQUEST_NOT_VISIBLE") {
+		t.Fatalf("看不见这个客户的人登记 = %d %s, want 404 SHIPMENT_REQUEST_NOT_VISIBLE", status, raw)
 	}
 	if status, _ := fixture.manualPost(pidHandler, manualResultBody("SYN-PARCEL-M1", 1, "TRANSPORT_FULFILLMENT", "HOLD_ONWARD_MOVEMENT", "UNABLE", "承运商已提货")); status != http.StatusCreated {
 		t.Fatalf("第二项登记 = %d, want 201", status)

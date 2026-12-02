@@ -60,11 +60,11 @@ type scannedControlReleaseRefusal struct {
 	recordedAt                 time.Time
 }
 
-// ListUnhandledControlReleaseRefusals 上列本租户册上未处理的行的一页：缺省最早登记的在前、同刻按（委托、版本、控制结果）收尾。
+// ListUnhandledControlReleaseRefusals 上列读作用域里（租户，加看得见的客户账户）册上未处理的行的一页：缺省最早登记的在前、同刻按（委托、版本、控制结果）收尾。
 // Count 是未处理的全部行数，不受页与条件截断。几句不在同一快照里：计数与清单是此刻的大概，处理动作的成败由处理口自己的主键判。
 func (catalogue *ControlReleaseRefusalCatalogue) ListUnhandledControlReleaseRefusals(
 	ctx context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	limit int,
 	query cataloguepage.Query,
 ) (ports.UnhandledControlReleaseRefusals, error) {
@@ -74,7 +74,9 @@ func (catalogue *ControlReleaseRefusalCatalogue) ListUnhandledControlReleaseRefu
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit %d is not a positive page size", limit))
 	}
-	plan, err := controlReleaseRefusalPages.Plan(query, unhandledControlReleaseRefusal, []any{tenant.String()}, limit)
+	tenant := scope.TenantID()
+	where, args := customerScopedQueue(scope, unhandledControlReleaseRefusal, "r.customer_account_id = ANY($2)")
+	plan, err := controlReleaseRefusalPages.Plan(query, where, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -87,7 +89,7 @@ func (catalogue *ControlReleaseRefusalCatalogue) ListUnhandledControlReleaseRefu
 		return fail(fmt.Errorf("count: %w", err))
 	}
 	backlog, err := queueBacklog(ctx, querier, query, total,
-		"SELECT count(*) FROM "+controlReleaseRefusalSource+" WHERE "+unhandledControlReleaseRefusal, tenant)
+		"SELECT count(*) FROM "+controlReleaseRefusalSource+" WHERE "+where, args)
 	if err != nil {
 		return fail(err)
 	}

@@ -22,6 +22,6 @@ func (unwiredPostIntakeDisposition) Handle(context.Context, shipmentapp.DecidePo
 
 type unwiredPostIntakeDispositionRequests struct{}
 
-func (unwiredPostIntakeDispositionRequests) ListUnansweredPostIntakeDispositionRequests(context.Context, domain.TenantID, int, cataloguepage.Query) (ports.UnansweredPostIntakeDispositionRequests, error) {
+func (unwiredPostIntakeDispositionRequests) ListUnansweredPostIntakeDispositionRequests(context.Context, domain.ShipmentReadScope, int, cataloguepage.Query) (ports.UnansweredPostIntakeDispositionRequests, error) {
 	return ports.UnansweredPostIntakeDispositionRequests{}, errors.New("parcel-api: post-intake disposition requests not wired")
 }

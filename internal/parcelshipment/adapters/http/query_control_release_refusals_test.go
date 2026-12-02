@@ -32,7 +32,7 @@ func (double refusalIntakeDouble) IntakeControlReleaseRefusalQuery(
 	if double.err != nil {
 		return shipmenthttp.ControlReleaseRefusalQuery{}, double.err
 	}
-	return shipmenthttp.ControlReleaseRefusalQuery{Tenant: double.tenant, Limit: double.limit}, nil
+	return shipmenthttp.ControlReleaseRefusalQuery{Scope: wholeTenantScope(double.tenant), Limit: double.limit}, nil
 }
 
 type refusalCatalogueDouble struct {
@@ -45,11 +45,11 @@ type refusalCatalogueDouble struct {
 
 func (double *refusalCatalogueDouble) ListUnhandledControlReleaseRefusals(
 	_ context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	limit int,
 	_ cataloguepage.Query,
 ) (ports.UnhandledControlReleaseRefusals, error) {
-	double.tenant, double.limit = tenant, limit
+	double.tenant, double.limit = scope.TenantID(), limit
 	return double.listed, double.err
 }
 
@@ -229,10 +229,12 @@ func TestTheRefusalQueryIsUnconfiguredUntilAChannelIsWired(t *testing.T) {
 	}
 }
 
+// operationsReadAuthenticatorDouble 认证出的操作者缺省看得见全部客户；sees 非 nil 时只看得见点名的那几个。
 type operationsReadAuthenticatorDouble struct {
 	tenant domain.TenantID
 	err    error
 	token  string
+	sees   []string
 }
 
 func (double *operationsReadAuthenticatorDouble) AuthenticateOperationsRead(_ context.Context, bearerToken string) (domain.TenantID, error) {
@@ -245,7 +247,51 @@ func (double *operationsReadAuthenticatorDouble) CustomerVisibility(_ context.Co
 	if double.err != nil {
 		return domain.TenantID{}, false, nil, double.err
 	}
-	return double.tenant, true, nil, nil
+	return double.tenant, double.sees == nil, double.sees, nil
+}
+
+// Covers: 释放未受理册、取消先后冲突册、收寄后处置请求与待人工处理项四个清单读口的作用域带着信封上的客户可见范围——
+// 点名的只看得见点名的，没授是什么都看不见（收窄而账户集为空），显式的全部才不收窄。
+func TestTheQueueReadIntakesCarryTheOperatorsCustomerVisibility(t *testing.T) {
+	request := func() *http.Request {
+		built := httptest.NewRequest(http.MethodGet, "/x", nil)
+		built.Header.Set("Authorization", "Bearer operator.token")
+		return built
+	}
+	for name, probe := range map[string]struct {
+		sees       []string
+		restricted bool
+		accounts   []string
+	}{
+		"全部":   {nil, false, nil},
+		"点名两个": {[]string{"ACCOUNT-1", "ACCOUNT-2"}, true, []string{"ACCOUNT-1", "ACCOUNT-2"}},
+		"没授":   {[]string{}, true, []string{}},
+	} {
+		authenticator := &operationsReadAuthenticatorDouble{tenant: mustValue(t, domain.NewTenantID, "TENANT-9"), sees: probe.sees}
+		intake, err := shipmenthttp.NewOperatorOperationsReadIntake(authenticator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refusals, refusalErr := intake.IntakeControlReleaseRefusalQuery(t.Context(), request())
+		conflicts, conflictErr := intake.IntakeCancellationOrderConflictQuery(t.Context(), request())
+		requests, requestErr := intake.IntakePostIntakeDispositionRequestQuery(t.Context(), request())
+		items, itemErr := intake.IntakePostIntakeManualItemQuery(t.Context(), request())
+		if err := errors.Join(refusalErr, conflictErr, requestErr, itemErr); err != nil {
+			t.Fatalf("%s：%v", name, err)
+		}
+		for face, scope := range map[string]domain.ShipmentReadScope{
+			"释放未受理册": refusals.Scope, "取消先后冲突": conflicts.Scope, "收寄后处置请求": requests.Scope, "待人工处理项": items.Scope,
+		} {
+			accounts, restricted := scope.RestrictedAccounts()
+			seen := make([]string, 0, len(accounts))
+			for _, account := range accounts {
+				seen = append(seen, account.String())
+			}
+			if scope.TenantID().String() != "TENANT-9" || restricted != probe.restricted || strings.Join(seen, ",") != strings.Join(probe.accounts, ",") {
+				t.Errorf("%s·%s：作用域 = 租户 %s 收窄 %v 账户 %v, want 收窄 %v 账户 %v", name, face, scope.TenantID(), restricted, seen, probe.restricted, probe.accounts)
+			}
+		}
+	}
 }
 
 // Covers: AT-PS-161；ADR-0100 决定四、ADR-0293 决定一——操作者查阅 Intake 的租户只取自认证结果、页大小是渠道产品策略；认证失败原样交回、不构造查询。
@@ -261,7 +307,7 @@ func TestTheOperatorReadIntakeTakesTheRefusalQueryScopeFromTheEnvelopeOnly(t *te
 	if err != nil {
 		t.Fatalf("认证出的操作者查阅：%v", err)
 	}
-	if query.Tenant.String() != "TENANT-9" || query.Limit != 200 || authenticator.token != "operator.token" {
+	if query.Scope.TenantID().String() != "TENANT-9" || query.Limit != 200 || authenticator.token != "operator.token" {
 		t.Fatalf("查询 = %+v（令牌 %q）, want 信封里的 TENANT-9、页大小 200，请求里自报的租户与页大小一概不采信", query, authenticator.token)
 	}
 

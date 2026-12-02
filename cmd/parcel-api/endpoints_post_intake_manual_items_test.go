@@ -25,10 +25,10 @@ type unwiredPostIntakeManualItems struct{}
 
 var _ shipmenthttp.PostIntakeManualItemReader = unwiredPostIntakeManualItems{}
 
-func (unwiredPostIntakeManualItems) ListPendingPostIntakeManualItems(context.Context, domain.TenantID, int, cataloguepage.Query) (ports.PendingPostIntakeManualItems, error) {
+func (unwiredPostIntakeManualItems) ListPendingPostIntakeManualItems(context.Context, domain.ShipmentReadScope, int, cataloguepage.Query) (ports.PendingPostIntakeManualItems, error) {
 	return ports.PendingPostIntakeManualItems{}, errors.New("parcel-api: post-intake manual items not wired")
 }
 
-func (unwiredPostIntakeManualItems) ListPostIntakeManualItemsOfParcel(context.Context, domain.TenantID, domain.DeclaredParcelID) ([]ports.PostIntakeManualItem, error) {
+func (unwiredPostIntakeManualItems) ListPostIntakeManualItemsOfParcel(context.Context, domain.ShipmentReadScope, domain.DeclaredParcelID) ([]ports.PostIntakeManualItem, error) {
 	return nil, errors.New("parcel-api: post-intake manual items not wired")
 }

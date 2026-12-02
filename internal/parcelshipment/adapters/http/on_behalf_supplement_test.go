@@ -286,8 +286,8 @@ func TestAnOnBehalfSupplementRefusesWhatItCannotStandBehind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := missing.IntakeSupplementOnBehalf(t.Context(), onBehalfRequest("token", body)); !errors.Is(err, shipmenthttp.ErrOperatorNotGranted) {
-		t.Errorf("委托查不到：err = %v, want 与越权探针同答", err)
+	if _, _, err := missing.IntakeSupplementOnBehalf(t.Context(), onBehalfRequest("token", body)); !errors.Is(err, shipmenthttp.ErrShipmentRequestNotVisible) {
+		t.Errorf("委托查不到：err = %v, want 不可见", err)
 	}
 	unreadable := onBehalfSupplementIntake(t, storedRequests{err: errors.New("stalled")})
 	_, _, err = unreadable.IntakeSupplementOnBehalf(t.Context(), onBehalfRequest("token", body))

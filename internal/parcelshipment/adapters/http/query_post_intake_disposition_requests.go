@@ -14,8 +14,8 @@ import (
 
 // PostIntakeDispositionRequestQuery 是一次已授权的查阅：作用域只有租户，页大小由接入面按渠道契约裁决，两样都不采信调用方自报。
 type PostIntakeDispositionRequestQuery struct {
-	Tenant domain.TenantID
-	Limit  int
+	Scope domain.ShipmentReadScope
+	Limit int
 }
 
 // PostIntakeDispositionRequestQueryIntake 把一次已认证的运营查阅请求翻译成查询；理由同冲突册查阅：作用域整组只能来自认证与授权结果。
@@ -27,7 +27,7 @@ type PostIntakeDispositionRequestQueryIntake interface {
 type PostIntakeDispositionRequestReader interface {
 	ListUnansweredPostIntakeDispositionRequests(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		limit int,
 		query cataloguepage.Query,
 	) (ports.UnansweredPostIntakeDispositionRequests, error)
@@ -71,7 +71,7 @@ func NewQueryPostIntakeDispositionRequestsEndpoint(
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		listed, err := reader.ListUnansweredPostIntakeDispositionRequests(request.Context(), query.Tenant, query.Limit, pageQuery)
+		listed, err := reader.ListUnansweredPostIntakeDispositionRequests(request.Context(), query.Scope, query.Limit, pageQuery)
 		if err != nil {
 			// 读不回是答案未形成，不伪装成空清单：把一次该重试的故障读成「没有等回应的请求」，卡住的包裹就更没人看见了。
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

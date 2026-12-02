@@ -181,12 +181,12 @@ type scannedCancellationOrderConflict struct {
 	detectedAt                            time.Time
 }
 
-// ListUnresolvedCancellationOrderConflicts 上列本租户册上未解开的行的一页：缺省最早发现的在前、同刻按（包裹、边界种类、边界那一代、
+// ListUnresolvedCancellationOrderConflicts 上列读作用域里（租户，加包裹所属委托的客户账户看得见的）册上未解开的行的一页：缺省最早发现的在前、同刻按（包裹、边界种类、边界那一代、
 // 取消）收尾。Count 是未解开的全部行数，不受页与条件截断。几句不在同一快照里：计数与清单是此刻的大概，决定的成败由决定口自己
 // 的主键判。
 func (catalogue *CancellationOrderConflictCatalogue) ListUnresolvedCancellationOrderConflicts(
 	ctx context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	limit int,
 	query cataloguepage.Query,
 ) (ports.UnresolvedCancellationOrderConflicts, error) {
@@ -196,7 +196,9 @@ func (catalogue *CancellationOrderConflictCatalogue) ListUnresolvedCancellationO
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit %d is not a positive page size", limit))
 	}
-	plan, err := cancellationOrderConflictPages.Plan(query, unresolvedCancellationOrderConflict, []any{tenant.String()}, limit)
+	tenant := scope.TenantID()
+	where, args := customerScopedQueue(scope, unresolvedCancellationOrderConflict, parcelOfVisibleCustomer("c", "$2"))
+	plan, err := cancellationOrderConflictPages.Plan(query, where, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -209,7 +211,7 @@ func (catalogue *CancellationOrderConflictCatalogue) ListUnresolvedCancellationO
 		return fail(fmt.Errorf("count: %w", err))
 	}
 	backlog, err := queueBacklog(ctx, querier, query, total,
-		"SELECT count(*) FROM "+cancellationOrderConflictSource+" WHERE "+unresolvedCancellationOrderConflict, tenant)
+		"SELECT count(*) FROM "+cancellationOrderConflictSource+" WHERE "+where, args)
 	if err != nil {
 		return fail(err)
 	}

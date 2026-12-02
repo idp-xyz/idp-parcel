@@ -104,8 +104,8 @@ func TestManualReviewSurfacesAuthorityReadFailure(t *testing.T) {
 	}
 }
 
-// Covers: 实例半边缺席即未形成——映射折不出请求（或压根没配映射）时不去问提供方，也不把
-// 缺映射译成`授权规则未配置`：那一格说的是租户没登记规则，而这里是产品还没配映射。
+// Covers: 映射折不出请求（客户账户没登记商业范围）时不去问提供方，答`授权规则未配置`——没有范围就没有任何规则
+// 管得着它，恢复动作同是租户去登记；压根没装映射是装配缺件，停在未形成，同样不问提供方。
 func TestManualReviewDoesNotCallTheProviderWhenTheRequestCannotBeFormed(t *testing.T) {
 	adjudicate := pcapplication.NewAdjudicateCommercialAuthorizationHandler(&grantStoreDouble{
 		err: errors.New("不该被问到"),
@@ -113,9 +113,12 @@ func TestManualReviewDoesNotCallTheProviderWhenTheRequestCannotBeFormed(t *testi
 
 	t.Run("mapping formed nothing", func(t *testing.T) {
 		authorizer := adapter.NewManualReviewAuthorizationAdapter(adjudicate, &reviewRequestSource{formed: false})
-		_, err := authorizer.AuthorizeManualReview(t.Context(), reviewQuery(t))
-		if err == nil {
-			t.Fatal("范围或时点折不成时仍去问了提供方")
+		got, err := authorizer.AuthorizeManualReview(t.Context(), reviewQuery(t))
+		if err != nil {
+			t.Fatalf("范围折不成时仍去问了提供方，或没形成答案：%v", err)
+		}
+		if got.Outcome != psports.AuthorizationRulesNotConfigured || got.Authority.String() != "" {
+			t.Fatalf("answer = %+v, want 不带授权引用的 RULES_NOT_CONFIGURED", got)
 		}
 	})
 

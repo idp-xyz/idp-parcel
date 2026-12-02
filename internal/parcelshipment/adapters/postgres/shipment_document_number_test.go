@@ -306,7 +306,7 @@ func TestTheRefusalCatalogueCarriesTheDocumentNumberOfTheRequestEachRowNames(t *
 	rig.record(t, refusalFor(t, "tenant-1", "request-1", "version-1", refusalRecordedAt, syntheticScope(t)))
 	rig.record(t, refusalFor(t, "tenant-1", "request-unknown", "version-1", refusalRecordedAt.Add(time.Minute), syntheticScope(t)))
 
-	listed, err := rig.catalogue.ListUnhandledControlReleaseRefusals(t.Context(), psTenant(t, "tenant-1"), 10, firstPage(t, ports.ControlReleaseRefusalPages))
+	listed, err := rig.catalogue.ListUnhandledControlReleaseRefusals(t.Context(), wholeTenantScope(psTenant(t, "tenant-1")), 10, firstPage(t, ports.ControlReleaseRefusalPages))
 	if err != nil || len(listed.Refusals) != 2 {
 		t.Fatalf("查阅：%d 行 %v", len(listed.Refusals), err)
 	}

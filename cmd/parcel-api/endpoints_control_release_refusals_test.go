@@ -15,6 +15,6 @@ func init() {
 
 type unwiredControlReleaseRefusals struct{}
 
-func (unwiredControlReleaseRefusals) ListUnhandledControlReleaseRefusals(context.Context, domain.TenantID, int, cataloguepage.Query) (ports.UnhandledControlReleaseRefusals, error) {
+func (unwiredControlReleaseRefusals) ListUnhandledControlReleaseRefusals(context.Context, domain.ShipmentReadScope, int, cataloguepage.Query) (ports.UnhandledControlReleaseRefusals, error) {
 	return ports.UnhandledControlReleaseRefusals{}, errors.New("parcel-api: control release refusal catalogue not wired")
 }

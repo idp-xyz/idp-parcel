@@ -29,7 +29,7 @@ func (double conflictIntakeDouble) IntakeCancellationOrderConflictQuery(context.
 	if double.err != nil {
 		return shipmenthttp.CancellationOrderConflictQuery{}, double.err
 	}
-	return shipmenthttp.CancellationOrderConflictQuery{Tenant: double.tenant, Limit: double.limit}, nil
+	return shipmenthttp.CancellationOrderConflictQuery{Scope: wholeTenantScope(double.tenant), Limit: double.limit}, nil
 }
 
 type conflictCatalogueDouble struct {
@@ -42,11 +42,11 @@ type conflictCatalogueDouble struct {
 
 func (double *conflictCatalogueDouble) ListUnresolvedCancellationOrderConflicts(
 	_ context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	limit int,
 	_ cataloguepage.Query,
 ) (ports.UnresolvedCancellationOrderConflicts, error) {
-	double.tenant, double.limit = tenant, limit
+	double.tenant, double.limit = scope.TenantID(), limit
 	return double.listed, double.err
 }
 
@@ -190,7 +190,7 @@ func TestTheOperatorReadIntakeTakesTheConflictQueryScopeFromTheEnvelopeOnly(t *t
 	if err != nil {
 		t.Fatalf("认证出的操作者查阅：%v", err)
 	}
-	if query.Tenant.String() != "TENANT-9" || query.Limit != 200 || authenticator.token != "operator.token" {
+	if query.Scope.TenantID().String() != "TENANT-9" || query.Limit != 200 || authenticator.token != "operator.token" {
 		t.Fatalf("查询 = %+v（令牌 %q）, want 信封里的 TENANT-9、页大小 200，请求里自报的租户与页大小一概不采信", query, authenticator.token)
 	}
 

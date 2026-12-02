@@ -20,7 +20,7 @@ import (
 // 委托按委托标识在整个租户里找（不靠客户端来源拼），请求方写成代录的操作者，另记一行留痕（代录人与所凭原件）。
 //
 // 代录只办代录人看得见的客户账户（「数据可见范围」的客户账户一类）：代录是替某个客户办事，看不见这个客户的人不该能替它办。
-// 看不见的与查不到的同答，不让人凭委托标识试出别的客户有没有这一票。
+// 看不见的与查不到的同答不可见，不让人凭委托标识试出别的客户有没有这一票；它与没有「运单代录」授予的那一格分开答。
 
 // OperatorDecisionShipmentRequestRecordOnBehalf 是运单代录各口共用的那一种运营决定。
 const OperatorDecisionShipmentRequestRecordOnBehalf OperatorDecision = "SHIPMENT_REQUEST_RECORD_ON_BEHALF"
@@ -60,8 +60,8 @@ type onBehalfCancellationPayload struct {
 	Original          string `json:"original"`
 }
 
-// locate 按认证出的租户与载荷指名的委托找出它原提交的来源身份。查不到、或它的客户账户不在代录人的可见范围里，都答
-// ErrOperatorNotGranted，与越权探针同答。
+// locate 按认证出的租户与载荷指名的委托找出它原提交的来源身份。查不到、或它的客户账户不在代录人的可见范围里，同答
+// ErrShipmentRequestNotVisible。
 func (intake *OnBehalfIntake) locate(ctx context.Context, operator OperatorIdentity, rawID string) (domain.ShipmentRequestID, ports.OperatorDecisionTarget, error) {
 	requestID, err := domain.NewShipmentRequestID(strings.TrimSpace(rawID))
 	if err != nil {
@@ -72,7 +72,7 @@ func (intake *OnBehalfIntake) locate(ctx context.Context, operator OperatorIdent
 		return domain.ShipmentRequestID{}, ports.OperatorDecisionTarget{}, fmt.Errorf("parcel shipment http: locate shipment request: %w", err)
 	}
 	if !found || !operator.Customers.Sees(target.Identity.CustomerAccountID()) {
-		return domain.ShipmentRequestID{}, ports.OperatorDecisionTarget{}, ErrOperatorNotGranted
+		return domain.ShipmentRequestID{}, ports.OperatorDecisionTarget{}, ErrShipmentRequestNotVisible
 	}
 	return requestID, target, nil
 }

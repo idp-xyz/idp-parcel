@@ -15,6 +15,6 @@ func init() {
 
 type unwiredCancellationOrderConflicts struct{}
 
-func (unwiredCancellationOrderConflicts) ListUnresolvedCancellationOrderConflicts(context.Context, domain.TenantID, int, cataloguepage.Query) (ports.UnresolvedCancellationOrderConflicts, error) {
+func (unwiredCancellationOrderConflicts) ListUnresolvedCancellationOrderConflicts(context.Context, domain.ShipmentReadScope, int, cataloguepage.Query) (ports.UnresolvedCancellationOrderConflicts, error) {
 	return ports.UnresolvedCancellationOrderConflicts{}, errors.New("parcel-api: cancellation order conflict catalogue not wired")
 }

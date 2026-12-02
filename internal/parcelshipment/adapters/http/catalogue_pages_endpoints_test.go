@@ -20,28 +20,28 @@ import (
 type postIntakeRequestIntakeDouble struct{ limit int }
 
 func (double postIntakeRequestIntakeDouble) IntakePostIntakeDispositionRequestQuery(context.Context, *http.Request) (shipmenthttp.PostIntakeDispositionRequestQuery, error) {
-	return shipmenthttp.PostIntakeDispositionRequestQuery{Tenant: domain.TenantID{}, Limit: double.limit}, nil
+	return shipmenthttp.PostIntakeDispositionRequestQuery{Scope: wholeTenantScope(domain.TenantID{}), Limit: double.limit}, nil
 }
 
 type postIntakeRequestReaderDouble struct{}
 
-func (postIntakeRequestReaderDouble) ListUnansweredPostIntakeDispositionRequests(context.Context, domain.TenantID, int, cataloguepage.Query) (ports.UnansweredPostIntakeDispositionRequests, error) {
+func (postIntakeRequestReaderDouble) ListUnansweredPostIntakeDispositionRequests(context.Context, domain.ShipmentReadScope, int, cataloguepage.Query) (ports.UnansweredPostIntakeDispositionRequests, error) {
 	return ports.UnansweredPostIntakeDispositionRequests{}, nil
 }
 
 type manualItemIntakeDouble struct{ limit int }
 
 func (double manualItemIntakeDouble) IntakePostIntakeManualItemQuery(context.Context, *http.Request) (shipmenthttp.PostIntakeManualItemQuery, error) {
-	return shipmenthttp.PostIntakeManualItemQuery{Tenant: domain.TenantID{}, Limit: double.limit}, nil
+	return shipmenthttp.PostIntakeManualItemQuery{Scope: wholeTenantScope(domain.TenantID{}), Limit: double.limit}, nil
 }
 
 type manualItemReaderDouble struct{}
 
-func (manualItemReaderDouble) ListPendingPostIntakeManualItems(context.Context, domain.TenantID, int, cataloguepage.Query) (ports.PendingPostIntakeManualItems, error) {
+func (manualItemReaderDouble) ListPendingPostIntakeManualItems(context.Context, domain.ShipmentReadScope, int, cataloguepage.Query) (ports.PendingPostIntakeManualItems, error) {
 	return ports.PendingPostIntakeManualItems{}, nil
 }
 
-func (manualItemReaderDouble) ListPostIntakeManualItemsOfParcel(context.Context, domain.TenantID, domain.DeclaredParcelID) ([]ports.PostIntakeManualItem, error) {
+func (manualItemReaderDouble) ListPostIntakeManualItemsOfParcel(context.Context, domain.ShipmentReadScope, domain.DeclaredParcelID) ([]ports.PostIntakeManualItem, error) {
 	return nil, nil
 }
 
@@ -164,4 +164,12 @@ func TestAnEmptyParcelStillListsThePendingItems(t *testing.T) {
 	if items.Code != http.StatusOK || !containsKey(t, items, "page") {
 		t.Fatalf("空 parcel = %d %s，want 200 且带 page（落到清单）", items.Code, items.Body)
 	}
+}
+
+// wholeTenantScope 是不按客户账户收窄的读作用域：这些用例本来就是按整个租户读。操作者渠道上「全部客户」要显式授，由
+// NewOperatorCustomerVisibilityScope 按信封折成，这里借的是它 all 为真的那一形。
+func wholeTenantScope(tenant domain.TenantID) domain.ShipmentReadScope {
+	reference, _ := domain.NewQueryScopeReference("test-whole-tenant")
+	scope, _ := domain.NewOperatorCustomerVisibilityScope(reference, tenant, true, nil)
+	return scope
 }

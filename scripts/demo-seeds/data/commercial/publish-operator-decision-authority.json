@@ -1,0 +1,100 @@
+{
+  "items": [
+    {
+      "tenantId": "SYN-TENANT-01",
+      "kind": "AUTHORIZATION_RULE",
+      "objectId": "SYN-AUTH-MANUAL-REVIEW-01",
+      "version": "v1",
+      "scope": "SYN-SCOPE-01",
+      "contentDigest": "sha256:syn-SYN-AUTH-MANUAL-REVIEW-01-v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "reference": "SYN-APPROVAL-2026-042",
+        "source": "SYN-SOURCE-DEMO-BATCH-2026-01",
+        "approvedAt": "2025-12-15T00:00:00Z"
+      },
+      "approvalRoleStanding": "CONFIRMED",
+      "declarations": {
+        "authorityGrant": {
+          "action": "MANUAL_REVIEW",
+          "legalEntity": "SYN-LE-01",
+          "level": "OPERATION_DECISION_HOLDER",
+          "scope": "SYN-SCOPE-01",
+          "effectiveStartsAt": "2026-01-01T00:00:00Z"
+        }
+      }
+    },
+    {
+      "tenantId": "SYN-TENANT-01",
+      "kind": "AUTHORIZATION_RULE",
+      "objectId": "SYN-AUTH-ACTIVE-REJECTION-01",
+      "version": "v1",
+      "scope": "SYN-SCOPE-01",
+      "contentDigest": "sha256:syn-SYN-AUTH-ACTIVE-REJECTION-01-v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "reference": "SYN-APPROVAL-2026-043",
+        "source": "SYN-SOURCE-DEMO-BATCH-2026-01",
+        "approvedAt": "2025-12-15T00:00:00Z"
+      },
+      "approvalRoleStanding": "CONFIRMED",
+      "declarations": {
+        "authorityGrant": {
+          "action": "ACTIVE_REJECTION",
+          "legalEntity": "SYN-LE-01",
+          "level": "OPERATION_DECISION_HOLDER",
+          "scope": "SYN-SCOPE-01",
+          "effectiveStartsAt": "2026-01-01T00:00:00Z"
+        }
+      }
+    },
+    {
+      "tenantId": "SYN-TENANT-01",
+      "kind": "AUTHORIZATION_RULE",
+      "objectId": "SYN-AUTH-CONTROLLED-CLOSURE-01",
+      "version": "v1",
+      "scope": "SYN-SCOPE-01",
+      "contentDigest": "sha256:syn-SYN-AUTH-CONTROLLED-CLOSURE-01-v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "reference": "SYN-APPROVAL-2026-044",
+        "source": "SYN-SOURCE-DEMO-BATCH-2026-01",
+        "approvedAt": "2025-12-15T00:00:00Z"
+      },
+      "approvalRoleStanding": "CONFIRMED",
+      "declarations": {
+        "authorityGrant": {
+          "action": "CONTROLLED_CLOSURE",
+          "legalEntity": "SYN-LE-01",
+          "level": "OPERATION_DECISION_HOLDER",
+          "scope": "SYN-SCOPE-01",
+          "effectiveStartsAt": "2026-01-01T00:00:00Z"
+        }
+      }
+    },
+    {
+      "tenantId": "SYN-TENANT-01",
+      "kind": "AUTHORIZATION_RULE",
+      "objectId": "SYN-AUTH-REOPENING-01",
+      "version": "v1",
+      "scope": "SYN-SCOPE-01",
+      "contentDigest": "sha256:syn-SYN-AUTH-REOPENING-01-v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "reference": "SYN-APPROVAL-2026-045",
+        "source": "SYN-SOURCE-DEMO-BATCH-2026-01",
+        "approvedAt": "2025-12-15T00:00:00Z"
+      },
+      "approvalRoleStanding": "CONFIRMED",
+      "declarations": {
+        "authorityGrant": {
+          "action": "REOPENING",
+          "legalEntity": "SYN-LE-01",
+          "level": "OPERATION_DECISION_HOLDER",
+          "scope": "SYN-SCOPE-01",
+          "effectiveStartsAt": "2026-01-01T00:00:00Z"
+        }
+      }
+    }
+  ]
+}

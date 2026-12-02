@@ -20,9 +20,9 @@ type OperatorOperationsReadAuthenticator interface {
 	CustomerVisibility(ctx context.Context, bearerToken string) (tenant domain.TenantID, all bool, ids []string, err error)
 }
 
-// OperatorOperationsReadIntake 是操作者渠道的查阅 Intake（ADR-0100 决定四）。面单交易、渠道择优、释放未受理册、
-// 取消先后冲突册的作用域只有租户一维。委托查阅及其子集视图也走这里：客户范围取自操作者信封上的
-// 数据可见范围（ADR-0385），不把账户名单塞进客户侧的 AuthorizedQueryScope。
+// OperatorOperationsReadIntake 是操作者渠道的查阅 Intake（ADR-0100 决定四）。委托查阅及其子集视图、释放未受理册、取消先后
+// 冲突册、收寄后处置请求与待人工处理项按客户账户收窄：客户范围取自操作者信封上的数据可见范围（ADR-0385），不把账户名单塞进
+// 客户侧的 AuthorizedQueryScope。面单交易与渠道择优的作用域仍只有租户一维——ADR-0385「越权风险点」第一条的缺口，还没接上。
 type OperatorOperationsReadIntake struct {
 	authenticator OperatorOperationsReadAuthenticator
 }
@@ -65,22 +65,22 @@ func (intake *OperatorOperationsReadIntake) IntakeChannelSelectionDecisionQuery(
 	return ChannelSelectionDecisionQuery{Tenant: tenant, Limit: operatorOperationsReadLimit}, nil
 }
 
-// IntakeControlReleaseRefusalQuery 同上：租户只取自信封，页大小是这一渠道的产品策略。
+// IntakeControlReleaseRefusalQuery：租户与客户可见范围只取自信封，页大小是这一渠道的产品策略。
 func (intake *OperatorOperationsReadIntake) IntakeControlReleaseRefusalQuery(ctx context.Context, request *http.Request) (ControlReleaseRefusalQuery, error) {
-	tenant, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
+	scope, err := intake.operatorTenantScope(ctx, request)
 	if err != nil {
 		return ControlReleaseRefusalQuery{}, err
 	}
-	return ControlReleaseRefusalQuery{Tenant: tenant, Limit: operatorOperationsReadLimit}, nil
+	return ControlReleaseRefusalQuery{Scope: scope, Limit: operatorOperationsReadLimit}, nil
 }
 
-// IntakeCancellationOrderConflictQuery 同上：租户只取自信封，页大小是这一渠道的产品策略。
+// IntakeCancellationOrderConflictQuery 同上。
 func (intake *OperatorOperationsReadIntake) IntakeCancellationOrderConflictQuery(ctx context.Context, request *http.Request) (CancellationOrderConflictQuery, error) {
-	tenant, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
+	scope, err := intake.operatorTenantScope(ctx, request)
 	if err != nil {
 		return CancellationOrderConflictQuery{}, err
 	}
-	return CancellationOrderConflictQuery{Tenant: tenant, Limit: operatorOperationsReadLimit}, nil
+	return CancellationOrderConflictQuery{Scope: scope, Limit: operatorOperationsReadLimit}, nil
 }
 
 // operatorTenantScope 认证主数据与运营查阅读，再按信封上的客户可见范围收成作用域。引用是固定的证据名，不从请求里取。
@@ -122,11 +122,11 @@ func (intake *OperatorOperationsReadIntake) IntakeDetailQuery(ctx context.Contex
 	return ShipmentRequestViewQuery{Scope: scope, RequestID: requestID}, nil
 }
 
-// IntakePostIntakeDispositionRequestQuery 同上：租户只取自信封，页大小是这一渠道的产品策略（ADR-0332）。
+// IntakePostIntakeDispositionRequestQuery：租户与客户可见范围只取自信封，页大小是这一渠道的产品策略（ADR-0332）。
 func (intake *OperatorOperationsReadIntake) IntakePostIntakeDispositionRequestQuery(ctx context.Context, request *http.Request) (PostIntakeDispositionRequestQuery, error) {
-	tenant, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
+	scope, err := intake.operatorTenantScope(ctx, request)
 	if err != nil {
 		return PostIntakeDispositionRequestQuery{}, err
 	}
-	return PostIntakeDispositionRequestQuery{Tenant: tenant, Limit: operatorOperationsReadLimit}, nil
+	return PostIntakeDispositionRequestQuery{Scope: scope, Limit: operatorOperationsReadLimit}, nil
 }

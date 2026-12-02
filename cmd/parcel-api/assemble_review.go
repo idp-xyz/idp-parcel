@@ -109,17 +109,26 @@ func (boundary reviewCompletionBoundary) Save(
 // wiring-baseline-remainder/04），授权引用由那边签发进复核留痕——与主动拒绝同一条路。此前授权
 // 引用也由 Intake 整组注入，等于采信自报。
 //
-// 复核授权的请求映射（法人/权限等级/商业范围/结构化原因/时点，`PAR-COM-14`）是实例半边，生产
-// 装配留 nil——适配器答未形成，编排如实停在 error（HTTP 5xx NO_ANSWER_FORMED），不代拟坐标也不
-// 冒充`授权规则未配置`；与拒绝授权那只适配器的处置同款。
+// 复核授权的请求映射是 OperatorManualReviewRequestSource：责任法人与商业范围读解析键登记行，权限等级是产品常量
+// （psparty.OperationDecisionHolderLevel）。租户放不放行由它登没登 `MANUAL_REVIEW` × 该等级的授予定——没登答
+// `授权规则未配置`；客户账户连解析键都没登记时映射折不出来，适配器答未形成，编排如实停在 error（HTTP 5xx
+// NO_ANSWER_FORMED），不代拟坐标。
 func buildManualReviewOrchestration(db *bentopg.DB) (shipmenthttp.ManualReviewCompletionHandler, error) {
-	return manualReviewOrchestrationWith(db, nil)
+	keys, err := pspostgres.NewCommercialResolutionKeyStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: resolution key store: %w", err)
+	}
+	reviewRequests, err := psparty.NewOperatorManualReviewRequestSource(keys, systemClock{})
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: manual review request source: %w", err)
+	}
+	return manualReviewOrchestrationWith(db, reviewRequests)
 }
 
-// manualReviewOrchestrationWith 是 buildManualReviewOrchestration 的全部实现，请求映射作入参：
-// 装配测试要在真授权册上证「已授权时留痕里的授权引用是 PC 签发的那一版」，只能从这一格把合成
-// 映射递进来——映射之外的每一件（委托仓储、边界壳、Outbox 交接、PC 裁定编排与真授权册）都是
-// 生产实现。生产入口只传 nil。
+// manualReviewOrchestrationWith 是 buildManualReviewOrchestration 的装配本体，请求映射作入参：
+// 装配测试要在真授权册上证「已授权时留痕里的授权引用是 PC 签发的那一版」与空册、适用冲突各格，用的是
+// 一份坐标固定的合成映射——映射之外的每一件（委托仓储、边界壳、Outbox 交接、PC 裁定编排与真授权册）都是
+// 生产实现。
 func manualReviewOrchestrationWith(
 	db *bentopg.DB,
 	reviewRequests psparty.ManualReviewAuthorizationRequestSource,
@@ -190,19 +199,27 @@ func (rejection transactionalRejection) Handle(
 //
 // 机制半边全部接真：委托仓储、判断读写与决定标识走 PS 真库口，拒绝授权经 partycommercial
 // 适配器接 PC 裁定编排与真授权册，冻结释放经 settlementaccounting 适配器接 SA 释放编排
-// 与真两账本。实例半边照旧留空，各自的「显式未配置」形状各归各口：
+// 与真两账本。租户那半边各自的「显式未配置」形状各归各口：
 //
-//   - 拒绝授权的请求映射（法人/权限等级/商业范围/时点，`PAR-COM-14`）nil——适配器答
-//     未形成，编排如实停在`拒绝授权不可用`，不代拟坐标也不冒充`授权规则未配置`；
+//   - 拒绝授权的请求映射是 OperatorActiveRejectionRequestSource，取法同复核那一份：租户没登
+//     `ACTIVE_REJECTION` × psparty.OperationDecisionHolderLevel 的授予答`授权规则未配置`；客户账户没登解析键时
+//     映射折不出来，适配器答未形成，编排如实停在`拒绝授权不可用`，不代拟坐标；
 //   - 释放不接作用域源：释放按施加时随控制结果存下的那一份作用域认领（ADR-0282 决定四），
 //     存量结果没存作用域时 SA 答未受理，编排记进释放未受理册待人处理。
 func buildRejectionOrchestration(db *bentopg.DB) (shipmenthttp.ActiveRejectionHandler, error) {
-	return rejectionOrchestrationWith(db, nil)
+	keys, err := pspostgres.NewCommercialResolutionKeyStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: resolution key store: %w", err)
+	}
+	rejectionRequests, err := psparty.NewOperatorActiveRejectionRequestSource(keys, systemClock{})
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: active rejection request source: %w", err)
+	}
+	return rejectionOrchestrationWith(db, rejectionRequests)
 }
 
-// rejectionOrchestrationWith 是 buildRejectionOrchestration 的全部实现，拒绝授权的请求映射作入参，理由同
-// manualReviewOrchestrationWith：装配测试要在真授权册上证已授权之后那一段，只能从这一格把合成映射递进来。
-// 生产入口只传 nil。
+// rejectionOrchestrationWith 是 buildRejectionOrchestration 的装配本体，拒绝授权的请求映射作入参，理由同
+// manualReviewOrchestrationWith。
 func rejectionOrchestrationWith(
 	db *bentopg.DB,
 	rejectionRequests psparty.ActiveRejectionRequestSource,
@@ -243,7 +260,6 @@ func rejectionOrchestrationWith(
 
 	authorizer := psparty.NewActiveRejectionAdapter(
 		pcapplication.NewAdjudicateCommercialAuthorizationHandler(grants),
-		// 生产入口传 nil：实例半边，见 buildRejectionOrchestration 的注释。
 		rejectionRequests,
 	)
 	release := pssettlement.NewPreAcceptanceControlAdapter(pssettlement.PreAcceptanceControlAdapterDeps{

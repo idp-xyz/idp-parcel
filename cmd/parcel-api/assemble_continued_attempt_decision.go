@@ -22,10 +22,10 @@ import (
 // 与 `/shipment-requests/continued-attempt-reopenings` 两个受控编排端点背后的同一只编排，形照 assemble_withdrawal.go。
 //
 // 机制半边全部接真：登记册、当前有效终局、判断意图 outbox、决定标识走 PS 真库口；关闭 / 重开授权经 partycommercial
-// 适配器接 PC 裁定编排与真授权册。实例半边留空、各归各口的「显式未配置」形状：授权请求映射（运营角色 / 法人 /
-// 等级 / 范围 / 证据，`PAR-COM-13` / `PAR-COM-14`）nil——适配器答未形成，编排如实停在`未决 · 授权口不可用`，不代拟坐标、
-// 不冒充`授权规则未配置`，也不默认任何角色有关闭权或重开权（CONTEXT「系统不得自动形成」在这一格的形）。
-// 接线前后的区别不在结果在来源：恢复动作从「写代码」变成「登记参数」（ADR-0063）。
+// 适配器接 PC 裁定编排与真授权册。授权请求映射是 psparty.OperatorContinuedAttemptRequestSource：法人与范围读包裹所属
+// 委托的客户账户的解析键登记行，等级是产品常量。租户放不放行由它登没登 `CONTROLLED_CLOSURE` / `REOPENING` × 该等级的
+// 授予定，没登答`授权规则未配置`；客户账户没登解析键时映射折不出来，适配器答未形成，编排如实停在`未决 · 授权口不可用`，
+// 不代拟坐标，也不默认任何角色有关闭权或重开权（CONTEXT「系统不得自动形成」在这一格的形）。
 
 // transactionalContinuedAttemptDecision 把两条命令各包进一笔事务：PS 的写口按框架合同无事务即拒，事务边界归装配点
 // （ADR-0134 决定三）。编排交回业务答案（含未决、拒绝、冲突）时事务提交——那几格什么都没写，提交等于无事；
@@ -74,9 +74,9 @@ func (decision transactionalContinuedAttemptDecision) within(
 	return result, nil
 }
 
-// continuedAttemptDecisionSeams 是 buildContinuedAttemptDecisionOrchestrationWith 收的可替换处，**只给测试用**：
-// 授权请求映射是实例半边、仓里没有种子，真库用例要走到落册之后只能在这一层换合成映射；判断意图口可换成会失败的
-// 替身，证入队失败整步回滚（票面完成判据 4）。生产装配从不填它们（buildContinuedAttemptDecisionOrchestration 交零值）。
+// continuedAttemptDecisionSeams 是 buildContinuedAttemptDecisionOrchestrationWith 收的可替换处：授权请求映射，真库用例
+// 可以换成坐标固定的合成映射；判断意图口可换成会失败的替身，证入队失败整步回滚（票面完成判据 4）。生产装配只填映射
+// （buildContinuedAttemptDecisionOrchestration），判断意图口留零值、用真 outbox。
 type continuedAttemptDecisionSeams struct {
 	Requests psparty.ContinuedAttemptDecisionAuthorizationRequestSource
 	Handoff  shipmentports.ContinuedAttemptDecisionHandoff
@@ -89,16 +89,27 @@ type continuedAttemptDecisionOrchestration struct {
 	Inner *shipmentapp.FormContinuedAttemptDecisionHandler
 }
 
-// buildContinuedAttemptDecisionOrchestration 是生产装配：映射显式未配置，判断意图口是真 outbox。
+// buildContinuedAttemptDecisionOrchestration 是生产装配：映射读解析键登记行，判断意图口是真 outbox。
 func buildContinuedAttemptDecisionOrchestration(db *bentopg.DB) (shipmenthttp.ContinuedAttemptDecisionHandler, error) {
-	orchestration, err := buildContinuedAttemptDecisionOrchestrationWith(db, continuedAttemptDecisionSeams{})
+	if db == nil {
+		return nil, fmt.Errorf("parcel-api: continued attempt decision: db is nil")
+	}
+	keys, err := pspostgres.NewCommercialResolutionKeyStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: resolution key store: %w", err)
+	}
+	requests, err := psparty.NewOperatorContinuedAttemptRequestSource(keys)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: continued attempt request source: %w", err)
+	}
+	orchestration, err := buildContinuedAttemptDecisionOrchestrationWith(db, continuedAttemptDecisionSeams{Requests: requests})
 	if err != nil {
 		return nil, err
 	}
 	return orchestration.Shell, nil
 }
 
-// buildContinuedAttemptDecisionOrchestrationWith 让测试把缝配上合成串走通链的后半段；生产不调它。
+// buildContinuedAttemptDecisionOrchestrationWith 是装配本体；测试经它把缝配上合成串走通链的后半段。
 func buildContinuedAttemptDecisionOrchestrationWith(db *bentopg.DB, seams continuedAttemptDecisionSeams) (continuedAttemptDecisionOrchestration, error) {
 	none := continuedAttemptDecisionOrchestration{}
 	if db == nil {
@@ -137,7 +148,7 @@ func buildContinuedAttemptDecisionOrchestrationWith(db *bentopg.DB, seams contin
 	}
 
 	// 授权适配器接 PC 裁定编排的旧构造器即可：关闭与重开是运营侧自己的决定，决定方不经委派解出，委派读口在
-	// 这两格不会被问到（适配器构造器头注）。RequestSource 按缝：生产为 nil，见文件头注。
+	// 这两格不会被问到（适配器构造器头注）。RequestSource 按缝，见文件头注。
 	authorizer, err := psparty.NewContinuedAttemptDecisionAuthorizationAdapter(
 		pcapplication.NewAdjudicateCommercialAuthorizationHandler(grants),
 		seams.Requests,

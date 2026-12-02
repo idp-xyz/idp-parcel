@@ -21,9 +21,16 @@ import (
 var (
 	// ErrOperatorCredentialRejected：令牌缺失、过期或校验不过（401）——持令牌的人去登录或换令牌。
 	ErrOperatorCredentialRejected = errors.New("parcel shipment http: operator credential rejected")
-	// ErrOperatorNotGranted：令牌有效，但不在册、不绑这个租户、没有这一种决定的授予，或指名的委托查不到（403）。
-	// 查不到与没授予同答，是越权探针同答约束（ADR-0055 决定四、ADR-0151 决定二）。
+	// ErrOperatorNotGranted：令牌有效，但不在册、不绑这个租户，或没有这一种决定的授予（403）——管授予的人去登记。
 	ErrOperatorNotGranted = errors.New("parcel shipment http: operator holds no grant for this decision")
+	// ErrShipmentRequestNotVisible：持有这一种决定，但指名的委托或包裹查不到，或它的客户账户不在这位操作者的客户可见范围里
+	// （404）。查不到与看不见同答、不说是哪一种：越权探针同答约束保护的是租户域资源的存在性（ADR-0029、ADR-0385 决定二）。
+	// 它与没有授予分开，是因为恢复动作不同——这一格要核对指名的对象或去登记客户可见范围，那一格要登记决定的授予；
+	// 没有授予的人在认证那一步就被挡下，到不了寻址，所以分开答不多泄露什么。
+	ErrShipmentRequestNotVisible = errors.New("parcel shipment http: the shipment request is not visible to this operator")
+	// ErrCustomerAccountNotVisible：代录提交指名的客户账户不在这位操作者的客户可见范围里（404）。先于问客户账户册判，
+	// 账户在不在册都是这一个答复。
+	ErrCustomerAccountNotVisible = errors.New("parcel shipment http: the customer account is not visible to this operator")
 	// ErrOutsideAdmissionScope：这笔生产写不落在治理登记的生产权威区间内（403）——阶段治理去登记区间。
 	ErrOutsideAdmissionScope = errors.New("parcel shipment http: production write is outside the admission scope")
 	// ErrIdentityDependencyUnavailable：发行方公钥集、操作者册或准入范围读不动（503）——运维去救依赖。
@@ -35,6 +42,7 @@ const (
 	codeOperatorNotGranted            = "OPERATOR_NOT_GRANTED"
 	codeOutsideAdmissionScope         = "OUTSIDE_ADMISSION_SCOPE"
 	codeIdentityDependencyUnavailable = "IDENTITY_DEPENDENCY_UNAVAILABLE"
+	codeCustomerAccountNotVisible     = "CUSTOMER_ACCOUNT_NOT_VISIBLE"
 )
 
 // OperatorDecision 是本包各口对应的运营决定种类（ADR-0151 决定一），字面与操作者册的决定种类相同。
@@ -60,7 +68,8 @@ const (
 type OperatorIdentity struct {
 	Tenant   domain.TenantID
 	Operator string
-	// Customers 只有按客户账户收窄的口读（运单代录各口）；别的运营决定按委托寻址、不看它。
+	// Customers 由指名一份委托或一件包裹的各口读（locate、locateVisibleParcel、requireVisibleParcel 与运单代录各口）：只办
+	// 看得见的客户账户的委托。面单经办各口还不读它。
 	Customers OperatorCustomerVisibility
 }
 
@@ -178,8 +187,8 @@ func (intake *OperatorDecisionIntake) IntakeControlledClosure(ctx context.Contex
 	if err != nil {
 		return application.FormControlledClosureCommand{}, err
 	}
-	// 责任主体的两道校验只看载荷，排在按包裹寻址之前：坏载荷答 400（ADR-0183 决定三），不因包裹查不到先落进「与越权
-	// 探针同答」那一格。全空白与没给同读，与编排合成关闭责任来源时去两端空白同一口径。
+	// 责任主体的两道校验只看载荷，排在按包裹寻址之前：坏载荷答 400（ADR-0183 决定三），不因包裹查不到先落进「不可见」
+	// 那一格。全空白与没给同读，与编排合成关闭责任来源时去两端空白同一口径。
 	shipperInstruction := kind == application.ShipperInstructionResponsibilitySource
 	subject := strings.TrimSpace(payload.ResponsibilitySubject)
 	if shipperInstruction && subject != "" {
@@ -198,7 +207,7 @@ func (intake *OperatorDecisionIntake) IntakeControlledClosure(ctx context.Contex
 	if !shipperInstruction && evidenced {
 		return application.FormControlledClosureCommand{}, fmt.Errorf("%w: shipperInstructionEvidence belongs to a shipper instruction only", ErrMalformedRequest)
 	}
-	parcel, identity, err := intake.locateParcel(ctx, operator.Tenant, payload.Parcel)
+	parcel, identity, err := intake.locateVisibleParcel(ctx, operator, payload.Parcel)
 	if err != nil {
 		return application.FormControlledClosureCommand{}, err
 	}
@@ -244,7 +253,7 @@ func (intake *OperatorDecisionIntake) IntakeReopening(ctx context.Context, reque
 			return application.FormReopeningCommand{}, fmt.Errorf("%w: relatedPriorClosure: %v", ErrMalformedRequest, err)
 		}
 	}
-	parcel, identity, err := intake.locateParcel(ctx, operator.Tenant, payload.Parcel)
+	parcel, identity, err := intake.locateVisibleParcel(ctx, operator, payload.Parcel)
 	if err != nil {
 		return application.FormReopeningCommand{}, err
 	}
@@ -269,21 +278,60 @@ func (intake *OperatorDecisionIntake) IntakeReopening(ctx context.Context, reque
 	return command, nil
 }
 
-// locateParcel 按信封的租户与请求指名的包裹查出它当前已接受的委托，交回来源身份（ADR-0183 决定一）。查不到与越权探针同答；
-// 有歧义（多于一份）原样上抛——那是数据不一致，任选一份等于替运营企业挑了委托。
-func (intake *OperatorDecisionIntake) locateParcel(ctx context.Context, tenant domain.TenantID, rawParcel string) (domain.DeclaredParcelID, domain.SourceIdentity, error) {
-	parcel, err := domain.NewDeclaredParcelID(rawParcel)
+// locateVisibleParcel 按信封的租户与请求指名的包裹查出它当前已接受的委托，交回来源身份（ADR-0183 决定一）。查不到、或那份
+// 委托的客户账户不在操作者的可见范围里，同答不可见；有歧义（多于一份）原样上抛——那是数据不一致，任选一份等于替运营企业
+// 挑了委托。
+func (intake *OperatorDecisionIntake) locateVisibleParcel(ctx context.Context, operator OperatorIdentity, rawParcel string) (domain.DeclaredParcelID, domain.SourceIdentity, error) {
+	parcel, identity, found, err := intake.findParcel(ctx, operator.Tenant, rawParcel)
 	if err != nil {
-		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, fmt.Errorf("%w: parcel: %v", ErrMalformedRequest, err)
+		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, err
 	}
-	target, found, err := intake.parcels.FindCurrentAcceptedByParcel(ctx, tenant, parcel)
+	if !found || !operator.Customers.Sees(identity.CustomerAccountID()) {
+		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, ErrShipmentRequestNotVisible
+	}
+	return parcel, identity, nil
+}
+
+// requireVisibleParcel 给按包裹指名、自己不查委托的决定口用（取消先后冲突、收寄后服务处置、待人工处理项结果）：指名的包裹
+// 要落在操作者看得见的客户账户的委托里。包裹查不到当前已接受的委托与看不见同答不可见——只挡「看不见」而放过「查不到」，
+// 看不见别的客户的人就能凭两种答复的不同试出包裹在不在。册上有没有这份冲突、请求或待办项，仍是编排在这之后答的事。
+func (intake *OperatorDecisionIntake) requireVisibleParcel(ctx context.Context, operator OperatorIdentity, parcel domain.DeclaredParcelID) error {
+	target, found, err := intake.parcels.FindCurrentAcceptedByParcel(ctx, operator.Tenant, parcel)
 	if err != nil {
-		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, fmt.Errorf("parcel shipment http: locate parcel: %w", err)
+		return fmt.Errorf("parcel shipment http: locate parcel: %w", err)
+	}
+	if !found || !operator.Customers.Sees(target.Identity().CustomerAccountID()) {
+		return ErrShipmentRequestNotVisible
+	}
+	return nil
+}
+
+// locateParcel 是不看客户可见范围的那一只，只给面单经办各口用：面单交易那一族的读口与后几步都还按整租户（ADR-0385
+// 「越权风险点」第一条的缺口），只在建立这一步收窄会让同一笔交易前后两种口径。查不到照旧答没有授予。
+func (intake *OperatorDecisionIntake) locateParcel(ctx context.Context, tenant domain.TenantID, rawParcel string) (domain.DeclaredParcelID, domain.SourceIdentity, error) {
+	parcel, identity, found, err := intake.findParcel(ctx, tenant, rawParcel)
+	if err != nil {
+		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, err
 	}
 	if !found {
 		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, ErrOperatorNotGranted
 	}
-	return parcel, target.Identity(), nil
+	return parcel, identity, nil
+}
+
+func (intake *OperatorDecisionIntake) findParcel(ctx context.Context, tenant domain.TenantID, rawParcel string) (domain.DeclaredParcelID, domain.SourceIdentity, bool, error) {
+	parcel, err := domain.NewDeclaredParcelID(rawParcel)
+	if err != nil {
+		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, false, fmt.Errorf("%w: parcel: %v", ErrMalformedRequest, err)
+	}
+	target, found, err := intake.parcels.FindCurrentAcceptedByParcel(ctx, tenant, parcel)
+	if err != nil {
+		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, false, fmt.Errorf("parcel shipment http: locate parcel: %w", err)
+	}
+	if !found {
+		return parcel, domain.SourceIdentity{}, false, nil
+	}
+	return parcel, target.Identity(), true, nil
 }
 
 // continuedAttemptFacts 收关闭与重开共有的两件事实：原因必填（立不起来是坏报文，同本包别的决定口）；生效时间给了却解不出是
@@ -355,7 +403,7 @@ func (intake *OperatorDecisionIntake) IntakeManualReviewCompletion(ctx context.C
 	if err != nil {
 		return application.CompleteManualReviewCommand{}, fmt.Errorf("%w: reason: %v", ErrMalformedRequest, err)
 	}
-	requestID, target, err := intake.locate(ctx, operator.Tenant, payload.ShipmentRequestID)
+	requestID, target, err := intake.locate(ctx, operator, payload.ShipmentRequestID)
 	if err != nil {
 		return application.CompleteManualReviewCommand{}, err
 	}
@@ -388,7 +436,7 @@ const (
 
 // IntakeControlReleaseRefusalHandling 译释放拒收处理（`/control-release-refusal-handlings`）。册上那一笔由（委托、被拒收的版本、控制结果）三段
 // 指名，租户取信封、来源身份按信封租户与委托标识查出；处理人取认证出的操作者，依据必填。动作与三段标识只看载荷，排在委托寻址之前：坏载荷答 400，
-// 不因委托查不到先落进「与越权探针同答」那一格。
+// 不因委托查不到先落进「不可见」那一格。
 func (intake *OperatorDecisionIntake) IntakeControlReleaseRefusalHandling(ctx context.Context, request *http.Request) (application.HandleControlReleaseRefusalCommand, error) {
 	operator, err := intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), OperatorDecisionControlReleaseRefusalHandling)
 	if err != nil {
@@ -419,7 +467,7 @@ func (intake *OperatorDecisionIntake) IntakeControlReleaseRefusalHandling(ctx co
 	if err != nil {
 		return application.HandleControlReleaseRefusalCommand{}, fmt.Errorf("%w: basis: %v", ErrMalformedRequest, err)
 	}
-	requestID, target, err := intake.locate(ctx, operator.Tenant, payload.ShipmentRequestID)
+	requestID, target, err := intake.locate(ctx, operator, payload.ShipmentRequestID)
 	if err != nil {
 		return application.HandleControlReleaseRefusalCommand{}, err
 	}
@@ -483,6 +531,9 @@ func (intake *OperatorDecisionIntake) IntakeCancellationOrderConflictDecision(ct
 	if err != nil {
 		return application.DecideCancellationOrderConflictCommand{}, fmt.Errorf("%w: basis: %v", ErrMalformedRequest, err)
 	}
+	if err := intake.requireVisibleParcel(ctx, operator, parcel); err != nil {
+		return application.DecideCancellationOrderConflictCommand{}, err
+	}
 	decider, err := domain.NewCancellationOrderConflictDeciderReference(operator.Operator)
 	if err != nil {
 		return application.DecideCancellationOrderConflictCommand{}, fmt.Errorf("parcel shipment http: decider: %w", err)
@@ -513,7 +564,7 @@ func (intake *OperatorDecisionIntake) IntakeActiveRejection(ctx context.Context,
 	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
 		return application.RejectShipmentRequestCommand{}, err
 	}
-	requestID, target, err := intake.locate(ctx, operator.Tenant, payload.ShipmentRequestID)
+	requestID, target, err := intake.locate(ctx, operator, payload.ShipmentRequestID)
 	if err != nil {
 		return application.RejectShipmentRequestCommand{}, err
 	}
@@ -558,7 +609,7 @@ func (intake *OperatorDecisionIntake) IntakeAuthorizedDisposition(ctx context.Co
 	if err != nil {
 		return application.DisposeShipmentRequestCommand{}, fmt.Errorf("%w: submissionVersionId: %v", ErrMalformedRequest, err)
 	}
-	requestID, target, err := intake.locate(ctx, operator.Tenant, payload.ShipmentRequestID)
+	requestID, target, err := intake.locate(ctx, operator, payload.ShipmentRequestID)
 	if err != nil {
 		return application.DisposeShipmentRequestCommand{}, err
 	}
@@ -585,18 +636,18 @@ func (intake *OperatorDecisionIntake) IntakeAuthorizedDisposition(ctx context.Co
 	}, nil
 }
 
-// locate 按信封的租户与请求指名的委托查出来源身份。查不到答 ErrOperatorNotGranted，与越权探针同答。
-func (intake *OperatorDecisionIntake) locate(ctx context.Context, tenant domain.TenantID, rawID string) (domain.ShipmentRequestID, ports.OperatorDecisionTarget, error) {
+// locate 按信封的租户与请求指名的委托查出来源身份。查不到、或它的客户账户不在操作者的可见范围里，同答不可见。
+func (intake *OperatorDecisionIntake) locate(ctx context.Context, operator OperatorIdentity, rawID string) (domain.ShipmentRequestID, ports.OperatorDecisionTarget, error) {
 	requestID, err := domain.NewShipmentRequestID(rawID)
 	if err != nil {
 		return domain.ShipmentRequestID{}, ports.OperatorDecisionTarget{}, fmt.Errorf("%w: shipmentRequestId: %v", ErrMalformedRequest, err)
 	}
-	target, found, err := intake.targets.FindOperatorDecisionTarget(ctx, tenant, requestID)
+	target, found, err := intake.targets.FindOperatorDecisionTarget(ctx, operator.Tenant, requestID)
 	if err != nil {
 		return domain.ShipmentRequestID{}, ports.OperatorDecisionTarget{}, fmt.Errorf("parcel shipment http: locate shipment request: %w", err)
 	}
-	if !found {
-		return domain.ShipmentRequestID{}, ports.OperatorDecisionTarget{}, ErrOperatorNotGranted
+	if !found || !operator.Customers.Sees(target.Identity.CustomerAccountID()) {
+		return domain.ShipmentRequestID{}, ports.OperatorDecisionTarget{}, ErrShipmentRequestNotVisible
 	}
 	return requestID, target, nil
 }
@@ -679,6 +730,9 @@ func (intake *OperatorDecisionIntake) IntakePostIntakeDispositionDecision(ctx co
 	basis, err := domain.NewPostIntakeDispositionBasis(payload.Basis)
 	if err != nil {
 		return application.DecidePostIntakeDispositionCommand{}, fmt.Errorf("%w: basis: %v", ErrMalformedRequest, err)
+	}
+	if err := intake.requireVisibleParcel(ctx, operator, parcel); err != nil {
+		return application.DecidePostIntakeDispositionCommand{}, err
 	}
 	decider, err := domain.NewPostIntakeDispositionDeciderReference(operator.Operator)
 	if err != nil {

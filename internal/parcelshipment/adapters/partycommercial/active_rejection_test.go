@@ -111,6 +111,7 @@ func TestActiveRejectionSurfacesAuthorityReadFailure(t *testing.T) {
 	}
 }
 
+// Covers: 映射折不出请求（客户账户没登记商业范围）时不去问提供方，答`授权规则未配置`；映射没装是装配缺件，停在未形成。
 func TestActiveRejectionDoesNotCallTheProviderWhenTheRequestCannotBeFormed(t *testing.T) {
 	authorizer := adapter.NewActiveRejectionAdapter(
 		pcapplication.NewAdjudicateCommercialAuthorizationHandler(&grantStoreDouble{
@@ -119,9 +120,18 @@ func TestActiveRejectionDoesNotCallTheProviderWhenTheRequestCannotBeFormed(t *te
 		&rejectionRequestSource{formed: false},
 	)
 
-	_, err := authorizer.AuthorizeActiveRejection(t.Context(), rejectionQuery(t))
-	if err == nil {
-		t.Fatal("范围或时点折不成时仍去问了提供方")
+	got, err := authorizer.AuthorizeActiveRejection(t.Context(), rejectionQuery(t))
+	if err != nil {
+		t.Fatalf("范围折不成时仍去问了提供方，或没形成答案：%v", err)
+	}
+	if got.Outcome != psports.AuthorizationRulesNotConfigured || got.Authority.String() != "" {
+		t.Fatalf("answer = %+v, want 不带授权引用的 RULES_NOT_CONFIGURED", got)
+	}
+
+	unassembled := adapter.NewActiveRejectionAdapter(
+		pcapplication.NewAdjudicateCommercialAuthorizationHandler(&grantStoreDouble{err: errors.New("不该被问到")}), nil)
+	if _, err := unassembled.AuthorizeActiveRejection(t.Context(), rejectionQuery(t)); err == nil {
+		t.Fatal("映射没装时仍形成了答案")
 	}
 }
 

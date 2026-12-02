@@ -307,11 +307,11 @@ func (requests *PostIntakeDispositionRequests) FindPostIntakeDispositionRequest(
 	return request, true, nil
 }
 
-// ListUnansweredPostIntakeDispositionRequests 上列本租户还没有被回应的请求的一页：缺省最早记下的在前、同刻按请求键与包裹收尾。
+// ListUnansweredPostIntakeDispositionRequests 上列读作用域里（租户，加包裹所属委托的客户账户看得见的）还没有被回应的请求的一页：缺省最早记下的在前、同刻按请求键与包裹收尾。
 // Count 是全部等回应的行数，不受页与条件截断。几句不在同一快照里：计数与清单是此刻的大概，决定的成败由决定口自己在锁里判。
 func (requests *PostIntakeDispositionRequests) ListUnansweredPostIntakeDispositionRequests(
 	ctx context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	limit int,
 	query cataloguepage.Query,
 ) (ports.UnansweredPostIntakeDispositionRequests, error) {
@@ -321,7 +321,9 @@ func (requests *PostIntakeDispositionRequests) ListUnansweredPostIntakeDispositi
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit %d is not a positive page size", limit))
 	}
-	plan, err := postIntakeDispositionRequestPages.Plan(query, unansweredPostIntakeRequest, []any{tenant.String()}, limit)
+	tenant := scope.TenantID()
+	where, args := customerScopedQueue(scope, unansweredPostIntakeRequest, parcelOfVisibleCustomer("r", "$2"))
+	plan, err := postIntakeDispositionRequestPages.Plan(query, where, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -335,7 +337,7 @@ func (requests *PostIntakeDispositionRequests) ListUnansweredPostIntakeDispositi
 		return fail(fmt.Errorf("count: %w", err))
 	}
 	backlog, err := queueBacklog(ctx, querier, query, total,
-		with+"SELECT count(*) FROM r WHERE "+unansweredPostIntakeRequest, tenant)
+		with+"SELECT count(*) FROM r WHERE "+where, args)
 	if err != nil {
 		return fail(err)
 	}

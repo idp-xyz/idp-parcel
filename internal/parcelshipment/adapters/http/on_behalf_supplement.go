@@ -118,13 +118,13 @@ func (intake *OnBehalfSupplementIntake) IntakeSupplementOnBehalf(
 	if !payload.namesSomething() {
 		return none, noRecord, malformedField("supplement", errors.New("names nothing to supplement"))
 	}
-	// 委托查不到、或它的客户账户不在代录人的可见范围里，与越权探针同答；找到了指名、聚合却读不回是依赖故障，原样上抛。
+	// 委托查不到、或它的客户账户不在代录人的可见范围里，同答不可见；找到了指名、聚合却读不回是依赖故障，原样上抛。
 	target, found, err := intake.targets.FindOperatorDecisionTarget(ctx, operator.Tenant, requestID)
 	if err != nil {
 		return none, noRecord, fmt.Errorf("parcel shipment http: locate shipment request: %w", err)
 	}
 	if !found || !operator.Customers.Sees(target.Identity.CustomerAccountID()) {
-		return none, noRecord, ErrOperatorNotGranted
+		return none, noRecord, ErrShipmentRequestNotVisible
 	}
 	stored, found, err := intake.requests.FindBySourceIdentity(ctx, target.Identity)
 	if err != nil {

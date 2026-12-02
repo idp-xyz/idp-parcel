@@ -97,12 +97,12 @@ type UnresolvedCancellationOrderConflicts struct {
 	Count     int
 }
 
-// CancellationOrderConflictCatalogue 是冲突册的运营查阅读口：按租户列未解开的行加计数，查询对象由端点按 CancellationOrderConflictPages
+// CancellationOrderConflictCatalogue 是冲突册的运营查阅读口：按读作用域（租户，加操作者看得见的客户账户——包裹所属委托的那一个）列未解开的行加计数，查询对象由端点按 CancellationOrderConflictPages
 // 解出。租户条件进每条语句，否定结果不区分「没有」与「属于另一个租户」。
 type CancellationOrderConflictCatalogue interface {
 	ListUnresolvedCancellationOrderConflicts(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		limit int,
 		query cataloguepage.Query,
 	) (UnresolvedCancellationOrderConflicts, error)

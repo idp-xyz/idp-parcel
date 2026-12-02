@@ -69,10 +69,10 @@ type PostIntakeDispositionRequests interface {
 		ctx context.Context,
 		key CancellationRequestKey,
 	) (PostIntakeDispositionRequest, bool, error)
-	// ListUnansweredPostIntakeDispositionRequests 取等回应请求的一页，查询对象由端点按 PostIntakeDispositionRequestPages 解出。
+	// ListUnansweredPostIntakeDispositionRequests 取读作用域里等回应请求的一页（客户账户按包裹所属的委托认），查询对象由端点按 PostIntakeDispositionRequestPages 解出。
 	ListUnansweredPostIntakeDispositionRequests(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		limit int,
 		query cataloguepage.Query,
 	) (UnansweredPostIntakeDispositionRequests, error)

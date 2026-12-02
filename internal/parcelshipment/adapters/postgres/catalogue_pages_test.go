@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,7 +259,7 @@ func TestControlReleaseRefusalsPageWhileTheBacklogStaysWhole(t *testing.T) {
 		if after != "" {
 			query = nextPage(t, ports.ControlReleaseRefusalPages, values, after)
 		}
-		listed, err := rig.catalogue.ListUnhandledControlReleaseRefusals(t.Context(), tenant, size, query)
+		listed, err := rig.catalogue.ListUnhandledControlReleaseRefusals(t.Context(), wholeTenantScope(tenant), size, query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -292,7 +293,7 @@ func TestControlReleaseRefusalsPageWhileTheBacklogStaysWhole(t *testing.T) {
 	if one := page(url.Values{"q": {"refuse-2"}}, 10, ""); !reflect.DeepEqual(ids(one), []string{"SYN-REQ-REFUSE-2"}) || one.Total != 1 || one.Count != 4 {
 		t.Fatalf("q：得 %v / total %d / count %d", ids(one), one.Total, one.Count)
 	}
-	empty, err := rig.catalogue.ListUnhandledControlReleaseRefusals(t.Context(), psTenant(t, "SYN-TENANT-09"), 10,
+	empty, err := rig.catalogue.ListUnhandledControlReleaseRefusals(t.Context(), wholeTenantScope(psTenant(t, "SYN-TENANT-09")), 10,
 		firstPage(t, ports.ControlReleaseRefusalPages))
 	if err != nil || len(empty.Refusals) != 0 || empty.Total != 0 || empty.Count != 0 {
 		t.Fatalf("空册：得 %+v（%v）", empty, err)
@@ -318,7 +319,7 @@ func TestCancellationOrderConflictsPageAndFilterByBoundaryKind(t *testing.T) {
 		if after != "" {
 			query = nextPage(t, ports.CancellationOrderConflictPages, values, after)
 		}
-		listed, err := rig.catalogue.ListUnresolvedCancellationOrderConflicts(t.Context(), tenant, size, query)
+		listed, err := rig.catalogue.ListUnresolvedCancellationOrderConflicts(t.Context(), wholeTenantScope(tenant), size, query)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -344,7 +345,7 @@ func TestCancellationOrderConflictsPageAndFilterByBoundaryKind(t *testing.T) {
 	if !reflect.DeepEqual(parcels(pickups), []string{"SYN-PARCEL-C2"}) || pickups.Total != 1 || pickups.Count != 4 {
 		t.Fatalf("按边界种类：得 %v / total %d / count %d", parcels(pickups), pickups.Total, pickups.Count)
 	}
-	empty, err := rig.catalogue.ListUnresolvedCancellationOrderConflicts(t.Context(), psTenant(t, "SYN-TENANT-09"), 10,
+	empty, err := rig.catalogue.ListUnresolvedCancellationOrderConflicts(t.Context(), wholeTenantScope(psTenant(t, "SYN-TENANT-09")), 10,
 		firstPage(t, ports.CancellationOrderConflictPages))
 	if err != nil || len(empty.Conflicts) != 0 || empty.Total != 0 || empty.Count != 0 {
 		t.Fatalf("空册：得 %+v（%v）", empty, err)
@@ -389,12 +390,12 @@ func TestUnansweredPostIntakeDispositionRequestsPageOldestFirst(t *testing.T) {
 		return out
 	}
 
-	first, err := requests.ListUnansweredPostIntakeDispositionRequests(ctx, tenant, 2, firstPage(t, ports.PostIntakeDispositionRequestPages))
+	first, err := requests.ListUnansweredPostIntakeDispositionRequests(ctx, wholeTenantScope(tenant), 2, firstPage(t, ports.PostIntakeDispositionRequestPages))
 	if err != nil {
 		t.Fatal(err)
 	}
 	pending(4)
-	second, err := requests.ListUnansweredPostIntakeDispositionRequests(ctx, tenant, 2,
+	second, err := requests.ListUnansweredPostIntakeDispositionRequests(ctx, wholeTenantScope(tenant), 2,
 		nextPage(t, ports.PostIntakeDispositionRequestPages, url.Values{}, first.Next))
 	if err != nil {
 		t.Fatal(err)
@@ -403,14 +404,108 @@ func TestUnansweredPostIntakeDispositionRequestsPageOldestFirst(t *testing.T) {
 		second.Next != "" || first.Total != 3 || second.Total != 4 || second.Count != 4 {
 		t.Fatalf("翻页：得 %v / %v，total %d → %d，count %d", keys(first), keys(second), first.Total, second.Total, second.Count)
 	}
-	one, err := requests.ListUnansweredPostIntakeDispositionRequests(ctx, tenant, 10,
+	one, err := requests.ListUnansweredPostIntakeDispositionRequests(ctx, wholeTenantScope(tenant), 10,
 		pageQuery(t, ports.PostIntakeDispositionRequestPages, url.Values{"q": {"syn-parcel-p2"}}))
 	if err != nil || !reflect.DeepEqual(keys(one), []string{"SYN-STOP-2"}) || one.Total != 1 || one.Count != 4 {
 		t.Fatalf("q：得 %v / total %d / count %d（%v）", keys(one), one.Total, one.Count, err)
 	}
-	empty, err := requests.ListUnansweredPostIntakeDispositionRequests(ctx, psTenant(t, "SYN-TENANT-09"), 10,
+	empty, err := requests.ListUnansweredPostIntakeDispositionRequests(ctx, wholeTenantScope(psTenant(t, "SYN-TENANT-09")), 10,
 		firstPage(t, ports.PostIntakeDispositionRequestPages))
 	if err != nil || len(empty.Requests) != 0 || empty.Total != 0 || empty.Count != 0 {
 		t.Fatalf("空册：得 %+v（%v）", empty, err)
+	}
+}
+
+// wholeTenantScope 是不按客户账户收窄的读作用域：这些用例本来就是按整个租户读。操作者渠道上「全部客户」要显式授，由
+// NewOperatorCustomerVisibilityScope 按信封折成，这里借的是它 all 为真的那一形。
+func wholeTenantScope(tenant domain.TenantID) domain.ShipmentReadScope {
+	reference, _ := domain.NewQueryScopeReference("test-whole-tenant")
+	scope, _ := domain.NewOperatorCustomerVisibilityScope(reference, tenant, true, nil)
+	return scope
+}
+
+// seeingCustomers 是按客户账户收窄的操作者读作用域：只看得见点名的那几个，一个都不点是什么都看不见。
+func seeingCustomers(t *testing.T, tenant string, accounts ...string) domain.ShipmentReadScope {
+	t.Helper()
+	reference, err := domain.NewQueryScopeReference("test-seeing-customers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := domain.NewOperatorCustomerVisibilityScope(reference, psTenant(t, tenant), false, accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return scope
+}
+
+// Covers: 释放未受理册按操作者的客户可见范围收窄（ADR-0385 决定二）——行上自带客户账户：点名的只看见点名客户的行，取页、总数
+// 与未处理计数三样看到的是同一个范围；一个都没授是什么都看不见；显式的全部照旧整册。
+func TestControlReleaseRefusalsAreListedOnlyForVisibleCustomers(t *testing.T) {
+	rig := newRefusalHandlingRig(t)
+	mine := refusalFor(t, "tenant-1", "request-1", "version-1", refusalRecordedAt, syntheticScope(t))
+	theirs := refusalFor(t, "tenant-1", "request-2", "version-1", refusalRecordedAt.Add(time.Minute), syntheticScope(t))
+	theirs.CustomerAccountID = mustBuild(t, domain.NewCustomerAccountID, "customer-2")
+	rig.record(t, mine)
+	rig.record(t, theirs)
+	for name, probe := range map[string]struct {
+		scope domain.ShipmentReadScope
+		want  []string
+	}{
+		"全部":      {wholeTenantScope(psTenant(t, "tenant-1")), []string{"request-1", "request-2"}},
+		"点名一个":    {seeingCustomers(t, "tenant-1", "customer-1"), []string{"request-1"}},
+		"点名两个":    {seeingCustomers(t, "tenant-1", "customer-2", "customer-1"), []string{"request-1", "request-2"}},
+		"点名别的客户":  {seeingCustomers(t, "tenant-1", "customer-9"), nil},
+		"一个都没授":   {seeingCustomers(t, "tenant-1"), nil},
+		"别的租户的全部": {wholeTenantScope(psTenant(t, "tenant-2")), nil},
+	} {
+		listed, err := rig.catalogue.ListUnhandledControlReleaseRefusals(t.Context(), probe.scope, 10, firstPage(t, ports.ControlReleaseRefusalPages))
+		if err != nil {
+			t.Fatalf("%s：%v", name, err)
+		}
+		var got []string
+		for _, refusal := range listed.Refusals {
+			got = append(got, refusal.ShipmentRequestID.String())
+		}
+		if strings.Join(got, ",") != strings.Join(probe.want, ",") || listed.Count != len(probe.want) || listed.Total != int64(len(probe.want)) {
+			t.Errorf("%s：行 %v 计数 %d 总数 %d, want 行 %v、计数与总数都是 %d", name, got, listed.Count, listed.Total, probe.want, len(probe.want))
+		}
+	}
+}
+
+// Covers: 取消先后冲突册按操作者的客户可见范围收窄——行上只有包裹号，客户账户按包裹所属的委托认：点名这个客户的看见它名下
+// 包裹的冲突；包裹不在任何委托里的行、别的客户的行都看不见；显式的全部照旧整册（连同包裹不在任何委托里的行）。
+func TestCancellationOrderConflictsAreListedOnlyForParcelsOfVisibleCustomers(t *testing.T) {
+	rig := newConflictDecisionRig(t)
+	repository, err := adapter.NewShipmentRequests(rig.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 委托 request-1 在 tenant-1、customer-1 名下，成员是 parcel-1。
+	acceptedWithElementsChain(t, repository, rig.db.Transactor(), "req-key-1", "request-1")
+	for index, parcel := range []string{"parcel-1", "parcel-of-nobody"} {
+		rig.recordConflict(t, "tenant-1",
+			conflictOf(t, parcel, "SYN-PCXL-1", "NODE_INTAKE/v1", domain.NetworkIntakeBoundary, cancelRequestedAt, cancelRequestedAt.Add(-time.Hour)),
+			conflictDetectedAt.Add(time.Duration(index)*time.Minute))
+	}
+	for name, probe := range map[string]struct {
+		scope domain.ShipmentReadScope
+		want  []string
+	}{
+		"全部":     {wholeTenantScope(psTenant(t, "tenant-1")), []string{"parcel-1", "parcel-of-nobody"}},
+		"点名这个客户": {seeingCustomers(t, "tenant-1", "customer-1"), []string{"parcel-1"}},
+		"点名别的客户": {seeingCustomers(t, "tenant-1", "customer-2"), nil},
+		"一个都没授":  {seeingCustomers(t, "tenant-1"), nil},
+	} {
+		listed, err := rig.catalogue.ListUnresolvedCancellationOrderConflicts(t.Context(), probe.scope, 10, firstPage(t, ports.CancellationOrderConflictPages))
+		if err != nil {
+			t.Fatalf("%s：%v", name, err)
+		}
+		var got []string
+		for _, conflict := range listed.Conflicts {
+			got = append(got, conflict.Parcel.String())
+		}
+		if strings.Join(got, ",") != strings.Join(probe.want, ",") || listed.Count != len(probe.want) || listed.Total != int64(len(probe.want)) {
+			t.Errorf("%s：行 %v 计数 %d 总数 %d, want 行 %v、计数与总数都是 %d", name, got, listed.Count, listed.Total, probe.want, len(probe.want))
+		}
 	}
 }

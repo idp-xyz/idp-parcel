@@ -18,8 +18,8 @@ import (
 // ControlReleaseRefusalQuery 是一次已授权的释放未受理册查阅：作用域只有租户（册行按租户切，不按客户账户），页大小由接入面按渠道契约裁决，
 // 两样都不采信调用方自报。与面单交易查阅同理，它刻意不收必带账户维的 AuthorizedQueryScope。
 type ControlReleaseRefusalQuery struct {
-	Tenant domain.TenantID
-	Limit  int
+	Scope domain.ShipmentReadScope
+	Limit int
 }
 
 // ControlReleaseRefusalQueryIntake 把一次已认证的运营查阅请求翻译成查询。它是接口而非解析代码，理由同本包其余 Intake：作用域整组只能来自
@@ -32,7 +32,7 @@ type ControlReleaseRefusalQueryIntake interface {
 type ControlReleaseRefusalCatalogueReader interface {
 	ListUnhandledControlReleaseRefusals(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		limit int,
 		query cataloguepage.Query,
 	) (ports.UnhandledControlReleaseRefusals, error)
@@ -77,7 +77,7 @@ func NewQueryControlReleaseRefusalsEndpoint(
 		if pageQuery.PageSize > 0 {
 			query.Limit = pageQuery.PageSize
 		}
-		listed, err := reader.ListUnhandledControlReleaseRefusals(request.Context(), query.Tenant, query.Limit, pageQuery)
+		listed, err := reader.ListUnhandledControlReleaseRefusals(request.Context(), query.Scope, query.Limit, pageQuery)
 		if err != nil {
 			// 读不回是答案未形成，不伪装成空册：把一次该重试的故障读成「没有积压」，积压就更没人看见了。
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

@@ -94,6 +94,9 @@ func (intake *OperatorDecisionIntake) IntakePostIntakeManualItemResult(ctx conte
 	if err != nil {
 		return application.RegisterPostIntakeManualItemResultCommand{}, fmt.Errorf("%w: note: %v", ErrMalformedRequest, err)
 	}
+	if err := intake.requireVisibleParcel(ctx, operator, parcel); err != nil {
+		return application.RegisterPostIntakeManualItemResultCommand{}, err
+	}
 	handler, err := domain.NewManualItemHandlerReference(operator.Operator)
 	if err != nil {
 		return application.RegisterPostIntakeManualItemResultCommand{}, fmt.Errorf("parcel shipment http: handler: %w", err)
@@ -155,10 +158,10 @@ type postIntakeManualItemResultResponse struct {
 
 // ---- 查阅 ----
 
-// PostIntakeManualItemQuery 是一次已授权的查阅：作用域只有租户，页大小由接入面按渠道契约裁决，两样都不采信调用方自报。
+// PostIntakeManualItemQuery 是一次已授权的查阅：作用域是租户加操作者看得见的客户账户，页大小由接入面按渠道契约裁决，都不采信调用方自报。
 type PostIntakeManualItemQuery struct {
-	Tenant domain.TenantID
-	Limit  int
+	Scope domain.ShipmentReadScope
+	Limit int
 }
 
 type PostIntakeManualItemQueryIntake interface {
@@ -167,21 +170,21 @@ type PostIntakeManualItemQueryIntake interface {
 
 // PostIntakeManualItemReader 是查阅端点消费的读口：查阅不触发任何登记，所以接存储读面。
 type PostIntakeManualItemReader interface {
-	ListPendingPostIntakeManualItems(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query) (ports.PendingPostIntakeManualItems, error)
-	ListPostIntakeManualItemsOfParcel(ctx context.Context, tenant domain.TenantID, parcel domain.DeclaredParcelID) ([]ports.PostIntakeManualItem, error)
+	ListPendingPostIntakeManualItems(ctx context.Context, scope domain.ShipmentReadScope, limit int, query cataloguepage.Query) (ports.PendingPostIntakeManualItems, error)
+	ListPostIntakeManualItemsOfParcel(ctx context.Context, scope domain.ShipmentReadScope, parcel domain.DeclaredParcelID) ([]ports.PostIntakeManualItem, error)
 }
 
 func (UnconfiguredIntake) IntakePostIntakeManualItemQuery(context.Context, *http.Request) (PostIntakeManualItemQuery, error) {
 	return PostIntakeManualItemQuery{}, ErrAccessChannelNotConfigured
 }
 
-// IntakePostIntakeManualItemQuery 同冲突册等口：租户只取自信封，页大小是这一渠道的产品策略。
+// IntakePostIntakeManualItemQuery 同冲突册等口：租户与客户可见范围只取自信封，页大小是这一渠道的产品策略。
 func (intake *OperatorOperationsReadIntake) IntakePostIntakeManualItemQuery(ctx context.Context, request *http.Request) (PostIntakeManualItemQuery, error) {
-	tenant, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
+	scope, err := intake.operatorTenantScope(ctx, request)
 	if err != nil {
 		return PostIntakeManualItemQuery{}, err
 	}
-	return PostIntakeManualItemQuery{Tenant: tenant, Limit: operatorOperationsReadLimit}, nil
+	return PostIntakeManualItemQuery{Scope: scope, Limit: operatorOperationsReadLimit}, nil
 }
 
 // NewQueryPostIntakeManualItemsEndpoint 交回待人工处理项查阅的 HTTP 入口（GET /post-intake-disposition-manual-items）。不带 `parcel` 上列本租户尚未
@@ -226,7 +229,7 @@ func NewQueryPostIntakeManualItemsEndpoint(intake PostIntakeManualItemQueryIntak
 				writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 				return
 			}
-			if listed, err = reader.ListPostIntakeManualItemsOfParcel(request.Context(), query.Tenant, parcel); err != nil {
+			if listed, err = reader.ListPostIntakeManualItemsOfParcel(request.Context(), query.Scope, parcel); err != nil {
 				writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 				return
 			}
@@ -236,7 +239,7 @@ func NewQueryPostIntakeManualItemsEndpoint(intake PostIntakeManualItemQueryIntak
 				}
 			}
 		} else {
-			pending, err := reader.ListPendingPostIntakeManualItems(request.Context(), query.Tenant, query.Limit, pageQuery)
+			pending, err := reader.ListPendingPostIntakeManualItems(request.Context(), query.Scope, query.Limit, pageQuery)
 			if err != nil {
 				// 读不回是答案未形成，不伪装成空清单：把一次该重试的故障读成「没有待人工处理项」，卡住的包裹就更没人看见了。
 				writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

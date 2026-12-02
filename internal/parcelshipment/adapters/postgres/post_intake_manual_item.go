@@ -151,11 +151,11 @@ func (items *PostIntakeManualItems) RegisterPostIntakeManualItemResult(
 	return ports.PostIntakeManualRegistered, item, true, nil
 }
 
-// ListPendingPostIntakeManualItems 上列本租户还没有登记结果的项的一页：缺省最早的在前、同刻按（包裹、决定版本、所有者、动作）收尾。
+// ListPendingPostIntakeManualItems 上列读作用域里（租户，加包裹所属委托的客户账户看得见的）还没有登记结果的项的一页：缺省最早的在前、同刻按（包裹、决定版本、所有者、动作）收尾。
 // Count 是全部待登记的项数，不受页与条件截断。几句不在同一快照里：计数与清单是此刻的大概，登记的成败由登记口自己判。
 func (items *PostIntakeManualItems) ListPendingPostIntakeManualItems(
 	ctx context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	limit int,
 	query cataloguepage.Query,
 ) (ports.PendingPostIntakeManualItems, error) {
@@ -165,7 +165,8 @@ func (items *PostIntakeManualItems) ListPendingPostIntakeManualItems(
 	if limit <= 0 {
 		return fail(fmt.Errorf("limit %d is not a positive page size", limit))
 	}
-	plan, err := postIntakeManualItemPages.Plan(query, pendingPostIntakeManualItem, []any{tenant.String()}, limit)
+	where, args := customerScopedQueue(scope, pendingPostIntakeManualItem, parcelOfVisibleCustomer("i", "$2"))
+	plan, err := postIntakeManualItemPages.Plan(query, where, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -178,7 +179,7 @@ func (items *PostIntakeManualItems) ListPendingPostIntakeManualItems(
 		return fail(fmt.Errorf("count: %w", err))
 	}
 	backlog, err := queueBacklog(ctx, querier, query, total,
-		"SELECT count(*) FROM "+postIntakeManualItemSource+" WHERE "+pendingPostIntakeManualItem, tenant)
+		"SELECT count(*) FROM "+postIntakeManualItemSource+" WHERE "+where, args)
 	if err != nil {
 		return fail(err)
 	}
@@ -222,19 +223,25 @@ func (items *PostIntakeManualItems) ListPendingPostIntakeManualItems(
 	return listed, nil
 }
 
+// ListPostIntakeManualItemsOfParcel 读一件包裹名下的全部项。读作用域按客户账户收窄、而这件包裹所属委托的客户不在其中时答空：
+// 与这件包裹名下没有项同答。
 func (items *PostIntakeManualItems) ListPostIntakeManualItemsOfParcel(
 	ctx context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	parcel domain.DeclaredParcelID,
 ) ([]ports.PostIntakeManualItem, error) {
 	querier, err := items.db.ReadExecutor(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list post-intake manual items of parcel: %w", err)
 	}
+	where, args := "i.tenant_id = $1 AND i.parcel_id = $2", []any{scope.TenantID().String(), parcel.String()}
+	if accounts, restricted := visibleAccountValues(scope); restricted {
+		where, args = where+" AND "+parcelOfVisibleCustomer("i", "$3"), append(args, accounts)
+	}
 	rows, err := querier.Query(ctx,
 		postIntakeManualItemSelect+`
-		 WHERE i.tenant_id = $1 AND i.parcel_id = $2
-		 ORDER BY i.decision_version, i.owner, i.action`, tenant.String(), parcel.String())
+		 WHERE `+where+`
+		 ORDER BY i.decision_version, i.owner, i.action`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list post-intake manual items of parcel: %w", err)
 	}
