@@ -97,4 +97,4 @@
 ## 搁置
 
 - 仓配的列表换到单据工作台上，与仓配波次往主流做法补（含少拣处置、周转箱、单品单件、合并拣货加分拣、自动成波、部分放行、派工与容量、出库序列号）：2026-12-01 用户搁置。两件在搁置前都已做到票面说的最后一步，没在浏览器里走过的那些记在「评审留下」仓配各条；再开时从 `git log` 与 [contexts/warehouse-fulfillment.md](./contexts/warehouse-fulfillment.md) 各「已实现」节接。
-- 等用户点名：`cursor/reporting-source-adr`、`shelved/company-subject-profile`（都在 origin）。冻结的票见[冻结清单](../.scratch/launch-line-freeze-2026-10-27.md)。
+- 冻结的票见[冻结清单](../.scratch/launch-line-freeze-2026-10-27.md)。
