@@ -59,6 +59,7 @@ const uspsSettings: GuidedFieldSpec[] = [
   text('settings.labelType', '面单尺寸 labelType', { required: false }),
   text('settings.manifestMID', '清单用 MID manifestMID', { required: false }),
   text('settings.senderZIPCode', '交寄邮编 senderZIPCode', { required: false }),
+  text('settings.mailingTimeZone', '交寄地时区 mailingTimeZone（如 America/Los_Angeles；面单上的交寄日期按它取当天，不填按 UTC）', { required: false }),
   text('settings.destinationEntryFacilityType', '入口设施类型 destinationEntryFacilityType', { required: false }),
 ];
 

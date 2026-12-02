@@ -322,3 +322,46 @@ func TestUSPSQueryIsNotOfferedAndVoidFollowsTheTrackingNumber(t *testing.T) {
 		t.Fatalf("void unknown = %s %v", unknown.Disposition(), err)
 	}
 }
+
+// Covers: 面单上的交寄日期按渠道端点登的时区取当地的今天——UTC 十二月一日凌晨三点在洛杉矶还是十一月三十日；没登按 UTC；
+// 登了而认不出的时区在发起之前就列为缺口，硬发也装不出请求、面单口零次调用。
+func TestUSPSMailingDateFollowsTheRegisteredTimeZone(t *testing.T) {
+	fake := &fakeUSPS{}
+	server := httptest.NewServer(fake.handler(t))
+	defer server.Close()
+	gateway := usps.New(nil, getenv, func() time.Time { return time.Date(2026, 12, 1, 3, 0, 0, 0, time.UTC) })
+	settingsWith := func(zone string) map[string]string {
+		settings := requestAgainst(t, server.URL, nil).Settings
+		if zone != "" {
+			settings[usps.SettingMailingTimeZone] = zone
+		}
+		return settings
+	}
+
+	for zone, want := range map[string]string{"America/Los_Angeles": "2026-11-30", "": "2026-12-01"} {
+		request := requestAgainst(t, server.URL, settingsWith(zone))
+		if missing := gateway.MissingConfiguration(request); len(missing) != 0 {
+			t.Fatalf("时区 %q 的缺口 = %v", zone, missing)
+		}
+		if _, err := gateway.SubmitLabelRequest(context.Background(), request); err != nil {
+			t.Fatal(err)
+		}
+		if got := fake.lastLabel["packageDescription"].(map[string]any)["mailingDate"]; got != want {
+			t.Fatalf("时区 %q 的交寄日期 = %v, want %s", zone, got, want)
+		}
+	}
+
+	calls := fake.labelCalls.Load()
+	unknown := requestAgainst(t, server.URL, settingsWith("SYN/Nowhere"))
+	missing := gateway.MissingConfiguration(unknown)
+	if len(missing) != 1 || missing[0] != "setting mailingTimeZone (not a known time zone)" {
+		t.Fatalf("认不出的时区的缺口 = %v", missing)
+	}
+	answer, err := gateway.SubmitLabelRequest(context.Background(), unknown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if answer.Outcome.Disposition() != outbound.Rejected || fake.labelCalls.Load() != calls {
+		t.Fatalf("认不出的时区：disposition = %s，面单口多调了 %d 次", answer.Outcome.Disposition(), fake.labelCalls.Load()-calls)
+	}
+}

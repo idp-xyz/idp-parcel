@@ -217,7 +217,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
       'credentialVar（凭据在服务器环境里的变量名，形如 IDP_PARCEL_LABEL_<本公司租户标识>__<名字>：租户标识转大写、字母数字以外的字符各换成一个下划线，' +
       '后面是两个下划线，例如租户 SYN-TENANT-01 写 IDP_PARCEL_LABEL_SYN_TENANT_01__USPS；别的公司的变量填不进来。这里只填名字，凭据的值由部署方配在服务器上，USPS 的值是 clientId:clientSecret）、' +
       'timeoutMs（一次调用最多等多少毫秒，必填）、settings（这家渠道要的固定取值。USPS 必填 mailClass 邮寄类别、rateIndicator、processingCategory、CRID、MID、' +
-      'accountType（EPS 或 PERMIT）、accountNumber；可填 imageType、labelType、manifestMID、senderZIPCode、destinationEntryFacilityType）。' +
+      'accountType（EPS 或 PERMIT）、accountNumber；可填 imageType、labelType、manifestMID、senderZIPCode、destinationEntryFacilityType、mailingTimeZone（交寄地时区，面单上的交寄日期按它取当天，不填按 UTC））。' +
       '再登一次即新修订，此后按最新一条发。需要持有「登记渠道端点」的授予。',
     submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.channelEndpoint, snapshot),
     outcomeLabels: labelChannelEndpointOutcomeLabels,

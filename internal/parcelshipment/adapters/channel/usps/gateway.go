@@ -47,6 +47,7 @@ const (
 	SettingAccountType        = "accountType"                  // 必填：EPS 或 PERMIT
 	SettingAccountNumber      = "accountNumber"                // 必填：付款账号
 	SettingSenderZIP          = "senderZIPCode"                // 可缺：寄件邮编缺席时用（注入点的邮编）
+	SettingMailingTimeZone    = "mailingTimeZone"              // 可缺：交寄地的时区（IANA 名），面单上的交寄日期按它取当地的今天；缺省按 UTC
 )
 
 // Gateway 实现 ports.LabelChannelGateway。
@@ -82,7 +83,21 @@ func (gateway *Gateway) MissingConfiguration(request ports.LabelChannelRequest) 
 			missing = append(missing, "setting "+key)
 		}
 	}
+	if _, known := mailingLocation(request.Settings); !known {
+		missing = append(missing, "setting "+SettingMailingTimeZone+" (not a known time zone)")
+	}
 	return missing
+}
+
+// mailingLocation 交回面单上的交寄日期按哪个时区取「今天」。没登按 UTC；登了而认不出即 known 为假——那时照 UTC 买，
+// 买到的正是登这一格要避开的那种面单（美西下午四点以后 UTC 已是次日，交寄日期会是明天）。
+func mailingLocation(settings map[string]string) (*time.Location, bool) {
+	name := strings.TrimSpace(settings[SettingMailingTimeZone])
+	if name == "" {
+		return time.UTC, true
+	}
+	location, err := time.LoadLocation(name)
+	return location, err == nil
 }
 
 // credential 从运行环境读凭据变量，拆成 clientId 与 clientSecret；变量没有值或不是这个形状即 ok 为假。
@@ -336,6 +351,10 @@ func (gateway *Gateway) labelBody(request ports.LabelChannelRequest, parcel port
 			return nil, "channel endpoint setting " + key + " is missing"
 		}
 	}
+	mailingZone, known := mailingLocation(settings)
+	if !known {
+		return nil, "channel endpoint setting " + SettingMailingTimeZone + " is not a known time zone"
+	}
 	weight, problem := weightInPounds(parcel.WeightValue, parcel.WeightUnit)
 	if problem != "" {
 		return nil, problem
@@ -366,7 +385,7 @@ func (gateway *Gateway) labelBody(request ports.LabelChannelRequest, parcel port
 		"processingCategory":           settings[SettingProcessingCategory],
 		"weightUOM":                    "lb",
 		"weight":                       weight,
-		"mailingDate":                  gateway.now().UTC().Format("2006-01-02"),
+		"mailingDate":                  gateway.now().In(mailingZone).Format("2006-01-02"),
 		"destinationEntryFacilityType": destinationEntry,
 	}
 	if parcel.Length != "" {
