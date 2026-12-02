@@ -157,7 +157,7 @@ func (intake *OperatorDecisionIntake) IntakeLabelTieRuling(ctx context.Context, 
 	if basis == "" {
 		return none, fmt.Errorf("%w: basis is required for a tie ruling", ErrMalformedRequest)
 	}
-	command, err := intake.selectedEstablishmentOf(ctx, operator.Tenant, payload.labelSelectedEstablishmentPayload, now)
+	command, err := intake.selectedEstablishmentOf(ctx, operator, payload.labelSelectedEstablishmentPayload, now)
 	if err != nil {
 		return none, err
 	}
@@ -258,7 +258,8 @@ func NewQueryChannelSelectionSourcingsEndpoint(intake LabelTransactionQueryIntak
 			writeIntakeProblem(response, err)
 			return
 		}
-		records, err := reader.ListCurrent(request.Context(), query.Tenant)
+		// 择优取数登记按商业范围登，是租户这一层的配置，不挂客户账户：不按客户可见范围收窄。
+		records, err := reader.ListCurrent(request.Context(), query.Scope.TenantID())
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

@@ -34,7 +34,7 @@ func TestLabelTransactionsPageByCursorWithoutRepeatsOrGapsWhileTransactionsArriv
 		establish(index)
 	}
 
-	first, err := views.ListLabelTransactions(ctx, tenant, 2, firstPage(t, ports.LabelTransactionPages))
+	first, err := views.ListLabelTransactions(ctx, wholeTenantScope(tenant), 2, firstPage(t, ports.LabelTransactionPages))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestLabelTransactionsPageByCursorWithoutRepeatsOrGapsWhileTransactionsArriv
 	}
 
 	establish(6)
-	second, err := views.ListLabelTransactions(ctx, tenant, 2, nextPage(t, ports.LabelTransactionPages, url.Values{}, first.Next))
+	second, err := views.ListLabelTransactions(ctx, wholeTenantScope(tenant), 2, nextPage(t, ports.LabelTransactionPages, url.Values{}, first.Next))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestLabelTransactionsPageByCursorWithoutRepeatsOrGapsWhileTransactionsArriv
 		t.Fatalf("第二页：得 %v / total %d", got, second.Total)
 	}
 
-	last, err := views.ListLabelTransactions(ctx, tenant, 2, nextPage(t, ports.LabelTransactionPages, url.Values{}, second.Next))
+	last, err := views.ListLabelTransactions(ctx, wholeTenantScope(tenant), 2, nextPage(t, ports.LabelTransactionPages, url.Values{}, second.Next))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestLabelTransactionsTotalFollowsTheResultFilterAndTheKeyword(t *testing.T)
 	}
 	for name, test := range cases {
 		t.Run(name, func(t *testing.T) {
-			page, err := views.ListLabelTransactions(ctx, tenant, 10, pageQuery(t, ports.LabelTransactionPages, test.values))
+			page, err := views.ListLabelTransactions(ctx, wholeTenantScope(tenant), 10, pageQuery(t, ports.LabelTransactionPages, test.values))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -104,7 +104,7 @@ func TestLabelTransactionsTotalFollowsTheResultFilterAndTheKeyword(t *testing.T)
 		})
 	}
 
-	empty, err := views.ListLabelTransactions(ctx, mustBuild(t, domain.NewTenantID, "SYN-TENANT-EMPTY"), 10,
+	empty, err := views.ListLabelTransactions(ctx, wholeTenantScope(mustBuild(t, domain.NewTenantID, "SYN-TENANT-EMPTY")), 10,
 		firstPage(t, ports.LabelTransactionPages))
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestLabelTransactionsKeywordReachesTheChannelParcelIdentifier(t *testing.T)
 		"SYN-CHANNEL-NO":    {"SYN-LT-ANSWERED"},
 		"SYN-PARCEL":        {"SYN-LT-ANSWERED", "SYN-LT-WAITING"},
 	} {
-		page, err := views.ListLabelTransactions(ctx, tenant, 10, pageQuery(t, ports.LabelTransactionPages, url.Values{"q": {keyword}}))
+		page, err := views.ListLabelTransactions(ctx, wholeTenantScope(tenant), 10, pageQuery(t, ports.LabelTransactionPages, url.Values{"q": {keyword}}))
 		if err != nil {
 			t.Fatalf("q=%s：%v", keyword, err)
 		}

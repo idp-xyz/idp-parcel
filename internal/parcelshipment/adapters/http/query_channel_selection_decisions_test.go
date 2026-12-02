@@ -35,7 +35,7 @@ func (double *channelSelectionIntakeDouble) IntakeChannelSelectionDecisionQuery(
 	if double.err != nil {
 		return shipmenthttp.ChannelSelectionDecisionQuery{}, double.err
 	}
-	return shipmenthttp.ChannelSelectionDecisionQuery{Tenant: double.tenant, Limit: double.limit}, nil
+	return shipmenthttp.ChannelSelectionDecisionQuery{Scope: wholeTenantScope(double.tenant), Limit: double.limit}, nil
 }
 
 func channelSelectionIntake(t *testing.T) *channelSelectionIntakeDouble {
@@ -53,6 +53,7 @@ type channelSelectionReaderDouble struct {
 	err    error
 
 	tenant   domain.TenantID
+	scope    domain.ShipmentReadScope
 	filter   ports.TiedChannelSelectionFilter
 	limit    int
 	askedFor domain.ChannelSelectionDecisionID
@@ -86,12 +87,12 @@ func (double *channelSelectionReaderDouble) ListChannelTieFollowUps(
 
 func (double *channelSelectionReaderDouble) ListTiedChannelSelectionDecisions(
 	_ context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	filter ports.TiedChannelSelectionFilter,
 	limit int,
 	_ cataloguepage.Query,
 ) (cataloguepage.Result[domain.ChannelSelectionDecision], error) {
-	double.tenant, double.filter, double.limit = tenant, filter, limit
+	double.tenant, double.scope, double.filter, double.limit = scope.TenantID(), scope, filter, limit
 	if double.err != nil {
 		return cataloguepage.Result[domain.ChannelSelectionDecision]{}, double.err
 	}
@@ -100,10 +101,10 @@ func (double *channelSelectionReaderDouble) ListTiedChannelSelectionDecisions(
 
 func (double *channelSelectionReaderDouble) FindChannelSelectionDecision(
 	_ context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	id domain.ChannelSelectionDecisionID,
 ) (domain.ChannelSelectionDecision, bool, error) {
-	double.tenant, double.askedFor = tenant, id
+	double.tenant, double.scope, double.askedFor = scope.TenantID(), scope, id
 	if double.err != nil {
 		return domain.ChannelSelectionDecision{}, false, double.err
 	}

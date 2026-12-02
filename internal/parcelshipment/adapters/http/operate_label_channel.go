@@ -109,6 +109,10 @@ func (intake *OperatorDecisionIntake) IntakeLabelChannelVoid(ctx context.Context
 	if err != nil {
 		return none, fmt.Errorf("%w: reason: %v", ErrMalformedRequest, err)
 	}
+	// 作废动的只是点名的那一件。
+	if err := intake.requireVisibleLabelTransaction(ctx, operator, transaction, parcel); err != nil {
+		return none, err
+	}
 	return application.VoidLabelAtChannelCommand{Tenant: operator.Tenant, TransactionID: transaction, Parcel: parcel, Reason: reason}, nil
 }
 
@@ -361,7 +365,8 @@ func NewQueryLabelChannelEndpointsEndpoint(intake LabelTransactionQueryIntake, r
 			writeIntakeProblem(response, err)
 			return
 		}
-		records, err := reader.ListCurrent(request.Context(), query.Tenant)
+		// 渠道端点按渠道账号登，是租户这一层的配置，不挂客户账户：不按客户可见范围收窄。
+		records, err := reader.ListCurrent(request.Context(), query.Scope.TenantID())
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

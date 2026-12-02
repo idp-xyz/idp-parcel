@@ -276,11 +276,14 @@ func TestTheQueueReadIntakesCarryTheOperatorsCustomerVisibility(t *testing.T) {
 		conflicts, conflictErr := intake.IntakeCancellationOrderConflictQuery(t.Context(), request())
 		requests, requestErr := intake.IntakePostIntakeDispositionRequestQuery(t.Context(), request())
 		items, itemErr := intake.IntakePostIntakeManualItemQuery(t.Context(), request())
-		if err := errors.Join(refusalErr, conflictErr, requestErr, itemErr); err != nil {
+		labels, labelErr := intake.IntakeLabelTransactionQuery(t.Context(), request())
+		selections, selectionErr := intake.IntakeChannelSelectionDecisionQuery(t.Context(), request())
+		if err := errors.Join(refusalErr, conflictErr, requestErr, itemErr, labelErr, selectionErr); err != nil {
 			t.Fatalf("%s：%v", name, err)
 		}
 		for face, scope := range map[string]domain.ShipmentReadScope{
 			"释放未受理册": refusals.Scope, "取消先后冲突": conflicts.Scope, "收寄后处置请求": requests.Scope, "待人工处理项": items.Scope,
+			"面单这一族": labels.Scope, "渠道择优决定": selections.Scope,
 		} {
 			accounts, restricted := scope.RestrictedAccounts()
 			seen := make([]string, 0, len(accounts))

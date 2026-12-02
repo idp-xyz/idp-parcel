@@ -249,7 +249,10 @@ export function labelTransactionEntryProblemNote(code: string): string {
     return '内容格式不对：请核对 basis 七格是否填齐、original 是否填了（录结果必填）、裁决依据是否填了、时间是否不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否是 IDP_PARCEL_LABEL_<本公司租户标识>__<名字> 的形状。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') {
-    return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果 / 登记渠道端点 / 裁决渠道并列），或填的包裹不在本公司已接受的委托里。';
+    return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果 / 登记渠道端点 / 裁决渠道并列）。';
+  }
+  if (code === 'SHIPMENT_REQUEST_NOT_VISIBLE') {
+    return '这一步动到的包裹里有你办不了的：填的包裹不在本公司已接受的委托里，或它的客户不在你的数据可见范围里；指名一笔交易时，这笔交易不存在或它覆盖的包裹里有你看不见的客户的。请核对标识，或请管理员在「操作者与授予」里核对你的数据可见范围。';
   }
   if (code === 'LABEL_CHANNEL_CALL_FAILED') {
     return '向渠道的这次调用没有进行到拿回答复。发往渠道时交易已经停在「已提交渠道」：不要再发，到渠道门户核对之后标成结果不确定或照回执录入结果。';

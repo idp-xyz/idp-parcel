@@ -102,7 +102,7 @@ func TestManualLabelEntriesLandWithTheTransactionAndKeepOnePerStep(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, err := rowsOf(views.ListLabelTransactions(ctx, resultEntry.Tenant, 10, firstPage(t, ports.LabelTransactionPages)))
+	records, err := rowsOf(views.ListLabelTransactions(ctx, wholeTenantScope(resultEntry.Tenant), 10, firstPage(t, ports.LabelTransactionPages)))
 	if err != nil || len(records) != 2 {
 		t.Fatalf("读面 = %d 笔 %v", len(records), err)
 	}
@@ -119,7 +119,7 @@ func TestManualLabelEntriesLandWithTheTransactionAndKeepOnePerStep(t *testing.T)
 			}
 		}
 	}
-	foreign, err := rowsOf(views.ListLabelTransactions(ctx, mustBuild(t, domain.NewTenantID, "tenant-b"), 10, firstPage(t, ports.LabelTransactionPages)))
+	foreign, err := rowsOf(views.ListLabelTransactions(ctx, wholeTenantScope(mustBuild(t, domain.NewTenantID, "tenant-b")), 10, firstPage(t, ports.LabelTransactionPages)))
 	if err != nil || len(foreign) != 0 {
 		t.Fatalf("别的租户读面 = %d 笔 %v", len(foreign), err)
 	}

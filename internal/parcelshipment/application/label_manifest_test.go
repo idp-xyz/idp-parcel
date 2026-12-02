@@ -77,7 +77,7 @@ func (double *labelManifestRepositoryDouble) ListOccupied(_ context.Context, _ d
 	return occupied, nil
 }
 
-func (double *labelManifestRepositoryDouble) List(context.Context, domain.TenantID, int) ([]domain.LabelManifest, error) {
+func (double *labelManifestRepositoryDouble) List(context.Context, domain.ShipmentReadScope, int) ([]ports.LabelManifestListing, error) {
 	return nil, nil
 }
 

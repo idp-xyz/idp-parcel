@@ -21,7 +21,8 @@ import (
 // 记录渠道结果（照渠道回执录入）、后续动作。适配器不判断任何业务结果，只认证、译命令、映射答复。
 //
 // 两种授予：经办（建立、提交、不确定、后续动作）与录入渠道结果分开——经办的人不因此取得替渠道作答的资格。
-// 载荷只有内容、没有身份：租户与录入人取认证结果；覆盖包裹按信封的租户核它当前已接受的委托，查不到与越权探针同答。
+// 载荷只有内容、没有身份：租户与录入人取认证结果；覆盖包裹按信封的租户核它当前已接受的委托。各步按件看操作者的客户可见
+// 范围（ADR-0385）：这一步动到的件有一件看不见，与查不到同答不可见。
 // 交易标识由调用方给：它是这一笔的重放身份，同标识再建一次读回既有那一笔（编排的重放规则）。
 
 const (
@@ -168,7 +169,7 @@ func (intake *OperatorDecisionIntake) IntakeLabelEstablishment(ctx context.Conte
 	if err != nil {
 		return none, err
 	}
-	establishment, err := intake.labelEstablishmentOf(ctx, operator.Tenant, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
+	establishment, err := intake.labelEstablishmentOf(ctx, operator, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
 	if err != nil {
 		return none, err
 	}
@@ -190,17 +191,18 @@ func (intake *OperatorDecisionIntake) IntakeLabelSelectedEstablishment(ctx conte
 	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
 		return none, err
 	}
-	return intake.selectedEstablishmentOf(ctx, operator.Tenant, payload, now)
+	return intake.selectedEstablishmentOf(ctx, operator, payload, now)
 }
 
 // selectedEstablishmentOf 把择优建立的那几格译成命令。择优建立口与并列裁决口共用：后者在命令上再挂一份裁决。
 func (intake *OperatorDecisionIntake) selectedEstablishmentOf(
 	ctx context.Context,
-	tenant domain.TenantID,
+	operator OperatorIdentity,
 	payload labelSelectedEstablishmentPayload,
 	now time.Time,
 ) (application.EstablishSelectedLabelTransactionCommand, error) {
 	none := application.EstablishSelectedLabelTransactionCommand{}
+	tenant := operator.Tenant
 	scope, err := domain.NewCommercialScopeReference(payload.Scope)
 	if err != nil {
 		return none, fmt.Errorf("%w: scope: %v", ErrMalformedRequest, err)
@@ -209,12 +211,12 @@ func (intake *OperatorDecisionIntake) selectedEstablishmentOf(
 	if err != nil {
 		return none, fmt.Errorf("%w: mapping: %v", ErrMalformedRequest, err)
 	}
-	establishment, err := intake.labelEstablishmentOf(ctx, tenant, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
+	establishment, err := intake.labelEstablishmentOf(ctx, operator, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
 	if err != nil {
 		return none, err
 	}
 	// 接受时解析回指按第一件覆盖包裹所属的委托取：择优查询只认一件，覆盖多件时它们同属一份委托是调用方的事。
-	_, identity, err := intake.locateParcel(ctx, tenant, payload.Parcels[0])
+	_, identity, err := intake.locateVisibleParcel(ctx, operator, payload.Parcels[0])
 	if err != nil {
 		return none, err
 	}
@@ -267,6 +269,10 @@ func (intake *OperatorDecisionIntake) IntakeLabelChannelResult(ctx context.Conte
 	transaction, err := domain.NewLabelTransactionID(payload.Transaction)
 	if err != nil {
 		return none, fmt.Errorf("%w: transaction: %v", ErrMalformedRequest, err)
+	}
+	// 渠道结果定的是整笔交易，逐件结果只是它的明细：整笔覆盖的件都要看得见。
+	if err := intake.requireVisibleLabelTransaction(ctx, operator, transaction); err != nil {
+		return none, err
 	}
 	original, err := optionalReferenceText("original", payload.Original)
 	if err != nil {
@@ -345,6 +351,10 @@ func (intake *OperatorDecisionIntake) IntakeLabelFollowUpAction(ctx context.Cont
 	if err != nil {
 		return none, err
 	}
+	// 点了件的后续动作只动点到的那几件；没点即整笔范围。
+	if err := intake.requireVisibleLabelTransaction(ctx, operator, transaction, parcels...); err != nil {
+		return none, err
+	}
 	return application.AppendLabelFollowUpActionCommand{
 		Tenant:        operator.Tenant,
 		TransactionID: transaction,
@@ -385,6 +395,10 @@ func (intake *OperatorDecisionIntake) IntakeLabelDocumentAttachment(ctx context.
 	}
 	parcels, err := declaredParcelsOf(payload.Parcels)
 	if err != nil {
+		return none, err
+	}
+	// 上传的件盖着它点名的那几件；没点即盖着整笔。
+	if err := intake.requireVisibleLabelTransaction(ctx, operator, transaction, parcels...); err != nil {
 		return none, err
 	}
 	observedAt, err := parsePastInstant("observedAt", payload.ObservedAt, now)
@@ -471,7 +485,7 @@ func parseLabelDocumentGranularity(raw string) (domain.LabelDocumentGranularity,
 	return domain.LabelDocumentGranularityInvalid, fmt.Errorf("%w: granularity %q is not PER_PARCEL or PER_BATCH", ErrMalformedRequest, raw)
 }
 
-// labelStepOf 是只指名交易的两步共用的认证与解码。
+// labelStepOf 是只指名交易的几步共用的认证与解码。这几步动的都是整笔交易，覆盖的每一件都要看得见。
 func (intake *OperatorDecisionIntake) labelStepOf(ctx context.Context, request *http.Request, decision OperatorDecision) (domain.TenantID, domain.LabelTransactionID, error) {
 	operator, err := intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), decision)
 	if err != nil {
@@ -485,14 +499,17 @@ func (intake *OperatorDecisionIntake) labelStepOf(ctx context.Context, request *
 	if err != nil {
 		return domain.TenantID{}, domain.LabelTransactionID{}, fmt.Errorf("%w: transaction: %v", ErrMalformedRequest, err)
 	}
+	if err := intake.requireVisibleLabelTransaction(ctx, operator, transaction); err != nil {
+		return domain.TenantID{}, domain.LabelTransactionID{}, err
+	}
 	return operator.Tenant, transaction, nil
 }
 
-// labelEstablishmentOf 收两形建立共有的几格：交易标识、覆盖包裹（逐件按租户核它当前已接受的委托）、原交易关系。
-// 关系两格成对：给了一格没给另一格是坏报文。
+// labelEstablishmentOf 收两形建立共有的几格：交易标识、覆盖包裹（逐件按租户核它当前已接受的委托，且落在操作者看得见的
+// 客户账户上）、原交易关系。关系两格成对：给了一格没给另一格是坏报文。指名的原交易同样要整笔看得见——换单接的是它覆盖的件。
 func (intake *OperatorDecisionIntake) labelEstablishmentOf(
 	ctx context.Context,
-	tenant domain.TenantID,
+	operator OperatorIdentity,
 	rawTransaction string,
 	rawParcels []string,
 	rawPrior, rawLink string,
@@ -505,7 +522,7 @@ func (intake *OperatorDecisionIntake) labelEstablishmentOf(
 	if len(rawParcels) == 0 {
 		return none, fmt.Errorf("%w: parcels: at least one covered parcel is required", ErrMalformedRequest)
 	}
-	command := application.EstablishLabelTransactionCommand{Tenant: tenant, TransactionID: transaction}
+	command := application.EstablishLabelTransactionCommand{Tenant: operator.Tenant, TransactionID: transaction}
 	hasPrior, hasLink := strings.TrimSpace(rawPrior) != "", strings.TrimSpace(rawLink) != ""
 	if hasPrior != hasLink {
 		return none, fmt.Errorf("%w: priorTransaction and priorLink come together", ErrMalformedRequest)
@@ -517,9 +534,12 @@ func (intake *OperatorDecisionIntake) labelEstablishmentOf(
 		if command.PriorLinkKind, err = parseLabelLinkKind(rawLink); err != nil {
 			return none, err
 		}
+		if err := intake.requireVisibleLabelTransaction(ctx, operator, command.PriorTransactionID); err != nil {
+			return none, err
+		}
 	}
 	for index, raw := range rawParcels {
-		parcel, _, err := intake.locateParcel(ctx, tenant, raw)
+		parcel, _, err := intake.locateVisibleParcel(ctx, operator, raw)
 		if err != nil {
 			if errors.Is(err, ErrMalformedRequest) {
 				return none, fmt.Errorf("%w: parcels[%d]: %v", ErrMalformedRequest, index, err)
@@ -693,7 +713,7 @@ const codeLabelDocumentNotFound = "LABEL_DOCUMENT_NOT_FOUND"
 // NewReadLabelDocumentEndpoint 交回面单文件下载口（GET /label-documents?digest=…）。租户只取自查阅信封；摘要是本体的
 // 唯一定位——它是读面上那条载荷记录交出来的那一格，调用方拿它来取，不另发一个文件号。答复是原样字节加媒体类型，
 // `Content-Disposition: inline` 让浏览器能直接打印 PDF；不在册答 404。
-func NewReadLabelDocumentEndpoint(intake LabelTransactionQueryIntake, reader LabelDocumentReader) http.Handler {
+func NewReadLabelDocumentEndpoint(intake LabelTransactionQueryIntake, reader LabelDocumentReader, visibility ports.LabelDocumentVisibility) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
 			response.Header().Set("Allow", http.MethodGet)
@@ -710,7 +730,17 @@ func NewReadLabelDocumentEndpoint(intake LabelTransactionQueryIntake, reader Lab
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
-		body, found, err := reader.FindLabelDocument(request.Context(), query.Tenant, digest)
+		// 文件盖着的件有一件看不见，与本体不在同答：摘要是内容寻址，不能凭它试出别的客户的面单在不在。
+		visible, err := visibility.LabelDocumentVisible(request.Context(), query.Scope, digest)
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		if !visible {
+			writeProblem(response, http.StatusNotFound, codeLabelDocumentNotFound)
+			return
+		}
+		body, found, err := reader.FindLabelDocument(request.Context(), query.Scope.TenantID(), digest)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

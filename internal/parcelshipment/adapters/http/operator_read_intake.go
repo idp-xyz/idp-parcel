@@ -21,8 +21,9 @@ type OperatorOperationsReadAuthenticator interface {
 }
 
 // OperatorOperationsReadIntake 是操作者渠道的查阅 Intake（ADR-0100 决定四）。委托查阅及其子集视图、释放未受理册、取消先后
-// 冲突册、收寄后处置请求与待人工处理项按客户账户收窄：客户范围取自操作者信封上的数据可见范围（ADR-0385），不把账户名单塞进
-// 客户侧的 AuthorizedQueryScope。面单交易与渠道择优的作用域仍只有租户一维——ADR-0385「越权风险点」第一条的缺口，还没接上。
+// 冲突册、收寄后处置请求、待人工处理项，以及面单交易、渠道交接清单、面单文件与渠道择优决定，都按客户账户收窄：客户范围取自
+// 操作者信封上的数据可见范围（ADR-0385），不把账户名单塞进客户侧的 AuthorizedQueryScope。渠道端点与择优取数登记是租户这
+// 一层的配置，同一份作用域里只取租户。
 type OperatorOperationsReadIntake struct {
 	authenticator OperatorOperationsReadAuthenticator
 }
@@ -47,22 +48,22 @@ func NewOperatorOperationsReadIntake(authenticator OperatorOperationsReadAuthent
 // operatorOperationsReadLimit 是这一渠道的页大小：产品策略，不采信请求，也不随租户变。
 const operatorOperationsReadLimit = 200
 
-// IntakeLabelTransactionQuery 不读请求体。租户只取自信封。
+// IntakeLabelTransactionQuery 不读请求体。租户与客户可见范围只取自信封。
 func (intake *OperatorOperationsReadIntake) IntakeLabelTransactionQuery(ctx context.Context, request *http.Request) (LabelTransactionQuery, error) {
-	tenant, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
+	scope, err := intake.operatorTenantScope(ctx, request)
 	if err != nil {
 		return LabelTransactionQuery{}, err
 	}
-	return LabelTransactionQuery{Tenant: tenant, Limit: operatorOperationsReadLimit}, nil
+	return LabelTransactionQuery{Scope: scope, Limit: operatorOperationsReadLimit}, nil
 }
 
 // IntakeChannelSelectionDecisionQuery 同上；列表与单条两条分支的定位参数由端点自己读。
 func (intake *OperatorOperationsReadIntake) IntakeChannelSelectionDecisionQuery(ctx context.Context, request *http.Request) (ChannelSelectionDecisionQuery, error) {
-	tenant, err := intake.authenticator.AuthenticateOperationsRead(ctx, httpapi.BearerToken(request))
+	scope, err := intake.operatorTenantScope(ctx, request)
 	if err != nil {
 		return ChannelSelectionDecisionQuery{}, err
 	}
-	return ChannelSelectionDecisionQuery{Tenant: tenant, Limit: operatorOperationsReadLimit}, nil
+	return ChannelSelectionDecisionQuery{Scope: scope, Limit: operatorOperationsReadLimit}, nil
 }
 
 // IntakeControlReleaseRefusalQuery：租户与客户可见范围只取自信封，页大小是这一渠道的产品策略。

@@ -217,7 +217,7 @@ func TestTiedChannelSelectionDecisionsPageAndKeepTheSubjectInTheCursor(t *testin
 	tenant := mustBuild(t, domain.NewTenantID, "SYN-TENANT-01")
 	every := url.Values{"view": {"tied"}}
 	list := func(query cataloguepage.Query) (cataloguepage.Result[domain.ChannelSelectionDecision], error) {
-		return registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.EveryTiedChannelSelection(), 2, query)
+		return registry.ListTiedChannelSelectionDecisions(ctx, wholeTenantScope(tenant), ports.EveryTiedChannelSelection(), 2, query)
 	}
 	id := func(decision domain.ChannelSelectionDecision) string { return decision.ID().String() }
 
@@ -234,7 +234,7 @@ func TestTiedChannelSelectionDecisionsPageAndKeepTheSubjectInTheCursor(t *testin
 	if _, err := ports.TiedChannelSelectionPages.Decode(narrowed); err == nil {
 		t.Fatal("不收窄时的游标换上收窄的选择器应解不开")
 	}
-	empty, err := registry.ListTiedChannelSelectionDecisions(ctx, mustBuild(t, domain.NewTenantID, "SYN-TENANT-09"),
+	empty, err := registry.ListTiedChannelSelectionDecisions(ctx, wholeTenantScope(mustBuild(t, domain.NewTenantID, "SYN-TENANT-09")),
 		ports.EveryTiedChannelSelection(), 2, pageQuery(t, ports.TiedChannelSelectionPages, every))
 	if err != nil || len(empty.Rows) != 0 || empty.Total != 0 {
 		t.Fatalf("空册：得 %+v（%v）", empty, err)

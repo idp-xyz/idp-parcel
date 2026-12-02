@@ -162,8 +162,8 @@ func TestManualLabelEstablishmentTranslatesTheBasisAndLocatesEveryParcel(t *test
 	}
 
 	missing := shipmenthttp.NewEstablishLabelTransactionEndpoint(decisionIntakeWithParcels(t, decisionAuthenticator{}, decisionTargets{}, parcelTargets{missing: true}), recorder)
-	if status, code := labelPost(t, missing, "token", `{"transaction":"SYN-LT-1","parcels":["SYN-PARCEL-9"],`+labelEstablishmentBasis+`}`); status != http.StatusForbidden || code != "OPERATOR_NOT_GRANTED" {
-		t.Fatalf("包裹查不到 = %d %s，want 403 OPERATOR_NOT_GRANTED", status, code)
+	if status, code := labelPost(t, missing, "token", `{"transaction":"SYN-LT-1","parcels":["SYN-PARCEL-9"],`+labelEstablishmentBasis+`}`); status != http.StatusNotFound || code != "SHIPMENT_REQUEST_NOT_VISIBLE" {
+		t.Fatalf("包裹查不到 = %d %s，want 404 SHIPMENT_REQUEST_NOT_VISIBLE", status, code)
 	}
 	if status, code := labelPost(t, endpoint, "", body); status != http.StatusUnauthorized || code != "OPERATOR_CREDENTIAL_REJECTED" {
 		t.Fatalf("无令牌 = %d %s", status, code)

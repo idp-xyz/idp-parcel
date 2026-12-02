@@ -191,8 +191,9 @@ func (repository *LabelManifests) ListOccupied(ctx context.Context, tenant domai
 	return occupied, rows.Err()
 }
 
-// List 按建立时刻从新到旧交回本租户的清单，至多 limit 张。
-func (repository *LabelManifests) List(ctx context.Context, tenant domain.TenantID, limit int) ([]domain.LabelManifest, error) {
+// List 按建立时刻从新到旧交回读作用域里的清单，至多 limit 张。作用域按客户账户收窄时按件切（ADR-0385）：清单上有看得见的
+// 件才列出来，Visible 只带看得见的那些行，还有看不见的件时 Partial 为真。
+func (repository *LabelManifests) List(ctx context.Context, scope domain.ShipmentReadScope, limit int) ([]ports.LabelManifestListing, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("list label manifests: limit must be positive")
 	}
@@ -200,13 +201,26 @@ func (repository *LabelManifests) List(ctx context.Context, tenant domain.Tenant
 	if err != nil {
 		return nil, fmt.Errorf("list label manifests: %w", err)
 	}
+	tenant := scope.TenantID()
+	accounts, restricted := visibleAccountValues(scope)
+	condition, args := "tenant_id = $1", []any{tenant.String(), limit}
+	if restricted {
+		condition += `
+		    AND EXISTS (
+		        SELECT 1
+		          FROM parcel_shipment.label_manifest_entry entry
+		         WHERE entry.tenant_id = $1
+		           AND entry.manifest_id = label_manifest.manifest_id
+		           AND ` + parcelExpressionOfVisibleCustomer("$1", "entry.parcel", "$3") + `)`
+		args = append(args, accounts)
+	}
 	rows, err := querier.Query(ctx,
 		`SELECT `+labelManifestColumns+`
 		   FROM parcel_shipment.label_manifest
-		  WHERE tenant_id = $1
+		  WHERE `+condition+`
 		  ORDER BY established_at DESC, manifest_id
 		  LIMIT $2`,
-		tenant.String(), limit)
+		args...)
 	if err != nil {
 		return nil, fmt.Errorf("list label manifests: %w", err)
 	}
@@ -223,15 +237,36 @@ func (repository *LabelManifests) List(ctx context.Context, tenant domain.Tenant
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list label manifests: %w", err)
 	}
-	manifests := make([]domain.LabelManifest, 0, len(snapshots))
+	listings := make([]ports.LabelManifestListing, 0, len(snapshots))
+	var parcels []string
 	for _, snapshot := range snapshots {
 		manifest, err := repository.withEntries(ctx, querier, snapshot)
 		if err != nil {
 			return nil, fmt.Errorf("list label manifests: %w", err)
 		}
-		manifests = append(manifests, manifest)
+		listings = append(listings, ports.LabelManifestListing{Manifest: manifest, Visible: manifest.Entries()})
+		for _, entry := range manifest.Entries() {
+			parcels = append(parcels, entry.Parcel().String())
+		}
 	}
-	return manifests, nil
+	if !restricted {
+		return listings, nil
+	}
+	visible, err := visibleParcelsAmong(ctx, querier, tenant, parcels, accounts)
+	if err != nil {
+		return nil, fmt.Errorf("list label manifests: %w", err)
+	}
+	for index := range listings {
+		entries := listings[index].Manifest.Entries()
+		seen := make([]domain.LabelManifestEntry, 0, len(entries))
+		for _, entry := range entries {
+			if visible[entry.Parcel().String()] {
+				seen = append(seen, entry)
+			}
+		}
+		listings[index].Visible, listings[index].Partial = seen, len(seen) < len(entries)
+	}
+	return listings, nil
 }
 
 // withEntries 读回清单的各行并还原聚合。

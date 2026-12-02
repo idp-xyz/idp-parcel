@@ -2218,18 +2218,16 @@ type LabelTransactionDocumentRow struct {
 
 // LabelTransactionViews 是面单交易查阅的读口。
 //
-// 签名收（租户, limit）而不是完整授权作用域：客户账户不是交易的维度——覆盖包裹可以跨委托，
-// 按客户过滤会把一笔跨客户的交易归给其中一个客户（ADR-0084 决定七）。租户维照 ADR-0003
-// 的隔离边界照常在。
-//
-// 命令面不在这里：本上下文的面单交易写入等渠道墙，本切片根本不开写行。
+// 签名收读作用域：客户账户不是交易的维度——覆盖包裹可以跨委托，把一笔跨客户的交易归给其中一个客户是错的（ADR-0084
+// 决定七）——所以作用域按客户账户收窄时按件切：有看得见的件的交易才列出来，每笔只带看得见的件（ADR-0385）。租户维照
+// ADR-0003 的隔离边界照常在。
 //
 // 翻页、排序与筛选照 ADR-0144（票 catalogue-read-pagination-rollout/02）：查询对象由端点按 LabelTransactionPages 解出，
 // 读口答「本页交易 + 下一游标 + 总数」。
 type LabelTransactionViews interface {
 	ListLabelTransactions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[LabelTransactionRecord], error)

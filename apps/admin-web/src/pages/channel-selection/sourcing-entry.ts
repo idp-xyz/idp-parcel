@@ -98,7 +98,10 @@ export function channelSelectionEntryProblemNote(code: string): string {
     return '内容格式不对：登记取数请核对约束与许用的渠道是否对得上、每个候选的五格是否填齐、候选有没有重复；裁决并列请核对包裹号、点名的渠道与依据是否填了。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') {
-    return '你没有这一口需要的授予（登记渠道择优取数 / 裁决渠道并列），或填的包裹不在本公司已接受的委托里。';
+    return '你没有这一口需要的授予（登记渠道择优取数 / 裁决渠道并列）。';
+  }
+  if (code === 'SHIPMENT_REQUEST_NOT_VISIBLE') {
+    return '填的包裹你办不了：它不在本公司已接受的委托里，或它的客户不在你的数据可见范围里。请核对包裹号，或请管理员在「操作者与授予」里核对你的数据可见范围。';
   }
   if (code === 'CHANNEL_SELECTION_STOPPED') {
     return '择优停下了：这个商业范围还没登渠道择优取数，或包裹没申报重量、收件邮编，或成本卡要的分区目录此刻读不回。补齐之后再裁。';

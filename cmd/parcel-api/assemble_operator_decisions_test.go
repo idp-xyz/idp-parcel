@@ -30,6 +30,19 @@ func (unwiredDecisionTargets) FindCurrentAcceptedByParcel(context.Context, psdom
 	return psdomain.CurrentAcceptedParcelTarget{}, false, errors.New("unwired: current accepted parcel target lookup")
 }
 
+// 面单经办按件寻址的三口同样是占位：这些用例里的操作者看得见全部客户，Intake 不问它们。
+func (unwiredDecisionTargets) FindLabelTransactionParcelOwners(context.Context, psdomain.TenantID, psdomain.LabelTransactionID) ([]psports.LabelParcelOwner, error) {
+	return nil, errors.New("unwired: label transaction parcel owners")
+}
+
+func (unwiredDecisionTargets) FindLabelManifestParcelOwners(context.Context, psdomain.TenantID, psdomain.LabelManifestID) ([]psports.LabelParcelOwner, error) {
+	return nil, errors.New("unwired: label manifest parcel owners")
+}
+
+func (unwiredDecisionTargets) FindParcelOwners(context.Context, psdomain.TenantID, []psdomain.DeclaredParcelID) ([]psports.LabelParcelOwner, error) {
+	return nil, errors.New("unwired: parcel owners")
+}
+
 // decisionRegister 是操作者册的替身：主体绑在 SYN-TENANT-01 上，持有 kinds 里每一种运营决定的授予，并看得见全部客户账户
 // （数据可见范围不是端点门，带上不改哪个口放不放行；不带的话委托侧按委托寻址的决定一份也办不了）。
 type decisionRegister struct{ kinds []accessidentity.DecisionKind }

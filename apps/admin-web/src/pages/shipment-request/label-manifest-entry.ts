@@ -70,6 +70,9 @@ export function labelManifestProblemNote(code: string): string {
   if (code === 'OPERATOR_NOT_GRANTED') {
     return '你没有这一口需要的授予：建立与发往渠道要「经办面单交易」，录入结果要「录入面单渠道结果」。';
   }
+  if (code === 'SHIPMENT_REQUEST_NOT_VISIBLE') {
+    return '这张清单你办不了：清单不存在，或清单上有包裹的客户不在你的数据可见范围里（建立时是点到的面单里有这样的包裹）。一张清单要整张都看得见才能办，请让看得见这些客户的同事来办，或请管理员核对你的数据可见范围。';
+  }
   if (code === 'LABEL_CHANNEL_CALL_FAILED') {
     return '向渠道的这次调用没有进行到拿回答复。不要再发，到渠道门户核对之后照回执录入结果。';
   }

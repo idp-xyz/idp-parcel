@@ -365,7 +365,7 @@ func TestALabelTransactionIsInvisibleToAnotherTenant(t *testing.T) {
 		t.Fatal("另一个租户读到了不属于它的面单交易")
 	}
 
-	records, err := rowsOf(views.ListLabelTransactions(ctx, mustBuild(t, domain.NewTenantID, "tenant-b"), 10, firstPage(t, ports.LabelTransactionPages)))
+	records, err := rowsOf(views.ListLabelTransactions(ctx, wholeTenantScope(mustBuild(t, domain.NewTenantID, "tenant-b")), 10, firstPage(t, ports.LabelTransactionPages)))
 	if err != nil {
 		t.Fatalf("按另一租户列册：%v", err)
 	}
@@ -406,7 +406,7 @@ func TestTheLabelTransactionViewExpandsOneRowPerCoveredParcel(t *testing.T) {
 	}
 	mustInsertLabelTransaction(t, transactor, ctx, repository, pending)
 
-	records, err := rowsOf(views.ListLabelTransactions(ctx, mustBuild(t, domain.NewTenantID, "tenant-a"), 10, firstPage(t, ports.LabelTransactionPages)))
+	records, err := rowsOf(views.ListLabelTransactions(ctx, wholeTenantScope(mustBuild(t, domain.NewTenantID, "tenant-a")), 10, firstPage(t, ports.LabelTransactionPages)))
 	if err != nil {
 		t.Fatalf("列册：%v", err)
 	}
@@ -511,7 +511,7 @@ func TestTheLabelTransactionViewDerivesContinuedAttemptFromTheRegisterAndTheCurr
 	}
 	mustInsertRegister(t, transactor, ctx, registers, foreign)
 
-	records, err := rowsOf(views.ListLabelTransactions(ctx, mustBuild(t, domain.NewTenantID, "tenant-a"), 10, firstPage(t, ports.LabelTransactionPages)))
+	records, err := rowsOf(views.ListLabelTransactions(ctx, wholeTenantScope(mustBuild(t, domain.NewTenantID, "tenant-a")), 10, firstPage(t, ports.LabelTransactionPages)))
 	if err != nil {
 		t.Fatalf("列册：%v", err)
 	}
@@ -545,7 +545,7 @@ func TestTheLabelTransactionViewDerivesContinuedAttemptFromTheRegisterAndTheCurr
 func TestTheLabelTransactionViewRejectsANonPositiveLimit(t *testing.T) {
 	_, views, _ := newLabelTransactions(t)
 
-	if _, err := views.ListLabelTransactions(t.Context(), mustBuild(t, domain.NewTenantID, "tenant-a"), 0, firstPage(t, ports.LabelTransactionPages)); err == nil {
+	if _, err := views.ListLabelTransactions(t.Context(), wholeTenantScope(mustBuild(t, domain.NewTenantID, "tenant-a")), 0, firstPage(t, ports.LabelTransactionPages)); err == nil {
 		t.Fatal("limit 为 0 时读面静默答了一页")
 	}
 }

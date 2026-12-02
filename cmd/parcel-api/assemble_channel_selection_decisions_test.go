@@ -221,6 +221,7 @@ func channelSelectionDecision(
 }
 
 // tenantOperationsReaderRegister 同 operationsReaderRegister，只是把操作者绑在给定租户上：本文件的夹具落在自己的租户下。
+// 它看得见全部客户账户：择优决定按客户可见范围收窄（ADR-0385），不带可见范围的人一条也读不到。
 type tenantOperationsReaderRegister struct{ tenant string }
 
 func (register tenantOperationsReaderRegister) FindOperator(_ context.Context, subject accessidentity.OperatorSubject) (accessidentity.OperatorStanding, bool, error) {
@@ -240,6 +241,18 @@ func (register tenantOperationsReaderRegister) FindOperator(_ context.Context, s
 	if err != nil {
 		return accessidentity.OperatorStanding{}, false, err
 	}
-	standing, err := accessidentity.NewOperatorStanding(binding, []accessidentity.RecordedGrant{recorded})
+	visibility, err := accessidentity.NewDataVisibility(accessidentity.DataVisibilityCustomerAccount, accessidentity.DataVisibilityAll)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	visible, err := accessidentity.NewDataVisibilityGrant(register.tenant, "SYN-GRANT-READ-CUSTOMERS", subject, visibility, interval, "SYN-BASIS-GRANT")
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	seeing, err := accessidentity.NewRecordedGrant(visible, nil)
+	if err != nil {
+		return accessidentity.OperatorStanding{}, false, err
+	}
+	standing, err := accessidentity.NewOperatorStanding(binding, []accessidentity.RecordedGrant{recorded, seeing})
 	return standing, err == nil, err
 }

@@ -351,6 +351,19 @@ func envelopeCountForDecision(t *testing.T, db *bentopg.DB, decision domain.Cont
 	return count
 }
 
+// 面单经办按件寻址的三口在这只替身上不答：用它的用例里操作者看得见全部客户，Intake 不问；真问到就是用例没配对。
+func (operatorChannelParcels) FindLabelTransactionParcelOwners(context.Context, domain.TenantID, domain.LabelTransactionID) ([]shipmentports.LabelParcelOwner, error) {
+	return nil, errors.New("operatorChannelParcels: label transaction parcel owners are not answered")
+}
+
+func (operatorChannelParcels) FindLabelManifestParcelOwners(context.Context, domain.TenantID, domain.LabelManifestID) ([]shipmentports.LabelParcelOwner, error) {
+	return nil, errors.New("operatorChannelParcels: label manifest parcel owners are not answered")
+}
+
+func (operatorChannelParcels) FindParcelOwners(context.Context, domain.TenantID, []domain.DeclaredParcelID) ([]shipmentports.LabelParcelOwner, error) {
+	return nil, errors.New("operatorChannelParcels: parcel owners are not answered")
+}
+
 // operatorChannelParcels 是按包裹反查当前已接受委托的替身：任何包裹都落在 SYN-CUSTOMER-OC15 名下的那份委托上，租户随信封。
 // 委托查阅与包裹投影的真库往返另有 parcel-shipment 的 postgres 用例；这里证的是渠道到编排这一段。
 type operatorChannelParcels struct{}

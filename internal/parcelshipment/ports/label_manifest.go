@@ -30,7 +30,7 @@ type LabelManifestRepository interface {
 	Insert(ctx context.Context, manifest domain.LabelManifest) (bool, error)
 	Save(ctx context.Context, manifest domain.LabelManifest, from domain.LabelManifestState) (bool, error)
 	ListOccupied(ctx context.Context, tenant domain.TenantID, entries []domain.LabelManifestEntry) ([]LabelManifestOccupation, error)
-	List(ctx context.Context, tenant domain.TenantID, limit int) ([]domain.LabelManifest, error)
+	List(ctx context.Context, scope domain.ShipmentReadScope, limit int) ([]LabelManifestListing, error)
 }
 
 // LabelManifestRequest 是把一张清单交给渠道的出向请求。Configuration 与 Settings 取自清单那个渠道账号的渠道端点；

@@ -65,7 +65,7 @@ type ChannelSelectionDecisionRead interface {
 	// 没有冲突如实答空页，不是错误。
 	ListTiedChannelSelectionDecisions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		filter TiedChannelSelectionFilter,
 		limit int,
 		query cataloguepage.Query,
@@ -74,7 +74,7 @@ type ChannelSelectionDecisionRead interface {
 	// 该租户下没有这条记录——不区分「不存在」与「属别的租户」（ADR-0029 探针纪律）。
 	FindChannelSelectionDecision(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		id domain.ChannelSelectionDecisionID,
 	) (domain.ChannelSelectionDecision, bool, error)
 	// ListChannelTieRulings 取这几条决定上已有的并列裁决。没裁过的决定不在交回里；交回的次序不作约定，调用方按决定标识

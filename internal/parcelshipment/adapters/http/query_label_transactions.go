@@ -15,22 +15,15 @@ import (
 // 本端点只有读。面单交易的写入方是渠道适配器，渠道墙未降前不存在；查阅面收命令等于让读口
 // 长出第二种「处置」语义。关闭/重开决定同理——那是授权业务角色形成的追加式决定，另册另票。
 
-// LabelTransactionQuery 是一次已授权的面单交易查阅：作用域只有租户，页大小由接入面按渠道
-// 契约裁决，两样都不采信调用方自报。
+// LabelTransactionQuery 是一次已授权的面单这一族的查阅：读作用域与页大小，两样都由接入面按渠道契约裁决，不采信调用方
+// 自报。面单交易、渠道交接清单与面单文件三个读口按作用域里的客户可见范围按件切（ADR-0385）；渠道端点与择优取数登记是
+// 租户这一层的配置，只取作用域的租户。
 //
-// **它刻意不收 AuthorizedQueryScope。** 那个类型的构造器拒绝空账户集，理由写在它自己的
-// 注释里——不让各读口各自决定空集合是「全都可见」还是「全都不可见」。而面单交易压根没有
-// 账户维可分：覆盖包裹可以跨委托，一笔交易合法地属于多个客户账户（决定七）。把一个必带
-// 账户维的作用域交给一个不按账户过滤的读面，等于在类型上声称它会过滤而它不会；今天命令面
-// 与查阅面都还挂着未配置 Intake，没有真作用域到得了这里，于是这个谎今天不出声——真 Intake
-// 接上那天它才出声，而那时没有任何东西会变红。所以区别做进类型，不留给注释守。
-//
-// 这里没有授权凭据引用（AuthorizedQueryScope 带的那个 QueryScopeReference）：读口消费的只有
-// （租户, limit），带一个没人读的字段是造第二个来源。运营查阅若日后要留授权痕迹，那是给本
-// 上下文引入「运营查阅作用域」值对象的另一笔工作，要过 CONTEXT，不在本票。
+// 面单交易没有账户维可分：覆盖包裹可以跨委托，一笔交易合法地属于多个客户账户（ADR-0084 决定七）。所以收窄落在件上，不落在
+// 交易上——一笔交易里有看得见的件才列出来，列出来的只有看得见的那些件。
 type LabelTransactionQuery struct {
-	Tenant domain.TenantID
-	Limit  int
+	Scope domain.ShipmentReadScope
+	Limit int
 }
 
 // LabelTransactionQueryIntake 把一次已认证的运营查阅请求翻译成查询。
@@ -45,7 +38,7 @@ type LabelTransactionQueryIntake interface {
 type LabelTransactionsReader interface {
 	ListLabelTransactions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.LabelTransactionRecord], error)
@@ -98,7 +91,7 @@ func NewQueryLabelTransactionsEndpoint(
 			query.Limit = pageQuery.PageSize
 		}
 
-		page, err := reader.ListLabelTransactions(request.Context(), query.Tenant, query.Limit, pageQuery)
+		page, err := reader.ListLabelTransactions(request.Context(), query.Scope, query.Limit, pageQuery)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

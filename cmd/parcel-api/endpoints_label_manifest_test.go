@@ -5,6 +5,7 @@ import (
 
 	shipmentapp "go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 	shipmentdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
+	shipmentports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 )
 
 func init() {
@@ -33,6 +34,6 @@ func (unwiredLabelManifestOperations) RecordResult(context.Context, shipmentapp.
 // unwiredLabelManifests 是清单查看口的读占位；读不回交回稳定错误而不是空册。
 type unwiredLabelManifests struct{}
 
-func (unwiredLabelManifests) List(context.Context, shipmentdomain.TenantID, int) ([]shipmentdomain.LabelManifest, error) {
+func (unwiredLabelManifests) List(context.Context, shipmentdomain.ShipmentReadScope, int) ([]shipmentports.LabelManifestListing, error) {
 	return nil, errOrchestrationNotWired
 }

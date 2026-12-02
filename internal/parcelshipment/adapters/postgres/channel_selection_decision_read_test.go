@@ -66,7 +66,7 @@ type decisionReadRegistry interface {
 func TestTiedDecisionsAreListedNewestFirstWithinTheTenant(t *testing.T) {
 	registry, tenant, _ := tiedDecisionsFixture(t)
 
-	listed, err := rowsOf(registry.ListTiedChannelSelectionDecisions(t.Context(), tenant, ports.EveryTiedChannelSelection(), 10, firstPage(t, ports.TiedChannelSelectionPages)))
+	listed, err := rowsOf(registry.ListTiedChannelSelectionDecisions(t.Context(), wholeTenantScope(tenant), ports.EveryTiedChannelSelection(), 10, firstPage(t, ports.TiedChannelSelectionPages)))
 	if err != nil {
 		t.Fatalf("列并列冲突：%v", err)
 	}
@@ -106,7 +106,7 @@ func TestTiedDecisionsAreListedNewestFirstWithinTheTenant(t *testing.T) {
 func TestTiedDecisionsCanBeNarrowedToASubjectAndPaged(t *testing.T) {
 	registry, tenant, subject := tiedDecisionsFixture(t)
 
-	narrowed, err := rowsOf(registry.ListTiedChannelSelectionDecisions(t.Context(), tenant, ports.TiedChannelSelectionsOf(subject), 10, firstPage(t, ports.TiedChannelSelectionPages)))
+	narrowed, err := rowsOf(registry.ListTiedChannelSelectionDecisions(t.Context(), wholeTenantScope(tenant), ports.TiedChannelSelectionsOf(subject), 10, firstPage(t, ports.TiedChannelSelectionPages)))
 	if err != nil {
 		t.Fatalf("按对象收窄：%v", err)
 	}
@@ -114,7 +114,7 @@ func TestTiedDecisionsCanBeNarrowedToASubjectAndPaged(t *testing.T) {
 		t.Fatalf("收窄后应只剩该对象的两条并按倒序，实得 %+v", ids(narrowed))
 	}
 
-	paged, err := rowsOf(registry.ListTiedChannelSelectionDecisions(t.Context(), tenant, ports.EveryTiedChannelSelection(), 1, firstPage(t, ports.TiedChannelSelectionPages)))
+	paged, err := rowsOf(registry.ListTiedChannelSelectionDecisions(t.Context(), wholeTenantScope(tenant), ports.EveryTiedChannelSelection(), 1, firstPage(t, ports.TiedChannelSelectionPages)))
 	if err != nil {
 		t.Fatalf("截页：%v", err)
 	}
@@ -128,7 +128,7 @@ func TestTiedDecisionsCanBeNarrowedToASubjectAndPaged(t *testing.T) {
 func TestTiedDecisionsAnswerEmptyForATenantThatNeverSelected(t *testing.T) {
 	registry, _, _ := tiedDecisionsFixture(t)
 
-	empty, err := rowsOf(registry.ListTiedChannelSelectionDecisions(t.Context(), mustBuild(t, domain.NewTenantID, "tenant-never"), ports.EveryTiedChannelSelection(), 10, firstPage(t, ports.TiedChannelSelectionPages)))
+	empty, err := rowsOf(registry.ListTiedChannelSelectionDecisions(t.Context(), wholeTenantScope(mustBuild(t, domain.NewTenantID, "tenant-never")), ports.EveryTiedChannelSelection(), 10, firstPage(t, ports.TiedChannelSelectionPages)))
 	if err != nil {
 		t.Fatalf("从未择优过的租户：%v", err)
 	}
@@ -136,7 +136,7 @@ func TestTiedDecisionsAnswerEmptyForATenantThatNeverSelected(t *testing.T) {
 		t.Fatalf("应得空切片（非 nil），实得 %#v", empty)
 	}
 
-	if _, err := registry.ListTiedChannelSelectionDecisions(t.Context(), mustBuild(t, domain.NewTenantID, "tenant-1"), ports.EveryTiedChannelSelection(), 0, firstPage(t, ports.TiedChannelSelectionPages)); err == nil {
+	if _, err := registry.ListTiedChannelSelectionDecisions(t.Context(), wholeTenantScope(mustBuild(t, domain.NewTenantID, "tenant-1")), ports.EveryTiedChannelSelection(), 0, firstPage(t, ports.TiedChannelSelectionPages)); err == nil {
 		t.Fatal("limit=0 应被拒")
 	}
 }
@@ -146,7 +146,7 @@ func TestTiedDecisionsAnswerEmptyForATenantThatNeverSelected(t *testing.T) {
 func TestADecisionIsFoundByIdentityOnlyWithinItsTenant(t *testing.T) {
 	registry, tenant, subject := tiedDecisionsFixture(t)
 
-	found, present, err := registry.FindChannelSelectionDecision(t.Context(), tenant, mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-earlier"))
+	found, present, err := registry.FindChannelSelectionDecision(t.Context(), wholeTenantScope(tenant), mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-earlier"))
 	if err != nil || !present {
 		t.Fatalf("按标识取：present=%v err=%v", present, err)
 	}
@@ -159,7 +159,7 @@ func TestADecisionIsFoundByIdentityOnlyWithinItsTenant(t *testing.T) {
 		t.Fatalf("逐候选结果应按形成时次序带回三条：%+v", results)
 	}
 
-	resolved, present, err := registry.FindChannelSelectionDecision(t.Context(), tenant, mustBuild(t, domain.NewChannelSelectionDecisionID, "resolved"))
+	resolved, present, err := registry.FindChannelSelectionDecision(t.Context(), wholeTenantScope(tenant), mustBuild(t, domain.NewChannelSelectionDecisionID, "resolved"))
 	if err != nil || !present || resolved.Conclusion() != domain.ChannelSelectionConcludedSelected {
 		t.Fatalf("选出唯一者的记录按标识也取得到：present=%v err=%v conclusion=%s", present, err, resolved.Conclusion())
 	}
@@ -167,11 +167,11 @@ func TestADecisionIsFoundByIdentityOnlyWithinItsTenant(t *testing.T) {
 		t.Fatalf("选中者应是 cand-a：%v/%v", selected, chosen)
 	}
 
-	_, present, err = registry.FindChannelSelectionDecision(t.Context(), mustBuild(t, domain.NewTenantID, "tenant-2"), mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-earlier"))
+	_, present, err = registry.FindChannelSelectionDecision(t.Context(), wholeTenantScope(mustBuild(t, domain.NewTenantID, "tenant-2")), mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-earlier"))
 	if err != nil || present {
 		t.Fatalf("别的租户拿同一个标识应取不到：present=%v err=%v", present, err)
 	}
-	_, present, err = registry.FindChannelSelectionDecision(t.Context(), tenant, mustBuild(t, domain.NewChannelSelectionDecisionID, "never-decided"))
+	_, present, err = registry.FindChannelSelectionDecision(t.Context(), wholeTenantScope(tenant), mustBuild(t, domain.NewChannelSelectionDecisionID, "never-decided"))
 	if err != nil || present {
 		t.Fatalf("不存在的标识应答没有：present=%v err=%v", present, err)
 	}
@@ -326,7 +326,7 @@ func TestAwaitingTiedDecisionsAreThoseNothingHasHappenedToSince(t *testing.T) {
 	})
 
 	tenant := mustBuild(t, domain.NewTenantID, "tenant-1")
-	awaitingPage, err := registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.EveryTiedChannelSelection().AwaitingOnly(), 50, firstPage(t, ports.TiedChannelSelectionPages))
+	awaitingPage, err := registry.ListTiedChannelSelectionDecisions(ctx, wholeTenantScope(tenant), ports.EveryTiedChannelSelection().AwaitingOnly(), 50, firstPage(t, ports.TiedChannelSelectionPages))
 	if err != nil {
 		t.Fatalf("列还等人裁的：%v", err)
 	}
@@ -337,16 +337,16 @@ func TestAwaitingTiedDecisionsAreThoseNothingHasHappenedToSince(t *testing.T) {
 	if got := ids(awaitingPage.Rows); !reflect.DeepEqual(got, wantAwaiting) || awaitingPage.Total != int64(len(wantAwaiting)) {
 		t.Fatalf("还等人裁的 = %v（共 %d），want %v", got, awaitingPage.Total, wantAwaiting)
 	}
-	narrowed, err := rowsOf(registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.TiedChannelSelectionsOf(otherSubject).AwaitingOnly(), 50, firstPage(t, ports.TiedChannelSelectionPages)))
+	narrowed, err := rowsOf(registry.ListTiedChannelSelectionDecisions(ctx, wholeTenantScope(tenant), ports.TiedChannelSelectionsOf(otherSubject).AwaitingOnly(), 50, firstPage(t, ports.TiedChannelSelectionPages)))
 	if err != nil || !reflect.DeepEqual(ids(narrowed), []string{"tie-other-subject"}) {
 		t.Fatalf("按对象收窄后还等人裁的 = %v %v", ids(narrowed), err)
 	}
-	firstTwo, err := registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.EveryTiedChannelSelection().AwaitingOnly(), 2, firstPage(t, ports.TiedChannelSelectionPages))
+	firstTwo, err := registry.ListTiedChannelSelectionDecisions(ctx, wholeTenantScope(tenant), ports.EveryTiedChannelSelection().AwaitingOnly(), 2, firstPage(t, ports.TiedChannelSelectionPages))
 	if err != nil || !reflect.DeepEqual(ids(firstTwo.Rows), wantAwaiting[:2]) || firstTwo.Total != int64(len(wantAwaiting)) || firstTwo.Next == "" {
 		t.Fatalf("截页 = %v（共 %d，下一页 %q）%v", ids(firstTwo.Rows), firstTwo.Total, firstTwo.Next, err)
 	}
 
-	everyTie, err := rowsOf(registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.EveryTiedChannelSelection(), 50, firstPage(t, ports.TiedChannelSelectionPages)))
+	everyTie, err := rowsOf(registry.ListTiedChannelSelectionDecisions(ctx, wholeTenantScope(tenant), ports.EveryTiedChannelSelection(), 50, firstPage(t, ports.TiedChannelSelectionPages)))
 	if err != nil || len(everyTie) != 13 {
 		t.Fatalf("全部并列应有 13 条（处理过的也在）：%v %v", ids(everyTie), err)
 	}
@@ -409,7 +409,7 @@ func TestAwaitingTiedDecisionsAreThoseNothingHasHappenedToSince(t *testing.T) {
 			}
 		}
 	}
-	found, present, err := registry.FindChannelSelectionDecision(ctx, tenant, mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-manually-established"))
+	found, present, err := registry.FindChannelSelectionDecision(ctx, wholeTenantScope(tenant), mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-manually-established"))
 	if parcel, recorded := found.Parcel(); err != nil || !present || !recorded || parcel.String() != "DPCL-3" {
 		t.Fatalf("按标识取回的决定应带包裹：%v/%v %v %v", parcel, recorded, present, err)
 	}

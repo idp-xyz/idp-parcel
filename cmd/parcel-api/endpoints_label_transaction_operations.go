@@ -5,14 +5,18 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
+	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
+	shipmentports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
 type labelTransactionOperationsWiring struct {
-	labelTransactions     shipmenthttp.LabelTransactionOperator
-	labelDocuments        shipmenthttp.LabelDocumentReader
-	labelChannel          shipmenthttp.LabelChannelOperator
-	labelChannelEndpoints shipmenthttp.LabelChannelEndpointsReader
+	labelTransactions shipmenthttp.LabelTransactionOperator
+	labelDocuments    shipmenthttp.LabelDocumentReader
+	// 面单文件给不给读的人：盖着的件全看得见才给，由面单交易读面答。
+	labelDocumentVisibility shipmentports.LabelDocumentVisibility
+	labelChannel            shipmenthttp.LabelChannelOperator
+	labelChannelEndpoints   shipmenthttp.LabelChannelEndpointsReader
 	// 渠道择优取数登记：登记经带事务壳的那一只写，查看读登记册。
 	channelSelectionSourcing  shipmenthttp.ChannelSelectionSourcingRegistrar
 	channelSelectionSourcings shipmenthttp.ChannelSelectionSourcingsReader
@@ -40,11 +44,16 @@ func init() {
 		},
 		build: func(sources endpointSources) (labelTransactionOperationsWiring, error) {
 			chain, err := buildLabelChannelOrchestration(sources.db)
+			if err != nil {
+				return labelTransactionOperationsWiring{}, err
+			}
+			views, err := pspostgres.NewLabelTransactionViews(sources.db)
 			return labelTransactionOperationsWiring{
-				labelTransactions:     chain.Operator,
-				labelDocuments:        chain.Documents,
-				labelChannel:          chain.Channel,
-				labelChannelEndpoints: chain.Endpoints,
+				labelTransactions:       chain.Operator,
+				labelDocuments:          chain.Documents,
+				labelDocumentVisibility: views,
+				labelChannel:            chain.Channel,
+				labelChannelEndpoints:   chain.Endpoints,
 
 				channelSelectionSourcing:  chain.SourcingRegistrar,
 				channelSelectionSourcings: chain.Sourcings,
@@ -66,7 +75,7 @@ func init() {
 				// 面单文件：操作员把从渠道门户下载的件上传（与录入渠道结果同一种授予，录入人与原件记在本体上），本体与载荷记录
 				// 同一笔落；下载口挂操作者查阅读，按载荷记录上那一格摘要取本体。
 				{Pattern: "/label-transactions/label-documents", Handler: shipmenthttp.NewAttachLabelDocumentEndpoint(intake, wiring.labelTransactions, now)},
-				{Pattern: "/label-documents", Handler: shipmenthttp.NewReadLabelDocumentEndpoint(channels.labelTransactions(), wiring.labelDocuments)},
+				{Pattern: "/label-documents", Handler: shipmenthttp.NewReadLabelDocumentEndpoint(channels.labelTransactions(), wiring.labelDocuments, wiring.labelDocumentVisibility)},
 				// 连接器那条路：渠道账号登了渠道端点的交易，发往渠道、收口不确定、在渠道上作废由产品调那家适配器，与手工各口
 				// 进同一套编排、同一种经办授予。登记渠道端点另一种授予——它决定面单从哪里买、钱从哪个账号出；查看口挂操作者查阅读。
 				{Pattern: "/label-transactions/channel-dispatches", Handler: shipmenthttp.NewDispatchLabelToChannelEndpoint(intake, wiring.labelChannel)},

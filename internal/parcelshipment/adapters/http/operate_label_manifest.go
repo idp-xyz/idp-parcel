@@ -10,6 +10,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
@@ -82,9 +83,9 @@ type LabelManifestOperator interface {
 	RecordResult(ctx context.Context, command application.RecordLabelManifestResultCommand) (application.LabelManifestResult, error)
 }
 
-// LabelManifestsReader 是查看口读的窄面。
+// LabelManifestsReader 是查看口读的窄面：按读作用域列，按客户账户收窄时每张只带看得见的行。
 type LabelManifestsReader interface {
-	List(ctx context.Context, tenant domain.TenantID, limit int) ([]domain.LabelManifest, error)
+	List(ctx context.Context, scope domain.ShipmentReadScope, limit int) ([]ports.LabelManifestListing, error)
 }
 
 func (intake *OperatorDecisionIntake) IntakeLabelManifestEstablishment(ctx context.Context, request *http.Request) (application.EstablishLabelManifestCommand, error) {
@@ -106,6 +107,7 @@ func (intake *OperatorDecisionIntake) IntakeLabelManifestEstablishment(ctx conte
 		return none, fmt.Errorf("%w: channelAccount: %v", ErrMalformedRequest, err)
 	}
 	labels := make([]application.LabelManifestLabel, 0, len(payload.Labels))
+	parcels := make([]domain.DeclaredParcelID, 0, len(payload.Labels))
 	for _, label := range payload.Labels {
 		transaction, err := domain.NewLabelTransactionID(strings.TrimSpace(label.Transaction))
 		if err != nil {
@@ -116,6 +118,11 @@ func (intake *OperatorDecisionIntake) IntakeLabelManifestEstablishment(ctx conte
 			return none, fmt.Errorf("%w: labels.parcel: %v", ErrMalformedRequest, err)
 		}
 		labels = append(labels, application.LabelManifestLabel{Transaction: transaction, Parcel: parcel})
+		parcels = append(parcels, parcel)
+	}
+	// 清单上点到的每一件都要落在操作者看得见的客户账户上。
+	if err := intake.requireVisibleLabelParcels(ctx, operator, parcels); err != nil {
+		return none, err
 	}
 	return application.EstablishLabelManifestCommand{
 		Tenant: operator.Tenant, ID: id, ChannelAccount: account, Labels: labels,
@@ -140,6 +147,9 @@ func (intake *OperatorDecisionIntake) IntakeLabelManifestDispatch(ctx context.Co
 	if err != nil {
 		return none, fmt.Errorf("%w: manifest: %v", ErrMalformedRequest, err)
 	}
+	if err := intake.requireVisibleLabelManifest(ctx, operator, id); err != nil {
+		return none, err
+	}
 	return application.LabelManifestStepCommand{Tenant: operator.Tenant, ID: id}, nil
 }
 
@@ -157,6 +167,9 @@ func (intake *OperatorDecisionIntake) IntakeLabelManifestResult(ctx context.Cont
 	id, err := domain.NewLabelManifestID(strings.TrimSpace(payload.Manifest))
 	if err != nil {
 		return none, fmt.Errorf("%w: manifest: %v", ErrMalformedRequest, err)
+	}
+	if err := intake.requireVisibleLabelManifest(ctx, operator, id); err != nil {
+		return none, err
 	}
 	original := strings.TrimSpace(payload.Original)
 	if original == "" {
@@ -239,6 +252,22 @@ func labelManifestBodyOf(manifest domain.LabelManifest) *labelManifestBody {
 		body.DocumentDigest, body.DocumentFormat = settlement.DocumentDigest.String(), settlement.DocumentFormat.String()
 		body.EnteredBy, body.Original = settlement.EnteredBy, settlement.Original
 		body.SettledAt = settlement.SettledAt.UTC().Format(time.RFC3339Nano)
+	}
+	return body
+}
+
+// labelManifestListingBodyOf 是查看口的一行：只带读的人看得见的那些行。清单上还有他看不见的件时不带清单文件那两格——
+// 那份文件盖着整张，下载口对他同样答不在。
+func labelManifestListingBodyOf(listing ports.LabelManifestListing) labelManifestBody {
+	body := *labelManifestBodyOf(listing.Manifest)
+	body.Entries = make([]labelManifestEntryBody, 0, len(listing.Visible))
+	for _, entry := range listing.Visible {
+		body.Entries = append(body.Entries, labelManifestEntryBody{
+			Transaction: entry.Transaction().String(), Parcel: entry.Parcel().String(), Identifier: entry.Identifier().String(),
+		})
+	}
+	if listing.Partial {
+		body.DocumentDigest, body.DocumentFormat = "", ""
 	}
 	return body
 }
@@ -374,7 +403,7 @@ func NewDispatchLabelManifestEndpoint(intake LabelManifestIntake, operator Label
 	})
 }
 
-// NewQueryLabelManifestsEndpoint 交回查看口（GET /label-manifests）：本租户的清单，按建立时刻从新到旧。
+// NewQueryLabelManifestsEndpoint 交回查看口（GET /label-manifests）：读的人看得见的清单，按建立时刻从新到旧。
 func NewQueryLabelManifestsEndpoint(intake LabelTransactionQueryIntake, reader LabelManifestsReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
@@ -387,14 +416,14 @@ func NewQueryLabelManifestsEndpoint(intake LabelTransactionQueryIntake, reader L
 			writeIntakeProblem(response, err)
 			return
 		}
-		manifests, err := reader.List(request.Context(), query.Tenant, labelManifestListLimit)
+		manifests, err := reader.List(request.Context(), query.Scope, labelManifestListLimit)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
 		rows := make([]labelManifestBody, 0, len(manifests))
-		for _, manifest := range manifests {
-			rows = append(rows, *labelManifestBodyOf(manifest))
+		for _, listing := range manifests {
+			rows = append(rows, labelManifestListingBodyOf(listing))
 		}
 		writeJSON(response, http.StatusOK, labelManifestsListResponse{Outcome: outcomeLabelManifestsListed, Rows: rows})
 	})

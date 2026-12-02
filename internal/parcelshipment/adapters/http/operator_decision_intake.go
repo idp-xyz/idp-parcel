@@ -68,8 +68,8 @@ const (
 type OperatorIdentity struct {
 	Tenant   domain.TenantID
 	Operator string
-	// Customers 由指名一份委托或一件包裹的各口读（locate、locateVisibleParcel、requireVisibleParcel 与运单代录各口）：只办
-	// 看得见的客户账户的委托。面单经办各口还不读它。
+	// Customers 由指名一份委托、一件包裹、一笔面单交易或一张交接清单的各口读（locate、locateVisibleParcel、
+	// requireVisibleParcel、requireVisibleLabelTransaction 那几只与运单代录各口）：只办看得见的客户账户的委托。
 	Customers OperatorCustomerVisibility
 }
 
@@ -84,6 +84,11 @@ type OperatorCustomerVisibility struct {
 // 空即什么都看不见。
 func NewOperatorCustomerVisibility(all bool, accounts []string) OperatorCustomerVisibility {
 	return OperatorCustomerVisibility{all: all, accounts: append([]string(nil), accounts...)}
+}
+
+// All 答这位操作者是不是显式看得见全部客户账户。
+func (visibility OperatorCustomerVisibility) All() bool {
+	return visibility.all
 }
 
 // Sees 答这位操作者看不看得见这个客户账户。
@@ -115,7 +120,7 @@ type OperatorAuthenticator interface {
 type OperatorDecisionIntake struct {
 	authenticator OperatorAuthenticator
 	targets       ports.OperatorDecisionTargets
-	parcels       ports.CurrentAcceptedParcelTargetView
+	parcels       ports.OperatorParcelTargetView
 }
 
 var (
@@ -131,7 +136,7 @@ var (
 func NewOperatorDecisionIntake(
 	authenticator OperatorAuthenticator,
 	targets ports.OperatorDecisionTargets,
-	parcels ports.CurrentAcceptedParcelTargetView,
+	parcels ports.OperatorParcelTargetView,
 ) (*OperatorDecisionIntake, error) {
 	if authenticator == nil || targets == nil || parcels == nil {
 		return nil, errors.New("parcel shipment http: operator decision intake needs an authenticator, a target lookup and a parcel lookup")
@@ -306,17 +311,76 @@ func (intake *OperatorDecisionIntake) requireVisibleParcel(ctx context.Context, 
 	return nil
 }
 
-// locateParcel 是不看客户可见范围的那一只，只给面单经办各口用：面单交易那一族的读口与后几步都还按整租户（ADR-0385
-// 「越权风险点」第一条的缺口），只在建立这一步收窄会让同一笔交易前后两种口径。查不到照旧答没有授予。
-func (intake *OperatorDecisionIntake) locateParcel(ctx context.Context, tenant domain.TenantID, rawParcel string) (domain.DeclaredParcelID, domain.SourceIdentity, error) {
-	parcel, identity, found, err := intake.findParcel(ctx, tenant, rawParcel)
+// 面单经办按件看客户可见范围（ADR-0385）：一笔面单交易、一张渠道交接清单可以带着几个客户的件，这一步动到的每一件都
+// 看得见才办。看得见全部客户的人不查——他没有看不见的件，交易或清单在不在照旧由编排答。只看得见一部分客户的人，对象不在
+// 与看不见同答不可见：只挡「看不见」而放过「不在」，他就能凭两种答复的不同试出别的客户的交易、清单在不在。
+
+// requireVisibleLabelTransaction 给指名一笔面单交易的各步用。only 为空即这一步动整笔，交易覆盖的每一件都要看得见；点了件的
+// 步只看点到的那几件，点到交易之外的件按看不见答。
+func (intake *OperatorDecisionIntake) requireVisibleLabelTransaction(
+	ctx context.Context,
+	operator OperatorIdentity,
+	transaction domain.LabelTransactionID,
+	only ...domain.DeclaredParcelID,
+) error {
+	if operator.Customers.All() {
+		return nil
+	}
+	owners, err := intake.parcels.FindLabelTransactionParcelOwners(ctx, operator.Tenant, transaction)
 	if err != nil {
-		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, err
+		return fmt.Errorf("parcel shipment http: locate label transaction: %w", err)
 	}
-	if !found {
-		return domain.DeclaredParcelID{}, domain.SourceIdentity{}, ErrOperatorNotGranted
+	return operator.Customers.requireEvery(owners, only)
+}
+
+// requireVisibleLabelManifest 给指名一张渠道交接清单的各步用：发往渠道与录入结果动的是整张，清单上每一件都要看得见。
+func (intake *OperatorDecisionIntake) requireVisibleLabelManifest(ctx context.Context, operator OperatorIdentity, manifest domain.LabelManifestID) error {
+	if operator.Customers.All() {
+		return nil
 	}
-	return parcel, identity, nil
+	owners, err := intake.parcels.FindLabelManifestParcelOwners(ctx, operator.Tenant, manifest)
+	if err != nil {
+		return fmt.Errorf("parcel shipment http: locate label manifest: %w", err)
+	}
+	return operator.Customers.requireEvery(owners, nil)
+}
+
+// requireVisibleLabelParcels 给点名包裹、自己不查委托的那一步用（建立交接清单）：点到的每一件都要看得见。
+func (intake *OperatorDecisionIntake) requireVisibleLabelParcels(ctx context.Context, operator OperatorIdentity, parcels []domain.DeclaredParcelID) error {
+	if operator.Customers.All() || len(parcels) == 0 {
+		return nil
+	}
+	owners, err := intake.parcels.FindParcelOwners(ctx, operator.Tenant, parcels)
+	if err != nil {
+		return fmt.Errorf("parcel shipment http: locate label parcels: %w", err)
+	}
+	return operator.Customers.requireEvery(owners, parcels)
+}
+
+// requireEvery 核 owners 里这一步动到的件全都落在看得见的客户账户上。only 为空即 owners 全部；点了件时每一件都得在
+// owners 里。owners 为空（对象不在）、点到的件不在其中、件没有所属的委托、或客户账户看不见，同答不可见。
+func (visibility OperatorCustomerVisibility) requireEvery(owners []ports.LabelParcelOwner, only []domain.DeclaredParcelID) error {
+	if len(owners) == 0 {
+		return ErrShipmentRequestNotVisible
+	}
+	seen := make(map[string]bool, len(owners))
+	for _, owner := range owners {
+		visible := owner.Owned && visibility.Sees(owner.Account)
+		if len(only) == 0 && !visible {
+			return ErrShipmentRequestNotVisible
+		}
+		// 一件包裹只属一份委托；真读出两行时两行都得看得见。
+		if previous, repeated := seen[owner.Parcel.String()]; repeated {
+			visible = visible && previous
+		}
+		seen[owner.Parcel.String()] = visible
+	}
+	for _, parcel := range only {
+		if !seen[parcel.String()] {
+			return ErrShipmentRequestNotVisible
+		}
+	}
+	return nil
 }
 
 func (intake *OperatorDecisionIntake) findParcel(ctx context.Context, tenant domain.TenantID, rawParcel string) (domain.DeclaredParcelID, domain.SourceIdentity, bool, error) {

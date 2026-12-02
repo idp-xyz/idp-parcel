@@ -24,6 +24,8 @@ type labelTransactionIntakeDouble struct {
 	tenant domain.TenantID
 	limit  int
 	err    error
+	// scope 给了就原样交出；没给按 tenant 交整租户的作用域。
+	scope domain.ShipmentReadScope
 }
 
 func (double *labelTransactionIntakeDouble) IntakeLabelTransactionQuery(
@@ -33,7 +35,10 @@ func (double *labelTransactionIntakeDouble) IntakeLabelTransactionQuery(
 	if double.err != nil {
 		return shipmenthttp.LabelTransactionQuery{}, double.err
 	}
-	return shipmenthttp.LabelTransactionQuery{Tenant: double.tenant, Limit: double.limit}, nil
+	if double.scope != nil {
+		return shipmenthttp.LabelTransactionQuery{Scope: double.scope, Limit: double.limit}, nil
+	}
+	return shipmenthttp.LabelTransactionQuery{Scope: wholeTenantScope(double.tenant), Limit: double.limit}, nil
 }
 
 func labelTransactionIntake(t *testing.T) *labelTransactionIntakeDouble {
@@ -50,6 +55,7 @@ type labelTransactionsReaderDouble struct {
 	total   int64
 	err     error
 	tenant  domain.TenantID
+	scope   domain.ShipmentReadScope
 	limit   int
 	query   cataloguepage.Query
 	called  bool
@@ -57,11 +63,11 @@ type labelTransactionsReaderDouble struct {
 
 func (double *labelTransactionsReaderDouble) ListLabelTransactions(
 	_ context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.LabelTransactionRecord], error) {
-	double.tenant, double.limit, double.query, double.called = tenant, limit, query, true
+	double.tenant, double.scope, double.limit, double.query, double.called = scope.TenantID(), scope, limit, query, true
 	if double.err != nil {
 		return cataloguepage.Result[ports.LabelTransactionRecord]{}, double.err
 	}

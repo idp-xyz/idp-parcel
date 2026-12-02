@@ -78,6 +78,7 @@ test('裁决并列用的是面单页那一口，从并列决定带范围、映�
 test('错误码说明分得开格式不对、未授予与择优停下', () => {
   ok(channelSelectionEntryProblemNote('MALFORMED_REQUEST').includes('候选'));
   ok(channelSelectionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('裁决渠道并列'));
+  ok(channelSelectionEntryProblemNote('SHIPMENT_REQUEST_NOT_VISIBLE').includes('数据可见范围'));
   ok(channelSelectionEntryProblemNote('CHANNEL_SELECTION_STOPPED').includes('择优停下'));
   ok(channelSelectionEntryProblemNote('SOMETHING_ELSE').includes('SOMETHING_ELSE'));
 });

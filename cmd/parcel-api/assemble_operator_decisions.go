@@ -150,12 +150,19 @@ func buildOperatorBinding(minter *accessidentity.OperatorMinter) (http.Handler, 
 	return identityhttp.NewQueryOperatorBindingEndpoint(authenticator)
 }
 
+// operatorParcelTargets 把两只读适配器并成 Intake 按包裹寻址用的那一面：按包裹反查当前已接受的委托在委托仓储上，面单交易与
+// 交接清单各件落在哪些客户账户上在面单交易读面上。
+type operatorParcelTargets struct {
+	psports.CurrentAcceptedParcelTargetView
+	psports.LabelOperationTargetView
+}
+
 // buildOperatorDecisionIntakes 装 operatorDecisionIntakes 各格的防腐认证方与 Intake。shipmenthttp.OperatorDecisionIntake 按
-// 委托标识寻址时用 targets，受控关闭与重开按包裹寻址、用 parcels（ADR-0183 决定一）。
+// 委托标识寻址时用 targets，受控关闭与重开按包裹寻址、面单经办按件看客户可见范围，用 parcels（ADR-0183 决定一、ADR-0385）。
 func buildOperatorDecisionIntakes(
 	minter *accessidentity.OperatorMinter,
 	targets psports.OperatorDecisionTargets,
-	parcels psports.CurrentAcceptedParcelTargetView,
+	parcels psports.OperatorParcelTargetView,
 ) (operatorDecisionIntakes, error) {
 	if minter == nil || targets == nil || parcels == nil {
 		return operatorDecisionIntakes{}, errors.New("operator decision intakes need a minter, a shipment request lookup and a parcel lookup")

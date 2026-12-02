@@ -160,8 +160,9 @@ func TestALabelManifestRoundTripsThroughItsSteps(t *testing.T) {
 	}
 
 	mustInsertManifest(t, repository, transactor, establishedManifest(t, "tenant-a", "manifest-2", labelEstablishedAt.Add(time.Hour), manifestEntry(t, "label-txn-2", "parcel-3", "CH-0003")))
-	listed, err := repository.List(t.Context(), tenant, 10)
-	if err != nil || len(listed) != 2 || listed[0].ID().String() != "manifest-2" || listed[1].ID().String() != "manifest-1" || len(listed[1].Entries()) != 2 {
+	listed, err := repository.List(t.Context(), wholeTenantScope(tenant), 10)
+	if err != nil || len(listed) != 2 || listed[0].Manifest.ID().String() != "manifest-2" || listed[1].Manifest.ID().String() != "manifest-1" ||
+		len(listed[1].Visible) != 2 || listed[1].Partial {
 		t.Fatalf("查看 = %d 张 %v", len(listed), err)
 	}
 }

@@ -73,7 +73,7 @@ func decisionIntake(t *testing.T, authenticator shipmenthttp.OperatorAuthenticat
 	return decisionIntakeWithParcels(t, authenticator, targets, parcelTargets{})
 }
 
-func decisionIntakeWithParcels(t *testing.T, authenticator shipmenthttp.OperatorAuthenticator, targets ports.OperatorDecisionTargets, parcels ports.CurrentAcceptedParcelTargetView) *shipmenthttp.OperatorDecisionIntake {
+func decisionIntakeWithParcels(t *testing.T, authenticator shipmenthttp.OperatorAuthenticator, targets ports.OperatorDecisionTargets, parcels ports.OperatorParcelTargetView) *shipmenthttp.OperatorDecisionIntake {
 	t.Helper()
 	intake, err := shipmenthttp.NewOperatorDecisionIntake(authenticator, targets, parcels)
 	if err != nil {
@@ -87,6 +87,33 @@ type parcelTargets struct {
 	missing bool
 	err     error
 	asked   *[]string
+	// 面单经办按件寻址的三口：owners 是交易、清单或点名的包裹读回的各件，ownersErr 给了就读不动；labelAsks 记下被问的对象。
+	owners    []ports.LabelParcelOwner
+	ownersErr error
+	labelAsks *[]string
+}
+
+func (fake parcelTargets) labelOwners(asked string) ([]ports.LabelParcelOwner, error) {
+	if fake.labelAsks != nil {
+		*fake.labelAsks = append(*fake.labelAsks, asked)
+	}
+	return fake.owners, fake.ownersErr
+}
+
+func (fake parcelTargets) FindLabelTransactionParcelOwners(_ context.Context, tenant domain.TenantID, transaction domain.LabelTransactionID) ([]ports.LabelParcelOwner, error) {
+	return fake.labelOwners(tenant.String() + "|transaction|" + transaction.String())
+}
+
+func (fake parcelTargets) FindLabelManifestParcelOwners(_ context.Context, tenant domain.TenantID, manifest domain.LabelManifestID) ([]ports.LabelParcelOwner, error) {
+	return fake.labelOwners(tenant.String() + "|manifest|" + manifest.String())
+}
+
+func (fake parcelTargets) FindParcelOwners(_ context.Context, tenant domain.TenantID, parcels []domain.DeclaredParcelID) ([]ports.LabelParcelOwner, error) {
+	asked := tenant.String() + "|parcels"
+	for _, parcel := range parcels {
+		asked += "|" + parcel.String()
+	}
+	return fake.labelOwners(asked)
 }
 
 func (fake parcelTargets) FindCurrentAcceptedByParcel(_ context.Context, tenant domain.TenantID, parcel domain.DeclaredParcelID) (domain.CurrentAcceptedParcelTarget, bool, error) {

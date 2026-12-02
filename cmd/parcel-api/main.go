@@ -265,7 +265,15 @@ func assembleProductionEndpoints(db *bentopg.DB, startup startupChannels) ([]htt
 	if err != nil {
 		return nil, err
 	}
-	operatorDecisions, err := buildOperatorDecisionIntakes(operatorMinter, requestViews, parcelTargets)
+	// 面单经办按件看客户可见范围（ADR-0385）：交易与交接清单各件落在哪些客户账户上，由面单交易读面答。
+	labelTargets, err := pspostgres.NewLabelTransactionViews(db)
+	if err != nil {
+		return nil, err
+	}
+	operatorDecisions, err := buildOperatorDecisionIntakes(operatorMinter, requestViews, operatorParcelTargets{
+		CurrentAcceptedParcelTargetView: parcelTargets,
+		LabelOperationTargetView:        labelTargets,
+	})
 	if err != nil {
 		return nil, err
 	}

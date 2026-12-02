@@ -743,7 +743,7 @@ type unwiredLabelTransactions struct{}
 
 func (unwiredLabelTransactions) ListLabelTransactions(
 	context.Context,
-	shipmentdomain.TenantID,
+	shipmentdomain.ShipmentReadScope,
 	int,
 	cataloguepage.Query,
 ) (cataloguepage.Result[shipmentports.LabelTransactionRecord], error) {
@@ -756,7 +756,7 @@ type unwiredChannelSelectionDecisions struct{}
 
 func (unwiredChannelSelectionDecisions) ListTiedChannelSelectionDecisions(
 	context.Context,
-	shipmentdomain.TenantID,
+	shipmentdomain.ShipmentReadScope,
 	shipmentports.TiedChannelSelectionFilter,
 	int,
 	cataloguepage.Query,
@@ -766,7 +766,7 @@ func (unwiredChannelSelectionDecisions) ListTiedChannelSelectionDecisions(
 
 func (unwiredChannelSelectionDecisions) FindChannelSelectionDecision(
 	context.Context,
-	shipmentdomain.TenantID,
+	shipmentdomain.ShipmentReadScope,
 	shipmentdomain.ChannelSelectionDecisionID,
 ) (shipmentdomain.ChannelSelectionDecision, bool, error) {
 	return shipmentdomain.ChannelSelectionDecision{}, false, errOrchestrationNotWired

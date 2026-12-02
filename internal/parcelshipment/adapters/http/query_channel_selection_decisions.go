@@ -24,14 +24,14 @@ import (
 // 读面透出的是**引用与四格**：候选引用、评价引用、选中/落选/出局/并列、出局因由。没有金额、没有评价内容——
 // 金额要看去 parcel-pricing 的评价（票 23 红线，与决定记录本身「只引用不拷贝」同一条）。
 
-// ChannelSelectionDecisionQuery 是一次已授权的渠道择优决定查阅：作用域只有租户，页大小由接入面按渠道契约
-// 裁决，两样都不采信调用方自报。
+// ChannelSelectionDecisionQuery 是一次已授权的渠道择优决定查阅：读作用域与页大小，两样都由接入面按渠道契约裁决，
+// 不采信调用方自报。
 //
-// 它刻意不收 AuthorizedQueryScope（理由同 LabelTransactionQuery）：择优对象是商业范围与产品—渠道映射，不是
-// 客户账户，本册没有账户维可分；收一个必带账户维的作用域等于在类型上声称会按账户过滤而它不会。
+// 择优对象是商业范围与产品—渠道映射，不是客户账户；决定上记下了比的那件包裹，按客户可见范围收窄就落在那件包裹所属委托的
+// 客户账户上（ADR-0385）。没记包裹的决定认不出客户，只看得见一部分客户的人看不见它。
 type ChannelSelectionDecisionQuery struct {
-	Tenant domain.TenantID
-	Limit  int
+	Scope domain.ShipmentReadScope
+	Limit int
 }
 
 // ChannelSelectionDecisionQueryIntake 把一次已认证的运营查阅请求翻译成查询。它是接口而非解析代码，理由同本包
@@ -45,14 +45,14 @@ type ChannelSelectionDecisionQueryIntake interface {
 type ChannelSelectionDecisionsReader interface {
 	ListTiedChannelSelectionDecisions(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		filter ports.TiedChannelSelectionFilter,
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[domain.ChannelSelectionDecision], error)
 	FindChannelSelectionDecision(
 		ctx context.Context,
-		tenant domain.TenantID,
+		scope domain.ShipmentReadScope,
 		id domain.ChannelSelectionDecisionID,
 	) (domain.ChannelSelectionDecision, bool, error)
 	ListChannelTieRulings(
@@ -156,12 +156,12 @@ func serveTiedChannelSelectionDecisions(
 		query.Limit = pageQuery.PageSize
 	}
 
-	page, err := reader.ListTiedChannelSelectionDecisions(request.Context(), query.Tenant, filter, query.Limit, pageQuery)
+	page, err := reader.ListTiedChannelSelectionDecisions(request.Context(), query.Scope, filter, query.Limit, pageQuery)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
-	after, err := channelTieAftermathOf(request.Context(), reader, query.Tenant, page.Rows)
+	after, err := channelTieAftermathOf(request.Context(), reader, query.Scope.TenantID(), page.Rows)
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -235,7 +235,7 @@ func serveChannelSelectionDecision(
 		return
 	}
 
-	decision, found, err := reader.FindChannelSelectionDecision(request.Context(), query.Tenant, id)
+	decision, found, err := reader.FindChannelSelectionDecision(request.Context(), query.Scope, id)
 	if err != nil {
 		// 读不回是答案未形成，不是「不可见」——伪装成后者会让一次该重试的故障变成终局。
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
@@ -245,7 +245,7 @@ func serveChannelSelectionDecision(
 		writeProblem(response, http.StatusNotFound, codeChannelSelectionDecisionNotVisible)
 		return
 	}
-	after, err := channelTieAftermathOf(request.Context(), reader, query.Tenant, []domain.ChannelSelectionDecision{decision})
+	after, err := channelTieAftermathOf(request.Context(), reader, query.Scope.TenantID(), []domain.ChannelSelectionDecision{decision})
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return

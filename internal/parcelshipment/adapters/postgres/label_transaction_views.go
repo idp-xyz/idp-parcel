@@ -19,8 +19,9 @@ import (
 // 本读面直读状态列与快照文档，不经 RehydrateLabelTransaction——一行因为某个字段坏了而重建
 // 不出来时，查阅仍应如实交代这笔交易存在，而不是让整页消失。
 //
-// 过滤只在租户上（ADR-0084 决定七）：客户账户不是交易的维度，覆盖包裹可以跨委托，按客户
-// 过滤会把一笔跨客户的交易归给其中一个客户。租户维照 ADR-0003 的隔离边界照常在。
+// 客户账户不是交易的维度（ADR-0084 决定七）：覆盖包裹可以跨委托，把一笔跨客户的交易归给其中一个客户是错的。所以按客户
+// 可见范围收窄时按件切（ADR-0385）：一笔交易里有看得见的件才列出来，列出来的只有看得见的那些件。租户维照 ADR-0003 的
+// 隔离边界照常在。
 type LabelTransactionViews struct {
 	db *bentopg.DB
 }
@@ -60,11 +61,18 @@ type scannedLabelTransaction struct {
 	document      labelTransactionDocument
 }
 
-// ListLabelTransactions 按租户上列面单交易，按查询的筛选、q 与排序取游标之后的一页；缺省是建立时刻倒序、同刻按交易标识倒序。
-// 继续尝试判断只对本页的交易现算。limit 非正是调用方编程错误，判据同 ListVisible。
+// labelTransactionOfVisibleCustomer 是按客户可见范围收窄的那一条：覆盖包裹里至少有一件落在看得见的客户账户上。
+var labelTransactionOfVisibleCustomer = `EXISTS (
+		       SELECT 1
+		         FROM jsonb_array_elements_text(snapshot -> 'coveredParcels') AS covered(parcel)
+		        WHERE ` + parcelExpressionOfVisibleCustomer("$1", "covered.parcel", "$2") + `)`
+
+// ListLabelTransactions 按读作用域上列面单交易，按查询的筛选、q 与排序取游标之后的一页；缺省是建立时刻倒序、同刻按交易标识倒序。
+// 作用域按客户账户收窄时，只列有看得见的件的交易，每笔只带看得见的件。继续尝试判断只对本页的交易现算。limit 非正是调用方
+// 编程错误，判据同 ListVisible。
 func (views *LabelTransactionViews) ListLabelTransactions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.LabelTransactionRecord], error) {
@@ -74,7 +82,9 @@ func (views *LabelTransactionViews) ListLabelTransactions(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
-	plan, err := labelTransactionPages.Plan(query, "tenant_id = $1", []any{tenant.String()}, limit)
+	tenant := scope.TenantID()
+	base, args := customerScopedQueue(scope, "tenant_id = $1", labelTransactionOfVisibleCustomer)
+	plan, err := labelTransactionPages.Plan(query, base, args, limit)
 	if err != nil {
 		return fail(err)
 	}
@@ -124,6 +134,17 @@ func (views *LabelTransactionViews) ListLabelTransactions(
 		covered = append(covered, transaction.document.CoveredParcels...)
 		listed = append(listed, transaction.id)
 	}
+	if accounts, restricted := visibleAccountValues(scope); restricted {
+		visible, err := visibleParcelsAmong(ctx, querier, tenant, covered, accounts)
+		if err != nil {
+			return fail(err)
+		}
+		covered = covered[:0]
+		for index := range page.Rows {
+			page.Rows[index].document = page.Rows[index].document.seenBy(visible)
+			covered = append(covered, page.Rows[index].document.CoveredParcels...)
+		}
+	}
 	judgments, err := views.continuedAttemptJudgments(ctx, tenant, covered)
 	if err != nil {
 		return fail(err)
@@ -154,6 +175,35 @@ func labelTransactionPosition(row scannedLabelTransaction, sortField string) cat
 		value = cataloguepage.FormatInstant(row.establishedAt)
 	}
 	return cataloguepage.Position{Value: value, Identity: []string{row.id}}
+}
+
+// seenBy 只留读的人看得见的件。覆盖包裹收到看得见的那些——逐件结果与后续动作由 viewRecord 按件取，不用另筛；载荷记录只留
+// 盖着的件全都看得见的，没点名包裹的那条盖着整笔，整笔没看全就不留。
+func (document labelTransactionDocument) seenBy(visible map[string]bool) labelTransactionDocument {
+	whole := true
+	covered := make([]string, 0, len(document.CoveredParcels))
+	for _, parcel := range document.CoveredParcels {
+		if visible[parcel] {
+			covered = append(covered, parcel)
+		} else {
+			whole = false
+		}
+	}
+	if whole {
+		return document
+	}
+	documents := make([]labelDocumentDoc, 0, len(document.LabelDocuments))
+	for _, attached := range document.LabelDocuments {
+		seen := len(attached.Parcels) > 0
+		for _, parcel := range attached.Parcels {
+			seen = seen && visible[parcel]
+		}
+		if seen {
+			documents = append(documents, attached)
+		}
+	}
+	document.CoveredParcels, document.LabelDocuments = covered, documents
+	return document
 }
 
 // viewRecord 把快照摊成查阅记录，逐件覆盖包裹一行。

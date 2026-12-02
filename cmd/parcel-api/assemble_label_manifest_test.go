@@ -189,8 +189,22 @@ func TestLabelManifestsRunThroughTheProductionAssemblyAgainstASyntheticUSPS(t *t
 		t.Fatalf("手工路调了对端：%d 次", scanFormCalls.Load())
 	}
 
-	listed, err := manifests.Manifests.List(t.Context(), mustValue(t, shipmentdomain.NewTenantID, tenant), 10)
-	if err != nil || len(listed) != 2 || listed[0].ID().String() != "SYN-MF-2" || listed[1].ID().String() != "SYN-MF-1" {
+	listed, err := manifests.Manifests.List(t.Context(), wholeTenantReadScope(t, tenant), 10)
+	if err != nil || len(listed) != 2 || listed[0].Manifest.ID().String() != "SYN-MF-2" || listed[1].Manifest.ID().String() != "SYN-MF-1" {
 		t.Fatalf("查看 = %d 张 %v", len(listed), err)
 	}
+}
+
+// wholeTenantReadScope 是看得见 tenant 全部客户账户的读作用域：面单这一族的读口按客户可见范围收窄，证别的东西的用例用它。
+func wholeTenantReadScope(t *testing.T, tenant string) shipmentdomain.ShipmentReadScope {
+	t.Helper()
+	reference, err := shipmentdomain.NewQueryScopeReference("test-whole-tenant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := shipmentdomain.NewOperatorCustomerVisibilityScope(reference, mustValue(t, shipmentdomain.NewTenantID, tenant), true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return scope
 }

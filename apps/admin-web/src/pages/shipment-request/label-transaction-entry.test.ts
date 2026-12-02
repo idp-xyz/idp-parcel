@@ -64,6 +64,7 @@ test('坏报文、择优停下与渠道调用没完成的说明讲的是这一�
   ok(labelTransactionEntryProblemNote('CHANNEL_SELECTION_STOPPED').includes('渠道择优取数'));
   ok(labelTransactionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('裁决渠道并列'));
   ok(labelTransactionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('录入面单渠道结果'));
+  ok(labelTransactionEntryProblemNote('SHIPMENT_REQUEST_NOT_VISIBLE').includes('数据可见范围'));
   ok(labelTransactionEntryProblemNote('LABEL_CHANNEL_CALL_FAILED').includes('不要再发'));
 });
 

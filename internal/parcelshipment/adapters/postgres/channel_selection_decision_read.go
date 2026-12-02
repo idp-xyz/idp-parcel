@@ -55,7 +55,7 @@ const (
 // 半边，窄口由调用方显式给。逐候选结果只对本页的决定取。
 func (registry *ChannelSelectionDecisions) ListTiedChannelSelectionDecisions(
 	ctx context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	filter ports.TiedChannelSelectionFilter,
 	limit int,
 	query cataloguepage.Query,
@@ -66,11 +66,16 @@ func (registry *ChannelSelectionDecisions) ListTiedChannelSelectionDecisions(
 	if limit < 1 {
 		return fail(fmt.Errorf("limit must be positive, got %d", limit))
 	}
+	tenant := scope.TenantID()
 	base := "tied.tenant_id = $1 AND tied.conclusion = $2"
 	args := []any{tenant.String(), domain.ChannelSelectionConcludedTied.String()}
 	if subject, narrowed := filter.Subject(); narrowed {
 		base += " AND tied.scope_ref = $3 AND tied.mapping_ref = $4"
 		args = append(args, subject.Scope().String(), subject.Mapping().String())
+	}
+	if accounts, restricted := visibleAccountValues(scope); restricted {
+		args = append(args, accounts)
+		base += " AND " + channelSelectionOfVisibleCustomer("tied", fmt.Sprintf("$%d", len(args)))
 	}
 	if filter.Awaiting() {
 		// 与 domain.ChannelTieStanding.StillAwaited 同一命题：没记包裹的判不出、照留；记了的，此后既没有更新的决定、也
@@ -123,23 +128,35 @@ func channelSelectionDecisionPosition(head channelSelectionDecisionRow, sortFiel
 	return cataloguepage.Position{Value: value, Identity: []string{head.id}}
 }
 
-// FindChannelSelectionDecision 按（租户 + 决定标识）取一条。租户维在 SQL 条件上：别的租户拿同一个标识
-// 得到的是「没有」，与真不存在同答（ADR-0029 探针纪律）。
+// channelSelectionOfVisibleCustomer 是择优决定按客户可见范围收窄的那一条（ADR-0385）：决定记下了比的那件包裹，而那件包裹落在
+// 看得见的客户账户上。没记包裹的决定认不出客户，只看得见一部分客户的人看不见它。
+func channelSelectionOfVisibleCustomer(alias, accounts string) string {
+	return "(" + alias + ".parcel_ref IS NOT NULL AND " +
+		parcelExpressionOfVisibleCustomer(alias+".tenant_id", alias+".parcel_ref", accounts) + ")"
+}
+
+// FindChannelSelectionDecision 按（读作用域 + 决定标识）取一条。租户维在 SQL 条件上：别的租户拿同一个标识
+// 得到的是「没有」，与真不存在同答（ADR-0029 探针纪律）；作用域按客户账户收窄时，看不见的那一条同样答「没有」。
 func (registry *ChannelSelectionDecisions) FindChannelSelectionDecision(
 	ctx context.Context,
-	tenant domain.TenantID,
+	scope domain.ShipmentReadScope,
 	id domain.ChannelSelectionDecisionID,
 ) (domain.ChannelSelectionDecision, bool, error) {
 	querier, err := registry.db.ReadExecutor(ctx)
 	if err != nil {
 		return domain.ChannelSelectionDecision{}, false, fmt.Errorf("find channel selection decision: %w", err)
 	}
+	tenant := scope.TenantID()
+	condition, args := "decision.tenant_id = $1 AND decision.decision_id = $2", []any{tenant.String(), id.String()}
+	if accounts, restricted := visibleAccountValues(scope); restricted {
+		condition += " AND " + channelSelectionOfVisibleCustomer("decision", "$3")
+		args = append(args, accounts)
+	}
 	heads, err := scanChannelSelectionDecisionHeads(ctx, querier,
 		`SELECT decision_id, scope_ref, mapping_ref, assembled_as_of, rule, decided_at, conclusion, parcel_ref
-		   FROM parcel_shipment.channel_selection_decision
-		  WHERE tenant_id = $1
-		    AND decision_id = $2`,
-		tenant.String(), id.String(),
+		   FROM parcel_shipment.channel_selection_decision AS decision
+		  WHERE `+condition,
+		args...,
 	)
 	if err != nil {
 		return domain.ChannelSelectionDecision{}, false, fmt.Errorf("find channel selection decision: %w", err)

@@ -10,10 +10,12 @@ import (
 
 func init() {
 	registerUnwired(labelTransactionOperationsWiring{
-		labelTransactions:     unwiredLabelTransactionOperations{},
-		labelDocuments:        unwiredLabelDocuments{},
-		labelChannel:          unwiredLabelChannelOperations{},
-		labelChannelEndpoints: unwiredLabelChannelEndpoints{},
+		labelTransactions: unwiredLabelTransactionOperations{},
+		labelDocuments:    unwiredLabelDocuments{},
+		// 面单文件给不给读的人：占位恒答给，读不回的稳定错误由 unwiredLabelDocuments 那一只交回。
+		labelDocumentVisibility: unwiredLabelDocumentVisibility{},
+		labelChannel:            unwiredLabelChannelOperations{},
+		labelChannelEndpoints:   unwiredLabelChannelEndpoints{},
 
 		channelSelectionSourcing:  unwiredChannelSelectionSourcings{},
 		channelSelectionSourcings: unwiredChannelSelectionSourcings{},
@@ -30,4 +32,10 @@ func (unwiredChannelSelectionSourcings) RegisterChannelSelectionSourcing(context
 
 func (unwiredChannelSelectionSourcings) ListCurrent(context.Context, shipmentdomain.TenantID) ([]shipmentports.ChannelSelectionSourcingRecord, error) {
 	return nil, errOrchestrationNotWired
+}
+
+type unwiredLabelDocumentVisibility struct{}
+
+func (unwiredLabelDocumentVisibility) LabelDocumentVisible(context.Context, shipmentdomain.ShipmentReadScope, shipmentdomain.LabelDocumentDigest) (bool, error) {
+	return true, nil
 }
