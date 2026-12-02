@@ -1,0 +1,23 @@
+{
+  "tenantId": "IDP-DEMO",
+  "grants": [
+    {
+      "grantId": "IDP-GRANT-SUWAN-LABEL-TRANSACTION-OPERATION-01",
+      "issuer": "http://127.0.0.1:5557/dex",
+      "subject": "CgVTVVdBThIFbG9jYWw",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "LABEL_TRANSACTION_OPERATION",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-GRANT-BASIS-SUWAN-LABEL-TRANSACTION-OPERATION-01"
+    },
+    {
+      "grantId": "IDP-GRANT-CHENYU-LABEL-TRANSACTION-OPERATION-01",
+      "issuer": "http://127.0.0.1:5557/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "LABEL_TRANSACTION_OPERATION",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-GRANT-BASIS-CHENYU-LABEL-TRANSACTION-OPERATION-01"
+    }
+  ]
+}
