@@ -115,3 +115,38 @@ func TestTheOnBehalfCancellationIntakeNamesOneParcelAndRecordsWhoAndOnWhat(t *te
 		}
 	}
 }
+
+// Covers: 代录只办代录人看得见的客户账户（dox/decisions.md「运单代录」）——撤回、取消、补充指名的委托属于看不见的客户时，
+// 与委托查不到同答；没授任何客户可见范围是什么都看不见，不是全部；点名看得见这个客户的照常受理。
+func TestOnBehalfIntakesOnlyActForCustomersTheOperatorSees(t *testing.T) {
+	withdrawal := `{"shipmentRequestId":"SHR-1","reason":"SYN-REASON-CUSTOMER-ASKED","original":"SYN-MAIL-0001"}`
+	cancellation := `{"shipmentRequestId":"SHR-1","parcelId":"DPCL-1","reason":"R","requestedAt":"2026-12-01T07:30:00Z","original":"O"}`
+	supplement := `{"shipmentRequestId":"SHR-1","basisSubmissionVersionId":"SYN-VERSION-01","original":"O","recipient":{"postalCode":"018000"}}`
+	stored := storedRequests{request: submittedRequestAwaitingSupplement(t)}
+	for name, probe := range map[string]struct {
+		sees    []string
+		refused bool
+	}{
+		"只看得见别的客户": {[]string{"SYN-ACCOUNT-09"}, true},
+		"什么都没授":    {[]string{}, true},
+		"点名看得见":    {[]string{"SYN-ACCOUNT-09", "SYN-ACCOUNT-01"}, false},
+	} {
+		authenticator := decisionAuthenticator{sees: probe.sees}
+		intake := onBehalfIntake(t, authenticator, decisionTargets{})
+		supplements, err := shipmenthttp.NewOnBehalfSupplementIntake(authenticator, decisionTargets{}, stored, onBehalfClock{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, withdrawErr := intake.IntakeWithdrawalOnBehalf(t.Context(), onBehalfRequest("token", withdrawal))
+		_, _, cancelErr := intake.IntakeCancellationOnBehalf(t.Context(), onBehalfRequest("token", cancellation))
+		_, _, supplementErr := supplements.IntakeSupplementOnBehalf(t.Context(), onBehalfRequest("token", supplement))
+		for face, got := range map[string]error{"撤回": withdrawErr, "取消": cancelErr, "补充": supplementErr} {
+			if probe.refused && !errors.Is(got, shipmenthttp.ErrOperatorNotGranted) {
+				t.Errorf("%s·%s：err = %v, want 与委托查不到同答", name, face, got)
+			}
+			if !probe.refused && got != nil {
+				t.Errorf("%s·%s：err = %v, want 受理", name, face, got)
+			}
+		}
+	}
+}
