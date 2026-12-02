@@ -1,0 +1,10 @@
+{
+  "tenantId": "IDP-DEMO",
+  "factRef": "IDP-FUNDS-QINGHE-TOPUP-02",
+  "sourceRef": "IDP-FUNDS-SOURCE-QINGHE-01",
+  "kind": "RECEIPT_CONFIRMED",
+  "currency": "CNY",
+  "amountMinor": 100000,
+  "version": "IDP-FUNDS-QINGHE-TOPUP-02/v1",
+  "occurredAt": "2026-12-01T09:00:00Z"
+}

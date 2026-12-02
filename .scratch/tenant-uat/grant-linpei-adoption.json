@@ -1,0 +1,14 @@
+{
+  "tenantId": "IDP-DEMO",
+  "grants": [
+    {
+      "grantId": "IDP-GRANT-LINPEI-ADOPTION-01",
+      "issuer": "http://127.0.0.1:5557/dex",
+      "subject": "CgZMSU5QRUkSBWxvY2Fs",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "FULFILLMENT_SEGMENT_COMMISSION_ADOPTION",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-GRANT-BASIS-ADOPTION-01"
+    }
+  ]
+}

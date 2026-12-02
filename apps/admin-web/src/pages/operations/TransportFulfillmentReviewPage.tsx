@@ -13,7 +13,7 @@ import type { TemplateViewState } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { StatusPill } from '../../components/StatusPill';
 import { parcelNoOf } from '../shipment-request/ref-no';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { RouteWorkbench, SectionTabs, notConnectedOverride } from '../network/route-workbench';
 import { usePartyNames } from '../settlement/party-names';
 import { usePlaceNames } from '../network/use-place-names';
@@ -473,6 +473,10 @@ function rowsOf(body: TransportFulfillmentListResponseBody, label: (code: string
       return body.bookings.map(bookingRowOf);
     case 'BOOKING_ANSWER_BOUNCES_LISTED':
       return body.bounces.map(bounceRowOf);
+    // 运输准备与派送待形成两册这一页没有签，只有运单详情按件去读；读口的答复类型里有它们，这里如实答没有行。
+    case 'TRANSPORT_PREPARATIONS_LISTED':
+    case 'DELIVERY_DISPATCH_PENDINGS_LISTED':
+      return [];
   }
 }
 
@@ -683,7 +687,7 @@ function RegistrySection({
         </ReviewDetail>
       )}
       onRefresh={retry}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       viewState={viewState}
     />
   );

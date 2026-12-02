@@ -1,0 +1,7 @@
+{
+  "tenantId": "IDP-DEMO",
+  "scopeRef": "IDP-UNIT-CN-EXPORT-04",
+  "action": "LOADING_DEPARTURE",
+  "boundaryRef": "IDP-PROC-CN-EXPORT",
+  "registeredAt": "2026-01-05T05:20:00Z"
+}

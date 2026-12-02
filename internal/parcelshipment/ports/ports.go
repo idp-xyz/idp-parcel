@@ -1716,6 +1716,12 @@ type ShipmentRequestSummaryRecord struct {
 	// DocumentNumbering 是委托的单据号这一格（ADR-0355 决定十一）：有号，或记下的无号情形——管理台按它注明是
 	// 上线前开立还是单据编号时区未配置，不一律写成前者。
 	DocumentNumbering domain.ShipmentDocumentNumbering
+	// Completion 是已接受委托按包裹结果派生的完成摘要（domain.DeriveShipmentCompletion，与终局形成时派生的是同一个）；
+	// HasCompletion 为假即不适用——委托不是已接受。委托的状态停在已接受不再往后走，查阅的人靠这一格分得清「受理了还在路上」
+	// 与「各件都有了结果」。DeliveredParcels 是其中终局来源结果为有效交付的件数：签收与别的终局要分得开。
+	Completion       domain.ShipmentCompletionSummary
+	HasCompletion    bool
+	DeliveredParcels int
 }
 
 // DeclaredParcelViewRecord 是详情里的一件声明包裹。测量值保持客户引用原样的字符串
@@ -1736,6 +1742,10 @@ type DeclaredParcelViewRecord struct {
 	// TrackingNumbers 是此刻仍适用、标识这一件的渠道包裹件号（含尾程件号），按形成先后；界面上叫跟踪号。作废或被替代的
 	// 不在内。一件包裹换过渠道可以有几个。
 	TrackingNumbers []string
+	// Cancelled 说这一件此刻算已取消，口径与完成摘要同一条：有有效取消、且没有当前终局。CancelledAt 是那份取消决定的时刻。
+	// 委托的完成摘要只说取消了几件，这一格说是哪几件。
+	Cancelled   bool
+	CancelledAt time.Time
 }
 
 // AcceptanceDecisionViewRecord 是详情里已形成的接受决定摘要。只带查阅要用的三样，
@@ -1804,6 +1814,31 @@ type ShipmentRequestDetailRecord struct {
 	// FinancialControl 是当前提交版本上最近一次受理判断记下的接受前财务控制结论（ADR-0379 决定三），与 RecordedJudgments 的那一格
 	// 同一份读法、同一个约定：零值即没判过。只在详情上，列表行不带——目录一页几十份委托，每份多一次读判断表换来的是列表不显示的一格。
 	FinancialControl domain.FinancialControlResult
+	// Origin 与 Destination 是当前提交版本上申报的寄件、收件地址要素。每格都空即这一段没申报；早于封闭集扩到人与街道的
+	// 快照只有邮编与国家 / 地区码两格，其余如实答空。
+	Origin      AddressPlaceViewRecord
+	Destination AddressPlaceViewRecord
+	// RequestedServiceProduct 是当前提交版本上客户声明的服务产品，原样；没声明即空。它是客户的话，不是商业依据解析采用的那一版。
+	RequestedServiceProduct string
+	// OnBehalf 是这份委托上的运单代录留痕（dox/decisions.md「运单代录」），按记下的先后：哪一种命令、指的哪一件、谁代录的、
+	// 凭的哪份原件。客户自己经客户渠道办的没有留痕，这里为空。
+	OnBehalf []OnBehalfRecord
+}
+
+// AddressPlaceViewRecord 是一段地址要素。每格都空即没申报。
+type AddressPlaceViewRecord struct {
+	PostalCode   string
+	CountryCode  string
+	Region       string
+	City         string
+	AddressLine  string
+	ContactName  string
+	ContactPhone string
+}
+
+// Empty 表示这一段没有申报任何要素。
+func (place AddressPlaceViewRecord) Empty() bool {
+	return place == AddressPlaceViewRecord{}
 }
 
 // ShipmentRequestViews 是委托查阅的读口（CONTEXT「授权查询作用域」）。

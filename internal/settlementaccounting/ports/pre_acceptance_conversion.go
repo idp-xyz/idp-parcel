@@ -59,3 +59,33 @@ type PreAcceptanceConversionBook interface {
 		convertedAt time.Time,
 	) (recorded bool, err error)
 }
+
+// ParcelOccupation 是一件包裹在某个结算作用域、某个控制请求下的份额。它比 ParcelShare 多带作用域：包裹取消时手里没有
+// 费用可以指出作用域，得按包裹把它挂着份额的各作用域找出来。
+type ParcelOccupation struct {
+	Scope      domain.SettlementScope
+	RequestID  domain.ControlRequestID
+	ShareMinor int64
+}
+
+// OccupationShareReleaseBook 是包裹取消放掉占用份额时要读写的那几格：这件包裹在受理前估价留痕里挂在哪些作用域的哪些
+// 控制请求下，哪些份额已经离开过占用。读写都在调用方已经打开的事务里。
+type OccupationShareReleaseBook interface {
+	// ParcelOccupations 交回本租户受理前估价留痕里这件包裹的各份额，按作用域、控制请求排。被取代版本的请求也在其中，
+	// 是否仍占着由账本状态回答，不由这里筛。
+	ParcelOccupations(ctx context.Context, tenant domain.TenantID, parcel string) ([]ParcelOccupation, error)
+
+	// RecordShareRelease 记一份放掉。与转出记在同一本册、同一把键上：一件包裹在一笔占用里的份额只离开一次，已转出或已放过
+	// 的交回 false。basis 是凭哪一份取消放的。
+	RecordShareRelease(
+		ctx context.Context,
+		tenant domain.TenantID,
+		scope domain.SettlementScope,
+		requestID domain.ControlRequestID,
+		parcel string,
+		kind OccupationKind,
+		minor int64,
+		basis string,
+		releasedAt time.Time,
+	) (recorded bool, err error)
+}

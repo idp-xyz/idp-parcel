@@ -28,7 +28,7 @@ const (
 	AddressElementsAnchoredOnAdoptedVersion
 	// AddressElementsUndetermined：当前采用判断为`待复核`，本上下文此刻说不出该按哪一版，不给锚也不给值。
 	AddressElementsUndetermined
-	// AddressElementsNotProvided：对象是已接受委托的成员，锚在基线上，但基线那一版上两个要素都缺席——见类型头注。
+	// AddressElementsNotProvided：对象是已接受委托的成员，锚在基线上，但基线那一版上各要素都缺席——见类型头注。
 	AddressElementsNotProvided
 	// NoAddressElements：对象不属任何已接受委托的成员集合（含集运单元与不可见对象），按统一不可见结果答。
 	NoAddressElements
@@ -59,7 +59,7 @@ type AddressElementsResolution struct {
 	anchor   SourceDataVersionAnchor
 }
 
-// AddressElementsOnBaseline 把接受基线上的一组要素包成基线锚那一格。两个要素都缺的不是基线格，是「要素缺席」——构造器拒，
+// AddressElementsOnBaseline 把接受基线上的一组要素包成基线锚那一格。各要素都缺的不是基线格，是「要素缺席」——构造器拒，
 // 调用方挑不了格。
 func AddressElementsOnBaseline(elements AddressElements) (AddressElementsResolution, error) {
 	if elements.Empty() {

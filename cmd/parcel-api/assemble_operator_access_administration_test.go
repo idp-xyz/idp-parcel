@@ -26,6 +26,7 @@ func TestOperatorAccessAdministrationAnswersFromTheOperatorChannel(t *testing.T)
 		"/operator-grant-registrations": identityhttp.OperatorGrantRegistrationsPath, "/operator-grant-revocations": identityhttp.OperatorGrantRevocationsPath,
 		"/work-device-registrations": identityhttp.WorkDeviceRegistrationsPath, "/work-device-deactivations": identityhttp.WorkDeviceDeactivationsPath,
 		"/operator-names": identityhttp.OperatorNamesPath, "/operator-name-list": identityhttp.OperatorNameListPath,
+		"/work-scope-names": identityhttp.WorkScopeNamesPath, "/work-scope-name-list": identityhttp.WorkScopeNameListPath,
 	} {
 		if constant != path {
 			t.Fatalf("路径常量 = %s，端点表字面量 %s 对不上", constant, path)

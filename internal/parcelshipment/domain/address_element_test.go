@@ -6,7 +6,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 )
 
-// Covers: PS CONTEXT「地址要素」——封闭两要素，名字面 POSTAL_CODE / COUNTRY_CODE；条目名由资料范围原词与要素名
+// Covers: PS CONTEXT「地址要素」——封闭要素集里最早的两个，名字面 POSTAL_CODE / COUNTRY_CODE；条目名由资料范围原词与要素名
 // 两段组成（既有 name/value 条目的点号命名法），寄件与收件各有各的条目，同名要素在两个范围里是两条不同的内容。
 func TestAddressElementEntryNamesAreScopedByDataGroup(t *testing.T) {
 	cases := map[string]string{
@@ -66,6 +66,52 @@ func TestAddressElementsAreReadByClosedEntryNameOnly(t *testing.T) {
 	})
 	if country, declared := blank.CountryCode(); !declared || country != "   " {
 		t.Fatalf("blank country = %q declared = %v; 全空白的值要原样在场，与「没报」分得开", country, declared)
+	}
+}
+
+// Covers: 封闭集扩到人与街道（dox/decisions.md「寄收件人资料」）——七个要素各有自己的名字面与条目名，按名读值、原样交；
+// 寄件与收件的同名格互不相顶；只报了联系人的一段不算缺席。
+func TestTheClosedSetCarriesContactAndStreetCells(t *testing.T) {
+	want := map[domain.AddressElementName]string{
+		domain.PostalCodeElement: "POSTAL_CODE", domain.CountryCodeElement: "COUNTRY_CODE", domain.RegionElement: "REGION",
+		domain.CityElement: "CITY", domain.AddressLineElement: "ADDRESS_LINE",
+		domain.ContactNameElement: "CONTACT_NAME", domain.ContactPhoneElement: "CONTACT_PHONE",
+	}
+	names := domain.AddressElementNames()
+	if len(names) != len(want) {
+		t.Fatalf("封闭集有 %d 个要素, want %d", len(names), len(want))
+	}
+	var entries []domain.CanonicalContentEntry
+	for _, name := range names {
+		if name.String() != want[name] {
+			t.Fatalf("要素名 = %q, want %q", name, want[name])
+		}
+		entries = append(entries,
+			contentEntry(t, "DELIVERY_PLACE."+want[name], " 收 "+want[name]),
+			contentEntry(t, "SENDER_PLACE."+want[name], "寄 "+want[name]))
+	}
+	destination := domain.AddressElementsOf(domain.DeliveryPlaceDataGroup(), entries)
+	origin := domain.AddressElementsOf(domain.SenderPlaceDataGroup(), entries)
+	for _, name := range names {
+		if value, declared := destination.Value(name); !declared || value != " 收 "+want[name] {
+			t.Fatalf("收件 %s = %q declared = %v; 值要原样", name, value, declared)
+		}
+		if value, declared := origin.Value(name); !declared || value != "寄 "+want[name] {
+			t.Fatalf("寄件 %s = %q declared = %v", name, value, declared)
+		}
+	}
+	if value, declared := destination.Value(domain.AddressElementName(0)); declared || value != "" {
+		t.Fatal("集外的名字读出了值")
+	}
+
+	contactOnly := domain.AddressElementsOf(domain.DeliveryPlaceDataGroup(), []domain.CanonicalContentEntry{
+		contentEntry(t, "DELIVERY_PLACE.CONTACT_NAME", "合成收件人"),
+	})
+	if contactOnly.Empty() {
+		t.Fatal("只报了联系人的一段被读成缺席")
+	}
+	if _, declared := contactOnly.PostalCode(); declared {
+		t.Fatal("没报的邮编在场")
 	}
 }
 

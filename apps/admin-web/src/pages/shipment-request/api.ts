@@ -105,6 +105,16 @@ export interface WithdrawalResponseBody {
   controlReleaseNotAccepted?: boolean;
 }
 
+// 运单代录的补充(POST /shipment-request-supplements-on-behalf)。答复形状与客户渠道的受控补充同一份;立下新版本答 201,
+// 其余各格都是 200 的业务答案。认不得的结果码照原码显示,所以 outcome 留成 string。
+export interface SupplementResponseBody {
+  outcome: string;
+  submissionVersionId?: string;
+  decisionKind?: 'ACCEPTED' | 'REJECTED';
+  pendingReason?: string;
+  continuationReference?: string;
+}
+
 // UC-PS-006 接受后取消(POST /shipment-requests/parcel-cancellations)。词取
 // application.CancelParcelOutcome 的原字符串:三种已提交走向(取消成立、待处置、
 // 拒绝)加未决、重复、冲突、不受理,以及包裹已有终局时交回既有终局那一格。
@@ -161,6 +171,20 @@ export interface ShipmentRequestSummary {
   submissionVersionId: string;
   declaredParcelCount: number;
   submittedAt: string;
+  /** 已受理的运单按包裹结果派生的完成度;没受理的整键缺席。 */
+  completion?: ShipmentCompletion;
+}
+
+/**
+ * 运单完成度(domain.ShipmentCompletionSummary 的镜像)。state 封闭三值 NONE / PARTIAL / COMPLETE;finalized 是已有结果的
+ * 件数,取消也算;cancelled 与 delivered 是其中取消的与签收的件数;total 是这一票的件数。
+ */
+export interface ShipmentCompletion {
+  state: string;
+  finalized: number;
+  cancelled: number;
+  delivered: number;
+  total: number;
 }
 
 export interface ParcelDimensions {
@@ -183,6 +207,21 @@ export interface DeclaredParcelRecord {
   trackingNumbers?: string[];
   /** 这一箱装了货物明细的哪几行各多少;整票清单时缺席。 */
   packing?: PackingDraft[];
+  /** 这一件此刻算已取消时才有（有有效取消、没有终局），是取消决定的时刻。完成度只说取消了几件，这一格说是哪几件。 */
+  cancelledAt?: string;
+}
+
+/**
+ * 一次运单代录的留痕（dox/decisions.md「运单代录」）：kind 是 SUBMISSION、SUPPLEMENT、WITHDRAWAL 或 PARCEL_CANCELLATION，只有取消
+ * 指名包裹；
+ * recordedBy 是代录的操作者（发行方#sub），original 是所凭的客户指令原件。
+ */
+export interface OnBehalfRecordView {
+  kind: string;
+  parcelId?: string;
+  recordedBy: string;
+  original: string;
+  recordedAt: string;
 }
 
 /** 详情里的一格申报内容:值原样;mark 说这一格是谁说的(THIS_DECLARATION 本单申报 / BOX_LIST 箱单 / COMMODITY_DECLARATION 商品申报资料)。 */
@@ -282,6 +321,23 @@ export interface ShipmentRequestDetail extends ShipmentRequestSummary {
    * 同一形状、同一个编码函数。没判过即不带；不带任何金额，金额在结算的受理前估价读口。
    */
   financialControl?: ReviewFinancialControlRecord;
+  /** 当前提交版本申报的寄件、收件地址要素。没申报即不带;哪一格没报,那一格缺席。 */
+  origin?: AddressPlaceRecord;
+  destination?: AddressPlaceRecord;
+  /** 客户在当前提交版本上声明的服务产品，原样；没声明即不带。 */
+  requestedServiceProduct?: string;
+  /** 这份委托上的运单代录留痕，按记下的先后；没有代录过即不带。 */
+  onBehalf?: OnBehalfRecordView[];
+}
+
+export interface AddressPlaceRecord {
+  postalCode?: string;
+  countryCode?: string;
+  region?: string;
+  city?: string;
+  addressLine?: string;
+  contactName?: string;
+  contactPhone?: string;
 }
 
 /** 列表:空结果仍是 LISTED + 空数组(空列表不泄露任何存在性,是正常业务答案)。 */
@@ -714,6 +770,22 @@ export interface ShipmentRequestDraft {
   senderAddress: string;
   recipientRelation: string;
   recipientAddress: string;
+  /**
+   * 寄件与收件的联系人、电话、城市、省州、邮编与国家或地区码。都可以不带:哪几格必须报由服务产品采用的提交条件说,
+   * 缺了运单停在待受理、等补齐,提交口不拒。留空时整个键缺席。
+   */
+  senderName?: string;
+  senderPhone?: string;
+  senderCity?: string;
+  senderRegion?: string;
+  senderPostalCode?: string;
+  senderCountryCode?: string;
+  recipientName?: string;
+  recipientPhone?: string;
+  recipientCity?: string;
+  recipientRegion?: string;
+  recipientPostalCode?: string;
+  recipientCountryCode?: string;
   /** 目的服务范围。 */
   destinationServiceScope: string;
   parcels: DeclaredParcelDraft[];
@@ -721,34 +793,83 @@ export interface ShipmentRequestDraft {
   platformShipment?: PlatformShipmentDraft;
 }
 
+/**
+ * 代录提交的线格式（dox/decisions.md「运单代录」）：运单草案，加替哪个客户录、凭的是哪一份原件、这一次录入的请求标识。
+ * accessRequestId 是判重的键：同一客户下同一标识再录一次是重放，内容不同是冲突；页面用客户单号填它。
+ */
+export interface OnBehalfShipmentRequestDraft extends ShipmentRequestDraft {
+  accessRequestId: string;
+  customerAccountId: string;
+  original: string;
+}
+
+// 撤回与取消两份草案是运单代录的线格式（dox/decisions.md「运单代录」）：运营照客户的指令原件替客户办。租户与代录人
+// 由服务端按登录身份记下，页面不送；委托只凭委托标识指名，服务端在整个租户里找。original 是客户那份指令的原件引用
+// （邮件、工单、通话记录的编号），必填——「凭什么算数」这一格不能空着。
 export interface WithdrawalDraft {
-  /** 产生委托的那次提交的来源请求标识,用来定位目标委托。 */
-  originalRequestKey: string;
-  /** 委托标识(提交成立时返回的 shipmentRequestId)。 */
+  /** 委托标识(运单号在提交前解析成它)。 */
   shipmentRequestId: string;
-  /** 当前提交版本标识,客户端未必持有,留空由服务端按当前版本裁决。 */
-  submissionVersionId?: string;
-  /** 请求方引用。撤回授权的真实角色属 PAR-COM-14,页面只收引用不判授权。 */
-  requesterReference: string;
-  /** 撤回原因引用。 */
-  reasonReference: string;
+  /** 撤回原因。 */
+  reason: string;
+  /** 客户撤回指令的原件引用。 */
+  original: string;
 }
 
 // 取消草案一次只指名一件包裹:端点一次受理一件的取消请求,批量只归组、不拥有共同
-// 状态(UC-PS-006 步骤 1),逐件分发归页面,部分成功由逐件请求自然表达。与撤回不同,
-// 取消没有自己的请求信封:编排以原提交的来源身份定位委托,同一来源身份加包裹就是
-// 取消请求的幂等键,故这里不设「取消请求标识」字段。
-export interface CancellationDraft {
-  /** 原提交的来源请求标识。委托按来源身份加编号双重指名,缺一即统一不可见。 */
-  originalRequestKey: string;
-  /** 委托标识(提交成立时返回的 shipmentRequestId)。 */
-  shipmentRequestId: string;
-  /** 目标包裹标识(委托当前提交版本的成员,出界同答统一不可见)。 */
+// 状态(UC-PS-006 步骤 1),逐件分发归页面,部分成功由逐件请求自然表达。requestedAt 是客户提出取消的时刻:
+// 它进取消的内容摘要,同一件重发要带同一个时刻,所以页面在确认那一刻定下、逐件共用。
+/** 代录补充里寄件或收件一段要补的地址要素。没填的格整键缺席,缺席即不改。 */
+export interface OnBehalfPlacePatch {
+  name?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  region?: string;
+  postalCode?: string;
+  countryCode?: string;
+}
+
+/** 代录补充里一件包裹要补的格。毛重两格、外廓四格各是一组,服务端按组整换;装箱分配只随货物明细整段重报。 */
+export interface OnBehalfParcelPatch {
   parcelId: string;
-  /** 请求方引用。取消授权的真实规则属 PAR-COM-17,页面只收引用不判授权。 */
-  requesterReference: string;
-  /** 取消原因引用。原因目录属待登记参数,按引用填写。 */
-  reasonReference: string;
+  declaredWeightValue?: string;
+  declaredWeightUnit?: string;
+  declaredLength?: string;
+  declaredWidth?: string;
+  declaredHeight?: string;
+  declaredDimensionsUnit?: string;
+  platformBoxLabel?: string;
+  packing?: PackingDraft[];
+}
+
+/**
+ * 代录补充的草案（dox/decisions.md「运单代录」）：只带客户这次补的那几格，其余由服务端照当前提交版本原样带过来。
+ * basisSubmissionVersionId 是代录的人看着补的那一版；货物明细与平台货件带了就整段换。
+ */
+export interface OnBehalfSupplementDraft {
+  shipmentRequestId: string;
+  basisSubmissionVersionId: string;
+  /** 客户补充指令的原件引用。 */
+  original: string;
+  requestedServiceProduct?: string;
+  sender?: OnBehalfPlacePatch;
+  recipient?: OnBehalfPlacePatch;
+  parcels?: OnBehalfParcelPatch[];
+  goods?: GoodsDraft;
+  platformShipment?: { platform: string; shipmentId: string; referenceId?: string };
+}
+
+export interface CancellationDraft {
+  /** 委托标识(运单号在提交前解析成它)。 */
+  shipmentRequestId: string;
+  /** 目标包裹标识(委托当前提交版本的成员)。 */
+  parcelId: string;
+  /** 取消原因。 */
+  reason: string;
+  /** 客户提出取消的时刻(RFC 3339)。 */
+  requestedAt: string;
+  /** 客户取消指令的原件引用。 */
+  original: string;
 }
 
 /**
@@ -911,21 +1032,27 @@ export interface PostIntakeManualItemResultResponseBody {
 export type { ApiResult } from '../catalogue-api';
 
 export function submitShipmentRequest(
-  draft: ShipmentRequestDraft,
+  draft: OnBehalfShipmentRequestDraft,
 ): Promise<ApiResult<SubmitResponseBody>> {
-  return post<SubmitResponseBody>('/v1/shipment-requests', draft);
+  return post<SubmitResponseBody>('/shipment-requests-on-behalf', draft);
+}
+
+export function supplementShipmentRequest(
+  draft: OnBehalfSupplementDraft,
+): Promise<ApiResult<SupplementResponseBody>> {
+  return post<SupplementResponseBody>('/shipment-request-supplements-on-behalf', draft);
 }
 
 export function withdrawShipmentRequest(
   draft: WithdrawalDraft,
 ): Promise<ApiResult<WithdrawalResponseBody>> {
-  return post<WithdrawalResponseBody>('/v1/shipment-requests/withdrawals', draft);
+  return post<WithdrawalResponseBody>('/shipment-request-withdrawals-on-behalf', draft);
 }
 
 export function cancelParcel(
   draft: CancellationDraft,
 ): Promise<ApiResult<CancellationResponseBody>> {
-  return post<CancellationResponseBody>('/v1/shipment-requests/parcel-cancellations', draft);
+  return post<CancellationResponseBody>('/shipment-request-parcel-cancellations-on-behalf', draft);
 }
 
 /** 运单列表,收哪些键见 ports.ShipmentRequestViewPages。 */

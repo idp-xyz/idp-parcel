@@ -114,6 +114,9 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   'node-handover': info('已交出'),
   'effective-delivery': good('已签收'),
   'declaration-submitted': info('已申报'),
+  // 清关单立了、申报的提交版本成了：都是放行之前的一步，还不是海关的答复。
+  'customs-case-established': info('已立清关单'),
+  'declaration-submission-formed': info('已提交申报'),
   'external-result-release-full': good('已放行'),
   'external-result-release-partial': warn('部分放行'),
   'external-result-release-conditional': warn('附条件放行'),
@@ -343,6 +346,8 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   EXCEPTION_CASE_TAKE_UP: muted('异常案件接单'),
   EXCEPTION_CASE_CLOSURE: muted('异常案件关闭'),
   EXCEPTION_CASE_MERGE: muted('异常案件归并'),
+  SIGNAL_EPISODE_END: muted('结束异常信号'),
+  SHIPMENT_REQUEST_RECORD_ON_BEHALF: muted('运单代录'),
   EVIDENCE_SUBMISSION: muted('证据登记'),
   EVIDENCE_APPRAISAL: muted('证据评价'),
   EVIDENCE_DISCLOSURE_PREPARATION: muted('证据披露版本准备'),

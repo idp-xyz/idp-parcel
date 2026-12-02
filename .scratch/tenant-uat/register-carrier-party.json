@@ -1,0 +1,12 @@
+{
+  "tenantId": "IDP-DEMO",
+  "businessParties": [
+    {
+      "partyId": "IDP-PARTY-CARRIER-TRUNK",
+      "name": "中新干线承运",
+      "revision": 1,
+      "basis": "IDP-BASIS-CARRIER-TRUNK-01",
+      "effectiveFrom": "2026-01-02T00:00:00Z"
+    }
+  ]
+}

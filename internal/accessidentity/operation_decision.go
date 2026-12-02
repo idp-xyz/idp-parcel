@@ -344,6 +344,14 @@ const DecisionLabelTransactionOperation DecisionKind = "LABEL_TRANSACTION_OPERAT
 // 面单交易的渠道结果（成功 / 部分成功 / 失败与逐件面单号）录进来，录入人与所凭原件另记留痕。谁持有是租户取值。
 const DecisionLabelChannelResultEntry DecisionKind = "LABEL_CHANNEL_RESULT_ENTRY"
 
+// DecisionSignalEpisodeEnd 是异常运营人员结束一期信号发作期：凭一份解除依据说明这段影响已经过去。它与案件的三种决定分开
+// 授予——能关案件的不因此能说信号背后的那件事已经解除；发作期结束也不关闭关联的案件。谁持有是租户取值。
+const DecisionSignalEpisodeEnd DecisionKind = "SIGNAL_EPISODE_END"
+
+// DecisionShipmentRequestRecordOnBehalf 是运单代录：运营照客户的指令原件，替客户提交运单、撤回运单、取消包裹。三个口共用
+// 这一种授予，每次必带所凭原件、记下代录人，不问合同委派（dox/decisions.md「运单代录」）。谁持有是租户取值。
+const DecisionShipmentRequestRecordOnBehalf DecisionKind = "SHIPMENT_REQUEST_RECORD_ON_BEHALF"
+
 var decisionKinds = []DecisionKind{
 	DecisionManualReviewCompletion, DecisionActiveRejection, DecisionAuthorizedDisposition,
 	DecisionControlledClosure, DecisionControlledReopening,
@@ -410,6 +418,8 @@ var decisionKinds = []DecisionKind{
 	DecisionStockImportSubmission,
 	DecisionLabelTransactionOperation,
 	DecisionLabelChannelResultEntry,
+	DecisionSignalEpisodeEnd,
+	DecisionShipmentRequestRecordOnBehalf,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

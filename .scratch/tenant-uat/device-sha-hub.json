@@ -1,0 +1,10 @@
+{
+  "tenantId": "IDP-DEMO",
+  "devices": [
+    {
+      "deviceId": "IDP-DEVICE-SHA-HUB-01",
+      "workScope": {"kind": "NODE", "reference": "SYN-NODE-SHA-HUB"},
+      "basis": "IDP-DEVICE-BASIS-SHA-HUB-01"
+    }
+  ]
+}

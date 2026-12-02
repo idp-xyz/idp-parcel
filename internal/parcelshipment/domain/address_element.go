@@ -1,5 +1,7 @@
 package domain
 
+import "strings"
+
 // 本文件是 PS CONTEXT「地址要素」词条的机制半边（pp-seams/03 裁决 1）：寄件与收件两个资料范围内，由本上下文定名的
 // 一组封闭要素。要素仍是规范化业务内容里的 name/value 条目，条目名由资料范围原词与要素名两段组成——本文件只定名字
 // 与「按名读值」的形，租户接单资料的字段怎么映到这些名字是接入侧的实例半边，这里一个渠道字段名都不认。
@@ -16,29 +18,56 @@ func SenderPlaceDataGroup() SourceDataGroupReference {
 	return SourceDataGroupReference{requiredValue{value: senderPlaceDataGroupWord}}
 }
 
-// AddressElementName 是地址要素的封闭名集。首批两个：邮编与国家 / 地区码——分区表（PP）与服务区域（NR）要的就是
-// 这两格；再长一格要先回 CONTEXT 词条改封闭集。
+// AddressElementName 是地址要素的封闭名集。邮编与国家 / 地区码是分区表（PP）与服务区域（NR）要的两格；省州、城市、
+// 街道地址、联系人姓名与联系电话是派送、面单与客服要对上人的五格（dox/decisions.md「寄收件人资料」）。再长一格要先回
+// CONTEXT 词条改封闭集。
+//
+// 后五格带着个人信息：只留在委托快照与资料版本上，由委托查阅交给持有读面的人；过界的地理投影（CarriedGeoProjection）
+// 不带它们。
 type AddressElementName uint8
 
 const (
 	AddressElementNameInvalid AddressElementName = iota
 	PostalCodeElement
 	CountryCodeElement
+	RegionElement
+	CityElement
+	AddressLineElement
+	ContactNameElement
+	ContactPhoneElement
+
+	// addressElementEnd 不是要素，是遍历的上界：新要素加在它前面，读、存、判在场就都看得见。
+	addressElementEnd
 )
 
+var addressElementWords = [addressElementEnd]string{
+	PostalCodeElement:   "POSTAL_CODE",
+	CountryCodeElement:  "COUNTRY_CODE",
+	RegionElement:       "REGION",
+	CityElement:         "CITY",
+	AddressLineElement:  "ADDRESS_LINE",
+	ContactNameElement:  "CONTACT_NAME",
+	ContactPhoneElement: "CONTACT_PHONE",
+}
+
 func (name AddressElementName) String() string {
-	switch name {
-	case PostalCodeElement:
-		return "POSTAL_CODE"
-	case CountryCodeElement:
-		return "COUNTRY_CODE"
-	default:
+	if !name.valid() {
 		return ""
 	}
+	return addressElementWords[name]
 }
 
 func (name AddressElementName) valid() bool {
-	return name == PostalCodeElement || name == CountryCodeElement
+	return name > AddressElementNameInvalid && name < addressElementEnd
+}
+
+// AddressElementNames 按定义次序交回封闭集里的每个要素名；读条目、落库与读回都按它走，不各写一份名单。
+func AddressElementNames() []AddressElementName {
+	names := make([]AddressElementName, 0, addressElementEnd-1)
+	for name := PostalCodeElement; name < addressElementEnd; name++ {
+		names = append(names, name)
+	}
+	return names
 }
 
 // addressElementEntrySeparator 沿用既有 name/value 条目的点号命名法（隔离形态词表 `sender.address` 一类）。
@@ -53,49 +82,63 @@ func AddressElementEntryName(group SourceDataGroupReference, element AddressElem
 // AddressElements 是一个资料范围（寄件或收件）上的地址要素取值：每个要素至多一格，缺席如实。值原样保全——邮编的格式
 // 与前缀粒度属实例半边（ADR-0109「随首份真实分区表定」），本上下文不校验、不规范化、不去空白。
 //
-// 两格各带一个在场标志而不是用空串表缺席：客户给的串本上下文不去空白，一个全是空白的值与「没报」得分得开。「没报」
+// 每格各带一个在场标志而不是用空串表缺席：客户给的串本上下文不去空白，一个全是空白的值与「没报」得分得开。「没报」
 // 含显式清空，而显式清空按 CanonicalContentEntry 的定义就是一条值为空串的条目——值层面只认这一种缺席，空白串不是
 // 空串，原样在场；同名多条互相矛盾那一路的缺席由 AddressElementsOf 自己的头注讲。
+//
+// 用定长数组而不是切片：这份值随快照整值比较，数组可比、零值即全缺席。
 type AddressElements struct {
-	postalCode          string
-	postalCodeDeclared  bool
-	countryCode         string
-	countryCodeDeclared bool
+	values   [addressElementEnd]string
+	declared [addressElementEnd]bool
+}
+
+// Value 按要素名取值；第二个返回值为假即该范围上没报这一格（含显式清空），不是「读不到」。集外的名字恒答缺席。
+func (elements AddressElements) Value(element AddressElementName) (string, bool) {
+	if !element.valid() {
+		return "", false
+	}
+	return elements.values[element], elements.declared[element]
 }
 
 // PostalCode 的第二个返回值为假即该范围上没报邮编（含显式清空），不是「读不到」。
 func (elements AddressElements) PostalCode() (string, bool) {
-	return elements.postalCode, elements.postalCodeDeclared
+	return elements.Value(PostalCodeElement)
 }
 
 // CountryCode 的第二个返回值为假即该范围上没报国家 / 地区码。
 func (elements AddressElements) CountryCode() (string, bool) {
-	return elements.countryCode, elements.countryCodeDeclared
+	return elements.Value(CountryCodeElement)
 }
 
-// Empty 报告两个要素都缺席——「要素缺席答缺」那一格的整体判据，读口据此不必逐格问。
+// Empty 报告每个要素都缺席——「要素缺席答缺」那一格的整体判据，读口据此不必逐格问。
 func (elements AddressElements) Empty() bool {
-	return !elements.postalCodeDeclared && !elements.countryCodeDeclared
+	return elements.declared == [addressElementEnd]bool{}
+}
+
+// filled 报告点名的各格都报了、且不是全空白。提交条件按它判「报了没有」：值原样保全，所以全是空白的一格照旧在场，
+// 但拿它去派送对不上任何人，不算报了。
+func (elements AddressElements) filled(names ...AddressElementName) bool {
+	for _, name := range names {
+		value, declared := elements.Value(name)
+		if !declared || strings.TrimSpace(value) == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // with 记下某个要素的取值；集外的名字不落任何一格。
 func (elements AddressElements) with(element AddressElementName, value string) AddressElements {
-	switch element {
-	case PostalCodeElement:
-		elements.postalCode, elements.postalCodeDeclared = value, true
-	case CountryCodeElement:
-		elements.countryCode, elements.countryCodeDeclared = value, true
+	if element.valid() {
+		elements.values[element], elements.declared[element] = value, true
 	}
 	return elements
 }
 
 // without 抹掉某个要素——同名多条互相矛盾时两条都不认走这里。
 func (elements AddressElements) without(element AddressElementName) AddressElements {
-	switch element {
-	case PostalCodeElement:
-		elements.postalCode, elements.postalCodeDeclared = "", false
-	case CountryCodeElement:
-		elements.countryCode, elements.countryCodeDeclared = "", false
+	if element.valid() {
+		elements.values[element], elements.declared[element] = "", false
 	}
 	return elements
 }

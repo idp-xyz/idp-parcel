@@ -70,7 +70,7 @@ func (entry CanonicalContentEntry) valid() bool {
 // （AddressElements 头注那一句）。同名多条互相矛盾时两条都不认，读口不替客户挑。
 func AddressElementsOf(group SourceDataGroupReference, entries []CanonicalContentEntry) AddressElements {
 	var elements AddressElements
-	for _, element := range []AddressElementName{PostalCodeElement, CountryCodeElement} {
+	for _, element := range AddressElementNames() {
 		wanted := AddressElementEntryName(group, element)
 		matched := 0
 		for _, entry := range entries {

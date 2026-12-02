@@ -7,7 +7,7 @@ import { moduleInfoById } from '../../navigation';
 import { OperatorRefusalNote } from '../../components/states';
 import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 import { RecordDetailPanel, RouteWorkbench, SectionTabs, techRows, type RowStatus } from '../network/route-workbench';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword, type CatalogueCursor } from '../use-catalogue-cursor';
 import { useMayMakeDecision } from '../use-operator-grants';
@@ -163,7 +163,7 @@ export function EffectiveTimeJudgmentPage() {
           columns={columns}
           renderDetail={(row, close) => <FactDetail key={row.key} row={row} mayJudge={mayJudge} onClose={close} onJudged={retry} />}
           onRefresh={cursor ? cursor.retry : undefined}
-          toolbarRight={cursor?.pagination ? <CursorPager pagination={cursor.pagination} /> : undefined}
+          pagination={cursor?.pagination}
           viewState={factListViewState(answer, source, view, rows.length, retry, {
             module: info,
             endpoint: `GET /transport-fulfillment-external-tracking-facts?source=…&view=${view}`,

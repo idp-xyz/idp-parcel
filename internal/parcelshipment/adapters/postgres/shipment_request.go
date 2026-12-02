@@ -398,6 +398,35 @@ type elementsDocument struct {
 type addressElementsDocument struct {
 	PostalCode  string `json:"postalCode,omitempty"`
 	CountryCode string `json:"countryCode,omitempty"`
+	// 下面五格是后来加进封闭集的（dox/decisions.md「寄收件人资料」）：早于它的快照没有这几个键，读回即没报。零迁移。
+	Region       string `json:"region,omitempty"`
+	City         string `json:"city,omitempty"`
+	AddressLine  string `json:"addressLine,omitempty"`
+	ContactName  string `json:"contactName,omitempty"`
+	ContactPhone string `json:"contactPhone,omitempty"`
+}
+
+// cell 交回某个要素在文档里的那一格；集外的名字没有格。存与读都按 domain.AddressElementNames 走这一处，封闭集加了名字
+// 而这里没加格，往返测试会看见那一格丢了。
+func (document *addressElementsDocument) cell(element domain.AddressElementName) *string {
+	switch element {
+	case domain.PostalCodeElement:
+		return &document.PostalCode
+	case domain.CountryCodeElement:
+		return &document.CountryCode
+	case domain.RegionElement:
+		return &document.Region
+	case domain.CityElement:
+		return &document.City
+	case domain.AddressLineElement:
+		return &document.AddressLine
+	case domain.ContactNameElement:
+		return &document.ContactName
+	case domain.ContactPhoneElement:
+		return &document.ContactPhone
+	default:
+		return nil
+	}
 }
 
 type sourceDocument struct {
@@ -572,17 +601,17 @@ func elementsDocumentOf(elements domain.DeclaredAddressElements) *elementsDocume
 	}
 }
 
-// addressElementsDocumentOf 摊一个范围上的取值；两格都缺交回 nil。
+// addressElementsDocumentOf 摊一个范围上的取值；各格都缺交回 nil。
 func addressElementsDocumentOf(elements domain.AddressElements) *addressElementsDocument {
 	if elements.Empty() {
 		return nil
 	}
 	document := &addressElementsDocument{}
-	if postal, declared := elements.PostalCode(); declared {
-		document.PostalCode = postal
-	}
-	if country, declared := elements.CountryCode(); declared {
-		document.CountryCode = country
+	for _, element := range domain.AddressElementNames() {
+		value, declared := elements.Value(element)
+		if cell := document.cell(element); declared && cell != nil {
+			*cell = value
+		}
 	}
 	return document
 }
@@ -593,14 +622,14 @@ func (document *addressElementsDocument) addressElements(group domain.SourceData
 	if document == nil {
 		return domain.AddressElements{}, nil
 	}
-	entries := make([]domain.CanonicalContentEntry, 0, 2)
-	for element, value := range map[domain.AddressElementName]string{
-		domain.PostalCodeElement:  document.PostalCode,
-		domain.CountryCodeElement: document.CountryCode,
-	} {
-		if value == "" {
+	names := domain.AddressElementNames()
+	entries := make([]domain.CanonicalContentEntry, 0, len(names))
+	for _, element := range names {
+		cell := document.cell(element)
+		if cell == nil || *cell == "" {
 			continue
 		}
+		value := *cell
 		entry, err := domain.NewCanonicalContentEntry(domain.AddressElementEntryName(group, element), value)
 		if err != nil {
 			return domain.AddressElements{}, err

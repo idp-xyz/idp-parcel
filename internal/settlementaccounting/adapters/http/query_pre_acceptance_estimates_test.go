@@ -46,7 +46,7 @@ func TestPreAcceptanceEstimatesAnswerThePinnedShape(t *testing.T) {
 			}},
 			Occupations: []ports.PreAcceptanceOccupation{
 				{Kind: ports.OccupationFundsFreeze, ID: "FRZ-1", Status: "HELD", AmountMinor: 1536, Currency: "CNY",
-					FormedAt: at.Add(time.Minute), ConvertedMinor: 0},
+					FormedAt: at.Add(time.Minute), ConvertedMinor: 0, ShareReleasedMinor: 512, ShareReleasedAt: &released},
 				{Kind: ports.OccupationCreditExposure, ID: "EXP-1", Status: "RELEASED", AmountMinor: 1536, Currency: "CNY",
 					FormedAt: at.Add(time.Minute), ReleasedAt: &released},
 			},
@@ -87,9 +87,11 @@ func TestPreAcceptanceEstimatesAnswerThePinnedShape(t *testing.T) {
 				}},
 				"occupations": []any{
 					map[string]any{"kind": "FUNDS_FREEZE", "id": "FRZ-1", "status": "HELD", "amount": "1536", "currency": "CNY",
-						"formedAt": "2026-11-11T08:01:00Z", "convertedAmount": "0"},
+						"formedAt": "2026-11-11T08:01:00Z", "convertedAmount": "0",
+						"shareReleasedAmount": "512", "shareReleasedAt": "2026-11-11T12:00:00Z"},
 					map[string]any{"kind": "CREDIT_EXPOSURE", "id": "EXP-1", "status": "RELEASED", "amount": "1536", "currency": "CNY",
-						"formedAt": "2026-11-11T08:01:00Z", "releasedAt": "2026-11-11T12:00:00Z", "convertedAmount": "0"},
+						"formedAt": "2026-11-11T08:01:00Z", "releasedAt": "2026-11-11T12:00:00Z", "convertedAmount": "0",
+						"shareReleasedAmount": "0"},
 				},
 			},
 			map[string]any{

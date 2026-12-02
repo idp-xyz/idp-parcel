@@ -88,6 +88,9 @@ func (views *ShipmentRequestViews) ListVisible(
 	if err != nil {
 		return fail(err)
 	}
+	if err := attachCompletions(ctx, querier, scope.TenantID(), records); err != nil {
+		return fail(err)
+	}
 	page, err := cataloguepage.Finish(query, records, limit, total, summaryPosition)
 	if err != nil {
 		return fail(err)
@@ -134,6 +137,9 @@ func (views *ShipmentRequestViews) ListVisibleByDocumentNumber(
 	if err != nil {
 		return nil, fmt.Errorf("list shipment request views by document number: %w", err)
 	}
+	if err := attachCompletions(ctx, querier, scope.TenantID(), records); err != nil {
+		return nil, fmt.Errorf("list shipment request views by document number: %w", err)
+	}
 	return records, nil
 }
 
@@ -171,7 +177,95 @@ func (views *ShipmentRequestViews) ListVisibleByIDs(
 	if err != nil {
 		return nil, fmt.Errorf("list shipment request views by ids: %w", err)
 	}
+	if err := attachCompletions(ctx, querier, scope.TenantID(), records); err != nil {
+		return nil, fmt.Errorf("list shipment request views by ids: %w", err)
+	}
 	return records, nil
+}
+
+// attachCompletions 给已接受的委托挂上完成摘要。成员的结果来自两处，与终局形成时的派生同一口径（application 的
+// deriveCompletion）：当前有效的终局，没有终局时看有效取消。逐件读回再交领域的 DeriveShipmentCompletion 派生，本读面不另数一套。
+// 不是已接受的委托不派生：取消与终局只对已接受的委托开放。
+func attachCompletions(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	records []ports.ShipmentRequestSummaryRecord,
+) error {
+	at := make(map[string]int, len(records))
+	var ids []string
+	for index, record := range records {
+		if record.State == domain.ShipmentRequestAccepted {
+			at[record.ShipmentRequestID.String()] = index
+			ids = append(ids, record.ShipmentRequestID.String())
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT r.shipment_request_id, member.parcel_id, f.outcome_kind,
+		        EXISTS (
+		            SELECT 1
+		              FROM parcel_shipment.parcel_cancellation c
+		             WHERE c.tenant_id = r.tenant_id
+		               AND c.parcel_id = member.parcel_id
+		               AND `+effectiveCancellation+`)
+		   FROM parcel_shipment.shipment_request r
+		  CROSS JOIN LATERAL unnest(r.declared_parcel_ids) AS member(parcel_id)
+		   LEFT JOIN parcel_shipment.final_outcome f
+		          ON f.tenant_id = r.tenant_id
+		         AND f.parcel_id = member.parcel_id
+		         AND f.is_current
+		  WHERE r.tenant_id = $1
+		    AND r.shipment_request_id = ANY($2::text[])`,
+		tenant.String(), ids)
+	if err != nil {
+		return fmt.Errorf("completion: %w", err)
+	}
+	defer rows.Close()
+	members := make(map[int][]domain.MemberFinalState, len(ids))
+	delivered := make(map[int]int, len(ids))
+	for rows.Next() {
+		var (
+			request, parcel string
+			outcomeKind     *string
+			cancelled       bool
+		)
+		if err := rows.Scan(&request, &parcel, &outcomeKind, &cancelled); err != nil {
+			return fmt.Errorf("completion: %w", err)
+		}
+		index, known := at[request]
+		if !known {
+			continue
+		}
+		member, err := domain.NewDeclaredParcelID(parcel)
+		if err != nil {
+			return fmt.Errorf("completion: %w", err)
+		}
+		// 有当前终局就按终局算；取消只在没有终局时才算数，免得一件既有终局又有取消的被数成取消。
+		state := domain.MemberFinalState{Parcel: member, Finalized: outcomeKind != nil}
+		if !state.Finalized && cancelled {
+			state.Finalized, state.Cancelled = true, true
+		}
+		if outcomeKind != nil && *outcomeKind == domain.EffectiveDeliveryOutcome.String() {
+			delivered[index]++
+		}
+		members[index] = append(members[index], state)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("completion: %w", err)
+	}
+	for index, states := range members {
+		summary, err := domain.DeriveShipmentCompletion(states)
+		if err != nil {
+			return fmt.Errorf("completion of %s: %w", records[index].ShipmentRequestID, err)
+		}
+		records[index].Completion = summary
+		records[index].HasCompletion = true
+		records[index].DeliveredParcels = delivered[index]
+	}
+	return nil
 }
 
 // collectSummaries 把一条概要查询的结果逐行过 summaryRow.record 收齐，并关掉结果集。
@@ -229,6 +323,11 @@ func (views *ShipmentRequestViews) FindVisibleByID(
 	if err != nil {
 		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
 	}
+	summaries := []ports.ShipmentRequestSummaryRecord{summary}
+	if err := attachCompletions(ctx, querier, scope.TenantID(), summaries); err != nil {
+		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
+	}
+	summary = summaries[0]
 	var document requestDocument
 	if err := json.Unmarshal(raw, &document); err != nil {
 		return ports.ShipmentRequestDetailRecord{}, false,
@@ -246,6 +345,14 @@ func (views *ShipmentRequestViews) FindVisibleByID(
 	if err := attachTrackingNumbers(ctx, querier, scope.TenantID(), detail.DeclaredParcels); err != nil {
 		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
 	}
+	if summary.State == domain.ShipmentRequestAccepted {
+		if err := attachParcelCancellations(ctx, querier, scope.TenantID(), detail.DeclaredParcels); err != nil {
+			return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
+		}
+	}
+	if detail.OnBehalf, err = loadOnBehalfRecords(ctx, querier, scope.TenantID(), detail.ShipmentRequestID); err != nil {
+		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
+	}
 	// 财务控制结论按当前提交版本取，用的是 LoadRecordedJudgments 那一个 loadFinancialControl（ADR-0379 决定三）：复核详情与
 	// 委托详情读同一张表同一条 SQL，另写一条迟早一边取最近、一边取最早。作用域已在上面的 WHERE 上过了，这里按租户与委托取。
 	detail.FinancialControl, err = loadFinancialControl(ctx, querier, scope.TenantID(), detail.ShipmentRequestID, detail.SubmissionVersionID)
@@ -253,6 +360,94 @@ func (views *ShipmentRequestViews) FindVisibleByID(
 		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
 	}
 	return detail, true, nil
+}
+
+// attachParcelCancellations 给已取消的各件标上取消时刻。「已取消」与完成摘要同一口径（attachCompletions）：有有效取消、且
+// 没有当前终局——一件既有终局又有取消的按终局算，不标成取消。一件上有几份有效取消时取最早的那一份。只对已接受的委托调：
+// 取消只对已接受的委托开放。
+func attachParcelCancellations(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	parcels []ports.DeclaredParcelViewRecord,
+) error {
+	if len(parcels) == 0 {
+		return nil
+	}
+	refs := make([]string, len(parcels))
+	at := make(map[string]int, len(parcels))
+	for index, parcel := range parcels {
+		refs[index] = parcel.Parcel.String()
+		at[refs[index]] = index
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT c.parcel_id, min(c.decided_at)
+		   FROM parcel_shipment.parcel_cancellation c
+		  WHERE c.tenant_id = $1
+		    AND c.parcel_id = ANY($2::text[])
+		    AND `+effectiveCancellation+`
+		    AND NOT EXISTS (
+		        SELECT 1
+		          FROM parcel_shipment.final_outcome f
+		         WHERE f.tenant_id = c.tenant_id
+		           AND f.parcel_id = c.parcel_id
+		           AND f.is_current)
+		  GROUP BY c.parcel_id`,
+		tenant.String(), refs)
+	if err != nil {
+		return fmt.Errorf("parcel cancellations: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var parcel string
+		var decidedAt time.Time
+		if err := rows.Scan(&parcel, &decidedAt); err != nil {
+			return fmt.Errorf("parcel cancellations: %w", err)
+		}
+		if index, known := at[parcel]; known {
+			parcels[index].Cancelled = true
+			parcels[index].CancelledAt = decidedAt
+		}
+	}
+	return rows.Err()
+}
+
+// loadOnBehalfRecords 读这份委托上的运单代录留痕，按记下的先后。册上的命令种类认不出就是库与本构建不同步，报错而不是
+// 跳过——跳过会让一次代录看起来没有人办过。
+func loadOnBehalfRecords(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	requestID domain.ShipmentRequestID,
+) ([]ports.OnBehalfRecord, error) {
+	rows, err := querier.Query(ctx,
+		`SELECT command_kind, request_key, parcel_id, customer_account_id, recorded_by, original, recorded_at
+		   FROM parcel_shipment.on_behalf_record
+		  WHERE tenant_id = $1
+		    AND shipment_request_id = $2
+		  ORDER BY recorded_at, command_kind, parcel_id`,
+		tenant.String(), requestID.String())
+	if err != nil {
+		return nil, fmt.Errorf("on-behalf records: %w", err)
+	}
+	defer rows.Close()
+	var records []ports.OnBehalfRecord
+	for rows.Next() {
+		var kind, account string
+		record := ports.OnBehalfRecord{TenantID: tenant, ShipmentRequestID: requestID}
+		if err := rows.Scan(&kind, &record.RequestKey, &record.Parcel, &account, &record.RecordedBy, &record.Original, &record.RecordedAt); err != nil {
+			return nil, fmt.Errorf("on-behalf records: %w", err)
+		}
+		var known bool
+		if record.Kind, known = domain.OnBehalfCommandKindNamed(kind); !known {
+			return nil, fmt.Errorf("on-behalf records: 命令种类不是本上下文的取值：%q", kind)
+		}
+		if record.CustomerAccount, err = domain.NewCustomerAccountID(account); err != nil {
+			return nil, fmt.Errorf("on-behalf records: %w", err)
+		}
+		records = append(records, record)
+	}
+	return records, rows.Err()
 }
 
 // attachTrackingNumbers 给每件包裹挂上此刻仍适用的渠道包裹件号（界面词「跟踪号」，ADR-0374 决定六）。号在外部标识关联册里，不在
@@ -457,6 +652,9 @@ func detailRecord(
 		Goods:                        goods,
 		GoodsStanding:                standing,
 		PlatformShipment:             shipment,
+		Origin:                       addressPlaceOf(document.CurrentVersion.Elements, true),
+		Destination:                  addressPlaceOf(document.CurrentVersion.Elements, false),
+		RequestedServiceProduct:      document.CurrentVersion.RequestedProduct,
 	}
 	if document.Decision != nil {
 		decisionID, err := domain.NewAcceptanceDecisionID(document.Decision.DecisionID)
@@ -471,6 +669,30 @@ func detailRecord(
 		}
 	}
 	return detail, nil
+}
+
+func addressPlaceOf(elements *elementsDocument, sender bool) ports.AddressPlaceViewRecord {
+	if elements == nil {
+		return ports.AddressPlaceViewRecord{}
+	}
+	var place *addressElementsDocument
+	if sender {
+		place = elements.Sender
+	} else {
+		place = elements.Delivery
+	}
+	if place == nil {
+		return ports.AddressPlaceViewRecord{}
+	}
+	return ports.AddressPlaceViewRecord{
+		PostalCode:   place.PostalCode,
+		CountryCode:  place.CountryCode,
+		Region:       place.Region,
+		City:         place.City,
+		AddressLine:  place.AddressLine,
+		ContactName:  place.ContactName,
+		ContactPhone: place.ContactPhone,
+	}
 }
 
 func declaredParcelRecords(version versionDocument) ([]ports.DeclaredParcelViewRecord, error) {

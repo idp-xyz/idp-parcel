@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "mappings": [
+    {
+      "mappingId": "IDP-MAP-EF-CUSTOMS-EXTERNAL-RESULT-01",
+      "capability": "EXTERNAL_FACT",
+      "factKind": "CUSTOMS_EXTERNAL_RESULT",
+      "objectScope": "SYN-PILOT-SCOPE/external-facts@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CUSTOMS-EXT-01"
+    }
+  ]
+}

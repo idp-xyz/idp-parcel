@@ -140,6 +140,44 @@ func TestCustomerChargesTotalFollowsTheStageFilterAndTheKeyword(t *testing.T) {
 	}, func(row ports.CustomerChargeCatalogueRow) string { return row.Charge })
 }
 
+// Covers: parcel 筛选维——预估费用没有来源事实，q 找不到它属哪一件；按包裹逐字问，答出形成它的销售评价请求指名的那一件，
+// 委托级请求形成的费用属那一票的各件。逐字比：包裹号是另一件的前缀不算；别的租户同号不算；维内为或，与阶段为与。
+func TestCustomerChargesNarrowByTheParcelTheirRequestNames(t *testing.T) {
+	fixture := newCatalogueFixture(t)
+	tenant := catalogueTenantID(t, catalogueTenant)
+	for _, charge := range []string{"SYN-CHG-1", "SYN-CHG-2", "SYN-CHG-3", "SYN-CHG-4"} {
+		fixture.seedCustomerCharge(t, catalogueTenant, charge, "SYN-FEE-01", "ESTIMATED", "SYN-CUR-01", 100, "SYN-CUR-01", 100, "", "")
+	}
+	fixture.seedCustomerCharge(t, "SYN-TENANT-B", "SYN-CHG-9", "SYN-FEE-01", "ESTIMATED", "SYN-CUR-01", 100, "SYN-CUR-01", 100, "", "")
+	parcelRequest := func(tenant, charge, parcel string) {
+		fixture.seed(t, `INSERT INTO settlement_accounting.sell_evaluation_request
+			(tenant_id, request_id, parcel_id, account_id, settlement_currency, pricing_scope_id,
+			 billing_moment, source_fact_ref, pricing_basis_at, recorded_at, state, customer_charge_id, generation)
+			VALUES ($1, $2, $3, 'SYN-ACCOUNT', 'SYN-CUR-01', 'SYN-SCOPE', 'NETWORK_INTAKE_ADOPTED', 'SYN-FACT', $4, $4, 'FORMED', $5, 1)`,
+			tenant, "SYN-REQ-"+charge, parcel, catalogueBaseAt, charge)
+	}
+	parcelRequest(catalogueTenant, "SYN-CHG-1", "SYN-PARCEL-1")
+	parcelRequest(catalogueTenant, "SYN-CHG-2", "SYN-PARCEL-10")
+	parcelRequest("SYN-TENANT-B", "SYN-CHG-9", "SYN-PARCEL-1")
+	fixture.seed(t, `INSERT INTO settlement_accounting.shipment_sell_evaluation_request
+		(tenant_id, request_id, shipment_id, member_ids, account_id, settlement_currency, pricing_scope_id, pricing_scope_ids,
+		 billing_moment, source_fact_ref, pricing_basis_at, recorded_at, state, customer_charge_id, generation)
+		VALUES ($1, 'SYN-SHIPREQ-1', 'SYN-SHIPMENT-1', ARRAY['SYN-PARCEL-2', 'SYN-PARCEL-3'], 'SYN-ACCOUNT', 'SYN-CUR-01', 'SYN-SCOPE',
+		        ARRAY['SYN-SCOPE'], 'SHIPMENT_MEMBERS_INTAKE_ADOPTED', 'SYN-FACT', $2, $2, 'FORMED', 'SYN-CHG-3', 1)`,
+		catalogueTenant, catalogueBaseAt)
+
+	catalogueWalkCases(t, ports.CustomerChargePages, map[string]catalogueWalkCase{
+		"逐包裹计费的一件":   {values: url.Values{"parcel": {"SYN-PARCEL-1"}}, want: [][]string{{"SYN-CHG-1"}}, total: 1},
+		"逐委托计费的其中一件": {values: url.Values{"parcel": {"SYN-PARCEL-3"}}, want: [][]string{{"SYN-CHG-3"}}, total: 1},
+		"维内为或":       {values: url.Values{"parcel": {"SYN-PARCEL-10", "SYN-PARCEL-2"}}, want: [][]string{{"SYN-CHG-2", "SYN-CHG-3"}}, total: 2},
+		"没有请求指名的包裹":  {values: url.Values{"parcel": {"SYN-PARCEL"}}, want: [][]string{{}}, total: 0},
+		"与阶段为与":      {values: url.Values{"parcel": {"SYN-PARCEL-1"}, "stage": {"CONFIRMED"}}, want: [][]string{{}}, total: 0},
+		"不带这一维照旧是整册": {values: url.Values{}, want: [][]string{{"SYN-CHG-1", "SYN-CHG-2", "SYN-CHG-3", "SYN-CHG-4"}}, total: 4},
+	}, func(query cataloguepage.Query) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error) {
+		return fixture.charges.ListCustomerCharges(t.Context(), tenant, 10, query)
+	}, func(row ports.CustomerChargeCatalogueRow) string { return row.Charge })
+}
+
 // Covers: spec「缺省序保今天的次序」「行标识取登记表主键去掉租户那几段」——供应商预期成本版本册按发生项正序、同一发生项按（费用项目、版本）翻页：翻页期间新登的发生项不让后面的页
 // 重出或漏行；页大小 1 逐行走，游标落在同一条版本链中间、同一发生项的两条链之间、两个发生项之间都接得上；版本号最小的 SYN-COST-1
 // 属另一条链，排在 SYN-FEE-A 那条链之后。recordedAt 落在登记时刻列上；q 命中费用项目，% 按字面。

@@ -1,0 +1,7 @@
+{
+  "tenant": "IDP-DEMO",
+  "planId": "IDP-PLAN-CN-SG-SELL-01",
+  "version": "v2",
+  "successorVersion": "v3",
+  "reference": "IDP-CARD-SELL-V2-RETIRE-ROUNDING"
+}

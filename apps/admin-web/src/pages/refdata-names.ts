@@ -11,6 +11,8 @@ import type { ApiResult, CountryListResponseBody, CurrencyListResponseBody } fro
 export interface RefdataNames {
   readonly countries: ReadonlyMap<string, string>;
   readonly currencies: ReadonlyMap<string, string>;
+  /** 币种码 → 最小币单位小数位。目录没读回时缺席，调用方不猜。 */
+  readonly currencyScales?: ReadonlyMap<string, number>;
 }
 
 export const emptyRefdataNames: RefdataNames = { countries: new Map(), currencies: new Map() };
@@ -41,6 +43,11 @@ export function currencyLabel(code: string, names: RefdataNames = currentNames):
   return labelOf(names.currencies, code);
 }
 
+/** 币种的最小币单位小数位。目录没读回、或这码不在目录里，答 undefined——页面不替币种猜小数位。 */
+export function currencyMinorScale(code: string, names: RefdataNames = currentNames): number | undefined {
+  return names.currencyScales?.get(code);
+}
+
 export interface RefdataNamesResult {
   names: RefdataNames;
   /** 两本目录都读回了才算完整；不完整的不进缓存，下次挂载再问。 */
@@ -54,10 +61,16 @@ export function refdataNamesFromAnswers(
 ): RefdataNamesResult {
   const countryNames = new Map<string, string>();
   const currencyNames = new Map<string, string>();
+  const currencyScales = new Map<string, number>();
   if (countries.kind === 'outcome') for (const row of countries.body.countries) countryNames.set(row.code, row.nameZh);
-  if (currencies.kind === 'outcome') for (const row of currencies.body.currencies) currencyNames.set(row.code, row.nameZh);
+  if (currencies.kind === 'outcome') {
+    for (const row of currencies.body.currencies) {
+      currencyNames.set(row.code, row.nameZh);
+      if (Number.isInteger(row.minorUnitScale)) currencyScales.set(row.code, row.minorUnitScale);
+    }
+  }
   return {
-    names: { countries: countryNames, currencies: currencyNames },
+    names: { countries: countryNames, currencies: currencyNames, currencyScales },
     complete: countries.kind === 'outcome' && currencies.kind === 'outcome',
   };
 }

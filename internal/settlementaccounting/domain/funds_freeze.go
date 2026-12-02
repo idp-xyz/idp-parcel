@@ -19,6 +19,8 @@ var (
 	ErrFreezeNotFound            = errors.New("settlement accounting: freeze not found")
 	// ErrInvalidConversion 拒绝不合规则的转正式扣费：金额非正、超出冻结或暴露尚未转的余额，或对象已不在占着的状态。
 	ErrInvalidConversion = errors.New("settlement accounting: invalid conversion of an occupation")
+	// ErrInvalidShareRelease 拒绝不合规则的份额释放：金额非正、超出冻结或暴露还占着的余额，或对象已不在占着的状态。
+	ErrInvalidShareRelease = errors.New("settlement accounting: invalid share release of an occupation")
 )
 
 type requiredValue struct {
@@ -205,8 +207,8 @@ const (
 	FreezeHeld
 	FreezeReleased
 	FreezeRestricted
-	// FreezeConverted 是冻结已全部转为正式扣费：原金额一分不剩地转过去了，不再占用资金。部分转出时仍是 FreezeHeld，
-	// 只是占着的金额少了已转出的那截（HeldMinor）。
+	// FreezeConverted 是冻结各份都离开了占用、其中有转为正式扣费的：不再占用资金。部分转出或部分按份额放掉时仍是
+	// FreezeHeld，只是占着的金额少了已离开的那截（HeldMinor）。
 	FreezeConverted
 )
 
@@ -236,9 +238,13 @@ type FundsFreeze struct {
 	releasedAt  time.Time
 	reason      RestrictionReason
 	// convertedMinor 是已转为正式扣费的金额，convertedAt 是最近一次转出的时刻。原金额与原冻结时间不因转出而改写：
-	// 冻结发生过这件事不因转出而不曾发生，仍占着的金额是 amountMinor - convertedMinor。
+	// 冻结发生过这件事不因转出而不曾发生，仍占着的金额是 amountMinor - convertedMinor - shareReleasedMinor。
 	convertedMinor int64
 	convertedAt    time.Time
+	// shareReleasedMinor 是按份额放掉的金额（已受理委托下某件包裹取消时放它那一份），shareReleasedAt 是最近一次放的时刻。
+	// 它与转出分两格记：转出的钱成了正式扣费，放掉的钱回到可用余额，合成一个数就答不出这笔冻结到底收走了多少。
+	shareReleasedMinor int64
+	shareReleasedAt    time.Time
 }
 
 func (freeze FundsFreeze) FreezeID() FreezeID {
@@ -279,12 +285,22 @@ func (freeze FundsFreeze) ConvertedAt() time.Time {
 	return freeze.convertedAt
 }
 
-// RemainingMinor 是这笔冻结此刻还占着的金额：占着时是原金额减已转出，其余状态不占。
+// ShareReleasedMinor 是按份额放掉的金额。
+func (freeze FundsFreeze) ShareReleasedMinor() int64 {
+	return freeze.shareReleasedMinor
+}
+
+// ShareReleasedAt 是最近一次按份额放的时刻；从未放过为零值。
+func (freeze FundsFreeze) ShareReleasedAt() time.Time {
+	return freeze.shareReleasedAt
+}
+
+// RemainingMinor 是这笔冻结此刻还占着的金额：占着时是原金额减已转出、再减按份额放掉的，其余状态不占。
 func (freeze FundsFreeze) RemainingMinor() int64 {
 	if freeze.status != FreezeHeld {
 		return 0
 	}
-	return freeze.amountMinor - freeze.convertedMinor
+	return freeze.amountMinor - freeze.convertedMinor - freeze.shareReleasedMinor
 }
 
 // FreezeLedger 只增不删地记录冻结。释放只是给记录打上标记，原金额与原冻结时间原样
@@ -387,8 +403,36 @@ func (ledger *FreezeLedger) Convert(requestID ControlRequestID, minor int64, con
 	}
 	freeze.convertedMinor += minor
 	freeze.convertedAt = convertedAt.UTC()
-	if freeze.convertedMinor == freeze.amountMinor {
+	if freeze.convertedMinor+freeze.shareReleasedMinor == freeze.amountMinor {
 		freeze.status = FreezeConverted
+	}
+	ledger.byFreeze[freezeID] = freeze
+	return freeze, nil
+}
+
+// ReleaseShare 把一笔占着的冻结按金额放掉一份：已受理委托下某件包裹取消了，它在估价里的那一份不会再形成费用，钱回到
+// 可用余额，其余各件的份额照旧占着。与整笔 Release 分开：那是委托没受理成时整笔放，这是受理之后只放一件的份额。
+// 各份都离开了占用时：有过转出的记成已转出（收走的那部分是正式扣费），一分没转出的记成已释放、释放时刻取这一次。
+// 金额超出还占着的部分、冻结已不在占着的状态、时刻早于冻结都不合规则。
+func (ledger *FreezeLedger) ReleaseShare(requestID ControlRequestID, minor int64, releasedAt time.Time) (FundsFreeze, error) {
+	freezeID, found := ledger.byRequest[requestID]
+	if !found {
+		return FundsFreeze{}, ErrFreezeNotFound
+	}
+	freeze := ledger.byFreeze[freezeID]
+	if minor <= 0 || releasedAt.IsZero() || releasedAt.Before(freeze.frozenAt) ||
+		freeze.status != FreezeHeld || minor > freeze.RemainingMinor() {
+		return FundsFreeze{}, ErrInvalidShareRelease
+	}
+	freeze.shareReleasedMinor += minor
+	freeze.shareReleasedAt = releasedAt.UTC()
+	if freeze.convertedMinor+freeze.shareReleasedMinor == freeze.amountMinor {
+		if freeze.convertedMinor > 0 {
+			freeze.status = FreezeConverted
+		} else {
+			freeze.status = FreezeReleased
+			freeze.releasedAt = releasedAt.UTC()
+		}
 	}
 	ledger.byFreeze[freezeID] = freeze
 	return freeze, nil

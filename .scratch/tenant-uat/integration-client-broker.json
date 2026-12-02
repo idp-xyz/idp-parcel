@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "clients": [
+    {
+      "issuer": "http://127.0.0.1:5558/dex",
+      "subject": "CiFzeW4taW50ZWdyYXRpb24tY3VzdG9tcy1icm9rZXItMDE",
+      "sourceIdentity": "IDP-CUSTOMS-BROKER-01",
+      "credentialRef": "IDP-CREDENTIAL-REF/customs-broker-01",
+      "certificateBoundTokenRequired": false,
+      "basis": "IDP-INTEGRATION-CLIENT-BASIS-BROKER-01"
+    }
+  ]
+}

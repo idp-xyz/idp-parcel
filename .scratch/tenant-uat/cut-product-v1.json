@@ -1,0 +1,14 @@
+{
+  "tenantId": "IDP-DEMO",
+  "cuts": [
+    {
+      "kind": "SERVICE_PRODUCT",
+      "scope": "SYN-SCOPE-01",
+      "objectId": "SYN-PROD-CN-SG-EXPRESS",
+      "version": "v1",
+      "successorVersion": "v2",
+      "reference": "IDP-CUT-PROD-CN-SG-EXPRESS-V1",
+      "correctedAt": "2026-12-01T02:42:00Z"
+    }
+  ]
+}

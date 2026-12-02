@@ -47,6 +47,8 @@ export interface OccupationView {
   amount: string;
   /** 已扣费的那部分；没扣过（"0" 或缺席）不出。 */
   converted?: string;
+  /** 包裹取消放掉的份额；没放过缺席。 */
+  shareReleased?: string;
   times: { label: string; at: string }[];
   /** 一行写完：种类 · 状态 · 金额（· 已扣多少）。 */
   summary: string;
@@ -122,15 +124,39 @@ export function occupationViewOf(occupation: PreAcceptanceOccupationRecord): Occ
     : undefined;
   // 部分转扣费的占用状态不变（还占着余下那部分），只靠已扣金额看得出来；整笔扣完是 CONVERTED、扣过一部分再放掉余下的是
   // RELEASED，这两种状态词已说清，只另列已扣多少。
+  const shareReleased = isPositiveMinorAmount(occupation.shareReleasedAmount)
+    ? formatMoney(occupation.shareReleasedAmount, occupation.currency)
+    : undefined;
   const stillHeld = occupation.status === 'HELD' || occupation.status === 'RECORDED';
   const baseStatus = statusWords[occupation.status] ?? occupation.status;
-  const status = converted && stillHeld ? `${baseStatus}，部分已扣费` : baseStatus;
+  // 取消放掉几件的份额后余下的照旧占着，状态码不变；不说这一句，读的人会拿占用金额当成还占着的数。
+  const partWords = [...(converted ? ['部分已扣费'] : []), ...(shareReleased ? ['部分已释放'] : [])];
+  const status = stillHeld && partWords.length > 0 ? `${baseStatus}，${partWords.join('、')}` : baseStatus;
   const amount = formatMoney(occupation.amount, occupation.currency);
   const times = [{ label: occupationFormedAtLabels[occupation.kind] ?? '占用时刻', at: occupation.formedAt }];
   if (occupation.releasedAt) times.push({ label: '释放时刻', at: occupation.releasedAt });
   if (occupation.convertedAt) times.push({ label: '扣费时刻', at: occupation.convertedAt });
-  const summary = [kind, status, amount, ...(converted ? [`已扣 ${converted}`] : [])].join(' · ');
-  return { id: occupation.id, kind, status, amount, ...(converted ? { converted } : {}), times, summary };
+  // 整笔因取消放完时 releasedAt 就是这一刻，不重列一行。
+  if (occupation.shareReleasedAt && occupation.shareReleasedAt !== occupation.releasedAt) {
+    times.push({ label: '取消释放时刻', at: occupation.shareReleasedAt });
+  }
+  const summary = [
+    kind,
+    status,
+    amount,
+    ...(converted ? [`已扣 ${converted}`] : []),
+    ...(shareReleased ? [`包裹取消已释放 ${shareReleased}`] : []),
+  ].join(' · ');
+  return {
+    id: occupation.id,
+    kind,
+    status,
+    amount,
+    ...(converted ? { converted } : {}),
+    ...(shareReleased ? { shareReleased } : {}),
+    times,
+    summary,
+  };
 }
 
 function parcelViewOf(parcel: PreAcceptanceParcelEstimateRecord): ParcelEstimateView {
@@ -154,8 +180,10 @@ function sectionTechnicalRows(estimate: PreAcceptanceEstimateRecord): TechnicalR
     { label: '提交版本', value: estimate.submissionVersion },
     { label: '估价形态', value: estimate.form },
     { label: '计价范围', value: estimate.pricingScope },
-    { label: '价卡内容指纹', value: estimate.priceCard.fingerprint },
   ];
+  // 价卡字面没有摘要时读口不带指纹。塞一行 undefined，技术详情一 trim 就把整张运单详情打成出错页。
+  const fingerprint = estimate.priceCard.fingerprint?.trim() ?? '';
+  if (fingerprint !== '') rows.push({ label: '价卡内容指纹', value: fingerprint });
   for (const parcel of estimate.parcels) rows.push({ label: `试算评价 · ${parcel.parcel}`, value: parcel.evaluation });
   for (const occupation of estimate.occupations) {
     rows.push({ label: `${occupationKindWords[occupation.kind] ?? occupation.kind}标识`, value: occupation.id });

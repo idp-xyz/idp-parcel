@@ -11,7 +11,7 @@ import { moduleInfoById } from '../../navigation';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { catalogueConditionsNarrow, type CatalogueConditions } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword, type CatalogueCursor } from '../use-catalogue-cursor';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { PageOnlySearch } from '../visibility/page-only';
 import { documentTypeWords } from '../../vocabulary/document-numbering';
 import {
@@ -164,7 +164,7 @@ function PreAdviceWorkbench({
       columns={workbenchColumnsOf(columnsWith(names), { labelKey: 'withdrawal' })}
       renderDetail={(row, close) => <PreAdviceDetail key={row.preAdviceId} preAdviceId={row.preAdviceId} onClose={close} />}
       onRefresh={cursor?.retry}
-      toolbarRight={cursor?.pagination ? <CursorPager pagination={cursor.pagination} /> : undefined}
+      pagination={cursor?.pagination}
       viewState={viewState}
     />
   );

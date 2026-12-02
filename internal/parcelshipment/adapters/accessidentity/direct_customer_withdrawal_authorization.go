@@ -16,7 +16,8 @@ const directCustomerAuthorityLabel = "FIRST-PARTY-DIRECT-CUSTOMER-BINDING"
 // 命令到这里时授权已经成立，本授权器只把它译成撤回留痕要的授权引用。
 //
 // 它不问任何外部权威，所以没有「答不出」「未配置」「适用冲突」三格；也不是对 WithdrawalAuthorizer 的默认放行——只有首方撤回口
-// 的装配会用它，操作员侧与代理人（1:N）要有自己的授权器，不得复用（UC-PS-005 明禁默认任何角色有撤回权）。
+// 的装配会用它，操作员侧与代理人（1:N）要有自己的授权器，不得复用（UC-PS-005 明禁默认任何角色有撤回权）；操作员侧的那一只是运单代录的
+// OnBehalfWithdrawalAuthorizer。
 type DirectCustomerWithdrawalAuthorizer struct{}
 
 var _ ports.WithdrawalAuthorizer = DirectCustomerWithdrawalAuthorizer{}

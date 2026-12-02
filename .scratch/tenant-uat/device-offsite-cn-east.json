@@ -1,0 +1,10 @@
+{
+  "tenantId": "IDP-DEMO",
+  "devices": [
+    {
+      "deviceId": "IDP-DEVICE-OFFSITE-CN-EAST-01",
+      "workScope": {"kind": "OFFSITE", "reference": "IDP-OFFSITE-CN-EAST"},
+      "basis": "IDP-DEVICE-BASIS-OFFSITE-CN-EAST-01"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "tenantId": "IDP-DEMO",
+  "resultLayer": "RELEASE_RESULT",
+  "jurisdictionRef": "IDP-JUR-CN",
+  "ruleRef": "IDP-IR-CN-RELEASE-01",
+  "appliesFrom": "2026-01-01T00:00:00Z"
+}

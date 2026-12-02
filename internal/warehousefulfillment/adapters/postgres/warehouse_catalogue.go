@@ -116,7 +116,8 @@ func (catalogue *WarehouseCatalogue) ListWarehouses(
 	if err != nil {
 		return fail(err)
 	}
-	return withListedFacets(ctx, querier, warehouseListBinding, warehouseListed, query, []any{tenant.String()}, page)
+	// 分面与这一页数同一份可见范围：按全部仓数的话，看不见的仓有几个、停没停用，就从分面的计数里漏出去了。
+	return withListedFacets(ctx, querier, warehouseListBinding, listed, query, args, page)
 }
 
 // ListWarehouseRevisions 取一个仓册上的全部修订，按修订号升序。不在册与别的租户的同编码仓同形：空切片、无错。

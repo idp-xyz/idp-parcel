@@ -477,7 +477,7 @@ function RegistrySection({
           />
         )}
         onRefresh={refresh}
-        toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+        pagination={pagination}
         viewState={viewState}
       />
       {registry === 'unidentified-item' ? <IdentityReviewUnits key={unitsKey} onLanded={refresh} /> : null}

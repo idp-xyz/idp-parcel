@@ -269,13 +269,23 @@ func TestTheWarehouseAcceptanceRouteFollowsTheSwitch(t *testing.T) {
 	if !containsLabel(on, "warehouse supplement") || containsLabel(on, "customer supplement close-out") {
 		t.Fatalf("开着时待补充各路 = %v", on)
 	}
-	for _, event := range []string{"parcel-shipment.source-data-version.formed", "parcel-shipment.parcel-cancellation.recorded", "warehouse-fulfillment.outbound-confirmed"} {
+	for _, event := range []string{"parcel-shipment.source-data-version.formed", "warehouse-fulfillment.outbound-confirmed"} {
 		if len(labelsOf(registeredLegs(t, eventing.EventType(event), false))) != 0 {
 			t.Fatalf("开关关着仍登记了 %s", event)
 		}
 		if len(labelsOf(registeredLegs(t, eventing.EventType(event), true))) != 1 {
 			t.Fatalf("开关开着没有 %s", event)
 		}
+	}
+	// 取消信封不随开关有无：结算放掉占用份额那一路一直在，仓配那一路只在开关开着时殿后加上。
+	cancellation := eventing.EventType("parcel-shipment.parcel-cancellation.recorded")
+	off = labelsOf(registeredLegs(t, cancellation, false))
+	on = labelsOf(registeredLegs(t, cancellation, true))
+	if len(off) != 1 || off[0] != "release occupation share on parcel cancellation" {
+		t.Fatalf("关着时取消信封各路 = %v", off)
+	}
+	if len(on) != 2 || on[0] != "release occupation share on parcel cancellation" || on[1] != "warehouse cancellation" {
+		t.Fatalf("开着时取消信封各路 = %v，want 结算在前、仓配殿后", on)
 	}
 }
 

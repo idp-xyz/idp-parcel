@@ -12,16 +12,14 @@ import {
   type WorkbenchSort,
 } from '../../templates';
 import { moduleInfoById } from '../../navigation';
-import { StatusPill } from '../../components/StatusPill';
+import { ShipmentStandingPill } from './ShipmentStandingPill';
 import { labelFor } from '../../vocabulary/status';
 import { objectNouns } from '../../vocabulary/objects';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { problemNote } from './presentation';
 import { listShipmentRequestViews, type ApiResult, type ShipmentRequestSummary, type ViewsListResponseBody } from './api';
-import { CursorPager } from './cursor-pager';
 import { ShipmentRequestDetailPage } from './ShipmentRequestDetailPage';
-import { ShipmentRequestDetailPanel } from './ShipmentRequestDetailPanel';
 import { useCustomerNames } from './use-customer-names';
 import {
   customerDisplayOf,
@@ -48,35 +46,37 @@ const info = moduleInfoById['shipment-request-inquiry'];
 //
 // 栏目跟真实读模型走：读模型没有的字段（目的地、重量、收件人、预计送达）不虚构，设计源第八节记着要补的读口。
 //
-// 读口已迁到 ADR-0144，按游标翻页（工具条右端）。检索词（地址上的 `?q=`，停稳后）、状态胶囊与提交时间的先后下推成查询条件
+// 读口已迁到 ADR-0144，按游标翻页（翻页条在列表栏的底）。检索词（地址上的 `?q=`，停稳后）、状态胶囊与提交时间的先后下推成查询条件
 // （shipment-request-list 的 shipmentListConditions），不在答回来的那一页上再筛再排。客户名称不在读口检索的列里，检索框的
 // 提示因此不写客户；读口另有客户账户一维，本页没有对应的筛选条，不另加。状态胶囊不带计数、命令头不摆指标：一页之内数出来的
 // 不是各状态的总数，按状态的总数读口不给；当前条件下共几张由翻页条说。
 
-// 详情钻取选中承载在 hash 第二段（#/shipment-request-inquiry/<运单号>），与外壳的模块级 hash 路由同一约定：刷新回到同一份
-// 详情、后退自然收回列表、详情可收藏转发。多标签壳层拿前两段作标签 id，详情因此开成自己的一张标签、列表留在另一张。
+// 点一行，右栏就是这张运单的详情，不再经「打开详情」另开一页。选中态留在列表里，不写进地址：壳层拿 hash 前两段当标签 id，
+// 写上运单号会把详情开成另一张标签。
 //
-// 第二段放屏上那个号（shipmentDisplayNoOf）而不是委托标识整串：壳层的标签名、状态栏位置与最近打开都按地址第二段写字
-// （shell/workspace-state 的 tabForHash、pages/my-work/recent-objects 的 recentObjectTitle），不为补名字发请求，写出来就与列表上
-// 那一格同字。有运单号是运单号——开立后不变（ADR-0355 决定三），作地址收藏转发照样稳；老运单是去前缀的委托标识。详情页按
-// 运单号与这个号可能对应的委托标识一起认（shipment-ref 的 shipmentDetailSourceOf），从前收藏的委托标识整串地址照样打得开。
+// 已经收藏的地址仍是 #/shipment-request-inquiry/<运单号>。第二段放屏上那个号（shipmentDisplayNoOf）而不是委托标识整串：
+// 壳层的标签名、状态栏位置与最近打开都按地址第二段写字（shell/workspace-state 的 tabForHash、pages/my-work/recent-objects
+// 的 recentObjectTitle），不为补名字发请求，写出来就与列表上那一格同字。有运单号是运单号——开立后不变（ADR-0355 决定三）；
+// 老运单是去前缀的委托标识。详情页按运单号与这个号可能对应的委托标识一起认（shipment-ref 的 shipmentDetailSourceOf），
+// 从前收藏的委托标识整串地址照样打得开。这种地址在壳层里仍是自己的一张标签，里面整页显示同一份详情。
 function selectedRefFromHash(): string | null {
   const segments = window.location.hash.replace(/^#\/?/, '').split('/');
   return segments[0] === 'shipment-request-inquiry' && segments[1] ? decodeHashSegment(segments[1]) : null;
 }
 
-function detailHash(row: Pick<ShipmentRequestSummary, 'shipmentRequestId' | 'documentNumber'>): string {
-  return `#/shipment-request-inquiry/${encodeURIComponent(shipmentDisplayNoOf(row))}`;
-}
-
 // 表头只有提交时间一列可排：别的列在读口上没有对应的排序维，在答回来的一页里排只排得动这一页。
+//
+// 详情栏打开后列表栏可以很窄。运单号那一格吃剩下的宽度、放不下就截断（内层 w-0 min-w-full：格宽由表定，不由这两行字撑开——
+// 不然长的客户单号把这一列撑满，别的列被挤成一个字宽，客户名一字一行、行高跟着撑到一百多像素）。客户名不折行，栏窄到
+// 摆不下时整列收起，件数再窄一档收起：窄栏里留运单号与状态，客户在右边的详情标题下就有。
 function columnsOf(names: CustomerNameIndex): WorkbenchColumn<ShipmentRequestSummary>[] {
   return [
     {
       key: 'shipment-id',
       header: objectNouns.shipmentNumber,
       render: (row) => (
-        <div className="min-w-0">
+        <div className="min-w-[9rem]">
+          <div className="w-0 min-w-full">
           {/* 标识取主题的链接色 text.link.hover：强调色落在画布与选中行上对比度不够（集团与法人页同一判据）。 */}
           <div className="truncate font-mono font-medium text-[color:var(--ds-text-link-hover)]" title={shipmentDisplayNoOf(row)}>
             {shipmentDisplayNoOf(row)}
@@ -84,20 +84,22 @@ function columnsOf(names: CustomerNameIndex): WorkbenchColumn<ShipmentRequestSum
           <div className="truncate type-body text-idpxyz-breadcrumb" title={row.sourceRequestKey}>
             {objectNouns.customerReference} <span className="font-mono">{row.sourceRequestKey}</span>
           </div>
+          </div>
         </div>
       ),
     },
     {
       key: 'customer',
       header: objectNouns.customer,
+      minListWidth: 640,
       render: (row) => {
         const customer = customerDisplayOf(row, names);
         return customer.isCode ? (
-          <span className="font-mono text-idpxyz-text" title="参与方册上还没有这个账户的名称，显示的是账户编码">
+          <span className="whitespace-nowrap font-mono text-idpxyz-text" title="参与方册上还没有这个账户的名称，显示的是账户编码">
             {customer.text}
           </span>
         ) : (
-          <span className="text-idpxyz-textBright">{customer.text}</span>
+          <span className="whitespace-nowrap text-idpxyz-textBright">{customer.text}</span>
         );
       },
     },
@@ -106,12 +108,13 @@ function columnsOf(names: CustomerNameIndex): WorkbenchColumn<ShipmentRequestSum
       header: objectNouns.parcelCount,
       right: true,
       width: '72px',
+      minListWidth: 440,
       render: (row) => <span className="font-mono">{row.declaredParcelCount}</span>,
     },
     {
       key: 'state',
       header: objectNouns.status,
-      render: (row) => <StatusPill code={row.state} />,
+      render: (row) => <ShipmentStandingPill row={row} />,
     },
     {
       key: 'submitted-at',
@@ -189,10 +192,10 @@ function viewStateOf(
 }
 
 export function ShipmentRequestListPage() {
-  // 检索词在地址里（`?q=`）：壳层把列表与每份详情开成各自的标签；离开满新鲜期回来、刷新、收藏打开都是新实例——检索词靠地址活下来。
+  // 检索词在地址里（`?q=`）：刷新、收藏打开都是新实例——检索词靠地址活下来。
   const [search, setSearch] = useAddressKeyword();
   const tabReturn = useTabReturn();
-  // 渲列表还是详情由 hash 二段定：详情地址在壳层是自己的一张标签，本组件在那张标签里渲详情。选中态的唯一来源是 hash。
+  // 地址第二段是收藏进来的整页详情，壳层把它开成自己的一张标签。列表里点一行不改地址，右栏直接显示同一份详情。
   const [detailRef, setDetailRef] = useState<string | null>(selectedRefFromHash);
   const [state, setState] = useState<ShipmentStateFilter>('ALL');
   const [sort, setSort] = useState<WorkbenchSort>(defaultShipmentSort);
@@ -224,7 +227,7 @@ export function ShipmentRequestListPage() {
       refreshing={answer === null}
       search={{ value: search, onChange: setSearch, placeholder: '搜运单号、客户单号…' }}
       statusChips={statusChips}
-      toolbarRight={pagination ? <CursorPager pagination={pagination} /> : undefined}
+      pagination={pagination}
       columns={columnsOf(names)}
       rows={rows}
       rowKey={(row) => row.shipmentRequestId}
@@ -239,15 +242,9 @@ export function ShipmentRequestListPage() {
       }}
       renderDetail={(key) => {
         const row = rows.find((item) => item.shipmentRequestId === key);
+        // 用委托标识取详情：行上已经有，不必再按屏上的运单号绕一圈。
         return row ? (
-          <ShipmentRequestDetailPanel
-            row={row}
-            names={names}
-            onClose={() => setSelectedKey(null)}
-            onOpenDetail={() => {
-              window.location.hash = detailHash(row);
-            }}
-          />
+          <ShipmentRequestDetailPage shipmentRef={row.shipmentRequestId} panel={{ onClose: () => setSelectedKey(null) }} />
         ) : null;
       }}
       viewState={viewStateOf(answer, rows.length, retry, catalogueConditionsNarrow(conditions))}

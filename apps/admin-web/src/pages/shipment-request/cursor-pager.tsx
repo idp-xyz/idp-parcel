@@ -1,33 +1,8 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Button } from '@idpxyz/ui-primitives';
-import { CursorPageSizeSelect, cursorPageSummary, cursorPagerControls, type ListCursorPaginationProps } from '../../templates';
+import { CursorPaginationBar, type ListCursorPaginationProps } from '../../templates/ListPageTemplate';
 
-// 翻页条由页面自己摆，放进工作台的 listFooter 就只占左边列表那一栏。字句与两钮能不能按取模板导出的
-// cursorPageSummary / cursorPagerControls，与 ListPageTemplate 的翻页条同一口径。
-export function CursorPager({ pagination }: { pagination: ListCursorPaginationProps }) {
-  const { page, size, total, next, onPrevious, onNext } = pagination;
-  const { canPrevious, canNext } = cursorPagerControls(page, next);
-  return (
-    <nav
-      aria-label="翻页"
-      className="flex items-center justify-between gap-4 type-caption text-idpxyz-textMuted"
-      data-cursor-pagination
-    >
-      <span className="tabular-nums">{cursorPageSummary(page, size, total)}</span>
-      <div className="flex items-center gap-1">
-        <CursorPageSizeSelect control={pagination.pageSize} />
-        <Button variant="ghost" size="sm" disabled={!canPrevious} onClick={onPrevious}>
-          <ChevronLeft className="h-3 w-3" aria-hidden="true" />
-          上一页
-        </Button>
-        <Button variant="ghost" size="sm" disabled={!canNext} onClick={() => next !== null && onNext(next)}>
-          下一页
-          <ChevronRight className="h-3 w-3" aria-hidden="true" />
-        </Button>
-      </div>
-    </nav>
-  );
-}
+// 翻页条只有一份，在列表模板里（CursorPaginationBar）；这里给不走模板翻页位的地方用同一条：页面里的小表、区块，
+// 以及要垫着上一页重读、自己把翻页条放进工作台 listFooter 的页。
+export const CursorPager = CursorPaginationBar;
 
 /** 页底一条，边框与留白同 ListPageTemplate 摆翻页条的那一格。 */
 export function CursorPagerBar({ pagination }: { pagination: ListCursorPaginationProps }) {

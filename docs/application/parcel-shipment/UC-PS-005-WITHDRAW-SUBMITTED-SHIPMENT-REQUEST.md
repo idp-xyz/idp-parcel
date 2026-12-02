@@ -91,7 +91,7 @@
 ## 首发试点叠加条件
 
 - 首方客户 API 的撤回来源身份、答复与查询由首方契约定（[ADR-0139](../../adr/0139-first-party-customer-api-channel-is-a-product-owned-access-channel-family.md)、[ADR-0140](../../adr/0140-first-party-api-contract-is-generated-from-endpoint-descriptors-with-url-major-version-and-problem-details.md)）；租户既有渠道的撤回来源身份、客户回执和结果查询契约由 `PAR-INT-01` 明确。
-- `PAR-COM-14` 必须明确客户及运营代表的撤回授权、原因语义和有效期间。
+- `PAR-COM-14` 必须明确客户及其委派代表的撤回授权、原因语义和有效期间。运营照客户的指令原件代客撤回不在这一项里：凭单独授予的「运单代录」运营决定，原件必填，不问合同委派（2026-12-01 用户定，见 [dox/decisions.md「运单代录」](../../../dox/decisions.md#运单代录)）。
 - `PAR-COM-15` 必须明确撤回成立时已成立占用的释放条件、补偿责任，以及无财务控制或没有任何项成立时的不适用依据；`PAR-SET-01/02` 只提供原冻结采用的结算账户和销售价格依据。实际释放和补偿核对仍由 `settlement-accounting` 按原业务关联幂等形成，参数不拥有释放结果。
 - 参数未确认时可以实现状态竞争、幂等、显式未配置和补偿任务骨架，不得默认任何角色有撤回权或伪造释放成功。
 

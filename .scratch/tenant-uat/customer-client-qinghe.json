@@ -1,0 +1,13 @@
+{
+  "tenantId": "IDP-DEMO",
+  "clients": [
+    {
+      "issuer": "http://127.0.0.1:5558/dex",
+      "subject": "ChZzeW4tY3VzdG9tZXItY2xpZW50LTAx",
+      "customerAccountId": "IDP-ACCOUNT-QINGHE",
+      "credentialRef": "IDP-CREDENTIAL-REF/qinghe-client-01",
+      "certificateBoundTokenRequired": false,
+      "basis": "IDP-CUSTOMER-CLIENT-BASIS-QINGHE-01"
+    }
+  ]
+}

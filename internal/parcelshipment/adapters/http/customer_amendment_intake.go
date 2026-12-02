@@ -44,8 +44,9 @@ func NewCustomerAmendmentIntake(authenticator CustomerAmendmentAuthenticator, cl
 }
 
 // amendmentDraft 是首方资料修订口的载荷形状（PAM-1；以 docs/api 为准）。内容字段按资料范围取用：寄件 / 收件范围
-// 取 postalCode、countryCode（空串即显式清空该要素），声明测量范围取重量与外廓，货物明细范围取整组 goods 与按包裹号
-// 指的 packing；其余范围与显式清空不带内容字段。
+// 取地址要素七格（空串即显式清空该要素），声明测量范围取重量与外廓，货物明细范围取整组 goods 与按包裹号
+// 指的 packing；其余范围与显式清空不带内容字段。一版修订留下的是这一版自己的要素，不与前一版合并：只改电话也要把
+// 其余各格一起带上，否则那几格在新版上就是没报。
 type amendmentDraft struct {
 	AccessRequestID         string `json:"accessRequestId"`
 	OriginalAccessRequestID string `json:"originalAccessRequestId"`
@@ -61,6 +62,11 @@ type amendmentDraft struct {
 
 	PostalCode             *string `json:"postalCode"`
 	CountryCode            *string `json:"countryCode"`
+	Region                 *string `json:"region"`
+	City                   *string `json:"city"`
+	AddressLine            *string `json:"addressLine"`
+	ContactName            *string `json:"contactName"`
+	ContactPhone           *string `json:"contactPhone"`
 	DeclaredWeightValue    string  `json:"declaredWeightValue"`
 	DeclaredWeightUnit     string  `json:"declaredWeightUnit"`
 	DeclaredLength         string  `json:"declaredLength"`
@@ -70,6 +76,15 @@ type amendmentDraft struct {
 
 	Goods   *goodsDraft             `json:"goods"`
 	Packing []amendmentPackingDraft `json:"packing"`
+}
+
+// elementFields 按封闭要素名交回载荷里的地址要素各格；nil 即那一格没带。
+func (draft amendmentDraft) elementFields() map[domain.AddressElementName]*string {
+	return map[domain.AddressElementName]*string{
+		domain.PostalCodeElement: draft.PostalCode, domain.CountryCodeElement: draft.CountryCode,
+		domain.RegionElement: draft.Region, domain.CityElement: draft.City, domain.AddressLineElement: draft.AddressLine,
+		domain.ContactNameElement: draft.ContactName, domain.ContactPhoneElement: draft.ContactPhone,
+	}
 }
 
 func (draft amendmentDraft) parcelDraft() declaredParcelDraft {
@@ -204,7 +219,10 @@ func (intake *CustomerAmendmentIntake) IntakeSourceDataAmendment(
 func amendmentContent(draft amendmentDraft, group domain.SourceDataGroupReference, intent domain.AmendmentIntent) (domain.SourceDataAmendmentPayloadSpec, error) {
 	var spec domain.SourceDataAmendmentPayloadSpec
 	parcel := draft.parcelDraft()
-	hasElements := draft.PostalCode != nil || draft.CountryCode != nil
+	hasElements := false
+	for _, value := range draft.elementFields() {
+		hasElements = hasElements || value != nil
+	}
 	hasMeasurement := weightDeclared(parcel) || strings.TrimSpace(draft.DeclaredLength+draft.DeclaredWidth+draft.DeclaredHeight+draft.DeclaredDimensionsUnit) != ""
 	hasGoods := draft.Goods != nil || len(draft.Packing) > 0
 	if hasGoods && group != domain.GoodsDetailsDataGroup() {
@@ -221,9 +239,7 @@ func amendmentContent(draft amendmentDraft, group domain.SourceDataGroupReferenc
 		if hasMeasurement {
 			return spec, fmt.Errorf("%w: measurement fields do not belong to %s", ErrMalformedRequest, group)
 		}
-		for element, value := range map[domain.AddressElementName]*string{
-			domain.PostalCodeElement: draft.PostalCode, domain.CountryCodeElement: draft.CountryCode,
-		} {
+		for element, value := range draft.elementFields() {
 			if value == nil {
 				continue
 			}

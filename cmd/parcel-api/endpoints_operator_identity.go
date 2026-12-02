@@ -24,6 +24,9 @@ type operatorIdentityWiring struct {
 	// 操作者姓名：登在操作者接入管理面，读在主数据与运营查阅读面。
 	operatorNames    http.Handler
 	operatorNameList http.Handler
+	// 作业范围显示名：写口同操作者姓名，读口同查阅读。
+	workScopeNames    http.Handler
+	workScopeNameList http.Handler
 }
 
 func init() {
@@ -40,6 +43,8 @@ func init() {
 			"/work-device-deactivations":    {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operator-names":               {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operator-name-list":           {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/work-scope-names":             {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/work-scope-name-list":         {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 		},
 		build: func(sources endpointSources) (operatorIdentityWiring, error) {
 			workDevices, err := buildWorkDeviceCatalogue(sources.operatorMinter, sources.deviceRegistry)
@@ -99,8 +104,17 @@ func init() {
 			if err != nil {
 				return operatorIdentityWiring{}, err
 			}
+			workScopeNames, err := buildWorkScopeName(sources.operatorMinter, sources.db.Transactor(), operatorBooks)
+			if err != nil {
+				return operatorIdentityWiring{}, err
+			}
+			workScopeNameList, err := buildWorkScopeNameList(sources.operatorMinter, operatorBooks)
+			if err != nil {
+				return operatorIdentityWiring{}, err
+			}
 			return operatorIdentityWiring{
 				operatorNames: operatorNames, operatorNameList: operatorNameList,
+				workScopeNames: workScopeNames, workScopeNameList: workScopeNameList,
 				workDevices: workDevices, operatorBinding: operatorBinding, operatorGrants: operatorGrants,
 				operators: operators, operatorRegistrations: operatorRegistrations,
 				operatorGrantRegistrations: operatorGrantRegistrations, operatorGrantRevocations: operatorGrantRevocations,
@@ -131,6 +145,9 @@ func init() {
 				// 看得到这些格的人就得读得到名字。路径写成字面量，理由同上。
 				{Pattern: "/operator-names", Handler: identityhttp.OperatorNamesHandler(wiring.operatorNames)},
 				{Pattern: "/operator-name-list", Handler: identityhttp.OperatorNameListHandler(wiring.operatorNameList)},
+				// 作业范围显示名：场外作业范围没有网点名称，交接这些地方要示成人话。写口同操作者姓名，读口是查阅读。
+				{Pattern: "/work-scope-names", Handler: identityhttp.WorkScopeNamesHandler(wiring.workScopeNames)},
+				{Pattern: "/work-scope-name-list", Handler: identityhttp.WorkScopeNameListHandler(wiring.workScopeNameList)},
 			}
 		},
 	})

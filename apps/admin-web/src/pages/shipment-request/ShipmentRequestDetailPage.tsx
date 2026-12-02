@@ -1,15 +1,8 @@
 import { useEffect, useState } from 'react';
-import {
-  DetailPageTemplate,
-  type DetailField,
-  type DetailMeta,
-  type DetailSection,
-  type DetailSummaryStat,
-  type TemplateViewState,
-} from '../../templates';
-import { Button, Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@idpxyz/ui-primitives';
-import { StatusPill } from '../../components/StatusPill';
-import { TechnicalDetails, type TechnicalRow } from '../../components/TechnicalDetails';
+import { RefreshCw, X } from 'lucide-react';
+import { Button } from '@idpxyz/ui-primitives';
+import { StateSlot, type TemplateViewState } from '../../templates';
+import { ShipmentStandingPill } from './ShipmentStandingPill';
 import { objectNouns } from '../../vocabulary/objects';
 import { problemNote } from './presentation';
 import {
@@ -20,330 +13,36 @@ import {
   type ShipmentRequestDetail,
   type ViewDetailResponseBody,
 } from './api';
+import { parcelJourneyOf } from './parcel-journey';
+import { useShipmentJourney } from './use-shipment-journey';
 import { shipmentDetailSourceOf, type ShipmentRef } from './shipment-ref';
-import { customerDisplayOf, type CustomerNameIndex } from './shipment-request-list';
+import { customerDisplayOf } from './shipment-request-list';
 import { useCustomerNames } from './use-customer-names';
-import { formatInstant } from '../moment';
-import { contentCategoryDisplayOf, foldedRowsOf, goodsLineRowsOf, packingSummaryOf } from './goods-view';
-import { supplementGapLinesOf } from './supplement-gaps';
-import { documentNumberAbsenceNoteOf, shipmentDisplayNoOf, shipmentRequestIdsOfDisplay } from './ref-no';
+import { shipmentRequestIdsOfDisplay } from './ref-no';
 import { documentTypeWords } from '../../vocabulary/document-numbering';
-import { FieldRow } from './field-row';
-import { PreAcceptanceFinancialControl } from './PreAcceptanceFinancialControl';
-import { lastAttemptOf } from './last-attempt';
-import { ResumeNoteText } from './resume-note';
+import { ShipmentNo } from './refs';
+import { ShipmentDetailBody } from './shipment-detail-body';
+import { detailOnBehalfActionOf } from './on-behalf';
+import { OnBehalfPanel, type OnBehalfTarget } from './OnBehalfPanel';
+import { mayOfferSupplement } from './on-behalf-supplement';
+import { OnBehalfSupplementPanel } from './OnBehalfSupplementPanel';
+import { shipmentRecordOnBehalfDecision } from '../operator-grants';
+import { useMayMakeDecision } from '../use-operator-grants';
+import { currentDisplayTimeZone, zoneLabel } from '../moment';
+import { refHash } from '../party/ref-links';
+import { countryLabel } from '../refdata-names';
+import { useRefdataNames } from '../use-refdata-names';
+import { useServiceProductName } from './use-service-product-name';
 
 // 运单详情（领域：委托查阅），对 GET /shipment-request-views?shipmentRequestId=… 真实端点取数。地址第二段是屏上那个号——有运单号
 // 是运单号、老运单是去前缀的委托标识，壳层的标签、状态栏与最近打开照地址写字；打开时按运单号与这个号可能对应的委托标识一起
 // 认出是哪一份（shipment-ref.ts 的 shipmentDetailSourceOf）。
 //
-// 字段与区块跟已落地的查询契约走（api.ts 的 ShipmentRequestDetail 镜像），读模型没有的东西（目的地、收件人、接受基线快照）
-// 不虚构；那些查阅面扩进读模型时，先扩 ports 的记录与端点响应，再回来加区块。
-//
-// 改版第一步（设计原则三、四）：首屏只放人要看的——客户、客户单号、件数、状态、几个时刻；委托标识、客户账户编码、提交批次、
-// 提交主体、来源请求键、提交版本、续办引用、决定标识全部折进页末的「技术详情」。状态经用语词典成中文胶囊，不再带英文原码后缀。
-// 页头的号是运单号即单据号（ADR-0355 决定十一）；没有单据号的委托页头照旧显委托标识，技术详情首行注明为什么没有。
+// 右栏与收藏进来的整页是同一份正文：标题是运单号和状态，下面两行是客户与客户单号、服务产品与件数，再往下是现在、寄收、
+// 这一程、关务、包裹、钱。编号与完整时刻收在技术详情；正文里的短时刻按哪个时区，在标题区说一次。
 //
 // 「统一不可见结果」（CONTEXT.md）：单份查阅的 404 SHIPMENT_REQUEST_NOT_VISIBLE 是终局业务答案，不存在、越权与其他租户对象同一
 // 语义——本页对它只说「找不到」，不按取数失败原因分辨呈现「不存在」与「无权查看」，也不提供重试。
-
-function buildMeta(view: ShipmentRequestDetail): DetailMeta[] {
-  return [
-    { label: objectNouns.submittedAt, value: <span className="font-mono">{formatInstant(view.submittedAt)}</span> },
-    { label: '系统接收时间', value: <span className="font-mono">{formatInstant(view.receivedAt)}</span> },
-  ];
-}
-
-// 指标带只放读口原样给的计数：件数取读模型的 declaredParcelCount 而不是数 declaredParcels 的长度——
-// 两者今天相等，但前者是服务端的陈述，后者是页面自己算的。
-function buildSummary(view: ShipmentRequestDetail): DetailSummaryStat[] {
-  return [
-    { label: objectNouns.parcelCount, value: view.declaredParcelCount },
-    // 此前版本数是「同一委托边界内纠错 / 补充」的痕迹计数，0 表示首版即当前版。
-    { label: '修改过几次', value: view.priorVersionCount },
-  ];
-}
-
-function buildBasicFields(view: ShipmentRequestDetail, names: CustomerNameIndex): DetailField[] {
-  const customer = customerDisplayOf(view, names);
-  return [
-    { label: objectNouns.customer, value: customer.isCode ? <span className="font-mono">{customer.text}</span> : customer.text },
-    { label: objectNouns.customerReference, value: <span className="font-mono">{view.sourceRequestKey}</span> },
-    { label: objectNouns.status, value: <StatusPill code={view.state} /> },
-    { label: objectNouns.parcelCount, value: String(view.declaredParcelCount) },
-    { label: objectNouns.submittedAt, value: <span className="font-mono">{formatInstant(view.submittedAt)}</span> },
-    { label: '客户系统发出时间', value: <span className="font-mono">{formatInstant(view.occurredAt)}</span> },
-    { label: '系统接收时间', value: <span className="font-mono">{formatInstant(view.receivedAt)}</span> },
-  ];
-}
-
-function technicalRowsOf(view: ShipmentRequestDetail): TechnicalRow[] {
-  const absenceNote = documentNumberAbsenceNoteOf(view);
-  return [
-    ...(absenceNote ? [{ label: documentTypeWords.SHIPMENT.numberName, value: absenceNote }] : []),
-    { label: '委托标识', value: view.shipmentRequestId },
-    { label: '客户账户编码', value: view.customerAccountId },
-    { label: '提交批次', value: view.batchId },
-    { label: '提交主体', value: view.source },
-    { label: '来源请求键', value: view.sourceRequestKey },
-    { label: '当前提交版本', value: view.submissionVersionId },
-    // 「受理进度」上的停因译成中文，原码留在这里对日志。
-    { label: '最近处理原因码', value: view.acceptanceTask.lastAttemptReason ?? '' },
-    { label: '结算未形成原因码', value: view.acceptanceTask.lastAttemptSettlementReason ?? '' },
-    { label: '最近处理续办方', value: view.acceptanceTask.lastAttemptResumePath ?? '' },
-    { label: '续办引用', value: view.acceptanceTask.lastAttemptContinuation ?? '' },
-    { label: '决定标识', value: view.decision?.decisionId ?? '' },
-  ];
-}
-
-// 货物明细与平台货件两个区块（ADR-0373、ADR-0374，票 declared-goods-lines/04）。没报就不出区块，不显一个空表。
-function goodsSectionsOf(view: ShipmentRequestDetail): DetailSection[] {
-  const sections: DetailSection[] = [];
-  if (view.platformShipment) {
-    sections.push({
-      id: 'platform-shipment',
-      title: objectNouns.platformShipment,
-      description: '客户报的平台货件：一个平台货件一张运单，每箱的平台箱标号在上面的包裹表里。号由客户交来，本系统不向平台核对。',
-      content: (
-        <dl className="space-y-1">
-          <FieldRow label={objectNouns.platform} value={view.platformShipment.platform} />
-          <FieldRow label={objectNouns.platformShipmentNumber} value={view.platformShipment.shipmentId} mono />
-          <FieldRow label={objectNouns.platformReferenceNumber} value={view.platformShipment.referenceId ?? '—'} mono />
-        </dl>
-      ),
-    });
-  }
-  // 服务端不交 goods 的两种情形各说一句,不显空表:分叉待复核时说不出该按哪一版,页面也不挑一版;客户经资料修订清空了整组,
-  // 与「从没报过」要分得开。
-  if (view.goodsStanding === 'UNDETERMINED') {
-    sections.push({
-      id: 'goods-details',
-      title: objectNouns.goodsDetails,
-      description: '这票的货物明细有资料修订对着过期或不认识的基础版本改,待复核并掉之后才说得出在用的是哪一版。',
-      content: <p className="type-body text-idpxyz-textMuted">待复核</p>,
-    });
-  }
-  if (view.goodsStanding === 'ON_ADOPTED_VERSION' && !view.goods) {
-    sections.push({
-      id: 'goods-details',
-      title: objectNouns.goodsDetails,
-      description: '客户经资料修订清空了这票的货物明细;提交时报的那一份仍留在历史版本里,不再在用。',
-      content: <p className="type-body text-idpxyz-textMuted">已清空</p>,
-    });
-  }
-  if (view.goods) {
-    const goods = view.goods;
-    const amended = view.goodsStanding === 'ON_ADOPTED_VERSION';
-    const rows = goodsLineRowsOf(goods);
-    const category = contentCategoryDisplayOf(goods);
-    sections.push({
-      id: 'goods-details',
-      title: objectNouns.goodsDetails,
-      description: `客户申报的货物，每行一种货，值按客户给的原样显示、不换算；取自箱单或商品申报资料的格在行下注明。${
-        amended ? '按客户资料修订后采用的那一版显示，行号随那一版重编。' : ''
-      }`,
-      content: (
-        <div className="space-y-2">
-          {category.text && (
-            <dl className="space-y-1">
-              <FieldRow
-                label={objectNouns.contentCategory}
-                value={
-                  <>
-                    <div>{category.text}</div>
-                    {category.sourceNotes.length > 0 && (
-                      <div className="type-caption text-idpxyz-textMuted">{category.sourceNotes.join('；')}</div>
-                    )}
-                  </>
-                }
-              />
-            </dl>
-          )}
-          {rows.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>行</TableHead>
-                  <TableHead>品名</TableHead>
-                  <TableHead>数量</TableHead>
-                  <TableHead>单价</TableHead>
-                  <TableHead>行总价</TableHead>
-                  <TableHead>币种</TableHead>
-                  <TableHead>净重</TableHead>
-                  <TableHead>编码</TableHead>
-                  <TableHead>原产国</TableHead>
-                  <TableHead>SKU</TableHead>
-                  <TableHead>销售订单</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={row.line}>
-                    <TableCell>{row.line}</TableCell>
-                    <TableCell>
-                      <div>{row.description}</div>
-                      {row.sourceNotes.length > 0 && (
-                        <div className="type-caption text-idpxyz-textMuted">{row.sourceNotes.join('；')}</div>
-                      )}
-                    </TableCell>
-                    <TableCell>{row.quantity}</TableCell>
-                    <TableCell className="font-mono">{row.unitValue}</TableCell>
-                    <TableCell className="font-mono">{row.lineValue}</TableCell>
-                    <TableCell>{row.currency}</TableCell>
-                    <TableCell>{row.netWeight}</TableCell>
-                    <TableCell className="font-mono">{row.commodityCodes}</TableCell>
-                    <TableCell>{row.originCountry}</TableCell>
-                    <TableCell className="font-mono">{row.sku}</TableCell>
-                    <TableCell className="font-mono">{row.salesOrder}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </div>
-      ),
-    });
-  }
-  return sections;
-}
-
-function buildSections(view: ShipmentRequestDetail): DetailSection[] {
-  const lastAttempt = lastAttemptOf(view.acceptanceTask);
-  const sections: DetailSection[] = [
-    {
-      id: 'declared-parcels',
-      title: objectNouns.parcel,
-      description:
-        '客户申报的每一件：重量与尺寸按客户填的原样显示；受理后件数固定，增减要走取消或新建关联运单。「装箱」一列是这一箱装了货物明细的哪几行，没报即整票清单。',
-      content: <DeclaredParcelsTable parcels={view.declaredParcels} />,
-    },
-    ...goodsSectionsOf(view),
-    {
-      id: 'acceptance-task',
-      title: '受理进度',
-      description: '受理到了哪一步，以及最近一次没能推进的原因——只留成功那半，卡了十轮的运单看起来会和刚建的一样。',
-      content: (
-        <dl className="space-y-1">
-          <FieldRow label="进度" value={<StatusPill code={view.acceptanceTask.state} />} />
-          {lastAttempt && <FieldRow label="最近处理结果" value={lastAttempt.text} />}
-          {lastAttempt?.resume && <FieldRow label="谁来续办" value={<ResumeNoteText note={lastAttempt.resume} />} />}
-          {view.acceptanceTask.lastAttemptedAt !== undefined && (
-            <FieldRow label="最近处理时间" value={formatInstant(view.acceptanceTask.lastAttemptedAt)} mono />
-          )}
-          {supplementGapLinesOf(view.acceptanceTask.supplementGaps).map((line) => (
-            <FieldRow
-              key={line.parcelId || 'shipment'}
-              label={line.parcelId ? `等客户补 · ${line.parcelId}` : '等客户补 · 整票'}
-              value={`缺${line.missing}`}
-            />
-          ))}
-        </dl>
-      ),
-    },
-    {
-      id: 'pre-acceptance-financial-control',
-      title: '受理前财务控制',
-      description:
-        '受理前按估价冻结资金或占用信用，结论与限制原因、逐版本的估价与占用都在这里。结论来自运单，估价与占用来自结算，各读各的：一边读不到不影响另一边。',
-      content: <PreAcceptanceFinancialControl view={view} />,
-    },
-  ];
-
-  if (view.decision) {
-    sections.push({
-      id: 'decision',
-      title: '受理决定',
-      description: '决定一经形成不会改写；之后要停掉这张运单，走取消而不是撤回。',
-      content: (
-        <dl className="space-y-1">
-          <FieldRow label="决定" value={<StatusPill code={view.decision.kind} />} />
-          <FieldRow label="决定时间" value={formatInstant(view.decision.decidedAt)} mono />
-        </dl>
-      ),
-    });
-  }
-
-  sections.push({
-    id: 'technical',
-    title: objectNouns.technicalDetails,
-    description: '对接、排查或对日志时用的编号；日常不用看。',
-    content: <TechnicalDetails rows={technicalRowsOf(view)} />,
-  });
-
-  return sections;
-}
-
-/**
- * 包裹表：逐件列包裹号与跟踪号（ADR-0374 决定六，运单号指整张委托，不当跟踪号）。客户件号、平台箱标号与装箱三列只在有件报了时出：
- * 一件小包整列「—」只是噪声。件数多时折起（foldedRowsOf），FBA 几十箱不把下面的区块推出屏。
- */
-function DeclaredParcelsTable({ parcels }: { parcels: ShipmentRequestDetail['declaredParcels'] }) {
-  const [expanded, setExpanded] = useState(false);
-  const { shown, hidden } = foldedRowsOf(parcels, expanded);
-  const withCustomerNumbers = parcels.some((parcel) => parcel.customerParcelNumber);
-  const withBoxLabels = parcels.some((parcel) => parcel.platformBoxLabel);
-  const withPacking = parcels.some((parcel) => parcel.packing && parcel.packing.length > 0);
-  return (
-    <div className="space-y-2">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{objectNouns.parcelNumber}</TableHead>
-            {withCustomerNumbers && <TableHead>{objectNouns.customerParcelNumber}</TableHead>}
-            {withBoxLabels && <TableHead>{objectNouns.platformBoxLabel}</TableHead>}
-            <TableHead>{objectNouns.trackingNumber}</TableHead>
-            <TableHead>申报重量</TableHead>
-            <TableHead>申报尺寸</TableHead>
-            {withPacking && <TableHead>{objectNouns.packing}</TableHead>}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {shown.map((parcel) => (
-            <TableRow key={parcel.parcelId}>
-              <TableCell>
-                <span className="font-mono type-body">{parcel.parcelId}</span>
-              </TableCell>
-              {withCustomerNumbers && (
-                <TableCell>
-                  <span className="font-mono type-body">{parcel.customerParcelNumber ?? '—'}</span>
-                </TableCell>
-              )}
-              {withBoxLabels && (
-                <TableCell>
-                  <span className="font-mono type-body">{parcel.platformBoxLabel ?? '—'}</span>
-                </TableCell>
-              )}
-              <TableCell>
-                <span className="font-mono type-body">
-                  {parcel.trackingNumbers && parcel.trackingNumbers.length > 0 ? parcel.trackingNumbers.join('、') : '—'}
-                </span>
-              </TableCell>
-              <TableCell>
-                {parcel.declaredWeightValue ? `${parcel.declaredWeightValue} ${parcel.declaredWeightUnit ?? ''}` : '未填'}
-              </TableCell>
-              <TableCell>
-                {parcel.dimensions
-                  ? `${parcel.dimensions.length} × ${parcel.dimensions.width} × ${parcel.dimensions.height} ${parcel.dimensions.unit}`
-                  : '未填'}
-              </TableCell>
-              {withPacking && <TableCell>{packingSummaryOf(parcel.packing) || '—'}</TableCell>}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {hidden > 0 && (
-        <Button variant="ghost" size="sm" onClick={() => setExpanded(true)}>
-          展开其余 {hidden} 件
-        </Button>
-      )}
-      {expanded && foldedRowsOf(parcels, false).hidden > 0 && (
-        <Button variant="ghost" size="sm" onClick={() => setExpanded(false)}>
-          收起
-        </Button>
-      )}
-    </div>
-  );
-}
 
 /** 打开详情读到的东西：详情答案，或地址里那个号对上了不止一张运单。 */
 type DetailLoad = { kind: 'detail'; answer: ApiResult<ViewDetailResponseBody> } | { kind: 'ambiguous'; candidates: ShipmentRef[] };
@@ -358,11 +57,10 @@ async function loadShipmentDetail(shipmentRef: string): Promise<DetailLoad> {
   return source;
 }
 
-// 取数答案 → 模板页面态。不可见走空态（终局答案、无重试）；其余错误格与列表页同款。
+// 取数答案 → 页面态。不可见走空态（终局答案、无重试）；其余错误格与列表页同款。
 function viewStateOf(loaded: DetailLoad | null, shipmentRef: string, retry: () => void): TemplateViewState {
-  if (loaded === null) return { kind: 'loading' };
+  if (loaded === null) return { kind: 'loading', shape: 'detail' };
   if (loaded.kind === 'ambiguous') {
-    // 从列表再点「打开详情」写的还是这个号，会回到这一格；完整委托标识（SHR- 开头）只对得上一张，所以指那条路。
     return {
       kind: 'error',
       title: '对上了不止一张运单',
@@ -427,16 +125,35 @@ function viewStateOf(loaded: DetailLoad | null, shipmentRef: string, retry: () =
   }
 }
 
+/** 读到运单之后的正文。在途事实在这里读一次，正文各节共用同一份。 */
+function ReadyBody({ view }: { view: ShipmentRequestDetail }) {
+  const journey = useShipmentJourney(view);
+  const now = new Date();
+  const perParcel = view.declaredParcels.map((parcel) => parcelJourneyOf(parcel.parcelId, journey, now, parcel.cancelledAt));
+  return <ShipmentDetailBody view={view} journey={journey} perParcel={perParcel} now={now} />;
+}
+
 export function ShipmentRequestDetailPage({
   shipmentRef,
   onBack,
+  panel,
 }: {
   /** 地址里带的号：有运单号是运单号，老运单是委托标识。本页自取数，号只定位对象，不单独证明查询权限。 */
   shipmentRef: string;
   onBack?: () => void;
+  /**
+   * 摆在运单列表右栏时给。栏里就是这份详情，不再另开一页。
+   * 不把运单号写进地址第二段：壳层把两段地址开成另一张标签，那是原来的「打开详情」。
+   */
+  panel?: { onClose: () => void };
 }) {
   const [loaded, setLoaded] = useState<DetailLoad | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  // 正在办的代录动作。记的是打开那一刻的对象：办完重读运单时这一条照旧摆着，结果不随正文重挂被卸掉。
+  const [acting, setActing] = useState<OnBehalfTarget | null>(null);
+  // 正在办的代录补充。记的是打开那一刻读到的运单：它的当前提交版本是这次补充的基准，重读之后也不跟着换。
+  const [supplementing, setSupplementing] = useState<ShipmentRequestDetail | null>(null);
+  const mayRecordOnBehalf = useMayMakeDecision(shipmentRecordOnBehalfDecision);
   const names = useCustomerNames();
 
   useEffect(() => {
@@ -451,32 +168,134 @@ export function ShipmentRequestDetailPage({
   }, [shipmentRef, reloadToken]);
 
   const view = loaded?.kind === 'detail' && loaded.answer.kind === 'outcome' ? loaded.answer.body.request : undefined;
+  const state = viewStateOf(loaded, shipmentRef, () => setReloadToken((token) => token + 1));
+  const customer = view ? customerDisplayOf(view, names) : undefined;
+  const productName = useServiceProductName(view?.requestedServiceProduct);
+  const refdata = useRefdataNames();
+  // 只有一件时带上它申报的重量；几件的重量单位可以不同，不替客户加总。
+  const only = view?.declaredParcels.length === 1 ? view.declaredParcels[0] : undefined;
+  const onlyWeight = only?.declaredWeightValue ? `${only.declaredWeightValue} ${only.declaredWeightUnit ?? ''}`.trim() : '';
+  const fromCountry = view?.origin?.countryCode;
+  const toCountry = view?.destination?.countryCode;
+  const lane = fromCountry && toCountry ? `${countryLabel(fromCountry, refdata)} → ${countryLabel(toCountry, refdata)}` : '';
+  // 代录动作摆不摆只是呈现：撤不撤得了、哪一件取消得了照旧由服务端裁决（dox/decisions.md「运单代录」）。
+  const onBehalfAction = view && mayRecordOnBehalf ? detailOnBehalfActionOf(view) : null;
+  const offerSupplement = view !== undefined && mayRecordOnBehalf && mayOfferSupplement(view);
+  const idle = acting === null && supplementing === null;
 
   return (
-    <DetailPageTemplate
-      title={objectNouns.shipment}
-      identifier={view ? shipmentDisplayNoOf(view) : shipmentRef}
-      status={view ? <StatusPill code={view.state} /> : undefined}
-      description="这张运单的客户、件数、受理进度、受理前财务控制与决定。物流动态在「物流动态」页按包裹号查。"
-      headerActions={
-        onBack ? (
-          <button
-            type="button"
-            onClick={onBack}
-            className="rounded border border-idpxyz-border px-3 py-1.5 type-body text-idpxyz-textMuted hover:bg-idpxyz-hover"
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-editor">
+      <header className="flex shrink-0 items-start justify-between gap-2 border-b border-idpxyz-border px-4 py-3">
+        <div className="min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="type-section font-semibold text-idpxyz-textBright">{objectNouns.shipment}</span>
+            {view ? (
+              <ShipmentNo shipmentRequestId={view.shipmentRequestId} documentNumber={view.documentNumber} />
+            ) : (
+              <span className="font-mono type-body text-idpxyz-accent">{shipmentRef}</span>
+            )}
+            {view ? <ShipmentStandingPill row={view} /> : null}
+          </div>
+          {customer ? (
+            <p className="mt-1 type-caption text-idpxyz-textMuted">
+              <span className={customer.isCode ? 'font-mono' : ''}>{customer.text}</span>
+              {' · '}
+              {objectNouns.customerReference} <span className="font-mono">{view?.sourceRequestKey}</span>
+            </p>
+          ) : null}
+          {view ? (
+            <p className="mt-0.5 type-caption text-idpxyz-textMuted">
+              {view.requestedServiceProduct ? (
+                <a
+                  href={refHash('service-product', view.requestedServiceProduct)}
+                  title={view.requestedServiceProduct}
+                  className="text-idpxyz-accent hover:underline focus-visible:underline"
+                >
+                  {productName ?? <span className="font-mono">{view.requestedServiceProduct}</span>}
+                </a>
+              ) : (
+                '没申报服务产品'
+              )}
+              {' · '}
+              {view.declaredParcelCount} 件{onlyWeight ? ` · ${onlyWeight}` : ''}
+              {lane ? ` · ${lane}` : ''}
+              {' · '}时刻按 {zoneLabel(currentDisplayTimeZone(), new Date())}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {view && offerSupplement && idle ? (
+            <Button variant="secondary" size="sm" onClick={() => setSupplementing(view)}>
+              补充资料
+            </Button>
+          ) : null}
+          {view && onBehalfAction && idle ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                setActing({
+                  action: onBehalfAction,
+                  ref: { shipmentRequestId: view.shipmentRequestId, documentNumber: view.documentNumber },
+                  // 已经取消的件不再摆出来勾：再提一次只会答已有结果。
+                  parcels: view.declaredParcels.filter((parcel) => !parcel.cancelledAt).map((parcel) => parcel.parcelId),
+                })
+              }
+            >
+              {onBehalfAction === 'withdraw' ? '撤回运单' : '取消运单'}
+            </Button>
+          ) : null}
+          {/* 这一页在标签里留着不卸，货走了一程屏上还是打开时的样子：给一个重读的钮，运单与在途事实一起重取。 */}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setReloadToken((token) => token + 1)}
+            disabled={loaded === null}
+            aria-label="刷新"
+            title="刷新：重新读这张运单与它的在途记录"
           >
-            返回列表
-          </button>
-        ) : undefined
-      }
-      meta={view ? buildMeta(view) : []}
-      summary={view ? buildSummary(view) : undefined}
-      basicFields={view ? buildBasicFields(view, names) : []}
-      sections={view ? buildSections(view) : undefined}
-      // 签只有「概要」（基本信息 + 现有区块）：委托的事件流与审计留痕都没有面向 UI 的读口，「时间线」「审计」两签无内容不出，
-      // 不为凑签造读口。
-      tabs={[]}
-      viewState={viewStateOf(loaded, shipmentRef, () => setReloadToken((token) => token + 1))}
-    />
+            <RefreshCw className={`h-4 w-4 ${loaded === null ? 'animate-spin' : ''}`} aria-hidden="true" />
+          </Button>
+          {panel ? (
+            <Button variant="ghost" size="icon" onClick={panel.onClose} aria-label="关闭详情" title="关闭（Esc）">
+              <X className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          ) : onBack ? (
+            <button
+              type="button"
+              onClick={onBack}
+              className="shrink-0 rounded border border-idpxyz-border px-3 py-1.5 type-body text-idpxyz-textMuted hover:bg-idpxyz-hover"
+            >
+              返回列表
+            </button>
+          ) : null}
+        </div>
+      </header>
+      {acting ? (
+        <OnBehalfPanel
+          key={`${acting.action}:${acting.ref.shipmentRequestId}`}
+          target={acting}
+          onClose={() => setActing(null)}
+          onDone={() => setReloadToken((token) => token + 1)}
+        />
+      ) : null}
+      {supplementing ? (
+        <OnBehalfSupplementPanel
+          key={`${supplementing.shipmentRequestId}:${supplementing.submissionVersionId}`}
+          view={supplementing}
+          onClose={() => setSupplementing(null)}
+          onDone={() => setReloadToken((token) => token + 1)}
+        />
+      ) : null}
+      {state.kind === 'ready' && view ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <ReadyBody key={`${view.shipmentRequestId}:${reloadToken}`} view={view} />
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
+          <StateSlot state={state.kind === 'ready' ? { kind: 'loading', shape: 'detail' } : state} />
+        </div>
+      )}
+    </div>
   );
 }

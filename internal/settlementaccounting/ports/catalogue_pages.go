@@ -18,6 +18,10 @@ import (
 //
 // 缺省序是费用标识正序，与迁移前同一口径；另放形成时刻 formedAt。stage 放出作筛选维，词表取自领域 ChargeStage。q 覆盖费用
 // 标识、费用项目、评价、结算相对方、来源事实与确认依据——后两格是带包裹号的引用，按包裹号检索靠它们。
+//
+// parcel 是按包裹逐字收窄的筛选维：这笔费用是哪一件（或哪几件）的销售评价请求形成的。预估费用在确认之前没有来源事实与确认
+// 依据，q 找不到它是哪一件的；要看一张运单收了什么费用，按这一维问。逐包裹计费的费用属一件，逐委托计费的费用属那一票当时
+// 的各件，所以一笔费用可以同时属于几件。
 var CustomerChargePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "customer-charges",
 	Sorts: []cataloguepage.SortDimension{
@@ -27,6 +31,7 @@ var CustomerChargePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	DefaultSort: cataloguepage.Sort{Field: "charge"},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
+		{Name: "parcel"},
 		{Name: "stage", Vocabulary: cataloguepage.Words[domain.ChargeStage]()},
 	},
 	Selectors: []string{"registry"},
