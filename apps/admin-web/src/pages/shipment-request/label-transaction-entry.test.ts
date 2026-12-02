@@ -1,4 +1,4 @@
-import { equal, ok } from 'node:assert/strict';
+import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   labelDispatchOutcomeLabels,
@@ -7,6 +7,7 @@ import {
   labelTransactionEntryProblemNote,
   labelTransactionEntryTargets,
   labelTransactionOutcomeLabels,
+  labelManualEntryLines,
   labelVoidOutcomeLabels,
 } from './label-transaction-entry';
 
@@ -64,4 +65,16 @@ test('坏报文、择优停下与渠道调用没完成的说明讲的是这一�
   ok(labelTransactionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('裁决渠道并列'));
   ok(labelTransactionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('录入面单渠道结果'));
   ok(labelTransactionEntryProblemNote('LABEL_CHANNEL_CALL_FAILED').includes('不要再发'));
+});
+
+test('录入留痕逐步说是谁、凭哪份原件；手工建立没有原件就不说原件，没有留痕答空', () => {
+  deepEqual(
+    labelManualEntryLines([
+      { step: 'ESTABLISHMENT', enteredBy: 'OPERATOR/https://issuer.example.invalid#syn-operator-01' },
+      { step: 'CHANNEL_RESULT', enteredBy: 'OPERATOR/SYN-OPERATOR-02', original: 'SYN-RECEIPT-1' },
+    ]),
+    ['建立 · syn-operator-01', '渠道结果 · SYN-OPERATOR-02，原件：SYN-RECEIPT-1'],
+  );
+  deepEqual(labelManualEntryLines(undefined), []);
+  deepEqual(labelManualEntryLines([]), []);
 });

@@ -2193,6 +2193,8 @@ type LabelTransactionRecord struct {
 	// 挂到包裹行就等于把它复制成 N 行，而那正是端口形状当初拒绝的「拆成假的逐件」——复制
 	// 之后没有任何东西说得出这 N 行其实是同一张纸。要按包裹看，从每一行自带的覆盖范围过滤。
 	Documents []LabelTransactionDocumentRow
+	// ManualEntries 是这笔交易上由人经手的那两步的留痕，按录入时刻排；择优建立与连接器交来的结果没有这一条。
+	ManualEntries []ManualLabelEntry
 }
 
 // LabelTransactionDocumentRow 是读面上的一条载荷记录。

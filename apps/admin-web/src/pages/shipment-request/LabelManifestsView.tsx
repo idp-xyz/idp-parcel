@@ -94,7 +94,7 @@ const columns: ListColumn<LabelManifestRow>[] = [
   { id: 'established', header: '建立时间', className: 'w-[170px]', render: (row) => <span className="type-body">{formatInstant(row.establishedAt)}</span> },
 ];
 
-/** 「交接清单」签：近的这些清单各到了哪一步。建立、发往渠道、录入结果在「清单经办」签。 */
+/** 「交接清单」签：近的这些清单各到了哪一步。建立、发往渠道在「清单经办」签，照回执录入结果在「录入清单结果」签。 */
 export function LabelManifestsView() {
   const { answer, reload } = useRegisterRead(listLabelManifests);
   const rows = answer?.kind === 'outcome' ? answer.body.rows : [];

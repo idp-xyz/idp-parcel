@@ -8,10 +8,10 @@ function built(id: Parameters<typeof labelManifestForm>[0], values: Record<strin
   return buildGuidedPayload(definition, { ...initialGuidedValues(definition.fields), ...values });
 }
 
-test('清单三口各指自己的端点，都是逐格表单，后端的每个结果词都有说法', () => {
+test('清单经办两口各指自己的端点，都是逐格表单（录入结果要收文件，是另一张表单），后端的每个结果词都有说法', () => {
   deepEqual(
     labelManifestTargets.map((target) => target.endpoint),
-    ['POST /label-manifests/establishments', 'POST /label-manifests/channel-dispatches', 'POST /label-manifests/channel-results'],
+    ['POST /label-manifests/establishments', 'POST /label-manifests/channel-dispatches'],
   );
   for (const target of labelManifestTargets) ok(target.form, target.id);
   for (const outcome of ['APPLIED', 'ALREADY_APPLIED', 'INPUT_NOT_ACCEPTED', 'MANIFEST_NOT_FOUND', 'STATE_NOT_ADMITTED', 'WRITE_CONFLICT']) {
@@ -45,19 +45,4 @@ test('建立清单逐张指名面单，发件地址收进 origin，州可以不�
   equal(built('establishment', { manifest: 'SYN-MF-1', channelAccount: 'SYN-ACCT', labels: [], handoverDate: '2026-12-03', entryPostalCode: '90745' }).ok, false);
   const seeded = initialGuidedValues(labelManifestForm('establishment').fields).manifest;
   ok(typeof seeded === 'string' && seeded.startsWith('MF-'));
-});
-
-test('录入清单结果：受理的要清单号，未受理的要原因，原件必填', () => {
-  const base = { manifest: 'SYN-MF-1', observedAt: '2026-12-03T09:00:00+08:00', original: 'SYN-PORTAL-1' };
-  const accepted = built('result', { ...base, accepted: true, channelReference: 'SYN-SCAN-1' });
-  ok(accepted.ok);
-  if (accepted.ok) deepEqual(accepted.payload, { ...base, accepted: true, channelReference: 'SYN-SCAN-1' });
-  const noReference = built('result', { ...base, accepted: true });
-  equal(noReference.ok, false);
-  if (!noReference.ok) ok(noReference.formError?.includes('清单号'));
-  const refused = built('result', { ...base, accepted: false, reason: 'SYN-LABEL-VOIDED' });
-  ok(refused.ok);
-  if (refused.ok) equal(refused.payload.accepted, false);
-  equal(built('result', { ...base, accepted: false }).ok, false);
-  equal(built('result', { ...base, original: '', accepted: true, channelReference: 'SYN-SCAN-1' }).ok, false);
 });

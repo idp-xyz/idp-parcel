@@ -4,7 +4,8 @@ import { postMasterData, type ApiResult } from '../catalogue-api';
 
 /**
  * 渠道交接清单的经办入口：交货前把一批买到的面单汇成一张清单交给渠道（USPS 叫 SCAN form）。两条路进同一张清单：
- * 渠道账号登了渠道端点的，「发往渠道」由连接器向渠道要清单；没有连接器的，在渠道门户出了清单之后照回执录入结果。
+ * 渠道账号登了渠道端点的，「发往渠道」由连接器向渠道要清单；没有连接器的，在渠道门户出了清单之后照回执录入结果——
+ * 那一口要收清单文件，是自己的一张表单（LabelManifestResultForm），不在这里的逐格表单之列。
  * 清单受理之后不会自动形成承运商收寄：承运方扫了清单，仍要凭清单号走收寄判断。
  */
 
@@ -14,7 +15,7 @@ export const labelManifestEndpoints = {
   result: '/label-manifests/channel-results',
 } as const;
 
-/** 建立与录入结果两口的答案代数（应用层 LabelManifestOutcome 原名）。 */
+/** 建立与录入结果两口的答案代数（应用层 LabelManifestOutcome 原名）；录入结果那张表单也读它。 */
 export const labelManifestOutcomeLabels: Record<string, string> = {
   APPLIED: '这一步已记下',
   ALREADY_APPLIED: '这张清单先前已经记过这一步（交回的是既有那一张，没有覆盖）',
@@ -27,9 +28,9 @@ export const labelManifestOutcomeLabels: Record<string, string> = {
 /** 发往渠道口的答案代数（应用层 LabelManifestDispatchOutcome 原名）。 */
 export const labelManifestDispatchOutcomeLabels: Record<string, string> = {
   RESULT_RECORDED: '渠道答了，结果已记在清单上；受理的清单带渠道给的清单号与清单文件',
-  RESULT_UNCERTAIN: '渠道没答清楚，清单已标成结果待确认；不要重发，到渠道门户核对之后照回执录入结果',
+  RESULT_UNCERTAIN: '渠道没答清楚，清单已标成结果待确认；不要重发，到渠道门户核对之后到「录入清单结果」签照回执录入',
   CHANNEL_NOT_CONFIGURED: '渠道连接器还没配好，什么也没发出去：这个渠道账号没登记渠道端点，或答复的 missing 里列的固定取值、凭据变量还缺；补齐后再发，或在渠道门户出清单后录入结果',
-  MANIFEST_NOT_OFFERED_BY_CHANNEL: '这家渠道的连接器没有清单口；请在渠道门户出清单，再用「录入清单结果」照回执录入',
+  MANIFEST_NOT_OFFERED_BY_CHANNEL: '这家渠道的连接器没有清单口；请在渠道门户出清单，再到「录入清单结果」签照回执录入',
   STEP_REFUSED: '这张清单此刻不在能发往渠道的状态上（只有刚建立的能发），或清单不存在',
 };
 
@@ -59,27 +60,12 @@ const forms = {
     ],
   },
   dispatch: { fields: [manifest] },
-  result: {
-    fields: [
-      manifest,
-      { path: 'accepted', label: '渠道已受理这张清单', kind: 'boolean' },
-      text('channelReference', '渠道给的清单号', { required: false, hint: '已受理的填' }),
-      text('reason', '未受理原因', { required: false, hint: '未受理的填' }),
-      { path: 'observedAt', label: '渠道给出结果的时间', kind: 'datetime', required: true, hint: '写全秒与时区；北京时间写 +08:00，不要写 Z；不能晚于现在' },
-      text('original', '所凭原件', { hint: '渠道门户上的单号或存档引用' }),
-    ],
-    validate: (_values, payload) => {
-      if (payload.accepted === true && !payload.channelReference) return '已受理的清单要填渠道给的清单号';
-      if (payload.accepted !== true && !payload.reason) return '未受理的清单要填原因';
-      return null;
-    },
-  },
 } satisfies Record<string, GuidedFormDefinition>;
 
 /** 清单各口 problem+json 错误码的说明。 */
 export function labelManifestProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') {
-    return '内容格式不对：请核对清单标识、渠道账号、每张面单的交易与包裹号是否填齐，录结果的原件是否填了、时间是否不晚于现在（北京时间请写 +08:00，不要写 Z）。';
+    return '内容格式不对：请核对清单标识、渠道账号、每张面单的交易与包裹号是否填齐，录结果的原件是否填了、时间是否不晚于现在、清单文件是否不超过 8 MiB。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') {
     return '你没有这一口需要的授予：建立与发往渠道要「经办面单交易」，录入结果要「录入面单渠道结果」。';
@@ -120,17 +106,5 @@ export const labelManifestTargets: RegistrationTarget[] = [
     form: labelManifestForm('dispatch'),
     submit: (snapshot) => submit(labelManifestEndpoints.dispatch, snapshot),
     outcomeLabels: labelManifestDispatchOutcomeLabels,
-  },
-  {
-    id: 'result',
-    label: '录入清单结果',
-    title: '照渠道的回执录入清单结果',
-    endpoint: `POST ${labelManifestEndpoints.result}`,
-    snapshotHint:
-      '请填 manifest、accepted（渠道是否受理）、受理的填 channelReference（渠道给的清单号）、未受理的填 reason、observedAt（渠道给出结果的时间）、original（所凭原件，必填）。' +
-      '清单文件这里不收，要随结果一并存进来请走接口。录入人由系统按登录身份记下；需要持有「录入面单渠道结果」的授予。',
-    form: labelManifestForm('result'),
-    submit: (snapshot) => submit(labelManifestEndpoints.result, snapshot),
-    outcomeLabels: labelManifestOutcomeLabels,
   },
 ];

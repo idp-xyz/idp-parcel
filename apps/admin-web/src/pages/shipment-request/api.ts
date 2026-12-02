@@ -623,6 +623,16 @@ export interface LabelTransactionRow {
   priorLinkKind?: string;
   /** 覆盖到本件包裹的面单文件记录;bodyStored 为真的那条拿 digest 去 /label-documents 取本体。 */
   labelDocuments: LabelDocumentRow[];
+  /** 这笔交易上由人经手的那两步的留痕(交易级)。空即建立与结果都不是人录的(择优建立、连接器交来的结果)。 */
+  manualEntries?: LabelManualEntryRow[];
+}
+
+/** 一条留痕:哪一步(ESTABLISHMENT 建立 / CHANNEL_RESULT 渠道结果)、谁、凭哪份原件、何时。手工建立可以没有原件。 */
+export interface LabelManualEntryRow {
+  step: 'ESTABLISHMENT' | 'CHANNEL_RESULT' | string;
+  enteredBy: string;
+  original?: string;
+  enteredAt: string;
 }
 
 /** 一条面单文件记录:渠道叫它什么(role)、什么格式、覆盖一件还是一批、摘要、本体在不在、渠道交出它的时刻。 */

@@ -1,3 +1,4 @@
+import { shortPrincipalRef } from '../../components/principal-ref';
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
 import { labelTransactionEntryForm } from './label-transaction-forms';
@@ -59,6 +60,24 @@ export const labelDispatchOutcomeLabels: Record<string, string> = {
     '覆盖的包裹里有的已经有一张还算数的面单，或它所在的另一笔交易渠道结果还没定（答复的 missing 逐件列出是哪一笔），什么也没发出去。' +
     '重试请只覆盖没买到的那几件；要换单请建「替代」关系的交易，或先在渠道上作废原面单',
 };
+
+/** 面单交易上由人经手的那两步，屏上的叫法。 */
+export const labelManualEntryStepLabels: Record<string, string> = {
+  ESTABLISHMENT: '建立',
+  CHANNEL_RESULT: '渠道结果',
+};
+
+/**
+ * 「录入」一格的每一行：哪一步是谁录的、凭哪份原件。没有留痕的交易答空——建立是择优出来的、结果是连接器交来的，
+ * 页面据此说「不是人录的」，不由交易标识的样子去猜。
+ */
+export function labelManualEntryLines(entries: readonly { step: string; enteredBy: string; original?: string }[] | undefined): string[] {
+  return (entries ?? []).map((entry) => {
+    const who = shortPrincipalRef(entry.enteredBy.startsWith('OPERATOR/') ? entry.enteredBy.slice('OPERATOR/'.length) : entry.enteredBy);
+    const original = entry.original && entry.original.trim() !== '' ? `，原件：${entry.original}` : '';
+    return `${labelManualEntryStepLabels[entry.step] ?? entry.step} · ${who}${original}`;
+  });
+}
 
 /** 查渠道结果口的答案代数（应用层 LabelSettlementOutcome 原名）。 */
 export const labelSettlementOutcomeLabels: Record<string, string> = {

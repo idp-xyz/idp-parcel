@@ -9,9 +9,10 @@ import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { listLabelTransactions, type LabelTransactionRow } from './api';
-import { labelTransactionEntryProblemNote, labelTransactionEntryTargets } from './label-transaction-entry';
+import { labelManualEntryLines, labelTransactionEntryProblemNote, labelTransactionEntryTargets } from './label-transaction-entry';
 import { LabelDocumentUploadForm } from './LabelDocumentUploadForm';
 import { LabelChannelEndpointsView } from './LabelChannelEndpointsView';
+import { LabelManifestResultForm } from './LabelManifestResultForm';
 import { LabelManifestsView } from './LabelManifestsView';
 import { openLabelDocument } from './label-document-open';
 import { labelManifestProblemNote, labelManifestTargets } from './label-manifest-entry';
@@ -128,6 +129,12 @@ const columns: ListColumn<LabelTransactionRow>[] = [
             {labelFor(row.priorLinkKind ?? '')}自 <span className="font-mono">{row.priorTransactionId}</span>
           </span>
         )}
+        {/* 人经手的那两步各说一句是谁照哪份原件录的；没有这一行即择优建立、连接器交来的结果。 */}
+        {labelManualEntryLines(row.manualEntries).map((line) => (
+          <span key={line} className="type-caption text-idpxyz-textMuted break-all">
+            {line}
+          </span>
+        ))}
       </div>
     ),
   },
@@ -151,7 +158,8 @@ const columns: ListColumn<LabelTransactionRow>[] = [
 
 /**
  * 面单交易页。「面单交易」签是查阅面;「经办」签是写链的运营入口,手工与连接器各口一组,选口即换草稿。交接清单与渠道端点
- * 各有自己的查看签:清单是面单买到之后、交货之前的那一步,渠道端点说的是哪些渠道账号接了连接器。
+ * 各有自己的查看签:清单是面单买到之后、交货之前的那一步,渠道端点说的是哪些渠道账号接了连接器。要收文件的两口(上传面单
+ * 文件、录入清单结果)各是一张自己的表单,各占一签。
  */
 export function LabelTransactionsPage() {
   return (
@@ -162,6 +170,7 @@ export function LabelTransactionsPage() {
         <TabsTrigger value="document">上传面单文件</TabsTrigger>
         <TabsTrigger value="manifests">交接清单</TabsTrigger>
         <TabsTrigger value="manifest-entry">清单经办</TabsTrigger>
+        <TabsTrigger value="manifest-result">录入清单结果</TabsTrigger>
         <TabsTrigger value="endpoints">渠道端点</TabsTrigger>
       </TabsList>
       <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
@@ -178,6 +187,9 @@ export function LabelTransactionsPage() {
       </TabsContent>
       <TabsContent value="manifest-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <MultiRegistrationPanel moduleId="label-transactions" targets={labelManifestTargets} problemNote={labelManifestProblemNote} />
+      </TabsContent>
+      <TabsContent value="manifest-result" className="flex-1 overflow-auto data-[state=inactive]:hidden">
+        <LabelManifestResultForm />
       </TabsContent>
       <TabsContent value="endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <LabelChannelEndpointsView />

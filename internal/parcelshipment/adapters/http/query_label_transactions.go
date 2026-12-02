@@ -159,6 +159,16 @@ type labelTransactionRowBody struct {
 	// LabelDocuments 是覆盖到这件包裹的载荷记录（逐件的那条与批的那条都算）。空数组而不是 null，理由同 followUpKinds；
 	// bodyStored 为真的那条拿 digest 去 /label-documents 取本体。
 	LabelDocuments []labelDocumentRowBody `json:"labelDocuments"`
+	// ManualEntries 是这笔交易上由人经手的那两步的留痕（交易级，摊到它的每一行上）。空数组即建立与结果都不是人录的。
+	ManualEntries []labelManualEntryBody `json:"manualEntries"`
+}
+
+// labelManualEntryBody 是一条留痕：哪一步、谁、凭哪份原件、何时。手工建立可以没有原件。
+type labelManualEntryBody struct {
+	Step      string `json:"step"`
+	EnteredBy string `json:"enteredBy"`
+	Original  string `json:"original,omitempty"`
+	EnteredAt string `json:"enteredAt"`
 }
 
 type labelDocumentRowBody struct {
@@ -172,6 +182,12 @@ type labelDocumentRowBody struct {
 
 func labelTransactionRowsOf(record ports.LabelTransactionRecord) []labelTransactionRowBody {
 	rows := make([]labelTransactionRowBody, 0, len(record.Parcels))
+	manual := make([]labelManualEntryBody, 0, len(record.ManualEntries))
+	for _, entry := range record.ManualEntries {
+		manual = append(manual, labelManualEntryBody{
+			Step: string(entry.Step), EnteredBy: entry.EnteredBy, Original: entry.Original, EnteredAt: entry.EnteredAt.UTC().Format(time.RFC3339Nano),
+		})
+	}
 	for _, parcel := range record.Parcels {
 		row := labelTransactionRowBody{
 			TransactionID:           record.TransactionID.String(),
@@ -194,6 +210,7 @@ func labelTransactionRowsOf(record ports.LabelTransactionRecord) []labelTransact
 			ContinuedAttemptDecided: parcel.ContinuedAttemptDecided,
 			EstablishedAt:           record.EstablishedAt.UTC().Format(time.RFC3339Nano),
 			LabelDocuments:          labelDocumentRowsFor(record.Documents, parcel.Parcel),
+			ManualEntries:           manual,
 		}
 		if !record.SubmittedAt.IsZero() {
 			row.SubmittedAt = record.SubmittedAt.UTC().Format(time.RFC3339Nano)

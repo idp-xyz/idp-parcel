@@ -119,10 +119,16 @@ func (views *LabelTransactionViews) ListLabelTransactions(
 	}
 
 	covered := make([]string, 0)
+	listed := make([]string, 0, len(page.Rows))
 	for _, transaction := range page.Rows {
 		covered = append(covered, transaction.document.CoveredParcels...)
+		listed = append(listed, transaction.id)
 	}
 	judgments, err := views.continuedAttemptJudgments(ctx, tenant, covered)
+	if err != nil {
+		return fail(err)
+	}
+	manual, err := views.manualEntries(ctx, tenant, listed)
 	if err != nil {
 		return fail(err)
 	}
@@ -132,6 +138,10 @@ func (views *LabelTransactionViews) ListLabelTransactions(
 		record, err := transaction.document.viewRecord(transaction.id, transaction.state, judgments)
 		if err != nil {
 			return fail(err)
+		}
+		for _, entry := range manual[transaction.id] {
+			entry.Tenant, entry.Transaction = tenant, record.TransactionID
+			record.ManualEntries = append(record.ManualEntries, entry)
 		}
 		records = append(records, record)
 	}
@@ -357,4 +367,45 @@ func (views *LabelTransactionViews) continuedAttemptJudgments(
 		return judgments, fmt.Errorf("current final outcomes: %w", err)
 	}
 	return judgments, nil
+}
+
+// manualEntries 一次取回本页各笔交易的手工留痕，按交易分好，每笔里按录入时刻排（同刻建立在前）。留痕册与交易本体分表：
+// 它只有人经手的那两步才有行，摊进快照就得让择优建立与连接器那两路各写一格「没有」。
+func (views *LabelTransactionViews) manualEntries(
+	ctx context.Context,
+	tenant domain.TenantID,
+	transactions []string,
+) (map[string][]ports.ManualLabelEntry, error) {
+	entries := map[string][]ports.ManualLabelEntry{}
+	if len(transactions) == 0 {
+		return entries, nil
+	}
+	querier, err := views.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT label_transaction_id, step, entered_by, original_ref, entered_at
+		   FROM parcel_shipment.label_transaction_manual_entry
+		  WHERE tenant_id = $1 AND label_transaction_id = ANY($2)
+		  ORDER BY label_transaction_id, entered_at, step DESC`,
+		tenant.String(), transactions)
+	if err != nil {
+		return nil, fmt.Errorf("manual label entries: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var transaction, step string
+		var entry ports.ManualLabelEntry
+		if err := rows.Scan(&transaction, &step, &entry.EnteredBy, &entry.Original, &entry.EnteredAt); err != nil {
+			return nil, fmt.Errorf("manual label entries: %w", err)
+		}
+		entry.Step = ports.ManualLabelEntryStep(step)
+		entry.EnteredAt = entry.EnteredAt.UTC()
+		entries[transaction] = append(entries[transaction], entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("manual label entries: %w", err)
+	}
+	return entries, nil
 }
