@@ -117,7 +117,7 @@ func TestCustomerSupplementIntakeTakesIdentitiesFromAuthenticationAndNamesFromTh
 // 的要素子段，没带的那一版不报（不从旧版本继承）。提交时报过结构化地址的委托补充之后，面单要的那几格不会因此丢掉。
 func TestCustomerSupplementIntakeRestatesTheStructuredAddress(t *testing.T) {
 	restated := strings.Replace(customerSupplementDraft, `"recipientAddress"`,
-		`"recipientName": "Ada Lovelace", "recipientStreet1": "2 Analytical Ave", "recipientCity": "Austin", "recipientRegion": "TX", `+
+		`"recipientName": "SYN Recipient", "recipientStreet1": "2 Analytical Ave", "recipientCity": "Austin", "recipientRegion": "TX", `+
 			`"recipientPostalCode": "73301", "recipientCountryCode": "US", "senderName": "SYN Hub", "senderStreet1": "1 Hub Rd", "recipientAddress"`, 1)
 	intake, request := intakeSupplementOf(t, supplementAuthenticatorDouble{}, restated)
 	command, err := intake.IntakeSupplement(t.Context(), request)
@@ -126,7 +126,7 @@ func TestCustomerSupplementIntakeRestatesTheStructuredAddress(t *testing.T) {
 	}
 	for group, want := range map[domain.SourceDataGroupReference]map[domain.AddressElementName]string{
 		domain.DeliveryPlaceDataGroup(): {
-			domain.NameElement: "Ada Lovelace", domain.Street1Element: "2 Analytical Ave", domain.CityElement: "Austin",
+			domain.NameElement: "SYN Recipient", domain.Street1Element: "2 Analytical Ave", domain.CityElement: "Austin",
 			domain.RegionElement: "TX", domain.PostalCodeElement: "73301", domain.CountryCodeElement: "US",
 		},
 		domain.SenderPlaceDataGroup(): {domain.NameElement: "SYN Hub", domain.Street1Element: "1 Hub Rd"},

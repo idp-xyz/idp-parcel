@@ -19,6 +19,8 @@ type gatewayDouble struct {
 	seen   ports.LabelChannelRequest
 	// missing 是适配器自查出的配置缺口（ports.LabelChannelReadiness）；空即配齐。
 	missing []string
+	// during 在渠道调用进行当中跑一次：用例拿它模拟「调用发出去之后调用方走了」。
+	during func()
 }
 
 func (double *gatewayDouble) MissingConfiguration(ports.LabelChannelRequest) []string {
@@ -28,6 +30,9 @@ func (double *gatewayDouble) MissingConfiguration(ports.LabelChannelRequest) []s
 func (double *gatewayDouble) SubmitLabelRequest(_ context.Context, request ports.LabelChannelRequest) (ports.LabelSubmissionOutcome, error) {
 	double.calls++
 	double.seen = request
+	if double.during != nil {
+		double.during()
+	}
 	return double.answer, nil
 }
 
@@ -74,9 +79,10 @@ func (double *resolverDouble) GatewayFor(kind domain.LabelChannelKind) (ports.La
 	return double.gateway, true
 }
 
-// stepsWithoutShell 直接把 06 编排当已套壳的步用：测试里没有事务。
+// stepsWithoutShell 直接把 06 编排当已套壳的步用：测试里没有事务。recordedUnder 记下记结果那一步拿到的上下文此刻的状态。
 type stepsWithoutShell struct {
-	inner *application.LabelTransactionHandler
+	inner         *application.LabelTransactionHandler
+	recordedUnder *error
 }
 
 func (steps stepsWithoutShell) SubmitToChannel(ctx context.Context, command application.SubmitLabelTransactionCommand) (application.LabelTransactionResult, error) {
@@ -88,6 +94,12 @@ func (steps stepsWithoutShell) MarkResultUncertain(ctx context.Context, command 
 }
 
 func (steps stepsWithoutShell) RecordChannelResult(ctx context.Context, command application.RecordLabelChannelResultCommand) (application.LabelTransactionResult, error) {
+	if steps.recordedUnder != nil {
+		*steps.recordedUnder = ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return application.LabelTransactionResult{}, err
+	}
 	return steps.inner.RecordChannelResult(ctx, command)
 }
 
@@ -107,6 +119,8 @@ type dispatchFixture struct {
 	store    *labelDocumentStoreDouble
 	content  *contentSourceDouble
 	resolver *resolverDouble
+	// recordedUnder 是记结果那一步拿到的上下文当时的状态；nil 即没被取消。
+	recordedUnder *error
 }
 
 func newDispatchFixture(t *testing.T) *dispatchFixture {
@@ -116,23 +130,24 @@ func newDispatchFixture(t *testing.T) *dispatchFixture {
 	registry := &endpointRegistryDouble{records: map[string]ports.LabelChannelEndpointRecord{}}
 	content := &contentSourceDouble{answer: ports.LabelRequestContentAnswer{Outcome: ports.LabelRequestContentComplete, Content: ports.LabelRequestContent{
 		Shipper:   ports.LabelPartyContent{Name: "SYN Hub", Street1: "1 Hub Rd", City: "Carson", Region: "CA", PostalCode: "90745", Country: "US"},
-		Recipient: ports.LabelPartyContent{Name: "Ada", Street1: "2 Ave", City: "Austin", Region: "TX", PostalCode: "73301", Country: "US"},
+		Recipient: ports.LabelPartyContent{Name: "SYN Recipient", Street1: "2 Ave", City: "Austin", Region: "TX", PostalCode: "73301", Country: "US"},
 		Parcels:   []ports.LabelParcelContent{{Parcel: base.parcels[0], WeightValue: "1", WeightUnit: "LB"}, {Parcel: base.parcels[1], WeightValue: "1", WeightUnit: "LB"}},
 	}}}
 	resolver := &resolverDouble{gateway: gateway}
+	recordedUnder := new(error)
 	handler, err := application.NewDispatchLabelToChannelHandler(application.DispatchLabelToChannelDeps{
 		Transactions: base.repository,
 		Endpoints:    registry,
 		Content:      content,
 		Gateways:     resolver,
-		Steps:        stepsWithoutShell{inner: base.handler},
+		Steps:        stepsWithoutShell{inner: base.handler, recordedUnder: recordedUnder},
 		Documents:    attacherWithoutShell{inner: attach},
 		Clock:        fixedClock{at: handlerClockAt},
 	})
 	if err != nil {
 		t.Fatalf("构造出向编排：%v", err)
 	}
-	return &dispatchFixture{base: base, handler: handler, gateway: gateway, registry: registry, store: store, content: content, resolver: resolver}
+	return &dispatchFixture{base: base, handler: handler, gateway: gateway, registry: registry, store: store, content: content, resolver: resolver, recordedUnder: recordedUnder}
 }
 
 func (fixture *dispatchFixture) registerEndpoint(t *testing.T, transaction domain.LabelTransaction) {
@@ -140,7 +155,7 @@ func (fixture *dispatchFixture) registerEndpoint(t *testing.T, transaction domai
 	kind, _ := domain.NewLabelChannelKind("SYNTH")
 	endpoint, err := domain.NewLabelChannelEndpoint(domain.LabelChannelEndpointSpec{
 		Tenant: transaction.Tenant(), ChannelAccount: transaction.ChannelAccount(), Kind: kind,
-		Endpoint: "https://synth.example/api", CredentialVar: "IDP_PARCEL_LABEL_SYNTH", Timeout: 5 * time.Second,
+		Endpoint: "https://synth.example/api", CredentialVar: "IDP_PARCEL_LABEL_TENANT_1__SYNTH", Timeout: 5 * time.Second,
 		Settings: map[string]string{"mailClass": "SYN"},
 	})
 	if err != nil {
@@ -264,6 +279,37 @@ func TestDispatchKeepsWhatTheChannelAlreadyIssuedWhenTheAnswerTurnsUncertain(t *
 	}
 }
 
+// Covers: 渠道调用发出去之后调用方走了（操作员关了页面，请求的上下文被取消）——渠道已经把面单卖出来，结果照样记在交易上，
+// 不因取消而丢。
+func TestDispatchStillRecordsTheAnswerWhenTheCallerLeavesDuringTheChannelCall(t *testing.T) {
+	fixture := newDispatchFixture(t)
+	transaction := fixture.base.mustEstablish(t, "LT-1")
+	fixture.registerEndpoint(t, transaction)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fixture.gateway.during = cancel
+	fixture.gateway.answer = ports.LabelSubmissionOutcome{
+		Outcome: outbound.Accept(),
+		ParcelOutcomes: []ports.LabelChannelParcelOutcome{
+			{Parcel: fixture.base.parcels[0], HasResult: true, Accepted: true, Identifier: "TRACK-1"},
+			{Parcel: fixture.base.parcels[1], HasResult: true, Accepted: true, Identifier: "TRACK-2"},
+		},
+	}
+
+	result, err := fixture.handler.Dispatch(ctx, application.DispatchLabelToChannelCommand{
+		Tenant: fixture.base.tenant, TransactionID: mustValue(t, domain.NewLabelTransactionID, "LT-1"),
+	})
+	if err != nil || result.Outcome() != application.LabelDispatchResultRecorded {
+		t.Fatalf("outcome = %s err = %v, want RESULT_RECORDED", result.Outcome(), err)
+	}
+	if ctx.Err() == nil || *fixture.recordedUnder != nil {
+		t.Fatalf("调用方的上下文 = %v，记结果那一步的上下文 = %v；want 前者已取消、后者没有", ctx.Err(), *fixture.recordedUnder)
+	}
+	if saved := fixture.base.repository.stored[transaction.ID()]; saved.State() != domain.LabelTransactionSucceeded || len(saved.ParcelResults()) != 2 {
+		t.Fatalf("交易 = %s %+v", saved.State(), saved.ParcelResults())
+	}
+}
+
 // Covers: 未配置与缺格都在改状态之前拦——交易仍是`已建立`、渠道零次调用；端点登了而适配器自查出没配齐（凭据变量没有值、
 // 固定取值没登全）同样是未配置，缺的列出来；另一笔不在`已建立`的交易按状态门答。
 func TestDispatchStopsBeforeSubmittingWhenItCannotSend(t *testing.T) {
@@ -276,9 +322,9 @@ func TestDispatchStopsBeforeSubmittingWhenItCannotSend(t *testing.T) {
 	}
 
 	fixture.registerEndpoint(t, transaction)
-	fixture.gateway.missing = []string{"credential variable IDP_PARCEL_LABEL_SYNTH"}
+	fixture.gateway.missing = []string{"credential variable IDP_PARCEL_LABEL_TENANT_1__SYNTH"}
 	halfConfigured := fixture.dispatch(t, "LT-1")
-	if halfConfigured.Outcome() != application.LabelDispatchChannelNotConfigured || len(halfConfigured.Missing()) != 1 || halfConfigured.Missing()[0] != "credential variable IDP_PARCEL_LABEL_SYNTH" {
+	if halfConfigured.Outcome() != application.LabelDispatchChannelNotConfigured || len(halfConfigured.Missing()) != 1 || halfConfigured.Missing()[0] != "credential variable IDP_PARCEL_LABEL_TENANT_1__SYNTH" {
 		t.Fatalf("outcome = %s missing = %v, want CHANNEL_NOT_CONFIGURED 并列出缺的凭据变量", halfConfigured.Outcome(), halfConfigured.Missing())
 	}
 	fixture.gateway.missing = nil

@@ -601,8 +601,8 @@ func TestCustomerSubmissionIntakeRefusesACustomerParcelReferenceTheRegisterCanno
 func TestCustomerSubmissionIntakeCarriesTheStructuredAddressALabelNeeds(t *testing.T) {
 	intake := newCustomerIntake(t, &customerAuthenticatorDouble{}, &permittingOwnershipDouble{revision: "SYN-REV-1"})
 	declared := strings.Replace(customerDraft, `"recipientAddress"`,
-		`"recipientName": "Ada Lovelace", "recipientCompany": "SYN Analytical", "recipientStreet1": "2 Analytical Ave", "recipientStreet2": "Apt 3", `+
-			`"recipientCity": "Austin", "recipientRegion": "TX", "recipientPhone": "5125550100", "recipientEmail": "ada@syn.example", `+
+		`"recipientName": "SYN Recipient", "recipientCompany": "SYN Analytical", "recipientStreet1": "2 Analytical Ave", "recipientStreet2": "Apt 3", `+
+			`"recipientCity": "Austin", "recipientRegion": "TX", "recipientPhone": "5125550100", "recipientEmail": "recipient@syn.example", `+
 			`"senderName": "SYN Hub", "senderStreet1": "1 Hub Rd", "senderCity": "Carson", "senderRegion": "CA", "recipientAddress"`, 1)
 	command, err := intake.IntakeSubmission(context.Background(), draftRequest(declared))
 	if err != nil {
@@ -610,9 +610,9 @@ func TestCustomerSubmissionIntakeCarriesTheStructuredAddressALabelNeeds(t *testi
 	}
 	for group, want := range map[domain.SourceDataGroupReference]map[domain.AddressElementName]string{
 		domain.DeliveryPlaceDataGroup(): {
-			domain.NameElement: "Ada Lovelace", domain.CompanyElement: "SYN Analytical", domain.Street1Element: "2 Analytical Ave",
+			domain.NameElement: "SYN Recipient", domain.CompanyElement: "SYN Analytical", domain.Street1Element: "2 Analytical Ave",
 			domain.Street2Element: "Apt 3", domain.CityElement: "Austin", domain.RegionElement: "TX", domain.PhoneElement: "5125550100",
-			domain.EmailElement: "ada@syn.example",
+			domain.EmailElement: "recipient@syn.example",
 		},
 		domain.SenderPlaceDataGroup(): {
 			domain.NameElement: "SYN Hub", domain.Street1Element: "1 Hub Rd", domain.CityElement: "Carson", domain.RegionElement: "CA",

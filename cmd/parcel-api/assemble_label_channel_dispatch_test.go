@@ -88,7 +88,7 @@ func labelContentShape(t *testing.T, weighed ...string) func(*shipmentdomain.Sub
 		shipmentdomain.CountryCodeElement: "US",
 	})
 	recipient := elementsOf(shipmentdomain.DeliveryPlaceDataGroup(), map[shipmentdomain.AddressElementName]string{
-		shipmentdomain.NameElement: "Ada Lovelace", shipmentdomain.Street1Element: "2 Analytical Ave", shipmentdomain.Street2Element: "Apt 3",
+		shipmentdomain.NameElement: "SYN Recipient", shipmentdomain.Street1Element: "2 Analytical Ave", shipmentdomain.Street2Element: "Apt 3",
 		shipmentdomain.CityElement: "Austin", shipmentdomain.RegionElement: "TX", shipmentdomain.PostalCodeElement: "73301-0001",
 		shipmentdomain.CountryCodeElement: "US", shipmentdomain.PhoneElement: "5125550100",
 	})
@@ -116,7 +116,7 @@ func labelContentShape(t *testing.T, weighed ...string) func(*shipmentdomain.Sub
 }
 
 // Covers: 纯末端那条线连接器一路（dox/work.md「在做」）在真库上经生产装配、对着本机回环上的合成 USPS 对端走一遍：渠道账号
-// 没登渠道端点时发往渠道答未配置、交易不动；登记渠道端点要它自己那一种授予、凭据变量名必带前缀；端点登了而凭据变量在运行
+// 没登渠道端点时发往渠道答未配置、交易不动；登记渠道端点要它自己那一种授予、凭据变量名必带前缀与本租户的租户段；端点登了而凭据变量在运行
 // 环境里没有值仍答未配置；配齐之后发往渠道买到面单——
 // 交易定案、跟踪号成逐件面单号、面单文件落本体能读回；重发被状态门挡住、渠道不再被调；在渠道上作废记下`渠道作废`、再点一次
 // 不再调渠道；渠道说不清的那一笔标`结果不确定`、USPS 没有查询口如实答交人对账；委托资料缺重量的那一笔拦在发起之前。
@@ -158,7 +158,7 @@ func TestLabelChannelDispatchRunsThroughTheProductionAssemblyAgainstASyntheticUS
 	peer := &syntheticUSPS{}
 	server := httptest.NewServer(peer.handler())
 	defer server.Close()
-	t.Setenv("IDP_PARCEL_LABEL_SYN_USPS", "")
+	t.Setenv("IDP_PARCEL_LABEL_SYN_TENANT_01__USPS", "")
 
 	type documentBody struct {
 		Digest     string `json:"digest"`
@@ -223,12 +223,12 @@ func TestLabelChannelDispatchRunsThroughTheProductionAssemblyAgainstASyntheticUS
 		t.Fatalf("未配置时的交易 = %+v", got.Transaction)
 	}
 
-	// 登记渠道端点：另一种授予；凭据变量名必带前缀。
+	// 登记渠道端点：另一种授予；凭据变量名必带前缀与本租户的租户段，别的租户的变量指名不了。
 	registrationBody := func(credentialVar string) string {
 		return `{"channelAccount":"SYN-ACCT-USPS","kind":"usps","endpoint":"` + server.URL + `","credentialVar":"` + credentialVar + `","timeoutMs":5000,` +
 			`"settings":{"mailClass":"USPS_GROUND_ADVANTAGE","rateIndicator":"SP","processingCategory":"MACHINABLE","CRID":"SYN-CRID","MID":"SYN-MID","accountType":"EPS","accountNumber":"SYN-EPS"}}`
 	}
-	if got := post(t, shipmenthttp.NewRegisterLabelChannelEndpointEndpoint(operationOnly, chain.Channel), registrationBody("IDP_PARCEL_LABEL_SYN_USPS"),
+	if got := post(t, shipmenthttp.NewRegisterLabelChannelEndpointEndpoint(operationOnly, chain.Channel), registrationBody("IDP_PARCEL_LABEL_SYN_TENANT_01__USPS"),
 		http.StatusForbidden, ""); got.Error == nil || got.Error.Code != "OPERATOR_NOT_GRANTED" {
 		t.Fatalf("只持经办授予去登记端点 = %+v，want OPERATOR_NOT_GRANTED", got.Error)
 	}
@@ -236,20 +236,23 @@ func TestLabelChannelDispatchRunsThroughTheProductionAssemblyAgainstASyntheticUS
 	if got := post(t, register, registrationBody("DATABASE_URL"), http.StatusBadRequest, ""); got.Error == nil || got.Error.Code != "MALFORMED_REQUEST" {
 		t.Fatalf("不带前缀的凭据变量名 = %+v，want MALFORMED_REQUEST", got.Error)
 	}
-	if got := post(t, register, registrationBody("IDP_PARCEL_LABEL_SYN_USPS"), http.StatusCreated, "REGISTERED"); got.Endpoint == nil || got.Endpoint.Kind != "USPS" || got.Endpoint.Revision != 1 {
+	if got := post(t, register, registrationBody("IDP_PARCEL_LABEL_SYN_TENANT_02__USPS"), http.StatusBadRequest, ""); got.Error == nil || got.Error.Code != "MALFORMED_REQUEST" {
+		t.Fatalf("指名别的租户的凭据变量 = %+v，want MALFORMED_REQUEST", got.Error)
+	}
+	if got := post(t, register, registrationBody("IDP_PARCEL_LABEL_SYN_TENANT_01__USPS"), http.StatusCreated, "REGISTERED"); got.Endpoint == nil || got.Endpoint.Kind != "USPS" || got.Endpoint.Revision != 1 {
 		t.Fatalf("登记回执 = %+v", got.Endpoint)
 	}
 	listed, err := chain.Endpoints.ListCurrent(t.Context(), mustValue(t, shipmentdomain.NewTenantID, tenant))
-	if err != nil || len(listed) != 1 || listed[0].Endpoint.CredentialVar() != "IDP_PARCEL_LABEL_SYN_USPS" || listed[0].RegisteredBy != "OPERATOR/https://id.syn.example/dex#SYN-OPERATOR-01" {
+	if err != nil || len(listed) != 1 || listed[0].Endpoint.CredentialVar() != "IDP_PARCEL_LABEL_SYN_TENANT_01__USPS" || listed[0].RegisteredBy != "OPERATOR/https://id.syn.example/dex#SYN-OPERATOR-01" {
 		t.Fatalf("登记册 = %+v err=%v", listed, err)
 	}
 
 	// 端点登了、凭据变量在运行环境里还没有值：仍是未配置，缺的那一格列出来，交易不动、对端零次调用。
-	if got := post(t, dispatch, step("SYN-LT-USPS-1"), http.StatusOK, "CHANNEL_NOT_CONFIGURED"); len(got.Missing) != 1 || got.Missing[0] != "credential variable IDP_PARCEL_LABEL_SYN_USPS" ||
+	if got := post(t, dispatch, step("SYN-LT-USPS-1"), http.StatusOK, "CHANNEL_NOT_CONFIGURED"); len(got.Missing) != 1 || got.Missing[0] != "credential variable IDP_PARCEL_LABEL_SYN_TENANT_01__USPS" ||
 		got.Transaction == nil || got.Transaction.State != "ESTABLISHED" || peer.labelCalls.Load() != 0 {
 		t.Fatalf("凭据没配时 = %+v", got)
 	}
-	t.Setenv("IDP_PARCEL_LABEL_SYN_USPS", "SYN-CLIENT:SYN-SECRET")
+	t.Setenv("IDP_PARCEL_LABEL_SYN_TENANT_01__USPS", "SYN-CLIENT:SYN-SECRET")
 
 	// 买到面单：交易定案，跟踪号成面单号，面单文件落本体。
 	bought := post(t, dispatch, step("SYN-LT-USPS-1"), http.StatusCreated, "RESULT_RECORDED")

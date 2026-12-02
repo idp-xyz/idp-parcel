@@ -142,6 +142,8 @@ func (handler *VoidLabelAtChannelHandler) Void(ctx context.Context, command Void
 	if err != nil {
 		return LabelVoidResult{}, fmt.Errorf("void label at channel: %w", err)
 	}
+	// 从这里起不随调用方的取消而停，理由同出向编排：渠道作废了而动作没记下，比多等一会儿糟。
+	ctx = context.WithoutCancel(ctx)
 	answer, err := voider.VoidLabel(ctx, request, identifier)
 	if err != nil {
 		return LabelVoidResult{}, fmt.Errorf("%w: void: %w", ErrLabelChannelCallFailed, err)

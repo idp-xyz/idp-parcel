@@ -37,7 +37,7 @@ test('连接器那几口指自己的端点，提示说清只发一次、凭据�
   equal(byId['channel-endpoint'].endpoint, 'POST /label-channel-endpoint-registrations');
   for (const word of ['只发一次', '渠道端点', '经办面单交易']) ok(byId['channel-dispatch'].snapshotHint.includes(word), word);
   for (const word of ['parcel', 'reason', '一次一件']) ok(byId['channel-void'].snapshotHint.includes(word), word);
-  for (const word of ['channelAccount', 'kind', 'USPS', 'https', 'IDP_PARCEL_LABEL_', 'timeoutMs', 'mailClass', 'CRID', 'MID', 'accountNumber', '登记渠道端点']) {
+  for (const word of ['channelAccount', 'kind', 'USPS', 'https', 'IDP_PARCEL_LABEL_<本公司租户标识>__<名字>', 'IDP_PARCEL_LABEL_SYN_TENANT_01__USPS', 'timeoutMs', 'mailClass', 'CRID', 'MID', 'accountNumber', '登记渠道端点']) {
     ok(byId['channel-endpoint'].snapshotHint.includes(word), word);
   }
   // 后端三只编排的每个结果词都有说法：少一个，操作员看到的就是一个裸码。
@@ -51,6 +51,7 @@ test('连接器那几口指自己的端点，提示说清只发一次、凭据�
     ok(labelVoidOutcomeLabels[outcome], outcome);
   }
   ok(labelDispatchOutcomeLabels.RESULT_UNCERTAIN.includes('不要重发'));
+  ok(labelDispatchOutcomeLabels.CONTENT_INCOMPLETE.includes('按运单分开建交易'));
 });
 
 test('坏报文、择优停下与渠道调用没完成的说明讲的是这一组口的字段与续办', () => {

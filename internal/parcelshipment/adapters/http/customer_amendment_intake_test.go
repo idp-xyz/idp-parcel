@@ -197,7 +197,7 @@ func TestCustomerAmendmentIntakeTakesAWholeGoodsGroupWithItsPacking(t *testing.T
 // 没给的不在这一版上（修订只带它改的那几格）。
 func TestCustomerAmendmentIntakeCarriesTheStructuredAddressElements(t *testing.T) {
 	draft := strings.Replace(customerAmendmentDraft, `"postalCode": "SYN-POSTAL-9"`,
-		`"postalCode": "SYN-POSTAL-9", "name": "Ada Lovelace", "street1": "2 Analytical Ave", "city": "Austin", "region": "TX", "phone": "5125550100"`, 1)
+		`"postalCode": "SYN-POSTAL-9", "name": "SYN Recipient", "street1": "2 Analytical Ave", "city": "Austin", "region": "TX", "phone": "5125550100"`, 1)
 	intake, request := intakeAmendmentOf(t, amendmentAuthenticatorDouble{}, draft)
 	command, err := intake.IntakeSourceDataAmendment(t.Context(), request)
 	if err != nil {
@@ -208,7 +208,7 @@ func TestCustomerAmendmentIntakeCarriesTheStructuredAddressElements(t *testing.T
 		t.Fatal("内容缺席")
 	}
 	want := map[domain.AddressElementName]string{
-		domain.PostalCodeElement: "SYN-POSTAL-9", domain.NameElement: "Ada Lovelace", domain.Street1Element: "2 Analytical Ave",
+		domain.PostalCodeElement: "SYN-POSTAL-9", domain.NameElement: "SYN Recipient", domain.Street1Element: "2 Analytical Ave",
 		domain.CityElement: "Austin", domain.RegionElement: "TX", domain.PhoneElement: "5125550100",
 	}
 	for _, element := range domain.AddressElementNames() {

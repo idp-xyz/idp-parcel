@@ -57,10 +57,11 @@ type LabelRequestContentAnswer struct {
 	Missing []string
 }
 
-// LabelRequestContentSource 按渠道端点的字段映射，从交易覆盖包裹所属的委托资料译出面单请求内容。
+// LabelRequestContentSource 从交易覆盖包裹所属的委托资料译出面单请求内容：寄收件两方读地址要素，逐件读声明测量，按产品
+// 自己的要素名读，不经任何映射。
 //
-// 哪些字段算必填在这里判：寄收件的姓名、街道一、城市、邮编、国家，逐件的重量。渠道还要别的（州、电话……）由适配器再拒，
-// 那是渠道的要求不是产品的。
+// 哪些字段算必填在这里判：寄收件的姓名、街道一、城市、邮编、国家，逐件的重量，覆盖的各件同属一份委托。渠道还要别的
+// （州、电话……）由适配器再拒，那是渠道的要求不是产品的。
 type LabelRequestContentSource interface {
 	LoadLabelRequestContent(
 		ctx context.Context,

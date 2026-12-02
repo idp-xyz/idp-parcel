@@ -30,12 +30,13 @@ func labelChannelEndpointFixture(t *testing.T) (*adapter.LabelChannelEndpoints, 
 
 func labelChannelEndpointOf(t *testing.T, tenant, account, address string, settings map[string]string) domain.LabelChannelEndpoint {
 	t.Helper()
+	owner := mustBuild(t, domain.NewTenantID, tenant)
 	endpoint, err := domain.NewLabelChannelEndpoint(domain.LabelChannelEndpointSpec{
-		Tenant:         mustBuild(t, domain.NewTenantID, tenant),
+		Tenant:         owner,
 		ChannelAccount: mustBuild(t, domain.NewChannelAccountReference, account),
 		Kind:           mustBuild(t, domain.NewLabelChannelKind, "usps"),
 		Endpoint:       address,
-		CredentialVar:  "IDP_PARCEL_LABEL_SYN_USPS",
+		CredentialVar:  domain.LabelChannelCredentialPrefix + domain.LabelChannelCredentialTenantSegment(owner) + "__SYN_USPS",
 		Timeout:        8 * time.Second,
 		Settings:       settings,
 	})
@@ -93,7 +94,7 @@ func TestLabelChannelEndpointsKeepEveryRevisionAndReadTheLatest(t *testing.T) {
 	}
 	endpoint := current.Endpoint
 	if current.Revision != 2 || endpoint.Endpoint() != "https://apis.syn.example" || endpoint.Kind().String() != "USPS" ||
-		endpoint.CredentialVar() != "IDP_PARCEL_LABEL_SYN_USPS" || endpoint.Timeout() != 8*time.Second ||
+		endpoint.CredentialVar() != "IDP_PARCEL_LABEL_TENANT_A__SYN_USPS" || endpoint.Timeout() != 8*time.Second ||
 		len(endpoint.Settings()) != 2 || endpoint.Settings()["CRID"] != "SYN-CRID" ||
 		!current.RegisteredAt.Equal(registeredAt.Add(time.Hour)) || current.RegisteredBy != "OPERATOR/SYN-OPERATOR-01" {
 		t.Fatalf("最新修订 = %+v", current)

@@ -47,7 +47,8 @@ export const labelDispatchOutcomeLabels: Record<string, string> = {
   RESULT_UNCERTAIN: '渠道没答清楚，交易已标成结果不确定；不要重发，用「查渠道结果」问，或照渠道门户录入结果。答复的 evidence 里若列了面单号，那几张已经买到',
   CHANNEL_NOT_CONFIGURED:
     '渠道连接器还没配好，什么也没发出去：这笔交易的渠道账号没登记渠道端点（或登的那家连接器产品里没有）；答复的 missing 若列了项，是端点上缺的固定取值（setting）或服务器上还没配值的凭据变量（credential variable）。补齐后再发，或改走手工标成已提交',
-  CONTENT_INCOMPLETE: '运单资料缺面单要的内容（答复的 missing 列出缺哪几格），什么也没发出去；请客户补报或更正之后再发',
+  CONTENT_INCOMPLETE:
+    '运单资料缺面单要的内容（答复的 missing 列出缺哪几格），什么也没发出去；请客户补报或更正之后再发。missing 里若说某件包裹属于另一张运单：一笔交易只能给同一张运单的包裹买面单，请按运单分开建交易',
   STEP_REFUSED: '这笔交易此刻不在能发往渠道的状态上（只有刚建立、还没提交的交易能发），或交易不存在',
 };
 
@@ -181,7 +182,8 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
     endpoint: `POST ${labelTransactionEntryEndpoints.channelEndpoint}`,
     snapshotHint:
       '请填 channelAccount（渠道账号，与建立交易时 basis 里填的同一个）、kind（连接器，目前只有 USPS）、endpoint（渠道接口地址，只收 https）、' +
-      'credentialVar（凭据在服务器环境里的变量名，必须以 IDP_PARCEL_LABEL_ 开头；这里只填名字，凭据的值由部署方配在服务器上，USPS 的值是 clientId:clientSecret）、' +
+      'credentialVar（凭据在服务器环境里的变量名，形如 IDP_PARCEL_LABEL_<本公司租户标识>__<名字>：租户标识转大写、字母数字以外的字符各换成一个下划线，' +
+      '后面是两个下划线，例如租户 SYN-TENANT-01 写 IDP_PARCEL_LABEL_SYN_TENANT_01__USPS；别的公司的变量填不进来。这里只填名字，凭据的值由部署方配在服务器上，USPS 的值是 clientId:clientSecret）、' +
       'timeoutMs（一次调用最多等多少毫秒，必填）、settings（这家渠道要的固定取值。USPS 必填 mailClass 邮寄类别、rateIndicator、processingCategory、CRID、MID、' +
       'accountType（EPS 或 PERMIT）、accountNumber；可填 imageType、labelType、manifestMID、senderZIPCode、destinationEntryFacilityType）。' +
       '再登一次即新修订，此后按最新一条发。需要持有「登记渠道端点」的授予。',
@@ -193,7 +195,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
 /** 这一组口自己的错误说明：页面上别的口的说明讲的是别的字段。 */
 export function labelTransactionEntryProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') {
-    return '内容格式不对：请核对是否多填了字段、basis 七格是否填齐、outcome / kind / priorLink 是否用了提示里的词、original 是否填了（录结果必填）、时间是否 RFC 3339 且不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否以 IDP_PARCEL_LABEL_ 开头、timeoutMs 是否填了。';
+    return '内容格式不对：请核对是否多填了字段、basis 七格是否填齐、outcome / kind / priorLink 是否用了提示里的词、original 是否填了（录结果必填）、时间是否 RFC 3339 且不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否是 IDP_PARCEL_LABEL_<本公司租户标识>__<名字> 的形状、timeoutMs 是否填了。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') {
     return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果 / 登记渠道端点），或填的包裹不在本公司已接受的委托里。';

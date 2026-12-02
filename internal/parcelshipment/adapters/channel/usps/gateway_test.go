@@ -26,12 +26,14 @@ type fakeUSPS struct {
 	labelStatus   int
 	labelBody     string
 	labelCalls    atomic.Int32
+	tokenCalls    atomic.Int32
 	lastLabel     map[string]any
 }
 
 func (fake *fakeUSPS) handler(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /oauth2/v3/token", func(w http.ResponseWriter, r *http.Request) {
+		fake.tokenCalls.Add(1)
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if body["grant_type"] != "client_credentials" || body["client_id"] != "SYN-CLIENT" || body["client_secret"] != "SYN-SECRET" {
@@ -110,7 +112,7 @@ func requestAgainst(t *testing.T, endpoint string, settings map[string]string) p
 		Tenant: tenant, TransactionID: transaction, CoveredParcels: []domain.DeclaredParcelID{parcel}, Configuration: configuration, Settings: settings,
 		Content: ports.LabelRequestContent{
 			Shipper:   ports.LabelPartyContent{Name: "SYN Hub", Company: "SYN Logistics", Street1: "1 Hub Rd", City: "Carson", Region: "CA", PostalCode: "90745", Country: "US"},
-			Recipient: ports.LabelPartyContent{Name: "Ada Lovelace", Street1: "2 Analytical Ave", City: "Austin", Region: "TX", PostalCode: "73301-0001", Country: "US", Phone: "5125550100"},
+			Recipient: ports.LabelPartyContent{Name: "SYN Recipient", Street1: "2 Analytical Ave", City: "Austin", Region: "TX", PostalCode: "73301-0001", Country: "US", Phone: "5125550100"},
 			Parcels:   []ports.LabelParcelContent{{Parcel: parcel, WeightValue: "0.5", WeightUnit: "KG", Length: "20", Width: "15", Height: "10", DimensionUnit: "CM", CustomerReference: "CUST-1"}},
 		},
 	}
@@ -153,7 +155,7 @@ func TestUSPSAcceptedLabelReturnsTrackingNumberAndDocument(t *testing.T) {
 	}
 
 	to := fake.lastLabel["toAddress"].(map[string]any)
-	if to["firstName"] != "Ada" || to["lastName"] != "Lovelace" || to["ZIPCode"] != "73301" || to["ZIPPlus4"] != "0001" || to["state"] != "TX" {
+	if to["firstName"] != "SYN" || to["lastName"] != "Recipient" || to["ZIPCode"] != "73301" || to["ZIPPlus4"] != "0001" || to["state"] != "TX" {
 		t.Fatalf("toAddress = %v", to)
 	}
 	description := fake.lastLabel["packageDescription"].(map[string]any)
@@ -231,6 +233,44 @@ func TestUSPSNothingSentIsProvenNotAccepted(t *testing.T) {
 	answer, err = newGateway().SubmitLabelRequest(context.Background(), unconfigured)
 	if err != nil || answer.Outcome.Disposition() != outbound.NotConfigured {
 		t.Fatalf("unconfigured: %s %v", answer.Outcome.Disposition(), err)
+	}
+}
+
+// Covers: OAuth 令牌按（凭据变量，端点地址）缓存——同一地址上第二笔不再取令牌，换一个地址不带着头一份令牌过去；对端在买面单
+// 那一步答 401 时丢掉缓存的那一份，下一笔重新取，不至于到期之前每一笔都失败。
+func TestUSPSCachesTheTokenPerEndpointAndForgetsItOnUnauthorized(t *testing.T) {
+	fake := &fakeUSPS{}
+	server := httptest.NewServer(fake.handler(t))
+	defer server.Close()
+	gateway := newGateway()
+	submit := func(endpoint string, want outbound.Disposition) {
+		t.Helper()
+		answer, err := gateway.SubmitLabelRequest(context.Background(), requestAgainst(t, endpoint, nil))
+		if err != nil || answer.Outcome.Disposition() != want {
+			t.Fatalf("disposition = %s err = %v, want %s", answer.Outcome.Disposition(), err, want)
+		}
+	}
+
+	submit(server.URL, outbound.Accepted)
+	submit(server.URL, outbound.Accepted)
+	if fake.tokenCalls.Load() != 1 {
+		t.Fatalf("同一地址两笔取了 %d 次令牌，want 1", fake.tokenCalls.Load())
+	}
+
+	other := &fakeUSPS{}
+	elsewhere := httptest.NewServer(other.handler(t))
+	defer elsewhere.Close()
+	submit(elsewhere.URL, outbound.Accepted)
+	if other.tokenCalls.Load() != 1 {
+		t.Fatalf("换了地址没有重新取令牌（取了 %d 次）", other.tokenCalls.Load())
+	}
+
+	fake.labelStatus = http.StatusUnauthorized
+	submit(server.URL, outbound.ProvenNotAccepted)
+	fake.labelStatus = http.StatusOK
+	submit(server.URL, outbound.Accepted)
+	if fake.tokenCalls.Load() != 2 {
+		t.Fatalf("对端答 401 之后取了 %d 次令牌，want 2（丢掉旧的、重新取一次）", fake.tokenCalls.Load())
 	}
 }
 

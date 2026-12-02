@@ -132,7 +132,7 @@ type LabelChannelRequest struct {
 	// Settings 是渠道端点上登记的固定取值（domain.LabelChannelEndpoint.Settings）：mailClass 一类渠道要的、委托资料里没有的格。
 	// 键由各家适配器定义；适配器只读自己认识的键。
 	Settings map[string]string
-	// Content 是这一次要买的面单的内容：寄收件、逐件重量尺寸、渠道面单号（查询与作废用）。由编排按渠道端点的字段映射从
+	// Content 是这一次要买的面单的内容：寄收件、逐件重量尺寸、渠道面单号（查询与作废用）。由编排经 LabelRequestContentSource 从
 	// 委托资料译出，适配器不再读任何册——它只做线格式翻译。提交时必带；查询与取件时可只带 Parcels 与渠道面单号。
 	Content LabelRequestContent
 }

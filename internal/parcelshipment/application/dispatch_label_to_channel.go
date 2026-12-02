@@ -186,6 +186,9 @@ func (handler *DispatchLabelToChannelHandler) Dispatch(ctx context.Context, comm
 		}
 	}
 
+	// 从这里起不随调用方的取消而停：操作员关掉页面会取消请求的上下文，而渠道那边可能已经把面单卖出来了——结果记不下来，
+	// 买到的面单号与文件就丢了。每次渠道调用仍有端点登记的超时。
+	ctx = context.WithoutCancel(ctx)
 	submitted, err := deps.Steps.SubmitToChannel(ctx, SubmitLabelTransactionCommand{Tenant: command.Tenant, TransactionID: command.TransactionID})
 	if err != nil {
 		return LabelDispatchResult{}, fmt.Errorf("dispatch label to channel: %w", err)

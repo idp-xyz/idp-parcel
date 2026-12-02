@@ -24,7 +24,7 @@ const (
 )
 
 // labelChannelEndpointPayload 是登记渠道端点的线格式。timeoutMs 是一次调用等多久（毫秒，必填、无默认）；credentialVar 是凭据在
-// 运行环境里的变量名（必带 IDP_PARCEL_LABEL_ 前缀，值不进来）；settings 是这家渠道要的固定取值，键由适配器定义。
+// 运行环境里的变量名（必带 IDP_PARCEL_LABEL_ 前缀与信封那个租户的租户段，值不进来）；settings 是这家渠道要的固定取值，键由适配器定义。
 type labelChannelEndpointPayload struct {
 	ChannelAccount string            `json:"channelAccount"`
 	Kind           string            `json:"kind"`

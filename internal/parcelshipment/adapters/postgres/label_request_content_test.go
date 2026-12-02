@@ -15,9 +15,9 @@ import (
 // 必填缺哪格列哪格。夹具委托（submittedShipmentRequest）的 parcel-1 带 2.5 kg / 30×20×10 cm 的画像、parcel-2 没有画像。
 
 var labelContentAddress = map[domain.AddressElementName]string{
-	domain.NameElement: "Ada Lovelace", domain.CompanyElement: "SYN Analytical", domain.Street1Element: "2 Analytical Ave",
+	domain.NameElement: "SYN Recipient", domain.CompanyElement: "SYN Analytical", domain.Street1Element: "2 Analytical Ave",
 	domain.Street2Element: "Apt 3", domain.CityElement: "Austin", domain.RegionElement: "TX", domain.PostalCodeElement: "73301",
-	domain.CountryCodeElement: "US", domain.PhoneElement: "5125550100", domain.EmailElement: "ada@syn.example",
+	domain.CountryCodeElement: "US", domain.PhoneElement: "5125550100", domain.EmailElement: "recipient@syn.example",
 }
 
 func labelContentElements(t *testing.T, group domain.SourceDataGroupReference, values map[domain.AddressElementName]string) domain.AddressElements {
@@ -82,8 +82,8 @@ func TestLabelRequestContentIsReadFromTheAcceptedRequest(t *testing.T) {
 		t.Fatalf("outcome = %s missing = %v, want COMPLETE", answer.Outcome, answer.Missing)
 	}
 	wantRecipient := ports.LabelPartyContent{
-		Name: "Ada Lovelace", Company: "SYN Analytical", Street1: "2 Analytical Ave", Street2: "Apt 3", City: "Austin", Region: "TX",
-		PostalCode: "73301", Country: "US", Phone: "5125550100", Email: "ada@syn.example",
+		Name: "SYN Recipient", Company: "SYN Analytical", Street1: "2 Analytical Ave", Street2: "Apt 3", City: "Austin", Region: "TX",
+		PostalCode: "73301", Country: "US", Phone: "5125550100", Email: "recipient@syn.example",
 	}
 	wantShipper := ports.LabelPartyContent{Name: "SYN Hub", Street1: "1 Hub Rd", City: "Carson", Region: "CA", PostalCode: "90745", Country: "US"}
 	if answer.Content.Recipient != wantRecipient || answer.Content.Shipper != wantShipper {
@@ -117,6 +117,79 @@ func TestLabelRequestContentListsEveryMissingField(t *testing.T) {
 	if answer.Content.Recipient.City != "Austin" || len(answer.Content.Parcels) != 2 || answer.Content.Parcels[0].ChannelIdentifier != "channel-parcel-1" ||
 		answer.Content.Parcels[1].WeightValue != "" {
 		t.Fatalf("content = %+v", answer.Content)
+	}
+}
+
+// Covers: 一次面单请求只有一组寄收件——交易覆盖的包裹分属两份委托时，后一件按缺格点名，不照第一件那份委托的地址给它买面单。
+func TestLabelRequestContentRefusesParcelsOfAnotherShipmentRequest(t *testing.T) {
+	repository, transactor, _ := newShipmentRequests(t)
+	ctx := t.Context()
+	acceptedRequestWithLabelContent(t, repository, transactor, labelContentAddress, labelContentAddress)
+
+	// 第二份委托：同租户、另一件包裹，自己的寄收件。
+	spec := submittedShipmentRequestSpec(t, "req-key-2", "request-2")
+	other := mustBuild(t, domain.NewDeclaredParcelID, "parcel-3")
+	candidate, err := domain.NewSubmissionCandidate(
+		requestFingerprint(t, "req-key-2", "digest-2"),
+		mustBuild(t, domain.NewSubmissionBatchID, "batch-2"),
+		mustBuild(t, domain.NewShipmentRequestID, "request-2"),
+		[]domain.DeclaredParcelID{other},
+	)
+	if err != nil {
+		t.Fatalf("提交候选：%v", err)
+	}
+	weight, err := domain.NewDeclaredWeight(mustBuild(t, domain.NewMeasurementValue, "1"), mustBuild(t, domain.NewMeasurementUnitReference, "kg"))
+	if err != nil {
+		t.Fatalf("申报重量：%v", err)
+	}
+	measurement, err := domain.NewDeclaredMeasurement(weight, domain.DeclaredDimensions{})
+	if err != nil {
+		t.Fatalf("申报测量：%v", err)
+	}
+	profile, err := domain.NewDeclaredParcelProfile(other, measurement)
+	if err != nil {
+		t.Fatalf("成员画像：%v", err)
+	}
+	spec.Candidate = candidate
+	spec.Profiles = []domain.DeclaredParcelProfile{profile}
+	spec.Elements = domain.NewDeclaredAddressElements(
+		labelContentElements(t, domain.SenderPlaceDataGroup(), labelContentAddress),
+		labelContentElements(t, domain.DeliveryPlaceDataGroup(), map[domain.AddressElementName]string{
+			domain.NameElement: "SYN Recipient Two", domain.Street1Element: "9 Elsewhere Rd", domain.CityElement: "Reno", domain.RegionElement: "NV",
+			domain.PostalCodeElement: "89501", domain.CountryCodeElement: "US",
+		}),
+	)
+	second, err := domain.SubmitShipmentRequest(spec)
+	if err != nil {
+		t.Fatalf("建第二份委托：%v", err)
+	}
+	mustInsert(t, transactor, ctx, repository, second)
+	decision := acceptanceDecisionSpec(t)
+	var checks []domain.AcceptanceCheck
+	for _, group := range []domain.AcceptanceCheckGroup{
+		domain.CustomerRelationshipCheck, domain.LegalEntityAndContractCheck, domain.ProductAndServiceCheck,
+		domain.MemberBaselineCheck, domain.RequiredDocumentCheck, domain.PreAcceptanceFinancialControlCheck,
+	} {
+		checks = append(checks, versionCheck(t, group, domain.CheckPassed, ""))
+	}
+	decision.Checks = append(checks, parcelCheck(t, domain.NetworkReachabilityCheck, "parcel-3", domain.CheckPassed, ""))
+	accepted, err := mustFind(t, repository, ctx, "req-key-2").Decide(decision)
+	if err != nil {
+		t.Fatalf("接受第二份委托：%v", err)
+	}
+	mustSave(t, transactor, ctx, repository, requestIdentity(t, "req-key-2"), accepted)
+
+	answer := loadLabelRequestContent(t, repository, establishedLabelTransactionFixture(t, "tenant-1", "lt-1", "parcel-1", "parcel-3"))
+	if answer.Outcome != ports.LabelRequestContentIncomplete || !reflect.DeepEqual(answer.Missing, []string{"parcel parcel-3 belongs to another shipment request"}) {
+		t.Fatalf("outcome = %s missing = %v", answer.Outcome, answer.Missing)
+	}
+	if answer.Content.Recipient.Name != "SYN Recipient" {
+		t.Fatalf("收件方 = %+v，want 第一件那份委托的", answer.Content.Recipient)
+	}
+
+	alone := loadLabelRequestContent(t, repository, establishedLabelTransactionFixture(t, "tenant-1", "lt-2", "parcel-3"))
+	if alone.Outcome != ports.LabelRequestContentComplete || alone.Content.Recipient.Name != "SYN Recipient Two" {
+		t.Fatalf("第二份委托的包裹单独建交易 = %s %+v", alone.Outcome, alone.Content.Recipient)
 	}
 }
 

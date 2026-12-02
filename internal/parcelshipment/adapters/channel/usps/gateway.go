@@ -32,8 +32,9 @@ import (
 // Kind 是本适配器在渠道端点上的名字。
 const Kind = "USPS"
 
-// 渠道端点 Settings 里本适配器读的键。值是租户的（CRID、MID、付款账号）或租户选的（邮寄类别、处理类别、面单图像格式），
-// 一个都不默认：缺了必填的在发起之前答`确证未受理`、实据写明缺哪个键。
+// 渠道端点 Settings 里本适配器读的键。标必填的是租户的（CRID、MID、付款账号）或租户选的（邮寄类别、费率标识、处理类别），
+// 一个都不默认：缺了即未配置（MissingConfiguration 列出缺哪个键）。标可缺的是连接器的出单形态（图像格式、版式、入口设施
+// 类型），缺了取各行写明的那一格。
 const (
 	SettingMailClass          = "mailClass"                    // 必填，如 USPS_GROUND_ADVANTAGE、PRIORITY_MAIL
 	SettingRateIndicator      = "rateIndicator"                // 必填，如 SP（single piece）
@@ -225,13 +226,30 @@ func (gateway *Gateway) VoidLabel(ctx context.Context, request ports.LabelChanne
 	}
 	defer response.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if response.StatusCode == http.StatusUnauthorized {
+		gateway.forgetToken(session.tokenKey)
+	}
 	return dispositionOf(response.StatusCode, payload), nil
 }
 
-// session 是一次会话要的两个令牌。
+// session 是一次会话要的两个令牌，加 OAuth 令牌在缓存里的键（对端答 401 时凭它丢掉那一份）。
 type session struct {
 	accessToken  string
 	paymentToken string
+	tokenKey     string
+}
+
+// tokenCacheKey 是 OAuth 令牌的缓存键：凭据变量名加端点地址。只按变量名的话，同一个变量重登到另一个地址（测试环境换
+// 生产环境）之后，头一份令牌会被带到新地址上去。
+func tokenCacheKey(credentialVariable, base string) string {
+	return credentialVariable + "\x00" + base
+}
+
+// forgetToken 丢掉缓存里的 OAuth 令牌。对端答 401 时调：令牌被对端提前作废的话，留着它到期之前每一笔都会失败。
+func (gateway *Gateway) forgetToken(key string) {
+	gateway.tokens.Lock()
+	delete(gateway.cached, key)
+	gateway.tokens.Unlock()
 }
 
 // openSession 取 OAuth 令牌与付款授权。两者任一失败，面单请求都还没发出去——这是`确证未受理`最干净的实据。
@@ -248,7 +266,8 @@ func (gateway *Gateway) openSession(ctx context.Context, request ports.LabelChan
 	base := strings.TrimRight(request.Configuration.EndpointReference(), "/")
 	timeout := request.Configuration.Timeout().Duration()
 
-	accessToken, problem, err := gateway.accessToken(ctx, base, timeout, request.Configuration.CredentialReference(), clientID, clientSecret)
+	tokenKey := tokenCacheKey(request.Configuration.CredentialReference(), base)
+	accessToken, problem, err := gateway.accessToken(ctx, base, timeout, tokenKey, clientID, clientSecret)
 	if err != nil || problem != "" {
 		return session{}, problem, err
 	}
@@ -265,6 +284,9 @@ func (gateway *Gateway) openSession(ctx context.Context, request ports.LabelChan
 	if callErr != nil {
 		return session{}, "payment authorization not reached: " + callErr.Error(), nil
 	}
+	if status == http.StatusUnauthorized {
+		gateway.forgetToken(tokenKey)
+	}
 	if status < 200 || status >= 300 {
 		return session{}, fmt.Sprintf("payment authorization answered HTTP %d: %s", status, briefly(payload)), nil
 	}
@@ -274,7 +296,7 @@ func (gateway *Gateway) openSession(ctx context.Context, request ports.LabelChan
 	if err := json.Unmarshal(payload, &parsed); err != nil || strings.TrimSpace(parsed.Token) == "" {
 		return session{}, "payment authorization answered without a token", nil
 	}
-	return session{accessToken: accessToken, paymentToken: parsed.Token}, "", nil
+	return session{accessToken: accessToken, paymentToken: parsed.Token, tokenKey: tokenKey}, "", nil
 }
 
 func withRole(base map[string]string, role string) map[string]string {
@@ -285,7 +307,7 @@ func withRole(base map[string]string, role string) map[string]string {
 	return copied
 }
 
-// accessToken 取（或复用）OAuth 令牌；按凭据变量名缓存到过期前一分钟。
+// accessToken 取（或复用）OAuth 令牌；按 tokenCacheKey 缓存到过期前一分钟。
 func (gateway *Gateway) accessToken(ctx context.Context, base string, timeout time.Duration, cacheKey, clientID, clientSecret string) (string, string, error) {
 	gateway.tokens.Lock()
 	if cached, found := gateway.cached[cacheKey]; found && gateway.now().Before(cached.expires) {
@@ -329,6 +351,9 @@ func (gateway *Gateway) purchase(ctx context.Context, configuration outbound.Cha
 	status, payload, err := gateway.post(ctx, base+"/labels/v3/label", configuration.Timeout().Duration(), session.accessToken, session.paymentToken, body)
 	if err != nil {
 		return purchaseAnswer{disposition: transportDisposition(err)}
+	}
+	if status == http.StatusUnauthorized {
+		gateway.forgetToken(session.tokenKey)
 	}
 	disposition := dispositionOf(status, payload)
 	if disposition.Disposition() != outbound.Accepted {

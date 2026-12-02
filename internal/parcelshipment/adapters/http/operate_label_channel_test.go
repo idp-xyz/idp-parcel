@@ -112,14 +112,15 @@ func TestLabelChannelStepsAuthenticateAsTransactionOperationAndMapTheCallFailure
 }
 
 // Covers: 登记渠道端点按它自己那一种决定认证（与经办分开）；租户与登记人取信封；kind 归成大写、超时按毫秒、固定取值原样；
-// 回执带落成的修订号；地址只收 https（回环上的 http 除外）、凭据变量名必带前缀、超时必给——不成立的都是坏报文、到不了登记册。
+// 回执带落成的修订号；地址只收 https（回环上的 http 除外）、凭据变量名必带前缀与信封那个租户的租户段、超时必给——不成立的
+// 都是坏报文、到不了登记册。
 func TestLabelChannelEndpointRegistrationTranslatesTheEndpointAndRefusesUnsafeOnes(t *testing.T) {
 	var asked []shipmenthttp.OperatorDecision
 	recorder := &labelChannelRecorder{}
 	intake := decisionIntake(t, decisionAuthenticator{asked: &asked}, decisionTargets{})
 	endpoint := shipmenthttp.NewRegisterLabelChannelEndpointEndpoint(intake, recorder)
 
-	good := `{"channelAccount":"SYN-ACCT-USPS","kind":"usps","endpoint":"https://apis-tem.syn.example","credentialVar":"IDP_PARCEL_LABEL_SYN_USPS","timeoutMs":8000,"settings":{"mailClass":"USPS_GROUND_ADVANTAGE"}}`
+	good := `{"channelAccount":"SYN-ACCT-USPS","kind":"usps","endpoint":"https://apis-tem.syn.example","credentialVar":"IDP_PARCEL_LABEL_SYN_TENANT_01__USPS","timeoutMs":8000,"settings":{"mailClass":"USPS_GROUND_ADVANTAGE"}}`
 	request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(good))
 	request.Header.Set("Authorization", "Bearer token")
 	response := httptest.NewRecorder()
@@ -159,13 +160,14 @@ func TestLabelChannelEndpointRegistrationTranslatesTheEndpointAndRefusesUnsafeOn
 	}
 
 	for name, body := range map[string]string{
-		"plain http off loopback": strings.Replace(good, "https://apis-tem.syn.example", "http://apis-tem.syn.example", 1),
-		"userinfo in endpoint":    strings.Replace(good, "https://apis-tem.syn.example", "https://user:pw@apis-tem.syn.example", 1),
-		"unprefixed credential":   strings.Replace(good, "IDP_PARCEL_LABEL_SYN_USPS", "DATABASE_URL", 1),
-		"no timeout":              strings.Replace(good, `"timeoutMs":8000,`, "", 1),
-		"no kind":                 strings.Replace(good, `"kind":"usps",`, "", 1),
-		"no account":              strings.Replace(good, `"channelAccount":"SYN-ACCT-USPS",`, "", 1),
-		"identity in body":        strings.Replace(good, `{"channelAccount"`, `{"tenant":"SYN-TENANT-02","channelAccount"`, 1),
+		"plain http off loopback":     strings.Replace(good, "https://apis-tem.syn.example", "http://apis-tem.syn.example", 1),
+		"userinfo in endpoint":        strings.Replace(good, "https://apis-tem.syn.example", "https://user:pw@apis-tem.syn.example", 1),
+		"unprefixed credential":       strings.Replace(good, "IDP_PARCEL_LABEL_SYN_TENANT_01__USPS", "DATABASE_URL", 1),
+		"another tenant's credential": strings.Replace(good, "IDP_PARCEL_LABEL_SYN_TENANT_01__USPS", "IDP_PARCEL_LABEL_SYN_TENANT_02__USPS", 1),
+		"no timeout":                  strings.Replace(good, `"timeoutMs":8000,`, "", 1),
+		"no kind":                     strings.Replace(good, `"kind":"usps",`, "", 1),
+		"no account":                  strings.Replace(good, `"channelAccount":"SYN-ACCT-USPS",`, "", 1),
+		"identity in body":            strings.Replace(good, `{"channelAccount"`, `{"tenant":"SYN-TENANT-02","channelAccount"`, 1),
 	} {
 		if status, code := labelPost(t, endpoint, "token", body); status != http.StatusBadRequest || code != "MALFORMED_REQUEST" {
 			t.Fatalf("%s: %d %s，want 400 MALFORMED_REQUEST", name, status, code)
