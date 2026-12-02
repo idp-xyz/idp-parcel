@@ -8,9 +8,9 @@
 //	POST   /scan-forms/v3/scan-form             把一批跟踪号汇成一张 SCAN form：答清单号与清单文件
 //	GET    /tracking/v3/tracking/{number}       这个跟踪号到此刻的全部事件
 //
-// 跟踪号由请求里的客户参考号派生：同一个参考号再买给同一个号，演示脚本重跑不会多出一张。买过哪些号、哪些作废了、哪些
-// 上过清单只记在内存里，进程一停就忘。只认本对端自己发过的号——清单里列了别处来的号、作废或查询一个没发过的号，照
-// 4xx 拒，与真对端不认识一个号时同一格。
+// 每调一次买面单就多发一张、给一个新的跟踪号——真对端不按客户参考号去重，同一件重发就是再买一张，这一格照它来。跟踪号
+// 由客户参考号与这是它的第几张派生，看得出是哪一件的。买过哪些号、哪些作废了、哪些上过清单只记在内存里，进程一停就
+// 忘。只认本对端自己发过的号——清单里列了别处来的号、作废或查询一个没发过的号，照 4xx 拒。
 //
 // 面单与清单文件是一页写着「SYNTHETIC」的 PDF，不是邮资，不能拿去交寄。它不证 USPS 真实环境的字段细节与校验，证据只记 S。
 // 只听回环地址：渠道端点登记只收回环上的明文 http，这里也不给绑到别处的口子。
@@ -50,6 +50,8 @@ type peer struct {
 
 	mutex  sync.Mutex
 	labels map[string]*label
+	// bought 记每个客户参考号买过几张。
+	bought map[string]int
 }
 
 const (
@@ -58,7 +60,7 @@ const (
 )
 
 func newPeer(clientID, clientSecret string, now func() time.Time) *peer {
-	return &peer{clientID: clientID, clientSecret: clientSecret, now: now, labels: map[string]*label{}}
+	return &peer{clientID: clientID, clientSecret: clientSecret, now: now, labels: map[string]*label{}, bought: map[string]int{}}
 }
 
 func (peer *peer) handler() http.Handler {
@@ -131,10 +133,10 @@ func (peer *peer) paymentAuthorization(response http.ResponseWriter, request *ht
 	writeJSON(response, http.StatusOK, map[string]string{"paymentAuthorizationToken": paymentToken})
 }
 
-// trackingNumberOf 从客户参考号派生一个 22 位的号：样子照连接器测试里用的那种（9400 1 起头），其余取参考号摘要的十进制。
-// 没有校验位，它不是一个真号。
-func trackingNumberOf(reference string) string {
-	sum := sha256.Sum256([]byte(reference))
+// trackingNumberOf 从客户参考号与它的第几张派生一个 22 位的号：样子照连接器测试里用的那种（9400 1 起头），其余取摘要的
+// 十进制。没有校验位，它不是一个真号。
+func trackingNumberOf(reference string, nth int) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s#%d", reference, nth)))
 	digits := new(big.Int).SetBytes(sum[:]).String()
 	return "94001" + digits[:17]
 }
@@ -175,14 +177,14 @@ func (peer *peer) buyLabel(response http.ResponseWriter, request *http.Request) 
 		refuse(response, http.StatusBadRequest, "customerReference[0].referenceNumber is required")
 		return
 	}
-	number := trackingNumberOf(body.References[0].Number)
+	reference := body.References[0].Number
 	peer.mutex.Lock()
-	if _, issued := peer.labels[number]; !issued {
-		peer.labels[number] = &label{issuedAt: peer.now().UTC(), originZIP: body.FromAddress["ZIPCode"]}
-	}
+	peer.bought[reference]++
+	number := trackingNumberOf(reference, peer.bought[reference])
+	peer.labels[number] = &label{issuedAt: peer.now().UTC(), originZIP: body.FromAddress["ZIPCode"]}
 	peer.mutex.Unlock()
-	log.Printf("买面单：参考号 %s，发跟踪号 %s", body.References[0].Number, number)
-	image := syntheticPDF("SYNTHETIC USPS LABEL - NOT POSTAGE", "Tracking "+number,
+	log.Printf("买面单：参考号 %s，发跟踪号 %s", reference, number)
+	image := syntheticPDF("SYNTHETIC - NOT POSTAGE", "Demo USPS label", "Tracking "+number,
 		"To "+body.ToAddress["city"]+" "+body.ToAddress["state"]+" "+body.ToAddress["ZIPCode"])
 	writeJSON(response, http.StatusOK, map[string]any{
 		"labelMetadata": map[string]string{"trackingNumber": number},
@@ -238,7 +240,7 @@ func (peer *peer) scanForm(response http.ResponseWriter, request *http.Request) 
 	sum := sha256.Sum256([]byte(body.MailingDate + "|" + strings.Join(numbers, ",")))
 	manifest := "92750" + new(big.Int).SetBytes(sum[:]).String()[:17]
 	log.Printf("出 SCAN form %s，%d 个跟踪号", manifest, len(numbers))
-	image := syntheticPDF("SYNTHETIC USPS SCAN FORM - NOT A PS FORM 5630", "Manifest "+manifest,
+	image := syntheticPDF("SYNTHETIC - NOT A USPS FORM", "Demo SCAN form", "Manifest "+manifest,
 		fmt.Sprintf("%d labels, mailing date %s", len(numbers), body.MailingDate))
 	writeJSON(response, http.StatusOK, map[string]any{
 		"SCANFormMetadata": map[string]string{"manifestNumber": manifest},
@@ -276,10 +278,11 @@ func (peer *peer) tracking(response http.ResponseWriter, request *http.Request) 
 	writeJSON(response, http.StatusOK, map[string]any{"trackingNumber": number, "trackingEvents": events})
 }
 
-// syntheticPDF 排一页只有几行字的 PDF。交叉引用表的偏移照实算，看图软件与浏览器都打得开。
+// syntheticPDF 排一页只有几行字的 PDF（4×6 英寸）。交叉引用表的偏移与内容流的长度照实算。字号取 11 磅：一行三十来个
+// 字符排在页宽之内，再长的行会画到页外。
 func syntheticPDF(lines ...string) []byte {
 	var text strings.Builder
-	text.WriteString("BT /F1 14 Tf 40 380 Td 18 TL\n")
+	text.WriteString("BT /F1 11 Tf 24 380 Td 16 TL\n")
 	for _, line := range lines {
 		escaped := strings.NewReplacer(`\`, `\\`, "(", `\(`, ")", `\)`).Replace(line)
 		text.WriteString("(" + escaped + ") Tj T*\n")

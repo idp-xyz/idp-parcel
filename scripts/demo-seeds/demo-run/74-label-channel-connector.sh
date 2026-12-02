@@ -16,7 +16,8 @@
 # 它只为把连接器这一路走通；真租户做美国境内件要登自己的产品、价卡与分区目录。
 #
 # 每跑一次：一件新包裹（停在已接受，占一件的冻结余额）、一笔面单交易、一张清单；渠道端点与轨迹源端点各添一条修订。
-# 合成对端只在内存里记发过的号，down.sh 之后再 up，先前买的面单它不认（作废、上清单、查轨迹都答 4xx）。
+# 合成对端只在内存里记发过的号，down.sh 之后再 up，先前买的面单它不认（作废、上清单、查轨迹都答 4xx）。重跑时轨迹源端点
+# 已在册，新面单可能在上清单之前先被问过一次，那就要等满一个拉取间隔（60 秒）才拉回第二条。
 # 库要已经灌过步骤 121、493、520。证据只记 S。
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -113,7 +114,8 @@ step "登记轨迹源端点（指向合成 USPS 对端）" "$OP" POST /transport
 step "轨迹源端点查看" "$OP" GET /transport-fulfillment-tracking-source-endpoints - 200:TRACKING_SOURCE_ENDPOINTS_LISTED
 _expect "查看口上这个源的分配方" "$(jsel "$LAST" endpoints source "$TRACKING_SOURCE" assigner)" "$SERVICER"
 _pulled() {
-  curl -sS -H "Authorization: Bearer $OP" "$API_BASE/transport-fulfillment-external-tracking-facts?source=${TRACKING_SOURCE}&view=current" > "$LAST" || return 1
+  # 读口一页只交回一部分：按包裹号收窄，这个源下攒多了也读得到这一件的。
+  curl -sS -H "Authorization: Bearer $OP" "$API_BASE/transport-fulfillment-external-tracking-facts?source=${TRACKING_SOURCE}&view=current&q=${PARCEL}" > "$LAST" || return 1
   python3 - "$LAST" "$TRACKING_NUMBER" "$PARCEL" <<'PY'
 import json, sys
 body = json.load(open(sys.argv[1], encoding="utf-8"))
