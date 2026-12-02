@@ -78,7 +78,9 @@ export const labelVoidOutcomeLabels: Record<string, string> = {
   CHANNEL_NOT_CONFIGURED: '这笔交易的渠道账号没有登记渠道端点，没有去作废',
   NO_ACCEPTED_LABEL: '这件包裹在这笔交易上没有买到面单，无可作废',
   VOID_ALREADY_RECORDED: '这件包裹在这笔交易上已经记过渠道作废，没有再调渠道',
-  STEP_REFUSED: '交易不存在，或渠道已作废但交易上没记下（请重读交易后用「后续动作」补记）',
+  STEP_REFUSED: '交易不存在',
+  VOIDED_AT_CHANNEL_NOT_RECORDED:
+    '渠道已经作废这张面单，但交易上没记下这条渠道作废。不要再点一次作废；请用「后续动作」补记一条渠道作废（指名这件包裹）',
 };
 
 export const labelChannelEndpointOutcomeLabels: Record<string, string> = {

@@ -43,13 +43,13 @@ test('连接器那几口指自己的端点，提示说清只发一次、凭据�
     ok(byId['channel-endpoint'].snapshotHint.includes(word), word);
   }
   // 后端三只编排的每个结果词都有说法：少一个，操作员看到的就是一个裸码。
-  for (const outcome of ['RESULT_RECORDED', 'RESULT_UNCERTAIN', 'CHANNEL_NOT_CONFIGURED', 'CONTENT_INCOMPLETE', 'STEP_REFUSED']) {
+  for (const outcome of ['RESULT_RECORDED', 'RESULT_UNCERTAIN', 'CHANNEL_NOT_CONFIGURED', 'CONTENT_INCOMPLETE', 'STEP_REFUSED', 'PARCEL_ALREADY_LABELLED']) {
     ok(labelDispatchOutcomeLabels[outcome], outcome);
   }
   for (const outcome of ['RESULT_RECORDED', 'STILL_UNCERTAIN', 'QUERY_NOT_OFFERED_BY_CHANNEL', 'CHANNEL_NOT_CONFIGURED', 'STEP_REFUSED']) {
     ok(labelSettlementOutcomeLabels[outcome], outcome);
   }
-  for (const outcome of ['VOID_RECORDED', 'VOID_REFUSED', 'VOID_UNCERTAIN', 'VOID_NOT_OFFERED_BY_CHANNEL', 'CHANNEL_NOT_CONFIGURED', 'NO_ACCEPTED_LABEL', 'VOID_ALREADY_RECORDED', 'STEP_REFUSED']) {
+  for (const outcome of ['VOID_RECORDED', 'VOID_REFUSED', 'VOID_UNCERTAIN', 'VOID_NOT_OFFERED_BY_CHANNEL', 'CHANNEL_NOT_CONFIGURED', 'NO_ACCEPTED_LABEL', 'VOID_ALREADY_RECORDED', 'STEP_REFUSED', 'VOIDED_AT_CHANNEL_NOT_RECORDED']) {
     ok(labelVoidOutcomeLabels[outcome], outcome);
   }
   ok(labelDispatchOutcomeLabels.RESULT_UNCERTAIN.includes('不要重发'));

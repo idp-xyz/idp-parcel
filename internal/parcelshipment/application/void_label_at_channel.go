@@ -12,8 +12,9 @@ import (
 // 本文件是「在渠道上作废一张已买的面单」：一件包裹在一笔交易上有受理的面单，经渠道的作废口作废它，渠道受理之后在交易上
 // 追加一条`渠道作废`后续动作。它与出向编排共用渠道端点与适配器的解析；渠道没有作废口时如实答「该渠道无作废口」。
 //
-// 次序是先调渠道、后记动作：记了而渠道没作废，交易上就有一条假的作废；渠道作废了而动作没记下（这一步返回 error），
-// 操作员照渠道的答复走后续动作口补记——那一口本来就是给「渠道那边已经发生」的事用的。
+// 次序是先调渠道、后记动作：记了而渠道没作废，交易上就有一条假的作废；渠道作废了而动作没记下（那一步出错或被拒）
+// 自己占一格，不当成「没形成答案」——操作员得知道渠道那边已经作废，照它走后续动作口补记，那一口本来就是给
+// 「渠道那边已经发生」的事用的。
 //
 // 一次一件：渠道的作废按面单号走，一件一张。
 
@@ -36,8 +37,11 @@ const (
 	LabelVoidNoAcceptedLabel
 	// LabelVoidAlreadyRecorded：这件包裹在这笔交易上已经记过`渠道作废`，不再调渠道。
 	LabelVoidAlreadyRecorded
-	// LabelVoidStepRefused：交易不在，或 06 编排拒了追加动作那一步（原答复在 Step()）——后一种情形渠道已经作废。
+	// LabelVoidStepRefused：交易不在。
 	LabelVoidStepRefused
+	// LabelVoidChannelVoidedNotRecorded：渠道已经作废，追加动作那一步出错或被 06 编排拒了（被拒时原答复在 Step()），
+	// 交易上没有这条`渠道作废`。
+	LabelVoidChannelVoidedNotRecorded
 )
 
 func (outcome LabelVoidOutcome) String() string {
@@ -58,6 +62,8 @@ func (outcome LabelVoidOutcome) String() string {
 		return "VOID_ALREADY_RECORDED"
 	case LabelVoidStepRefused:
 		return "STEP_REFUSED"
+	case LabelVoidChannelVoidedNotRecorded:
+		return "VOIDED_AT_CHANNEL_NOT_RECORDED"
 	default:
 		return ""
 	}
@@ -159,10 +165,10 @@ func (handler *VoidLabelAtChannelHandler) Void(ctx context.Context, command Void
 			OccurredAt:    deps.Clock.Now(),
 		})
 		if err != nil {
-			return LabelVoidResult{}, fmt.Errorf("void label at channel: the channel voided the label but the action was not recorded: %w", err)
+			return LabelVoidResult{outcome: LabelVoidChannelVoidedNotRecorded, step: readBack, disposition: answer.Disposition()}, nil
 		}
 		if appended.Outcome() != LabelTransactionApplied {
-			return LabelVoidResult{outcome: LabelVoidStepRefused, step: appended, disposition: answer.Disposition()}, nil
+			return LabelVoidResult{outcome: LabelVoidChannelVoidedNotRecorded, step: appended, disposition: answer.Disposition()}, nil
 		}
 		return LabelVoidResult{outcome: LabelVoidRecorded, step: appended, disposition: answer.Disposition()}, nil
 	case outbound.Rejected, outbound.ProvenNotAccepted:

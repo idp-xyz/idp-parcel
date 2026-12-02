@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/application"
@@ -151,5 +152,56 @@ func TestVoidStopsBeforeTheChannelWhenThereIsNothingItCanVoid(t *testing.T) {
 	}
 	if len(fixture.voider.voided) != 0 {
 		t.Fatalf("不该调渠道的四格调了渠道：%v", fixture.voider.voided)
+	}
+}
+
+// voidStepsDouble 让追加动作那一步出错，或把它引到一笔不存在的交易上（06 编排因此拒）。
+type voidStepsDouble struct {
+	inner    application.LabelVoidSteps
+	failWith error
+	redirect domain.LabelTransactionID
+}
+
+func (double voidStepsDouble) AppendFollowUpAction(ctx context.Context, command application.AppendLabelFollowUpActionCommand) (application.LabelTransactionResult, error) {
+	if double.failWith != nil {
+		return application.LabelTransactionResult{}, double.failWith
+	}
+	command.TransactionID = double.redirect
+	return double.inner.AppendFollowUpAction(ctx, command)
+}
+
+// Covers: 渠道已经作废而动作没记下——追加动作那一步出错或被拒，都答 VOIDED_AT_CHANNEL_NOT_RECORDED 并带着渠道的受理，
+// 不当成没形成答案；交易上没有这条动作，等操作员补记。
+func TestVoidSaysTheChannelVoidedTheLabelWhenTheActionWasNotRecorded(t *testing.T) {
+	cases := []struct {
+		name  string
+		steps func(fixture *voidFixture) voidStepsDouble
+		step  application.LabelTransactionOutcome
+	}{
+		{"step failed", func(*voidFixture) voidStepsDouble { return voidStepsDouble{failWith: errors.New("store unavailable")} }, application.LabelTransactionAlreadyApplied},
+		{"step refused", func(fixture *voidFixture) voidStepsDouble {
+			return voidStepsDouble{inner: fixture.base.handler, redirect: mustValue(t, domain.NewLabelTransactionID, "LT-9")}
+		}, application.LabelTransactionNotAccepted},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newVoidFixture(t)
+			handler, err := application.NewVoidLabelAtChannelHandler(fixture.dispatchFixture.handler, testCase.steps(fixture))
+			if err != nil {
+				t.Fatalf("构造作废编排：%v", err)
+			}
+			fixture.handler = handler
+
+			result := fixture.void(t, "LT-1", fixture.base.parcels[0])
+			if result.Outcome() != application.LabelVoidChannelVoidedNotRecorded || result.Disposition() != outbound.Accepted || result.Step().Outcome() != testCase.step {
+				t.Fatalf("outcome = %s disposition = %s step = %s", result.Outcome(), result.Disposition(), result.Step().Outcome())
+			}
+			if len(fixture.voider.voided) != 1 {
+				t.Fatalf("渠道被调 %d 次", len(fixture.voider.voided))
+			}
+			if actions := fixture.base.repository.stored[mustValue(t, domain.NewLabelTransactionID, "LT-1")].FollowUpActions(); len(actions) != 0 {
+				t.Fatalf("没记下却有动作：%+v", actions)
+			}
+		})
 	}
 }
