@@ -335,7 +335,10 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
           {decision.ruling ? (
             <p className="type-body leading-4 text-idpxyz-text">
               已裁给 <span className="font-mono">{decision.ruling.candidate}</span>;依据:{decision.ruling.basis};裁的人{' '}
-              <span className="font-mono">{rulerWords(decision.ruling.ruledBy)}</span>;裁决时间 {formatInstant(decision.ruling.ruledAt)}。
+              <span className="font-mono" title={decision.ruling.ruledBy}>
+                {rulerWords(decision.ruling.ruledBy)}
+              </span>
+              ;裁决时间 {formatInstant(decision.ruling.ruledAt)}。
             </p>
           ) : null}
           <Table>

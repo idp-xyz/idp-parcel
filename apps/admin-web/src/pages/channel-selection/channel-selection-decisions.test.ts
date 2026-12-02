@@ -78,7 +78,7 @@ test('并列冲突行：结论译回原词，并列的那几家单独列出，�
   });
   equal(ruled[0].values.ruling, '已裁给 cand-b');
   equal(ruled[0].values.conclusion, '几家并列,等人裁');
-  equal(rulerWords('OPERATOR/syn-issuer#syn-ruler'), 'syn-issuer#syn-ruler');
+  equal(rulerWords('OPERATOR/http://127.0.0.1:5556/dex#syn-ruler'), 'syn-ruler');
   equal(rulerWords('SYN-OTHER'), 'SYN-OTHER');
   equal(rows[0].values.candidateCount, '4');
   equal(rows[0].values.decidedAt, '2026-09-04 18:30:00 UTC');

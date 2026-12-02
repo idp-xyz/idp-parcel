@@ -1,5 +1,6 @@
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { CodeRef } from '../../components/CodeRef';
+import { shortPrincipalRef } from '../../components/principal-ref';
 import { moduleInfoById } from '../../navigation';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { useRegisterRead } from '../use-register-read';
@@ -42,7 +43,9 @@ const columns: ListColumn<LabelChannelEndpointRow>[] = [
     render: (row) => (
       <div className="flex flex-col gap-0.5 type-caption">
         <span className="text-idpxyz-text">第 {row.revision} 次登记</span>
-        <span className="text-idpxyz-textMuted">{row.registeredBy}</span>
+        <span className="text-idpxyz-textMuted" title={row.registeredBy}>
+          {shortPrincipalRef(row.registeredBy)}
+        </span>
         <span className="text-idpxyz-textMuted">{formatInstant(row.registeredAt)}</span>
       </div>
     ),

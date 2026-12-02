@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 收掉 up.sh 起的一切（票 demo-2026-10-30/03）：停 parcel-api、parcel-dispatch、合成报关服务商，删私有发行方容器，清运行态。
+# 收掉 up.sh 起的一切（票 demo-2026-10-30/03）：停 parcel-api、parcel-dispatch、合成报关服务商与合成 USPS 对端，删私有发行方容器，清运行态。
 # 库默认保留（现场演示完可能还要看）；带 --drop-db 才删库——只删 up.sh 自己新建的库，沿用的库不删。
 # 共享的演示发行方（5556、5558）别的会话也在用，不停。
 #
@@ -18,7 +18,7 @@ fi
 # shellcheck disable=SC1091
 source "$RUN_DIR/env.sh"
 
-for name in parcel-api parcel-dispatch declaration-broker; do
+for name in parcel-api parcel-dispatch declaration-broker usps-peer; do
   pidfile="$RUN_DIR/$name.pid"
   if [[ -f "$pidfile" ]]; then
     pid="$(cat "$pidfile")"

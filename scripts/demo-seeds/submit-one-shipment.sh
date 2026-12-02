@@ -61,12 +61,16 @@ access_request="SYN-ACCESS-REQUEST-${stamp}"
 # 收件邮编缺省 018000（分区目录里的 Z1）。IDP_PARCEL_DEMO_RECIPIENT_POSTAL_CODE 可改，例如 238000 是 Z2：销售价格来源那一段
 # 用它发一件走专属卡没谈到的线路的包裹（demo-run/60-sell-price-sources.sh）。
 # 服务产品缺省快递 SYN-PROD-CN-SG-EXPRESS。面单渠道那一段改设 IDP_PARCEL_DEMO_SERVICE_PRODUCT，不改这一缺省。
+# IDP_PARCEL_DEMO_SUBMISSION_OVERRIDES 是一个 JSON 对象，逐键盖在下面这份载荷上（parcels 整格换）。面单连接器那一段用它
+# 发一件带寄收件姓名、电话、城市与州的美国境内件：USPS 的面单口只买境内面单，缺这几格连接器发不出去。
 recipient_postal="${IDP_PARCEL_DEMO_RECIPIENT_POSTAL_CODE:-018000}"
+overrides="${IDP_PARCEL_DEMO_SUBMISSION_OVERRIDES:-}"
+[[ -n "$overrides" ]] || overrides='{}'
 service_product="${IDP_PARCEL_DEMO_SERVICE_PRODUCT:-SYN-PROD-CN-SG-EXPRESS}"
 
-body="$(python3 - "$ref" "$parcel_ref" "$access_request" "$recipient_postal" "$service_product" <<'PY'
+body="$(python3 - "$ref" "$parcel_ref" "$access_request" "$recipient_postal" "$service_product" "$overrides" <<'PY'
 import json, sys
-print(json.dumps({
+body = {
     "accessRequestId": sys.argv[3],
     "customerShipmentReference": sys.argv[1],
     "requestedServiceProduct": sys.argv[5],
@@ -88,7 +92,9 @@ print(json.dumps({
         "declaredHeight": "10",
         "declaredDimensionsUnit": "CM",
     }],
-}, ensure_ascii=False))
+}
+body.update(json.loads(sys.argv[6]))
+print(json.dumps(body, ensure_ascii=False))
 PY
 )"
 

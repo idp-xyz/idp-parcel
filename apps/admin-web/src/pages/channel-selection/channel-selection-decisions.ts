@@ -9,6 +9,7 @@ import type { OperatorRefusal } from '../../auth/access-refusal';
 import type { ModuleInfo } from '../../navigation';
 import type { TemplateViewState } from '../../templates/state-slot';
 import type { TechnicalRow } from '../../components/TechnicalDetails';
+import { shortPrincipalRef } from '../../components/principal-ref';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import type { ApiResult } from '../catalogue-api';
 import type {
@@ -108,9 +109,9 @@ export function candidateRowsOf(decision: ChannelSelectionDecisionRecord): Candi
   }));
 }
 
-/** 裁的人:操作证据 `OPERATOR/<发行方>#<sub>` 去掉种类前缀;别的形状原样示出。 */
+/** 裁的人:操作证据 `OPERATOR/<发行方>#<sub>` 取主体的短名;别的形状原样示出。全文由页面放进悬停提示。 */
 export function rulerWords(ruledBy: string): string {
-  return ruledBy.startsWith('OPERATOR/') ? ruledBy.slice('OPERATOR/'.length) : ruledBy;
+  return shortPrincipalRef(ruledBy.startsWith('OPERATOR/') ? ruledBy.slice('OPERATOR/'.length) : ruledBy);
 }
 
 /** 一条决定的技术详情:决定号、范围与映射引用、候选装配时点、各候选所用的评价引用。 */
