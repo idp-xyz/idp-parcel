@@ -116,7 +116,7 @@ func labelPost(t *testing.T, endpoint http.Handler, token, body string) (int, st
 const labelEstablishmentBasis = `"basis":{"channelAccount":"SYN-ACCT","accountHolder":"SYN-HOLDER","channelServicer":"SYN-PROVIDER","settlementCounterparty":"SYN-COUNTERPARTY","contract":"SYN-CONTRACT","rate":"SYN-RATE/v1","responsibilityBasis":"SYN-RESOLUTION"}`
 
 // Covers: dox/decisions.md「产品形态」——手工建立口按经办这一种决定认证；覆盖包裹逐件按信封的租户反查；七类依据译成择优结果
-// 同一份对象、候选名缺席时用渠道账号；录入人取认证出的操作者、原件可缺席；原交易关系两格成对；包裹查不到与越权探针同答；
+// 同一份对象、候选名缺席时用渠道账号；录入人取认证出的操作者、原件可缺席；原交易关系两格成对；包裹查不到与看不见同答不可见；
 // 载荷带身份格即坏报文。
 func TestManualLabelEstablishmentTranslatesTheBasisAndLocatesEveryParcel(t *testing.T) {
 	var asked []shipmenthttp.OperatorDecision

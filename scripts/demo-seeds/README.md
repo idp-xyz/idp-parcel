@@ -91,9 +91,9 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 | `syn-operator-viewer-01@syn-tenant-01.example.invalid` | 主数据与运营查阅读 |
 
 委托侧各种运营决定的授予只开门。权威串设了之后，越过 Intake 还要指名的对象在演示租户下查得到：复核完成、主动拒绝、
-授权处置按委托标识查，受控关闭与重开按包裹查它当前`已接受`的委托（ADR-0183 决定一）；查不到与越权探针同答 403
-`OPERATOR_NOT_GRANTED`（ADR-0151 决定二「委托寻址」）。本包只灌主数据、不造委托，所以只灌种子时打这几口看到的仍是
-`OPERATOR_NOT_GRANTED`；`submit-one-shipment.sh` 落下一笔`已提交`委托之后，按委托标识寻址的口查得到它，受控关闭与
+授权处置按委托标识查，受控关闭与重开按包裹查它当前`已接受`的委托（ADR-0183 决定一）；查不到与看不见同答 404
+`SHIPMENT_REQUEST_NOT_VISIBLE`，没有这一种决定的授予才答 403 `OPERATOR_NOT_GRANTED`。本包只灌主数据、不造委托，所以只灌种子时打这几口看到的是
+`SHIPMENT_REQUEST_NOT_VISIBLE`；`submit-one-shipment.sh` 落下一笔`已提交`委托之后，按委托标识寻址的口查得到它，受控关闭与
 重开要等那一笔成了`已接受`才查得到。查得到之后，复核完成、主动拒绝、受控关闭与重开按步骤 120 登的授予获准（`data/commercial/publish-operator-decision-authority.json`）；授权处置仍停在它自己的授权缺口上（ADR-0151 决定七）。
 
 配置员另持运营决定「运输收费发生项登记」（ADR-0207；`data/access/02` 的授予、`03` 的对照与 `data/governance/25` 的
