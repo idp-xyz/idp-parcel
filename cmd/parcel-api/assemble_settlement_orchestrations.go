@@ -223,7 +223,7 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	}
 	supplier := saapplication.NewReceiveSupplierBillHandler(saapplication.ReceiveSupplierBillDeps{
 		Receptions: receptions, Costs: saapplication.MatchableExpectedCosts{Evaluated: costs, Adjustments: costAdjustments}, Successions: costs, Authority: catalogues, Accounts: catalogues, Escalation: ceilings,
-		Payables: payables, Decisions: decisions, CreditNotes: creditNotes, Numbers: numbers, Arrangements: arrangements,
+		Payables: payables, Decisions: decisions, CreditNotes: creditNotes, Adjustments: costAdjustments, Numbers: numbers, Arrangements: arrangements,
 		Downstream: billHandoff, Clock: clock,
 	})
 	direct, err := directOperatingNotifier(db, clock)

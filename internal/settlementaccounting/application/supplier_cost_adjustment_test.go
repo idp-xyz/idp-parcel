@@ -19,6 +19,9 @@ var costAdjustmentAt = time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
 type costAdjustmentStoreDouble struct {
 	stored  map[string]domain.SupplierCostAdjustment
 	payable map[string]bool
+	// locked 依次记下被锁过的版本，found 依次记下被不带锁读过的版本。
+	locked []string
+	found  []string
 }
 
 func newCostAdjustmentStoreDouble() *costAdjustmentStoreDouble {
@@ -26,6 +29,13 @@ func newCostAdjustmentStoreDouble() *costAdjustmentStoreDouble {
 }
 
 func (double *costAdjustmentStoreDouble) FindSupplierCostAdjustment(_ context.Context, _ domain.TenantID, version domain.SupplierCostVersionID) (domain.SupplierCostAdjustment, bool, error) {
+	double.found = append(double.found, version.String())
+	adjustment, found := double.stored[version.String()]
+	return adjustment, found, nil
+}
+
+func (double *costAdjustmentStoreDouble) LockSupplierCostAdjustment(_ context.Context, _ domain.TenantID, version domain.SupplierCostVersionID) (domain.SupplierCostAdjustment, bool, error) {
+	double.locked = append(double.locked, version.String())
 	adjustment, found := double.stored[version.String()]
 	return adjustment, found, nil
 }
@@ -158,7 +168,7 @@ func TestRegisteringASupplierCostAdjustmentIsIdempotentAndNeverOverwrites(t *tes
 }
 
 // Covers: 撤下——登错了撤一次，记原因与撤的人，并通知那件包裹重选料；再撤原样读回；没有这一笔如实答；已经有审核应付依着
-// 它的撤不了。
+// 它的撤不了。每一次撤下都先锁住那一笔再查应付。
 func TestWithdrawingASupplierCostAdjustmentIsRefusedOnceAPayableReliesOnIt(t *testing.T) {
 	fixture := newCostAdjustmentFixture(t)
 	for _, name := range []string{"SYN-ADJ-1", "SYN-ADJ-2"} {
@@ -192,6 +202,10 @@ func TestWithdrawingASupplierCostAdjustmentIsRefusedOnceAPayableReliesOnIt(t *te
 	}
 	if result := withdraw("SYN-ADJ-1", "SYN-AGAIN"); result.Outcome() != application.SupplierCostAdjustmentAlreadyWithdrawn {
 		t.Fatalf("再撤：%s", result.Outcome())
+	}
+
+	if locked := strings.Join(fixture.store.locked, " "); locked != "ADJ/SYN-ADJ-MISSING ADJ/SYN-ADJ-1 ADJ/SYN-ADJ-1 ADJ/SYN-ADJ-1" {
+		t.Fatalf("撤下锁过的 = %q", locked)
 	}
 
 	fixture.store.payable["ADJ/SYN-ADJ-2"] = true
@@ -238,8 +252,12 @@ func TestBillMatchingFindsAnAdjustmentWhereNoEvaluatedCostExists(t *testing.T) {
 	if err != nil || !found || !cost.FromAdjustment() || amount != 550 || cost.Withdrawn() {
 		t.Fatalf("调整成本：found = %v %+v %v", found, cost, err)
 	}
-	if _, found, err := load("SYN-UNKNOWN"); err != nil || found {
-		t.Fatalf("两边都没有的版本：found = %v %v", found, err)
+	fixture.store.found = nil
+	if _, found, err := load("SYN-UNKNOWN"); err != nil || found || len(fixture.store.found) != 0 {
+		t.Fatalf("两边都没有、不带前缀的版本：found = %v %v，问过调整成本册 %v", found, err, fixture.store.found)
+	}
+	if asked := strings.Join(evaluated.asked, " "); asked != "SYN-BUYSC-1 ADJ/SYN-ADJ-1 SYN-UNKNOWN" {
+		t.Fatalf("评价那一侧被问过的 = %q，每一问都该先到它", asked)
 	}
 	if _, found, err := load("ADJ/SYN-ADJ-MISSING"); err != nil || found {
 		t.Fatalf("带前缀而册上没有：found = %v %v", found, err)

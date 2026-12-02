@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	adapter "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
@@ -185,5 +187,164 @@ func TestSupplierCostAdjustmentWritesRefuseToRunOutsideATransaction(t *testing.T
 	withdrawn, _ := adjustment.Withdraw("SYN-REASON", "OPERATOR/SYN-CLERK", costAdjustmentRegisteredAt)
 	if _, err := store.WithdrawSupplierCostAdjustment(t.Context(), tenant, withdrawn); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务撤下应返回 ErrTransactionRequired，实得：%v", err)
+	}
+	if _, _, err := store.LockSupplierCostAdjustment(t.Context(), tenant, adjustment.Version()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务加锁应返回 ErrTransactionRequired，实得：%v", err)
+	}
+}
+
+// Covers: 撤下与「凭它通过审核」排队用的那把锁——一笔事务锁住一笔调整成本期间，别的事务拿不到这一行；册上没有的那一笔
+// 如实答没有。
+func TestLockingASupplierCostAdjustmentHoldsItsRowUntilTheTransactionEnds(t *testing.T) {
+	_, _, _, pool := newPayableStores(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema("bento"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := adapter.NewSupplierCostAdjustments(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, _ := domain.NewTenantID("tenant-1")
+	adjustment := costAdjustment(t, "SYN-ADJ-1", "SYN-PARCEL-1", 550)
+	missing := costAdjustment(t, "SYN-ADJ-MISSING", "SYN-PARCEL-1", 550)
+	var (
+		locked       domain.SupplierCostAdjustment
+		found, ghost bool
+		contended    error
+	)
+	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		if _, err := store.InsertSupplierCostAdjustment(txCtx, tenant, adjustment); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		var err error
+		if locked, found, err = store.LockSupplierCostAdjustment(txCtx, tenant, adjustment.Version()); err != nil {
+			return err
+		}
+		if _, ghost, err = store.LockSupplierCostAdjustment(txCtx, tenant, missing.Version()); err != nil {
+			return err
+		}
+		// 另一条连接此刻去拿同一行：拿不到，NOWAIT 当场报锁不可得。
+		_, contended = pool.Exec(t.Context(), `SELECT 1 FROM settlement_accounting.supplier_cost_adjustment
+			WHERE tenant_id = 'tenant-1' AND version = 'ADJ/SYN-ADJ-1' FOR UPDATE NOWAIT`)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !found || !locked.SameRegistration(adjustment) || ghost {
+		t.Fatalf("锁住读回：found = %v ghost = %v", found, ghost)
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(contended, &pgErr) || pgErr.Code != "55P03" {
+		t.Fatalf("锁着的时候别的连接拿这一行 = %v，want 55P03 lock_not_available", contended)
+	}
+	if _, err := pool.Exec(t.Context(), `SELECT 1 FROM settlement_accounting.supplier_cost_adjustment
+		WHERE tenant_id = 'tenant-1' AND version = 'ADJ/SYN-ADJ-1' FOR UPDATE NOWAIT`); err != nil {
+		t.Fatalf("事务结束之后仍拿不到这一行：%v", err)
+	}
+}
+
+// Covers: 撤下与审核并发——一笔审核已经锁住调整成本、落了依它的应付而还没提交时，撤下等在那把锁上；审核提交之后撤下看得
+// 见那笔应付，答应付已形成，调整成本没有被撤下。
+func TestAWithdrawalWaitsForTheAuditHoldingTheAdjustment(t *testing.T) {
+	_, _, _, pool := newPayableStores(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema("bento"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payables, err := adapter.NewAuditedPayables(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transactor := db.Transactor()
+	store, err := adapter.NewSupplierCostAdjustments(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := application.NewSupplierCostAdjustmentHandler(application.SupplierCostAdjustmentDeps{Adjustments: store, Clock: directStackClock{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, _ := domain.NewTenantID("tenant-1")
+	adjustment := costAdjustment(t, "SYN-ADJ-1", "SYN-PARCEL-1", 550)
+	ctx := t.Context()
+	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		_, err := store.InsertSupplierCostAdjustment(txCtx, tenant, adjustment)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	held, release := make(chan struct{}), make(chan struct{})
+	audited := make(chan error, 1)
+	record := payableRecord(t, "tenant-1", "payable-1", "claim-1", "L1", "digest-1")
+	go func() {
+		audited <- transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+			if _, _, err := store.LockSupplierCostAdjustment(txCtx, tenant, adjustment.Version()); err != nil {
+				return err
+			}
+			if _, err := payables.Save(txCtx, record); err != nil {
+				return err
+			}
+			executor, err := db.RequireExecutor(txCtx)
+			if err != nil {
+				return err
+			}
+			if _, err := executor.Exec(txCtx, `UPDATE settlement_accounting.audited_payable SET expected_version = $1
+				WHERE tenant_id = 'tenant-1' AND payable_id = 'payable-1'`, adjustment.Version().String()); err != nil {
+				return err
+			}
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case <-held:
+	case err := <-audited:
+		t.Fatalf("审核那一笔没走到持锁：%v", err)
+	}
+
+	type answer struct {
+		result application.SupplierCostAdjustmentResult
+		err    error
+	}
+	withdrawn := make(chan answer, 1)
+	go func() {
+		var result application.SupplierCostAdjustmentResult
+		err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+			var err error
+			result, err = handler.Withdraw(txCtx, application.WithdrawSupplierCostAdjustmentCommand{
+				TenantID: tenant, Adjustment: "SYN-ADJ-1", Reason: "SYN-WRONG-AMOUNT", WithdrawnBy: "OPERATOR/SYN-CLERK",
+			})
+			return err
+		})
+		withdrawn <- answer{result: result, err: err}
+	}()
+	select {
+	case early := <-withdrawn:
+		close(release)
+		t.Fatalf("撤下没有等审核那一笔：%s %v", early.result.Outcome(), early.err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if err := <-audited; err != nil {
+		t.Fatal(err)
+	}
+	late := <-withdrawn
+	if late.err != nil || late.result.Outcome() != application.SupplierCostAdjustmentPayableFormed {
+		t.Fatalf("审核提交之后的撤下 = %s %v，want PAYABLE_ALREADY_FORMED", late.result.Outcome(), late.err)
+	}
+	stored, _, err := store.FindSupplierCostAdjustment(ctx, tenant, adjustment.Version())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, gone := stored.Withdrawal(); gone {
+		t.Fatal("应付依着的调整成本被撤下了")
 	}
 }

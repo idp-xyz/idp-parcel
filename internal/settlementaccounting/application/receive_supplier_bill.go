@@ -213,6 +213,8 @@ type ReceiveSupplierBillDeps struct {
 	// Decisions 记审核决定（通过、争议、拒绝），审核半程必备：范围守恒在它上面判。
 	Decisions   ports.AuditDecisionStore
 	CreditNotes ports.SupplierCreditNoteStore
+	// Adjustments 在通过一行之前锁住它所凭的承运商调整成本。没装时，凭调整成本匹配上的行一律通过不了。
+	Adjustments ports.SupplierCostAdjustmentGuard
 	// Numbers 给审核应付取单据号；Arrangements 给它定日期所用的应付账户业务时区（审核半程用，接收与贷项不碰）。
 	Numbers      ports.DocumentNumberAssigner
 	Arrangements ports.StatementArrangementView

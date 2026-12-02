@@ -93,6 +93,29 @@ func (repository *AuditedPayables) DocumentNumberUsed(ctx context.Context, tenan
 	return used, nil
 }
 
+// PassedOnExpectedCost 先按（租户，预期成本版本）取事务级咨询锁再求和。锁与求和分两条语句：后到的那一笔等到锁时，求和
+// 那一条用的是新快照，先到那一笔刚提交的应付已经在里面。
+func (repository *AuditedPayables) PassedOnExpectedCost(ctx context.Context, tenant domain.TenantID, version domain.SupplierCostVersionID) (int64, error) {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("passed on expected cost: %w", err)
+	}
+	if _, err := executor.Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtext('settlement_accounting.audited_payable.expected_version'), hashtext($1 || chr(31) || $2))`,
+		tenant.String(), version.String()); err != nil {
+		return 0, fmt.Errorf("passed on expected cost: %w", err)
+	}
+	var passed int64
+	if err := executor.QueryRow(ctx,
+		`SELECT COALESCE(sum(amount_minor), 0)::bigint
+		   FROM settlement_accounting.audited_payable
+		  WHERE tenant_id = $1 AND expected_version = $2`,
+		tenant.String(), version.String()).Scan(&passed); err != nil {
+		return 0, fmt.Errorf("passed on expected cost: %w", err)
+	}
+	return passed, nil
+}
+
 // Save 写下一份审核应付。同身份已有应付时答`已有记录`——业务答案不是错误（ADR-0031）。
 func (repository *AuditedPayables) Save(
 	ctx context.Context,

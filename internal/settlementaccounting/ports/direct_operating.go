@@ -25,14 +25,11 @@ type OperatingBasisAdoptionStore interface {
 	) (CatalogueRegistrationEffect, error)
 }
 
-// DirectAmount 是一笔能进入成对的当前有效金额。PeriodStated 为假表示这笔金额自己没有账期
-// （供应商预期成本行上没有账期列）。为真而 Period 空，表示它该有账期却对不齐。
+// DirectAmount 是一笔能进入成对的当前有效金额。它不带账期：按件的直接成本不看一笔钱落在哪一期账单上。
 type DirectAmount struct {
-	Source       string
-	Currency     string
-	AmountMinor  int64
-	Period       string
-	PeriodStated bool
+	Source      string
+	Currency    string
+	AmountMinor int64
 }
 
 // ParcelDirectFacts 是一件包裹此刻能用来选料的事实，读口不在这里重算毛利。

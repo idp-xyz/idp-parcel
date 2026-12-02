@@ -48,6 +48,9 @@ const (
 	AuditDecisionConflict
 	// AuditRangeAlreadyDecided：这一段与同一行上已有的决定重叠。通过与拒绝终局，争议只经再审解除。
 	AuditRangeAlreadyDecided
+	// AuditExpectedCostExceeded：这一段通过之后，各张账单凭同一版预期成本通过的金额之和会超过那一版的金额。这一行自己没超，
+	// 超的是那一版成本——它已经被别的账单行通过过。不形成应付；超出的只能争议或拒绝。
+	AuditExpectedCostExceeded
 )
 
 func (outcome AuditOutcome) String() string {
@@ -78,6 +81,8 @@ func (outcome AuditOutcome) String() string {
 		return "DECISION_CONFLICT"
 	case AuditRangeAlreadyDecided:
 		return "RANGE_ALREADY_DECIDED"
+	case AuditExpectedCostExceeded:
+		return "EXPECTED_COST_EXCEEDED"
 	default:
 		return ""
 	}
@@ -186,8 +191,11 @@ type AuditResult struct {
 	hasDecision  bool
 	matchedMinor int64
 	passedMinor  int64
-	continuation string
-	handoff      string
+	// expectedMinor 与 expectedPassedMinor 只在`预期成本已用尽`时有值。
+	expectedMinor       int64
+	expectedPassedMinor int64
+	continuation        string
+	handoff             string
 }
 
 func (result AuditResult) Outcome() AuditOutcome {
@@ -211,6 +219,11 @@ func (result AuditResult) Decision() (ports.AuditDecisionRecord, bool) {
 // MatchedAmounts 只在`行不可审`时有意义：这一行的已匹配金额，与此前已通过的金额。
 func (result AuditResult) MatchedAmounts() (matchedMinor, passedMinor int64) {
 	return result.matchedMinor, result.passedMinor
+}
+
+// ExpectedCostAmounts 只在 AuditExpectedCostExceeded 时有意义：点名的那一版预期成本的金额，与各张账单已经凭它通过的金额。
+func (result AuditResult) ExpectedCostAmounts() (expectedMinor, passedMinor int64) {
+	return result.expectedMinor, result.expectedPassedMinor
 }
 
 func (result AuditResult) ContinuationReference() string {
@@ -312,6 +325,18 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 		return auditUndecided(AuditAuthorityUnconfigured, command.Claim.String()), nil
 	}
 
+	if command.verdict() == domain.AuditPassed {
+		stands, err := handler.adjustmentStands(ctx, command.TenantID, match)
+		if err != nil {
+			return AuditResult{}, err
+		}
+		if !stands {
+			// 这一行凭的调整成本在接收之后撤下了：它没有成本撑着，和没匹配上的行一样只能争议或拒绝。
+			return AuditResult{outcome: LineNotAuditable, passedMinor: domain.TallyLineDecisions(match.ClaimedMinor(), prior).PassedMinor,
+				continuation: billContinuation("LINE_NOT_AUDITABLE", command.Claim.String(), command.Line.String())}, nil
+		}
+	}
+
 	decision, err := domain.DecideBillLineAudit(match, prior, domain.BillLineAuditDecisionSpec{
 		Decision: key.Decision, Version: command.Version, Verdict: command.verdict(), Span: span,
 		Basis: command.Basis, Resolves: command.Resolves, Auditor: auditor, AuditedAt: handler.deps.Clock.Now(),
@@ -335,6 +360,9 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 	}
 	if decision.Verdict() != domain.AuditPassed {
 		return handler.recordDecision(ctx, record)
+	}
+	if stopped, stop := handler.expectedCostOverrun(ctx, command, match, decision.Span()); stop {
+		return stopped, nil
 	}
 	return handler.formPayable(ctx, command, reception, match, record)
 }
@@ -796,4 +824,51 @@ func (handler *ReceiveSupplierBillHandler) handOffCreditNote(
 // 即是另一份内容。
 func creditNoteDigest(command FormSupplierCreditNoteCommand) string {
 	return settlementCanonicalDigest(domain.CanonicalizeSupplierCreditNotePayload(command.Payable.String(), command.AmountMinor, command.Reason.String(), command.IssuedAt))
+}
+
+// adjustmentStands 答这一行凭的预期成本此刻还撑不撑得住一笔通过。评价形成的成本不在这里重判。凭的是承运商调整成本时
+// 锁住那一笔再看：撤下是人随时会做的动作，接收时它还在不等于现在还在；锁让并发的撤下排在这笔审核之后，届时它看得见
+// 这里形成的应付。
+func (handler *ReceiveSupplierBillHandler) adjustmentStands(ctx context.Context, tenant domain.TenantID, match domain.BillLineMatch) (bool, error) {
+	version, named := match.Expected()
+	if !named || !strings.HasPrefix(version.String(), domain.SupplierCostAdjustmentVersionPrefix) {
+		return true, nil
+	}
+	if handler.deps.Adjustments == nil {
+		return false, nil
+	}
+	adjustment, found, err := handler.deps.Adjustments.LockSupplierCostAdjustment(ctx, tenant, version)
+	if err != nil {
+		return false, fmt.Errorf("audit supplier bill: supplier cost adjustment %s: %w", version, err)
+	}
+	if !found {
+		// 版本带着调整成本的前缀而册上没有这一笔：它是评价那一侧的版本，不归这里判。
+		return true, nil
+	}
+	_, withdrawn := adjustment.Withdrawal()
+	return !withdrawn, nil
+}
+
+// expectedCostOverrun 判这一段通过之后，各张账单凭同一版预期成本形成的审核应付会不会超过那一版的金额。排在范围与已匹配
+// 金额都判过之后、应付账户与取号之前：超了就不取号。上限取匹配上记下的预期金额——版本不可改，各张账单对同一版记下的是
+// 同一个数。
+func (handler *ReceiveSupplierBillHandler) expectedCostOverrun(
+	ctx context.Context,
+	command AuditBillLineCommand,
+	match domain.BillLineMatch,
+	span domain.AmountRange,
+) (AuditResult, bool) {
+	version, named := match.Expected()
+	if !named {
+		return AuditResult{}, false
+	}
+	passed, err := handler.deps.Payables.PassedOnExpectedCost(ctx, command.TenantID, version)
+	if err != nil {
+		return auditUndecided(PayableStoreUnavailable, command.Claim.String()), true
+	}
+	if passed+span.Length() <= match.ExpectedMinor() {
+		return AuditResult{}, false
+	}
+	return AuditResult{outcome: AuditExpectedCostExceeded, expectedMinor: match.ExpectedMinor(), expectedPassedMinor: passed,
+		continuation: billContinuation("EXPECTED_COST_EXCEEDED", command.Claim.String(), command.Line.String())}, true
 }

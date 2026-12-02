@@ -402,7 +402,14 @@ func mustSaveStatement(
 // billRecord 造一份三格齐备的接收：已匹配、价差（带依据与 +200 差额）、无匹配发生项
 // ——五值矩阵里形状最不同的三格，往返要保住的每一类内容它都有。匹配经
 // RehydrateBillLineMatch 构造：重建门的校验正是「什么算合法」的单一权威。
+// billRecord 给每份主张的 L1 各对一版预期成本。同一版被几份主张点名时，凭它通过的金额合起来不得超过它；要证那一条的
+// 用例用 billRecordOnCost 自己点名成本。
 func billRecord(t *testing.T, tenant, claimID, version, digest string) ports.BillReceptionRecord {
+	t.Helper()
+	return billRecordOnCost(t, tenant, claimID, version, digest, "cost-v1/"+claimID)
+}
+
+func billRecordOnCost(t *testing.T, tenant, claimID, version, digest, cost string) ports.BillReceptionRecord {
 	t.Helper()
 
 	key := ports.BillReceptionKey{
@@ -446,7 +453,7 @@ func billRecord(t *testing.T, tenant, claimID, version, digest string) ports.Bil
 			match(domain.RehydrateBillLineMatchSpec{
 				Line:           saValue(t, domain.NewBillLineReference, "L1"),
 				Classification: domain.LineMatched,
-				Expected:       saValue(t, domain.NewSupplierCostVersionID, "cost-v1"),
+				Expected:       saValue(t, domain.NewSupplierCostVersionID, cost),
 				ClaimedMinor:   1000,
 				ExpectedMinor:  1000,
 			}),

@@ -161,13 +161,14 @@ func (handler *SupplierCostAdjustmentHandler) Register(ctx context.Context, comm
 	return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentRegistered, adjustment: adjustment, present: true}, nil
 }
 
-// Withdraw 撤下一笔调整成本。已经有审核应付依着它的不撤：那笔应付就没有成本撑着了。
+// Withdraw 撤下一笔调整成本。已经有审核应付依着它的不撤：那笔应付就没有成本撑着了。先锁住这一笔再查应付，正在凭它
+// 通过审核的那一笔事务也拿同一把锁，所以这里查的时候它要么已经提交、要么还没开始。
 func (handler *SupplierCostAdjustmentHandler) Withdraw(ctx context.Context, command WithdrawSupplierCostAdjustmentCommand) (SupplierCostAdjustmentResult, error) {
 	version, err := adjustmentVersionOf(command.Adjustment)
 	if err != nil {
 		return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentNotAccepted, refusal: err.Error()}, nil
 	}
-	current, found, err := handler.deps.Adjustments.FindSupplierCostAdjustment(ctx, command.TenantID, version)
+	current, found, err := handler.deps.Adjustments.LockSupplierCostAdjustment(ctx, command.TenantID, version)
 	if err != nil {
 		return SupplierCostAdjustmentResult{}, fmt.Errorf("withdraw supplier cost adjustment: %w", err)
 	}

@@ -14,7 +14,7 @@ import (
 )
 
 // SupplierCostAdjustments 实现 ports.SupplierCostAdjustmentStore：承运商调整成本落
-// settlement_accounting.supplier_cost_adjustment，一笔一行；内容登下之后不改，只有撤下那三格会被写一次。
+// settlement_accounting.supplier_cost_adjustment，一笔一行；内容登下之后不改，只有撤下的原因、人与时刻会被写一次。
 type SupplierCostAdjustments struct {
 	db *bentopg.DB
 }
@@ -50,6 +50,27 @@ func (store *SupplierCostAdjustments) FindSupplierCostAdjustment(ctx context.Con
 	return adjustment, true, nil
 }
 
+// LockSupplierCostAdjustment 以 FOR UPDATE 读回一笔。行锁而不是咨询锁：要排队的只有碰同一笔调整成本的撤下与审核。
+func (store *SupplierCostAdjustments) LockSupplierCostAdjustment(ctx context.Context, tenant domain.TenantID, version domain.SupplierCostVersionID) (domain.SupplierCostAdjustment, bool, error) {
+	executor, err := store.db.RequireExecutor(ctx)
+	if err != nil {
+		return domain.SupplierCostAdjustment{}, false, fmt.Errorf("lock supplier cost adjustment: %w", err)
+	}
+	adjustment, err := scanSupplierCostAdjustment(executor.QueryRow(ctx,
+		`SELECT `+supplierCostAdjustmentColumns+`
+		   FROM settlement_accounting.supplier_cost_adjustment
+		  WHERE tenant_id = $1 AND version = $2
+		    FOR UPDATE`,
+		tenant.String(), version.String()))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.SupplierCostAdjustment{}, false, nil
+	}
+	if err != nil {
+		return domain.SupplierCostAdjustment{}, false, fmt.Errorf("lock supplier cost adjustment: %w", err)
+	}
+	return adjustment, true, nil
+}
+
 // InsertSupplierCostAdjustment 落一笔。同一标识已经登过即交回假：主键撞了不是错误。
 func (store *SupplierCostAdjustments) InsertSupplierCostAdjustment(ctx context.Context, tenant domain.TenantID, adjustment domain.SupplierCostAdjustment) (bool, error) {
 	executor, err := store.db.RequireExecutor(ctx)
@@ -72,8 +93,8 @@ func (store *SupplierCostAdjustments) InsertSupplierCostAdjustment(ctx context.C
 	return tag.RowsAffected() == 1, nil
 }
 
-// WithdrawSupplierCostAdjustment 写撤下那三格。条件在同一条语句里：还没撤过，且没有审核应付依着它——读回与写之间有一笔
-// 应付形成的话，这一条就不落。
+// WithdrawSupplierCostAdjustment 写撤下的原因、人与时刻。条件在同一条语句里再守一遍：还没撤过，且没有审核应付依着它。
+// 与并发审核之间的先后靠 LockSupplierCostAdjustment 排，不靠这一条——未提交的应付它看不见。
 func (store *SupplierCostAdjustments) WithdrawSupplierCostAdjustment(ctx context.Context, tenant domain.TenantID, adjustment domain.SupplierCostAdjustment) (ports.SupplierCostAdjustmentWithdrawOutcome, error) {
 	executor, err := store.db.RequireExecutor(ctx)
 	if err != nil {

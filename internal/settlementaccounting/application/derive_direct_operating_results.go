@@ -179,15 +179,9 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	if len(customer) == 0 || len(supplier) == 0 {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate)
 	}
-	// 领域把同一口径的审核应付与贷项各限至多一项。多笔不能并进同一份结果，也不挑一笔或加总。
-	if basis == domain.ConfirmedBasis && (len(supplier) > 1 || len(credits) > 1) {
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingPendingJudgment)
-	}
-	// 费用归属日和主张账期不是同一种标识，不对着比；归属日没写下也不挡派生。
+	// 已确认口径把这一件上的审核应付与贷项逐笔各计一次、相加：基础运费、承运商事后的调整、分段通过的各段都是真认下的
+	// 钱，落在哪一期账单上与按件毛利无关。同一版预期成本被重复通过由审核口按那一版的金额挡，不在这里挑。
 	// 按包裹的直接成本不占对账单账期，键上固定用产品词，同一包裹同一口径一行。预估与已确认都用它。
-	if basis == domain.ConfirmedBasis && !confirmedClaimPeriodsHold(supplier, credits) {
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingPendingJudgment)
-	}
 	currency, ok := oneCurrency(customer, supplier, credits)
 	if !ok {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingPendingJudgment)
@@ -208,33 +202,6 @@ func sidesOf(basis domain.OperatingBasis, facts ports.ParcelDirectFacts) (custom
 	default:
 		return nil, nil, nil
 	}
-}
-
-// confirmedClaimPeriodsHold 只看已确认口径里应付和贷项自己的主张账期。预期成本没有主张账期
-// （PeriodStated 为假），不参与。PeriodStated 为真而 Period 空，是同一主张上不止一个账期。
-// 应付与贷项都写下了主张账期但彼此不同，也不挑一侧。
-func confirmedClaimPeriodsHold(groups ...[]ports.DirectAmount) bool {
-	var stated string
-	have := false
-	for _, group := range groups {
-		for _, amount := range group {
-			if !amount.PeriodStated {
-				continue
-			}
-			if amount.Period == "" {
-				return false
-			}
-			if !have {
-				stated = amount.Period
-				have = true
-				continue
-			}
-			if amount.Period != stated {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 func oneCurrency(groups ...[]ports.DirectAmount) (string, bool) {

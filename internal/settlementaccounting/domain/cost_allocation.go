@@ -437,20 +437,25 @@ func DeriveOperatingResult(
 	}, nil
 }
 
-// verifyPayableAndCredit 是 CONTEXT「审核应付与贷项按各自借贷方向分别计入一次……不得
-// 把审核应付视为已净含贷项」那句在写侧的可核对形式（ADR-0087 决定三）：同一口径下两者
-// 各至多一项，且贷项在场时应付必须在场。
+// verifyPayableAndCredit 是「审核应付与贷项按各自借贷方向分别计入一次……不得把审核应付视为已净含贷项」那句在写侧的
+// 可核对形式：同一口径下，同一笔应付、同一笔贷项各只出现一次，且贷项在场时应付必须在场。
 //
-// 各至多一项拦的是「分别计入一次」的反面；贷项不得独自在场拦的是净额化——一个只带贷项
-// 而不带应付的口径，读起来就是应付已经把贷项吃进去了，而那正是那句禁的。
+// 笔数不设上限：一个范围上基础运费、承运商事后的调整、分段通过的各段各是一笔真认下的应付，口径要的是它们的和。同一来源
+// 出现两次拦的是「分别计入一次」的反面；贷项不得独自在场拦的是净额化——一个只带贷项而不带应付的口径，读起来就是应付
+// 已经把贷项吃进去了，而那正是那句禁的。
 //
-// 判据落在写侧而不是 SQL CHECK：逐元素校验 jsonb 在本模块无先例，而写口复验有（组成与
-// 毛利是否相符就是在那里守的）。日后若出现绕过写口的写入路径，这一条要重裁。
+// 判据落在写侧而不是 SQL CHECK：逐元素校验 jsonb 在本模块无先例，而写口复验有（组成与毛利是否相符就是在那里守的）。
+// 日后若出现绕过写口的写入路径，这一条要重裁。
 func verifyPayableAndCredit(basis OperatingBasis, components []ResultComponent) error {
 	payableRole, creditRole, paired := payableAndCreditRolesOf(basis)
 	if !paired {
 		return nil
 	}
+	type counted struct {
+		role   ComponentRole
+		source string
+	}
+	seen := map[counted]struct{}{}
 	payables, credits := 0, 0
 	for _, component := range components {
 		switch component.Role {
@@ -458,12 +463,16 @@ func verifyPayableAndCredit(basis OperatingBasis, components []ResultComponent) 
 			payables++
 		case creditRole:
 			credits++
+		default:
+			continue
 		}
+		key := counted{role: component.Role, source: component.Source.String()}
+		if _, twice := seen[key]; twice {
+			return ErrOperatingComponentRoles
+		}
+		seen[key] = struct{}{}
 	}
-	if payables > 1 || credits > 1 {
-		return ErrOperatingComponentRoles
-	}
-	if credits == 1 && payables == 0 {
+	if credits > 0 && payables == 0 {
 		return ErrOperatingComponentRoles
 	}
 	return nil

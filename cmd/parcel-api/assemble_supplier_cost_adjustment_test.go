@@ -54,8 +54,8 @@ func surchargeBill(claim, directive string) string {
 }
 
 // Covers: dox/contexts/settlement-accounting.md「供应商成本」——承运商事后加的一行附加费没有预期成本撑着时审核通过不了；
-// 持调整成本登记授予的人凭原件登一笔，账单行点名它就按已匹配接收，审核形成的应付依着这一版；应付形成之后这笔调整成本
-// 撤不下。能收账单、能审核的人登不了它；同一标识同内容再投读回原样，改了金额答冲突。
+// 持调整成本登记授予的人凭原件登一笔，账单行点名它就按已匹配接收，审核形成的应付依着这一版；第二张账单再点名它，审核答
+// 预期成本已用尽；应付形成之后这笔调整成本撤不下。能收账单、能审核的人登不了它；同一标识同内容再投读回原样，改了金额答冲突。
 func TestACarrierSurchargeBecomesPayableThroughARegisteredCostAdjustment(t *testing.T) {
 	fixture := newCostAdjustmentFixture(t)
 
@@ -106,6 +106,21 @@ func TestACarrierSurchargeBecomesPayableThroughARegisteredCostAdjustment(t *test
 		t.Fatalf("应付依着的预期成本 = %q", expected)
 	}
 
+	// 承运商把同一笔附加费又开在下一张账单上：那一行照样能按已匹配接收，但这笔调整成本已经通过满额，审核不再放行。
+	again := surchargeBill("SYN-BILL-ADJ-2", `{"line":"L1","classification":"MATCHED","expectedVersion":"ADJ/SYN-ADJ-1"}`)
+	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, again); status != http.StatusCreated {
+		t.Fatalf("同一笔调整成本被第二张账单点名，接收 = %d %v", status, answer)
+	}
+	status, answer = fixture.post(t, supplierBillAuditFace, billAuditor,
+		`{"claim":"SYN-BILL-ADJ-2","version":"v1","line":"L1","payable":"SYN-PAYABLE-ADJ-2"}`)
+	if status != http.StatusOK || answer["outcome"] != "EXPECTED_COST_EXCEEDED" || answer["expectedAmount"] != "550" || answer["expectedPassedAmount"] != "550" {
+		t.Fatalf("第二张账单凭同一笔调整成本审核 = %d %v，want EXPECTED_COST_EXCEEDED", status, answer)
+	}
+	if payables := fixture.text(t, `SELECT count(*)::text FROM settlement_accounting.audited_payable
+		 WHERE tenant_id = $1 AND expected_version = 'ADJ/SYN-ADJ-1'`, decisionsTenant); payables != "1" {
+		t.Fatalf("依着这笔调整成本的应付 = %s 笔，want 1", payables)
+	}
+
 	status, answer = fixture.post(t, costAdjustmentWithdrawalFace, adjustmentClerk, `{"adjustment":"SYN-ADJ-1","reason":"SYN-WRONG-AMOUNT"}`)
 	if status != http.StatusOK || answer["outcome"] != "PAYABLE_ALREADY_FORMED" {
 		t.Fatalf("应付形成之后撤下 = %d %v", status, answer)
@@ -113,6 +128,35 @@ func TestACarrierSurchargeBecomesPayableThroughARegisteredCostAdjustment(t *test
 	if withdrawn := fixture.text(t, `SELECT withdrawn_at::text FROM settlement_accounting.supplier_cost_adjustment
 		 WHERE tenant_id = $1 AND version = 'ADJ/SYN-ADJ-1'`, decisionsTenant); withdrawn != "" {
 		t.Fatalf("应付依着的调整成本被撤下了：%s", withdrawn)
+	}
+}
+
+// Covers: 账单行凭一笔调整成本接收之后、审核之前那笔调整成本被撤下：通过不了、不形成应付，那一行仍可拒绝。
+func TestALineMatchedToAnAdjustmentWithdrawnBeforeAuditCannotPass(t *testing.T) {
+	fixture := newCostAdjustmentFixture(t)
+	if status, answer := fixture.post(t, costAdjustmentRegistrationFace, adjustmentClerk,
+		costAdjustmentBody("SYN-ADJ-1", "SYN-PARTY-CARRIER-TRUNK-01", "550")); status != http.StatusCreated {
+		t.Fatalf("登记 = %d %v", status, answer)
+	}
+	bill := surchargeBill("SYN-BILL-ADJ-1", `{"line":"L1","classification":"MATCHED","expectedVersion":"ADJ/SYN-ADJ-1"}`)
+	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, bill); status != http.StatusCreated {
+		t.Fatalf("接收 = %d %v", status, answer)
+	}
+	if status, answer := fixture.post(t, costAdjustmentWithdrawalFace, adjustmentClerk,
+		`{"adjustment":"SYN-ADJ-1","reason":"SYN-WRONG-PARCEL"}`); status != http.StatusCreated || answer["outcome"] != "ADJUSTMENT_WITHDRAWN" {
+		t.Fatalf("接收之后撤下 = %d %v", status, answer)
+	}
+	if status, answer := fixture.post(t, supplierBillAuditFace, billAuditor,
+		`{"claim":"SYN-BILL-ADJ-1","version":"v1","line":"L1","payable":"SYN-PAYABLE-ADJ-1"}`); status != http.StatusOK || answer["outcome"] != "LINE_NOT_AUDITABLE" {
+		t.Fatalf("撤下之后审核通过 = %d %v，want LINE_NOT_AUDITABLE", status, answer)
+	}
+	if payables := fixture.text(t, `SELECT count(*)::text FROM settlement_accounting.audited_payable
+		 WHERE tenant_id = $1 AND expected_version = 'ADJ/SYN-ADJ-1'`, decisionsTenant); payables != "0" {
+		t.Fatalf("依着已撤下调整成本的应付 = %s 笔", payables)
+	}
+	if status, answer := fixture.post(t, supplierBillAuditFace, billAuditor,
+		`{"claim":"SYN-BILL-ADJ-1","version":"v1","line":"L1","decision":"SYN-DECISION-ADJ-1","verdict":"REJECTED","rangeFrom":"0","rangeTo":"550","basis":"SYN-ADJUSTMENT-WITHDRAWN"}`); status != http.StatusCreated || answer["outcome"] != "REJECTION_RECORDED" {
+		t.Fatalf("拒绝那一行 = %d %v", status, answer)
 	}
 }
 
