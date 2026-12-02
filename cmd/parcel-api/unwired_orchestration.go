@@ -19,6 +19,7 @@ import (
 	pricingapp "go.idp.xyz/idp-parcel/internal/parcelpricing/application"
 	pricingdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	pricingports "go.idp.xyz/idp-parcel/internal/parcelpricing/ports"
+	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	shipmentapp "go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 	shipmentdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	shipmentports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
@@ -400,6 +401,23 @@ func (unwiredEffectiveTimeRuleRegistration) Register(
 	return tfapp.RegisterEffectiveTimeRuleResult{}, errOrchestrationNotWired
 }
 
+// unwiredTrackingSourceEndpointRegistration 是轨迹源端点登记口的占位。
+type unwiredTrackingSourceEndpointRegistration struct{}
+
+func (unwiredTrackingSourceEndpointRegistration) Register(
+	context.Context,
+	tfapp.RegisterTrackingSourceEndpointCommand,
+) (tfapp.RegisterTrackingSourceEndpointResult, error) {
+	return tfapp.RegisterTrackingSourceEndpointResult{}, errOrchestrationNotWired
+}
+
+// unwiredTrackingSourceEndpoints 是轨迹源端点查阅口的读占位；读不回交回稳定错误而不是空册，理由同 unwiredExternalTrackingFactReview。
+type unwiredTrackingSourceEndpoints struct{}
+
+func (unwiredTrackingSourceEndpoints) ListCurrent(context.Context, tfdomain.TenantID) ([]tfports.TrackingSourceEndpointRecord, error) {
+	return nil, errOrchestrationNotWired
+}
+
 // unwiredExternalTrackingFactReview 是外部承运轨迹事实当前版读口的占位（票 label-channel/21 读半边）。
 // 读不回交回稳定错误而不是空册：空册是「这家源此刻没有待判断的事实」这一真答案，一次读故障顶成它
 // 会让两态在页面上同形。
@@ -752,6 +770,22 @@ func (unwiredChannelSelectionDecisions) FindChannelSelectionDecision(
 	shipmentdomain.ChannelSelectionDecisionID,
 ) (shipmentdomain.ChannelSelectionDecision, bool, error) {
 	return shipmentdomain.ChannelSelectionDecision{}, false, errOrchestrationNotWired
+}
+
+func (unwiredChannelSelectionDecisions) ListChannelTieRulings(
+	context.Context,
+	shipmentdomain.TenantID,
+	[]shipmentdomain.ChannelSelectionDecisionID,
+) ([]shipmentdomain.ChannelTieRuling, error) {
+	return nil, errOrchestrationNotWired
+}
+
+func (unwiredChannelSelectionDecisions) ListChannelTieFollowUps(
+	context.Context,
+	shipmentdomain.TenantID,
+	[]shipmentdomain.ChannelSelectionDecisionID,
+) ([]shipmentports.ChannelTieFollowUp, error) {
+	return nil, errOrchestrationNotWired
 }
 
 // unwiredDispositionQueue 是授权处置队列读口的占位（票 sa-preacceptance-policy-view/04）。生产装配交入的是
@@ -2466,6 +2500,62 @@ func (unwiredLabelTransactionOperations) AppendFollowUpAction(
 	shipmentapp.AppendLabelFollowUpActionCommand,
 ) (shipmentapp.LabelTransactionResult, error) {
 	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelTransactionOperations) AttachLabelDocument(
+	context.Context,
+	shipmentapp.AttachLabelDocumentCommand,
+) (shipmentapp.LabelTransactionResult, error) {
+	return shipmentapp.LabelTransactionResult{}, errOrchestrationNotWired
+}
+
+// unwiredLabelChannelOperations 是连接器那条路各写口的占位：装配测试用它证每一行都接到了处理器、且未配置 Intake 拒在编排之前。
+type unwiredLabelChannelOperations struct{}
+
+func (unwiredLabelChannelOperations) Dispatch(
+	context.Context,
+	shipmentapp.DispatchLabelToChannelCommand,
+) (shipmentapp.LabelDispatchResult, error) {
+	return shipmentapp.LabelDispatchResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelChannelOperations) Settle(
+	context.Context,
+	shipmentapp.SettleLabelSubmissionCommand,
+) (shipmentapp.LabelSettlementResult, error) {
+	return shipmentapp.LabelSettlementResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelChannelOperations) Void(
+	context.Context,
+	shipmentapp.VoidLabelAtChannelCommand,
+) (shipmentapp.LabelVoidResult, error) {
+	return shipmentapp.LabelVoidResult{}, errOrchestrationNotWired
+}
+
+func (unwiredLabelChannelOperations) RegisterEndpoint(
+	context.Context,
+	shipmenthttp.LabelChannelEndpointRegistrationCommand,
+) (shipmentports.LabelChannelEndpointRecord, error) {
+	return shipmentports.LabelChannelEndpointRecord{}, errOrchestrationNotWired
+}
+
+// unwiredLabelChannelEndpoints 是渠道端点查看口的读占位；读不回交回稳定错误而不是空册，理由同 unwiredLabelTransactions。
+type unwiredLabelChannelEndpoints struct{}
+
+func (unwiredLabelChannelEndpoints) ListCurrent(context.Context, shipmentdomain.TenantID) ([]shipmentports.LabelChannelEndpointRecord, error) {
+	return nil, errOrchestrationNotWired
+}
+
+// unwiredLabelDocuments 是面单文件下载口的读占位；读不回交回稳定错误而不是「不在册」，理由同 unwiredLabelTransactions。
+type unwiredLabelDocuments struct{}
+
+func (unwiredLabelDocuments) FindLabelDocument(
+	context.Context,
+	shipmentdomain.TenantID,
+	shipmentdomain.LabelDocumentDigest,
+) (shipmentports.LabelDocumentBody, bool, error) {
+	return shipmentports.LabelDocumentBody{}, false, errOrchestrationNotWired
 }
 
 type unwiredClaims struct{}

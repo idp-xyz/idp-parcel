@@ -185,6 +185,7 @@ type ChannelSelectionDecision struct {
 	id            ChannelSelectionDecisionID
 	tenant        TenantID
 	subject       ChannelSelectionSubject
+	parcel        DeclaredParcelID
 	assembledAsOf time.Time
 	rule          ChannelSelectionRule
 	decidedAt     time.Time
@@ -196,9 +197,12 @@ type ChannelSelectionDecision struct {
 // 决定时刻，以及比较器刚刚比过的那一批成本取值。逐候选的四格由本文件从这批取值判出，调用方不给
 // ——给了就有第二个口径。
 type ChannelSelectionDecisionSpec struct {
-	ID            ChannelSelectionDecisionID
-	Tenant        TenantID
-	Subject       ChannelSelectionSubject
+	ID      ChannelSelectionDecisionID
+	Tenant  TenantID
+	Subject ChannelSelectionSubject
+	// Parcel 是这一次比的那件包裹：各候选的成本按它的申报评出，一笔交易覆盖多件时比的是第一件。可缺——这一格之前落下
+	// 的决定没有它，形成与读回是同一个形状；没记的并列决定去向判不出（JudgeChannelTieStanding）。
+	Parcel        DeclaredParcelID
 	AssembledAsOf time.Time
 	DecidedAt     time.Time
 	Costs         []ChannelCandidateCost
@@ -245,6 +249,7 @@ func FormChannelSelectionDecision(spec ChannelSelectionDecisionSpec) (ChannelSel
 		id:            spec.ID,
 		tenant:        spec.Tenant,
 		subject:       spec.Subject,
+		parcel:        spec.Parcel,
 		assembledAsOf: spec.AssembledAsOf.UTC(),
 		rule:          ChannelSelectionByCostOnly,
 		decidedAt:     spec.DecidedAt.UTC(),
@@ -261,6 +266,11 @@ func (decision ChannelSelectionDecision) Rule() ChannelSelectionRule       { ret
 func (decision ChannelSelectionDecision) DecidedAt() time.Time             { return decision.decidedAt }
 func (decision ChannelSelectionDecision) Conclusion() ChannelSelectionConclusion {
 	return decision.conclusion
+}
+
+// Parcel 交出这一次比的那件包裹，第二个返回值为 false 即这条决定没记。
+func (decision ChannelSelectionDecision) Parcel() (DeclaredParcelID, bool) {
+	return decision.parcel, decision.parcel.valid()
 }
 
 // Results 按候选进入比较时的次序交出逐候选结果的副本。

@@ -195,6 +195,14 @@ type SupplierExpectedCost struct {
 	correctionReason   CostCorrectionReason
 	// withdrawn 说这一版是失效纠错版本：它依的发生项已失效，这份成本不再成立（ADR-0232 决定七）。
 	withdrawn bool
+	// fromAdjustment 说这份预期成本出自一笔承运商调整成本（SupplierCostAdjustment.AsExpectedCost），不是评价形成的：发生项、
+	// 价卡版本、协议与评价都是空的。
+	fromAdjustment bool
+}
+
+// FromAdjustment 报告这份预期成本是不是出自承运商调整成本。为真时它只有版本、供应商、费用项目与金额可读。
+func (cost SupplierExpectedCost) FromAdjustment() bool {
+	return cost.fromAdjustment
 }
 
 // FormSupplierExpectedCost 形成首个预期成本版本。原币与合同结算币不同时换算步骤

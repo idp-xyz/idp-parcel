@@ -9,7 +9,13 @@ import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { listLabelTransactions, type LabelTransactionRow } from './api';
-import { labelTransactionEntryProblemNote, labelTransactionEntryTargets } from './label-transaction-entry';
+import { labelManualEntryLines, labelTransactionEntryProblemNote, labelTransactionEntryTargets } from './label-transaction-entry';
+import { LabelDocumentUploadForm } from './LabelDocumentUploadForm';
+import { LabelChannelEndpointsView } from './LabelChannelEndpointsView';
+import { LabelManifestResultForm } from './LabelManifestResultForm';
+import { LabelManifestsView } from './LabelManifestsView';
+import { openLabelDocument } from './label-document-open';
+import { labelManifestProblemNote, labelManifestTargets } from './label-manifest-entry';
 import { ParcelNo } from './refs';
 
 // 页面标题取导航登记的那一份;主责上下文(parcel-shipment)只在代码里出现,屏上不说系统的话。
@@ -28,7 +34,7 @@ const info = moduleInfoById['label-transactions'];
  * 本页无关闭/重开动作入口:受控关闭与重开是授权业务角色形成的追加式决定(请求方、实际
  * 决定方、授权依据快照缺一不可),查阅面不取得决定权。「经办」签是面单交易写链的运营入口(dox/decisions.md
  * 「产品形态」):没有渠道连接器的租户在这里手工指名渠道建立、标成已提交、照回执录结果、追加作废 / 退款 / 替换;
- * 查询与重打不在其列,它们不形成新记录。
+ * 渠道账号登了渠道端点的,在这里发往渠道、查渠道结果、在渠道上作废。重打不在其列,它不形成新记录。
  *
  * 「还能再试」一列由每件包裹的继续尝试决定登记册(受控关闭 / 重开决定)与当前有效终局按规则现算
  * (continuedAttemptBasis 说明派生依据),不是存下来的状态;派生依据的码不上屏。
@@ -76,6 +82,34 @@ function continuedAttemptCell(row: LabelTransactionRow) {
   );
 }
 
+/**
+ * 「面单文件」一格:逐条列渠道交回的件。本体在的能打开;只有摘要的如实说——「收到过」与「拿得到」是两件事(ADR-0092),
+ * 不把后者画成前者。
+ */
+function labelDocumentsCell(row: LabelTransactionRow) {
+  const documents = row.labelDocuments ?? [];
+  if (documents.length === 0) return <span className="type-caption text-idpxyz-textMuted">—</span>;
+  return (
+    <div className="flex flex-col gap-0.5">
+      {documents.map((document) => (
+        <span key={document.digest} className="inline-flex items-center gap-2 type-caption">
+          <span className="text-idpxyz-text">
+            {document.role} · {document.format}
+            {document.granularity === 'PER_BATCH' ? ' · 一批' : ''}
+          </span>
+          {document.bodyStored ? (
+            <button type="button" className="text-idpxyz-accent underline-offset-2 hover:underline" onClick={() => void openLabelDocument(document.digest)}>
+              打开
+            </button>
+          ) : (
+            <span className="text-idpxyz-textMuted">只有摘要</span>
+          )}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 const columns: ListColumn<LabelTransactionRow>[] = [
   {
     id: 'parcel-id',
@@ -95,6 +129,12 @@ const columns: ListColumn<LabelTransactionRow>[] = [
             {labelFor(row.priorLinkKind ?? '')}自 <span className="font-mono">{row.priorTransactionId}</span>
           </span>
         )}
+        {/* 人经手的那两步各说一句是谁照哪份原件录的；没有这一行即择优建立、连接器交来的结果。 */}
+        {labelManualEntryLines(row.manualEntries).map((line) => (
+          <span key={line} className="type-caption text-idpxyz-textMuted break-all">
+            {line}
+          </span>
+        ))}
       </div>
     ),
   },
@@ -103,6 +143,7 @@ const columns: ListColumn<LabelTransactionRow>[] = [
   { id: 'counterparty', header: '结算对象', render: (row) => row.settlementCounterparty },
   { id: 'transaction-result', header: '交易结果', render: (row) => <StatusPill code={row.transactionResult} /> },
   { id: 'parcel-result', header: '包裹结果', render: (row) => parcelResultCell(row) },
+  { id: 'label-documents', header: '面单文件', render: (row) => labelDocumentsCell(row) },
   {
     id: 'settlement-status',
     header: '定案',
@@ -115,19 +156,43 @@ const columns: ListColumn<LabelTransactionRow>[] = [
   { id: 'business-time', header: '时间', className: 'w-[170px]', render: (row) => <span className="type-body">{formatInstant(row.establishedAt)}</span> },
 ];
 
-/** 面单交易页。「面单交易」签是查阅面;「经办」签是写链的运营入口,六口一组,选口即换草稿。 */
+/**
+ * 面单交易页。「面单交易」签是查阅面;「经办」签是写链的运营入口,手工与连接器各口一组,选口即换草稿。交接清单与渠道端点
+ * 各有自己的查看签:清单是面单买到之后、交货之前的那一步,渠道端点说的是哪些渠道账号接了连接器。要收文件的两口(上传面单
+ * 文件、录入清单结果)各是一张自己的表单,各占一签。
+ */
 export function LabelTransactionsPage() {
   return (
     <Tabs defaultValue="review" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
       <TabsList className="px-4 shrink-0">
         <TabsTrigger value="review">面单交易</TabsTrigger>
         <TabsTrigger value="entry">经办</TabsTrigger>
+        <TabsTrigger value="document">上传面单文件</TabsTrigger>
+        <TabsTrigger value="manifests">交接清单</TabsTrigger>
+        <TabsTrigger value="manifest-entry">清单经办</TabsTrigger>
+        <TabsTrigger value="manifest-result">录入清单结果</TabsTrigger>
+        <TabsTrigger value="endpoints">渠道端点</TabsTrigger>
       </TabsList>
       <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <LabelTransactionsReview />
       </TabsContent>
       <TabsContent value="entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <MultiRegistrationPanel moduleId="label-transactions" targets={labelTransactionEntryTargets} problemNote={labelTransactionEntryProblemNote} />
+      </TabsContent>
+      <TabsContent value="document" className="flex-1 overflow-auto data-[state=inactive]:hidden">
+        <LabelDocumentUploadForm />
+      </TabsContent>
+      <TabsContent value="manifests" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <LabelManifestsView />
+      </TabsContent>
+      <TabsContent value="manifest-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <MultiRegistrationPanel moduleId="label-transactions" targets={labelManifestTargets} problemNote={labelManifestProblemNote} />
+      </TabsContent>
+      <TabsContent value="manifest-result" className="flex-1 overflow-auto data-[state=inactive]:hidden">
+        <LabelManifestResultForm />
+      </TabsContent>
+      <TabsContent value="endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <LabelChannelEndpointsView />
       </TabsContent>
     </Tabs>
   );
@@ -157,7 +222,7 @@ function LabelTransactionsReview() {
         module: info,
         endpoint: 'GET /label-transactions',
         emptyTitle: '还没有面单交易',
-        emptyDescription: '还没有人建立过面单交易;在「经办」签手工指名渠道建立,或接上渠道连接器之后由它写入。',
+        emptyDescription: '还没有人建立过面单交易;在「经办」签建立,再手工标成已提交并录结果,或登记渠道端点之后发往渠道。',
         narrowed: catalogueConditionsNarrow(conditions),
       })}
     />

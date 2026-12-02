@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -48,6 +49,45 @@ func (loop *Loop) Run(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// besideDispatch 由带着旁拍的 Beat 实现：旁拍与派发那一拍互不等待，各在自己的循环里按同一个间隔跑。名字进日志。
+// 要等外部答复的活放在旁拍里——放进派发那一拍，对端不答的时候事件派发跟着停。
+type besideDispatch interface {
+	SideBeats() map[string]Beat
+}
+
+// runBeats 跑派发那一拍的循环；beat 带着旁拍的，每只旁拍另起一只循环。ctx 取消后等各循环都停下才返回。
+func runBeats(ctx context.Context, beat Beat, interval time.Duration, logger *slog.Logger) error {
+	dispatching, err := NewLoop(beat, interval, logger)
+	if err != nil {
+		return err
+	}
+	var sides []*Loop
+	if beside, has := beat.(besideDispatch); has {
+		for name, side := range beside.SideBeats() {
+			sideLogger := logger
+			if logger != nil {
+				sideLogger = logger.With("beat", name)
+			}
+			loop, err := NewLoop(side, interval, sideLogger)
+			if err != nil {
+				return err
+			}
+			sides = append(sides, loop)
+		}
+	}
+	var running sync.WaitGroup
+	for _, side := range sides {
+		running.Add(1)
+		go func() {
+			defer running.Done()
+			_ = side.Run(ctx)
+		}()
+	}
+	err = dispatching.Run(ctx)
+	running.Wait()
+	return err
 }
 
 func (loop *Loop) report(err error) {

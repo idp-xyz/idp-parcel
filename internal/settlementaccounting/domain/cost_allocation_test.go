@@ -293,23 +293,28 @@ func TestOperatingResultIsDerivedNotEdited(t *testing.T) {
 			t.Fatalf("error = %v；贷项独自在场被收下了——审核应付被视为已净含贷项", err)
 		}
 
-		// 各至多一项：两笔应付就不是「分别计入一次」。
+		// 笔数不设上限：两笔不同的应付各计一次；同一笔应付出现两次才不是「分别计入一次」。
+		payable := func(source string, amount int64) domain.ResultComponent {
+			return domain.ResultComponent{
+				Source:      settlementValue(t, domain.NewComponentSourceReference, source),
+				Role:        domain.AuditedPayableRole,
+				Effect:      domain.DecreasesResult,
+				AmountMinor: amount,
+			}
+		}
 		if err := derive(domain.ConfirmedBasis, []domain.ResultComponent{
 			component(domain.CustomerOperatingReceivableRole, domain.IncreasesResult, 15000),
-			domain.ResultComponent{
-				Source:      settlementValue(t, domain.NewComponentSourceReference, "payable-a"),
-				Role:        domain.AuditedPayableRole,
-				Effect:      domain.DecreasesResult,
-				AmountMinor: 4000,
-			},
-			domain.ResultComponent{
-				Source:      settlementValue(t, domain.NewComponentSourceReference, "payable-b"),
-				Role:        domain.AuditedPayableRole,
-				Effect:      domain.DecreasesResult,
-				AmountMinor: 6000,
-			},
+			payable("payable-a", 4000),
+			payable("payable-b", 6000),
+		}); err != nil {
+			t.Fatalf("同口径两笔不同的审核应付被拒：%v", err)
+		}
+		if err := derive(domain.ConfirmedBasis, []domain.ResultComponent{
+			component(domain.CustomerOperatingReceivableRole, domain.IncreasesResult, 15000),
+			payable("payable-a", 4000),
+			payable("payable-a", 4000),
 		}); !errors.Is(err, domain.ErrOperatingComponentRoles) {
-			t.Fatalf("error = %v；同口径两笔审核应付被收下了", err)
+			t.Fatalf("error = %v；同一笔审核应付计了两次却被收下了", err)
 		}
 
 		// 已结算口径同一条判据，用的是它自己那三个角色。

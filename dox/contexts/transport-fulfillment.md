@@ -149,6 +149,8 @@
 **轨迹事实、单证、监管处置**
 
 - 认领不解释原始状态词。有效时间只来自逐条显式判断或该轨迹源已登记的规则；两者都没有时保持待判断，不提供给 `visibility-exception`。
+- 轨迹源登了端点之后，拉取节拍替它去问，素材进的是手工录入口后面的同一只认领编排。只问这几样都成立的当前版凭证：分配方是端点指名的那一方、指向载运对象、此刻适用、适用起点在拉取期之内。同一份凭证不论上一次落在哪一格（含`答案未确定`）都等满拉取间隔再问；一拍至多问端点登记的份数，最久没问的先问；源这一次没给出答复（请求没被接下、说不清）时这一拍对它收手，剩下的下一拍再问。拉取在自己的循环里跑，不挂在事件派发那一拍上。地址、凭据变量名、超时、分配方、拉取间隔、拉取期与一拍份数都是租户取值，没有默认，没登端点的租户不拉；超时另有产品上界一分钟（各租户的源依次问，一个源等着时别家的都在后面等）。本上下文不解释状态词，停止拉取只凭拉取期过了或凭证不再适用，不凭「已妥投」。凭据只登运行环境里的变量名，形如 `IDP_PARCEL_TRACKING_<租户段>__<名字>`、必须是本租户的（[decisions.md「面单渠道」](../decisions.md#面单渠道)），值不进库；变量没有值时这一拍对那个源什么也不发。
+- 面单渠道包裹的外部承运凭证随面单走，不用人登：面单交易每次定案或追加后续动作，就按 `parcel-shipment` 此刻的渠道包裹件号把那件包裹的凭证对齐一遍——号还适用，登成指向那件包裹的凭证（分配方是签发它的渠道服务方，适用起点是面单结果的观察时刻）；号被作废或被另一个号替代，凭证落同一格终态。登记与落终态走人工登记口后面的同一只编排。号已由人登在同一件包裹上的不另登一版，照样随号落终态；已登在另一个对象上的不顶替，那一封信如实失败，要人来看。凭证落过终态之后同一个号再被签发，不重开。
 - 总单一份只有一个首版；撤销、替代、关联重述都是新版本。已撤销或已替代的总单不再接受新版本。
 - 只有要求实际移动的协作事项才形成承接决定；原地处置不承接。缺当前有效移动授权时答待补充，不落承接记录。
 
@@ -176,13 +178,11 @@
 | 容量与装载 | `/transport-fulfillment-capacity-reservations` `-capacity-releases` `-load-assignment-registrations` |
 | 揽派任务与派送发起 | `/transport-fulfillment-dispatch-task-registrations` `-delivery-dispatch-triggers` `-delivery-dispatch-reasks` `-pickup-attempt-result-confirmations` `-delivery-attempt-result-confirmations` |
 | 判断、监管处置、旅程 | `/transport-fulfillment-carrier-first-effective-pickup-judgments` `-effective-time-judgments` `-regulatory-disposition-acceptances` `-alternate-journey-starts` |
-| 登记册写口 | `/transport-fulfillment-transport-schedule-template-registrations` `-transport-schedule-registrations` `-capacity-pool-registrations` `-carrier-master-document-registrations` `-carrier-master-document-revisions` `-external-carrier-credential-registrations` `-external-carrier-credential-applicability-changes` `-effective-time-rule-registrations` `-delivery-dispatch-reask-cadence-registrations` |
-| 查阅 | `/transport-fulfillment-records`（`registry=` 取下列册名） `-handover-scope-summary` `-external-tracking-facts` `-carrier-first-effective-pickups` |
+| 登记册写口 | `/transport-fulfillment-transport-schedule-template-registrations` `-transport-schedule-registrations` `-capacity-pool-registrations` `-carrier-master-document-registrations` `-carrier-master-document-revisions` `-external-carrier-credential-registrations` `-external-carrier-credential-applicability-changes` `-effective-time-rule-registrations` `-delivery-dispatch-reask-cadence-registrations` `-tracking-source-endpoint-registrations` |
+| 查阅 | `/transport-fulfillment-records`（`registry=` 取下列册名） `-handover-scope-summary` `-external-tracking-facts` `-carrier-first-effective-pickups` `-tracking-source-endpoints` |
 查阅的册名：`transport-schedule` `transport-schedule-template` `capacity-pool` `transport-handover` `effective-delivery` `carrier-master-document` `transport-preparation` `delivery-dispatch-pending` `delivery-dispatch-reask-cadence` `actual-fulfillment-unformed` `booking-request` `booking-answer-bounce` `pending-attempt-result`。
 
-离线口：`cmd/parcel-transport-register`（周期安排、班次、容量池三本册子的受控登记，运营在数据库网络内手跑，不监听端口；命令 `schedule-template` `schedule` `capacity-pool`）。
-
-后台节拍在 `cmd/parcel-dispatch`（各上下文共用的分发进程）。本上下文挂在上面的有：随交接发起派送任务、参与结束时形成实际履约发生项及其补形成、出发门禁补问（随控制事实、随成员识别）、初始路由形成后的运输准备、实际测量变化后按实测的补判。
+离线口：`cmd/parcel-transport-register`（周期安排、班次、容量池三本册子的受控登记，运营在数据库网络内手跑，不监听端口；命令 `schedule-template` `schedule` `capacity-pool`）。后台节拍在 `cmd/parcel-dispatch`（各上下文共用的分发进程）。本上下文挂在上面的有：随交接发起派送任务、参与结束时形成实际履约发生项及其补形成、出发门禁补问（随控制事实、随成员识别）、初始路由形成后的运输准备、实际测量变化后按实测的补判、外部承运轨迹的拉取、随面单交易对齐外部承运凭证。
 
 ## 旧文档写了、代码里还没有的
 
@@ -197,4 +197,4 @@
 
 ## 证据限制
 
-轨迹的认领编排（`AdoptTrackingMaterialHandler`）现在有一个生产入口：手工录入口 `/transport-fulfillment-external-tracking-manual-entries`，操作员照承运商给的材料一次录一条或一批（至多 200 条），逐条认领、各自一笔事务；必带所凭原件，录入人与原件另记一本留痕，源事件标识落在 `TRKMANUAL/<凭证>/` 名字空间里（事件号只需在一个凭证内唯一）、没给事件号的按内容派生（重复导入认得出）；更正只指得到同一空间里人工录入的轨迹，指不到的如实答 `CORRECTION_TARGET_UNKNOWN`、不另起一条事实。认领规则不变：凭证要先登记到载运对象上，原始状态词不解释，有效时间按规则或逐条确认。轨迹源适配器那一路仍没有入口：`adapters/trackingsource` 下只有合成替身，真源的拉取节拍还没立。 承运方的订舱答复同样有手工录入口 `/transport-fulfillment-booking-answer-manual-entries`：进承运答复口后面的同一只编排（一次订舱至多一份定局），答复方取订舱所属委托的服务提供方、录入的人不指名，答复标识加 `BKGMANUAL/` 前缀，必带所凭原件，录入人与原件另记留痕。
+轨迹的认领编排（`AdoptTrackingMaterialHandler`）有两个生产入口：`cmd/parcel-dispatch` 的拉取节拍，与手工录入口 `/transport-fulfillment-external-tracking-manual-entries`。手工录入口上操作员照承运商给的材料一次录一条或一批（至多 200 条），逐条认领、各自一笔事务；必带所凭原件，录入人与原件另记一本留痕，源事件标识落在 `TRKMANUAL/<凭证>/` 名字空间里（事件号只需在一个凭证内唯一）、没给事件号的按内容派生（重复导入认得出）；更正只指得到同一空间里人工录入的轨迹，指不到的如实答 `CORRECTION_TARGET_UNKNOWN`、不另起一条事实。认领规则不变：凭证要先登记到载运对象上，原始状态词不解释，有效时间按规则或逐条确认。轨迹源适配器那一路随产品发布的有一家：`adapters/trackingsource/usps` 对着 USPS APIs v3 的公开形状接（令牌口、按跟踪号取轨迹），只对合成对端验过，没有在 USPS 的测试环境上真调过。USPS 不给事件号，源事件标识由跟踪号、时间戳、事件码与邮编拼成；发生时间只取 GMT 时间戳，没有它的事件按源没给发生时间留痕、不成事实（事件时间是当地时间，不拿来顶替）；它不声明更正。没认领的素材带源事件标识时，同一条再来不多留一行。面单渠道包裹的凭证随面单自动登；同一件包裹先后两拍排在一条队上，`parcel-shipment` 的面单服务终局判断对前一拍停在未决时，后一拍的凭证对齐要等它重投完，反过来凭证这一路失败时（号已登在另一个对象上）也占着这条队到重投耗尽；一件包裹几个号里有一个登不成，这一拍对它别的号做的也一并不落。 承运方的订舱答复同样有手工录入口 `/transport-fulfillment-booking-answer-manual-entries`：进承运答复口后面的同一只编排（一次订舱至多一份定局），答复方取订舱所属委托的服务提供方、录入的人不指名，答复标识加 `BKGMANUAL/` 前缀，必带所凭原件，录入人与原件另记留痕。

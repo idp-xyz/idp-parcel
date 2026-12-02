@@ -770,11 +770,18 @@ func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispat
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: case numbering redrive: %w", err)
 	}
-	return caseNumberingRedriveBeat{
-		inner:      cycleCutBeat{dispatch: dispatcher, cycles: cycles, transactor: db.Transactor()},
-		derive:     projectionDerive,
-		redrive:    caseNumberingRedrive,
-		transactor: db.Transactor(),
+	trackingPull, err := pullTrackingOnBeat(db, outboxStore, clock, productTrackingSources())
+	if err != nil {
+		return nil, err
+	}
+	return dispatchBesideTrackingPull{
+		Beat: caseNumberingRedriveBeat{
+			inner:      cycleCutBeat{dispatch: dispatcher, cycles: cycles, transactor: db.Transactor()},
+			derive:     projectionDerive,
+			redrive:    caseNumberingRedrive,
+			transactor: db.Transactor(),
+		},
+		trackingPull: trackingPullBeat{pull: trackingPull},
 	}, nil
 }
 

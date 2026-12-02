@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 起一套演示环境（票 demo-2026-10-30/03）：演示发行方、灌种子到指名库、parcel-api(:19080)、parcel-dispatch，并把演示账户余额补到能连发多件。
+# 起一套演示环境（票 demo-2026-10-30/03）：演示发行方、灌种子到指名库、parcel-api(:19080)、parcel-dispatch、合成 USPS 对端(:19181)，
+# 并把演示账户余额补到能连发多件。
 # **仅限本机隔离环境**，拒绝指向 postgres 库。证据只记 S。
 #
 # 用法（在仓库任意处）：
@@ -7,7 +8,9 @@
 #   库名     55432 上的库；不存在就建。已存在而不带 --reset：沿用库里已灌的种子，不重灌。
 #   --reset  先 DROP 全部 parcel schema 再重迁重灌（seed.sh --reset），演示前复灌用。
 # 环境变量可改：IDP_PARCEL_DEMO_PG_CONTAINER（缺省 idp-parcel-postgres-gate）、IDP_PARCEL_DEMO_PG_HOSTPORT（缺省 127.0.0.1:55432）、
-# IDP_PARCEL_DEMO_API_ADDR（缺省 :19080）。
+# IDP_PARCEL_DEMO_API_ADDR（缺省 :19080）、IDP_PARCEL_DEMO_PRIVATE_ISSUER_PORT（缺省 5559；共享集成发行方不可用时另起的那只
+# 私有发行方听的本机端口。两套演示环境同时在跑时各取各的，不然后起的那套抢不到端口）、IDP_PARCEL_DEMO_USPS_PEER_ADDR（缺省
+# 127.0.0.1:19181，合成 USPS 对端听的回环地址）。
 #
 # 运行态落 .run/：bin/ 二进制、*.log 与 *.pid 进程日志与 PID、env.sh 坐标、state.env 各分段的状态（每次 up 清空）。
 set -euo pipefail
@@ -25,6 +28,10 @@ fi
 pg_container="${IDP_PARCEL_DEMO_PG_CONTAINER:-idp-parcel-postgres-gate}"
 pg_hostport="${IDP_PARCEL_DEMO_PG_HOSTPORT:-127.0.0.1:55432}"
 api_addr="${IDP_PARCEL_DEMO_API_ADDR:-:19080}"
+private_issuer_port="${IDP_PARCEL_DEMO_PRIVATE_ISSUER_PORT:-5559}"
+usps_peer_addr="${IDP_PARCEL_DEMO_USPS_PEER_ADDR:-127.0.0.1:19181}"
+# 合成 USPS 对端收的那一对凭据。两个值都是合成的，只有那只对端认；两只进程各凭端点上登的变量名从环境里取它。
+usps_peer_credential='SYN-USPS-CLIENT:SYN-USPS-SECRET'
 api_port="${api_addr##*:}"
 dsn="postgres://parcel:parcel@${pg_hostport}/${db}?sslmode=disable"
 
@@ -34,6 +41,10 @@ if [[ -f "$RUN_DIR/env.sh" ]]; then
 fi
 if ss -ltn 2>/dev/null | grep -q ":${api_port} "; then
   printf '端口 %s 已被占用（上一次没收干净？）。先 down.sh，或换 IDP_PARCEL_DEMO_API_ADDR\n' "$api_port" >&2
+  exit 1
+fi
+if ss -ltn 2>/dev/null | grep -q "${usps_peer_addr} "; then
+  printf '合成 USPS 对端要听的 %s 已被占用。先 down.sh，或换 IDP_PARCEL_DEMO_USPS_PEER_ADDR\n' "$usps_peer_addr" >&2
   exit 1
 fi
 mkdir -p "$RUN_DIR/bin"
@@ -82,15 +93,15 @@ else
   # 共享那只起得早于配置里后加的客户端会答 invalid_client；不 --force-recreate 它（会让别人手里的令牌作废），另起私有的。
   private_container="idp-parcel-demo-integration-issuer-${db}"
   docker rm -f "$private_container" >/dev/null 2>&1 || true
-  docker run -d --name "$private_container" -p 127.0.0.1:5559:5556 \
+  docker run -d --name "$private_container" -p "127.0.0.1:${private_issuer_port}:5556" \
     -v "$SEEDS_DIR/operator-channel/integration-dex.yaml:/etc/dex/dex.yaml:ro" \
     ghcr.io/dexidp/dex:v2.46.0 dex serve /etc/dex/dex.yaml >/dev/null
-  export IDP_PARCEL_DEMO_INTEGRATION_ISSUER="http://127.0.0.1:5559/dex"
-  export IDP_PARCEL_DEMO_CUSTOMER_ISSUER="http://127.0.0.1:5559/dex"
-  integration_jwks="http://127.0.0.1:5559/dex/keys"
+  export IDP_PARCEL_DEMO_INTEGRATION_ISSUER="http://127.0.0.1:${private_issuer_port}/dex"
+  export IDP_PARCEL_DEMO_CUSTOMER_ISSUER="http://127.0.0.1:${private_issuer_port}/dex"
+  integration_jwks="http://127.0.0.1:${private_issuer_port}/dex/keys"
   for _ in $(seq 30); do curl -sf "$integration_jwks" >/dev/null 2>&1 && break; sleep 1; done
   probe_ok || { printf '私有集成发行方也取不到令牌，停\n' >&2; docker rm -f "$private_container" >/dev/null; exit 1; }
-  echo "共享发行方答 invalid_client，改用私有的 ${private_container}（5559，iss 串不变）"
+  echo "共享发行方答 invalid_client，改用私有的 ${private_container}（${private_issuer_port}，iss 串不变）"
 fi
 
 # 到这里起才写 env.sh：之后 down.sh 才认得这套环境。
@@ -102,6 +113,7 @@ fi
   printf 'export API_BASE=%q\n' "http://127.0.0.1:${api_port}"
   printf 'export IDP_PARCEL_API_BASE=%q\n' "http://127.0.0.1:${api_port}"
   printf 'export BIN_DIR=%q\n' "$BIN_DIR"
+  printf 'export IDP_PARCEL_DEMO_USPS_PEER=%q\n' "http://${usps_peer_addr}"
   printf 'export IDP_PARCEL_DEMO_PRIVATE_ISSUER_CONTAINER=%q\n' "$private_container"
   if [[ -n "$private_container" ]]; then
     printf 'export IDP_PARCEL_DEMO_INTEGRATION_ISSUER=%q\n' "$IDP_PARCEL_DEMO_INTEGRATION_ISSUER"
@@ -121,10 +133,15 @@ fi
 
 section "编译"
 (cd "$REPO_DIR" && go build -o "$BIN_DIR/" ./cmd/parcel-api ./cmd/parcel-dispatch ./cmd/parcel-settlement-register \
-  && go build -o "$BIN_DIR/declaration-broker" ./scripts/demo-seeds/declaration-broker)
+  && go build -o "$BIN_DIR/declaration-broker" ./scripts/demo-seeds/declaration-broker \
+  && go build -o "$BIN_DIR/usps-peer" ./scripts/demo-seeds/usps-peer)
 echo "二进制在 .run/bin/"
 
 section "起进程"
+# 合成 USPS 对端先起：面单连接器与轨迹源连接器登了指向它的端点之后，发往渠道、出清单、拉轨迹都打到它上面。没登端点时
+# 它只是闲着。
+nohup "$BIN_DIR/usps-peer" -addr "$usps_peer_addr" >"$RUN_DIR/usps-peer.log" 2>&1 &
+echo $! > "$RUN_DIR/usps-peer.pid"
 (
   export IDP_PARCEL_POSTGRES_DSN="$dsn"
   export IDP_PARCEL_HTTP_ADDR="$api_addr"
@@ -146,6 +163,8 @@ section "起进程"
   # 隔离读写两个开关同值（ADR-0078、ADR-0091）
   export IDP_PARCEL_ISOLATED_READ_TENANT='SYN-TENANT-01'
   export IDP_PARCEL_ISOLATED_WRITE_TENANT='SYN-TENANT-01'
+  # 面单渠道端点上登的凭据变量（demo-run/74-label-channel-connector.sh 登的那一条指名它）：库里只有名字，值在这里。
+  export IDP_PARCEL_LABEL_SYN_TENANT_01__USPS="$usps_peer_credential"
   nohup "$BIN_DIR/parcel-api" >"$RUN_DIR/parcel-api.log" 2>&1 &
   echo $! > "$RUN_DIR/parcel-api.pid"
 )
@@ -158,6 +177,8 @@ section "起进程"
   export IDP_PARCEL_DISPATCH_LEASE='1m'
   export IDP_PARCEL_DISPATCH_MAX_ATTEMPTS='3'
   export IDP_PARCEL_DISPATCH_RETRY_AFTER='10s'
+  # 轨迹源端点上登的凭据变量：拉取节拍在这只进程里跑，值也得在它的环境里。
+  export IDP_PARCEL_TRACKING_SYN_TENANT_01__USPS="$usps_peer_credential"
   nohup "$BIN_DIR/parcel-dispatch" >"$RUN_DIR/parcel-dispatch.log" 2>&1 &
   echo $! > "$RUN_DIR/parcel-dispatch.pid"
 )
@@ -171,8 +192,9 @@ done
 if [[ -z "${ready:-}" ]]; then
   printf 'parcel-api 60 秒内没答 200，日志尾部：\n' >&2; tail -20 "$RUN_DIR/parcel-api.log" >&2; exit 1
 fi
+kill -0 "$(cat "$RUN_DIR/usps-peer.pid")" 2>/dev/null || { printf '合成 USPS 对端已退出，日志：\n' >&2; tail -20 "$RUN_DIR/usps-peer.log" >&2; exit 1; }
 kill -0 "$(cat "$RUN_DIR/parcel-dispatch.pid")" 2>/dev/null || { printf 'parcel-dispatch 已退出，日志：\n' >&2; tail -20 "$RUN_DIR/parcel-dispatch.log" >&2; exit 1; }
-echo "parcel-api ${API_BASE}（PID $(cat "$RUN_DIR/parcel-api.pid")）、parcel-dispatch（PID $(cat "$RUN_DIR/parcel-dispatch.pid")）已起"
+echo "parcel-api ${API_BASE}（PID $(cat "$RUN_DIR/parcel-api.pid")）、parcel-dispatch（PID $(cat "$RUN_DIR/parcel-dispatch.pid")）、合成 USPS 对端 ${IDP_PARCEL_DEMO_USPS_PEER}（PID $(cat "$RUN_DIR/usps-peer.pid")）已起"
 grep -E 'Operator channel|Governance self|newer canonicalization|Isolated read|Isolated write|Integration client|Customer' "$RUN_DIR/parcel-api.log" | cut -c1-200 | sed 's/^/  日志 /' || true
 
 "$DEMO_DIR/topup-funds.sh" 100000 01

@@ -303,6 +303,8 @@ type auditResponse struct {
 	Currency              string `json:"currency,omitempty"`
 	MatchedAmount         string `json:"matchedAmount,omitempty"`
 	PassedAmount          string `json:"passedAmount,omitempty"`
+	ExpectedAmount        string `json:"expectedAmount,omitempty"`
+	ExpectedPassedAmount  string `json:"expectedPassedAmount,omitempty"`
 	UndecidedReason       string `json:"undecidedReason,omitempty"`
 	ContinuationReference string `json:"continuationReference,omitempty"`
 }
@@ -345,6 +347,10 @@ func writeAuditAnswer(response http.ResponseWriter, result application.AuditResu
 	if result.Outcome() == application.LineNotAuditable {
 		matched, passed := result.MatchedAmounts()
 		body.MatchedAmount, body.PassedAmount = minorAmount(matched), minorAmount(passed)
+	}
+	if result.Outcome() == application.AuditExpectedCostExceeded {
+		expected, passed := result.ExpectedCostAmounts()
+		body.ExpectedAmount, body.ExpectedPassedAmount = minorAmount(expected), minorAmount(passed)
 	}
 	status := http.StatusOK
 	switch result.Outcome() {

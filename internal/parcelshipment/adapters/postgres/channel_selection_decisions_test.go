@@ -91,15 +91,32 @@ func decisionFixture(
 	costs ...domain.ChannelCandidateCost,
 ) domain.ChannelSelectionDecision {
 	t.Helper()
+	return decisionFixtureFor(t, id, tenant, subject, "", decidedAt, costs...)
+}
 
-	decision, err := domain.FormChannelSelectionDecision(domain.ChannelSelectionDecisionSpec{
+// decisionFixtureFor 同 decisionFixture，另记下是给哪件包裹比的；parcel 给空串即不记。
+func decisionFixtureFor(
+	t *testing.T,
+	id, tenant string,
+	subject domain.ChannelSelectionSubject,
+	parcel string,
+	decidedAt time.Time,
+	costs ...domain.ChannelCandidateCost,
+) domain.ChannelSelectionDecision {
+	t.Helper()
+
+	spec := domain.ChannelSelectionDecisionSpec{
 		ID:            mustBuild(t, domain.NewChannelSelectionDecisionID, id),
 		Tenant:        mustBuild(t, domain.NewTenantID, tenant),
 		Subject:       subject,
 		AssembledAsOf: decidedAt.Add(-time.Minute),
 		DecidedAt:     decidedAt,
 		Costs:         costs,
-	})
+	}
+	if parcel != "" {
+		spec.Parcel = mustBuild(t, domain.NewDeclaredParcelID, parcel)
+	}
+	decision, err := domain.FormChannelSelectionDecision(spec)
 	if err != nil {
 		t.Fatalf("形成决定 %s：%v", id, err)
 	}

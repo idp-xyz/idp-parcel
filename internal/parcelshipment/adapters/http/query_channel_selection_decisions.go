@@ -16,9 +16,10 @@ import (
 // 渠道择优决定查阅端点（票 label-channel/23；票 14 裁决「谁读它：运营查阅面，沿 ADR-0077 读面通例另立读口
 // 与票；本票只落登记」——本文件就是那个读面）。
 //
-// 本端点只有读。并列冲突的人工裁决**不在这里**：裁决人与裁决规则属 `PAR-NET-16` 待提供的实例半边，机制侧
-// 「人工裁决」是什么形状（一条规则引用换成人工那一格的新决定记录，还是别的）要先过 /domain-modeling，
-// 不在读面票里顺手定。读面只把冲突列出来，不给动作。
+// 本端点只有读。并列的人工裁决在 `/label-transactions/tie-rulings`：它重比一遍，裁决挂在重比出的那条并列决定上。
+// 读面把决定上已有的裁决一并带出（裁给了谁、谁裁的、凭什么、何时），并给每条并列决定标出去向：还等不等人裁，由
+// 它之后同一件包裹有没有更新的决定、有没有建成面单交易判出（domain.JudgeChannelTieStanding）。先前停在并列、之后
+// 另起一次裁掉的那条旧决定因此不再留在等人裁的清单上。
 //
 // 读面透出的是**引用与四格**：候选引用、评价引用、选中/落选/出局/并列、出局因由。没有金额、没有评价内容——
 // 金额要看去 parcel-pricing 的评价（票 23 红线，与决定记录本身「只引用不拷贝」同一条）。
@@ -54,6 +55,16 @@ type ChannelSelectionDecisionsReader interface {
 		tenant domain.TenantID,
 		id domain.ChannelSelectionDecisionID,
 	) (domain.ChannelSelectionDecision, bool, error)
+	ListChannelTieRulings(
+		ctx context.Context,
+		tenant domain.TenantID,
+		decisions []domain.ChannelSelectionDecisionID,
+	) ([]domain.ChannelTieRuling, error)
+	ListChannelTieFollowUps(
+		ctx context.Context,
+		tenant domain.TenantID,
+		decisions []domain.ChannelSelectionDecisionID,
+	) ([]ports.ChannelTieFollowUp, error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本适配器不新造查询语义。
@@ -79,16 +90,20 @@ const (
 // 属谁，从这格答复里读不出来（ADR-0029 的探针纪律）。
 const codeChannelSelectionDecisionNotVisible = "CHANNEL_SELECTION_DECISION_NOT_VISIBLE"
 
-// 视图词是传输形状，封闭集今天只有一格：并列冲突。它仍然必备——「没传就当全部」是隐含默认，而「全部决定」
-// 是另一种读法（择优历史按对象看，在写口伴生的 ListBySubject 上），不在本端点顺手长出来。
-const viewTiedChannelSelections = "tied"
+// 视图词是传输形状，封闭两格：awaiting 只列还等人裁的并列（待办面），tied 列全部并列（连已经处理过的）。它必备——
+// 「没传就当全部」是隐含默认，而「全部决定」是另一种读法（择优历史按对象看，在写口伴生的 ListBySubject 上），不在
+// 本端点顺手长出来。
+const (
+	viewTiedChannelSelections     = "tied"
+	viewAwaitingChannelSelections = "awaiting"
+)
 
 // NewQueryChannelSelectionDecisionsEndpoint 交回渠道择优决定查阅的 HTTP 入口（GET /channel-selection-decisions）。
 //
 // 列表与单份共用一个端点，按 `decisionId` 查询参数分派（与 /shipment-request-views 同一形状）：参数是否在场属
 // 传输形状，先于 Intake；读它不构成读业务内容——未配置 Intake 对两条分支同答 403，分支选择不泄露任何东西。
 //
-// 列表分支：`view=tied` 必备；`scope` 与 `mapping` 要么都给（按对象收窄）、要么都不给，只给一半是说不清对象的
+// 列表分支：`view` 必备，取 `awaiting` 或 `tied`；`scope` 与 `mapping` 要么都给（按对象收窄）、要么都不给，只给一半是说不清对象的
 // 请求。不做任何按时间的隐式截断（票 label-channel/23「先答再开工」里「保留期与读面」）：窄口由查询参数显式给，今天只有对象一维。
 func NewQueryChannelSelectionDecisionsEndpoint(
 	intake ChannelSelectionDecisionQueryIntake,
@@ -146,10 +161,20 @@ func serveTiedChannelSelectionDecisions(
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
+	after, err := channelTieAftermathOf(request.Context(), reader, query.Tenant, page.Rows)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
 	// 空列表交回空数组而不是 null：调用方判「没有冲突」不该先判「有没有字段」。
 	bodies := make([]channelSelectionDecisionBody, 0, len(page.Rows))
 	for _, decision := range page.Rows {
-		bodies = append(bodies, channelSelectionDecisionBodyOf(decision))
+		body, err := channelSelectionDecisionBodyOf(decision, after)
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		bodies = append(bodies, body)
 	}
 	writeJSON(response, http.StatusOK, channelSelectionDecisionsListResponse{
 		Outcome:   outcomeTiedChannelSelectionDecisionsListed,
@@ -160,12 +185,18 @@ func serveTiedChannelSelectionDecisions(
 
 // tiedChannelSelectionFilterOf 从查询参数读列表分支的传输形状：视图词与可选的对象收窄。
 func tiedChannelSelectionFilterOf(values url.Values) (ports.TiedChannelSelectionFilter, error) {
-	if values.Get("view") != viewTiedChannelSelections {
-		return ports.TiedChannelSelectionFilter{}, fmt.Errorf("%w: view must be %q", ErrMalformedRequest, viewTiedChannelSelections)
+	narrow := func(filter ports.TiedChannelSelectionFilter) ports.TiedChannelSelectionFilter { return filter }
+	switch values.Get("view") {
+	case viewTiedChannelSelections:
+	case viewAwaitingChannelSelections:
+		narrow = ports.TiedChannelSelectionFilter.AwaitingOnly
+	default:
+		return ports.TiedChannelSelectionFilter{}, fmt.Errorf("%w: view must be %q or %q", ErrMalformedRequest,
+			viewAwaitingChannelSelections, viewTiedChannelSelections)
 	}
 	hasScope, hasMapping := values.Has("scope"), values.Has("mapping")
 	if !hasScope && !hasMapping {
-		return ports.EveryTiedChannelSelection(), nil
+		return narrow(ports.EveryTiedChannelSelection()), nil
 	}
 	if hasScope != hasMapping {
 		return ports.TiedChannelSelectionFilter{}, fmt.Errorf("%w: scope and mapping must be given together", ErrMalformedRequest)
@@ -182,7 +213,7 @@ func tiedChannelSelectionFilterOf(values url.Values) (ports.TiedChannelSelection
 	if err != nil {
 		return ports.TiedChannelSelectionFilter{}, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
 	}
-	return ports.TiedChannelSelectionsOf(subject), nil
+	return narrow(ports.TiedChannelSelectionsOf(subject)), nil
 }
 
 func serveChannelSelectionDecision(
@@ -214,7 +245,16 @@ func serveChannelSelectionDecision(
 		writeProblem(response, http.StatusNotFound, codeChannelSelectionDecisionNotVisible)
 		return
 	}
-	body := channelSelectionDecisionBodyOf(decision)
+	after, err := channelTieAftermathOf(request.Context(), reader, query.Tenant, []domain.ChannelSelectionDecision{decision})
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	body, err := channelSelectionDecisionBodyOf(decision, after)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
 	writeJSON(response, http.StatusOK, channelSelectionDecisionResponse{
 		Outcome:  outcomeChannelSelectionDecision,
 		Decision: &body,
@@ -234,16 +274,75 @@ type channelSelectionDecisionResponse struct {
 
 // channelSelectionDecisionBody 逐字段透出一条决定记录。selectedCandidate 只在有选中者时在场：并列冲突与无人参选
 // 两格都没有选中者，缺席就是「这一次没选出来」，不拿空串顶上。四格与因由词原样透出，是领域封闭集的 String()。
+// parcel 是这一次比的那件包裹，没记的决定缺席。
 type channelSelectionDecisionBody struct {
 	DecisionID        string                          `json:"decisionId"`
 	Scope             string                          `json:"scope"`
 	Mapping           string                          `json:"mapping"`
+	Parcel            string                          `json:"parcel,omitempty"`
 	AssembledAsOf     string                          `json:"assembledAsOf"`
 	Rule              string                          `json:"rule"`
 	DecidedAt         string                          `json:"decidedAt"`
 	Conclusion        string                          `json:"conclusion"`
 	SelectedCandidate string                          `json:"selectedCandidate,omitempty"`
 	Candidates        []channelSelectionCandidateBody `json:"candidates"`
+	// Ruling 只在这条决定上有并列裁决时在场。它不改 conclusion：决定照实记的是「比出来并列」。
+	Ruling *channelTieRulingBody `json:"ruling,omitempty"`
+	// TieStanding 只随并列的决定在场，是它的去向（domain.ChannelTieStanding 原名）；EstablishedTransaction 只随 ESTABLISHED
+	// 在场，是这条决定之后最早建成、覆盖这件包裹的那笔面单交易。
+	TieStanding            string `json:"tieStanding,omitempty"`
+	EstablishedTransaction string `json:"establishedTransaction,omitempty"`
+}
+
+// channelTieRulingBody 是一条并列裁决：点名的候选、依据、裁的人与时刻。
+type channelTieRulingBody struct {
+	Candidate string `json:"candidate"`
+	Basis     string `json:"basis"`
+	RuledBy   string `json:"ruledBy"`
+	RuledAt   string `json:"ruledAt"`
+}
+
+// channelTieAftermath 是一批并列决定之后的登记册事实，按决定标识索引：已有的裁决，与判去向用的两样。
+type channelTieAftermath struct {
+	rulings   map[domain.ChannelSelectionDecisionID]domain.ChannelTieRuling
+	followUps map[domain.ChannelSelectionDecisionID]ports.ChannelTieFollowUp
+}
+
+// channelTieAftermathOf 取这一批决定之后的事实。只有结论为并列的决定才谈得上裁决与去向，别的不去问。
+func channelTieAftermathOf(
+	ctx context.Context,
+	reader ChannelSelectionDecisionsReader,
+	tenant domain.TenantID,
+	decisions []domain.ChannelSelectionDecision,
+) (channelTieAftermath, error) {
+	var tied []domain.ChannelSelectionDecisionID
+	for _, decision := range decisions {
+		if decision.Conclusion() == domain.ChannelSelectionConcludedTied {
+			tied = append(tied, decision.ID())
+		}
+	}
+	if len(tied) == 0 {
+		return channelTieAftermath{}, nil
+	}
+	rulings, err := reader.ListChannelTieRulings(ctx, tenant, tied)
+	if err != nil {
+		return channelTieAftermath{}, err
+	}
+	followUps, err := reader.ListChannelTieFollowUps(ctx, tenant, tied)
+	if err != nil {
+		return channelTieAftermath{}, err
+	}
+	after := channelTieAftermath{
+		rulings:   make(map[domain.ChannelSelectionDecisionID]domain.ChannelTieRuling, len(rulings)),
+		followUps: make(map[domain.ChannelSelectionDecisionID]ports.ChannelTieFollowUp, len(followUps)),
+	}
+	for _, ruling := range rulings {
+		after.rulings[ruling.Decision()] = ruling
+	}
+	for _, followUp := range followUps {
+		after.followUps[followUp.Decision] = followUp
+	}
+	return after, nil
 }
 
 // channelSelectionCandidateBody 是逐候选一行：评价引用有则带（没登记价卡的候选没经过评价，如实缺席），出局因由
@@ -255,7 +354,7 @@ type channelSelectionCandidateBody struct {
 	Exclusion  string `json:"exclusion,omitempty"`
 }
 
-func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision) channelSelectionDecisionBody {
+func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision, after channelTieAftermath) (channelSelectionDecisionBody, error) {
 	results := decision.Results()
 	body := channelSelectionDecisionBody{
 		DecisionID:    decision.ID().String(),
@@ -270,6 +369,27 @@ func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision) ch
 	if selected, chosen := decision.Selected(); chosen {
 		body.SelectedCandidate = selected.String()
 	}
+	if parcel, recorded := decision.Parcel(); recorded {
+		body.Parcel = parcel.String()
+	}
+	if decision.Conclusion() == domain.ChannelSelectionConcludedTied {
+		// 没在交回里的决定（没记包裹的）两样事实都按没有算，去向由领域照「没记包裹」判成判不出。
+		followUp := after.followUps[decision.ID()]
+		standing, err := domain.JudgeChannelTieStanding(decision, followUp.Superseded, followUp.Established)
+		if err != nil {
+			return channelSelectionDecisionBody{}, err
+		}
+		body.TieStanding = standing.String()
+		if standing == domain.ChannelTieEstablished {
+			body.EstablishedTransaction = followUp.Transaction.String()
+		}
+	}
+	if ruling, ruled := after.rulings[decision.ID()]; ruled {
+		body.Ruling = &channelTieRulingBody{
+			Candidate: ruling.Candidate().String(), Basis: ruling.Basis(), RuledBy: ruling.RuledBy(),
+			RuledAt: ruling.RuledAt().UTC().Format(time.RFC3339Nano),
+		}
+	}
 	for _, result := range results {
 		candidate := channelSelectionCandidateBody{
 			Candidate: result.Candidate().String(),
@@ -283,5 +403,5 @@ func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision) ch
 		}
 		body.Candidates = append(body.Candidates, candidate)
 	}
-	return body
+	return body, nil
 }

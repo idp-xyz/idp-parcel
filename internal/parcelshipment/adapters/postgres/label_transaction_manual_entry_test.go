@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -47,7 +48,8 @@ func TestManualLabelEntriesRefuseToRunOutsideATransaction(t *testing.T) {
 	}
 }
 
-// Covers: 留痕与交易同笔落下并读得回；一笔交易一步至多一条，再记撞键；记录渠道结果缺原件由库上 CHECK 拒。
+// Covers: 留痕与交易同笔落下并读得回，面单交易读面把它带在那一笔上（别的租户读不到）；一笔交易一步至多一条，再记撞键；
+// 记录渠道结果缺原件由库上 CHECK 拒。
 func TestManualLabelEntriesLandWithTheTransactionAndKeepOnePerStep(t *testing.T) {
 	pool := pgtest.Pool(t)
 	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
@@ -84,6 +86,42 @@ func TestManualLabelEntriesLandWithTheTransactionAndKeepOnePerStep(t *testing.T)
 	}
 	if enteredBy != "OPERATOR/SYN-OPERATOR-01" || !enteredAt.Equal(labelEstablishedAt) {
 		t.Fatalf("留痕 = %s @ %v", enteredBy, enteredAt)
+	}
+
+	resultEntry := manualLabelEntryFixture(t, ports.ManualLabelChannelResult, "SYN-RECEIPT-1")
+	resultEntry.EnteredAt = labelEstablishedAt.Add(time.Hour)
+	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		if _, err := repository.Insert(txCtx, establishedLabelTransactionFixture(t, "tenant-a", "label-txn-2", "parcel-2")); err != nil {
+			return err
+		}
+		return entries.RecordManualLabelEntry(txCtx, resultEntry)
+	}); err != nil {
+		t.Fatalf("落第二条留痕与没有留痕的交易：%v", err)
+	}
+	views, err := adapter.NewLabelTransactionViews(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := rowsOf(views.ListLabelTransactions(ctx, resultEntry.Tenant, 10, firstPage(t, ports.LabelTransactionPages)))
+	if err != nil || len(records) != 2 {
+		t.Fatalf("读面 = %d 笔 %v", len(records), err)
+	}
+	for _, record := range records {
+		switch record.TransactionID.String() {
+		case "label-txn-1":
+			want := []ports.ManualLabelEntry{manualLabelEntryFixture(t, ports.ManualLabelEstablishment, ""), resultEntry}
+			if !reflect.DeepEqual(record.ManualEntries, want) {
+				t.Fatalf("读面上的留痕 = %+v", record.ManualEntries)
+			}
+		default:
+			if len(record.ManualEntries) != 0 {
+				t.Fatalf("没有留痕的交易带出了 %+v", record.ManualEntries)
+			}
+		}
+	}
+	foreign, err := rowsOf(views.ListLabelTransactions(ctx, mustBuild(t, domain.NewTenantID, "tenant-b"), 10, firstPage(t, ports.LabelTransactionPages)))
+	if err != nil || len(foreign) != 0 {
+		t.Fatalf("别的租户读面 = %d 笔 %v", len(foreign), err)
 	}
 
 	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {

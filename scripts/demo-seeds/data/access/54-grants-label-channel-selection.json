@@ -1,0 +1,41 @@
+{
+  "tenantId": "SYN-TENANT-01",
+  "grants": [
+    {
+      "grantId": "SYN-GRANT-DEX-CONFIG-LABEL-CHANNEL-ENDPOINT-REGISTRATION-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "LABEL_CHANNEL_ENDPOINT_REGISTRATION",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-LABEL-CHANNEL-ENDPOINT-REGISTRATION-01"
+    },
+    {
+      "grantId": "SYN-GRANT-DEX-CONFIG-CHANNEL-SELECTION-SOURCING-REGISTRATION-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "CHANNEL_SELECTION_SOURCING_REGISTRATION",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-CHANNEL-SELECTION-SOURCING-REGISTRATION-01"
+    },
+    {
+      "grantId": "SYN-GRANT-DEX-CONFIG-LABEL-CHANNEL-TIE-RULING-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "LABEL_CHANNEL_TIE_RULING",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-LABEL-CHANNEL-TIE-RULING-01"
+    },
+    {
+      "grantId": "SYN-GRANT-DEX-CONFIG-SUPPLIER-COST-ADJUSTMENT-REGISTRATION-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "SUPPLIER_COST_ADJUSTMENT_REGISTRATION",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-SUPPLIER-COST-ADJUSTMENT-REGISTRATION-01"
+    }
+  ]
+}

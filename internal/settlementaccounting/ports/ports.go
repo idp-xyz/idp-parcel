@@ -449,8 +449,12 @@ const (
 // AuditedPayableStore 按幂等键找回并保存审核应付（写入代数同 ADR-0031）。一行可以有几份应付，各对应一段通过的范围
 // （ADR-0357 决定三）；同一行的审核在 AuditDecisionStore.LockLine 上排队，范围守恒由审核决定册担保，这里不再按行找。
 // DocumentNumberUsed 答一个应付号是否已在本租户的册上，给取号判撞。
+//
+// PassedOnExpectedCost 把凭同一版预期成本的通过排成一队（锁到事务结束），再答各张账单已经凭这一版形成的审核应付之和。
+// 一行之内的守恒管不到跨账单：同一版成本被两张账单各点名一次，各自那一行都没超，合起来却付了两遍。贷项不抵回这个和。
 type AuditedPayableStore interface {
 	FindByKey(ctx context.Context, key AuditedPayableKey) (AuditedPayableRecord, bool, error)
+	PassedOnExpectedCost(ctx context.Context, tenant domain.TenantID, version domain.SupplierCostVersionID) (int64, error)
 	DocumentNumberUsed(ctx context.Context, tenant domain.TenantID, number string) (bool, error)
 	Save(ctx context.Context, record AuditedPayableRecord) (AuditedPayableSaveOutcome, error)
 }

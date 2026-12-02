@@ -570,3 +570,38 @@ func directOccurrenceVersion(t *testing.T, value string) domain.OccurrenceVersio
 	}
 	return version
 }
+
+// Covers: dox/contexts/settlement-accounting.md「调整、分摊与经营结果」——一件面单渠道包裹上，评价形成的成本与一笔承运商
+// 调整成本各有一笔审核应付、落在两期账单上：预估口径减去两份预期成本，已确认口径减去两笔应付，各计一次，不答待判断。
+func TestALabelParcelWithACarrierAdjustmentSumsBothPayables(t *testing.T) {
+	ctx := t.Context()
+	db, pool, handler, catalogue := directOperatingStack(t)
+	tenant := "SYN-DIRECT-ADJ"
+	parcel := "SYN-PARCEL-ADJ"
+	seedServiceForm(t, pool, tenant, parcel, "SYN-PRODUCT-ADJ", "LABEL_CHANNEL_SERVICE")
+	seedCustomerCharge(t, pool, tenant, parcel, "SYN-CHG-ADJ", "2026-11-20", true)
+	seedExpectedCost(t, pool, tenant, parcel, "occ-adj", "occ-v1", "cost-adj-v1", "", 4000)
+	seedPayable(t, pool, tenant, "claim-adj-label", "SYN-PERIOD-2026-11", "cost-adj-v1", "pay-adj-label", 4000)
+	mustExec(t, pool, ctx, `INSERT INTO settlement_accounting.supplier_cost_adjustment
+		(tenant_id, version, supplier_ref, parcel_id, fee_item, kind, basis, currency, amount_minor, original, entered_by, registered_at)
+		VALUES ($1, 'ADJ/SYN-ADJ-1', 'SYN-PARTY-CARRIER', $2, 'SYN-FEE-RESIDENTIAL', 'SURCHARGE', 'residential delivery surcharge',
+		        'CNY', 550, 'SYN-CARRIER-NOTICE-1', 'OPERATOR/SYN-CLERK', now())`, tenant, parcel)
+	seedPayable(t, pool, tenant, "claim-adj-surcharge", "SYN-PERIOD-2026-12", "ADJ/SYN-ADJ-1", "pay-adj-surcharge", 550)
+	adoptBoth(t, db, tenant)
+
+	tenantID := directTenantID(t, tenant)
+	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+		return handler.AfterParcel(txCtx, tenantID, directRef(t, parcel))
+	})
+	byBasis := map[string]ports.OperatingResultCatalogueRow{}
+	for _, row := range listDirectResults(t, catalogue, tenantID) {
+		byBasis[row.Basis] = row
+	}
+	if estimated := byBasis["ESTIMATED"]; estimated.MarginMinor != 5450 || len(estimated.Components) != 3 {
+		t.Fatalf("预估 = %+v", estimated)
+	}
+	if confirmed := byBasis["CONFIRMED"]; confirmed.MarginMinor != 5450 || len(confirmed.Components) != 3 {
+		t.Fatalf("已确认 = %+v", confirmed)
+	}
+	assertDispositions(t, catalogue, tenantID, "", 0)
+}

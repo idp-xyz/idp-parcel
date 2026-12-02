@@ -27,7 +27,7 @@
 
 import { accessRefusalOf } from '../../auth/access-refusal';
 import { withBearer } from '../../auth/bearer';
-import type { ApiResult } from '../catalogue-api';
+import { exchangeMasterDataFile, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 import { problemCodeOf, problemDetailOf } from '../problem-body';
 
@@ -621,6 +621,28 @@ export interface LabelTransactionRow {
   resultObservedAt?: string;
   priorTransactionId?: string;
   priorLinkKind?: string;
+  /** 覆盖到本件包裹的面单文件记录;bodyStored 为真的那条拿 digest 去 /label-documents 取本体。 */
+  labelDocuments: LabelDocumentRow[];
+  /** 这笔交易上由人经手的那两步的留痕(交易级)。空即建立与结果都不是人录的(择优建立、连接器交来的结果)。 */
+  manualEntries?: LabelManualEntryRow[];
+}
+
+/** 一条留痕:哪一步(ESTABLISHMENT 建立 / CHANNEL_RESULT 渠道结果)、谁、凭哪份原件、何时。手工建立可以没有原件。 */
+export interface LabelManualEntryRow {
+  step: 'ESTABLISHMENT' | 'CHANNEL_RESULT' | string;
+  enteredBy: string;
+  original?: string;
+  enteredAt: string;
+}
+
+/** 一条面单文件记录:渠道叫它什么(role)、什么格式、覆盖一件还是一批、摘要、本体在不在、渠道交出它的时刻。 */
+export interface LabelDocumentRow {
+  role: string;
+  format: string;
+  granularity: 'PER_PARCEL' | 'PER_BATCH' | string;
+  digest: string;
+  bodyStored: boolean;
+  observedAt: string;
 }
 
 /**
@@ -1204,6 +1226,65 @@ export function listLabelTransactions(
     catalogueRequestPath('/label-transactions', conditions, after),
     { method: 'GET' },
   );
+}
+
+/** 渠道端点的一条:某个渠道账号的连接器接到哪里、凭哪个变量名取凭据。凭据的值不在答复里。 */
+export interface LabelChannelEndpointRow {
+  channelAccount: string;
+  kind: string;
+  endpoint: string;
+  credentialVar: string;
+  timeoutMs: number;
+  settings: Record<string, string>;
+  revision: number;
+  registeredAt: string;
+  registeredBy: string;
+}
+
+export interface LabelChannelEndpointsListResponseBody {
+  outcome: string;
+  rows: LabelChannelEndpointRow[];
+}
+
+/** 渠道端点查看口:每个渠道账号的最新修订,一次交回。 */
+export function listLabelChannelEndpoints(): Promise<ApiResult<LabelChannelEndpointsListResponseBody>> {
+  return exchange<LabelChannelEndpointsListResponseBody>('/label-channel-endpoints', { method: 'GET' });
+}
+
+/** 渠道交接清单的一张。state 取领域 LabelManifestState 原名;受理的带渠道清单号,有清单文件的带摘要。 */
+export interface LabelManifestRow {
+  manifest: string;
+  channelAccount: string;
+  serviceProvider: string;
+  state: string;
+  handoverDate: string;
+  entryPostalCode: string;
+  origin: { street: string; city: string; region: string; postalCode: string };
+  entries: { transaction: string; parcel: string; identifier: string }[];
+  establishedAt: string;
+  submittedAt?: string;
+  channelReference?: string;
+  rejectionReason?: string;
+  documentDigest?: string;
+  documentFormat?: string;
+  enteredBy?: string;
+  original?: string;
+  settledAt?: string;
+}
+
+export interface LabelManifestsListResponseBody {
+  outcome: string;
+  rows: LabelManifestRow[];
+}
+
+/** 渠道交接清单查看口:按建立时刻从新到旧,一次交回近的那些。 */
+export function listLabelManifests(): Promise<ApiResult<LabelManifestsListResponseBody>> {
+  return exchange<LabelManifestsListResponseBody>('/label-manifests', { method: 'GET' });
+}
+
+/** 按摘要取一份面单文件的本体(GET /label-documents?digest=…)。交回字节与文件名,或读口的 JSON 答复。 */
+export function fetchLabelDocument(digest: string) {
+  return exchangeMasterDataFile(`/label-documents?digest=${encodeURIComponent(digest)}`);
 }
 
 export function completeManualReview(

@@ -40,7 +40,8 @@ go build -o "$BIN/" \
   ./cmd/parcel-node-operations-register \
   ./cmd/parcel-document-numbering-register \
   ./scripts/demo-seeds/migrate \
-  ./scripts/demo-seeds/warehousewalk
+  ./scripts/demo-seeds/warehousewalk \
+  ./scripts/demo-seeds/labelwalk
 
 echo "== 施加迁移计划（${RESET_FLAG:-不重置}） =="
 "$BIN/migrate" $RESET_FLAG

@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 )
@@ -42,4 +43,30 @@ type ExternalIdentifierParcels struct {
 type ExternalIdentifierCandidate struct {
 	Parcel          domain.DeclaredParcelID
 	ScopeCompatible bool
+}
+
+// ParcelChannelNumberView 按（租户，包裹）交回渠道给这件包裹签发过的包裹件号，逐条带此刻的适用状态。它与
+// ParcelExternalIdentifierView 问的方向相反：那一只拿号问包裹、只答此刻适用的；这一只拿包裹问号、连同已有终态的一起答——
+// 消费方（运输履约把渠道的号登成外部承运凭证）要知道一个号被作废或被替代了，才能让自己那一侧跟着停。
+//
+// 只答渠道包裹件号一种：客户包裹件号与平台箱标号不是渠道或承运方签发的，不在这一问里。没有即交空。
+type ParcelChannelNumberView interface {
+	ListChannelParcelNumbers(
+		ctx context.Context,
+		tenant domain.TenantID,
+		parcel domain.DeclaredParcelID,
+	) ([]ChannelParcelNumber, error)
+}
+
+// ChannelParcelNumber 是一条渠道包裹件号关联此刻的样子。Allocator 是签发它的渠道服务方，Basis 是形成它的那笔面单交易。
+// Change 为零值即此刻适用；已作废或已被替代时带终态、落定时刻，被替代的另带后继的号（后继可以与原号同字面——沿用原号的
+// 替代也是新的一条关联）。按形成时刻先后交回。
+type ChannelParcelNumber struct {
+	Allocator       string
+	Number          string
+	Basis           string
+	FormedAt        time.Time
+	Change          domain.ExternalIdentifierChangeKind
+	ChangedAt       time.Time
+	SuccessorNumber string
 }

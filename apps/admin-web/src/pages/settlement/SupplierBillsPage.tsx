@@ -48,6 +48,15 @@ import { formatMoney } from './ops-ui';
 import { namedRef, usePartyNames, type PartyNames } from './party-names';
 import { SupplierBillPanel } from './SupplierBillPanel';
 import { SupplierBillReceptionDialog } from './SupplierBillReceptionDialog';
+import { SupplierCostAdjustmentsView } from './SupplierCostAdjustmentsView';
+import { MultiRegistrationPanel } from '../../components/registration';
+import type { GuidedFormValues } from '../../components/guided-form/guided-forms';
+import {
+  supplierCostAdjustmentProblemNote,
+  supplierCostAdjustmentRegistrationTarget,
+  supplierCostAdjustmentWithdrawalTarget,
+  withdrawalPrefill,
+} from './supplier-cost-adjustments';
 import {
   billKey,
   claimOfBillKey,
@@ -494,22 +503,35 @@ function AuditedPayablesWorkbench({
   );
 }
 
-type SupplierBillsTab = 'bills' | 'payables';
+const supplierBillsTabs = ['bills', 'payables', 'adjustments', 'adjustment-entry', 'adjustment-withdrawal'] as const;
+type SupplierBillsTab = (typeof supplierBillsTabs)[number];
 
-/** 供应商账单与应付：两签各接一本册；账单签右栏审核形成的应付，在应付签里按应付单号可查。 */
+/**
+ * 供应商账单与应付：账单与应付两签各接一本册，账单签右栏审核形成的应付在应付签里按应付单号可查。后三签是承运商调整成本——
+ * 评价算不出来的那笔应付依据：查看、登记、撤下。调整成本登了之后，在「登记供应商账单」里与预期成本列在同一格里选。
+ */
 export function SupplierBillsPage() {
   const names = usePartyNames();
   const legalEntities = useLegalEntities();
   const [tab, setTab] = useTabViewState<SupplierBillsTab>('supplier-bills.tab', 'bills');
   const [payableSearch, setPayableSearch] = useTabViewState('supplier-bills.payables.search', '');
   const [payablesReload, setPayablesReload] = useState(0);
+  const [withdrawing, setWithdrawing] = useState<GuidedFormValues | undefined>(undefined);
+  const [pickNonce, setPickNonce] = useState(0);
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs value={tab} onValueChange={(value) => setTab(value === 'payables' ? 'payables' : 'bills')} className="flex flex-1 flex-col gap-0 overflow-hidden">
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(supplierBillsTabs.find((known) => known === value) ?? 'bills')}
+        className="flex flex-1 flex-col gap-0 overflow-hidden"
+      >
         <TabsList className="shrink-0 px-4">
           <TabsTrigger value="bills">供应商账单</TabsTrigger>
           <TabsTrigger value="payables">审核应付</TabsTrigger>
+          <TabsTrigger value="adjustments">调整成本</TabsTrigger>
+          <TabsTrigger value="adjustment-entry">登记调整成本</TabsTrigger>
+          <TabsTrigger value="adjustment-withdrawal">撤下调整成本</TabsTrigger>
         </TabsList>
         <TabsContent value="bills" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
           <SupplierBillsWorkbench
@@ -529,6 +551,33 @@ export function SupplierBillsPage() {
             search={payableSearch}
             setSearch={setPayableSearch}
             reloadKey={payablesReload}
+          />
+        </TabsContent>
+        <TabsContent value="adjustments" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          <SupplierCostAdjustmentsView
+            names={names}
+            onWithdraw={(row) => {
+              setWithdrawing(withdrawalPrefill(row));
+              setPickNonce((nonce) => nonce + 1);
+              setTab('adjustment-withdrawal');
+            }}
+          />
+        </TabsContent>
+        <TabsContent value="adjustment-entry" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          <MultiRegistrationPanel
+            moduleId="supplier-bills"
+            targets={[supplierCostAdjustmentRegistrationTarget]}
+            problemNote={supplierCostAdjustmentProblemNote}
+          />
+        </TabsContent>
+        {/* forceMount：从调整成本签点「撤下」带过来的标识要写进已经挂着的表单。 */}
+        <TabsContent value="adjustment-withdrawal" forceMount className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          <MultiRegistrationPanel
+            moduleId="supplier-bills"
+            targets={[supplierCostAdjustmentWithdrawalTarget]}
+            problemNote={supplierCostAdjustmentProblemNote}
+            prefillByTarget={{ [supplierCostAdjustmentWithdrawalTarget.id]: withdrawing }}
+            pickNonce={pickNonce}
           />
         </TabsContent>
       </Tabs>

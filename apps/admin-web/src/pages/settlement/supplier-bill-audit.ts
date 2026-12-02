@@ -274,6 +274,8 @@ export interface RangedAuditAnswer {
   currency?: string;
   matchedAmount?: string;
   passedAmount?: string;
+  expectedAmount?: string;
+  expectedPassedAmount?: string;
   undecidedReason?: string;
 }
 
@@ -323,6 +325,13 @@ export function rangedAuditAnswerText(
           ? `这一行最多只能通过 ${money(body.matchedAmount, currency)}${body.passedAmount && body.passedAmount !== '0' ? `，已通过 ${money(body.passedAmount, currency)}` : ''}`
           : '这一行能通过的已经用完';
       return `${segment}没有通过：${bound}。超出的部分和预期成本对不上，只能记争议或拒绝；真要多付，先更正预期成本、以新版本重新登记账单再审。`;
+    }
+    case 'EXPECTED_COST_EXCEEDED': {
+      const bound =
+        body.expectedAmount !== undefined && body.expectedPassedAmount !== undefined
+          ? `这一行对的那份预期成本一共 ${money(body.expectedAmount, currency)}，各张账单上已经凭它通过 ${money(body.expectedPassedAmount, currency)}`
+          : '这一行对的那份预期成本已经被别的账单行通过过';
+      return `${segment}没有通过：${bound}，再通过这一段就付超了。多半是同一笔钱被开了两次账单：这一段记争议或拒绝；真是另一笔钱，另登一份预期成本或承运商调整成本，以新版本重新登记账单再审。`;
     }
     case 'AUDIT_MUST_ESCALATE':
       return `${segment}没有形成应付：这一行的金额超过本公司登记的越权审核上限，要升级审批。升级后由谁终审还没有定，这一段先停着。`;

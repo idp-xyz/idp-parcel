@@ -2,6 +2,7 @@ package shipmenthttp
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -104,6 +105,25 @@ type labelFollowUpPayload struct {
 	OccurredAt  string   `json:"occurredAt"`
 }
 
+// labelDocumentAttachmentPayload 是操作员上传面单文件的线格式：从渠道门户下载的那份件原样 base64 进 body；format 是
+// 渠道叫它的词（PDF、PNG、ZPL……），mediaType 可缺席（按 format 推常见的几种）；granularity 两格 PER_PARCEL / PER_BATCH；
+// observedAt 是渠道交出这份件的时刻；original 必带——门户的下单号或存档引用。
+type labelDocumentAttachmentPayload struct {
+	Transaction string   `json:"transaction"`
+	Role        string   `json:"role"`
+	Format      string   `json:"format"`
+	MediaType   string   `json:"mediaType"`
+	Granularity string   `json:"granularity"`
+	Parcels     []string `json:"parcels"`
+	ObservedAt  string   `json:"observedAt"`
+	Original    string   `json:"original"`
+	Body        string   `json:"body"`
+}
+
+// maxLabelDocumentBodyBytes 是一份上传件解码后的上限。面单文件是一两页 PDF 或一张栅格图，8 MiB 容得下任何一家的
+// 批面单；再大的不是面单。
+const maxLabelDocumentBodyBytes = 8 << 20
+
 // LabelTransactionIntake 把一次已认证的接入请求翻译成链上某一步的命令。
 type LabelTransactionIntake interface {
 	IntakeLabelEstablishment(ctx context.Context, request *http.Request) (application.EstablishLabelTransactionManuallyCommand, error)
@@ -112,11 +132,13 @@ type LabelTransactionIntake interface {
 	IntakeLabelResultUncertainty(ctx context.Context, request *http.Request) (application.MarkLabelResultUncertainCommand, error)
 	IntakeLabelChannelResult(ctx context.Context, request *http.Request, now time.Time) (application.RecordLabelChannelResultManuallyCommand, error)
 	IntakeLabelFollowUpAction(ctx context.Context, request *http.Request, now time.Time) (application.AppendLabelFollowUpActionCommand, error)
+	IntakeLabelDocumentAttachment(ctx context.Context, request *http.Request, now time.Time) (application.AttachLabelDocumentCommand, error)
 }
 
 var _ LabelTransactionIntake = (*OperatorDecisionIntake)(nil)
 
-// LabelTransactionOperator 是本适配器转交的编排：手工两步进手工编排，择优建立进前置步编排，其余三步进 06 编排。
+// LabelTransactionOperator 是本适配器转交的编排：手工两步进手工编排，择优建立进前置步编排，其余三步进 06 编排，
+// 上传面单文件进带存放的追加编排。
 type LabelTransactionOperator interface {
 	EstablishManually(ctx context.Context, command application.EstablishLabelTransactionManuallyCommand) (application.LabelTransactionResult, error)
 	EstablishSelected(ctx context.Context, command application.EstablishSelectedLabelTransactionCommand) (application.SelectedLabelTransactionResult, error)
@@ -124,6 +146,7 @@ type LabelTransactionOperator interface {
 	MarkResultUncertain(ctx context.Context, command application.MarkLabelResultUncertainCommand) (application.LabelTransactionResult, error)
 	RecordChannelResultManually(ctx context.Context, command application.RecordLabelChannelResultManuallyCommand) (application.LabelTransactionResult, error)
 	AppendFollowUpAction(ctx context.Context, command application.AppendLabelFollowUpActionCommand) (application.LabelTransactionResult, error)
+	AttachLabelDocument(ctx context.Context, command application.AttachLabelDocumentCommand) (application.LabelTransactionResult, error)
 }
 
 // IntakeLabelEstablishment 译手工建立（`/label-transactions/establishments`）。
@@ -167,6 +190,17 @@ func (intake *OperatorDecisionIntake) IntakeLabelSelectedEstablishment(ctx conte
 	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
 		return none, err
 	}
+	return intake.selectedEstablishmentOf(ctx, operator.Tenant, payload, now)
+}
+
+// selectedEstablishmentOf 把择优建立的那几格译成命令。择优建立口与并列裁决口共用：后者在命令上再挂一份裁决。
+func (intake *OperatorDecisionIntake) selectedEstablishmentOf(
+	ctx context.Context,
+	tenant domain.TenantID,
+	payload labelSelectedEstablishmentPayload,
+	now time.Time,
+) (application.EstablishSelectedLabelTransactionCommand, error) {
+	none := application.EstablishSelectedLabelTransactionCommand{}
 	scope, err := domain.NewCommercialScopeReference(payload.Scope)
 	if err != nil {
 		return none, fmt.Errorf("%w: scope: %v", ErrMalformedRequest, err)
@@ -175,12 +209,12 @@ func (intake *OperatorDecisionIntake) IntakeLabelSelectedEstablishment(ctx conte
 	if err != nil {
 		return none, fmt.Errorf("%w: mapping: %v", ErrMalformedRequest, err)
 	}
-	establishment, err := intake.labelEstablishmentOf(ctx, operator.Tenant, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
+	establishment, err := intake.labelEstablishmentOf(ctx, tenant, payload.Transaction, payload.Parcels, payload.PriorTransaction, payload.PriorLink)
 	if err != nil {
 		return none, err
 	}
 	// 接受时解析回指按第一件覆盖包裹所属的委托取：择优查询只认一件，覆盖多件时它们同属一份委托是调用方的事。
-	_, identity, err := intake.locateParcel(ctx, operator.Tenant, payload.Parcels[0])
+	_, identity, err := intake.locateParcel(ctx, tenant, payload.Parcels[0])
 	if err != nil {
 		return none, err
 	}
@@ -189,7 +223,7 @@ func (intake *OperatorDecisionIntake) IntakeLabelSelectedEstablishment(ctx conte
 		TransactionID:  establishment.TransactionID,
 		CoveredParcels: establishment.CoveredParcels,
 		Selection: ports.ChannelSelectionQuery{
-			Tenant:   operator.Tenant,
+			Tenant:   tenant,
 			Scope:    scope,
 			Mapping:  mapping,
 			At:       now.UTC(),
@@ -319,6 +353,122 @@ func (intake *OperatorDecisionIntake) IntakeLabelFollowUpAction(ctx context.Cont
 		Reason:        reason,
 		OccurredAt:    occurredAt,
 	}, nil
+}
+
+// IntakeLabelDocumentAttachment 译操作员上传的面单文件（`/label-transactions/label-documents`）。按录入渠道结果这一种
+// 决定认证：这份件是渠道交出的东西，替渠道把它交进来与替渠道录结果是同一种资格。
+func (intake *OperatorDecisionIntake) IntakeLabelDocumentAttachment(ctx context.Context, request *http.Request, now time.Time) (application.AttachLabelDocumentCommand, error) {
+	none := application.AttachLabelDocumentCommand{}
+	operator, err := intake.authenticator.AuthenticateOperatorDecision(ctx, httpapi.BearerToken(request), OperatorDecisionLabelChannelResultEntry)
+	if err != nil {
+		return none, err
+	}
+	var payload labelDocumentAttachmentPayload
+	if err := decodeDecisionPayload(request.Body, &payload); err != nil {
+		return none, err
+	}
+	transaction, err := domain.NewLabelTransactionID(payload.Transaction)
+	if err != nil {
+		return none, fmt.Errorf("%w: transaction: %v", ErrMalformedRequest, err)
+	}
+	role, err := domain.NewLabelDocumentRole(strings.TrimSpace(payload.Role))
+	if err != nil {
+		return none, fmt.Errorf("%w: role: %v", ErrMalformedRequest, err)
+	}
+	format, err := domain.NewLabelDocumentFormat(strings.ToUpper(strings.TrimSpace(payload.Format)))
+	if err != nil {
+		return none, fmt.Errorf("%w: format: %v", ErrMalformedRequest, err)
+	}
+	granularity, err := parseLabelDocumentGranularity(payload.Granularity)
+	if err != nil {
+		return none, err
+	}
+	parcels, err := declaredParcelsOf(payload.Parcels)
+	if err != nil {
+		return none, err
+	}
+	observedAt, err := parsePastInstant("observedAt", payload.ObservedAt, now)
+	if err != nil {
+		return none, err
+	}
+	original, err := optionalReferenceText("original", payload.Original)
+	if err != nil {
+		return none, err
+	}
+	if original == "" {
+		return none, fmt.Errorf("%w: original is required for an uploaded label document", ErrMalformedRequest)
+	}
+	body, err := decodeLabelDocumentBody(payload.Body)
+	if err != nil {
+		return none, err
+	}
+	mediaType := strings.TrimSpace(payload.MediaType)
+	if mediaType == "" {
+		mediaType = labelDocumentMediaTypeOf(format)
+	}
+	return application.AttachLabelDocumentCommand{
+		Tenant:         operator.Tenant,
+		TransactionID:  transaction,
+		Role:           role,
+		Format:         format,
+		MediaType:      mediaType,
+		Granularity:    granularity,
+		CoveredParcels: parcels,
+		Body:           body,
+		ObservedAt:     observedAt,
+		Entry:          application.ManualLabelEntry{EnteredBy: operatorEvidence(operator), Original: original},
+	}, nil
+}
+
+// decodeLabelDocumentBody 解 base64 的本体，解码后超上限或为空都是坏报文。
+func decodeLabelDocumentBody(raw string) ([]byte, error) {
+	encoded := strings.TrimSpace(raw)
+	if encoded == "" {
+		return nil, fmt.Errorf("%w: body is required", ErrMalformedRequest)
+	}
+	if base64.StdEncoding.DecodedLen(len(encoded)) > maxLabelDocumentBodyBytes {
+		return nil, fmt.Errorf("%w: body exceeds %d bytes", ErrMalformedRequest, maxLabelDocumentBodyBytes)
+	}
+	body, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("%w: body is not base64: %v", ErrMalformedRequest, err)
+	}
+	if len(body) == 0 || len(body) > maxLabelDocumentBodyBytes {
+		return nil, fmt.Errorf("%w: body is empty or exceeds %d bytes", ErrMalformedRequest, maxLabelDocumentBodyBytes)
+	}
+	return body, nil
+}
+
+// labelDocumentMediaTypeOf 按格式词推媒体类型。只认几种公开的面单格式；认不出的按字节流，下载口照样能交出文件，
+// 只是浏览器不内嵌显示。
+func labelDocumentMediaTypeOf(format domain.LabelDocumentFormat) string {
+	switch strings.ToUpper(format.String()) {
+	case "PDF":
+		return "application/pdf"
+	case "PNG":
+		return "image/png"
+	case "JPG", "JPEG":
+		return "image/jpeg"
+	case "GIF":
+		return "image/gif"
+	case "TIF", "TIFF":
+		return "image/tiff"
+	case "ZPL", "ZPLII", "EPL", "EPL2":
+		return "text/plain; charset=utf-8"
+	case "SVG":
+		return "image/svg+xml"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func parseLabelDocumentGranularity(raw string) (domain.LabelDocumentGranularity, error) {
+	for _, granularity := range []domain.LabelDocumentGranularity{domain.LabelDocumentPerParcel, domain.LabelDocumentPerBatch} {
+		if granularity.String() == strings.TrimSpace(raw) {
+			return granularity, nil
+		}
+	}
+	return domain.LabelDocumentGranularityInvalid, fmt.Errorf("%w: granularity %q is not PER_PARCEL or PER_BATCH", ErrMalformedRequest, raw)
 }
 
 // labelStepOf 是只指名交易的两步共用的认证与解码。
@@ -522,21 +672,101 @@ func NewAppendLabelFollowUpActionEndpoint(intake LabelTransactionIntake, operato
 		operator.AppendFollowUpAction)
 }
 
+// NewAttachLabelDocumentEndpoint 交回上传面单文件口（POST /label-transactions/label-documents）。
+func NewAttachLabelDocumentEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator, now func() time.Time) http.Handler {
+	return labelTransactionEndpoint(
+		func(ctx context.Context, request *http.Request) (application.AttachLabelDocumentCommand, error) {
+			return intake.IntakeLabelDocumentAttachment(ctx, request, now())
+		},
+		operator.AttachLabelDocument)
+}
+
+// LabelDocumentReader 是下载口读本体的窄面：ports.LabelDocumentStore 的读半边。
+type LabelDocumentReader interface {
+	FindLabelDocument(ctx context.Context, tenant domain.TenantID, digest domain.LabelDocumentDigest) (ports.LabelDocumentBody, bool, error)
+}
+
+var _ LabelDocumentReader = ports.LabelDocumentStore(nil)
+
+const codeLabelDocumentNotFound = "LABEL_DOCUMENT_NOT_FOUND"
+
+// NewReadLabelDocumentEndpoint 交回面单文件下载口（GET /label-documents?digest=…）。租户只取自查阅信封；摘要是本体的
+// 唯一定位——它是读面上那条载荷记录交出来的那一格，调用方拿它来取，不另发一个文件号。答复是原样字节加媒体类型，
+// `Content-Disposition: inline` 让浏览器能直接打印 PDF；不在册答 404。
+func NewReadLabelDocumentEndpoint(intake LabelTransactionQueryIntake, reader LabelDocumentReader) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet {
+			response.Header().Set("Allow", http.MethodGet)
+			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+			return
+		}
+		query, err := intake.IntakeLabelTransactionQuery(request.Context(), request)
+		if err != nil {
+			writeIntakeProblem(response, err)
+			return
+		}
+		digest, err := domain.NewLabelDocumentDigest(strings.TrimSpace(request.URL.Query().Get("digest")))
+		if err != nil {
+			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+			return
+		}
+		body, found, err := reader.FindLabelDocument(request.Context(), query.Tenant, digest)
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		if !found {
+			writeProblem(response, http.StatusNotFound, codeLabelDocumentNotFound)
+			return
+		}
+		response.Header().Set("Content-Type", body.MediaType)
+		response.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", labelDocumentFileName(digest, body.Format)))
+		response.Header().Set("Cache-Control", "private, max-age=0")
+		response.Header().Set("X-Content-Type-Options", "nosniff")
+		response.WriteHeader(http.StatusOK)
+		_, _ = response.Write(body.Bytes)
+	})
+}
+
+// labelDocumentFileName 给浏览器一个能存的名字：摘要去掉算法前缀取前十六位，扩展名按格式词小写。
+func labelDocumentFileName(digest domain.LabelDocumentDigest, format domain.LabelDocumentFormat) string {
+	value := digest.String()
+	if index := strings.IndexByte(value, ':'); index >= 0 {
+		value = value[index+1:]
+	}
+	if len(value) > 16 {
+		value = value[:16]
+	}
+	return "label-" + value + "." + strings.ToLower(format.String())
+}
+
 // NewEstablishSelectedLabelTransactionEndpoint 交回择优建立口（POST /label-transactions/selected-establishments）。择优或翻译
 // 停下时按段标答 503：那两格的续办是登记参数（约束、价卡、账号使用授权、供应商协议）或救依赖，不是改请求。
 func NewEstablishSelectedLabelTransactionEndpoint(intake LabelTransactionIntake, operator LabelTransactionOperator, now func() time.Time) http.Handler {
+	return selectedEstablishmentEndpoint(
+		func(ctx context.Context, request *http.Request) (application.EstablishSelectedLabelTransactionCommand, error) {
+			return intake.IntakeLabelSelectedEstablishment(ctx, request, now())
+		},
+		operator.EstablishSelected)
+}
+
+// selectedEstablishmentEndpoint 是择优建立口与并列裁决口共用的传输层分流。
+func selectedEstablishmentEndpoint(
+	intake func(context.Context, *http.Request) (application.EstablishSelectedLabelTransactionCommand, error),
+	establish func(context.Context, application.EstablishSelectedLabelTransactionCommand) (application.SelectedLabelTransactionResult, error),
+) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodPost {
 			response.Header().Set("Allow", http.MethodPost)
 			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
 			return
 		}
-		command, err := intake.IntakeLabelSelectedEstablishment(request.Context(), request, now())
+		command, err := intake(request.Context(), request)
 		if err != nil {
 			writeIntakeProblem(response, err)
 			return
 		}
-		result, err := operator.EstablishSelected(request.Context(), command)
+		result, err := establish(request.Context(), command)
 		switch {
 		case errors.Is(err, application.ErrChannelSelectionStopped):
 			writeProblem(response, http.StatusServiceUnavailable, codeChannelSelectionStopped)
@@ -598,6 +828,18 @@ type labelTransactionBody struct {
 	Observed      string                   `json:"resultObservedAt,omitempty"`
 	PriorLink     *labelPriorLinkBody      `json:"priorLink,omitempty"`
 	Basis         labelTransactionBasisRow `json:"basis"`
+	Documents     []labelDocumentBody      `json:"labelDocuments,omitempty"`
+}
+
+// labelDocumentBody 是一条载荷记录的传输形。bodyStored 为真时拿 digest 去下载口取本体。
+type labelDocumentBody struct {
+	Role        string   `json:"role"`
+	Format      string   `json:"format"`
+	Granularity string   `json:"granularity"`
+	Parcels     []string `json:"parcels"`
+	Digest      string   `json:"digest"`
+	BodyStored  bool     `json:"bodyStored"`
+	ObservedAt  string   `json:"observedAt"`
 }
 
 type labelTransactionBasisRow struct {
@@ -692,6 +934,21 @@ func labelTransactionBodyOf(transaction domain.LabelTransaction) *labelTransacti
 	}
 	if link, present := transaction.PriorLink(); present {
 		body.PriorLink = &labelPriorLinkBody{Transaction: link.PriorTransactionID().String(), Kind: link.Kind().String()}
+	}
+	for _, record := range transaction.LabelDocuments() {
+		row := labelDocumentBody{
+			Role:        record.Role().String(),
+			Format:      record.Format().String(),
+			Granularity: record.Granularity().String(),
+			Parcels:     []string{},
+			Digest:      record.Digest().String(),
+			BodyStored:  record.BodyStored(),
+			ObservedAt:  record.ObservedAt().UTC().Format(time.RFC3339Nano),
+		}
+		for _, parcel := range record.CoveredParcels() {
+			row.Parcels = append(row.Parcels, parcel.String())
+		}
+		body.Documents = append(body.Documents, row)
 	}
 	return body
 }

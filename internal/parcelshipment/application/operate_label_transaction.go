@@ -173,6 +173,22 @@ type AppendLabelFollowUpActionCommand struct {
 	OccurredAt    time.Time
 }
 
+// AppendLabelDocumentCommand 往一笔交易上追加一条渠道载荷记录（ADR-0092 决定三）。
+//
+// 摘要与定位符随命令进来：本体已经由存放口落下并算出摘要，本步只记引用；本体从哪来（连接器交来、操作员上传）
+// 本步不问——两条路产出的记录同一形。ObservedAt 是渠道交出这份件的时刻，外部事实，不代铸。
+type AppendLabelDocumentCommand struct {
+	Tenant         domain.TenantID
+	TransactionID  domain.LabelTransactionID
+	Role           domain.LabelDocumentRole
+	Format         domain.LabelDocumentFormat
+	Granularity    domain.LabelDocumentGranularity
+	CoveredParcels []domain.DeclaredParcelID
+	Digest         domain.LabelDocumentDigest
+	Locator        domain.LabelDocumentLocator
+	ObservedAt     time.Time
+}
+
 // LabelTransactionDeps 收拢 06 编排的依赖：仓储、判断意图口、继续尝试登记册与当前有效终局的只读半边、时钟。
 //
 // 时钟只铸**本仓自己动作**的时间——建立与提交渠道是我方的动作。渠道结果时间与后续动作时间
@@ -460,6 +476,26 @@ func (handler *LabelTransactionHandler) AppendFollowUpAction(
 				OccurredAt: command.OccurredAt,
 			})
 		}, handler.judgmentBeat(ports.LabelTransactionFollowUpAppended, command.OccurredAt))
+}
+
+// AppendLabelDocument 追加一条渠道载荷记录。它不触发判断：载荷记录不改任何终局判断的输入——面单成功与否看
+// 渠道结果，不看有没有拿到纸（聚合注释「面单成功也不自动构成包裹终局」的另一半）。
+func (handler *LabelTransactionHandler) AppendLabelDocument(
+	ctx context.Context,
+	command AppendLabelDocumentCommand,
+) (LabelTransactionResult, error) {
+	return handler.advance(ctx, "append label document", command.Tenant, command.TransactionID,
+		func(transaction domain.LabelTransaction) (domain.LabelTransaction, error) {
+			return transaction.AppendLabelDocument(domain.RecordLabelDocumentSpec{
+				Role:           command.Role,
+				Format:         command.Format,
+				Granularity:    command.Granularity,
+				CoveredParcels: command.CoveredParcels,
+				Digest:         command.Digest,
+				Locator:        command.Locator,
+				ObservedAt:     command.ObservedAt,
+			})
+		}, nil)
 }
 
 // judgmentBeat 交回「`Save` 成功之后按覆盖包裹逐件入队一份判断意图」的写后动作。

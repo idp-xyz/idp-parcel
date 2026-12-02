@@ -86,7 +86,8 @@ func newSettlementDecisionsFixture(t *testing.T) *settlementDecisionsFixture {
 	}
 	endpoints := map[string]http.Handler{}
 	for _, feature := range endpointRegistry {
-		if feature.wiringKey != any((*settlementDecisionsWiring)(nil)) && feature.wiringKey != any((*settlementFollowUpWiring)(nil)) {
+		if feature.wiringKey != any((*settlementDecisionsWiring)(nil)) && feature.wiringKey != any((*settlementFollowUpWiring)(nil)) &&
+			feature.wiringKey != any((*settlementCostAdjustmentWiring)(nil)) {
 			continue
 		}
 		mounted, err := feature.production(endpointSources{db: db, documentNumbers: numbers}, endpointChannels{operatorDecisions: decisions})

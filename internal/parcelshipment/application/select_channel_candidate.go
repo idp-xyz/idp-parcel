@@ -40,6 +40,9 @@ type SelectChannelCandidateDeps struct {
 	Decisions   ports.ChannelSelectionDecisionRegistry
 	DecisionIDs ports.ChannelSelectionDecisionIdentity
 	Clock       ports.Clock
+
+	// Rulings 是并列裁决册。只有带裁决的那一形（SelectWithRuling）用它；没装时带裁决的择优答装配缺件，不带的不受影响。
+	Rulings ports.ChannelTieRulingRegistry
 }
 
 type SelectChannelCandidateHandler struct {
@@ -64,6 +67,14 @@ const (
 	ChannelSelectionCostTied
 	// ChannelSelectionNoQualifiedCandidate：无人参选；决定已记。续办是补价卡或放宽约束，不是重试。
 	ChannelSelectionNoQualifiedCandidate
+	// ChannelSelectionRuled：最低价并列，授权的人点名了并列中的一条；Selected() 是点名的那一条。决定照实记 TIED，裁决
+	// 另记一条挂在它上面。
+	ChannelSelectionRuled
+	// ChannelSelectionRulingWithoutTie：带着裁决来，这一次却没有并列（选出了唯一一条，或无人参选）。不按裁决办，也不
+	// 顺手用自动选出的那一条——点名的人要的不是它；不带裁决重新提交。
+	ChannelSelectionRulingWithoutTie
+	// ChannelSelectionRulingCandidateNotTied：这一次确实并列，点名的却不在并列的几家之中。
+	ChannelSelectionRulingCandidateNotTied
 )
 
 func (outcome ChannelSelectionOutcome) String() string {
@@ -74,12 +85,25 @@ func (outcome ChannelSelectionOutcome) String() string {
 		return "COST_TIED"
 	case ChannelSelectionNoQualifiedCandidate:
 		return "NO_QUALIFIED_CANDIDATE"
+	case ChannelSelectionRuled:
+		return "RULED"
+	case ChannelSelectionRulingWithoutTie:
+		return "RULING_WITHOUT_TIE"
+	case ChannelSelectionRulingCandidateNotTied:
+		return "RULED_CANDIDATE_NOT_TIED"
 	default:
 		return ""
 	}
 }
 
-// ChannelSelectionResult 交回择优停在哪一格，连同选中的候选（只有 ChannelSelectionSelected 那一格在场）。
+// ChannelTieRulingRequest 是授权的人对并列的裁决：点名哪一个候选、凭什么、谁裁的。
+type ChannelTieRulingRequest struct {
+	Candidate domain.ChannelCandidateID
+	Basis     string
+	RuledBy   string
+}
+
+// ChannelSelectionResult 交回择优停在哪一格，连同选中的候选（只在 ChannelSelectionSelected 与 ChannelSelectionRuled 两格在场）。
 type ChannelSelectionResult struct {
 	outcome     ChannelSelectionOutcome
 	selected    domain.SelectedChannelCandidate
@@ -90,7 +114,7 @@ func (result ChannelSelectionResult) Outcome() ChannelSelectionOutcome {
 	return result.outcome
 }
 
-// Selected 交回选中的候选，连同它按之出价的评价痕迹与费率引用；并列冲突与无人参选时缺席。
+// Selected 交回选中的候选（自动选出的，或裁决点名的），连同它按之出价的评价痕迹与费率引用；其余各格缺席。
 func (result ChannelSelectionResult) Selected() (domain.SelectedChannelCandidate, bool) {
 	return result.selected, result.hasSelected
 }
@@ -106,7 +130,30 @@ func (handler *SelectChannelCandidateHandler) Select(
 	ctx context.Context,
 	query ports.ChannelSelectionQuery,
 ) (ChannelSelectionResult, error) {
+	return handler.run(ctx, query, nil)
+}
+
+// SelectWithRuling 照 Select 重新装配、取成本、比一遍，再把裁决落在这一次比出来的并列上。重比而不是照搬此前那条并列
+// 决定：决定只记谁并列、不拷费率，建立交易要的评价痕迹与费率只在这一次的成本表上；并列若已不在（价卡换了版、约束
+// 变了），裁决也就没有可裁的东西。裁决与这一次的决定同笔落库。
+func (handler *SelectChannelCandidateHandler) SelectWithRuling(
+	ctx context.Context,
+	query ports.ChannelSelectionQuery,
+	ruling ChannelTieRulingRequest,
+) (ChannelSelectionResult, error) {
+	return handler.run(ctx, query, &ruling)
+}
+
+func (handler *SelectChannelCandidateHandler) run(
+	ctx context.Context,
+	query ports.ChannelSelectionQuery,
+	ruling *ChannelTieRulingRequest,
+) (ChannelSelectionResult, error) {
 	none := ChannelSelectionResult{}
+	if ruling != nil && (handler.deps.Rulings == nil || handler.deps.Decisions == nil) {
+		// 裁决要挂在一条落了库的决定上；留痕没装或裁决册没装，裁决无处可记。
+		return none, ErrChannelSelectionRecordingMisconfigured
+	}
 	candidates, err := handler.deps.Assembly.AssembleChannelCandidates(ctx, query)
 	if err != nil {
 		return none, fmt.Errorf("assemble channel candidates: %w", err)
@@ -133,8 +180,29 @@ func (handler *SelectChannelCandidateHandler) Select(
 		// 币种不齐（或日后其它「没比出来」的出口）：那一次没有比较发生，没有决定可记。
 		return none, err
 	}
-	if recordErr := handler.recordDecision(ctx, query, costs); recordErr != nil {
+	decision, recordErr := handler.recordDecision(ctx, query, costs)
+	if recordErr != nil {
 		return none, recordErr
+	}
+	if ruling != nil {
+		if outcome != ChannelSelectionCostTied {
+			return ChannelSelectionResult{outcome: ChannelSelectionRulingWithoutTie}, nil
+		}
+		ruled, err := domain.RuleChannelTie(decision, ruling.Candidate, ruling.Basis, ruling.RuledBy, handler.deps.Clock.Now())
+		switch {
+		case errors.Is(err, domain.ErrChannelTieRulingCandidateNotTied):
+			return ChannelSelectionResult{outcome: ChannelSelectionRulingCandidateNotTied}, nil
+		case err != nil:
+			return none, fmt.Errorf("rule channel tie: %w", err)
+		}
+		if err := handler.deps.Rulings.Append(ctx, ruled); err != nil {
+			return none, fmt.Errorf("record channel tie ruling: %w", err)
+		}
+		selected, err := selectedCandidateOf(ruling.Candidate, costs)
+		if err != nil {
+			return none, err
+		}
+		return ChannelSelectionResult{outcome: ChannelSelectionRuled, selected: selected, hasSelected: true}, nil
 	}
 	if outcome != ChannelSelectionSelected {
 		return ChannelSelectionResult{outcome: outcome}, nil
@@ -177,43 +245,45 @@ func selectedCandidateOf(
 
 // recordDecision 把刚比过的这一批记成一条决定。四格由 FormChannelSelectionDecision 从同一份排序
 // 判出，编排不给结论——给了就有第二个口径。登记口写不进去即择优不算落定：同一事务里两者要么
-// 一起成立、要么一起消失。
+// 一起成立、要么一起消失。交回落下的那条决定；留痕三件都没装时交回零值。
 func (handler *SelectChannelCandidateHandler) recordDecision(
 	ctx context.Context,
 	query ports.ChannelSelectionQuery,
 	costs []domain.ChannelCandidateCost,
-) error {
+) (domain.ChannelSelectionDecision, error) {
+	none := domain.ChannelSelectionDecision{}
 	deps := handler.deps
 	if deps.Decisions == nil && deps.DecisionIDs == nil && deps.Clock == nil {
-		return nil
+		return none, nil
 	}
 	if deps.Decisions == nil || deps.DecisionIDs == nil || deps.Clock == nil {
-		return ErrChannelSelectionRecordingMisconfigured
+		return none, ErrChannelSelectionRecordingMisconfigured
 	}
 
 	id, err := deps.DecisionIDs.NextChannelSelectionDecisionID(ctx)
 	if err != nil {
-		return fmt.Errorf("issue channel selection decision ID: %w", err)
+		return none, fmt.Errorf("issue channel selection decision ID: %w", err)
 	}
 	subject, err := domain.NewChannelSelectionSubject(query.Scope, query.Mapping)
 	if err != nil {
-		return fmt.Errorf("form channel selection subject: %w", err)
+		return none, fmt.Errorf("form channel selection subject: %w", err)
 	}
 	decision, err := domain.FormChannelSelectionDecision(domain.ChannelSelectionDecisionSpec{
 		ID:            id,
 		Tenant:        query.Tenant,
 		Subject:       subject,
+		Parcel:        query.Parcel,
 		AssembledAsOf: query.At,
 		DecidedAt:     deps.Clock.Now(),
 		Costs:         costs,
 	})
 	if err != nil {
-		return fmt.Errorf("form channel selection decision: %w", err)
+		return none, fmt.Errorf("form channel selection decision: %w", err)
 	}
 	if _, err := deps.Decisions.Append(ctx, decision); err != nil {
-		return fmt.Errorf("record channel selection decision: %w", err)
+		return none, fmt.Errorf("record channel selection decision: %w", err)
 	}
-	return nil
+	return decision, nil
 }
 
 // coversEveryCandidate 核对成本表逐格答过每一个候选。

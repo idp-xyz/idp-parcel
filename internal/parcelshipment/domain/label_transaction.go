@@ -627,7 +627,7 @@ func (transaction LabelTransaction) AppendLabelDocument(spec RecordLabelDocument
 // 覆盖范围按粒度分两条：逐件那一格**恰一件**，批那一格至少一件。逐件却列出多件说不清这份
 // 纸是谁的；两格都放开则粒度这个字段就不再约束任何东西，与不写它无异。
 //
-// 定位符不在必备之列——本体无存放处是今天唯一走得到的分支（ADR-0092 决定二）；摘要在，
+// 定位符不在必备之列——本体无存放处是合法的一格（ADR-0092 决定二：渠道只交回摘要时就是这样）；摘要在，
 // 因为它是「我们确实收到过这份件」的全部证据。
 func (transaction LabelTransaction) labelDocumentRecord(spec RecordLabelDocumentSpec) (LabelDocumentRecord, error) {
 	if !spec.Role.valid() ||

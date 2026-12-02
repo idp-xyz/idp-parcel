@@ -19,7 +19,23 @@ type payableStoreDouble struct {
 	records map[string]ports.AuditedPayableRecord
 	findErr error
 	saveErr error
-	saves   int
+	// sumErr 让「这一版预期成本上已通过多少」那一问读不动。
+	sumErr error
+	saves  int
+}
+
+func (double *payableStoreDouble) PassedOnExpectedCost(_ context.Context, tenant domain.TenantID, version domain.SupplierCostVersionID) (int64, error) {
+	if double.sumErr != nil {
+		return 0, double.sumErr
+	}
+	passed := int64(0)
+	for _, record := range double.records {
+		if record.Key.TenantID == tenant && record.Payable.Expected() == version {
+			_, minor := record.Payable.Amount()
+			passed += minor
+		}
+	}
+	return passed, nil
 }
 
 func newPayableStore() *payableStoreDouble {
@@ -619,4 +635,38 @@ func TestAnAuditedAmountAboveTheCeilingMustEscalate(t *testing.T) {
 			t.Fatal("没登记上限仍写下了审核应付")
 		}
 	})
+}
+
+// Covers: dox/contexts/settlement-accounting.md「供应商账单与审核」——同一版预期成本上，各张账单通过的金额合起来不超过那
+// 一版的金额：另一张账单的行点名同一版，先到的已经通过满额，后到的答预期成本已用尽、不落决定、不取号、不形成应付；
+// 那一问读不动答未决，同样什么都不落。
+func TestASecondBillCannotPassWhatTheExpectedCostAlreadyPaid(t *testing.T) {
+	fixture := receivedFixture(t)
+	if _, err := fixture.handler.Handle(context.Background(), billCommand(t, "bill-2")); err != nil {
+		t.Fatalf("receive the second bill: %v", err)
+	}
+	if first, err := fixture.handler.Audit(context.Background(), auditCommand(t, "bill-1", "line-1", "payable-1")); err != nil || first.Outcome() != application.PayableFormed {
+		t.Fatalf("先到的那张 = %q %v", first.Outcome(), err)
+	}
+	decisions, payables, numbers := fixture.decisions.saves, fixture.payables.saves, len(fixture.numbers.requests)
+
+	second, err := fixture.handler.Audit(context.Background(), auditCommand(t, "bill-2", "line-1", "payable-2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, passed := second.ExpectedCostAmounts()
+	if second.Outcome() != application.AuditExpectedCostExceeded || second.Outcome().String() != "EXPECTED_COST_EXCEEDED" || expected != 12000 || passed != 12000 {
+		t.Fatalf("后到的那张 = %q（那一版 %d，已通过 %d）", second.Outcome(), expected, passed)
+	}
+	if fixture.decisions.saves != decisions || fixture.payables.saves != payables || len(fixture.numbers.requests) != numbers {
+		t.Fatalf("被挡下的那一笔仍落了东西：决定 %d→%d 应付 %d→%d 取号 %d→%d",
+			decisions, fixture.decisions.saves, payables, fixture.payables.saves, numbers, len(fixture.numbers.requests))
+	}
+
+	fixture.payables.sumErr = errors.New("synthetic: payable register unavailable")
+	unread, err := fixture.handler.Audit(context.Background(), auditCommand(t, "bill-2", "line-1", "payable-3"))
+	if err != nil || unread.Outcome() != application.AuditUndecided || unread.UndecidedReason() != application.PayableStoreUnavailable ||
+		fixture.decisions.saves != decisions || fixture.payables.saves != payables {
+		t.Fatalf("那一问读不动 = %q %s %v", unread.Outcome(), unread.UndecidedReason(), err)
+	}
 }

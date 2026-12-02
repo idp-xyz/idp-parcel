@@ -24,9 +24,11 @@ type ChannelCandidateResultSpec struct {
 // 的四格本身，金额早已不在（记录只引用不拷贝）——重建门以结果自证一致，不逆推形成过程
 // （ADR-0028「重建只校验，不重算」）。
 type RehydrateChannelSelectionDecisionSpec struct {
-	ID            ChannelSelectionDecisionID
-	Tenant        TenantID
-	Subject       ChannelSelectionSubject
+	ID      ChannelSelectionDecisionID
+	Tenant  TenantID
+	Subject ChannelSelectionSubject
+	// Parcel 可缺：列上是空的行读回即没记。
+	Parcel        DeclaredParcelID
 	AssembledAsOf time.Time
 	Rule          ChannelSelectionRule
 	DecidedAt     time.Time
@@ -51,6 +53,7 @@ func RehydrateChannelSelectionDecision(spec RehydrateChannelSelectionDecisionSpe
 		id:            spec.ID,
 		tenant:        spec.Tenant,
 		subject:       spec.Subject,
+		parcel:        spec.Parcel,
 		assembledAsOf: spec.AssembledAsOf.UTC(),
 		rule:          spec.Rule,
 		decidedAt:     spec.DecidedAt.UTC(),

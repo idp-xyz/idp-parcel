@@ -37,6 +37,53 @@ func TestLoopDoesNotBeatAfterCancel(t *testing.T) {
 	}
 }
 
+type beatWithSide struct {
+	beatStub
+	side Beat
+}
+
+func (beat beatWithSide) SideBeats() map[string]Beat { return map[string]Beat{"side": beat.side} }
+
+// Covers: 旁拍与派发那一拍互不等待——旁拍卡在一次外部调用上的时候，派发照自己的间隔一拍一拍走；ctx 取消后两只循环
+// 都停下，runBeats 才返回。
+func TestASideBeatWaitingOnItsPeerDoesNotHoldTheDispatchBeat(t *testing.T) {
+	var dispatched, sideBeats atomic.Int32
+	ctx, cancel := context.WithCancel(t.Context())
+	sideStarted, sideReleased := make(chan struct{}), make(chan struct{})
+	beat := beatWithSide{
+		beatStub: beatStub{fn: func(context.Context) (int, error) {
+			if dispatched.Add(1) == 3 {
+				// 等旁拍确实卡进去了再停机：这一刻它卡着，而派发已经走到第三拍。
+				<-sideStarted
+				cancel()
+			}
+			return 0, nil
+		}},
+		side: beatStub{fn: func(sideCtx context.Context) (int, error) {
+			sideBeats.Add(1)
+			close(sideStarted)
+			<-sideCtx.Done()
+			close(sideReleased)
+			return 0, sideCtx.Err()
+		}},
+	}
+
+	if err := runBeats(ctx, beat, time.Millisecond, nil); err != nil {
+		t.Fatalf("停机应返回 nil，实得：%v", err)
+	}
+	if dispatched.Load() != 3 {
+		t.Fatalf("旁拍卡着的时候派发走了 %d 拍，want 3", dispatched.Load())
+	}
+	select {
+	case <-sideReleased:
+	default:
+		t.Fatal("runBeats 没等旁拍停下就返回了")
+	}
+	if sideBeats.Load() != 1 {
+		t.Fatalf("旁拍被调 %d 次，want 1", sideBeats.Load())
+	}
+}
+
 func TestLoopSurvivesAFailedBeat(t *testing.T) {
 	var beats atomic.Int32
 	ctx, cancel := context.WithCancel(t.Context())

@@ -15,13 +15,12 @@ import (
 	shipmentports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	pcdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
-	"go.idp.xyz/idp-parcel/internal/platform/outbound"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
 // 本文件对真实 PostgreSQL 证面单渠道写链的组合根（票 label-channel/28 判据 4）：生产装配下链在择优那一格如实停在
-// 「未配置」，不建立交易、不写决定记录；把缝配上合成替身后，择优落定 → 翻译 → Establish → Submit → 07 壳答未配置、
-// 停在出向缝，每个停点断言到具名错误或结果格。测试输入全是隔离合成，只记 `S`，不进生产装配。
+// 「未配置」，不建立交易、不写决定记录；把缝配上合成替身后，择优落定 → 翻译 → Establish → 发往渠道答未配置、停在出向缝
+// → 手工 Submit，每个停点断言到具名错误或结果格。测试输入全是隔离合成，只记 `S`，不进生产装配。
 
 var labelChannelSelectionAt = time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
 
@@ -51,8 +50,8 @@ func labelChannelCommand(t *testing.T, tenant, transaction string) shipmentapp.E
 	}
 }
 
-// Covers: 判据 4 前半——三取数口未配置时链在择优装配那一格停在「未配置」：错误既是前置步的择优段标，又是装配适配器
-// 具名的 ErrChannelConstraintNotConfigured（约束先问、先停）；库里没有决定记录、没有交易。07 壳独立于链答未配置。
+// Covers: 判据 4 前半——这个商业范围没登渠道择优取数时链在择优装配那一格停在「未配置」：错误既是前置步的择优段标，又是装配适配器
+// 具名的 ErrChannelConstraintNotConfigured（约束先问、先停）；库里没有决定记录、没有交易。
 func TestTheProductionLabelChannelChainStopsHonestlyAtTheUnconfiguredSources(t *testing.T) {
 	db := labelChannelTestDB(t)
 	chain, err := buildLabelChannelOrchestration(db)
@@ -66,18 +65,11 @@ func TestTheProductionLabelChannelChainStopsHonestlyAtTheUnconfiguredSources(t *
 		t.Fatalf("error = %v, want 择优段标 + ErrChannelConstraintNotConfigured", err)
 	}
 	assertNoDecisionAndNoTransaction(t, db, command)
-
-	submitted, err := chain.Gateway.SubmitLabelRequest(t.Context(), shipmentports.LabelChannelRequest{
-		Tenant: command.Tenant, TransactionID: command.TransactionID, CoveredParcels: command.CoveredParcels,
-	})
-	if err != nil || submitted.Outcome.Disposition() != outbound.NotConfigured {
-		t.Fatalf("07 壳 = %v / %v，want NOT_CONFIGURED 且不发起调用", submitted.Outcome.Disposition(), err)
-	}
 }
 
 // Covers: 判据 4 后半——缝配上合成替身：择优落定（决定记录 SELECTED 落库）→ 翻译 → Establish（交易 ESTABLISHED 落库）
-// → Submit（SUBMITTED）→ 07 壳答未配置、停在出向缝；以及两个中途停点——翻译停下时决定记录仍在、交易不建立；并列
-// 冲突记 TIED、不建立。
+// → 渠道账号没登渠道端点时「发往渠道」答未配置、交易不动（ADR-0090 决定五：未配置即不得发起）→ 手工 Submit（SUBMITTED）；
+// 以及两个中途停点——翻译停下时决定记录仍在、交易不建立；并列冲突记 TIED、不建立。
 func TestTheLabelChannelChainWalksToTheOutboundSeamOnceTheSeamsAreConfigured(t *testing.T) {
 	db := labelChannelTestDB(t)
 	tenant := "SYN-TENANT-LC28"
@@ -89,7 +81,7 @@ func TestTheLabelChannelChainWalksToTheOutboundSeamOnceTheSeamsAreConfigured(t *
 	runnerUp := pricedChannelCandidate(t, "SYN-CAND-LC28-B", "12.00", "SYN-EVAL-LC28-B")
 	basis := labelChannelBasis(t)
 
-	t.Run("selected → translated → established → submitted → outbound unconfigured", func(t *testing.T) {
+	t.Run("selected → translated → established → outbound unconfigured → submitted by hand", func(t *testing.T) {
 		chain, err := buildLabelChannelOrchestrationWith(db, labelChannelSeams{
 			Assembly:   labelChannelAssemblyDouble{candidates: []shipmentdomain.ChannelCandidateID{winner.Candidate(), runnerUp.Candidate()}},
 			Costs:      labelChannelCostsDouble{costs: []shipmentdomain.ChannelCandidateCost{winner, runnerUp}},
@@ -123,6 +115,16 @@ func TestTheLabelChannelChainWalksToTheOutboundSeamOnceTheSeamsAreConfigured(t *
 			t.Fatalf("库里的交易 state = %q rate = %q，want ESTABLISHED / 择优结果里的费率", stored.State(), stored.Rate())
 		}
 
+		dispatched, err := chain.Channel.Dispatch(t.Context(), shipmentapp.DispatchLabelToChannelCommand{
+			Tenant: command.Tenant, TransactionID: command.TransactionID,
+		})
+		if err != nil || dispatched.Outcome() != shipmentapp.LabelDispatchChannelNotConfigured {
+			t.Fatalf("发往渠道 = %v / %v，want CHANNEL_NOT_CONFIGURED——链停在出向缝", dispatched.Outcome(), err)
+		}
+		if transactionFor(t, db, command).State() != shipmentdomain.LabelTransactionEstablished {
+			t.Fatal("未配置的发往渠道动了交易状态")
+		}
+
 		submitted, err := chain.Transactions.SubmitToChannel(t.Context(), shipmentapp.SubmitLabelTransactionCommand{
 			Tenant: command.Tenant, TransactionID: command.TransactionID,
 		})
@@ -131,16 +133,6 @@ func TestTheLabelChannelChainWalksToTheOutboundSeamOnceTheSeamsAreConfigured(t *
 		}
 		if transactionFor(t, db, command).State() != shipmentdomain.LabelTransactionSubmitted {
 			t.Fatal("提交渠道没落库成 SUBMITTED")
-		}
-
-		channelAnswer, err := chain.Gateway.SubmitLabelRequest(t.Context(), shipmentports.LabelChannelRequest{
-			Tenant: command.Tenant, TransactionID: command.TransactionID, CoveredParcels: command.CoveredParcels,
-		})
-		if err != nil || channelAnswer.Outcome.Disposition() != outbound.NotConfigured {
-			t.Fatalf("07 壳 = %v / %v，want NOT_CONFIGURED——链停在出向缝", channelAnswer.Outcome.Disposition(), err)
-		}
-		if channelAnswer.Outcome.AdmitsResend() {
-			t.Fatal("未配置不是「发过了没答」，不该准许重发")
 		}
 	})
 
@@ -378,8 +370,21 @@ func TestProductionAssemblyReadsTheAcceptedDecisionResolution(t *testing.T) {
 
 func saveAcceptedLabelChannelRequest(t *testing.T, db *bentopg.DB) (shipmentdomain.SourceIdentity, shipmentdomain.DeclaredParcelID) {
 	t.Helper()
+	return saveAcceptedLabelChannelRequestFor(t, db, "SYN-TENANT-LC-RES", nil)
+}
+
+// saveAcceptedLabelChannelRequestFor 在给定租户下种一份真接受的委托：成员是 SYN-PARCEL-LC-RES 加 extraParcels；shape 非 nil
+// 时在建单输入上多带几段（成员画像、地址要素）——出向编排的面单内容就从这几段读。
+func saveAcceptedLabelChannelRequestFor(
+	t *testing.T,
+	db *bentopg.DB,
+	tenant string,
+	shape func(*shipmentdomain.SubmitShipmentRequestSpec),
+	extraParcels ...string,
+) (shipmentdomain.SourceIdentity, shipmentdomain.DeclaredParcelID) {
+	t.Helper()
 	identity, err := shipmentdomain.NewSourceIdentity(
-		mustValue(t, shipmentdomain.NewTenantID, "SYN-TENANT-LC-RES"),
+		mustValue(t, shipmentdomain.NewTenantID, tenant),
 		mustValue(t, shipmentdomain.NewCustomerAccountID, "SYN-CUSTOMER-LC-RES"),
 		mustValue(t, shipmentdomain.NewSource, "portal"),
 		mustValue(t, shipmentdomain.NewSourceRequestKey, "SYN-KEY-LC-RES"),
@@ -388,6 +393,10 @@ func saveAcceptedLabelChannelRequest(t *testing.T, db *bentopg.DB) (shipmentdoma
 		t.Fatalf("来源身份：%v", err)
 	}
 	parcel := mustValue(t, shipmentdomain.NewDeclaredParcelID, "SYN-PARCEL-LC-RES")
+	members := []shipmentdomain.DeclaredParcelID{parcel}
+	for _, extra := range extraParcels {
+		members = append(members, mustValue(t, shipmentdomain.NewDeclaredParcelID, extra))
+	}
 	scope, err := shipmentdomain.NewAdmissionScope(
 		mustValue(t, shipmentdomain.NewAdmissionScopeReference, "SYN-SCOPE-REF-LC-RES"),
 		mustValue(t, shipmentdomain.NewAdmissionScopeDigest, "SYN-SCOPE-LC-RES"),
@@ -435,18 +444,22 @@ func saveAcceptedLabelChannelRequest(t *testing.T, db *bentopg.DB) (shipmentdoma
 		fingerprint,
 		mustValue(t, shipmentdomain.NewSubmissionBatchID, "SYN-BATCH-LC-RES"),
 		mustValue(t, shipmentdomain.NewShipmentRequestID, "SYN-REQUEST-LC-RES"),
-		[]shipmentdomain.DeclaredParcelID{parcel},
+		members,
 	)
 	if err != nil {
 		t.Fatalf("提交候选：%v", err)
 	}
-	request, err := shipmentdomain.SubmitShipmentRequest(shipmentdomain.SubmitShipmentRequestSpec{
+	spec := shipmentdomain.SubmitShipmentRequestSpec{
 		Candidate:   candidate,
 		Gate:        gate,
 		VersionID:   mustValue(t, shipmentdomain.NewSubmissionVersionID, "SYN-VERSION-LC-RES"),
 		TaskID:      mustValue(t, shipmentdomain.NewAcceptanceDecisionTaskID, "SYN-TASK-LC-RES"),
 		SubmittedAt: labelChannelSelectionAt,
-	})
+	}
+	if shape != nil {
+		shape(&spec)
+	}
+	request, err := shipmentdomain.SubmitShipmentRequest(spec)
 	if err != nil {
 		t.Fatalf("建单：%v", err)
 	}
@@ -464,9 +477,13 @@ func saveAcceptedLabelChannelRequest(t *testing.T, db *bentopg.DB) (shipmentdoma
 	if err != nil {
 		t.Fatalf("商业依据：%v", err)
 	}
-	check, err := shipmentdomain.NewAcceptanceCheck(shipmentdomain.NetworkReachabilityCheck, parcel, shipmentdomain.CheckPassed, shipmentdomain.CheckReason{})
-	if err != nil {
-		t.Fatalf("接受校验：%v", err)
+	checks := make([]shipmentdomain.AcceptanceCheck, 0, len(members))
+	for _, member := range members {
+		check, err := shipmentdomain.NewAcceptanceCheck(shipmentdomain.NetworkReachabilityCheck, member, shipmentdomain.CheckPassed, shipmentdomain.CheckReason{})
+		if err != nil {
+			t.Fatalf("接受校验：%v", err)
+		}
+		checks = append(checks, check)
 	}
 	repository, err := pspostgres.NewShipmentRequests(db)
 	if err != nil {
@@ -490,7 +507,7 @@ func saveAcceptedLabelChannelRequest(t *testing.T, db *bentopg.DB) (shipmentdoma
 	}
 	accepted, err := loaded.Decide(shipmentdomain.AcceptanceDecisionSpec{
 		DecisionID: mustValue(t, shipmentdomain.NewAcceptanceDecisionID, "SYN-ACCEPT-LC-RES"),
-		Checks:     []shipmentdomain.AcceptanceCheck{check},
+		Checks:     checks,
 		Basis:      basis,
 		DecidedAt:  labelChannelSelectionAt.Add(time.Hour),
 	})

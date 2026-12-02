@@ -8,7 +8,8 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
-	pricingdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
+	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/channel/usps"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	psidentity "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/identity"
 	pspricing "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/parcelpricing"
@@ -18,24 +19,24 @@ import (
 	shipmentdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	shipmentports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
-	"go.idp.xyz/idp-parcel/internal/platform/outbound"
 )
 
 // 本文件是面单渠道写链的组合根（票 label-channel/28 裁乙）：择优 → 建立 → 提交渠道 →（07 出向）→ 记录结果 →
 // 票 26 的定案触发，整条链在这一处接线。它照既有 build*Orchestration 家族只接线不加规则：候选收窄归 PC、评价归 PP、
 // 并列归 PS 比较器、七类依据的翻译归 adapters/partycommercial（票 29）。
 //
-// 触发面是 `/label-transactions/*` 六个运营口（endpoints_label_transaction_operations.go；dox/decisions.md「产品形态」）：
-// 没有渠道连接器的租户，操作员照合同手工指名渠道依据建立、在渠道门户下单后标成已提交、照回执录入结果；择优建立
-// 是同一组口里的另一形。特性的 build 装配本组合根，构造失败进程启动即退出。
+// 触发面是 endpoints_label_transaction_operations.go 登的那一组运营口（dox/decisions.md「产品形态」），两条路进同一套编排：
+// 没有渠道连接器的租户，操作员照合同手工指名渠道依据建立、在渠道门户下单后标成已提交、照回执录入结果；渠道账号登了
+// 渠道端点的，「发往渠道」由出向编排调那家适配器、按处置记结果并收面单文件，「收口不确定」「在渠道上作废」同走适配器。
+// 择优建立是建立的另一形。特性的 build 装配本组合根，构造失败进程启动即退出。
 //
-// 渠道约束、计价输入、BUY 价卡，以及翻译器的账号使用授权选法、供应商协议选法，仍是实例半边
-// （`PAR-INT-02` / `PAR-COM-10` / `PAR-SET-03`）：生产装配交显式未配置的实现。接受时解析回指不是那一类，
-// 生产装配直接装接受决定读口（ADR-0159），没有可替换的缝。择优建立那一形在择优那一格仍会因约束未配置停下，不建立交易、
-// 不写决定记录；不为变绿种任何映射、价卡或约束。手工建立不经择优，不受这几格影响。
+// 渠道约束、计价输入、BUY 价卡，以及翻译器的账号使用授权选法、供应商协议选法，是租户取值：生产装配从渠道择优取数
+// 登记上答（计价输入另取委托上申报的重量、尺寸与两端邮编）。没登的商业范围，择优建立那一形照旧在择优那一格因约束未配置
+// 停下，不建立交易、不写决定记录；没登的候选带着`待判断`参选。接受时解析回指不是那一类，生产装配直接装接受决定读口
+// （ADR-0159），没有可替换的缝。手工建立不经择优，不受这几格影响。
 
-// labelChannelSources 是组合根留给实例半边的缝。每一格为 nil 即按显式未配置装配——这不是默认值，是「租户尚未
-// 登记」这一事实在装配点上的写法。接受时解析回指不在这些缝里。
+// labelChannelSources 是组合根留给测试的缝：填了哪一格，那一问就由填的那只答；留 nil 的格照生产装配从取数登记上答。
+// 接受时解析回指不在这些缝里。
 type labelChannelSources struct {
 	Constraints  pscommercial.ChannelConstraintSource
 	PricingInput pspricing.PricingInputSource
@@ -44,9 +45,9 @@ type labelChannelSources struct {
 	Agreements   pscommercial.SupplierAgreementSource
 }
 
-// labelChannelSeams 是 buildLabelChannelOrchestrationWith 收的全部可替换处：上面那些实例半边缝，加上只给测试用的
+// labelChannelSeams 是 buildLabelChannelOrchestrationWith 收的全部可替换处：labelChannelSources 的各格，加上只给测试用的
 // 端口级替身（装配、成本、翻译；nil 则用真适配器）。替身存在的理由：真装配与真翻译读的是 PC 的映射、发布册、
-// 账号使用授权与供应商协议，那些行是实例半边、仓里没有种子，验收路径要走到择优落定之后只能在端口这一层换合成
+// 账号使用授权与供应商协议，那些行是租户取值、装配测试的库里没有，验收路径要走到择优落定之后只能在端口这一层换合成
 // 替身；生产装配从不填它们（buildLabelChannelOrchestration 交零值）。
 type labelChannelSeams struct {
 	labelChannelSources
@@ -55,21 +56,47 @@ type labelChannelSeams struct {
 	Translator shipmentports.ChannelSelectionBasisTranslator
 }
 
-// labelChannelOrchestration 是接线的产物：前置步编排（择优 → 翻译 → 建立）、事务壳里的 06 五步、07 出向端口。
+// labelChannelOrchestration 是接线的产物：前置步编排（择优 → 翻译 → 建立）、事务壳里的 06 五步、07 出向编排。
 //
 // Flow 内部已经套了事务壳（择优一段、建立一段各一个），调用方直接调；Transactions 是同一只 06 编排的事务壳，
 // 供 Flow 之后的四步（提交渠道 / 结果不确定 / 记录结果 / 后续动作）用——它们都要事务，且后两步与判断意图入队同笔。
 type labelChannelOrchestration struct {
 	Flow         *shipmentapp.EstablishSelectedLabelTransactionHandler
 	Transactions transactionalLabelTransactions
-	Gateway      shipmentports.LabelChannelGateway
-	// Operator 是运营六口背后的组合（dox/decisions.md「产品形态」）：手工两步（建立、录结果）各带留痕同笔，择优建立走 Flow，
-	// 其余三步走 Transactions。
+	// Documents 是面单文件本体的存放口；下载口读它的读半边，上传口经 Operator 走带存放的追加。
+	Documents shipmentports.LabelDocumentStore
+	// Operator 是手工那条路的运营口背后的组合（dox/decisions.md「产品形态」）：手工两步（建立、录结果）各带留痕同笔，
+	// 择优建立走 Flow，其余三步走 Transactions。
 	Operator shipmenthttp.LabelTransactionOperator
+	// Channel 是连接器那条路的运营口背后的组合：发往渠道、收口不确定、在渠道上作废、登记渠道端点。前三只调的适配器按
+	// 交易的渠道账号登记的渠道端点选；没登端点的账号一律答未配置、不发起任何调用（ADR-0090 决定五）。
+	Channel shipmenthttp.LabelChannelOperator
+	// Endpoints 是渠道端点登记册；查看口读它。
+	Endpoints shipmentports.LabelChannelEndpointRegistry
+	// Sourcings 是渠道择优取数登记册，查看口读它；SourcingRegistrar 是套了事务壳的登记写口。
+	Sourcings         shipmentports.ChannelSelectionSourcingRegistry
+	SourcingRegistrar shipmenthttp.ChannelSelectionSourcingRegistrar
 }
 
-// buildLabelChannelOrchestration 是生产装配：实例半边缝全部显式未配置，装配、成本、翻译都是真适配器，
-// 接受时解析回指装接受决定读口。
+// labelChannelGateways 是随产品发布的渠道适配器表：渠道端点上的 kind 对到哪只适配器。登了一个表里没有的 kind 不是错，
+// 那个账号答未配置。
+type labelChannelGateways map[string]shipmentports.LabelChannelGateway
+
+var _ shipmentapp.LabelChannelGatewayResolver = labelChannelGateways{}
+
+func (gateways labelChannelGateways) GatewayFor(kind shipmentdomain.LabelChannelKind) (shipmentports.LabelChannelGateway, bool) {
+	gateway, found := gateways[kind.String()]
+	return gateway, found
+}
+
+// productLabelChannelGateways 列出随产品发布的适配器。适配器自己不带地址与凭据：两样逐次取自渠道端点，凭据值取自
+// 运行环境里端点指名的那个变量。
+func productLabelChannelGateways() labelChannelGateways {
+	return labelChannelGateways{usps.Kind: usps.New(nil, nil, nil)}
+}
+
+// buildLabelChannelOrchestration 是生产装配：labelChannelSources 的各格都从渠道择优取数登记上答，装配、成本、翻译都是
+// 真适配器，接受时解析回指装接受决定读口。
 func buildLabelChannelOrchestration(db *bentopg.DB) (labelChannelOrchestration, error) {
 	return buildLabelChannelOrchestrationWith(db, labelChannelSeams{})
 }
@@ -84,6 +111,52 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	transactor := db.Transactor()
 	sources := seams.labelChannelSources
 
+	// labelChannelSources 留 nil 的各格从渠道择优取数登记上答：客户渠道约束、各候选的账号使用授权与供应商协议读登记；计价输入取委托申报加登记
+	// 的采购计价范围；各候选的采购价卡按登记的那一版去价卡册取。协议内容读口与委托仓储在后面的翻译器与出向编排里还要用。
+	sourcings, err := pspostgres.NewChannelSelectionSourcings(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: channel selection sourcings: %w", err)
+	}
+	rulings, err := pspostgres.NewChannelTieRulings(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: channel tie rulings: %w", err)
+	}
+	agreements, err := pcpostgres.NewSupplierAgreementContents(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: supplier agreement contents: %w", err)
+	}
+	requests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: shipment requests: %w", err)
+	}
+	priceCards, err := pppostgres.NewPriceCards(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: price cards: %w", err)
+	}
+	registeredSourcing, err := pscommercial.NewRegisteredChannelSourcing(sourcings, agreements)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: registered channel sourcing: %w", err)
+	}
+	registeredPricing, err := pspricing.NewRegisteredChannelPricing(sourcings, requests, priceCards)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: registered channel pricing: %w", err)
+	}
+	if sources.Constraints == nil {
+		sources.Constraints = registeredSourcing
+	}
+	if sources.Accounts == nil {
+		sources.Accounts = registeredSourcing
+	}
+	if sources.Agreements == nil {
+		sources.Agreements = registeredSourcing
+	}
+	if sources.PricingInput == nil {
+		sources.PricingInput = registeredPricing
+	}
+	if sources.BuyPlans == nil {
+		sources.BuyPlans = registeredPricing
+	}
+
 	// 择优编排：装配适配器读 PC 的产品—渠道映射与发布册，约束口按缝；成本适配器的两个取数口按缝。
 	mappings, err := pcpostgres.NewProductChannelMappings(db)
 	if err != nil {
@@ -96,14 +169,21 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	var assembly shipmentports.ChannelCandidateAssembly = pscommercial.NewChannelCandidateAssembler(pscommercial.ChannelCandidateAssemblerDeps{
 		Mappings:    mappings,
 		Publication: publications,
-		Constraints: constraintsOrUnconfigured(sources.Constraints),
+		Constraints: sources.Constraints,
 	})
 	if seams.Assembly != nil {
 		assembly = seams.Assembly
 	}
+	// 评价经 parcel-pricing「对给定价卡形成试算」那一只：择优的输入只带两端邮编，分区由卡绑的分区目录读出，读数由它
+	// 按卡补齐，与路由择优用的是同一份装配。
+	planEvaluator, err := reroutePlanGivenEstimates(db, clock)
+	if err != nil {
+		return none, err
+	}
 	var costs shipmentports.ChannelCandidateCostSource = pspricing.NewChannelCandidateCostAdapter(pspricing.ChannelCandidateCostDeps{
-		Input: pricingInputOrUnconfigured(sources.PricingInput),
-		Plans: buyPlansOrUnconfigured(sources.BuyPlans),
+		Input:     sources.PricingInput,
+		Plans:     sources.BuyPlans,
+		Evaluator: planEvaluator,
 	})
 	if seams.Costs != nil {
 		costs = seams.Costs
@@ -123,6 +203,7 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 		Decisions:   decisions,
 		DecisionIDs: decisionIDs,
 		Clock:       clock,
+		Rulings:     rulings,
 	})
 
 	// 票 29 的翻译器：两个 PC 读口必装（构造期拒 nil，票 lc/35 收 lc/29 评审那条）。账号使用授权与供应商协议按缝。
@@ -130,14 +211,6 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	authorizations, err := pcpostgres.NewChannelAccountUseAuthorizations(db)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: channel account use authorizations: %w", err)
-	}
-	agreements, err := pcpostgres.NewSupplierAgreementContents(db)
-	if err != nil {
-		return none, fmt.Errorf("parcel-api: supplier agreement contents: %w", err)
-	}
-	requests, err := pspostgres.NewShipmentRequests(db)
-	if err != nil {
-		return none, fmt.Errorf("parcel-api: shipment requests: %w", err)
 	}
 	resolutions, err := pscommercial.NewAcceptedDecisionResolution(requests)
 	if err != nil {
@@ -215,16 +288,135 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: manual label transaction handler: %w", err)
 	}
+	// 面单文件本体的存放口与带存放的追加编排：本体与载荷记录同一笔（事务壳在 operator 上套）。下载口读的是同一只存放适配器。
+	documents, err := pspostgres.NewLabelDocumentBodies(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label document bodies: %w", err)
+	}
+	attach, err := shipmentapp.NewAttachLabelDocumentHandler(shipmentapp.AttachLabelDocumentDeps{
+		Documents: documents,
+		Steps:     handler,
+		Clock:     clock,
+	})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: attach label document handler: %w", err)
+	}
+	operator := labelTransactionOperator{
+		flow:       flow,
+		steps:      steps,
+		manual:     transactionalManualLabelTransactions{transactor: transactor, inner: manual},
+		attach:     attach,
+		transactor: transactor,
+	}
+
+	// 07 出向编排：渠道端点登记册答「这个账号配了没有」，委托仓储答「这笔交易的面单内容齐不齐」（与地址要素读口同一只
+	// 适配器），适配器表答「那家在不在产品里」。它要的 06 各步与收件一步都是已套壳的：先把`已提交渠道`单独提交，再调渠道。
+	endpoints, err := pspostgres.NewLabelChannelEndpoints(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label channel endpoints: %w", err)
+	}
+	dispatch, err := shipmentapp.NewDispatchLabelToChannelHandler(shipmentapp.DispatchLabelToChannelDeps{
+		Transactions: transactions,
+		ByParcel:     transactions,
+		Endpoints:    endpoints,
+		Content:      requests,
+		Gateways:     productLabelChannelGateways(),
+		Steps:        steps,
+		Documents:    operator,
+		Clock:        clock,
+	})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label channel dispatch handler: %w", err)
+	}
+	settle, err := shipmentapp.NewSettleLabelSubmissionHandler(dispatch)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label submission settlement handler: %w", err)
+	}
+	void, err := shipmentapp.NewVoidLabelAtChannelHandler(dispatch, steps)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: label void handler: %w", err)
+	}
+	channel := labelChannelOperator{
+		dispatch:   dispatch,
+		settle:     settle,
+		void:       void,
+		endpoints:  endpoints,
+		sourcings:  sourcings,
+		transactor: transactor,
+		clock:      clock,
+	}
 	return labelChannelOrchestration{
-		Flow:         flow,
-		Transactions: steps,
-		Gateway:      unconfiguredLabelChannelGateway{},
-		Operator: labelTransactionOperator{
-			flow:   flow,
-			steps:  steps,
-			manual: transactionalManualLabelTransactions{transactor: transactor, inner: manual},
-		},
+		Flow:              flow,
+		Transactions:      steps,
+		Documents:         documents,
+		Operator:          operator,
+		Channel:           channel,
+		Endpoints:         endpoints,
+		Sourcings:         sourcings,
+		SourcingRegistrar: channel,
 	}, nil
+}
+
+// labelChannelOperator 把连接器那条路的三只编排与渠道端点登记合成运营口看到的一只，实现 shipmenthttp.LabelChannelOperator。
+// 三只编排自己不持事务（各步的壳已在它们的依赖上）；登记端点在这里套一笔。
+type labelChannelOperator struct {
+	dispatch   *shipmentapp.DispatchLabelToChannelHandler
+	settle     *shipmentapp.SettleLabelSubmissionHandler
+	void       *shipmentapp.VoidLabelAtChannelHandler
+	endpoints  shipmentports.LabelChannelEndpointRegistry
+	sourcings  shipmentports.ChannelSelectionSourcingRegistry
+	transactor bentoapp.Transactor
+	clock      shipmentports.Clock
+}
+
+var (
+	_ shipmenthttp.LabelChannelOperator              = labelChannelOperator{}
+	_ shipmenthttp.ChannelSelectionSourcingRegistrar = labelChannelOperator{}
+)
+
+// RegisterChannelSelectionSourcing 把一份渠道择优取数登记落成该范围的一条新修订，套一笔事务。
+func (operator labelChannelOperator) RegisterChannelSelectionSourcing(ctx context.Context, command shipmenthttp.ChannelSelectionSourcingRegistrationCommand) (shipmentports.ChannelSelectionSourcingRecord, error) {
+	record := shipmentports.ChannelSelectionSourcingRecord{Sourcing: command.Sourcing, RegisteredAt: operator.clock.Now(), RegisteredBy: command.RegisteredBy}
+	err := operator.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		revision, registerErr := operator.sourcings.Register(txCtx, record.Sourcing, record.RegisteredAt, record.RegisteredBy)
+		if registerErr != nil {
+			return registerErr
+		}
+		record.Revision = revision
+		return nil
+	})
+	if err != nil {
+		return shipmentports.ChannelSelectionSourcingRecord{}, err
+	}
+	return record, nil
+}
+
+func (operator labelChannelOperator) Dispatch(ctx context.Context, command shipmentapp.DispatchLabelToChannelCommand) (shipmentapp.LabelDispatchResult, error) {
+	return operator.dispatch.Dispatch(ctx, command)
+}
+
+func (operator labelChannelOperator) Settle(ctx context.Context, command shipmentapp.SettleLabelSubmissionCommand) (shipmentapp.LabelSettlementResult, error) {
+	return operator.settle.Settle(ctx, command)
+}
+
+func (operator labelChannelOperator) Void(ctx context.Context, command shipmentapp.VoidLabelAtChannelCommand) (shipmentapp.LabelVoidResult, error) {
+	return operator.void.Void(ctx, command)
+}
+
+func (operator labelChannelOperator) RegisterEndpoint(ctx context.Context, command shipmenthttp.LabelChannelEndpointRegistrationCommand) (shipmentports.LabelChannelEndpointRecord, error) {
+	record := shipmentports.LabelChannelEndpointRecord{Endpoint: command.Endpoint, RegisteredAt: operator.clock.Now(), RegisteredBy: command.RegisteredBy}
+	err := operator.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		revision, registerErr := operator.endpoints.Register(txCtx, record.Endpoint, record.RegisteredAt, record.RegisteredBy)
+		if registerErr != nil {
+			return registerErr
+		}
+		record.Revision = revision
+		return nil
+	})
+	if err != nil {
+		return shipmentports.LabelChannelEndpointRecord{}, err
+	}
+	return record, nil
 }
 
 // labelTransactionOperator 把三只编排合成运营六口看到的一只，实现 shipmenthttp.LabelTransactionOperator。它不加规则：
@@ -233,9 +425,28 @@ type labelTransactionOperator struct {
 	flow   *shipmentapp.EstablishSelectedLabelTransactionHandler
 	steps  transactionalLabelTransactions
 	manual transactionalManualLabelTransactions
+	// attach 的事务壳就地套：本体存放与载荷记录同一笔，壳只管提交与回滚。
+	attach     *shipmentapp.AttachLabelDocumentHandler
+	transactor bentoapp.Transactor
 }
 
 var _ shipmenthttp.LabelTransactionOperator = labelTransactionOperator{}
+
+func (operator labelTransactionOperator) AttachLabelDocument(ctx context.Context, command shipmentapp.AttachLabelDocumentCommand) (shipmentapp.LabelTransactionResult, error) {
+	var result shipmentapp.LabelTransactionResult
+	err := operator.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		attached, attachErr := operator.attach.Attach(txCtx, command)
+		if attachErr != nil {
+			return attachErr
+		}
+		result = attached
+		return nil
+	})
+	if err != nil {
+		return shipmentapp.LabelTransactionResult{}, err
+	}
+	return result, nil
+}
 
 func (operator labelTransactionOperator) EstablishManually(ctx context.Context, command shipmentapp.EstablishLabelTransactionManuallyCommand) (shipmentapp.LabelTransactionResult, error) {
 	return operator.manual.EstablishManually(ctx, command)
@@ -319,9 +530,29 @@ func (selection transactionalChannelSelection) Select(
 	ctx context.Context,
 	query shipmentports.ChannelSelectionQuery,
 ) (shipmentapp.ChannelSelectionResult, error) {
+	return selection.within(ctx, func(txCtx context.Context) (shipmentapp.ChannelSelectionResult, error) {
+		return selection.inner.Select(txCtx, query)
+	})
+}
+
+// SelectWithRuling 与 Select 同一只壳：这一次比出来的决定与挂在它上面的裁决同一笔提交。
+func (selection transactionalChannelSelection) SelectWithRuling(
+	ctx context.Context,
+	query shipmentports.ChannelSelectionQuery,
+	ruling shipmentapp.ChannelTieRulingRequest,
+) (shipmentapp.ChannelSelectionResult, error) {
+	return selection.within(ctx, func(txCtx context.Context) (shipmentapp.ChannelSelectionResult, error) {
+		return selection.inner.SelectWithRuling(txCtx, query, ruling)
+	})
+}
+
+func (selection transactionalChannelSelection) within(
+	ctx context.Context,
+	step func(context.Context) (shipmentapp.ChannelSelectionResult, error),
+) (shipmentapp.ChannelSelectionResult, error) {
 	var result shipmentapp.ChannelSelectionResult
 	err := selection.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
-		selected, selectErr := selection.inner.Select(txCtx, query)
+		selected, selectErr := step(txCtx)
 		if selectErr != nil {
 			return selectErr
 		}
@@ -405,82 +636,4 @@ func (steps transactionalLabelTransactions) within(
 		return shipmentapp.LabelTransactionResult{}, err
 	}
 	return result, nil
-}
-
-// unconfiguredLabelChannelGateway 是 07 出向端口的未配置壳：真渠道适配器一家都没有（ports.LabelChannelGateway
-// 头注「本口今天没有生产实现，这是设计而不是欠账」），生产装配交入它——三个操作一律答 outbound.Unconfigured()，
-// **不发起任何调用**（ADR-0090 决定五：未配置即不得发起）。它不读请求里的 Configuration：真适配器才按
-// outbound.AdmitCall 判，这里连地址都没有。合成替身归票 08、只在测试包，红线不许进生产装配；本壳与替身
-// 不同——它不模拟任何答复，只说「没配」。
-type unconfiguredLabelChannelGateway struct{}
-
-var _ shipmentports.LabelChannelGateway = unconfiguredLabelChannelGateway{}
-
-func (unconfiguredLabelChannelGateway) SubmitLabelRequest(
-	context.Context, shipmentports.LabelChannelRequest,
-) (shipmentports.LabelSubmissionOutcome, error) {
-	return shipmentports.LabelSubmissionOutcome{Outcome: outbound.Unconfigured()}, nil
-}
-
-func (unconfiguredLabelChannelGateway) FetchLabelDocuments(
-	context.Context, shipmentports.LabelChannelRequest,
-) (shipmentports.LabelDocumentFetchOutcome, error) {
-	return shipmentports.LabelDocumentFetchOutcome{Outcome: outbound.Unconfigured()}, nil
-}
-
-func (unconfiguredLabelChannelGateway) QuerySubmission(
-	context.Context, shipmentports.LabelChannelRequest,
-) (shipmentports.LabelSubmissionQueryOutcome, error) {
-	// 「这家渠道提不提供查询口」是渠道的事实；渠道都没配，这一问没有对象。Support 留零值不作任何主张——答「提供」
-	// 是编一个事实，答「该源无查询口」会把这一笔交人对账；读的人先看 Outcome 的未配置格：调用没有发生过。
-	return shipmentports.LabelSubmissionQueryOutcome{Outcome: outbound.Unconfigured()}, nil
-}
-
-// 渠道约束、计价输入、BUY 价卡的显式未配置实现。它们不读请求、不构造任何东西、不作任何业务判断。约束口交零值
-// （ChannelConstraint 零值即未配置，装配适配器据此答 ErrChannelConstraintNotConfigured）；计价输入与 BUY 价卡第二个
-// 返回值为 false。账号使用授权与供应商协议为 nil 时由翻译器自己答未配置。
-
-type unconfiguredChannelConstraints struct{}
-
-func (unconfiguredChannelConstraints) ChannelConstraintFor(
-	context.Context, shipmentports.ChannelSelectionQuery,
-) (pscommercial.ChannelConstraint, error) {
-	return pscommercial.ChannelConstraint{}, nil
-}
-
-type unconfiguredPricingInput struct{}
-
-func (unconfiguredPricingInput) PricingInputFor(
-	context.Context, shipmentports.ChannelSelectionQuery,
-) (pricingdomain.PricingInputSnapshot, bool, error) {
-	return pricingdomain.PricingInputSnapshot{}, false, nil
-}
-
-type unconfiguredBuyPlans struct{}
-
-func (unconfiguredBuyPlans) BuyPlanFor(
-	context.Context, shipmentports.ChannelSelectionQuery, shipmentdomain.ChannelCandidateID,
-) (pricingdomain.PlanEvaluationTarget, bool, error) {
-	return pricingdomain.PlanEvaluationTarget{}, false, nil
-}
-
-func constraintsOrUnconfigured(source pscommercial.ChannelConstraintSource) pscommercial.ChannelConstraintSource {
-	if source == nil {
-		return unconfiguredChannelConstraints{}
-	}
-	return source
-}
-
-func pricingInputOrUnconfigured(source pspricing.PricingInputSource) pspricing.PricingInputSource {
-	if source == nil {
-		return unconfiguredPricingInput{}
-	}
-	return source
-}
-
-func buyPlansOrUnconfigured(source pspricing.ChannelBuyPlanSource) pspricing.ChannelBuyPlanSource {
-	if source == nil {
-		return unconfiguredBuyPlans{}
-	}
-	return source
 }

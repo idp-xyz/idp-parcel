@@ -119,6 +119,10 @@ test('审核答复说人话：三种结果、超出已匹配、范围已裁决�
   match(rangedAuditAnswerText({ outcome: 'DISPUTE_RECORDED' }, '', 'CNY'), /不形成应付、也不算拒绝/);
   match(rangedAuditAnswerText({ outcome: 'REJECTION_RECORDED' }, '', 'CNY'), /追加账单/);
   match(rangedAuditAnswerText({ outcome: 'LINE_NOT_AUDITABLE', matchedAmount: '8000', passedAmount: '5000' }, '', 'CNY', money), /最多只能通过 8000\/CNY，已通过 5000\/CNY/);
+  match(
+    rangedAuditAnswerText({ outcome: 'EXPECTED_COST_EXCEEDED', expectedAmount: '550', expectedPassedAmount: '550' }, '', 'CNY', money),
+    /预期成本一共 550\/CNY，各张账单上已经凭它通过 550\/CNY，再通过这一段就付超了/,
+  );
   match(rangedAuditAnswerText({ outcome: 'RANGE_ALREADY_DECIDED' }, '', 'CNY'), /已经有审核结果/);
   match(rangedAuditAnswerText({ outcome: 'AUDIT_UNDECIDED', undecidedReason: 'AUDIT_AUTHORITY_UNCONFIGURED' }, '', 'CNY'), /审核授权未配置/);
   match(rangedAuditAnswerText({ outcome: 'NUMBERING_RULE_COLLISION', documentType: 'AUDITED_PAYABLE' }, '', 'CNY'), /应付单号/);

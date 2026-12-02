@@ -24,15 +24,16 @@ function captureRequests(): string[] {
   return urls;
 }
 
-// Covers: 不收窄时只剩 view=tied（第一页、缺省序）；按对象收窄时 scope 与 mapping 一起带上；检索词与游标随后。
+// Covers: 缺省问的是还等人裁的（view=awaiting，第一页、缺省序）；按对象收窄时 scope 与 mapping 一起带上；全部并列是
+// view=tied；检索词与游标随后。
 test('并列清单把选择器、检索词与游标一起带上', async () => {
   const urls = captureRequests();
   await listTiedChannelSelectionDecisions();
-  await listTiedChannelSelectionDecisions(tiedChannelSelectionConditions({ scope: 'scope-a', mapping: 'mapping-1' }), 'c1');
-  await listTiedChannelSelectionDecisions(tiedChannelSelectionConditions(undefined, { q: ' CSDN ' }));
+  await listTiedChannelSelectionDecisions(tiedChannelSelectionConditions('awaiting', { scope: 'scope-a', mapping: 'mapping-1' }), 'c1');
+  await listTiedChannelSelectionDecisions(tiedChannelSelectionConditions('tied', undefined, { q: ' CSDN ' }));
   deepEqual(urls, [
-    '/channel-selection-decisions?view=tied',
-    '/channel-selection-decisions?mapping=mapping-1&scope=scope-a&view=tied&after=c1',
+    '/channel-selection-decisions?view=awaiting',
+    '/channel-selection-decisions?mapping=mapping-1&scope=scope-a&view=awaiting&after=c1',
     '/channel-selection-decisions?view=tied&q=CSDN',
   ]);
 });

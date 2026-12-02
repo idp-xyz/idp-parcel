@@ -2193,6 +2193,8 @@ type LabelTransactionRecord struct {
 	// 挂到包裹行就等于把它复制成 N 行，而那正是端口形状当初拒绝的「拆成假的逐件」——复制
 	// 之后没有任何东西说得出这 N 行其实是同一张纸。要按包裹看，从每一行自带的覆盖范围过滤。
 	Documents []LabelTransactionDocumentRow
+	// ManualEntries 是这笔交易上由人经手的那两步的留痕，按录入时刻排；择优建立与连接器交来的结果没有这一条。
+	ManualEntries []ManualLabelEntry
 }
 
 // LabelTransactionDocumentRow 是读面上的一条载荷记录。
@@ -2208,11 +2210,8 @@ type LabelTransactionDocumentRow struct {
 	Granularity    domain.LabelDocumentGranularity
 	CoveredParcels []domain.DeclaredParcelID
 	Digest         string
-	// BodyStored 派生自定位符在不在，不是存下来的一格。
-	//
-	// **它今天恒为假，而这是真话不是默认值**：本体存放是一条未配置的出向缝（ADR-0092
-	// 决定二），文件组件尚不存在，所以每一条载荷都只有摘要没有本体。读面要在页头把这条
-	// 依据讲明白，免得读成「存过但取不回来」——那是两件事。
+	// BodyStored 派生自定位符在不在，不是存下来的一格。为真时本体在 LabelDocumentStore 里、按 Digest 取得回；
+	// 为假是「收到过、没处放」——两者是两件事，读面不把前者画成后者。
 	BodyStored bool
 	ObservedAt time.Time
 }

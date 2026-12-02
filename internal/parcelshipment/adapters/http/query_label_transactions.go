@@ -156,10 +156,38 @@ type labelTransactionRowBody struct {
 	ResultObservedAt        string `json:"resultObservedAt,omitempty"`
 	PriorTransactionID      string `json:"priorTransactionId,omitempty"`
 	PriorLinkKind           string `json:"priorLinkKind,omitempty"`
+	// LabelDocuments 是覆盖到这件包裹的载荷记录（逐件的那条与批的那条都算）。空数组而不是 null，理由同 followUpKinds；
+	// bodyStored 为真的那条拿 digest 去 /label-documents 取本体。
+	LabelDocuments []labelDocumentRowBody `json:"labelDocuments"`
+	// ManualEntries 是这笔交易上由人经手的那两步的留痕（交易级，摊到它的每一行上）。空数组即建立与结果都不是人录的。
+	ManualEntries []labelManualEntryBody `json:"manualEntries"`
+}
+
+// labelManualEntryBody 是一条留痕：哪一步、谁、凭哪份原件、何时。手工建立可以没有原件。
+type labelManualEntryBody struct {
+	Step      string `json:"step"`
+	EnteredBy string `json:"enteredBy"`
+	Original  string `json:"original,omitempty"`
+	EnteredAt string `json:"enteredAt"`
+}
+
+type labelDocumentRowBody struct {
+	Role        string `json:"role"`
+	Format      string `json:"format"`
+	Granularity string `json:"granularity"`
+	Digest      string `json:"digest"`
+	BodyStored  bool   `json:"bodyStored"`
+	ObservedAt  string `json:"observedAt"`
 }
 
 func labelTransactionRowsOf(record ports.LabelTransactionRecord) []labelTransactionRowBody {
 	rows := make([]labelTransactionRowBody, 0, len(record.Parcels))
+	manual := make([]labelManualEntryBody, 0, len(record.ManualEntries))
+	for _, entry := range record.ManualEntries {
+		manual = append(manual, labelManualEntryBody{
+			Step: string(entry.Step), EnteredBy: entry.EnteredBy, Original: entry.Original, EnteredAt: entry.EnteredAt.UTC().Format(time.RFC3339Nano),
+		})
+	}
 	for _, parcel := range record.Parcels {
 		row := labelTransactionRowBody{
 			TransactionID:           record.TransactionID.String(),
@@ -181,6 +209,8 @@ func labelTransactionRowsOf(record ports.LabelTransactionRecord) []labelTransact
 			ContinuedAttemptOpen:    parcel.ContinuedAttemptOpen,
 			ContinuedAttemptDecided: parcel.ContinuedAttemptDecided,
 			EstablishedAt:           record.EstablishedAt.UTC().Format(time.RFC3339Nano),
+			LabelDocuments:          labelDocumentRowsFor(record.Documents, parcel.Parcel),
+			ManualEntries:           manual,
 		}
 		if !record.SubmittedAt.IsZero() {
 			row.SubmittedAt = record.SubmittedAt.UTC().Format(time.RFC3339Nano)
@@ -193,6 +223,31 @@ func labelTransactionRowsOf(record ports.LabelTransactionRecord) []labelTransact
 			row.PriorLinkKind = record.PriorLinkKind.String()
 		}
 		rows = append(rows, row)
+	}
+	return rows
+}
+
+func labelDocumentRowsFor(documents []ports.LabelTransactionDocumentRow, parcel domain.DeclaredParcelID) []labelDocumentRowBody {
+	rows := make([]labelDocumentRowBody, 0, len(documents))
+	for _, document := range documents {
+		covered := false
+		for _, candidate := range document.CoveredParcels {
+			if candidate == parcel {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			continue
+		}
+		rows = append(rows, labelDocumentRowBody{
+			Role:        document.Role,
+			Format:      document.Format,
+			Granularity: document.Granularity.String(),
+			Digest:      document.Digest,
+			BodyStored:  document.BodyStored,
+			ObservedAt:  document.ObservedAt.UTC().Format(time.RFC3339Nano),
+		})
 	}
 	return rows
 }

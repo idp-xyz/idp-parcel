@@ -24,6 +24,7 @@ func rehydrationSpecOf(t *testing.T, decision domain.ChannelSelectionDecision) d
 		DecidedAt:     decision.DecidedAt(),
 		Conclusion:    decision.Conclusion(),
 	}
+	spec.Parcel, _ = decision.Parcel()
 	for _, result := range decision.Results() {
 		row := domain.ChannelCandidateResultSpec{Candidate: result.Candidate(), Outcome: result.Outcome()}
 		if evaluation, present := result.Evaluation(); present {

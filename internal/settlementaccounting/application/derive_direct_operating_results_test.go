@@ -17,19 +17,19 @@ func TestDirectOperatingResultsUseTheExistingDerive(t *testing.T) {
 		parcel.String(): {
 			ServiceForm: ports.ServiceFormLabelChannel,
 			Estimates: []ports.DirectAmount{
-				{Source: "charge-1", Currency: "CNY", AmountMinor: 10000, Period: "2026-11-20", PeriodStated: true},
+				{Source: "charge-1", Currency: "CNY", AmountMinor: 10000},
 			},
 			ExpectedCosts: []ports.DirectAmount{
 				{Source: "cost-v1", Currency: "CNY", AmountMinor: 4000},
 			},
 			Receivables: []ports.DirectAmount{
-				{Source: "charge-1", Currency: "CNY", AmountMinor: 10000, Period: "2026-11-20", PeriodStated: true},
+				{Source: "charge-1", Currency: "CNY", AmountMinor: 10000},
 			},
 			Payables: []ports.DirectAmount{
-				{Source: "payable-1", Currency: "CNY", AmountMinor: 4500, Period: "2026-11-20", PeriodStated: true},
+				{Source: "payable-1", Currency: "CNY", AmountMinor: 4500},
 			},
 			Credits: []ports.DirectAmount{
-				{Source: "credit-1@v1", Currency: "CNY", AmountMinor: 500, Period: "2026-11-20", PeriodStated: true},
+				{Source: "credit-1@v1", Currency: "CNY", AmountMinor: 500},
 			},
 		},
 	}}
@@ -78,7 +78,7 @@ func TestDirectOperatingResultsUseTheExistingDerive(t *testing.T) {
 func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 	tenant := directTenant(t)
 	parcel := directParcel(t, "parcel-1")
-	customer := []ports.DirectAmount{{Source: "charge-1", Currency: "CNY", AmountMinor: 10000, Period: "2026-11-20", PeriodStated: true}}
+	customer := []ports.DirectAmount{{Source: "charge-1", Currency: "CNY", AmountMinor: 10000}}
 
 	t.Run("没采用", func(t *testing.T) {
 		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
@@ -113,7 +113,7 @@ func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 				Estimates:     customer,
 				ExpectedCosts: []ports.DirectAmount{{Source: "cost", Currency: "CNY", AmountMinor: 1000}},
 				Receivables:   customer,
-				Payables:      []ports.DirectAmount{{Source: "payable", Currency: "CNY", AmountMinor: 1000, Period: "2026-11-20", PeriodStated: true}},
+				Payables:      []ports.DirectAmount{{Source: "payable", Currency: "CNY", AmountMinor: 1000}},
 			},
 		}}
 		handler, results, dispositions := directHandler(t, facts, true, true)
@@ -141,71 +141,6 @@ func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 			t.Fatalf("币种不同应待判断，saves=%d disposition=%s", results.saves, dispositions.saved)
 		}
 	})
-
-	t.Run("供应商账期不同", func(t *testing.T) {
-		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
-			parcel.String(): {
-				ServiceForm: ports.ServiceFormLabelChannel,
-				Receivables: customer,
-				Payables:    []ports.DirectAmount{{Source: "payable", Currency: "CNY", AmountMinor: 1000, Period: "2026-12-01", PeriodStated: true}},
-			},
-		}}
-		handler, results, _ := directHandler(t, facts, false, true)
-		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
-			t.Fatal(err)
-		}
-		if results.saves != 1 || len(results.records) != 1 {
-			t.Fatalf("归属日与主张账期不是同一种标识，应仍派生，saves=%d records=%d", results.saves, len(results.records))
-		}
-		stored := directStored(t, results, tenant, parcel.String(), domain.ConfirmedBasis)
-		_, margin := stored.Result.Margin()
-		if stored.Result.Period().String() != "DIRECT" || margin != 9000 || len(stored.Result.Components()) != 2 {
-			t.Fatalf("应写入 DIRECT 且组成项都在：period=%s margin=%d components=%d", stored.Result.Period(), margin, len(stored.Result.Components()))
-		}
-	})
-
-	t.Run("主张上多个账期", func(t *testing.T) {
-		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
-			parcel.String(): {
-				ServiceForm: ports.ServiceFormLabelChannel,
-				Receivables: customer,
-				Payables:    []ports.DirectAmount{{Source: "payable", Currency: "CNY", AmountMinor: 1000, Period: "", PeriodStated: true}},
-			},
-		}}
-		handler, results, dispositions := directHandler(t, facts, false, true)
-		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
-			t.Fatal(err)
-		}
-		if results.saves != 0 || len(results.records) != 0 || dispositions.saved != application.DirectOperatingPendingJudgment.String() {
-			t.Fatalf("主张账期对不齐应待判断且不写毛利，saves=%d records=%d disposition=%s", results.saves, len(results.records), dispositions.saved)
-		}
-	})
-
-	t.Run("客户侧没有归属日", func(t *testing.T) {
-		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
-			parcel.String(): {
-				ServiceForm: ports.ServiceFormLabelChannel,
-				Estimates: []ports.DirectAmount{
-					{Source: "charge-1", Currency: "CNY", AmountMinor: 10000, Period: "", PeriodStated: false},
-				},
-				ExpectedCosts: []ports.DirectAmount{
-					{Source: "cost-v1", Currency: "CNY", AmountMinor: 4000},
-				},
-			},
-		}}
-		handler, results, _ := directHandler(t, facts, true, false)
-		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
-			t.Fatal(err)
-		}
-		if results.saves != 1 || len(results.records) != 1 {
-			t.Fatalf("没写下归属日不应挡住派生，saves=%d records=%d", results.saves, len(results.records))
-		}
-		stored := directStored(t, results, tenant, parcel.String(), domain.EstimatedBasis)
-		_, margin := stored.Result.Margin()
-		if stored.Result.Period().String() != "DIRECT" || margin != 6000 {
-			t.Fatalf("应写入 DIRECT：period=%s margin=%d", stored.Result.Period(), margin)
-		}
-	})
 }
 
 func TestDirectOperatingResultsStayIncompleteWhenCostCannotBeAttributed(t *testing.T) {
@@ -214,16 +149,16 @@ func TestDirectOperatingResultsStayIncompleteWhenCostCannotBeAttributed(t *testi
 	paired := ports.ParcelDirectFacts{
 		ServiceForm: ports.ServiceFormLabelChannel,
 		Estimates: []ports.DirectAmount{
-			{Source: "charge-1", Currency: "CNY", AmountMinor: 10000, Period: "2026-11-20", PeriodStated: true},
+			{Source: "charge-1", Currency: "CNY", AmountMinor: 10000},
 		},
 		ExpectedCosts: []ports.DirectAmount{
 			{Source: "cost-v1", Currency: "CNY", AmountMinor: 4000},
 		},
 		Receivables: []ports.DirectAmount{
-			{Source: "charge-1", Currency: "CNY", AmountMinor: 10000, Period: "2026-11-20", PeriodStated: true},
+			{Source: "charge-1", Currency: "CNY", AmountMinor: 10000},
 		},
 		Payables: []ports.DirectAmount{
-			{Source: "payable-1", Currency: "CNY", AmountMinor: 4500, Period: "2026-11-20", PeriodStated: true},
+			{Source: "payable-1", Currency: "CNY", AmountMinor: 4500},
 		},
 	}
 	for _, tc := range []struct {
@@ -257,7 +192,7 @@ func TestDirectOperatingResultsDoNotTreatSupplierAloneAsAMargin(t *testing.T) {
 		parcel.String(): {
 			ServiceForm:   ports.ServiceFormLabelChannel,
 			ExpectedCosts: []ports.DirectAmount{{Source: "cost-v1", Currency: "CNY", AmountMinor: 4000}},
-			Payables:      []ports.DirectAmount{{Source: "payable-1", Currency: "CNY", AmountMinor: 4500, Period: "2026-11-20", PeriodStated: true}},
+			Payables:      []ports.DirectAmount{{Source: "payable-1", Currency: "CNY", AmountMinor: 4500}},
 		},
 	}}
 	handler, results, dispositions := directHandler(t, facts, true, true)
@@ -269,31 +204,37 @@ func TestDirectOperatingResultsDoNotTreatSupplierAloneAsAMargin(t *testing.T) {
 	}
 }
 
-func TestConfirmedBasisDoesNotCollapseMultiplePayablesOrCredits(t *testing.T) {
+// Covers: dox/contexts/settlement-accounting.md「调整、分摊与经营结果」——已确认口径把一件上的审核应付与贷项逐笔各计一次、
+// 相加，不因多于一笔答待判断：基础运费与承运商事后调整各成一笔应付时毛利减去两笔之和，多笔贷项各加回一次。
+func TestConfirmedBasisSumsEveryPayableAndCreditOnTheParcel(t *testing.T) {
 	tenant := directTenant(t)
 	parcel := directParcel(t, "parcel-1")
-	receivable := []ports.DirectAmount{{Source: "charge-1", Currency: "CNY", AmountMinor: 10000, Period: "2026-11-20", PeriodStated: true}}
+	receivable := []ports.DirectAmount{{Source: "charge-1", Currency: "CNY", AmountMinor: 10000}}
 	for _, tc := range []struct {
-		name     string
-		payables []ports.DirectAmount
-		credits  []ports.DirectAmount
+		name       string
+		payables   []ports.DirectAmount
+		credits    []ports.DirectAmount
+		margin     int64
+		components int
 	}{
 		{
-			name: "两笔审核应付",
+			name: "基础运费与承运商调整各一笔应付",
 			payables: []ports.DirectAmount{
-				{Source: "payable-1", Currency: "CNY", AmountMinor: 4500, Period: "2026-11-20", PeriodStated: true},
-				{Source: "payable-2", Currency: "CNY", AmountMinor: 1500, Period: "2026-11-20", PeriodStated: true},
+				{Source: "payable-1", Currency: "CNY", AmountMinor: 4500},
+				{Source: "payable-2", Currency: "CNY", AmountMinor: 1500},
 			},
+			margin: 4000, components: 3,
 		},
 		{
 			name: "两笔贷项",
 			payables: []ports.DirectAmount{
-				{Source: "payable-1", Currency: "CNY", AmountMinor: 4500, Period: "2026-11-20", PeriodStated: true},
+				{Source: "payable-1", Currency: "CNY", AmountMinor: 4500},
 			},
 			credits: []ports.DirectAmount{
-				{Source: "credit-1@v1", Currency: "CNY", AmountMinor: 500, Period: "2026-11-20", PeriodStated: true},
-				{Source: "credit-2@v1", Currency: "CNY", AmountMinor: 200, Period: "2026-11-20", PeriodStated: true},
+				{Source: "credit-1@v1", Currency: "CNY", AmountMinor: 500},
+				{Source: "credit-2@v1", Currency: "CNY", AmountMinor: 200},
 			},
+			margin: 6200, components: 4,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -306,10 +247,15 @@ func TestConfirmedBasisDoesNotCollapseMultiplePayablesOrCredits(t *testing.T) {
 				},
 			}}, false, true)
 			if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
-				t.Fatalf("%s 应待判断，派生却失败：%v", tc.name, err)
+				t.Fatalf("%s 派生失败：%v", tc.name, err)
 			}
-			if results.saves != 0 || len(results.records) != 0 || dispositions.saved != application.DirectOperatingPendingJudgment.String() {
-				t.Fatalf("%s 应待判断且不加总、不挑一笔，saves=%d records=%d disposition=%s", tc.name, results.saves, len(results.records), dispositions.saved)
+			if results.saves != 1 || dispositions.saved != "" {
+				t.Fatalf("%s 应出一份已确认结果，saves=%d disposition=%s", tc.name, results.saves, dispositions.saved)
+			}
+			stored := directStored(t, results, tenant, parcel.String(), domain.ConfirmedBasis)
+			_, margin := stored.Result.Margin()
+			if stored.Result.Period().String() != "DIRECT" || margin != tc.margin || len(stored.Result.Components()) != tc.components {
+				t.Fatalf("%s：period=%s margin=%d components=%d", tc.name, stored.Result.Period(), margin, len(stored.Result.Components()))
 			}
 		})
 	}

@@ -50,10 +50,14 @@ func (registry *ChannelSelectionDecisions) Append(
 		return ports.ChannelSelectionDecisionAppendOutcomeInvalid, fmt.Errorf("append channel selection decision: %w", err)
 	}
 
+	var parcel sql.NullString
+	if recorded, present := decision.Parcel(); present {
+		parcel = sql.NullString{String: recorded.String(), Valid: true}
+	}
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO parcel_shipment.channel_selection_decision
-			(tenant_id, decision_id, scope_ref, mapping_ref, assembled_as_of, rule, decided_at, conclusion)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			(tenant_id, decision_id, scope_ref, mapping_ref, assembled_as_of, rule, decided_at, conclusion, parcel_ref)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		 ON CONFLICT DO NOTHING`,
 		decision.Tenant().String(),
 		decision.ID().String(),
@@ -63,6 +67,7 @@ func (registry *ChannelSelectionDecisions) Append(
 		decision.Rule().String(),
 		decision.DecidedAt(),
 		decision.Conclusion().String(),
+		parcel,
 	)
 	if err != nil {
 		return ports.ChannelSelectionDecisionAppendOutcomeInvalid, fmt.Errorf("append channel selection decision: %w", err)
@@ -97,9 +102,10 @@ func (registry *ChannelSelectionDecisions) Append(
 	return ports.ChannelSelectionDecisionAppended, nil
 }
 
-// channelSelectionDecisionRow 是头行读回的一行。
+// channelSelectionDecisionRow 是头行读回的一行；包裹可空（这一列之前落下的决定没有它）。
 type channelSelectionDecisionRow struct {
 	id            string
+	parcel        sql.NullString
 	scope         string
 	mapping       string
 	assembledAsOf time.Time
@@ -131,7 +137,7 @@ func (registry *ChannelSelectionDecisions) ListBySubject(
 	}
 
 	rows, err := querier.Query(ctx,
-		`SELECT decision_id, scope_ref, mapping_ref, assembled_as_of, rule, decided_at, conclusion
+		`SELECT decision_id, scope_ref, mapping_ref, assembled_as_of, rule, decided_at, conclusion, parcel_ref
 		   FROM parcel_shipment.channel_selection_decision
 		  WHERE tenant_id = $1
 		    AND scope_ref = $2
@@ -146,7 +152,7 @@ func (registry *ChannelSelectionDecisions) ListBySubject(
 	for rows.Next() {
 		var head channelSelectionDecisionRow
 		if err := rows.Scan(&head.id, &head.scope, &head.mapping, &head.assembledAsOf,
-			&head.rule, &head.decidedAt, &head.conclusion); err != nil {
+			&head.rule, &head.decidedAt, &head.conclusion, &head.parcel); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("list channel selection decisions: %w", err)
 		}
@@ -230,6 +236,12 @@ func rehydrateChannelSelectionDecision(
 	if err != nil {
 		return domain.ChannelSelectionDecision{}, err
 	}
+	var parcel domain.DeclaredParcelID
+	if head.parcel.Valid {
+		if parcel, err = domain.NewDeclaredParcelID(head.parcel.String); err != nil {
+			return domain.ChannelSelectionDecision{}, err
+		}
+	}
 
 	results := make([]domain.ChannelCandidateResultSpec, 0, len(candidates))
 	for _, row := range candidates {
@@ -263,6 +275,7 @@ func rehydrateChannelSelectionDecision(
 		ID:            id,
 		Tenant:        tenant,
 		Subject:       subject,
+		Parcel:        parcel,
 		AssembledAsOf: head.assembledAsOf,
 		Rule:          rule,
 		DecidedAt:     head.decidedAt,

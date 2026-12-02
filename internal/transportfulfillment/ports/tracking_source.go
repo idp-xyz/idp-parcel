@@ -60,7 +60,8 @@ type SourceTime struct {
 //
 // SourceEventID 由源给，源不给就空着。它与 Source 合起来是接收形态的幂等锚（ADR-0090 决定四：
 // 锚在已有身份上，不新造传输层的键）；没有它的素材**不判重**——按内容摘要判重等于替源发明一个
-// 身份，那也是代铸。
+// 身份，那也是代铸。源不给事件号、却每次都把全部事件再交回来的（拉取形态常见），由那家适配器拿
+// 源自己给的几格拼一个稳定的标识，取哪几格写在适配器里；仍不取整条内容的摘要。
 //
 // StatusReference 是源的原始状态词或码，原样引用、不解释、不映射；哪家源的哪个码表示什么属
 // 实例半边。CorrectionOf 是源**显式声明**的「本条更正了哪条」（按源事件标识），源不声明就空；
@@ -145,8 +146,15 @@ type TrackingPullOutcome struct {
 // 交回已经分好格的封闭代数，不是 `*http.Response`，也不是裸 error（ADR-0090 决定三）。
 // **error 只留给调用方的错**——请求不合法、上下文取消；线路上的一切都必须落进 Disposition。
 //
-// **本口今天没有生产实现，这是设计而不是欠账。** 各家源的适配器按渠道适配缝备忘「一类数据
-// 一张票」逐家另立；合成替身只在 `adapters/trackingsource` 的测试里，生产代码导入不了它。
+// 各家源的适配器逐家另立在 `adapters/trackingsource/<源>` 下，每家认一个轨迹源端点上的 kind；合成替身只在
+// `adapters/trackingsource` 的测试里，生产代码导入不了它。哪个源走哪一家，由登记的轨迹源端点决定
+// （TrackingSourceEndpointRegistry），本口不选。
 type TrackingSource interface {
 	Pull(ctx context.Context, request TrackingPullRequest) (TrackingPullOutcome, error)
+}
+
+// TrackingSourceReadiness 是适配器在发起之前能自查的那一半配置：凭据变量在运行环境里有没有值。实现了它的适配器，拉取
+// 节拍在问任何一份凭证之前先问一次；列出缺口即这个源这一拍不问——不发起调用，也不在拉取册上记一次问过。
+type TrackingSourceReadiness interface {
+	MissingConfiguration(request TrackingPullRequest) []string
 }
