@@ -20,6 +20,8 @@ const missingWords: Record<string, string> = {
   ESTIMATE_DIMENSIONS_MISSING: '尺寸',
   ESTIMATE_RECIPIENT_POSTAL_MISSING: '收件邮编',
   ESTIMATE_ORIGIN_POSTAL_MISSING: '寄件邮编',
+  // 网络可达性判成资料不足(不是不可达):指名申报包裹。缺的是哪一格判断不带,实际撞上的是寄收两头的国家或地区、邮编没报全。
+  REACHABILITY_INSUFFICIENT_EVIDENCE: '判断能否送达所需的资料(通常是寄收两头的国家或地区与邮编)',
 };
 
 /** 词表里受理前估价那一族的缺口码,给契约测试对着 Go 源核两边字面是否一致。 */

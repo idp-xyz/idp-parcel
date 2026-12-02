@@ -24,6 +24,8 @@ import { ShipmentNo } from './refs';
 import { ShipmentDetailBody } from './shipment-detail-body';
 import { detailOnBehalfActionOf } from './on-behalf';
 import { OnBehalfPanel, type OnBehalfTarget } from './OnBehalfPanel';
+import { mayOfferSupplement } from './on-behalf-supplement';
+import { OnBehalfSupplementPanel } from './OnBehalfSupplementPanel';
 import { shipmentRecordOnBehalfDecision } from '../operator-grants';
 import { useMayMakeDecision } from '../use-operator-grants';
 import { currentDisplayTimeZone, zoneLabel } from '../moment';
@@ -149,6 +151,8 @@ export function ShipmentRequestDetailPage({
   const [reloadToken, setReloadToken] = useState(0);
   // 正在办的代录动作。记的是打开那一刻的对象：办完重读运单时这一条照旧摆着，结果不随正文重挂被卸掉。
   const [acting, setActing] = useState<OnBehalfTarget | null>(null);
+  // 正在办的代录补充。记的是打开那一刻读到的运单：它的当前提交版本是这次补充的基准，重读之后也不跟着换。
+  const [supplementing, setSupplementing] = useState<ShipmentRequestDetail | null>(null);
   const mayRecordOnBehalf = useMayMakeDecision(shipmentRecordOnBehalfDecision);
   const names = useCustomerNames();
 
@@ -176,6 +180,8 @@ export function ShipmentRequestDetailPage({
   const lane = fromCountry && toCountry ? `${countryLabel(fromCountry, refdata)} → ${countryLabel(toCountry, refdata)}` : '';
   // 代录动作摆不摆只是呈现：撤不撤得了、哪一件取消得了照旧由服务端裁决（dox/decisions.md「运单代录」）。
   const onBehalfAction = view && mayRecordOnBehalf ? detailOnBehalfActionOf(view) : null;
+  const offerSupplement = view !== undefined && mayRecordOnBehalf && mayOfferSupplement(view);
+  const idle = acting === null && supplementing === null;
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-editor">
@@ -218,7 +224,12 @@ export function ShipmentRequestDetailPage({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {view && onBehalfAction && acting === null ? (
+          {view && offerSupplement && idle ? (
+            <Button variant="secondary" size="sm" onClick={() => setSupplementing(view)}>
+              补充资料
+            </Button>
+          ) : null}
+          {view && onBehalfAction && idle ? (
             <Button
               variant="secondary"
               size="sm"
@@ -265,6 +276,14 @@ export function ShipmentRequestDetailPage({
           key={`${acting.action}:${acting.ref.shipmentRequestId}`}
           target={acting}
           onClose={() => setActing(null)}
+          onDone={() => setReloadToken((token) => token + 1)}
+        />
+      ) : null}
+      {supplementing ? (
+        <OnBehalfSupplementPanel
+          key={`${supplementing.shipmentRequestId}:${supplementing.submissionVersionId}`}
+          view={supplementing}
+          onClose={() => setSupplementing(null)}
           onDone={() => setReloadToken((token) => token + 1)}
         />
       ) : null}

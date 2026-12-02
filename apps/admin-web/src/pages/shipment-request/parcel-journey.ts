@@ -188,7 +188,12 @@ function standingItemsOf(standing: ShipmentStandingRecords, which: (parcelId: st
   const by = (record: OnBehalfRecordView) => `${standing.operatorOf(record.recordedBy)} 代录，凭原件 ${record.original}`;
   const cancelledParcels = new Set(standing.cancelled.map((item) => item.parcelId));
   const cancellationBy = (parcelId: string) => standing.onBehalf.find((record) => record.kind === 'PARCEL_CANCELLATION' && record.parcelId === parcelId);
-  const actions: Record<string, string> = { SUBMISSION: '运单提交', WITHDRAWAL: '运单撤回', PARCEL_CANCELLATION: '取消申请' };
+  const actions: Record<string, string> = {
+    SUBMISSION: '运单提交',
+    SUPPLEMENT: '资料补充',
+    WITHDRAWAL: '运单撤回',
+    PARCEL_CANCELLATION: '取消申请',
+  };
   return [
     ...standing.cancelled.map((item) => {
       const record = cancellationBy(item.parcelId);

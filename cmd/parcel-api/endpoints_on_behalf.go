@@ -19,13 +19,16 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
-// 本文件是运单代录的三个口（dox/decisions.md「运单代录」）：运营照客户的指令原件替客户提交运单、撤回运单、取消包裹。
+// 本文件是运单代录的各口（dox/decisions.md「运单代录」）：运营照客户的指令原件替客户提交运单、补充运单、撤回运单、取消包裹。
 
 type onBehalfWiring struct {
 	// submissionIntake 由本特性自建：代录提交要预取生产归属，比 channels 里共享的运营决定 Intake 多一样依赖。没接线的装配
 	// 这一格为空，那一行答未配置。
 	submissionIntake *shipmenthttp.OnBehalfSubmissionIntake
 	submission       shipmenthttp.OnBehalfSubmissionHandler
+	// supplementIntake 同样自建：代录补充要读委托聚合的当前提交版本，共享的那只 Intake 只有委托寻址。
+	supplementIntake *shipmenthttp.OnBehalfSupplementIntake
+	supplement       shipmenthttp.OnBehalfSupplementHandler
 	records          psports.OnBehalfRecordStore
 	withdrawal       shipmenthttp.OnBehalfWithdrawalHandler
 	cancellation     shipmenthttp.OnBehalfCancellationHandler
@@ -35,6 +38,9 @@ func init() {
 	registerEndpoints(endpointFeature[onBehalfWiring]{
 		lines: map[string]endpointLine{
 			"/shipment-requests-on-behalf": {
+				method: http.MethodPost, face: decisionFace(accessidentity.DecisionShipmentRequestRecordOnBehalf), ownIntake: true,
+			},
+			"/shipment-request-supplements-on-behalf": {
 				method: http.MethodPost, face: decisionFace(accessidentity.DecisionShipmentRequestRecordOnBehalf), ownIntake: true,
 			},
 			"/shipment-request-withdrawals-on-behalf": {
@@ -72,6 +78,16 @@ func init() {
 			if err != nil {
 				return onBehalfWiring{}, err
 			}
+			// 代录补充进的是客户渠道那一只受控补充编排：新版本落库与「新提交版本已形成」信封同一事务（supplementBoundary）。
+			supplement, err := buildCustomerSupplementOrchestration(sources.db)
+			if err != nil {
+				return onBehalfWiring{}, err
+			}
+			wiring.supplement = onBehalfSupplement{inner: supplement, transactor: sources.db.Transactor(), records: wiring.records}
+			wiring.supplementIntake, err = buildOnBehalfSupplementIntake(sources.operatorMinter, sources.db)
+			if err != nil {
+				return onBehalfWiring{}, err
+			}
 			return wiring, nil
 		},
 		mount: func(channels endpointChannels, wiring onBehalfWiring) []httpapi.BusinessEndpoint {
@@ -79,8 +95,13 @@ func init() {
 			if wiring.submissionIntake != nil {
 				submissionIntake = wiring.submissionIntake
 			}
+			supplementIntake := shipmenthttp.OnBehalfSupplementReception(shipmenthttp.UnconfiguredIntake{})
+			if wiring.supplementIntake != nil {
+				supplementIntake = wiring.supplementIntake
+			}
 			return []httpapi.BusinessEndpoint{
 				{Pattern: "/shipment-requests-on-behalf", Handler: shipmenthttp.NewSubmitShipmentRequestOnBehalfEndpoint(submissionIntake, wiring.submission)},
+				{Pattern: "/shipment-request-supplements-on-behalf", Handler: shipmenthttp.NewSupplementShipmentRequestOnBehalfEndpoint(supplementIntake, wiring.supplement)},
 				// 三口挂「运营决定」能力面，认证的是「运单代录」这一种决定；写开关换不了它们。客户渠道的提交口、撤回口、取消口照旧只认
 				// 客户端凭据，不因为有了代录而放操作者令牌进去。
 				{Pattern: "/shipment-request-withdrawals-on-behalf", Handler: shipmenthttp.NewWithdrawShipmentRequestOnBehalfEndpoint(channels.operatorDecisions.shipmentOnBehalf, wiring.withdrawal)},
@@ -120,6 +141,34 @@ func (face onBehalfSubmission) Handle(
 		return face.records.RecordOnBehalf(txCtx, record)
 	}); err != nil {
 		return shipmentapp.SubmitShipmentRequestResult{}, err
+	}
+	return result, nil
+}
+
+// onBehalfSupplement 在补充编排答完之后落留痕，做法同 onBehalfSubmission：编排自己管事务，留痕包不进去。新版本立下了、
+// 或是那一次的重放才记；基准过期、来源冲突、决定已形成与未决都没有立下新版本，不记——先记了会把这把键的那一行占掉。
+type onBehalfSupplement struct {
+	inner      shipmenthttp.SupplementHandler
+	transactor bentoapp.Transactor
+	records    psports.OnBehalfRecordStore
+}
+
+func (face onBehalfSupplement) Handle(
+	ctx context.Context,
+	command shipmentapp.FormNewSubmissionVersionCommand,
+	record psports.OnBehalfRecord,
+) (shipmentapp.FormNewSubmissionVersionResult, error) {
+	result, err := face.inner.Handle(ctx, command)
+	if err != nil {
+		return shipmentapp.FormNewSubmissionVersionResult{}, err
+	}
+	if outcome := result.Outcome(); outcome != shipmentapp.SupplementRecorded && outcome != shipmentapp.SupplementAlreadyHandled {
+		return result, nil
+	}
+	if err := face.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		return face.records.RecordOnBehalf(txCtx, record)
+	}); err != nil {
+		return shipmentapp.FormNewSubmissionVersionResult{}, err
 	}
 	return result, nil
 }
@@ -205,4 +254,25 @@ func buildOnBehalfFaces(db *bentopg.DB) (onBehalfWiring, error) {
 		withdrawal:   onBehalfWithdrawal{transactor: transactor, inner: withdrawal, records: records},
 		cancellation: onBehalfCancellation{transactor: transactor, inner: cancellation, records: records},
 	}, nil
+}
+
+// buildOnBehalfSupplementIntake 装运单代录的补充口 Intake：认证方同上；委托按标识在租户里找（与撤回、取消同一只寻址），
+// 没提到的格从委托仓储读回的当前提交版本取。
+func buildOnBehalfSupplementIntake(minter *accessidentity.OperatorMinter, db *bentopg.DB) (*shipmenthttp.OnBehalfSupplementIntake, error) {
+	if minter == nil {
+		return nil, fmt.Errorf("on-behalf supplement intake needs a minter")
+	}
+	authenticator, err := psaccess.NewOperatorAuthenticator(minter)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := pspostgres.NewShipmentRequestViews(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: on-behalf supplement targets: %w", err)
+	}
+	requests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: on-behalf supplement requests: %w", err)
+	}
+	return shipmenthttp.NewOnBehalfSupplementIntake(authenticator, targets, requests, systemClock{})
 }

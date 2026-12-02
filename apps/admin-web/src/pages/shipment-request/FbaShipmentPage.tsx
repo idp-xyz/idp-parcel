@@ -132,10 +132,53 @@ export function FbaShipmentPage() {
             <Field label="平台仓地址" required error={errors.warehouseAddress}>
               <textarea {...headInput('warehouseAddress')} className={`${inputClass} min-h-[56px]`} />
             </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="发货联系人">
+                <input {...headInput('senderName')} autoComplete="off" />
+              </Field>
+              <Field label="发货电话">
+                <input {...headInput('senderPhone')} inputMode="tel" autoComplete="off" />
+              </Field>
+              <Field label="发货国家或地区">
+                <input {...headInput('senderCountryCode')} placeholder="两位代码,如 CN" />
+              </Field>
+              <Field label="发货邮编">
+                <input {...headInput('senderPostalCode')} />
+              </Field>
+              <Field label="发货省或州">
+                <input {...headInput('senderRegion')} />
+              </Field>
+              <Field label="发货城市">
+                <input {...headInput('senderCity')} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="平台仓联系人">
+                <input {...headInput('warehouseContactName')} autoComplete="off" />
+              </Field>
+              <Field label="平台仓电话">
+                <input {...headInput('warehouseContactPhone')} inputMode="tel" autoComplete="off" />
+              </Field>
+              <Field label="平台仓国家或地区">
+                <input {...headInput('warehouseCountryCode')} placeholder="两位代码,如 US" />
+              </Field>
+              <Field label="平台仓邮编">
+                <input {...headInput('warehousePostalCode')} />
+              </Field>
+              <Field label="平台仓省或州">
+                <input {...headInput('warehouseRegion')} />
+              </Field>
+              <Field label="平台仓城市">
+                <input {...headInput('warehouseCity')} />
+              </Field>
+            </div>
             <Field label="目的地" required error={errors.destinationServiceScope} hint="平台仓所在的国家或地区。">
               <input {...headInput('destinationServiceScope')} />
             </Field>
           </div>
+          <p className="type-caption leading-4 text-idpxyz-textMuted mt-2">
+            两头的联系人、电话、国家、邮编、省州、城市页面不拦:要不要由服务产品的接单规则与价卡定,缺了会停在等客户补充。
+          </p>
         </Section>
 
         <Section title={`箱子(${form.boxes.length} 箱)`}>

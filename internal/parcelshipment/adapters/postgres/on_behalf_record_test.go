@@ -15,8 +15,9 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
-// Covers: 运单代录留痕（迁移 0040）——代录人与所凭原件按（租户、命令种类、请求键、包裹）落一行；同一把键重放不写第二行、
-// 先落的原件不被换掉；撤回与取消、取消的两件包裹各是各的行；缺原件、撤回却指了包裹、取消没指包裹的记录不落。
+// Covers: 运单代录留痕（迁移 0040、0041）——代录人与所凭原件按（租户、命令种类、请求键、包裹）落一行；同一把键重放不写
+// 第二行、先落的原件不被换掉；撤回、补充与取消、取消的两件包裹各是各的行；缺原件、撤回或补充却指了包裹、取消没指包裹的
+// 记录不落。
 func TestOnBehalfRecordsAreWrittenOncePerKey(t *testing.T) {
 	pool := pgtest.Pool(t)
 	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
@@ -47,6 +48,7 @@ func TestOnBehalfRecordsAreWrittenOncePerKey(t *testing.T) {
 		record(domain.OnBehalfWithdrawal, "withdrawal-on-behalf:REQ-1", "", "SYN-MAIL-OTHER"),
 		record(domain.OnBehalfParcelCancellation, "key-1", "parcel-1", "SYN-TICKET-1"),
 		record(domain.OnBehalfParcelCancellation, "key-1", "parcel-2", "SYN-TICKET-1"),
+		record(domain.OnBehalfSupplement, "supplement-on-behalf:REQ-1:VERSION-1", "", "SYN-TICKET-2"),
 	} {
 		if err := write(item); err != nil {
 			t.Fatalf("落留痕 %s/%s：%v", item.Kind, item.Parcel, err)
@@ -55,6 +57,7 @@ func TestOnBehalfRecordsAreWrittenOncePerKey(t *testing.T) {
 	for name, bad := range map[string]ports.OnBehalfRecord{
 		"缺原件":     record(domain.OnBehalfWithdrawal, "key-9", "", "  "),
 		"撤回指了包裹":  record(domain.OnBehalfWithdrawal, "key-9", "parcel-1", "SYN-MAIL-1"),
+		"补充指了包裹":  record(domain.OnBehalfSupplement, "key-9", "parcel-1", "SYN-MAIL-1"),
 		"取消没指包裹":  record(domain.OnBehalfParcelCancellation, "key-9", "", "SYN-MAIL-1"),
 		"命令种类不成立": record(domain.OnBehalfCommandKindInvalid, "key-9", "", "SYN-MAIL-1"),
 	} {
@@ -65,8 +68,8 @@ func TestOnBehalfRecordsAreWrittenOncePerKey(t *testing.T) {
 
 	var rows int
 	var original string
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM parcel_shipment.on_behalf_record`).Scan(&rows); err != nil || rows != 3 {
-		t.Fatalf("留痕 %d 行 err=%v, want 3（重放不写第二行）", rows, err)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM parcel_shipment.on_behalf_record`).Scan(&rows); err != nil || rows != 4 {
+		t.Fatalf("留痕 %d 行 err=%v, want 4（重放不写第二行）", rows, err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT original FROM parcel_shipment.on_behalf_record
 	      WHERE command_kind = 'WITHDRAWAL' AND request_key = 'withdrawal-on-behalf:REQ-1'`).Scan(&original); err != nil || original != "SYN-MAIL-1" {

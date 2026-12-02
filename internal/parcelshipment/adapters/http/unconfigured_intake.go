@@ -67,6 +67,11 @@ func (UnconfiguredIntake) IntakeSubmissionOnBehalf(context.Context, *http.Reques
 	return application.SubmitShipmentRequestCommand{}, ports.OnBehalfRecord{}, ErrAccessChannelNotConfigured
 }
 
+// IntakeSupplementOnBehalf 同 IntakeSupplement。
+func (UnconfiguredIntake) IntakeSupplementOnBehalf(context.Context, *http.Request) (application.FormNewSubmissionVersionCommand, ports.OnBehalfRecord, error) {
+	return application.FormNewSubmissionVersionCommand{}, ports.OnBehalfRecord{}, ErrAccessChannelNotConfigured
+}
+
 // IntakeWithdrawal 同 IntakeSubmission：不读请求，只答未配置。
 func (UnconfiguredIntake) IntakeWithdrawal(context.Context, *http.Request) (application.WithdrawShipmentRequestCommand, error) {
 	return application.WithdrawShipmentRequestCommand{}, ErrAccessChannelNotConfigured

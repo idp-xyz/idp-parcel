@@ -87,6 +87,40 @@ export const withdrawalOutcomeViews: Record<WithdrawalOutcome, OutcomeView> = {
   },
 };
 
+// 代录补充的结果词表（dox/decisions.md「运单代录」）。只有立下新版本是这次动作成立；其余各格都是同等有效的业务答案，
+// 运单没有被这次请求改动。按结果码查，认不得的码由调用方照原码显示。
+export const supplementOutcomeViews: Record<string, OutcomeView> = {
+  SUPPLEMENT_RECORDED: {
+    label: '补充已记下',
+    affirmative: true,
+    note: '这票运单立了一个新的提交版本，受理判断按新版本重新来。没提到的格照原样带了过来，先前的版本都留着。',
+  },
+  SUPPLEMENT_ALREADY_HANDLED: {
+    label: '这份补充已经记过',
+    note: '同一份补充此前已经记下，这一次没有再立新版本。',
+  },
+  SUPPLEMENT_SOURCE_CONFLICT: {
+    label: '这一版上已经补过别的内容',
+    note: '你看着补的那一版上已有一份内容不同的代录补充，原来那份不被覆盖。刷新运单，对着当前内容再补。',
+  },
+  SUPPLEMENT_BASIS_STALE: {
+    label: '运单已经换了版本',
+    note: '你看着补的那一版已经不是当前版本，这次的内容没有记下。刷新运单，对着当前内容再补。',
+  },
+  SUPPLEMENT_BOUNDARY_CHANGED: {
+    label: '补充不能增减包裹',
+    note: '补充只改已有包裹的资料。包裹的增加、减少、拆分或合并要另建一票运单。',
+  },
+  SUPPLEMENT_DECISION_ALREADY_FORMED: {
+    label: '已有决定',
+    note: '受理或拒绝已经先行成立，不能再补充。请按已形成的决定选择对应的后续入口。',
+  },
+  SUPPLEMENT_UNDECIDED: {
+    label: '未决',
+    note: '这次没能记下补充，运单没有改动。已保留续办引用，可原样再提交一次。',
+  },
+};
+
 // UC-PS-006 接受后取消的结果词表。三种已提交走向(取消成立、待处置、拒绝)全是
 // 同等有效的业务答案:待处置与拒绝不是故障,不得画成错误;未决不是拒绝。
 export const cancellationOutcomeViews: Record<CancellationOutcome, OutcomeView> = {

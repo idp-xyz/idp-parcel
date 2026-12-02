@@ -78,6 +78,10 @@ test('三十箱、一行货每箱 24 件:收件资料是平台仓,单位逐箱�
   const draft = fbaDraftOf(filled);
   equal(draft.recipientRelation, 'SYN-ONT8');
   equal(draft.recipientAddress, '24300 Nandina Ave, Moreno Valley, CA');
+  // 两头的国家、邮编、省州、城市没填就整键缺席,不送空串。
+  for (const key of ['senderPostalCode', 'senderCountryCode', 'recipientPostalCode', 'recipientCountryCode', 'recipientCity', 'recipientRegion', 'recipientName', 'recipientPhone']) {
+    ok(!(key in JSON.parse(JSON.stringify(draft))), `${key} 没填却进了草案`);
+  }
   equal(draft.requestEffectiveAt, undefined);
   deepEqual(draft.platformShipment, { platform: 'AMAZON', shipmentId: 'FBA15SYN0001' });
   equal(draft.parcels.length, 30);
@@ -138,4 +142,39 @@ test('装箱报了没报全,提交前就说;箱的重量与尺寸按领域构造
   equal(boxErrors['b0.weight'], '大于 0 的数');
   equal(boxErrors['b0.width'], '长宽高一起填');
   equal(boxErrors.dimensionsUnit, '请填写');
+});
+
+test('两头的联系人、电话、国家、邮编、省州、城市照填的带上:发货地进寄件要素,平台仓进收件要素;这几格不必填', () => {
+  const filled = form({
+    head: {
+      ...head,
+      senderCountryCode: ' CN ',
+      senderPostalCode: '518100',
+      senderRegion: '广东省',
+      senderCity: '深圳市',
+      warehouseCountryCode: 'US',
+      warehousePostalCode: '92551',
+      warehouseRegion: 'CA',
+      warehouseCity: 'Moreno Valley',
+      senderName: 'SYN 发货联系人',
+      senderPhone: '+86 000 0000 0000',
+      warehouseContactName: 'SYN Receiving',
+      warehouseContactPhone: '+1 000 000 0000',
+    },
+  });
+  deepEqual(validateFba(filled), {});
+  const draft = fbaDraftOf(filled);
+  deepEqual(
+    [draft.senderCountryCode, draft.senderPostalCode, draft.senderRegion, draft.senderCity],
+    ['CN', '518100', '广东省', '深圳市'],
+  );
+  deepEqual(
+    [draft.recipientCountryCode, draft.recipientPostalCode, draft.recipientRegion, draft.recipientCity],
+    ['US', '92551', 'CA', 'Moreno Valley'],
+  );
+  deepEqual(
+    [draft.senderName, draft.senderPhone, draft.recipientName, draft.recipientPhone],
+    ['SYN 发货联系人', '+86 000 0000 0000', 'SYN Receiving', '+1 000 000 0000'],
+  );
+  deepEqual(validateFba(form()), {});
 });

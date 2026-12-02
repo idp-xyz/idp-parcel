@@ -19,7 +19,7 @@ import (
 // 两口挂操作者渠道「运营决定」能力面，认证的是「运单代录」这一种决定；进的是与客户渠道同一只编排，差的只有三样——
 // 委托按委托标识在整个租户里找（不靠客户端来源拼），请求方写成代录的操作者，另记一行留痕（代录人与所凭原件）。
 
-// OperatorDecisionShipmentRequestRecordOnBehalf 是运单代录三个口共用的那一种运营决定。
+// OperatorDecisionShipmentRequestRecordOnBehalf 是运单代录各口共用的那一种运营决定。
 const OperatorDecisionShipmentRequestRecordOnBehalf OperatorDecision = "SHIPMENT_REQUEST_RECORD_ON_BEHALF"
 
 // requestKeyPrefixOnBehalfWithdrawal 铸代录撤回请求自己的来源请求键：一份委托只有一个代录撤回的请求身份，同一原因再点一次是

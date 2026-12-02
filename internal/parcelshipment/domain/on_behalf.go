@@ -3,13 +3,14 @@ package domain
 import "strings"
 
 // 本文件是运单代录的领域词（dox/decisions.md「运单代录」）：运营凭「运单代录」这一种运营决定，照客户的指令原件替客户
-// 提交运单、撤回运单、取消包裹。代录的命令走与客户渠道同一套编排，差的只是谁在提交、凭什么算数——所以这里只立两样：
-// 请求方引用上「这是运营代录的」那个写法，与留痕要分的三种命令。
+// 提交运单、补充运单、撤回运单、取消包裹。代录的命令走与客户渠道同一套编排，差的只是谁在提交、凭什么算数——所以这里只立
+// 两样：请求方引用上「这是运营代录的」那个写法，与留痕要分的几种命令。
 
 // onBehalfRequesterPrefix 标出「请求方是代客户办理的运营操作者」。后面跟认证出的操作者（「发行方#sub」）。
 const onBehalfRequesterPrefix = "OPERATOR_ON_BEHALF:"
 
-// OnBehalfCommandKind 是代录的三种命令，留痕按它分。
+// OnBehalfCommandKind 是代录的几种命令，留痕按它分。补充排在最后：这个次序是 OnBehalfCommandKindNamed 认词的遍历次序，
+// 不进库，库里存的是原词。
 type OnBehalfCommandKind uint8
 
 const (
@@ -17,6 +18,7 @@ const (
 	OnBehalfSubmission
 	OnBehalfWithdrawal
 	OnBehalfParcelCancellation
+	OnBehalfSupplement
 )
 
 func (kind OnBehalfCommandKind) String() string {
@@ -27,6 +29,8 @@ func (kind OnBehalfCommandKind) String() string {
 		return "WITHDRAWAL"
 	case OnBehalfParcelCancellation:
 		return "PARCEL_CANCELLATION"
+	case OnBehalfSupplement:
+		return "SUPPLEMENT"
 	default:
 		return ""
 	}

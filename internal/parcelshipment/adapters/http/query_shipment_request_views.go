@@ -348,7 +348,7 @@ type requestDetailBody struct {
 	OnBehalf []onBehalfBody `json:"onBehalf,omitempty"`
 }
 
-// onBehalfBody 是一次代录：kind 是 SUBMISSION、WITHDRAWAL 或 PARCEL_CANCELLATION，只有取消指名包裹；recordedBy 是代录的
+// onBehalfBody 是一次代录：kind 是 SUBMISSION、SUPPLEMENT、WITHDRAWAL 或 PARCEL_CANCELLATION，只有取消指名包裹；recordedBy 是代录的
 // 操作者（发行方#sub），original 是所凭的客户指令原件。
 type onBehalfBody struct {
 	Kind       string `json:"kind"`

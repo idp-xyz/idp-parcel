@@ -10,7 +10,8 @@ import (
 
 func init() {
 	registerUnwired(onBehalfWiring{
-		submission: unwiredOnBehalfSubmission{}, withdrawal: unwiredOnBehalfWithdrawal{}, cancellation: unwiredOnBehalfCancellation{},
+		submission: unwiredOnBehalfSubmission{}, supplement: unwiredOnBehalfSupplement{},
+		withdrawal: unwiredOnBehalfWithdrawal{}, cancellation: unwiredOnBehalfCancellation{},
 	})
 }
 
@@ -19,6 +20,12 @@ type unwiredOnBehalfSubmission struct{}
 
 func (unwiredOnBehalfSubmission) Handle(context.Context, shipmentapp.SubmitShipmentRequestCommand, psports.OnBehalfRecord) (shipmentapp.SubmitShipmentRequestResult, error) {
 	return shipmentapp.SubmitShipmentRequestResult{}, errors.New("unwired")
+}
+
+type unwiredOnBehalfSupplement struct{}
+
+func (unwiredOnBehalfSupplement) Handle(context.Context, shipmentapp.FormNewSubmissionVersionCommand, psports.OnBehalfRecord) (shipmentapp.FormNewSubmissionVersionResult, error) {
+	return shipmentapp.FormNewSubmissionVersionResult{}, errors.New("unwired")
 }
 
 type unwiredOnBehalfWithdrawal struct{}
