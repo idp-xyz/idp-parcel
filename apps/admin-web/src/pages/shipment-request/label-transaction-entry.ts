@@ -1,16 +1,19 @@
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
+import { labelTransactionEntryForm } from './label-transaction-forms';
 
 /**
  * 面单交易的经办入口（dox/decisions.md「产品形态」），两条路进同一套交易：没有接渠道连接器的租户，操作员照合同手工指名
  * 渠道依据建立交易、在渠道门户上下单后标成已提交、再照渠道的回执或邮件录入结果；渠道账号登了渠道端点的，建立之后
- * 「发往渠道」由系统去买面单并记下结果，「查渠道结果」「在渠道上作废」同走连接器。先用登记面板接上——照提示填一份
- * JSON——不是引导式表单。选口即换草稿；按映射择优建立也在这一组里，租户没登记渠道约束与价卡之前它会如实答停下。
+ * 「发往渠道」由系统去买面单并记下结果，「查渠道结果」「在渠道上作废」同走连接器。各口都是逐格表单
+ * （label-transaction-forms.ts）；选口即换表单。按映射择优建立与并列裁决也在这一组里：这个商业范围没登渠道择优取数时
+ * 择优如实答停下，最低价并列时答并列、由持并列裁决授予的人裁。
  */
 
 export const labelTransactionEntryEndpoints = {
   establishment: '/label-transactions/establishments',
   selectedEstablishment: '/label-transactions/selected-establishments',
+  tieRuling: '/label-transactions/tie-rulings',
   submission: '/label-transactions/channel-submissions',
   uncertainty: '/label-transactions/result-uncertainties',
   channelResult: '/label-transactions/channel-results',
@@ -37,8 +40,10 @@ export const labelTransactionOutcomeLabels: Record<string, string> = {
 /** 择优建立口的答案代数（应用层 SelectedLabelTransactionOutcome 原名）。 */
 export const selectedLabelTransactionOutcomeLabels: Record<string, string> = {
   ESTABLISHED: '择优落定并建立了交易',
-  SELECTION_TIED: '候选并列，择优已记下待人裁，没有建立交易',
+  SELECTION_TIED: '候选并列，择优已记下待人裁，没有建立交易；由持「裁决渠道并列」授予的人在「裁决并列」里点名一个',
   NO_QUALIFIED_CANDIDATE: '没有合格的候选，择优已记下；请补价卡或放宽约束',
+  RULING_WITHOUT_TIE: '这一次没有并列（已经选得出唯一一个，或没有合格的候选），裁决没有可裁的东西，没有建立交易；请改用「建立（按映射择优）」',
+  RULED_CANDIDATE_NOT_TIED: '点名的渠道不在这一次并列的候选之中，没有建立交易；请到「渠道择优」页看并列的是哪几个',
 };
 
 /** 发往渠道口的答案代数（应用层 LabelDispatchOutcome 原名）。 */
@@ -80,6 +85,7 @@ export const labelChannelEndpointOutcomeLabels: Record<string, string> = {
 export const labelTransactionEntryTargets: RegistrationTarget[] = [
   {
     id: 'establishment',
+    form: labelTransactionEntryForm('establishment'),
     label: '建立（手工指名渠道）',
     title: '照合同指名渠道依据建立面单交易',
     endpoint: `POST ${labelTransactionEntryEndpoints.establishment}`,
@@ -93,17 +99,31 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   },
   {
     id: 'selected-establishment',
+    form: labelTransactionEntryForm('selected-establishment'),
     label: '建立（按映射择优）',
     title: '按产品—渠道映射择优建立面单交易',
     endpoint: `POST ${labelTransactionEntryEndpoints.selectedEstablishment}`,
     snapshotHint:
       '请填 transaction、parcels（同手工建立）、scope（商业范围引用）、mapping（产品—渠道映射标识）；重试或替代时成对填 priorTransaction 与 priorLink。' +
-      '渠道由系统按映射与价卡择优选出；租户还没登记渠道约束、计价输入或价卡时会答「择优停下」，请改走手工指名。需要持有「经办面单交易」的授予。',
+      '渠道由系统按映射与成本卡择优选出；这个商业范围还没登渠道择优取数时会答「择优停下」，请改走手工指名或先登取数。需要持有「经办面单交易」的授予。',
     submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.selectedEstablishment, snapshot),
     outcomeLabels: selectedLabelTransactionOutcomeLabels,
   },
   {
+    id: 'tie-ruling',
+    form: labelTransactionEntryForm('tie-ruling'),
+    label: '裁决并列',
+    title: '择优并列时点名一个渠道并建立面单交易',
+    endpoint: `POST ${labelTransactionEntryEndpoints.tieRuling}`,
+    snapshotHint:
+      '请填 transaction、parcels、scope、mapping（同按映射择优）、candidate（裁给哪个渠道，必须是并列的候选之一）、basis（裁决依据，必填）；重试或替代时成对填 priorTransaction 与 priorLink。' +
+      '系统会重比一遍：并列仍在、点名的在并列之中才按它建立；裁的人由系统按登录身份记下。需要持有「裁决渠道并列」的授予。',
+    submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.tieRuling, snapshot),
+    outcomeLabels: selectedLabelTransactionOutcomeLabels,
+  },
+  {
     id: 'submission',
+    form: labelTransactionEntryForm('submission'),
     label: '标成已提交渠道',
     title: '把交易标成已提交渠道',
     endpoint: `POST ${labelTransactionEntryEndpoints.submission}`,
@@ -113,6 +133,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   },
   {
     id: 'channel-result',
+    form: labelTransactionEntryForm('channel-result'),
     label: '录入渠道结果',
     title: '照渠道的回执录入结果',
     endpoint: `POST ${labelTransactionEntryEndpoints.channelResult}`,
@@ -125,6 +146,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   },
   {
     id: 'uncertainty',
+    form: labelTransactionEntryForm('uncertainty'),
     label: '标成结果不确定',
     title: '记下暂时无法确认渠道是否受理',
     endpoint: `POST ${labelTransactionEntryEndpoints.uncertainty}`,
@@ -134,6 +156,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   },
   {
     id: 'follow-up',
+    form: labelTransactionEntryForm('follow-up'),
     label: '后续动作',
     title: '追加渠道作废、退款或替换记录',
     endpoint: `POST ${labelTransactionEntryEndpoints.followUp}`,
@@ -145,6 +168,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   },
   {
     id: 'channel-dispatch',
+    form: labelTransactionEntryForm('channel-dispatch'),
     label: '发往渠道（连接器）',
     title: '由系统向渠道买面单并记下结果',
     endpoint: `POST ${labelTransactionEntryEndpoints.channelDispatch}`,
@@ -157,6 +181,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   },
   {
     id: 'channel-settlement',
+    form: labelTransactionEntryForm('channel-settlement'),
     label: '查渠道结果（连接器）',
     title: '向渠道查一笔结果不确定的交易落在哪',
     endpoint: `POST ${labelTransactionEntryEndpoints.channelSettlement}`,
@@ -166,6 +191,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   },
   {
     id: 'channel-void',
+    form: labelTransactionEntryForm('channel-void'),
     label: '在渠道上作废（连接器）',
     title: '向渠道作废一张已买的面单',
     endpoint: `POST ${labelTransactionEntryEndpoints.channelVoid}`,
@@ -177,6 +203,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
   },
   {
     id: 'channel-endpoint',
+    form: labelTransactionEntryForm('channel-endpoint'),
     label: '登记渠道端点',
     title: '登记一个渠道账号走哪家连接器',
     endpoint: `POST ${labelTransactionEntryEndpoints.channelEndpoint}`,
@@ -195,16 +222,16 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
 /** 这一组口自己的错误说明：页面上别的口的说明讲的是别的字段。 */
 export function labelTransactionEntryProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') {
-    return '内容格式不对：请核对是否多填了字段、basis 七格是否填齐、outcome / kind / priorLink 是否用了提示里的词、original 是否填了（录结果必填）、时间是否 RFC 3339 且不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否是 IDP_PARCEL_LABEL_<本公司租户标识>__<名字> 的形状、timeoutMs 是否填了。';
+    return '内容格式不对：请核对 basis 七格是否填齐、original 是否填了（录结果必填）、裁决依据是否填了、时间是否不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否是 IDP_PARCEL_LABEL_<本公司租户标识>__<名字> 的形状。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') {
-    return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果 / 登记渠道端点），或填的包裹不在本公司已接受的委托里。';
+    return '你没有这一口需要的授予（经办面单交易 / 录入面单渠道结果 / 登记渠道端点 / 裁决渠道并列），或填的包裹不在本公司已接受的委托里。';
   }
   if (code === 'LABEL_CHANNEL_CALL_FAILED') {
     return '向渠道的这次调用没有进行到拿回答复。发往渠道时交易已经停在「已提交渠道」：不要再发，到渠道门户核对之后标成结果不确定或照回执录入结果。';
   }
   if (code === 'CHANNEL_SELECTION_STOPPED') {
-    return '择优停下了：渠道约束、计价输入或价卡还没登记，或依赖暂不可用。可以改走「建立（手工指名渠道）」。';
+    return '择优停下了：这个商业范围还没登渠道择优取数，或包裹没申报重量、收件邮编，或成本卡要的分区目录此刻读不回。补齐之后再试，也可以改走「建立（手工指名渠道）」。';
   }
   if (code === 'CHANNEL_BASIS_TRANSLATION_STOPPED') {
     return '择优选出了渠道，但账号使用授权或供应商协议还没登记或对不上，没有建立交易。';

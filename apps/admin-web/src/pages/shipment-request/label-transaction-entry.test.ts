@@ -14,8 +14,10 @@ test('面单交易经办各口各指自己的端点，提示说清依据七格�
   equal(labelTransactionEntryEndpoints.establishment, '/label-transactions/establishments');
   equal(labelTransactionEntryEndpoints.channelResult, '/label-transactions/channel-results');
   const byId = Object.fromEntries(labelTransactionEntryTargets.map((target) => [target.id, target]));
-  equal(Object.keys(byId).length, 10);
-  equal(new Set(labelTransactionEntryTargets.map((target) => target.endpoint)).size, 10);
+  equal(Object.keys(byId).length, 11);
+  equal(new Set(labelTransactionEntryTargets.map((target) => target.endpoint)).size, 11);
+  equal(byId['tie-ruling'].endpoint, 'POST /label-transactions/tie-rulings');
+  for (const target of labelTransactionEntryTargets) ok(target.form, `${target.id} 没有逐格表单`);
   for (const word of ['channelAccount', 'accountHolder', 'channelServicer', 'settlementCounterparty', 'contract', 'rate', 'responsibilityBasis', 'priorLink', '经办面单交易']) {
     ok(byId.establishment.snapshotHint.includes(word), word);
   }
@@ -58,6 +60,8 @@ test('坏报文、择优停下与渠道调用没完成的说明讲的是这一�
   const malformed = labelTransactionEntryProblemNote('MALFORMED_REQUEST');
   for (const word of ['basis', 'original', '+08:00', 'IDP_PARCEL_LABEL_']) ok(malformed.includes(word), word);
   ok(labelTransactionEntryProblemNote('CHANNEL_SELECTION_STOPPED').includes('手工指名'));
+  ok(labelTransactionEntryProblemNote('CHANNEL_SELECTION_STOPPED').includes('渠道择优取数'));
+  ok(labelTransactionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('裁决渠道并列'));
   ok(labelTransactionEntryProblemNote('OPERATOR_NOT_GRANTED').includes('录入面单渠道结果'));
   ok(labelTransactionEntryProblemNote('LABEL_CHANNEL_CALL_FAILED').includes('不要再发'));
 });
