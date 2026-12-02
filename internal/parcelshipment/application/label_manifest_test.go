@@ -13,7 +13,7 @@ import (
 )
 
 // 本文件证渠道交接清单的两只编排：哪些面单进得了清单、清单各步的状态门、发往渠道时各处置格落成清单上的哪一步。面单交易
-// 用领域造好直接放进内存仓储，清单仓储是下面那只内存替身，没有事务。
+// 用领域造好直接放进内存仓储，清单仓储是 labelManifestRepositoryDouble，没有事务。
 
 var manifestAt = time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
 
@@ -21,6 +21,7 @@ var manifestAt = time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
 type labelManifestRepositoryDouble struct {
 	stored map[string]domain.LabelManifest
 	order  []string
+	locked []string
 }
 
 func newLabelManifestRepositoryDouble() *labelManifestRepositoryDouble {
@@ -33,6 +34,11 @@ func (double *labelManifestRepositoryDouble) FindByID(_ context.Context, tenant 
 		return domain.LabelManifest{}, false, nil
 	}
 	return manifest, true, nil
+}
+
+func (double *labelManifestRepositoryDouble) LockChannelAccount(_ context.Context, _ domain.TenantID, account domain.ChannelAccountReference) error {
+	double.locked = append(double.locked, account.String())
+	return nil
 }
 
 func (double *labelManifestRepositoryDouble) Insert(_ context.Context, manifest domain.LabelManifest) (bool, error) {
@@ -80,15 +86,20 @@ var _ ports.LabelManifestRepository = (*labelManifestRepositoryDouble)(nil)
 // manifesterDouble 是带清单口的渠道适配器替身：只答预置的那一格，记下收到的请求。
 type manifesterDouble struct {
 	gatewayDouble
-	answer  ports.LabelManifestOutcome
-	seen    ports.LabelManifestRequest
-	calls   int
-	missing []string
+	// inFlight 在清单调用进行当中跑一次：用例拿它模拟「调用还没回来，有人先录了结果」。
+	inFlight func()
+	answer   ports.LabelManifestOutcome
+	seen     ports.LabelManifestRequest
+	calls    int
+	missing  []string
 }
 
 func (double *manifesterDouble) SubmitManifest(_ context.Context, request ports.LabelManifestRequest) (ports.LabelManifestOutcome, error) {
 	double.calls++
 	double.seen = request
+	if double.inFlight != nil {
+		double.inFlight()
+	}
 	return double.answer, nil
 }
 
@@ -153,7 +164,7 @@ func newManifestFixture(t *testing.T) *manifestFixture {
 	return fixture
 }
 
-// settled 放进一笔两件都受理的面单交易：渠道账号与渠道服务方按参数给，面单号是「交易号/包裹」。
+// settled 放进一笔各件都受理的面单交易：渠道账号与渠道服务方按参数给，面单号是「交易号/包裹」。
 func (fixture *manifestFixture) settled(t *testing.T, transactionID, account, provider string, parcels ...string) {
 	t.Helper()
 	covered := make([]domain.DeclaredParcelID, 0, len(parcels))
@@ -229,8 +240,9 @@ func (fixture *manifestFixture) registerEndpoint(t *testing.T) {
 }
 
 // Covers: dox/contexts/parcel-shipment.md「面单交易与继续尝试」——建立清单。成立的清单抄下各张面单的渠道面单号与渠道服务方；
-// 同一标识再建原样读回；没有这笔交易、交易属别的渠道账号、那一件没有受理的面单、面单已在渠道上作废、各笔的渠道服务方
-// 不是同一个、面单已列在另一张没被拒绝的清单上，各自点名那一张答未受理；日期不成形同样未受理。
+// 同一标识再建原样读回；没有这笔交易、交易属别的渠道账号、那一件没有受理的面单、面单已在渠道上作废或被换单替代、各笔的
+// 渠道服务方不是同一个、面单已列在另一张没被拒绝的清单上，各自点名那一张答未受理；日期不成形同样未受理。建立先取渠道
+// 账号的锁。
 func TestALabelManifestListsOnlyLiveLabelsOfOneChannelAccount(t *testing.T) {
 	fixture := newManifestFixture(t)
 	fixture.settled(t, "LBL-1", "SYN-CHANNEL-ACCOUNT", "SYN-PARTY-CHANNEL", "PCL-1", "PCL-2")
@@ -262,6 +274,18 @@ func TestALabelManifestListsOnlyLiveLabelsOfOneChannelAccount(t *testing.T) {
 		t.Fatalf("渠道作废：%v", err)
 	}
 	fixture.transactions.stored[voided.ID()] = voided
+	fixture.settled(t, "LBL-REPLACED", "SYN-CHANNEL-ACCOUNT", "SYN-PARTY-CHANNEL", "PCL-6")
+	replaced, err := fixture.transactions.stored[mustValue(t, domain.NewLabelTransactionID, "LBL-REPLACED")].AppendFollowUpAction(domain.FollowUpActionSpec{
+		Kind: domain.ChannelReplacementAction, Parcels: []domain.DeclaredParcelID{mustValue(t, domain.NewDeclaredParcelID, "PCL-6")},
+		Reason: mustValue(t, domain.NewChannelResultReasonReference, "SYN-REASON"), OccurredAt: manifestAt.Add(-10 * time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("换单替代：%v", err)
+	}
+	fixture.transactions.stored[replaced.ID()] = replaced
+	if len(fixture.manifests.locked) == 0 || fixture.manifests.locked[0] != "SYN-CHANNEL-ACCOUNT" {
+		t.Fatalf("建立没有先取渠道账号的锁：%v", fixture.manifests.locked)
+	}
 
 	for name, testCase := range map[string]struct {
 		command application.EstablishLabelManifestCommand
@@ -271,6 +295,7 @@ func TestALabelManifestListsOnlyLiveLabelsOfOneChannelAccount(t *testing.T) {
 		"another account":       {fixture.command(t, "MF-X", [2]string{"LBL-OTHER-ACCOUNT", "PCL-4"}), "another channel account"},
 		"no accepted label":     {fixture.command(t, "MF-X", [2]string{"LBL-2", "PCL-9"}), "PCL-9"},
 		"voided at the channel": {fixture.command(t, "MF-X", [2]string{"LBL-1", "PCL-2"}), "voided"},
+		"replaced by a label":   {fixture.command(t, "MF-X", [2]string{"LBL-REPLACED", "PCL-6"}), "replaced by another label"},
 		"another provider":      {fixture.command(t, "MF-X", [2]string{"LBL-2", "PCL-3"}, [2]string{"LBL-OTHER-PROVIDER", "PCL-5"}), "another channel service provider"},
 		"already on a manifest": {fixture.command(t, "MF-X", [2]string{"LBL-1", "PCL-1"}), "MF-1"},
 		"no labels":             {fixture.command(t, "MF-X"), "at least one label"},
@@ -434,5 +459,34 @@ func TestDispatchingALabelManifestFollowsTheChannelsDisposition(t *testing.T) {
 		if again, _ := fixture.dispatch.Dispatch(context.Background(), fixture.step(t, "MF-1")); again.Outcome() != application.LabelManifestDispatchStepRefused || fixture.manifester.calls != 1 {
 			t.Errorf("%s: 之后又发了一次（渠道被调 %d 次）", name, fixture.manifester.calls)
 		}
+	}
+}
+
+// Covers: 渠道调用进行当中有人先录了结果——连接器的结果被状态门挡回，渠道已经给出的清单号不跟着丢：写进这一步答复的
+// 实据里，清单上留的是人录的那一份。
+func TestAManifestNumberIssuedDuringAPreemptedDispatchIsReportedNotLost(t *testing.T) {
+	fixture := newManifestFixture(t)
+	fixture.settled(t, "LBL-1", "SYN-CHANNEL-ACCOUNT", "SYN-PARTY-CHANNEL", "PCL-1")
+	if _, err := fixture.handler.Establish(context.Background(), fixture.command(t, "MF-1", [2]string{"LBL-1", "PCL-1"})); err != nil {
+		t.Fatal(err)
+	}
+	fixture.registerEndpoint(t)
+	fixture.manifester.answer = ports.LabelManifestOutcome{Outcome: outbound.Accept(), ChannelReference: "SYN-MANIFEST-FROM-CHANNEL"}
+	fixture.manifester.inFlight = func() {
+		entered, err := fixture.handler.RecordResult(context.Background(), application.RecordLabelManifestResultCommand{
+			Tenant: fixture.tenant, ID: mustValue(t, domain.NewLabelManifestID, "MF-1"), Reason: "SYN-ENTERED-BY-HAND", ObservedAt: manifestAt,
+			Entry: application.ManualLabelEntry{EnteredBy: "SYN-OPERATOR", Original: "SYN-PORTAL-RECEIPT-1"},
+		})
+		if err != nil || entered.Outcome() != application.LabelManifestApplied {
+			t.Errorf("调用当中的手工录入：%s %v", entered.Outcome(), err)
+		}
+	}
+	result, err := fixture.dispatch.Dispatch(context.Background(), fixture.step(t, "MF-1"))
+	if err != nil || result.Outcome() != application.LabelManifestDispatchStepRefused || result.Disposition() != outbound.Accepted ||
+		!strings.Contains(result.Evidence(), "SYN-MANIFEST-FROM-CHANNEL") {
+		t.Fatalf("被抢先定局的发往渠道：%s / %s / %q %v", result.Outcome(), result.Disposition(), result.Evidence(), err)
+	}
+	if fixture.manifests.stored["MF-1"].State() != domain.LabelManifestRejected {
+		t.Fatalf("清单 = %s，want 人录的那一份（已拒绝）", fixture.manifests.stored["MF-1"].State())
 	}
 }

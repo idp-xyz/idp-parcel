@@ -80,12 +80,12 @@ func manifestRequest(t *testing.T, endpoint string) ports.LabelManifestRequest {
 // 与文件，交回清单号与一份按批的 PDF 件（摘要在字节还在手上时算出）；不要付款授权。
 func TestAUSPSScanFormIsRequestedWithTheManifestContentAndComesBackAsADocument(t *testing.T) {
 	form := []byte("%PDF-SYN-SCAN-FORM")
-	fake := &fakeScanForms{body: `{"SCANFormMetadata":{"manifestNumber":"9475711899560000000001"},"SCANFormImage":"` + base64.StdEncoding.EncodeToString(form) + `"}`}
+	fake := &fakeScanForms{body: `{"SCANFormMetadata":{"manifestNumber":"SYN-SCAN-0000000001"},"SCANFormImage":"` + base64.StdEncoding.EncodeToString(form) + `"}`}
 	answer, err := manifestGateway("SYN-CLIENT:SYN-SECRET").SubmitManifest(context.Background(), manifestRequest(t, fake.server(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if answer.Outcome.Disposition() != outbound.Accepted || answer.ChannelReference != "9475711899560000000001" {
+	if answer.Outcome.Disposition() != outbound.Accepted || answer.ChannelReference != "SYN-SCAN-0000000001" {
 		t.Fatalf("answer = %s / %q", answer.Outcome.Disposition(), answer.ChannelReference)
 	}
 	wantDigest, _ := domain.DigestLabelDocumentBody(form)

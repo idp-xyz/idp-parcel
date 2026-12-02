@@ -17,7 +17,7 @@ import (
 // 一批册——面单交易、渠道端点、面单文件本体——与同一张随产品发布的渠道适配器表，只是另起一组编排：清单是面单买完之后的
 // 事，不进面单交易的状态机。
 
-// labelManifestOrchestration 是接线的产物。Operator 的三只口里，建立与录入结果各套一笔事务；发往渠道自己不持事务——它
+// labelManifestOrchestration 是接线的产物。Operator 的 Establish 与 RecordResult 各套一笔事务；Dispatch 自己不持事务——它
 // 要的清单各步已套好壳，先把`已发往渠道`单独提交，再调渠道。
 type labelManifestOrchestration struct {
 	Operator  shipmenthttp.LabelManifestOperator

@@ -38,7 +38,7 @@ var rehydrationEntryIdentifiers = map[string]bool{
 	"RehydrateParcelFinalOutcomeSpec": true,
 	"RehydrateLabelTransaction":       true,
 	"RehydrateLabelTransactionSpec":   true,
-	// 渠道交接清单。同类：重建门不过建立那道门，只对持久化适配器开放。
+	// 渠道交接清单：重建门不过建立那道门，只对持久化适配器开放。
 	"RehydrateLabelManifest": true,
 	// `面单继续尝试决定`登记册（label-channel/10）。与上面各条同类：只对持久化适配器开放，
 	// 不对其余调用方开放——重建门相信输入，而这一册的决定历史正是判断的全部依据，从别处

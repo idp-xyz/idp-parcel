@@ -11,7 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 )
 
-// 本文件是渠道交接清单（domain.LabelManifest）的写侧编排：建立、发往渠道前后的两步、记结果。它不发起渠道调用——发往
+// 本文件是渠道交接清单（domain.LabelManifest）的写侧编排：建立、标成已发往渠道、标结果不确定、记结果。它不发起渠道调用——发往
 // 渠道在 DispatchLabelManifestHandler，这里只管清单自己的状态与「哪些面单进得了清单」。
 //
 // 手工路与连接器路走同一组步：人在渠道门户办完之后照回执录入结果，或连接器按渠道的答复记结果，落的是同一格。区别只在
@@ -67,7 +67,7 @@ type LabelManifestResult struct {
 
 func (result LabelManifestResult) Outcome() LabelManifestOutcome { return result.outcome }
 
-// Manifest 在`未受理`与`没有这张清单`两格缺席。
+// Manifest 在`未受理`、`没有这张清单`与建立时撞键这几格缺席。
 func (result LabelManifestResult) Manifest() (domain.LabelManifest, bool) {
 	return result.manifest, result.present
 }
@@ -92,7 +92,7 @@ type EstablishLabelManifestCommand struct {
 	Origin          domain.LabelManifestOrigin
 }
 
-// LabelManifestStepCommand 指名一张清单，给不带内容的两步（发往渠道、结果不确定）用。
+// LabelManifestStepCommand 指名一张清单，给不带内容的步（发往渠道、结果不确定）用。
 type LabelManifestStepCommand struct {
 	Tenant domain.TenantID
 	ID     domain.LabelManifestID
@@ -106,7 +106,7 @@ type LabelManifestDocumentUpload struct {
 }
 
 // RecordLabelManifestResultCommand 记渠道对一张清单的结果。Accepted 为真带渠道给的清单号，文件可缺；为假带原因。
-// Entry 两格在人照回执录入时必带，连接器来的两格都空。
+// Entry 的 EnteredBy 与 Original 在人照回执录入时必带，连接器来的都空。
 type RecordLabelManifestResultCommand struct {
 	Tenant           domain.TenantID
 	ID               domain.LabelManifestID
@@ -143,9 +143,13 @@ func NewLabelManifestHandler(deps LabelManifestDeps) (*LabelManifestHandler, err
 	return &LabelManifestHandler{deps: deps}, nil
 }
 
-// Establish 建立一张清单。每张面单都要过四道：那笔交易在、属清单指名的渠道账号、那一件在交易上有受理的面单号、没有
-// 被渠道作废；各笔交易的渠道服务方是同一个；这张面单没有列在另一张没被拒绝的清单上。哪一道没过，Refusal 点名那一张。
+// Establish 建立一张清单。每张面单都要过：那笔交易在、属清单指名的渠道账号、那一件在交易上有受理的面单号、没有被渠道
+// 作废也没有被换单替代；各笔交易的渠道服务方是同一个；这张面单没有列在另一张没被拒绝的清单上。哪一道没过，Refusal
+// 点名那一张。先取渠道账号的锁再查：占用是查出来的，不是库约束。
 func (handler *LabelManifestHandler) Establish(ctx context.Context, command EstablishLabelManifestCommand) (LabelManifestResult, error) {
+	if err := handler.deps.Manifests.LockChannelAccount(ctx, command.Tenant, command.ChannelAccount); err != nil {
+		return LabelManifestResult{}, fmt.Errorf("establish label manifest: %w", err)
+	}
 	existing, found, err := handler.deps.Manifests.FindByID(ctx, command.Tenant, command.ID)
 	if err != nil {
 		return LabelManifestResult{}, fmt.Errorf("establish label manifest: %w", err)
@@ -186,6 +190,9 @@ func (handler *LabelManifestHandler) Establish(ctx context.Context, command Esta
 		}
 		if channelVoidRecorded(transaction, label.Parcel) {
 			return refuseLabelManifest(fmt.Sprintf("the label of parcel %s on transaction %s was voided at the channel", label.Parcel, label.Transaction)), nil
+		}
+		if labelReplaced(transaction, label.Parcel) {
+			return refuseLabelManifest(fmt.Sprintf("the label of parcel %s on transaction %s was replaced by another label", label.Parcel, label.Transaction)), nil
 		}
 		number, err := domain.NewChannelParcelIdentifier(identifier)
 		if err != nil {
@@ -314,6 +321,26 @@ func (handler *LabelManifestHandler) step(
 		return LabelManifestResult{outcome: LabelManifestWriteConflict, manifest: manifest, present: true}, nil
 	}
 	return LabelManifestResult{outcome: LabelManifestApplied, manifest: advanced, present: true}, nil
+}
+
+// labelReplaced 报告这件包裹在这笔交易上的面单是否已被一条`替代`后续动作覆盖：指名了它，或那条动作是整笔范围。被替代
+// 的面单号不再标识这件包裹，交给渠道的该是替代它的那一张。渠道退款不算——退款不等于号作废。
+func labelReplaced(transaction domain.LabelTransaction, parcel domain.DeclaredParcelID) bool {
+	for _, action := range transaction.FollowUpActions() {
+		if action.Kind() != domain.ChannelReplacementAction {
+			continue
+		}
+		parcels := action.Parcels()
+		if len(parcels) == 0 {
+			return true
+		}
+		for _, covered := range parcels {
+			if covered == parcel {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func refuseLabelManifest(reason string) LabelManifestResult {

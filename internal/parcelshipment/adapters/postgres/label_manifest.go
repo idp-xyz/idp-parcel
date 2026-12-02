@@ -55,6 +55,20 @@ func (repository *LabelManifests) FindByID(ctx context.Context, tenant domain.Te
 	return manifest, true, nil
 }
 
+// LockChannelAccount 取（租户，渠道账号）的事务级咨询锁。
+func (repository *LabelManifests) LockChannelAccount(ctx context.Context, tenant domain.TenantID, account domain.ChannelAccountReference) error {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return fmt.Errorf("lock label manifest channel account: %w", err)
+	}
+	if _, err := executor.Exec(ctx,
+		`SELECT pg_advisory_xact_lock(hashtext('parcel_shipment.label_manifest.channel_account'), hashtext($1 || chr(31) || $2))`,
+		tenant.String(), account.String()); err != nil {
+		return fmt.Errorf("lock label manifest channel account: %w", err)
+	}
+	return nil
+}
+
 // Insert 写清单与它的各行。同一标识已经建过即交回假：主键撞了不是错误。
 func (repository *LabelManifests) Insert(ctx context.Context, manifest domain.LabelManifest) (bool, error) {
 	executor, err := repository.db.RequireExecutor(ctx)

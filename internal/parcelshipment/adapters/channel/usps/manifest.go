@@ -21,7 +21,7 @@ import (
 const (
 	// scanFormNumber 是 USPS 给这种清单的表单号（PS Form 5630，Shipment Confirmation Acceptance Notice）。
 	scanFormNumber = "5630"
-	// scanFormImageType 与 scanFormLabelType 是清单文件的出单形态：一页 A4/Letter 的 PDF。它是连接器的出单形态，不是
+	// scanFormImageType 与 scanFormLabelType 是清单文件的出单形态：一页 Letter 幅面的 PDF。它是连接器的出单形态，不是
 	// 租户取值——清单是给交货的人打出来带走的，不上热敏面单机。
 	scanFormImageType = "PDF"
 	scanFormLabelType = "8.5x11LABEL"
@@ -35,7 +35,7 @@ var (
 )
 
 // MissingManifestConfiguration 列出发起之前就看得出的缺口：凭据变量在运行环境里没有值，或清单上没填 USPS 必要的州。
-// 不要付款账号那几格——清单口用不到。
+// 不查 requiredSettings 里的键——清单口不取付款授权。
 func (gateway *Gateway) MissingManifestConfiguration(request ports.LabelManifestRequest) []string {
 	var missing []string
 	if _, _, ok := gateway.credential(request.Configuration.CredentialReference()); !ok {

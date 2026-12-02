@@ -28,8 +28,9 @@ func init() {
 		mount: func(channels endpointChannels, wiring labelManifestWiring) []httpapi.BusinessEndpoint {
 			intake := channels.operatorDecisions.shipment
 			return []httpapi.BusinessEndpoint{
-				// 渠道交接清单：把一批买到的面单汇成一张交给渠道。授予沿用面单交易那两种，不另立——建立与发往渠道是经办，
-				// 照渠道回执录入结果（连同上传清单文件）是录入渠道结果。清单文件经 `/label-documents` 按摘要下载。
+				// 渠道交接清单：把一批买到的面单汇成一张交给渠道。授予不另立：建立与发往渠道凭
+				// accessidentity.DecisionLabelTransactionOperation，照渠道回执录入结果（连同上传清单文件）凭
+				// accessidentity.DecisionLabelChannelResultEntry。清单文件经 `/label-documents` 按摘要下载。
 				{Pattern: "/label-manifests/establishments", Handler: shipmenthttp.NewEstablishLabelManifestEndpoint(intake, wiring.manifests)},
 				{Pattern: "/label-manifests/channel-dispatches", Handler: shipmenthttp.NewDispatchLabelManifestEndpoint(intake, wiring.manifests)},
 				{Pattern: "/label-manifests/channel-results", Handler: shipmenthttp.NewRecordLabelManifestResultEndpoint(intake, wiring.manifests, systemClock{}.Now)},

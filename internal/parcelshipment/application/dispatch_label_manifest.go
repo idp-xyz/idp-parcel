@@ -71,14 +71,14 @@ func (result LabelManifestDispatchResult) Missing() []string {
 	return append([]string(nil), result.missing...)
 }
 
-// Disposition 只在调过渠道的两格在场。
+// Disposition 只在调过渠道之后在场。
 func (result LabelManifestDispatchResult) Disposition() outbound.Disposition {
 	return result.disposition
 }
 
 func (result LabelManifestDispatchResult) Evidence() string { return result.evidence }
 
-// LabelManifestDispatchSteps 是本编排要的清单那三步，**已套事务壳**：每步各一笔。
+// LabelManifestDispatchSteps 是本编排要的清单各步，**已套事务壳**：每步各一笔。
 type LabelManifestDispatchSteps interface {
 	SubmitToChannel(ctx context.Context, command LabelManifestStepCommand) (LabelManifestResult, error)
 	MarkResultUncertain(ctx context.Context, command LabelManifestStepCommand) (LabelManifestResult, error)
@@ -113,7 +113,7 @@ func NewDispatchLabelManifestHandler(deps DispatchLabelManifestDeps) (*DispatchL
 	return &DispatchLabelManifestHandler{deps: deps}, nil
 }
 
-// Dispatch 见文件头注。
+// Dispatch 把一张`已建立`的清单发往渠道，并按处置格记结果。
 func (handler *DispatchLabelManifestHandler) Dispatch(ctx context.Context, command LabelManifestStepCommand) (LabelManifestDispatchResult, error) {
 	deps := handler.deps
 	manifest, found, err := deps.Manifests.FindByID(ctx, command.Tenant, command.ID)
@@ -196,12 +196,22 @@ func (handler *DispatchLabelManifestHandler) Dispatch(ctx context.Context, comma
 	default:
 		return LabelManifestDispatchResult{}, fmt.Errorf("%w: manifest disposition %q after the call was admitted", ErrLabelChannelCallFailed, disposition.String())
 	}
+	// 渠道受理了而结果没记下（记的那一步出错，或有人在调用进行当中先录了结果）：清单号不能跟着丢，写进错误与实据，
+	// 操作员照它核对已经录下的那一份。
+	unrecorded := ""
+	if result.Accepted {
+		unrecorded = "the channel issued manifest " + strings.TrimSpace(answer.ChannelReference) + " but it was not recorded"
+	}
 	recorded, err := deps.Steps.RecordResult(ctx, result)
 	if err != nil {
-		return LabelManifestDispatchResult{}, fmt.Errorf("dispatch label manifest: record result: %w", err)
+		return LabelManifestDispatchResult{}, fmt.Errorf("dispatch label manifest: record result (%s): %w", unrecorded, err)
 	}
 	if recorded.Outcome() != LabelManifestApplied {
-		return LabelManifestDispatchResult{outcome: LabelManifestDispatchStepRefused, step: recorded, disposition: disposition, evidence: answer.Outcome.Evidence()}, nil
+		evidence := answer.Outcome.Evidence()
+		if unrecorded != "" {
+			evidence = unrecorded
+		}
+		return LabelManifestDispatchResult{outcome: LabelManifestDispatchStepRefused, step: recorded, disposition: disposition, evidence: evidence}, nil
 	}
 	return LabelManifestDispatchResult{outcome: LabelManifestDispatchResultRecorded, step: recorded, disposition: disposition, evidence: answer.Outcome.Evidence()}, nil
 }

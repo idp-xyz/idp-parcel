@@ -97,6 +97,9 @@ func TestALabelManifestRoundTripsThroughItsSteps(t *testing.T) {
 	id := mustBuild(t, domain.NewLabelManifestID, "manifest-1")
 	manifest := establishedManifest(t, "tenant-a", "manifest-1", labelEstablishedAt,
 		manifestEntry(t, "label-txn-1", "parcel-2", "CH-0002"), manifestEntry(t, "label-txn-1", "parcel-1", "CH-0001"))
+	mustWithinTransaction(t, transactor, t.Context(), func(txCtx context.Context) error {
+		return repository.LockChannelAccount(txCtx, manifest.Tenant(), manifest.ChannelAccount())
+	})
 	mustInsertManifest(t, repository, transactor, manifest)
 
 	found, exists, err := repository.FindByID(t.Context(), tenant, id)
@@ -196,5 +199,8 @@ func TestLabelManifestWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	}
 	if _, err := repository.Save(t.Context(), manifest, domain.LabelManifestEstablished); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务保存应返回 ErrTransactionRequired，实得：%v", err)
+	}
+	if err := repository.LockChannelAccount(t.Context(), manifest.Tenant(), manifest.ChannelAccount()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务取锁应返回 ErrTransactionRequired，实得：%v", err)
 	}
 }

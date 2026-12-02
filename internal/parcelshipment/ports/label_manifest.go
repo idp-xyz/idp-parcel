@@ -17,12 +17,16 @@ type LabelManifestOccupation struct {
 // LabelManifestRepository 以（租户，清单标识）为键存取渠道交接清单。
 //
 // Insert 撞键交回假——同一标识已经建过，是答案不是错误。Save 把清单从 from 那一格推到它此刻的状态：清单的每一步都换
-// 状态，所以「库里还停在 from」就是乐观锁，别人先走了一步即交回假、什么也不写。两个写口都只在事务里写。
+// 状态，所以「库里还停在 from」就是乐观锁，别人先走了一步即交回假、什么也不写。Insert 与 Save 都只在事务里写。
+//
+// LockChannelAccount 在当前事务里按（租户，渠道账号）取一把锁，事务结束即放。建立一张清单是「查占用、再插入」，两笔
+// 并发的建立各自查到「没被占」就会把同一张面单列进两张清单；先取这把锁，同一个账号下的建立排成一队。
 //
 // ListOccupied 在给定的面单里挑出已经列在别的清单上的：`已拒绝`的清单不算（它列的面单已经放出来）。
 // List 按建立时刻从新到旧交回本租户的清单，至多 limit 张。
 type LabelManifestRepository interface {
 	FindByID(ctx context.Context, tenant domain.TenantID, id domain.LabelManifestID) (domain.LabelManifest, bool, error)
+	LockChannelAccount(ctx context.Context, tenant domain.TenantID, account domain.ChannelAccountReference) error
 	Insert(ctx context.Context, manifest domain.LabelManifest) (bool, error)
 	Save(ctx context.Context, manifest domain.LabelManifest, from domain.LabelManifestState) (bool, error)
 	ListOccupied(ctx context.Context, tenant domain.TenantID, entries []domain.LabelManifestEntry) ([]LabelManifestOccupation, error)

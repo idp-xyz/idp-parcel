@@ -13,8 +13,8 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
-// 本文件是渠道交接清单的运营入口：建立、发往渠道（连接器）、照渠道回执录入结果（手工），与查看。建立与发往按经办面单
-// 交易那一种授予；录入结果按录入渠道结果那一种——与面单交易各口同一套分法，清单不另立授予。
+// 本文件是渠道交接清单的运营入口：建立、发往渠道（连接器）、照渠道回执录入结果（手工），与查看。建立与发往凭
+// OperatorDecisionLabelTransactionOperation，录入结果凭 OperatorDecisionLabelChannelResultEntry——清单不另立授予。
 
 // labelManifestLabelPayload 指名清单上的一张面单。
 type labelManifestLabelPayload struct {
@@ -32,7 +32,7 @@ type labelManifestOriginPayload struct {
 
 // labelManifestEstablishmentPayload 是建立一张清单的线格式。manifest 由调用方给，同一个再建即已建立；labels 逐张指名
 // （面单交易，包裹），面单号不收——从交易上读；handoverDate 写 YYYY-MM-DD，是交接地点的当地日期；entryPostalCode 是交接
-// 地点的邮编。这三样与发件地址都没有默认。
+// 地点的邮编。handoverDate、entryPostalCode 与 origin 都没有默认。
 type labelManifestEstablishmentPayload struct {
 	Manifest        string                      `json:"manifest"`
 	ChannelAccount  string                      `json:"channelAccount"`
