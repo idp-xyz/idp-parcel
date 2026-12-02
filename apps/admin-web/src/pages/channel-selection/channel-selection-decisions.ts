@@ -17,6 +17,7 @@ import type {
   ChannelSelectionDecisionResponseBody,
   ChannelSelectionSubjectFilter,
   TiedChannelSelectionDecisionsResponseBody,
+  TiedChannelSelectionView,
 } from './api';
 
 /** 逐候选结果封闭四格(parcelshipment domain ChannelCandidateOutcome),中文取票 14 裁决原词。 */
@@ -30,7 +31,7 @@ export const candidateOutcomeLabels: Record<string, string> = {
 /** 结论三格(domain ChannelSelectionConclusion):与比较器的三种非错误出口一一对应。 */
 export const conclusionLabels: Record<string, string> = {
   SELECTED: '选出唯一一家',
-  TIED: '几家并列,等人裁',
+  TIED: '几家并列',
   NONE_QUALIFIED: '没有渠道可选',
 };
 
@@ -48,6 +49,14 @@ export const exclusionLabels: Record<string, string> = {
 /** 择优规则引用(domain ChannelSelectionRule)。首发只有成本单维。 */
 export const ruleLabels: Record<string, string> = {
   COST_ONLY: '只比成本',
+};
+
+/** 并列决定的去向四格(parcelshipment domain ChannelTieStanding):还等不等人裁,由它之后发生了什么判出。 */
+export const tieStandingLabels: Record<string, string> = {
+  AWAITING: '等人裁',
+  SUPERSEDED: '此后又比过一次',
+  ESTABLISHED: '已建立面单交易',
+  UNTRACEABLE: '没记包裹,判不出',
 };
 
 /** 词表没收录的词原样示出,不猜格:某天新增一格时页面宁可显示英文原名,也不让它冒充既有一格。 */
@@ -82,10 +91,57 @@ export function decisionRowsOf(body: TiedChannelSelectionDecisionsResponseBody):
         .filter((candidate) => candidate.outcome === 'TIED')
         .map((candidate) => candidate.candidate)
         .join('、'),
-      // 没有裁决只说明这一条上没有：裁决挂在重比出的那条决定上，这一条之后有没有被另起一次裁掉，读面答不出。
-      ruling: decision.ruling ? `已裁给 ${decision.ruling.candidate}` : '这条上没有裁决',
+      parcel: decision.parcel ?? '',
+      standing: tieStandingWords(decision),
     },
   }));
+}
+
+/**
+ * 并列决定在列表「去向」一格里的话。裁决与去向是两件事,合在一句里说:等人裁而已有裁决,是裁了、交易却没建成;已建立
+ * 交易的带出那笔交易,有裁决的另说裁给了谁。
+ */
+export function tieStandingWords(
+  decision: Pick<ChannelSelectionDecisionRecord, 'tieStanding' | 'ruling' | 'establishedTransaction'>,
+): string {
+  const ruled = decision.ruling ? `裁给 ${decision.ruling.candidate}` : '';
+  switch (decision.tieStanding) {
+    case 'AWAITING':
+      return ruled ? `已${ruled},交易还没建成` : tieStandingLabels.AWAITING;
+    case 'ESTABLISHED': {
+      const transaction = decision.establishedTransaction ? `已建立交易 ${decision.establishedTransaction}` : tieStandingLabels.ESTABLISHED;
+      return ruled ? `${transaction}(${ruled})` : transaction;
+    }
+    case undefined:
+      return ruled ? `已${ruled}` : '—';
+    default:
+      return wordOf(tieStandingLabels, decision.tieStanding);
+  }
+}
+
+/** 这条决定上还摆不摆「裁给它」:结论是并列,去向是等人裁或判不出。别的格要么已经有交易,要么该看更新的那一条。 */
+export function tieRulable(decision: Pick<ChannelSelectionDecisionRecord, 'conclusion' | 'tieStanding'>): boolean {
+  return decision.conclusion === 'TIED' && (decision.tieStanding === 'AWAITING' || decision.tieStanding === 'UNTRACEABLE');
+}
+
+/** 去向在决定面板里的那一句:接下来该做什么。不是并列的决定没有。 */
+export function tieStandingNote(
+  decision: Pick<ChannelSelectionDecisionRecord, 'tieStanding' | 'ruling' | 'establishedTransaction'>,
+): string | null {
+  switch (decision.tieStanding) {
+    case 'AWAITING':
+      return decision.ruling
+        ? '这条已经裁过,但面单交易没有建成(多半是账号使用授权或供应商协议没对上);补齐之后在并列的那一家上再裁一次。'
+        : '这件包裹还等人裁:在并列的那一家上点「裁给它」。';
+    case 'ESTABLISHED':
+      return `这条决定之后,这件包裹已经建立了面单交易${decision.establishedTransaction ? ` ${decision.establishedTransaction}` : ''},不用再裁。`;
+    case 'SUPERSEDED':
+      return '同一件包裹此后又比过一次,还等不等人裁看更新的那一条。';
+    case 'UNTRACEABLE':
+      return '这条决定没记是给哪件包裹比的,判不出之后有没有处理过;裁之前先到「面单」页查这件包裹有没有已建立的交易。';
+    default:
+      return null;
+  }
 }
 
 export interface CandidateRow {
@@ -118,6 +174,7 @@ export function rulerWords(ruledBy: string): string {
 export function decisionTechnicalRows(decision: ChannelSelectionDecisionRecord): TechnicalRow[] {
   return [
     { label: '决定标识', value: decision.decisionId },
+    { label: '包裹', value: decision.parcel ?? '' },
     { label: '商业范围引用', value: decision.scope },
     { label: '产品—渠道映射', value: decision.mapping },
     { label: '择优规则码', value: decision.rule },
@@ -137,27 +194,39 @@ interface TiedListViewOptions {
 
 /**
  * 列表区的呈现态。HTTP 那半(未配置 / 调用方问题 / 未形成答案 / 传输失败)转交 catalogueViewState,不在
- * 这里抄第二份;本函数只管空册措辞:收窄与不收窄各一句。
+ * 这里抄第二份;本函数只管空册措辞:两种看法、收窄与不收窄各一句。
  *
- * 空册是真答案不是缺陷:没有并列冲突说的是「此刻没有等人工裁决的择优」——与 403 的「接入渠道未配置」
- * 是两件事,也与「择优编排今天没有生产装配点」是两件事(后者让册子在接线前恒空)。
+ * 空册是真答案不是缺陷:没有等人裁的说的是「此刻没有等人工裁决的择优」——与 403 的「接入渠道未配置」是两件事;
+ * 它也不说明没并列过,处理过的在「全部并列」里。
  */
 export function tiedListViewState(
   answer: ApiResult<TiedChannelSelectionDecisionsResponseBody> | null,
+  view: TiedChannelSelectionView,
   subject: ChannelSelectionSubjectFilter | undefined,
   rowCount: number,
   retry: () => void,
   options: TiedListViewOptions,
 ): TemplateViewState {
-  const empty = subject
-    ? {
-        title: '这个范围与映射下现在没有并列的择优',
-        description: '在这个商业范围下按这条产品—渠道映射做过的择优里,没有停在并列等人裁的;去掉收窄可看全部。',
-      }
-    : {
-        title: '现在没有并列的渠道择优',
-        description: '系统给一票货比渠道时,几家并列、选不出唯一一家的才会停在这里等人裁;现在没有。',
-      };
+  const empty =
+    view === 'awaiting'
+      ? subject
+        ? {
+            title: '这个范围与映射下现在没有等人裁的并列',
+            description: '在这个商业范围下按这条产品—渠道映射做过的择优里,没有还等人裁的;处理过的在「全部并列」里,去掉收窄可看全部。',
+          }
+        : {
+            title: '现在没有等人裁的并列',
+            description: '系统给一票货比渠道时,几家并列、选不出唯一一家的停在这里等人裁;现在没有。处理过的在「全部并列」里。',
+          }
+      : subject
+        ? {
+            title: '这个范围与映射下还没有并列过',
+            description: '在这个商业范围下按这条产品—渠道映射做过的择优里,没有比出过并列;去掉收窄可看全部。',
+          }
+        : {
+            title: '还没有并列过的渠道择优',
+            description: '系统给一票货比渠道时,几家并列、选不出唯一一家的记在这里;到现在一次也没有。',
+          };
   return catalogueViewState(answer, rowCount, retry, {
     module: options.module,
     endpoint: options.endpoint,

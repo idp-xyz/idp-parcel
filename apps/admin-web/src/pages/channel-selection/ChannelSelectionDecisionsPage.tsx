@@ -24,6 +24,7 @@ import type { GuidedFormValues } from '../../components/guided-form/guided-forms
 import { OperatorRefusalNote } from '../../components/states';
 import { StatusPill } from '../../components/StatusPill';
 import { CodeRef } from '../../components/CodeRef';
+import { ParcelNo } from '../shipment-request/refs';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { formatInstant } from '../catalogue-view';
 import { useCatalogueCursor } from '../use-catalogue-cursor';
@@ -35,6 +36,7 @@ import {
   type ChannelSelectionDecisionRecord,
   type ChannelSelectionDecisionResponseBody,
   type ChannelSelectionSubjectFilter,
+  type TiedChannelSelectionView,
 } from './api';
 import { ChannelSelectionSourcingsView } from './ChannelSelectionSourcingsView';
 import { channelSelectionEntryProblemNote, channelSelectionSourcingTarget, tieRulingPrefill, tieRulingTarget } from './sourcing-entry';
@@ -47,6 +49,8 @@ import {
   ruleLabels,
   rulerWords,
   tiedListViewState,
+  tieRulable,
+  tieStandingNote,
   wordOf,
   type DecisionDetailState,
   type DecisionRow,
@@ -59,12 +63,13 @@ const info = moduleInfoById['channel-selection-decisions'];
  * 渠道择优决定的运营查阅面(票 label-channel/23;票 14 裁决「谁读它:运营查阅面」)。
  *
  * 列表列的是停在**并列冲突**的择优——`PAR-NET-16`「并列且无法选出唯一一条时为冲突,交人工裁决」那一格的
- * 待办面:哪一票、何时、哪几家并列。点一行展开逐候选结果:选中 / 落选 / 出局(带因由)/ 并列。按决定号也能查一条
- * 不在列表里的决定(选出唯一者的、无人参选的)。商业范围与产品—渠道映射引用是收窄条件与技术详情,不上列。
+ * 待办面:哪一件包裹、何时、哪几家并列。缺省只列还等人裁的;「全部并列」连处理过的一起列。点一行展开逐候选结果:
+ * 选中 / 落选 / 出局(带因由)/ 并列。按决定号也能查一条不在列表里的决定(选出唯一者的、无人参选的)。商业范围与
+ * 产品—渠道映射引用是收窄条件与技术详情,不上列。
  *
- * 裁决在「裁决并列」签:决定面板里并列的候选各有「裁给它」,点了带过去商业范围、映射与点名的渠道,包裹与依据由裁的人填。
- * 裁决是重比一遍再按点名的建立面单交易,记在重比出的那条决定上:那一条在表里标着裁给了谁,面板里有依据、裁的人与时刻。
- * 先前停在并列的那条旧决定上没有裁决,照旧显示未裁——决定不记是给哪件包裹比的,两条对不回去。
+ * 还等不等人裁是服务端从这条决定之后发生的事判的(同一件包裹有没有更新的决定、有没有建成面单交易),页面只照去向的词
+ * 说话、不自己推。裁决在「裁决并列」签:面板里并列的候选各有「裁给它」,点了带过去商业范围、映射、点名的渠道与包裹,
+ * 依据由裁的人填。裁决是重比一遍再按点名的建立面单交易,记在重比出的那条决定上。
  * 「取数登记」「登记取数」两签管择优去哪里取约束、授权、协议与价卡。**没有金额**:金额留在 parcel-pricing 的评价上,
  * 这里只透评价引用;不按时间隐式截断,窄口只有对象一维,由输入框显式给。
  *
@@ -83,12 +88,28 @@ function col(id: string, header: string, options?: { mono?: boolean; className?:
   };
 }
 
+// 参与比较的家数与比法不上列:比法今天只有一种,两样都在决定面板里。
 const columns: ListColumn<DecisionRow>[] = [
   col('decidedAt', '比较时间', { className: 'w-[190px]' }),
-  col('tiedCandidates', '并列的渠道', { mono: true }),
-  col('ruling', '裁决', { className: 'w-[260px]' }),
-  col('candidateCount', '参与比较', { className: 'w-[90px]' }),
-  col('rule', '比法', { className: 'w-[96px]' }),
+  {
+    id: 'parcel',
+    header: '包裹',
+    className: 'w-[250px]',
+    render: (row) =>
+      row.values.parcel ? <ParcelNo parcelId={row.values.parcel} /> : <span className="type-caption text-idpxyz-textMuted">没记</span>,
+  },
+  {
+    id: 'tiedCandidates',
+    header: '并列的渠道',
+    render: (row) => (
+      <div className="flex flex-col gap-0.5 font-mono type-caption text-idpxyz-text">
+        {(row.values.tiedCandidates ?? '').split('、').map((candidate) => (
+          <span key={candidate}>{candidate}</span>
+        ))}
+      </div>
+    ),
+  },
+  col('standing', '去向', { className: 'w-[250px]' }),
 ];
 
 /** 渠道择优页:并列的决定、裁决并列、取数登记与登记取数四签。 */
@@ -144,7 +165,8 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
   const [scopeDraft, setScopeDraft] = useState('');
   const [mappingDraft, setMappingDraft] = useState('');
   const [subject, setSubject] = useState<ChannelSelectionSubjectFilter | undefined>(undefined);
-  const { answer, pagination, retry } = useCatalogueCursor(tiedChannelSelectionConditions(subject), listTiedChannelSelectionDecisions);
+  const [view, setView] = useState<TiedChannelSelectionView>('awaiting');
+  const { answer, pagination, retry } = useCatalogueCursor(tiedChannelSelectionConditions(view, subject), listTiedChannelSelectionDecisions);
   const [inspecting, setInspecting] = useState<string | null>(null);
   const [inspectDraft, setInspectDraft] = useState('');
 
@@ -183,6 +205,12 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
         }
         filters={
           <>
+            <button type="button" className={chipClass(view === 'awaiting')} onClick={() => setView('awaiting')}>
+              等人裁
+            </button>
+            <button type="button" className={chipClass(view === 'tied')} onClick={() => setView('tied')}>
+              全部并列
+            </button>
             <Input
               value={scopeDraft}
               className="font-mono type-body w-[200px]"
@@ -212,9 +240,9 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
         rowKey={(row) => row.key}
         pagination={pagination}
         onRowClick={(row) => setInspecting(row.decisionId)}
-        viewState={tiedListViewState(answer, subject, rows.length, retry, {
+        viewState={tiedListViewState(answer, view, subject, rows.length, retry, {
           module: info,
-          endpoint: 'GET /channel-selection-decisions?view=tied',
+          endpoint: `GET /channel-selection-decisions?view=${view}`,
         })}
       />
       {inspecting ? (
@@ -319,19 +347,26 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
     case 'decision': {
       const decision = state.decision;
       const candidates = candidateRowsOf(decision);
-      // 只有结论是并列、还没裁过的决定才有可裁的东西;选出唯一一家的、无人参选的与裁过的,候选行上不摆裁决。
-      const rulable = decision.conclusion === 'TIED' && !decision.ruling;
+      const rulable = tieRulable(decision);
+      const standingNote = tieStandingNote(decision);
       return (
         <>
           <p className="type-body leading-4 text-idpxyz-text">
-            结论:<strong>{decision.ruling ? '几家并列' : wordOf(conclusionLabels, decision.conclusion)}</strong>
+            结论:<strong>{wordOf(conclusionLabels, decision.conclusion)}</strong>
             {decision.selectedCandidate ? (
               <>
                 ,选中 <span className="font-mono">{decision.selectedCandidate}</span>
               </>
             ) : null}
-            ;比法:{wordOf(ruleLabels, decision.rule)};比较时间 {formatInstant(decision.decidedAt)}。
+            ;比法:{wordOf(ruleLabels, decision.rule)};比较时间 {formatInstant(decision.decidedAt)}
+            {decision.parcel ? (
+              <>
+                ;包裹 <ParcelNo parcelId={decision.parcel} />
+              </>
+            ) : null}
+            。
           </p>
+          {standingNote ? <p className="type-body leading-4 text-idpxyz-text">{standingNote}</p> : null}
           {decision.ruling ? (
             <p className="type-body leading-4 text-idpxyz-text">
               已裁给 <span className="font-mono">{decision.ruling.candidate}</span>;依据:{decision.ruling.basis};裁的人{' '}
@@ -371,11 +406,6 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
               ))}
             </TableBody>
           </Table>
-          {rulable ? (
-            <p className="type-caption text-idpxyz-textMuted">
-              这条上没有裁决。裁决是重比一遍、记在重比出的那条决定上:这一条之后有没有被另起一次裁掉,这里看不出。技术详情里的评价引用带着包裹号,先到「面单」页按它查有没有已建立的交易。
-            </p>
-          ) : null}
           <p className="type-caption text-idpxyz-textMuted">报价金额不在本页:到「价格评价」页按技术详情里的评价引用查。</p>
           <TechnicalDetails rows={decisionTechnicalRows(decision)} />
         </>

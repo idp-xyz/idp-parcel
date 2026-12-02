@@ -272,6 +272,7 @@ func (handler *SelectChannelCandidateHandler) recordDecision(
 		ID:            id,
 		Tenant:        query.Tenant,
 		Subject:       subject,
+		Parcel:        query.Parcel,
 		AssembledAsOf: query.At,
 		DecidedAt:     deps.Clock.Now(),
 		Costs:         costs,

@@ -12,7 +12,7 @@ import type { ChannelSelectionDecisionRecord } from './api';
  * 一条新修订，此后的择优按最新一条取。
  *
  * 裁决并列：与面单页「经办」签的「裁决并列」是同一口，这里摆一份是因为并列的是哪几家只在本页看得到——从决定面板点
- * 「裁给它」带过来范围、映射与点名的渠道，再填包裹与依据。
+ * 「裁给它」带过来范围、映射、点名的渠道与比的那件包裹，再填依据。
  */
 
 export const channelSelectionSourcingEndpoint = '/channel-selection-sourcing-registrations';
@@ -109,7 +109,13 @@ export function channelSelectionEntryProblemNote(code: string): string {
   return `这次提交没有成功（错误码 ${code}）；稍后原样再录一次，仍不行请联系系统管理员。`;
 }
 
-/** 从一条并列决定带给「裁决并列」表单的三格。只带标识：包裹与依据由裁的人填。 */
-export function tieRulingPrefill(decision: Pick<ChannelSelectionDecisionRecord, 'scope' | 'mapping'>, candidate: string): GuidedFormValues {
-  return { scope: decision.scope, mapping: decision.mapping, candidate };
+/**
+ * 从一条并列决定带给「裁决并列」表单的几格。只带标识，依据由裁的人填。包裹带的是决定上记的那一件——择优按一件比，
+ * 一笔交易要覆盖多件时由裁的人在那一格里添；没记包裹的旧决定带不出，由人填。
+ */
+export function tieRulingPrefill(
+  decision: Pick<ChannelSelectionDecisionRecord, 'scope' | 'mapping' | 'parcel'>,
+  candidate: string,
+): GuidedFormValues {
+  return { scope: decision.scope, mapping: decision.mapping, candidate, ...(decision.parcel ? { parcels: decision.parcel } : {}) };
 }

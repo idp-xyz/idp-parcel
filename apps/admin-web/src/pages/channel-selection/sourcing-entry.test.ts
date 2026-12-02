@@ -60,11 +60,19 @@ test('一个候选都不登也立得住：这个范围此后无人参选', () =>
   if (answer.ok) equal('candidates' in answer.payload, false);
 });
 
-test('裁决并列用的是面单页那一口，从并列决定带范围、映射与点名的渠道', () => {
+test('裁决并列用的是面单页那一口，从并列决定带范围、映射、点名的渠道与比的那件包裹', () => {
   equal(tieRulingTarget.endpoint, 'POST /label-transactions/tie-rulings');
   ok(tieRulingTarget.form);
   const prefill = tieRulingPrefill({ scope: 'SYN-SCOPE-01', mapping: 'SYN-MAP-CN-SG-LABEL-01' }, 'SYN-CHANNEL-LABEL-PRIORITY-01');
   deepEqual(carriedGuidedValues(tieRulingTarget.form?.fields ?? [], prefill), prefill);
+  const withParcel = tieRulingPrefill({ scope: 'SYN-SCOPE-01', mapping: 'SYN-MAP-CN-SG-LABEL-01', parcel: 'DPCL-1' }, 'SYN-CHANNEL-LABEL-PRIORITY-01');
+  deepEqual(carriedGuidedValues(tieRulingTarget.form?.fields ?? [], withParcel), { ...prefill, parcels: 'DPCL-1' });
+  const filled = buildGuidedPayload(tieRulingTarget.form!, {
+    ...initialGuidedValues(tieRulingTarget.form!.fields, withParcel),
+    basis: 'SYN-RULING-BASIS',
+  });
+  ok(filled.ok);
+  if (filled.ok) deepEqual(filled.payload.parcels, ['DPCL-1']);
 });
 
 test('错误码说明分得开格式不对、未授予与择优停下', () => {

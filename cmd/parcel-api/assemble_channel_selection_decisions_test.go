@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,9 +89,11 @@ func TestTheWiredChannelSelectionDecisionReadAnswersHonestlyAgainstARealDatabase
 	var list struct {
 		Outcome   string `json:"outcome"`
 		Decisions []struct {
-			DecisionID string `json:"decisionId"`
-			Conclusion string `json:"conclusion"`
-			Candidates []struct {
+			DecisionID  string `json:"decisionId"`
+			Conclusion  string `json:"conclusion"`
+			Parcel      string `json:"parcel"`
+			TieStanding string `json:"tieStanding"`
+			Candidates  []struct {
 				Candidate string `json:"candidate"`
 				Outcome   string `json:"outcome"`
 				Exclusion string `json:"exclusion"`
@@ -108,6 +111,14 @@ func TestTheWiredChannelSelectionDecisionReadAnswersHonestlyAgainstARealDatabase
 		candidates[0].Outcome != "TIED" || candidates[1].Outcome != "TIED" ||
 		candidates[2].Outcome != "EXCLUDED" || candidates[2].Exclusion != "PENDING_EVIDENCE" {
 		t.Fatalf("逐候选四格与因由没从库里带回：%s", listed.Body)
+	}
+	// 同一对象、同一件包裹一小时后又比过一次并选出了唯一一条：那条并列被取代，不再留在等人裁的清单上。
+	if list.Decisions[0].Parcel != "SYN-PARCEL-LC23" || list.Decisions[0].TieStanding != "SUPERSEDED" {
+		t.Fatalf("包裹与去向没从库里带回：%s", listed.Body)
+	}
+	awaiting := serveChannelSelectionDecisions(t, endpoint, "/channel-selection-decisions?view=awaiting")
+	if awaiting.Code != http.StatusOK || !strings.Contains(awaiting.Body.String(), `"decisions":[]`) {
+		t.Fatalf("被取代的并列不该还等人裁：%d %s", awaiting.Code, awaiting.Body)
 	}
 
 	single := serveChannelSelectionDecisions(t, endpoint, "/channel-selection-decisions?decisionId=SYN-CSDN-LC23-RESOLVED")
@@ -198,6 +209,7 @@ func channelSelectionDecision(
 		ID:            mustValue(t, shipmentdomain.NewChannelSelectionDecisionID, id),
 		Tenant:        mustValue(t, shipmentdomain.NewTenantID, tenant),
 		Subject:       subject,
+		Parcel:        mustValue(t, shipmentdomain.NewDeclaredParcelID, "SYN-PARCEL-LC23"),
 		AssembledAsOf: decidedAt.Add(-time.Minute),
 		DecidedAt:     decidedAt,
 		Costs:         costs,

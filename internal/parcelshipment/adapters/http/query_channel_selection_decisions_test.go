@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,10 @@ type channelSelectionReaderDouble struct {
 	rulings    []domain.ChannelTieRuling
 	rulingsErr error
 	ruledFor   []domain.ChannelSelectionDecisionID
+
+	followUps    []ports.ChannelTieFollowUp
+	followUpsErr error
+	followedUp   []domain.ChannelSelectionDecisionID
 }
 
 func (double *channelSelectionReaderDouble) ListChannelTieRulings(
@@ -68,6 +73,15 @@ func (double *channelSelectionReaderDouble) ListChannelTieRulings(
 ) ([]domain.ChannelTieRuling, error) {
 	double.ruledFor = decisions
 	return double.rulings, double.rulingsErr
+}
+
+func (double *channelSelectionReaderDouble) ListChannelTieFollowUps(
+	_ context.Context,
+	_ domain.TenantID,
+	decisions []domain.ChannelSelectionDecisionID,
+) ([]ports.ChannelTieFollowUp, error) {
+	double.followedUp = decisions
+	return double.followUps, double.followUpsErr
 }
 
 func (double *channelSelectionReaderDouble) ListTiedChannelSelectionDecisions(
@@ -139,14 +153,24 @@ func excludedCandidate(t *testing.T, id string, grade domain.ChannelCostUnavaila
 
 func decisionOf(t *testing.T, id string, decidedAt time.Time, costs ...domain.ChannelCandidateCost) domain.ChannelSelectionDecision {
 	t.Helper()
-	decision, err := domain.FormChannelSelectionDecision(domain.ChannelSelectionDecisionSpec{
+	return decisionForParcel(t, id, "", decidedAt, costs...)
+}
+
+// decisionForParcel 同 decisionOf，另记下是给哪件包裹比的；parcel 给空串即不记。
+func decisionForParcel(t *testing.T, id, parcel string, decidedAt time.Time, costs ...domain.ChannelCandidateCost) domain.ChannelSelectionDecision {
+	t.Helper()
+	spec := domain.ChannelSelectionDecisionSpec{
 		ID:            mustValue(t, domain.NewChannelSelectionDecisionID, id),
 		Tenant:        mustValue(t, domain.NewTenantID, "TENANT-1"),
 		Subject:       selectionSubject(t, "scope-a", "mapping-1"),
 		AssembledAsOf: decidedAt.Add(-time.Minute),
 		DecidedAt:     decidedAt,
 		Costs:         costs,
-	})
+	}
+	if parcel != "" {
+		spec.Parcel = mustValue(t, domain.NewDeclaredParcelID, parcel)
+	}
+	decision, err := domain.FormChannelSelectionDecision(spec)
 	if err != nil {
 		t.Fatalf("形成决定 %s：%v", id, err)
 	}
@@ -180,6 +204,9 @@ type channelSelectionDecisionBody struct {
 	DecisionID        string `json:"decisionId"`
 	Scope             string `json:"scope"`
 	Mapping           string `json:"mapping"`
+	Parcel            string `json:"parcel"`
+	TieStanding       string `json:"tieStanding"`
+	EstablishedIn     string `json:"establishedTransaction"`
 	AssembledAsOf     string `json:"assembledAsOf"`
 	Rule              string `json:"rule"`
 	DecidedAt         string `json:"decidedAt"`
@@ -484,6 +511,88 @@ func TestTiedDecisionsCarryTheirRulings(t *testing.T) {
 			http.MethodGet, target)
 		if failing.Code != http.StatusInternalServerError || problemCode(t, failing) != "NO_ANSWER_FORMED" {
 			t.Fatalf("%s 裁决读不回应答未形成答案：%d %s", target, failing.Code, failing.Body)
+		}
+	}
+}
+
+// Covers: 视图词封闭两格——awaiting 让读口只留还等人裁的，tied 列全部并列；按对象收窄与它并存。
+func TestTheAwaitingViewAsksOnlyForTiesStillAwaited(t *testing.T) {
+	for target, awaiting := range map[string]bool{
+		"/channel-selection-decisions?view=awaiting":                                 true,
+		"/channel-selection-decisions?view=tied":                                     false,
+		"/channel-selection-decisions?view=awaiting&scope=scope-a&mapping=mapping-1": true,
+	} {
+		reader := &channelSelectionReaderDouble{}
+		response := getChannelSelectionDecisions(t, channelSelectionIntake(t), reader, http.MethodGet, target)
+		if response.Code != http.StatusOK || reader.filter.Awaiting() != awaiting {
+			t.Fatalf("%s：status = %d，读口收到的只留等人裁 = %v，want %v", target, response.Code, reader.filter.Awaiting(), awaiting)
+		}
+		if _, narrowed := reader.filter.Subject(); narrowed != strings.Contains(target, "scope=") {
+			t.Fatalf("%s：按对象收窄 = %v", target, narrowed)
+		}
+	}
+}
+
+// Covers: dox/contexts/parcel-shipment.md「渠道并列裁决」读面上的去向——并列的决定带出比的那件包裹与去向四格之一，已
+// 建成交易的另带那笔交易；没在读口交回里的（没记包裹的）判不出。去向按决定标识对回，不按次序。选出唯一者的决定没有
+// 去向，也不去问。事实读不回答未形成答案，不把决定当成还等人裁交出去。
+func TestTiedDecisionsCarryTheirParcelAndStanding(t *testing.T) {
+	tied := func(id, parcel string, after time.Duration) domain.ChannelSelectionDecision {
+		return decisionForParcel(t, id, parcel, selectionDecidedAtFixture.Add(after),
+			pricedCandidate(t, "cand-a", "10.00", ""), pricedCandidate(t, "cand-b", "10.00", ""))
+	}
+	idOf := func(id string) domain.ChannelSelectionDecisionID {
+		return mustValue(t, domain.NewChannelSelectionDecisionID, id)
+	}
+	listed := []domain.ChannelSelectionDecision{
+		tied("CSDN-4", "DPCL-4", 3*time.Hour), tied("CSDN-3", "DPCL-3", 2*time.Hour), tied("CSDN-2", "DPCL-2", time.Hour), tied("CSDN-1", "", 0),
+	}
+	reader := &channelSelectionReaderDouble{listed: listed, followUps: []ports.ChannelTieFollowUp{
+		{Decision: idOf("CSDN-2"), Superseded: true},
+		{Decision: idOf("CSDN-3"), Superseded: true, Established: true, Transaction: mustValue(t, domain.NewLabelTransactionID, "LT-3")},
+		{Decision: idOf("CSDN-4")},
+	}}
+	response := getChannelSelectionDecisions(t, channelSelectionIntake(t), reader, http.MethodGet, "/channel-selection-decisions?view=tied")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200；body = %s", response.Code, response.Body)
+	}
+	var body channelSelectionListBody
+	decodeInto(t, response, &body)
+	type shown struct{ id, parcel, standing, transaction string }
+	var got []shown
+	for _, decision := range body.Decisions {
+		got = append(got, shown{decision.DecisionID, decision.Parcel, decision.TieStanding, decision.EstablishedIn})
+	}
+	want := []shown{
+		{"CSDN-4", "DPCL-4", "AWAITING", ""},
+		{"CSDN-3", "DPCL-3", "ESTABLISHED", "LT-3"},
+		{"CSDN-2", "DPCL-2", "SUPERSEDED", ""},
+		{"CSDN-1", "", "UNTRACEABLE", ""},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("包裹与去向 = %+v，want %+v", got, want)
+	}
+	if len(reader.followedUp) != 4 {
+		t.Fatalf("应一次问这一页全部并列的决定：%v", reader.followedUp)
+	}
+
+	selected := &channelSelectionReaderDouble{
+		found: decisionForParcel(t, "CSDN-9", "DPCL-9", selectionDecidedAtFixture, pricedCandidate(t, "cand-a", "8.00", ""), pricedCandidate(t, "cand-b", "9.00", "")),
+		has:   true, followUpsErr: errors.New("不该被问到"),
+	}
+	single := getChannelSelectionDecisions(t, channelSelectionIntake(t), selected, http.MethodGet, "/channel-selection-decisions?decisionId=CSDN-9")
+	var detail channelSelectionDetailBody
+	decodeInto(t, single, &detail)
+	if single.Code != http.StatusOK || detail.Decision == nil || detail.Decision.Parcel != "DPCL-9" || detail.Decision.TieStanding != "" || selected.followedUp != nil {
+		t.Fatalf("选出唯一者的决定带包裹、没有去向、不去问事实：%d %s %v", single.Code, single.Body, selected.followedUp)
+	}
+
+	for _, target := range []string{"/channel-selection-decisions?view=awaiting", "/channel-selection-decisions?decisionId=CSDN-4"} {
+		failing := getChannelSelectionDecisions(t, channelSelectionIntake(t),
+			&channelSelectionReaderDouble{listed: listed[:1], found: listed[0], has: true, followUpsErr: errors.New("库连不上")},
+			http.MethodGet, target)
+		if failing.Code != http.StatusInternalServerError || problemCode(t, failing) != "NO_ANSWER_FORMED" {
+			t.Fatalf("%s 事实读不回应答未形成答案：%d %s", target, failing.Code, failing.Body)
 		}
 	}
 }

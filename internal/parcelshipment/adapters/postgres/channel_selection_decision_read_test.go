@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -244,6 +245,179 @@ func TestChannelTieRulingsAreReadBackForTheDecisionsAsked(t *testing.T) {
 		t.Fatalf("别的租户拿同样的标识应读不到：%+v %v", other, err)
 	}
 	if none, err := registry.ListChannelTieRulings(ctx, tenant, nil); err != nil || none != nil {
+		t.Fatalf("一条标识都不给应答空：%+v %v", none, err)
+	}
+}
+
+// Covers: dox/contexts/parcel-shipment.md「渠道并列裁决」并列的去向在真库上——只列还等人裁的那一问留下：这件包裹在
+// 这个对象下最新的一条、此后又没建成覆盖它的面单交易的，加上没记包裹判不出的。被取代的（此后又比过，不论并列还是选出，
+// 同刻按标识分先后）、此后建成交易的（裁决建立的与手工指名建立的，交易覆盖多件也算）不留；决定之前建的交易、别的对象下
+// 的决定、别的租户的决定与交易都不算数。裁了而交易没建成的仍留。逐条带出的两样事实与清单的筛选是同一个口径：按事实判出
+// 的去向说还等人裁的，恰是清单留下的那几条。
+func TestAwaitingTiedDecisionsAreThoseNothingHasHappenedToSince(t *testing.T) {
+	registry, transactor, pool := newChannelSelectionDecisions(t)
+	ctx := t.Context()
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	transactions, err := adapter.NewLabelTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rulings, err := adapter.NewChannelTieRulings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := selectionSubjectFixture(t, "scope-a", "mapping-1")
+	otherSubject := selectionSubjectFixture(t, "scope-a", "mapping-2")
+	at := func(after time.Duration) time.Time { return selectionDecidedAt.Add(after) }
+	tie := func(id, tenant string, of domain.ChannelSelectionSubject, parcel string, when time.Time) domain.ChannelSelectionDecision {
+		return decisionFixtureFor(t, id, tenant, of, parcel, when,
+			pricedCandidateFixture(t, "cand-a", "10.00", ""), pricedCandidateFixture(t, "cand-b", "10.00", ""))
+	}
+	ruled := tie("tie-ruled", "tenant-1", subject, "DPCL-1", at(10*time.Minute))
+	ruledNotEstablished := tie("tie-ruled-not-established", "tenant-1", subject, "DPCL-5", at(200*time.Minute))
+	decisions := []domain.ChannelSelectionDecision{
+		tie("tie-before-ruling", "tenant-1", subject, "DPCL-1", at(0)),
+		ruled,
+		tie("tie-first-try", "tenant-1", subject, "DPCL-2", at(time.Hour)),
+		tie("tie-retried", "tenant-1", subject, "DPCL-2", at(2*time.Hour)),
+		tie("tie-other-tenant", "tenant-2", subject, "DPCL-2", at(150*time.Minute)),
+		tie("tie-manually-established", "tenant-1", subject, "DPCL-3", at(3*time.Hour)),
+		tie("tie-after-earlier-transaction", "tenant-1", subject, "DPCL-4", at(190*time.Minute)),
+		ruledNotEstablished,
+		tie("tie-unrecorded", "tenant-1", subject, "", at(220*time.Minute)),
+		tie("tie-first-subject", "tenant-1", subject, "DPCL-6", at(4*time.Hour)),
+		tie("tie-other-subject", "tenant-1", otherSubject, "DPCL-6", at(5*time.Hour)),
+		tie("tie-then-selected", "tenant-1", subject, "DPCL-7", at(6*time.Hour)),
+		decisionFixtureFor(t, "selected-later", "tenant-1", subject, "DPCL-7", at(7*time.Hour),
+			pricedCandidateFixture(t, "cand-a", "8.00", ""), pricedCandidateFixture(t, "cand-b", "9.00", "")),
+		tie("tie-same-a", "tenant-1", subject, "DPCL-8", at(8*time.Hour)),
+		tie("tie-same-b", "tenant-1", subject, "DPCL-8", at(8*time.Hour)),
+	}
+	for _, decision := range decisions {
+		mustAppendDecision(t, transactor, ctx, registry, decision)
+	}
+	for _, transaction := range []domain.LabelTransaction{
+		establishedLabelTransactionFixtureAt(t, "tenant-1", "LT-1", at(11*time.Minute), "DPCL-1"),
+		establishedLabelTransactionFixtureAt(t, "tenant-1", "LT-1-RETRY", at(20*time.Minute), "DPCL-1"),
+		establishedLabelTransactionFixtureAt(t, "tenant-2", "LT-OTHER-TENANT", at(160*time.Minute), "DPCL-2"),
+		establishedLabelTransactionFixtureAt(t, "tenant-1", "LT-3", at(210*time.Minute), "DPCL-9", "DPCL-3"),
+		establishedLabelTransactionFixtureAt(t, "tenant-1", "LT-4", at(180*time.Minute), "DPCL-4"),
+	} {
+		mustInsertLabelTransaction(t, db.Transactor(), ctx, transactions, transaction)
+	}
+	var appended []domain.ChannelTieRuling
+	for _, decision := range []domain.ChannelSelectionDecision{ruled, ruledNotEstablished} {
+		ruling, err := domain.RuleChannelTie(decision, mustBuild(t, domain.NewChannelCandidateID, "cand-b"), "SYN-BASIS", "OPERATOR/SYN-RULER", decision.DecidedAt().Add(time.Second))
+		if err != nil {
+			t.Fatalf("形成裁决：%v", err)
+		}
+		appended = append(appended, ruling)
+	}
+	mustWithinTransaction(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+		for _, ruling := range appended {
+			if err := rulings.Append(txCtx, ruling); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
+	tenant := mustBuild(t, domain.NewTenantID, "tenant-1")
+	awaitingPage, err := registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.EveryTiedChannelSelection().AwaitingOnly(), 50, firstPage(t, ports.TiedChannelSelectionPages))
+	if err != nil {
+		t.Fatalf("列还等人裁的：%v", err)
+	}
+	wantAwaiting := []string{
+		"tie-same-b", "tie-other-subject", "tie-first-subject", "tie-unrecorded",
+		"tie-ruled-not-established", "tie-after-earlier-transaction", "tie-retried",
+	}
+	if got := ids(awaitingPage.Rows); !reflect.DeepEqual(got, wantAwaiting) || awaitingPage.Total != int64(len(wantAwaiting)) {
+		t.Fatalf("还等人裁的 = %v（共 %d），want %v", got, awaitingPage.Total, wantAwaiting)
+	}
+	narrowed, err := rowsOf(registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.TiedChannelSelectionsOf(otherSubject).AwaitingOnly(), 50, firstPage(t, ports.TiedChannelSelectionPages)))
+	if err != nil || !reflect.DeepEqual(ids(narrowed), []string{"tie-other-subject"}) {
+		t.Fatalf("按对象收窄后还等人裁的 = %v %v", ids(narrowed), err)
+	}
+	firstTwo, err := registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.EveryTiedChannelSelection().AwaitingOnly(), 2, firstPage(t, ports.TiedChannelSelectionPages))
+	if err != nil || !reflect.DeepEqual(ids(firstTwo.Rows), wantAwaiting[:2]) || firstTwo.Total != int64(len(wantAwaiting)) || firstTwo.Next == "" {
+		t.Fatalf("截页 = %v（共 %d，下一页 %q）%v", ids(firstTwo.Rows), firstTwo.Total, firstTwo.Next, err)
+	}
+
+	everyTie, err := rowsOf(registry.ListTiedChannelSelectionDecisions(ctx, tenant, ports.EveryTiedChannelSelection(), 50, firstPage(t, ports.TiedChannelSelectionPages)))
+	if err != nil || len(everyTie) != 13 {
+		t.Fatalf("全部并列应有 13 条（处理过的也在）：%v %v", ids(everyTie), err)
+	}
+	asked := make([]domain.ChannelSelectionDecisionID, 0, len(everyTie)+1)
+	for _, decision := range everyTie {
+		asked = append(asked, decision.ID())
+	}
+	asked = append(asked, mustBuild(t, domain.NewChannelSelectionDecisionID, "never-decided"))
+	followUps, err := registry.ListChannelTieFollowUps(ctx, tenant, asked)
+	if err != nil {
+		t.Fatalf("取之后的事实：%v", err)
+	}
+	type facts struct {
+		superseded, established bool
+		transaction             string
+	}
+	got := map[string]facts{}
+	for _, followUp := range followUps {
+		got[followUp.Decision.String()] = facts{followUp.Superseded, followUp.Established, followUp.Transaction.String()}
+	}
+	want := map[string]facts{
+		"tie-before-ruling":             {true, true, "LT-1"},
+		"tie-ruled":                     {false, true, "LT-1"},
+		"tie-first-try":                 {true, false, ""},
+		"tie-retried":                   {false, false, ""},
+		"tie-manually-established":      {false, true, "LT-3"},
+		"tie-after-earlier-transaction": {false, false, ""},
+		"tie-ruled-not-established":     {false, false, ""},
+		"tie-first-subject":             {false, false, ""},
+		"tie-other-subject":             {false, false, ""},
+		"tie-then-selected":             {true, false, ""},
+		"tie-same-a":                    {true, false, ""},
+		"tie-same-b":                    {false, false, ""},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("之后的事实（没记包裹的那条不该在）=\n%+v\nwant\n%+v", got, want)
+	}
+
+	awaited := map[string]bool{}
+	for _, id := range wantAwaiting {
+		awaited[id] = true
+	}
+	for _, decision := range everyTie {
+		fact := got[decision.ID().String()]
+		standing, err := domain.JudgeChannelTieStanding(decision, fact.superseded, fact.established)
+		if err != nil || standing.StillAwaited() != awaited[decision.ID().String()] {
+			t.Fatalf("%s 按事实判成 %s（%v），清单留没留它 = %v：两处口径不一", decision.ID(), standing, err, awaited[decision.ID().String()])
+		}
+	}
+	for _, decision := range everyTie {
+		parcel, recorded := decision.Parcel()
+		switch decision.ID().String() {
+		case "tie-retried":
+			if !recorded || parcel.String() != "DPCL-2" {
+				t.Fatalf("包裹没从库里带回：%v/%v", parcel, recorded)
+			}
+		case "tie-unrecorded":
+			if recorded {
+				t.Fatalf("没记包裹的决定读回却带了：%v", parcel)
+			}
+		}
+	}
+	found, present, err := registry.FindChannelSelectionDecision(ctx, tenant, mustBuild(t, domain.NewChannelSelectionDecisionID, "tie-manually-established"))
+	if parcel, recorded := found.Parcel(); err != nil || !present || !recorded || parcel.String() != "DPCL-3" {
+		t.Fatalf("按标识取回的决定应带包裹：%v/%v %v %v", parcel, recorded, present, err)
+	}
+
+	if other, err := registry.ListChannelTieFollowUps(ctx, mustBuild(t, domain.NewTenantID, "tenant-3"), asked); err != nil || len(other) != 0 {
+		t.Fatalf("别的租户拿同样的标识应取不到：%+v %v", other, err)
+	}
+	if none, err := registry.ListChannelTieFollowUps(ctx, tenant, nil); err != nil || none != nil {
 		t.Fatalf("一条标识都不给应答空：%+v %v", none, err)
 	}
 }

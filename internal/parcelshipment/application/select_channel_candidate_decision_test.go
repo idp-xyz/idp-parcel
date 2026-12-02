@@ -82,7 +82,7 @@ func selectionUnpriceableCost(t testing.TB, id string, grade domain.ChannelCostU
 	return cost
 }
 
-// Covers: 选出唯一一条时写一条决定：选中者与编排交回的是同一个，对象引用与装配时点照入参取，
+// Covers: 选出唯一一条时写一条决定：选中者与编排交回的是同一个，对象引用、比的那件包裹与装配时点照入参取，
 // 决定时刻取时钟，标识取签发口。
 func TestASelectionRecordsTheDecisionItReturned(t *testing.T) {
 	t.Parallel()
@@ -93,6 +93,7 @@ func TestASelectionRecordsTheDecisionItReturned(t *testing.T) {
 		selectionUnpriceableCost(t, "cand-out", domain.ChannelCostRatecardExclusion),
 	)
 	query := selectionQuery(t)
+	query.Parcel = selectionValue(t, domain.NewDeclaredParcelID, "DPCL-1")
 
 	result, err := application.NewSelectChannelCandidateHandler(deps).Select(context.Background(), query)
 	if err != nil {
@@ -115,6 +116,9 @@ func TestASelectionRecordsTheDecisionItReturned(t *testing.T) {
 		decision.Subject().Scope() != query.Scope || decision.Subject().Mapping() != query.Mapping ||
 		!decision.AssembledAsOf().Equal(query.At) || !decision.DecidedAt().Equal(decisionClockNow) {
 		t.Fatalf("记录头部与入参不符：%+v", decision)
+	}
+	if parcel, recorded := decision.Parcel(); !recorded || parcel != query.Parcel {
+		t.Fatalf("记录应带着查询里比的那件包裹：%v/%v", parcel, recorded)
 	}
 	if len(decision.Results()) != 3 {
 		t.Fatalf("逐候选结果 %d 条，want 3", len(decision.Results()))

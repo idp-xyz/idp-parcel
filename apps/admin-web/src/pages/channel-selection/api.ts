@@ -31,6 +31,8 @@ export interface ChannelSelectionDecisionRecord {
   decisionId: string;
   scope: string;
   mapping: string;
+  /** 这一次比的那件包裹（一笔交易覆盖多件时比的是第一件）；这一格之前落下的决定没有它。 */
+  parcel?: string;
   assembledAsOf: string;
   rule: string;
   decidedAt: string;
@@ -39,6 +41,10 @@ export interface ChannelSelectionDecisionRecord {
   candidates: ChannelSelectionCandidateRecord[];
   /** 只在这条决定上有并列裁决时在场。它不改 conclusion：决定照实记的是「比出来并列」。 */
   ruling?: ChannelTieRulingRecord;
+  /** 只随并列的决定在场：它的去向，领域 ChannelTieStanding 原名（AWAITING / SUPERSEDED / ESTABLISHED / UNTRACEABLE）。 */
+  tieStanding?: string;
+  /** 只随 ESTABLISHED 在场：这条决定之后最早建成、覆盖这件包裹的那笔面单交易。 */
+  establishedTransaction?: string;
 }
 
 /** 一条并列裁决：裁给了哪个候选、依据、裁的人（操作证据）与时刻。 */
@@ -66,33 +72,37 @@ export interface ChannelSelectionSubjectFilter {
   mapping: string;
 }
 
-/** 并列清单的查询条件：选择器只由 tiedChannelSelectionConditions 造，`view=tied` 不会漏、scope 与 mapping 不会只给一半。 */
+/** 并列清单的两种看法：awaiting 只列还等人裁的（待办），tied 列全部并列（处理过的也在）。 */
+export type TiedChannelSelectionView = 'awaiting' | 'tied';
+
+/** 并列清单的查询条件：选择器只由 tiedChannelSelectionConditions 造，view 不会漏、scope 与 mapping 不会只给一半。 */
 export type TiedChannelSelectionConditions = CatalogueConditions & {
   readonly selectors:
-    | { readonly view: 'tied' }
-    | { readonly view: 'tied'; readonly scope: string; readonly mapping: string };
+    | { readonly view: TiedChannelSelectionView }
+    | { readonly view: TiedChannelSelectionView; readonly scope: string; readonly mapping: string };
 };
 
 /**
- * `view=tied` 是必备维：「没传就当全部」是隐含默认，服务端拒。可按对象收窄——服务端只收到一半答 400，所以两个一起给或
+ * view 是必备维：「没传就当全部」是隐含默认，服务端拒。可按对象收窄——服务端只收到一半答 400，所以两个一起给或
  * 都不给。
  */
 export function tiedChannelSelectionConditions(
+  view: TiedChannelSelectionView,
   subject?: ChannelSelectionSubjectFilter,
   conditions: Omit<CatalogueConditions, 'selectors'> = {},
 ): TiedChannelSelectionConditions {
   return {
     ...conditions,
-    selectors: subject ? { view: 'tied', scope: subject.scope, mapping: subject.mapping } : { view: 'tied' },
+    selectors: subject ? { view, scope: subject.scope, mapping: subject.mapping } : { view },
   };
 }
 
 /**
- * 列并列冲突。不做任何按时间的隐式截断——「近期」之类窄口要服务端长出显式参数后再接，页面不自己截；一页之外的由游标
- * 往后翻。
+ * 列并列冲突，缺省只列还等人裁的。不做任何按时间的隐式截断——「近期」之类窄口要服务端长出显式参数后再接，页面不自己截；
+ * 一页之外的由游标往后翻。
  */
 export function listTiedChannelSelectionDecisions(
-  conditions: TiedChannelSelectionConditions = tiedChannelSelectionConditions(),
+  conditions: TiedChannelSelectionConditions = tiedChannelSelectionConditions('awaiting'),
   after: string | null = null,
 ): Promise<ApiResult<TiedChannelSelectionDecisionsResponseBody>> {
   return exchangeMasterData<TiedChannelSelectionDecisionsResponseBody>(

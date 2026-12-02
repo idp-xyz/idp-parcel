@@ -13,6 +13,9 @@ import {
   decisionRowsOf,
   rulerWords,
   tiedListViewState,
+  tieRulable,
+  tieStandingNote,
+  tieStandingWords,
 } from './channel-selection-decisions';
 
 // 渠道择优决定页的判读（票 label-channel/23）。最容易错的三格：把「此刻没有并列冲突」与「接入渠道未配置」
@@ -68,21 +71,44 @@ test('并列冲突行：结论译回原词，并列的那几家单独列出，�
   equal(rows.length, 1);
   equal(rows[0].key, 'decision:CSDN-1');
   equal(rows[0].decisionId, 'CSDN-1');
-  equal(rows[0].values.conclusion, '几家并列,等人裁');
+  equal(rows[0].values.conclusion, '几家并列');
   equal(rows[0].values.rule, '只比成本');
   equal(rows[0].values.tiedCandidates, 'cand-a、cand-b');
-  equal(rows[0].values.ruling, '这条上没有裁决');
-  const ruled = decisionRowsOf({
+  equal(rows[0].values.parcel, '');
+  equal(rows[0].values.standing, '—');
+  const awaiting = decisionRowsOf({
     ...body,
-    decisions: [{ ...tied, ruling: { candidate: 'cand-b', basis: 'SYN-BASIS', ruledBy: 'OPERATOR/syn-issuer#syn-ruler', ruledAt: '2026-09-04T18:35:00Z' } }],
+    decisions: [{ ...tied, parcel: 'DPCL-1', tieStanding: 'AWAITING' }],
   });
-  equal(ruled[0].values.ruling, '已裁给 cand-b');
-  equal(ruled[0].values.conclusion, '几家并列,等人裁');
-  equal(rulerWords('OPERATOR/http://127.0.0.1:5556/dex#syn-ruler'), 'syn-ruler');
-  equal(rulerWords('SYN-OTHER'), 'SYN-OTHER');
+  equal(awaiting[0].values.parcel, 'DPCL-1');
+  equal(awaiting[0].values.standing, '等人裁');
   equal(rows[0].values.candidateCount, '4');
   equal(rows[0].values.decidedAt, '2026-09-04 18:30:00 UTC');
   equal(rows[0].values.assembledAsOf, '2026-09-04 18:29:00 UTC');
+});
+
+test('并列的去向：四格各有说法，裁了没建成与已建成各带上裁给了谁，只有等人裁与判不出的还摆裁决', () => {
+  const ruling = { candidate: 'cand-b', basis: 'SYN-BASIS', ruledBy: 'OPERATOR/syn-issuer#syn-ruler', ruledAt: '2026-09-04T18:35:00Z' };
+  equal(tieStandingWords({ tieStanding: 'AWAITING' }), '等人裁');
+  equal(tieStandingWords({ tieStanding: 'AWAITING', ruling }), '已裁给 cand-b,交易还没建成');
+  equal(tieStandingWords({ tieStanding: 'ESTABLISHED', establishedTransaction: 'LT-1' }), '已建立交易 LT-1');
+  equal(tieStandingWords({ tieStanding: 'ESTABLISHED', establishedTransaction: 'LT-1', ruling }), '已建立交易 LT-1(裁给 cand-b)');
+  equal(tieStandingWords({ tieStanding: 'SUPERSEDED' }), '此后又比过一次');
+  equal(tieStandingWords({ tieStanding: 'UNTRACEABLE' }), '没记包裹,判不出');
+  equal(tieStandingWords({ tieStanding: 'SOMETHING_NEW' }), 'SOMETHING_NEW');
+  equal(tieStandingWords({ ruling }), '已裁给 cand-b');
+
+  for (const [standing, rulable] of [['AWAITING', true], ['UNTRACEABLE', true], ['ESTABLISHED', false], ['SUPERSEDED', false]] as const) {
+    equal(tieRulable({ conclusion: 'TIED', tieStanding: standing }), rulable, standing);
+    ok(tieStandingNote({ tieStanding: standing }), standing);
+  }
+  equal(tieRulable({ conclusion: 'SELECTED' }), false);
+  equal(tieRulable({ conclusion: 'TIED' }), false);
+  equal(tieStandingNote({}), null);
+  ok(tieStandingNote({ tieStanding: 'AWAITING', ruling })?.includes('没有建成'));
+  ok(tieStandingNote({ tieStanding: 'ESTABLISHED', establishedTransaction: 'LT-1' })?.includes('LT-1'));
+  equal(rulerWords('OPERATOR/http://127.0.0.1:5556/dex#syn-ruler'), 'syn-ruler');
+  equal(rulerWords('SYN-OTHER'), 'SYN-OTHER');
 });
 
 test('逐候选明细：评价引用缺席显 —，出局因由四格各自成句、非出局行留空', () => {
@@ -122,21 +148,27 @@ test('词表没收录的词原样示出，不冒充既有一格', () => {
   equal(rows[0].values.exclusion, 'SOMETHING_NEW');
 });
 
-test('空册是答案：不收窄与收窄各一句，与未配置分开', () => {
+test('空册是答案：两种看法、不收窄与收窄各一句，与未配置分开', () => {
   const empty = outcome<TiedChannelSelectionDecisionsResponseBody>({
     outcome: 'TIED_CHANNEL_SELECTION_DECISIONS_LISTED',
     decisions: [],
     page: { size: 200, next: null, total: 0 },
   });
-  const whole = tiedListViewState(empty, undefined, 0, noRetry, options);
-  equal(whole.kind, 'empty');
-  ok(whole.kind === 'empty' && whole.title === '现在没有并列的渠道择优');
+  const subject = { scope: 'scope-a', mapping: 'mapping-1' };
+  const titles = [
+    tiedListViewState(empty, 'awaiting', undefined, 0, noRetry, options),
+    tiedListViewState(empty, 'awaiting', subject, 0, noRetry, options),
+    tiedListViewState(empty, 'tied', undefined, 0, noRetry, options),
+    tiedListViewState(empty, 'tied', subject, 0, noRetry, options),
+  ].map((state) => (state.kind === 'empty' ? state.title : state.kind));
+  deepEqual(titles, [
+    '现在没有等人裁的并列',
+    '这个范围与映射下现在没有等人裁的并列',
+    '还没有并列过的渠道择优',
+    '这个范围与映射下还没有并列过',
+  ]);
 
-  const narrowed = tiedListViewState(empty, { scope: 'scope-a', mapping: 'mapping-1' }, 0, noRetry, options);
-  equal(narrowed.kind, 'empty');
-  ok(narrowed.kind === 'empty' && narrowed.title === '这个范围与映射下现在没有并列的择优');
-
-  const unconfigured = tiedListViewState({ kind: 'unconfigured' }, undefined, 0, noRetry, options);
+  const unconfigured = tiedListViewState({ kind: 'unconfigured' }, 'awaiting', undefined, 0, noRetry, options);
   equal(unconfigured.kind, 'unconfigured');
 
   const ready = tiedListViewState(
@@ -145,13 +177,14 @@ test('空册是答案：不收窄与收窄各一句，与未配置分开', () =>
       decisions: [tied],
       page: { size: 200, next: null, total: 1 },
     }),
+    'awaiting',
     undefined,
     1,
     noRetry,
     options,
   );
   equal(ready.kind, 'ready');
-  equal(tiedListViewState(null, undefined, 0, noRetry, options).kind, 'loading');
+  equal(tiedListViewState(null, 'awaiting', undefined, 0, noRetry, options).kind, 'loading');
 });
 
 test('单份查阅：查不到是终局答案自成一格，未配置与故障各归各格', () => {
