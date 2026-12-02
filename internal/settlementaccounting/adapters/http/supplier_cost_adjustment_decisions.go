@@ -53,7 +53,7 @@ type SupplierCostAdjuster interface {
 
 // SupplierCostAdjustmentReader 是查看口读的窄面。
 type SupplierCostAdjustmentReader interface {
-	ListSupplierCostAdjustments(ctx context.Context, tenant domain.TenantID, parcel string, limit int) ([]domain.SupplierCostAdjustment, error)
+	ListSupplierCostAdjustments(ctx context.Context, tenant domain.TenantID, parcel, supplier string, limit int) ([]domain.SupplierCostAdjustment, error)
 }
 
 func (intake *OperatorDecisionIntake) IntakeSupplierCostAdjustment(ctx context.Context, request *http.Request) (application.RegisterSupplierCostAdjustmentCommand, error) {
@@ -130,7 +130,8 @@ type supplierCostAdjustmentsListResponse struct {
 
 const (
 	outcomeSupplierCostAdjustmentsListed = "SUPPLIER_COST_ADJUSTMENTS_LISTED"
-	// supplierCostAdjustmentListLimit 是查看口一次交回的笔数：按登记时刻从新到旧；要看一件包裹的全部就带 parcel 筛。
+	// supplierCostAdjustmentListLimit 是查看口一次交回的笔数：按登记时刻从新到旧；要看一件包裹或一家供应商的全部就带
+	// parcel、supplier 筛。
 	supplierCostAdjustmentListLimit = 200
 )
 
@@ -163,7 +164,7 @@ func NewWithdrawSupplierCostAdjustmentEndpoint(intake SupplierCostAdjustmentInta
 	return followUpEndpoint(intake.IntakeSupplierCostAdjustmentWithdrawal, adjuster.WithdrawSupplierCostAdjustment, writeSupplierCostAdjustmentAnswer)
 }
 
-// NewQuerySupplierCostAdjustmentsEndpoint 交回查看口（GET /settlement-supplier-cost-adjustments，可带 parcel 筛）。
+// NewQuerySupplierCostAdjustmentsEndpoint 交回查看口（GET /settlement-supplier-cost-adjustments，可带 parcel、supplier 筛）。
 func NewQuerySupplierCostAdjustmentsEndpoint(intake CatalogueQueryIntake, reader SupplierCostAdjustmentReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if !guardGet(response, request) {
@@ -174,7 +175,7 @@ func NewQuerySupplierCostAdjustmentsEndpoint(intake CatalogueQueryIntake, reader
 			return
 		}
 		adjustments, err := reader.ListSupplierCostAdjustments(request.Context(), query.Scope.Tenant(),
-			strings.TrimSpace(request.URL.Query().Get("parcel")), supplierCostAdjustmentListLimit)
+			strings.TrimSpace(request.URL.Query().Get("parcel")), strings.TrimSpace(request.URL.Query().Get("supplier")), supplierCostAdjustmentListLimit)
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return

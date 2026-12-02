@@ -26,14 +26,14 @@ const (
 // 读到的就是先到那一边提交之后的样子——撤下看得见刚形成的应付，审核看得见刚落的撤下。
 //
 // HasPayableOnSupplierCostAdjustment 答有没有审核应付依着这一版。ListSupplierCostAdjustments 按登记时刻从新到旧交回，
-// parcel 为空即本租户全部，至多 limit 笔。
+// parcel 与 supplier 各自为空即不按它筛，至多 limit 笔。
 type SupplierCostAdjustmentStore interface {
 	SupplierCostAdjustmentGuard
 	FindSupplierCostAdjustment(ctx context.Context, tenant domain.TenantID, version domain.SupplierCostVersionID) (domain.SupplierCostAdjustment, bool, error)
 	InsertSupplierCostAdjustment(ctx context.Context, tenant domain.TenantID, adjustment domain.SupplierCostAdjustment) (bool, error)
 	WithdrawSupplierCostAdjustment(ctx context.Context, tenant domain.TenantID, adjustment domain.SupplierCostAdjustment) (SupplierCostAdjustmentWithdrawOutcome, error)
 	HasPayableOnSupplierCostAdjustment(ctx context.Context, tenant domain.TenantID, version domain.SupplierCostVersionID) (bool, error)
-	ListSupplierCostAdjustments(ctx context.Context, tenant domain.TenantID, parcel string, limit int) ([]domain.SupplierCostAdjustment, error)
+	ListSupplierCostAdjustments(ctx context.Context, tenant domain.TenantID, parcel, supplier string, limit int) ([]domain.SupplierCostAdjustment, error)
 }
 
 // SupplierCostAdjustmentGuard 是审核那一侧要的窄面：通过一行之前锁住它所凭的那笔调整成本，看它撤下没有。

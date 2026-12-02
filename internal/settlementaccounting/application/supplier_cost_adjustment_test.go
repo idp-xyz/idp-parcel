@@ -64,7 +64,7 @@ func (double *costAdjustmentStoreDouble) HasPayableOnSupplierCostAdjustment(_ co
 	return double.payable[version.String()], nil
 }
 
-func (double *costAdjustmentStoreDouble) ListSupplierCostAdjustments(context.Context, domain.TenantID, string, int) ([]domain.SupplierCostAdjustment, error) {
+func (double *costAdjustmentStoreDouble) ListSupplierCostAdjustments(context.Context, domain.TenantID, string, string, int) ([]domain.SupplierCostAdjustment, error) {
 	return nil, nil
 }
 

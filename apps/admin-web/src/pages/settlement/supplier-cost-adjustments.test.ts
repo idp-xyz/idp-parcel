@@ -5,7 +5,9 @@ import { currentExpectedCosts } from './supplier-bills';
 import {
   adjustmentNameOf,
   adjustmentsAsExpectedCosts,
+  mergeCostsByVersion,
   supplierCostAdjustmentForm,
+  supplierCostAdjustmentListPath,
   supplierCostAdjustmentOutcomeLabels,
   supplierCostAdjustmentRegistrationTarget,
   supplierCostAdjustmentWithdrawalTarget,
@@ -96,4 +98,19 @@ test('账单登记表单里：调整成本按供应商与币种列出来，撤�
   equal(selectable[0].settlementAmount, '250');
   equal(selectable[0].feeItem, 'SYN-FEE-LABEL');
   ok(selectable[0].agreement.includes('调整成本（附加费）'));
+});
+
+test('查看口的地址按包裹与供应商各自带筛选；按供应商取回的并进成本表时同一版本只留一份', () => {
+  equal(supplierCostAdjustmentListPath(), '/settlement-supplier-cost-adjustments');
+  equal(supplierCostAdjustmentListPath(' SYN-PARCEL-01 '), '/settlement-supplier-cost-adjustments?parcel=SYN-PARCEL-01');
+  equal(supplierCostAdjustmentListPath('', 'SYN SUPPLIER/01'), '/settlement-supplier-cost-adjustments?supplier=SYN+SUPPLIER%2F01');
+
+  const row = (version: string): SupplierCostAdjustmentRecord => ({
+    version, supplier: 'SYN-SUPPLIER-01', parcel: 'SYN-PARCEL-01', feeItem: 'SYN-FEE-LABEL', kind: 'SURCHARGE', basis: 'SYN',
+    currency: 'USD', amountMinor: '100', original: 'SYN-NOTICE-01', enteredBy: 'OPERATOR/SYN', registeredAt: '2026-12-01T00:00:00Z',
+  });
+  const base = adjustmentsAsExpectedCosts([row('ADJ/SYN-1')]);
+  const merged = mergeCostsByVersion(base, adjustmentsAsExpectedCosts([row('ADJ/SYN-1'), row('ADJ/SYN-OLD')]));
+  deepEqual(merged.map((cost) => cost.version), ['ADJ/SYN-1', 'ADJ/SYN-OLD']);
+  equal(merged[0], base[0]);
 });

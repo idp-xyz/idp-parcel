@@ -29,7 +29,7 @@ import {
 import { instantToLocalInput, localInputToInstant } from './dispute-forms';
 import { formatMoney } from './ops-ui';
 import { newClaimId } from './supplier-bill-audit';
-import { adjustmentsAsExpectedCosts, listSupplierCostAdjustments } from './supplier-cost-adjustments';
+import { adjustmentsAsExpectedCosts, listSupplierCostAdjustments, mergeCostsByVersion } from './supplier-cost-adjustments';
 import {
   billLabel,
   claimIdForBill,
@@ -98,7 +98,7 @@ function useReceptionCatalogues(open: boolean): Catalogues | null {
     if (!open) return;
     let cancelled = false;
     setCatalogues(null);
-    // 预期成本册按页答，这里只取第一页：页外的那几版在这张表单里选不到。调整成本查看口交回近的那些，更早的同样选不到。
+    // 预期成本册按页答，这里只取第一页：页外的那几版在这张表单里选不到。调整成本这里取近的那些，选定供应商之后表单按它再取一次。
     void Promise.all([
       listBusinessParties(),
       listCurrencies(),
@@ -147,12 +147,37 @@ function ReceptionForm({
   // 这张表单的新主张标识：开出来时定下，重发与改正后再交都用它，网络重发落回同一份；再登一张时换新的。
   const [freshClaim, setFreshClaim] = useState(() => newClaimId(new Date(), Math.random().toString(36).slice(2)));
 
-  const costsByVersion = useMemo(() => new Map(catalogues.costs.map((cost) => [cost.version, cost])), [catalogues.costs]);
-  const options = useMemo(
-    () => currentExpectedCosts(catalogues.costs, draft.currency, draft.supplier),
-    [catalogues.costs, draft.currency, draft.supplier],
+  // 调整成本查看口不带筛选只交回近的那些：选定供应商之后按它再取一次，这家登过的那几笔才都选得到。
+  const [ownAdjustments, setOwnAdjustments] = useState<{ supplier: string; costs: SupplierExpectedCostRecord[]; problem: string | null }>({
+    supplier: '',
+    costs: [],
+    problem: null,
+  });
+  useEffect(() => {
+    const supplier = draft.supplier;
+    if (supplier === '') return;
+    let cancelled = false;
+    void listSupplierCostAdjustments('', supplier).then((result) => {
+      if (cancelled) return;
+      setOwnAdjustments({
+        supplier,
+        costs: result.kind === 'outcome' ? adjustmentsAsExpectedCosts(result.body.rows) : [],
+        problem:
+          result.kind === 'outcome' ? null : `读不到这家供应商的承运商调整成本（${feedbackFor(result, '读取').text}），能选的只有近的那些。`,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [draft.supplier]);
+  const ownAdjustmentsCurrent = ownAdjustments.supplier === draft.supplier;
+  const costs = useMemo(
+    () => mergeCostsByVersion(catalogues.costs, ownAdjustmentsCurrent ? ownAdjustments.costs : []),
+    [catalogues.costs, ownAdjustments.costs, ownAdjustmentsCurrent],
   );
-  const unrecorded = useMemo(() => unrecordedSupplierCount(catalogues.costs, draft.currency), [catalogues.costs, draft.currency]);
+  const costsByVersion = useMemo(() => new Map(costs.map((cost) => [cost.version, cost])), [costs]);
+  const options = useMemo(() => currentExpectedCosts(costs, draft.currency, draft.supplier), [costs, draft.currency, draft.supplier]);
+  const unrecorded = useMemo(() => unrecordedSupplierCount(costs, draft.currency), [costs, draft.currency]);
   // 被追加的原账单：列表当前那一页上这家供应商的那几份，加上按账单号在全册里找到的页外那几份（同一份只留一个）。别的页上的
   // 原账单不在上面，靠下面那一格去找（findSupplierBillReceptions）。
   const [found, setFound] = useState<SupplierBillReceptionRecord[]>([]);
@@ -264,6 +289,7 @@ function ReceptionForm({
       }}
     >
       {catalogues.problem ? <p className={`type-body ${statusToneText.warning}`}>{catalogues.problem}</p> : null}
+      {ownAdjustmentsCurrent && ownAdjustments.problem ? <p className={`type-body ${statusToneText.warning}`}>{ownAdjustments.problem}</p> : null}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <Field label="供应商" problem={touched ? problems.fields.supplier : null}>
           <select

@@ -26,6 +26,6 @@ func (unwiredSupplierCostAdjustments) WithdrawSupplierCostAdjustment(context.Con
 	return saapplication.SupplierCostAdjustmentResult{}, errOrchestrationNotWired
 }
 
-func (unwiredSupplierCostAdjustments) ListSupplierCostAdjustments(context.Context, sadomain.TenantID, string, int) ([]sadomain.SupplierCostAdjustment, error) {
+func (unwiredSupplierCostAdjustments) ListSupplierCostAdjustments(context.Context, sadomain.TenantID, string, string, int) ([]sadomain.SupplierCostAdjustment, error) {
 	return nil, errOrchestrationNotWired
 }

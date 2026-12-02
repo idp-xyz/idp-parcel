@@ -136,13 +136,20 @@ func TestASupplierCostAdjustmentRoundTripsAndIsWithdrawnOnceUnlessAPayableRelies
 		t.Fatalf("有应付依着它却撤下了：%d", outcome)
 	}
 
-	all, err := store.ListSupplierCostAdjustments(ctx, tenant, "", 10)
+	all, err := store.ListSupplierCostAdjustments(ctx, tenant, "", "", 10)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("全部 = %d 笔 %v", len(all), err)
 	}
-	byParcel, err := store.ListSupplierCostAdjustments(ctx, tenant, "SYN-PARCEL-2", 10)
+	byParcel, err := store.ListSupplierCostAdjustments(ctx, tenant, "SYN-PARCEL-2", "", 10)
 	if err != nil || len(byParcel) != 1 || byParcel[0].Version() != second.Version() {
 		t.Fatalf("按包裹 = %d 笔 %v", len(byParcel), err)
+	}
+	bySupplier, err := store.ListSupplierCostAdjustments(ctx, tenant, "", second.Supplier().String(), 10)
+	if err != nil || len(bySupplier) != 2 {
+		t.Fatalf("按供应商 = %d 笔 %v", len(bySupplier), err)
+	}
+	if another, err := store.ListSupplierCostAdjustments(ctx, tenant, "", "SYN-SUPPLIER-ELSE", 10); err != nil || len(another) != 0 {
+		t.Fatalf("别的供应商 = %d 笔 %v", len(another), err)
 	}
 
 	// 按件直接成本的选料：没撤下的调整成本进预期成本一侧，撤下的不进；依着调整成本的应付进应付一侧，并能从应付找回包裹。

@@ -42,10 +42,18 @@ export interface SupplierCostAdjustmentsResponseBody {
   rows: SupplierCostAdjustmentRecord[];
 }
 
-/** 查看口：按登记时刻从新到旧交回近的那些；带包裹号就只看那一件的。 */
-export function listSupplierCostAdjustments(parcel = ''): Promise<ApiResult<SupplierCostAdjustmentsResponseBody>> {
-  const query = parcel.trim() === '' ? '' : `?parcel=${encodeURIComponent(parcel.trim())}`;
-  return exchangeMasterData<SupplierCostAdjustmentsResponseBody>(`${supplierCostAdjustmentPaths.list}${query}`);
+/** 查看口的地址：带包裹号就只看那一件的，带供应商就只看那一家的。 */
+export function supplierCostAdjustmentListPath(parcel = '', supplier = ''): string {
+  const conditions = new URLSearchParams();
+  if (parcel.trim() !== '') conditions.set('parcel', parcel.trim());
+  if (supplier.trim() !== '') conditions.set('supplier', supplier.trim());
+  const query = conditions.toString();
+  return query === '' ? supplierCostAdjustmentPaths.list : `${supplierCostAdjustmentPaths.list}?${query}`;
+}
+
+/** 查看口：按登记时刻从新到旧交回近的那些；筛选见 supplierCostAdjustmentListPath。 */
+export function listSupplierCostAdjustments(parcel = '', supplier = ''): Promise<ApiResult<SupplierCostAdjustmentsResponseBody>> {
+  return exchangeMasterData<SupplierCostAdjustmentsResponseBody>(supplierCostAdjustmentListPath(parcel, supplier));
 }
 
 export const adjustmentKindLabels: Record<string, string> = {
@@ -169,4 +177,13 @@ export function adjustmentsAsExpectedCosts(rows: readonly SupplierCostAdjustment
     ...(row.withdrawnAt ? { withdrawn: true } : {}),
     recordedAt: row.registeredAt,
   }));
+}
+
+/** 把按供应商取回的那几笔并进表单已有的那张成本表：同一版本只留一份，已有的留下。 */
+export function mergeCostsByVersion(
+  base: readonly SupplierExpectedCostRecord[],
+  extra: readonly SupplierExpectedCostRecord[],
+): SupplierExpectedCostRecord[] {
+  const seen = new Set(base.map((cost) => cost.version));
+  return [...base, ...extra.filter((cost) => !seen.has(cost.version))];
 }

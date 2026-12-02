@@ -140,8 +140,8 @@ func (store *SupplierCostAdjustments) HasPayableOnSupplierCostAdjustment(ctx con
 	return relied, nil
 }
 
-// ListSupplierCostAdjustments 按登记时刻从新到旧交回；parcel 为空即本租户全部。
-func (store *SupplierCostAdjustments) ListSupplierCostAdjustments(ctx context.Context, tenant domain.TenantID, parcel string, limit int) ([]domain.SupplierCostAdjustment, error) {
+// ListSupplierCostAdjustments 按登记时刻从新到旧交回；parcel 与 supplier 各自为空即不按它筛。
+func (store *SupplierCostAdjustments) ListSupplierCostAdjustments(ctx context.Context, tenant domain.TenantID, parcel, supplier string, limit int) ([]domain.SupplierCostAdjustment, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("list supplier cost adjustments: limit must be positive")
 	}
@@ -152,10 +152,10 @@ func (store *SupplierCostAdjustments) ListSupplierCostAdjustments(ctx context.Co
 	rows, err := querier.Query(ctx,
 		`SELECT `+supplierCostAdjustmentColumns+`
 		   FROM settlement_accounting.supplier_cost_adjustment
-		  WHERE tenant_id = $1 AND ($2 = '' OR parcel_id = $2)
+		  WHERE tenant_id = $1 AND ($2 = '' OR parcel_id = $2) AND ($3 = '' OR supplier_ref = $3)
 		  ORDER BY registered_at DESC, version
-		  LIMIT $3`,
-		tenant.String(), parcel, limit)
+		  LIMIT $4`,
+		tenant.String(), parcel, supplier, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list supplier cost adjustments: %w", err)
 	}
