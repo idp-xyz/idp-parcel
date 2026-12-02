@@ -74,8 +74,8 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
    三件的取值只属这个演示部署，产品侧不给缺省值：三件都不设，操作者族整族答 403 `ACCESS_CHANNEL_NOT_CONFIGURED`；
    只设一部分，进程启动即拒。发行方地址与 Dex 发现文档里的 `issuer` 逐字相同——`parcel-api` 逐字比较 `iss`，多一个
    末尾斜杠就一律答 401。受众是管理台的客户端标识，Dex 把它写进访问令牌的 `aud`。`:19080` 是管理台开发代理的缺省
-   目标（`apps/admin-web/vite.config.ts`）。「已知边界」里 `submit-one-shipment.sh` 那条要的隔离读写两件与这三件
-   互不替代，可以一起设。
+   目标（`apps/admin-web/vite.config.ts`）。「已知边界」里 `submit-one-shipment.sh` 那条要的隔离写开关与这三件
+   互不替代，要一起设：那只脚本提交之后用操作者令牌把委托读回来。
 4. 取证：`IDP_PARCEL_API_BASE=http://127.0.0.1:19080 scripts/demo-seeds/operator-channel/probe-operator-channel.sh`。
    对同一个登记写口打三枪、逐格断言：配置员答 200 `REFUSED` / `VERSION_NOT_OVERWRITABLE`（种子在 `SYN-TENANT-01`
    下登过同一条策略，答得出这一格说明令牌解析出的正是这个租户），查阅员答 403 `OPERATOR_NOT_GRANTED`，不带令牌答
@@ -521,10 +521,10 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
   `parcel-api` 打 `POST /v1/shipment-requests`（草案带寄 / 收两端国家码 `CN` / `SG`，演示网络的服务区域
   按国家覆盖；另带两端邮编 `200000` / `018000` 与这一件的尺寸，受理前估价按邮编路线经分区目录解出 Z1、
   按 MAX 计费重算体积重），断言 `201` / `SUBMITTED`，再从
-  `GET /shipment-request-views` 把同一笔读回来。起进程要带首方族三件（上面「首方客户渠道」一节），并与 `parcel.sh` 一样同时设
-  `IDP_PARCEL_ISOLATED_READ_TENANT` 与 `IDP_PARCEL_ISOLATED_WRITE_TENANT`，都是
-  `SYN-TENANT-01`：读开关给委托查阅注入可见账户，写开关给归属注入合成坐标。只开写、不开读时提交能落成已提交，列表和详情仍答 `403`
-  `ACCESS_CHANNEL_NOT_CONFIGURED`——读 Intake 还是未配置，脚本看到 403 就停，不改门。
+  `GET /shipment-request-views` 把同一笔读回来。起进程要带首方族三件（上面「首方客户渠道」一节）与操作者族三件（上面
+  「操作者渠道」一节），并设 `IDP_PARCEL_ISOLATED_WRITE_TENANT` 为 `SYN-TENANT-01`：写开关给归属注入合成坐标。委托查阅
+  两口是操作者查阅读，脚本带配置员的操作者令牌去读；操作者族三件不设时提交能落成已提交，列表和详情答 `403`
+  `ACCESS_CHANNEL_NOT_CONFIGURED`，脚本看到 401 / 403 就停，不改门。
   不设写开关时提交停在 `OWNERSHIP_UNRESOLVED`（生产形态的如实答复）；首方族三件不设时提交口答 403 `ACCESS_CHANNEL_NOT_CONFIGURED`。路由、运输履约、节点作业、
   轨迹投影、异常案件、结算这些运行时页保持空着：本脚本不灌它们，空是如实答案。
   证据只记 `S`。
@@ -572,5 +572,5 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 | `493-access-label-channel-selection.sh` | 配置员的四种运营决定授予、准入对照与权威区间：登记渠道端点、登记渠道择优取数、裁决渠道并列、登记承运商调整成本 |
 | `520-label-channel-selection-sourcing.sh` | `labelwalk`：两条账号使用授权（`SYN-CAUTH-LABEL-GROUND-01`、`-PRIORITY-01`，授给 `SYN-PARTY-OPERATOR-01`）与商业范围 `SYN-SCOPE-01` 的渠道择优取数登记（无约束，计价范围 `SYN-SCOPE-01`，只登平邮）。这两本册没有受控 CLI；册上已有这个范围的登记时不动它 |
 
-`demo-run/72-label-channel-selection.sh`（要 `up.sh` 起好的环境）走两件：第一件自动选出平邮并建立面单交易；第二件先把优先登上、与平邮同一张成本卡，择优答并列，再由配置员裁给优先并建立。收尾把取数登回只有平邮。种子不登渠道端点：发往渠道要一个真的或合成的渠道对端，演示里面单交易停在已建立，之后手工标成已提交、录结果。
+`demo-run/72-label-channel-selection.sh`（要 `up.sh` 起好的环境）走两件：第一件自动选出平邮并建立面单交易；第二件先把优先登上、与平邮同一张成本卡，择优答并列，再由配置员裁给优先并建立。收尾把取数登回只有平邮；中途停下时也会尽力登回去，没登回去的话下一次跑开头会先登回。两件都停在已接受、不收寄，各占一件的冻结余额（见 `demo-run/README.md` 的补余额一条）。种子不登渠道端点：发往渠道要一个真的或合成的渠道对端，演示里面单交易停在已建立，之后手工标成已提交、录结果。
 

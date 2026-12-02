@@ -47,7 +47,7 @@ type labelChannelSources struct {
 
 // labelChannelSeams 是 buildLabelChannelOrchestrationWith 收的全部可替换处：labelChannelSources 的各格，加上只给测试用的
 // 端口级替身（装配、成本、翻译；nil 则用真适配器）。替身存在的理由：真装配与真翻译读的是 PC 的映射、发布册、
-// 账号使用授权与供应商协议，那些行是租户取值、仓里没有种子，验收路径要走到择优落定之后只能在端口这一层换合成
+// 账号使用授权与供应商协议，那些行是租户取值、装配测试的库里没有，验收路径要走到择优落定之后只能在端口这一层换合成
 // 替身；生产装配从不填它们（buildLabelChannelOrchestration 交零值）。
 type labelChannelSeams struct {
 	labelChannelSources

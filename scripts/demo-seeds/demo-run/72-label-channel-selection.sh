@@ -6,7 +6,8 @@
 # 成本由成本卡 SYN-PLAN-CN-SG-COST-01 按委托上申报的重量与两端邮编评出：分区取自卡绑的分区目录（200 → 018 是 Z1），不由
 # 调用方给。两件都只走到面单交易建立；发往渠道要先登渠道端点，手工标成已提交与录结果在管理台面单页上做。
 #
-# 开头与结尾各把取数登回「只有平邮」那一份，重跑从同一个起点开始；每跑一次取数登记添三条修订、两件新包裹。
+# 开头与结尾各把取数登回「只有平邮」那一份，重跑从同一个起点开始；中途停下时退出前也尽力登回去——留在「两家都登」，
+# 管理台上这个范围的择优建立就一直答并列。每跑一次取数登记添三条修订、两件新包裹（都停在已接受，各占一件的冻结余额）。
 # 库要已经灌过步骤 121、493、520。证据只记 S。
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -66,6 +67,17 @@ _expect "交易上的费率" "$(jget "$LAST" establishment.transaction.basis.rat
 # 择优决定的读面只列并列的那些（等人定夺的），选出了唯一一条的这一次不在列表里；它选的是谁看上面那一行答复。
 
 section "面单渠道择优·第二件：两家同价并列，人工裁决"
+# 从这里到收尾之间任一步停下，退出前把取数登回只有平邮。lib.sh 的退出清理（删 $LAST）并在同一只 trap 里。
+RESTORE_SOURCING=1
+_restore_sourcing() {
+  if [[ -n "${RESTORE_SOURCING:-}" ]]; then
+    curl -sS -o /dev/null -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer ${OP}" \
+      --data "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" grantee=SYN-PARTY-OPERATOR-01 candidates:="$ONLY_GROUND")" \
+      "${API_BASE}/channel-selection-sourcing-registrations" || printf '[注意] 取数没登回只有平邮，下一次跑开头会先登回\n' >&2
+  fi
+  rm -f "$LAST"
+}
+trap _restore_sourcing EXIT
 _register_sourcing "取数添上优先（与平邮同一张成本卡）" "$BOTH"
 sleep 1
 ch_submit
@@ -86,6 +98,7 @@ _expect "最新一条并列决定里优先的结果" "$(_candidate_outcome "$PRI
 
 section "面单渠道择优·收尾"
 _register_sourcing "取数登回只有平邮" "$ONLY_GROUND"
+RESTORE_SOURCING=
 step "取数登记查看" "$OP" GET /channel-selection-sourcings - 200:CHANNEL_SELECTION_SOURCINGS_LISTED rows.0.scope rows.0.revision
 
 state_set LABEL_SELECTION_FIRST_PARCEL "$FIRST_PARCEL"
