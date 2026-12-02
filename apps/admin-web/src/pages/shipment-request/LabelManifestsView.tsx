@@ -1,6 +1,7 @@
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { StatusPill } from '../../components/StatusPill';
 import { CodeRef } from '../../components/CodeRef';
+import { shortPrincipalRef } from '../../components/principal-ref';
 import { moduleInfoById } from '../../navigation';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { useRegisterRead } from '../use-register-read';
@@ -42,7 +43,10 @@ function resultSourceCell(row: LabelManifestRow) {
   if (!row.settledAt) return <span className="type-caption text-idpxyz-textMuted">—</span>;
   return (
     <div className="flex flex-col gap-0.5 type-caption">
-      <span className="text-idpxyz-text">{row.enteredBy ? `手工录入 · ${row.enteredBy}` : '连接器'}</span>
+      {/* 录入人的引用带着发行方整段地址，显短名、全文放进 title。 */}
+      <span className="text-idpxyz-text" title={row.enteredBy || undefined}>
+        {row.enteredBy ? `手工录入 · ${shortPrincipalRef(row.enteredBy)}` : '连接器'}
+      </span>
       {row.original ? <span className="text-idpxyz-textMuted">原件 {row.original}</span> : null}
       <span className="text-idpxyz-textMuted">{formatInstant(row.settledAt)}</span>
     </div>
