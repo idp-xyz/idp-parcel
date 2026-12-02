@@ -1,0 +1,469 @@
+{
+  "tenantId": "IDP-DEMO",
+  "mappings": [
+    {
+      "mappingId": "IDP-MAP-OD-ALTERNATE-JOURNEY-START-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "ALTERNATE_JOURNEY_START",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-ALTERNATE-JOURNEY-START-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-AUTHORIZED-REROUTE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "AUTHORIZED_REROUTE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-AUTHORIZED-REROUTE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-BOOKING-REQUEST-CANCELLATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "BOOKING_REQUEST_CANCELLATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-BOOKING-REQUEST-CANCELLATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CAPACITY-RELEASE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CAPACITY_RELEASE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CAPACITY-RELEASE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CARRIER-FIRST-EFFECTIVE-PICKUP-JUDGMENT-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CARRIER_FIRST_EFFECTIVE_PICKUP_JUDGMENT",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CARRIER-FIRST-EFFECTIVE-PICKUP-JUDGMENT-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CHARGE-ADJUSTMENT-REGISTRATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CHARGE_ADJUSTMENT_REGISTRATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CHARGE-ADJUSTMENT-REGISTRATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CHARGE-CONFIRMATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CHARGE_CONFIRMATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CHARGE-CONFIRMATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CONDITION-RESTORE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CONDITION_RESTORE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CONDITION-RESTORE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CONTROLLED-CLOSURE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CONTROLLED_CLOSURE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CONTROLLED-CLOSURE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CONTROLLED-REOPENING-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CONTROLLED_REOPENING",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CONTROLLED-REOPENING-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CONTROL-RELEASE-REFUSAL-HANDLING-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CONTROL_RELEASE_REFUSAL_HANDLING",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CONTROL-RELEASE-REFUSAL-HANDLING-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-CUSTOMS-CASE-CLOSURE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "CUSTOMS_CASE_CLOSURE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-CUSTOMS-CASE-CLOSURE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-DELIVERY-ATTEMPT-RESULT-CONFIRMATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "DELIVERY_ATTEMPT_RESULT_CONFIRMATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-DELIVERY-ATTEMPT-RESULT-CONFIRMATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-DELIVERY-HANDOVER-CONFIRMATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "DELIVERY_HANDOVER_CONFIRMATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-DELIVERY-HANDOVER-CONFIRMATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-DISPATCH-TASK-REGISTRATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "DISPATCH_TASK_REGISTRATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-DISPATCH-TASK-REGISTRATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-EFFECTIVE-TIME-JUDGMENT-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "EFFECTIVE_TIME_JUDGMENT",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-EFFECTIVE-TIME-JUDGMENT-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-EXTERNAL-FUNDS-FACT-ADOPTION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "EXTERNAL_FUNDS_FACT_ADOPTION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-EXTERNAL-FUNDS-FACT-ADOPTION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-FULFILLMENT-SEGMENT-COMMISSION-ADOPTION-WITHDRAWAL-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "FULFILLMENT_SEGMENT_COMMISSION_ADOPTION_WITHDRAWAL",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-FULFILLMENT-SEGMENT-COMMISSION-ADOPTION-WITHDRAWAL-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-GOODS-RECORD-ON-BEHALF-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "GOODS_RECORD_ON_BEHALF",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-GOODS-RECORD-ON-BEHALF-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-IDENTITY-CONFLICT-DISPOSITION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "IDENTITY_CONFLICT_DISPOSITION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-IDENTITY-CONFLICT-DISPOSITION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-INBOUND-PRE-ADVICE-CLOSE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "INBOUND_PRE_ADVICE_CLOSE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-INBOUND-PRE-ADVICE-CLOSE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-INBOUND-PRE-ADVICE-RECORD-ON-BEHALF-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "INBOUND_PRE_ADVICE_RECORD_ON_BEHALF",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-INBOUND-PRE-ADVICE-RECORD-ON-BEHALF-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-INTERNAL-RESTRICTION-DECISION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "INTERNAL_RESTRICTION_DECISION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-INTERNAL-RESTRICTION-DECISION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-INTERNAL-RESTRICTION-ESTABLISHMENT-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "INTERNAL_RESTRICTION_ESTABLISHMENT",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-INTERNAL-RESTRICTION-ESTABLISHMENT-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-MANUAL-MEASUREMENT-ENTRY-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "MANUAL_MEASUREMENT_ENTRY",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-MANUAL-MEASUREMENT-ENTRY-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-NODE-COLLABORATION-ACCEPTANCE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "NODE_COLLABORATION_ACCEPTANCE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-NODE-COLLABORATION-ACCEPTANCE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-OUTBOUND-CONFIRMATION-CORRECTION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "OUTBOUND_CONFIRMATION_CORRECTION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-OUTBOUND-CONFIRMATION-CORRECTION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-OUTBOUND-REQUEST-RECORD-ON-BEHALF-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "OUTBOUND_REQUEST_RECORD_ON_BEHALF",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-OUTBOUND-REQUEST-RECORD-ON-BEHALF-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-PARTICIPATION-TERMINATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "PARTICIPATION_TERMINATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-PARTICIPATION-TERMINATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-PENDING-IDENTITY-RECHECK-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "PENDING_IDENTITY_RECHECK",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-PENDING-IDENTITY-RECHECK-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-PICKUP-ATTEMPT-RESULT-CONFIRMATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "PICKUP_ATTEMPT_RESULT_CONFIRMATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-PICKUP-ATTEMPT-RESULT-CONFIRMATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-POST-INTAKE-MANUAL-ITEM-HANDLING-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "POST_INTAKE_MANUAL_ITEM_HANDLING",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-POST-INTAKE-MANUAL-ITEM-HANDLING-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-POST-INTAKE-SERVICE-DISPOSITION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "POST_INTAKE_SERVICE_DISPOSITION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-POST-INTAKE-SERVICE-DISPOSITION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-PROCESSING-INSTRUCTION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "PROCESSING_INSTRUCTION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-PROCESSING-INSTRUCTION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-RECEIPT-DISCREPANCY-RECORD-ON-BEHALF-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "RECEIPT_DISCREPANCY_RECORD_ON_BEHALF",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-RECEIPT-DISCREPANCY-RECORD-ON-BEHALF-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-REGULATORY-CREDENTIAL-REGISTRATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "REGULATORY_CREDENTIAL_REGISTRATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-REGULATORY-CREDENTIAL-REGISTRATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-REGULATORY-DISPOSITION-ACCEPTANCE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "REGULATORY_DISPOSITION_ACCEPTANCE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-REGULATORY-DISPOSITION-ACCEPTANCE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-RELABEL-INSTRUCTION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "RELABEL_INSTRUCTION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-RELABEL-INSTRUCTION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-RETURN-RECORD-ON-BEHALF-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "RETURN_RECORD_ON_BEHALF",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-RETURN-RECORD-ON-BEHALF-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-SEGMENT-CLOSURE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "SEGMENT_CLOSURE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-SEGMENT-CLOSURE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-STATEMENT-DISPUTE-REGISTRATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "STATEMENT_DISPUTE_REGISTRATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-STATEMENT-DISPUTE-REGISTRATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-STATEMENT-DISPUTE-RESOLUTION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "STATEMENT_DISPUTE_RESOLUTION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-STATEMENT-DISPUTE-RESOLUTION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-STATEMENT-PUBLICATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "STATEMENT_PUBLICATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-STATEMENT-PUBLICATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-STOCK-ADJUSTMENT-APPROVAL-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "STOCK_ADJUSTMENT_APPROVAL",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-STOCK-ADJUSTMENT-APPROVAL-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-STOCK-ADJUSTMENT-SUBMISSION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "STOCK_ADJUSTMENT_SUBMISSION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-STOCK-ADJUSTMENT-SUBMISSION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-STOCK-COUNT-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "STOCK_COUNT",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-STOCK-COUNT-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-STOCK-FREEZE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "STOCK_FREEZE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-STOCK-FREEZE-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-STOCK-IMPORT-SUBMISSION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "STOCK_IMPORT_SUBMISSION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-STOCK-IMPORT-SUBMISSION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-SUPPLIER-BILL-AUDIT-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "SUPPLIER_BILL_AUDIT",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-SUPPLIER-BILL-AUDIT-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-SUPPLIER-BILL-DISPUTE-DECISION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "SUPPLIER_BILL_DISPUTE_DECISION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-SUPPLIER-BILL-DISPUTE-DECISION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-SUPPLIER-BILL-RECEPTION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "SUPPLIER_BILL_RECEPTION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-SUPPLIER-BILL-RECEPTION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-TRANSPORT-CHARGE-OCCURRENCE-INVALIDATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "TRANSPORT_CHARGE_OCCURRENCE_INVALIDATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-TRANSPORT-CHARGE-OCCURRENCE-INVALIDATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-TRANSPORT-CHARGE-OCCURRENCE-REGISTRATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "TRANSPORT_CHARGE_OCCURRENCE_REGISTRATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-TRANSPORT-CHARGE-OCCURRENCE-REGISTRATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-TRANSPORT-COMMISSION-AGREEMENT-REVISION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "TRANSPORT_COMMISSION_AGREEMENT_REVISION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-TRANSPORT-COMMISSION-AGREEMENT-REVISION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-TRANSPORT-COMMISSION-CANCELLATION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "TRANSPORT_COMMISSION_CANCELLATION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-TRANSPORT-COMMISSION-CANCELLATION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-UNCLAIMED-ARRIVAL-CLAIM-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "UNCLAIMED_ARRIVAL_CLAIM",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-UNCLAIMED-ARRIVAL-CLAIM-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-UNCLAIMED-ARRIVAL-DISPOSITION-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "UNCLAIMED_ARRIVAL_DISPOSITION",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-UNCLAIMED-ARRIVAL-DISPOSITION-01"
+    },
+    {
+      "mappingId": "IDP-MAP-OD-WAVE-RELEASE-01",
+      "capability": "OPERATION_DECISION",
+      "factKind": "WAVE_RELEASE",
+      "objectScope": "SYN-PILOT-SCOPE/operation-decisions@v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "IDP-MAP-BASIS-WAVE-RELEASE-01"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "tenantId": "IDP-DEMO",
+      "kind": "AUTHORIZATION_RULE",
+      "objectId": "IDP-AUTH-MANUAL-REVIEW-01",
+      "version": "v1",
+      "scope": "SYN-SCOPE-01",
+      "contentDigest": "sha256:idp-demo-IDP-AUTH-MANUAL-REVIEW-01-v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "reference": "IDP-APPROVAL-AUTH-MANUAL-REVIEW-01",
+        "source": "IDP-SOURCE-UAT-2026-12",
+        "approvedAt": "2026-12-02T00:00:00Z"
+      },
+      "approvalRoleStanding": "CONFIRMED",
+      "declarations": {
+        "authorityGrant": {
+          "action": "MANUAL_REVIEW",
+          "legalEntity": "IDP-LE-SH",
+          "level": "OPERATION_DECISION_HOLDER",
+          "scope": "SYN-SCOPE-01",
+          "effectiveStartsAt": "2026-01-01T00:00:00Z"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "tenantId": "IDP-DEMO",
+      "kind": "AUTHORIZATION_RULE",
+      "objectId": "IDP-AUTH-CONTROLLED-CLOSURE-01",
+      "version": "v1",
+      "scope": "SYN-SCOPE-01",
+      "contentDigest": "sha256:idp-demo-IDP-AUTH-CONTROLLED-CLOSURE-01-v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "reference": "IDP-APPROVAL-AUTH-CONTROLLED-CLOSURE-01",
+        "source": "IDP-SOURCE-UAT-2026-12",
+        "approvedAt": "2026-12-02T00:00:00Z"
+      },
+      "approvalRoleStanding": "CONFIRMED",
+      "declarations": {
+        "authorityGrant": {
+          "action": "CONTROLLED_CLOSURE",
+          "legalEntity": "IDP-LE-SH",
+          "level": "OPERATION_DECISION_HOLDER",
+          "scope": "SYN-SCOPE-01",
+          "effectiveStartsAt": "2026-01-01T00:00:00Z"
+        }
+      }
+    },
+    {
+      "tenantId": "IDP-DEMO",
+      "kind": "AUTHORIZATION_RULE",
+      "objectId": "IDP-AUTH-REOPENING-01",
+      "version": "v1",
+      "scope": "SYN-SCOPE-01",
+      "contentDigest": "sha256:idp-demo-IDP-AUTH-REOPENING-01-v1",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "approval": {
+        "reference": "IDP-APPROVAL-AUTH-REOPENING-01",
+        "source": "IDP-SOURCE-UAT-2026-12",
+        "approvedAt": "2026-12-02T00:00:00Z"
+      },
+      "approvalRoleStanding": "CONFIRMED",
+      "declarations": {
+        "authorityGrant": {
+          "action": "REOPENING",
+          "legalEntity": "IDP-LE-SH",
+          "level": "OPERATION_DECISION_HOLDER",
+          "scope": "SYN-SCOPE-01",
+          "effectiveStartsAt": "2026-01-01T00:00:00Z"
+        }
+      }
+    }
+  ]
+}
