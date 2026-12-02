@@ -57,7 +57,13 @@ func (authenticator *OperatorAuthenticator) AuthenticateOperatorDecision(
 	// 提交操作者的引用取（发行方、sub）这一对：sub 只在它的发行方之内唯一，单拿 sub 会让两个发行方的同一个 sub
 	// 在留痕里读成一个人（ADR-0100 决定二第三条）。
 	subject := envelope.Subject()
-	return shipmenthttp.OperatorIdentity{Tenant: tenant, Operator: subject.Issuer() + "#" + subject.Subject()}, nil
+	// 客户可见范围随同一只信封带出：它不是这一口的门（门是决定种类），按客户账户收窄的口自己读。
+	all, accounts := envelope.CustomerVisibility()
+	return shipmenthttp.OperatorIdentity{
+		Tenant:    tenant,
+		Operator:  subject.Issuer() + "#" + subject.Subject(),
+		Customers: shipmenthttp.NewOperatorCustomerVisibility(all, accounts),
+	}, nil
 }
 
 // answer 把共享接入身份能力的格译成 shipmenthttp 的格：处理器只认本上下文的哨兵。

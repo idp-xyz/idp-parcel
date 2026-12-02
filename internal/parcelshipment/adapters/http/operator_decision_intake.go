@@ -55,10 +55,39 @@ const (
 	OperatorDecisionPostIntakeServiceDisposition OperatorDecision = "POST_INTAKE_SERVICE_DISPOSITION"
 )
 
-// OperatorIdentity 是一次运营决定出示认证出的身份：租户与提交操作者的引用（发行方 + sub）。
+// OperatorIdentity 是一次运营决定出示认证出的身份：租户与提交操作者的引用（发行方 + sub），连同认证那一刻这位操作者的
+// 客户可见范围。
 type OperatorIdentity struct {
 	Tenant   domain.TenantID
 	Operator string
+	// Customers 只有按客户账户收窄的口读（运单代录各口）；别的运营决定按委托寻址、不看它。
+	Customers OperatorCustomerVisibility
+}
+
+// OperatorCustomerVisibility 是一位操作者看得见哪些客户账户（「数据可见范围」的客户账户一类）。零值是什么都看不见：
+// 没授不是全部，全部要显式授。
+type OperatorCustomerVisibility struct {
+	all      bool
+	accounts []string
+}
+
+// NewOperatorCustomerVisibility 收认证信封上的客户可见范围：all 为真是显式的全部客户；为假时 accounts 是点名的账户，
+// 空即什么都看不见。
+func NewOperatorCustomerVisibility(all bool, accounts []string) OperatorCustomerVisibility {
+	return OperatorCustomerVisibility{all: all, accounts: append([]string(nil), accounts...)}
+}
+
+// Sees 答这位操作者看不看得见这个客户账户。
+func (visibility OperatorCustomerVisibility) Sees(account domain.CustomerAccountID) bool {
+	if visibility.all {
+		return true
+	}
+	for _, visible := range visibility.accounts {
+		if visible == account.String() {
+			return true
+		}
+	}
+	return false
 }
 
 // OperatorAuthenticator 认证一次运营决定出示。失败只交回本包的格；从共享接入身份能力译过来的那一层在

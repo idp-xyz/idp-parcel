@@ -21,9 +21,11 @@ const (
 	decisionOperator = "https://id.syn.example/dex#SYN-OPERATOR-01"
 )
 
+// decisionAuthenticator 认证出的操作者缺省看得见全部客户；sees 非 nil 时只看得见点名的那几个（空切片是什么都看不见）。
 type decisionAuthenticator struct {
 	err   error
 	asked *[]shipmenthttp.OperatorDecision
+	sees  []string
 }
 
 func (fake decisionAuthenticator) AuthenticateOperatorDecision(_ context.Context, token string, decision shipmenthttp.OperatorDecision) (shipmenthttp.OperatorIdentity, error) {
@@ -37,7 +39,10 @@ func (fake decisionAuthenticator) AuthenticateOperatorDecision(_ context.Context
 		return shipmenthttp.OperatorIdentity{}, fake.err
 	}
 	tenant, err := domain.NewTenantID(decisionTenant)
-	return shipmenthttp.OperatorIdentity{Tenant: tenant, Operator: decisionOperator}, err
+	return shipmenthttp.OperatorIdentity{
+		Tenant: tenant, Operator: decisionOperator,
+		Customers: shipmenthttp.NewOperatorCustomerVisibility(fake.sees == nil, fake.sees),
+	}, err
 }
 
 type decisionTargets struct {

@@ -147,3 +147,24 @@ func TestTheOnBehalfSubmissionIntakeRefusesAnAccountThatIsNotInEffect(t *testing
 		t.Fatalf("册读不动：err = %v, want 依赖故障而不是坏请求", err)
 	}
 }
+
+// Covers: 代录提交指名的客户账户要在代录人的可见范围里——看不见的答没有授予，而且先于问册：账户在不在册都是同一个答复，
+// 册一次也没被问。看得见的照常往下走。
+func TestTheOnBehalfSubmissionIntakeOnlyRecordsForCustomersTheOperatorSees(t *testing.T) {
+	for _, account := range []string{"SYN-ACCOUNT-02", "SYN-ACCOUNT-NOT-ON-THE-BOOK"} {
+		accounts := &accountStandingDouble{inEffect: []string{"SYN-ACCOUNT-02"}}
+		intake := onBehalfSubmissionIntakeWith(t, decisionAuthenticator{sees: []string{"SYN-ACCOUNT-09"}}, accounts)
+		body := onBehalfDraft(`"customerAccountId": "` + account + `", "original": "SYN-MAIL-0001"`)
+		if _, _, err := intake.IntakeSubmissionOnBehalf(t.Context(), onBehalfRequest("token", body)); !errors.Is(err, shipmenthttp.ErrOperatorNotGranted) {
+			t.Fatalf("%s：err = %v, want 没有授予", account, err)
+		}
+		if len(accounts.asked) != 0 {
+			t.Fatalf("%s：看不见的账户仍问了册 %v", account, accounts.asked)
+		}
+	}
+	seen := onBehalfSubmissionIntakeWith(t, decisionAuthenticator{sees: []string{"SYN-ACCOUNT-02"}}, &accountStandingDouble{inEffect: []string{"SYN-ACCOUNT-02"}})
+	body := onBehalfDraft(`"customerAccountId": "SYN-ACCOUNT-02", "original": "SYN-MAIL-0001"`)
+	if _, _, err := seen.IntakeSubmissionOnBehalf(t.Context(), onBehalfRequest("token", body)); err != nil {
+		t.Fatalf("点名看得见的账户：%v", err)
+	}
+}
