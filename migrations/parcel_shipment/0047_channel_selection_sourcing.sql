@@ -36,6 +36,8 @@ CREATE TABLE parcel_shipment.channel_tie_ruling (
     ruled_by    text        NOT NULL,
     ruled_at    timestamptz NOT NULL,
     PRIMARY KEY (tenant_id, decision_id),
+    CONSTRAINT channel_tie_ruling_decision
+        FOREIGN KEY (tenant_id, decision_id) REFERENCES parcel_shipment.channel_selection_decision (tenant_id, decision_id),
     CONSTRAINT channel_tie_ruling_filled
         CHECK (btrim(tenant_id) <> '' AND btrim(decision_id) <> '' AND btrim(candidate) <> '' AND btrim(basis) <> ''
                AND btrim(ruled_by) <> '')

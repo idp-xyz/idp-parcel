@@ -50,7 +50,7 @@ func labelChannelCommand(t *testing.T, tenant, transaction string) shipmentapp.E
 	}
 }
 
-// Covers: 判据 4 前半——三取数口未配置时链在择优装配那一格停在「未配置」：错误既是前置步的择优段标，又是装配适配器
+// Covers: 判据 4 前半——这个商业范围没登渠道择优取数时链在择优装配那一格停在「未配置」：错误既是前置步的择优段标，又是装配适配器
 // 具名的 ErrChannelConstraintNotConfigured（约束先问、先停）；库里没有决定记录、没有交易。
 func TestTheProductionLabelChannelChainStopsHonestlyAtTheUnconfiguredSources(t *testing.T) {
 	db := labelChannelTestDB(t)

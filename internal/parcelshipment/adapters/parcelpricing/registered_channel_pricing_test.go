@@ -99,7 +99,7 @@ func registeredPricing(t testing.TB, sourcings pricingSourcings, facts parcelFac
 
 // Covers: dox/contexts/parcel-shipment.md「渠道择优取数登记」——择优的计价输入取登记的采购计价范围，加这一件在委托上申报
 // 的重量、尺寸与两端邮编，业务时点是择优对准的时点；尺寸没报照样成立。范围没登答未配置；包裹不在已接受委托上、没报
-// 重量、重量单位不在计价的单位表里、没有收件邮编，都答申报不够，不拿默认值顶。
+// 重量、重量单位不在计价的单位表里、尺寸报了却译不成、没有收件邮编，都答申报不够，不拿默认值顶。
 func TestTheSelectionPricingInputComesFromTheRegisteredScopeAndTheDeclaredParcel(t *testing.T) {
 	query := parcelQuery(t)
 	source, _ := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true}, nil)
@@ -137,6 +137,16 @@ func TestTheSelectionPricingInputComesFromTheRegisteredScopeAndTheDeclaredParcel
 		"no destination postal code": {facts: func() psports.ChannelSelectionParcelFacts {
 			f := declaredFacts()
 			f.DestinationPostalCode = ""
+			return f
+		}(), found: true},
+		"dimension unit outside the table": {facts: func() psports.ChannelSelectionParcelFacts {
+			f := declaredFacts()
+			f.DimensionUnit = "HAND"
+			return f
+		}(), found: true},
+		"one side of the dimensions absent": {facts: func() psports.ChannelSelectionParcelFacts {
+			f := declaredFacts()
+			f.Height = ""
 			return f
 		}(), found: true},
 	} {

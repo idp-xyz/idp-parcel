@@ -45,9 +45,9 @@ type labelChannelSources struct {
 	Agreements   pscommercial.SupplierAgreementSource
 }
 
-// labelChannelSeams 是 buildLabelChannelOrchestrationWith 收的全部可替换处：上面那些实例半边缝，加上只给测试用的
+// labelChannelSeams 是 buildLabelChannelOrchestrationWith 收的全部可替换处：labelChannelSources 的各格，加上只给测试用的
 // 端口级替身（装配、成本、翻译；nil 则用真适配器）。替身存在的理由：真装配与真翻译读的是 PC 的映射、发布册、
-// 账号使用授权与供应商协议，那些行是实例半边、仓里没有种子，验收路径要走到择优落定之后只能在端口这一层换合成
+// 账号使用授权与供应商协议，那些行是租户取值、仓里没有种子，验收路径要走到择优落定之后只能在端口这一层换合成
 // 替身；生产装配从不填它们（buildLabelChannelOrchestration 交零值）。
 type labelChannelSeams struct {
 	labelChannelSources
@@ -95,8 +95,8 @@ func productLabelChannelGateways() labelChannelGateways {
 	return labelChannelGateways{usps.Kind: usps.New(nil, nil, nil)}
 }
 
-// buildLabelChannelOrchestration 是生产装配：实例半边缝全部显式未配置，装配、成本、翻译都是真适配器，
-// 接受时解析回指装接受决定读口。
+// buildLabelChannelOrchestration 是生产装配：labelChannelSources 的各格都从渠道择优取数登记上答，装配、成本、翻译都是
+// 真适配器，接受时解析回指装接受决定读口。
 func buildLabelChannelOrchestration(db *bentopg.DB) (labelChannelOrchestration, error) {
 	return buildLabelChannelOrchestrationWith(db, labelChannelSeams{})
 }
@@ -111,7 +111,7 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	transactor := db.Transactor()
 	sources := seams.labelChannelSources
 
-	// 那五问默认从渠道择优取数登记上答：客户渠道约束、各候选的账号使用授权与供应商协议读登记；计价输入取委托申报加登记
+	// labelChannelSources 留 nil 的各格从渠道择优取数登记上答：客户渠道约束、各候选的账号使用授权与供应商协议读登记；计价输入取委托申报加登记
 	// 的采购计价范围；各候选的采购价卡按登记的那一版去价卡册取。协议内容读口与委托仓储在后面的翻译器与出向编排里还要用。
 	sourcings, err := pspostgres.NewChannelSelectionSourcings(db)
 	if err != nil {
@@ -174,9 +174,16 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	if seams.Assembly != nil {
 		assembly = seams.Assembly
 	}
+	// 评价经 parcel-pricing「对给定价卡形成试算」那一只：择优的输入只带两端邮编，分区由卡绑的分区目录读出，读数由它
+	// 按卡补齐，与路由择优用的是同一份装配。
+	planEvaluator, err := reroutePlanGivenEstimates(db, clock)
+	if err != nil {
+		return none, err
+	}
 	var costs shipmentports.ChannelCandidateCostSource = pspricing.NewChannelCandidateCostAdapter(pspricing.ChannelCandidateCostDeps{
-		Input: sources.PricingInput,
-		Plans: sources.BuyPlans,
+		Input:     sources.PricingInput,
+		Plans:     sources.BuyPlans,
+		Evaluator: planEvaluator,
 	})
 	if seams.Costs != nil {
 		costs = seams.Costs

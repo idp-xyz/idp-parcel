@@ -46,20 +46,41 @@ type ChannelBuyPlanSource interface {
 	) (ppdomain.PlanEvaluationTarget, bool, error)
 }
 
-// ChannelCandidateCostDeps 收拢两个取数口，两者都是消费方的实例半边。
+// ErrChannelCostReadingsUnavailable 说评价要的目录读数或序列取值此刻读不回。它不落在某个候选头上：读不回时哪张卡
+// 评得出、哪张评不出都不知道，拿剩下的接着比等于让一次读取失败决定谁赢。
+var ErrChannelCostReadingsUnavailable = errors.New("parcel shipment: reference readings for channel cost evaluation are unavailable")
+
+// CompletedPlanEvaluator 用一份输入评一张价卡，评之前按那张卡的绑定补齐目录读数与序列取值（parcel-pricing 的
+// FormPlanGivenEstimateEvaluationsHandler.EvaluateShipment 就是它）。择优的输入只带两端邮编、不带分区：分区由卡绑的
+// 分区目录按邮编读出，这一步纯函数评价做不了——不经它，绑了目录的卡与没绑的卡都只会答分区未解。补齐读数与正式评价
+// 是同一份实现，择优用的成本与事后的供应商预期成本因此不会在选哪一版目录上分叉。第二个返回值为真即读数读不回。
+type CompletedPlanEvaluator interface {
+	EvaluateShipment(
+		ctx context.Context,
+		id ppdomain.EvaluationID,
+		plan ppdomain.PricingPlanVersion,
+		input ppdomain.PricingInputSnapshot,
+		evidence ppdomain.EvidenceKind,
+	) (ppdomain.PricingEvaluation, bool, error)
+}
+
+// ChannelCandidateCostDeps 收拢两个取数口与评价口。两个取数口是消费方的租户取值；Evaluator 为 nil 时退到不补读数的
+// 纯函数评价，只有输入自己带着分区、卡不读目录与序列时才评得出——生产装配必装它。
 type ChannelCandidateCostDeps struct {
-	Input PricingInputSource
-	Plans ChannelBuyPlanSource
+	Input     PricingInputSource
+	Plans     ChannelBuyPlanSource
+	Evaluator CompletedPlanEvaluator
 }
 
 // ChannelCandidateCostAdapter 为一批渠道候选逐个取回成本单维取值。
 type ChannelCandidateCostAdapter struct {
-	input PricingInputSource
-	plans ChannelBuyPlanSource
+	input     PricingInputSource
+	plans     ChannelBuyPlanSource
+	evaluator CompletedPlanEvaluator
 }
 
 func NewChannelCandidateCostAdapter(deps ChannelCandidateCostDeps) *ChannelCandidateCostAdapter {
-	return &ChannelCandidateCostAdapter{input: deps.Input, plans: deps.Plans}
+	return &ChannelCandidateCostAdapter{input: deps.Input, plans: deps.Plans, evaluator: deps.Evaluator}
 }
 
 var _ psports.ChannelCandidateCostSource = (*ChannelCandidateCostAdapter)(nil)
@@ -97,7 +118,10 @@ func (adapter *ChannelCandidateCostAdapter) ChannelCandidateCosts(
 		carded = append(carded, target)
 	}
 
-	evaluations := ppdomain.EvaluatePricingAcrossPlans(input, ppdomain.EvidenceSynthetic, carded)
+	evaluations, err := adapter.evaluate(ctx, input, carded)
+	if err != nil {
+		return nil, err
+	}
 	if len(evaluations) != len(carded) {
 		// 批量口的契约是等长对位。它不成立时手上这批评价接不回候选，只能上抛。
 		return nil, fmt.Errorf("%w: %d evaluations for %d targets",
@@ -122,4 +146,28 @@ func (adapter *ChannelCandidateCostAdapter) ChannelCandidateCosts(
 		costs = append(costs, cost)
 	}
 	return costs, nil
+}
+
+// evaluate 用同一份输入逐张评价有卡的候选，按入参次序交回等长的结果。装了评价口的逐张经它补齐读数再评；一张卡的请求
+// 立不起来（评价标识或卡本身不合法）只坏它自己那一格，交给纯函数评价落到它的「请求不合法」上；读数读不回则整批停下。
+func (adapter *ChannelCandidateCostAdapter) evaluate(
+	ctx context.Context,
+	input ppdomain.PricingInputSnapshot,
+	carded []ppdomain.PlanEvaluationTarget,
+) ([]ppdomain.PricingEvaluation, error) {
+	if adapter.evaluator == nil {
+		return ppdomain.EvaluatePricingAcrossPlans(input, ppdomain.EvidenceSynthetic, carded), nil
+	}
+	evaluations := make([]ppdomain.PricingEvaluation, 0, len(carded))
+	for _, target := range carded {
+		evaluation, undecided, err := adapter.evaluator.EvaluateShipment(ctx, target.ID(), target.Plan(), input, ppdomain.EvidenceSynthetic)
+		if undecided {
+			return nil, fmt.Errorf("%w: plan %s", ErrChannelCostReadingsUnavailable, target.Plan().Reference().ID())
+		}
+		if err != nil {
+			evaluation = ppdomain.EvaluatePricingAcrossPlans(input, ppdomain.EvidenceSynthetic, []ppdomain.PlanEvaluationTarget{target})[0]
+		}
+		evaluations = append(evaluations, evaluation)
+	}
+	return evaluations, nil
 }

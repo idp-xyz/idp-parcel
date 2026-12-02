@@ -25,7 +25,7 @@ func sourcingSpec(t *testing.T) domain.ChannelSelectionSourcingSpec {
 }
 
 // Covers: dox/contexts/parcel-shipment.md「渠道择优取数登记」的形状门——范围、约束、采购计价范围、被授权人都必给，没有
-// 默认；限定时至少点名一个渠道、无约束时不点名；同一渠道、同一候选不重复；候选的三样指名一格都不能缺。候选可以一个都
+// 默认；限定时至少点名一个渠道、无约束时不点名；同一渠道、同一候选不重复；候选的指名一格都不能缺。候选可以一个都
 // 不登：那个范围只说了约束与计价范围，各候选参选时没有报价表。
 func TestAChannelSelectionSourcingIsRegisteredOnlyWithEveryTenantValueNamed(t *testing.T) {
 	sourcing, err := domain.NewChannelSelectionSourcing(sourcingSpec(t))

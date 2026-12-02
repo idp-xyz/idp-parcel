@@ -79,7 +79,7 @@ func TestChannelSelectionSourcingWritesRefuseToRunOutsideATransaction(t *testing
 }
 
 // Covers: dox/contexts/parcel-shipment.md「渠道择优取数登记」——登记只增修订：同一范围再登一条是修订 2，旧的留着；读口
-// 取最新一条并原样读回各格（约束、限定的渠道、采购计价范围、被授权人、各候选的三样指名、登记人与时刻）；没登过的范围
+// 取最新一条并原样读回各格（约束、限定的渠道、采购计价范围、被授权人、各候选的指名、登记人与时刻）；没登过的范围
 // 与别的租户答 found=false；列表每个范围只列最新一条、按范围排序。
 func TestChannelSelectionSourcingsKeepEveryRevisionAndReadTheLatest(t *testing.T) {
 	sourcings, _, transactor, _ := channelSelectionSourcingFixture(t)
@@ -92,14 +92,15 @@ func TestChannelSelectionSourcingsKeepEveryRevisionAndReadTheLatest(t *testing.T
 		spec.Candidates = spec.Candidates[1:]
 	})
 
+	registrations := []domain.ChannelSelectionSourcing{
+		channelSelectionSourcingOf(t, "tenant-a", "scope-a", nil),
+		limited,
+		channelSelectionSourcingOf(t, "tenant-a", "scope-0", func(spec *domain.ChannelSelectionSourcingSpec) { spec.Candidates = nil }),
+		channelSelectionSourcingOf(t, "tenant-b", "scope-a", nil),
+	}
 	var revisions []int64
 	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
-		for index, sourcing := range []domain.ChannelSelectionSourcing{
-			channelSelectionSourcingOf(t, "tenant-a", "scope-a", nil),
-			limited,
-			channelSelectionSourcingOf(t, "tenant-a", "scope-0", func(spec *domain.ChannelSelectionSourcingSpec) { spec.Candidates = nil }),
-			channelSelectionSourcingOf(t, "tenant-b", "scope-a", nil),
-		} {
+		for index, sourcing := range registrations {
 			revision, err := sourcings.Register(txCtx, sourcing, registeredAt.Add(time.Duration(index)*time.Hour), "OPERATOR/SYN-OPERATOR-01")
 			if err != nil {
 				return err
@@ -132,7 +133,7 @@ func TestChannelSelectionSourcingsKeepEveryRevisionAndReadTheLatest(t *testing.T
 	}
 }
 
-// Covers: 并列裁决挂在一条择优决定上，一条决定至多一条：第二条撞主键被库拒下。
+// Covers: 并列裁决挂在一条择优决定上，一条决定至多一条：第二条撞主键被库拒下；所裁的决定不在册的裁决落不进去。
 func TestAChannelTieRulingIsAppendedOncePerDecision(t *testing.T) {
 	_, rulings, transactor, pool := channelSelectionSourcingFixture(t)
 	ctx := t.Context()
@@ -142,6 +143,18 @@ func TestAChannelTieRulingIsAppendedOncePerDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error { return rulings.Append(txCtx, ruling) }); err == nil {
+		t.Fatal("所裁的决定不在册，裁决却落进去了")
+	}
+	decisionsDB, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decisions, err := adapter.NewChannelSelectionDecisions(decisionsDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustAppendDecision(t, decisionsDB.Transactor(), ctx, decisions, tied)
 	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error { return rulings.Append(txCtx, ruling) }); err != nil {
 		t.Fatalf("追加裁决：%v", err)
 	}

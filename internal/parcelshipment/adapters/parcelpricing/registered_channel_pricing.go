@@ -87,8 +87,9 @@ func (source *RegisteredChannelPricing) PricingInputFor(ctx context.Context, que
 	return input, true, nil
 }
 
-// declaredMeasurementOf 把申报的字面值与单位译成计价的重量与外廓。单位按原词进计价的封闭单位表，表外的不猜；尺寸没报
-// 或译不成即没有外廓，重量照用——体积重由价卡自己判要不要。
+// declaredMeasurementOf 把申报的字面值与单位译成计价的重量与外廓。单位按原词进计价的封闭单位表，表外的不猜。尺寸没报
+// 即没有外廓，重量照用——体积重由价卡自己判要不要；尺寸报了却译不成则停下：只按重量比，会让一件按体积计费的包裹
+// 在每个候选上都算便宜了。
 func declaredMeasurementOf(facts psports.ChannelSelectionParcelFacts) (ppdomain.Weight, *ppdomain.Dimensions, error) {
 	if facts.WeightValue == "" {
 		return ppdomain.Weight{}, nil, fmt.Errorf("%w: no declared weight", ErrChannelPricingInputUnavailable)
@@ -101,16 +102,16 @@ func declaredMeasurementOf(facts psports.ChannelSelectionParcelFacts) (ppdomain.
 	if err != nil {
 		return ppdomain.Weight{}, nil, fmt.Errorf("%w: weight %q", ErrChannelPricingInputUnavailable, facts.WeightValue)
 	}
-	if facts.Length == "" || facts.Width == "" || facts.Height == "" {
+	if facts.Length == "" && facts.Width == "" && facts.Height == "" {
 		return weight, nil, nil
 	}
 	lengthUnit, err := ppdomain.NewLengthUnit(facts.DimensionUnit)
 	if err != nil {
-		return weight, nil, nil
+		return ppdomain.Weight{}, nil, fmt.Errorf("%w: dimension unit %q", ErrChannelPricingInputUnavailable, facts.DimensionUnit)
 	}
 	dimensions, err := ppdomain.NewDimensionsFromStrings(facts.Length, facts.Width, facts.Height, lengthUnit)
 	if err != nil {
-		return weight, nil, nil
+		return ppdomain.Weight{}, nil, fmt.Errorf("%w: dimensions %s x %s x %s", ErrChannelPricingInputUnavailable, facts.Length, facts.Width, facts.Height)
 	}
 	return weight, &dimensions, nil
 }

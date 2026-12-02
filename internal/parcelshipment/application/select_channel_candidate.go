@@ -103,7 +103,7 @@ type ChannelTieRulingRequest struct {
 	RuledBy   string
 }
 
-// ChannelSelectionResult 交回择优停在哪一格，连同选中的候选（只有 ChannelSelectionSelected 那一格在场）。
+// ChannelSelectionResult 交回择优停在哪一格，连同选中的候选（只在 ChannelSelectionSelected 与 ChannelSelectionRuled 两格在场）。
 type ChannelSelectionResult struct {
 	outcome     ChannelSelectionOutcome
 	selected    domain.SelectedChannelCandidate
@@ -114,7 +114,7 @@ func (result ChannelSelectionResult) Outcome() ChannelSelectionOutcome {
 	return result.outcome
 }
 
-// Selected 交回选中的候选，连同它按之出价的评价痕迹与费率引用；并列冲突与无人参选时缺席。
+// Selected 交回选中的候选（自动选出的，或裁决点名的），连同它按之出价的评价痕迹与费率引用；其余各格缺席。
 func (result ChannelSelectionResult) Selected() (domain.SelectedChannelCandidate, bool) {
 	return result.selected, result.hasSelected
 }

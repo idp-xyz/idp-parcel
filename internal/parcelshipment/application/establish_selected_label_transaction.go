@@ -233,6 +233,11 @@ func (handler *EstablishSelectedLabelTransactionHandler) Establish(
 	if err != nil {
 		return SelectedLabelTransactionResult{}, fmt.Errorf("establish selected label transaction: %w", err)
 	}
+	if establishment.Outcome() == LabelTransactionAlreadyApplied {
+		// 建立前那一问与这里之间另一笔先建成了：交易用的是那一笔的依据。与建立前那一问命中时同形，只交既有交易——带上
+		// 这一次选中的候选，答复就会说选的是它，而交易上不是。
+		return SelectedLabelTransactionResult{outcome: SelectedLabelTransactionEstablished, establishment: establishment, hasEstablished: true}, nil
+	}
 	return SelectedLabelTransactionResult{
 		outcome:        SelectedLabelTransactionEstablished,
 		selected:       selected,
