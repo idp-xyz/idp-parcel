@@ -12,10 +12,15 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
 } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
-import { chipClass } from '../../components/registration';
+import { MultiRegistrationPanel, chipClass } from '../../components/registration';
+import type { GuidedFormValues } from '../../components/guided-form/guided-forms';
 import { OperatorRefusalNote } from '../../components/states';
 import { StatusPill } from '../../components/StatusPill';
 import { CodeRef } from '../../components/CodeRef';
@@ -27,9 +32,12 @@ import {
   listTiedChannelSelectionDecisions,
   tiedChannelSelectionConditions,
   type ApiResult,
+  type ChannelSelectionDecisionRecord,
   type ChannelSelectionDecisionResponseBody,
   type ChannelSelectionSubjectFilter,
 } from './api';
+import { ChannelSelectionSourcingsView } from './ChannelSelectionSourcingsView';
+import { channelSelectionEntryProblemNote, channelSelectionSourcingTarget, tieRulingPrefill, tieRulingTarget } from './sourcing-entry';
 import {
   candidateRowsOf,
   conclusionLabels,
@@ -53,9 +61,10 @@ const info = moduleInfoById['channel-selection-decisions'];
  * 待办面:哪一票、何时、哪几家并列。点一行展开逐候选结果:选中 / 落选 / 出局(带因由)/ 并列。按决定号也能查一条
  * 不在列表里的决定(选出唯一者的、无人参选的)。商业范围与产品—渠道映射引用是收窄条件与技术详情,不上列。
  *
- * 本页**只列不裁**:人工裁决的形状(裁决人、裁决规则属实例半边;机制侧怎么落要先过 /domain-modeling)不在
- * 本票,页面上没有任何「裁决」动作。也**没有金额**:金额留在 parcel-pricing 的评价上,这里只透评价引用;
- * 不按时间隐式截断,窄口只有对象一维,由输入框显式给。
+ * 裁决在「裁决并列」签:决定面板里并列的候选各有「裁给它」,点了带过去商业范围、映射与点名的渠道,包裹与依据由裁的人填。
+ * 裁决是重比一遍再按点名的建立面单交易,记在重比出的那条决定上——原来那条并列决定照旧列在这里,读面此刻不标它裁没裁过。
+ * 「取数登记」「登记取数」两签管择优去哪里取约束、授权、协议与价卡。**没有金额**:金额留在 parcel-pricing 的评价上,
+ * 这里只透评价引用;不按时间隐式截断,窄口只有对象一维,由输入框显式给。
  *
  * 列表读口已迁到 ADR-0144,接模板的游标翻页;换收窄对象回第一页。商业范围与映射是选择器,随查询一起带、不算检索条件。
  * 本页没有检索框,读口收的检索词不接。
@@ -79,7 +88,55 @@ const columns: ListColumn<DecisionRow>[] = [
   col('rule', '比法', { className: 'w-[96px]' }),
 ];
 
+/** 渠道择优页:并列的决定、裁决并列、取数登记与登记取数四签。 */
 export function ChannelSelectionDecisionsPage() {
+  const [tab, setTab] = useState('tied');
+  const [ruling, setRuling] = useState<GuidedFormValues | undefined>(undefined);
+  const [pickNonce, setPickNonce] = useState(0);
+  return (
+    <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+      <TabsList className="px-4 shrink-0">
+        <TabsTrigger value="tied">并列的择优</TabsTrigger>
+        <TabsTrigger value="ruling">裁决并列</TabsTrigger>
+        <TabsTrigger value="sourcings">取数登记</TabsTrigger>
+        <TabsTrigger value="sourcing-entry">登记取数</TabsTrigger>
+      </TabsList>
+      <TabsContent value="tied" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <TiedDecisions
+          onRule={(decision, candidate) => {
+            setRuling(tieRulingPrefill(decision, candidate));
+            setPickNonce((nonce) => nonce + 1);
+            setTab('ruling');
+          }}
+        />
+      </TabsContent>
+      {/* forceMount:回并列签再点一家,填了一半的包裹与依据还在。 */}
+      <TabsContent value="ruling" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <MultiRegistrationPanel
+          moduleId="channel-selection-decisions"
+          targets={[tieRulingTarget]}
+          problemNote={channelSelectionEntryProblemNote}
+          prefillByTarget={{ [tieRulingTarget.id]: ruling }}
+          pickNonce={pickNonce}
+        />
+      </TabsContent>
+      <TabsContent value="sourcings" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <ChannelSelectionSourcingsView />
+      </TabsContent>
+      <TabsContent value="sourcing-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+        <MultiRegistrationPanel
+          moduleId="channel-selection-decisions"
+          targets={[channelSelectionSourcingTarget]}
+          problemNote={channelSelectionEntryProblemNote}
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+type RuleTie = (decision: ChannelSelectionDecisionRecord, candidate: string) => void;
+
+function TiedDecisions({ onRule }: { onRule: RuleTie }) {
   // 收窄入参分两格:输入框里的草稿与已提交的那一个。合成一格就会逐键触发查询,而每问一次都是一次真请求。
   const [scopeDraft, setScopeDraft] = useState('');
   const [mappingDraft, setMappingDraft] = useState('');
@@ -107,7 +164,7 @@ export function ChannelSelectionDecisionsPage() {
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <ListPageTemplate<DecisionRow>
         title={info.title}
-        description="系统给一票货比渠道时,几家并列、选不出唯一一家的停在这里等人裁;点一行看各家的比较结果。"
+        description="系统给一票货比渠道时,几家并列、选不出唯一一家的列在这里;点一行看各家的比较结果,在并列的那一家上点「裁给它」。裁过的也还在这张表里。"
         headerActions={
           <div className="flex items-center gap-2">
             <Input
@@ -162,6 +219,7 @@ export function ChannelSelectionDecisionsPage() {
           // 换一条决定时重建面板:上一条的候选留着会让人把 A 的出局因由读成 B 的。
           key={inspecting}
           decisionId={inspecting}
+          onRule={onRule}
           onClose={() => setInspecting(null)}
         />
       ) : null}
@@ -173,7 +231,7 @@ export function ChannelSelectionDecisionsPage() {
  * 一条决定的逐候选面板。走单份分支(`?decisionId=`)而不是复用列表行上的候选:列表只列并列冲突,按标识
  * 查看要能拿到不在列表里的决定(选出唯一者的、无人参选的),两条分支各自是读面的一半。
  */
-function DecisionPanel({ decisionId, onClose }: { decisionId: string; onClose: () => void }) {
+function DecisionPanel({ decisionId, onRule, onClose }: { decisionId: string; onRule: RuleTie; onClose: () => void }) {
   const [answer, setAnswer] = useState<ApiResult<ChannelSelectionDecisionResponseBody> | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -198,7 +256,7 @@ function DecisionPanel({ decisionId, onClose }: { decisionId: string; onClose: (
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <DecisionPanelBody state={state} retry={() => setReloadKey((value) => value + 1)} />
+        <DecisionPanelBody state={state} onRule={onRule} retry={() => setReloadKey((value) => value + 1)} />
         <div>
           <Button variant="outline" onClick={onClose}>
             收起
@@ -209,7 +267,7 @@ function DecisionPanel({ decisionId, onClose }: { decisionId: string; onClose: (
   );
 }
 
-function DecisionPanelBody({ state, retry }: { state: DecisionDetailState; retry: () => void }) {
+function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailState; onRule: RuleTie; retry: () => void }) {
   switch (state.kind) {
     case 'loading':
       return <p className="type-body leading-4 text-idpxyz-textMuted">读取中…</p>;
@@ -258,6 +316,8 @@ function DecisionPanelBody({ state, retry }: { state: DecisionDetailState; retry
     case 'decision': {
       const decision = state.decision;
       const candidates = candidateRowsOf(decision);
+      // 只有结论是并列的决定才有可裁的东西;选出唯一一家的与无人参选的,候选行上不摆裁决。
+      const rulable = decision.conclusion === 'TIED';
       return (
         <>
           <p className="type-body leading-4 text-idpxyz-text">
@@ -275,6 +335,7 @@ function DecisionPanelBody({ state, retry }: { state: DecisionDetailState; retry
                 <TableHead>候选渠道</TableHead>
                 <TableHead className="w-[88px]">结果</TableHead>
                 <TableHead>出局原因</TableHead>
+                {rulable ? <TableHead className="w-[96px]">裁决</TableHead> : null}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -285,6 +346,15 @@ function DecisionPanelBody({ state, retry }: { state: DecisionDetailState; retry
                     <StatusPill code={decision.candidates[index]?.outcome ?? ''} label={row.values.outcome} />
                   </TableCell>
                   <TableCell>{row.values.exclusion || '—'}</TableCell>
+                  {rulable ? (
+                    <TableCell>
+                      {decision.candidates[index]?.outcome === 'TIED' ? (
+                        <Button variant="outline" size="sm" onClick={() => onRule(decision, decision.candidates[index].candidate)}>
+                          裁给它
+                        </Button>
+                      ) : null}
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>

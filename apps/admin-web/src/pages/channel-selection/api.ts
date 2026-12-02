@@ -90,6 +90,39 @@ export function listTiedChannelSelectionDecisions(
   );
 }
 
+/** 取数登记里一个候选的三样指名：账号使用授权、供应商协议与版本、采购价卡方案与版本。 */
+export interface ChannelCandidateSourcingRecord {
+  candidate: string;
+  authorization: string;
+  agreement: string;
+  agreementVersion: string;
+  buyPlan: string;
+  buyPlanVersion: string;
+}
+
+/** 一个商业范围当前那份渠道择优取数登记。constraint 取 UNCONSTRAINED 或 CONSTRAINED，后者带 allowedChannels。 */
+export interface ChannelSelectionSourcingRecord {
+  scope: string;
+  constraint: string;
+  allowedChannels: string[];
+  pricingScope: string;
+  grantee: string;
+  candidates: ChannelCandidateSourcingRecord[];
+  revision: number;
+  registeredAt: string;
+  registeredBy: string;
+}
+
+export interface ChannelSelectionSourcingsResponseBody {
+  outcome: 'CHANNEL_SELECTION_SOURCINGS_LISTED';
+  rows: ChannelSelectionSourcingRecord[];
+}
+
+/** 取数登记查看口：每个商业范围的最新修订，一次交回。 */
+export function listChannelSelectionSourcings(): Promise<ApiResult<ChannelSelectionSourcingsResponseBody>> {
+  return exchangeMasterData<ChannelSelectionSourcingsResponseBody>('/channel-selection-sourcings');
+}
+
 /** 按标识取一条。找不到是 404 CHANNEL_SELECTION_DECISION_NOT_VISIBLE，终局答案不是故障，由页面专门呈现。 */
 export function findChannelSelectionDecision(
   decisionId: string,
