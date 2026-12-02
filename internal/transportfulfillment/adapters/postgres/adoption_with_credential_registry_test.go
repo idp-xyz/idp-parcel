@@ -88,6 +88,10 @@ func TestTheAdoptionExecutorLeavesMaterialUnadoptedWhenTheRealRegistryDoesNotKno
 	if unknown.Outcome() != application.TrackingMaterialLeftUnadopted || unknown.UnadoptedReason() != ports.UnadoptedCredentialUnknown {
 		t.Fatalf("凭证从未登记应留痕 CREDENTIAL_UNKNOWN：%s / %s", unknown.Outcome(), unknown.UnadoptedReason())
 	}
+	// 同一条素材再来一遍（拉取每个间隔都把一份凭证的全部轨迹再交回来）：照样答留痕，册上不多一行。
+	if again := adopt(t); again.Outcome() != application.TrackingMaterialLeftUnadopted {
+		t.Fatalf("同一条再来应仍答留痕：%s", again.Outcome())
+	}
 	var ledgerRows int
 	if err := pool.QueryRow(ctx,
 		`SELECT count(*) FROM transport_fulfillment.unadopted_tracking_material WHERE credential_ref = $1 AND reason = $2`,

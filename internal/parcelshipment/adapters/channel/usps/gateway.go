@@ -16,17 +16,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/outbound"
+	"go.idp.xyz/idp-parcel/internal/platform/outboundhttp"
 )
 
 // Kind 是本适配器在渠道端点上的名字。
@@ -56,13 +55,7 @@ type Gateway struct {
 	getenv func(string) string
 	now    func() time.Time
 
-	tokens sync.Mutex
-	cached map[string]cachedToken
-}
-
-type cachedToken struct {
-	value   string
-	expires time.Time
+	tokens *outboundhttp.ClientCredentialTokens
 }
 
 var (
@@ -115,7 +108,7 @@ func New(client *http.Client, getenv func(string) string, now func() time.Time) 
 	if now == nil {
 		now = time.Now
 	}
-	return &Gateway{client: &own, getenv: getenv, now: now, cached: map[string]cachedToken{}}
+	return &Gateway{client: &own, getenv: getenv, now: now, tokens: outboundhttp.NewClientCredentialTokens(&own, now)}
 }
 
 // SubmitLabelRequest 逐件买面单。整笔的处置：有一件说不清即`答案未确定`（停在那一件，之后的不再发——不确定的那张可能已经
@@ -222,12 +215,12 @@ func (gateway *Gateway) VoidLabel(ctx context.Context, request ports.LabelChanne
 	httpRequest.Header.Set("X-Payment-Authorization-Token", session.paymentToken)
 	response, err := gateway.client.Do(httpRequest)
 	if err != nil {
-		return transportDisposition(err), nil
+		return outboundhttp.TransportDisposition(err), nil
 	}
 	defer response.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if response.StatusCode == http.StatusUnauthorized {
-		gateway.forgetToken(session.tokenKey)
+		gateway.tokens.Forget(session.tokenKey)
 	}
 	return dispositionOf(response.StatusCode, payload), nil
 }
@@ -237,19 +230,6 @@ type session struct {
 	accessToken  string
 	paymentToken string
 	tokenKey     string
-}
-
-// tokenCacheKey 是 OAuth 令牌的缓存键：凭据变量名加端点地址。只按变量名的话，同一个变量重登到另一个地址（测试环境换
-// 生产环境）之后，头一份令牌会被带到新地址上去。
-func tokenCacheKey(credentialVariable, base string) string {
-	return credentialVariable + "\x00" + base
-}
-
-// forgetToken 丢掉缓存里的 OAuth 令牌。对端答 401 时调：令牌被对端提前作废的话，留着它到期之前每一笔都会失败。
-func (gateway *Gateway) forgetToken(key string) {
-	gateway.tokens.Lock()
-	delete(gateway.cached, key)
-	gateway.tokens.Unlock()
 }
 
 // openSession 取 OAuth 令牌与付款授权。两者任一失败，面单请求都还没发出去——这是`确证未受理`最干净的实据。
@@ -266,10 +246,10 @@ func (gateway *Gateway) openSession(ctx context.Context, request ports.LabelChan
 	base := strings.TrimRight(request.Configuration.EndpointReference(), "/")
 	timeout := request.Configuration.Timeout().Duration()
 
-	tokenKey := tokenCacheKey(request.Configuration.CredentialReference(), base)
-	accessToken, problem, err := gateway.accessToken(ctx, base, timeout, tokenKey, clientID, clientSecret)
-	if err != nil || problem != "" {
-		return session{}, problem, err
+	tokenKey := outboundhttp.TokenCacheKey(request.Configuration.CredentialReference(), base)
+	accessToken, problem := gateway.tokens.Token(ctx, base+"/oauth2/v3/token", timeout, tokenKey, clientID, clientSecret)
+	if problem != "" {
+		return session{}, problem, nil
 	}
 	manifestMID := request.Settings[SettingManifestMID]
 	if strings.TrimSpace(manifestMID) == "" {
@@ -285,7 +265,7 @@ func (gateway *Gateway) openSession(ctx context.Context, request ports.LabelChan
 		return session{}, "payment authorization not reached: " + callErr.Error(), nil
 	}
 	if status == http.StatusUnauthorized {
-		gateway.forgetToken(tokenKey)
+		gateway.tokens.Forget(tokenKey)
 	}
 	if status < 200 || status >= 300 {
 		return session{}, fmt.Sprintf("payment authorization answered HTTP %d: %s", status, briefly(payload)), nil
@@ -307,37 +287,6 @@ func withRole(base map[string]string, role string) map[string]string {
 	return copied
 }
 
-// accessToken 取（或复用）OAuth 令牌；按 tokenCacheKey 缓存到过期前一分钟。
-func (gateway *Gateway) accessToken(ctx context.Context, base string, timeout time.Duration, cacheKey, clientID, clientSecret string) (string, string, error) {
-	gateway.tokens.Lock()
-	if cached, found := gateway.cached[cacheKey]; found && gateway.now().Before(cached.expires) {
-		gateway.tokens.Unlock()
-		return cached.value, "", nil
-	}
-	gateway.tokens.Unlock()
-
-	body, _ := json.Marshal(map[string]string{"grant_type": "client_credentials", "client_id": clientID, "client_secret": clientSecret})
-	status, payload, err := gateway.post(ctx, base+"/oauth2/v3/token", timeout, "", "", body)
-	if err != nil {
-		return "", "token endpoint not reached: " + err.Error(), nil
-	}
-	if status < 200 || status >= 300 {
-		return "", fmt.Sprintf("token endpoint answered HTTP %d: %s", status, briefly(payload)), nil
-	}
-	var parsed struct {
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int64  `json:"expires_in"`
-	}
-	if err := json.Unmarshal(payload, &parsed); err != nil || strings.TrimSpace(parsed.AccessToken) == "" {
-		return "", "token endpoint answered without access_token", nil
-	}
-	expires := gateway.now().Add(time.Duration(parsed.ExpiresIn)*time.Second - time.Minute)
-	gateway.tokens.Lock()
-	gateway.cached[cacheKey] = cachedToken{value: parsed.AccessToken, expires: expires}
-	gateway.tokens.Unlock()
-	return parsed.AccessToken, "", nil
-}
-
 type purchaseAnswer struct {
 	disposition    outbound.Outcome
 	trackingNumber string
@@ -350,10 +299,10 @@ func (gateway *Gateway) purchase(ctx context.Context, configuration outbound.Cha
 	base := strings.TrimRight(configuration.EndpointReference(), "/")
 	status, payload, err := gateway.post(ctx, base+"/labels/v3/label", configuration.Timeout().Duration(), session.accessToken, session.paymentToken, body)
 	if err != nil {
-		return purchaseAnswer{disposition: transportDisposition(err)}
+		return purchaseAnswer{disposition: outboundhttp.TransportDisposition(err)}
 	}
 	if status == http.StatusUnauthorized {
-		gateway.forgetToken(session.tokenKey)
+		gateway.tokens.Forget(session.tokenKey)
 	}
 	disposition := dispositionOf(status, payload)
 	if disposition.Disposition() != outbound.Accepted {
@@ -601,20 +550,6 @@ func (gateway *Gateway) post(ctx context.Context, url string, timeout time.Durat
 		return response.StatusCode, nil, err
 	}
 	return response.StatusCode, payload, nil
-}
-
-// transportDisposition 判线路上的错：连接没建立（拨号失败、DNS 解不出）是请求没发出去的实据，`确证未受理`；超时与其余
-// （请求可能已写出）一律`答案未确定`（ADR-0090 决定二：超时没有例外）。
-func transportDisposition(err error) outbound.Outcome {
-	var operation *net.OpError
-	if errors.As(err, &operation) && operation.Op == "dial" {
-		return outbound.NotAccepted("connection not established: " + operation.Err.Error())
-	}
-	var dnsErr *net.DNSError
-	if errors.As(err, &dnsErr) {
-		return outbound.NotAccepted("host not resolved: " + dnsErr.Error())
-	}
-	return outbound.Undetermined()
 }
 
 // dispositionOf 判对端答复：2xx 受理；401 / 403 是请求在受理之前就被挡（凭据或授权），`确证未受理`；其余 4xx 是对端读过

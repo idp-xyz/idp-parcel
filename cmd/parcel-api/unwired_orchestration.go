@@ -401,6 +401,23 @@ func (unwiredEffectiveTimeRuleRegistration) Register(
 	return tfapp.RegisterEffectiveTimeRuleResult{}, errOrchestrationNotWired
 }
 
+// unwiredTrackingSourceEndpointRegistration 是轨迹源端点登记口的占位。
+type unwiredTrackingSourceEndpointRegistration struct{}
+
+func (unwiredTrackingSourceEndpointRegistration) Register(
+	context.Context,
+	tfapp.RegisterTrackingSourceEndpointCommand,
+) (tfapp.RegisterTrackingSourceEndpointResult, error) {
+	return tfapp.RegisterTrackingSourceEndpointResult{}, errOrchestrationNotWired
+}
+
+// unwiredTrackingSourceEndpoints 是轨迹源端点查阅口的读占位；读不回交回稳定错误而不是空册，理由同 unwiredExternalTrackingFactReview。
+type unwiredTrackingSourceEndpoints struct{}
+
+func (unwiredTrackingSourceEndpoints) ListCurrent(context.Context, tfdomain.TenantID) ([]tfports.TrackingSourceEndpointRecord, error) {
+	return nil, errOrchestrationNotWired
+}
+
 // unwiredExternalTrackingFactReview 是外部承运轨迹事实当前版读口的占位（票 label-channel/21 读半边）。
 // 读不回交回稳定错误而不是空册：空册是「这家源此刻没有待判断的事实」这一真答案，一次读故障顶成它
 // 会让两态在页面上同形。

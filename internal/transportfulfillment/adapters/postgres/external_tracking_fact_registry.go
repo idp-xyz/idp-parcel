@@ -272,11 +272,17 @@ func (repository *ExternalTrackingFacts) RecordUnadopted(
 		text := entry.SourceEvent
 		sourceEvent = &text
 	}
+	// 带源事件标识的素材，同一条（同源、同事件、同摘要、同原因）只留一行：拉取每个间隔都把一份凭证的全部轨迹再交回来一遍，
+	// 认领不了的那几条不该每次都多一行。源没给事件标识的照旧每次都留——那类素材没有身份可比，按内容比等于替源发明一个。
 	_, err = executor.Exec(ctx,
 		`INSERT INTO transport_fulfillment.unadopted_tracking_material
 		     (tenant_id, source_ref, source_event, credential_ref, status_ref,
 		      received_at, payload_digest, reason, recorded_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		 SELECT $1, $2, $3::text, $4, $5, $6, $7, $8, $9
+		  WHERE $3::text IS NULL OR NOT EXISTS (
+		        SELECT 1 FROM transport_fulfillment.unadopted_tracking_material
+		         WHERE tenant_id = $1 AND source_ref = $2 AND source_event = $3::text
+		           AND payload_digest = $7 AND reason = $8)`,
 		entry.TenantID.String(),
 		string(entry.Source),
 		sourceEvent,

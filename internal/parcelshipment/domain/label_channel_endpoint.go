@@ -3,12 +3,12 @@ package domain
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"go.idp.xyz/idp-parcel/internal/platform/outbound"
 )
 
 // 本文件是「渠道端点」：一个渠道账号对到的连接器配置——走哪家适配器、去哪个地址、凭据在运行环境里叫什么、等多久、
@@ -21,38 +21,9 @@ import (
 
 var ErrInvalidLabelChannelEndpoint = errors.New("parcel shipment: invalid label channel endpoint")
 
-// LabelChannelCredentialPrefix 是渠道凭据变量名必带的前缀；其后是租户段、两个下划线、租户自己起的名字。
+// LabelChannelCredentialPrefix 是渠道凭据变量名必带的前缀；其后是租户段、两个下划线、租户自己起的名字。变量名是不是这个
+// 租户的、地址收不收，判据在 outbound 包里，与轨迹源端点共用一份。
 const LabelChannelCredentialPrefix = "IDP_PARCEL_LABEL_"
-
-// labelChannelCredentialSeparator 隔开租户段与名字。租户段按第一处分隔符切出来再整段比，不按前缀比：按前缀比的话，
-// 租户 `A` 的前缀也是租户 `A-B` 的变量名的前缀。
-const labelChannelCredentialSeparator = "__"
-
-var labelChannelCredentialOwnName = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_]*$`)
-
-// LabelChannelCredentialTenantSegment 交回凭据变量名里的租户段：租户标识转大写，字母数字之外的字符各换成一个下划线。
-// 两个租户标识只差大小写或标点时租户段相同；换出来的段里含分隔符的租户登记不了端点（NewLabelChannelEndpoint 拒）。
-func LabelChannelCredentialTenantSegment(tenant TenantID) string {
-	var segment strings.Builder
-	for _, character := range strings.ToUpper(tenant.String()) {
-		if (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9') {
-			segment.WriteRune(character)
-			continue
-		}
-		segment.WriteByte('_')
-	}
-	return segment.String()
-}
-
-// labelChannelCredentialBelongsTo 核变量名是不是这个租户的：前缀、租户段、分隔符、名字四段都对。
-func labelChannelCredentialBelongsTo(tenant TenantID, name string) bool {
-	body, prefixed := strings.CutPrefix(name, LabelChannelCredentialPrefix)
-	if !prefixed {
-		return false
-	}
-	segment, ownName, separated := strings.Cut(body, labelChannelCredentialSeparator)
-	return separated && segment == LabelChannelCredentialTenantSegment(tenant) && labelChannelCredentialOwnName.MatchString(ownName)
-}
 
 // LabelChannelKind 是走哪家适配器的名字（`USPS`……）。它是产品策略的词：随产品发布的适配器各认一个，登记一个产品里
 // 没有的词不是错——那是「这家适配器还没随产品发布」，组合根对它答未配置。
@@ -95,26 +66,14 @@ func NewLabelChannelEndpoint(spec LabelChannelEndpointSpec) (LabelChannelEndpoin
 	if !spec.Tenant.valid() || !spec.ChannelAccount.valid() || !spec.Kind.valid() {
 		return LabelChannelEndpoint{}, fmt.Errorf("%w: tenant, channel account and kind are required", ErrInvalidLabelChannelEndpoint)
 	}
-	parsed, err := url.Parse(strings.TrimSpace(spec.Endpoint))
-	if err != nil || !parsed.IsAbs() || parsed.Hostname() == "" {
-		return LabelChannelEndpoint{}, fmt.Errorf("%w: endpoint must be an absolute URL", ErrInvalidLabelChannelEndpoint)
-	}
-	if parsed.User != nil {
-		return LabelChannelEndpoint{}, fmt.Errorf("%w: endpoint carries userinfo", ErrInvalidLabelChannelEndpoint)
-	}
-	switch parsed.Scheme {
-	case "https":
-	case "http":
-		if ip := net.ParseIP(parsed.Hostname()); parsed.Hostname() != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return LabelChannelEndpoint{}, fmt.Errorf("%w: plain http is only for a loopback endpoint", ErrInvalidLabelChannelEndpoint)
-		}
-	default:
-		return LabelChannelEndpoint{}, fmt.Errorf("%w: scheme %q", ErrInvalidLabelChannelEndpoint, parsed.Scheme)
+	parsed, err := outbound.ParseEndpointAddress(spec.Endpoint)
+	if err != nil {
+		return LabelChannelEndpoint{}, fmt.Errorf("%w: %w", ErrInvalidLabelChannelEndpoint, err)
 	}
 	credential := strings.TrimSpace(spec.CredentialVar)
-	if !labelChannelCredentialBelongsTo(spec.Tenant, credential) {
-		return LabelChannelEndpoint{}, fmt.Errorf("%w: credential variable must be named %s%s%s<NAME>", ErrInvalidLabelChannelEndpoint,
-			LabelChannelCredentialPrefix, LabelChannelCredentialTenantSegment(spec.Tenant), labelChannelCredentialSeparator)
+	if !outbound.CredentialVariableBelongsTo(LabelChannelCredentialPrefix, spec.Tenant.String(), credential) {
+		return LabelChannelEndpoint{}, fmt.Errorf("%w: credential variable must be named %s", ErrInvalidLabelChannelEndpoint,
+			outbound.CredentialVariableShape(LabelChannelCredentialPrefix, spec.Tenant.String()))
 	}
 	if spec.Timeout <= 0 {
 		return LabelChannelEndpoint{}, fmt.Errorf("%w: timeout must be positive", ErrInvalidLabelChannelEndpoint)

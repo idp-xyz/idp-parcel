@@ -12,6 +12,7 @@ import (
 	adapter "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
+	"go.idp.xyz/idp-parcel/internal/platform/outbound"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
@@ -36,7 +37,7 @@ func labelChannelEndpointOf(t *testing.T, tenant, account, address string, setti
 		ChannelAccount: mustBuild(t, domain.NewChannelAccountReference, account),
 		Kind:           mustBuild(t, domain.NewLabelChannelKind, "usps"),
 		Endpoint:       address,
-		CredentialVar:  domain.LabelChannelCredentialPrefix + domain.LabelChannelCredentialTenantSegment(owner) + "__SYN_USPS",
+		CredentialVar:  domain.LabelChannelCredentialPrefix + outbound.CredentialTenantSegment(owner.String()) + "__SYN_USPS",
 		Timeout:        8 * time.Second,
 		Settings:       settings,
 	})

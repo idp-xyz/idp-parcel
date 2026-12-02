@@ -40,10 +40,6 @@ func TestALabelChannelEndpointOnlyAdmitsASafeAddressANamedCredentialAndAnExplici
 		t.Fatal("Settings() 交出了内部那一份")
 	}
 
-	if segment := domain.LabelChannelCredentialTenantSegment(mustValue(t, domain.NewTenantID, "syn.Tenant-01")); segment != "SYN_TENANT_01" {
-		t.Fatalf("租户段 = %q, want SYN_TENANT_01", segment)
-	}
-
 	loopback := labelChannelEndpointSpec(t)
 	loopback.Endpoint = "http://127.0.0.1:8089"
 	if _, err := domain.NewLabelChannelEndpoint(loopback); err != nil {
