@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
@@ -125,14 +126,15 @@ func (handler *AdoptIssuedCarrierCredentialsHandler) align(
 	if err != nil {
 		return err
 	}
+	// 这几格都带着登记册上那一版：新登的、重放的、或撞上的当前版。终态的落定时刻要对着它的适用起点收。
+	onRegister, _ := registered.Record()
 	fresh := false
 	switch registered.Outcome() {
 	case CredentialRegistered:
 		fresh = true
 	case CredentialExistingVersion, CredentialAlreadyChained, CredentialContentConflict:
 		// 登记册上已经有这个号：本编排登过，或人先登了。指着同一个对象就是该有的样子，分配方与起点以先登的为准。
-		existing, _ := registered.Record()
-		if identified, carried := existing.Credential.Identifies().CarriedObject(); !carried || identified != object {
+		if identified, carried := onRegister.Credential.Identifies().CarriedObject(); !carried || identified != object {
 			return fmt.Errorf("%w: credential %s", ErrIssuedCredentialIdentifiesAnotherObject, base.Credential)
 		}
 	case CredentialRegistrationNotAccepted:
@@ -157,7 +159,7 @@ func (handler *AdoptIssuedCarrierCredentialsHandler) align(
 		TenantID:    tenant,
 		Credential:  ending.Credential,
 		Change:      ending.Standing,
-		At:          ending.ChangedAt,
+		At:          endingInstant(ending.ChangedAt, onRegister.Credential.Applicability().From()),
 		NewVersion:  issuedCredentialVersionPrefix + ending.IssuedBy + "/" + ending.Standing.String(),
 		Replacement: replacementOf(ending),
 	})
@@ -200,6 +202,17 @@ func lastEnding(entries []ports.IssuedCarrierCredential) (ports.IssuedCarrierCre
 		}
 	}
 	return ending, found
+}
+
+// endingInstant 是终态落在登记册上的时刻。凭证的适用区间不收空的：终点须严格晚于起点。来源那一侧却放行「号在签发的
+// 同一刻被作废」（两格时刻都是人填的），人先登的凭证起点也可能晚于来源的落定时刻。这时终点取起点之后登记册分得清的
+// 最近一刻——不这样，终态落不下去，一个已经作废的号在登记册上一直是适用的，轨迹照样认到那件包裹上。同样的输入算出
+// 同一个时刻，重放仍落在`已有版本`上。
+func endingInstant(changedAt, from time.Time) time.Time {
+	if domain.AtRegistryPrecision(changedAt).After(domain.AtRegistryPrecision(from)) {
+		return changedAt
+	}
+	return domain.AtRegistryPrecision(from).Add(time.Microsecond)
 }
 
 func replacementOf(ending ports.IssuedCarrierCredential) string {

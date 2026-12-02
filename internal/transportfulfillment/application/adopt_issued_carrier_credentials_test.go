@@ -152,6 +152,49 @@ func TestACredentialFollowsItsNumberIntoRevocationOrSupersession(t *testing.T) {
 	}
 }
 
+// Covers: 号在签发的同一刻被作废（来源放行这种时刻），或人先登的凭证起点晚于来源的作废时刻——终态照样落下去，终点取
+// 起点之后登记册分得清的最近一刻；凭证不会因为区间收不成而一直停在适用。再来一遍落在已有版本上。
+func TestARevocationAtOrBeforeTheCredentialStartStillEndsTheCredential(t *testing.T) {
+	fixture := newIssuedFixture(t)
+	fixture.source.issued = []ports.IssuedCarrierCredential{{
+		Credential: "9400-1", Assigner: "SYN-PARTY-CHANNEL", IssuedBy: "LBL-1", IssuedAt: issuedAt,
+		Standing: domain.CredentialRevoked, ChangedAt: issuedAt,
+	}}
+	result, err := fixture.adopt(t, "PCL-1")
+	if err != nil || result.Registered != 1 || result.Ended != 1 || result.Skipped != 0 {
+		t.Fatalf("同一刻签发又作废：%+v %v", result, err)
+	}
+	revoked, _ := fixture.current(t, "9400-1")
+	until, closed := revoked.Applicability().Until()
+	if revoked.Standing() != domain.CredentialRevoked || !closed || !until.Equal(issuedAt.Add(time.Microsecond)) {
+		t.Fatalf("当前版 = %s，终点 %s（closed = %v）", revoked.Standing(), until, closed)
+	}
+	if again, err := fixture.adopt(t, "PCL-1"); err != nil || again.Unchanged != 1 || len(fixture.registry.records) != 2 {
+		t.Fatalf("再来一遍：%+v %v，登记册 %d 版", again, err, len(fixture.registry.records))
+	}
+
+	manual := application.NewRegisterExternalCarrierCredentialHandler(application.RegisterExternalCarrierCredentialDeps{
+		Credentials: fixture.registry, Clock: credentialClock{at: issuedAt},
+	})
+	lateStart := issuedAt.Add(6 * time.Hour)
+	if registered, err := manual.Register(context.Background(), application.RegisterExternalCarrierCredentialCommand{
+		TenantID: mustRefValue(t, domain.NewTenantID, "tenant-1"), Credential: "9400-2", Version: "SYN-ECV-1",
+		Assigner: "SYN-PARTY-OTHER", IdentifiedKind: "CARRIED_OBJECT", IdentifiedRef: "PCL-2", EffectiveFrom: lateStart,
+	}); err != nil || registered.Outcome() != application.CredentialRegistered {
+		t.Fatalf("人工登记：%s %v", registered.Outcome(), err)
+	}
+	fixture.source.issued = []ports.IssuedCarrierCredential{{
+		Credential: "9400-2", Assigner: "SYN-PARTY-CHANNEL", IssuedBy: "LBL-2", IssuedAt: issuedAt,
+		Standing: domain.CredentialRevoked, ChangedAt: issuedAt.Add(time.Hour),
+	}}
+	if result, err = fixture.adopt(t, "PCL-2"); err != nil || result.Ended != 1 {
+		t.Fatalf("人登的起点晚于作废时刻：%+v %v", result, err)
+	}
+	if credential, _ := fixture.current(t, "9400-2"); credential.Standing() != domain.CredentialRevoked {
+		t.Fatalf("人登的那一份 = %s，want 已作废", credential.Standing())
+	}
+}
+
 // Covers: 沿用原号重签——来源那一侧同一个号有两条，头一条被同字面的号接替、后一条适用：凭证没有换，仍是适用的那一份，
 // 不落已替代；后一条随后被作废，凭证才落已作废。
 func TestAReissuedNumberKeepsOneCredentialUntilItsLastIssueEnds(t *testing.T) {

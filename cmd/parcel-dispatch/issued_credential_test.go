@@ -53,7 +53,8 @@ func (rig issuedCredentialRig) reload(t *testing.T, transactionID string) psdoma
 	return found
 }
 
-// saveAndRing 保存交易并照写侧的做法，在同一笔事务里按覆盖包裹逐件交出判断意图。
+// saveAndRing 保存交易并照写侧（psapplication 面单交易编排的 judgmentBeat）的做法，在同一笔事务里按覆盖包裹逐件交出
+// 判断意图。
 func (rig issuedCredentialRig) saveAndRing(t *testing.T, transaction psdomain.LabelTransaction, beat psports.LabelTransactionBeat, occurredAt time.Time) {
 	t.Helper()
 	mustWithinTX(t, rig.db.Transactor(), t.Context(), func(txCtx context.Context) error {
@@ -157,7 +158,7 @@ func credentialStanding(t *testing.T, db *bentopg.DB, credential string) (object
 //
 // 作废那一格用另一笔交易上的另两件来证，并且只交出作废那一拍：同一件包裹先后两拍排在一条分区上，本用例的包裹没有委托，
 // parcel-shipment 自己的面单服务终局判断对头一拍停在未决，后一拍要等它重投耗尽才轮得到。凭证先适用、后随号作废的那条
-// 先后在 internal/transportfulfillment/application 的用例里证。
+// 先后由 TestACredentialFollowsItsNumberIntoRevocationOrSupersession 证。
 func TestAnAcceptedLabelResultRegistersTheChannelNumberAsACarrierCredential(t *testing.T) {
 	if string(tfinbox.LabelTransactionBeatEventType) != string(psinbox.LabelTransactionJudgmentDueEventType) {
 		t.Fatalf("TF 消费者认 %q，PS 写出 %q", tfinbox.LabelTransactionBeatEventType, psinbox.LabelTransactionJudgmentDueEventType)
@@ -182,8 +183,11 @@ func TestAnAcceptedLabelResultRegistersTheChannelNumberAsACarrierCredential(t *t
 	}
 	rig.saveAndRing(t, voided, psports.LabelTransactionFollowUpAppended, voidedAt)
 
-	// 这一拍的错不看：包裹没有委托，parcel-shipment 那一路按设计停在未决；本路各记各的 inbox 账，不受它牵连。
-	_, _ = beat.DispatchOnce(t.Context())
+	// 包裹没有委托，parcel-shipment 那一路停在未决、那几封不定稿；各路的失败只记在信封上，不经这一拍的 error 交回，
+	// 本路各记各的 inbox 账，不受它牵连。
+	if _, err := beat.DispatchOnce(t.Context()); err != nil {
+		t.Fatalf("这一拍：%v", err)
+	}
 
 	for number, want := range map[string][2]string{
 		"9400100000000000000011": {"SYN-PARCEL-LBL-1", "APPLICABLE"},

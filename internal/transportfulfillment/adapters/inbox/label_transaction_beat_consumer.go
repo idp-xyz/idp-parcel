@@ -17,7 +17,7 @@ import (
 const AdoptIssuedCredentialsConsumerName = "transport-fulfillment/adopt-issued-carrier-credentials"
 
 // LabelTransactionBeatEventType 与 parcel-shipment 在面单交易定案与后续动作两拍交出的那一串同字面。串在本包写出，不导入
-// 提供方的常量；两串由 cmd/parcel-dispatch 的一条对照用例钉住。
+// 提供方的常量；两串由 cmd/parcel-dispatch 的 TestAnAcceptedLabelResultRegistersTheChannelNumberAsACarrierCredential 钉住。
 const LabelTransactionBeatEventType eventing.EventType = "parcel-shipment.label-transaction.judgment-due"
 
 // LabelTransactionBeat 是译码后的一拍：只取租户与包裹。信封上另带交易、版本与哪一拍，本路不读——凭证按那件包裹此刻

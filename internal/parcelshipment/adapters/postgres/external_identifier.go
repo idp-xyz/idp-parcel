@@ -215,7 +215,7 @@ func insertExternalIdentifierChanges(
 }
 
 // ListChannelParcelNumbers 交回渠道给这件包裹签发过的包裹件号，适用的与已有终态的都在，按形成时刻先后（同一时刻按形成依据，
-// 只为次序稳定）。终态至多一行（终态一次、只插不改），所以左连不会把一条关联摊成两行。按（租户，包裹）走迁移 0045 的索引。
+// 只为次序稳定）。终态至多一行（终态一次、只插不改），所以左连不会把一条关联摊成两行。按（租户，包裹）走索引 external_identifier_relation_by_parcel。
 func (view *ExternalIdentifiers) ListChannelParcelNumbers(
 	ctx context.Context,
 	tenant domain.TenantID,
