@@ -167,7 +167,7 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <ListPageTemplate<DecisionRow>
         title={info.title}
-        description="系统给一票货比渠道时,几家并列、选不出唯一一家的列在这里;点一行看各家的比较结果,在并列的那一家上点「裁给它」。裁决记在重比出的那一条上,先前停下的那条照旧显示未裁。"
+        description="几家并列、选不出唯一一家的择优;点一行看比较结果,在并列的那一家上点「裁给它」。"
         headerActions={
           <div className="flex items-center gap-2">
             <Input
@@ -371,6 +371,11 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
               ))}
             </TableBody>
           </Table>
+          {rulable ? (
+            <p className="type-caption text-idpxyz-textMuted">
+              这条上没有裁决。裁决是重比一遍、记在重比出的那条决定上:这一条之后有没有被另起一次裁掉,这里看不出。技术详情里的评价引用带着包裹号,先到「面单」页按它查有没有已建立的交易。
+            </p>
+          ) : null}
           <p className="type-caption text-idpxyz-textMuted">报价金额不在本页:到「价格评价」页按技术详情里的评价引用查。</p>
           <TechnicalDetails rows={decisionTechnicalRows(decision)} />
         </>

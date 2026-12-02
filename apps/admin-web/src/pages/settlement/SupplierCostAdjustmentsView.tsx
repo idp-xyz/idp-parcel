@@ -24,57 +24,13 @@ function columns(names: PartyNames, onWithdraw: (row: SupplierCostAdjustmentReco
     {
       id: 'adjustment',
       header: '调整标识',
-      className: 'w-[220px]',
+      className: 'w-[250px]',
       render: (row) => (
         <div className="flex flex-col gap-0.5">
           <CodeRef value={adjustmentNameOf(row.version)} title="调整标识" />
-          <span className="font-mono type-caption text-idpxyz-textMuted">账单行点名写 {row.version}</span>
-        </div>
-      ),
-    },
-    {
-      id: 'supplier',
-      header: '供应商',
-      render: (row) => {
-        const ref = namedRef(names.party(row.supplier), row.supplier);
-        return (
-          <div className="flex flex-col gap-0.5">
-            <span className="type-body text-idpxyz-text">{ref.primary}</span>
-            {ref.secondary ? <span className="font-mono type-caption text-idpxyz-textMuted">{ref.secondary}</span> : null}
-          </div>
-        );
-      },
-    },
-    { id: 'parcel', header: '包裹号', render: (row) => <CodeRef value={row.parcel} title="包裹号" /> },
-    {
-      id: 'kind',
-      header: '种类 / 费用项目',
-      render: (row) => (
-        <div className="flex flex-col gap-0.5">
-          <span className="type-body text-idpxyz-text">{adjustmentKindLabels[row.kind] ?? row.kind}</span>
-          <span className="font-mono type-caption text-idpxyz-textMuted">{row.feeItem}</span>
-        </div>
-      ),
-    },
-    { id: 'amount', header: '金额', align: 'right', className: 'w-[120px]', render: (row) => formatMoney(row.amountMinor, row.currency) },
-    {
-      id: 'basis',
-      header: '理由 / 原件',
-      render: (row) => (
-        <div className="flex flex-col gap-0.5 type-caption">
-          <span className="text-idpxyz-text">{row.basis}</span>
-          <span className="text-idpxyz-textMuted">原件 {row.original}</span>
-        </div>
-      ),
-    },
-    {
-      id: 'registered',
-      header: '登记',
-      className: 'w-[180px]',
-      render: (row) => (
-        <div className="flex flex-col gap-0.5 type-caption">
-          <span className="text-idpxyz-text">{operatorWords(row.enteredBy)}</span>
-          <span className="text-idpxyz-textMuted">{formatInstant(row.registeredAt)}</span>
+          <span className="whitespace-nowrap font-mono type-caption text-idpxyz-textMuted" title={`账单行点名它时写 ${row.version}`}>
+            {row.version}
+          </span>
         </div>
       ),
     },
@@ -99,6 +55,61 @@ function columns(names: PartyNames, onWithdraw: (row: SupplierCostAdjustmentReco
             </Button>
           </div>
         ),
+    },
+    {
+      id: 'supplier',
+      header: '供应商',
+      className: 'w-[190px]',
+      render: (row) => {
+        const ref = namedRef(names.party(row.supplier), row.supplier);
+        return (
+          <div className="flex flex-col gap-0.5">
+            <span className="type-body text-idpxyz-text">{ref.primary}</span>
+            {ref.secondary ? <span className="whitespace-nowrap font-mono type-caption text-idpxyz-textMuted">{ref.secondary}</span> : null}
+          </div>
+        );
+      },
+    },
+    { id: 'parcel', header: '包裹号', render: (row) => <CodeRef value={row.parcel} title="包裹号" /> },
+    {
+      id: 'kind',
+      header: '种类 / 费用项目',
+      className: 'w-[200px]',
+      render: (row) => (
+        <div className="flex flex-col gap-0.5">
+          <span className="type-body text-idpxyz-text">{adjustmentKindLabels[row.kind] ?? row.kind}</span>
+          <span className="whitespace-nowrap font-mono type-caption text-idpxyz-textMuted">{row.feeItem}</span>
+        </div>
+      ),
+    },
+    {
+      id: 'amount',
+      header: '金额',
+      align: 'right',
+      className: 'w-[120px]',
+      render: (row) => <span className="whitespace-nowrap">{formatMoney(row.amountMinor, row.currency)}</span>,
+    },
+    {
+      id: 'basis',
+      header: '理由 / 原件',
+      className: 'min-w-[200px]',
+      render: (row) => (
+        <div className="flex flex-col gap-0.5 type-caption">
+          <span className="text-idpxyz-text">{row.basis}</span>
+          <span className="text-idpxyz-textMuted">原件 {row.original}</span>
+        </div>
+      ),
+    },
+    {
+      id: 'registered',
+      header: '登记',
+      className: 'w-[180px]',
+      render: (row) => (
+        <div className="flex flex-col gap-0.5 type-caption">
+          <span className="text-idpxyz-text">{operatorWords(row.enteredBy)}</span>
+          <span className="text-idpxyz-textMuted">{formatInstant(row.registeredAt)}</span>
+        </div>
+      ),
     },
   ];
 }

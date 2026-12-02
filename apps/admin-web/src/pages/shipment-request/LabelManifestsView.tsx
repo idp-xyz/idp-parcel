@@ -56,8 +56,8 @@ const columns: ListColumn<LabelManifestRow>[] = [
     header: '渠道账号',
     render: (row) => (
       <div className="flex flex-col gap-0.5">
-        <span className="font-mono type-caption text-idpxyz-text">{row.channelAccount}</span>
-        <span className="type-caption text-idpxyz-textMuted">{row.serviceProvider}</span>
+        <span className="whitespace-nowrap font-mono type-caption text-idpxyz-text">{row.channelAccount}</span>
+        <span className="whitespace-nowrap type-caption text-idpxyz-textMuted">{row.serviceProvider}</span>
       </div>
     ),
   },
@@ -65,9 +65,10 @@ const columns: ListColumn<LabelManifestRow>[] = [
   {
     id: 'handover',
     header: '交接',
+    className: 'w-[120px]',
     render: (row) => (
       <div className="flex flex-col gap-0.5 type-caption">
-        <span className="text-idpxyz-text">{row.handoverDate}</span>
+        <span className="whitespace-nowrap text-idpxyz-text">{row.handoverDate}</span>
         <span className="text-idpxyz-textMuted">邮编 {row.entryPostalCode}</span>
       </div>
     ),
@@ -89,7 +90,7 @@ const columns: ListColumn<LabelManifestRow>[] = [
     ),
   },
   { id: 'channel-answer', header: '渠道答复', render: (row) => channelAnswerCell(row) },
-  { id: 'result-source', header: '结果来源', render: (row) => resultSourceCell(row) },
+  { id: 'result-source', header: '结果来源', className: 'w-[190px]', render: (row) => resultSourceCell(row) },
   { id: 'established', header: '建立时间', className: 'w-[170px]', render: (row) => <span className="type-body">{formatInstant(row.establishedAt)}</span> },
 ];
 
