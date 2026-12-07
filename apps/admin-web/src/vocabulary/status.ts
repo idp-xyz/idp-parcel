@@ -582,6 +582,12 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     RESIDENTIAL_DELIVERY_SURCHARGE: muted('住宅派送费'),
     MINIMUM_CHARGE: muted('最低收费'),
     MAXIMUM_CHARGE: muted('最高收费'),
+    // 成本卡常见的分段与附加费码：干线、末端、清关各是一段供应商成本，住宅与派送区域附加费是承运商公布费率表里的通用两项。
+    LINEHAUL_FREIGHT: muted('干线运费'),
+    LAST_MILE_FREIGHT: muted('末端派送费'),
+    CUSTOMS_CLEARANCE: muted('清关费'),
+    RESIDENTIAL_SURCHARGE: muted('住宅附加费'),
+    DELIVERY_AREA_SURCHARGE: muted('派送区域附加费'),
   },
   'refdata-unit-category': {
     WEIGHT: muted('重量'),

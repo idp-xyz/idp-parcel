@@ -6,6 +6,8 @@ import { statusToneText } from '../components/status-tone';
 import { listRecentObjects, recentObjectHash, type RecentObject } from './my-work/recent-objects';
 import { listSavedViews, savedViewHash, type SavedView } from './my-work/saved-views';
 import { useOperationsReadGrant } from './use-operator-grants';
+import { standingWithoutRead, type StandingWithoutRead } from './operator-grants';
+import { subjectWord } from './operator-access/operator-names';
 import { InstantCell, moduleTitleOf } from './my-work/shared';
 import { unadmittedObjectsHash } from './customs/cases-address';
 import { disputedStatementsHash } from './settlement/reconciliation-address';
@@ -243,11 +245,33 @@ const myWorkRowClass = 'w-full flex items-center gap-2 rounded px-2 py-1.5 text-
 // 全部功能入口按国际小包导航分区原序排，名字取导航；跳过工作台自己这一组（左栏第一组就是它）。
 const entrySections = parcelNavigationSections.filter((section) => !section.items.some((item) => item.id === 'workbench'));
 
+/**
+ * 没有查阅授予的人是只管人、还是什么都没有：多问一次操作者册的读口，照 standingWithoutRead 分。只在自查口被挡住时才问；
+ * 那一页的 api 动态引入，理由同今日待办各格——静态引会把它钉进入口块。答出之前是不知道，首页那一句先不摆，不先说错再改口。
+ */
+function useStandingWithoutRead(refused: boolean): StandingWithoutRead {
+  const [standing, setStanding] = useState<StandingWithoutRead>('unknown');
+  useEffect(() => {
+    if (!refused) return;
+    let cancelled = false;
+    void import('./operator-access/api')
+      .then(({ listOperators }) => listOperators())
+      .then((answer) => {
+        if (!cancelled) setStanding(standingWithoutRead(answer));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refused]);
+  return standing;
+}
+
 export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void }) {
   // 一次读进 state：工作台每次从别页回来都重挂载，重读即最新；本页只读不写这两份存储，写方是外壳（记）与两页（清 / 删）。
   const [recent] = useState<RecentObject[]>(() => listRecentObjects(window.localStorage));
   const [views] = useState<SavedView[]>(() => listSavedViews(window.localStorage));
   const readGrant = useOperationsReadGrant();
+  const standing = useStandingWithoutRead(readGrant.settled && !readGrant.mayRead);
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -259,7 +283,7 @@ export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void })
           </p>
         </header>
 
-        {readGrant.settled && !readGrant.mayRead && (
+        {standing === 'administratorOnly' && (
           <p className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2 type-body text-idpxyz-text">
             你现在只能管理账号。要查看运单、客户和价格，先到
             <button
@@ -270,6 +294,19 @@ export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void })
               操作者与授予
             </button>
             给自己加上主数据与运营查阅。
+          </p>
+        )}
+        {standing === 'nothing' && (
+          <p className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2 type-body text-idpxyz-text">
+            你的账号还没有登记进本公司，或者还没有拿到任何授予，所以下面各项都看不了。打开
+            <button
+              type="button"
+              className="mx-1 text-idpxyz-accent underline"
+              onClick={() => onNavigate?.('operator-access')}
+            >
+              操作者与授予
+            </button>
+            ，把页面上你的{subjectWord}发给本公司的管理员，请他登记并授予。
           </p>
         )}
 

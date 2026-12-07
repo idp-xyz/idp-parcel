@@ -16,8 +16,9 @@ import { labelFor, toneFor } from './status';
 
 const lettersOutsideTokens = (text: string) => /[A-Za-z]/.test(text.replace(/\{[a-z0-9:N]+\}/g, ''));
 
-// Covers: 十一类单据（ADR-0355 决定二）都有单据名与号名，且是中文。
-test('十一类单据都有中文叫法', () => {
+// Covers: 规则册里声明的每一类单据（ADR-0355 决定二所列，加仓配的入库预报、出库请求、退货预报）都有单据名与号名，且是中文。
+// 漏一类，「设置 → 单据编号」那一行就把类型代码当单据名端上屏。
+test('规则册里的每类单据都有中文叫法', () => {
   deepEqual(Object.keys(documentTypeWords).sort(), [
     'AUDITED_PAYABLE',
     'BOOKING',
@@ -27,6 +28,9 @@ test('十一类单据都有中文叫法', () => {
     'DELIVERY_HANDOVER_NOTE',
     'DELIVERY_PRE_ADVICE',
     'EXCEPTION_CASE',
+    'INBOUND_PRE_ADVICE',
+    'OUTBOUND_REQUEST',
+    'RETURN_PRE_ADVICE',
     'SHIPMENT',
     'STATEMENT_DISPUTE',
     'TRANSPORT_COMMISSION',

@@ -130,6 +130,11 @@ test('费用代码按册译成中文，查不到的码告警一次', () => {
   equal(chargeCodeLabel('OVERWEIGHT_SURCHARGE'), '超重费');
   equal(chargeCodeLabel('RESIDENTIAL_DELIVERY_SURCHARGE'), '住宅派送费');
   equal(chargeCodeLabel('MINIMUM_CHARGE'), '最低收费');
+  equal(chargeCodeLabel('LINEHAUL_FREIGHT'), '干线运费');
+  equal(chargeCodeLabel('LAST_MILE_FREIGHT'), '末端派送费');
+  equal(chargeCodeLabel('CUSTOMS_CLEARANCE'), '清关费');
+  equal(chargeCodeLabel('RESIDENTIAL_SURCHARGE'), '住宅附加费');
+  equal(chargeCodeLabel('DELIVERY_AREA_SURCHARGE'), '派送区域附加费');
   const warnings: string[] = [];
   configureVocabularyWarnings((code) => warnings.push(code));
   equal(chargeCodeLabel('SYN_UNSEEN_CHARGE'), 'SYN_UNSEEN_CHARGE');
