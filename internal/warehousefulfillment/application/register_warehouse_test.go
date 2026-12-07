@@ -789,3 +789,68 @@ func TestRegisterWarehouseResultCarriesDetailOnlyWhereItBelongs(t *testing.T) {
 		t.Errorf("NOT_ACCEPTED 不该带回显的修订")
 	}
 }
+
+// enabledCountriesDouble 是 ports.EnabledCountries 的替身：列在 enabled 里的国家答启用着，其余答一句理由。
+type enabledCountriesDouble struct {
+	enabled map[string]bool
+	err     error
+	asked   []string
+}
+
+func (double *enabledCountriesDouble) CountryRefusal(_ context.Context, tenant domain.TenantID, country domain.CountryCode) (string, error) {
+	double.asked = append(double.asked, tenant.String()+"/"+country.String())
+	if double.err != nil {
+		return "", double.err
+	}
+	if double.enabled[country.String()] {
+		return "", nil
+	}
+	return "国家 / 地区 " + country.String() + " 本公司还没有启用", nil
+}
+
+// Covers: 启用范围管住新登记（用户 2026-12-03 定）——接上门之后，仓的地址国家租户没启用即答 NOT_ACCEPTED/CONTENT_INVALID 并指到
+// 国家那一格，不落册；启用之后登得上。只在头一次登记与换国家时判：国家后来停用了，在册的仓照常改名与停用，换到另一个没启用
+// 的国家才被拒。读册失败是错误，不答成没启用。
+func TestRegisterWarehouseNeedsItsAddressCountryEnabled(t *testing.T) {
+	registry := newFakeWarehouseRegistry()
+	enabled := &enabledCountriesDouble{enabled: map[string]bool{}}
+	handler := newHandler(registry).WithEnabledCountries(enabled)
+
+	refused := mustRegister(t, handler, registerCommand(t, 1, nil))
+	expectRefusal(t, "国家没启用", refused, application.WarehouseRefusalContentInvalid, domain.WarehouseFieldAddressCountry)
+	if registry.saves != 0 {
+		t.Fatalf("被拒之后保存 %d 次，want 不落册", registry.saves)
+	}
+	if len(enabled.asked) != 1 || enabled.asked[0] != "SYN-TENANT-01/CN" {
+		t.Fatalf("问门问的是 %v，want 命令上的租户与地址国家", enabled.asked)
+	}
+
+	enabled.enabled["CN"] = true
+	expectOutcome(t, "启用之后", mustRegister(t, handler, registerCommand(t, 1, nil)), application.WarehouseRegistered)
+
+	enabled.enabled, enabled.asked = map[string]bool{}, nil
+	renamed := mustRegister(t, handler, registerCommand(t, 2, func(spec *domain.WarehouseContentSpec) {
+		spec.Name = valueOf(t, domain.NewWarehouseName, "合成一号仓（改名）")
+	}))
+	expectOutcome(t, "国家停用后改名", renamed, application.WarehouseRegistered)
+	deactivated := mustRegister(t, handler, registerCommand(t, 3, func(spec *domain.WarehouseContentSpec) {
+		spec.Name = valueOf(t, domain.NewWarehouseName, "合成一号仓（改名）")
+		spec.Deactivated = true
+	}))
+	expectOutcome(t, "国家停用后停用这个仓", deactivated, application.WarehouseRegistered)
+	if len(enabled.asked) != 0 {
+		t.Fatalf("没换国家的修订不该问门，实问 %v", enabled.asked)
+	}
+
+	moved := mustRegister(t, handler, registerCommand(t, 4, func(spec *domain.WarehouseContentSpec) {
+		spec.Address = domain.NewWarehouseAddress(valueOf(t, domain.NewCountryCode, "SG"), spec.Address.Text())
+	}))
+	expectRefusal(t, "换到没启用的国家", moved, application.WarehouseRefusalContentInvalid, domain.WarehouseFieldAddressCountry)
+
+	enabled.err = errors.New("registry unavailable")
+	if _, err := handler.Register(t.Context(), registerCommand(t, 4, func(spec *domain.WarehouseContentSpec) {
+		spec.Address = domain.NewWarehouseAddress(valueOf(t, domain.NewCountryCode, "SG"), spec.Address.Text())
+	})); err == nil {
+		t.Fatal("读册失败应走 error，不答成没启用")
+	}
+}
