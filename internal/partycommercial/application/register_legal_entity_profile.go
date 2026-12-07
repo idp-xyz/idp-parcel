@@ -80,6 +80,7 @@ type RegisterLegalEntityProfileHandler struct {
 	profiles    ports.LegalEntityProfileRegistry
 	entities    ports.LegalEntityRegistrationLookup
 	numberTypes ports.RegistrationNumberTypeLookup
+	enabled     EnabledReferences
 }
 
 func NewRegisterLegalEntityProfileHandler(
@@ -88,6 +89,12 @@ func NewRegisterLegalEntityProfileHandler(
 	numberTypes ports.RegistrationNumberTypeLookup,
 ) *RegisterLegalEntityProfileHandler {
 	return &RegisterLegalEntityProfileHandler{profiles: profiles, entities: entities, numberTypes: numberTypes}
+}
+
+// WithEnabledReferences 给这只编排装上启用范围的门（见 EnabledReferences）。生产装配与受控登记口都装；不装就不判。
+func (handler *RegisterLegalEntityProfileHandler) WithEnabledReferences(enabled EnabledReferences) *RegisterLegalEntityProfileHandler {
+	handler.enabled = enabled
+	return handler
 }
 
 // Register 登记一笔资料修订。修订从 1 起连续递增；新修订可以未来生效，也可以追溯生效——哪一笔在某个时点有效
@@ -181,6 +188,9 @@ func (handler *RegisterLegalEntityProfileHandler) checkSuccessor(
 			"注册地址的国家 / 地区 %s 与责任法人身份上的注册国家 / 地区 %s 不一致（ADR-0145 决定三）", addressCountry, country,
 		), nil
 	}
+	if refusal, err := handler.enablementRefusal(ctx, revision.Tenant(), content); err != nil || refusal != "" {
+		return refusal, err
+	}
 
 	numbers := content.TaxNumbers()
 	if len(numbers) == 0 {
@@ -204,6 +214,34 @@ func (handler *RegisterLegalEntityProfileHandler) checkSuccessor(
 			check, country, number.TypeCode(), number.Number(), domain.RegistrationNumberProfileLayer, "资料生效时点", at,
 		)
 		if err != nil || refusal != "" {
+			return refusal, err
+		}
+	}
+	return "", nil
+}
+
+// enablementRefusal 判这笔资料里出现的国家 / 地区与币种此刻启用着没有（见 EnabledReferences）：注册、办公、通信三种地址的
+// 国家，各收款账户的币种。注册地址的国家与法人的注册国家相同，法人登记时判过；这里再判一遍，是因为那之后它可以被停用。
+func (handler *RegisterLegalEntityProfileHandler) enablementRefusal(
+	ctx context.Context,
+	tenant domain.TenantID,
+	content domain.LegalEntityProfileContent,
+) (string, error) {
+	supplement := content.Supplement()
+	registered := content.Address()
+	for _, entry := range []struct {
+		field   string
+		address *domain.RegisteredAddress
+	}{{"注册地址", &registered}, {"办公地址", supplement.OfficeAddress}, {"通信地址", supplement.CorrespondenceAddress}} {
+		if entry.address == nil {
+			continue
+		}
+		if refusal, err := enabledCountryRefusal(ctx, handler.enabled, tenant, entry.field, entry.address.Country().String()); err != nil || refusal != "" {
+			return refusal, err
+		}
+	}
+	for _, account := range supplement.BankAccounts {
+		if refusal, err := enabledCurrencyRefusal(ctx, handler.enabled, tenant, "收款账户 "+account.AccountNumber, account.Currency); err != nil || refusal != "" {
 			return refusal, err
 		}
 	}

@@ -35,7 +35,15 @@ type ProductChannelMappingRegistrationIntake interface {
 	) (application.RegisterProductChannelMappingCommand, error)
 }
 
-// ProductChannelRegistrar 是两个端点转交的登记编排。两类共一个接口而 Intake 分两个，
+// ChannelProductRegistrationIntake 同上，翻译渠道产品修订登记。
+type ChannelProductRegistrationIntake interface {
+	IntakeChannelProductRegistration(
+		ctx context.Context,
+		request *http.Request,
+	) (application.RegisterChannelProductCommand, error)
+}
+
+// ProductChannelRegistrar 是这几个端点转交的登记编排。两类共一个接口而 Intake 分两个，
 // 判据同参与方身份族：Intake 的实现方是渠道契约、逐类到位，编排的实现方是登记用例
 // 本身、对两类是同一个对象与同一套答案代数（`ProductChannelResult`）。
 //
@@ -49,6 +57,10 @@ type ProductChannelRegistrar interface {
 	RegisterMapping(
 		ctx context.Context,
 		command application.RegisterProductChannelMappingCommand,
+	) (application.ProductChannelResult, error)
+	RegisterChannelProduct(
+		ctx context.Context,
+		command application.RegisterChannelProductCommand,
 	) (application.ProductChannelResult, error)
 }
 
@@ -80,6 +92,19 @@ func NewRegisterProductChannelMappingEndpoint(
 	return newRegistrationEndpoint(
 		intake.IntakeProductChannelMappingRegistration,
 		registrar.RegisterMapping,
+		writeProductChannelAnswer,
+	)
+}
+
+// NewRegisterChannelProductEndpoint 交回渠道产品修订登记的 HTTP 入口。映射与账号使用授权的新登记要求所指渠道产品在册，
+// 先在这里登。
+func NewRegisterChannelProductEndpoint(
+	intake ChannelProductRegistrationIntake,
+	registrar ProductChannelRegistrar,
+) http.Handler {
+	return newRegistrationEndpoint(
+		intake.IntakeChannelProductRegistration,
+		registrar.RegisterChannelProduct,
 		writeProductChannelAnswer,
 	)
 }

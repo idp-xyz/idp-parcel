@@ -94,16 +94,18 @@ type RevokeChannelAccountUseCommand struct {
 	RevokedAt time.Time
 }
 
-// RegisterChannelAccountUseHandler 是渠道账号使用授权登记册的写侧编排：发布门 → 修订连续性
-// 与承继检查 → 登记册落库（0018、ADR-0093）。调用方逐命令各起事务。
+// RegisterChannelAccountUseHandler 是渠道账号使用授权登记册的写侧编排：发布门 → 渠道产品在册
+// → 修订连续性与承继检查 → 登记册落库（0018、ADR-0093）。调用方逐命令各起事务。
 type RegisterChannelAccountUseHandler struct {
 	registry ports.ChannelAccountUseAuthorizationRegistry
+	channels ports.ChannelProductLookup
 }
 
 func NewRegisterChannelAccountUseHandler(
 	registry ports.ChannelAccountUseAuthorizationRegistry,
+	channels ports.ChannelProductLookup,
 ) *RegisterChannelAccountUseHandler {
-	return &RegisterChannelAccountUseHandler{registry: registry}
+	return &RegisterChannelAccountUseHandler{registry: registry, channels: channels}
 }
 
 // Register 登记一笔使用授权修订。
@@ -129,6 +131,13 @@ func (handler *RegisterChannelAccountUseHandler) Register(
 	}
 	if err != nil {
 		return channelAccountUseNotAccepted(err), nil
+	}
+	refusal, err := channelProductRefusal(ctx, handler.channels, command.Tenant, command.Channel, command.Effective)
+	if err != nil {
+		return ChannelAccountUseResult{}, fmt.Errorf("%s: %w", operation, err)
+	}
+	if refusal != "" {
+		return channelAccountUseNotAccepted(errors.New(refusal)), nil
 	}
 
 	latest, found, err := handler.registry.LoadLatest(ctx, command.Tenant, command.ID)

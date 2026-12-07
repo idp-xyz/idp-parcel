@@ -61,6 +61,7 @@ var (
 	_ CommercialPublicationIntake              = (*OperatorRegistryIntake)(nil)
 	_ ServiceProductFormRegistrationIntake     = (*OperatorRegistryIntake)(nil)
 	_ ProductChannelMappingRegistrationIntake  = (*OperatorRegistryIntake)(nil)
+	_ ChannelProductRegistrationIntake         = (*OperatorRegistryIntake)(nil)
 	_ RegistrationNumberTypeRegistrationIntake = (*OperatorRegistryIntake)(nil)
 	_ RegistrationNumberTypeDeactivationIntake = (*OperatorRegistryIntake)(nil)
 	_ ChannelAccountUseRegistrationIntake      = (*OperatorRegistryIntake)(nil)
@@ -88,7 +89,7 @@ func (intake *OperatorRegistryIntake) IntakeServiceProductFormRegistration(ctx c
 	if err != nil {
 		return none, err
 	}
-	if err := exactlyOneItem("forms", len(document.Forms), len(document.Forms)+len(document.Mappings)); err != nil {
+	if err := exactlyOneItem("forms", len(document.Forms), document.ItemCount()); err != nil {
 		return none, err
 	}
 	scope, err := domain.NewCommercialScopeReference(document.Scope)
@@ -104,7 +105,7 @@ func (intake *OperatorRegistryIntake) IntakeProductChannelMappingRegistration(ct
 	if err != nil {
 		return none, err
 	}
-	if err := exactlyOneItem("mappings", len(document.Mappings), len(document.Forms)+len(document.Mappings)); err != nil {
+	if err := exactlyOneItem("mappings", len(document.Mappings), document.ItemCount()); err != nil {
 		return none, err
 	}
 	scope, err := domain.NewCommercialScopeReference(document.Scope)
@@ -112,6 +113,18 @@ func (intake *OperatorRegistryIntake) IntakeProductChannelMappingRegistration(ct
 		return none, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
 	}
 	return malformedUnless(registrationjson.ProductChannelMappingCommand(tenant, scope, document.Mappings[0]))
+}
+
+func (intake *OperatorRegistryIntake) IntakeChannelProductRegistration(ctx context.Context, request *http.Request) (application.RegisterChannelProductCommand, error) {
+	var none application.RegisterChannelProductCommand
+	tenant, document, err := authenticateAndDecode[registrationjson.ProductBatchDocument](ctx, intake, request, productBatchTenant)
+	if err != nil {
+		return none, err
+	}
+	if err := exactlyOneItem("channelProducts", len(document.ChannelProducts), document.ItemCount()); err != nil {
+		return none, err
+	}
+	return malformedUnless(registrationjson.ChannelProductCommand(tenant, document.ChannelProducts[0]))
 }
 
 func (intake *OperatorRegistryIntake) IntakeRegistrationNumberTypeRegistration(ctx context.Context, request *http.Request) (application.RegisterRegistrationNumberTypeCommand, error) {

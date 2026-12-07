@@ -4,9 +4,10 @@ package main
 // batch/02）：register-products 子命令。登记是操作者动作，走本 CLI 不占 parcel-api
 // 端点面（判据同 publish 的文件注释）。
 //
-// 批内各项独立成败、逐项各起事务（AT-PC-011 同款纪律）：文件内 forms → mappings 的
-// 次序只是回显习惯——形态不是映射的门（ADR-0050：形态缺席不使解析退化），两组各自
-// 对着版本册做引用检查。某项被拒不撤已落的前项，重跑同一批已落项以重放回答。
+// 批内各项独立成败、逐项各起事务（AT-PC-011 同款纪律）：渠道产品排在最前，因为映射的
+// 新修订要求所指渠道产品在册；forms → mappings 的次序只是回显习惯——形态不是映射的门
+// （ADR-0050：形态缺席不使解析退化），两组各自对着版本册做引用检查。某项被拒不撤已落
+// 的前项，重跑同一批已落项以重放回答。
 
 import (
 	"bytes"
@@ -40,15 +41,29 @@ func productBatchFromJSON(raw []byte) ([]productBatchCommand, error) {
 	if err != nil {
 		return nil, err
 	}
-	scope, err := pcdomain.NewCommercialScopeReference(document.Scope)
-	if err != nil {
-		return nil, err
-	}
-	if len(document.Forms)+len(document.Mappings) == 0 {
+	if document.ItemCount() == 0 {
 		return nil, fmt.Errorf("产品登记批没有任何项")
 	}
+	var scope pcdomain.CommercialScopeReference
+	if len(document.Forms)+len(document.Mappings) > 0 {
+		if scope, err = pcdomain.NewCommercialScopeReference(document.Scope); err != nil {
+			return nil, err
+		}
+	}
 
-	commands := make([]productBatchCommand, 0, len(document.Forms)+len(document.Mappings))
+	commands := make([]productBatchCommand, 0, document.ItemCount())
+	for _, item := range document.ChannelProducts {
+		command, err := registrationjson.ChannelProductCommand(tenant, item)
+		if err != nil {
+			return nil, fmt.Errorf("channelProducts/%s：%w", item.ChannelProductID, err)
+		}
+		commands = append(commands, productBatchCommand{
+			label: fmt.Sprintf("渠道产品 %s r%d", item.ChannelProductID, item.Revision),
+			execute: func(ctx context.Context, handler *pcapplication.RegisterProductChannelHandler) (pcapplication.ProductChannelResult, error) {
+				return handler.RegisterChannelProduct(ctx, command)
+			},
+		})
+	}
 	for _, item := range document.Forms {
 		command, err := serviceProductFormCommandFrom(tenant, scope, item)
 		if err != nil {
@@ -139,7 +154,17 @@ func runRegisterProducts(ctx context.Context, args []string, getenv func(string)
 		fmt.Fprintf(errOut, "构造映射登记册：%v\n", err)
 		return exitTechnical
 	}
-	handler := pcapplication.NewRegisterProductChannelHandler(publications, mappings)
+	channelProducts, err := pcpostgres.NewChannelProducts(db)
+	if err != nil {
+		fmt.Fprintf(errOut, "构造渠道产品登记册：%v\n", err)
+		return exitTechnical
+	}
+	identities, err := pcpostgres.NewPartyIdentityRegistrations(db)
+	if err != nil {
+		fmt.Fprintf(errOut, "构造身份登记册：%v\n", err)
+		return exitTechnical
+	}
+	handler := pcapplication.NewRegisterProductChannelHandler(publications, mappings, channelProducts, identities)
 
 	attention := false
 	for index, command := range commands {

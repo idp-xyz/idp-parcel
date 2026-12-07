@@ -55,7 +55,8 @@ const supplierChargeConditionCanonicalizationVersion = "PCC-2"
 func supportedPublicationCanonicalization(version string) bool {
 	return version == publicationCanonicalizationVersion ||
 		version == supplierChargeConditionCanonicalizationVersion ||
-		version == contractSellPriceArrangementCanonicalizationVersion
+		version == contractSellPriceArrangementCanonicalizationVersion ||
+		version == supplierAdditionalPurchasePlanCanonicalizationVersion
 }
 
 // canonicalizationOfContent 答一份正文面按哪一版形状写。一份正文只有一种字节：折回的文档若声称的版本不是它的
@@ -176,9 +177,10 @@ func (canonical CanonicalPublicationContent) Document() []byte {
 func RehydratePublicationContent(canonicalization string, document []byte) (PublicationContent, error) {
 	none := PublicationContent{}
 	if !supportedPublicationCanonicalization(canonicalization) {
-		return none, fmt.Errorf("%w: document canonicalized as %q, this build canonicalizes %s, %s and %s",
+		return none, fmt.Errorf("%w: document canonicalized as %q, this build canonicalizes %s, %s, %s and %s",
 			ErrCanonicalizationUnsupported, canonicalization, publicationCanonicalizationVersion,
-			supplierChargeConditionCanonicalizationVersion, contractSellPriceArrangementCanonicalizationVersion)
+			supplierChargeConditionCanonicalizationVersion, contractSellPriceArrangementCanonicalizationVersion,
+			supplierAdditionalPurchasePlanCanonicalizationVersion)
 	}
 	var decoded canonicalPublicationDocument
 	if err := json.Unmarshal(document, &decoded); err != nil {
@@ -223,7 +225,7 @@ func RehydratePublicationContent(canonicalization string, document []byte) (Publ
 		return content, nil
 	}
 	if canonicalization != publicationCanonicalizationVersion {
-		// PCC-2 只多供应商协议那一节，PCC-3 只多客户合同那一节；别的册标着它们，就不是本构建写下的文档。
+		// PCC-2、PCC-4 只多供应商协议那一节，PCC-3 只多客户合同那一节；别的册标着它们，就不是本构建写下的文档。
 		return none, fmt.Errorf("rehydrate publication content: %w: no register other than the supplier agreement and the customer contract is written as %s",
 			ErrCanonicalizationUnsupported, canonicalization)
 	}

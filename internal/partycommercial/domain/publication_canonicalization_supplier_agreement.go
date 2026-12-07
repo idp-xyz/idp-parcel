@@ -11,7 +11,12 @@ import (
 //
 // 收费发生条件一节（ADR-0209）改的是本册既有的文档形状，照 ADR-0014 换号：带这一节的文档写成 PCC-2，不带的仍是
 // PCC-1、逐字节不变。不换号会让只认 PCC-1 的构建把带条件的文档静默读成不带条件的正文——json 读不认识的键是
-// 丢掉，不是报错——再算一遍摘要对不上，却报不出是形状变了。
+// 丢掉，不是报错——再算一遍摘要对不上，却报不出是形状变了。另约定的采购价卡同理：带它的文档写成 PCC-4（收费发生
+// 条件在这一版里照旧可缺），不带的仍按上面两版写。
+
+// supplierAdditionalPurchasePlanCanonicalizationVersion 是供应商协议一节里多出的另约定采购价卡。只有带这一键的协议文档
+// 写成这一版。
+const supplierAdditionalPurchasePlanCanonicalizationVersion = "PCC-4"
 
 // SupplierAgreementBody 是供应商商业协议版本的正文，以领域值对象给出：就是 NewSupplierAgreement 收的那几项，
 // 只是不带拥有它的（已生效）版本——预览与录入发生在发布之前，那时没有已生效版本可挂。
@@ -26,12 +31,15 @@ type SupplierAgreementBody struct {
 	Effective    EffectiveInterval
 	// ChargeConditions 是可缺的收费发生条件一节（ADR-0209）；nil 即这一版没声明。
 	ChargeConditions *ChargeOccurrenceConditions
+	// AdditionalPurchasePlans 是 PurchasePlan 之外另约定的采购价卡，按声明顺序；空即只约定一张。
+	AdditionalPurchasePlans []PricingPlanReference
 }
 
 func (body SupplierAgreementBody) valid() bool {
 	return body.Supplier.valid() && body.LegalEntity.valid() && body.Scope.valid() &&
 		body.PurchasePlan.valid() && body.Effective.valid() &&
-		(body.ChargeConditions == nil || body.ChargeConditions.valid())
+		(body.ChargeConditions == nil || body.ChargeConditions.valid()) &&
+		distinctPurchasePlans(body.PurchasePlan, body.AdditionalPurchasePlans)
 }
 
 // canonicalizeSupplierAgreement 是 CanonicalizePublicationContent 里供应商协议那一支：正文缺席与零值正文各答
@@ -50,9 +58,13 @@ func canonicalizeSupplierAgreement(content PublicationContent) (CanonicalPublica
 	})
 }
 
-// canonicalizationOfSupplierAgreement 答这份正文按哪一版形状写：带收费发生条件写 PCC-2，否则 PCC-1。按内容取最低
-// 能表达它的那一版，不按构建取最新的一版——后者会让 v1 那类不带条件的正文换一个摘要，册上已存的串就再也对不上。
+// canonicalizationOfSupplierAgreement 答这份正文按哪一版形状写：另约定了采购价卡写 PCC-4，否则带收费发生条件写
+// PCC-2，再否则 PCC-1。按内容取最低能表达它的那一版，不按构建取最新的一版——后者会让 v1 那类不带条件的正文换一个
+// 摘要，册上已存的串就再也对不上。
 func canonicalizationOfSupplierAgreement(body SupplierAgreementBody) string {
+	if len(body.AdditionalPurchasePlans) > 0 {
+		return supplierAdditionalPurchasePlanCanonicalizationVersion
+	}
 	if body.ChargeConditions != nil {
 		return supplierChargeConditionCanonicalizationVersion
 	}
@@ -70,6 +82,8 @@ type canonicalSupplierAgreementBody struct {
 	EffectiveEndsAt   string `json:"effectiveEndsAt,omitempty"`
 	// ChargeConditions 是 PCC-2 多出的一节，按原因的声明顺序排；PCC-1 文档里没有这一键。
 	ChargeConditions []canonicalChargeCondition `json:"chargeConditions,omitempty"`
+	// AdditionalPurchasePlans 是 PCC-4 多出的一键，按声明顺序；更早的两版文档里没有它。
+	AdditionalPurchasePlans []string `json:"additionalPurchasePlans,omitempty"`
 }
 
 // canonicalChargeCondition 镜像批文 chargeConditions 下的一条：charged 两值都写出——false 是一句声明（不计费），
@@ -99,6 +113,9 @@ func canonicalSupplierAgreementBodyOf(body SupplierAgreementBody) *canonicalSupp
 			}
 			document.ChargeConditions = append(document.ChargeConditions, entry)
 		}
+	}
+	for _, plan := range body.AdditionalPurchasePlans {
+		document.AdditionalPurchasePlans = append(document.AdditionalPurchasePlans, plan.String())
 	}
 	return document
 }
@@ -148,6 +165,16 @@ func (document canonicalSupplierAgreementBody) body() (SupplierAgreementBody, er
 			return SupplierAgreementBody{}, err
 		}
 		body.ChargeConditions = &conditions
+	}
+	for index, raw := range document.AdditionalPurchasePlans {
+		plan, err := NewPricingPlanReference(raw)
+		if err != nil {
+			return SupplierAgreementBody{}, fmt.Errorf("additionalPurchasePlans[%d]: %w", index, err)
+		}
+		body.AdditionalPurchasePlans = append(body.AdditionalPurchasePlans, plan)
+	}
+	if !distinctPurchasePlans(body.PurchasePlan, body.AdditionalPurchasePlans) {
+		return SupplierAgreementBody{}, fmt.Errorf("%w: additionalPurchasePlans repeats a plan", ErrInvalidSupplierAgreement)
 	}
 	return body, nil
 }

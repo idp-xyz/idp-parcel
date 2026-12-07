@@ -240,6 +240,8 @@ type SupplierAgreementBodyDeclaration struct {
 	// ChargeConditions 是可缺的收费发生条件一节（ADR-0209）；嵌在正文里而不另开通道，理由同价格政策的口径：条件只能
 	// 随正文同一次发布固定，嵌套让「先发正文、回头补条件」在结构上写不出来。
 	ChargeConditions *domain.ChargeOccurrenceConditions
+	// AdditionalPurchasePlans 是 PurchasePlan 之外另约定的采购价卡，可缺；理由同 ChargeConditions，随正文一次固定。
+	AdditionalPurchasePlans []domain.PricingPlanReference
 }
 
 // PricePolicyBodyDeclaration 是价格规则版本的正文输入（票 party-commercial-context-gaps/06）：
@@ -413,7 +415,7 @@ func (result PublishCommercialAuthorityResult) Declarations() []DeclarationRepor
 }
 
 // RefusalCause 只在`未受理`时非空：声明的摘要与算出的不等、声明的串带本构建不认识的规范化版本、
-// 或正文折不成规范化文档，三种成因恢复动作不同，随结果交回。
+// 正文折不成规范化文档，或结算政策的币种本租户没启用（*ReferenceNotEnabledError），成因的恢复动作各不相同，随结果交回。
 func (result PublishCommercialAuthorityResult) RefusalCause() error {
 	return result.refusalCause
 }
@@ -431,6 +433,8 @@ type PublishCommercialAuthorityHandler struct {
 	// evidence 接上之后，客户合同与供应商协议才过签署证据这道门。没接时无从知道租户登过没有，
 	// 表现与「要求没登记」相同；生产装配必须接上，登记了要求才拦得住。
 	evidence ports.SigningEvidenceView
+	// enabled 接上之后，新发布的结算政策的币种才过启用范围这道门（见 EnabledReferences）。
+	enabled EnabledReferences
 }
 
 // NewPublishCommercialAuthorityHandler 收交接口为必需依赖而不是可选项：ADR-0094 决定四要求
@@ -447,6 +451,12 @@ func NewPublishCommercialAuthorityHandler(
 // WithSigningEvidence 把签署证据读口接到发布编排上。要求没登记时这道门不存在。
 func (handler *PublishCommercialAuthorityHandler) WithSigningEvidence(view ports.SigningEvidenceView) *PublishCommercialAuthorityHandler {
 	handler.evidence = view
+	return handler
+}
+
+// WithEnabledReferences 把启用范围的门接到发布编排上：新发布的结算政策，币种得是本租户此刻启用着的。
+func (handler *PublishCommercialAuthorityHandler) WithEnabledReferences(enabled EnabledReferences) *PublishCommercialAuthorityHandler {
+	handler.enabled = enabled
 	return handler
 }
 
@@ -536,6 +546,18 @@ func (handler *PublishCommercialAuthorityHandler) Handle(
 			outcome:      CommercialPublicationNotAccepted,
 			refusalCause: fmt.Errorf("%w: a customer contract version must carry its body, where its customer account is named", domain.ErrInvalidCustomerContract),
 		}, nil
+	}
+
+	// 启用范围管住新登记：结算政策的币种得是本租户此刻启用着的。只拦折叠答`新登记`的那一版——册上已有的同一版是重放，
+	// 照常答重复，币种后来停用了也读得回、补得齐。答`未受理`而不是 error：恢复动作是去启用币种或改批文，重试没有用。
+	if body := command.Declarations.SettlementPolicyBody; body != nil && item.Registration() == domain.RegistrationCreated {
+		refusal, gateErr := settlementPolicyCurrencyRefusal(ctx, handler.enabled, version.Tenant(), body.Applicability)
+		if gateErr != nil {
+			return PublishCommercialAuthorityResult{}, fmt.Errorf("publish commercial authority: %w", gateErr)
+		}
+		if refusal != nil {
+			return PublishCommercialAuthorityResult{outcome: CommercialPublicationNotAccepted, refusalCause: refusal}, nil
+		}
 	}
 
 	// 签署证据门在任何写入之前：缺证据时版本不入册，声明通道也不写。没登记要求则这道门不存在。
@@ -733,12 +755,13 @@ func publicationContentOf(
 		}
 		body := declarations.SupplierAgreementBody
 		content.SupplierAgreement = &domain.SupplierAgreementBody{
-			Supplier:         body.Supplier,
-			LegalEntity:      body.LegalEntity,
-			Scope:            body.Scope,
-			PurchasePlan:     body.PurchasePlan,
-			Effective:        body.Effective,
-			ChargeConditions: body.ChargeConditions,
+			Supplier:                body.Supplier,
+			LegalEntity:             body.LegalEntity,
+			Scope:                   body.Scope,
+			PurchasePlan:            body.PurchasePlan,
+			Effective:               body.Effective,
+			ChargeConditions:        body.ChargeConditions,
+			AdditionalPurchasePlans: body.AdditionalPurchasePlans,
 		}
 		return content, true
 	case domain.ServiceProductObject:
@@ -1087,6 +1110,11 @@ func declarationWrites(
 		if body.ChargeConditions != nil {
 			if agreement, err = agreement.WithChargeConditions(*body.ChargeConditions); err != nil {
 				return nil, fmt.Errorf("supplier agreement charge conditions: %w", err)
+			}
+		}
+		if len(body.AdditionalPurchasePlans) > 0 {
+			if agreement, err = agreement.WithAdditionalPurchasePlans(body.AdditionalPurchasePlans); err != nil {
+				return nil, fmt.Errorf("supplier agreement additional purchase plans: %w", err)
 			}
 		}
 		writes = append(writes, declarationWrite{

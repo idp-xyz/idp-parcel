@@ -23,6 +23,8 @@ type SupplierAgreementBodyPayload struct {
 	EffectiveEndsAt   string `json:"effectiveEndsAt,omitempty"`
 	// ChargeConditions 镜像批文 chargeConditions（ADR-0209）：缺键即这一版没声明；空数组由领域拒。
 	ChargeConditions []ChargeConditionPayload `json:"chargeConditions,omitempty"`
+	// AdditionalPurchasePlans 镜像批文 additionalPurchasePlans：purchasePlan 之外另约定的采购价卡，缺键或空即只约定一张。
+	AdditionalPurchasePlans []string `json:"additionalPurchasePlans,omitempty"`
 }
 
 // ChargeConditionPayload 是协议对一个发生原因的声明，键名与批文同。charged 是指针，理由同批文：「不计费」要登记方
@@ -45,6 +47,17 @@ func (payload SupplierAgreementBodyPayload) body(problems *PublicationPayloadPro
 	}
 	if payload.ChargeConditions != nil {
 		body.ChargeConditions = chargeConditionsField(problems, payload.ChargeConditions)
+	}
+	seen := map[string]bool{payload.PurchasePlan: true}
+	for index, raw := range payload.AdditionalPurchasePlans {
+		field := fmt.Sprintf("supplierAgreement.additionalPurchasePlans[%d]", index)
+		if seen[raw] {
+			problems.add(field, coded(ProblemCodeListEmptyOrDuplicate, nil, fmt.Errorf("采购价卡 %s 已约定过", raw)))
+			continue
+		}
+		seen[raw] = true
+		body.AdditionalPurchasePlans = append(body.AdditionalPurchasePlans,
+			requireField(problems, field, domain.NewPricingPlanReference, raw))
 	}
 	return body
 }

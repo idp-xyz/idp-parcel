@@ -116,6 +116,7 @@ func TestRegistrationNumberTypeBatchTranslationRefusesBeforeTouchingTheDatabase(
 // 改层被拒；停用从未登记的类型报请人看。
 func TestRegisterRegistrationNumberTypesBatchLandsRepliesAndRefuses(t *testing.T) {
 	dsn := freshMigratedDSN(t)
+	enableReferencesForTest(t, dsn, "tenant-1", []string{"CN"}, nil)
 
 	batch := batchFile(t, registrationNumberTypeBatchJSON)
 	if code := runCLI(t, dsn, "register-registration-number-types", "-input", batch); code != exitLanded {
@@ -249,6 +250,7 @@ func TestAnAdoptItemRefusesContentOfItsOwnAndReferencesThatDoNotResolve(t *testi
 // 同一国家 / 地区照旧答`未登记`。
 func TestAdoptingAReferenceLandsItInTheAdoptersCatalogueOnly(t *testing.T) {
 	dsn := freshMigratedDSN(t)
+	enableReferencesForTest(t, dsn, "tenant-1", []string{"CN"}, nil)
 
 	batch := batchFile(t, adoptedRegistrationNumberTypeBatchJSON)
 	for _, round := range []string{"首次采用", "重放"} {

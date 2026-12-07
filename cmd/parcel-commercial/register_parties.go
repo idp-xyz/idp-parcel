@@ -479,7 +479,12 @@ func runRegisterParties(ctx context.Context, args []string, getenv func(string) 
 		fmt.Fprintf(errOut, "构造注册号类型目录：%v\n", err)
 		return exitTechnical
 	}
-	handler := pcapplication.NewRegisterPartyIdentityHandler(registry, numberTypes)
+	enabled, err := enabledReferencesOn(db)
+	if err != nil {
+		fmt.Fprintf(errOut, "%v\n", err)
+		return exitTechnical
+	}
+	handler := pcapplication.NewRegisterPartyIdentityHandler(registry, numberTypes).WithEnabledReferences(enabled)
 
 	attention := false
 	for index, command := range commands {

@@ -209,22 +209,36 @@ func TestSettlementPolicyVocabularyMatchesItsConstructorGate(t *testing.T) {
 }
 
 // Covers: 票 17「请求方下拉由服务端词表读口供（封闭二值）」——键名 `party`，与 NewCancellationAuthorityContent 同词；
-// 授权授予册的 AuthorizedAction 不在其中（票 17：那是授予册的事，与请求方无关）。
+// 授予一节的 `action` 与 NewAuthorityGrant 同词，六个动作按声明顺序。授予的等级是租户登记的串，不成集合。
 func TestAuthorizationRuleVocabularyMatchesItsConstructorGate(t *testing.T) {
 	owner := effectiveVersionOfKind(t, domain.AuthorizationRuleObject, "authorization-vocab")
 	rule := commercialValue(t, domain.NewRuleReference, "cancel-rule-1")
+	legalEntity := commercialValue(t, domain.NewLegalEntityReference, "legal-1")
+	level := commercialValue(t, domain.NewAuthorityLevel, "level-1")
+	scope := commercialValue(t, domain.NewCommercialScopeReference, "scope-1")
+	effective, err := domain.NewEffectiveInterval(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Time{})
+	if err != nil {
+		t.Fatalf("区间：%v", err)
+	}
 
 	sets := vocabularyOf(t, domain.AuthorizationRuleObject)
 	assertSetsMatchGates(t, sets,
-		[]string{"party"},
+		[]string{"party", "action"},
 		map[string][]string{
 			"party": codesAccepted(func(raw uint8) bool {
 				_, err := domain.NewCancellationAuthorityContent(owner, []domain.CancellationAuthorityDeclaration{{Party: domain.DeclaredCancellationParty(raw), Rule: rule}})
 				return err == nil
 			}, func(raw uint8) string { return domain.DeclaredCancellationParty(raw).String() }),
+			"action": codesAccepted(func(raw uint8) bool {
+				_, err := domain.NewAuthorityGrant(owner, domain.AuthorizedAction(raw), legalEntity, level, scope, effective)
+				return err == nil
+			}, func(raw uint8) string { return domain.AuthorizedAction(raw).String() }),
 		})
 	if got := strings.Join(sets[0].Codes, ","); got != "CUSTOMER,OPERATIONS" {
 		t.Fatalf("party = %q", got)
+	}
+	if got := strings.Join(sets[1].Codes, ","); got != "MANUAL_REVIEW,ACTIVE_REJECTION,SOURCE_DATA_AMENDMENT,CONTROLLED_CLOSURE,REOPENING,WAREHOUSE_FULFILLMENT_AGENCY" {
+		t.Fatalf("action = %q", got)
 	}
 }
 

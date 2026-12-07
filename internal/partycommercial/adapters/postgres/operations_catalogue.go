@@ -920,7 +920,9 @@ func bothOrNeither(neither bool) string {
 	return "皆有"
 }
 
-// authorizationRuleListed 上列授权规则版本(壳),连同挂在它上面的取消授权目录。
+// authorizationRuleListed 上列授权规则版本(壳),连同挂在它上面的取消授权目录与授予。
+//
+// 授予册与版本同主键、至多一行,走 LEFT JOIN——action 在授予行上 NOT NULL,连接后它是不是 NULL 就是这一版带没带授予。
 //
 // 目录壳与父同主键、至多一行,走 LEFT JOIN——「壳在不在」正需要连接后的 NULL 来判;
 // 请求方声明走相关子查询,理由见 acceptanceRulePackageListed 的头注。这里今天只有一族
@@ -948,6 +950,12 @@ var authorizationRuleListed = `WITH listed AS (
                    AND declaration.object_kind   = version.object_kind
                    AND declaration.object_id     = version.object_id
                    AND declaration.version_label = version.version_label) AS authorities,
+               authority_grant.action              AS grant_action,
+               authority_grant.legal_entity_ref    AS grant_legal_entity,
+               authority_grant.authority_level     AS grant_level,
+               authority_grant.scope_ref           AS grant_scope,
+               authority_grant.effective_starts_at AS grant_starts_at,
+               authority_grant.effective_ends_at   AS grant_ends_at,
                ` + namedPricePolicyID + ` AS price_policy_id,
                ` + versionStatusCode + ` AS status_code
           FROM party_commercial.commercial_version AS version
@@ -956,6 +964,10 @@ var authorizationRuleListed = `WITH listed AS (
                 AND content.object_kind   = version.object_kind
                 AND content.object_id     = version.object_id
                 AND content.version_label = version.version_label
+          LEFT JOIN party_commercial.authorization_grant AS authority_grant
+                 ON authority_grant.tenant_id     = version.tenant_id
+                AND authority_grant.object_id     = version.object_id
+                AND authority_grant.version_label = version.version_label
           ` + versionClosureJoins("version") + `
          WHERE version.tenant_id   = $1
            AND version.object_kind = $2
@@ -975,9 +987,10 @@ func authorizationRuleColumns() cataloguepage.Columns {
 }
 
 var authorizationRuleRead = catalogueRead[ports.AuthorizationRuleRow]{
-	binding:   ports.AuthorizationRulePages.MustBind(authorizationRuleColumns()),
-	listed:    authorizationRuleListed,
-	selection: versionShellSelection + `, authority_declared_at, authorities`,
+	binding: ports.AuthorizationRulePages.MustBind(authorizationRuleColumns()),
+	listed:  authorizationRuleListed,
+	selection: versionShellSelection + `, authority_declared_at, authorities,
+		        grant_action, grant_legal_entity, grant_level, grant_scope, grant_starts_at, grant_ends_at`,
 	scan: func(rows pgx.Rows) (ports.AuthorizationRuleRow, error) {
 		var row ports.AuthorizationRuleRow
 		var status int16
@@ -985,12 +998,27 @@ var authorizationRuleRead = catalogueRead[ports.AuthorizationRuleRow]{
 		var endsAt *time.Time
 		var declaredAt *time.Time
 		var authoritiesJSON []byte
+		var grantAction, grantLegalEntity, grantLevel, grantScope *string
+		var grantStartsAt, grantEndsAt *time.Time
 		targets := append([]any{
 			&row.ObjectID, &row.VersionLabel, &row.Scope, &status,
 			&row.EffectiveStartsAt, &endsAt, &row.PublishedAt}, closure.targets()...)
-		targets = append(targets, &declaredAt, &authoritiesJSON)
+		targets = append(targets, &declaredAt, &authoritiesJSON,
+			&grantAction, &grantLegalEntity, &grantLevel, &grantScope, &grantStartsAt, &grantEndsAt)
 		if err := rows.Scan(targets...); err != nil {
 			return row, err
+		}
+		// 授予行上这几格都 NOT NULL：动作在场即授予在场。
+		if grantAction != nil && grantLegalEntity != nil && grantLevel != nil && grantScope != nil && grantStartsAt != nil {
+			row.HasGrant = true
+			row.Grant = ports.AuthorityGrantRow{
+				Action: *grantAction, LegalEntity: *grantLegalEntity, Level: *grantLevel, Scope: *grantScope,
+				EffectiveStartsAt: *grantStartsAt,
+			}
+			if grantEndsAt != nil {
+				row.Grant.EffectiveEndsAt = *grantEndsAt
+				row.Grant.HasEffectiveEnd = true
+			}
 		}
 		var err error
 		if row.Status, err = versionStatusWord(status, closure.retiredAt != nil); err != nil {
@@ -1143,6 +1171,8 @@ var supplierAgreementListed = `WITH listed AS (
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
                content.supplier_party_id, content.legal_entity_ref, content.purchase_plan_ref,
+               content.additional_purchase_plan_refs,
+               array_to_string(content.additional_purchase_plan_refs, chr(31)) AS additional_purchase_plan_text,
                content.agreement_scope_ref, content.effective_starts_at AS agreement_effective_starts_at,
                content.effective_ends_at AS agreement_effective_ends_at,
                content.registered_at AS agreement_registered_at,
@@ -1162,9 +1192,9 @@ var supplierAgreementListed = `WITH listed AS (
 // supplierAgreementRead：q 另覆盖正文里的供应商、法人、价格表与协议范围，管理台检索的是转写后的各格。
 var supplierAgreementRead = catalogueRead[ports.SupplierAgreementCatalogueRow]{
 	binding: ports.SupplierAgreementPages.MustBind(versionShellColumns(
-		"supplier_party_id", "legal_entity_ref", "purchase_plan_ref", "agreement_scope_ref")),
+		"supplier_party_id", "legal_entity_ref", "purchase_plan_ref", "additional_purchase_plan_text", "agreement_scope_ref")),
 	listed: supplierAgreementListed,
-	selection: versionShellSelection + `, supplier_party_id, legal_entity_ref, purchase_plan_ref,
+	selection: versionShellSelection + `, supplier_party_id, legal_entity_ref, purchase_plan_ref, additional_purchase_plan_refs,
 		        agreement_scope_ref, agreement_effective_starts_at, agreement_effective_ends_at, agreement_registered_at,
 		        signing_evidence_registered`,
 	scan: scanSupplierAgreement,
@@ -1184,7 +1214,7 @@ func scanSupplierAgreement(rows pgx.Rows) (ports.SupplierAgreementCatalogueRow, 
 		&row.ObjectID, &row.VersionLabel, &row.Scope, &status,
 		&row.EffectiveStartsAt, &endsAt, &row.PublishedAt}, closure.targets()...)
 	targets = append(targets,
-		&supplier, &legalEntity, &purchasePlan, &agreementScope,
+		&supplier, &legalEntity, &purchasePlan, &row.AdditionalPurchasePlans, &agreementScope,
 		&agreementStartsAt, &agreementEndsAt, &registeredAt, &row.SigningEvidenceRegistered)
 	if err := rows.Scan(targets...); err != nil {
 		return row, err

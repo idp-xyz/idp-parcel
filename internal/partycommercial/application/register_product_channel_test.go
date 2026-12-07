@@ -212,7 +212,7 @@ func TestRegisteringAServiceProductFormLandsTheConstructedProduct(t *testing.T) 
 	double := &pcmPublicationsDouble{
 		registry: pcmRegistryWith(t, pcmProductVersion(t, "product-1", "v1", "scope-a", "effective")),
 	}
-	handler := application.NewRegisterProductChannelHandler(double, newFakeMappingRegistry())
+	handler := pcmHandler(t, double, newFakeMappingRegistry())
 
 	result, err := handler.RegisterServiceProductForm(context.Background(), application.RegisterServiceProductFormCommand{
 		Tenant:   value(t, domain.NewTenantID, "tenant-1"),
@@ -252,7 +252,7 @@ func TestServiceProductFormRegistrationRefusesDanglingOrIneffectiveVersions(t *t
 
 	t.Run("dangling", func(t *testing.T) {
 		double := &pcmPublicationsDouble{registry: pcmRegistryWith(t)}
-		handler := application.NewRegisterProductChannelHandler(double, newFakeMappingRegistry())
+		handler := pcmHandler(t, double, newFakeMappingRegistry())
 		result, err := handler.RegisterServiceProductForm(context.Background(), command)
 		if err != nil {
 			t.Fatalf("Handle：%v", err)
@@ -269,7 +269,7 @@ func TestServiceProductFormRegistrationRefusesDanglingOrIneffectiveVersions(t *t
 		double := &pcmPublicationsDouble{
 			registry: pcmRegistryWith(t, pcmProductVersion(t, "product-1", "v1", "scope-a", "published")),
 		}
-		handler := application.NewRegisterProductChannelHandler(double, newFakeMappingRegistry())
+		handler := pcmHandler(t, double, newFakeMappingRegistry())
 		result, err := handler.RegisterServiceProductForm(context.Background(), command)
 		if err != nil {
 			t.Fatalf("Handle：%v", err)
@@ -289,7 +289,7 @@ func TestServiceProductFormRegistrationRefusesDanglingOrIneffectiveVersions(t *t
 				registry:    pcmRegistryWith(t, pcmProductVersion(t, "product-1", "v1", "scope-a", "effective")),
 				saveOutcome: outcome,
 			}
-			handler := application.NewRegisterProductChannelHandler(double, newFakeMappingRegistry())
+			handler := pcmHandler(t, double, newFakeMappingRegistry())
 			result, err := handler.RegisterServiceProductForm(context.Background(), command)
 			if err != nil {
 				t.Fatalf("Handle：%v", err)
@@ -308,7 +308,7 @@ func TestRegisteringMappingsAcceptsConfiguredAndUnconfiguredBindings(t *testing.
 	double := &pcmPublicationsDouble{
 		registry: pcmRegistryWith(t, pcmProductVersion(t, "product-1", "v1", "scope-a", "published")),
 	}
-	handler := application.NewRegisterProductChannelHandler(double, mappings)
+	handler := pcmHandler(t, double, mappings)
 
 	configured := pcmMappingCommand(t, 1, pcmConfiguredBinding(t, "CH-01", "CH-02"))
 	result, err := handler.RegisterMapping(context.Background(), configured)
@@ -345,7 +345,7 @@ func TestRegisteringMappingsAcceptsConfiguredAndUnconfiguredBindings(t *testing.
 // 新的商业选择」——新映射正是一次新的商业选择）；零值绑定在领域门被拒。
 func TestMappingRegistrationRefusesDanglingClosedOrUndeclaredInput(t *testing.T) {
 	t.Run("dangling product", func(t *testing.T) {
-		handler := application.NewRegisterProductChannelHandler(
+		handler := pcmHandler(t,
 			&pcmPublicationsDouble{registry: pcmRegistryWith(t)}, newFakeMappingRegistry(),
 		)
 		result, err := handler.RegisterMapping(context.Background(),
@@ -359,7 +359,7 @@ func TestMappingRegistrationRefusesDanglingClosedOrUndeclaredInput(t *testing.T)
 	})
 
 	t.Run("retired product", func(t *testing.T) {
-		handler := application.NewRegisterProductChannelHandler(
+		handler := pcmHandler(t,
 			&pcmPublicationsDouble{
 				registry: pcmRegistryWith(t, pcmProductVersion(t, "product-1", "v1", "scope-a", "retired")),
 			}, newFakeMappingRegistry(),
@@ -376,7 +376,7 @@ func TestMappingRegistrationRefusesDanglingClosedOrUndeclaredInput(t *testing.T)
 	})
 
 	t.Run("undeclared binding", func(t *testing.T) {
-		handler := application.NewRegisterProductChannelHandler(
+		handler := pcmHandler(t,
 			&pcmPublicationsDouble{
 				registry: pcmRegistryWith(t, pcmProductVersion(t, "product-1", "v1", "scope-a", "effective")),
 			}, newFakeMappingRegistry(),
@@ -401,7 +401,7 @@ func TestMappingRevisionsStayContinuousAndPinned(t *testing.T) {
 		pcmProductVersion(t, "product-1", "v1", "scope-a", "effective"),
 		pcmProductVersion(t, "product-2", "v1", "scope-a", "effective"),
 	)
-	handler := application.NewRegisterProductChannelHandler(
+	handler := pcmHandler(t,
 		&pcmPublicationsDouble{registry: registry}, mappings,
 	)
 
@@ -460,7 +460,7 @@ func TestMappingRevisionsStayContinuousAndPinned(t *testing.T) {
 func TestProductChannelRegistrationSurfacesReadFailures(t *testing.T) {
 	boom := errors.New("库不可用")
 
-	handler := application.NewRegisterProductChannelHandler(
+	handler := pcmHandler(t,
 		&pcmPublicationsDouble{loadErr: boom}, newFakeMappingRegistry(),
 	)
 	if _, err := handler.RegisterServiceProductForm(context.Background(), application.RegisterServiceProductFormCommand{
@@ -479,7 +479,7 @@ func TestProductChannelRegistrationSurfacesReadFailures(t *testing.T) {
 
 	brokenMappings := newFakeMappingRegistry()
 	brokenMappings.loadErr = boom
-	handler = application.NewRegisterProductChannelHandler(
+	handler = pcmHandler(t,
 		&pcmPublicationsDouble{
 			registry: pcmRegistryWith(t, pcmProductVersion(t, "product-1", "v1", "scope-a", "effective")),
 		}, brokenMappings,

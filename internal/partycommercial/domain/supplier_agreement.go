@@ -26,6 +26,9 @@ type SupplierAgreement struct {
 	closure versionFold
 	// chargeConditions 是可缺的收费发生条件一节（ADR-0209）。零值即没声明：运输履约按这一版登记发生项时答`未配置`。
 	chargeConditions ChargeOccurrenceConditions
+	// additionalPlans 是 purchasePlan 之外本协议还约定的采购价卡，按声明顺序。渠道商一份协议卖几家承运商的服务、
+	// 每家各有价卡，计价输入又不带渠道维，所以一份协议要能约定多张卡；空即只约定 purchasePlan 那一张。
+	additionalPlans []PricingPlanReference
 }
 
 func NewSupplierAgreement(
@@ -60,6 +63,52 @@ func (agreement SupplierAgreement) WithChargeConditions(conditions ChargeOccurre
 	}
 	agreement.chargeConditions = conditions
 	return agreement, nil
+}
+
+// WithAdditionalPurchasePlans 交回另约定了几张采购价卡的同一版正文。卡与卡不得重复，也不得重复 purchasePlan；同收费
+// 发生条件，只能随正文一次发布固定，已带的再加即拒。
+func (agreement SupplierAgreement) WithAdditionalPurchasePlans(plans []PricingPlanReference) (SupplierAgreement, error) {
+	if len(plans) == 0 || len(agreement.additionalPlans) > 0 || !agreement.supplier.valid() ||
+		!distinctPurchasePlans(agreement.purchasePlan, plans) {
+		return SupplierAgreement{}, ErrInvalidSupplierAgreement
+	}
+	agreement.additionalPlans = append([]PricingPlanReference(nil), plans...)
+	return agreement, nil
+}
+
+// distinctPurchasePlans 答一组另约定的卡各自立得住、互不重复且不重复主卡。
+func distinctPurchasePlans(primary PricingPlanReference, additional []PricingPlanReference) bool {
+	seen := map[PricingPlanReference]bool{primary: true}
+	for _, plan := range additional {
+		if !plan.valid() || seen[plan] {
+			return false
+		}
+		seen[plan] = true
+	}
+	return true
+}
+
+// AdditionalPurchasePlans 交回 purchasePlan 之外另约定的采购价卡（副本），没约定答空。
+func (agreement SupplierAgreement) AdditionalPurchasePlans() []PricingPlanReference {
+	return append([]PricingPlanReference(nil), agreement.additionalPlans...)
+}
+
+// AgreesPricingPlanVersion 答方案 planID 的 planVersion 那一版是不是本协议约定的采购价卡。渠道择优按协议译依据时以此
+// 核对：评价所用的卡不在协议里，成本就不是按这份协议算的。
+//
+// 约定的引用有两种写法：只写方案标识即约定该方案各版（受控批文与演示种子这样写），写成「方案标识@版本」即只约定那一版
+// （表单从价卡目录选时这样写，与 settlement-accounting 拼方案版本引用同一种写法）。
+func (agreement SupplierAgreement) AgreesPricingPlanVersion(planID, planVersion string) bool {
+	if planID == "" || planVersion == "" {
+		return false
+	}
+	pinned := planID + "@" + planVersion
+	for _, plan := range append([]PricingPlanReference{agreement.purchasePlan}, agreement.additionalPlans...) {
+		if agreed := plan.String(); agreed == planID || agreed == pinned {
+			return true
+		}
+	}
+	return false
 }
 
 // ChargeConditions 交回这一版声明的收费发生条件；整节没声明答 false。

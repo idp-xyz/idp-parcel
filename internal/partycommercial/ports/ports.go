@@ -1683,11 +1683,27 @@ type AuthorizationRuleRow struct {
 	DeclaredAt               time.Time
 	CancellationAuthorities  []CancellationAuthorityRow
 
+	// 这一版带的授予（授予册与版本同主键，至多一行）。HasGrant 为假即这一版没有授予，Grant 各格无意义。
+	HasGrant bool
+	Grant    AuthorityGrantRow
+
 	// 收尾回显，含义同 SupplierAgreementCatalogueRow 的同名四格（ADR-0233 决定五）：原区间仍在 Effective* 两格，不被覆盖。
 	SelectionEndsAt time.Time
 	HasSelectionCut bool
 	RetiredAt       time.Time
 	Successor       string
+}
+
+// AuthorityGrantRow 是授权规则版本上那条授予的上列转写：做哪个动作、授给哪个法人名下的哪个等级、在哪个范围与区间。
+// 动作是领域封闭集的原词；等级是租户登记的串，目录照实转写。
+type AuthorityGrantRow struct {
+	Action            string
+	LegalEntity       string
+	Level             string
+	Scope             string
+	EffectiveStartsAt time.Time
+	EffectiveEndsAt   time.Time
+	HasEffectiveEnd   bool
 }
 
 // ClaimDeadlineRow 是客户服务规则正文里一条索赔期限的上列转写：种类（封闭三值，0023 库上
@@ -1983,10 +1999,12 @@ type SupplierAgreementCatalogueRow struct {
 	HasEffectiveEnd   bool
 	PublishedAt       time.Time
 
-	HasContent                 bool
-	Supplier                   string
-	LegalEntity                string
-	PurchasePlan               string
+	HasContent   bool
+	Supplier     string
+	LegalEntity  string
+	PurchasePlan string
+	// AdditionalPurchasePlans 是 PurchasePlan 之外另约定的采购价卡，按声明顺序；没约定或没有正文时为空。
+	AdditionalPurchasePlans    []string
 	AgreementScope             string
 	AgreementEffectiveStartsAt time.Time
 	AgreementEffectiveEndsAt   time.Time

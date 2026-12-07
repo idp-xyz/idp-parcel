@@ -173,6 +173,7 @@ type DeactivatePartyIdentityCommand struct {
 type RegisterPartyIdentityHandler struct {
 	registry    ports.PartyIdentityRegistry
 	numberTypes ports.RegistrationNumberTypeLookup
+	enabled     EnabledReferences
 }
 
 // NewRegisterPartyIdentityHandler 的 numberTypes 只有带注册号的新登记与新修订用得上（按注册号类型目录判号）：责任法人
@@ -183,6 +184,12 @@ func NewRegisterPartyIdentityHandler(
 	numberTypes ports.RegistrationNumberTypeLookup,
 ) *RegisterPartyIdentityHandler {
 	return &RegisterPartyIdentityHandler{registry: registry, numberTypes: numberTypes}
+}
+
+// WithEnabledReferences 给这只编排装上启用范围的门（见 EnabledReferences）。生产装配与受控登记口都装；不装就不判。
+func (handler *RegisterPartyIdentityHandler) WithEnabledReferences(enabled EnabledReferences) *RegisterPartyIdentityHandler {
+	handler.enabled = enabled
+	return handler
 }
 
 // RegisterBusinessParty 登记业务参与方身份修订。
@@ -430,6 +437,10 @@ func (handler *RegisterPartyIdentityHandler) checkLifetimeNumbers(
 		return fmt.Sprintf(
 			"注册国家 / 地区 %s 不在产品内置的国家 / 地区目录里（ISO 3166-1）：换成目录里的码；"+
 				"已在册的要先带身份更正依据，把注册国家 / 地区更正成目录内的码", country), nil
+	}
+	// 目录里有还不够，本公司此刻得启用着它（见 EnabledReferences）。同样只拦将要落册的新登记与新修订。
+	if refusal, err := enabledCountryRefusal(ctx, handler.enabled, tenant, "注册国家 / 地区", country.String()); err != nil || refusal != "" {
+		return refusal, err
 	}
 	catalogue, err := handler.numberTypes.LoadRegistrationNumberTypeCatalogue(ctx, tenant, country)
 	if err != nil {

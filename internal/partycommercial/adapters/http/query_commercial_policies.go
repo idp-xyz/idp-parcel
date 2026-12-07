@@ -780,7 +780,20 @@ type authorizationRuleBody struct {
 	DeclaredAt                    string                      `json:"declaredAt,omitempty"`
 	CancellationAuthorities       []cancellationAuthorityBody `json:"cancellationAuthorities"`
 
+	// AuthorityGrant 是这一版带的授予；缺席即这一版没有授予。
+	AuthorityGrant *authorityGrantBody `json:"authorityGrant,omitempty"`
+
 	versionClosureBody
+}
+
+// authorityGrantBody 是授予的上列形状，键名与发布载荷的同名一节相同。
+type authorityGrantBody struct {
+	Action            string `json:"action"`
+	LegalEntity       string `json:"legalEntity"`
+	Level             string `json:"level"`
+	Scope             string `json:"scope"`
+	EffectiveStartsAt string `json:"effectiveStartsAt"`
+	EffectiveEndsAt   string `json:"effectiveEndsAt,omitempty"`
 }
 
 func authorizationRuleBodyOf(row ports.AuthorizationRuleRow) authorizationRuleBody {
@@ -801,6 +814,18 @@ func authorizationRuleBodyOf(row ports.AuthorizationRuleRow) authorizationRuleBo
 	}
 	if row.HasCancellationAuthority {
 		body.DeclaredAt = rfc3339(row.DeclaredAt)
+	}
+	if row.HasGrant {
+		body.AuthorityGrant = &authorityGrantBody{
+			Action:            row.Grant.Action,
+			LegalEntity:       row.Grant.LegalEntity,
+			Level:             row.Grant.Level,
+			Scope:             row.Grant.Scope,
+			EffectiveStartsAt: rfc3339(row.Grant.EffectiveStartsAt),
+		}
+		if row.Grant.HasEffectiveEnd {
+			body.AuthorityGrant.EffectiveEndsAt = rfc3339(row.Grant.EffectiveEndsAt)
+		}
 	}
 	for _, authority := range row.CancellationAuthorities {
 		body.CancellationAuthorities = append(body.CancellationAuthorities, cancellationAuthorityBody{

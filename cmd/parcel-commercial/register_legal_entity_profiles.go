@@ -273,7 +273,12 @@ func runRegisterLegalEntityProfiles(ctx context.Context, args []string, getenv f
 		fmt.Fprintf(errOut, "构造注册号类型目录：%v\n", err)
 		return exitTechnical
 	}
-	handler := pcapplication.NewRegisterLegalEntityProfileHandler(profiles, identities, numberTypes)
+	enabled, err := enabledReferencesOn(db)
+	if err != nil {
+		fmt.Fprintf(errOut, "%v\n", err)
+		return exitTechnical
+	}
+	handler := pcapplication.NewRegisterLegalEntityProfileHandler(profiles, identities, numberTypes).WithEnabledReferences(enabled)
 
 	attention := false
 	for index, item := range commands {

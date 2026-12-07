@@ -182,10 +182,12 @@ const (
 	QuotationReadingAccepted
 	// QuotationReadingRejected 已经记下拒绝。
 	QuotationReadingRejected
-	// QuotationReadingExpired 没有答复，服务端此刻不在有效期内。
+	// QuotationReadingExpired 没有答复，服务端此刻已到有效期终点。
 	QuotationReadingExpired
 	// QuotationReadingPriceWithdrawn 没有答复，所引的已批准草稿此刻已撤下。
 	QuotationReadingPriceWithdrawn
+	// QuotationReadingNotYetValid 没有答复，服务端此刻还没到有效期起点。它与已过期分开：一个是还在等，一个是不会再来。
+	QuotationReadingNotYetValid
 )
 
 func (status QuotationReadingStatus) String() string {
@@ -200,6 +202,8 @@ func (status QuotationReadingStatus) String() string {
 		return "EXPIRED"
 	case QuotationReadingPriceWithdrawn:
 		return "REFERENCED_PRICE_WITHDRAWN"
+	case QuotationReadingNotYetValid:
+		return "NOT_YET_VALID"
 	default:
 		return ""
 	}
@@ -213,7 +217,7 @@ type QuotationReading struct {
 }
 
 // ReadQuotation 按已经取到的事实派生读法。不读时钟、不读册，也不改发出记录。
-// 先后：已有接受、已有拒绝、没有答复且所引草稿已撤下、没有答复且此刻不在有效期内、其余待答复。
+// 先后：已有接受、已有拒绝、没有答复且所引草稿已撤下、没有答复且此刻还没到起点、没有答复且此刻已到终点、其余待答复。
 // 已登记的价卡没有撤下这一格，draftWithdrawnNow 对那一路无效。now 是服务端此刻，不是客户时刻。
 func ReadQuotation(send QuotationSend, reply QuotationReply, hasReply, draftWithdrawnNow bool, now time.Time) (QuotationReading, error) {
 	if !send.valid() || now.IsZero() {
@@ -237,6 +241,9 @@ func ReadQuotation(send QuotationSend, reply QuotationReply, hasReply, draftWith
 	}
 	if send.lane == QuotationPriceFromApprovedDraft && draftWithdrawnNow {
 		return QuotationReading{Status: QuotationReadingPriceWithdrawn}, nil
+	}
+	if now.Before(send.validity.StartsAt()) {
+		return QuotationReading{Status: QuotationReadingNotYetValid}, nil
 	}
 	if !send.validity.Contains(now) {
 		return QuotationReading{Status: QuotationReadingExpired}, nil

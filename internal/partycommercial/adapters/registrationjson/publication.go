@@ -247,6 +247,9 @@ type supplierAgreementBodyDocument struct {
 	// chargeConditions 是可缺的收费发生条件一节（ADR-0209）。缺键 = 这一版没声明，运输履约按它登记发生项时答
 	// 未配置；键在而为空数组由领域拒——空清单与缺键说的是同一句话，不收两种写法。
 	ChargeConditions []chargeConditionDocument `json:"chargeConditions,omitempty"`
+	// additionalPurchasePlans 是 purchasePlan 之外另约定的采购价卡：渠道商一份协议卖几家承运商的服务、每家一张卡。
+	// 缺键即只约定一张；重复的卡由领域拒。
+	AdditionalPurchasePlans []string `json:"additionalPurchasePlans,omitempty"`
 }
 
 // chargeConditionDocument 是协议对一个发生原因的声明。charged 是 *bool：JSON 的 false 与缺席分不开，而「不计费」是
@@ -1383,6 +1386,13 @@ func supplierAgreementBodyFrom(
 			return nil, err
 		}
 		declaration.ChargeConditions = &conditions
+	}
+	for index, raw := range document.AdditionalPurchasePlans {
+		plan, err := pcdomain.NewPricingPlanReference(raw)
+		if err != nil {
+			return nil, fmt.Errorf("additionalPurchasePlans[%d]：%w", index, err)
+		}
+		declaration.AdditionalPurchasePlans = append(declaration.AdditionalPurchasePlans, plan)
 	}
 	return declaration, nil
 }

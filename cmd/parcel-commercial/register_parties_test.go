@@ -128,6 +128,7 @@ func TestDeactivationBatchTranslation(t *testing.T) {
 // 异正文报 CONTENT_CONFLICT 请人看、停用落新修订且重放停用不重复落笔。
 func TestRegisterPartiesBatchLandsRepliesAndDeactivates(t *testing.T) {
 	dsn := freshMigratedDSN(t)
+	enableReferencesForTest(t, dsn, "tenant-1", []string{"CN"}, nil)
 	// 法人项带身份层（ADR-0145 决定一），登记用例按注册号类型目录判号：目录先登，否则法人答「国家未登记」。
 	if code := runCLI(t, dsn, "register-registration-number-types", "-input",
 		batchFile(t, registrationNumberTypeBatchJSON)); code != exitLanded {

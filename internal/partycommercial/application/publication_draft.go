@@ -137,6 +137,15 @@ func (result SubmitPublicationDraftResult) RefusalCause() error { return result.
 type SubmitPublicationDraftHandler struct {
 	drafts ports.PublicationDraftRegistry
 	clock  ports.Clock
+	// enabled 接上之后，录入的结算政策的币种才过启用范围这道门（见 EnabledReferences）。
+	enabled EnabledReferences
+}
+
+// WithEnabledReferences 把启用范围的门接到录入编排上。发布编排还会再判一次（PublishCommercialAuthorityHandler）；这里先判，
+// 是不让一份注定发不出去的载体走完批准才被拒——批准之后内容已固定，那时只能换版本号重来。
+func (handler *SubmitPublicationDraftHandler) WithEnabledReferences(enabled EnabledReferences) *SubmitPublicationDraftHandler {
+	handler.enabled = enabled
+	return handler
 }
 
 func NewSubmitPublicationDraftHandler(drafts ports.PublicationDraftRegistry, clock ports.Clock) *SubmitPublicationDraftHandler {
@@ -152,6 +161,16 @@ func (handler *SubmitPublicationDraftHandler) Handle(
 	draft, err := domain.SubmitPublicationDraft(command.Shell, command.Content, command.Submitter, handler.clock.Now())
 	if err != nil {
 		return SubmitPublicationDraftResult{outcome: PublicationDraftNotAccepted, refusalCause: err}, nil
+	}
+	// 排在构造门之后：正文立不住的先答各自的成因。
+	if body := command.Content.SettlementPolicy; body != nil {
+		refusal, gateErr := settlementPolicyCurrencyRefusal(ctx, handler.enabled, command.Shell.TenantID, body.Applicability)
+		if gateErr != nil {
+			return SubmitPublicationDraftResult{}, fmt.Errorf("submit publication draft: %w", gateErr)
+		}
+		if refusal != nil {
+			return SubmitPublicationDraftResult{outcome: PublicationDraftNotAccepted, refusalCause: refusal}, nil
+		}
 	}
 	outcome, err := handler.drafts.SubmitDraft(ctx, draft)
 	if err != nil {
@@ -558,12 +577,13 @@ func declarationsOfContent(content domain.PublicationContent) CommercialDeclarat
 	if content.SupplierAgreement != nil {
 		body := content.SupplierAgreement
 		declarations.SupplierAgreementBody = &SupplierAgreementBodyDeclaration{
-			Supplier:         body.Supplier,
-			LegalEntity:      body.LegalEntity,
-			Scope:            body.Scope,
-			PurchasePlan:     body.PurchasePlan,
-			Effective:        body.Effective,
-			ChargeConditions: body.ChargeConditions,
+			Supplier:                body.Supplier,
+			LegalEntity:             body.LegalEntity,
+			Scope:                   body.Scope,
+			PurchasePlan:            body.PurchasePlan,
+			Effective:               body.Effective,
+			ChargeConditions:        body.ChargeConditions,
+			AdditionalPurchasePlans: body.AdditionalPurchasePlans,
 		}
 	}
 	if content.ServiceProduct != nil && content.ServiceProduct.DeliveryConditions != nil {
@@ -594,8 +614,18 @@ func declarationsOfContent(content domain.PublicationContent) CommercialDeclarat
 		}
 	}
 	if content.AuthorizationRule != nil {
-		// 授权规则的正文就是取消授权目录一通道（票 admin-write-faces/17）；行照载体上的原样交给发布用例，目录门在那里再过一遍。
+		// 授权规则的正文是取消授权目录一通道（票 admin-write-faces/17），或授予一通道；行照载体上的原样交给发布用例，
+		// 各自的门在那里再过一遍。
 		declarations.CancellationAuthority = append([]domain.CancellationAuthorityDeclaration(nil), content.AuthorizationRule.CancellationAuthority...)
+		if grant := content.AuthorizationRule.AuthorityGrant; grant != nil {
+			declarations.AuthorityGrant = &AuthorityGrantDeclaration{
+				Action:      grant.Action,
+				LegalEntity: grant.LegalEntity,
+				Level:       grant.Level,
+				Scope:       grant.Scope,
+				Effective:   grant.Effective,
+			}
+		}
 	}
 	if content.SettlementPolicy != nil {
 		declarations.SettlementPolicyBody = &SettlementPolicyBodyDeclaration{

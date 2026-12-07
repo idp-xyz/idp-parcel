@@ -825,6 +825,15 @@ func loadCustomerServiceRule(
 // 少一维写进库，它读得回来、看着也像一份正常政策，只是命中的范围比商业责任方约定的宽。
 func TestAPublishedSettlementPolicyIsAdoptedOnlyOnTheExactSixDimensions(t *testing.T) {
 	dsn := freshMigratedDSN(t)
+	// 启用范围管住新登记：币种没启用时结算政策那一项未受理、批请人看，册上解析不到它；启用之后同一批重跑，合同重放、政策发出。
+	if code := runCLI(t, dsn, "publish", "-input", batchFile(t, settlementBatchBody)); code != exitAttention {
+		t.Fatalf("币种没启用时结算政策批 exit = %d, want %d", code, exitAttention)
+	}
+	if unpublished := pcdomain.ResolveCommercialBasis(
+		loadScope(t, dsn, "tenant-1", "scope-1"), settlementKey(t, "v1", "charge-prepaid", "CNY"), nil); unpublished.Outcome() == pcdomain.UniquelyResolved {
+		t.Fatal("币种没启用，结算政策却发出去了")
+	}
+	enableReferencesForTest(t, dsn, "tenant-1", nil, []string{"CNY"})
 	if code := runCLI(t, dsn, "publish", "-input", batchFile(t, settlementBatchBody)); code != exitLanded {
 		t.Fatalf("结算政策批 exit = %d, want %d", code, exitLanded)
 	}

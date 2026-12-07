@@ -281,15 +281,17 @@ type supplierAgreementBody struct {
 	EffectiveEndsAt   string `json:"effectiveEndsAt,omitempty"`
 	PublishedAt       string `json:"publishedAt"`
 
-	ContentRegistered          bool   `json:"contentRegistered"`
-	SigningEvidenceRegistered  bool   `json:"signingEvidenceRegistered"`
-	Supplier                   string `json:"supplier,omitempty"`
-	LegalEntity                string `json:"legalEntity,omitempty"`
-	PurchasePlan               string `json:"purchasePlan,omitempty"`
-	AgreementScope             string `json:"agreementScope,omitempty"`
-	AgreementEffectiveStartsAt string `json:"agreementEffectiveStartsAt,omitempty"`
-	AgreementEffectiveEndsAt   string `json:"agreementEffectiveEndsAt,omitempty"`
-	RegisteredAt               string `json:"registeredAt,omitempty"`
+	ContentRegistered         bool   `json:"contentRegistered"`
+	SigningEvidenceRegistered bool   `json:"signingEvidenceRegistered"`
+	Supplier                  string `json:"supplier,omitempty"`
+	LegalEntity               string `json:"legalEntity,omitempty"`
+	PurchasePlan              string `json:"purchasePlan,omitempty"`
+	// AdditionalPurchasePlans 是另约定的采购价卡，没约定时缺席。
+	AdditionalPurchasePlans    []string `json:"additionalPurchasePlans,omitempty"`
+	AgreementScope             string   `json:"agreementScope,omitempty"`
+	AgreementEffectiveStartsAt string   `json:"agreementEffectiveStartsAt,omitempty"`
+	AgreementEffectiveEndsAt   string   `json:"agreementEffectiveEndsAt,omitempty"`
+	RegisteredAt               string   `json:"registeredAt,omitempty"`
 
 	// 收尾（ADR-0233）：截止回显最新一条更正的终点，退役回显后继与时刻；没收尾时三格缺席。
 	SelectionEndsAt  string `json:"selectionEndsAt,omitempty"`
@@ -335,6 +337,9 @@ func supplierAgreementBodyOf(row ports.SupplierAgreementCatalogueRow) supplierAg
 		body.Supplier = row.Supplier
 		body.LegalEntity = row.LegalEntity
 		body.PurchasePlan = row.PurchasePlan
+		if len(row.AdditionalPurchasePlans) > 0 {
+			body.AdditionalPurchasePlans = row.AdditionalPurchasePlans
+		}
 		body.AgreementScope = row.AgreementScope
 		body.AgreementEffectiveStartsAt = rfc3339(row.AgreementEffectiveStartsAt)
 		body.RegisteredAt = rfc3339(row.RegisteredAt)

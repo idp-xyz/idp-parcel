@@ -233,3 +233,123 @@ func TestAuthorizationRuleWithoutACancellationCatalogueCanonicalizesToTheShellDo
 		t.Fatalf("naming a price policy changed the digest: %s vs %s", named.Digest(), absent.Digest())
 	}
 }
+
+func authorityGrantBody(t *testing.T, action domain.AuthorizedAction, endsAt time.Time) *domain.AuthorityGrantBody {
+	t.Helper()
+	effective, err := domain.NewEffectiveInterval(time.Date(2026, 1, 3, 16, 0, 0, 0, time.UTC), endsAt)
+	if err != nil {
+		t.Fatalf("授予区间：%v", err)
+	}
+	return &domain.AuthorityGrantBody{
+		Action:      action,
+		LegalEntity: commercialValue(t, domain.NewLegalEntityReference, "legal-1"),
+		Level:       commercialValue(t, domain.NewAuthorityLevel, "OPERATION_DECISION_HOLDER"),
+		Scope:       commercialValue(t, domain.NewCommercialScopeReference, "scope-1"),
+		Effective:   effective,
+	}
+}
+
+func grantContent(grant *domain.AuthorityGrantBody, rows ...domain.CancellationAuthorityDeclaration) domain.PublicationContent {
+	return domain.PublicationContent{
+		Kind:              domain.AuthorizationRuleObject,
+		AuthorizationRule: &domain.AuthorizationRuleBody{CancellationAuthority: rows, AuthorityGrant: grant},
+	}
+}
+
+// Covers: 授予进运营操作者面的规范化文档——文档是 {canonicalization, kind, authorizationRule.authorityGrant{五格 + 区间}}，
+// 没有取消授权目录那一键；换动作或换止点摘要就变；折回后逐格相同、再规范化摘要不变。批准的人批的摘要盖得住授予。
+func TestAuthorizationRuleCanonicalizesItsAuthorityGrant(t *testing.T) {
+	review, err := domain.CanonicalizePublicationContent(grantContent(authorityGrantBody(t, domain.ManualReviewAction, time.Time{})))
+	if err != nil {
+		t.Fatalf("规范化授予：%v", err)
+	}
+	var document struct {
+		Kind              string                     `json:"kind"`
+		AuthorizationRule map[string]json.RawMessage `json:"authorizationRule"`
+	}
+	if err := json.Unmarshal(review.Document(), &document); err != nil {
+		t.Fatalf("文档不是 JSON：%v", err)
+	}
+	if _, has := document.AuthorizationRule["cancellationAuthority"]; has || len(document.AuthorizationRule) != 1 {
+		t.Fatalf("文档 = %s；只带授予的版本不该写出取消授权目录那一键", review.Document())
+	}
+	var grant map[string]string
+	if err := json.Unmarshal(document.AuthorizationRule["authorityGrant"], &grant); err != nil {
+		t.Fatalf("授予一节：%v", err)
+	}
+	if grant["action"] != "MANUAL_REVIEW" || grant["legalEntity"] != "legal-1" || grant["level"] != "OPERATION_DECISION_HOLDER" ||
+		grant["scope"] != "scope-1" || grant["effectiveStartsAt"] != "2026-01-03T16:00:00Z" {
+		t.Fatalf("授予一节 = %v", grant)
+	}
+	if _, bounded := grant["effectiveEndsAt"]; bounded {
+		t.Fatalf("不设止点的授予写出了止点：%v", grant)
+	}
+
+	rejection, err := domain.CanonicalizePublicationContent(grantContent(authorityGrantBody(t, domain.ActiveRejectionAction, time.Time{})))
+	if err != nil || rejection.Digest() == review.Digest() {
+		t.Fatalf("换动作摘要应变：%s vs %s（%v）", rejection.Digest(), review.Digest(), err)
+	}
+	bounded, err := domain.CanonicalizePublicationContent(grantContent(authorityGrantBody(t, domain.ManualReviewAction, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))))
+	if err != nil || bounded.Digest() == review.Digest() {
+		t.Fatalf("加止点摘要应变：%s vs %s（%v）", bounded.Digest(), review.Digest(), err)
+	}
+
+	content, err := domain.RehydratePublicationContent(bounded.Canonicalization(), bounded.Document())
+	if err != nil {
+		t.Fatalf("折回：%v", err)
+	}
+	rehydrated := content.AuthorizationRule
+	if rehydrated == nil || rehydrated.AuthorityGrant == nil || len(rehydrated.CancellationAuthority) != 0 {
+		t.Fatalf("折回的正文 = %#v", content)
+	}
+	endsAt, has := rehydrated.AuthorityGrant.Effective.EndsAt()
+	if rehydrated.AuthorityGrant.Action != domain.ManualReviewAction || !has || !endsAt.Equal(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("折回的授予 = %#v", rehydrated.AuthorityGrant)
+	}
+	again, err := domain.CanonicalizePublicationContent(content)
+	if err != nil || again.Digest() != bounded.Digest() {
+		t.Fatalf("再规范化的摘要 = %s（%v），want %s", again.Digest(), err, bounded.Digest())
+	}
+}
+
+// Covers: 授予单独占一版——同一版又带取消授权目录被拒；授予缺格、动作在集外被拒；存下来的文档里伪造的动作词折不回。
+// 只带目录的版本照旧，授予的规矩不碰它。
+func TestAuthorizationRuleRefusesAGrantThatSharesAVersionOrDoesNotStand(t *testing.T) {
+	customer := cancellationRow(t, domain.DeclaredCustomerCancellation, "CANCEL/customer")
+	whole := authorityGrantBody(t, domain.ReopeningAction, time.Time{})
+
+	if _, err := domain.CanonicalizePublicationContent(grantContent(whole, customer)); !errors.Is(err, domain.ErrInvalidAuthorityGrant) {
+		t.Fatalf("授予与取消授权目录同版：err = %v，want ErrInvalidAuthorityGrant", err)
+	}
+	noLevel := *whole
+	noLevel.Level = domain.AuthorityLevel{}
+	if _, err := domain.CanonicalizePublicationContent(grantContent(&noLevel)); !errors.Is(err, domain.ErrInvalidAuthorityGrant) {
+		t.Fatalf("没有等级的授予：err = %v，want ErrInvalidAuthorityGrant", err)
+	}
+	noAction := *whole
+	noAction.Action = domain.AuthorizedActionInvalid
+	if _, err := domain.CanonicalizePublicationContent(grantContent(&noAction)); !errors.Is(err, domain.ErrInvalidAuthorityGrant) {
+		t.Fatalf("动作在集外的授予：err = %v，want ErrInvalidAuthorityGrant", err)
+	}
+
+	canonical, err := domain.CanonicalizePublicationContent(grantContent(whole))
+	if err != nil {
+		t.Fatalf("规范化：%v", err)
+	}
+	forged := strings.Replace(string(canonical.Document()), `"action":"REOPENING"`, `"action":"ANYTHING"`, 1)
+	if _, err := domain.RehydratePublicationContent(canonical.Canonicalization(), []byte(forged)); !errors.Is(err, domain.ErrInvalidAuthorityGrant) {
+		t.Fatalf("伪造的动作词：err = %v，want ErrInvalidAuthorityGrant", err)
+	}
+
+	for name, want := range map[string]domain.AuthorizedAction{
+		"MANUAL_REVIEW": domain.ManualReviewAction, "ACTIVE_REJECTION": domain.ActiveRejectionAction,
+		"CONTROLLED_CLOSURE": domain.ControlledClosureAction, "REOPENING": domain.ReopeningAction,
+	} {
+		if got, known := domain.AuthorizedActionNamed(name); !known || got != want {
+			t.Fatalf("AuthorizedActionNamed(%q) = %v, %v", name, got, known)
+		}
+	}
+	if _, known := domain.AuthorizedActionNamed("manual_review"); known {
+		t.Fatal("动作词只认原词，小写不该认")
+	}
+}

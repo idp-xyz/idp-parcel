@@ -35,6 +35,7 @@ func TestPartyBatchTranslationCarriesIdentification(t *testing.T) {
 
 func TestRegisterPartiesRefusesASecondHolderOfANumberOrCode(t *testing.T) {
 	dsn := freshMigratedDSN(t)
+	enableReferencesForTest(t, dsn, "tenant-1", []string{"CN"}, nil)
 	if code := runCLI(t, dsn, "register-registration-number-types", "-input",
 		batchFile(t, registrationNumberTypeBatchJSON)); code != exitLanded {
 		t.Fatalf("注册号类型目录 exit = %d, want %d", code, exitLanded)

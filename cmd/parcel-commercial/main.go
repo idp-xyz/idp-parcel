@@ -53,7 +53,7 @@ func main() {
 
 func run(ctx context.Context, args []string, getenv func(string) string, out, errOut io.Writer) int {
 	if len(args) < 1 {
-		fmt.Fprintln(errOut, "用法：parcel-commercial <publish|register-resolution-key|register-parties|deactivate-party-identity|end-party-relationships|register-products|register-registration-number-types|register-legal-entity-profiles|register-version-closures|register-approval-duty-rule|register-signing-evidence-requirement|register-quotation-send|register-quotation-reply|register-quotation-publication-requirement> -input <file>")
+		fmt.Fprintln(errOut, "用法：parcel-commercial <publish|register-resolution-key|register-reference-enablements|register-parties|deactivate-party-identity|end-party-relationships|register-products|register-registration-number-types|register-legal-entity-profiles|register-version-closures|register-approval-duty-rule|register-signing-evidence-requirement|register-quotation-send|register-quotation-reply|register-quotation-publication-requirement> -input <file>")
 		return exitTechnical
 	}
 	switch args[0] {
@@ -61,6 +61,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 		return runPublish(ctx, args[1:], getenv, out, errOut)
 	case "register-resolution-key":
 		return runRegisterResolutionKey(ctx, args[1:], getenv, out, errOut)
+	case "register-reference-enablements":
+		return runRegisterReferenceEnablements(ctx, args[1:], getenv, out, errOut)
 	case "register-parties":
 		return runRegisterParties(ctx, args[1:], getenv, out, errOut)
 	case "deactivate-party-identity":
@@ -86,7 +88,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, out, er
 	case "register-quotation-publication-requirement":
 		return runRegisterQuotationPublicationRequirement(ctx, args[1:], getenv, out, errOut)
 	default:
-		fmt.Fprintf(errOut, "未知子命令 %q；可用：publish、register-resolution-key、register-parties、deactivate-party-identity、end-party-relationships、register-products、register-registration-number-types、register-legal-entity-profiles、register-version-closures、register-approval-duty-rule、register-signing-evidence-requirement、register-quotation-send、register-quotation-reply、register-quotation-publication-requirement\n", args[0])
+		fmt.Fprintf(errOut, "未知子命令 %q；可用：publish、register-resolution-key、register-reference-enablements、register-parties、deactivate-party-identity、end-party-relationships、register-products、register-registration-number-types、register-legal-entity-profiles、register-version-closures、register-approval-duty-rule、register-signing-evidence-requirement、register-quotation-send、register-quotation-reply、register-quotation-publication-requirement\n", args[0])
 		return exitTechnical
 	}
 }
@@ -142,8 +144,15 @@ func runPublish(ctx context.Context, args []string, getenv func(string) string, 
 		fmt.Fprintf(errOut, "构造签署证据册：%v\n", err)
 		return exitTechnical
 	}
+	// 启用范围管住新登记：批里的结算政策，币种得是租户此刻启用着的（先跑 register-reference-enablements）。
+	enabled, err := enabledReferencesOn(db)
+	if err != nil {
+		fmt.Fprintf(errOut, "构造启用范围的门：%v\n", err)
+		return exitTechnical
+	}
 	handler := pcapplication.NewPublishCommercialAuthorityHandler(registry, systemClock{}, registrationHandoff).
-		WithSigningEvidence(evidences)
+		WithSigningEvidence(evidences).
+		WithEnabledReferences(enabled)
 
 	// 批不是聚合（AT-PC-011）：逐项各起事务，前项已落库的不因后项失败被撤出；
 	// 后项装载的整册天然看得见前项，指名引用因此可以在一批内前后相依。

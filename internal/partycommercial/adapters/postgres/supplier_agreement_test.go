@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"net/url"
 	"testing"
 	"time"
 
@@ -214,5 +215,64 @@ func TestSupplierAgreementCatalogueListsShellsAndTheirContent(t *testing.T) {
 	}
 	if shell.Scope != "scope-1" || shell.Status != "EFFECTIVE" {
 		t.Fatalf("壳字段没有照列：%#v", shell)
+	}
+}
+
+// 另约定的采购价卡按声明顺序往返；同几张卡重放答`已登记`，换一张答`内容冲突`；目录行带上这几张，q 能搜到。
+func TestSupplierAgreementAdditionalPurchasePlansRoundTrip(t *testing.T) {
+	repository, contents, catalogue, transactor := newSupplierAgreementContents(t)
+	ctx := t.Context()
+
+	version := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "agreement-agg", "v1", "digest-agg")
+	mustSaveVersion(t, transactor, ctx, repository, version)
+	withPlans := func(plans ...string) domain.SupplierAgreement {
+		t.Helper()
+		references := make([]domain.PricingPlanReference, 0, len(plans))
+		for _, plan := range plans {
+			references = append(references, pcValue(t, domain.NewPricingPlanReference, plan))
+		}
+		agreement, err := supplierAgreementOn(t, version, "supplier-agg", "plan-buy-usps").WithAdditionalPurchasePlans(references)
+		if err != nil {
+			t.Fatalf("with additional plans: %v", err)
+		}
+		return agreement
+	}
+	mustSaveSupplierAgreement(t, transactor, ctx, repository, withPlans("plan-buy-ups", "plan-buy-fedex"))
+
+	agreement, found, err := contents.LoadSupplierAgreement(ctx, pcTenant(t, "tenant-1"), version)
+	if err != nil || !found {
+		t.Fatalf("读回：found=%v err=%v", found, err)
+	}
+	if got := agreement.AdditionalPurchasePlans(); len(got) != 2 || got[0].String() != "plan-buy-ups" || got[1].String() != "plan-buy-fedex" {
+		t.Fatalf("另约定的卡没有照序往返：%v", got)
+	}
+
+	for _, attempt := range []struct {
+		agreement domain.SupplierAgreement
+		want      ports.SupplierAgreementSaveOutcome
+	}{
+		{withPlans("plan-buy-ups", "plan-buy-fedex"), ports.SupplierAgreementAlreadyRegistered},
+		{withPlans("plan-buy-ups", "plan-buy-ontrac"), ports.SupplierAgreementContentConflict},
+		{supplierAgreementOn(t, version, "supplier-agg", "plan-buy-usps"), ports.SupplierAgreementContentConflict},
+	} {
+		mustWithinPublicationTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+			outcome, err := repository.SaveSupplierAgreement(txCtx, attempt.agreement)
+			if err != nil {
+				return err
+			}
+			if outcome != attempt.want {
+				t.Fatalf("outcome = %q, want %q", outcome, attempt.want)
+			}
+			return nil
+		})
+	}
+
+	page := pageQuery(t, ports.SupplierAgreementPages, url.Values{"q": {"plan-buy-fedex"}})
+	rows, err := rowsOf(catalogue.ListSupplierAgreements(ctx, pcTenant(t, "tenant-1"), 10, page))
+	if err != nil {
+		t.Fatalf("上列供应商协议：%v", err)
+	}
+	if len(rows) != 1 || len(rows[0].AdditionalPurchasePlans) != 2 || rows[0].AdditionalPurchasePlans[1] != "plan-buy-fedex" {
+		t.Fatalf("目录行没带上另约定的卡或 q 没搜到：%#v", rows)
 	}
 }
