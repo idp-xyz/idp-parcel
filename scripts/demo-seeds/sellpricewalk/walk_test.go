@@ -175,7 +175,11 @@ func TestDemoSellPriceSources(t *testing.T) {
 					continue
 				}
 				scope, kind, _ := strings.Cut(step, ":")
-				line := "sell price source " + scope + ": " + kind
+				scopeID, err := domain.NewPricingScopeID(scope)
+				if err != nil {
+					t.Fatalf("来源 %q：%v", scope, err)
+				}
+				line := application.SellPriceSourceNote(application.SellPriceSourceStep{Scope: scopeID, Kind: kind})
 				if !contains(formal.explanation, line) {
 					t.Errorf("正式评价的解释里没有 %q：%v", line, formal.explanation)
 				}

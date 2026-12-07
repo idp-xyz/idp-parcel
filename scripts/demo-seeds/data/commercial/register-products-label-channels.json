@@ -1,6 +1,24 @@
 {
   "tenantId": "SYN-TENANT-01",
   "scope": "SYN-SCOPE-01",
+  "channelProducts": [
+    {
+      "channelProductId": "SYN-CHANNEL-LABEL-GROUND-01",
+      "revision": 1,
+      "name": "合成面单平邮（演示）",
+      "provider": "SYN-PARTY-CARRIER-TRUNK-01",
+      "basis": "SYN-DEC-CHANNEL-PRODUCT-2026-013",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z"
+    },
+    {
+      "channelProductId": "SYN-CHANNEL-LABEL-PRIORITY-01",
+      "revision": 1,
+      "name": "合成面单优先（演示）",
+      "provider": "SYN-PARTY-CARRIER-TRUNK-01",
+      "basis": "SYN-DEC-CHANNEL-PRODUCT-2026-014",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z"
+    }
+  ],
   "forms": [],
   "mappings": [
     {

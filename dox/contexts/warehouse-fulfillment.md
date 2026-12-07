@@ -46,7 +46,7 @@
 
 各册自己的规则：
 
-- **仓**。内容：名称、种类（`SELF_OPERATED` 自营仓或 `AGENT` 代理仓）、地址（国家码与正文）、业务时区、同址物流节点、是否停用。种类登记后不改。国家码不在内置目录、业务时区认不出，答 `CONTENT_INVALID`。业务时区不给就是没登记，不取默认值；认不认得出取决于运行环境有没有时区库。同址物流节点只是指名，不向 `network-routing` 核对。货主列表 `GET /v1/warehouse/reads/warehouses` 挂 `WAREHOUSE_READ`，读同一本仓册的当前修订，不带登记责任方；查询串自带租户、货主或登记责任方是坏查询。空册答空数组。
+- **仓**。内容：名称、种类（`SELF_OPERATED` 自营仓或 `AGENT` 代理仓）、地址（国家码与正文）、业务时区、同址物流节点、是否停用。种类登记后不改。国家码不在内置目录、业务时区认不出，答 `CONTENT_INVALID`。国家还须是本租户此刻启用着的（启用范围的规则在 `party-commercial`），没启用同答 `CONTENT_INVALID` 并指到国家那一格；只在头一次登记与换国家时判，在册的仓照常改资料与停用。业务时区不给就是没登记，不取默认值；认不认得出取决于运行环境有没有时区库。同址物流节点只是指名，不向 `network-routing` 核对。货主列表 `GET /v1/warehouse/reads/warehouses` 挂 `WAREHOUSE_READ`，读同一本仓册的当前修订，不带登记责任方；查询串自带租户、货主或登记责任方是坏查询。空册答空数组。
 - **库区**。内容：名称、用途、是否停用。用途是封闭六种：`RECEIVING_STAGING`、`STORAGE`、`PICKING`、`DEFECTIVE`、`RETURN_STAGING`、`OUTBOUND_STAGING`，登记后不改。仓须已登记，停用的仓也算。
 - **库位类型**。内容：名称、是否停用。各仓共用。
 - **包材**。内容：名称、外廓的长宽高与一个长度单位、重量与一个重量单位、是否停用。各仓共用。四个数值在报文里是字符串，只认 `12` 或 `12.50` 这种写法，整数部分至多 9 位、小数部分至多 6 位，按写出来的位数数；写法不对是坏载荷。数值为零、单位不在内置目录或类别不对，答 `CONTENT_INVALID`。数值按数值比，`12.5` 与 `12.50` 是同一内容。不折算单位，`30 CM` 与 `0.3 M` 是两份内容。
@@ -59,7 +59,7 @@
 身份是（租户，货主客户账户，商品编码）。每笔修订是一份完整资料，从 1 起只追加；货主口与代录口写同一条修订序列。代码在 `internal/warehousefulfillment`。
 
 - 运营代录：`POST /warehouse-fulfillment-goods-on-behalf`，挂运营决定「商品代录」（`GOODS_RECORD_ON_BEHALF`），准入两格都是这个字面量；货主客户账户在本租户查不到答 `404 OWNER_ACCOUNT_NOT_VISIBLE`，不带 `outcome`。货主写口：`POST /v1/warehouse/goods`，挂首方客户能力 `GOODS_MAINTENANCE`，准入两格都是这个字面量，来源请求键前缀 `goods:`；租户与货主取自信封，自带即坏载荷。
-- 商品答复：`REGISTERED`（201），其余 200：`EXISTING_RESULT`、`SOURCE_CONFLICT`、`BASIS_STALE`、`IMMUTABLE_FIELD`、`IDENTIFIER_CONFLICT`、`CONTENT_INVALID`、`NOT_CONFIGURED`。判定次序：代录先核货主账户；然后本租户无仓答 `NOT_CONFIGURED`；按判重位置认重放与冲突；核基准、不可改的格、识别码、资料内容。
+- 商品答复：`REGISTERED`（201），其余 200：`EXISTING_RESULT`、`SOURCE_CONFLICT`、`BASIS_STALE`、`IMMUTABLE_FIELD`、`IDENTIFIER_CONFLICT`、`CONTENT_INVALID`、`NOT_CONFIGURED`。判定次序：代录先核货主账户；然后本租户无仓答 `NOT_CONFIGURED`；按判重位置认重放与冲突；核基准、不可改的格、识别码、资料内容。申报资料上的原产国与申报币种须在内置目录里、且本租户此刻启用着（启用范围的规则在 `party-commercial`），不合都答 `CONTENT_INVALID` 并指到那一格；启用只在头一次声明与换取值时判，在册的商品照常改别的格。
 - 商品查阅：运营口挂主数据与运营查阅读（`GET /warehouse-fulfillment-goods`、`goods-current`、`goods-revisions`、`goods-by-code`）；货主口挂 `WAREHOUSE_READ`（`GET /v1/warehouse/reads/goods`、`goods-current`、`goods-revisions`、`goods-by-code`），不带登记责任方，也不带仓测的设备与操作者。找不到不答 404，别的货主商品同查无此商品。商品当前修订与列表逐包装层级附 `warehouseMeasurements`：已仓测给当前版，未仓测答 `measured: false` 并附货主声明来源 `OWNER_DECLARED`（没声明则为空，不给零或默认）。
 - 仓测登记：`POST /warehouse-fulfillment-warehouse-measurements`，挂作业事实登记（范围种类 `WAREHOUSE`，引用须等于载荷仓；准入能力词 `WORK_FACT_REGISTRATION`，事实类型 `WAREHOUSE_MEASUREMENT`）。对象二选一：`GOODS_LEVEL`（商品 + 包装层级，按落册时当前修订核）或 `CARTON`（在库一箱，按到达服务端那一刻整箱账是否在库核）。答复：`RECORDED`（201），其余 200：`EXISTING_RESULT`、`CONTENT_CONFLICT`、`WAREHOUSE_NOT_FOUND`、`WAREHOUSE_NOT_ACCEPTING`（原因 `AGENT`；停用自营仓照记）、`NOT_ACCEPTED`（逐格指出不合）。只追加版本；当前版按发生时刻与设备序号定序，迟到的旧仓测照记不顶掉更新的一版。
 - 仓测查阅：运营口 `GET /warehouse-fulfillment-goods-measurements`、`carton-measurements`；货主口 `GET /v1/warehouse/reads/goods-measurements`、`carton-measurements`（`WAREHOUSE_READ`，不带设备与操作者）。并发：商品修订对同一货主取事务级独占锁，记数取共享一侧；仓测按（租户，事实身份）取锁。没有：商品停用、审核、多级组合。
