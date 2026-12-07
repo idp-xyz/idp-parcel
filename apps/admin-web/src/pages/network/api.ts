@@ -175,6 +175,7 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
   RANKING_FORM_UNKNOWN: '排序方式写错了；填 COST_SINGLE_DIMENSION（成本最低优先），或不填',
   COVERAGE_MALFORMED: '覆盖范围写法不对：国家要用两位代码，邮编前缀要配国家一起写；改覆盖那一项',
   COVERAGE_COUNTRY_NOT_IN_CATALOGUE: '覆盖国家不在国家和地区目录里；换成目录里的两位代码，目录可在“基础数据”页查看',
+  COVERAGE_COUNTRY_NOT_ENABLED: '覆盖国家本公司还没有启用，或已经停用；先到“基础数据”页启用这个国家或地区，再登记这一版区域',
   NODE_ROLE_BLANK: '揽收或派送网点里有一项是空的；补上网点编码',
   NODE_ROLE_DUPLICATED: '同一个网点在揽收或派送里写了两次；删掉重复的那一个',
   NODE_ROLES_WITHOUT_COVERAGE: '没写覆盖国家就写了揽收或派送网点；先写覆盖国家',

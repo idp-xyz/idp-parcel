@@ -72,7 +72,7 @@ func TestAWiredBookingThatCollidesIsRolledBackWithItsSequence(t *testing.T) {
 	registerSeededTrunkSchedule(t, db)
 	endpoints := bookingFacesForTest(t, db)
 	registerShanghaiNumberingTimeZone(t, db)
-	if _, err := documentNumberingComponents(t, db, docnumber.SecretTable{}).Registrations.RegisterRule(t.Context(), docnumber.RegisterRuleCommand{
+	if _, err := documentNumberingComponents(t, db).Registrations.RegisterRule(t.Context(), docnumber.RegisterRuleCommand{
 		Tenant: "SYN-TENANT-01", Type: "BOOKING", Template: "BKX-{seq:5}", EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), RegisteredBy: "SYN-TEST",
 	}); err != nil {
 		t.Fatalf("登订舱规则：%v", err)

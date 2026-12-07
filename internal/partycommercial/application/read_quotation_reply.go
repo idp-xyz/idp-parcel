@@ -224,6 +224,8 @@ func quotationReadingConclusion(reading domain.QuotationReading) string {
 		return "已拒绝"
 	case domain.QuotationReadingExpired:
 		return "已过期"
+	case domain.QuotationReadingNotYetValid:
+		return "未到有效期"
 	case domain.QuotationReadingPriceWithdrawn:
 		return "所引价格已撤下"
 	default:

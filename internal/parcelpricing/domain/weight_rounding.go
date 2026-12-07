@@ -138,7 +138,7 @@ func roundingSegmentScope(segment WeightRoundingSegment) string {
 	if !segment.hasMaximum {
 		return ""
 	}
-	return fmt.Sprintf(" (segment below %s %s)", segment.maximum.value.String(), segment.maximum.unit)
+	return fmt.Sprintf("（%s %s 以下这一段）", segment.maximum.value.String(), segment.maximum.unit)
 }
 
 // sole 返回单段取整策略的那唯一一段。有些规则声明的是精度而不是按重量分段的取整——

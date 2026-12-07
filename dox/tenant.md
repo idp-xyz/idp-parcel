@@ -43,7 +43,7 @@
 
 `parcel-frontline-import` 是过渡口：拆除期限写成源码常量 `2026-12-31T23:59:59+08:00`，晚于它即拒绝启动、退出非零，没有环境变量或参数可绕过，延长只能改源码发版。
 
-不少登记另有在线口，路径列在 [contexts/](./contexts/) 下各上下文文件的「入口」一节。单据编号加扰密钥不走登记口，由部署的实例配置注入。演示租户 `SYN-TENANT-01` 由 `scripts/demo-seeds` 经同一批命令灌入，全是 `SYN-` 合成值。
+不少登记另有在线口，路径列在 [contexts/](./contexts/) 下各上下文文件的「入口」一节。单据编号加扰密钥由租户在「设置 → 单据编号」页上生成（受控登记口是 `parcel-document-numbering-register -kind scramble-secret`），存在租户库里，不由部署配置注入。演示租户 `SYN-TENANT-01` 由 `scripts/demo-seeds` 经同一批命令灌入，全是 `SYN-` 合成值。
 
 ## 怎样算可以上生产
 

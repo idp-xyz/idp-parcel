@@ -49,7 +49,9 @@ type RegisterView struct {
 	// NumberingTimeZone 是此刻生效的单据编号时区；没有任何一版生效时为 nil，即「单据编号时区未配置」。
 	NumberingTimeZone         *TimeZoneVersion
 	NumberingTimeZoneVersions []TimeZoneVersion
-	Types                     []TypeView
+	// ScrambleSecret 是加扰密钥此刻的状态：有没有、谁在什么时刻生成的。密钥本身不在视图里。
+	ScrambleSecret ScrambleSecretStanding
+	Types          []TypeView
 }
 
 // TypeView 是一类单据此刻的规则。
@@ -91,6 +93,10 @@ func (reader *Reader) Read(ctx context.Context, tenant string) (RegisterView, er
 		if location, err = loadTimeZone(zone.TimeZone); err != nil {
 			return RegisterView{}, fmt.Errorf("document numbering: registered numbering time zone no longer loads: %w", err)
 		}
+	}
+
+	if view.ScrambleSecret, err = reader.secrets.ScrambleSecretStanding(ctx, tenant); err != nil {
+		return RegisterView{}, fmt.Errorf("document numbering: read scramble secret standing: %w", err)
 	}
 
 	versions, err := reader.book.RuleVersions(ctx, tenant)
@@ -200,7 +206,11 @@ func (reader *Reader) Preview(ctx context.Context, request PreviewRequest) (Prev
 		return Preview{Outcome: PreviewRejected, Rejection: RejectionReason(err)}, nil
 	}
 	if checked.scrambled {
-		if _, configured := reader.secrets.ScrambleSecret(request.Tenant); !configured {
+		standing, err := reader.secrets.ScrambleSecretStanding(ctx, request.Tenant)
+		if err != nil {
+			return Preview{}, fmt.Errorf("document numbering: read scramble secret standing: %w", err)
+		}
+		if !standing.Established {
 			return Preview{Outcome: PreviewRejected, Rejection: ErrScrambleSecretNotConfigured}, nil
 		}
 	}

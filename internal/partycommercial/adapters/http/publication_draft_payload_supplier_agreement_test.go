@@ -206,3 +206,41 @@ func TestSupplierAgreementPayloadCarriesChargeConditions(t *testing.T) {
 		t.Fatalf("空清单 err = %v", err)
 	}
 }
+
+// 表单载荷的另约定采购价卡与批文同键：带卡的正文预览出 PCC-4 的串，卡按声明顺序到达领域；重复的卡与同主卡的卡各落在
+// supplierAgreement.additionalPurchasePlans[<序>] 上。
+func TestSupplierAgreementPayloadCarriesAdditionalPurchasePlans(t *testing.T) {
+	withPlans := strings.Replace(supplierAgreementPayload, `"effectiveEndsAt": "2026-12-31T16:00:00Z"`,
+		`"effectiveEndsAt": "2026-12-31T16:00:00Z", "additionalPurchasePlans": ["plan-buy-ups", "plan-buy-fedex"]`, 1)
+	tenant := pcNew(t, domain.NewTenantID, pcTenant)
+	previewCommand, err := decodePublication(t, withPlans).PreviewCommand(tenant)
+	if err != nil {
+		t.Fatalf("preview command: %v", err)
+	}
+	preview, err := application.NewPreviewCommercialPublicationHandler().Handle(context.Background(), previewCommand)
+	if err != nil || preview.Outcome() != application.CommercialPublicationPreviewed {
+		t.Fatalf("preview = %q, %v", preview.Outcome(), err)
+	}
+	if previewed, _ := preview.Canonical(); !strings.HasPrefix(previewed.Digest().String(), "PCC-4:") {
+		t.Fatalf("digest %s does not carry PCC-4", previewed.Digest())
+	}
+	if plans := previewCommand.Content.SupplierAgreement.AdditionalPurchasePlans; len(plans) != 2 || plans[1].String() != "plan-buy-fedex" {
+		t.Fatalf("卡没有照序到达领域：%v", plans)
+	}
+
+	repeated := strings.Replace(supplierAgreementPayload, `"effectiveEndsAt": "2026-12-31T16:00:00Z"`,
+		`"effectiveEndsAt": "2026-12-31T16:00:00Z", "additionalPurchasePlans": ["plan-buy-1", "plan-buy-ups", "plan-buy-ups"]`, 1)
+	_, _, err = decodePublication(t, repeated).Publication(tenant)
+	var problems *commercialhttp.PublicationPayloadProblems
+	if !errors.As(err, &problems) {
+		t.Fatalf("err = %v (%T), want *PublicationPayloadProblems", err, err)
+	}
+	fields := map[string]string{}
+	for _, problem := range problems.Problems {
+		fields[problem.Field] = problem.Code
+	}
+	if len(fields) != 2 || fields["supplierAgreement.additionalPurchasePlans[0]"] != commercialhttp.ProblemCodeListEmptyOrDuplicate ||
+		fields["supplierAgreement.additionalPurchasePlans[2]"] != commercialhttp.ProblemCodeListEmptyOrDuplicate {
+		t.Fatalf("逐条问题 = %v", fields)
+	}
+}

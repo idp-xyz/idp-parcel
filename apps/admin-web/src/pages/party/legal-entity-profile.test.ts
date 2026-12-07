@@ -6,7 +6,6 @@ import {
   addressCopyText,
   addressLinesOf,
   addressText,
-  bankAccountCurrencyOptions,
   emptyLegalEntityProfileDraft,
   glueBracketGroups,
   invoiceTitleRowsOf,
@@ -479,13 +478,6 @@ test('收款账户：带入与再保存保全、缺项按格点名、重复先�
   equal(profileMaintenanceNotes(source).some((note) => note.includes('收款账户')), false);
   deepEqual(profileMaintenanceNotes(revision({ invoicingRegistered: true, invoiceTitle: 'SYN 抬头', representative: { kind: 'LEGAL_REPRESENTATIVE', name: 'SYN' }, contacts: [{ name: 'SYN', email: 'a@example.invalid' }] })), ['未登记收款账户，对账单与发票上印不出收款账户']);
   equal(profileMaintenanceNotes(revision({})).some((note) => note.includes('收款账户')), false);
-
-  deepEqual(bankAccountCurrencyOptions({ countries: new Map(), currencies: new Map([['CNY', '人民币'], ['USD', '美元'], ['SYN', '']]) }), [
-    { value: 'CNY', label: '人民币（CNY）' },
-    { value: 'USD', label: '美元（USD）' },
-    { value: 'SYN', label: 'SYN' },
-  ]);
-  deepEqual(bankAccountCurrencyOptions({ countries: new Map(), currencies: new Map() }), []);
 });
 
 // Covers（票 company-subject-ux/06 第 3 条）：主抬头语言与其他语言的抬头带入再保存原样保全、留空缺席、整行空着不送；

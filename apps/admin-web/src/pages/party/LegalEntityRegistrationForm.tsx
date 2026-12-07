@@ -25,10 +25,14 @@ import {
 import { advancedGroupOpen } from './registration-form';
 import { listIdentityRegistrationNumberTypes, useRegistrationNumberTypeCandidates } from './registration-number-type-candidates';
 import { businessPartyPayloadOf } from './business-party-form';
+import { useRefdataNames } from '../use-refdata-names';
+import { listCountryEnablements, type EnablementListResponseBody } from '../reference-data/api';
+import { enableCountriesHint, enabledCodesOf, enabledCountryOptions, notEnabledNote } from '../reference-data/enabled-codes';
 import {
+  activeTypeNames,
   companionPartyIdOf,
   emptyLegalEntityDraft,
-  identityCountryOptions,
+  identityTypeEmptyNote,
   identityTypeOptions,
   legalEntityDraftUnsaved,
   legalEntityLocalProblems,
@@ -80,8 +84,6 @@ const kind = 'legal-entity';
 const endpoint = `POST ${commercialRegistrationEndpoints[kind]}`;
 // 收在高级组里的两格；组里有问题时组一律展开，问题不被收起藏住。
 const advancedPaths = ['legalEntities[0].revision', 'legalEntities[0].identityCorrectionBasis'];
-const numberTypeCatalogueHint = '先到「基础数据 › 注册号类型」配置';
-
 export function LegalEntityRegistrationForm({
   knownEntities,
   onRegistered,
@@ -111,11 +113,20 @@ export function LegalEntityRegistrationForm({
   }, [onUnsavedChange, unsaved]);
   useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
 
-  // 国家候选读身份层类型那一问，每一行的类型格共用按注册地收窄的那一问（registration-number-type-candidates.ts）。还没选注册地时
-  // 类型格交国家那一问：它答了，按空国家挑出零项，显「先选注册地」那句。
+  // 注册地的选项显国家名：订阅名表，读回时重绘。
+  const refdataNames = useRefdataNames();
+  // 注册地只列本公司启用着的国家 / 地区（启用范围管住新登记）。每次打开都现问：人常是刚去基础数据启用了一个国家再回来。
+  const enabledCountries = useLoaded(listCountryEnablements, { fresh: true });
+  // 每一行的类型格共用按注册地收窄的那一问（registration-number-type-candidates.ts）。还没选注册地时类型格交身份层不分国家的
+  // 那一问：它答了，按空国家挑出零项，显「先选注册地」那句。
   const identityTypes = useLoaded(listIdentityRegistrationNumberTypes);
   const countryTypes = useRegistrationNumberTypeCandidates('IDENTITY', draft.registrationCountry);
   const typeCandidates = draft.registrationCountry.trim() === '' ? identityTypes : countryTypes;
+  const profileTypes = useRegistrationNumberTypeCandidates('PROFILE', draft.registrationCountry);
+  const typeEmptyNote = identityTypeEmptyNote(
+    draft.registrationCountry,
+    profileTypes?.kind === 'outcome' ? activeTypeNames(profileTypes.body.registrationNumberTypes) : null,
+  );
   // 参与方册读一次：选已有档案的下拉与一并登记那组的「编码已在册」提示共用这一份。
   const partyCatalogue = useLoaded(listBusinessParties);
   const knownParties = partyCatalogue?.kind === 'outcome' ? partyCatalogue.body.parties : null;
@@ -206,19 +217,20 @@ export function LegalEntityRegistrationForm({
               <span className="block type-body text-idpxyz-breadcrumb mt-1">{identifierNote}</span>
             </Field>
 
-            <ReferencePickerFor<RegistrationNumberTypeListResponseBody>
-              answer={identityTypes}
+            <ReferencePickerFor<EnablementListResponseBody>
+              answer={enabledCountries}
               label="注册地（国家 / 地区）*"
               path="legalEntities[0].registrationCountry"
               problems={problems}
               value={draft.registrationCountry}
               locked={locked}
               onChange={(registrationCountry) => patch({ registrationCountry })}
-              optionsOf={(body) => identityCountryOptions(body.registrationNumberTypes)}
-              emptyNote={`还没有配置任何注册号类型：${numberTypeCatalogueHint}。`}
-              readFace="注册号类型目录"
+              optionsOf={(body) => enabledCountryOptions(enabledCodesOf(body.enablements), refdataNames)}
+              emptyNote={`本公司还没有启用任何国家 / 地区：${enableCountriesHint}。`}
+              readFace="本公司启用的国家 / 地区"
               manualPlaceholder="国家 / 地区码（如 CN、SG）"
-              optionsNote={`只能选已配置注册号类型的国家 / 地区；要加别的国家，${numberTypeCatalogueHint}。`}
+              optionsNote={`只列本公司已启用的国家 / 地区；要用别的国家，${enableCountriesHint}。`}
+              unknownNote={notEnabledNote}
             />
 
             {/* 往来单位档案二选一：缺省一并登记，选已有时那组收起、下拉照旧。单选是原生控件，与结算页的做法一样。 */}
@@ -324,7 +336,7 @@ export function LegalEntityRegistrationForm({
                       locked={locked}
                       onChange={(typeCode) => setNumberRow(index, { typeCode })}
                       optionsOf={(body) => identityTypeOptions(body.registrationNumberTypes, draft.registrationCountry)}
-                      emptyNote={`先选注册地；该国家 / 地区还没有配置注册号类型时，${numberTypeCatalogueHint}。`}
+                      emptyNote={typeEmptyNote}
                       readFace="注册号类型目录"
                       manualPlaceholder="类型码（如 USCC、UEN）"
                     />

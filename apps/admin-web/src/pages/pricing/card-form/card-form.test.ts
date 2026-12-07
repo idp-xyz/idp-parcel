@@ -19,7 +19,7 @@ import {
   suggestChargeCode,
   type CardFormState,
 } from './model';
-import { conditionCategoryChoices, currencyChoices } from './options';
+import { conditionCategoryChoices, currencyChoices, enabledCurrencyChoices } from './options';
 import { mapProblems, problemCountsByStep, problemWords, unlocatedWords } from './problems';
 import { sampleState } from './sample';
 import { validateAll, validateStep } from './validate';
@@ -703,6 +703,22 @@ test('币种：目录读不到就用规格口的码；规格口没给取值（�
   delete currency.allowedValues;
   deepEqual(currencyChoices(old, [{ code: 'CNY', label: '人民币（CNY）' }]).options, [{ value: 'CNY', label: '人民币（CNY）' }]);
   equal(currencyChoices(old, null).options, null);
+});
+
+test('币种下拉只列本公司启用着的；启用范围读不到不收窄；当前值没启用时留一项并括注', () => {
+  const options = [
+    { value: 'CNY', label: '人民币（CNY）' },
+    { value: 'SGD', label: '新加坡元（SGD）' },
+    { value: 'USD', label: '美元（USD）' },
+  ];
+  deepEqual(enabledCurrencyChoices(options, null, 'USD'), options);
+  deepEqual(
+    enabledCurrencyChoices(options, ['CNY', 'SGD'], '').map((option) => option.value),
+    ['CNY', 'SGD'],
+  );
+  deepEqual(enabledCurrencyChoices(options, ['CNY'], 'CNY'), [options[0]]);
+  deepEqual(enabledCurrencyChoices(options, ['CNY'], 'USD'), [options[0], { value: 'USD', label: '美元（USD）（本公司没有启用）' }]);
+  deepEqual(enabledCurrencyChoices(options, [], 'JPY'), [{ value: 'JPY', label: 'JPY（本公司没有启用）' }]);
 });
 
 test('币种不在规格口的取值里会被本地拦下', () => {

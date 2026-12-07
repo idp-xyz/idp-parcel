@@ -121,7 +121,8 @@ func TestQuotationReplyStringNamesEveryNonZeroConstant(t *testing.T) {
 		domain.QuotationReadingAccepted.String() != "ACCEPTED" ||
 		domain.QuotationReadingRejected.String() != "REJECTED" ||
 		domain.QuotationReadingExpired.String() != "EXPIRED" ||
-		domain.QuotationReadingPriceWithdrawn.String() != "REFERENCED_PRICE_WITHDRAWN" {
+		domain.QuotationReadingPriceWithdrawn.String() != "REFERENCED_PRICE_WITHDRAWN" ||
+		domain.QuotationReadingNotYetValid.String() != "NOT_YET_VALID" {
 		t.Fatal("读法的名字没覆盖全部取值")
 	}
 }
@@ -147,6 +148,11 @@ func TestQuotationReadingFollowsReplyThenWithdrawalThenExpiry(t *testing.T) {
 	expired, err := domain.ReadQuotation(send, domain.QuotationReply{}, false, false, end)
 	if err != nil || expired.Status != domain.QuotationReadingExpired {
 		t.Fatalf("终点不算在内 = %+v, %v", expired, err)
+	}
+	// 起点之前是还没到，不是已过期：发出时把起点定在明天的报价，今天读到的是未到有效期。
+	early, err := domain.ReadQuotation(send, domain.QuotationReply{}, false, false, start.Add(-time.Microsecond))
+	if err != nil || early.Status != domain.QuotationReadingNotYetValid {
+		t.Fatalf("起点之前 = %+v, %v", early, err)
 	}
 	pending, err := domain.ReadQuotation(send, domain.QuotationReply{}, false, false, start)
 	if err != nil || pending.Status != domain.QuotationReadingPending || pending.ReferencedDraftWithdrawn {

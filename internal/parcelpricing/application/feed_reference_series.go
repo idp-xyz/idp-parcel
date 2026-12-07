@@ -31,7 +31,7 @@ const (
 	// FeedTranscriptionRefused：原文读得出但装不进这条序列（公布顺序倒置、序列不符、立不住）；
 	// 同样留缺口、出一条可观察记录。
 	FeedTranscriptionRefused
-	// FeedRegistrationRefused：登记册给了治理答案（同版本内容冲突、形状不同、不受理）；原行未被
+	// FeedRegistrationRefused：登记用例给了治理答案（同版本内容冲突、形状不同、不受理、币种租户没启用）；原行未被
 	// 顶替，人工续办。
 	FeedRegistrationRefused
 	// FeedNotAccepted：命令不合法（缺租户或序列），未到达任何依赖。
@@ -100,6 +100,9 @@ type FeedReferenceSeriesDeps struct {
 	// Registered 与 PricedScopes 交给代写复核那一步：免复核的一版由连接器身份代写通过，那一刻起在用，同样要交「参数已登记」。
 	Registered   ports.PricingParameterRegisteredHandoff
 	PricedScopes ports.PricingParameterBindingView
+	// EnabledCurrencies 是启用范围的门，原样交给内部的登记用例：喂价走的是同一条登记路，金额序列的新版本同样要币种启用着。
+	// 被拒时本编排答 FeedRegistrationRefused 并出一条可观察记录。
+	EnabledCurrencies ports.EnabledCurrencies
 }
 
 // FeedReferenceSeriesHandler 编排来源喂价（ADR-0099 决定六）：抓取 → 存放本体 → 转录 → 走同一
@@ -116,8 +119,10 @@ type FeedReferenceSeriesHandler struct {
 // 系统代写那一格，规则不在它的判据里。
 func NewFeedReferenceSeriesHandler(deps FeedReferenceSeriesDeps) *FeedReferenceSeriesHandler {
 	return &FeedReferenceSeriesHandler{
-		deps:      deps,
-		registrar: NewRegisterReferenceSeriesHandler(RegisterReferenceSeriesDeps{Register: deps.Register}),
+		deps: deps,
+		registrar: NewRegisterReferenceSeriesHandler(RegisterReferenceSeriesDeps{
+			Register: deps.Register, EnabledCurrencies: deps.EnabledCurrencies, RegisteredVersions: deps.Versions,
+		}),
 		reviewer: NewReviewReferenceSeriesHandler(ReviewReferenceSeriesDeps{
 			Versions: deps.Versions, Reviews: deps.Reviews, Clock: deps.Clock,
 			Registered: deps.Registered, PricedScopes: deps.PricedScopes,

@@ -17,6 +17,7 @@ import (
 	pricingapp "go.idp.xyz/idp-parcel/internal/parcelpricing/application"
 	pricingdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
+	pcapplication "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber/docnumberpg"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
@@ -93,7 +94,7 @@ func walkOperations(ctx context.Context, db *bentopg.DB) error {
 		return fmt.Errorf("装配单据编号序列：%w", err)
 	}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: docCatalogue, Book: docBook, Sequences: docSeqs, Transactions: docBook, Secrets: docnumber.SecretTable{}, Clock: opClock,
+		Catalogue: docCatalogue, Book: docBook, Sequences: docSeqs, Transactions: docBook, Secrets: docBook, Clock: opClock,
 	})
 	if err != nil {
 		return fmt.Errorf("装配单据编号分配器：%w", err)
@@ -259,7 +260,17 @@ func walkOperations(ctx context.Context, db *bentopg.DB) error {
 	}
 
 	// 1. 仓库、库区、库位类型、库位、包材五册主数据
-	whHandler := whapp.NewRegisterWarehouseHandler(warehouses, clock)
+	// 与生产装配同一道门：仓的地址国家要是租户启用着的。演示种子在商业那一节先启用了 CN 与 SG。cmd/internal 下的那份装配
+	// 这里导不进来（scripts 不在 cmd 之下），照同一个判法、同一本册自己装。
+	enablements, err := pcpostgres.NewReferenceEnablements(db)
+	if err != nil {
+		return err
+	}
+	warehouseCountries, err := whparty.NewEnabledReferences(pcapplication.NewReferenceEnablementGate(enablements, clock))
+	if err != nil {
+		return err
+	}
+	whHandler := whapp.NewRegisterWarehouseHandler(warehouses, clock).WithEnabledCountries(warehouseCountries)
 	zoneHandler := whapp.NewRegisterZoneHandler(zones, warehouses, clock)
 	locTypeHandler := whapp.NewRegisterLocationTypeHandler(locTypes, warehouses, clock)
 	locHandler := whapp.NewRegisterLocationHandler(locations, warehouses, zones, locTypes, clock)
@@ -508,7 +519,8 @@ func walkOperations(ctx context.Context, db *bentopg.DB) error {
 	}
 
 	// 3. 货主商品档案与仓测尺寸重量
-	goodsHandler := whapp.NewRegisterGoodsHandler(goods, warehouses, stock, ownerLookup, clock)
+	goodsHandler := whapp.NewRegisterGoodsHandler(goods, warehouses, stock, ownerLookup, clock).
+		WithEnabledReferences(warehouseCountries, warehouseCountries)
 	measHandler := whapp.NewRecordWarehouseMeasurementHandler(measurements, warehouses, goods, cartons, opClock)
 
 	if err := db.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {

@@ -91,6 +91,45 @@ export const estimateMissingLabels: Record<string, string> = {
   MEASUREMENT: '重量或量纲（这一件的重量或重量单位读不出，计价只取申报的测量，不替你补）',
 };
 
+// 评价问题项按码给运营一句中文：说清缺什么、找谁补。引擎的 message 是英文排障句，只进技术详情。
+export const evaluationIssueLabels: Record<string, string> = {
+  INVALID_REQUEST: '计价请求不完整，系统没法算；请把计费编号告诉管理员',
+  CANONICALIZATION_VERSION_UNSUPPORTED: '这张价卡的数值规范版本系统不认得；请把计费编号告诉管理员',
+  VERSION_MANIFEST_MISMATCH: '用到的价卡、目录或序列版本与登记的对不上；请价卡负责人核对',
+  PLAN_CONTENT_MISMATCH: '价卡内容与登记时的对不上；请价卡负责人核对',
+  PRICING_SCOPE_MISMATCH: '价卡的适用范围与这次计价的范围对不上',
+  AGGREGATION_SUBJECT_MISMATCH: '价卡的计价对象（按件、按票或按主单）与这次计价的对象对不上',
+  VERSION_NOT_APPLICABLE: '计价时间不在这张价卡的有效期内',
+  PLAN_STRUCTURES_NOT_EXECUTABLE: '价卡里的计价结构执行不了；请价卡负责人检查价卡',
+  PACKAGE_FEATURES_UNAVAILABLE: '这一件的重量或尺寸读不出，补齐后再算',
+  REFERENCE_SERIES_VERSION_MISMATCH: '价卡绑的汇率或费率序列版本与读到的对不上；请价卡负责人核对',
+  REFERENCE_SERIES_CURRENCY_MISMATCH: '价卡绑的汇率序列币种对不上；请价卡负责人检查绑定',
+  EXCHANGE_RATE_UNRESOLVED: '缺这一天的汇率：价卡币种与结算币种不同，要在参考序列里登记并复核这一期汇率',
+  REFERENCE_SERIES_UNRESOLVED: '缺这一期的燃油费率或公布金额：要在参考序列里登记并复核这一期',
+  AMOUNT_PRECISION_UNDECLARED: '价卡没写金额取整规则，合计按原值给出、没有取整',
+  REPLAY_RESULT_MISMATCH: '重算结果与原来那份对不上',
+  DIMENSIONS_REQUIRED: '缺尺寸：这张价卡按体积重判价，要给长宽高',
+  PIECE_MEASUREMENTS_REQUIRED: '缺逐件的重量与尺寸：这张价卡按每件分别计重',
+  ADDRESS_NATURE_REQUIRED: '缺收件地址性质：这张价卡对商业 / 住宅地址收费不同，要选一个，系统不替你假定',
+  RATE_NOT_FOUND: '价格表里没有这一格：重量或分区超出了价卡列的档位；请价卡负责人检查价格表',
+  ZONE_UNRESOLVED: '这个邮编查不到分区（不在价卡绑的分区目录里）：核对邮编，或请价卡负责人补分区目录',
+  REMOTE_TIER_UNRESOLVED: '这个邮编查不到偏远档位（不在价卡绑的偏远地区目录里）：核对邮编，或请价卡负责人补目录',
+  REFERENCE_CATALOGUE_MISMATCH: '价卡绑的分区或偏远地区目录版本与读到的对不上；请价卡负责人核对',
+  WEIGHT_UNIT_MISMATCH: '重量单位对不上：这一件的重量单位与价卡某处写的单位不同，这一步系统不换算；请价卡负责人核对价卡的单位',
+  LENGTH_UNIT_MISMATCH: '尺寸单位对不上：这一件的尺寸单位与价卡某处写的单位不同，这一步系统不换算；请价卡负责人核对价卡的单位',
+  RATE_TABLE_CONFLICT: '价格表里档位重叠，这一件同时落进两格；请价卡负责人检查价格表',
+  NEGATIVE_TOTAL: '扣减后合计成了负数，不给金额；请价卡负责人检查价卡',
+  CALCULATION_FAILED: '计算中途出错，没给金额；请把计费编号告诉管理员',
+};
+
+// 排除条款的 message 是价卡上租户写的条款原文，原样上屏。
+export const evaluationIssueCodesShownAsWritten: ReadonlySet<string> = new Set(['EXCLUDED_BY_RATE_CARD']);
+
+export function evaluationIssueText(issue: { code: string; message: string }): string {
+  if (evaluationIssueCodesShownAsWritten.has(issue.code)) return issue.message;
+  return evaluationIssueLabels[issue.code] ?? issue.message;
+}
+
 // 收件地址性质（ADR-0347 决定四）：封闭词，声明由发起方给，计价不推断。
 export const addressNatureLabels: Record<string, string> = {
   COMMERCIAL: '商业地址',

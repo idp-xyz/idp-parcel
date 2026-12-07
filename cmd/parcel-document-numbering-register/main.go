@@ -5,8 +5,9 @@
 //
 // 登记族：
 //   - time-zone 租户的单据编号时区一版（ADR-0355 决定七）：IANA 时区名与生效时刻。租户取值、无默认。
-//   - rule 一类单据的一版租户规则（ADR-0355 决定五）：类型代码、模板与生效时刻。用加扰流水的模板要该租户在实例配置里
-//     配了加扰密钥（docnumber.ScrambleSecretsFileEnv），本口与 parcel-api 读同一项。
+//   - rule 一类单据的一版租户规则（ADR-0355 决定五）：类型代码、模板与生效时刻。用加扰流水的模板要该租户先有加扰密钥。
+//   - scramble-secret 给租户生成加扰密钥：输入只有 tenantId，密钥由编排出随机值、落在租户库里，不打印。一个租户至多一把，
+//     再跑答已有结果。在线口是管理台「设置 → 单据编号」页上的那个按钮，两边调同一个编排。
 //
 // 输入是一份登记行 JSON（-kind 指族，-file 指路径），字段与在线口的载荷一一对应、另加 tenantId；未知字段一律拒绝。原样
 // 再登答已有结果。
@@ -46,14 +47,15 @@ const (
 )
 
 const (
-	kindTimeZone = "time-zone"
-	kindRule     = "rule"
+	kindTimeZone       = "time-zone"
+	kindRule           = "rule"
+	kindScrambleSecret = "scramble-secret"
 )
 
 // registeredBy 是本口记在册上的登记人：受控登记口不认识操作者，记下的是授权所凭的那道运维边界。
 const registeredBy = "CONTROLLED-CLI/parcel-document-numbering-register"
 
-var supportedKinds = []string{kindTimeZone, kindRule}
+var supportedKinds = []string{kindTimeZone, kindRule, kindScrambleSecret}
 
 // registrar 是本口转交的登记：与 parcel-api 的登记口是同一个包进事务的编排。
 type registrar = docnumbering.Registrations
@@ -77,9 +79,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "读取登记行：%v\n", err)
 		os.Exit(exitUsage)
 	}
-	secrets, err := docnumbering.LoadScrambleSecrets(os.Getenv, os.ReadFile, nil)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "读取加扰密钥：%v\n", err)
+	if err := docnumber.RejectRetiredScrambleSecretsFile(os.Getenv); err != nil {
+		fmt.Fprintf(os.Stderr, "实例配置：%v\n", err)
 		os.Exit(exitUsage)
 	}
 
@@ -95,7 +96,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "构造框架 DB：%v\n", err)
 		os.Exit(exitUndecided)
 	}
-	built, err := buildRegistrar(db, secrets)
+	built, err := buildRegistrar(db)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "装配登记口：%v\n", err)
 		os.Exit(exitUndecided)
@@ -106,10 +107,10 @@ func main() {
 	os.Exit(code)
 }
 
-// buildRegistrar 装本口的编排，与 parcel-api 装的是同一个（docnumbering.Build）：同一份类型汇总、同一本册、同一项
-// 加扰密钥配置。
-func buildRegistrar(db *bentopg.DB, secrets docnumber.ScrambleSecrets) (registrar, error) {
-	numbers, err := docnumbering.Build(db, secrets)
+// buildRegistrar 装本口的编排，与 parcel-api 装的是同一个（docnumbering.Build）：同一份类型汇总、同一本册，加扰密钥也读
+// 册旁边同一处。
+func buildRegistrar(db *bentopg.DB) (registrar, error) {
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		return registrar{}, fmt.Errorf("装配编号组件：%w", err)
 	}
@@ -126,6 +127,11 @@ type timeZoneInput struct {
 type ruleInput struct {
 	TenantID string `json:"tenantId"`
 	docnumberhttp.RuleRegistrationPayload
+}
+
+// scrambleSecretInput 是生成加扰密钥的输入：只有租户。密钥不从文件里收——收了就等于让人起密钥。
+type scrambleSecretInput struct {
+	TenantID string `json:"tenantId"`
 }
 
 // execute 把一份登记输入推进到登记册答案：译装 → 在环境事务内交编排 → 答案译成退出码。译装失败当场拒，不进事务。
@@ -159,6 +165,23 @@ func execute(ctx context.Context, kind string, raw []byte, built registrar) (str
 			return message, code
 		}
 		return answer(kind, result.Outcome, fmt.Sprintf("%s %s，%s 起", result.Version.Type, result.Version.Template, result.Version.EffectiveFrom.Format(time.RFC3339)))
+	case kindScrambleSecret:
+		var input scrambleSecretInput
+		if err := decodeStrict(raw, &input); err != nil {
+			return fmt.Sprintf("%s: 译装被拒：%v", kind, err), exitUsage
+		}
+		result, err := built.GenerateScrambleSecret(ctx, docnumber.GenerateScrambleSecretCommand{Tenant: input.TenantID, RegisteredBy: registeredBy})
+		if message, code, done := failure(kind, err); done {
+			return message, code
+		}
+		// 只说生成了没有与登记时刻；密钥本身不出现在输出里。
+		message := fmt.Sprintf("%s: %s（%s）", kind, result.Outcome, result.Standing.RegisteredAt.Format(time.RFC3339))
+		switch result.Outcome {
+		case docnumber.ScrambleSecretGenerated, docnumber.ScrambleSecretExisting:
+			return message, exitRegistered
+		default:
+			return fmt.Sprintf("%s: 未知应用结果 %q", kind, result.Outcome), exitUndecided
+		}
 	default:
 		return fmt.Sprintf("未知登记族 %q（支持 %s）", kind, strings.Join(supportedKinds, " / ")), exitUsage
 	}

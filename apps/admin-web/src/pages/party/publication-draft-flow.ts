@@ -99,8 +99,8 @@ export function currentAnswer<Body>(entry: KeyedAnswer<Body> | null, key: string
 }
 
 /**
- * 再点「批准」也不会换结果。`NOT_CONFIGURED` 是租户还没登记审批职责规则（ADR-0362）：登记口在受控命令行，
- * 这页再送同一份载体仍是这一句。按钮收回，不把「再点一次」摆成续办。
+ * 再点「批准」也不会换结果。`NOT_CONFIGURED` 是本公司还没登记审批职责规则：登记口在「操作者与授予」的「审批规则」里，
+ * 由管人的同事来登，这页再送同一份载体仍是这一句。按钮收回，不把「再点一次」摆成续办。
  */
 export function approvalExhausted(flow: PublicationFlowState, key: string): boolean {
   return outcomeOf(flow.approval, key) === 'NOT_CONFIGURED';
@@ -162,6 +162,22 @@ export interface DecisionPanel {
   status: string;
   approve: DecisionState;
   publish: DecisionState;
+}
+
+/**
+ * 各步的答复哪几句还摆在屏上：只留最新一步的。后一步有了答复（不论成没成），前一步那句说的就是过去的事——
+ * 「预览通过，还没有保存」「现在的状态：待批准」留到发布之后，会与「已发布」并排。发布的答复始终摆着。
+ */
+export function stepNotesShown(answered: { preview: boolean; submission: boolean; approval: boolean; publication: boolean }): {
+  preview: boolean;
+  submission: boolean;
+  approval: boolean;
+} {
+  return {
+    preview: answered.preview && !answered.submission && !answered.approval && !answered.publication,
+    submission: answered.submission && !answered.approval && !answered.publication,
+    approval: answered.approval && !answered.publication,
+  };
 }
 
 /**

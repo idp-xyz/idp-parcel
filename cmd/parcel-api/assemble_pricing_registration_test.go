@@ -41,6 +41,11 @@ func TestTheWiredPricingRegistrationsRecordAgainstARealDatabase(t *testing.T) {
 	cardRegistration := syntheticPriceCardRegistration(t)
 	publishDirectionAuthorizationForCard(t, db, cardRegistration)
 	cardCommand := pricingapp.RegisterPriceCardCommand{Registration: cardRegistration}
+	// 启用范围管住新登记：授权过了、卡的币种租户没启用，登记答 CURRENCY_NOT_ENABLED；启用之后同一份照常入册。
+	if refused, err := cards.Handle(t.Context(), cardCommand); err != nil || refused != pricingapp.PriceCardRegistrationCurrencyNotEnabled {
+		t.Fatalf("币种没启用时价卡登记 outcome = %s err = %v, 想要 CURRENCY_NOT_ENABLED", refused, err)
+	}
+	enableCardCurrency(t, db, cardRegistration)
 	cardRecorded, err := cards.Handle(t.Context(), cardCommand)
 	if err != nil {
 		t.Fatalf("价卡首登：%v", err)

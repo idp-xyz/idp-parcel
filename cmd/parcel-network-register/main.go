@@ -45,6 +45,8 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
+	nrpartycommercial "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/partycommercial"
 	adapter "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/adapters/registrationjson"
 	"go.idp.xyz/idp-parcel/internal/networkrouting/application"
@@ -125,14 +127,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "构造框架 DB：%v\n", err)
 		os.Exit(exitUndecided)
 	}
-	catalog, err := adapter.NewNetworkCatalog(db)
+	registration, err := catalogRegistrationOn(db)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "构造网络目录：%v\n", err)
-		os.Exit(exitUndecided)
-	}
-	registration, err := application.NewNetworkCatalogRegistration(catalog)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "构造登记用例：%v\n", err)
+		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(exitUndecided)
 	}
 	facts, err := adapter.NewAutoRerouteFactsCatalog(db)
@@ -149,6 +146,29 @@ func main() {
 	}, db.Transactor())
 	fmt.Println(message)
 	os.Exit(code)
+}
+
+// catalogRegistrationOn 在 db 上装目录七族的登记用例，连同启用范围的门：服务区域覆盖的国家要是租户此刻启用着的，与在线登记口
+// 同一道门、同一只（enablement.Gate）。灌目录之前先启用用到的国家（parcel-commercial register-reference-enablements）。
+// 收成一个函数，是让本口的真库用例走的就是 main 走的这一份装配。
+func catalogRegistrationOn(db *bentopg.DB) (*application.NetworkCatalogRegistration, error) {
+	catalog, err := adapter.NewNetworkCatalog(db)
+	if err != nil {
+		return nil, fmt.Errorf("构造网络目录：%w", err)
+	}
+	registration, err := application.NewNetworkCatalogRegistration(catalog)
+	if err != nil {
+		return nil, fmt.Errorf("构造登记用例：%w", err)
+	}
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return nil, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+	enabledCountries, err := nrpartycommercial.NewEnabledCountries(gate)
+	if err != nil {
+		return nil, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+	return registration.WithEnabledCountries(enabledCountries), nil
 }
 
 // execute 把一行登记推进到应用答案：按族译装（未知字段拒绝、封闭枚举逐格译），再在

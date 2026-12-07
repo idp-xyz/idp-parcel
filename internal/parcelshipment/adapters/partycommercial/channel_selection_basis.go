@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	psdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	psports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
@@ -54,6 +55,17 @@ var (
 	ErrSupplierAgreementTerminated = errors.New("parcel shipment: supplier agreement is terminated at the selection time")
 	// ErrSupplierAgreementNotEffective 说那一版协议未生效或有效区间没盖住择优时点。
 	ErrSupplierAgreementNotEffective = errors.New("parcel shipment: supplier agreement is not effective at the selection time")
+	// ErrSupplierAgreementPlanNotAgreed 说候选按之出价的那张卡不是那一版协议约定的采购价卡：成本不是按这份协议算的，
+	// 续办是改协议源的选法或在协议里约定这张卡。
+	ErrSupplierAgreementPlanNotAgreed = errors.New("parcel shipment: the rate's pricing plan is not agreed by the supplier agreement")
+
+	// ErrChannelProductNotRegistered 说候选的渠道产品从未在渠道产品册登记。
+	ErrChannelProductNotRegistered = errors.New("parcel shipment: channel product not registered")
+	// ErrChannelProductNotOffered 说渠道产品的有效区间没盖住择优时点（未开始或已停用）。
+	ErrChannelProductNotOffered = errors.New("parcel shipment: channel product is not offered at the selection time")
+	// ErrChannelProductProviderMismatch 说那一版协议的供应商不是这个渠道产品的服务方：按它结算等于向没卖这项服务的
+	// 一方付钱。续办是改协议源的选法或改渠道产品登记，不是换一条授权。
+	ErrChannelProductProviderMismatch = errors.New("parcel shipment: supplier agreement is with another party than the channel product's provider")
 
 	// ErrAcceptanceResolutionNotConfigured 说接受时解析回指没装。查无委托、成员未接受、身份或包裹为空不是这一格。
 	ErrAcceptanceResolutionNotConfigured = errors.New("parcel shipment: acceptance resolution source not configured")
@@ -109,14 +121,15 @@ type ChannelAccountUseReader interface {
 	) (pcdomain.ChannelAccountUseAuthorizationRegistration, bool, error)
 }
 
-// ChannelSelectionBasisTranslatorDeps 收拢账号使用授权、供应商协议、接受时解析回指，以及账号使用授权读口与协议内容读口。
-// 前两格是实例半边，解析回指不是。输入超过构造器能看清的程度，按本仓分界用结构体。
+// ChannelSelectionBasisTranslatorDeps 收拢账号使用授权、供应商协议、接受时解析回指，以及账号使用授权、协议内容与渠道产品
+// 三个读口。前两格是实例半边，解析回指不是。输入超过构造器能看清的程度，按本仓分界用结构体。
 type ChannelSelectionBasisTranslatorDeps struct {
 	Accounts       ChannelAccountUseSource
 	Agreements     SupplierAgreementSource
 	Resolutions    AcceptanceResolutionSource
 	Authorizations ChannelAccountUseReader
 	Contents       pcports.SupplierAgreementContentView
+	Channels       pcports.ChannelProductLookup
 }
 
 // ChannelSelectionBasisTranslator 把择优步选中的候选译成建立面单交易所需的「择优结果」。
@@ -135,6 +148,9 @@ func NewChannelSelectionBasisTranslator(deps ChannelSelectionBasisTranslatorDeps
 	if deps.Contents == nil {
 		return nil, fmt.Errorf("parcel shipment party commercial: supplier agreement content view is nil")
 	}
+	if deps.Channels == nil {
+		return nil, fmt.Errorf("parcel shipment party commercial: channel product lookup is nil")
+	}
 	return &ChannelSelectionBasisTranslator{deps: deps}, nil
 }
 
@@ -143,8 +159,8 @@ var _ psports.ChannelSelectionBasisTranslator = (*ChannelSelectionBasisTranslato
 // TranslateSelectedCandidate 交回七格齐备的择优结果，或在第一个答不出的格具名停下。
 //
 // 次序：先核手上这份选中候选译得出去（费率在场、候选译成渠道产品引用），再问账号使用授权、供应商协议、
-// 接受时解析，再去账号使用授权读口与协议内容读口取回并核，最后折成对象。源先问、读口后取：源答不上来时读口取回的东西没处用，
-// 而读口可能是一次远程读。
+// 接受时解析，再去账号使用授权读口与协议内容读口取回并核，再核费率的卡在协议里、协议供应商是渠道产品的服务方，最后折成
+// 对象。源先问、读口后取：源答不上来时读口取回的东西没处用，而读口可能是一次远程读。
 func (translator *ChannelSelectionBasisTranslator) TranslateSelectedCandidate(
 	ctx context.Context,
 	query psports.ChannelSelectionQuery,
@@ -184,8 +200,55 @@ func (translator *ChannelSelectionBasisTranslator) TranslateSelectedCandidate(
 	if err != nil {
 		return psdomain.SelectedChannelBasis{}, err
 	}
+	if err := agreesRate(agreement, rate); err != nil {
+		return psdomain.SelectedChannelBasis{}, err
+	}
+	if err := translator.channelProvidedBy(ctx, query, keys, channel, agreement); err != nil {
+		return psdomain.SelectedChannelBasis{}, err
+	}
 
 	return selectedChannelBasisOf(selected, rate, authorization, agreement, resolution)
+}
+
+// agreesRate 核候选按之出价的那张卡是那一版协议约定的采购价卡。费率引用照「方案/版本」写，由 parcel-pricing 成本桥
+// 的 withRateReference 拼成；拆不开的费率是那一侧写坏了，不是「卡不在协议里」。
+func agreesRate(agreement pcdomain.SupplierAgreement, rate psdomain.ChannelRateReference) error {
+	text := rate.String()
+	cut := strings.LastIndex(text, "/")
+	if cut <= 0 || cut == len(text)-1 {
+		return fmt.Errorf("%w: rate %q is not plan/version", ErrUntranslatableQuery, text)
+	}
+	if !agreement.AgreesPricingPlanVersion(text[:cut], text[cut+1:]) {
+		return fmt.Errorf("%w: rate %s, agreement %s/%s", ErrSupplierAgreementPlanNotAgreed,
+			text, agreement.Version().ObjectID(), agreement.Version().Version())
+	}
+	return nil
+}
+
+// channelProvidedBy 核候选的渠道产品在册、择优时点在供，且那一版协议的供应商就是它的服务方。服务方与结算相对方都取协议的
+// 供应商（见 selectedChannelBasisOf），这一条保证它们说的是卖这项服务的那一方。
+func (translator *ChannelSelectionBasisTranslator) channelProvidedBy(
+	ctx context.Context,
+	query psports.ChannelSelectionQuery,
+	keys providerKeys,
+	channel pcdomain.ChannelProductReference,
+	agreement pcdomain.SupplierAgreement,
+) error {
+	product, found, err := translator.deps.Channels.LoadLatestChannelProduct(ctx, keys.tenant, channel)
+	if err != nil {
+		return fmt.Errorf("load channel product: %w", err)
+	}
+	if !found {
+		return fmt.Errorf("%w: %s", ErrChannelProductNotRegistered, channel)
+	}
+	if !product.OfferedAt(query.At) {
+		return fmt.Errorf("%w: %s", ErrChannelProductNotOffered, channel)
+	}
+	if product.Provider() != agreement.Supplier() {
+		return fmt.Errorf("%w: channel %s is provided by %s, agreement supplier is %s",
+			ErrChannelProductProviderMismatch, channel, product.Provider(), agreement.Supplier())
+	}
+	return nil
 }
 
 func (translator *ChannelSelectionBasisTranslator) accountUseFor(

@@ -126,8 +126,8 @@ func (completion readingCompletion) completeSeriesReadings(
 				return domain.EvaluationRequest{}, nil, fmt.Errorf("resolve series period: %w", err)
 			}
 			if !found {
-				notes = append(notes, fmt.Sprintf("series %s (%s) in-force version %s has no period covering pricing basis time %s",
-					binding.SeriesID(), binding.Kind(), reference.Version(), basisAt.UTC().Format(time.RFC3339)))
+				notes = append(notes, fmt.Sprintf("参考序列 %s（%s）在用版本 %s 没有覆盖计价时间 %s 的一期",
+					binding.SeriesID(), binding.Kind().Word(), reference.Version(), basisAt.UTC().Format(time.RFC3339)))
 				// 金额序列的「窗外无期次」是卡声明过的那一格（ADR-0110 Decision 三），不是缺证据：把「查过这一版、
 				// 无期次」冻结进输入，纯函数按卡上的窗外行为分流；费率序列没有窗外，缺期次照旧只留说明。
 				if binding.Kind() == domain.ReferenceSeriesPublishedAmount {
@@ -141,13 +141,13 @@ func (completion readingCompletion) completeSeriesReadings(
 			}
 			readings = append(readings, reading.Value())
 		case ports.SeriesHasNoRegisteredVersion:
-			notes = append(notes, fmt.Sprintf("series %s (%s) has no registered version", binding.SeriesID(), binding.Kind()))
+			notes = append(notes, fmt.Sprintf("参考序列 %s（%s）还没有登记任何版本", binding.SeriesID(), binding.Kind().Word()))
 		case ports.SeriesHasNoApprovedVersion:
-			notes = append(notes, fmt.Sprintf("series %s (%s) has registered versions but none approved by review before %s",
-				binding.SeriesID(), binding.Kind(), formedAt.UTC().Format(time.RFC3339)))
+			notes = append(notes, fmt.Sprintf("参考序列 %s（%s）有登记的版本，但 %s 之前没有一版复核通过",
+				binding.SeriesID(), binding.Kind().Word(), formedAt.UTC().Format(time.RFC3339)))
 		case ports.SeriesKindDisagrees:
-			notes = append(notes, fmt.Sprintf("series %s is registered under another kind than the plan's %s binding",
-				binding.SeriesID(), binding.Kind()))
+			notes = append(notes, fmt.Sprintf("参考序列 %s 登记的种类与价卡绑定的%s不同",
+				binding.SeriesID(), binding.Kind().Word()))
 		default:
 			return domain.EvaluationRequest{}, nil, fmt.Errorf("%w: in-force outcome %d", ErrUnexpectedInForceOutcome, outcome)
 		}
@@ -184,7 +184,7 @@ func (completion readingCompletion) completeCatalogueReadings(
 	notes := make([]string, 0)
 	for _, link := range missing {
 		if !hasRoute {
-			notes = append(notes, fmt.Sprintf("catalogue %s (%s) cannot be consulted: the input carries no postal route", link.CatalogueID(), link.Kind()))
+			notes = append(notes, fmt.Sprintf("%s %s 查不了：输入没带邮编", link.Kind().Word(), link.CatalogueID()))
 			continue
 		}
 		reference, outcome, err := completion.catalogueInForce.ResolveInForce(ctx, tenant, link.Kind(), link.CatalogueID(), formedAt)
@@ -198,19 +198,19 @@ func (completion readingCompletion) completeCatalogueReadings(
 				return domain.EvaluationRequest{}, nil, fmt.Errorf("resolve catalogue reading: %w", err)
 			}
 			if !applicable {
-				notes = append(notes, fmt.Sprintf("catalogue %s (%s) in-force version %s is not effective at pricing basis time %s",
-					link.CatalogueID(), link.Kind(), reference.Version(), basisAt.UTC().Format(time.RFC3339)))
+				notes = append(notes, fmt.Sprintf("%s %s 在用版本 %s 在计价时间 %s 不生效",
+					link.Kind().Word(), link.CatalogueID(), reference.Version(), basisAt.UTC().Format(time.RFC3339)))
 				continue
 			}
 			readings = append(readings, reading)
 		case ports.CatalogueHasNoRegisteredVersion:
-			notes = append(notes, fmt.Sprintf("catalogue %s (%s) has no registered version", link.CatalogueID(), link.Kind()))
+			notes = append(notes, fmt.Sprintf("%s %s 还没有登记任何版本", link.Kind().Word(), link.CatalogueID()))
 		case ports.CatalogueHasNoApprovedVersion:
-			notes = append(notes, fmt.Sprintf("catalogue %s (%s) has registered versions but none approved by review before %s",
-				link.CatalogueID(), link.Kind(), formedAt.UTC().Format(time.RFC3339)))
+			notes = append(notes, fmt.Sprintf("%s %s 有登记的版本，但 %s 之前没有一版复核通过",
+				link.Kind().Word(), link.CatalogueID(), formedAt.UTC().Format(time.RFC3339)))
 		case ports.CatalogueKindDisagrees:
-			notes = append(notes, fmt.Sprintf("catalogue %s is registered under another kind than the plan's %s link",
-				link.CatalogueID(), link.Kind()))
+			notes = append(notes, fmt.Sprintf("目录 %s 登记的种类与价卡绑定的%s不同",
+				link.CatalogueID(), link.Kind().Word()))
 		default:
 			return domain.EvaluationRequest{}, nil, fmt.Errorf("%w: catalogue in-force outcome %d", ErrUnexpectedInForceOutcome, outcome)
 		}

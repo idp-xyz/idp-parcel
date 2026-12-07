@@ -102,14 +102,14 @@ export function pricePolicyDraftFromRecord(record: PricePolicyRecord): PricePoli
   };
 }
 
-/** 封闭集一格的选项：码是送上去的原词，中文只显给人看（集外照原样示出，由服务端点名）。 */
+/** 封闭集一格的选项：码是送上去的原词，选项上只显中文——码是给系统认的，摆在选项上要人先读一串英文（集外照原样示出，由服务端点名）。 */
 export interface ClosedSetOption {
   value: string;
   label: string;
 }
 
 function optionsOf(table: Record<string, string>): ClosedSetOption[] {
-  return Object.entries(table).map(([value, label]) => ({ value, label: `${value} · ${label}` }));
+  return Object.entries(table).map(([value, label]) => ({ value, label }));
 }
 
 /** 价格方向三格（domain PriceDirection 的 String() 原词），中文与政策册读面同词。 */

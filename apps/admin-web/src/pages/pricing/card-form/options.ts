@@ -2,6 +2,7 @@
 
 import type { PriceCardTemplateSpec } from '../api';
 import { addressNatureValueLabels } from '../../../vocabulary/price-card';
+import { notEnabledNote } from '../../reference-data/enabled-codes';
 import { allowedValues, closedValuesWhen, sheetNames } from './spec';
 
 export interface Choice {
@@ -18,6 +19,19 @@ export function conditionCategoryChoices(spec: PriceCardTemplateSpec, source: st
   const closed = closedValuesWhen(spec, sheetNames.conditions, 'category', { source });
   if (closed === null) return null;
   return closed.map((value) => ({ value, label: addressNatureValueLabels[value] ?? value }));
+}
+
+/**
+ * 把币种选项收窄到本公司启用着的（启用范围管住新登记：没启用的币种，价卡登不上）。enabled 是 null——还在读或读不到——时原样
+ * 交回：读不到不等于一个都没启用，收不收由服务端答。当前值不在启用范围里（照着旧卡改、币种后来停用了）时保留为一项并括注，
+ * 不悄悄清掉。
+ */
+export function enabledCurrencyChoices(options: readonly Choice[], enabled: readonly string[] | null, current: string): Choice[] {
+  if (enabled === null) return [...options];
+  const narrowed = options.filter((option) => enabled.includes(option.value));
+  if (current === '' || narrowed.some((option) => option.value === current)) return narrowed;
+  const known = options.find((option) => option.value === current);
+  return [...narrowed, { value: current, label: `${known?.label ?? current}（${notEnabledNote}）` }];
 }
 
 export interface CurrencyChoices {

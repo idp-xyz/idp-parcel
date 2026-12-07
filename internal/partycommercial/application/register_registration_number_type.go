@@ -90,12 +90,19 @@ type DeactivateRegistrationNumberTypeCommand struct {
 // 检查 → 登记册落库。调用方逐命令各起事务（批不是聚合，AT-PC-011）。
 type RegisterRegistrationNumberTypeHandler struct {
 	registry ports.RegistrationNumberTypeRegistry
+	enabled  EnabledReferences
 }
 
 func NewRegisterRegistrationNumberTypeHandler(
 	registry ports.RegistrationNumberTypeRegistry,
 ) *RegisterRegistrationNumberTypeHandler {
 	return &RegisterRegistrationNumberTypeHandler{registry: registry}
+}
+
+// WithEnabledReferences 给这只编排装上启用范围的门（见 EnabledReferences）。生产装配与受控登记口都装；不装就不判。
+func (handler *RegisterRegistrationNumberTypeHandler) WithEnabledReferences(enabled EnabledReferences) *RegisterRegistrationNumberTypeHandler {
+	handler.enabled = enabled
+	return handler
 }
 
 // Register 登记一笔类型修订。
@@ -145,6 +152,16 @@ func (handler *RegisterRegistrationNumberTypeHandler) Register(
 		return registrationNumberTypeNotAccepted(fmt.Errorf(
 			"首笔登记修订必须是 1，收到 %d", command.Revision,
 		)), nil
+	} else {
+		// 新登一类：它的国家 / 地区本公司此刻得启用着（见 EnabledReferences）。只拦首笔——已在册的类型照常收更正与停用，
+		// 国家后来停用了，册上这一类也还得停得掉。
+		refusal, err := enabledCountryRefusal(ctx, handler.enabled, command.Tenant, "", command.Country.String())
+		if err != nil {
+			return RegistrationNumberTypeResult{}, fmt.Errorf("register registration number type: %w", err)
+		}
+		if refusal != "" {
+			return registrationNumberTypeNotAccepted(errors.New(refusal)), nil
+		}
 	}
 
 	outcome, err := handler.registry.SaveRegistrationNumberType(ctx, registration)

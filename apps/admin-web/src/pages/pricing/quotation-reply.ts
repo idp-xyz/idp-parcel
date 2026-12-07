@@ -1,5 +1,7 @@
 /** 代录报价答复的载荷。不带租户、代录人或登记时刻：那些由服务端从信封和时钟取。 */
 
+import { wallTimeToRfc3339 } from '../moment';
+
 export interface QuotationReplyDraft {
   quotationId: string;
   decision: 'ACCEPTED' | 'REJECTED';
@@ -24,6 +26,7 @@ export const quotationReadingLabels: Record<string, string> = {
   REJECTED: '已拒绝',
   EXPIRED: '已过期',
   REFERENCED_PRICE_WITHDRAWN: '所引价格已撤下',
+  NOT_YET_VALID: '未到有效期',
 };
 
 export const quotationReplyOutcomeLabels: Record<string, string> = {
@@ -37,21 +40,14 @@ export const quotationReplyOutcomeLabels: Record<string, string> = {
   NOT_FOUND: '没有这一条发出记录。',
 };
 
-/** 日期时间框按写下的钟点当作协调世界时。空着就缺席，交给服务端答未受理。 */
-export function quotationReplyPayload(draft: QuotationReplyDraft): QuotationReplyPayload {
+/** 客户答复时刻按操作者所在时区的钟点读，与发出时的有效期同一种读法。空着或换不出来就缺席，交给服务端答未受理。 */
+export function quotationReplyPayload(draft: QuotationReplyDraft, timeZone: string): QuotationReplyPayload {
   return {
     quotationId: draft.quotationId,
     decision: draft.decision,
-    repliedAt: quotationReplyInstant(draft.repliedAt),
+    repliedAt: draft.repliedAt.trim() === '' ? undefined : (wallTimeToRfc3339(draft.repliedAt, timeZone) ?? undefined),
     evidenceIndex: draft.evidenceIndex,
     rejectionReason: draft.decision === 'ACCEPTED' ? '' : draft.rejectionReason,
     contentDigest: draft.contentDigest,
   };
-}
-
-function quotationReplyInstant(local: string): string | undefined {
-  const trimmed = local.trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}:00Z`;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}Z`;
-  return undefined;
 }

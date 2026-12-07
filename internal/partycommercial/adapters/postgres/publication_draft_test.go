@@ -151,6 +151,9 @@ func TestPublicationDraftWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if _, err := rules.SaveApprovalDutyRule(ctx, domain.ApprovalDutyRule{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记审批职责规则应返回 ErrTransactionRequired，实得：%v", err)
 	}
+	if _, err := rules.RegisterApprovalDutyRule(ctx, domain.ApprovalDutyRule{}, domain.OperatorSubjectReference{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务带登记人登记审批职责规则应返回 ErrTransactionRequired，实得：%v", err)
+	}
 }
 
 // Covers: ADR-0126 Decision 三 — 录入往返经重建门：壳（含指名引用）、正文、算出的摘要、录入者与状态原样读回。
@@ -538,5 +541,71 @@ func TestShellDigestSurvivesTheRegisterRoundTrip(t *testing.T) {
 	}
 	if stored.ShellDigest() != draft.ShellDigest() {
 		t.Fatalf("壳摘要经载体册一个来回变了：录入时 %s，读回 %s", draft.ShellDigest(), stored.ShellDigest())
+	}
+}
+
+// Covers: 管理台登记面——带登记人登记后，读回的登记事实里有登记人与登记时刻；同一条规则由另一个人再登是重放，册上记着的
+// 仍是头一个人；没给登记人的登记被拒；受控命令登的行读回来登记人为空，不读成任何人。
+func TestApprovalDutyRuleKeepsWhoRegisteredIt(t *testing.T) {
+	_, rules, transactor, _ := newDraftRegistry(t)
+	ctx := t.Context()
+	tenant := pcTenant(t, "tenant-1")
+
+	if _, found, err := rules.ReadApprovalDutyRuleRecord(ctx, tenant); err != nil || found {
+		t.Fatalf("未登记应答 found=false：found=%v err=%v", found, err)
+	}
+	rule, err := domain.NewApprovalDutyRule(tenant, true, domain.AuthorityLevel{})
+	if err != nil {
+		t.Fatalf("规则：%v", err)
+	}
+	first := pcValue(t, domain.NewOperatorSubjectReference, "issuer#admin-1")
+	second := pcValue(t, domain.NewOperatorSubjectReference, "issuer#admin-2")
+	register := func(registrant domain.OperatorSubjectReference) ports.ApprovalDutyRuleSaveOutcome {
+		var outcome ports.ApprovalDutyRuleSaveOutcome
+		mustWithinPublicationTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+			var err error
+			outcome, err = rules.RegisterApprovalDutyRule(txCtx, rule, registrant)
+			return err
+		})
+		return outcome
+	}
+	if outcome := register(first); outcome != ports.ApprovalDutyRuleSaved {
+		t.Fatalf("register outcome = %s", outcome)
+	}
+	record, found, err := rules.ReadApprovalDutyRuleRecord(ctx, tenant)
+	if err != nil || !found {
+		t.Fatalf("读回：found=%v err=%v", found, err)
+	}
+	if record.Registrant != first || record.RegisteredAt.IsZero() || !record.Rule.RequiresDistinctSubjects() {
+		t.Fatalf("读回的登记事实不对：%+v", record)
+	}
+
+	if outcome := register(second); outcome != ports.ApprovalDutyRuleAlreadyRegistered {
+		t.Fatalf("replay outcome = %s", outcome)
+	}
+	if record, _, _ := rules.ReadApprovalDutyRuleRecord(ctx, tenant); record.Registrant != first {
+		t.Fatalf("重放换掉了登记人：%v", record.Registrant)
+	}
+
+	err = transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		_, err := rules.RegisterApprovalDutyRule(txCtx, rule, domain.OperatorSubjectReference{})
+		return err
+	})
+	if err == nil {
+		t.Fatal("没给登记人的登记没有被拒")
+	}
+
+	other := pcTenant(t, "tenant-2")
+	commanded, err := domain.NewApprovalDutyRule(other, false, domain.AuthorityLevel{})
+	if err != nil {
+		t.Fatalf("规则：%v", err)
+	}
+	mustWithinPublicationTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+		_, err := rules.SaveApprovalDutyRule(txCtx, commanded)
+		return err
+	})
+	record, found, err = rules.ReadApprovalDutyRuleRecord(ctx, other)
+	if err != nil || !found || record.Registrant.String() != "" {
+		t.Fatalf("受控命令登的行：%+v found=%v err=%v", record, found, err)
 	}
 }

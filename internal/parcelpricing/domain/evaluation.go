@@ -407,7 +407,7 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 
 	// 按哪个产品选的卡写在解释最前：读评价的人先看到这张卡为什么是它（ADR-0382 决定三）。不进语义摘要，理由同快照那一格。
 	if product, declared := request.input.ServiceProduct(); declared {
-		evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("price card selected for declared service product %s", product.String()))
+		evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("按申报的服务产品 %s 选中这张价卡", product.String()))
 	}
 	// 票级聚合用的是哪一种写在解释里。未声明记按旧版读法；这一行不进语义摘要，旧卡的摘要与金额不动。
 	if line := request.plan.explainShipmentWeightAggregation(); line != "" {
@@ -429,6 +429,22 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 	haveFeatures := false
 	// ownConversionLines 是自身重量那一遍留在解释里的换算行，正式计价重量那一遍重新记换算时要撤掉它们（见下）。
 	var ownConversionLines []string
+	// 评价上的换算记录是计价重量这一路（pricingSteps）加判定条件这一路。条件这一路在每一批条件判完之后并进来、
+	// 新记的写进解释：拒收命中与条件求值出错都在计价重量之前收尾，那时不并就丢了，重放会改判。
+	var pricingSteps []UnitConversionStep
+	var conditionConversions *conditionUnits
+	notedConditionSteps := 0
+	noteConditionConversions := func() {
+		steps := conditionConversions.recordedSteps()
+		if len(steps) == 0 {
+			return
+		}
+		for _, step := range steps[notedConditionSteps:] {
+			evaluation.explanation = append(evaluation.explanation, step.explain())
+		}
+		notedConditionSteps = len(steps)
+		evaluation.unitConversions = append(append([]UnitConversionStep(nil), pricingSteps...), steps...)
+	}
 	if len(request.plan.structures.surchargeRules) > 0 || len(request.plan.structures.exclusions) > 0 {
 		derived, featuresErr := request.input.Features()
 		if featuresErr != nil {
@@ -445,11 +461,13 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 				return evaluation.withOutcome(EvaluationPending, newEvaluationIssue("PACKAGE_FEATURES_UNAVAILABLE", featuresErr.Error()))
 			}
 			evaluation.explanation = append(evaluation.explanation,
-				"dimensions undeclared; plan reads no dimension-derived feature, judged on weight-only features")
+				"没申报尺寸：这张卡不读按尺寸派生的量，只按重量判定")
 		}
 		// 类别量随解析结果填进特征：分区一定有；偏远档位只在卡绑了档位目录时有，没绑的卡该格缺席，
 		// 地址类型条件读到缺席照旧报特征不可用。
 		features, haveFeatures = derived.WithCategories(categories.zone, categories.tier), true
+		conditionConversions = newConditionUnits(request.conversionsFrozen, request.recordedConversions)
+		features = features.withConditionUnits(conditionConversions)
 		// 地址性质是输入里发起方声明的一格，与偏远档位是两个槽（ADR-0347 决定四）：没声明就不填，读它的规则
 		// 答待判断，不套默认。
 		if nature, declared := request.input.AddressNature(); declared {
@@ -471,6 +489,7 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 			// 之前就收尾了，不记就丢了换算——重放与同标识重复请求只认记下的系数，没记录会把原来的待判断或不可计价判成
 			// 结果不一致（ADR-0346 决定三、ADR-0347 决定一）。
 			evaluation.unitConversions = steps
+			pricingSteps = steps
 			for _, step := range steps {
 				line := step.explain()
 				evaluation.explanation = append(evaluation.explanation, line)
@@ -487,12 +506,13 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 	// 价格的东西。
 	if haveFeatures {
 		rule, excluded, exclusionErr := request.plan.structures.resolveExclusions(features)
+		noteConditionConversions()
 		if exclusionErr != nil {
 			return evaluation.withCalculationError(exclusionErr)
 		}
 		if excluded {
 			evaluation.explanation = append(evaluation.explanation,
-				fmt.Sprintf("exclusion %s refused the parcel: %s; %s", rule.id, rule.clause, rule.condition.describe()))
+				fmt.Sprintf("拒收条款 %s 不收这一件：%s（条件：%s）", rule.id, rule.clause, rule.condition.describe()))
 			return evaluation.withOutcome(EvaluationUnratable,
 				newEvaluationIssue("EXCLUDED_BY_RATE_CARD", fmt.Sprintf("%s: %s", rule.id, rule.clause)))
 		}
@@ -516,7 +536,7 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 			reading := amounts[binding.seriesID]
 			if reading.absent {
 				evaluation.explanation = append(evaluation.explanation,
-					fmt.Sprintf("reference series %s (%s) in-force version %s has no period at the pricing basis time", binding.seriesID, binding.kind, reading.reference.Version()))
+					fmt.Sprintf("参考序列 %s（%s）在用版本 %s 在计价时间没有这一期", binding.seriesID, binding.kind.Word(), reading.reference.Version()))
 				continue
 			}
 			// 金额币种须与方案币种一致（ADR-0110 Decision 二）：币种在读数解出时才可知，不一致是分歧不是缺口。
@@ -525,24 +545,25 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 					fmt.Sprintf("%s: series %s publishes %s amounts but the plan prices in %s", ErrCurrencyMismatch.Error(), binding.seriesID, reading.currency, request.plan.rateTable.currency)))
 			}
 			evaluation.explanation = append(evaluation.explanation,
-				fmt.Sprintf("reference series %s (%s) resolved to %s %s from %s@%s", binding.seriesID, binding.kind, reading.value.String(), reading.currency, reading.reference.ID(), reading.reference.Version()))
+				fmt.Sprintf("参考序列 %s（%s）取值 %s %s，来自 %s@%s", binding.seriesID, binding.kind.Word(), reading.value.String(), reading.currency, reading.reference.ID(), reading.reference.Version()))
 			continue
 		}
 		reading := series[binding.kind]
 		evaluation.explanation = append(evaluation.explanation,
-			fmt.Sprintf("reference series %s resolved to %s from %s@%s", binding.kind, reading.value.String(), reading.reference.ID(), reading.reference.Version()))
+			fmt.Sprintf("参考序列（%s）取值 %s，来自 %s@%s", binding.kind.Word(), reading.value.String(), reading.reference.ID(), reading.reference.Version()))
 	}
 
 	var floors []Weight
 	if haveFeatures {
 		raises, raisesErr := request.plan.structures.resolveMinimums(features)
+		noteConditionConversions()
 		if raisesErr != nil {
 			return evaluation.withCalculationError(raisesErr)
 		}
 		if highest, found := highestMinimum(raises); found {
 			floors = append(floors, highest.minimum)
 			evaluation.explanation = append(evaluation.explanation,
-				fmt.Sprintf("conditional minimum %s raised the pricing weight to %s %s", highest.id, highest.minimum.value.String(), highest.minimum.unit))
+				fmt.Sprintf("条件最低计价重量 %s 把计价重量抬到 %s %s", highest.id, highest.minimum.value.String(), highest.minimum.unit))
 		}
 	}
 
@@ -558,8 +579,9 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 		// 正式这一遍带着抬高的下限，换算保留的小数位可能比自身重量那一遍更细，所以以这一遍的记录为准：撤掉那一遍
 		// 留下的换算行再记，记录与解释都只有一份。
 		evaluation.explanation = withoutLines(evaluation.explanation, ownConversionLines)
-		evaluation.unitConversions = converter.recordedSteps()
-		for _, step := range evaluation.unitConversions {
+		pricingSteps = converter.recordedSteps()
+		evaluation.unitConversions = append(append([]UnitConversionStep(nil), pricingSteps...), conditionConversions.recordedSteps()...)
+		for _, step := range pricingSteps {
 			evaluation.explanation = append(evaluation.explanation, step.explain())
 		}
 	}
@@ -618,7 +640,7 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 			return evaluation.withCalculationError(fmt.Errorf("%w: %v", ErrEvaluationArithmetic, multiplyErr))
 		}
 		if pieces != 1 {
-			evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("fixed rule %s charged per piece: %s %s × %d pieces", rule.id, rule.amount.amount.String(), rule.amount.currency, pieces))
+			evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("固定费用 %s 按件收：%s %s × %d 件", rule.id, rule.amount.amount.String(), rule.amount.currency, pieces))
 		}
 		lineAmount, roundErr := roundLine("fixed:"+rule.id, ruleAmount)
 		if roundErr != nil {
@@ -641,7 +663,7 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 		if err != nil {
 			return evaluation.withCalculationError(fmt.Errorf("%w: %v", ErrEvaluationArithmetic, err))
 		}
-		evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("fixed rule %s %s %s %s", rule.id, rule.effect, lineAmount.amount.String(), lineAmount.currency))
+		evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("固定费用 %s %s %s %s", rule.id, wordFor(chargeEffectWords, string(rule.effect)), lineAmount.amount.String(), lineAmount.currency))
 	}
 
 	if haveFeatures {
@@ -653,6 +675,7 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 			series:        series,
 			amounts:       amounts,
 		})
+		noteConditionConversions()
 		if resolveErr != nil {
 			return evaluation.withCalculationError(resolveErr)
 		}
@@ -698,7 +721,7 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 				return fmt.Errorf("%w: %v", ErrEvaluationArithmetic, multiplyErr)
 			}
 			if pieces != 1 {
-				evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("surcharge %s charged per piece: %s %s × %d pieces", outcome.rule.id, outcome.amount.amount.String(), outcome.amount.currency, pieces))
+				evaluation.explanation = append(evaluation.explanation, fmt.Sprintf("附加费 %s 按件收：%s %s × %d 件", outcome.rule.id, outcome.amount.amount.String(), outcome.amount.currency, pieces))
 			}
 			// 逐行取整在费用行成形之前、在百分比依据登记之前：读这一行的百分比费用要读到的是卡上
 			// 那个金额，不是取整前的中间值。
@@ -760,8 +783,8 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 			}
 			outcome.amount = amount
 			evaluation.explanation = append(evaluation.explanation,
-				fmt.Sprintf("surcharge %s charged %s over basis %s%s for %s %s",
-					outcome.rule.id, outcome.rule.calculation.method, strings.Join(outcome.rule.calculation.basisDependencyIDs(), "+"),
+				fmt.Sprintf("附加费 %s %s：基数 %s%s，收 %s %s",
+					outcome.rule.id, wordFor(chargeMethodWords, string(outcome.rule.calculation.method)), strings.Join(outcome.rule.calculation.basisDependencyIDs(), "+"),
 					outcome.rule.calculation.describeRate(series), amount.amount.String(), amount.currency))
 			if collectErr := collect(outcome); collectErr != nil {
 				return evaluation.withCalculationError(collectErr)
@@ -834,10 +857,10 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 		basis, _ := reading.QuoteBasis()
 		evaluation.conversion = &step
 		evaluation.explanation = append(evaluation.explanation,
-			fmt.Sprintf("converted %s %s to %s %s at %s from %s quoted per %s",
-				step.original.amount.String(), step.original.currency,
+			fmt.Sprintf("结算币种换算：%s %s 按汇率 %s 换成 %s %s（汇率取自 %s，取值口径 %s）",
+				step.original.amount.String(), step.original.currency, step.rate.String(),
 				step.converted.amount.String(), step.converted.currency,
-				step.rate.String(), step.series.ID(), basis.ID()))
+				step.series.ID(), basis.ID()))
 		total = step.converted
 		// 换算后那一点只在发生了换算时才有对象；卡币种结算的评价这一点空过。
 		converted, roundStep, roundErr := applyAmountRounding(amountRounding, AmountRoundingAfterConversion, "", total)
@@ -870,10 +893,10 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 			basis, _ := reading.QuoteBasis()
 			evaluation.comparison = &comparisonResult{amount: step.converted, step: &step}
 			evaluation.explanation = append(evaluation.explanation,
-				fmt.Sprintf("compared %s %s in %s %s at %s from %s quoted per %s",
-					step.original.amount.String(), step.original.currency,
+				fmt.Sprintf("比较币种换算：%s %s 按汇率 %s 折 %s %s（汇率取自 %s，取值口径 %s）",
+					step.original.amount.String(), step.original.currency, step.rate.String(),
 					step.converted.amount.String(), step.converted.currency,
-					step.rate.String(), step.series.ID(), basis.ID()))
+					step.series.ID(), basis.ID()))
 		}
 	}
 
@@ -893,7 +916,7 @@ func EvaluatePricing(request EvaluationRequest) PricingEvaluation {
 		// Total() 的人要看见这个金额没被任何规则取过整。
 		evaluation.issues = append(evaluation.issues, newEvaluationIssue(amountPrecisionUndeclaredIssue,
 			"the price card declares no amount rounding policy; the total is exact decimal and has not been rounded by any rule"))
-		evaluation.explanation = append(evaluation.explanation, "amount rounding: not declared by the price card; total left unrounded")
+		evaluation.explanation = append(evaluation.explanation, "价卡没写金额取整规则：合计不取整")
 	}
 
 	evaluation.total = &total

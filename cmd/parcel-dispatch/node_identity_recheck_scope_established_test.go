@@ -26,7 +26,6 @@ import (
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	pcdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	pcports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
-	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 )
 
 // 本文件对真实 PostgreSQL 16 证「交付范围成立」门铃经生产装配续得上（ADR-0212 决定六；票 ps-external-mark-relations/12，UC-NO-006
@@ -90,7 +89,7 @@ func handoverHandlerForDispatch(t *testing.T, db *bentopg.DB) *noapplication.Del
 	if err != nil {
 		t.Fatal(err)
 	}
-	numbers, err := docnumbering.Build(db, docnumber.SecretTable{})
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		t.Fatal(err)
 	}

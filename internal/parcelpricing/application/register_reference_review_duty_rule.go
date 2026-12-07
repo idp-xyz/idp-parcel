@@ -13,7 +13,8 @@ import (
 var ErrUnexpectedReferenceReviewDutyRuleOutcome = errors.New("parcel pricing: unexpected reference review duty rule registration outcome")
 
 // RegisterReferenceReviewDutyRuleOutcome 是参考复核职责规则登记的应用处理结果。按恢复动作分格：入册与重放都已落定；冲突是
-// 租户已登了另一条——规则不在册上原地改，要改的人去走治理；不受理是请求本身立不住；未决是依赖故障。
+// 租户已登了另一条——规则不在册上原地改，要改的人去走治理；授予持不到是要求了一格没人持得到的授予，没有登；不受理是请求
+// 本身立不住；未决是依赖故障。
 type RegisterReferenceReviewDutyRuleOutcome uint8
 
 const (
@@ -23,6 +24,7 @@ const (
 	ReferenceReviewDutyRuleConflict
 	ReferenceReviewDutyRuleNotAccepted
 	ReferenceReviewDutyRuleUndecided
+	ReferenceReviewDutyRuleGrantNotHoldable
 )
 
 func (outcome RegisterReferenceReviewDutyRuleOutcome) String() string {
@@ -37,6 +39,8 @@ func (outcome RegisterReferenceReviewDutyRuleOutcome) String() string {
 		return "NOT_ACCEPTED"
 	case ReferenceReviewDutyRuleUndecided:
 		return "UNDECIDED"
+	case ReferenceReviewDutyRuleGrantNotHoldable:
+		return "GRANT_NOT_HOLDABLE"
 	default:
 		return ""
 	}
@@ -47,17 +51,21 @@ type RegisterReferenceReviewDutyRuleCommand struct {
 	Rule domain.ReferenceReviewDutyRule
 }
 
-// RegisterReferenceReviewDutyRuleHandler 编排参考复核职责规则的登记（ADR-0262 决定一）：受控登记口经它把一租户一条落进规则册。
-// 在线登记面随治理写面那一族另裁，不在这里。
+// RegisterReferenceReviewDutyRuleHandler 编排参考复核职责规则的登记（ADR-0262 决定一）：受控登记口与管理台的登记面都经它把
+// 一租户一条落进规则册。
 type RegisterReferenceReviewDutyRuleHandler struct {
-	rules ports.ReferenceReviewDutyRuleRegistry
+	rules  ports.ReferenceReviewDutyRuleRegistry
+	grants ports.HoldableOperatorGrants
 }
 
-func NewRegisterReferenceReviewDutyRuleHandler(rules ports.ReferenceReviewDutyRuleRegistry) (*RegisterReferenceReviewDutyRuleHandler, error) {
-	if rules == nil {
-		return nil, errors.New("parcel pricing: reference review duty rule registration needs a rule registry")
+func NewRegisterReferenceReviewDutyRuleHandler(
+	rules ports.ReferenceReviewDutyRuleRegistry,
+	grants ports.HoldableOperatorGrants,
+) (*RegisterReferenceReviewDutyRuleHandler, error) {
+	if rules == nil || grants == nil {
+		return nil, errors.New("parcel pricing: reference review duty rule registration needs a rule registry and the holdable grants")
 	}
-	return &RegisterReferenceReviewDutyRuleHandler{rules: rules}, nil
+	return &RegisterReferenceReviewDutyRuleHandler{rules: rules, grants: grants}, nil
 }
 
 // Handle 把一条规则推进到规则册答案。依赖故障不吞：登记是治理动作，操作者要拿到原因才能续办。
@@ -67,6 +75,9 @@ func (handler *RegisterReferenceReviewDutyRuleHandler) Handle(
 ) (RegisterReferenceReviewDutyRuleOutcome, error) {
 	if command.Rule.Tenant().String() == "" {
 		return ReferenceReviewDutyRuleNotAccepted, nil
+	}
+	if grant, required := command.Rule.RequiredGrant(); required && !holdableGrant(handler.grants, grant) {
+		return ReferenceReviewDutyRuleGrantNotHoldable, nil
 	}
 	saved, err := handler.rules.SaveReferenceReviewDutyRule(ctx, command.Rule)
 	if err != nil {

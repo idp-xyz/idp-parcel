@@ -1,7 +1,7 @@
 // 启用范围的页面纯逻辑（ADR-0345）。node:test 钉着；页面只负责摆。
 //
-// 启用范围是租户取值：没登记就是“未配置”，不套默认、不拦截。本轮只做登记、读回与展示——这一列说的是“本公司有没有登记过”，
-// 不是“能不能用”：未登记的国家和币种照常可用。
+// 启用范围是租户取值：没登记就是“未配置”，不套默认。它管住新登记（用户 2026-12-03 定）：公司主体、往来单位、它们的资料与
+// 注册号类型只收此刻启用着的国家和币种，未配置与已停用同样不收；已经登记的不受影响。裁决在服务端，这里只把话说对。
 
 import { labelFor } from '../../vocabulary/status';
 import type {
@@ -14,8 +14,8 @@ import type {
   EnablementStanding,
 } from './api';
 
-/** 页头那一句：说清“没登记不等于被限制”。 */
-export const enablementScopeNote = '未登记的国家和币种不受限制，登记后才显示启用状态。';
+/** 页头那一句：说清启用管什么——哪些登记只能用启用了的，未配置与已停用一样选不到。 */
+export const enablementScopeNote = '登记公司主体、往来单位、它们的资料和注册号类型时，只能用这里已启用的；未配置和已停用的都选不到。';
 
 /** 此刻状态的显示词；集外取值原样显示。 */
 export function enablementLabel(standing: string): string {
@@ -166,11 +166,11 @@ export function enablementOutcomeNote(answer: ApiResult<EnablementAnswerBody>, a
   }
 }
 
-/** 动作的确认语：说清楚这一步只登记、不拦别处。 */
+/** 动作的确认语：说清楚这一步之后什么能做、什么不能做，以及已经登记的不受影响。 */
 export function confirmMessage(action: EnablementAction, name: string): string {
   return action === 'ENABLE'
-    ? `把${name}登记为本公司启用。这只是登记，不影响其他国家和币种的使用。`
-    : `把${name}登记为本公司停用。这只是登记，目前不会阻止任何业务使用它。`;
+    ? `启用${name}。启用之后，登记公司主体、往来单位、它们的资料和注册号类型时才选得到它。`
+    : `停用${name}。停用之后新的登记不能再用它；已经登记的公司主体、往来单位和资料不受影响。`;
 }
 
 /** 列表上的状态格怎么显示：没读到时不假装“未配置”。 */

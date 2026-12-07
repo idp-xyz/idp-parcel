@@ -22,8 +22,10 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	"go.idp.xyz/idp-parcel/cmd/internal/warehouseswitch"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
+	whparty "go.idp.xyz/idp-parcel/internal/warehousefulfillment/adapters/partycommercial"
 	whpostgres "go.idp.xyz/idp-parcel/internal/warehousefulfillment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/warehousefulfillment/adapters/registrationjson"
 	"go.idp.xyz/idp-parcel/internal/warehousefulfillment/application"
@@ -167,10 +169,20 @@ func buildCatalogues(db *bentopg.DB) (catalogues, error) {
 	if err != nil {
 		return none, err
 	}
+	// 启用范围管住新登记：仓的地址国家要是租户此刻启用着的，与在线登记口同一道门。登仓之前先启用用到的国家
+	// （parcel-commercial register-reference-enablements）。
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return none, err
+	}
+	enabledCountries, err := whparty.NewEnabledReferences(gate)
+	if err != nil {
+		return none, err
+	}
 	clock := wallClock{}
 	return catalogues{
 		transactor:    db.Transactor(),
-		warehouses:    application.NewRegisterWarehouseHandler(warehouses, clock),
+		warehouses:    application.NewRegisterWarehouseHandler(warehouses, clock).WithEnabledCountries(enabledCountries),
 		zones:         application.NewRegisterZoneHandler(zones, warehouses, clock),
 		locationTypes: application.NewRegisterLocationTypeHandler(locationTypes, warehouses, clock),
 		locations:     application.NewRegisterLocationHandler(locations, warehouses, zones, locationTypes, clock),

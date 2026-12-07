@@ -27,9 +27,14 @@ func buildPriceCardImportPreview(db *bentopg.DB) (*pricingapp.PreviewPriceCardIm
 	if err != nil {
 		return nil, err
 	}
+	currencies, err := pricingEnabledCurrencies(db)
+	if err != nil {
+		return nil, err
+	}
 	handler, err := pricingapp.NewPreviewPriceCardImportHandler(pricecardtemplate.Reader{},
 		pricingapp.WithWorkbookReader(pricecardtemplate.Reader{}), pricingapp.WithPriceCardOverlapFinder(cards),
-		pricingapp.WithDirectionAuthorizationReader(authorizations, systemClock{}))
+		pricingapp.WithDirectionAuthorizationReader(authorizations, systemClock{}),
+		pricingapp.WithEnabledCurrencies(currencies))
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: price card import preview: %w", err)
 	}
@@ -175,9 +180,14 @@ func buildPriceCardDraftPublication(db *bentopg.DB, newerCanonicalization bool) 
 	if err != nil {
 		return transactionalPriceCardDraftPublication{}, err
 	}
+	currencies, err := pricingEnabledCurrencies(db)
+	if err != nil {
+		return transactionalPriceCardDraftPublication{}, err
+	}
 	registrar := pricingapp.NewRegisterPriceCardHandler(pricingapp.RegisterPriceCardDeps{
 		Catalog: catalog, Registered: registered, NewerCanonicalizationEnabled: newerCanonicalization,
 		DirectionAuthorizations: authorizations, RegisteredContent: catalog, Clock: systemClock{},
+		EnabledCurrencies: currencies,
 	})
 	basisView, err := pcpostgres.NewQuotationPublication(db)
 	if err != nil {

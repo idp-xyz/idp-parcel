@@ -137,7 +137,12 @@ func runRegisterRegistrationNumberTypes(ctx context.Context, args []string, gete
 		fmt.Fprintf(errOut, "构造注册号类型目录：%v\n", err)
 		return exitTechnical
 	}
-	handler := pcapplication.NewRegisterRegistrationNumberTypeHandler(registry)
+	enabled, err := enabledReferencesOn(db)
+	if err != nil {
+		fmt.Fprintf(errOut, "%v\n", err)
+		return exitTechnical
+	}
+	handler := pcapplication.NewRegisterRegistrationNumberTypeHandler(registry).WithEnabledReferences(enabled)
 
 	attention := false
 	for index, command := range commands {

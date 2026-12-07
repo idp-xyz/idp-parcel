@@ -9,6 +9,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	pricinghttp "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/http"
 	ppcommercial "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/partycommercial"
 	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
@@ -165,6 +166,20 @@ func directionAuthorizationReader(db *bentopg.DB) (pricingports.DirectionAuthori
 	return reader, nil
 }
 
+// pricingEnabledCurrencies 装计价这一侧的启用范围门：价卡预览、价卡登记、草稿发布与参考序列登记四处装同一只，同一张卡在各口
+// 得到同一个答案。门本身与别的上下文装的是同一只（enablement.Gate）。
+func pricingEnabledCurrencies(db *bentopg.DB) (pricingports.EnabledCurrencies, error) {
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: pricing enabled currencies: %w", err)
+	}
+	enabled, err := ppcommercial.NewEnabledCurrencies(gate)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: pricing enabled currencies: %w", err)
+	}
+	return enabled, nil
+}
+
 func pricingRegisterNewerCanonicalization(getenv func(string) string) bool {
 	return strings.TrimSpace(getenv(pricingRegisterNewerCanonicalizationEnv)) == "true"
 }
@@ -185,9 +200,14 @@ func buildPriceCardRegistrationOrchestration(db *bentopg.DB, newerCanonicalizati
 	if err != nil {
 		return transactionalPriceCardRegistration{}, err
 	}
+	currencies, err := pricingEnabledCurrencies(db)
+	if err != nil {
+		return transactionalPriceCardRegistration{}, err
+	}
 	handler := pricingapp.NewRegisterPriceCardHandler(pricingapp.RegisterPriceCardDeps{
 		Catalog: catalog, Registered: registered, NewerCanonicalizationEnabled: newerCanonicalization,
 		DirectionAuthorizations: authorizations, RegisteredContent: catalog, Clock: systemClock{},
+		EnabledCurrencies: currencies,
 	})
 	return transactionalPriceCardRegistration{transactor: db.Transactor(), inner: handler}, nil
 }
@@ -199,7 +219,13 @@ func buildReferenceSeriesRegistrationOrchestration(db *bentopg.DB) (transactiona
 	if err != nil {
 		return transactionalReferenceSeriesRegistration{}, fmt.Errorf("parcel-api: reference series register: %w", err)
 	}
-	handler := pricingapp.NewRegisterReferenceSeriesHandler(pricingapp.RegisterReferenceSeriesDeps{Register: register})
+	currencies, err := pricingEnabledCurrencies(db)
+	if err != nil {
+		return transactionalReferenceSeriesRegistration{}, err
+	}
+	handler := pricingapp.NewRegisterReferenceSeriesHandler(pricingapp.RegisterReferenceSeriesDeps{
+		Register: register, EnabledCurrencies: currencies, RegisteredVersions: register,
+	})
 	return transactionalReferenceSeriesRegistration{transactor: db.Transactor(), inner: handler}, nil
 }
 

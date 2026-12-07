@@ -143,7 +143,7 @@ func TestDeclaredTotalRoundingLandsOnTheIncrementAndUndeclaredCardsStayExact(t *
 		steps[0].Mode() != domain.RoundingHalfUp || steps[0].Increment().Amount().String() != "0.01" {
 		t.Fatalf("取整留痕 = %#v", steps)
 	}
-	if !explanationMentions(rounded, "rounded TOTAL 72.345 CNY to 72.35 CNY (HALF_UP to 0.01)") {
+	if !explanationMentions(rounded, "金额取整（合计）：72.345 CNY → 72.35 CNY（四舍五入到 0.01）") {
 		t.Fatalf("解释项没记这次取整：%v", rounded.Explanation())
 	}
 	if hasIssue(rounded, "AMOUNT_PRECISION_UNDECLARED") {

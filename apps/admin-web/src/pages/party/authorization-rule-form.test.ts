@@ -2,18 +2,22 @@ import { test } from 'node:test';
 import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
 import { payloadKey } from './publication-draft-flow';
 import {
+  actionCodesOf,
   authorizationRuleDraftFromRecord,
   authorizationRuleFieldPaths,
   authorizationRuleLocalProblems,
+  emptyAuthorityGrantDraft,
   emptyAuthorizationRuleDraft,
   emptyCancellationRowDraft,
+  grantWithShellRange,
   partyOptionsOf,
   payloadOf,
   type AuthorizationRuleDraft,
 } from './authorization-rule-form';
 
 // 本文件钉的是授权规则表单草稿 → 载荷那一层纯函数（票 admin-write-faces/17）：
-//   1. 正文只有取消授权目录一节，键名 = Go `AuthorizationRuleBodyPayload` 的 json 标签（authorizationRule.cancellationAuthority[{party, rule}]）；
+//   1. 正文是取消授权目录或一条授予，键名 = Go `AuthorizationRuleBodyPayload` 的 json 标签
+//      （authorizationRule.cancellationAuthority[{party, rule}] 或 authorizationRule.authorityGrant{…}）；
 //   2. 行照原样送、**不代判**：没选请求方、空规则、同一请求方两行、零行都原样上送，答回来的是服务端的拒绝；
 //   3. 请求方下拉的码只从词表读口来（票 20），403 是可辨的「未配置」显占位，这里没有内置码、没有默认选中。
 // 表单不算摘要、不裁任何门（伞票 07 硬句）：这里没有任何领域校验。
@@ -86,7 +90,7 @@ test('整节空白不出取消目录；写过字的行照原样送，空格与�
   const duplicated = payloadOf(
     filled({ rows: [{ party: 'CUSTOMER', rule: 'A' }, { party: 'CUSTOMER', rule: 'B' }] }),
   );
-  equal(duplicated.authorizationRule?.cancellationAuthority.length, 2);
+  equal(duplicated.authorizationRule?.cancellationAuthority?.length, 2);
 
   const none = payloadOf(filled({ rows: [] }));
   equal('authorizationRule' in none, false);
@@ -98,13 +102,95 @@ test('指名价格政策写进壳上的引用，不进取消目录', () => {
   equal('authorizationRule' in payload, false);
 });
 
+// 正文选择从目录起步：空目录送出去就是未声明，与这一节加进来之前打开表单的样子相同，不是替人选了一样内容。
 test('空草稿只有一行空行，没有任何一格带默认值', () => {
   const draft = emptyAuthorizationRuleDraft();
   deepEqual(draft.rows, [{ party: '', rule: '' }]);
+  equal(draft.body, 'cancellation');
+  for (const [name, value] of Object.entries(draft.grant)) {
+    equal(value, '', `grant.${name} 不该有默认值`);
+  }
   for (const [name, value] of Object.entries(draft)) {
-    if (name === 'rows') continue;
+    if (name === 'rows' || name === 'body' || name === 'grant') continue;
     equal(value, '', `${name} 不该有默认值`);
   }
+  equal('authorizationRule' in payloadOf({ ...draft, objectId: 'X', version: 'v1', scope: 'S', effectiveStartsAt: '2026-10-01T00:00' }), false);
+});
+
+function granted(over: Partial<AuthorizationRuleDraft['grant']> = {}): AuthorizationRuleDraft {
+  return filled({
+    body: 'grant',
+    grant: {
+      action: 'MANUAL_REVIEW',
+      legalEntity: 'SYN-LE-01',
+      level: 'OPERATION_DECISION_HOLDER',
+      scope: 'SYN-SCOPE-01',
+      effectiveStartsAt: '2026-01-01T08:00',
+      effectiveEndsAt: '',
+      ...over,
+    },
+  });
+}
+
+// Covers: 授权规则版本带一条授予——键名镜像 Go `AuthorityGrantPayload`；选了授予只送授予，草稿里留着的目录行不送。
+test('选了授予只送授予一节，键名镜像 Go 侧，时刻按显示时区换成 UTC', () => {
+  const payload = payloadOf(granted(), 'Asia/Shanghai');
+  deepEqual(payload.authorizationRule, {
+    authorityGrant: {
+      action: 'MANUAL_REVIEW',
+      legalEntity: 'SYN-LE-01',
+      level: 'OPERATION_DECISION_HOLDER',
+      scope: 'SYN-SCOPE-01',
+      effectiveStartsAt: '2026-01-01T00:00:00Z',
+    },
+  });
+  equal(payloadOf(granted({ effectiveEndsAt: '2027-01-01T08:00' }), 'Asia/Shanghai').authorizationRule?.authorityGrant?.effectiveEndsAt, '2027-01-01T00:00:00Z');
+});
+
+test('授予的空格照送，由服务端点名；换回目录就只送目录', () => {
+  const blank = payloadOf(filled({ body: 'grant' }));
+  deepEqual(blank.authorizationRule?.authorityGrant, {
+    action: '',
+    legalEntity: '',
+    level: '',
+    scope: '',
+    effectiveStartsAt: '',
+  });
+  const back = payloadOf({ ...granted(), body: 'cancellation' });
+  equal(back.authorizationRule?.authorityGrant, undefined);
+  equal(back.authorizationRule?.cancellationAuthority?.length, 2);
+});
+
+test('选了授予：认领授予五格与授予根，不再认领目录；授予的时刻换不成也是本地问题', () => {
+  const paths = authorizationRuleFieldPaths(granted());
+  for (const key of ['', '.action', '.legalEntity', '.level', '.scope', '.effectiveStartsAt', '.effectiveEndsAt']) {
+    ok(paths.includes(`authorizationRule.authorityGrant${key}`), `缺 authorizationRule.authorityGrant${key}`);
+  }
+  ok(paths.includes('authorizationRule'));
+  ok(!paths.some((path) => path.startsWith('authorizationRule.cancellationAuthority')), '选了授予还认领目录');
+  deepEqual(authorizationRuleLocalProblems(granted({ effectiveStartsAt: '2026-01-01' }), 'Asia/Shanghai'), {
+    'authorizationRule.authorityGrant.effectiveStartsAt': ['时间格式不对，请用日期时间选择器重新选'],
+  });
+});
+
+test('照版本信息填：只抄范围与区间，动作、法人、等级不动', () => {
+  const draft = { ...granted({ scope: '', effectiveStartsAt: '' }), effectiveEndsAt: '2027-01-01T00:00' };
+  deepEqual(grantWithShellRange(draft), {
+    action: 'MANUAL_REVIEW',
+    legalEntity: 'SYN-LE-01',
+    level: 'OPERATION_DECISION_HOLDER',
+    scope: 'SYN-SCOPE-01',
+    effectiveStartsAt: '2026-10-01T00:00',
+    effectiveEndsAt: '2027-01-01T00:00',
+  });
+});
+
+test('授权动作的码只从词表的 action 一集来，没有这一集答 null', () => {
+  deepEqual(actionCodesOf([{ name: 'party', codes: ['CUSTOMER'] }, { name: 'action', codes: ['MANUAL_REVIEW', 'REOPENING'] }]), [
+    'MANUAL_REVIEW',
+    'REOPENING',
+  ]);
+  equal(actionCodesOf([{ name: 'party', codes: ['CUSTOMER'] }]), null);
 });
 
 test('换一行的请求方或规则就是另一份载荷（同键判据与流程状态机一致）', () => {
@@ -202,10 +288,12 @@ test('基于此版本预填：抄对象、范围与目录各行，留版本号�
     effectiveStartsAt: '',
     effectiveEndsAt: '',
     pricePolicy: '',
+    body: 'cancellation',
     rows: [
       { party: 'OPERATIONS', rule: 'SYN-RULE-CANCEL-OPS-01' },
       { party: 'CUSTOMER', rule: 'SYN-RULE-CANCEL-CUSTOMER-01' },
     ],
+    grant: emptyAuthorityGrantDraft(),
   });
   // 人补齐版本号与起点后，载荷里的目录与记录一致。
   const payload = payloadOf({ ...draft, version: 'v4', effectiveStartsAt: '2027-01-01T00:00' }, 'Asia/Shanghai');
@@ -232,5 +320,35 @@ test('基于此版本预填：目录没有行时不崩、不硬塞请求方，�
     ...emptyAuthorizationRuleDraft(),
     objectId: 'SYN-AUTH-CANCEL-03',
     scope: 'SYN-SCOPE-02',
+  });
+});
+
+test('基于带授予的版本预填：选中授予，抄动作、法人、等级与范围，授予的区间同样留空', () => {
+  const draft = authorizationRuleDraftFromRecord({
+    objectId: 'SYN-AUTH-MANUAL-REVIEW-01',
+    version: 'v1',
+    scope: 'SYN-SCOPE-01',
+    status: 'EFFECTIVE',
+    effectiveStartsAt: '2026-01-01T00:00:00Z',
+    publishedAt: '2026-01-01T00:00:00Z',
+    cancellationAuthorityDeclared: false,
+    cancellationAuthorities: [],
+    authorityGrant: {
+      action: 'MANUAL_REVIEW',
+      legalEntity: 'SYN-LE-01',
+      level: 'OPERATION_DECISION_HOLDER',
+      scope: 'SYN-SCOPE-01',
+      effectiveStartsAt: '2026-01-01T00:00:00Z',
+      effectiveEndsAt: '2027-01-01T00:00:00Z',
+    },
+  });
+  equal(draft.body, 'grant');
+  deepEqual(draft.grant, {
+    action: 'MANUAL_REVIEW',
+    legalEntity: 'SYN-LE-01',
+    level: 'OPERATION_DECISION_HOLDER',
+    scope: 'SYN-SCOPE-01',
+    effectiveStartsAt: '',
+    effectiveEndsAt: '',
   });
 });

@@ -184,6 +184,13 @@ func (registrar unreachableProductChannelRegistrar) RegisterMapping(
 	return application.ProductChannelResult{}, nil
 }
 
+func (registrar unreachableProductChannelRegistrar) RegisterChannelProduct(
+	context.Context, application.RegisterChannelProductCommand,
+) (application.ProductChannelResult, error) {
+	registrar.t.Fatal("请求越过了未配置 Intake，到达了登记编排")
+	return application.ProductChannelResult{}, nil
+}
+
 type unreachablePublisher struct{ t *testing.T }
 
 func (publisher unreachablePublisher) Handle(
@@ -249,6 +256,12 @@ func (registrar *scriptedProductChannelRegistrar) RegisterMapping(
 	return application.ProductChannelResult{}, registrar.err
 }
 
+func (registrar *scriptedProductChannelRegistrar) RegisterChannelProduct(
+	context.Context, application.RegisterChannelProductCommand,
+) (application.ProductChannelResult, error) {
+	return application.ProductChannelResult{}, registrar.err
+}
+
 type scriptedPublisher struct{ err error }
 
 func (publisher *scriptedPublisher) Handle(
@@ -284,6 +297,7 @@ func commercialRegistrationEndpoints(t *testing.T) map[string]http.Handler {
 		"身份停用":    commercialhttp.NewDeactivatePartyIdentityEndpoint(unconfigured, parties),
 		"服务形态":    commercialhttp.NewRegisterServiceProductFormEndpoint(unconfigured, products),
 		"产品渠道映射":  commercialhttp.NewRegisterProductChannelMappingEndpoint(unconfigured, products),
+		"渠道产品":    commercialhttp.NewRegisterChannelProductEndpoint(unconfigured, products),
 	}
 }
 
@@ -926,7 +940,8 @@ func TestProductChannelRegistrationTranscribesTheUseCaseAnswersVerbatim(t *testi
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			stub := stubProductChannelPorts{registry: pcPublishedProduct(t), saveMapping: testCase.save}
-			handler := application.NewRegisterProductChannelHandler(stub, stub)
+			// 映射绑定是显式未配置，不指任何渠道产品，渠道产品册与往来单位册都问不到。
+			handler := application.NewRegisterProductChannelHandler(stub, stub, nil, nil)
 			endpoint := commercialhttp.NewRegisterProductChannelMappingEndpoint(
 				commercialIntakeDouble{mapping: pcMappingCommand(t, testCase.product)}, handler)
 			recorder := httptest.NewRecorder()

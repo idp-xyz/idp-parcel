@@ -9,6 +9,7 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
+	ppapplication "go.idp.xyz/idp-parcel/internal/parcelpricing/application"
 	ppdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/pptest"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
@@ -634,7 +635,11 @@ func evaluationByRequest(t *testing.T, fixture *synVerticalFixture, requestID st
 }
 
 func explanationHasSellSource(evaluation ppdomain.PricingEvaluation, scope, kind string) bool {
-	want := "sell price source " + scope + ": " + kind
+	scopeID, err := ppdomain.NewPricingScopeID(scope)
+	if err != nil {
+		return false
+	}
+	want := ppapplication.SellPriceSourceNote(ppapplication.SellPriceSourceStep{Scope: scopeID, Kind: kind})
 	for _, line := range evaluation.Explanation() {
 		if strings.Contains(line, want) {
 			return true

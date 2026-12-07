@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -36,6 +37,8 @@ func newConcurrencyRig(t *testing.T) concurrencyRig {
 	if err != nil {
 		t.Fatalf("装配登记口：%v", err)
 	}
+	// 启用范围管住新登记：本用例开的分户账是 EUR 的，先让租户启用它。
+	enablementtest.Enable(t, db, "SYN-T1", nil, []string{"EUR"})
 	// 屏障与看锁的连接单独开：池只有两条，两路记账各占一条，再从池里取就会和停住的那一路互等。
 	newConn := func(t *testing.T) *pgx.Conn {
 		t.Helper()

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -31,13 +32,14 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 
 	version := agreement.Version()
 	startsAt, endsAt := intervalColumns(agreement.Effective())
+	additionalPlans := planStrings(agreement.AdditionalPurchasePlans())
 
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO party_commercial.supplier_agreement
 			(tenant_id, object_kind, object_id, version_label,
 			 supplier_party_id, legal_entity_ref, agreement_scope_ref, purchase_plan_ref,
-			 effective_starts_at, effective_ends_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			 effective_starts_at, effective_ends_at, additional_purchase_plan_refs)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		 ON CONFLICT DO NOTHING`,
 		version.Tenant().String(),
 		uint8(version.Kind()),
@@ -49,6 +51,7 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		agreement.PurchasePricingPlan().String(),
 		startsAt,
 		endsAt,
+		additionalPlans,
 	)
 	if err != nil {
 		return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement: %w", err)
@@ -84,7 +87,8 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 	var existing scannedSupplierAgreement
 	err = executor.QueryRow(ctx,
 		`SELECT supplier_party_id, legal_entity_ref, agreement_scope_ref, purchase_plan_ref,
-		        effective_starts_at, effective_ends_at, `+supplierAgreementChargeConditionsColumn("supplier_agreement")+`
+		        effective_starts_at, effective_ends_at, `+supplierAgreementChargeConditionsColumn("supplier_agreement")+`,
+		        additional_purchase_plan_refs
 		   FROM party_commercial.supplier_agreement
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
 		version.Tenant().String(),
@@ -92,7 +96,7 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		version.ObjectID().String(),
 		version.Version().String(),
 	).Scan(&existing.supplier, &existing.legalEntity, &existing.scope, &existing.purchasePlan,
-		&existing.startsAt, &existing.endsAt, &existing.conditions)
+		&existing.startsAt, &existing.endsAt, &existing.conditions, &existing.additionalPlans)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement: 撞键后读不回既有行")
 	}
@@ -111,7 +115,8 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		existing.startsAt.Equal(startsAt) &&
 		sameOptionalTime(existing.endsAt, endsAt) &&
 		existingDeclared == declared &&
-		existingConditions.Equal(conditions) {
+		existingConditions.Equal(conditions) &&
+		slices.Equal(existing.additionalPlans, additionalPlans) {
 		return ports.SupplierAgreementAlreadyRegistered, nil
 	}
 	return ports.SupplierAgreementContentConflict, nil
@@ -126,6 +131,16 @@ type scannedSupplierAgreement struct {
 	endsAt       *time.Time
 	// conditions 是收费发生条件一节聚合成的 JSON 数组（0038）；没有行时为 nil。
 	conditions []byte
+	// additionalPlans 是另约定的采购价卡（0057），按声明顺序；没约定是空数组。
+	additionalPlans []string
+}
+
+func planStrings(plans []domain.PricingPlanReference) []string {
+	values := make([]string, 0, len(plans))
+	for _, plan := range plans {
+		values = append(values, plan.String())
+	}
+	return values
 }
 
 // supplierAgreementChargeConditionsColumn 是把一版协议的条件行聚成一列的标量子查询：与正文同一条语句取回，理由同
@@ -224,6 +239,7 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreement(
 		        supplier_agreement.agreement_scope_ref, supplier_agreement.purchase_plan_ref,
 		        supplier_agreement.effective_starts_at, supplier_agreement.effective_ends_at,
 		        `+supplierAgreementChargeConditionsColumn("supplier_agreement")+`,
+		        supplier_agreement.additional_purchase_plan_refs,
 		        `+versionClosureColumns+`
 		   FROM party_commercial.supplier_agreement
 		   `+versionClosureJoins("supplier_agreement")+`
@@ -233,8 +249,8 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreement(
 		uint8(domain.SupplierAgreementObject),
 		agreement.ObjectID().String(),
 		agreement.Version().String(),
-	).Scan(append([]any{&row.supplier, &row.legalEntity, &row.scope, &row.purchasePlan, &row.startsAt, &row.endsAt, &row.conditions},
-		closure.targets()...)...)
+	).Scan(append([]any{&row.supplier, &row.legalEntity, &row.scope, &row.purchasePlan, &row.startsAt, &row.endsAt, &row.conditions,
+		&row.additionalPlans}, closure.targets()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -308,12 +324,14 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 	var raw, conditions []byte
 	var supplier, legalEntity, scope, purchasePlan *string
 	var startsAt, endsAt *time.Time
+	var additionalPlans []string
 	var closure scannedVersionClosure
 	err = querier.QueryRow(ctx,
 		`SELECT version.snapshot,
 		        content.supplier_party_id, content.legal_entity_ref, content.agreement_scope_ref,
 		        content.purchase_plan_ref, content.effective_starts_at, content.effective_ends_at,
 		        `+supplierAgreementChargeConditionsColumn("content")+`,
+		        content.additional_purchase_plan_refs,
 		        `+versionClosureColumns+`
 		   FROM party_commercial.commercial_version AS version
 		   LEFT JOIN party_commercial.supplier_agreement AS content
@@ -330,7 +348,7 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 		uint8(domain.SupplierAgreementObject),
 		agreement.String(),
 		version.String(),
-	).Scan(append([]any{&raw, &supplier, &legalEntity, &scope, &purchasePlan, &startsAt, &endsAt, &conditions},
+	).Scan(append([]any{&raw, &supplier, &legalEntity, &scope, &purchasePlan, &startsAt, &endsAt, &conditions, &additionalPlans},
 		closure.targets()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, nil
@@ -377,13 +395,14 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 		return none, fmt.Errorf("load supplier agreement version: %s/%s 的正文挂在 %s 的壳上", agreement, version, shell.Status())
 	}
 	content, err := supplierAgreementFrom(shell, scannedSupplierAgreement{
-		supplier:     *supplier,
-		legalEntity:  *legalEntity,
-		scope:        *scope,
-		purchasePlan: *purchasePlan,
-		startsAt:     *startsAt,
-		endsAt:       endsAt,
-		conditions:   conditions,
+		supplier:        *supplier,
+		legalEntity:     *legalEntity,
+		scope:           *scope,
+		purchasePlan:    *purchasePlan,
+		startsAt:        *startsAt,
+		endsAt:          endsAt,
+		conditions:      conditions,
+		additionalPlans: additionalPlans,
 	})
 	if err != nil {
 		return none, fmt.Errorf("load supplier agreement version: %w", err)
@@ -422,8 +441,24 @@ func supplierAgreementFrom(version domain.CommercialVersion, row scannedSupplier
 		return domain.SupplierAgreement{}, err
 	}
 	conditions, declared, err := chargeConditionsFromColumn(row.conditions)
-	if err != nil || !declared {
-		return agreement, err
+	if err != nil {
+		return domain.SupplierAgreement{}, err
 	}
-	return agreement.WithChargeConditions(conditions)
+	if declared {
+		if agreement, err = agreement.WithChargeConditions(conditions); err != nil {
+			return domain.SupplierAgreement{}, err
+		}
+	}
+	if len(row.additionalPlans) == 0 {
+		return agreement, nil
+	}
+	plans := make([]domain.PricingPlanReference, 0, len(row.additionalPlans))
+	for _, raw := range row.additionalPlans {
+		plan, err := domain.NewPricingPlanReference(raw)
+		if err != nil {
+			return domain.SupplierAgreement{}, err
+		}
+		plans = append(plans, plan)
+	}
+	return agreement.WithAdditionalPurchasePlans(plans)
 }

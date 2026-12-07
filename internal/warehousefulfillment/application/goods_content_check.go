@@ -17,11 +17,16 @@ import (
 //   - 申报资料：原产国、申报单价、币种；
 //   - 声明的尺寸重量：层级，再是长、宽、高、尺寸单位、重量数值、重量单位。
 //
+// 原产国与申报币种在目录里还不够，得是本租户此刻启用着的（启用范围管住新登记，用户 2026-12-03 定）；没启用与目录外同指
+// 那一格。只在这件商品头一次声明这个取值、或这一笔换了取值时判（prior 是当前修订上的申报资料，没有当前修订时是 nil）：
+// 国家或币种后来停用了，在册的商品照常改别的格。读启用范围读不动走 error，不折成没启用。
+//
 // 目录里的码（国家、币种、计量单位）与「为正」是只拦新修订的登记门，在这里判，不在领域构造器里：读回的在册行不受目录更新牵连（ADR-0335、ADR-0345）。
 // 组件读的是别的商品的当前修订；读不动走 error，不折成「没登记」。
 func (handler *RegisterGoodsHandler) contentDefects(
 	ctx context.Context,
 	command RegisterGoodsCommand,
+	prior *domain.GoodsDeclaration,
 ) ([]domain.GoodsCell, error) {
 	content := command.Content
 	if missing := content.MissingCells(); len(missing) > 0 {
@@ -74,8 +79,18 @@ func (handler *RegisterGoodsHandler) contentDefects(
 	cells = append(cells, compositionCells...)
 
 	declaration := content.Declaration()
-	if country, given := declaration.OriginCountry(); given && refdata.CheckCountry(country.String()) != nil {
-		flag(domain.GoodsFieldDeclarationOriginCountry, 0)
+	if country, given := declaration.OriginCountry(); given {
+		if refdata.CheckCountry(country.String()) != nil {
+			flag(domain.GoodsFieldDeclarationOriginCountry, 0)
+		} else if handler.enabledCountries != nil && !sameOriginCountry(prior, country) {
+			refusal, err := handler.enabledCountries.CountryRefusal(ctx, command.Tenant, country)
+			if err != nil {
+				return nil, fmt.Errorf("register goods: %w", err)
+			}
+			if refusal != "" {
+				flag(domain.GoodsFieldDeclarationOriginCountry, 0)
+			}
+		}
 	}
 	if price, currency, given := declaration.UnitPrice(); given {
 		if price.IsZero() {
@@ -83,6 +98,14 @@ func (handler *RegisterGoodsHandler) contentDefects(
 		}
 		if refdata.CheckCurrency(currency.String()) != nil {
 			flag(domain.GoodsFieldDeclarationCurrency, 0)
+		} else if handler.enabledCurrencies != nil && !sameDeclaredCurrency(prior, currency) {
+			refusal, err := handler.enabledCurrencies.CurrencyRefusal(ctx, command.Tenant, currency)
+			if err != nil {
+				return nil, fmt.Errorf("register goods: %w", err)
+			}
+			if refusal != "" {
+				flag(domain.GoodsFieldDeclarationCurrency, 0)
+			}
 		}
 	}
 
@@ -169,4 +192,21 @@ func (handler *RegisterGoodsHandler) compositionDefects(
 		}
 	}
 	return cells, nil
+}
+
+// sameOriginCountry 与 sameDeclaredCurrency 答这一笔的取值是不是当前修订上已经声明着的那一个：是，就不再问启用范围。
+func sameOriginCountry(prior *domain.GoodsDeclaration, country domain.CountryCode) bool {
+	if prior == nil {
+		return false
+	}
+	declared, given := prior.OriginCountry()
+	return given && declared.String() == country.String()
+}
+
+func sameDeclaredCurrency(prior *domain.GoodsDeclaration, currency domain.CurrencyCode) bool {
+	if prior == nil {
+		return false
+	}
+	_, declared, given := prior.UnitPrice()
+	return given && declared.String() == currency.String()
 }

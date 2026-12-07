@@ -69,3 +69,65 @@ func TestAResolutionKeyRowRequiringACustomerServiceRuleRoundTrips(t *testing.T) 
 		t.Fatalf("没登结算 / 信用维却读回了值：%+v", found)
 	}
 }
+
+// 列表读回只列本租户的行，按客户账户排；结算维照登记值读回，没登的维读回空串，登记时刻由库填。
+func TestResolutionKeyListingReadsOnlyTheTenantsRowsInAccountOrder(t *testing.T) {
+	pool := pgtest.Pool(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	store, err := adapter.NewCommercialResolutionKeyStore(db)
+	if err != nil {
+		t.Fatalf("构造解析键持久化面：%v", err)
+	}
+	anchor := time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+	rows := []pspartycommercial.ResolutionKeyRow{
+		{
+			TenantID: "tenant-1", CustomerAccountID: "customer-b", Scope: "scope-1", LegalEntity: "legal-1",
+			AnchorPolicy: "anchor-policy/v1", AnchorAt: anchor,
+			RequiredBases:          []string{"CUSTOMER_CONTRACT", "SETTLEMENT_POLICY"},
+			SettlementCounterparty: "party-b", SettlementChargeScope: "charge-1", SettlementCurrency: "CNY",
+		},
+		{
+			TenantID: "tenant-1", CustomerAccountID: "customer-a", Scope: "scope-1", LegalEntity: "legal-1",
+			AnchorPolicy: "anchor-policy/v1", AnchorAt: anchor, RequiredBases: []string{"SERVICE_PRODUCT"},
+		},
+		{
+			TenantID: "tenant-2", CustomerAccountID: "customer-c", Scope: "scope-2", LegalEntity: "legal-2",
+			AnchorPolicy: "anchor-policy/v1", AnchorAt: anchor, RequiredBases: []string{"SERVICE_PRODUCT"},
+		},
+	}
+	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		for _, row := range rows {
+			if _, err := store.RegisterResolutionKey(txCtx, row); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("登记解析键行：%v", err)
+	}
+
+	listings, err := store.ListResolutionKeys(t.Context(), "tenant-1")
+	if err != nil {
+		t.Fatalf("列解析键：%v", err)
+	}
+	if len(listings) != 2 || listings[0].Row.CustomerAccountID != "customer-a" || listings[1].Row.CustomerAccountID != "customer-b" {
+		t.Fatalf("列表 = %+v, want customer-a、customer-b 两行", listings)
+	}
+	settled := listings[1].Row
+	if settled.SettlementCounterparty != "party-b" || settled.SettlementChargeScope != "charge-1" || settled.SettlementCurrency != "CNY" {
+		t.Fatalf("结算维读回 = %+v", settled)
+	}
+	if !slices.Equal(settled.RequiredBases, rows[0].RequiredBases) || !settled.AnchorAt.Equal(anchor) {
+		t.Fatalf("必需依据或锚点读回变形：%+v", settled)
+	}
+	bare := listings[0].Row
+	if bare.SettlementCounterparty != "" || bare.CreditLevel != "" {
+		t.Fatalf("没登的维读回了值：%+v", bare)
+	}
+	if listings[0].RegisteredAt.IsZero() {
+		t.Fatalf("登记时刻没读回")
+	}
+}

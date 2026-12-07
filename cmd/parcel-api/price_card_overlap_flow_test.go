@@ -73,6 +73,11 @@ func TestWiredFlowsReportOverlapAndPublicationStaysCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := pricingapp.PreviewPriceCardImportCommand{Tenant: tenant, FromForm: true, Raw: workbook}
+	// 启用范围管住新登记：授权过了、卡的币种租户没启用，预览不答已校验；启用之后同一份内容照常过。
+	if refused, err := preview.Handle(t.Context(), command); err != nil || refused.Outcome != pricingapp.PriceCardImportCurrencyNotEnabled {
+		t.Fatalf("币种没启用时的预览 = %s err=%v，想要 CURRENCY_NOT_ENABLED", refused.Outcome, err)
+	}
+	enableCurrencyForPricingSeed(t, db, "price-card-cn-sg-full-03.json")
 	first, err := preview.Handle(t.Context(), command)
 	if err != nil || first.Outcome != pricingapp.PriceCardImportValidated || first.Content == nil {
 		t.Fatalf("空白册上的预览 = %s err=%v problems=%v", first.Outcome, err, first.Problems)

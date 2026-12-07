@@ -4,6 +4,8 @@ import { primaryActionClass } from '../../components/primary-action';
 import type { ApiResult } from '../catalogue-api';
 import type { RegistrationResponseBody } from '../../components/registration';
 import { OperatorRefusalNote } from '../../components/states';
+import { operatorLabel } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import {
   reviewReferenceSeries,
   seriesReviewOutcomeLabels,
@@ -44,11 +46,15 @@ type PanelState =
 
 export function SeriesReviewPanel({
   target,
+  onReviewed,
   onClose,
 }: {
   target: SeriesReviewTarget;
+  /** 复核落册后回调（目录页借它重取目录与摘要条：行上的复核状态与在用版本都跟着变）。 */
+  onReviewed?: () => void;
   onClose: () => void;
 }) {
+  const names = useOperatorNames();
   const [decision, setDecision] = useState<SeriesReviewRequest['decision'] | null>(null);
   const [basis, setBasis] = useState('');
   const [state, setState] = useState<PanelState>({ kind: 'idle' });
@@ -66,7 +72,10 @@ export function SeriesReviewPanel({
       seriesVersion: target.seriesVersion,
       decision,
       basis: basis.trim(),
-    }).then((answer) => setState({ kind: 'answered', answer }));
+    }).then((answer) => {
+      setState({ kind: 'answered', answer });
+      if (answer.kind === 'outcome' && answer.body.outcome === 'RECORDED') onReviewed?.();
+    });
   };
 
   return (
@@ -83,7 +92,7 @@ export function SeriesReviewPanel({
           核对这一版的每期数值与外部来源公布的是否一致。通过后，这一版从现在起参与计价；退回后，登记人要更正再登一版。
           复核只是另记一条结论，原来登记的数值不会被改。
           <br />
-          这一版的登记人是 <span className="font-mono">{target.registrant}</span>。贵公司如果规定登记人不能自己复核，
+          这一版的登记人是 <span className="font-mono">{operatorLabel(target.registrant, names)}</span>。贵公司如果规定登记人不能自己复核，
           请换一位同事来做。
         </p>
 

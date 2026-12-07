@@ -57,6 +57,7 @@ func TestTheWiredPriceCardRegistrationHonoursTheNewerCanonicalizationSwitch(t *t
 		t.Fatal(err)
 	}
 	publishDirectionAuthorizationForCard(t, db, registration)
+	enableCardCurrency(t, db, registration)
 	command := pricingapp.RegisterPriceCardCommand{Registration: registration}
 
 	off, err := buildPriceCardRegistrationOrchestration(db, false)

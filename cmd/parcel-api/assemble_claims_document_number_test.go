@@ -18,7 +18,7 @@ import (
 // transactionalClaims 兑现），下一项紧接着数；没登单据编号时区的租户照常受理、不带号。
 func TestTheWiredClaimsIssueOneNumberPerRecordedClaimAndRollBackTheLosersNumber(t *testing.T) {
 	db := documentNumberingDB(t)
-	numbers := documentNumberingComponents(t, db, docnumber.SecretTable{})
+	numbers := documentNumberingComponents(t, db)
 	if registered, err := numbers.Registrations.RegisterTimeZone(t.Context(), docnumber.RegisterTimeZoneCommand{
 		Tenant: "SYN-TENANT-1", TimeZone: "Asia/Shanghai", EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), RegisteredBy: "SYN-TEST",
 	}); err != nil || registered.Outcome != docnumber.VersionRegistered {

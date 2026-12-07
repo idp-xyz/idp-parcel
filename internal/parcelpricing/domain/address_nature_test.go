@@ -79,7 +79,7 @@ func TestResidentialSurchargeFollowsTheDeclaredAddressNature(t *testing.T) {
 	if commercial.Status() != domain.EvaluationCompleted || hasChargeCode(commercial, "RESIDENTIAL_DELIVERY_SURCHARGE") {
 		t.Fatalf("commercial: status=%s issues=%v", commercial.Status(), issueCodes(commercial))
 	}
-	if !explanationMentions(commercial, "ADDRESS_NATURE EQ RESIDENTIAL not met") {
+	if !explanationMentions(commercial, "条件不成立（收件地址性质 = RESIDENTIAL）") {
 		t.Fatalf("commercial explanation = %v, want the missed rule recorded", commercial.Explanation())
 	}
 

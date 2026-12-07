@@ -162,6 +162,7 @@ func TestLegalEntityProfileBatchTranslationRefusesBeforeTouchingTheDatabase(t *t
 // 以原结果回答不追加行；同修订异内容报请人看；地址国家对不上法人身份、法人未登记各报请人看，都不落行。
 func TestRegisterLegalEntityProfilesBatchLandsRepliesAndRefuses(t *testing.T) {
 	dsn := freshMigratedDSN(t)
+	enableReferencesForTest(t, dsn, "tenant-1", []string{"CN"}, nil)
 	if code := runCLI(t, dsn, "register-registration-number-types", "-input", batchFile(t, legalEntityProfileSetupTypes)); code != exitLanded {
 		t.Fatalf("铺注册号类型 exit = %d, want %d", code, exitLanded)
 	}

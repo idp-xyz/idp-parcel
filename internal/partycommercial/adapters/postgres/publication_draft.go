@@ -476,7 +476,10 @@ func NewApprovalDutyRules(db *bentopg.DB) (*ApprovalDutyRules, error) {
 	return &ApprovalDutyRules{db: db}, nil
 }
 
-var _ ports.ApprovalDutyRuleRegistry = (*ApprovalDutyRules)(nil)
+var (
+	_ ports.ApprovalDutyRuleRegistry = (*ApprovalDutyRules)(nil)
+	_ ports.ApprovalDutyRuleBook     = (*ApprovalDutyRules)(nil)
+)
 
 func (repository *ApprovalDutyRules) LoadApprovalDutyRule(
 	ctx context.Context,
@@ -511,9 +514,69 @@ func (repository *ApprovalDutyRules) LoadApprovalDutyRule(
 	return rule, true, nil
 }
 
+// ReadApprovalDutyRuleRecord 读册上那一条规则连同登记事实。登记人一格为空的行是受控命令登的，交回零值登记人。
+func (repository *ApprovalDutyRules) ReadApprovalDutyRuleRecord(
+	ctx context.Context,
+	tenant domain.TenantID,
+) (ports.ApprovalDutyRuleRecord, bool, error) {
+	none := ports.ApprovalDutyRuleRecord{}
+	if tenant.String() == "" {
+		return none, false, fmt.Errorf("read approval duty rule record: tenant is required")
+	}
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return none, false, fmt.Errorf("read approval duty rule record: %w", err)
+	}
+	var distinct bool
+	var level, registeredBy *string
+	var registeredAt time.Time
+	err = querier.QueryRow(ctx,
+		`SELECT requires_distinct_subjects, required_approver_level, registered_at, registered_by
+		   FROM party_commercial.publication_approval_duty_rule
+		  WHERE tenant_id = $1`,
+		tenant.String(),
+	).Scan(&distinct, &level, &registeredAt, &registeredBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return none, false, nil
+	}
+	if err != nil {
+		return none, false, fmt.Errorf("read approval duty rule record: %w", err)
+	}
+	rule, err := approvalDutyRuleFrom(tenant, distinct, level)
+	if err != nil {
+		return none, false, fmt.Errorf("read approval duty rule record: %w", err)
+	}
+	record := ports.ApprovalDutyRuleRecord{Rule: rule, RegisteredAt: registeredAt}
+	if registeredBy != nil {
+		if record.Registrant, err = domain.NewOperatorSubjectReference(*registeredBy); err != nil {
+			return none, false, fmt.Errorf("read approval duty rule record: %w", err)
+		}
+	}
+	return record, true, nil
+}
+
 func (repository *ApprovalDutyRules) SaveApprovalDutyRule(
 	ctx context.Context,
 	rule domain.ApprovalDutyRule,
+) (ports.ApprovalDutyRuleSaveOutcome, error) {
+	return repository.saveRule(ctx, rule, "", false)
+}
+
+// RegisterApprovalDutyRule 是带登记人的登记口：判据与 SaveApprovalDutyRule 同一条，只多记一格是谁登的。登记人不进
+// 重放与冲突的比较——同一条规则由另一个人再登一遍仍是重放，册上记着的还是头一个人。
+func (repository *ApprovalDutyRules) RegisterApprovalDutyRule(
+	ctx context.Context,
+	rule domain.ApprovalDutyRule,
+	registrant domain.OperatorSubjectReference,
+) (ports.ApprovalDutyRuleSaveOutcome, error) {
+	return repository.saveRule(ctx, rule, registrant.String(), true)
+}
+
+func (repository *ApprovalDutyRules) saveRule(
+	ctx context.Context,
+	rule domain.ApprovalDutyRule,
+	registrant string,
+	registrantRequired bool,
 ) (ports.ApprovalDutyRuleSaveOutcome, error) {
 	executor, err := repository.db.RequireExecutor(ctx)
 	if err != nil {
@@ -521,6 +584,13 @@ func (repository *ApprovalDutyRules) SaveApprovalDutyRule(
 	}
 	if rule.Tenant().String() == "" {
 		return ports.ApprovalDutyRuleSaveOutcomeInvalid, fmt.Errorf("save approval duty rule: %w", domain.ErrInvalidApprovalDutyRule)
+	}
+	var registeredBy *string
+	if registrantRequired {
+		if registrant == "" {
+			return ports.ApprovalDutyRuleSaveOutcomeInvalid, fmt.Errorf("save approval duty rule: registrant is required")
+		}
+		registeredBy = &registrant
 	}
 	var level *string
 	if required, ok := rule.RequiredApproverLevel(); ok {
@@ -530,10 +600,10 @@ func (repository *ApprovalDutyRules) SaveApprovalDutyRule(
 
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO party_commercial.publication_approval_duty_rule
-			(tenant_id, requires_distinct_subjects, required_approver_level)
-		 VALUES ($1, $2, $3)
+			(tenant_id, requires_distinct_subjects, required_approver_level, registered_by)
+		 VALUES ($1, $2, $3, $4)
 		 ON CONFLICT DO NOTHING`,
-		rule.Tenant().String(), rule.RequiresDistinctSubjects(), level,
+		rule.Tenant().String(), rule.RequiresDistinctSubjects(), level, registeredBy,
 	)
 	if err != nil {
 		return ports.ApprovalDutyRuleSaveOutcomeInvalid, fmt.Errorf("save approval duty rule: %w", err)

@@ -6,7 +6,7 @@
 
 ## 管什么，不管什么
 
-管：参与方身份（业务参与方、责任法人、货主客户账户）及其资料，参与方关系，注册号类型目录，启用范围登记册；服务产品、客户合同、供应商商业协议、接单规则包、各类政策与规则的商业版本及其发布、收尾；产品—渠道映射，渠道账号使用授权；商业依据解析与商业授权裁定；报价的发出记录。
+管：参与方身份（业务参与方、责任法人、货主客户账户）及其资料，参与方关系，注册号类型目录，启用范围登记册；服务产品、客户合同、供应商商业协议、接单规则包、各类政策与规则的商业版本及其发布、收尾；渠道产品，产品—渠道映射，渠道账号使用授权；商业依据解析与商业授权裁定；报价的发出记录。
 
 不管：
 
@@ -34,11 +34,11 @@
 | 商业选择锚点 | 选出规则包之前用来解析的业务时点，由独立的版本化选择政策产生 |
 | 商业依据解析 | 按租户、客户账户、责任法人候选、范围和锚点，答唯一适用的版本集合或明确的非成功结果。成功时带当前修订标识（`AuthorityViewRevision`） |
 | 服务产品 | 运营企业对货主销售的服务。形态有网络服务产品与面单渠道服务 |
-| 产品—渠道映射 | 服务产品版本与渠道产品（渠道服务方提供的可采购服务）之间带有效期的候选关系。不代表已经选了哪一个 |
+| 渠道产品、产品—渠道映射 | 渠道产品是运营企业在一个渠道服务方那里买的一项服务：服务方卖它、开面单、开账单，经渠道商买的就是渠道商；可另记标称承运商，只供查看与筛选。映射是服务产品版本与渠道产品之间带有效期的候选关系，不代表已经选了哪一个 |
 | 客户合同版本 | 责任法人与货主客户账户在一个适用期内接受的商务与服务条件 |
 | 合同委派 | 合同版本声明：委派方把某一授权动作的实际决定权委派给持某一商业权限等级的运营角色 |
 | 客户服务规则版本 | 追踪披露、异常响应、通知义务、索赔期限、最低材料等可复用的服务规则 |
-| 供应商商业协议版本 | 责任法人与供应商接受的采购条件。不是一次运输委托，不是账单 |
+| 供应商商业协议版本 | 责任法人与供应商接受的采购条件，约定一张或几张采购价卡。不是一次运输委托，不是账单 |
 | 商业价格政策版本 | 销售、采购或内部方向的价格政策，旧简称「价格规则版本」，代码里是 `PRICE_RULE`。正文里的定价方案绑定说它授权哪份定价方案版本 |
 | 结算政策 | 结算币种、预付或账期、付款条件等版本化约定。不拥有余额与对账单 |
 | 接单规则包 | 一份新委托要采用哪些规则、何时人工复核、谁能主动拒绝、各判断时点怎么取的版本化依据 |
@@ -140,7 +140,7 @@
 **产品、合同与规则**
 
 - 服务产品、渠道产品、产品—渠道映射、客户合同、供应商协议是不同对象，各自版本化，互不自动修改。
-- 产品—渠道映射按修订登记，带依据并指向已发布的服务产品版本。渠道绑定可以显式登记为「未配置」，不提供任何候选。
+- 渠道产品按修订登记，带名称、服务方与依据，可带标称承运商；服务方与承运商须是在册、没停用的业务参与方。停用是登一笔带结束时间的新修订。产品—渠道映射按修订登记，带依据并指向已发布的服务产品版本。渠道绑定可以显式登记为「未配置」，不提供任何候选。映射与渠道账号使用授权的新修订，所指的每个渠道产品都要在册，且这一笔的起点落在它的有效区间里，否则未受理；已在册的修订重放不经这道门。
 - 合同版本必须关联货主客户账户。接单规则包随服务产品选，合同可以不指名；指名了，版本壳与正文要一致。
 - 合同按费用范围约定接受前财务控制：要么指名一份策略，要么显式不适用并留依据。没约定的范围不读作允许通过。
 - 合同版本可以带一份销售价格约定：一份有序的销售价格来源（每项指名一个计价范围，同一范围只出现一次，名字不带首尾空白），或显式不计销售价并留依据；两者恰一。来源的顺序是正文的一部分，换了顺序就是另一份内容。带这一层的合同正文按规范化版本 `PCC-3` 算摘要，不带的仍按 `PCC-1`、逐字节不变。本上下文不核这些范围在计价一侧有没有卡。约定按合同版本点读：没有这一层的版本答没有，不补默认；已固定的解析采用了哪一版合同，读到的就是那一版的约定，合同之后发新版不改它。
@@ -148,7 +148,7 @@
 - 资料修订允许声明：没登的格，未封闭读作未声明，已封闭读作不允许。本上下文不内置任何一格。
 - 交付条件挂在服务产品版本或客户合同版本上。合同层必须指名所收紧的产品版本，方式集合只能是产品层的子集。消费方按委托接受时固定的解析回指读它，不取当下有效的版本。这一票采用的版本没有声明，任务不形成；声明做在新版本上，下一票才读得到。
 - 客户服务规则同范围有产品层与合同层时只采纳一版，合同层优先。合同层没写的行继承产品层那一版，底座在接受时一并固定。
-- 供应商协议的收费发生条件每个原因至多一条。「声明不计费」与「没声明」是两回事。
+- 供应商协议的收费发生条件每个原因至多一条。「声明不计费」与「没声明」是两回事。协议约定一张采购价卡，可另约定几张，另约定的彼此不重、也不重那一张；只写方案标识的认该方案任一版，写成 `方案@版本` 的只认那一版。另约定了价卡的正文按 `PCC-4` 算摘要，只约定一张的仍按原规范化版本、摘要不变。
 
 **价格、结算、信用**
 
@@ -156,7 +156,7 @@
 - 计价目的的解析按绑定判：方案确认不了是解析未决，已退役也是，都不用默认价。
 - 结算方式按责任法人、相对方、合同版本、费用范围、币种、有效期间六维唯一解析。同一范围同时命中预付与账期是冲突。相对方指业务参与方，不是货主客户账户。
 - 信用政策按责任法人、等级、费用类型成版本；比例额度必须声明基数。
-- 启用范围登记册只追加，修订连续，生效时点不早于前一修订；码只能取自产品内置目录。没登记过的码是未配置，不折成启用或停用。
+- 启用范围登记册只追加，修订连续，生效时点不早于前一修订；码只能取自产品内置目录。没登记过的码是未配置，不折成启用或停用。启用范围管住新登记：下列登记里出现的国家 / 地区与币种，登记那一刻必须是本租户启用着的，未配置与已停用同样不收——参与方身份的注册国家 / 地区，法人资料与参与方资料上各地址的国家和收款账户的币种，新登一类注册号类型的国家，结算政策的币种（录入载体与发布各判一次）；别的上下文的登记来问同一道门：`network-routing` 服务区域覆盖的国家，`parcel-pricing` 价卡的币种与金额参考序列的币种，`settlement-accounting` 结算账户、供应商应付账户与越权升级上限的币种，`warehouse-fulfillment` 仓的地址国家与商品申报资料上的原产国、申报币种（头一次登记与换取值时），`collection-remittance` 新开分户账的币种。判的是登记那一刻，不是被登记对象的生效时点。只拦将要落册的新登记与新修订：重放、读回与已在册的行不经它，在册的注册号类型照常收更正与停用。
 
 ## 生命周期
 
@@ -165,7 +165,7 @@
 - **参与方关系**：候选 → 已生效 → 已到期、已撤销或已替代。
 - **商业版本**：草稿 → 已发布 → 到生效边界即已生效 → 已到期或已退役。被截止只收窄可选区间，不是状态迁移。`SUPERSEDED` 一格在集合里，换版目前走截止或同起点退役。
 - **待批准发布**：待批准 → 已批准 → 已发布。待批准的可以按同一版本重新录入替换；已批准的内容已固定，要改就换版本号。
-- **产品—渠道映射、启用范围、注册号类型**：只增修订，旧修订保留。**渠道账号使用授权**：建立 → 撤销或自然到期；换范围是另一笔授权，不是第二版。**报价发出**：只增不改，没有状态列；再导出不另插一行，送达不在这里记。**报价答复**：只增不改，一条发出至多一条；状态在读的时候派生，不另存。生效进度三格是所引价格已在册、这一版此刻仍可选中、这位客户此刻适用的合同指名了这个范围；租户规则和这一条接受与这三格分开答。合同还没指名时不在这里发布新合同。
+- **渠道产品、产品—渠道映射、启用范围、注册号类型**：只增修订，旧修订保留。**渠道账号使用授权**：建立 → 撤销或自然到期；换范围是另一笔授权，不是第二版。**报价发出**：只增不改，没有状态列；再导出不另插一行，送达不在这里记。**报价答复**：只增不改，一条发出至多一条；状态在读的时候派生，不另存。生效进度三格是所引价格已在册、这一版此刻仍可选中、这位客户此刻适用的合同指名了这个范围；租户规则和这一条接受与这三格分开答。合同还没指名时不在这里发布新合同。
 
 ## 入口
 
@@ -173,21 +173,21 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 身份登记与停用 | `/commercial-business-party-registrations` `/commercial-legal-entity-registrations` `/commercial-customer-account-registrations` `/commercial-party-identity-deactivations` |
+| 身份登记与停用 | `/commercial-business-party-registrations` `/commercial-legal-entity-registrations` `/commercial-customer-account-registrations` `/commercial-party-identity-deactivations`；客户账户的解析键 `/commercial-resolution-key-registrations`（行存在 `parcel-shipment`，一个账户一行、登下不改，与 `register-resolution-key` 同一道校验） |
 | 资料登记 | `/commercial-business-party-profile-registrations` `/commercial-legal-entity-profile-registrations` |
 | 关系登记与结束 | `/commercial-party-relationship-registrations` `/commercial-party-relationship-expirations` `/commercial-party-relationship-revocations` `/commercial-party-relationship-supersessions` |
-| 身份与关系读口 | `/commercial-business-parties`（及 `/{partyId}/revisions` `/{partyId}/profile-revisions`） `/commercial-group-legal-entities`（及 `/{legalEntityId}/revisions` `/profile-revisions` `/profile-resolution`） `/commercial-customer-accounts` `/commercial-party-relationships` |
-| 注册号类型目录 | `/commercial-registration-number-types` `/commercial-registration-number-type-registrations` `/commercial-registration-number-type-deactivations` |
+| 身份与关系读口 | `/commercial-business-parties`（及 `/{partyId}/revisions` `/{partyId}/profile-revisions`） `/commercial-group-legal-entities`（及 `/{legalEntityId}/revisions` `/profile-revisions` `/profile-resolution`） `/commercial-customer-accounts` `/commercial-resolution-keys` `/commercial-party-relationships` |
+| 注册号类型目录 | `/commercial-registration-number-types` `/commercial-registration-number-type-registrations` `/commercial-registration-number-type-deactivations`；随产品发布的参考配置（可采用的候选）`/commercial-registration-number-type-references` |
 | 启用范围 | `/reference-data/enablement` `/reference-data/enablement-registrations` |
-| 产品与渠道 | `/commercial-service-products` `/commercial-service-product-form-registrations` `/commercial-product-channel-mappings`（及 `/{mappingId}/revisions`） `/commercial-product-channel-mapping-registrations` `/commercial-channel-account-use-registrations` `/commercial-channel-account-use-revocations` |
+| 产品与渠道 | `/commercial-service-products` `/commercial-service-product-form-registrations` `/commercial-channel-products`（及 `/{channelProductId}/revisions`） `/commercial-channel-product-registrations` `/commercial-product-channel-mappings`（及 `/{mappingId}/revisions`） `/commercial-product-channel-mapping-registrations` `/commercial-channel-account-uses` `/commercial-channel-account-use-registrations` `/commercial-channel-account-use-revocations` |
 | 给人看的名册（范围叫法、服务产品名称；不进发布摘要，同内容再登答已登记、换叫法不覆盖） | `/commercial-scope-names` `/commercial-scope-name-registrations` `/commercial-service-product-display-name-registrations`（两个登记口挂登记册配置写） |
-| 待批准发布 | `/commercial-publication-vocabularies` `/commercial-publication-previews` `/commercial-publication-drafts` `/commercial-open-publication-drafts` `/commercial-publication-draft-readbacks/{kind}/{objectId}/{version}` `/commercial-publication-draft-approvals` `/commercial-publication-draft-publications` |
+| 待批准发布 | 引用格的候选（随产品发布的全部参考配置）`/commercial-reference-configurations` `/commercial-publication-vocabularies` `/commercial-publication-previews` `/commercial-publication-drafts` `/commercial-open-publication-drafts` `/commercial-publication-draft-readbacks/{kind}/{objectId}/{version}` `/commercial-publication-draft-approvals` `/commercial-publication-draft-publications` |
 | 受控发布与收尾 | `/commercial-publications` `/commercial-version-successor-cuts` `/commercial-version-retirements` |
 | 签署证据 | `/commercial-signing-evidence-registrations` `/commercial-signing-evidence-requirement-registrations` `/commercial-signing-evidences/{kind}/{objectId}/{version}` |
 | 报价发出 | `/commercial-quotation-send-registrations` `/commercial-quotation-reply-registrations` `/commercial-quotation-publication-requirement-registrations` `/commercial-quotation-sends` `/commercial-quotation-sends/{quotationId}` `/commercial-quotation-sends/{quotationId}/workbook` |
 | 商业版本读口 | `/commercial-version-readbacks/{kind}/{objectId}/{version}` `/commercial-customer-contracts` `/commercial-supplier-agreements` `/commercial-policies` |
 
-离线口：`cmd/parcel-commercial`，运营在数据库网络内手跑，不监听端口，内容全部来自 `-input` 文件。子命令：`publish` `register-resolution-key` `register-parties` `deactivate-party-identity` `end-party-relationships` `register-products` `register-registration-number-types` `register-legal-entity-profiles` `register-version-closures` `register-approval-duty-rule` `register-quotation-send` `register-quotation-reply`。退出码 0 全部落定，1 技术失败，2 有未决或冲突要商业责任方看。 商业依据解析、授权裁定、交付条件读取没有 HTTP 口，由其他上下文在进程内调用。
+离线口：`cmd/parcel-commercial`，运营在数据库网络内手跑，不监听端口，内容全部来自 `-input` 文件。子命令：`publish` `register-resolution-key` `register-reference-enablements` `register-parties` `deactivate-party-identity` `end-party-relationships` `register-products` `register-registration-number-types` `register-legal-entity-profiles` `register-version-closures` `register-approval-duty-rule` `register-quotation-send` `register-quotation-reply`。退出码 0 全部落定，1 技术失败，2 有未决或冲突要商业责任方看。 商业依据解析、授权裁定、交付条件读取没有 HTTP 口，由其他上下文在进程内调用。
 
 ## 旧文档写了、代码里还没有的
 

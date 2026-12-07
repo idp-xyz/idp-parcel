@@ -8,6 +8,7 @@ import (
 
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/registrationjson"
 	commercialapp "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	commercialdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	commercialports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
@@ -15,13 +16,19 @@ import (
 )
 
 type commercialCatalogueWiring struct {
-	serviceProducts            commercialhttp.ServiceProductCatalogueReader
-	commercialPolicies         commercialhttp.CommercialPolicyCatalogueReader
-	commercialRelations        commercialhttp.CommercialRelationCatalogueReader
-	partyIdentities            commercialhttp.PartyIdentityCatalogueReader
-	customerAccounts           commercialhttp.CustomerAccountCatalogueReader
-	productChannelMappings     commercialhttp.ProductChannelCatalogueReader
-	registrationNumberTypes    commercialhttp.RegistrationNumberTypeCatalogueReader
+	serviceProducts         commercialhttp.ServiceProductCatalogueReader
+	commercialPolicies      commercialhttp.CommercialPolicyCatalogueReader
+	commercialRelations     commercialhttp.CommercialRelationCatalogueReader
+	partyIdentities         commercialhttp.PartyIdentityCatalogueReader
+	customerAccounts        commercialhttp.CustomerAccountCatalogueReader
+	productChannelMappings  commercialhttp.ProductChannelCatalogueReader
+	channelProducts         commercialhttp.ChannelProductReader
+	channelAccountUses      commercialhttp.ChannelAccountUseReader
+	registrationNumberTypes commercialhttp.RegistrationNumberTypeCatalogueReader
+	// registrationNumberTypeReferences 是随产品发布的注册号类型参考配置，build 里读一次：读不动就让装配失败。
+	registrationNumberTypeReferences commercialhttp.RegistrationNumberTypeReferenceReader
+	// referenceConfigurations 是随产品发布的全部参考配置，同上在 build 里读一次。
+	referenceConfigurations    commercialhttp.ReferenceConfigurationReader
 	publicationDrafts          commercialhttp.PublicationDraftReader
 	legalEntityProfiles        commercialhttp.LegalEntityProfileRevisionHistoryReader
 	legalEntityProfileResolver commercialhttp.LegalEntityProfileResolver
@@ -91,11 +98,18 @@ func init() {
 			"/commercial-product-channel-mappings/{mappingId}/revisions": {
 				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-product-channel-mappings/SYN-MAP-01/revisions",
 			},
+			"/commercial-channel-products": {method: http.MethodGet, face: operationsReadFace()},
+			"/commercial-channel-products/{channelProductId}/revisions": {
+				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-channel-products/SYN-CHANNEL-01/revisions",
+			},
+			"/commercial-channel-account-uses": {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-version-readbacks/{kind}/{objectId}/{version}": {
 				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-version-readbacks/SERVICE_PRODUCT/SYN-PROD-CN-SG-EXPRESS/v1",
 			},
-			"/commercial-registration-number-types": {method: http.MethodGet, face: operationsReadFace()},
-			"/reference-data/enablement":            {method: http.MethodGet, face: operationsReadFace(), probe: "/reference-data/enablement?kind=COUNTRY"},
+			"/commercial-registration-number-types":           {method: http.MethodGet, face: operationsReadFace()},
+			"/commercial-registration-number-type-references": {method: http.MethodGet, face: operationsReadFace()},
+			"/commercial-reference-configurations":            {method: http.MethodGet, face: operationsReadFace()},
+			"/reference-data/enablement":                      {method: http.MethodGet, face: operationsReadFace(), probe: "/reference-data/enablement?kind=COUNTRY"},
 			"/commercial-signing-evidences/{kind}/{objectId}/{version}": {
 				method: http.MethodGet, face: operationsReadFace(),
 				probe: "/commercial-signing-evidences/CUSTOMER_CONTRACT/SYN-CONTRACT-01/v1",
@@ -136,22 +150,34 @@ func init() {
 			if err != nil {
 				return none, err
 			}
+			registrationNumberTypeReferences, err := registrationjson.ReleasedRegistrationNumberTypeReferences()
+			if err != nil {
+				return none, err
+			}
+			referenceConfigurations, err := registrationjson.ReleasedReferenceConfigurations()
+			if err != nil {
+				return none, err
+			}
 			return commercialCatalogueWiring{
-				publicationDrafts:          publicationDrafts,
-				serviceProducts:            commercialCatalog,
-				commercialPolicies:         commercialCatalog,
-				commercialRelations:        commercialCatalog,
-				partyIdentities:            commercialCatalog,
-				customerAccounts:           commercialCatalog,
-				productChannelMappings:     commercialCatalog,
-				registrationNumberTypes:    commercialCatalog,
-				legalEntityProfiles:        legalEntityProfiles,
-				legalEntityProfileResolver: commercialapp.NewResolveLegalEntityProfileHandler(legalEntityProfiles, partyIdentityRegistrations),
-				businessPartyProfiles:      businessPartyProfiles,
-				referenceEnablements:       commercialapp.NewQueryReferenceEnablementsHandler(referenceEnablements, systemClock{}),
-				signingEvidences:           commercialapp.NewQuerySigningEvidenceHandler(signingEvidenceStore),
-				scopeNames:                 commercialCatalog,
-				labelNameRegistration:      transactionalLabelNames{transactor: sources.db.Transactor(), inner: commercialCatalog},
+				referenceConfigurations:          commercialhttp.ReleasedReferenceConfigurations(referenceConfigurations),
+				publicationDrafts:                publicationDrafts,
+				serviceProducts:                  commercialCatalog,
+				commercialPolicies:               commercialCatalog,
+				commercialRelations:              commercialCatalog,
+				partyIdentities:                  commercialCatalog,
+				customerAccounts:                 commercialCatalog,
+				productChannelMappings:           commercialCatalog,
+				channelProducts:                  commercialCatalog,
+				channelAccountUses:               commercialCatalog,
+				registrationNumberTypes:          commercialCatalog,
+				registrationNumberTypeReferences: commercialhttp.ReleasedRegistrationNumberTypeReferences(registrationNumberTypeReferences),
+				legalEntityProfiles:              legalEntityProfiles,
+				legalEntityProfileResolver:       commercialapp.NewResolveLegalEntityProfileHandler(legalEntityProfiles, partyIdentityRegistrations),
+				businessPartyProfiles:            businessPartyProfiles,
+				referenceEnablements:             commercialapp.NewQueryReferenceEnablementsHandler(referenceEnablements, systemClock{}),
+				signingEvidences:                 commercialapp.NewQuerySigningEvidenceHandler(signingEvidenceStore),
+				scopeNames:                       commercialCatalog,
+				labelNameRegistration:            transactionalLabelNames{transactor: sources.db.Transactor(), inner: commercialCatalog},
 			}, nil
 		},
 		mount: func(channels endpointChannels, wiring commercialCatalogueWiring) []httpapi.BusinessEndpoint {
@@ -214,9 +240,19 @@ func init() {
 				// 同读口参数、同 Intake 变量，裁决与业务参与方修订历史那一行一字不改（在 ports.ProductChannelMappingRevisionHistoryRead）；
 				// {mappingId} 由路由填进 PathValue，端点按同名取。
 				{Pattern: "/commercial-product-channel-mappings/{mappingId}/revisions", Handler: commercialhttp.NewQueryProductChannelMappingRevisionsEndpoint(commercialCatalogueIntake, wiring.productChannelMappings)},
+				// 渠道产品目录与修订链：映射与账号使用授权指着的那一串渠道标识在这里有正文（谁卖的、标称走哪家承运）。
+				{Pattern: "/commercial-channel-products", Handler: commercialhttp.NewQueryChannelProductsEndpoint(commercialCatalogueIntake, wiring.channelProducts)},
+				{Pattern: "/commercial-channel-products/{channelProductId}/revisions", Handler: commercialhttp.NewQueryChannelProductRevisionsEndpoint(commercialCatalogueIntake, wiring.channelProducts)},
+				// 渠道账号使用授权目录：登记与撤销两个写口在登记写面上，这里只上列各笔授权的最新修订。
+				{Pattern: "/commercial-channel-account-uses", Handler: commercialhttp.NewQueryChannelAccountUsesEndpoint(commercialCatalogueIntake, wiring.channelAccountUses)},
 				// 注册号类型目录（ADR-0145 决定一，票 legal-entity-profile/01）：按注册国家 / 地区登记的
 				// 类型、格式与所属层的最新修订。判号不走本口，走 ports.RegistrationNumberTypeLookup。
 				{Pattern: "/commercial-registration-number-types", Handler: commercialhttp.NewQueryRegistrationNumberTypesEndpoint(commercialCatalogueIntake, wiring.registrationNumberTypes)},
+				// 注册号类型的参考配置（ADR-0147）：随产品发布的各国家 / 地区的类型，管理台「基础数据 › 注册号类型」列「采用」候选的
+				// 供数面。答的是产品内容、不读库；仍挂操作者查阅读，同 Intake 变量。
+				{Pattern: "/commercial-registration-number-type-references", Handler: commercialhttp.NewQueryRegistrationNumberTypeReferencesEndpoint(commercialCatalogueIntake, wiring.registrationNumberTypeReferences)},
+				// 随产品发布的全部参考配置（ADR-0147）：接单规则包引提交条件、时点语义那几格列候选的供数面。产品内容、不读库，同上。
+				{Pattern: "/commercial-reference-configurations", Handler: commercialhttp.NewQueryReferenceConfigurationsEndpoint(commercialCatalogueIntake, wiring.referenceConfigurations)},
 				// 启用范围读回（ADR-0345）：按种类读出本租户册上登过的每个码此刻的状态与全部修订；册上没有行的码不在结果里
 				// （未配置由缺席表达）。同 Intake 变量，挂操作者查阅读；此刻的状态由读侧编排对读的这一刻导出，不在装配点预先挑。
 				{Pattern: "/reference-data/enablement", Handler: commercialhttp.NewQueryReferenceEnablementsEndpoint(commercialCatalogueIntake, wiring.referenceEnablements)},

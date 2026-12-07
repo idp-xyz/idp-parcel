@@ -6,6 +6,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/outboxintent"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
@@ -13,7 +14,7 @@ import (
 
 // 本文件对真实 PostgreSQL 16 证 buildRegistrar 装的结算账户登记（隔离合成 S；票 routing-first-cut/19）：账户行与向
 // parcel-shipment 交的「结算账户已登记」信封在同一笔里同生同灭——首登一行一封、重放不翻倍、冲突不交、信封被
-// 确定性拒收时行也不落且归用法格。
+// 确定性拒收时行也不落且归用法格；币种租户没启用时同样一行一封都不留。
 
 func settlementAccountDocument(accountID, counterparty, basis string) string {
 	return `{
@@ -54,6 +55,13 @@ func TestSettlementAccountRegistrationHandsOffItsEnvelopeInTheSameTransaction(t 
 			`SELECT count(*) FROM `+migrate.SchemaBento+`.outbox WHERE event_type = $1`,
 			"settlement-accounting.settlement-account.registered")
 	}
+
+	// 启用范围管住新登记：币种租户没启用，这一笔归用法格，账户行与信封都不留——门在登记册答了已登记之后才判，靠事务回滚收回。
+	mustExecute(settlementAccountDocument("SYN-ACCT-1", "SYN-CP-1", "SYN-CONTRACT-1"), exitUsage, "币种 CNY 本公司还没有启用")
+	if accountRows() != 0 || envelopes() != 0 {
+		t.Fatalf("币种没启用时账户行 = %d、信封 = %d，各要 0", accountRows(), envelopes())
+	}
+	enablementtest.Enable(t, db, "SYN-T1", nil, []string{"CNY"})
 
 	mustExecute(settlementAccountDocument("SYN-ACCT-1", "SYN-CP-1", "SYN-CONTRACT-1"), exitRegistered, "已登记")
 	if accountRows() != 1 || envelopes() != 1 {

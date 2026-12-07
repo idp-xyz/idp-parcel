@@ -15,7 +15,8 @@ import (
 // 登记（POST /reference-data/enablement-registrations）与读回（GET /reference-data/enablement?kind=）。
 // 启用与停用同是往修订链上追加一笔，所以只有一个登记口、没有 PATCH / DELETE。
 //
-// 本族没有受控 CLI，载荷只有在线这一份。登记责任方取认证信封里的操作者（ADR-0303 同写法“发行方#sub”），载荷里不许带。
+// 受控登记口是 parcel-commercial register-reference-enablements，批里每一项与这里的载荷逐格同名，调的是同一个登记用例。
+// 在线口的登记责任方取认证信封里的操作者（ADR-0303 同写法“发行方#sub”），载荷里不许带。
 
 // ReferenceEnablementRegistrationIntake 把一次已认证的接入请求翻译成启用范围登记命令。租户与登记责任方只能来自认证
 // 结果——采信请求自称的会穿透 ADR-0003 的隔离边界，也会让审计事实变成自报。真实现是操作者渠道的 OperatorRegistryIntake。

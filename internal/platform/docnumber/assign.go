@@ -171,8 +171,11 @@ func (assigner *Assigner) Assign(ctx context.Context, request IssueRequest) (Ass
 	secret := ""
 	if checked.scrambled {
 		configured := false
-		if secret, configured = assigner.secrets.ScrambleSecret(request.Tenant); !configured {
-			// 登记时配过、后来从实例配置里撤了：这是部署故障，不是业务答案，开立随之失败，运维去补密钥。
+		if secret, configured, err = assigner.secrets.ScrambleSecret(ctx, request.Tenant); err != nil {
+			return Assignment{}, fmt.Errorf("document numbering: read scramble secret of %s: %w", request.Tenant, err)
+		}
+		if !configured {
+			// 加扰模板登记时必有密钥，密钥落了不删：走到这里是库里那一行被人动过，不是业务答案。开立随之失败，由人去查。
 			return Assignment{}, fmt.Errorf("document numbering: %s: %w", request.Type, ErrScrambleSecretNotConfigured)
 		}
 	}

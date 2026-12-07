@@ -189,7 +189,7 @@ func TestOutOfWindowBehaviourIsDeclaredByTheCard(t *testing.T) {
 	if notCharged.Status() != domain.EvaluationCompleted || len(notCharged.ChargeLines()) != 1 {
 		t.Fatalf("not charged: %s lines=%d %v", notCharged.Status(), len(notCharged.ChargeLines()), issueCodes(notCharged))
 	}
-	if !explanationMentions(notCharged, "NOT_CHARGED") {
+	if !explanationMentions(notCharged, "窗外不计收") {
 		t.Fatalf("explanation = %#v, want the declared out-of-window behaviour", notCharged.Explanation())
 	}
 

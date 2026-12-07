@@ -80,7 +80,7 @@
 
 - 发布后的方案、价表、规则与版本清单不可原地覆盖；变化形成新版本。
 - 发布要过依赖闭合、方向隔离与区间、单位、币种检查。发布失败只影响之后的选卡，不动已有评价。
-- 新登记和内容不同的尝试，入册前核卡上引用的价格方向授权：须是已发布、登记时刻仍在选用区间内且没被收尾的授权规则，方向与价卡相同。不在册或未发布、已到期或已收尾、方向不符，三格都不入册。读不回是未决。同一份已入册内容的重放答已登记，不再核。已经在册而引用后来悬空的旧卡不追溯。预览同样核。
+- 新登记和内容不同的尝试，入册前核卡上引用的价格方向授权：须是已发布、登记时刻仍在选用区间内且没被收尾的授权规则，方向与价卡相同。不在册或未发布、已到期或已收尾、方向不符，三格都不入册。读不回是未决。同一份已入册内容的重放答已登记，不再核。已经在册而引用后来悬空的旧卡不追溯。预览同样核。同一位置还核卡的币种：价表的币种须是本租户此刻启用着的（启用范围的规则在 `party-commercial`），没启用答 `CURRENCY_NOT_ENABLED`、不入册，预览不答已校验。金额参考序列的新版本同此办（来源喂价走同一条登记路）；已在册的版本与不带币种的费率序列不问。
 - 同一范围、方向、目的上同一方案两版同时适用时，旧版只经指名后继的显式收尾离开：后继晚于旧版起点的，旧版截止在后继起点；不晚于的，旧版整段退役。
 - 预览、存草稿、批准与发布会列出同时适用的在册版本，并指出后继截止、退役或要人裁。这只是提示，不拦校验、批准或发布。同层才算重叠：都不声明服务产品，或两边有共同产品。不同方案，或后继盖不住旧版尾部，要人裁。首尾相接不算重叠。
 - 已登记价卡和带内容的草稿可以按方案标识与版本读回成导入模板工作簿，原样再导入得到同一内容摘要。模板表达不了的结构答点名那一处，不交残缺工作簿。没过校验的草稿只有问题清单。
@@ -100,7 +100,7 @@
 
 - 体积重由本上下文按卡上的体积系数从尺寸算，不接收外部算好的值。
 - 实测整份取用：节点的一条实测同时带重量与尺寸，有当前有效实测时两样都用它，申报一格都不补；没有实测时两样都取申报，申报没给尺寸就没有尺寸。快照只带其中一类测量事实，计价重量的来源随它。复测之后实测多于一条而租户没采用形态，或发生时间相同，输入不可得，不退回申报。
-- 输入重量或尺寸的单位与卡不一致时，按产品内置单位目录换算，并在评价里留下原值、原单位、目标单位与系数；回放只认记下的系数。
+- 输入重量或尺寸的单位与卡不一致时，按产品内置单位目录换算，并在评价里留下原值、原单位、目标单位与系数；回放只认记下的系数。拒收、条件最低重量与附加费的条件同样把实重或三边换到阈值的单位，按精确值比较，不截断；此前在条件上答单位不一致的评价，回放仍答单位不一致。
 - 条件最低计价重量抬高的是方案级计价重量；多条同时触发取最高。
 - 票级卡可以声明计价重量的聚合：合计实重与合计体积重之后派生，或逐件派生再求和。逐件求和再声明进位在逐件之后还是求和之后。没声明的旧卡仍按合计后派生读，字节不动。要体积重而缺任一件的尺寸，评价待判断，不退回合计。主单级不开这一格。声明了的卡写 `PPC-8`。
 - 取整顺序与精度由卡声明；页面显示精度不改变结果。
@@ -136,6 +136,7 @@
 - **价卡**：草稿 → 提交 → 批准 → 发布 → 在用 →（后继截断，或退役）。已批准、还没发布的可以撤下，终态不能恢复，也不能再发布，版本号不再使用。也可以经受控登记口直接登记一版。已发布的要改，另起草稿。
 - **序列版本**：已登记 → 复核通过即在用，或退回；更新的版本复核通过后，旧版被替代。登记与复核记录只增不改。
 - **评价**：形成即定为上面五种结果之一，此后不变。
+- **职责规则**：价卡批准与参考取值复核各按本租户一条规则走：两个角色是否必须是不同的人，后一个人是否另须持一格授予。规则没登时，批准与复核都答未配置。一租户一条：同内容重放答已登记，内容不同答冲突，原行不被顶替。要求的授予须是操作者实际能被授出的那几格之一，否则不登。规则由持操作者授予管理的人在线登记。
 
 ## 入口
 
@@ -146,7 +147,9 @@
 | 评价、试算、回放 | `/pricing-evaluations` `/pricing-estimates` `/pricing-evaluation-replays` `/pricing-pending-series-evaluations` |
 | 价卡草稿到发布 | `/pricing-price-card-previews` `/pricing-price-card-drafts` `/pricing-price-card-draft-views` `/pricing-price-card-draft-approvals` `/pricing-price-card-draft-publications` `/pricing-price-card-draft-withdrawals` |
 | 价卡登记、读、收尾 | `/pricing-price-card-registrations` `/pricing-price-cards` `/pricing-price-cards/content` `/pricing-price-cards/workbook` `/pricing-price-card-successor-cuts` `/pricing-price-card-retirements` `/pricing-price-card-template/spec` |
-| 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` `/pricing-reference-catalogue-reviews` |
+| 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` |
+| 分区与偏远目录 | `/pricing-reference-catalogues` `/pricing-reference-catalogue-registrations` `/pricing-reference-catalogue-reviews` |
+| 职责规则 | `/pricing-duty-rules-administration` `/pricing-price-card-approval-duty-rule-registrations` `/pricing-reference-review-duty-rule-registrations` |
 
 离线口（运营在数据库网络内手跑，不监听端口）：`cmd/parcel-pricing-register`（配置登记）、`cmd/parcel-pricing-feed`（序列批量喂价）、`cmd/parcel-pricing-template`（写出价卡导入空白模板）。
 

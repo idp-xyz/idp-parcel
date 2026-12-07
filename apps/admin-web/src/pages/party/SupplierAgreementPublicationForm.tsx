@@ -9,9 +9,12 @@ import { agreementKnownVersions } from './known-versions';
 import type { NewVersionStart } from './new-version';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import { Field, ReferencePicker, useLoaded } from './PublicationFormFields';
+import { ScopePicker } from './ScopePicker';
 import { WallTimeField, businessPartyPickerOptions, legalEntityPickerOptions } from './party-registration-fields';
 import { planReferenceOf } from './publication-form-shared';
 import {
+  additionalPurchasePlanPath,
+  additionalPurchasePlanPaths,
   emptySupplierAgreementDraft,
   supplierAgreementFieldPaths,
   supplierAgreementLocalProblems,
@@ -21,6 +24,15 @@ import {
 } from './supplier-agreement-form';
 
 const loadKnownVersions = () => listSupplierAgreements();
+
+// 上线顺序里协议先签、成本卡后导：目录空着时照价格政策那一格的办法先写下引用，价卡以后按它登记。
+const purchasePlanEmptyNote = '目录里还没有价卡。写下方案标识@版本，采购价卡以后按这个标识登记。';
+
+const priceCardOptionsOf = (body: PriceCardListResponseBody) =>
+  body.cards.map((card) => ({
+    value: planReferenceOf(card),
+    label: `${planReferenceOf(card)} · ${card.direction} · ${card.purpose} · ${card.scope}`,
+  }));
 
 /**
  * 供应商协议版本的逐字段表单（票 admin-write-faces/11；ADR-0101 决定八逐册裁形）。
@@ -60,7 +72,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
       title="发布供应商协议版本"
       assemblePayload={() => supplierAgreementPayloadOf(draft, timeZone)}
       localProblems={supplierAgreementLocalProblems(draft, timeZone)}
-      fieldPaths={supplierAgreementFieldPaths}
+      fieldPaths={[...supplierAgreementFieldPaths, ...additionalPurchasePlanPaths(draft)]}
       onPublished={onPublished}
       prefilledFrom={start?.from}
       prefilledCaution={start?.caution}
@@ -100,15 +112,17 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                   onChange={(event) => patch({ version: event.target.value })}
                 />
               </Field>
-              <Field label="版本适用范围 *" path="scope" problems={problems}>
-                <Input
+              {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+              <div className="col-span-2">
+                <ScopePicker
+                  label="版本适用范围 *"
+                  path="scope"
+                  problems={problems}
                   value={draft.scope}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  onChange={(event) => patch({ scope: event.target.value })}
+                  locked={locked}
+                  onChange={(scope) => patch({ scope })}
                 />
-              </Field>
-              <div />
+              </div>
               <WallTimeField
                 label="版本开始时间 *"
                 path="effectiveStartsAt"
@@ -116,6 +130,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                 value={draft.effectiveStartsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 onChange={(effectiveStartsAt) => patch({ effectiveStartsAt })}
               />
               <WallTimeField
@@ -125,6 +140,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                 value={draft.effectiveEndsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 note="留空即长期有效。"
                 onChange={(effectiveEndsAt) => patch({ effectiveEndsAt })}
               />
@@ -169,14 +185,17 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                 emptyNote="还没有登记任何责任法人；先在集团与法人页登记。"
                 readFace="集团法人册"
               />
-              <Field label="协议适用范围 *" path="supplierAgreement.scope" problems={problems}>
-                <Input
+              {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+              <div className="col-span-2">
+                <ScopePicker
+                  label="协议适用范围 *"
+                  path="supplierAgreement.scope"
+                  problems={problems}
                   value={draft.agreementScope}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  onChange={(event) => patch({ agreementScope: event.target.value })}
+                  locked={locked}
+                  onChange={(agreementScope) => patch({ agreementScope })}
                 />
-              </Field>
+              </div>
               <ReferencePicker
                 label="采购价格表 *"
                 path="supplierAgreement.purchasePlan"
@@ -186,15 +205,57 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                 onChange={(purchasePlan) => patch({ purchasePlan })}
                 load={listPriceCards}
                 domain={pricingAnswersDomain}
-                optionsOf={(body: PriceCardListResponseBody) =>
-                  body.cards.map((card) => ({
-                    value: planReferenceOf(card),
-                    label: `${planReferenceOf(card)} · ${card.direction} · ${card.purpose} · ${card.scope}`,
-                  }))
-                }
-                emptyNote="价卡目录为空；先登记采购方向的价卡，再发布协议。"
+                optionsOf={priceCardOptionsOf}
+                emptyNote={purchasePlanEmptyNote}
+                unknownNote="手填，不在目录上"
+                manualWhenEmpty
+                manualPlaceholder="方案标识@方案版本"
                 readFace="价卡目录"
               />
+              {/* 渠道商一份协议卖几家承运商、每家一张价卡：择优按哪张卡出价，那张就得是这份协议约定的。 */}
+              <div className="col-span-2 flex flex-col gap-2">
+                {draft.additionalPurchasePlans.map((plan, index) => (
+                  <div key={index} className="grid grid-cols-[1fr_auto] items-end gap-2">
+                    <ReferencePicker
+                      label={`另约定的采购价格表 ${index + 1}`}
+                      path={additionalPurchasePlanPath(index)}
+                      problems={problems}
+                      value={plan}
+                      locked={locked}
+                      onChange={(value) =>
+                        patch({ additionalPurchasePlans: draft.additionalPurchasePlans.map((current, at) => (at === index ? value : current)) })
+                      }
+                      load={listPriceCards}
+                      domain={pricingAnswersDomain}
+                      optionsOf={priceCardOptionsOf}
+                      emptyNote={purchasePlanEmptyNote}
+                      unknownNote="手填，不在目录上"
+                      manualWhenEmpty
+                      manualPlaceholder="方案标识@方案版本"
+                      readFace="价卡目录"
+                    />
+                    <Button
+                      variant="outline"
+                      disabled={locked}
+                      onClick={() => patch({ additionalPurchasePlans: draft.additionalPurchasePlans.filter((_, at) => at !== index) })}
+                    >
+                      删
+                    </Button>
+                  </div>
+                ))}
+                <div>
+                  <Button
+                    variant="outline"
+                    disabled={locked}
+                    onClick={() => patch({ additionalPurchasePlans: [...draft.additionalPurchasePlans, ''] })}
+                  >
+                    再约定一张采购价格表
+                  </Button>
+                  <span className="ml-2 type-body text-idpxyz-breadcrumb">
+                    一家渠道商卖几家承运商的服务、每家一张价格表时用；下单择优按哪张出价，那张就得在这份协议里。
+                  </span>
+                </div>
+              </div>
               <WallTimeField
                 label="协议开始时间 *"
                 path="supplierAgreement.effectiveStartsAt"
@@ -202,6 +263,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                 value={draft.agreementEffectiveStartsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 onChange={(agreementEffectiveStartsAt) => patch({ agreementEffectiveStartsAt })}
               />
               <WallTimeField
@@ -211,6 +273,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                 value={draft.agreementEffectiveEndsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 note="留空即长期有效。"
                 onChange={(agreementEffectiveEndsAt) => patch({ agreementEffectiveEndsAt })}
               />

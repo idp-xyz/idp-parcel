@@ -142,10 +142,9 @@ func run(logger *slog.Logger) error {
 	warehouseFulfillment := warehouseswitch.Enabled(os.Getenv)
 	warehouseswitch.LogStartup(logger, warehouseFulfillment)
 
-	// 单据号加扰密钥（ADR-0355 决定五）与各族信任锚同处开池之前：配了而读不动或不合规要带原因退出。读法与出声在
-	// docnumbering 一处，各取号进程读的是同一项配置。
-	scrambleSecrets, err := docnumbering.LoadScrambleSecrets(os.Getenv, os.ReadFile, logger)
-	if err != nil {
+	// 单据号加扰密钥由租户在页面上生成、存在租户库里；实例配置里那一项密钥文件不读。与各族信任锚同处开池之前查：
+	// 还设着它的部署带原因退出，不让一份没人读的密钥文件留在配置里。
+	if err := docnumber.RejectRetiredScrambleSecretsFile(os.Getenv); err != nil {
 		return err
 	}
 
@@ -170,7 +169,6 @@ func run(logger *slog.Logger) error {
 		integrationClientVerifier:     integrationClientVerifier,
 		customerClientVerifier:        customerClientVerifier,
 		registerNewerCanonicalization: registerNewerCanonicalization,
-		scrambleSecrets:               scrambleSecrets,
 		warehouseFulfillment:          warehouseFulfillment,
 	})
 	if err != nil {
@@ -210,7 +208,7 @@ func run(logger *slog.Logger) error {
 	return nil
 }
 
-// startupChannels 是开池之前就解析好的部署参数：两道隔离开关、本产品权威串、三族核验方、价卡登记的版本开关、单据号加扰密钥表与仓配履约开关。它们在 run 里带启动日志解析，
+// startupChannels 是开池之前就解析好的部署参数：两道隔离开关、本产品权威串、三族核验方、价卡登记的版本开关与仓配履约开关。它们在 run 里带启动日志解析，
 // 参数不合规时在开池之前就带原因退出。
 type startupChannels struct {
 	isolatedRead     *isolatedReadIntakes
@@ -223,8 +221,6 @@ type startupChannels struct {
 	customerClientVerifier    accessidentity.CustomerClientCredentialVerifier
 	// registerNewerCanonicalization 是登记较新规范化版本价卡的部署开关（ADR-0352），在 run 里带启动日志读一次。
 	registerNewerCanonicalization bool
-	// scrambleSecrets 是单据号加扰密钥表（ADR-0355 决定五），在 run 里带启动日志读一次；零值即没配。
-	scrambleSecrets docnumber.SecretTable
 	// warehouseFulfillment 是仓配履约的部署开关（ADR-0375 决定四），在 run 里带启动日志读一次；缺省为关。
 	warehouseFulfillment bool
 }
@@ -317,7 +313,7 @@ func assembleProductionEndpoints(db *bentopg.DB, startup startupChannels) ([]htt
 		return nil, err
 	}
 	// 编号组件（ADR-0355 决定四、六）在这里装一次：规则册各口与开立单据的各特性取同一套。
-	documentNumbers, err := docnumbering.Build(db, startup.scrambleSecrets)
+	documentNumbers, err := docnumbering.Build(db)
 	if err != nil {
 		return nil, err
 	}

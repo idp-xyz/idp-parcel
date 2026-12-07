@@ -230,6 +230,14 @@ func (handler *FormAcceptanceDecisionHandler) Handle(
 		}
 		checks = append(checks, documents...)
 	}
+	// 「成员基线」同样只在声明了适用时出结果，理由同上。
+	if resolution.Applicability == domain.CommerciallyApplicable && basis.Applicable().Includes(domain.MemberBaselineCheck) {
+		baseline, err := request.MemberBaselineChecks()
+		if err != nil {
+			return FormAcceptanceDecisionResult{}, fmt.Errorf("judge member baseline: %w", err)
+		}
+		checks = append(checks, baseline...)
+	}
 
 	decisionID, err := handler.deps.Identities.NextAcceptanceDecisionID(ctx)
 	if err != nil {

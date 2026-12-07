@@ -76,7 +76,11 @@ func registerAccountUse(ctx context.Context, db *bentopg.DB) error {
 	if err != nil {
 		return err
 	}
-	handler := pcapp.NewRegisterChannelAccountUseHandler(registry)
+	channelProducts, err := pcpostgres.NewChannelProducts(db)
+	if err != nil {
+		return err
+	}
+	handler := pcapp.NewRegisterChannelAccountUseHandler(registry, channelProducts)
 	effective, err := pcdomain.NewEffectiveInterval(effectiveFrom, time.Time{})
 	if err != nil {
 		return err

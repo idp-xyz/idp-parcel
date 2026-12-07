@@ -171,7 +171,7 @@ func TestPerShipmentPlanEvaluatesOnTheAggregate(t *testing.T) {
 	if lines[2].Amount().Amount().String() != "6" {
 		t.Fatalf("per-piece line = %s, want 2 × 3", lines[2].Amount().Amount())
 	}
-	if !explanationMentions(evaluation, "3 pieces") {
+	if !explanationMentions(evaluation, "× 3 件") {
 		t.Fatalf("explanation = %#v, want the piece count", evaluation.Explanation())
 	}
 	weight, _ := evaluation.PricingWeight()

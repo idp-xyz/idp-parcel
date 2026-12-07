@@ -1,0 +1,14 @@
+{
+  "tenantId": "SYN-TENANT-01",
+  "enablements": [
+    { "kind": "COUNTRY", "code": "CN", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" },
+    { "kind": "COUNTRY", "code": "DE", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" },
+    { "kind": "COUNTRY", "code": "HK", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" },
+    { "kind": "COUNTRY", "code": "SG", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" },
+    { "kind": "COUNTRY", "code": "US", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" },
+    { "kind": "CURRENCY", "code": "CNY", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" },
+    { "kind": "CURRENCY", "code": "HKD", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" },
+    { "kind": "CURRENCY", "code": "SGD", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" },
+    { "kind": "CURRENCY", "code": "USD", "revision": 1, "status": "ENABLED", "effectiveFrom": "2026-01-01T00:00:00Z", "source": "SYN-ENABLEMENT-DEMO-01" }
+  ]
+}

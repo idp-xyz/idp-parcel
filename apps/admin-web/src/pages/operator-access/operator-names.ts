@@ -3,6 +3,12 @@
 // 各册上记操作者的是「发行方#sub」这个串，人认不出是谁；登了姓名的示姓名，没登的示 sub 那一截。
 // 姓名只是给人认的：判「是不是同一个人」「是不是我」永远用标识，不用姓名——两个人可以同名。
 
+/**
+ * 发行方给一个账号的 sub 在界面上的叫法（用户 2026-12-03 定）。一线不说「主体标识」；它就是登录系统给这个账号的那一串码。
+ * 管理员填它、同事抄它、目录搜它，三处必须是同一个词，所以只在这里写一次。注释与领域文档里仍叫主体标识。
+ */
+export const subjectWord = '账号标识';
+
 /** 标识「发行方#sub」到姓名。只有登了姓名的人在里面。 */
 export type OperatorNames = ReadonlyMap<string, string>;
 
@@ -40,8 +46,8 @@ export function operatorNamePayload(issuer: string, subject: string, draft: stri
 
 const outcomeNotes: Record<string, string> = {
   OPERATOR_NAME_RECORDED: '姓名已登上。',
-  OPERATOR_NAME_CLEARED: '姓名已删掉，界面上重新示他的主体标识。',
-  OPERATOR_NOT_FOUND: '本租户的操作者册上没有这个人，姓名没有登上。',
+  OPERATOR_NAME_CLEARED: `姓名已删掉，界面上重新示他的${subjectWord}。`,
+  OPERATOR_NOT_FOUND: '本公司的操作者册上没有这个人，姓名没有登上。',
 };
 
 export function operatorNameOutcomeNote(outcome: string): { done: boolean; text: string } {

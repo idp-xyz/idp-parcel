@@ -1,5 +1,7 @@
 /** 发出报价的载荷。不带租户、发出人、时刻或报价号：那些由服务端从信封和时钟取。 */
 
+import { wallTimeToRfc3339 } from '../moment';
+
 export type QuotationPriceLane = 'APPROVED_DRAFT' | 'REGISTERED_PRICE_CARD';
 
 export interface QuotationSendDraft {
@@ -48,15 +50,12 @@ export const quotationSendOutcomeLabels: Record<string, string> = {
 
 export const quotationDeliveryNote = '送达不在这里记。';
 
-/** 日期时间框按写下的钟点当作协调世界时，不另取业务时区。空着就缺席，交给服务端答未受理。 */
-export function quotationInstant(local: string): string | undefined {
-  const trimmed = local.trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}:00Z`;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(trimmed)) return `${trimmed}Z`;
-  return undefined;
-}
-
-export function quotationSendPayload(draft: QuotationSendDraft): QuotationSendPayload {
+/**
+ * 有效期两格按操作者所在时区的钟点读：上海的运营写下 12 月 5 日 0 点，说的是上海的 0 点，不是协调世界时的 0 点——当作后者，
+ * 报价会晚八小时才生效。空着或换不出来就缺席，交给服务端答未受理。
+ */
+export function quotationSendPayload(draft: QuotationSendDraft, timeZone: string): QuotationSendPayload {
+  const instant = (local: string) => (local.trim() === '' ? undefined : (wallTimeToRfc3339(local, timeZone) ?? undefined));
   return {
     lane: draft.lane,
     planId: draft.planId,
@@ -64,8 +63,8 @@ export function quotationSendPayload(draft: QuotationSendDraft): QuotationSendPa
     contentDigest: draft.contentDigest,
     counterpartyPartyId: draft.counterpartyPartyId,
     legalEntityId: draft.legalEntityId,
-    validFrom: quotationInstant(draft.validFrom),
-    validUntil: quotationInstant(draft.validUntil),
+    validFrom: instant(draft.validFrom),
+    validUntil: instant(draft.validUntil),
     terms: draft.terms,
   };
 }

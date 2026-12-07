@@ -464,7 +464,7 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   },
   'channel-product-catalog': {
     title: '渠道产品',
-    summary: '渠道平台提供的产品目录，以及我们的服务产品与它们的对应关系。',
+    summary: '我们在各渠道服务方那里买的寄递服务、服务产品能走哪些，以及用谁的账号走。',
     owner: '参与方与商业（party-commercial）',
     source: 'docs/domain/party-commercial/CONTEXT.md 外部渠道产品目录身份与商业适用性、产品—渠道映射、可复用渠道约束及各自的适用有效期',
   },
@@ -805,8 +805,8 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
   // —— 设置 · 基础数据（产品内置目录；不是限界上下文）——
   'reference-data': {
     title: '基础数据',
-    summary: '国家和地区、币种、计量单位的标准目录；国家和币种另可登记本公司启用哪些。',
-    owner: '产品内置基础数据（platform/refdata；不是限界上下文）；启用范围登记归参与方与商业（party-commercial）',
+    summary: '国家和地区、币种、计量单位的标准目录；国家和币种要先在这里启用，别处登记用到它们时才登得上（公司主体、往来单位、资料、注册号类型、结算政策、服务区域、价卡、金额参考序列、结算账户、仓、商品申报资料、代收分户账）；各国家 / 地区的公司注册号、税号有哪几类也在这里登记。',
+    owner: '产品内置基础数据（platform/refdata；不是限界上下文）；启用范围登记与注册号类型目录归参与方与商业（party-commercial）',
     source:
       'docs/adr/0335-countries-currencies-and-units-are-product-built-in-read-only-reference-data-released-with-the-code-and-unit-conversion-keeps-precision-and-is-not-yet-wired-into-pricing.md 决定一、三、六、七；启用范围见 docs/adr/0345-tenant-enablement-of-countries-and-currencies-is-a-tenant-value-registered-in-party-commercial-and-new-write-entries-accept-only-catalogue-codes.md',
   },

@@ -116,6 +116,54 @@ func TestAgreementBindsAPurchasePlanDistinctFromSellingPrice(t *testing.T) {
 	}
 }
 
+// 渠道商一份协议卖几家承运商的服务、每家一张卡：协议约定的是主卡加另约定的几张，此外的卡不算本协议的成本依据。
+// 只写方案标识的约定盖该方案各版，写成「标识@版本」的只盖那一版。另约定的卡只能随正文一次固定，重复、同主卡或空清单都拒。
+func TestAgreementAgreesItsPrimaryAndAdditionalPurchasePlans(t *testing.T) {
+	agreement := supplierAgreement(t, "agreement-1", "supplier-1", "scope-a")
+	ups := commercialValue(t, domain.NewPricingPlanReference, "buy-plan-ups")
+	fedex := commercialValue(t, domain.NewPricingPlanReference, "buy-plan-fedex@v2")
+	stranger := commercialValue(t, domain.NewPricingPlanReference, "buy-plan-other")
+
+	if !agreement.AgreesPricingPlanVersion("buy-plan-agreement-1", "v7") || agreement.AgreesPricingPlanVersion("buy-plan-ups", "v1") {
+		t.Fatal("a single-plan agreement agrees exactly its primary plan")
+	}
+	multi, err := agreement.WithAdditionalPurchasePlans([]domain.PricingPlanReference{ups, fedex})
+	if err != nil {
+		t.Fatalf("with additional plans: %v", err)
+	}
+	for _, agreed := range [][2]string{{"buy-plan-agreement-1", "v1"}, {"buy-plan-ups", "v3"}, {"buy-plan-fedex", "v2"}} {
+		if !multi.AgreesPricingPlanVersion(agreed[0], agreed[1]) {
+			t.Fatalf("plan %s@%s should be agreed", agreed[0], agreed[1])
+		}
+	}
+	for _, refused := range [][2]string{{"buy-plan-fedex", "v1"}, {"buy-plan-other", "v1"}, {"buy-plan-ups", ""}} {
+		if multi.AgreesPricingPlanVersion(refused[0], refused[1]) {
+			t.Fatalf("plan %s@%s is outside the agreement", refused[0], refused[1])
+		}
+	}
+
+	refusals := map[string]func() error{
+		"empty": func() error { _, err := agreement.WithAdditionalPurchasePlans(nil); return err },
+		"duplicate": func() error {
+			_, err := agreement.WithAdditionalPurchasePlans([]domain.PricingPlanReference{ups, ups})
+			return err
+		},
+		"primary": func() error {
+			_, err := agreement.WithAdditionalPurchasePlans([]domain.PricingPlanReference{agreement.PurchasePricingPlan()})
+			return err
+		},
+		"twice": func() error {
+			_, err := multi.WithAdditionalPurchasePlans([]domain.PricingPlanReference{stranger})
+			return err
+		},
+	}
+	for name, refuse := range refusals {
+		if err := refuse(); !errors.Is(err, domain.ErrInvalidSupplierAgreement) {
+			t.Fatalf("%s: err = %v, want ErrInvalidSupplierAgreement", name, err)
+		}
+	}
+}
+
 // Covers: CONTEXT — 协议必须指名供应商参与方、责任法人、适用范围与采购定价方案，缺一
 // 建不成。
 func TestAgreementNeedsSupplierEntityScopeAndPlan(t *testing.T) {

@@ -112,6 +112,9 @@ const (
 	// CatalogSoleNodeWithSegments 是线路既给了段链又指名了唯一节点：两种形态互斥——带连接的线路两端由连接定，
 	// 再指一个节点就有两处说起讫。要删的是其中一格，与零段（两格都没给）分开。
 	CatalogSoleNodeWithSegments
+	// CatalogCoverageCountryNotEnabled 是覆盖国家在目录里、租户此刻却没有启用它（没登记过或已停用，见 ports.EnabledCountries）。
+	// 与目录不认分开：码没错，要做的是先去启用这个国家 / 地区，再登这一版区域。
+	CatalogCoverageCountryNotEnabled
 )
 
 func (reason CatalogRefusalReason) String() string {
@@ -168,6 +171,8 @@ func (reason CatalogRefusalReason) String() string {
 		return "CONNECTION_CODE_CARRIES_BASIS_SEPARATOR"
 	case CatalogSoleNodeWithSegments:
 		return "SOLE_NODE_WITH_SEGMENTS"
+	case CatalogCoverageCountryNotEnabled:
+		return "COVERAGE_COUNTRY_NOT_ENABLED"
 	default:
 		return ""
 	}
@@ -248,6 +253,8 @@ type RegisterAvailabilityAdjustmentCommand struct {
 // NetworkCatalogRegistration 是版本化网络目录七类定义原语的登记用例。
 type NetworkCatalogRegistration struct {
 	registry ports.NetworkCatalogRegistry
+	// enabledCountries 接上之后，新登记的服务区域覆盖才过启用范围这道门。生产装配与受控登记口都接；没接就不判。
+	enabledCountries ports.EnabledCountries
 }
 
 func NewNetworkCatalogRegistration(
@@ -257,6 +264,12 @@ func NewNetworkCatalogRegistration(
 		return nil, fmt.Errorf("network routing application: catalog registry is required")
 	}
 	return &NetworkCatalogRegistration{registry: registry}, nil
+}
+
+// WithEnabledCountries 给登记用例接上启用范围的门（见 ports.EnabledCountries）。
+func (service *NetworkCatalogRegistration) WithEnabledCountries(enabled ports.EnabledCountries) *NetworkCatalogRegistration {
+	service.enabledCountries = enabled
+	return service
 }
 
 func (service *NetworkCatalogRegistration) RegisterNodeVersion(
@@ -441,6 +454,16 @@ func (service *NetworkCatalogRegistration) RegisterServiceAreaVersion(
 	row, reason := normalizeServiceAreaCoverage(row)
 	if reason != CatalogRefusalReasonNone {
 		return catalogRefused(reason), nil
+	}
+	// 目录里有还不够，租户此刻得启用着它。排在形状与目录两道门之后：写错的码先答各自的格。没登覆盖的版本不带国家，不问。
+	if row.HasCoverage && service.enabledCountries != nil {
+		refusal, err := service.enabledCountries.CountryRefusal(ctx, command.TenantID, row.CoverageCountry)
+		if err != nil {
+			return RegisterCatalogResult{}, fmt.Errorf("register service area version: %w", err)
+		}
+		if refusal != "" {
+			return catalogRefused(CatalogCoverageCountryNotEnabled), nil
+		}
 	}
 
 	if err := service.registry.RegisterServiceAreaVersion(ctx, command.TenantID, row); err != nil {

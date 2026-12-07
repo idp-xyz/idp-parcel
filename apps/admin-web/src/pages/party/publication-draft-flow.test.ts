@@ -24,6 +24,7 @@ import {
   problemsByField,
   publicationDraftUnsaved,
   reachedStep,
+  stepNotesShown,
   unclaimedProblems,
   withApproval,
   withPreview,
@@ -350,4 +351,22 @@ test('批准或发布答已变更：按钮收回、区里说明，只认同键�
 
 test('「待批准发布」页地址带对象标识作检索词', () => {
   equal(pendingPublicationsHash('SYN-CREDIT-01'), '#/pending-publications?q=SYN-CREDIT-01');
+});
+
+test('各步的答复只留最新一步：后一步答了，前一步那句不再摆', () => {
+  const none = { preview: false, submission: false, approval: false, publication: false };
+  deepEqual(stepNotesShown(none), { preview: false, submission: false, approval: false });
+  deepEqual(stepNotesShown({ ...none, preview: true }), { preview: true, submission: false, approval: false });
+  deepEqual(stepNotesShown({ ...none, preview: true, submission: true }), { preview: false, submission: true, approval: false });
+  // 批准答了（哪怕是没批成），存为待批准那句「现在的状态：待批准」就收起，由批准的答复说话。
+  deepEqual(stepNotesShown({ ...none, preview: true, submission: true, approval: true }), {
+    preview: false,
+    submission: false,
+    approval: true,
+  });
+  deepEqual(stepNotesShown({ preview: true, submission: true, approval: true, publication: true }), {
+    preview: false,
+    submission: false,
+    approval: false,
+  });
 });

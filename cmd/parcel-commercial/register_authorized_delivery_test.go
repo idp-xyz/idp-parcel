@@ -81,12 +81,13 @@ func TestRegisterPartiesBatchLandsAnAuthorizedDeliveryRelationship(t *testing.T)
 	}
 }
 
-// Covers: 完成判据「演示」——演示种子按 seed.sh 的次序（注册号类型目录 → 参与方身份四册 → 授权交付关系）在真库上
+// Covers: 完成判据「演示」——演示种子按 seed.sh 的次序（启用范围 → 注册号类型目录 → 参与方身份四册 → 授权交付关系）在真库上
 // 落得下，重放答原结果。演示租户的合成交付方替 SYN-ACCOUNT-01 送站，证据记 S。
 func TestDemoSeedAuthorizedDeliveryBatchLands(t *testing.T) {
 	dsn := freshMigratedDSN(t)
 	seeds := filepath.Join(moduleRoot(t), "scripts", "demo-seeds", "data", "commercial")
 	for _, step := range []struct{ command, file string }{
+		{command: "register-reference-enablements", file: "register-reference-enablements.json"},
 		{command: "register-registration-number-types", file: "register-registration-number-types.json"},
 		{command: "register-parties", file: "register-parties.json"},
 		{command: "register-parties", file: "register-authorized-delivery.json"},

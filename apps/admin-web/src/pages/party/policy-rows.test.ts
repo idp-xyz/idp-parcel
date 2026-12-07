@@ -292,10 +292,10 @@ test('登了正文的客户服务规则按后端顺序逐项列出期限与材�
   equal(full.values.appliesTo, '客户合同:contract-1');
   equal(full.values.responsibleParty, 'operator-1');
   equal(full.values.ruleScope, 'scope-1');
-  // 期限种类没有词表，原词直显、不自造译法（票 21 判据 1）。
+  // 期限种类与表单同词；起算事件与日历是引用，原词直显。
   equal(
     full.values.claimDeadlines,
-    'FIRST_CLAIM · event-delivered · 30 天 · calendar-cn | MATERIAL_SUPPLEMENT · event-claim-filed · 7 天 · calendar-cn',
+    '客户首次索赔期限 · event-delivered · 30 天 · calendar-cn | 资料补充期限 · event-claim-filed · 7 天 · calendar-cn',
   );
   equal(full.values.minimumMaterials, 'claim-loss:material-invoice、material-photo');
   equal(full.values.effective, '2026-01-01 00:00:00 UTC → 2026-01-01 01:00:00 UTC');

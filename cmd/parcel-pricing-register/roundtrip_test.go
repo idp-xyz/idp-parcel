@@ -71,8 +71,11 @@ func TestTheControlledReviewsGoThroughTheTenantRuleAgainstARealDatabase(t *testi
 		t.Fatal("未配置落了复核行")
 	}
 
-	// 要求某一格授予：CLI 证明不了授予，不论复核者是谁一律复核者不合格。
-	if message, code := run(kindReferenceReviewDutyRule, `{"tenant":"tenant-1","distinctSubjects":true,"requiredGrant":"SYN-GRANT-REFERENCE-REVIEW"}`); code != exitRegistered || !strings.Contains(message, "RECORDED") {
+	// 没人持得到的授予不登；要求某一格持得到的授予：CLI 证明不了授予，不论复核者是谁一律复核者不合格。
+	if message, code := run(kindReferenceReviewDutyRule, `{"tenant":"tenant-1","distinctSubjects":true,"requiredGrant":"SYN-GRANT-NOBODY-HOLDS"}`); code != exitGovernance || !strings.Contains(message, "GRANT_NOT_HOLDABLE") {
+		t.Fatalf("登要求持不到的授予的规则：%q %d", message, code)
+	}
+	if message, code := run(kindReferenceReviewDutyRule, `{"tenant":"tenant-1","distinctSubjects":true,"requiredGrant":"REGISTRY_CONFIGURATION_WRITE"}`); code != exitRegistered || !strings.Contains(message, "RECORDED") {
 		t.Fatalf("登要求授予的规则：%q %d", message, code)
 	}
 	for _, reviewer := range []string{"SYN-PRC-SERIES-REVIEWER", "SYN-PRC-SERIES-REGISTRAR"} {
@@ -88,7 +91,7 @@ func TestTheControlledReviewsGoThroughTheTenantRuleAgainstARealDatabase(t *testi
 	}
 
 	// 一租户一条：同内容重放答 0，异内容冲突答 2、原行不被顶替。
-	if message, code := run(kindReferenceReviewDutyRule, `{"tenant":"tenant-1","distinctSubjects":true,"requiredGrant":"SYN-GRANT-REFERENCE-REVIEW"}`); code != exitRegistered || !strings.Contains(message, "ALREADY_REGISTERED") {
+	if message, code := run(kindReferenceReviewDutyRule, `{"tenant":"tenant-1","distinctSubjects":true,"requiredGrant":"REGISTRY_CONFIGURATION_WRITE"}`); code != exitRegistered || !strings.Contains(message, "ALREADY_REGISTERED") {
 		t.Fatalf("同内容再登：%q %d", message, code)
 	}
 	if message, code := run(kindReferenceReviewDutyRule, `{"tenant":"tenant-1","distinctSubjects":true,"requiredGrant":null}`); code != exitGovernance || !strings.Contains(message, "CONTENT_CONFLICT") {

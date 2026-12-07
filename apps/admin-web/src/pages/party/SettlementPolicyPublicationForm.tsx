@@ -7,7 +7,7 @@ import { listBusinessParties, listCustomerContracts, listGroupLegalEntities, lis
 import { ExistingVersionsNote } from './ExistingVersionsNote';
 import { policyKnownVersions } from './known-versions';
 import type { NewVersionStart } from './new-version';
-import { settlementMethodLabels } from './presentation';
+import { commercialStatusLabels, labelOf, settlementMethodLabels } from './presentation';
 import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } from './publication-draft-api';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import {
@@ -19,7 +19,9 @@ import {
   fieldLabel,
   useLoaded,
 } from './PublicationFormFields';
+import { ScopePicker } from './ScopePicker';
 import { WallTimeField, businessPartyPickerOptions, legalEntityPickerOptions } from './party-registration-fields';
+import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
 import {
   contractChoiceKey,
   contractChoiceOf,
@@ -49,8 +51,8 @@ const loadKnownVersions = commercialPolicyLoaders.SETTLEMENT_POLICY;
  * （不让操作者手拼版本号；两段式串只许领域拼），选出的合同对象同时镜像成壳引用 references.CUSTOMER_CONTRACT
  * （CONTEXT 结算方式那条规则末句，票 23 裁决二——没有它，被引合同未发布时的排序门对本册不成立；镜像在
  * settlementPolicyPayloadOf 做，不给操作者第二个合同格）；结算方式下拉只吃服务端词表读口（票 20）答的码 × 本页中文词表，
- * 表单不内置 PREPAID / TERMS，词表读不到就显占位、不自造码、不预选；费用范围与币种是引用串手填，币种收 ISO 代码串、
- * 存不存在由服务端构造门答。读面在接入渠道未配置那堵墙前（403）或读不到时退回手填，表单不因此变死。
+ * 表单不内置 PREPAID / TERMS，词表读不到就显占位、不自造码、不预选；费用范围是引用串手填；币种从本公司启用着的币种里选
+ * （EnabledCurrencyPicker，启用范围读不到时退回手填），收不收仍由服务端答。读面在接入渠道未配置那堵墙前（403）或读不到时退回手填，表单不因此变死。
  *
  * **表单不算摘要、不收也不送批准人、不裁任何门**（伞票 07 硬句）：连「必填」都不在本地拦——空字段、区间先后、方式集外、
  * 引用在不在册一律送上去，预览口逐格 problems 回来挂到对应格旁；本地只拦换不成时刻的时刻格（settlementPolicyLocalProblems），
@@ -106,7 +108,7 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
               本身，和下方政策正文里的生效区间分开填。这一版引用的客户合同取自下方正文里选的合同，不用另填。
             </p>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="政策对象标识 *" path="objectId" problems={problems}>
+              <Field label="结算政策编号 *" path="objectId" problems={problems}>
                 <Input
                   value={draft.objectId}
                   disabled={locked}
@@ -122,15 +124,17 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                   onChange={(event) => patch({ version: event.target.value })}
                 />
               </Field>
-              <Field label="版本适用范围 *" path="scope" problems={problems}>
-                <Input
+              {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+              <div className="col-span-2">
+                <ScopePicker
+                  label="版本适用范围 *"
+                  path="scope"
+                  problems={problems}
                   value={draft.scope}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  onChange={(event) => patch({ scope: event.target.value })}
+                  locked={locked}
+                  onChange={(scope) => patch({ scope })}
                 />
-              </Field>
-              <div />
+              </div>
               <WallTimeField
                 label="版本生效起点 *"
                 path="effectiveStartsAt"
@@ -138,6 +142,7 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                 value={draft.effectiveStartsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 onChange={(effectiveStartsAt) => patch({ effectiveStartsAt })}
               />
               <WallTimeField
@@ -147,6 +152,7 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                 value={draft.effectiveEndsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 note="留空即持续有效。"
                 onChange={(effectiveEndsAt) => patch({ effectiveEndsAt })}
               />
@@ -221,13 +227,12 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                   onChange={(event) => patch({ chargeScope: event.target.value })}
                 />
               </Field>
-              <Field label="币种（ISO 代码）*" path="settlementPolicy.currency" problems={problems}>
-                <Input
+              <Field label="币种 *" path="settlementPolicy.currency" problems={problems}>
+                <EnabledCurrencyPicker
                   value={draft.currency}
                   disabled={locked}
-                  className="font-mono type-value"
-                  placeholder="如 CNY"
-                  onChange={(event) => patch({ currency: event.target.value })}
+                  ariaLabel="结算政策币种"
+                  onChange={(currency) => patch({ currency })}
                 />
               </Field>
               <WallTimeField
@@ -237,6 +242,7 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                 value={draft.policyEffectiveStartsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 onChange={(policyEffectiveStartsAt) => patch({ policyEffectiveStartsAt })}
               />
               <WallTimeField
@@ -246,6 +252,7 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                 value={draft.policyEffectiveEndsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 note="留空即持续有效。"
                 onChange={(policyEffectiveEndsAt) => patch({ policyEffectiveEndsAt })}
               />
@@ -302,7 +309,7 @@ function ContractPicker({
         <SearchableSelect
           options={answer.body.contracts.map((contract) => ({
             value: contractChoiceKey(contract),
-            label: `${contract.objectId} · ${contract.version} · ${contract.status} · ${contract.scope}`,
+            label: `${contract.objectId} · ${contract.version} · ${labelOf(commercialStatusLabels, contract.status)} · ${contract.scope}`,
           }))}
           value={currentKey}
           disabled={locked}
@@ -314,7 +321,7 @@ function ContractPicker({
         />
         {contracts.length === 0 ? (
           <span className="block type-caption text-idpxyz-textMuted mt-1">
-            当前租户尚无客户合同版本；先发布客户合同，再发布挂在它上面的结算政策。
+            还没有发布任何客户合同；先发布客户合同，再发布挂在它上面的结算政策。
           </span>
         ) : null}
         <PathProblems problems={problems} paths={[objectPath, versionPath, shellReferencePath]} />
@@ -329,7 +336,7 @@ function ContractPicker({
           value={objectId}
           disabled={locked}
           className="font-mono type-value"
-          placeholder="合同对象标识（读不到合同列表时手填）"
+          placeholder="合同编号（读不到合同列表时手填）"
           onChange={(event) => onChange({ objectId: event.target.value, version })}
         />
       </Field>

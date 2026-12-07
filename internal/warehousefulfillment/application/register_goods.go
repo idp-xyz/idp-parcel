@@ -164,6 +164,16 @@ type RegisterGoodsHandler struct {
 	stock      ports.GoodsStockLookup
 	owners     ports.OwnerAccountLookup
 	clock      ports.Clock
+	// enabledCountries 与 enabledCurrencies 接上之后，申报资料上的原产国与申报币种才过启用范围这道门（见 ports.EnabledCountries）。
+	// 没接就不判；生产装配与演示种子都接。
+	enabledCountries  ports.EnabledCountries
+	enabledCurrencies ports.EnabledCurrencies
+}
+
+// WithEnabledReferences 给商品登记接上启用范围的门。
+func (handler *RegisterGoodsHandler) WithEnabledReferences(countries ports.EnabledCountries, currencies ports.EnabledCurrencies) *RegisterGoodsHandler {
+	handler.enabledCountries, handler.enabledCurrencies = countries, currencies
+	return handler
 }
 
 func NewRegisterGoodsHandler(
@@ -263,7 +273,12 @@ func (handler *RegisterGoodsHandler) Register(ctx context.Context, command Regis
 		return RegisterGoodsResult{outcome: GoodsOutcomeIdentifierConflict, conflicting: taken}, nil
 	}
 
-	cells, err := handler.contentDefects(ctx, command)
+	var priorDeclaration *domain.GoodsDeclaration
+	if hasLatest {
+		declared := latest.Content().Declaration()
+		priorDeclaration = &declared
+	}
+	cells, err := handler.contentDefects(ctx, command, priorDeclaration)
 	if err != nil {
 		return RegisterGoodsResult{}, err
 	}

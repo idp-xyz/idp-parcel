@@ -114,11 +114,11 @@ func (trigger TriggerCondition) describe() string {
 		for _, operand := range trigger.operands {
 			parts = append(parts, operand.describe())
 		}
-		label := "all of"
+		label := "同时满足"
 		if trigger.kind == TriggerAnyOf {
-			label = "any of"
+			label = "满足其一"
 		}
-		return label + " (" + strings.Join(parts, ", ") + ")"
+		return label + "（" + strings.Join(parts, "，") + "）"
 	default:
 		return ""
 	}

@@ -858,9 +858,12 @@ func calculatePricingWeight(input PricingInputSnapshot, policy PricingWeightPoli
 	// 包裹自身的重量。
 	raiseText := ""
 	if raised {
-		raiseText = fmt.Sprintf("; raised from %s %s to %s %s by a conditional minimum", derived.value.String(), derived.unit, raw.value.String(), raw.unit)
+		raiseText = fmt.Sprintf("（条件最低计价重量从 %s %s 抬到 %s %s）", derived.value.String(), derived.unit, raw.value.String(), raw.unit)
 	}
-	explanation := fmt.Sprintf("pricing weight uses %s; raw=%s %s%s; rounding=%s increment=%s %s%s; rounded=%s %s", policy.method, derived.value.String(), derived.unit, raiseText, segment.mode, segment.increment.value.String(), segment.increment.unit, roundingSegmentScope(segment), rounded.value.String(), rounded.unit)
+	explanation := fmt.Sprintf("计价重量%s：进位前 %s %s%s；%s，进位单位 %s %s%s；进位后 %s %s",
+		wordFor(pricingWeightMethodWords, string(policy.method)), raw.value.String(), raw.unit, raiseText,
+		wordFor(roundingModeWords, string(segment.mode)), segment.increment.value.String(), segment.increment.unit, roundingSegmentScope(segment),
+		rounded.value.String(), rounded.unit)
 	return PricingWeightResult{
 		method:       policy.method,
 		actual:       actual,

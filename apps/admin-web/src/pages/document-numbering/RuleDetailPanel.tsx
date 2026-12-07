@@ -6,6 +6,7 @@ import { StatusPill } from '../../components/StatusPill';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { formatInstant } from '../moment';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import { NewFormatForm } from './NewFormatForm';
 import { registrantWords, ruleHistoryOf, type RuleRow } from './rows';
 import { TemplateParts } from './TemplateParts';
@@ -42,6 +43,7 @@ export function RuleDetailPanel({
   // 换了一类单据就收起表单：表单里填的是上一类的格式。
   useEffect(() => setFormOpen(false), [row.code]);
   const history = ruleHistoryOf(row.record, at);
+  const names = useOperatorNames();
 
   return (
     <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`${row.type.name}的编号规则`}>
@@ -126,7 +128,7 @@ export function RuleDetailPanel({
                 </div>
                 {entry.registeredBy ? (
                   <p className="mt-1 type-body text-idpxyz-breadcrumb">
-                    <span title={entry.registeredBy}>{registrantWords(entry.registeredBy)}</span> 登记于 {formatInstant(entry.registeredAt ?? '')}
+                    <span title={entry.registeredBy}>{registrantWords(entry.registeredBy, names)}</span> 登记于 {formatInstant(entry.registeredAt ?? '')}
                   </p>
                 ) : null}
               </li>

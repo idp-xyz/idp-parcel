@@ -90,6 +90,7 @@ func TestLocationTypesAreRegisteredAndReadBackThroughTheProductionAssembly(t *te
 		t.Fatalf("构造框架 DB：%v", err)
 	}
 	router := warehouseProductionRouter(t, db, true)
+	enableWarehouseCountries(t, db)
 	const code = "SYN-LT-01"
 	registerLocationType := func(token, body string) *httptest.ResponseRecorder {
 		return warehouseRequest(router, http.MethodPost, locationTypeRegistrationsLine, token, body)

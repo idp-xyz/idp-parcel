@@ -93,7 +93,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (state.phase === 'checking') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-neutral-950 text-neutral-400">
+      <div className="flex min-h-screen items-center justify-center bg-idpxyz-sidebar text-idpxyz-textMuted">
         正在检查登录状态…
       </div>
     );
@@ -108,23 +108,38 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+// 登录页上给人看的三句话。产品名与壳层顶栏的归属信息同一个叫法；不写「发行方」「操作者渠道」这类词——来登录的人只需要
+// 知道点哪里。登录发行方的地址收进技术详情，排查登录问题时才用得上。
+export const LOGIN_TITLE = 'IDP Parcel 管理台';
+export const LOGIN_LEAD = '请先登录。登录成功后会回到你要打开的页面。';
+export const LOGIN_ACTION = '登录';
+
+// 登录页挂在主题 Provider 之外（门在应用最外层），用的是 index.css 里 :root 上的那套令牌，也就是产品默认的浅色；
+// 不写死调色板色，免得登录前后两种底色。
 function LoginScreen({ error }: { error?: string }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-neutral-950">
-      <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-900 p-8 text-center shadow-xl">
-        <h1 className="type-title leading-7 font-semibold text-neutral-100">包裹网络管理台</h1>
-        <p className="mt-2 type-body leading-5 text-neutral-400">请先到操作者渠道的发行方登录</p>
-        <p className="mt-1 break-all font-mono type-body leading-4 text-neutral-500">{ISSUER}</p>
+    <div className="flex min-h-screen items-center justify-center bg-idpxyz-sidebar">
+      <div className="w-full max-w-sm rounded-xl border border-idpxyz-border bg-idpxyz-bg p-8 text-center shadow-xl">
+        <h1 className="type-title leading-7 font-semibold text-idpxyz-textBright">{LOGIN_TITLE}</h1>
+        <p className="mt-2 type-body leading-5 text-idpxyz-textMuted">{LOGIN_LEAD}</p>
         {error ? (
-          <p className="mt-4 rounded-md border border-red-900 bg-red-950 p-2 type-body leading-4 text-red-300">{error}</p>
+          <p role="alert" className="mt-4 rounded-md border border-idpxyz-border bg-idpxyz-hover p-2 type-body leading-4 text-idpxyz-textBright">
+            登录没有成功：{error}
+          </p>
         ) : null}
         <button
           type="button"
-          className="mt-6 w-full rounded-lg bg-indigo-600 px-4 py-2 type-value leading-5 font-medium text-white hover:bg-indigo-500"
+          className="mt-6 w-full rounded-lg bg-idpxyz-accent px-4 py-2 type-value leading-5 font-medium text-white hover:bg-[color-mix(in_srgb,var(--idpxyz-accent)_85%,black)]"
           onClick={() => void beginLogin(currentLocation())}
         >
-          前往发行方登录
+          {LOGIN_ACTION}
         </button>
+        <details className="mt-4 text-left type-caption leading-4 text-idpxyz-textMuted">
+          <summary className="cursor-pointer select-none">技术详情</summary>
+          <p className="mt-1 break-all">
+            登录发行方 <span className="font-mono">{ISSUER}</span>
+          </p>
+        </details>
       </div>
     </div>
   );

@@ -106,23 +106,25 @@ function EmbeddedPublication({ publication }: { publication: CommercialPublicati
       </p>
       {publication.pendingCause ? <p>未完成的原因：{publication.pendingCause}</p> : null}
       {publication.cause ? <p>原因：{publication.cause}</p> : null}
+      {/* 正文各节的落点：都登上了只说一句；有哪一节没登上才逐节说，节名是内部码，连同各节的结果进技术详情。 */}
+      {publication.declarations && publication.declarations.length > 0 ? (
+        <p>
+          {publication.declarations.every((entry) => entry.outcome === 'SAVED' || entry.outcome === 'ALREADY_REGISTERED')
+            ? '这一版的条款内容已随版本登记。'
+            : `这一版的条款内容有 ${publication.declarations.filter((entry) => entry.outcome !== 'SAVED' && entry.outcome !== 'ALREADY_REGISTERED').length} 节没有登上，见技术详情。`}
+        </p>
+      ) : null}
       <TechnicalDetails
         rows={[
           { label: '发布结果码', value: publication.outcome },
           { label: '提交的摘要', value: publication.declaredDigest ?? '' },
           { label: '核算的摘要', value: publication.computedDigest ?? '' },
+          ...(publication.declarations ?? []).map((entry) => ({
+            label: `正文 ${entry.channel}`,
+            value: labelOf(declarationLandingLabels, entry.outcome),
+          })),
         ]}
       />
-      {publication.declarations && publication.declarations.length > 0 ? (
-        <p>
-          随版本登记的正文：
-          {publication.declarations.map((entry) => (
-            <span key={entry.channel} className="font-mono ml-2">
-              {entry.channel}：{labelOf(declarationLandingLabels, entry.outcome)}
-            </span>
-          ))}
-        </p>
-      ) : null}
     </div>
   );
 }

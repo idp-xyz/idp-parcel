@@ -126,12 +126,13 @@ func (plan PricingPlanVersion) explainShipmentWeightAggregation() string {
 		return ""
 	}
 	if plan.shipmentWeightAggregation == "" {
-		return "shipment weight aggregation undeclared, read as totals then derive"
+		return "票级计价重量聚合没声明，按合计后派生读"
 	}
 	if plan.shipmentWeightAggregation == ShipmentWeightPerPieceThenSum {
-		return fmt.Sprintf("shipment weight aggregation %s; rounding point %s", plan.shipmentWeightAggregation, plan.shipmentWeightRoundingPoint)
+		return fmt.Sprintf("票级计价重量聚合：%s，进位点：%s",
+			wordFor(shipmentAggregationWords, string(plan.shipmentWeightAggregation)), wordFor(shipmentAggregationWords, string(plan.shipmentWeightRoundingPoint)))
 	}
-	return fmt.Sprintf("shipment weight aggregation %s", plan.shipmentWeightAggregation)
+	return fmt.Sprintf("票级计价重量聚合：%s", wordFor(shipmentAggregationWords, string(plan.shipmentWeightAggregation)))
 }
 
 // calculatePricingWeightForPlan 按卡声明的票级聚合方式派生计价重量。未声明与合计后派生走原来那条合计路，逐字节不变；
@@ -295,11 +296,12 @@ func finishPerPiecePricingWeight(policy PricingWeightPolicy, point ShipmentWeigh
 	}
 	raiseText := ""
 	if raised {
-		raiseText = fmt.Sprintf("; raised from %s %s to %s %s by a conditional minimum", derived.value.String(), derived.unit, raw.value.String(), raw.unit)
+		raiseText = fmt.Sprintf("（条件最低计价重量从 %s %s 抬到 %s %s）", derived.value.String(), derived.unit, raw.value.String(), raw.unit)
 	}
-	explanation := fmt.Sprintf("pricing weight uses %s; shipment aggregation %s; rounding point %s; raw=%s %s%s; rounding=%s increment=%s %s%s; rounded=%s %s",
-		policy.method, ShipmentWeightPerPieceThenSum, point, derived.value.String(), derived.unit, raiseText,
-		segment.mode, segment.increment.value.String(), segment.increment.unit, roundingSegmentScope(segment),
+	explanation := fmt.Sprintf("计价重量%s，票级%s，%s：进位前 %s %s%s；%s，进位单位 %s %s%s；进位后 %s %s",
+		wordFor(pricingWeightMethodWords, string(policy.method)), wordFor(shipmentAggregationWords, string(ShipmentWeightPerPieceThenSum)),
+		wordFor(shipmentAggregationWords, string(point)), raw.value.String(), raw.unit, raiseText,
+		wordFor(roundingModeWords, string(segment.mode)), segment.increment.value.String(), segment.increment.unit, roundingSegmentScope(segment),
 		rounded.value.String(), rounded.unit)
 	return PricingWeightResult{
 		method:       policy.method,

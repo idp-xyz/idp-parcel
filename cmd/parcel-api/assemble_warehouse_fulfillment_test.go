@@ -13,9 +13,9 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	"go.idp.xyz/idp-parcel/internal/platform/buildinfo"
-	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
@@ -108,7 +108,7 @@ func warehouseProductionRouter(t *testing.T, db *bentopg.DB, warehouseFulfillmen
 		endpoints, err := feature.production(
 			endpointSources{
 				db: db, warehouseFulfillment: warehouseFulfillment,
-				documentNumbers: documentNumberingComponents(t, db, docnumber.SecretTable{}),
+				documentNumbers: documentNumberingComponents(t, db),
 			},
 			endpointChannels{operatorRegistries: registries})
 		if err != nil {
@@ -148,6 +148,15 @@ type warehouseAnswer struct {
 		Registrant    string `json:"registrant"`
 		RegisteredAt  string `json:"registeredAt"`
 	} `json:"warehouse"`
+}
+
+// enableWarehouseCountries 让本包仓配用例里的两个租户启用 CN：用例里的仓都登在中国。启用范围管住新登记之后，经生产装配登仓
+// 之前都得先有它。
+func enableWarehouseCountries(t *testing.T, db *bentopg.DB) {
+	t.Helper()
+	for _, tenant := range []string{"SYN-TENANT-01", "SYN-TENANT-02"} {
+		enablementtest.Enable(t, db, tenant, []string{"CN"}, nil)
+	}
 }
 
 func decodeWarehouseAnswer(t *testing.T, response *httptest.ResponseRecorder) warehouseAnswer {
@@ -197,6 +206,17 @@ func TestWarehousesAreRegisteredAndReadBackThroughTheProductionAssembly(t *testi
 	register := func(token, body string) *httptest.ResponseRecorder {
 		return warehouseRequest(router, http.MethodPost, warehouseRegistrationsLine, token, body)
 	}
+
+	// 启用范围管住新登记：仓的地址国家租户没启用，答内容不合并指到国家那一格，册上没有这个仓；启用之后同一份登得上。
+	refused := register("token-a", warehouseDocument(code, 1, "合成一号仓", "SELF_OPERATED"))
+	if answer := decodeWarehouseAnswer(t, refused); refused.Code != http.StatusOK || answer.Outcome != "NOT_ACCEPTED" ||
+		answer.Refusal != "CONTENT_INVALID" || answer.Field != "address.country" {
+		t.Fatalf("国家没启用时登记：%d %s，want 200 NOT_ACCEPTED / CONTENT_INVALID / address.country", refused.Code, refused.Body.String())
+	}
+	if got := countOf(t, pool, `SELECT count(*) FROM warehouse_fulfillment.warehouse_revision WHERE tenant_id = $1`, "SYN-TENANT-01"); got != 0 {
+		t.Fatalf("国家没启用时仓册落了 %d 笔，want 0", got)
+	}
+	enableWarehouseCountries(t, db)
 
 	first := register("token-a", warehouseDocument(code, 1, "合成一号仓", "SELF_OPERATED"))
 	if first.Code != http.StatusCreated {

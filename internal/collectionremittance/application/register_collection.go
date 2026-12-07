@@ -25,6 +25,8 @@ type Deps struct {
 	Remittances  ports.RemittanceRegistry
 	Remittance   ports.RemittanceView
 	AdoptedFunds ports.AdoptedFundsView
+	// EnabledCurrencies 接上之后，新开的分户账的币种才过启用范围这道门（见 ports.EnabledCurrencies）。没接就不判；受控登记口接。
+	EnabledCurrencies ports.EnabledCurrencies
 }
 
 type Handler struct {

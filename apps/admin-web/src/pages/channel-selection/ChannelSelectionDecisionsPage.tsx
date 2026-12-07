@@ -39,7 +39,10 @@ import {
   type TiedChannelSelectionView,
 } from './api';
 import { ChannelSelectionSourcingsView } from './ChannelSelectionSourcingsView';
-import { channelSelectionEntryProblemNote, channelSelectionSourcingTarget, tieRulingPrefill, tieRulingTarget } from './sourcing-entry';
+import { channelSelectionEntryProblemNote, channelSelectionSourcingTargetWith, tieRulingPrefill, tieRulingTarget } from './sourcing-entry';
+import { useRegisterRead } from '../use-register-read';
+import { listChannelProducts } from '../party/api';
+import { channelProductOptionsOf } from '../party/channel-product-form';
 import {
   candidateRowsOf,
   conclusionLabels,
@@ -148,13 +151,24 @@ export function ChannelSelectionDecisionsPage() {
         <ChannelSelectionSourcingsView />
       </TabsContent>
       <TabsContent value="sourcing-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <MultiRegistrationPanel
-          moduleId="channel-selection-decisions"
-          targets={[channelSelectionSourcingTarget]}
-          problemNote={channelSelectionEntryProblemNote}
-        />
+        <SourcingEntry />
       </TabsContent>
     </Tabs>
+  );
+}
+
+const loadChannelProducts = () => listChannelProducts();
+
+/** 登记取数签：候选渠道从渠道产品册里选；册读不到就退回手填编号。 */
+function SourcingEntry() {
+  const { answer } = useRegisterRead(loadChannelProducts);
+  const channels = answer?.kind === 'outcome' ? channelProductOptionsOf(answer.body.channelProducts, new Map(), new Date()) : null;
+  return (
+    <MultiRegistrationPanel
+      moduleId="channel-selection-decisions"
+      targets={[channelSelectionSourcingTargetWith(channels)]}
+      problemNote={channelSelectionEntryProblemNote}
+    />
   );
 }
 

@@ -60,7 +60,7 @@ func (rate FirstContinueRate) price(weight Weight) (Money, string, error) {
 		return Money{}, "", ErrWeightUnitMismatch
 	}
 	if weight.value.Cmp(rate.firstWeight.value) <= 0 {
-		return rate.firstAmount, fmt.Sprintf("first weight %s %s covers %s %s at %s",
+		return rate.firstAmount, fmt.Sprintf("首重 %s %s 已覆盖 %s %s，收 %s",
 			rate.firstWeight.value.String(), rate.firstWeight.unit, weight.value.String(), weight.unit, rate.firstAmount.amount.String()), nil
 	}
 	excess, err := weight.value.Sub(rate.firstWeight.value)
@@ -83,7 +83,7 @@ func (rate FirstContinueRate) price(weight Weight) (Money, string, error) {
 	if err != nil {
 		return Money{}, "", err
 	}
-	explanation := fmt.Sprintf("first weight %s %s at %s plus %s continuation step(s) of %s %s at %s each",
+	explanation := fmt.Sprintf("首重 %s %s 收 %s，另加 %s 个续重（每个 %s %s，收 %s）",
 		rate.firstWeight.value.String(), rate.firstWeight.unit, rate.firstAmount.amount.String(),
 		steps.String(), rate.step.value.String(), rate.step.unit, rate.stepAmount.amount.String())
 	return amount, explanation, nil
@@ -124,7 +124,7 @@ func (rate UnitPriceRate) price(weight Weight) (Money, string, error) {
 	if err != nil {
 		return Money{}, "", err
 	}
-	explanation := fmt.Sprintf("%s %s at %s per %s", weight.value.String(), weight.unit, rate.amountPerUnit.amount.String(), weight.unit)
+	explanation := fmt.Sprintf("%s %s × 单价 %s/%s", weight.value.String(), weight.unit, rate.amountPerUnit.amount.String(), weight.unit)
 	return amount, explanation, nil
 }
 

@@ -97,6 +97,11 @@ func TestTheControlledPublishRefusesTheSameApprovalDocumentsAlike(t *testing.T) 
 func TestTheControlledPublishAnswersTheDemoSeedAlike(t *testing.T) {
 	dsn := freshMigratedDSN(t)
 	seed := demoSeed(t)
+	// 启用范围管住新登记：种子批里的结算政策要它的币种先启用着。演示种子里排在发布之前的正是这一份启用批。
+	if code := runCLI(t, dsn, "register-reference-enablements", "-input",
+		filepath.Join(moduleRoot(t), "scripts", "demo-seeds", "data", "commercial", "register-reference-enablements.json")); code != exitLanded {
+		t.Fatalf("启用范围种子 exit = %d, want %d", code, exitLanded)
+	}
 	if got := publishAnswer(t, dsn, seed); got != demoSeedFirstPublication {
 		t.Errorf("首发:\n got:\n%s\nwant:\n%s", got, demoSeedFirstPublication)
 	}

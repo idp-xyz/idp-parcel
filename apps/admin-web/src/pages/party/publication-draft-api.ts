@@ -17,6 +17,7 @@
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 import { afterPartyWrite } from './party-writes';
+import { approvalRuleMissingWords } from './approval-duty-rule';
 
 /**
  * 发布轴的商业对象类别（domain.CommercialObjectKind 的 String() 原词，封闭集；Go 那边加一格这里跟着加）。
@@ -65,6 +66,8 @@ export interface SupplierAgreementBodyPayload {
   purchasePlan: string;
   effectiveStartsAt: string;
   effectiveEndsAt?: string;
+  /** purchasePlan 之外另约定的采购价卡；没约定时缺席，不送空数组。 */
+  additionalPurchasePlans?: string[];
 }
 
 /**
@@ -120,12 +123,24 @@ export interface TightenedProductPayload {
 }
 
 /**
- * 授权规则册正文（Go `AuthorizationRuleBodyPayload`，票 admin-write-faces/17）：只有取消授权目录一节——请求方 × 规则引用
- * 的几行。`party` 是封闭二值的原词，由服务端词表读口供下拉（`fetchPublicationVocabulary('AUTHORIZATION_RULE')` 的 `party`
- * 集），表单不内置；同一请求方第二行、零行都由服务端在预览上答`未受理`带成因。授权授予册不经这条发布路，载荷里没有它的键。
+ * 授权规则册正文（Go `AuthorizationRuleBodyPayload`，票 admin-write-faces/17）：取消授权目录一节——请求方 × 规则引用
+ * 的几行，或一条授予。一版只带其一，两样都带由服务端在预览上答`未受理`。`party` 与授予的 `action` 是封闭集的原词，由
+ * 服务端词表读口供下拉（`fetchPublicationVocabulary('AUTHORIZATION_RULE')` 的 `party` 与 `action` 两集），表单不内置；
+ * 同一请求方第二行、零行都由服务端在预览上答`未受理`带成因。
  */
 export interface AuthorizationRuleBodyPayload {
-  cancellationAuthority: CancellationAuthorityRulePayload[];
+  cancellationAuthority?: CancellationAuthorityRulePayload[];
+  authorityGrant?: AuthorityGrantPayload;
+}
+
+/** 授予一节（Go `AuthorityGrantPayload`）：责任法人、等级、范围是引用串；区间两格是 RFC 3339 时刻、止点可缺。 */
+export interface AuthorityGrantPayload {
+  action: string;
+  legalEntity: string;
+  level: string;
+  scope: string;
+  effectiveStartsAt: string;
+  effectiveEndsAt?: string;
 }
 
 export interface CancellationAuthorityRulePayload {
@@ -587,7 +602,7 @@ export const previewOutcomeLabels: Record<string, string> = {
  * ADR-0126 Decision 三不写死双人也不写死单人；规则真要求换人时，答的是批准口的 `NEEDS_ANOTHER_APPROVER`。
  */
 export const submitOutcomeLabels: Record<string, string> = {
-  DRAFT_SUBMITTED: '已存为待批准，等待批准。录入人能否自己批准，由租户的审批职责规则决定。',
+  DRAFT_SUBMITTED: '已存为待批准，等待批准。录入人能否自己批准，由本公司的审批规则决定。',
   DRAFT_REPLAYED: '这份内容已经存过，没有重复保存。',
   DRAFT_REVISED: '待批准的发布稿已更新为眼前这份，仍待批准。',
   CONTENT_FIXED: '内容已固定：这一版已经批准，不能再改。要改内容，请用新的版本号。',
@@ -603,9 +618,9 @@ export const submitOutcomeLabels: Record<string, string> = {
 export const approveOutcomeLabels: Record<string, string> = {
   DRAFT_APPROVED: '已批准，可以发布了。',
   DRAFT_NOT_FOUND: '找不到这份发布稿，请先存为待批准。',
-  NOT_CONFIGURED: '不能批准：租户还没有登记审批职责规则。登记之前不能批准，也不会套用任何默认规则。',
+  NOT_CONFIGURED: `不能批准：${approvalRuleMissingWords}登记之前不会套用任何默认规则。`,
   NEEDS_ANOTHER_APPROVER: '需要换人批准：批准人不能是录入人。',
-  APPROVER_NOT_QUALIFIED: '你的授权层级不够：审批职责规则要求更高层级的批准人。',
+  APPROVER_NOT_QUALIFIED: '你不能批准：本公司的审批规则要求批准的人另持一格授予，你没有。请管人的同事给你授，或换一位同事批准。',
   DRAFT_ALREADY_APPROVED: '这份发布稿已经批准过，可以直接发布。',
   DRAFT_ALREADY_PUBLISHED: '这一版已经发布了。',
   DRAFT_CHANGED: '这份改动的内容已经不是你看到的那份（有同事改过），这次没有批准。请核对现在的内容后再批。',

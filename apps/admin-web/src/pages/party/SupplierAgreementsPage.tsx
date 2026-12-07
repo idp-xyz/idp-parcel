@@ -262,7 +262,7 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
           module: info,
           endpoint: commercialVersionReadbackEndpointNote,
           emptyTitle: '没有这一版',
-          emptyDescription: '这个协议标识与版本号在本租户的册上不存在；地址可能抄错，或这一版尚未发布。',
+          emptyDescription: '这个协议编号与版本号在本公司的册上不存在；地址可能抄错，或这一版尚未发布。',
         })}
         onBack={() => {
           window.location.hash = hashWithQueryValue('#/supplier-agreements', ADDRESS_KEYWORD_PARAM, objectId);

@@ -30,6 +30,8 @@ const (
 	PriceCardImportDirectionAuthorizationNotPublished
 	PriceCardImportDirectionAuthorizationNotInForce
 	PriceCardImportDirectionAuthorizationDirectionMismatch
+	// PriceCardImportCurrencyNotEnabled 与登记用例同一个结论：模板读得通，但价表的币种本租户此刻没有启用。不得答成已校验。
+	PriceCardImportCurrencyNotEnabled
 )
 
 func (outcome PreviewPriceCardImportOutcome) String() string {
@@ -46,6 +48,8 @@ func (outcome PreviewPriceCardImportOutcome) String() string {
 		return PriceCardRegistrationDirectionAuthorizationNotInForce.String()
 	case PriceCardImportDirectionAuthorizationDirectionMismatch:
 		return PriceCardRegistrationDirectionAuthorizationDirectionMismatch.String()
+	case PriceCardImportCurrencyNotEnabled:
+		return PriceCardRegistrationCurrencyNotEnabled.String()
 	default:
 		return ""
 	}
@@ -86,6 +90,7 @@ type priceCardImportOptions struct {
 	clock          ports.Clock
 	basis          ports.PublicationBasisReader
 	basisRecords   ports.PublicationBasisRecord
+	currencies     ports.EnabledCurrencies
 }
 
 // WithWorkbookReader 装上页面表单提交的工作簿读口。预览与录入要装同一个，同一份内容过两口才得同一个来源标识与同一份读法。
@@ -106,6 +111,11 @@ func WithDirectionAuthorizationReader(reader ports.DirectionAuthorizationReader,
 		options.authorizations = reader
 		options.clock = clock
 	}
+}
+
+// WithEnabledCurrencies 让预览走与登记同一道启用范围的门：卡的币种租户没启用，预览就不答已校验。没装就不判。
+func WithEnabledCurrencies(enabled ports.EnabledCurrencies) PriceCardImportOption {
+	return func(options *priceCardImportOptions) { options.currencies = enabled }
 }
 
 // WithPublicationBasis 装上发布依据门和依据落笔。没装时发布不设这道门，也不记依据。
@@ -131,6 +141,7 @@ type PreviewPriceCardImportHandler struct {
 	overlaps       ports.PriceCardOverlapFinder
 	authorizations ports.DirectionAuthorizationReader
 	clock          ports.Clock
+	currencies     ports.EnabledCurrencies
 }
 
 func NewPreviewPriceCardImportHandler(reader ports.PriceCardTemplateReader, options ...PriceCardImportOption) (*PreviewPriceCardImportHandler, error) {
@@ -140,7 +151,7 @@ func NewPreviewPriceCardImportHandler(reader ports.PriceCardTemplateReader, opti
 	resolved := importOptionsOf(options)
 	return &PreviewPriceCardImportHandler{
 		reader: reader, workbook: resolved.workbook, overlaps: resolved.overlaps,
-		authorizations: resolved.authorizations, clock: resolved.clock,
+		authorizations: resolved.authorizations, clock: resolved.clock, currencies: resolved.currencies,
 	}, nil
 }
 
@@ -162,6 +173,14 @@ func (handler *PreviewPriceCardImportHandler) Handle(ctx context.Context, comman
 		}
 		if outcome, refuse := previewOutcomeForDirectionRefusal(refused); refuse {
 			preview.Outcome = outcome
+			return preview, nil
+		}
+		notEnabled, err := cardCurrencyNotEnabled(ctx, handler.currencies, command.Tenant, preview.Content.Plan)
+		if err != nil {
+			return PriceCardImportPreview{}, fmt.Errorf("preview price card import: %w", err)
+		}
+		if notEnabled {
+			preview.Outcome = PriceCardImportCurrencyNotEnabled
 			return preview, nil
 		}
 	}

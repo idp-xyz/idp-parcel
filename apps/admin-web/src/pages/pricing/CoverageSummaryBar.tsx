@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { accessRefusalHeadline, isOperatorRefusal } from '../../auth/access-refusal';
+import { useRetryWhenChanged } from '../../query/answers';
 import type { ApiResult } from '../catalogue-api';
 import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
 import { useCatalogueCursor } from '../use-catalogue-cursor';
@@ -26,6 +27,8 @@ interface CoverageSummaryBarProps {
   onSelectSeries?: (key: SeriesKey | null) => void;
   /** 当前只看的那条；由页面持有，摘要条只据它高亮与切换。 */
   focusedSeries?: SeriesKey | null;
+  /** 登记、更正或复核落册后页面递增它：在用版本跟着复核变，摘要条不重取就还说「待复核」。 */
+  reloadToken?: number;
 }
 
 /**
@@ -50,8 +53,10 @@ interface CoverageSummaryBarProps {
 export function CoverageSummaryBar({
   onSelectSeries,
   focusedSeries = null,
+  reloadToken = 0,
 }: CoverageSummaryBarProps = {}) {
-  const { answer, pagination } = useCatalogueCursor({}, listReferenceSeriesCoverage);
+  const { answer, pagination, retry } = useCatalogueCursor({}, listReferenceSeriesCoverage);
+  useRetryWhenChanged(reloadToken, retry);
   const [pendingAnswer, setPendingAnswer] =
     useState<ApiResult<PendingSeriesEvaluationsResponseBody> | null>(null);
 
@@ -65,7 +70,7 @@ export function CoverageSummaryBar({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadToken]);
 
   if (answer === null) return null;
 

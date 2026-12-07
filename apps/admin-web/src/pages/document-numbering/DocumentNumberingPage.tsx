@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Clock } from 'lucide-react';
+import { AlertTriangle, Clock, KeyRound } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { primaryActionClass } from '../../components/primary-action';
@@ -18,11 +18,14 @@ import {
   numberingZoneStateOf,
   ruleCountSummary,
   ruleRowsOf,
+  scrambleSecretShortWords,
+  scrambleSecretStateOf,
   zoneWords,
   type RuleRow,
   type SourceFilter,
 } from './rows';
 import { RuleDetailPanel } from './RuleDetailPanel';
+import { ScrambleSecretDialog } from './ScrambleSecretDialog';
 import { TemplateParts } from './TemplateParts';
 import { TimeZoneDialog } from './TimeZoneDialog';
 
@@ -33,7 +36,8 @@ const SOURCE_SCOPE = 'document-numbering-source';
 
 // 设置 → 单据编号（ADR-0355 决定五、六；票 document-numbering/03）：每类单据一行，此刻用的格式与样例号、来源、
 // 重置方式与日期所用时区；右栏是这一类的历次规则版本与「改用新的编号格式」。页头是本公司的单据编号时区——没登时醒目地
-// 说哪些单据此刻开立不带号。规则册是编号技术组件的配置，不属任何限界上下文；单据号本身归各单据所属的上下文。
+// 说哪些单据此刻开立不带号——与加扰密钥有没有生成。规则册是编号技术组件的配置，不属任何限界上下文；单据号本身归各单据
+// 所属的上下文。
 //
 // 读口一问答全册（各类的此刻规则、历次版本与单据编号时区），页面不分页、不另开读口。
 
@@ -150,6 +154,7 @@ export function DocumentNumberingPage() {
   const [source, setSource] = useTabViewState<SourceFilter>('document-numbering.source', 'ALL');
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('document-numbering.selected', null);
   const [zoneDialogOpen, setZoneDialogOpen] = useState(false);
+  const [secretDialogOpen, setSecretDialogOpen] = useState(false);
 
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body ? ruleRowsOf(body) : [];
@@ -191,6 +196,8 @@ export function DocumentNumberingPage() {
                 },
               ]
             : []),
+          // 没生成不是毛病（默认格式都不用加扰），所以这一格不带警示；它在这里是让想用加扰流水的人一眼看到有没有。
+          { label: '加扰密钥', value: scrambleSecretShortWords(scrambleSecretStateOf(body)) },
         ]
       : undefined;
 
@@ -206,10 +213,16 @@ export function DocumentNumberingPage() {
         refreshing={refreshing}
         primaryAction={
           body ? (
-            <Button variant="ghost" size="sm" className="gap-1.5 type-body text-idpxyz-accent" onClick={() => setZoneDialogOpen(true)}>
-              <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-              {mayWrite ? '登记单据编号时区' : '单据编号时区的历次登记'}
-            </Button>
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <Button variant="ghost" size="sm" className="gap-1.5 type-body text-idpxyz-accent" onClick={() => setSecretDialogOpen(true)}>
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                加扰密钥
+              </Button>
+              <Button variant="ghost" size="sm" className="gap-1.5 type-body text-idpxyz-accent" onClick={() => setZoneDialogOpen(true)}>
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                {mayWrite ? '登记单据编号时区' : '单据编号时区的历次登记'}
+              </Button>
+            </span>
           ) : null
         }
         search={{ value: search, onChange: setSearch, placeholder: '搜单据名、样例号或格式…' }}
@@ -246,6 +259,9 @@ export function DocumentNumberingPage() {
       />
       {body ? (
         <TimeZoneDialog open={zoneDialogOpen} onOpenChange={setZoneDialogOpen} body={body} mayWrite={mayWrite} onRegistered={reload} />
+      ) : null}
+      {body ? (
+        <ScrambleSecretDialog open={secretDialogOpen} onOpenChange={setSecretDialogOpen} body={body} mayWrite={mayWrite} onGenerated={reload} />
       ) : null}
     </div>
   );

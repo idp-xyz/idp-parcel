@@ -59,11 +59,13 @@ var (
 	_ PartyIdentityDeactivationIntake          = UnconfiguredIntake{}
 	_ ServiceProductFormRegistrationIntake     = UnconfiguredIntake{}
 	_ ProductChannelMappingRegistrationIntake  = UnconfiguredIntake{}
+	_ ChannelProductRegistrationIntake         = UnconfiguredIntake{}
 	_ ChannelAccountUseRegistrationIntake      = UnconfiguredIntake{}
 	_ ChannelAccountUseRevocationIntake        = UnconfiguredIntake{}
 	_ RegistrationNumberTypeRegistrationIntake = UnconfiguredIntake{}
 	_ RegistrationNumberTypeDeactivationIntake = UnconfiguredIntake{}
 	_ ReferenceEnablementRegistrationIntake    = UnconfiguredIntake{}
+	_ ApprovalDutyRuleRegistrationIntake       = UnconfiguredIntake{}
 )
 
 // 方法逐个写出而不借一个泛型助手：Go 的方法不能泛型化，而这里要的恰是「每类各有
@@ -149,6 +151,12 @@ func (UnconfiguredIntake) IntakeProductChannelMappingRegistration(
 	return application.RegisterProductChannelMappingCommand{}, ErrAccessChannelNotConfigured
 }
 
+func (UnconfiguredIntake) IntakeChannelProductRegistration(
+	context.Context, *http.Request,
+) (application.RegisterChannelProductCommand, error) {
+	return application.RegisterChannelProductCommand{}, ErrAccessChannelNotConfigured
+}
+
 func (UnconfiguredIntake) IntakeChannelAccountUseRegistration(
 	context.Context, *http.Request,
 ) (application.RegisterChannelAccountUseCommand, error) {
@@ -189,4 +197,10 @@ func (UnconfiguredIntake) IntakeReferenceEnablementRegistration(
 	context.Context, *http.Request,
 ) (application.RegisterReferenceEnablementCommand, error) {
 	return application.RegisterReferenceEnablementCommand{}, ErrAccessChannelNotConfigured
+}
+
+func (UnconfiguredIntake) IntakeApprovalDutyRuleRegistration(
+	context.Context, *http.Request,
+) (application.RegisterApprovalDutyRuleCommand, error) {
+	return application.RegisterApprovalDutyRuleCommand{}, ErrAccessChannelNotConfigured
 }

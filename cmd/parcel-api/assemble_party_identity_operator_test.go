@@ -82,7 +82,8 @@ func TestTheOperatorChannelRegistersThePartyIdentityFamilyAgainstARealDatabase(t
 	}
 	assertNoOutcome(t, anonymous, partiesTarget)
 
-	// 法人登记按注册号类型目录判身份层（ADR-0145 决定一）：这一类型经同一编排直登，它的登记口不是本用例的对象。
+	// 法人登记按注册号类型目录判身份层（ADR-0145 决定一）：这一类型经同一编排直登，它的登记口不是本用例的对象。它的国家先启用。
+	enableCommercialReferences(t, registration, "SYN-TENANT-01", []string{"CN"}, nil)
 	tenant := pcSynthetic(t, commercialdomain.NewTenantID, "SYN-TENANT-01")
 	numberType, err := registration.registrationNumberType.Register(t.Context(), commercialapp.RegisterRegistrationNumberTypeCommand{
 		Tenant:   tenant,

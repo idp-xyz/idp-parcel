@@ -156,6 +156,7 @@ func TestWithdrawingAnApprovedPriceCardDraftOnTheRealRegister(t *testing.T) {
 	}
 
 	publishDirectionAuthorizationForCard(t, db, publishedCard)
+	enableCardCurrency(t, db, publishedCard)
 	if result, err := approval.Handle(t.Context(), pricingapp.ApprovePriceCardDraftCommand{
 		Tenant: publishedCard.Tenant(), Plan: publishedCard.Plan().Reference(), Approver: approver,
 	}); err != nil || result.Outcome != pricingapp.PriceCardDraftApproved {

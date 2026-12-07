@@ -21,7 +21,6 @@ import (
 	customshttp "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/http"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/platform/buildinfo"
-	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
@@ -311,7 +310,7 @@ func TestEveryOwnIntakeWriteLineReadsItsBodyThroughTheCheck(t *testing.T) {
 		// 货主写口挂在仓配特性上、且自建 Intake。开关关着时它们不读请求体。这里打开开关，请求体检查才探得到那三口。
 		warehouseFulfillment: true,
 		operatorVerifier:     acceptingVerifier{}, operatorRegistry: workFactOperators{}, deviceRegistry: devices, admission: admitEverything{},
-		documentNumbers: documentNumberingComponents(t, db, docnumber.SecretTable{}),
+		documentNumbers: documentNumberingComponents(t, db),
 		isolatedWrite:   isolatedWriteAdmissionForTest(t), selfAuthority: isolatedSelfAuthority,
 	}
 	patterns := writeLinePatterns(true)
@@ -435,7 +434,7 @@ func TestUnstorableBodiesNeverReachTheRegistersAgainstARealDatabase(t *testing.T
 	if err != nil {
 		t.Fatalf("构造框架 DB：%v", err)
 	}
-	sources := endpointSources{db: db, documentNumbers: documentNumberingComponents(t, db, docnumber.SecretTable{})}
+	sources := endpointSources{db: db, documentNumbers: documentNumberingComponents(t, db)}
 	channels := endpointChannels{operatorRegistries: operatorRegistriesForRegistryWriter(t)}
 	wanted := map[string]bool{
 		"/commercial-business-party-registrations":                             true,

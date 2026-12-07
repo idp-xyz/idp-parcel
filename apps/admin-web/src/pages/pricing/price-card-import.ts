@@ -27,6 +27,7 @@ export const priceCardPreviewOutcomeLabels: Record<string, string> = {
   DIRECTION_AUTHORIZATION_NOT_PUBLISHED: '引用的价格方向授权不在册，或还没发布。检查没有通过，不能当已校验',
   DIRECTION_AUTHORIZATION_EXPIRED_OR_CLOSED: '引用的价格方向授权已到期或已收尾。检查没有通过',
   DIRECTION_AUTHORIZATION_DIRECTION_MISMATCH: '引用的授权方向和价卡方向不一致。检查没有通过',
+  CURRENCY_NOT_ENABLED: '这张价卡的币种本公司还没有启用，或已经停用。检查没有通过；先到「基础数据 › 币种」启用它，再重新检查',
 };
 
 export const priceCardDraftOutcomeLabels: Record<string, string> = {

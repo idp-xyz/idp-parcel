@@ -9,6 +9,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	adapter "go.idp.xyz/idp-parcel/internal/collectionremittance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/collectionremittance/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
@@ -59,6 +60,8 @@ func TestScenarioSeventeenOffsetOnRealPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("装配登记口：%v", err)
 	}
+	// 启用范围管住新登记：本用例开的分户账是 EUR 的，先让租户启用它。
+	enablementtest.Enable(t, db, "SYN-T1", nil, []string{"EUR"})
 	ctx := t.Context()
 	run := func(command, raw string, wantCode int, wantAnswer string) {
 		t.Helper()

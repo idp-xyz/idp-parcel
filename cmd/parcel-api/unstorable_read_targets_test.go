@@ -15,7 +15,6 @@ import (
 	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/platform/buildinfo"
-	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
@@ -224,7 +223,7 @@ func productionReadRouter(t *testing.T, cases []unstorableReadCase) http.Handler
 		t.Fatal(err)
 	}
 	sources := endpointSources{db: db, operatorMinter: minter, deviceRegistry: devices,
-		documentNumbers: documentNumberingComponents(t, db, docnumber.SecretTable{})}
+		documentNumbers: documentNumberingComponents(t, db)}
 	channels := endpointChannels{isolatedRead: isolated, operatorRegistries: registries}
 
 	wanted := map[string]bool{}

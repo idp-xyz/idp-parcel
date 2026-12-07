@@ -1,4 +1,9 @@
-import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues } from '../../components/guided-form/guided-forms';
+import type {
+  GuidedFieldSpec,
+  GuidedFormDefinition,
+  GuidedFormValues,
+  GuidedSelectOption,
+} from '../../components/guided-form/guided-forms';
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData } from '../catalogue-api';
 import { labelTransactionEntryTargets } from '../shipment-request/label-transaction-entry';
@@ -27,6 +32,25 @@ export const constraintLabels: Record<string, string> = {
 };
 
 const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {}): GuidedFieldSpec => ({ path, label, kind: 'text', required: true, ...extra });
+
+/**
+ * 候选渠道那一格从渠道产品册里选：择优译依据时只认册上、在用、服务方与协议供应商对得上的渠道产品。册读不到（`null`）时
+ * 退回手填编号，对不对照样由服务端在择优时判。
+ */
+export function channelSelectionSourcingFormWith(channels: readonly GuidedSelectOption[] | null): GuidedFormDefinition {
+  const candidate: GuidedFieldSpec =
+    channels === null
+      ? text('candidate', '候选渠道')
+      : { path: 'candidate', label: '候选渠道', kind: 'select', required: true, options: channels };
+  return {
+    ...channelSelectionSourcingForm,
+    fields: channelSelectionSourcingForm.fields.map((field) =>
+      field.path === 'candidates'
+        ? { ...field, rowFields: (field.rowFields ?? []).map((row) => (row.path === 'candidate' ? candidate : row)) }
+        : field,
+    ),
+  };
+}
 
 export const channelSelectionSourcingForm: GuidedFormDefinition = {
   fields: [
@@ -84,6 +108,11 @@ export const channelSelectionSourcingTarget: RegistrationTarget = {
   submit: (snapshot) => postMasterData<RegistrationResponseBody>(channelSelectionSourcingEndpoint, snapshot),
   outcomeLabels: channelSelectionSourcingOutcomeLabels,
 };
+
+/** 同一口，候选渠道换成从渠道产品册里选；册读不到就是原来那张手填的。 */
+export function channelSelectionSourcingTargetWith(channels: readonly GuidedSelectOption[] | null): RegistrationTarget {
+  return channels === null ? channelSelectionSourcingTarget : { ...channelSelectionSourcingTarget, form: channelSelectionSourcingFormWith(channels) };
+}
 
 /** 面单页经办签上的那一口，原样拿来：两处是同一个端点、同一张表单、同一套结果词。 */
 export const tieRulingTarget: RegistrationTarget = (() => {

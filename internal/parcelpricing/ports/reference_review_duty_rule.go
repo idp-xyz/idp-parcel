@@ -6,9 +6,9 @@ import (
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 )
 
-// 参考复核职责规则的端口（ADR-0262 决定一）。规则是租户治理参数（实例半边）：机制半边立读口、写口与表。写口给受控 CLI
-// （parcel-pricing-register 的规则登记）、装配与测试用——有意不照价卡发布审批职责规则那一套只有读口可用的先例：复核门在
-// 规则未登记时不放行，而演示租户要由种子在复核之前登一条，得有一个受控登记口。在线登记面随治理写面那一族另裁。
+// 参考复核职责规则的端口（ADR-0262 决定一）。规则是租户治理参数（实例半边）：机制半边立读口、写口与表。写口给管理台
+// 「操作者与授予」的审批规则（守口是操作者接入管理）与受控 CLI（parcel-pricing-register 的规则登记，演示种子在复核之前
+// 用它登一条）。
 
 // ReferenceReviewDutyRuleSaveOutcome 是规则登记落点的封闭代数（ADR-0031）。
 type ReferenceReviewDutyRuleSaveOutcome uint8

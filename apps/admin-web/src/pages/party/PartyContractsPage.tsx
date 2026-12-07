@@ -30,8 +30,11 @@ import {
   partyContractsListOf,
   partyContractsViewHash,
   partyContractsViewOf,
+  type PartyContractsRegisterView,
   type PartyContractsView,
 } from './party-contracts-address';
+import { ResolutionKeyForm } from './ResolutionKeyForm';
+import { requiredBasesText, resolutionKeyCreditText, resolutionKeySettlementText } from './resolution-key-form';
 import { versionHistoryOf } from './version-history';
 import { customerContractDraftFromRecord } from './customer-contract-form';
 import { KeepAliveTabs, KeepAliveTabsContent } from './keep-alive-tabs';
@@ -55,9 +58,12 @@ import {
   listBusinessParties,
   listCustomerAccounts,
   listCustomerContracts,
+  listGroupLegalEntities,
+  listResolutionKeys,
   type CustomerAccountRecord,
   type CustomerContractListResponseBody,
   type CustomerContractRecord,
+  type ResolutionKeyRecord,
 } from './api';
 import { labelOf, partyNameUnknownNote, registrationTitles } from './presentation';
 import { SigningEvidenceSection } from './SigningEvidenceSection';
@@ -293,7 +299,7 @@ function CustomerContractObjectPage({ objectId, version }: VersionObjectAddress)
           module: info,
           endpoint: commercialVersionReadbackEndpointNote,
           emptyTitle: '没有这一版',
-          emptyDescription: '这个合同标识与版本号在本租户的册上不存在；地址可能抄错，或这一版尚未发布。',
+          emptyDescription: '这个合同编号与版本号在本公司的册上不存在；地址可能抄错，或这一版尚未发布。',
         })}
         onBack={() => {
           window.location.hash = hashWithQueryValue('#/party-contracts', ADDRESS_KEYWORD_PARAM, objectId);
@@ -348,7 +354,7 @@ function CustomerContractsWorkbench({
   return (
     <>
       <WorkbenchPageTemplate<CustomerContractRecord>
-        title={info.title}
+        title="客户合同"
         viewStateKey="party-contracts"
         subtitle="每份客户合同签了什么、什么时候生效：客户、接单规则、财务控制约定与交付条件；要改条款就签新版本"
         onRefresh={retry}
@@ -518,7 +524,7 @@ function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContrac
 
   return (
     <ListPageTemplate<CustomerAccountRecord>
-      title={info.title}
+      title="客户账户"
       description="每个客户账户属于哪家客户、什么时候生效；运单、合同与对账都挂在账户上"
       search={{
         value: search,
@@ -549,13 +555,113 @@ function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContrac
   );
 }
 
-const viewTitles: Record<'publish-contract' | 'register', { title: string; subtitle: string }> = {
+/**
+ * 解析键：每个客户账户一行，说接单时按哪个范围、哪个责任法人、哪个时点、要哪几种商业依据去解析。行存在委托那一侧，登记口挂在商业
+ * 这一侧；一行登下就不改，所以这一签只列、不编辑。读口不分页（行数随账户数），检索在本地对整本做。账户与法人的名称从各自的册转写，
+ * 转不出就只显编号。
+ */
+function ResolutionKeysTable({ onOpenView }: { onOpenView: (view: PartyContractsView) => void }) {
+  const mayWrite = useMayWriteRegistry();
+  const [search, setSearch] = useAddressKeyword();
+  const { answer, retry } = useRegisterList(listResolutionKeys);
+  const accounts = useRegisterList(listCustomerAccounts).answer;
+  const entities = useRegisterList(listGroupLegalEntities).answer;
+  const accountNames = new Map(
+    accounts?.kind === 'outcome'
+      ? accounts.body.accounts.filter((row) => row.customerPartyNameKnown).map((row) => [row.accountId, row.customerPartyName ?? ''])
+      : [],
+  );
+  const entityNames = new Map(
+    entities?.kind === 'outcome'
+      ? entities.body.entities.filter((row) => row.partyNameKnown).map((row) => [row.legalEntityId, row.partyName ?? ''])
+      : [],
+  );
+  const keys = answer?.kind === 'outcome' ? answer.body.keys : [];
+  const needle = search.trim().toLowerCase();
+  const rows = needle
+    ? keys.filter((key) =>
+        [key.customerAccountId, accountNames.get(key.customerAccountId) ?? '', key.legalEntity, entityNames.get(key.legalEntity) ?? '', key.scope]
+          .some((text) => text.toLowerCase().includes(needle)),
+      )
+    : keys;
+  const named = (name: string | undefined, id: string) => (
+    <div className="min-w-36">
+      {name ? <p className="font-medium text-idpxyz-text">{name}</p> : null}
+      <p className="mt-0.5 font-mono type-body leading-4 text-idpxyz-textMuted">{id}</p>
+    </div>
+  );
+  const columns: ListColumn<ResolutionKeyRecord>[] = [
+    { id: 'account', header: '客户账户', render: (row) => named(accountNames.get(row.customerAccountId), row.customerAccountId) },
+    { id: 'scope', header: '商业范围', className: 'font-mono type-body leading-4', render: (row) => row.scope },
+    { id: 'legal-entity', header: '责任法人', render: (row) => named(entityNames.get(row.legalEntity), row.legalEntity) },
+    {
+      id: 'anchor',
+      header: '选择锚点',
+      className: 'min-w-44 font-mono type-body leading-4',
+      render: (row) => (
+        <div>
+          <p>{row.anchorPolicyVersion}</p>
+          <p className="mt-0.5 text-idpxyz-textMuted">{formatInstant(row.anchorAt)}</p>
+        </div>
+      ),
+    },
+    { id: 'bases', header: '必需依据', className: 'min-w-48', render: (row) => requiredBasesText(row.requiredBases) },
+    {
+      id: 'settlement-credit',
+      header: '结算 / 信用',
+      className: 'min-w-44 font-mono type-body leading-4',
+      render: (row) => (
+        <div>
+          <p>{resolutionKeySettlementText(row)}</p>
+          <p className="mt-0.5 text-idpxyz-textMuted">{resolutionKeyCreditText(row)}</p>
+        </div>
+      ),
+    },
+    {
+      id: 'registered-at',
+      header: '登记时间',
+      className: 'min-w-44 font-mono type-body leading-4',
+      render: (row) => formatInstant(row.registeredAt),
+    },
+  ];
+
+  return (
+    <ListPageTemplate<ResolutionKeyRecord>
+      title="解析键"
+      description="每个客户账户接单时按哪个范围、哪个责任法人、哪个时点、要哪几种商业依据去解析；一行登下就不改"
+      search={{ value: search, onChange: setSearch, placeholder: '搜索客户、账户编码或法人' }}
+      filterSummary={answer?.kind === 'outcome' ? `共 ${keys.length} 个账户登了解析键` : undefined}
+      headerActions={
+        mayWrite ? (
+          <Button variant="default" className={primaryActionClass} onClick={() => onOpenView('register-key')}>
+            登记解析键
+          </Button>
+        ) : undefined
+      }
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => row.customerAccountId}
+      emptyRowsNote="当前检索条件下没有匹配的解析键"
+      viewState={catalogueViewState(answer, keys.length, retry, {
+        module: info,
+        endpoint: 'GET /commercial-resolution-keys',
+        emptyTitle: '还没有给任何客户账户登解析键',
+        emptyDescription: `没登解析键的账户，接单停在「商业解析键未配置」。${entryHint(mayWrite, '用页头的「登记解析键」登第一个。')}`,
+        narrowed: needle !== '',
+      })}
+    />
+  );
+}
+
+const viewTitles: Record<PartyContractsRegisterView, { title: string; subtitle: string }> = {
   'publish-contract': { title: '签订合同', subtitle: '客户、接单规则、财务控制约定与交付条件；表单 → 预览 → 存为待批准 → 批准 → 发布' },
   register: { title: registrationTitles['customer-account'], subtitle: '账户钉在一个客户参与方身份上，名称从往来单位转写' },
+  'register-key': { title: '登记解析键', subtitle: '这个客户账户接单时按哪个范围、法人、时点与哪几种依据解析；一个账户一行，登下不改' },
 };
 
 /**
- * 客户与合同（party-commercial）：合同版本册与货主客户账户册两本列表分签，外加「签订合同」「新增客户账户」两个登记视图。
+ * 客户与合同（party-commercial）：合同版本册、货主客户账户册与解析键三本列表分签，外加「签订合同」「新增客户账户」「登记解析键」
+ * 三个登记视图。
  *
  * 两册同页分签而不并表：合同是商业版本（草稿→发布→退役），账户是参与方身份（登记→生效→停用），两套状态代数并进一张表，
  * 同一个「已生效」会在两种含义间相互冒充。
@@ -611,11 +717,14 @@ export function PartyContractsPage() {
   const knownAccounts = accountsList.answer?.kind === 'outcome' ? accountsList.answer.body.accounts : null;
   const partiesAnswer = partiesList.answer;
   const retryAccounts = accountsList.retry;
+  const retryKeys = useRegisterList(listResolutionKeys).retry;
+  const [keyFormUnsaved, setKeyFormUnsaved] = useState(false);
   // 登记视图里的发布表单有没提交的输入时先问一句（票 party-commercial-uiux/17 的登记簿）。
   // 「新增客户账户」视图如今是结构化表单，它也登记进簿（useRegistrationForm 自带），一并问。
   const requestLeave = () =>
     (view === 'publish-contract' && hasUnsavedDraft(publicationGroup('CUSTOMER_CONTRACT'))) ||
-    (view === 'register' && hasUnsavedDraft(registrationGroup('customer-account')))
+    (view === 'register' && hasUnsavedDraft(registrationGroup('customer-account'))) ||
+    (view === 'register-key' && keyFormUnsaved)
       ? setConfirmingLeave(true)
       : leaveView();
 
@@ -652,6 +761,8 @@ export function PartyContractsPage() {
                 : undefined
             }
           />
+        ) : view === 'register-key' ? (
+          <ResolutionKeyForm onRegistered={retryKeys} onUnsavedChange={setKeyFormUnsaved} />
         ) : (
           <CustomerAccountRegistrationForm
             knownAccounts={knownAccounts}
@@ -682,12 +793,16 @@ export function PartyContractsPage() {
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="contracts">客户合同</TabsTrigger>
           <TabsTrigger value="accounts">客户账户</TabsTrigger>
+          <TabsTrigger value="keys">解析键</TabsTrigger>
         </TabsList>
         <KeepAliveTabsContent value="contracts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           <CustomerContractsWorkbench publishedKey={publishedKey} onStartNewVersion={replaceGuard.start} onOpenView={openView} />
         </KeepAliveTabsContent>
         <KeepAliveTabsContent value="accounts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           <CustomerAccountsTable onOpenView={openView} />
+        </KeepAliveTabsContent>
+        <KeepAliveTabsContent value="keys" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <ResolutionKeysTable onOpenView={openView} />
         </KeepAliveTabsContent>
       </KeepAliveTabs>
     </div>

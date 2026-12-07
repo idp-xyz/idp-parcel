@@ -16,7 +16,10 @@ export interface DocumentTypeWords {
   numberName: string;
 }
 
-/** ADR-0355 决定二所列的单据。单据名取管理台各页已在用的叫法，不另造。 */
+/**
+ * 各上下文声明进规则册的单据：ADR-0355 决定二所列的那些，加仓配声明的入库预报、出库请求、退货预报。单据名取管理台各页
+ * 已在用的叫法，不另造；仓配三类的号名取作业台上扫的那个叫法（「扫入库单号」「扫出库单号」）。
+ */
 export const documentTypeWords: Readonly<Record<string, DocumentTypeWords>> = {
   SHIPMENT: { name: '运单', numberName: '运单号' },
   CUSTOMER_STATEMENT: { name: '客户对账单', numberName: '对账单号' },
@@ -29,6 +32,9 @@ export const documentTypeWords: Readonly<Record<string, DocumentTypeWords>> = {
   DELIVERY_HANDOVER_NOTE: { name: '送货交接单', numberName: '交接单号' },
   BOOKING: { name: '订舱', numberName: '订舱号' },
   TRANSPORT_COMMISSION: { name: '运输委托', numberName: '委托号' },
+  INBOUND_PRE_ADVICE: { name: '入库预报', numberName: '入库单号' },
+  OUTBOUND_REQUEST: { name: '出库请求', numberName: '出库单号' },
+  RETURN_PRE_ADVICE: { name: '退货预报', numberName: '退货单号' },
 };
 
 /** 重置周期（docnumber.ResetPeriod 的封闭五值）：列上的短词与详情里的一句。 */
@@ -51,6 +57,10 @@ export const issuerWordsByType: Readonly<Record<string, string>> = {
   AUDITED_PAYABLE: '结算账户',
   DELIVERY_PRE_ADVICE: '网点',
   DELIVERY_HANDOVER_NOTE: '网点',
+  // 仓配三类按交仓登记的业务时区（warehousefulfillment 的单据号类型声明）。
+  INBOUND_PRE_ADVICE: '仓',
+  OUTBOUND_REQUEST: '仓',
+  RETURN_PRE_ADVICE: '仓',
 };
 
 export const genericIssuerWord = '开立方';
@@ -72,7 +82,7 @@ export const registrationRejectionWords: Readonly<Record<string, string>> = {
     '这个格式会在不同周期出同一个号：流水每个周期从 1 重新数，而格式里缺了比重置周期更粗的日期部件（例如按月重排却不带年、' +
     '按日重排却不带月或年），下个周期就会出和上个周期一样的号。把年（以及月）加进格式即可。',
   SCRAMBLE_SECRET_NOT_CONFIGURED:
-    '格式用了加扰流水，但本公司还没有配置加扰密钥。密钥由部署方在实例配置里提供，配好之前请用普通流水。',
+    '格式用了加扰流水，但本公司还没有加扰密钥。先点本页右上的「加扰密钥」生成一把，再登记；不想用加扰就改成普通流水。',
   TIME_ZONE_NOT_RECOGNIZED: '认不出这个时区名，请从列表里选一个。',
   MALFORMED_REQUEST: '提交的内容不完整或写法不对：格式与生效时刻都要填。',
 };
@@ -113,7 +123,8 @@ export const templateTokenGuide: readonly TemplateTokenGuide[] = [
     token: '{seqx:N}',
     label: '加扰流水',
     example: '{seqx:6} → 803571',
-    note: '冒号后的数字是位数；外人从号上看不出先后与单量，要本公司先配置加扰密钥',
+    // 密钥由本公司在这一页上生成。这一句与登记被拒时那句（SCRAMBLE_SECRET_NOT_CONFIGURED）说同一件事、指同一个入口。
+    note: '冒号后的数字是位数；外人从号上看不出先后与单量。要先在本页右上的「加扰密钥」里生成一把，没有时登记会被拒',
   },
 ];
 

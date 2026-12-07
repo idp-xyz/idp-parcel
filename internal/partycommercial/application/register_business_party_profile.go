@@ -69,6 +69,7 @@ type RegisterBusinessPartyProfileHandler struct {
 	profiles    ports.BusinessPartyProfileRegistry
 	identities  ports.PartyIdentityRegistry
 	numberTypes ports.RegistrationNumberTypeLookup
+	enabled     EnabledReferences
 }
 
 func NewRegisterBusinessPartyProfileHandler(
@@ -77,6 +78,12 @@ func NewRegisterBusinessPartyProfileHandler(
 	numberTypes ports.RegistrationNumberTypeLookup,
 ) *RegisterBusinessPartyProfileHandler {
 	return &RegisterBusinessPartyProfileHandler{profiles: profiles, identities: identities, numberTypes: numberTypes}
+}
+
+// WithEnabledReferences 给这只编排装上启用范围的门（见 EnabledReferences）。生产装配与受控登记口都装；不装就不判。
+func (handler *RegisterBusinessPartyProfileHandler) WithEnabledReferences(enabled EnabledReferences) *RegisterBusinessPartyProfileHandler {
+	handler.enabled = enabled
+	return handler
 }
 
 // Register 登记一笔资料修订。修订从 1 起连续递增；可以未来生效，也可以追溯生效——哪一笔此刻有效由读口按
@@ -170,9 +177,18 @@ func (handler *RegisterBusinessPartyProfileHandler) checkSuccessor(
 		if err := refdata.CheckCountry(entry.address.Country().String()); err != nil {
 			return fmt.Sprintf("%s的国家 / 地区 %s 不在产品内置的国家 / 地区目录里（ISO 3166-1）", entry.label, entry.address.Country()), nil
 		}
+		// 目录里有还不够，本公司此刻得启用着它（见 EnabledReferences）。
+		if refusal, err := enabledCountryRefusal(ctx, handler.enabled, tenant, entry.label, entry.address.Country().String()); err != nil || refusal != "" {
+			return refusal, err
+		}
 	}
 	if err := domain.BankAccountCurrenciesInCatalogue(parts.BankAccounts); err != nil {
 		return fmt.Sprintf("收款账户的币种不在产品内置的币种目录里：%v", err), nil
+	}
+	for _, account := range parts.BankAccounts {
+		if refusal, err := enabledCurrencyRefusal(ctx, handler.enabled, tenant, "收款账户 "+account.AccountNumber, account.Currency); err != nil || refusal != "" {
+			return refusal, err
+		}
 	}
 
 	layer, hasIdentity := party.IdentityLayer()

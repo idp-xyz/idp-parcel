@@ -62,8 +62,11 @@ export function unreadableRecovery(status: string): string {
 /**
  * 详情里给人核对的事实：改的是什么（类别、编号、版本、生效期），谁提交、谁批准、各在什么时候。适用范围引用、两个摘要、
  * 主体引用全串与状态原码只有排查与对接时才用，归 draftTechnicalRows 进「技术详情」——批准者核对的是内容本身。
+ *
+ * 提交人与批准人登了姓名的示姓名（names 是「发行方#sub」到姓名），没登的示标识那一截。
  */
-export function draftFacts(record: PublicationDraftRecord, timeZone: string): PublicationFact[] {
+export function draftFacts(record: PublicationDraftRecord, timeZone: string, names: ReadonlyMap<string, string> = new Map()): PublicationFact[] {
+  const person = (reference: string) => names.get(reference) ?? shortPrincipalRef(reference);
   const facts = publicationSummary(record, timeZone).filter((fact) => fact.label !== '适用范围');
   // 指名引用在壳上、不在内容里：批准的是它们连同生效期一起，详情里要看得见。
   for (const reference of record.references) {
@@ -74,10 +77,10 @@ export function draftFacts(record: PublicationDraftRecord, timeZone: string): Pu
   }
   facts.push(
     { label: '状态', value: labelFor(record.status) },
-    { label: '提交人', value: shortPrincipalRef(record.submitter) },
+    { label: '提交人', value: person(record.submitter) },
     { label: '提交时间', value: momentText(record.submittedAt, timeZone) },
   );
-  if (record.approver) facts.push({ label: '批准人', value: shortPrincipalRef(record.approver) });
+  if (record.approver) facts.push({ label: '批准人', value: person(record.approver) });
   if (record.approvedAt) facts.push({ label: '批准时间', value: momentText(record.approvedAt, timeZone) });
   if (record.publishedAt) facts.push({ label: '发布时间', value: momentText(record.publishedAt, timeZone) });
   return facts;

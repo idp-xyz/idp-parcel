@@ -1023,3 +1023,94 @@ func TestRegisterGoodsOnBehalfChecksTheOwnerBeforeReadingTheWarehouse(t *testing
 		}
 	})
 }
+
+// enabledCurrenciesDouble 是 ports.EnabledCurrencies 的替身，与 enabledCountriesDouble 同一个样子。
+type enabledCurrenciesDouble struct {
+	enabled map[string]bool
+	err     error
+	asked   []string
+}
+
+func (double *enabledCurrenciesDouble) CurrencyRefusal(_ context.Context, tenant domain.TenantID, currency domain.CurrencyCode) (string, error) {
+	double.asked = append(double.asked, tenant.String()+"/"+currency.String())
+	if double.err != nil {
+		return "", double.err
+	}
+	if double.enabled[currency.String()] {
+		return "", nil
+	}
+	return "币种 " + currency.String() + " 本公司还没有启用", nil
+}
+
+func goodsDeclarationOf(t *testing.T, country, currency string) domain.GoodsDeclaration {
+	t.Helper()
+	declaration, err := domain.NewGoodsDeclaration(domain.GoodsDeclarationSpec{
+		OriginCountry: valueOf(t, domain.NewCountryCode, country),
+		UnitPrice:     measureOf(t, "5.5"),
+		Currency:      valueOf(t, domain.NewCurrencyCode, currency),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return declaration
+}
+
+// Covers: 启用范围管住新登记（用户 2026-12-03 定）——接上门之后，申报资料上的原产国与申报币种租户没启用即答 CONTENT_INVALID 并
+// 逐格指出，不落册；都启用了才登得上。只在头一次声明与换取值时判：国家与币种后来都停用了，在册的商品照常改名；换成另一个没
+// 启用的原产国才被拒。读启用范围读不动走 error。
+func TestRegisterGoodsNeedsItsOriginCountryAndCurrencyEnabled(t *testing.T) {
+	registry, warehouses, stock := goodsStores()
+	countries := &enabledCountriesDouble{enabled: map[string]bool{}}
+	currencies := &enabledCurrenciesDouble{enabled: map[string]bool{}}
+	handler := newGoodsHandler(registry, warehouses, stock).WithEnabledReferences(countries, currencies)
+	declared := func(country, currency string) func(*domain.GoodsContentSpec) {
+		return func(spec *domain.GoodsContentSpec) { spec.Declaration = goodsDeclarationOf(t, country, currency) }
+	}
+
+	refused := mustRegisterGoods(t, handler, goodsCommand(t, "SYN-GATE", "REQ-GATE-1", domain.BasisRevision{}, declared("CN", "USD")))
+	expectGoodsOutcome(t, "原产国与币种都没启用", refused, application.GoodsOutcomeContentInvalid)
+	if got := cellPaths(refused.InvalidCells()); !slices.Equal(got, []string{"declaration.originCountry", "declaration.currency"}) {
+		t.Fatalf("指出的格 = %v，want 原产国与币种两格", got)
+	}
+	if registry.saveCount() != 0 {
+		t.Fatalf("被拒之后保存 %d 次，want 不落册", registry.saveCount())
+	}
+
+	countries.enabled["CN"] = true
+	onlyCurrency := mustRegisterGoods(t, handler, goodsCommand(t, "SYN-GATE", "REQ-GATE-2", domain.BasisRevision{}, declared("CN", "USD")))
+	if got := cellPaths(onlyCurrency.InvalidCells()); !slices.Equal(got, []string{"declaration.currency"}) {
+		t.Fatalf("只启用了国家时指出的格 = %v，want 只剩币种一格", got)
+	}
+
+	currencies.enabled["USD"] = true
+	first := mustRegisterGoods(t, handler, goodsCommand(t, "SYN-GATE", "REQ-GATE-3", domain.BasisRevision{}, declared("CN", "USD")))
+	expectGoodsOutcome(t, "都启用之后", first, application.GoodsOutcomeRegistered)
+
+	countries.enabled, currencies.enabled = map[string]bool{}, map[string]bool{}
+	countries.asked, currencies.asked = nil, nil
+	renamed := mustRegisterGoods(t, handler, goodsCommand(t, "SYN-GATE", "REQ-GATE-4", domain.NewBasisRevision(1), func(spec *domain.GoodsContentSpec) {
+		spec.Name = valueOf(t, domain.NewGoodsName, "合成商品（改名）")
+		spec.Declaration = goodsDeclarationOf(t, "CN", "USD")
+	}))
+	expectGoodsOutcome(t, "停用后改名、申报资料没动", renamed, application.GoodsOutcomeRegistered)
+	if len(countries.asked) != 0 || len(currencies.asked) != 0 {
+		t.Fatalf("没换取值的修订不该问门，实问 %v %v", countries.asked, currencies.asked)
+	}
+
+	moved := mustRegisterGoods(t, handler, goodsCommand(t, "SYN-GATE", "REQ-GATE-5", domain.NewBasisRevision(2), func(spec *domain.GoodsContentSpec) {
+		spec.Name = valueOf(t, domain.NewGoodsName, "合成商品（改名）")
+		spec.Declaration = goodsDeclarationOf(t, "SG", "USD")
+	}))
+	expectGoodsOutcome(t, "换成没启用的原产国", moved, application.GoodsOutcomeContentInvalid)
+	if got := cellPaths(moved.InvalidCells()); !slices.Equal(got, []string{"declaration.originCountry"}) {
+		t.Fatalf("换原产国时指出的格 = %v，want 只指原产国", got)
+	}
+
+	countries.err = errors.New("registry unavailable")
+	if _, err := handler.Register(t.Context(), goodsCommand(t, "SYN-GATE", "REQ-GATE-6", domain.NewBasisRevision(2), func(spec *domain.GoodsContentSpec) {
+		spec.Name = valueOf(t, domain.NewGoodsName, "合成商品（改名）")
+		spec.Declaration = goodsDeclarationOf(t, "SG", "USD")
+	})); err == nil {
+		t.Fatal("读启用范围读不动应走 error，不答成没启用")
+	}
+}

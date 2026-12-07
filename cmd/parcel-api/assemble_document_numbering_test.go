@@ -11,24 +11,24 @@ import (
 
 	"go.idp.xyz/idp-parcel/cmd/internal/docnumbering"
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
-	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber/docnumberhttp"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
-// Covers: ADR-0355 决定六——端点表上的字面量路径与 docnumberhttp 的路径常量是同一批；读口与预览口挂查阅读，两个登记口
-// 挂登记册配置写，都由本特性自建 Intake。
+// Covers: ADR-0355 决定六——端点表上的字面量路径与 docnumberhttp 的路径常量是同一批；读口与预览口挂查阅读，两个登记口与
+// 加扰密钥生成口挂登记册配置写，都由本特性自建 Intake。
 func TestDocumentNumberingPathsMatchTheEndpointTable(t *testing.T) {
 	want := map[string]struct {
 		constant string
 		method   string
 		family   faceFamily
 	}{
-		"/document-numbering/rules":                   {docnumberhttp.RulesPath, http.MethodGet, faceOperationsRead},
-		"/document-numbering/previews":                {docnumberhttp.PreviewsPath, http.MethodPost, faceOperationsRead},
-		"/document-numbering/rule-registrations":      {docnumberhttp.RuleRegistrationsPath, http.MethodPost, faceRegistryWrite},
-		"/document-numbering/time-zone-registrations": {docnumberhttp.TimeZoneRegistrationsPath, http.MethodPost, faceRegistryWrite},
+		"/document-numbering/rules":                       {docnumberhttp.RulesPath, http.MethodGet, faceOperationsRead},
+		"/document-numbering/previews":                    {docnumberhttp.PreviewsPath, http.MethodPost, faceOperationsRead},
+		"/document-numbering/rule-registrations":          {docnumberhttp.RuleRegistrationsPath, http.MethodPost, faceRegistryWrite},
+		"/document-numbering/time-zone-registrations":     {docnumberhttp.TimeZoneRegistrationsPath, http.MethodPost, faceRegistryWrite},
+		"/document-numbering/scramble-secret-generations": {docnumberhttp.ScrambleSecretGenerationsPath, http.MethodPost, faceRegistryWrite},
 	}
 	declared := declaredEndpointLines()
 	for literal, expected := range want {
@@ -51,9 +51,9 @@ func documentNumberingDB(t *testing.T) *bentopg.DB {
 	return db
 }
 
-func documentNumberingComponents(t *testing.T, db *bentopg.DB, secrets docnumber.SecretTable) docnumbering.Components {
+func documentNumberingComponents(t *testing.T, db *bentopg.DB) docnumbering.Components {
 	t.Helper()
-	numbers, err := docnumbering.Build(db, secrets)
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +113,8 @@ func TestDocumentNumberingEndpointsAnswerFromTheOperatorChannel(t *testing.T) {
 			`{"documentType":"SHIPMENT","template":"P{yyyy}{seq:6}","effectiveFrom":"2026-12-01T00:00:00+08:00"}`, writer, reader},
 		{func(h documentNumberingHandlers) http.Handler { return h.timeZoneRegistration }, http.MethodPost, docnumberhttp.TimeZoneRegistrationsPath,
 			`{"timeZone":"Asia/Shanghai","effectiveFrom":"2026-01-01T00:00:00+08:00"}`, writer, reader},
+		{func(h documentNumberingHandlers) http.Handler { return h.scrambleSecretGeneration }, http.MethodPost, docnumberhttp.ScrambleSecretGenerationsPath,
+			`{}`, writer, reader},
 	}
 	for _, line := range lines {
 		cases := []struct {
@@ -128,7 +130,7 @@ func TestDocumentNumberingEndpointsAnswerFromTheOperatorChannel(t *testing.T) {
 		}
 		for _, testCase := range cases {
 			t.Run(line.path+" "+testCase.name, func(t *testing.T) {
-				handlers, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db, docnumber.SecretTable{}), testCase.minter)
+				handlers, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db), testCase.minter)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -139,7 +141,7 @@ func TestDocumentNumberingEndpointsAnswerFromTheOperatorChannel(t *testing.T) {
 			})
 		}
 		t.Run(line.path+" granted", func(t *testing.T) {
-			handlers, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db, docnumber.SecretTable{}), line.granted)
+			handlers, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db), line.granted)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -150,14 +152,14 @@ func TestDocumentNumberingEndpointsAnswerFromTheOperatorChannel(t *testing.T) {
 		})
 	}
 
-	if _, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db, docnumber.SecretTable{}), nil); err == nil {
+	if _, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db), nil); err == nil {
 		t.Fatal("nil minter was accepted")
 	}
 }
 
 // Covers: ADR-0355 决定五至七——对真库走一遍：读口先答单据编号时区未配置、各类产品默认；登记时区与规则（登记人取自信封、
-// 重放答已存在）；读口随之答租户版、样例按单据编号时区出日期；用加扰而租户没配密钥的模板登记即拒、配了即收；
-// 预览答样例与可能重叠的产品默认。
+// 重放答已存在）；读口随之答租户版、样例按单据编号时区出日期；用加扰而租户还没有密钥的模板登记即拒，在生成口生成之后
+// 即收（生成的登记人取自信封、再生成答已存在、答复与读口都不带密钥本身）；预览答样例与可能重叠的产品默认。
 func TestDocumentNumberingRegisterRoundTrip(t *testing.T) {
 	db := documentNumberingDB(t)
 	reader, err := buildOperatorMinter(acceptingVerifier{}, operationsReaderRegister{}, admissionScopeUnset())
@@ -168,12 +170,11 @@ func TestDocumentNumberingRegisterRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets := docnumber.SecretTable{}
-	readHandlers, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db, secrets), reader)
+	readHandlers, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db), reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeHandlers, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db, secrets), writer)
+	writeHandlers, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db), writer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +186,9 @@ func TestDocumentNumberingRegisterRoundTrip(t *testing.T) {
 	// ADR-0355 决定二的十一类仍在，入库预报、出库请求与退货预报是后来加的。只数长度会把丢了哪一类也看成过。
 	if zone["status"] != "NOT_CONFIGURED" || len(types) != 14 {
 		t.Fatalf("empty register: %v", body)
+	}
+	if secret, _ := body["scrambleSecret"].(map[string]any); secret["status"] != "NOT_CONFIGURED" || len(secret) != 1 {
+		t.Fatalf("scramble secret before anyone generated one: %v", body["scrambleSecret"])
 	}
 	sawInboundPreAdvice := false
 	sawReturnPreAdvice := false
@@ -234,11 +238,25 @@ func TestDocumentNumberingRegisterRoundTrip(t *testing.T) {
 	if response := documentNumberingRequest(t, writeHandlers.ruleRegistration, http.MethodPost, docnumberhttp.RuleRegistrationsPath, token, scrambled); response.Code != http.StatusBadRequest || problemCode(t, response) != "SCRAMBLE_SECRET_NOT_CONFIGURED" {
 		t.Fatalf("scrambled without a secret: %d %s", response.Code, response.Body.String())
 	}
-	withSecret, err := buildDocumentNumberingHandlers(documentNumberingComponents(t, db, docnumber.SecretTable{"SYN-TENANT-01": "syn-scramble-secret-0123456789abcdef"}), writer)
-	if err != nil {
-		t.Fatal(err)
+	// 密钥由服务端出：载荷只收空对象，带了键（哪怕叫 secret）都是坏报文，什么也不落。
+	if response := documentNumberingRequest(t, writeHandlers.scrambleSecretGeneration, http.MethodPost, docnumberhttp.ScrambleSecretGenerationsPath, token,
+		`{"secret":"syn-scramble-secret-0123456789abcdef"}`); response.Code != http.StatusBadRequest || problemCode(t, response) != "MALFORMED_REQUEST" {
+		t.Fatalf("a hand-typed secret: %d %s", response.Code, response.Body.String())
 	}
-	if response := documentNumberingRequest(t, withSecret.ruleRegistration, http.MethodPost, docnumberhttp.RuleRegistrationsPath, token, scrambled); response.Code != http.StatusCreated {
+	generated := documentNumberingRequest(t, writeHandlers.scrambleSecretGeneration, http.MethodPost, docnumberhttp.ScrambleSecretGenerationsPath, token, `{}`)
+	regenerated := documentNumberingRequest(t, writeHandlers.scrambleSecretGeneration, http.MethodPost, docnumberhttp.ScrambleSecretGenerationsPath, token, `{}`)
+	if generated.Code != http.StatusCreated || documentNumberingBody(t, generated)["outcome"] != "SCRAMBLE_SECRET_GENERATED" ||
+		regenerated.Code != http.StatusOK || documentNumberingBody(t, regenerated)["outcome"] != "SCRAMBLE_SECRET_EXISTING" {
+		t.Fatalf("scramble secret generation: %d %s / %d %s", generated.Code, generated.Body.String(), regenerated.Code, regenerated.Body.String())
+	}
+	// 答复里只有状态、登记人与登记时刻三格，没有放密钥的地方；再生成答的是同一把的登记事实。
+	firstSecret, _ := documentNumberingBody(t, generated)["scrambleSecret"].(map[string]any)
+	secondSecret, _ := documentNumberingBody(t, regenerated)["scrambleSecret"].(map[string]any)
+	if firstSecret["status"] != "CONFIGURED" || firstSecret["registeredBy"] != "OPERATOR/https://id.syn.example/dex#SYN-OPERATOR-01" ||
+		firstSecret["registeredAt"] == nil || len(firstSecret) != 3 || secondSecret["registeredAt"] != firstSecret["registeredAt"] {
+		t.Fatalf("scramble secret facts: %v / %v", firstSecret, secondSecret)
+	}
+	if response := documentNumberingRequest(t, writeHandlers.ruleRegistration, http.MethodPost, docnumberhttp.RuleRegistrationsPath, token, scrambled); response.Code != http.StatusCreated {
 		t.Fatalf("scrambled with a secret: %d %s", response.Code, response.Body.String())
 	}
 
@@ -246,6 +264,9 @@ func TestDocumentNumberingRegisterRoundTrip(t *testing.T) {
 	zone, _ = body["numberingTimeZone"].(map[string]any)
 	if zone["status"] != "CONFIGURED" || zone["timeZone"] != "Asia/Shanghai" {
 		t.Fatalf("numbering time zone: %v", zone)
+	}
+	if secret, _ := body["scrambleSecret"].(map[string]any); secret["status"] != "CONFIGURED" || secret["registeredAt"] != firstSecret["registeredAt"] || len(secret) != 3 {
+		t.Fatalf("scramble secret on the read: %v", body["scrambleSecret"])
 	}
 	types, _ = body["documentTypes"].([]any)
 	found := false

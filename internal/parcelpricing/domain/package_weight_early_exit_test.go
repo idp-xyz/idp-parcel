@@ -29,7 +29,7 @@ func poundParcel(t testing.TB) domain.PricingInputSnapshot {
 func conversionLines(evaluation domain.PricingEvaluation) int {
 	count := 0
 	for _, line := range evaluation.Explanation() {
-		if strings.HasPrefix(line, "unit conversion") {
+		if strings.HasPrefix(line, "单位换算") {
 			count++
 		}
 	}
@@ -128,24 +128,28 @@ func TestAnExcludedParcelKeepsTheConversionTheOwnWeightsPassMade(t *testing.T) {
 	assertEarlyExitKeepsItsConversions(t, "excluded", plan, poundParcel(t), domain.EvaluationUnratable, "EXCLUDED_BY_RATE_CARD")
 }
 
-// Covers: 同上——抬高条件求值出错：抬高条款按实重判，阈值写成千克而输入是磅，特征判定不换算阈值（ADR-0346 决定六），评价在
-// 抬高那一步答单位不一致的冲突；自身重量那一遍的换算同样留着，重放得同一个冲突。
+// Covers: 同上——抬高条件求值出错：抬高条款按收件地址性质判而输入没声明，评价在抬高那一步答待判断（ADR-0347 决定四）；
+// 自身重量那一遍的换算同样留着，重放得同一个待判断。
 func TestAMinimumConditionThatErrorsKeepsTheConversionTheOwnWeightsPassMade(t *testing.T) {
 	overweight := weightSurcharge(t, "overweight", "OVERWEIGHT_SURCHARGE",
 		ownWeightTrigger(t, domain.FeatureChargeableWeight, domain.ComparisonGreaterThan, "20", domain.WeightUnitKilogram), "7")
-	trigger := ownWeightTrigger(t, domain.FeatureActualWeight, domain.ComparisonGreaterThan, "30", domain.WeightUnitKilogram)
-	floor, err := domain.NewConditionalMinimumWeight("heavy-minimum", trigger, weight(t, "40", domain.WeightUnitKilogram))
+	residential, err := domain.NewCategoryFeatureCondition(domain.FeatureAddressNature, "RESIDENTIAL")
+	if err != nil {
+		t.Fatalf("address nature condition: %v", err)
+	}
+	trigger := leafTrigger(t, residential)
+	floor, err := domain.NewConditionalMinimumWeight("residential-minimum", trigger, weight(t, "40", domain.WeightUnitKilogram))
 	if err != nil {
 		t.Fatalf("minimum: %v", err)
 	}
-	raising := weightSurcharge(t, "heavy-fee", "HEAVY_FEE", trigger, "1")
+	raising := weightSurcharge(t, "residential-fee", "RESIDENTIAL_SURCHARGE", trigger, "1")
 	raising, err = raising.WithConditionalMinimumWeight(floor)
 	if err != nil {
 		t.Fatalf("attach minimum: %v", err)
 	}
 	plan := mustOwnWeightPlan(t, ownWeightSpec{method: domain.PricingWeightMax, structures: structuresOf(t, overweight, raising)})
 
-	assertEarlyExitKeepsItsConversions(t, "minimum-error", plan, poundParcel(t), domain.EvaluationConflict, "WEIGHT_UNIT_MISMATCH")
+	assertEarlyExitKeepsItsConversions(t, "minimum-error", plan, poundParcel(t), domain.EvaluationPending, "ADDRESS_NATURE_REQUIRED")
 }
 
 // Covers: 走到正式计价重量那一遍的评价：记录与解释都只有一份，不因自身重量那一遍当场记过而重复；带抬高下限时以正式那一遍的

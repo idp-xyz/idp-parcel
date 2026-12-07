@@ -66,9 +66,11 @@ func PublicationVocabulary(kind CommercialObjectKind) ([]VocabularySet, error) {
 			{Name: "method", Codes: closedCodes(SettlementMethod.valid, SettlementMethod.String)},
 		}, nil
 	case AuthorizationRuleObject:
-		// 票 17：cancellationAuthority[].party（请求方）。授权授予册的 AuthorizedAction 不经这条发布路，不在。
+		// 票 17：cancellationAuthority[].party（请求方）；authorityGrant.action（授予的动作）。授予的等级是租户登记的串，
+		// 不是封闭集，不在。
 		return []VocabularySet{
 			{Name: "party", Codes: closedCodes(DeclaredCancellationParty.valid, DeclaredCancellationParty.String)},
+			{Name: "action", Codes: closedCodes(AuthorizedAction.valid, AuthorizedAction.String)},
 		}, nil
 	case CustomerServiceRuleObject:
 		// 票 18：customerServiceRuleBody 里唯一的封闭集是 claimDeadlines[].kind（三种期限，visibility-exception CONTEXT）。

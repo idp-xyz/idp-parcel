@@ -40,6 +40,7 @@ func init() {
 			"/commercial-party-identity-deactivations":               {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-service-product-form-registrations":         {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-product-channel-mapping-registrations":      {method: http.MethodPost, face: registryWriteFace()},
+			"/commercial-channel-product-registrations":              {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-registration-number-type-registrations":     {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-registration-number-type-deactivations":     {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-legal-entity-profile-registrations":         {method: http.MethodPost, face: registryWriteFace()},
@@ -109,6 +110,7 @@ func init() {
 				{Pattern: "/commercial-party-identity-deactivations", Handler: commercialhttp.NewDeactivatePartyIdentityEndpoint(channels.operatorRegistries.commercial, wiring.partyIdentityRegistration)},
 				{Pattern: "/commercial-service-product-form-registrations", Handler: commercialhttp.NewRegisterServiceProductFormEndpoint(channels.operatorRegistries.commercial, wiring.productChannelRegistration)},
 				{Pattern: "/commercial-product-channel-mapping-registrations", Handler: commercialhttp.NewRegisterProductChannelMappingEndpoint(channels.operatorRegistries.commercial, wiring.productChannelRegistration)},
+				{Pattern: "/commercial-channel-product-registrations", Handler: commercialhttp.NewRegisterChannelProductEndpoint(channels.operatorRegistries.commercial, wiring.productChannelRegistration)},
 				// 注册号类型目录两口（票 legal-entity-profile/01）：登记修订与停用，停用是修订链上的新一笔，
 				// 同参与方身份族取 `-deactivations`。
 				{Pattern: "/commercial-registration-number-type-registrations", Handler: commercialhttp.NewRegisterRegistrationNumberTypeEndpoint(channels.operatorRegistries.commercial, wiring.registrationNumberTypeRegistration)},

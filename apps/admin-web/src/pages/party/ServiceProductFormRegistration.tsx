@@ -133,6 +133,18 @@ export function ServiceProductFormRegistration({
             {gapPaths.has('form') ? <span className="type-caption text-idpxyz-danger">{blank}</span> : null}
           </label>
         </div>
+        {/* 两种形态决定这一版的运单往下怎么走，选之前要看得到差别；登了不能换。 */}
+        <ul className="flex flex-col gap-1 type-body text-idpxyz-textMuted">
+          <li>
+            <span className="text-idpxyz-text">{serviceFormLabels.NETWORK_SERVICE}</span>
+            ：由本公司自己的网络履约——受理后排路线、订舱，按网点收寄、运输、派送。
+          </li>
+          <li>
+            <span className="text-idpxyz-text">{serviceFormLabels.LABEL_CHANNEL_SERVICE}</span>
+            ：买渠道（承运商或面单平台）的面单，由渠道履约；不排路线，要先在「渠道产品」里给这一版设好能走的渠道。
+          </li>
+          <li>登记之后这一版不能换形态；要换，先发新版本，再给新版本登记。</li>
+        </ul>
         {gaps.length > 0 ? <p className="type-body text-idpxyz-danger">{serviceProductFormGapSummary(gaps)}</p> : null}
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="default" className={primaryActionClass} onClick={submitFields} disabled={state.kind === 'submitting'}>

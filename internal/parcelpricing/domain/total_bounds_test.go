@@ -99,7 +99,7 @@ func TestATPP030ATotalBelowTheDeclaredMinimumIsLiftedByASeparateSupplementLine(t
 	if sum := signedLineSum(t, evaluation); sum.String() != "25" {
 		t.Fatalf("行之和 %s，应等于合计 25", sum)
 	}
-	if !explanationMentions(evaluation, "below the declared minimum 25 USD") || !explanationMentions(evaluation, "MINIMUM_CHARGE supplement of 15 USD") {
+	if !explanationMentions(evaluation, "低于卡上下限 25 USD") || !explanationMentions(evaluation, "补收 15 USD（MINIMUM_CHARGE）") {
 		t.Fatalf("解释没有如实记下最低收费补足：%v", evaluation.Explanation())
 	}
 }
@@ -112,8 +112,8 @@ func TestATPP031ATotalAtOrAboveTheMinimumIsNotAdjustedAndTheJudgementIsStillExpl
 		total   string
 		mention string
 	}{
-		{"恰好等于下限", []domain.FixedChargeRule{fixedRule(t, "handling", domain.ChargeEffectAdd, "5", 1)}, "15", "equal to the declared minimum 15 USD"},
-		{"高于下限", []domain.FixedChargeRule{fixedRule(t, "handling", domain.ChargeEffectAdd, "9", 1)}, "19", "within the declared bounds"},
+		{"恰好等于下限", []domain.FixedChargeRule{fixedRule(t, "handling", domain.ChargeEffectAdd, "5", 1)}, "15", "恰等于卡上下限 15 USD"},
+		{"高于下限", []domain.FixedChargeRule{fixedRule(t, "handling", domain.ChargeEffectAdd, "9", 1)}, "19", "在卡上上下限之内"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -152,7 +152,7 @@ func TestATPP032ATotalAboveTheDeclaredMaximumIsCappedByADeductLineWithAPositiveA
 	if sum := signedLineSum(t, evaluation); sum.String() != "30" {
 		t.Fatalf("行之和 %s，应等于合计 30", sum)
 	}
-	if !explanationMentions(evaluation, "above the declared maximum 30 USD") {
+	if !explanationMentions(evaluation, "高于卡上上限 30 USD") {
 		t.Fatalf("解释没有如实记下最高收费冲减：%v", evaluation.Explanation())
 	}
 }
@@ -389,7 +389,7 @@ func TestATPP035APlanWithoutBoundsEvaluatesAsItAlwaysDidAndStaysOnTheBaseCanonic
 		t.Fatalf("不带总额上下限的方案写 %s，应仍是 PPC-5", plan.CanonicalizationVersion())
 	}
 	evaluation := evaluate(t, "eval-no-bounds", plan, syntheticInput(t, "5", "Z1"))
-	if got := totalOf(t, evaluation); got != "15" || explanationMentions(evaluation, "total bounds") {
+	if got := totalOf(t, evaluation); got != "15" || explanationMentions(evaluation, "合计上下限") {
 		t.Fatalf("合计 %s，解释 %v：未声明时不多一行解释、金额如旧", got, evaluation.Explanation())
 	}
 	if evaluation.PlanCanonicalizationVersion() != "PPC-5" {

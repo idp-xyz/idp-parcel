@@ -32,11 +32,77 @@ func DocumentTenant(raw json.RawMessage) (pcdomain.TenantID, error) {
 
 // ProductBatchDocument 是 register-products 的批文外壳。TenantID 用 json.RawMessage：受控批量口经 DocumentTenant 取整批
 // 租户，在线口见键在场即拒（`"tenantId": null` 也是自报）——同一份形状两种用法，形状只在这一处定义。
+//
+// 渠道产品一节不挂范围：它是租户的采购目录，scope 只给形态与映射用。受控批量口先登渠道产品，映射才指得着它们。
 type ProductBatchDocument struct {
-	TenantID json.RawMessage                 `json:"tenantId"`
-	Scope    string                          `json:"scope"`
-	Forms    []ServiceProductFormDocument    `json:"forms,omitempty"`
-	Mappings []ProductChannelMappingDocument `json:"mappings,omitempty"`
+	TenantID        json.RawMessage                 `json:"tenantId"`
+	Scope           string                          `json:"scope"`
+	ChannelProducts []ChannelProductDocument        `json:"channelProducts,omitempty"`
+	Forms           []ServiceProductFormDocument    `json:"forms,omitempty"`
+	Mappings        []ProductChannelMappingDocument `json:"mappings,omitempty"`
+}
+
+// ItemCount 数外壳里各节的项。在线口一口只收本节的一项，别节的项解得开也不等于可以忽略。
+func (document ProductBatchDocument) ItemCount() int {
+	return len(document.ChannelProducts) + len(document.Forms) + len(document.Mappings)
+}
+
+// ChannelProductDocument 是一笔渠道产品修订。carrier 缺席即没声明标称承运商。
+type ChannelProductDocument struct {
+	ChannelProductID  string     `json:"channelProductId"`
+	Revision          int        `json:"revision"`
+	Name              string     `json:"name"`
+	Provider          string     `json:"provider"`
+	Carrier           string     `json:"carrier,omitempty"`
+	Basis             string     `json:"basis"`
+	EffectiveStartsAt time.Time  `json:"effectiveStartsAt"`
+	EffectiveEndsAt   *time.Time `json:"effectiveEndsAt,omitempty"`
+}
+
+// ChannelProductCommand 把批文里的一项渠道产品译成登记命令。服务方与承运商在不在册、停没停用由用例判。
+func ChannelProductCommand(
+	tenant pcdomain.TenantID,
+	item ChannelProductDocument,
+) (pcapplication.RegisterChannelProductCommand, error) {
+	var none pcapplication.RegisterChannelProductCommand
+	channel, err := pcdomain.NewChannelProductReference(item.ChannelProductID)
+	if err != nil {
+		return none, err
+	}
+	name, err := pcdomain.NewChannelProductName(item.Name)
+	if err != nil {
+		return none, err
+	}
+	provider, err := pcdomain.NewPartyID(item.Provider)
+	if err != nil {
+		return none, fmt.Errorf("provider：%w", err)
+	}
+	var carrier pcdomain.PartyID
+	if item.Carrier != "" {
+		if carrier, err = pcdomain.NewPartyID(item.Carrier); err != nil {
+			return none, fmt.Errorf("carrier：%w", err)
+		}
+	}
+	basis, err := pcdomain.NewChannelProductBasisReference(item.Basis)
+	if err != nil {
+		return none, err
+	}
+	endsAt := time.Time{}
+	if item.EffectiveEndsAt != nil {
+		endsAt = *item.EffectiveEndsAt
+	}
+	interval, err := pcdomain.NewEffectiveInterval(item.EffectiveStartsAt, endsAt)
+	if err != nil {
+		return none, err
+	}
+	return pcapplication.RegisterChannelProductCommand{
+		Tenant:   tenant,
+		Channel:  channel,
+		Revision: item.Revision,
+		Spec: pcdomain.ChannelProductSpec{
+			Name: name, Provider: provider, Carrier: carrier, Effective: interval, Basis: basis,
+		},
+	}, nil
 }
 
 type ServiceProductFormDocument struct {
@@ -214,23 +280,35 @@ type referencedRegistrationNumberType struct {
 }
 
 func registrationNumberTypesFromReference(reference referenceconfig.Reference) ([]referencedRegistrationNumberType, error) {
+	_, types, err := openRegistrationNumberTypeReference(reference)
+	return types, err
+}
+
+// openRegistrationNumberTypeReference 读一份注册号类型参考配置：原文的头（标题、出处）连同已过领域构造门的各类型。采用路径只要
+// 类型，给页面列候选的那一口（ReleasedRegistrationNumberTypeReferences）两样都要；两处读的是同一段，过的是同一套门。
+func openRegistrationNumberTypeReference(reference referenceconfig.Reference) (registrationNumberTypeReferenceDocument, []referencedRegistrationNumberType, error) {
+	var document registrationNumberTypeReferenceDocument
 	key, isRegistrationNumberTypes := strings.CutPrefix(reference.Identifier(), registrationNumberTypeReferenceDirectory)
 	if !isRegistrationNumberTypes {
-		return nil, fmt.Errorf("%s 不是注册号类型目录的参考配置", reference)
+		return document, nil, fmt.Errorf("%s 不是注册号类型目录的参考配置", reference)
 	}
 	raw, err := referenceconfig.Open(reference)
 	if err != nil {
-		return nil, err
+		return document, nil, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	var document registrationNumberTypeReferenceDocument
 	if err := decoder.Decode(&document); err != nil {
-		return nil, fmt.Errorf("参考配置 %s 不是注册号类型目录的形状：%w", reference, err)
+		return document, nil, fmt.Errorf("参考配置 %s 不是注册号类型目录的形状：%w", reference, err)
 	}
 	if len(document.Types) == 0 {
-		return nil, fmt.Errorf("参考配置 %s 没有任何类型", reference)
+		return document, nil, fmt.Errorf("参考配置 %s 没有任何类型", reference)
 	}
+	types, err := referencedRegistrationNumberTypes(reference, key, document)
+	return document, types, err
+}
+
+func referencedRegistrationNumberTypes(reference referenceconfig.Reference, key string, document registrationNumberTypeReferenceDocument) ([]referencedRegistrationNumberType, error) {
 	types := make([]referencedRegistrationNumberType, 0, len(document.Types))
 	for _, item := range document.Types {
 		if item.CountryCode != key {

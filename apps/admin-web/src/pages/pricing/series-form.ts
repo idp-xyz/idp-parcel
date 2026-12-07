@@ -135,7 +135,7 @@ export function draftProblems(draft: SeriesDraft): string[] {
     problems.push('汇率要选一版定了汇率口径的价格政策');
   }
   if (draft.kind === 'PUBLISHED_AMOUNT' && !currencyCode.test(draft.currency.trim())) {
-    problems.push('按期公布的金额要填币种（三位大写代码，如 CNY，与用到它的价格表一致）');
+    problems.push('按期公布的金额要选币种，与用到它的价格表一致');
   }
   if (draft.periods.length === 0) problems.push('至少填一期数值');
   draft.periods.forEach((period, index) => {

@@ -157,3 +157,61 @@ func TestSupplierAgreementDocumentRoundTripsTheContent(t *testing.T) {
 		t.Fatal("a body that fails its constructor gate must not rehydrate")
 	}
 }
+
+// 另约定采购价卡的协议写成 PCC-4，没约定的照旧写成 PCC-1：老协议的摘要不因这一节变。文档折回后再算同摘要，标号与
+// 内容不符的文档折不回；卡重复或与 purchasePlan 同卡由领域拒。
+func TestSupplierAgreementWithAdditionalPurchasePlansIsWrittenAsPCC4(t *testing.T) {
+	single := canonicalSupplierAgreement(t, supplierAgreementBody(t, "plan-buy-1", time.Time{}))
+	if single.Canonicalization() != "PCC-1" {
+		t.Fatalf("single-plan agreement canonicalization = %q, want PCC-1", single.Canonicalization())
+	}
+
+	body := supplierAgreementBody(t, "plan-buy-1", time.Time{})
+	body.AdditionalPurchasePlans = []domain.PricingPlanReference{
+		commercialValue(t, domain.NewPricingPlanReference, "plan-buy-ups"),
+		commercialValue(t, domain.NewPricingPlanReference, "plan-buy-fedex"),
+	}
+	multi := canonicalSupplierAgreement(t, body)
+	if multi.Canonicalization() != "PCC-4" || !strings.HasPrefix(multi.Digest().String(), "PCC-4:") {
+		t.Fatalf("canonicalization = %q, digest = %q; want PCC-4", multi.Canonicalization(), multi.Digest())
+	}
+	if !strings.Contains(string(multi.Document()), `"additionalPurchasePlans":["plan-buy-ups","plan-buy-fedex"]`) {
+		t.Fatalf("document does not carry the plans in declared order: %s", multi.Document())
+	}
+
+	content, err := domain.RehydratePublicationContent(multi.Canonicalization(), multi.Document())
+	if err != nil {
+		t.Fatalf("rehydrate: %v", err)
+	}
+	if got := content.SupplierAgreement.AdditionalPurchasePlans; len(got) != 2 || got[0].String() != "plan-buy-ups" || got[1].String() != "plan-buy-fedex" {
+		t.Fatalf("plans did not travel: %v", got)
+	}
+	again, err := domain.CanonicalizePublicationContent(content)
+	if err != nil || again.Digest() != multi.Digest() {
+		t.Fatalf("round trip: digest %v vs %v, err %v", again.Digest(), multi.Digest(), err)
+	}
+
+	if _, err := domain.RehydratePublicationContent("PCC-1", multi.Document()); err == nil {
+		t.Fatal("a PCC-4 document labelled PCC-1 must not rehydrate")
+	}
+	if _, err := domain.RehydratePublicationContent("PCC-4", single.Document()); err == nil {
+		t.Fatal("a PCC-1 document labelled PCC-4 must not rehydrate")
+	}
+
+	for label, plans := range map[string][]string{
+		"重复的卡":              {"plan-buy-ups", "plan-buy-ups"},
+		"与 purchasePlan 同卡": {"plan-buy-1"},
+	} {
+		repeated := supplierAgreementBody(t, "plan-buy-1", time.Time{})
+		for _, plan := range plans {
+			repeated.AdditionalPurchasePlans = append(repeated.AdditionalPurchasePlans,
+				commercialValue(t, domain.NewPricingPlanReference, plan))
+		}
+		_, err := domain.CanonicalizePublicationContent(domain.PublicationContent{
+			Kind: domain.SupplierAgreementObject, SupplierAgreement: &repeated,
+		})
+		if !errors.Is(err, domain.ErrInvalidSupplierAgreement) {
+			t.Fatalf("%s: err = %v, want ErrInvalidSupplierAgreement", label, err)
+		}
+	}
+}

@@ -23,6 +23,7 @@ import (
 	shipmentapp "go.idp.xyz/idp-parcel/internal/parcelshipment/application"
 	shipmentdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	shipmentports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/registrationjson"
 	commercialapp "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	commercialdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	commercialports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
@@ -1414,6 +1415,13 @@ func (unwiredProductChannelRegistration) RegisterMapping(
 	return commercialapp.ProductChannelResult{}, errOrchestrationNotWired
 }
 
+func (unwiredProductChannelRegistration) RegisterChannelProduct(
+	context.Context,
+	commercialapp.RegisterChannelProductCommand,
+) (commercialapp.ProductChannelResult, error) {
+	return commercialapp.ProductChannelResult{}, errOrchestrationNotWired
+}
+
 type unwiredRegistrationNumberTypeRegistration struct{}
 
 func (unwiredRegistrationNumberTypeRegistration) Register(
@@ -1504,6 +1512,21 @@ type unwiredBusinessPartyProfileRevisions struct{}
 func (unwiredBusinessPartyProfileRevisions) ListBusinessPartyProfileRevisions(
 	context.Context, commercialdomain.TenantID, commercialdomain.PartyID,
 ) ([]commercialports.RecordedBusinessPartyProfileRevision, error) {
+	return nil, errOrchestrationNotWired
+}
+
+// unwiredRegistrationNumberTypeReferences 是注册号类型参考配置读口的占位。生产装配交入的是装配时读好的那一份，不是商业目录
+// 适配器；占位答稳定错误，「越过了 Intake」才观察得到是 NO_ANSWER_FORMED 而不是一张空表。
+type unwiredRegistrationNumberTypeReferences struct{}
+
+func (unwiredRegistrationNumberTypeReferences) RegistrationNumberTypeReferences() ([]registrationjson.RegistrationNumberTypeReference, error) {
+	return nil, errOrchestrationNotWired
+}
+
+// unwiredReferenceConfigurations 是参考配置读口的占位，分法与答法同上。
+type unwiredReferenceConfigurations struct{}
+
+func (unwiredReferenceConfigurations) ReferenceConfigurations() ([]registrationjson.ReferenceConfiguration, error) {
 	return nil, errOrchestrationNotWired
 }
 
@@ -2093,6 +2116,32 @@ func (unwiredCommercialCatalogue) ListProductChannelMappingRevisions(
 	commercialdomain.ProductChannelMappingID,
 ) ([]commercialports.ProductChannelMappingRow, error) {
 	return nil, errOrchestrationNotWired
+}
+
+func (unwiredCommercialCatalogue) ListChannelProducts(
+	context.Context,
+	commercialdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[commercialports.ChannelProductRow], error) {
+	return cataloguepage.Result[commercialports.ChannelProductRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredCommercialCatalogue) ListChannelProductRevisions(
+	context.Context,
+	commercialdomain.TenantID,
+	commercialdomain.ChannelProductReference,
+) ([]commercialports.ChannelProductRow, error) {
+	return nil, errOrchestrationNotWired
+}
+
+func (unwiredCommercialCatalogue) ListChannelAccountUses(
+	context.Context,
+	commercialdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[commercialports.ChannelAccountUseRow], error) {
+	return cataloguepage.Result[commercialports.ChannelAccountUseRow]{}, errOrchestrationNotWired
 }
 
 func (unwiredCommercialCatalogue) ListProductChannelMappings(

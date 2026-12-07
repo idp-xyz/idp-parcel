@@ -2,7 +2,9 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
@@ -76,23 +78,131 @@ type RegisterProductChannelMappingCommand struct {
 	Spec     domain.ProductChannelMappingSpec
 }
 
-// RegisterProductChannelHandler 是服务形态与产品—渠道映射登记的写侧编排：领域门 →
-// 产品引用与修订连续性检查 → 登记册落库。调用方逐命令各起事务（批不是聚合，
-// AT-PC-011）。
+// RegisterChannelProductCommand 登记一笔渠道产品修订。
+type RegisterChannelProductCommand struct {
+	Tenant   domain.TenantID
+	Channel  domain.ChannelProductReference
+	Revision int
+	Spec     domain.ChannelProductSpec
+}
+
+// ChannelProductParties 是渠道产品登记门读往来单位身份的那一面：服务方与标称承运商都得是在册、没停用的往来单位。
+type ChannelProductParties interface {
+	LoadLatestBusinessParty(ctx context.Context, tenant domain.TenantID, party domain.PartyID) (domain.BusinessPartyRegistration, bool, error)
+}
+
+// RegisterProductChannelHandler 是服务形态、渠道产品与产品—渠道映射登记的写侧编排：领域门 →
+// 引用与修订连续性检查 → 登记册落库。调用方逐命令各起事务（批不是聚合，AT-PC-011）。
 //
 // 形态册挂在发布登记册的形态切面上（ADR-0050，ports.ServiceProductFormRegistry——
-// 本用例不持有 SaveVersion 等发布写口），映射册是自己的登记面（0016）——两个依赖
+// 本用例不持有 SaveVersion 等发布写口），映射册与渠道产品册各是自己的登记面——几个依赖
 // 各是各的，不为省一个字段并成一口。
 type RegisterProductChannelHandler struct {
 	products ports.ServiceProductFormRegistry
 	mappings ports.ProductChannelMappingRegistry
+	channels ports.ChannelProductRegistry
+	parties  ChannelProductParties
 }
 
 func NewRegisterProductChannelHandler(
 	products ports.ServiceProductFormRegistry,
 	mappings ports.ProductChannelMappingRegistry,
+	channels ports.ChannelProductRegistry,
+	parties ChannelProductParties,
 ) *RegisterProductChannelHandler {
-	return &RegisterProductChannelHandler{products: products, mappings: mappings}
+	return &RegisterProductChannelHandler{products: products, mappings: mappings, channels: channels, parties: parties}
+}
+
+// RegisterChannelProduct 登记一笔渠道产品修订。修订从 1 起连续递增；新修订落册前核服务方与标称承运商是在册、没停用的
+// 往来单位。修订号落在已有修订上的是重放或冲突，照册面原样比对，不再过门。
+func (handler *RegisterProductChannelHandler) RegisterChannelProduct(
+	ctx context.Context,
+	command RegisterChannelProductCommand,
+) (ProductChannelResult, error) {
+	const operation = "register channel product"
+	registration, err := domain.NewChannelProductRegistration(command.Tenant, command.Channel, command.Revision, command.Spec)
+	if err != nil {
+		return productChannelNotAccepted(err), nil
+	}
+	latest, found, err := handler.channels.LoadLatestChannelProduct(ctx, command.Tenant, command.Channel)
+	if err != nil {
+		return ProductChannelResult{}, fmt.Errorf("%s: %w", operation, err)
+	}
+	switch {
+	case !found && command.Revision != 1:
+		return productChannelNotAccepted(fmt.Errorf("首笔登记修订必须是 1，收到 %d", command.Revision)), nil
+	case found && command.Revision > latest.Revision()+1:
+		return productChannelNotAccepted(fmt.Errorf("修订必须连续：册上最新为 %d，收到 %d", latest.Revision(), command.Revision)), nil
+	}
+	if !found || command.Revision > latest.Revision() {
+		sides := []struct {
+			label string
+			party domain.PartyID
+		}{{"渠道服务方", registration.Provider()}}
+		if carrier, declared := registration.Carrier(); declared {
+			sides = append(sides, struct {
+				label string
+				party domain.PartyID
+			}{"标称承运商", carrier})
+		}
+		for _, side := range sides {
+			party, registered, err := handler.parties.LoadLatestBusinessParty(ctx, command.Tenant, side.party)
+			if err != nil {
+				return ProductChannelResult{}, fmt.Errorf("%s: %w", operation, err)
+			}
+			if !registered {
+				return productChannelNotAccepted(fmt.Errorf("%s %s 不是在册的往来单位：先到「往来单位」登记它", side.label, side.party)), nil
+			}
+			if _, _, deactivated := party.Lifecycle().Deactivation(); deactivated {
+				return productChannelNotAccepted(fmt.Errorf("%s %s 已停用，不再收新的渠道产品登记", side.label, side.party)), nil
+			}
+		}
+	}
+	outcome, err := handler.channels.SaveChannelProduct(ctx, registration)
+	if err != nil {
+		return ProductChannelResult{}, fmt.Errorf("%s: %w", operation, err)
+	}
+	switch outcome {
+	case ports.ChannelProductSaved:
+		return ProductChannelResult{outcome: ProductChannelRegistered}, nil
+	case ports.ChannelProductAlreadyRegistered:
+		return ProductChannelResult{outcome: ProductChannelAlreadyRegistered}, nil
+	case ports.ChannelProductContentConflict:
+		return ProductChannelResult{outcome: ProductChannelContentConflict}, nil
+	default:
+		return ProductChannelResult{}, fmt.Errorf("%s: unexpected save outcome %d", operation, outcome)
+	}
+}
+
+// channelProductRefusal 是映射与账号使用授权共用的登记门：指着的渠道产品要在册，且引用的起点落在它的有效区间里。
+// 非空的第一个返回值是给登记方看的拒绝理由；error 只留给读册的技术失败。
+func channelProductRefusal(
+	ctx context.Context,
+	channels ports.ChannelProductLookup,
+	tenant domain.TenantID,
+	channel domain.ChannelProductReference,
+	effective domain.EffectiveInterval,
+) (string, error) {
+	registration, found, err := channels.LoadLatestChannelProduct(ctx, tenant, channel)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return fmt.Sprintf("渠道产品 %s 未登记：先到「渠道产品」登记它是谁卖的、走哪家承运", channel), nil
+	}
+	if !registration.CoversStartOf(effective) {
+		return fmt.Sprintf("渠道产品 %s 在 %s 不在有效期内（%s）：只能指着那一刻有效的渠道产品",
+			channel, effective.StartsAt().UTC().Format(time.RFC3339), intervalText(registration.Effective())), nil
+	}
+	return "", nil
+}
+
+func intervalText(interval domain.EffectiveInterval) string {
+	text := interval.StartsAt().UTC().Format(time.RFC3339) + " 起"
+	if endsAt, bounded := interval.EndsAt(); bounded {
+		text += "，" + endsAt.UTC().Format(time.RFC3339) + " 止"
+	}
+	return text
 }
 
 // RegisterServiceProductForm 登记一份服务产品版本的服务形态。
@@ -207,6 +317,18 @@ func (handler *RegisterProductChannelHandler) RegisterMapping(
 		return productChannelNotAccepted(fmt.Errorf(
 			"首笔登记修订必须是 1，收到 %d", command.Revision,
 		)), nil
+	}
+	// 渠道产品的门只拦将要落册的新修订：已登的映射不因渠道产品后来才立册而读不回重放。
+	if !found || command.Revision > latest.Revision() {
+		for _, channel := range command.Spec.Binding.Channels() {
+			refusal, err := channelProductRefusal(ctx, handler.channels, command.Tenant, channel, command.Spec.Effective)
+			if err != nil {
+				return ProductChannelResult{}, fmt.Errorf("register product channel mapping: %w", err)
+			}
+			if refusal != "" {
+				return productChannelNotAccepted(errors.New(refusal)), nil
+			}
+		}
 	}
 
 	outcome, err := handler.mappings.SaveMapping(ctx, registration)

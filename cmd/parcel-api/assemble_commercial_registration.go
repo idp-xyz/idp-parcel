@@ -8,6 +8,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	commercialapp "go.idp.xyz/idp-parcel/internal/partycommercial/application"
@@ -149,6 +150,16 @@ func (registration transactionalProductChannelRegistration) RegisterMapping(
 	return commercialInTransaction(ctx, registration.transactor,
 		func(txCtx context.Context) (commercialapp.ProductChannelResult, error) {
 			return registration.inner.RegisterMapping(txCtx, command)
+		})
+}
+
+func (registration transactionalProductChannelRegistration) RegisterChannelProduct(
+	ctx context.Context,
+	command commercialapp.RegisterChannelProductCommand,
+) (commercialapp.ProductChannelResult, error) {
+	return commercialInTransaction(ctx, registration.transactor,
+		func(txCtx context.Context) (commercialapp.ProductChannelResult, error) {
+			return registration.inner.RegisterChannelProduct(txCtx, command)
 		})
 }
 
@@ -380,6 +391,10 @@ func buildCommercialRegistrationOrchestration(db *bentopg.DB) (commercialRegistr
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: product channel mapping registry: %w", err)
 	}
+	channelProducts, err := pcpostgres.NewChannelProducts(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: channel product registry: %w", err)
+	}
 	identities, err := pcpostgres.NewPartyIdentityRegistrations(db)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: party identity registry: %w", err)
@@ -427,13 +442,20 @@ func buildCommercialRegistrationOrchestration(db *bentopg.DB) (commercialRegistr
 		return none, fmt.Errorf("parcel-api: approval duty rule registry: %w", err)
 	}
 
+	// 启用范围管住新登记：身份、两种资料与注册号类型的登记编排都问同一只门、读同一本册（见 commercialapp.EnabledReferences）。
+	enabledReferences, err := enablement.Gate(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: reference enablement gate: %w", err)
+	}
+
 	transactor := db.Transactor()
 	evidences, err := pcpostgres.NewSigningEvidences(db)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: signing evidence registry: %w", err)
 	}
 	publisher := commercialapp.NewPublishCommercialAuthorityHandler(publications, systemClock{}, registrationHandoff).
-		WithSigningEvidence(evidences)
+		WithSigningEvidence(evidences).
+		WithEnabledReferences(enabledReferences)
 	return commercialRegistrationOrchestration{
 		publication: transactionalCommercialPublication{
 			transactor: transactor,
@@ -442,33 +464,35 @@ func buildCommercialRegistrationOrchestration(db *bentopg.DB) (commercialRegistr
 		publicationPreview: commercialapp.NewPreviewCommercialPublicationHandler(),
 		publicationDrafts: transactionalPublicationDrafts{
 			transactor: transactor,
-			submit:     commercialapp.NewSubmitPublicationDraftHandler(drafts, systemClock{}),
+			submit:     commercialapp.NewSubmitPublicationDraftHandler(drafts, systemClock{}).WithEnabledReferences(enabledReferences),
 			approve:    commercialapp.NewApprovePublicationDraftHandler(drafts, approvalDutyRules, systemClock{}),
 			publish:    commercialapp.NewPublishPublicationDraftHandler(drafts, publisher, systemClock{}),
 		},
 		partyIdentity: transactionalPartyIdentityRegistration{
 			transactor: transactor,
-			inner:      commercialapp.NewRegisterPartyIdentityHandler(identities, registrationNumberTypes),
+			inner:      commercialapp.NewRegisterPartyIdentityHandler(identities, registrationNumberTypes).WithEnabledReferences(enabledReferences),
 		},
 		productChannel: transactionalProductChannelRegistration{
 			transactor: transactor,
-			inner:      commercialapp.NewRegisterProductChannelHandler(publications, mappings),
+			inner:      commercialapp.NewRegisterProductChannelHandler(publications, mappings, channelProducts, identities),
 		},
 		channelAccountUse: transactionalChannelAccountUse{
 			transactor: transactor,
-			inner:      commercialapp.NewRegisterChannelAccountUseHandler(channelAccountUse),
+			inner:      commercialapp.NewRegisterChannelAccountUseHandler(channelAccountUse, channelProducts),
 		},
 		registrationNumberType: transactionalRegistrationNumberTypeRegistration{
 			transactor: transactor,
-			inner:      commercialapp.NewRegisterRegistrationNumberTypeHandler(registrationNumberTypes),
+			inner:      commercialapp.NewRegisterRegistrationNumberTypeHandler(registrationNumberTypes).WithEnabledReferences(enabledReferences),
 		},
 		legalEntityProfile: transactionalLegalEntityProfileRegistration{
 			transactor: transactor,
-			inner:      commercialapp.NewRegisterLegalEntityProfileHandler(legalEntityProfiles, identities, registrationNumberTypes),
+			inner: commercialapp.NewRegisterLegalEntityProfileHandler(legalEntityProfiles, identities, registrationNumberTypes).
+				WithEnabledReferences(enabledReferences),
 		},
 		businessPartyProfile: transactionalBusinessPartyProfileRegistration{
 			transactor: transactor,
-			inner:      commercialapp.NewRegisterBusinessPartyProfileHandler(businessPartyProfiles, identities, registrationNumberTypes),
+			inner: commercialapp.NewRegisterBusinessPartyProfileHandler(businessPartyProfiles, identities, registrationNumberTypes).
+				WithEnabledReferences(enabledReferences),
 		},
 		referenceEnablement: transactionalReferenceEnablementRegistration{
 			transactor: transactor,

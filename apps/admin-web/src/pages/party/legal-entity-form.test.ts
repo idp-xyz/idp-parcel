@@ -1,14 +1,15 @@
 import { test } from 'node:test';
-import { deepEqual, equal } from 'node:assert/strict';
+import { deepEqual, equal, match } from 'node:assert/strict';
 import type { ApiResult } from '../catalogue-api';
 import type { RegistrationResponseBody } from '../../components/registration';
 import type { GroupLegalEntityRecord, RegistrationNumberTypeRecord } from './api';
 import {
+  activeTypeNames,
   companionPartyDraftOf,
   companionPartyIdOf,
   effectivePartyIdOf,
   emptyLegalEntityDraft,
-  identityCountryOptions,
+  identityTypeEmptyNote,
   identityTypeOptions,
   legalEntityDraftUnsaved,
   legalEntityFieldPaths,
@@ -202,22 +203,6 @@ function numberType(over: Partial<RegistrationNumberTypeRecord>): RegistrationNu
   };
 }
 
-// Covers: 国家候选取身份层类型的国家码、去重、按码排序；资料层类型的国家不进候选。
-test('国家候选：身份层国家去重排序', () => {
-  deepEqual(
-    identityCountryOptions([
-      numberType({ countryCode: 'SG' }),
-      numberType({ countryCode: 'CN', typeCode: 'SYN-USCC' }),
-      numberType({ countryCode: 'SG', typeCode: 'SYN-ALT' }),
-      numberType({ countryCode: 'MY', typeCode: 'SYN-GST', layer: 'PROFILE' }),
-    ]),
-    [
-      { value: 'CN', label: 'CN' },
-      { value: 'SG', label: 'SG' },
-    ],
-  );
-});
-
 // Covers: 类型候选按国家（去首尾空白后比）只列身份层；已停用的照列并括注，拒不拒由服务端判；没选国家即无候选。
 test('类型候选：按国家列身份层，停用照列并括注', () => {
   const types = [
@@ -231,6 +216,23 @@ test('类型候选：按国家列身份层，停用照列并括注', () => {
     { value: 'SYN-OLD', label: 'SYN-OLD · 旧号（已停用）' },
   ]);
   deepEqual(identityTypeOptions(types, ''), []);
+});
+
+// Covers: 注册号类型下拉空着时分三种说：没选注册地、这一国一类都没配、只配了税号等登记号（美国只有 EIN）。
+// 只有税号时指到自己登记一类，不说可以不填（选了注册地服务端就要注册号）；已停用的资料层类型不算配了。
+test('注册号类型空着时的说明按情况说', () => {
+  equal(identityTypeEmptyNote('', ['雇主识别号（EIN）']), '先选注册地。');
+  equal(identityTypeEmptyNote('JP', []), '这个国家 / 地区还没有配置注册号类型：先到「基础数据 › 注册号类型」配置。');
+  equal(identityTypeEmptyNote('JP', null), '这个国家 / 地区还没有配置注册号类型：先到「基础数据 › 注册号类型」配置。');
+  const taxOnly = identityTypeEmptyNote('US', ['雇主识别号（EIN）']);
+  match(taxOnly, /只有税号等登记号（雇主识别号（EIN））/);
+  match(taxOnly, /自己登记一类/);
+  equal(taxOnly.includes('可以不填'), false);
+  const types = [
+    { countryCode: 'US', typeCode: 'SYN-EIN', typeName: '合成税号', layer: 'PROFILE' },
+    { countryCode: 'US', typeCode: 'SYN-OLD', typeName: '旧税号', layer: 'PROFILE', deactivatedAt: '2026-01-01T00:00:00Z' },
+  ] as RegistrationNumberTypeRecord[];
+  deepEqual(activeTypeNames(types), ['合成税号']);
 });
 
 // Covers: 「有没有没提交的输入」（票 group-legal-entities-uiux/04 离开前确认用）：空表单、只有空白、只有空的注册号行都不算；

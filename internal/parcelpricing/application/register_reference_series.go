@@ -31,6 +31,9 @@ const (
 	ReferenceSeriesRegistrationNotAccepted
 	// ReferenceSeriesRegistrationUndecided：依赖故障，登记与否未知，原因随错误交回。
 	ReferenceSeriesRegistrationUndecided
+	// ReferenceSeriesRegistrationCurrencyNotEnabled：金额序列的币种本租户此刻没有启用（没登记过或已停用，见
+	// ports.EnabledCurrencies）。未入册。续办是先去启用这个币种。费率序列不带币种，到不了这一格。
+	ReferenceSeriesRegistrationCurrencyNotEnabled
 )
 
 func (outcome RegisterReferenceSeriesOutcome) String() string {
@@ -47,6 +50,8 @@ func (outcome RegisterReferenceSeriesOutcome) String() string {
 		return "NOT_ACCEPTED"
 	case ReferenceSeriesRegistrationUndecided:
 		return "UNDECIDED"
+	case ReferenceSeriesRegistrationCurrencyNotEnabled:
+		return "CURRENCY_NOT_ENABLED"
 	default:
 		return ""
 	}
@@ -58,8 +63,13 @@ type RegisterReferenceSeriesCommand struct {
 	Registration domain.ReferenceSeriesRegistration
 }
 
+// RegisterReferenceSeriesDeps 是序列登记的依赖。EnabledCurrencies 接上之后，新登记的金额序列的币种才过启用范围这道门；
+// 没装就不判，生产装配、受控登记口与来源喂价都装。RegisteredVersions 用来认出已在册的版本：那是重放或冲突，交给登记册
+// 按内容答，不问门。没装它时认不出重放，带币种的登记一律问门。
 type RegisterReferenceSeriesDeps struct {
-	Register ports.ReferenceSeriesRegister
+	Register           ports.ReferenceSeriesRegister
+	EnabledCurrencies  ports.EnabledCurrencies
+	RegisteredVersions ports.ReferenceSeriesVersionLoader
 }
 
 // RegisterReferenceSeriesHandler 编排序列登记用例（票 08 件③）。证据与责任判断全在
@@ -83,6 +93,13 @@ func (handler *RegisterReferenceSeriesHandler) Handle(
 	if command.Registration.Tenant().String() == "" {
 		return ReferenceSeriesRegistrationNotAccepted, nil
 	}
+	notEnabled, err := handler.currencyNotEnabled(ctx, command.Registration)
+	if err != nil {
+		return ReferenceSeriesRegistrationUndecided, fmt.Errorf("register reference series: %w", err)
+	}
+	if notEnabled {
+		return ReferenceSeriesRegistrationCurrencyNotEnabled, nil
+	}
 
 	saved, err := handler.deps.Register.Register(ctx, command.Registration)
 	if err != nil {
@@ -100,4 +117,31 @@ func (handler *RegisterReferenceSeriesHandler) Handle(
 	default:
 		return RegisterReferenceSeriesOutcomeInvalid, fmt.Errorf("%w: %d", ErrUnexpectedReferenceSeriesOutcome, saved)
 	}
+}
+
+// currencyNotEnabled 是启用范围的门：只问带币种的新版本。这一版已在册时不问——同内容是重放，不同内容是冲突，两格都由
+// 登记册答，币种后来停用了也不改它们的答案。
+func (handler *RegisterReferenceSeriesHandler) currencyNotEnabled(
+	ctx context.Context,
+	registration domain.ReferenceSeriesRegistration,
+) (bool, error) {
+	currency, carries := registration.Currency()
+	if !carries || handler.deps.EnabledCurrencies == nil {
+		return false, nil
+	}
+	if handler.deps.RegisteredVersions != nil {
+		reference := registration.Reference()
+		_, onRegister, err := handler.deps.RegisteredVersions.LoadVersion(ctx, registration.Tenant(), reference.ID(), reference.Version())
+		if err != nil {
+			return false, err
+		}
+		if onRegister {
+			return false, nil
+		}
+	}
+	refusal, err := handler.deps.EnabledCurrencies.CurrencyRefusal(ctx, registration.Tenant(), currency)
+	if err != nil {
+		return false, fmt.Errorf("currency enablement: %w", err)
+	}
+	return refusal != "", nil
 }

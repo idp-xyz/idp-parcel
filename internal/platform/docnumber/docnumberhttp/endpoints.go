@@ -1,4 +1,4 @@
-// Package docnumberhttp 是单据编号规则册的四个操作者口（ADR-0355 决定六）：读口、预览口与两个登记口。
+// Package docnumberhttp 是单据编号规则册的操作者口（ADR-0355 决定六）：读口、预览口、两个登记口与加扰密钥生成口。
 //
 // 契约（管理台「设置 → 单据编号」镜像此处，改这里须同改管理台那一页的接口文件）：
 //
@@ -6,6 +6,7 @@
 //	  200 {"outcome":"DOCUMENT_NUMBERING_READ","at",
 //	       "numberingTimeZone":{"status":"CONFIGURED"|"NOT_CONFIGURED","timeZone","effectiveFrom","registeredBy","registeredAt"},
 //	       "numberingTimeZoneVersions":[{"timeZone","effectiveFrom","registeredBy","registeredAt"}],
+//	       "scrambleSecret":{"status":"CONFIGURED"|"NOT_CONFIGURED","registeredBy","registeredAt"},
 //	       "documentTypes":[{"documentType","defaultTemplate","source":"PRODUCT_DEFAULT"|"TENANT_RULE","template",
 //	         "effectiveFrom","resetPeriod","dateTimeZone":{"source","numberingTimeZoneStatus","numberingTimeZone"},
 //	         "sample","versions":[{"template","effectiveFrom","registeredBy","registeredAt"}]}]}
@@ -19,9 +20,16 @@
 //	POST /document-numbering/time-zone-registrations  登记册配置写
 //	  {"timeZone","effectiveFrom"}
 //	  201 {"outcome":"VERSION_REGISTERED","version":{...}} / 200 VERSION_EXISTING / 200 EFFECTIVE_FROM_TAKEN
+//	POST /document-numbering/scramble-secret-generations  登记册配置写
+//	  {}
+//	  201 {"outcome":"SCRAMBLE_SECRET_GENERATED","scrambleSecret":{"status":"CONFIGURED","registeredBy","registeredAt"}}
+//	  200 {"outcome":"SCRAMBLE_SECRET_EXISTING","scrambleSecret":{...}}
 //
 // dateTimeZone.source 为 ISSUER_BUSINESS_TIME_ZONE 的类型按开立方业务时区出日期，numberingTimeZone 是开立方给不出时
 // 退到的那一个；为 TENANT_NUMBERING_TIME_ZONE 的类型只用它。sample 只在单据编号时区已登时出现。
+//
+// 加扰密钥本身不在任何答复里：scrambleSecret 只答有没有、谁在什么时刻生成的。生成口的载荷是空对象——密钥由服务端出，
+// 调用方没有可填的格；已有一把时答已存在，那一把不换。
 //
 // 失败一律 {"error":{"code"}}，与各上下文的登记口同形：400 MALFORMED_REQUEST 与登记拒因各码（reasonCodes）、
 // 401 OPERATOR_CREDENTIAL_REJECTED、403 OPERATOR_NOT_GRANTED / ACCESS_CHANNEL_NOT_CONFIGURED、405 METHOD_NOT_ALLOWED、
@@ -45,12 +53,13 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
-// 四个口的路径。parcel-api 端点表按字面量登记同一批路径（管理台路径门禁只认端点表上的字符串，不认常量引用）。
+// 各口的路径。parcel-api 端点表按字面量登记同一批路径（管理台路径门禁只认端点表上的字符串，不认常量引用）。
 const (
-	RulesPath                 = "/document-numbering/rules"
-	PreviewsPath              = "/document-numbering/previews"
-	RuleRegistrationsPath     = "/document-numbering/rule-registrations"
-	TimeZoneRegistrationsPath = "/document-numbering/time-zone-registrations"
+	RulesPath                     = "/document-numbering/rules"
+	PreviewsPath                  = "/document-numbering/previews"
+	RuleRegistrationsPath         = "/document-numbering/rule-registrations"
+	TimeZoneRegistrationsPath     = "/document-numbering/time-zone-registrations"
+	ScrambleSecretGenerationsPath = "/document-numbering/scramble-secret-generations"
 )
 
 const (
@@ -136,6 +145,11 @@ type RuleRegistrar interface {
 // TimeZoneRegistrar 是单据编号时区登记口转交的编排，装配负责把它包进一笔事务。
 type TimeZoneRegistrar interface {
 	RegisterTimeZone(ctx context.Context, command docnumber.RegisterTimeZoneCommand) (docnumber.TimeZoneRegistration, error)
+}
+
+// ScrambleSecretGenerator 是加扰密钥生成口转交的编排，装配负责把它包进一笔事务。
+type ScrambleSecretGenerator interface {
+	GenerateScrambleSecret(ctx context.Context, command docnumber.GenerateScrambleSecretCommand) (docnumber.SecretGeneration, error)
 }
 
 // RuleRegistrationPayload 是规则版本登记的线格式。受控登记口把它原样嵌进自己的输入、另加租户。
@@ -322,6 +336,70 @@ func NewTimeZoneRegistrationEndpoint(authenticator RegistryWriteAuthenticator, r
 	}), nil
 }
 
+// NewScrambleSecretGenerationEndpoint 交回加扰密钥生成口。载荷是空对象：密钥由服务端出，调用方没有可填的格——带任何键都是
+// 坏报文，免得有人以为自己填的密钥被收下了。首次生成答 201；已有一把答 200 与那一把的登记事实，不换。答复里没有密钥本身。
+func NewScrambleSecretGenerationEndpoint(authenticator RegistryWriteAuthenticator, generator ScrambleSecretGenerator) (http.Handler, error) {
+	if authenticator == nil || generator == nil {
+		return nil, errors.New("document numbering http: scramble secret generation endpoint needs an authenticator and a generator")
+	}
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if !allow(response, request, http.MethodPost) {
+			return
+		}
+		registrant, ok := authenticateWrite(response, request, authenticator)
+		if !ok {
+			return
+		}
+		var payload struct{}
+		if err := decodeClosedDocument(request, &payload); err != nil {
+			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+			return
+		}
+		result, err := generator.GenerateScrambleSecret(request.Context(), docnumber.GenerateScrambleSecretCommand{
+			Tenant: registrant.Tenant, RegisteredBy: registrant.Operator,
+		})
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		status := http.StatusOK
+		switch result.Outcome {
+		case docnumber.ScrambleSecretGenerated:
+			status = http.StatusCreated
+		case docnumber.ScrambleSecretExisting:
+		default:
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		writeJSON(response, status, scrambleSecretGenerationResponse{Outcome: string(result.Outcome), ScrambleSecret: scrambleSecretBody(result.Standing)})
+	}), nil
+}
+
+type scrambleSecretGenerationResponse struct {
+	Outcome        string               `json:"outcome"`
+	ScrambleSecret scrambleSecretStatus `json:"scrambleSecret"`
+}
+
+// scrambleSecretStatus 是加扰密钥在答复里的全部：有没有、谁在什么时刻生成的。没有放密钥的格。
+type scrambleSecretStatus struct {
+	Status       string     `json:"status"`
+	RegisteredBy string     `json:"registeredBy,omitempty"`
+	RegisteredAt *time.Time `json:"registeredAt,omitempty"`
+}
+
+func scrambleSecretBody(standing docnumber.ScrambleSecretStanding) scrambleSecretStatus {
+	if !standing.Established {
+		return scrambleSecretStatus{Status: statusNotConfigured}
+	}
+	body := scrambleSecretStatus{Status: statusConfigured, RegisteredBy: standing.RegisteredBy}
+	// 内存密钥表没有登记事实可答：时刻是零值时不写，免得页面摆出一个公元元年。
+	if !standing.RegisteredAt.IsZero() {
+		registeredAt := standing.RegisteredAt
+		body.RegisteredAt = &registeredAt
+	}
+	return body
+}
+
 // HandlerOrUnconfigured 把已装好的处理器交回端点表；没装时答未配置（装配测试不建铸造器，仍要这一行在表上，
 // 答复与发行方未设同一格）。method 是这一行收的方法，方法不对仍答 405。
 func HandlerOrUnconfigured(wired http.Handler, method string) http.Handler {
@@ -460,6 +538,7 @@ type readResponse struct {
 	At                        time.Time                `json:"at"`
 	NumberingTimeZone         numberingTimeZoneStatus  `json:"numberingTimeZone"`
 	NumberingTimeZoneVersions []timeZoneVersionDetails `json:"numberingTimeZoneVersions"`
+	ScrambleSecret            scrambleSecretStatus     `json:"scrambleSecret"`
 	DocumentTypes             []documentTypeDetails    `json:"documentTypes"`
 }
 
@@ -496,6 +575,7 @@ func readBody(view docnumber.RegisterView) readResponse {
 		At:                        view.At,
 		NumberingTimeZone:         numberingTimeZoneStatus{Status: statusNotConfigured},
 		NumberingTimeZoneVersions: []timeZoneVersionDetails{},
+		ScrambleSecret:            scrambleSecretBody(view.ScrambleSecret),
 		DocumentTypes:             []documentTypeDetails{},
 	}
 	if zone := view.NumberingTimeZone; zone != nil {

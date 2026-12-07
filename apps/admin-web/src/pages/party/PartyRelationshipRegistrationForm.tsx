@@ -101,6 +101,11 @@ export interface PartyRelationshipRegistrationFormProps {
    * 段头上，表单省下一行的高。
    */
   introHidden?: boolean;
+  /**
+   * 打开时就带着的内容（批准一段待确认的关系：party-relationship-form.ts 的 partyRelationshipApprovalPrefill）。算在空白草稿里：
+   * 人还什么都没填，不算有没提交的输入。只在挂载时读；换一段由调用方换 key 重挂。
+   */
+  prefill?: Partial<PartyRelationshipDraft>;
 }
 
 const info = moduleInfoById['business-parties'];
@@ -118,6 +123,7 @@ export function PartyRelationshipRegistrationForm({
   onCancel,
   snapshotJson = false,
   introHidden = false,
+  prefill,
 }: PartyRelationshipRegistrationFormProps) {
   // 本单位站在这段关系的哪一侧：缺省是它担任角色（持有方）；「换方向」之后是别人对它担任（相对方）。
   const [selfSide, setSelfSide] = useState<'HOLDER' | 'COUNTERPARTY'>('HOLDER');
@@ -126,7 +132,7 @@ export function PartyRelationshipRegistrationForm({
   const form = useRegistrationForm<PartyRelationshipDraft>({
     kind,
     // 空白草稿随方向走：只点了「换方向」、别的什么都没填，不算有没提交的输入。
-    empty: () => ({ ...emptyPartyRelationshipDraft(), ...selfFields(selfSide) }),
+    empty: () => ({ ...emptyPartyRelationshipDraft(), ...prefill, ...selfFields(selfSide) }),
     suggestion: (draft) => suggestedPartyRelationshipRevision(knownRelationships, draft.relationshipId),
     localProblems: partyRelationshipLocalProblems,
     payloadOf: partyRelationshipPayloadOf,

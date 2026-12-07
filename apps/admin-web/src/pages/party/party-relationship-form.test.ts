@@ -4,6 +4,7 @@ import type { PartyRelationshipRecord } from './api';
 import { partyRoleLabels } from './presentation';
 import {
   emptyPartyRelationshipDraft,
+  partyRelationshipApprovalPrefill,
   partyRelationshipFieldPaths,
   partyRelationshipGapSummary,
   partyRelationshipLocalProblems,
@@ -283,4 +284,63 @@ test('认领的路径表', () => {
     'relationships[0].approval.reference',
     'relationships[0].approval.approvedAt',
   ]);
+});
+
+// Covers: 批准一段待确认的关系——册上那一笔原样带进表单并勾上已批准，时刻换成操作者时区的墙钟、送出时回到同一秒；
+// 加上批准两格后组出的载荷与册上内容逐格相同，只多了批准。更新序号不带，由表单算。授权交付方的范围拆回两格。
+test('批准预填：照册带出各格、勾上已批准，往返不改内容', () => {
+  const row: PartyRelationshipRecord = {
+    tenantId: 'SYN-TENANT-01',
+    relationshipId: 'SYN-REL-BROKER-01',
+    revision: 1,
+    holderId: 'SYN-PARTY-BROKER-01',
+    holderNameKnown: true,
+    holderName: 'b',
+    counterpartyId: 'SYN-PARTY-OURS-01',
+    counterpartyNameKnown: true,
+    counterpartyName: 'o',
+    role: 'SUPPLIER',
+    scope: '上海口岸出口报关',
+    basis: 'SYN-REL-BASIS-BROKER',
+    status: 'CANDIDATE',
+    effectiveStartsAt: '2026-01-02T16:00:00Z',
+    effectiveEndsAt: '2026-12-31T15:59:59Z',
+    registeredAt: '2026-01-03T00:00:00Z',
+  };
+  const prefill = partyRelationshipApprovalPrefill(row, 'Asia/Shanghai');
+  deepEqual(prefill, {
+    relationshipId: 'SYN-REL-BROKER-01',
+    holder: 'SYN-PARTY-BROKER-01',
+    counterparty: 'SYN-PARTY-OURS-01',
+    role: 'SUPPLIER',
+    scope: '上海口岸出口报关',
+    basis: 'SYN-REL-BASIS-BROKER',
+    effectiveStartsAt: '2026-01-03T00:00:00',
+    effectiveEndsAt: '2026-12-31T23:59:59',
+    approved: true,
+  });
+  const payload = partyRelationshipPayloadOf(
+    { ...emptyPartyRelationshipDraft(), ...prefill, revision: '2', approvalReference: 'SYN-APPROVAL-01', approvedAt: '2026-01-02T10:00' },
+    'Asia/Shanghai',
+  );
+  deepEqual(payload.relationships[0], {
+    relationshipId: row.relationshipId,
+    holder: row.holderId,
+    counterparty: row.counterpartyId,
+    role: row.role,
+    basis: row.basis,
+    scope: row.scope,
+    revision: 2,
+    effectiveStartsAt: row.effectiveStartsAt,
+    effectiveEndsAt: row.effectiveEndsAt,
+    approval: { reference: 'SYN-APPROVAL-01', approvedAt: '2026-01-02T02:00:00Z' },
+  });
+
+  const open = partyRelationshipApprovalPrefill({ ...row, effectiveEndsAt: undefined }, 'Asia/Shanghai');
+  equal(open.effectiveEndsAt, '');
+  const delivery = partyRelationshipApprovalPrefill(
+    { ...row, role: 'AUTHORIZED_DELIVERING_PARTY', scope: 'customerAccount=SYN-ACCOUNT-01&node=SYN-NODE-SIN' },
+    'Asia/Shanghai',
+  );
+  deepEqual([delivery.scopeCustomerAccount, delivery.scopeNode], ['SYN-ACCOUNT-01', 'SYN-NODE-SIN']);
 });

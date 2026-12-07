@@ -30,26 +30,34 @@ const (
 	ConvertedTotalVolumetricWeight ConvertedQuantity = "TOTAL_VOLUMETRIC_WEIGHT"
 	// ConvertedDimensions 是包裹尺寸三边（最长、次长、最短）。
 	ConvertedDimensions ConvertedQuantity = "DIMENSIONS"
+	// ConvertedConditionWeight 是判定条件读的实重，换到条件阈值的重量单位后比较（condition_units.go）。
+	ConvertedConditionWeight ConvertedQuantity = "CONDITION_WEIGHT"
+	// ConvertedConditionDimensions 是判定条件读的三边，换到条件阈值的长度单位后派生边长、长加周长或体积再比较。
+	ConvertedConditionDimensions ConvertedQuantity = "CONDITION_DIMENSIONS"
 )
 
 func (quantity ConvertedQuantity) valid() bool {
 	switch quantity {
-	case ConvertedActualWeight, ConvertedTotalVolumetricWeight, ConvertedDimensions:
+	case ConvertedActualWeight, ConvertedTotalVolumetricWeight, ConvertedDimensions, ConvertedConditionWeight, ConvertedConditionDimensions:
 		return true
 	default:
 		return false
 	}
 }
 
+func (quantity ConvertedQuantity) measuresSides() bool {
+	return quantity == ConvertedDimensions || quantity == ConvertedConditionDimensions
+}
+
 func (quantity ConvertedQuantity) category() refdata.UnitCategory {
-	if quantity == ConvertedDimensions {
+	if quantity.measuresSides() {
 		return refdata.UnitCategoryLength
 	}
 	return refdata.UnitCategoryWeight
 }
 
 func (quantity ConvertedQuantity) valueCount() int {
-	if quantity == ConvertedDimensions {
+	if quantity.measuresSides() {
 		return 3
 	}
 	return 1
@@ -90,16 +98,25 @@ func (step UnitConversionStep) Exact() bool    { return step.exact }
 func (step UnitConversionStep) Places() uint32 { return step.places }
 
 func (step UnitConversionStep) explain() string {
-	exactness := " (exact)"
-	if !step.exact {
-		tail := "; weight rounding is applied to this value and gives the same result as rounding the exact quotient"
-		if step.quantity == ConvertedDimensions {
-			tail = "; the volumetric weight was derived from the exact product, the converted sides are shown for reading only"
+	what := wordFor(convertedQuantityWords, string(step.quantity))
+	if step.quantity == ConvertedConditionWeight || step.quantity == ConvertedConditionDimensions {
+		exactness := "精确"
+		if !step.exact {
+			exactness = fmt.Sprintf("不是有限小数，比较用精确值，这里只显示到 %d 位", step.places)
 		}
-		exactness = fmt.Sprintf(" (not a finite decimal: truncated toward zero at %d decimal places%s)", step.places, tail)
+		return fmt.Sprintf("判定条件换算：%s %s %s 换成 %s %s 再与阈值比较（系数 %s，%s）",
+			what, joinDecimals(step.original), step.from, joinDecimals(step.converted), step.to, step.factor, exactness)
 	}
-	return fmt.Sprintf("unit conversion %s: %s %s -> %s %s at factor %s%s",
-		step.quantity, joinDecimals(step.original), step.from, joinDecimals(step.converted), step.to, step.factor, exactness)
+	exactness := "精确"
+	if !step.exact {
+		tail := "计价重量按这个值进位，结果与按精确商进位相同"
+		if step.quantity == ConvertedDimensions {
+			tail = "体积重按精确乘积算，这里的三边只供阅读"
+		}
+		exactness = fmt.Sprintf("不是有限小数：向零截断到 %d 位小数，%s", step.places, tail)
+	}
+	return fmt.Sprintf("单位换算：%s %s %s 换成 %s %s（系数 %s，%s）",
+		what, joinDecimals(step.original), step.from, joinDecimals(step.converted), step.to, step.factor, exactness)
 }
 
 func joinDecimals(values []Decimal) string {
@@ -139,7 +156,7 @@ func (step UnitConversionStep) valid() bool {
 		if !original.valid() || original.IsNegative() || !step.converted[index].valid() {
 			return false
 		}
-		if step.quantity == ConvertedDimensions && original.Sign() <= 0 {
+		if step.quantity.measuresSides() && original.Sign() <= 0 {
 			return false
 		}
 		want, ok := convertValue(original, factor, step.exact, step.places)
@@ -522,7 +539,7 @@ func (request EvaluationRequest) WithRecordedUnitConversions(steps []UnitConvers
 // 合计路每个量一条，对上主体上的那一个量；逐件求和的实重与尺寸按件各一条，对上那一件。换算后的实重与计价重量里的实重对得上。
 func (evaluation PricingEvaluation) validUnitConversions() bool {
 	factors := make(map[[2]string]string, len(evaluation.unitConversions))
-	var actuals, dimensions, volumetrics []UnitConversionStep
+	var actuals, dimensions, volumetrics, conditions []UnitConversionStep
 	for _, step := range evaluation.unitConversions {
 		if !step.valid() {
 			return false
@@ -539,6 +556,8 @@ func (evaluation PricingEvaluation) validUnitConversions() bool {
 			dimensions = append(dimensions, step)
 		case ConvertedTotalVolumetricWeight:
 			volumetrics = append(volumetrics, step)
+		case ConvertedConditionWeight, ConvertedConditionDimensions:
+			conditions = append(conditions, step)
 		default:
 			return false
 		}
@@ -546,7 +565,31 @@ func (evaluation PricingEvaluation) validUnitConversions() bool {
 	if len(volumetrics) > 1 || (len(volumetrics) == 1 && !totalVolumetricStepMatches(evaluation, volumetrics[0])) {
 		return false
 	}
-	return evaluation.actualConversionsHold(actuals) && evaluation.dimensionConversionsHold(dimensions)
+	return evaluation.actualConversionsHold(actuals) && evaluation.dimensionConversionsHold(dimensions) &&
+		evaluation.conditionConversionsHold(conditions)
+}
+
+// conditionConversionsHold 验条件这一路的记录：每对单位一条，原值就是条件读的那个量。条件读到的重量特征只可能是
+// 输入实重——体积重与自身计价重量的阈值装配时就要求写在价表单位上，与这两个量同单位，不会换算。
+func (evaluation PricingEvaluation) conditionConversionsHold(steps []UnitConversionStep) bool {
+	for index, step := range steps {
+		for _, earlier := range steps[:index] {
+			if earlier.quantity == step.quantity && earlier.from == step.from && earlier.to == step.to {
+				return false
+			}
+		}
+		if step.quantity == ConvertedConditionDimensions {
+			if !dimensionStepMatchesSubject(evaluation, step) {
+				return false
+			}
+			continue
+		}
+		actual := evaluation.input.actualWeight
+		if step.from != actual.unit.String() || !step.original[0].Equal(actual.value) {
+			return false
+		}
+	}
+	return true
 }
 
 func totalVolumetricStepMatches(evaluation PricingEvaluation, step UnitConversionStep) bool {

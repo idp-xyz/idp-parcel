@@ -1,5 +1,6 @@
-// 单据编号规则册四口（ADR-0355 决定六）。形状镜像 internal/platform/docnumber/docnumberhttp 的包注释（那里是契约，
-// 改那里须同改这里）：读口与预览口挂主数据与运营查阅读，两个登记口挂登记册配置写。租户只取自认证信封，载荷里不带。
+// 单据编号规则册各口（ADR-0355 决定六）。形状镜像 internal/platform/docnumber/docnumberhttp 的包注释（那里是契约，
+// 改那里须同改这里）：读口与预览口挂主数据与运营查阅读，两个登记口与加扰密钥生成口挂登记册配置写。租户只取自认证信封，
+// 载荷里不带。
 //
 // 规则册是编号技术组件的配置，不属任何限界上下文（CONTEXT-MAP「公司级技术组件」）；单据号本身归各单据所属的上下文。
 
@@ -61,12 +62,25 @@ export interface DocumentTypeRecord {
   versions: RuleVersionRecord[];
 }
 
+/**
+ * 加扰密钥此刻的状态。只有这三格：有没有、谁生成的、什么时刻。密钥本身不在任何答复里——它由服务端生成、只存在库里，
+ * 页面拿不到、也不该拿到。
+ */
+export interface ScrambleSecretRecord {
+  status: 'CONFIGURED' | 'NOT_CONFIGURED';
+  /** 以下两格只在 CONFIGURED 时在场。 */
+  registeredBy?: string;
+  registeredAt?: string;
+}
+
 export interface DocumentNumberingReadBody {
   outcome: 'DOCUMENT_NUMBERING_READ';
   /** 服务端答这一问的时刻：「此刻生效」都按它判。 */
   at: string;
   numberingTimeZone: NumberingTimeZoneRecord;
   numberingTimeZoneVersions: TimeZoneVersionRecord[];
+  /** 加扰密钥的状态。读口还没有这一格的后端不带它，页面按「不知道」摆，不当成没生成。 */
+  scrambleSecret?: ScrambleSecretRecord;
   documentTypes: DocumentTypeRecord[];
 }
 
@@ -137,4 +151,15 @@ export interface TimeZoneRegistrationBody {
 
 export function registerNumberingTimeZone(payload: TimeZoneRegistrationPayload): Promise<ApiResult<TimeZoneRegistrationBody>> {
   return postMasterData<TimeZoneRegistrationBody>('/document-numbering/time-zone-registrations', payload);
+}
+
+export interface ScrambleSecretGenerationBody {
+  /** 首次生成答 201 的 GENERATED；本公司已经有一把时答 200 的 EXISTING，那一把不换。 */
+  outcome: 'SCRAMBLE_SECRET_GENERATED' | 'SCRAMBLE_SECRET_EXISTING';
+  scrambleSecret: ScrambleSecretRecord;
+}
+
+/** 给本公司生成加扰密钥。载荷是空对象：密钥由服务端出，没有可填的格。挂登记册配置写。 */
+export function generateScrambleSecret(): Promise<ApiResult<ScrambleSecretGenerationBody>> {
+  return postMasterData<ScrambleSecretGenerationBody>('/document-numbering/scramble-secret-generations', {});
 }

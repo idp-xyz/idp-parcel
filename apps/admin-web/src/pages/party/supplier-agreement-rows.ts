@@ -90,7 +90,9 @@ function bodyValues(record: SupplierAgreementRecord): Record<string, string> {
   return {
     supplier: orMissing(record.supplier),
     legalEntity: orMissing(record.legalEntity),
-    purchasePlan: orMissing(record.purchasePlan),
+    purchasePlan: record.purchasePlan
+      ? [record.purchasePlan, ...(record.additionalPurchasePlans ?? [])].join('、')
+      : missingNote,
     agreementScope: orMissing(record.agreementScope),
     agreementEffective: record.agreementEffectiveStartsAt
       ? formatRange(record.agreementEffectiveStartsAt, record.agreementEffectiveEndsAt)

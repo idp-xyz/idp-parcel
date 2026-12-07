@@ -28,7 +28,7 @@ func NewCheckReason(value string) (CheckReason, error) {
 }
 
 // AcceptanceCheckGroup 是 `UC-PS-001` 声明的校验组封闭集合。作用其上的规则是统一的
-// ——每个适用校验组都必须通过——所以这里放齐全集，尽管目前只有部分组有生产者。
+// ——每个适用校验组都必须通过——所以这里放齐全集。
 type AcceptanceCheckGroup uint8
 
 const (

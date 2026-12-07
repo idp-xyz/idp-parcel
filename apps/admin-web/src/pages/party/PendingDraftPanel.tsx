@@ -31,6 +31,7 @@ import {
 } from './pending-publications';
 import { publicationKindLabels } from './publication-summary';
 import { useMayWriteRegistry } from '../use-operator-grants';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 
 export interface PendingDraftIdentity {
   kind: CommercialObjectKindName;
@@ -95,6 +96,7 @@ export function PendingDraftPanel({
   // 没有登记册配置写授予的操作者不摆批准与发布（ADR-0315）；摆不摆只是呈现，两个写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
   const timeZone = currentDisplayTimeZone();
+  const names = useOperatorNames();
 
   const decide = (which: 'approve' | 'publish') => {
     if (draft === undefined) return;
@@ -150,7 +152,7 @@ export function PendingDraftPanel({
                 </p>
               ) : (
                 <div className="flex flex-col gap-4 py-2">
-                  <FactList facts={draftFacts(body.draft, timeZone)} />
+                  <FactList facts={draftFacts(body.draft, timeZone, names)} />
                   {body.draft.readable ? null : <UnreadableNote draft={body.draft} />}
                   {approval ? <DraftNote answer={approval} what="批准" labels={approveOutcomeLabels} /> : null}
                   {publication ? <PublicationNote answer={publication} /> : null}
@@ -208,7 +210,7 @@ export function PendingDraftPanel({
         tone="warning"
         title="发布这一版？"
         message="发布后这一版不能修改；要改内容，须用新的版本号再发布。"
-        extraContent={draft ? <FactList facts={draftFacts(draft, timeZone)} /> : undefined}
+        extraContent={draft ? <FactList facts={draftFacts(draft, timeZone, names)} /> : undefined}
         confirmLabel="发布"
         cancelLabel="先不发布"
         onConfirm={() => {

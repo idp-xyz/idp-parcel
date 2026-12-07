@@ -1,7 +1,21 @@
 import { test } from 'node:test';
 import { deepEqual, equal, notEqual } from 'node:assert/strict';
 import type { ServiceProductListResponseBody } from './api';
-import { objectOptionsOf, serviceProductVersionChoices, versionChoiceKey } from './picker-options';
+import { objectOptionsOf, referenceConfigurationOptionsIn, serviceProductVersionChoices, versionChoiceKey } from './picker-options';
+
+test('参考配置只列指定目录下的各版，值是引用串', () => {
+  const body = {
+    outcome: 'REFERENCE_CONFIGURATIONS_LISTED',
+    references: [
+      { citation: 'REFCFG-1:parcel-shipment/as-of-semantics/syn-receipt@1', identifier: 'parcel-shipment/as-of-semantics/syn-receipt', version: 1, title: '合成接收' },
+      { citation: 'REFCFG-1:parcel-shipment/submission-conditions/SYN-A@2', identifier: 'parcel-shipment/submission-conditions/SYN-A', version: 2, title: '合成甲' },
+    ],
+  };
+  deepEqual(referenceConfigurationOptionsIn(body, 'parcel-shipment/submission-conditions/'), [
+    { value: 'REFCFG-1:parcel-shipment/submission-conditions/SYN-A@2', label: '合成甲 · 第 2 版' },
+  ]);
+  deepEqual(referenceConfigurationOptionsIn(body, 'network-routing/network-catalog/'), []);
+});
 
 test('一版一行去重成一对象一项，写出各版与在用的那版，按标识排', () => {
   deepEqual(

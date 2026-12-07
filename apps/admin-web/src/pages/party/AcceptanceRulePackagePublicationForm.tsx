@@ -9,9 +9,19 @@ import { policyKnownVersions } from './known-versions';
 import type { NewVersionStart } from './new-version';
 import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } from './publication-draft-api';
 import { Field, Problems, ReferencePicker, RowFrame, fieldLabel, selectClass, useLoaded } from './PublicationFormFields';
+import { ScopePicker } from './ScopePicker';
 import { WallTimeField, legalEntityPickerOptions } from './party-registration-fields';
-import { listCustomerContracts, listGroupLegalEntities, listServiceProducts, listCommercialPolicies, commercialPolicyLoaders } from './api';
-import { customerContractObjectOptions, serviceProductObjectOptions } from './picker-options';
+import {
+  listCustomerContracts,
+  listGroupLegalEntities,
+  listReferenceConfigurations,
+  listServiceProducts,
+  listCommercialPolicies,
+  commercialPolicyLoaders,
+  type ReferenceConfigurationListResponseBody,
+} from './api';
+import { customerContractObjectOptions, referenceConfigurationOptionsIn, serviceProductObjectOptions } from './picker-options';
+import { SuggestInput } from './reference-inputs';
 import {
   acceptanceRulePackageFieldPaths,
   acceptanceRulePackageLocalProblems,
@@ -34,6 +44,15 @@ import {
 } from './acceptance-rule-package-form';
 
 const loadKnownVersions = commercialPolicyLoaders.ACCEPTANCE_RULE_PACKAGE;
+
+// 随产品发布的参考配置里，规则包引得着的两个目录：小包托运按跨字段条件读提交条件，按时点语义引用形成判断时点。
+const crossFieldCondition = 'CROSS_FIELD_CONDITION';
+function submissionConditionOptions(body: ReferenceConfigurationListResponseBody) {
+  return referenceConfigurationOptionsIn(body, 'parcel-shipment/submission-conditions/');
+}
+function asOfSemanticsOptions(body: ReferenceConfigurationListResponseBody) {
+  return referenceConfigurationOptionsIn(body, 'parcel-shipment/as-of-semantics/');
+}
 
 /**
  * 接单规则包版本的分节发布表单（票 admin-write-faces/12；ADR-0101 决定八自裁为分节的逐字段表单，不走模板导入）。
@@ -245,7 +264,7 @@ function ShellFields({ draft, update, form, timeZone }: Omit<SectionProps, 'voca
     <section className="flex flex-col gap-2">
       <h3 className={sectionTitle}>版本信息</h3>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="规则包对象标识 *" path="objectId" problems={form.problems}>
+        <Field label="规则包编号 *" path="objectId" problems={form.problems}>
           <Input
             value={draft.objectId}
             readOnly={form.locked}
@@ -261,16 +280,17 @@ function ShellFields({ draft, update, form, timeZone }: Omit<SectionProps, 'voca
             onChange={(event) => patch({ version: event.target.value })}
           />
         </Field>
-        <Field label="适用范围 *" path="scope" problems={form.problems}>
-          <Input
+        {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+        <div className="col-span-2">
+          <ScopePicker
+            label="适用范围 *"
+            path="scope"
+            problems={form.problems}
             value={draft.scope}
-            readOnly={form.locked}
-            className="font-mono type-value"
-            placeholder="商业范围引用"
-            onChange={(event) => patch({ scope: event.target.value })}
+            locked={form.locked}
+            onChange={(scope) => patch({ scope })}
           />
-        </Field>
-        <div />
+        </div>
         <WallTimeField
           label="生效起点 *"
           path="effectiveStartsAt"
@@ -278,6 +298,7 @@ function ShellFields({ draft, update, form, timeZone }: Omit<SectionProps, 'voca
           value={draft.effectiveStartsAt}
           locked={form.locked}
           timeZone={timeZone}
+          plain
           onChange={(value) => patch({ effectiveStartsAt: value })}
         />
         <WallTimeField
@@ -287,6 +308,7 @@ function ShellFields({ draft, update, form, timeZone }: Omit<SectionProps, 'voca
           value={draft.effectiveEndsAt}
           locked={form.locked}
           timeZone={timeZone}
+          plain
           note="留空即持续有效。"
           onChange={(value) => patch({ effectiveEndsAt: value })}
         />
@@ -345,15 +367,17 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           emptyNote="还没有登记任何责任法人；先在集团与法人页登记。"
           readFace="集团法人册"
         />
-        <Field label="正文适用范围 *" path={`${path}.scope`} problems={form.problems}>
-          <Input
+        {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+        <div className="col-span-2">
+          <ScopePicker
+            label="正文适用范围 *"
+            path={`${path}.scope`}
+            problems={form.problems}
             value={draft.body.scope}
-            readOnly={form.locked}
-            className="font-mono type-value"
-            placeholder="商业范围引用"
-            onChange={(event) => patchBody({ scope: event.target.value })}
+            locked={form.locked}
+            onChange={(scope) => patchBody({ scope })}
           />
-        </Field>
+        </div>
         <WallTimeField
           label="正文生效起点 *"
           path={`${path}.effectiveStartsAt`}
@@ -361,6 +385,7 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           value={draft.body.effectiveStartsAt}
           locked={form.locked}
           timeZone={timeZone}
+          plain
           onChange={(value) => patchBody({ effectiveStartsAt: value })}
         />
         <WallTimeField
@@ -370,6 +395,7 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           value={draft.body.effectiveEndsAt}
           locked={form.locked}
           timeZone={timeZone}
+          plain
           note="留空即持续有效。"
           onChange={(value) => patchBody({ effectiveEndsAt: value })}
         />
@@ -381,10 +407,12 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
       />
       <p className={hint}>
         每行选一个分类，再填一条规则引用；规则包只引用规则，规则本身由执行它的那一方维护。至少要有一行。
+        跨字段条件可以引随产品发布的提交条件；引了还要在「接受内容声明」里勾「必要单证」，否则这些条件不判。
       </p>
       <div className="flex flex-col gap-2">
         {draft.body.rules.map((rule, index) => {
           const row = `${path}.rules[${index}]`;
+          const setReference = (reference: string) => patchBody({ rules: replaceAt(draft.body.rules, index, { reference }) });
           return (
             <RowFrame key={index} path={row} problems={form.problems} locked={form.locked} onRemove={() => patchBody({ rules: removeAt(draft.body.rules, index) })}>
               <Field label="分类 *" path={`${row}.category`} problems={form.problems}>
@@ -396,15 +424,29 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
                   onChange={(category) => patchBody({ rules: replaceAt(draft.body.rules, index, { category }) })}
                 />
               </Field>
-              <Field label="规则引用 *" path={`${row}.reference`} problems={form.problems}>
-                <Input
+              {rule.category === crossFieldCondition ? (
+                <SuggestInput
+                  label="规则引用 *"
+                  path={`${row}.reference`}
+                  problems={form.problems}
                   value={rule.reference}
-                  readOnly={form.locked}
-                  className="font-mono type-body"
-                  placeholder="如 RULE/ingress-identity"
-                  onChange={(event) => patchBody({ rules: replaceAt(draft.body.rules, index, { reference: event.target.value }) })}
+                  locked={form.locked}
+                  onChange={setReference}
+                  load={listReferenceConfigurations}
+                  optionsOf={submissionConditionOptions}
+                  readFace="随产品发布的提交条件"
                 />
-              </Field>
+              ) : (
+                <Field label="规则引用 *" path={`${row}.reference`} problems={form.problems}>
+                  <Input
+                    value={rule.reference}
+                    readOnly={form.locked}
+                    className="font-mono type-body"
+                    placeholder="如 RULE/ingress-identity"
+                    onChange={(event) => setReference(event.target.value)}
+                  />
+                </Field>
+              )}
             </RowFrame>
           );
         })}
@@ -429,7 +471,8 @@ function AsOfPolicyFields({ draft, update, form, vocabulary }: SectionProps) {
       onAdd={() => setRows([...rows, emptyAsOfPolicyDraft()])}
     >
       <p className={hint}>
-        接受判断时点选择策略：每类接受判断按哪种时点取依据。每类判断只能写一行；时点语义与时点政策版本照原词填，这里不填具体时刻。
+        接受判断时点选择策略：每类接受判断按哪种时点取依据。每类判断只能写一行；时点语义从随产品发布的里选——别的语义判断方形不成时点，
+        那项判断会一直停在未配置；时点政策版本照原词填，这里不填具体时刻。
       </p>
       {rows.map((row, index) => {
         const rowPath = `${path}[${index}]`;
@@ -444,15 +487,17 @@ function AsOfPolicyFields({ draft, update, form, vocabulary }: SectionProps) {
                 onChange={(judgment) => setRows(replaceAt(rows, index, { judgment }))}
               />
             </Field>
-            <Field label="时点语义引用 *" path={`${rowPath}.semantics`} problems={form.problems}>
-              <Input
-                value={row.semantics}
-                readOnly={form.locked}
-                className="font-mono type-body"
-                placeholder="如 AT_SUBMISSION"
-                onChange={(event) => setRows(replaceAt(rows, index, { semantics: event.target.value }))}
-              />
-            </Field>
+            <SuggestInput
+              label="时点语义引用 *"
+              path={`${rowPath}.semantics`}
+              problems={form.problems}
+              value={row.semantics}
+              locked={form.locked}
+              onChange={(semantics) => setRows(replaceAt(rows, index, { semantics }))}
+              load={listReferenceConfigurations}
+              optionsOf={asOfSemanticsOptions}
+              readFace="随产品发布的时点语义"
+            />
             <Field label="时点政策版本 *" path={`${rowPath}.policyVersion`} problems={form.problems}>
               <Input
                 value={row.policyVersion}

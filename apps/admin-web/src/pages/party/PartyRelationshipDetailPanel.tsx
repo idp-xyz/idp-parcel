@@ -9,6 +9,8 @@ import { PartyRelationshipEndActions } from './PartyRelationshipEndActions';
 import { DetailRow, Fact, Instant, UnknownPartyName } from './detail-primitives';
 import { PartyRoleTag, PartyTile, partyRoleTileKind } from './party-role-visuals';
 import { useMayWriteRegistry } from '../use-operator-grants';
+import { primaryActionClass } from '../../components/primary-action';
+import { candidateRelationshipStatus } from './party-relationship-form';
 
 /**
  * 业务参与方工作台关系册的详情栏（票 business-parties-uiux/01；外框自票 business-party-redesign/04）：头区第一排是图标块 ·
@@ -31,10 +33,13 @@ export function PartyRelationshipDetailPanel({
   row,
   onClose,
   onEnded,
+  onApprove,
 }: {
   row: PartyRelationshipRecord;
   onClose: () => void;
   onEnded: () => void;
+  /** 待确认的一段点「批准」：页面把这一笔带进登记表单。不给就不摆这一枚（开在别处、没有那张表单可去的栏）。 */
+  onApprove?: (row: PartyRelationshipRecord) => void;
 }) {
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
@@ -92,6 +97,16 @@ export function PartyRelationshipDetailPanel({
         </dl>
 
         <PartyRelationshipBanners row={row} />
+
+        {/* 待确认的关系还不生效，下一步只有批准这一件：给一枚主动作，把册上这一笔带进登记表单，只差批准单据与批准时间。 */}
+        {mayWrite && onApprove && row.status === candidateRelationshipStatus ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} onClick={() => onApprove(row)}>
+              批准这段关系
+            </Button>
+            <span className="type-body leading-5 text-idpxyz-breadcrumb">待确认的关系还不生效。批准时内容照这一笔带出，只填批准单据与批准时间。</span>
+          </div>
+        ) : null}
 
         {mayWrite ? <PartyRelationshipEndActions key={row.relationshipId} row={row} onEnded={onEnded} /> : null}
       </div>

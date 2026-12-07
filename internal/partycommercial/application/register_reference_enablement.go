@@ -135,8 +135,8 @@ func NewRegisterReferenceEnablementHandler(
 	return &RegisterReferenceEnablementHandler{registry: registry, clock: clock}
 }
 
-// Register 登记一笔启用或停用。只登记、读回与展示：本用例不拦任何别处的写入——某个码启用没启用，此刻没有哪个写口读它
-// （启用范围的强制是后续轮次）。
+// Register 登记一笔启用或停用。本用例只管这本册；册上的状态由别的登记编排来问（EnabledReferences）：没启用的国家 / 地区
+// 与币种，新登记用不上。
 //
 // 修订号小于等于册上最新的，是对一个已在册修订的重放或冲突，交给落库那一步按内容比；大于的才查连续性与生效时点。
 // 目录成员这道门有一个例外：册上已有这个码的行、而它后来被目录删了（ISO 废止），重放与追加停用照常受理，新启用与首次

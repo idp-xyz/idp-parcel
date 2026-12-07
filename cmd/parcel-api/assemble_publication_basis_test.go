@@ -62,6 +62,7 @@ func TestTheWiredPublicationRecordsAnAcceptedQuotationAsBasis(t *testing.T) {
 		t.Fatal(err)
 	}
 	publishDirectionAuthorizationForCard(t, db, syntheticPriceCardRegistration(t))
+	enableCardCurrency(t, db, syntheticPriceCardRegistration(t))
 
 	open := fixture.approve(t, approval, "v-open")
 	if sent := fixture.send(t, open); sent.Outcome != pcapplication.QuotationSent {

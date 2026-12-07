@@ -53,6 +53,8 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
+	ppaccess "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/accessidentity"
 	ppcommercial "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/partycommercial"
 	adapter "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/application"
@@ -337,7 +339,7 @@ func assemble(db *bentopg.DB, newerCanonicalization bool) (assembly, error) {
 	if err != nil {
 		return assembly{}, fmt.Errorf("构造价卡收尾用例：%w", err)
 	}
-	rules, err := application.NewRegisterReferenceReviewDutyRuleHandler(dutyRules)
+	rules, err := application.NewRegisterReferenceReviewDutyRuleHandler(dutyRules, ppaccess.HoldableOperatorGrants{})
 	if err != nil {
 		return assembly{}, fmt.Errorf("构造规则登记用例：%w", err)
 	}
@@ -349,12 +351,25 @@ func assemble(db *bentopg.DB, newerCanonicalization bool) (assembly, error) {
 	if err != nil {
 		return assembly{}, fmt.Errorf("构造价格方向授权读口：%w", err)
 	}
+	// 启用范围管住新登记：价卡与金额参考序列的币种得是租户此刻启用着的，与在线登记口同一道门。灌卡之前先启用用到的币种
+	// （parcel-commercial register-reference-enablements）。
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return assembly{}, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+	currencies, err := ppcommercial.NewEnabledCurrencies(gate)
+	if err != nil {
+		return assembly{}, fmt.Errorf("构造启用范围的门：%w", err)
+	}
 	return assembly{
 		cards: application.NewRegisterPriceCardHandler(application.RegisterPriceCardDeps{
 			Catalog: cards, Registered: registered, NewerCanonicalizationEnabled: newerCanonicalization,
 			DirectionAuthorizations: authorizations, RegisteredContent: cards, Clock: systemClock{},
+			EnabledCurrencies: currencies,
 		}),
-		series: application.NewRegisterReferenceSeriesHandler(application.RegisterReferenceSeriesDeps{Register: series}),
+		series: application.NewRegisterReferenceSeriesHandler(application.RegisterReferenceSeriesDeps{
+			Register: series, EnabledCurrencies: currencies, RegisteredVersions: series,
+		}),
 		reviewer: application.NewReviewReferenceSeriesHandler(application.ReviewReferenceSeriesDeps{
 			Versions: series, Reviews: reviews, DutyRules: dutyRules, Clock: systemClock{}, Registered: registered, PricedScopes: cards,
 		}),
@@ -516,7 +531,9 @@ func priceCardExitCode(outcome application.RegisterPriceCardOutcome) int {
 	case application.PriceCardRegistrationConflict, application.PriceCardRegistrationIncomparable,
 		application.PriceCardRegistrationDirectionAuthorizationNotPublished,
 		application.PriceCardRegistrationDirectionAuthorizationNotInForce,
-		application.PriceCardRegistrationDirectionAuthorizationDirectionMismatch:
+		application.PriceCardRegistrationDirectionAuthorizationDirectionMismatch,
+		// 币种租户没启用：卡没入册，续办是先去启用这个币种，与授权没过同归治理格。
+		application.PriceCardRegistrationCurrencyNotEnabled:
 		return exitGovernance
 	case application.PriceCardRegistrationNotAccepted:
 		return exitUsage
@@ -531,7 +548,8 @@ func referenceSeriesExitCode(outcome application.RegisterReferenceSeriesOutcome)
 	switch outcome {
 	case application.ReferenceSeriesRecorded, application.ReferenceSeriesAlreadyOnRegister:
 		return exitRegistered
-	case application.ReferenceSeriesRegistrationConflict, application.ReferenceSeriesRegistrationIncomparable:
+	case application.ReferenceSeriesRegistrationConflict, application.ReferenceSeriesRegistrationIncomparable,
+		application.ReferenceSeriesRegistrationCurrencyNotEnabled:
 		return exitGovernance
 	case application.ReferenceSeriesRegistrationNotAccepted:
 		return exitUsage

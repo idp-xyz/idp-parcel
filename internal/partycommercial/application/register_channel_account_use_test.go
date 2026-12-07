@@ -99,7 +99,7 @@ func registerChannelUseCommand(t *testing.T, grantee string, revision int) appli
 // 填的字段，而那件事本来就没错。
 func TestBusinessUnauthorizedIsItsOwnGradeNotARejectedInput(t *testing.T) {
 	registry := newChannelAccountUseRegistryStub()
-	handler := application.NewRegisterChannelAccountUseHandler(registry)
+	handler := application.NewRegisterChannelAccountUseHandler(registry, channelProductsWith(t, "CH-SG-POST"))
 
 	command := registerChannelUseCommand(t, "operator-1", 1)
 	command.Business = domain.ChannelAccountBusinessUnauthorized
@@ -133,7 +133,7 @@ func TestBusinessUnauthorizedIsItsOwnGradeNotARejectedInput(t *testing.T) {
 // Covers: ADR-0093 决定六在写侧的落点——后继修订不得改换授权双方，判据只在领域信封里一处。
 func TestASecondRevisionCannotBeUsedToSwapTheGrantee(t *testing.T) {
 	registry := newChannelAccountUseRegistryStub()
-	handler := application.NewRegisterChannelAccountUseHandler(registry)
+	handler := application.NewRegisterChannelAccountUseHandler(registry, channelProductsWith(t, "CH-SG-POST"))
 
 	first, err := handler.Register(t.Context(), registerChannelUseCommand(t, "operator-1", 1))
 	if err != nil || first.Outcome() != application.ChannelAccountUseRegistered {
@@ -158,7 +158,7 @@ func TestASecondRevisionCannotBeUsedToSwapTheGrantee(t *testing.T) {
 // 改掉，而已经形成的交易正靠那一刻定依据。
 func TestRevocationNeitherInventsNorRewritesTheMoment(t *testing.T) {
 	registry := newChannelAccountUseRegistryStub()
-	handler := application.NewRegisterChannelAccountUseHandler(registry)
+	handler := application.NewRegisterChannelAccountUseHandler(registry, channelProductsWith(t, "CH-SG-POST"))
 	basis := channelUseValue(t, domain.NewChannelAccountRevocationBasisReference, "holder-notice-1")
 
 	missing, err := handler.Revoke(t.Context(), application.RevokeChannelAccountUseCommand{

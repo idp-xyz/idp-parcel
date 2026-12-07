@@ -175,6 +175,18 @@ export interface AuthorizationRuleRecord extends VersionClosureEcho {
   cancellationAuthorityDeclared: boolean;
   declaredAt?: string;
   cancellationAuthorities: CancellationAuthorityRecord[];
+  /** 这一版带的授予；缺席即这一版没有授予。 */
+  authorityGrant?: AuthorityGrantRecord;
+}
+
+/** 授权规则版本上的那条授予：动作是封闭集原词，等级是租户写下的串，照原词显示。 */
+export interface AuthorityGrantRecord {
+  action: string;
+  legalEntity: string;
+  level: string;
+  scope: string;
+  effectiveStartsAt: string;
+  effectiveEndsAt?: string;
 }
 
 // 信用政策册（0020_credit_policy.sql）。额度两键**恰一在场**：金额行只有 limitMinor（最小货币
@@ -346,6 +358,8 @@ export interface SupplierAgreementRecord {
   supplier?: string;
   legalEntity?: string;
   purchasePlan?: string;
+  /** purchasePlan 之外另约定的采购价卡，按声明顺序；没约定缺席。 */
+  additionalPurchasePlans?: string[];
   agreementScope?: string;
   agreementEffectiveStartsAt?: string;
   agreementEffectiveEndsAt?: string;
@@ -770,6 +784,80 @@ export function listProductChannelMappingRevisions(
   );
 }
 
+// 渠道产品册：映射、账号使用授权与择优取数指着的那一串渠道标识在这里有正文。provider 是渠道服务方（卖这项服务、开面单、
+// 开账单的那一方，经渠道商买的就是渠道商）；carrier 是标称承运商，只供人看与筛，可缺。行上没有状态：停用是带结束时刻的
+// 修订，还收不收新的引用由消费方对区间判断，判据同映射册。
+export interface ChannelProductRecord {
+  tenantId: string;
+  channelProductId: string;
+  revision: number;
+  name: string;
+  providerPartyId: string;
+  carrierPartyId?: string;
+  basis: string;
+  effectiveStartsAt: string;
+  effectiveEndsAt?: string;
+  registeredAt: string;
+}
+
+export interface ChannelProductListResponseBody {
+  outcome: 'CHANNEL_PRODUCTS_LISTED';
+  channelProducts: ChannelProductRecord[];
+  page: CataloguePage;
+}
+
+export interface ChannelProductRevisionListResponseBody {
+  outcome: 'CHANNEL_PRODUCT_REVISIONS_LISTED';
+  channelProductId: string;
+  revisions: ChannelProductRecord[];
+}
+
+export function listChannelProducts(
+  conditions: CatalogueConditions = {},
+  after: string | null = null,
+): Promise<ApiResult<ChannelProductListResponseBody>> {
+  return exchangeMasterData<ChannelProductListResponseBody>(catalogueRequestPath('/commercial-channel-products', conditions, after));
+}
+
+export function listChannelProductRevisions(channelProductId: string): Promise<ApiResult<ChannelProductRevisionListResponseBody>> {
+  return exchangeMasterData<ChannelProductRevisionListResponseBody>(
+    `/commercial-channel-products/${encodeURIComponent(channelProductId)}/revisions`,
+  );
+}
+
+// 渠道账号使用授权册：账号持有人（grantor）允许本公司（grantee）在一段期间、一个范围里用它在某个渠道产品上的账号。status
+// 只有 PUBLISHED 与 REVOKED；自然到期不是状态，由有效区间对时点判。撤销两格只在撤销后在场。
+export interface ChannelAccountUseRecord {
+  tenantId: string;
+  authorizationId: string;
+  revision: number;
+  account: string;
+  grantor: string;
+  grantee: string;
+  channel: string;
+  scope: string;
+  effectiveStartsAt: string;
+  effectiveEndsAt?: string;
+  status: 'PUBLISHED' | 'REVOKED';
+  publishedAt: string;
+  revokedAt?: string;
+  revocationBasis?: string;
+  registeredAt: string;
+}
+
+export interface ChannelAccountUseListResponseBody {
+  outcome: 'CHANNEL_ACCOUNT_USES_LISTED';
+  channelAccountUses: ChannelAccountUseRecord[];
+  page: CataloguePage;
+}
+
+export function listChannelAccountUses(
+  conditions: CatalogueConditions = {},
+  after: string | null = null,
+): Promise<ApiResult<ChannelAccountUseListResponseBody>> {
+  return exchangeMasterData<ChannelAccountUseListResponseBody>(catalogueRequestPath('/commercial-channel-account-uses', conditions, after));
+}
+
 // 本文件的目录读口都已迁到 ADR-0144（票 catalogue-read-pagination-rollout/11）：收条件与游标，答复带 page。两样都可缺——缺即
 // 第一页、缺省序、不筛，表单候选与名称转写这些不翻页的调用方照旧拿到第一页。可排维与筛选维以读口的声明为准，这里不抄一份。
 export function listServiceProducts(
@@ -929,6 +1017,106 @@ export function listRegistrationNumberTypes(
   );
 }
 
+// 注册号类型的参考配置（后端 registrationNumberTypeReferenceBody）：随产品发布的各国家 / 地区的类型。产品不带任何目录条目，
+// 本公司要先采用其中几类（或自己登记），登记公司主体和往来单位时才有类型可选。答的是产品内容，各公司看到的一样。
+export interface RegistrationNumberTypeReferenceItemRecord {
+  typeCode: string;
+  name: string;
+  /** IDENTITY（终身注册号）/ PROFILE（资料层的号）。 */
+  layer: string;
+  format: string;
+  /** 随参考配置发布的合成样例，不指向任何真实主体。 */
+  samples: string[];
+}
+
+export interface RegistrationNumberTypeReferenceRecord {
+  /** 「标识@版本」，采用时原样填进登记口的 adopt。 */
+  reference: string;
+  countryCode: string;
+  version: number;
+  title: string;
+  source: string;
+  types: RegistrationNumberTypeReferenceItemRecord[];
+}
+
+export interface RegistrationNumberTypeReferenceListResponseBody {
+  outcome: string;
+  references: RegistrationNumberTypeReferenceRecord[];
+}
+
+export function listRegistrationNumberTypeReferences(): Promise<ApiResult<RegistrationNumberTypeReferenceListResponseBody>> {
+  return exchangeMasterData<RegistrationNumberTypeReferenceListResponseBody>('/commercial-registration-number-type-references');
+}
+
+// 随产品发布的全部参考配置（后端 referenceConfigurationBody）：规则包里引提交条件、时点语义的格从这里列候选。
+export interface ReferenceConfigurationRecord {
+  /** `REFCFG-1:标识@版本`，原样填进引用格。 */
+  citation: string;
+  identifier: string;
+  version: number;
+  title: string;
+}
+
+export interface ReferenceConfigurationListResponseBody {
+  outcome: string;
+  references: ReferenceConfigurationRecord[];
+}
+
+export function listReferenceConfigurations(): Promise<ApiResult<ReferenceConfigurationListResponseBody>> {
+  return exchangeMasterData<ReferenceConfigurationListResponseBody>('/commercial-reference-configurations');
+}
+
+/**
+ * 登记一笔注册号类型修订（后端 registrationjson.RegistrationNumberTypeDocument）。两种写法二选一：带 adopt 是采用参考配置，
+ * 名称、层、格式与依据取自那一版，这四格不许另写；不带是本公司自己登记，四格都要给。修订 1 是登记，其后是内容更正，
+ * 更正不许改层。
+ */
+export interface RegistrationNumberTypeRegistrationPayload {
+  countryCode: string;
+  typeCode: string;
+  revision: number;
+  effectiveFrom: string;
+  adopt?: string;
+  name?: string;
+  layer?: string;
+  format?: string;
+  basis?: string;
+}
+
+/** 两个写口共用的答复：outcome 是 REGISTERED / DEACTIVATED / ALREADY_REGISTERED / CONTENT_CONFLICT / NOT_ACCEPTED / NOT_FOUND，未受理时 cause 带一句原因。 */
+export interface RegistrationNumberTypeWriteResponseBody {
+  outcome: string;
+  cause?: string;
+}
+
+/** 线格式是批文外壳里恰好一项（与受控批量口同形）；租户取自登录身份，载荷里不带。 */
+export function registerRegistrationNumberType(
+  payload: RegistrationNumberTypeRegistrationPayload,
+): Promise<ApiResult<RegistrationNumberTypeWriteResponseBody>> {
+  return afterPartyWrite(
+    postMasterData<RegistrationNumberTypeWriteResponseBody>('/commercial-registration-number-type-registrations', { types: [payload] }),
+  );
+}
+
+/** 停用是修订链上的新一笔：revision 是册上最新修订加一，错位即拒。停用之后这一类不再收新修订，也不能再启用。 */
+export interface RegistrationNumberTypeDeactivationPayload {
+  countryCode: string;
+  typeCode: string;
+  revision: number;
+  basis: string;
+  at: string;
+}
+
+export function deactivateRegistrationNumberType(
+  payload: RegistrationNumberTypeDeactivationPayload,
+): Promise<ApiResult<RegistrationNumberTypeWriteResponseBody>> {
+  return afterPartyWrite(
+    postMasterData<RegistrationNumberTypeWriteResponseBody>('/commercial-registration-number-type-deactivations', {
+      deactivations: [payload],
+    }),
+  );
+}
+
 export function listPartyRelationships(
   conditions: CatalogueConditions = {},
   after: string | null = null,
@@ -971,6 +1159,44 @@ export function listCustomerAccounts(
   );
 }
 
+// 货主客户账户的解析键：这个账户接单时按哪个范围、哪个责任法人候选、哪个选择锚点、要哪几种商业依据去解析。一个账户一行，
+// 登下就不改；行存在委托那一侧，口在本上下文。结算两节只在必需依据含结算政策 / 信用政策时在场。
+export interface ResolutionKeyRecord {
+  customerAccountId: string;
+  scope: string;
+  legalEntity: string;
+  anchorPolicyVersion: string;
+  anchorAt: string;
+  requiredBases: string[];
+  settlement?: { counterparty: string; chargeScope: string; currency: string };
+  credit?: { level: string; chargeType: string };
+  registeredAt: string;
+}
+
+export interface ResolutionKeyListResponseBody {
+  outcome: 'RESOLUTION_KEYS_LISTED';
+  keys: ResolutionKeyRecord[];
+}
+
+/** 一个账户至多一行，读口不分页。 */
+export function listResolutionKeys(): Promise<ApiResult<ResolutionKeyListResponseBody>> {
+  return exchangeMasterData<ResolutionKeyListResponseBody>('/commercial-resolution-keys');
+}
+
+export const resolutionKeyRegistrationEndpoint = '/commercial-resolution-key-registrations';
+
+/** 载荷是受控 CLI `register-resolution-key` 那一份去掉 tenantId；租户取登录身份。 */
+export function registerResolutionKey(payload: unknown): Promise<ApiResult<RegistrationResponseBody>> {
+  return afterPartyWrite(postMasterData<RegistrationResponseBody>(resolutionKeyRegistrationEndpoint, payload));
+}
+
+/** 解析键登记的三格落点（登记面 `ResolutionKeySaveOutcome` 原名）。内容冲突不是失败：原行不变，换口径要另作决定。 */
+export const resolutionKeyOutcomeLabels: Record<string, string> = {
+  SAVED: '已登记。',
+  ALREADY_REGISTERED: '这个账户已登过同样的解析键，原行不变。',
+  CONTENT_CONFLICT: '这个账户已经登了另一套解析键，原行不变：一行登下就不改。',
+};
+
 // 映射目录不并进 /commercial-service-products：那边上列版本壳（自票 25 起外加一节可缺的产品层交付条件），
 // 这边上列登记册信封（产品×渠道×区间的修订），行形状与修订轴不同（后端读口注释同一条裁决）。
 export function listProductChannelMappings(
@@ -1012,7 +1238,10 @@ export type CommercialRegistrationKind =
   | 'party-relationship'
   | 'identity-deactivation'
   | 'service-product-form'
-  | 'product-channel-mapping';
+  | 'product-channel-mapping'
+  | 'channel-product'
+  | 'channel-account-use'
+  | 'channel-account-use-revocation';
 
 /**
  * 逐类登记端点。路径取「读口册名 + 该类种类词 + -registrations」，与网络、关务、VE
@@ -1034,6 +1263,9 @@ export const commercialRegistrationEndpoints: Record<CommercialRegistrationKind,
   'identity-deactivation': '/commercial-party-identity-deactivations',
   'service-product-form': '/commercial-service-product-form-registrations',
   'product-channel-mapping': '/commercial-product-channel-mapping-registrations',
+  'channel-product': '/commercial-channel-product-registrations',
+  'channel-account-use': '/commercial-channel-account-use-registrations',
+  'channel-account-use-revocation': '/commercial-channel-account-use-revocations',
 };
 
 /**
@@ -1123,6 +1355,26 @@ export const productChannelOutcomeLabels: Record<string, string> = {
   ALREADY_REGISTERED: '已登记过同样的内容，原修订不变。',
   CONTENT_CONFLICT: '内容冲突：这个修订号已登记过不同的内容。要更正，请用下一个修订号登记。',
   NOT_ACCEPTED: '未受理：产品版本不存在或已结束，或修订号对不上。没有写入任何内容。',
+};
+
+/** 渠道产品登记的答案代数，原名同上；未受理多出的原因是服务方或承运商不在往来单位册上、已停用。 */
+export const channelProductOutcomeLabels: Record<string, string> = {
+  REGISTERED: '已登记。',
+  ALREADY_REGISTERED: '已登记过同样的内容，原修订不变。',
+  CONTENT_CONFLICT: '内容冲突：这个修订号已登记过不同的内容。要更正，请用下一个修订号登记。',
+  NOT_ACCEPTED: '未受理：原因见下。没有写入任何内容。',
+};
+
+/**
+ * 渠道账号使用授权登记与撤销的答案代数（`application.ChannelAccountUseOutcome` 原名）。`业务未授权`不并进`未受理`：
+ * 那一格要去向账号持有人取得业务授权，改表单不会成功。
+ */
+export const channelAccountUseOutcomeLabels: Record<string, string> = {
+  REGISTERED: '已登记。',
+  ALREADY_REGISTERED: '已登记过同样的内容，原修订不变。',
+  CONTENT_CONFLICT: '内容冲突：这一笔已登记过不同的内容，原修订不变。',
+  NOT_ACCEPTED: '未受理：原因见下。没有写入任何内容。',
+  BUSINESS_UNAUTHORIZED: '账号持有人还没有给业务授权：先向持有人取得授权再登记。没有写入任何内容。',
 };
 
 // ——参与方关系的结束口（票 ps-external-mark-relations/17）。关系详情抽屉上的「撤销」「到期」两个动作打到这里；替代先只开
