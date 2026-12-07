@@ -15,6 +15,7 @@ import { useMayWriteRegistry } from '../use-operator-grants';
 import { PriceCardEditorPanel, type PriceCardRevision } from './card-editor/PriceCardEditorPanel';
 import { PriceCardDraftsPanel } from './PriceCardDraftsPanel';
 import { PriceCardImportPanel } from './PriceCardImportPanel';
+import { ReferenceCataloguesPanel } from './ReferenceCataloguesPanel';
 import { PriceCardDetailPanel, PriceCardUnits } from './PriceCardDetailPanel';
 import { problemNote } from './presentation';
 import { priceCardStatus, priceCardStatusLabel } from './price-card-content';
@@ -124,6 +125,8 @@ function PriceCardCatalogTable({
   const conditions = priceCardListConditions(useSettledKeyword(search), status);
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listPriceCards);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // 收尾答复由页面垫着：落下之后跟着重取列表，重取在途会把详情面板卸了重挂，面板自己的 state 垫不过去。
+  const [closureNote, setClosureNote] = useState<string | null>(null);
 
   const rows = answer?.kind === 'outcome' ? answer.body.cards : [];
   const visible = priceCardsOfStatus(rows, status, new Date());
@@ -171,7 +174,13 @@ function PriceCardCatalogTable({
           <PriceCardDetailPanel
             row={row}
             mayWrite={mayWrite}
-            onClose={() => setSelectedKey(null)}
+            onClosed={retry}
+            closureNote={closureNote}
+            onClosureNote={setClosureNote}
+            onClose={() => {
+              setSelectedKey(null);
+              setClosureNote(null);
+            }}
             onRevise={(revision) =>
               onRevise({ nonce: Date.now(), planId: row.planId, fromVersion: revision.fromVersion, state: revision.state })
             }
@@ -213,6 +222,7 @@ export function PriceCardCatalogPage() {
           {mayWrite ? <TabsTrigger value="create">新建价卡</TabsTrigger> : null}
           {mayWrite ? <TabsTrigger value="import">导入价卡</TabsTrigger> : null}
           <TabsTrigger value="drafts">草稿与审批</TabsTrigger>
+          <TabsTrigger value="catalogues">分区与偏远表</TabsTrigger>
           {mayWrite ? <TabsTrigger value="advanced">高级：JSON 导入</TabsTrigger> : null}
         </TabsList>
         <TabsContent
@@ -256,6 +266,12 @@ export function PriceCardCatalogPage() {
           className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
         >
           <PriceCardDraftsPanel refreshSignal={draftsSignal} />
+        </TabsContent>
+        <TabsContent
+          value="catalogues"
+          className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
+        >
+          <ReferenceCataloguesPanel mayWrite={mayWrite} />
         </TabsContent>
         {mayWrite ? (
           <TabsContent
