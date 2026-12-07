@@ -6,6 +6,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/outboxintent"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
@@ -29,6 +30,8 @@ func TestPreAcceptanceEstimateAdoptionHandsOffItsEnvelopeInTheSameTransaction(t 
 	if err != nil {
 		t.Fatalf("装配登记口：%v", err)
 	}
+	// 启用范围管住新登记：本用例铺的结算账户是 CNY 的，先让租户启用它。
+	enablementtest.Enable(t, db, "SYN-T1", nil, []string{"CNY"})
 	ctx := t.Context()
 
 	mustExecute := func(command, raw string, wantCode int, wantAnswer string) {

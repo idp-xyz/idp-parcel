@@ -6,6 +6,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	adapter "go.idp.xyz/idp-parcel/internal/collectionremittance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/collectionremittance/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
@@ -52,6 +53,10 @@ func TestCollectionRegisterVerticalOnRealPostgres(t *testing.T) {
 			"custodyBasisRef": "` + basis + `", "openedAt": "2026-08-24T00:00:00Z"
 		}`
 	}
+	// 启用范围管住新登记：币种租户没启用，这一本账归用法格、不落；启用之后同一份开得出，答的是 REGISTERED——被拒那一次
+	// 要是留了账，这里会答 EXISTING。
+	mustExecute(commandSubledger, subledger("SYN-COD-V1"), exitUsage, "币种 EUR 本公司还没有启用")
+	enablementtest.Enable(t, db, "SYN-T1", nil, []string{"EUR"})
 	mustExecute(commandSubledger, subledger("SYN-COD-V1"), exitRegistered, "REGISTERED")
 	mustExecute(commandSubledger, subledger("SYN-COD-V1"), exitRegistered, "EXISTING")
 	mustExecute(commandSubledger, subledger("SYN-COD-V2"), exitNeedsReview, "CONTENT_CONFLICT")

@@ -15,6 +15,14 @@ type RegisterSettlementCatalogueHandler struct {
 	rules       ports.ClaimAmountRuleRegister
 	facts       ports.ChargeConfirmationFactRegister
 	clock       ports.Clock
+	// enabled 接上之后，新登记的供应商应付账户的币种才过启用范围这道门（见 ports.EnabledCurrencies）。
+	enabled ports.EnabledCurrencies
+}
+
+// WithEnabledCurrencies 给登记编排接上启用范围的门。四本册里只有供应商应付账户带币种。
+func (handler *RegisterSettlementCatalogueHandler) WithEnabledCurrencies(enabled ports.EnabledCurrencies) *RegisterSettlementCatalogueHandler {
+	handler.enabled = enabled
+	return handler
 }
 
 func NewRegisterSettlementCatalogueHandler(
@@ -62,6 +70,12 @@ func (handler *RegisterSettlementCatalogueHandler) RegisterSupplierPayableAccoun
 	effect, err := handler.accounts.SaveSupplierPayableAccount(ctx, tenant, registration, handler.clock.Now())
 	if err != nil {
 		return 0, fmt.Errorf("register supplier payable account: %w", err)
+	}
+	// 新落的一行才过启用范围的门；重放与冲突不问。被拒时交回 *CurrencyNotEnabledError，环境事务回滚。
+	if effect == ports.CatalogueRegistered {
+		if err := refuseNewRegistrationInCurrency(ctx, handler.enabled, tenant, registration.Currency()); err != nil {
+			return 0, err
+		}
 	}
 	return effect, nil
 }

@@ -12,6 +12,14 @@ import (
 type RegisterAuditEscalationCeilingHandler struct {
 	ceilings ports.AuditEscalationCeilingRegister
 	clock    ports.Clock
+	// enabled 接上之后，新登记的上限的币种才过启用范围这道门（见 ports.EnabledCurrencies）。
+	enabled ports.EnabledCurrencies
+}
+
+// WithEnabledCurrencies 给登记编排接上启用范围的门。
+func (handler *RegisterAuditEscalationCeilingHandler) WithEnabledCurrencies(enabled ports.EnabledCurrencies) *RegisterAuditEscalationCeilingHandler {
+	handler.enabled = enabled
+	return handler
 }
 
 func NewRegisterAuditEscalationCeilingHandler(
@@ -32,5 +40,15 @@ func (handler *RegisterAuditEscalationCeilingHandler) RegisterAuditEscalationCei
 	if tenant.String() == "" {
 		return 0, fmt.Errorf("%w: tenant", domain.ErrBlankValue)
 	}
-	return handler.ceilings.SaveAuditEscalationCeiling(ctx, tenant, registration, handler.clock.Now())
+	effect, err := handler.ceilings.SaveAuditEscalationCeiling(ctx, tenant, registration, handler.clock.Now())
+	if err != nil {
+		return 0, err
+	}
+	// 新落的一行才过启用范围的门；重放与冲突不问。被拒时交回 *CurrencyNotEnabledError，环境事务回滚。
+	if effect == ports.CatalogueRegistered {
+		if err := refuseNewRegistrationInCurrency(ctx, handler.enabled, tenant, registration.Currency()); err != nil {
+			return 0, err
+		}
+	}
+	return effect, nil
 }

@@ -23,13 +23,41 @@ type OpenSubledgerCommand struct {
 	Ledger domain.Subledger
 }
 
+// CurrencyNotEnabledError 是启用范围的门拒了一本新开的分户账：币种本租户此刻没有启用（见 ports.EnabledCurrencies）。Error()
+// 就是给登记方看的那一句。它是 error 而不是十种答案里的一格：那一句理由要带到登记方面前，而答案只有名字、不带话；进程级入口
+// 按类型认它，归「先去启用再来」那一格，不归未决。被拒时什么都还没写。
+type CurrencyNotEnabledError struct {
+	refusal string
+}
+
+func (err *CurrencyNotEnabledError) Error() string { return err.refusal }
+
 // OpenSubledger 开立一本分户账。它与记账分开，是为了让「已开立但当期无记账」说得
 // 出口——那与「未开立」是相反的答案。
+//
+// 新开的一本账过启用范围的门：币种得是租户此刻启用着的。册上已有这一本时不问——那是重放或内容冲突，照旧由下面按在册的答；
+// 门只在开立这一入口，记账与对账不经它，币种后来停用了，已开的账照样记。
 func (handler *Handler) OpenSubledger(ctx context.Context, command OpenSubledgerCommand) (Outcome, error) {
 	if blank(command.Tenant) ||
 		strings.TrimSpace(command.Ledger.Key().Customer().String()) == "" ||
 		strings.TrimSpace(command.Ledger.CustodyBasis().String()) == "" {
 		return OutcomeNotAccepted, nil
+	}
+
+	if handler.deps.EnabledCurrencies != nil {
+		_, onRegister, err := handler.deps.Subledger.LoadSubledger(ctx, command.Tenant, command.Ledger.Key())
+		if err != nil {
+			return OutcomeUndecided, nil
+		}
+		if !onRegister {
+			refusal, err := handler.deps.EnabledCurrencies.CurrencyRefusal(ctx, command.Tenant, command.Ledger.Key().Currency())
+			if err != nil {
+				return OutcomeUndecided, nil
+			}
+			if refusal != "" {
+				return OutcomeNotAccepted, &CurrencyNotEnabledError{refusal: refusal}
+			}
+		}
 	}
 
 	saved, err := handler.deps.Subledgers.OpenSubledger(ctx, command.Tenant, command.Ledger)

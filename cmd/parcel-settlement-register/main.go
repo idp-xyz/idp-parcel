@@ -34,7 +34,7 @@
 // 退出码按恢复动作分四格（ADR-0029 判据；归格见 fundsAnswer）：0 = 已采用 / 幂等重放（重放不是错误，无恢复
 // 动作）；1 = 用法或输入不合法（含用例的`未受理`——回指非链头、更正未采用的事实、构造门拒——改请求，不是重试；
 // 也含采用信封、核销信封或结算账户已登记信封被框架确定性校验拒收那一格——什么都没登记、要改的是引用的长度或形，
-// 见 execute）；
+// 以及启用范围的门拒了一笔新登记那一格——币种租户没启用，先启用再交；两格都见 execute）；
 // 2 = 内容冲突（同版本字面异内容、同事实第二个首版：绝不覆盖，人工核对既有登记再续办；也含作用域账不平那一格，
 // 见 execute）；3 = 未决（依赖故障，
 // 登记与否未知；也含「行已落、信封未出」那一格——它需要人重跑同一命令补发同一封，不能与已登记同格）。
@@ -57,7 +57,9 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
+	sapartycommercial "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/partycommercial"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -244,6 +246,16 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造结算账户登记：%w", err)
 	}
+	// 启用范围管住新登记：结算账户、供应商应付账户与越权升级上限，币种得是租户此刻启用着的。门与各进程装的是同一只。
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return none, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+	enabledCurrencies, err := sapartycommercial.NewEnabledCurrencies(gate)
+	if err != nil {
+		return none, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+	accountHandler.WithEnabledCurrencies(enabledCurrencies)
 	catalogues, err := sapostgres.NewSettlementCatalogues(db)
 	if err != nil {
 		return none, fmt.Errorf("构造结算读口登记册：%w", err)
@@ -253,6 +265,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造结算读口登记：%w", err)
 	}
+	catalogueHandler.WithEnabledCurrencies(enabledCurrencies)
 	grammars, err := sapostgres.NewAmountGrammars(db)
 	if err != nil {
 		return none, fmt.Errorf("构造金额文法登记册：%w", err)
@@ -277,6 +290,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造越权升级上限登记：%w", err)
 	}
+	ceilingHandler.WithEnabledCurrencies(enabledCurrencies)
 	// 「评价参数已登记」交接口与 accountHandoff 同一只 db、同一只 Outbox Store：BUY 触发册、SELL 计费时点采用册与费用项目
 	// 映射册的行与信封因此落在同一笔环境事务里，停在发起之前或映射不全的评价请求等的就是这封信（ADR-0229 决定五）。
 	parameterHandoff, err := sapostgres.NewOutboxEvaluationParameterRegisteredHandoff(db, outboxStore, systemClock{})
@@ -490,6 +504,12 @@ func execute(ctx context.Context, command string, raw []byte, registrar registra
 		// 追偿认可上的已核销越过了它的金额本体。这一笔连同重算一起回滚；重交同一份永远同一个结果，续办两格相同——
 		// 要人核对指向它的核销与调整、撤掉多出的那一笔——归冲突格，不是未决。
 		return fmt.Sprintf("%s: 未登记——账不平（作用域已确认未结为负，或金额本体上的已核销越过了它的金额），先核对指向它的核销与调整再续办：%v", command, err), exitConflict
+	}
+	var notEnabled *application.CurrencyNotEnabledError
+	if errors.As(err, &notEnabled) {
+		// 启用范围的门拒了这一笔新登记：事务已回滚，行与信封都没落。归用法格——同一份再交仍会被拒，要做的是先启用这个币种
+		// （管理台「基础数据」，或 parcel-commercial register-reference-enablements）。
+		return fmt.Sprintf("%s: 未登记——%v", command, notEnabled), exitUsage
 	}
 	if errors.Is(err, sadomain.ErrCatalogueTargetMissing) {
 		return fmt.Sprintf("%s: 未登记——指向的结算账户还不在账户册上，先登记账户再交这一行：%v", command, err), exitUsage

@@ -28,7 +28,7 @@
 // 退出码：
 //
 //	0 = 已登记/幂等重放/已交出汇付主张/已在已交出态（意图达成）；
-//	1 = 用法或输入不合法（含受理门拒——改请求，重跑同一份没有意义）；
+//	1 = 用法或输入不合法（含受理门拒——改请求，重跑同一份没有意义；也含新开分户账的币种租户没启用——先去启用再来）；
 //	2 = 要人看过再走：内容冲突（同键异内容绝不覆盖）、依据不在册（先把上游那一笔登进来）、
 //	    批次已交出（成员只增不改，要继续归集就形成新批次）；
 //	3 = 未决（依赖故障，登记与否未知，重跑同一命令即可续办）；
@@ -40,6 +40,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -52,6 +53,8 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
+	crpartycommercial "go.idp.xyz/idp-parcel/internal/collectionremittance/adapters/partycommercial"
 	adapter "go.idp.xyz/idp-parcel/internal/collectionremittance/adapters/postgres"
 	crsettlement "go.idp.xyz/idp-parcel/internal/collectionremittance/adapters/settlementaccounting"
 	"go.idp.xyz/idp-parcel/internal/collectionremittance/application"
@@ -202,14 +205,25 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 		return none, fmt.Errorf("构造已采用事实读口适配器：%w", err)
 	}
 
+	// 启用范围管住新登记：新开的分户账，币种得是租户此刻启用着的。门与各进程装的是同一只。
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return none, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+	enabledCurrencies, err := crpartycommercial.NewEnabledCurrencies(gate)
+	if err != nil {
+		return none, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+
 	handler := application.NewHandler(application.Deps{
-		Collections:  collections,
-		Collection:   collectionView,
-		Subledgers:   subledgers,
-		Subledger:    subledgerView,
-		Remittances:  remittances,
-		Remittance:   remittanceView,
-		AdoptedFunds: adoptedFunds,
+		Collections:       collections,
+		Collection:        collectionView,
+		Subledgers:        subledgers,
+		Subledger:         subledgerView,
+		Remittances:       remittances,
+		Remittance:        remittanceView,
+		AdoptedFunds:      adoptedFunds,
+		EnabledCurrencies: enabledCurrencies,
 	})
 	return registrar{handler: handler, transactor: db.Transactor()}, nil
 }
@@ -228,6 +242,12 @@ func execute(ctx context.Context, command string, raw []byte, registrar registra
 		outcome = handled
 		return err
 	})
+	var notEnabled *application.CurrencyNotEnabledError
+	if errors.As(err, &notEnabled) {
+		// 启用范围的门拒了这一本新开的分户账：什么都没写。归用法格——同一份再交仍会被拒，要做的是先启用这个币种
+		// （管理台「基础数据」，或 parcel-commercial register-reference-enablements）。
+		return fmt.Sprintf("%s: 未登记——%v", command, notEnabled), exitUsage
+	}
 	if err != nil {
 		return fmt.Sprintf("%s: 未决：%v", command, err), exitUndecided
 	}
