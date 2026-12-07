@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
+import { LoadingState, OperatorRefusalNote, OperatorRefusalState, TechnicalDetails, UnconfiguredState, httpRows } from '../../components/states';
 import { moduleInfoById } from '../../navigation';
+import { currentDisplayTimeZone, formatInstant } from '../moment';
 import { useMayWriteRegistry } from '../use-operator-grants';
-import { downloadQuotationWorkbook, listQuotationSends, readQuotationSend, recordQuotationReply, registerQuotationPublicationRequirement, type QuotationSendBody, type QuotationSendDetailBody } from './quotation-api';
+import { downloadQuotationWorkbook, listQuotationSends, readQuotationSend, recordQuotationReply, registerQuotationPublicationRequirement, type QuotationSendBody, type QuotationSendDetailBody, type QuotationSendListBody } from './quotation-api';
+import type { ApiResult } from '../catalogue-api';
 import { publishPriceCardDraft } from './api';
 import { priceCardPublicationOutcomeLabels } from './price-card-import';
-import { labelOf } from './presentation';
+import { labelOf, problemNote } from './presentation';
 import { quotationDeliveryNote } from './quotation-send';
 import { quotationReadingLabels, quotationReplyOutcomeLabels, quotationReplyPayload } from './quotation-reply';
 import {
@@ -18,13 +21,22 @@ import {
 
 const info = moduleInfoById['quotation-sends'];
 
+/** 写口答案区：操作者被拒（401/403）按行内一句呈现，与同族页一致；传输与其余各格照旧一句中性话。 */
+function writeNote(answer: ApiResult<unknown>, what: string, fallback: string): ReactNode {
+  if (answer.kind === 'transport') return answer.message;
+  if (answer.kind === 'loginRequired' || answer.kind === 'notGranted') {
+    return <OperatorRefusalNote kind={answer.kind} what={what} />;
+  }
+  return fallback;
+}
+
 /** 发出记录的列表与详情。详情上再下载同一份文件，不新增记录。 */
 export function QuotationSendsPage() {
-  const [items, setItems] = useState<QuotationSendBody[]>([]);
+  const [list, setList] = useState<ApiResult<QuotationSendListBody> | null>(null);
   const [note, setNote] = useState(quotationDeliveryNote);
   const [selected, setSelected] = useState<QuotationSendBody | null>(null);
   const [detail, setDetail] = useState<QuotationSendDetailBody | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<ReactNode | null>(null);
   const [decision, setDecision] = useState<'ACCEPTED' | 'REJECTED'>('ACCEPTED');
   const [repliedAt, setRepliedAt] = useState('');
   const [evidenceIndex, setEvidenceIndex] = useState('');
@@ -34,12 +46,11 @@ export function QuotationSendsPage() {
 
   const load = useCallback(async () => {
     const answer = await listQuotationSends();
-    if (answer.kind !== 'outcome') {
-      setMessage(answer.kind === 'transport' ? answer.message : '发出记录没有读回来');
-      return;
+    // 各格各说各的话：没有授予、未配置、需要登录不是「没有记录」；空态只在读成功且真没有时摆（验收台账 UI/UX 规则）。
+    setList(answer);
+    if (answer.kind === 'outcome') {
+      setNote(answer.body.deliveryNote || quotationDeliveryNote);
     }
-    setItems(answer.body.items);
-    setNote(answer.body.deliveryNote || quotationDeliveryNote);
   }, []);
 
   useEffect(() => {
@@ -82,31 +93,56 @@ export function QuotationSendsPage() {
         <p className="type-caption text-idpxyz-textMuted">{note}</p>
       </header>
       {message ? (
-        <p role="status" className="type-body text-idpxyz-text">
+        <div role="status" className="type-body text-idpxyz-text">
           {message}
-        </p>
+        </div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">
-        <ul className="divide-y divide-idpxyz-border rounded border border-idpxyz-border">
-          {items.length === 0 ? <li className="px-3 py-2 type-body text-idpxyz-textMuted">还没有发出记录</li> : null}
-          {items.map((item) => (
-            <li key={item.quotationId}>
-              <button type="button" className="w-full px-3 py-2 text-left hover:bg-idpxyz-hover" onClick={() => void open(item.quotationId)}>
-                <div className="font-mono text-idpxyz-textBright">{item.quotationId}</div>
-                <div className="type-caption text-idpxyz-textMuted">
-                  {item.counterpartyName} · {item.planId} {item.planVersion}
-                </div>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {list === null ? (
+          <LoadingState label="正在读发出记录" />
+        ) : list.kind === 'outcome' ? (
+          <ul className="divide-y divide-idpxyz-border rounded border border-idpxyz-border">
+            {list.body.items.length === 0 ? <li className="px-3 py-2 type-body text-idpxyz-textMuted">还没有发出记录</li> : null}
+            {list.body.items.map((item) => (
+              <li key={item.quotationId}>
+                <button type="button" className="w-full px-3 py-2 text-left hover:bg-idpxyz-hover" onClick={() => void open(item.quotationId)}>
+                  <div className="font-mono text-idpxyz-textBright">{item.quotationId}</div>
+                  <div className="type-caption text-idpxyz-textMuted">
+                    {item.counterpartyName} · {item.planId} {item.planVersion}
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : list.kind === 'unconfigured' ? (
+          <UnconfiguredState facts={{ owner: info.owner, endpoint: 'GET /commercial-quotation-sends' }} />
+        ) : list.kind === 'loginRequired' || list.kind === 'notGranted' ? (
+          <OperatorRefusalState kind={list.kind} facts={{ owner: info.owner, endpoint: 'GET /commercial-quotation-sends' }} />
+        ) : list.kind === 'callerProblem' ? (
+          <div className="type-body text-idpxyz-danger">
+            <p>
+              发出记录没有读回来：{problemNote(list.code)}
+              {list.detail ? ` ${list.detail}` : ''}
+            </p>
+            <TechnicalDetails rows={httpRows(list.status, list.code)} className="mt-1 text-idpxyz-text" />
+          </div>
+        ) : list.kind === 'noAnswer' ? (
+          <div className="type-body text-idpxyz-danger">
+            <p>这次没读回发出记录：{problemNote(list.code)}；重试是安全的，不会改动任何记录。</p>
+            <TechnicalDetails rows={httpRows(list.status, list.code)} className="mt-1 text-idpxyz-text" />
+          </div>
+        ) : (
+          <div className="type-body text-idpxyz-danger">
+            <p>连不上系统，没能读出发出记录（{list.message}）；检查网络后重试。</p>
+          </div>
+        )}
         {selected ? (
           <article className="space-y-2 rounded border border-idpxyz-border p-3" aria-label={`报价 ${selected.quotationId}`}>
             <h2 className="font-mono text-idpxyz-textBright">{selected.quotationId}</h2>
             <p>相对方 {selected.counterpartyName}</p>
             <p>责任法人 {selected.legalEntityName}</p>
             <p>
-              有效期 {selected.validFrom} 至 {selected.validUntil}（终点不含）
+              有效期 {formatInstant(selected.validFrom)} 至 {formatInstant(selected.validUntil)}（终点不含）
             </p>
             <p>条款 {selected.terms === '' ? '没有另加条款' : selected.terms}</p>
             <p className="type-caption text-idpxyz-textMuted">{quotationDeliveryNote}</p>
@@ -133,9 +169,7 @@ export function QuotationSendsPage() {
                       setMessage(
                         answer.kind === 'outcome'
                           ? (quotationPublicationRequirementOutcomeLabels[answer.body.outcome] ?? answer.body.outcome)
-                          : answer.kind === 'transport'
-                            ? answer.message
-                            : '没有登记',
+                          : writeNote(answer, '登记要求', '没有登记'),
                       );
                       void open(selected.quotationId);
                     });
@@ -162,9 +196,7 @@ export function QuotationSendsPage() {
                     setMessage(
                       answer.kind === 'outcome'
                         ? `发布：${labelOf(priceCardPublicationOutcomeLabels, answer.body.outcome)}`
-                        : answer.kind === 'transport'
-                          ? answer.message
-                          : '没有发布',
+                        : writeNote(answer, '发布这张价卡', '没有发布'),
                     );
                     void open(selected.quotationId);
                   });
@@ -176,28 +208,32 @@ export function QuotationSendsPage() {
             {detail?.conclusion ? <p>{detail.conclusion}</p> : null}
             {detail?.reply ? (
               <p>
-                答复 {detail.reply.decision}，客户时刻 {detail.reply.repliedAt}，证据 {detail.reply.evidenceIndex}
+                答复 {quotationReadingLabels[detail.reply.decision] ?? detail.reply.decision}，客户时刻 {formatInstant(detail.reply.repliedAt)}，证据{' '}
+                {detail.reply.evidenceIndex}
               </p>
             ) : (
               <form
                 className="space-y-2"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  const payload = quotationReplyPayload({
-                    quotationId: selected.quotationId,
-                    decision,
-                    repliedAt,
-                    evidenceIndex,
-                    rejectionReason,
-                    contentDigest: selected.contentDigest,
-                  });
+                  const payload = quotationReplyPayload(
+                    {
+                      quotationId: selected.quotationId,
+                      decision,
+                      repliedAt,
+                      evidenceIndex,
+                      rejectionReason,
+                      contentDigest: selected.contentDigest,
+                    },
+                    currentDisplayTimeZone(),
+                  );
                   if (!payload.repliedAt || payload.evidenceIndex.trim() === '') {
                     setMessage(quotationReplyOutcomeLabels.NOT_ACCEPTED);
                     return;
                   }
                   void recordQuotationReply(payload).then((answer) => {
                     if (answer.kind !== 'outcome') {
-                      setMessage(answer.kind === 'transport' ? answer.message : '没有记下');
+                      setMessage(writeNote(answer, '代录答复', '没有记下'));
                       return;
                     }
                     setMessage(quotationReplyOutcomeLabels[answer.body.outcome] ?? answer.body.conclusion ?? answer.body.outcome);
@@ -206,8 +242,14 @@ export function QuotationSendsPage() {
                 }}
               >
                 <label className="block type-caption text-idpxyz-textMuted">
-                  客户答复时刻（协调世界时）
-                  <input className="mt-0.5 w-full rounded border border-idpxyz-border bg-transparent px-2 py-1" value={repliedAt} onChange={(event) => setRepliedAt(event.target.value)} required />
+                  客户答复时刻（按当地时间 {currentDisplayTimeZone()} 填）
+                  <input
+                    className="mt-0.5 w-full rounded border border-idpxyz-border bg-transparent px-2 py-1"
+                    type="datetime-local"
+                    value={repliedAt}
+                    onChange={(event) => setRepliedAt(event.target.value)}
+                    required
+                  />
                 </label>
                 <label className="block type-caption text-idpxyz-textMuted">
                   证据索引
