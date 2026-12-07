@@ -156,7 +156,7 @@ func TestAPoundWeightIsConvertedExactlyToThePlansKilogramTableUnit(t *testing.T)
 		!step.Exact() || step.Original()[0].String() != "2.5" || step.Converted()[0].String() != "1.133980925" {
 		t.Fatalf("step = %+v", step)
 	}
-	if !explanationHas(evaluation, "unit conversion ACTUAL_WEIGHT: 2.5 LB -> 1.133980925 KG at factor 0.45359237 (exact)") {
+	if !explanationHas(evaluation, "单位换算：实重 2.5 LB 换成 1.133980925 KG（系数 0.45359237，精确）") {
 		t.Fatalf("解释里没有原值原单位、换算值目标单位与系数：%v", evaluation.Explanation())
 	}
 }
@@ -203,7 +203,7 @@ func TestInchSidesAreConvertedToTheVolumetricFactorsCentimetres(t *testing.T) {
 		joinForTest(steps[0].Original()) != "10 10 10" || joinForTest(steps[0].Converted()) != "25.4 25.4 25.4" {
 		t.Fatalf("steps = %+v", steps)
 	}
-	if !explanationHas(converted, "unit conversion DIMENSIONS: 10 x 10 x 10 IN -> 25.4 x 25.4 x 25.4 CM at factor 2.54 (exact)") {
+	if !explanationHas(converted, "单位换算：三边 10 x 10 x 10 IN 换成 25.4 x 25.4 x 25.4 CM（系数 2.54，精确）") {
 		t.Fatalf("解释：%v", converted.Explanation())
 	}
 }
@@ -236,7 +236,7 @@ func TestAKilogramWeightToAPoundTableKeepsEnoughPlacesAndSaysItWasTruncated(t *t
 	if step.Factor() != "100000000/45359237" || step.Exact() || step.Places() != 11 || step.Converted()[0].String() != "2.20462262184" {
 		t.Fatalf("step = factor %s exact %v places %d converted %s", step.Factor(), step.Exact(), step.Places(), step.Converted()[0])
 	}
-	if !explanationHas(evaluation, "1 KG -> 2.20462262184 LB at factor 100000000/45359237 (not a finite decimal: truncated toward zero at 11 decimal places") {
+	if !explanationHas(evaluation, "实重 1 KG 换成 2.20462262184 LB（系数 100000000/45359237，不是有限小数：向零截断到 11 位小数") {
 		t.Fatalf("解释没有如实写截断：%v", evaluation.Explanation())
 	}
 }
@@ -363,7 +363,7 @@ func TestCentimetreSidesToAnInchFactorAreRoundedFromTheExactProduct(t *testing.T
 func TestAnEvaluationInTheTableUnitIsUntouchedByConversion(t *testing.T) {
 	plan := tieredPlan(t, "identity", domain.WeightUnitKilogram, domain.RoundingCeiling, "0.5", nil)
 	evaluation := evaluate(t, "eval-identity", plan, unitInput(t, "1.2", domain.WeightUnitKilogram, nil))
-	if len(evaluation.UnitConversions()) != 0 || explanationHas(evaluation, "unit conversion") {
+	if len(evaluation.UnitConversions()) != 0 || explanationHas(evaluation, "单位换算") {
 		t.Fatalf("单位一致的评价不该有换算：%v %v", evaluation.UnitConversions(), evaluation.Explanation())
 	}
 	raw, err := domain.MarshalEvaluationSnapshot(evaluation)

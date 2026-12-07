@@ -42,6 +42,9 @@ const (
 	PriceCardRegistrationDirectionAuthorizationNotInForce
 	// PriceCardRegistrationDirectionAuthorizationDirectionMismatch：授权的方向与价卡方向不同。未入册。
 	PriceCardRegistrationDirectionAuthorizationDirectionMismatch
+	// PriceCardRegistrationCurrencyNotEnabled：价表的币种本租户此刻没有启用（没登记过或已停用，见 ports.EnabledCurrencies）。
+	// 未入册。续办是先去启用这个币种，不是改卡。
+	PriceCardRegistrationCurrencyNotEnabled
 )
 
 func (outcome RegisterPriceCardOutcome) String() string {
@@ -66,6 +69,8 @@ func (outcome RegisterPriceCardOutcome) String() string {
 		return "DIRECTION_AUTHORIZATION_EXPIRED_OR_CLOSED"
 	case PriceCardRegistrationDirectionAuthorizationDirectionMismatch:
 		return "DIRECTION_AUTHORIZATION_DIRECTION_MISMATCH"
+	case PriceCardRegistrationCurrencyNotEnabled:
+		return "CURRENCY_NOT_ENABLED"
 	default:
 		return ""
 	}
@@ -87,6 +92,8 @@ type RegisterPriceCardCommand struct {
 // DirectionAuthorizations 在入册前核卡上引用的价格方向授权。缺了它，新登记答未决：不能把没核过的引用写成已登记。
 // RegisteredContent 用来认出同一份已入册内容的幂等重放；重放答已登记，不再用授权这道门把重放打成拒绝。生产上它就是
 // 价卡册自己。Clock 是登记时刻；没装时用当前时刻。
+//
+// EnabledCurrencies 接上之后，新登记的卡的币种才过启用范围这道门。没装就不判；生产装配与受控登记口都装。
 type RegisterPriceCardDeps struct {
 	Catalog                      ports.PriceCardCatalog
 	Registered                   ports.PricingParameterRegisteredHandoff
@@ -94,6 +101,7 @@ type RegisterPriceCardDeps struct {
 	DirectionAuthorizations      ports.DirectionAuthorizationReader
 	RegisteredContent            ports.PriceCardVersionLoader
 	Clock                        ports.Clock
+	EnabledCurrencies            ports.EnabledCurrencies
 }
 
 // ErrPriceCardRegistrationHandoffMissing 说明装配没给价卡登记接「参数已登记」交接口。
@@ -147,6 +155,15 @@ func (handler *RegisterPriceCardHandler) Handle(
 		}
 		if refused != 0 {
 			return refused, nil
+		}
+		// 启用范围管住新登记，与授权那道门同一个位置：同一份已入册内容的重放不问，币种后来停用了照样答已登记。
+		notEnabled, gateErr := cardCurrencyNotEnabled(ctx, handler.deps.EnabledCurrencies,
+			command.Registration.Tenant(), command.Registration.Plan())
+		if gateErr != nil {
+			return PriceCardRegistrationUndecided, fmt.Errorf("register price card: %w", gateErr)
+		}
+		if notEnabled {
+			return PriceCardRegistrationCurrencyNotEnabled, nil
 		}
 	}
 
@@ -204,6 +221,23 @@ func (handler *RegisterPriceCardHandler) sameRegisteredContent(
 	incoming := registration.Plan()
 	return stored.CanonicalizationVersion() == incoming.CanonicalizationVersion() &&
 		stored.ContentDigest() == incoming.ContentDigest(), nil
+}
+
+// cardCurrencyNotEnabled 是登记与预览共用的那一次核对：卡的币种就是它那张价表的币种。门没装就不判。
+func cardCurrencyNotEnabled(
+	ctx context.Context,
+	enabled ports.EnabledCurrencies,
+	tenant domain.TenantID,
+	plan domain.PricingPlanVersion,
+) (bool, error) {
+	if enabled == nil {
+		return false, nil
+	}
+	refusal, err := enabled.CurrencyRefusal(ctx, tenant, plan.RateTable().Currency())
+	if err != nil {
+		return false, fmt.Errorf("currency enablement: %w", err)
+	}
+	return refusal != "", nil
 }
 
 // assessCitedDirectionAuthorization 是登记与预览共用的那一次核对。通过时结果为零。读口没装、读失败、

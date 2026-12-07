@@ -144,10 +144,10 @@ func TestATPP036OneRuleOneChargeCodeChargesEachRemoteTierItsOwnAmount(t *testing
 			if got != tc.charge {
 				t.Fatalf("偏远费用行 %q，手算 %q；全部行 %v", got, tc.charge, lineAmounts(evaluation))
 			}
-			if tc.charge != "" && !explanationMentions(evaluation, "looked up by remote tier "+tc.tier) {
+			if tc.charge != "" && !explanationMentions(evaluation, "按偏远档位 "+tc.tier+" 查表") {
 				t.Fatalf("解释没有写明按哪一档查：%v", evaluation.Explanation())
 			}
-			if tc.charge == "" && !explanationMentions(evaluation, "SYN-RULE-REMOTE did not apply") {
+			if tc.charge == "" && !explanationMentions(evaluation, "附加费 SYN-RULE-REMOTE 不收") {
 				t.Fatalf("T0 不收也要留痕未命中：%v", evaluation.Explanation())
 			}
 		})
@@ -252,7 +252,7 @@ func TestATPP038ATierKeyedTableNeedsTheCardToBindARemoteTierCatalogueAndAZoneKey
 	if got := totalOf(t, evaluation); got != "28" {
 		t.Fatalf("合计 %s，手算 28 = 10 + 18", got)
 	}
-	if explanationMentions(evaluation, "looked up by remote tier") {
+	if explanationMentions(evaluation, "按偏远档位") {
 		t.Fatalf("按分区查表的解释不得出现档位字样：%v", evaluation.Explanation())
 	}
 }

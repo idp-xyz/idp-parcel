@@ -13,7 +13,7 @@ import (
 )
 
 // ReferenceReviewDutyRules 实现 ports.ReferenceReviewDutyRuleRegistry：一租户一条参考复核职责规则（0014；ADR-0262 决定一）。
-// 行属实例半边，写口给受控登记口、装配与测试用。
+// 行属实例半边，写口给管理台的登记面与受控登记口。
 //
 // 行只增不改，所以复核读规则不加锁：同一租户读到的那一条在复核那笔事务里不会变。
 type ReferenceReviewDutyRules struct {

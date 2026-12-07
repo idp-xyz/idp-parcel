@@ -137,9 +137,9 @@ func (bounds TotalChargeBounds) adjust(subtotal Money) (*boundAdjustment, string
 			return nil, "", err
 		}
 		return &boundAdjustment{lineID: "bound:minimum", code: MinimumChargeCode(), effect: ChargeEffectAdd, amount: amount},
-			fmt.Sprintf("total bounds: lines sum to %s %s, below the declared minimum %s %s; %s supplement of %s %s added",
+			fmt.Sprintf("合计上下限：各行合计 %s %s，低于卡上下限 %s %s，补收 %s %s（%s）",
 				subtotal.amount.String(), subtotal.currency, bounds.minimum.amount.String(), bounds.minimum.currency,
-				minimumChargeCodeText, amount.amount.String(), amount.currency), nil
+				amount.amount.String(), amount.currency, minimumChargeCodeText), nil
 	}
 	if bounds.maximum != nil && subtotal.amount.Cmp(bounds.maximum.amount) > 0 {
 		difference, err := subtotal.amount.Sub(bounds.maximum.amount)
@@ -151,23 +151,23 @@ func (bounds TotalChargeBounds) adjust(subtotal Money) (*boundAdjustment, string
 			return nil, "", err
 		}
 		return &boundAdjustment{lineID: "bound:maximum", code: MaximumChargeCode(), effect: ChargeEffectDeduct, amount: amount},
-			fmt.Sprintf("total bounds: lines sum to %s %s, above the declared maximum %s %s; %s reduction of %s %s deducted",
+			fmt.Sprintf("合计上下限：各行合计 %s %s，高于卡上上限 %s %s，冲减 %s %s（%s）",
 				subtotal.amount.String(), subtotal.currency, bounds.maximum.amount.String(), bounds.maximum.currency,
-				maximumChargeCodeText, amount.amount.String(), amount.currency), nil
+				amount.amount.String(), amount.currency, maximumChargeCodeText), nil
 	}
-	return nil, fmt.Sprintf("total bounds: lines sum to %s %s, %s; no adjustment",
+	return nil, fmt.Sprintf("合计上下限：各行合计 %s %s，%s，不调整",
 		subtotal.amount.String(), subtotal.currency, bounds.describePosition(subtotal)), nil
 }
 
 // describePosition 写出合计相对上下限的位置：恰好等于哪一端，或落在声明的范围之内。
 func (bounds TotalChargeBounds) describePosition(subtotal Money) string {
 	if bounds.minimum != nil && subtotal.amount.Equal(bounds.minimum.amount) {
-		return fmt.Sprintf("equal to the declared minimum %s %s", bounds.minimum.amount.String(), bounds.minimum.currency)
+		return fmt.Sprintf("恰等于卡上下限 %s %s", bounds.minimum.amount.String(), bounds.minimum.currency)
 	}
 	if bounds.maximum != nil && subtotal.amount.Equal(bounds.maximum.amount) {
-		return fmt.Sprintf("equal to the declared maximum %s %s", bounds.maximum.amount.String(), bounds.maximum.currency)
+		return fmt.Sprintf("恰等于卡上上限 %s %s", bounds.maximum.amount.String(), bounds.maximum.currency)
 	}
-	return "within the declared bounds"
+	return "在卡上上下限之内"
 }
 
 // WithTotalChargeBounds 返回携带总额上下限的结构集合（ADR-0348 决定一）。它做成 builder 而不是构造参数，理由同

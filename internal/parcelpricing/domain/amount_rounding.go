@@ -155,11 +155,11 @@ func (step AmountRoundingStep) explain() string {
 	if step.subject != "" {
 		subject = " " + step.subject
 	}
-	return fmt.Sprintf("rounded %s%s %s %s to %s %s (%s to %s)",
-		step.point, subject,
+	return fmt.Sprintf("金额取整（%s%s）：%s %s → %s %s（%s到 %s）",
+		wordFor(amountRoundingPointWords, string(step.point)), subject,
 		step.before.amount.String(), step.before.currency,
 		step.after.amount.String(), step.after.currency,
-		step.mode, step.increment.amount.String())
+		wordFor(roundingModeWords, string(step.mode)), step.increment.amount.String())
 }
 
 // applyAmountRounding 在某一点对一笔金额取整并交回留痕。策略缺席或该点未声明时金额原样交回、不留痕。

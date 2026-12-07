@@ -43,10 +43,9 @@ func TestLengthFeatureConditionGreaterThanExcludesTheThresholdItself(t *testing.
 	}
 }
 
-// Covers: CONTEXT「换算规则必须版本化声明，判定中不得隐式换算」— R40 以厘米声明上限而价表
-// 按英寸工作，所以一个条件与它所读的特征确实可能在单位上不一致。本包不得替它们换算：卡必须
-// 先把换算声明成一条版本化规则。这种不一致不是学术问题——108 英寸的边是 274.32 cm，越过了
-// 274 cm 的上限，而直接比裸数字会报出相反的结论。
+// R40 以厘米声明上限而价表按英寸工作，条件与它所读的特征确实可能单位不一致：108 英寸的边是 274.32 cm，越过了
+// 274 cm 的上限，直接比裸数字会报出相反的结论。换算只由评价挂上的条件换算器做、并记下系数
+// （TestAnInchSideIsJudgedAgainstACentimetreLimitThroughTheEvaluation）；直接调 Matches 的人仍得到单位不一致。
 func TestLengthFeatureConditionRefusesToCompareAcrossUnits(t *testing.T) {
 	condition, err := domain.NewLengthFeatureCondition(
 		domain.FeatureLongestSide,

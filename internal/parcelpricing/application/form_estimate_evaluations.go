@@ -147,6 +147,9 @@ type FormEstimateEvaluationsCommand struct {
 	// ServiceProduct 是按哪个服务产品选售价卡（ADR-0382 决定二、三），零值即没声明：只看不声明产品的卡。受理前估价由委托的申报
 	// 带进来，试算由发起方声明。
 	ServiceProduct domain.ServiceProductReference
+	// Plan 是运营指名的一版已登记价卡。指名时不按范围选卡，计价范围与价格方向取卡自己的、声明里不另给：同一范围下按供应商
+	// 协议或渠道各取一张的成本卡，按范围试算只会答适用冲突。
+	Plan *domain.VersionReference
 }
 
 // FormEstimateEvaluationsResult 是入口的答复。字段导出、不设访问器，形状随 FormEvaluationFromRequestResult。
@@ -173,6 +176,8 @@ type FormEstimateEvaluationsDeps struct {
 	// Catalogues 比正式评价那一侧宽一格（整版读回）：输入完备性门要读在用分区目录版本的始发维度声明
 	// （ADR-0381 决定二）。postgres 的目录登记册本就两口都实现，装配不另接线。
 	Catalogues ports.EstimateReferenceCatalogues
+	// Plans 按引用读回指名的那一版价卡。可缺：缺了指名试算答不受理。
+	Plans ports.PriceCardVersionLoader
 }
 
 // FormEstimateEvaluationsHandler 是试算编排。
@@ -214,6 +219,9 @@ func (handler *FormEstimateEvaluationsHandler) Handle(
 	ctx context.Context,
 	command FormEstimateEvaluationsCommand,
 ) (FormEstimateEvaluationsResult, error) {
+	if command.Plan != nil {
+		return handler.handleNamedCard(ctx, command)
+	}
 	if !command.accepted() {
 		return FormEstimateEvaluationsResult{Outcome: EstimateNotAccepted}, nil
 	}
@@ -241,6 +249,36 @@ func (handler *FormEstimateEvaluationsHandler) Handle(
 		candidates = append(candidates, candidate)
 	}
 	return FormEstimateEvaluationsResult{Outcome: EstimateEvaluationsFormed, Candidates: candidates}, nil
+}
+
+// handleNamedCard 对指名的那一版价卡试算：读回、范围与方向取卡上的，再走与按范围选出的卡同一条评价路。那一版不在册答未配置；
+// 计价时点不在它的有效期内由评价自己答（VERSION_NOT_APPLICABLE），不在这里另拦。
+func (handler *FormEstimateEvaluationsHandler) handleNamedCard(
+	ctx context.Context,
+	command FormEstimateEvaluationsCommand,
+) (FormEstimateEvaluationsResult, error) {
+	if handler.deps.Plans == nil || command.Scope.String() != "" || command.Direction != "" || command.ServiceProduct.Declared() {
+		return FormEstimateEvaluationsResult{Outcome: EstimateNotAccepted}, nil
+	}
+	plan, found, err := handler.deps.Plans.FindByReference(ctx, command.Tenant, *command.Plan)
+	if err != nil {
+		return undecidedEstimate(EstimatePriceCardLoadUnavailable), nil
+	}
+	if !found {
+		return FormEstimateEvaluationsResult{Outcome: EstimatePriceCardNotConfigured}, nil
+	}
+	command.Scope, command.Direction = plan.Scope(), plan.Direction()
+	if !command.accepted() {
+		return FormEstimateEvaluationsResult{Outcome: EstimateNotAccepted}, nil
+	}
+	candidate, stopped, err := handler.estimate(ctx, command, plan)
+	if err != nil {
+		return FormEstimateEvaluationsResult{}, err
+	}
+	if stopped != nil {
+		return *stopped, nil
+	}
+	return FormEstimateEvaluationsResult{Outcome: EstimateEvaluationsFormed, Candidates: []EstimateCandidate{candidate}}, nil
 }
 
 // applicabilityConflict 是装载报「同一方案两版同时适用」之后的那一步。装载把它作为登记册数据错误交回，恢复动作是交价卡

@@ -238,3 +238,54 @@ func TestReferenceCatalogueReviewDerivesTheInForceVersion(t *testing.T) {
 		t.Fatalf("复核之前的时刻不该有在用：outcome=%d err=%v", outcome, err)
 	}
 }
+
+// TestReferenceCatalogueListingCarriesEntriesAndTheLatestReview 证目录列表：只列本租户的版本，每版带整版映射与复核计数，
+// 最近一次复核取复核时刻最晚的那一条；没复核过的版本不带最近一次复核。
+func TestReferenceCatalogueListingCarriesEntriesAndTheLatestReview(t *testing.T) {
+	register, reviews, transactor := newCatalogueRegisters(t)
+	ctx := t.Context()
+	tenant := evaluationValue(t, domain.NewTenantID, "tenant-d")
+	at := catalogueFrom.Add(48 * time.Hour)
+
+	reviewed := zoneChartRegistration(t, "tenant-d", "SYN-CAT-ZONE", "v1", map[string]string{"902": "Z4", "100": "Z8"})
+	pending := zoneChartRegistration(t, "tenant-d", "SYN-CAT-ZONE-2", "v1", map[string]string{"331": "Z7"})
+	elsewhere := zoneChartRegistration(t, "tenant-e", "SYN-CAT-ZONE", "v1", map[string]string{"902": "Z4"})
+	for _, registration := range []domain.ReferenceCatalogueRegistration{reviewed, pending, elsewhere} {
+		registerCatalogue(t, register, transactor, ctx, registration)
+	}
+	returned, err := domain.NewCatalogueReview(reviewed, reviewSubject(t, "SYN-CAT-REVIEWER"), reviewRule(t, "tenant-d"), at.Add(-2*time.Hour), domain.SeriesReviewReturned, "SYN-REVIEW/zone-v1-typo")
+	if err != nil {
+		t.Fatalf("复核：%v", err)
+	}
+	approved, err := domain.NewCatalogueReview(reviewed, reviewSubject(t, "SYN-CAT-REVIEWER"), reviewRule(t, "tenant-d"), at.Add(-time.Hour), domain.SeriesReviewApproved, "SYN-REVIEW/zone-v1")
+	if err != nil {
+		t.Fatalf("复核：%v", err)
+	}
+	recordCatalogueReview(t, reviews, transactor, ctx, returned)
+	recordCatalogueReview(t, reviews, transactor, ctx, approved)
+
+	rows, err := register.ListReferenceCatalogues(ctx, tenant, 50)
+	if err != nil {
+		t.Fatalf("列目录：%v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("应只列本租户的两版，实有 %d", len(rows))
+	}
+	byID := map[string]ports.ReferenceCatalogueListingRow{}
+	for _, row := range rows {
+		byID[row.Registration.Reference().ID()] = row
+	}
+	first := byID["SYN-CAT-ZONE"]
+	if len(first.Registration.Entries()) != 2 || first.ReviewCount != 2 || first.ApprovedReviewCount != 1 || !first.HasReview ||
+		first.LastReviewDecision != string(domain.SeriesReviewApproved) || first.LastReviewBasis != "SYN-REVIEW/zone-v1" ||
+		first.LastReviewer != "SYN-CAT-REVIEWER" || first.RegisteredAt.IsZero() {
+		t.Fatalf("复核过的那一版：%+v", first)
+	}
+	second := byID["SYN-CAT-ZONE-2"]
+	if second.HasReview || second.ReviewCount != 0 || len(second.Registration.Entries()) != 1 {
+		t.Fatalf("没复核过的那一版：%+v", second)
+	}
+	if limited, err := register.ListReferenceCatalogues(ctx, tenant, 1); err != nil || len(limited) != 1 {
+		t.Fatalf("限一版：%d err=%v", len(limited), err)
+	}
+}

@@ -249,9 +249,9 @@ func TestUnresolvableZoneLeavesTheEvaluationPending(t *testing.T) {
 		outcome ports.CatalogueInForceOutcome
 		wants   string
 	}{
-		"无已登记版本": {ports.CatalogueHasNoRegisteredVersion, "no registered version"},
-		"有版本未复核": {ports.CatalogueHasNoApprovedVersion, "none approved by review"},
-		"种类不合":   {ports.CatalogueKindDisagrees, "another kind"},
+		"无已登记版本": {ports.CatalogueHasNoRegisteredVersion, "还没有登记任何版本"},
+		"有版本未复核": {ports.CatalogueHasNoApprovedVersion, "没有一版复核通过"},
+		"种类不合":   {ports.CatalogueKindDisagrees, "登记的种类"},
 	} {
 		fixture := newCatalogueFixture(t)
 		fixture.inForce.outcome = tc.outcome

@@ -136,6 +136,8 @@ type PackageFeatures struct {
 	addressType      CategoryValue
 	addressNature    AddressNature
 	serviceOptions   []CategoryValue
+	// units 是评价挂上的条件换算器；没挂（直接调 Matches 的人）时特征与阈值单位不同照旧答单位不一致。
+	units *conditionUnits
 }
 
 func NewPackageFeatures(dimensions Dimensions, actualWeight Weight) (PackageFeatures, error) {
@@ -176,6 +178,12 @@ func (features PackageFeatures) WithCategories(
 func (features PackageFeatures) WithAddressNature(nature AddressNature) PackageFeatures {
 	enriched := features
 	enriched.addressNature = nature
+	return enriched
+}
+
+func (features PackageFeatures) withConditionUnits(units *conditionUnits) PackageFeatures {
+	enriched := features
+	enriched.units = units
 	return enriched
 }
 
@@ -358,11 +366,12 @@ func (condition FeatureCondition) ExpectedCategory() (CategoryValue, bool) {
 }
 
 func (condition FeatureCondition) describe() string {
+	feature := wordFor(featureSourceWords, condition.source.String())
+	operator := wordFor(comparisonWords, condition.operator.String())
 	if expected, categorical := condition.ExpectedCategory(); categorical {
-		return condition.source.String() + " " + condition.operator.String() + " " + expected.String()
+		return feature + " " + operator + " " + expected.String()
 	}
-	return condition.source.String() + " " + condition.operator.String() + " " +
-		condition.ThresholdValue().String() + " " + condition.ThresholdUnit()
+	return feature + " " + operator + " " + condition.ThresholdValue().String() + " " + condition.ThresholdUnit()
 }
 
 func (condition FeatureCondition) Matches(features PackageFeatures) (bool, error) {
@@ -375,6 +384,17 @@ func (condition FeatureCondition) Matches(features PackageFeatures) (bool, error
 		if !features.hasDimensions() {
 			return false, ErrFeatureUnavailable
 		}
+		if features.dimensions.unit != condition.lengthThreshold.unit && features.units != nil {
+			sides, err := features.units.sides(features.dimensions, condition.lengthThreshold.unit)
+			if err != nil {
+				return false, err
+			}
+			converted, err := conditionLength(sides, condition.source)
+			if err != nil {
+				return false, err
+			}
+			return condition.operator.holds(converted.Cmp(decimalRat(condition.lengthThreshold.value)))
+		}
 		value, err := features.length(condition.source)
 		if err != nil {
 			return false, err
@@ -386,6 +406,13 @@ func (condition FeatureCondition) Matches(features PackageFeatures) (bool, error
 	case measureVolume:
 		if !features.hasDimensions() {
 			return false, ErrFeatureUnavailable
+		}
+		if features.dimensions.unit != condition.volumeThreshold.unit && features.units != nil {
+			sides, err := features.units.sides(features.dimensions, condition.volumeThreshold.unit)
+			if err != nil {
+				return false, err
+			}
+			return condition.operator.holds(conditionVolume(sides).Cmp(decimalRat(condition.volumeThreshold.value)))
 		}
 		value, err := features.dimensions.Volume()
 		if err != nil {
@@ -401,7 +428,14 @@ func (condition FeatureCondition) Matches(features PackageFeatures) (bool, error
 			return false, err
 		}
 		if value.unit != condition.weightThreshold.unit {
-			return false, ErrWeightUnitMismatch
+			if features.units == nil {
+				return false, ErrWeightUnitMismatch
+			}
+			converted, err := features.units.weight(value, condition.weightThreshold.unit)
+			if err != nil {
+				return false, err
+			}
+			return condition.operator.holds(converted.Cmp(decimalRat(condition.weightThreshold.value)))
 		}
 		observed, threshold = value.value, condition.weightThreshold.value
 	case measureCategory:

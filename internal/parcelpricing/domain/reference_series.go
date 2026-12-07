@@ -226,8 +226,8 @@ func (calculation SurchargeCalculation) describeRate(series map[ReferenceSeriesK
 	if !resolved {
 		return ""
 	}
-	return fmt.Sprintf(" at published %s %s × card factor %s",
-		*calculation.seriesKind, reading.value.String(), calculation.seriesFactor.String())
+	return fmt.Sprintf("，按公布的%s %s × 卡上系数 %s",
+		wordFor(seriesKindWords, string(*calculation.seriesKind)), reading.value.String(), calculation.seriesFactor.String())
 }
 
 // describeAmountSource 写出取当期序列定额的金额取自哪条序列哪一版（ADR-0110 Consequences）。其它计算交回空串。
@@ -239,7 +239,7 @@ func (calculation SurchargeCalculation) describeAmountSource(amounts map[string]
 	if !found || reading.absent {
 		return ""
 	}
-	return fmt.Sprintf(" taken from published amount series %s@%s", reading.reference.ID(), reading.reference.Version())
+	return fmt.Sprintf("（取自公布金额序列 %s@%s）", reading.reference.ID(), reading.reference.Version())
 }
 
 // ConversionStep 记录把卡本币换算为合同结算币种的过程。CONTEXT 要求两侧都留下：换算

@@ -208,6 +208,8 @@ type EstimatePayload struct {
 	// ServiceProduct 是按哪个服务产品选售价卡，写参与方与商业的服务产品对象标识（ADR-0382 决定二、三）。不带即只看不声明产品
 	// 的卡，不替发起方猜一个产品。
 	ServiceProduct string `json:"serviceProduct"`
+	// Plan 指名一版已登记的价卡试算。带了就不按范围选卡：scope、direction 与 serviceProduct 都不许再带，范围与方向取卡上的。
+	Plan *planReferenceBody `json:"plan"`
 }
 
 type estimateWeight struct {
@@ -244,13 +246,28 @@ func (payload EstimatePayload) Command(tenant domain.TenantID) (application.Form
 	malformed := func(field string, err error) (application.FormEstimateEvaluationsCommand, error) {
 		return application.FormEstimateEvaluationsCommand{}, fmt.Errorf("%w: %s: %v", ErrMalformedRequest, field, err)
 	}
-	scope, err := domain.NewPricingScopeID(payload.Scope)
-	if err != nil {
-		return malformed("scope", err)
-	}
-	direction, err := domain.NewPricingDirection(payload.Direction)
-	if err != nil {
-		return malformed("direction", err)
+	var (
+		scope     domain.PricingScopeID
+		direction domain.PricingDirection
+		named     *domain.VersionReference
+		err       error
+	)
+	if payload.Plan != nil {
+		if payload.Scope != "" || payload.Direction != "" || payload.ServiceProduct != "" {
+			return malformed("plan", fmt.Errorf("a named price card carries its own scope and direction; scope, direction and serviceProduct must be absent"))
+		}
+		reference, referenceErr := domain.NewVersionReferenceIdentity(domain.ArtifactPricingPlan, payload.Plan.ID, payload.Plan.Version)
+		if referenceErr != nil {
+			return malformed("plan", referenceErr)
+		}
+		named = &reference
+	} else {
+		if scope, err = domain.NewPricingScopeID(payload.Scope); err != nil {
+			return malformed("scope", err)
+		}
+		if direction, err = domain.NewPricingDirection(payload.Direction); err != nil {
+			return malformed("direction", err)
+		}
 	}
 	basisAt, err := time.Parse(time.RFC3339Nano, payload.BasisAt)
 	if err != nil {
@@ -274,6 +291,7 @@ func (payload EstimatePayload) Command(tenant domain.TenantID) (application.Form
 		BasisAt:   basisAt,
 		Weight:    weight,
 		Zone:      payload.Zone,
+		Plan:      named,
 	}
 	if payload.Dimensions != nil {
 		dimensions, err := payload.Dimensions.domain()

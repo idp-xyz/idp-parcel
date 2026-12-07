@@ -237,9 +237,9 @@ func TestUnresolvedSeriesLeavesTheEvaluationPendingWithAReason(t *testing.T) {
 		outcome ports.InForceOutcome
 		wants   string
 	}{
-		"无已登记版本": {ports.SeriesHasNoRegisteredVersion, "no registered version"},
-		"有版本未复核": {ports.SeriesHasNoApprovedVersion, "none approved by review"},
-		"种类不合":   {ports.SeriesKindDisagrees, "another kind"},
+		"无已登记版本": {ports.SeriesHasNoRegisteredVersion, "还没有登记任何版本"},
+		"有版本未复核": {ports.SeriesHasNoApprovedVersion, "没有一版复核通过"},
+		"种类不合":   {ports.SeriesKindDisagrees, "登记的种类"},
 	}
 	for label, tc := range cases {
 		fixture := newSeriesFixture(t)
@@ -267,7 +267,7 @@ func TestUnresolvedSeriesLeavesTheEvaluationPendingWithAReason(t *testing.T) {
 		t.Fatalf("gap handle: %v", err)
 	}
 	evaluation, _ := result.Evaluation()
-	if evaluation.Status() != domain.EvaluationPending || len(result.SeriesResolutionNotes()) != 1 || !strings.Contains(result.SeriesResolutionNotes()[0], "no period covering") {
+	if evaluation.Status() != domain.EvaluationPending || len(result.SeriesResolutionNotes()) != 1 || !strings.Contains(result.SeriesResolutionNotes()[0], "没有覆盖计价时间") {
 		t.Fatalf("gap: status = %q notes = %#v", evaluation.Status(), result.SeriesResolutionNotes())
 	}
 }

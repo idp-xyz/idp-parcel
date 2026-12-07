@@ -63,8 +63,8 @@ func TestTheDemoFBACardNamesItsProductAndPricesTheDemoBoxPerKilogramByHand(t *te
 		total       string
 		explained   string
 	}{
-		{"Z1 新加坡 018", "018000", "384", "16 KG at 24 per KG"},
-		{"Z2 新加坡 238", "238000", "336", "16 KG at 21 per KG"},
+		{"Z1 新加坡 018", "018000", "384", "16 KG × 单价 24/KG"},
+		{"Z2 新加坡 238", "238000", "336", "16 KG × 单价 21/KG"},
 	} {
 		t.Run(box.name, func(t *testing.T) {
 			route, err := domain.NewPostalRoute("200000", box.destination)

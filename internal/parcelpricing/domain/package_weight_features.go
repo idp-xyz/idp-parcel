@@ -119,7 +119,8 @@ func (structures PricingPlanStructures) volumetricThresholdScale() uint32 {
 // 同一种结果」的声明错误，放到评价期只会在每次评价上重复失败：
 //
 //   - 体积重要卡声明了体积系数：未声明系数的卡（只按实重计价）根本算不出体积重；
-//   - 两个量都落在价表的重量单位上，阈值须用同一个单位（特征判定不换算阈值，ADR-0346 决定六）；
+//   - 两个量都落在价表的重量单位上，阈值须用同一个单位：体积重可能是截断过的换算值，阈值的小数位要并入截断边界
+//     （ADR-0347 决定五），这一论证只在同一单位上成立；
 //   - 条件最低计价重量的触发条件不读自身计价重量，那一道在 NewConditionalMinimumWeight 上，不在这里。
 func (structures PricingPlanStructures) checkPackageWeightReads(weight PricingWeightPolicy, tableUnit WeightUnit) error {
 	for _, predicate := range structures.packageWeightPredicates() {
@@ -155,11 +156,11 @@ func packageOwnWeights(request EvaluationRequest) (PricingWeightResult, []UnitCo
 // explainOwnWeights 写下条件读到的那两个值，使未命中的规则也说得出它拿什么比：这两个值在费用行与正式计价重量
 // 里都不单独出现（后者可能已被条件最低计价重量抬高）。
 func (result PricingWeightResult) explainOwnWeights() string {
-	volumetric := "not declared"
+	volumetric := "未声明"
 	if result.volumetric != nil {
 		volumetric = result.volumetric.value.String() + " " + string(result.volumetric.unit)
 	}
-	return fmt.Sprintf("package weights read by conditions, before any conditional minimum: volumetric=%s; chargeable=%s %s",
+	return fmt.Sprintf("条件读的包裹重量（未经条件最低计价重量抬高）：体积重 %s；计费重 %s %s",
 		volumetric, result.rounded.value.String(), result.rounded.unit)
 }
 

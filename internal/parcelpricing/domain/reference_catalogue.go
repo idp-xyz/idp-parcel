@@ -320,8 +320,8 @@ func resolveCatalogueValue(link ReferenceCatalogueLink, input PricingInputSnapsh
 		return "", "", fmt.Errorf("%w: %s catalogue %s@%s has no entry for destination %s",
 			unresolved, link.kind, reading.reference.ID(), reading.reference.Version(), destination)
 	}
-	return reading.value, fmt.Sprintf("reference catalogue %s resolved to %s from %s@%s for destination %s",
-		link.kind, reading.value, reading.reference.ID(), reading.reference.Version(), destination), nil
+	return reading.value, fmt.Sprintf("%s：目的邮编 %s 查得 %s（%s@%s）",
+		wordFor(catalogueKindWords, string(link.kind)), destination, reading.value, reading.reference.ID(), reading.reference.Version()), nil
 }
 
 func validCatalogueLinks(links []ReferenceCatalogueLink) bool {

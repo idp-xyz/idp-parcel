@@ -29,6 +29,7 @@ func TestTheNewerCanonicalizationRefusalHasItsOwnExitCode(t *testing.T) {
 		application.PriceCardRegistrationDirectionAuthorizationNotPublished:      exitGovernance,
 		application.PriceCardRegistrationDirectionAuthorizationNotInForce:        exitGovernance,
 		application.PriceCardRegistrationDirectionAuthorizationDirectionMismatch: exitGovernance,
+		application.PriceCardRegistrationCurrencyNotEnabled:                      exitGovernance,
 	}
 	for outcome, want := range codes {
 		if code := priceCardExitCode(outcome); code != want {
@@ -91,6 +92,15 @@ func TestTheControlledRegistrationOfANewerCanonicalizationWaitsForTheSwitch(t *t
 	if _, found, err := cards.ReadPriceCardContent(t.Context(), registration.Tenant(), registration.Plan().Reference()); err != nil || found {
 		t.Fatalf("开关关着时册上不该有这张卡：found=%v err=%v", found, err)
 	}
+	// 启用范围管住新登记：卡的币种租户没启用，受控登记口答 CURRENCY_NOT_ENABLED、归治理格，册上仍没有这张卡；启用之后照常入册。
+	if message, code := run(on, newer); code != exitGovernance || !strings.Contains(message, "CURRENCY_NOT_ENABLED") {
+		t.Fatalf("币种没启用：%q code=%d", message, code)
+	}
+	if _, found, err := cards.ReadPriceCardContent(t.Context(), registration.Tenant(), registration.Plan().Reference()); err != nil || found {
+		t.Fatalf("币种没启用时册上不该有这张卡：found=%v err=%v", found, err)
+	}
+	enableCardCurrency(t, db, registration)
+	enableCardCurrency(t, db, seeded)
 	if message, code := run(on, newer); code != exitRegistered || !strings.Contains(message, "RECORDED") {
 		t.Fatalf("开关开着：%q code=%d", message, code)
 	}

@@ -50,9 +50,8 @@ func TestConditionRefusesAThresholdThatDoesNotMeasureItsFeature(t *testing.T) {
 	}
 }
 
-// Covers: CONTEXT「特征判定使用的单位与价表单位可以不同，换算规则必须版本化声明，判定中
-// 不得隐式换算」— 跨单位比较等于只凭数字定规则。卡上以公制声明阈值、价表却用英制，所以
-// 这种不匹配是真实业务，不是理论情形。
+// 跨单位比裸数字等于只凭数字定规则。卡上以公制声明阈值、价表却用英制是真实业务；换算只由评价挂上的条件换算器做并
+// 记下系数（condition_units_test.go），没挂换算器的 Matches 一律答单位不一致，不悄悄比数字。
 func TestConditionRefusesAThresholdMeasuredInAnotherUnit(t *testing.T) {
 	sides := dimensions(t, "100", "40", "30", domain.LengthUnitInch)
 	packageFeatures := featuresWithWeight(t, sides, weight(t, "70", domain.WeightUnitKilogram))

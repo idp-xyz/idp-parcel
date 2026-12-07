@@ -13,7 +13,7 @@ import (
 )
 
 // PriceCardApprovalDutyRules 实现 ports.PriceCardApprovalDutyRuleRegistry：一租户一条价卡发布审批职责规则（0012；
-// ADR-0101 决定六）。行属实例半边，写口今天只给装配与测试用。
+// ADR-0101 决定六）。行属实例半边，写口给管理台的登记面。
 type PriceCardApprovalDutyRules struct {
 	db *bentopg.DB
 }

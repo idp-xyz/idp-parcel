@@ -155,7 +155,7 @@ func TestOverweightSurchargeTriggersOnTheChargeableWeightAtTheBoundary(t *testin
 			if got := ownWeightTotal(t, evaluation); got != test.total {
 				t.Fatalf("total = %s, want %s", got, test.total)
 			}
-			if !explanationMentions(evaluation, "chargeable="+strings.ReplaceAll(test.chargeable, " kg", " KG")) {
+			if !explanationMentions(evaluation, "计费重 "+strings.ReplaceAll(test.chargeable, " kg", " KG")) {
 				t.Fatalf("explanation = %v, want the chargeable weight %s recorded for the condition", evaluation.Explanation(), test.chargeable)
 			}
 		})
@@ -220,7 +220,7 @@ func TestChargeableWeightFeatureDoesNotSeeTheConditionalMinimumRaise(t *testing.
 	if hasChargeCode(evaluation, "OVERWEIGHT_SURCHARGE") {
 		t.Fatalf("the 30 kg raise leaked into the chargeable weight feature; explanation=%v", evaluation.Explanation())
 	}
-	if !explanationMentions(evaluation, "chargeable=5 KG") {
+	if !explanationMentions(evaluation, "计费重 5 KG") {
 		t.Fatalf("explanation = %v, want chargeable=5 KG", evaluation.Explanation())
 	}
 }
@@ -274,7 +274,8 @@ func TestAConditionalMinimumCannotBeTriggeredByTheChargeableWeight(t *testing.T)
 }
 
 // Covers: ADR-0347 决定二、三——读体积重与自身计价重量的条件在装配时校验：只按实重计价的卡没有体积系数，读体积重无从算起；
-// 阈值须用价表的重量单位（特征判定不换算阈值）；读实重的条件阈值单位不受这一道管（既有行为不变）。
+// 阈值须用价表的重量单位（体积重可能是截断过的换算值，阈值要并入截断边界，ADR-0347 决定五）；读实重的条件阈值单位
+// 不受这一道管，评价按精确值换算比较。
 func TestPlanAssemblyRefusesConditionsThatCanNeverBeEvaluated(t *testing.T) {
 	volumetricOnActualOnly := structuresOf(t, weightSurcharge(t, "bulky", "BULKY",
 		ownWeightTrigger(t, domain.FeatureVolumetricWeight, domain.ComparisonGreaterThan, "20", domain.WeightUnitKilogram), "7"))
@@ -363,7 +364,7 @@ func TestAnAggregateConditionReadsVolumetricWeightDerivedFromPieceDimensions(t *
 	if evaluation.Status() != domain.EvaluationCompleted || !hasChargeCode(evaluation, "BULKY") {
 		t.Fatalf("status=%s issues=%v，13.2 千克体积重应触发 > 10", evaluation.Status(), issueCodes(evaluation))
 	}
-	if !explanationMentions(evaluation, "volumetric=13.2 KG") {
+	if !explanationMentions(evaluation, "体积重 13.2 KG") {
 		t.Fatalf("解释 = %v", evaluation.Explanation())
 	}
 }
@@ -392,14 +393,14 @@ func TestChargeableWeightReadsTheConvertedWeightAndDoesNotRecordTheConversionTwi
 	}
 	conversions := 0
 	for _, line := range evaluation.Explanation() {
-		if strings.HasPrefix(line, "unit conversion") {
+		if strings.HasPrefix(line, "单位换算") {
 			conversions++
 		}
 	}
 	if conversions != 1 {
 		t.Fatalf("conversion explanation lines = %d, want 1; explanation=%v", conversions, evaluation.Explanation())
 	}
-	if !explanationMentions(evaluation, "chargeable=23 KG") {
+	if !explanationMentions(evaluation, "计费重 23 KG") {
 		t.Fatalf("explanation = %v, want chargeable=23 KG", evaluation.Explanation())
 	}
 
@@ -470,7 +471,7 @@ func TestAPlanThatDoesNotReadTheDerivedWeightsPaysNothingForThem(t *testing.T) {
 	if evaluation.Status() != domain.EvaluationCompleted || !hasChargeCode(evaluation, "ACTUAL_HEAVY") {
 		t.Fatalf("status=%s issues=%v", evaluation.Status(), issueCodes(evaluation))
 	}
-	if explanationMentions(evaluation, "package weights read by conditions") {
+	if explanationMentions(evaluation, "条件读的包裹重量") {
 		t.Fatalf("a plan that reads neither derived weight got the extra explanation line: %v", evaluation.Explanation())
 	}
 }

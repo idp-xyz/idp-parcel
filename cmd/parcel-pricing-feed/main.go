@@ -33,6 +33,8 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
+	ppcommercial "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/partycommercial"
 	adapter "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/sourcefeed"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/application"
@@ -173,6 +175,15 @@ func assemble(db *bentopg.DB, sourceRoot string, clock ports.Clock, observer por
 	if err != nil {
 		return assembly{}, fmt.Errorf("构造价卡册：%w", err)
 	}
+	// 启用范围管住新登记：喂价走的是同一条登记路，金额序列的新版本同样要币种启用着。
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return assembly{}, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+	currencies, err := ppcommercial.NewEnabledCurrencies(gate)
+	if err != nil {
+		return assembly{}, fmt.Errorf("构造启用范围的门：%w", err)
+	}
 	return assembly{
 		feed: application.NewFeedReferenceSeriesHandler(application.FeedReferenceSeriesDeps{
 			Bindings:     bindings,
@@ -186,6 +197,8 @@ func assemble(db *bentopg.DB, sourceRoot string, clock ports.Clock, observer por
 			Observer:     observer,
 			Registered:   registered,
 			PricedScopes: cards,
+
+			EnabledCurrencies: currencies,
 		}),
 		bindings: application.NewRegisterSourceConnectorBindingHandler(application.RegisterSourceConnectorBindingDeps{Bindings: bindings}),
 	}, nil

@@ -351,7 +351,11 @@ func (table RateTableVersion) lookupBracket(zone string, weight Weight) (RateSel
 	if match == nil {
 		return RateSelection{}, fmt.Errorf("%w: zone %s, weight %s %s", ErrNoMatchingRate, zone, weight.value.String(), weight.unit)
 	}
-	explanation := fmt.Sprintf("rate entry %s matched zone %s and interval [%s,%s) %s",
-		match.id.String(), match.zone, match.minimum.value.String(), rateMaximumText(*match), match.minimum.unit)
+	upper := "∞"
+	if match.hasMaximum {
+		upper = match.maximum.value.String()
+	}
+	explanation := fmt.Sprintf("价表格 %s：分区 %s，重量区间 [%s, %s) %s",
+		match.id.String(), match.zone, match.minimum.value.String(), upper, match.minimum.unit)
 	return RateSelection{family: table.family, id: match.id, zone: zone, amount: match.amount, explanation: explanation}, nil
 }

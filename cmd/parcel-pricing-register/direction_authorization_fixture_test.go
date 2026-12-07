@@ -10,6 +10,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	domain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	pcdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
@@ -27,6 +28,23 @@ func publishDirectionAuthorizationForCard(t *testing.T, db *bentopg.DB, registra
 
 func publishDirectionAuthorizationForPricingSeed(t *testing.T, db *bentopg.DB, file string) {
 	t.Helper()
+	publishDirectionAuthorizationForCard(t, db, pricingSeedRegistration(t, file))
+}
+
+// enableCardCurrency 给这张卡的租户启用卡的币种（价表的币种）。启用范围管住新登记：经生产装配预览、登记或发布一张卡之前，
+// 币种得先启用着。与方向授权分成两个帮手，是让用例能在两者之间钉「授权过了、币种没启用」那一格。
+func enableCardCurrency(t *testing.T, db *bentopg.DB, registration domain.PriceCardRegistration) {
+	t.Helper()
+	enablementtest.Enable(t, db, registration.Tenant().String(), nil, []string{registration.Plan().RateTable().Currency().String()})
+}
+
+func enableCurrencyForPricingSeed(t *testing.T, db *bentopg.DB, file string) {
+	t.Helper()
+	enableCardCurrency(t, db, pricingSeedRegistration(t, file))
+}
+
+func pricingSeedRegistration(t *testing.T, file string) domain.PriceCardRegistration {
+	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "demo-seeds", "data", "pricing", file))
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +53,7 @@ func publishDirectionAuthorizationForPricingSeed(t *testing.T, db *bentopg.DB, f
 	if err != nil {
 		t.Fatal(err)
 	}
-	publishDirectionAuthorizationForCard(t, db, registration)
+	return registration
 }
 
 func publishDirectionAuthorization(ctx context.Context, db *bentopg.DB, registration domain.PriceCardRegistration) error {

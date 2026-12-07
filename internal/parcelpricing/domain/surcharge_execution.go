@@ -117,7 +117,7 @@ func (structures PricingPlanStructures) resolveSurcharges(reading surchargeConte
 				case errors.Is(err, errSeriesAmountOutOfWindow):
 					// 窗外不计收（ADR-0110 Decision 三）：条件成立了，卡说这期不收——留痕但不成行、不进互斥竞争。
 					outcome.selected = false
-					outcome.note = fmt.Sprintf("series amount out of window; the card declares %s", OutOfWindowNotCharged)
+					outcome.note = fmt.Sprintf("这一期没有公布金额，卡上声明窗外%s", wordFor(outOfWindowWords, string(OutOfWindowNotCharged)))
 				case err != nil:
 					return nil, err
 				default:
@@ -140,7 +140,7 @@ func (calculation SurchargeCalculation) describeTableKey(tier CategoryValue) str
 	if !calculation.usesRemoteTierKey() {
 		return ""
 	}
-	return fmt.Sprintf(" looked up by remote tier %s", tier)
+	return fmt.Sprintf("（按偏远档位 %s 查表）", tier)
 }
 
 // needsBasis 报出给这项计算定值是否需要仍在收集中的费用行。取较大值从任一操作数继承
@@ -275,11 +275,11 @@ func selectWithinExclusivityGroups(outcomes []surchargeOutcome) error {
 		}
 		if preferred {
 			outcomes[index].selected = false
-			outcomes[index].note = fmt.Sprintf("suppressed by %s in exclusivity group %s", outcomes[incumbent].rule.id, group)
+			outcomes[index].note = fmt.Sprintf("在互斥组 %s 里让位给 %s", group, outcomes[incumbent].rule.id)
 			continue
 		}
 		outcomes[incumbent].selected = false
-		outcomes[incumbent].note = fmt.Sprintf("suppressed by %s in exclusivity group %s", outcome.rule.id, group)
+		outcomes[incumbent].note = fmt.Sprintf("在互斥组 %s 里让位给 %s", group, outcome.rule.id)
 		best[group] = index
 	}
 	return nil
@@ -304,12 +304,11 @@ func preferSurcharge(incumbent, challenger surchargeOutcome) (bool, error) {
 func (outcome surchargeOutcome) explain() string {
 	switch {
 	case !outcome.matched:
-		return fmt.Sprintf("surcharge %s did not apply: %s not met",
-			outcome.rule.id, outcome.rule.condition.describe())
+		return fmt.Sprintf("附加费 %s 不收：条件不成立（%s）", outcome.rule.id, outcome.rule.condition.describe())
 	case !outcome.selected:
-		return fmt.Sprintf("surcharge %s applied but was not collected: %s", outcome.rule.id, outcome.note)
+		return fmt.Sprintf("附加费 %s 条件成立但不收：%s", outcome.rule.id, outcome.note)
 	default:
-		return fmt.Sprintf("surcharge %s applied for %s%s", outcome.rule.id, outcome.amount.amount.String(), outcome.source)
+		return fmt.Sprintf("附加费 %s 收 %s%s", outcome.rule.id, outcome.amount.amount.String(), outcome.source)
 	}
 }
 

@@ -164,10 +164,24 @@ func (register *ReferenceCatalogueVersions) LoadVersion(
 		return domain.ReferenceCatalogueRegistration{}, false, fmt.Errorf("load reference catalogue version: %w", err)
 	}
 
+	registration, err := rehydrateCatalogueRow(tenant, catalogueID, catalogueVersion, kind, entryCount, canonicalization, digest, snapshot)
+	if err != nil {
+		return domain.ReferenceCatalogueRegistration{}, false, fmt.Errorf("load reference catalogue version: %w", err)
+	}
+	return registration, true, nil
+}
+
+// rehydrateCatalogueRow 整版重验一行快照，再与比对列交叉核——列与快照分岔说明行被改过。
+func rehydrateCatalogueRow(
+	tenant domain.TenantID,
+	catalogueID, catalogueVersion, kind string,
+	entryCount int,
+	canonicalization, digest string,
+	snapshot []byte,
+) (domain.ReferenceCatalogueRegistration, error) {
 	registration, err := domain.RehydrateReferenceCatalogueRegistration(snapshot)
 	if err != nil {
-		return domain.ReferenceCatalogueRegistration{}, false, fmt.Errorf(
-			"load reference catalogue version: %s/%s：%w", catalogueID, catalogueVersion, err)
+		return domain.ReferenceCatalogueRegistration{}, fmt.Errorf("%s/%s：%w", catalogueID, catalogueVersion, err)
 	}
 	if registration.Tenant() != tenant ||
 		registration.Reference().ID() != catalogueID ||
@@ -176,13 +190,85 @@ func (register *ReferenceCatalogueVersions) LoadVersion(
 		len(registration.Entries()) != entryCount ||
 		registration.Canonicalization() != canonicalization ||
 		registration.ContentDigest() != digest {
-		return domain.ReferenceCatalogueRegistration{}, false, fmt.Errorf(
-			"load reference catalogue version: comparison columns disagree with the snapshot for %s/%s", catalogueID, catalogueVersion)
+		return domain.ReferenceCatalogueRegistration{}, fmt.Errorf(
+			"comparison columns disagree with the snapshot for %s/%s", catalogueID, catalogueVersion)
 	}
-	return registration, true, nil
+	return registration, nil
+}
+
+// ListReferenceCatalogues 实现 ports.ReferenceCatalogueListing：本租户登过的各版目录，新登的在前，每版带复核计数与最近一次
+// 复核。没有「在用」一格：在用相对计价基准时点而定，目录页没有那个时刻。
+func (register *ReferenceCatalogueVersions) ListReferenceCatalogues(
+	ctx context.Context,
+	tenant domain.TenantID,
+	limit int,
+) ([]ports.ReferenceCatalogueListingRow, error) {
+	if tenant.String() == "" || limit <= 0 {
+		return nil, fmt.Errorf("list reference catalogues: tenant and a positive limit are required")
+	}
+	querier, err := register.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list reference catalogues: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT v.catalogue_id, v.catalogue_version, v.kind, v.entry_count, v.canonicalization, v.content_digest,
+		        v.snapshot, v.registered_at,
+		        counts.reviews, counts.approved,
+		        last.reviewed_at, last.decision, last.reviewer, last.basis
+		   FROM parcel_pricing.reference_catalogue_version v
+		   CROSS JOIN LATERAL (
+		        SELECT count(*) AS reviews, count(*) FILTER (WHERE r.decision = 'APPROVED') AS approved
+		          FROM parcel_pricing.reference_catalogue_review r
+		         WHERE r.tenant_id = v.tenant_id AND r.catalogue_id = v.catalogue_id AND r.catalogue_version = v.catalogue_version
+		   ) counts
+		   LEFT JOIN LATERAL (
+		        SELECT r.reviewed_at, r.decision, r.reviewer, r.basis
+		          FROM parcel_pricing.reference_catalogue_review r
+		         WHERE r.tenant_id = v.tenant_id AND r.catalogue_id = v.catalogue_id AND r.catalogue_version = v.catalogue_version
+		         ORDER BY r.reviewed_at DESC, r.recorded_at DESC
+		         LIMIT 1
+		   ) last ON true
+		  WHERE v.tenant_id = $1
+		  ORDER BY v.registered_at DESC, v.catalogue_id, v.catalogue_version
+		  LIMIT $2`,
+		tenant.String(), limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list reference catalogues: %w", err)
+	}
+	defer rows.Close()
+	var listed []ports.ReferenceCatalogueListingRow
+	for rows.Next() {
+		var (
+			catalogueID, catalogueVersion, kind, canonicalization, digest string
+			entryCount                                                    int
+			snapshot                                                      []byte
+			row                                                           ports.ReferenceCatalogueListingRow
+			reviewedAt                                                    *time.Time
+			decision, reviewer, basis                                     *string
+		)
+		if err := rows.Scan(&catalogueID, &catalogueVersion, &kind, &entryCount, &canonicalization, &digest,
+			&snapshot, &row.RegisteredAt, &row.ReviewCount, &row.ApprovedReviewCount,
+			&reviewedAt, &decision, &reviewer, &basis); err != nil {
+			return nil, fmt.Errorf("list reference catalogues: %w", err)
+		}
+		if row.Registration, err = rehydrateCatalogueRow(tenant, catalogueID, catalogueVersion, kind, entryCount, canonicalization, digest, snapshot); err != nil {
+			return nil, fmt.Errorf("list reference catalogues: %w", err)
+		}
+		if reviewedAt != nil {
+			row.HasReview = true
+			row.LastReviewedAt, row.LastReviewDecision, row.LastReviewer, row.LastReviewBasis = *reviewedAt, *decision, *reviewer, *basis
+		}
+		listed = append(listed, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list reference catalogues: %w", err)
+	}
+	return listed, nil
 }
 
 var (
 	_ ports.ReferenceCatalogueRegister      = (*ReferenceCatalogueVersions)(nil)
 	_ ports.ReferenceCatalogueVersionLoader = (*ReferenceCatalogueVersions)(nil)
+	_ ports.ReferenceCatalogueListing       = (*ReferenceCatalogueVersions)(nil)
 )

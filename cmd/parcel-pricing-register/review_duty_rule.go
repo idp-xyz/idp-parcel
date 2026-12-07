@@ -96,12 +96,13 @@ func executeReviewDutyRule(
 	return kindReferenceReviewDutyRule + ": " + outcome.String(), reviewDutyRuleExitCode(outcome)
 }
 
-// reviewDutyRuleExitCode：冲突是规则册的治理答案——原行未被顶替，要改规则的人去走治理，不是本工具用错了。
+// reviewDutyRuleExitCode：冲突与授予持不到是规则册的治理答案——原行未被顶替、或这一条登了就谁也复核不了，要改规则的人
+// 去走治理，不是本工具用错了。
 func reviewDutyRuleExitCode(outcome application.RegisterReferenceReviewDutyRuleOutcome) int {
 	switch outcome {
 	case application.ReferenceReviewDutyRuleRecorded, application.ReferenceReviewDutyRuleAlreadyOnRegister:
 		return exitRegistered
-	case application.ReferenceReviewDutyRuleConflict:
+	case application.ReferenceReviewDutyRuleConflict, application.ReferenceReviewDutyRuleGrantNotHoldable:
 		return exitGovernance
 	case application.ReferenceReviewDutyRuleNotAccepted:
 		return exitUsage

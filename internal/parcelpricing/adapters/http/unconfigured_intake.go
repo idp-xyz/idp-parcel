@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/application"
+	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 )
 
 // ErrAccessChannelNotConfigured 表示当前没有任何已启用的接入渠道:运营接入认证属
@@ -116,6 +117,25 @@ func (UnconfiguredIntake) IntakeReferenceSeriesReview(context.Context, *http.Req
 // IntakeReferenceCatalogueReview 不读请求，判据同序列复核口。
 func (UnconfiguredIntake) IntakeReferenceCatalogueReview(context.Context, *http.Request) (application.ReviewReferenceCatalogueCommand, error) {
 	return application.ReviewReferenceCatalogueCommand{}, ErrAccessChannelNotConfigured
+}
+
+// 两条职责规则的登记与读回：租户与登记人只从操作者接入管理的信封来，判据同上。
+var (
+	_ DutyRuleQueryIntake                         = UnconfiguredIntake{}
+	_ PriceCardApprovalDutyRuleRegistrationIntake = UnconfiguredIntake{}
+	_ ReferenceReviewDutyRuleRegistrationIntake   = UnconfiguredIntake{}
+)
+
+func (UnconfiguredIntake) IntakeDutyRuleQuery(context.Context, *http.Request) (domain.TenantID, error) {
+	return domain.TenantID{}, ErrAccessChannelNotConfigured
+}
+
+func (UnconfiguredIntake) IntakePriceCardApprovalDutyRuleRegistration(context.Context, *http.Request) (application.RegisterPriceCardApprovalDutyRuleCommand, error) {
+	return application.RegisterPriceCardApprovalDutyRuleCommand{}, ErrAccessChannelNotConfigured
+}
+
+func (UnconfiguredIntake) IntakeReferenceReviewDutyRuleRegistration(context.Context, *http.Request) (application.RegisterReferenceReviewDutyRuleCommand, error) {
+	return application.RegisterReferenceReviewDutyRuleCommand{}, ErrAccessChannelNotConfigured
 }
 
 // IntakeReferenceSeriesPreview 不读请求，判据同上。预览不写库，但拟登本体要信封里的租户与

@@ -163,16 +163,16 @@ func TestShipmentWeightAggregationReadingsDisagreeOnTheSamePieces(t *testing.T) 
 	if got := roundedPricingWeight(t, once); got != "21" {
 		t.Fatalf("求和之后进位一次 %s，应是 21，不该再对 21.5 进成 22", got)
 	}
-	if !explanationMentions(undeclared, "undeclared, read as totals then derive") {
+	if !explanationMentions(undeclared, "没声明，按合计后派生读") {
 		t.Fatalf("旧卡解释应记下按旧版读法：%v", undeclared.Explanation())
 	}
-	if !explanationMentions(totals, "TOTALS_THEN_DERIVE") || explanationMentions(totals, "undeclared") {
+	if !explanationMentions(totals, "票级计价重量聚合：合计后派生") || explanationMentions(totals, "没声明") {
 		t.Fatalf("合计后派生的解释：%v", totals.Explanation())
 	}
-	if !explanationMentions(each, "PER_PIECE_THEN_SUM") || !explanationMentions(each, "ROUND_EACH_THEN_SUM") {
+	if !explanationMentions(each, "逐件派生再求和") || !explanationMentions(each, "逐件进位再求和") {
 		t.Fatalf("逐件进位的解释：%v", each.Explanation())
 	}
-	if !explanationMentions(once, "SUM_THEN_ROUND_ONCE") {
+	if !explanationMentions(once, "求和后进位一次") {
 		t.Fatalf("求和后进位的解释：%v", once.Explanation())
 	}
 	if base.CanonicalizationVersion() != "PPC-5" || totals.PlanCanonicalizationVersion() != "PPC-8" {
@@ -465,7 +465,7 @@ func TestMatchingUnitsLeaveShipmentConversionStepsEmpty(t *testing.T) {
 	}
 	for index, plan := range plans {
 		evaluation := evaluate(t, fmt.Sprintf("eval-agg-same-unit-%d", index), plan, input)
-		if evaluation.Status() != domain.EvaluationCompleted || len(evaluation.UnitConversions()) != 0 || explanationMentions(evaluation, "unit conversion") {
+		if evaluation.Status() != domain.EvaluationCompleted || len(evaluation.UnitConversions()) != 0 || explanationMentions(evaluation, "单位换算") {
 			t.Fatalf("单位一致 %d：%s 换算 %d %v", index, evaluation.Status(), len(evaluation.UnitConversions()), evaluation.Explanation())
 		}
 	}

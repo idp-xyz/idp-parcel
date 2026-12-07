@@ -217,10 +217,17 @@ func (handler *FormEvaluationFromRequestHandler) probeResolvedScope(
 	return probeResolvedPlan(ctx, handler.deps.Evaluate, plan, input, evidence)
 }
 
+// SellPriceSourceNote 是有序范围列表里问到的一格写进评价解释的那一行。这一行是机读的：结算采用销售评价时按
+// 「sell price source <范围>: <这一格>」摘回问过的来源（settlementaccounting/adapters/parcelpricing 的
+// sellPriceSourceSteps），册上已有的评价也是这个写法，所以它不随解释的其余各行换成中文。
+func SellPriceSourceNote(step SellPriceSourceStep) string {
+	return fmt.Sprintf("sell price source %s: %s", step.Scope.String(), step.Kind)
+}
+
 func sellPriceSourceNotes(trail []SellPriceSourceStep) []string {
 	notes := make([]string, 0, len(trail))
 	for _, step := range trail {
-		notes = append(notes, fmt.Sprintf("sell price source %s: %s", step.Scope.String(), step.Kind))
+		notes = append(notes, SellPriceSourceNote(step))
 	}
 	return notes
 }

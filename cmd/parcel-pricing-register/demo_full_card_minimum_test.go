@@ -78,31 +78,31 @@ func TestTheDemoFullCardThreeMinimumChargeAndTierTablePriceTheSevenKindsOfParcel
 		// ① 1 kg 小件市区：基础 55 + 18 = 73，燃油 8.03，合计 81.03 低于下限 120.99，补差 39.96。
 		{"①轻小件市区触发最低收费", "1", [3]string{"20", "15", "10"}, "018956", "120.99",
 			map[string]string{"BASE_FREIGHT": "73", "FUEL_SURCHARGE": "8.03", "MINIMUM_CHARGE": "39.96"},
-			"below the declared minimum 120.99 CNY"},
+			"低于卡上下限 120.99 CNY"},
 		// ② T1：偏远费 12，合计 132.99 高于下限。
 		{"②小件偏远一档", "2", [3]string{"30", "20", "10"}, "098123", "132.99",
 			map[string]string{"BASE_FREIGHT": "109", "FUEL_SURCHARGE": "11.99", "REMOTE_AREA_SURCHARGE": "12"},
-			"looked up by remote tier T1"},
+			"按偏远档位 T1 查表"},
 		// ③ T2：同一个费用代码、同一条规则，金额 28。
 		{"③小件偏远二档", "2", [3]string{"30", "20", "10"}, "627123", "148.99",
 			map[string]string{"BASE_FREIGHT": "109", "FUEL_SURCHARGE": "11.99", "REMOTE_AREA_SURCHARGE": "28"},
-			"looked up by remote tier T2"},
+			"按偏远档位 T2 查表"},
 		// ④ 体积重 120×80×60÷5000 = 115.2，进到 115.5 kg：首重 55 + 230 个续重 × 18 = 4195。
 		{"④大件只超尺寸", "3", [3]string{"120", "80", "60"}, "018956", "4691.45",
 			map[string]string{"BASE_FREIGHT": "4195", "FUEL_SURCHARGE": "461.45", "OVERSIZE_SURCHARGE": "35"},
-			"within the declared bounds"},
+			"在卡上上下限之内"},
 		// ⑤ 体积重 4.8 低于实重 25：首重 55 + 49 个续重 × 18 = 937。
 		{"⑤重件只超重", "25", [3]string{"40", "30", "20"}, "018956", "1065.07",
 			map[string]string{"BASE_FREIGHT": "937", "FUEL_SURCHARGE": "103.07", "OVERWEIGHT_SURCHARGE": "25"},
-			"within the declared bounds"},
+			"在卡上上下限之内"},
 		// ⑥ 2 kg 小件市区：109 + 11.99 = 120.99，恰好等于下限，不补差，解释如实记下「等于下限」。
 		{"⑥小件市区恰好等于下限", "2", [3]string{"30", "20", "10"}, "018956", "120.99",
 			map[string]string{"BASE_FREIGHT": "109", "FUEL_SURCHARGE": "11.99"},
-			"equal to the declared minimum 120.99 CNY"},
+			"恰等于卡上下限 120.99 CNY"},
 		// ⑦ 南向 Z2 市区（238，T0）：48 + 3 × 15 = 93，燃油 10.23，合计 103.23，补差 17.76；T0 不收偏远费。
 		{"⑦Z2市区触发最低收费", "2", [3]string{"30", "20", "10"}, "238456", "120.99",
 			map[string]string{"BASE_FREIGHT": "93", "FUEL_SURCHARGE": "10.23", "MINIMUM_CHARGE": "17.76"},
-			"below the declared minimum 120.99 CNY"},
+			"低于卡上下限 120.99 CNY"},
 	}
 	for _, ticket := range tickets {
 		t.Run(ticket.name, func(t *testing.T) {
