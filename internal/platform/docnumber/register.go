@@ -124,7 +124,7 @@ func NewRegistrar(deps RegistrarDeps) (*Registrar, error) {
 	return &Registrar{catalogue: deps.Catalogue, book: deps.Book, secrets: deps.Secrets, clock: deps.Clock}, nil
 }
 
-// RegisterRule 登记一版租户规则：类型须已声明、模板须过模板检查，用了加扰而该租户没配密钥即拒。
+// RegisterRule 登记一版租户规则：类型须已声明、模板须过模板检查，用了加扰而该租户还没生成密钥即拒。
 //
 // 生效时刻可以早于登记时刻：号在开立时取、开立后不变，生效时刻早于登记的那一段改不到已开立的单据，册上同时记着
 // 登记时刻，读的人分得清。拒它反倒让重灌种子与受控登记口没法用一个固定的生效时刻重放。
@@ -140,7 +140,11 @@ func (registrar *Registrar) RegisterRule(ctx context.Context, command RegisterRu
 		return RuleRegistration{}, fmt.Errorf("%w: %w", ErrRegistrationRejected, err)
 	}
 	if checked.scrambled {
-		if _, configured := registrar.secrets.ScrambleSecret(command.Tenant); !configured {
+		standing, err := registrar.secrets.ScrambleSecretStanding(ctx, command.Tenant)
+		if err != nil {
+			return RuleRegistration{}, fmt.Errorf("document numbering: read scramble secret standing: %w", err)
+		}
+		if !standing.Established {
 			return RuleRegistration{}, fmt.Errorf("%w: %w", ErrRegistrationRejected, ErrScrambleSecretNotConfigured)
 		}
 	}

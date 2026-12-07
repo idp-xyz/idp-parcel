@@ -37,6 +37,8 @@ type services struct {
 	preview        docnumber.Preview
 	view           docnumber.RegisterView
 	registeredAt   time.Time
+	secretCommand  docnumber.GenerateScrambleSecretCommand
+	secretOutcome  docnumber.SecretGenerationOutcome
 }
 
 func (fake *services) Read(_ context.Context, tenant string) (docnumber.RegisterView, error) {
@@ -62,6 +64,13 @@ func (fake *services) RegisterTimeZone(_ context.Context, command docnumber.Regi
 	return docnumber.TimeZoneRegistration{Outcome: fake.outcome, Version: docnumber.TimeZoneVersion{
 		Tenant: command.Tenant, TimeZone: command.TimeZone, EffectiveFrom: command.EffectiveFrom,
 		RegisteredBy: command.RegisteredBy, RegisteredAt: fake.registeredAt,
+	}}, fake.err
+}
+
+func (fake *services) GenerateScrambleSecret(_ context.Context, command docnumber.GenerateScrambleSecretCommand) (docnumber.SecretGeneration, error) {
+	fake.secretCommand = command
+	return docnumber.SecretGeneration{Outcome: fake.secretOutcome, Standing: docnumber.ScrambleSecretStanding{
+		Established: true, RegisteredBy: command.RegisteredBy, RegisteredAt: fake.registeredAt,
 	}}, fake.err
 }
 
@@ -106,9 +115,13 @@ var endpointCases = []endpointCase{
 		`{"documentType":"SHIPMENT","template":"P{yyyy}{seq:6}","effectiveFrom":"2026-12-01T00:00:00+08:00"}`},
 	{"time zone", func(a authenticator, s *services) (http.Handler, error) { return NewTimeZoneRegistrationEndpoint(a, s) }, http.MethodPost, TimeZoneRegistrationsPath,
 		`{"timeZone":"Asia/Shanghai","effectiveFrom":"2026-01-01T00:00:00+08:00"}`},
+	{"scramble secret", func(a authenticator, s *services) (http.Handler, error) {
+		return NewScrambleSecretGenerationEndpoint(a, s)
+	}, http.MethodPost,
+		ScrambleSecretGenerationsPath, `{}`},
 }
 
-// Covers: ADR-0100、ADR-0029——四口先认方法、再认证、后解载荷：认证件交回的四格各有其码，令牌不过的调用方看不到载荷
+// Covers: ADR-0100、ADR-0029——各口先认方法、再认证、后解载荷：认证件交回的四格各有其码，令牌不过的调用方看不到载荷
 // 校验的结果；方法不对答 405 并带 Allow。
 func TestEndpointsAuthenticateBeforeReadingThePayload(t *testing.T) {
 	answers := []struct {
@@ -134,7 +147,7 @@ func TestEndpointsAuthenticateBeforeReadingThePayload(t *testing.T) {
 				if response.Code != answer.status || errorCode(t, response) != answer.code {
 					t.Fatalf("got %d %s", response.Code, response.Body.String())
 				}
-				if fake.readTenant != "" || fake.ruleCommand.Tenant != "" || fake.zoneCommand.Tenant != "" || fake.previewRequest.Tenant != "" {
+				if fake.readTenant != "" || fake.ruleCommand.Tenant != "" || fake.zoneCommand.Tenant != "" || fake.previewRequest.Tenant != "" || fake.secretCommand.Tenant != "" {
 					t.Fatal("the orchestration ran without authentication")
 				}
 			})
@@ -267,6 +280,10 @@ func TestReadEndpointShape(t *testing.T) {
 	if body["outcome"] != "DOCUMENT_NUMBERING_READ" || zone["status"] != "NOT_CONFIGURED" || len(types) != 2 {
 		t.Fatalf("body: %v", body)
 	}
+	// 加扰密钥没生成时只有状态一格。
+	if secret, _ := body["scrambleSecret"].(map[string]any); secret["status"] != "NOT_CONFIGURED" || len(secret) != 1 {
+		t.Fatalf("scramble secret: %v", body["scrambleSecret"])
+	}
 	shipment, _ := types[0].(map[string]any)
 	dateZone, _ := shipment["dateTimeZone"].(map[string]any)
 	if shipment["source"] != "TENANT_RULE" || shipment["effectiveFrom"] == nil || shipment["resetPeriod"] != "CONTINUOUS" ||
@@ -279,7 +296,13 @@ func TestReadEndpointShape(t *testing.T) {
 
 	fake.view.NumberingTimeZone = &docnumber.TimeZoneVersion{Tenant: "SYN-TENANT-01", TimeZone: "Asia/Shanghai", EffectiveFrom: registeredAt, RegisteredBy: "SYN", RegisteredAt: registeredAt}
 	fake.view.Types[0].Sample = "SYN000001"
+	fake.view.ScrambleSecret = docnumber.ScrambleSecretStanding{Established: true, RegisteredBy: "OPERATOR/syn#01", RegisteredAt: registeredAt}
 	body = decode(t, serve(t, handler, http.MethodGet, RulesPath, ""))
+	// 生成之后答状态、登记人与登记时刻三格，没有第四格放密钥。
+	if secret, _ := body["scrambleSecret"].(map[string]any); secret["status"] != "CONFIGURED" || secret["registeredBy"] != "OPERATOR/syn#01" ||
+		secret["registeredAt"] != "2026-11-02T00:00:00Z" || len(secret) != 3 {
+		t.Fatalf("scramble secret: %v", body["scrambleSecret"])
+	}
 	zone, _ = body["numberingTimeZone"].(map[string]any)
 	types, _ = body["documentTypes"].([]any)
 	shipment, _ = types[0].(map[string]any)
@@ -333,5 +356,55 @@ func TestPreviewEndpointShape(t *testing.T) {
 
 	if response := serve(t, handler, http.MethodPost, PreviewsPath, `{"documentType":"SHIPMENT","bogus":1}`); response.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field: %d", response.Code)
+	}
+}
+
+// Covers: 加扰密钥生成口（用户 2026-12-03 定）——租户与登记人只取自信封；首次生成 201、已有一把 200，都带状态、登记人与登记
+// 时刻，答复里没有密钥；载荷只收空对象，带了键、没有体或有尾随内容都是坏报文且不进编排；编排失败或交回不认识的结果答没形成答案。
+func TestScrambleSecretGenerationEndpointMapsOutcomes(t *testing.T) {
+	fake := &services{secretOutcome: docnumber.ScrambleSecretGenerated, registeredAt: time.Date(2026, 12, 3, 1, 0, 0, 0, time.UTC)}
+	handler, err := NewScrambleSecretGenerationEndpoint(authenticator{}, fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response := serve(t, handler, http.MethodPost, ScrambleSecretGenerationsPath+"?tenant=SYN-TENANT-02", `{}`)
+	body := decode(t, response)
+	secret, _ := body["scrambleSecret"].(map[string]any)
+	if response.Code != http.StatusCreated || body["outcome"] != "SCRAMBLE_SECRET_GENERATED" || len(body) != 2 {
+		t.Fatalf("first generation: %d %v", response.Code, body)
+	}
+	if secret["status"] != "CONFIGURED" || secret["registeredBy"] != "OPERATOR/syn#01" || secret["registeredAt"] != "2026-12-03T01:00:00Z" || len(secret) != 3 {
+		t.Fatalf("facts: %v", secret)
+	}
+	if fake.secretCommand.Tenant != "SYN-TENANT-01" || fake.secretCommand.RegisteredBy != "OPERATOR/syn#01" {
+		t.Fatalf("command: %+v", fake.secretCommand)
+	}
+
+	fake.secretOutcome = docnumber.ScrambleSecretExisting
+	if response := serve(t, handler, http.MethodPost, ScrambleSecretGenerationsPath, `{}`); response.Code != http.StatusOK || decode(t, response)["outcome"] != "SCRAMBLE_SECRET_EXISTING" {
+		t.Fatalf("existing: %d %s", response.Code, response.Body.String())
+	}
+
+	fake.secretCommand = docnumber.GenerateScrambleSecretCommand{}
+	for _, malformed := range []string{`{"secret":"syn-scramble-secret-0123456789abcdef"}`, `{"tenantId":"SYN-TENANT-02"}`, ``, `{} {}`, `[]`} {
+		if response := serve(t, handler, http.MethodPost, ScrambleSecretGenerationsPath, malformed); response.Code != http.StatusBadRequest || errorCode(t, response) != "MALFORMED_REQUEST" {
+			t.Errorf("%q: %d %s", malformed, response.Code, response.Body.String())
+		}
+	}
+	if fake.secretCommand.Tenant != "" {
+		t.Fatal("a malformed payload reached the orchestration")
+	}
+
+	fake.secretOutcome = "SOMETHING_ELSE"
+	if response := serve(t, handler, http.MethodPost, ScrambleSecretGenerationsPath, `{}`); response.Code != http.StatusInternalServerError || errorCode(t, response) != "NO_ANSWER_FORMED" {
+		t.Fatalf("unnamed outcome: %d %s", response.Code, response.Body.String())
+	}
+	fake.secretOutcome, fake.err = docnumber.ScrambleSecretGenerated, errors.New("register unavailable")
+	if response := serve(t, handler, http.MethodPost, ScrambleSecretGenerationsPath, `{}`); response.Code != http.StatusInternalServerError || errorCode(t, response) != "NO_ANSWER_FORMED" {
+		t.Fatalf("dependency failure: %d %s", response.Code, response.Body.String())
+	}
+	if _, err := NewScrambleSecretGenerationEndpoint(nil, fake); err == nil {
+		t.Fatal("an endpoint without an authenticator was built")
 	}
 }

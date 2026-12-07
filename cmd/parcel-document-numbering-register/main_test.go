@@ -9,7 +9,6 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
-	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber/docnumberpg"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
@@ -20,13 +19,13 @@ import (
 
 var demoTimeZoneSeed = filepath.Join("..", "..", "scripts", "demo-seeds", "data", "document-numbering", "01-numbering-time-zone-syn-tenant-01.json")
 
-func newRegistrar(t *testing.T, secrets docnumber.ScrambleSecrets) (registrar, *bentopg.DB) {
+func newRegistrar(t *testing.T) (registrar, *bentopg.DB) {
 	t.Helper()
 	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
 	if err != nil {
 		t.Fatalf("构造框架 DB：%v", err)
 	}
-	built, err := buildRegistrar(db, secrets)
+	built, err := buildRegistrar(db)
 	if err != nil {
 		t.Fatalf("装配登记口：%v", err)
 	}
@@ -36,7 +35,7 @@ func newRegistrar(t *testing.T, secrets docnumber.ScrambleSecrets) (registrar, *
 // Covers: 演示判据——种子里演示租户那一版单据编号时区照 seed.sh 原样登进真库答已登记、重灌答已有结果（退出码都是 0，
 // seed.sh 重跑不断）；登进去的那一版按时点读得回，登记人记的是本口。证据层级只记 S。
 func TestTheDemoTimeZoneSeedRegistersOnARealDatabase(t *testing.T) {
-	built, db := newRegistrar(t, docnumber.SecretTable{})
+	built, db := newRegistrar(t)
 	raw, err := os.ReadFile(demoTimeZoneSeed)
 	if err != nil {
 		t.Fatalf("读演示种子：%v", err)
@@ -63,9 +62,10 @@ func TestTheDemoTimeZoneSeedRegistersOnARealDatabase(t *testing.T) {
 }
 
 // Covers: ADR-0029 退出码分格——同一生效时刻改登另一个时区答 2（版本只增不改，要人另选生效时刻）；不认识的时区、缺生效
-// 时刻、未知字段、未知登记族答 1；规则族：首登 0，下一年同期会撞上今年号的模板答 1，用加扰而该租户没配密钥答 1，配了答 0。
+// 时刻、未知字段、未知登记族答 1；规则族：首登 0，下一年同期会撞上今年号的模板答 1，用加扰而该租户还没有密钥答 1，生成之后
+// 答 0。加扰密钥族：输入只有租户，首次生成与再跑都答 0，缺租户或带了别的键答 1。
 func TestExitCodesFollowTheRecoveryAction(t *testing.T) {
-	built, _ := newRegistrar(t, docnumber.SecretTable{"SYN-TENANT-02": "syn-scramble-secret-0123456789abcdef"})
+	built, _ := newRegistrar(t)
 	ctx := t.Context()
 
 	cases := []struct {
@@ -84,6 +84,10 @@ func TestExitCodesFollowTheRecoveryAction(t *testing.T) {
 		{"repeats in the next year", kindRule, `{"tenantId":"SYN-TENANT-01","documentType":"BOOKING","template":"BK-{mm}-{seq:3}","effectiveFrom":"2026-03-01T00:00:00Z"}`, exitUsage},
 		{"undeclared type", kindRule, `{"tenantId":"SYN-TENANT-01","documentType":"INVOICE","template":"INV-{seq:5}","effectiveFrom":"2026-02-01T00:00:00Z"}`, exitUsage},
 		{"scrambled without a secret", kindRule, `{"tenantId":"SYN-TENANT-01","documentType":"CLAIM","template":"CLM-{seqx:6}","effectiveFrom":"2026-02-01T00:00:00Z"}`, exitUsage},
+		{"scramble secret", kindScrambleSecret, `{"tenantId":"SYN-TENANT-02"}`, exitRegistered},
+		{"scramble secret again", kindScrambleSecret, `{"tenantId":"SYN-TENANT-02"}`, exitRegistered},
+		{"scramble secret without a tenant", kindScrambleSecret, `{}`, exitUsage},
+		{"scramble secret typed by hand", kindScrambleSecret, `{"tenantId":"SYN-TENANT-03","secret":"syn-scramble-secret-0123456789abcdef"}`, exitUsage},
 		{"scrambled with a secret", kindRule, `{"tenantId":"SYN-TENANT-02","documentType":"CLAIM","template":"CLM-{seqx:6}","effectiveFrom":"2026-02-01T00:00:00Z"}`, exitRegistered},
 		{"unknown kind", "invoice", `{}`, exitUsage},
 	}
@@ -91,5 +95,36 @@ func TestExitCodesFollowTheRecoveryAction(t *testing.T) {
 		if message, code := execute(ctx, testCase.kind, []byte(testCase.raw), built); code != testCase.code {
 			t.Errorf("%s: 答 %q（%d），要 %d", testCase.name, message, code, testCase.code)
 		}
+	}
+}
+
+// Covers: 加扰密钥族的输出只说生成了没有——首次答已生成、再跑答已存在，哪一次都不把密钥打出来；落进库里的那一把够下限长度，
+// 登记人记的是本口。
+func TestTheScrambleSecretKindNeverPrintsTheSecret(t *testing.T) {
+	built, db := newRegistrar(t)
+	ctx := t.Context()
+	raw := []byte(`{"tenantId":"SYN-TENANT-01"}`)
+	first, code := execute(ctx, kindScrambleSecret, raw, built)
+	if code != exitRegistered || !strings.Contains(first, "SCRAMBLE_SECRET_GENERATED") {
+		t.Fatalf("首次答 %q（%d）", first, code)
+	}
+	again, code := execute(ctx, kindScrambleSecret, raw, built)
+	if code != exitRegistered || !strings.Contains(again, "SCRAMBLE_SECRET_EXISTING") {
+		t.Fatalf("再跑答 %q（%d）", again, code)
+	}
+
+	store, err := docnumberpg.NewStore(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, found, err := store.ScrambleSecret(ctx, "SYN-TENANT-01")
+	if err != nil || !found || len(secret) < 32 {
+		t.Fatalf("落库的密钥：%d 个字符 %v %v", len(secret), found, err)
+	}
+	if strings.Contains(first, secret) || strings.Contains(again, secret) {
+		t.Fatal("输出里带着密钥")
+	}
+	if standing, err := store.ScrambleSecretStanding(ctx, "SYN-TENANT-01"); err != nil || standing.RegisteredBy != registeredBy {
+		t.Fatalf("登记事实 = %+v %v", standing, err)
 	}
 }

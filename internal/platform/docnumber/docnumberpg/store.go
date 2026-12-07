@@ -19,7 +19,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 )
 
-// Store 是规则册的存储，同时答取号编排「是否在开立事务里」。
+// Store 是规则册与加扰密钥的存储，同时答取号编排「是否在开立事务里」。
 //
 // 读走 ReadExecutor：在事务里读事务内的快照，在事务外读连接池——读口不必为了读册开一笔事务。写走 RequireExecutor，
 // 无事务即拒，同框架合同对写参与者的要求。
@@ -28,8 +28,9 @@ type Store struct {
 }
 
 var (
-	_ docnumber.RuleBook         = (*Store)(nil)
-	_ docnumber.TransactionScope = (*Store)(nil)
+	_ docnumber.RuleBook           = (*Store)(nil)
+	_ docnumber.TransactionScope   = (*Store)(nil)
+	_ docnumber.ScrambleSecretBook = (*Store)(nil)
 )
 
 func NewStore(db *bentopg.DB) (*Store, error) {
@@ -210,6 +211,76 @@ func (store *Store) TimeZoneVersions(ctx context.Context, tenant string) ([]docn
 		return nil, fmt.Errorf("read numbering time zone versions: %w", err)
 	}
 	return versions, nil
+}
+
+// EstablishScrambleSecret 落这个租户的加扰密钥；已有一把时不落，交回在册那一把的登记事实。并发两笔时后到者的 INSERT 等前者
+// 提交后走 DO NOTHING，随后的 SELECT 在读已提交下看得见前者那一行——两个人同时点「生成」，落下的只有一把。
+func (store *Store) EstablishScrambleSecret(ctx context.Context, tenant, secret, registeredBy string, registeredAt time.Time) (docnumber.ScrambleSecretStanding, bool, error) {
+	executor, err := store.db.RequireExecutor(ctx)
+	if err != nil {
+		return docnumber.ScrambleSecretStanding{}, false, fmt.Errorf("establish scramble secret: %w", err)
+	}
+	standing, err := scanSecretStanding(executor.QueryRow(ctx, `
+		INSERT INTO document_numbering.scramble_secret (tenant_id, secret, registered_by, registered_at)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (tenant_id) DO NOTHING
+		RETURNING registered_by, registered_at`,
+		tenant, secret, registeredBy, registeredAt))
+	if err == nil {
+		return standing, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return docnumber.ScrambleSecretStanding{}, false, fmt.Errorf("establish scramble secret: %w", err)
+	}
+	existing, err := scanSecretStanding(executor.QueryRow(ctx, `
+		SELECT registered_by, registered_at FROM document_numbering.scramble_secret WHERE tenant_id = $1`, tenant))
+	if err != nil {
+		return docnumber.ScrambleSecretStanding{}, false, fmt.Errorf("read the standing scramble secret: %w", err)
+	}
+	return existing, false, nil
+}
+
+// ScrambleSecretStanding 答这个租户有没有加扰密钥、谁在什么时刻生成的。查询不取 secret 那一列：登记、预览与读口都只要这一格。
+func (store *Store) ScrambleSecretStanding(ctx context.Context, tenant string) (docnumber.ScrambleSecretStanding, error) {
+	querier, err := store.db.ReadExecutor(ctx)
+	if err != nil {
+		return docnumber.ScrambleSecretStanding{}, fmt.Errorf("read scramble secret standing: %w", err)
+	}
+	standing, err := scanSecretStanding(querier.QueryRow(ctx, `
+		SELECT registered_by, registered_at FROM document_numbering.scramble_secret WHERE tenant_id = $1`, tenant))
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return docnumber.ScrambleSecretStanding{}, nil
+	case err != nil:
+		return docnumber.ScrambleSecretStanding{}, fmt.Errorf("read scramble secret standing: %w", err)
+	}
+	return standing, nil
+}
+
+// ScrambleSecret 交回这个租户的密钥，只给取号渲染用。
+func (store *Store) ScrambleSecret(ctx context.Context, tenant string) (string, bool, error) {
+	querier, err := store.db.ReadExecutor(ctx)
+	if err != nil {
+		return "", false, fmt.Errorf("read scramble secret: %w", err)
+	}
+	var secret string
+	err = querier.QueryRow(ctx, `SELECT secret FROM document_numbering.scramble_secret WHERE tenant_id = $1`, tenant).Scan(&secret)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("read scramble secret: %w", err)
+	}
+	return secret, true, nil
+}
+
+func scanSecretStanding(row pgx.Row) (docnumber.ScrambleSecretStanding, error) {
+	standing := docnumber.ScrambleSecretStanding{Established: true}
+	if err := row.Scan(&standing.RegisteredBy, &standing.RegisteredAt); err != nil {
+		return docnumber.ScrambleSecretStanding{}, err
+	}
+	standing.RegisteredAt = standing.RegisteredAt.UTC()
+	return standing, nil
 }
 
 func scanRule(row pgx.Row) (docnumber.RuleVersion, error) {

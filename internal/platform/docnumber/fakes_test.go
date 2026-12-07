@@ -94,6 +94,33 @@ func (book *memoryBook) TimeZoneVersions(_ context.Context, tenant string) ([]Ti
 	return versions, nil
 }
 
+// memorySecretBook 是加扰密钥存储的内存替身：与 docnumberpg.Store 同一组语义（一个租户至多一把，落了不换）。
+type memorySecretBook struct {
+	secrets   map[string]string
+	standings map[string]ScrambleSecretStanding
+}
+
+func (book *memorySecretBook) ScrambleSecret(_ context.Context, tenant string) (string, bool, error) {
+	secret, found := book.secrets[tenant]
+	return secret, found, nil
+}
+
+func (book *memorySecretBook) ScrambleSecretStanding(_ context.Context, tenant string) (ScrambleSecretStanding, error) {
+	return book.standings[tenant], nil
+}
+
+func (book *memorySecretBook) EstablishScrambleSecret(_ context.Context, tenant, secret, registeredBy string, registeredAt time.Time) (ScrambleSecretStanding, bool, error) {
+	if standing, found := book.standings[tenant]; found {
+		return standing, false, nil
+	}
+	if book.secrets == nil {
+		book.secrets, book.standings = map[string]string{}, map[string]ScrambleSecretStanding{}
+	}
+	standing := ScrambleSecretStanding{Established: true, RegisteredBy: registeredBy, RegisteredAt: registeredAt}
+	book.secrets[tenant], book.standings[tenant] = secret, standing
+	return standing, true, nil
+}
+
 // memorySequences 是序列的内存替身，记下每次取值用的键。
 type memorySequences struct {
 	next map[numbering.SequenceKey]int64

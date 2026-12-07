@@ -250,7 +250,7 @@ func TestScrambledNumbersMatchThePlatformAssigner(t *testing.T) {
 		}
 	}
 
-	// 登记之后从实例配置里撤了密钥：部署故障，开立随之失败，而不是拿空密钥渲染。
+	// 加扰模板在册而密钥不在了（密钥落了不删，只可能是库里那一行被人动过）：开立随之失败，而不是拿空密钥渲染。
 	fixture.secrets = SecretTable{}
 	if _, err := fixture.assigner(t).Assign(t.Context(), IssueRequest{Tenant: testTenant, Type: "SHIPMENT", IsUsed: neverUsed}); !errors.Is(err, ErrScrambleSecretNotConfigured) {
 		t.Fatalf("missing secret at assignment: %v", err)

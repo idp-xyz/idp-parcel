@@ -357,7 +357,101 @@ func TestStoreWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记单据编号时区应返回 ErrTransactionRequired，实得：%v", err)
 	}
+	if _, _, err := store.EstablishScrambleSecret(t.Context(), tenant, "syn-scramble-secret-0123456789abcdef", "SYN-TEST", at); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务落加扰密钥应返回 ErrTransactionRequired，实得：%v", err)
+	}
 	if err := store.RequireTransaction(t.Context()); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务时 RequireTransaction 应返回 ErrTransactionRequired，实得：%v", err)
+	}
+}
+
+// Covers: 加扰密钥的存储（用户 2026-12-03 定）——一个租户至多一把：第二次落不上，交回在册那一把的登记事实，密钥不换；
+// 两笔并发只落一把；登记事实不带密钥，另一个租户仍然没有；短于下限的密钥库里也不收。事务外即拒那一条与别的写口同证
+// （TestStoreWritesRefuseToRunOutsideATransaction）。
+func TestScrambleSecretIsStoredOncePerTenant(t *testing.T) {
+	f := newFixture(t)
+	store, err := docnumberpg.NewStore(f.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	const first = "syn-scramble-secret-0123456789abcdef"
+	const second = "syn-scramble-secret-fedcba9876543210"
+	at := time.Date(2026, time.December, 3, 1, 0, 0, 0, time.UTC)
+
+	if standing, err := store.ScrambleSecretStanding(ctx, tenant); err != nil || standing.Established {
+		t.Fatalf("a secret appeared before anyone stored one: %+v %v", standing, err)
+	}
+	if _, found, err := store.ScrambleSecret(ctx, tenant); err != nil || found {
+		t.Fatalf("secret before any: %v %v", found, err)
+	}
+	establish := func(secret, by string) (docnumber.ScrambleSecretStanding, bool, error) {
+		var standing docnumber.ScrambleSecretStanding
+		var established bool
+		err := f.db.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
+			var err error
+			standing, established, err = store.EstablishScrambleSecret(txCtx, tenant, secret, by, at)
+			return err
+		})
+		return standing, established, err
+	}
+
+	// 两笔并发：各带各的密钥与登记人，落下的只有一把，另一笔读回的是它。
+	type result struct {
+		standing    docnumber.ScrambleSecretStanding
+		established bool
+		err         error
+	}
+	results := make(chan result, 2)
+	for _, attempt := range []struct{ secret, by string }{{first, "SYN-FIRST"}, {second, "SYN-SECOND"}} {
+		go func() {
+			standing, established, err := establish(attempt.secret, attempt.by)
+			results <- result{standing, established, err}
+		}()
+	}
+	var landed, answered []result
+	for range 2 {
+		got := <-results
+		if got.err != nil {
+			t.Fatalf("establish: %v", got.err)
+		}
+		if got.established {
+			landed = append(landed, got)
+		} else {
+			answered = append(answered, got)
+		}
+	}
+	if len(landed) != 1 || len(answered) != 1 || answered[0].standing != landed[0].standing {
+		t.Fatalf("exactly one of two concurrent generations lands and the other answers it: %+v %+v", landed, answered)
+	}
+
+	standing, err := store.ScrambleSecretStanding(ctx, tenant)
+	if err != nil || !standing.Established || standing != landed[0].standing || !standing.RegisteredAt.Equal(at) {
+		t.Fatalf("standing: %+v %v", standing, err)
+	}
+	wantSecret := first
+	if standing.RegisteredBy == "SYN-SECOND" {
+		wantSecret = second
+	}
+	kept, found, err := store.ScrambleSecret(ctx, tenant)
+	if err != nil || !found || kept != wantSecret {
+		t.Fatalf("the stored secret must be the one that landed: %q %v %v", kept, found, err)
+	}
+	if again, established, err := establish("syn-scramble-secret-another-0123456789", "SYN-THIRD"); err != nil || established || again != standing {
+		t.Fatalf("a later generation replaced the secret: %+v %v %v", again, established, err)
+	}
+	if after, _, _ := store.ScrambleSecret(ctx, tenant); after != kept {
+		t.Fatal("the secret changed")
+	}
+	if other, err := store.ScrambleSecretStanding(ctx, "SYN-TENANT-02"); err != nil || other.Established {
+		t.Fatalf("another tenant got a secret: %+v %v", other, err)
+	}
+
+	err = f.db.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
+		_, _, err := store.EstablishScrambleSecret(txCtx, "SYN-TENANT-02", "short", "SYN-TEST", at)
+		return err
+	})
+	if err == nil {
+		t.Fatal("the database stored a secret shorter than the floor")
 	}
 }

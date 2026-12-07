@@ -1,10 +1,8 @@
 package docnumbering
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -16,37 +14,60 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
-// Covers: 各取号与登记进程读同一项加扰密钥配置——不设即没配，设了而不合规交回错误；启动日志只报配没配与租户数，
-// 不出现租户名与密钥。
-func TestLoadScrambleSecretsReadsOneConfigurationItem(t *testing.T) {
-	var logs bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&logs, nil))
-
-	table, err := LoadScrambleSecrets(func(string) string { return "" }, nil, logger)
-	if err != nil || table.Tenants() != 0 || !strings.Contains(logs.String(), "not configured") {
-		t.Fatalf("unset: %v %d %s", err, table.Tenants(), logs.String())
+// Covers: 加扰密钥由租户生成（用户 2026-12-03 定）——共享装配在真库上：没生成时用加扰的模板登记即拒；生成包在事务里，
+// 再生成答已存在、那一把的登记事实不变；之后加扰模板登得上，读口答已生成与登记人，取号在调用方事务里出得了加扰号；
+// 别的租户不因此有密钥。
+func TestBuildGeneratesTheScrambleSecretOnARealDatabase(t *testing.T) {
+	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatal(err)
+	}
+	numbers, err := Build(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tenant = "SYN-TENANT-01"
+	ctx := t.Context()
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	rule := docnumber.RegisterRuleCommand{Tenant: tenant, Type: "CLAIM", Template: "CLM-{yyyy}-{seqx:6}", EffectiveFrom: start, RegisteredBy: "SYN-TEST"}
+	if _, err := numbers.Registrations.RegisterRule(ctx, rule); !errors.Is(err, docnumber.ErrScrambleSecretNotConfigured) {
+		t.Fatalf("scrambled template before any secret: %v", err)
 	}
 
-	logs.Reset()
-	getenv := func(name string) string {
-		if name == docnumber.ScrambleSecretsFileEnv {
-			return "/secrets/numbers.json"
-		}
-		return ""
+	command := docnumber.GenerateScrambleSecretCommand{Tenant: tenant, RegisteredBy: "SYN-TEST"}
+	first, err := numbers.Registrations.GenerateScrambleSecret(ctx, command)
+	if err != nil || first.Outcome != docnumber.ScrambleSecretGenerated || !first.Standing.Established || first.Standing.RegisteredBy != "SYN-TEST" {
+		t.Fatalf("first generation: %+v %v", first, err)
 	}
-	const secret = "syn-scramble-secret-0123456789abcdef"
-	table, err = LoadScrambleSecrets(getenv, func(string) ([]byte, error) {
-		return []byte(`{"SYN-TENANT-01":"` + secret + `"}`), nil
-	}, logger)
-	if err != nil || table.Tenants() != 1 {
-		t.Fatalf("configured: %v %d", err, table.Tenants())
-	}
-	if strings.Contains(logs.String(), secret) || strings.Contains(logs.String(), "SYN-TENANT-01") || !strings.Contains(logs.String(), "tenants=1") {
-		t.Fatalf("startup log leaks or misses: %s", logs.String())
+	again, err := numbers.Registrations.GenerateScrambleSecret(ctx, docnumber.GenerateScrambleSecretCommand{Tenant: tenant, RegisteredBy: "SYN-OTHER"})
+	if err != nil || again.Outcome != docnumber.ScrambleSecretExisting || again.Standing.RegisteredBy != "SYN-TEST" || !again.Standing.RegisteredAt.Equal(first.Standing.RegisteredAt) {
+		t.Fatalf("second generation must answer the standing secret: %+v %v", again, err)
 	}
 
-	if _, err := LoadScrambleSecrets(getenv, func(string) ([]byte, error) { return []byte(`{"SYN-TENANT-01":"short"}`), nil }, nil); !errors.Is(err, docnumber.ErrInvalidScrambleSecrets) {
-		t.Fatalf("invalid table: %v", err)
+	if registered, err := numbers.Registrations.RegisterRule(ctx, rule); err != nil || registered.Outcome != docnumber.VersionRegistered {
+		t.Fatalf("scrambled template after the secret: %+v %v", registered, err)
+	}
+	view, err := numbers.Reader.Read(ctx, tenant)
+	if err != nil || !view.ScrambleSecret.Established || view.ScrambleSecret.RegisteredBy != "SYN-TEST" {
+		t.Fatalf("read: %+v %v", view.ScrambleSecret, err)
+	}
+	if other, err := numbers.Reader.Read(ctx, "SYN-TENANT-02"); err != nil || other.ScrambleSecret.Established {
+		t.Fatalf("another tenant got a secret: %+v %v", other.ScrambleSecret, err)
+	}
+
+	if _, err := numbers.Registrations.RegisterTimeZone(ctx, docnumber.RegisterTimeZoneCommand{Tenant: tenant, TimeZone: "Asia/Shanghai", EffectiveFrom: start, RegisteredBy: "SYN-TEST"}); err != nil {
+		t.Fatal(err)
+	}
+	var assignment docnumber.Assignment
+	err = db.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
+		assigned, err := numbers.Assigner.Assign(txCtx, docnumber.IssueRequest{
+			Tenant: tenant, Type: "CLAIM", IsUsed: func(context.Context, string) (bool, error) { return false, nil },
+		})
+		assignment = assigned
+		return err
+	})
+	if err != nil || assignment.Outcome != docnumber.NumberAssigned || !strings.HasPrefix(assignment.Number, "CLM-") || len(assignment.Number) != len("CLM-2026-000000") {
+		t.Fatalf("scrambled number: %+v %v", assignment, err)
 	}
 }
 
@@ -57,11 +78,11 @@ func TestBuildAssemblesOneSetOnARealDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	numbers, err := Build(db, docnumber.SecretTable{})
+	numbers, err := Build(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Build(nil, docnumber.SecretTable{}); err == nil {
+	if _, err := Build(nil); err == nil {
 		t.Fatal("nil db was accepted")
 	}
 
