@@ -51,12 +51,45 @@ export const registrationOutcomeLabels: Record<string, string> = {
   DIRECTION_AUTHORIZATION_NOT_PUBLISHED: '这张价卡引用的价格方向授权不在册，或还没发布，没有登记',
   DIRECTION_AUTHORIZATION_EXPIRED_OR_CLOSED: '这张价卡引用的价格方向授权已到期或已收尾，没有登记',
   DIRECTION_AUTHORIZATION_DIRECTION_MISMATCH: '这张价卡引用的授权方向和价卡方向不一致，没有登记',
+  // 价卡与金额参考序列共用这一格：启用范围管住新登记，续办是去启用币种，不是改内容。
+  CURRENCY_NOT_ENABLED: '币种本公司还没有启用，或已经停用，没有登记；先到「基础数据 › 币种」启用它，再提交',
 };
 
 export function registerPriceCard(
   snapshot: unknown,
 ): Promise<ApiResult<RegistrationResponseBody>> {
   return afterPricingWrite(postMasterData<RegistrationResponseBody>('/pricing-price-card-registrations', snapshot));
+}
+
+// ---- 价卡收尾（ADR-0234）：后继截止与退役 ----
+// 两个在线口共用同一份载荷：哪一定价方案的哪一版、让位给同一方案的哪一版、凭什么。截止点取后继此刻的选用起点、
+// 退役时刻取登记时刻，都由服务端定；载荷里没有这两格，出现即按未知键拒。
+
+export const priceCardSuccessorCutPath = '/pricing-price-card-successor-cuts';
+export const priceCardRetirementPath = '/pricing-price-card-retirements';
+
+export interface PriceCardClosurePayload {
+  planId: string;
+  version: string;
+  successorVersion: string;
+  reference: string;
+}
+
+/** 收尾答复在登记族的 outcome 之外回显落下（或重放认出）的那一次收尾：截止交回截止点与后继，退役交回后继与退役时刻；未受理时这几格缺席、原因随 cause 过线。 */
+export interface PriceCardClosureAnswerBody {
+  outcome: string;
+  cause?: string;
+  selectionEndsAt?: string;
+  successorVersion?: string;
+  retiredAt?: string;
+}
+
+export function cutPriceCardSuccessor(payload: PriceCardClosurePayload): Promise<ApiResult<PriceCardClosureAnswerBody>> {
+  return afterPricingWrite(postMasterData<PriceCardClosureAnswerBody>(priceCardSuccessorCutPath, payload));
+}
+
+export function retirePriceCardVersion(payload: PriceCardClosurePayload): Promise<ApiResult<PriceCardClosureAnswerBody>> {
+  return afterPricingWrite(postMasterData<PriceCardClosureAnswerBody>(priceCardRetirementPath, payload));
 }
 
 // ---- 价卡导入（ADR-0101 决定三、四；票 price-card-import/02、03、05）----
@@ -808,8 +841,11 @@ export function listPricingEvaluations(conditions: CatalogueConditions = {}, aft
 // 载荷里没有租户——租户从操作者信封来，传输层按未知键拒。
 
 export interface EstimatePayload {
-  scope: string;
-  direction: string;
+  /** 按范围找卡时带；指名价卡时缺席（范围与方向取卡上的）。 */
+  scope?: string;
+  direction?: string;
+  /** 指名一版已登记的价卡，只算这一张。 */
+  plan?: { id: string; version: string };
   basisAt?: string;
   weight: { value: string; unit: string };
   dimensions?: { length: string; width: string; height: string; unit: string };

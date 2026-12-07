@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { OperatorRefusalNote, SectionError, TechnicalDetails, httpRows } from '../../components/states';
@@ -9,7 +9,9 @@ import { CurrencyLabel } from '../refdata-labels';
 import { formatInstant } from '../moment';
 import { Fact, FactStrip, InstantRange } from '../party/detail-primitives';
 import { problemNote } from './presentation';
-import { downloadPriceCardSpreadsheet, readPriceCardWorkbook, type PriceCardContentFoundBody, type PriceCardRecord } from './api';
+import { cutPriceCardSuccessor, downloadPriceCardSpreadsheet, listPriceCards, readPriceCardWorkbook, retirePriceCardVersion, type PriceCardContentFoundBody, type PriceCardRecord } from './api';
+import { priceCardListConditions } from './price-card-list';
+import { closureActionFor, closureAnswerNote } from './price-card-closure';
 import { NotRepresentable, workbookAsNewVersion } from './card-form/workbook-to-form';
 import type { CardFormState } from './card-form/model';
 import {
@@ -269,16 +271,35 @@ export function PriceCardDetailPanel({
   mayWrite,
   onClose,
   onRevise,
+  onClosed,
+  closureNote,
+  onClosureNote,
 }: {
   row: PriceCardRecord;
   mayWrite: boolean;
   onClose: () => void;
   onRevise: (revision: { state: CardFormState; fromVersion: string }) => void;
+  /** 收尾（截止或退役）落下之后目录页跟着重取列表：旧版的状态胶囊与本面板的入口都要跟着册上走。 */
+  onClosed?: () => void;
+  /** 目录页替本面板垫着的那句收尾答复：重取会把面板卸了重挂，面板自己的 state 垫不过去，由页面垫。 */
+  closureNote?: string | null;
+  onClosureNote?: (note: string | null) => void;
 }) {
   const { answer, retry } = usePriceCardContent(row);
   const view = useParsedView(answer);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [siblings, setSiblings] = useState<PriceCardRecord[] | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [reference, setReference] = useState('');
+  const reloadSiblings = useCallback(async () => {
+    const answer = await listPriceCards(priceCardListConditions(row.planId, 'ALL'));
+    setSiblings(answer.kind === 'outcome' ? answer.body.cards.filter((card) => card.planId === row.planId) : []);
+  }, [row.planId]);
+  useEffect(() => {
+    if (mayWrite) void reloadSiblings();
+  }, [mayWrite, reloadSiblings]);
+  const action = useMemo(() => (siblings === null ? null : closureActionFor(row, siblings, new Date())), [siblings, row]);
   const status = priceCardStatusLabel(priceCardStatus(row, new Date()));
   const direction = priceDirectionLabels[row.direction] ?? row.direction;
   const purpose = priceCardPurposeLabels[row.purpose] ?? row.purpose;
@@ -330,6 +351,31 @@ export function PriceCardDetailPanel({
     setNotice(answer.kind === 'transport' ? answer.message : '电子表格没有下载下来');
   };
 
+  const submitClosure = async () => {
+    if (action === null) return;
+    setBusy(true);
+    setNotice(null);
+    const payload = {
+      planId: row.planId,
+      version: row.planVersion,
+      successorVersion: action.successor.planVersion,
+      reference: reference.trim(),
+    };
+    const answer = action.kind === 'cut' ? await cutPriceCardSuccessor(payload) : await retirePriceCardVersion(payload);
+    setBusy(false);
+    if (answer.kind !== 'outcome') {
+      setNotice(answer.kind === 'transport' ? answer.message : '收尾没有落下来');
+      return;
+    }
+    const note = closureAnswerNote(action.kind, answer.body);
+    setNotice(note);
+    onClosureNote?.(note);
+    setClosing(false);
+    setReference('');
+    await reloadSiblings();
+    onClosed?.();
+  };
+
   return (
     <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`价卡 ${row.planId}`}>
       <div className="space-y-2 border-b border-idpxyz-border px-5 pb-3 pt-4">
@@ -355,6 +401,19 @@ export function PriceCardDetailPanel({
                 改出新版
               </Button>
             ) : null}
+            {mayWrite && action !== null && !closing ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setNotice(null);
+                  setClosing(true);
+                }}
+              >
+                {action.kind === 'cut' ? '后继截止' : '退役'}
+              </Button>
+            ) : null}
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void download()}>
               下载电子表格
             </Button>
@@ -370,9 +429,9 @@ export function PriceCardDetailPanel({
             </Button>
           </div>
         </div>
-        {notice ? (
+        {notice ?? closureNote ? (
           <p role="status" className="type-body text-idpxyz-text">
-            {notice}
+            {notice ?? closureNote}
           </p>
         ) : null}
       </div>
@@ -389,6 +448,43 @@ export function PriceCardDetailPanel({
       </FactStrip>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {closing && action !== null ? (
+          <div className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-4 py-3">
+            <p className="type-value font-semibold text-idpxyz-textBright">
+              {action.kind === 'cut' ? '后继截止' : '退役'}：{row.planId} {row.planVersion} 让位给 {action.successor.planVersion}
+            </p>
+            <p className="mt-1 type-body text-idpxyz-breadcrumb">
+              {action.kind === 'cut'
+                ? `截止点取后继此刻的选用起点 ${formatInstant(action.successor.effectiveFrom)}，服务端定，不收第二格。`
+                : '退役时刻取登记时刻，服务端定；旧版整版不再参选。'}
+            </p>
+            <label className="mt-2 block type-caption text-idpxyz-textMuted">
+              依据
+              <input
+                className="mt-0.5 w-full rounded border border-idpxyz-border bg-transparent px-2 py-1 type-body text-idpxyz-text"
+                value={reference}
+                onChange={(event) => setReference(event.target.value)}
+                placeholder="凭什么落下这一次收尾"
+              />
+            </label>
+            <div className="mt-2 flex gap-2">
+              <Button variant="default" size="sm" disabled={busy || reference.trim() === ''} onClick={() => void submitClosure()}>
+                {action.kind === 'cut' ? '落下截止' : '落下退役'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setClosing(false);
+                  setNotice(null);
+                }}
+              >
+                取消
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <Body answer={answer} view={view} retry={retry} />
         {row.direction === 'SELL' && mayWrite ? (
           <QuotationSendForm
