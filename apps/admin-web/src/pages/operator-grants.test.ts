@@ -19,6 +19,7 @@ import {
   mayMakeDecision,
   mayWriteRegistry,
   pendingIdentityRecheckDecision,
+  standingWithoutRead,
   type OperatorGrantsResponseBody,
 } from './operator-grants';
 
@@ -55,6 +56,14 @@ test('自查口没有授予只确定没有查阅，写与管理入口仍照摆',
   equal(mayAdministerAccess(held), true);
   equal(mayWriteRegistry(held), true);
   equal(mayMakeDecision(held, 'MANUAL_REVIEW_COMPLETION'), true);
+});
+
+test('自查口被挡住的人按操作者册读口的答复分成只管人和什么都没有，答不出不猜', () => {
+  equal(standingWithoutRead({ kind: 'outcome' }), 'administratorOnly');
+  equal(standingWithoutRead({ kind: 'notGranted' }), 'nothing');
+  equal(standingWithoutRead({ kind: 'loginRequired' }), 'unknown');
+  equal(standingWithoutRead({ kind: 'transport' }), 'unknown');
+  equal(standingWithoutRead(null), 'unknown');
 });
 
 test('明确没有登记册配置写授予才收起写入口', () => {

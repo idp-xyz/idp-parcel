@@ -10,6 +10,7 @@ import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } fr
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import type { NewVersionStart } from './new-version';
 import { Field, ProblemText, VocabularySelect, useLoaded } from './PublicationFormFields';
+import { ScopePicker } from './ScopePicker';
 import { WallTimeField } from './party-registration-fields';
 import { fieldProblemText } from './field-problem-text';
 import {
@@ -106,7 +107,7 @@ export function PreAcceptanceFinancialControlPolicyPublicationForm({
               本身。策略正文没有自己的范围与区间：它只说控制怎么做，用在哪个费用范围由客户合同按范围指定。
             </p>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="策略对象标识 *" path="objectId" problems={problems}>
+              <Field label="策略编号 *" path="objectId" problems={problems}>
                 <Input
                   value={draft.objectId}
                   disabled={locked}
@@ -122,15 +123,17 @@ export function PreAcceptanceFinancialControlPolicyPublicationForm({
                   onChange={(event) => patch({ version: event.target.value })}
                 />
               </Field>
-              <Field label="版本适用范围 *" path="scope" problems={problems}>
-                <Input
+              {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+              <div className="col-span-2">
+                <ScopePicker
+                  label="版本适用范围 *"
+                  path="scope"
+                  problems={problems}
                   value={draft.scope}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  onChange={(event) => patch({ scope: event.target.value })}
+                  locked={locked}
+                  onChange={(scope) => patch({ scope })}
                 />
-              </Field>
-              <div />
+              </div>
               <WallTimeField
                 label="版本生效起点 *"
                 path="effectiveStartsAt"
@@ -138,6 +141,7 @@ export function PreAcceptanceFinancialControlPolicyPublicationForm({
                 value={draft.effectiveStartsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 onChange={(effectiveStartsAt) => patch({ effectiveStartsAt })}
               />
               <WallTimeField
@@ -147,6 +151,7 @@ export function PreAcceptanceFinancialControlPolicyPublicationForm({
                 value={draft.effectiveEndsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 note="留空即持续有效。"
                 onChange={(effectiveEndsAt) => patch({ effectiveEndsAt })}
               />

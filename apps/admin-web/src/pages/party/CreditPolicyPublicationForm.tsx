@@ -10,6 +10,7 @@ import { PublicationDraftFlow, type PublicationFormContext } from './Publication
 import { listGroupLegalEntities, listCommercialPolicies, commercialPolicyLoaders } from './api';
 import type { NewVersionStart } from './new-version';
 import { Field, Problems, ReferencePicker, VocabularySelect, fieldLabel, useLoaded } from './PublicationFormFields';
+import { ScopePicker } from './ScopePicker';
 import { WallTimeField, legalEntityPickerOptions } from './party-registration-fields';
 import {
   creditPolicyFieldPaths,
@@ -135,6 +136,7 @@ function CreditPolicyFields({
       value={draft[key]}
       locked={locked}
       timeZone={timeZone}
+      plain
       note={note}
       onChange={(value) => patch({ [key]: value } as Partial<CreditPolicyDraft>)}
     />
@@ -146,10 +148,18 @@ function CreditPolicyFields({
         <p className={groupTitle}>版本信息</p>
         <Problems lines={problems['kind']} />
         <div className="grid grid-cols-2 gap-3">
-          {field('objectId', '政策对象标识 *', 'objectId')}
+          {field('objectId', '信用政策编号 *', 'objectId')}
           {field('version', '版本号 *', 'version')}
-          {field('scope', '适用范围 *', 'scope')}
-          <div />
+          <div className="col-span-2">
+            <ScopePicker
+              label="适用范围 *"
+              path="scope"
+              problems={problems}
+              value={draft.scope}
+              locked={locked}
+              onChange={(scope) => patch({ scope })}
+            />
+          </div>
           {moment('effectiveStartsAt', '版本有效区间起点 *', 'effectiveStartsAt')}
         </div>
         {form.versionNote}

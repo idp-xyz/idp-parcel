@@ -193,11 +193,14 @@ export function SearchableSelect({
   disabled,
   unknownNote,
   unknownLabel,
+  ariaLabel,
 }: {
   options: readonly PickerOption[];
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  /** 选单自己的读屏名。外面的格是 label 时不用给；格是 div（里面还有别的控件）时要给，不然选单没有名字。 */
+  ariaLabel?: string;
   /** 当前值不在候选里时那一项的括注，例「手填，不在读面上」；不给就只显值。 */
   unknownNote?: string;
   /** 值本身不好读（对象与版本合成的键）时，那一项的整句显示；给了就压过括注。 */
@@ -206,7 +209,13 @@ export function SearchableSelect({
   if (!usesSearchList(options.length)) {
     const known = options.some((option) => option.value === value);
     return (
-      <select className={selectClass} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+      <select
+        className={selectClass}
+        aria-label={ariaLabel}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+      >
         <option value="">{noneLabel}</option>
         {!known && value !== '' ? <option value={value}>{unknownLabel ?? unknownLabelOf(value, unknownNote)}</option> : null}
         {options.map((option) => (
@@ -218,7 +227,7 @@ export function SearchableSelect({
     );
   }
   const items = searchItemsOf(options, value, unknownNote, unknownLabel);
-  return (
+  const combobox = (
     <Combobox
       options={items.map((item) => ({ value: item.key, label: item.label }))}
       value={currentSearchKey(items, value)}
@@ -229,6 +238,14 @@ export function SearchableSelect({
       disabled={disabled}
       triggerClassName="type-value"
     />
+  );
+  // 上游的搜索选单不收读屏名，给了名字就包一层组来带。
+  return ariaLabel === undefined ? (
+    combobox
+  ) : (
+    <div role="group" aria-label={ariaLabel}>
+      {combobox}
+    </div>
   );
 }
 
@@ -394,8 +411,9 @@ export function VocabularySelect({
           <option value="">未选</option>
           {!known && value !== '' ? <option value={value}>{value}（不在词表上）</option> : null}
           {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label} · {option.value}
+            // 码是给系统认的；有中文说法就只显中文，没有（词表新加了一格、页面还没配词）才显码。
+            <option key={option.value} value={option.value} title={option.value}>
+              {option.label}
             </option>
           ))}
         </select>

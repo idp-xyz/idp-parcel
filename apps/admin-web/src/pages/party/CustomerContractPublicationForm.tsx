@@ -11,6 +11,7 @@ import { DeliveryConditionFields } from './DeliveryConditionFields';
 import type { NewVersionStart } from './new-version';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import { Field, RowFrame, SearchableSelect, fieldLabel, selectClass, useLoaded } from './PublicationFormFields';
+import { ScopePicker } from './ScopePicker';
 import type { DeliveryConditionDraft } from './delivery-condition-section';
 import { WallTimeField, customerAccountPickerOptions } from './party-registration-fields';
 import { SuggestInput, loadCustomerAccountSuggestions } from './reference-inputs';
@@ -155,16 +156,17 @@ function ShellFields({
             onChange={(event) => patch({ version: event.target.value })}
           />
         </Field>
-        <Field label="适用范围 *" path="scope" problems={form.problems}>
-          <Input
+        {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+        <div className="col-span-2">
+          <ScopePicker
+            label="适用范围 *"
+            path="scope"
+            problems={form.problems}
             value={draft.scope}
-            readOnly={form.locked}
-            className="font-mono type-value"
-            placeholder="这份合同管哪些业务，按公司约定的写法填"
-            onChange={(event) => patch({ scope: event.target.value })}
+            locked={form.locked}
+            onChange={(scope) => patch({ scope })}
           />
-        </Field>
-        <div />
+        </div>
         <WallTimeField
           label="开始时间 *"
           path="effectiveStartsAt"
@@ -172,6 +174,7 @@ function ShellFields({
           value={draft.effectiveStartsAt}
           locked={form.locked}
           timeZone={timeZone}
+          plain
           onChange={(value) => patch({ effectiveStartsAt: value })}
         />
         <WallTimeField
@@ -181,6 +184,7 @@ function ShellFields({
           value={draft.effectiveEndsAt}
           locked={form.locked}
           timeZone={timeZone}
+          plain
           note="留空即长期有效。"
           onChange={(value) => patch({ effectiveEndsAt: value })}
         />
@@ -537,7 +541,7 @@ function ObjectPicker({
         />
         {candidates.objectIds.length === 0 ? (
           <span className="block type-caption text-idpxyz-textMuted mt-1">
-            当前租户的{registerName}为空；先发布那一册的版本，再回来指名。
+            {registerName}还是空的；先发布那一册的版本，再回来指名。
           </span>
         ) : null}
       </>

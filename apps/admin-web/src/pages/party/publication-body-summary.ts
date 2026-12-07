@@ -9,6 +9,7 @@
 
 import { formatInstant } from '../moment';
 import {
+  authorizedActionLabels,
   cancellationPartyLabels,
   claimDeadlineKindLabels,
   commercialDirectionLabels,
@@ -23,8 +24,10 @@ import {
   taxDispositionLabels,
 } from './presentation';
 import { sellPriceArrangementText } from './customer-contract-form';
+import { ruleCategoryLabels } from './acceptance-rule-package-form';
 import type {
   AcceptanceRulePackageBodyPayload,
+  AuthorizationRuleBodyPayload,
   CommercialPublicationPayload,
   CreditPolicyBodyPayload,
   CustomerContractBodyPayload,
@@ -45,6 +48,26 @@ function listOrNone(items: readonly string[] | undefined): string {
 
 function range(startsAt: string, endsAt: string | undefined, timeZone: string): string {
   return `${formatInstant(startsAt, { timeZone })} → ${endsAt ? formatInstant(endsAt, { timeZone }) : '持续有效'}`;
+}
+
+// 一版只带取消目录或授予之一：带了授予就复述授予，不再写一行「取消授权：未声明」把人引去补目录。
+function authorizationRuleBodyFacts(body: AuthorizationRuleBodyPayload | undefined, timeZone: string): PublicationFact[] {
+  const grant = body?.authorityGrant;
+  if (grant) {
+    return [
+      { label: '授予动作', value: labelOf(authorizedActionLabels, grant.action) },
+      { label: '授给', value: `${grant.legalEntity} 名下的 ${grant.level}` },
+      { label: '授予范围', value: grant.scope },
+      { label: '授予区间', value: range(grant.effectiveStartsAt, grant.effectiveEndsAt, timeZone) },
+    ];
+  }
+  const rows = body?.cancellationAuthority;
+  return [
+    {
+      label: '取消授权',
+      value: rows ? rows.map((row) => `${labelOf(cancellationPartyLabels, row.party)}：${row.rule}`).join('；') : '未声明',
+    },
+  ];
 }
 
 function deliveryConditionFacts(dc: DeliveryConditionPayload | undefined, layer: string): PublicationFact[] {
@@ -88,6 +111,9 @@ function agreementFacts(body: SupplierAgreementBodyPayload | undefined, timeZone
     { label: '供应商', value: body.supplier },
     { label: '责任法人', value: body.legalEntity },
     { label: '采购方案', value: body.purchasePlan },
+    ...(body.additionalPurchasePlans && body.additionalPurchasePlans.length > 0
+      ? [{ label: '另约定的采购方案', value: body.additionalPurchasePlans.join('、') }]
+      : []),
     { label: '协议适用范围', value: body.scope },
     { label: '协议有效区间', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) },
   ];
@@ -118,7 +144,7 @@ function rulePackageFacts(body: AcceptanceRulePackageBodyPayload | undefined, ti
       value:
         rules.length === 0
           ? '没有引用任何规则'
-          : `共 ${rules.length} 条：${[...byCategory].map(([category, count]) => `${category} ${count} 条`).join('、')}`,
+          : `共 ${rules.length} 条：${[...byCategory].map(([category, count]) => `${labelOf(ruleCategoryLabels, category)} ${count} 条`).join('、')}`,
     },
     { label: '已声明的内容', value: listOrNone(sections.filter(([, declared]) => declared).map(([name]) => name)) },
     {
@@ -253,20 +279,7 @@ export function publicationBodySummary(payload: CommercialPublicationPayload, ti
     case 'CREDIT_POLICY':
       return creditFacts(payload.creditPolicy, timeZone);
     case 'AUTHORIZATION_RULE':
-      return [
-        {
-          label: '价格政策',
-          value: payload.references?.PRICE_RULE ?? '不指名',
-        },
-        {
-          label: '取消授权',
-          value: payload.authorizationRule
-            ? payload.authorizationRule.cancellationAuthority
-                .map((row) => `${labelOf(cancellationPartyLabels, row.party)}：${row.rule}`)
-                .join('；')
-            : '未声明',
-        },
-      ];
+      return [{ label: '价格政策', value: payload.references?.PRICE_RULE ?? '不指名' }, ...authorizationRuleBodyFacts(payload.authorizationRule, timeZone)];
     case 'CUSTOMER_SERVICE_RULE':
       return serviceRuleFacts(payload.customerServiceRule);
   }

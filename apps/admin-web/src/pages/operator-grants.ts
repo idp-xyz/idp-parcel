@@ -36,6 +36,19 @@ export function heldGrantsFromSelfQuery(answer: ApiResult<OperatorGrantsResponse
   return heldGrantsOf(answer);
 }
 
+/**
+ * 自查口被挡住的人此刻站在哪。自查口只对持主数据与运营查阅读的人答，被挡住时分不出「只有操作者接入管理」和「什么都没有、
+ * 甚至还没登记」——这两种人下一步该做的事相反：前一种给自己加查阅，后一种把主体标识交给管理员。操作者册的读口只对持
+ * 操作者接入管理的人答成，拿它的答复来分；它也答不出时仍是不知道，不替人猜。
+ */
+export type StandingWithoutRead = 'administratorOnly' | 'nothing' | 'unknown';
+
+export function standingWithoutRead(operatorCatalogue: Pick<ApiResult<unknown>, 'kind'> | null): StandingWithoutRead {
+  if (operatorCatalogue?.kind === 'outcome') return 'administratorOnly';
+  if (operatorCatalogue?.kind === 'notGranted') return 'nothing';
+  return 'unknown';
+}
+
 /** 操作者接入管理：操作者册的写面与本租户操作者册查阅的能力面（ADR-0363），原词取自 accessidentity.CapabilityOperatorAccessAdministration。 */
 export const operatorAccessAdministrationFace = 'OPERATOR_ACCESS_ADMINISTRATION';
 

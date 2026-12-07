@@ -12,6 +12,7 @@ import { chipClass } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { Instant } from './detail-primitives';
 import { PendingDraftPanel, type PendingDraftIdentity } from './PendingDraftPanel';
+import { ApprovalRuleBadge } from './ApprovalRuleBadge';
 import {
   draftKeyOf,
   pendingListConditions,
@@ -24,6 +25,7 @@ import {
 import { listOpenPublicationDrafts } from './publication-draft-api';
 import { publicationKindLabels } from './publication-summary';
 import { PrincipalRef } from '../../components/PrincipalRef';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['pending-publications'];
@@ -32,7 +34,7 @@ const info = moduleInfoById['pending-publications'];
 // 「技术详情」——适用范围是册上的范围引用，不是批准者核对的业务内容。右栏开时只留编号、版本与状态。
 type ShownRow = PendingDraftRow & { left?: boolean };
 
-const columns: WorkbenchColumn<ShownRow>[] = [
+const columnsWith = (names: ReadonlyMap<string, string>): WorkbenchColumn<ShownRow>[] => [
   {
     key: 'kind',
     header: '类别',
@@ -67,12 +69,19 @@ const columns: WorkbenchColumn<ShownRow>[] = [
     key: 'submitter',
     header: '提交人',
     hideWhenDetailOpen: true,
-    // 操作者主体引用是「发行方#主体」的长串，列里显短名，全串悬停与详情里都有。
-    render: (row) => (
-      <span className="font-mono type-body">
-        <PrincipalRef value={row.source.submitter} />
-      </span>
-    ),
+    // 登了姓名的示姓名；没登的示标识的短名，全串悬停与详情里都有。
+    render: (row) => {
+      const name = names.get(row.source.submitter);
+      return name ? (
+        <span className="type-body" title={row.source.submitter}>
+          {name}
+        </span>
+      ) : (
+        <span className="font-mono type-body">
+          <PrincipalRef value={row.source.submitter} />
+        </span>
+      );
+    },
   },
   {
     key: 'submitted-at',
@@ -120,6 +129,7 @@ export function PendingPublicationsPage() {
   // 录入入口在各册自己的页面，没有登记册配置写授予的操作者看不到它们（ADR-0315）；本页自己没有那个入口，说明文案不往那里指，
   // 也不解释一个本页没有的入口。
   const mayWrite = useMayWriteRegistry();
+  const columns = columnsWith(useOperatorNames());
   // 读不出的一格只在这一页真有这样的行（或正选着它）时才摆：平常摆一个恒空的「内容读不出」只会让人以为出过事。
   const shownFilters = statusFilters.filter(
     (filter) => filter.id !== 'UNREADABLE' || status === 'UNREADABLE' || rows.some((row) => !row.source.readable),
@@ -130,6 +140,7 @@ export function PendingPublicationsPage() {
     <WorkbenchPageTemplate<ShownRow>
       title={info.title}
       viewStateKey="pending-publications"
+      titleAside={<ApprovalRuleBadge />}
       subtitle={`客户合同、服务产品、价格政策等改动先存为待批准，在这里核对内容后批准，再发布生效。点一行查看内容。${entryHint(mayWrite, '新的改动在各自的页面里录入。', '')}`}
       onRefresh={retry}
       refreshing={answer === null}

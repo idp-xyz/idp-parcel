@@ -290,15 +290,6 @@ export interface IdentityCatalogueOption {
 }
 
 /**
- * 注册国家 / 地区候选：目录里登过身份层类型的国家码，去重、按码排序。不按状态过滤——表单不裁，停用与否由服务端
- * 登记时按目录判。
- */
-export function identityCountryOptions(types: readonly RegistrationNumberTypeRecord[]): IdentityCatalogueOption[] {
-  const codes = new Set(types.filter((type) => type.layer === 'IDENTITY').map((type) => type.countryCode));
-  return [...codes].sort().map((code) => ({ value: code, label: code }));
-}
-
-/**
  * 某国家 / 地区的终身注册号类型候选：只列身份层（资料层的号不收进身份，ADR-0145 决定一），国家码去首尾空白后比。
  * 已停用的类型照样列、括注「已停用」：候选是给人看的，拒不拒由服务端判。
  */
@@ -313,6 +304,24 @@ export function identityTypeOptions(
       value: type.typeCode,
       label: `${type.typeCode} · ${type.typeName}${type.deactivatedAt !== undefined ? '（已停用）' : ''}`,
     }));
+}
+
+/**
+ * 注册号类型下拉空着时那一句。美国这类按州发号的国家，参考表只随附资料层的税号（EIN），终身注册号的类型由租户按州自己登记
+ * （参考配置 US 那份的 note）；一句「还没有配置」会让人回去配一个已经配好的类型。填了注册地，服务端就要至少一个终身注册号，
+ * 所以这里不说「可以不填」。`profileTypeNames` 是这一国资料层在用的类型名，没读到给 null。
+ */
+export function identityTypeEmptyNote(country: string, profileTypeNames: readonly string[] | null): string {
+  if (country.trim() === '') return '先选注册地。';
+  if (profileTypeNames !== null && profileTypeNames.length > 0) {
+    return `这个国家 / 地区在目录里只有税号等登记号（${profileTypeNames.join('、')}），它们登在资料的「监管登记号」里，不算注册号。选了注册地就要一个注册号：先到「基础数据 › 注册号类型」自己登记一类，按州发号的照公司所在州登记。`;
+  }
+  return '这个国家 / 地区还没有配置注册号类型：先到「基础数据 › 注册号类型」配置。';
+}
+
+/** 资料层在用的类型名，给 identityTypeEmptyNote；已停用的不算。 */
+export function activeTypeNames(types: readonly RegistrationNumberTypeRecord[]): string[] {
+  return types.filter((type) => type.deactivatedAt === undefined).map((type) => type.typeName);
 }
 
 /**

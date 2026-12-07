@@ -5,6 +5,7 @@ import {
   channelSelectionEntryProblemNote,
   channelSelectionSourcingForm,
   channelSelectionSourcingTarget,
+  channelSelectionSourcingTargetWith,
   tieRulingPrefill,
   tieRulingTarget,
 } from './sourcing-entry';
@@ -29,6 +30,18 @@ test('登记取数：无约束时不带许用渠道，候选五格原样进载�
   ok(answer.ok);
   if (answer.ok) deepEqual(answer.payload, { ...base, constraint: 'UNCONSTRAINED' });
   equal(channelSelectionSourcingTarget.endpoint, 'POST /channel-selection-sourcing-registrations');
+});
+
+test('登记取数：渠道产品册读得到时候选渠道从册里选，载荷照旧；读不到退回手填', () => {
+  const options = [{ value: candidate.candidate, label: '合成地面 · SYN-CHANNEL-LABEL-GROUND-01' }];
+  const picked = channelSelectionSourcingTargetWith(options).form!;
+  const row = picked.fields.find((field) => field.path === 'candidates')?.rowFields?.find((field) => field.path === 'candidate');
+  equal(row?.kind, 'select');
+  deepEqual(row?.options, options);
+  const answer = buildGuidedPayload(picked, { ...initialGuidedValues(picked.fields), ...base, constraint: 'UNCONSTRAINED' });
+  ok(answer.ok);
+  if (answer.ok) deepEqual(answer.payload, { ...base, constraint: 'UNCONSTRAINED' });
+  equal(channelSelectionSourcingTargetWith(null), channelSelectionSourcingTarget);
 });
 
 test('登记取数：约束与许用渠道要对得上，候选不能重复，候选缺一格拦下', () => {

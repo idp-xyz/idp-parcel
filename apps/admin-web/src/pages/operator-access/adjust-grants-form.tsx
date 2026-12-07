@@ -26,7 +26,15 @@ function grantWriteLine(answer: ApiResult<OperatorWriteResponseBody>): string {
   }
 }
 
-const plainFaces = ['MASTER_DATA_AND_OPERATIONS_READ', 'REGISTRY_CONFIGURATION_WRITE', 'OPERATOR_ACCESS_ADMINISTRATION'] as const;
+/**
+ * 不带细分的三格能力面。短词与目录「能做的事」一列同一个说法；后面那一句说它管什么——只摆三个短词时，头一回授权的管理员
+ * 分不清「登记册」是什么，也不知道做业务的人同样要有「只读」（各页的读口都守在这一格上，没有它各页读不出数据）。
+ */
+const plainFaces = [
+  { face: 'MASTER_DATA_AND_OPERATIONS_READ', word: '只读', note: '看各页的数据。做业务的人也要有这一格，否则各页都读不出来' },
+  { face: 'REGISTRY_CONFIGURATION_WRITE', word: '登记册', note: '登记和发布配置：公司、客户、产品、价格、线路、规则' },
+  { face: 'OPERATOR_ACCESS_ADMINISTRATION', word: '管人', note: '登记操作者，给人授予和撤销' },
+] as const;
 
 /**
  * 按组调整这一个人的授予。勾中的每一项仍各登一笔；已经生效或未到的同一格跳过。这里不撤销。
@@ -37,7 +45,10 @@ export function AdjustGrantsForm({
   vocabulary,
   onWritten,
   onClose,
+  title = '调整授予',
 }: {
+  /** 这一段的标题。登记视图里紧跟在刚登记的人后面，要说是给谁授。 */
+  title?: string;
   operator: OperatorRecord;
   vocabulary: Pick<OperatorListResponseBody, 'decisionKinds' | 'workScopeKinds' | 'visibilityKinds'>;
   onWritten: () => void;
@@ -121,7 +132,7 @@ export function AdjustGrantsForm({
 
   return (
     <section className="flex flex-col gap-3 rounded border border-idpxyz-border bg-idpxyz-inputBg p-3">
-      <h3 className="type-value font-medium text-idpxyz-text">调整授予</h3>
+      <h3 className="type-value font-medium text-idpxyz-text">{title}</h3>
       <p className="type-caption text-idpxyz-textMuted">勾中的每一项各登一笔。已经生效的同一项会跳过。这里不撤销，撤销仍在下面每一笔上。</p>
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1 type-body">
@@ -144,16 +155,20 @@ export function AdjustGrantsForm({
       </div>
       <fieldset className="flex flex-col gap-2">
         <legend className="type-body text-idpxyz-textMuted">能做的事</legend>
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          {plainFaces.map((face) => (
-            <label key={face} className="flex items-center gap-2 type-body" title={faceLabel(face)}>
-              <input
-                type="checkbox"
-                checked={chosenFaces.includes(face)}
-                onChange={() => setChosenFaces((current) => (current.includes(face) ? current.filter((item) => item !== face) : [...current, face]))}
-              />
-              {face === 'MASTER_DATA_AND_OPERATIONS_READ' ? '只读' : face === 'OPERATOR_ACCESS_ADMINISTRATION' ? '管人' : '登记册'}
-            </label>
+        <div className="flex flex-col gap-1">
+          {plainFaces.map(({ face, word, note }) => (
+            <div key={face} className="flex flex-wrap items-baseline gap-x-2 type-body" title={faceLabel(face)}>
+              {/* 名字只取短词：说明在 label 外面，读屏器念的、与目录那一列写的是同一个词。 */}
+              <label className="flex shrink-0 items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={chosenFaces.includes(face)}
+                  onChange={() => setChosenFaces((current) => (current.includes(face) ? current.filter((item) => item !== face) : [...current, face]))}
+                />
+                {word}
+              </label>
+              <span className="type-caption text-idpxyz-textMuted">{note}</span>
+            </div>
           ))}
         </div>
       </fieldset>
@@ -162,8 +177,10 @@ export function AdjustGrantsForm({
         return (
           <details key={group.label} className="rounded border border-idpxyz-border p-2">
             <summary className="flex cursor-pointer list-none items-center gap-2 type-body">
+              {/* 这一格在 summary 里、不在 label 里，没有名字读屏器只会念「复选框」；名字说清勾它是整组全选。 */}
               <input
                 type="checkbox"
+                aria-label={`${group.label}整组`}
                 checked={all}
                 onClick={(event) => event.stopPropagation()}
                 onChange={() => toggleBundle(group.kinds)}

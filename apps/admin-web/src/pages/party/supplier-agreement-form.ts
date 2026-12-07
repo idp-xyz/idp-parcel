@@ -28,6 +28,8 @@ export interface SupplierAgreementDraft {
   legalEntity: string;
   agreementScope: string;
   purchasePlan: string;
+  /** 采购价格表之外另约定的几张。全是空行就不送；有一张填了就按行原样送，空行由服务端逐行报在它那一格上。 */
+  additionalPurchasePlans: string[];
   agreementEffectiveStartsAt: string;
   agreementEffectiveEndsAt: string;
 }
@@ -43,6 +45,7 @@ export function emptySupplierAgreementDraft(): SupplierAgreementDraft {
     legalEntity: '',
     agreementScope: '',
     purchasePlan: '',
+    additionalPurchasePlans: [],
     agreementEffectiveStartsAt: '',
     agreementEffectiveEndsAt: '',
   };
@@ -63,7 +66,17 @@ export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord
     legalEntity: record.legalEntity ?? '',
     agreementScope: record.agreementScope ?? '',
     purchasePlan: record.purchasePlan ?? '',
+    additionalPurchasePlans: [...(record.additionalPurchasePlans ?? [])],
   };
+}
+
+/** 另约定的第 index 张采购价格表在载荷与问题里的路径；行数随人增删，认领表按当时的行数现算。 */
+export function additionalPurchasePlanPath(index: number): string {
+  return `supplierAgreement.additionalPurchasePlans[${index}]`;
+}
+
+export function additionalPurchasePlanPaths(draft: Pick<SupplierAgreementDraft, 'additionalPurchasePlans'>): string[] {
+  return draft.additionalPurchasePlans.map((_, index) => additionalPurchasePlanPath(index));
 }
 
 /**
@@ -143,6 +156,10 @@ export function supplierAgreementPayloadOf(
   };
   if (draft.agreementEffectiveEndsAt.trim() !== '') {
     body.effectiveEndsAt = wallMomentOf(draft.agreementEffectiveEndsAt, timeZone);
+  }
+  const additional = draft.additionalPurchasePlans.map((plan) => plan.trim());
+  if (additional.some((plan) => plan !== '')) {
+    body.additionalPurchasePlans = additional;
   }
   const payload: CommercialPublicationPayload = {
     kind: 'SUPPLIER_AGREEMENT',

@@ -57,6 +57,7 @@ import {
 import { DeliveryConditionsCell } from './DeliveryConditionsCell';
 import { ServiceProductHelp } from './ServiceProductHelp';
 import { ServiceProductPublicationForm } from './ServiceProductPublicationForm';
+import { ServiceProductNameCell } from './ServiceProductNameCell';
 import { useMayWriteRegistry, useRegistryWriteGrant } from '../use-operator-grants';
 import { entryHint } from '../operator-grants';
 
@@ -79,8 +80,18 @@ function openFollowOn(hash: string) {
   window.location.hash = hash;
 }
 
-function productColumns(onRegister: ((row: ServiceProductRecord) => void) | null): WorkbenchColumn<ServiceProductRecord>[] {
+function productColumns(
+  onRegister: ((row: ServiceProductRecord) => void) | null,
+  /** 名称补登之后重取目录；没有登记册授予的人给 null，名称一格只读。 */
+  onNamed: (() => void) | null,
+): WorkbenchColumn<ServiceProductRecord>[] {
   return [
+  {
+    key: 'name-standing',
+    header: '名称',
+    detailOnly: true,
+    render: (row) => <ServiceProductNameCell key={`${row.objectId}@${row.version}`} record={row} onNamed={onNamed} />,
+  },
   {
     key: 'version-standing',
     header: '版本',
@@ -271,7 +282,7 @@ function ServiceProductVersionsWorkbench({
     ...(answer?.kind === 'outcome' ? productKnownVersions(answer.body) : []),
     ...(unfilteredBody ? productKnownVersions(unfilteredBody) : []),
   ]);
-  const columns = productColumns(mayWrite ? onRegisterForm : null);
+  const columns = productColumns(mayWrite ? onRegisterForm : null, mayWrite ? retry : null);
 
   return (
     <>
@@ -398,6 +409,7 @@ function ServiceProductObjectPage({ objectId, version }: VersionObjectAddress) {
           });
         }
       : null,
+    mayWrite ? refresh : null,
   );
   return (
     <>
@@ -428,7 +440,7 @@ function ServiceProductObjectPage({ objectId, version }: VersionObjectAddress) {
           module: info,
           endpoint: commercialVersionReadbackEndpointNote,
           emptyTitle: '没有这一版',
-          emptyDescription: '这个产品标识与版本号在本租户的册上不存在；地址可能抄错，或这一版尚未发布。',
+          emptyDescription: '这个产品编号与版本号在本公司的册上不存在；地址可能抄错，或这一版尚未发布。',
         })}
         onBack={() => {
           window.location.hash = hashWithQueryValue('#/service-products', ADDRESS_KEYWORD_PARAM, objectId);

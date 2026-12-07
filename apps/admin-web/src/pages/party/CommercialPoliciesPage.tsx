@@ -350,7 +350,7 @@ function PolicyObjectPage({ register, objectId, version, directory }: VersionObj
           emptyDescription:
             objectKind === null
               ? `${policyKindLabels[register]}没有自己的版本，随所属版本发布；请到那本册看。`
-              : '这个对象标识与版本号在本租户的这本册上不存在；地址可能抄错，或这一版尚未发布。',
+              : '这个编号与版本号在本公司的这本册上不存在；地址可能抄错，或这一版尚未发布。',
         })}
         onBack={() => {
           window.location.hash = hashWithQueryValue(policiesHash('#/commercial-policies', { tab: 'registers', register }), ADDRESS_KEYWORD_PARAM, objectId);

@@ -113,7 +113,7 @@ test('供应商协议、结算政策、信用政策：关键格与区间（显�
   equal(valueOf(ratio, '额度'), '12.5%（基数：入账余额）');
 });
 
-test('接单规则包：规则按分类计数，已声明与未声明的节分开列，并提醒留空不是「无」', () => {
+test('接单规则包：规则按分类计数（分类写中文，词表外的原样），已声明与未声明的节分开列，并提醒留空不是「无」', () => {
   const facts = publicationBodySummary(
     payload('ACCEPTANCE_RULE_PACKAGE', {
       acceptanceRulePackage: {
@@ -126,7 +126,7 @@ test('接单规则包：规则按分类计数，已声明与未声明的节分�
           rules: [
             { category: 'ROUTE', reference: 'r1' },
             { category: 'ROUTE', reference: 'r2' },
-            { category: 'PRICE', reference: 'r3' },
+            { category: 'CROSS_FIELD_CONDITION', reference: 'r3' },
           ],
         },
         asOfPolicies: [{ judgment: 'J', semantics: 'S', policyVersion: 'V' }],
@@ -135,7 +135,7 @@ test('接单规则包：规则按分类计数，已声明与未声明的节分�
     }),
     tz,
   );
-  equal(valueOf(facts, '规则引用'), '共 3 条：ROUTE 2 条、PRICE 1 条');
+  equal(valueOf(facts, '规则引用'), '共 3 条：ROUTE 2 条、跨字段条件 1 条');
   equal(valueOf(facts, '已声明的内容'), '接受判断时点策略、终局规则');
   equal(valueOf(facts, '未声明的内容')?.includes('面单有效期'), true);
   equal(valueOf(facts, '未声明的内容')?.includes('不是「无」'), true);

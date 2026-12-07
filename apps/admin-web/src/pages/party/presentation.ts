@@ -72,7 +72,8 @@ export const policyKindSources: Record<CommercialPolicyKind, string> = {
   SETTLEMENT_POLICY: '结算政策的各个版本及其正文。',
   AS_OF_POLICY:
     '接受判断时点选择策略：每类接受判断按哪个时点取依据。它随接单规则包一起发布，「版本」列是所属规则包的版本。',
-  AUTHORIZATION_RULE: '授权规则的各个版本。可以只指名一份价格政策，给价卡做方向授权；取消目录留空即未声明。',
+  AUTHORIZATION_RULE:
+    '授权规则的各个版本。一版可以指名一份价格政策给价卡做方向授权，正文再声明取消授权目录或授予一个动作（人工复核、主动拒绝、受控关闭、重开等），二者取其一。',
   CREDIT_POLICY: '信用政策的各个版本及其正文；额度按金额或按比例，二者只取其一。',
   CUSTOMER_SERVICE_RULE:
     '客户服务规则的各个版本：适用于哪个服务产品或客户合同、责任方、索赔期限与最低材料。索赔类型、材料与起算事件的解释在可见性与异常那边，这里照原词显示。',
@@ -93,7 +94,7 @@ export const taxDispositionLabels: Record<string, string> = {
 // 方案绑定转换封闭两格（domain PlanBindingConversion，ADR-0057）。NONE 是「明说不转换」，与「没写」是两回事——表单不预选。
 export const planBindingConversionLabels: Record<string, string> = {
   NONE: '不转换（政策方向与方案方向一致）',
-  FROZEN_BUY_EVALUATION: '引用一次已冻结的采购评价（只许 SELL 政策绑 BUY 方案）',
+  FROZEN_BUY_EVALUATION: '引用一次已冻结的采购评价（只许售价政策绑成本方案）',
 };
 
 // 结算方式封闭两格(domain SettlementMethod)。
@@ -146,18 +147,30 @@ export const intakeSourceLabels: Record<string, string> = {
   OFFSITE_PICKUP: '场外揽收',
 };
 
-// 终局责任结果封闭四值(domain 的终局规则声明),中文取 CONTEXT 原词。
+// 终局责任结果封闭六值(domain DeclaredResponsibilityOutcome):网络服务四格,加面单服务的非取消终局与终局失败两格。中文取 CONTEXT 原词。
 export const finalOutcomeLabels: Record<string, string> = {
   EFFECTIVE_DELIVERY: '有效送达',
   RETURN_COMPLETED: '退回完成',
   SERVICE_TERMINATED: '服务终止',
   REGULATORY_DISPOSITION: '监管处置',
+  LABEL_SERVICE_COMPLETED: '面单服务非取消终局',
+  LABEL_SERVICE_FAILED: '面单服务终局失败',
 };
 
 // 取消请求方封闭二值(domain DeclaredCancellationParty)。
 export const cancellationPartyLabels: Record<string, string> = {
   CUSTOMER: '客户',
   OPERATIONS: '运营',
+};
+
+// 授权动作(domain AuthorizedAction)。码由服务端词表给,这里只配中文;词表新加一格而这里没配时原样显码。
+export const authorizedActionLabels: Record<string, string> = {
+  MANUAL_REVIEW: '人工复核',
+  ACTIVE_REJECTION: '主动拒绝',
+  SOURCE_DATA_AMENDMENT: '资料修订',
+  CONTROLLED_CLOSURE: '受控关闭',
+  REOPENING: '受控重开',
+  WAREHOUSE_FULFILLMENT_AGENCY: '仓配代办',
 };
 
 // 下面四张身份族词表的键在类型上是封闭的（`as const` + `keyof typeof`，与 domain/status.tsx 的 domainStatusTones
@@ -335,6 +348,9 @@ export const registrationTitles: Record<CommercialRegistrationKind, string> = {
   'identity-deactivation': '停用',
   'service-product-form': '登记服务形态',
   'product-channel-mapping': '登记产品可用渠道',
+  'channel-product': '登记渠道产品',
+  'channel-account-use': '登记账号使用授权',
+  'channel-account-use-revocation': '撤销账号使用授权',
 };
 
 // 登记快照形状的提示句。各类共用的开头由一处拼出：抄几遍会让「这一签是什么」那句在其中一遍被改时悄悄分叉。
@@ -433,7 +449,25 @@ export const registrationSnapshotHints: Record<CommercialRegistrationKind, strin
     'mappings 数组里一项的键：mappingId、revision、productId、productVersion、channels、basis、effectiveStartsAt，' +
       '可选 effectiveEndsAt；外加整批的 tenantId 与 scope。' +
       '不带 channels 算漏填；写 [] 才表示「这个产品暂无可用渠道」。映射钉在它的产品版本上：' +
-      '要改指别的产品，登记一个新的映射标识，而不是本映射的新修订。',
+      '要改指别的产品，登记一个新的映射标识，而不是本映射的新修订。' +
+      'channels 里每一个都要是已登记、在 effectiveStartsAt 那一刻有效的渠道产品。',
+  ),
+  'channel-product': snapshotHint(
+    'channelProducts 数组里一项的键：channelProductId、revision、name、provider、basis、effectiveStartsAt，' +
+      '可选 carrier 与 effectiveEndsAt。provider 是渠道服务方（往来单位编号），carrier 是标称承运商；两者都要在往来单位册上、' +
+      '没有停用。首笔修订号是 1，之后连续；停用是登下一笔并带上 effectiveEndsAt。',
+    { tenantGridFilledByChannel: true },
+  ),
+  'channel-account-use': snapshotHint(
+    '一笔的键：authorizationId、revision、account、grantor、grantee、channel、scope、effectiveStartsAt、' +
+      'technicalStanding、businessStanding、publishedAt，可选 effectiveEndsAt。technicalStanding 取 TECHNICALLY_AVAILABLE 或 ' +
+      'TECHNICALLY_UNAVAILABLE；businessStanding 取 BUSINESS_AUTHORIZED 或 BUSINESS_UNAUTHORIZED，后者不登，答业务未授权。' +
+      'channel 要是已登记、在 effectiveStartsAt 那一刻有效的渠道产品。',
+    { tenantGridFilledByChannel: true },
+  ),
+  'channel-account-use-revocation': snapshotHint(
+    '一笔的键：authorizationId、basis、revokedAt。不带授权正文，正文从册上最新一笔取回。',
+    { tenantGridFilledByChannel: true },
   ),
 };
 

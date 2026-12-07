@@ -147,7 +147,7 @@ test('封闭集四格未选即空串照送，不代填；选项码是领域原�
   deepEqual(planBindingConversionOptions.map((option) => option.value), ['NONE', 'FROZEN_BUY_EVALUATION']);
   deepEqual(taxDispositionOptions.map((option) => option.value), ['TAX_INCLUSIVE', 'TAX_EXCLUSIVE', 'TAX_NOT_APPLICABLE']);
   for (const option of [...priceDirectionOptions, ...planBindingConversionOptions, ...taxDispositionOptions]) {
-    ok(option.label.startsWith(`${option.value} · `), `选项 ${option.value} 的中文该跟在码后面`);
+    ok(option.label !== '' && !option.label.includes(option.value), `选项 ${option.value} 只显中文，不带码`);
   }
 });
 

@@ -56,7 +56,8 @@ import {
   type RegisterPageBook,
 } from './business-parties-address';
 import type { BusinessPartyDraft } from './business-party-form';
-import { partyRelationshipFormIntro, type PartyRelationshipDraft } from './party-relationship-form';
+import { partyRelationshipApprovalPrefill, partyRelationshipFormIntro, type PartyRelationshipDraft } from './party-relationship-form';
+import { currentDisplayTimeZone } from '../moment';
 import { BusinessPartyDetailPage } from './BusinessPartyDetailPage';
 import { BusinessPartyDetailPanel } from './BusinessPartyDetailPanel';
 import { BusinessPartyTypeTags } from './BusinessPartyHeaderParts';
@@ -627,7 +628,9 @@ export function BusinessPartiesPage() {
   // 页名下的「集团」是 ADR-0003 三级边界的第一级，即本会话绑定的租户；答不出就不显，不拿列表行上的 tenantId 顶。
   const boundTenant = useBoundTenant();
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
-  const mayWrite = useMayWriteRegistry();
+  // 名录这一问已经答了「没有授予」时也不摆：页面正说着「这个账号不能查看或登记这一项」，页头却留着两枚登记按钮，点进去是一张
+  // 候选全读不到的表单。自查口被挡住的人写授予是「不知道」（operator-grants.ts 的 writeFacesKnown），光看它收不起来。
+  const mayWrite = useMayWriteRegistry() && parties.answer?.kind !== 'notGranted';
   const { addToast } = useToast();
   const tabReturn = useTabReturn();
   // 本页所在的那张壳层标签：对象页退出从名录进来的编辑态时，要把自己这一张关掉（票 business-party-redesign/14）。
@@ -664,6 +667,9 @@ export function BusinessPartiesPage() {
   // 深链（法人页「停用此责任法人…」、本页详情栏「停用此参与方…」）带来的停用预填：读到就交给停用表单，然后从地址里去掉，
   // 免得换标签回来、页面重新挂载时再预填一次。这一页的标签已开着时地址变了也认：壳层不重挂已开的标签。
   const [preset, setPreset] = useState<DeactivationPreset | null>(null);
+  // 正在批准的那一段待确认关系：点右栏的「批准这段关系」记下，登记表单照它预填；表单收掉或登完就清。不进地址——刷新之后
+  // 表单是空的，人从右栏再点一次即可，不拿一份可能已经过时的行去预填。
+  const [approving, setApproving] = useState<PartyRelationshipRecord | null>(null);
   const [unsaved, setUnsaved] = useState<Record<BusinessPartyRegister, boolean>>(noUnsaved);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   // 此刻停在哪个视图按标签保留（票 business-party-redesign/13），理由同下面名录那几格：离开这张标签满新鲜期再回来，壳层按
@@ -873,6 +879,7 @@ export function BusinessPartiesPage() {
   const leaveRegister = () => {
     setConfirmingLeave(false);
     setPreset(null);
+    setApproving(null);
     if (pushedRegister.back()) return;
     window.location.replace(registerViewHash(window.location.hash, null));
   };
@@ -893,6 +900,7 @@ export function BusinessPartiesPage() {
     if (otherUnsaved) return;
     setConfirmingLeave(false);
     setPreset(null);
+    setApproving(null);
     pushedRegister.forget();
     window.location.replace(listAfterRegistrationHash(window.location.hash));
     selectRegistered?.();
@@ -910,6 +918,18 @@ export function BusinessPartiesPage() {
           setSelectedParty(sent.partyId);
         }),
     );
+  };
+  /**
+   * 批准一段待确认的关系：把它带进「建立合作关系」那张表单。表单已经开着（填了一半别的）时先问一句再换；换了之后表单按新的
+   * key 重挂，照这一段预填。
+   */
+  const startApproval = (row: PartyRelationshipRecord) => {
+    if (relationshipRegisterAddress) {
+      afterDiscardingDrafts(() => setApproving(row));
+      return;
+    }
+    setApproving(row);
+    openRegister('party-relationship');
   };
   const onRelationshipRegistered = (sent: PartyRelationshipDraft | null) => {
     // 表单摆在合作关系视图里，下面的表一直挂着：游标那一页不在取数层里，写口的整域作废碰不到它，这里连同不带条件的那一页一起
@@ -1775,6 +1795,7 @@ export function BusinessPartiesPage() {
                   return row ? (
                     <PartyRelationshipDetailPanel
                       row={row}
+                      onApprove={startApproval}
                       onClose={() => setSelectedRelationship(null)}
                       // 游标这一页不在取数层里：结束关系之后连同不带条件的那一页一起重取。
                       onEnded={() => {
@@ -1812,12 +1833,18 @@ export function BusinessPartiesPage() {
                       <header className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 border-b border-idpxyz-border bg-idpxyz-editor px-6 py-2.5">
                         <Handshake className="h-4 w-4 shrink-0 text-idpxyz-breadcrumb" aria-hidden="true" />
                         <h2 id={relationshipFormHeadingId} className="shrink-0 type-section leading-5 text-idpxyz-textBright">
-                          {registerActionLabels['party-relationship']}
+                          {approving ? '批准合作关系' : registerActionLabels['party-relationship']}
                         </h2>
-                        <p className="min-w-0 pl-1 type-body leading-5 text-idpxyz-breadcrumb">{partyRelationshipFormIntro}</p>
+                        <p className="min-w-0 pl-1 type-body leading-5 text-idpxyz-breadcrumb">
+                          {approving
+                            ? `关系 ${approving.relationshipId} 现在是待确认。下面各格照册上这一笔带出，填上批准单据与批准时间后保存，它就按开始时间生效。`
+                            : partyRelationshipFormIntro}
+                        </p>
                       </header>
                       <div className="px-6 py-4">
                         <PartyRelationshipRegistrationForm
+                          key={approving ? `approve:${approving.relationshipId}:${approving.revision}` : 'new'}
+                          prefill={approving ? partyRelationshipApprovalPrefill(approving, currentDisplayTimeZone()) : undefined}
                           knownRelationships={knownRelationships}
                           parties={parties.answer}
                           onRegistered={onRelationshipRegistered}

@@ -63,3 +63,25 @@ export function spellAuthorizedDeliveryScope(input: AuthorizedDeliveryScopeInput
   if (account === null || problems.length > 0) return { ok: false, problems };
   return { ok: true, scope: node === null ? `customerAccount=${account}` : `customerAccount=${account}&node=${node}` };
 }
+
+// queryEscape 的反向：`+` 是空格，`%XX` 按 UTF-8 解。解不开（残缺的 `%`）答 null。
+function queryUnescape(value: string): string | null {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, '%20'));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 拼法的反向：把册上的范围串拆回两格，给「照册上这一笔预填」用。不是这一种拼法（键不对、次序不对、解不开）答 null——
+ * 调用方不猜，把原串原样摆出来由人看。
+ */
+export function readAuthorizedDeliveryScope(scope: string): AuthorizedDeliveryScopeInput | null {
+  const match = /^customerAccount=([^&=]*)(?:&node=([^&=]*))?$/.exec(scope);
+  if (!match) return null;
+  const customerAccount = queryUnescape(match[1]);
+  const node = match[2] === undefined ? '' : queryUnescape(match[2]);
+  if (customerAccount === null || node === null) return null;
+  return { customerAccount, node };
+}

@@ -9,15 +9,16 @@ import { partyAnswersDomain } from './party-writes';
 // 类型多过一页就挑不全；读口为此声明了 layer 与 countryCode 维（后端 RegistrationNumberTypePages 的注释），表单按层与国家 / 地区
 // 让服务端收窄。收窄之后仍只取一页：某一国某一层的类型多过一页时，候选照旧缺后面那些。
 //
-// 国家 / 地区候选是身份层类型登过的国家码（legal-entity-form.ts 的 identityCountryOptions），按 layer 收窄后取第一页；身份层类型
-// 多过一页时国家候选会缺，选单照旧能手填。类型码转写成名（useTypeNameOf 等）不走这里，照旧读全册第一页。
+// 国家 / 地区候选不从这里来：注册地只列本公司启用着的国家 / 地区（reference-data/enabled-codes.ts）。身份层不分国家的那一问
+// 只给还没选注册地时的类型格用——它答了，按空国家挑出零项，显「先选注册地」那句。类型码转写成名（useTypeNameOf 等）不走这里，
+// 照旧读全册第一页。
 
 /** 某一层、某一国家 / 地区的类型。国家码去首尾空白，与 identityTypeOptions、profileTaxTypeOptions 比国家的口径一样。 */
 export function registrationNumberTypeCandidateConditions(layer: RegistrationNumberTypeLayer, country: string): CatalogueConditions {
   return { filters: { layer: [layer], countryCode: [country.trim()] } };
 }
 
-/** 国家 / 地区候选那一问：身份层的类型，不分国家。模块级函数——取数层按读函数本身认缓存。 */
+/** 身份层的类型，不分国家。模块级函数——取数层按读函数本身认缓存。 */
 export function listIdentityRegistrationNumberTypes(): Promise<ApiResult<RegistrationNumberTypeListResponseBody>> {
   return listRegistrationNumberTypes({ filters: { layer: ['IDENTITY'] } });
 }

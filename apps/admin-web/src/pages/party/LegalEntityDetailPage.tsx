@@ -151,7 +151,7 @@ function viewStateOf(
       : {
           kind: 'empty',
           title: '没有这个公司主体',
-          description: '本租户没有登记过这个法人标识。请检查链接或标识是否正确。',
+          description: '本公司没有登记过这个公司主体的编号。请检查链接或编号是否正确。',
         };
   }
   return catalogueViewState(answer, 1, retry, {

@@ -11,10 +11,10 @@ export function serviceProductFormAbsent(form: string | undefined): boolean {
 }
 
 /**
- * 接着去的两册。hash 与导航里的页面 id 同名（渠道产品、客户与合同）。
+ * 接着去的两册。hash 与导航里的页面 id 同名（渠道产品、客户与合同）；渠道产品页直落「产品渠道设置」那一签。
  * 一句只说那一册怎么用到这一版，不报条数。
  */
 export const serviceProductFollowOn = [
-  { hash: '#/channel-product-catalog', label: '渠道产品', note: '能走哪些渠道在那里映射。' },
+  { hash: '#/channel-product-catalog?tab=mappings', label: '渠道产品', note: '能走哪些渠道在那里映射。' },
   { hash: '#/party-contracts', label: '客户与合同', note: '合同引用已经发布的这一版。' },
 ] as const;

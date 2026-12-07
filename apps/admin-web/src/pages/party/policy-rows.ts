@@ -16,6 +16,8 @@ import type {
   SettlementPolicyRecord,
 } from './api';
 import {
+  authorizedActionLabels,
+  claimDeadlineKindLabels,
   commercialDirectionLabels,
   commercialStatusLabels,
   controlFailureDispositionLabels,
@@ -124,6 +126,7 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
     col('identity', '授权规则', true),
     col('scope', '适用范围', true),
     col('status', '状态'),
+    col('grant', '授予'),
     col('customerCancellation', '客户取消授权'),
     col('operationsCancellation', '运营取消授权'),
     col('effective', '有效期', true),
@@ -233,14 +236,14 @@ function serviceRuleRefs(record: CustomerServiceRuleRecord): RowRefs {
 // 两张子表各自三态:未登记正文 / 已登记且有行 / 已登记而空数组。第三态与控制项那一栏相反,**不是坏
 // 数据**:0023 两张子表可各自为空(两项合起来至少一项由写入把守,那一条在这里判不出、也不该判)。空数组
 // 读作什么看正文挂在哪(ADR-0176 决定二):挂服务产品的那一版无行,索赔那一维答未登记;挂客户合同的那一版
-// 无行即继承同范围产品版的那一行。两句分开写,同一个空数组在两种版本上恢复动作不同。期限种类没有词表,
-// 原词直显、不自造译法(票 admin-write-faces/21 判据 1);起算事件、日历、索赔类型与材料都是引用,同样原词。
+// 无行即继承同范围产品版的那一行。两句分开写,同一个空数组在两种版本上恢复动作不同。期限种类用表单那一张
+// 词表,与表单、预览同词;起算事件、日历、索赔类型与材料都是引用,原词直显。
 export function serviceRuleClaimDeadlinesCell(record: CustomerServiceRuleRecord): string {
   if (!record.contentRegistered) return '未登记正文';
   if (!record.content) return '数据异常：缺正文';
   if (record.content.claimDeadlines.length === 0) return serviceRuleEmptyTableCell(record);
   return record.content.claimDeadlines
-    .map((item) => `${item.kind} · ${item.startEvent} · ${item.durationDays} 天 · ${item.calendar}`)
+    .map((item) => `${labelOf(claimDeadlineKindLabels, item.kind)} · ${item.startEvent} · ${item.durationDays} 天 · ${item.calendar}`)
     .join(' | ');
 }
 
@@ -309,6 +312,17 @@ export function cancellationCell(record: AuthorizationRuleRecord, party: string)
   if (!record.cancellationAuthorityDeclared) return '未声明';
   const declaration = record.cancellationAuthorities.find((entry) => entry.party === party);
   return declaration ? `允许:${declaration.ruleReference}` : '不许取消';
+}
+
+// 授予一格:动作、授给哪个法人名下的哪个等级。范围与区间各在授予自己身上,与这一版的壳不一定相同,一并写出,
+// 免得人拿「适用范围」「有效期」两列去对授予。
+export function grantCell(record: AuthorizationRuleRecord): string {
+  const grant = record.authorityGrant;
+  if (!grant) return '—';
+  return (
+    `${labelOf(authorizedActionLabels, grant.action)} · ${grant.legalEntity} / ${grant.level}` +
+    ` · ${grant.scope} · ${formatRange(grant.effectiveStartsAt, grant.effectiveEndsAt)}`
+  );
 }
 
 // 响应体按 kind 判别(api.ts 的联合),各分支读各自的行形;判断类型与绑定转换是
@@ -433,6 +447,7 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
           identity: `${record.objectId}@${record.version}`,
           scope: record.scope,
           status: labelOf(commercialStatusLabels, record.status),
+          grant: grantCell(record),
           customerCancellation: cancellationCell(record, 'CUSTOMER'),
           operationsCancellation: cancellationCell(record, 'OPERATIONS'),
           effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),

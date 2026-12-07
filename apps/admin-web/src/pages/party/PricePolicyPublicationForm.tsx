@@ -9,8 +9,10 @@ import { ExistingVersionsNote } from './ExistingVersionsNote';
 import { policyKnownVersions } from './known-versions';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import { Field, Problems, ReferencePicker, fieldLabel, selectClass, useLoaded } from './PublicationFormFields';
+import { ScopePicker } from './ScopePicker';
 import { WallTimeField } from './party-registration-fields';
 import { planReferenceOf } from './publication-form-shared';
+import { commercialDirectionLabels } from './presentation';
 import {
   declaresFx,
   emptyPricePolicyDraft,
@@ -143,6 +145,7 @@ function PricePolicyFields({
       value={draft[key]}
       locked={locked}
       timeZone={timeZone}
+      plain
       note={note}
       onChange={(value) => patch({ [key]: value } as Partial<PricePolicyDraft>)}
     />
@@ -160,10 +163,18 @@ function PricePolicyFields({
         </p>
         <Problems lines={problems['kind']} />
         <div className="grid grid-cols-2 gap-3">
-          {text('objectId', '价格规则对象标识 *', 'objectId')}
+          {text('objectId', '价格政策编号 *', 'objectId')}
           {text('version', '版本号 *', 'version')}
-          {text('scope', '版本适用范围 *', 'scope')}
-          <div />
+          <div className="col-span-2">
+            <ScopePicker
+              label="版本适用范围 *"
+              path="scope"
+              problems={problems}
+              value={draft.scope}
+              locked={locked}
+              onChange={(scope) => patch({ scope })}
+            />
+          </div>
           {moment('effectiveStartsAt', '版本生效起点 *', 'effectiveStartsAt')}
           {moment('effectiveEndsAt', '版本生效止点', 'effectiveEndsAt', '留空即持续有效。')}
         </div>
@@ -201,7 +212,7 @@ function PricePolicyFields({
             optionsOf={(body: PriceCardListResponseBody) =>
               body.cards.map((card) => ({
                 value: planReferenceOf(card),
-                label: `${planReferenceOf(card)} · ${card.direction} · ${card.purpose} · ${card.scope}`,
+                label: `${planReferenceOf(card)} · ${commercialDirectionLabels[card.direction] ?? card.direction} · ${card.purpose} · ${card.scope}`,
               }))
             }
             emptyNote="目录里还没有价卡。写下方案标识@版本，价卡以后按这个标识登记；解析时方案还不在册，答未确认。"
@@ -213,8 +224,16 @@ function PricePolicyFields({
           />
           {closedSet('pricePolicy.planDirection', '方案方向（照价卡目录上的方向）*', 'planDirection', priceDirectionOptions)}
           {closedSet('pricePolicy.conversion', '绑定转换 *', 'conversion', planBindingConversionOptions)}
-          {text('pricePolicy.scope', '政策适用范围 *', 'policyScope')}
-          <div />
+          <div className="col-span-2">
+            <ScopePicker
+              label="政策适用范围 *"
+              path="pricePolicy.scope"
+              problems={problems}
+              value={draft.policyScope}
+              locked={locked}
+              onChange={(policyScope) => patch({ policyScope })}
+            />
+          </div>
           {moment('pricePolicy.effectiveStartsAt', '政策生效起点 *', 'policyEffectiveStartsAt')}
           {moment('pricePolicy.effectiveEndsAt', '政策生效止点', 'policyEffectiveEndsAt', '留空即持续有效。')}
         </div>
@@ -248,7 +267,7 @@ function PricePolicyFields({
             汇率口径（可不填；{declaresFx(draft) ? '已填写，三格需填齐' : '三格全空，不声明汇率口径'}）
           </span>
           <div className="grid grid-cols-3 gap-3">
-            {text('pricePolicy.caliber.fx.quoteType', '牌价类型引用', 'fxQuoteType', '租户与其银行约定的牌价类型')}
+            {text('pricePolicy.caliber.fx.quoteType', '牌价类型引用', 'fxQuoteType', '本公司与银行约定的牌价类型')}
             {text('pricePolicy.caliber.fx.asOfSemantics', '取值时点语义引用', 'fxAsOfSemantics')}
             {text('pricePolicy.caliber.fx.asOfPolicyVersion', '时点政策版本', 'fxAsOfPolicyVersion')}
           </div>

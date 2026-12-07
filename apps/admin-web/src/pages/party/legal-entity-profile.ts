@@ -21,7 +21,6 @@ import type {
   TaxRegistrationNumberRecord,
 } from './api';
 import { wallTimeToRfc3339 } from '../moment';
-import { currencyLabel, type RefdataNames } from '../refdata-names';
 import { revisionOf } from './registration-form';
 
 export interface TaxNumberDraft {
@@ -468,14 +467,6 @@ function bankAccountPayload(row: BankAccountDraft): LegalEntityBankAccountRecord
   if (value.bankAddress) account.bankAddress = value.bankAddress;
   if (value.note) account.note = value.note;
   return account;
-}
-
-/**
- * 收款账户币种的候选：产品内置币种目录里的码，显「人民币（CNY）」。目录读不回时是空表，表单退回手填并提示填 ISO 4217；
- * 新登记的币种只收目录里的码由服务端判（ADR-0345 决定五），这里只把目录摆出来。
- */
-export function bankAccountCurrencyOptions(names: RefdataNames): { value: string; label: string }[] {
-  return [...names.currencies.keys()].map((code) => ({ value: code, label: currencyLabel(code, names) }));
 }
 
 function addressPayload(country: string, lines: string): RegisteredAddressRecord | undefined {

@@ -39,6 +39,7 @@ import {
   problemsByField,
   approvalExhausted,
   reachedStep,
+  stepNotesShown,
   unclaimedProblems,
   withApproval,
   withPreview,
@@ -193,8 +194,16 @@ export function PublicationDraftFlow({
   // 批准或发布答`已变更`：旧摘要再送也是同一个答案，按钮收回，下面另摆续办。
   const changed = changedDecisionOf(flow, key);
   const decision = decisionPanelOf(step, changed);
-  // 规则没登记时批准口的答复不会因再点一次而变（ADR-0362：登记口在受控命令行，这页不另开写口）。
+  // 规则没登记时批准口的答复不会因再点一次而变：规则由管人的同事在「操作者与授予」里登，这页不另开写口。
   const approveSpent = approvalExhausted(flow, key);
+  // 各步的答复只留最新的一步：后一步答了，前一步那句（「预览通过，还没有保存」「现在的状态：待批准」）说的就是过去的事，
+  // 留在屏上会与后面的结果并排，读起来像这一版同时没保存、待批准又已发布。
+  const noteShown = stepNotesShown({
+    preview: preview !== null,
+    submission: submission !== null,
+    approval: approval !== null,
+    publication: publication !== null,
+  });
 
   return (
     <Card className="m-4">
@@ -217,7 +226,8 @@ export function PublicationDraftFlow({
 
         <Stepper step={step} />
 
-        {children({ problems, locked, versionNote })}
+        {/* 发布落定之后不再摆「已有版本」的提示：它会把刚发出去的这一版读成「已经发布过，请换一个版本号」。 */}
+        {children({ problems, locked, versionNote: step === 'publish' ? null : versionNote })}
 
         {unclaimed.length > 0 ? (
           <ul className="type-body leading-4 text-idpxyz-danger list-disc ml-4">
@@ -257,8 +267,8 @@ export function PublicationDraftFlow({
         {flow.preview !== null && preview === null && step === 'form' ? (
           <p className="type-body leading-4 text-idpxyz-textMuted">表单已改动，上一次预览及其后各步作废；请重新预览。</p>
         ) : null}
-        {preview ? <PreviewNote answer={preview} /> : null}
-        {submission ? <DraftNote answer={submission} what="存为待批准" labels={submitOutcomeLabels} /> : null}
+        {preview && noteShown.preview ? <PreviewNote answer={preview} /> : null}
+        {submission && noteShown.submission ? <DraftNote answer={submission} what="存为待批准" labels={submitOutcomeLabels} /> : null}
         {decision.visible ? (
           <section className="rounded border border-idpxyz-border p-3 flex flex-col gap-2">
             <h3 className="type-body font-medium text-idpxyz-text">批准与发布</h3>
@@ -314,8 +324,13 @@ export function PublicationDraftFlow({
             ) : null}
           </section>
         ) : null}
-        {approval ? <DraftNote answer={approval} what="批准" labels={approveOutcomeLabels} /> : null}
+        {approval && noteShown.approval ? <DraftNote answer={approval} what="批准" labels={approveOutcomeLabels} /> : null}
         {publication ? <PublicationNote answer={publication} /> : null}
+        {decision.publish === 'done' ? (
+          <p className="type-body leading-4 text-idpxyz-text">
+            这一版已经发布完。点页头的「返回列表」去册里查看；要接着发另一版，点「重新开始」。
+          </p>
+        ) : null}
       </CardContent>
       <ConfirmDialog
         renderFooter={confirmDialogFooter}

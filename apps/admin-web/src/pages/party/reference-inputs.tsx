@@ -81,7 +81,7 @@ export function ObjectVersionPicker<Body>({
           value={objectId}
           readOnly={locked}
           className="font-mono type-value"
-          placeholder="对象标识"
+          placeholder="编号"
           aria-label={`${label}：对象标识`}
           onChange={(event) => onChange({ objectId: event.target.value, version })}
         />
@@ -94,7 +94,7 @@ export function ObjectVersionPicker<Body>({
           onChange={(event) => onChange({ objectId, version: event.target.value })}
         />
       </div>
-      <span className={note}>{answer === null ? `正在读取${readFace}…` : `暂时读不到${readFace}，先手填对象标识与版本号。`}</span>
+      <span className={note}>{answer === null ? `正在读取${readFace}…` : `暂时读不到${readFace}，先手填编号与版本号。`}</span>
       <PathProblems problems={problems} paths={paths} />
     </div>
   );

@@ -2,12 +2,13 @@ import { useEffect } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import type { RegistrationNumberTypeListResponseBody } from './api';
 import type { BusinessPartyDraft, PartyExternalReferenceRow, PartyNumberRow } from './business-party-form';
-import { identityCountryOptions, identityTypeOptions } from './legal-entity-form';
+import { activeTypeNames, identityTypeEmptyNote, identityTypeOptions } from './legal-entity-form';
 import { externalReferencePurposeLabels } from './presentation';
 import { Field, Problems, ReferencePickerFor, SearchableSelect, fieldLabel, useLoaded } from './PublicationFormFields';
 import { listIdentityRegistrationNumberTypes, useRegistrationNumberTypeCandidates } from './registration-number-type-candidates';
-
-const numberTypeCatalogueHint = '先到「基础数据 › 注册号类型」配置';
+import { useRefdataNames } from '../use-refdata-names';
+import { listCountryEnablements, type EnablementListResponseBody } from '../reference-data/api';
+import { enableCountriesHint, enabledCodesOf, enabledCountryOptions, notEnabledNote } from '../reference-data/enabled-codes';
 
 const purposeOptions = Object.entries(externalReferencePurposeLabels).map(([value, label]) => ({ value, label }));
 
@@ -49,11 +50,20 @@ export function BusinessPartyIdentificationFields({
   notice?: string;
 }) {
   const correcting = correction !== undefined;
-  // 国家格读身份层类型那一问，每一行的类型格共用按注册地收窄的那一问（registration-number-type-candidates.ts）；还没选注册地时
-  // 类型格交国家那一问，按空国家挑出零项，显「先选注册地」那句。
+  // 注册地的选项显国家名：订阅名表，读回时重绘。
+  const refdataNames = useRefdataNames();
+  // 注册地只列本公司启用着的国家 / 地区（启用范围管住新登记）。每次打开都现问：人常是刚去基础数据启用了一个国家再回来。
+  const enabledCountries = useLoaded(listCountryEnablements, { fresh: true });
+  // 每一行的类型格共用按注册地收窄的那一问（registration-number-type-candidates.ts）；还没选注册地时类型格交身份层不分国家的
+  // 那一问，按空国家挑出零项，显「先选注册地」那句。
   const identityTypes = useLoaded(listIdentityRegistrationNumberTypes);
   const countryTypes = useRegistrationNumberTypeCandidates('IDENTITY', draft.registrationCountry);
   const typeCandidates = draft.registrationCountry.trim() === '' ? identityTypes : countryTypes;
+  const profileTypes = useRegistrationNumberTypeCandidates('PROFILE', draft.registrationCountry);
+  const typeEmptyNote = identityTypeEmptyNote(
+    draft.registrationCountry,
+    profileTypes?.kind === 'outcome' ? activeTypeNames(profileTypes.body.registrationNumberTypes) : null,
+  );
   useEffect(() => {
     if (!correcting && draft.identityCorrectionBasis !== '') patch({ identityCorrectionBasis: '' });
   }, [correcting, draft.identityCorrectionBasis, patch]);
@@ -77,20 +87,22 @@ export function BusinessPartyIdentificationFields({
         <p className="type-body text-idpxyz-breadcrumb">这是我方公司的往来单位：注册地与注册号登在公司主体上，这里不登。</p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <ReferencePickerFor<RegistrationNumberTypeListResponseBody>
-              answer={identityTypes}
+          {/* 独占一行：选单下那句说明要写清「只列已启用的、去哪里启用」，挤在半栏里会折成五六行。 */}
+          <div>
+            <ReferencePickerFor<EnablementListResponseBody>
+              answer={enabledCountries}
               label="注册地（国家 / 地区）"
               path="businessParties[0].registrationCountry"
               problems={problems}
               value={draft.registrationCountry}
               locked={locked}
               onChange={(registrationCountry) => patch({ registrationCountry })}
-              optionsOf={(body) => identityCountryOptions(body.registrationNumberTypes)}
-              emptyNote={`还没有配置任何注册号类型：${numberTypeCatalogueHint}。`}
-              readFace="注册号类型目录"
+              optionsOf={(body) => enabledCountryOptions(enabledCodesOf(body.enablements), refdataNames)}
+              emptyNote={`本公司还没有启用任何国家 / 地区：${enableCountriesHint}。`}
+              readFace="本公司启用的国家 / 地区"
               manualPlaceholder="国家 / 地区码（如 CN、SG）"
-              optionsNote="注册号的类型按注册地列出，先选它。"
+              optionsNote={`注册号的类型按注册地列出，先选它。只列本公司已启用的国家 / 地区；要用别的国家，${enableCountriesHint}。`}
+              unknownNote={notEnabledNote}
             />
           </div>
     
@@ -108,7 +120,7 @@ export function BusinessPartyIdentificationFields({
                     locked={locked}
                     onChange={(typeCode) => setNumber(index, { typeCode })}
                     optionsOf={(body) => identityTypeOptions(body.registrationNumberTypes, draft.registrationCountry)}
-                    emptyNote={`先选注册地；该国家 / 地区还没有配置注册号类型时，${numberTypeCatalogueHint}。`}
+                    emptyNote={typeEmptyNote}
                     readFace="注册号类型目录"
                     manualPlaceholder="类型码（如 USCC、UEN）"
                   />
@@ -143,7 +155,7 @@ export function BusinessPartyIdentificationFields({
               >
                 添加一个注册号
               </Button>
-              <span className="type-body text-idpxyz-breadcrumb">同一个号在本租户只能登在一家单位上。</span>
+              <span className="type-body text-idpxyz-breadcrumb">同一个号在本公司的名录里只能登在一家单位上。</span>
             </div>
           </div>
         </>

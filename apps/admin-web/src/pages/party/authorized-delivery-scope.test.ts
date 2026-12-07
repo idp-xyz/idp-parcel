@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual } from 'node:assert/strict';
-import { spellAuthorizedDeliveryScope } from './authorized-delivery-scope';
+import { readAuthorizedDeliveryScope, spellAuthorizedDeliveryScope } from './authorized-delivery-scope';
 
 // 本文件钉的是授权交付方适用范围只有一种拼法，且与服务端逐字一致。期望串的前三格取自票 10 后端
 // TestAuthorizedDeliveryScopeHasOneSpelling 的用例原样；其余几格是 encodeURIComponent 与 Go url.QueryEscape 分道
@@ -50,4 +50,19 @@ test('空账户、空白节点与编不成 UTF-8 的值被拒', () => {
     ok: false,
     problems: ['客户账户里有编不成 UTF-8 的字符', '节点里有编不成 UTF-8 的字符'],
   });
+});
+
+// Covers: 拆回两格是拼法的反向——拼出来的串拆得回原值（含要转义的字符与空格）；不是这一种拼法的串答 null，不猜。
+test('册上的范围串拆回两格；不是这一种拼法答 null', () => {
+  for (const input of [
+    { customerAccount: 'SYN-ACCOUNT-01', node: '' },
+    { customerAccount: 'SYN-ACCOUNT-01', node: 'SYN-NODE-SIN' },
+    { customerAccount: '账户 A&B=1*', node: "节点 (1)'~" },
+  ]) {
+    const spelled = spellAuthorizedDeliveryScope(input);
+    deepEqual(spelled.ok ? readAuthorizedDeliveryScope(spelled.scope) : null, input);
+  }
+  for (const scope of ['全部业务', 'node=SYN-NODE&customerAccount=SYN-ACCOUNT-01', 'customerAccount=%E4%B8', 'customerAccount=a&node=b&x=1']) {
+    deepEqual(readAuthorizedDeliveryScope(scope), null);
+  }
 });

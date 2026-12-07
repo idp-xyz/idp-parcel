@@ -103,6 +103,8 @@ test('authorization rule：正文根、目录根与每行都有处显', () => {
   assertEveryClaimedPathRendered('AUTHORIZATION_RULE 空草稿', authorizationRuleFieldPaths(empty), authorizationRuleRenderedPaths(empty));
   const withRows = { ...empty, rows: [emptyCancellationRowDraft(), { party: 'CUSTOMER', rule: 'SYN-RULE-01' }] };
   assertEveryClaimedPathRendered('AUTHORIZATION_RULE 带行', authorizationRuleFieldPaths(withRows), authorizationRuleRenderedPaths(withRows));
+  const granted = { ...withRows, body: 'grant' as const };
+  assertEveryClaimedPathRendered('AUTHORIZATION_RULE 授予', authorizationRuleFieldPaths(granted), authorizationRuleRenderedPaths(granted));
 });
 
 test('acceptance rule package：五个节根、各行、勾选组每项都有处显', () => {

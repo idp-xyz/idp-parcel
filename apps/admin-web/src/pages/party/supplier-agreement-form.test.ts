@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { SupplierAgreementRecord } from './api';
 import {
+  additionalPurchasePlanPaths,
   emptySupplierAgreementDraft,
   planReferenceOf,
   supplierAgreementDraftFromRecord,
@@ -26,6 +27,7 @@ const filled: SupplierAgreementDraft = {
   legalEntity: 'legal-1 ',
   agreementScope: 'scope-procurement',
   purchasePlan: 'plan-buy-1@v3',
+  additionalPurchasePlans: [],
   agreementEffectiveStartsAt: '2026-10-01T08:00:00',
   agreementEffectiveEndsAt: '2027-01-01T00:00',
 };
@@ -126,10 +128,27 @@ test('「从版本壳带入」只抄范围与区间两样，其余各格不动',
   equal(copied.purchasePlan, 'plan-buy-1@v3');
 });
 
-test('空草稿十一格全空', () => {
-  const draft = emptySupplierAgreementDraft();
-  equal(Object.keys(draft).length, 11);
-  for (const [key, value] of Object.entries(draft)) equal(value, '', `${key} 不为空`);
+test('空草稿十一格全空，另约定的价卡一张没有', () => {
+  const { additionalPurchasePlans, ...cells } = emptySupplierAgreementDraft();
+  deepEqual(additionalPurchasePlans, []);
+  equal(Object.keys(cells).length, 11);
+  for (const [key, value] of Object.entries(cells)) equal(value, '', `${key} 不为空`);
+});
+
+// 一家渠道商一份协议卖几家承运商、每家一张价卡：另约定的几张按行原样送，行号就是服务端点名的下标，认领表按行数现算。
+test('另约定的价卡按行送；全是空行不送；每一行的路径都被认领', () => {
+  const draft = { ...filled, additionalPurchasePlans: [' plan-buy-2@v1 ', ''] };
+  deepEqual(supplierAgreementPayloadOf(draft, 'Asia/Shanghai').supplierAgreement?.additionalPurchasePlans, ['plan-buy-2@v1', '']);
+  deepEqual(additionalPurchasePlanPaths(draft), [
+    'supplierAgreement.additionalPurchasePlans[0]',
+    'supplierAgreement.additionalPurchasePlans[1]',
+  ]);
+  const blank = supplierAgreementPayloadOf({ ...filled, additionalPurchasePlans: ['  '] }, 'Asia/Shanghai');
+  ok(!('additionalPurchasePlans' in blank.supplierAgreement!));
+  deepEqual(
+    supplierAgreementDraftFromRecord(agreementRecord({ additionalPurchasePlans: ['plan-buy-2@v1'] })).additionalPurchasePlans,
+    ['plan-buy-2@v1'],
+  );
 });
 
 // 目录里一版供应商协议的读面行：必填字段写全，正文各键由各用例按需加。

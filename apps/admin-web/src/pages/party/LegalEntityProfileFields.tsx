@@ -6,7 +6,6 @@ import { useRegistrationNumberTypeCandidates } from './registration-number-type-
 import { useRefdataNames } from '../use-refdata-names';
 import type { RefdataNames } from '../refdata-names';
 import {
-  bankAccountCurrencyOptions,
   contactPurposeLabels,
   invoiceTitleLanguageOptions,
   profileTaxTypeOptions,
@@ -14,7 +13,16 @@ import {
   type ContactDraft,
   type LegalEntityProfileDraft,
 } from './legal-entity-profile';
-import { Field, Problems, SearchableSelect } from './PublicationFormFields';
+import { Field, Problems, SearchableSelect, useLoaded } from './PublicationFormFields';
+import { listCountryEnablements, listCurrencyEnablements } from '../reference-data/api';
+import {
+  enableCountriesHint,
+  enableCurrenciesHint,
+  enabledCodesFromAnswer,
+  enabledCountryOptions,
+  enabledCurrencyOptions,
+  notEnabledNote,
+} from '../reference-data/enabled-codes';
 import type { ProfileFieldGroupId } from './legal-entity-profile-sections';
 import { FormGroup } from './party-registration-fields';
 
@@ -60,8 +68,12 @@ export function LegalEntityProfileFields({
   const platformListId = useId();
   // 语言标签用 datalist 而不是选单：常用的四种一点即选，别的 BCP 47 标签照样能手填（ADR-0359 决定四只锁形状）。
   const languageListId = useId();
-  // 币种候选来自产品内置的基础数据目录；订阅是为了目录读回时把手填格换成选单。
+  // 国家与币种的选项显名字：订阅名表，读回时重绘。
   const refdataNames = useRefdataNames();
+  // 三种地址的国家与收款账户的币种只列本公司启用着的（启用范围管住新登记）。每次打开都现问：人常是刚去基础数据启用了再回来。
+  // null 是还在读或读不到——那时退回手填，由服务端去答，不把读不到当成一个都没启用。
+  const enabledCountries = enabledCodesFromAnswer(useLoaded(listCountryEnablements, { fresh: true }));
+  const enabledCurrencies = enabledCodesFromAnswer(useLoaded(listCurrencyEnablements, { fresh: true }));
   const setInvoiceTitle = (index: number, change: Partial<LegalEntityProfileDraft['invoiceTitles'][number]>) =>
     patch({ invoiceTitles: draft.invoiceTitles.map((row, at) => (at === index ? { ...row, ...change } : row)) });
   const setContact = (index: number, change: Partial<ContactDraft>) =>
@@ -129,13 +141,32 @@ export function LegalEntityProfileFields({
                 path={`profiles[0].${path}`}
                 problems={problems}
               >
-                <Input
-                  aria-label={`${label}国家 / 地区`}
-                  placeholder="如 CN、SG"
-                  value={draft[country]}
-                  readOnly={locked}
-                  onChange={(event) => patch({ [country]: event.target.value })}
-                />
+                {enabledCountries === null ? (
+                  <Input
+                    aria-label={`${label}国家 / 地区`}
+                    placeholder="如 CN、SG"
+                    value={draft[country]}
+                    readOnly={locked}
+                    onChange={(event) => patch({ [country]: event.target.value })}
+                  />
+                ) : (
+                  <SearchableSelect
+                    options={enabledCountryOptions(enabledCountries, refdataNames)}
+                    value={draft[country]}
+                    disabled={locked}
+                    onChange={(value) => patch({ [country]: value })}
+                    unknownNote={notEnabledNote}
+                  />
+                )}
+                {path === 'registeredAddress' ? (
+                  <span className="mt-1 block type-body text-idpxyz-breadcrumb">
+                    {enabledCountries === null
+                      ? '本公司启用的国家 / 地区这会儿读不到，先手填两位国家码。'
+                      : enabledCountries.length === 0
+                        ? `本公司还没有启用任何国家 / 地区：${enableCountriesHint}。`
+                        : `只列已启用的；要用别的，${enableCountriesHint}。`}
+                  </span>
+                ) : null}
               </Field>
             </FieldAnchor>
             <FieldAnchor path={`profiles[0].${path}.lines`}>
@@ -331,6 +362,7 @@ export function LegalEntityProfileFields({
                   locked={locked}
                   problems={problems}
                   names={refdataNames}
+                  enabled={enabledCurrencies}
                   onChange={(currency) => setBankAccount(index, { currency })}
                 />
                 <Field label="备注" path={`profiles[0].bankAccounts[${index}].note`} problems={problems}>
@@ -508,8 +540,8 @@ export function LegalEntityProfileFields({
 }
 
 /**
- * 收款账户的币种格：候选是产品内置币种目录（基础数据），显「人民币（CNY）」、值是码。目录读不回时退回手填并提示填
- * ISO 4217——新登记的币种只收目录里的码由服务端判（ADR-0345 决定五），表单不替目录造码，也不在本地判形状。
+ * 收款账户的币种格：候选是本公司启用着的币种（基础数据 › 币种），显「人民币（CNY）」、值是码。启用范围读不回时退回手填并
+ * 提示填 ISO 4217——收不收由服务端判（码要在产品内置目录里、本公司此刻启用着），表单不替目录造码，也不在本地判形状。
  */
 function BankAccountCurrencyField({
   index,
@@ -517,6 +549,7 @@ function BankAccountCurrencyField({
   locked,
   problems,
   names,
+  enabled,
   onChange,
 }: {
   index: number;
@@ -524,15 +557,27 @@ function BankAccountCurrencyField({
   locked: boolean;
   problems: Record<string, string[]>;
   names: RefdataNames;
+  /** 本公司启用着的币种码；null 是还在读或读不到。 */
+  enabled: readonly string[] | null;
   onChange: (currency: string) => void;
 }) {
   const path = `profiles[0].bankAccounts[${index}].currency`;
-  const options = bankAccountCurrencyOptions(names);
   return (
     <FieldAnchor path={path}>
       <Field label="币种 *" path={path} problems={problems}>
-        {options.length > 0 ? (
-          <SearchableSelect options={options} value={value} disabled={locked} onChange={onChange} unknownNote="手填，不在目录上" />
+        {enabled !== null ? (
+          <>
+            <SearchableSelect
+              options={enabledCurrencyOptions(enabled, names)}
+              value={value}
+              disabled={locked}
+              onChange={onChange}
+              unknownNote={notEnabledNote}
+            />
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">
+              {enabled.length === 0 ? `本公司还没有启用任何币种：${enableCurrenciesHint}。` : `只列已启用的；要用别的，${enableCurrenciesHint}。`}
+            </span>
+          </>
         ) : (
           <>
             <Input
@@ -543,7 +588,7 @@ function BankAccountCurrencyField({
               readOnly={locked}
               onChange={(event) => onChange(event.target.value)}
             />
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">币种目录暂时读不到：先手填 ISO 4217 三位字母码。</span>
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">本公司启用的币种这会儿读不到：先手填 ISO 4217 三位字母码。</span>
           </>
         )}
       </Field>

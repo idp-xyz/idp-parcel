@@ -21,7 +21,8 @@
 
 import type { PartyRelationshipRecord } from './api';
 import { pointedFieldProblem } from './caller-problem-facing';
-import { authorizedDeliveringPartyRole, spellAuthorizedDeliveryScope } from './authorized-delivery-scope';
+import { authorizedDeliveringPartyRole, readAuthorizedDeliveryScope, spellAuthorizedDeliveryScope } from './authorized-delivery-scope';
+import { wallTimeOf } from './party-relationship-end-form';
 import { wallTimeToRfc3339 } from '../moment';
 import { partyRoleLabels } from './presentation';
 import { revisionOf, suggestedNextRevision } from './registration-form';
@@ -212,6 +213,38 @@ export function partyRelationshipLocalProblems(
     }
   }
   return problems;
+}
+
+/** 册上「待确认」那一格的状态码：登记时没带批准的关系。 */
+export const candidateRelationshipStatus = 'CANDIDATE';
+
+/**
+ * 批准一段待确认的关系时带进表单的内容：册上那一笔的各格原样带出、勾上「已批准」，只差批准单据与批准时间两格由人填。
+ *
+ * 批准不是另一个口：同一个关系编号再登一笔带批准的更新，内容不变。让人照着右栏把七八格重抄一遍，抄错一格登进去的就是
+ * 另一段关系；所以由这里照册带出。更新序号不带——表单按已登的记录自己算下一号。各时刻换成操作者时区的墙钟，送出时再换回去，
+ * 往返是同一秒。授权交付方的范围拆回两格；拆不开（不是那一种拼法）就把原串留在覆盖范围格里，保存时由服务端去答。
+ */
+export function partyRelationshipApprovalPrefill(row: PartyRelationshipRecord, timeZone: string): Partial<PartyRelationshipDraft> {
+  const prefill: Partial<PartyRelationshipDraft> = {
+    relationshipId: row.relationshipId,
+    holder: row.holderId,
+    counterparty: row.counterpartyId,
+    role: row.role,
+    scope: row.scope,
+    basis: row.basis,
+    effectiveStartsAt: wallTimeOf(row.effectiveStartsAt, timeZone),
+    effectiveEndsAt: row.effectiveEndsAt ? wallTimeOf(row.effectiveEndsAt, timeZone) : '',
+    approved: true,
+  };
+  if (row.role === authorizedDeliveringPartyRole) {
+    const scope = readAuthorizedDeliveryScope(row.scope);
+    if (scope !== null) {
+      prefill.scopeCustomerAccount = scope.customerAccount;
+      prefill.scopeNode = scope.node;
+    }
+  }
+  return prefill;
 }
 
 /**

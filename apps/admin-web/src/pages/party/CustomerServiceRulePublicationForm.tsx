@@ -9,6 +9,7 @@ import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } fr
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import type { NewVersionStart } from './new-version';
 import { Field, ProblemText, ReferencePicker, VocabularySelect, selectClass, useLoaded } from './PublicationFormFields';
+import { ScopePicker } from './ScopePicker';
 import { listCustomerContracts, listServiceProducts, listCommercialPolicies, commercialPolicyLoaders } from './api';
 import { customerContractObjectOptions, serviceProductObjectOptions } from './picker-options';
 import { fieldProblemText, itemProblemText } from './field-problem-text';
@@ -125,7 +126,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
               本身。这一版引用的服务产品或客户合同取自下方「适用对象」，不用在这里另填。
             </p>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="规则对象标识 *" path="objectId" problems={problems}>
+              <Field label="规则编号 *" path="objectId" problems={problems}>
                 <Input
                   value={draft.objectId}
                   disabled={locked}
@@ -141,15 +142,17 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                   onChange={(event) => patch({ version: event.target.value })}
                 />
               </Field>
-              <Field label="版本适用范围 *" path="scope" problems={problems}>
-                <Input
+              {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+              <div className="col-span-2">
+                <ScopePicker
+                  label="版本适用范围 *"
+                  path="scope"
+                  problems={problems}
                   value={draft.scope}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  onChange={(event) => patch({ scope: event.target.value })}
+                  locked={locked}
+                  onChange={(scope) => patch({ scope })}
                 />
-              </Field>
-              <div />
+              </div>
               <WallTimeField
                 label="版本生效起点 *"
                 path="effectiveStartsAt"
@@ -157,6 +160,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                 value={draft.effectiveStartsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 onChange={(value) => patch({ effectiveStartsAt: value })}
               />
               <WallTimeField
@@ -166,6 +170,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                 value={draft.effectiveEndsAt}
                 locked={locked}
                 timeZone={timeZone}
+                plain
                 note="留空即持续有效。"
                 onChange={(value) => patch({ effectiveEndsAt: value })}
               />
@@ -189,7 +194,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                   <option value="">未选</option>
                   {appliesToChoices.map((choice) => (
                     <option key={choice.value} value={choice.value}>
-                      {choice.label} · {choice.value}
+                      {choice.label}
                     </option>
                   ))}
                 </select>
@@ -245,15 +250,17 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                   onChange={(event) => patch({ responsible: event.target.value })}
                 />
               </Field>
-              <Field label="规则适用范围 *" path={`${bodyPath}.scope`} problems={problems}>
-                <Input
+              {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
+              <div className="col-span-2">
+                <ScopePicker
+                  label="规则适用范围 *"
+                  path={`${bodyPath}.scope`}
+                  problems={problems}
                   value={draft.ruleScope}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  placeholder="这条规则的适用范围，与上方版本适用范围分开填"
-                  onChange={(event) => patch({ ruleScope: event.target.value })}
+                  locked={locked}
+                  onChange={(ruleScope) => patch({ ruleScope })}
                 />
-              </Field>
+              </div>
             </div>
             {tightenOnly === null ? null : (
               <p className="type-caption text-idpxyz-text rounded border border-idpxyz-border px-3 py-2">{tightenOnly}</p>

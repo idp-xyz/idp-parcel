@@ -5,7 +5,7 @@
 // 产品版本）一版一项。不按状态过滤：表单不裁，状态写在选项里给人看，在不在册、能不能引仍由服务端判。
 // 纯函数，node:test 直接跑。
 
-import type { CustomerContractListResponseBody, ServiceProductListResponseBody } from './api';
+import type { CustomerContractListResponseBody, ReferenceConfigurationListResponseBody, ServiceProductListResponseBody } from './api';
 import { commercialStatusLabels, labelOf } from './presentation';
 import type { PickerOption } from './PublicationFormFields';
 
@@ -40,6 +40,13 @@ export function serviceProductObjectOptions(body: ServiceProductListResponseBody
 
 export function customerContractObjectOptions(body: CustomerContractListResponseBody): PickerOption[] {
   return objectOptionsOf(body.contracts);
+}
+
+/** 随产品发布的参考配置里某一目录的各版：值是原样填进引用格的引用串，标签写标题与第几版。 */
+export function referenceConfigurationOptionsIn(body: ReferenceConfigurationListResponseBody, directory: string): PickerOption[] {
+  return body.references
+    .filter((reference) => reference.identifier.startsWith(directory))
+    .map((reference) => ({ value: reference.citation, label: `${reference.title} · 第 ${reference.version} 版` }));
 }
 
 /** 对象 + 版本一起选时的一项：两格同时落，不让人手拼版本号。 */

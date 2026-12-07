@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ShieldX, X } from 'lucide-react';
 import { Button, Dialog, DialogContent, Input } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
 import type { TemplateViewState } from '../../templates/state-slot';
@@ -11,6 +11,7 @@ import { moduleInfoById } from '../../navigation';
 import { primaryActionClass } from '../../components/primary-action';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
+import { accessRefusalCode, accessRefusalTitle } from '../../auth/access-refusal';
 import { ensureSession } from '../../auth/oidc';
 import type { ApiResult } from '../catalogue-api';
 import { catalogueConditionsNarrow } from '../catalogue-query';
@@ -20,8 +21,9 @@ import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment';
 import { useOperatorAccessGrant } from '../use-operator-grants';
 import { RegisterView } from '../party/RegisterView';
+import { RefText } from '../party/copy-affordance';
 import { selectClass } from '../party/PublicationFormFields';
-import { operatorNameOutcomeNote, operatorNamePayload, operatorNameProblem } from './operator-names';
+import { operatorNameOutcomeNote, operatorNamePayload, operatorNameProblem, subjectWord } from './operator-names';
 import {
   listOperators,
   recordOperatorName,
@@ -34,6 +36,7 @@ import {
   type OperatorWriteResponseBody,
 } from './api';
 import { AdjustGrantsForm } from './adjust-grants-form';
+import { ApprovalRulesView } from './ApprovalRulesView';
 import { decisionBundles, operatorBrief } from './operator-brief';
 import {
   faceLabel,
@@ -52,6 +55,7 @@ import {
 const info = moduleInfoById['operator-access'];
 const MODULE_ID = 'operator-access';
 const VIEW_PARAM = 'tab';
+const APPROVAL_RULES_TAB = 'approval-rules';
 
 const standingTone: Record<GrantStanding, 'good' | 'info' | 'warn' | 'muted'> = {
   effective: 'good',
@@ -68,8 +72,9 @@ const columns: WorkbenchColumn<OperatorRecord>[] = [
       row.name ? (
         <span className="whitespace-nowrap type-body">{row.name}</span>
       ) : (
-        <span className="whitespace-nowrap font-mono text-idpxyz-textMuted" title={row.subject}>
-          {shortSubject(row.subject)}
+        // 没登姓名的人只剩一截主体标识可认；前面说一声「未登姓名」，不然这一格像是坏掉的数据。
+        <span className="whitespace-nowrap text-idpxyz-textMuted" title={row.subject}>
+          未登姓名 · <span className="font-mono">{shortSubject(row.subject)}</span>
         </span>
       ),
   },
@@ -288,7 +293,7 @@ function GrantForm({
         </div>
       ) : null}
       <div className="grid grid-cols-2 gap-3">
-        <TextInput label="授予标识" value={grantId} onChange={setGrantId} placeholder="本租户内唯一" />
+        <TextInput label="授予标识" value={grantId} onChange={setGrantId} placeholder="本公司内唯一" />
         <TextInput label="依据" value={basis} onChange={setBasis} placeholder="批准单据或依据引用" />
         <WallTimeInput label="生效起点" value={startsAt} onChange={setStartsAt} note={`按本地时刻（${timeZone}）填。`} />
         <WallTimeInput label="生效终点" value={endsAt} onChange={setEndsAt} note="留空即不设终点。" />
@@ -587,7 +592,7 @@ function OperatorDetailPanel({
           title="登记事实"
           rows={[
             { label: '发行方', value: operator.issuer },
-            { label: '主体标识', value: operator.subject },
+            { label: subjectWord, value: operator.subject },
             { label: '登记依据', value: operator.basis },
             { label: '登记时间', value: operator.recordedAt },
           ]}
@@ -605,35 +610,132 @@ function OperatorDetailPanel({
   );
 }
 
-/** 「新增操作者」登记视图里的表单：发行方从读口预填，主体标识与依据要人给；落册后经 onRecorded 记下目录要重取，回到目录由人决定。 */
-function OperatorRegistrationForm({ issuer, onRecorded }: { issuer: string; onRecorded: () => void }) {
+/**
+ * 「新增操作者」登记视图里的表单。一位操作者从登记到能干活在这一处走完：先登记（发行方从读口预填，主体标识与依据要人给，
+ * 姓名可以先不填），落册后原地接着授予。分两处做的话，只登记不授予的人登录了什么都做不了，而回目录去找他只能认一截主体标识。
+ * 授予那一段就是右栏的「调整」表单，仍是每格一笔、标识前缀与依据由人给。落册经 onRecorded 交回这个人是谁：目录回去时重取、
+ * 并把他选中。「再登记一位」留着依据不清——同一批人常是同一份依据，那是人自己填的，不是代填。
+ */
+function OperatorRegistrationForm({
+  issuer,
+  vocabulary,
+  onRecorded,
+  onBack,
+}: {
+  issuer: string;
+  /** 目录读口交回的产品词表；读口没答成时没有，授予那一段就改说回目录去给。 */
+  vocabulary: Pick<OperatorListResponseBody, 'decisionKinds' | 'workScopeKinds' | 'visibilityKinds'> | null;
+  onRecorded: (identity: { issuer: string; subject: string }) => void;
+  onBack: () => void;
+}) {
   const [subject, setSubject] = useState('');
+  const [name, setName] = useState('');
   const [basis, setBasis] = useState('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<ApiResult<OperatorWriteResponseBody> | null>(null);
-  const complete = subject.trim() !== '' && basis.trim() !== '' && issuer !== '';
+  const [nameMissed, setNameMissed] = useState(false);
+  const [registered, setRegistered] = useState<OperatorRecord | null>(null);
+  const nameProblem = operatorNameProblem(name);
+  const complete = subject.trim() !== '' && basis.trim() !== '' && issuer !== '' && nameProblem === null;
   const submit = () => {
-    if (!complete) return;
+    if (!complete || busy) return;
     setBusy(true);
-    void registerOperator({ issuer, subject: subject.trim(), basis: basis.trim() }).then((next) => {
-      setBusy(false);
+    setNameMissed(false);
+    void (async () => {
+      const identity = { issuer, subject: subject.trim() };
+      const next = await registerOperator({ ...identity, basis: basis.trim() });
       setAnswer(next);
-      if (next.kind === 'outcome' && next.body.outcome === 'RECORDED') onRecorded();
-    });
+      if (next.kind === 'outcome' && next.body.outcome === 'RECORDED') {
+        // 姓名是另一个口：人已经落册，姓名没登上不回滚登记，照实说一句，之后在右栏里再登。
+        let recordedName: string | undefined;
+        if (name.trim() !== '') {
+          const named = await recordOperatorName(operatorNamePayload(issuer, identity.subject, name));
+          if (named.kind === 'outcome' && operatorNameOutcomeNote(named.body.outcome).done) recordedName = name.trim();
+          else setNameMissed(true);
+        }
+        setRegistered({
+          ...identity,
+          ...(recordedName ? { name: recordedName } : {}),
+          basis: basis.trim(),
+          recordedAt: new Date().toISOString(),
+          grants: [],
+        });
+        onRecorded(identity);
+      }
+      setBusy(false);
+    })();
   };
+  const another = () => {
+    setSubject('');
+    setName('');
+    setAnswer(null);
+    setNameMissed(false);
+    setRegistered(null);
+  };
+
+  if (registered !== null) {
+    const called = registered.name ?? shortSubject(registered.subject);
+    return (
+      <div className="flex-1 overflow-auto p-4">
+        <div className="mx-auto flex max-w-3xl flex-col gap-3">
+          <section className="flex flex-col gap-2 rounded border border-idpxyz-border bg-idpxyz-bg p-4" role="status">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPill label="已登记" tone="good" />
+              <span className="type-value font-medium text-idpxyz-textBright">{called}</span>
+              <Button variant="outline" size="sm" className="ml-auto type-body" onClick={another}>
+                再登记一位
+              </Button>
+            </div>
+            <p className="type-body text-idpxyz-textMuted">
+              他现在还没有任何授予，登录了也什么都做不了。接着在下面勾上他要做的事和看得见的范围；也可以先回目录，之后在他的右栏里给。
+            </p>
+            {nameMissed ? <p className="type-body text-idpxyz-danger">人已登记，姓名没有登上；回到目录后在他的右栏里再登。</p> : null}
+            <TechnicalDetails
+              rows={[
+                { label: '发行方', value: registered.issuer },
+                { label: subjectWord, value: registered.subject },
+                { label: '登记依据', value: registered.basis },
+              ]}
+            />
+          </section>
+          {vocabulary ? (
+            <AdjustGrantsForm
+              key={registered.subject}
+              title={`给${registered.name ? ` ${registered.name} ` : '他'}授予`}
+              operator={registered}
+              vocabulary={vocabulary}
+              onWritten={() => undefined}
+              onClose={onBack}
+            />
+          ) : (
+            <p className="type-body text-idpxyz-textMuted">可授的选项这会儿没读到。回到目录，在他的右栏里点「调整…」给授予。</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex-1 overflow-auto p-4">
       <section className="mx-auto flex max-w-3xl flex-col gap-3 rounded border border-idpxyz-border bg-idpxyz-bg p-4">
         <p className="type-body text-idpxyz-textMuted">
-          主体标识是发行方给这个账号的 <span className="font-mono">sub</span>，不是邮箱：让对方先登录一次，在本页的拒绝提示里抄给你。登记后还要给授予，
-          否则登录了也什么都做不了。
+          {subjectWord}不是邮箱，是登录系统给每个账号的一串码：请对方先登录一次，打开「操作者与授予」，把页面上显示的{subjectWord}复制给你。登记之后接着给授予，
+          否则他登录了也什么都做不了。
         </p>
+        <TextInput label={subjectWord} value={subject} onChange={setSubject} placeholder="对方页面上显示的那一串" />
         <label className="flex flex-col gap-1 type-body">
-          <span className="text-idpxyz-textMuted">发行方</span>
-          <Input value={issuer} readOnly className="font-mono type-body" />
+          <span className="text-idpxyz-textMuted">姓名（可不填）</span>
+          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="这个人的名字" className="type-body" />
+          <span className="type-caption text-idpxyz-breadcrumb">填了，目录和各页上就示姓名而不是一截{subjectWord}。只填名字，不填电话、证件号这些。</span>
         </label>
-        <TextInput label="主体标识" value={subject} onChange={setSubject} placeholder="发行方签发的 sub" />
-        <TextInput label="登记依据" value={basis} onChange={setBasis} placeholder="入职单、授权函等依据引用" />
+        {nameProblem ? <p className="type-body text-idpxyz-danger">{nameProblem}</p> : null}
+        <TextInput label="登记依据" value={basis} onChange={setBasis} placeholder="入职单、授权函等依据引用" mono={false} />
+        {/* 发行方不是人填的（读口预填、本进程只信这一个），摆成一格输入框只会让人以为要核对它；收进技术详情，读口没答成时才明说登不了。 */}
+        {issuer === '' ? (
+          <p className="type-body text-idpxyz-danger">登录系统的地址这会儿没读到，登记不了。回目录刷新一下再来。</p>
+        ) : (
+          <TechnicalDetails rows={[{ label: '发行方', value: issuer }]} />
+        )}
         <WriteAnswerLine answer={answer} />
         <div className="flex items-center justify-end">
           <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} disabled={!complete || busy} onClick={submit}>
@@ -641,6 +743,36 @@ function OperatorRegistrationForm({ issuer, onRecorded }: { issuer: string; onRe
           </Button>
         </div>
       </section>
+    </div>
+  );
+}
+
+/**
+ * 没有操作者接入管理授予的人在这一页看到的：这页不对他开放，但他要靠这页把自己的主体标识交给管理员——那串码别处拿不到。
+ * 主体标识整个是按钮、点一下即复制；从一段话里手选一串几十位的码容易漏头尾，漏一位登记的就是另一个不存在的人。
+ */
+function OwnIdentityCard({ own }: { own: { issuer: string; subject: string } }) {
+  return (
+    <div className="max-w-[460px] px-6 text-center">
+      <ShieldX className="mx-auto mb-3 h-8 w-8 text-idpxyz-textMuted" aria-hidden />
+      <p className="mb-1 type-section text-idpxyz-textBright">{accessRefusalTitle('notGranted')}</p>
+      <p className="type-body leading-5 text-idpxyz-textMuted">
+        这一页只对管人的同事（持操作者接入管理授予）开放。要请管理员登记你、或给你授予，把下面这串{subjectWord}发给他。
+      </p>
+      <p className="mt-3 type-body text-idpxyz-text">
+        <RefText name={subjectWord} value={own.subject} />
+      </p>
+      <p className="mt-1 type-caption text-idpxyz-textMuted">点一下即复制。</p>
+      <TechnicalDetails
+        rows={[
+          { label: '发行方', value: own.issuer },
+          { label: subjectWord, value: own.subject },
+          { label: '主责上下文', value: info.owner },
+          { label: '接口', value: 'GET /operators' },
+          { label: '错误码', value: accessRefusalCode('notGranted') },
+        ]}
+        className="mt-3 text-idpxyz-textMuted"
+      />
     </div>
   );
 }
@@ -665,8 +797,8 @@ function useOwnSubject(): { issuer: string; subject: string } | null {
 
 /**
  * 操作者与授予（ADR-0363 决定五）：工作台列本租户的操作者，右栏显绑定与授予、就地授予、对话框撤销；「新增操作者」是
- * `?tab=register` 的登记视图。没有操作者接入管理授予的人不摆写入口（ADR-0315 同款）；读口答未授予时，状态区把本人的发行方
- * 与主体标识显出来——未在册的人靠它把标识交给管理员登记。
+ * `?tab=register` 的登记视图，登记完原地接着授予；「审批规则」是 `?tab=approval-rules`，定录入与批准的人分不分开。没有操作者接入管理授予的人不摆写入口（ADR-0315 同款）；读口答未授予时，
+ * 状态区把本人的主体标识显出来、点一下即复制——未在册的人靠它把标识交给管理员登记。
  *
  * 列表按游标翻页（ADR-0144，票 catalogue-read-pagination-rollout/14），次序是读口的缺省序（登记先后）。检索词（地址 `?q=`）停稳后
  * 下推成 q，读口只在主体标识、绑定依据与姓名上找：授予的标识与能力面挂在各个操作者名下、不是这一册的列（accessidentity 的
@@ -678,10 +810,11 @@ export function OperatorAccessPage() {
   const mayWrite = grant.mayAdminister;
   const [hash, setHash] = useState(() => window.location.hash);
   useOwnAddressChange(() => setHash(window.location.hash));
-  const requested = hashQueryValue(hash, VIEW_PARAM) === 'register' ? 'register' : 'catalogue';
+  const requestedTab = hashQueryValue(hash, VIEW_PARAM);
+  const requested = requestedTab === 'register' || requestedTab === APPROVAL_RULES_TAB ? requestedTab : 'catalogue';
   const view = mayWrite ? requested : 'catalogue';
   useEffect(() => {
-    if (requested === 'register' && grant.settled && !grant.mayAdminister) {
+    if (requested !== 'catalogue' && grant.settled && !grant.mayAdminister) {
       const next = hashWithQueryValue(window.location.hash, VIEW_PARAM, '');
       window.location.replace(next);
       setHash(next);
@@ -689,6 +822,7 @@ export function OperatorAccessPage() {
   }, [requested, grant.settled, grant.mayAdminister]);
   const pushed = usePushedAddress();
   const openRegister = () => pushed.push(hashWithQueryValue(window.location.hash, VIEW_PARAM, 'register'));
+  const openApprovalRules = () => pushed.push(hashWithQueryValue(window.location.hash, VIEW_PARAM, APPROVAL_RULES_TAB));
   const leaveRegister = () => {
     if (pushed.back()) return;
     const next = hashWithQueryValue(window.location.hash, VIEW_PARAM, '');
@@ -704,11 +838,11 @@ export function OperatorAccessPage() {
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const operators = body?.operators ?? [];
   const keyOf = (operator: OperatorRecord) => `${operator.issuer}|${operator.subject}`;
-  let viewState: TemplateViewState = catalogueViewState(answer, operators.length, retry, {
+  const viewState: TemplateViewState = catalogueViewState(answer, operators.length, retry, {
     module: info,
     endpoint: 'GET /operators',
     emptyTitle: '还没有任何操作者',
-    emptyDescription: '租户的第一个操作者与它的操作者接入管理授予由实施方经受控命令行登记；之后在这里新增。',
+    emptyDescription: '本公司的第一个操作者与他的操作者接入管理授予由实施方在开通时登记；之后在这里新增。',
     narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
   });
   // 登记视图里落了册，回到目录时才重取当前这一页：当场重取的话，登记表单上取自答复的发行方一格会随重取闪空。
@@ -719,17 +853,27 @@ export function OperatorAccessPage() {
     retry();
     // retry 每次渲染是新函数，只认视图与落册标记。
   }, [view, registeredAway]);
-  if (viewState.kind === 'notGranted' && own) {
-    viewState = {
-      ...viewState,
-      description: `这一页只对持操作者接入管理授予的操作者开放。你的发行方：${own.issuer}；主体标识：${own.subject}——交给管理员即可登记或授予。`,
-    };
+  if (view === APPROVAL_RULES_TAB) {
+    // 登记人示姓名：就取目录这一页上已经读到的人，读不到的由视图示账号标识那一截。
+    const named = new Map(operators.filter((operator) => operator.name).map((operator) => [`${operator.issuer}#${operator.subject}`, operator.name as string]));
+    return (
+      <RegisterView title="审批规则" subtitle="录入的人与批准的人要不要分开。登记之后，发布稿才批得了" onBack={leaveRegister}>
+        <ApprovalRulesView nameOf={(operator) => named.get(operator)} />
+      </RegisterView>
+    );
   }
-
   if (view === 'register') {
     return (
-      <RegisterView title="新增操作者" subtitle="把一个已在发行方登录过的账号登进本租户的操作者册；授予在目录的右栏里给" onBack={leaveRegister}>
-        <OperatorRegistrationForm issuer={body?.issuer ?? ''} onRecorded={() => setRegisteredAway(true)} />
+      <RegisterView title="新增操作者" subtitle="把一个已经登录过的账号登进本公司的操作者册，接着给他授予" onBack={leaveRegister}>
+        <OperatorRegistrationForm
+          issuer={body?.issuer ?? ''}
+          vocabulary={body}
+          onRecorded={(identity) => {
+            setRegisteredAway(true);
+            setSelectedKey(`${identity.issuer}|${identity.subject}`);
+          }}
+          onBack={leaveRegister}
+        />
       </RegisterView>
     );
   }
@@ -743,12 +887,17 @@ export function OperatorAccessPage() {
       refreshing={answer === null}
       primaryAction={
         mayWrite ? (
-          <Button variant="default" className={primaryActionClass} onClick={openRegister}>
-            新增操作者
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={openApprovalRules}>
+              审批规则
+            </Button>
+            <Button variant="default" className={primaryActionClass} onClick={openRegister}>
+              新增操作者
+            </Button>
+          </div>
         ) : undefined
       }
-      search={{ value: search, onChange: setSearch, placeholder: '搜姓名、主体标识、登记依据' }}
+      search={{ value: search, onChange: setSearch, placeholder: `搜姓名、${subjectWord}、登记依据` }}
       pagination={pagination}
       columns={columns}
       rows={operators}
@@ -772,6 +921,7 @@ export function OperatorAccessPage() {
         );
       }}
       viewState={viewState}
+      stateOverride={own ? { notGranted: () => <OwnIdentityCard own={own} /> } : undefined}
     />
   );
 }
