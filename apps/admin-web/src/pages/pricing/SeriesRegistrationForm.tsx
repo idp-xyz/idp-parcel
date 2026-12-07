@@ -29,6 +29,7 @@ import {
 import {
   draftProblems,
   emptyPeriodDraft,
+  emptySeriesDraft,
   payloadKey,
   payloadOf,
   type PeriodDraft,
@@ -36,6 +37,7 @@ import {
   type SeriesKindDraft,
 } from './series-form';
 import { formatInstant } from '../moment';
+import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
 
 /**
  * 参考序列的逐字段登记表单，带提交前预览（票 pricing-reference-series-operations/08；
@@ -77,7 +79,7 @@ type PreviewState =
 type RegistrationState =
   | { kind: 'idle' }
   | { kind: 'submitting' }
-  | { kind: 'answered'; answer: ApiResult<RegistrationResponseBody> };
+  | { kind: 'answered'; answer: ApiResult<RegistrationResponseBody>; registered?: string };
 
 const fieldLabel = 'block type-body text-idpxyz-textMuted mb-1';
 const selectClass =
@@ -118,7 +120,14 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
   const runRegister = () => {
     setRegistration({ kind: 'submitting' });
     void registerReferenceSeriesPayload(payload).then((answer) => {
-      setRegistration({ kind: 'answered', answer });
+      if (answer.kind === 'outcome' && answer.body.outcome === 'RECORDED' && !correcting) {
+        // 登记签上登完一条就清空：留着上一条的期次，下一条只改名称与数值时，多出来的那几期会跟着登进去。
+        setDraft(emptySeriesDraft());
+        setPreview({ kind: 'idle' });
+        setRegistration({ kind: 'answered', answer, registered: `${payload.seriesId} 版本 ${payload.seriesVersion}` });
+      } else {
+        setRegistration({ kind: 'answered', answer });
+      }
       if (answer.kind === 'outcome' && answer.body.outcome === 'RECORDED') onRecorded?.();
     });
   };
@@ -200,12 +209,8 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
         {draft.kind === 'PUBLISHED_AMOUNT' ? (
           <label className="block max-w-xs">
             <span className={fieldLabel}>金额币种 *</span>
-            <Input
-              value={draft.currency}
-              className="font-mono type-value"
-              placeholder="三位大写代码，如 CNY；与用到它的价格表一致"
-              onChange={(event) => patch({ currency: event.target.value.toUpperCase() })}
-            />
+            <EnabledCurrencyPicker value={draft.currency} ariaLabel="金额币种" onChange={(currency) => patch({ currency })} />
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">要与用到这条序列的价格表同一个币种。</span>
           </label>
         ) : null}
 
@@ -280,7 +285,9 @@ export function SeriesRegistrationForm({ initialDraft, onRecorded, onClose }: Se
           <p className="type-body leading-4 text-idpxyz-textMuted">内容改过了，请重新预览。</p>
         ) : null}
         {currentPreview ? <PreviewNote answer={currentPreview} /> : null}
-        {registration.kind === 'answered' ? <RegistrationNote answer={registration.answer} /> : null}
+        {registration.kind === 'answered' ? (
+          <RegistrationNote answer={registration.answer} registered={registration.registered} />
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -558,7 +565,7 @@ function periodText(period: SeriesPeriodChangeRecord['base']): string {
   return `${period.value} → ${end}${evidence}`;
 }
 
-function RegistrationNote({ answer }: { answer: ApiResult<RegistrationResponseBody> }) {
+function RegistrationNote({ answer, registered }: { answer: ApiResult<RegistrationResponseBody>; registered?: string }) {
   return (
     <AnswerNote
       answer={answer}
@@ -566,7 +573,11 @@ function RegistrationNote({ answer }: { answer: ApiResult<RegistrationResponseBo
       unconfiguredNote="这次没有登记，重试也不会变；请管理员先配置访问通道。"
     >
       {(body) => (
-        <p className="type-body leading-4 text-idpxyz-textMuted">{registrationOutcomeLabels[body.outcome] ?? body.outcome}</p>
+        <p className="type-body leading-4 text-idpxyz-textMuted">
+          {registered ? `${registered}：` : ''}
+          {registrationOutcomeLabels[body.outcome] ?? body.outcome}
+          {registered ? '。表单已清空，可以接着登记下一条。' : ''}
+        </p>
       )}
     </AnswerNote>
   );

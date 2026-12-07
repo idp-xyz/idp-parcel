@@ -38,6 +38,8 @@ import {
 } from './price-card-import';
 import { PrincipalRef } from '../../components/PrincipalRef';
 import { StatusPill } from '../../components/StatusPill';
+import type { OperatorNames } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { technicalRows } from '../settlement/ops-ui';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -94,6 +96,7 @@ interface DraftOverlay {
 export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: number }) {
   // 没有登记册写授予的操作者只看不摆批准 / 发布 / 撤下：写口照旧自己判授予，这里只是呈现（ADR-0315）。
   const mayWrite = useMayWriteRegistry();
+  const names = useOperatorNames();
   const [status, setStatus] = useState<string | null>(null);
   const conditions = draftListConditions(status);
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listPriceCardDrafts);
@@ -198,6 +201,7 @@ export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: nu
                         pending={pending?.key === key ? pending.action : null}
                         locked={pending !== null}
                         mayWrite={mayWrite}
+                        names={names}
                         onToggle={() => toggle(key)}
                         onAct={(action, reason) => void act(row, action, reason)}
                       />
@@ -239,6 +243,7 @@ function DraftRow({
   pending,
   locked,
   mayWrite,
+  names,
   onToggle,
   onAct,
 }: {
@@ -247,6 +252,7 @@ function DraftRow({
   pending: PriceCardDraftAction | null;
   locked: boolean;
   mayWrite: boolean;
+  names: OperatorNames;
   onToggle: () => void;
   onAct: (action: PriceCardDraftAction, reason?: string) => void;
 }) {
@@ -270,7 +276,7 @@ function DraftRow({
           <div className="mt-1 max-w-xs type-caption text-idpxyz-textMuted">
             {row.withdrawnBy ? (
               <div>
-                撤下人 <PrincipalRef value={row.withdrawnBy} />
+                撤下人 <PrincipalRef value={row.withdrawnBy} names={names} />
               </div>
             ) : null}
             {row.withdrawnAt ? <div>撤下于 {formatInstant(row.withdrawnAt)}</div> : null}
@@ -296,13 +302,13 @@ function DraftRow({
         />
       </td>
       <td className="py-1.5 pr-3">
-        <div><PrincipalRef value={row.submitter} /></div>
+        <div><PrincipalRef value={row.submitter} names={names} /></div>
         <div className="type-caption text-idpxyz-textMuted">{formatInstant(row.submittedAt)}</div>
       </td>
       <td className="py-1.5 pr-3">
         {row.approver ? (
           <>
-            <div><PrincipalRef value={row.approver} /></div>
+            <div><PrincipalRef value={row.approver} names={names} /></div>
             {row.approvedAt ? (
               <div className="type-caption text-idpxyz-textMuted">{formatInstant(row.approvedAt)}</div>
             ) : null}

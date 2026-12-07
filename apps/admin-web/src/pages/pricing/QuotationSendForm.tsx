@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
+import { currentDisplayTimeZone } from '../moment';
 import { listBusinessParties, listGroupLegalEntities } from '../party/api';
 import { downloadQuotationWorkbook, sendQuotation } from './quotation-api';
 import {
@@ -36,6 +37,7 @@ export function QuotationSendForm({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [quotationId, setQuotationId] = useState<string | null>(null);
+  const timeZone = currentDisplayTimeZone();
 
   useEffect(() => {
     let cancelled = false;
@@ -62,19 +64,18 @@ export function QuotationSendForm({
   const submit = async () => {
     setBusy(true);
     setNote(null);
-    const answer = await sendQuotation(
-      quotationSendPayload({
-        lane,
-        planId,
-        planVersion,
-        contentDigest,
-        counterpartyPartyId: counterparty,
-        legalEntityId: legalEntity,
-        validFrom,
-        validUntil,
-        terms,
-      }),
-    );
+    const draft = {
+      lane,
+      planId,
+      planVersion,
+      contentDigest,
+      counterpartyPartyId: counterparty,
+      legalEntityId: legalEntity,
+      validFrom,
+      validUntil,
+      terms,
+    };
+    const answer = await sendQuotation(quotationSendPayload(draft, timeZone));
     setBusy(false);
     if (answer.kind !== 'outcome') {
       setNote(answer.kind === 'transport' ? answer.message : '没有发出');
@@ -149,6 +150,7 @@ export function QuotationSendForm({
         有效期终点（不含）
         <input className={fieldClass} type="datetime-local" value={validUntil} onChange={(event) => setValidUntil(event.target.value)} />
       </label>
+      <p className="type-caption text-idpxyz-textMuted">有效期按当地时间（{timeZone}）填。</p>
       <label className="type-caption text-idpxyz-textMuted">
         条款
         <textarea className={fieldClass} rows={2} value={terms} onChange={(event) => setTerms(event.target.value)} />

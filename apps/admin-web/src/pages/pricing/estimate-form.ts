@@ -6,10 +6,13 @@
 // **载荷不带租户格**：租户从操作者信封来，传输层按未知键拒。
 
 import { wallTimeToRfc3339 } from '../moment';
-import type { EstimatePayload } from './api';
+import { priceDirectionLabels } from '../../vocabulary/price-card';
+import type { EstimatePayload, PriceCardRecord } from './api';
 import { declaresServiceProducts, estimateWithoutProductNote, estimateWithProductNote } from './service-products';
 
 export interface EstimateDraft {
+  /** 指名的价卡 `标识@版本`；空即按范围找卡。指名时范围、方向与服务产品不发：取卡上的，传输层按另带拒。 */
+  card: string;
   scope: string;
   direction: string;
   /** `datetime-local` 原值（操作者本地墙钟）。 */
@@ -36,6 +39,7 @@ export const ADDRESS_NATURE_CODES = ['COMMERCIAL', 'RESIDENTIAL'] as const;
 /** 空草稿：一格不预填业务值（UC-PP-001「本用例一格不给默认」）。 */
 export function emptyEstimateDraft(): EstimateDraft {
   return {
+    card: '',
     scope: '',
     direction: '',
     basisAt: '',
@@ -56,13 +60,29 @@ export function emptyEstimateDraft(): EstimateDraft {
 
 const filled = (value: string) => value.trim() !== '';
 
+/** `标识@版本` → 引用。版本取最后一个 @ 之后：标识里本就可能有 @，版本里没有。 */
+export function namedCardOf(card: string): { id: string; version: string } | null {
+  const at = card.lastIndexOf('@');
+  if (at <= 0 || at === card.length - 1) return null;
+  return { id: card.slice(0, at), version: card.slice(at + 1) };
+}
+
+/** 可指名的价卡：已退役的不列（不再参与任何选卡），其余按标识与版本排。标签写方向与范围，同名不同版也分得清。 */
+export function estimateCardOptions(cards: readonly PriceCardRecord[]): { value: string; label: string }[] {
+  return cards
+    .filter((card) => card.retiredAt === undefined)
+    .map((card) => ({
+      value: `${card.planId}@${card.planVersion}`,
+      label: `${card.planId} · 版本 ${card.planVersion} · ${priceDirectionLabels[card.direction] ?? card.direction} · ${card.scope}`,
+    }))
+    .sort((left, right) => left.value.localeCompare(right.value));
+}
+
 /** 草稿 → 载荷。时刻换不出来时该键缺席，由 estimateLocalProblems 在送之前拦；可缺的格留空即缺席。 */
 export function estimatePayloadOf(draft: EstimateDraft, timeZone: string): EstimatePayload {
-  const payload: EstimatePayload = {
-    scope: draft.scope,
-    direction: draft.direction,
-    weight: { value: draft.weightValue, unit: draft.weightUnit },
-  };
+  const named = namedCardOf(draft.card);
+  const weight = { value: draft.weightValue, unit: draft.weightUnit };
+  const payload: EstimatePayload = named ? { plan: named, weight } : { scope: draft.scope, direction: draft.direction, weight };
   const basisAt = filled(draft.basisAt) ? wallTimeToRfc3339(draft.basisAt, timeZone) : null;
   if (basisAt !== null) payload.basisAt = basisAt;
   if ([draft.length, draft.width, draft.height, draft.lengthUnit].some(filled)) {
@@ -75,7 +95,7 @@ export function estimatePayloadOf(draft: EstimateDraft, timeZone: string): Estim
   if (filled(draft.settlementCurrency)) payload.settlementCurrency = draft.settlementCurrency;
   if (filled(draft.addressNature)) payload.addressNature = draft.addressNature;
   // 只有售价卡分产品选卡（ADR-0382 决定一）；方向不是售价时这一格不出现，草稿里留着的旧值也不发。手填的标识去掉首尾空白。
-  if (declaresServiceProducts(draft.direction) && filled(draft.serviceProduct)) payload.serviceProduct = draft.serviceProduct.trim();
+  if (!named && declaresServiceProducts(draft.direction) && filled(draft.serviceProduct)) payload.serviceProduct = draft.serviceProduct.trim();
   return payload;
 }
 

@@ -220,7 +220,7 @@ function ReferenceSeriesTable({
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* 摘要条摆在目录之上而不是另开一页：本票要的是「让缺口在当天被看见」，
           而另开一页等于要人先想起来去看它。 */}
-      <CoverageSummaryBar onSelectSeries={setFocus} focusedSeries={focus} />
+      <CoverageSummaryBar onSelectSeries={setFocus} focusedSeries={focus} reloadToken={reloadToken} />
       <ListPageTemplate<ReferenceSeriesRecord>
         title={info.title}
         description="计价用到的汇率、燃油费率等每期数值：外部来源公布新一期后在这里登记，复核通过才参与计价"
@@ -256,6 +256,7 @@ function ReferenceSeriesTable({
           // 换一行复核时重建面板：结论与依据是上一行的，留着会让人把 A 的依据提给 B。
           key={`${reviewing.seriesId}@${reviewing.seriesVersion}`}
           target={reviewing}
+          onReviewed={requestReload}
           onClose={() => setReviewing(null)}
         />
       ) : null}

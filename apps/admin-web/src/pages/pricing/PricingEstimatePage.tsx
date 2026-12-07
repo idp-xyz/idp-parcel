@@ -22,6 +22,7 @@ import { SearchableSelect, useLoaded } from '../party/PublicationFormFields';
 import {
   ADDRESS_NATURE_CODES,
   emptyEstimateDraft,
+  estimateCardOptions,
   estimateLocalProblems,
   estimatePayloadOf,
   estimateServiceProductNote,
@@ -35,6 +36,8 @@ import {
   estimateMissingLabels,
   estimateOutcomeLabels,
   estimateReasonLabels,
+  evaluationIssueCodesShownAsWritten,
+  evaluationIssueText,
   evidenceLevelLabels,
   labelOf,
   problemNote,
@@ -69,6 +72,7 @@ export function PricingEstimatePage() {
   const [answer, setAnswer] = useState<ApiResult<EstimateResponseBody> | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [scopes, setScopes] = useState<string[]>([]);
+  const [cardOptions, setCardOptions] = useState<{ value: string; label: string }[]>([]);
   // 服务产品从产品册选，只在售价方向出现（采购与内部价卡不分产品）；册读不到时退回手填，标识对不对由服务端在试算时答。
   const products = useLoaded(listServiceProducts);
   const productOptions = products?.kind === 'outcome' ? serviceProductObjectOptions(products.body) : null;
@@ -86,6 +90,7 @@ export function PricingEstimatePage() {
     void listPriceCards().then((result) => {
       if (cancelled || result.kind !== 'outcome') return;
       setScopes([...new Set(result.body.cards.map((card) => card.scope))].sort());
+      setCardOptions(estimateCardOptions(result.body.cards));
     });
     return () => {
       cancelled = true;
@@ -115,55 +120,76 @@ export function PricingEstimatePage() {
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <Field label="适用范围 *" hint="按范围、方向、服务产品与时间找出当时有效的价卡">
-              <Input
-                list="pricing-estimate-scopes"
-                className="font-mono"
-                value={draft.scope}
-                placeholder="如 SYN-SCOPE-01"
-                onChange={(event) => patch({ scope: event.target.value })}
-              />
-              <datalist id="pricing-estimate-scopes">
-                {scopes.map((scope) => (
-                  <option key={scope} value={scope} />
-                ))}
-              </datalist>
-            </Field>
-            <Field label="价格方向 *" hint="售价是向客户收的，成本是供应商向我们收的">
-              <select className={selectClass} value={draft.direction} onChange={(event) => patch({ direction: event.target.value })}>
-                <option value="">请选择</option>
-                {Object.entries(directionLabels).map(([code, word]) => (
-                  <option key={code} value={code}>
-                    {word}
+            <Field
+              label="找哪张价卡"
+              hint={
+                draft.card === ''
+                  ? '按适用范围找：当时有效的卡都算一遍'
+                  : '只算这一张：适用范围与价格方向取卡上的。同一范围下有好几张成本卡时用它逐张核'
+              }
+            >
+              <select className={selectClass} value={draft.card} onChange={(event) => patch({ card: event.target.value })}>
+                <option value="">按适用范围找</option>
+                {cardOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>
             </Field>
-            {declaresServiceProducts(draft.direction) ? (
-              <Field
-                label="服务产品（可不选）"
-                hint={
-                  productOptions === null && products !== null
-                    ? `${estimateServiceProductNote(draft)}；服务产品册暂时读不到，可直接填标识`
-                    : estimateServiceProductNote(draft)
-                }
-              >
-                {productOptions !== null ? (
-                  <SearchableSelect
-                    options={productOptions}
-                    value={draft.serviceProduct}
-                    unknownNote="手填，不在服务产品册上"
-                    onChange={(serviceProduct) => patch({ serviceProduct })}
-                  />
-                ) : (
+            {draft.card === '' ? (
+              <>
+                <Field label="适用范围 *" hint="按范围、方向、服务产品与时间找出当时有效的价卡">
                   <Input
+                    list="pricing-estimate-scopes"
                     className="font-mono"
-                    value={draft.serviceProduct}
-                    placeholder="服务产品标识"
-                    onChange={(event) => patch({ serviceProduct: event.target.value })}
+                    value={draft.scope}
+                    placeholder="如 SYN-SCOPE-01"
+                    onChange={(event) => patch({ scope: event.target.value })}
                   />
-                )}
-              </Field>
+                  <datalist id="pricing-estimate-scopes">
+                    {scopes.map((scope) => (
+                      <option key={scope} value={scope} />
+                    ))}
+                  </datalist>
+                </Field>
+                <Field label="价格方向 *" hint="售价是向客户收的，成本是供应商向我们收的">
+                  <select className={selectClass} value={draft.direction} onChange={(event) => patch({ direction: event.target.value })}>
+                    <option value="">请选择</option>
+                    {Object.entries(directionLabels).map(([code, word]) => (
+                      <option key={code} value={code}>
+                        {word}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {declaresServiceProducts(draft.direction) ? (
+                  <Field
+                    label="服务产品（可不选）"
+                    hint={
+                      productOptions === null && products !== null
+                        ? `${estimateServiceProductNote(draft)}；服务产品册暂时读不到，可直接填标识`
+                        : estimateServiceProductNote(draft)
+                    }
+                  >
+                    {productOptions !== null ? (
+                      <SearchableSelect
+                        options={productOptions}
+                        value={draft.serviceProduct}
+                        unknownNote="手填，不在服务产品册上"
+                        onChange={(serviceProduct) => patch({ serviceProduct })}
+                      />
+                    ) : (
+                      <Input
+                        className="font-mono"
+                        value={draft.serviceProduct}
+                        placeholder="服务产品标识"
+                        onChange={(event) => patch({ serviceProduct: event.target.value })}
+                      />
+                    )}
+                  </Field>
+                ) : null}
+              </>
             ) : null}
             <Field label="按哪个时间计价 *" hint={`按当地时间（${timeZone}）填`} problem={problems.basisAt}>
               <Input type="datetime-local" value={draft.basisAt} onChange={(event) => patch({ basisAt: event.target.value })} />
@@ -396,7 +422,7 @@ function EvaluationDetail({ evaluation }: { evaluation: EstimateEvaluationRecord
         <ul className="text-idpxyz-textMuted">
           {evaluation.issues.map((issue) => (
             <li key={issue.code} title={issue.code}>
-              {issue.message}
+              {evaluationIssueText(issue)}
             </li>
           ))}
         </ul>
@@ -418,6 +444,9 @@ function EvaluationDetail({ evaluation }: { evaluation: EstimateEvaluationRecord
           { label: '结果码', value: evaluation.status },
           { label: '证据层级', value: `${evaluation.evidence}（${labelOf(evidenceLevelLabels, evaluation.evidence)}）` },
           ...evaluation.chargeLines.map((line) => ({ label: chargeLineName(line), value: line.code })),
+          ...evaluation.issues
+            .filter((issue) => !evaluationIssueCodesShownAsWritten.has(issue.code))
+            .map((issue) => ({ label: issue.code, value: issue.message })),
           ...evaluation.manifest.map((entry) => ({ label: entry.kind, value: `${entry.id}@${entry.version}` })),
         ]}
       />

@@ -1,10 +1,13 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
+import type { PriceCardRecord } from './api';
 import {
   emptyEstimateDraft,
+  estimateCardOptions,
   estimateLocalProblems,
   estimatePayloadOf,
   estimateServiceProductNote,
+  namedCardOf,
   type EstimateDraft,
 } from './estimate-form';
 
@@ -88,4 +91,41 @@ test('服务产品：售价方向选了才带 serviceProduct，不选或不是�
 test('服务产品一格下的说明随选没选而变', () => {
   equal(estimateServiceProductNote(emptyEstimateDraft()), '只按不指名产品的卡试算');
   equal(estimateServiceProductNote(draft({ serviceProduct: 'SYN-SP-FBA' })), '先用指名这个产品的卡，没有再用不指名的卡');
+});
+
+// Covers: 指名价卡时载荷带 plan、不带范围方向与服务产品（取卡上的，传输层按另带拒）；草稿里留着的范围方向也不发。
+test('指名价卡：载荷带 plan，范围、方向与服务产品一律缺席', () => {
+  const payload = estimatePayloadOf(
+    draft({
+      card: 'SYN-PLAN-COST-01@v2',
+      scope: 'SYN-SCOPE-01',
+      direction: 'SELL',
+      serviceProduct: 'SYN-SP-FBA',
+      basisAt: '2026-06-01T16:00',
+      weightValue: '1',
+      weightUnit: 'KG',
+    }),
+    SHANGHAI,
+  );
+  deepEqual(payload, {
+    plan: { id: 'SYN-PLAN-COST-01', version: 'v2' },
+    basisAt: '2026-06-01T08:00:00Z',
+    weight: { value: '1', unit: 'KG' },
+  });
+  deepEqual(namedCardOf('SYN@PLAN@v1'), { id: 'SYN@PLAN', version: 'v1' });
+  equal(namedCardOf('SYN-PLAN-01'), null);
+  equal(namedCardOf('SYN-PLAN-01@'), null);
+});
+
+// Covers: 可指名的价卡不列已退役的，按标识与版本排，标签写方向与范围。
+test('可指名的价卡清单', () => {
+  const card = (planId: string, planVersion: string, extra: Partial<PriceCardRecord> = {}) =>
+    ({ planId, planVersion, direction: 'BUY', scope: 'SYN-SCOPE-PARCEL', ...extra }) as PriceCardRecord;
+  deepEqual(
+    estimateCardOptions([card('SYN-B', 'v1'), card('SYN-A', 'v1', { direction: 'SELL', scope: 'SYN-SCOPE-01' }), card('SYN-C', 'v1', { retiredAt: '2026-06-01T00:00:00Z' })]),
+    [
+      { value: 'SYN-A@v1', label: 'SYN-A · 版本 v1 · 售价 · SYN-SCOPE-01' },
+      { value: 'SYN-B@v1', label: 'SYN-B · 版本 v1 · 成本 · SYN-SCOPE-PARCEL' },
+    ],
+  );
 });

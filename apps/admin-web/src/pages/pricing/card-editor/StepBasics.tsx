@@ -7,7 +7,8 @@ import { serviceProductObjectOptions } from '../../party/picker-options';
 import { useLoaded } from '../../party/PublicationFormFields';
 import { field } from '../card-form/fields';
 import { basicsWithAggregation, basicsWithDirection, defaultBaseChargeCode, type BasicsState } from '../card-form/model';
-import { currencyChoices } from '../card-form/options';
+import { currencyChoices, enabledCurrencyChoices } from '../card-form/options';
+import { enableCurrenciesHint } from '../../reference-data/enabled-codes';
 import { allowedValues, sheetNames } from '../card-form/spec';
 import { shipmentWeightAggregationField, shipmentWeightRoundingPointField, specTakesServiceProducts, specTakesShipmentWeightAggregation } from '../card-form/workbook';
 import {
@@ -96,6 +97,8 @@ export function StepBasics() {
   const patch = (change: Partial<BasicsState>) => update((draft) => ({ ...draft, basics: { ...draft.basics, ...change } }));
   const purposes = allowedValues(spec, sheetNames.card, 'purpose');
   const currencies = currencyChoices(spec, env.currencies);
+  // 只列本公司启用着的币种：没启用的，检查与登记都过不了（启用范围管住新登记）。启用范围读不到时不收窄。
+  const currencyOptions = currencies.options === null ? null : enabledCurrencyChoices(currencies.options, env.enabledCurrencies, basics.currency);
 
   return (
     <div className="space-y-6">
@@ -175,14 +178,15 @@ export function StepBasics() {
       <section>
         <SectionTitle hint="整张价卡的金额用同一种币种、重量用同一种单位。">币种与重量单位</SectionTitle>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {currencies.options !== null ? (
+          {currencyOptions !== null ? (
             <SelectField
               id={field.basics('currency')}
               label="币种"
               required
               value={basics.currency}
-              options={currencies.options}
+              options={currencyOptions}
               onChange={(currency) => patch({ currency })}
+              hint={env.enabledCurrencies === null ? undefined : `只列本公司已启用的币种；要用别的，${enableCurrenciesHint}。`}
             />
           ) : (
             <TextField
