@@ -1,6 +1,8 @@
 package application_test
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -126,5 +128,72 @@ func TestOnlyTheRegistrationEntryChecksTheCoverageCountryAgainstTheCatalogue(t *
 		application.RegisterServiceAreaVersionCommand{TenantID: catalogTenant(t), Area: row})
 	if err != nil || result.Outcome() != application.CatalogRegistered {
 		t.Fatalf("目录内的覆盖国家应照常登记：%s/%s (%v)", result.Outcome(), result.RefusalReason(), err)
+	}
+}
+
+// enabledCountriesDouble 是 ports.EnabledCountries 的替身：列在 enabled 里的国家答启用着，其余答一句理由。
+type enabledCountriesDouble struct {
+	enabled map[string]bool
+	err     error
+	asked   []string
+}
+
+func (double *enabledCountriesDouble) CountryRefusal(_ context.Context, tenant domain.TenantID, country string) (string, error) {
+	double.asked = append(double.asked, tenant.String()+"/"+country)
+	if double.err != nil {
+		return "", double.err
+	}
+	if double.enabled[country] {
+		return "", nil
+	}
+	return "国家 / 地区 " + country + " 本公司还没有启用", nil
+}
+
+// Covers: 启用范围管住新登记（用户 2026-12-03 定）——接上门之后，覆盖的国家租户没启用即答 REFUSED / COVERAGE_COUNTRY_NOT_ENABLED，
+// 写入口零调用；启用着的照常登记；问的是规整后的国家码与命令上的租户。门排在形状与目录之后：目录外的码仍答目录不认，不问门。
+// 没登覆盖的版本不带国家，不问门。读册失败是错误，不答成没启用。
+func TestServiceAreaCoverageCountryMustBeEnabledByTheTenant(t *testing.T) {
+	enabled := &enabledCountriesDouble{enabled: map[string]bool{"SG": true}}
+	double := &catalogRegistryDouble{}
+	service := newCatalogRegistration(t, double).WithEnabledCountries(enabled)
+	register := func(row ports.ServiceAreaDefinitionVersion) (application.RegisterCatalogResult, error) {
+		return service.RegisterServiceAreaVersion(t.Context(),
+			application.RegisterServiceAreaVersionCommand{TenantID: catalogTenant(t), Area: row})
+	}
+
+	result, err := register(coveredArea())
+	if err != nil || result.Outcome() != application.CatalogRegistrationRefused ||
+		result.RefusalReason().String() != "COVERAGE_COUNTRY_NOT_ENABLED" {
+		t.Fatalf("没启用的覆盖国家 = %s/%s (%v)，想要 REFUSED/COVERAGE_COUNTRY_NOT_ENABLED", result.Outcome(), result.RefusalReason(), err)
+	}
+	if double.calls != 0 {
+		t.Fatalf("被拒的登记到达了写入口 %d 次", double.calls)
+	}
+	if !reflect.DeepEqual(enabled.asked, []string{"SYN-TENANT-1/CN"}) {
+		t.Fatalf("问门问的是 %v，想要租户与规整后的国家码", enabled.asked)
+	}
+
+	singapore := coveredArea()
+	singapore.CoverageCountry = "SG"
+	if result, err := register(singapore); err != nil || result.Outcome() != application.CatalogRegistered {
+		t.Fatalf("启用着的覆盖国家应照常登记：%s/%s (%v)", result.Outcome(), result.RefusalReason(), err)
+	}
+
+	enabled.asked = nil
+	outside := coveredArea()
+	outside.CoverageCountry = "ZZ"
+	if result, _ := register(outside); result.RefusalReason() != application.CatalogCoverageCountryNotInCatalogue {
+		t.Fatalf("目录外的码 = %s，想要先答目录不认", result.RefusalReason())
+	}
+	if result, err := register(validArea()); err != nil || result.Outcome() != application.CatalogRegistered {
+		t.Fatalf("没登覆盖的版本应照常登记：%s/%s (%v)", result.Outcome(), result.RefusalReason(), err)
+	}
+	if len(enabled.asked) != 0 {
+		t.Fatalf("目录外的码与没登覆盖的版本不该问门，实问 %v", enabled.asked)
+	}
+
+	enabled.err = errors.New("registry unavailable")
+	if result, err := register(singapore); err == nil || result.Outcome() == application.CatalogRegistrationRefused {
+		t.Fatalf("读册失败 = %s (%v)，想要错误而不是拒绝", result.Outcome(), err)
 	}
 }
