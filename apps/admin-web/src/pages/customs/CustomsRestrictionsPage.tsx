@@ -6,6 +6,7 @@ import { moduleInfoById } from '../../navigation';
 import { MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
+import { useMayWriteRegistry } from '../use-operator-grants';
 import { labelFor } from '../../vocabulary/status';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
@@ -366,6 +367,7 @@ const registrationTargets: RegistrationTarget[] = [
  * 放行检查通过也不生成放行：放行结果始终是海关的外部事实，本页各签都不表达它。
  */
 export function CustomsRestrictionsPage() {
+  const mayWrite = useMayWriteRegistry();
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <Tabs defaultValue="gates" className="flex-1 flex flex-col overflow-hidden gap-0">
@@ -375,7 +377,7 @@ export function CustomsRestrictionsPage() {
           <TabsTrigger value="duty-verifications">税费付款核对</TabsTrigger>
           <TabsTrigger value="restrictions">内部限制</TabsTrigger>
           <TabsTrigger value="duties">海关核定税费</TabsTrigger>
-          <TabsTrigger value="register">登记</TabsTrigger>
+          {mayWrite ? <TabsTrigger value="register">登记</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="gates" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           <ReleaseGatesTable />
@@ -392,9 +394,11 @@ export function CustomsRestrictionsPage() {
         <TabsContent value="duties" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           <RegulatoryDutiesTable />
         </TabsContent>
-        <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <MultiRegistrationPanel moduleId="customs-restrictions" targets={registrationTargets} problemNote={problemNote} />
-        </TabsContent>
+        {mayWrite ? (
+          <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <MultiRegistrationPanel moduleId="customs-restrictions" targets={registrationTargets} problemNote={problemNote} />
+          </TabsContent>
+        ) : null}
       </Tabs>
     </div>
   );

@@ -6,6 +6,7 @@ import { MultiRegistrationPanel, chipClass, type RegistrationTarget } from '../.
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState, formatRange } from '../catalogue-view';
 import { matchesSearch } from '../party/list-order';
+import { useMayWriteRegistry } from '../use-operator-grants';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { pageEmptyNote } from '../settlement/list-conditions';
@@ -195,12 +196,13 @@ const registrationTargets: RegistrationTarget[] = (
  * 判断,同键重登异内容由登记册答冲突。两者都没有行级编辑或删除面。
  */
 export function ComplianceRulesPage() {
+  const mayWrite = useMayWriteRegistry();
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <Tabs defaultValue="rules" className="flex-1 flex flex-col overflow-hidden gap-0">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="rules">合规规则</TabsTrigger>
-          <TabsTrigger value="register">登记合规规则</TabsTrigger>
+          {mayWrite ? <TabsTrigger value="register">登记合规规则</TabsTrigger> : null}
         </TabsList>
         <TabsContent
           value="rules"
@@ -208,16 +210,18 @@ export function ComplianceRulesPage() {
         >
           <ComplianceRulesTable />
         </TabsContent>
-        <TabsContent
-          value="register"
-          className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
-          <MultiRegistrationPanel
-            moduleId="compliance-rules"
-            targets={registrationTargets}
-            problemNote={problemNote}
-          />
-        </TabsContent>
+        {mayWrite ? (
+          <TabsContent
+            value="register"
+            className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
+          >
+            <MultiRegistrationPanel
+              moduleId="compliance-rules"
+              targets={registrationTargets}
+              problemNote={problemNote}
+            />
+          </TabsContent>
+        ) : null}
       </Tabs>
     </div>
   );
