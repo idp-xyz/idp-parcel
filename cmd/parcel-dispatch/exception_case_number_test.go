@@ -75,7 +75,7 @@ func TestAnAutoEstablishedCaseTakesItsNumberThroughTheProductionRoute(t *testing
 	fixture := newSYNVerticalFixture(t)
 	registerDemoDepartureGateSignalRule(t, fixture)
 	registerAutoEstablishingTriage(t, fixture)
-	numbers, err := buildDocumentNumbers(fixture.db, dispatchSettings{})
+	numbers, err := buildDocumentNumbers(fixture.db)
 	if err != nil {
 		t.Fatalf("构造编号组件：%v", err)
 	}
@@ -134,7 +134,7 @@ func TestACaseNumberCollisionSettlesTheEnvelopeAndTheRedriveEstablishesTheCaseAf
 	registerDemoDepartureGateSignalRule(t, fixture)
 	registerAutoEstablishingTriage(t, fixture)
 	tenant := fixture.identity.TenantID().String()
-	numbers, err := buildDocumentNumbers(fixture.db, dispatchSettings{})
+	numbers, err := buildDocumentNumbers(fixture.db)
 	if err != nil {
 		t.Fatalf("构造编号组件：%v", err)
 	}

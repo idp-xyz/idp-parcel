@@ -150,6 +150,55 @@ func (repository *CommercialResolutionKeyStore) FindResolutionKey(
 	return row, true, nil
 }
 
+// ResolutionKeyListing 是列表读回的一行：登记行加库里落下的登记时刻。登记时刻不进 ResolutionKeyRow——形成闭包键用不到它，
+// 写入也不给它（库里取 now()）。
+type ResolutionKeyListing struct {
+	Row          pspartycommercial.ResolutionKeyRow
+	RegisteredAt time.Time
+}
+
+// ListResolutionKeys 读回一个租户登过的全部解析键行，按客户账户排。一个账户至多一行，行数随账户数，不分页。
+func (repository *CommercialResolutionKeyStore) ListResolutionKeys(ctx context.Context, tenant string) ([]ResolutionKeyListing, error) {
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list resolution keys: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT customer_account_id, scope_ref, legal_entity_ref, anchor_policy_version, anchor_at, required_bases,
+		        settlement_counterparty_ref, settlement_charge_scope_ref, settlement_currency_code,
+		        credit_level, credit_charge_type, registered_at
+		   FROM parcel_shipment.commercial_resolution_key_registration
+		  WHERE tenant_id = $1
+		  ORDER BY customer_account_id`,
+		tenant,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list resolution keys: %w", err)
+	}
+	defer rows.Close()
+	listings := []ResolutionKeyListing{}
+	for rows.Next() {
+		listing := ResolutionKeyListing{Row: pspartycommercial.ResolutionKeyRow{TenantID: tenant}}
+		row := &listing.Row
+		var counterparty, chargeScope, currency, creditLevel, creditChargeType *string
+		if err := rows.Scan(&row.CustomerAccountID, &row.Scope, &row.LegalEntity, &row.AnchorPolicy, &row.AnchorAt,
+			&row.RequiredBases, &counterparty, &chargeScope, &currency, &creditLevel, &creditChargeType,
+			&listing.RegisteredAt); err != nil {
+			return nil, fmt.Errorf("list resolution keys: %w", err)
+		}
+		row.SettlementCounterparty = textOf(counterparty)
+		row.SettlementChargeScope = textOf(chargeScope)
+		row.SettlementCurrency = textOf(currency)
+		row.CreditLevel = textOf(creditLevel)
+		row.CreditChargeType = textOf(creditChargeType)
+		listings = append(listings, listing)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list resolution keys: %w", err)
+	}
+	return listings, nil
+}
+
 func sameResolutionBases(existing, incoming []string) bool {
 	if len(existing) != len(incoming) {
 		return false

@@ -42,7 +42,7 @@ func registeredLegs(t *testing.T, event eventing.EventType, warehouseFulfillment
 		t.Fatalf("构造 Inbox Store：%v", err)
 	}
 	clock := systemClock{}
-	documentNumbers, err := buildDocumentNumbers(db, dispatchSettings{})
+	documentNumbers, err := buildDocumentNumbers(db)
 	if err != nil {
 		t.Fatalf("构造编号组件：%v", err)
 	}

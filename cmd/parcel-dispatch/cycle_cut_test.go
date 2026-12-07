@@ -76,7 +76,7 @@ func TestTheDispatchBeatCutsADueCycleIntoAPublishedStatement(t *testing.T) {
 // 重截；日志单独一类。腾出第一个号之后下一拍照常截出那一期，单号正是它。
 func TestADispatchCycleCutStopsOnANumberingCollisionAndReleasesTheSequence(t *testing.T) {
 	beat, db, dayBeforeYesterday := dueCycleCut(t)
-	numbers, err := docnumbering.Build(db, docnumber.SecretTable{})
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		t.Fatal(err)
 	}

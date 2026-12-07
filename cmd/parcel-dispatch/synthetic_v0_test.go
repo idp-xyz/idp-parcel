@@ -20,7 +20,6 @@ import (
 	psdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	psports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/dispatch"
-	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
@@ -711,7 +710,7 @@ type sequentialSubmissionGuard struct{}
 // 记号随之并进去；演示租户之外的合成租户没登单据编号时区，委托照常建成、记「单据编号时区未配置」。
 func shipmentDocumentNumberIssuerForTest(t *testing.T, db *bentopg.DB, requests *pspostgres.ShipmentRequests) psdocnumbering.Issuer {
 	t.Helper()
-	numbers, err := docnumbering.Build(db, docnumber.SecretTable{})
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		t.Fatalf("装配编号组件：%v", err)
 	}

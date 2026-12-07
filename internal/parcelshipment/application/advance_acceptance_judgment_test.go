@@ -498,8 +498,8 @@ func (double *commercialBasisDouble) ResolveCommercialBasis(
 		policies = append(policies, declaredAsOfFor(double.t, domain.FinancialControlJudgmentKind))
 	}
 
-	// 适用集合由规则包声明，因此夹具给出而不是被测代码兜底。默认声明的两组正是今天有
-	// 生产者的两组；换一个规则包就换一个集合，生产侧没有默认值。
+	// 适用集合由规则包声明，因此夹具给出而不是被测代码兜底。默认只声明两组；换一个规则包
+	// 就换一个集合，生产侧没有默认值。
 	groups := double.applicable
 	if len(groups) == 0 {
 		groups = []domain.AcceptanceCheckGroup{

@@ -121,7 +121,7 @@ func (adapter *CommercialResolutionKeys) Register(
 	ctx context.Context,
 	registration ResolutionKeyRegistration,
 ) (ResolutionKeySaveOutcome, error) {
-	if err := registration.validate(); err != nil {
+	if err := registration.Validate(); err != nil {
 		return ResolutionKeySaveOutcomeInvalid, fmt.Errorf("register resolution key: %w", err)
 	}
 	bases := make([]string, 0, len(registration.RequiredBases))
@@ -144,7 +144,9 @@ func (adapter *CommercialResolutionKeys) Register(
 	})
 }
 
-func (registration ResolutionKeyRegistration) validate() error {
+// Validate 是 Register 落库之前那一道判。单独露出来，是为了让在线口在开事务之前就把「改载荷才会好」的拒绝与依赖故障分开答；
+// 它交回的句子是给登记方看的理由。
+func (registration ResolutionKeyRegistration) Validate() error {
 	if registration.TenantID.String() == "" ||
 		registration.CustomerAccountID.String() == "" ||
 		registration.Scope.String() == "" ||

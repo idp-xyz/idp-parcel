@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,58 +14,44 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 )
 
-// 本文件证派发进程装上了编号组件（ADR-0355 决定四、六）：读的是与 parcel-api 同一项加扰密钥配置，配错时启动即退；
+// 本文件证派发进程装上了编号组件（ADR-0355 决定四、六）：原先那一项密钥文件配置还设着时启动即退，与 parcel-api 同一个判法；
 // 装出的取号编排在本进程的库上、在本进程开的事务里出得了号。本进程要开立的单据（自动截单的对账单、自动立案的异常
 // 案件等）由各自的实现票去接，这里不接任何一类的开立。
 
-func envWithScrambleSecrets(dsn, path string) func(string) string {
-	base := startupEnv(dsn)
-	return func(name string) string {
-		if name == docnumber.ScrambleSecretsFileEnv {
-			return path
-		}
-		return base(name)
-	}
-}
-
-func writeSecrets(t *testing.T, content string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "document-number-secrets.json")
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-// Covers: 加扰密钥那一项实例配置配了而不合规时，派发进程在开池之前带原因退出——与 parcel-api 读同一项、同一个判法。
+// Covers: 加扰密钥由租户在页面上生成，实例配置里那一项密钥文件不读——还设着它时派发进程在开池之前带原因退出。
 // 不需要真实 PostgreSQL：要证的就是还没连库就停下。
-func TestAssemblyFailsWhenTheScrambleSecretsAreInvalid(t *testing.T) {
+func TestAssemblyFailsWhenTheRetiredScrambleSecretsFileIsStillSet(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	env := envWithScrambleSecrets("postgres://parcel:parcel@127.0.0.1:1/postgres?sslmode=disable", writeSecrets(t, `{"SYN-TENANT-01":"short"}`))
+	base := startupEnv("postgres://parcel:parcel@127.0.0.1:1/postgres?sslmode=disable")
+	env := func(name string) string {
+		if name == docnumber.RetiredScrambleSecretsFileEnv {
+			return "/secrets/document-number-secrets.json"
+		}
+		return base(name)
+	}
 	beat, cleanup, err := assembleDispatcher(ctx, env, discardLogger())
 	if err == nil {
 		if cleanup != nil {
 			cleanup()
 		}
-		t.Fatalf("加扰密钥不合规却装配成功了：%v", beat)
+		t.Fatalf("已停用的密钥文件配置还设着却装配成功了：%v", beat)
 	}
-	if !errors.Is(err, docnumber.ErrInvalidScrambleSecrets) {
-		t.Fatalf("错误未指向加扰密钥，装配点没在开池之前读那一项：%v", err)
+	if !errors.Is(err, docnumber.ErrRetiredScrambleSecretsFile) {
+		t.Fatalf("错误未指向那一项停用的配置，装配点没在开池之前查它：%v", err)
 	}
 }
 
 // Covers: ADR-0355 决定三、四——派发进程装出的取号编排在本进程的库上出号：对账单按开立方（结算账户）交来的业务时区，
-// 异常案件按租户的单据编号时区；取号在本进程开的事务里，事务外即拒。配了合规的密钥文件，整个派发器照样装得起来。
+// 异常案件按租户的单据编号时区；取号在本进程开的事务里，事务外即拒。
 func TestDispatchAssemblesDocumentNumbering(t *testing.T) {
 	dsn := migratedDatabase(t)
 
-	beat, cleanup, err := assembleDispatcher(t.Context(),
-		envWithScrambleSecrets(dsn, writeSecrets(t, `{"SYN-TENANT-01":"syn-scramble-secret-0123456789abcdef"}`)), discardLogger())
+	beat, cleanup, err := assembleDispatcher(t.Context(), startupEnv(dsn), discardLogger())
 	if err != nil {
-		t.Fatalf("配了合规密钥文件的派发器装配失败：%v", err)
+		t.Fatalf("派发器装配失败：%v", err)
 	}
 	t.Cleanup(cleanup)
 	if beat == nil {
@@ -83,7 +67,7 @@ func TestDispatchAssemblesDocumentNumbering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	numbers, err := buildDocumentNumbers(db, dispatchSettings{})
+	numbers, err := buildDocumentNumbers(db)
 	if err != nil {
 		t.Fatalf("装编号组件：%v", err)
 	}

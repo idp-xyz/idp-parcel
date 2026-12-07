@@ -99,6 +99,39 @@ func (stub stubAgreements) LoadSupplierAgreement(
 	return agreement, found, nil
 }
 
+type stubChannelProducts struct {
+	products map[string]pcdomain.ChannelProductRegistration
+}
+
+func (stub stubChannelProducts) LoadLatestChannelProduct(
+	_ context.Context,
+	_ pcdomain.TenantID,
+	channel pcdomain.ChannelProductReference,
+) (pcdomain.ChannelProductRegistration, bool, error) {
+	product, found := stub.products[channel.String()]
+	return product, found, nil
+}
+
+// registeredChannelProduct 造一笔渠道产品登记：channel 由 provider 提供，有效区间 effective。
+func registeredChannelProduct(t testing.TB, channel, provider string, effective pcdomain.EffectiveInterval) pcdomain.ChannelProductRegistration {
+	t.Helper()
+	registration, err := pcdomain.NewChannelProductRegistration(
+		assemblyValue(t, pcdomain.NewTenantID, assemblyTenant),
+		assemblyValue(t, pcdomain.NewChannelProductReference, channel),
+		1,
+		pcdomain.ChannelProductSpec{
+			Name:      assemblyValue(t, pcdomain.NewChannelProductName, "合成渠道"),
+			Provider:  assemblyValue(t, pcdomain.NewPartyID, provider),
+			Effective: effective,
+			Basis:     assemblyValue(t, pcdomain.NewChannelProductBasisReference, "syn-channel-basis"),
+		},
+	)
+	if err != nil {
+		t.Fatalf("登记渠道产品：%v", err)
+	}
+	return registration
+}
+
 func selectionBasisQuery(t testing.TB) psports.ChannelSelectionQuery {
 	t.Helper()
 	return psports.ChannelSelectionQuery{
@@ -179,6 +212,12 @@ func intervalOf(t testing.TB, from, until time.Time) pcdomain.EffectiveInterval 
 // 的理由）与它的正文：供应商 party-supplier、运营企业法人 legal-1、BUY 方案 buy-plan-1。
 func effectiveSupplierAgreement(t testing.TB, effective pcdomain.EffectiveInterval) pcdomain.SupplierAgreement {
 	t.Helper()
+	return supplierAgreementWithPlan(t, effective, "buy-plan-1")
+}
+
+// supplierAgreementWithPlan 同 effectiveSupplierAgreement，只是采购价卡换成 plan。
+func supplierAgreementWithPlan(t testing.TB, effective pcdomain.EffectiveInterval, plan string) pcdomain.SupplierAgreement {
+	t.Helper()
 	draft, err := pcdomain.NewCommercialDraft(pcdomain.CommercialVersionSpec{
 		TenantID:      assemblyValue(t, pcdomain.NewTenantID, assemblyTenant),
 		Kind:          pcdomain.SupplierAgreementObject,
@@ -212,7 +251,7 @@ func effectiveSupplierAgreement(t testing.TB, effective pcdomain.EffectiveInterv
 		assemblyValue(t, pcdomain.NewPartyID, basisSupplier),
 		assemblyValue(t, pcdomain.NewLegalEntityReference, "legal-1"),
 		assemblyValue(t, pcdomain.NewCommercialScopeReference, assemblyScope),
-		assemblyValue(t, pcdomain.NewPricingPlanReference, "buy-plan-1"),
+		assemblyValue(t, pcdomain.NewPricingPlanReference, plan),
 		effective,
 	)
 	if err != nil {
@@ -229,6 +268,7 @@ type selectionFixture struct {
 	resolutions stubResolutionSource
 	registry    stubAuthorizations
 	contents    stubAgreements
+	channels    stubChannelProducts
 }
 
 func happySelectionFixture(t testing.TB) selectionFixture {
@@ -247,6 +287,9 @@ func happySelectionFixture(t testing.TB) selectionFixture {
 		resolutions: stubResolutionSource{resolution: assemblyValue(t, psdomain.NewCommercialResolutionID, basisResolution), found: true},
 		registry:    stubAuthorizations{registrations: map[string]pcdomain.ChannelAccountUseAuthorizationRegistration{registration.ID().String(): registration}},
 		contents:    stubAgreements{agreements: map[string]pcdomain.SupplierAgreement{basisAgreement + "/v1": agreement}},
+		channels: stubChannelProducts{products: map[string]pcdomain.ChannelProductRegistration{
+			basisCandidate: registeredChannelProduct(t, basisCandidate, basisSupplier, year2026Interval(t)),
+		}},
 	}
 }
 
@@ -265,6 +308,7 @@ func (fixture selectionFixture) deps() adapter.ChannelSelectionBasisTranslatorDe
 		Resolutions:    fixture.resolutions,
 		Authorizations: fixture.registry,
 		Contents:       fixture.contents,
+		Channels:       fixture.channels,
 	}
 }
 
@@ -277,6 +321,7 @@ func TestTheTranslatorRefusesNilReadersAndNamesEachUnwiredSource(t *testing.T) {
 	for name, mutate := range map[string]func(*adapter.ChannelSelectionBasisTranslatorDeps){
 		"账号使用授权读口": func(deps *adapter.ChannelSelectionBasisTranslatorDeps) { deps.Authorizations = nil },
 		"协议内容读口":   func(deps *adapter.ChannelSelectionBasisTranslatorDeps) { deps.Contents = nil },
+		"渠道产品读口":   func(deps *adapter.ChannelSelectionBasisTranslatorDeps) { deps.Channels = nil },
 	} {
 		deps := happySelectionFixture(t).deps()
 		mutate(&deps)
@@ -448,6 +493,29 @@ func TestEachTranslationStopIsNamed(t *testing.T) {
 			},
 			want: adapter.ErrSupplierAgreementNotEffective,
 		},
+		"费率的卡不在协议里": {
+			mutate: func(t testing.TB, fixture *selectionFixture) {
+				fixture.contents.agreements[basisAgreement+"/v1"] = supplierAgreementWithPlan(t, year2026Interval(t), "buy-plan-1@v2")
+			},
+			want: adapter.ErrSupplierAgreementPlanNotAgreed,
+		},
+		"渠道产品不在册": {
+			mutate: func(_ testing.TB, fixture *selectionFixture) { fixture.channels.products = nil },
+			want:   adapter.ErrChannelProductNotRegistered,
+		},
+		"渠道产品已停用": {
+			mutate: func(t testing.TB, fixture *selectionFixture) {
+				fixture.channels.products[basisCandidate] = registeredChannelProduct(t, basisCandidate, basisSupplier,
+					intervalOf(t, beforeStart, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+			},
+			want: adapter.ErrChannelProductNotOffered,
+		},
+		"协议供应商不是渠道服务方": {
+			mutate: func(t testing.TB, fixture *selectionFixture) {
+				fixture.channels.products[basisCandidate] = registeredChannelProduct(t, basisCandidate, "party-aggregator", year2026Interval(t))
+			},
+			want: adapter.ErrChannelProductProviderMismatch,
+		},
 	}
 	for name, stop := range stops {
 		t.Run(name, func(t *testing.T) {
@@ -458,6 +526,26 @@ func TestEachTranslationStopIsNamed(t *testing.T) {
 				t.Fatalf("err = %v，want %v", err, stop.want)
 			}
 		})
+	}
+}
+
+// 渠道商一份协议卖几家承运商：候选按另约定的那张卡出价时照样译得出去，服务方是渠道商、不是标称承运商。
+func TestACandidatePricedAtAnAdditionalAgreedPlanTranslates(t *testing.T) {
+	t.Parallel()
+
+	fixture := happySelectionFixture(t)
+	multi, err := supplierAgreementWithPlan(t, year2026Interval(t), "buy-plan-usps").WithAdditionalPurchasePlans(
+		[]pcdomain.PricingPlanReference{assemblyValue(t, pcdomain.NewPricingPlanReference, "buy-plan-1@v1")})
+	if err != nil {
+		t.Fatalf("另约定价卡：%v", err)
+	}
+	fixture.contents.agreements[basisAgreement+"/v1"] = multi
+	basis, err := fixture.translator().TranslateSelectedCandidate(context.Background(), selectionBasisQuery(t), pricedSelection(t))
+	if err != nil {
+		t.Fatalf("翻译：%v", err)
+	}
+	if basis.ServiceProvider().String() != basisSupplier || basis.Rate().String() != "buy-plan-1/v1" {
+		t.Fatalf("服务方 = %s，费率 = %s", basis.ServiceProvider(), basis.Rate())
 	}
 }
 

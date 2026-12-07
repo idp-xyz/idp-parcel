@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"strconv"
 	"time"
 
@@ -102,9 +101,6 @@ type dispatchSettings struct {
 	purpose         nrdomain.ServicePurpose
 	deliveryTimeout time.Duration
 	config          dispatch.Config
-	// scrambleSecrets 是单据号加扰密钥（ADR-0355 决定五），与 parcel-api 读同一项实例配置；零值即一个租户都没配，
-	// 不是必填——没配时用加扰模板的租户登记不进来，默认模板不用加扰。
-	scrambleSecrets docnumber.SecretTable
 	// warehouseFulfillment 是仓配履约的部署开关（ADR-0375 决定四），在 settingsFromEnv 里读一次。它不是必填：产品不带仓配
 	// 也是完整的，缺省为关；关着时仓配的路一路都不登记（registerWarehouseFulfillmentRoutes）。
 	warehouseFulfillment bool
@@ -218,8 +214,9 @@ func assembleDispatcher(
 	if err != nil {
 		return nil, nil, err
 	}
-	// 加扰密钥与其余部署形态同处开池之前：配了而读不动或不合规，进程带原因退出，不先连上库再发现。
-	if settings.scrambleSecrets, err = docnumbering.LoadScrambleSecrets(getenv, os.ReadFile, logger); err != nil {
+	// 加扰密钥由租户在页面上生成、存在租户库里；实例配置里那一项密钥文件不读。与其余部署形态同处开池之前查：还设着它
+	// 的部署带原因退出，与 parcel-api 同一个判法。
+	if err := docnumber.RejectRetiredScrambleSecretsFile(getenv); err != nil {
 		return nil, nil, fmt.Errorf("parcel-dispatch: %w", err)
 	}
 	// 仓配开关开没开都出声（ADR-0375 决定四），同样排在开池之前：关着时派发一路仓配的路都不登记，启动日志是事后查得出
@@ -732,7 +729,7 @@ func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispat
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: inbox store: %w", err)
 	}
-	documentNumbers, err := buildDocumentNumbers(db, settings)
+	documentNumbers, err := buildDocumentNumbers(db)
 	if err != nil {
 		return nil, err
 	}

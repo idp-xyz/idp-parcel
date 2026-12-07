@@ -430,7 +430,7 @@ func redeliveryParts(t *testing.T, fixture *synVerticalFixture) (*tenantBoundPro
 	if err != nil {
 		t.Fatalf("构造 Outbox Store：%v", err)
 	}
-	numbers, err := buildDocumentNumbers(fixture.db, dispatchSettings{})
+	numbers, err := buildDocumentNumbers(fixture.db)
 	if err != nil {
 		t.Fatalf("构造编号组件：%v", err)
 	}
