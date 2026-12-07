@@ -33,7 +33,7 @@ import (
 // documentAssignerForTest 装一套与生产同款的取号编排（docnumbering.Build，服务端时钟），给只要「提交能开立单据号」的装配用例。
 func documentAssignerForTest(t *testing.T, db *bentopg.DB) *docnumber.Assigner {
 	t.Helper()
-	numbers, err := docnumbering.Build(db, docnumber.SecretTable{})
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		t.Fatalf("装配编号组件：%v", err)
 	}
@@ -93,7 +93,7 @@ func newNumberingFixture(t *testing.T, wrapRecorder func(ports.ShipmentDocumentN
 	if err != nil {
 		t.Fatal(err)
 	}
-	numbers, err := docnumbering.Build(db, docnumber.SecretTable{})
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		t.Fatal(err)
 	}

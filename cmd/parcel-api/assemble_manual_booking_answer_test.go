@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
-	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
@@ -49,7 +48,7 @@ func TestAManuallyEnteredBookingAnswerRunsThroughTheProductionAssembly(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	faces, err := buildBookingFaces(db, documentNumberingComponents(t, db, docnumber.SecretTable{}))
+	faces, err := buildBookingFaces(db, documentNumberingComponents(t, db))
 	if err != nil {
 		t.Fatal(err)
 	}

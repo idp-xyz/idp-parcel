@@ -43,6 +43,7 @@ func buildPricingEstimateOrchestration(db *bentopg.DB) (*pricingapp.FormEstimate
 		SeriesVersions:   seriesVersions,
 		CatalogueInForce: catalogueReviews,
 		Catalogues:       catalogueVersions,
+		Plans:            cards,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: pricing estimate: %w", err)

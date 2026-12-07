@@ -153,6 +153,7 @@ func registerRerouteSupplierCard(t *testing.T, db *bentopg.DB) {
 	}
 	registration := rerouteSupplierCostCard(t)
 	publishDirectionAuthorizationForCard(t, db, registration)
+	enableCardCurrency(t, db, registration)
 	outcome, err := cards.Handle(t.Context(), ppapplication.RegisterPriceCardCommand{Registration: registration})
 	if err != nil {
 		t.Fatalf("登记价卡：%v", err)

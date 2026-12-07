@@ -166,7 +166,7 @@ func TestACustomerClientSubmitsAClaimThroughTheFirstPartyLineAgainstARealDatabas
 		t.Fatal(err)
 	}
 	// 演示租户登了单据编号时区（合成取值）：索赔受理在同一笔事务里按产品默认模板取索赔单据号，回执带着它。
-	numbers := documentNumberingComponents(t, db, docnumber.SecretTable{})
+	numbers := documentNumberingComponents(t, db)
 	if registered, err := numbers.Registrations.RegisterTimeZone(t.Context(), docnumber.RegisterTimeZoneCommand{
 		Tenant: "SYN-TENANT-01", TimeZone: "Asia/Shanghai", EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), RegisteredBy: "SYN-TEST",
 	}); err != nil || registered.Outcome != docnumber.VersionRegistered {
@@ -287,7 +287,7 @@ func TestClaimLineRefusesOtherFamiliesAndJudgesAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoint := productionClaimLine(t, endpointSources{db: db, customerClientMinter: minter, documentNumbers: documentNumberingComponents(t, db, docnumber.SecretTable{})})
+	endpoint := productionClaimLine(t, endpointSources{db: db, customerClientMinter: minter, documentNumbers: documentNumberingComponents(t, db)})
 	body := claimBody("SYN-ACCESS-REQUEST-CL-0001", "SYN-ITEM-FPA09-01", claimOwnContract, claimParcel)
 	for name, testCase := range map[string]struct {
 		token  string

@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	bentoapp "go.idp.xyz/idp-bento-go/application"
+
+	pspartycommercial "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/partycommercial"
+	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
+	psdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
+	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
+	commercialdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
+)
+
+type commercialResolutionKeyWiring struct {
+	registrar commercialhttp.ResolutionKeyRegistrar
+	reader    commercialhttp.ResolutionKeyReader
+}
+
+// resolutionKeyRegistry 把在线口译出的一行交给 parcel-shipment 的解析键登记面，与受控 CLI `register-resolution-key` 是同一个
+// 登记面、同一道判。判不过的在开事务之前就包成请求畸形交回：那是改载荷才会好的拒绝，不是依赖故障。
+type resolutionKeyRegistry struct {
+	transactor bentoapp.Transactor
+	store      *pspostgres.CommercialResolutionKeyStore
+	keys       *pspartycommercial.CommercialResolutionKeys
+}
+
+var (
+	_ commercialhttp.ResolutionKeyRegistrar = resolutionKeyRegistry{}
+	_ commercialhttp.ResolutionKeyReader    = resolutionKeyRegistry{}
+)
+
+func (registry resolutionKeyRegistry) RegisterResolutionKey(
+	ctx context.Context,
+	registration commercialhttp.ResolutionKeyRegistration,
+) (string, error) {
+	translated, err := shipmentResolutionKeyRegistration(registration)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", commercialhttp.ErrMalformedRequest, err)
+	}
+	if err := translated.Validate(); err != nil {
+		return "", fmt.Errorf("%w: %v", commercialhttp.ErrMalformedRequest, err)
+	}
+	outcome, err := commercialInTransaction(ctx, registry.transactor,
+		func(txCtx context.Context) (pspartycommercial.ResolutionKeySaveOutcome, error) {
+			return registry.keys.Register(txCtx, translated)
+		})
+	if err != nil {
+		return "", err
+	}
+	return outcome.String(), nil
+}
+
+func shipmentResolutionKeyRegistration(
+	registration commercialhttp.ResolutionKeyRegistration,
+) (pspartycommercial.ResolutionKeyRegistration, error) {
+	none := pspartycommercial.ResolutionKeyRegistration{}
+	tenant, err := psdomain.NewTenantID(registration.Tenant.String())
+	if err != nil {
+		return none, err
+	}
+	customer, err := psdomain.NewCustomerAccountID(registration.CustomerAccountID.String())
+	if err != nil {
+		return none, err
+	}
+	return pspartycommercial.ResolutionKeyRegistration{
+		TenantID:               tenant,
+		CustomerAccountID:      customer,
+		Scope:                  registration.Scope,
+		LegalEntity:            registration.LegalEntity,
+		AnchorPolicy:           registration.AnchorPolicy,
+		AnchorAt:               registration.AnchorAt,
+		RequiredBases:          registration.RequiredBases,
+		SettlementCounterparty: registration.SettlementCounterparty,
+		SettlementChargeScope:  registration.SettlementChargeScope,
+		SettlementCurrency:     registration.SettlementCurrency,
+		CreditLevel:            registration.CreditLevel,
+		CreditChargeType:       registration.CreditChargeType,
+	}, nil
+}
+
+func (registry resolutionKeyRegistry) ListResolutionKeys(
+	ctx context.Context,
+	tenant commercialdomain.TenantID,
+) ([]commercialhttp.ResolutionKeyRecord, error) {
+	listings, err := registry.store.ListResolutionKeys(ctx, tenant.String())
+	if err != nil {
+		return nil, err
+	}
+	records := make([]commercialhttp.ResolutionKeyRecord, 0, len(listings))
+	for _, listing := range listings {
+		row := listing.Row
+		records = append(records, commercialhttp.ResolutionKeyRecord{
+			CustomerAccountID:      row.CustomerAccountID,
+			Scope:                  row.Scope,
+			LegalEntity:            row.LegalEntity,
+			AnchorPolicy:           row.AnchorPolicy,
+			AnchorAt:               row.AnchorAt,
+			RequiredBases:          row.RequiredBases,
+			SettlementCounterparty: row.SettlementCounterparty,
+			SettlementChargeScope:  row.SettlementChargeScope,
+			SettlementCurrency:     row.SettlementCurrency,
+			CreditLevel:            row.CreditLevel,
+			CreditChargeType:       row.CreditChargeType,
+			RegisteredAt:           listing.RegisteredAt,
+		})
+	}
+	return records, nil
+}
+
+func init() {
+	registerEndpoints(endpointFeature[commercialResolutionKeyWiring]{
+		lines: map[string]endpointLine{
+			"/commercial-resolution-keys":              {method: http.MethodGet, face: operationsReadFace()},
+			"/commercial-resolution-key-registrations": {method: http.MethodPost, face: registryWriteFace()},
+		},
+		build: func(sources endpointSources) (commercialResolutionKeyWiring, error) {
+			none := commercialResolutionKeyWiring{}
+			store, err := pspostgres.NewCommercialResolutionKeyStore(sources.db)
+			if err != nil {
+				return none, err
+			}
+			keys, err := pspartycommercial.NewCommercialResolutionKeys(store)
+			if err != nil {
+				return none, err
+			}
+			registry := resolutionKeyRegistry{transactor: sources.db.Transactor(), store: store, keys: keys}
+			return commercialResolutionKeyWiring{registrar: registry, reader: registry}, nil
+		},
+		mount: func(channels endpointChannels, wiring commercialResolutionKeyWiring) []httpapi.BusinessEndpoint {
+			return []httpapi.BusinessEndpoint{
+				// 解析键的行存在 parcel-shipment，口挂在商业这一侧：它登的是商业解析的口径（范围、法人候选、锚点、必需依据），
+				// 受控 CLI 也在 parcel-commercial 下。登记挂登记册配置写，列表挂主数据与运营查阅读。
+				{Pattern: "/commercial-resolution-keys", Handler: commercialhttp.NewQueryResolutionKeysEndpoint(channels.commercialCatalogue(), wiring.reader)},
+				{Pattern: "/commercial-resolution-key-registrations", Handler: commercialhttp.NewRegisterResolutionKeyEndpoint(channels.operatorRegistries.commercial, wiring.registrar)},
+			}
+		},
+	})
+}

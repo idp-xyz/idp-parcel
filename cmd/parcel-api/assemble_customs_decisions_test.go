@@ -174,7 +174,7 @@ func newCustomsDecisionFixture(t *testing.T) *customsDecisionFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	numbers, err := docnumbering.Build(db, docnumber.SecretTable{})
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		t.Fatalf("装配编号组件：%v", err)
 	}

@@ -20,6 +20,7 @@ type pricingCatalogueWiring struct {
 	priceCardTemplateSpec    pricinghttp.PriceCardTemplateSpecReader
 	referenceSeries          pricinghttp.ReferenceSeriesCatalogueReader
 	referenceSeriesCoverage  pricinghttp.ReferenceSeriesCoverageReader
+	referenceCatalogues      pricinghttp.ReferenceCatalogueListingReader
 	pendingSeriesEvaluations pricinghttp.PendingSeriesEvaluationReader
 	pricingEvaluations       pricinghttp.EvaluationCatalogueReader
 	warehousePlans           pricinghttp.WarehousePlanCatalogueReader
@@ -46,6 +47,7 @@ func init() {
 			},
 			"/pricing-reference-series":           {method: http.MethodGet, face: operationsReadFace()},
 			"/pricing-reference-series-coverage":  {method: http.MethodGet, face: operationsReadFace()},
+			"/pricing-reference-catalogues":       {method: http.MethodGet, face: operationsReadFace()},
 			"/pricing-pending-series-evaluations": {method: http.MethodGet, face: operationsReadFace()},
 			"/pricing-evaluations":                {method: http.MethodGet, face: operationsReadFace()},
 			"/pricing-warehouse-plan-list":        {method: http.MethodGet, face: operationsReadFace()},
@@ -96,6 +98,11 @@ func init() {
 			if err != nil {
 				return none, err
 			}
+			// 目录列表读快照并经领域整版重验，重验的门在目录登记册适配器里，所以用它而不是目录读面。
+			referenceCatalogues, err := pppostgres.NewReferenceCatalogueVersions(sources.db)
+			if err != nil {
+				return none, err
+			}
 			return pricingCatalogueWiring{
 				priceCards:               pricingCatalog,
 				priceCardContent:         priceCardContent,
@@ -104,6 +111,7 @@ func init() {
 				priceCardTemplateSpec:    priceCardTemplateSpec,
 				referenceSeries:          pricingCatalog,
 				referenceSeriesCoverage:  referenceSeriesCoverage,
+				referenceCatalogues:      referenceCatalogues,
 				pendingSeriesEvaluations: pendingSeriesEvaluations,
 				pricingEvaluations:       pricingEvaluations,
 				warehousePlans:           warehousePlans,
@@ -122,6 +130,7 @@ func init() {
 				// 答的是「还盖得住多久、谁欠一个动作」。时刻源在此处选定——组合根就是挑具体依赖
 				// 的地方，端点自己收 CoverageClock 以便传输层测试注入固定时钟。
 				{Pattern: "/pricing-reference-series-coverage", Handler: pricinghttp.NewQueryReferenceSeriesCoverageEndpoint(pricingCatalogueIntake, wiring.referenceSeriesCoverage, systemClock{})},
+				{Pattern: "/pricing-reference-catalogues", Handler: pricinghttp.NewQueryReferenceCataloguesEndpoint(pricingCatalogueIntake, wiring.referenceCatalogues)},
 				// 被挂起评价联动（ADR-0105 Decision 五；票 pricing-reference-series-operations/05「被挂起评价联动」）：
 				// 因序列未解析而待判断的评价数按序列种类分组，只读问题项子表；与覆盖地平线共用同一时刻源，摘要条并排两格说的才是同一刻。
 				{Pattern: "/pricing-pending-series-evaluations", Handler: pricinghttp.NewQueryPendingSeriesEvaluationsEndpoint(pricingCatalogueIntake, wiring.pendingSeriesEvaluations, systemClock{})},

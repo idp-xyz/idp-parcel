@@ -22,7 +22,7 @@ import (
 // registerShanghaiNumberingTimeZone 给演示租户登一版单据编号时区（演示取值，与种子 050 同一版）。
 func registerShanghaiNumberingTimeZone(t *testing.T, db *bentopg.DB) {
 	t.Helper()
-	if _, err := documentNumberingComponents(t, db, docnumber.SecretTable{}).Registrations.RegisterTimeZone(t.Context(), docnumber.RegisterTimeZoneCommand{
+	if _, err := documentNumberingComponents(t, db).Registrations.RegisterTimeZone(t.Context(), docnumber.RegisterTimeZoneCommand{
 		Tenant: "SYN-TENANT-01", TimeZone: "Asia/Shanghai", EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), RegisteredBy: "SYN-TEST",
 	}); err != nil {
 		t.Fatalf("登单据编号时区：%v", err)
@@ -133,7 +133,7 @@ func TestAWiredCommissionThatCollidesIsRolledBackWithItsSequence(t *testing.T) {
 	trunk := seeded["SYN-SUPPLIER-TRUNK-CN-SG-01"]
 	endpoint := commissionSubmissionEndpointForTest(t, db)
 	registerShanghaiNumberingTimeZone(t, db)
-	numbers := documentNumberingComponents(t, db, docnumber.SecretTable{})
+	numbers := documentNumberingComponents(t, db)
 	registerRule := func(template string, from time.Time) {
 		t.Helper()
 		if _, err := numbers.Registrations.RegisterRule(t.Context(), docnumber.RegisterRuleCommand{

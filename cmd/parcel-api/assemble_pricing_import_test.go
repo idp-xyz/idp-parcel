@@ -160,6 +160,12 @@ func TestTheWiredPriceCardDraftApprovalAndPublicationRecordAgainstARealDatabase(
 
 	publishDirectionAuthorizationForCard(t, db, registration)
 	publish := pricingapp.PublishPriceCardDraftCommand{Tenant: draft.Tenant(), Plan: draft.Plan()}
+	// 启用范围管住新登记：卡的币种租户没启用，发布落不了册、草稿留在已批准；启用之后同一份批准照常发布。
+	if refused, err := publication.Handle(t.Context(), publish); err != nil || refused.Outcome != pricingapp.PriceCardPublicationNotLanded ||
+		refused.Registration != pricingapp.PriceCardRegistrationCurrencyNotEnabled {
+		t.Fatalf("币种没启用时发布 = %s / %s, err = %v，想要 PUBLICATION_NOT_LANDED / CURRENCY_NOT_ENABLED", refused.Outcome, refused.Registration, err)
+	}
+	enableCardCurrency(t, db, registration)
 	published, err := publication.Handle(t.Context(), publish)
 	if err != nil || published.Outcome != pricingapp.PriceCardDraftPublished || published.Registration != pricingapp.PriceCardRecorded {
 		t.Fatalf("发布 = %s / %s, err = %v，想要 DRAFT_PUBLISHED / RECORDED", published.Outcome, published.Registration, err)

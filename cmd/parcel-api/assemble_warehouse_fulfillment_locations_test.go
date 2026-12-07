@@ -113,6 +113,7 @@ func TestLocationsAreRegisteredAndReadBackThroughTheProductionAssembly(t *testin
 		t.Fatalf("构造框架 DB：%v", err)
 	}
 	router := warehouseProductionRouter(t, db, true)
+	enableWarehouseCountries(t, db)
 	const warehouse, zone, location, locationType = "SYN-WH-01", "SYN-ZONE-01", "SYN-LOC-01", "SYN-LT-01"
 	post := func(token, line, body string) *httptest.ResponseRecorder {
 		return warehouseRequest(router, http.MethodPost, line, token, body)

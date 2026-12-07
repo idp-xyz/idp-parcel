@@ -9,6 +9,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	psidentity "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/identity"
 	psparty "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/partycommercial"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
@@ -479,10 +480,21 @@ func buildWarehouseFulfillmentOrchestration(db *bentopg.DB, assigner *docnumber.
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: unclaimed arrival identities: %w", err)
 	}
+	// 启用范围管住新登记：仓的地址国家、商品申报资料上的原产国与申报币种，要是租户此刻启用着的。门与别的上下文装的是同一只
+	// （enablement.Gate），仓登记与商品登记共用这一只适配器。
+	enablementGate, err := enablement.Gate(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: warehouse enabled references: %w", err)
+	}
+	enabledReferences, err := whparty.NewEnabledReferences(enablementGate)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: warehouse enabled references: %w", err)
+	}
 	// 记数用例的生产调用方是收货确认。商品登记仍用这本账问「有没有在库库存」，不另建一套账。
 	goodsRegistration := transactionalGoodsRegistration{
 		transactor: db.Transactor(),
-		inner:      warehouseapp.NewRegisterGoodsHandler(goods, warehouses, stock, owners, systemClock{}),
+		inner: warehouseapp.NewRegisterGoodsHandler(goods, warehouses, stock, owners, systemClock{}).
+			WithEnabledReferences(enabledReferences, enabledReferences),
 	}
 	preAdviceStore, err := whpostgres.NewPreAdvices(db)
 	if err != nil {
@@ -767,7 +779,7 @@ func buildWarehouseFulfillmentOrchestration(db *bentopg.DB, assigner *docnumber.
 	return warehouseFulfillmentOrchestration{
 		registration: transactionalWarehouseRegistration{
 			transactor: db.Transactor(),
-			inner:      warehouseapp.NewRegisterWarehouseHandler(warehouses, systemClock{}),
+			inner:      warehouseapp.NewRegisterWarehouseHandler(warehouses, systemClock{}).WithEnabledCountries(enabledReferences),
 		},
 		// 目录与修订史是同一只读适配器上的方法，用例各收一只。
 		queries: warehouseapp.NewQueryWarehousesHandler(catalogue, catalogue),

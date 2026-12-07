@@ -131,6 +131,7 @@ func TestPackagingMaterialsAreRegisteredAndReadBackThroughTheProductionAssembly(
 		t.Fatalf("构造框架 DB：%v", err)
 	}
 	router := warehouseProductionRouter(t, db, true)
+	enableWarehouseCountries(t, db)
 	const code = "SYN-BOX-01"
 	registerPackagingMaterial := func(token, body string) *httptest.ResponseRecorder {
 		return warehouseRequest(router, http.MethodPost, packagingMaterialRegistrationsLine, token, body)
@@ -349,6 +350,7 @@ func TestLocationTypesAndPackagingMaterialsWaitForTheFirstWarehouseThenLandOnRes
 		t.Fatalf("构造框架 DB：%v", err)
 	}
 	router := warehouseProductionRouter(t, db, true)
+	enableWarehouseCountries(t, db)
 	locationType := locationTypeDocument("SYN-LT-01", 1, "合成货架位", false)
 	material := standardPackagingMaterial("SYN-BOX-01", 1)
 	rewritten := material

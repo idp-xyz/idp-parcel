@@ -172,6 +172,7 @@ func TestFormWorkbookTravelsTheWiredImportFacesAgainstARealDatabase(t *testing.T
 	}
 	intakes := registriesFor(t, registryWriterRegister{})
 	publishDirectionAuthorizationForPricingSeed(t, db, "price-card-cn-sg-full-03.json")
+	enableCurrencyForPricingSeed(t, db, "price-card-cn-sg-full-03.json")
 	preview, err := buildPriceCardImportPreview(db)
 	if err != nil {
 		t.Fatal(err)
@@ -377,6 +378,7 @@ func TestAFormDraftOfTheNewStructuresIsApprovedAndPublishedAsPPC6(t *testing.T) 
 		t.Fatalf("构造框架 DB：%v", err)
 	}
 	publishDirectionAuthorizationForPricingSeed(t, db, "price-card-cn-sg-full-03.json")
+	enableCurrencyForPricingSeed(t, db, "price-card-cn-sg-full-03.json")
 	submission, err := buildPriceCardDraftSubmission(db)
 	if err != nil {
 		t.Fatal(err)

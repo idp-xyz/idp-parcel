@@ -7,7 +7,9 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	networkhttp "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/http"
+	nrpartycommercial "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/partycommercial"
 	nrpostgres "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/postgres"
 	networkapp "go.idp.xyz/idp-parcel/internal/networkrouting/application"
 )
@@ -127,5 +129,14 @@ func buildNetworkCatalogRegistrationOrchestration(db *bentopg.DB) (transactional
 	if err != nil {
 		return transactionalNetworkCatalogRegistration{}, fmt.Errorf("parcel-api: network catalog registration: %w", err)
 	}
-	return transactionalNetworkCatalogRegistration{transactor: db.Transactor(), inner: registration}, nil
+	// 启用范围管住新登记：服务区域覆盖的国家要是租户此刻启用着的。门与参与方与商业那几只登记编排是同一个判法、同一本册。
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return transactionalNetworkCatalogRegistration{}, fmt.Errorf("parcel-api: network catalog registration: %w", err)
+	}
+	enabledCountries, err := nrpartycommercial.NewEnabledCountries(gate)
+	if err != nil {
+		return transactionalNetworkCatalogRegistration{}, fmt.Errorf("parcel-api: network catalog registration: %w", err)
+	}
+	return transactionalNetworkCatalogRegistration{transactor: db.Transactor(), inner: registration.WithEnabledCountries(enabledCountries)}, nil
 }

@@ -17,10 +17,12 @@ type documentNumberingHandlers struct {
 	preview              http.Handler
 	ruleRegistration     http.Handler
 	timeZoneRegistration http.Handler
+	// scrambleSecretGeneration 是加扰密钥生成口：租户自己在页面上生成，一个租户至多一把。
+	scrambleSecretGeneration http.Handler
 }
 
 // buildDocumentNumberingHandlers 装规则册各口。规则册不属任何限界上下文，认证件由本特性从生产共享的操作者铸造器自建
-// （同基础数据目录）：读口与预览口挂主数据与运营查阅读，两个登记口挂登记册配置写；都不判准入范围——登记一行不形成
+// （同基础数据目录）：读口与预览口挂主数据与运营查阅读，两个登记口与加扰密钥生成口挂登记册配置写；都不判准入范围——登记一行不形成
 // 生产事实（ADR-0100 决定四）。共享接入身份的答复格译成 docnumberhttp 的格这一步放在组合根：platform 不得导入
 // accessidentity。编号组件本身由 assembleProductionEndpoints 装一次、经 endpointSources 交来，开立单据的特性取同一套。
 func buildDocumentNumberingHandlers(numbers docnumbering.Components, minter *accessidentity.OperatorMinter) (documentNumberingHandlers, error) {
@@ -47,7 +49,14 @@ func buildDocumentNumberingHandlers(numbers docnumbering.Components, minter *acc
 	if err != nil {
 		return documentNumberingHandlers{}, err
 	}
-	return documentNumberingHandlers{read: read, preview: preview, ruleRegistration: ruleRegistration, timeZoneRegistration: timeZoneRegistration}, nil
+	scrambleSecretGeneration, err := docnumberhttp.NewScrambleSecretGenerationEndpoint(authenticator, numbers.Registrations)
+	if err != nil {
+		return documentNumberingHandlers{}, err
+	}
+	return documentNumberingHandlers{
+		read: read, preview: preview, ruleRegistration: ruleRegistration, timeZoneRegistration: timeZoneRegistration,
+		scrambleSecretGeneration: scrambleSecretGeneration,
+	}, nil
 }
 
 // documentNumberingAuthenticator 实现 docnumberhttp 的两种认证件：按各口的能力面铸操作者信封，租户只取自信封。

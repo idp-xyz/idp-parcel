@@ -18,10 +18,11 @@ type documentNumberingWiring struct {
 func init() {
 	registerEndpoints(endpointFeature[documentNumberingWiring]{
 		lines: map[string]endpointLine{
-			"/document-numbering/rules":                   {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
-			"/document-numbering/previews":                {method: http.MethodPost, face: operationsReadFace(), ownIntake: true},
-			"/document-numbering/rule-registrations":      {method: http.MethodPost, face: registryWriteFace(), ownIntake: true},
-			"/document-numbering/time-zone-registrations": {method: http.MethodPost, face: registryWriteFace(), ownIntake: true},
+			"/document-numbering/rules":                       {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/document-numbering/previews":                    {method: http.MethodPost, face: operationsReadFace(), ownIntake: true},
+			"/document-numbering/rule-registrations":          {method: http.MethodPost, face: registryWriteFace(), ownIntake: true},
+			"/document-numbering/time-zone-registrations":     {method: http.MethodPost, face: registryWriteFace(), ownIntake: true},
+			"/document-numbering/scramble-secret-generations": {method: http.MethodPost, face: registryWriteFace(), ownIntake: true},
 		},
 		build: func(sources endpointSources) (documentNumberingWiring, error) {
 			handlers, err := buildDocumentNumberingHandlers(sources.documentNumbers, sources.operatorMinter)
@@ -35,6 +36,7 @@ func init() {
 				{Pattern: "/document-numbering/previews", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.preview, http.MethodPost)},
 				{Pattern: "/document-numbering/rule-registrations", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.ruleRegistration, http.MethodPost)},
 				{Pattern: "/document-numbering/time-zone-registrations", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.timeZoneRegistration, http.MethodPost)},
+				{Pattern: "/document-numbering/scramble-secret-generations", Handler: docnumberhttp.HandlerOrUnconfigured(wiring.handlers.scrambleSecretGeneration, http.MethodPost)},
 			}
 		},
 	})

@@ -51,7 +51,7 @@ func (clock *steppedClock) set(at time.Time) {
 // testDocumentNumberAssigner 交回组合根同一个装配（docnumbering.Build）装出的取号编排：别的装配用例要装编排，就用生产那一只。
 func testDocumentNumberAssigner(t *testing.T, db *bentopg.DB) *docnumber.Assigner {
 	t.Helper()
-	numbers, err := docnumbering.Build(db, docnumber.SecretTable{})
+	numbers, err := docnumbering.Build(db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func (rig *documentNumberRig) registerNode(t *testing.T, tenant, node, zone stri
 // registerNumberingTimeZone 给租户登一版单据编号时区，自 2000 年起生效。
 func (rig *documentNumberRig) registerNumberingTimeZone(t *testing.T, tenant, zone string) {
 	t.Helper()
-	numbers, err := docnumbering.Build(rig.db, docnumber.SecretTable{})
+	numbers, err := docnumbering.Build(rig.db)
 	if err != nil {
 		t.Fatal(err)
 	}
