@@ -98,9 +98,10 @@ test('状态词说人话，集外取值原样显示', () => {
   equal(enablementLabel('SOMETHING_NEW'), 'SOMETHING_NEW');
 });
 
-test('页头那句话说清未登记不受限制', () => {
-  ok(enablementScopeNote.includes('未登记'));
-  ok(enablementScopeNote.includes('不受限制'));
+test('页头那句话说清只能用已启用的，未配置与已停用都选不到', () => {
+  ok(enablementScopeNote.includes('只能用这里已启用的'));
+  ok(enablementScopeNote.includes('未配置和已停用的都选不到'));
+  ok(!enablementScopeNote.includes('不受限制'));
   for (const banned of ['修订', '服务端', '修订号']) ok(!enablementScopeNote.includes(banned));
 });
 
@@ -184,9 +185,11 @@ test('接入拒绝与传输失败也说人话，不露修订号、服务端这�
   equal(enablementOutcomeNote({ kind: 'callerProblem', status: 400, code: 'MALFORMED_REQUEST', detail: '这一格不对' }, 'ENABLE').text, '这一格不对');
 });
 
-test('确认语说清这一步只登记、不拦别处', () => {
-  ok(confirmMessage('ENABLE', '中国').includes('只是登记'));
-  ok(confirmMessage('DISABLE', '中国').includes('不会阻止任何业务'));
+test('确认语说清启用之后才选得到、停用之后新登记不能用而已登记的不受影响', () => {
+  ok(confirmMessage('ENABLE', '中国').includes('才选得到'));
+  ok(confirmMessage('DISABLE', '中国').includes('新的登记不能再用它'));
+  ok(confirmMessage('DISABLE', '中国').includes('不受影响'));
+  for (const action of ['ENABLE', 'DISABLE'] as const) ok(!confirmMessage(action, '中国').includes('只是登记'));
 });
 
 test('状态格：没读到时不假装未配置', () => {

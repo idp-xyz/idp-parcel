@@ -16,6 +16,10 @@ import {
   ruleHistoryOf,
   ruleRegistrationAnswerOf,
   ruleRowsOf,
+  scrambleSecretGenerationAnswerOf,
+  scrambleSecretRules,
+  scrambleSecretShortWords,
+  scrambleSecretStateOf,
   templateProblem,
   templateReading,
   templateSegmentsOf,
@@ -206,10 +210,13 @@ test('单据编号时区此刻的处境', () => {
   ]);
 });
 
-// Covers: 登记人——受控登记命令不露命令名，操作者取短名。
+// Covers: 登记人——受控登记命令不露命令名；操作者登了姓名示姓名，没登取短名。
 test('登记人的叫法', () => {
   equal(registrantWords('CONTROLLED-CLI/parcel-document-numbering-register'), '受控登记命令');
   equal(registrantWords('OPERATOR/https://dex.example/dex#syn-operator-1'), 'syn-operator-1');
+  const names = new Map([['https://dex.example/dex#syn-operator-1', '合成姓名甲']]);
+  equal(registrantWords('OPERATOR/https://dex.example/dex#syn-operator-1', names), '合成姓名甲');
+  equal(registrantWords('OPERATOR/https://dex.example/dex#syn-operator-2', names), 'syn-operator-2');
 });
 
 // Covers: 部件按光标插入（有选区替换选区），带 N 的写法按位数落成实写法。
@@ -310,6 +317,46 @@ test('登记答复的话', () => {
   equal(zone.landed, true);
   ok(zone.words.includes('不补号'));
   ok(timeZoneRegistrationAnswerOf({ kind: 'callerProblem', status: 400, code: 'TIME_ZONE_NOT_RECOGNIZED' }).words.includes('认不出这个时区名'));
+});
+
+// Covers: 加扰密钥的状态——读口带了这一格才算知道：没生成、已生成（带登记人与时刻）各一态；读口没带（老后端）是不知道，
+// 不当成没生成，免得摆出一个那样的后端上并不存在的「生成」入口。页头短词三态各一句。
+test('加扰密钥的状态', () => {
+  deepEqual(scrambleSecretStateOf(readBody()), { known: false, configured: false });
+  deepEqual(scrambleSecretStateOf(readBody({ scrambleSecret: { status: 'NOT_CONFIGURED' } })), { known: true, configured: false });
+  const generated = scrambleSecretStateOf(
+    readBody({ scrambleSecret: { status: 'CONFIGURED', registeredBy: 'OPERATOR/https://dex.example/dex#syn-operator-1', registeredAt: at } }),
+  );
+  deepEqual(generated, { known: true, configured: true, registeredBy: 'OPERATOR/https://dex.example/dex#syn-operator-1', registeredAt: at });
+  equal(scrambleSecretShortWords({ known: false, configured: false }), '读不到');
+  equal(scrambleSecretShortWords({ known: true, configured: false }), '未生成');
+  equal(scrambleSecretShortWords(generated), '已生成');
+});
+
+// Covers: 生成加扰密钥的答复——首次生成与「已经有一把」都算落定（页面重读），后者明说没有重新生成；无权、没形成答案各说各的，
+// 码不进句子。生成之前要让人看到的三件事里写明不能自己填、不能更换、页面不显示。
+test('生成加扰密钥的答复', () => {
+  const secret = { status: 'CONFIGURED' as const, registeredBy: 'x', registeredAt: at };
+  const generated = scrambleSecretGenerationAnswerOf({ kind: 'outcome', status: 201, body: { outcome: 'SCRAMBLE_SECRET_GENERATED', scrambleSecret: secret } });
+  equal(generated.landed, true);
+  equal(generated.tone, 'success');
+  const existing = scrambleSecretGenerationAnswerOf({ kind: 'outcome', status: 200, body: { outcome: 'SCRAMBLE_SECRET_EXISTING', scrambleSecret: secret } });
+  equal(existing.landed, true);
+  equal(existing.tone, 'info');
+  ok(existing.words.includes('没有重新生成'));
+
+  const refused = scrambleSecretGenerationAnswerOf({ kind: 'notGranted' });
+  equal(refused.landed, false);
+  ok(refused.words.startsWith('生成加扰密钥：没有授予'));
+  const failed = scrambleSecretGenerationAnswerOf({ kind: 'noAnswer', status: 500, code: 'NO_ANSWER_FORMED' });
+  equal(failed.landed, false);
+  equal(failed.words.includes('NO_ANSWER_FORMED'), false);
+  deepEqual(failed.technical[1], { label: '问题码', value: 'NO_ANSWER_FORMED' });
+
+  const rules = scrambleSecretRules.join('');
+  ok(rules.includes('不能自己填'));
+  ok(rules.includes('不能更换'));
+  ok(rules.includes('不显示'));
 });
 
 // Covers: 时区候选按偏移再按名排、补上裸 UTC、不预选；每项留着 IANA 名以分开同名时区。

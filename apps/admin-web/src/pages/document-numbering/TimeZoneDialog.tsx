@@ -15,6 +15,7 @@ import { StatusPill } from '../../components/StatusPill';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { currentDisplayTimeZone, formatInstant, wallTimeToRfc3339, zoneLabel, zoneOffsetMinutes } from '../moment';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import { registerNumberingTimeZone, type DocumentNumberingReadBody } from './api';
 import {
   effectiveFromProblem,
@@ -179,6 +180,7 @@ export function TimeZoneDialog({
 }) {
   const state = numberingZoneStateOf(body);
   const history = timeZoneHistoryOf(body.numberingTimeZoneVersions, body.at);
+  const names = useOperatorNames();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -223,7 +225,7 @@ export function TimeZoneDialog({
                     </span>
                     <span>{formatInstant(entry.effectiveFrom)} 起</span>
                     <span className="text-idpxyz-breadcrumb">
-                      <span title={entry.registeredBy}>{registrantWords(entry.registeredBy)}</span> 登记于 {formatInstant(entry.registeredAt)}
+                      <span title={entry.registeredBy}>{registrantWords(entry.registeredBy, names)}</span> 登记于 {formatInstant(entry.registeredAt)}
                     </span>
                   </li>
                 ))}

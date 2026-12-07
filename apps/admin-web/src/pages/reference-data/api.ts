@@ -63,6 +63,7 @@ export function listUnits(): Promise<ApiResult<UnitListResponseBody>> {
 // —— 启用范围（ADR-0345）——
 // 读回：GET /reference-data/enablement?kind=COUNTRY|CURRENCY，答本公司册上登过的每个码此刻的状态与全部历史；册上没有行的码
 // 不在结果里（未配置由缺席表达）。登记：POST /reference-data/enablement-registrations，启用与停用同是追加一笔。
+// 启用范围管住新登记（用户 2026-12-03 定）：公司主体、往来单位、它们的资料与注册号类型只收此刻启用着的国家 / 地区与币种。
 // 形状镜像 internal/partycommercial/adapters/http 的 reference_enablement.go。
 
 
@@ -102,6 +103,18 @@ export interface EnablementListResponseBody {
 
 export function listEnablements(kind: EnablementKind): Promise<ApiResult<EnablementListResponseBody>> {
   return exchangeMasterData<EnablementListResponseBody>(`/reference-data/enablement?kind=${kind}`);
+}
+
+/**
+ * 两个种类各一个模块级的读函数，给登记表单读「本公司启用着哪些」用：取数层的缓存按读函数本身认（useLoaded），写成内联箭头
+ * 每次渲染都是一份新缓存。
+ */
+export function listCountryEnablements(): Promise<ApiResult<EnablementListResponseBody>> {
+  return listEnablements('COUNTRY');
+}
+
+export function listCurrencyEnablements(): Promise<ApiResult<EnablementListResponseBody>> {
+  return listEnablements('CURRENCY');
 }
 
 export interface EnablementRegistrationPayload {

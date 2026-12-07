@@ -7,6 +7,9 @@ import { TechnicalDetails, type TechnicalRow } from '../../components/TechnicalD
 import { EnablementDialog, EnablementStandingChips, enablementAudit, enablementColumns, useEnablement, useMayConfigureEnablement } from './EnablementControls';
 import { enablementScopeNote, filterByEnablementStanding, type EnablementStandingChoice } from './enablement';
 import { useOperatorNames } from '../operator-access/use-operator-names';
+import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { useOwnAddressChange } from '../../templates/use-own-address-change';
+import { RegistrationNumberTypesTab } from './RegistrationNumberTypesTab';
 import { useCatalogue } from './use-catalogue';
 import {
   listCountries,
@@ -338,12 +341,28 @@ function UnitsTab() {
   );
 }
 
+const TAB_PARAM = 'tab';
+const tabs = ['countries', 'currencies', 'units', 'registration-number-types'] as const;
+
+function tabOf(hash: string): string {
+  const asked = hashQueryValue(hash, TAB_PARAM);
+  return (tabs as readonly string[]).includes(asked ?? '') ? (asked as string) : 'countries';
+}
+
 /**
- * 基础数据（产品内置目录，不属任何限界上下文）。三签各一个读口；只渲染当前签，免得三个工作台同时挂着、
+ * 基础数据。前三签是产品内置目录（不属任何限界上下文），各一个读口；第四签「注册号类型」是本公司自己的登记册，放在这里
+ * 是因为它同样是登记别的东西之前要先备好的码表，登记表单的提示也指到这里。只渲染当前签，免得几个工作台同时挂着、
  * 各自抢 `/` 与方向键。
+ *
+ * 当前签记在地址上（`?tab=`）：别的页的提示要能直接指到「注册号类型」那一签，刷新也停在原来那一签。
  */
 export function ReferenceDataPage() {
-  const [tab, setTab] = useState('countries');
+  const [tab, setTabState] = useState(() => tabOf(window.location.hash));
+  useOwnAddressChange(() => setTabState(tabOf(window.location.hash)));
+  const setTab = (next: string) => {
+    setTabState(next);
+    window.location.replace(hashWithQueryValue(window.location.hash, TAB_PARAM, next === 'countries' ? '' : next));
+  };
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
@@ -351,6 +370,7 @@ export function ReferenceDataPage() {
           <TabsTrigger value="countries">国家和地区</TabsTrigger>
           <TabsTrigger value="currencies">币种</TabsTrigger>
           <TabsTrigger value="units">计量单位</TabsTrigger>
+          <TabsTrigger value="registration-number-types">注册号类型</TabsTrigger>
         </TabsList>
         <TabsContent value="countries" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           {tab === 'countries' ? <CountriesTab /> : null}
@@ -360,6 +380,9 @@ export function ReferenceDataPage() {
         </TabsContent>
         <TabsContent value="units" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           {tab === 'units' ? <UnitsTab /> : null}
+        </TabsContent>
+        <TabsContent value="registration-number-types" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          {tab === 'registration-number-types' ? <RegistrationNumberTypesTab /> : null}
         </TabsContent>
       </Tabs>
     </div>

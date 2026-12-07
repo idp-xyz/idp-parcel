@@ -17,6 +17,7 @@ import {
 } from '../../vocabulary/document-numbering';
 import { matchesSearch } from '../party/list-order';
 import { formatInstant } from '../moment';
+import { noOperatorNames, type OperatorNames } from '../operator-access/operator-names';
 import type {
   ApiResult,
   DocumentNumberingReadBody,
@@ -26,6 +27,7 @@ import type {
   RuleRegistrationBody,
   RuleSource,
   RuleVersionRecord,
+  ScrambleSecretGenerationBody,
   TimeZoneRegistrationBody,
   TimeZoneVersionRecord,
 } from './api';
@@ -125,10 +127,14 @@ export function zoneWords(zone: string | undefined, at: Date = new Date()): stri
   }
 }
 
-/** 登记人：受控登记命令说「受控登记命令」，操作者取短名（全文由调用处放进 title）。 */
-export function registrantWords(ref: string): string {
+/**
+ * 登记人：受控登记命令说「受控登记命令」；操作者登了姓名的示姓名，没登的取短名（全文由调用处放进 title）。
+ * `names` 按「发行方#sub」找——登记人一格去掉 `OPERATOR/` 前缀正是这个串。
+ */
+export function registrantWords(ref: string, names: OperatorNames = noOperatorNames): string {
   if (ref.startsWith('CONTROLLED-CLI/')) return '受控登记命令';
-  return shortPrincipalRef(ref.startsWith('OPERATOR/') ? ref.slice('OPERATOR/'.length) : ref);
+  const operator = ref.startsWith('OPERATOR/') ? ref.slice('OPERATOR/'.length) : ref;
+  return names.get(operator) ?? shortPrincipalRef(operator);
 }
 
 // —— 行模型 ——
@@ -527,6 +533,59 @@ export function timeZoneRegistrationAnswerOf(answer: ApiResult<TimeZoneRegistrat
       };
     default:
       return { landed: false, tone: 'warning', words: '登记口答了一个界面不认识的结果；请刷新页面看册上现状。', technical: [] };
+  }
+}
+
+// —— 加扰密钥 ——
+
+/**
+ * 加扰密钥此刻的状态（页头与对话框共用）。`known` 为假是读口没带这一格（后端还没有这项能力）：页面如实说读不到，不当成没生成
+ * ——当成没生成会摆出「生成」按钮，而那一口在这样的后端上并不存在。
+ */
+export interface ScrambleSecretState {
+  known: boolean;
+  configured: boolean;
+  /** 已生成时：登记人的原串（「OPERATOR/…」或受控登记口）与生成时刻。 */
+  registeredBy?: string;
+  registeredAt?: string;
+}
+
+export function scrambleSecretStateOf(body: Pick<DocumentNumberingReadBody, 'scrambleSecret'>): ScrambleSecretState {
+  const secret = body.scrambleSecret;
+  if (!secret) return { known: false, configured: false };
+  if (secret.status !== 'CONFIGURED') return { known: true, configured: false };
+  return { known: true, configured: true, registeredBy: secret.registeredBy, registeredAt: secret.registeredAt };
+}
+
+/** 页头那一格与对话框「此刻」的短词。 */
+export function scrambleSecretShortWords(state: ScrambleSecretState): string {
+  if (!state.known) return '读不到';
+  return state.configured ? '已生成' : '未生成';
+}
+
+/** 加扰是什么、密钥管什么：对话框开头与「格式怎么写」都指到这一句，不各写一份。 */
+export const scrambleSecretPurposeSentence =
+  '格式里用「加扰流水」时，号里的流水被打乱，外人从号上看不出开单的先后与单量。打乱靠本公司自己的一把密钥；没有它，用加扰流水的格式登记不上。';
+
+/** 生成之前必须让人看到的三件事：谁出、能不能换、看不看得到。 */
+export const scrambleSecretRules: readonly string[] = [
+  '密钥由系统随机生成，不用也不能自己填。',
+  '一家公司只有一把，生成之后不能更换、不能删除：换了密钥，新号会和已经开出去的号撞上。',
+  '密钥只存在系统里，任何页面都不显示它。',
+];
+
+export function scrambleSecretGenerationAnswerOf(answer: ApiResult<ScrambleSecretGenerationBody>): RegistrationAnswerView {
+  if (answer.kind !== 'outcome') {
+    return { landed: false, tone: 'warning', words: failureWords(answer, '生成加扰密钥'), technical: failureTechnicalRows(answer) };
+  }
+  switch (answer.body.outcome) {
+    case 'SCRAMBLE_SECRET_GENERATED':
+      return { landed: true, tone: 'success', words: '已生成。现在可以登记用加扰流水的格式了。', technical: [] };
+    case 'SCRAMBLE_SECRET_EXISTING':
+      // 别人刚生成过（两个人同时点），或页面上的状态是旧的：那一把仍在用，这一次什么也没换。
+      return { landed: true, tone: 'info', words: '本公司已经有一把加扰密钥，这一次没有重新生成，原来那一把照常用。', technical: [] };
+    default:
+      return { landed: false, tone: 'warning', words: '生成口答了一个界面不认识的结果；请刷新页面看现状。', technical: [] };
   }
 }
 
