@@ -57,13 +57,14 @@ export const registrationTitles: Record<NetworkCatalogFamily, string> = {
   'route-strategy': '新增或更新路线策略',
 };
 
-// 填写提示:只说填什么、怎么改。形状与受控登记命令 parcel-network-register -kind <族> 吃的同一份,这一句留给对接的人。
+// 填写提示:只说填什么、怎么改。形状与受控登记命令 parcel-network-register -kind <族> 吃的同一份,
+// 只差 tenant_id 一格:在线口的租户从登录的操作者来,快照带了那一格会被拒(ADR-0003 隔离),这一句得说在明处。
 // 各族只差那个族词,所以由一处拼出:抄七遍会让同一句在其中一遍被改动时悄悄分叉。
 function snapshotHint(family: NetworkCatalogFamily, fields: string): string {
   return (
     `请粘贴一份 JSON，${fields}` +
     '要改一条已有的，就用同一个编码登一个更大的版本号、填新的生效时间，旧版到那时自动截止；已登的版本不会被覆盖。' +
-    `（格式与命令行 parcel-network-register -kind ${family} 用的同一份。）`
+    `（格式与命令行 parcel-network-register -kind ${family} 用的同一份，但不带 tenant_id 一格：租户从登录的操作者来，带了会被拒。）`
   );
 }
 
