@@ -327,7 +327,11 @@ func (catalogue *ReviewCatalogue) ListTransportHandovers(
 		 COALESCE(releasing_node, ''),
 		 COALESCE(receiving_node, ''),
 		 COALESCE(onward_node, ''),
-		 COALESCE(gate_reading, '')`, source),
+		 COALESCE(gate_reading, ''),
+		 (SELECT json_build_object('enteredBy', entry.entered_by, 'original', entry.original_ref, 'enteredAt', entry.entered_at)::text
+		    FROM transport_fulfillment.transport_handover_manual_entry AS entry
+		   WHERE entry.tenant_id = transport_handover.tenant_id AND entry.object_ref = transport_handover.object_ref
+		     AND entry.scope_ref = transport_handover.scope_ref AND entry.handover_version = transport_handover.handover_version)`, source),
 		scanTransportHandoverRow, transportHandoverPosition)
 	if err != nil {
 		return fail(err)
@@ -339,6 +343,7 @@ func scanTransportHandoverRow(scanned pgx.Row) (ports.TransportHandoverCatalogue
 	var (
 		row         ports.TransportHandoverCatalogueRow
 		correctedAt *time.Time
+		manual      *string
 	)
 	if err := scanned.Scan(
 		&row.Object, &row.Scope, &row.Version,
@@ -346,9 +351,16 @@ func scanTransportHandoverRow(scanned pgx.Row) (ports.TransportHandoverCatalogue
 		&row.Basis, &row.CorrectsVersion,
 		&correctedAt, &row.JudgedAt, &row.RecordedAt,
 		&row.ReleasingNode, &row.ReceivingNode, &row.OnwardNode,
-		&row.GateReading,
+		&row.GateReading, &manual,
 	); err != nil {
 		return ports.TransportHandoverCatalogueRow{}, err
+	}
+	if manual != nil {
+		note, err := manualEntryNoteFromColumn([]byte(*manual))
+		if err != nil {
+			return ports.TransportHandoverCatalogueRow{}, err
+		}
+		row.ManualEntry = note
 	}
 	if correctedAt != nil {
 		utc := correctedAt.UTC()
@@ -403,7 +415,11 @@ func (catalogue *ReviewCatalogue) ListEffectiveDeliveries(
 		`object_ref, attempt_ref, delivery_version,
 		 place_ref, method_ref, recipient_ref, proof_ref,
 		 COALESCE(corrects_version, ''),
-		 corrected_at, occurred_at, recorded_at, gate_reading`, source),
+		 corrected_at, occurred_at, recorded_at, gate_reading,
+		 (SELECT json_build_object('enteredBy', entry.entered_by, 'original', entry.original_ref, 'enteredAt', entry.entered_at)::text
+		    FROM transport_fulfillment.effective_delivery_manual_entry AS entry
+		   WHERE entry.tenant_id = effective_delivery.tenant_id AND entry.object_ref = effective_delivery.object_ref
+		     AND entry.attempt_ref = effective_delivery.attempt_ref AND entry.delivery_version = effective_delivery.delivery_version)`, source),
 		scanEffectiveDeliveryRow, effectiveDeliveryPosition)
 	if err != nil {
 		return fail(err)
@@ -415,14 +431,22 @@ func scanEffectiveDeliveryRow(scanned pgx.Row) (ports.EffectiveDeliveryCatalogue
 	var (
 		row         ports.EffectiveDeliveryCatalogueRow
 		correctedAt *time.Time
+		manual      *string
 	)
 	if err := scanned.Scan(
 		&row.Object, &row.Attempt, &row.Version,
 		&row.Place, &row.Method, &row.Recipient, &row.Proof,
 		&row.CorrectsVersion,
-		&correctedAt, &row.OccurredAt, &row.RecordedAt, &row.GateReading,
+		&correctedAt, &row.OccurredAt, &row.RecordedAt, &row.GateReading, &manual,
 	); err != nil {
 		return ports.EffectiveDeliveryCatalogueRow{}, err
+	}
+	if manual != nil {
+		note, err := manualEntryNoteFromColumn([]byte(*manual))
+		if err != nil {
+			return ports.EffectiveDeliveryCatalogueRow{}, err
+		}
+		row.ManualEntry = note
 	}
 	if correctedAt != nil {
 		utc := correctedAt.UTC()

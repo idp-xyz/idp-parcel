@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -152,5 +153,58 @@ func TestAnIncompleteDispatchTaskIsNotAccepted(t *testing.T) {
 				t.Fatalf("不受理却写了 %d 次库", registry.saves)
 			}
 		})
+	}
+}
+
+type pendingCoverageDouble struct {
+	settled []string
+	err     error
+}
+
+func (double *pendingCoverageDouble) SettleCoveredByTask(
+	_ context.Context,
+	_ domain.TenantID,
+	object domain.CarriedObjectReference,
+	task domain.DispatchTaskReference,
+	_ time.Time,
+) error {
+	if double.err != nil {
+		return double.err
+	}
+	double.settled = append(double.settled, object.String()+"→"+task.String())
+	return nil
+}
+
+// Covers: transport-fulfillment「规则」派送任务那一条——人手建的派送任务了结所覆盖对象的待形成，重投照原任务再了结一次；揽收任务
+// 不碰册；了结失败上抛，让任务那一行随事务回滚。
+func TestAHandOpenedDeliveryTaskSettlesItsObjectsPending(t *testing.T) {
+	registry := newDispatchTaskRegistry()
+	coverage := &pendingCoverageDouble{}
+	handler := application.NewOpenDispatchTaskHandler(application.OpenDispatchTaskDeps{
+		Tasks: registry, Clock: dispatchTaskClock{at: taskRecordedAt}, Pending: coverage,
+	})
+	command := openTaskCommand(t)
+	command.Kind = domain.DeliveryDispatch
+	if result, err := handler.Open(t.Context(), command); err != nil || result.Outcome() != application.DispatchTaskOpened {
+		t.Fatalf("建派送任务 = %v err=%v", result.Outcome(), err)
+	}
+	if len(coverage.settled) != 2 || coverage.settled[0] != "parcel-1→dispatch-task-1" {
+		t.Fatalf("了结 = %v, want 两个对象各一条", coverage.settled)
+	}
+	if result, err := handler.Open(t.Context(), command); err != nil || result.Outcome() != application.DispatchTaskAlreadyRegistered || len(coverage.settled) != 4 {
+		t.Fatalf("重投应交回原任务并照原任务再了结一次：%v err=%v", coverage.settled, err)
+	}
+
+	pickup := openTaskCommand(t)
+	pickup.Task = "dispatch-task-2"
+	if _, err := handler.Open(t.Context(), pickup); err != nil || len(coverage.settled) != 4 {
+		t.Fatalf("揽收任务碰了派送待形成册：%v err=%v", coverage.settled, err)
+	}
+
+	failing := application.NewOpenDispatchTaskHandler(application.OpenDispatchTaskDeps{
+		Tasks: newDispatchTaskRegistry(), Clock: dispatchTaskClock{at: taskRecordedAt}, Pending: &pendingCoverageDouble{err: errors.New("down")},
+	})
+	if _, err := failing.Open(t.Context(), command); err == nil {
+		t.Fatal("了结失败应上抛")
 	}
 }

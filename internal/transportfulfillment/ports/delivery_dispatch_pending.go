@@ -85,6 +85,13 @@ type DeliveryDispatchPendingRegister interface {
 	MarkAsked(ctx context.Context, key DeliveryDispatchPendingKey, at time.Time) error
 }
 
+// DeliveryDispatchPendingCoverage 是手工建派送任务那一口写册的：派送任务覆盖的对象在册上还待形成的那几条，改成已形成、指名这项
+// 任务。按对象不按段——运营决定口不知道对象此刻在哪一段，而一个对象同一时刻只在一个派送段里待形成；已形成、已作罢的不动。要环境
+// 事务，与任务那一行同笔。
+type DeliveryDispatchPendingCoverage interface {
+	SettleCoveredByTask(ctx context.Context, tenant domain.TenantID, object domain.CarriedObjectReference, task domain.DispatchTaskReference, at time.Time) error
+}
+
 // DeliveryDispatchPendingQueue 是按册重问那一口读的：一个租户待形成的那几件，最近一次问最早的在前。askedBy 非零时只列最近一次
 // 问不晚于它的（到期重问按重问间隔算出这一刻）；零值不筛。CountPending 用同一个筛法数件数，重问据它答「这一次没问到的还有几件」。
 type DeliveryDispatchPendingQueue interface {

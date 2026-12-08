@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
-import { RegistrationPanel } from '../../components/registration';
+import { MultiRegistrationPanel, RegistrationPanel } from '../../components/registration';
+import { entrySourceLine } from '../../vocabulary/provenance';
+import { manualTransportFactProblemNote, manualTransportFactTargets } from './manual-transport-facts';
 import {
   bookingAnswerEntryEndpoint,
   bookingAnswerEntryHint,
@@ -225,6 +227,7 @@ const sections: ReviewSection[] = [
       col('boundary', '从谁交给谁'),
       col('verdict', '结果', { pill: { codeKey: 'verdictCode', scope: 'handover' }, className: 'w-[104px]' }),
       col('judgedAt', '交接时间', { mono: true }),
+      col('source', '怎么登的'),
       techCol([
         ['包裹标识', 'object'],
         ['交出方 → 接收方编码', 'boundaryCodes'],
@@ -266,6 +269,7 @@ const sections: ReviewSection[] = [
       col('recipient', '签收人', { mono: true }),
       col('place', '签收地点', { mono: true }),
       col('occurredAt', '签收时间', { mono: true }),
+      col('source', '怎么登的'),
       techCol([
         ['包裹标识', 'object'],
         ['派送尝试', 'attempt'],
@@ -428,6 +432,7 @@ function rowsOf(body: TransportFulfillmentListResponseBody, label: (code: string
           scope: record.scope,
           basis: record.basis ?? '',
           judgedAt: formatInstant(record.judgedAt),
+          source: entrySourceLine(record.manualEntry),
           version: record.version,
           corrects: record.correctsVersion
             ? `${record.correctsVersion}${record.correctedAt ? ` · ${formatInstant(record.correctedAt)}` : ''}`
@@ -446,6 +451,7 @@ function rowsOf(body: TransportFulfillmentListResponseBody, label: (code: string
           recipient: record.recipient,
           place: record.place,
           occurredAt: formatInstant(record.occurredAt),
+          source: entrySourceLine(record.manualEntry),
           proof: record.proof,
           corrects: record.correctsVersion
             ? `${record.correctsVersion}${record.correctedAt ? ` · ${formatInstant(record.correctedAt)}` : ''}`
@@ -481,7 +487,7 @@ function rowsOf(body: TransportFulfillmentListResponseBody, label: (code: string
 }
 
 const subtitle =
-  '班次、舱位、订舱与承运商答复，以及货在各段交接成没成功、最后怎么签收的。这里只查看；排班、订舱与交接在运输作业端办理。';
+  '班次、舱位、订舱与承运商答复，以及货在各段交接成没成功、最后怎么签收的。没有运输作业端的公司，在「手工登记」签照交接单与签收单录。';
 
 // useCatalogueCursor 要稳定引用；按 registry 收窄的泛型读口在这里定成各册答复的并集，rowsOf 按 outcome 择形状。
 const loadTransportRecords = (
@@ -494,7 +500,7 @@ const bookingStandingOf = (row: ReviewRow) => row.values.standing;
 
 /**
  * 运输班次页。「运输班次」签是原来的查阅面；「录入订舱答复」签给没有对接承运商系统的租户：承运方用电话或邮件答复订舱
- * 之后，照着录进来。
+ * 之后，照着录进来；「手工登记」签给运输全部外包、没有场外作业设备的租户：交接、派送任务、派送结果与有效交付照单据录。
  */
 export function TransportFulfillmentReviewPage() {
   return (
@@ -502,6 +508,7 @@ export function TransportFulfillmentReviewPage() {
       <TabsList className="px-4 shrink-0">
         <TabsTrigger value="review">运输班次</TabsTrigger>
         <TabsTrigger value="booking-answer-entry">录入订舱答复</TabsTrigger>
+        <TabsTrigger value="manual-transport-facts">手工登记</TabsTrigger>
       </TabsList>
       <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <TransportFulfillmentReview />
@@ -515,6 +522,13 @@ export function TransportFulfillmentReviewPage() {
           submit={submitBookingAnswerEntry}
           outcomeLabels={bookingAnswerEntryOutcomeLabels}
           problemNote={bookingAnswerEntryProblemNote}
+        />
+      </TabsContent>
+      <TabsContent value="manual-transport-facts" className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
+        <MultiRegistrationPanel
+          moduleId="transport-fulfillment-review"
+          targets={manualTransportFactTargets}
+          problemNote={manualTransportFactProblemNote}
         />
       </TabsContent>
     </Tabs>

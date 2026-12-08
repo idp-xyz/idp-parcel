@@ -101,6 +101,10 @@ type RecordDeliveryAttemptCommand struct {
 	Evidence        string
 	RescheduledFrom string
 	Objects         []ObjectDeliverySubmission
+	// EnteredBy 与 Original 只在人工登记时给（dox/decisions.md「产品形态」）：运输外包的租户没有场外作业设备，操作员照承运方
+	// 给的单据录进来——谁录的、凭的是哪份原件。两格同在或同缺，不进内容摘要：同一件事由设备报来与由人照单录入是同一份内容。
+	EnteredBy string
+	Original  string
 }
 
 type RecordDeliveryAttemptResult struct {
@@ -134,6 +138,8 @@ type RecordDeliveryAttemptDeps struct {
 	Attempts ports.DeliveryAttemptStore
 	Tasks    ports.DispatchTaskReader
 	Clock    ports.Clock
+	// ManualEntries 同 RegisterTransportHandoverDeps.ManualEntries。
+	ManualEntries ports.ManualControlFactLedger
 }
 
 type RecordDeliveryAttemptHandler struct {
@@ -151,6 +157,13 @@ func (handler *RecordDeliveryAttemptHandler) Handle(
 ) (RecordDeliveryAttemptResult, error) {
 	// 立不起来的尝试与结果是提交自身的矛盾：改请求，重来多少次都一样（ADR-0029 按恢复动作分格），
 	// 所以答`来源未受理`而不是报错——报错会被传输层读成「没形成答案」。
+	manual, paired := manualEntryOf(command.EnteredBy, command.Original)
+	if !paired {
+		return RecordDeliveryAttemptResult{outcome: DeliveryAttemptNotAccepted}, nil
+	}
+	if manual && handler.deps.ManualEntries == nil {
+		return RecordDeliveryAttemptResult{}, fmt.Errorf("record delivery attempt: %w", ErrManualEntryLedgerNotWired)
+	}
 	attempt, err := formDeliveryAttempt(command)
 	if err != nil {
 		return RecordDeliveryAttemptResult{outcome: DeliveryAttemptNotAccepted}, nil
@@ -196,6 +209,13 @@ func (handler *RecordDeliveryAttemptHandler) Handle(
 	}
 	switch saved {
 	case ports.DeliveryAttemptSaved:
+		if manual {
+			if err := handler.deps.ManualEntries.RecordManualDeliveryAttempt(ctx, record.Key, ports.ManualControlFactEntry{
+				EnteredBy: strings.TrimSpace(command.EnteredBy), Original: strings.TrimSpace(command.Original), EnteredAt: record.RecordedAt,
+			}); err != nil {
+				return RecordDeliveryAttemptResult{}, fmt.Errorf("record delivery attempt: %w", err)
+			}
+		}
 		return RecordDeliveryAttemptResult{outcome: DeliveryAttemptRecorded, record: record, hasRecord: true}, nil
 	case ports.DeliveryAttemptAlreadyRecorded:
 		// 查与存之间被另一份同身份的提交抢先：读回赢家按内容作答，不覆盖它。

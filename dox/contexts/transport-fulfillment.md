@@ -136,8 +136,8 @@
 
 - 任务与尝试分离；尝试逐对象记结果。待确认是对象的一格结果，不转移控制，不算成功也不算失败。
 - 失败的揽收不制造段；失败的派送不结束参与，当前运输方继续承担控制。
-- 派送任务的内部触发只有一种：对象凭`已交接`进入派送段。收件地点、时间窗口、交付条件任一条拿不到，任务保持待形成并记进派送待形成册，不用默认值补。收件地点与时间窗口补齐后按册重问，到期重问的间隔是租户取值。交付条件只读受理时采用的那一版：那一版没有声明，重问仍不形成；声明做在新版本上，下一票才读得到。
-- 有效交付必带交付证明，同时结束该对象的参与。有效交付一律落册，交付门禁读数同一笔保存；POD 更正承继前版读数，不重问。
+- 派送任务的内部触发只有一种：对象凭`已交接`进入派送段。收件地点、时间窗口、交付条件任一条拿不到，任务保持待形成并记进派送待形成册，不用默认值补。收件地点与时间窗口补齐后按册重问，到期重问的间隔是租户取值。交付条件只读受理时采用的那一版：那一版没有声明，重问仍不形成；声明做在新版本上，下一票才读得到。运营决定手工建的派送任务了结所覆盖对象在册上待形成的那几条（重投同一任务也了结），已作罢的不动。
+- 有效交付必带交付证明，同时结束该对象的参与。有效交付一律落册，交付门禁读数同一笔保存；POD 更正承继前版读数，不重问。运输外包、没有场外作业设备时，交接、派送结果与有效交付照交接单与签收单手工登记（运营决定 `MANUAL_TRANSPORT_FACT_ENTRY`）：各走设备口背后的同一条编排，录入人取出示的操作者、所凭原件必填，两格不进摘要，与事实同笔记进留痕册；交接与签收两册上列时带出这一格。更正仍只走设备口。
 
 **实际移动与出发门禁**
 
@@ -169,8 +169,8 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 揽收与交接（执行方） | `/transport-fulfillment/offsite-pickup-attempts` `/offsite-pickups` `/offsite-pickup-corrections` `/offsite-pickup-attempt-result-corrections` `/handovers` `/handover-corrections` |
-| 派送与交付（执行方） | `/transport-fulfillment/delivery-attempts` `/deliveries` `/delivery-proof-corrections` `/delivery-attempt-result-corrections` `/delivery-gate-previews` |
+| 揽收与交接（执行方） | `/transport-fulfillment/offsite-pickup-attempts` `/offsite-pickups` `/offsite-pickup-corrections` `/offsite-pickup-attempt-result-corrections` `/handovers` `/handover-corrections` `/transport-fulfillment-handover-manual-entries`（手工） |
+| 派送与交付（执行方） | `/transport-fulfillment/delivery-attempts` `/deliveries` `/delivery-proof-corrections` `/delivery-attempt-result-corrections` `/delivery-gate-previews` `/transport-fulfillment-delivery-attempt-manual-entries` `/transport-fulfillment-delivery-manual-entries`（手工） |
 | 移动（执行方） | `/transport-fulfillment/movement-facts` `/departure-gate-previews` |
 | 承运答复（集成客户端） | `/transport-fulfillment/booking-answers` |
 | 委托、订舱、发生项 | `/transport-fulfillment-transport-commission-submissions` `-transport-commission-cancellations` `-transport-commission-agreement-revisions` `-booking-request-submissions` `-booking-request-cancellations` `-charge-occurrence-registrations` `-charge-occurrence-invalidations` |

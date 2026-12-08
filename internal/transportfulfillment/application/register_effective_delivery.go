@@ -90,6 +90,9 @@ type RegisterEffectiveDeliveryCommand struct {
 	Method    string
 	Recipient string
 	Proof     string
+	// EnteredBy 与 Original 同 RegisterTransportHandoverCommand 那两格：承运方派送签收之后，操作员照签收单录进来。
+	EnteredBy string
+	Original  string
 }
 
 // CorrectDeliveryProofCommand 携带更正入口的全部输入：更正走 CorrectProof 换新版本
@@ -164,6 +167,8 @@ type RegisterEffectiveDeliveryDeps struct {
 	// 「有效交付→结束参与」是CONTEXT 生命周期「实际履约段与履约参与关系」一节「载运对象形成有效交付、下一次权威交接或明确控制终止结果 → 该对象的履约参与关系结束」。缺席时不 panic、不落地——与 End 失败同格，整笔不落
 	// （ErrParticipationEndsNotWired）；装配点有没有交入由真库装配测试钉（它断言的是 ENDED / NO_ACTIVE）。
 	ParticipationEnds ParticipationEnder
+	// ManualEntries 同 RegisterTransportHandoverDeps.ManualEntries。
+	ManualEntries ports.ManualControlFactLedger
 }
 
 type RegisterEffectiveDeliveryHandler struct {
@@ -196,6 +201,13 @@ func (handler *RegisterEffectiveDeliveryHandler) RegisterWithGateReading(
 	command RegisterEffectiveDeliveryCommand,
 	reading domain.DeliveryGateReading,
 ) (RegisterEffectiveDeliveryResult, error) {
+	manual, paired := manualEntryOf(command.EnteredBy, command.Original)
+	if !paired {
+		return RegisterEffectiveDeliveryResult{outcome: DeliveryNotAccepted}, nil
+	}
+	if manual && handler.deps.ManualEntries == nil {
+		return RegisterEffectiveDeliveryResult{}, fmt.Errorf("register effective delivery: %w", ErrManualEntryLedgerNotWired)
+	}
 	key, attemptRef, objectRef, result := handler.deliveryKey(command.TenantID, command.Attempt, command.Object)
 	if result != nil {
 		return *result, nil
@@ -268,6 +280,13 @@ func (handler *RegisterEffectiveDeliveryHandler) RegisterWithGateReading(
 	}
 	switch saved {
 	case ports.DeliverySaved:
+		if manual {
+			if err := handler.deps.ManualEntries.RecordManualEffectiveDelivery(ctx, key, delivery.Version(), ports.ManualControlFactEntry{
+				EnteredBy: strings.TrimSpace(command.EnteredBy), Original: strings.TrimSpace(command.Original), EnteredAt: record.RecordedAt,
+			}); err != nil {
+				return RegisterEffectiveDeliveryResult{}, fmt.Errorf("register effective delivery: %w", err)
+			}
+		}
 		out := RegisterEffectiveDeliveryResult{outcome: DeliveryRegistered, record: record, hasRecord: true}
 		out.handoff = handler.handOff(ctx, record)
 		if out.participationEnd, err = handler.endParticipation(ctx, command); err != nil {

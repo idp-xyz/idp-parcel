@@ -23,6 +23,7 @@ func init() {
 			"/transport-fulfillment/offsite-pickups":            {method: http.MethodPost, face: workFactFace(accessidentity.WorkScopeOffsite)},
 			"/transport-fulfillment/offsite-pickup-corrections": {method: http.MethodPost, face: workFactFace(accessidentity.WorkScopeOffsite)},
 			"/transport-fulfillment/offsite-pickup-attempts":    {method: http.MethodPost, face: workFactFace(accessidentity.WorkScopeOffsite)},
+			"/transport-fulfillment-handover-manual-entries":    {method: http.MethodPost, face: decisionFace(accessidentity.DecisionManualTransportFactEntry)},
 		},
 		build: func(sources endpointSources) (controlFactsWiring, error) {
 			controlFacts, err := buildControlFactOrchestrations(sources.db)
@@ -64,6 +65,9 @@ func init() {
 				{Pattern: "/transport-fulfillment/offsite-pickups", Handler: tfhttp.NewRegisterOffsitePickupEndpoint(pickupRegistrationIntake, wiring.pickupRegistration)},
 				{Pattern: "/transport-fulfillment/offsite-pickup-corrections", Handler: tfhttp.NewCorrectOffsitePickupEndpoint(pickupCorrectionIntake, wiring.pickupCorrection)},
 				{Pattern: "/transport-fulfillment/offsite-pickup-attempts", Handler: tfhttp.NewPerformOffsitePickupEndpoint(pickupAttemptIntake, wiring.pickupAttempt)},
+				// 手工登记交接（dox/decisions.md「产品形态」）：没有场外作业设备的租户照交接单录，接同一条交接编排。
+				{Pattern: "/transport-fulfillment-handover-manual-entries", Handler: tfhttp.NewRegisterTransportHandoverEndpoint(
+					tfhttp.NewManualControlFactIntake(channels.operatorDecisions.transport), wiring.handover)},
 			}
 		},
 	})

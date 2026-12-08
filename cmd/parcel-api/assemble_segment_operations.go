@@ -183,6 +183,10 @@ func buildSegmentOperations(db *bentopg.DB) (segmentOperations, error) {
 	if err != nil {
 		return segmentOperations{}, fmt.Errorf("parcel-api: effective deliveries: %w", err)
 	}
+	pendings, err := tfpostgres.NewDeliveryDispatchPendings(db)
+	if err != nil {
+		return segmentOperations{}, fmt.Errorf("parcel-api: delivery dispatch pendings: %w", err)
+	}
 	clock := systemClock{}
 	transactor := db.Transactor()
 	return segmentOperations{
@@ -192,7 +196,7 @@ func buildSegmentOperations(db *bentopg.DB) (segmentOperations, error) {
 		},
 		opener: transactionalDispatchTaskOpener{
 			transactor: transactor,
-			inner:      tfapp.NewOpenDispatchTaskHandler(tfapp.OpenDispatchTaskDeps{Tasks: tasks, Clock: clock}),
+			inner:      tfapp.NewOpenDispatchTaskHandler(tfapp.OpenDispatchTaskDeps{Tasks: tasks, Clock: clock, Pending: pendings}),
 		},
 		assign: transactionalLoadAssigner{
 			transactor: transactor,

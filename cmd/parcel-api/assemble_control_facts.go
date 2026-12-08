@@ -217,6 +217,11 @@ func buildControlFactOrchestrations(db *bentopg.DB) (controlFactOrchestrations, 
 		return controlFactOrchestrations{}, fmt.Errorf("parcel-api: offsite pickup handoff: %w", err)
 	}
 
+	manualEntries, err := tfpostgres.NewManualControlFactEntries(db)
+	if err != nil {
+		return controlFactOrchestrations{}, fmt.Errorf("parcel-api: manual control fact entries: %w", err)
+	}
+
 	transactor := db.Transactor()
 	return controlFactOrchestrations{
 		handover: transactionalHandover{
@@ -229,6 +234,7 @@ func buildControlFactOrchestrations(db *bentopg.DB) (controlFactOrchestrations, 
 				Downstream:        handoverDownstream,
 				Clock:             clock,
 				ParticipationEnds: participationEnds,
+				ManualEntries:     manualEntries,
 			}),
 		},
 		pickupRegistration: transactionalPickupRegistration{

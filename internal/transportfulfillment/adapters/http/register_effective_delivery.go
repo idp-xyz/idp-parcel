@@ -152,6 +152,11 @@ func endpoint(
 					writeProblem(response, http.StatusForbidden, codeDeviceNotInUse)
 					return
 				}
+				// 准入范围之外与 commandEndpoint 同一格：交付口也接运营决定面（人工登记有效交付），作业事实口也问准入。
+				if errors.Is(err, ErrOutsideAdmissionScope) {
+					writeProblem(response, http.StatusForbidden, codeOutsideAdmissionScope)
+					return
+				}
 				if errors.Is(err, ErrIdentityDependencyUnavailable) {
 					writeProblem(response, http.StatusServiceUnavailable, codeIdentityDependencyUnavailable)
 					return

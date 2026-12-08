@@ -352,6 +352,7 @@ func serveTransportHandovers(
 			ReceivingNode:   row.ReceivingNode,
 			OnwardNode:      row.OnwardNode,
 			GateReading:     row.GateReading,
+			ManualEntry:     manualEntryBodyOf(row.ManualEntry),
 		})
 	}
 	writeJSON(response, http.StatusOK, transportHandoverListResponse{
@@ -389,6 +390,7 @@ func serveEffectiveDeliveries(
 			OccurredAt:      rfc3339(row.OccurredAt),
 			RecordedAt:      rfc3339(row.RecordedAt),
 			GateReading:     row.GateReading,
+			ManualEntry:     manualEntryBodyOf(row.ManualEntry),
 		})
 	}
 	writeJSON(response, http.StatusOK, effectiveDeliveryListResponse{
@@ -787,6 +789,8 @@ type transportHandoverBody struct {
 	ReceivingNode   string `json:"receivingNode,omitempty"`
 	OnwardNode      string `json:"onwardNode,omitempty"`
 	GateReading     string `json:"gateReading,omitempty"`
+	// ManualEntry 只在这一版是人工照交接单登记的时在场；设备报来的缺席。
+	ManualEntry *manualEntryBody `json:"manualEntry,omitempty"`
 }
 
 type effectiveDeliveryListResponse struct {
@@ -814,6 +818,8 @@ type effectiveDeliveryBody struct {
 	OccurredAt      string `json:"occurredAt"`
 	RecordedAt      string `json:"recordedAt"`
 	GateReading     string `json:"gateReading"`
+	// ManualEntry 只在这一版是人工照签收单登记的时在场；设备报来的缺席。
+	ManualEntry *manualEntryBody `json:"manualEntry,omitempty"`
 }
 
 type carrierMasterDocumentListResponse struct {

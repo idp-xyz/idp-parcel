@@ -123,6 +123,8 @@ type TransportHandoverCatalogueRow struct {
 	ReceivingNode   string
 	OnwardNode      string
 	GateReading     string
+	// ManualEntry 只在这一版是人工照单据登记的时在场（录入人与所凭原件）；缺席即作业设备报来的。
+	ManualEntry *ManualEntryNote
 }
 
 // EffectiveDeliveryCatalogueRow 是有效交付结果册上列的一行：只列当前版
@@ -146,6 +148,8 @@ type EffectiveDeliveryCatalogueRow struct {
 	OccurredAt      time.Time
 	RecordedAt      time.Time
 	GateReading     string
+	// ManualEntry 只在这一版是人工照单据登记的时在场（录入人与所凭原件）；缺席即作业设备报来的。
+	ManualEntry *ManualEntryNote
 }
 
 // CarrierMasterDocumentCatalogueRow 是总单登记册上列的一行：一行一版本——撤销、替代、

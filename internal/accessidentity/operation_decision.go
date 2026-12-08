@@ -367,6 +367,11 @@ const DecisionLabelChannelTieRuling DecisionKind = "LABEL_CHANNEL_TIE_RULING"
 // 认下控制。谁持有是租户取值。
 const DecisionManualReceptionEntry DecisionKind = "MANUAL_RECEPTION_ENTRY"
 
+// DecisionManualTransportFactEntry 是手工登记运输事实：运输全部外包、没有场外作业设备的租户，操作员照承运方给的交接单与签收单
+// 把交接、派送结果与有效交付录进来，各走设备上报背后的同一个用例。三样共用这一种：照单据录承运方做了什么是同一种权力。它与
+// 手工登记收寄分开授予——替网点认下控制与替承运方认下交付不是同一件事。谁持有是租户取值。
+const DecisionManualTransportFactEntry DecisionKind = "MANUAL_TRANSPORT_FACT_ENTRY"
+
 // DecisionSignalEpisodeEnd 是异常运营人员结束一期信号发作期：凭一份解除依据说明这段影响已经过去。它与案件的三种决定分开
 // 授予——能关案件的不因此能说信号背后的那件事已经解除；发作期结束也不关闭关联的案件。谁持有是租户取值。
 const DecisionSignalEpisodeEnd DecisionKind = "SIGNAL_EPISODE_END"
@@ -448,6 +453,7 @@ var decisionKinds = []DecisionKind{
 	DecisionChannelSelectionSourcingRegistration,
 	DecisionLabelChannelTieRuling,
 	DecisionManualReceptionEntry,
+	DecisionManualTransportFactEntry,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

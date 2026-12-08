@@ -331,6 +331,8 @@ export interface TransportHandoverRecord {
   receivingNode?: string;
   onwardNode?: string;
   gateReading?: string;
+  /** 只在这一版是人工照交接单登记的时在场；缺席即作业设备报来的。 */
+  manualEntry?: ManualEntryRecord;
 }
 
 /**
@@ -349,6 +351,8 @@ export interface EffectiveDeliveryRecord {
   correctedAt?: string;
   occurredAt: string;
   recordedAt: string;
+  /** 只在这一版是人工照签收单登记的时在场；缺席即作业设备报来的。 */
+  manualEntry?: ManualEntryRecord;
 }
 
 /**

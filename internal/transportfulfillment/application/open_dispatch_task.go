@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"time"
 
@@ -80,9 +81,12 @@ func (result OpenDispatchTaskResult) ContinuationReference() string {
 	return result.continuation
 }
 
+// Pending 可缺，只有运营决定口那一路装：人手建了派送任务，派送待形成册上那几条就不再待形成，否则委托查阅会一直说「派送还没形成」、
+// 还劝人去发服务产品版本。派送发起的执行器经本编排形成任务时不装它——那一拍按（段，对象）自己了结。
 type OpenDispatchTaskDeps struct {
-	Tasks ports.DispatchTaskRegistry
-	Clock ports.Clock
+	Tasks   ports.DispatchTaskRegistry
+	Clock   ports.Clock
+	Pending ports.DeliveryDispatchPendingCoverage
 }
 
 type OpenDispatchTaskHandler struct {
@@ -122,7 +126,11 @@ func (handler *OpenDispatchTaskHandler) Open(
 		return dispatchTaskUndecided(command.Task), nil
 	}
 	if found {
-		// 同一任务被重投：交回原任务，不顶替。改工作范围不是重投能表达的事。
+		// 同一任务被重投：交回原任务，不顶替。改工作范围不是重投能表达的事。了结照原任务的对象再做一次：只动待形成的，重做无害，
+		// 并让了结那一笔失败过的任务重投一次就补上。
+		if err := handler.settlePending(ctx, command.TenantID, existing.Task); err != nil {
+			return OpenDispatchTaskResult{}, err
+		}
 		return OpenDispatchTaskResult{
 			outcome:   DispatchTaskAlreadyRegistered,
 			record:    existing,
@@ -147,7 +155,24 @@ func (handler *OpenDispatchTaskHandler) Open(
 			hasRecord: true,
 		}, nil
 	}
+	if err := handler.settlePending(ctx, command.TenantID, task); err != nil {
+		return OpenDispatchTaskResult{}, err
+	}
 	return OpenDispatchTaskResult{outcome: DispatchTaskOpened, record: record, hasRecord: true}, nil
+}
+
+// settlePending 把派送任务所覆盖对象待形成的那几条了结为指名这项任务。了结时刻取任务的建立时刻。失败上抛 error 而不是答`未决`：
+// 任务那一行已在本事务里写下，答`未决`会让它提交、册上那几条却照旧待形成。
+func (handler *OpenDispatchTaskHandler) settlePending(ctx context.Context, tenant domain.TenantID, task domain.DispatchTask) error {
+	if handler.deps.Pending == nil || task.Kind() != domain.DeliveryDispatch {
+		return nil
+	}
+	for _, object := range task.Objects() {
+		if err := handler.deps.Pending.SettleCoveredByTask(ctx, tenant, object, task.Task(), task.OpenedAt()); err != nil {
+			return fmt.Errorf("open dispatch task: settle pending delivery dispatch: %w", err)
+		}
+	}
+	return nil
 }
 
 // dispatchTaskSpecFrom 逐件过构造器。任一件写坏就当场不受理，不留给领域构造门用一个笼统的

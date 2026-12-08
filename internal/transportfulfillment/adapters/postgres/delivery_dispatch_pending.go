@@ -97,6 +97,30 @@ func (register *DeliveryDispatchPendings) SettleFormed(
 	return nil
 }
 
+// SettleCoveredByTask 把这个对象待形成的那几条改成已形成，指名手工建的那项任务。只动待形成的：已作罢的是对象早已离场的旧段，不该
+// 被一项新任务认领；已形成的先落下的为准，同 SettleFormed。
+func (register *DeliveryDispatchPendings) SettleCoveredByTask(
+	ctx context.Context,
+	tenant domain.TenantID,
+	object domain.CarriedObjectReference,
+	task domain.DispatchTaskReference,
+	at time.Time,
+) error {
+	executor, err := register.db.RequireExecutor(ctx)
+	if err != nil {
+		return pendingWriteFailure("settle delivery dispatch pending by task", err)
+	}
+	if _, err := executor.Exec(ctx,
+		`UPDATE transport_fulfillment.delivery_dispatch_pending
+		    SET state = 'FORMED', task_ref = $3, lapsed_by = NULL, settled_at = $4, last_asked_at = $4
+		  WHERE tenant_id = $1 AND object_ref = $2 AND state = 'PENDING'`,
+		tenant.String(), object.String(), task.String(), at.UTC(),
+	); err != nil {
+		return pendingWriteFailure("settle delivery dispatch pending by task", err)
+	}
+	return nil
+}
+
 // SettleLapsed 只把待形成的那一条改成已作罢。
 func (register *DeliveryDispatchPendings) SettleLapsed(
 	ctx context.Context,

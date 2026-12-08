@@ -96,6 +96,10 @@ type RegisterTransportHandoverCommand struct {
 	ReleasingNode string
 	ReceivingNode string
 	OnwardNode    string
+	// EnteredBy 与 Original 只在人工登记时给（dox/decisions.md「产品形态」）：运输外包的租户没有场外作业设备，操作员照承运方
+	// 给的单据录进来——谁录的、凭的是哪份原件。两格同在或同缺，不进内容摘要：同一件事由设备报来与由人照单录入是同一份内容。
+	EnteredBy string
+	Original  string
 }
 
 // CorrectTransportHandoverCommand 携带更正入口的全部输入：指名被更正的前版，更正走
@@ -186,6 +190,9 @@ type RegisterTransportHandoverDeps struct {
 	// ——结束参与是 UC-TF-005 步骤 7 本身。缺席时不 panic、不落地：与 End 失败同格，`已交接`整笔不落
 	// （ErrParticipationEndsNotWired）；装配点有没有交入由真库装配测试钉。
 	ParticipationEnds ParticipationEnder
+	// ManualEntries 记人工登记那一版是谁照哪份原件录的，与交接同笔。只有设备口的装配可以不交；人工登记到了没交它的装配，
+	// 整笔不落（ErrManualEntryLedgerNotWired）。
+	ManualEntries ports.ManualControlFactLedger
 }
 
 type RegisterTransportHandoverHandler struct {
@@ -217,6 +224,13 @@ func (handler *RegisterTransportHandoverHandler) RegisterWithGateReading(
 	command RegisterTransportHandoverCommand,
 	reading domain.HandoverGateReading,
 ) (RegisterTransportHandoverResult, error) {
+	manual, paired := manualEntryOf(command.EnteredBy, command.Original)
+	if !paired {
+		return RegisterTransportHandoverResult{outcome: HandoverNotAccepted}, nil
+	}
+	if manual && handler.deps.ManualEntries == nil {
+		return RegisterTransportHandoverResult{}, fmt.Errorf("register transport handover: %w", ErrManualEntryLedgerNotWired)
+	}
 	handover, err := handoverFrom(command)
 	if err != nil {
 		return RegisterTransportHandoverResult{outcome: HandoverNotAccepted}, nil
@@ -251,6 +265,14 @@ func (handler *RegisterTransportHandoverHandler) RegisterWithGateReading(
 	}, unversionedHandoverDigest(command), HandoverRegistered)
 	if err != nil || result.outcome != HandoverRegistered {
 		return result, err
+	}
+	if manual {
+		if err := handler.deps.ManualEntries.RecordManualHandover(ctx, key, ports.ManualControlFactEntry{
+			EnteredBy: strings.TrimSpace(command.EnteredBy), Original: strings.TrimSpace(command.Original), EnteredAt: result.record.RecordedAt,
+		}); err != nil {
+			// 交接落了而留痕没落：上抛让装配点整笔回滚——不留一版看不出是人录的交接。
+			return RegisterTransportHandoverResult{}, fmt.Errorf("register transport handover: %w", err)
+		}
 	}
 	var entry segmentEntry
 	if result.participationEnd, entry, err = handler.handOverIntoSegment(ctx, declaration, handover); err != nil {

@@ -219,6 +219,9 @@ func TestThePendingRegisterWritesRefuseToRunOutsideATransaction(t *testing.T) {
 			return register.RecordMissing(t.Context(), key, pendingBasis(t, "basis/v1"), []string{"DELIVERY_PLACE"}, pendingAnsweredAt)
 		},
 		"SettleFormed": func() error { return register.SettleFormed(t.Context(), key, task, pendingAnsweredAt) },
+		"SettleCoveredByTask": func() error {
+			return register.SettleCoveredByTask(t.Context(), key.TenantID, key.Object, task, pendingAnsweredAt)
+		},
 		"SettleLapsed": func() error {
 			return register.SettleLapsed(t.Context(), key, "PARTICIPATION_NOT_ACTIVE", pendingAnsweredAt)
 		},
@@ -228,6 +231,39 @@ func TestThePendingRegisterWritesRefuseToRunOutsideATransaction(t *testing.T) {
 		if err := write(); !errors.Is(err, bentopg.ErrTransactionRequired) {
 			t.Errorf("%s 无事务应返回 ErrTransactionRequired，实得：%v", name, err)
 		}
+	}
+}
+
+// Covers: transport-fulfillment「规则」派送任务那一条——手工建的派送任务了结对象待形成的那一条；已作罢的旧段、别的对象都不动。
+func TestATaskOpenedByHandSettlesTheObjectsPendingRow(t *testing.T) {
+	register, transactor, _ := newDeliveryDispatchPendings(t)
+	pending := pendingKey(t, "SYN-TENANT-01", "SYN-SEG-71", "SYN-PARCEL-71-A")
+	oldLapsed := pendingKey(t, "SYN-TENANT-01", "SYN-SEG-70", "SYN-PARCEL-71-A")
+	other := pendingKey(t, "SYN-TENANT-01", "SYN-SEG-71", "SYN-PARCEL-71-B")
+	task, err := domain.NewDispatchTaskReference("SYN-MANUAL-TASK-71")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withinPendingTransaction(t, transactor, func(ctx context.Context) error {
+		for _, key := range []ports.DeliveryDispatchPendingKey{pending, oldLapsed, other} {
+			if err := register.RecordMissing(ctx, key, pendingBasis(t, "basis/v1"), []string{"DELIVERY_CONDITION"}, pendingAnsweredAt); err != nil {
+				return err
+			}
+		}
+		if err := register.SettleLapsed(ctx, oldLapsed, "PARTICIPATION_NOT_ACTIVE", pendingAnsweredAt.Add(time.Minute)); err != nil {
+			return err
+		}
+		return register.SettleCoveredByTask(ctx, pending.TenantID, pending.Object, task, pendingAnsweredAt.Add(time.Hour))
+	})
+	if record := mustFindPending(t, register, pending); record.State != ports.DeliveryDispatchPendingFormed ||
+		record.Task != "SYN-MANUAL-TASK-71" || !record.SettledAt.Equal(pendingAnsweredAt.Add(time.Hour)) {
+		t.Fatalf("待形成那一条 = %+v, want 已形成、指名手工任务", record)
+	}
+	if record := mustFindPending(t, register, oldLapsed); record.State != ports.DeliveryDispatchPendingLapsed {
+		t.Fatalf("已作罢的旧段 = %+v, want 不动", record)
+	}
+	if record := mustFindPending(t, register, other); record.State != ports.DeliveryDispatchPending {
+		t.Fatalf("别的对象 = %+v, want 照旧待形成", record)
 	}
 }
 

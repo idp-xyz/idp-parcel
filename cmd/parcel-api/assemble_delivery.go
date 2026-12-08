@@ -114,6 +114,10 @@ func buildDeliveryOrchestration(db *bentopg.DB) (tfhttp.DeliveryHandler, error) 
 	if err != nil {
 		return nil, err
 	}
+	manualEntries, err := tfpostgres.NewManualControlFactEntries(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: manual control fact entries: %w", err)
+	}
 	handler := tfapp.NewRegisterEffectiveDeliveryHandler(tfapp.RegisterEffectiveDeliveryDeps{
 		Attempts:          attempts,
 		Deliveries:        deliveries,
@@ -121,6 +125,7 @@ func buildDeliveryOrchestration(db *bentopg.DB) (tfhttp.DeliveryHandler, error) 
 		Downstream:        downstream,
 		Clock:             clock,
 		ParticipationEnds: participationEnds,
+		ManualEntries:     manualEntries,
 	})
 	return transactionalDelivery{transactor: db.Transactor(), gate: gate, inner: handler}, nil
 }
@@ -197,10 +202,15 @@ func buildDeliveryAttemptOrchestration(db *bentopg.DB) (tfhttp.DeliveryAttemptHa
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: dispatch tasks: %w", err)
 	}
+	manualEntries, err := tfpostgres.NewManualControlFactEntries(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: manual control fact entries: %w", err)
+	}
 	handler := tfapp.NewRecordDeliveryAttemptHandler(tfapp.RecordDeliveryAttemptDeps{
-		Attempts: attempts,
-		Tasks:    tasks,
-		Clock:    systemClock{},
+		Attempts:      attempts,
+		Tasks:         tasks,
+		Clock:         systemClock{},
+		ManualEntries: manualEntries,
 	})
 	return transactionalDeliveryAttempt{transactor: db.Transactor(), inner: handler}, nil
 }
