@@ -49,6 +49,7 @@ interface HeadFormState {
   recipientRegion: string;
   recipientCity: string;
   recipientAddress: string;
+  recipientAddressNature: '' | 'COMMERCIAL' | 'RESIDENTIAL';
   destinationServiceScope: string;
 }
 
@@ -88,6 +89,7 @@ const emptyHead: HeadFormState = {
   recipientRegion: '',
   recipientCity: '',
   recipientAddress: '',
+  recipientAddressNature: '',
   destinationServiceScope: '',
 };
 
@@ -213,6 +215,8 @@ function buildDraft(head: HeadFormState, parcels: ParcelFormState[], goods: Good
     recipientRegion: optional(head.recipientRegion),
     recipientPostalCode: optional(head.recipientPostalCode),
     recipientCountryCode: optional(head.recipientCountryCode),
+    // 没选即键缺席:没报是一种真话,计价那头按待判断办,不在这里替客户选一个。
+    recipientAddressNature: head.recipientAddressNature === '' ? undefined : head.recipientAddressNature,
     destinationServiceScope: head.destinationServiceScope.trim(),
     parcels: parcels.map<DeclaredParcelDraft>((parcel, index) => ({
       customerParcelReference: parcel.customerParcelReference.trim(),
@@ -464,6 +468,19 @@ function PartyFields({
       <Field label="街道地址" required error={error('Address')}>
         <textarea {...bind('Address')} className={`${inputClass} min-h-[56px]`} />
       </Field>
+      {side === 'recipient' ? (
+        <Field label="收件地址性质" hint="美国等地派送住宅地址要加收附加费;不填时这类价格算不出,运单不会因此被拒。">
+          <select
+            className={inputClass}
+            value={head.recipientAddressNature}
+            onChange={(event) => onChange('recipientAddressNature')(event.target.value)}
+          >
+            <option value="">不填</option>
+            <option value="COMMERCIAL">商业地址</option>
+            <option value="RESIDENTIAL">住宅地址</option>
+          </select>
+        </Field>
+      ) : null}
     </div>
   );
 }

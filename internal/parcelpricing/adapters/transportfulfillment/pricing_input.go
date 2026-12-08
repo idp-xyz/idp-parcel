@@ -106,6 +106,7 @@ func (resolver *ParcelResolver) resolveShipment(
 	var missing []string
 	var route ppdomain.PostalRoute
 	var routeFact ppdomain.VersionedFactReference
+	var nature *ppdomain.AddressNature
 	haveRoute := false
 	for _, member := range query.Sources.Members {
 		parcel, err := psdomain.NewDeclaredParcelID(member)
@@ -142,12 +143,12 @@ func (resolver *ParcelResolver) resolveShipment(
 		ids = append(ids, packageID)
 		facts = append(facts, pieceFacts...)
 		if !haveRoute {
-			candidate, addressFact, routeMissing, err := resolver.postalRoute(ctx, psTenant, parcel)
+			candidate, addressFact, candidateNature, routeMissing, err := resolver.postalRoute(ctx, psTenant, parcel)
 			if err != nil {
 				return ppports.PricingInputResolution{}, err
 			}
 			if len(routeMissing) == 0 {
-				route, routeFact, haveRoute = candidate, addressFact, true
+				route, routeFact, nature, haveRoute = candidate, addressFact, candidateNature, true
 			}
 		}
 	}
@@ -181,6 +182,10 @@ func (resolver *ParcelResolver) resolveShipment(
 		query.Tenant, query.Scope, subject, route, manifest, query.BasisAt, facts...)
 	if err != nil {
 		return unavailable(missingWeightValue), nil
+	}
+	// 一份委托只有一段收件资料，地址性质随路线取自同一件。
+	if input, err = withAddressNature(input, nature); err != nil {
+		return ppports.PricingInputResolution{}, err
 	}
 	if settlement, declared := query.SettlementCurrency(); declared {
 		if input, err = input.WithSettlementCurrency(settlement); err != nil {
@@ -234,7 +239,7 @@ func (resolver *ParcelResolver) resolve(
 	if names(missing, missingNotAParcel) {
 		return unavailable(missingNotAParcel), nil
 	}
-	route, addressFact, routeMissing, err := resolver.postalRoute(ctx, psTenant, parcel)
+	route, addressFact, nature, routeMissing, err := resolver.postalRoute(ctx, psTenant, parcel)
 	if err != nil {
 		return ppports.PricingInputResolution{}, err
 	}
@@ -251,6 +256,9 @@ func (resolver *ParcelResolver) resolve(
 	input, err := ppdomain.NewPostalPricingInputSnapshot(
 		query.Tenant, query.Scope, subject, route, weight, dimensions, businessAt, facts...)
 	if err != nil {
+		return ppports.PricingInputResolution{}, err
+	}
+	if input, err = withAddressNature(input, nature); err != nil {
 		return ppports.PricingInputResolution{}, err
 	}
 	if settlement, declared := query.SettlementCurrency(); declared {
@@ -345,7 +353,8 @@ func (resolver *Resolver) resolveOccurrenceAggregate(
 	var facts []ppdomain.VersionedFactReference
 	var missing []string
 	var agreed ppdomain.PostalRoute
-	routesDiffer := false
+	var agreedNature *ppdomain.AddressNature
+	routesDiffer, naturesDiffer := false, false
 	haveRoute := false
 	for _, member := range members.Members {
 		object := member.String()
@@ -382,7 +391,7 @@ func (resolver *Resolver) resolveOccurrenceAggregate(
 		if err != nil {
 			return unavailable(missingWeightValue), nil
 		}
-		route, addressFact, routeMissing, err := resolver.parcels.postalRoute(ctx, psTenant, parcel)
+		route, addressFact, nature, routeMissing, err := resolver.parcels.postalRoute(ctx, psTenant, parcel)
 		if err != nil {
 			return ppports.PricingInputResolution{}, err
 		}
@@ -400,11 +409,14 @@ func (resolver *Resolver) resolveOccurrenceAggregate(
 		facts = append(facts, pieceFacts...)
 		facts = append(facts, addressFact)
 		if !haveRoute {
-			agreed, haveRoute = route, true
+			agreed, agreedNature, haveRoute = route, nature, true
 			continue
 		}
 		if route.Origin() != agreed.Origin() || route.Destination() != agreed.Destination() {
 			routesDiffer = true
+		}
+		if (nature == nil) != (agreedNature == nil) || (nature != nil && *nature != *agreedNature) {
+			naturesDiffer = true
 		}
 	}
 	if len(missing) > 0 {
@@ -438,6 +450,12 @@ func (resolver *Resolver) resolveOccurrenceAggregate(
 	if haveRoute && !routesDiffer {
 		if input, err = input.WithPostalRoute(agreed); err != nil {
 			return unavailable(missingDestination), nil
+		}
+	}
+	// 各成员地址性质一致才带；不一致与路线不一致同办，不挑一件，读它的卡答待判断。
+	if haveRoute && !naturesDiffer {
+		if input, err = withAddressNature(input, agreedNature); err != nil {
+			return ppports.PricingInputResolution{}, err
 		}
 	}
 	if settlement, declared := query.SettlementCurrency(); declared {
@@ -504,27 +522,35 @@ func (resolver *ParcelResolver) weightAndDimensions(
 	return weight, dimensions, []ppdomain.VersionedFactReference{fact}, nil, nil
 }
 
+// postalRoute 从收件资料取邮编路线，连同收件地址性质一并交回：两格出自同一份地址要素，读一次。地址性质没报或译不成
+// （委托那头已按同一组词拒过词表外的值）交回 nil，读它的卡答待判断。
 func (resolver *ParcelResolver) postalRoute(
 	ctx context.Context,
 	tenant psdomain.TenantID,
 	parcel psdomain.DeclaredParcelID,
-) (ppdomain.PostalRoute, ppdomain.VersionedFactReference, []string, error) {
+) (ppdomain.PostalRoute, ppdomain.VersionedFactReference, *ppdomain.AddressNature, []string, error) {
 	none := ppdomain.VersionedFactReference{}
 	elements, err := resolver.deps.Addresses.LoadAddressElements(ctx, tenant, parcel)
 	if err != nil {
-		return ppdomain.PostalRoute{}, none, nil, err
+		return ppdomain.PostalRoute{}, none, nil, nil, err
 	}
 	destination := elements.Destination()
 	if destination.Outcome() == psdomain.NoAddressElements {
-		return ppdomain.PostalRoute{}, none, []string{missingNotAParcel}, nil
+		return ppdomain.PostalRoute{}, none, nil, []string{missingNotAParcel}, nil
 	}
 	values, present := destination.Elements()
 	postal, declared := "", false
+	var nature *ppdomain.AddressNature
 	if present {
 		postal, declared = values.PostalCode()
+		if raw, natureDeclared := values.AddressNature(); natureDeclared {
+			if parsed, err := ppdomain.NewAddressNature(raw); err == nil {
+				nature = &parsed
+			}
+		}
 	}
 	if !declared || postal == "" {
-		return ppdomain.PostalRoute{}, none, []string{missingDestination}, nil
+		return ppdomain.PostalRoute{}, none, nil, []string{missingDestination}, nil
 	}
 	origin := ""
 	if originValues, originPresent := elements.Origin().Elements(); originPresent {
@@ -534,13 +560,21 @@ func (resolver *ParcelResolver) postalRoute(
 	}
 	route, formed := ppdomain.PostalRouteFromDeclared(origin, postal)
 	if !formed {
-		return ppdomain.PostalRoute{}, none, []string{missingDestination}, nil
+		return ppdomain.PostalRoute{}, none, nil, []string{missingDestination}, nil
 	}
 	fact, err := addressFact(parcel.String(), destination)
 	if err != nil {
-		return ppdomain.PostalRoute{}, none, nil, err
+		return ppdomain.PostalRoute{}, none, nil, nil, err
 	}
-	return route, fact, nil, nil
+	return route, fact, nature, nil, nil
+}
+
+// withAddressNature 报了地址性质才带进快照；没报不带，快照摘要照旧。
+func withAddressNature(input ppdomain.PricingInputSnapshot, nature *ppdomain.AddressNature) (ppdomain.PricingInputSnapshot, error) {
+	if nature == nil {
+		return input, nil
+	}
+	return input.WithAddressNature(*nature)
 }
 
 func occurrenceKey(query ppports.PricingInputQuery) (tfports.ChargeOccurrenceKey, error) {

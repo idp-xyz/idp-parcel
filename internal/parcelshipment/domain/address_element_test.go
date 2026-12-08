@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
@@ -69,13 +70,14 @@ func TestAddressElementsAreReadByClosedEntryNameOnly(t *testing.T) {
 	}
 }
 
-// Covers: 封闭集扩到人与街道（dox/decisions.md「寄收件人资料」）——七个要素各有自己的名字面与条目名，按名读值、原样交；
+// Covers: 封闭集扩到人、街道与地址性质（dox/decisions.md「寄收件人资料」）——各要素有自己的名字面与条目名，按名读值、原样交；
 // 寄件与收件的同名格互不相顶；只报了联系人的一段不算缺席。
 func TestTheClosedSetCarriesContactAndStreetCells(t *testing.T) {
 	want := map[domain.AddressElementName]string{
 		domain.PostalCodeElement: "POSTAL_CODE", domain.CountryCodeElement: "COUNTRY_CODE", domain.RegionElement: "REGION",
 		domain.CityElement: "CITY", domain.AddressLineElement: "ADDRESS_LINE",
 		domain.ContactNameElement: "CONTACT_NAME", domain.ContactPhoneElement: "CONTACT_PHONE",
+		domain.AddressNatureElement: "ADDRESS_NATURE",
 	}
 	names := domain.AddressElementNames()
 	if len(names) != len(want) {
@@ -132,4 +134,45 @@ func TestAnExplicitlyClearedOrDuplicatedAddressElementReadsAsAbsent(t *testing.T
 	if postal, declared := duplicated.PostalCode(); declared {
 		t.Fatalf("同名两条矛盾的邮编被挑了一条 %q", postal)
 	}
+}
+
+// Covers: 地址性质只收 COMMERCIAL / RESIDENTIAL——提交、补充与修订三道规范化门都拒词表外的值；没报与显式清空照旧放行，
+// 收件那一段报了的词按名读得出来。
+func TestTheAddressNatureIsAClosedVocabularyAtEveryCanonicalizationGate(t *testing.T) {
+	spec := func(value string) domain.SubmissionPayloadSpec {
+		return domain.SubmissionPayloadSpec{
+			RequestReference:  mustAddressID(t, domain.NewShipmentRequestID, "request-nature-1"),
+			DeclaredParcelIDs: []domain.DeclaredParcelID{mustAddressID(t, domain.NewDeclaredParcelID, "parcel-nature-1")},
+			Scope:             []domain.CanonicalContentEntry{contentEntry(t, "DELIVERY_PLACE.ADDRESS_NATURE", value)},
+		}
+	}
+	canonical, err := domain.CanonicalizeSubmission(spec("RESIDENTIAL"))
+	if err != nil {
+		t.Fatalf("RESIDENTIAL 该收：%v", err)
+	}
+	if nature, declared := canonical.DeclaredElements().InGroup(domain.DeliveryPlaceDataGroup()).AddressNature(); !declared || nature != "RESIDENTIAL" {
+		t.Fatalf("收件地址性质 = %q/%v", nature, declared)
+	}
+	if _, err := domain.CanonicalizeSubmission(spec("")); err != nil {
+		t.Fatalf("显式清空该放行：%v", err)
+	}
+	for _, bad := range []string{"residential", "HOUSE", " RESIDENTIAL"} {
+		if _, err := domain.CanonicalizeSubmission(spec(bad)); !errors.Is(err, domain.ErrAddressNatureMalformed) {
+			t.Fatalf("提交 %q：err=%v，想要 ErrAddressNatureMalformed", bad, err)
+		}
+		supplement := spec(bad)
+		supplement.BasisVersion = mustAddressID(t, domain.NewSubmissionVersionID, "SUBV-BASIS-1")
+		if _, err := domain.CanonicalizeCustomerSupplement(supplement); !errors.Is(err, domain.ErrAddressNatureMalformed) {
+			t.Fatalf("补充 %q：err=%v，想要 ErrAddressNatureMalformed", bad, err)
+		}
+	}
+}
+
+func mustAddressID[T any](t *testing.T, build func(string) (T, error), value string) T {
+	t.Helper()
+	built, err := build(value)
+	if err != nil {
+		t.Fatalf("构造 %q：%v", value, err)
+	}
+	return built
 }

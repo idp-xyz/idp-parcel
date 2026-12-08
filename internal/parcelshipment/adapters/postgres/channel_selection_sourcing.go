@@ -243,6 +243,7 @@ func (repository *ShipmentRequests) LoadChannelSelectionParcelFacts(ctx context.
 	}
 	if elements, present := addresses.Destination().Elements(); present {
 		facts.DestinationPostalCode, _ = elements.Value(domain.PostalCodeElement)
+		facts.DestinationAddressNature, _ = elements.AddressNature()
 	}
 	measurement, err := request.DeclaredMeasurementFor(parcel)
 	if err != nil {

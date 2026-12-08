@@ -698,13 +698,14 @@ func addressPlaceOf(elements *elementsDocument, sender bool) ports.AddressPlaceV
 		return ports.AddressPlaceViewRecord{}
 	}
 	return ports.AddressPlaceViewRecord{
-		PostalCode:   place.PostalCode,
-		CountryCode:  place.CountryCode,
-		Region:       place.Region,
-		City:         place.City,
-		AddressLine:  place.AddressLine,
-		ContactName:  place.ContactName,
-		ContactPhone: place.ContactPhone,
+		PostalCode:    place.PostalCode,
+		CountryCode:   place.CountryCode,
+		Region:        place.Region,
+		City:          place.City,
+		AddressLine:   place.AddressLine,
+		ContactName:   place.ContactName,
+		ContactPhone:  place.ContactPhone,
+		AddressNature: place.AddressNature,
 	}
 }
 

@@ -517,3 +517,38 @@ func names(missing []string, fragment string) bool {
 	}
 	return false
 }
+
+// destinationWithNature 是收件邮编加地址性质两格的收件资料。
+func destinationWithNature(t *testing.T, postal, nature string) psdomain.ShipmentAddressElements {
+	t.Helper()
+	var entries []psdomain.CanonicalContentEntry
+	for element, raw := range map[psdomain.AddressElementName]string{psdomain.PostalCodeElement: postal, psdomain.AddressNatureElement: nature} {
+		entry, err := psdomain.NewCanonicalContentEntry(psdomain.AddressElementEntryName(psdomain.DeliveryPlaceDataGroup(), element), raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, entry)
+	}
+	destination, err := psdomain.AddressElementsOnBaseline(psdomain.AddressElementsOf(psdomain.DeliveryPlaceDataGroup(), entries))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return psdomain.NewShipmentAddressElements(psdomain.AddressElementsNotProvidedResolution(), destination)
+}
+
+// Covers: 正式计价的输入从收件资料带上地址性质——报了就进快照，住宅附加费那类规则按它判；没报不带。
+func TestTheDeclaredAddressNatureReachesTheFormalPricingInput(t *testing.T) {
+	resolver := resolverWith(t, membersOf(t, objectRef), declaredKG(t, "1.25"), destinationWithNature(t, "90001", "RESIDENTIAL"), nil)
+	resolved := resolve(t, resolver, ppdomain.PricingPurposeCustomerCharge)
+	if resolved.Outcome != ppports.PricingInputResolved {
+		t.Fatalf("outcome %s missing %v", resolved.Outcome, resolved.Missing)
+	}
+	if nature, declared := resolved.Input.AddressNature(); !declared || nature != ppdomain.AddressNatureResidential {
+		t.Fatalf("地址性质 = %q/%v，想要 RESIDENTIAL", nature, declared)
+	}
+
+	plain := resolve(t, resolverWith(t, membersOf(t, objectRef), declaredKG(t, "1.25"), destinationPostal(t, "90001"), nil), ppdomain.PricingPurposeCustomerCharge)
+	if _, declared := plain.Input.AddressNature(); declared {
+		t.Fatal("没报地址性质却带了一个")
+	}
+}

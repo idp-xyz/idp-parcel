@@ -595,9 +595,13 @@ export interface DeclaredPlace {
   addressLine?: string;
   contactName?: string;
   contactPhone?: string;
+  addressNature?: string;
 }
 
-/** 一段寄收件资料摆成几行：人、街道、省州城市、国家邮编。哪一行一格都没报就不出这一行，不补字。 */
+/** 地址性质的两个原词在屏上的叫法。计价卡上的住宅附加费按它判；认不得的原词照原样示出。 */
+export const addressNatureWords: Record<string, string> = { COMMERCIAL: '商业地址', RESIDENTIAL: '住宅地址' };
+
+/** 一段寄收件资料摆成几行：人、街道、省州城市、国家邮编、地址性质。哪一行一格都没报就不出这一行，不补字。 */
 export function placeLinesOf(place: DeclaredPlace | undefined, country: (code: string) => string): string[] {
   if (place === undefined) return [];
   const join = (parts: (string | undefined)[], separator: string) =>
@@ -607,6 +611,7 @@ export function placeLinesOf(place: DeclaredPlace | undefined, country: (code: s
     join([place.addressLine], ''),
     join([place.city, place.region], '，'),
     join([place.countryCode ? country(place.countryCode) : undefined, place.postalCode], ' '),
+    join([place.addressNature ? (addressNatureWords[place.addressNature] ?? place.addressNature) : undefined], ''),
   ].filter((line) => line !== '');
 }
 

@@ -544,3 +544,10 @@ test('取消了的件不算在进度与「现在」里：各件都取消了后�
   // 各件都取消了：由调用方给的那句话说。
   deepEqual(nowStandingOf({ ...base, parcelCount: 0, cancelled: 2, ended: '2 件都已取消' }), { kind: 'none', word: '2 件都已取消' });
 });
+
+test('收件地址性质报了就单摆一行，原词译成屏上的话；认不得的原词照原样', () => {
+  const country = (code: string) => code;
+  deepEqual(placeLinesOf({ postalCode: '90001', countryCode: 'US', addressNature: 'RESIDENTIAL' }, country), ['US 90001', '住宅地址']);
+  deepEqual(placeLinesOf({ addressNature: 'COMMERCIAL' }, country), ['商业地址']);
+  deepEqual(placeLinesOf({ addressNature: 'SYN-OTHER' }, country), ['SYN-OTHER']);
+});

@@ -38,12 +38,14 @@ type ChannelTieRulingRegistry interface {
 type ChannelSelectionParcelFacts struct {
 	OriginPostalCode      string
 	DestinationPostalCode string
-	WeightValue           string
-	WeightUnit            string
-	Length                string
-	Width                 string
-	Height                string
-	DimensionUnit         string
+	// DestinationAddressNature 是收件地址性质原词，没报为空：卡上读它的规则按待判断出局，不套默认。
+	DestinationAddressNature string
+	WeightValue              string
+	WeightUnit               string
+	Length                   string
+	Width                    string
+	Height                   string
+	DimensionUnit            string
 }
 
 // ChannelSelectionParcelFactsSource 按（租户，包裹）从它所属的已接受委托上读择优计价要的申报。包裹不属任何已接受委托

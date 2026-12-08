@@ -1845,6 +1845,8 @@ type AddressPlaceViewRecord struct {
 	AddressLine  string
 	ContactName  string
 	ContactPhone string
+	// AddressNature 是地址性质原词（COMMERCIAL / RESIDENTIAL），没报为空。
+	AddressNature string
 }
 
 // Empty 表示这一段没有申报任何要素。

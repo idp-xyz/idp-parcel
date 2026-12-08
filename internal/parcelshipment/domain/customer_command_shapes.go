@@ -36,6 +36,9 @@ func CanonicalizeCustomerSupplement(spec SubmissionPayloadSpec) (CanonicalSubmis
 	if !spec.BasisVersion.valid() {
 		return CanonicalSubmission{}, ErrInvalidSubmissionPayload
 	}
+	if err := checkAddressNatures(spec.Scope); err != nil {
+		return CanonicalSubmission{}, err
+	}
 	digest, err := canonicalizeSubmissionPayloadUnder(CustomerSupplementShapeVersion, spec)
 	if err != nil {
 		return CanonicalSubmission{}, err
@@ -193,6 +196,9 @@ func CanonicalizeCustomerSourceDataAmendment(spec SourceDataAmendmentPayloadSpec
 		if !entry.valid() {
 			return CanonicalSourceDataAmendment{}, ErrInvalidSubmissionPayload
 		}
+	}
+	if err := checkAddressNatures(entries); err != nil {
+		return CanonicalSourceDataAmendment{}, err
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].Name() != entries[j].Name() {

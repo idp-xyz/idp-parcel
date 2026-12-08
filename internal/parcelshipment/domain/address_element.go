@@ -19,8 +19,8 @@ func SenderPlaceDataGroup() SourceDataGroupReference {
 }
 
 // AddressElementName 是地址要素的封闭名集。邮编与国家 / 地区码是分区表（PP）与服务区域（NR）要的两格；省州、城市、
-// 街道地址、联系人姓名与联系电话是派送、面单与客服要对上人的五格（dox/decisions.md「寄收件人资料」）。再长一格要先回
-// CONTEXT 词条改封闭集。
+// 街道地址、联系人姓名与联系电话是派送、面单与客服要对上人的五格（dox/decisions.md「寄收件人资料」）；地址性质是计价卡上
+// 住宅附加费要读的一格（dox/decisions.md「寄收件人资料」）。再长一格要先回 CONTEXT 词条改封闭集。
 //
 // 后五格带着个人信息：只留在委托快照与资料版本上，由委托查阅交给持有读面的人；过界的地理投影（CarriedGeoProjection）
 // 不带它们。
@@ -35,19 +35,21 @@ const (
 	AddressLineElement
 	ContactNameElement
 	ContactPhoneElement
+	AddressNatureElement
 
 	// addressElementEnd 不是要素，是遍历的上界：新要素加在它前面，读、存、判在场就都看得见。
 	addressElementEnd
 )
 
 var addressElementWords = [addressElementEnd]string{
-	PostalCodeElement:   "POSTAL_CODE",
-	CountryCodeElement:  "COUNTRY_CODE",
-	RegionElement:       "REGION",
-	CityElement:         "CITY",
-	AddressLineElement:  "ADDRESS_LINE",
-	ContactNameElement:  "CONTACT_NAME",
-	ContactPhoneElement: "CONTACT_PHONE",
+	PostalCodeElement:    "POSTAL_CODE",
+	CountryCodeElement:   "COUNTRY_CODE",
+	RegionElement:        "REGION",
+	CityElement:          "CITY",
+	AddressLineElement:   "ADDRESS_LINE",
+	ContactNameElement:   "CONTACT_NAME",
+	ContactPhoneElement:  "CONTACT_PHONE",
+	AddressNatureElement: "ADDRESS_NATURE",
 }
 
 func (name AddressElementName) String() string {
@@ -108,6 +110,12 @@ func (elements AddressElements) PostalCode() (string, bool) {
 // CountryCode 的第二个返回值为假即该范围上没报国家 / 地区码。
 func (elements AddressElements) CountryCode() (string, bool) {
 	return elements.Value(CountryCodeElement)
+}
+
+// AddressNature 的第二个返回值为假即该范围上没报地址性质。报了的值只会是 AddressNatureWords 里的一个词：规范化那道门
+// 拒词表外的值（checkAddressNatures）。
+func (elements AddressElements) AddressNature() (string, bool) {
+	return elements.Value(AddressNatureElement)
 }
 
 // Empty 报告每个要素都缺席——「要素缺席答缺」那一格的整体判据，读口据此不必逐格问。

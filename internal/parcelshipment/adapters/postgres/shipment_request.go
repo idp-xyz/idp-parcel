@@ -404,6 +404,8 @@ type addressElementsDocument struct {
 	AddressLine  string `json:"addressLine,omitempty"`
 	ContactName  string `json:"contactName,omitempty"`
 	ContactPhone string `json:"contactPhone,omitempty"`
+	// 地址性质也是后来加的一格：早于它的快照没有这个键，读回即没报。零迁移。
+	AddressNature string `json:"addressNature,omitempty"`
 }
 
 // cell 交回某个要素在文档里的那一格；集外的名字没有格。存与读都按 domain.AddressElementNames 走这一处，封闭集加了名字
@@ -424,6 +426,8 @@ func (document *addressElementsDocument) cell(element domain.AddressElementName)
 		return &document.ContactName
 	case domain.ContactPhoneElement:
 		return &document.ContactPhone
+	case domain.AddressNatureElement:
+		return &document.AddressNature
 	default:
 		return nil
 	}

@@ -125,3 +125,10 @@ test('货物明细整段重报：没勾不送；勾了要有内容，装箱分�
     ['货物明细与装箱分配（整段重报）'],
   );
 });
+
+test('只补收件地址性质：草案里只有那一格，摘要点出「收件地址性质」', () => {
+  const filled = form({ recipient: { ...blank.recipient, addressNature: 'RESIDENTIAL' } });
+  deepEqual(supplementProblems(filled, parcels), {});
+  deepEqual(supplementDraftOf(target, filled).recipient, { addressNature: 'RESIDENTIAL' });
+  deepEqual(supplementSummaryOf(filled, parcels, (id) => id), ['收件地址性质']);
+});

@@ -342,6 +342,8 @@ export interface AddressPlaceRecord {
   addressLine?: string;
   contactName?: string;
   contactPhone?: string;
+  /** 地址性质原词:COMMERCIAL 商业 / RESIDENTIAL 住宅;没报即缺席。 */
+  addressNature?: string;
 }
 
 /** 列表:空结果仍是 LISTED + 空数组(空列表不泄露任何存在性,是正常业务答案)。 */
@@ -812,6 +814,11 @@ export interface ShipmentRequestDraft {
   recipientRegion?: string;
   recipientPostalCode?: string;
   recipientCountryCode?: string;
+  /**
+   * 收件地址性质:COMMERCIAL 商业 / RESIDENTIAL 住宅。可以不带;不带时价卡上按住宅与否加收的那类规则算不出价,
+   * 按待判断处理,不替客户猜。带了词表外的值服务端拒。
+   */
+  recipientAddressNature?: 'COMMERCIAL' | 'RESIDENTIAL';
   /** 目的服务范围。 */
   destinationServiceScope: string;
   parcels: DeclaredParcelDraft[];
@@ -853,6 +860,7 @@ export interface OnBehalfPlacePatch {
   region?: string;
   postalCode?: string;
   countryCode?: string;
+  addressNature?: 'COMMERCIAL' | 'RESIDENTIAL';
 }
 
 /** 代录补充里一件包裹要补的格。毛重两格、外廓四格各是一组,服务端按组整换;装箱分配只随货物明细整段重报。 */

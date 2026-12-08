@@ -84,6 +84,7 @@ type supplementDraft struct {
 	RecipientRegion           string                  `json:"recipientRegion"`
 	RecipientPostalCode       string                  `json:"recipientPostalCode"`
 	RecipientCountryCode      string                  `json:"recipientCountryCode"`
+	RecipientAddressNature    string                  `json:"recipientAddressNature"`
 	DestinationServiceScope   string                  `json:"destinationServiceScope"`
 	Parcels                   []supplementParcelDraft `json:"parcels"`
 	// Goods 是新版本的货物明细，补充整份重报（ADR-0373 决定四）。
@@ -126,6 +127,7 @@ func (draft supplementDraft) content() submissionDraft {
 		RecipientRegion:           draft.RecipientRegion,
 		RecipientPostalCode:       draft.RecipientPostalCode,
 		RecipientCountryCode:      draft.RecipientCountryCode,
+		RecipientAddressNature:    draft.RecipientAddressNature,
 		DestinationServiceScope:   draft.DestinationServiceScope,
 		Parcels:                   parcels,
 		Goods:                     draft.Goods,

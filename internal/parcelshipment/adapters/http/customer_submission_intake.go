@@ -139,21 +139,24 @@ type submissionDraft struct {
 	// 国家 / 地区码。译成按封闭要素名命名的范围条目，随同一次规范化既进摘要又挑成要素子段进命令。每格都可缺席——缺席即
 	// 那一格没报；哪几格必须报由服务产品采用的提交条件说，不在这道口上拒。
 	// 它们是本仓自己那张页面的草案字段，不是任何租户的渠道字段名。
-	SenderName              string                `json:"senderName"`
-	SenderPhone             string                `json:"senderPhone"`
-	SenderAddress           string                `json:"senderAddress"`
-	SenderCity              string                `json:"senderCity"`
-	SenderRegion            string                `json:"senderRegion"`
-	SenderPostalCode        string                `json:"senderPostalCode"`
-	SenderCountryCode       string                `json:"senderCountryCode"`
-	RecipientRelation       string                `json:"recipientRelation"`
-	RecipientName           string                `json:"recipientName"`
-	RecipientPhone          string                `json:"recipientPhone"`
-	RecipientAddress        string                `json:"recipientAddress"`
-	RecipientCity           string                `json:"recipientCity"`
-	RecipientRegion         string                `json:"recipientRegion"`
-	RecipientPostalCode     string                `json:"recipientPostalCode"`
-	RecipientCountryCode    string                `json:"recipientCountryCode"`
+	SenderName           string `json:"senderName"`
+	SenderPhone          string `json:"senderPhone"`
+	SenderAddress        string `json:"senderAddress"`
+	SenderCity           string `json:"senderCity"`
+	SenderRegion         string `json:"senderRegion"`
+	SenderPostalCode     string `json:"senderPostalCode"`
+	SenderCountryCode    string `json:"senderCountryCode"`
+	RecipientRelation    string `json:"recipientRelation"`
+	RecipientName        string `json:"recipientName"`
+	RecipientPhone       string `json:"recipientPhone"`
+	RecipientAddress     string `json:"recipientAddress"`
+	RecipientCity        string `json:"recipientCity"`
+	RecipientRegion      string `json:"recipientRegion"`
+	RecipientPostalCode  string `json:"recipientPostalCode"`
+	RecipientCountryCode string `json:"recipientCountryCode"`
+	// RecipientAddressNature 是收件地址性质，COMMERCIAL 或 RESIDENTIAL，可缺席；词表外的值在规范化那道门拒（4xx）。缺席
+	// 即没报，进不了摘要，带这一格之前的载荷摘要照旧。
+	RecipientAddressNature  string                `json:"recipientAddressNature"`
 	DestinationServiceScope string                `json:"destinationServiceScope"`
 	Parcels                 []declaredParcelDraft `json:"parcels"`
 	// Goods 是委托级的货物明细（ADR-0373），PlatformShipment 是平台货件段（ADR-0374），都可缺席。
@@ -530,7 +533,8 @@ func scopeEntries(draft submissionDraft) []domain.CanonicalContentEntry {
 			domain.ContactNameElement: draft.RecipientName, domain.ContactPhoneElement: draft.RecipientPhone,
 			domain.AddressLineElement: draft.RecipientAddress, domain.CityElement: draft.RecipientCity,
 			domain.RegionElement: draft.RecipientRegion, domain.PostalCodeElement: draft.RecipientPostalCode,
-			domain.CountryCodeElement: draft.RecipientCountryCode,
+			domain.CountryCodeElement:   draft.RecipientCountryCode,
+			domain.AddressNatureElement: draft.RecipientAddressNature,
 		},
 	} {
 		for element, value := range values {

@@ -61,6 +61,7 @@ func (adapter *SubmissionDeclarations) LoadSubmissionDeclaration(
 		Parcels:        make([]ppports.DeclaredParcel, 0, len(parcels)),
 		Route:          postalRouteOf(declaration),
 		ServiceProduct: serviceProductOf(declaration.RequestedServiceProduct()),
+		AddressNature:  addressNatureOf(declaration),
 	}
 	for _, parcel := range parcels {
 		declared := ppports.DeclaredParcel{Parcel: parcel.Parcel().String()}
@@ -104,6 +105,20 @@ func measurementOf(measurement psdomain.DeclaredMeasurement) (*ppdomain.Weight, 
 		return nil, nil
 	}
 	return &weight, &dimensions
+}
+
+// addressNatureOf 取收件那一侧报的地址性质。委托那头规范化时已按同一组词拒过词表外的值，这里译不成只可能是两边词表走散了：
+// 当没报交回，读它的卡答待判断，不猜。
+func addressNatureOf(declaration psdomain.SubmissionVersionDeclaration) *ppdomain.AddressNature {
+	raw, declared := declaration.DestinationAddressNature()
+	if !declared {
+		return nil
+	}
+	nature, err := ppdomain.NewAddressNature(raw)
+	if err != nil {
+		return nil
+	}
+	return &nature
 }
 
 // postalRouteOf 把两段邮编拼成邮编路线；收件邮编没报即没有路线。拼法取 PostalRouteFromDeclared：与正式评价的输入解析器

@@ -57,6 +57,11 @@ func (declaration SubmissionVersionDeclaration) DestinationPostalCode() (string,
 	return declaration.destination.PostalCode()
 }
 
+// DestinationAddressNature 交回收件那一侧报的地址性质；没报即第二个返回值为假。
+func (declaration SubmissionVersionDeclaration) DestinationAddressNature() (string, bool) {
+	return declaration.destination.AddressNature()
+}
+
 // SubmissionVersionDeclarationFor 按提交版本标识答那一版上的申报。版本不在本委托上答 false——当前版本与此前各版都认，取哪一版
 // 由调用方指名：一次控制请求钉的是它当时判断的那一版，换代之后那一版的申报仍是真话。
 func (request ShipmentRequest) SubmissionVersionDeclarationFor(versionID SubmissionVersionID) (SubmissionVersionDeclaration, bool) {

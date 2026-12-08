@@ -210,6 +210,9 @@ func (canonical CanonicalSubmission) RequestedServiceProduct() DeclaredServicePr
 // 既有摘要用例照旧钉它）；要素由 AddressElementsOf 从同一份 Scope 条目按寄 / 收两范围各挑一次，其余条目只进摘要、
 // 不留原文（pp-seams/05 裁决 1）。接单入口只调这一个：摘要算不出来时内容也不交，两样出自同一道门。
 func CanonicalizeSubmission(spec SubmissionPayloadSpec) (CanonicalSubmission, error) {
+	if err := checkAddressNatures(spec.Scope); err != nil {
+		return CanonicalSubmission{}, err
+	}
 	digest, err := CanonicalizeSubmissionPayload(spec)
 	if err != nil {
 		return CanonicalSubmission{}, err

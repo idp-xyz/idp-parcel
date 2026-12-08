@@ -15,6 +15,7 @@ import {
 import { Field, inputClass, NoticeCard } from './controls';
 import { emptyGoodsLine } from './goods-form';
 import { GoodsLinesEditor } from './GoodsLinesEditor';
+import { addressNatureWords } from './shipment-journey';
 import { originalHint } from './on-behalf';
 import {
   emptySupplementForm,
@@ -61,6 +62,7 @@ function sectionOfProblem(key: string): SectionKey | null {
 const nowWord = (value: string | undefined) => (value ? `现为 ${value}` : '运单上没报');
 
 const placeNow: Record<keyof PlacePatchForm, keyof AddressPlaceRecord> = {
+  addressNature: 'addressNature',
   name: 'contactName',
   phone: 'contactPhone',
   countryCode: 'countryCode',
@@ -181,6 +183,27 @@ export function OnBehalfSupplementPanel({ view, onClose, onDone }: { view: Shipm
             </Field>
           </div>
         ))}
+        {side === 'recipient' ? (
+          <div className="col-span-2">
+            <Field
+              label="收件地址性质"
+              hint={nowWord(record?.addressNature ? (addressNatureWords[record.addressNature] ?? record.addressNature) : undefined)}
+            >
+              <select
+                className={inputClass}
+                value={form.recipient.addressNature}
+                onChange={(event) => {
+                  const value = event.target.value as PlacePatchForm['addressNature'];
+                  update((current) => ({ recipient: { ...current.recipient, addressNature: value } }));
+                }}
+              >
+                <option value="">不改</option>
+                <option value="COMMERCIAL">商业地址</option>
+                <option value="RESIDENTIAL">住宅地址</option>
+              </select>
+            </Field>
+          </div>
+        ) : null}
       </div>
     </fieldset>
   );

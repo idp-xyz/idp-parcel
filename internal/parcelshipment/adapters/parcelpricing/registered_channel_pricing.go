@@ -84,6 +84,16 @@ func (source *RegisteredChannelPricing) PricingInputFor(ctx context.Context, que
 	if err != nil {
 		return none, false, fmt.Errorf("%w: %v", ErrChannelPricingInputUnavailable, err)
 	}
+	// 收件地址性质报了才带上；没报不带，住宅附加费那类规则在计价那头答待判断。
+	if facts.DestinationAddressNature != "" {
+		nature, err := ppdomain.NewAddressNature(facts.DestinationAddressNature)
+		if err != nil {
+			return none, false, fmt.Errorf("%w: address nature: %v", ErrChannelPricingInputUnavailable, err)
+		}
+		if input, err = input.WithAddressNature(nature); err != nil {
+			return none, false, fmt.Errorf("%w: %v", ErrChannelPricingInputUnavailable, err)
+		}
+	}
 	return input, true, nil
 }
 

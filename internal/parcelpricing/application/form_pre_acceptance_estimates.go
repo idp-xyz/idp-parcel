@@ -242,6 +242,7 @@ func (handler *FormPreAcceptanceEstimatesHandler) estimate(
 			Dimensions:     parcel.Dimensions,
 			Route:          declaration.Route,
 			Settlement:     &settlement,
+			AddressNature:  declaration.AddressNature,
 			ServiceProduct: declaration.ServiceProduct,
 		})
 		positions = append(positions, index)
@@ -428,6 +429,12 @@ func (handler *FormPreAcceptanceEstimatesHandler) estimateWholeShipment(
 	}
 	if declaration.ServiceProduct.Declared() {
 		input, err = input.WithServiceProduct(declaration.ServiceProduct)
+		if err != nil {
+			return FormPreAcceptanceEstimatesResult{}, fmt.Errorf("pre-acceptance shipment estimate: %w", err)
+		}
+	}
+	if declaration.AddressNature != nil {
+		input, err = input.WithAddressNature(*declaration.AddressNature)
 		if err != nil {
 			return FormPreAcceptanceEstimatesResult{}, fmt.Errorf("pre-acceptance shipment estimate: %w", err)
 		}

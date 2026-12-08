@@ -48,6 +48,8 @@ type onBehalfPlacePatch struct {
 	Region      string `json:"region"`
 	PostalCode  string `json:"postalCode"`
 	CountryCode string `json:"countryCode"`
+	// AddressNature 是地址性质，COMMERCIAL 或 RESIDENTIAL；只在收件一段有意义，寄件一段带了照样按词表核、照样落。
+	AddressNature string `json:"addressNature"`
 }
 
 // onBehalfParcelPatch 是一件包裹要补的格，按委托查阅上的包裹标识指名。毛重的值与单位是一组、外廓四格是一组：组里带了任何
@@ -224,7 +226,7 @@ func (patch onBehalfPlacePatch) byElement() map[domain.AddressElementName]string
 		domain.ContactNameElement: patch.Name, domain.ContactPhoneElement: patch.Phone,
 		domain.AddressLineElement: patch.Address, domain.CityElement: patch.City,
 		domain.RegionElement: patch.Region, domain.PostalCodeElement: patch.PostalCode,
-		domain.CountryCodeElement: patch.CountryCode,
+		domain.CountryCodeElement: patch.CountryCode, domain.AddressNatureElement: patch.AddressNature,
 	}
 }
 

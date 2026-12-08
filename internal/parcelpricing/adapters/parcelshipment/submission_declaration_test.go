@@ -303,3 +303,36 @@ func TestUnbuildableReferencesAndProviderGapsAnswerInvisible(t *testing.T) {
 		t.Fatal("缺读口却装配成功")
 	}
 }
+
+// Covers: 受理前估价从这一版申报的收件资料带上地址性质；没报即 nil，读它的卡答待判断。
+func TestASubmissionDeclarationCarriesTheRecipientAddressNature(t *testing.T) {
+	elements := postalCodes(t, "200000", "90001")
+	nature, err := psdomain.NewCanonicalContentEntry(psdomain.AddressElementEntryName(psdomain.DeliveryPlaceDataGroup(), psdomain.AddressNatureElement), "COMMERCIAL")
+	if err != nil {
+		t.Fatal(err)
+	}
+	postal, err := psdomain.NewCanonicalContentEntry(psdomain.AddressElementEntryName(psdomain.DeliveryPlaceDataGroup(), psdomain.PostalCodeElement), "90001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withNature := psdomain.NewDeclaredAddressElements(elements.InGroup(psdomain.SenderPlaceDataGroup()),
+		psdomain.AddressElementsOf(psdomain.DeliveryPlaceDataGroup(), []psdomain.CanonicalContentEntry{postal, nature}))
+	for label, case_ := range map[string]struct {
+		elements psdomain.DeclaredAddressElements
+		want     string
+	}{"报了": {withNature, "COMMERCIAL"}, "没报": {elements, ""}} {
+		request := submittedRequest(t, []string{"parcel-1"}, case_.elements, profileFor(t, "parcel-1", "1.50", "KG"))
+		declaration, found, err := newAdapter(t, &declarationViewDouble{request: request}).LoadSubmissionDeclaration(context.Background(),
+			value(t, ppdomain.NewTenantID, "tenant-1"), "request-1", "version-1")
+		if err != nil || !found {
+			t.Fatalf("%s：found = %t err = %v", label, found, err)
+		}
+		got := ""
+		if declaration.AddressNature != nil {
+			got = declaration.AddressNature.String()
+		}
+		if got != case_.want {
+			t.Fatalf("%s：地址性质 = %q，想要 %q", label, got, case_.want)
+		}
+	}
+}

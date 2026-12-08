@@ -204,3 +204,28 @@ func TestTheBuyPlanOfACandidateIsTheRegisteredVersionFromThePriceCardRegister(t 
 		t.Fatal("登了卡的候选没有经过评价")
 	}
 }
+
+// Covers: 收件地址性质随这一件的委托带进择优的计价输入——报了就带，住宅附加费那类规则按它判；没报不带，计价那头答待判断，
+// 不在这里补默认。
+func TestTheSelectionPricingInputCarriesTheDeclaredAddressNature(t *testing.T) {
+	query := parcelQuery(t)
+	residential := declaredFacts()
+	residential.DestinationAddressNature = "RESIDENTIAL"
+	source, _ := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: residential, found: true}, nil)
+	input, configured, err := source.PricingInputFor(context.Background(), query)
+	if err != nil || !configured {
+		t.Fatalf("计价输入：configured = %v %v", configured, err)
+	}
+	if nature, declared := input.AddressNature(); !declared || nature != ppdomain.AddressNatureResidential {
+		t.Fatalf("地址性质 = %q/%v，想要 RESIDENTIAL", nature, declared)
+	}
+
+	undeclared, _ := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true}, nil)
+	input, _, err = undeclared.PricingInputFor(context.Background(), query)
+	if err != nil {
+		t.Fatalf("没报地址性质：%v", err)
+	}
+	if _, declared := input.AddressNature(); declared {
+		t.Fatal("没报地址性质却带了一个")
+	}
+}

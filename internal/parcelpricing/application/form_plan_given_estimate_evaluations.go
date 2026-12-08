@@ -62,6 +62,7 @@ type PlanGivenEstimateDeclaration struct {
 	Zone           string
 	Route          *domain.PostalRoute
 	Settlement     *domain.Currency
+	AddressNature  *domain.AddressNature
 	Comparison     *domain.Currency
 	Facts          []domain.VersionedFactReference
 	ServiceProduct domain.ServiceProductReference
@@ -255,6 +256,7 @@ func (declaration PlanGivenEstimateDeclaration) estimateCommand(tenant domain.Te
 		Zone:           declaration.Zone,
 		Route:          declaration.Route,
 		Settlement:     declaration.Settlement,
+		AddressNature:  declaration.AddressNature,
 		ServiceProduct: declaration.ServiceProduct,
 	}
 }

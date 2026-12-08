@@ -18,8 +18,12 @@ func TestEveryAddressElementSurvivesTheSnapshotAndReachesTheDetailView(t *testin
 	var entries []domain.CanonicalContentEntry
 	for _, group := range []domain.SourceDataGroupReference{domain.SenderPlaceDataGroup(), domain.DeliveryPlaceDataGroup()} {
 		for _, element := range domain.AddressElementNames() {
-			entry, err := domain.NewCanonicalContentEntry(
-				domain.AddressElementEntryName(group, element), "SYN "+group.String()+" "+element.String())
+			value := "SYN " + group.String() + " " + element.String()
+			if element == domain.AddressNatureElement {
+				// 地址性质只收词表里的词，规范化那道门拒别的串。
+				value = "RESIDENTIAL"
+			}
+			entry, err := domain.NewCanonicalContentEntry(domain.AddressElementEntryName(group, element), value)
 			if err != nil {
 				t.Fatalf("要素条目：%v", err)
 			}
@@ -55,6 +59,9 @@ func TestEveryAddressElementSurvivesTheSnapshotAndReachesTheDetailView(t *testin
 	}
 	for _, element := range domain.AddressElementNames() {
 		want := "SYN DELIVERY_PLACE " + element.String()
+		if element == domain.AddressNatureElement {
+			want = "RESIDENTIAL"
+		}
 		got, declared := stored.CurrentSubmissionVersion().DeclaredElements().InGroup(domain.DeliveryPlaceDataGroup()).Value(element)
 		if !declared || got != want {
 			t.Fatalf("收件 %s = %q declared = %v, want %q", element, got, declared, want)
@@ -71,6 +78,7 @@ func TestEveryAddressElementSurvivesTheSnapshotAndReachesTheDetailView(t *testin
 			PostalCode: "SYN " + group + " POSTAL_CODE", CountryCode: "SYN " + group + " COUNTRY_CODE",
 			Region: "SYN " + group + " REGION", City: "SYN " + group + " CITY", AddressLine: "SYN " + group + " ADDRESS_LINE",
 			ContactName: "SYN " + group + " CONTACT_NAME", ContactPhone: "SYN " + group + " CONTACT_PHONE",
+			AddressNature: "RESIDENTIAL",
 		}
 	}
 	if detail.Origin != wantPlace("SENDER_PLACE") {

@@ -67,6 +67,7 @@ type amendmentDraft struct {
 	AddressLine            *string `json:"addressLine"`
 	ContactName            *string `json:"contactName"`
 	ContactPhone           *string `json:"contactPhone"`
+	AddressNature          *string `json:"addressNature"`
 	DeclaredWeightValue    string  `json:"declaredWeightValue"`
 	DeclaredWeightUnit     string  `json:"declaredWeightUnit"`
 	DeclaredLength         string  `json:"declaredLength"`
@@ -84,6 +85,7 @@ func (draft amendmentDraft) elementFields() map[domain.AddressElementName]*strin
 		domain.PostalCodeElement: draft.PostalCode, domain.CountryCodeElement: draft.CountryCode,
 		domain.RegionElement: draft.Region, domain.CityElement: draft.City, domain.AddressLineElement: draft.AddressLine,
 		domain.ContactNameElement: draft.ContactName, domain.ContactPhoneElement: draft.ContactPhone,
+		domain.AddressNatureElement: draft.AddressNature,
 	}
 }
 

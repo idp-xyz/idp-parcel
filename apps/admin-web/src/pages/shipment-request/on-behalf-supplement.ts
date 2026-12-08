@@ -16,6 +16,8 @@ export interface PlacePatchForm {
   region: string;
   city: string;
   address: string;
+  /** 只在收件一段有意义,只有收件那一段摆这一格;空即不改。 */
+  addressNature: '' | 'COMMERCIAL' | 'RESIDENTIAL';
 }
 
 /** 一件包裹要补的格。毛重两格是一组、外廓四格是一组：服务端按组整换，所以要填就填全。 */
@@ -47,7 +49,16 @@ export interface SupplementForm {
   packing: PackingMatrix;
 }
 
-export const emptyPlacePatch: PlacePatchForm = { name: '', phone: '', countryCode: '', postalCode: '', region: '', city: '', address: '' };
+export const emptyPlacePatch: PlacePatchForm = {
+  name: '',
+  phone: '',
+  countryCode: '',
+  postalCode: '',
+  region: '',
+  city: '',
+  address: '',
+  addressNature: '',
+};
 
 export const emptyParcelPatch: ParcelPatchForm = {
   weight: '',
@@ -78,7 +89,7 @@ export function emptySupplementForm(parcelCount: number): SupplementForm {
 }
 
 /** 地址要素各格在屏上的叫法，按表单上的次序。 */
-export const placeFieldWords: ReadonlyArray<[keyof PlacePatchForm, string]> = [
+export const placeFieldWords: ReadonlyArray<[Exclude<keyof PlacePatchForm, 'addressNature'>, string]> = [
   ['countryCode', '国家或地区'],
   ['postalCode', '邮编'],
   ['region', '省或州'],
@@ -109,6 +120,7 @@ export function supplementSummaryOf(form: SupplementForm, parcels: readonly Decl
     ['收件', form.recipient],
   ] as const) {
     for (const [field, word] of placeFieldWords) if (filled(place[field])) named.push(`${side}${word}`);
+    if (place.addressNature !== '') named.push(`${side}地址性质`);
   }
   form.parcels.forEach((parcel, index) => {
     const record = parcels[index];
@@ -175,6 +187,7 @@ function placePatchOf(place: PlacePatchForm): OnBehalfPlacePatch | undefined {
     const value = place[field].trim();
     if (value !== '') patch[field] = value;
   }
+  if (place.addressNature !== '') patch.addressNature = place.addressNature;
   return Object.keys(patch).length > 0 ? patch : undefined;
 }
 

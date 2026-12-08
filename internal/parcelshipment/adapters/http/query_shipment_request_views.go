@@ -370,6 +370,8 @@ type addressPlaceBody struct {
 	AddressLine  string `json:"addressLine,omitempty"`
 	ContactName  string `json:"contactName,omitempty"`
 	ContactPhone string `json:"contactPhone,omitempty"`
+	// addressNature 是地址性质原词，没报整键缺席。
+	AddressNature string `json:"addressNature,omitempty"`
 }
 
 type declaredParcelBody struct {
@@ -470,13 +472,14 @@ func addressPlaceBodyOf(place ports.AddressPlaceViewRecord) *addressPlaceBody {
 		return nil
 	}
 	return &addressPlaceBody{
-		PostalCode:   place.PostalCode,
-		CountryCode:  place.CountryCode,
-		Region:       place.Region,
-		City:         place.City,
-		AddressLine:  place.AddressLine,
-		ContactName:  place.ContactName,
-		ContactPhone: place.ContactPhone,
+		PostalCode:    place.PostalCode,
+		CountryCode:   place.CountryCode,
+		Region:        place.Region,
+		City:          place.City,
+		AddressLine:   place.AddressLine,
+		ContactName:   place.ContactName,
+		ContactPhone:  place.ContactPhone,
+		AddressNature: place.AddressNature,
 	}
 }
 
