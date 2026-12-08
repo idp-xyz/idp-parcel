@@ -77,6 +77,20 @@ test('当前状态取最后一条已归类条目的里程碑经词典；一条�
   equal(currentStatusLabelOf(trackingRowOf(record([entry({})]))), '未归类');
 });
 
+// Covers: 事后补录的承运商轨迹追加在投影末尾，发生却在签收之前——最后一步与当前状态都按业务发生时间取，不按条目位置。
+test('补录的早先轨迹排在末尾也不顶替签收', () => {
+  const row = trackingRowOf(
+    record([
+      entry({ source: 'TRANSPORT_FULFILLMENT', fact: 'H-1', kind: 'handover-handed-over', milestone: 'IN_TRANSIT', occurredAt: '2026-12-08T10:13:00Z' }),
+      entry({ source: 'TRANSPORT_FULFILLMENT', fact: 'D-1', kind: 'effective-delivery', milestone: 'DELIVERED', occurredAt: '2026-12-08T10:27:16Z' }),
+      entry({ source: 'TRANSPORT_FULFILLMENT', fact: 'X-1', kind: 'external-carrier-tracking', occurredAt: '2026-12-08T10:27:00Z' }),
+      entry({ source: 'TRANSPORT_FULFILLMENT', fact: 'X-0', kind: 'handover-handed-over', milestone: 'IN_TRANSIT', occurredAt: '2026-12-08T10:22:00Z' }),
+    ]),
+  );
+  deepEqual(progressPhrasesOf(row), ['已签收']);
+  equal(currentStatusLabelOf(row), '已签收');
+});
+
 test('状态胶囊只在到手的这一页上按词筛，答复次序原样保留；计数按词', () => {
   const rows = [
     trackingRowOf(record([entry({ milestone: 'IN_TRANSIT' })], { parcel: 'DPCL-B', version: 'PRJ-B', derivedAt: '2026-10-28T11:00:00Z' })),

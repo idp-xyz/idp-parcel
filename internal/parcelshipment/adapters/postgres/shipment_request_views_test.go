@@ -357,6 +357,40 @@ func TestFindVisibleReturnsTheWholeDetail(t *testing.T) {
 	}
 }
 
+// Covers: 拒绝是终局，详情要带出没过的检查（组、件、原因），过了的不列——客服据此说得出为什么拒。
+func TestFindVisibleCarriesTheFailedChecksOfARejection(t *testing.T) {
+	views, repository, _, transactor := newShipmentRequestViewsWithJudgments(t)
+	ctx := t.Context()
+
+	identity := requestScopedIdentity(t, "tenant-1", "customer-1", "view-r1")
+	mustInsert(t, transactor, ctx, repository,
+		scopedSubmittedRequest(t, "tenant-1", "customer-1", "view-r1", "REQ-R1", submittedAtFixture))
+	loaded, _, err := repository.FindBySourceIdentity(ctx, identity)
+	if err != nil {
+		t.Fatalf("读回：%v", err)
+	}
+	spec := acceptanceDecisionSpec(t)
+	spec.Checks = spec.Checks[:len(spec.Checks)-1]
+	spec.Checks = append(spec.Checks, parcelCheck(t, domain.NetworkReachabilityCheck, "parcel-2", domain.CheckFailed, "REACHABILITY_UNREACHABLE"))
+	rejected, err := loaded.Decide(spec)
+	if err != nil {
+		t.Fatalf("形成拒绝：%v", err)
+	}
+	mustSave(t, transactor, ctx, repository, identity, rejected)
+
+	detail, found, err := views.FindVisibleByID(ctx, viewScope(t, "tenant-1", "customer-1"), mustBuild(t, domain.NewShipmentRequestID, "REQ-R1"))
+	if err != nil || !found {
+		t.Fatalf("查阅详情：found=%v err=%v", found, err)
+	}
+	if detail.Decision.Accepted || len(detail.Decision.FailedChecks) != 1 {
+		t.Fatalf("决定 = %+v, want 拒绝且只列一项没过的检查", detail.Decision)
+	}
+	if failed := detail.Decision.FailedChecks[0]; failed.Group != domain.NetworkReachabilityCheck ||
+		failed.Parcel != "parcel-2" || failed.Reason != "REACHABILITY_UNREACHABLE" {
+		t.Fatalf("没过的检查 = %+v", failed)
+	}
+}
+
 // Covers: ADR-0383 决定四——委托详情的「上次处理」读处理尝试表上这份委托当前这一版任务最近落下的一条：
 //   - 按发生时刻取最近，同一时刻按续办引用定先后，答案不随扫描顺序变；
 //   - 别的版本上的尝试不算（任务随版本重立，ADR-0045）；

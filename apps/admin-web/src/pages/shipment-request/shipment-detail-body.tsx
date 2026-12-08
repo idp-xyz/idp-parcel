@@ -24,6 +24,7 @@ import { majorUnitMoney } from './major-unit-money';
 import { chargesInForce, chargeTotalOf, exceptionAlertOf, historyItemsOf, type ParcelJourney } from './parcel-journey';
 import { PreAcceptanceFinancialControl } from './PreAcceptanceFinancialControl';
 import { documentNumberAbsenceNoteOf } from './ref-no';
+import { rejectionReasonsOf } from './rejection-reasons';
 import { ParcelNo } from './refs';
 import {
   JourneyAlert,
@@ -110,6 +111,7 @@ export function ShipmentDetailBody({
   const country = (code: string) => countryLabel(code, refdata);
   const exceptionAlert = journey.exceptions ? exceptionAlertOf(journey.exceptions.cases, journey.exceptions.signals) : undefined;
   const openCases = (journey.exceptions?.cases ?? []).some((item) => !item.closedAt);
+  const rejectionReasons = rejectionReasonsOf(view.decision);
 
   const steps = progressSteps({
     requestState: view.state,
@@ -128,6 +130,12 @@ export function ShipmentDetailBody({
 
   return (
     <div className="flex flex-col gap-4 px-4 py-4 type-body">
+      {rejectionReasons.length > 0 ? (
+        <JourneyAlert
+          title="这一票为什么被拒"
+          guides={rejectionReasons.map((text, index) => ({ code: `rejection-${index}`, text, onServiceProduct: false }))}
+        />
+      ) : null}
       {missing.length > 0 ? (
         <JourneyAlert
           title={dispatchGapSentence(missing)}

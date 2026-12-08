@@ -1754,6 +1754,17 @@ type AcceptanceDecisionViewRecord struct {
 	DecisionID domain.AcceptanceDecisionID
 	Accepted   bool
 	DecidedAt  time.Time
+	// FailedChecks 是决定里没过的那几项检查，按决定里的先后；接受时为空。拒绝是终局，不读这一格客服就说不出为什么拒。
+	FailedChecks []FailedAcceptanceCheckView
+	// ActiveRejectionReason 只在主动拒绝（含处置`拒绝`）时在场：拒绝方给的结构化原因，原样。
+	ActiveRejectionReason string
+}
+
+// FailedAcceptanceCheckView 是没过的一项检查：哪一组、哪一件（整份委托的检查缺席）、原因码（可缺）。
+type FailedAcceptanceCheckView struct {
+	Group  domain.AcceptanceCheckGroup
+	Parcel string
+	Reason string
 }
 
 // AcceptanceTaskViewRecord 是详情里当前接受判断任务的查阅面：任务阶段、最近一次没能

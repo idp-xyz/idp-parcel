@@ -544,6 +544,39 @@ func TestViewsDetailReportsTheWholeView(t *testing.T) {
 
 // Covers: CONTEXT「统一不可见结果」与 ADR-0022「!found 一律 404」——不存在、越权与
 // 其他作用域同一答复：404 + 单一 code，4xx 不带 outcome，也不带任何自由文本。
+// Covers: 拒绝的详情带出没过的检查与主动拒绝原因；组词用检查组的线上词。
+func TestViewsDetailCarriesWhyARequestWasRejected(t *testing.T) {
+	record := viewDetailRecord(t)
+	record.Decision.Accepted = false
+	record.Decision.ActiveRejectionReason = "SYN-REASON-1"
+	record.Decision.FailedChecks = []ports.FailedAcceptanceCheckView{
+		{Group: domain.NetworkReachabilityCheck, Parcel: "parcel-1", Reason: "REACHABILITY_UNREACHABLE"},
+	}
+	response := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)},
+		&viewsReaderDouble{detail: record, found: true},
+		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1")
+	var body struct {
+		Request struct {
+			Decision struct {
+				Kind                  string `json:"kind"`
+				ActiveRejectionReason string `json:"activeRejectionReason"`
+				FailedChecks          []struct {
+					Group, Parcel, Reason string
+				} `json:"failedChecks"`
+			} `json:"decision"`
+		} `json:"request"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	decision := body.Request.Decision
+	if decision.Kind != "REJECTED" || decision.ActiveRejectionReason != "SYN-REASON-1" || len(decision.FailedChecks) != 1 ||
+		decision.FailedChecks[0].Group != "NETWORK_REACHABILITY" || decision.FailedChecks[0].Parcel != "parcel-1" ||
+		decision.FailedChecks[0].Reason != "REACHABILITY_UNREACHABLE" {
+		t.Fatalf("拒绝摘要 = %+v", decision)
+	}
+}
+
 func TestViewsDetailAnswersInvisibleUniformly(t *testing.T) {
 	response := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)},
 		&viewsReaderDouble{found: false},

@@ -667,6 +667,19 @@ func detailRecord(
 			Accepted:   document.Decision.Accepted,
 			DecidedAt:  document.Decision.DecidedAt,
 		}
+		for _, check := range document.Decision.Checks {
+			if domain.CheckOutcome(check.Outcome) != domain.CheckFailed {
+				continue
+			}
+			detail.Decision.FailedChecks = append(detail.Decision.FailedChecks, ports.FailedAcceptanceCheckView{
+				Group:  domain.AcceptanceCheckGroup(check.Group),
+				Parcel: check.ParcelID,
+				Reason: check.Reason,
+			})
+		}
+		if document.Decision.ActiveRejection != nil {
+			detail.Decision.ActiveRejectionReason = document.Decision.ActiveRejection.Reason
+		}
 	}
 	return detail, nil
 }

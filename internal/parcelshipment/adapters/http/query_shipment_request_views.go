@@ -425,6 +425,15 @@ type decisionBody struct {
 	DecisionID string `json:"decisionId"`
 	Kind       string `json:"kind"`
 	DecidedAt  string `json:"decidedAt"`
+	// FailedChecks 与 ActiveRejectionReason 只在拒绝上可能在场：没过的检查（组词同接受规则包的检查组词）与主动拒绝的原因。
+	FailedChecks          []failedCheckBody `json:"failedChecks,omitempty"`
+	ActiveRejectionReason string            `json:"activeRejectionReason,omitempty"`
+}
+
+type failedCheckBody struct {
+	Group  string `json:"group"`
+	Parcel string `json:"parcel,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 func summaryBodyOf(record ports.ShipmentRequestSummaryRecord) requestSummaryBody {
@@ -544,9 +553,15 @@ func detailBodyOf(record ports.ShipmentRequestDetailRecord) requestDetailBody {
 			kind = "ACCEPTED"
 		}
 		body.Decision = &decisionBody{
-			DecisionID: record.Decision.DecisionID.String(),
-			Kind:       kind,
-			DecidedAt:  record.Decision.DecidedAt.UTC().Format(time.RFC3339Nano),
+			DecisionID:            record.Decision.DecisionID.String(),
+			Kind:                  kind,
+			DecidedAt:             record.Decision.DecidedAt.UTC().Format(time.RFC3339Nano),
+			ActiveRejectionReason: record.Decision.ActiveRejectionReason,
+		}
+		for _, check := range record.Decision.FailedChecks {
+			body.Decision.FailedChecks = append(body.Decision.FailedChecks, failedCheckBody{
+				Group: check.Group.String(), Parcel: check.Parcel, Reason: check.Reason,
+			})
 		}
 	}
 	return body

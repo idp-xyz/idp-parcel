@@ -113,6 +113,8 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   // 节点间交出是路上的一步（蓝），与运输的权威交接结果「已交接」（绿、成立）不是一个词，免得同词异色。
   'node-handover': info('已交出'),
   'effective-delivery': good('已签收'),
+  // 承运商回传的一条轨迹；原始状态词不进类型词，里程碑映射没收这一类时它就以这个词示出。
+  'external-carrier-tracking': info('承运商轨迹'),
   'declaration-submitted': info('已申报'),
   // 清关单立了、申报的提交版本成了：都是放行之前的一步，还不是海关的答复。
   'customs-case-established': info('已立清关单'),

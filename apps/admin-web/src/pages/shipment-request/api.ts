@@ -299,6 +299,10 @@ export interface DecisionRecord {
   decisionId: string;
   kind: 'ACCEPTED' | 'REJECTED';
   decidedAt: string;
+  /** 只在拒绝上可能在场：没过的检查。group 是接受规则包的检查组词；parcel 缺席即整份委托的检查；reason 可缺。 */
+  failedChecks?: { group: string; parcel?: string; reason?: string }[];
+  /** 只在主动拒绝（含处置「拒绝」）上在场：拒绝方给的原因，原样。 */
+  activeRejectionReason?: string;
 }
 
 export interface ShipmentRequestDetail extends ShipmentRequestSummary {

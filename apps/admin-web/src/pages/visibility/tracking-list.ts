@@ -37,13 +37,15 @@ export interface TrackingRow {
   currentCount: number;
   /**
    * 每源最后一条当前有效条目，按业务发生时间先后排、同时刻按 sourceOrder——读起来是「这票货先后经过了什么」；托运段的
-   * 终局往往最后发生，按服务链排会把「已完结」排到最前。每源内部条目按业务发生时间自然排序由派生侧保证，本页不另立判据。
+   * 终局往往最后发生，按服务链排会把「已完结」排到最前。
    */
   latestBySource: ProjectionEntryRecord[];
 }
 
 export function trackingRowOf(record: TrackingProjectionRecord): TrackingRow {
-  const current = currentEffectiveEntries(record.entries);
+  // 「最后」按业务发生时间算，不按条目在投影里的先后：派生侧把迟到的事实追加在末尾（领域不强制排序，插入位置属编排），
+  // 事后补录的承运商轨迹发生在签收之前、却排在签收之后，按位置取就会把它当成最后一步，连当前状态都被它改掉。同时刻保持原先后。
+  const current = [...currentEffectiveEntries(record.entries)].sort((left, right) => byInstant(left.occurredAt, right.occurredAt));
   const latest = new Map<string, ProjectionEntryRecord>();
   for (const entry of current) latest.set(entry.source, entry);
   const classified = current.filter((entry) => entry.milestone);
