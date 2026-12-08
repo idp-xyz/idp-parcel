@@ -34,6 +34,7 @@ const (
 	ConfigurationNotRegistered
 	ConfigurationNotAccepted
 	ConfigurationUndecided
+	ConfigurationCountryNotEnabled
 )
 
 func (outcome CaseConfigurationOutcome) String() string {
@@ -54,6 +55,8 @@ func (outcome CaseConfigurationOutcome) String() string {
 		return "NOT_ACCEPTED"
 	case ConfigurationUndecided:
 		return "UNDECIDED"
+	case ConfigurationCountryNotEnabled:
+		return "COUNTRY_NOT_ENABLED"
 	default:
 		return ""
 	}

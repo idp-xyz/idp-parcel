@@ -58,15 +58,16 @@ func (view *PortsPathsPointView) LoadCandidatePort(
 		appliesFrom  time.Time
 		appliesUntil *time.Time
 		displayName  *string
+		countryRaw   *string
 	)
 	err = querier.QueryRow(ctx,
-		`SELECT applies_from, applies_until, display_name
+		`SELECT applies_from, applies_until, display_name, country
 		   FROM customs_compliance.candidate_port
 		  WHERE tenant_id = $1 AND port_ref = $2
 		    AND applies_from <= $3
 		    AND (applies_until IS NULL OR applies_until > $3)`,
 		tenant.String(), port.String(), evaluatedAt.UTC(),
-	).Scan(&appliesFrom, &appliesUntil, &displayName)
+	).Scan(&appliesFrom, &appliesUntil, &displayName, &countryRaw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -78,7 +79,12 @@ func (view *PortsPathsPointView) LoadCandidatePort(
 		return none, false, fmt.Errorf("load candidate port: %w", err)
 	}
 
-	entry := ports.CandidatePortEntry{Port: port, DisplayName: name, AppliesFrom: appliesFrom.UTC()}
+	country, err := portCountryOf(countryRaw)
+	if err != nil {
+		return none, false, fmt.Errorf("load candidate port: %w", err)
+	}
+
+	entry := ports.CandidatePortEntry{Port: port, DisplayName: name, Country: country, AppliesFrom: appliesFrom.UTC()}
 	if appliesUntil != nil {
 		entry.AppliesUntil = appliesUntil.UTC()
 	}

@@ -68,7 +68,7 @@
 | 资金事实有效性 | `VALID` `INVALIDATED` `CONFLICTING` `PENDING` |
 | 放行门禁结论 | `UNMET` `PARTIALLY_MET` `MET` `CONFLICTING` `NOT_APPLICABLE` |
 | 关闭依据项 | `CONCLUDED` `HANDED_OVER` `UNRESOLVED` `CONFLICT` |
-| 关务适用性答案 | `AVAILABLE` `UNAVAILABLE`（理由 `PORT_NOT_REGISTERED` `PORT_NOT_EFFECTIVE` `PATH_DIRECTION_NOT_COVERED`） `STATUS_UNKNOWN`（成因 `ENDPOINT_COUNTRY_MISSING` `CATALOG_EMPTY` `CATALOG_UNREADABLE`） |
+| 关务适用性答案 | `AVAILABLE` `UNAVAILABLE`（理由 `PORT_NOT_REGISTERED` `PORT_NOT_EFFECTIVE` `PATH_DIRECTION_NOT_COVERED`） `STATUS_UNKNOWN`（成因 `ENDPOINT_COUNTRY_MISSING` `CATALOG_EMPTY` `CATALOG_UNREADABLE` `PORT_COUNTRY_MISSING`） |
 
 ## 动作准入判断的答复
 
@@ -142,7 +142,7 @@
 **关务适用性判断**
 
 - 候选两端同国，答可用，不要求口岸与申报路径在场。
-- 两端异国时按口岸与申报路径两级判：口岸已登记且在判断时点生效，申报路径生效且方向对得上。寄件国一侧为出口，收件国一侧为进口。
+- 两端异国时按口岸与申报路径两级判：口岸已登记且在判断时点生效，申报路径生效且方向对得上，所经口岸登的国家就是这一侧的国家。寄件国一侧为出口，收件国一侧为进口；别国口岸的路径与这一侧无关。口岸登记必带所在国且须是租户启用着的；旧版没登国家时，这一侧找不到对得上的路径又有路径经它，答状态未知（`PORT_COUNTRY_MISSING`）并指名那个口岸。
 - 任一端缺国家码、两本目录皆空、依赖读不到，都答状态未知并带成因。状态未知不折成可用，也不折成不可用。
 - 同一租户、时点、候选重复作答结果一致；判断标识可重算，随目录版本引用交回。本判断不落判断史库。
 

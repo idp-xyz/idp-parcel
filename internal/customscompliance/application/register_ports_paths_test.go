@@ -46,6 +46,7 @@ func (double *portsPathsStoreDouble) RegisterCandidatePort(
 	tenant domain.TenantID,
 	port domain.CustomsPortReference,
 	displayName domain.CustomsPortDisplayName,
+	country domain.CustomsPortCountry,
 	appliesFrom time.Time,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	if double.registerErr != nil {
@@ -67,7 +68,7 @@ func (double *portsPathsStoreDouble) RegisterCandidatePort(
 	}
 	double.portRows = append(double.portRows, portsPathsPortRow{
 		tenant: tenant.String(),
-		entry:  ports.CandidatePortEntry{Port: port, DisplayName: displayName, AppliesFrom: appliesFrom},
+		entry:  ports.CandidatePortEntry{Port: port, DisplayName: displayName, Country: country, AppliesFrom: appliesFrom},
 	})
 	return ports.CaseConfigurationRegistered, nil
 }
@@ -153,6 +154,7 @@ func portCommand(t *testing.T, appliesFrom time.Time) application.RegisterCandid
 	return application.RegisterCandidatePortCommand{
 		TenantID:    configValue(t, domain.NewTenantID, "tenant-a"),
 		Port:        configValue(t, domain.NewCustomsPortReference, "SYN-PORT-01"),
+		Country:     configValue(t, domain.NewCustomsPortCountry, "CN"),
 		AppliesFrom: appliesFrom,
 	}
 }
@@ -201,11 +203,14 @@ func TestPortsPathsRegistrationRefusesBlankFields(t *testing.T) {
 	blankPort := portCommand(t, portsPathsBaseAt)
 	blankPort.Port = domain.CustomsPortReference{}
 	zeroStartPort := portCommand(t, time.Time{})
+	noCountryPort := portCommand(t, portsPathsBaseAt)
+	noCountryPort.Country = domain.CustomsPortCountry{}
 
 	for name, command := range map[string]application.RegisterCandidatePortCommand{
 		"租户": blankTenantPort,
 		"口岸": blankPort,
 		"起点": zeroStartPort,
+		"国家": noCountryPort,
 	} {
 		outcome, err := handler.RegisterCandidatePort(t.Context(), command)
 		if err != nil || outcome != application.ConfigurationNotAccepted {
@@ -393,5 +398,55 @@ func TestTheCandidatePortDisplayNameIsPartOfTheReplayComparison(t *testing.T) {
 	if earlier.DisplayName.String() != "深圳湾口岸" || !earlier.AppliesUntil.Equal(renamedAt) ||
 		later.DisplayName.String() != "皇岗口岸" || !later.AppliesUntil.IsZero() {
 		t.Fatalf("改名之后：前版 %+v，新版 %+v", earlier, later)
+	}
+}
+
+// 所在国是这一版登记内容的一格：同一起点换国家是内容冲突，不是重放。
+func TestTheCandidatePortCountryIsPartOfTheReplayComparison(t *testing.T) {
+	store := &portsPathsStoreDouble{}
+	handler := newPortsPathsHandler(store)
+	if outcome, err := handler.RegisterCandidatePort(t.Context(), portCommand(t, portsPathsBaseAt)); err != nil || outcome != application.ConfigurationRegistered {
+		t.Fatalf("首登：err=%v outcome=%v", err, outcome)
+	}
+	moved := portCommand(t, portsPathsBaseAt)
+	moved.Country = configValue(t, domain.NewCustomsPortCountry, "SG")
+	if outcome, err := handler.RegisterCandidatePort(t.Context(), moved); err != nil || outcome != application.ConfigurationContentConflict {
+		t.Fatalf("同一起点换国家该是`内容冲突`：err=%v outcome=%v", err, outcome)
+	}
+}
+
+type enabledCountriesDouble struct {
+	enabled map[string]bool
+	err     error
+}
+
+func (double enabledCountriesDouble) CountryRefusal(_ context.Context, _ domain.TenantID, country string) (string, error) {
+	if double.err != nil {
+		return "", double.err
+	}
+	if double.enabled[country] {
+		return "", nil
+	}
+	return "租户没启用 " + country, nil
+}
+
+// 口岸所在国要是租户此刻启用着的，同服务区域覆盖国那道门；读不了启用范围是未决，不是没启用。
+func TestACandidatePortCountryMustBeEnabledByTheTenant(t *testing.T) {
+	store := &portsPathsStoreDouble{}
+	handler := newPortsPathsHandler(store).WithEnabledCountries(enabledCountriesDouble{enabled: map[string]bool{"SG": true}})
+	if outcome, err := handler.RegisterCandidatePort(t.Context(), portCommand(t, portsPathsBaseAt)); err != nil || outcome != application.ConfigurationCountryNotEnabled {
+		t.Fatalf("没启用的国家该拒：err=%v outcome=%v", err, outcome)
+	}
+	if len(store.portRows) != 0 {
+		t.Fatalf("被拒的登记不该落册：%d 行", len(store.portRows))
+	}
+	enabled := portCommand(t, portsPathsBaseAt)
+	enabled.Country = configValue(t, domain.NewCustomsPortCountry, "SG")
+	if outcome, err := handler.RegisterCandidatePort(t.Context(), enabled); err != nil || outcome != application.ConfigurationRegistered {
+		t.Fatalf("启用着的国家该收：err=%v outcome=%v", err, outcome)
+	}
+	down := newPortsPathsHandler(&portsPathsStoreDouble{}).WithEnabledCountries(enabledCountriesDouble{err: errors.New("启用范围读不了")})
+	if outcome, err := down.RegisterCandidatePort(t.Context(), enabled); err != nil || outcome != application.ConfigurationUndecided {
+		t.Fatalf("启用范围读不了该未决：err=%v outcome=%v", err, outcome)
 	}
 }

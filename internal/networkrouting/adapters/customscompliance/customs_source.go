@@ -196,6 +196,15 @@ func unknownGap(
 		)
 	case ccdomain.CatalogEmpty:
 		return gapPair("CUSTOMS_PORT_PATH_CATALOG_EMPTY", "CUSTOMS_PORT_PATH_CATALOG_REGISTERED")
+	case ccdomain.PortCountryMissing:
+		port, ok := judgment.CountryMissingPort()
+		if !ok {
+			return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{}, errUntranslatable
+		}
+		return gapPair(
+			"CUSTOMS_PORT_COUNTRY_MISSING/"+port.String(),
+			"CUSTOMS_PORT_COUNTRY_REGISTERED",
+		)
 	case ccdomain.CatalogUnreadable:
 		return nrdomain.EvidenceGapReference{}, nrdomain.ReassessmentCondition{},
 			fmt.Errorf("%w: candidate %s", ErrCustomsCatalogUnreadable, judgment.Candidate())

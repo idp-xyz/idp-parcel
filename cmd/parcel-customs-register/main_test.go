@@ -346,13 +346,14 @@ func (book *fakePortsPathsBook) RegisterCandidatePort(
 	tenant domain.TenantID,
 	port domain.CustomsPortReference,
 	displayName domain.CustomsPortDisplayName,
+	country domain.CustomsPortCountry,
 	appliesFrom time.Time,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	key := portsPathsVersionKey(tenant, port.String(), appliesFrom)
 	if _, exists := book.portsByKey[key]; exists {
 		return ports.CaseConfigurationAlreadyRegistered, nil
 	}
-	book.portsByKey[key] = ports.CandidatePortEntry{Port: port, DisplayName: displayName, AppliesFrom: appliesFrom}
+	book.portsByKey[key] = ports.CandidatePortEntry{Port: port, DisplayName: displayName, Country: country, AppliesFrom: appliesFrom}
 	return ports.CaseConfigurationRegistered, nil
 }
 
@@ -654,7 +655,7 @@ func TestExecutePortsPathsFidelityAndConflict(t *testing.T) {
 	ctx := context.Background()
 
 	port := []byte(`{
-		"tenantId": "SYN-T1", "portRef": "SYN-PORT-HAM",
+		"tenantId": "SYN-T1", "portRef": "SYN-PORT-HAM", "country": "DE",
 		"appliesFrom": "2026-08-24T01:00:00Z"
 	}`)
 	message, code := execute(ctx, commandCandidatePort, port, fixture.registrar)

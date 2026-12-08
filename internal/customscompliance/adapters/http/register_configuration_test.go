@@ -128,7 +128,7 @@ type stubPortsPathsRegistry struct {
 }
 
 func (stub stubPortsPathsRegistry) RegisterCandidatePort(
-	context.Context, domain.TenantID, domain.CustomsPortReference, domain.CustomsPortDisplayName, time.Time,
+	context.Context, domain.TenantID, domain.CustomsPortReference, domain.CustomsPortDisplayName, domain.CustomsPortCountry, time.Time,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	return stub.outcome, stub.err
 }
@@ -163,6 +163,7 @@ func (stub stubPortsPathsView) LoadDeclarationPath(
 const candidatePortSnapshot = `{
 	"tenantId": "SYN-TEN-CC02B",
 	"portRef": "SYN-PORT-1",
+	"country": "CN",
 	"appliesFrom": "2026-09-01T00:00:00Z"
 }`
 
@@ -336,7 +337,7 @@ func TestConfigurationRegistrationMapsOtherIntakeFailureToIntakeFailed(t *testin
 // 知道该改内容还是改请求形状。
 func TestConfigurationRegistrationTranscribesTheUseCaseAnswersVerbatim(t *testing.T) {
 	registered := candidatePortCommand(t)
-	onRegister := ports.CandidatePortEntry{Port: registered.Port, AppliesFrom: registered.AppliesFrom}
+	onRegister := ports.CandidatePortEntry{Port: registered.Port, Country: registered.Country, AppliesFrom: registered.AppliesFrom}
 
 	cases := []struct {
 		name       string

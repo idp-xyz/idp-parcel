@@ -42,7 +42,7 @@ func (view *PortsPathsSnapshots) LoadPortsPathsSnapshot(
 	}
 
 	portRows, err := querier.Query(ctx,
-		`SELECT port_ref, applies_from, applies_until
+		`SELECT port_ref, applies_from, applies_until, country
 		   FROM customs_compliance.candidate_port
 		  WHERE tenant_id = $1
 		  ORDER BY port_ref, applies_from`,
@@ -59,15 +59,20 @@ func (view *PortsPathsSnapshots) LoadPortsPathsSnapshot(
 			portRaw      string
 			appliesFrom  time.Time
 			appliesUntil *time.Time
+			countryRaw   *string
 		)
-		if err := portRows.Scan(&portRaw, &appliesFrom, &appliesUntil); err != nil {
+		if err := portRows.Scan(&portRaw, &appliesFrom, &appliesUntil, &countryRaw); err != nil {
 			return none, fmt.Errorf("load ports paths snapshot: %w", err)
 		}
 		port, err := domain.NewCustomsPortReference(portRaw)
 		if err != nil {
 			return none, fmt.Errorf("load ports paths snapshot: %w", err)
 		}
-		entry := ports.CandidatePortEntry{Port: port, AppliesFrom: appliesFrom.UTC()}
+		country, err := portCountryOf(countryRaw)
+		if err != nil {
+			return none, fmt.Errorf("load ports paths snapshot: %w", err)
+		}
+		entry := ports.CandidatePortEntry{Port: port, Country: country, AppliesFrom: appliesFrom.UTC()}
 		if appliesUntil != nil {
 			entry.AppliesUntil = appliesUntil.UTC()
 		}

@@ -45,7 +45,11 @@ func ccPort(t *testing.T, ref string, from time.Time) ccdomain.CustomsPortRecord
 	if err != nil {
 		t.Fatalf("NewCustomsPortReference: %v", err)
 	}
-	return ccdomain.CustomsPortRecord{Port: port, AppliesFrom: from}
+	country, err := ccdomain.NewCustomsPortCountry(map[string]string{"SYN-PORT-SZX-01": "CN", "SYN-PORT-SIN-01": "SG"}[ref])
+	if err != nil {
+		t.Fatalf("NewCustomsPortCountry: %v", err)
+	}
+	return ccdomain.CustomsPortRecord{Port: port, Country: country, AppliesFrom: from}
 }
 
 func ccPath(t *testing.T, ref, port, direction, mode string, from time.Time) ccdomain.CustomsPathRecord {

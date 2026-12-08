@@ -1076,8 +1076,9 @@ type GateConditionCatalogueRead interface {
 	) (cataloguepage.Result[GateConditionCatalogueEntry], error)
 }
 
-// CandidatePortEntry 是口岸目录登记册的一行：口岸标识与生效区间。目录事实只有这
-// 两件——所属区域与适用性判断都不在册（区域维未建模，适用性是判断链的产物）。
+// CandidatePortEntry 是口岸目录登记册的一行：口岸标识、所在国与生效区间。所属区域与
+// 适用性判断都不在册（区域维未建模，适用性是判断链的产物）。Country 零值即这一版没登
+// 国家——迁移 0040 之前登下的版本都是这一格，新登记必须带。
 // AppliesUntil 零值即尚无终点（开放版），与 InterpretationRuleEntry 同约定——终点
 // 不是登记输入，它在后继版本登记时落定。
 //
@@ -1086,6 +1087,7 @@ type GateConditionCatalogueRead interface {
 type CandidatePortEntry struct {
 	Port         domain.CustomsPortReference
 	DisplayName  domain.CustomsPortDisplayName
+	Country      domain.CustomsPortCountry
 	AppliesFrom  time.Time
 	AppliesUntil time.Time
 }
@@ -1113,6 +1115,7 @@ type PortsPathsRegistry interface {
 		tenant domain.TenantID,
 		port domain.CustomsPortReference,
 		displayName domain.CustomsPortDisplayName,
+		country domain.CustomsPortCountry,
 		appliesFrom time.Time,
 	) (CaseConfigurationSaveOutcome, error)
 	RegisterDeclarationPath(

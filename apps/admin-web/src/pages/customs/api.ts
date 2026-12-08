@@ -238,13 +238,15 @@ export function listGateConditions(
 export type PortsPathsRegistry = 'candidate-port' | 'declaration-path';
 
 /**
- * 一版口岸合规候选:口岸标识与生效区间。目录事实只有这两件——所属区域与关务适用性
- * 判断都不在册(区域维未建模;适用性是判断链的产物,不是目录事实)。
+ * 一版口岸合规候选:口岸标识、所在国与生效区间。所属区域与关务适用性判断都不在册
+ * (区域维未建模;适用性是判断链的产物,不是目录事实)。
  */
 export interface CandidatePortRecord {
   port: string;
   /** 这一版口岸的显示名称（ADR-0353）；没登即缺席，照旧以 port 称呼。 */
   displayName?: string;
+  /** 口岸所在国家 / 地区码；缺席即这一版登时还没有这一格，经它的路径在关务判断里答状态未知。 */
+  country?: string;
   appliesFrom: string;
   /** 缺席即尚无终点(开放版),不是已失效;终点在后继版本登记时落定(换版)。 */
   appliesUntil?: string;
@@ -492,6 +494,7 @@ export const registrationOutcomeLabels: Record<string, string> = {
   CONTENT_CONFLICT:
     '内容冲突——同键异内容绝不顶替,原行原样留着;续办先核对既有登记,改法随该册有无版本维而异',
   NOT_ACCEPTED: '受理门拒绝——缺件或形状不合,补齐后重登;原行不被顶替',
+  COUNTRY_NOT_ENABLED: '口岸所在国租户此刻没启用——先在启用范围里启用这个国家，再重登',
 };
 
 // —— 税费付款协作事项与税费付款核对两口的在线登记(ADR-0085,票 sa-cc/07 步二) ——

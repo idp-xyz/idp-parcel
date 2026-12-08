@@ -51,6 +51,8 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
+	ccpartycommercial "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/partycommercial"
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
@@ -261,8 +263,16 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	})
 	requirementHandler := application.NewRegisterCaseRequirementRuleHandler(
 		application.RegisterCaseRequirementRuleDeps{Rules: requirements, View: requirementView})
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return none, fmt.Errorf("构造启用范围的门：%w", err)
+	}
+	enabledCountries, err := ccpartycommercial.NewEnabledCountries(gate)
+	if err != nil {
+		return none, fmt.Errorf("构造启用范围的门：%w", err)
+	}
 	portsPathsHandler := application.NewRegisterPortsPathsHandler(
-		application.RegisterPortsPathsDeps{Registry: portsPaths, View: portsPathsView})
+		application.RegisterPortsPathsDeps{Registry: portsPaths, View: portsPathsView}).WithEnabledCountries(enabledCountries)
 	credentialHandler := application.NewRegisterCredentialHandler(
 		application.RegisterCredentialDeps{Registry: credentialRegistry, View: credentialView})
 	dutyReconciliationHandler, err := application.NewDutyPaymentReconciliationHandler(
@@ -351,7 +361,7 @@ func (result dutyReconciliationResult) exit(command string) (string, int) {
 //   - 登记/重放/撤销落地/已撤销 → 0。已撤销归 0 而不归 2：撤销的意图是使失效，已失效
 //     即达成；写口纪律「谁先撤销成功谁算」，册面原因归首撤者，未决重跑落在这一格时
 //     不该再劳人工。
-//   - 受理拒与撤销无对象 → 1：内容改对了才该重来，重跑同一份没有意义。
+//   - 受理拒、撤销无对象与口岸所在国没启用 → 1：内容改对了（或租户先启用那个国家）才该重来，重跑同一份没有意义。
 //   - 内容冲突 → 2：同键异内容绝不覆盖（先例：parcel-governance-register 的治理格），
 //     要人核对既有登记再决定续办。
 //   - 未决 → 3：用例把依赖故障折成 UNDECIDED，登记与否未知，重跑同一命令续办。
@@ -363,6 +373,8 @@ func configurationAnswer(command string, outcome application.CaseConfigurationOu
 		return message, exitRegistered
 	case application.ConfigurationNotAccepted, application.ConfigurationNotRegistered:
 		return message, exitUsage
+	case application.ConfigurationCountryNotEnabled:
+		return message + "（口岸所在国租户此刻没启用——先在启用范围里启用它）", exitUsage
 	case application.ConfigurationContentConflict:
 		return message + "（同键已在册且内容不同——绝不覆盖，先核对既有登记）", exitConflict
 	case application.ConfigurationUndecided:

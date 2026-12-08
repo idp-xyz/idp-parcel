@@ -578,6 +578,7 @@ type candidatePortDocument struct {
 	TenantID    string    `json:"tenantId"`
 	PortRef     string    `json:"portRef"`
 	DisplayName *string   `json:"displayName"`
+	Country     string    `json:"country"`
 	AppliesFrom time.Time `json:"appliesFrom"`
 }
 
@@ -620,10 +621,19 @@ func candidatePortFromJSON(raw []byte, tenantSource tenantOf) (application.Regis
 			return none, err
 		}
 	}
+	// 所在国必填：关务适用性判断靠它把路径对到寄件国与收件国两侧，没有默认国家可言。
+	if document.Country == "" {
+		return none, fmt.Errorf("口岸目录登记缺 country——口岸所在国家 / 地区码没有默认值")
+	}
+	country, err := domain.NewCustomsPortCountry(document.Country)
+	if err != nil {
+		return none, err
+	}
 	return application.RegisterCandidatePortCommand{
 		TenantID:    tenant,
 		Port:        port,
 		DisplayName: name,
+		Country:     country,
 		AppliesFrom: document.AppliesFrom,
 	}, nil
 }

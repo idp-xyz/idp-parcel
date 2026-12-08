@@ -23,13 +23,19 @@ func mustApplicabilityTenant() TenantID {
 	return tenant
 }
 
-func portRecord(t *testing.T, ref string, from time.Time, until time.Time) CustomsPortRecord {
+func portRecord(t *testing.T, ref, country string, from time.Time, until time.Time) CustomsPortRecord {
 	t.Helper()
 	port, err := NewCustomsPortReference(ref)
 	if err != nil {
 		t.Fatalf("NewCustomsPortReference(%q): %v", ref, err)
 	}
-	return CustomsPortRecord{Port: port, AppliesFrom: from, AppliesUntil: until}
+	record := CustomsPortRecord{Port: port, AppliesFrom: from, AppliesUntil: until}
+	if country != "" {
+		if record.Country, err = NewCustomsPortCountry(country); err != nil {
+			t.Fatalf("NewCustomsPortCountry(%q): %v", country, err)
+		}
+	}
+	return record
 }
 
 func pathRecord(t *testing.T, ref, portRef, direction, mode string, from, until time.Time) CustomsPathRecord {
@@ -94,8 +100,8 @@ func applicableEntries(t *testing.T) CustomsApplicabilityEntries {
 	t.Helper()
 	return CustomsApplicabilityEntries{
 		Ports: []CustomsPortRecord{
-			portRecord(t, "SYN-PORT-SZX-01", opensAt("2026-01-01"), time.Time{}),
-			portRecord(t, "SYN-PORT-SIN-01", opensAt("2026-01-01"), time.Time{}),
+			portRecord(t, "SYN-PORT-SZX-01", "CN", opensAt("2026-01-01"), time.Time{}),
+			portRecord(t, "SYN-PORT-SIN-01", "SG", opensAt("2026-01-01"), time.Time{}),
 		},
 		Paths: []CustomsPathRecord{
 			pathRecord(t, "SYN-PATH-CN-EXPORT-01", "SYN-PORT-SZX-01", "EXPORT", "SYN-MODE-MANIFEST-01", opensAt("2026-01-01"), time.Time{}),
@@ -242,7 +248,7 @@ func TestJudgmentIDTracksCatalogAndCandidate(t *testing.T) {
 	}
 
 	changed := applicableEntries(t)
-	changed.Ports = append(changed.Ports, portRecord(t, "SYN-PORT-SH-01", opensAt("2026-06-01"), time.Time{}))
+	changed.Ports = append(changed.Ports, portRecord(t, "SYN-PORT-SH-01", "CN", opensAt("2026-06-01"), time.Time{}))
 	byCatalog := fold(t, candidate, "CN", true, "SG", true, changed)
 	if byCatalog.JudgmentID() == base.JudgmentID() {
 		t.Fatal("目录多一行必须换判断标识——出处指到新依据上")

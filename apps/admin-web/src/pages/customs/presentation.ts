@@ -82,7 +82,7 @@ export const registrationSnapshotHints: Record<CustomsRegistrationKind, string> 
     '请填 tenantId、scopeRef（申报范围）、action（检查哪一步：OUTBOUND_RELEASE 出库 / LOADING_DEPARTURE 装载出发 / CROSS_CUSTOMS_MOVEMENT 跨关区移动 / FINAL_DELIVERY 交付）、' +
       'boundaryRef（监管边界）、registeredAt。这里登的是「这一步要做放行检查」；每项检查的结论另行登记。',
   ),
-  'candidate-port': hint('candidate-port', '请填 tenantId、portRef（口岸）、appliesFrom（从何时起可用）。不填截止时间：要停用就登一条更晚起用的新版本。'),
+  'candidate-port': hint('candidate-port', '请填 tenantId、portRef（口岸）、country（口岸所在国家 / 地区码，如 US，须是租户启用着的）、appliesFrom（从何时起可用）。不填截止时间：要停用或改国家就登一条更晚起用的新版本。'),
   'declaration-path': hint(
     'declaration-path',
     '请填 tenantId、pathRef（路径）、portRef（经哪个口岸）、direction（IMPORT 进口 / EXPORT 出口）、declarationMode（申报模式）、appliesFrom（从何时起用）。',

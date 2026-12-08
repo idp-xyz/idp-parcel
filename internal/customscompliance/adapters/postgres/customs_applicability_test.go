@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,10 +49,21 @@ func registerSynPort(t *testing.T, fixture *viewFixture, registry *adapter.Ports
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
 		return registry.RegisterCandidatePort(ctx,
 			viewValue(t, domain.NewTenantID, tenant),
-			viewValue(t, domain.NewCustomsPortReference, port), domain.CustomsPortDisplayName{}, appliesFrom)
+			viewValue(t, domain.NewCustomsPortReference, port), domain.CustomsPortDisplayName{},
+			synPortCountry(t, port), appliesFrom)
 	}); err != nil {
 		t.Fatalf("登记口岸 %s：%v", port, err)
 	}
+}
+
+// synPortCountry 按合成口岸标识给出所在国：新加坡那几个是 SG，其余都在中国。
+func synPortCountry(t *testing.T, port string) domain.CustomsPortCountry {
+	t.Helper()
+	code := "CN"
+	if strings.Contains(port, "SIN") || strings.HasSuffix(port, "-SG") {
+		code = "SG"
+	}
+	return viewValue(t, domain.NewCustomsPortCountry, code)
 }
 
 func registerSynPath(t *testing.T, fixture *viewFixture, registry *adapter.PortsPathsRegistrations, tenant, path, port, mode string, direction domain.ManifestDirection, appliesFrom time.Time) {

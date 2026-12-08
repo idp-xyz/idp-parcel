@@ -70,7 +70,7 @@ func (handler *CustomsApplicabilityHandler) Handle(
 	}
 	for _, row := range snapshot.Ports {
 		entries.Ports = append(entries.Ports, domain.CustomsPortRecord{
-			Port: row.Port, AppliesFrom: row.AppliesFrom, AppliesUntil: row.AppliesUntil,
+			Port: row.Port, Country: row.Country, AppliesFrom: row.AppliesFrom, AppliesUntil: row.AppliesUntil,
 		})
 	}
 	for _, row := range snapshot.Paths {

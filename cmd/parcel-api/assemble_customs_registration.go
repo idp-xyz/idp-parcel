@@ -8,7 +8,9 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	customshttp "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/http"
+	ccpartycommercial "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/partycommercial"
 	ccpostgres "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	customsapp "go.idp.xyz/idp-parcel/internal/customscompliance/application"
 )
@@ -339,8 +341,17 @@ func buildCustomsRegistrationOrchestration(db *bentopg.DB) (customsRegistrationO
 		PayerRules:    dutyReconciliation,
 		PayerRuleView: dutyReconciliation,
 	})
+	// 启用范围管住新登记的口岸所在国，与服务区域覆盖国同一个门、同一本册。
+	gate, err := enablement.Gate(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: customs ports paths registration: %w", err)
+	}
+	enabledCountries, err := ccpartycommercial.NewEnabledCountries(gate)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: customs ports paths registration: %w", err)
+	}
 	portsPathsHandler := customsapp.NewRegisterPortsPathsHandler(
-		customsapp.RegisterPortsPathsDeps{Registry: portsPaths, View: portsPathsView})
+		customsapp.RegisterPortsPathsDeps{Registry: portsPaths, View: portsPathsView}).WithEnabledCountries(enabledCountries)
 	requirementHandler := customsapp.NewRegisterCaseRequirementRuleHandler(
 		customsapp.RegisterCaseRequirementRuleDeps{Rules: requirements, View: requirementView})
 	credentialHandler := customsapp.NewRegisterCredentialHandler(

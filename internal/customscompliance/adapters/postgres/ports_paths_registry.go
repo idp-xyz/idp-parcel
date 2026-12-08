@@ -39,6 +39,7 @@ func (registry *PortsPathsRegistrations) RegisterCandidatePort(
 	tenant domain.TenantID,
 	port domain.CustomsPortReference,
 	displayName domain.CustomsPortDisplayName,
+	country domain.CustomsPortCountry,
 	appliesFrom time.Time,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	if appliesFrom.IsZero() {
@@ -64,10 +65,10 @@ func (registry *PortsPathsRegistrations) RegisterCandidatePort(
 
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.candidate_port
-			(tenant_id, port_ref, applies_from, display_name)
-		 VALUES ($1, $2, $3, $4)
+			(tenant_id, port_ref, applies_from, display_name, country)
+		 VALUES ($1, $2, $3, $4, $5)
 		 ON CONFLICT DO NOTHING`,
-		tenant.String(), port.String(), appliesFrom.UTC(), portDisplayNameColumn(displayName),
+		tenant.String(), port.String(), appliesFrom.UTC(), portDisplayNameColumn(displayName), portCountryColumn(country),
 	)
 	if err != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register candidate port: %w", err)
@@ -127,6 +128,23 @@ func (registry *PortsPathsRegistrations) RegisterDeclarationPath(
 		return ports.CaseConfigurationAlreadyRegistered, nil
 	}
 	return ports.CaseConfigurationRegistered, nil
+}
+
+// portCountryColumn 把没登的国家落 NULL；新登记由编排拦着必带，NULL 只留给迁移 0040 之前的版本。
+func portCountryColumn(country domain.CustomsPortCountry) *string {
+	if !country.Registered() {
+		return nil
+	}
+	code := country.String()
+	return &code
+}
+
+// portCountryOf 是 portCountryColumn 的镜像：读回的码照样过领域构造门，库里一个不成形的码是数据坏了。
+func portCountryOf(raw *string) (domain.CustomsPortCountry, error) {
+	if raw == nil {
+		return domain.CustomsPortCountry{}, nil
+	}
+	return domain.NewCustomsPortCountry(*raw)
 }
 
 // portDisplayNameColumn 把没登的显示名称落 NULL：空串与 NULL 是两格，库上 CHECK 拒空白，领域零值只能落 NULL。

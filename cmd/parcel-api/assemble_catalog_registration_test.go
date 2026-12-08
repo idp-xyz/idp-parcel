@@ -6,6 +6,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	ccregistrationjson "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/registrationjson"
 	customsapp "go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	nrpostgres "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/postgres"
@@ -99,8 +100,10 @@ func TestTheWiredCatalogRegistrationsRecordAgainstARealDatabase(t *testing.T) {
 		if err != nil {
 			t.Fatalf("装配关务登记编排：%v", err)
 		}
+		// 口岸所在国要租户启用着才登得进。
+		enablementtest.Enable(t, db, "SYN-TENANT-API-CC", []string{"CN"}, nil)
 		command, err := ccregistrationjson.CandidatePortFromJSON([]byte(
-			`{"tenantId":"SYN-TENANT-API-CC","portRef":"SYN-API-PORT-1",` +
+			`{"tenantId":"SYN-TENANT-API-CC","portRef":"SYN-API-PORT-1","country":"CN",` +
 				`"appliesFrom":"2026-01-01T00:00:00Z"}`))
 		if err != nil {
 			t.Fatalf("译装候选口岸登记：%v", err)

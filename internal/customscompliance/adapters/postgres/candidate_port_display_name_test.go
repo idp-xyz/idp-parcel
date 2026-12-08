@@ -31,6 +31,7 @@ func TestCandidatePortDisplayNamesRoundTripAndJoinTheReplayComparison(t *testing
 	command := func(port, name string, appliesFrom time.Time) customsapp.RegisterCandidatePortCommand {
 		registration := customsapp.RegisterCandidatePortCommand{
 			TenantID: tenant, Port: viewValue(t, domain.NewCustomsPortReference, port), AppliesFrom: appliesFrom,
+			Country: viewValue(t, domain.NewCustomsPortCountry, "CN"),
 		}
 		if name != "" {
 			registration.DisplayName = viewValue(t, domain.NewCustomsPortDisplayName, name)
@@ -102,7 +103,7 @@ func TestCandidatePortDisplayNamesStayOutOfTheApplicabilityJudgment(t *testing.T
 				displayName = viewValue(t, domain.NewCustomsPortDisplayName, name)
 			}
 			return registry.RegisterCandidatePort(ctx, viewValue(t, domain.NewTenantID, tenant),
-				viewValue(t, domain.NewCustomsPortReference, "SYN-PORT-01"), displayName, from)
+				viewValue(t, domain.NewCustomsPortReference, "SYN-PORT-01"), displayName, viewValue(t, domain.NewCustomsPortCountry, "CN"), from)
 		}); err != nil {
 			t.Fatalf("登记 %s 的口岸：%v", tenant, err)
 		}

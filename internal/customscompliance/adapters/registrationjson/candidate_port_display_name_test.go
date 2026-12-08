@@ -13,7 +13,7 @@ import (
 // 没登；给了就原样随这一版登记；不合格整行拒（领域构造门的错误原样上抛），不截断不改写、也不落成没登。
 func TestACandidatePortRowCarriesAnOptionalDisplayName(t *testing.T) {
 	row := func(extra string) string {
-		return `{"tenantId": "SYN-TENANT-01", "portRef": "SYN-PORT-SZX-01", "appliesFrom": "2026-01-01T00:00:00Z"` + extra + `}`
+		return `{"tenantId": "SYN-TENANT-01", "portRef": "SYN-PORT-SZX-01", "country": "CN", "appliesFrom": "2026-01-01T00:00:00Z"` + extra + `}`
 	}
 	for label, extra := range map[string]string{"absent": "", "null": `, "displayName": null`} {
 		command, err := registrationjson.CandidatePortFromJSON([]byte(row(extra)))
@@ -30,7 +30,7 @@ func TestACandidatePortRowCarriesAnOptionalDisplayName(t *testing.T) {
 		t.Fatal(err)
 	}
 	online, err := registrationjson.CandidatePortFromJSONForTenant(
-		[]byte(`{"portRef": "SYN-PORT-SZX-01", "appliesFrom": "2026-01-01T00:00:00Z", "displayName": "深圳湾口岸"}`), tenant)
+		[]byte(`{"portRef": "SYN-PORT-SZX-01", "country": "CN", "appliesFrom": "2026-01-01T00:00:00Z", "displayName": "深圳湾口岸"}`), tenant)
 	if err != nil || online.DisplayName.String() != "深圳湾口岸" {
 		t.Fatalf("在线口带名称：err=%v name=%q", err, online.DisplayName.String())
 	}
@@ -39,5 +39,21 @@ func TestACandidatePortRowCarriesAnOptionalDisplayName(t *testing.T) {
 		if _, err := registrationjson.CandidatePortFromJSON([]byte(row(`, "displayName": ` + bad))); !errors.Is(err, domain.ErrCustomsPortDisplayNameMalformed) {
 			t.Fatalf("名称 %s：err=%v，想要 ErrCustomsPortDisplayNameMalformed", bad, err)
 		}
+	}
+}
+
+// 所在国必填且只收两位大写字母：缺席没有默认国家可言，写坏了不替它改写。
+func TestACandidatePortRowRequiresItsCountry(t *testing.T) {
+	row := func(country string) []byte {
+		return []byte(`{"tenantId": "SYN-TENANT-01", "portRef": "SYN-PORT-LAX-01", "appliesFrom": "2026-01-01T00:00:00Z"` + country + `}`)
+	}
+	if command, err := registrationjson.CandidatePortFromJSON(row(`, "country": "US"`)); err != nil || command.Country.String() != "US" {
+		t.Fatalf("带国家：err=%v country=%q", err, command.Country.String())
+	}
+	if _, err := registrationjson.CandidatePortFromJSON(row("")); err == nil {
+		t.Fatal("缺国家该拒")
+	}
+	if _, err := registrationjson.CandidatePortFromJSON(row(`, "country": "us"`)); !errors.Is(err, domain.ErrCustomsPortCountryMalformed) {
+		t.Fatalf("小写国家码：err=%v，想要 ErrCustomsPortCountryMalformed", err)
 	}
 }

@@ -61,6 +61,8 @@ interface CatalogueRow {
   name: string;
   /** 口岸行这一版登的名称（名称是版本内容，ADR-0353）；路径行与没登名称的口岸行缺席。 */
   displayName?: string;
+  /** 口岸行的所在国；路径行与旧版没登国家的口岸行缺席。 */
+  country?: string;
   /** 路径行上屏的口岸写法：按此刻生效那一版查到的名称，查不到即编码。 */
   portLabel?: string;
   port: string;
@@ -101,7 +103,12 @@ const periodColumn = (header: string): WorkbenchColumn<CatalogueRow> => ({
 });
 
 const columnsOf: Record<View, WorkbenchColumn<CatalogueRow>[]> = {
-  ports: [nameColumn('口岸'), statusColumn, periodColumn('可用期间')],
+  ports: [
+    nameColumn('口岸'),
+    statusColumn,
+    { key: 'country', header: '所在国', render: (row) => row.country ?? '未登' },
+    periodColumn('可用期间'),
+  ],
   paths: [
     nameColumn('申报路径'),
     statusColumn,
@@ -118,6 +125,7 @@ function portRows(body: CandidatePortListResponseBody): CatalogueRow[] {
     key: `port:${record.port}:${record.appliesFrom}`,
     name: record.port,
     displayName: record.displayName,
+    country: record.country,
     port: record.port,
     appliesFrom: record.appliesFrom,
     appliesUntil: record.appliesUntil,
@@ -147,7 +155,7 @@ function CatalogueDetail({ view, row, onClose }: { view: View; row: CatalogueRow
       subtitle={view === 'ports' ? '可用口岸' : '申报路径'}
       facts={
         view === 'ports'
-          ? [period]
+          ? [{ label: '所在国', value: row.country ?? '未登——经它的路径在关务判断里答状态未知，登一版带国家的新版本即解' }, period]
           : [
               { label: '经哪个口岸', value: row.portLabel ?? row.port },
               { label: '方向', value: row.direction ? labelFor(row.direction) : '—' },

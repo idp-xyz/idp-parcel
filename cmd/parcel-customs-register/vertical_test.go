@@ -7,6 +7,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
 	adapter "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/customscompliance/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
@@ -37,6 +38,8 @@ func TestCustomsRegisterVerticalOnRealPostgres(t *testing.T) {
 		t.Fatalf("装配登记口：%v", err)
 	}
 	ctx := t.Context()
+	// 口岸所在国要租户启用着才登得进（见 enablement_gate_test.go）；这里只走册面代数，先启用。
+	enablementtest.Enable(t, db, "SYN-T1", []string{"DE"}, nil)
 
 	mustExecute := func(command string, raw string, wantCode int, wantAnswer string) string {
 		t.Helper()
@@ -190,7 +193,7 @@ func TestCustomsRegisterVerticalOnRealPostgres(t *testing.T) {
 	// 冲突、换版是登记更晚起点的新版，旧区间时点仍解析回旧版三维。
 	candidatePort := func(appliesFrom string) string {
 		return `{
-			"tenantId": "SYN-T1", "portRef": "SYN-PORT-HAM",
+			"tenantId": "SYN-T1", "portRef": "SYN-PORT-HAM", "country": "DE",
 			"appliesFrom": "` + appliesFrom + `"
 		}`
 	}

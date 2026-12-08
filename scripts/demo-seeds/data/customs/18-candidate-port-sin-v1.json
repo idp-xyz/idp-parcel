@@ -1,6 +1,7 @@
 {
   "tenantId": "SYN-TENANT-01",
   "portRef": "SYN-PORT-SIN-01",
+  "country": "SG",
   "displayName": "新加坡入境口岸",
   "appliesFrom": "2026-01-01T00:00:00Z"
 }

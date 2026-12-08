@@ -62,7 +62,7 @@ func (catalogue *PortsPathsCatalogue) ListCandidatePorts(
 	if err != nil {
 		return fail(err)
 	}
-	rows, err := page.rows(ctx, "port_ref, applies_from, applies_until, display_name", source)
+	rows, err := page.rows(ctx, "port_ref, applies_from, applies_until, display_name, country", source)
 	if err != nil {
 		return fail(err)
 	}
@@ -72,8 +72,8 @@ func (catalogue *PortsPathsCatalogue) ListCandidatePorts(
 	for rows.Next() {
 		var row scannedCandidatePort
 		var appliesUntil *time.Time
-		var displayName *string
-		if err := rows.Scan(&row.port, &row.appliesFrom, &appliesUntil, &displayName); err != nil {
+		var displayName, countryRaw *string
+		if err := rows.Scan(&row.port, &row.appliesFrom, &appliesUntil, &displayName, &countryRaw); err != nil {
 			return fail(err)
 		}
 		// 坏行走构造门拦下上抛，不进查阅答案（判据同 RuleCatalogue 的逐行重建）。
@@ -85,7 +85,11 @@ func (catalogue *PortsPathsCatalogue) ListCandidatePorts(
 		if err != nil {
 			return fail(fmt.Errorf("rebuild candidate port: %w", err))
 		}
-		row.entry = ports.CandidatePortEntry{Port: port, DisplayName: name, AppliesFrom: row.appliesFrom.UTC()}
+		country, err := portCountryOf(countryRaw)
+		if err != nil {
+			return fail(fmt.Errorf("rebuild candidate port: %w", err))
+		}
+		row.entry = ports.CandidatePortEntry{Port: port, DisplayName: name, Country: country, AppliesFrom: row.appliesFrom.UTC()}
 		// NULL 终点即开放版：零值照端口约定透出，不代填「无限远」的编造时刻。
 		if appliesUntil != nil {
 			row.entry.AppliesUntil = appliesUntil.UTC()
