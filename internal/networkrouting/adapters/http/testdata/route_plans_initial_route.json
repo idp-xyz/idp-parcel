@@ -24,7 +24,13 @@
           "responsible": "SYN-CONN-SIN-LM@1",
           "earliest": "2026-08-20T12:00:00Z",
           "latest": "2026-08-20T14:00:00Z",
-          "windowBasis": "CONNECTION/SYN-CONN-SIN-LM@1"
+          "windowBasis": "CONNECTION/SYN-CONN-SIN-LM@1",
+          "costPlan": "SYN-PLAN-INTERNAL/v1",
+          "costPolicy": "SYN-POLICY-1@1",
+          "costAmount": "27.285",
+          "costCurrency": "CNY",
+          "costFactsBasis": "DECLARATION",
+          "costEvaluation": "EST-1"
         },
         {
           "reference": "SYN-PLAN-1#v1#2",

@@ -53,6 +53,8 @@ export interface NetworkVersionRecord {
   applicableScope?: string;
   /** 路线策略的排序形态；登记方没声明即缺席。 */
   rankingForm?: string;
+  /** 路线策略的比较币种：各段价卡币种不齐时换算到它再比；没登即缺席，那时取数侧停下不比。 */
+  comparisonCurrency?: string;
   /** 服务区域的地理覆盖；没登覆盖即缺席。 */
   coverage?: ServiceAreaCoverage;
   targetKind?: string;
@@ -217,6 +219,17 @@ export interface PlannedLegRecord {
   earliest: string;
   latest: string;
   windowBasis: string;
+  /** 选路时这一段的成本出处：按哪张卡（方案/版本）。这一段没有出处时 cost* 一组整体缺席。 */
+  costPlan?: string;
+  /** 内部段的价格政策引用；外包段缺席。 */
+  costPolicy?: string;
+  /** 全精度比较金额，十进制串，未取整。 */
+  costAmount?: string;
+  costCurrency?: string;
+  /** 包裹事实依据（ParcelFactsBasis 原词）。 */
+  costFactsBasis?: string;
+  /** 那一次试算评价的标识。 */
+  costEvaluation?: string;
 }
 
 export interface InitialRouteRecord {

@@ -189,6 +189,10 @@ function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex):
       return [
         { label: '适用服务', value: row.applicableScope ? labelFor(row.applicableScope) : '—' },
         { label: '怎么选路线', value: row.rankingForm ? labelFor(row.rankingForm) : '未声明' },
+        {
+          label: '比较币种',
+          value: row.comparisonCurrency ?? '未登（各段币种不同时不比成本）',
+        },
         period,
       ];
     case 'service-calendar':

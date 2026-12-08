@@ -140,10 +140,17 @@ func (asOf JudgmentAsOf) valid() bool {
 	return asOf.semantic.valid() && !asOf.at.IsZero() && asOf.strategyVersion.valid()
 }
 
+// sameAs 按登记册精度比时刻：判断库的适用时点列是 timestamptz，只存到微秒，而发起方交来的时点常带纳秒（委托来源的
+// 发生时刻取自进程时钟）。按纳秒比，同一个请求重问一次，读回的那份就与新键「范围不同」，答成请求冲突，受理从此停住。
+// 两侧对称地折，只改判定不改存值，同 customscompliance/domain 的 AtRegistryPrecision。
 func (asOf JudgmentAsOf) sameAs(other JudgmentAsOf) bool {
 	return asOf.semantic == other.semantic &&
 		asOf.strategyVersion == other.strategyVersion &&
-		asOf.at.Equal(other.at)
+		atRegistryPrecision(asOf.at).Equal(atRegistryPrecision(other.at))
+}
+
+func atRegistryPrecision(at time.Time) time.Time {
+	return at.UTC().Truncate(time.Microsecond)
 }
 
 // ReachabilityJudgmentKey 是一次包裹级可达性判断的完整范围。少任何一维，一个包裹的判断

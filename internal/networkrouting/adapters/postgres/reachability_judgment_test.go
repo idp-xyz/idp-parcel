@@ -301,3 +301,34 @@ func TestRollbackLeavesNothingBehind(t *testing.T) {
 		t.Error("回滚后判断仍在")
 	}
 }
+
+// TestAJudgmentWithASubMicrosecondAsOfStillMatchesItsOwnKey 证适用时点带微秒以下的数字时，读回的判断仍认得
+// 当初那把键。来源时刻常带纳秒（委托来源的发生时刻取自进程时钟），timestamptz 只存到微秒；按纳秒比，同一个
+// 请求重问一次就被判成「同关联换了范围」的请求冲突，受理从此停住（验收第 11 步撞上过）。
+func TestAJudgmentWithASubMicrosecondAsOfStillMatchesItsOwnKey(t *testing.T) {
+	repository, transactor := newJudgments(t)
+	ctx := t.Context()
+	correlation := scalar(t, domain.NewRequestCorrelationID, "corr-ns")
+	saved := record(t, "tenant-a")
+	asOf, err := domain.NewJudgmentAsOf(
+		saved.Key.AsOf.Semantic(),
+		time.Date(2026, 12, 8, 7, 0, 18, 357307026, time.UTC),
+		saved.Key.AsOf.StrategyVersion(),
+	)
+	if err != nil {
+		t.Fatalf("构造 asOf：%v", err)
+	}
+	saved.Key.AsOf = asOf
+
+	within(t, transactor, ctx, func(txCtx context.Context) error {
+		_, err := repository.Save(txCtx, correlation, saved)
+		return err
+	})
+	found, exists, err := repository.FindByCorrelation(ctx, saved.Key.TenantID, correlation)
+	if err != nil || !exists {
+		t.Fatalf("取回判断：exists = %v err = %v", exists, err)
+	}
+	if !found.Key.SameJudgmentScope(saved.Key) {
+		t.Fatalf("读回的键认不得原键：%v vs %v", found.Key.AsOf.At(), saved.Key.AsOf.At())
+	}
+}

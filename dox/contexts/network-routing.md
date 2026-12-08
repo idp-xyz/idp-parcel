@@ -118,7 +118,7 @@
 - 策略版本没声明排序形态时答未配置，不代租户选一种。
 - 首发排序形态是成本单维：只在合格候选之间比，待判断或不可计价的候选出局，不以零金额顶替。
 - 交付段挂了成本依据就一并计价，序位排在全部节点间段之后；没挂时有节点间段的候选照旧只比节点间段，只有交付段的候选待判断。
-- 策略版本登了比较币种就换算后再比；没登而币种不齐就停下不比。
+- 策略版本登了比较币种（登记快照的 `comparison_currency`，三位大写币种码）就换算后再比；没登而一条候选各段币种不齐就停下不比，这条候选待判断，未形成原因答 `CANDIDATE_COSTS_PENDING`。
 - 最低成本并列是冲突，交授权角色裁决，不按候选标识或任何无业务依据的次序收尾。同一份依据再判仍是同一个并列。
 - 没有可行候选时形成无当前有效路由，不建空计划、默认计划或占位计划。
 - 同一封交接里，一件包裹路由未形成不连累已判成的包裹。同一判断键再停一次，登记按最新那一次改写。
@@ -172,7 +172,7 @@
 |---|---|
 | 网络目录登记 | `/network-catalog-node-registrations` `/network-catalog-connection-registrations` `/network-catalog-line-registrations` `/network-catalog-service-area-registrations` `/network-catalog-service-calendar-registrations` `/network-catalog-availability-adjustment-registrations` `/network-catalog-route-strategy-registrations` |
 | 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`） |
-| 查路由判断 | `/route-plans`（`register` 取 `initial-route` `reassessment`） |
+| 查路由判断 | `/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用 |
 | 改路建议与决定 | `/route-reroute-suggestions` `/route-reroute-decisions` |
 | 并列与裁决 | `/route-initial-route-ties` `/route-initial-route-decisions` |
 

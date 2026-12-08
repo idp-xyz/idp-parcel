@@ -136,7 +136,15 @@ const judgmentRequired = [
   'recordedAt',
 ] as const satisfies readonly RequiredKeys<InitialRouteRecord>[];
 const legRequired = ['reference', 'kind', 'from', 'to', 'responsible', 'earliest', 'latest', 'windowBasis'] as const satisfies readonly RequiredKeys<PlannedLegRecord>[];
-const legComplete: Exhaustive<PlannedLegRecord, (typeof legRequired)[number]> = true;
+const legOptional = [
+  'costPlan',
+  'costPolicy',
+  'costAmount',
+  'costCurrency',
+  'costFactsBasis',
+  'costEvaluation',
+] as const satisfies readonly OptionalKeys<PlannedLegRecord>[];
+const legComplete: Exhaustive<PlannedLegRecord, (typeof legRequired)[number] | (typeof legOptional)[number]> = true;
 
 const judgmentOptional = ['planVersion', 'legs', 'applicability'] as const satisfies readonly OptionalKeys<InitialRouteRecord>[];
 const judgmentComplete: Exhaustive<
@@ -148,7 +156,7 @@ const judgmentShape: KeyShape = {
   required: judgmentRequired,
   optional: judgmentOptional,
   nested: { applicability: { required: applicabilityRequired, optional: applicabilityOptional } },
-  rows: { legs: { required: legRequired, optional: [] } },
+  rows: { legs: { required: legRequired, optional: legOptional } },
 };
 
 // —— 路由复核册 ——

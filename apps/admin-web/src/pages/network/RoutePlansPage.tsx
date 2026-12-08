@@ -12,6 +12,7 @@ import { PageOnlySearch } from '../visibility/page-only';
 import { labelFor } from '../../vocabulary/status';
 import { listInitialRoutes, listRouteReassessments, type InitialRouteRecord, type RouteReassessmentRecord } from './api';
 import { routeSummaryOf } from './network-rows';
+import { legCostFactsBasisLabels, legCostText, routeCostTotalText } from './route-leg-cost';
 import { placeLabel, type PlaceNameIndex } from './place-names';
 import { usePlaceNames } from './use-place-names';
 import { routeKeywordPlaceholders } from './presentation';
@@ -41,6 +42,8 @@ const info = moduleInfoById['route-plans'];
 // 行首是运营认的：哪票货（运单号，包裹号挂在下面）、哪个客户（名称从客户账户册转写，读不到显编码）、结论胶囊、
 // 路线一句话、时间。运单号按页上的委托标识经委托查阅取回（route-plan-cells 文件头）。委托标识、计划版本、受理基线、服务目的、
 // 复核关联、失效依据与各段明细进右栏「技术详情」。
+//
+// 成计划行的右栏逐段带选路时的成本出处（按哪张卡、比较金额）与合计，回答「为什么是这条、各段花多少」；评价标识进技术详情。
 //
 // 「无可用路线」与改路判定如实单列（CONTEXT 硬句）：前者是初始判断结论的封闭一格，照词呈现不折进成计划行；改路判定缺席是
 // 没评估过改路，与「不许改路」分开说。路线一句话取读口随行带出的各段（network-rows 的 routeSummaryOf），不拆快照另立读法。
@@ -74,6 +77,15 @@ function initialRouteColumns(
   ];
 }
 
+// 选路比价成本：有出处才摆。合计是各段全精度相加；各段包裹事实依据相同时一句说明是按什么估的。
+function routeCostFacts(row: InitialRouteRecord): { label: string; value: string }[] {
+  const total = routeCostTotalText(row.legs);
+  if (!total) return [];
+  const bases = new Set((row.legs ?? []).flatMap((leg) => (leg.costFactsBasis ? [leg.costFactsBasis] : [])));
+  const basis = bases.size === 1 ? legCostFactsBasisLabels[[...bases][0]] : undefined;
+  return [{ label: '选路比价成本', value: basis ? `${total}（${basis}）` : total }];
+}
+
 function InitialRouteDetail({
   row,
   names,
@@ -105,6 +117,7 @@ function InitialRouteDetail({
         },
         { label: '定路线时间', value: formatInstant(row.recordedAt) },
         { label: '服务', value: labelFor(row.servicePurpose) },
+        ...routeCostFacts(row),
       ]}
       technical={techRows([
         ...shipmentTechnicalRows(row, numberOf),
@@ -120,6 +133,8 @@ function InitialRouteDetail({
         ...(row.legs ?? []).flatMap((leg, index) => [
           { label: `第 ${index + 1} 段引用`, value: leg.reference },
           { label: `第 ${index + 1} 段`, value: `${leg.kind} · ${leg.from} → ${leg.to} · ${leg.responsible} · ${leg.windowBasis}` },
+          { label: `第 ${index + 1} 段成本评价`, value: leg.costEvaluation },
+          { label: `第 ${index + 1} 段成本依据码`, value: leg.costFactsBasis },
         ]),
       ])}
       onClose={onClose}
@@ -134,6 +149,7 @@ function InitialRouteDetail({
               <span className="font-mono">
                 {formatInstant(leg.earliest)} ~ {formatInstant(leg.latest)}
               </span>
+              {legCostText(leg) ? <span className="font-mono text-idpxyz-breadcrumb">{legCostText(leg)}</span> : null}
             </li>
           ))}
         </ol>

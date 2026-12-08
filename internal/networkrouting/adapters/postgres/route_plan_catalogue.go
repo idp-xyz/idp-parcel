@@ -193,6 +193,19 @@ func catalogueLegsOf(
 		return nil, err
 	}
 	legs := plan.Legs()
+	// 成本出处的段号与段引用同一口径（自首段起计），构造门已保证落在段链之内且不重复。
+	costs := make(map[int]*ports.RoutePlanLegCostCatalogueRow, len(plan.CostCitations()))
+	for _, citation := range plan.CostCitations() {
+		cost := &ports.RoutePlanLegCostCatalogueRow{
+			PlanReference:      citation.PlanReference(),
+			ComparisonAmount:   citation.ComparisonAmount(),
+			ComparisonCurrency: citation.ComparisonCurrency(),
+			FactsBasis:         citation.FactsBasis().String(),
+			EvaluationID:       citation.EvaluationID(),
+		}
+		cost.PolicyReference, cost.HasPolicy = citation.PolicyReference()
+		costs[citation.Ordinal()] = cost
+	}
 	rows := make([]ports.RoutePlanLegCatalogueRow, 0, len(legs))
 	for index, leg := range legs {
 		reference, err := domain.NewPlannedLegReference(plan.Version(), index+1)
@@ -209,6 +222,7 @@ func catalogueLegsOf(
 			Earliest:    window.Earliest(),
 			Latest:      window.Latest(),
 			WindowBasis: window.Basis().String(),
+			Cost:        costs[index+1],
 		}
 		if scope, delivery := leg.DeliveryScope(); delivery {
 			legRow.To = scope.String()

@@ -484,14 +484,15 @@ func TestAnEmptyFamilyAnswersAnEmptyArray(t *testing.T) {
 }
 
 // Covers: ADR-0146 决定二的查阅半边——路由策略版本声明的排序形态随行透出；没声明的版本缺这
-// 一格而不是给个空串，读的人分得出「选了哪一种」与「还没选」。
+// 一格而不是给个空串，读的人分得出「选了哪一种」与「还没选」。比较币种同此办。
 func TestRouteStrategyVersionsShowTheirDeclaredRankingForm(t *testing.T) {
 	effective := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
 	endpoint := networkhttp.NewQueryNetworkCatalogEndpoint(
 		grantedCatalogueIntake{tenant: "TENANT-1", limit: 25},
 		&stubCatalogReader{strategies: []ports.RouteStrategyDefinitionVersion{
 			{Code: "strategy-declared", Version: 1, ApplicableScope: "scope-1",
-				RankingForm: domain.CostSingleDimensionRanking, EffectiveFrom: effective},
+				RankingForm: domain.CostSingleDimensionRanking, HasComparisonCurrency: true, ComparisonCurrency: "CNY",
+				EffectiveFrom: effective},
 			{Code: "strategy-undeclared", Version: 1, ApplicableScope: "scope-1", EffectiveFrom: effective},
 		}},
 	)
@@ -515,6 +516,12 @@ func TestRouteStrategyVersionsShowTheirDeclaredRankingForm(t *testing.T) {
 	}
 	if _, present := body.Versions[1]["rankingForm"]; present {
 		t.Fatalf("没声明形态的版本长出了 rankingForm：%s", response.Body.String())
+	}
+	if string(body.Versions[0]["comparisonCurrency"]) != `"CNY"` {
+		t.Fatalf("登了比较币种的版本没透出币种：%s", response.Body.String())
+	}
+	if _, present := body.Versions[1]["comparisonCurrency"]; present {
+		t.Fatalf("没登比较币种的版本长出了 comparisonCurrency：%s", response.Body.String())
 	}
 }
 

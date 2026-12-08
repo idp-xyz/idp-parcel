@@ -401,14 +401,16 @@ func adjustmentBodyOf(row ports.AvailabilityAdjustmentStatement) adjustmentBody 
 }
 
 // routeStrategyVersionBody 的 RankingForm 未声明时整格缺席：「还没选」与「选了哪一种」各是一种
-// 答案，给个空串会让前者看起来像选了一种叫空的形态。
+// 答案，给个空串会让前者看起来像选了一种叫空的形态。比较币种没登同样整格缺席。
 type routeStrategyVersionBody struct {
 	Code            string `json:"code"`
 	Version         int32  `json:"version"`
 	ApplicableScope string `json:"applicableScope"`
 	RankingForm     string `json:"rankingForm,omitempty"`
-	EffectiveFrom   string `json:"effectiveFrom"`
-	EffectiveTo     string `json:"effectiveTo,omitempty"`
+	// ComparisonCurrency 是各段币种不齐时换算到哪一种再比；缺席时取数侧停下不比。
+	ComparisonCurrency string `json:"comparisonCurrency,omitempty"`
+	EffectiveFrom      string `json:"effectiveFrom"`
+	EffectiveTo        string `json:"effectiveTo,omitempty"`
 }
 
 func routeStrategyVersionBodyOf(row ports.RouteStrategyDefinitionVersion) routeStrategyVersionBody {
@@ -417,8 +419,14 @@ func routeStrategyVersionBodyOf(row ports.RouteStrategyDefinitionVersion) routeS
 		Version:         row.Version,
 		ApplicableScope: row.ApplicableScope,
 		RankingForm:     row.RankingForm.String(),
-		EffectiveFrom:   utcText(row.EffectiveFrom),
-		EffectiveTo:     optionalUTCText(row.EffectiveTo, row.HasEffectiveTo),
+		ComparisonCurrency: func() string {
+			if !row.HasComparisonCurrency {
+				return ""
+			}
+			return row.ComparisonCurrency
+		}(),
+		EffectiveFrom: utcText(row.EffectiveFrom),
+		EffectiveTo:   optionalUTCText(row.EffectiveTo, row.HasEffectiveTo),
 	}
 }
 

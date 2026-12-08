@@ -164,6 +164,9 @@ type initialRouteBody struct {
 
 // plannedLegBody 是成计划行上的一段（ADR-0217）。reference 是登记方声明段引用时照抄的拼写；kind 是
 // domain.PlannedLegKind 的原词；交付段的 to 是交付范围。各格都是字符串：管理台契约夹具的值类型今天只认字符串。
+//
+// cost* 是选路时这一段的成本出处，因此平铺在段上而不另起一层对象；这一段没有出处时一组整体缺席，costPolicy 只在内部段在场。
+// costAmount 是全精度比较金额（取整只在合成那一步），costFactsBasis 是 ParcelFactsBasis 原词。
 type plannedLegBody struct {
 	Reference   string `json:"reference"`
 	Kind        string `json:"kind"`
@@ -173,6 +176,13 @@ type plannedLegBody struct {
 	Earliest    string `json:"earliest"`
 	Latest      string `json:"latest"`
 	WindowBasis string `json:"windowBasis"`
+
+	CostPlan       string `json:"costPlan,omitempty"`
+	CostPolicy     string `json:"costPolicy,omitempty"`
+	CostAmount     string `json:"costAmount,omitempty"`
+	CostCurrency   string `json:"costCurrency,omitempty"`
+	CostFactsBasis string `json:"costFactsBasis,omitempty"`
+	CostEvaluation string `json:"costEvaluation,omitempty"`
 }
 
 type applicabilityBody struct {
@@ -209,7 +219,7 @@ func initialRouteBodyOf(row ports.InitialRouteCatalogueRow) initialRouteBody {
 		body.Applicability = &applicability
 	}
 	for _, leg := range row.Legs {
-		body.Legs = append(body.Legs, plannedLegBody{
+		legBody := plannedLegBody{
 			Reference:   leg.Reference,
 			Kind:        leg.Kind,
 			From:        leg.From,
@@ -218,7 +228,18 @@ func initialRouteBodyOf(row ports.InitialRouteCatalogueRow) initialRouteBody {
 			Earliest:    utcText(leg.Earliest),
 			Latest:      utcText(leg.Latest),
 			WindowBasis: leg.WindowBasis,
-		})
+		}
+		if cost := leg.Cost; cost != nil {
+			legBody.CostPlan = cost.PlanReference
+			legBody.CostAmount = cost.ComparisonAmount
+			legBody.CostCurrency = cost.ComparisonCurrency
+			legBody.CostFactsBasis = cost.FactsBasis
+			legBody.CostEvaluation = cost.EvaluationID
+			if cost.HasPolicy {
+				legBody.CostPolicy = cost.PolicyReference
+			}
+		}
+		body.Legs = append(body.Legs, legBody)
 	}
 	return body
 }

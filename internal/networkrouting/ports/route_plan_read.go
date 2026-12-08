@@ -69,6 +69,20 @@ type RoutePlanLegCatalogueRow struct {
 	Earliest    time.Time
 	Latest      time.Time
 	WindowBasis string
+	// Cost 是选路时这一段的成本出处；没有出处即 nil（交付段没挂依据、成本出处出现之前的计划）。
+	Cost *RoutePlanLegCostCatalogueRow
+}
+
+// RoutePlanLegCostCatalogueRow 照登计划里一段的成本出处（ADR-0148 决定四）：选路比价时按哪张卡、全精度比较金额与币种、
+// 包裹事实依据与那一次评价。它是试算出处，不是这票货的费用。
+type RoutePlanLegCostCatalogueRow struct {
+	PlanReference      string
+	PolicyReference    string
+	HasPolicy          bool
+	ComparisonAmount   string
+	ComparisonCurrency string
+	FactsBasis         string
+	EvaluationID       string
 }
 
 // RouteReassessmentCatalogueRow 是路由复核册上列的一行。结论封闭四走向

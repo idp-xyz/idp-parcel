@@ -142,12 +142,17 @@ func TestRoutePlansEndpointTranscribesInitialRoutesWithApplicability(t *testing.
 			HasSuccessor:           true,
 			ApplicabilityChangedAt: endpointBaseAt.Add(time.Hour),
 			RecordedAt:             endpointBaseAt,
-			// 一段节点间、一段交付（ADR-0217）：两种段在夹具里各出场一次，前端对着它校段行形状。
+			// 一段节点间、一段交付（ADR-0217）：两种段在夹具里各出场一次，前端对着它校段行形状。节点间那段带成本出处（内部段，
+			// 带政策引用），交付段没挂依据不带——成本各格在夹具里因此有实例也有缺席。
 			Legs: []ports.RoutePlanLegCatalogueRow{
 				{
 					Reference: "SYN-PLAN-1#v1#1", Kind: "BETWEEN_NODES", From: "SYN-NODE-SIN-HUB", To: "SYN-NODE-SIN-LM",
 					Responsible: "SYN-CONN-SIN-LM@1", Earliest: endpointBaseAt, Latest: endpointBaseAt.Add(2 * time.Hour),
 					WindowBasis: "CONNECTION/SYN-CONN-SIN-LM@1",
+					Cost: &ports.RoutePlanLegCostCatalogueRow{
+						PlanReference: "SYN-PLAN-INTERNAL/v1", PolicyReference: "SYN-POLICY-1@1", HasPolicy: true,
+						ComparisonAmount: "27.285", ComparisonCurrency: "CNY", FactsBasis: "DECLARATION", EvaluationID: "EST-1",
+					},
 				},
 				{
 					Reference: "SYN-PLAN-1#v1#2", Kind: "DELIVERY", From: "SYN-NODE-SIN-LM", To: "SYN-AREA-SG@1",
@@ -198,8 +203,21 @@ func TestRoutePlansEndpointTranscribesInitialRoutesWithApplicability(t *testing.
 		applicability["successor"] != "SYN-PLAN-1#v2" {
 		t.Fatalf("适用性组转写变形：%v", formed["applicability"])
 	}
-	if legs, ok := formed["legs"].([]any); !ok || len(legs) != 2 {
+	legs, ok := formed["legs"].([]any)
+	if !ok || len(legs) != 2 {
 		t.Fatalf("成计划行的段转写变形：%v", formed["legs"])
+	}
+	costed, _ := legs[0].(map[string]any)
+	for key, value := range map[string]string{
+		"costPlan": "SYN-PLAN-INTERNAL/v1", "costPolicy": "SYN-POLICY-1@1", "costAmount": "27.285",
+		"costCurrency": "CNY", "costFactsBasis": "DECLARATION", "costEvaluation": "EST-1",
+	} {
+		if costed[key] != value {
+			t.Fatalf("带成本出处的段 %s = %v, want %q（整段 %v）", key, costed[key], value, costed)
+		}
+	}
+	if delivery, _ := legs[1].(map[string]any); delivery["costPlan"] != nil {
+		t.Fatalf("没有成本出处的段长出了成本：%v", delivery)
 	}
 
 	noRoute, _ := judgments[1].(map[string]any)

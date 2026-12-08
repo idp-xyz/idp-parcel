@@ -694,6 +694,8 @@ type strategyContent struct {
 	// AutoRerouteForm 与阈值同缺即未声明；只给一半拒。阈值是租户取值。
 	AutoRerouteForm                      *string `json:"auto_reroute_form"`
 	AutoRerouteImprovementThresholdMinor *int    `json:"auto_reroute_improvement_threshold_minor"`
+	// ComparisonCurrency 缺席即这一版没登比较币种（租户取值，ADR-0148 决定四），各段币种不齐时取数侧停下不比。
+	ComparisonCurrency *string `json:"comparison_currency"`
 }
 
 func (content strategyContent) row(header versionHeader) (ports.RouteStrategyDefinitionVersion, error) {
@@ -733,6 +735,9 @@ func (content strategyContent) row(header versionHeader) (ports.RouteStrategyDef
 		}
 		autoThreshold = content.AutoRerouteImprovementThresholdMinor
 	}
+	if content.ComparisonCurrency != nil && !isCurrencyCode(*content.ComparisonCurrency) {
+		return none, fmt.Errorf("comparison currency %q is not an ISO 4217 code", *content.ComparisonCurrency)
+	}
 	return ports.RouteStrategyDefinitionVersion{
 		Code:                                 header.code,
 		Version:                              header.version,
@@ -742,6 +747,8 @@ func (content strategyContent) row(header versionHeader) (ports.RouteStrategyDef
 		FreezeRemainingSegmentLimit:          freezeLimit,
 		AutoRerouteForm:                      autoForm,
 		AutoRerouteImprovementThresholdMinor: autoThreshold,
+		HasComparisonCurrency:                content.ComparisonCurrency != nil,
+		ComparisonCurrency:                   stringOrEmpty(content.ComparisonCurrency),
 		EffectiveFrom:                        header.effectiveFrom,
 		EffectiveTo:                          timeOf(header.effectiveTo),
 		HasEffectiveTo:                       header.effectiveTo != nil,
@@ -752,4 +759,25 @@ func (content strategyContent) row(header versionHeader) (ports.RouteStrategyDef
 type strategyPayload struct {
 	versionFields
 	strategyContent
+}
+
+// isCurrencyCode 在登记时就照 ISO 4217 的形状（三位大写字母）核比较币种：认不出的码要到某件包裹选路时才在取数侧
+// 响亮失败，那时信封重投到弃置。码是否真在用、有没有汇率序列可换，归计价那一侧答。
+func isCurrencyCode(code string) bool {
+	if len(code) != 3 {
+		return false
+	}
+	for _, r := range code {
+		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+func stringOrEmpty(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
