@@ -59,7 +59,7 @@ step "登记渠道端点（带交寄地时区）" "$OP" POST /label-channel-endp
       settings:='{"mailClass":"USPS_GROUND_ADVANTAGE","rateIndicator":"SP","processingCategory":"MACHINABLE","CRID":"SYN-CRID-01","MID":"SYN-MID-01","accountType":"EPS","accountNumber":"SYN-EPS-01","mailingTimeZone":"America/New_York"}')" \
   201:REGISTERED endpoint.channelAccount endpoint.revision
 step "取数登回只有平邮" "$OP" POST /channel-selection-sourcing-registrations \
-  "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" grantee=SYN-PARTY-OPERATOR-01 \
+  "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" \
       candidates:="[$(pj candidate="$GROUND" authorization=SYN-CAUTH-LABEL-GROUND-01 agreement=SYN-SUPPLIER-TRUNK-CN-SG-01 agreementVersion=v3 buyPlan=SYN-PLAN-CN-SG-COST-01 buyPlanVersion=v1)]")" \
   201:REGISTERED sourcing.revision
 ch_submit

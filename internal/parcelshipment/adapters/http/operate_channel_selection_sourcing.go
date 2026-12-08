@@ -35,14 +35,13 @@ type channelCandidateSourcingPayload struct {
 }
 
 // channelSelectionSourcingPayload 是登记口的线格式。constraint 取 UNCONSTRAINED（客户没有渠道约束）或 CONSTRAINED（只许
-// allowedChannels 点名的那几个渠道）；pricingScope 是各候选的采购价卡所在的计价范围；grantee 是被授权人在商业登记里的
-// 参与方标识。每一格都没有默认。
+// allowedChannels 点名的那几个渠道）；pricingScope 是各候选的采购价卡所在的计价范围。每一格都没有默认。没有被授权人一格：
+// 它由这一票的责任法人定，见领域 ChannelSelectionSourcingSpec。
 type channelSelectionSourcingPayload struct {
 	Scope           string                            `json:"scope"`
 	Constraint      string                            `json:"constraint"`
 	AllowedChannels []string                          `json:"allowedChannels"`
 	PricingScope    string                            `json:"pricingScope"`
-	Grantee         string                            `json:"grantee"`
 	Candidates      []channelCandidateSourcingPayload `json:"candidates"`
 }
 
@@ -95,7 +94,7 @@ func (intake *OperatorDecisionIntake) IntakeChannelSelectionSourcingRegistration
 		return none, err
 	}
 	spec := domain.ChannelSelectionSourcingSpec{
-		Tenant: operator.Tenant, PricingScope: strings.TrimSpace(payload.PricingScope), Grantee: strings.TrimSpace(payload.Grantee),
+		Tenant: operator.Tenant, PricingScope: strings.TrimSpace(payload.PricingScope),
 	}
 	if spec.Scope, err = domain.NewCommercialScopeReference(payload.Scope); err != nil {
 		return none, fmt.Errorf("%w: scope: %v", ErrMalformedRequest, err)
@@ -179,7 +178,6 @@ type channelSelectionSourcingBody struct {
 	Constraint      string                         `json:"constraint"`
 	AllowedChannels []string                       `json:"allowedChannels"`
 	PricingScope    string                         `json:"pricingScope"`
-	Grantee         string                         `json:"grantee"`
 	Candidates      []channelCandidateSourcingBody `json:"candidates"`
 	Revision        int64                          `json:"revision"`
 	RegisteredAt    string                         `json:"registeredAt"`
@@ -190,7 +188,7 @@ func channelSelectionSourcingBodyOf(record ports.ChannelSelectionSourcingRecord)
 	sourcing := record.Sourcing
 	body := channelSelectionSourcingBody{
 		Scope: sourcing.Scope().String(), Constraint: sourcing.Constraint().String(), AllowedChannels: []string{},
-		PricingScope: sourcing.PricingScope(), Grantee: sourcing.Grantee(), Candidates: []channelCandidateSourcingBody{},
+		PricingScope: sourcing.PricingScope(), Candidates: []channelCandidateSourcingBody{},
 		Revision: record.Revision, RegisteredAt: record.RegisteredAt.UTC().Format(time.RFC3339Nano), RegisteredBy: record.RegisteredBy,
 	}
 	for _, channel := range sourcing.AllowedChannels() {

@@ -45,7 +45,6 @@ func channelSelectionSourcingOf(t *testing.T, tenant, scope string, reshape func
 		Scope:        mustBuild(t, domain.NewCommercialScopeReference, scope),
 		Constraint:   domain.ChannelsUnconstrained,
 		PricingScope: "SYN-PRICING-SCOPE-LABEL-BUY",
-		Grantee:      "SYN-PARTY-OPERATOR",
 		Candidates: []domain.ChannelCandidateSourcing{
 			{Candidate: mustBuild(t, domain.NewChannelCandidateID, "SYN-CHANNEL-A"), Authorization: "SYN-AUTH-A", Agreement: "SYN-AGREEMENT-A", AgreementVersion: "v1", BuyPlan: "SYN-PLAN-A", BuyPlanVersion: "v1"},
 			{Candidate: mustBuild(t, domain.NewChannelCandidateID, "SYN-CHANNEL-B"), Authorization: "SYN-AUTH-B", Agreement: "SYN-AGREEMENT-B", AgreementVersion: "v3", BuyPlan: "SYN-PLAN-B", BuyPlanVersion: "v2"},

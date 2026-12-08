@@ -65,7 +65,7 @@ _expect "查看口上这个账号的凭据变量名" "$(jsel "$LAST" rows channe
 
 section "面单连接器·买面单"
 step "取数登回只有平邮" "$OP" POST /channel-selection-sourcing-registrations \
-  "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" grantee=SYN-PARTY-OPERATOR-01 \
+  "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" \
       candidates:="[$(pj candidate="$GROUND" authorization=SYN-CAUTH-LABEL-GROUND-01 agreement=SYN-SUPPLIER-TRUNK-CN-SG-01 agreementVersion=v3 buyPlan=SYN-PLAN-CN-SG-COST-01 buyPlanVersion=v1)]")" \
   201:REGISTERED sourcing.revision
 ch_submit

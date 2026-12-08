@@ -30,7 +30,7 @@ _candidate() { # $1 = 渠道产品，$2 = 账号使用授权
 }
 _register_sourcing() { # $1 = 标签，$2 = 候选数组（JSON）
   step "$1" "$OP" POST /channel-selection-sourcing-registrations \
-    "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" grantee=SYN-PARTY-OPERATOR-01 candidates:="$2")" \
+    "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" candidates:="$2")" \
     201:REGISTERED sourcing.revision sourcing.constraint
 }
 _selection_body() { # $1 = 交易标识，其余是追加的 k=v
@@ -92,7 +92,7 @@ RESTORE_SOURCING=1
 _restore_sourcing() {
   if [[ -n "${RESTORE_SOURCING:-}" ]]; then
     curl -sS -o /dev/null -X POST -H 'Content-Type: application/json' -H "Authorization: Bearer ${OP}" \
-      --data "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" grantee=SYN-PARTY-OPERATOR-01 candidates:="$ONLY_GROUND")" \
+      --data "$(pj scope="$SCOPE" constraint=UNCONSTRAINED pricingScope="$SCOPE" candidates:="$ONLY_GROUND")" \
       "${API_BASE}/channel-selection-sourcing-registrations" || printf '[注意] 取数没登回只有平邮，下一次跑开头会先登回\n' >&2
   fi
   rm -f "$LAST"

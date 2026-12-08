@@ -54,13 +54,8 @@ const columns: ListColumn<ChannelSelectionSourcingRecord>[] = [
   },
   {
     id: 'pricing',
-    header: '计价范围 / 被授权人',
-    render: (row) => (
-      <div className="flex flex-col gap-0.5 font-mono type-caption">
-        <span className="text-idpxyz-text">{row.pricingScope}</span>
-        <span className="text-idpxyz-textMuted">{row.grantee}</span>
-      </div>
-    ),
+    header: '计价范围',
+    render: (row) => <span className="font-mono type-caption text-idpxyz-text">{row.pricingScope}</span>,
   },
   {
     id: 'revision',

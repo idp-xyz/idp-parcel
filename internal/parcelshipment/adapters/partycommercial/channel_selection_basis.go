@@ -38,7 +38,8 @@ var (
 	// ErrChannelAccountUseChannelMismatch 说那条授权盖的是另一个渠道产品：拿它给这个候选发起请求，账号持有人
 	// 从没允许过。它与「授权不在有效期」分开——修的是配置，不是等时间。
 	ErrChannelAccountUseChannelMismatch = errors.New("parcel shipment: channel account use authorization covers another channel product")
-	// ErrChannelAccountUseGranteeMismatch 说那条授权授给的不是运营企业。
+	// ErrChannelAccountUseGranteeMismatch 说那条授权授给的不是这一票的责任法人：用它下单，承运商账单、成本与发票抬头都
+	// 落在另一个法人上。续办是让账号持有人给这个法人发授权，不是改择优登记。
 	ErrChannelAccountUseGranteeMismatch = errors.New("parcel shipment: channel account use authorization is granted to another party")
 	// ErrChannelAccountUseScopeMismatch 说那条授权盖的是另一个商业范围。
 	ErrChannelAccountUseScopeMismatch = errors.New("parcel shipment: channel account use authorization covers another commercial scope")
@@ -55,6 +56,9 @@ var (
 	ErrSupplierAgreementTerminated = errors.New("parcel shipment: supplier agreement is terminated at the selection time")
 	// ErrSupplierAgreementNotEffective 说那一版协议未生效或有效区间没盖住择优时点。
 	ErrSupplierAgreementNotEffective = errors.New("parcel shipment: supplier agreement is not effective at the selection time")
+	// ErrSupplierAgreementLegalEntityMismatch 说那一版协议是另一个法人与供应商签的：按它采购，成本记不到这一票的责任法人
+	// 名下。
+	ErrSupplierAgreementLegalEntityMismatch = errors.New("parcel shipment: supplier agreement is signed by another legal entity than the shipment's")
 	// ErrSupplierAgreementPlanNotAgreed 说候选按之出价的那张卡不是那一版协议约定的采购价卡：成本不是按这份协议算的，
 	// 续办是改协议源的选法或在协议里约定这张卡。
 	ErrSupplierAgreementPlanNotAgreed = errors.New("parcel shipment: the rate's pricing plan is not agreed by the supplier agreement")
@@ -72,16 +76,17 @@ var (
 	// ErrAcceptanceResolutionNotFormed 说这次择优没有读到接受决定上的商业解析：来源身份或包裹为空、查无此委托，
 	// 或该成员没有已接受的回指。这是未形成，不是源没装。
 	ErrAcceptanceResolutionNotFormed = errors.New("parcel shipment: acceptance resolution is not formed")
+	// ErrResponsibleLegalEntityUnresolved 说接受时的商业解析在场，却读不出这一票的责任法人：闭包查无、不是唯一已解析，
+	// 或闭包上的法人在法人册里没有。都是提供方缺数据，不当成「没有法人就不核」。
+	ErrResponsibleLegalEntityUnresolved = errors.New("parcel shipment: the shipment's responsible legal entity cannot be read from its acceptance resolution")
 	// ErrAcceptanceResolutionTenantMismatch 说查询上的租户与来源身份不是同一个。这是写坏的查询，不是未配置。
 	ErrAcceptanceResolutionTenantMismatch = errors.New("parcel shipment: acceptance resolution query tenant does not match the shipment")
 )
 
-// ChannelAccountUseSelection 是「这个候选该用哪条授权」的答复：登记标识，连同被授权人应当是谁（运营企业在 PC
-// 里的参与方标识）。后者也放在答复里而不是另开一格配置：PC 没有「租户的运营企业是哪个 party」这个概念，
-// 它同样是实例半边，与授权的选法出自同一处登记。
+// ChannelAccountUseSelection 是「这个候选该用哪条授权」的答复：登记标识。授权该授给谁不在答复里——那是这一票的责任
+// 法人，翻译器按接受时解析问 ResponsibleLegalEntitySource，不由选法的那份登记说。
 type ChannelAccountUseSelection struct {
 	Authorization pcdomain.ChannelAccountUseAuthorizationID
-	Grantee       pcdomain.PartyID
 }
 
 // ChannelAccountUseSource 回答某次择优的某个候选该用哪条账号使用授权。第二个返回值为 false 即「显式未配置」。
@@ -121,8 +126,8 @@ type ChannelAccountUseReader interface {
 	) (pcdomain.ChannelAccountUseAuthorizationRegistration, bool, error)
 }
 
-// ChannelSelectionBasisTranslatorDeps 收拢账号使用授权、供应商协议、接受时解析回指，以及账号使用授权、协议内容与渠道产品
-// 三个读口。前两格是实例半边，解析回指不是。输入超过构造器能看清的程度，按本仓分界用结构体。
+// ChannelSelectionBasisTranslatorDeps 收拢账号使用授权、供应商协议、接受时解析回指，以及账号使用授权、协议内容、渠道产品、
+// 责任法人四个读口。前两格是实例半边，解析回指不是。输入超过构造器能看清的程度，按本仓分界用结构体。
 type ChannelSelectionBasisTranslatorDeps struct {
 	Accounts       ChannelAccountUseSource
 	Agreements     SupplierAgreementSource
@@ -130,6 +135,8 @@ type ChannelSelectionBasisTranslatorDeps struct {
 	Authorizations ChannelAccountUseReader
 	Contents       pcports.SupplierAgreementContentView
 	Channels       pcports.ChannelProductLookup
+	// Entities 按接受时解析答这一票的责任法人及它钉着的参与方：授权核参与方，协议核法人。
+	Entities ResponsibleLegalEntitySource
 }
 
 // ChannelSelectionBasisTranslator 把择优步选中的候选译成建立面单交易所需的「择优结果」。
@@ -151,6 +158,9 @@ func NewChannelSelectionBasisTranslator(deps ChannelSelectionBasisTranslatorDeps
 	if deps.Channels == nil {
 		return nil, fmt.Errorf("parcel shipment party commercial: channel product lookup is nil")
 	}
+	if deps.Entities == nil {
+		return nil, fmt.Errorf("parcel shipment party commercial: responsible legal entity source is nil")
+	}
 	return &ChannelSelectionBasisTranslator{deps: deps}, nil
 }
 
@@ -159,8 +169,8 @@ var _ psports.ChannelSelectionBasisTranslator = (*ChannelSelectionBasisTranslato
 // TranslateSelectedCandidate 交回七格齐备的择优结果，或在第一个答不出的格具名停下。
 //
 // 次序：先核手上这份选中候选译得出去（费率在场、候选译成渠道产品引用），再问账号使用授权、供应商协议、
-// 接受时解析，再去账号使用授权读口与协议内容读口取回并核，再核费率的卡在协议里、协议供应商是渠道产品的服务方，最后折成
-// 对象。源先问、读口后取：源答不上来时读口取回的东西没处用，而读口可能是一次远程读。
+// 接受时解析，再按解析读出责任法人，再去账号使用授权读口与协议内容读口取回并核（两样都要对上这个法人），再核费率的卡在
+// 协议里、协议供应商是渠道产品的服务方，最后折成对象。源先问、读口后取：源答不上来时读口取回的东西没处用，而读口可能是一次远程读。
 func (translator *ChannelSelectionBasisTranslator) TranslateSelectedCandidate(
 	ctx context.Context,
 	query psports.ChannelSelectionQuery,
@@ -192,13 +202,23 @@ func (translator *ChannelSelectionBasisTranslator) TranslateSelectedCandidate(
 		return psdomain.SelectedChannelBasis{}, err
 	}
 
-	authorization, err := translator.authorizationOf(ctx, query, keys, channel, selection)
+	entity, err := translator.deps.Entities.ResponsibleEntityFor(ctx, keys.tenant, resolution)
+	if err != nil {
+		return psdomain.SelectedChannelBasis{}, err
+	}
+
+	authorization, err := translator.authorizationOf(ctx, query, keys, channel, selection, entity)
 	if err != nil {
 		return psdomain.SelectedChannelBasis{}, err
 	}
 	agreement, err := translator.agreementOf(ctx, query, keys, agreementVersion)
 	if err != nil {
 		return psdomain.SelectedChannelBasis{}, err
+	}
+	if agreement.LegalEntity() != entity.ID() {
+		return psdomain.SelectedChannelBasis{}, fmt.Errorf("%w: agreement %s/%s is signed by %s, the shipment's responsible legal entity is %s",
+			ErrSupplierAgreementLegalEntityMismatch, agreement.Version().ObjectID(), agreement.Version().Version(),
+			agreement.LegalEntity(), entity.ID())
 	}
 	if err := agreesRate(agreement, rate); err != nil {
 		return psdomain.SelectedChannelBasis{}, err
@@ -304,8 +324,8 @@ func (translator *ChannelSelectionBasisTranslator) resolutionFor(
 	return resolution, nil
 }
 
-// authorizationOf 取回源点名的那条授权并核它确实盖住这次使用：盖的渠道产品就是候选、授给的是运营企业、盖的
-// 范围就是这次的范围、时点上允许新的使用。四条核完才交回——任一不满足即停，不换一条。
+// authorizationOf 取回源点名的那条授权并核它确实盖住这次使用：盖的渠道产品就是候选、授给的是这一票责任法人钉着的
+// 参与方、盖的范围就是这次的范围、时点上允许新的使用。四条核完才交回——任一不满足即停，不换一条。
 //
 // 「允不允许」问 PC 的 AllowsUseAt；本包只把「不允许」分成撤销与不在有效期两格（续办不同），分格看的是
 // 事实（有没有撤销时刻、撤销时刻在不在时点之前），不重写它的判据。
@@ -315,6 +335,7 @@ func (translator *ChannelSelectionBasisTranslator) authorizationOf(
 	keys providerKeys,
 	channel pcdomain.ChannelProductReference,
 	selection ChannelAccountUseSelection,
+	entity pcdomain.ResponsibleLegalEntity,
 ) (pcdomain.ChannelAccountUseAuthorization, error) {
 	registration, found, err := translator.deps.Authorizations.LoadLatest(ctx, keys.tenant, selection.Authorization)
 	if err != nil {
@@ -327,8 +348,9 @@ func (translator *ChannelSelectionBasisTranslator) authorizationOf(
 	if authorization.Channel() != channel {
 		return pcdomain.ChannelAccountUseAuthorization{}, ErrChannelAccountUseChannelMismatch
 	}
-	if authorization.Grantee() != selection.Grantee {
-		return pcdomain.ChannelAccountUseAuthorization{}, ErrChannelAccountUseGranteeMismatch
+	if authorization.Grantee() != entity.Party() {
+		return pcdomain.ChannelAccountUseAuthorization{}, fmt.Errorf("%w: authorization %s is granted to %s, the shipment's responsible legal entity %s is party %s",
+			ErrChannelAccountUseGranteeMismatch, selection.Authorization, authorization.Grantee(), entity.ID(), entity.Party())
 	}
 	if authorization.Scope() != keys.scope {
 		return pcdomain.ChannelAccountUseAuthorization{}, ErrChannelAccountUseScopeMismatch

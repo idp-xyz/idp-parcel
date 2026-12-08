@@ -150,7 +150,6 @@ func twoCardSourcing(t testing.TB) pricingSourcings {
 		Scope:        mustValue(t, psdomain.NewCommercialScopeReference, "scope-a"),
 		Constraint:   psdomain.ChannelsUnconstrained,
 		PricingScope: "scope-1",
-		Grantee:      "SYN-PARTY-OPERATOR",
 		Candidates: []psdomain.ChannelCandidateSourcing{
 			{Candidate: candidate(t, "cand-a"), Authorization: "SYN-AUTH-A", Agreement: "SYN-AGREEMENT-A", AgreementVersion: "v1", BuyPlan: "plan-a", BuyPlanVersion: "v1"},
 			{Candidate: candidate(t, "cand-b"), Authorization: "SYN-AUTH-B", Agreement: "SYN-AGREEMENT-B", AgreementVersion: "v1", BuyPlan: "plan-b", BuyPlanVersion: "v1"},

@@ -206,7 +206,7 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 		Rulings:     rulings,
 	})
 
-	// 票 29 的翻译器：三个 PC 读口必装（构造期拒 nil，票 lc/35 收 lc/29 评审那条）。账号使用授权与供应商协议按缝。
+	// 票 29 的翻译器：五个 PC 读口必装（构造期拒 nil，票 lc/35 收 lc/29 评审那条）。账号使用授权与供应商协议按缝。
 	// 接受时解析回指直接装接受决定读口，不留缝。
 	authorizations, err := pcpostgres.NewChannelAccountUseAuthorizations(db)
 	if err != nil {
@@ -220,6 +220,18 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: acceptance resolution: %w", err)
 	}
+	closures, err := pcpostgres.NewCommercialResolutions(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: commercial resolutions: %w", err)
+	}
+	legalEntities, err := pcpostgres.NewPartyIdentityRegistrations(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: party identity registrations: %w", err)
+	}
+	entities, err := pscommercial.NewClosureResponsibleEntity(closures, legalEntities)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: responsible legal entity: %w", err)
+	}
 	basisTranslator, err := pscommercial.NewChannelSelectionBasisTranslator(pscommercial.ChannelSelectionBasisTranslatorDeps{
 		Accounts:       sources.Accounts,
 		Agreements:     sources.Agreements,
@@ -227,6 +239,7 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 		Authorizations: authorizations,
 		Contents:       agreements,
 		Channels:       channelProducts,
+		Entities:       entities,
 	})
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: channel selection basis translator: %w", err)

@@ -328,7 +328,7 @@ type labelChannelTranslatorDouble struct {
 }
 
 // Covers: 生产装配把接受时解析回指直接装上。账号与协议的选法配上之后，翻译读到已接受决定上的解析，
-// 停在授权登记册取不到那一条——不是「源没装」，也不是「回指未形成」。
+// 拿它去商业闭包册找这一票的责任法人，停在闭包查无——不是「源没装」，也不是「回指未形成」。
 func TestProductionAssemblyReadsTheAcceptedDecisionResolution(t *testing.T) {
 	db := labelChannelTestDB(t)
 	identity, parcel := saveAcceptedLabelChannelRequest(t, db)
@@ -345,7 +345,6 @@ func TestProductionAssemblyReadsTheAcceptedDecisionResolution(t *testing.T) {
 		labelChannelSources: labelChannelSources{
 			Accounts: labelChannelAccountDouble{selection: pscommercial.ChannelAccountUseSelection{
 				Authorization: mustValue(t, pcdomain.NewChannelAccountUseAuthorizationID, "SYN-AUTH-LC-RES"),
-				Grantee:       mustValue(t, pcdomain.NewPartyID, "SYN-PARTY-LC-RES"),
 			}},
 			Agreements: labelChannelAgreementDouble{version: agreement},
 		},
@@ -363,8 +362,8 @@ func TestProductionAssemblyReadsTheAcceptedDecisionResolution(t *testing.T) {
 	if errors.Is(err, pscommercial.ErrAcceptanceResolutionNotConfigured) || errors.Is(err, pscommercial.ErrAcceptanceResolutionNotFormed) {
 		t.Fatalf("回指没从接受决定上读到：%v", err)
 	}
-	if !errors.Is(err, pscommercial.ErrChannelAccountUseNotRegistered) {
-		t.Fatalf("error = %v，want 授权登记册取不到——解析已经读过", err)
+	if !errors.Is(err, pscommercial.ErrResponsibleLegalEntityUnresolved) {
+		t.Fatalf("error = %v，want 责任法人读不出——解析已经读过", err)
 	}
 }
 

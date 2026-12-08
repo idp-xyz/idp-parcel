@@ -73,6 +73,35 @@ func (stub stubResolutionSource) ResolutionFor(
 	return stub.resolution, stub.found, stub.err
 }
 
+type stubEntities struct {
+	entity pcdomain.ResponsibleLegalEntity
+	err    error
+}
+
+func (stub stubEntities) ResponsibleEntityFor(
+	_ context.Context,
+	_ pcdomain.TenantID,
+	_ psdomain.CommercialResolutionID,
+) (pcdomain.ResponsibleLegalEntity, error) {
+	return stub.entity, stub.err
+}
+
+// responsibleEntity 造这一票的责任法人：法人 legalEntity 钉着参与方 party，同租户。
+func responsibleEntity(t testing.TB, legalEntity, party string) pcdomain.ResponsibleLegalEntity {
+	t.Helper()
+	tenant := assemblyValue(t, pcdomain.NewTenantID, assemblyTenant)
+	businessParty, err := pcdomain.NewBusinessParty(tenant, assemblyValue(t, pcdomain.NewPartyID, party),
+		assemblyValue(t, pcdomain.NewPartyName, "SYN 运营法人"))
+	if err != nil {
+		t.Fatalf("造参与方：%v", err)
+	}
+	entity, err := pcdomain.NewResponsibleLegalEntity(tenant, assemblyValue(t, pcdomain.NewLegalEntityReference, legalEntity), businessParty)
+	if err != nil {
+		t.Fatalf("造责任法人：%v", err)
+	}
+	return entity
+}
+
 type stubAuthorizations struct {
 	registrations map[string]pcdomain.ChannelAccountUseAuthorizationRegistration
 }
@@ -269,6 +298,7 @@ type selectionFixture struct {
 	registry    stubAuthorizations
 	contents    stubAgreements
 	channels    stubChannelProducts
+	entities    stubEntities
 }
 
 func happySelectionFixture(t testing.TB) selectionFixture {
@@ -279,7 +309,6 @@ func happySelectionFixture(t testing.TB) selectionFixture {
 		accounts: stubAccountUseSource{
 			selection: adapter.ChannelAccountUseSelection{
 				Authorization: registration.ID(),
-				Grantee:       assemblyValue(t, pcdomain.NewPartyID, basisOperator),
 			},
 			found: true,
 		},
@@ -290,6 +319,8 @@ func happySelectionFixture(t testing.TB) selectionFixture {
 		channels: stubChannelProducts{products: map[string]pcdomain.ChannelProductRegistration{
 			basisCandidate: registeredChannelProduct(t, basisCandidate, basisSupplier, year2026Interval(t)),
 		}},
+		// 协议是 legal-1 签的，授权授给 party-operator：这一票的责任法人正是 legal-1、钉着 party-operator。
+		entities: stubEntities{entity: responsibleEntity(t, "legal-1", basisOperator)},
 	}
 }
 
@@ -309,6 +340,7 @@ func (fixture selectionFixture) deps() adapter.ChannelSelectionBasisTranslatorDe
 		Authorizations: fixture.registry,
 		Contents:       fixture.contents,
 		Channels:       fixture.channels,
+		Entities:       fixture.entities,
 	}
 }
 
@@ -322,6 +354,7 @@ func TestTheTranslatorRefusesNilReadersAndNamesEachUnwiredSource(t *testing.T) {
 		"账号使用授权读口": func(deps *adapter.ChannelSelectionBasisTranslatorDeps) { deps.Authorizations = nil },
 		"协议内容读口":   func(deps *adapter.ChannelSelectionBasisTranslatorDeps) { deps.Contents = nil },
 		"渠道产品读口":   func(deps *adapter.ChannelSelectionBasisTranslatorDeps) { deps.Channels = nil },
+		"责任法人读口":   func(deps *adapter.ChannelSelectionBasisTranslatorDeps) { deps.Entities = nil },
 	} {
 		deps := happySelectionFixture(t).deps()
 		mutate(&deps)
@@ -433,7 +466,7 @@ func TestEachTranslationStopIsNamed(t *testing.T) {
 			},
 			want: adapter.ErrChannelAccountUseChannelMismatch,
 		},
-		"授权授给的不是运营企业": {
+		"授权授给的不是这一票的责任法人": {
 			mutate: func(t testing.TB, fixture *selectionFixture) {
 				registration := publishedAuthorization(t, basisCandidate, "party-someone-else", assemblyScope, year2026Interval(t))
 				fixture.registry.registrations[registration.ID().String()] = registration
@@ -468,6 +501,24 @@ func TestEachTranslationStopIsNamed(t *testing.T) {
 				fixture.registry.registrations[registration.ID().String()] = registration
 			},
 			want: adapter.ErrChannelAccountUseNotEffective,
+		},
+		"这一票的责任法人读不出": {
+			mutate: func(_ testing.TB, fixture *selectionFixture) {
+				fixture.entities = stubEntities{err: adapter.ErrResponsibleLegalEntityUnresolved}
+			},
+			want: adapter.ErrResponsibleLegalEntityUnresolved,
+		},
+		"另一个法人的单用不了这条授权": {
+			mutate: func(t testing.TB, fixture *selectionFixture) {
+				fixture.entities = stubEntities{entity: responsibleEntity(t, "legal-1", "party-other-entity")}
+			},
+			want: adapter.ErrChannelAccountUseGranteeMismatch,
+		},
+		"协议是另一个法人签的": {
+			mutate: func(t testing.TB, fixture *selectionFixture) {
+				fixture.entities = stubEntities{entity: responsibleEntity(t, "legal-2", basisOperator)}
+			},
+			want: adapter.ErrSupplierAgreementLegalEntityMismatch,
 		},
 		"协议不在册": {
 			mutate: func(_ testing.TB, fixture *selectionFixture) { fixture.contents.agreements = nil },

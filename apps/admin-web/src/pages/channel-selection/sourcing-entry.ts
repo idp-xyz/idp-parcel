@@ -64,13 +64,12 @@ export const channelSelectionSourcingForm: GuidedFormDefinition = {
     },
     { path: 'allowedChannels', label: '许用的渠道', kind: 'string-list', hint: '约束为「只许点名的渠道」时填，一行一个；没有约束时留空' },
     text('pricingScope', '采购价卡所在的计价范围', { hint: '一次择优用同一份计价输入评各候选的卡，要参选的卡都得登在这个范围下' }),
-    text('grantee', '被授权人', { hint: '本公司在商业登记里的参与方标识；各条账号使用授权都应当是授给它的' }),
     {
       path: 'candidates',
       label: '候选的取数',
       kind: 'rows',
       rowLabel: '候选',
-      hint: '映射上的候选渠道各一行；没登进来的候选不参选',
+      hint: '映射上的候选渠道各一行；没登进来的候选不参选。账号使用授权要授给、供应商协议要由这一票的签约法人签——按单核对，不在这里填',
       rowFields: [
         text('candidate', '候选渠道'),
         text('authorization', '账号使用授权'),
@@ -102,7 +101,7 @@ export const channelSelectionSourcingTarget: RegistrationTarget = {
   endpoint: `POST ${channelSelectionSourcingEndpoint}`,
   snapshotHint:
     '请填 scope（商业范围）、constraint（UNCONSTRAINED 客户没有渠道约束 / CONSTRAINED 只许点名的渠道）、allowedChannels（约束时点名的渠道）、' +
-    'pricingScope（采购价卡所在的计价范围）、grantee（被授权人的参与方标识）、candidates（逐候选：candidate、authorization、agreement、agreementVersion、buyPlan、buyPlanVersion）。' +
+    'pricingScope（采购价卡所在的计价范围）、candidates（逐候选：candidate、authorization、agreement、agreementVersion、buyPlan、buyPlanVersion）。' +
     '登记是整份替换：这一次没列的候选此后不参选。需要持有「登记渠道择优取数」的授予。',
   form: channelSelectionSourcingForm,
   submit: (snapshot) => postMasterData<RegistrationResponseBody>(channelSelectionSourcingEndpoint, snapshot),

@@ -58,9 +58,9 @@ func (source *RegisteredChannelSourcing) ChannelConstraintFor(ctx context.Contex
 	return ConstrainedToChannels(allowed...)
 }
 
-// AuthorizationFor 交回这个候选登记的账号使用授权与被授权人；范围或候选没登即未配置。
+// AuthorizationFor 交回这个候选登记的账号使用授权；范围或候选没登即未配置。
 func (source *RegisteredChannelSourcing) AuthorizationFor(ctx context.Context, query psports.ChannelSelectionQuery, candidate psdomain.ChannelCandidateID) (ChannelAccountUseSelection, bool, error) {
-	sourcing, registered, found, err := source.candidate(ctx, query, candidate)
+	_, registered, found, err := source.candidate(ctx, query, candidate)
 	if err != nil || !found {
 		return ChannelAccountUseSelection{}, false, err
 	}
@@ -68,11 +68,7 @@ func (source *RegisteredChannelSourcing) AuthorizationFor(ctx context.Context, q
 	if err != nil {
 		return ChannelAccountUseSelection{}, false, fmt.Errorf("%w: authorization %q: %v", ErrUntranslatableQuery, registered.Authorization, err)
 	}
-	grantee, err := pcdomain.NewPartyID(sourcing.Grantee())
-	if err != nil {
-		return ChannelAccountUseSelection{}, false, fmt.Errorf("%w: grantee %q: %v", ErrUntranslatableQuery, sourcing.Grantee(), err)
-	}
-	return ChannelAccountUseSelection{Authorization: authorization, Grantee: grantee}, true, nil
+	return ChannelAccountUseSelection{Authorization: authorization}, true, nil
 }
 
 // AgreementFor 交回这个候选登记的那一版供应商协议的版本壳；范围或候选没登、或登的那一版在商业登记里不存在，都答未配置

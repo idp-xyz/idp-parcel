@@ -60,7 +60,6 @@ func pricingSourcing(t testing.TB) pricingSourcings {
 		Scope:        mustValue(t, psdomain.NewCommercialScopeReference, "scope-a"),
 		Constraint:   psdomain.ChannelsUnconstrained,
 		PricingScope: "scope-1",
-		Grantee:      "SYN-PARTY-OPERATOR",
 		Candidates: []psdomain.ChannelCandidateSourcing{{
 			Candidate:     candidate(t, "cand-a"),
 			Authorization: "SYN-AUTH-A", Agreement: "SYN-AGREEMENT-A", AgreementVersion: "v1",

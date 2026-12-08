@@ -61,7 +61,6 @@ func registeredSourcing(t testing.TB, reshape func(*psdomain.ChannelSelectionSou
 		Scope:        assemblyValue(t, psdomain.NewCommercialScopeReference, assemblyScope),
 		Constraint:   psdomain.ChannelsUnconstrained,
 		PricingScope: "SYN-PRICING-SCOPE-LABEL-BUY",
-		Grantee:      basisOperator,
 		Candidates: []psdomain.ChannelCandidateSourcing{{
 			Candidate:     assemblyValue(t, psdomain.NewChannelCandidateID, basisCandidate),
 			Authorization: basisAuthorization, Agreement: basisAgreement, AgreementVersion: "v1",
@@ -123,7 +122,7 @@ func TestTheChannelConstraintIsAnsweredFromTheRegisteredSourcing(t *testing.T) {
 	}
 }
 
-// Covers: 账号使用授权与供应商协议的选法照登记答——候选登了的交回登记的授权标识连同被授权人、登记的那一版协议的版本壳；
+// Covers: 账号使用授权与供应商协议的选法照登记答——候选登了的交回登记的授权标识、登记的那一版协议的版本壳；
 // 范围没登、候选没登、登的那一版协议在商业登记里不存在，都答未配置。
 func TestTheAuthorizationAndAgreementOfACandidateAreAnsweredFromTheRegisteredSourcing(t *testing.T) {
 	query := selectionBasisQuery(t)
@@ -133,7 +132,7 @@ func TestTheAuthorizationAndAgreementOfACandidateAreAnsweredFromTheRegisteredSou
 	source, asked := registeredSource(t, registeredSourcing(t, nil), map[string]pcdomain.CommercialVersion{basisAgreement + "/v1": shell})
 
 	selection, found, err := source.AuthorizationFor(context.Background(), query, candidate)
-	if err != nil || !found || selection.Authorization.String() != basisAuthorization || selection.Grantee.String() != basisOperator {
+	if err != nil || !found || selection.Authorization.String() != basisAuthorization {
 		t.Fatalf("授权：%+v found = %v %v", selection, found, err)
 	}
 	version, found, err := source.AgreementFor(context.Background(), query, candidate)
@@ -158,7 +157,7 @@ func TestTheAuthorizationAndAgreementOfACandidateAreAnsweredFromTheRegisteredSou
 }
 
 // Covers: 取数登记接上真翻译器——登记的授权与协议在册、盖住这次使用时，选中的候选译成建立面单交易要的依据；登记指着的
-// 授权是授给别人的，翻译照旧停下，不因为是登记指名的就放过。
+// 授权不是授给这一票的责任法人的，翻译照旧停下，不因为是登记指名的就放过。
 func TestARegisteredSourcingTranslatesASelectedCandidateThroughTheRealTranslator(t *testing.T) {
 	fixture := happySelectionFixture(t)
 	shell := effectiveSupplierAgreement(t, year2026Interval(t)).Version()
@@ -181,9 +180,11 @@ func TestARegisteredSourcingTranslatesASelectedCandidateThroughTheRealTranslator
 		t.Fatalf("译出的依据 = %+v", basis)
 	}
 
-	if _, err := translate(registeredSourcing(t, func(spec *psdomain.ChannelSelectionSourcingSpec) { spec.Grantee = "party-someone-else" })); err == nil {
-		t.Fatal("登记的被授权人对不上授权，翻译却没有停下")
+	fixture.entities = stubEntities{entity: responsibleEntity(t, "legal-1", "party-other-entity")}
+	if _, err := translate(registeredSourcing(t, nil)); !errors.Is(err, adapter.ErrChannelAccountUseGranteeMismatch) {
+		t.Fatalf("登记指名的授权授给别的法人，翻译却没有停在被授权人对不上：%v", err)
 	}
+	fixture.entities = stubEntities{entity: responsibleEntity(t, "legal-1", basisOperator)}
 	if _, err := translate(stubSourcings{}); !errors.Is(err, adapter.ErrChannelAccountUseNotConfigured) {
 		t.Fatalf("范围没登：%v", err)
 	}

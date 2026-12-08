@@ -70,20 +70,20 @@ func (registry *ChannelSelectionSourcings) Register(ctx context.Context, sourcin
 	var revision int64
 	if err := executor.QueryRow(ctx,
 		`INSERT INTO parcel_shipment.channel_selection_sourcing
-		     (tenant_id, scope_ref, revision, constraint_kind, allowed_channels, pricing_scope, grantee, candidates, registered_at, registered_by)
-		 SELECT $1, $2, COALESCE(MAX(revision), 0) + 1, $3, $4, $5, $6, $7, $8, $9
+		     (tenant_id, scope_ref, revision, constraint_kind, allowed_channels, pricing_scope, candidates, registered_at, registered_by)
+		 SELECT $1, $2, COALESCE(MAX(revision), 0) + 1, $3, $4, $5, $6, $7, $8
 		   FROM parcel_shipment.channel_selection_sourcing
 		  WHERE tenant_id = $1 AND scope_ref = $2
 		 RETURNING revision`,
 		sourcing.Tenant().String(), sourcing.Scope().String(), sourcing.Constraint().String(), allowedRaw,
-		sourcing.PricingScope(), sourcing.Grantee(), candidatesRaw, registeredAt.UTC(), registeredBy,
+		sourcing.PricingScope(), candidatesRaw, registeredAt.UTC(), registeredBy,
 	).Scan(&revision); err != nil {
 		return 0, fmt.Errorf("register channel selection sourcing: %w", err)
 	}
 	return revision, nil
 }
 
-const channelSelectionSourcingColumns = `tenant_id, scope_ref, revision, constraint_kind, allowed_channels, pricing_scope, grantee, candidates, registered_at, registered_by`
+const channelSelectionSourcingColumns = `tenant_id, scope_ref, revision, constraint_kind, allowed_channels, pricing_scope, candidates, registered_at, registered_by`
 
 // FindCurrent 取该范围最新一条修订。
 func (registry *ChannelSelectionSourcings) FindCurrent(ctx context.Context, tenant domain.TenantID, scope domain.CommercialScopeReference) (ports.ChannelSelectionSourcingRecord, bool, error) {
@@ -139,14 +139,14 @@ func (registry *ChannelSelectionSourcings) ListCurrent(ctx context.Context, tena
 
 func scanChannelSelectionSourcing(row rowScanner) (ports.ChannelSelectionSourcingRecord, error) {
 	none := ports.ChannelSelectionSourcingRecord{}
-	var tenantValue, scopeValue, constraint, pricingScope, grantee, registeredBy string
+	var tenantValue, scopeValue, constraint, pricingScope, registeredBy string
 	var revision int64
 	var allowedRaw, candidatesRaw []byte
 	var registeredAt time.Time
-	if err := row.Scan(&tenantValue, &scopeValue, &revision, &constraint, &allowedRaw, &pricingScope, &grantee, &candidatesRaw, &registeredAt, &registeredBy); err != nil {
+	if err := row.Scan(&tenantValue, &scopeValue, &revision, &constraint, &allowedRaw, &pricingScope, &candidatesRaw, &registeredAt, &registeredBy); err != nil {
 		return none, err
 	}
-	spec := domain.ChannelSelectionSourcingSpec{PricingScope: pricingScope, Grantee: grantee}
+	spec := domain.ChannelSelectionSourcingSpec{PricingScope: pricingScope}
 	var err error
 	if spec.Tenant, err = domain.NewTenantID(tenantValue); err != nil {
 		return none, err

@@ -78,11 +78,11 @@ func TestTheProductionSelectionReadsItsTenantValuesFromTheRegisteredSourcing(t *
 		t.Fatalf("范围没登：%v，want ErrChannelConstraintNotConfigured", err)
 	}
 
-	body := `{"scope":"SYN-SCOPE-LC28","constraint":"UNCONSTRAINED","pricingScope":"SYN-PRICING-SCOPE-LABEL-BUY","grantee":"SYN-PARTY-OPERATOR",` +
+	body := `{"scope":"SYN-SCOPE-LC28","constraint":"UNCONSTRAINED","pricingScope":"SYN-PRICING-SCOPE-LABEL-BUY",` +
 		`"candidates":[{"candidate":"SYN-CAND-LC28-A","authorization":"SYN-AUTH-A","agreement":"SYN-AGREEMENT-A","agreementVersion":"v1","buyPlan":"SYN-PLAN-A","buyPlanVersion":"v1"}]}`
 	selectionPost(t, shipmenthttp.NewRegisterChannelSelectionSourcingEndpoint(intakesFor(operation), chain.SourcingRegistrar), http.MethodPost, body, http.StatusForbidden)
 	register := shipmenthttp.NewRegisterChannelSelectionSourcingEndpoint(intakesFor(registration), chain.SourcingRegistrar)
-	selectionPost(t, register, http.MethodPost, strings.Replace(body, `"grantee":"SYN-PARTY-OPERATOR",`, ``, 1), http.StatusBadRequest)
+	selectionPost(t, register, http.MethodPost, strings.Replace(body, `"pricingScope":"SYN-PRICING-SCOPE-LABEL-BUY",`, `"pricingScope":"SYN-PRICING-SCOPE-LABEL-BUY","grantee":"SYN-PARTY-OPERATOR",`, 1), http.StatusBadRequest)
 	selectionPost(t, register, http.MethodPost, strings.Replace(body, `"UNCONSTRAINED"`, `"CONSTRAINED"`, 1), http.StatusBadRequest)
 	first := selectionPost(t, register, http.MethodPost, body, http.StatusCreated)
 	sourcing, _ := first["sourcing"].(map[string]any)

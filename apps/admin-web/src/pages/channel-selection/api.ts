@@ -126,7 +126,6 @@ export interface ChannelSelectionSourcingRecord {
   constraint: string;
   allowedChannels: string[];
   pricingScope: string;
-  grantee: string;
   candidates: ChannelCandidateSourcingRecord[];
   revision: number;
   registeredAt: string;

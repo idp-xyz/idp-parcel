@@ -15,7 +15,6 @@ func sourcingSpec(t *testing.T) domain.ChannelSelectionSourcingSpec {
 		Scope:        mustValue(t, domain.NewCommercialScopeReference, "scope-a"),
 		Constraint:   domain.ChannelsUnconstrained,
 		PricingScope: "SYN-PRICING-SCOPE-LABEL-BUY",
-		Grantee:      "SYN-PARTY-OPERATOR",
 		Candidates: []domain.ChannelCandidateSourcing{{
 			Candidate:     mustValue(t, domain.NewChannelCandidateID, "cand-a"),
 			Authorization: "SYN-AUTH-A", Agreement: "SYN-AGREEMENT-A", AgreementVersion: "v1",
@@ -34,7 +33,7 @@ func TestAChannelSelectionSourcingIsRegisteredOnlyWithEveryTenantValueNamed(t *t
 	}
 	registered, named := sourcing.CandidateSourcing(mustValue(t, domain.NewChannelCandidateID, "cand-a"))
 	if !named || registered.Authorization != "SYN-AUTH-A" || registered.BuyPlanVersion != "v1" || sourcing.Constraint() != domain.ChannelsUnconstrained ||
-		sourcing.PricingScope() != "SYN-PRICING-SCOPE-LABEL-BUY" || sourcing.Grantee() != "SYN-PARTY-OPERATOR" {
+		sourcing.PricingScope() != "SYN-PRICING-SCOPE-LABEL-BUY" {
 		t.Fatalf("登记 = %+v", sourcing)
 	}
 	if _, named := sourcing.CandidateSourcing(mustValue(t, domain.NewChannelCandidateID, "cand-z")); named {
@@ -64,7 +63,6 @@ func TestAChannelSelectionSourcingIsRegisteredOnlyWithEveryTenantValueNamed(t *t
 			spec.Constraint, spec.AllowedChannels = domain.ChannelsConstrained, []domain.ChannelCandidateID{candidateA, candidateA}
 		},
 		"no pricing scope": func(spec *domain.ChannelSelectionSourcingSpec) { spec.PricingScope = "" },
-		"no grantee":       func(spec *domain.ChannelSelectionSourcingSpec) { spec.Grantee = " " },
 		"a candidate named twice": func(spec *domain.ChannelSelectionSourcingSpec) {
 			spec.Candidates = append(spec.Candidates, spec.Candidates[0])
 		},

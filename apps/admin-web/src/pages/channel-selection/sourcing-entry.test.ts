@@ -23,7 +23,7 @@ function built(values: Record<string, unknown>) {
   return buildGuidedPayload(channelSelectionSourcingForm, { ...initialGuidedValues(channelSelectionSourcingForm.fields), ...values });
 }
 
-const base = { scope: 'SYN-SCOPE-01', pricingScope: 'SYN-PRICING-SCOPE-01', grantee: 'SYN-PARTY-OPERATOR-01', candidates: [candidate] };
+const base = { scope: 'SYN-SCOPE-01', pricingScope: 'SYN-PRICING-SCOPE-01', candidates: [candidate] };
 
 test('登记取数：无约束时不带许用渠道，候选五格原样进载荷', () => {
   const answer = built({ ...base, constraint: 'UNCONSTRAINED' });

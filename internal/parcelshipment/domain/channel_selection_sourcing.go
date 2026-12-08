@@ -62,10 +62,11 @@ type ChannelSelectionSourcingSpec struct {
 	AllowedChannels []ChannelCandidateID
 	// PricingScope 是各候选的采购价卡所在的计价范围。一次择优用同一份计价输入去评各候选的卡，输入只带一个计价范围，
 	// 所以要参选的卡都得登在这个范围下。
+	//
+	// 登记上没有被授权人：账号该授给谁由这一票受理时解析出的责任法人定，在翻译时从闭包读，不由租户另登一份——另登
+	// 的那份能与合同不一致，一个范围下两个法人各签的线路也就只能择优一条。
 	PricingScope string
-	// Grantee 是被授权人在商业登记里的参与方标识：各条账号使用授权都应当是授给它的。
-	Grantee    string
-	Candidates []ChannelCandidateSourcing
+	Candidates   []ChannelCandidateSourcing
 }
 
 // ChannelSelectionSourcing 是一份立得住的取数登记。
@@ -101,10 +102,8 @@ func NewChannelSelectionSourcing(spec ChannelSelectionSourcingSpec) (ChannelSele
 		}
 		allowed[channel] = struct{}{}
 	}
-	for field, text := range map[string]string{"pricingScope": spec.PricingScope, "grantee": spec.Grantee} {
-		if !sourcingReference(text) {
-			return none, fmt.Errorf("%w: %s is required", ErrInvalidChannelSelectionSourcing, field)
-		}
+	if !sourcingReference(spec.PricingScope) {
+		return none, fmt.Errorf("%w: pricingScope is required", ErrInvalidChannelSelectionSourcing)
 	}
 	seen := make(map[ChannelCandidateID]struct{}, len(spec.Candidates))
 	for _, candidate := range spec.Candidates {
@@ -140,7 +139,6 @@ func (sourcing ChannelSelectionSourcing) Constraint() ChannelConstraintKind {
 	return sourcing.spec.Constraint
 }
 func (sourcing ChannelSelectionSourcing) PricingScope() string { return sourcing.spec.PricingScope }
-func (sourcing ChannelSelectionSourcing) Grantee() string      { return sourcing.spec.Grantee }
 
 // AllowedChannels 交回限定的那几个渠道的副本；无约束时为空。
 func (sourcing ChannelSelectionSourcing) AllowedChannels() []ChannelCandidateID {

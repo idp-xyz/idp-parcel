@@ -127,7 +127,7 @@ func registerSourcing(ctx context.Context, db *bentopg.DB) error {
 	}
 	tenant, scope := must(psdomain.NewTenantID, tenantID), must(psdomain.NewCommercialScopeReference, scopeID)
 	sourcing, err := psdomain.NewChannelSelectionSourcing(psdomain.ChannelSelectionSourcingSpec{
-		Tenant: tenant, Scope: scope, Constraint: psdomain.ChannelsUnconstrained, PricingScope: scopeID, Grantee: operator,
+		Tenant: tenant, Scope: scope, Constraint: psdomain.ChannelsUnconstrained, PricingScope: scopeID,
 		Candidates: []psdomain.ChannelCandidateSourcing{{
 			Candidate:     must(psdomain.NewChannelCandidateID, groundChannel),
 			Authorization: groundGrant, Agreement: "SYN-SUPPLIER-TRUNK-CN-SG-01", AgreementVersion: "v3",
