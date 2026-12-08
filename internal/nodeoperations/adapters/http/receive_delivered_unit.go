@@ -65,31 +65,11 @@ func NewReceiveDeliveredUnitEndpoint(intake ReceptionIntake, handler ReceptionHa
 
 		command, err := intake.IntakeReception(request.Context(), request)
 		if err != nil {
-			if errors.Is(err, ErrAccessChannelNotConfigured) {
-				writeProblem(response, http.StatusForbidden, codeAccessChannelNotConfigured)
+			// 设备不在用只出在作业端；其余各格与各运营决定口同一份映射（含手工登记收寄会答的准入范围之外）。
+			if deviceNotInUse(response, err) {
 				return
 			}
-			if errors.Is(err, ErrOperatorCredentialRejected) {
-				writeProblem(response, http.StatusUnauthorized, codeOperatorCredentialRejected)
-				return
-			}
-			if errors.Is(err, ErrOperatorNotGranted) {
-				writeProblem(response, http.StatusForbidden, codeOperatorNotGranted)
-				return
-			}
-			if errors.Is(err, ErrDeviceNotInUse) {
-				writeProblem(response, http.StatusForbidden, codeDeviceNotInUse)
-				return
-			}
-			if errors.Is(err, ErrIdentityDependencyUnavailable) {
-				writeProblem(response, http.StatusServiceUnavailable, codeIdentityDependencyUnavailable)
-				return
-			}
-			if errors.Is(err, ErrMalformedRequest) {
-				writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
-				return
-			}
-			writeProblem(response, http.StatusInternalServerError, codeIntakeFailed)
+			writeIntakeProblem(response, err)
 			return
 		}
 

@@ -50,11 +50,16 @@ type deliveryScopeBasisDocument struct {
 
 // receptionCommand 把收寄载荷译成命令。租户与节点由调用方从认证结果交入，不从载荷收。
 func receptionCommand(tenant domain.TenantID, node domain.NodeReference, request *http.Request) (application.ReceiveDeliveredUnitCommand, error) {
-	none := application.ReceiveDeliveredUnitCommand{}
 	var document receptionDocument
 	if err := decodeClosedDocument(request, &document); err != nil {
-		return none, err
+		return application.ReceiveDeliveredUnitCommand{}, err
 	}
+	return receptionCommandOf(tenant, node, document)
+}
+
+// receptionCommandOf 把解好的收寄载荷译成命令。作业端与手工登记两口共用：同一件事在两处不换一套搭配门。
+func receptionCommandOf(tenant domain.TenantID, node domain.NodeReference, document receptionDocument) (application.ReceiveDeliveredUnitCommand, error) {
+	none := application.ReceiveDeliveredUnitCommand{}
 	if strings.TrimSpace(document.SourceID) == "" {
 		return none, fmt.Errorf("%w: sourceId is blank; the device-issued fact identity is not minted here (ADR-0023)", ErrMalformedRequest)
 	}

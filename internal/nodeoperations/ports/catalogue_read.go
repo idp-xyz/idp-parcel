@@ -62,6 +62,10 @@ type ReceptionCatalogueRow struct {
 	RecordedAt           time.Time
 	// DeliveryScopeCheck 照行转写交付范围核对态（ADR-0212 决定五），读法见 UnidentifiedItemCatalogueRow 的同名一格。
 	DeliveryScopeCheck domain.DeliveryScopeCheck
+	// EnteredBy 与 OriginalDocument 照来源文档转写手工登记收寄的录入人与原件，设备上报与批量导入的行两格都空。少了它们，
+	// 一条没有设备的收寄在册面上说不出是谁凭什么认下的控制。
+	EnteredBy        string
+	OriginalDocument string
 }
 
 // UnidentifiedItemCatalogueRow 是待识别实物册上列的一行：收寄登记里

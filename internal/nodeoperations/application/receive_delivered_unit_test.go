@@ -565,6 +565,13 @@ func TestInputDefectsAreRejected(t *testing.T) {
 		"未知接收观察": func(command *application.ReceiveDeliveredUnitCommand) {
 			command.Claim = application.ReceptionClaimKindInvalid
 		},
+		"有录入人没原件": func(command *application.ReceiveDeliveredUnitCommand) { command.EnteredBy = "https://iss#clerk-1" },
+		"有原件没录入人": func(command *application.ReceiveDeliveredUnitCommand) {
+			command.OriginalDocument = "SYN-COUNTER-SLIP-1"
+		},
+		"录入人只有空白": func(command *application.ReceiveDeliveredUnitCommand) {
+			command.EnteredBy, command.OriginalDocument = "  ", "SYN-COUNTER-SLIP-1"
+		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -1131,6 +1138,39 @@ func sourceOf(command application.ReceiveDeliveredUnitCommand, claim string) dom
 		DeliveredBy: command.DeliveredBy,
 		Node:        command.Node,
 		OccurredAt:  command.OccurredAt.UTC(),
+		ScopeBasis:  command.ScopeBasis,
+
+		EnteredBy:        command.EnteredBy,
+		OriginalDocument: command.OriginalDocument,
+	}
+}
+
+// Covers: node-operations「手工登记收寄」——录入人与原件随来源文档保全；另一个人照同一份原件重录同一来源答已有结果，首存的录入人
+// 不被覆盖，也不另落一行。
+func TestAManualEntryKeepsWhoEnteredItAndTheOriginal(t *testing.T) {
+	fixture := newReceptionFixture(t)
+	command := receiveCommand(t)
+	command.EnteredBy, command.OriginalDocument = "https://iss#clerk-1", "SYN-COUNTER-SLIP-1"
+	want := sourceOf(command, "RECEIVED")
+
+	result, err := fixture.handler.Handle(context.Background(), command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, _ := result.Record()
+	if record.Source != want || !record.Source.ManuallyEntered() {
+		t.Fatalf("来源文档 = %+v, want %+v", record.Source, want)
+	}
+
+	again := command
+	again.EnteredBy = "https://iss#clerk-2"
+	replay, err := fixture.handler.Handle(context.Background(), again)
+	if err != nil || replay.Outcome() != application.ReceptionExistingResult {
+		t.Fatalf("换人重录 outcome = %q err = %v, want EXISTING_RESULT", replay.Outcome(), err)
+	}
+	key := ports.ReceptionKey{TenantID: command.TenantID, SourceID: command.SourceID}
+	if kept := fixture.receptions.byKey[key]; kept.Source != want || fixture.receptions.saved != 1 {
+		t.Fatalf("重录之后在册的来源 %+v、落册 %d 行, want 首存的 %+v、1 行", kept.Source, fixture.receptions.saved, want)
 	}
 }
 

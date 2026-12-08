@@ -237,15 +237,16 @@ func CanonicalizeDeliveryPayload(unit HandlingUnitID, mark string, claim uint8, 
 
 // 收寄面来源文档的形状版本（ADR-0199 决定一；ADR-0014）。它与 NOC-1 是两份文档、各自换版：NOC-1 只收幂等与冲突分界的
 // 那几格，来源文档另收证据、拒收原因、交付方与交付范围依据引用。把这几格并进指纹就得另起摘要形状并长期比对两版（ADR-0199
-// 越权风险点；ADR-0212 决定七）。NRS-2 比 NRS-1 多交付范围依据引用两格；新落的一律写 NRS-2，NRS-1 照旧读得回、读作没有依据
-// （决定七「既有行不回填」）。
+// 越权风险点；ADR-0212 决定七）。NRS-2 比 NRS-1 多交付范围依据引用两格，NRS-3 再多手工录入的录入人与原件两格；新落的一律写
+// NRS-3。NRS-1 照旧读得回、读作没有依据（决定七「既有行不回填」），NRS-1 与 NRS-2 都读作不是手工录入。
 const (
-	deliverySourceShapeVersion      = "NRS-2"
+	deliverySourceShapeVersion      = "NRS-3"
+	deliverySourceShapeWithoutEntry = "NRS-2"
 	deliverySourceShapeWithoutBasis = "NRS-1"
 )
 
 // ErrInvalidDeliverySource 说明一份来源文档缺了每种观察都有的格（作业实物、接收观察、节点、发生时间），依据引用只给了半格或种类
-// 认不出，或形状版本认不出。
+// 认不出，录入人与原件只给了一格，或形状版本认不出。
 var ErrInvalidDeliverySource = errors.New("node operations: invalid delivery source")
 
 // DeliverySource 是收寄面一次交付的来源文档（ADR-0199 决定一）：与判断同一行写下，此后的重投、追加版本与解析失败都不改写它
@@ -259,6 +260,10 @@ var ErrInvalidDeliverySource = errors.New("node operations: invalid delivery sou
 // 只在这一格上不同的重投照旧答已有结果，首次存下的不被覆盖；扫错了的补救走归入交接单，不走重投。重核按它与此刻的证据状态重算
 // 范围（决定六），所以它原样存、不判它指的东西在不在册。
 //
+// EnteredBy 与 OriginalDocument 是手工登记收寄的录入人与所凭原件（node-operations「手工登记收寄」），成对：设备上报与受控批量口两格
+// 都空，手工录入两格都在。录入人取出示的操作者，不取载荷。两格同交付方一样只进来源文档、不进内容指纹：同一来源换一个人照同一份
+// 原件重录，答的是已有结果，不另起一条收寄。
+//
 // 零值即「来源未保全」：来源保全（ADR-0199 决定一）之前落下的行没有来源文档，号码从未留存，补不回。
 type DeliverySource struct {
 	Unit        HandlingUnitID
@@ -270,6 +275,14 @@ type DeliverySource struct {
 	Node        NodeReference
 	OccurredAt  time.Time
 	ScopeBasis  DeliveryScopeBasisReference
+
+	EnteredBy        string
+	OriginalDocument string
+}
+
+// ManuallyEntered 报告这份来源是不是手工登记的。
+func (source DeliverySource) ManuallyEntered() bool {
+	return source.EnteredBy != ""
 }
 
 // Preserved 报告这份来源文档在不在。
@@ -278,7 +291,7 @@ func (source DeliverySource) Preserved() bool {
 }
 
 // deliverySourceDocument 不带 omitempty：缺席格写空串、不省键，读的人分得清「这种观察没有这一格」与「这一版形状没有这一格」。
-// 依据两格在 NRS-1 的文档里没有键，读回时就是空串，与没带依据同读。
+// 依据两格在 NRS-1 的文档里没有键、录入两格在 NRS-1 与 NRS-2 里没有键，读回时就是空串，与没带依据、不是手工录入同读。
 type deliverySourceDocument struct {
 	Shape          string `json:"shape"`
 	Unit           string `json:"unit"`
@@ -291,15 +304,20 @@ type deliverySourceDocument struct {
 	OccurredAt     string `json:"occurred_at"`
 	ScopeBasisKind string `json:"scope_basis_kind"`
 	ScopeBasisID   string `json:"scope_basis_id"`
+	EnteredBy      string `json:"entered_by"`
+	Original       string `json:"original_document"`
 }
 
-// CanonicalizeDeliverySource 把来源文档写成 NRS-2 形状，时刻按 UTC。
+// CanonicalizeDeliverySource 把来源文档写成 NRS-3 形状，时刻按 UTC。
 func CanonicalizeDeliverySource(source DeliverySource) ([]byte, error) {
 	if !source.Unit.valid() || !source.Node.valid() || strings.TrimSpace(source.Claim) == "" || source.OccurredAt.IsZero() {
 		return nil, ErrInvalidDeliverySource
 	}
 	if source.ScopeBasis != (DeliveryScopeBasisReference{}) && !source.ScopeBasis.Present() {
 		return nil, fmt.Errorf("%w: half a delivery scope basis", ErrInvalidDeliverySource)
+	}
+	if !entryPaired(source.EnteredBy, source.OriginalDocument) {
+		return nil, fmt.Errorf("%w: entered by and original document come in a pair", ErrInvalidDeliverySource)
 	}
 	return json.Marshal(deliverySourceDocument{
 		Shape:          deliverySourceShapeVersion,
@@ -313,7 +331,15 @@ func CanonicalizeDeliverySource(source DeliverySource) ([]byte, error) {
 		OccurredAt:     source.OccurredAt.UTC().Format(time.RFC3339Nano),
 		ScopeBasisKind: source.ScopeBasis.Kind().String(),
 		ScopeBasisID:   source.ScopeBasis.Identifier(),
+		EnteredBy:      source.EnteredBy,
+		Original:       source.OriginalDocument,
 	})
+}
+
+// entryPaired 判录入人与原件成对：两格同空，或两格都有非空白的内容。
+func entryPaired(enteredBy, original string) bool {
+	return (enteredBy == "" && original == "") ||
+		(strings.TrimSpace(enteredBy) != "" && strings.TrimSpace(original) != "")
 }
 
 // ParseDeliverySource 读回一份来源文档。形状版本认不出就拒，不按已知的版本硬读：将来加格的一版被旧口读成已知版本，会静默丢掉
@@ -326,8 +352,11 @@ func ParseDeliverySource(document []byte) (DeliverySource, error) {
 	}
 	switch stored.Shape {
 	case deliverySourceShapeVersion:
+	case deliverySourceShapeWithoutEntry:
+		stored.EnteredBy, stored.Original = "", ""
 	case deliverySourceShapeWithoutBasis:
 		stored.ScopeBasisKind, stored.ScopeBasisID = "", ""
+		stored.EnteredBy, stored.Original = "", ""
 	default:
 		return DeliverySource{}, fmt.Errorf("%w: shape %q", ErrInvalidDeliverySource, stored.Shape)
 	}
@@ -343,13 +372,18 @@ func ParseDeliverySource(document []byte) (DeliverySource, error) {
 	if err != nil {
 		return DeliverySource{}, fmt.Errorf("%w: %v", ErrInvalidDeliverySource, err)
 	}
+	if !entryPaired(stored.EnteredBy, stored.Original) {
+		return DeliverySource{}, fmt.Errorf("%w: half a manual entry", ErrInvalidDeliverySource)
+	}
 	source := DeliverySource{
-		Unit:       unit,
-		Mark:       stored.Mark,
-		Claim:      stored.Claim,
-		Refusal:    stored.Refusal,
-		Node:       node,
-		OccurredAt: occurredAt.UTC(),
+		Unit:             unit,
+		Mark:             stored.Mark,
+		Claim:            stored.Claim,
+		Refusal:          stored.Refusal,
+		Node:             node,
+		OccurredAt:       occurredAt.UTC(),
+		EnteredBy:        stored.EnteredBy,
+		OriginalDocument: stored.Original,
 	}
 	// 证据与交付方缺席时是零值：写下时就是零值，原样读回。
 	if stored.Evidence != "" {

@@ -94,7 +94,8 @@ func (catalogue *ReviewCatalogue) ListReceptions(
 		 service_result_check,
 		 recorded_at,
 		 identity_check,
-		 delivery_scope_check, delivery_scope_unverified_reason, delivery_scope_inapplicability`,
+		 delivery_scope_check, delivery_scope_unverified_reason, delivery_scope_inapplicability,
+		 COALESCE(source_document->>'entered_by', ''), COALESCE(source_document->>'original_document', '')`,
 		receptionRegister), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
@@ -118,6 +119,7 @@ func (catalogue *ReviewCatalogue) ListReceptions(
 			&row.ControlReleasedBy, &releasedAt,
 			&markersJSON, &checkName, &row.RecordedAt, &identity,
 			&scope[0], &scope[1], &scope[2],
+			&row.EnteredBy, &row.OriginalDocument,
 		); err != nil {
 			return fail(err)
 		}

@@ -9,7 +9,9 @@ import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
 import { PageOnlyNote, PageOnlySearch } from '../visibility/page-only';
 import { ReviewDetail, reviewStatusOf, withPlaceNames, workbenchColumnsOf, type ReviewColumn, type ReviewStatusSpec } from './review-workbench';
 import { useMayMakeDecision } from '../use-operator-grants';
-import { hiddenDecisionHint, pendingIdentityRecheckDecision } from '../operator-grants';
+import { hiddenDecisionHint, manualReceptionDecision, pendingIdentityRecheckDecision } from '../operator-grants';
+import { primaryActionClass } from '../../components/primary-action';
+import { ManualReceptionDialog } from './ManualReceptionDialog';
 import { labelFor } from '../../vocabulary/status';
 import { OperatorRefusalNote } from '../../components/states';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
@@ -170,6 +172,7 @@ const sections: ReviewSection[] = [
       col('receivedAt', '收货时间', { mono: true }),
       col('control', '现在'),
       col('serviceMarkers', '取消或终局'),
+      col('source', '怎么登的'),
       techCol([
         ['网点编码', 'nodeCode'],
         ['作业来源', 'sourceId'],
@@ -337,7 +340,7 @@ type RecheckState =
   | { kind: 'answered'; judgmentVersion: string; answer: ApiResult<IdentityRecheckResponseBody> };
 
 const subtitle =
-  '网点收了哪些货、货现在还在不在网点、哪些货认不出是谁的。扫描与装卸在网点的作业终端上完成，这里查看结果，并处理认不出身份的货。';
+  '网点收了哪些货、货现在还在不在网点、哪些货认不出是谁的。扫描与装卸在网点的作业终端上完成；没有终端的网点照收货单据在这里手工登记收寄，并处理认不出身份的货。';
 
 // useCatalogueCursor 要稳定引用；按 registry 收窄的泛型读口在这里定成各册答复的并集，rowsOf 按 outcome 择形状。
 const loadNodeRecords = (conditions: NodeOperationsConditions<NodeOperationsRegistry>, after: string | null) =>
@@ -387,6 +390,8 @@ function RegistrySection({
   const [refine, setRefine] = useState('');
   const [recheck, setRecheck] = useState<RecheckState | null>(null);
   const mayRecheck = useMayMakeDecision(pendingIdentityRecheckDecision);
+  const mayEnterReception = useMayMakeDecision(manualReceptionDecision);
+  const [manualOpen, setManualOpen] = useState(false);
   // 处置面板是另一本册、自己翻页；作业落地后随上方列表一起重读，重挂即回到它的第一页。
   const [unitsKey, setUnitsKey] = useState(0);
   const conditions = nodeOperationsConditions(registry, reviewListConditions(useSettledKeyword(keyword), pushed, status));
@@ -447,6 +452,15 @@ function RegistrySection({
         title={info.title}
         subtitle={subtitle}
         sections={tabs}
+        primaryAction={
+          registry !== 'reception' ? undefined : mayEnterReception ? (
+            <Button size="sm" className={`${primaryActionClass} h-7 type-body`} onClick={() => setManualOpen(true)}>
+              手工登记收寄
+            </Button>
+          ) : (
+            <span className="type-body text-idpxyz-breadcrumb">{hiddenDecisionHint('手工登记收寄', labelFor(manualReceptionDecision))}</span>
+          )
+        }
         extraFilters={
           <>
             {pageStatus && body ? <PageOnlyNote>状态只筛本页</PageOnlyNote> : null}
@@ -481,6 +495,15 @@ function RegistrySection({
         viewState={viewState}
       />
       {registry === 'unidentified-item' ? <IdentityReviewUnits key={unitsKey} onLanded={refresh} /> : null}
+      {registry === 'reception' ? (
+        <ManualReceptionDialog
+          open={manualOpen}
+          onOpenChange={(open) => {
+            setManualOpen(open);
+            if (!open) refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

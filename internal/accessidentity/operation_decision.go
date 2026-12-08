@@ -362,6 +362,11 @@ const DecisionChannelSelectionSourcingRegistration DecisionKind = "CHANNEL_SELEC
 // 比不出高下时替系统指定渠道，经办交易的人不因此能指定。谁持有是租户取值。
 const DecisionLabelChannelTieRuling DecisionKind = "LABEL_CHANNEL_TIE_RULING"
 
+// DecisionManualReceptionEntry 是手工登记收寄：网点没有作业终端时，操作员照现场的收货单据把一次送站的接收、拒收或只扫描录进来，
+// 与设备上报同走一个收寄用例。设备上报走作业事实登记，不走这一种决定；它与录入称重量方分开授予——能补录测量的人不因此能替网点
+// 认下控制。谁持有是租户取值。
+const DecisionManualReceptionEntry DecisionKind = "MANUAL_RECEPTION_ENTRY"
+
 // DecisionSignalEpisodeEnd 是异常运营人员结束一期信号发作期：凭一份解除依据说明这段影响已经过去。它与案件的三种决定分开
 // 授予——能关案件的不因此能说信号背后的那件事已经解除；发作期结束也不关闭关联的案件。谁持有是租户取值。
 const DecisionSignalEpisodeEnd DecisionKind = "SIGNAL_EPISODE_END"
@@ -442,6 +447,7 @@ var decisionKinds = []DecisionKind{
 	DecisionSupplierCostAdjustmentRegistration,
 	DecisionChannelSelectionSourcingRegistration,
 	DecisionLabelChannelTieRuling,
+	DecisionManualReceptionEntry,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

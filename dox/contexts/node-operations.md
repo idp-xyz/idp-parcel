@@ -100,7 +100,7 @@
 
 **来源与判断**
 
-- 每次交付观察先保全来源：外部标识观察原样、接收观察、证据、交付方、交付范围依据引用、节点、发生时间。来源只写一次，此后不改不删。
+- 每次交付观察先保全来源：外部标识观察原样、接收观察、证据、交付方、交付范围依据引用、节点、发生时间，手工登记的另带录入人与所凭原件。来源只写一次，此后不改不删。网点没有作业终端时，照收货单据手工登记收寄是要留名的运营决定（`MANUAL_RECEPTION_ENTRY`）：节点取载荷，录入人取出示的操作者，必带原件；与设备上报同一个用例、同一套判断与结果，两格不进内容指纹。
 - 判断只追加新版并指名前版，不覆盖。现场不得以「最后一次扫描为准」定身份。
 - 没取得 `parcel-shipment` 的答复记「未核对」。它不是「查过、没有候选」，不得以空候选顶替。
 - 已取消或已终局的包裹到站照记接收与控制；这两样只限制后续方向性作业，不重开服务。
@@ -170,7 +170,7 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 收寄（作业端） | `/node-operations/receptions` |
+| 收寄（作业端；手工登记同一用例） | `/node-operations/receptions` `/node-operations/manual-receptions` |
 | 称重量方（作业端登记与作废；手工录入同一决定） | `/node-operations/measurements` `/node-operations/measurement-invalidations` `/node-operations/manual-measurements` `/node-operations/manual-measurement-invalidations` |
 | 重核、身份冲突处置（运营决定） | `/node-operations/identity-rechecks` `/node-operations/identity-dispositions` |
 | 送站交接单（作业端开立、归入、关闭；运营确认） | `/node-operations/delivery-handover-notes` `/node-operations/delivery-handover-assignments` `/node-operations/delivery-handover-closures` `/node-operations/delivery-handover-confirmations` |

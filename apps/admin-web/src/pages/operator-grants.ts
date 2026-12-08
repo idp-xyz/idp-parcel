@@ -94,6 +94,8 @@ export const deliveryHandoverConfirmationDecision = 'DELIVERY_HANDOVER_CONFIRMAT
 export const effectiveTimeJudgmentDecision = 'EFFECTIVE_TIME_JUDGMENT';
 /** 待识别复核，原词取自 accessidentity.DecisionPendingIdentityRecheck。 */
 export const pendingIdentityRecheckDecision = 'PENDING_IDENTITY_RECHECK';
+/** 手工登记收寄，原词取自 accessidentity.DecisionManualReceptionEntry。 */
+export const manualReceptionDecision = 'MANUAL_RECEPTION_ENTRY';
 
 /** 代客户登记对账单争议，原词取自 accessidentity.DecisionStatementDisputeRegistration（ADR-0354 决定一）。 */
 export const statementDisputeRegistrationDecision = 'STATEMENT_DISPUTE_REGISTRATION';

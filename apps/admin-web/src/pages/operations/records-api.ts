@@ -57,6 +57,9 @@ export interface ReceptionRecord {
    */
   identityCheck?: string;
   recordedAt: string;
+  /** 手工登记收寄的录入人与所凭原件，成对；设备上报与批量导入的行两键都缺席。 */
+  enteredBy?: string;
+  originalDocument?: string;
   /** 交付范围核对态各键（ADR-0212 决定五），与收寄答复同名同值；这一版没记时都缺席。读法在 delivery-scope-check。 */
   deliveryScopeCheck?: string;
   deliveryScopeUnverifiedReason?: string;

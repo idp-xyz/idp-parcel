@@ -1,4 +1,4 @@
-// 操作者页把册上的授予说成人话。这五组只是这一页的说法，与验收矩阵里的岗位分组一致，册上没有角色这一行。
+// 操作者页把册上的授予说成人话。这几组只是这一页的说法，与验收矩阵里的岗位分组一致，册上没有角色这一行。
 // 组外的决定种类归「其他」。看得见的客户和仓只认生效中的数据可见范围；没有就是看不见，* 才是全部。
 
 import type { OperatorGrantRecord, OperatorRecord } from './api';
@@ -26,8 +26,10 @@ export const decisionBundles: readonly DecisionBundle[] = [
       'POST_INTAKE_SERVICE_DISPOSITION',
       'CONTROL_RELEASE_REFUSAL_HANDLING',
       'MANUAL_MEASUREMENT_ENTRY',
+      'MANUAL_RECEPTION_ENTRY',
       'CONDITION_RESTORE',
       'DELIVERY_HANDOVER_CONFIRMATION',
+      'SHIPMENT_REQUEST_RECORD_ON_BEHALF',
     ],
   },
   {
@@ -90,6 +92,19 @@ export const decisionBundles: readonly DecisionBundle[] = [
     ],
   },
   {
+    // 面单一族五种：经办、录结果与上传面单、登渠道端点、登择优取数、裁渠道并列（parcel-shipment「面单交易与继续尝试」）。
+    // 单列一组而不并进调度或客服：谁买面单、谁配渠道是租户自己的分工，照组整勾也得勾得到。
+    id: 'label',
+    label: '面单',
+    kinds: [
+      'LABEL_TRANSACTION_OPERATION',
+      'LABEL_CHANNEL_RESULT_ENTRY',
+      'LABEL_CHANNEL_ENDPOINT_REGISTRATION',
+      'CHANNEL_SELECTION_SOURCING_REGISTRATION',
+      'LABEL_CHANNEL_TIE_RULING',
+    ],
+  },
+  {
     id: 'warehouse',
     label: '仓配',
     kinds: [
@@ -116,7 +131,7 @@ export const decisionBundles: readonly DecisionBundle[] = [
 
 const bundled = new Set(decisionBundles.flatMap((bundle) => bundle.kinds));
 
-/** 词表里有、五组没收的决定种类，调整时归在「其他」。 */
+/** 词表里有、各组没收的决定种类，调整时归在「其他」。 */
 export function unbundledDecisionKinds(kinds: readonly string[]): string[] {
   return kinds.filter((kind) => !bundled.has(kind));
 }

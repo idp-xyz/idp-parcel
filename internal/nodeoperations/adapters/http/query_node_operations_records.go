@@ -191,6 +191,8 @@ func serveReceptions(
 			ServiceResultCheck:   row.ServiceResultCheck.String(),
 			IdentityCheck:        row.IdentityCheck.String(),
 			RecordedAt:           rfc3339(row.RecordedAt),
+			EnteredBy:            row.EnteredBy,
+			OriginalDocument:     row.OriginalDocument,
 		}
 		body.deliveryScopeCheckFields = deliveryScopeCheckFieldsOf(row.DeliveryScopeCheck)
 		bodies = append(bodies, body)
@@ -337,6 +339,9 @@ type receptionCatalogueBody struct {
 	ServiceResultCheck   string   `json:"serviceResultCheck,omitempty"`
 	IdentityCheck        string   `json:"identityCheck,omitempty"`
 	RecordedAt           string   `json:"recordedAt"`
+	// enteredBy 与 originalDocument 只随手工登记收寄的行出现，成对；设备上报与批量导入的行整键缺席，缺席惯例同 serviceResultCheck。
+	EnteredBy        string `json:"enteredBy,omitempty"`
+	OriginalDocument string `json:"originalDocument,omitempty"`
 	// 交付范围核对态各键与收寄答复同名同值（deliveryScopeCheckFields；ADR-0212 决定五「收寄答复与复核目录都带它」），这一版没记时整键缺席。
 	deliveryScopeCheckFields
 }

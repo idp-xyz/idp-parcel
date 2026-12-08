@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
 import { formatInstant } from '../catalogue-view';
 import type { ReceptionRecord } from './records-api';
-import { receptionRowOf, serviceMarkersCellOf } from './reception-rows';
+import { receptionRowOf, receptionSourceCellOf, serviceMarkersCellOf } from './reception-rows';
 
 // 「服务标记」一格的四格加一格（票 operator-channel/44）。最容易错的是三种「没有标记」：已查无标记、
 // 读不动、待识别在拼接写法下都是空白，而今天没有方向性门禁，看的人会把空白读成「没有取消、没有终局」。
@@ -117,6 +117,7 @@ test('收寄行整行转写：服务标记一格经同一判读，其余各列�
       controlKind: 'NODE_INTAKE',
       releasedTo: '',
       recordedAt: formatInstant(unreadable.recordedAt),
+      source: '作业终端或批量导入',
     },
   });
 
@@ -129,4 +130,14 @@ test('收寄行整行转写：服务标记一格经同一判读，其余各列�
   );
   equal(released.values.releasedTo, 'SYN-HANDOVER-1');
   equal(receptionRowOf(pending()).values.kind, '待识别');
+});
+
+// Covers: node-operations「手工登记收寄」——手工登记的那一行说是谁凭哪张单据录的，设备上报的行说来自作业终端或批量导入。
+test('手工登记的收寄说出录入人与原件', () => {
+  equal(
+    receptionSourceCellOf({ enteredBy: 'https://id.syn.example#SYN-CLERK', originalDocument: 'SYN-COUNTER-SLIP-1' }),
+    '手工登记 · SYN-CLERK，原件：SYN-COUNTER-SLIP-1',
+  );
+  equal(receptionSourceCellOf({}), '作业终端或批量导入');
+  equal(receptionRowOf(formed({ enteredBy: 'https://id.syn.example#SYN-CLERK', originalDocument: 'SLIP' })).values.source, '手工登记 · SYN-CLERK，原件：SLIP');
 });

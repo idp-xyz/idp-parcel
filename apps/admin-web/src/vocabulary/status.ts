@@ -376,6 +376,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   EXTERNAL_MANIFEST_ENTRY: muted('录入外部舱单引用'),
   ETA_ENTRY: muted('录入预计到达'),
   MANUAL_MEASUREMENT_ENTRY: muted('录入称重量方'),
+  MANUAL_RECEPTION_ENTRY: muted('手工登记收寄'),
   CANCELLATION_ORDER_CONFLICT_RESOLUTION: muted('解开取消冲突'),
   GOODS_RECORD_ON_BEHALF: muted('商品代录'),
   INBOUND_PRE_ADVICE_RECORD_ON_BEHALF: muted('入库预报代录'),

@@ -3,6 +3,7 @@
 // 单独成模块而不写在页面里：这一区最容易错的是「服务标记」一格，而页面组件要跑起来得有 React 与
 // DOM。判读是纯函数就能拿 node:test 钉住（同 handover-scope-summary 的先例）。
 
+import { shortPrincipalRef } from '../../components/principal-ref';
 import { formatInstant } from '../catalogue-view';
 import { receptionKindCellOf } from './identity-check';
 import type { ReceptionRecord } from './records-api';
@@ -43,6 +44,15 @@ export function serviceMarkersCellOf(
 }
 
 /**
+ * 「怎么登的」一格：手工登记的说是谁凭哪张单据录的，其余是网点作业终端或批量导入上报的。没有设备的那一笔，册面上不说录入人，
+ * 就说不出是谁替网点认下的控制。
+ */
+export function receptionSourceCellOf(record: Pick<ReceptionRecord, 'enteredBy' | 'originalDocument'>): string {
+  if (!record.enteredBy) return '作业终端或批量导入';
+  return `手工登记 · ${shortPrincipalRef(record.enteredBy)}${record.originalDocument ? `，原件：${record.originalDocument}` : ''}`;
+}
+
+/**
  * 一行收寄登记转写成收货记录区的一行。「现在」一格只说在不在网点：released 两键成对缺席即实物仍在网点控制中（传输层在场
  * 规则）；转出照登记示时刻，转给谁的引用与控制来源码进技术详情（kindCode 之后几格），不代判「在库 / 出库」一类派生词。
  */
@@ -64,6 +74,7 @@ export function receptionRowOf(record: ReceptionRecord): ReceptionReviewRow {
       controlKind: record.controlKind,
       releasedTo: record.controlReleasedBy ?? '',
       recordedAt: formatInstant(record.recordedAt),
+      source: receptionSourceCellOf(record),
     },
   };
 }

@@ -85,6 +85,9 @@ func (kind ReceptionClaimKind) String() string {
 // 每件实物独立形成结果，整批状态吞并成员差异被用例明禁。
 //
 // ScopeBasis 是送站时上报的交付范围依据引用（ADR-0212 决定七），零值即没带。它进来源文档、不进内容指纹（见 deliverySourceOf）。
+//
+// EnteredBy 与 OriginalDocument 只随手工登记收寄在场（node-operations「手工登记收寄」）：录入人取出示的操作者，原件是录入人照着录的
+// 那张现场单据。两格成对，设备上报与受控批量口都空；同 ScopeBasis 一样只进来源文档。
 type ReceiveDeliveredUnitCommand struct {
 	TenantID    domain.TenantID
 	SourceID    string
@@ -97,6 +100,9 @@ type ReceiveDeliveredUnitCommand struct {
 	Refusal     string
 	OccurredAt  time.Time
 	ScopeBasis  domain.DeliveryScopeBasisReference
+
+	EnteredBy        string
+	OriginalDocument string
 }
 
 type ReceiveDeliveredUnitResult struct {
@@ -217,6 +223,12 @@ func (handler *ReceiveDeliveredUnitHandler) Handle(
 		command.OccurredAt.IsZero() {
 		return ReceiveDeliveredUnitResult{}, fmt.Errorf("%w: incomplete delivery", ErrReceptionCommandRejected)
 	}
+	// 半格录入放进来，到写来源文档时才被领域拒，那时编排已经核过身份、签过版本；在门口拒，重发同样的内容同样不会变好。
+	manual := strings.TrimSpace(command.EnteredBy) != ""
+	if manual != (strings.TrimSpace(command.OriginalDocument) != "") ||
+		(!manual && (command.EnteredBy != "" || command.OriginalDocument != "")) {
+		return ReceiveDeliveredUnitResult{}, fmt.Errorf("%w: entered by and original document come in a pair", ErrReceptionCommandRejected)
+	}
 
 	key := ports.ReceptionKey{TenantID: command.TenantID, SourceID: command.SourceID}
 	_, digest, err := domain.CanonicalizeDeliveryPayload(command.Unit, command.Mark.Mark, uint8(command.Claim), command.Node, command.OccurredAt)
@@ -314,6 +326,9 @@ func deliverySourceOf(command ReceiveDeliveredUnitCommand) domain.DeliverySource
 		Node:        command.Node,
 		OccurredAt:  command.OccurredAt.UTC(),
 		ScopeBasis:  command.ScopeBasis,
+
+		EnteredBy:        command.EnteredBy,
+		OriginalDocument: command.OriginalDocument,
 	}
 }
 

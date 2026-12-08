@@ -20,7 +20,7 @@ function person(grants: OperatorGrantRecord[]): OperatorRecord {
 
 const read = grant({ grantId: 'READ', capabilityFace: 'MASTER_DATA_AND_OPERATIONS_READ' });
 
-test('五组互不重叠，组外的种类还能找回来', () => {
+test('各组互不重叠，组外的种类还能找回来', () => {
   const seen = new Set<string>();
   for (const bundle of decisionBundles) {
     for (const kind of bundle.kinds) {
@@ -28,8 +28,26 @@ test('五组互不重叠，组外的种类还能找回来', () => {
       seen.add(kind);
     }
   }
-  equal(decisionBundles.reduce((sum, bundle) => sum + bundle.kinds.length, 0), 71);
+  equal(decisionBundles.reduce((sum, bundle) => sum + bundle.kinds.length, 0), 78);
   deepEqual(unbundledDecisionKinds(['MANUAL_REVIEW_COMPLETION', 'CANCELLATION_ORDER_CONFLICT_RESOLUTION']), ['CANCELLATION_ORDER_CONFLICT_RESOLUTION']);
+});
+
+// Covers: 面单一族五种自成一组，不再落进「其他」；整组持有的人一句话说成「面单」。
+test('面单一族五种自成一组', () => {
+  const label = decisionBundles.find((bundle) => bundle.id === 'label');
+  deepEqual(label?.kinds, [
+    'LABEL_TRANSACTION_OPERATION',
+    'LABEL_CHANNEL_RESULT_ENTRY',
+    'LABEL_CHANNEL_ENDPOINT_REGISTRATION',
+    'CHANNEL_SELECTION_SOURCING_REGISTRATION',
+    'LABEL_CHANNEL_TIE_RULING',
+  ]);
+  deepEqual(unbundledDecisionKinds(label?.kinds ?? []), []);
+  const holder = operatorBrief(
+    person([read, ...(label?.kinds ?? []).map((kind) => grant({ grantId: kind, capabilityFace: 'OPERATION_DECISION', decisionKind: kind }))]),
+    now,
+  );
+  equal(holder.duty, '面单');
 });
 
 test('只读、管人、客服受理和看得见的范围按生效授予说', () => {
@@ -64,7 +82,7 @@ test('只读、管人、客服受理和看得见的范围按生效授予说', ()
     ]),
     now,
   );
-  equal(partial.duty, '客服受理 2/13');
+  equal(partial.duty, '客服受理 2/15');
   const viewer = operatorBrief(
     person([
       read,
