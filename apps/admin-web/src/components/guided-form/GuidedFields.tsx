@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
 import { emptyRowFor, type GuidedFieldSpec, type GuidedFormValues } from './guided-forms';
 
@@ -51,6 +52,9 @@ function ScalarField({
   error?: string;
   onChange: (next: unknown) => void;
 }) {
+  // 标签用 htmlFor 指到输入框：只包住文字的 label 不给输入框起名字，读屏软件念不出这一格是什么，按标签找格的走查也找不到。
+  // 一张表单里同名的格（多行候选各有一格「账号使用授权」）各拿自己的 id。
+  const id = useId();
   if (field.kind === 'boolean') {
     return (
       <div className="flex flex-col gap-1">
@@ -100,12 +104,12 @@ function ScalarField({
   const text = typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value);
   return (
     <div className="flex flex-col gap-1">
-      <label className="type-body text-idpxyz-textMuted">
+      <label htmlFor={id} className="type-body text-idpxyz-textMuted">
         <span>{field.label}</span>
         {field.required ? <span className="ml-0.5 text-idpxyz-danger">*</span> : null}
       </label>
       {field.kind === 'select' ? (
-        <select className={selectClass} value={text} onChange={(event) => onChange(event.target.value)}>
+        <select id={id} className={selectClass} value={text} onChange={(event) => onChange(event.target.value)}>
           <option value="">请选择…</option>
           {(field.options ?? []).map((option) => (
             <option key={option.value} value={option.value}>
@@ -116,6 +120,7 @@ function ScalarField({
       ) : field.kind === 'datetime' ? (
         <div className="flex gap-1.5">
           <Input
+            id={id}
             className="flex-1 font-mono"
             value={text}
             placeholder={field.placeholder ?? '2026-11-24T08:00:00Z'}
@@ -126,9 +131,10 @@ function ScalarField({
           </Button>
         </div>
       ) : field.kind === 'date' ? (
-        <Input type="date" className="font-mono" value={text} onChange={(event) => onChange(event.target.value)} />
+        <Input id={id} type="date" className="font-mono" value={text} onChange={(event) => onChange(event.target.value)} />
       ) : field.kind === 'string-list' || field.kind === 'json' ? (
         <Textarea
+          id={id}
           rows={field.kind === 'json' ? 3 : 2}
           className="font-mono type-body"
           value={text}
@@ -137,6 +143,7 @@ function ScalarField({
         />
       ) : (
         <Input
+          id={id}
           className={field.kind === 'integer' || field.kind === 'decimal' ? 'font-mono' : undefined}
           value={text}
           placeholder={field.placeholder}

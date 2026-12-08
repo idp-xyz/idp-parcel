@@ -420,7 +420,8 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
               ))}
             </TableBody>
           </Table>
-          <p className="type-caption text-idpxyz-textMuted">报价金额不在本页:到「价格评价」页按技术详情里的评价引用查。</p>
+          {/* 择优时的评价是现算现比的试算，不落 parcel-pricing 的价格评价，按评价引用去那页查不到；这里如实说只留比较结果。 */}
+          <p className="type-caption text-idpxyz-textMuted">报价金额不留在这条决定上:择优时按取数登记的采购价卡现算现比,只留比较结果。</p>
           <TechnicalDetails rows={decisionTechnicalRows(decision)} />
         </>
       );
