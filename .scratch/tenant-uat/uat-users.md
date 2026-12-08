@@ -13,7 +13,7 @@ Tops 持有全部授予，只用来搭数据和给人授权，不拿他走业务
 | 林培 | linpei@idp.xyz | 已在册 | 主数据与运营查阅读、登记册配置写,加面单组里登渠道端点、登择优取数两种 | 全部 | 全部 | 公司、客户、产品、价格、线路、规则。不能给人授权 |
 | 阅岚 | yuelan@idp.xyz | 已在册 | 只有主数据与运营查阅读 | 全部 | 全部 | 各页只能看。写按钮和决定按钮都不该出现 |
 | 苏晚 | suwan@idp.xyz | 已在册 | 查阅，加下面客服受理那 14 种决定 | 只有 `IDP-ACCOUNT-QINGHE` | 无 | 受理、拒绝、撤回之后的处置、身份冲突 |
-| 顾川 | guchuan@idp.xyz | 已在册 | 查阅，加下面调度那 23 种决定与面单那 5 种 | 全部 | 无 | 委托运输、订舱、舱位、改路、派送重问；建面单交易、录渠道结果、上传面单 |
+| 顾川 | guchuan@idp.xyz | 已在册 | 查阅，加下面调度那 24 种决定与面单那 5 种 | 全部 | 无 | 委托运输、订舱、舱位、改路、派送重问；照单据登交接、派送任务、派送结果与有效交付；建面单交易、录渠道结果、上传面单 |
 | 沈澄 | shencheng@idp.xyz | 已在册 | 查阅，加下面关务那 9 种决定 | 全部 | 无 | 建案、申报、放行、限制 |
 | 周衡 | zhouheng@idp.xyz | 已在册 | 查阅，加下面财务那 9 种决定 | 全部 | 无 | 对账、供应商账单、费用确认、资金事实采用 |
 | 马泊 | mapo@idp.xyz | 已在册 | 查阅，加下面仓配那 17 种决定，外加作业事实：仓 `IDP-WH-PVG` | 全部 | 只有 `IDP-WH-PVG` | 入仓、波次、库存、退货。现场登记作业只在这个仓 |
@@ -54,7 +54,7 @@ Tops 持有全部授予，只用来搭数据和给人授权，不拿他走业务
 - DELIVERY_HANDOVER_CONFIRMATION
 - SHIPMENT_REQUEST_RECORD_ON_BEHALF（运单代录：新建与撤回页代录、补充、撤回、取消，2026-12-08 第 11 步补进本组）
 
-### 调度（23）
+### 调度（24）
 
 - LOAD_ASSIGNMENT
 - PARTICIPATION_TERMINATION
@@ -73,6 +73,7 @@ Tops 持有全部授予，只用来搭数据和给人授权，不拿他走业务
 - ALTERNATE_JOURNEY_START
 - EFFECTIVE_TIME_JUDGMENT
 - DISPATCH_TASK_REGISTRATION
+- MANUAL_TRANSPORT_FACT_ENTRY（2026-12-08 第 11 步加，陈屿经「单笔…」授）
 - DELIVERY_DISPATCH_REASK
 - DELIVERY_ATTEMPT_RESULT_CONFIRMATION
 - PICKUP_ATTEMPT_RESULT_CONFIRMATION
