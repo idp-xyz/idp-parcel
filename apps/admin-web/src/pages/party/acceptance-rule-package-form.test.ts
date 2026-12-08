@@ -451,3 +451,10 @@ test('基于此版本预填：规则引用表为空数组沿用预开的一行�
   deepEqual(draft.body.rules, [emptyAssembledRuleDraft()]);
   equal(draft.body.serviceProduct, 'SYN-PROD-CN-SG-EXPRESS');
 });
+
+test('合同不选即本产品默认：载荷里不带合同一格，其余照旧', () => {
+  const draft = filled();
+  const body = payloadOf({ ...draft, body: { ...draft.body, contract: '' } }).acceptanceRulePackage!.rulePackageBody;
+  equal('contract' in body, false);
+  equal(body.serviceProduct, 'SYN-PROD-CN-SG-EXPRESS');
+});

@@ -337,7 +337,7 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         values: {
           identity: `${record.objectId}@${record.version}`,
           serviceProduct: record.serviceProduct,
-          contract: record.contract,
+          contract: record.contract === '' ? '本产品默认' : record.contract,
           legalEntity: record.legalEntity,
           scope: record.scope,
           rules: record.rules
@@ -365,7 +365,8 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         },
         refs: {
           serviceProduct: { kind: 'service-product', id: record.serviceProduct },
-          contract: { kind: 'contract', id: record.contract },
+          // 本产品默认没有合同可链。
+          ...(record.contract === '' ? {} : { contract: { kind: 'contract', id: record.contract } }),
           legalEntity: { kind: 'legal-entity', id: record.legalEntity },
         },
       }));

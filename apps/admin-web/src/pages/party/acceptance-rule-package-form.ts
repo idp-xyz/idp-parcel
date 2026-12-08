@@ -226,13 +226,14 @@ export function payloadOf(
   const body: AcceptanceRulePackageBodyPayload = {
     rulePackageBody: {
       serviceProduct: draft.body.serviceProduct,
-      contract: draft.body.contract,
       legalEntity: draft.body.legalEntity,
       scope: draft.body.scope,
       effectiveStartsAt: wallMomentOf(draft.body.effectiveStartsAt, timeZone),
       rules: draft.body.rules.map((rule) => ({ category: rule.category, reference: rule.reference })),
     },
   };
+  // 合同不选即本产品默认，载荷里不带这一格。
+  if (draft.body.contract !== '') body.rulePackageBody.contract = draft.body.contract;
   if (draft.body.effectiveEndsAt.trim() !== '') {
     body.rulePackageBody.effectiveEndsAt = wallMomentOf(draft.body.effectiveEndsAt, timeZone);
   }

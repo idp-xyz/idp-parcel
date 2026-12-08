@@ -246,7 +246,7 @@ function ContractContentFields({
           registerName="接单规则包册"
           onChange={(rulePackage) => patch({ rulePackage })}
         />
-        <span className="block type-caption text-idpxyz-textMuted mt-1">多产品合同不指名，规则包随服务产品选。</span>
+        <span className="block type-caption text-idpxyz-textMuted mt-1">多产品合同不指名：先用绑了这份合同的规则包，没有就用本产品默认的那一份。</span>
       </Field>
 
       <div className="flex items-center justify-between mt-1">

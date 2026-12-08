@@ -271,7 +271,7 @@ func (catalogue *OperationsCatalogue) FindServiceProduct(
 // ListAcceptanceRulePackages 与 FindAcceptanceRulePackage 都经它（ADR-0361）：列表在上面取页，读回在上面多两格键过滤。
 const acceptanceRulePackageListed = `WITH listed AS (
         SELECT parent.object_id, parent.version_label,
-               parent.service_product_id, parent.contract_id, parent.legal_entity_ref,
+               parent.service_product_id, COALESCE(parent.contract_id, '') AS contract_id, parent.legal_entity_ref,
                parent.scope_ref, parent.effective_starts_at, parent.effective_ends_at,
                parent.declared_at,
                (SELECT COALESCE(

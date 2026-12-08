@@ -243,9 +243,11 @@ func TestAnUnresolvedContractLeavesTheSettlementBasisUnasked(t *testing.T) {
 		t.Fatalf("unresolved = %v, want exactly the customer contract——结算政策不是权威说没有的",
 			unresolved)
 	}
+	// 规则包也依合同选（合同层先于产品默认），合同解不出时它同样没问——问了会回落到产品默认，静默套上
+	// 这一户也许另有约定的那一份。
 	premise := closure.PremiseUnresolvedBases()
-	if len(premise) != 1 || premise[0] != domain.SettlementPolicyObject {
-		t.Fatalf("premise-unresolved = %v, want exactly the settlement policy", premise)
+	if len(premise) != 2 || premise[0] != domain.AcceptanceRulePackageObject || premise[1] != domain.SettlementPolicyObject {
+		t.Fatalf("premise-unresolved = %v, want the rule package and the settlement policy", premise)
 	}
 }
 

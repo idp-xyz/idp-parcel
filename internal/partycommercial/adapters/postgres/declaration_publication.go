@@ -651,7 +651,7 @@ func (repository *CommercialPublications) SaveAcceptanceRulePackage(
 	}
 
 	rows, err := executor.Query(ctx,
-		`SELECT service_product_id, contract_id, legal_entity_ref, scope_ref,
+		`SELECT service_product_id, COALESCE(contract_id, ''), legal_entity_ref, scope_ref,
 		        effective_starts_at, effective_ends_at
 		   FROM party_commercial.acceptance_rule_package
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
@@ -718,7 +718,7 @@ func (repository *CommercialPublications) SaveAcceptanceRulePackage(
 			(tenant_id, object_kind, object_id, version_label,
 			 service_product_id, contract_id, legal_entity_ref, scope_ref,
 			 effective_starts_at, effective_ends_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		 VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, $8, $9, $10)`,
 		tenant, kind, objectID, label,
 		applicability.ServiceProduct().String(),
 		applicability.Contract().String(),

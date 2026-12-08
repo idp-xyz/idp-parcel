@@ -14,8 +14,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
-// 本文件对真实 PostgreSQL 16 证规则包正文点读口。五维适用性照存但不进
-// LoadForScope / ViewRevision（ADR-0059 / D-3）。
+// 本文件对真实 PostgreSQL 16 证规则包正文点读口，含不绑合同的产品默认那一行读得回。
 
 func TestAnUnregisteredRulePackageIsNotConfigured(t *testing.T) {
 	contents, _ := newAcceptanceRulePackages(t)
@@ -82,6 +81,25 @@ func TestACompleteRulePackageRoundTripsFiveDimensionsAndCategories(t *testing.T)
 	}
 }
 
+// 不绑合同的规则包是产品默认：合同列存 NULL，读回零值合同、BoundContract 答没绑。
+func TestAProductDefaultRulePackageRoundTripsWithoutAContract(t *testing.T) {
+	contents, pool := newAcceptanceRulePackages(t)
+	pack := effectiveRulePackage(t, "rules-1", "v1")
+	declareRulePackageContent(t, pool, rulePackageContentRow{
+		tenant: "tenant-1", objectID: "rules-1", label: "v1",
+		product: "product-a", legal: "legal-a", scope: "scope-a", startsAt: effectiveAtRow,
+	})
+	declareAssembledRule(t, pool, "tenant-1", "rules-1", "v1", domain.ShipmentInvariantRules.String(), "rule-invariant")
+
+	got, found, err := contents.LoadAcceptanceRulePackage(t.Context(), pcTenant(t, "tenant-1"), pack)
+	if err != nil || !found {
+		t.Fatalf("读回产品默认：found = %v err = %v", found, err)
+	}
+	if contract, bound := got.Applicability().BoundContract(); bound {
+		t.Fatalf("产品默认读回成绑了合同 %q", contract)
+	}
+}
+
 func TestAParentWithoutRulesIsRejectedAsBadData(t *testing.T) {
 	contents, pool := newAcceptanceRulePackages(t)
 	pack := effectiveRulePackage(t, "rules-1", "v1")
@@ -118,6 +136,17 @@ func TestRulePackageInvariantsAreMirroredInTheDatabase(t *testing.T) {
 		product: "product-a", contract: "contract-a", legal: "legal-a",
 		scope: "scope-a", startsAt: effectiveAtRow, endsAt: nil,
 	})
+
+	// 合同可缺（NULL 即产品默认），在场时不许是空白串。
+	if _, err := pool.Exec(t.Context(),
+		`INSERT INTO party_commercial.acceptance_rule_package
+			(tenant_id, object_kind, object_id, version_label,
+			 service_product_id, contract_id, legal_entity_ref, scope_ref, effective_starts_at)
+		 VALUES ('tenant-1', 4, 'rules-8', 'v1', 'product-a', '  ', 'legal-a', 'scope-a', $1)`,
+		effectiveAtRow,
+	); err == nil {
+		t.Fatal("空白合同进了正文表")
+	}
 
 	if _, err := pool.Exec(t.Context(),
 		`INSERT INTO party_commercial.acceptance_rule_package_rule
@@ -268,7 +297,7 @@ func declareRulePackageContent(t *testing.T, pool *pgxpool.Pool, row rulePackage
 			(tenant_id, object_kind, object_id, version_label,
 			 service_product_id, contract_id, legal_entity_ref, scope_ref,
 			 effective_starts_at, effective_ends_at)
-		 VALUES ($1, 4, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		 VALUES ($1, 4, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9)`,
 		row.tenant, row.objectID, row.label,
 		row.product, row.contract, row.legal, row.scope,
 		row.startsAt, row.endsAt); err != nil {

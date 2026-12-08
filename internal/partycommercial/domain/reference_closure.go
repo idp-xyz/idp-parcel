@@ -389,6 +389,12 @@ func ResolveCommercialClosure(
 			result = resolveCustomerServiceRuleBasis(registry, key.singleBasisKey(kind), contract.ObjectID())
 		case CreditPolicyObject:
 			result = ResolveCommercialBasis(registry, key.creditBasisKey(), standingOf)
+		case AcceptanceRulePackageObject:
+			// 与客户服务规则同一形状：合同层是正文绑在这份合同上的，零候选才回落到没绑合同的产品默认。
+			result = resolveRulePackageBasis(registry, key.singleBasisKey(kind), contract.ObjectID())
+		case PreAcceptanceFinancialControlPolicyObject:
+			// 管的是这一户的钱，按合同指名的那一份取（ADR-0376 决定三）；合同没指名才按范围选。
+			result = resolveFinancialControlBasis(registry, key.singleBasisKey(kind), contract)
 		default:
 			result = ResolveCommercialBasis(registry, key.singleBasisKey(kind), standingOf)
 		}
@@ -511,7 +517,8 @@ func inMemberOrder(adopted []AdoptedBasis, bases []CommercialObjectKind) []Adopt
 // （ADR-0176）。排序与解析循环里「前提未解」那一格都读这一处——两处各列一份的话，加一类
 // 时很容易只改到其中一处。
 func resolvesAfterContract(kind CommercialObjectKind) bool {
-	return kind == SettlementPolicyObject || kind == CustomerServiceRuleObject
+	return kind == SettlementPolicyObject || kind == CustomerServiceRuleObject ||
+		kind == AcceptanceRulePackageObject || kind == PreAcceptanceFinancialControlPolicyObject
 }
 
 // adoptedContractVersion 交回本次已采用的那一版客户合同，供依合同解析的那几类据以选择。

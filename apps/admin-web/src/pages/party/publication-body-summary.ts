@@ -81,6 +81,9 @@ function deliveryConditionFacts(dc: DeliveryConditionPayload | undefined, layer:
   return facts;
 }
 
+/** 规则包不绑合同时那一格的说法：它是本产品默认，不是缺了一格。 */
+const productDefaultLabel = '不绑（本产品默认）';
+
 function contractFacts(body: CustomerContractBodyPayload | undefined): PublicationFact[] {
   if (!body) return [{ label: '合同正文', value: '未填' }];
   const { contractContent, preAcceptanceControl } = body;
@@ -135,7 +138,7 @@ function rulePackageFacts(body: AcceptanceRulePackageBodyPayload | undefined, ti
   ];
   return [
     { label: '服务产品', value: main.serviceProduct },
-    { label: '客户合同', value: main.contract },
+    { label: '客户合同', value: main.contract ?? productDefaultLabel },
     { label: '责任法人', value: main.legalEntity },
     { label: '规则适用范围', value: main.scope },
     { label: '规则适用区间', value: range(main.effectiveStartsAt, main.effectiveEndsAt, timeZone) },

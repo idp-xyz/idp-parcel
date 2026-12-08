@@ -68,6 +68,11 @@ type CommercialRegistry struct {
 	// contractAccounts 是客户合同正文指名的货主客户账户，按合同版本键存（ADR-0177 决定二）。只进选法、不进
 	// ViewRevision：账户是合同规范化正文的一格，变了合同的内容摘要就变，修订已随版本那一段跟着变。
 	contractAccounts map[commercialVersionKey]CustomerAccountID
+	// rulePackageContracts 是接单规则包正文适用性绑定的客户合同，按规则包版本键存；没绑的不在表里，那一份是产品
+	// 默认。contractControlPolicies 是客户合同正文控制绑定指名的财务控制策略，按合同版本键存。两者都只进选法、不进
+	// ViewRevision，理由与 contractAccounts 相同：它们折在各自那一版的内容摘要里，变了摘要就变。
+	rulePackageContracts    map[commercialVersionKey]CommercialObjectID
+	contractControlPolicies map[commercialVersionKey][]CommercialObjectID
 }
 
 func NewCommercialRegistry() *CommercialRegistry {
@@ -76,7 +81,40 @@ func NewCommercialRegistry() *CommercialRegistry {
 		corrections:      make(map[commercialVersionKey][]ValidityCorrection),
 		retirements:      make(map[commercialVersionKey]VersionRetirement),
 		contractAccounts: make(map[commercialVersionKey]CustomerAccountID),
+
+		rulePackageContracts:    make(map[commercialVersionKey]CommercialObjectID),
+		contractControlPolicies: make(map[commercialVersionKey][]CommercialObjectID),
 	}
+}
+
+func versionKeyOf(version CommercialVersion) commercialVersionKey {
+	return commercialVersionKey{tenant: version.tenant, kind: version.kind, objectID: version.objectID, version: version.version}
+}
+
+// RegisterAcceptanceRulePackageContract 记下一版接单规则包正文适用性绑定的客户合同，供闭包把它放进那份合同的合同层。
+// 没绑合同的规则包不调用它：不在表里就是产品默认。
+func (registry *CommercialRegistry) RegisterAcceptanceRulePackageContract(version CommercialVersion, contract CommercialObjectID) error {
+	if version.kind != AcceptanceRulePackageObject || !contract.valid() {
+		return ErrInvalidRulePackageApplicability
+	}
+	registry.rulePackageContracts[versionKeyOf(version)] = contract
+	return nil
+}
+
+// RegisterCustomerContractControlPolicy 记下一版客户合同正文控制绑定指名的一份财务控制策略。合同按费用范围各绑
+// 一格，几格指名同一份时登一次就够，重复登记不重复计。
+func (registry *CommercialRegistry) RegisterCustomerContractControlPolicy(version CommercialVersion, policy CommercialObjectID) error {
+	if version.kind != CustomerContractObject || !policy.valid() {
+		return ErrInvalidCustomerContract
+	}
+	key := versionKeyOf(version)
+	for _, named := range registry.contractControlPolicies[key] {
+		if named == policy {
+			return nil
+		}
+	}
+	registry.contractControlPolicies[key] = append(registry.contractControlPolicies[key], policy)
+	return nil
 }
 
 // RegisterCustomerContractAccount 记下一版客户合同正文指名的客户账户，供闭包按键上的客户账户收窄客户合同候选。

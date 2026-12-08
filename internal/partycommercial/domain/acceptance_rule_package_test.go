@@ -141,9 +141,9 @@ func TestAnEmptyRulePackageCannotBeBuilt(t *testing.T) {
 	}
 }
 
-// Covers: CONTEXT「接单规则包必须按服务产品、客户合同、责任法人、服务或关务范围和有效
-// 期间选择」— 五维缺一即建不成适用范围。
-func TestRulePackageApplicabilityNeedsAllFiveDimensions(t *testing.T) {
+// Covers: CONTEXT 接单规则包适用范围 — 服务产品、责任法人、范围与期间缺一即建不成；客户合同可缺，缺了就是
+// 这个服务产品的默认（合同层零候选时回落到它）。
+func TestRulePackageApplicabilityNeedsEveryDimensionButTheContract(t *testing.T) {
 	complete := func() (domain.CommercialObjectID, domain.CommercialObjectID, domain.LegalEntityReference, domain.CommercialScopeReference) {
 		return commercialValue(t, domain.NewCommercialObjectID, "product-1"),
 			commercialValue(t, domain.NewCommercialObjectID, "contract-1"),
@@ -157,10 +157,14 @@ func TestRulePackageApplicabilityNeedsAllFiveDimensions(t *testing.T) {
 			t.Fatalf("error = %v", err)
 		}
 	})
-	t.Run("no contract", func(t *testing.T) {
+	t.Run("no contract is the product default", func(t *testing.T) {
 		product, _, legal, scope := complete()
-		if _, err := domain.NewRulePackageApplicability(product, domain.CommercialObjectID{}, legal, scope, mustInterval(t)); !errors.Is(err, domain.ErrInvalidRulePackageApplicability) {
+		applicability, err := domain.NewRulePackageApplicability(product, domain.CommercialObjectID{}, legal, scope, mustInterval(t))
+		if err != nil {
 			t.Fatalf("error = %v", err)
+		}
+		if _, bound := applicability.BoundContract(); bound {
+			t.Fatal("没绑合同却答绑了")
 		}
 	})
 	t.Run("no legal entity", func(t *testing.T) {

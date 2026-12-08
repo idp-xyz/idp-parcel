@@ -76,6 +76,7 @@ export interface AcceptanceRulePackagePublicationFormProps {
   start?: NewVersionStart<AcceptanceRulePackageDraft>;
 }
 
+const rulePackageContractNote = '不选即本产品默认：没有专门绑规则包的合同都用它。选了合同，这份规则包只对那份合同适用。';
 const sectionTitle = 'type-value font-medium text-idpxyz-text';
 const hint = 'type-caption text-idpxyz-textMuted';
 const root = 'acceptanceRulePackage';
@@ -343,8 +344,9 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           emptyNote="还没有发布任何服务产品；先发布服务产品，再发布挂在它上面的规则包。"
           readFace="服务产品册"
         />
+        {/* 合同可以不选：不选的是本产品默认，没有专门绑合同的客户都用它；选了就只对那份合同适用。 */}
         <ReferencePicker
-          label="客户合同 *"
+          label="客户合同"
           path={`${path}.contract`}
           problems={form.problems}
           value={draft.body.contract}
@@ -352,7 +354,8 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           onChange={(contract) => patchBody({ contract })}
           load={listCustomerContracts}
           optionsOf={customerContractObjectOptions}
-          emptyNote="还没有发布任何客户合同；先发布客户合同，再发布挂在它上面的规则包。"
+          optionsNote={rulePackageContractNote}
+          emptyNote={`还没有发布任何客户合同。${rulePackageContractNote}`}
           readFace="客户合同册"
         />
         <ReferencePicker

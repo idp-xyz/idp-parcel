@@ -200,3 +200,21 @@ test('价格政策：方向与转换翻成中文；没有口径节说「未声�
   );
   deepEqual(valueOf(withCaliber, '价格口径'), '含税（VAT6）');
 });
+
+test('接单规则包不绑合同：客户合同一格写本产品默认，不显空', () => {
+  const facts = publicationBodySummary(
+    payload('ACCEPTANCE_RULE_PACKAGE', {
+      acceptanceRulePackage: {
+        rulePackageBody: {
+          serviceProduct: 'P',
+          legalEntity: 'LE',
+          scope: 'S',
+          effectiveStartsAt: '2026-01-01T00:00:00Z',
+          rules: [{ category: 'ROUTE', reference: 'r1' }],
+        },
+      },
+    }),
+    tz,
+  );
+  equal(valueOf(facts, '客户合同'), '不绑（本产品默认）');
+});

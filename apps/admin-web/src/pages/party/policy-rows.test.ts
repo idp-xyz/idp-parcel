@@ -544,3 +544,33 @@ test('结算政策的币种列译名，目录读不回或码在目录之外时�
     setCurrentRefdataNames(emptyRefdataNames);
   }
 });
+
+test('接单规则包不绑合同的那一行：合同格写本产品默认，不画合同链接', () => {
+  const packages: CommercialPolicyListResponseBody = {
+    outcome: 'COMMERCIAL_POLICIES_LISTED',
+    page: firstPage,
+    kind: 'ACCEPTANCE_RULE_PACKAGE',
+    policies: [
+      {
+        objectId: 'SYN-RULEPKG-DEFAULT',
+        version: 'v1',
+        serviceProduct: 'SYN-PROD-01',
+        contract: '',
+        legalEntity: 'SYN-LE-01',
+        scope: 'SYN-SCOPE-01',
+        effectiveStartsAt: '2026-01-01T00:00:00Z',
+        declaredAt: '2026-01-01T00:00:00Z',
+        rules: [],
+        intakeQualificationDeclared: false,
+        allowedIntakeSources: [],
+        intakeQualificationRefs: [],
+        finalRulesDeclared: false,
+        finalRules: [],
+      },
+    ],
+  };
+  const [row] = rowsOf(packages);
+  equal(row.values.contract, '本产品默认');
+  equal(row.refs?.contract, undefined);
+  ok(row.refs?.serviceProduct !== undefined);
+});

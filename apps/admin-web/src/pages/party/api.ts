@@ -79,6 +79,7 @@ export interface RulePackageRecord {
   objectId: string;
   version: string;
   serviceProduct: string;
+  /** 空串即不绑合同的本产品默认。 */
   contract: string;
   legalEntity: string;
   scope: string;

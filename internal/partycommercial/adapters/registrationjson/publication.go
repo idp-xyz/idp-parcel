@@ -188,7 +188,7 @@ type cancellationRuleDocument struct {
 
 type rulePackageBodyDocument struct {
 	ServiceProduct    string             `json:"serviceProduct"`
-	Contract          string             `json:"contract"`
+	Contract          string             `json:"contract,omitempty"`
 	LegalEntity       string             `json:"legalEntity"`
 	Scope             string             `json:"scope"`
 	EffectiveStartsAt time.Time          `json:"effectiveStartsAt"`
@@ -1423,9 +1423,12 @@ func rulePackageBodyFrom(document rulePackageBodyDocument) (*pcapplication.RuleP
 	if err != nil {
 		return nil, err
 	}
-	contract, err := pcdomain.NewCommercialObjectID(document.Contract)
-	if err != nil {
-		return nil, err
+	// 合同缺席即本产品默认（合同层零候选时回落到它）。
+	var contract pcdomain.CommercialObjectID
+	if document.Contract != "" {
+		if contract, err = pcdomain.NewCommercialObjectID(document.Contract); err != nil {
+			return nil, err
+		}
 	}
 	legalEntity, err := pcdomain.NewLegalEntityReference(document.LegalEntity)
 	if err != nil {

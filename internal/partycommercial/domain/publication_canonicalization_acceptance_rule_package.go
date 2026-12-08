@@ -157,7 +157,7 @@ func (body AcceptanceRulePackageBody) declare() (acceptanceRulePackageDeclaratio
 }
 
 func (applicability RulePackageApplicability) valid() bool {
-	return applicability.serviceProduct.valid() && applicability.contract.valid() && applicability.legalEntity.valid() &&
+	return applicability.serviceProduct.valid() && applicability.legalEntity.valid() &&
 		applicability.scope.valid() && applicability.effective.valid()
 }
 
@@ -193,9 +193,12 @@ type canonicalAcceptanceRulePackageBody struct {
 
 // canonicalRulePackageBody 镜像批文 rulePackageBodyDocument：五维适用性（区间上界可缺，时刻一律 UTC RFC 3339 纳秒）
 // 与按（分类序, 引用）排好的规则表——表单里换行序不是换正文，摘要不该跟着变。
+//
+// 合同一键可缺：没绑合同的产品默认不编码这一键，绑了合同的文档逐字节同前，已存摘要照旧成立——同号改形，`PCC-1`
+// 不换号，前提与写法同 ADR-0376 决定三（首个租户实例进生产之前）。
 type canonicalRulePackageBody struct {
 	ServiceProduct    string                   `json:"serviceProduct"`
-	Contract          string                   `json:"contract"`
+	Contract          string                   `json:"contract,omitempty"`
 	LegalEntity       string                   `json:"legalEntity"`
 	Scope             string                   `json:"scope"`
 	EffectiveStartsAt string                   `json:"effectiveStartsAt"`
@@ -458,9 +461,11 @@ func (document canonicalRulePackageBody) applicability() (RulePackageApplicabili
 	if err != nil {
 		return none, fmt.Errorf("serviceProduct: %w", err)
 	}
-	contract, err := NewCommercialObjectID(document.Contract)
-	if err != nil {
-		return none, fmt.Errorf("contract: %w", err)
+	var contract CommercialObjectID
+	if document.Contract != "" {
+		if contract, err = NewCommercialObjectID(document.Contract); err != nil {
+			return none, fmt.Errorf("contract: %w", err)
+		}
 	}
 	legalEntity, err := NewLegalEntityReference(document.LegalEntity)
 	if err != nil {

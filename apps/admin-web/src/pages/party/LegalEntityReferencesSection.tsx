@@ -342,7 +342,7 @@ export function LegalEntityReferencesSection({
                 {row.serviceProduct}
               </Line>
               <Line label="合同" mono>
-                {row.contract}
+                {row.contract === '' ? '本产品默认' : row.contract}
               </Line>
               <Line label="有效区间" mono>
                 <InstantRange from={row.effectiveStartsAt} to={row.effectiveEndsAt} />

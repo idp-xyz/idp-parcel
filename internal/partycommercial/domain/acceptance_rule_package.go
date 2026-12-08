@@ -87,8 +87,10 @@ func (rule AssembledRule) Reference() RuleReference {
 	return rule.reference
 }
 
-// RulePackageApplicability 是选择规则包所依据的五个维度：服务产品、客户合同、
-// 责任法人、服务或关务范围，以及有效期间。
+// RulePackageApplicability 是规则包的五个维度：服务产品、客户合同、责任法人、服务或关务范围，以及有效期间。
+//
+// 客户合同可缺：绑了合同的规则包只对那一份合同适用（合同层），没绑的是这个服务产品的默认（产品层），闭包在合同层
+// 零候选时回落到它。其余四维必填。
 type RulePackageApplicability struct {
 	serviceProduct CommercialObjectID
 	contract       CommercialObjectID
@@ -104,7 +106,7 @@ func NewRulePackageApplicability(
 	scope CommercialScopeReference,
 	effective EffectiveInterval,
 ) (RulePackageApplicability, error) {
-	if !serviceProduct.valid() || !contract.valid() || !legalEntity.valid() ||
+	if !serviceProduct.valid() || !legalEntity.valid() ||
 		!scope.valid() || !effective.valid() {
 		return RulePackageApplicability{}, ErrInvalidRulePackageApplicability
 	}
@@ -121,8 +123,14 @@ func (applicability RulePackageApplicability) ServiceProduct() CommercialObjectI
 	return applicability.serviceProduct
 }
 
+// Contract 交回绑定的客户合同，没绑时是零值；要分辨两者用 BoundContract。
 func (applicability RulePackageApplicability) Contract() CommercialObjectID {
 	return applicability.contract
+}
+
+// BoundContract 答这份规则包绑没绑客户合同：没绑的是产品默认。
+func (applicability RulePackageApplicability) BoundContract() (CommercialObjectID, bool) {
+	return applicability.contract, applicability.contract.valid()
 }
 
 func (applicability RulePackageApplicability) LegalEntity() LegalEntityReference {

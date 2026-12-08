@@ -49,7 +49,8 @@ var _ ports.CommercialPublicationView = (*CommercialPublications)(nil)
 // 一行（信用政策自 ADR-0127 起进整册：闭包解析在信用政策之间选，正文不进册它就选不出额度）。
 // 区间更正按 D-5 只增多条，直接左连接会放大结果集、把其余正文件登记重复进册。
 // 因此更正以 LATERAL 聚成 JSON 数组挂在版本行上，登记顺序随 registration_id 保留。退役一版至多一行（主键即版本
-// 四元组），直接左连接。
+// 四元组），直接左连接。规则包正文一版一行，直接左连接取它绑的客户合同；合同的控制绑定按费用范围一格一行，同样
+// 以 LATERAL 聚成指名的策略集合——两者都是闭包按合同分层选规则包与财务控制的依据。
 func (repository *CommercialPublications) LoadForScope(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -71,6 +72,7 @@ func (repository *CommercialPublications) LoadForScope(
 		        credit.limit_minor, credit.limit_ratio_bps, credit.ratio_base,
 		        credit.effective_starts_at, credit.effective_ends_at,
 		        contract.customer_account_id,
+		        rule_package.contract_id, control.policies,
 		        `+retirementColumns+`
 		   FROM party_commercial.commercial_version AS version
 		   LEFT JOIN party_commercial.service_product_form AS product
@@ -98,6 +100,20 @@ func (repository *CommercialPublications) LoadForScope(
 		         AND contract.object_kind   = version.object_kind
 		         AND contract.object_id     = version.object_id
 		         AND contract.version_label = version.version_label
+		   LEFT JOIN party_commercial.acceptance_rule_package AS rule_package
+		          ON rule_package.tenant_id     = version.tenant_id
+		         AND rule_package.object_kind   = version.object_kind
+		         AND rule_package.object_id     = version.object_id
+		         AND rule_package.version_label = version.version_label
+		   LEFT JOIN LATERAL (
+		        SELECT COALESCE(json_agg(DISTINCT binding.policy_id), '[]'::json) AS policies
+		          FROM party_commercial.customer_contract_control_binding AS binding
+		         WHERE binding.tenant_id     = version.tenant_id
+		           AND binding.object_kind   = version.object_kind
+		           AND binding.object_id     = version.object_id
+		           AND binding.version_label = version.version_label
+		           AND binding.policy_id IS NOT NULL
+		   ) AS control ON TRUE
 		   LEFT JOIN LATERAL (
 		        SELECT COALESCE(
 		                   json_agg(
@@ -138,6 +154,8 @@ func (repository *CommercialPublications) LoadForScope(
 		var settlement scannedSettlementPolicy
 		var credit joinedCreditPolicy
 		var contractAccount *string
+		var rulePackageContract *string
+		var controlPolicies []byte
 		var retirement scannedRetirement
 		if err := rows.Scan(append([]any{
 			&raw, &rawForm, &rawCorrections,
@@ -149,6 +167,7 @@ func (repository *CommercialPublications) LoadForScope(
 			&credit.legalEntity, &credit.level, &credit.chargeType,
 			&credit.limitMinor, &credit.limitBps, &credit.ratioBase, &credit.startsAt, &credit.endsAt,
 			&contractAccount,
+			&rulePackageContract, &controlPolicies,
 		}, retirement.targets()...)...); err != nil {
 			return nil, fmt.Errorf("load publication registry: %w", err)
 		}
@@ -202,11 +221,49 @@ func (repository *CommercialPublications) LoadForScope(
 				return nil, fmt.Errorf("load publication registry: %w", err)
 			}
 		}
+		if err := registerAcceptanceBasisBindings(registry, version, rulePackageContract, controlPolicies); err != nil {
+			return nil, fmt.Errorf("load publication registry: %w", err)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("load publication registry: %w", err)
 	}
 	return registry, nil
+}
+
+// registerAcceptanceBasisBindings 把规则包绑的客户合同与合同指名的财务控制策略登进整册。规则包没绑合同（列为空）
+// 就不登——它是产品默认；合同一格都没指名策略同理，闭包照旧按范围选。
+func registerAcceptanceBasisBindings(
+	registry *domain.CommercialRegistry,
+	version domain.CommercialVersion,
+	rulePackageContract *string,
+	controlPolicies []byte,
+) error {
+	if rulePackageContract != nil && *rulePackageContract != "" {
+		contract, err := domain.NewCommercialObjectID(*rulePackageContract)
+		if err != nil {
+			return fmt.Errorf("rule package contract: %w", err)
+		}
+		if err := registry.RegisterAcceptanceRulePackageContract(version, contract); err != nil {
+			return fmt.Errorf("rule package contract: %w", err)
+		}
+	}
+	var policies []string
+	if len(controlPolicies) > 0 {
+		if err := json.Unmarshal(controlPolicies, &policies); err != nil {
+			return fmt.Errorf("contract control policies: %w", err)
+		}
+	}
+	for _, raw := range policies {
+		policy, err := domain.NewCommercialObjectID(raw)
+		if err != nil {
+			return fmt.Errorf("contract control policy: %w", err)
+		}
+		if err := registry.RegisterCustomerContractControlPolicy(version, policy); err != nil {
+			return fmt.Errorf("contract control policy: %w", err)
+		}
+	}
+	return nil
 }
 
 // SaveVersion 登记一份已发布版本。

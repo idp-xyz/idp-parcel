@@ -27,11 +27,12 @@ type AcceptanceRulePackageBodyPayload struct {
 	SourceDataAmendment *SourceDataAmendmentPayload `json:"sourceDataAmendment,omitempty"`
 }
 
-// RulePackageBodyPayload 镜像批文 rulePackageBodyDocument：五维适用性（区间上界可缺）与按分类归档的规则引用表。
+// RulePackageBodyPayload 镜像批文 rulePackageBodyDocument：五维适用性（区间上界与合同可缺；不绑合同即本产品默认）
+// 与按分类归档的规则引用表。
 // 零行由领域构造门拒（空规则包等于无条件接受，规则包表达不了那种东西），这里不代判。
 type RulePackageBodyPayload struct {
 	ServiceProduct    string                 `json:"serviceProduct"`
-	Contract          string                 `json:"contract"`
+	Contract          string                 `json:"contract,omitempty"`
 	LegalEntity       string                 `json:"legalEntity"`
 	Scope             string                 `json:"scope"`
 	EffectiveStartsAt string                 `json:"effectiveStartsAt"`
@@ -137,7 +138,11 @@ func (payload AcceptanceRulePackageBodyPayload) body(problems *PublicationPayloa
 func (payload RulePackageBodyPayload) body(problems *PublicationPayloadProblems, field string) (domain.RulePackageApplicability, []domain.AssembledRule) {
 	before := len(problems.Problems)
 	serviceProduct := requireField(problems, field+".serviceProduct", domain.NewCommercialObjectID, payload.ServiceProduct)
-	contract := requireField(problems, field+".contract", domain.NewCommercialObjectID, payload.Contract)
+	// 合同缺席（空串）即产品默认；给了就要立得住，空白串照旧记问题。
+	var contract domain.CommercialObjectID
+	if payload.Contract != "" {
+		contract = requireField(problems, field+".contract", domain.NewCommercialObjectID, payload.Contract)
+	}
 	legalEntity := requireField(problems, field+".legalEntity", domain.NewLegalEntityReference, payload.LegalEntity)
 	scope := requireField(problems, field+".scope", domain.NewCommercialScopeReference, payload.Scope)
 	effective := intervalField(problems, field+".effectiveStartsAt", field+".effectiveEndsAt", payload.EffectiveStartsAt, payload.EffectiveEndsAt)

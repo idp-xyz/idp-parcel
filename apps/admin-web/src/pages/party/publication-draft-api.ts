@@ -226,10 +226,10 @@ export interface AcceptanceRulePackageBodyPayload {
   sourceDataAmendment?: SourceDataAmendmentPayload;
 }
 
-/** 0014 正文：五维适用性（区间上界可缺）与按分类归档的规则引用表。 */
+/** 0014 正文：五维适用性（区间上界与合同可缺，不绑合同即本产品默认）与按分类归档的规则引用表。 */
 export interface RulePackageBodyPayload {
   serviceProduct: string;
-  contract: string;
+  contract?: string;
   legalEntity: string;
   scope: string;
   effectiveStartsAt: string;

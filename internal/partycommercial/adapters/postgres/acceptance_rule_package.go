@@ -18,8 +18,9 @@ import (
 // 接单规则包版本取回正文。
 //
 // 只读。正文属实例半边，本适配器不提供写口，也不在读不到时代拟任何规则——无父行
-// 是未配置，有父行零子行是坏数据（空包等于无条件接受）。不进 CommercialRegistry /
-// ViewRevision：五维照存但不参与选择（ADR-0059）。
+// 是未配置，有父行零子行是坏数据（空包等于无条件接受）。五维里只有合同一维进选择（合同层先于产品默认，由
+// LoadForScope 登进 CommercialRegistry），其余四维照存；都不进 ViewRevision——随版本摘要写定，见 dox/decisions.md
+// 「接单规则包与财务控制两层选」。
 type AcceptanceRulePackages struct {
 	db *bentopg.DB
 }
@@ -66,7 +67,7 @@ func (repository *AcceptanceRulePackages) LoadAcceptanceRulePackage(
 	var rulesJSON []byte
 	err = querier.QueryRow(ctx,
 		`SELECT parent.service_product_id,
-		        parent.contract_id,
+		        COALESCE(parent.contract_id, ''),
 		        parent.legal_entity_ref,
 		        parent.scope_ref,
 		        parent.effective_starts_at,
@@ -132,9 +133,12 @@ func rulePackageApplicabilityFrom(
 	if err != nil {
 		return domain.RulePackageApplicability{}, err
 	}
-	contract, err := domain.NewCommercialObjectID(contractID)
-	if err != nil {
-		return domain.RulePackageApplicability{}, err
+	// 合同列 NULL（读成空串）是产品默认，不过构造门。
+	var contract domain.CommercialObjectID
+	if contractID != "" {
+		if contract, err = domain.NewCommercialObjectID(contractID); err != nil {
+			return domain.RulePackageApplicability{}, err
+		}
 	}
 	legalEntity, err := domain.NewLegalEntityReference(legalEntityRef)
 	if err != nil {

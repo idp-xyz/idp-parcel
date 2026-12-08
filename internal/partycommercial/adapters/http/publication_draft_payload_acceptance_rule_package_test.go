@@ -416,3 +416,27 @@ func TestAcceptanceRulePackageWalksTheFiveStepsWithEverySection(t *testing.T) {
 		t.Fatalf("declaration channels = %s", got)
 	}
 }
+
+// Covers: 规则包可以不绑合同——合同一格缺席即本产品默认，正文照常立得起；给了空白串仍记在合同那一格。
+func TestAcceptanceRulePackagePayloadWithoutAContractIsTheProductDefault(t *testing.T) {
+	tenant := pcNew(t, domain.NewTenantID, pcTenant)
+	absent := strings.Replace(acceptanceRulePackagePayload, `"contract": "contract-1",`, "", 1)
+	if absent == acceptanceRulePackagePayload {
+		t.Fatal("样例载荷里找不到合同那一格")
+	}
+	_, content, err := decodePublication(t, absent).Publication(tenant)
+	if err != nil {
+		t.Fatalf("publication: %v", err)
+	}
+	if _, bound := content.AcceptanceRulePackage.Applicability.BoundContract(); bound {
+		t.Fatal("没给合同却读成绑了合同")
+	}
+
+	blank := strings.Replace(acceptanceRulePackagePayload, `"contract": "contract-1",`, `"contract": "  ",`, 1)
+	_, _, err = decodePublication(t, blank).Publication(tenant)
+	var problems *commercialhttp.PublicationPayloadProblems
+	if !errors.As(err, &problems) || len(problems.Problems) != 1 ||
+		problems.Problems[0].Field != "acceptanceRulePackage.rulePackageBody.contract" {
+		t.Fatalf("空白合同：err = %v", err)
+	}
+}

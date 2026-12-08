@@ -418,8 +418,15 @@ func ResolveCommercialBasis(
 		// 单依据键上没有合同那一维，所以与闭包不请求合同时同一答法：只看产品层。
 		return resolveCustomerServiceRuleBasis(registry, key, CommercialObjectID{})
 	}
+	if key.RequiredBasis == AcceptanceRulePackageObject {
+		// 同上：单依据键上没有合同，只看产品默认。
+		return resolveRulePackageBasis(registry, key, CommercialObjectID{})
+	}
+	return resolveAmong(registry, key, registry.applicable(key))
+}
 
-	candidates := registry.applicable(key)
+// resolveAmong 把一组已按键筛过的候选折成单依据解析：零个`无适用依据`，一个`唯一解析`，多个`适用冲突`。
+func resolveAmong(registry *CommercialRegistry, key ResolutionKey, candidates []CommercialVersion) Resolution {
 	result := Resolution{
 		key:            key,
 		anchor:         key.Anchor,
@@ -438,6 +445,49 @@ func ResolveCommercialBasis(
 		result.outcome = ApplicabilityConflict
 	}
 	return result
+}
+
+// resolveRulePackageBasis 选接单规则包：contract 是闭包解出的那份客户合同。正文适用性绑在它上面的进合同层，
+// 没绑任何合同的是产品默认；合同层在场就只看合同层（同层多候选照旧冲突，不让产品默认盖过），零候选才回落。绑在
+// 别的合同上的两层都不进——那是另一户的规则，回落也不能落到它上面。contract 缺席时只看产品默认。
+//
+// 形状照客户服务规则的两层（ADR-0176），只是没有继承底座：规则包是整份采用，不按格继承产品版。
+func resolveRulePackageBasis(registry *CommercialRegistry, key ResolutionKey, contract CommercialObjectID) Resolution {
+	var contractTier, productTier []CommercialVersion
+	for _, version := range registry.applicable(key) {
+		bound, isBound := registry.rulePackageContracts[versionKeyOf(version)]
+		switch {
+		case !isBound:
+			productTier = append(productTier, version)
+		case contract.valid() && bound == contract:
+			contractTier = append(contractTier, version)
+		}
+	}
+	if len(contractTier) > 0 {
+		return resolveAmong(registry, key, contractTier)
+	}
+	return resolveAmong(registry, key, productTier)
+}
+
+// resolveFinancialControlBasis 选接受前财务控制策略：contract 是闭包解出的那一版客户合同。合同正文控制绑定指名
+// 了策略，就只在被指名的那几份里选——指名的没有一份生效答`无适用依据`，不回落到范围里别的那一份，合同已经说了
+// 是哪一份；合同一份都没指名（或闭包没请求合同），照旧按范围选。
+func resolveFinancialControlBasis(registry *CommercialRegistry, key ResolutionKey, contract CommercialVersion) Resolution {
+	candidates := registry.applicable(key)
+	named := registry.contractControlPolicies[versionKeyOf(contract)]
+	if contract.kind != CustomerContractObject || len(named) == 0 {
+		return resolveAmong(registry, key, candidates)
+	}
+	chosen := make([]CommercialVersion, 0, 1)
+	for _, version := range candidates {
+		for _, policy := range named {
+			if version.objectID == policy {
+				chosen = append(chosen, version)
+				break
+			}
+		}
+	}
+	return resolveAmong(registry, key, chosen)
 }
 
 // resolvePriceRuleBasis 经商业价格政策选用价格规则，把方向与定价方案绑定一并带回。

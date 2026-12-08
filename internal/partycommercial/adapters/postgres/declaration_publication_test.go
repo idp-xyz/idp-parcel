@@ -169,13 +169,21 @@ func cancellationAuthorityOf(t *testing.T, owner domain.CommercialVersion, custo
 
 func rulePackageBodyOf(t *testing.T, owner domain.CommercialVersion, rules ...domain.AssembledRule) domain.AcceptanceRulePackage {
 	t.Helper()
+	return rulePackageBodyBoundTo(t, owner, pcValue(t, domain.NewCommercialObjectID, "contract-1"), rules...)
+}
+
+// rulePackageBodyBoundTo 造规则包正文；contract 给零值即不绑合同的产品默认。
+func rulePackageBodyBoundTo(
+	t *testing.T, owner domain.CommercialVersion, contract domain.CommercialObjectID, rules ...domain.AssembledRule,
+) domain.AcceptanceRulePackage {
+	t.Helper()
 	interval, err := domain.NewEffectiveInterval(effectiveAtRow, effectiveAtRow.Add(90*24*time.Hour))
 	if err != nil {
 		t.Fatalf("适用期间：%v", err)
 	}
 	applicability, err := domain.NewRulePackageApplicability(
 		pcValue(t, domain.NewCommercialObjectID, "product-1"),
-		pcValue(t, domain.NewCommercialObjectID, "contract-1"),
+		contract,
 		pcValue(t, domain.NewLegalEntityReference, "legal-1"),
 		pcScope(t),
 		interval,
@@ -455,6 +463,7 @@ func TestDeclarationReplayAndConflictSplitByContent(t *testing.T) {
 	tenant := pcTenant(t, "tenant-1")
 
 	rules := effectiveRulePackage(t, "rules-1", "v1")
+	productDefault := effectiveRulePackage(t, "rules-default", "v1")
 	product := effectiveDeclarationOwner(t, domain.ServiceProductObject, "product-1", "v1")
 	contract := effectiveContract(t, "contract-1", "v1", "digest-c1")
 	authorization := effectiveDeclarationOwner(t, domain.AuthorizationRuleObject, "authz-1", "v1")
@@ -556,6 +565,18 @@ func TestDeclarationReplayAndConflictSplitByContent(t *testing.T) {
 				return repository.SaveAcceptanceRulePackage(txCtx, rulePackageBodyOf(t, rules,
 					pcAssembledRule(t, domain.MinimumIngressIdentityRules, "RULE/ingress-identity"),
 					pcAssembledRule(t, domain.CrossFieldConditionRules, "RULE/cross-field")))
+			},
+		},
+		{
+			// 不绑合同（合同列 NULL）重放仍答已登记；同一版本改成绑合同是换正文，不是补一格。
+			name: "规则包正文（产品默认）",
+			original: func(txCtx context.Context) (ports.DeclarationSaveOutcome, error) {
+				return repository.SaveAcceptanceRulePackage(txCtx, rulePackageBodyBoundTo(t, productDefault,
+					domain.CommercialObjectID{}, pcAssembledRule(t, domain.MinimumIngressIdentityRules, "RULE/ingress-identity")))
+			},
+			changed: func(txCtx context.Context) (ports.DeclarationSaveOutcome, error) {
+				return repository.SaveAcceptanceRulePackage(txCtx, rulePackageBodyOf(t, productDefault,
+					pcAssembledRule(t, domain.MinimumIngressIdentityRules, "RULE/ingress-identity")))
 			},
 		},
 	}
