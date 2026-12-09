@@ -74,7 +74,7 @@ test('供应商协议、结算政策、信用政策：关键格与区间（显�
     }),
     tz,
   );
-  equal(valueOf(agreement, '采购方案'), 'PLAN@1');
+  equal(valueOf(agreement, '采购方案'), 'PLAN@1（锁定 1）');
   equal(valueOf(agreement, '协议有效区间')?.endsWith('持续有效'), true);
   const settlement = publicationBodySummary(
     payload('SETTLEMENT_POLICY', {

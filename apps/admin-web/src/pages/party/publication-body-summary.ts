@@ -8,6 +8,7 @@
 // 纯函数，node:test 直接跑。
 
 import { chargeConditionsText } from './charge-conditions';
+import { purchasePlanPinText } from './purchase-plan-pin';
 import { formatInstant } from '../moment';
 import {
   authorizedActionLabels,
@@ -114,9 +115,10 @@ function agreementFacts(body: SupplierAgreementBodyPayload | undefined, timeZone
   return [
     { label: '供应商', value: body.supplier },
     { label: '责任法人', value: body.legalEntity },
-    { label: '采购方案', value: body.purchasePlan },
+    // 批准与发布前要看清是随价卡调价还是锁定某一版：锁定的那一版收尾后，这份协议之下的采购评价就选不到卡。
+    { label: '采购方案', value: purchasePlanPinText(body.purchasePlan) },
     ...(body.additionalPurchasePlans && body.additionalPurchasePlans.length > 0
-      ? [{ label: '另约定的采购方案', value: body.additionalPurchasePlans.join('、') }]
+      ? [{ label: '另约定的采购方案', value: body.additionalPurchasePlans.map((plan) => purchasePlanPinText(plan)).join('、') }]
       : []),
     { label: '协议适用范围', value: body.scope },
     { label: '协议有效区间', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) },

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAnswer, useRetryWhenChanged } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
 import { commercialVersionReadbackEndpointNote, readCommercialVersion, readVersionOf } from './commercial-version-api';
@@ -44,6 +44,21 @@ import { supplierAgreementsViewHash, supplierAgreementsViewOf, type SupplierAgre
 import { versionHistoryOf } from './version-history';
 import { useMayWriteRegistry, useRegistryWriteGrant } from '../use-operator-grants';
 import { entryHint } from '../operator-grants';
+import { listPriceCards } from '../pricing/api';
+import { pricingAnswersDomain } from '../pricing/pricing-writes';
+import { useLoaded } from './PublicationFormFields';
+import { closedPriceCardVersions } from './purchase-plan-pin';
+
+// 价卡目录取一页只为在价格表那一格标出锁定着已收尾版本的协议；目录长过一页时，页外的版本不标，不当作没收尾。
+const loadPriceCardsForPins = () => listPriceCards({ pageSize: 200 });
+
+function useClosedPriceCards(): ReadonlySet<string> {
+  const answer = useLoaded(loadPriceCardsForPins, { domain: pricingAnswersDomain });
+  return useMemo(
+    () => (answer?.kind === 'outcome' ? closedPriceCardVersions(answer.body.cards, new Date()) : new Set<string>()),
+    [answer],
+  );
+}
 
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['supplier-agreements'];
@@ -89,11 +104,12 @@ function SupplierAgreementWorkbench({
   // 右栏里的那一行：行键，与详情抽屉时代同一个键（票 party-commercial-uiux/21）。
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
-  const rows = answer?.kind === 'outcome' ? supplierAgreementRowsOf(answer.body) : [];
+  const closedCards = useClosedPriceCards();
+  const rows = answer?.kind === 'outcome' ? supplierAgreementRowsOf(answer.body, closedCards) : [];
   const unfilteredBody = unfiltered.answer?.kind === 'outcome' ? unfiltered.answer.body : null;
   // 同一协议的各版排在一起、新版在上；「在用」只看服务端答的状态（票 party-commercial-uiux/08）。
   const visibleRows = groupedByObject(rows, (row) => row.version);
-  const pool = versionPoolOf(rows, unfilteredBody ? supplierAgreementRowsOf(unfilteredBody) : [], (row) => row.key);
+  const pool = versionPoolOf(rows, unfilteredBody ? supplierAgreementRowsOf(unfilteredBody, closedCards) : [], (row) => row.key);
   const closable = closableKeys([
     ...(answer?.kind === 'outcome' ? agreementKnownVersions(answer.body) : []),
     ...(unfilteredBody ? agreementKnownVersions(unfilteredBody) : []),
@@ -213,7 +229,8 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
     { fresh: true },
   );
   const record = readVersionOf(readback.answer);
-  const row = record ? supplierAgreementRowsOf({ agreements: [record] })[0] ?? null : null;
+  const closedCards = useClosedPriceCards();
+  const row = record ? supplierAgreementRowsOf({ agreements: [record] }, closedCards)[0] ?? null : null;
   const list = useRegisterList(listSupplierAgreements);
   const agreements = list.answer?.kind === 'outcome' ? list.answer.body.agreements : [];
   const closable = closableKeys(list.answer?.kind === 'outcome' ? agreementKnownVersions(list.answer.body) : []);

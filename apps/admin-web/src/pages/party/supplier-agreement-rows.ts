@@ -8,6 +8,7 @@ import type { SupplierAgreementListResponseBody, SupplierAgreementRecord } from 
 import { commercialStatusLabels, labelOf } from './presentation';
 import { signingEvidenceColumnText } from './signing-evidence';
 import { chargeConditionsText } from './charge-conditions';
+import { purchasePlanPinText } from './purchase-plan-pin';
 import type { RowRefs } from './ref-links';
 import type { VersionFacts } from './version-groups';
 
@@ -88,13 +89,13 @@ function orMissing(value: string | undefined): string {
 
 // 只有壳的行正文各格不给值，让模板显「—」：正文那一格已经说了「未登记」，其余各格再各写一遍是噪音；
 // 布尔为真时每格各自作答，缺哪一键点名哪一格。
-function bodyValues(record: SupplierAgreementRecord): Record<string, string> {
+function bodyValues(record: SupplierAgreementRecord, closedCards: ReadonlySet<string>): Record<string, string> {
   if (!record.contentRegistered) return {};
   return {
     supplier: orMissing(record.supplier),
     legalEntity: orMissing(record.legalEntity),
     purchasePlan: record.purchasePlan
-      ? [record.purchasePlan, ...(record.additionalPurchasePlans ?? [])].join('、')
+      ? [record.purchasePlan, ...(record.additionalPurchasePlans ?? [])].map((plan) => purchasePlanPinText(plan, closedCards)).join('、')
       : missingNote,
     chargeConditions: chargeConditionsText(record.chargeConditions),
     agreementScope: orMissing(record.agreementScope),
@@ -105,7 +106,14 @@ function bodyValues(record: SupplierAgreementRecord): Record<string, string> {
   };
 }
 
-export function supplierAgreementRowsOf(body: Pick<SupplierAgreementListResponseBody, 'agreements'>): SupplierAgreementRow[] {
+/**
+ * `closedCards` 是价卡目录里已收尾的 `方案@版本`（purchase-plan-pin.ts 的 closedPriceCardVersions）：锁定着其中一版的协议在价格表那一格
+ * 点明，免得要等采购评价停在未配置才看出。页面没取到目录时给空集，那一格只是不标。
+ */
+export function supplierAgreementRowsOf(
+  body: Pick<SupplierAgreementListResponseBody, 'agreements'>,
+  closedCards: ReadonlySet<string> = new Set(),
+): SupplierAgreementRow[] {
   return body.agreements.map((record) => ({
     key: `${record.objectId}@${record.version}`,
     source: record,
@@ -123,7 +131,7 @@ export function supplierAgreementRowsOf(body: Pick<SupplierAgreementListResponse
       publishedAt: formatInstant(record.publishedAt),
       contentRegistered: contentRegisteredCell(record),
       signingEvidence: signingEvidenceColumnText(record.signingEvidenceRegistered),
-      ...bodyValues(record),
+      ...bodyValues(record, closedCards),
     },
     refs: {
       ...(record.supplier ? { supplier: { kind: 'party', id: record.supplier } } : {}),

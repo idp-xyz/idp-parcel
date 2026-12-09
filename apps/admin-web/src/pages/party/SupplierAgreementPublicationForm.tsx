@@ -12,7 +12,7 @@ import { Field, ReferencePicker, selectClass, useLoaded } from './PublicationFor
 import { chargeConditionOptions, chargeConditionPaths, chargeReasonLabels, chargeReasons } from './charge-conditions';
 import { ScopePicker } from './ScopePicker';
 import { WallTimeField, businessPartyPickerOptions, legalEntityPickerOptions } from './party-registration-fields';
-import { planReferenceOf } from './publication-form-shared';
+import { purchasePlanOptionsOf } from './purchase-plan-pin';
 import {
   additionalPurchasePlanPath,
   additionalPurchasePlanPaths,
@@ -27,13 +27,10 @@ import {
 const loadKnownVersions = () => listSupplierAgreements();
 
 // 上线顺序里协议先签、成本卡后导：目录空着时照价格政策那一格的办法先写下引用，价卡以后按它登记。
-const purchasePlanEmptyNote = '目录里还没有价卡。写下方案标识@版本，采购价卡以后按这个标识登记。';
+const purchasePlanEmptyNote = '目录里还没有价卡。写下方案标识，采购价卡以后按这个标识登记；锁价合同才写成方案标识@版本。';
 
-const priceCardOptionsOf = (body: PriceCardListResponseBody) =>
-  body.cards.map((card) => ({
-    value: planReferenceOf(card),
-    label: `${planReferenceOf(card)} · ${card.direction} · ${card.purpose} · ${card.scope}`,
-  }));
+// 默认随价卡调价（只写方案标识），锁定某一版是锁价合同才选的；写法与计价怎么认见 purchase-plan-pin.ts。
+const priceCardOptionsOf = (body: PriceCardListResponseBody) => purchasePlanOptionsOf(body.cards);
 
 /**
  * 供应商协议版本的逐字段表单（票 admin-write-faces/11；ADR-0101 决定八逐册裁形）。
@@ -43,7 +40,7 @@ const priceCardOptionsOf = (body: PriceCardListResponseBody) =>
  * 本组件只摆版本壳五格与协议正文六格，草稿 → 载荷在 supplier-agreement-form.ts。
  *
  * **三样从读面选而不是手抄**：供应商与责任法人从主数据读面（业务参与方册、集团法人册）选，采购方案从价卡目录选
- * ——跨上下文只传引用，选出来的仍是引用串（`planId@planVersion`），表单不读方案内容；方案的方向与绑定换算是
+ * ——跨上下文只传引用，选出来的仍是引用串（`planId`，锁价合同是 `planId@planVersion`），表单不读方案内容；方案的方向与绑定换算是
  * PRICE_RULE 那册的事，这里不出现、不按方向过滤，目录行上的方向只是显给人看。读面在接入渠道未配置那堵墙前
  * （403）或读不到时退回手填，表单不因此变死（判据同 pricing 的 QuoteBasisField）。
  *
@@ -210,7 +207,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                 emptyNote={purchasePlanEmptyNote}
                 unknownNote="手填，不在目录上"
                 manualWhenEmpty
-                manualPlaceholder="方案标识@方案版本"
+                manualPlaceholder="方案标识（锁价合同写成 方案标识@方案版本）"
                 readFace="价卡目录"
               />
               {/* 渠道商一份协议卖几家承运商、每家一张价卡：择优按哪张卡出价，那张就得是这份协议约定的。 */}
@@ -232,7 +229,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                       emptyNote={purchasePlanEmptyNote}
                       unknownNote="手填，不在目录上"
                       manualWhenEmpty
-                      manualPlaceholder="方案标识@方案版本"
+                      manualPlaceholder="方案标识（锁价合同写成 方案标识@方案版本）"
                       readFace="价卡目录"
                     />
                     <Button

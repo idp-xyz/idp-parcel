@@ -12,6 +12,7 @@ import { problemNote } from './presentation';
 import { cutPriceCardSuccessor, downloadPriceCardSpreadsheet, listPriceCards, readPriceCardWorkbook, retirePriceCardVersion, type PriceCardContentFoundBody, type PriceCardRecord } from './api';
 import { priceCardListConditions } from './price-card-list';
 import { closureActionFor, closureAnswerNote } from './price-card-closure';
+import { loadAgreementsPinning, type PinningAgreements } from '../party/purchase-plan-pin';
 import { NotRepresentable, workbookAsNewVersion } from './card-form/workbook-to-form';
 import type { CardFormState } from './card-form/model';
 import {
@@ -292,6 +293,19 @@ export function PriceCardDetailPanel({
   const [siblings, setSiblings] = useState<PriceCardRecord[] | null>(null);
   const [closing, setClosing] = useState(false);
   const [reference, setReference] = useState('');
+  // 收尾之前要看见：此刻在用的供应商协议里锁定着这一版的那几份，收尾后它们之下的采购评价会答未配置。只提示，不拦。
+  const [pinning, setPinning] = useState<PinningAgreements | 'unread' | null>(null);
+  useEffect(() => {
+    if (!closing) return;
+    let live = true;
+    setPinning(null);
+    void loadAgreementsPinning(row.planId, row.planVersion).then((answer) => {
+      if (live) setPinning(answer.kind === 'outcome' ? answer.body : 'unread');
+    });
+    return () => {
+      live = false;
+    };
+  }, [closing, row.planId, row.planVersion]);
   const reloadSiblings = useCallback(async () => {
     const answer = await listPriceCards(priceCardListConditions(row.planId, 'ALL'));
     setSiblings(answer.kind === 'outcome' ? answer.body.cards.filter((card) => card.planId === row.planId) : []);
@@ -458,6 +472,7 @@ export function PriceCardDetailPanel({
                 ? `截止点取后继此刻的选用起点 ${formatInstant(action.successor.effectiveFrom)}，服务端定，不收第二格。`
                 : '退役时刻取登记时刻，服务端定；旧版整版不再参选。'}
             </p>
+            <PinningAgreementsNote pinning={pinning} version={row.planVersion} />
             <label className="mt-2 block type-caption text-idpxyz-textMuted">
               依据
               <input
@@ -495,6 +510,34 @@ export function PriceCardDetailPanel({
           />
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** 收尾预览里那一句：在用协议里锁定着这一版的有哪些。读不到时照实说读不到，不说成「没有」。 */
+function PinningAgreementsNote({ pinning, version }: { pinning: PinningAgreements | 'unread' | null; version: string }) {
+  if (pinning === null) return <p className="mt-1 type-body text-idpxyz-textMuted">正在查哪些供应商协议锁定着这一版…</p>;
+  if (pinning === 'unread') return <p className="mt-1 type-body text-idpxyz-textMuted">没查到供应商协议，收尾前请自己到供应商协议页核一遍有没有锁定这一版的。</p>;
+  if (pinning.agreements.length === 0) {
+    return (
+      <p className="mt-1 type-body text-idpxyz-breadcrumb">
+        在用的供应商协议里没有锁定 {version} 的{pinning.truncated ? '（只查了一页，可能不止）' : ''}；随价卡调价的协议收尾后自动认后继。
+      </p>
+    );
+  }
+  return (
+    <div className="mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-2 type-body text-idpxyz-text">
+      <p>
+        这几份在用的供应商协议锁定着 {version}，收尾后它们之下的采购评价会答「未配置」，要给协议发新版本改约定的价卡
+        {pinning.truncated ? '（只查了一页，可能不止这些）' : ''}：
+      </p>
+      <ul className="mt-1 list-disc pl-5 font-mono">
+        {pinning.agreements.map((agreement) => (
+          <li key={`${agreement.objectId}@${agreement.version}`}>
+            {agreement.objectId}@{agreement.version}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
