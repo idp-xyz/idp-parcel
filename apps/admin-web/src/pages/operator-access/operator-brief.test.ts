@@ -28,7 +28,7 @@ test('各组互不重叠，组外的种类还能找回来', () => {
       seen.add(kind);
     }
   }
-  equal(decisionBundles.reduce((sum, bundle) => sum + bundle.kinds.length, 0), 79);
+  equal(decisionBundles.reduce((sum, bundle) => sum + bundle.kinds.length, 0), 84);
   deepEqual(unbundledDecisionKinds(['MANUAL_REVIEW_COMPLETION', 'CANCELLATION_ORDER_CONFLICT_RESOLUTION']), ['CANCELLATION_ORDER_CONFLICT_RESOLUTION']);
 });
 
@@ -48,6 +48,21 @@ test('面单一族五种自成一组', () => {
     now,
   );
   equal(holder.duty, '面单');
+});
+
+// Covers: 线下递交、录海关结果、录舱单引用与监管限制的建与解归关务组，不落「其他」，照组整勾能授到。
+test('关务组带上手工递交、录结果、录舱单与监管限制', () => {
+  const customs = decisionBundles.find((bundle) => bundle.id === 'customs');
+  for (const kind of [
+    'CUSTOMS_MANUAL_LODGEMENT',
+    'CUSTOMS_EXTERNAL_RESULT_ENTRY',
+    'EXTERNAL_MANIFEST_ENTRY',
+    'REGULATORY_RESTRICTION_ESTABLISHMENT',
+    'REGULATORY_RESTRICTION_RELEASE',
+  ]) {
+    equal(customs?.kinds.includes(kind), true, kind);
+  }
+  equal(customs?.kinds.length, 14);
 });
 
 test('只读、管人、客服受理和看得见的范围按生效授予说', () => {

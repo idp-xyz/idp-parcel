@@ -75,6 +75,13 @@ export const decisionBundles: readonly DecisionBundle[] = [
       'RELEASE_GATE_VERIFICATION',
       'INTERNAL_RESTRICTION_ESTABLISHMENT',
       'INTERNAL_RESTRICTION_DECISION',
+      // 没有对接报关行与承运商接口时，线下递交、照回执录海关结果、录舱单引用都是关务岗位上手做的；监管限制的建与解
+      // 也是关务人员依据海关结果做的。落在「其他」里，照组整勾就授不到。
+      'CUSTOMS_MANUAL_LODGEMENT',
+      'CUSTOMS_EXTERNAL_RESULT_ENTRY',
+      'EXTERNAL_MANIFEST_ENTRY',
+      'REGULATORY_RESTRICTION_ESTABLISHMENT',
+      'REGULATORY_RESTRICTION_RELEASE',
     ],
   },
   {

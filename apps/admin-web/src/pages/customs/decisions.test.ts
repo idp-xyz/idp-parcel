@@ -52,3 +52,16 @@ test('申报提交的未决把实测定不下和读不到分开，并说出恢�
   ok(target?.undecidedReasonLabels?.MEMBER_MEASUREMENT_UNDETERMINED?.includes('作废'));
   ok(target?.undecidedReasonLabels?.MEMBER_MEASUREMENT_UNAVAILABLE?.includes('重试'));
 });
+
+// Covers: 建清关单答 ESTABLISHED 时说「已建立清关单」，不借限制口那句；放行检查与关闭的未决原因有中文。
+test('同名答复码各口各说各的，未决原因不露原名', () => {
+  const words = (id: string) => [...caseDecisionTargets, ...restrictionDecisionTargets].find((candidate) => candidate.id === id);
+  equal(words('case-establishment')?.outcomeLabels.ESTABLISHED, '已建立清关单');
+  equal(words('regulatory-restriction')?.outcomeLabels.ESTABLISHED, '已建立限制');
+  ok(words('case-establishment')?.undecidedReasonLabels?.CASE_REQUIREMENT_UNCONFIGURED);
+  ok(words('submission-authorization')?.undecidedReasonLabels?.READINESS_UNCONFIGURED);
+  ok(words('declaration-submission')?.undecidedReasonLabels?.AUTHORITY_UNCONFIGURED);
+  ok(words('release-gate-verification')?.undecidedReasonLabels?.GATE_CATALOG_NOT_CONFIGURED);
+  ok(words('case-closure')?.undecidedReasonLabels?.OBLIGATION_INVENTORY_UNCONFIGURED);
+  for (const id of ['case-establishment', 'release-gate-verification', 'case-closure']) ok(words(id)?.outcomeLabels.UNDECIDED, id);
+});

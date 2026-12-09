@@ -99,46 +99,143 @@ export const customsDecisionHints: Record<CustomsDecisionKind, string> = {
     '请填 restrictionId（要解除的限制）、result（解除所依据的那条海关放行结果的来源标识）。只有完整放行的结果能解除。' + identityNote,
 };
 
-/** 各口答复的中文。没收录的原样示出英文原名。 */
-export const customsDecisionOutcomeLabels: Record<string, string> = {
-  CASE_ESTABLISHED: '已建立清关单',
-  EXISTING_CASE: '这张清关单已经在了',
+/**
+ * 各口答复的中文，一口一张。各口的答复码有重名（建清关单与建限制都答 `ESTABLISHED`，放行检查与关闭都答 `UNDECIDED`），
+ * 共用一张表会把一口的话说到另一口头上；没收录的原样示出英文原名。
+ */
+export const caseEstablishmentOutcomeLabels: Record<string, string> = {
+  ESTABLISHED: '已建立清关单',
+  EXISTING: '同样的清关单已经在了，交回的是在册那一张',
+  SCOPE_CONFLICT: '包裹已在另一张内容不同的清关单里，没有再建',
+  NOT_REQUIRED: '按登记的建案要求，这一票不用建清关单',
+  NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  PARCEL_NOT_ACCEPTED: '有包裹所在的委托还没有被受理，没有建；等委托受理后再建，或换成已受理的包裹',
+  NUMBERING_RULE_COLLISION: '清关单号与已有的号重复了，没有建；请到「设置 → 单据编号」换格式',
+  UNDECIDED: '暂时定不了，原因见下',
+};
+
+export const caseEstablishmentUndecidedLabels: Record<string, string> = {
+  CASE_REQUIREMENT_UNCONFIGURED: '这个辖区、方向和监管程序还没有登记要不要建清关单（合规规则 → 何时要立清关单）',
+  CASE_REQUIREMENT_UNAVAILABLE: '此刻读不到建案要求，请稍后重试',
+  CASE_STORE_UNAVAILABLE: '此刻写不进清关单，请稍后重试',
+  CASE_IDENTITY_UNAVAILABLE: '此刻取不到清关单标识，请稍后重试',
+  ACCEPTED_PARCEL_SOURCE_UNAVAILABLE: '此刻读不到包裹的受理情况，请稍后重试',
+  CASE_NUMBERING_UNAVAILABLE: '此刻取不到清关单号，请稍后重试',
+};
+
+export const submissionAuthorizationOutcomeLabels: Record<string, string> = {
   AUTHORIZATION_CONFIRMED: '已确认提交授权',
+  AUTHORIZATION_EXISTING: '这个报关批次已经有提交授权，交回的是在册那一份',
+  AUTHORIZATION_NO_LONGER_EFFECTIVE: '这个报关批次的提交授权已经失效，没有另行确认',
+  NOT_READY: '申报准备已经撤销，不能授权',
+  NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  AUTHORIZATION_UNDECIDED: '暂时定不了，原因见下',
+};
+
+export const submissionAuthorizationUndecidedLabels: Record<string, string> = {
+  READINESS_UNCONFIGURED: '这个报关批次还没有登记申报准备已就绪',
+  READINESS_UNAVAILABLE: '此刻读不到申报准备，请稍后重试',
+  AUTHORITY_STORE_UNAVAILABLE: '此刻读写不了提交授权，请稍后重试',
+};
+
+export const declarationSubmissionOutcomeLabels: Record<string, string> = {
   DECLARATION_SUBMITTED: '已形成提交版本',
   DECLARATION_CORRECTED: '已形成更正版本',
   EXISTING_VERSION: '这一版已经提交过',
-  NOT_AUTHORIZED: '还没有提交授权',
-  NOT_READY: '申报准备还没完成',
+  SOURCE_CONFLICT: '与已提交的内容不一致',
+  NOT_READY: '申报准备还没完成或已撤销',
+  NOT_AUTHORIZED: '还没有提交授权，或授权已失效',
+  SOURCE_NOT_ACCEPTED: '内容不完整或不成立，没有受理',
   CASE_UNKNOWN: '找不到这张清关单',
   UNIT_CONFLICT: '报关批次与已有内容不一致',
-  SOURCE_CONFLICT: '与已提交的内容不一致',
-  SOURCE_NOT_ACCEPTED: '内容不完整或不成立，没有受理',
-  NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  PRIOR_SUBMISSION_NOT_FOUND: '要更正的那一版不在册',
+  CORRECTION_TARGET_NOT_CURRENT: '要更正的那一版已经不是当前版',
+  DECLARATION_UNDECIDED: '暂时定不了，原因见下',
+};
+
+/** 申报提交停在实测上的两格。定不下要先让租户能选出一条；读不动是过一会儿再试。 */
+export const declarationSubmissionUndecidedLabels: Record<string, string> = {
+  MEMBER_MEASUREMENT_UNDETERMINED: '定不下用哪一条实测。请先让租户采用当前有效实测的形态，或作废多余的那一条，然后再提交',
+  MEMBER_MEASUREMENT_UNAVAILABLE: '此刻读不到实测。请稍后重试',
+  READINESS_UNCONFIGURED: '这个报关批次还没有登记申报准备已就绪',
+  AUTHORITY_UNCONFIGURED: '这个报关批次还没有确认提交授权',
+  READINESS_UNAVAILABLE: '此刻读不到申报准备，请稍后重试',
+  AUTHORITY_UNAVAILABLE: '此刻读不到提交授权，请稍后重试',
+  SUBMISSION_STORE_UNAVAILABLE: '此刻写不进提交版本，请稍后重试',
+  VERSION_IDENTITY_UNAVAILABLE: '此刻取不到版本标识，请稍后重试',
+  CASE_LOOKUP_UNAVAILABLE: '此刻读不到清关单，请稍后重试',
+  UNIT_STORE_UNAVAILABLE: '此刻读写不了报关批次，请稍后重试',
+  FOLLOW_UP_STORE_UNAVAILABLE: '此刻写不进后续事项，请稍后重试',
+};
+
+export const releaseGateOutcomeLabels: Record<string, string> = {
   RECORDED: '已记下检查结果',
   EXISTING_RESULT: '这次检查已经记过',
-  GATE_CATALOG_NOT_CONFIGURED: '放行检查条件还没有登记',
-  DUTY_PAYMENT_GATE_RULE_NOT_CONFIGURED: '税费支付的检查规则还没有登记',
-  WEIGHT_DISCREPANCY_GATE_RULE_NOT_CONFIGURED: '毛重差异的检查规则还没有登记',
-  WEIGHT_DISCREPANCY_GATE_RULE_VIEW_UNAVAILABLE: '毛重差异规则读不出来',
-  WEIGHT_DISCREPANCY_FINDING_REGISTERED_BESIDE_RULE: '毛重差异既登了结论又登了规则',
-  DECLARATION_SUBMISSION_ABSENT: '还没有提交版本',
-  DECLARATION_SUBMISSION_VIEW_UNAVAILABLE: '提交版本读不出来',
-  MEMBER_MEASUREMENT_ABSENT: '成员还没有实测毛重',
-  MEMBER_MEASUREMENT_UNDETERMINED: '成员实测定不下来',
-  MEMBER_MEASUREMENT_VIEW_UNAVAILABLE: '成员实测读不出来',
-  DUTY_VERIFICATION_ABSENT: '还没有税费核验结果',
-  DUTY_VERIFICATION_PENDING: '税费核验还在进行',
+  NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  UNDECIDED: '暂时定不了，原因见下',
+};
+
+export const releaseGateUndecidedLabels: Record<string, string> = {
+  GATE_CATALOG_NOT_CONFIGURED: '这个报关批次的这一步还没有登记放行检查项目',
+  GATE_CONDITION_VIEW_UNAVAILABLE: '此刻读不到放行检查项目，请稍后重试',
+  DUTY_PAYMENT_GATE_RULE_NOT_CONFIGURED: '税费付款这一道的检查规则还没有登记',
+  DUTY_PAYMENT_GATE_RULE_VIEW_UNAVAILABLE: '此刻读不到税费付款检查规则，请稍后重试',
+  DUTY_PAYMENT_FINDING_REGISTERED_BESIDE_RULE: '税费付款这一道既登了结论又登了规则，要先去掉一边',
+  DUTY_VERIFICATION_ABSENT: '还没有税费付款核对结果',
+  DUTY_VERIFICATION_VIEW_UNAVAILABLE: '此刻读不到税费付款核对，请稍后重试',
+  DUTY_VERIFICATION_PENDING: '税费付款核对还待确认',
+  WEIGHT_DISCREPANCY_GATE_RULE_NOT_CONFIGURED: '毛重差异这一道的检查规则还没有登记',
+  WEIGHT_DISCREPANCY_GATE_RULE_VIEW_UNAVAILABLE: '此刻读不到毛重差异检查规则，请稍后重试',
+  WEIGHT_DISCREPANCY_FINDING_REGISTERED_BESIDE_RULE: '毛重差异这一道既登了结论又登了规则，要先去掉一边',
+  DECLARATION_SUBMISSION_ABSENT: '这个报关批次还没有提交版本',
+  DECLARATION_SUBMISSION_VIEW_UNAVAILABLE: '此刻读不到提交版本，请稍后重试',
+  MEMBER_MEASUREMENT_ABSENT: '有包裹还没有实测毛重',
+  MEMBER_MEASUREMENT_UNDETERMINED: '有包裹定不下用哪一条实测',
+  MEMBER_MEASUREMENT_VIEW_UNAVAILABLE: '此刻读不到实测，请稍后重试',
+  GATE_STORE_UNAVAILABLE: '此刻写不进检查结果，请稍后重试',
+};
+
+export const caseClosureOutcomeLabels: Record<string, string> = {
   CLOSED: '已关闭',
   ALREADY_CLOSED: '此前已经关闭',
   BLOCKED: '还有未了结的事项，不能关闭',
-  OBLIGATION_INVENTORY_UNCONFIGURED: '关闭核对清单还没有登记',
+  NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  UNDECIDED: '暂时定不了，原因见下',
+};
+
+export const caseClosureUndecidedLabels: Record<string, string> = {
+  OBLIGATION_INVENTORY_UNCONFIGURED: '这张清关单还没有登记关闭核对清单',
+  OBLIGATION_INVENTORY_UNAVAILABLE: '此刻读不到关闭核对清单，请稍后重试',
+  CLOSURE_STORE_UNAVAILABLE: '此刻写不进关闭结果，请稍后重试',
+};
+
+/** 监管限制建立与解除两口的答复词。 */
+export const restrictionDecisionOutcomeLabels: Record<string, string> = {
   ESTABLISHED: '已建立限制',
   EXISTING: '这条限制已经在了',
+  CONTENT_CONFLICT: '同一个标识下登的是另一份内容',
   RELEASED: '已解除',
   ALREADY_RELEASED: '此前已经解除',
-  BASIS_NOT_ACCEPTED: '依据的海关结果不能用（没登记、已被更正、层级不对或有冲突）',
-  CONTENT_CONFLICT: '同一个标识下登的是另一份内容',
   NOT_FOUND: '找不到这条限制',
+  BASIS_NOT_ACCEPTED: '依据的海关结果不能用（没登记、已被更正、层级不对或有冲突）',
+  NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  UNDECIDED: '暂时定不了',
+};
+
+const answerWords: Record<
+  Exclude<CustomsDecisionKind, 'manual-lodgement' | 'manifest-reference-entry' | 'manifest-revision-entry' | 'external-result-entry'>,
+  Pick<RegistrationTarget, 'outcomeLabels' | 'undecidedReasonLabels'>
+> = {
+  'case-establishment': { outcomeLabels: caseEstablishmentOutcomeLabels, undecidedReasonLabels: caseEstablishmentUndecidedLabels },
+  'submission-authorization': {
+    outcomeLabels: submissionAuthorizationOutcomeLabels,
+    undecidedReasonLabels: submissionAuthorizationUndecidedLabels,
+  },
+  'declaration-submission': { outcomeLabels: declarationSubmissionOutcomeLabels, undecidedReasonLabels: declarationSubmissionUndecidedLabels },
+  'release-gate-verification': { outcomeLabels: releaseGateOutcomeLabels, undecidedReasonLabels: releaseGateUndecidedLabels },
+  'case-closure': { outcomeLabels: caseClosureOutcomeLabels, undecidedReasonLabels: caseClosureUndecidedLabels },
+  'regulatory-restriction': { outcomeLabels: restrictionDecisionOutcomeLabels },
+  'regulatory-restriction-release': { outcomeLabels: restrictionDecisionOutcomeLabels },
 };
 
 export function submitCustomsDecision(kind: CustomsDecisionKind, snapshot: unknown): Promise<ApiResult<RegistrationResponseBody>> {
@@ -176,12 +273,6 @@ export const manualLodgementOutcomeLabels: Record<string, string> = {
   SOURCE_NOT_ACCEPTED: '内容不完整或不成立（版本不在册、没有递交凭据、递交时间在未来或早于这一版形成的时间），没有受理',
 };
 
-/** 申报提交停在实测上的两格。定不下要先让租户能选出一条；读不动是过一会儿再试。 */
-export const declarationSubmissionUndecidedLabels: Record<string, string> = {
-  MEMBER_MEASUREMENT_UNDETERMINED: '定不下用哪一条实测。请先让租户采用当前有效实测的形态，或作废多余的那一条，然后再提交',
-  MEMBER_MEASUREMENT_UNAVAILABLE: '此刻读不到实测。请稍后重试',
-};
-
 export const externalResultEntryUndecidedLabels: Record<string, string> = {
   RELEASE_SEMANTICS_UNINTERPRETED: '放行结果没有填 release，或读不出放行内容',
   EVALUATION_INSTANT_UNTRUSTED: '回执上的业务时间没填，或晚于现在',
@@ -215,19 +306,6 @@ export function customsDecisionTarget(kind: CustomsDecisionKind): RegistrationTa
       outcomeLabels: manifestEntryOutcomeLabels,
     };
   }
-  if (kind === 'declaration-submission') {
-    return {
-      id: kind,
-      label: customsDecisionTitles[kind],
-      title: customsDecisionTitles[kind],
-      endpoint: `POST ${customsDecisionEndpoints[kind]}`,
-      snapshotHint: customsDecisionHints[kind],
-      form: customsDecisionForm(kind),
-      submit: (snapshot: unknown) => submitCustomsDecision(kind, snapshot),
-      outcomeLabels: customsDecisionOutcomeLabels,
-      undecidedReasonLabels: declarationSubmissionUndecidedLabels,
-    };
-  }
   if (kind === 'external-result-entry') {
     return {
       id: kind,
@@ -249,7 +327,7 @@ export function customsDecisionTarget(kind: CustomsDecisionKind): RegistrationTa
     snapshotHint: customsDecisionHints[kind],
     form: customsDecisionForm(kind),
     submit: (snapshot: unknown) => submitCustomsDecision(kind, snapshot),
-    outcomeLabels: customsDecisionOutcomeLabels,
+    ...answerWords[kind],
   };
 }
 
