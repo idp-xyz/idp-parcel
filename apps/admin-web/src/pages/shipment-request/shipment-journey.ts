@@ -297,7 +297,13 @@ export function progressSteps(facts: ProgressFacts): ProgressStep[] {
   const delivered = delivery.state === 'done';
   // 清关单立了、放行还没来：这一步已经在走，写成等放行，不写成「还没有」——那读起来像这一票不用清关。
   const released = tally('customs', facts.releasedAt);
-  const customs = released.state === 'todo' && facts.awaitingRelease ? step('customs', 'current', waitingWords.customs) : released;
+  // 签收了而本系统没有放行记录：清关在别处办了或没登，照实说没有记录；不写等放行，那读起来像货还卡在海关。
+  const customs =
+    released.state === 'todo' && delivered
+      ? step('customs', 'todo', '没有放行记录')
+      : released.state === 'todo' && facts.awaitingRelease
+        ? step('customs', 'current', waitingWords.customs)
+        : released;
   const steps = [
     step('accept', 'done', facts.decidedAt ? shortInstant(facts.decidedAt) : ''),
     tally('intake', facts.intakeAt),
@@ -317,7 +323,8 @@ export function progressSteps(facts: ProgressFacts): ProgressStep[] {
           : step('dispatch', 'todo', ''),
     delivery,
   ];
-  if (!steps.some((item) => item.state === 'current' || item.state === 'blocked')) {
+  // 都签收了就不再挑一格说在等什么：签收之前没有记录的那几格不是还在等。
+  if (!delivered && !steps.some((item) => item.state === 'current' || item.state === 'blocked')) {
     const next = steps.find((item) => item.state === 'todo');
     if (next) {
       next.state = 'current';

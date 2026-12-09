@@ -254,6 +254,20 @@ test('进度每一步只看自己的记录；几件里只完成一部分算进�
     progressSteps({ ...facts, releasedAt: [], dispatchBlocked: 0, awaitingRelease: true })[2],
     { key: 'customs', name: '清关放行', state: 'current', note: '等放行' },
   );
+  // 签收了、本系统没有放行记录：清关那一格照实说没有记录，不挑它当等放行的当前格。
+  deepEqual(
+    progressSteps({ ...facts, releasedAt: [], movingParcels: 0, dispatchBlocked: 0, deliveredAt: ['2026-11-28T03:00:00Z'] }).map(
+      (item) => [item.name, item.state, item.note],
+    ),
+    [
+      ['受理', 'done', '11-27 18:12'],
+      ['收寄', 'done', '11-27 18:15'],
+      ['清关放行', 'todo', '没有放行记录'],
+      ['运输', 'done', ''],
+      ['派送', 'done', ''],
+      ['签收', 'done', '11-28 03:00'],
+    ],
+  );
   // 刚受理、什么都还没发生：第一格没开始的标成当前，说在等什么。
   deepEqual(
     progressSteps({ ...facts, intakeAt: [], releasedAt: [], movingParcels: 0, holderName: undefined, dispatchBlocked: 0 }).slice(1, 3),
