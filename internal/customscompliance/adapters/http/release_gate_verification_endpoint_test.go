@@ -73,7 +73,7 @@ func TestTheReleaseGateResponseIncludesWeightDiscrepancyOnlyWhenAttached(t *test
 	customshttp.NewVerifyReleaseGateEndpoint(intake, releaseGateHandler(t, false)).ServeHTTP(waived,
 		post("/customs-release-gate-verifications", `{"scope":"declaration-unit-1","action":"OUTBOUND_RELEASE","boundary":"SYN-PROC-IMPORT"}`))
 	waivedBody := decodeGateResponse(t, waived)
-	if waived.Code != http.StatusCreated || waivedBody["outcome"] != "RECORDED" || waivedBody["conclusion"] != "NOT_APPLICABLE" {
+	if waived.Code != http.StatusCreated || waivedBody["outcome"] != "RECORDED" || waivedBody["conclusion"] != "MET" {
 		t.Fatalf("不构成前置条件 = %d %v", waived.Code, waivedBody)
 	}
 	if _, present := waivedBody["weightDiscrepancy"]; present {
@@ -133,8 +133,8 @@ type releaseGateConditions struct{}
 
 func (releaseGateConditions) LoadPreconditionFindings(
 	context.Context, domain.TenantID, domain.DecisionScopeReference, domain.GuardedAction, domain.CustomsProcedureReference,
-) ([]domain.PreconditionFinding, bool, error) {
-	return nil, true, nil
+) (ports.GateConditions, bool, error) {
+	return ports.GateConditions{}, true, nil
 }
 
 type releaseGateDutyRules struct{}

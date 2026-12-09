@@ -223,8 +223,9 @@ func (book *fakeObligationBook) LoadObligationItems(
 }
 
 type fakeGateBook struct {
-	catalogs map[string]bool
-	findings map[string]domain.PreconditionFinding
+	catalogs   map[string]bool
+	notGuarded map[string]bool
+	findings   map[string]domain.PreconditionFinding
 }
 
 func gateKey(
@@ -242,11 +243,18 @@ func (book *fakeGateBook) RegisterGateCatalog(
 	scope domain.DecisionScopeReference,
 	action domain.GuardedAction,
 	boundary domain.CustomsProcedureReference,
+	notGuarded bool,
 	_ time.Time,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	key := gateKey(tenant, scope, action, boundary)
 	if book.catalogs[key] {
 		return ports.CaseConfigurationAlreadyRegistered, nil
+	}
+	if notGuarded {
+		if book.notGuarded == nil {
+			book.notGuarded = map[string]bool{}
+		}
+		book.notGuarded[key] = true
 	}
 	book.catalogs[key] = true
 	return ports.CaseConfigurationRegistered, nil
@@ -274,10 +282,10 @@ func (book *fakeGateBook) LoadPreconditionFindings(
 	scope domain.DecisionScopeReference,
 	action domain.GuardedAction,
 	boundary domain.CustomsProcedureReference,
-) ([]domain.PreconditionFinding, bool, error) {
+) (ports.GateConditions, bool, error) {
 	key := gateKey(tenant, scope, action, boundary)
 	if !book.catalogs[key] {
-		return nil, false, nil
+		return ports.GateConditions{}, false, nil
 	}
 	var findings []domain.PreconditionFinding
 	for stored, finding := range book.findings {
@@ -285,7 +293,7 @@ func (book *fakeGateBook) LoadPreconditionFindings(
 			findings = append(findings, finding)
 		}
 	}
-	return findings, true, nil
+	return ports.GateConditions{Findings: findings, NotGuarded: book.notGuarded[key]}, true, nil
 }
 
 // fakeRequirementBook 建案要求规则册的替身，同样一身两半。

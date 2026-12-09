@@ -464,6 +464,26 @@ func TestGateVerificationRoundTripsAndVersionsByDigest(t *testing.T) {
 		t.Fatalf("不适用门禁没原样读回：%v", foundNA.Conclusion())
 	}
 
+	// 登了目录、放行之外没有前提：满足而清单为空，只等放行。这一份要写得进、读得回。
+	releaseOnly, err := domain.VerifyReleaseGate(
+		naKey.Scope, domain.OutboundRelease, naKey.Boundary, nil, domain.GateMet, crgBaseAt)
+	if err != nil {
+		t.Fatalf("构造只等放行的门禁核对：%v", err)
+	}
+	releaseOnlyKey := naKey
+	releaseOnlyKey.Digest = ports.ReleaseOnlyGateDigest()
+	fixture.inTx(t, ctx, func(txCtx context.Context) error {
+		_, err := fixture.gates.Save(txCtx, releaseOnlyKey, releaseOnly)
+		return err
+	})
+	foundReleaseOnly, exists, err := fixture.gates.FindByKey(ctx, releaseOnlyKey)
+	if err != nil || !exists {
+		t.Fatalf("读回只等放行的门禁核对：%v exists=%v", err, exists)
+	}
+	if foundReleaseOnly.Conclusion() != domain.GateMet || len(foundReleaseOnly.Preconditions()) != 0 {
+		t.Fatalf("只等放行的门禁核对没原样读回：%v", foundReleaseOnly.Conclusion())
+	}
+
 	// 五值封闭入 CHECK：集合外结论的裸写进不来。
 	if _, err := fixture.pool.Exec(ctx,
 		`INSERT INTO customs_compliance.gate_verification

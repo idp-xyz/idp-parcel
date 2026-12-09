@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -63,7 +64,7 @@ func TestBothWeightDiscrepancyGateRuleShapesRoundTrip(t *testing.T) {
 
 	other := viewValue(t, domain.NewCustomsProcedureReference, "SYN-PROC-EXPORT")
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, other, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, other, false, registryBaseAt)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +81,8 @@ func TestBothWeightDiscrepancyGateRuleShapesRoundTrip(t *testing.T) {
 
 func TestTheWeightDiscrepancyGateRuleTableRejectsAMissingCatalogAndAMixedShape(t *testing.T) {
 	registry, _, fixture := newGateRegistry(t)
-	if _, err := registerWeightRule(t, fixture, registry, weightTolerance(t, "0.5", "KG")); err == nil {
-		t.Fatal("目录不在场的规则被接受了")
+	if _, err := registerWeightRule(t, fixture, registry, weightTolerance(t, "0.5", "KG")); !errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+		t.Fatalf("目录不在场的规则该交回未登记目录，得到 %v", err)
 	}
 	registerSynGateCatalog(t, fixture, registry)
 	insert := `INSERT INTO customs_compliance.gate_condition_weight_discrepancy_rule
@@ -106,7 +107,7 @@ func TestGateConditionCatalogueListsTheWeightDiscrepancyRule(t *testing.T) {
 	}
 	other := viewValue(t, domain.NewCustomsProcedureReference, "SYN-PROC-EXPORT")
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, other, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, other, false, registryBaseAt)
 	}); err != nil {
 		t.Fatal(err)
 	}

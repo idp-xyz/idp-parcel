@@ -15,6 +15,7 @@ import { OperatorRefusalNote, TechnicalDetails, httpRows } from '../states';
 import { outcomeTechnicalRows } from './answer-rows';
 import { callerProblemFacing } from '../../pages/party/caller-problem-facing';
 import { overAppliedNote, unreconciledScopesNote, type UnreconciledScope } from './over-applied-note';
+import { blockingItemLines, type BlockingItem } from './blocking-items';
 
 /**
  * 登记写面的表单区（ADR-0085，票 admin-write-faces/01 切片 01b 首落于计价页；票 02
@@ -91,6 +92,8 @@ export interface RegistrationResponseBody {
    * 指向它们的核销与调整；缺席即没有作用域被跳过。
    */
   unreconciledScopes?: UnreconciledScope[];
+  /** 关闭清关单被挡时挡着的各项（customs-compliance 的关闭口）；缺席即没被挡。 */
+  blockingItems?: BlockingItem[];
   /**
    * 随本次发布一并登记的各声明通道落点。
    *
@@ -348,6 +351,7 @@ export function RegistrationAnswerNote({
       const landings = answer.body.declarations ?? [];
       const overApplied = overAppliedNote(answer.body.overAppliedMinor);
       const unreconciled = unreconciledScopesNote(answer.body.unreconciledScopes);
+      const blocking = blockingItemLines(answer.body.blockingItems);
       return (
         <div className="type-body leading-4 text-idpxyz-textMuted">
           <p>
@@ -359,6 +363,16 @@ export function RegistrationAnswerNote({
           {prose ? <p className="mt-1">原因：{prose}</p> : null}
           {overApplied ? <p className="mt-1 text-idpxyz-danger">{overApplied}</p> : null}
           {unreconciled ? <p className="mt-1 text-idpxyz-danger">{unreconciled}</p> : null}
+          {blocking.length > 0 ? (
+            <div className="mt-1">
+              <p>挡着关闭的事项：</p>
+              <ul className="mt-0.5 ml-4 list-disc">
+                {blocking.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {landings.length > 0 ? (
             <div className="mt-1">
               {/* 声明落点与版本答案分行列出，不折进上面那句：某通道内容冲突时版本

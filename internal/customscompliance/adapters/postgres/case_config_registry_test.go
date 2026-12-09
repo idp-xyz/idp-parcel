@@ -672,7 +672,8 @@ func TestAHandedOverObligationCarriesItsRecipientBackThroughTheView(t *testing.T
 	}
 }
 
-// 先登目录再登明细的顺序由库的外键守着，不靠调用方记得。
+// 先登目录再登明细：写口先查目录在不在，不在就交回 ErrConfigurationParentNotRegistered、不写；库的外键是第二道。
+// 先查而不是撞外键，是因为撞了外键同一笔事务就中止了，后面再写什么都提交不了。
 func TestAnObligationItemWithoutItsCatalogIsRejected(t *testing.T) {
 	registry, _, fixture := newObligationRegistry(t)
 	registration := ports.ObligationRegistration{
@@ -688,8 +689,19 @@ func TestAnObligationItemWithoutItsCatalogIsRejected(t *testing.T) {
 		return registry.RegisterObligationItem(ctx,
 			viewValue(t, domain.NewTenantID, "tenant-a"),
 			viewValue(t, domain.NewCustomsCaseID, "case-1"), registration)
-	}); err == nil {
-		t.Fatal("目录不在时明细仍被写了进去")
+	}); !errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+		t.Fatalf("目录不在时该交回未登记目录，得到 %v", err)
+	}
+	// 同一笔事务接着写别的照样提交得了：没撞外键，事务没被中止。
+	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+		tenant := viewValue(t, domain.NewTenantID, "tenant-a")
+		caseRef := viewValue(t, domain.NewCustomsCaseID, "case-1")
+		if _, err := registry.RegisterObligationItem(ctx, tenant, caseRef, registration); !errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+			return ports.CaseConfigurationSaveOutcomeInvalid, err
+		}
+		return registry.RegisterObligationCatalog(ctx, tenant, caseRef, registryBaseAt)
+	}); err != nil {
+		t.Fatalf("查出目录不在之后同一笔事务提交不了：%v", err)
 	}
 }
 
@@ -734,9 +746,8 @@ func newGateRegistry(t *testing.T) (*adapter.GateConditionRegistrations, *adapte
 	return registry, view, fixture
 }
 
-// 门禁这一侧的空清单格比义务那侧更要紧：登记了目录却无前置条件，领域折成`不适用`
-// （此动作在此边界本就不受门禁）。若登记方表达不出它，「不受管」就只能靠「查不到」
-// 冒充，而「查不到」本该是未决——等于把门禁放开。
+// 只登目录、没有前置条件：读口答已配置、清单空、受门禁（只等放行）；明说不受门禁的另一格如实读回。两格都
+// 不是「查不到」——那一格是未决。
 func TestRegisteringOnlyTheGateCatalogYieldsAnEmptyFindingListRatherThanUnconfigured(t *testing.T) {
 	registry, view, fixture := newGateRegistry(t)
 	tenant := viewValue(t, domain.NewTenantID, "tenant-a")
@@ -744,21 +755,82 @@ func TestRegisteringOnlyTheGateCatalogYieldsAnEmptyFindingListRatherThanUnconfig
 	boundary := viewValue(t, domain.NewCustomsProcedureReference, "EXPORT/GENERAL")
 
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, false, registryBaseAt)
 	}); err != nil {
 		t.Fatalf("登记门禁目录：%v", err)
 	}
 
-	findings, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, scope, domain.OutboundRelease, boundary)
+	conditions, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, scope, domain.OutboundRelease, boundary)
 	if err != nil || !configured {
 		t.Fatalf("登了目录却答未配置：err=%v configured=%v", err, configured)
 	}
-	if len(findings) != 0 {
-		t.Fatalf("空清单里冒出了 %d 项", len(findings))
+	if len(conditions.Findings) != 0 || conditions.NotGuarded {
+		t.Fatalf("只登目录该是受门禁、空清单：%+v", conditions)
 	}
-	conclusion, err := domain.FoldGateConclusion(findings)
-	if err != nil || conclusion != domain.GateNotApplicable {
-		t.Fatalf("空清单没折成`不适用`：err=%v conclusion=%v", err, conclusion)
+
+	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.FinalDelivery, boundary, true, registryBaseAt)
+	}); err != nil {
+		t.Fatalf("登记不受门禁的目录：%v", err)
+	}
+	notGuarded, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, scope, domain.FinalDelivery, boundary)
+	if err != nil || !configured || !notGuarded.NotGuarded {
+		t.Fatalf("明说不受门禁没读回：err=%v configured=%v %+v", err, configured, notGuarded)
+	}
+}
+
+// Covers: 门禁按（动作，监管程序）登一次——批次没有自己那一格时，目录、认定与两条规则都取本程序全部批次那一格；
+// 批次另登了自己的目录，就只读它自己的，认定不跨格拼。
+func TestAProcedureWideGateServesEveryUnitUnlessTheUnitHasItsOwn(t *testing.T) {
+	registry, view, fixture := newGateRegistry(t)
+	tenant := viewValue(t, domain.NewTenantID, "tenant-a")
+	wide := domain.ProcedureWideScope()
+	unit := viewValue(t, domain.NewDecisionScopeReference, "DU-CN-EXP-1")
+	own := viewValue(t, domain.NewDecisionScopeReference, "DU-CN-EXP-2")
+	boundary := viewValue(t, domain.NewCustomsProcedureReference, "CN-EXPORT/9610")
+	precondition := viewValue(t, domain.NewPreconditionReference, "DOCS/COMPLETE")
+
+	for _, write := range []func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error){
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterGateCatalog(ctx, tenant, wide, domain.OutboundRelease, boundary, false, registryBaseAt)
+		},
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterGateFinding(ctx, tenant, wide, domain.OutboundRelease, boundary,
+				domain.PreconditionFinding{Precondition: precondition, State: domain.PreconditionMet})
+		},
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterDutyPaymentGateRule(ctx, tenant, wide, domain.OutboundRelease, boundary,
+				domain.DutyPaymentNotAPrecondition())
+		},
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterWeightDiscrepancyGateRule(ctx, tenant, wide, domain.OutboundRelease, boundary,
+				domain.WeightDiscrepancyNotAPrecondition())
+		},
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterGateCatalog(ctx, tenant, own, domain.OutboundRelease, boundary, true, registryBaseAt)
+		},
+	} {
+		if _, err := register(t, fixture, write); err != nil {
+			t.Fatalf("登记：%v", err)
+		}
+	}
+
+	inherited, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, unit, domain.OutboundRelease, boundary)
+	if err != nil || !configured || inherited.NotGuarded || len(inherited.Findings) != 1 {
+		t.Fatalf("批次没有取到本程序那一格：err=%v configured=%v %+v", err, configured, inherited)
+	}
+	if _, found, err := view.LoadDutyPaymentGateRule(t.Context(), tenant, unit, domain.OutboundRelease, boundary); err != nil || !found {
+		t.Fatalf("税费付款规则没有取到本程序那一格：err=%v found=%v", err, found)
+	}
+	if _, found, err := view.LoadWeightDiscrepancyGateRule(t.Context(), tenant, unit, domain.OutboundRelease, boundary); err != nil || !found {
+		t.Fatalf("毛重差异规则没有取到本程序那一格：err=%v found=%v", err, found)
+	}
+	ownReading, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, own, domain.OutboundRelease, boundary)
+	if err != nil || !configured || !ownReading.NotGuarded || len(ownReading.Findings) != 0 {
+		t.Fatalf("批次自己那一格没有压过本程序那一格：err=%v configured=%v %+v", err, configured, ownReading)
+	}
+	if _, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, unit, domain.LoadingDeparture, boundary); err != nil || configured {
+		t.Fatalf("本程序出库那一格替装载出发作了答：err=%v configured=%v", err, configured)
 	}
 }
 
@@ -769,7 +841,7 @@ func TestGateFindingsRoundTripThroughTheView(t *testing.T) {
 	boundary := viewValue(t, domain.NewCustomsProcedureReference, "EXPORT/GENERAL")
 
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, false, registryBaseAt)
 	}); err != nil {
 		t.Fatalf("登记门禁目录：%v", err)
 	}
@@ -784,11 +856,11 @@ func TestGateFindingsRoundTripThroughTheView(t *testing.T) {
 		}
 	}
 
-	findings, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, scope, domain.OutboundRelease, boundary)
-	if err != nil || !configured || len(findings) != 2 {
-		t.Fatalf("门禁往返走样：err=%v configured=%v findings=%d", err, configured, len(findings))
+	conditions, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, scope, domain.OutboundRelease, boundary)
+	if err != nil || !configured || len(conditions.Findings) != 2 {
+		t.Fatalf("门禁往返走样：err=%v configured=%v findings=%d", err, configured, len(conditions.Findings))
 	}
-	conclusion, err := domain.FoldGateConclusion(findings)
+	conclusion, err := domain.FoldGateConclusion(conditions.Findings)
 	if err != nil || conclusion != domain.GatePartiallyMet {
 		t.Fatalf("一满足一未满足该折成`部分满足`：err=%v conclusion=%v", err, conclusion)
 	}
@@ -803,7 +875,7 @@ func TestAGateCatalogDoesNotAnswerForAnotherAction(t *testing.T) {
 	boundary := viewValue(t, domain.NewCustomsProcedureReference, "EXPORT/GENERAL")
 
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, false, registryBaseAt)
 	}); err != nil {
 		t.Fatalf("登记门禁目录：%v", err)
 	}
@@ -813,7 +885,7 @@ func TestAGateCatalogDoesNotAnswerForAnotherAction(t *testing.T) {
 	}
 }
 
-// 前置条件目录不在时，逐项判断进不去——同义务那侧，顺序由外键守着。
+// 前置条件目录不在时，逐项判断进不去——同义务那侧，写口先查出来交回 ErrConfigurationParentNotRegistered。
 func TestAGateFindingWithoutItsCatalogIsRejected(t *testing.T) {
 	registry, _, fixture := newGateRegistry(t)
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
@@ -826,8 +898,8 @@ func TestAGateFindingWithoutItsCatalogIsRejected(t *testing.T) {
 				Precondition: viewValue(t, domain.NewPreconditionReference, "DUTY/SETTLED"),
 				State:        domain.PreconditionMet,
 			})
-	}); err == nil {
-		t.Fatal("目录不在时逐项判断仍被写了进去")
+	}); !errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+		t.Fatalf("目录不在时该交回未登记目录，得到 %v", err)
 	}
 }
 
@@ -840,12 +912,12 @@ func TestUnknownGateEnumerationsAreRejectedAtTheRegistrationPort(t *testing.T) {
 	boundary := viewValue(t, domain.NewCustomsProcedureReference, "EXPORT/GENERAL")
 
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.GuardedActionInvalid, boundary, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.GuardedActionInvalid, boundary, false, registryBaseAt)
 	}); err == nil {
 		t.Fatal("非法受管动作被静默登记")
 	}
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, false, registryBaseAt)
 	}); err != nil {
 		t.Fatalf("登记门禁目录：%v", err)
 	}

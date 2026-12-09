@@ -72,7 +72,7 @@ func TestCaseConfigRegistrationsRefuseToRunOutsideATransaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造闸门条件登记册：%v", err)
 	}
-	if _, err := gates.RegisterGateCatalog(ctx, domain.TenantID{}, domain.DecisionScopeReference{}, domain.OutboundRelease, domain.CustomsProcedureReference{}, registeredAt); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if _, err := gates.RegisterGateCatalog(ctx, domain.TenantID{}, domain.DecisionScopeReference{}, domain.OutboundRelease, domain.CustomsProcedureReference{}, false, registeredAt); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记闸门目录应返回 ErrTransactionRequired，实得：%v", err)
 	}
 	if _, err := gates.RegisterGateFinding(ctx, domain.TenantID{}, domain.DecisionScopeReference{}, domain.OutboundRelease, domain.CustomsProcedureReference{}, domain.PreconditionFinding{State: domain.PreconditionMet}); !errors.Is(err, bentopg.ErrTransactionRequired) {

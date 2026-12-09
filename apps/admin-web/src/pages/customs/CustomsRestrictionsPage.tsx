@@ -103,21 +103,19 @@ const gateConditionColumns: ListColumn<GateRow>[] = [
 function gateRows(gates: GateConditionCatalogueRecord[]): GateRow[] {
   return gates.flatMap((gate) => {
     const base = {
-      scope: gate.scope,
+      scope: gate.scope === '*' ? '全部报关批次' : gate.scope,
       action: labelFor(gate.action),
       boundary: gate.boundary,
       registeredAt: formatInstant(gate.registeredAt),
     };
-    // 空清单是登记方明说「此动作在此边界本就不受门禁」，不是查不到。与关闭核对那边的空清单相反：那边是中性的「无事项」，
-    // 这边是放行侧的绿灯。
+    // 不受门禁要登记方明说；登了目录又没有别的前提，是只等海关放行，不是放过。
+    // 行键循库主键 (tenant, scope_ref, action, boundary_ref)。
+    const key = `gate:${gate.scope}:${gate.action}:${gate.boundary}`;
+    if (gate.notGuarded) {
+      return [{ key, values: { ...base, precondition: '（这一步不用检查）', state: '无需检查', stateCode: 'NOT_GUARDED' } }];
+    }
     if (gate.findings.length === 0) {
-      return [
-        {
-          // 行键循库主键 (tenant, scope_ref, action, boundary_ref)。
-          key: `gate:${gate.scope}:${gate.action}:${gate.boundary}`,
-          values: { ...base, precondition: '（这一步不用检查）', state: '无需检查', stateCode: 'NOT_GUARDED' },
-        },
-      ];
+      return [{ key, values: { ...base, precondition: '（海关放行）', state: '只等海关放行', stateCode: 'RELEASE_ONLY' } }];
     }
     return gate.findings.map((finding) => ({
       key: `finding:${gate.scope}:${gate.action}:${gate.boundary}:${finding.precondition}`,
@@ -355,6 +353,17 @@ const registrationTargets: RegistrationTarget[] = [
     submit: (snapshot: unknown) => registerCustomsConfiguration('gate-catalog', snapshot),
     outcomeLabels: registrationOutcomeLabels,
   },
+  ...(['duty-payment-gate-rule', 'weight-discrepancy-gate-rule'] as const).map(
+    (kind): RegistrationTarget => ({
+      id: kind,
+      label: registrationTitles[kind],
+      title: registrationTitles[kind],
+      endpoint: `POST ${customsRegistrationEndpoints[kind]}`,
+      snapshotHint: registrationSnapshotHints[kind],
+      submit: (snapshot: unknown) => registerCustomsConfiguration(kind, snapshot),
+      outcomeLabels: registrationOutcomeLabels,
+    }),
+  ),
   dutyRegistrationTarget('duty-collaboration'),
   dutyRegistrationTarget('duty-payment-verification'),
   // 监管限制的建立与解除是运营决定，不是配置登记；后端口都在，先挂在这一签上。

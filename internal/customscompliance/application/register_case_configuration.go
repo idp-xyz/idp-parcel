@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -354,6 +355,9 @@ func (handler *RegisterCaseConfigurationHandler) RegisterObligationItem(
 	}
 
 	saved, err := handler.deps.Obligations.RegisterObligationItem(ctx, command.TenantID, command.CaseRef, registration)
+	if errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+		return ConfigurationNotRegistered, nil
+	}
 	if err != nil {
 		return ConfigurationUndecided, nil
 	}
@@ -382,10 +386,12 @@ func (handler *RegisterCaseConfigurationHandler) RegisterObligationItem(
 
 // RegisterGateCatalogCommand 携带一次门禁前置条件目录登记。
 type RegisterGateCatalogCommand struct {
-	TenantID     domain.TenantID
-	Scope        domain.DecisionScopeReference
-	Action       domain.GuardedAction
-	Boundary     domain.CustomsProcedureReference
+	TenantID domain.TenantID
+	Scope    domain.DecisionScopeReference
+	Action   domain.GuardedAction
+	Boundary domain.CustomsProcedureReference
+	// NotGuarded 为真即「这一步在此边界不受门禁」。为假（默认）即受门禁：没有放行之外的前置条件时只等放行。
+	NotGuarded   bool
 	RegisteredAt time.Time
 }
 
@@ -398,8 +404,9 @@ type RegisterGateFindingCommand struct {
 	Finding  domain.PreconditionFinding
 }
 
-// RegisterGateCatalog 登记门禁前置条件目录。同义务目录：只表达在场，无可比内容。
-// 登了目录不登任何前置条件是一个**有意义且必须登得出来**的状态——领域折成`不适用`。
+// RegisterGateCatalog 登记门禁前置条件目录。范围可以是一个报关批次，也可以是本程序全部批次
+// （domain.ProcedureWideScope）。可比内容只有「受不受门禁」一格：同键已在册时读回比对，异即冲突——
+// 一步从受门禁改成不受门禁要走复核，不能靠重登顶掉。
 func (handler *RegisterCaseConfigurationHandler) RegisterGateCatalog(
 	ctx context.Context,
 	command RegisterGateCatalogCommand,
@@ -410,12 +417,21 @@ func (handler *RegisterCaseConfigurationHandler) RegisterGateCatalog(
 	}
 
 	saved, err := handler.deps.Gates.RegisterGateCatalog(
-		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, command.RegisteredAt)
+		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, command.NotGuarded, command.RegisteredAt)
 	if err != nil {
 		return ConfigurationUndecided, nil
 	}
 	if saved == ports.CaseConfigurationRegistered {
 		return ConfigurationRegistered, nil
+	}
+	// 同键在册：读口批次那一格优先，键上这一格既已在册，读回的就是它自己。
+	recorded, configured, err := handler.deps.GateView.LoadPreconditionFindings(
+		ctx, command.TenantID, command.Scope, command.Action, command.Boundary)
+	if err != nil || !configured {
+		return ConfigurationUndecided, nil
+	}
+	if recorded.NotGuarded != command.NotGuarded {
+		return ConfigurationContentConflict, nil
 	}
 	return ConfigurationExisting, nil
 }
@@ -437,6 +453,9 @@ func (handler *RegisterCaseConfigurationHandler) RegisterGateFinding(
 
 	saved, err := handler.deps.Gates.RegisterGateFinding(
 		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, command.Finding)
+	if errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+		return ConfigurationNotRegistered, nil
+	}
 	if err != nil {
 		return ConfigurationUndecided, nil
 	}
@@ -444,12 +463,12 @@ func (handler *RegisterCaseConfigurationHandler) RegisterGateFinding(
 		return ConfigurationRegistered, nil
 	}
 
-	findings, configured, err := handler.deps.GateView.LoadPreconditionFindings(
+	conditions, configured, err := handler.deps.GateView.LoadPreconditionFindings(
 		ctx, command.TenantID, command.Scope, command.Action, command.Boundary)
 	if err != nil || !configured {
 		return ConfigurationUndecided, nil
 	}
-	for _, finding := range findings {
+	for _, finding := range conditions.Findings {
 		if finding.Precondition != command.Finding.Precondition {
 			continue
 		}
@@ -503,6 +522,9 @@ func (handler *RegisterCaseConfigurationHandler) RegisterDutyPaymentGateRule(
 
 	saved, err := handler.deps.DutyRules.RegisterDutyPaymentGateRule(
 		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, rule)
+	if errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+		return ConfigurationNotRegistered, nil
+	}
 	if err != nil {
 		return ConfigurationUndecided, nil
 	}
@@ -595,6 +617,9 @@ func (handler *RegisterCaseConfigurationHandler) RegisterWeightDiscrepancyGateRu
 
 	saved, err := handler.deps.WeightRules.RegisterWeightDiscrepancyGateRule(
 		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, rule)
+	if errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+		return ConfigurationNotRegistered, nil
+	}
 	if err != nil {
 		return ConfigurationUndecided, nil
 	}

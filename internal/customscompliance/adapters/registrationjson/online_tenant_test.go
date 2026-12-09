@@ -28,6 +28,53 @@ func TestOnlineGateCatalogTranslationTakesTheEnvelopeTenant(t *testing.T) {
 	}
 }
 
+// 门禁目录与税费、毛重两条规则随监管程序登一次：申报范围不填即这个程序下全部报关批次，某批次例外才填。
+func TestAGateConfigurationWithoutAScopeServesTheWholeProcedure(t *testing.T) {
+	tenant, err := domain.NewTenantID("SYN-TENANT-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := registrationjson.GateCatalogFromJSONForTenant([]byte(`{
+		"action": "OUTBOUND_RELEASE", "boundaryRef": "SYN-PROC-CN-EXPORT",
+		"registeredAt": "2026-12-08T01:00:00Z", "notGuarded": true
+	}`), tenant)
+	if err != nil {
+		t.Fatalf("procedure-wide gate catalog: %v", err)
+	}
+	if catalog.Scope != domain.ProcedureWideScope() || !catalog.NotGuarded {
+		t.Fatalf("catalog = scope %q, notGuarded %v", catalog.Scope.String(), catalog.NotGuarded)
+	}
+	duty, err := registrationjson.DutyPaymentGateRuleFromJSONForTenant([]byte(`{
+		"action": "OUTBOUND_RELEASE", "boundaryRef": "SYN-PROC-CN-EXPORT", "notAPrecondition": true
+	}`), tenant)
+	if err != nil {
+		t.Fatalf("procedure-wide duty rule: %v", err)
+	}
+	if duty.TenantID != tenant || duty.Scope != domain.ProcedureWideScope() {
+		t.Fatalf("duty rule = tenant %q, scope %q", duty.TenantID.String(), duty.Scope.String())
+	}
+}
+
+func TestOnlineCaseFactsTakeTheEnvelopeTenant(t *testing.T) {
+	tenant, err := domain.NewTenantID("SYN-TENANT-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	readiness, err := registrationjson.ReadinessRegisterFromJSONForTenant([]byte(`{
+		"unitId": "SYN-UNIT-1", "basisRef": "SYN-CHECKLIST-1", "judgedAt": "2026-12-08T01:00:00Z"
+	}`), tenant)
+	if err != nil || readiness.TenantID != tenant {
+		t.Fatalf("readiness = %+v, %v", readiness, err)
+	}
+	item, err := registrationjson.ObligationItemFromJSONForTenant([]byte(`{
+		"caseRef": "SYN-CASE-1", "obligation": "RELEASE", "scope": "SYN-UNIT-1", "state": "CONCLUDED",
+		"basis": "SYN-RESULT-1", "appliesFrom": "2026-12-08T01:00:00Z"
+	}`), tenant)
+	if err != nil || item.TenantID != tenant {
+		t.Fatalf("obligation item = %+v, %v", item, err)
+	}
+}
+
 func TestOnlineTranslationRefusesASelfReportedTenantOnEveryCustomsFace(t *testing.T) {
 	tenant, err := domain.NewTenantID("SYN-TENANT-01")
 	if err != nil {
@@ -60,6 +107,30 @@ func TestOnlineTranslationRefusesASelfReportedTenantOnEveryCustomsFace(t *testin
 		},
 		"duty payment verification": func(raw []byte) error {
 			_, err := registrationjson.DutyPaymentVerificationFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"duty payment gate rule": func(raw []byte) error {
+			_, err := registrationjson.DutyPaymentGateRuleFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"weight discrepancy gate rule": func(raw []byte) error {
+			_, err := registrationjson.WeightDiscrepancyGateRuleFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"readiness": func(raw []byte) error {
+			_, err := registrationjson.ReadinessRegisterFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"readiness revocation": func(raw []byte) error {
+			_, err := registrationjson.ReadinessRevokeFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"closure obligation catalog": func(raw []byte) error {
+			_, err := registrationjson.ObligationCatalogFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"closure obligation item": func(raw []byte) error {
+			_, err := registrationjson.ObligationItemFromJSONForTenant(raw, tenant)
 			return err
 		},
 	}
@@ -144,6 +215,30 @@ func TestOnlineTranslationRefusesEveryLetterCaseOfTheTenantKeyOnOperatorFaces(t 
 		},
 		"duty payment verification": func(raw []byte) error {
 			_, err := registrationjson.DutyPaymentVerificationFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"duty payment gate rule": func(raw []byte) error {
+			_, err := registrationjson.DutyPaymentGateRuleFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"weight discrepancy gate rule": func(raw []byte) error {
+			_, err := registrationjson.WeightDiscrepancyGateRuleFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"readiness": func(raw []byte) error {
+			_, err := registrationjson.ReadinessRegisterFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"readiness revocation": func(raw []byte) error {
+			_, err := registrationjson.ReadinessRevokeFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"closure obligation catalog": func(raw []byte) error {
+			_, err := registrationjson.ObligationCatalogFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"closure obligation item": func(raw []byte) error {
+			_, err := registrationjson.ObligationItemFromJSONForTenant(raw, tenant)
 			return err
 		},
 	}

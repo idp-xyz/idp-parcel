@@ -16,6 +16,7 @@ var gateAt = time.Date(2026, 8, 13, 18, 0, 0, 0, time.UTC)
 
 type gateConditionViewDouble struct {
 	findings   []domain.PreconditionFinding
+	notGuarded bool
 	configured bool
 	err        error
 }
@@ -26,11 +27,11 @@ func (double *gateConditionViewDouble) LoadPreconditionFindings(
 	_ domain.DecisionScopeReference,
 	_ domain.GuardedAction,
 	_ domain.CustomsProcedureReference,
-) ([]domain.PreconditionFinding, bool, error) {
+) (ports.GateConditions, bool, error) {
 	if double.err != nil {
-		return nil, false, double.err
+		return ports.GateConditions{}, false, double.err
 	}
-	return double.findings, double.configured, nil
+	return ports.GateConditions{Findings: double.findings, NotGuarded: double.notGuarded}, double.configured, nil
 }
 
 // dutyRuleViewDouble 是「税费付款」那一道规则行的读替身：found=false 即规则未配置。
@@ -327,8 +328,8 @@ func TestGateConclusionsFoldAndVersionByConditionState(t *testing.T) {
 	}
 }
 
-// Covers: 编排纪律——目录未登记未决并指名（没有清单的门禁判断无从复核）；空清单折成不适用
-// （此动作在此边界不受门禁——如实答案，与未登记分开）；意图失败核对不翻留续办。
+// Covers: 编排纪律——目录未登记未决并指名（没有清单的门禁判断无从复核）；目录明说不受门禁答不适用，与未登记
+// 分开；受门禁而没有放行之外的前置条件答满足，指纹与不适用那一版不同；意图失败核对不翻留续办。
 func TestGateInventoryGapsStallAndEmptyListsMeanNotApplicable(t *testing.T) {
 	fixture := newGateFixture(t)
 	fixture.conditions.configured = false
@@ -344,6 +345,7 @@ func TestGateInventoryGapsStallAndEmptyListsMeanNotApplicable(t *testing.T) {
 
 	fixture.conditions.configured = true
 	fixture.conditions.findings = nil
+	fixture.conditions.notGuarded = true
 	notApplicable, err := fixture.handler.Handle(context.Background(), gateCommand(t))
 	if err != nil {
 		t.Fatalf("not applicable handle: %v", err)
@@ -351,6 +353,16 @@ func TestGateInventoryGapsStallAndEmptyListsMeanNotApplicable(t *testing.T) {
 	gate, _ := notApplicable.Gate()
 	if gate.Conclusion() != domain.GateNotApplicable {
 		t.Fatalf("conclusion = %q", gate.Conclusion())
+	}
+
+	fixture.conditions.notGuarded = false
+	releaseOnly, err := fixture.handler.Handle(context.Background(), gateCommand(t))
+	if err != nil {
+		t.Fatalf("release-only handle: %v", err)
+	}
+	gate, _ = releaseOnly.Gate()
+	if releaseOnly.Outcome() != application.GateVerificationRecorded || gate.Conclusion() != domain.GateMet {
+		t.Fatalf("受门禁、空清单 = %q / %q；要另记一版满足", releaseOnly.Outcome(), gate.Conclusion())
 	}
 
 	fixture.downstream.err = errors.New("downstream unreachable")

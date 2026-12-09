@@ -143,6 +143,8 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   CONFLICTING: bad('冲突'),
   // 放行检查的准入答案：ADMITTED 对一线就是「可放行」；NOT_GUARDED 是本就不用检查，不是没检查。
   NOT_GUARDED: muted('无需检查'),
+  // 门禁目录登了、放行之外没有别的前提：这一步只等海关完整放行。
+  RELEASE_ONLY: warn('只等海关放行'),
   ADMITTED: good('可放行'),
   NOT_CONFIGURED: warn('未配置'),
   CONFIGURED: good('已配置'),

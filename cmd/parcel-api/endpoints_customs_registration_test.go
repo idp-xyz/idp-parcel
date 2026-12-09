@@ -4,6 +4,8 @@ func init() {
 	registerUnwired(customsRegistrationWiring{
 		interpretationRuleRegistration:      unwiredInterpretationRuleRegistration{},
 		gateCatalogRegistration:             unwiredGateCatalogRegistration{},
+		dutyPaymentGateRuleRegistration:     unwiredDutyPaymentGateRuleRegistration{},
+		weightGateRuleRegistration:          unwiredWeightDiscrepancyGateRuleRegistration{},
 		candidatePortRegistration:           unwiredCandidatePortRegistration{},
 		declarationPathRegistration:         unwiredDeclarationPathRegistration{},
 		caseRequirementRegistration:         unwiredCaseRequirementRegistration{},

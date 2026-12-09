@@ -76,6 +76,14 @@ func (intake *OperatorRegistryIntake) IntakeGateCatalogRegistration(ctx context.
 	return translateOnline(ctx, intake, request, registrationjson.GateCatalogFromJSONForTenant)
 }
 
+func (intake *OperatorRegistryIntake) IntakeDutyPaymentGateRuleRegistration(ctx context.Context, request *http.Request) (application.RegisterDutyPaymentGateRuleCommand, error) {
+	return translateOnline(ctx, intake, request, registrationjson.DutyPaymentGateRuleFromJSONForTenant)
+}
+
+func (intake *OperatorRegistryIntake) IntakeWeightDiscrepancyGateRuleRegistration(ctx context.Context, request *http.Request) (application.RegisterWeightDiscrepancyGateRuleCommand, error) {
+	return translateOnline(ctx, intake, request, registrationjson.WeightDiscrepancyGateRuleFromJSONForTenant)
+}
+
 func (intake *OperatorRegistryIntake) IntakeCandidatePortRegistration(ctx context.Context, request *http.Request) (application.RegisterCandidatePortCommand, error) {
 	return translateOnline(ctx, intake, request, registrationjson.CandidatePortFromJSONForTenant)
 }

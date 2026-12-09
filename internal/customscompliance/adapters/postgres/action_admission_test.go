@@ -129,14 +129,15 @@ func (db *admissionDB) inUnit() {
 		admissionTenant, admissionUnitRef, admissionCaseRef, admissionProcedure, admissionParcel, admissionDBAt.Add(-47*time.Hour))
 }
 
-// gate 登一本门禁目录：findings 为空即「此动作在此边界不受门禁」；dutyNotAPrecondition 为真时同登「税费付款不构成
-// 前置条件」那条规则（没登规则时这一道答规则未配置）。
+// gate 登一本门禁目录：findings 为空且两条规则都不构成前置条件时，目录明说「此动作在此边界不受门禁」；
+// dutyNotAPrecondition 为真时同登两条「不构成前置条件」的规则（没登规则时这一道答规则未配置）。
 func (db *admissionDB) gate(action string, dutyNotAPrecondition bool, findings map[string]string) {
 	db.t.Helper()
 	db.fixture.seed(db.t,
-		`INSERT INTO customs_compliance.gate_condition_catalog (tenant_id, scope_ref, action, boundary_ref, registered_at)
-		 VALUES ($1, $2, $3, $4, $5)`,
-		admissionTenant, admissionUnitRef, action, admissionProcedure, admissionDBAt.Add(-46*time.Hour))
+		`INSERT INTO customs_compliance.gate_condition_catalog (tenant_id, scope_ref, action, boundary_ref, not_guarded, registered_at)
+		 VALUES ($1, $2, $3, $4, $5, $6)`,
+		admissionTenant, admissionUnitRef, action, admissionProcedure, len(findings) == 0 && dutyNotAPrecondition,
+		admissionDBAt.Add(-46*time.Hour))
 	for precondition, state := range findings {
 		db.fixture.seed(db.t,
 			`INSERT INTO customs_compliance.gate_condition_finding

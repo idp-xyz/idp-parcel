@@ -275,18 +275,29 @@ function PortsPathsWorkbench() {
 // —— 登记签（ADR-0085，票 admin-write-faces/02 切片 02b）——
 
 // 两册的读口 registry 词与登记口的类别词逐字相同，所以选册按钮直接取读面已有的词表，
-// 不为写签另造一套说法。区域不在此列：它连读面都还没有册（维未建模），登记口更无从谈起。
+// 不为写签另造一套说法。网点关务区域有登记口、还没有读册：跨关区移动靠它判，先让配置员登得进去。
 const registrationKinds: PortsPathsRegistry[] = ['candidate-port', 'declaration-path'];
 
-const registrationTargets: RegistrationTarget[] = registrationKinds.map((kind) => ({
-  id: kind,
-  label: portsPathsRegistryLabels[kind],
-  title: registrationTitles[kind],
-  endpoint: `POST ${customsRegistrationEndpoints[kind]}`,
-  snapshotHint: registrationSnapshotHints[kind],
-  submit: (snapshot: unknown) => registerCustomsConfiguration(kind, snapshot),
-  outcomeLabels: registrationOutcomeLabels,
-}));
+const registrationTargets: RegistrationTarget[] = [
+  ...registrationKinds.map((kind) => ({
+    id: kind,
+    label: portsPathsRegistryLabels[kind],
+    title: registrationTitles[kind],
+    endpoint: `POST ${customsRegistrationEndpoints[kind]}`,
+    snapshotHint: registrationSnapshotHints[kind],
+    submit: (snapshot: unknown) => registerCustomsConfiguration(kind, snapshot),
+    outcomeLabels: registrationOutcomeLabels,
+  })),
+  {
+    id: 'node-zone',
+    label: '网点关务区域',
+    title: registrationTitles['node-zone'],
+    endpoint: `POST ${customsRegistrationEndpoints['node-zone']}`,
+    snapshotHint: registrationSnapshotHints['node-zone'],
+    submit: (snapshot: unknown) => registerCustomsConfiguration('node-zone', snapshot),
+    outcomeLabels: registrationOutcomeLabels,
+  },
+];
 
 /**
  * 口岸与申报路径（customs-compliance）。词取两处原句：CONTEXT-MAP「customs-compliance ↔ network-routing」——关务提供合规候选区域、口岸、申报路径、限制及解除结果，路由

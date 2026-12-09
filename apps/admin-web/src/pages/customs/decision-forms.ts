@@ -70,7 +70,7 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
     text('jurisdiction', '辖区'),
     direction('direction', '方向'),
     text('procedure', '监管程序'),
-    text('obligation', '关务义务'),
+    text('obligation', '关务义务', { hint: '指名这一次申报，例如带上委托单号；辖区、方向、程序、义务四项相同即同一张清关单' }),
     { path: 'parcels', label: '包裹号', kind: 'string-list', required: true, hint: '一行一个包裹号' },
     {
       path: 'roles',
@@ -81,6 +81,52 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
       rowFields: [text('role', '角色'), text('party', '参与方'), text('authority', '权限')],
     },
   ]),
+  'readiness-registration': form([
+    text('unitId', '报关批次'),
+    text('basisRef', '就绪依据', { hint: '资料核对单或存档引用' }),
+    { path: 'judgedAt', label: '判定时间', kind: 'datetime', required: true },
+  ]),
+  'readiness-revocation': form([
+    text('unitId', '报关批次'),
+    text('cause', '撤销原因'),
+    { path: 'at', label: '撤销时间', kind: 'datetime', required: true },
+  ]),
+  'obligation-catalog': form([
+    text('caseRef', '清关单'),
+    { path: 'registeredAt', label: '建立时间', kind: 'datetime', required: true },
+  ]),
+  'obligation-item': form(
+    [
+      text('caseRef', '清关单'),
+      text('obligation', '义务', { hint: '例如：申报、放行、税费' }),
+      text('scope', '范围', { hint: '例如报关批次号' }),
+      {
+        path: 'state',
+        label: '现况',
+        kind: 'select',
+        required: true,
+        options: [
+          { value: 'CONCLUDED', label: '已了结' },
+          { value: 'HANDED_OVER', label: '已移交' },
+          { value: 'UNRESOLVED', label: '未解决' },
+          { value: 'CONFLICT', label: '冲突' },
+        ],
+      },
+      text('basis', '依据', { hint: '例如放行回执的标识' }),
+      text('handedTo', '接收责任方', { required: false, hint: '已移交时填写' }),
+      { path: 'conflictsWith', label: '相互矛盾的事实', kind: 'string-list', hint: '冲突时填写，至少两条，一行一条' },
+      { path: 'appliesFrom', label: '从何时起适用', kind: 'datetime', required: true },
+    ],
+    // 承接对象与冲突依据只属各自那一格，服务端双向拒；这里先说清，免得一次提交白跑。
+    (_values, payload) => {
+      const conflicts = (payload.conflictsWith as string[] | undefined) ?? [];
+      if (payload.state === 'HANDED_OVER' && !payload.handedTo) return '已移交要填接收责任方';
+      if (payload.state !== 'HANDED_OVER' && payload.handedTo) return '接收责任方只在已移交时填写';
+      if (payload.state === 'CONFLICT' && new Set(conflicts).size < 2) return '冲突要填至少两条相互矛盾的事实';
+      if (payload.state !== 'CONFLICT' && conflicts.length > 0) return '相互矛盾的事实只在冲突时填写';
+      return null;
+    },
+  ),
   'submission-authorization': form([text('unitId', '报关批次')]),
   'declaration-submission': form([
     text('unitId', '报关批次'),
@@ -182,10 +228,14 @@ export function customsDecisionPrefill(row: { key: string; values: Record<string
     case 'case':
       return {
         'declaration-submission': known({ caseId: v.id }),
+        'obligation-catalog': known({ caseRef: v.id }),
+        'obligation-item': known({ caseRef: v.id }),
         'case-closure': known({ caseId: v.id }),
       };
     case 'unit':
       return {
+        'readiness-registration': known({ unitId: v.id }),
+        'readiness-revocation': known({ unitId: v.id }),
         'submission-authorization': known({ unitId: v.id }),
         'declaration-submission': known({ unitId: v.id, caseId: v.caseId, procedure: v.procedure }),
         'external-result-entry': known({ scope: v.id }),

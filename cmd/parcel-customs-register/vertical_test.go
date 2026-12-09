@@ -158,7 +158,8 @@ func TestCustomsRegisterVerticalOnRealPostgres(t *testing.T) {
 		"state": "CONCLUDED", "basis": "SYN-BASIS-1",
 		"appliesFrom": "2026-08-24T01:00:00Z"
 	}`
-	mustExecute(commandObligationItem, orphanItem, exitUndecided, "")
+	// 清单没建就登一项：答未登记，续办是先建清单再登，归受理门拒那一格，不是依赖未决。
+	mustExecute(commandObligationItem, orphanItem, exitUsage, "NOT_REGISTERED")
 
 	// 门禁：目录先行，判断绑定动作与边界；同键异判断是冲突（CONTEXT「不能复用于其他动作或监管边界」）。
 	gateCatalog := `{

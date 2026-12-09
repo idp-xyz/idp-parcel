@@ -72,6 +72,7 @@ var gateConditionPages = ports.GateConditionPages.MustBind(cataloguepage.Columns
 type scannedGateCondition struct {
 	entry                   ports.GateConditionCatalogueEntry
 	scope, action, boundary string
+	notGuarded              bool
 	registeredAt            time.Time
 }
 
@@ -91,7 +92,7 @@ func (catalogue *GateConditionCatalogue) ListGateConditions(
 		return fail(err)
 	}
 	rows, err := page.rows(ctx,
-		`catalog.scope_ref, catalog.action, catalog.boundary_ref, catalog.registered_at,
+		`catalog.scope_ref, catalog.action, catalog.boundary_ref, catalog.not_guarded, catalog.registered_at,
 		        (SELECT COALESCE(
 		                    json_agg(
 		                        json_build_object(
@@ -136,7 +137,7 @@ func (catalogue *GateConditionCatalogue) ListGateConditions(
 			weightNotAPrecondition                *bool
 			weightDelta, weightUnit               *string
 		)
-		if err := rows.Scan(&row.scope, &row.action, &row.boundary, &row.registeredAt, &findingsJSON,
+		if err := rows.Scan(&row.scope, &row.action, &row.boundary, &row.notGuarded, &row.registeredAt, &findingsJSON,
 			&notAPrecondition, &coverageJSON, &deltaJSON, &validityJSON,
 			&weightNotAPrecondition, &weightDelta, &weightUnit); err != nil {
 			return fail(err)
@@ -185,6 +186,7 @@ func (catalogue *GateConditionCatalogue) ListGateConditions(
 			Scope:                 scope,
 			Action:                action,
 			Boundary:              boundary,
+			NotGuarded:            row.notGuarded,
 			RegisteredAt:          row.registeredAt.UTC(),
 			Findings:              findings,
 			DutyPaymentRule:       dutyRule,

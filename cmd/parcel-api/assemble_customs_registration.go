@@ -46,6 +46,23 @@ func caseConfigurationInTransaction(
 	return outcome, nil
 }
 
+// transactionalCaseFact 给关务人员在页面上登的案上事实（就绪与其撤销、关闭核对清单与逐项）各包一层事务；四个口
+// 同一只案件配置编排、同一种答复，不必一口一型。
+type transactionalCaseFact[Command any] struct {
+	transactor bentoapp.Transactor
+	handle     func(context.Context, Command) (customsapp.CaseConfigurationOutcome, error)
+}
+
+func (registration transactionalCaseFact[Command]) Handle(
+	ctx context.Context,
+	command Command,
+) (customsapp.CaseConfigurationOutcome, error) {
+	return caseConfigurationInTransaction(ctx, registration.transactor,
+		func(txCtx context.Context) (customsapp.CaseConfigurationOutcome, error) {
+			return registration.handle(txCtx, command)
+		})
+}
+
 type transactionalInterpretationRuleRegistration struct {
 	transactor bentoapp.Transactor
 	inner      *customsapp.RegisterCaseConfigurationHandler
@@ -77,6 +94,40 @@ func (registration transactionalGateCatalogRegistration) Handle(
 	return caseConfigurationInTransaction(ctx, registration.transactor,
 		func(txCtx context.Context) (customsapp.CaseConfigurationOutcome, error) {
 			return registration.inner.RegisterGateCatalog(txCtx, command)
+		})
+}
+
+type transactionalDutyPaymentGateRuleRegistration struct {
+	transactor bentoapp.Transactor
+	inner      *customsapp.RegisterCaseConfigurationHandler
+}
+
+var _ customshttp.DutyPaymentGateRuleRegistrar = transactionalDutyPaymentGateRuleRegistration{}
+
+func (registration transactionalDutyPaymentGateRuleRegistration) Handle(
+	ctx context.Context,
+	command customsapp.RegisterDutyPaymentGateRuleCommand,
+) (customsapp.CaseConfigurationOutcome, error) {
+	return caseConfigurationInTransaction(ctx, registration.transactor,
+		func(txCtx context.Context) (customsapp.CaseConfigurationOutcome, error) {
+			return registration.inner.RegisterDutyPaymentGateRule(txCtx, command)
+		})
+}
+
+type transactionalWeightDiscrepancyGateRuleRegistration struct {
+	transactor bentoapp.Transactor
+	inner      *customsapp.RegisterCaseConfigurationHandler
+}
+
+var _ customshttp.WeightDiscrepancyGateRuleRegistrar = transactionalWeightDiscrepancyGateRuleRegistration{}
+
+func (registration transactionalWeightDiscrepancyGateRuleRegistration) Handle(
+	ctx context.Context,
+	command customsapp.RegisterWeightDiscrepancyGateRuleCommand,
+) (customsapp.CaseConfigurationOutcome, error) {
+	return caseConfigurationInTransaction(ctx, registration.transactor,
+		func(txCtx context.Context) (customsapp.CaseConfigurationOutcome, error) {
+			return registration.inner.RegisterWeightDiscrepancyGateRule(txCtx, command)
 		})
 }
 
@@ -218,6 +269,12 @@ func (registration transactionalDutyPaymentVerificationRegistration) VerifyPayme
 type customsRegistrationOrchestration struct {
 	interpretationRule      transactionalInterpretationRuleRegistration
 	gateCatalog             transactionalGateCatalogRegistration
+	dutyPaymentGateRule     transactionalDutyPaymentGateRuleRegistration
+	weightGateRule          transactionalWeightDiscrepancyGateRuleRegistration
+	readiness               transactionalCaseFact[customsapp.RegisterReadinessCommand]
+	readinessRevocation     transactionalCaseFact[customsapp.RevokeReadinessCommand]
+	obligationCatalog       transactionalCaseFact[customsapp.RegisterObligationCatalogCommand]
+	obligationItem          transactionalCaseFact[customsapp.RegisterObligationItemCommand]
 	candidatePort           transactionalCandidatePortRegistration
 	declarationPath         transactionalDeclarationPathRegistration
 	caseRequirement         transactionalCaseRequirementRegistration
@@ -375,6 +432,12 @@ func buildCustomsRegistrationOrchestration(db *bentopg.DB) (customsRegistrationO
 	return customsRegistrationOrchestration{
 		interpretationRule:      transactionalInterpretationRuleRegistration{transactor: transactor, inner: configurations},
 		gateCatalog:             transactionalGateCatalogRegistration{transactor: transactor, inner: configurations},
+		dutyPaymentGateRule:     transactionalDutyPaymentGateRuleRegistration{transactor: transactor, inner: configurations},
+		weightGateRule:          transactionalWeightDiscrepancyGateRuleRegistration{transactor: transactor, inner: configurations},
+		readiness:               transactionalCaseFact[customsapp.RegisterReadinessCommand]{transactor: transactor, handle: configurations.RegisterReadiness},
+		readinessRevocation:     transactionalCaseFact[customsapp.RevokeReadinessCommand]{transactor: transactor, handle: configurations.RevokeReadiness},
+		obligationCatalog:       transactionalCaseFact[customsapp.RegisterObligationCatalogCommand]{transactor: transactor, handle: configurations.RegisterObligationCatalog},
+		obligationItem:          transactionalCaseFact[customsapp.RegisterObligationItemCommand]{transactor: transactor, handle: configurations.RegisterObligationItem},
 		candidatePort:           transactionalCandidatePortRegistration{transactor: transactor, inner: portsPathsHandler},
 		declarationPath:         transactionalDeclarationPathRegistration{transactor: transactor, inner: portsPathsHandler},
 		caseRequirement:         transactionalCaseRequirementRegistration{transactor: transactor, inner: requirementHandler},

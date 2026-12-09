@@ -28,7 +28,7 @@ func registerSynGateCatalog(t *testing.T, fixture *viewFixture, registry *adapte
 	t.Helper()
 	tenant, scope, boundary := synGateKey(t)
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, boundary, false, registryBaseAt)
 	}); err != nil {
 		t.Fatalf("登记门禁目录：%v", err)
 	}
@@ -91,7 +91,7 @@ func TestBothDutyPaymentGateRuleShapesRoundTripAndNeverReplace(t *testing.T) {
 
 	otherBoundary := viewValue(t, domain.NewCustomsProcedureReference, "SYN-PROC-EXPORT")
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, otherBoundary, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, otherBoundary, false, registryBaseAt)
 	}); err != nil {
 		t.Fatalf("登记第二个目录：%v", err)
 	}
@@ -106,13 +106,13 @@ func TestBothDutyPaymentGateRuleShapesRoundTripAndNeverReplace(t *testing.T) {
 	}
 }
 
-// Covers: 规则行挂在目录之下——目录不在场时外键拒（与认定行同判据）；库内再守一遍领域不变量：`待确认`
+// Covers: 规则行挂在目录之下——目录不在场时写口交回 ErrConfigurationParentNotRegistered（与认定行同判据）；库内再守一遍领域不变量：`待确认`
 // 进接受集合、两形互斥（不构成前置条件却带集合）、集外词的旁路写入被 CHECK 挡在门外。
 func TestTheDutyPaymentGateRuleTableRejectsWhatTheDomainRejects(t *testing.T) {
 	registry, _, fixture := newGateRegistry(t)
 
-	if _, err := registerDutyRule(t, fixture, registry, synAcceptRule(t)); err == nil {
-		t.Fatal("目录不在场的规则被接受了")
+	if _, err := registerDutyRule(t, fixture, registry, synAcceptRule(t)); !errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
+		t.Fatalf("目录不在场的规则该交回未登记目录，得到 %v", err)
 	}
 	registerSynGateCatalog(t, fixture, registry)
 
@@ -318,7 +318,7 @@ func TestTheGateCatalogueListsTheDutyPaymentRuleBesideFindings(t *testing.T) {
 	tenant, scope, _ := synGateKey(t)
 	otherBoundary := viewValue(t, domain.NewCustomsProcedureReference, "SYN-PROC-EXPORT")
 	if _, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
-		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, otherBoundary, registryBaseAt)
+		return registry.RegisterGateCatalog(ctx, tenant, scope, domain.OutboundRelease, otherBoundary, false, registryBaseAt)
 	}); err != nil {
 		t.Fatalf("登记第二个目录：%v", err)
 	}

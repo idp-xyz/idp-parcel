@@ -1179,6 +1179,24 @@ func (unwiredGateCatalogRegistration) Handle(
 	return customsapp.CaseConfigurationOutcomeInvalid, errOrchestrationNotWired
 }
 
+type unwiredDutyPaymentGateRuleRegistration struct{}
+
+func (unwiredDutyPaymentGateRuleRegistration) Handle(
+	context.Context,
+	customsapp.RegisterDutyPaymentGateRuleCommand,
+) (customsapp.CaseConfigurationOutcome, error) {
+	return customsapp.CaseConfigurationOutcomeInvalid, errOrchestrationNotWired
+}
+
+type unwiredWeightDiscrepancyGateRuleRegistration struct{}
+
+func (unwiredWeightDiscrepancyGateRuleRegistration) Handle(
+	context.Context,
+	customsapp.RegisterWeightDiscrepancyGateRuleCommand,
+) (customsapp.CaseConfigurationOutcome, error) {
+	return customsapp.CaseConfigurationOutcomeInvalid, errOrchestrationNotWired
+}
+
 type unwiredCandidatePortRegistration struct{}
 
 func (unwiredCandidatePortRegistration) Handle(

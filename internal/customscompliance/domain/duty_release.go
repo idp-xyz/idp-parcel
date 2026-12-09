@@ -372,6 +372,13 @@ type PreconditionFinding struct {
 	State        PreconditionState
 }
 
+// ProcedureWideScope 是门禁目录与税费付款、毛重差异两条门禁规则上「本监管程序下全部报关批次」那一格的范围写法。
+// 门禁前置条件随监管程序而定，不随批次：租户按（动作，程序）登一次，各批次照自己的程序取用；某个批次另登了
+// 自己的一格，就用它自己的。报关批次标识形如 DU-…，不会与这个写法撞上。
+func ProcedureWideScope() DecisionScopeReference {
+	return DecisionScopeReference{requiredValue{value: "*"}}
+}
+
 // FoldGateConclusion 把逐项前置条件判断折成门禁五值结论：任一冲突即整体冲突（冲突
 // 压过满足与未满足——事实打架时说「部分满足」是把矛盾说成进度）；无冲突时全满足为
 // 满足、全未满足为未满足、混合为部分满足；空清单即不适用（此动作在此边界本就不受
@@ -436,9 +443,9 @@ func VerifyReleaseGate(
 		!conclusion.valid() || verifiedAt.IsZero() {
 		return ReleaseGateVerification{}, ErrInvalidGateVerification
 	}
-	if conclusion != GateNotApplicable && len(preconditions) == 0 {
-		// 说不出核对了哪些前置条件的门禁判断无从复核；只有`不适用`可以没有前置
-		// 条件——那格的意思是这个动作在此边界本就不受门禁。
+	if len(preconditions) == 0 && conclusion != GateNotApplicable && conclusion != GateMet {
+		// 说不出哪一项没满足的未满足、部分满足或冲突无从复核。没有前置条件只有两格：`不适用`是目录明说这一步
+		// 不受门禁；`满足`是目录说受门禁、却没有放行之外的前置条件——准入照样要等全部放行。
 		return ReleaseGateVerification{}, ErrInvalidGateVerification
 	}
 	for _, precondition := range preconditions {

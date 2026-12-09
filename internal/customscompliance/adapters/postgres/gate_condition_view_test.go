@@ -25,7 +25,7 @@ func loadFindings(
 	boundary string,
 ) ([]domain.PreconditionFinding, bool) {
 	t.Helper()
-	findings, configured, err := view.LoadPreconditionFindings(t.Context(),
+	conditions, configured, err := view.LoadPreconditionFindings(t.Context(),
 		viewValue(t, domain.NewTenantID, tenant),
 		viewValue(t, domain.NewDecisionScopeReference, scope),
 		action,
@@ -33,7 +33,7 @@ func loadFindings(
 	if err != nil {
 		t.Fatalf("盘前置条件：%v", err)
 	}
-	return findings, configured
+	return conditions.Findings, configured
 }
 
 func seedGateCatalog(t *testing.T, fixture *viewFixture, tenant, scope, action, boundary string) {

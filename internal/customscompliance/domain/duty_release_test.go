@@ -206,10 +206,23 @@ func TestAGateVerificationBindsItsActionAndBoundary(t *testing.T) {
 		domain.LoadingDeparture,
 		mustValue(t, domain.NewCustomsProcedureReference, "US-IMPORT/TYPE-86"),
 		nil,
-		domain.GateMet,
+		domain.GateUnmet,
 		verifiedAt,
 	); !errors.Is(err, domain.ErrInvalidGateVerification) {
-		t.Fatalf("err = %v; 说不出核对了什么的满足被收下了", err)
+		t.Fatalf("err = %v; 说不出哪一项没满足的未满足被收下了", err)
+	}
+
+	// 目录说受门禁、却没有放行之外的前置条件：满足，准入照样等放行。
+	releaseOnly, err := domain.VerifyReleaseGate(
+		mustValue(t, domain.NewDecisionScopeReference, "declaration-unit-1"),
+		domain.OutboundRelease,
+		mustValue(t, domain.NewCustomsProcedureReference, "CN-EXPORT/9610"),
+		nil,
+		domain.GateMet,
+		verifiedAt,
+	)
+	if err != nil || releaseOnly.Conclusion() != domain.GateMet {
+		t.Fatalf("release-only gate = %v, %v", releaseOnly.Conclusion(), err)
 	}
 
 	notApplicable, err := domain.VerifyReleaseGate(

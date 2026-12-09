@@ -111,11 +111,29 @@ test('限制哪几步是多选，交出去的是封闭词的数组', () => {
   if (built.ok) deepEqual(built.payload.constrains, ['OUTBOUND_RELEASE', 'FINAL_DELIVERY']);
 });
 
-test('列表行按口带标识：清关单行带进提交申报与关闭', () => {
+test('列表行按口带标识：清关单行带进提交申报、关闭核对清单与关闭', () => {
   deepEqual(customsDecisionPrefill({ key: 'case:1', values: { id: 'CASE-1' } }), {
     'declaration-submission': { caseId: 'CASE-1' },
+    'obligation-catalog': { caseRef: 'CASE-1' },
+    'obligation-item': { caseRef: 'CASE-1' },
     'case-closure': { caseId: 'CASE-1' },
   });
+});
+
+test('报关批次行带进申报就绪的登记与撤销', () => {
+  const prefill = customsDecisionPrefill({ key: 'unit:U', values: { id: 'UNIT-1' } });
+  deepEqual(prefill['readiness-registration'], { unitId: 'UNIT-1' });
+  deepEqual(prefill['readiness-revocation'], { unitId: 'UNIT-1' });
+});
+
+test('关闭核对一项：接收责任方只随已移交，相互矛盾的事实只随冲突且至少两条', () => {
+  const validate = customsDecisionForm('obligation-item').validate!;
+  equal(validate({}, { state: 'HANDED_OVER' }), '已移交要填接收责任方');
+  equal(validate({}, { state: 'CONCLUDED', handedTo: 'X' }), '接收责任方只在已移交时填写');
+  equal(validate({}, { state: 'CONFLICT', conflictsWith: ['A', 'A'] }), '冲突要填至少两条相互矛盾的事实');
+  equal(validate({}, { state: 'UNRESOLVED', conflictsWith: ['A'] }), '相互矛盾的事实只在冲突时填写');
+  equal(validate({}, { state: 'CONFLICT', conflictsWith: ['A', 'B'] }), null);
+  equal(validate({}, { state: 'HANDED_OVER', handedTo: 'X' }), null);
 });
 
 test('报关批次行把批次带成放行检查与海关结果的申报范围，监管程序带成边界', () => {

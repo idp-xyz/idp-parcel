@@ -49,6 +49,10 @@ func (registry *GateConditionRegistrations) RegisterWeightDiscrepancyGateRule(
 	if err != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register weight discrepancy gate rule: %w", err)
 	}
+	if err := requireParentRow(ctx, executor, gateCatalogRowPresent,
+		tenant.String(), scope.String(), actionText, boundary.String()); err != nil {
+		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register weight discrepancy gate rule: %w", err)
+	}
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.gate_condition_weight_discrepancy_rule
 			(tenant_id, scope_ref, action, boundary_ref, not_a_precondition, max_delta, weight_unit, registered_at)
@@ -66,7 +70,8 @@ func (registry *GateConditionRegistrations) RegisterWeightDiscrepancyGateRule(
 	return ports.CaseConfigurationRegistered, nil
 }
 
-// LoadWeightDiscrepancyGateRule 按门禁三维键取回规则行。found=false 即这一道尚未登规则。
+// LoadWeightDiscrepancyGateRule 按门禁三维键取回规则行，批次自己那一格优先、再取本程序全部批次那一格。
+// found=false 即这一道尚未登规则。
 // 读回经领域构造重建；库里一行若立不起规则，说明有人绕过写口改了它。
 func (view *GateConditionView) LoadWeightDiscrepancyGateRule(
 	ctx context.Context,
@@ -91,8 +96,10 @@ func (view *GateConditionView) LoadWeightDiscrepancyGateRule(
 	err = querier.QueryRow(ctx,
 		`SELECT not_a_precondition, max_delta, weight_unit
 		   FROM customs_compliance.gate_condition_weight_discrepancy_rule
-		  WHERE tenant_id = $1 AND scope_ref = $2 AND action = $3 AND boundary_ref = $4`,
-		tenant.String(), scope.String(), actionText, boundary.String(),
+		  WHERE tenant_id = $1 AND scope_ref IN ($2, $5) AND action = $3 AND boundary_ref = $4
+		  ORDER BY scope_ref = $5
+		  LIMIT 1`,
+		tenant.String(), scope.String(), actionText, boundary.String(), domain.ProcedureWideScope().String(),
 	).Scan(&notAPrecondition, &maxDelta, &unit)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil

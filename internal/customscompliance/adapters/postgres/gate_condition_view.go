@@ -15,10 +15,9 @@ import (
 // GateConditionView 实现 ports.GateConditionView：按（范围+动作+边界）盘出门禁前置
 // 条件逐项判断。
 //
-// 与义务盘点同一形状、同一理由：目录行给 configured，明细行给清单。这里两格的分界
-// 尤其要紧——目录未登记是未决（没有清单的门禁判断无从复核），登记了却空清单是「此
-// 动作在此边界本就不受门禁」的如实答案，领域会把它折成`不适用`。合成一格就等于用
-// 「查不到」冒充「不受管」，那是直接把门禁放开。
+// 与义务盘点同一形状、同一理由：目录行给 configured，明细行给清单。目录未登记是未决（没有清单的门禁判断无从
+// 复核），与目录明说「不受门禁」是相反的两格；合成一格就等于用「查不到」冒充「不受管」，那是直接把门禁放开。
+// 目录行先找批次自己那一格，没有再找本程序全部批次那一格；认定跟着找到的那一格读，不跨格拼。
 type GateConditionView struct {
 	db *bentopg.DB
 }
@@ -38,29 +37,34 @@ func (view *GateConditionView) LoadPreconditionFindings(
 	scope domain.DecisionScopeReference,
 	action domain.GuardedAction,
 	boundary domain.CustomsProcedureReference,
-) ([]domain.PreconditionFinding, bool, error) {
+) (ports.GateConditions, bool, error) {
 	actionText := action.String()
 	if actionText == "" {
-		return nil, false, fmt.Errorf("load precondition findings: unknown guarded action %d", action)
+		return ports.GateConditions{}, false, fmt.Errorf("load precondition findings: unknown guarded action %d", action)
 	}
 
 	querier, err := view.db.ReadExecutor(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("load precondition findings: %w", err)
+		return ports.GateConditions{}, false, fmt.Errorf("load precondition findings: %w", err)
 	}
 
-	var registered bool
+	var (
+		matchedScope string
+		notGuarded   bool
+	)
 	err = querier.QueryRow(ctx,
-		`SELECT true
+		`SELECT scope_ref, not_guarded
 		   FROM customs_compliance.gate_condition_catalog
-		  WHERE tenant_id = $1 AND scope_ref = $2 AND action = $3 AND boundary_ref = $4`,
-		tenant.String(), scope.String(), actionText, boundary.String(),
-	).Scan(&registered)
+		  WHERE tenant_id = $1 AND scope_ref IN ($2, $5) AND action = $3 AND boundary_ref = $4
+		  ORDER BY scope_ref = $5
+		  LIMIT 1`,
+		tenant.String(), scope.String(), actionText, boundary.String(), domain.ProcedureWideScope().String(),
+	).Scan(&matchedScope, &notGuarded)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, false, nil
+		return ports.GateConditions{}, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("load precondition findings: %w", err)
+		return ports.GateConditions{}, false, fmt.Errorf("load precondition findings: %w", err)
 	}
 
 	rows, err := querier.Query(ctx,
@@ -68,10 +72,10 @@ func (view *GateConditionView) LoadPreconditionFindings(
 		   FROM customs_compliance.gate_condition_finding
 		  WHERE tenant_id = $1 AND scope_ref = $2 AND action = $3 AND boundary_ref = $4
 		  ORDER BY precondition_ref`,
-		tenant.String(), scope.String(), actionText, boundary.String(),
+		tenant.String(), matchedScope, actionText, boundary.String(),
 	)
 	if err != nil {
-		return nil, false, fmt.Errorf("load precondition findings: %w", err)
+		return ports.GateConditions{}, false, fmt.Errorf("load precondition findings: %w", err)
 	}
 	defer rows.Close()
 
@@ -79,22 +83,22 @@ func (view *GateConditionView) LoadPreconditionFindings(
 	for rows.Next() {
 		var preconditionRef, stateText string
 		if err := rows.Scan(&preconditionRef, &stateText); err != nil {
-			return nil, false, fmt.Errorf("load precondition findings: %w", err)
+			return ports.GateConditions{}, false, fmt.Errorf("load precondition findings: %w", err)
 		}
 		precondition, err := domain.NewPreconditionReference(preconditionRef)
 		if err != nil {
-			return nil, false, fmt.Errorf("load precondition findings: %w", err)
+			return ports.GateConditions{}, false, fmt.Errorf("load precondition findings: %w", err)
 		}
 		state, err := preconditionStateOf(stateText)
 		if err != nil {
-			return nil, false, fmt.Errorf("load precondition findings: %w", err)
+			return ports.GateConditions{}, false, fmt.Errorf("load precondition findings: %w", err)
 		}
 		findings = append(findings, domain.PreconditionFinding{Precondition: precondition, State: state})
 	}
 	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("load precondition findings: %w", err)
+		return ports.GateConditions{}, false, fmt.Errorf("load precondition findings: %w", err)
 	}
-	return findings, true, nil
+	return ports.GateConditions{Findings: findings, NotGuarded: notGuarded}, true, nil
 }
 
 // preconditionStateOf 把库里的封闭三值译回领域取值。没有「未知」格可落：判断不出来

@@ -121,7 +121,7 @@ func TestAReleaseGateVerificationIsRecordedOrLeftUndecidedThroughTheProductionFa
 		}
 	}
 	inTransaction(func(txCtx context.Context) error {
-		if _, err := registrations.RegisterGateCatalog(txCtx, tenant, scope, ccdomain.CrossCustomsMovement, boundary, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		if _, err := registrations.RegisterGateCatalog(txCtx, tenant, scope, ccdomain.CrossCustomsMovement, boundary, false, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 			return err
 		}
 		_, err := registrations.RegisterGateFinding(txCtx, tenant, scope, ccdomain.CrossCustomsMovement, boundary, ccdomain.PreconditionFinding{
@@ -236,7 +236,7 @@ func TestAReleaseGateVerificationResponseCarriesTheWeightDiscrepancyReading(t *t
 		t.Fatal(err)
 	}
 	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
-		saved, err := registrations.RegisterGateCatalog(txCtx, tenant, scopeRef, ccdomain.OutboundRelease, boundaryRef, time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC))
+		saved, err := registrations.RegisterGateCatalog(txCtx, tenant, scopeRef, ccdomain.OutboundRelease, boundaryRef, false, time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC))
 		if err != nil {
 			return err
 		}

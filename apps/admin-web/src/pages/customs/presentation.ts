@@ -50,6 +50,9 @@ export const registrationTitles: Record<CustomsRegistrationKind, string> = {
   'interpretation-rule': '新增海关回执读法',
   'case-requirement': '设定何时要立清关单',
   'gate-catalog': '新增放行检查项目',
+  'duty-payment-gate-rule': '设定税费付款这一道怎么查',
+  'weight-discrepancy-gate-rule': '设定毛重差异这一道怎么查',
+  'node-zone': '把网点归入关务区域',
   'candidate-port': '新增可用口岸',
   'declaration-path': '新增申报路径',
   'regulatory-credential': '登记监管凭证',
@@ -68,24 +71,40 @@ function hint(kind: string, fields: string): string {
 export const registrationSnapshotHints: Record<CustomsRegistrationKind, string> = {
   'interpretation-rule': hint(
     'interpretation-rule',
-    '请填 tenantId、resultLayer（海关结果层：REGULATORY_RECEIPT 海关已接收 / BUSINESS_ACCEPTANCE 海关已受理 / PROCESS_DECISION 过程决定 / ' +
+    '请填 resultLayer（海关结果层：REGULATORY_RECEIPT 海关已接收 / BUSINESS_ACCEPTANCE 海关已受理 / PROCESS_DECISION 过程决定 / ' +
       'ASSESSED_DUTY 核定税费 / RELEASE_RESULT 放行结果 / DISPOSITION_DECISION 处置决定）、jurisdictionRef（辖区）、ruleRef（读法引用）、appliesFrom（从何时起用）。' +
       '不填截止时间：要换读法就登一条更晚起用的，旧的自动到那时为止。',
   ),
   'case-requirement': hint(
     'case-requirement',
-    '请填 tenantId、jurisdictionRef（辖区）、direction（IMPORT 进口 / EXPORT 出口）、procedureRef（监管程序）、required（true 要立 / false 不用立，必填）、basis（依据，必填）。' +
+    '请填 jurisdictionRef（辖区）、direction（IMPORT 进口 / EXPORT 出口）、procedureRef（监管程序）、required（true 要立 / false 不用立，必填）、basis（依据，必填）。' +
       '同一个辖区、方向、程序只能有一条；要改就先核对已有的那条。',
   ),
   'gate-catalog': hint(
     'gate-catalog',
-    '请填 tenantId、scopeRef（申报范围）、action（检查哪一步：OUTBOUND_RELEASE 出库 / LOADING_DEPARTURE 装载出发 / CROSS_CUSTOMS_MOVEMENT 跨关区移动 / FINAL_DELIVERY 交付）、' +
-      'boundaryRef（监管边界）、registeredAt。这里登的是「这一步要做放行检查」；每项检查的结论另行登记。',
+    '请填 action（检查哪一步：OUTBOUND_RELEASE 出库 / LOADING_DEPARTURE 装载出发 / CROSS_CUSTOMS_MOVEMENT 跨关区移动 / FINAL_DELIVERY 交付）、' +
+      'boundaryRef（监管程序）、registeredAt。scopeRef 不填即这个监管程序下全部报关批次，个别批次例外时才填批次号。' +
+      '登了这一步就要等海关放行才放过；这一步不用等放行时另填 notGuarded: true。还要等别的条件时，税费付款、毛重差异两条规则另行登记。',
   ),
-  'candidate-port': hint('candidate-port', '请填 tenantId、portRef（口岸）、country（口岸所在国家 / 地区码，如 US，须是租户启用着的）、appliesFrom（从何时起可用）。不填截止时间：要停用或改国家就登一条更晚起用的新版本。'),
+  'duty-payment-gate-rule': hint(
+    'duty-payment-gate-rule',
+    '请填 action、boundaryRef（同放行检查项目那一格；scopeRef 不填即全部报关批次），再二选一：notAPrecondition: true（税费付款不是这一步的前提），' +
+      '或 acceptCoverage、acceptDelta、acceptValidity 三个数组（付款核对哪些结果算满足，取值同税费付款核对）。要先登了放行检查项目才登得进。',
+  ),
+  'weight-discrepancy-gate-rule': hint(
+    'weight-discrepancy-gate-rule',
+    '请填 action、boundaryRef（同放行检查项目那一格；scopeRef 不填即全部报关批次），再二选一：notAPrecondition: true（不比毛重），' +
+      '或 maxDelta（容差，非负小数）与 unit（重量单位，如 KG）：实测毛重与申报毛重之差不超过容差才放过。要先登了放行检查项目才登得进。',
+  ),
+  'node-zone': hint(
+    'node-zone',
+    '请填 nodeRef（网点）、zoneRef（关务区域，例如 CN、US）、appliesFrom（从何时起）。货从一个关务区域的网点交到另一个关务区域的网点，就是跨关区移动；' +
+      '两端都登了才判得出来。改归属就登一条起点更晚的新版本。',
+  ),
+  'candidate-port': hint('candidate-port', '请填 portRef（口岸）、country（口岸所在国家 / 地区码，如 US，须是租户启用着的）、appliesFrom（从何时起可用）。不填截止时间：要停用或改国家就登一条更晚起用的新版本。'),
   'declaration-path': hint(
     'declaration-path',
-    '请填 tenantId、pathRef（路径）、portRef（经哪个口岸）、direction（IMPORT 进口 / EXPORT 出口）、declarationMode（申报模式）、appliesFrom（从何时起用）。',
+    '请填 pathRef（路径）、portRef（经哪个口岸）、direction（IMPORT 进口 / EXPORT 出口）、declarationMode（申报模式）、appliesFrom（从何时起用）。',
   ),
   'regulatory-credential':
     '请照凭证原件填 credentialId（凭证号）、issuerRef（签发机构）、holderRef（持有人）、procedureRef（适用程序）、validFrom / validTo（有效期两端）、uses（次数额度，原件没写就不填）。' +
@@ -95,13 +114,13 @@ export const registrationSnapshotHints: Record<CustomsRegistrationKind, string> 
 export const dutyRegistrationSnapshotHints: Record<DutyRegistrationKind, string> = {
   'duty-collaboration': hint(
     'duty-collaboration',
-    '请填 tenantId、kind（ASSESSED_DUTY 按海关核定税费付，带 dutyRef；或 EXPLICITLY_NOT_REQUIRED 明确无需付款，带 noPayBasis）、scopeRef（申报范围）、' +
+    '请填 kind（ASSESSED_DUTY 按海关核定税费付，带 dutyRef；或 EXPLICITLY_NOT_REQUIRED 明确无需付款，带 noPayBasis）、scopeRef（申报范围）、' +
       'obligorRef（法定义务人）、requirementRef（付款要求来源）、targetRef（交接给谁）。' +
       '海关还没核定、也没有无需付款依据时，系统会答「还在等税费结果」，等结果到了重新提交同一份即可。',
   ),
   'duty-payment-verification': hint(
     'duty-payment-verification',
-    '请填 tenantId、dutyRef（税费版本）、fundsRef 与 fundsVersion（对的是哪一笔收付款的哪一版）、scopeRef（申报范围）、procedureRef（按哪个程序的规则判）、' +
+    '请填 dutyRef（税费版本）、fundsRef 与 fundsVersion（对的是哪一笔收付款的哪一版）、scopeRef（申报范围）、procedureRef（按哪个程序的规则判）、' +
       'coverage（NONE 无覆盖 / PARTIAL 部分 / COVERED 已覆盖）、delta（NO_DELTA 无差额 / SHORT 不足 / EXCESS 超额 / PENDING 待确认）、' +
       'validity（VALID 有效 / INVALIDATED 失效 / CONFLICTING 冲突 / PENDING 待确认）、basis（凭什么把这笔钱对到这笔税费）。' +
       '三项结论请分别填，系统不会按金额相等替你判；收付款或付款事项还没登记时系统会说明，登好后重新提交同一份。',

@@ -251,6 +251,9 @@ func (handler *VerifyReleaseGateHandler) Handle(
 		Boundary: command.Boundary,
 		Digest:   ports.GateVersionDigest(findings, dutyReading, dutyApplied, weightReading, weightApplied),
 	}
+	if assessment.conclusion == domain.GateMet && len(findings) == 0 {
+		key.Digest = ports.ReleaseOnlyGateDigest()
+	}
 	saved, err := handler.deps.Store.Save(ctx, key, gate)
 	if err != nil {
 		return gateUndecided(GateStoreUnavailable), nil
@@ -344,13 +347,18 @@ func assessReleaseGate(
 	stop := func(reason VerifyGateUndecidedReason) (releaseGateAssessment, error) {
 		return releaseGateAssessment{reason: reason}, nil
 	}
-	findings, configured, err := sources.conditions.LoadPreconditionFindings(ctx, tenant, scope, action, boundary)
+	conditions, configured, err := sources.conditions.LoadPreconditionFindings(ctx, tenant, scope, action, boundary)
 	if err != nil {
 		return stop(GateConditionViewUnavailable)
 	}
 	if !configured {
 		return stop(GateCatalogNotConfigured)
 	}
+	if conditions.NotGuarded {
+		// 目录明说这一步不受门禁：两条规则与认定都不必再读，读了也不改答案。
+		return releaseGateAssessment{conclusion: domain.GateNotApplicable}, nil
+	}
+	findings := conditions.Findings
 
 	rule, found, err := sources.dutyRules.LoadDutyPaymentGateRule(ctx, tenant, scope, action, boundary)
 	if err != nil {
@@ -425,9 +433,14 @@ func assessReleaseGate(
 		weightApplied = true
 	}
 
-	conclusion, err := domain.FoldGateConclusion(findings)
-	if err != nil {
-		return releaseGateAssessment{foldRefused: true}, nil
+	// 受门禁而没有放行之外的前置条件：满足，准入照样要等全部放行。不交给折叠——折叠把空清单读作不适用，
+	// 那是目录明说不受门禁的那一格。
+	conclusion := domain.GateMet
+	if len(findings) > 0 {
+		conclusion, err = domain.FoldGateConclusion(findings)
+		if err != nil {
+			return releaseGateAssessment{foldRefused: true}, nil
+		}
 	}
 	return releaseGateAssessment{
 		findings:      findings,

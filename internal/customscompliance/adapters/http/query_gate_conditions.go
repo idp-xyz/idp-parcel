@@ -88,6 +88,7 @@ func NewQueryGateConditionsEndpoint(
 				Action:       entry.Action.String(),
 				Boundary:     entry.Boundary.String(),
 				RegisteredAt: entry.RegisteredAt.UTC().Format(time.RFC3339Nano),
+				NotGuarded:   entry.NotGuarded,
 				Findings:     findings,
 			})
 		}
@@ -105,15 +106,15 @@ type gateConditionListResponse struct {
 	Page    cataloguepage.Page           `json:"page"`
 }
 
-// gateConditionCatalogueBody 是一份门禁目录连同全部已登记认定。findings 空数组是
-// 「此动作在此边界本就不受门禁」的如实一格；「目录未登记 → 未决」表现为整份目录
-// 不在 gates 里。两格含义与关闭义务那对相反——那边空清单是「无义务项」的中性事实、
-// 未登记是不可关；这边空清单是放行侧的「不受管」，未登记才无从复核（0008 自注）。
+// gateConditionCatalogueBody 是一份门禁目录连同全部已登记认定。notGuarded 是登记方明说「这一步不受门禁」；
+// 否则这一步要等海关放行，findings 是放行之外还要满足的前提，空数组即只等放行。「目录未登记 → 未决」表现为
+// 整份目录不在 gates 里。scope 为 * 的是随监管程序登的一份，管这个程序下全部报关批次。
 type gateConditionCatalogueBody struct {
 	Scope        string            `json:"scope"`
 	Action       string            `json:"action"`
 	Boundary     string            `json:"boundary"`
 	RegisteredAt string            `json:"registeredAt"`
+	NotGuarded   bool              `json:"notGuarded"`
 	Findings     []gateFindingBody `json:"findings"`
 }
 

@@ -328,6 +328,11 @@ func (registry *ObligationInventoryRegistrations) RegisterObligationItem(
 			fmt.Errorf("register obligation item: unknown obligation item state %d", registration.Item.State)
 	}
 
+	if err := requireParentRow(ctx, executor,
+		`SELECT EXISTS (SELECT 1 FROM customs_compliance.closure_obligation_catalog WHERE tenant_id = $1 AND case_ref = $2)`,
+		tenant.String(), caseRef.String()); err != nil {
+		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register obligation item: %w", err)
+	}
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.closure_obligation_item
 			(tenant_id, case_ref, obligation, scope, item_state, basis, handed_to,
@@ -407,6 +412,7 @@ func (registry *GateConditionRegistrations) RegisterGateCatalog(
 	scope domain.DecisionScopeReference,
 	action domain.GuardedAction,
 	boundary domain.CustomsProcedureReference,
+	notGuarded bool,
 	registeredAt time.Time,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	actionText := action.String()
@@ -422,10 +428,10 @@ func (registry *GateConditionRegistrations) RegisterGateCatalog(
 
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.gate_condition_catalog
-			(tenant_id, scope_ref, action, boundary_ref, registered_at)
-		 VALUES ($1, $2, $3, $4, $5)
+			(tenant_id, scope_ref, action, boundary_ref, not_guarded, registered_at)
+		 VALUES ($1, $2, $3, $4, $5, $6)
 		 ON CONFLICT (tenant_id, scope_ref, action, boundary_ref) DO NOTHING`,
-		tenant.String(), scope.String(), actionText, boundary.String(), registeredAt.UTC(),
+		tenant.String(), scope.String(), actionText, boundary.String(), notGuarded, registeredAt.UTC(),
 	)
 	if err != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register gate catalog: %w", err)
@@ -460,6 +466,10 @@ func (registry *GateConditionRegistrations) RegisterGateFinding(
 		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register gate finding: %w", err)
 	}
 
+	if err := requireParentRow(ctx, executor, gateCatalogRowPresent,
+		tenant.String(), scope.String(), actionText, boundary.String()); err != nil {
+		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register gate finding: %w", err)
+	}
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.gate_condition_finding
 			(tenant_id, scope_ref, action, boundary_ref, precondition_ref, finding_state)
@@ -476,3 +486,18 @@ func (registry *GateConditionRegistrations) RegisterGateFinding(
 	}
 	return ports.CaseConfigurationRegistered, nil
 }
+
+// requireParentRow 在写一条挂靠登记前查它挂的那一行在不在。不在就交回 ErrConfigurationParentNotRegistered，不写。
+func requireParentRow(ctx context.Context, executor bentopg.Executor, query string, args ...any) error {
+	var present bool
+	if err := executor.QueryRow(ctx, query, args...).Scan(&present); err != nil {
+		return err
+	}
+	if !present {
+		return ports.ErrConfigurationParentNotRegistered
+	}
+	return nil
+}
+
+const gateCatalogRowPresent = `SELECT EXISTS (SELECT 1 FROM customs_compliance.gate_condition_catalog
+	WHERE tenant_id = $1 AND scope_ref = $2 AND action = $3 AND boundary_ref = $4)`

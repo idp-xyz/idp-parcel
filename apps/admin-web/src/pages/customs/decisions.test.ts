@@ -11,11 +11,13 @@ test('清关的每个运营决定口都有路径、标题与填写提示', () =>
   }
 });
 
-test('清关单页挂九个口、限制页挂两个口，选册键不重复', () => {
+test('清关单页挂十三个口、限制页挂两个口，选册键不重复', () => {
   deepEqual(
     caseDecisionTargets.map((target) => target.id),
     [
       'case-establishment',
+      'readiness-registration',
+      'readiness-revocation',
       'submission-authorization',
       'declaration-submission',
       'manual-lodgement',
@@ -23,6 +25,8 @@ test('清关单页挂九个口、限制页挂两个口，选册键不重复', ()
       'manifest-reference-entry',
       'manifest-revision-entry',
       'release-gate-verification',
+      'obligation-catalog',
+      'obligation-item',
       'case-closure',
     ],
   );

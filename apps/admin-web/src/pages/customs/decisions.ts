@@ -11,10 +11,14 @@ import { customsDecisionForm } from './decision-forms';
 
 export type CustomsDecisionKind =
   | 'case-establishment'
+  | 'readiness-registration'
+  | 'readiness-revocation'
   | 'submission-authorization'
   | 'declaration-submission'
   | 'release-gate-verification'
   | 'case-closure'
+  | 'obligation-catalog'
+  | 'obligation-item'
   | 'manual-lodgement'
   | 'external-result-entry'
   | 'manifest-reference-entry'
@@ -24,6 +28,10 @@ export type CustomsDecisionKind =
 
 export const customsDecisionEndpoints: Record<CustomsDecisionKind, string> = {
   'case-establishment': '/customs-cases',
+  'readiness-registration': '/customs-readiness-registrations',
+  'readiness-revocation': '/customs-readiness-revocations',
+  'obligation-catalog': '/customs-closure-obligation-catalog-registrations',
+  'obligation-item': '/customs-closure-obligation-registrations',
   'submission-authorization': '/customs-submission-authorizations',
   'declaration-submission': '/customs-declaration-submissions',
   'release-gate-verification': '/customs-release-gate-verifications',
@@ -38,6 +46,10 @@ export const customsDecisionEndpoints: Record<CustomsDecisionKind, string> = {
 
 export const customsDecisionTitles: Record<CustomsDecisionKind, string> = {
   'case-establishment': '建立清关单',
+  'readiness-registration': '登记申报资料已就绪',
+  'readiness-revocation': '撤销申报就绪',
+  'obligation-catalog': '建立关闭核对清单',
+  'obligation-item': '登记一项关闭核对',
   'submission-authorization': '确认提交授权',
   'declaration-submission': '提交申报',
   'release-gate-verification': '放行检查',
@@ -54,8 +66,24 @@ const identityNote = ' 所属公司与决定人由系统按登录身份记下，
 
 export const customsDecisionHints: Record<CustomsDecisionKind, string> = {
   'case-establishment':
-    '请填 jurisdiction（辖区）、direction（IMPORT 进口 / EXPORT 出口）、procedure（监管程序）、obligation（关务义务）、parcels（包裹号数组）、' +
+    '请填 jurisdiction（辖区）、direction（IMPORT 进口 / EXPORT 出口）、procedure（监管程序）、obligation（关务义务：指名这一次申报的那一项义务，例如带上委托单号；' +
+    '四项相同即同一张清关单）、parcels（包裹号数组）、' +
     'roles（参与方角色数组，每项填 role、party、authority 三格）。包裹只给号：客户归属与来源资料由系统按已接受的委托取。' +
+    identityNote,
+  'readiness-registration':
+    '请填 unitId（报关批次）、basisRef（就绪依据：资料核对单或存档引用）、judgedAt（判定时间，RFC 3339）。提交授权与提交申报都读它；' +
+    '同一批次同依据同时间重登答已在册，换依据要先撤销再登。需要持有「提交申报」这一种运营决定。' +
+    identityNote,
+  'readiness-revocation':
+    '请填 unitId（报关批次）、cause（撤销原因）、at（撤销时间，RFC 3339）。原判断原样留着，只是不再有效；撤销之后不能再授权或提交。' + identityNote,
+  'obligation-catalog':
+    '请填 caseRef（清关单标识）、registeredAt（建立时间，RFC 3339）。关闭清关单前先建这份清单；清单空着即没有要了结的事，可以关闭。' +
+    '需要持有「关闭清关单」这一种运营决定。' +
+    identityNote,
+  'obligation-item':
+    '请填 caseRef（清关单标识）、obligation（义务，例如申报、放行、税费）、scope（范围，例如报关批次）、state（CONCLUDED 已了结 / ' +
+    'HANDED_OVER 已移交 / UNRESOLVED 未解决 / CONFLICT 冲突）、basis（依据，例如放行回执的标识）、appliesFrom（从何时起适用，RFC 3339）。' +
+    '已移交的另填 handedTo（接收责任方）；冲突的另填 conflictsWith（至少两份相互矛盾的事实）。' +
     identityNote,
   'submission-authorization': '请填 unitId（报关批次）。确认的是这一批次可以提交申报。' + identityNote,
   'declaration-submission':
@@ -106,7 +134,9 @@ export const customsDecisionHints: Record<CustomsDecisionKind, string> = {
 export const caseEstablishmentOutcomeLabels: Record<string, string> = {
   ESTABLISHED: '已建立清关单',
   EXISTING: '同样的清关单已经在了，交回的是在册那一张',
-  SCOPE_CONFLICT: '包裹已在另一张内容不同的清关单里，没有再建',
+  // 清关单的身份就是辖区、方向、监管程序、关务义务四项：撞上的是四项相同、包裹不同的那一张，本票包裹未必在任何单里。
+  SCOPE_CONFLICT:
+    '辖区、方向、监管程序、关务义务四项相同的清关单已经有一张，包裹与这次不同，没有再建；关务义务要指名到这一次申报（例如带上委托单号）',
   NOT_REQUIRED: '按登记的建案要求，这一票不用建清关单',
   NOT_ACCEPTED: '内容不完整或不成立，没有受理',
   PARCEL_NOT_ACCEPTED: '有包裹所在的委托还没有被受理，没有建；等委托受理后再建，或换成已受理的包裹',
@@ -209,6 +239,26 @@ export const caseClosureUndecidedLabels: Record<string, string> = {
   CLOSURE_STORE_UNAVAILABLE: '此刻写不进关闭结果，请稍后重试',
 };
 
+/** 申报就绪登记与撤销两口的答复词（案件配置登记族的答复代数）。 */
+export const readinessOutcomeLabels: Record<string, string> = {
+  REGISTERED: '已登记申报资料已就绪',
+  EXISTING: '这一份就绪判断已经登过',
+  CONTENT_CONFLICT: '这个报关批次已有另一份就绪判断；换依据要先撤销再登',
+  REVOKED: '已撤销，这个报关批次不再就绪',
+  ALREADY_REVOKED: '此前已经撤销',
+  NOT_REGISTERED: '这个报关批次还没有登过就绪，无从撤销',
+  NOT_ACCEPTED: '内容不完整或不成立（撤销时间早于判定时间、原因空着等），没有受理',
+};
+
+/** 关闭核对清单两口的答复词。 */
+export const obligationOutcomeLabels: Record<string, string> = {
+  REGISTERED: '已登记',
+  EXISTING: '已经登过，内容相同',
+  CONTENT_CONFLICT: '同一项已经登过另一份内容，没有覆盖',
+  NOT_REGISTERED: '这张清关单还没建关闭核对清单，没有登；先用「建立关闭核对清单」建好再登这一项',
+  NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+};
+
 /** 监管限制建立与解除两口的答复词。 */
 export const restrictionDecisionOutcomeLabels: Record<string, string> = {
   ESTABLISHED: '已建立限制',
@@ -227,6 +277,10 @@ const answerWords: Record<
   Pick<RegistrationTarget, 'outcomeLabels' | 'undecidedReasonLabels'>
 > = {
   'case-establishment': { outcomeLabels: caseEstablishmentOutcomeLabels, undecidedReasonLabels: caseEstablishmentUndecidedLabels },
+  'readiness-registration': { outcomeLabels: readinessOutcomeLabels },
+  'readiness-revocation': { outcomeLabels: readinessOutcomeLabels },
+  'obligation-catalog': { outcomeLabels: obligationOutcomeLabels },
+  'obligation-item': { outcomeLabels: obligationOutcomeLabels },
   'submission-authorization': {
     outcomeLabels: submissionAuthorizationOutcomeLabels,
     undecidedReasonLabels: submissionAuthorizationUndecidedLabels,
@@ -331,10 +385,12 @@ export function customsDecisionTarget(kind: CustomsDecisionKind): RegistrationTa
   };
 }
 
-/** 清关单页「运营决定」签上的九个口，按一张清关单从建到关的顺序排；海关结果在没有对接时由人照回执录入。 */
+/** 清关单页「运营决定」签上的十三个口，按一张清关单从建到关的顺序排；海关结果在没有对接时由人照回执录入。 */
 export const caseDecisionTargets: RegistrationTarget[] = (
   [
     'case-establishment',
+    'readiness-registration',
+    'readiness-revocation',
     'submission-authorization',
     'declaration-submission',
     'manual-lodgement',
@@ -342,6 +398,8 @@ export const caseDecisionTargets: RegistrationTarget[] = (
     'manifest-reference-entry',
     'manifest-revision-entry',
     'release-gate-verification',
+    'obligation-catalog',
+    'obligation-item',
     'case-closure',
   ] as const
 ).map(customsDecisionTarget);

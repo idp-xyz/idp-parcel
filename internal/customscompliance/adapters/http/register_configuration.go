@@ -49,6 +49,22 @@ type GateCatalogRegistrationIntake interface {
 }
 
 // CandidatePortRegistrationIntake 同上，翻译口岸合规候选版本登记。
+// DutyPaymentGateRuleRegistrationIntake 与 WeightDiscrepancyGateRuleRegistrationIntake 翻译门禁里税费付款、毛重差异
+// 两道的规则登记。它们与门禁目录同键，随监管程序登一次，是配置不是案上事实，故与目录同走登记写面。
+type DutyPaymentGateRuleRegistrationIntake interface {
+	IntakeDutyPaymentGateRuleRegistration(
+		ctx context.Context,
+		request *http.Request,
+	) (application.RegisterDutyPaymentGateRuleCommand, error)
+}
+
+type WeightDiscrepancyGateRuleRegistrationIntake interface {
+	IntakeWeightDiscrepancyGateRuleRegistration(
+		ctx context.Context,
+		request *http.Request,
+	) (application.RegisterWeightDiscrepancyGateRuleCommand, error)
+}
+
 type CandidatePortRegistrationIntake interface {
 	IntakeCandidatePortRegistration(
 		ctx context.Context,
@@ -97,6 +113,20 @@ type GateCatalogRegistrar interface {
 }
 
 // CandidatePortRegistrar 同上，转交口岸目录登记编排。
+type DutyPaymentGateRuleRegistrar interface {
+	Handle(
+		ctx context.Context,
+		command application.RegisterDutyPaymentGateRuleCommand,
+	) (application.CaseConfigurationOutcome, error)
+}
+
+type WeightDiscrepancyGateRuleRegistrar interface {
+	Handle(
+		ctx context.Context,
+		command application.RegisterWeightDiscrepancyGateRuleCommand,
+	) (application.CaseConfigurationOutcome, error)
+}
+
 type CandidatePortRegistrar interface {
 	Handle(
 		ctx context.Context,
@@ -145,6 +175,24 @@ func NewRegisterGateCatalogEndpoint(
 ) http.Handler {
 	return newConfigurationRegistrationEndpoint(
 		intake.IntakeGateCatalogRegistration, registrar.Handle)
+}
+
+// NewRegisterDutyPaymentGateRuleEndpoint 交回「税费付款」门禁规则登记的 HTTP 入口。
+func NewRegisterDutyPaymentGateRuleEndpoint(
+	intake DutyPaymentGateRuleRegistrationIntake,
+	registrar DutyPaymentGateRuleRegistrar,
+) http.Handler {
+	return newConfigurationRegistrationEndpoint(
+		intake.IntakeDutyPaymentGateRuleRegistration, registrar.Handle)
+}
+
+// NewRegisterWeightDiscrepancyGateRuleEndpoint 交回「毛重差异」门禁规则登记的 HTTP 入口。
+func NewRegisterWeightDiscrepancyGateRuleEndpoint(
+	intake WeightDiscrepancyGateRuleRegistrationIntake,
+	registrar WeightDiscrepancyGateRuleRegistrar,
+) http.Handler {
+	return newConfigurationRegistrationEndpoint(
+		intake.IntakeWeightDiscrepancyGateRuleRegistration, registrar.Handle)
 }
 
 // NewRegisterCandidatePortEndpoint 交回口岸合规候选版本登记的 HTTP 入口。它登的是

@@ -11,6 +11,8 @@ import (
 type customsRegistrationWiring struct {
 	interpretationRuleRegistration      customshttp.InterpretationRuleRegistrar
 	gateCatalogRegistration             customshttp.GateCatalogRegistrar
+	dutyPaymentGateRuleRegistration     customshttp.DutyPaymentGateRuleRegistrar
+	weightGateRuleRegistration          customshttp.WeightDiscrepancyGateRuleRegistrar
 	candidatePortRegistration           customshttp.CandidatePortRegistrar
 	declarationPathRegistration         customshttp.DeclarationPathRegistrar
 	caseRequirementRegistration         customshttp.CaseRequirementRegistrar
@@ -22,20 +24,24 @@ type customsRegistrationWiring struct {
 func init() {
 	registerEndpoints(endpointFeature[customsRegistrationWiring]{
 		lines: map[string]endpointLine{
-			"/customs-interpretation-rule-registrations":       {method: http.MethodPost, face: registryWriteFace()},
-			"/customs-gate-catalog-registrations":              {method: http.MethodPost, face: registryWriteFace()},
-			"/customs-candidate-port-registrations":            {method: http.MethodPost, face: registryWriteFace()},
-			"/customs-declaration-path-registrations":          {method: http.MethodPost, face: registryWriteFace()},
-			"/customs-case-requirement-registrations":          {method: http.MethodPost, face: registryWriteFace()},
-			"/customs-regulatory-credential-registrations":     {method: http.MethodPost, face: integrationClientFace(accessidentity.FactRegulatoryCredential)},
-			"/customs-duty-collaboration-registrations":        {method: http.MethodPost, face: registryWriteFace()},
-			"/customs-duty-payment-verification-registrations": {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-interpretation-rule-registrations":          {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-gate-catalog-registrations":                 {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-duty-payment-gate-rule-registrations":       {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-weight-discrepancy-gate-rule-registrations": {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-candidate-port-registrations":               {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-declaration-path-registrations":             {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-case-requirement-registrations":             {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-regulatory-credential-registrations":        {method: http.MethodPost, face: integrationClientFace(accessidentity.FactRegulatoryCredential)},
+			"/customs-duty-collaboration-registrations":           {method: http.MethodPost, face: registryWriteFace()},
+			"/customs-duty-payment-verification-registrations":    {method: http.MethodPost, face: registryWriteFace()},
 		},
 		build: func(sources endpointSources) (customsRegistrationWiring, error) {
 			customsRegistration, err := buildCustomsRegistrationOrchestration(sources.db)
 			return customsRegistrationWiring{
 				interpretationRuleRegistration:      customsRegistration.interpretationRule,
 				gateCatalogRegistration:             customsRegistration.gateCatalog,
+				dutyPaymentGateRuleRegistration:     customsRegistration.dutyPaymentGateRule,
+				weightGateRuleRegistration:          customsRegistration.weightGateRule,
 				candidatePortRegistration:           customsRegistration.candidatePort,
 				declarationPathRegistration:         customsRegistration.declarationPath,
 				caseRequirementRegistration:         customsRegistration.caseRequirement,
@@ -55,6 +61,10 @@ func init() {
 				// 前缀套前缀只会把路径拉长而分不出更多东西。事物词与读口的 `?registry=` 同源。
 				{Pattern: "/customs-interpretation-rule-registrations", Handler: customshttp.NewRegisterInterpretationRuleEndpoint(channels.operatorRegistries.customs, wiring.interpretationRuleRegistration)},
 				{Pattern: "/customs-gate-catalog-registrations", Handler: customshttp.NewRegisterGateCatalogEndpoint(channels.operatorRegistries.customs, wiring.gateCatalogRegistration)},
+				// 税费付款、毛重差异两道的规则与门禁目录同键、随监管程序登一次，是租户配置，与目录同走登记写面；
+				// 路径事物词取 CLI 命令名（duty-payment-gate-rule / weight-discrepancy-gate-rule）。
+				{Pattern: "/customs-duty-payment-gate-rule-registrations", Handler: customshttp.NewRegisterDutyPaymentGateRuleEndpoint(channels.operatorRegistries.customs, wiring.dutyPaymentGateRuleRegistration)},
+				{Pattern: "/customs-weight-discrepancy-gate-rule-registrations", Handler: customshttp.NewRegisterWeightDiscrepancyGateRuleEndpoint(channels.operatorRegistries.customs, wiring.weightGateRuleRegistration)},
 				{Pattern: "/customs-candidate-port-registrations", Handler: customshttp.NewRegisterCandidatePortEndpoint(channels.operatorRegistries.customs, wiring.candidatePortRegistration)},
 				{Pattern: "/customs-declaration-path-registrations", Handler: customshttp.NewRegisterDeclarationPathEndpoint(channels.operatorRegistries.customs, wiring.declarationPathRegistration)},
 				// 建案要求规则是关务的第五类配置，比另四类晚一步接进来：票 admin-write-faces/02

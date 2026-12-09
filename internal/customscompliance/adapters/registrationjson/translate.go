@@ -45,12 +45,24 @@ type readinessRegisterDocument struct {
 
 // ReadinessRegisterFromJSON 译装一次申报就绪判断登记。
 func ReadinessRegisterFromJSON(raw []byte) (application.RegisterReadinessCommand, error) {
+	return readinessRegisterFromJSON(raw, tenantFromDocument)
+}
+
+// ReadinessRegisterFromJSONForTenant 是关务人员在页面上登就绪那一路：租户取操作者信封给的，批文带 tenantId 即拒。
+func ReadinessRegisterFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterReadinessCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RegisterReadinessCommand{}, err
+	}
+	return readinessRegisterFromJSON(raw, injectedTenant(tenant))
+}
+
+func readinessRegisterFromJSON(raw []byte, tenantSource tenantOf) (application.RegisterReadinessCommand, error) {
 	none := application.RegisterReadinessCommand{}
 	var document readinessRegisterDocument
 	if err := decodeStrict(raw, &document); err != nil {
 		return none, fmt.Errorf("就绪登记输入不是本入口的形状：%w", err)
 	}
-	tenant, err := domain.NewTenantID(document.TenantID)
+	tenant, err := tenantSource(document.TenantID)
 	if err != nil {
 		return none, err
 	}
@@ -79,14 +91,14 @@ type revocationDocument struct {
 
 // revocationFromJSON 是两条撤销命令共用的译装：形状相同，撤销的合法性（原因非空、
 // 不早于形成时间、不重复撤销）全在领域门，这里只构造标识。
-func revocationFromJSON(raw []byte, kind string) (domain.TenantID, domain.DeclarationUnitID, revocationDocument, error) {
+func revocationFromJSON(raw []byte, kind string, tenantSource tenantOf) (domain.TenantID, domain.DeclarationUnitID, revocationDocument, error) {
 	none := revocationDocument{}
 	var document revocationDocument
 	if err := decodeStrict(raw, &document); err != nil {
 		return domain.TenantID{}, domain.DeclarationUnitID{}, none,
 			fmt.Errorf("%s输入不是本入口的形状：%w", kind, err)
 	}
-	tenant, err := domain.NewTenantID(document.TenantID)
+	tenant, err := tenantSource(document.TenantID)
 	if err != nil {
 		return domain.TenantID{}, domain.DeclarationUnitID{}, none, err
 	}
@@ -99,7 +111,19 @@ func revocationFromJSON(raw []byte, kind string) (domain.TenantID, domain.Declar
 
 // ReadinessRevokeFromJSON 译装一次`不再就绪`。
 func ReadinessRevokeFromJSON(raw []byte) (application.RevokeReadinessCommand, error) {
-	tenant, unit, document, err := revocationFromJSON(raw, "就绪撤销")
+	return readinessRevokeFromJSON(raw, tenantFromDocument)
+}
+
+// ReadinessRevokeFromJSONForTenant 是页面那一路，同就绪登记。
+func ReadinessRevokeFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RevokeReadinessCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RevokeReadinessCommand{}, err
+	}
+	return readinessRevokeFromJSON(raw, injectedTenant(tenant))
+}
+
+func readinessRevokeFromJSON(raw []byte, tenantSource tenantOf) (application.RevokeReadinessCommand, error) {
+	tenant, unit, document, err := revocationFromJSON(raw, "就绪撤销", tenantSource)
 	if err != nil {
 		return application.RevokeReadinessCommand{}, err
 	}
@@ -147,7 +171,7 @@ func AuthorityGrantFromJSON(raw []byte) (application.GrantSubmissionAuthorityCom
 
 // AuthorityRevokeFromJSON 译装一次授权失效。
 func AuthorityRevokeFromJSON(raw []byte) (application.RevokeSubmissionAuthorityCommand, error) {
-	tenant, unit, document, err := revocationFromJSON(raw, "授权撤销")
+	tenant, unit, document, err := revocationFromJSON(raw, "授权撤销", tenantFromDocument)
 	if err != nil {
 		return application.RevokeSubmissionAuthorityCommand{}, err
 	}
@@ -224,12 +248,24 @@ type obligationCatalogDocument struct {
 
 // ObligationCatalogFromJSON 译装一次关闭义务目录登记。
 func ObligationCatalogFromJSON(raw []byte) (application.RegisterObligationCatalogCommand, error) {
+	return obligationCatalogFromJSON(raw, tenantFromDocument)
+}
+
+// ObligationCatalogFromJSONForTenant 是关务人员在页面上建关闭核对清单那一路：租户取操作者信封给的。
+func ObligationCatalogFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterObligationCatalogCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RegisterObligationCatalogCommand{}, err
+	}
+	return obligationCatalogFromJSON(raw, injectedTenant(tenant))
+}
+
+func obligationCatalogFromJSON(raw []byte, tenantSource tenantOf) (application.RegisterObligationCatalogCommand, error) {
 	none := application.RegisterObligationCatalogCommand{}
 	var document obligationCatalogDocument
 	if err := decodeStrict(raw, &document); err != nil {
 		return none, fmt.Errorf("义务目录登记输入不是本入口的形状：%w", err)
 	}
-	tenant, err := domain.NewTenantID(document.TenantID)
+	tenant, err := tenantSource(document.TenantID)
 	if err != nil {
 		return none, err
 	}
@@ -263,12 +299,24 @@ type obligationItemDocument struct {
 
 // ObligationItemFromJSON 译装一项关闭义务及其适用区间。
 func ObligationItemFromJSON(raw []byte) (application.RegisterObligationItemCommand, error) {
+	return obligationItemFromJSON(raw, tenantFromDocument)
+}
+
+// ObligationItemFromJSONForTenant 是页面那一路，同关闭核对清单。
+func ObligationItemFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterObligationItemCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RegisterObligationItemCommand{}, err
+	}
+	return obligationItemFromJSON(raw, injectedTenant(tenant))
+}
+
+func obligationItemFromJSON(raw []byte, tenantSource tenantOf) (application.RegisterObligationItemCommand, error) {
 	none := application.RegisterObligationItemCommand{}
 	var document obligationItemDocument
 	if err := decodeStrict(raw, &document); err != nil {
 		return none, fmt.Errorf("义务项登记输入不是本入口的形状：%w", err)
 	}
-	tenant, err := domain.NewTenantID(document.TenantID)
+	tenant, err := tenantSource(document.TenantID)
 	if err != nil {
 		return none, err
 	}
@@ -341,10 +389,11 @@ type gateCatalogDocument struct {
 	ScopeRef     string    `json:"scopeRef"`
 	Action       string    `json:"action"`
 	BoundaryRef  string    `json:"boundaryRef"`
+	NotGuarded   bool      `json:"notGuarded"`
 	RegisteredAt time.Time `json:"registeredAt"`
 }
 
-// GateCatalogFromJSON 译装一次门禁前置条件目录登记。
+// GateCatalogFromJSON 译装一次门禁前置条件目录登记。scopeRef 不填即本程序全部批次；notGuarded 缺省即受门禁。
 func GateCatalogFromJSON(raw []byte) (application.RegisterGateCatalogCommand, error) {
 	return gateCatalogFromJSON(raw, tenantFromDocument)
 }
@@ -368,7 +417,7 @@ func gateCatalogFromJSON(raw []byte, tenantSource tenantOf) (application.Registe
 		return none, err
 	}
 	tenant, scope, action, boundary, err := gateKeyFrom(
-		sourced.String(), document.ScopeRef, document.Action, document.BoundaryRef)
+		sourced.String(), procedureWideWhenBlank(document.ScopeRef), document.Action, document.BoundaryRef)
 	if err != nil {
 		return none, err
 	}
@@ -380,8 +429,18 @@ func gateCatalogFromJSON(raw []byte, tenantSource tenantOf) (application.Registe
 		Scope:        scope,
 		Action:       action,
 		Boundary:     boundary,
+		NotGuarded:   document.NotGuarded,
 		RegisteredAt: document.RegisteredAt,
 	}, nil
+}
+
+// procedureWideWhenBlank 把门禁目录与两条门禁规则上没填的范围读成本程序全部批次：这三样随监管程序而定，按程序
+// 登一次是常态，按批次登是例外。逐项认定不走这里——那是一个批次此刻的事实，范围要明写。
+func procedureWideWhenBlank(scopeRef string) string {
+	if strings.TrimSpace(scopeRef) == "" {
+		return domain.ProcedureWideScope().String()
+	}
+	return scopeRef
 }
 
 type dutyPaymentGateRuleDocument struct {
@@ -400,13 +459,29 @@ type dutyPaymentGateRuleDocument struct {
 // 这里只做取值字面到领域枚举的翻译。取值字面同付款核对那一份（coverage / delta / validity 的封闭值），
 // 不另造一套；`PENDING` / `CONFLICTING` 能译出来，是为让领域构造去拒，而不是在这里静默丢掉。
 func DutyPaymentGateRuleFromJSON(raw []byte) (application.RegisterDutyPaymentGateRuleCommand, error) {
+	return dutyPaymentGateRuleFromJSON(raw, tenantFromDocument)
+}
+
+// DutyPaymentGateRuleFromJSONForTenant 是在线口那一路：租户取操作者信封给的，批文带 tenantId 即拒。
+func DutyPaymentGateRuleFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterDutyPaymentGateRuleCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RegisterDutyPaymentGateRuleCommand{}, err
+	}
+	return dutyPaymentGateRuleFromJSON(raw, injectedTenant(tenant))
+}
+
+func dutyPaymentGateRuleFromJSON(raw []byte, tenantSource tenantOf) (application.RegisterDutyPaymentGateRuleCommand, error) {
 	none := application.RegisterDutyPaymentGateRuleCommand{}
 	var document dutyPaymentGateRuleDocument
 	if err := decodeStrict(raw, &document); err != nil {
 		return none, fmt.Errorf("税费付款门禁规则登记输入不是本入口的形状：%w", err)
 	}
+	sourced, err := tenantSource(document.TenantID)
+	if err != nil {
+		return none, err
+	}
 	tenant, scope, action, boundary, err := gateKeyFrom(
-		document.TenantID, document.ScopeRef, document.Action, document.BoundaryRef)
+		sourced.String(), procedureWideWhenBlank(document.ScopeRef), document.Action, document.BoundaryRef)
 	if err != nil {
 		return none, err
 	}
@@ -453,13 +528,29 @@ type weightDiscrepancyGateRuleDocument struct {
 
 // WeightDiscrepancyGateRuleFromJSON 译装门禁里「毛重差异」那一道的规则登记。两形二选一由编排和领域构造把门，这里只做字面翻译。
 func WeightDiscrepancyGateRuleFromJSON(raw []byte) (application.RegisterWeightDiscrepancyGateRuleCommand, error) {
+	return weightDiscrepancyGateRuleFromJSON(raw, tenantFromDocument)
+}
+
+// WeightDiscrepancyGateRuleFromJSONForTenant 是在线口那一路：租户取操作者信封给的，批文带 tenantId 即拒。
+func WeightDiscrepancyGateRuleFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterWeightDiscrepancyGateRuleCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RegisterWeightDiscrepancyGateRuleCommand{}, err
+	}
+	return weightDiscrepancyGateRuleFromJSON(raw, injectedTenant(tenant))
+}
+
+func weightDiscrepancyGateRuleFromJSON(raw []byte, tenantSource tenantOf) (application.RegisterWeightDiscrepancyGateRuleCommand, error) {
 	none := application.RegisterWeightDiscrepancyGateRuleCommand{}
 	var document weightDiscrepancyGateRuleDocument
 	if err := decodeStrict(raw, &document); err != nil {
 		return none, fmt.Errorf("毛重差异门禁规则登记输入不是本入口的形状：%w", err)
 	}
+	sourced, err := tenantSource(document.TenantID)
+	if err != nil {
+		return none, err
+	}
 	tenant, scope, action, boundary, err := gateKeyFrom(
-		document.TenantID, document.ScopeRef, document.Action, document.BoundaryRef)
+		sourced.String(), procedureWideWhenBlank(document.ScopeRef), document.Action, document.BoundaryRef)
 	if err != nil {
 		return none, err
 	}

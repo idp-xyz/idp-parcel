@@ -193,13 +193,9 @@ export interface GateFindingRecord {
 }
 
 /**
- * 一份门禁条件目录连同全部已登记认定。findings 空数组是「此动作在此边界本就不受
- * 门禁」的如实一格(领域 FoldGateConclusion 折为不适用);「目录未登记 → 未决」表现
- * 为整份目录不在 gates 里。
- *
- * 这两格的含义与关闭义务那对**相反**(0008 自注、票 06 形状约束一):那边空清单是
- * 「无义务项」的中性事实,这边空清单是放行侧的绿灯,未登记才无从复核。页面文案因此
- * 不得照抄 ClosureObligationCatalogueRecord 那一份。
+ * 一份门禁条件目录连同全部已登记认定。notGuarded 是登记方明说「这一步不受门禁」;否则这一步要等海关放行,
+ * findings 是放行之外还要满足的前提,空数组即只等放行。「目录未登记 → 未决」表现为整份目录不在 gates 里。
+ * scope 为 * 的是随监管程序登的一份,管这个程序下全部报关批次;某批次另登的那份顶替它。
  */
 export interface GateConditionCatalogueRecord {
   scope: string;
@@ -207,6 +203,7 @@ export interface GateConditionCatalogueRecord {
   action: string;
   boundary: string;
   registeredAt: string;
+  notGuarded: boolean;
   findings: GateFindingRecord[];
 }
 
@@ -439,14 +436,17 @@ export function listDutyVerifications(
  * `registrationOutcomeLabels` 那张表对它逐格成立;换期限 / 持有人 / 额度在册上全是内容冲突
  * ——那是另一张凭证,走另一个身份登记。
  *
- * 案件事实那七个命令(就绪、提交授权及其撤销、关闭义务目录与明细、门禁发现)按票 02 的
- * 范围裁定本就不进写面——它们改的是案上此刻的事实,不是这个租户怎么配置。税费付款协作
- * 与核对两口的答案代数是另一族,见下面 DutyRegistrationKind。
+ * 门禁里税费付款、毛重差异两道的规则与门禁目录同键、随监管程序登一次,是配置,同在本类型;节点关务区域同此。
+ * 案上此刻的事实(就绪及其撤销、关闭核对清单与逐项)不在本类型:它们挂运营决定能力面,在清关单页「运营决定」签上登,
+ * 见 decisions.ts;门禁逐项认定只走受控 CLI。税费付款协作与核对两口的答案代数是另一族,见下面 DutyRegistrationKind。
  */
 export type CustomsRegistrationKind =
   | 'interpretation-rule'
   | 'case-requirement'
   | 'gate-catalog'
+  | 'duty-payment-gate-rule'
+  | 'weight-discrepancy-gate-rule'
+  | 'node-zone'
   | 'candidate-port'
   | 'declaration-path'
   | 'regulatory-credential';
@@ -455,6 +455,9 @@ export const customsRegistrationEndpoints: Record<CustomsRegistrationKind, strin
   'interpretation-rule': '/customs-interpretation-rule-registrations',
   'case-requirement': '/customs-case-requirement-registrations',
   'gate-catalog': '/customs-gate-catalog-registrations',
+  'duty-payment-gate-rule': '/customs-duty-payment-gate-rule-registrations',
+  'weight-discrepancy-gate-rule': '/customs-weight-discrepancy-gate-rule-registrations',
+  'node-zone': '/customs-node-zone-registrations',
   'candidate-port': '/customs-candidate-port-registrations',
   'declaration-path': '/customs-declaration-path-registrations',
   // 凭证取手工口（ADR-0236）：挂「运营决定」能力面、按 REGULATORY_CREDENTIAL_REGISTRATION 认证，服务端记下登记人。不带 manual
@@ -495,6 +498,8 @@ export const registrationOutcomeLabels: Record<string, string> = {
     '内容冲突——同键异内容绝不顶替,原行原样留着;续办先核对既有登记,改法随该册有无版本维而异',
   NOT_ACCEPTED: '受理门拒绝——缺件或形状不合,补齐后重登;原行不被顶替',
   COUNTRY_NOT_ENABLED: '口岸所在国租户此刻没启用——先在启用范围里启用这个国家，再重登',
+  // 只有挂靠登记会答这一格：税费付款、毛重差异两条规则挂在放行检查项目上。
+  NOT_REGISTERED: '它挂靠的放行检查项目还没登——先登同一步、同一监管程序的放行检查项目，再登这条规则',
 };
 
 // —— 税费付款协作事项与税费付款核对两口的在线登记(ADR-0085,票 sa-cc/07 步二) ——

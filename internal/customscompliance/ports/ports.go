@@ -84,6 +84,10 @@ type ExternalResultStore interface {
 	) ([]domain.LayerFact, error)
 }
 
+// ErrConfigurationParentNotRegistered 说一条登记所挂的那一行还没登：关闭义务项挂关闭核对清单，门禁认定与税费、毛重
+// 两条规则挂门禁目录。写口先查再写、查不到就交回它而不去撞外键——撞了外键，同一笔事务就中止了，编排答完也提交不了。
+var ErrConfigurationParentNotRegistered = errors.New("customs compliance: the registration it hangs on is not registered")
+
 // ErrLayerFactInconsistent 说同层一致性读面读回的某一行装不回领域对象（分层事实或放行事实的列坏了）：仓储
 // 不变量已破，重投多少次都是同一行坏。编排认出它就整笔报错，不答读不动——与在册事实的放行事实配不上层次同一格。
 var ErrLayerFactInconsistent = errors.New("customs compliance: a booked layer fact cannot be rebuilt")
@@ -269,10 +273,16 @@ type RestrictionHandoff interface {
 	HandOffRestriction(ctx context.Context, intent RestrictionHandoffIntent) error
 }
 
-// GateConditionView 按（范围+动作+边界）盘出参与门禁核对的前置条件逐项判断。前置
-// 条件目录与逐项判断来自监管程序与案内事实（实例半边）；configured=false 即目录未
-// 登记——未决，没有清单的门禁判断无从复核；空清单是「此动作在此边界不受门禁」的
-// 如实答案，与未登记分开。
+// GateConditions 是一格门禁目录读出来的：逐项认定，以及目录是否明说这一步不受门禁。受门禁而没有认定，是
+// 「只等放行」；不受门禁是另一格，不从空清单推。
+type GateConditions struct {
+	Findings   []domain.PreconditionFinding
+	NotGuarded bool
+}
+
+// GateConditionView 按（范围+动作+边界）盘出参与门禁核对的前置条件逐项判断。批次自己那一格优先，没有就取
+// 本程序全部批次那一格（domain.ProcedureWideScope）。configured=false 即两格都没登——未决，与目录明说不受门禁
+// 分开。
 type GateConditionView interface {
 	LoadPreconditionFindings(
 		ctx context.Context,
@@ -280,7 +290,7 @@ type GateConditionView interface {
 		scope domain.DecisionScopeReference,
 		action domain.GuardedAction,
 		boundary domain.CustomsProcedureReference,
-	) ([]domain.PreconditionFinding, bool, error)
+	) (GateConditions, bool, error)
 }
 
 // GateVerificationKey 是门禁核对的幂等键：判断身份三维（范围+动作+边界）加逐项判断
@@ -347,6 +357,13 @@ type GateVerificationHandoff interface {
 // 读数——三态原值与核对版本引用各成一行（票 sa-cc/06）——再加「毛重差异」那一道的读数。读数进指纹的理由：
 // 复测换了实测、或提交版本换了，门禁记录带的引用就该指向新的一次比较——那是另一版门禁判断，不是重放。
 // 两道都没挂时与 FindingsDigest 逐字节相同；只挂税费付款时与加毛重读数之前的指纹逐字节相同，旧行照旧能撞上。
+// ReleaseOnlyGateDigest 是「目录受门禁、没有放行之外的前置条件」那一版门禁的指纹。空清单的认定指纹已有
+// 主——目录明说不受门禁那一版；两版结论相反，共用一个指纹会让后一版读回前一版。
+func ReleaseOnlyGateDigest() string {
+	digest := sha256.Sum256([]byte("release-only"))
+	return hex.EncodeToString(digest[:])
+}
+
 func GateVersionDigest(
 	findings []domain.PreconditionFinding,
 	duty domain.DutyPaymentGateReading,
@@ -877,8 +894,8 @@ type ObligationInventoryRegistry interface {
 }
 
 // GateConditionRegistry 是 GateConditionView 的写口半边。目录与逐项判断分两个方法，
-// 同义务盘点的理由；这里那一格尤其要紧——目录登记了却空清单是「此动作在此边界本就
-// 不受门禁」，而目录未登记是未决，登记方必须分得开，否则就是用「查不到」冒充「不受管」。
+// 同义务盘点的理由。目录行带「不受门禁」一格：目录未登记是未决，明说不受门禁才放过，登记方必须分得开，
+// 否则就是用「查不到」冒充「不受管」。
 type GateConditionRegistry interface {
 	RegisterGateCatalog(
 		ctx context.Context,
@@ -886,6 +903,7 @@ type GateConditionRegistry interface {
 		scope domain.DecisionScopeReference,
 		action domain.GuardedAction,
 		boundary domain.CustomsProcedureReference,
+		notGuarded bool,
 		registeredAt time.Time,
 	) (CaseConfigurationSaveOutcome, error)
 	RegisterGateFinding(
@@ -1040,16 +1058,15 @@ type CaseRegisterCatalogueRead interface {
 }
 
 // GateConditionCatalogueEntry 是门禁条件目录上列的一行：目录行（范围+动作+边界三维
-// 键与登记时间）连同该门禁全部已登记的前置条件认定。Findings 直接用领域的
+// 键、是否不受门禁与登记时间）连同该门禁全部已登记的前置条件认定。Findings 直接用领域的
 // PreconditionFinding——认定封闭三值刻意没有「未知」格，读回集外取值在适配器上抛，
-// 不为读面折出第四格。空 Findings 是「此动作在此边界本就不受门禁」的如实一格（领域
-// FoldGateConclusion 折为不适用）；整行缺席才是「目录未登记 → 未决」。两格含义与
-// 关闭义务那对**相反**（0008 迁移自注）：这里空清单是「不受管」的绿灯，未登记才是
-// 无从复核；压成一个信号就是用「查不到」冒充「不受管」，等于把门禁放开。
+// 不为读面折出第四格。NotGuarded 是目录明说这一步不受门禁；受门禁而 Findings 空是「只等放行」；
+// 整行缺席才是「目录未登记 → 未决」。
 type GateConditionCatalogueEntry struct {
 	Scope        domain.DecisionScopeReference
 	Action       domain.GuardedAction
 	Boundary     domain.CustomsProcedureReference
+	NotGuarded   bool
 	RegisteredAt time.Time
 	Findings     []domain.PreconditionFinding
 	// DutyPaymentRule 是「税费付款」那一道登的规则（ADR-0137 决定三：目录行正文从「认定」扩成

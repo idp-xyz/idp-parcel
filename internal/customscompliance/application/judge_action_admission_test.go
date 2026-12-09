@@ -270,8 +270,8 @@ func TestAdmissionJudgementTakesANewIdentityWhenASourceChanges(t *testing.T) {
 		t.Fatalf("首判：%v", err)
 	}
 	beforeJudgement, beforeID := judged(t, before)
-	if beforeJudgement.Answer() != domain.AdmissionNotGuarded {
-		t.Fatalf("空清单门禁 = %s", beforeJudgement.Answer())
+	if beforeJudgement.Answer() != domain.AdmissionBlocked {
+		t.Fatalf("受门禁、空清单、没有放行 = %s", beforeJudgement.Answer())
 	}
 
 	fixture.conditions.findings = []domain.PreconditionFinding{finding(t, "SYN-PRE-EXPORT-DECL-RELEASED", domain.PreconditionMet)}

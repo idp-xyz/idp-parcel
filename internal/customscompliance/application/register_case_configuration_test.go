@@ -474,6 +474,9 @@ func (double *obligationStoreDouble) RegisterObligationItem(
 	_ context.Context, tenant domain.TenantID, caseRef domain.CustomsCaseID, registration ports.ObligationRegistration,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	key := tenant.String() + "|" + caseRef.String()
+	if !double.catalogs[key] {
+		return ports.CaseConfigurationSaveOutcomeInvalid, ports.ErrConfigurationParentNotRegistered
+	}
 	for _, existing := range double.items[key] {
 		if existing.Item.Obligation == registration.Item.Obligation {
 			return ports.CaseConfigurationAlreadyRegistered, nil
@@ -543,6 +546,19 @@ func TestReRegisteringAnObligationCatalogIsAlwaysExisting(t *testing.T) {
 	}
 }
 
+// 清单没建就登一项，答「未登记」而不是未决：未决在传输层是 500，而这件事关务人员自己补一步就能办。
+func TestAnObligationItemBeforeItsCatalogAnswersNotRegistered(t *testing.T) {
+	store := newObligationStore()
+	handler := application.NewRegisterCaseConfigurationHandler(application.RegisterCaseConfigurationDeps{
+		Obligations: store, ObligationView: store,
+	})
+	outcome, err := handler.RegisterObligationItem(t.Context(),
+		obligationItemCommand(t, domain.ObligationConcluded, configBaseAt))
+	if err != nil || outcome != application.ConfigurationNotRegistered {
+		t.Fatalf("清单没建时该答`未登记`：err=%v outcome=%v", err, outcome)
+	}
+}
+
 func TestReRegisteringAnObligationItemWithADifferentStateConflicts(t *testing.T) {
 	store := newObligationStore()
 	handler := application.NewRegisterCaseConfigurationHandler(application.RegisterCaseConfigurationDeps{
@@ -601,14 +617,16 @@ func TestReRegisteringAnObligationItemWithADifferentIntervalConflicts(t *testing
 // gateConfigStoreDouble 与 verify_release_gate_test.go 里的 gateStoreDouble 不是一
 // 回事：那个装的是门禁核对结果，这个装的是前置条件目录与逐项判断的登记内容。
 type gateConfigStoreDouble struct {
-	catalogs map[string]bool
-	findings map[string][]domain.PreconditionFinding
+	catalogs   map[string]bool
+	notGuarded map[string]bool
+	findings   map[string][]domain.PreconditionFinding
 }
 
 func newGateConfigStore() *gateConfigStoreDouble {
 	return &gateConfigStoreDouble{
-		catalogs: map[string]bool{},
-		findings: map[string][]domain.PreconditionFinding{},
+		catalogs:   map[string]bool{},
+		notGuarded: map[string]bool{},
+		findings:   map[string][]domain.PreconditionFinding{},
 	}
 }
 
@@ -619,13 +637,14 @@ func gateConfigKey(tenant domain.TenantID, scope domain.DecisionScopeReference,
 
 func (double *gateConfigStoreDouble) RegisterGateCatalog(
 	_ context.Context, tenant domain.TenantID, scope domain.DecisionScopeReference,
-	action domain.GuardedAction, boundary domain.CustomsProcedureReference, _ time.Time,
+	action domain.GuardedAction, boundary domain.CustomsProcedureReference, notGuarded bool, _ time.Time,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	key := gateConfigKey(tenant, scope, action, boundary)
 	if double.catalogs[key] {
 		return ports.CaseConfigurationAlreadyRegistered, nil
 	}
 	double.catalogs[key] = true
+	double.notGuarded[key] = notGuarded
 	return ports.CaseConfigurationRegistered, nil
 }
 
@@ -647,12 +666,12 @@ func (double *gateConfigStoreDouble) RegisterGateFinding(
 func (double *gateConfigStoreDouble) LoadPreconditionFindings(
 	_ context.Context, tenant domain.TenantID, scope domain.DecisionScopeReference,
 	action domain.GuardedAction, boundary domain.CustomsProcedureReference,
-) ([]domain.PreconditionFinding, bool, error) {
+) (ports.GateConditions, bool, error) {
 	key := gateConfigKey(tenant, scope, action, boundary)
 	if !double.catalogs[key] {
-		return nil, false, nil
+		return ports.GateConditions{}, false, nil
 	}
-	return double.findings[key], true, nil
+	return ports.GateConditions{Findings: double.findings[key], NotGuarded: double.notGuarded[key]}, true, nil
 }
 
 func gateCatalogCommand(t *testing.T) application.RegisterGateCatalogCommand {
@@ -705,8 +724,9 @@ func TestReRegisteringAGateFindingWithADifferentStateConflicts(t *testing.T) {
 	}
 }
 
-// 只登目录不登任何前置条件，是「此动作在此边界本就不受门禁」的如实登记，必须登得出来。
-func TestAGateCatalogAloneIsRegisteredAndFoldsToNotApplicable(t *testing.T) {
+// Covers: 目录带「受不受门禁」一格。只登目录是受门禁、空清单（只等放行）；同键改成不受门禁是冲突，不顶掉；
+// 明说不受门禁的那一格登得出来、重放答已存在。
+func TestAGateCatalogCarriesWhetherTheStepIsGuarded(t *testing.T) {
 	store := newGateConfigStore()
 	handler := application.NewRegisterCaseConfigurationHandler(application.RegisterCaseConfigurationDeps{
 		Gates: store, GateView: store,
@@ -718,14 +738,26 @@ func TestAGateCatalogAloneIsRegisteredAndFoldsToNotApplicable(t *testing.T) {
 	}
 
 	command := gateCatalogCommand(t)
-	findings, configured, err := store.LoadPreconditionFindings(t.Context(),
+	conditions, configured, err := store.LoadPreconditionFindings(t.Context(),
 		command.TenantID, command.Scope, command.Action, command.Boundary)
-	if err != nil || !configured {
-		t.Fatalf("登了目录却答未配置：err=%v configured=%v", err, configured)
+	if err != nil || !configured || conditions.NotGuarded || len(conditions.Findings) != 0 {
+		t.Fatalf("只登目录该是受门禁、空清单：err=%v configured=%v %+v", err, configured, conditions)
 	}
-	conclusion, err := domain.FoldGateConclusion(findings)
-	if err != nil || conclusion != domain.GateNotApplicable {
-		t.Fatalf("空清单没折成`不适用`：err=%v conclusion=%v", err, conclusion)
+
+	flipped := gateCatalogCommand(t)
+	flipped.NotGuarded = true
+	if outcome, err := handler.RegisterGateCatalog(t.Context(), flipped); err != nil || outcome != application.ConfigurationContentConflict {
+		t.Fatalf("同键改成不受门禁该是冲突：err=%v outcome=%v", err, outcome)
+	}
+
+	delivery := gateCatalogCommand(t)
+	delivery.Action = domain.FinalDelivery
+	delivery.NotGuarded = true
+	if outcome, err := handler.RegisterGateCatalog(t.Context(), delivery); err != nil || outcome != application.ConfigurationRegistered {
+		t.Fatalf("登不受门禁的一格：err=%v outcome=%v", err, outcome)
+	}
+	if outcome, err := handler.RegisterGateCatalog(t.Context(), delivery); err != nil || outcome != application.ConfigurationExisting {
+		t.Fatalf("重放不受门禁的一格该是已存在：err=%v outcome=%v", err, outcome)
 	}
 }
 
