@@ -50,6 +50,7 @@ const (
 	commandExpectedCostSupplier        = "expected-cost-supplier-backfill"
 	commandReweighAdjustmentAdoption   = "reweigh-adjustment-adoption"
 	commandOperatingBasisAdoption      = "operating-basis-adoption"
+	commandOperatingConversion         = "operating-conversion"
 	commandDirectOperatingRederive     = "direct-operating-rederive"
 )
 
@@ -84,6 +85,7 @@ var allCommands = []string{
 	commandExpectedCostSupplier,
 	commandReweighAdjustmentAdoption,
 	commandOperatingBasisAdoption,
+	commandOperatingConversion,
 	commandDirectOperatingRederive,
 }
 
@@ -476,6 +478,8 @@ func commandFor(command string, raw []byte) (dispatchFunc, error) {
 		return reweighAdjustmentAdoptionCommand(raw)
 	case commandOperatingBasisAdoption:
 		return operatingBasisAdoptionCommand(raw)
+	case commandOperatingConversion:
+		return operatingConversionCommand(raw)
 	case commandDirectOperatingRederive:
 		return directOperatingRederiveCommand(raw)
 	default:
@@ -494,6 +498,21 @@ func operatingBasisAdoptionCommand(raw []byte) (dispatchFunc, error) {
 			return "", 0, err
 		}
 		message, code := catalogueAnswer(commandOperatingBasisAdoption, effect, tenant.String())
+		return message, code, nil
+	}, nil
+}
+
+func operatingConversionCommand(raw []byte) (dispatchFunc, error) {
+	tenant, conversion, err := registrationjson.OperatingConversionFromJSON(raw)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, registrar registrar) (string, int, error) {
+		effect, err := registrar.conversions.Register(ctx, tenant, conversion)
+		if err != nil {
+			return "", 0, err
+		}
+		message, code := catalogueAnswer(commandOperatingConversion, effect, tenant.String()+" "+conversion.From())
 		return message, code, nil
 	}, nil
 }

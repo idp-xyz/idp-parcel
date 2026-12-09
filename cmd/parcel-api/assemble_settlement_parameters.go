@@ -39,6 +39,7 @@ type settlementParameterRegistrar struct {
 	feeMappings      *application.RegisterFeeItemMappingHandler
 	reweighAdoptions *application.RegisterReweighAdjustmentAdoptionHandler
 	basisAdoptions   *application.RegisterOperatingBasisAdoptionHandler
+	conversions      *application.RegisterOperatingConversionHandler
 	transactor       bentoapp.Transactor
 }
 
@@ -199,6 +200,19 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("经营口径采用登记", err)
 	}
+	conversionStore, err := sapostgres.NewOperatingConversions(db)
+	if err != nil {
+		return fail("经营核算换算册", err)
+	}
+	// 登了换算同笔重算这一户的直接成本毛利，用的是与事实到来时同一只派生编排。
+	rederiver, err := directOperatingNotifier(db, clock)
+	if err != nil {
+		return fail("直接成本毛利派生", err)
+	}
+	conversionHandler, err := application.NewRegisterOperatingConversionHandler(conversionStore, rederiver, clock)
+	if err != nil {
+		return fail("经营核算换算登记", err)
+	}
 	return &settlementParameterRegistrar{
 		accounts:         accountHandler,
 		catalogues:       catalogueHandler,
@@ -215,6 +229,7 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 		feeMappings:      feeItemMappingHandler,
 		reweighAdoptions: reweighAdoptionHandler,
 		basisAdoptions:   basisAdoptionHandler,
+		conversions:      conversionHandler,
 		transactor:       db.Transactor(),
 	}, nil
 }
@@ -481,6 +496,18 @@ func parameterStepFor(kind string, raw []byte) (parameterStep, error) {
 				return settlementhttp.ParameterAnswer{}, err
 			}
 			return catalogueOutcome(effect, "经营口径")
+		}, nil
+	case "operating-conversion":
+		tenant, conversion, err := registrationjson.OperatingConversionFromJSON(raw)
+		if err != nil {
+			return nil, rejected(err)
+		}
+		return func(ctx context.Context, r *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+			effect, err := r.conversions.Register(ctx, tenant, conversion)
+			if err != nil {
+				return settlementhttp.ParameterAnswer{}, err
+			}
+			return catalogueOutcome(effect, conversion.From())
 		}, nil
 	}
 	return nil, settlementhttp.RejectedInput{Detail: fmt.Sprintf("kind：在线口不收 %q 这本册", kind)}

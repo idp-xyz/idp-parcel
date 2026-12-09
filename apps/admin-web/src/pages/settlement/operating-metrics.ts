@@ -1,4 +1,6 @@
-import type { DirectOperatingDispositionRecord, OperatingResultListResponseBody, OperatingResultRecord } from './api';
+import type { DirectOperatingDispositionRecord, OperatingComponentConversion, OperatingResultListResponseBody, OperatingResultRecord } from './api';
+import { formatMoney } from './money';
+import { currentRefdataNames, type RefdataNames } from '../refdata-names';
 
 /** 经营结果表的一行：有组成项的快照，或答不出毛利的当前答案。两种不能并成「毛利为空」。 */
 export type OperatingMetricsRow =
@@ -38,11 +40,22 @@ const dispositionReasonWords: Record<string, string> = {
   SUPPLIER_COST_UNAUDITED: '有一段还没审出应付，供应商账单审完才出',
   CUSTOMER_SIDE_MISSING: '只有供应商成本，客户费用还没有',
   SUPPLIER_SIDE_MISSING: '只有客户费用，供应商成本还没有',
-  CURRENCY_MIXED: '客户费用与各段成本币种不同，不换算',
-  CURRENCY_CHANGED: '这一对换了币种，下一次计算按新币种重出',
+  CURRENCY_MIXED: '客户费用与各段成本币种不同，这一户还没登本位币换算',
+  CONVERSION_UNREGISTERED: '有一种币还没登折成本位币用的汇率序列',
+  RATE_UNAVAILABLE: '那一刻取不到在用汇率：汇率序列没有复核通过的版本，或那一期没登',
 };
 
 export function dispositionReasonText(reason: string | undefined): string {
   if (!reason) return '不出毛利';
   return dispositionReasonWords[reason] ?? reason;
+}
+
+/** 换算过的那一项怎么来的：「SGD 4.60 × 5.35（IDP-FX-SGD-CNY v2）」。原币按它自己的小数位写。 */
+export function conversionText(
+  conversion: OperatingComponentConversion | undefined,
+  names: RefdataNames = currentRefdataNames(),
+): string {
+  if (!conversion) return '';
+  const original = formatMoney(conversion.originalAmount, '', conversion.originalCurrency, names);
+  return `${conversion.originalCurrency} ${original} × ${conversion.rate}（${conversion.series} ${conversion.seriesVersion}）`;
 }

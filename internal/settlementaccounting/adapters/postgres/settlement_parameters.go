@@ -44,6 +44,7 @@ var settlementParameterRegisters = []struct{ register, table, order string }{
 	{"supplier-audit-authority", "supplier_audit_authority", "supplier_id, legal_entity_id"},
 	{"audit-escalation-ceiling", "audit_escalation_ceiling", "supplier_id, legal_entity_id, currency"},
 	{"operating-basis-adoption", "operating_basis_adoption", "recorded_at"},
+	{"operating-conversion", "operating_conversion", "from_currency"},
 }
 
 // rowAsText 把一行读成「列名 → 串」：时刻经 to_jsonb 成 ISO 串，空格丢掉。租户与入库时刻不是这本册的内容，不出。

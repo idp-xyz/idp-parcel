@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"sort"
 
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -37,8 +38,9 @@ const (
 	DirectReasonCustomerSideMissing DirectOperatingReason = "CUSTOMER_SIDE_MISSING"
 	DirectReasonSupplierSideMissing DirectOperatingReason = "SUPPLIER_SIDE_MISSING"
 	// 待判断
-	DirectReasonCurrencyMixed   DirectOperatingReason = "CURRENCY_MIXED"
-	DirectReasonCurrencyChanged DirectOperatingReason = "CURRENCY_CHANGED"
+	DirectReasonCurrencyMixed          DirectOperatingReason = "CURRENCY_MIXED"
+	DirectReasonConversionUnregistered DirectOperatingReason = "CONVERSION_UNREGISTERED"
+	DirectReasonRateUnavailable        DirectOperatingReason = "RATE_UNAVAILABLE"
 )
 
 func (disposition DirectOperatingDisposition) String() string {
@@ -71,6 +73,8 @@ type DirectOperatingNotifier interface {
 // DeriveDirectOperatingResultsHandler 在已采用的口径上选料，然后调既有的 Derive 或 Rederive。
 // 没采用就不调。读口不走这里。
 type DeriveDirectOperatingResultsHandler struct {
+	conversions  ports.OperatingConversionStore
+	rates        ports.OperatingRateView
 	adoptions    ports.OperatingBasisAdoptionStore
 	facts        ports.ParcelDirectFactsView
 	dispositions ports.DirectOperatingDispositionStore
@@ -101,6 +105,37 @@ type DeriveDirectOperatingResultsDeps struct {
 
 var _ DirectOperatingNotifier = (*DeriveDirectOperatingResultsHandler)(nil)
 
+// WithConversion 装上经营核算按本位币换算：换算册与汇率读口。生产装配必须装上；不装就照旧只在同币种时出毛利。
+func (handler *DeriveDirectOperatingResultsHandler) WithConversion(
+	conversions ports.OperatingConversionStore,
+	rates ports.OperatingRateView,
+) *DeriveDirectOperatingResultsHandler {
+	handler.conversions, handler.rates = conversions, rates
+	return handler
+}
+
+// conversionPlan 是这一户此刻的换算登记：本位币与各外币的汇率序列。reporting 空即没登记。
+type conversionPlan struct {
+	reporting string
+	series    map[string]string
+}
+
+func (handler *DeriveDirectOperatingResultsHandler) conversionPlanOf(ctx context.Context, tenant domain.TenantID) (conversionPlan, error) {
+	plan := conversionPlan{series: map[string]string{}}
+	if handler.conversions == nil || handler.rates == nil {
+		return plan, nil
+	}
+	rows, err := handler.conversions.ListOperatingConversions(ctx, tenant)
+	if err != nil {
+		return plan, fmt.Errorf("direct operating results: conversions: %w", err)
+	}
+	for _, row := range rows {
+		plan.reporting = row.Reporting()
+		plan.series[row.From()] = row.Series()
+	}
+	return plan, nil
+}
+
 func (handler *DeriveDirectOperatingResultsHandler) AfterParcel(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -117,11 +152,15 @@ func (handler *DeriveDirectOperatingResultsHandler) AfterParcel(
 	if err != nil {
 		return fmt.Errorf("direct operating results: facts: %w", err)
 	}
+	plan, err := handler.conversionPlanOf(ctx, tenant)
+	if err != nil {
+		return err
+	}
 	for _, basis := range []domain.OperatingBasis{domain.EstimatedBasis, domain.ConfirmedBasis} {
 		if !adoption.Adopts(basis) {
 			continue
 		}
-		if err := handler.one(ctx, tenant, parcel, basis, facts); err != nil {
+		if err := handler.one(ctx, tenant, parcel, basis, facts, plan); err != nil {
 			return err
 		}
 	}
@@ -201,6 +240,7 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	parcel domain.ParcelReference,
 	basis domain.OperatingBasis,
 	facts ports.ParcelDirectFacts,
+	plan conversionPlan,
 ) error {
 	// 形态读不到，或还挂着要分摊才归得到的共享成本，或供应商金额不能唯一指到这一件：都不出毛利。
 	switch {
@@ -237,9 +277,23 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	// 已确认口径把这一件上的审核应付与贷项逐笔各计一次、相加：基础运费、承运商事后的调整、分段通过的各段都是真认下的
 	// 钱，落在哪一期账单上与按件毛利无关。同一版预期成本被重复通过由审核口按那一版的金额挡，不在这里挑。
 	// 按包裹的直接成本不占对账单账期，键上固定用产品词，同一包裹同一口径一行。预估与已确认都用它。
-	currency, ok := oneCurrency(customer, supplier, credits)
-	if !ok {
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingPendingJudgment, DirectReasonCurrencyMixed)
+	currency := plan.reporting
+	if currency == "" {
+		// 没登换算：照旧只在同币种时出数，不替租户挑本位币。
+		single, ok := oneCurrency(customer, supplier, credits)
+		if !ok {
+			return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingPendingJudgment, DirectReasonCurrencyMixed)
+		}
+		currency = single
+	} else {
+		var reason DirectOperatingReason
+		var err error
+		if customer, supplier, credits, reason, err = handler.toReporting(ctx, tenant, plan, customer, supplier, credits); err != nil {
+			return err
+		}
+		if reason != "" {
+			return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingPendingJudgment, reason)
+		}
 	}
 	directives := componentsOf(basis, customer, supplier, credits)
 	return handler.persist(ctx, tenant, parcel.String(), directOperatingPeriod, basis, currency, directives)
@@ -257,6 +311,89 @@ func sidesOf(basis domain.OperatingBasis, facts ports.ParcelDirectFacts) (custom
 	default:
 		return nil, nil, nil
 	}
+}
+
+// toReporting 把三组金额都折成本位币：同是本位币的原样，别的币照它的时刻取在用汇率、按两种币的最小单位位数折算，
+// 四舍五入到本位币的最小单位（逢半远离零），每一项留下原币金额与所用汇率版本。哪一种币没登序列、哪一刻取不到汇率，
+// 整件答待判断并说是哪一种，不拿别的时刻的汇率顶。
+func (handler *DeriveDirectOperatingResultsHandler) toReporting(
+	ctx context.Context,
+	tenant domain.TenantID,
+	plan conversionPlan,
+	groups ...[]ports.DirectAmount,
+) (customer, supplier, credits []ports.DirectAmount, reason DirectOperatingReason, err error) {
+	converted := make([][]ports.DirectAmount, len(groups))
+	reportingScale, ok := handler.rates.MinorScale(plan.reporting)
+	if !ok {
+		return nil, nil, nil, DirectReasonConversionUnregistered, nil
+	}
+	for index, group := range groups {
+		for _, amount := range group {
+			if amount.Currency == plan.reporting {
+				converted[index] = append(converted[index], amount)
+				continue
+			}
+			series, registered := plan.series[amount.Currency]
+			fromScale, known := handler.rates.MinorScale(amount.Currency)
+			if !registered || !known {
+				return nil, nil, nil, DirectReasonConversionUnregistered, nil
+			}
+			rate, found, err := handler.rates.RateAt(ctx, tenant, series, amount.At)
+			if err != nil {
+				return nil, nil, nil, "", fmt.Errorf("direct operating results: rate %s at %s: %w", series, amount.At, err)
+			}
+			if !found {
+				return nil, nil, nil, DirectReasonRateUnavailable, nil
+			}
+			minor, ok := convertMinor(amount.AmountMinor, rate.Rate, fromScale, reportingScale)
+			if !ok {
+				return nil, nil, nil, DirectReasonRateUnavailable, nil
+			}
+			converted[index] = append(converted[index], ports.DirectAmount{
+				Source: amount.Source, Currency: plan.reporting, AmountMinor: minor, At: amount.At,
+				Conversion: &domain.ComponentConversion{
+					OriginalCurrency: amount.Currency, OriginalMinor: amount.AmountMinor,
+					Series: rate.Series, SeriesVersion: rate.SeriesVersion, Rate: rate.Rate, At: amount.At,
+				},
+			})
+		}
+	}
+	return converted[0], converted[1], converted[2], "", nil
+}
+
+// convertMinor 按「1 单位外币折 rate 本位币」把外币最小单位折成本位币最小单位，逢半远离零。汇率读不成数答假。
+func convertMinor(amount int64, rate string, fromScale, toScale int) (int64, bool) {
+	value, ok := new(big.Rat).SetString(rate)
+	if !ok || value.Sign() <= 0 {
+		return 0, false
+	}
+	value.Mul(value, new(big.Rat).SetInt64(amount))
+	shift := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(abs(toScale-fromScale))), nil)
+	if toScale >= fromScale {
+		value.Mul(value, new(big.Rat).SetInt(shift))
+	} else {
+		value.Quo(value, new(big.Rat).SetInt(shift))
+	}
+	negative := value.Sign() < 0
+	value.Abs(value)
+	quotient, remainder := new(big.Int).QuoRem(value.Num(), value.Denom(), new(big.Int))
+	if new(big.Int).Mul(remainder, big.NewInt(2)).Cmp(value.Denom()) >= 0 {
+		quotient.Add(quotient, big.NewInt(1))
+	}
+	if !quotient.IsInt64() {
+		return 0, false
+	}
+	if negative {
+		return -quotient.Int64(), true
+	}
+	return quotient.Int64(), true
+}
+
+func abs(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
 }
 
 func oneCurrency(groups ...[]ports.DirectAmount) (string, bool) {
@@ -287,16 +424,19 @@ func componentsOf(basis domain.OperatingBasis, customer, supplier, credits []por
 	for _, amount := range customer {
 		directives = append(directives, ComponentDirective{
 			Source: amount.Source, Role: customerRole, Effect: domain.IncreasesResult, AmountMinor: amount.AmountMinor,
+			Conversion: amount.Conversion,
 		})
 	}
 	for _, amount := range supplier {
 		directives = append(directives, ComponentDirective{
 			Source: amount.Source, Role: supplierRole, Effect: domain.DecreasesResult, AmountMinor: amount.AmountMinor,
+			Conversion: amount.Conversion,
 		})
 	}
 	for _, amount := range credits {
 		directives = append(directives, ComponentDirective{
 			Source: amount.Source, Role: domain.SupplierCreditNoteRole, Effect: domain.IncreasesResult, AmountMinor: amount.AmountMinor,
+			Conversion: amount.Conversion,
 		})
 	}
 	sort.Slice(directives, func(i, j int) bool {
@@ -327,10 +467,15 @@ func (handler *DeriveDirectOperatingResultsHandler) persist(
 	}
 	if found {
 		got, _ := existing.Result.Margin()
-		// 重派生沿用原快照的币种。整对换成另一种币不能借它换币，也不在这里换算。
+		// 重派生沿用原快照的币种，不能借它换币：登了本位币之后、或整对换成另一种币，撤下旧快照，按此刻的币种重新派生一份。
 		if got.String() != currency {
-			return handler.disposition(ctx, tenant, mustParcel(scope), basis, DirectOperatingPendingJudgment, DirectReasonCurrencyChanged)
+			if err := handler.dispositions.ForgetDirectOperatingAnswer(ctx, tenant, scope, basis); err != nil {
+				return err
+			}
+			found = false
 		}
+	}
+	if found {
 		if componentsMatch(existing.Result.Components(), directives) {
 			return handler.dispositions.ClearDirectOperatingDisposition(ctx, tenant, scope, basis)
 		}
@@ -396,7 +541,8 @@ func componentsMatch(stored []domain.ResultComponent, directives []ComponentDire
 	})
 	for i := range left {
 		if left[i].Source.String() != directives[i].Source || left[i].Role != directives[i].Role ||
-			left[i].Effect != directives[i].Effect || left[i].AmountMinor != directives[i].AmountMinor {
+			left[i].Effect != directives[i].Effect || left[i].AmountMinor != directives[i].AmountMinor ||
+			!left[i].Conversion.Equal(directives[i].Conversion) {
 			return false
 		}
 	}
@@ -406,7 +552,12 @@ func componentsMatch(stored []domain.ResultComponent, directives []ComponentDire
 func directVersion(directives []ComponentDirective) string {
 	var raw string
 	for _, directive := range directives {
-		raw += directive.Source + "\x1f" + directive.Role.String() + "\x1f" + directive.Effect.String() + "\x1f" + fmt.Sprint(directive.AmountMinor) + "\n"
+		raw += directive.Source + "\x1f" + directive.Role.String() + "\x1f" + directive.Effect.String() + "\x1f" + fmt.Sprint(directive.AmountMinor)
+		if conversion := directive.Conversion; conversion != nil {
+			raw += "\x1f" + conversion.OriginalCurrency + "\x1f" + fmt.Sprint(conversion.OriginalMinor) + "\x1f" + conversion.Series +
+				"\x1f" + conversion.SeriesVersion + "\x1f" + conversion.Rate + "\x1f" + conversion.At.UTC().Format("2006-01-02T15:04:05.999999Z")
+		}
+		raw += "\n"
 	}
 	sum := sha256.Sum256([]byte(raw))
 	return "direct-" + hex.EncodeToString(sum[:8])

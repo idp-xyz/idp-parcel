@@ -210,9 +210,10 @@ func directAmounts(ctx context.Context, querier directAmountQuery, query, tenant
 	var amounts []ports.DirectAmount
 	for rows.Next() {
 		var amount ports.DirectAmount
-		if err := rows.Scan(&amount.Source, &amount.Currency, &amount.AmountMinor); err != nil {
+		if err := rows.Scan(&amount.Source, &amount.Currency, &amount.AmountMinor, &amount.At); err != nil {
 			return nil, err
 		}
+		amount.At = amount.At.UTC()
 		amounts = append(amounts, amount)
 	}
 	if err := rows.Err(); err != nil {
@@ -225,7 +226,9 @@ func directAmounts(ctx context.Context, querier directAmountQuery, query, tenant
 const customerAmountSQL = `
 SELECT charge.charge_id,
        charge.settlement_currency,
-       charge.settlement_minor
+       charge.settlement_minor,
+       CASE WHEN $3::boolean THEN COALESCE(charge.confirmed_at, charge.formed_at)
+            ELSE COALESCE(charge.source_occurred_at, charge.formed_at) END
   FROM settlement_accounting.sell_evaluation_request AS request
   JOIN settlement_accounting.customer_charge AS charge
     ON charge.tenant_id = request.tenant_id
@@ -245,7 +248,8 @@ SELECT charge.charge_id,
 const expectedCostSQL = `
 SELECT cost.version,
        cost.settlement_currency,
-       cost.settlement_minor
+       cost.settlement_minor,
+       cost.occurred_at
   FROM settlement_accounting.supplier_expected_cost AS cost
  WHERE cost.tenant_id = $1
    AND NOT cost.withdrawn
@@ -274,7 +278,8 @@ SELECT cost.version,
 UNION ALL
 SELECT adjustment.version,
        adjustment.currency,
-       adjustment.amount_minor
+       adjustment.amount_minor,
+       adjustment.registered_at
   FROM settlement_accounting.supplier_cost_adjustment AS adjustment
  WHERE adjustment.tenant_id = $1
    AND adjustment.parcel_id = $2
@@ -285,7 +290,8 @@ SELECT adjustment.version,
 const payableSQL = `
 SELECT payable.payable_id,
        payable.currency,
-       payable.amount_minor
+       payable.amount_minor,
+       payable.audited_at
   FROM settlement_accounting.audited_payable AS payable
   JOIN settlement_accounting.supplier_expected_cost AS cost
     ON cost.tenant_id = payable.tenant_id
@@ -310,7 +316,8 @@ SELECT payable.payable_id,
 UNION ALL
 SELECT payable.payable_id,
        payable.currency,
-       payable.amount_minor
+       payable.amount_minor,
+       payable.audited_at
   FROM settlement_accounting.audited_payable AS payable
   JOIN settlement_accounting.supplier_cost_adjustment AS adjustment
     ON adjustment.tenant_id = payable.tenant_id
@@ -323,7 +330,8 @@ SELECT payable.payable_id,
 const creditSQL = `
 SELECT note.note_id || '@' || note.note_version,
        note.currency,
-       note.amount_minor
+       note.amount_minor,
+       COALESCE(note.issued_at, note.recorded_at)
   FROM settlement_accounting.supplier_credit_note AS note
   JOIN settlement_accounting.audited_payable AS payable
     ON payable.tenant_id = note.tenant_id
@@ -357,7 +365,8 @@ SELECT note.note_id || '@' || note.note_version,
 UNION ALL
 SELECT note.note_id || '@' || note.note_version,
        note.currency,
-       note.amount_minor
+       note.amount_minor,
+       COALESCE(note.issued_at, note.recorded_at)
   FROM settlement_accounting.supplier_credit_note AS note
   JOIN settlement_accounting.audited_payable AS payable
     ON payable.tenant_id = note.tenant_id

@@ -352,12 +352,35 @@ func payableAndCreditRolesOf(basis OperatingBasis) (payable, credit ComponentRol
 	}
 }
 
-// ResultComponent 是经营结果的一个组成项：来源、角色、方向与金额。
+// ResultComponent 是经营结果的一个组成项：来源、角色、方向与金额。按本位币换算过的那一项另带 Conversion，
+// 金额已是本位币；同币种的没有它。
 type ResultComponent struct {
 	Source      ComponentSourceReference
 	Role        ComponentRole
 	Effect      ComponentEffect
 	AmountMinor int64
+	Conversion  *ComponentConversion
+}
+
+// ComponentConversion 记一项组成是从哪一笔原币金额、按哪条汇率序列的哪一版、在哪一刻的取值折来的：
+// 换算留痕照计价那一条，保留原币金额与所用汇率序列版本，汇率更正之后已出的毛利不跟着变。
+type ComponentConversion struct {
+	OriginalCurrency string
+	OriginalMinor    int64
+	Series           string
+	SeriesVersion    string
+	Rate             string
+	At               time.Time
+}
+
+// Equal 判两份换算留痕是不是同一份；都没有也算相同。
+func (conversion *ComponentConversion) Equal(other *ComponentConversion) bool {
+	if conversion == nil || other == nil {
+		return conversion == nil && other == nil
+	}
+	return conversion.OriginalCurrency == other.OriginalCurrency && conversion.OriginalMinor == other.OriginalMinor &&
+		conversion.Series == other.Series && conversion.SeriesVersion == other.SeriesVersion &&
+		conversion.Rate == other.Rate && conversion.At.Equal(other.At)
 }
 
 // OperatingScopeReference 指名指标的分析范围（客户、产品、线路、法人……）。

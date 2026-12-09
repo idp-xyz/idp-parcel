@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { classifyOperatingMetrics, dispositionReasonText } from './operating-metrics';
+import { classifyOperatingMetrics, conversionText, dispositionReasonText } from './operating-metrics';
 import type { OperatingResultListResponseBody } from './api';
 
 const page = { size: 0, next: null, total: 0 };
@@ -60,4 +60,15 @@ test('答不出毛利的原因译成要做的事；没有原因的旧答案照�
   equal(dispositionReasonText('SUPPLIER_COST_UNAUDITED'), '有一段还没审出应付，供应商账单审完才出');
   equal(dispositionReasonText(undefined), '不出毛利');
   equal(dispositionReasonText('SOMETHING_NEW'), 'SOMETHING_NEW');
+});
+
+test('换算过的一项写出原币、汇率与所用序列版本', () => {
+  equal(
+    conversionText(
+      { originalCurrency: 'SGD', originalAmount: '460', series: 'SYN-FX-SGD-CNY', seriesVersion: 'v2', rate: '5.35', at: '2026-12-05T08:00:00Z' },
+      { countries: new Map(), currencies: new Map(), currencyScales: new Map([['SGD', 2]]) },
+    ),
+    'SGD 4.60 × 5.35（SYN-FX-SGD-CNY v2）',
+  );
+  equal(conversionText(undefined), '');
 });

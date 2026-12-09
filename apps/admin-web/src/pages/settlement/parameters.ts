@@ -362,6 +362,26 @@ export const parameterRegisters: readonly ParameterRegister[] = [
       ],
     },
   },
+  {
+    id: 'operating-conversion',
+    label: '本位币换算',
+    group: 'operating',
+    // 汇率序列本身不写是哪两种币，「这种外币用哪条」由租户登，页面不从序列编号猜。
+    purpose:
+      '客户费用与各段成本币种不同时，各笔照它那一刻的在用汇率折成本位币再算毛利。一户一种本位币；每种外币登一行，指一条计价里已复核的汇率序列（1 单位外币折多少本位币）。',
+    columns: [
+      { field: 'from_currency', label: '外币' },
+      { field: 'reporting_currency', label: '本位币' },
+      { field: 'series_id', label: '汇率序列' },
+    ],
+    form: {
+      fields: [
+        text('fromCurrency', '外币', { placeholder: 'SGD' }),
+        text('reportingCurrency', '本位币', { placeholder: 'CNY', hint: '一户只能有一种；登过之后再登别的算冲突' }),
+        text('seriesId', '汇率序列', { hint: '计价「参考序列」里汇率那一种的序列编号，取值须是 1 单位外币折多少本位币' }),
+      ],
+    },
+  },
 ];
 
 /** 登记口答复的中文。 */

@@ -31,10 +31,41 @@ func NewOperatingResults(db *bentopg.DB) (*OperatingResults, error) {
 // 列是 jsonb，改元素形状无需迁移，但写侧与读侧必须同笔改——读回旧形状译不出角色，而表
 // 此刻 0 行，这一点无历史负担。
 type componentRow struct {
-	Source      string `json:"source"`
-	Role        string `json:"role"`
-	Effect      string `json:"effect"`
-	AmountMinor int64  `json:"amountMinor"`
+	Source      string         `json:"source"`
+	Role        string         `json:"role"`
+	Effect      string         `json:"effect"`
+	AmountMinor int64          `json:"amountMinor"`
+	Conversion  *conversionRow `json:"conversion,omitempty"`
+}
+
+// conversionRow 是按本位币换算过的那一项的留痕；同币种的组成没有这一格，旧行读回也没有。
+type conversionRow struct {
+	OriginalCurrency string    `json:"originalCurrency"`
+	OriginalMinor    int64     `json:"originalMinor"`
+	Series           string    `json:"series"`
+	SeriesVersion    string    `json:"seriesVersion"`
+	Rate             string    `json:"rate"`
+	At               time.Time `json:"at"`
+}
+
+func conversionRowOf(conversion *domain.ComponentConversion) *conversionRow {
+	if conversion == nil {
+		return nil
+	}
+	return &conversionRow{
+		OriginalCurrency: conversion.OriginalCurrency, OriginalMinor: conversion.OriginalMinor,
+		Series: conversion.Series, SeriesVersion: conversion.SeriesVersion, Rate: conversion.Rate, At: conversion.At.UTC(),
+	}
+}
+
+func (row *conversionRow) domain() *domain.ComponentConversion {
+	if row == nil {
+		return nil
+	}
+	return &domain.ComponentConversion{
+		OriginalCurrency: row.OriginalCurrency, OriginalMinor: row.OriginalMinor,
+		Series: row.Series, SeriesVersion: row.SeriesVersion, Rate: row.Rate, At: row.At.UTC(),
+	}
 }
 
 func (repository *OperatingResults) FindByKey(
@@ -219,6 +250,7 @@ func marshalComponents(components []domain.ResultComponent) ([]byte, error) {
 			Role:        component.Role.String(),
 			Effect:      component.Effect.String(),
 			AmountMinor: component.AmountMinor,
+			Conversion:  conversionRowOf(component.Conversion),
 		})
 	}
 	return json.Marshal(rows)
@@ -248,6 +280,7 @@ func unmarshalComponents(raw []byte) ([]domain.ResultComponent, error) {
 			Role:        role,
 			Effect:      effect,
 			AmountMinor: row.AmountMinor,
+			Conversion:  row.Conversion.domain(),
 		})
 	}
 	return components, nil

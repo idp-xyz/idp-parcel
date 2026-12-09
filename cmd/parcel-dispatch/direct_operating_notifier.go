@@ -6,6 +6,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/operatingconversion"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 )
@@ -57,6 +58,9 @@ func directOperatingNotifier(db *bentopg.DB, clock systemClock) (saapplication.D
 	})
 	if err != nil {
 		return nil, fmt.Errorf("direct operating results: %w", err)
+	}
+	if err := operatingconversion.Wire(db, handler); err != nil {
+		return nil, fmt.Errorf("direct operating conversion: %w", err)
 	}
 	return handler, nil
 }

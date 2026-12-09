@@ -481,6 +481,18 @@ export interface OperatingComponentRecord {
   /** 封闭二格 INCREASES / DECREASES；词表在 presentation.ts。 */
   effect: string;
   amount: string;
+  /** 只在按本位币换算过的那一项上有；amount 已是本位币。 */
+  conversion?: OperatingComponentConversion;
+}
+
+/** 换算留痕：原币金额是最小单位计数串，rate 是 1 单位原币折多少本位币。 */
+export interface OperatingComponentConversion {
+  originalCurrency: string;
+  originalAmount: string;
+  series: string;
+  seriesVersion: string;
+  rate: string;
+  at: string;
 }
 
 /**

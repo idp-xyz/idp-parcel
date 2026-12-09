@@ -131,12 +131,19 @@ func serveOperatingResults(
 	for _, row := range page.Rows {
 		components := make([]operatingComponentBody, 0, len(row.Components))
 		for _, component := range row.Components {
-			components = append(components, operatingComponentBody{
+			body := operatingComponentBody{
 				Source: component.Source,
 				Role:   component.Role,
 				Effect: component.Effect,
 				Amount: minorAmount(component.AmountMinor),
-			})
+			}
+			if conversion := component.Conversion; conversion != nil {
+				body.Conversion = &operatingConversionBody{
+					OriginalCurrency: conversion.OriginalCurrency, OriginalAmount: minorAmount(conversion.OriginalMinor),
+					Series: conversion.Series, SeriesVersion: conversion.SeriesVersion, Rate: conversion.Rate, At: rfc3339(conversion.At),
+				}
+			}
+			components = append(components, body)
 		}
 		bodies = append(bodies, operatingResultBody{
 			Scope:      row.Scope,
@@ -267,10 +274,21 @@ type operatingResultBody struct {
 // 「客户侧采用／供应商侧采用／其中审核应付／其中贷项」四栏：页面按角色分组就能得到，
 // 端点多算一层就多一处定义。
 type operatingComponentBody struct {
-	Source string `json:"source"`
-	Role   string `json:"role"`
-	Effect string `json:"effect"`
-	Amount string `json:"amount"`
+	Source     string                   `json:"source"`
+	Role       string                   `json:"role"`
+	Effect     string                   `json:"effect"`
+	Amount     string                   `json:"amount"`
+	Conversion *operatingConversionBody `json:"conversion,omitempty"`
+}
+
+// operatingConversionBody 透出按本位币换算过的那一项：原币金额（最小单位）、汇率（1 单位原币折多少本位币）、所用序列版本与取汇率的时刻。
+type operatingConversionBody struct {
+	OriginalCurrency string `json:"originalCurrency"`
+	OriginalAmount   string `json:"originalAmount"`
+	Series           string `json:"series"`
+	SeriesVersion    string `json:"seriesVersion"`
+	Rate             string `json:"rate"`
+	At               string `json:"at"`
 }
 
 type costAllocationListResponse struct {

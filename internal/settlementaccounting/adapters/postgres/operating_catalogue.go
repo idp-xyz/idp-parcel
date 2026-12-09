@@ -112,6 +112,7 @@ func (catalogue *OperatingCatalogue) ListOperatingResults(
 				Role:        document.Role,
 				Effect:      document.Effect,
 				AmountMinor: document.AmountMinor,
+				Conversion:  document.Conversion.domain(),
 			})
 		}
 		row.Components = components

@@ -10,6 +10,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	"go.idp.xyz/idp-parcel/cmd/internal/operatingconversion"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -54,6 +55,9 @@ func buildDirectOperatingRederive(db *bentopg.DB, outboxStore *outbox.Store) (*a
 	})
 	if err != nil {
 		return nil, fmt.Errorf("构造直接成本经营结果派生：%w", err)
+	}
+	if err := operatingconversion.Wire(db, handler); err != nil {
+		return nil, fmt.Errorf("构造经营核算换算：%w", err)
 	}
 	return handler, nil
 }

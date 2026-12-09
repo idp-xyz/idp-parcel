@@ -456,6 +456,8 @@ type OperatingComponentEntry struct {
 	Role        string
 	Effect      string
 	AmountMinor int64
+	// Conversion 只在按本位币换算过的那一项上有：原币金额与所用汇率序列版本。
+	Conversion *domain.ComponentConversion
 }
 
 // OperatingResultCatalogueRow 是经营结果快照册上列的一行：口径三件（分析范围、账期、

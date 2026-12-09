@@ -14,6 +14,30 @@ const (
 	ServiceFormNetworkService = "NETWORK_SERVICE"
 )
 
+// OperatingConversionStore 是经营核算换算册：一户一种本位币，每一种外币一条汇率参考序列。一行都没有即没登记。
+type OperatingConversionStore interface {
+	ListOperatingConversions(ctx context.Context, tenant domain.TenantID) ([]domain.OperatingConversion, error)
+	SaveOperatingConversion(
+		ctx context.Context,
+		tenant domain.TenantID,
+		conversion domain.OperatingConversion,
+		at time.Time,
+	) (CatalogueRegistrationEffect, error)
+}
+
+// OperatingRate 是一条汇率序列在某一时刻的在用取值：1 单位外币折多少本位币（十进制文本），连同所取的序列版本。
+type OperatingRate struct {
+	Series        string
+	SeriesVersion string
+	Rate          string
+}
+
+// OperatingRateView 按时刻取汇率，并答币种的最小单位位数。序列没有在用版本、在用版本在那一刻没有期次，都答没找到，不编数。
+type OperatingRateView interface {
+	RateAt(ctx context.Context, tenant domain.TenantID, series string, at time.Time) (OperatingRate, bool, error)
+	MinorScale(currency string) (int, bool)
+}
+
 // OperatingBasisAdoptionStore 是一户一行的口径采用册。没找到就是没登记，不是两个布尔都为假。
 type OperatingBasisAdoptionStore interface {
 	FindOperatingBasisAdoption(ctx context.Context, tenant domain.TenantID) (domain.OperatingBasisAdoption, bool, error)
@@ -26,10 +50,15 @@ type OperatingBasisAdoptionStore interface {
 }
 
 // DirectAmount 是一笔能进入成对的当前有效金额。它不带账期：按件的直接成本不看一笔钱落在哪一期账单上。
+// At 是按本位币换算时取汇率的时刻：预估口径取业务发生的时刻（费用所依事实发生、那一段发生），已确认口径取认下的时刻
+// （费用确认、应付审核通过、贷项开出）。
 type DirectAmount struct {
 	Source      string
 	Currency    string
 	AmountMinor int64
+	At          time.Time
+	// Conversion 只在派生编排把它折成本位币之后才有；读事实的适配器不填。
+	Conversion *domain.ComponentConversion
 }
 
 // ParcelDirectFacts 是一件包裹此刻能用来选料的事实，读口不在这里重算毛利。

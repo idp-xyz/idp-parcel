@@ -15,7 +15,7 @@ import {
   type CostAllocationRecord,
   type RegistryConditions,
 } from './api';
-import { classifyOperatingMetrics, dispositionReasonText, operatingMetricsRowKey, type OperatingMetricsRow } from './operating-metrics';
+import { classifyOperatingMetrics, conversionText, dispositionReasonText, operatingMetricsRowKey, type OperatingMetricsRow } from './operating-metrics';
 import { formatMoney, technicalRows } from './ops-ui';
 import { useRefdataNames } from '../use-refdata-names';
 
@@ -96,6 +96,7 @@ const operatingResultColumns: ListColumn<OperatingMetricsRow>[] = [
             <p key={`${component.role}:${component.source}:${component.effect}:${component.amount}`} className="whitespace-nowrap">
               {labelFor(component.role)}
               <span className="text-idpxyz-textMuted">（{labelFor(component.effect)}）</span> {formatMoney(component.amount, '', row.record.currency)}
+              {component.conversion ? <span className="ml-1 text-idpxyz-textMuted">= {conversionText(component.conversion)}</span> : null}
               <span className="ml-1 font-mono type-caption text-idpxyz-textMuted">{component.source}</span>
             </p>
           ))}

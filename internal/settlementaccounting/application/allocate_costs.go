@@ -125,6 +125,7 @@ type ComponentDirective struct {
 	Role        domain.ComponentRole
 	Effect      domain.ComponentEffect
 	AmountMinor int64
+	Conversion  *domain.ComponentConversion
 }
 
 // DeriveResultCommand 携带一次经营结果派生：净额只由组成项算出，命令里没有可以直接
@@ -500,6 +501,7 @@ func componentsFrom(directives []ComponentDirective) ([]domain.ResultComponent, 
 			Role:        directive.Role,
 			Effect:      directive.Effect,
 			AmountMinor: directive.AmountMinor,
+			Conversion:  directive.Conversion,
 		})
 	}
 	return components, false
