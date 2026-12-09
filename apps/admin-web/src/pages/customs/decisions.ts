@@ -84,6 +84,7 @@ export const customsDecisionHints: Record<CustomsDecisionKind, string> = {
     '请填 caseRef（清关单标识）、obligation（义务，例如申报、放行、税费）、scope（范围，例如报关批次）、state（CONCLUDED 已了结 / ' +
     'HANDED_OVER 已移交 / UNRESOLVED 未解决 / CONFLICT 冲突）、basis（依据，例如放行回执的标识）、appliesFrom（从何时起适用，RFC 3339）。' +
     '已移交的另填 handedTo（接收责任方）；冲突的另填 conflictsWith（至少两份相互矛盾的事实）。' +
+    '情况变了（例如未解决的放行等到了回执）就用更晚的 appliesFrom 再登一版，从那一刻起顶替前一版；不能往前补。' +
     identityNote,
   'submission-authorization': '请填 unitId（报关批次）。确认的是这一批次可以提交申报。' + identityNote,
   'declaration-submission':
@@ -250,11 +251,11 @@ export const readinessOutcomeLabels: Record<string, string> = {
   NOT_ACCEPTED: '内容不完整或不成立（撤销时间早于判定时间、原因空着等），没有受理',
 };
 
-/** 关闭核对清单两口的答复词。 */
+/** 关闭核对清单两口的答复词。一项义务按适用起点分版本，后登的一版从它的起点起顶替前一版。 */
 export const obligationOutcomeLabels: Record<string, string> = {
   REGISTERED: '已登记',
-  EXISTING: '已经登过，内容相同',
-  CONTENT_CONFLICT: '同一项已经登过另一份内容，没有覆盖',
+  EXISTING: '已经登过：这个起点上生效的那一版内容与此相同',
+  CONTENT_CONFLICT: '这个起点上已有内容不同的一版，或起点早于这一项在册的最新一版，没有登；情况变了请用更晚的「从何时起适用」再登一版',
   NOT_REGISTERED: '这张清关单还没建关闭核对清单，没有登；先用「建立关闭核对清单」建好再登这一项',
   NOT_ACCEPTED: '内容不完整或不成立，没有受理',
 };

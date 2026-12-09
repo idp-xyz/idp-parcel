@@ -32,9 +32,9 @@ func NewObligationInventoryView(db *bentopg.DB) (*ObligationInventoryView, error
 
 var _ ports.ObligationInventoryView = (*ObligationInventoryView)(nil)
 
-// LoadObligationItems 先确认目录已登记，再按业务截点盘出当时适用的义务项。截点比较
-// 用半开区间：applies_until 等于截点的义务在该时刻已不再适用，算进来会让一份早该关
-// 的案件永远关不掉。
+// LoadObligationItems 先确认目录已登记，再按业务截点盘出当时适用的义务项。每项义务取起点不晚于截点的最新一版
+// （后登的一版从它的起点起顶替前一版）；那一版的终点再按半开区间比：applies_until 等于截点的义务在该时刻已不再
+// 适用，算进来会让一份早该关的案件永远关不掉。
 func (view *ObligationInventoryView) LoadObligationItems(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -62,11 +62,14 @@ func (view *ObligationInventoryView) LoadObligationItems(
 
 	rows, err := querier.Query(ctx,
 		`SELECT obligation, scope, item_state, basis, handed_to, conflicts_with
-		   FROM customs_compliance.closure_obligation_item
-		  WHERE tenant_id = $1
-		    AND case_ref = $2
-		    AND applies_from <= $3
-		    AND (applies_until IS NULL OR applies_until > $3)
+		   FROM (SELECT DISTINCT ON (obligation)
+		                obligation, scope, item_state, basis, handed_to, conflicts_with, applies_until
+		           FROM customs_compliance.closure_obligation_item
+		          WHERE tenant_id = $1
+		            AND case_ref = $2
+		            AND applies_from <= $3
+		          ORDER BY obligation, applies_from DESC) AS current_version
+		  WHERE applies_until IS NULL OR applies_until > $3
 		  ORDER BY obligation`,
 		tenant.String(), caseRef.String(), cutoffAt.UTC(),
 	)

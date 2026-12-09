@@ -306,7 +306,7 @@ func (catalogue *CaseRegisterCatalogue) ListClosureObligations(
 		                            'appliesFrom',  item.applies_from,
 		                            'appliesUntil', item.applies_until
 		                        )
-		                        ORDER BY item.obligation
+		                        ORDER BY item.obligation, item.applies_from
 		                    ),
 		                    '[]'::json
 		                )

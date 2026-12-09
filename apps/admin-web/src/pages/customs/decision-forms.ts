@@ -115,7 +115,13 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
       text('basis', '依据', { hint: '例如放行回执的标识' }),
       text('handedTo', '接收责任方', { required: false, hint: '已移交时填写' }),
       { path: 'conflictsWith', label: '相互矛盾的事实', kind: 'string-list', hint: '冲突时填写，至少两条，一行一条' },
-      { path: 'appliesFrom', label: '从何时起适用', kind: 'datetime', required: true },
+      {
+        path: 'appliesFrom',
+        label: '从何时起适用',
+        kind: 'datetime',
+        required: true,
+        hint: '情况变了就用更晚的时间再登一版，从那一刻起顶替前一版',
+      },
     ],
     // 承接对象与冲突依据只属各自那一格，服务端双向拒；这里先说清，免得一次提交白跑。
     (_values, payload) => {

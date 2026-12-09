@@ -1,7 +1,7 @@
 // 凭证 / 税费付款事项 / 税费付款核对三册读签的行判读。抽成纯函数是为了让「哪一格不得被译顺」能在 run-tests 里钉住：
 // 页面组件只管取数与呈现，判读全在这里。状态码的中文经 vocabulary/status.ts 的 labelFor 取。
 
-import type { CredentialRecord, DutyCollaborationRecord, DutyVerificationRecord } from './api';
+import type { ClosureObligationItemRecord, CredentialRecord, DutyCollaborationRecord, DutyVerificationRecord } from './api';
 import { formatInstant, formatRange } from '../catalogue-view';
 import { labelFor } from '../../vocabulary/status';
 
@@ -93,4 +93,17 @@ export function verificationRows(records: DutyVerificationRecord[]): RegisterRow
       verifiedAt: formatInstant(record.verifiedAt),
     },
   }));
+}
+
+/**
+ * 关闭核对的一项义务按适用起点分版本，后登的一版从它的起点起顶替前一版。列表上逐版都列，起点不是该项最晚的那几版标为
+ * 已被顶替；数「未解决」只数各项最晚的那一版，否则一项已了结的义务会因为它的旧版还被算成没解决。
+ */
+export function supersededObligationVersions(items: readonly ClosureObligationItemRecord[]): Set<ClosureObligationItemRecord> {
+  const latest = new Map<string, ClosureObligationItemRecord>();
+  for (const item of items) {
+    const seen = latest.get(item.obligation);
+    if (!seen || Date.parse(item.appliesFrom) > Date.parse(seen.appliesFrom)) latest.set(item.obligation, item);
+  }
+  return new Set(items.filter((item) => latest.get(item.obligation) !== item));
 }

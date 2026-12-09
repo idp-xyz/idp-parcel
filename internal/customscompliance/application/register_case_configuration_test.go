@@ -477,10 +477,17 @@ func (double *obligationStoreDouble) RegisterObligationItem(
 	if !double.catalogs[key] {
 		return ports.CaseConfigurationSaveOutcomeInvalid, ports.ErrConfigurationParentNotRegistered
 	}
-	for _, existing := range double.items[key] {
-		if existing.Item.Obligation == registration.Item.Obligation {
-			return ports.CaseConfigurationAlreadyRegistered, nil
+	// 照真库写口：起点晚于在册最新一版、内容又不同才登新版，否则交回已在册。
+	var latest *ports.ObligationRegistration
+	for index, existing := range double.items[key] {
+		if existing.Item.Obligation == registration.Item.Obligation &&
+			(latest == nil || existing.AppliesFrom.After(latest.AppliesFrom)) {
+			latest = &double.items[key][index]
 		}
+	}
+	if latest != nil && (!registration.AppliesFrom.After(latest.AppliesFrom) ||
+		(latest.Item.Equal(registration.Item) && latest.AppliesUntil.Equal(registration.AppliesUntil))) {
+		return ports.CaseConfigurationAlreadyRegistered, nil
 	}
 	double.items[key] = append(double.items[key], registration)
 	return ports.CaseConfigurationRegistered, nil
@@ -494,11 +501,24 @@ func (double *obligationStoreDouble) LoadObligationItems(
 	if !double.catalogs[key] {
 		return nil, false, nil
 	}
-	items := make([]domain.ClosureObligationItem, 0)
+	// 每项义务取起点不晚于截点的最新一版，再按那一版的终点比。
+	current := map[string]ports.ObligationRegistration{}
+	order := []string{}
 	for _, registration := range double.items[key] {
 		if registration.AppliesFrom.After(cutoffAt) {
 			continue
 		}
+		existing, seen := current[registration.Item.Obligation]
+		if !seen {
+			order = append(order, registration.Item.Obligation)
+		}
+		if !seen || registration.AppliesFrom.After(existing.AppliesFrom) {
+			current[registration.Item.Obligation] = registration
+		}
+	}
+	items := make([]domain.ClosureObligationItem, 0)
+	for _, obligation := range order {
+		registration := current[obligation]
 		if !registration.AppliesUntil.IsZero() && !registration.AppliesUntil.After(cutoffAt) {
 			continue
 		}
@@ -556,6 +576,39 @@ func TestAnObligationItemBeforeItsCatalogAnswersNotRegistered(t *testing.T) {
 		obligationItemCommand(t, domain.ObligationConcluded, configBaseAt))
 	if err != nil || outcome != application.ConfigurationNotRegistered {
 		t.Fatalf("清单没建时该答`未登记`：err=%v outcome=%v", err, outcome)
+	}
+}
+
+// 未解决之后放行到了：登一版起点更晚的已了结，是新的一版，不是冲突。
+func TestALaterObligationVersionWithANewStateIsRegistered(t *testing.T) {
+	store := newObligationStore()
+	handler := application.NewRegisterCaseConfigurationHandler(application.RegisterCaseConfigurationDeps{
+		Obligations: store, ObligationView: store,
+	})
+	if _, err := handler.RegisterObligationCatalog(t.Context(), application.RegisterObligationCatalogCommand{
+		TenantID: configValue(t, domain.NewTenantID, "tenant-a"),
+		CaseRef:  configValue(t, domain.NewCustomsCaseID, "case-1"), RegisteredAt: configBaseAt,
+	}); err != nil {
+		t.Fatalf("登记目录：%v", err)
+	}
+	if _, err := handler.RegisterObligationItem(t.Context(),
+		obligationItemCommand(t, domain.ObligationUnresolved, configBaseAt)); err != nil {
+		t.Fatalf("首版：%v", err)
+	}
+	outcome, err := handler.RegisterObligationItem(t.Context(),
+		obligationItemCommand(t, domain.ObligationConcluded, configBaseAt.Add(time.Hour)))
+	if err != nil || outcome != application.ConfigurationRegistered {
+		t.Fatalf("起点更晚换了状态该登成新版：err=%v outcome=%v", err, outcome)
+	}
+	replay, err := handler.RegisterObligationItem(t.Context(),
+		obligationItemCommand(t, domain.ObligationConcluded, configBaseAt.Add(2*time.Hour)))
+	if err != nil || replay != application.ConfigurationExisting {
+		t.Fatalf("起点更晚而内容全同是重放：err=%v outcome=%v", err, replay)
+	}
+	backdated, err := handler.RegisterObligationItem(t.Context(),
+		obligationItemCommand(t, domain.ObligationConcluded, configBaseAt.Add(30*time.Minute)))
+	if err != nil || backdated != application.ConfigurationContentConflict {
+		t.Fatalf("往前补一版不同内容是冲突：err=%v outcome=%v", err, backdated)
 	}
 }
 

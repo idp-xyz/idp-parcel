@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
 import type { CredentialRecord, DutyCollaborationRecord, DutyVerificationRecord } from './api';
-import { collaborationRows, credentialRows, credentialUsesLabel, verificationRows } from './register-rows';
+import { collaborationRows, credentialRows, credentialUsesLabel, supersededObligationVersions, verificationRows } from './register-rows';
 
 // 本文件钉的不是渲染，是三本册子各自**哪一格不得被译顺**（票 sa-cc/10 红线）：凭证的
 // 「来源未提供额度」不得显成一个数字；协作事项的两格义务依据不得互相借字段；核对的三轴
@@ -136,4 +136,14 @@ test('同键多版本各自成行，键含版本指纹', () => {
   notEqual(rows[0].key, rows[1].key);
   ok(rows[0].key.includes('digest-v1') && rows[1].key.includes('digest-v2'));
   equal(rows[1].values.coverage, '已覆盖');
+});
+
+test('关闭核对一项义务的旧版标为已被顶替，只留各项起点最晚的那一版', () => {
+  const unresolved = { obligation: '放行', scope: 'DU-1', state: 'UNRESOLVED', basis: '等回执', appliesFrom: '2026-12-09T04:50:00Z' };
+  const concluded = { obligation: '放行', scope: 'DU-1', state: 'CONCLUDED', basis: 'REL-1', appliesFrom: '2026-12-09T05:10:00Z' };
+  const declared = { obligation: '申报', scope: 'DU-1', state: 'CONCLUDED', basis: 'RCPT-1', appliesFrom: '2026-12-09T04:50:00Z' };
+  const superseded = supersededObligationVersions([unresolved, concluded, declared]);
+  equal(superseded.has(unresolved), true);
+  equal(superseded.has(concluded), false);
+  equal(superseded.has(declared), false);
 });

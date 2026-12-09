@@ -622,6 +622,64 @@ func TestAnObligationWithNoEndRemainsApplicableFarInTheFuture(t *testing.T) {
 	}
 }
 
+// 一项义务按适用起点分版本：未解决之后登一版起点更晚的已了结，从那一刻起顶替；截点在两版之间仍盘出未解决。
+// 起点不晚于在册最新一版的不写（往前补会改掉已经盘点过的过去），起点更晚而内容全同的也不写——两种都交回已在册。
+func TestALaterVersionOfAnObligationSupersedesTheEarlierOneFromItsStart(t *testing.T) {
+	registry, view, fixture := newObligationRegistry(t)
+	tenant := viewValue(t, domain.NewTenantID, "tenant-a")
+	caseRef := viewValue(t, domain.NewCustomsCaseID, "case-1")
+	registerObligationCatalog(t, registry, fixture, tenant, "case-1")
+
+	version := func(state domain.ObligationItemState, basis string, from time.Time) ports.ObligationRegistration {
+		return ports.ObligationRegistration{
+			Item:        domain.ClosureObligationItem{Obligation: "RELEASE", Scope: "unit-1", State: state, Basis: basis},
+			AppliesFrom: from,
+		}
+	}
+	save := func(registration ports.ObligationRegistration) ports.CaseConfigurationSaveOutcome {
+		t.Helper()
+		outcome, err := register(t, fixture, func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterObligationItem(ctx, tenant, caseRef, registration)
+		})
+		if err != nil {
+			t.Fatalf("登记 %s@%s：%v", registration.Item.State, registration.AppliesFrom, err)
+		}
+		return outcome
+	}
+	stateAt := func(cutoff time.Time) domain.ObligationItemState {
+		t.Helper()
+		items, _, err := view.LoadObligationItems(t.Context(), tenant, caseRef, cutoff)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("截点 %s 盘点：err=%v items=%d", cutoff, err, len(items))
+		}
+		return items[0].State
+	}
+
+	if got := save(version(domain.ObligationUnresolved, "AWAITING/RELEASE", registryBaseAt)); got != ports.CaseConfigurationRegistered {
+		t.Fatalf("首版 outcome = %d", got)
+	}
+	later := registryBaseAt.Add(2 * time.Hour)
+	if got := save(version(domain.ObligationConcluded, "RESULT/RELEASE-1", later)); got != ports.CaseConfigurationRegistered {
+		t.Fatalf("起点更晚、内容不同该登成新版：outcome = %d", got)
+	}
+	if got := stateAt(registryBaseAt.Add(time.Hour)); got != domain.ObligationUnresolved {
+		t.Fatalf("两版之间的截点该盘出前一版：%v", got)
+	}
+	if got := stateAt(later.Add(time.Hour)); got != domain.ObligationConcluded {
+		t.Fatalf("后一版起点之后该盘出后一版：%v", got)
+	}
+
+	if got := save(version(domain.ObligationConcluded, "RESULT/RELEASE-1", later.Add(time.Hour))); got != ports.CaseConfigurationAlreadyRegistered {
+		t.Fatalf("起点更晚而内容全同是重放：outcome = %d", got)
+	}
+	if got := save(version(domain.ObligationConcluded, "RESULT/OTHER", registryBaseAt.Add(time.Hour))); got != ports.CaseConfigurationAlreadyRegistered {
+		t.Fatalf("起点早于在册最新一版不该写：outcome = %d", got)
+	}
+	if got := stateAt(registryBaseAt.Add(90 * time.Minute)); got != domain.ObligationUnresolved {
+		t.Fatalf("往前补的那一版不该写进去：%v", got)
+	}
+}
+
 // 承接项的接收责任方随项往返（CONTEXT「来源责任方、接收责任方、接受决定及权限」）；非承接项写 NULL，否则库的双向
 // CHECK 会把空串当成「带了一个空名字」挡下。
 func TestAHandedOverObligationCarriesItsRecipientBackThroughTheView(t *testing.T) {

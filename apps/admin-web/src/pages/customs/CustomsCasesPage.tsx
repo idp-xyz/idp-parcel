@@ -41,7 +41,7 @@ import {
 import { everyPage } from './every-page';
 import { casesHash, casesTabOf, casesTabs, unadmittedOnlyOf, type CasesTab } from './cases-address';
 import { problemNote, registrationSnapshotHints, registrationTitles } from './presentation';
-import { credentialRows, type RegisterRow } from './register-rows';
+import { credentialRows, supersededObligationVersions, type RegisterRow } from './register-rows';
 import { placeLabel } from '../network/place-names';
 import { usePlaceNames } from '../network/use-place-names';
 import {
@@ -794,14 +794,15 @@ function closureRows(catalogues: ClosureObligationCatalogueRecord[], numberOf: (
     if (catalogue.items.length === 0) {
       return [{ key: `catalogue:${catalogue.case}`, values: { ...base, obligation: '清单已登记，当前没有要核对的事项' } }];
     }
+    const superseded = supersededObligationVersions(catalogue.items);
     return catalogue.items.map((item) => ({
-      // 行键循库主键 (tenant, case_ref, obligation)：同目录内义务名唯一。
-      key: `item:${catalogue.case}:${item.obligation}`,
+      // 行键循库主键 (tenant, case_ref, obligation, applies_from)：一项义务按适用起点分版本。
+      key: `item:${catalogue.case}:${item.obligation}:${item.appliesFrom}`,
       values: {
         ...base,
         obligation: item.obligation,
         scope: item.scope,
-        state: labelFor(item.state, 'customs-obligation'),
+        state: labelFor(item.state, 'customs-obligation') + (superseded.has(item) ? '（已被后一版顶替）' : ''),
         basis: item.basis,
         ...(item.handedTo ? { handedTo: item.handedTo } : {}),
         appliesFrom: formatInstant(item.appliesFrom),
@@ -850,7 +851,10 @@ function ClosureObligationsTable() {
   // 号还在途时整签照加载中：先画出来再换号，号那一格会从内部标识跳成单据号。
   const answer = cursor.answer?.kind === 'outcome' && cases === undefined ? null : cursor.answer;
   const rows = closureRows(catalogues, caseNumberReader(cases ?? null));
-  const unresolved = catalogues.reduce((sum, catalogue) => sum + catalogue.items.filter((item) => item.state === 'UNRESOLVED').length, 0);
+  const unresolved = catalogues.reduce((sum, catalogue) => {
+    const superseded = supersededObligationVersions(catalogue.items);
+    return sum + catalogue.items.filter((item) => item.state === 'UNRESOLVED' && !superseded.has(item)).length;
+  }, 0);
   const retry = () => {
     cursor.retry();
     setReloadKey((value) => value + 1);

@@ -2,8 +2,11 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
@@ -328,17 +331,37 @@ func (registry *ObligationInventoryRegistrations) RegisterObligationItem(
 			fmt.Errorf("register obligation item: unknown obligation item state %d", registration.Item.State)
 	}
 
-	if err := requireParentRow(ctx, executor,
-		`SELECT EXISTS (SELECT 1 FROM customs_compliance.closure_obligation_catalog WHERE tenant_id = $1 AND case_ref = $2)`,
-		tenant.String(), caseRef.String()); err != nil {
+	// 锁住清单那一行：同一张清关单上的两次登记排队比「在册最新一版」，免得两版同时以为自己是最新。
+	var catalogPresent bool
+	err = executor.QueryRow(ctx,
+		`SELECT true FROM customs_compliance.closure_obligation_catalog
+		  WHERE tenant_id = $1 AND case_ref = $2 FOR UPDATE`,
+		tenant.String(), caseRef.String()).Scan(&catalogPresent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.CaseConfigurationSaveOutcomeInvalid,
+			fmt.Errorf("register obligation item: %w", ports.ErrConfigurationParentNotRegistered)
+	}
+	if err != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register obligation item: %w", err)
 	}
+
+	// 一项义务按适用起点分版本：起点晚于在册最新一版、内容又不同，才登新的一版；内容全同是重放，起点不晚于最新一版
+	// 不写（往前补会改掉已经盘点过的过去），都交回已在册，由编排按起点读回来分重放与冲突。
+	latest, found, err := latestObligationVersion(ctx, executor, tenant, caseRef, registration.Item.Obligation)
+	if err != nil {
+		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register obligation item: %w", err)
+	}
+	if found && (!registration.AppliesFrom.After(latest.AppliesFrom) ||
+		(latest.Item.Equal(registration.Item) && latest.AppliesUntil.Equal(registration.AppliesUntil))) {
+		return ports.CaseConfigurationAlreadyRegistered, nil
+	}
+
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.closure_obligation_item
 			(tenant_id, case_ref, obligation, scope, item_state, basis, handed_to,
 			 applies_from, applies_until, conflicts_with)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		 ON CONFLICT (tenant_id, case_ref, obligation) DO NOTHING`,
+		 ON CONFLICT (tenant_id, case_ref, obligation, applies_from) DO NOTHING`,
 		tenant.String(),
 		caseRef.String(),
 		registration.Item.Obligation,
@@ -357,6 +380,54 @@ func (registry *ObligationInventoryRegistrations) RegisterObligationItem(
 		return ports.CaseConfigurationAlreadyRegistered, nil
 	}
 	return ports.CaseConfigurationRegistered, nil
+}
+
+// latestObligationVersion 读一项义务在册的最新一版（起点最晚的那一版）。
+func latestObligationVersion(
+	ctx context.Context,
+	executor bentopg.Executor,
+	tenant domain.TenantID,
+	caseRef domain.CustomsCaseID,
+	obligation string,
+) (ports.ObligationRegistration, bool, error) {
+	var (
+		scope, stateText, basis string
+		handedTo                *string
+		appliesFrom             time.Time
+		appliesUntil            *time.Time
+		conflictsWith           []string
+	)
+	err := executor.QueryRow(ctx,
+		`SELECT scope, item_state, basis, handed_to, applies_from, applies_until, conflicts_with
+		   FROM customs_compliance.closure_obligation_item
+		  WHERE tenant_id = $1 AND case_ref = $2 AND obligation = $3
+		  ORDER BY applies_from DESC
+		  LIMIT 1`,
+		tenant.String(), caseRef.String(), obligation,
+	).Scan(&scope, &stateText, &basis, &handedTo, &appliesFrom, &appliesUntil, &conflictsWith)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.ObligationRegistration{}, false, nil
+	}
+	if err != nil {
+		return ports.ObligationRegistration{}, false, err
+	}
+	state, err := obligationItemStateOf(stateText)
+	if err != nil {
+		return ports.ObligationRegistration{}, false, err
+	}
+	latest := ports.ObligationRegistration{
+		Item: domain.ClosureObligationItem{
+			Obligation: obligation, Scope: scope, State: state, Basis: basis, ConflictsWith: conflictsWith,
+		},
+		AppliesFrom: appliesFrom,
+	}
+	if handedTo != nil {
+		latest.Item.HandedTo = *handedTo
+	}
+	if appliesUntil != nil {
+		latest.AppliesUntil = *appliesUntil
+	}
+	return latest, true, nil
 }
 
 // handedToColumn 把承接对象译成可空列。非承接项必须交回 NULL——库的 CHECK 要求
