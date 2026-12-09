@@ -7,6 +7,7 @@ import type { ApiResult } from '../catalogue-api';
 import { formatInstant } from '../catalogue-view';
 import { hiddenDecisionHint, statementDisputeRegistrationDecision, statementDisputeResolutionDecision } from '../operator-grants';
 import { useMayMakeDecision } from '../use-operator-grants';
+import { currencyMinorScale, currentRefdataNames } from '../refdata-names';
 import {
   getStatementLines,
   registerStatementDispute,
@@ -19,6 +20,7 @@ import {
 import {
   amountProblem,
   chargesOnStatement,
+  disputedMinorOf,
   disputeLabel,
   disputeNumberAbsenceNote,
   disputeNumberName,
@@ -104,10 +106,11 @@ function RegisterDisputeForm({
   }, [statement.statementNumber]);
 
   const selected = options.find((option) => option.charge === charge);
+  const scale = currencyMinorScale(selected?.currency ?? options[0]?.currency ?? '', currentRefdataNames());
   const openedInstant = localInputToInstant(openedAt);
   const problems = {
     charge: charge === '' ? '选一笔客户不认的费用' : null,
-    amount: amountProblem(amount, selected?.amount),
+    amount: amountProblem(amount, selected?.amount, scale),
     reason: textProblem(reason, '客户怎么说'),
     openedAt:
       openedInstant === null ? '填客户提出异议的时间' : openedAtProblem(openedInstant, statement.publishedAt, statement.voidedAt),
@@ -117,13 +120,14 @@ function RegisterDisputeForm({
   const submit = async () => {
     setTouched(true);
     const at = localInputToInstant(openedAt);
-    if (blocked || at === null) return;
+    const disputedMinor = disputedMinorOf(amount, scale);
+    if (blocked || at === null || disputedMinor === null) return;
     setPending(true);
     const result = await registerStatementDispute({
       dispute: disputeId,
       statement: statement.statementNumber,
       charge,
-      disputedAmount: amount.trim(),
+      disputedAmount: disputedMinor,
       reason: reason.trim(),
       openedAt: at,
     });
@@ -166,8 +170,8 @@ function RegisterDisputeForm({
           ))}
         </select>
       </Field>
-      <Field label={`客户不认的金额（与单上金额同一写法${selected ? `，这笔共 ${selected.amount}` : ''}）`} problem={touched ? problems.amount : null}>
-        <input className={`${fieldClass} font-mono`} inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value)} />
+      <Field label={`客户不认的金额（照单上按元填，例如 16.00${selected ? `；这笔共 ${formatMoney(selected.amount, selected.currency)}` : ''}）`} problem={touched ? problems.amount : null}>
+        <input className={`${fieldClass} font-mono`} inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} />
       </Field>
       <Field label="客户怎么说" problem={touched ? problems.reason : null}>
         <textarea className={fieldClass} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="例：客户来电说这票实重 1.2 kg，单上按 1.5 kg 计" />
@@ -254,7 +258,7 @@ function ResolveDisputeForm({ statement, onAnswered }: { statement: CustomerStat
           <option value="">选一项</option>
           {open.map((item) => (
             <option key={item.dispute} value={item.dispute}>
-              {disputeLabel(item)} · {item.charge} · 不认 {item.disputedAmount} · {formatInstant(item.openedAt)}
+              {disputeLabel(item)} · {item.charge} · 不认 {formatMoney(item.disputedAmount, statement.currency)} · {formatInstant(item.openedAt)}
               {item.resolution === 'PENDING_REVIEW' ? ' · 待复核' : ''}
             </option>
           ))}
@@ -303,7 +307,7 @@ function DisputeList({ statement }: { statement: CustomerStatementRecord }) {
         <li key={item.dispute} className="rounded border border-idpxyz-border px-2 py-1.5">
           <p className="font-mono type-body text-idpxyz-textBright">{disputeLabel(item)}</p>
           <p className="type-caption leading-4 text-idpxyz-textMuted">
-            {item.charge} · 不认 {item.disputedAmount} · {item.resolution ? labelFor(item.resolution, 'dispute') : '还没有处理结果'}
+            {item.charge} · 不认 {formatMoney(item.disputedAmount, statement.currency)} · {item.resolution ? labelFor(item.resolution, 'dispute') : '还没有处理结果'}
           </p>
           <TechnicalDetails
             className="mt-1"

@@ -3,6 +3,7 @@ import { deepEqual, equal } from 'node:assert/strict';
 import {
   amountProblem,
   chargesOnStatement,
+  disputedMinorOf,
   disputeLabel,
   disputeNumberAbsenceNote,
   openedAtProblem,
@@ -49,12 +50,18 @@ test('争议编号由页面定下，带时间与一段随机串，只用字母�
   equal(newDisputeId(new Date('2026-11-01T09:05:07Z'), 'a1-b2c3d4e5'), 'DISPUTE-20261101-090507-A1B2C3');
 });
 
-test('金额：正整数、与单上同一写法、不超过这笔费用', () => {
-  equal(amountProblem('', '9600'), '填上客户不认的金额');
-  equal(amountProblem('16.00', '9600') !== null, true);
-  equal(amountProblem('0', '9600') !== null, true);
-  equal(amountProblem('9601', '9600'), '不能超过这笔费用的金额 9600');
-  equal(amountProblem('1600', '9600'), null);
+test('金额：照单上按元填、换成最小单位、不超过这笔费用；小数位没读到不猜', () => {
+  equal(amountProblem('', '9600', 2), '填客户不认的金额');
+  equal(amountProblem('0', '9600', 2), '金额要大于 0');
+  equal(amountProblem('16.001', '9600', 2) !== null, true);
+  equal(amountProblem('96.01', '9600', 2), '不能超过这笔费用的金额 96.00');
+  equal(amountProblem('16.00', '9600', 2), null);
+  equal(amountProblem('16', '9600', 2), null);
+  equal(amountProblem('16.00', '9600', undefined), '这张单的币种小数位还没读到，稍后再填');
+  equal(disputedMinorOf('16.00', 2), '1600');
+  equal(disputedMinorOf('16', 2), '1600');
+  equal(disputedMinorOf('16', 0), '16');
+  equal(disputedMinorOf('16.00', undefined), null);
 });
 
 test('文字格：不空、至多 1000 字', () => {

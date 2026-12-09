@@ -4,6 +4,7 @@
 // 话照「说人话」写：答复的业务判别由服务端给（outcome），这里只把它译成一句操作者看得懂的话，不另判业务。
 
 import { documentNumberAbsenceNote, documentTypeWords, numberingCollisionNote } from '../../vocabulary/document-numbering';
+import { majorAmountProblem, majorOfMinor, minorOfMajor } from './money';
 import type { CustomerStatementRecord, DisputeDecisionResponseBody, StatementDisputeRecord, StatementLinesResponseBody } from './api';
 
 /**
@@ -70,15 +71,26 @@ export function newDisputeId(now: Date, random: string): string {
   return `DISPUTE-${stamp}-${random.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase()}`;
 }
 
-/** 争议金额的本地检查：与单上金额同一写法的正整数，且不超过这笔费用。服务端照样会判，这里只让人少跑一趟。 */
-export function amountProblem(raw: string, chargeAmount: string | undefined): string | null {
-  const value = raw.trim();
-  if (value === '') return '填上客户不认的金额';
-  if (!/^[1-9]\d*$/.test(value)) return '金额写成不带小数点、不带符号的整数，与单上金额同一写法';
-  if (chargeAmount !== undefined && /^\d+$/.test(chargeAmount) && BigInt(value) > BigInt(chargeAmount)) {
-    return `不能超过这笔费用的金额 ${chargeAmount}`;
+/**
+ * 争议金额的本地检查。客户与单上都按元说（单上写 94.00），表单照这个写法填，提交前按币种目录的小数位换成最小单位；
+ * 小数位没读到时拦下、不猜——按整数原样送出，94 就成了 0.94。不超过这笔费用（费用金额是最小单位）。服务端照样会判。
+ */
+export function amountProblem(raw: string, chargeMinor: string | undefined, scale: number | undefined): string | null {
+  if (raw.trim() !== '' && scale === undefined) return '这张单的币种小数位还没读到，稍后再填';
+  const problem = majorAmountProblem(raw, scale, '客户不认的金额');
+  if (problem !== null || scale === undefined) return problem;
+  const minor = minorOfMajor(raw, scale);
+  if (minor !== null && chargeMinor !== undefined && /^\d+$/.test(chargeMinor) && minor > BigInt(chargeMinor)) {
+    return `不能超过这笔费用的金额 ${majorOfMinor(BigInt(chargeMinor), scale)}`;
   }
   return null;
+}
+
+/** 按元填的争议金额换成服务端收的最小单位整数串；换不出答 null。 */
+export function disputedMinorOf(raw: string, scale: number | undefined): string | null {
+  if (scale === undefined) return null;
+  const minor = minorOfMajor(raw, scale);
+  return minor === null ? null : minor.toString();
 }
 
 /** 文字格（理由、处理依据）的本地检查，上限与服务端相同。 */
