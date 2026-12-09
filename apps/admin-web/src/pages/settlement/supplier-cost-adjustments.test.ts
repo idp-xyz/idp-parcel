@@ -2,10 +2,12 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildGuidedPayload, initialGuidedValues } from '../../components/guided-form/guided-forms';
 import { currentExpectedCosts } from './supplier-bills';
+import { emptyRefdataNames, setCurrentRefdataNames, type RefdataNames } from '../refdata-names';
 import {
   adjustmentNameOf,
   adjustmentsAsExpectedCosts,
   mergeCostsByVersion,
+  adjustmentRegistrationSnapshot,
   supplierCostAdjustmentForm,
   supplierCostAdjustmentListPath,
   supplierCostAdjustmentOutcomeLabels,
@@ -23,9 +25,11 @@ const filled = {
   kind: 'MEASUREMENT_CORRECTION',
   basis: '复称 1.8 kg，按 2 kg 档计',
   currency: 'USD',
-  amountMinor: '250',
+  amount: '2.50',
   original: 'SYN-NOTICE-01',
 };
+
+const usd = { countries: new Map(), currencies: new Map(), currencyScales: new Map([['USD', 2]]) } as RefdataNames;
 
 function built(id: Parameters<typeof supplierCostAdjustmentForm>[0], values: Record<string, unknown>) {
   const definition = supplierCostAdjustmentForm(id);
@@ -47,13 +51,25 @@ const row = (extra: Partial<SupplierCostAdjustmentRecord> = {}): SupplierCostAdj
   ...extra,
 });
 
-test('登记调整成本：九格都必填，金额照整数串原样交', () => {
-  const answer = built('registration', filled);
-  ok(answer.ok);
-  if (answer.ok) deepEqual(answer.payload, filled);
-  for (const path of Object.keys(filled)) equal(built('registration', { ...filled, [path]: '' }).ok, false, path);
-  for (const amount of ['0', '-5', '12.34', '1e3']) equal(built('registration', { ...filled, amountMinor: amount }).ok, false, amount);
-  equal(built('registration', { ...filled, adjustment: 'ADJ/SYN-CADJ-01' }).ok, false);
+test('登记调整成本：九格都必填，金额照通知按元填，交给登记口前换成最小单位', () => {
+  setCurrentRefdataNames(usd);
+  try {
+    const answer = built('registration', filled);
+    ok(answer.ok);
+    if (answer.ok) {
+      deepEqual(answer.payload, filled);
+      const { amount: _amount, ...rest } = filled;
+      deepEqual(adjustmentRegistrationSnapshot(answer.payload, usd), { ...rest, amountMinor: '250' });
+    }
+    for (const path of Object.keys(filled)) equal(built('registration', { ...filled, [path]: '' }).ok, false, path);
+    for (const amount of ['0', '-5', '2.555', '1e3']) equal(built('registration', { ...filled, amount }).ok, false, amount);
+    equal(built('registration', { ...filled, adjustment: 'ADJ/SYN-CADJ-01' }).ok, false);
+  } finally {
+    setCurrentRefdataNames(emptyRefdataNames);
+  }
+  // 币种小数位没读到时不猜，表单拦下；JSON 口直接写了 amountMinor 的原样交。
+  equal(built('registration', filled).ok, false);
+  deepEqual(adjustmentRegistrationSnapshot({ amountMinor: '250', currency: 'USD' }, usd), { amountMinor: '250', currency: 'USD' });
   equal(supplierCostAdjustmentRegistrationTarget.endpoint, 'POST /settlement-supplier-cost-adjustment-registrations');
 });
 

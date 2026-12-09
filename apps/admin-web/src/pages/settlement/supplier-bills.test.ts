@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
+import type { RefdataNames } from '../refdata-names';
 import {
   billKey,
   billLabel,
@@ -8,6 +9,8 @@ import {
   billProgressOrder,
   claimIdForBill,
   claimOfBillKey,
+  claimedAmountProblem,
+  claimedMinorOf,
   classificationChoices,
   currentExpectedCosts,
   differingClassificationWords,
@@ -187,30 +190,32 @@ const draft = (overrides: Partial<ReceptionDraft> = {}): ReceptionDraft => ({
   receivedAt: '2026-11-01T08:00:00Z',
   supplementsClaim: '',
   lines: [
-    { expected: 'V1', classification: 'MATCHED', claimed: '8500', feeItem: '', basis: '' },
-    { expected: NO_EXPECTED_COST, classification: 'NO_MATCHING_OCCURRENCE', claimed: '300', feeItem: 'FEE-OTHER', basis: '查过 10 月干线' },
+    { expected: 'V1', classification: 'MATCHED', claimed: '85.00', feeItem: '', basis: '' },
+    { expected: NO_EXPECTED_COST, classification: 'NO_MATCHING_OCCURRENCE', claimed: '3', feeItem: 'FEE-OTHER', basis: '查过 10 月干线' },
   ],
   ...overrides,
 });
 
 const costs = new Map([['V1', { feeItem: 'FEE-TRUNK', settlementAmount: '8500' }]]);
+const names = { countries: new Map(), currencies: new Map(), currencyScales: new Map([['CNY', 2]]) } as RefdataNames;
 
 test('登记表单的本地检查：缺格、金额写法、对上方式与依据', () => {
   const now = Date.parse('2026-11-02T00:00:00Z');
-  equal(hasReceptionProblems(receptionProblems(draft(), costs, now)), false);
-  const blank = receptionProblems(draft({ supplier: '', billNumber: ' ', receivedAt: '2026-11-03T00:00:00Z', lines: [] }), costs, now);
+  equal(hasReceptionProblems(receptionProblems(draft(), costs, now, names)), false);
+  const blank = receptionProblems(draft({ supplier: '', billNumber: ' ', receivedAt: '2026-11-03T00:00:00Z', lines: [] }), costs, now, names);
   ok(blank.fields.supplier && blank.fields.billNumber && blank.fields.receivedAt && blank.fields.lines);
   const lines = receptionProblems(
     draft({
       lines: [
-        { expected: 'V1', classification: 'MATCHED', claimed: '9000', feeItem: '', basis: '' },
-        { expected: 'V1', classification: 'PRICE_VARIANCE', claimed: '12.5', feeItem: '', basis: ' ' },
+        { expected: 'V1', classification: 'MATCHED', claimed: '90.00', feeItem: '', basis: '' },
+        { expected: 'V1', classification: 'PRICE_VARIANCE', claimed: '12.555', feeItem: '', basis: ' ' },
         { expected: '', classification: '', claimed: '1', feeItem: '', basis: '' },
         { expected: NO_EXPECTED_COST, classification: 'NO_MATCHING_OCCURRENCE', claimed: '1', feeItem: '', basis: '查过' },
       ],
     }),
     costs,
     now,
+    names,
   ).lines;
   ok(lines[0].classification, '金额不等却选已对上要拦');
   ok(lines[1].claimed && lines[1].basis, '金额写坏、差异不带依据要拦');
@@ -218,8 +223,23 @@ test('登记表单的本地检查：缺格、金额写法、对上方式与依�
   ok(lines[3].feeItem, '找不到对应运输要人填费用项目');
 });
 
+// 财务照账单读的是元：填 19.20 就是 1920 分，与预期成本比、交给接收口都按换过的最小单位。
+test('主张金额照账单按元填，按币种的小数位换成最小单位；小数位多了、币种小数位没读到都拦', () => {
+  equal(claimedMinorOf('85.00', 2), '8500');
+  equal(claimedMinorOf('1,234.5', 2), '123450');
+  equal(claimedMinorOf('12.555', 2), '');
+  equal(claimedMinorOf('0', 2), '');
+  equal(claimedMinorOf('85', undefined), '');
+  equal(claimedAmountProblem('85', 2), null);
+  match(claimedAmountProblem('12.555', 2) ?? '', /小数至多 2 位/);
+  match(claimedAmountProblem('85', undefined) ?? '', /先选币种/);
+  match(claimedAmountProblem('0.00', 2) ?? '', /大于 0/);
+  const unscaled = receptionProblems(draft(), costs, Date.parse('2026-11-02T00:00:00Z'), { countries: new Map(), currencies: new Map() });
+  ok(unscaled.lines[0].claimed, '币种小数位没读到时不猜');
+});
+
 test('接收载荷：主张标识由调用方交进来、账单号单放一格、行号从 1 起、已对上不带依据、可缺的格缺就不写', () => {
-  const payload = receptionPayload(draft(), costs, 'BILL-20261102-030405-ABC');
+  const payload = receptionPayload(draft(), costs, 'BILL-20261102-030405-ABC', names);
   equal(payload.claim, 'BILL-20261102-030405-ABC');
   equal(payload.supplierBillNumber, 'INV-2610-001');
   deepEqual(payload.lines, [

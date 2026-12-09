@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
 import {
   auditDraftProblems,
+  auditRowAmount,
   billNumberConflictText,
   claimSupplierConflictText,
   rangedAuditAnswerText,
@@ -67,26 +68,31 @@ test('一串金额依次排进空当，每段连续，排不下答 null', () => 
 const row = (verdict: AuditRowDraft['verdict'], amount: string, basis = ''): AuditRowDraft => ({ verdict, amount, basis, decision: `AUDIT-${amount}` });
 
 test('表单本地检查：争议与拒绝要依据，合计不超还没审的，通过不超还能通过的；再审只能通过或拒绝且都要依据', () => {
+  // 金额照账单按元填（两位小数的币种），范围与上限仍按最小单位比。
   const direct = { free: [range(0, 8500)], headroom: 8000n, resolving: false };
-  ok(!hasAuditDraftProblems(auditDraftProblems([row('PASSED', '8000'), row('DISPUTED', '500', '超出协议价')], direct)));
+  ok(!hasAuditDraftProblems(auditDraftProblems([row('PASSED', '80.00'), row('DISPUTED', '5', '超出协议价')], direct, 2)));
 
-  const noBasis = auditDraftProblems([row('REJECTED', '500')], direct);
+  const noBasis = auditDraftProblems([row('REJECTED', '5.00')], direct, 2);
   match(noBasis.rows[0].basis ?? '', /为什么拒绝/);
-  match(auditDraftProblems([row('PASSED', '12.5')], direct).rows[0].amount ?? '', /正整数/);
-  match(auditDraftProblems([row('PASSED', '8000'), row('DISPUTED', '600', 'x')], direct).overall ?? '', /还没审的 8500/);
-  match(auditDraftProblems([row('PASSED', '8500')], direct).overall ?? '', /最多还能通过 8000/);
-  match(auditDraftProblems([], direct).overall ?? '', /至少/);
+  match(auditDraftProblems([row('PASSED', '12.555')], direct, 2).rows[0].amount ?? '', /小数至多 2 位/);
+  match(auditDraftProblems([row('PASSED', '80')], direct, undefined).rows[0].amount ?? '', /稍后再填/);
+  match(auditDraftProblems([row('PASSED', '80.00'), row('DISPUTED', '6', 'x')], direct, 2).overall ?? '', /还没审的 85\.00/);
+  match(auditDraftProblems([row('PASSED', '85')], direct, 2).overall ?? '', /最多还能通过 80\.00/);
+  match(auditDraftProblems([], direct, 2).overall ?? '', /至少/);
 
   const resolving = { free: [range(5000, 8000)], headroom: 3000n, resolving: true };
-  match(auditDraftProblems([row('DISPUTED', '100', 'x')], resolving).rows[0].verdict ?? '', /只能通过或拒绝/);
-  match(auditDraftProblems([row('PASSED', '100')], resolving).rows[0].basis ?? '', /解除争议/);
-  ok(!hasAuditDraftProblems(auditDraftProblems([row('PASSED', '2000', '补来了过磅单'), row('REJECTED', '1000', '超重不认')], resolving)));
+  match(auditDraftProblems([row('DISPUTED', '1', 'x')], resolving, 2).rows[0].verdict ?? '', /只能通过或拒绝/);
+  match(auditDraftProblems([row('PASSED', '1')], resolving, 2).rows[0].basis ?? '', /解除争议/);
+  ok(!hasAuditDraftProblems(auditDraftProblems([row('PASSED', '20', '补来了过磅单'), row('REJECTED', '10.00', '超重不认')], resolving, 2)));
+  equal(auditRowAmount(row('PASSED', '19.20'), 2), 1920n);
+  equal(auditRowAmount(row('PASSED', '19.20'), undefined), 0n);
 });
 
-test('表单开出来的第一段：能通过先放通过，通过不了放争议，再审放通过', () => {
-  deepEqual(firstAuditRow({ free: [range(0, 8500)], headroom: 8000n, resolving: false }, 'A'), { verdict: 'PASSED', amount: '8000', basis: '', decision: 'A' });
-  deepEqual(firstAuditRow({ free: [range(0, 300)], headroom: 0n, resolving: false }, 'B'), { verdict: 'DISPUTED', amount: '300', basis: '', decision: 'B' });
-  deepEqual(firstAuditRow({ free: [range(5000, 8000)], headroom: 9000n, resolving: true }, 'C'), { verdict: 'PASSED', amount: '3000', basis: '', decision: 'C' });
+test('表单开出来的第一段：能通过先放通过，通过不了放争议，再审放通过；金额按元预填，小数位没读到不预填', () => {
+  deepEqual(firstAuditRow({ free: [range(0, 8500)], headroom: 8000n, resolving: false }, 'A', 2), { verdict: 'PASSED', amount: '80.00', basis: '', decision: 'A' });
+  deepEqual(firstAuditRow({ free: [range(0, 300)], headroom: 0n, resolving: false }, 'B', 2), { verdict: 'DISPUTED', amount: '3.00', basis: '', decision: 'B' });
+  deepEqual(firstAuditRow({ free: [range(5000, 8000)], headroom: 9000n, resolving: true }, 'C', 2), { verdict: 'PASSED', amount: '30.00', basis: '', decision: 'C' });
+  deepEqual(firstAuditRow({ free: [range(0, 300)], headroom: 0n, resolving: false }, 'D', undefined), { verdict: 'DISPUTED', amount: '', basis: '', decision: 'D' });
 });
 
 test('载荷：一段一份，依据只在写了时带，再审带所解的争议', () => {

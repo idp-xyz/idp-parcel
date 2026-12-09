@@ -44,3 +44,37 @@ export function formatMoney(
 export function isPositiveMinorAmount(amount: string | undefined): boolean {
   return amount !== undefined && /^\d+$/.test(amount) && /[1-9]/.test(amount);
 }
+
+/**
+ * 人照单据填的主单位金额 → 最小币单位。财务照账单、回单读的是元，不是分：填 19.20，提交 1920。千分位逗号可带；负数、读不出、
+ * 小数位多于该币种的答 null，由调用方拦下，不舍入。scale 取基础数据币种目录（currencyMinorScale），这里不替币种猜。
+ */
+export function minorOfMajor(major: string, scale: number): bigint | null {
+  const text = major.trim().replace(/,/g, '');
+  if (!Number.isInteger(scale) || scale < 0 || scale > 3 || !/^\d+(\.\d+)?$/.test(text)) return null;
+  const [whole, fraction = ''] = text.split('.');
+  if (fraction.length > scale) return null;
+  return BigInt(`${whole}${fraction.padEnd(scale, '0')}`);
+}
+
+/** 最小币单位 → 主单位的输入框写法（不加千分位、不带币种码），给表单预填：1920 在两位小数的币种上写 19.20。 */
+export function majorOfMinor(minor: bigint, scale: number): string {
+  const negative = minor < 0n;
+  const digits = (negative ? -minor : minor).toString().padStart(scale + 1, '0');
+  const whole = scale === 0 ? digits : digits.slice(0, -scale);
+  const fraction = scale === 0 ? '' : digits.slice(-scale);
+  return `${negative ? '-' : ''}${whole}${fraction === '' ? '' : `.${fraction}`}`;
+}
+
+/**
+ * 金额格的那一句问题：没填、币种小数位没读到、读不出或小数位多了、不是正数。`what` 是这一格叫什么（「账单上这一行的金额」）。
+ * 读得出的答 null，金额由 minorOfMajor 取。
+ */
+export function majorAmountProblem(raw: string, scale: number | undefined, what: string): string | null {
+  if (raw.trim() === '') return `填${what}`;
+  if (scale === undefined) return '先选币种；币种的小数位还没读到时稍后再填';
+  const minor = minorOfMajor(raw, scale);
+  if (minor === null) return scale === 0 ? '照单据写金额，这个币种没有小数' : `照单据写金额，例如 12.34；小数至多 ${scale} 位`;
+  if (minor <= 0n) return '金额要大于 0';
+  return null;
+}

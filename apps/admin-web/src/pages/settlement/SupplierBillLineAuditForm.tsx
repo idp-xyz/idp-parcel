@@ -6,8 +6,11 @@ import { primaryActionClass } from '../../components/primary-action';
 import { statusToneText } from '../../components/status-tone';
 import type { ApiResult } from './api';
 import { formatMoney } from './ops-ui';
+import { majorOfMinor } from './money';
+import { currencyMinorScale, currentRefdataNames } from '../refdata-names';
 import {
   auditDraftProblems,
+  auditRowAmount,
   firstAuditRow,
   hasAuditDraftProblems,
   layoutRanges,
@@ -73,15 +76,16 @@ export function SupplierBillLineAuditForm({
   onDone: (answers: string[]) => void;
   onCancel: () => void;
 }) {
+  const scale = currencyMinorScale(currency, currentRefdataNames());
   const [rows, setRows] = useState<AuditRowDraft[]>(() => {
-    const first = firstAuditRow(context, newId());
+    const first = firstAuditRow(context, newId(), scale);
     return [verdicts.includes(first.verdict) ? first : { ...first, verdict: verdicts[0] ?? first.verdict }];
   });
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);
   const [answers, setAnswers] = useState<string[]>([]);
-  const problems = auditDraftProblems(rows, context);
-  const amounts = rows.map((row) => (/^[1-9]\d*$/.test(row.amount.trim()) ? BigInt(row.amount.trim()) : 0n));
+  const problems = auditDraftProblems(rows, context, scale);
+  const amounts = rows.map((row) => auditRowAmount(row, scale));
   const laid = useMemo(() => (amounts.every((amount) => amount > 0n) ? layoutRanges(context.free, amounts) : null), [context.free, amounts.join(',')]);
   const available = totalOf(context.free);
 
@@ -92,13 +96,16 @@ export function SupplierBillLineAuditForm({
     const used = amounts.reduce((sum, amount) => sum + amount, 0n);
     const rest = available > used ? available - used : 0n;
     const next: AuditVerdict = context.resolving ? 'REJECTED' : verdicts.includes('DISPUTED') ? 'DISPUTED' : verdicts[verdicts.length - 1];
-    setRows((current) => [...current, { verdict: next, amount: rest > 0n ? String(rest) : '', basis: '', decision: newId() }]);
+    setRows((current) => [
+      ...current,
+      { verdict: next, amount: rest > 0n && scale !== undefined ? majorOfMinor(rest, scale) : '', basis: '', decision: newId() },
+    ]);
   };
 
   const segmentOf = (index: number) => {
     const range = laid?.[index];
-    const amount = rows[index]?.amount.trim();
-    return `第 ${target.line} 行${amount ? ` ${formatMoney(amount, currency)}` : ''}${range ? `（区间 ${range.from}–${range.to}）` : ''}的${verdictLabel(rows[index].verdict)}：`;
+    const amount = amounts[index] ?? 0n;
+    return `第 ${target.line} 行${amount > 0n ? ` ${formatMoney(amount.toString(), currency)}` : ''}${range ? `（区间 ${range.from}–${range.to}）` : ''}的${verdictLabel(rows[index].verdict)}：`;
   };
 
   const onSubmit = async () => {
@@ -149,7 +156,7 @@ export function SupplierBillLineAuditForm({
         {context.resolving
           ? `这段争议还没解的有 ${formatMoney(String(available), currency)}。核实之后逐段给通过或拒绝，都要写依据；没覆盖到的部分仍在争议中。`
           : `这一行还没审的有 ${formatMoney(String(available), currency)}，其中最多还能通过 ${formatMoney(String(context.headroom), currency)}。可以拆成几段分别给结果；超出能通过的部分只能争议或拒绝。`}
-        金额按最小币单位写（例如 12.34 元写 1234）。
+        金额照账单按元写（例如 19.20）。
       </p>
       {rows.map((row, index) => {
         const rowProblems = problems.rows[index];
@@ -166,8 +173,8 @@ export function SupplierBillLineAuditForm({
               </select>
             </Field>
             <Field label="金额" problem={touched ? rowProblems.amount : null}>
-              <input className={`${fieldClass} font-mono`} inputMode="numeric" value={row.amount} onChange={(event) => setRow(index, { amount: event.target.value })} />
-              {range ? <span className="mt-0.5 block type-caption text-idpxyz-breadcrumb">{formatMoney(row.amount.trim(), currency)}</span> : null}
+              <input className={`${fieldClass} font-mono`} inputMode="decimal" value={row.amount} onChange={(event) => setRow(index, { amount: event.target.value })} />
+              {range ? <span className="mt-0.5 block type-caption text-idpxyz-breadcrumb">{formatMoney((amounts[index] ?? 0n).toString(), currency)}</span> : null}
             </Field>
             <Field label={row.verdict === 'PASSED' && !context.resolving ? '依据（可不写）' : '依据'} problem={touched ? rowProblems.basis : null}>
               <input

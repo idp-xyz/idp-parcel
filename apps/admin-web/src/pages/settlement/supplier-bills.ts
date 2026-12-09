@@ -18,6 +18,8 @@ import type {
   SupplierExpectedCostRecord,
 } from './api';
 import { billNumberConflictText, claimSupplierConflictText } from './supplier-bill-audit';
+import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
+import { majorAmountProblem, minorOfMajor } from './money';
 
 /** 应付单号的叫法，取单据编号词典那一份（ADR-0355 决定十一），不在各页另写。 */
 export const payableNumberName = documentTypeWords.AUDITED_PAYABLE.numberName;
@@ -179,6 +181,7 @@ export interface ReceptionLineDraft {
   /** 预期成本版本；NO_EXPECTED_COST 是找不到对应运输；空串是还没选。 */
   expected: string;
   classification: string;
+  /** 照账单上写的主单位金额（例如 19.20），提交前按币种的小数位换成最小单位（claimedMinorOf）。 */
   claimed: string;
   /** 只在找不到对应运输时由人填；对上了预期成本时取那一版的费用项目。 */
   feeItem: string;
@@ -266,12 +269,13 @@ const choice = (code: string): ClassificationChoice => ({ value: code, label: la
 
 /**
  * 一行能选的对上方式，照匹配门的形状（domain.MatchBillLine）：金额与预期成本相等才能选已对上；不等只能是数量或价格不符；
- * 重复收费两种情形都能选；没有对应预期成本就只有找不到对应运输。金额读不出时按不等处理。
+ * 重复收费两种情形都能选；没有对应预期成本就只有找不到对应运输。`claimedMinor` 是换成最小单位的主张金额（claimedMinorOf），
+ * 读不出时是空串，按不等处理。
  */
-export function classificationChoices(expected: string, claimed: string, expectedAmount: string | undefined): ClassificationChoice[] {
+export function classificationChoices(expected: string, claimedMinor: string, expectedAmount: string | undefined): ClassificationChoice[] {
   if (expected === NO_EXPECTED_COST) return [choice('NO_MATCHING_OCCURRENCE')];
   if (expected === '') return [];
-  if (expectedAmount !== undefined && claimed.trim() === expectedAmount) return [choice('MATCHED'), choice('DUPLICATE_BILLING')];
+  if (expectedAmount !== undefined && claimedMinor !== '' && claimedMinor === expectedAmount) return [choice('MATCHED'), choice('DUPLICATE_BILLING')];
   return [choice('QUANTITY_VARIANCE'), choice('PRICE_VARIANCE'), choice('DUPLICATE_BILLING')];
 }
 
@@ -282,12 +286,21 @@ function textProblem(raw: string, what: string): string | null {
   return null;
 }
 
-/** 主张金额的本地检查：与本页金额同一写法的正整数（最小币单位，例如 12.34 元写 1234）。服务端照样会判。 */
-export function claimedAmountProblem(raw: string): string | null {
-  const value = raw.trim();
-  if (value === '') return '填账单上这一行的金额';
-  if (!/^[1-9]\d*$/.test(value)) return '金额写成不带小数点、不带符号的正整数，按最小币单位（例如 12.34 元写 1234）';
-  return null;
+/** 主张金额的本地检查：照账单写主单位金额，小数位不多于这个币种的。服务端照样会判。 */
+export function claimedAmountProblem(raw: string, scale: number | undefined): string | null {
+  return majorAmountProblem(raw, scale, '账单上这一行的金额');
+}
+
+/** 一行主张金额换成最小单位的整数串；读不出、不是正数或币种小数位没读到时是空串。 */
+export function claimedMinorOf(raw: string, scale: number | undefined): string {
+  if (scale === undefined) return '';
+  const minor = minorOfMajor(raw, scale);
+  return minor !== null && minor > 0n ? minor.toString() : '';
+}
+
+/** 这张账单的币种在目录里的小数位；没选币种或目录没读到时 undefined。 */
+export function billCurrencyScale(currency: string, names: RefdataNames = currentRefdataNames()): number | undefined {
+  return currency === '' ? undefined : currencyMinorScale(currency, names);
 }
 
 export interface ReceptionProblems {
@@ -303,7 +316,9 @@ export function receptionProblems(
   draft: ReceptionDraft,
   costsByVersion: ReadonlyMap<string, Pick<SupplierExpectedCostRecord, 'feeItem' | 'settlementAmount'>>,
   now: number = Date.now(),
+  names: RefdataNames = currentRefdataNames(),
 ): ReceptionProblems {
+  const scale = billCurrencyScale(draft.currency, names);
   const receivedAt = draft.receivedAt === null ? Number.NaN : Date.parse(draft.receivedAt);
   return {
     fields: {
@@ -317,7 +332,7 @@ export function receptionProblems(
       lines: draft.lines.length === 0 ? '账单至少一行' : null,
     },
     lines: draft.lines.map((line) => {
-      const choices = classificationChoices(line.expected, line.claimed, costsByVersion.get(line.expected)?.settlementAmount);
+      const choices = classificationChoices(line.expected, claimedMinorOf(line.claimed, scale), costsByVersion.get(line.expected)?.settlementAmount);
       return {
         expected: line.expected === '' ? '选这一行对的是哪一笔预期成本，或选「找不到对应运输」' : null,
         classification:
@@ -326,7 +341,7 @@ export function receptionProblems(
             : !choices.some((option) => option.value === line.classification)
               ? '选这一行对上了没有'
               : null,
-        claimed: claimedAmountProblem(line.claimed),
+        claimed: claimedAmountProblem(line.claimed, scale),
         feeItem: line.expected === NO_EXPECTED_COST && line.feeItem.trim() === '' ? '填这一行的费用项目' : null,
         basis: line.classification !== '' && line.classification !== MATCHED ? textProblem(line.basis, '依据：怎么核的') : null,
       };
@@ -349,7 +364,9 @@ export function receptionPayload(
   draft: ReceptionDraft,
   costsByVersion: ReadonlyMap<string, Pick<SupplierExpectedCostRecord, 'feeItem'>>,
   claim: string,
+  names: RefdataNames = currentRefdataNames(),
 ): SupplierBillReceptionPayload {
+  const scale = billCurrencyScale(draft.currency, names);
   const refOf = (index: number) => String(index + 1);
   return {
     claim,
@@ -362,7 +379,7 @@ export function receptionPayload(
     lines: draft.lines.map((line, index) => ({
       line: refOf(index),
       feeItem: line.expected === NO_EXPECTED_COST ? line.feeItem.trim() : (costsByVersion.get(line.expected)?.feeItem ?? ''),
-      claimed: line.claimed.trim(),
+      claimed: claimedMinorOf(line.claimed, scale),
     })),
     receivedAt: draft.receivedAt ?? '',
     ...(draft.supplementsClaim ? { supplementsClaim: draft.supplementsClaim } : {}),

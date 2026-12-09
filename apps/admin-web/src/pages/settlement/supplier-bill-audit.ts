@@ -1,12 +1,13 @@
 // 供应商账单按金额范围审核的判读（ADR-0357 决定二至五；票 document-numbering/13）：一行上还有哪几段没审、争议还剩哪几段没解、
 // 表单里一串金额怎么排成范围、本地拦哪些错、载荷与答复那一句。纯函数，node:test 直接跑；取数与表单在 SupplierBillPanel.tsx。
 //
-// 范围按最小币单位的整数、左闭右开记位置（服务端的 [rangeFrom, rangeTo)）。人只填金额，页面把它们从这一行（或这段争议）里第一处
+// 范围按最小币单位的整数、左闭右开记位置（服务端的 [rangeFrom, rangeTo)）。人照账单按主单位填金额（19.20），页面按币种的小数位换成最小单位，页面把它们从这一行（或这段争议）里第一处
 // 还空着的地方起依次排开——位置只让「不重叠」「再审只落在原争议之内」在结构上成立，不给人多一件要想的事。金额全程用 bigint，不经
 // 浮点；服务端照样判范围、已匹配金额与上限，这里只拦人能当场改的错。
 
 import { documentNumberAbsenceNote, numberingCollisionNote } from '../../vocabulary/document-numbering';
 import { labelFor } from '../../vocabulary/status';
+import { majorAmountProblem, majorOfMinor, minorOfMajor } from './money';
 
 /** 审核结果的三种字面（领域 AuditVerdict）。 */
 export type AuditVerdict = 'PASSED' | 'DISPUTED' | 'REJECTED';
@@ -114,7 +115,7 @@ export function layoutRanges(free: readonly MinorRange[], amounts: readonly bigi
 
 export interface AuditRowDraft {
   verdict: AuditVerdict;
-  /** 最小币单位的正整数串，与本页其余金额同一写法。 */
+  /** 主单位的金额串（例如 19.20），人照账单填；换成最小单位用 auditRowAmount。 */
   amount: string;
   basis: string;
   /** 审核决定标识：这一行草稿第一次提交前定下，重发落回同一份（ADR-0355 决定十）。 */
@@ -136,18 +137,22 @@ export interface AuditDraftProblems {
   overall: string | null;
 }
 
-const positiveMinor = /^[1-9]\d*$/;
+/** 一段的金额换成最小单位；读不出、不是正数或小数位没读到时是 0n（表单据此不排范围）。 */
+export function auditRowAmount(row: Pick<AuditRowDraft, 'amount'>, scale: number | undefined): bigint {
+  if (scale === undefined) return 0n;
+  const minor = minorOfMajor(row.amount, scale);
+  return minor !== null && minor > 0n ? minor : 0n;
+}
 
-export function auditDraftProblems(rows: readonly AuditRowDraft[], context: AuditDraftContext): AuditDraftProblems {
+/** 最小单位的金额按主单位写，给整张表单那一句用；小数位没读到时写最小单位的数。 */
+const majorText = (minor: bigint, scale: number | undefined): string => (scale === undefined ? minor.toString() : majorOfMinor(minor, scale));
+
+/** `scale` 是这张账单币种的小数位（currencyMinorScale）；没读到时每一段的金额都答「稍后再填」，不猜。 */
+export function auditDraftProblems(rows: readonly AuditRowDraft[], context: AuditDraftContext, scale: number | undefined): AuditDraftProblems {
   const problems: AuditDraftProblems = {
     rows: rows.map((row) => ({
       verdict: context.resolving && row.verdict === 'DISPUTED' ? '再审只能通过或拒绝' : null,
-      amount:
-        row.amount.trim() === ''
-          ? '填这一段的金额'
-          : !positiveMinor.test(row.amount.trim())
-            ? '金额写成不带小数点、不带符号的正整数，按最小币单位（例如 12.34 元写 1234）'
-            : null,
+      amount: majorAmountProblem(row.amount, scale, '这一段的金额'),
       basis:
         (row.verdict !== 'PASSED' || context.resolving) && row.basis.trim() === ''
           ? row.verdict === 'PASSED'
@@ -166,16 +171,16 @@ export function auditDraftProblems(rows: readonly AuditRowDraft[], context: Audi
     return problems;
   }
   if (problems.rows.some((row) => row.amount !== null)) return problems;
-  const amounts = rows.map((row) => BigInt(row.amount.trim()));
+  const amounts = rows.map((row) => auditRowAmount(row, scale));
   const total = amounts.reduce((sum, amount) => sum + amount, 0n);
   const available = totalOf(context.free);
   const passing = rows.reduce((sum, row, index) => (row.verdict === 'PASSED' ? sum + amounts[index] : sum), 0n);
   if (total > available) {
     problems.overall = context.resolving
-      ? `几段合计 ${total}，超过了这段争议还没解的 ${available}`
-      : `几段合计 ${total}，超过了这一行还没审的 ${available}`;
+      ? `几段合计 ${majorText(total, scale)}，超过了这段争议还没解的 ${majorText(available, scale)}`
+      : `几段合计 ${majorText(total, scale)}，超过了这一行还没审的 ${majorText(available, scale)}`;
   } else if (passing > context.headroom) {
-    problems.overall = `通过的合计 ${passing}，这一行最多还能通过 ${context.headroom}；超出的部分和预期成本对不上，只能争议或拒绝`;
+    problems.overall = `通过的合计 ${majorText(passing, scale)}，这一行最多还能通过 ${majorText(context.headroom, scale)}；超出的部分和预期成本对不上，只能争议或拒绝`;
   } else if (layoutRanges(context.free, amounts) === null) {
     problems.overall = '有一段排不进还空着的地方（它比哪一处空当都大），拆小一点';
   }
@@ -222,13 +227,15 @@ export function rangedAuditPayloads(
  * 一张审核表单开出来时的第一段：直接审时，能通过就先放「通过」、金额取还能通过的与还没审的两者之小；一分也通过不了（差异那一段、
  * 找不到对应运输、重复收费）就放「争议」、金额取还没审的全部。再审时放「通过」、金额取这段争议还没解的全部，人可以改成拒绝。
  */
-export function firstAuditRow(context: AuditDraftContext, decision: string): AuditRowDraft {
+export function firstAuditRow(context: AuditDraftContext, decision: string, scale: number | undefined): AuditRowDraft {
   const available = totalOf(context.free);
-  if (context.resolving) return { verdict: 'PASSED', amount: String(available), basis: '', decision };
+  // 小数位没读到就不预填：预填一个最小单位的数，人会照着当成元。
+  const prefill = (minor: bigint) => (scale === undefined ? '' : majorOfMinor(minor, scale));
+  if (context.resolving) return { verdict: 'PASSED', amount: prefill(available), basis: '', decision };
   if (context.headroom > 0n) {
-    return { verdict: 'PASSED', amount: String(context.headroom < available ? context.headroom : available), basis: '', decision };
+    return { verdict: 'PASSED', amount: prefill(context.headroom < available ? context.headroom : available), basis: '', decision };
   }
-  return { verdict: 'DISPUTED', amount: String(available), basis: '', decision };
+  return { verdict: 'DISPUTED', amount: prefill(available), basis: '', decision };
 }
 
 // —— 标识 ——

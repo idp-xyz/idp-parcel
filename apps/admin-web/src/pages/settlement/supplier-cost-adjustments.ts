@@ -2,6 +2,8 @@ import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues } from '..
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import type { SupplierExpectedCostRecord } from './api';
+import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
+import { majorAmountProblem, minorOfMajor } from './money';
 
 /**
  * 承运商调整成本：承运商按它的实测改了计费依据、或加了一项附加费时，那笔钱评价算不出来，由人照承运商的通知登一笔。
@@ -95,11 +97,14 @@ const forms = {
       },
       text('basis', '承运商给的理由', { hint: '例如：复称 1.8 kg，按 2 kg 档计' }),
       text('currency', '币种', { placeholder: 'USD' }),
-      text('amountMinor', '金额', { hint: '按最小币单位写正整数，例如 12.34 元写 1234' }),
+      // 照承运商通知按元填，提交前换成最小单位的 amountMinor（adjustmentRegistrationSnapshot）。
+      { path: 'amount', label: '金额', kind: 'decimal', required: true, hint: '照承运商通知上的金额写，例如 2.50' },
       text('original', '所凭原件', { hint: '承运商调整通知、账单明细或邮件的编号或存档引用' }),
     ],
     validate: (_values, payload) => {
-      if (!/^[1-9]\d*$/.test(String(payload.amountMinor ?? ''))) return '金额写成不带小数点、不带符号的正整数，按最小币单位（例如 12.34 元写 1234）';
+      const currency = String(payload.currency ?? '');
+      const amountProblem = majorAmountProblem(String(payload.amount ?? ''), currencyMinorScale(currency, currentRefdataNames()), '金额');
+      if (amountProblem !== null) return amountProblem;
       if (String(payload.adjustment ?? '').startsWith(adjustmentVersionPrefix)) return '调整标识不带 ADJ/ 前缀，前缀由系统加';
       return null;
     },
@@ -114,6 +119,19 @@ const forms = {
   },
 } satisfies Record<string, GuidedFormDefinition>;
 
+/**
+ * 表单交的是主单位的 `amount`，登记口收的是最小单位的 `amountMinor`：按币种目录的小数位换过去。JSON 口直接写了 amountMinor 的原样交，
+ * 换不成的也原样交，由服务端答格式不对。
+ */
+export function adjustmentRegistrationSnapshot(snapshot: unknown, names: RefdataNames = currentRefdataNames()): unknown {
+  if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot)) return snapshot;
+  if (!('amount' in snapshot) || 'amountMinor' in snapshot) return snapshot;
+  const { amount, ...rest } = snapshot as Record<string, unknown>;
+  const scale = currencyMinorScale(String(rest.currency ?? ''), names);
+  const minor = scale === undefined ? null : minorOfMajor(String(amount ?? ''), scale);
+  return { ...rest, amountMinor: minor === null ? String(amount ?? '') : minor.toString() };
+}
+
 export function supplierCostAdjustmentForm(id: keyof typeof forms): GuidedFormDefinition {
   return forms[id];
 }
@@ -127,7 +145,7 @@ export const supplierCostAdjustmentRegistrationTarget: RegistrationTarget = {
     '请填 adjustment（给这笔调整起的标识）、supplier、parcel、feeItem、kind（MEASUREMENT_CORRECTION 实测更正 / SURCHARGE 附加费）、basis（承运商给的理由）、' +
     'currency、amountMinor（最小币单位的正整数，写成字符串）、original（所凭原件）。每一格都必填。登记的人与时刻由系统记下；需要持有「登记承运商调整成本」的授予。',
   form: forms.registration,
-  submit: (snapshot) => postMasterData<RegistrationResponseBody>(supplierCostAdjustmentPaths.registration, snapshot),
+  submit: (snapshot) => postMasterData<RegistrationResponseBody>(supplierCostAdjustmentPaths.registration, adjustmentRegistrationSnapshot(snapshot)),
   outcomeLabels: supplierCostAdjustmentOutcomeLabels,
 };
 

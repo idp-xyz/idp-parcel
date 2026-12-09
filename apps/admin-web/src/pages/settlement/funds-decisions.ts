@@ -7,7 +7,7 @@ import type { RegistrationResponseBody, RegistrationTarget } from '../../compone
 import { postMasterData, type ApiResult } from '../catalogue-api';
 import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
 import type { CustomerStatementRecord, ExternalFundsFactRecord } from './api';
-import { formatMoney } from './money';
+import { formatMoney, minorOfMajor } from './money';
 
 export const fundsMappingEndpoint = '/settlement-funds-mapping-registrations';
 export const fundsApplicationEndpoint = '/settlement-funds-application-registrations';
@@ -37,12 +37,10 @@ const targetKindOptions = Object.entries(fundsTargetKindLabels).map(([value, lab
  */
 export function minorAmountOf(major: string, currency: string, names: RefdataNames = currentRefdataNames()): number | undefined {
   const scale = currencyMinorScale(currency, names);
-  const text = major.trim().replace(/,/g, '');
-  if (scale === undefined || !/^\d+(\.\d+)?$/.test(text)) return undefined;
-  const [whole, fraction = ''] = text.split('.');
-  if (fraction.length > scale) return undefined;
-  const minor = Number.parseInt(`${whole}${fraction.padEnd(scale, '0')}`, 10);
-  return Number.isSafeInteger(minor) ? minor : undefined;
+  const minor = scale === undefined ? null : minorOfMajor(major, scale);
+  if (minor === null) return undefined;
+  const value = Number(minor);
+  return Number.isSafeInteger(value) ? value : undefined;
 }
 
 function factLabel(fact: ExternalFundsFactRecord): string {

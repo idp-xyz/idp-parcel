@@ -37,7 +37,7 @@ function targetOf(register: ParameterRegister): RegistrationTarget {
     endpoint: 'POST /settlement-parameter-registrations',
     snapshotHint: `${register.purpose} 登记册不覆盖：同一格登了不同内容会答冲突。`,
     form: register.form,
-    submit: (snapshot: unknown) => registerSettlementParameter(register.id, snapshot),
+    submit: (snapshot: unknown) => registerSettlementParameter(register.id, register.toSnapshot ? register.toSnapshot(snapshot) : snapshot),
     outcomeLabels: parameterOutcomeLabels,
   };
 }

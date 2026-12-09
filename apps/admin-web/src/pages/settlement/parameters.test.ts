@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { buildGuidedPayload, initialGuidedValues, type GuidedBuildResult } from '../../components/guided-form/guided-forms';
-import { parameterCellText, parameterRegisters, registersOfGroup, rowsOfRegister, stallCauseText, type ParameterRegister, type SettlementParameterRow } from './parameters';
+import { emptyRefdataNames, setCurrentRefdataNames, type RefdataNames } from '../refdata-names';
+import { ceilingSnapshot, parameterCellText, parameterRegisters, registersOfGroup, rowsOfRegister, stallCauseText, type ParameterRegister, type SettlementParameterRow } from './parameters';
 
 function registerOf(id: string): ParameterRegister {
   const found = parameterRegisters.find((register) => register.id === id);
@@ -90,5 +91,31 @@ describe('结算参数的显示', () => {
       { register: 'settlement-moment', fields: { moment: 'CONFIRM' } },
     ];
     assert.deepEqual(rowsOfRegister(rows, 'settlement-moment'), [rows[1]]);
+  });
+});
+
+// 财务照合同读的是元：上限填 1000.00，登记口收 100000；0 也是一份登记。
+describe('升级上限按元填，提交前换成最小单位', () => {
+  const names = { countries: new Map(), currencies: new Map(), currencyScales: new Map([['CNY', 2], ['JPY', 0]]) } as RefdataNames;
+  const values = (ceiling: string, currency = 'CNY') => ({
+    ...initialGuidedValues(registerOf('audit-escalation-ceiling').form.fields),
+    supplierId: 'SYN-SUPPLIER-01',
+    legalEntityId: 'SYN-LE-01',
+    currency,
+    ceiling,
+  });
+  it('读得出的交上去，小数位多了、币种小数位没读到都拦', () => {
+    setCurrentRefdataNames(names);
+    try {
+      const form = registerOf('audit-escalation-ceiling').form;
+      const payload = payloadOf(buildGuidedPayload(form, values('1000.00')));
+      assert.deepEqual(ceilingSnapshot(payload, names), { supplierId: 'SYN-SUPPLIER-01', legalEntityId: 'SYN-LE-01', currency: 'CNY', ceilingMinor: 100000 });
+      assert.deepEqual(ceilingSnapshot(payloadOf(buildGuidedPayload(form, values('0'))), names), { supplierId: 'SYN-SUPPLIER-01', legalEntityId: 'SYN-LE-01', currency: 'CNY', ceilingMinor: 0 });
+      assert.equal(buildGuidedPayload(form, values('10.555')).ok, false);
+      assert.equal(buildGuidedPayload(form, values('10.5', 'JPY')).ok, false);
+    } finally {
+      setCurrentRefdataNames(emptyRefdataNames);
+    }
+    assert.equal(buildGuidedPayload(registerOf('audit-escalation-ceiling').form, values('1000.00')).ok, false);
   });
 });

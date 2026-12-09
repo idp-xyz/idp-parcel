@@ -1,5 +1,6 @@
 import type { GuidedFieldSpec, GuidedFormDefinition } from '../../components/guided-form/guided-forms';
-import { formatMoney } from './money';
+import { formatMoney, minorOfMajor } from './money';
+import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
 
 /**
  * 结算参数页（GET /settlement-parameters 读、POST /settlement-parameter-registrations 登）的册表与词表。
@@ -32,6 +33,24 @@ export interface ParameterRegister {
   purpose: string;
   columns: readonly ParameterColumn[];
   form: GuidedFormDefinition;
+  /** 表单交的与登记口收的不同形时，提交前换一道（金额按元填、口上收最小单位）；没有就原样交。 */
+  toSnapshot?: (snapshot: unknown) => unknown;
+}
+
+/** 上限这一格的本地检查：照元写，小数位不多于币种的；0 也是一份登记（每一行都要升级），不拦。 */
+function ceilingProblem(raw: string, currency: string, names: RefdataNames): string | null {
+  const scale = currencyMinorScale(currency, names);
+  if (scale === undefined) return '先填币种；币种的小数位还没读到时稍后再填';
+  return minorOfMajor(raw, scale) === null ? (scale === 0 ? '上限照元写，这个币种没有小数' : `上限照元写，例如 1000.00；小数至多 ${scale} 位`) : null;
+}
+
+/** 升级上限：表单里的 `ceiling` 是元，登记口收 `ceilingMinor`（最小单位的整数）。换不成的原样交，由服务端答格式不对。 */
+export function ceilingSnapshot(snapshot: unknown, names: RefdataNames = currentRefdataNames()): unknown {
+  if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot) || !('ceiling' in snapshot)) return snapshot;
+  const { ceiling, ...rest } = snapshot as Record<string, unknown>;
+  const scale = currencyMinorScale(String(rest.currency ?? ''), names);
+  const minor = scale === undefined ? null : minorOfMajor(String(ceiling ?? ''), scale);
+  return { ...rest, ceilingMinor: minor === null ? ceiling : Number(minor) };
 }
 
 /** 封闭词的中文。集外取值原样回显：坏数据该露出来。 */
@@ -308,7 +327,8 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     id: 'audit-escalation-ceiling',
     label: '升级上限',
     group: 'payable-audit',
-    purpose: '审核人能自己放行的差异上限，超过就要升级。',
+    // 比的是整行的已匹配金额，不是差额（dox/contexts/settlement-accounting.md「供应商账单与审核」）。
+    purpose: '账单一行的已匹配金额超过这个数，审核人不能自己放行，要升级；上限 0 也是一份登记，每一行都要升级。',
     columns: [
       { field: 'supplier_id', label: '供应商' },
       { field: 'legal_entity_id', label: '本公司主体' },
@@ -320,9 +340,11 @@ export const parameterRegisters: readonly ParameterRegister[] = [
         supplier,
         legalEntity,
         currency,
-        { path: 'ceilingMinor', label: '上限', kind: 'integer', required: true, allowZero: true, hint: '最小货币单位的整数，例如 1,000.00 元填 100000' },
+        { path: 'ceiling', label: '上限', kind: 'decimal', required: true, hint: '照元写，例如 1000.00' },
       ],
+      validate: (_values, payload) => ceilingProblem(String(payload.ceiling ?? ''), String(payload.currency ?? ''), currentRefdataNames()),
     },
+    toSnapshot: ceilingSnapshot,
   },
   {
     id: 'operating-basis-adoption',

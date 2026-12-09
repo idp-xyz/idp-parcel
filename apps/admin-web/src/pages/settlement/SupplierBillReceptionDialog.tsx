@@ -31,7 +31,9 @@ import { formatMoney } from './ops-ui';
 import { newClaimId } from './supplier-bill-audit';
 import { adjustmentsAsExpectedCosts, listSupplierCostAdjustments, mergeCostsByVersion } from './supplier-cost-adjustments';
 import {
+  billCurrencyScale,
   billLabel,
+  claimedMinorOf,
   claimIdForBill,
   classificationChoices,
   currentExpectedCosts,
@@ -211,7 +213,11 @@ function ReceptionForm({
   const fullDraft: ReceptionDraft = { ...draft, receivedAt: localInputToInstant(draft.receivedLocal) };
   const problems = receptionProblems(fullDraft, costsByVersion);
   const blocked = hasReceptionProblems(problems);
-  const total = draft.lines.reduce((sum, line) => (/^\d+$/.test(line.claimed.trim()) ? sum + BigInt(line.claimed.trim()) : sum), 0n);
+  const scale = billCurrencyScale(draft.currency);
+  const total = draft.lines.reduce((sum, line) => {
+    const minor = claimedMinorOf(line.claimed, scale);
+    return minor === '' ? sum : sum + BigInt(minor);
+  }, 0n);
 
   const set = <Key extends keyof typeof draft>(key: Key, value: (typeof draft)[Key]) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -224,7 +230,11 @@ function ReceptionForm({
       const lines = current.lines.map((line, at) => {
         if (at !== index) return line;
         const next = { ...line, ...patch };
-        const choices = classificationChoices(next.expected, next.claimed, costsByVersion.get(next.expected)?.settlementAmount);
+        const choices = classificationChoices(
+          next.expected,
+          claimedMinorOf(next.claimed, billCurrencyScale(current.currency)),
+          costsByVersion.get(next.expected)?.settlementAmount,
+        );
         if (!choices.some((option) => option.value === next.classification)) next.classification = '';
         if (next.classification === '' && (choices.length === 1 || choices[0]?.value === 'MATCHED')) next.classification = choices[0].value;
         return next;
@@ -382,7 +392,7 @@ function ReceptionForm({
       <fieldset className="space-y-2">
         <legend className="mb-1 type-body font-semibold text-idpxyz-textBright">账单各行</legend>
         <p className="type-caption leading-4 text-idpxyz-breadcrumb">
-          每一行说清对的是我们记的哪一笔预期成本、对上了没有。金额按最小币单位写整数（例如 12.34 元写 1234），与本页其他金额同一写法。
+          每一行说清对的是我们记的哪一笔预期成本、对上了没有。金额照账单上写（例如 19.20），小数位不多于这个币种的。
           {draft.supplier === ''
             ? '先选供应商，预期成本只列这家的。'
             : draft.currency === ''
@@ -394,7 +404,7 @@ function ReceptionForm({
         {draft.lines.map((line, index) => {
           const lineProblems = problems.lines[index];
           const expected = costsByVersion.get(line.expected);
-          const choices = classificationChoices(line.expected, line.claimed, expected?.settlementAmount);
+          const choices = classificationChoices(line.expected, claimedMinorOf(line.claimed, scale), expected?.settlementAmount);
           return (
             <div key={index} className="space-y-2 rounded border border-idpxyz-border p-2.5">
               <div className="flex items-center justify-between">
@@ -426,7 +436,7 @@ function ReceptionForm({
                 <Field label="账单上这一行的金额" problem={touched ? lineProblems.claimed : null}>
                   <input
                     className={`${fieldClass} font-mono`}
-                    inputMode="numeric"
+                    inputMode="decimal"
                     value={line.claimed}
                     onChange={(event) => setLine(index, { claimed: event.target.value })}
                   />
