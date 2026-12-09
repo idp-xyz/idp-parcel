@@ -398,6 +398,78 @@ func TestTheStalledQueueListsWhatStillWaits(t *testing.T) {
 	}
 }
 
+// 发生项某一版失效之后，那一版上停着的 BUY 请求与发起停办不再算待处理：续办扫描不取它，结算参数页的「停着的计费」也不列它。
+// 替代版本自有请求；旧版留着只会被参数登记门铃推一次、给不成立的范围再算一遍成本。
+func TestAnInvalidatedOccurrenceVersionLeavesTheStalledQueue(t *testing.T) {
+	fixture := newResumptionFixture(t)
+	buyRecord := evaluationRequestRecord(t, "tenant-a", "EVREQ-SYN-INV", "syn-fee-inv")
+	saveEvaluationRequest(t, fixture.db.Transactor(), fixture.buyRequests, buyRecord)
+	fixture.within(t, func(ctx context.Context) error {
+		_, err := fixture.buyRequests.RecordStop(ctx, buyRecord.Key, domain.StopPriceCardNotConfigured, resumptionAt)
+		return err
+	})
+	stalledOccurrence, err := domain.NewTransportChargeOccurrence(
+		saValue(t, domain.NewChargeOccurrenceID, "SYN-OCC-INV-2"), saValue(t, domain.NewOccurrenceReasonReference, "ACTUAL_FULFILLMENT"),
+		saValue(t, domain.NewOccurrenceVersion, "V1"), evaluationOccurredAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initiation, err := domain.NewBuyEvaluationInitiationStall(domain.BuyEvaluationInitiationStallSpec{
+		Occurrence: stalledOccurrence, Agreement: saValue(t, domain.NewSupplierAgreementReference, "SYN-AGR/v1"),
+		Cause: domain.StopTriggerFeeItemNotRegistered, StoppedAt: resumptionAt,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.within(t, func(ctx context.Context) error {
+		return fixture.resumptions.RecordBuyInitiationStall(ctx, fixture.tenant, initiation)
+	})
+	parameters, err := adapter.NewSettlementParameters(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stallCount := func() int {
+		rows, err := parameters.ListSettlementParameters(t.Context(), fixture.tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, row := range rows {
+			if row.Register == "billing-stall" {
+				count++
+			}
+		}
+		return count
+	}
+	if got := fixture.list(t, ports.StalledEvaluationQuery{Causes: domain.AllEvaluationStopCauses()}); len(got) != 2 {
+		t.Fatalf("失效之前的队列 = %+v，want 一份请求、一份发起停办", got)
+	}
+	if got := stallCount(); got != 2 {
+		t.Fatalf("失效之前停着的计费 = %d，want 2", got)
+	}
+
+	costs, err := adapter.NewSupplierExpectedCosts(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidating := saValue(t, domain.NewOccurrenceVersion, "V2")
+	fixture.within(t, func(ctx context.Context) error {
+		// evaluationRequestRecord 的发生项固定是 syn-occ-1 的 v1。
+		if err := costs.RecordOccurrenceInvalidation(ctx, fixture.tenant, saValue(t, domain.NewChargeOccurrenceID, "syn-occ-1"),
+			saValue(t, domain.NewOccurrenceVersion, "v1"), invalidating, resumptionAt.Add(time.Hour)); err != nil {
+			return err
+		}
+		return costs.RecordOccurrenceInvalidation(ctx, fixture.tenant, stalledOccurrence.ID(), stalledOccurrence.Version(),
+			invalidating, resumptionAt.Add(time.Hour))
+	})
+	if got := fixture.list(t, ports.StalledEvaluationQuery{Causes: domain.AllEvaluationStopCauses()}); len(got) != 0 {
+		t.Fatalf("失效之后续办扫描还取到 %+v", got)
+	}
+	if got := stallCount(); got != 0 {
+		t.Fatalf("失效之后停着的计费 = %d，want 0", got)
+	}
+}
+
 // Covers: AT-SA-199 「评价参数已登记」交接口——同一行重放发同一封（EnqueueOnce 按 ID 吞掉第二封）、两行两封；种类不归本口拒；
 // 收窄格随种类必带（触发册带发生项原因、计费时点采用带户、映射两格都空），缺了或带错拒；写口无事务拒（PBC-08）。
 func TestTheEvaluationParameterHandoffEnqueuesOneEnvelopePerRegisteredRow(t *testing.T) {

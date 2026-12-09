@@ -51,7 +51,8 @@ const rowAsText = `(SELECT jsonb_object_agg(key, value #>> '{}') FROM jsonb_each
                      WHERE jsonb_typeof(value) <> 'null')`
 
 // billingStallsSQL 列还停着的计费，判据同 evaluation_resumption.go 的 stalledEvaluationsSQL 那四支：发起停办之后还没有请求，
-// 请求停下之后还没有续办出下一代。
+// 请求停下之后还没有续办出下一代。BUY 两支另排除发生项已失效的那一版：失效之后它不再是任何成本的来源，替代版本自有请求，
+// 旧版挂在待处理里只会让人去补一个补了也续不动的参数。
 const billingStallsSQL = `
 SELECT jsonb_build_object('source', 'SELL_INITIATION', 'subject', s.parcel_id, 'moment', s.billing_moment,
                           'account', s.settlement_account_id, 'cause', s.stop_cause, 'stoppedAt', s.stopped_at)
@@ -67,6 +68,9 @@ SELECT jsonb_build_object('source', 'BUY_INITIATION', 'subject', b.occurrence_id
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request r
                     WHERE r.tenant_id = b.tenant_id AND r.occurrence_id = b.occurrence_id
                       AND r.occurrence_version = b.occurrence_version)
+   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_cost_occurrence_invalidation i
+                    WHERE i.tenant_id = b.tenant_id AND i.occurrence_id = b.occurrence_id
+                      AND i.invalidated_version = b.occurrence_version)
 UNION ALL
 SELECT jsonb_build_object('source', 'SELL_REQUEST', 'subject', q.parcel_id, 'moment', q.billing_moment,
                           'account', q.account_id, 'cause', q.stop_cause, 'stoppedAt', q.stopped_at)
@@ -80,7 +84,10 @@ SELECT jsonb_build_object('source', 'BUY_REQUEST', 'subject', q.occurrence_id, '
   FROM settlement_accounting.evaluation_request q
  WHERE q.tenant_id = $1 AND q.stop_cause IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request n
-                    WHERE n.tenant_id = q.tenant_id AND n.previous_request_id = q.request_id)`
+                    WHERE n.tenant_id = q.tenant_id AND n.previous_request_id = q.request_id)
+   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_cost_occurrence_invalidation i
+                    WHERE i.tenant_id = q.tenant_id AND i.occurrence_id = q.occurrence_id
+                      AND i.invalidated_version = q.occurrence_version)`
 
 func (parameters *SettlementParameters) ListSettlementParameters(ctx context.Context, tenant domain.TenantID) ([]ports.SettlementParameterRow, error) {
 	querier, err := parameters.db.ReadExecutor(ctx)

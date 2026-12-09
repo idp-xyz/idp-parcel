@@ -318,7 +318,8 @@ func (stalls *EvaluationResumptions) ListStalled(
 // stalledEvaluationsSQL 的参数：$1 租户、$2 停因名单、$3 排除的依据（可空）、$4 计价范围（可空）、$5 包裹（可空）、
 // $6 发生项（可空）、$7 发生项版本（可空）、$8 上限、$9–$12 翻页位置（可空，四格同在同缺）、$13 方向（可空）、
 // $14 发生项原因（可空）、$15 户（可空）。各支交回同形五列：种类、停因、两段键、停下时刻。排除依据对请求那两支查整条代次链（同一自然键上任一代），不只看链头：一条链先凭 B 续办、
-// 再凭 C 续办出又停下的一代，B 重投时不该再推它。
+// 再凭 C 续办出又停下的一代，B 重投时不该再推它。BUY 两支不取发生项已失效的那一版（supplier_cost_occurrence_invalidation）：
+// 续办它只会给一个已不成立的范围再算一次成本，替代版本自有请求。
 const stalledEvaluationsSQL = `
 SELECT kind, stop_cause, first_key, second_key, stopped_at FROM (
 	SELECT 'SELL_INITIATION' AS kind, s.stop_cause, s.parcel_id AS first_key, s.billing_moment AS second_key, s.stopped_at
@@ -344,6 +345,9 @@ SELECT kind, stop_cause, first_key, second_key, stopped_at FROM (
 	   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request r
 	                    WHERE r.tenant_id = b.tenant_id AND r.occurrence_id = b.occurrence_id
 	                      AND r.occurrence_version = b.occurrence_version)
+	   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_cost_occurrence_invalidation i
+	                    WHERE i.tenant_id = b.tenant_id AND i.occurrence_id = b.occurrence_id
+	                      AND i.invalidated_version = b.occurrence_version)
 	UNION ALL
 	SELECT 'SELL_REQUEST', q.stop_cause, q.request_id, '', q.stopped_at
 	  FROM settlement_accounting.sell_evaluation_request q
@@ -395,6 +399,9 @@ SELECT kind, stop_cause, first_key, second_key, stopped_at FROM (
 	   AND ($6::text IS NULL OR (e.occurrence_id = $6 AND e.occurrence_version = $7))
 	   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request n
 	                    WHERE n.tenant_id = e.tenant_id AND n.previous_request_id = e.request_id)
+	   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_cost_occurrence_invalidation i
+	                    WHERE i.tenant_id = e.tenant_id AND i.occurrence_id = e.occurrence_id
+	                      AND i.invalidated_version = e.occurrence_version)
 ) stalled
 WHERE $9::timestamptz IS NULL OR (stopped_at, kind, first_key, second_key) > ($9::timestamptz, $10::text, $11::text, $12::text)
 ORDER BY stopped_at, kind, first_key, second_key
