@@ -114,7 +114,7 @@ func TestNetworkIntakePayloadCarriesTheGeoProjectionOnlyWhenCarried(t *testing.T
 	carried := networkIntakeIntent(t)
 	carried.Geo = domain.NewCarriedGeoProjection(
 		domain.NewCarriedGeoSide("CN", true, "200000", true),
-		domain.NewCarriedGeoSide("SG", true, "", false),
+		domain.NewCarriedGeoSide("SG", true, "", false).WithAddressNature("RESIDENTIAL"),
 	)
 	fixture.within(t, ctx, func(txCtx context.Context) error {
 		return fixture.handoff.HandOffNetworkIntake(txCtx, carried)
@@ -127,11 +127,13 @@ func TestNetworkIntakePayloadCarriesTheGeoProjectionOnlyWhenCarried(t *testing.T
 			DeliveryCountry        string `json:"deliveryCountry"`
 			DeliveryPostalPresent  bool   `json:"deliveryPostalPresent"`
 			DeliveryCountryPresent bool   `json:"deliveryCountryPresent"`
+			DeliveryAddressNature  string `json:"deliveryAddressNature"`
 		} `json:"geo"`
 	}
 	readNetworkIntakePayload(t, fixture.pool, networkIntakeEventID("tenant-a", "parcel-1", "NODE_INTAKE", "SRV-1"), &body)
 	if body.Geo == nil || !body.Geo.Carried || body.Geo.SenderCountry != "CN" || body.Geo.SenderPostal != "200000" ||
-		body.Geo.DeliveryCountry != "SG" || !body.Geo.DeliveryCountryPresent || body.Geo.DeliveryPostalPresent {
+		body.Geo.DeliveryCountry != "SG" || !body.Geo.DeliveryCountryPresent || body.Geo.DeliveryPostalPresent ||
+		body.Geo.DeliveryAddressNature != "RESIDENTIAL" {
 		t.Fatalf("载荷地理维 = %+v", body.Geo)
 	}
 

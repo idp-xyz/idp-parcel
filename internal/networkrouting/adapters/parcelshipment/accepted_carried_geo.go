@@ -121,9 +121,11 @@ func geoFromProjection(projection psdomain.CarriedGeoProjection) nrdomain.GeoRes
 	senderPostal, hasSenderPostal := projection.Sender().PostalCode()
 	deliveryCountry, hasDeliveryCountry := projection.Delivery().Country()
 	deliveryPostal, hasDeliveryPostal := projection.Delivery().PostalCode()
+	deliveryNature, _ := projection.Delivery().AddressNature()
 	return nrdomain.NewGeoResolutionProjection(
 		nrdomain.NewGeoResolutionSide(senderCountry, hasSenderCountry, senderPostal, hasSenderPostal),
-		nrdomain.NewGeoResolutionSide(deliveryCountry, hasDeliveryCountry, deliveryPostal, hasDeliveryPostal),
+		nrdomain.NewGeoResolutionSide(deliveryCountry, hasDeliveryCountry, deliveryPostal, hasDeliveryPostal).
+			WithAddressNature(deliveryNature),
 	)
 }
 

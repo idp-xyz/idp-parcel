@@ -64,6 +64,8 @@ type CarriedGeo struct {
 	DeliveryCountryPresent bool
 	DeliveryPostal         string
 	DeliveryPostalPresent  bool
+	// DeliveryAddressNature 空串即没报。
+	DeliveryAddressNature string
 }
 
 // DecisionHandler 是本消费者转交的处理方。真实装配接 NR 的初始路由编排；消费门
@@ -169,6 +171,7 @@ type carriedGeoBody struct {
 	DeliveryCountryPresent bool   `json:"deliveryCountryPresent"`
 	DeliveryPostal         string `json:"deliveryPostal"`
 	DeliveryPostalPresent  bool   `json:"deliveryPostalPresent"`
+	DeliveryAddressNature  string `json:"deliveryAddressNature"`
 }
 
 // carriedGeo 在信封没带地理维时交零值，即「这封没带」。
@@ -186,5 +189,6 @@ func (body *carriedGeoBody) carriedGeo() CarriedGeo {
 		DeliveryCountryPresent: body.DeliveryCountryPresent,
 		DeliveryPostal:         body.DeliveryPostal,
 		DeliveryPostalPresent:  body.DeliveryPostalPresent,
+		DeliveryAddressNature:  body.DeliveryAddressNature,
 	}
 }

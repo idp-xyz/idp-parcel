@@ -1,7 +1,10 @@
 package domain_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
@@ -114,4 +117,30 @@ func TestAGeoProjectionDigestIsStableUntilTheAddressChanges(t *testing.T) {
 	if first.ContentDigest()[:6] != "GRP-1:" {
 		t.Fatalf("digest = %s", first.ContentDigest())
 	}
+}
+
+// Covers: 收件地址性质随投影进摘要——两侧都没报时照旧按 GRP-1 摘、字节不变，此前入账的交接与触发指纹不因部署变成另一份；
+// 报了按 GRP-2 摘，换一个词摘要就变。
+func TestTheAddressNatureEntersTheDigestOnlyWhenDeclared(t *testing.T) {
+	plain := domain.NewGeoResolutionProjection(side("CN", "518000"), side("US", "90001"))
+	if plain.ContentDigest() != "GRP-1:"+grp1Digest("1\x00CN\x001\x00518000", "1\x00US\x001\x0090001") {
+		t.Fatalf("没报地址性质的摘要变了：%s", plain.ContentDigest())
+	}
+	residential := domain.NewGeoResolutionProjection(side("CN", "518000"), side("US", "90001").WithAddressNature("RESIDENTIAL"))
+	commercial := domain.NewGeoResolutionProjection(side("CN", "518000"), side("US", "90001").WithAddressNature("COMMERCIAL"))
+	if residential.ContentDigest()[:6] != "GRP-2:" || residential.ContentDigest() == commercial.ContentDigest() {
+		t.Fatalf("住宅 %s / 商业 %s", residential.ContentDigest(), commercial.ContentDigest())
+	}
+	if nature, declared := residential.Delivery().AddressNature(); !declared || nature != "RESIDENTIAL" {
+		t.Fatalf("收件地址性质 = %q/%v", nature, declared)
+	}
+	if _, declared := plain.Delivery().AddressNature(); declared {
+		t.Fatal("没报却读出了地址性质")
+	}
+}
+
+// grp1Digest 照 GRP-1 的字节自己摘一遍：钉住旧版本的拼法，而不是拿实现对实现。
+func grp1Digest(sender, delivery string) string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{"GRP-1", sender, delivery, "1"}, "\n")))
+	return hex.EncodeToString(sum[:])
 }

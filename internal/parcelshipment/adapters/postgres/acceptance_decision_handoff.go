@@ -72,6 +72,8 @@ type carriedGeoPayload struct {
 	DeliveryCountryPresent bool   `json:"deliveryCountryPresent"`
 	DeliveryPostal         string `json:"deliveryPostal"`
 	DeliveryPostalPresent  bool   `json:"deliveryPostalPresent"`
+	// 没报即键缺席：此前入队的信封没有这一键，读回与没报同义，路由侧的投影摘要也就不变。
+	DeliveryAddressNature string `json:"deliveryAddressNature,omitempty"`
 }
 
 // HandOffAcceptanceDecision 把一份意图入队。信封 ID 取决定标识——意图由结果标识
@@ -128,7 +130,9 @@ func carriedGeoPayloadOf(geo domain.CarriedGeoProjection) *carriedGeoPayload {
 	senderPostal, senderPostalPresent := geo.Sender().PostalCode()
 	deliveryCountry, deliveryCountryPresent := geo.Delivery().Country()
 	deliveryPostal, deliveryPostalPresent := geo.Delivery().PostalCode()
+	deliveryNature, _ := geo.Delivery().AddressNature()
 	return &carriedGeoPayload{
+		DeliveryAddressNature:  deliveryNature,
 		Carried:                true,
 		SenderCountry:          senderCountry,
 		SenderCountryPresent:   senderCountryPresent,

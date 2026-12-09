@@ -22,8 +22,8 @@ func SenderPlaceDataGroup() SourceDataGroupReference {
 // 街道地址、联系人姓名与联系电话是派送、面单与客服要对上人的五格（dox/decisions.md「寄收件人资料」）；地址性质是计价卡上
 // 住宅附加费要读的一格（dox/decisions.md「寄收件人资料」）。再长一格要先回 CONTEXT 词条改封闭集。
 //
-// 后五格带着个人信息：只留在委托快照与资料版本上，由委托查阅交给持有读面的人；过界的地理投影（CarriedGeoProjection）
-// 不带它们。
+// 人与街道那五格带着个人信息：只留在委托快照与资料版本上，由委托查阅交给持有读面的人；过界的地理投影（CarriedGeoProjection）
+// 不带它们。收件段的地址性质不是个人信息，随投影过界，路由比价算各段成本要读它。
 type AddressElementName uint8
 
 const (
@@ -186,11 +186,14 @@ func (elements DeclaredAddressElements) Empty() bool {
 }
 
 // CarriedGeoSide 是过界的一侧地理维：国家 / 地区码与邮编，原样，不去空白。在场标志把「没报」和「报了空白」分开。
+// 收件一侧另可带地址性质（WithAddressNature），没报即缺席。
 type CarriedGeoSide struct {
 	country        string
 	countryPresent bool
 	postalCode     string
 	postalPresent  bool
+	addressNature  string
+	naturePresent  bool
 }
 
 func NewCarriedGeoSide(country string, countryPresent bool, postalCode string, postalPresent bool) CarriedGeoSide {
@@ -214,6 +217,16 @@ func (side CarriedGeoSide) Country() (string, bool) {
 
 func (side CarriedGeoSide) PostalCode() (string, bool) {
 	return side.postalCode, side.postalPresent
+}
+
+// WithAddressNature 交回带上地址性质的一侧。值原样；空串当没报，委托那头的规范化门已拒过词表外的值。
+func (side CarriedGeoSide) WithAddressNature(nature string) CarriedGeoSide {
+	side.addressNature, side.naturePresent = nature, nature != ""
+	return side
+}
+
+func (side CarriedGeoSide) AddressNature() (string, bool) {
+	return side.addressNature, side.naturePresent
 }
 
 func carriedGeoSideFrom(elements AddressElements) CarriedGeoSide {
@@ -244,6 +257,15 @@ func (projection CarriedGeoProjection) Delivery() CarriedGeoSide { return projec
 func GeoProjectionOf(elements DeclaredAddressElements) CarriedGeoProjection {
 	return NewCarriedGeoProjection(
 		carriedGeoSideFrom(elements.InGroup(SenderPlaceDataGroup())),
-		carriedGeoSideFrom(elements.InGroup(DeliveryPlaceDataGroup())),
+		deliveryGeoSideFrom(elements.InGroup(DeliveryPlaceDataGroup())),
 	)
+}
+
+// deliveryGeoSideFrom 收件一侧多带地址性质；寄件一侧不带，计价只按收件地址判住宅附加费。
+func deliveryGeoSideFrom(elements AddressElements) CarriedGeoSide {
+	side := carriedGeoSideFrom(elements)
+	if nature, declared := elements.AddressNature(); declared {
+		side = side.WithAddressNature(nature)
+	}
+	return side
 }

@@ -176,3 +176,30 @@ func mustAddressID[T any](t *testing.T, build func(string) (T, error), value str
 	}
 	return built
 }
+
+// Covers: 过界的地理投影只在收件一侧带地址性质，寄件一侧不带；人与街道照旧不过界。
+func TestTheCarriedGeoProjectionTakesOnlyTheRecipientAddressNature(t *testing.T) {
+	elements := domain.NewDeclaredAddressElements(
+		domain.AddressElementsOf(domain.SenderPlaceDataGroup(), []domain.CanonicalContentEntry{
+			contentEntry(t, "SENDER_PLACE.POSTAL_CODE", "518000"),
+			contentEntry(t, "SENDER_PLACE.ADDRESS_NATURE", "COMMERCIAL"),
+		}),
+		domain.AddressElementsOf(domain.DeliveryPlaceDataGroup(), []domain.CanonicalContentEntry{
+			contentEntry(t, "DELIVERY_PLACE.POSTAL_CODE", "90001"),
+			contentEntry(t, "DELIVERY_PLACE.ADDRESS_NATURE", "RESIDENTIAL"),
+		}),
+	)
+	geo := domain.GeoProjectionOf(elements)
+	if nature, declared := geo.Delivery().AddressNature(); !declared || nature != "RESIDENTIAL" {
+		t.Fatalf("收件地址性质 = %q/%v", nature, declared)
+	}
+	if _, declared := geo.Sender().AddressNature(); declared {
+		t.Fatal("寄件一侧带了地址性质")
+	}
+	if _, declared := domain.GeoProjectionOf(domain.NewDeclaredAddressElements(
+		domain.AddressElementsOf(domain.SenderPlaceDataGroup(), nil),
+		domain.AddressElementsOf(domain.DeliveryPlaceDataGroup(), []domain.CanonicalContentEntry{contentEntry(t, "DELIVERY_PLACE.POSTAL_CODE", "90001")}),
+	)).Delivery().AddressNature(); declared {
+		t.Fatal("没报却带了地址性质")
+	}
+}

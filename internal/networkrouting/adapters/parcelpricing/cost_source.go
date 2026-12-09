@@ -198,7 +198,7 @@ func (adapter *RouteCandidateCostAdapter) LoadCandidateCosts(
 	}
 	// 没有包裹事实时一段都不评价，全部留作待判断：缺的是输入，不是整条取数路径没接。
 	if found {
-		if err := adapter.evaluateLegs(ctx, key, facts, comparison, postalRouteOf(carried.Geo), legs); err != nil {
+		if err := adapter.evaluateLegs(ctx, key, facts, comparison, postalRouteOf(carried.Geo), addressNatureOf(carried.Geo), legs); err != nil {
 			return none, err
 		}
 	}
@@ -336,6 +336,7 @@ func (adapter *RouteCandidateCostAdapter) evaluateLegs(
 	facts ParcelFacts,
 	comparison *ppdomain.Currency,
 	route *ppdomain.PostalRoute,
+	nature *ppdomain.AddressNature,
 	legs []legEvaluation,
 ) error {
 	at := adapter.deps.Clock.Now()
@@ -357,13 +358,14 @@ func (adapter *RouteCandidateCostAdapter) evaluateLegs(
 			return fmt.Errorf("fold leg %d of %s into a zone: %w", leg.ordinal, leg.candidate, err)
 		}
 		declaration := ppapplication.PlanGivenEstimateDeclaration{
-			Subject:    subject,
-			BasisAt:    at,
-			Weight:     facts.Weight,
-			Dimensions: facts.Dimensions,
-			Route:      route,
-			Comparison: comparison,
-			Facts:      facts.Facts,
+			Subject:       subject,
+			BasisAt:       at,
+			Weight:        facts.Weight,
+			Dimensions:    facts.Dimensions,
+			Route:         route,
+			AddressNature: nature,
+			Comparison:    comparison,
+			Facts:         facts.Facts,
 		}
 		if registered {
 			declaration.Zone = zone.Zone
@@ -429,6 +431,22 @@ func postalRouteOf(geo nrdomain.GeoResolutionProjection) *ppdomain.PostalRoute {
 		return nil
 	}
 	return &route
+}
+
+// addressNatureOf 从投影的收件一侧取地址性质。投影没带、没报或译不成都交 nil：读它的卡那一段待判断，不补默认。
+func addressNatureOf(geo nrdomain.GeoResolutionProjection) *ppdomain.AddressNature {
+	if !geo.Carried() {
+		return nil
+	}
+	raw, declared := geo.Delivery().AddressNature()
+	if !declared {
+		return nil
+	}
+	nature, err := ppdomain.NewAddressNature(raw)
+	if err != nil {
+		return nil
+	}
+	return &nature
 }
 
 // estimateReference 由判断键确定性派生试算对象的引用：同一判断重算得到同一试算对象，评价可比对可复算。

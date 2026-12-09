@@ -113,7 +113,7 @@ func TestANetworkIntakeDeliveryIsProcessedExactlyOnce(t *testing.T) {
 }
 
 // TestANetworkIntakeEnvelopeCarriesItsGeoProjectionToTheHandler 证采用信封上的地理维原样到处理方：复核按它问关务
-// 适用性（ADR-0075）。旧信封不带这一格，照常译码，处理方拿到的是「没带」。
+// 适用性（ADR-0075），收件地址性质随它到路由比价。旧信封不带这一格，照常译码，处理方拿到的是「没带」。
 func TestANetworkIntakeEnvelopeCarriesItsGeoProjectionToTheHandler(t *testing.T) {
 	consumer, handler := newNetworkIntakeFixture(t)
 	ctx := t.Context()
@@ -121,7 +121,7 @@ func TestANetworkIntakeEnvelopeCarriesItsGeoProjectionToTheHandler(t *testing.T)
 	envelope := networkIntakeEnvelope(t, "adoption-geo")
 	envelope.Payload = json.RawMessage(`{"tenantId":"tenant-a","parcel":"parcel-1","kind":"NODE_INTAKE","version":"intake-result/v1",
 		"geo":{"carried":true,"senderCountry":"CN","senderCountryPresent":true,"senderPostal":"200000","senderPostalPresent":true,
-		"deliveryCountry":"SG","deliveryCountryPresent":true}}`)
+		"deliveryCountry":"SG","deliveryCountryPresent":true,"deliveryAddressNature":"RESIDENTIAL"}}`)
 	if err := consumer.Consume(ctx, envelope); err != nil {
 		t.Fatalf("消费：%v", err)
 	}
@@ -133,7 +133,7 @@ func TestANetworkIntakeEnvelopeCarriesItsGeoProjectionToTheHandler(t *testing.T)
 	}
 	want := nrinbox.CarriedGeo{
 		Carried: true, SenderCountry: "CN", SenderCountryPresent: true, SenderPostal: "200000", SenderPostalPresent: true,
-		DeliveryCountry: "SG", DeliveryCountryPresent: true,
+		DeliveryCountry: "SG", DeliveryCountryPresent: true, DeliveryAddressNature: "RESIDENTIAL",
 	}
 	if handler.calls[0].Geo != want {
 		t.Fatalf("地理维 = %+v，want %+v", handler.calls[0].Geo, want)

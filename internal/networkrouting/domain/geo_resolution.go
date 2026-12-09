@@ -18,6 +18,8 @@ type GeoResolutionSide struct {
 	hasCountry    bool
 	postalCode    string
 	hasPostalCode bool
+	// addressNature 只在收件一侧有：路由比价算各段成本时，住宅附加费那类价卡规则要读它。不参与服务区域覆盖匹配。
+	addressNature string
 }
 
 func NewGeoResolutionSide(country string, hasCountry bool, postalCode string, hasPostalCode bool) GeoResolutionSide {
@@ -36,6 +38,16 @@ func (side GeoResolutionSide) Country() (string, bool) {
 
 func (side GeoResolutionSide) PostalCode() (string, bool) {
 	return side.postalCode, side.hasPostalCode
+}
+
+// WithAddressNature 交回带上地址性质的一侧，值原样；空串即没报。
+func (side GeoResolutionSide) WithAddressNature(nature string) GeoResolutionSide {
+	side.addressNature = nature
+	return side
+}
+
+func (side GeoResolutionSide) AddressNature() (string, bool) {
+	return side.addressNature, side.addressNature != ""
 }
 
 // HasUsableCountry 答这一侧的国家 / 地区码在场且成形。覆盖匹配答资料不足时，国家码可用就说明缺的是邮编。
@@ -71,19 +83,30 @@ func (projection GeoResolutionProjection) Delivery() GeoResolutionSide {
 	return projection.delivery
 }
 
-// geoProjectionCanonicalVersion 是投影摘要的规范化版本（ADR-0014）。形状变了就换号，不改这一版的字节。
-const geoProjectionCanonicalVersion = "GRP-1"
+// geoProjectionCanonicalVersion 是投影摘要的规范化版本（ADR-0014）。形状变了就换号，不改这一版的字节。两侧都没报地址性质
+// 的投影照旧按 GRP-1 摘，字节与加这一格之前相同：此前入账的交接、触发与判断依据不因部署变成另一份。报了才按 GRP-2 摘。
+const (
+	geoProjectionCanonicalVersion           = "GRP-1"
+	geoProjectionWithNatureCanonicalVersion = "GRP-2"
+)
 
 // ContentDigest 是所携投影的版本化内容摘要。地址本体不进这串；同一投影两次摘要相同，任一格变了摘要就变。
 func (projection GeoResolutionProjection) ContentDigest() string {
-	payload := strings.Join([]string{
-		geoProjectionCanonicalVersion,
+	version := geoProjectionCanonicalVersion
+	parts := []string{
 		geoSideCanonical(projection.sender),
 		geoSideCanonical(projection.delivery),
 		boolCanonical(projection.carried),
-	}, "\n")
+	}
+	_, senderNature := projection.sender.AddressNature()
+	_, deliveryNature := projection.delivery.AddressNature()
+	if senderNature || deliveryNature {
+		version = geoProjectionWithNatureCanonicalVersion
+		parts = append(parts, projection.sender.addressNature, projection.delivery.addressNature)
+	}
+	payload := strings.Join(append([]string{version}, parts...), "\n")
 	sum := sha256.Sum256([]byte(payload))
-	return geoProjectionCanonicalVersion + ":" + hex.EncodeToString(sum[:])
+	return version + ":" + hex.EncodeToString(sum[:])
 }
 
 func geoSideCanonical(side GeoResolutionSide) string {

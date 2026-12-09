@@ -106,6 +106,12 @@ func TestAnAddressRevisionChangesTheAcceptanceHandoffDigest(t *testing.T) {
 	if digestOf(original) == digestOf(revised) {
 		t.Fatal("a changed postal code kept the handoff digest")
 	}
+	// 收件地址性质随信封到路由，报了就换摘要；住宅与商业是两份交接。
+	residential, commercial := original, original
+	residential.DeliveryAddressNature, commercial.DeliveryAddressNature = "RESIDENTIAL", "COMMERCIAL"
+	if digestOf(residential) == digestOf(original) || digestOf(residential) == digestOf(commercial) {
+		t.Fatal("the delivery address nature did not reach the handoff digest")
+	}
 }
 
 // Covers: UC-NR-001 启动条件「只有状态字符串而没有基线引用时不得继续」——信封说已接受

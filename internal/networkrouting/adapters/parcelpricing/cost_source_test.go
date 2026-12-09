@@ -826,3 +826,74 @@ func TestDeterministicCostAnswersAreUnusableNotUnreadable(t *testing.T) {
 		})
 	}
 }
+
+// residentialBuyPlan 是档位在 Z1、另带住宅派送附加费（读地址性质，住宅加 6 USD）的采购卡。
+func residentialBuyPlan(t *testing.T, id string) ppdomain.PricingPlanVersion {
+	t.Helper()
+	plain := syntheticBuyPlan(t, id, "v1", "5")
+	condition, err := ppdomain.NewCategoryFeatureCondition(ppdomain.FeatureAddressNature, "RESIDENTIAL")
+	if err != nil {
+		t.Fatalf("condition: %v", err)
+	}
+	trigger, err := ppdomain.NewTrigger(condition)
+	if err != nil {
+		t.Fatalf("trigger: %v", err)
+	}
+	amount, err := ppdomain.NewMoneyFromString("6", value(t, ppdomain.NewCurrency, "USD"))
+	if err != nil {
+		t.Fatalf("money: %v", err)
+	}
+	calculation, err := ppdomain.NewFixedAmountSurcharge(amount)
+	if err != nil {
+		t.Fatalf("calculation: %v", err)
+	}
+	rule, err := ppdomain.NewSurchargeRule("residential-delivery", value(t, ppdomain.NewChargeCode, "RESIDENTIAL_DELIVERY_SURCHARGE"),
+		"住宅派送费", ppdomain.ChargeEffectAdd, trigger, calculation)
+	if err != nil {
+		t.Fatalf("rule: %v", err)
+	}
+	if rule, err = rule.Standalone(); err != nil {
+		t.Fatalf("standalone: %v", err)
+	}
+	structures, err := ppdomain.NewPricingPlanStructures([]ppdomain.SurchargeRule{rule}, nil, nil)
+	if err != nil {
+		t.Fatalf("structures: %v", err)
+	}
+	return rateTablePlanWith(t, id, "v1", ppdomain.PricingDirectionBuy, ppdomain.PricingPurposeSupplierCost,
+		plain.RateTable(), plain.WeightPolicy(), plain.EffectivePeriod(), structures)
+}
+
+// Covers: 路由比价各段的成本读投影收件一侧的地址性质——住宅加收附加费、商业不加；没报时读它的卡那一段待判断，不补默认。
+func TestALegReadsTheAddressNatureCarriedOnTheProjection(t *testing.T) {
+	for name, want := range map[string]struct {
+		nature string
+		state  string
+		minor  int64
+	}{
+		"住宅": {"RESIDENTIAL", "PRICED", 1100},
+		"商业": {"COMMERCIAL", "PRICED", 500},
+		"没报": {"", "PENDING", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			source := newAdapter(t,
+				map[string][]nrports.LineSegmentCostBasis{
+					"line-res": {{SegmentIndex: 0, Kind: nrports.SupplierBuyPlanBasis, Reference: "plan-res/v1"}},
+				},
+				map[string]ppdomain.PricingPlanVersion{"plan-res/v1": residentialBuyPlan(t, "plan-res")},
+			)
+			source.zoneByOrdinal = map[int]string{1: "Z1"}
+			source.carried = nrports.RequestCarriedContent{Geo: nrdomain.NewGeoResolutionProjection(
+				nrdomain.NewGeoResolutionSide("CN", true, "518000", true),
+				nrdomain.NewGeoResolutionSide("US", true, "90001", true).WithAddressNature(want.nature))}
+			costs, err := source.LoadCandidateCosts(context.Background(), judgmentKey(t), evidenceWithComparison(t, "USD",
+				pathOf(t, "line-res", 1)))
+			if err != nil {
+				t.Fatalf("取候选成本：%v", err)
+			}
+			fact := factOf(t, costs.Facts, "line-res")
+			if fact.State().String() != want.state || (want.state == "PRICED" && fact.AmountMinor() != want.minor) {
+				t.Fatalf("fact = %s %d minor，want %s %d", fact.State(), fact.AmountMinor(), want.state, want.minor)
+			}
+		})
+	}
+}

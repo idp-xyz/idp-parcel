@@ -361,6 +361,6 @@ func geoFromCarried(geo nrinbox.CarriedGeo) nrdomain.GeoResolutionProjection {
 		nrdomain.NewGeoResolutionSide(
 			geo.DeliveryCountry, geo.DeliveryCountryPresent,
 			geo.DeliveryPostal, geo.DeliveryPostalPresent,
-		),
+		).WithAddressNature(geo.DeliveryAddressNature),
 	)
 }
