@@ -16,6 +16,8 @@ export const sourceContextLabels: Record<string, string> = {
   NODE_OPERATIONS: '网点',
   TRANSPORT_FULFILLMENT: '运输',
   CUSTOMS_COMPLIANCE: '清关',
+  // 不是源上下文：操作员照原件手工登记的那条依据，原件编号 @ 登记人，判断一格是登记人写的经过。
+  OPERATOR_RECORD: '人工登记',
 };
 
 // 传输层错误码说明。它们不是业务原因目录:出现即表示应用层没答过,响应体也

@@ -30,6 +30,7 @@ export const decisionBundles: readonly DecisionBundle[] = [
       'CONDITION_RESTORE',
       'DELIVERY_HANDOVER_CONFIRMATION',
       'SHIPMENT_REQUEST_RECORD_ON_BEHALF',
+      'EXCEPTION_SIGNAL_RECORD',
     ],
   },
   {

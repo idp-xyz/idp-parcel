@@ -351,6 +351,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   EXCEPTION_CASE_CLOSURE: muted('异常案件关闭'),
   EXCEPTION_CASE_MERGE: muted('异常案件归并'),
   SIGNAL_EPISODE_END: muted('结束异常信号'),
+  EXCEPTION_SIGNAL_RECORD: muted('登记异常'),
   SHIPMENT_REQUEST_RECORD_ON_BEHALF: muted('运单代录'),
   EVIDENCE_SUBMISSION: muted('证据登记'),
   EVIDENCE_APPRAISAL: muted('证据评价'),

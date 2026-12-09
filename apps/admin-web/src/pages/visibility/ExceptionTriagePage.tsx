@@ -1,8 +1,35 @@
-import { useState } from 'react';
-import { Button, ConfirmDialog, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { useEffect, useState } from 'react';
+import {
+  Button,
+  ConfirmDialog,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+} from '@idpxyz/ui-primitives';
+import { FilePlus2 } from 'lucide-react';
+import { primaryActionClass } from '../../components/primary-action';
+import { parcelIdsOfDisplay } from '../shipment-request/ref-no';
+import { listVisibilityCatalogues, visibilityCatalogueConditions } from './catalogue-api';
+import {
+  signalRecordBlockedReason,
+  signalRecordChoicesOf,
+  signalRecordDraftOf,
+  signalRecordOutcomeText,
+  operatorRecordFactsOf,
+  type SignalRecordChoice,
+} from './signal-record';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
-import { signalEpisodeEndDecision } from '../operator-grants';
+import { exceptionSignalRecordDecision, signalEpisodeEndDecision } from '../operator-grants';
 import { useMayMakeDecision } from '../use-operator-grants';
 import { Field, inputClass } from '../shipment-request/controls';
 import { commandNoteOf, type OperatorNote } from '../shipment-request/words';
@@ -33,6 +60,8 @@ import { pastFirstPage } from '../shipment-request/cursor-pager';
 import {
   endSignalEpisode,
   listExceptionTriageRecords,
+  recordExceptionSignal,
+  type ExceptionSignalRecordResponseBody,
   type DispositionRequestRecord,
   type ExceptionTriageConditions,
   type SignalEpisodeRecord,
@@ -235,6 +264,7 @@ function EndEpisodeAction({ episode, onEnded }: { episode: SignalEpisodeRecord; 
 
 function EpisodeDetail({ episode, onClose, onChanged }: { episode: SignalEpisodeRecord; onClose: () => void; onChanged: () => void }) {
   const status = episodeStatus(episode);
+  const operatorNames = useOperatorNames();
   return (
     <ExceptionDetailPanel
       ariaLabel={`${objectNouns.exception} ${episode.parcel}`}
@@ -247,6 +277,7 @@ function EpisodeDetail({ episode, onClose, onChanged }: { episode: SignalEpisode
         { label: '最近一次', value: formatInstant(episode.lastHitAt) },
         { label: '是否还在发生', value: episode.endedAt ? `已于 ${formatInstant(episode.endedAt)} 结束` : '仍在发生' },
         { label: '分诊时间', value: episode.triage ? formatInstant(episode.triage.triagedAt) : '还没有分诊' },
+        ...operatorRecordFactsOf(episode.factBasis, operatorNames),
       ]}
       technical={episodeTechnical(episode)}
       onClose={onClose}
@@ -261,7 +292,120 @@ function EpisodeDetail({ episode, onClose, onChanged }: { episode: SignalEpisode
   );
 }
 
+/**
+ * 从哪一个包裹标识登进去：屏上的包裹号多半去了 `DPCL-` 前缀，先试补回前缀的那一个，再试原样的；认不出包裹的那一格什么也
+ * 不记，换一个再问是安全的。
+ */
+async function recordForDisplay(display: string, choice: SignalRecordChoice, original: string, account: string) {
+  const candidates = parcelIdsOfDisplay(display.trim()).reverse();
+  let answer = await recordExceptionSignal(signalRecordDraftOf(candidates[0], { parcel: display, choice, original, account }));
+  for (const candidate of candidates.slice(1)) {
+    if (answer.kind !== 'outcome' || answer.body.outcome !== 'PARCEL_NOT_TRACKED') break;
+    answer = await recordExceptionSignal(signalRecordDraftOf(candidate, { parcel: display, choice, original, account }));
+  }
+  return answer;
+}
+
+/**
+ * 登记异常：承运商来电说派送失败、海关发了扣货通知、客户投诉破损——这些今天没有来源自动形成信号，照原件登进来，与自动形成的
+ * 信号走同一个分诊。类型只能选租户分诊规则里登过的那几对，选项上写着会怎么分诊。
+ */
+function SignalRecordDialog({ open, onOpenChange, onRecorded }: { open: boolean; onOpenChange: (open: boolean) => void; onRecorded: () => void }) {
+  const [choices, setChoices] = useState<SignalRecordChoice[] | null>(null);
+  const [parcel, setParcel] = useState('');
+  const [choiceId, setChoiceId] = useState('');
+  const [original, setOriginal] = useState('');
+  const [account, setAccount] = useState('');
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [note, setNote] = useState<OperatorNote | null>(null);
+
+  useEffect(() => {
+    if (!open || choices !== null) return;
+    void listVisibilityCatalogues(visibilityCatalogueConditions('TRIAGE_RULE')).then((answer) =>
+      setChoices(answer.kind === 'outcome' ? signalRecordChoicesOf(answer.body.catalogues, new Date()) : []),
+    );
+  }, [open, choices]);
+
+  const choice = choices?.find((candidate) => candidate.id === choiceId);
+  const submit = () => {
+    const reason = signalRecordBlockedReason({ parcel, choice, original, account });
+    setBlocked(reason ?? null);
+    if (reason || !choice) return;
+    setPending(true);
+    setNote(null);
+    void recordForDisplay(parcel, choice, original, account).then((answer) => {
+      setPending(false);
+      setNote(commandNoteOf('登记异常', answer, signalRecordOutcomeText, (body: ExceptionSignalRecordResponseBody) => body.outcome));
+      if (answer.kind === 'outcome' && (answer.body.outcome === 'SIGNAL_RECORDED' || answer.body.outcome === 'HIT_RECORDED')) {
+        setOriginal('');
+        setAccount('');
+        onRecorded();
+      }
+    });
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="lg" className="max-h-[90vh] overflow-y-auto">
+        <DialogHeader className="items-start">
+          <div>
+            <DialogTitle>登记异常</DialogTitle>
+            <DialogDescription className="mt-1">
+              承运商通知派送失败、海关发来扣货通知、客户投诉破损这类事，照原件登进来。登记后与系统识别的信号走同一个分诊：按规则自动立案的会出现在「异常案件」，要人工复核的留在下面的列表里。
+            </DialogDescription>
+          </div>
+        </DialogHeader>
+        <DialogBody className="type-body leading-5 text-idpxyz-text space-y-3">
+          <Field label={objectNouns.parcelNumber}>
+            <input className={inputClass} value={parcel} onChange={(event) => setParcel(event.target.value)} placeholder="运单详情或面单上的包裹号" />
+          </Field>
+          <Field label="异常类型" hint="只列「设置 · 追踪规则」分诊规则里登过的类型；要登别的类型，先在那里加一条分诊规则。">
+            {choices === null ? (
+              <p>正在读分诊规则…</p>
+            ) : choices.length === 0 ? (
+              <p>现在没有生效的分诊规则，登进来也没人接；先到「设置 · 追踪规则」登分诊规则。</p>
+            ) : (
+              <select className={inputClass} value={choiceId} onChange={(event) => setChoiceId(event.target.value)}>
+                <option value="">请选择</option>
+                {choices.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="所凭原件" hint="承运商通知、客户工单或海关通知的编号。同一份原件登两次只记一次，不会重复立案。">
+            <input className={inputClass} value={original} onChange={(event) => setOriginal(event.target.value)} placeholder="例如 工单号、通知编号" />
+          </Field>
+          <Field label="经过" hint="谁、什么时候、说了什么。这句话会留在信号的依据里，处理案件的人看得到。">
+            <textarea className={inputClass} rows={3} value={account} onChange={(event) => setAccount(event.target.value)} />
+          </Field>
+          {blocked ? <p className="type-caption text-idpxyz-text">{blocked}</p> : null}
+          {note ? (
+            <div className={note.tone === 'outcome' ? 'text-idpxyz-text' : 'text-idpxyz-textMuted'}>
+              {note.text}
+              <TechnicalDetails rows={note.technical} />
+            </div>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            关闭
+          </Button>
+          <Button type="button" disabled={pending || !choices?.length} onClick={submit}>
+            {pending ? '正在登记…' : '登记'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function SignalEpisodesWorkbench() {
+  const mayRecord = useMayMakeDecision(exceptionSignalRecordDecision);
+  const [recording, setRecording] = useState(false);
   const [search, setSearch] = useAddressKeyword();
   const [refine, setRefine] = useState('');
   const [status, setStatus] = useState<string>(allStatuses);
@@ -282,7 +426,18 @@ function SignalEpisodesWorkbench() {
   return (
     <WorkbenchPageTemplate<SignalEpisodeRecord>
       title={info.title}
-      subtitle="运输、清关、派送中识别出的异常信号，以及每条信号的分诊结论。待分诊的信号行首亮灯。"
+      subtitle="运输、清关、派送中识别出的异常信号与人工登记的异常，以及每条的分诊结论。待分诊的信号行首亮灯。"
+      primaryAction={
+        mayRecord ? (
+          <>
+            <Button size="sm" className={`${primaryActionClass} h-7 gap-1.5 type-body`} onClick={() => setRecording(true)}>
+              <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
+              登记异常
+            </Button>
+            <SignalRecordDialog open={recording} onOpenChange={setRecording} onRecorded={retry} />
+          </>
+        ) : null
+      }
       onRefresh={retry}
       refreshing={answer === null}
       search={{ value: search, onChange: setSearch, placeholder: '搜包裹号、信号编号…' }}
@@ -314,7 +469,8 @@ function SignalEpisodesWorkbench() {
         endpoint: 'GET /exception-triage-records?registry=signal-episode',
         subject: '异常信号',
         emptyTitle: '还没有异常信号',
-        emptyDescription: '派送失败、海关查验、轨迹超时这类情况被识别出来后，信号会出现在这里并按规则分诊。',
+        emptyDescription:
+          '系统识别出的异常（改单分叉、出发前放行检查拦下）与操作员照原件登记的异常（派送失败、海关扣货、客户投诉）会出现在这里，并按规则分诊。',
         narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
       })}
     />
@@ -456,7 +612,7 @@ function DispositionRequestsWorkbench() {
   );
 }
 
-/** 异常处理：两签各接一本册。只查阅——不分诊、不建案、不发处置请求（案件命令面的判断，命令端点未建）。 */
+/** 异常处理：两签各接一本册。可以登记异常、结束信号；分诊按规则自动做，这里不改分诊结论、不发处置请求。 */
 export function ExceptionTriagePage() {
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">

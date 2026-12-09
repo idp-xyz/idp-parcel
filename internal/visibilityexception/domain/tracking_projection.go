@@ -55,6 +55,9 @@ const (
 	SourceTransportFulfillment
 	SourceCustomsCompliance
 	SourceWarehouseFulfillment
+	// SourceOperatorRecord 不是源上下文：它只出现在信号的事实依据上，说这条信号是操作员照一份原件手工登记的（见
+	// OperatorRecordBasis）。valid() 不认它——投影只消费上面六处的已接受事实，手工登记进不了投影。
+	SourceOperatorRecord
 )
 
 func (source SourceContext) valid() bool {
@@ -81,6 +84,8 @@ func (source SourceContext) String() string {
 		return "CUSTOMS_COMPLIANCE"
 	case SourceWarehouseFulfillment:
 		return "WAREHOUSE_FULFILLMENT"
+	case SourceOperatorRecord:
+		return "OPERATOR_RECORD"
 	default:
 		return ""
 	}

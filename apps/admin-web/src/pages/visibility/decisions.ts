@@ -52,9 +52,10 @@ const signalTarget =
   '判断、确认和通知都钉在填的那一期上。';
 
 export const exceptionDecisionHints: Record<ExceptionDecisionKind, string> = {
-  'case-take-up': '请填 caseId（案件标识）。接单即形成首次响应时间。' + identityNote,
-  'case-closure': '请填 caseId（案件标识）、conclusion（结论）。' + identityNote,
-  'case-merge': '请填 caseId（要并走的重复案件）、mainCaseId（主案件）。并走的案件关闭并指向主案件，记录都保留。' + identityNote,
+  'case-take-up': '在「案件」签选中的那一件已经带进来（显的是案件内部标识）。接单即记下首次响应时间。' + identityNote,
+  'case-closure': '在「案件」签选中的那一件已经带进来；结论写怎么了结的，例如「改派后妥投」「客户同意退回」。' + identityNote,
+  'case-merge':
+    '两格都填案件内部标识（在「案件」签右栏的技术详情里）：要并走的重复案件、主案件。并走的案件关闭并指向主案件，记录都保留。' + identityNote,
   'evidence-submission':
     '请填 provider（交来这份材料的一方）、contentDigest（材料内容的指纹）。本产品只记指纹，材料本体放在贵司约定的受限存储里。' + identityNote,
   'evidence-appraisal': '请填 evidenceId（证据项）、appraisal（CREDITED 采信 / DISCREDITED 不采信）、basis（评价依据）。评价只落一次。' + identityNote,

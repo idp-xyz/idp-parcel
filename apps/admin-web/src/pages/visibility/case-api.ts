@@ -82,6 +82,33 @@ export function endSignalEpisode(draft: SignalEpisodeEndDraft): Promise<ApiResul
   return postMasterData<SignalEpisodeEndResponseBody>('/exception-signal-episode-ends', draft);
 }
 
+/** 手工登记一条异常：类型与可信度取租户分诊规则里登过的那一对；原件是所凭单据的编号，account 是登记人写的经过。 */
+export interface ExceptionSignalRecordDraft {
+  parcel: string;
+  signalKind: string;
+  confidence: string;
+  original: string;
+  account: string;
+}
+
+/**
+ * outcome 取 SIGNAL_RECORDED / HIT_RECORDED / PARCEL_NOT_TRACKED / NOT_ACCEPTED / CASE_NUMBERING_RULE_COLLISION；triage 是分诊走向
+ * （开期或重开时在场），caseId 与 caseNumber 只在这一轮自动建了案时在场。
+ */
+export interface ExceptionSignalRecordResponseBody {
+  outcome: string;
+  episodeId?: string;
+  hits?: number;
+  triage?: string;
+  caseId?: string;
+  caseNumber?: string;
+  handoffPending?: boolean;
+}
+
+export function recordExceptionSignal(draft: ExceptionSignalRecordDraft): Promise<ApiResult<ExceptionSignalRecordResponseBody>> {
+  return postMasterData<ExceptionSignalRecordResponseBody>('/exception-signal-manual-entries', draft);
+}
+
 /**
  * 一份处置请求。judgment 两键成对缺席即源上下文尚无答复（封闭四走向，词表在
  * case-presentation.ts）；cancellation 只在已判断后可能在场；supersededBy 在场即

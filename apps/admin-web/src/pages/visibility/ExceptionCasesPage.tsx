@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { MultiRegistrationPanel } from '../../components/registration';
 import { exceptionDecisionTargets } from './decisions';
 import { exceptionDecisionPrefill } from './decision-forms';
@@ -98,7 +98,11 @@ const columns: WorkbenchColumn<ExceptionCaseRecord>[] = [
   },
 ];
 
-function CaseDetail({ record, onClose }: { record: ExceptionCaseRecord; onClose: () => void }) {
+/**
+ * 案件右栏：立案依据（哪条异常、谁登的、经过）在信号那一侧，按包裹号带去「异常处理」看；接单、关闭在「运营决定」签上做，
+ * 这一件已经带过去——不在右栏里另做一套表单，两处各管一事。
+ */
+function CaseDetail({ record, onClose, onDecide }: { record: ExceptionCaseRecord; onClose: () => void; onDecide: () => void }) {
   const conclusion = conclusionText(record);
   const reference = primaryReference(record.documentNumber, record.caseId, record.documentNumberAbsence);
   return (
@@ -129,7 +133,19 @@ function CaseDetail({ record, onClose }: { record: ExceptionCaseRecord; onClose:
       {record.mergedInto ? (
         <p>这件案件已并入另一件案件继续处理；原案件、它的案件号和处理记录都保留，并入的案件在下方技术详情里。</p>
       ) : null}
+      <p>
+        为什么立这件案件（哪类异常、凭什么原件、经过怎样）记在异常信号上：
+        <a className="text-[color:var(--ds-text-link-hover)] hover:underline" href={`#/exception-triage?q=${encodeURIComponent(record.rootParcel)}`}>
+          到「异常处理」看这件包裹的信号
+        </a>
+        。
+      </p>
       <p>关闭案件不会改动运单上已经发生的事；要重新处理时，案件重新打开，之前的记录都保留。</p>
+      {record.closedAt ? null : (
+        <Button variant="secondary" onClick={onDecide}>
+          {record.firstResponse ? '关闭这件案件…' : '接单或关闭…'}
+        </Button>
+      )}
     </ExceptionDetailPanel>
   );
 }
@@ -140,6 +156,7 @@ export function ExceptionCasesPage() {
   const [sort, setSort] = useState<WorkbenchSort>(defaultCaseSort);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [pickNonce, setPickNonce] = useState(0);
+  const [tab, setTab] = useState('cases');
   const conditions = exceptionCaseConditions(useSettledKeyword(search), phase, sort);
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listExceptionCaseRecords);
   const rows = answer?.kind === 'outcome' ? answer.body.cases : [];
@@ -151,7 +168,7 @@ export function ExceptionCasesPage() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="cases" className="flex-1 flex flex-col overflow-hidden gap-0">
+      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="cases">案件</TabsTrigger>
           <TabsTrigger value="decisions">运营决定</TabsTrigger>
@@ -183,7 +200,7 @@ export function ExceptionCasesPage() {
             }}
             renderDetail={(key) => {
               const record = rows.find((row) => row.caseId === key);
-              return record ? <CaseDetail record={record} onClose={() => setSelectedKey(null)} /> : null;
+              return record ? <CaseDetail record={record} onClose={() => setSelectedKey(null)} onDecide={() => setTab('decisions')} /> : null;
             }}
             viewState={exceptionViewState(answer, rows.length, retry, {
               module: info,
@@ -198,6 +215,9 @@ export function ExceptionCasesPage() {
         {/* forceMount：回案件签选一件再回来，选的口与填了一半的格都还在。 */}
         <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           {/* 选中的案件带进接单与关闭；别的口要的标识不在案件行上，手填。 */}
+          {selectedKey === null ? (
+            <p className="px-4 pt-3 type-body text-idpxyz-textMuted">先在「案件」签选中一件案件，接单和关闭会自动带上它。</p>
+          ) : null}
           <MultiRegistrationPanel
             moduleId="exception-cases"
             targets={exceptionDecisionTargets}

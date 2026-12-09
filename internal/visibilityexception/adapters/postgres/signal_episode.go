@@ -176,7 +176,7 @@ func signalFactBasisFromJSON(raw []byte) ([]domain.SignalFactBasis, error) {
 	}
 	basis := make([]domain.SignalFactBasis, 0, len(rows))
 	for _, row := range rows {
-		source, err := sourceContextFrom(row.Source)
+		source, err := basisSourceFrom(row.Source)
 		if err != nil {
 			return nil, fmt.Errorf("fact basis: %w", err)
 		}
@@ -191,6 +191,14 @@ func signalFactBasisFromJSON(raw []byte) ([]domain.SignalFactBasis, error) {
 		basis = append(basis, domain.SignalFactBasis{Source: source, Fact: fact, Version: version, Judgement: row.Judgement})
 	}
 	return basis, nil
+}
+
+// basisSourceFrom 比 sourceContextFrom 多认一格「操作员登记」：它只在信号的事实依据上出现，已接受事实那张表上没有它。
+func basisSourceFrom(value string) (domain.SourceContext, error) {
+	if value == domain.SourceOperatorRecord.String() {
+		return domain.SourceOperatorRecord, nil
+	}
+	return sourceContextFrom(value)
 }
 
 // SaveRaised 把新开或重开的发作期、它的分诊结论以及（走向为自动建案时）随之建立的
@@ -385,4 +393,20 @@ func nullIfZeroTime(value time.Time) *time.Time {
 		return nil
 	}
 	return &value
+}
+
+// ParcelTracked 答本租户有没有这件包裹的当前追踪投影（ports.TrackedParcelLookup）。手工登记信号用它认包裹。
+func (repository *SignalEpisodes) ParcelTracked(ctx context.Context, tenant domain.TenantID, parcel domain.TrackedParcelReference) (bool, error) {
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return false, fmt.Errorf("parcel tracked: %w", err)
+	}
+	var tracked bool
+	if err := querier.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM visibility_exception.tracking_projection_current
+		                 WHERE tenant_id = $1 AND parcel_ref = $2)`,
+		tenant.String(), parcel.String()).Scan(&tracked); err != nil {
+		return false, fmt.Errorf("parcel tracked: %w", err)
+	}
+	return tracked, nil
 }

@@ -42,6 +42,25 @@ func SupersessionForkCausalCondition(source SourceContext, fact SourceFactRefere
 	return NewCausalConditionReference("supersession-fork/" + source.String() + "/" + fact.String())
 }
 
+// OperatorRecordSignalRule 是操作员手工登记的信号在「规则版本」一维上的那一格。手工登记没有识别规则：是人照一份原件
+// （承运商的通知、客户的投诉工单、海关的查验通知）认定的，这一格如实说「人工登记」，分诊照常按（类型、可信度）查租户的规则。
+const OperatorRecordSignalRule = "OPERATOR_RECORD"
+
+// OperatorRecordCausalCondition 以所凭原件为因果条件：同一份原件再登一次落在同一期、只记一次命中；另一份原件说的是另一回事，
+// 另开一期、重新分诊。
+func OperatorRecordCausalCondition(original SourceFactReference) (CausalConditionReference, error) {
+	if !original.valid() {
+		return CausalConditionReference{}, ErrInvalidEpisode
+	}
+	return NewCausalConditionReference("operator-record/" + original.String())
+}
+
+// OperatorRecordBasis 是手工登记信号的那一条事实依据：Fact 是所凭原件的编号，Version 是登记人（发行方#sub），Judgement 是
+// 登记人写的经过。人工复核据它追得回是谁凭哪份原件登的、当时怎么说。
+func OperatorRecordBasis(original SourceFactReference, recorder SourceFactVersion, account string) SignalFactBasis {
+	return SignalFactBasis{Source: SourceOperatorRecord, Fact: original, Version: recorder, Judgement: account}
+}
+
 // SignalFactBasis 是信号的一条事实依据：「每个信号必须保存……事实依据」（CONTEXT）。Source、Fact、Version 指回本上下文已接受事实
 // 的键维，人工复核据它追得回是哪一份事实的哪一版；Judgement 是那份源事实里随带的判断标识，可缺——出发门禁读数逐对象那一格的
 // 关务判断标识就记在这里，复核时追得回关务凭哪一份判断答的阻断。
@@ -53,7 +72,7 @@ type SignalFactBasis struct {
 }
 
 func (basis SignalFactBasis) valid() bool {
-	if !basis.Source.valid() || !basis.Fact.valid() || !basis.Version.valid() {
+	if !(basis.Source.valid() || basis.Source == SourceOperatorRecord) || !basis.Fact.valid() || !basis.Version.valid() {
 		return false
 	}
 	return basis.Judgement == "" || strings.TrimSpace(basis.Judgement) != ""

@@ -1279,3 +1279,9 @@ type MaterialReceiptRegistry interface {
 		revocation MaterialReceiptRevocation,
 	) (MaterialReceiptWriteOutcome, error)
 }
+
+// TrackedParcelLookup 答本上下文有没有这件包裹的追踪记录（当前投影）。手工登记信号用它认包裹：号填错了不凭空立一条异常。
+// 只读本上下文自己的投影，不去问运单那边——包裹归属由 parcel-shipment 管，这里只问「我们追踪过它没有」。
+type TrackedParcelLookup interface {
+	ParcelTracked(ctx context.Context, tenant domain.TenantID, parcel domain.TrackedParcelReference) (bool, error)
+}

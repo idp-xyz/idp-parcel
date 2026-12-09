@@ -7,7 +7,7 @@ test('异常的十个运营决定口各有路径与填写提示，选册键不�
   equal(new Set(exceptionDecisionTargets.map((target) => target.id)).size, 10);
   for (const kind of Object.keys(exceptionDecisionEndpoints) as (keyof typeof exceptionDecisionEndpoints)[]) {
     ok(exceptionDecisionEndpoints[kind].startsWith('/'), kind);
-    ok(exceptionDecisionHints[kind].includes('请填'), kind);
+    ok(exceptionDecisionHints[kind].trim() !== '', kind);
   }
 });
 
