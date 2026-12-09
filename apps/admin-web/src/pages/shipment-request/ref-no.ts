@@ -15,6 +15,11 @@ export function parcelNoOf(parcelId: string): string {
   return parcelId.startsWith(parcelPrefix) ? parcelId.slice(parcelPrefix.length) : parcelId;
 }
 
+/** 屏上一个包裹号可能对应的包裹标识:原样那一个,以及补回 `DPCL-` 的那一个;理由同 shipmentRequestIdsOfDisplay。 */
+export function parcelIdsOfDisplay(display: string): string[] {
+  return display.startsWith(parcelPrefix) ? [display] : [display, parcelPrefix + display];
+}
+
 /** 委托标识去掉 `SHR-` 前缀后的屏上写法;只给没有单据号的委托顶「运单号」那一格用,有号的走 shipmentDisplayNoOf。 */
 export function shipmentNoOf(shipmentRequestId: string): string {
   return shipmentRequestId.startsWith(shipmentPrefix) ? shipmentRequestId.slice(shipmentPrefix.length) : shipmentRequestId;

@@ -237,8 +237,8 @@ export function ShipmentRequestDetailPage({
                 setActing({
                   action: onBehalfAction,
                   ref: { shipmentRequestId: view.shipmentRequestId, documentNumber: view.documentNumber },
-                  // 已经取消的件不再摆出来勾：再提一次只会答已有结果。
-                  parcels: view.declaredParcels.filter((parcel) => !parcel.cancelledAt).map((parcel) => parcel.parcelId),
+                  // 已经取消或收寄后已申请停运的件不再摆出来勾：再提一次只会答已有结果。
+                  parcels: view.declaredParcels.filter((parcel) => !parcel.cancelledAt && !parcel.stopRequestedAt).map((parcel) => parcel.parcelId),
                 })
               }
             >

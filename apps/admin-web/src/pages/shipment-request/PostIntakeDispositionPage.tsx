@@ -9,8 +9,10 @@ import { Field, inputClass, Section } from './controls';
 import { ParcelNo } from './refs';
 import { postIntakeDispositionDecision, postIntakeManualItemDecision } from '../operator-grants';
 import { useMayMakeDecision } from '../use-operator-grants';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import {
   decidePostIntakeDisposition,
+  findPostIntakeDispositionChain,
   findPostIntakeManualItemsOfParcel,
   listPostIntakeDispositionRequests,
   listPostIntakeManualItems,
@@ -18,12 +20,16 @@ import {
   type ApiResult,
   type ManualItemOutcome,
   type PostIntakeDirection,
+  type PostIntakeDispositionChainEntry,
   type PostIntakeDispositionRequestRow,
   type PostIntakeManualItemRow,
   type PostIntakeManualItemsResponseBody,
 } from './api';
 import { CursorPager, CursorPagerBar, pastFirstPage } from './cursor-pager';
+import { parcelIdsOfDisplay } from './ref-no';
+import type { OperatorNames } from '../operator-access/operator-names';
 import {
+  chainEntryLineOf,
   decisionClearsRequest,
   decisionDraftOf,
   decisionNoteOf,
@@ -38,6 +44,7 @@ import {
   manualResultDraftOf,
   manualResultNoteOf,
   manualSummaryText,
+  redecisionDraftOf,
   requestDetailRows,
   requestKeyOf,
   requestQueueRowOf,
@@ -72,6 +79,7 @@ function NoteLine({ note }: { note: OperatorNote | null }) {
  * 不随翻页变。两处都没有检索框与筛选条,读口收的检索词与筛选维不接,只翻页。「按包裹号查」是有界查找,不翻页。
  */
 export function PostIntakeDispositionPage() {
+  const operatorNames = useOperatorNames();
   const mayDecide = useMayMakeDecision(postIntakeDispositionDecision);
   const mayRegister = useMayMakeDecision(postIntakeManualItemDecision);
 
@@ -115,7 +123,7 @@ export function PostIntakeDispositionPage() {
   };
 
   const detailFields: DetailField[] | undefined = selected
-    ? requestDetailRows(selected).map((r) => ({
+    ? requestDetailRows(selected, operatorNames).map((r) => ({
         label: r.label,
         value: r.mono ? <ParcelNo parcelId={selected.parcelId} /> : r.title ? <span title={r.title}>{r.value}</span> : r.value,
       }))
@@ -123,6 +131,12 @@ export function PostIntakeDispositionPage() {
 
   return (
     <div className="flex flex-1 flex-col overflow-auto">
+      {/* 决定成立后这一票离开队列、右栏随之清空,结果只能在队列外面说;不说,运营看不出刚才那一下成没成。 */}
+      {!selected && note ? (
+        <div className="px-4 pt-3">
+          <NoteLine note={note} />
+        </div>
+      ) : null}
       <div className="flex min-h-[460px] flex-col">
         <ReviewFlowTemplate<PostIntakeDirection>
           title={info.title}
@@ -175,7 +189,134 @@ export function PostIntakeDispositionPage() {
         />
         {pagination && viewState.kind === 'ready' && <CursorPagerBar pagination={pagination} />}
       </div>
+      <RedecideSection mayDecide={mayDecide} names={operatorNames} onDecided={() => setItemsReloadKey((value) => value + 1)} />
       <ManualItemsSection mayRegister={mayRegister} reloadKey={itemsReloadKey} />
+    </div>
+  );
+}
+
+type ChainLookup =
+  | { kind: 'idle' }
+  | { kind: 'reading' }
+  | { kind: 'found'; parcelId: string; chain: PostIntakeDispositionChainEntry[] }
+  | { kind: 'empty'; display: string }
+  | { kind: 'failed'; text: string };
+
+/**
+ * 改处置:一票做过决定就离开上面的队列,客户改主意(退运改回继续、拦截改成改送)时从这里按包裹号读出决定链,再做一次新的决定。
+ * 新决定不回应哪份请求,服务端记成运营发起,取代链尾那一份;前一份留在链上。
+ */
+function RedecideSection({ mayDecide, names, onDecided }: { mayDecide: boolean; names: OperatorNames; onDecided: () => void }) {
+  const [input, setInput] = useState('');
+  const [lookup, setLookup] = useState<ChainLookup>({ kind: 'idle' });
+  const [direction, setDirection] = useState<PostIntakeDirection>('CONTINUE');
+  const [destination, setDestination] = useState('');
+  const [basis, setBasis] = useState('');
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState<OperatorNote | null>(null);
+
+  const read = async (display: string): Promise<ChainLookup> => {
+    // 屏上的包裹号去了 DPCL- 前缀:原样问一次,空了再补前缀问一次。看不见与没决定过同样答空链,不区分。
+    for (const candidate of parcelIdsOfDisplay(display)) {
+      const answer = await findPostIntakeDispositionChain(candidate);
+      if (answer.kind !== 'outcome') return { kind: 'failed', text: '这次没读到处置记录,稍后再查。' };
+      if (answer.body.decisions.length > 0) return { kind: 'found', parcelId: answer.body.parcelId, chain: answer.body.decisions };
+    }
+    return { kind: 'empty', display };
+  };
+
+  const search = () => {
+    const display = input.trim();
+    if (display === '') return;
+    setNote(null);
+    setLookup({ kind: 'reading' });
+    void read(display).then(setLookup);
+  };
+
+  const blocked = basis.trim() === '' ? '先写明为什么改。' : directionBlockedReason(direction, destination);
+  const submit = () => {
+    if (lookup.kind !== 'found' || blocked) return;
+    const label = `改处置:${directionLabel(direction)}`;
+    setSending(true);
+    setNote(null);
+    void decidePostIntakeDisposition(redecisionDraftOf(lookup.parcelId, lookup.chain, direction, basis, destination)).then(async (result) => {
+      setSending(false);
+      setNote(decisionNoteOf(label, result));
+      if (result.kind === 'outcome') {
+        setBasis('');
+        setDestination('');
+        setLookup(await read(lookup.parcelId));
+        onDecided();
+      }
+    });
+  };
+
+  return (
+    <div className="px-4 pb-4">
+      <Section title="改处置">
+        <p className="mb-3 type-body text-idpxyz-textMuted">
+          已经处置过的包裹不在上面的队列里。客户改了主意,按包裹号查出处置记录,再做一次新的决定;前一次的记录保留,新决定取代它。
+        </p>
+        <div className="mb-3 flex flex-wrap items-end gap-2">
+          <div className="w-[260px]">
+            <Field label="包裹号">
+              <input className={inputClass} value={input} onChange={(event) => setInput(event.target.value)} placeholder="包裹号" />
+            </Field>
+          </div>
+          <Button variant="secondary" disabled={lookup.kind === 'reading'} onClick={search}>
+            查处置记录
+          </Button>
+        </div>
+        {lookup.kind === 'reading' ? <p className="type-body text-idpxyz-textMuted">正在读…</p> : null}
+        {lookup.kind === 'failed' ? <p className="type-body text-idpxyz-textMuted">{lookup.text}</p> : null}
+        {lookup.kind === 'empty' ? (
+          <p className="type-body text-idpxyz-textMuted">
+            {lookup.display} 没有处置记录(或不在你看得见的客户里)。还没处置过的在上面的队列里定。
+          </p>
+        ) : null}
+        {lookup.kind === 'found' ? (
+          <div className="flex flex-col gap-3">
+            <ol className="flex flex-col gap-1 type-body">
+              {lookup.chain.map((entry, index) => (
+                <li key={entry.version} className={index === lookup.chain.length - 1 ? 'text-idpxyz-text' : 'text-idpxyz-textMuted'}>
+                  {chainEntryLineOf(entry, names)}
+                  {index === lookup.chain.length - 1 ? '(现行)' : '(已被取代)'}
+                </li>
+              ))}
+            </ol>
+            {mayDecide ? (
+              <div className="flex max-w-[560px] flex-col gap-2">
+                <Field label="改成">
+                  <select className={inputClass} value={direction} onChange={(event) => setDirection(event.target.value as PostIntakeDirection)}>
+                    {directionOptions.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {direction === 'REDIRECT' ? (
+                  <Field label="新目的地" required>
+                    <input className={inputClass} value={destination} onChange={(event) => setDestination(event.target.value)} placeholder="改送到哪里" />
+                  </Field>
+                ) : null}
+                <Field label="为什么改" required>
+                  <textarea className={inputClass} rows={2} value={basis} onChange={(event) => setBasis(event.target.value)} placeholder="写明客户的新指令或运营的依据,随决定留痕。" />
+                </Field>
+                <div className="flex items-center gap-3">
+                  <Button variant="default" disabled={sending || blocked !== undefined} onClick={submit}>
+                    {sending ? '提交中…' : '做新的决定'}
+                  </Button>
+                  {blocked ? <span className="type-caption text-idpxyz-textMuted">{blocked}</span> : null}
+                </div>
+              </div>
+            ) : (
+              <p className="type-body text-idpxyz-textMuted">只有获得「货物处置」权限的操作员能改处置。</p>
+            )}
+          </div>
+        ) : null}
+        <NoteLine note={note} />
+      </Section>
     </div>
   );
 }
@@ -301,11 +442,14 @@ function ManualItemsSection({ mayRegister, reloadKey }: { mayRegister: boolean; 
             const active = line.id === selectedKey;
             return (
               <li key={line.id} className={`rounded border p-3 ${active ? 'border-idpxyz-accent' : 'border-idpxyz-border'}`}>
+                {/* 号码签自带复制按钮,放在行按钮外面:按钮套按钮是无效 HTML,点复制也会顺带选中这一行。 */}
+                <div className="flex flex-wrap items-baseline gap-x-2 type-body">
+                  <ParcelNo parcelId={line.parcelId} className="text-idpxyz-textBright" />
+                  <button type="button" className="text-left text-idpxyz-text" onClick={() => setSelectedKey(line.id)}>
+                    {line.task}
+                  </button>
+                </div>
                 <button type="button" className="block w-full text-left" onClick={() => setSelectedKey(line.id)}>
-                  <div className="flex flex-wrap items-baseline gap-x-2 type-body">
-                    <ParcelNo parcelId={line.parcelId} className="text-idpxyz-textBright" />
-                    <span className="text-idpxyz-text">{line.task}</span>
-                  </div>
                   <div className="type-caption text-idpxyz-textMuted">
                     {line.decisionText} · {line.decidedAt}
                   </div>

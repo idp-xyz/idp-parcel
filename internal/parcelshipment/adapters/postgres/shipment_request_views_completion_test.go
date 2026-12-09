@@ -170,6 +170,73 @@ func TestTheViewsCarryTheCompletionOfAnAcceptedRequest(t *testing.T) {
 	}
 }
 
+// Covers: 委托详情说得出客户收寄后要停的那一件和它当前的处置去向——申请时刻取最早那份待处置的取消，决定取版本最大的那一份
+// （后一份取代前一份）；没申请、没决定的件两格都空。
+func TestTheDetailViewCarriesTheStopRequestAndTheCurrentDisposition(t *testing.T) {
+	pool := pgtest.Pool(t)
+	views, repository, transactor := newShipmentRequestViewsOn(t, pool)
+	ctx := t.Context()
+	scope := viewScope(t, "tenant-1", "customer-1")
+	mustInsert(t, transactor, ctx, repository,
+		scopedSubmittedRequest(t, "tenant-1", "customer-1", "view-d1", "REQ-D1", submittedAtFixture))
+	if _, err := pool.Exec(ctx, `UPDATE parcel_shipment.shipment_request SET state = 2
+	      WHERE tenant_id = 'tenant-1' AND shipment_request_id = 'REQ-D1'`); err != nil {
+		t.Fatalf("置成已接受：%v", err)
+	}
+	requestedAt := time.Date(2026, 12, 9, 5, 24, 50, 0, time.UTC)
+	if _, err := pool.Exec(ctx, `INSERT INTO parcel_shipment.parcel_cancellation
+	      (tenant_id, request_key, parcel_id, content_digest, kind, requester_ref, authority_ref, reason_ref,
+	       requested_at, crossed_intake_version, decided_at)
+	      VALUES ('tenant-1', 'stop-1', 'parcel-2', 'digest-s', 'DISPOSITION_PENDING', 'SYN-REQUESTER', 'SYN-AUTHORITY',
+	              'SYN-REASON', $1, 'INTAKEV-1', $1)`, requestedAt); err != nil {
+		t.Fatalf("写待处置：%v", err)
+	}
+	for _, decision := range []struct {
+		version   int
+		direction string
+		source    string
+		request   any
+		at        time.Time
+	}{
+		{1, "INTERCEPT", "CUSTOMER_REQUEST", "stop-1", requestedAt.Add(time.Minute)},
+		{2, "RETURN", "OPERATOR_INITIATED", nil, requestedAt.Add(2 * time.Minute)},
+	} {
+		var supersedes any
+		if decision.version > 1 {
+			supersedes = decision.version - 1
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO parcel_shipment.post_intake_disposition_decision
+		      (tenant_id, parcel_id, version, supersedes_version, direction, source, request_key, responsibility_start,
+		       decided_by, decision_basis, decided_at)
+		      VALUES ('tenant-1', 'parcel-2', $1, $2, $3, $4, $5, 'INTAKEV-1', 'SYN-DECIDER', 'SYN-BASIS', $6)`,
+			decision.version, supersedes, decision.direction, decision.source, decision.request, decision.at); err != nil {
+			t.Fatalf("写第 %d 份处置决定：%v", decision.version, err)
+		}
+	}
+	detail, found, err := views.FindVisibleByID(ctx, scope, mustBuild(t, domain.NewShipmentRequestID, "REQ-D1"))
+	if err != nil || !found {
+		t.Fatalf("查阅详情：found=%v err=%v", found, err)
+	}
+	for _, parcel := range detail.DeclaredParcels {
+		switch parcel.Parcel.String() {
+		case "parcel-1":
+			if !parcel.StopRequestedAt.IsZero() || parcel.Disposition != nil {
+				t.Fatalf("没申请停运的那一件带了申请或决定：%v %+v", parcel.StopRequestedAt, parcel.Disposition)
+			}
+		case "parcel-2":
+			if !parcel.StopRequestedAt.Equal(requestedAt) {
+				t.Fatalf("申请时刻 = %v, want %v", parcel.StopRequestedAt, requestedAt)
+			}
+			if parcel.Disposition == nil || parcel.Disposition.Direction != domain.PostIntakeReturn || parcel.Disposition.Version != 2 ||
+				!parcel.Disposition.DecidedAt.Equal(requestedAt.Add(2*time.Minute)) {
+				t.Fatalf("当前处置 = %+v, want 第 2 份退运", parcel.Disposition)
+			}
+		default:
+			t.Fatalf("意外的成员 %s", parcel.Parcel)
+		}
+	}
+}
+
 // Covers: 委托查阅的单份带上运单代录留痕（dox/decisions.md「运单代录」）——这份委托上的各次代录按记下的先后，带命令种类、
 // 指的哪一件、代录人与所凭原件；别的委托、别的租户的留痕不混进来；没有代录过的委托为空。
 func TestTheDetailViewCarriesTheOnBehalfRecordsOfItsOwnRequest(t *testing.T) {

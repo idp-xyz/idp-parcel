@@ -856,3 +856,32 @@ func TestViewsDetailNamesTheCancelledParcelsAndTheOnBehalfRecords(t *testing.T) 
 		t.Fatalf("没取消、没代录过的委托带了这两格：%s", plain)
 	}
 }
+
+// Covers: 客户收寄后要停的那一件，详情说得出客户何时要停、现在定的是什么去向——申请时刻与当前那份处置决定各一格；没申请过、
+// 没决定过的件整键缺席，不拿空串冒充。
+func TestViewsDetailNamesTheStopRequestAndTheCurrentDisposition(t *testing.T) {
+	record := viewDetailRecord(t)
+	if len(record.DeclaredParcels) == 0 {
+		t.Fatal("夹具没有包裹")
+	}
+	requestedAt := time.Date(2026, 12, 9, 5, 24, 50, 0, time.UTC)
+	record.DeclaredParcels[0].StopRequestedAt = requestedAt
+	record.DeclaredParcels[0].Disposition = &ports.ParcelDispositionViewRecord{
+		Direction: domain.PostIntakeReturn, Version: 2, DecidedAt: requestedAt.Add(3 * time.Minute),
+	}
+	body := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)}, &viewsReaderDouble{detail: record, found: true},
+		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1").Body.String()
+	for _, want := range []string{
+		`"stopRequestedAt":"2026-12-09T05:24:50Z"`,
+		`"disposition":{"direction":"RETURN","version":2,"decidedAt":"2026-12-09T05:27:50Z"}`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("缺 %s：%s", want, body)
+		}
+	}
+	plain := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)}, &viewsReaderDouble{detail: viewDetailRecord(t), found: true},
+		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1").Body.String()
+	if strings.Contains(plain, `"stopRequestedAt"`) || strings.Contains(plain, `"disposition"`) {
+		t.Fatalf("没申请停运、没处置过的包裹带了这两格：%s", plain)
+	}
+}

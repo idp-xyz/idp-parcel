@@ -12,6 +12,7 @@ import (
 type postIntakeDispositionWiring struct {
 	decision shipmenthttp.PostIntakeDispositionDecisionHandler
 	requests shipmenthttp.PostIntakeDispositionRequestReader
+	chains   shipmenthttp.PostIntakeDispositionChainReader
 }
 
 func init() {
@@ -19,6 +20,7 @@ func init() {
 		lines: map[string]endpointLine{
 			"/post-intake-disposition-decisions": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionPostIntakeServiceDisposition)},
 			"/post-intake-disposition-requests":  {method: http.MethodGet, face: operationsReadFace()},
+			"/post-intake-disposition-chains":    {method: http.MethodGet, face: operationsReadFace(), probe: "/post-intake-disposition-chains?parcel=SYN-PARCEL-1"},
 		},
 		build: func(sources endpointSources) (postIntakeDispositionWiring, error) {
 			decision, err := buildPostIntakeDisposition(sources.db)
@@ -26,7 +28,11 @@ func init() {
 				return postIntakeDispositionWiring{}, err
 			}
 			requests, err := pspostgres.NewPostIntakeDispositionRequests(sources.db)
-			return postIntakeDispositionWiring{decision: decision, requests: requests}, err
+			if err != nil {
+				return postIntakeDispositionWiring{}, err
+			}
+			chains, err := pspostgres.NewPostIntakeDispositions(sources.db)
+			return postIntakeDispositionWiring{decision: decision, requests: requests, chains: chains}, err
 		},
 		mount: func(channels endpointChannels, wiring postIntakeDispositionWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
@@ -35,6 +41,8 @@ func init() {
 				{Pattern: "/post-intake-disposition-decisions", Handler: shipmenthttp.NewDecidePostIntakeDispositionEndpoint(channels.operatorDecisions.shipment, wiring.decision)},
 				// 等回应的停止请求查阅：运营查阅，授权边界是租户，与冲突册等口共用那一只操作者查阅 Intake；查阅面里没有动作。
 				{Pattern: "/post-intake-disposition-requests", Handler: shipmenthttp.NewQueryPostIntakeDispositionRequestsEndpoint(channels.postIntakeDispositionRequests(), wiring.requests)},
+				// 一件包裹的处置决定链：改去向前先读出当前那一份。与上面同一只查阅 Intake，按客户可见范围收住。
+				{Pattern: "/post-intake-disposition-chains", Handler: shipmenthttp.NewQueryPostIntakeDispositionChainEndpoint(channels.postIntakeDispositionRequests(), wiring.chains)},
 			}
 		},
 	})

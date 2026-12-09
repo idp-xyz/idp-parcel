@@ -1746,6 +1746,18 @@ type DeclaredParcelViewRecord struct {
 	// 委托的完成摘要只说取消了几件，这一格说是哪几件。
 	Cancelled   bool
 	CancelledAt time.Time
+	// StopRequestedAt 是客户在这一件收寄之后申请取消、转成待处置的时刻，零值即没有这样的申请。Disposition 是这一件当前那一份
+	// 收寄后处置决定（决定链尾），没决定过为 nil。两格让客服在详情上答得出「客户要停，货现在怎么办」，不必另去货物处置页翻。
+	StopRequestedAt time.Time
+	Disposition     *ParcelDispositionViewRecord
+}
+
+// ParcelDispositionViewRecord 是详情里一件包裹当前那一份收寄后处置决定的摘要：去向、第几次决定、何时决定。理由与待办不进读面，
+// 那是货物处置页的事。
+type ParcelDispositionViewRecord struct {
+	Direction domain.PostIntakeDispositionDirection
+	Version   int
+	DecidedAt time.Time
 }
 
 // AcceptanceDecisionViewRecord 是详情里已形成的接受决定摘要。只带查阅要用的三样，

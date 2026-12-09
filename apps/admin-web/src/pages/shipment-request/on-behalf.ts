@@ -79,9 +79,16 @@ export type DetailOnBehalfAction = 'withdraw' | 'cancel';
  * 按运单现在站在哪一步定：还没决定的整票撤回，已受理且还有包裹没到终局的按包裹取消，其余不摆。
  * 这只是摆不摆——能不能撤、哪一件取消得了照旧由服务端裁决；已受理而没读到完成度时照摆，让服务端去答。
  */
-export function detailOnBehalfActionOf(view: { state: string; completion?: ShipmentCompletion }): DetailOnBehalfAction | null {
+export function detailOnBehalfActionOf(view: {
+  state: string;
+  completion?: ShipmentCompletion;
+  declaredParcels?: ReadonlyArray<{ cancelledAt?: string; stopRequestedAt?: string }>;
+}): DetailOnBehalfAction | null {
   if (view.state === 'SUBMITTED') return 'withdraw';
   if (view.state !== 'ACCEPTED') return null;
   if (view.completion && view.completion.finalized >= view.completion.total) return null;
+  // 每件都已取消或已在收寄后申请过停运：再提一次只会答已有结果，去向在货物处置页定，这里不再摆取消。
+  const parcels = view.declaredParcels ?? [];
+  if (parcels.length > 0 && parcels.every((parcel) => parcel.cancelledAt || parcel.stopRequestedAt)) return null;
   return 'cancel';
 }

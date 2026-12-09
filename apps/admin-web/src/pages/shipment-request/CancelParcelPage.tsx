@@ -258,6 +258,7 @@ export function CancellationOutcomeCard({ body, status }: { body: CancellationRe
       <dl className="mt-3 space-y-1">
         {body.decidedAt ? <DetailRow label="决定时间" value={formatInstant(body.decidedAt)} /> : null}
         {body.pendingReason ? <DetailRow label="未决原因" value={pendingView?.label ?? body.pendingReason} /> : null}
+        {body.refusalBasis ? <DetailRow label="依据" value={body.refusalBasis} /> : null}
       </dl>
 
       {pendingView ? (

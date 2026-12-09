@@ -6,6 +6,7 @@ import {
   type ApiResult,
   type ManualItemOutcome,
   type PostIntakeDirection,
+  type PostIntakeDispositionChainEntry,
   type PostIntakeDispositionDecisionDraft,
   type PostIntakeDispositionDecisionResponseBody,
   type PostIntakeDispositionRequestRow,
@@ -16,6 +17,7 @@ import {
   type PostIntakeManualItemsResponseBody,
 } from './api';
 import { shortPrincipalRef } from '../../components/principal-ref';
+import { noOperatorNames, operatorLabel, type OperatorNames } from '../operator-access/operator-names';
 import { parcelNoOf } from './ref-no';
 import { commandNoteOf, type OperatorNote } from './words';
 
@@ -43,6 +45,22 @@ export const directionOptions: readonly DirectionOption[] = [
 
 export function directionLabel(direction: string): string {
   return directionOptions.find((option) => option.id === direction)?.label ?? direction;
+}
+
+/**
+ * 运单详情上一件包裹「客户要停，货现在怎么办」那一句；没申请停运、也没处置过答 null。时刻怎么写由调用处给。
+ * 客服接电话时只开运单详情：这一句不在，退运中的货在详情上看起来照常在走。
+ */
+export function parcelStopLineOf(
+  parcel: { stopRequestedAt?: string; disposition?: { direction: string; version: number; decidedAt: string } },
+  at: (instant: string) => string,
+): string | null {
+  const asked = parcel.stopRequestedAt ? `客户 ${at(parcel.stopRequestedAt)} 要停` : '';
+  if (parcel.disposition) {
+    const decided = `已定${directionLabel(parcel.disposition.direction)}（第 ${parcel.disposition.version} 次决定 · ${at(parcel.disposition.decidedAt)}）`;
+    return asked ? `${asked}；${decided}` : decided;
+  }
+  return asked ? `${asked}，货已收寄，等「运单 › 货物处置」定去向` : null;
 }
 
 // 对象所有者按它在运营里的岗位称呼:线路、网点、运输。
@@ -113,9 +131,11 @@ export function requestQueueRowOf(row: PostIntakeDispositionRequestRow): Request
 /** 请求上为空的字段说「当时没有记下」,不说没有请求方。 */
 const notPreserved = '当时没有记下';
 
-// 请求方是「主体种类:标识」的引用(如 CUSTOMER_ACCOUNT:SYN-ACCOUNT-01);屏上按种类称呼,标识照显。
+// 请求方有两种写法:「主体种类:标识」(如 CUSTOMER_ACCOUNT:SYN-ACCOUNT-01),屏上按种类称呼、标识照显;
+// 客服代录时是操作者的「发行方#sub」,登了姓名示姓名——sub 是登录系统发的一串码,客服认不出是谁。
 const requesterKindLabels: Record<string, string> = { CUSTOMER_ACCOUNT: '客户', OPERATOR: '操作员' };
-export function requesterLabel(ref: string): string {
+export function requesterLabel(ref: string, names: OperatorNames = noOperatorNames): string {
+  if (ref.includes('#')) return `代录 ${operatorLabel(ref, names) ?? shortPrincipalRef(ref)}`;
   const at = ref.indexOf(':');
   if (at < 0) return shortPrincipalRef(ref);
   const kind = requesterKindLabels[ref.slice(0, at)];
@@ -130,11 +150,11 @@ export interface RequestDetailRow {
 }
 
 /** 右栏的业务行:号、为什么等处置、谁提的、原因、时间。 */
-export function requestDetailRows(row: PostIntakeDispositionRequestRow): RequestDetailRow[] {
+export function requestDetailRows(row: PostIntakeDispositionRequestRow, names: OperatorNames = noOperatorNames): RequestDetailRow[] {
   return [
     { label: '包裹号', value: parcelNoOf(row.parcelId), mono: true, title: row.parcelId },
     { label: '为什么等处置', value: originLabel(row.origin) },
-    { label: '请求方', value: row.requester ? requesterLabel(row.requester) : notPreserved, title: row.requester || undefined },
+    { label: '请求方', value: row.requester ? requesterLabel(row.requester, names) : notPreserved, title: row.requester || undefined },
     { label: '原因', value: row.reason || notPreserved },
     { label: '请求时间', value: row.requestedAt ? formatInstant(row.requestedAt) : notPreserved },
     { label: '登记时间', value: formatInstant(row.recordedAt) },
@@ -204,6 +224,33 @@ export function decisionDraftOf(
     requestKey: row.requestKey,
     basis: basis.trim(),
   };
+  if (direction === 'REDIRECT') draft.destination = destination.trim();
+  return draft;
+}
+
+// ---- 改处置(按包裹号读出决定链,再做一次运营发起的决定) ----
+
+/** 链上一份决定在屏上的一行:第几次、去向(改送带目的地)、何时、谁、为什么。 */
+export function chainEntryLineOf(entry: PostIntakeDispositionChainEntry, names: OperatorNames = noOperatorNames): string {
+  const direction = entry.destination ? `${directionLabel(entry.direction)} → ${entry.destination}` : directionLabel(entry.direction);
+  const who = operatorLabel(entry.decidedBy, names) ?? entry.decidedBy;
+  const origin = entry.source === 'CUSTOMER_REQUEST' ? '回应客户申请' : '运营发起';
+  return `第 ${entry.version} 次 · ${direction} · ${formatInstant(entry.decidedAt)} · ${who}(${origin}):${entry.basis}`;
+}
+
+/**
+ * 改去向的草案:不带请求键,服务端据此记成运营发起;取代链尾那一份。链是空的就是首份(取代 0)——
+ * 还没收寄、没人申请停运的包裹服务端会答「不走货物处置」。
+ */
+export function redecisionDraftOf(
+  parcelId: string,
+  chain: readonly PostIntakeDispositionChainEntry[],
+  direction: PostIntakeDirection,
+  basis: string,
+  destination: string,
+): PostIntakeDispositionDecisionDraft {
+  const head = chain.reduce((latest, entry) => Math.max(latest, entry.version), 0);
+  const draft: PostIntakeDispositionDecisionDraft = { parcel: parcelId, supersedes: head, direction, basis: basis.trim() };
   if (direction === 'REDIRECT') draft.destination = destination.trim();
   return draft;
 }

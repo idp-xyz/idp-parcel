@@ -14,6 +14,10 @@ import {
   manualResultNoteOf,
   manualSummaryText,
   requestDetailRows,
+  requesterLabel,
+  parcelStopLineOf,
+  redecisionDraftOf,
+  chainEntryLineOf,
   requestQueueRowOf,
   requestQueueViewState,
   requestSummaryText,
@@ -54,6 +58,39 @@ test('列表:业务行不带英文码与请求键,那些进技术详情;没记�
   const technical = requestTechnicalRows(requestOf({ authority: 'AUTH-1' }));
   deepEqual(technical.map((r) => r.label), ['包裹标识', '请求键', '来源', '授权', '取消边界前', '取消记录', '决定链尾版本']);
   equal(technical.find((r) => r.label === '请求键')!.value, 'RK-1');
+});
+
+test('请求方:客服代录的操作者示姓名,没登姓名示账号标识那一截,不摆发行方那一长串', () => {
+  const issuer = 'http://issuer.example/dex';
+  const names = new Map([[`${issuer}#SYN-SUB-ANNA`, '合成甲']]);
+  equal(requesterLabel(`${issuer}#SYN-SUB-ANNA`, names), '代录 合成甲');
+  equal(requesterLabel(`${issuer}#SYN-SUB-BO`, names), '代录 SYN-SUB-BO');
+  equal(requesterLabel('CUSTOMER_ACCOUNT:SYN-ACCOUNT-01', names), '客户 SYN-ACCOUNT-01');
+});
+
+test('运单详情:客户收寄后要停的那一件说得出何时要停、现在定的是什么去向;都没有答 null', () => {
+  const at = (instant: string) => `@${instant}`;
+  equal(parcelStopLineOf({}, at), null);
+  equal(parcelStopLineOf({ stopRequestedAt: 'T1' }, at), '客户 @T1 要停，货已收寄，等「运单 › 货物处置」定去向');
+  equal(
+    parcelStopLineOf({ stopRequestedAt: 'T1', disposition: { direction: 'RETURN', version: 2, decidedAt: 'T2' } }, at),
+    '客户 @T1 要停；已定退运（第 2 次决定 · @T2）',
+  );
+  // 运营自己发起的处置没有客户申请那半句。
+  equal(parcelStopLineOf({ disposition: { direction: 'INTERCEPT', version: 1, decidedAt: 'T3' } }, at), '已定拦截（第 1 次决定 · @T3）');
+});
+
+test('改处置:草案不带请求键(记成运营发起),取代链尾那一份;改送才带目的地;链上一行说清第几次、去向、谁、为什么', () => {
+  const chain = [
+    { version: 1, supersedes: 0, direction: 'RETURN', source: 'CUSTOMER_REQUEST', requestKey: 'RK-1', decidedBy: 'https://issuer#SYN-SUB-ANNA', basis: '客户要退', decidedAt: '2026-12-09T05:27:19Z' },
+    { version: 2, supersedes: 1, direction: 'INTERCEPT', source: 'OPERATOR_INITIATED', decidedBy: 'https://issuer#SYN-SUB-BO', basis: '先扣住', decidedAt: '2026-12-09T06:00:00Z' },
+  ];
+  deepEqual(redecisionDraftOf('DPCL-1', chain, 'CONTINUE', ' 客户改主意 ', 'X'), { parcel: 'DPCL-1', supersedes: 2, direction: 'CONTINUE', basis: '客户改主意' });
+  deepEqual(redecisionDraftOf('DPCL-1', [], 'REDIRECT', '改送', ' 新地址 '), { parcel: 'DPCL-1', supersedes: 0, direction: 'REDIRECT', basis: '改送', destination: '新地址' });
+  const line = chainEntryLineOf(chain[0], new Map([['https://issuer#SYN-SUB-ANNA', '合成甲']]));
+  match(line, /^第 1 次 · 退运 · /);
+  match(line, /合成甲\(回应客户申请\):客户要退$/);
+  match(chainEntryLineOf(chain[1]), /SYN-SUB-BO\(运营发起\):先扣住$/);
 });
 
 test('列表:空清单是答案,读不到不画成空;翻过第一页的零行不算空清单', () => {

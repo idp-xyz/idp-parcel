@@ -161,6 +161,44 @@ func (dispositions *PostIntakeDispositions) ListPostIntakeDispositionChain(
 	return chain, nil
 }
 
+// ListVisiblePostIntakeDispositionChain 是运营查阅读的那一条链：同 ListPostIntakeDispositionChain，另按操作者看得见的客户
+// 账户收住——看不见的包裹与没有决定的包裹一样答空链，不说它在不在。
+func (dispositions *PostIntakeDispositions) ListVisiblePostIntakeDispositionChain(
+	ctx context.Context,
+	scope domain.ShipmentReadScope,
+	parcel domain.DeclaredParcelID,
+) ([]domain.PostIntakeDisposition, error) {
+	querier, err := dispositions.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list visible post-intake disposition chain: %w", err)
+	}
+	where, args := "d.tenant_id = $1 AND d.parcel_id = $2", []any{scope.TenantID().String(), parcel.String()}
+	if accounts, restricted := visibleAccountValues(scope); restricted {
+		where, args = where+" AND "+parcelOfVisibleCustomer("d", "$3"), append(args, accounts)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT `+postIntakeDispositionColumns+`
+		   FROM parcel_shipment.post_intake_disposition_decision d
+		  WHERE `+where+`
+		  ORDER BY d.version`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list visible post-intake disposition chain: %w", err)
+	}
+	defer rows.Close()
+	chain := []domain.PostIntakeDisposition{}
+	for rows.Next() {
+		disposition, err := scanDisposition(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list visible post-intake disposition chain: %w", err)
+		}
+		chain = append(chain, disposition)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list visible post-intake disposition chain: %w", err)
+	}
+	return chain, nil
+}
+
 type dispositionScanner interface {
 	Scan(dest ...any) error
 }

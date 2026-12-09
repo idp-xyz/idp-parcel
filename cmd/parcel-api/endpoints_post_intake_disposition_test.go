@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	registerUnwired(postIntakeDispositionWiring{decision: unwiredPostIntakeDisposition{}, requests: unwiredPostIntakeDispositionRequests{}})
+	registerUnwired(postIntakeDispositionWiring{decision: unwiredPostIntakeDisposition{}, requests: unwiredPostIntakeDispositionRequests{}, chains: unwiredPostIntakeDispositionChains{}})
 }
 
 type unwiredPostIntakeDisposition struct{}
@@ -24,4 +24,10 @@ type unwiredPostIntakeDispositionRequests struct{}
 
 func (unwiredPostIntakeDispositionRequests) ListUnansweredPostIntakeDispositionRequests(context.Context, domain.ShipmentReadScope, int, cataloguepage.Query) (ports.UnansweredPostIntakeDispositionRequests, error) {
 	return ports.UnansweredPostIntakeDispositionRequests{}, errors.New("parcel-api: post-intake disposition requests not wired")
+}
+
+type unwiredPostIntakeDispositionChains struct{}
+
+func (unwiredPostIntakeDispositionChains) ListVisiblePostIntakeDispositionChain(context.Context, domain.ShipmentReadScope, domain.DeclaredParcelID) ([]domain.PostIntakeDisposition, error) {
+	return nil, errors.New("parcel-api: post-intake disposition chains not wired")
 }

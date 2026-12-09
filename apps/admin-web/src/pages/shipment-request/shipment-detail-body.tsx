@@ -26,6 +26,8 @@ import { PreAcceptanceFinancialControl } from './PreAcceptanceFinancialControl';
 import { documentNumberAbsenceNoteOf } from './ref-no';
 import { rejectionReasonsOf } from './rejection-reasons';
 import { ParcelNo } from './refs';
+import { parcelStopLineOf } from './post-intake-disposition';
+import { parcelNoOf } from './ref-no';
 import {
   JourneyAlert,
   JourneyHistory,
@@ -112,6 +114,11 @@ export function ShipmentDetailBody({
   const exceptionAlert = journey.exceptions ? exceptionAlertOf(journey.exceptions.cases, journey.exceptions.signals) : undefined;
   const openCases = (journey.exceptions?.cases ?? []).some((item) => !item.closedAt);
   const rejectionReasons = rejectionReasonsOf(view.decision);
+  // 收寄后客户要停的各件：去向由货物处置页定，详情顶上说一句，不然退运或拦下的货在这里看起来照常在走。
+  const stopLines = view.declaredParcels.flatMap((parcel) => {
+    const line = parcelStopLineOf(parcel, shortInstant);
+    return line ? [{ parcelId: parcel.parcelId, line }] : [];
+  });
 
   const steps = progressSteps({
     requestState: view.state,
@@ -144,6 +151,17 @@ export function ShipmentDetailBody({
         />
       ) : pending ? (
         <JourneyAlert title={pending.sentence} guides={[]} resume={pending.resume} />
+      ) : null}
+      {stopLines.length > 0 ? (
+        <JourneyAlert
+          title={stopLines.length === 1 && view.declaredParcels.length === 1 ? stopLines[0].line : `${stopLines.length} 件客户要停`}
+          guides={
+            stopLines.length === 1 && view.declaredParcels.length === 1
+              ? []
+              : stopLines.map((item) => ({ code: item.parcelId, text: `${parcelNoOf(item.parcelId)}：${item.line}`, onServiceProduct: false }))
+          }
+          action={{ href: '#/post-intake-disposition', label: '去货物处置' }}
+        />
       ) : null}
       {exceptionAlert ? (
         <JourneyAlert
@@ -505,6 +523,7 @@ function Parcels({ view }: { view: ShipmentRequestDetail }) {
             <ParcelNo parcelId={parcel.parcelId} />
             {parcel.cancelledAt ? <span className="type-caption text-idpxyz-textMuted">已取消 · {shortInstant(parcel.cancelledAt)}</span> : null}
           </p>
+          {parcelStopLineOf(parcel, shortInstant) ? <p className="text-idpxyz-text">{parcelStopLineOf(parcel, shortInstant)}</p> : null}
           <p>{parcelFactLine(parcel)}</p>
         </div>
       ))}

@@ -209,6 +209,10 @@ export interface DeclaredParcelRecord {
   packing?: PackingDraft[];
   /** 这一件此刻算已取消时才有（有有效取消、没有终局），是取消决定的时刻。完成度只说取消了几件，这一格说是哪几件。 */
   cancelledAt?: string;
+  /** 客户在这一件收寄之后申请取消、转成待处置的时刻；没有这样的申请时缺席。 */
+  stopRequestedAt?: string;
+  /** 这一件当前那一份收寄后处置决定（去向是 PostIntakeDirection 的码）；没决定过时缺席。 */
+  disposition?: { direction: string; version: number; decidedAt: string };
 }
 
 /**
@@ -1202,6 +1206,33 @@ export function decidePostIntakeDisposition(
   draft: PostIntakeDispositionDecisionDraft,
 ): Promise<ApiResult<PostIntakeDispositionDecisionResponseBody>> {
   return post<PostIntakeDispositionDecisionResponseBody>('/post-intake-disposition-decisions', draft);
+}
+
+/** 处置决定链上的一份决定,版本小的在前;决定人是「发行方#sub」。 */
+export interface PostIntakeDispositionChainEntry {
+  version: number;
+  supersedes: number;
+  direction: string;
+  source: string;
+  requestKey?: string;
+  destination?: string;
+  decidedBy: string;
+  basis: string;
+  decidedAt: string;
+}
+
+export interface PostIntakeDispositionChainResponseBody {
+  outcome: string;
+  parcelId: string;
+  decisions: PostIntakeDispositionChainEntry[];
+}
+
+/** 一件包裹的处置决定链:改去向前先读出当前那一份。看不见与没决定过一样答空链。 */
+export function findPostIntakeDispositionChain(parcel: string): Promise<ApiResult<PostIntakeDispositionChainResponseBody>> {
+  return exchange<PostIntakeDispositionChainResponseBody>(
+    `/post-intake-disposition-chains?parcel=${encodeURIComponent(parcel)}`,
+    { method: 'GET' },
+  );
 }
 
 /** 本租户尚未登记结果的项,收哪些键见 ports.PostIntakeManualItemPages。 */

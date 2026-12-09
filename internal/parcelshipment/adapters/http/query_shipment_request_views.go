@@ -386,6 +386,15 @@ type declaredParcelBody struct {
 	Packing              []packingViewBody `json:"packing,omitempty"`
 	// CancelledAt 只在这一件此刻算已取消时在场（有有效取消、没有当前终局），是取消决定的时刻。
 	CancelledAt string `json:"cancelledAt,omitempty"`
+	// StopRequestedAt 只在客户于收寄之后申请过取消（转成待处置）时在场；Disposition 只在这一件有收寄后处置决定时在场，是当前那一份。
+	StopRequestedAt string                 `json:"stopRequestedAt,omitempty"`
+	Disposition     *parcelDispositionBody `json:"disposition,omitempty"`
+}
+
+type parcelDispositionBody struct {
+	Direction string `json:"direction"`
+	Version   int    `json:"version"`
+	DecidedAt string `json:"decidedAt"`
 }
 
 type parcelDimensionsBody struct {
@@ -514,6 +523,16 @@ func detailBodyOf(record ports.ShipmentRequestDetailRecord) requestDetailBody {
 		}
 		if parcel.Cancelled {
 			parcelBody.CancelledAt = parcel.CancelledAt.UTC().Format(time.RFC3339Nano)
+		}
+		if !parcel.StopRequestedAt.IsZero() {
+			parcelBody.StopRequestedAt = parcel.StopRequestedAt.UTC().Format(time.RFC3339Nano)
+		}
+		if parcel.Disposition != nil {
+			parcelBody.Disposition = &parcelDispositionBody{
+				Direction: parcel.Disposition.Direction.String(),
+				Version:   parcel.Disposition.Version,
+				DecidedAt: parcel.Disposition.DecidedAt.UTC().Format(time.RFC3339Nano),
+			}
 		}
 		if parcel.HasDimensions {
 			parcelBody.Dimensions = &parcelDimensionsBody{

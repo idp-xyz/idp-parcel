@@ -349,6 +349,9 @@ func (views *ShipmentRequestViews) FindVisibleByID(
 		if err := attachParcelCancellations(ctx, querier, scope.TenantID(), detail.DeclaredParcels); err != nil {
 			return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
 		}
+		if err := attachParcelDispositions(ctx, querier, scope.TenantID(), detail.DeclaredParcels); err != nil {
+			return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
+		}
 	}
 	if detail.OnBehalf, err = loadOnBehalfRecords(ctx, querier, scope.TenantID(), detail.ShipmentRequestID); err != nil {
 		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
@@ -408,6 +411,69 @@ func attachParcelCancellations(
 			parcels[index].Cancelled = true
 			parcels[index].CancelledAt = decidedAt
 		}
+	}
+	return rows.Err()
+}
+
+// attachParcelDispositions 给收寄后申请过停运的各件标上申请时刻，给有处置决定的各件标上当前那一份决定（版本最大的那一份，
+// 后一份决定取代前一份）。一件上有几份待处置的取消申请时取最早的那一份：客户最先开口要停的时刻。
+func attachParcelDispositions(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	parcels []ports.DeclaredParcelViewRecord,
+) error {
+	if len(parcels) == 0 {
+		return nil
+	}
+	refs := make([]string, len(parcels))
+	at := make(map[string]int, len(parcels))
+	for index, parcel := range parcels {
+		refs[index] = parcel.Parcel.String()
+		at[refs[index]] = index
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT p.parcel_id,
+		        (SELECT min(c.decided_at)
+		           FROM parcel_shipment.parcel_cancellation c
+		          WHERE c.tenant_id = $1 AND c.parcel_id = p.parcel_id AND c.kind = 'DISPOSITION_PENDING'),
+		        d.direction, d.version, d.decided_at
+		   FROM unnest($2::text[]) AS p(parcel_id)
+		   LEFT JOIN LATERAL (
+		        SELECT direction, version, decided_at
+		          FROM parcel_shipment.post_intake_disposition_decision
+		         WHERE tenant_id = $1 AND parcel_id = p.parcel_id
+		         ORDER BY version DESC
+		         LIMIT 1) d ON true`,
+		tenant.String(), refs)
+	if err != nil {
+		return fmt.Errorf("parcel dispositions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var parcel string
+		var stopRequestedAt, decidedAt *time.Time
+		var direction *string
+		var version *int
+		if err := rows.Scan(&parcel, &stopRequestedAt, &direction, &version, &decidedAt); err != nil {
+			return fmt.Errorf("parcel dispositions: %w", err)
+		}
+		index, known := at[parcel]
+		if !known {
+			continue
+		}
+		if stopRequestedAt != nil {
+			parcels[index].StopRequestedAt = *stopRequestedAt
+		}
+		if direction == nil {
+			continue
+		}
+		// 册上的去向认不出就是库与本构建不同步，报错而不是跳过——跳过会让一件退运中的包裹看起来照常在走。
+		parsed, err := domain.ParsePostIntakeDispositionDirection(*direction)
+		if err != nil {
+			return fmt.Errorf("parcel dispositions: %w", err)
+		}
+		parcels[index].Disposition = &ports.ParcelDispositionViewRecord{Direction: parsed, Version: *version, DecidedAt: *decidedAt}
 	}
 	return rows.Err()
 }

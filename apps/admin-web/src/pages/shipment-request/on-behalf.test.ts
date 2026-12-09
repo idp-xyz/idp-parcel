@@ -59,3 +59,9 @@ test('详情上摆哪个动作：待受理撤回，已受理且还有包裹没�
   equal(detailOnBehalfActionOf({ state: 'ACCEPTED', completion: { ...completion, state: 'COMPLETE', finalized: 2 } }), null);
   for (const state of ['WITHDRAWN', 'REJECTED']) equal(detailOnBehalfActionOf({ state }), null);
 });
+
+test('详情上的取消:每件都已取消或已在收寄后申请停运就不再摆;还有一件照常在走就摆', () => {
+  equal(detailOnBehalfActionOf({ state: 'ACCEPTED', declaredParcels: [{ stopRequestedAt: 'T1' }] }), null);
+  equal(detailOnBehalfActionOf({ state: 'ACCEPTED', declaredParcels: [{ cancelledAt: 'T1' }, { stopRequestedAt: 'T2' }] }), null);
+  equal(detailOnBehalfActionOf({ state: 'ACCEPTED', declaredParcels: [{ stopRequestedAt: 'T1' }, {}] }), 'cancel');
+});
