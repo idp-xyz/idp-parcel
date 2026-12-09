@@ -385,6 +385,14 @@ const DecisionExceptionSignalRecord DecisionKind = "EXCEPTION_SIGNAL_RECORD"
 // 这一种授予，每次必带所凭原件、记下代录人，不问合同委派（dox/decisions.md「运单代录」）。谁持有是租户取值。
 const DecisionShipmentRequestRecordOnBehalf DecisionKind = "SHIPMENT_REQUEST_RECORD_ON_BEHALF"
 
+// 资金映射、核销与核销撤销（dox/decisions.md「结算与经营核算」）：财务照银行回单把一笔已采用的资金指到对账单或账户、按写全的分配
+// 核掉、撤回一笔核错的。三步各成一种（UC-SA-005）：能映射的不因此能核销，能核销的不因此能撤销。谁持有是租户取值。
+const (
+	DecisionFundsMapping             DecisionKind = "FUNDS_MAPPING"
+	DecisionFundsApplication         DecisionKind = "FUNDS_APPLICATION"
+	DecisionFundsApplicationReversal DecisionKind = "FUNDS_APPLICATION_REVERSAL"
+)
+
 var decisionKinds = []DecisionKind{
 	DecisionManualReviewCompletion, DecisionActiveRejection, DecisionAuthorizedDisposition,
 	DecisionControlledClosure, DecisionControlledReopening,
@@ -460,6 +468,7 @@ var decisionKinds = []DecisionKind{
 	DecisionManualReceptionEntry,
 	DecisionManualTransportFactEntry,
 	DecisionExceptionSignalRecord,
+	DecisionFundsMapping, DecisionFundsApplication, DecisionFundsApplicationReversal,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

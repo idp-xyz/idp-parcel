@@ -5,5 +5,6 @@ func init() {
 		nodeOperationsRecords:       unwiredNodeOperationsRecords{},
 		transportFulfillmentRecords: unwiredTransportFulfillmentRecords{},
 		handoverScopeSummary:        unwiredHandoverScopeSummary{},
+		commissionWorkbench:         unwiredCommissionWorkbench{},
 	})
 }

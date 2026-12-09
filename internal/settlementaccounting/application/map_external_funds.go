@@ -157,6 +157,8 @@ type MapFundsCommand struct {
 	Target     string
 	Basis      string
 	MappedAt   time.Time
+	// OperationEvidence 是提交方（操作者渠道上是 `OPERATOR/<发行方>#<sub>`），只进审计：不进摘要，同一份由另一位重放答已存在。
+	OperationEvidence string
 }
 
 // AllocationDirective 是一条核销分配指令。
@@ -179,6 +181,8 @@ type ApplySettlementCommand struct {
 	Allocations    []AllocationDirective
 	Basis          string
 	AppliedAt      time.Time
+	// OperationEvidence 同 MapFundsCommand 那一格。
+	OperationEvidence string
 }
 
 // ReverseApplicationCommand 携带一次核销撤销：原分配不删，只登记核销关系失效。
@@ -187,6 +191,8 @@ type ReverseApplicationCommand struct {
 	Application string
 	Basis       string
 	ReversedAt  time.Time
+	// OperationEvidence 记撤销的人，与核销的人分开存：撤的常常不是核的那一位。
+	OperationEvidence string
 }
 
 type FundsResult struct {
@@ -204,6 +210,8 @@ type FundsResult struct {
 	hasPosting   bool
 	overApplied  int64
 	unreconciled []domain.SettlementScope
+	// refusal 只随`未受理`在场，说这一次要改哪一格。管理台的核销签直接摆它；离线命令只看结果名。
+	refusal string
 }
 
 // FactScopePosting 说这一步之后一条资金事实怎样记入客户应收作用域的入账余额（ADR-0283）：Scopes 是它经对账单或账户映射
@@ -274,6 +282,16 @@ func (result FundsResult) UnreconciledScopes() []domain.SettlementScope {
 }
 
 // FundsHandoffReference 非空说明记录已提交但意图还没交出去，重放会重发同一份。
+// fundsRefused 是带原因的`未受理`。原因写给录入的人看：它指向要改的那一格，不复述内部错误。
+func fundsRefused(cause string) FundsResult {
+	return FundsResult{outcome: FundsNotAccepted, refusal: cause}
+}
+
+// Refusal 交回`未受理`的原因；其余结果为空。
+func (result FundsResult) Refusal() string {
+	return result.refusal
+}
+
 func (result FundsResult) FundsHandoffReference() string {
 	return result.handoff
 }
@@ -655,11 +673,11 @@ func (handler *MapExternalFundsHandler) Map(
 ) (FundsResult, error) {
 	mappingRef, err := domain.NewMappingReference(command.Mapping)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("映射编号写法不对"), nil
 	}
 	factRef, err := domain.NewFundsFactReference(command.Fact)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("资金事实编号写法不对"), nil
 	}
 
 	factKey := ports.FundsFactKey{TenantID: command.TenantID, Fact: factRef}
@@ -669,7 +687,7 @@ func (handler *MapExternalFundsHandler) Map(
 		return fundsUndecided(FundsFactStoreUnavailable, command.Fact), nil
 	}
 	if !lockedFound {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact)), nil
 	}
 	factRecord, found, err := handler.deps.Facts.FindByKey(ctx, factKey)
 	if err != nil {
@@ -677,7 +695,7 @@ func (handler *MapExternalFundsHandler) Map(
 	}
 	if !found {
 		// 映射一个未采用的事实：提交矛盾，先采用再映射。
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact)), nil
 	}
 	_, factMinor := factRecord.Fact.Amount()
 
@@ -687,7 +705,7 @@ func (handler *MapExternalFundsHandler) Map(
 		return FundsResult{outcome: UnfundableFactOutcome}, nil
 	}
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("映射不成立：依据与映射时间都要写；退回的钱不能映射到赔付或追偿认可；认作代收本金只能整笔、目标写这条事实自己"), nil
 	}
 
 	key := ports.FundsMappingKey{TenantID: command.TenantID, Mapping: mappingRef}
@@ -722,7 +740,7 @@ func (handler *MapExternalFundsHandler) Map(
 		}
 		if !exists {
 			// 不存在与不属本租户同一格：调用方的恢复动作都是改目标，分开答就是回答了一个它无权问的问题（ADR-0029）。
-			return FundsResult{outcome: FundsNotAccepted}, nil
+			return fundsRefused(fmt.Sprintf("目标 %s 不在本公司的册上", command.Target)), nil
 		}
 	}
 
@@ -735,7 +753,8 @@ func (handler *MapExternalFundsHandler) Map(
 		}
 	}
 
-	record := ports.FundsMappingRecord{Key: key, ContentDigest: digest, Mapping: mapping, RecordedAt: handler.deps.Clock.Now()}
+	record := ports.FundsMappingRecord{Key: key, ContentDigest: digest, Mapping: mapping, RecordedAt: handler.deps.Clock.Now(),
+		OperationEvidence: strings.TrimSpace(command.OperationEvidence)}
 	saved, err := handler.deps.Mappings.Save(ctx, record)
 	if err != nil {
 		return fundsUndecided(FundsMappingStoreUnavailable, command.Mapping), nil
@@ -777,19 +796,19 @@ func (handler *MapExternalFundsHandler) Apply(
 ) (FundsResult, error) {
 	applicationRef, err := domain.NewApplicationReference(command.Application)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("核销编号写法不对"), nil
 	}
 	factRef, err := domain.NewFundsFactReference(command.Fact)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("资金事实编号写法不对"), nil
 	}
 	targetCurrency, err := domain.NewCurrencyCode(command.TargetCurrency)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("核销币种写法不对"), nil
 	}
 	basis, err := domain.NewApplicationBasisReference(command.Basis)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("核销依据要写：凭什么核这一笔"), nil
 	}
 
 	factKey := ports.FundsFactKey{TenantID: command.TenantID, Fact: factRef}
@@ -798,14 +817,14 @@ func (handler *MapExternalFundsHandler) Apply(
 		return fundsUndecided(FundsFactStoreUnavailable, command.Fact), nil
 	}
 	if !found {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact)), nil
 	}
 	factRecord, found, err := handler.deps.Facts.FindByKey(ctx, factKey)
 	if err != nil {
 		return fundsUndecided(FundsFactStoreUnavailable, command.Fact), nil
 	}
 	if !found {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact)), nil
 	}
 	_, factMinor := factRecord.Fact.Amount()
 
@@ -833,7 +852,7 @@ func (handler *MapExternalFundsHandler) Apply(
 	for _, raw := range command.MappingRefs {
 		mappingRef, err := domain.NewMappingReference(raw)
 		if err != nil {
-			return FundsResult{outcome: FundsNotAccepted}, nil
+			return fundsRefused(fmt.Sprintf("映射编号 %q 写法不对", raw)), nil
 		}
 		mappingRecord, mapped, err := handler.deps.Mappings.FindByKey(ctx,
 			ports.FundsMappingKey{TenantID: command.TenantID, Mapping: mappingRef})
@@ -841,14 +860,14 @@ func (handler *MapExternalFundsHandler) Apply(
 			return fundsUndecided(FundsMappingStoreUnavailable, raw), nil
 		}
 		if !mapped {
-			return FundsResult{outcome: FundsNotAccepted}, nil
+			return fundsRefused(fmt.Sprintf("映射 %s 不在本公司的册上：先映射，再核销", raw)), nil
 		}
 		mappings = append(mappings, mappingRecord.Mapping)
 	}
 
 	allocations, badDirective := allocationsFrom(command.Allocations)
 	if badDirective {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("有一条分配写得不对：映射、目标、借贷方向与金额都要写"), nil
 	}
 	application, err := domain.ApplySettlementInCurrency(
 		factRecord.Fact, targetCurrency, mappings, allocations, applicationRef, basis, command.AppliedAt)
@@ -865,7 +884,7 @@ func (handler *MapExternalFundsHandler) Apply(
 	case errors.Is(err, domain.ErrUnfundableFact):
 		return FundsResult{outcome: UnfundableFactOutcome}, nil
 	case err != nil:
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("核销不成立：每条分配都要有同一映射背书（映射编号与目标对得上），核销时间要写"), nil
 	}
 	refused, stop, err := handler.admitClaimTargets(ctx, command.TenantID, factRecord.Fact, application)
 	if err != nil {
@@ -882,7 +901,8 @@ func (handler *MapExternalFundsHandler) Apply(
 		return refused, nil
 	}
 
-	record := ports.SettlementApplicationRecord{Key: key, ContentDigest: digest, Application: application, RecordedAt: handler.deps.Clock.Now()}
+	record := ports.SettlementApplicationRecord{Key: key, ContentDigest: digest, Application: application, RecordedAt: handler.deps.Clock.Now(),
+		OperationEvidence: strings.TrimSpace(command.OperationEvidence)}
 	saved, err := handler.deps.Applications.Save(ctx, record)
 	if err != nil {
 		return fundsUndecided(ApplicationStoreUnavailable, command.Application), nil
@@ -934,11 +954,11 @@ func (handler *MapExternalFundsHandler) Reverse(
 ) (FundsResult, error) {
 	applicationRef, err := domain.NewApplicationReference(command.Application)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("核销编号写法不对"), nil
 	}
 	basis, err := domain.NewApplicationBasisReference(command.Basis)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("撤销依据要写：凭什么撤这一笔"), nil
 	}
 
 	key := ports.SettlementApplicationKey{TenantID: command.TenantID, Application: applicationRef}
@@ -947,7 +967,7 @@ func (handler *MapExternalFundsHandler) Reverse(
 		return fundsUndecided(ApplicationStoreUnavailable, command.Application), nil
 	}
 	if !found {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused(fmt.Sprintf("核销 %s 不在本公司的册上", command.Application)), nil
 	}
 	factKey := ports.FundsFactKey{TenantID: command.TenantID, Fact: existing.Application.Fact()}
 	alreadyApplied, found, err := handler.deps.FactLocks.LockFundsFactApplications(ctx, factKey)
@@ -955,20 +975,20 @@ func (handler *MapExternalFundsHandler) Reverse(
 		return fundsUndecided(FundsFactStoreUnavailable, existing.Application.Fact().String()), nil
 	}
 	if !found {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("这笔核销的资金事实不在本公司的册上"), nil
 	}
 	factRecord, found, err := handler.deps.Facts.FindByKey(ctx, factKey)
 	if err != nil {
 		return fundsUndecided(FundsFactStoreUnavailable, existing.Application.Fact().String()), nil
 	}
 	if !found {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("这笔核销的资金事实不在本公司的册上"), nil
 	}
 	_, factMinor := factRecord.Fact.Amount()
 	if existing, found, err = handler.deps.Applications.FindByKey(ctx, key); err != nil {
 		return fundsUndecided(ApplicationStoreUnavailable, command.Application), nil
 	} else if !found {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused(fmt.Sprintf("核销 %s 不在本公司的册上", command.Application)), nil
 	}
 
 	reversed, err := existing.Application.Reverse(basis, command.ReversedAt)
@@ -979,7 +999,7 @@ func (handler *MapExternalFundsHandler) Reverse(
 			unapplied: factMinor - alreadyApplied, hasUnapplied: true})
 	}
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("撤销不成立：撤销时间要写，且不早于核销时间"), nil
 	}
 	scopes, err := handler.applicationScopes(ctx, command.TenantID, factRecord.Fact, existing.Application)
 	if err != nil {
@@ -991,12 +1011,13 @@ func (handler *MapExternalFundsHandler) Reverse(
 
 	existing.Application = reversed
 	existing.RecordedAt = handler.deps.Clock.Now()
+	existing.ReversalEvidence = strings.TrimSpace(command.OperationEvidence)
 	ok, err := handler.deps.Applications.Replace(ctx, existing)
 	if err != nil {
 		return fundsUndecided(ApplicationStoreUnavailable, command.Application), nil
 	}
 	if !ok {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefused("这笔核销刚被别人撤销了，刷新再看"), nil
 	}
 	if err := handler.recomputeScopes(ctx, command.TenantID, scopes); err != nil {
 		return FundsResult{}, err
@@ -1129,7 +1150,7 @@ func (handler *MapExternalFundsHandler) admitApplicationScopes(
 			return nil, FundsResult{}, false, err
 		}
 		if _, _, err := domain.PostedAndUnsettled(postedNet, writeoffNet+scope.writeoff, confirmed); errors.Is(err, domain.ErrNegativeConfirmedUnsettled) {
-			return nil, FundsResult{outcome: FundsNotAccepted}, true, nil
+			return nil, fundsRefused("核销后这个客户账户的已确认未结会成负数：分给对账单的金额超过了它还没结的部分"), true, nil
 		}
 	}
 	return scopes, FundsResult{}, false, nil
@@ -1219,7 +1240,7 @@ func (handler *MapExternalFundsHandler) admitClaimTargets(
 		}
 		if !found {
 			// 分配都有映射背书、映射时核过在册，金额册又只增不改，正常走不到这里；走到了按映射时那一格答，不放它落下。
-			return FundsResult{outcome: FundsNotAccepted}, true, nil
+			return fundsRefused("分配指向的赔付或追偿认可不在本公司的册上"), true, nil
 		}
 		switch err := standing.Admit(factCurrency, demand.AmountMinor); {
 		case errors.Is(err, domain.ErrCrossCurrencyApplication):
@@ -1227,7 +1248,7 @@ func (handler *MapExternalFundsHandler) admitClaimTargets(
 		case errors.Is(err, domain.ErrApplicationImbalance):
 			return FundsResult{outcome: ApplicationImbalanceOutcome}, true, nil
 		case err != nil:
-			return FundsResult{outcome: FundsNotAccepted}, true, nil
+			return fundsRefused("分配指向的赔付或追偿认可此刻收不下这笔金额"), true, nil
 		}
 	}
 	return FundsResult{}, false, nil

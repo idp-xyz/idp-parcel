@@ -51,6 +51,7 @@ test('目录列集：壳的列之后是正文各列，壳与正文的范围、�
       '状态',
       '签署证据',
       '采购价格表',
+      '收费发生条件',
       '协议有效期',
       '正文',
     ],
@@ -71,6 +72,7 @@ test('带正文的行逐键上列：正文「已登记」，协议区间带结�
   equal(full.values.supplier, 'supplier-1');
   equal(full.values.legalEntity, 'legal-1');
   equal(full.values.purchasePlan, 'plan-buy-1');
+  equal(full.values.chargeConditions, '没声明：段运完也不形成供应商成本');
   equal(full.values.agreementScope, 'scope-procurement');
   equal(full.values.agreementEffective, '2026-01-01 00:00:00 UTC → 2026-01-02 00:00:00 UTC');
   equal(full.values.registeredAt, '2026-01-01 01:00:00 UTC');

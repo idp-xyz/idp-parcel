@@ -1,0 +1,94 @@
+package tfhttp
+
+import (
+	"net/http"
+	"time"
+
+	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
+)
+
+// NewQueryCommissionWorkbenchEndpoint 交回运输委托签的读口（GET /transport-fulfillment-commission-workbench）：最近的实际履约段
+// 各自采用了哪份委托、形成了几项发生项，以及最近提交的委托。门次序照本包查阅面通例：方法 → 准入；租户只来自准入结果。
+func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader ports.CommissionWorkbenchRead) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if !guardGet(response, request) {
+			return
+		}
+		query, ok := intakeCatalogueQuery(response, request, intake)
+		if !ok {
+			return
+		}
+		segments, commissions, err := reader.ReadCommissionWorkbench(request.Context(), query.Scope.Tenant())
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		body := commissionWorkbenchResponse{
+			Outcome:     "COMMISSION_WORKBENCH_LISTED",
+			Segments:    make([]workbenchSegmentBody, 0, len(segments)),
+			Commissions: make([]workbenchCommissionBody, 0, len(commissions)),
+		}
+		for _, segment := range segments {
+			body.Segments = append(body.Segments, workbenchSegmentBody{
+				Segment: segment.Segment, ServiceAction: segment.ServiceAction, Carrier: segment.Carrier,
+				Objects: nonNil(segment.Objects), StartedAt: startedText(segment.StartedAt, segment.HasStarted),
+				Closed: segment.Closed, Commission: segment.Commission, Generation: segment.Generation,
+				Occurrences: segment.Occurrences, Unformed: segment.Unformed,
+			})
+		}
+		for _, commission := range commissions {
+			body.Commissions = append(body.Commissions, workbenchCommissionBody{
+				Commission: commission.Commission, DocumentNumber: commission.DocumentNumber, Provider: commission.Provider,
+				AgreementObject: commission.AgreementObject, AgreementVersion: commission.AgreementVersion,
+				Members: nonNil(commission.Members), SubmittedAt: commission.SubmittedAt.UTC().Format(time.RFC3339),
+				StartedAt: startedText(commission.StartedAt, commission.HasStarted), Cancelled: commission.Cancelled,
+			})
+		}
+		writeJSON(response, http.StatusOK, body)
+	})
+}
+
+type commissionWorkbenchResponse struct {
+	Outcome     string                    `json:"outcome"`
+	Segments    []workbenchSegmentBody    `json:"segments"`
+	Commissions []workbenchCommissionBody `json:"commissions"`
+}
+
+type workbenchSegmentBody struct {
+	Segment       string   `json:"segment"`
+	ServiceAction string   `json:"serviceAction,omitempty"`
+	Carrier       string   `json:"carrier,omitempty"`
+	Objects       []string `json:"objects"`
+	StartedAt     string   `json:"startedAt,omitempty"`
+	Closed        bool     `json:"closed"`
+	Commission    string   `json:"commission,omitempty"`
+	Generation    int      `json:"generation,omitempty"`
+	Occurrences   int      `json:"occurrences"`
+	Unformed      string   `json:"unformed,omitempty"`
+}
+
+type workbenchCommissionBody struct {
+	Commission       string   `json:"commission"`
+	DocumentNumber   string   `json:"documentNumber,omitempty"`
+	Provider         string   `json:"provider"`
+	AgreementObject  string   `json:"agreementObject,omitempty"`
+	AgreementVersion string   `json:"agreementVersion,omitempty"`
+	Members          []string `json:"members"`
+	SubmittedAt      string   `json:"submittedAt"`
+	StartedAt        string   `json:"startedAt,omitempty"`
+	Cancelled        bool     `json:"cancelled"`
+}
+
+func startedText(at time.Time, present bool) string {
+	if !present {
+		return ""
+	}
+	return at.UTC().Format(time.RFC3339)
+}
+
+func nonNil(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}

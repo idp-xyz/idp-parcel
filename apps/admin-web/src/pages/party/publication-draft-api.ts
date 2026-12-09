@@ -14,6 +14,7 @@
 // 403 ACCESS_CHANNEL_NOT_CONFIGURED——那是诚实答案不是接线缺陷（ADR-0085 两阶段），装配点换真 Intake 即
 // 点亮，本文件一行不用改。
 
+import type { ChargeConditionPayload } from './charge-conditions';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 import { afterPartyWrite } from './party-writes';
@@ -68,6 +69,8 @@ export interface SupplierAgreementBodyPayload {
   effectiveEndsAt?: string;
   /** purchasePlan 之外另约定的采购价卡；没约定时缺席，不送空数组。 */
   additionalPurchasePlans?: string[];
+  /** 收费发生条件；一个原因都没声明时缺席，不送空数组。 */
+  chargeConditions?: ChargeConditionPayload[];
 }
 
 /**

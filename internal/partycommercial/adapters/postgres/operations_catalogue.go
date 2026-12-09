@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -1176,6 +1177,11 @@ var supplierAgreementListed = `WITH listed AS (
                content.agreement_scope_ref, content.effective_starts_at AS agreement_effective_starts_at,
                content.effective_ends_at AS agreement_effective_ends_at,
                content.registered_at AS agreement_registered_at,
+               ARRAY(SELECT condition.reason || chr(31) || condition.charged::text || chr(31) || COALESCE(condition.quantity_form, '')
+                       FROM party_commercial.supplier_agreement_charge_condition AS condition
+                      WHERE condition.tenant_id = content.tenant_id AND condition.object_kind = content.object_kind
+                        AND condition.object_id = content.object_id AND condition.version_label = content.version_label
+                      ORDER BY condition.reason) AS charge_conditions,
                ` + signingEvidenceRegisteredColumn + `,
                ` + versionStatusCode + ` AS status_code
           FROM party_commercial.commercial_version AS version
@@ -1196,7 +1202,7 @@ var supplierAgreementRead = catalogueRead[ports.SupplierAgreementCatalogueRow]{
 	listed: supplierAgreementListed,
 	selection: versionShellSelection + `, supplier_party_id, legal_entity_ref, purchase_plan_ref, additional_purchase_plan_refs,
 		        agreement_scope_ref, agreement_effective_starts_at, agreement_effective_ends_at, agreement_registered_at,
-		        signing_evidence_registered`,
+		        signing_evidence_registered, charge_conditions`,
 	scan: scanSupplierAgreement,
 	position: func(row ports.SupplierAgreementCatalogueRow, sortField string) cataloguepage.Position {
 		return versionShellPosition(sortField, row.ObjectID, row.VersionLabel, row.PublishedAt)
@@ -1210,14 +1216,24 @@ func scanSupplierAgreement(rows pgx.Rows) (ports.SupplierAgreementCatalogueRow, 
 	var endsAt *time.Time
 	var supplier, legalEntity, purchasePlan, agreementScope *string
 	var agreementStartsAt, agreementEndsAt, registeredAt *time.Time
+	var conditions []string
 	targets := append([]any{
 		&row.ObjectID, &row.VersionLabel, &row.Scope, &status,
 		&row.EffectiveStartsAt, &endsAt, &row.PublishedAt}, closure.targets()...)
 	targets = append(targets,
 		&supplier, &legalEntity, &purchasePlan, &row.AdditionalPurchasePlans, &agreementScope,
-		&agreementStartsAt, &agreementEndsAt, &registeredAt, &row.SigningEvidenceRegistered)
+		&agreementStartsAt, &agreementEndsAt, &registeredAt, &row.SigningEvidenceRegistered, &conditions)
 	if err := rows.Scan(targets...); err != nil {
 		return row, err
+	}
+	for _, packed := range conditions {
+		parts := strings.Split(packed, "\x1f")
+		if len(parts) != 3 {
+			return row, fmt.Errorf("%s/%s 的收费发生条件行不成形", row.ObjectID, row.VersionLabel)
+		}
+		row.ChargeConditions = append(row.ChargeConditions, ports.SupplierAgreementChargeConditionRow{
+			Reason: parts[0], Charged: parts[1] == "true", QuantityForm: parts[2],
+		})
 	}
 	var err error
 	if row.Status, err = versionStatusWord(status, closure.retiredAt != nil); err != nil {

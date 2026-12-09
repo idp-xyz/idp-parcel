@@ -9,6 +9,12 @@ import { currentDisplayTimeZone } from '../moment';
 import type { SupplierAgreementRecord } from './api';
 import type { CommercialPublicationPayload, SupplierAgreementBodyPayload } from './publication-draft-api';
 import { planReferenceOf, wallMomentOf, wallMomentProblem } from './publication-form-shared';
+import {
+  chargeConditionChoicesOf,
+  chargeConditionsPayloadOf,
+  emptyChargeConditionChoices,
+  type ChargeConditionChoices,
+} from './charge-conditions';
 
 // 方案版本引用的拼法曾定义在本文件、被兄弟表单借用（票 22 抬到共享层）；这里保留导出只为既有调用点与测试不改一字，定义只在共享层。
 export { planReferenceOf };
@@ -32,6 +38,8 @@ export interface SupplierAgreementDraft {
   additionalPurchasePlans: string[];
   agreementEffectiveStartsAt: string;
   agreementEffectiveEndsAt: string;
+  /** 收费发生条件，按原因一格；全是没声明就不送。 */
+  chargeConditions: ChargeConditionChoices;
 }
 
 export function emptySupplierAgreementDraft(): SupplierAgreementDraft {
@@ -48,6 +56,7 @@ export function emptySupplierAgreementDraft(): SupplierAgreementDraft {
     additionalPurchasePlans: [],
     agreementEffectiveStartsAt: '',
     agreementEffectiveEndsAt: '',
+    chargeConditions: emptyChargeConditionChoices(),
   };
 }
 
@@ -67,6 +76,8 @@ export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord
     agreementScope: record.agreementScope ?? '',
     purchasePlan: record.purchasePlan ?? '',
     additionalPurchasePlans: [...(record.additionalPurchasePlans ?? [])],
+    // 收费发生条件是协议条款，照上一版抄：新版多半只改价卡或区间，条件漏抄会让段运完不再形成成本。
+    chargeConditions: chargeConditionChoicesOf(record.chargeConditions),
   };
 }
 
@@ -161,6 +172,8 @@ export function supplierAgreementPayloadOf(
   if (additional.some((plan) => plan !== '')) {
     body.additionalPurchasePlans = additional;
   }
+  const conditions = chargeConditionsPayloadOf(draft.chargeConditions);
+  if (conditions) body.chargeConditions = conditions;
   const payload: CommercialPublicationPayload = {
     kind: 'SUPPLIER_AGREEMENT',
     objectId: draft.objectId.trim(),

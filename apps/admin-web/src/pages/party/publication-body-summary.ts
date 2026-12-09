@@ -7,6 +7,7 @@
 // 编码一律换成词表里的中文，词表里没有的原样显示（服务端新增一格时宁可露出原词，也不归进已有的说法）。
 // 纯函数，node:test 直接跑。
 
+import { chargeConditionsText } from './charge-conditions';
 import { formatInstant } from '../moment';
 import {
   authorizedActionLabels,
@@ -119,6 +120,7 @@ function agreementFacts(body: SupplierAgreementBodyPayload | undefined, timeZone
       : []),
     { label: '协议适用范围', value: body.scope },
     { label: '协议有效区间', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) },
+    { label: '收费发生条件', value: chargeConditionsText(body.chargeConditions) },
   ];
 }
 

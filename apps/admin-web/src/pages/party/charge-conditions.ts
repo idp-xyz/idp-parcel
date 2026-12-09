@@ -1,0 +1,96 @@
+// 供应商协议的「收费发生条件」一节：协议按运输收费发生项的四个原因逐一声明计不计费，计费的再声明按什么计数。
+//
+// 这一节决定供应商成本出不出得来：运输履约在段走完时按委托所凭那一版协议判，协议没声明「实际履约」就答`未配置`，
+// 不形成发生项，后面的采购评价、供应商预期成本与账单匹配全都没有。所以表单把四个原因都摆出来，默认「没声明」——
+// 「不计费」是一句要人自己说的声明（协议之下这种事实不产生外部成本），与没声明要人做的事相反，不拿它当默认。
+//
+// 每个原因能选的数量形照 party-commercial 领域那张表（`quantityFormsByReason`）：按件对每个原因都成立，另一形只配主要
+// 范围就是那种东西的原因。这里只为摆选项抄一份，服务端照样逐条判，选错了的问题挂回这一格。
+
+/** 载荷与读面同形（Go `ChargeConditionPayload` / `chargeConditionBody`）。 */
+export interface ChargeConditionPayload {
+  reason: string;
+  charged: boolean;
+  quantityForm?: string;
+}
+
+/** 每个原因在草稿里的一格：空串没声明，`NOT_CHARGED` 声明不计费，其余是计费并按这个数量形计数。 */
+export type ChargeConditionChoices = Record<string, string>;
+
+export const NOT_CHARGED = 'NOT_CHARGED';
+
+export const chargeReasons = ['ACTUAL_FULFILLMENT', 'FAILED_ATTEMPT', 'BOOKING', 'CANCELLATION'] as const;
+
+export const chargeReasonLabels: Record<string, string> = {
+  ACTUAL_FULFILLMENT: '实际履约（这一段运完）',
+  FAILED_ATTEMPT: '揽收或派送没成功的那一趟',
+  BOOKING: '订舱',
+  CANCELLATION: '订舱取消',
+};
+
+const quantityFormLabels: Record<string, string> = {
+  PER_SEGMENT: '按段计',
+  PER_PIECE: '按件计',
+  PER_ATTEMPT: '按趟计',
+  PER_BOOKING: '按订舱计',
+};
+
+const quantityFormsByReason: Record<string, readonly string[]> = {
+  ACTUAL_FULFILLMENT: ['PER_SEGMENT', 'PER_PIECE'],
+  FAILED_ATTEMPT: ['PER_ATTEMPT', 'PER_PIECE'],
+  BOOKING: ['PER_BOOKING', 'PER_PIECE'],
+  CANCELLATION: ['PER_BOOKING', 'PER_PIECE'],
+};
+
+export function emptyChargeConditionChoices(): ChargeConditionChoices {
+  return Object.fromEntries(chargeReasons.map((reason) => [reason, '']));
+}
+
+/** 一个原因的下拉选项：没声明、几种计费数量形、不计费。 */
+export function chargeConditionOptions(reason: string): { value: string; label: string }[] {
+  return [
+    { value: '', label: '没声明（这种情况发生时答「未配置」）' },
+    ...(quantityFormsByReason[reason] ?? []).map((form) => ({ value: form, label: `计费，${quantityFormLabels[form] ?? form}` })),
+    { value: NOT_CHARGED, label: '不计费' },
+  ];
+}
+
+/** 草稿 → 载荷：只送声明了的原因，按固定顺序；一个都没声明时缺席（缺键即这一版没声明，空数组服务端拒）。 */
+export function chargeConditionsPayloadOf(choices: ChargeConditionChoices): ChargeConditionPayload[] | undefined {
+  const declared = chargeReasons
+    .filter((reason) => (choices[reason] ?? '') !== '')
+    .map((reason): ChargeConditionPayload => {
+      const choice = choices[reason];
+      return choice === NOT_CHARGED ? { reason, charged: false } : { reason, charged: true, quantityForm: choice };
+    });
+  return declared.length === 0 ? undefined : declared;
+}
+
+/** 读面 → 草稿：发新版时照上一版抄。集外的原因不进草稿，集外的数量形原样放进那一格让服务端答。 */
+export function chargeConditionChoicesOf(conditions: readonly ChargeConditionPayload[] | undefined): ChargeConditionChoices {
+  const choices = emptyChargeConditionChoices();
+  for (const condition of conditions ?? []) {
+    if (!(condition.reason in choices)) continue;
+    choices[condition.reason] = condition.charged ? (condition.quantityForm ?? '') : NOT_CHARGED;
+  }
+  return choices;
+}
+
+/** 服务端逐条点名的路径是载荷里的下标；一个都没声明时不认领。 */
+export function chargeConditionPaths(choices: ChargeConditionChoices): string[] {
+  const declared = chargeConditionsPayloadOf(choices) ?? [];
+  if (declared.length === 0) return [];
+  return ['supplierAgreement.chargeConditions', ...declared.map((_, index) => `supplierAgreement.chargeConditions[${index}]`)];
+}
+
+/** 一行话说出协议声明了什么；没声明时照实说会怎样。 */
+export function chargeConditionsText(conditions: readonly ChargeConditionPayload[] | undefined): string {
+  if (!conditions || conditions.length === 0) return '没声明：段运完也不形成供应商成本';
+  return conditions
+    .map((condition) => {
+      const reason = chargeReasonLabels[condition.reason] ?? condition.reason;
+      if (!condition.charged) return `${reason}不计费`;
+      return `${reason}${quantityFormLabels[condition.quantityForm ?? ''] ?? condition.quantityForm ?? ''}`;
+    })
+    .join('；');
+}

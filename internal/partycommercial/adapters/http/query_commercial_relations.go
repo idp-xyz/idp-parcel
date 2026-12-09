@@ -287,16 +287,25 @@ type supplierAgreementBody struct {
 	LegalEntity               string `json:"legalEntity,omitempty"`
 	PurchasePlan              string `json:"purchasePlan,omitempty"`
 	// AdditionalPurchasePlans 是另约定的采购价卡，没约定时缺席。
-	AdditionalPurchasePlans    []string `json:"additionalPurchasePlans,omitempty"`
-	AgreementScope             string   `json:"agreementScope,omitempty"`
-	AgreementEffectiveStartsAt string   `json:"agreementEffectiveStartsAt,omitempty"`
-	AgreementEffectiveEndsAt   string   `json:"agreementEffectiveEndsAt,omitempty"`
-	RegisteredAt               string   `json:"registeredAt,omitempty"`
+	AdditionalPurchasePlans []string `json:"additionalPurchasePlans,omitempty"`
+	// ChargeConditions 是收费发生条件，一个原因都没声明时缺席。
+	ChargeConditions           []chargeConditionBody `json:"chargeConditions,omitempty"`
+	AgreementScope             string                `json:"agreementScope,omitempty"`
+	AgreementEffectiveStartsAt string                `json:"agreementEffectiveStartsAt,omitempty"`
+	AgreementEffectiveEndsAt   string                `json:"agreementEffectiveEndsAt,omitempty"`
+	RegisteredAt               string                `json:"registeredAt,omitempty"`
 
 	// 收尾（ADR-0233）：截止回显最新一条更正的终点，退役回显后继与时刻；没收尾时三格缺席。
 	SelectionEndsAt  string `json:"selectionEndsAt,omitempty"`
 	SuccessorVersion string `json:"successorVersion,omitempty"`
 	RetiredAt        string `json:"retiredAt,omitempty"`
+}
+
+// chargeConditionBody 与发布载荷 ChargeConditionPayload 同键：读回来的能原样抄进下一版的草稿。
+type chargeConditionBody struct {
+	Reason       string `json:"reason"`
+	Charged      bool   `json:"charged"`
+	QuantityForm string `json:"quantityForm,omitempty"`
 }
 
 // versionClosureBody 是五本目录（服务产品、客户合同、授权规则、接受前财务控制策略、客户服务规则）答复体共用的收尾三键，
@@ -339,6 +348,11 @@ func supplierAgreementBodyOf(row ports.SupplierAgreementCatalogueRow) supplierAg
 		body.PurchasePlan = row.PurchasePlan
 		if len(row.AdditionalPurchasePlans) > 0 {
 			body.AdditionalPurchasePlans = row.AdditionalPurchasePlans
+		}
+		for _, condition := range row.ChargeConditions {
+			body.ChargeConditions = append(body.ChargeConditions, chargeConditionBody{
+				Reason: condition.Reason, Charged: condition.Charged, QuantityForm: condition.QuantityForm,
+			})
 		}
 		body.AgreementScope = row.AgreementScope
 		body.AgreementEffectiveStartsAt = rfc3339(row.AgreementEffectiveStartsAt)

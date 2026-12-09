@@ -9,12 +9,14 @@ import (
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	tfapp "go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
+	tfports "go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
 type operationsRecordsWiring struct {
 	nodeOperationsRecords       nodeopshttp.ReviewCatalogueReader
 	transportFulfillmentRecords tfhttp.ReviewCatalogueReader
 	handoverScopeSummary        tfhttp.HandoverScopeSummarizer
+	commissionWorkbench         tfports.CommissionWorkbenchRead
 }
 
 func init() {
@@ -23,6 +25,7 @@ func init() {
 			"/node-operations-records":                      {method: http.MethodGet, face: operationsReadFace(), probe: "/node-operations-records?registry=reception"},
 			"/transport-fulfillment-records":                {method: http.MethodGet, face: operationsReadFace(), probe: "/transport-fulfillment-records?registry=transport-schedule"},
 			"/transport-fulfillment-handover-scope-summary": {method: http.MethodGet, face: operationsReadFace(), probe: "/transport-fulfillment-handover-scope-summary?scope=scope-1"},
+			"/transport-fulfillment-commission-workbench":   {method: http.MethodGet, face: operationsReadFace()},
 		},
 		build: func(sources endpointSources) (operationsRecordsWiring, error) {
 			// 节点作业与运输履约查阅页读面（票 admin-skeleton-closure-batch/05）：只是查阅
@@ -44,7 +47,13 @@ func init() {
 			if err != nil {
 				return operationsRecordsWiring{}, err
 			}
+			// 运输委托签的读面：哪些段还没指定委托、委托发给了谁。
+			commissionWorkbench, err := tfpostgres.NewCommissionWorkbench(sources.db)
+			if err != nil {
+				return operationsRecordsWiring{}, err
+			}
 			return operationsRecordsWiring{
+				commissionWorkbench:         commissionWorkbench,
 				nodeOperationsRecords:       nodeOperationsRecords,
 				transportFulfillmentRecords: transportFulfillmentRecords,
 				handoverScopeSummary:        tfapp.NewSummarizeHandoverScopeHandler(transportHandovers),
@@ -62,6 +71,7 @@ func init() {
 				// 只能由 domain.SummarizeHandovers 派生（理由在 tfhttp.HandoverScopeSummarizer）。
 				// 读用例零登记零编辑零披露，查阅的性质没变，因此 Intake 随运输履约查阅同一个变量，同挂操作者查阅读。
 				{Pattern: "/transport-fulfillment-handover-scope-summary", Handler: tfhttp.NewQueryHandoverScopeSummaryEndpoint(channels.transportCatalogue(), wiring.handoverScopeSummary)},
+				{Pattern: "/transport-fulfillment-commission-workbench", Handler: tfhttp.NewQueryCommissionWorkbenchEndpoint(channels.transportCatalogue(), wiring.commissionWorkbench)},
 			}
 		},
 	})

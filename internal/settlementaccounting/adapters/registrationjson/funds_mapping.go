@@ -31,6 +31,23 @@ func FundsMappingFromJSON(raw []byte) (application.MapFundsCommand, error) {
 	if err != nil {
 		return none, fmt.Errorf("tenantId：%w", err)
 	}
+	return fundsMappingFrom(document, tenant)
+}
+
+// FundsMappingFromJSONForTenant 是管理台运营决定口那一侧：租户取自登录的操作者，载荷里自报 tenantId 即拒。
+func FundsMappingFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.MapFundsCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.MapFundsCommand{}, err
+	}
+	var document fundsMappingDocument
+	if err := decodeStrict(raw, &document); err != nil {
+		return application.MapFundsCommand{}, fmt.Errorf("资金映射登记输入不是本入口的形状：%w", err)
+	}
+	return fundsMappingFrom(document, tenant)
+}
+
+func fundsMappingFrom(document fundsMappingDocument, tenant domain.TenantID) (application.MapFundsCommand, error) {
+	none := application.MapFundsCommand{}
 	if _, err := domain.NewMappingReference(document.MappingRef); err != nil {
 		return none, fmt.Errorf("mappingRef：%w", err)
 	}

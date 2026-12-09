@@ -43,6 +43,23 @@ func FundsApplicationFromJSON(raw []byte) (application.ApplySettlementCommand, e
 	if err != nil {
 		return none, fmt.Errorf("tenantId：%w", err)
 	}
+	return fundsApplicationFrom(document, tenant)
+}
+
+// FundsApplicationFromJSONForTenant 是管理台运营决定口那一侧：租户取自登录的操作者，载荷里自报 tenantId 即拒。
+func FundsApplicationFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.ApplySettlementCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.ApplySettlementCommand{}, err
+	}
+	var document fundsApplicationDocument
+	if err := decodeStrict(raw, &document); err != nil {
+		return application.ApplySettlementCommand{}, fmt.Errorf("核销登记输入不是本入口的形状：%w", err)
+	}
+	return fundsApplicationFrom(document, tenant)
+}
+
+func fundsApplicationFrom(document fundsApplicationDocument, tenant domain.TenantID) (application.ApplySettlementCommand, error) {
+	none := application.ApplySettlementCommand{}
 	if _, err := domain.NewApplicationReference(document.ApplicationRef); err != nil {
 		return none, fmt.Errorf("applicationRef：%w", err)
 	}
@@ -138,6 +155,23 @@ func FundsApplicationReversalFromJSON(raw []byte) (application.ReverseApplicatio
 	if err != nil {
 		return none, fmt.Errorf("tenantId：%w", err)
 	}
+	return fundsApplicationReversalFrom(document, tenant)
+}
+
+// FundsApplicationReversalFromJSONForTenant 是管理台运营决定口那一侧：租户取自登录的操作者，载荷里自报 tenantId 即拒。
+func FundsApplicationReversalFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.ReverseApplicationCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.ReverseApplicationCommand{}, err
+	}
+	var document fundsApplicationReversalDocument
+	if err := decodeStrict(raw, &document); err != nil {
+		return application.ReverseApplicationCommand{}, fmt.Errorf("核销撤销登记输入不是本入口的形状：%w", err)
+	}
+	return fundsApplicationReversalFrom(document, tenant)
+}
+
+func fundsApplicationReversalFrom(document fundsApplicationReversalDocument, tenant domain.TenantID) (application.ReverseApplicationCommand, error) {
+	none := application.ReverseApplicationCommand{}
 	if _, err := domain.NewApplicationReference(document.ApplicationRef); err != nil {
 		return none, fmt.Errorf("applicationRef：%w", err)
 	}

@@ -173,8 +173,8 @@ func (repository *FundsMappings) Save(
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO settlement_accounting.funds_mapping
 			(tenant_id, mapping_id, fact_id, target_kind, target_ref, basis,
-			 mapped_at, content_digest, recorded_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			 mapped_at, content_digest, recorded_at, operation_evidence)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		 ON CONFLICT DO NOTHING`,
 		record.Key.TenantID.String(),
 		record.Key.Mapping.String(),
@@ -185,6 +185,7 @@ func (repository *FundsMappings) Save(
 		record.Mapping.MappedAt().UTC(),
 		record.ContentDigest,
 		record.RecordedAt.UTC(),
+		optionalText(record.OperationEvidence),
 	)
 	if err != nil {
 		return ports.FundsMappingSaveOutcomeInvalid, fmt.Errorf("save funds mapping: %w", err)

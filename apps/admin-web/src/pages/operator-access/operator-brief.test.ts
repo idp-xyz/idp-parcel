@@ -28,7 +28,7 @@ test('各组互不重叠，组外的种类还能找回来', () => {
       seen.add(kind);
     }
   }
-  equal(decisionBundles.reduce((sum, bundle) => sum + bundle.kinds.length, 0), 85);
+  equal(decisionBundles.reduce((sum, bundle) => sum + bundle.kinds.length, 0), 88);
   deepEqual(unbundledDecisionKinds(['MANUAL_REVIEW_COMPLETION', 'CANCELLATION_ORDER_CONFLICT_RESOLUTION']), ['CANCELLATION_ORDER_CONFLICT_RESOLUTION']);
 });
 

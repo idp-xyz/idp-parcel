@@ -85,6 +85,7 @@ func (registration transactionalExternalFundsFactCorrectionRegistration) Correct
 type settlementRegistrationOrchestration struct {
 	externalFundsFact           transactionalExternalFundsFactRegistration
 	externalFundsFactCorrection transactionalExternalFundsFactCorrectionRegistration
+	funds                       transactionalFundsDecisions
 }
 
 // buildSettlementRegistrationOrchestration 装配 `/settlement-external-funds-fact-registrations` 与
@@ -149,5 +150,34 @@ func buildSettlementRegistrationOrchestration(db *bentopg.DB) (settlementRegistr
 	return settlementRegistrationOrchestration{
 		externalFundsFact:           transactionalExternalFundsFactRegistration{transactor: transactor, inner: funds},
 		externalFundsFactCorrection: transactionalExternalFundsFactCorrectionRegistration{transactor: transactor, inner: funds},
+		funds:                       transactionalFundsDecisions{transactor: transactor, inner: funds},
 	}, nil
+}
+
+// transactionalFundsDecisions 把映射、核销与撤销各包进一笔事务，与离线命令 parcel-settlement-register 的事务边界相同：锁、落行、
+// 作用域重算与交下游的意图同进同退。
+type transactionalFundsDecisions struct {
+	transactor bentoapp.Transactor
+	inner      *settlementapp.MapExternalFundsHandler
+}
+
+var (
+	_ settlementhttp.FundsMappingRegistrar             = transactionalFundsDecisions{}
+	_ settlementhttp.FundsApplicationRegistrar         = transactionalFundsDecisions{}
+	_ settlementhttp.FundsApplicationReversalRegistrar = transactionalFundsDecisions{}
+)
+
+func (decisions transactionalFundsDecisions) Map(ctx context.Context, command settlementapp.MapFundsCommand) (settlementapp.FundsResult, error) {
+	return fundsRegistrationInTransaction(ctx, decisions.transactor,
+		func(txCtx context.Context) (settlementapp.FundsResult, error) { return decisions.inner.Map(txCtx, command) })
+}
+
+func (decisions transactionalFundsDecisions) Apply(ctx context.Context, command settlementapp.ApplySettlementCommand) (settlementapp.FundsResult, error) {
+	return fundsRegistrationInTransaction(ctx, decisions.transactor,
+		func(txCtx context.Context) (settlementapp.FundsResult, error) { return decisions.inner.Apply(txCtx, command) })
+}
+
+func (decisions transactionalFundsDecisions) Reverse(ctx context.Context, command settlementapp.ReverseApplicationCommand) (settlementapp.FundsResult, error) {
+	return fundsRegistrationInTransaction(ctx, decisions.transactor,
+		func(txCtx context.Context) (settlementapp.FundsResult, error) { return decisions.inner.Reverse(txCtx, command) })
 }

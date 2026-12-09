@@ -132,6 +132,10 @@ const (
 // 入账余额留在原值——「账已更正、余额还没跟上」是哪几个作用域在这里点名，要人核对指向它们的核销与调整（ADR-0285 决定三）。
 type fundsRegistrationResponse struct {
 	Outcome            string                  `json:"outcome"`
+	// Cause 只随`未受理`在场，说要改哪一格（FundsResult.Refusal）。
+	Cause string `json:"cause,omitempty"`
+	// UnappliedMinor 只随映射、核销与撤销在场：这一步之后这笔钱还有多少没核。指针是为了让「核完了」的 0 也过线。
+	UnappliedMinor *int64 `json:"unappliedMinor,omitempty"`
 	UndecidedReason    string                  `json:"undecidedReason,omitempty"`
 	OverAppliedMinor   int64                   `json:"overAppliedMinor,omitempty"`
 	UnreconciledScopes []unreconciledScopeBody `json:"unreconciledScopes,omitempty"`
@@ -147,8 +151,8 @@ type unreconciledScopeBody struct {
 // writeFundsAnswer 把 application.FundsOutcome 那一族的答案逐名转写。状态码只答「有没有形成答案」（ADR-0022），
 // 业务判别一律在 `outcome`：已存在、内容冲突、`未受理`都是登记册对这次登记作出的判断，走 200 原名——受控 CLI
 // 把它们归进不同的退出码（fundsAnswer）是因为退出码只有一个通道；HTTP 有响应体，把判断折进 4xx 会让离线客户端
-// 把一条该改内容的请求当成该改请求形状的请求丢掉。201 只给两口走得到的形成格 FUNDS_FACT_ADOPTED；映射与核销
-// 那几格在同一个枚举上，但没有任何在线口能交回它们，不列分派——其余具名格原名过线，用例多一格对新格仍然诚实。
+// 把一条该改内容的请求当成该改请求形状的请求丢掉。201 只给形成格：事实采用、映射、核销与撤销各自那一格；
+// 其余具名格原名过线，用例多一格对新格仍然诚实。
 //
 // 本族的「未决」今天只有一种来路：FundsUndecidedReason 的每一格都是存储不可用——依赖故障，编排把它折成一格值而
 // 不是 error，可它说的正是「登记与否未知」，与编排交回 error 同格：500 NO_ANSWER_FORMED 且不带 outcome。
@@ -178,10 +182,14 @@ func writeFundsAnswer(response http.ResponseWriter, result application.FundsResu
 		return
 	}
 	status := http.StatusOK
-	if result.Outcome() == application.FundsFactAdopted {
+	switch result.Outcome() {
+	case application.FundsFactAdopted, application.FundsMapped, application.SettlementApplied, application.ApplicationReversedOutcome:
 		status = http.StatusCreated
 	}
-	body := fundsRegistrationResponse{Outcome: name, OverAppliedMinor: result.OverAppliedMinor()}
+	body := fundsRegistrationResponse{Outcome: name, Cause: result.Refusal(), OverAppliedMinor: result.OverAppliedMinor()}
+	if unapplied, ok := result.FactUnappliedMinor(); ok {
+		body.UnappliedMinor = &unapplied
+	}
 	if reason := result.UndecidedReason().String(); reason != "" {
 		body.UndecidedReason = reason
 	}

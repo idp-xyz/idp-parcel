@@ -1078,6 +1078,8 @@ type FundsMappingRecord struct {
 	ContentDigest string
 	Mapping       domain.FundsMapping
 	RecordedAt    time.Time
+	// OperationEvidence 是映射的提交方，只作审计（判据同 FundsFactRecord 同名字段）；离线命令与存量行为空。
+	OperationEvidence string
 }
 
 type FundsMappingSaveOutcome uint8
@@ -1110,6 +1112,9 @@ type SettlementApplicationRecord struct {
 	ContentDigest string
 	Application   domain.SettlementApplication
 	RecordedAt    time.Time
+	// OperationEvidence 是核销的提交方，ReversalEvidence 是撤销的提交方；只作审计，离线命令与存量行为空。
+	OperationEvidence string
+	ReversalEvidence  string
 }
 
 type SettlementApplicationSaveOutcome uint8

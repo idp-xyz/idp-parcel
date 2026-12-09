@@ -7,6 +7,7 @@ import { formatInstant, formatRange } from '../catalogue-view';
 import type { SupplierAgreementListResponseBody, SupplierAgreementRecord } from './api';
 import { commercialStatusLabels, labelOf } from './presentation';
 import { signingEvidenceColumnText } from './signing-evidence';
+import { chargeConditionsText } from './charge-conditions';
 import type { RowRefs } from './ref-links';
 import type { VersionFacts } from './version-groups';
 
@@ -40,6 +41,8 @@ export const supplierAgreementColumns: ListColumn<SupplierAgreementRow>[] = [
   col('status', '状态'),
   col('signingEvidence', '签署证据'),
   col('purchasePlan', '采购价格表', true),
+  // 收费发生条件决定段运完时形成不形成供应商成本；没声明的协议在这一格上就看得出来，不用等账务那边对不上再回头找。
+  col('chargeConditions', '收费发生条件'),
   col('agreementEffective', '协议有效期', true),
   col('contentRegistered', '正文'),
 ];
@@ -93,6 +96,7 @@ function bodyValues(record: SupplierAgreementRecord): Record<string, string> {
     purchasePlan: record.purchasePlan
       ? [record.purchasePlan, ...(record.additionalPurchasePlans ?? [])].join('、')
       : missingNote,
+    chargeConditions: chargeConditionsText(record.chargeConditions),
     agreementScope: orMissing(record.agreementScope),
     agreementEffective: record.agreementEffectiveStartsAt
       ? formatRange(record.agreementEffectiveStartsAt, record.agreementEffectiveEndsAt)

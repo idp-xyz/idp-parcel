@@ -8,7 +8,8 @@ import { ExistingVersionsNote } from './ExistingVersionsNote';
 import { agreementKnownVersions } from './known-versions';
 import type { NewVersionStart } from './new-version';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
-import { Field, ReferencePicker, useLoaded } from './PublicationFormFields';
+import { Field, ReferencePicker, selectClass, useLoaded } from './PublicationFormFields';
+import { chargeConditionOptions, chargeConditionPaths, chargeReasonLabels, chargeReasons } from './charge-conditions';
 import { ScopePicker } from './ScopePicker';
 import { WallTimeField, businessPartyPickerOptions, legalEntityPickerOptions } from './party-registration-fields';
 import { planReferenceOf } from './publication-form-shared';
@@ -72,7 +73,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
       title="发布供应商协议版本"
       assemblePayload={() => supplierAgreementPayloadOf(draft, timeZone)}
       localProblems={supplierAgreementLocalProblems(draft, timeZone)}
-      fieldPaths={[...supplierAgreementFieldPaths, ...additionalPurchasePlanPaths(draft)]}
+      fieldPaths={[...supplierAgreementFieldPaths, ...additionalPurchasePlanPaths(draft), ...chargeConditionPaths(draft.chargeConditions)]}
       onPublished={onPublished}
       prefilledFrom={start?.from}
       prefilledCaution={start?.caution}
@@ -278,6 +279,40 @@ export function SupplierAgreementPublicationForm({ onPublished, start }: Supplie
                 onChange={(agreementEffectiveEndsAt) => patch({ agreementEffectiveEndsAt })}
               />
             </div>
+          </section>
+
+          <section className="flex flex-col gap-3">
+            <h3 className="type-value font-medium text-idpxyz-text">收费发生条件</h3>
+            <p className="type-caption text-idpxyz-textMuted">
+              哪些情况发生时向这家供应商计一笔成本、按什么计数。段运完时系统照这里判：「实际履约」没声明，这家承运的段运完也不形成供应商成本，账单无从核对。
+            </p>
+            <Field
+              label="按原因逐一声明"
+              path="supplierAgreement.chargeConditions"
+              alsoPaths={chargeConditionPaths(draft.chargeConditions).slice(1)}
+              problems={problems}
+              as="div"
+            >
+              <div className="grid grid-cols-2 gap-3">
+                {chargeReasons.map((reason) => (
+                  <label key={reason} className="flex flex-col gap-1">
+                    <span className="type-body text-idpxyz-text">{chargeReasonLabels[reason]}</span>
+                    <select
+                      className={selectClass}
+                      value={draft.chargeConditions[reason] ?? ''}
+                      disabled={locked}
+                      onChange={(event) => patch({ chargeConditions: { ...draft.chargeConditions, [reason]: event.target.value } })}
+                    >
+                      {chargeConditionOptions(reason).map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </Field>
           </section>
         </div>
       )}

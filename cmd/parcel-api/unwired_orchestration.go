@@ -2824,3 +2824,26 @@ type unwiredETAFormer struct{}
 func (unwiredETAFormer) FormETA(context.Context, visibilityapp.FormETACommand) (visibilityapp.FormETAResult, error) {
 	return visibilityapp.FormETAResult{}, errOrchestrationNotWired
 }
+
+type unwiredCommissionWorkbench struct{}
+
+func (unwiredCommissionWorkbench) ReadCommissionWorkbench(
+	context.Context,
+	tfdomain.TenantID,
+) ([]tfports.CommissionWorkbenchSegment, []tfports.CommissionWorkbenchCommission, error) {
+	return nil, nil, errOrchestrationNotWired
+}
+
+type unwiredFundsDecisions struct{}
+
+func (unwiredFundsDecisions) Map(context.Context, settlementapp.MapFundsCommand) (settlementapp.FundsResult, error) {
+	return settlementapp.FundsResult{}, errOrchestrationNotWired
+}
+
+func (unwiredFundsDecisions) Apply(context.Context, settlementapp.ApplySettlementCommand) (settlementapp.FundsResult, error) {
+	return settlementapp.FundsResult{}, errOrchestrationNotWired
+}
+
+func (unwiredFundsDecisions) Reverse(context.Context, settlementapp.ReverseApplicationCommand) (settlementapp.FundsResult, error) {
+	return settlementapp.FundsResult{}, errOrchestrationNotWired
+}

@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -174,5 +175,38 @@ func TestTheChargeConditionTableRefusesWhatTheGrammarCannotSay(t *testing.T) {
 		); err == nil {
 			t.Errorf("%s：库面收下了文法说不出的一行", name)
 		}
+	}
+}
+
+// Covers: 供应商协议目录带出收费发生条件——配置的人在协议页上看得见哪份协议还没声明「实际履约」；没声明的版本不带这一格。
+func TestTheSupplierAgreementCatalogueListsChargeConditions(t *testing.T) {
+	catalogue, repository, transactor := newCatalogue(t)
+	ctx := t.Context()
+
+	plain := effectiveSupplierAgreement(t, "tenant-1", "agreement-1", "v1", "digest-a1")
+	declared := effectiveSupplierAgreement(t, "tenant-1", "agreement-2", "v1", "digest-a2")
+	mustSaveVersion(t, transactor, ctx, repository, plain)
+	mustSaveVersion(t, transactor, ctx, repository, declared)
+	mustSaveSupplierAgreement(t, transactor, ctx, repository, supplierAgreementOn(t, plain, "supplier-1", "plan-buy-1"))
+	mustSaveSupplierAgreement(t, transactor, ctx, repository,
+		withConditions(t, supplierAgreementOn(t, declared, "supplier-1", "plan-buy-1"), chargeConditionsOf(t, domain.PerSegmentQuantity)))
+
+	listed, err := rowsOf(catalogue.ListSupplierAgreements(ctx, pcTenant(t, "tenant-1"), 10, firstPage(t, ports.SupplierAgreementPages)))
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("上列协议：%d 行，err = %v", len(listed), err)
+	}
+	byObject := map[string][]ports.SupplierAgreementChargeConditionRow{}
+	for _, row := range listed {
+		byObject[row.ObjectID] = row.ChargeConditions
+	}
+	if got := byObject["agreement-1"]; len(got) != 0 {
+		t.Fatalf("没声明的协议列出了条件 %+v", got)
+	}
+	want := []ports.SupplierAgreementChargeConditionRow{
+		{Reason: "ACTUAL_FULFILLMENT", Charged: true, QuantityForm: "PER_SEGMENT"},
+		{Reason: "FAILED_ATTEMPT", Charged: false},
+	}
+	if got := byObject["agreement-2"]; !slices.Equal(got, want) {
+		t.Fatalf("条件 = %+v，want %+v", got, want)
 	}
 }

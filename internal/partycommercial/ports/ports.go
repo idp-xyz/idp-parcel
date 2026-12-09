@@ -1989,6 +1989,13 @@ type SellPriceArrangementCatalogueRow struct {
 // 壳上,正文缺席是合法的——壳可先入册,正文随发布登记。HasContent 因此不能省,也不能
 // 拿任一正文字段的零值兼作它;正文各字段只在 HasContent 为真时有意义。方向不在行上:
 // 领域里恒为 BUY、库上不成列,列一个常量等于为同一件事立第二个口径。
+// SupplierAgreementChargeConditionRow 是协议对一个发生原因的声明：计费时带数量形，不计费时数量形为空。
+type SupplierAgreementChargeConditionRow struct {
+	Reason       string
+	Charged      bool
+	QuantityForm string
+}
+
 type SupplierAgreementCatalogueRow struct {
 	ObjectID          string
 	VersionLabel      string
@@ -2004,7 +2011,10 @@ type SupplierAgreementCatalogueRow struct {
 	LegalEntity  string
 	PurchasePlan string
 	// AdditionalPurchasePlans 是 PurchasePlan 之外另约定的采购价卡，按声明顺序；没约定或没有正文时为空。
-	AdditionalPurchasePlans    []string
+	AdditionalPurchasePlans []string
+	// ChargeConditions 是正文里的收费发生条件，按原因排序；这一版一个原因都没声明时为空。运输履约形成发生项时按它判，
+	// 列出来是让配置的人看得见哪份协议还没声明「实际履约」——没声明的协议之下，段采用了委托也只答`未配置`。
+	ChargeConditions           []SupplierAgreementChargeConditionRow
 	AgreementScope             string
 	AgreementEffectiveStartsAt time.Time
 	AgreementEffectiveEndsAt   time.Time

@@ -174,7 +174,7 @@
 | 做什么 | 路径 |
 |---|---|
 | 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` `/settlement-supplier-cost-adjustment-registrations` `/settlement-supplier-cost-adjustment-withdrawals` |
-| 资金事实采用 | 集成客户端 `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations`；人工 `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations` |
+| 资金 | 事实采用：集成客户端 `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations`，人工 `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations`；映射、核销、撤销（三种运营决定）：`/settlement-funds-mapping-registrations` `/settlement-funds-application-registrations` `/settlement-funds-application-reversal-registrations` |
 | 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名），载荷与离线口同一份、走同一个用例，租户取登录身份 |
 | 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` |
 
@@ -182,7 +182,7 @@
 
 离线口 `cmd/parcel-settlement-register`（数据库网络内手跑，不监听端口），子命令（账户与对账、评价与费用、审核与金额规则三组里，除 `sell-evaluation-trigger` `charge-confirmation-facts` `accounting-connector` `claim-amount-rule` `amount-grammar` `allocation-form` `periodic-fee` 外都另有在线登记口）：
 
-- 资金：`external-funds-fact` `external-funds-fact-correction` `funds-mapping` `funds-application` `funds-application-reversal`。映射、核销与撤销只有这一路。
+- 资金：`external-funds-fact` `external-funds-fact-correction` `funds-mapping` `funds-application` `funds-application-reversal`。五个都另有在线口，进同一只编排。
 - 账户与对账：`settlement-account` `statement-arrangement` `statement-cycle` `charge-attribution` `settlement-moment`。
 - 评价与费用：`sell-billing-moment-adoption` `shipment-billing-moment-adoption` `pre-acceptance-estimate-adoption` `fee-item-mapping` `buy-evaluation-trigger` `sell-evaluation-trigger` `charge-confirmation-facts` `charge-confirmation-condition` `reweigh-adjustment-adoption`（结算账户采用「实测差异自动调整」）。
 - 审核与金额规则：`supplier-audit-authority` `supplier-payable-account` `audit-escalation-ceiling` `accounting-connector` `claim-amount-rule` `amount-grammar` `allocation-form` `periodic-fee` `operating-basis-adoption`（一户采用预估、已确认，或两者；不插默认行）。

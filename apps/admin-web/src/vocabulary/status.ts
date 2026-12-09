@@ -410,6 +410,9 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   LABEL_CHANNEL_TIE_RULING: muted('裁决渠道并列'),
   EXTERNAL_FUNDS_FACT: muted('外部收付款'),
   EXTERNAL_FUNDS_FACT_ADOPTION: muted('收付款登记'),
+  FUNDS_MAPPING: muted('资金映射'),
+  FUNDS_APPLICATION: muted('核销'),
+  FUNDS_APPLICATION_REVERSAL: muted('撤销核销'),
   CLAIM_SUBMISSION: muted('索赔提交'),
   // —— 接受判断(复核、授权处置页的已记录判断)· parcel-shipment ——
   REACHABLE: good('可送达'),

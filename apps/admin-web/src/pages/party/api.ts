@@ -2,6 +2,7 @@
 // master-data-wiring/05 与 admin-web-page-wiring-frontier/01)。
 // 传输与五格判读收敛在共享 catalogue-api,本文件只保留本上下文的类型与查询函数。
 
+import type { ChargeConditionPayload } from './charge-conditions';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
@@ -361,6 +362,8 @@ export interface SupplierAgreementRecord {
   purchasePlan?: string;
   /** purchasePlan 之外另约定的采购价卡，按声明顺序；没约定缺席。 */
   additionalPurchasePlans?: string[];
+  /** 收费发生条件，按原因排序；一个都没声明时缺席。 */
+  chargeConditions?: ChargeConditionPayload[];
   agreementScope?: string;
   agreementEffectiveStartsAt?: string;
   agreementEffectiveEndsAt?: string;

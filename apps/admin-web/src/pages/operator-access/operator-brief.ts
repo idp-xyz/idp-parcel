@@ -98,6 +98,9 @@ export const decisionBundles: readonly DecisionBundle[] = [
       'CHARGE_CONFIRMATION',
       'CHARGE_ADJUSTMENT_REGISTRATION',
       'EXTERNAL_FUNDS_FACT_ADOPTION',
+      'FUNDS_MAPPING',
+      'FUNDS_APPLICATION',
+      'FUNDS_APPLICATION_REVERSAL',
     ],
   },
   {

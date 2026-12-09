@@ -3,6 +3,7 @@ import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-pri
 import { MultiRegistrationPanel, RegistrationPanel } from '../../components/registration';
 import { entrySourceLine } from '../../vocabulary/provenance';
 import { manualTransportFactProblemNote, manualTransportFactTargets } from './manual-transport-facts';
+import { TransportCommissionsView } from './TransportCommissionsView';
 import {
   bookingAnswerEntryEndpoint,
   bookingAnswerEntryHint,
@@ -509,6 +510,7 @@ export function TransportFulfillmentReviewPage() {
         <TabsTrigger value="review">运输班次</TabsTrigger>
         <TabsTrigger value="booking-answer-entry">录入订舱答复</TabsTrigger>
         <TabsTrigger value="manual-transport-facts">手工登记</TabsTrigger>
+        <TabsTrigger value="commissions">运输委托</TabsTrigger>
       </TabsList>
       <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <TransportFulfillmentReview />
@@ -530,6 +532,10 @@ export function TransportFulfillmentReviewPage() {
           targets={manualTransportFactTargets}
           problemNote={manualTransportFactProblemNote}
         />
+      </TabsContent>
+      {/* forceMount：回别的签看一眼再回来，点中的段与填了一半的格都还在。 */}
+      <TabsContent value="commissions" forceMount className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
+        <TransportCommissionsView />
       </TabsContent>
     </Tabs>
   );

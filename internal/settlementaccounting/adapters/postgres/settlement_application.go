@@ -101,8 +101,8 @@ func (repository *SettlementApplications) Save(
 		`INSERT INTO settlement_accounting.settlement_application
 			(tenant_id, application_id, fact_id, currency, fact_minor, applied_minor,
 			 allocations, basis, applied_at, reversal_basis, reversed_at,
-			 content_digest, recorded_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			 content_digest, recorded_at, operation_evidence)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		 ON CONFLICT DO NOTHING`,
 		record.Key.TenantID.String(),
 		record.Key.Application.String(),
@@ -117,6 +117,7 @@ func (repository *SettlementApplications) Save(
 		optionalTime(reversedAt, reversed),
 		record.ContentDigest,
 		record.RecordedAt.UTC(),
+		optionalText(record.OperationEvidence),
 	)
 	if err != nil {
 		return ports.SettlementApplicationSaveOutcomeInvalid, fmt.Errorf("save settlement application: %w", err)
@@ -144,7 +145,7 @@ func (repository *SettlementApplications) Replace(
 
 	tag, err := executor.Exec(ctx,
 		`UPDATE settlement_accounting.settlement_application
-		    SET reversal_basis = $3, reversed_at = $4, recorded_at = $5
+		    SET reversal_basis = $3, reversed_at = $4, recorded_at = $5, reversal_evidence = $6
 		  WHERE tenant_id = $1
 		    AND application_id = $2
 		    AND reversed_at IS NULL`,
@@ -153,6 +154,7 @@ func (repository *SettlementApplications) Replace(
 		reversalBasis.String(),
 		reversedAt.UTC(),
 		record.RecordedAt.UTC(),
+		optionalText(record.ReversalEvidence),
 	)
 	if err != nil {
 		return false, fmt.Errorf("replace settlement application: %w", err)
