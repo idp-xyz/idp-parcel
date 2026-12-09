@@ -106,7 +106,7 @@ func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 		}
 	})
 
-	t.Run("网络服务产品", func(t *testing.T) {
+	t.Run("网络服务包裹还没终局", func(t *testing.T) {
 		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
 			parcel.String(): {
 				ServiceForm:   ports.ServiceFormNetworkService,
@@ -120,8 +120,67 @@ func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
 			t.Fatal(err)
 		}
-		if results.saves != 0 || dispositions.saved != application.DirectOperatingIncompleteCost.String() {
-			t.Fatalf("网络服务产品应成本不全，saves=%d disposition=%s", results.saves, dispositions.saved)
+		if results.saves != 0 || dispositions.saved != application.DirectOperatingIncompleteCost.String() ||
+			dispositions.reasons[domain.EstimatedBasis] != string(application.DirectReasonNotFinal) {
+			t.Fatalf("没终局的网络服务包裹应成本不全、原因是没终局，saves=%d disposition=%s reasons=%v", results.saves, dispositions.saved, dispositions.reasons)
+		}
+	})
+
+	t.Run("网络服务包裹终局了、各段都到齐", func(t *testing.T) {
+		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
+			parcel.String(): {
+				ServiceForm: ports.ServiceFormNetworkService, Finalized: true,
+				Estimates: customer,
+				ExpectedCosts: []ports.DirectAmount{
+					{Source: "trunk", Currency: "CNY", AmountMinor: 2700}, {Source: "last-mile", Currency: "CNY", AmountMinor: 3000},
+				},
+				Receivables: customer,
+				Payables: []ports.DirectAmount{
+					{Source: "pay-trunk", Currency: "CNY", AmountMinor: 2700}, {Source: "pay-last-mile", Currency: "CNY", AmountMinor: 3100},
+				},
+			},
+		}}
+		handler, results, _ := directHandler(t, facts, true, true)
+		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
+			t.Fatal(err)
+		}
+		_, estimated := directStored(t, results, tenant, parcel.String(), domain.EstimatedBasis).Result.Margin()
+		_, confirmed := directStored(t, results, tenant, parcel.String(), domain.ConfirmedBasis).Result.Margin()
+		if estimated != 4300 || confirmed != 4200 {
+			t.Fatalf("网络服务包裹应减各段之和：预估 %d 已确认 %d", estimated, confirmed)
+		}
+	})
+
+	t.Run("有一段的评价还停着", func(t *testing.T) {
+		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
+			parcel.String(): {
+				ServiceForm: ports.ServiceFormLabelChannel, UnformedSupplierCost: true,
+				Estimates: customer, ExpectedCosts: []ports.DirectAmount{{Source: "cost", Currency: "CNY", AmountMinor: 1000}},
+			},
+		}}
+		handler, results, dispositions := directHandler(t, facts, true, false)
+		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
+			t.Fatal(err)
+		}
+		if results.saves != 0 || dispositions.reasons[domain.EstimatedBasis] != string(application.DirectReasonSupplierCostUnformed) {
+			t.Fatalf("有一段成本没形成应成本不全，saves=%d reasons=%v", results.saves, dispositions.reasons)
+		}
+	})
+
+	t.Run("有一段还没审出应付", func(t *testing.T) {
+		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
+			parcel.String(): {
+				ServiceForm: ports.ServiceFormLabelChannel, UnauditedSupplierCost: true,
+				Estimates: customer, ExpectedCosts: []ports.DirectAmount{{Source: "cost", Currency: "CNY", AmountMinor: 1000}},
+				Receivables: customer, Payables: []ports.DirectAmount{{Source: "payable", Currency: "CNY", AmountMinor: 1000}},
+			},
+		}}
+		handler, results, dispositions := directHandler(t, facts, true, true)
+		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
+			t.Fatal(err)
+		}
+		if results.saves != 1 || dispositions.reasons[domain.ConfirmedBasis] != string(application.DirectReasonSupplierCostUnaudited) {
+			t.Fatalf("预估照出、已确认等账单，saves=%d reasons=%v", results.saves, dispositions.reasons)
 		}
 	})
 
@@ -313,13 +372,26 @@ func (facts *directFacts) ParcelsOfPayable(context.Context, domain.TenantID, dom
 	return nil, nil
 }
 
+func (facts *directFacts) ParcelsWithDirectAmounts(context.Context, domain.TenantID) ([]domain.ParcelReference, error) {
+	parcels := []domain.ParcelReference{}
+	for id := range facts.byParcel {
+		parcel, err := domain.NewParcelReference(id)
+		if err != nil {
+			return nil, err
+		}
+		parcels = append(parcels, parcel)
+	}
+	return parcels, nil
+}
+
 type directDispositions struct {
 	saved     string
+	reasons   map[domain.OperatingBasis]string
 	cleared   int
 	forgotten int
 }
 
-func (book *directDispositions) SaveDirectOperatingDisposition(context.Context, domain.TenantID, string, domain.OperatingBasis, string, time.Time) error {
+func (book *directDispositions) SaveDirectOperatingDisposition(context.Context, domain.TenantID, string, domain.OperatingBasis, string, string, time.Time) error {
 	book.saved = book.saved + " " // keep last below
 	return nil
 }
@@ -342,8 +414,12 @@ type rememberingDispositions struct {
 	directDispositions
 }
 
-func (book *rememberingDispositions) SaveDirectOperatingDisposition(_ context.Context, _ domain.TenantID, _ string, _ domain.OperatingBasis, disposition string, _ time.Time) error {
+func (book *rememberingDispositions) SaveDirectOperatingDisposition(_ context.Context, _ domain.TenantID, _ string, basis domain.OperatingBasis, disposition, reason string, _ time.Time) error {
 	book.saved = disposition
+	if book.reasons == nil {
+		book.reasons = map[domain.OperatingBasis]string{}
+	}
+	book.reasons[basis] = reason
 	return nil
 }
 

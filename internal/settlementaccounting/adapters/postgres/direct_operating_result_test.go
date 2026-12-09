@@ -125,25 +125,101 @@ func TestOnlyCustomerSideIsIndeterminate(t *testing.T) {
 	}
 }
 
-func TestNetworkServiceProductIsIncompleteCost(t *testing.T) {
+// 网络服务包裹：终局之前答成本不全（没终局）；终局之后预估照各段之和出毛利，已确认口径等每一段都审出应付才出。
+func TestNetworkServiceDerivesOnceFinalAndEverySegmentIsCosted(t *testing.T) {
 	ctx := t.Context()
 	db, pool, handler, catalogue := directOperatingStack(t)
 	tenant := "SYN-DIRECT-NETWORK"
 	parcel := "SYN-PARCEL-NETWORK"
 	seedServiceForm(t, pool, tenant, parcel, "SYN-PRODUCT-NETWORK", "NETWORK_SERVICE")
 	seedCustomerCharge(t, pool, tenant, parcel, "SYN-CHG-NETWORK", "2026-11-20", true)
-	seedExpectedCost(t, pool, tenant, parcel, "occ-network", "occ-v1", "cost-network", "", 1000)
+	seedExpectedCost(t, pool, tenant, parcel, "occ-trunk", "occ-v1", "cost-trunk", "", 2700)
+	seedExpectedCost(t, pool, tenant, parcel, "occ-last-mile", "occ-v1", "cost-last-mile", "", 3000)
+	seedPayable(t, pool, tenant, "claim-trunk", "2026-11-20", "cost-trunk", "pay-trunk", 2700)
 	adoptBoth(t, db, tenant)
-	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
-		return handler.AfterParcel(txCtx, directTenantID(t, tenant), directRef(t, parcel))
-	})
-	results := listDirectResults(t, catalogue, directTenantID(t, tenant))
-	if len(results) != 0 {
-		t.Fatalf("网络服务产品不应有毛利率，got %+v", results)
+	derive := func() {
+		saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+			return handler.AfterParcel(txCtx, directTenantID(t, tenant), directRef(t, parcel))
+		})
 	}
-	dispositions, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant))
-	if err != nil || len(dispositions) == 0 || dispositions[0].Disposition != "INCOMPLETE_COST" {
-		t.Fatalf("应成本不全：%+v err=%v", dispositions, err)
+	reasons := func() map[string]string {
+		rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, row := range rows {
+			got[row.Basis] = row.Disposition + "/" + row.Reason
+		}
+		return got
+	}
+
+	// 头一次走存量重算那一口：它按租户找回这一件，与事实触发同一判据。
+	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+		count, err := handler.RederiveTenant(txCtx, directTenantID(t, tenant))
+		if err == nil && count != 1 {
+			err = fmt.Errorf("存量重算找回 %d 件，want 1", count)
+		}
+		return err
+	})
+	if results := listDirectResults(t, catalogue, directTenantID(t, tenant)); len(results) != 0 {
+		t.Fatalf("没终局不应有毛利，got %+v", results)
+	}
+	if got := reasons(); got["ESTIMATED"] != "INCOMPLETE_COST/NOT_FINAL" || got["CONFIRMED"] != "INCOMPLETE_COST/NOT_FINAL" {
+		t.Fatalf("没终局 = %v", got)
+	}
+
+	seedFinalOutcome(t, pool, tenant, parcel)
+	derive()
+	if got := reasons(); got["CONFIRMED"] != "INCOMPLETE_COST/SUPPLIER_COST_UNAUDITED" || got["ESTIMATED"] != "" {
+		t.Fatalf("终局了、尾程还没审 = %v", got)
+	}
+	results := listDirectResults(t, catalogue, directTenantID(t, tenant))
+	if len(results) != 1 || results[0].Basis != "ESTIMATED" || results[0].MarginMinor != 10000-2700-3000 {
+		t.Fatalf("预估应减两段：%+v", results)
+	}
+
+	seedPayable(t, pool, tenant, "claim-last-mile", "2026-11-20", "cost-last-mile", "pay-last-mile", 3100)
+	derive()
+	if got := reasons(); len(got) != 0 {
+		t.Fatalf("两段都审过后不该还有答不出的答案：%v", got)
+	}
+	for _, row := range listDirectResults(t, catalogue, directTenantID(t, tenant)) {
+		if row.Basis == "CONFIRMED" && row.MarginMinor != 10000-2700-3100 {
+			t.Fatalf("已确认应减两笔应付：%+v", row)
+		}
+	}
+}
+
+// 载有这一件的某一版发生项已发起采购评价、停着没形成成本：少减了那一段，答成本不全；那一版失效之后不再算。
+func TestAStalledSupplierEvaluationLeavesTheCostIncomplete(t *testing.T) {
+	ctx := t.Context()
+	db, pool, handler, catalogue := directOperatingStack(t)
+	tenant := "SYN-DIRECT-UNFORMED"
+	parcel := "SYN-PARCEL-UNFORMED"
+	seedServiceForm(t, pool, tenant, parcel, "SYN-PRODUCT-UNFORMED", "LABEL_CHANNEL_SERVICE")
+	seedCustomerCharge(t, pool, tenant, parcel, "SYN-CHG-UNFORMED", "2026-11-20", false)
+	seedExpectedCost(t, pool, tenant, parcel, "occ-formed", "occ-v1", "cost-formed", "", 2000)
+	seedStalledBuyRequest(t, pool, tenant, parcel, "occ-stalled", "occ-v1")
+	adoptBoth(t, db, tenant)
+	derive := func() {
+		saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+			return handler.AfterParcel(txCtx, directTenantID(t, tenant), directRef(t, parcel))
+		})
+	}
+	derive()
+	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant))
+	if err != nil || len(rows) != 1 || rows[0].Basis != "ESTIMATED" || rows[0].Reason != "SUPPLIER_COST_UNFORMED" {
+		t.Fatalf("有一段停着 = %+v err=%v", rows, err)
+	}
+	mustExec(t, pool, ctx, `
+		INSERT INTO settlement_accounting.supplier_cost_occurrence_invalidation
+			(tenant_id, occurrence_id, invalidated_version, invalidating_version, recorded_at)
+		VALUES ($1, 'occ-stalled', 'occ-v1', 'occ-v2', now())`, tenant)
+	derive()
+	results := listDirectResults(t, catalogue, directTenantID(t, tenant))
+	if len(results) != 1 || results[0].MarginMinor != 8000 {
+		t.Fatalf("停着的那一版失效后应照已到的成本出预估毛利：%+v", results)
 	}
 }
 
@@ -273,7 +349,7 @@ func TestOperatingBasisAdoptionSaveRefusesOutsideATransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenant := directTenantID(t, "SYN-DIRECT-TX")
-	if err := dispositions.SaveDirectOperatingDisposition(t.Context(), tenant, "parcel", domain.EstimatedBasis, "INDETERMINATE", time.Now().UTC()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if err := dispositions.SaveDirectOperatingDisposition(t.Context(), tenant, "parcel", domain.EstimatedBasis, "INDETERMINATE", "CUSTOMER_SIDE_MISSING", time.Now().UTC()); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("无事务保存答案应被拒，err=%v", err)
 	}
 	if err := dispositions.ClearDirectOperatingDisposition(t.Context(), tenant, "parcel", domain.EstimatedBasis); !errors.Is(err, bentopg.ErrTransactionRequired) {
@@ -526,6 +602,44 @@ func seedPayable(t *testing.T, pool *pgxpool.Pool, tenant, claim, period, expect
 			 currency, amount_minor, auditor_ref, audited_at, content_digest, recorded_at)
 		VALUES ($1, $2, $3, 'line-1', $4, 'entity', 'account', 'CNY', $5, 'auditor', $6, 'digest', $6)`,
 		tenant, payable, claim, expectedVersion, amount, at)
+}
+
+// seedFinalOutcome 给这一件记一份当前、已终局的有效交付终局。
+func seedFinalOutcome(t *testing.T, pool *pgxpool.Pool, tenant, parcel string) {
+	t.Helper()
+	mustExec(t, pool, t.Context(), `
+		INSERT INTO parcel_shipment.final_outcome
+			(tenant_id, parcel_id, outcome_kind, outcome_version, content_digest, finalized, is_current,
+			 final_version, final_kind, rule_version, decision_ref, execution_ref, occurred_at, adopted_at)
+		VALUES ($1, $2, 'EFFECTIVE_DELIVERY', 'DRV-1', 'digest', true, true,
+		        'FINV-1', 'SYN-FINAL', 'SYN-RULE', 'decision', 'execution', now(), now())`,
+		tenant, parcel)
+}
+
+// seedStalledBuyRequest 给载有这一件的一版发生项记一份停在没卡的采购评价请求，没有成本。
+func seedStalledBuyRequest(t *testing.T, pool *pgxpool.Pool, tenant, parcel, occurrence, occurrenceVersion string) {
+	t.Helper()
+	ctx := t.Context()
+	at := time.Date(2026, 11, 20, 2, 0, 0, 0, time.UTC)
+	mustExec(t, pool, ctx, `
+		INSERT INTO transport_fulfillment.transport_charge_occurrence
+			(tenant_id, occurrence_ref, validity_version, journey_ref, legal_entity_ref, provider_ref, agreement_ref,
+			 reason, fact_basis, scope_ref, quantity, unit_ref, occurred_at, recorded_at, condition_basis, registered_by)
+		VALUES ($1, $2, $3, 'journey', 'entity', 'provider', 'agreement', 'ACTUAL_FULFILLMENT', 'fact', 'scope',
+		        1, 'piece', $4, $4, 'AGREEMENT_DECLARED', 'registrar')`,
+		tenant, occurrence, occurrenceVersion, at)
+	mustExec(t, pool, ctx, `
+		INSERT INTO transport_fulfillment.transport_charge_occurrence_member
+			(tenant_id, occurrence_ref, validity_version, object_ref)
+		VALUES ($1, $2, $3, $4)`,
+		tenant, occurrence, occurrenceVersion, parcel)
+	mustExec(t, pool, ctx, `
+		INSERT INTO settlement_accounting.evaluation_request
+			(tenant_id, request_id, scope_ref, purpose, occurrence_id, occurrence_reason, occurrence_version, occurred_at,
+			 fee_item, agreement_ref, source_digest, requested_at, requested_by, recorded_at, generation, stop_cause, stopped_at)
+		VALUES ($1, $2, 'scope', 'BUY_SUPPLIER_COST', $3, 'ACTUAL_FULFILLMENT', $4, $5,
+		        'freight', 'agreement', $2, $5, 'requester', $5, 1, 'PRICE_CARD_NOT_CONFIGURED', $5)`,
+		tenant, "evreq-"+occurrence, occurrence, occurrenceVersion, at)
 }
 
 func mustExec(t *testing.T, pool *pgxpool.Pool, ctx context.Context, sql string, args ...any) {

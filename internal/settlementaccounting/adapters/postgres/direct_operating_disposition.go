@@ -29,6 +29,7 @@ func (repository *DirectOperatingDispositions) SaveDirectOperatingDisposition(
 	scope string,
 	basis domain.OperatingBasis,
 	disposition string,
+	reason string,
 	at time.Time,
 ) error {
 	executor, err := repository.db.RequireExecutor(ctx)
@@ -37,12 +38,13 @@ func (repository *DirectOperatingDispositions) SaveDirectOperatingDisposition(
 	}
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO settlement_accounting.direct_operating_disposition
-			(tenant_id, scope_ref, basis, disposition, recorded_at)
-		 VALUES ($1, $2, $3, $4, $5)
+			(tenant_id, scope_ref, basis, disposition, reason, recorded_at)
+		 VALUES ($1, $2, $3, $4, $5, $6)
 		 ON CONFLICT (tenant_id, scope_ref, basis) DO UPDATE
 		    SET disposition = EXCLUDED.disposition,
+		        reason = EXCLUDED.reason,
 		        recorded_at = EXCLUDED.recorded_at`,
-		tenant.String(), scope, basis.String(), disposition, at.UTC(),
+		tenant.String(), scope, basis.String(), disposition, reason, at.UTC(),
 	); err != nil {
 		return fmt.Errorf("save direct operating disposition: %w", err)
 	}

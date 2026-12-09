@@ -18,6 +18,7 @@
 // 每一件；同一个引用重跑是重放。它不登任何租户取值，缺的取值补登之前续办只会照实再停一次。
 // `expected-cost-supplier-backfill` 是补记口（ADR-0358 决定三）：点名租户，给本记录之前形成、还没记供应商的预期成本按各自的
 // 协议问 party-commercial 补上，只写仍为空的那一格；重跑只补仍空的。它也不登租户取值——供应商取自协议。
+// `direct-operating-rederive` 是存量重算口：点名租户，按当前判据把有金额的每一件包裹重算一遍直接成本毛利，判据随产品升级改过之后补这一次。
 //
 // 本口只开人工 / 受控批量的门，不自动采用：任何回调 / 文件到达都不在这里（UC-SA-005 输入表「不因接收回调
 // 自动采用」；真实财务系统来源仍 `No-Go / 待参数化`，PAR-INT-05）。输入全部来自 -input 指定的 JSON 文件，未知
@@ -100,6 +101,7 @@ type registrar struct {
 	basisAdoptions   *application.RegisterOperatingBasisAdoptionHandler
 	resumes          *application.OperatorResumeEvaluationHandler
 	backfills        *application.BackfillExpectedCostSupplierHandler
+	rederive         *application.DeriveDirectOperatingResultsHandler
 	transactor       bentoapp.Transactor
 }
 
@@ -434,7 +436,12 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, err
 	}
+	rederive, err := buildDirectOperatingRederive(db, outboxStore)
+	if err != nil {
+		return none, err
+	}
 	return registrar{
+		rederive:         rederive,
 		resumes:          resumes,
 		backfills:        backfills,
 		funds:            funds,

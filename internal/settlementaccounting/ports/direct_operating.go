@@ -34,16 +34,21 @@ type DirectAmount struct {
 
 // ParcelDirectFacts 是一件包裹此刻能用来选料的事实，读口不在这里重算毛利。
 // ServiceForm 空即形态不可观察。SharedCost 表示它正挂在集运单元或已接受订舱的班次上。
-// NonUniqueSupplier 表示有一笔供应商金额的发生项成员不止这一件。
+// NonUniqueSupplier 表示有一笔供应商金额的发生项成员不止这一件。Finalized 表示小包托运给它的当前终局已终局。
+// UnformedSupplierCost 表示载有它的某一版有效发生项已发起采购评价、却还没有当前预期成本（停着、还在算）；
+// UnauditedSupplierCost 表示载有它的某一版有效发生项有当前预期成本、却还没有一笔审核应付。
 type ParcelDirectFacts struct {
-	ServiceForm       string
-	SharedCost        bool
-	NonUniqueSupplier bool
-	Estimates         []DirectAmount
-	ExpectedCosts     []DirectAmount
-	Receivables       []DirectAmount
-	Payables          []DirectAmount
-	Credits           []DirectAmount
+	ServiceForm           string
+	SharedCost            bool
+	NonUniqueSupplier     bool
+	Finalized             bool
+	UnformedSupplierCost  bool
+	UnauditedSupplierCost bool
+	Estimates             []DirectAmount
+	ExpectedCosts         []DirectAmount
+	Receivables           []DirectAmount
+	Payables              []DirectAmount
+	Credits               []DirectAmount
 }
 
 // ParcelDirectFactsView 按包裹读直接成本选料要用的当前事实，并按费用、发生项、应付把触达的包裹找回来。
@@ -57,6 +62,8 @@ type ParcelDirectFactsView interface {
 		version domain.OccurrenceVersion,
 	) ([]domain.ParcelReference, error)
 	ParcelsOfPayable(ctx context.Context, tenant domain.TenantID, payable domain.PayableID) ([]domain.ParcelReference, error)
+	// ParcelsWithDirectAmounts 列一个租户里有客户费用或单件供应商成本的包裹，按标识升序；派生判据改过之后重算存量用。
+	ParcelsWithDirectAmounts(ctx context.Context, tenant domain.TenantID) ([]domain.ParcelReference, error)
 }
 
 // DirectOperatingDispositionRecord 是一件包裹在某个已采用口径下答不出毛利的当前答案。
@@ -65,6 +72,7 @@ type DirectOperatingDispositionRecord struct {
 	Scope       string
 	Basis       string
 	Disposition string
+	Reason      string
 	RecordedAt  time.Time
 }
 
@@ -78,6 +86,7 @@ type DirectOperatingDispositionStore interface {
 		scope string,
 		basis domain.OperatingBasis,
 		disposition string,
+		reason string,
 		at time.Time,
 	) error
 	ClearDirectOperatingDisposition(ctx context.Context, tenant domain.TenantID, scope string, basis domain.OperatingBasis) error

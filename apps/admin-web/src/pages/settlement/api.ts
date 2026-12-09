@@ -533,6 +533,8 @@ export interface DirectOperatingDispositionRecord {
   basis: string;
   /** INDETERMINATE 判不出 / INCOMPLETE_COST 成本不全 / PENDING_JUDGMENT 待判断。 */
   disposition: string;
+  /** 为什么答不出，封闭几个词（服务端 application.DirectOperatingReason）；这一格加上之前写下的答案没有。 */
+  reason?: string;
   recordedAt: string;
 }
 

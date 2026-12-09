@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { classifyOperatingMetrics } from './operating-metrics';
+import { classifyOperatingMetrics, dispositionReasonText } from './operating-metrics';
 import type { OperatingResultListResponseBody } from './api';
 
 const page = { size: 0, next: null, total: 0 };
@@ -53,4 +53,11 @@ test('判不出、成本不全与带组成项的结果各成一行', () => {
     classified.rows.map((row) => (row.kind === 'result' ? row.record.components.length : row.record.disposition)),
     [2, 'INDETERMINATE', 'INCOMPLETE_COST'],
   );
+});
+
+test('答不出毛利的原因译成要做的事；没有原因的旧答案照旧写不出毛利，认不出的词原样露出', () => {
+  equal(dispositionReasonText('NOT_FINAL'), '网络服务的包裹还没终局，后面可能还有段，终局之后才出');
+  equal(dispositionReasonText('SUPPLIER_COST_UNAUDITED'), '有一段还没审出应付，供应商账单审完才出');
+  equal(dispositionReasonText(undefined), '不出毛利');
+  equal(dispositionReasonText('SOMETHING_NEW'), 'SOMETHING_NEW');
 });

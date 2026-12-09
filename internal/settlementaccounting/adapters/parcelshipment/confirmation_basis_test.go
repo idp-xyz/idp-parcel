@@ -77,6 +77,45 @@ func TestAFinalizedEffectiveDeliveryIsHandedToConfirmation(t *testing.T) {
 	}
 }
 
+type operatingNotifierDouble struct{ parcels []string }
+
+func (double *operatingNotifierDouble) AfterParcel(_ context.Context, _ sadomain.TenantID, parcel sadomain.ParcelReference) error {
+	double.parcels = append(double.parcels, parcel.String())
+	return nil
+}
+
+// 任何种类的终局落定都重算这件包裹的直接成本毛利：网络服务包裹终局之前不出，确认又未必随终局发生。不采用的终局不算。
+func TestAnyFinalizedOutcomeRederivesTheParcelMargin(t *testing.T) {
+	delivered := finalKey(t, psdomain.EffectiveDeliveryOutcome)
+	returned := finalKey(t, psdomain.ReturnCompletedOutcome)
+	refused := finalKey(t, psdomain.EffectiveDeliveryOutcome)
+	for name, tc := range map[string]struct {
+		records map[psports.FinalAdoptionKey]psports.FinalOutcomeRecord
+		want    int
+	}{
+		"有效交付": {records: map[psports.FinalAdoptionKey]psports.FinalOutcomeRecord{delivered: finalizedRecord(t, delivered)}, want: 1},
+		"退运完成": {records: map[psports.FinalAdoptionKey]psports.FinalOutcomeRecord{returned: finalizedRecord(t, returned)}, want: 1},
+		"不采用": {records: map[psports.FinalAdoptionKey]psports.FinalOutcomeRecord{
+			refused: {Key: refused, RefusalBasis: must(t, psdomain.NewCheckReason, "FINAL_RULE_NOT_SATISFIED/SYN"), AdoptedAt: adoptionRecordedAt},
+		}, want: 0},
+	} {
+		notifier := &operatingNotifierDouble{}
+		handler, err := adapter.NewConfirmOnFinalOutcomeAdapter(&finalOutcomesDouble{records: tc.records}, &chargeConfirmerDouble{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler.WithDirectOperating(notifier)
+		for key := range tc.records {
+			if err := handler.HandleFormedFinalOutcome(t.Context(), formedFinalOf(key)); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if len(notifier.parcels) != tc.want {
+			t.Fatalf("%s 重算了 %v，want %d 次", name, notifier.parcels, tc.want)
+		}
+	}
+}
+
 // Covers: AT-SA-218（ADR-0336 决定二）——终局读不回是可见性滞后（续办哨兵）；确认那一口交回的错误原样上抛。
 func TestConfirmationOnFinalOutcomeSortsLagFromBreakage(t *testing.T) {
 	key := finalKey(t, psdomain.EffectiveDeliveryOutcome)

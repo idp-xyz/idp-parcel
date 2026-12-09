@@ -15,7 +15,7 @@ import {
   type CostAllocationRecord,
   type RegistryConditions,
 } from './api';
-import { classifyOperatingMetrics, operatingMetricsRowKey, type OperatingMetricsRow } from './operating-metrics';
+import { classifyOperatingMetrics, dispositionReasonText, operatingMetricsRowKey, type OperatingMetricsRow } from './operating-metrics';
 import { formatMoney, technicalRows } from './ops-ui';
 import { useRefdataNames } from '../use-refdata-names';
 
@@ -37,6 +37,7 @@ function resultTechnicalRows(row: OperatingMetricsRow) {
     return technicalRows([
       { label: '分析范围', value: row.record.scope },
       { label: '答案', value: labelFor(row.record.disposition) },
+      { label: '原因', value: row.record.reason },
       { label: '登记时间', value: formatInstant(row.record.recordedAt) },
     ]);
   }
@@ -100,7 +101,7 @@ const operatingResultColumns: ListColumn<OperatingMetricsRow>[] = [
           ))}
         </div>
       ) : (
-        <span className="text-idpxyz-textMuted">{row.kind === 'result' ? '无组成项' : '不出毛利'}</span>
+        <span className="text-idpxyz-textMuted">{row.kind === 'result' ? '无组成项' : dispositionReasonText(row.record.reason)}</span>
       ),
   },
   {
@@ -131,7 +132,7 @@ function OperatingResultsTable() {
   return (
     <ListPageTemplate<OperatingMetricsRow>
       title="经营结果"
-      description="按包裹和账期派生的直接成本毛利；没采用、判不出、成本不全各自成格，不写成一条毛利"
+      description="按包裹的直接毛利：客户费用减去指到这一票的各段供应商成本，不含自营的收寄、分拣等作业成本；答不出的写明原因，不写成一条毛利"
       search={{ value: search, onChange: setSearch, placeholder: '搜分析范围、账期、计算版本' }}
       filterSummary={classified?.kind === 'listed' ? `本页 ${rows.length} 行` : undefined}
       columns={operatingResultColumns}
@@ -152,7 +153,7 @@ function OperatingResultsTable() {
               endpoint: 'GET /settlement-operating-results?registry=operating-result',
               emptyTitle: '还没有经营结果',
               emptyDescription:
-                '已经采用的口径下，费用与成本成对之后这里会出现组成项。只有一侧是判不出，网络服务或共享成本是成本不全，都不会写成一条毛利。',
+                '已经采用的口径下，费用与成本成对之后这里会出现组成项。只有一侧是判不出；网络服务的包裹终局之前、有一段成本没到或挂着共享成本是成本不全，都不会写成一条毛利。',
               narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
             })
       }

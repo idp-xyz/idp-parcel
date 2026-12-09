@@ -196,6 +196,11 @@ func confirmationBasisOnFinalOutcomeConsumer(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: confirm on final outcome: %w", err)
 	}
+	direct, err := directOperatingNotifier(db, clock)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: direct operating after final outcome: %w", err)
+	}
+	processing.WithDirectOperating(direct)
 	consumer, err := sainbox.NewConfirmationBasisOnFinalOutcomeConsumer(db.Transactor(), inboxStore, processing)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: confirmation basis on final outcome consumer: %w", err)

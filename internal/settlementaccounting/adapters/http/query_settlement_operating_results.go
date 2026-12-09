@@ -157,6 +157,7 @@ func serveOperatingResults(
 			Scope:       row.Scope,
 			Basis:       row.Basis,
 			Disposition: row.Disposition,
+			Reason:      row.Reason,
 			RecordedAt:  rfc3339(row.RecordedAt),
 		})
 	}
@@ -232,7 +233,9 @@ type directOperatingDispositionBody struct {
 	Scope       string `json:"scope"`
 	Basis       string `json:"basis"`
 	Disposition string `json:"disposition"`
-	RecordedAt  string `json:"recordedAt"`
+	// Reason 说为什么答不出，封闭几个词（见 application.DirectOperatingReason）；这一列加上之前写下的答案为空。
+	Reason     string `json:"reason,omitempty"`
+	RecordedAt string `json:"recordedAt"`
 }
 
 // operatingResultBody 逐字段透出一份经营结果快照：口径三件（分析范围、账期、基准）、

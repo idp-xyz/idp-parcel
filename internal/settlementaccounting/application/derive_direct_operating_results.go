@@ -21,6 +21,26 @@ const (
 	DirectOperatingPendingJudgment
 )
 
+// DirectOperatingReason 说答不出毛利的那一行为什么答不出。封闭的几个词，读口原样交出、页面译成话；同是成本不全，
+// 财务要做的事各不相同。
+type DirectOperatingReason string
+
+const (
+	// 成本不全
+	DirectReasonServiceFormUnobserved DirectOperatingReason = "SERVICE_FORM_UNOBSERVED"
+	DirectReasonSharedCost            DirectOperatingReason = "SHARED_COST"
+	DirectReasonNonUniqueSupplier     DirectOperatingReason = "NON_UNIQUE_SUPPLIER"
+	DirectReasonNotFinal              DirectOperatingReason = "NOT_FINAL"
+	DirectReasonSupplierCostUnformed  DirectOperatingReason = "SUPPLIER_COST_UNFORMED"
+	DirectReasonSupplierCostUnaudited DirectOperatingReason = "SUPPLIER_COST_UNAUDITED"
+	// 判不出
+	DirectReasonCustomerSideMissing DirectOperatingReason = "CUSTOMER_SIDE_MISSING"
+	DirectReasonSupplierSideMissing DirectOperatingReason = "SUPPLIER_SIDE_MISSING"
+	// 待判断
+	DirectReasonCurrencyMixed   DirectOperatingReason = "CURRENCY_MIXED"
+	DirectReasonCurrencyChanged DirectOperatingReason = "CURRENCY_CHANGED"
+)
+
 func (disposition DirectOperatingDisposition) String() string {
 	switch disposition {
 	case DirectOperatingIndeterminate:
@@ -143,6 +163,21 @@ func (handler *DeriveDirectOperatingResultsHandler) AfterCharge(
 	return nil
 }
 
+// RederiveTenant 按当前判据把一个租户里有金额的每一件包裹重算一遍，交回算了几件。派生判据随产品升级改过之后，
+// 存量包裹不会再有事实触发它们，由运维点名租户补这一次；同内容重算不写新快照，重跑无害。没采用口径就一件不算。
+func (handler *DeriveDirectOperatingResultsHandler) RederiveTenant(ctx context.Context, tenant domain.TenantID) (int, error) {
+	parcels, err := handler.facts.ParcelsWithDirectAmounts(ctx, tenant)
+	if err != nil {
+		return 0, fmt.Errorf("direct operating results: tenant parcels: %w", err)
+	}
+	for _, parcel := range parcels {
+		if err := handler.AfterParcel(ctx, tenant, parcel); err != nil {
+			return 0, err
+		}
+	}
+	return len(parcels), nil
+}
+
 func (handler *DeriveDirectOperatingResultsHandler) AfterPayable(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -167,24 +202,44 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	basis domain.OperatingBasis,
 	facts ports.ParcelDirectFacts,
 ) error {
-	// 形态不是面单渠道（含不可观察），或还挂着要分摊才归得到的共享成本，或供应商金额不能唯一指到这一件：
-	// 都不出毛利。先于「缺一侧」判断，免得网络服务产品在供应商成本还没到时被答成判不出。
-	if facts.ServiceForm != ports.ServiceFormLabelChannel || facts.SharedCost || facts.NonUniqueSupplier {
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost)
+	// 形态读不到，或还挂着要分摊才归得到的共享成本，或供应商金额不能唯一指到这一件：都不出毛利。
+	switch {
+	case facts.ServiceForm != ports.ServiceFormLabelChannel && facts.ServiceForm != ports.ServiceFormNetworkService:
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonServiceFormUnobserved)
+	case facts.SharedCost:
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSharedCost)
+	case facts.NonUniqueSupplier:
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonNonUniqueSupplier)
 	}
 	customer, supplier, credits := sidesOf(basis, facts)
 	if len(customer) == 0 && len(supplier) == 0 && len(credits) == 0 {
 		return handler.dispositions.ForgetDirectOperatingAnswer(ctx, tenant, parcel.String(), basis)
 	}
-	if len(customer) == 0 || len(supplier) == 0 {
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate)
+	// 网络服务的一件包裹要走几段，终局之前说不准：后面的段还没发生，就还没有那一段的发生项，只减已到的几段会把毛利算高。
+	// 先于「缺一侧」判断，免得半路上供应商成本还没到时答成判不出。面单渠道只有一段承运，不等终局。
+	if facts.ServiceForm == ports.ServiceFormNetworkService && !facts.Finalized {
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonNotFinal)
+	}
+	if len(customer) == 0 {
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonCustomerSideMissing)
+	}
+	if len(supplier) == 0 {
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonSupplierSideMissing)
+	}
+	// 已知的每一段都要到齐：有一段的评价停着或还在算，预估少减了那一段；已确认口径还要每一段都审出应付，
+	// 否则只减了先到的那几张账单。
+	if facts.UnformedSupplierCost {
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSupplierCostUnformed)
+	}
+	if basis == domain.ConfirmedBasis && facts.UnauditedSupplierCost {
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSupplierCostUnaudited)
 	}
 	// 已确认口径把这一件上的审核应付与贷项逐笔各计一次、相加：基础运费、承运商事后的调整、分段通过的各段都是真认下的
 	// 钱，落在哪一期账单上与按件毛利无关。同一版预期成本被重复通过由审核口按那一版的金额挡，不在这里挑。
 	// 按包裹的直接成本不占对账单账期，键上固定用产品词，同一包裹同一口径一行。预估与已确认都用它。
 	currency, ok := oneCurrency(customer, supplier, credits)
 	if !ok {
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingPendingJudgment)
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingPendingJudgment, DirectReasonCurrencyMixed)
 	}
 	directives := componentsOf(basis, customer, supplier, credits)
 	return handler.persist(ctx, tenant, parcel.String(), directOperatingPeriod, basis, currency, directives)
@@ -274,7 +329,7 @@ func (handler *DeriveDirectOperatingResultsHandler) persist(
 		got, _ := existing.Result.Margin()
 		// 重派生沿用原快照的币种。整对换成另一种币不能借它换币，也不在这里换算。
 		if got.String() != currency {
-			return handler.disposition(ctx, tenant, mustParcel(scope), basis, DirectOperatingPendingJudgment)
+			return handler.disposition(ctx, tenant, mustParcel(scope), basis, DirectOperatingPendingJudgment, DirectReasonCurrencyChanged)
 		}
 		if componentsMatch(existing.Result.Components(), directives) {
 			return handler.dispositions.ClearDirectOperatingDisposition(ctx, tenant, scope, basis)
@@ -320,11 +375,12 @@ func (handler *DeriveDirectOperatingResultsHandler) disposition(
 	parcel domain.ParcelReference,
 	basis domain.OperatingBasis,
 	disposition DirectOperatingDisposition,
+	reason DirectOperatingReason,
 ) error {
 	if parcel.String() == "" {
 		return fmt.Errorf("direct operating results: blank scope")
 	}
-	return handler.dispositions.SaveDirectOperatingDisposition(ctx, tenant, parcel.String(), basis, disposition.String(), handler.clock.Now())
+	return handler.dispositions.SaveDirectOperatingDisposition(ctx, tenant, parcel.String(), basis, disposition.String(), string(reason), handler.clock.Now())
 }
 
 func componentsMatch(stored []domain.ResultComponent, directives []ComponentDirective) bool {

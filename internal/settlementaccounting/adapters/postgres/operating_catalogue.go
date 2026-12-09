@@ -259,7 +259,7 @@ func (catalogue *OperatingCatalogue) ListDirectOperatingDispositions(
 		return nil, fmt.Errorf("list direct operating dispositions: %w", err)
 	}
 	rows, err := querier.Query(ctx,
-		`SELECT scope_ref, basis, disposition, recorded_at
+		`SELECT scope_ref, basis, disposition, reason, recorded_at
 		   FROM settlement_accounting.direct_operating_disposition
 		  WHERE tenant_id = $1
 		  ORDER BY scope_ref, basis`,
@@ -272,7 +272,7 @@ func (catalogue *OperatingCatalogue) ListDirectOperatingDispositions(
 	records := []ports.DirectOperatingDispositionRecord{}
 	for rows.Next() {
 		var record ports.DirectOperatingDispositionRecord
-		if err := rows.Scan(&record.Scope, &record.Basis, &record.Disposition, &record.RecordedAt); err != nil {
+		if err := rows.Scan(&record.Scope, &record.Basis, &record.Disposition, &record.Reason, &record.RecordedAt); err != nil {
 			return nil, fmt.Errorf("list direct operating dispositions: %w", err)
 		}
 		record.RecordedAt = record.RecordedAt.UTC()

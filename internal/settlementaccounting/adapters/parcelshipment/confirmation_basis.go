@@ -86,6 +86,19 @@ type ChargeConfirmer interface {
 type ConfirmOnFinalOutcomeAdapter struct {
 	finals    FinalOutcomeSource
 	confirmer ChargeConfirmer
+	direct    FinalOutcomeOperatingNotifier
+}
+
+// FinalOutcomeOperatingNotifier 是终局之后重算这件包裹直接成本毛利的那一口，由 application.DeriveDirectOperatingResultsHandler 满足。
+// 网络服务包裹终局之前不出毛利（后面还可能有段），终局是它能出的那一拍；确认未必随终局发生（确认条件是租户取值），不能只靠确认去带。
+type FinalOutcomeOperatingNotifier interface {
+	AfterParcel(ctx context.Context, tenant sadomain.TenantID, parcel sadomain.ParcelReference) error
+}
+
+// WithDirectOperating 装上终局之后的毛利重算。生产装配必须装上；单测里不装就不通知。
+func (adapter *ConfirmOnFinalOutcomeAdapter) WithDirectOperating(direct FinalOutcomeOperatingNotifier) *ConfirmOnFinalOutcomeAdapter {
+	adapter.direct = direct
+	return adapter
 }
 
 var _ sainbox.FormedFinalOutcomeHandler = (*ConfirmOnFinalOutcomeAdapter)(nil)
@@ -120,9 +133,29 @@ func (adapter *ConfirmOnFinalOutcomeAdapter) HandleFormedFinalOutcome(
 		return fmt.Errorf("%w: final outcome parcel %q kind %q version %q",
 			ErrAdoptionRecordInconsistent, formed.Parcel, formed.Kind, formed.Version)
 	}
-	if !record.Finalized || record.Key.Kind != psdomain.EffectiveDeliveryOutcome {
+	if !record.Finalized {
 		return nil
 	}
+	if record.Key.Kind == psdomain.EffectiveDeliveryOutcome {
+		if err := adapter.confirmOnEffectiveDelivery(ctx, key); err != nil {
+			return err
+		}
+	}
+	if adapter.direct == nil {
+		return nil
+	}
+	tenant, err := sadomain.NewTenantID(key.TenantID.String())
+	if err != nil {
+		return fmt.Errorf("%w: tenant: %v", ErrUntranslatableAnswer, err)
+	}
+	parcel, err := sadomain.NewParcelReference(key.Parcel.String())
+	if err != nil {
+		return fmt.Errorf("%w: parcel: %v", ErrUntranslatableAnswer, err)
+	}
+	return adapter.direct.AfterParcel(ctx, tenant, parcel)
+}
+
+func (adapter *ConfirmOnFinalOutcomeAdapter) confirmOnEffectiveDelivery(ctx context.Context, key psports.FinalAdoptionKey) error {
 	basis, err := effectiveDeliveryBasisOf(key)
 	if err != nil {
 		return err

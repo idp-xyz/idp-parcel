@@ -46,6 +46,15 @@ func (reader *ParcelDirectFacts) LoadParcelDirectFacts(
 	if err := querier.QueryRow(ctx, nonUniqueSQL, tenant.String(), parcel.String()).Scan(&facts.NonUniqueSupplier); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: occurrence members: %w", err)
 	}
+	if err := querier.QueryRow(ctx, finalizedSQL, tenant.String(), parcel.String()).Scan(&facts.Finalized); err != nil {
+		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: final outcome: %w", err)
+	}
+	if err := querier.QueryRow(ctx, unformedSupplierCostSQL, tenant.String(), parcel.String()).Scan(&facts.UnformedSupplierCost); err != nil {
+		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: unformed supplier cost: %w", err)
+	}
+	if err := querier.QueryRow(ctx, unauditedSupplierCostSQL, tenant.String(), parcel.String()).Scan(&facts.UnauditedSupplierCost); err != nil {
+		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: unaudited supplier cost: %w", err)
+	}
 	facts.Estimates, err = directAmounts(ctx, querier, customerAmountSQL, tenant.String(), parcel.String(), false)
 	if err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: estimates: %w", err)
@@ -79,6 +88,32 @@ func (reader *ParcelDirectFacts) ParcelsOfCharge(
 		   FROM settlement_accounting.sell_evaluation_request
 		  WHERE tenant_id = $1 AND customer_charge_id = $2`,
 		tenant.String(), charge.String())
+}
+
+func (reader *ParcelDirectFacts) ParcelsWithDirectAmounts(
+	ctx context.Context,
+	tenant domain.TenantID,
+) ([]domain.ParcelReference, error) {
+	return reader.parcels(ctx,
+		`SELECT parcel_id FROM (
+		     SELECT parcel_id
+		       FROM settlement_accounting.sell_evaluation_request
+		      WHERE tenant_id = $1 AND customer_charge_id IS NOT NULL
+		     UNION
+		     SELECT member.object_ref
+		       FROM settlement_accounting.supplier_expected_cost AS cost
+		       JOIN transport_fulfillment.transport_charge_occurrence_member AS member
+		         ON member.tenant_id = cost.tenant_id
+		        AND member.occurrence_ref = cost.occurrence_id
+		        AND member.validity_version = cost.occurrence_version
+		      WHERE cost.tenant_id = $1
+		     UNION
+		     SELECT parcel_id
+		       FROM settlement_accounting.supplier_cost_adjustment
+		      WHERE tenant_id = $1
+		 ) AS touched
+		 ORDER BY parcel_id`,
+		tenant.String())
 }
 
 func (reader *ParcelDirectFacts) ParcelsOfOccurrence(
@@ -412,6 +447,88 @@ SELECT EXISTS (
      WHERE booking.tenant_id = $1
        AND booking.cancelled_at IS NULL
        AND commission.members @> jsonb_build_array($2::text)
+)`
+
+// 小包托运给这一件的当前终局已终局（任何种类）：之后不会再有新的一段。
+const finalizedSQL = `
+SELECT EXISTS (
+    SELECT 1
+      FROM parcel_shipment.final_outcome
+     WHERE tenant_id = $1
+       AND parcel_id = $2
+       AND is_current
+       AND finalized
+)`
+
+// 载有这一件、没有失效的某一版发生项，采购评价已经发起，却还没有当前预期成本：代次链头停着或还在算，或发起就停了。
+// 负向结束（零额）的那一段不该有成本，不算。没发起过评价的发生项不在此列：BUY 触发册上没有那个原因，结算不给它算成本。
+const unformedSupplierCostSQL = `
+SELECT EXISTS (
+    SELECT 1
+      FROM settlement_accounting.evaluation_request AS request
+      JOIN transport_fulfillment.transport_charge_occurrence_member AS member
+        ON member.tenant_id = request.tenant_id
+       AND member.occurrence_ref = request.occurrence_id
+       AND member.validity_version = request.occurrence_version
+       AND member.object_ref = $2
+     WHERE request.tenant_id = $1
+       AND request.negative_end IS NULL
+       AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request AS next
+                        WHERE next.tenant_id = request.tenant_id AND next.previous_request_id = request.request_id)
+       AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_cost_occurrence_invalidation AS invalidation
+                        WHERE invalidation.tenant_id = request.tenant_id
+                          AND invalidation.occurrence_id = request.occurrence_id
+                          AND invalidation.invalidated_version = request.occurrence_version)
+       AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_expected_cost AS cost
+                        WHERE cost.tenant_id = request.tenant_id
+                          AND cost.occurrence_id = request.occurrence_id
+                          AND cost.occurrence_version = request.occurrence_version
+                          AND NOT cost.withdrawn)
+) OR EXISTS (
+    SELECT 1
+      FROM settlement_accounting.buy_evaluation_initiation_stall AS stall
+      JOIN transport_fulfillment.transport_charge_occurrence_member AS member
+        ON member.tenant_id = stall.tenant_id
+       AND member.occurrence_ref = stall.occurrence_id
+       AND member.validity_version = stall.occurrence_version
+       AND member.object_ref = $2
+     WHERE stall.tenant_id = $1
+       AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request AS request
+                        WHERE request.tenant_id = stall.tenant_id
+                          AND request.occurrence_id = stall.occurrence_id
+                          AND request.occurrence_version = stall.occurrence_version)
+       AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_cost_occurrence_invalidation AS invalidation
+                        WHERE invalidation.tenant_id = stall.tenant_id
+                          AND invalidation.occurrence_id = stall.occurrence_id
+                          AND invalidation.invalidated_version = stall.occurrence_version)
+)`
+
+// 载有这一件、没有失效的某一版发生项，有当前预期成本，这一版发生项上却还没有一笔审核应付：供应商账单还没来，或来了还没审过。
+const unauditedSupplierCostSQL = `
+SELECT EXISTS (
+    SELECT 1
+      FROM settlement_accounting.supplier_expected_cost AS cost
+      JOIN transport_fulfillment.transport_charge_occurrence_member AS member
+        ON member.tenant_id = cost.tenant_id
+       AND member.occurrence_ref = cost.occurrence_id
+       AND member.validity_version = cost.occurrence_version
+       AND member.object_ref = $2
+     WHERE cost.tenant_id = $1
+       AND NOT cost.withdrawn
+       AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_expected_cost AS later
+                        WHERE later.tenant_id = cost.tenant_id AND later.prior_version = cost.version)
+       AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_cost_occurrence_invalidation AS invalidation
+                        WHERE invalidation.tenant_id = cost.tenant_id
+                          AND invalidation.occurrence_id = cost.occurrence_id
+                          AND invalidation.invalidated_version = cost.occurrence_version)
+       AND NOT EXISTS (SELECT 1
+                         FROM settlement_accounting.audited_payable AS payable
+                         JOIN settlement_accounting.supplier_expected_cost AS paid
+                           ON paid.tenant_id = payable.tenant_id
+                          AND paid.version = payable.expected_version
+                        WHERE payable.tenant_id = cost.tenant_id
+                          AND paid.occurrence_id = cost.occurrence_id
+                          AND paid.occurrence_version = cost.occurrence_version)
 )`
 
 // 当前链头或已形成应付所依的发生项，成员里有这一件但不止这一件。
