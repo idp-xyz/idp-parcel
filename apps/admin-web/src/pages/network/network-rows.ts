@@ -4,7 +4,7 @@
 // 「在不在期」是管理台按此刻对一行版本的生效区间做的呈现判断，不是选版：同一对象的几版照旧逐行在列，页面不替读者挑
 // 「当前那一版」——路由该用哪一版是路由判断的事（network-routing CONTEXT 的选版规则归它）。
 
-import type { PlannedLegRecord } from './api';
+import type { NetworkVersionRecord, PlannedLegRecord } from './api';
 
 /** 一行版本按此刻落在区间的哪一边；码进 vocabulary/status.ts 译中文。 */
 export type ValidityCode = 'IN_FORCE' | 'NOT_YET_EFFECTIVE' | 'EXPIRED';
@@ -67,4 +67,33 @@ export function routeSummaryOf(legs: readonly RouteLeg[] | undefined, label: (no
     stops.push({ code: leg.to, delivery: leg.kind === 'DELIVERY' });
   }
   return stops.map((stop) => (stop.delivery ? '末端派送' : label(stop.code))).join(' → ');
+}
+
+/** 当日分钟写成 HH:MM（540 → 09:00）。 */
+function clockOf(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
+
+/** 时长写成「N 分钟」，整小时另注几小时。 */
+function durationOf(minutes: number): string {
+  return minutes > 0 && minutes % 60 === 0 ? `${minutes} 分钟（${minutes / 60} 小时）` : `${minutes} 分钟`;
+}
+
+/**
+ * 服务日历这一版登了哪几格，逐格一行；没登的格不列，登了 0 照列。时刻按适用对象的业务时区读。都没登答空数组，
+ * 页面另说「这一版没有登内容」。
+ */
+export function calendarContentLines(row: Pick<
+  NetworkVersionRecord,
+  'cutoffLocalMinute' | 'processingMinutes' | 'bufferMinutes' | 'deliveryMinutes' | 'deliveryDepartureLocalMinute'
+>): { label: string; value: string }[] {
+  const lines: { label: string; value: string }[] = [];
+  if (row.cutoffLocalMinute !== undefined) lines.push({ label: '截单', value: `${clockOf(row.cutoffLocalMinute)}（到达不早于它就排次日处理）` });
+  if (row.processingMinutes !== undefined) lines.push({ label: '处理时长', value: durationOf(row.processingMinutes) });
+  if (row.bufferMinutes !== undefined) lines.push({ label: '衔接缓冲', value: durationOf(row.bufferMinutes) });
+  if (row.deliveryMinutes !== undefined) lines.push({ label: '派送时长', value: durationOf(row.deliveryMinutes) });
+  if (row.deliveryDepartureLocalMinute !== undefined) {
+    lines.push({ label: '派送出车', value: `每天 ${clockOf(row.deliveryDepartureLocalMinute)}（备好不晚于它当天派，晚了排次日）` });
+  }
+  return lines;
 }

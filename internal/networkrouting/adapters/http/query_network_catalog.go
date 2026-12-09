@@ -358,21 +358,32 @@ func serviceAreaVersionBodyOf(row ports.ServiceAreaDefinitionVersion) serviceAre
 	return body
 }
 
+// serviceCalendarVersionBody 带这一版日历的内容格：没登的格缺席，登了 0 照出 0。
 type serviceCalendarVersionBody struct {
-	TargetKind    string `json:"targetKind"`
-	TargetCode    string `json:"targetCode"`
-	Version       int32  `json:"version"`
-	EffectiveFrom string `json:"effectiveFrom"`
-	EffectiveTo   string `json:"effectiveTo,omitempty"`
+	TargetKind                   string `json:"targetKind"`
+	TargetCode                   string `json:"targetCode"`
+	Version                      int32  `json:"version"`
+	EffectiveFrom                string `json:"effectiveFrom"`
+	EffectiveTo                  string `json:"effectiveTo,omitempty"`
+	CutoffLocalMinute            *int   `json:"cutoffLocalMinute,omitempty"`
+	ProcessingMinutes            *int   `json:"processingMinutes,omitempty"`
+	BufferMinutes                *int   `json:"bufferMinutes,omitempty"`
+	DeliveryMinutes              *int   `json:"deliveryMinutes,omitempty"`
+	DeliveryDepartureLocalMinute *int   `json:"deliveryDepartureLocalMinute,omitempty"`
 }
 
 func serviceCalendarVersionBodyOf(row ports.ServiceCalendarDefinitionVersion) serviceCalendarVersionBody {
 	return serviceCalendarVersionBody{
-		TargetKind:    row.TargetKind.String(),
-		TargetCode:    row.TargetCode,
-		Version:       row.Version,
-		EffectiveFrom: utcText(row.EffectiveFrom),
-		EffectiveTo:   optionalUTCText(row.EffectiveTo, row.HasEffectiveTo),
+		TargetKind:                   row.TargetKind.String(),
+		TargetCode:                   row.TargetCode,
+		Version:                      row.Version,
+		EffectiveFrom:                utcText(row.EffectiveFrom),
+		EffectiveTo:                  optionalUTCText(row.EffectiveTo, row.HasEffectiveTo),
+		CutoffLocalMinute:            row.CutoffLocalMinute,
+		ProcessingMinutes:            row.ProcessingMinutes,
+		BufferMinutes:                row.BufferMinutes,
+		DeliveryMinutes:              row.DeliveryMinutes,
+		DeliveryDepartureLocalMinute: row.DeliveryDepartureLocalMinute,
 	}
 }
 

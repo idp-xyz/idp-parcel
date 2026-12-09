@@ -346,6 +346,17 @@ func TestCatalogRegistrationRefusesIncompleteRowsBySlot(t *testing.T) {
 			row.DeliveryMinutes = minutes(-1)
 			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
 		}, application.CatalogCalendarContentOutOfRange},
+		// 派送出车时刻与截单同一写法：当日分钟，越出当日或为负都拒。
+		{"日历派送出车时刻越出当日分钟", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validCalendar()
+			row.DeliveryDepartureLocalMinute = minutes(1440)
+			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
+		}, application.CatalogCalendarContentOutOfRange},
+		{"日历派送出车时刻为负", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validCalendar()
+			row.DeliveryDepartureLocalMinute = minutes(-1)
+			return s.RegisterServiceCalendarVersion(t.Context(), application.RegisterServiceCalendarVersionCommand{TenantID: tenant(t), Calendar: row})
+		}, application.CatalogCalendarContentOutOfRange},
 
 		{"策略缺适用范围", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			row := validStrategy()
@@ -530,6 +541,7 @@ func TestCatalogRegistrationCarriesBasisAndCalendarContentUntouched(t *testing.T
 	calendar := validCalendar()
 	calendar.Basis = basis
 	calendar.CutoffLocalMinute, calendar.ProcessingMinutes = minutes(1080), minutes(0)
+	calendar.DeliveryMinutes, calendar.DeliveryDepartureLocalMinute = minutes(540), minutes(540)
 	strategy := validStrategy()
 	strategy.Basis = basis
 

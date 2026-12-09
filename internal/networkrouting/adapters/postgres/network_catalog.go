@@ -169,7 +169,8 @@ SELECT
             'cutoff_local_minute', cutoff_local_minute,
             'processing_minutes', processing_minutes,
             'buffer_minutes', buffer_minutes,
-            'delivery_minutes', delivery_minutes
+            'delivery_minutes', delivery_minutes,
+            'delivery_departure_local_minute', delivery_departure_local_minute
         ) ORDER BY target_kind, target_code, version), '[]'::jsonb)
        FROM network_routing.service_calendar_version
       WHERE tenant_id = $1 AND effective_from <= $2
@@ -315,11 +316,12 @@ func rebuildCatalogSnapshot(
 		snapshot.Calendars = append(snapshot.Calendars, ports.ServiceCalendarDefinitionVersion{
 			TargetKind: kind, TargetCode: row.TargetCode, Version: row.Version,
 			EffectiveFrom: row.EffectiveFrom, EffectiveTo: timeOf(row.EffectiveTo),
-			HasEffectiveTo:    row.EffectiveTo != nil,
-			CutoffLocalMinute: row.CutoffLocalMinute,
-			ProcessingMinutes: row.ProcessingMinutes,
-			BufferMinutes:     row.BufferMinutes,
-			DeliveryMinutes:   row.DeliveryMinutes,
+			HasEffectiveTo:               row.EffectiveTo != nil,
+			CutoffLocalMinute:            row.CutoffLocalMinute,
+			ProcessingMinutes:            row.ProcessingMinutes,
+			BufferMinutes:                row.BufferMinutes,
+			DeliveryMinutes:              row.DeliveryMinutes,
+			DeliveryDepartureLocalMinute: row.DeliveryDepartureLocalMinute,
 		})
 	}
 
@@ -475,15 +477,16 @@ func optionalJSONArray(values []string) ([]byte, error) {
 }
 
 type calendarVersionRow struct {
-	TargetKind        string     `json:"target_kind"`
-	TargetCode        string     `json:"target_code"`
-	Version           int32      `json:"version"`
-	EffectiveFrom     time.Time  `json:"effective_from"`
-	EffectiveTo       *time.Time `json:"effective_to"`
-	CutoffLocalMinute *int       `json:"cutoff_local_minute"`
-	ProcessingMinutes *int       `json:"processing_minutes"`
-	BufferMinutes     *int       `json:"buffer_minutes"`
-	DeliveryMinutes   *int       `json:"delivery_minutes"`
+	TargetKind                   string     `json:"target_kind"`
+	TargetCode                   string     `json:"target_code"`
+	Version                      int32      `json:"version"`
+	EffectiveFrom                time.Time  `json:"effective_from"`
+	EffectiveTo                  *time.Time `json:"effective_to"`
+	CutoffLocalMinute            *int       `json:"cutoff_local_minute"`
+	ProcessingMinutes            *int       `json:"processing_minutes"`
+	BufferMinutes                *int       `json:"buffer_minutes"`
+	DeliveryMinutes              *int       `json:"delivery_minutes"`
+	DeliveryDepartureLocalMinute *int       `json:"delivery_departure_local_minute"`
 }
 
 type adjustmentRow struct {
@@ -879,11 +882,13 @@ func (catalog *NetworkCatalog) RegisterServiceCalendarVersion(
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO network_routing.service_calendar_version
 			(tenant_id, target_kind, target_code, version, effective_from, effective_to,
-			 cutoff_local_minute, processing_minutes, buffer_minutes, delivery_minutes, basis_ref)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			 cutoff_local_minute, processing_minutes, buffer_minutes, delivery_minutes, basis_ref,
+			 delivery_departure_local_minute)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		tenant.String(), kind, row.TargetCode, row.Version, row.EffectiveFrom.UTC(),
 		optionalTime(row.EffectiveTo, row.HasEffectiveTo),
 		row.CutoffLocalMinute, row.ProcessingMinutes, row.BufferMinutes, row.DeliveryMinutes, basisColumn(row.Basis),
+		row.DeliveryDepartureLocalMinute,
 	); err != nil {
 		return fmt.Errorf("register service calendar version: %w", err)
 	}

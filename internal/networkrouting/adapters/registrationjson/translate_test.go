@@ -205,6 +205,20 @@ func TestACalendarRowCarriesItsContent(t *testing.T) {
 	if minutes := delivered.Calendar.DeliveryMinutes; minutes == nil || *minutes != 0 {
 		t.Fatalf("派送时长 = %v，登了 0 就是 0", minutes)
 	}
+	if delivered.Calendar.DeliveryDepartureLocalMinute != nil {
+		t.Fatalf("派送出车时刻没登却译出 %v", *delivered.Calendar.DeliveryDepartureLocalMinute)
+	}
+
+	// 派送出车时刻同一约定：登了就到达，登 0 是零点。
+	departing, err := registrationjson.ServiceCalendarVersionFromJSON([]byte(`{"tenant_id": "SYN-TENANT-01",
+		"target_kind": "NODE", "target_code": "SYN-NODE-A", "version": 3, "effective_from": "2026-10-01T00:00:00Z",
+		"processing_minutes": 120, "delivery_minutes": 540, "delivery_departure_local_minute": 0}`))
+	if err != nil {
+		t.Fatalf("译装派送出车时刻：%v", err)
+	}
+	if minute := departing.Calendar.DeliveryDepartureLocalMinute; minute == nil || *minute != 0 {
+		t.Fatalf("派送出车时刻 = %v，登了 0 就是 0", minute)
+	}
 }
 
 // demoNetwork 是本票随产品发布的演示网络那一版（ADR-0147 决定二的标识写法）。

@@ -29,7 +29,7 @@ import {
   registrationSnapshotHints,
   registrationTitles,
 } from './presentation';
-import { adjustmentWindowOf, timeZoneLabel, validityOf, versionWord } from './network-rows';
+import { adjustmentWindowOf, calendarContentLines, timeZoneLabel, validityOf, versionWord } from './network-rows';
 import { placeLabel, placePairLabel, type PlaceNameIndex } from './place-names';
 import { usePlaceNames } from './use-place-names';
 import { RecordDetailPanel, RouteWorkbench, SectionTabs, techRows, type DetailFact, type RowStatus } from './route-workbench';
@@ -195,8 +195,14 @@ function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex):
         },
         period,
       ];
-    case 'service-calendar':
-      return [{ label: '适用对象', value: row.targetKind ? labelFor(row.targetKind) : '—' }, period];
+    case 'service-calendar': {
+      const content = calendarContentLines(row);
+      return [
+        { label: '适用对象', value: row.targetKind ? labelFor(row.targetKind) : '—' },
+        ...(content.length > 0 ? content : [{ label: '内容', value: '这一版没有登内容' }]),
+        period,
+      ];
+    }
     default:
       return [{ label: '时区', value: timeZoneLabel(row.businessTimezone) }, period];
   }

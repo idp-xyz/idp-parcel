@@ -172,6 +172,7 @@ type ServiceAreaDefinitionVersion struct {
 // ServiceCalendarDefinitionVersion 是某适用对象的服务日历适用版本行。
 // 截单、处理时长与衔接缓冲都是这一版的内容（ADR-0175）。指针为空是没登记这一格，与登记了 0 不同。
 // 派送时长是交付节点日历上的一格（ADR-0217）：登了，候选在这个节点之后带一段交付段；没登就不成段。
+// 派送出车时刻也在交付节点日历上，按业务时区的当日分钟计：登了，交付段从备好之后最近的一次出车起算。
 type ServiceCalendarDefinitionVersion struct {
 	TargetKind        CatalogTargetKind
 	TargetCode        string
@@ -183,7 +184,9 @@ type ServiceCalendarDefinitionVersion struct {
 	ProcessingMinutes *int
 	BufferMinutes     *int
 	DeliveryMinutes   *int
-	Basis             domain.CatalogBasisReference
+	// DeliveryDepartureLocalMinute 是派送出车时刻；没登即 nil，交付段照旧从离开交付节点起算。
+	DeliveryDepartureLocalMinute *int
+	Basis                        domain.CatalogBasisReference
 }
 
 // AvailabilityAdjustmentStatement 是一条临时调整陈述——历史链上的一个版本行

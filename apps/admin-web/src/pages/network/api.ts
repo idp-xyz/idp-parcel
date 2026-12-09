@@ -59,6 +59,12 @@ export interface NetworkVersionRecord {
   coverage?: ServiceAreaCoverage;
   targetKind?: string;
   targetCode?: string;
+  /** 服务日历的内容格：没登的格缺席，登了 0 照出 0。两个「当日分钟」按适用对象的业务时区计。 */
+  cutoffLocalMinute?: number;
+  processingMinutes?: number;
+  bufferMinutes?: number;
+  deliveryMinutes?: number;
+  deliveryDepartureLocalMinute?: number;
   kind?: string;
   source?: string;
   effectiveAt?: string;
@@ -181,7 +187,7 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
   NODE_ROLE_BLANK: '揽收或派送网点里有一项是空的；补上网点编码',
   NODE_ROLE_DUPLICATED: '同一个网点在揽收或派送里写了两次；删掉重复的那一个',
   NODE_ROLES_WITHOUT_COVERAGE: '没写覆盖国家就写了揽收或派送网点；先写覆盖国家',
-  CALENDAR_CONTENT_OUT_OF_RANGE: '日历里有数不对：截单时间要在当天之内，处理、衔接和派送时长不能是负数；改那个数',
+  CALENDAR_CONTENT_OUT_OF_RANGE: '日历里有数不对：截单与派送出车时刻要在当天之内，处理、衔接和派送时长不能是负数；改那个数',
   COST_BASIS_MALFORMED: '逐段成本写法不对：段号要在线路之内、同一段只写一条、种类与引用都要填；改那一行',
   LEG_ZONE_MALFORMED: '段计价区域写法不对：段号不能为负、同一段只写一次、区域与依据都要填；改那一行',
   LEG_ZONE_WITHOUT_COST_BASIS: '给一段写了计价区域，但这一段没挂成本，或线路版本还没登；先给这一段挂上成本',

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
-import { equal } from 'node:assert/strict';
-import { adjustmentWindowOf, routeSummaryOf, timeZoneLabel, validityOf, versionWord } from './network-rows';
+import { deepEqual, equal } from 'node:assert/strict';
+import { adjustmentWindowOf, calendarContentLines, routeSummaryOf, timeZoneLabel, validityOf, versionWord } from './network-rows';
 import { statusEntryFor } from '../../vocabulary/status';
 
 const now = new Date('2026-10-28T12:00:00Z');
@@ -54,4 +54,16 @@ test('时区与版本号的屏上写法', () => {
   equal(timeZoneLabel(undefined), '—');
   equal(versionWord(2), '第 2 版');
   equal(versionWord(undefined), '');
+});
+
+// Covers: 服务日历逐格成行——登了的列（登 0 照列，截单 0 是 00:00），没登的不列；派送出车写成每天几点；都没登答空。
+test('服务日历的内容格', () => {
+  deepEqual(calendarContentLines({ cutoffLocalMinute: 0, processingMinutes: 120, deliveryMinutes: 540, deliveryDepartureLocalMinute: 540 }), [
+    { label: '截单', value: '00:00（到达不早于它就排次日处理）' },
+    { label: '处理时长', value: '120 分钟（2 小时）' },
+    { label: '派送时长', value: '540 分钟（9 小时）' },
+    { label: '派送出车', value: '每天 09:00（备好不晚于它当天派，晚了排次日）' },
+  ]);
+  deepEqual(calendarContentLines({ bufferMinutes: 0 }), [{ label: '衔接缓冲', value: '0 分钟' }]);
+  deepEqual(calendarContentLines({}), []);
 });

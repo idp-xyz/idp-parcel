@@ -455,6 +455,37 @@ func TestLineSegmentsAndAdjustmentChainsAreTransliteratedVerbatim(t *testing.T) 
 	}
 }
 
+// Covers: 服务日历逐格透出内容：登了的照出（登 0 出 0），没登的格缺席，派送出车时刻同一约定。
+func TestServiceCalendarContentIsTransliteratedCellByCell(t *testing.T) {
+	zero, delivery, departure := 0, 540, 540
+	reader := &stubCatalogReader{calendars: []ports.ServiceCalendarDefinitionVersion{{
+		TargetKind: ports.TargetNode, TargetCode: "node-lm", Version: 2, EffectiveFrom: endpointBaseAt,
+		CutoffLocalMinute: &zero, DeliveryMinutes: &delivery, DeliveryDepartureLocalMinute: &departure,
+	}}}
+	endpoint := networkhttp.NewQueryNetworkCatalogEndpoint(
+		grantedCatalogueIntake{tenant: "TENANT-1", limit: 25}, reader,
+	)
+	response := httptest.NewRecorder()
+	endpoint.ServeHTTP(response, catalogRequest(t, "?family=service-calendar"))
+	var body struct {
+		Versions []map[string]json.RawMessage `json:"versions"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Versions) != 1 {
+		t.Fatalf("decode %s: %v", response.Body.Bytes(), err)
+	}
+	row := body.Versions[0]
+	for key, want := range map[string]string{"cutoffLocalMinute": "0", "deliveryMinutes": "540", "deliveryDepartureLocalMinute": "540"} {
+		if string(row[key]) != want {
+			t.Fatalf("%s = %s，想要 %s；全文 %s", key, row[key], want, response.Body.String())
+		}
+	}
+	for _, absent := range []string{"processingMinutes", "bufferMinutes"} {
+		if _, present := row[absent]; present {
+			t.Fatalf("没登的 %s 不该出现：%s", absent, response.Body.String())
+		}
+	}
+}
+
 // Covers: ADR-0077 Decision 四 — 空族是 2xx 成格 + 空数组（不是 null）：空族的续办
 // 是去登记口登记，不是配置渠道，两格不得合并。
 func TestAnEmptyFamilyAnswersAnEmptyArray(t *testing.T) {

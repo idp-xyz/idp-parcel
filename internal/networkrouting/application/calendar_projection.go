@@ -13,7 +13,8 @@ import (
 //
 // 末个节点的日历登了派送时长、且候选的交付范围已解析出来（scoped），段链末尾接一段交付段，
 // 候选的投影窗口也延到交付段的终点（ADR-0217）：预计承诺说的是交到收件人，止于交付节点的投影
-// 会把派送那一截算成零。没登派送时长就不成段，投影止于离开交付节点。
+// 会把派送那一截算成零。没登派送时长就不成段，投影止于离开交付节点。交付节点日历登了派送出车时刻，
+// 交付段从离开交付节点之后最近的一次出车起算，不从离开那一刻起算：末端是按车次出车的，不是货一备好就出门。
 //
 // 单节点线路的候选只有这一段交付段可成：它的节点日历没登派送时长，候选就一段都没有，与没登日历
 // 同一格——第三返回值点名那个节点，不交一条零段的路径。
@@ -51,8 +52,12 @@ func projectCandidateTime(
 		if index == len(order)-1 {
 			cursor = departed
 			if calendar.DeliveryMinutes != nil && scoped {
-				delivered := departed.Add(time.Duration(*calendar.DeliveryMinutes) * time.Minute)
-				leg, err := deliveryLeg(node, calendar, scope, departed, delivered)
+				dispatched, err := deliveryDepartureAt(departed, definition.BusinessTimezone, calendar)
+				if err != nil {
+					return none, noPath, "", err
+				}
+				delivered := dispatched.Add(time.Duration(*calendar.DeliveryMinutes) * time.Minute)
+				leg, err := deliveryLeg(node, calendar, scope, dispatched, delivered)
 				if err != nil {
 					return none, noPath, "", err
 				}
@@ -122,6 +127,25 @@ func departAt(arrival time.Time, timezone string, calendar ports.ServiceCalendar
 		}
 	}
 	return start.Add(time.Duration(*calendar.ProcessingMinutes) * time.Minute).UTC(), nil
+}
+
+// deliveryDepartureAt 把离开交付节点的绝对时刻换成派送出车的绝对时刻。没登出车时刻就是离开那一刻；登了，
+// 离开不晚于当天出车时刻就当天出车，晚了排次日同一时刻。按节点业务时区的当日分钟比，与截单同一写法。
+func deliveryDepartureAt(ready time.Time, timezone string, calendar ports.ServiceCalendarDefinitionVersion) (time.Time, error) {
+	if calendar.DeliveryDepartureLocalMinute == nil {
+		return ready, nil
+	}
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: business timezone %q: %v", ErrCatalogUnresolvable, timezone, err)
+	}
+	local := ready.In(location)
+	minute := *calendar.DeliveryDepartureLocalMinute
+	dispatch := time.Date(local.Year(), local.Month(), local.Day(), minute/60, minute%60, 0, 0, location)
+	if local.After(dispatch) {
+		dispatch = time.Date(local.Year(), local.Month(), local.Day()+1, minute/60, minute%60, 0, 0, location)
+	}
+	return dispatch.UTC(), nil
 }
 
 func plannedLeg(

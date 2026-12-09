@@ -259,7 +259,8 @@ var serviceAreaFamily = catalogFamily[ports.ServiceAreaDefinitionVersion]{
 var serviceCalendarFamily = catalogFamily[ports.ServiceCalendarDefinitionVersion]{
 	operation: "list service calendar versions",
 	table:     "network_routing.service_calendar_version",
-	selection: "target_kind, target_code, version, effective_from, effective_to, basis_ref",
+	selection: "target_kind, target_code, version, effective_from, effective_to, basis_ref, " +
+		"cutoff_local_minute, processing_minutes, buffer_minutes, delivery_minutes, delivery_departure_local_minute",
 	pages: ports.ServiceCalendarVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"targetKind": "target_kind", "targetCode": "target_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"target_kind", "target_code", "version"},
@@ -272,7 +273,9 @@ var serviceCalendarFamily = catalogFamily[ports.ServiceCalendarDefinitionVersion
 		var effectiveTo *time.Time
 		var basis *string
 		if err := rows.Scan(&kindRaw, &row.TargetCode, &row.Version,
-			&row.EffectiveFrom, &effectiveTo, &basis); err != nil {
+			&row.EffectiveFrom, &effectiveTo, &basis,
+			&row.CutoffLocalMinute, &row.ProcessingMinutes, &row.BufferMinutes, &row.DeliveryMinutes,
+			&row.DeliveryDepartureLocalMinute); err != nil {
 			return row, err
 		}
 		kind, err := ports.CatalogTargetKindFrom(kindRaw)

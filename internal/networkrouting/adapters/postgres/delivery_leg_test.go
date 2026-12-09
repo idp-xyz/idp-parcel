@@ -88,6 +88,65 @@ func TestInitialRouteEvidenceEndsWithADeliveryLegWhenTheDeliveryNodeRegistersADu
 	}
 }
 
+// Covers: 派送出车时刻经日历版本落库、读回、在查阅口列出：node-lax 修订 2 登派送 180 分钟、出车 09:00（洛杉矶），
+// 05:30（洛杉矶，12:30Z）离开 node-lax 的件当天 09:00 出车，交付段窗口自 16:00Z 起 180 分钟；越出当日分钟的出车
+// 时刻表上的 CHECK 拒。
+func TestADeliveryDepartureIsStoredListedAndStartsTheDeliveryLeg(t *testing.T) {
+	catalog, transactor, _ := newNetworkCatalog(t)
+	ctx := t.Context()
+	tenant := scalar(t, domain.NewTenantID, "tenant-departure")
+	asOf := time.Date(2026, 8, 20, 9, 0, 0, 0, time.UTC)
+	effective := asOf.Add(-24 * time.Hour)
+	seedCalendarNetwork(t, transactor, ctx, catalog, tenant, effective, true)
+	processing, delivery, departure := 30, 180, 9*60
+	within(t, transactor, ctx, func(txCtx context.Context) error {
+		return catalog.RegisterServiceCalendarVersion(txCtx, tenant, ports.ServiceCalendarDefinitionVersion{
+			TargetKind: ports.TargetNode, TargetCode: "node-lax", Version: 2, EffectiveFrom: effective.Add(time.Hour),
+			ProcessingMinutes: &processing, DeliveryMinutes: &delivery, DeliveryDepartureLocalMinute: &departure,
+		})
+	})
+
+	page, err := catalog.ListServiceCalendarVersions(ctx, tenant, 50, firstPage(t, ports.ServiceCalendarVersionCatalogue))
+	if err != nil {
+		t.Fatalf("查阅：%v", err)
+	}
+	listed := false
+	for _, row := range page.Rows {
+		if row.TargetCode == "node-lax" && row.Version == 2 {
+			listed = row.DeliveryDepartureLocalMinute != nil && *row.DeliveryDepartureLocalMinute == 540 &&
+				row.DeliveryMinutes != nil && *row.DeliveryMinutes == 180 && row.ProcessingMinutes != nil && *row.ProcessingMinutes == 30
+		}
+	}
+	if !listed {
+		t.Fatalf("查阅口没列出修订 2 的派送出车时刻与时长：%+v", page.Rows)
+	}
+
+	view, err := application.NewCatalogInitialRouteEvidence(catalog, catalogReachCustoms{}, calendarClock{at: asOf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence, configured, err := view.LoadInitialRouteEvidence(ctx, calendarRouteKey(t, tenant), deliveryCarried())
+	if err != nil || !configured || len(evidence.Paths) != 1 || !evidence.Paths[0].HasDelivery {
+		t.Fatalf("configured=%v err=%v 路径=%+v", configured, err, evidence.Paths)
+	}
+	dispatched := time.Date(2026, 8, 20, 16, 0, 0, 0, time.UTC)
+	window := evidence.Paths[0].Delivery.Window()
+	if !window.Earliest().Equal(dispatched) || !window.Latest().Equal(dispatched.Add(180*time.Minute)) {
+		t.Fatalf("交付段窗口 = [%v, %v]，想要自 %v 起 180 分钟", window.Earliest(), window.Latest(), dispatched)
+	}
+
+	outOfDay := 1440
+	err = transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		return catalog.RegisterServiceCalendarVersion(txCtx, tenant, ports.ServiceCalendarDefinitionVersion{
+			TargetKind: ports.TargetNode, TargetCode: "node-x", Version: 1, EffectiveFrom: catalogAsOf,
+			DeliveryDepartureLocalMinute: &outOfDay,
+		})
+	})
+	if err == nil {
+		t.Fatal("越出当日分钟的派送出车时刻落了库")
+	}
+}
+
 // Covers: AT-NR-055——交付节点日历没登派送时长：候选路径止于交付节点，不补默认时长，投影止于离开交付节点。
 func TestNoDeliveryDurationLeavesThePathEndingAtTheDeliveryNode(t *testing.T) {
 	catalog, transactor, _ := newNetworkCatalog(t)

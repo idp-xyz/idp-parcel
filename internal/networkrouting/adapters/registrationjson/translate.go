@@ -643,21 +643,24 @@ type calendarContent struct {
 	ProcessingMinutes *int `json:"processing_minutes"`
 	BufferMinutes     *int `json:"buffer_minutes"`
 	DeliveryMinutes   *int `json:"delivery_minutes"`
+	// DeliveryDepartureLocalMinute 是派送出车时刻，当日分钟，与截单同一写法。
+	DeliveryDepartureLocalMinute *int `json:"delivery_departure_local_minute"`
 }
 
 func (content calendarContent) row(targetKind ports.CatalogTargetKind, header versionHeader) ports.ServiceCalendarDefinitionVersion {
 	return ports.ServiceCalendarDefinitionVersion{
-		TargetKind:        targetKind,
-		TargetCode:        header.code,
-		Version:           header.version,
-		EffectiveFrom:     header.effectiveFrom,
-		EffectiveTo:       timeOf(header.effectiveTo),
-		HasEffectiveTo:    header.effectiveTo != nil,
-		CutoffLocalMinute: content.CutoffLocalMinute,
-		ProcessingMinutes: content.ProcessingMinutes,
-		BufferMinutes:     content.BufferMinutes,
-		DeliveryMinutes:   content.DeliveryMinutes,
-		Basis:             header.basis,
+		TargetKind:                   targetKind,
+		TargetCode:                   header.code,
+		Version:                      header.version,
+		EffectiveFrom:                header.effectiveFrom,
+		EffectiveTo:                  timeOf(header.effectiveTo),
+		HasEffectiveTo:               header.effectiveTo != nil,
+		CutoffLocalMinute:            content.CutoffLocalMinute,
+		ProcessingMinutes:            content.ProcessingMinutes,
+		BufferMinutes:                content.BufferMinutes,
+		DeliveryMinutes:              content.DeliveryMinutes,
+		DeliveryDepartureLocalMinute: content.DeliveryDepartureLocalMinute,
+		Basis:                        header.basis,
 	}
 }
 

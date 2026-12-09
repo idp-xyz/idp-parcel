@@ -75,7 +75,7 @@ export const registrationSnapshotHints: Record<NetworkCatalogFamily, string> = {
   'service-area': snapshotHint('service-area', '写明区域编码、版本号和从何时起生效；可以带覆盖的国家（两位代码）、邮编前缀，以及揽收、派送网点。'),
   'service-calendar': snapshotHint(
     'service-calendar',
-    '写明适用对象（NODE 网点 / CONNECTION 运输连接 / LINE 线路）与它的编码、版本号、截单时间与各段时长，以及从何时起生效。',
+    '写明适用对象（NODE 网点 / CONNECTION 运输连接 / LINE 线路）与它的编码、版本号、截单时间与各段时长，以及从何时起生效。派送网点可再登派送时长与派送出车时刻（当日分钟，如 540 即 09:00）：到站备好不晚于出车时刻就当天派，晚了排次日。',
   ),
   'availability-adjustment': snapshotHint(
     'availability-adjustment',
