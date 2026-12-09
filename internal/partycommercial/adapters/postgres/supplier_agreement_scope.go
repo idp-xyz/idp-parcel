@@ -83,10 +83,51 @@ func (repository *SupplierAgreementSuppliers) LoadSupplierAgreementSupplier(
 	return supplier, true, nil
 }
 
-// qualifiedSupplierAgreementRow 是按指称比中的那一版协议正文上，两只窄读口各取一格的那两列。
+// SupplierAgreementPurchasePlanReads 实现 ports.SupplierAgreementPurchasePlanView：按两段式指称读那一版协议约定的采购价卡
+// （purchase_plan_ref 与 additional_purchase_plan_refs）。只读。
+type SupplierAgreementPurchasePlanReads struct {
+	db *bentopg.DB
+}
+
+func NewSupplierAgreementPurchasePlanReads(db *bentopg.DB) (*SupplierAgreementPurchasePlanReads, error) {
+	if db == nil {
+		return nil, fmt.Errorf("party commercial postgres: db is nil")
+	}
+	return &SupplierAgreementPurchasePlanReads{db: db}, nil
+}
+
+var _ ports.SupplierAgreementPurchasePlanView = (*SupplierAgreementPurchasePlanReads)(nil)
+
+// LoadSupplierAgreementPurchasePlans 取回那一版协议约定的卡。指称怎么比、歧义怎么报，与范围那一问同一处。
+func (repository *SupplierAgreementPurchasePlanReads) LoadSupplierAgreementPurchasePlans(
+	ctx context.Context,
+	tenant domain.TenantID,
+	agreement domain.CommercialVersionLabel,
+) ([]domain.PricingPlanReference, bool, error) {
+	row, found, err := loadQualifiedSupplierAgreement(ctx, repository.db, tenant, agreement)
+	if err != nil {
+		return nil, false, fmt.Errorf("load supplier agreement purchase plans: %w", err)
+	}
+	if !found {
+		return nil, false, nil
+	}
+	plans := make([]domain.PricingPlanReference, 0, 1+len(row.additionalPlans))
+	for _, text := range append([]string{row.purchasePlan}, row.additionalPlans...) {
+		plan, err := domain.NewPricingPlanReference(text)
+		if err != nil {
+			return nil, false, fmt.Errorf("load supplier agreement purchase plans: plan %q: %w", text, err)
+		}
+		plans = append(plans, plan)
+	}
+	return plans, true, nil
+}
+
+// qualifiedSupplierAgreementRow 是按指称比中的那一版协议正文上，几只窄读口各取几格的那几列。
 type qualifiedSupplierAgreementRow struct {
-	scope    string
-	supplier string
+	scope           string
+	supplier        string
+	purchasePlan    string
+	additionalPlans []string
 }
 
 // loadQualifiedSupplierAgreement 按两段式指称找那一版协议的正文行，范围与供应商两问共用这一处比法。
@@ -109,7 +150,8 @@ func loadQualifiedSupplierAgreement(
 		return none, false, err
 	}
 	rows, err := querier.Query(ctx,
-		`SELECT object_id, version_label, agreement_scope_ref, supplier_party_id
+		`SELECT object_id, version_label, agreement_scope_ref, supplier_party_id,
+		        purchase_plan_ref, COALESCE(additional_purchase_plan_refs, '{}')
 		   FROM party_commercial.supplier_agreement
 		  WHERE tenant_id = $1 AND object_kind = $2 AND starts_with($3, object_id)`,
 		tenant.String(), uint8(domain.SupplierAgreementObject), agreement.String(),
@@ -123,7 +165,7 @@ func loadQualifiedSupplierAgreement(
 	for rows.Next() {
 		var objectText, versionText string
 		var row qualifiedSupplierAgreementRow
-		if err := rows.Scan(&objectText, &versionText, &row.scope, &row.supplier); err != nil {
+		if err := rows.Scan(&objectText, &versionText, &row.scope, &row.supplier, &row.purchasePlan, &row.additionalPlans); err != nil {
 			return none, false, err
 		}
 		object, err := domain.NewCommercialObjectID(objectText)

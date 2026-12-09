@@ -33,7 +33,27 @@ func (catalog *PriceCards) ResolveInForce(
 	at time.Time,
 	product domain.ServiceProductReference,
 ) (ports.PriceCardInForceResolution, error) {
+	return catalog.ResolveInForceAmong(ctx, tenant, scope, direction, purpose, at, product, nil)
+}
+
+var _ ports.PriceCardInForceAmongResolver = (*PriceCards)(nil)
+
+// ResolveInForceAmong 同 ResolveInForce，只在 among 点名的卡里选（ports.PriceCardInForceAmongResolver）。among 的一项不带
+// 「@」就按方案标识比、认任一版，带了就按「方案@版本」整串比。收窄放进 SQL：协议没约定的卡连选用区间都不必折。
+func (catalog *PriceCards) ResolveInForceAmong(
+	ctx context.Context,
+	tenant domain.TenantID,
+	scope domain.PricingScopeID,
+	direction domain.PricingDirection,
+	purpose domain.PricingPurpose,
+	at time.Time,
+	product domain.ServiceProductReference,
+	among []string,
+) (ports.PriceCardInForceResolution, error) {
 	none := ports.PriceCardInForceResolution{}
+	if among == nil {
+		among = []string{}
+	}
 	if tenant.String() == "" || scope.String() == "" || direction.String() == "" || purpose.String() == "" || at.IsZero() {
 		return none, fmt.Errorf("resolve in-force price card: tenant, scope, direction, purpose and at are required")
 	}
@@ -49,8 +69,9 @@ func (catalog *PriceCards) ResolveInForce(
 		    AND effective_from <= $5
 		    AND (effective_to IS NULL OR effective_to > $5)
 		    AND (cardinality(service_products) = 0 OR $6 = ANY(service_products))
+		    AND (cardinality($7::text[]) = 0 OR plan_id = ANY($7::text[]) OR plan_id || '@' || plan_version = ANY($7::text[]))
 		  ORDER BY plan_id, plan_version`,
-		tenant.String(), scope.String(), direction.String(), purpose.String(), at.UTC(), product.String(),
+		tenant.String(), scope.String(), direction.String(), purpose.String(), at.UTC(), product.String(), among,
 	)
 	if err != nil {
 		return none, fmt.Errorf("resolve in-force price card: %w", err)

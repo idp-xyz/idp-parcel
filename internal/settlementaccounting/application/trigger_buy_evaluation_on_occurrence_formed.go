@@ -48,6 +48,8 @@ type TriggerBuyEvaluationOnOccurrenceFormedDeps struct {
 	Requests   *RequestBuyEvaluationHandler
 	Stalls     ports.BuyEvaluationInitiationStallRegister
 	Clock      ports.Clock
+	// Cards 答协议约定的采购价卡，钉在请求上让计价只在这几张里选。可缺：缺了请求不钉卡，计价照范围内全部在用卡选。
+	Cards ports.SupplierAgreementCardView
 }
 
 type TriggerBuyEvaluationOnOccurrenceFormedHandler struct {
@@ -122,6 +124,15 @@ func (handler *TriggerBuyEvaluationOnOccurrenceFormedHandler) Trigger(
 			ErrOccurrenceAgreementNotRegistered, command.Occurrence.ID(), command.Agreement)
 	}
 
+	cards, err := handler.agreedCards(ctx, command.TenantID, command.Agreement)
+	if errors.Is(err, ports.ErrSupplierAgreementScopeUntranslatable) {
+		return BuyEvaluationTriggerResult{}, fmt.Errorf("trigger buy evaluation on occurrence formed: occurrence %s agreement %s: %w",
+			command.Occurrence.ID(), command.Agreement, err)
+	}
+	if err != nil {
+		return buyTriggerUndecided(BuyEvaluationTriggerAgreementScopeUnavailable), nil
+	}
+
 	requester, err := domain.NewRequesterReference(occurrenceFormedRequester)
 	if err != nil {
 		return BuyEvaluationTriggerResult{}, fmt.Errorf("trigger buy evaluation on occurrence formed: requester: %w", err)
@@ -134,6 +145,7 @@ func (handler *TriggerBuyEvaluationOnOccurrenceFormedHandler) Trigger(
 		Agreement:   command.Agreement,
 		RequestedBy: requester,
 		ResumeBasis: command.ResumeBasis,
+		AgreedCards: cards,
 	})
 	if err != nil {
 		return BuyEvaluationTriggerResult{}, err
@@ -161,6 +173,22 @@ func (handler *TriggerBuyEvaluationOnOccurrenceFormedHandler) Trigger(
 	default:
 		return BuyEvaluationTriggerResult{}, fmt.Errorf("%w: %q", ErrUnexpectedBuyEvaluationRequestOutcome, requested.Outcome())
 	}
+}
+
+// agreedCards 取协议约定的采购价卡；没接读口或 PC 不认这一版协议答空——不认的那一格范围那一问已经先报过。
+func (handler *TriggerBuyEvaluationOnOccurrenceFormedHandler) agreedCards(
+	ctx context.Context,
+	tenant domain.TenantID,
+	agreement domain.SupplierAgreementReference,
+) ([]string, error) {
+	if handler.deps.Cards == nil {
+		return nil, nil
+	}
+	cards, found, err := handler.deps.Cards.LoadSupplierAgreementCards(ctx, tenant, agreement)
+	if err != nil || !found {
+		return nil, err
+	}
+	return cards, nil
 }
 
 // recordStall 在发起停办册上记下答`未配置`的这一拍，答案照旧是`未配置`。记不下就答`未决`让调用方整笔回滚重来：入账

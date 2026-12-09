@@ -70,12 +70,16 @@ func (intake *OperatorDecisionIntake) IntakeFundsMapping(ctx context.Context, re
 
 func (intake *OperatorDecisionIntake) IntakeFundsApplication(ctx context.Context, request *http.Request) (application.ApplySettlementCommand, error) {
 	return intakeFundsDecision(ctx, intake, request, OperatorDecisionFundsApplication, registrationjson.FundsApplicationFromJSONForTenant,
-		func(command *application.ApplySettlementCommand, evidence string) { command.OperationEvidence = evidence })
+		func(command *application.ApplySettlementCommand, evidence string) {
+			command.OperationEvidence = evidence
+		})
 }
 
 func (intake *OperatorDecisionIntake) IntakeFundsApplicationReversal(ctx context.Context, request *http.Request) (application.ReverseApplicationCommand, error) {
 	return intakeFundsDecision(ctx, intake, request, OperatorDecisionFundsApplicationReversal, registrationjson.FundsApplicationReversalFromJSONForTenant,
-		func(command *application.ReverseApplicationCommand, evidence string) { command.OperationEvidence = evidence })
+		func(command *application.ReverseApplicationCommand, evidence string) {
+			command.OperationEvidence = evidence
+		})
 }
 
 // intakeFundsDecision 是三口共用的收件：先认证、后读载荷（令牌不过的调用方看不到载荷校验的结果），租户取自操作者，提交人记成操作证据。

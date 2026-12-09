@@ -84,7 +84,8 @@ func TranslateEvaluationRequest(
 			FeeItem:           sources.FeeItem.String(),
 			SupplierAgreement: sources.Agreement.String(),
 		},
-		Evidence: evidence,
+		AgreedCards: request.AgreedCards(),
+		Evidence:    evidence,
 	}, nil
 }
 

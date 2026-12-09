@@ -62,6 +62,14 @@ func buyEvaluationOnOccurrenceTrigger(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: supplier agreement scope for buy evaluation: %w", err)
 	}
+	agreementPlans, err := pcpostgres.NewSupplierAgreementPurchasePlanReads(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: supplier agreement purchase plans: %w", err)
+	}
+	cards, err := sapartycommercial.NewSupplierAgreementCards(agreementPlans)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: supplier agreement cards for buy evaluation: %w", err)
+	}
 	stalls, err := sapostgres.NewEvaluationResumptions(db)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: buy evaluation initiation stalls: %w", err)
@@ -72,6 +80,7 @@ func buyEvaluationOnOccurrenceTrigger(
 		Requests:   requests,
 		Stalls:     stalls,
 		Clock:      clock,
+		Cards:      cards,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: trigger buy evaluation on charge occurrence formed: %w", err)

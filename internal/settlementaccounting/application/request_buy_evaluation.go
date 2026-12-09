@@ -80,6 +80,8 @@ type RequestBuyEvaluationCommand struct {
 	Agreement   domain.SupplierAgreementReference
 	RequestedBy domain.RequesterReference
 	ResumeBasis domain.ResumeBasis
+	// AgreedCards 是协议约定的采购价卡，钉在请求上（domain.EvaluationRequestSpec 同名格）。
+	AgreedCards []string
 }
 
 type RequestBuyEvaluationResult struct {
@@ -192,6 +194,7 @@ func (handler *RequestBuyEvaluationHandler) Handle(
 		RequestedAt: now,
 		RequestedBy: command.RequestedBy,
 		ResumeBasis: command.ResumeBasis,
+		AgreedCards: command.AgreedCards,
 	})
 	if err != nil {
 		return RequestBuyEvaluationResult{outcome: EvaluationRequestNotAccepted}, nil

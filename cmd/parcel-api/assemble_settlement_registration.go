@@ -169,15 +169,21 @@ var (
 
 func (decisions transactionalFundsDecisions) Map(ctx context.Context, command settlementapp.MapFundsCommand) (settlementapp.FundsResult, error) {
 	return fundsRegistrationInTransaction(ctx, decisions.transactor,
-		func(txCtx context.Context) (settlementapp.FundsResult, error) { return decisions.inner.Map(txCtx, command) })
+		func(txCtx context.Context) (settlementapp.FundsResult, error) {
+			return decisions.inner.Map(txCtx, command)
+		})
 }
 
 func (decisions transactionalFundsDecisions) Apply(ctx context.Context, command settlementapp.ApplySettlementCommand) (settlementapp.FundsResult, error) {
 	return fundsRegistrationInTransaction(ctx, decisions.transactor,
-		func(txCtx context.Context) (settlementapp.FundsResult, error) { return decisions.inner.Apply(txCtx, command) })
+		func(txCtx context.Context) (settlementapp.FundsResult, error) {
+			return decisions.inner.Apply(txCtx, command)
+		})
 }
 
 func (decisions transactionalFundsDecisions) Reverse(ctx context.Context, command settlementapp.ReverseApplicationCommand) (settlementapp.FundsResult, error) {
 	return fundsRegistrationInTransaction(ctx, decisions.transactor,
-		func(txCtx context.Context) (settlementapp.FundsResult, error) { return decisions.inner.Reverse(txCtx, command) })
+		func(txCtx context.Context) (settlementapp.FundsResult, error) {
+			return decisions.inner.Reverse(txCtx, command)
+		})
 }

@@ -125,11 +125,11 @@ func foldFormation(
 		return handOffUnformed(ctx, unformed, command, ppports.UnformedPriceCardNotConfigured, []string{
 			fmt.Sprintf("no price card in force for scope %s %s/%s at %s%s",
 				command.Scope, command.Direction, command.Purpose, command.BasisAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
-				forServiceProduct(result.ServiceProduct)),
+				forServiceProduct(result.ServiceProduct)) + amongCards(result.AmongCards),
 		}, result.ScopeTrail)
 	case ppapplication.RequestPriceCardApplicabilityConflict:
 		return handOffUnformed(ctx, unformed, command, ppports.UnformedPriceCardApplicabilityConflict, []string{
-			"candidates " + describeCandidates(result.Candidates) + forServiceProduct(result.ServiceProduct),
+			"candidates " + describeCandidates(result.Candidates) + forServiceProduct(result.ServiceProduct) + amongCards(result.AmongCards),
 		}, result.ScopeTrail)
 	case ppapplication.RequestPricingInputUnavailable:
 		return handOffUnformed(ctx, unformed, command, ppports.UnformedPricingInputUnavailable, result.Missing, result.ScopeTrail)
@@ -181,6 +181,14 @@ func forServiceProduct(product ppdomain.ServiceProductReference) string {
 		return ""
 	}
 	return " for declared service product " + product.String()
+}
+
+// amongCards 说明这次只在供应商协议约定的哪几张卡里选过。
+func amongCards(among []string) string {
+	if len(among) == 0 {
+		return ""
+	}
+	return " among supplier agreement cards " + strings.Join(among, ", ")
 }
 
 // describeCandidates 把冲突候选写成「标识@版本」逐条列出，供裁的人知道在哪几张之间裁。

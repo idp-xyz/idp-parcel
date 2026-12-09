@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -272,5 +273,55 @@ func TestTheOccurrenceFormedTriggerRefusesMissingDependencies(t *testing.T) {
 		if _, err := application.NewTriggerBuyEvaluationOnOccurrenceFormedHandler(deps); !errors.Is(err, application.ErrNilDependency) {
 			t.Fatalf("%s 缺席：err = %v", name, err)
 		}
+	}
+}
+
+// agreementCardsDouble 按协议指称答约定的卡。
+type agreementCardsDouble struct {
+	cards []string
+	err   error
+}
+
+func (double agreementCardsDouble) LoadSupplierAgreementCards(
+	_ context.Context, _ domain.TenantID, _ domain.SupplierAgreementReference,
+) ([]string, bool, error) {
+	return double.cards, double.err == nil && len(double.cards) > 0, double.err
+}
+
+// Covers: 发起时把协议约定的卡钉在请求上；卡读不动答未决、不铸请求，与范围读不动同一格。
+func TestAFormedOccurrencePinsTheAgreedCardsOnItsRequest(t *testing.T) {
+	trigger := func(cards agreementCardsDouble) (application.BuyEvaluationTriggerResult, *evaluationRequestFixture) {
+		t.Helper()
+		fixture := newEvaluationRequestFixture(t)
+		handler, err := application.NewTriggerBuyEvaluationOnOccurrenceFormedHandler(application.TriggerBuyEvaluationOnOccurrenceFormedDeps{
+			Triggers:   registeredFulfillmentRow(),
+			Agreements: trunkScope(),
+			Requests:   fixture.handler,
+			Stalls:     fixture.stalls,
+			Clock:      fixedClock{at: time.Date(2026, 10, 19, 7, 0, 0, 0, time.UTC)},
+			Cards:      cards,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := handler.Trigger(t.Context(), occurrenceFormedCommand(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result, fixture
+	}
+
+	result, _ := trigger(agreementCardsDouble{cards: []string{"SYN-PLAN-TRUNK@v1", "SYN-PLAN-DELIVERY@v1"}})
+	requested, _ := result.Request()
+	record, recorded := requested.Request()
+	if result.Outcome() != application.BuyEvaluationTriggerFired || !recorded ||
+		strings.Join(record.Request.AgreedCards(), ",") != "SYN-PLAN-TRUNK@v1,SYN-PLAN-DELIVERY@v1" {
+		t.Fatalf("outcome = %s 钉的卡 = %v", result.Outcome(), record.Request.AgreedCards())
+	}
+
+	stuck, fixture := trigger(agreementCardsDouble{err: errors.New("syn: party commercial unavailable")})
+	if stuck.Outcome() != application.BuyEvaluationTriggerUndecided ||
+		stuck.UndecidedReason() != application.BuyEvaluationTriggerAgreementScopeUnavailable || fixture.identity.next != 0 {
+		t.Fatalf("卡读不动 outcome = %s 未决 %s 铸了 %d 个 ID", stuck.Outcome(), stuck.UndecidedReason(), fixture.identity.next)
 	}
 }

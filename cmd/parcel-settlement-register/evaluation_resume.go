@@ -107,8 +107,16 @@ func buildEvaluationResume(db *bentopg.DB, outboxStore *outbox.Store) (*applicat
 	if err != nil {
 		return nil, fmt.Errorf("构造协议范围：%w", err)
 	}
+	agreementPlans, err := pcpostgres.NewSupplierAgreementPurchasePlanReads(db)
+	if err != nil {
+		return nil, fmt.Errorf("构造协议约定价卡读口：%w", err)
+	}
+	cards, err := sapartycommercial.NewSupplierAgreementCards(agreementPlans)
+	if err != nil {
+		return nil, fmt.Errorf("构造协议约定价卡：%w", err)
+	}
 	buyOccurrences, err := application.NewTriggerBuyEvaluationOnOccurrenceFormedHandler(application.TriggerBuyEvaluationOnOccurrenceFormedDeps{
-		Triggers: triggers, Agreements: scopes, Requests: buyRequester, Stalls: stalls, Clock: clock,
+		Triggers: triggers, Agreements: scopes, Requests: buyRequester, Stalls: stalls, Clock: clock, Cards: cards,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("构造 BUY 发起编排：%w", err)

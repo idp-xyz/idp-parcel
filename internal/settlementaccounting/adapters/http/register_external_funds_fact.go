@@ -131,11 +131,11 @@ const (
 // `unreconciledScopes` 只随账已不平的更正在场：更正照采，但事实落到的这几个客户应收作用域已确认未结按账求出为负、推进不了，
 // 入账余额留在原值——「账已更正、余额还没跟上」是哪几个作用域在这里点名，要人核对指向它们的核销与调整（ADR-0285 决定三）。
 type fundsRegistrationResponse struct {
-	Outcome            string                  `json:"outcome"`
+	Outcome string `json:"outcome"`
 	// Cause 只随`未受理`在场，说要改哪一格（FundsResult.Refusal）。
 	Cause string `json:"cause,omitempty"`
 	// UnappliedMinor 只随映射、核销与撤销在场：这一步之后这笔钱还有多少没核。指针是为了让「核完了」的 0 也过线。
-	UnappliedMinor *int64 `json:"unappliedMinor,omitempty"`
+	UnappliedMinor     *int64                  `json:"unappliedMinor,omitempty"`
 	UndecidedReason    string                  `json:"undecidedReason,omitempty"`
 	OverAppliedMinor   int64                   `json:"overAppliedMinor,omitempty"`
 	UnreconciledScopes []unreconciledScopeBody `json:"unreconciledScopes,omitempty"`

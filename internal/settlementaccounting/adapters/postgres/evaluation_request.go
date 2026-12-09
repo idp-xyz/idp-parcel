@@ -91,8 +91,8 @@ func (registry *EvaluationRequests) Save(
 			 occurrence_id, occurrence_reason, occurrence_version, occurred_at,
 			 fee_item, agreement_ref, source_digest,
 			 requested_at, requested_by, recorded_at,
-			 generation, previous_request_id, resume_basis)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+			 generation, previous_request_id, resume_basis, agreed_cards)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		 ON CONFLICT DO NOTHING`,
 		record.Key.TenantID.String(),
 		record.Key.Request.String(),
@@ -111,6 +111,7 @@ func (registry *EvaluationRequests) Save(
 		request.Generation(),
 		previous,
 		basis,
+		append([]string{}, request.AgreedCards()...),
 	)
 	if err != nil {
 		return ports.EvaluationRequestSaveOutcomeInvalid, fmt.Errorf("save evaluation request: %w", err)
@@ -311,7 +312,7 @@ const evaluationRequestColumnList = `request_id, scope_ref, purpose,
 		        occurrence_id, occurrence_reason, occurrence_version, occurred_at,
 		        fee_item, agreement_ref, source_digest,
 		        requested_at, requested_by, recorded_at,
-		        generation, previous_request_id, resume_basis, stop_cause, negative_end`
+		        generation, previous_request_id, resume_basis, stop_cause, negative_end, agreed_cards`
 
 func scanEvaluationRequest(tenant domain.TenantID, row pgx.Row) (ports.EvaluationRequestRecord, error) {
 	var (
@@ -321,12 +322,13 @@ func scanEvaluationRequest(tenant domain.TenantID, row pgx.Row) (ports.Evaluatio
 		feeItem, agreement, digest, requestedBy           string
 		generation                                        int
 		previous, basis, cause, negativeEnd               *string
+		agreedCards                                       []string
 	)
 	if err := row.Scan(&requestID, &scope, &purpose,
 		&occurrenceID, &occurrenceReason, &occurrenceVersion, &occurredAt,
 		&feeItem, &agreement, &digest,
 		&requestedAt, &requestedBy, &recordedAt,
-		&generation, &previous, &basis, &cause, &negativeEnd); err != nil {
+		&generation, &previous, &basis, &cause, &negativeEnd, &agreedCards); err != nil {
 		return ports.EvaluationRequestRecord{}, err
 	}
 	request, err := rebuildEvaluationRequest(evaluationRequestColumns{
@@ -345,6 +347,7 @@ func scanEvaluationRequest(tenant domain.TenantID, row pgx.Row) (ports.Evaluatio
 		generation:        generation,
 		previous:          derefText(previous),
 		basis:             derefText(basis),
+		agreedCards:       agreedCards,
 	})
 	if err != nil {
 		return ports.EvaluationRequestRecord{}, fmt.Errorf("find evaluation request: %w", err)
@@ -392,6 +395,7 @@ type evaluationRequestColumns struct {
 	generation        int
 	previous          string
 	basis             string
+	agreedCards       []string
 }
 
 // rebuildEvaluationRequest 把一行折回领域对象。请求没有独立的重建门：SubmitEvaluationRequest 从成分当场
@@ -453,6 +457,7 @@ func rebuildEvaluationRequest(columns evaluationRequestColumns) (domain.Evaluati
 		Generation:  columns.generation,
 		Previous:    previous,
 		ResumeBasis: basis,
+		AgreedCards: columns.agreedCards,
 	})
 	if err != nil {
 		return domain.EvaluationRequest{}, err

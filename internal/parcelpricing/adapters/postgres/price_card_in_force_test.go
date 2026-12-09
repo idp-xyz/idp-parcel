@@ -132,3 +132,41 @@ func TestInForcePriceCardRejectsBlankKey(t *testing.T) {
 		t.Fatalf("零时点被接受了")
 	}
 }
+
+// TestInForcePriceCardAmongAgreedCardsOnlyLooksAtThoseCards 证收窄选卡：只写方案标识认该方案任一版，写成「方案@版本」只认
+// 那一版；没点名的卡不进候选；点名的卡一张都不在用答未配置。
+func TestInForcePriceCardAmongAgreedCardsOnlyLooksAtThoseCards(t *testing.T) {
+	catalog, transactor := newPriceCards(t)
+	ctx := t.Context()
+
+	registerCard(t, catalog, transactor, ctx,
+		cardRegistration(t, "tenant-a", catalogPlan(t, "plan-buy-a", "v1", domain.PricingDirectionBuy, "12")))
+	registerCard(t, catalog, transactor, ctx,
+		cardRegistration(t, "tenant-a", catalogPlan(t, "plan-buy-a", "v2", domain.PricingDirectionBuy, "13")))
+	registerCard(t, catalog, transactor, ctx,
+		cardRegistration(t, "tenant-a", catalogPlan(t, "plan-buy-b", "v1", domain.PricingDirectionBuy, "9")))
+
+	among := func(cards ...string) ports.PriceCardInForceResolution {
+		t.Helper()
+		resolution, err := catalog.ResolveInForceAmong(ctx,
+			evaluationValue(t, domain.NewTenantID, "tenant-a"),
+			evaluationValue(t, domain.NewPricingScopeID, "scope-1"),
+			domain.PricingDirectionBuy, domain.PricingPurposeSupplierCost, catalogAsOf, domain.ServiceProductReference{}, cards)
+		if err != nil {
+			t.Fatalf("在约定的卡里解析：%v", err)
+		}
+		return resolution
+	}
+	if got := among("plan-buy-a@v2"); got.Outcome != ports.PriceCardVersionInForce || got.Plan.Reference().Version() != "v2" {
+		t.Fatalf("钉版本 outcome = %s 版本 %q，想要 IN_FORCE v2", got.Outcome, got.Plan.Reference().Version())
+	}
+	if got := among("plan-buy-b"); got.Outcome != ports.PriceCardVersionInForce || got.Plan.Reference().ID() != "plan-buy-b" {
+		t.Fatalf("只写方案 outcome = %s 方案 %q，想要 IN_FORCE plan-buy-b", got.Outcome, got.Plan.Reference().ID())
+	}
+	if got := among("plan-buy-a"); got.Outcome != ports.PriceCardApplicabilityConflict || len(got.Candidates) != 2 {
+		t.Fatalf("只写方案而两版都在用 outcome = %s 候选 %d，想要 APPLICABILITY_CONFLICT 两条", got.Outcome, len(got.Candidates))
+	}
+	if got := among("plan-buy-c"); got.Outcome != ports.PriceCardNotConfigured {
+		t.Fatalf("约定的卡不在册 outcome = %s，想要 NOT_CONFIGURED", got.Outcome)
+	}
+}

@@ -235,3 +235,44 @@ func TestCalculationPurposeVocabularyIsClosed(t *testing.T) {
 		}
 	}
 }
+
+// TestAgreedCardsRideOnTheRequestOutsideTheNaturalKey 证协议约定的卡钉在请求上、续办照抄，且不进自然键：同一份指称问不出两组卡，
+// 进了键反而让补钉过卡的下一代与上一代对不上。空白、带空白与重复的卡拒收。
+func TestAgreedCardsRideOnTheRequestOutsideTheNaturalKey(t *testing.T) {
+	sources := evaluationRequestSources(t, "syn-occ-1", "v1", "syn-fee-1", "syn-agreement-1/v2")
+	bare, err := domain.SubmitEvaluationRequest(evaluationRequestSpec(t, "EVREQ-SYN-1", sources))
+	if err != nil {
+		t.Fatalf("提交评价请求：%v", err)
+	}
+	spec := evaluationRequestSpec(t, "EVREQ-SYN-1", sources)
+	spec.AgreedCards = []string{"SYN-PLAN-TRUNK@v1", "SYN-PLAN-DELIVERY"}
+	pinned, err := domain.SubmitEvaluationRequest(spec)
+	if err != nil {
+		t.Fatalf("钉卡提交：%v", err)
+	}
+	if strings.Join(pinned.AgreedCards(), ",") != "SYN-PLAN-TRUNK@v1,SYN-PLAN-DELIVERY" || len(bare.AgreedCards()) != 0 {
+		t.Fatalf("钉的卡 = %v / 没钉的 = %v", pinned.AgreedCards(), bare.AgreedCards())
+	}
+	if pinned.NaturalKey() != bare.NaturalKey() {
+		t.Fatalf("钉卡改了自然键：%+v vs %+v", pinned.NaturalKey(), bare.NaturalKey())
+	}
+	next, err := pinned.Resume(settlementValue(t, domain.NewEvaluationRequestID, "EVREQ-SYN-2"),
+		settlementValue(t, domain.NewOperatorResumeBasis, "SYN-RESUME-1"), time.Date(2026, 9, 12, 9, 0, 0, 0, time.UTC),
+		settlementValue(t, domain.NewRequesterReference, "syn-settlement-job"))
+	if err != nil {
+		t.Fatalf("续办：%v", err)
+	}
+	if strings.Join(next.AgreedCards(), ",") != "SYN-PLAN-TRUNK@v1,SYN-PLAN-DELIVERY" {
+		t.Fatalf("续办没照抄钉的卡：%v", next.AgreedCards())
+	}
+	patched, err := bare.WithAgreedCards([]string{"SYN-PLAN-TRUNK@v1"})
+	if err != nil || patched.ID() != bare.ID() || patched.NaturalKey() != bare.NaturalKey() || len(patched.AgreedCards()) != 1 {
+		t.Fatalf("补钉 = %+v err=%v，want 同一份请求多钉一张卡", patched, err)
+	}
+	for _, cards := range [][]string{{""}, {" SYN-PLAN-TRUNK@v1"}, {"SYN-PLAN-TRUNK@v1", "SYN-PLAN-TRUNK@v1"}} {
+		spec.AgreedCards = cards
+		if _, err := domain.SubmitEvaluationRequest(spec); !errors.Is(err, domain.ErrInvalidEvaluationRequest) {
+			t.Fatalf("卡 %q 的 err = %v，want ErrInvalidEvaluationRequest", cards, err)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -294,4 +295,26 @@ func assertEvaluationRequestEquals(t *testing.T, got, want ports.EvaluationReque
 	if !got.Request.RequestedAt().Equal(want.Request.RequestedAt()) || !got.RecordedAt.Equal(want.RecordedAt) {
 		t.Fatalf("时刻变形：requestedAt %v / recordedAt %v", got.Request.RequestedAt(), got.RecordedAt)
 	}
+}
+
+// Covers: 钉在请求上的协议约定的卡原样落册、原样读回，不进摘要。
+func TestAgreedCardsOnAnEvaluationRequestRoundTrip(t *testing.T) {
+	registry, transactor := newEvaluationRequestRegistry(t)
+	record := evaluationRequestRecord(t, "tenant-a", "EVREQ-SYN-1", "syn-fee-1")
+	pinned, err := record.Request.WithAgreedCards([]string{"SYN-PLAN-TRUNK@v1", "SYN-PLAN-DELIVERY"})
+	if err != nil {
+		t.Fatalf("钉卡：%v", err)
+	}
+	record.Request = pinned
+	if outcome := saveEvaluationRequest(t, transactor, registry, record); outcome != ports.EvaluationRequestSaved {
+		t.Fatalf("首登结果 = %q, want SAVED", outcome)
+	}
+	byID, found, err := registry.FindByID(t.Context(), record.Key)
+	if err != nil || !found {
+		t.Fatalf("按 ID 读回：found=%v err=%v", found, err)
+	}
+	if got := strings.Join(byID.Request.AgreedCards(), ","); got != "SYN-PLAN-TRUNK@v1,SYN-PLAN-DELIVERY" {
+		t.Fatalf("读回的卡 = %q", got)
+	}
+	assertEvaluationRequestEquals(t, byID, record)
 }

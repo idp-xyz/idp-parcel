@@ -150,6 +150,9 @@ type EvaluationRequestSpec struct {
 	Generation  int
 	Previous    EvaluationRequestID
 	ResumeBasis ResumeBasis
+	// AgreedCards 是 BUY 请求所依那一版供应商协议约定的采购价卡，照协议正文原样（「方案」或「方案@版本」），计价只在这几张里
+	// 选。它由协议指称确定、不另成一问，所以不进自然键；发起时钉下，续办照抄。SELL 请求与没取到的旧请求为空，计价照范围选。
+	AgreedCards []string
 }
 
 // EvaluationRequest 是 UC-SA-002 步 2「请求评价」留在本上下文的登记：本上下文向 parcel-pricing 提交了
@@ -164,6 +167,7 @@ type EvaluationRequest struct {
 	generation  int
 	previous    EvaluationRequestID
 	resumeBasis ResumeBasis
+	agreedCards []string
 }
 
 // SubmitEvaluationRequest 形成一份评价请求。每一件都必备：缺任何一件 parcel-pricing 都形成不了计价
@@ -183,7 +187,15 @@ func SubmitEvaluationRequest(spec EvaluationRequestSpec) (EvaluationRequest, err
 	if spec.Previous.valid() && spec.Previous == spec.ID {
 		return EvaluationRequest{}, fmt.Errorf("%w: a request cannot follow itself", ErrInvalidEvaluationRequest)
 	}
+	agreed := map[string]bool{}
+	for _, card := range spec.AgreedCards {
+		if strings.TrimSpace(card) != card || card == "" || agreed[card] {
+			return EvaluationRequest{}, fmt.Errorf("%w: agreed card %q is blank, padded or repeated", ErrInvalidEvaluationRequest, card)
+		}
+		agreed[card] = true
+	}
 	return EvaluationRequest{
+		agreedCards: append([]string(nil), spec.AgreedCards...),
 		id:          spec.ID,
 		naturalKey:  naturalKey,
 		sources:     spec.Sources,
@@ -213,7 +225,30 @@ func (request EvaluationRequest) Resume(
 		Generation:  request.generation + 1,
 		Previous:    request.id,
 		ResumeBasis: basis,
+		AgreedCards: request.agreedCards,
 	})
+}
+
+// WithAgreedCards 交回钉上协议约定的卡的同一份请求。续办在上一代没钉卡时补钉：协议版本发布后正文不改，补读到的就是发起
+// 那一刻会读到的，问的仍是同一个问题。
+func (request EvaluationRequest) WithAgreedCards(cards []string) (EvaluationRequest, error) {
+	return SubmitEvaluationRequest(EvaluationRequestSpec{
+		ID:          request.id,
+		Scope:       request.naturalKey.Scope,
+		Purpose:     request.naturalKey.Purpose,
+		Sources:     request.sources,
+		RequestedAt: request.requestedAt,
+		RequestedBy: request.requestedBy,
+		Generation:  request.generation,
+		Previous:    request.previous,
+		ResumeBasis: request.resumeBasis,
+		AgreedCards: cards,
+	})
+}
+
+// AgreedCards 交回钉在请求上的协议约定的卡（副本），没钉答空。
+func (request EvaluationRequest) AgreedCards() []string {
+	return append([]string(nil), request.agreedCards...)
 }
 
 // Generation 是这份请求在它自然键上的代次，从一起数。

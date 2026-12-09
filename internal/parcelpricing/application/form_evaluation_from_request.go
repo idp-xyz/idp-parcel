@@ -78,6 +78,7 @@ const (
 	RequestEvaluationIdentityUnavailable
 	RequestEvaluationFormationUndecided
 	RequestServiceProductUnavailable
+	RequestSupplierCostCardsUnavailable
 )
 
 func (reason FormEvaluationFromRequestUndecidedReason) String() string {
@@ -94,6 +95,8 @@ func (reason FormEvaluationFromRequestUndecidedReason) String() string {
 		return "EVALUATION_FORMATION_UNDECIDED"
 	case RequestServiceProductUnavailable:
 		return "SERVICE_PRODUCT_UNAVAILABLE"
+	case RequestSupplierCostCardsUnavailable:
+		return "SUPPLIER_COST_CARDS_UNAVAILABLE"
 	default:
 		return ""
 	}
@@ -117,6 +120,9 @@ type FormEvaluationFromRequestCommand struct {
 	Sources    ports.EligibleSourceReferences
 	Settlement domain.Currency
 	Evidence   domain.EvidenceKind
+	// AgreedCards 是 BUY 请求上钉的供应商协议约定的采购价卡（「方案」或「方案@版本」），结算发起时按协议取来。空即请求没钉，
+	// 照范围选。
+	AgreedCards []string
 	// Scopes 是有序的销售价格来源（ADR-0380 决定三）。空或只有一项时不看它，请求只按 Scope 走，结果与今天
 	// 逐字节相同。多于一项时只对 SELL·客户费用按这个顺序问；Scope 必须是第一项。
 	Scopes []domain.PricingScopeID
@@ -138,6 +144,9 @@ type FormEvaluationFromRequestResult struct {
 	// ServiceProduct 是选卡用的服务产品（ADR-0382 决定三），在未配置与适用冲突两格上交回：消费侧说「哪个产品没有卡」「哪个
 	// 产品上撞了几张」要用它。零值即没按产品选。
 	ServiceProduct domain.ServiceProductReference
+	// AmongCards 是 BUY 请求按供应商协议收窄后的候选卡，在未配置与适用冲突两格上交回：消费侧说「协议约定的卡里没有在用的」
+	// 「协议约定的卡里撞了几张」要用它。空即没收窄。
+	AmongCards []string
 	// Missing 只在输入不可得时有值：缺的读口或事实，一条一件，文字给人读。
 	Missing []string
 	// ScopeTrail 是这次问到过的每一个销售价格来源各自的那一格，按询问顺序。只带一个范围时为空：
@@ -177,6 +186,10 @@ type FormEvaluationFromRequestDeps struct {
 	// ShipmentMembers 只在有序列表上、包裹级请求撞上逐委托卡时用来探整票。可缺：缺了就不跳过这一格。
 	// 生产装配在包裹销售评价消费侧接上；漏接会把基础运费表缺格的逐委托卡停成聚合方式不符。
 	ShipmentMembers ports.ShipmentMemberView
+	// SupplierCards 与 AmongPriceCards 只在 BUY 消费侧接上，一起接：前者在协议约定了几张卡时答这一段指向哪一张，后者只在
+	// 那几张里选。可缺：缺了 BUY 照范围内全部在用卡选，一份协议约定几张卡或同范围另有别家的卡时答适用冲突。
+	SupplierCards   ports.SupplierCostCardView
+	AmongPriceCards ports.PriceCardInForceAmongResolver
 }
 
 // FormEvaluationFromRequestHandler 是「按评价请求形成评价」的编排。计算一步都不在这里；它只做解析、造快照、
@@ -208,6 +221,15 @@ func NewFormEvaluationFromRequestHandler(deps FormEvaluationFromRequestDeps) (*F
 // UseShipmentMembers 接上按包裹读所属委托及当前有效成员的口。形成入口在包裹销售消费侧才需要它，BUY 那一路不接。
 func (handler *FormEvaluationFromRequestHandler) UseShipmentMembers(view ports.ShipmentMemberView) {
 	handler.deps.ShipmentMembers = view
+}
+
+// UseSupplierCostCards 接上 BUY 选卡的依据与收窄选卡口。两口一起接，缺一口等于没接。
+func (handler *FormEvaluationFromRequestHandler) UseSupplierCostCards(
+	cards ports.SupplierCostCardView,
+	among ports.PriceCardInForceAmongResolver,
+) {
+	handler.deps.SupplierCards = cards
+	handler.deps.AmongPriceCards = among
 }
 
 // missingInputReadPorts 是调用方没装 Inputs 时的点名。生产装配已经装上消费侧解析器；这一格留给测试和仍缺席的调用方。
@@ -258,20 +280,31 @@ func (handler *FormEvaluationFromRequestHandler) formOneScope(
 	product domain.ServiceProductReference,
 	notes []string,
 ) (FormEvaluationFromRequestResult, error) {
-	resolution, err := handler.deps.PriceCards.ResolveInForce(ctx, command.Tenant, command.Scope, command.Direction, command.Purpose, command.BasisAt,
-		product)
+	among, err := handler.supplierCardsAmong(ctx, command)
+	if err != nil {
+		return undecidedFormation(RequestSupplierCostCardsUnavailable), nil
+	}
+	var resolution ports.PriceCardInForceResolution
+	if len(among) > 0 {
+		resolution, err = handler.deps.AmongPriceCards.ResolveInForceAmong(ctx, command.Tenant, command.Scope, command.Direction, command.Purpose,
+			command.BasisAt, product, among)
+	} else {
+		resolution, err = handler.deps.PriceCards.ResolveInForce(ctx, command.Tenant, command.Scope, command.Direction, command.Purpose,
+			command.BasisAt, product)
+	}
 	if err != nil {
 		return undecidedFormation(RequestPriceCardResolutionUnavailable), nil
 	}
 	switch resolution.Outcome {
 	case ports.PriceCardVersionInForce:
 	case ports.PriceCardNotConfigured:
-		return FormEvaluationFromRequestResult{Outcome: RequestPriceCardNotConfigured, ServiceProduct: product}, nil
+		return FormEvaluationFromRequestResult{Outcome: RequestPriceCardNotConfigured, ServiceProduct: product, AmongCards: among}, nil
 	case ports.PriceCardApplicabilityConflict:
 		return FormEvaluationFromRequestResult{
 			Outcome:        RequestPriceCardApplicabilityConflict,
 			Candidates:     append([]domain.VersionReference(nil), resolution.Candidates...),
 			ServiceProduct: product,
+			AmongCards:     among,
 		}, nil
 	default:
 		return FormEvaluationFromRequestResult{}, fmt.Errorf("%w: price card in-force outcome %d", ErrUnexpectedInForceOutcome, resolution.Outcome)
@@ -323,6 +356,25 @@ func (handler *FormEvaluationFromRequestHandler) formOneScope(
 	default:
 		return FormEvaluationFromRequestResult{}, fmt.Errorf("%w: %s", ErrUnexpectedFormationOutcome, formed.Outcome())
 	}
+}
+
+// supplierCardsAmong 答一份 BUY 请求只在哪几张卡里选：请求上钉的供应商协议约定的那几张；约定了不止一张时，再按这一段的
+// 事实收到其中一张——末端段认面单交易译出的价卡，干线段认路由上这一段那几腿挂的成本卡（依据怎么取见 SupplierCostCardView
+// 的实现）。范围内同时在用的别家供应商的卡、这家没约定的卡，都不该进这份请求的候选：发生项已经钉了是哪份协议。
+// 答空即不收窄：不是 BUY、没接两口、或请求上没钉卡。
+func (handler *FormEvaluationFromRequestHandler) supplierCardsAmong(
+	ctx context.Context,
+	command FormEvaluationFromRequestCommand,
+) ([]string, error) {
+	if command.Direction != domain.PricingDirectionBuy || len(command.AgreedCards) == 0 ||
+		handler.deps.SupplierCards == nil || handler.deps.AmongPriceCards == nil {
+		return nil, nil
+	}
+	cards, err := handler.deps.SupplierCards.LoadSupplierCostCards(ctx, command.Tenant, command.Sources, command.AgreedCards)
+	if err != nil {
+		return nil, err
+	}
+	return cards.Among(), nil
 }
 
 // declaredServiceProduct 取 SELL·客户费用请求选卡用的服务产品：覆盖被评价包裹的已接受委托申报的那一个（ADR-0382 决定三）。

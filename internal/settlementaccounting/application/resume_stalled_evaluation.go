@@ -441,6 +441,21 @@ func (handler *ResumeStalledEvaluationHandler) resumeBuyRequest(
 	if err != nil {
 		return ResumeStalledEvaluationResult{}, fmt.Errorf("resume buy request %s: %w", key.Request, err)
 	}
+	// 钉卡之前登的请求没带协议约定的卡，下一代补钉：协议版本发布后正文不改，补读到的就是发起那一刻会读到的。
+	if len(next.AgreedCards()) == 0 {
+		cards, err := handler.deps.BuyOccurrences.agreedCards(ctx, command.TenantID, next.Sources().Agreement)
+		if errors.Is(err, ports.ErrSupplierAgreementScopeUntranslatable) {
+			return ResumeStalledEvaluationResult{}, fmt.Errorf("resume buy request %s: %w", key.Request, err)
+		}
+		if err != nil {
+			return undecidedResumption("SUPPLIER_AGREEMENT_CARDS", err), nil
+		}
+		if len(cards) > 0 {
+			if next, err = next.WithAgreedCards(cards); err != nil {
+				return ResumeStalledEvaluationResult{}, fmt.Errorf("resume buy request %s: agreed cards: %w", key.Request, err)
+			}
+		}
+	}
 	nextRecord := ports.EvaluationRequestRecord{
 		Key:        ports.EvaluationRequestKey{TenantID: command.TenantID, Request: id},
 		Request:    next,

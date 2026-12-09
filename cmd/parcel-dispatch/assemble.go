@@ -2752,6 +2752,15 @@ func formEvaluationOnEvaluationRequestConsumer(
 	if err != nil {
 		return nil, err
 	}
+	supplierCards, err := supplierCostCards(db, occurrences)
+	if err != nil {
+		return nil, err
+	}
+	amongCards, err := pppostgres.NewPriceCards(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: price card resolver among agreed cards: %w", err)
+	}
+	form.UseSupplierCostCards(supplierCards, amongCards)
 	requests, err := sapostgres.NewEvaluationRequests(db)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: settlement evaluation request view: %w", err)
@@ -2880,6 +2889,33 @@ func actualMeasurements(db *bentopg.DB) (*ppnodeops.ParcelMeasurementView, error
 //
 // EvaluatePricingHandler 的序列 / 目录两对在用解析成对装齐（ADR-0099 决定四、ADR-0109 Decision 三）：卡绑了序列或
 // 目录时评价前按在用版本补齐取值，解析不到留说明落待判断；只装一半构造期就拒。
+// supplierCostCards 装协议约定了几张卡时 BUY 选卡的依据：对象进段的交接节点、包裹的面单交易与路由逐腿的成本卡，都接真册。
+// 约定了哪几张卡不在这里接：结算发起时已钉在请求上。
+func supplierCostCards(db *bentopg.DB, occurrences *tfpostgres.ChargeOccurrences) (*pptransport.SupplierCostCards, error) {
+	entries, err := tfpostgres.NewSegmentEntries(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: segment entries: %w", err)
+	}
+	labels, err := pspostgres.NewLabelTransactions(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: label transactions by parcel: %w", err)
+	}
+	routes, err := nrpostgres.NewInitialRoutes(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: route leg cost cards: %w", err)
+	}
+	cards, err := pptransport.NewSupplierCostCards(pptransport.SupplierCostCardDeps{
+		Members: occurrences,
+		Entries: entries,
+		Labels:  labels,
+		Routes:  routes,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: supplier cost cards: %w", err)
+	}
+	return cards, nil
+}
+
 func formEvaluationFromRequest(
 	db *bentopg.DB,
 	outboxStore *outbox.Store,
