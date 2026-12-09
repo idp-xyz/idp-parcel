@@ -1,0 +1,414 @@
+import type { GuidedFieldSpec, GuidedFormDefinition } from '../../components/guided-form/guided-forms';
+import { formatMoney } from './money';
+
+/**
+ * 结算参数页（GET /settlement-parameters 读、POST /settlement-parameter-registrations 登）的册表与词表。
+ *
+ * 册名取受控批量口 parcel-settlement-register 的命令名，读口、登记口与这里同一个词。各格的取值都是租户取值：表单不预填任何
+ * 账户、费用项目或时点，只给封闭词的下拉。纯 TypeScript，node:test 直接测。
+ */
+
+export type ParameterGroup = 'accounts' | 'billing' | 'confirmation' | 'payable-audit' | 'operating';
+
+export const parameterGroupLabels: Record<ParameterGroup, string> = {
+  accounts: '账户',
+  billing: '计费',
+  confirmation: '确认与对账',
+  'payable-audit': '应付审核',
+  operating: '经营口径',
+};
+
+export interface ParameterColumn {
+  /** 读口交回的列名（库表列名）。 */
+  field: string;
+  label: string;
+}
+
+export interface ParameterRegister {
+  id: string;
+  label: string;
+  group: ParameterGroup;
+  /** 这本册管什么、登了之后哪一步才走得动——给财务看的一句。 */
+  purpose: string;
+  columns: readonly ParameterColumn[];
+  form: GuidedFormDefinition;
+}
+
+/** 封闭词的中文。集外取值原样回显：坏数据该露出来。 */
+export const parameterValueLabels: Record<string, string> = {
+  RECEIVABLE: '应收',
+  PAYABLE: '应付',
+  NETWORK_INTAKE_ADOPTED: '收寄采用时',
+  EFFECTIVE_DELIVERY_FINALIZED: '妥投定案时',
+  SHIPMENT_MEMBERS_INTAKE_ADOPTED: '委托各件收寄齐时',
+  PER_PARCEL_SELL_TRIAL_SUM: '逐件试算求和',
+  OCCURRENCE_FORMED: '发生项形成时',
+  ACTUAL_FULFILLMENT: '实际履约',
+  BOOKING: '订舱',
+  CANCELLATION: '取消',
+  FAILED_ATTEMPT: '派送未成',
+  WAREHOUSE_WORK_OCCURRED: '仓内作业发生',
+  SOURCE_OCCURRED: '按发生日',
+  CHARGE_CONFIRMED: '按确认日',
+  CONFIRM: '确认费用',
+  CUT_OFF: '截单出账',
+  DAILY: '按日',
+  WEEKLY: '按周',
+  MONTHLY: '按月',
+  true: '采用',
+  false: '不采用',
+};
+
+const options = (...values: string[]) => values.map((value) => ({ value, label: `${parameterValueLabels[value]}（${value}）` }));
+
+const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {}): GuidedFieldSpec => ({
+  path,
+  label,
+  kind: 'text',
+  required: true,
+  ...extra,
+});
+
+const select = (path: string, label: string, values: string[], extra: Partial<GuidedFieldSpec> = {}): GuidedFieldSpec => ({
+  path,
+  label,
+  kind: 'select',
+  required: true,
+  options: options(...values),
+  ...extra,
+});
+
+const account = text('accountId', '结算账户', { hint: '账户册上已登记的结算账户编号' });
+const pricingScope = text('pricingScopeId', '计价范围', { required: false, hint: '只对这一个计价范围生效时填；不填即这一户全部计价范围' });
+const feeItem = text('feeItem', '费用项目', { hint: '本公司自己的费用项目编号，与费用项目映射里登的同一个' });
+const supplier = text('supplierId', '供应商');
+const legalEntity = text('legalEntityId', '本公司主体');
+const currency = text('currency', '币种', { placeholder: 'CNY' });
+
+const weekdayWords = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+export const parameterRegisters: readonly ParameterRegister[] = [
+  {
+    id: 'settlement-account',
+    label: '结算账户',
+    group: 'accounts',
+    purpose: '和谁、以哪个主体、用什么币种结算。费用要落到账户上才算得出来。',
+    columns: [
+      { field: 'account_id', label: '账户' },
+      { field: 'direction', label: '方向' },
+      { field: 'legal_entity_id', label: '本公司主体' },
+      { field: 'counterparty_id', label: '对方' },
+      { field: 'currency', label: '币种' },
+      { field: 'settlement_policy_id', label: '结算政策' },
+      { field: 'responsibility_basis', label: '依据' },
+    ],
+    form: {
+      fields: [
+        text('accountId', '账户编号'),
+        select('direction', '方向', ['RECEIVABLE', 'PAYABLE']),
+        legalEntity,
+        text('counterpartyId', '对方', { hint: '应收填客户账户，应付填供应商' }),
+        currency,
+        text('settlementPolicyId', '结算政策'),
+        text('payerId', '付款方', { required: false, hint: '付款方与对方不同时填' }),
+        text('responsibilityBasis', '依据', { hint: '合同或协议编号' }),
+      ],
+    },
+  },
+  {
+    id: 'supplier-payable-account',
+    label: '供应商应付账户',
+    group: 'accounts',
+    purpose: '供应商账单审核通过后，应付记到哪个账户上。',
+    columns: [
+      { field: 'supplier_id', label: '供应商' },
+      { field: 'legal_entity_id', label: '本公司主体' },
+      { field: 'currency', label: '币种' },
+      { field: 'account_id', label: '应付账户' },
+    ],
+    form: { fields: [supplier, legalEntity, currency, text('accountId', '应付账户', { hint: '账户册上方向为应付的结算账户' })] },
+  },
+  {
+    id: 'pre-acceptance-estimate-adoption',
+    label: '受理前估价',
+    group: 'accounts',
+    purpose: '预付或授信的客户，下单受理前按什么口径估一笔金额来冻结或占用。',
+    columns: [
+      { field: 'account_id', label: '账户' },
+      { field: 'form', label: '口径' },
+      { field: 'pricing_scope_id', label: '计价范围' },
+    ],
+    form: { fields: [account, select('form', '口径', ['PER_PARCEL_SELL_TRIAL_SUM']), pricingScope] },
+  },
+  {
+    id: 'sell-billing-moment-adoption',
+    label: '计费时点',
+    group: 'billing',
+    purpose: '一户的运单在哪个时点形成客户费用。没登，运单走完了也不出费用。',
+    columns: [
+      { field: 'account_id', label: '账户' },
+      { field: 'billing_moment', label: '计费时点' },
+      { field: 'pricing_scope_id', label: '计价范围' },
+    ],
+    form: { fields: [account, select('billingMoment', '计费时点', ['NETWORK_INTAKE_ADOPTED', 'EFFECTIVE_DELIVERY_FINALIZED']), pricingScope] },
+  },
+  {
+    id: 'shipment-billing-moment-adoption',
+    label: '委托计费时点',
+    group: 'billing',
+    purpose: '按整票委托计费的户：委托下各件都收寄齐时形成一笔费用。和逐件计费的户二选一。',
+    columns: [
+      { field: 'account_id', label: '账户' },
+      { field: 'billing_moment', label: '计费时点' },
+      { field: 'pricing_scope_id', label: '计价范围' },
+    ],
+    form: { fields: [account, select('billingMoment', '计费时点', ['SHIPMENT_MEMBERS_INTAKE_ADOPTED']), pricingScope] },
+  },
+  {
+    id: 'fee-item-mapping',
+    label: '费用项目映射',
+    group: 'billing',
+    purpose: '价卡算出的每个费用代码，记成本公司的哪个费用项目。缺一个代码，那一笔就停在映射不全。',
+    columns: [
+      { field: 'pricing_charge_code', label: '计价费用代码' },
+      { field: 'fee_item', label: '费用项目' },
+      { field: 'basis_ref', label: '依据' },
+    ],
+    form: {
+      fields: [
+        text('pricingChargeCode', '计价费用代码', { placeholder: 'BASE_FREIGHT', hint: '价卡上的费用代码' }),
+        feeItem,
+        text('basisRef', '依据'),
+      ],
+    },
+  },
+  {
+    id: 'buy-evaluation-trigger',
+    label: '供应商成本触发',
+    group: 'billing',
+    purpose: '运输环节发生哪种事时，按供应商协议估一笔预期成本。',
+    columns: [
+      { field: 'occurrence_reason', label: '发生原因' },
+      { field: 'moment', label: '时点' },
+      { field: 'fee_item_ref', label: '费用项目' },
+      { field: 'revision', label: '版次' },
+    ],
+    form: {
+      fields: [
+        select('occurrenceReason', '发生原因', ['ACTUAL_FULFILLMENT', 'BOOKING', 'CANCELLATION', 'FAILED_ATTEMPT']),
+        select('moment', '时点', ['OCCURRENCE_FORMED']),
+        { ...feeItem, required: false },
+      ],
+    },
+  },
+  {
+    id: 'reweigh-adjustment-adoption',
+    label: '实测差异调整',
+    group: 'billing',
+    purpose: '收寄实测重量与下单申报不一致时，自动按实测补收或退还差额。不登就不自动调。',
+    columns: [
+      { field: 'account_id', label: '账户' },
+      { field: 'basis', label: '依据' },
+    ],
+    form: { fields: [account, text('basis', '依据', { hint: '合同条款或客户确认的编号' })] },
+  },
+  {
+    id: 'charge-confirmation-condition',
+    label: '确认条件',
+    group: 'confirmation',
+    purpose: '一个费用项目要等到哪件事发生才能确认。',
+    columns: [
+      { field: 'fee_item', label: '费用项目' },
+      { field: 'required_basis_kind', label: '要等的事' },
+    ],
+    form: { fields: [feeItem, select('basisKind', '要等的事', ['EFFECTIVE_DELIVERY_FINALIZED', 'WAREHOUSE_WORK_OCCURRED'])] },
+  },
+  {
+    id: 'charge-attribution',
+    label: '归属日',
+    group: 'confirmation',
+    purpose: '一个费用项目按哪一天归进账期。',
+    columns: [
+      { field: 'fee_item', label: '费用项目' },
+      { field: 'form', label: '归属日' },
+    ],
+    form: { fields: [feeItem, select('form', '归属日', ['SOURCE_OCCURRED', 'CHARGE_CONFIRMED'])] },
+  },
+  {
+    id: 'settlement-moment',
+    label: '结算时点',
+    group: 'confirmation',
+    purpose: '放行哪几步结算动作：确认费用、截单出账。没登的那一步在费用页、对账页上会被拦下。',
+    columns: [{ field: 'moment', label: '放行的一步' }],
+    form: { fields: [select('moment', '放行的一步', ['CONFIRM', 'CUT_OFF'])] },
+  },
+  {
+    id: 'statement-arrangement',
+    label: '对账安排',
+    group: 'confirmation',
+    purpose: '一户按哪个时区、每天几点截单。改了只作用于此后的归属日。',
+    columns: [
+      { field: 'account_id', label: '账户' },
+      { field: 'timezone_name', label: '时区' },
+      { field: 'cutoff_minute', label: '截单时刻' },
+      { field: 'revision', label: '版次' },
+    ],
+    form: {
+      fields: [
+        account,
+        text('timeZone', '时区', { placeholder: 'Asia/Shanghai' }),
+        { path: 'cutoffMinute', label: '截单时刻（当天第几分钟）', kind: 'integer', required: true, allowZero: true, hint: '0 到 1439；18:00 截单填 1080' },
+      ],
+      validate: (_values, payload) =>
+        typeof payload.cutoffMinute === 'number' && payload.cutoffMinute > 1439 ? '截单时刻在 0 到 1439 之间' : null,
+    },
+  },
+  {
+    id: 'statement-cycle',
+    label: '对账周期',
+    group: 'confirmation',
+    purpose: '一户每一期截到哪一天：按日、按周几、按每月几号。',
+    columns: [
+      { field: 'account_id', label: '账户' },
+      { field: 'cycle_kind', label: '周期' },
+      { field: 'closing_weekday', label: '周截日' },
+      { field: 'closing_month_day', label: '月截日' },
+      { field: 'since_date', label: '起算日' },
+    ],
+    form: {
+      fields: [
+        account,
+        select('kind', '周期', ['DAILY', 'WEEKLY', 'MONTHLY']),
+        { path: 'closingWeekday', label: '周截日', kind: 'integer', allowZero: true, hint: '按周时填：0 星期日，1 星期一……6 星期六' },
+        { path: 'closingMonthDay', label: '月截日', kind: 'integer', allowZero: true, hint: '按月时填：1 到 28 号，0 为月末' },
+        { path: 'since', label: '起算日', kind: 'date', required: true },
+      ],
+      validate: (_values, payload) => {
+        if (payload.kind === 'WEEKLY' && payload.closingWeekday === undefined) return '按周要填周截日';
+        if (payload.kind === 'MONTHLY' && payload.closingMonthDay === undefined) return '按月要填月截日';
+        if (payload.kind !== 'WEEKLY' && payload.closingWeekday !== undefined) return '不是按周，请把周截日清空';
+        if (payload.kind !== 'MONTHLY' && payload.closingMonthDay !== undefined) return '不是按月，请把月截日清空';
+        return null;
+      },
+    },
+  },
+  {
+    id: 'supplier-audit-authority',
+    label: '审核授权',
+    group: 'payable-audit',
+    purpose: '一家供应商的账单由谁审核。',
+    columns: [
+      { field: 'supplier_id', label: '供应商' },
+      { field: 'legal_entity_id', label: '本公司主体' },
+      { field: 'auditor_id', label: '审核人' },
+    ],
+    form: { fields: [supplier, legalEntity, text('auditorId', '审核人')] },
+  },
+  {
+    id: 'audit-escalation-ceiling',
+    label: '升级上限',
+    group: 'payable-audit',
+    purpose: '审核人能自己放行的差异上限，超过就要升级。',
+    columns: [
+      { field: 'supplier_id', label: '供应商' },
+      { field: 'legal_entity_id', label: '本公司主体' },
+      { field: 'currency', label: '币种' },
+      { field: 'ceiling_minor', label: '上限' },
+    ],
+    form: {
+      fields: [
+        supplier,
+        legalEntity,
+        currency,
+        { path: 'ceilingMinor', label: '上限', kind: 'integer', required: true, allowZero: true, hint: '最小货币单位的整数，例如 1,000.00 元填 100000' },
+      ],
+    },
+  },
+  {
+    id: 'operating-basis-adoption',
+    label: '经营口径',
+    group: 'operating',
+    purpose: '经营核算按哪几种口径出数：按预估、按已确认。',
+    columns: [
+      { field: 'adopt_estimated', label: '预估口径' },
+      { field: 'adopt_confirmed', label: '已确认口径' },
+    ],
+    form: {
+      fields: [
+        { path: 'estimated', label: '采用预估口径', kind: 'boolean' },
+        { path: 'confirmed', label: '采用已确认口径', kind: 'boolean' },
+      ],
+    },
+  },
+];
+
+/** 登记口答复的中文。 */
+export const parameterOutcomeLabels: Record<string, string> = {
+  REGISTERED: '已登记',
+  ALREADY_REGISTERED: '此前已登记过同样的内容',
+  CONFLICT: '同一格已登过不同的内容，不覆盖；要改请联系实施核对',
+  TARGET_MISSING: '指向的结算账户还没登记',
+  CURRENCY_NOT_ENABLED: '这个币种本公司还没启用',
+};
+
+/** 停着的计费：停在哪里、为什么。停因的中文说到「去补哪一格」为止。 */
+export const stallCauseLabels: Record<string, string> = {
+  SELL_BILLING_MOMENT_NOT_ADOPTED: '这一户还没登计费时点',
+  SELL_BILLING_MOMENT_SCOPE_ABSENT: '计费时点没登到这个计价范围',
+  SETTLEMENT_ACCOUNT_NOT_REGISTERED: '结算账户还没登记',
+  SETTLEMENT_POLICY_NOT_ADOPTED: '结算政策还没采用',
+  PARCEL_HAS_NO_COMMERCIAL_RESOLUTION: '运单没有归到客户账户',
+  OCCURRENCE_REASON_NOT_REGISTERED: '这种发生原因还没登供应商成本触发',
+  FEE_ITEM_NOT_REGISTERED: '费用项目还没登',
+  FEE_ITEM_MAPPING_INCOMPLETE: '有计价费用代码还没映射到费用项目',
+  REWEIGH_ADJUSTMENT_NOT_ADOPTED: '实测差异调整还没采用',
+  REWEIGH_ADJUSTMENT_EXCEEDS_CHARGE: '实测差异退还超过了费用本身',
+  PRICE_CARD_NOT_CONFIGURED: '没有可用的价卡',
+  PRICE_CARD_APPLICABILITY_CONFLICT: '同时有两张价卡适用',
+  PRICING_INPUT_UNAVAILABLE: '计价要用的重量或地址还没有',
+  EVALUATION_PENDING_JUDGMENT: '计价待人工判断',
+  EVALUATION_UNRATABLE: '价卡算不出这一件',
+  EVALUATION_CONFLICT: '计价结果冲突',
+  EVALUATION_FAILED: '计价失败',
+  AMOUNT_ROUNDING_UNDECLARED: '价卡没声明舍入',
+  CONVERSION_STEP_MISSING: '缺币种折算',
+};
+
+export const stallSourceLabels: Record<string, string> = {
+  SELL_INITIATION: '客户费用 · 还没发起计价',
+  SELL_REQUEST: '客户费用 · 计价停下',
+  BUY_INITIATION: '供应商成本 · 还没发起计价',
+  BUY_REQUEST: '供应商成本 · 计价停下',
+};
+
+export interface SettlementParameterRow {
+  register: string;
+  fields: Record<string, string>;
+}
+
+/** 一格的显示文字：封闭词译中文，周截日译星期几，时刻截到分钟，上限按同一行的币种写成主单位。 */
+export function parameterCellText(field: string, value: string | undefined, row: Record<string, string> = {}): string {
+  if (value === undefined || value === '') return '—';
+  if (field === 'ceiling_minor') return formatMoney(value, row.currency ?? '');
+  if (field === 'closing_weekday') return weekdayWords[Number(value)] ?? value;
+  if (field === 'closing_month_day') return value === '0' ? '月末' : `${value} 号`;
+  if (field === 'cutoff_minute') {
+    const minute = Number(value);
+    if (!Number.isInteger(minute)) return value;
+    return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+  }
+  return parameterValueLabels[value] ?? value;
+}
+
+export function rowsOfRegister(rows: readonly SettlementParameterRow[], register: string): SettlementParameterRow[] {
+  return rows.filter((row) => row.register === register);
+}
+
+export function registersOfGroup(group: ParameterGroup): ParameterRegister[] {
+  return parameterRegisters.filter((register) => register.group === group);
+}
+
+export function stallCauseText(cause: string | undefined): string {
+  if (!cause) return '—';
+  return stallCauseLabels[cause] ?? cause;
+}

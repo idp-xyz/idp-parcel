@@ -27,6 +27,7 @@ import { problemNote } from './presentation';
 import { AmountCell, TwoLine, technicalRows } from './ops-ui';
 import { adjustmentText, feeItemLabel, parcelFromRef, pricedWeightLabel, pricedWeightText, sourceFactLabel, supersededByText, weightBasisText } from './ops-refs';
 import { namedRef, usePartyNames, type PartyNames } from './party-names';
+import { useRefdataNames } from '../use-refdata-names';
 
 // 费用与计费页（主责上下文 settlement-accounting：费用项目、费用明细与费用调整的版本与依据）。
 // 页头与列只说运营的话；上下文名、用例号与各种引用都留在本文件的注释和每行的「技术详情」折叠里。
@@ -43,7 +44,8 @@ const info = moduleInfoById['charges-billing'];
 //
 // 确认时固定的七项（责任法人、结算相对方、收付方向、结算账户、合同或责任依据、主要计费范围、来源事实，ADR-0087 决定一）
 // 未确认行整键不出现，那是「这一行还没确认」的正面形状；页面不为它们补默认值、不由别处推断。主列里只拿其中两项给人看
-// （结算相对方转写成客户名、来源事实解析成包裹号），其余进技术详情。
+// （结算相对方转写成客户名、来源事实解析成包裹号），其余进技术详情。确认前这两列改读读口另给的两格：形成费用的计价请求
+// 指名的包裹，与形成时已登好、确认时才固定的相对方——都是册上已有的事实，标「待确认」，不是页面猜的。
 
 // —— 客户费用签 ——
 
@@ -53,6 +55,9 @@ function parcelCell(row: CustomerChargeRecord) {
   if (parcel) return <span className="font-mono type-body leading-4 text-idpxyz-textBright">{parcel}</span>;
   const family = sourceFactLabel(row.sourceFact);
   if (family) return <span className="text-idpxyz-text">{family}</span>;
+  if (row.parcels && row.parcels.length > 0) {
+    return <span className="font-mono type-body leading-4 text-idpxyz-textBright">{row.parcels.join('、')}</span>;
+  }
   // 未确认行上来源事实整键不出现：包裹在确认时才随来源事实固定到这一行，不是漏登。
   return (
     <span className="text-idpxyz-textMuted" title="来源事实在费用确认时固定到这一行">
@@ -62,6 +67,10 @@ function parcelCell(row: CustomerChargeRecord) {
 }
 
 function customerCell(row: CustomerChargeRecord, names: PartyNames) {
+  if (!row.counterparty && row.pendingCounterparty) {
+    const ref = namedRef(names.party(row.pendingCounterparty), row.pendingCounterparty);
+    return <TwoLine primary={ref.primary} secondary={`${ref.secondary ? `${ref.secondary} · ` : ''}确认时固定`} />;
+  }
   if (!row.counterparty) {
     return (
       <span className="text-idpxyz-textMuted" title="结算相对方在费用确认时固定到这一行">
@@ -158,7 +167,7 @@ function CustomerChargesTable({ names, onChargePick }: { names: PartyNames; onCh
   const conditions = registryConditions('customer-charge', { q: useSettledKeyword(search) });
   const { answer, pagination, retry } = useCatalogueCursor(conditions, loadCustomerCharges);
   const charges = answer?.kind === 'outcome' ? answer.body.charges : [];
-  const visibleCharges = charges.filter((row) => matchesSearch(refine, [names.party(row.counterparty), feeItemLabel(row.feeItem)]));
+  const visibleCharges = charges.filter((row) => matchesSearch(refine, [names.party(row.counterparty ?? row.pendingCounterparty), feeItemLabel(row.feeItem)]));
   const confirmed = charges.filter((row) => row.stage === 'CONFIRMED').length;
 
   return (
@@ -306,6 +315,8 @@ function SupplierExpectedCostsTable() {
  * 「运营决定」签接的是费用确认与调整登记两个口：调整仍只由它的唯一创建用例形成，页面只是把那个口接进来。
  */
 export function ChargesBillingPage() {
+  // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
+  useRefdataNames();
   // 参与方名称一问放在页级，两签共用，切签不重问。
   const names = usePartyNames();
   const [charge, setCharge] = useState<string | null>(null);

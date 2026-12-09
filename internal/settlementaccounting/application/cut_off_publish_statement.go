@@ -296,6 +296,19 @@ type StatementResult struct {
 	hasRecord    bool
 	continuation string
 	handoff      string
+	// refusal 只随发布口的`未受理`在场：哪一格不成立、为什么，给填单的人看。`未受理`在这一口有十来条来路（日期写错、
+	// 费用不在册、列了别户的费用、截单时间填了将来……），只答一个词，填单的人分不出该改哪一格。
+	refusal string
+}
+
+// notAccepted 是发布口的`未受理`，带一句给填单的人看的原因。
+func notAccepted(refusal string) StatementResult {
+	return StatementResult{outcome: StatementNotAccepted, refusal: refusal}
+}
+
+// Refusal 是`未受理`的原因散文，没有时为空串。前端原样示出，不据此分支。
+func (result StatementResult) Refusal() string {
+	return result.refusal
 }
 
 func (result StatementResult) Outcome() StatementOutcome {
@@ -381,11 +394,11 @@ func (handler *CutOffPublishStatementHandler) Publish(
 ) (StatementResult, error) {
 	last, err := domain.ParseAttributionDate(command.LastAttributionDate)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAccepted("本期最后归属日要写成 YYYY-MM-DD 的日期"), nil
 	}
 	intent, err := publicationIntentOf(command)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAccepted(fmt.Sprintf("结算账户、账期与版本三格要填全：%v", err)), nil
 	}
 	subject := intentSubject(intent)
 
@@ -405,14 +418,14 @@ func (handler *CutOffPublishStatementHandler) Publish(
 	for _, raw := range command.ChargeIDs {
 		chargeID, err := domain.NewCustomerChargeID(raw)
 		if err != nil {
-			return StatementResult{outcome: StatementNotAccepted}, nil
+			return notAccepted(fmt.Sprintf("费用标识 %q 不成立", raw)), nil
 		}
 		charge, chargeFound, err := handler.deps.Charges.FindByID(ctx, command.TenantID, chargeID)
 		if err != nil {
 			return statementUndecided(StatementChargeStoreUnavailable, raw), nil
 		}
 		if !chargeFound {
-			return StatementResult{outcome: StatementNotAccepted}, nil
+			return notAccepted(fmt.Sprintf("费用 %s 不在本公司的费用册上", raw)), nil
 		}
 		if charge.Stage() != domain.ChargeConfirmed {
 			// 未确认费用进不了截单快照：先确认再来——后到费用归后续账期，不回填。先于判归属日拒，
@@ -421,7 +434,7 @@ func (handler *CutOffPublishStatementHandler) Publish(
 		}
 		if facts, _ := charge.ConfirmedFacts(); facts.SettlementAccount != intent.Account {
 			// 列了别户的费用是提交矛盾，整笔拒。先于判归属日：否则会照别户的对账安排判出一个归属日并落库。
-			return StatementResult{outcome: StatementNotAccepted}, nil
+			return notAccepted(fmt.Sprintf("费用 %s 属结算账户 %s，一张单只收 %s 的费用", raw, facts.SettlementAccount, intent.Account)), nil
 		}
 		charges = append(charges, charge)
 	}
@@ -449,7 +462,7 @@ func (handler *CutOffPublishStatementHandler) Publish(
 		return StatementResult{outcome: StatementChargeNotConfirmed}, nil
 	}
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAccepted(fmt.Sprintf("按这些费用起不了对账单草稿：%v", err)), nil
 	}
 	declared := command.DeclaredTotalMinor
 	if command.CarryUnbilledAdjustments {
@@ -463,7 +476,10 @@ func (handler *CutOffPublishStatementHandler) Publish(
 		// 申报方据此知道差在哪几件。
 		return StatementResult{outcome: StatementImbalanceOutcome, exclusions: admission.exclusions}, nil
 	} else if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		if command.CutOffAt.After(command.PublishedAt) {
+			return notAccepted("截单时间晚于现在：截单时间是这次截单的时点，填现在或之前的时刻"), nil
+		}
+		return notAccepted(fmt.Sprintf("对账单发布不成立：%v", err)), nil
 	}
 
 	zone, zoneRead := handler.accountTimeZone(ctx, command.TenantID, intent.Account)
@@ -685,7 +701,7 @@ func (handler *CutOffPublishStatementHandler) admit(
 				return cutAdmission{}, statementUndecided(StatementChargeStoreUnavailable, charge.ID().String()), true
 			}
 			if charge, err = charge.WithAttributionDate(recorded); err != nil {
-				return cutAdmission{}, StatementResult{outcome: StatementNotAccepted}, true
+				return cutAdmission{}, notAccepted(fmt.Sprintf("费用 %s 记不上归属日：%v", charge.ID(), err)), true
 			}
 			date = recorded
 		}

@@ -7,7 +7,7 @@ import { currencyMinorScale } from '../refdata-names';
 import { useRefdataNames } from '../use-refdata-names';
 import { RefLink } from '../party/RefLink';
 import { refHash } from '../party/ref-links';
-import { formatMoney } from '../settlement/money';
+import { formatMinorAmount } from '../settlement/money';
 import type { PreAcceptanceEstimateRecord } from '../settlement/api';
 import type { ShipmentRequestDetail } from './api';
 import { holdPhraseOf } from './detail-now';
@@ -195,7 +195,7 @@ function EstimateSection({ section, raw }: { section: EstimateSectionView; raw: 
   const scaleMissing = raw !== undefined && scale === undefined;
   const technical = [
     ...section.technical,
-    ...(raw && scale !== undefined ? [{ label: '估价合计（最小币单位）', value: formatMoney(raw.totalAmount, raw.currency) }] : []),
+    ...(raw && scale !== undefined ? [{ label: '估价合计（最小币单位）', value: formatMinorAmount(raw.totalAmount, raw.currency) }] : []),
   ];
   const holdCoversTotal = section.occupations.length > 0;
   return (

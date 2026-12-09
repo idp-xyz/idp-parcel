@@ -23,6 +23,8 @@ type settlementCatalogueWiring struct {
 	auditedPayables             settlementhttp.AuditedPayableCatalogueReader
 	settlementFundsApplications settlementhttp.FundsApplicationCatalogueReader
 	settlementOperatingResults  settlementhttp.OperatingCatalogueReader
+	settlementParameters        settlementhttp.SettlementParameterReader
+	parameterRegistration       settlementhttp.ParameterRegistrar
 }
 
 func init() {
@@ -37,6 +39,8 @@ func init() {
 			"/settlement-operating-results":        {method: http.MethodGet, face: operationsReadFace(), probe: "/settlement-operating-results?registry=operating-result"},
 			"/settlement-supplier-bill-lines":      {method: http.MethodGet, face: operationsReadFace(), probe: "/settlement-supplier-bill-lines?claim=SYN-PROBE&version=v1"},
 			"/settlement-audited-payables":         {method: http.MethodGet, face: operationsReadFace()},
+			"/settlement-parameters":               {method: http.MethodGet, face: operationsReadFace()},
+			"/settlement-parameter-registrations":  {method: http.MethodPost, face: registryWriteFace()},
 		},
 		build: func(sources endpointSources) (settlementCatalogueWiring, error) {
 			none := settlementCatalogueWiring{}
@@ -71,10 +75,20 @@ func init() {
 			if err != nil {
 				return none, err
 			}
+			settlementParameters, err := sapostgres.NewSettlementParameters(sources.db)
+			if err != nil {
+				return none, err
+			}
+			parameterRegistration, err := buildSettlementParameterRegistrar(sources.db)
+			if err != nil {
+				return none, err
+			}
 			return settlementCatalogueWiring{
-				settlementCharges:    settlementCharges,
-				pricedWeights:        pricedWeightBridge{origins: pricedWeights},
-				settlementStatements: settlementStatements,
+				settlementParameters:  settlementParameters,
+				parameterRegistration: parameterRegistration,
+				settlementCharges:     settlementCharges,
+				pricedWeights:         pricedWeightBridge{origins: pricedWeights},
+				settlementStatements:  settlementStatements,
 				// 存在争议的单读的是对账单册同一张表、同一套列，同一个适配器两口共用。
 				settlementDisputed:          settlementStatements,
 				settlementStatementLines:    settlementStatements,
@@ -105,6 +119,9 @@ func init() {
 				// 供应商账单与应付页（票 document-numbering/11）：一份账单的各行连同匹配与审核去向，与审核应付册。
 				{Pattern: "/settlement-supplier-bill-lines", Handler: settlementhttp.NewQuerySupplierBillLinesEndpoint(settlementCatalogueIntake, wiring.supplierBillLines)},
 				{Pattern: "/settlement-audited-payables", Handler: settlementhttp.NewQueryAuditedPayablesEndpoint(settlementCatalogueIntake, wiring.auditedPayables)},
+				// 结算参数页：各本参数册登了什么、哪些计费还停着，与这几本册的在线登记口（受控批量口 parcel-settlement-register 收同一份载荷）。
+				{Pattern: "/settlement-parameters", Handler: settlementhttp.NewQuerySettlementParametersEndpoint(settlementCatalogueIntake, wiring.settlementParameters)},
+				{Pattern: "/settlement-parameter-registrations", Handler: settlementhttp.NewRegisterParameterEndpoint(channels.operatorRegistries.settlement, wiring.parameterRegistration)},
 			}
 		},
 	})

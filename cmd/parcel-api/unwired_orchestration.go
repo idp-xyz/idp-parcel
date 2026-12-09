@@ -29,6 +29,7 @@ import (
 	commercialports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 	govports "go.idp.xyz/idp-parcel/internal/pilotgovernance/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
 	settlementapp "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	settlementdomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	settlementports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
@@ -2442,6 +2443,17 @@ func (unwiredSettlementFundsApplications) ListExternalFundsFacts(
 
 // unwiredSettlementOperatingResults 的方法表与 settlementports.OperatingCatalogueRead
 // 逐一对上。
+// unwiredSettlementParameters 同上各格：结算参数页的读口与登记口在测试里没接库时如实答未接。
+type unwiredSettlementParameters struct{}
+
+func (unwiredSettlementParameters) ListSettlementParameters(context.Context, settlementdomain.TenantID) ([]settlementports.SettlementParameterRow, error) {
+	return nil, errOrchestrationNotWired
+}
+
+func (unwiredSettlementParameters) RegisterParameter(context.Context, settlementhttp.ParameterRegistration) (settlementhttp.ParameterAnswer, error) {
+	return settlementhttp.ParameterAnswer{}, errOrchestrationNotWired
+}
+
 type unwiredSettlementOperatingResults struct{}
 
 func (unwiredSettlementOperatingResults) ListOperatingResults(

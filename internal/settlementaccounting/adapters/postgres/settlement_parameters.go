@@ -1,0 +1,126 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
+
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
+)
+
+// SettlementParameters 是管理台「结算参数」页的读面：各本参数册按列原样读出，加上停着的计费。它只读，写入方仍是各册自己的
+// 登记用例。
+type SettlementParameters struct {
+	db *bentopg.DB
+}
+
+func NewSettlementParameters(db *bentopg.DB) (*SettlementParameters, error) {
+	if db == nil {
+		return nil, fmt.Errorf("settlement accounting postgres: db is nil")
+	}
+	return &SettlementParameters{db: db}, nil
+}
+
+var _ ports.SettlementParameterRead = (*SettlementParameters)(nil)
+
+// settlementParameterRegisters 是开在线登记口的那几本册与它们的表。表名写死在这里，不从请求来。
+var settlementParameterRegisters = []struct{ register, table, order string }{
+	{"settlement-account", "settlement_account", "direction, account_id"},
+	{"supplier-payable-account", "supplier_payable_account", "supplier_id, legal_entity_id, currency"},
+	{"pre-acceptance-estimate-adoption", "pre_acceptance_estimate_adoption", "account_id"},
+	{"sell-billing-moment-adoption", "sell_billing_moment_adoption", "account_id"},
+	{"shipment-billing-moment-adoption", "shipment_billing_moment_adoption", "account_id"},
+	{"fee-item-mapping", "fee_item_mapping", "pricing_charge_code"},
+	{"buy-evaluation-trigger", "buy_evaluation_trigger", "occurrence_reason, revision"},
+	{"reweigh-adjustment-adoption", "reweigh_adjustment_adoption", "account_id"},
+	{"charge-confirmation-condition", "charge_confirmation_condition", "fee_item"},
+	{"charge-attribution", "charge_attribution", "fee_item"},
+	{"settlement-moment", "settlement_moment", "moment"},
+	{"statement-arrangement", "statement_arrangement", "account_id, revision"},
+	{"statement-cycle", "statement_cycle", "account_id, since_date"},
+	{"supplier-audit-authority", "supplier_audit_authority", "supplier_id, legal_entity_id"},
+	{"audit-escalation-ceiling", "audit_escalation_ceiling", "supplier_id, legal_entity_id, currency"},
+	{"operating-basis-adoption", "operating_basis_adoption", "recorded_at"},
+}
+
+// rowAsText 把一行读成「列名 → 串」：时刻经 to_jsonb 成 ISO 串，空格丢掉。租户与入库时刻不是这本册的内容，不出。
+const rowAsText = `(SELECT jsonb_object_agg(key, value #>> '{}') FROM jsonb_each(to_jsonb(t) - 'tenant_id' - 'inserted_at')
+                     WHERE jsonb_typeof(value) <> 'null')`
+
+// billingStallsSQL 列还停着的计费，判据同 evaluation_resumption.go 的 stalledEvaluationsSQL 那四支：发起停办之后还没有请求，
+// 请求停下之后还没有续办出下一代。
+const billingStallsSQL = `
+SELECT jsonb_build_object('source', 'SELL_INITIATION', 'subject', s.parcel_id, 'moment', s.billing_moment,
+                          'account', s.settlement_account_id, 'cause', s.stop_cause, 'stoppedAt', s.stopped_at)
+  FROM settlement_accounting.sell_evaluation_initiation_stall s
+ WHERE s.tenant_id = $1 AND s.closed_at IS NULL
+   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.sell_evaluation_request r
+                    WHERE r.tenant_id = s.tenant_id AND r.parcel_id = s.parcel_id AND r.billing_moment = s.billing_moment)
+UNION ALL
+SELECT jsonb_build_object('source', 'BUY_INITIATION', 'subject', b.occurrence_id, 'moment', b.occurrence_reason,
+                          'cause', b.stop_cause, 'stoppedAt', b.stopped_at)
+  FROM settlement_accounting.buy_evaluation_initiation_stall b
+ WHERE b.tenant_id = $1
+   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request r
+                    WHERE r.tenant_id = b.tenant_id AND r.occurrence_id = b.occurrence_id
+                      AND r.occurrence_version = b.occurrence_version)
+UNION ALL
+SELECT jsonb_build_object('source', 'SELL_REQUEST', 'subject', q.parcel_id, 'moment', q.billing_moment,
+                          'account', q.account_id, 'cause', q.stop_cause, 'stoppedAt', q.stopped_at)
+  FROM settlement_accounting.sell_evaluation_request q
+ WHERE q.tenant_id = $1 AND q.stop_cause IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.sell_evaluation_request n
+                    WHERE n.tenant_id = q.tenant_id AND n.previous_request_id = q.request_id)
+UNION ALL
+SELECT jsonb_build_object('source', 'BUY_REQUEST', 'subject', q.occurrence_id, 'moment', q.occurrence_reason,
+                          'cause', q.stop_cause, 'stoppedAt', q.stopped_at)
+  FROM settlement_accounting.evaluation_request q
+ WHERE q.tenant_id = $1 AND q.stop_cause IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request n
+                    WHERE n.tenant_id = q.tenant_id AND n.previous_request_id = q.request_id)`
+
+func (parameters *SettlementParameters) ListSettlementParameters(ctx context.Context, tenant domain.TenantID) ([]ports.SettlementParameterRow, error) {
+	querier, err := parameters.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list settlement parameters: %w", err)
+	}
+	var listed []ports.SettlementParameterRow
+	read := func(register, sql string) error {
+		rows, err := querier.Query(ctx, sql, tenant.String())
+		if err != nil {
+			return fmt.Errorf("list settlement parameters %s: %w", register, err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var raw []byte
+			if err := rows.Scan(&raw); err != nil {
+				return fmt.Errorf("list settlement parameters %s: %w", register, err)
+			}
+			fields := map[string]string{}
+			var decoded map[string]any
+			if err := json.Unmarshal(raw, &decoded); err != nil {
+				return fmt.Errorf("list settlement parameters %s: %w", register, err)
+			}
+			for key, value := range decoded {
+				if value != nil {
+					fields[key] = fmt.Sprint(value)
+				}
+			}
+			listed = append(listed, ports.SettlementParameterRow{Register: register, Fields: fields})
+		}
+		return rows.Err()
+	}
+	for _, book := range settlementParameterRegisters {
+		sql := fmt.Sprintf(`SELECT %s FROM settlement_accounting.%s t WHERE t.tenant_id = $1 ORDER BY %s`, rowAsText, book.table, book.order)
+		if err := read(book.register, sql); err != nil {
+			return nil, err
+		}
+	}
+	if err := read("billing-stall", `SELECT row FROM (`+billingStallsSQL+`) AS stalls(row) ORDER BY row->>'stoppedAt'`); err != nil {
+		return nil, err
+	}
+	return listed, nil
+}

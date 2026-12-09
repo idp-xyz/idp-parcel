@@ -207,6 +207,8 @@ func serveCustomerCharges(
 			SettlementAccount:    row.SettlementAccount,
 			ContractBasis:        row.ContractBasis,
 			PrimaryChargingScope: row.PrimaryChargingScope,
+			Parcels:              row.Parcels,
+			PendingCounterparty:  row.PendingCounterparty,
 			SourceFact:           row.SourceFact,
 			FormedAt:             rfc3339(row.FormedAt),
 			ConfirmedAt:          optionalInstant(row.ConfirmedAt),
@@ -327,6 +329,9 @@ type customerChargeBody struct {
 	Superseded   bool                   `json:"superseded,omitempty"`
 	SupersededBy string                 `json:"supersededBy,omitempty"`
 	Adjustments  []chargeAdjustmentBody `json:"adjustments"`
+	// parcels 是形成这笔费用的计价请求指名的包裹；pendingCounterparty 是确认时才固定的相对方，确认后整键不出现。
+	Parcels             []string `json:"parcels"`
+	PendingCounterparty string   `json:"pendingCounterparty,omitempty"`
 	// 计价重量与它的来源。读口没答的评价这几键整个不出现。键名写在 pricedWeightBody 一处，调整行嵌同一份。
 	pricedWeightBody
 }

@@ -16,6 +16,7 @@ import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
 import type { RangedAuditAnswer, RangedAuditPayload } from './supplier-bill-audit';
+import type { SettlementParameterRow } from './parameters';
 
 export type { ApiResult } from '../catalogue-api';
 
@@ -82,6 +83,10 @@ export interface CustomerChargeRecord {
   contractBasis?: string;
   primaryChargingScope?: string;
   sourceFact?: string;
+  /** 形成这笔费用的计价请求指名的包裹；确认前来源事实还空着时，靠它认出是哪一票。老的读口不给时缺席。 */
+  parcels?: string[];
+  /** 确认时才固定到这一行的结算相对方（形成时已登在确认事实册上）；确认后整键不出现，以 counterparty 为准。 */
+  pendingCounterparty?: string;
   formedAt: string;
   confirmedAt?: string;
   requiredBasisKind?: string;
@@ -931,4 +936,21 @@ export type SupplierBillAuditResponseBody = RangedAuditAnswer;
 
 export function auditSupplierBillLine(payload: SupplierBillAuditPayload): Promise<ApiResult<SupplierBillAuditResponseBody>> {
   return postMasterData<SupplierBillAuditResponseBody>('/settlement-supplier-bill-audits', payload);
+}
+
+// —— 结算参数页（GET /settlement-parameters、POST /settlement-parameter-registrations）——
+
+export interface SettlementParametersResponseBody {
+  outcome: string;
+  rows: SettlementParameterRow[];
+}
+
+/** 各本结算参数册登了什么，连同停着的计费（register 为 billing-stall）。不翻页：整租户不过几十行。 */
+export function listSettlementParameters(): Promise<ApiResult<SettlementParametersResponseBody>> {
+  return exchangeMasterData<SettlementParametersResponseBody>('/settlement-parameters');
+}
+
+/** 登一行结算参数：kind 点名哪本册，document 是那本册的登记内容，租户由服务端取登录身份。 */
+export function registerSettlementParameter(kind: string, document: unknown): Promise<ApiResult<RegistrationResponseBody>> {
+  return postMasterData<RegistrationResponseBody>('/settlement-parameter-registrations', { kind, document });
 }

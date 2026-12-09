@@ -25,6 +25,7 @@ import {
 import { pageEmptyNote } from './list-conditions';
 import { fundsRegistrationSnapshotHints, fundsRegistrationTitles, problemNote, scopePostingText } from './presentation';
 import { formatMoney, technicalRows } from './ops-ui';
+import { useRefdataNames } from '../use-refdata-names';
 
 // 收付款核销页（主责上下文 settlement-accounting，UC-SA-005 映射外部收付款并形成运营核销）。接 GET /settlement-funds-applications，
 // 资金事实册只有一本、不设 registry 分派。
@@ -90,9 +91,9 @@ const columns: ListColumn<ExternalFundsFactRecord>[] = [
     // 未核销是第一类结果不是尾差，不得被默认费用吞并；未核销不为零时亮出来。
     render: (row) => (
       <span>
-        {formatMoney(row.appliedAmount, '')} /{' '}
+        {formatMoney(row.appliedAmount, '', row.currency)} /{' '}
         <span className={row.unappliedAmount !== '0' ? 'text-idpxyz-textBright' : 'text-idpxyz-textMuted'}>
-          {formatMoney(row.unappliedAmount, '')}
+          {formatMoney(row.unappliedAmount, '', row.currency)}
         </span>
       </span>
     ),
@@ -122,6 +123,8 @@ const columns: ListColumn<ExternalFundsFactRecord>[] = [
  * 采用；手工口 ADR-0236），映射与核销不在本签。
  */
 export function SettlementApplicationPage() {
+  // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
+  useRefdataNames();
   const mayRegister = useMayMakeDecision('EXTERNAL_FUNDS_FACT_ADOPTION');
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">

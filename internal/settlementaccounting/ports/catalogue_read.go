@@ -86,6 +86,12 @@ type CustomerChargeCatalogueRow struct {
 	SupersededBy string
 	// Adjustments 是挂在这一笔上的调整，按形成时点。空切片表示没有。
 	Adjustments []CustomerChargeAdjustmentEntry
+	// Parcels 是形成这笔费用的计价请求指名的包裹（委托级请求是当时的各件），按包裹号。确认前上面的来源事实还空着，财务要
+	// 靠它认出这是哪一票的费用；确认后它与来源事实指的是同一件。
+	Parcels []string
+	// PendingCounterparty 是费用形成时已登好、确认时才固定到这一行的结算相对方（确认事实册）。确认后为空串，以 Counterparty
+	// 为准：两格不同时出现，页面不必判哪一格作数。
+	PendingCounterparty string
 }
 
 // CustomerChargeAdjustmentEntry 是客户费用册上的一笔调整，照调整册转写。

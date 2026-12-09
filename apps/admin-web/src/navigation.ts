@@ -167,6 +167,8 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'settlement-application', label: '收付款核销', icon: 'settlement-application' },
       { id: 'cod-ledger', label: '代收货款', icon: 'cod-ledger' },
       { id: 'operating-metrics', label: '经营核算', icon: 'operating-metrics' },
+      // 结算参数是公司自己登的计费与对账取值，账务各页都靠它走得动；用得最少，排在账务最末。
+      { id: 'settlement-parameters', label: '结算参数', icon: 'settlement-parameters' },
     ],
   },
   {
@@ -337,6 +339,7 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'supplier-bills': ReceiptText,
   'settlement-application': Banknote,
   'operating-metrics': LineChart,
+  'settlement-parameters': SlidersHorizontal,
   'cod-ledger': Coins,
   'stage-admission': ShieldCheck,
   'template-preview': FlaskConical,
@@ -770,6 +773,12 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '结算与经营核算（settlement-accounting）',
     source:
       'docs/application/settlement-accounting/UC-SA-005-MAP-EXTERNAL-FUNDS-AND-APPLY-SETTLEMENT.md 与 CONTEXT.md「核销」「真实收付映射」',
+  },
+  'settlement-parameters': {
+    title: '结算参数',
+    summary: '计费时点、费用项目映射、确认与对账安排、供应商应付与审核：账务各页靠这些参数走得动。',
+    owner: '结算与经营核算（settlement-accounting）',
+    source: 'dox/contexts/settlement-accounting.md 结算参数的在线登记',
   },
   'operating-metrics': {
     title: '经营核算',

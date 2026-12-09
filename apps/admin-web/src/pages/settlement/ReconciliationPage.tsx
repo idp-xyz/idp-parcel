@@ -33,6 +33,7 @@ import { namedRef, usePartyNames, type PartyNames } from './party-names';
 import { disputedOnlyOf, reconciliationHash } from './reconciliation-address';
 import { StatementDisputePanel } from './StatementDisputePanel';
 import { disputeLabel, disputeNumberName, openDisputesOf } from './dispute-forms';
+import { useRefdataNames } from '../use-refdata-names';
 
 // 对账单页（主责上下文 settlement-accounting「结算账户、对账与争议」）。客户对账单接 GET /settlement-statements?registry=customer-statement；
 // 「只看有未了结异议的」换接 GET /settlement-disputed-statements。供应商账单接收册只在「供应商账单与应付」页（SupplierBillsPage）列：
@@ -273,6 +274,8 @@ function useDisputedOnlyPlace(): [boolean, (disputedOnly: boolean) => void] {
 }
 
 export function ReconciliationPage() {
+  // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
+  useRefdataNames();
   const names = usePartyNames();
   const [disputedOnly, place] = useDisputedOnlyPlace();
   const [statement, setStatement] = useState<string | null>(null);

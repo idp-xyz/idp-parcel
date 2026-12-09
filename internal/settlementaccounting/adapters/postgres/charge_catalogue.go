@@ -124,7 +124,11 @@ const (
 		                    'evaluation', COALESCE(evaluation_ref, '')
 		                ) ORDER BY formed_at, adjustment_id), '[]'::json)
 		           FROM settlement_accounting.charge_adjustment
-		          WHERE tenant_id = c.tenant_id AND charge_id = c.charge_id)`
+		          WHERE tenant_id = c.tenant_id AND charge_id = c.charge_id),
+		        ARRAY(SELECT parcel FROM unnest(` + customerChargeParcels + `) AS parcel ORDER BY parcel),
+		        (SELECT f.counterparty_ref
+		           FROM settlement_accounting.charge_confirmation_fact AS f
+		          WHERE f.tenant_id = c.tenant_id AND f.charge_id = c.charge_id AND c.counterparty_ref IS NULL)`
 )
 
 func (catalogue *ChargeCatalogue) ListCustomerCharges(
@@ -172,6 +176,8 @@ func (catalogue *ChargeCatalogue) ListCustomerCharges(
 			supersededBy      *string
 			adjustmentsJSON   []byte
 			facts             confirmationFactColumns
+			parcels           []string
+			pending           *string
 		)
 		if err := rows.Scan(
 			&row.Charge, &row.FeeItem, &row.Evaluation, &row.Stage,
@@ -187,6 +193,8 @@ func (catalogue *ChargeCatalogue) ListCustomerCharges(
 			&supersededBy,
 			&row.Superseded,
 			&adjustmentsJSON,
+			&parcels,
+			&pending,
 		); err != nil {
 			return fail(err)
 		}
@@ -215,6 +223,11 @@ func (catalogue *ChargeCatalogue) ListCustomerCharges(
 			adjustmentDocuments = []ports.CustomerChargeAdjustmentEntry{}
 		}
 		row.Adjustments = adjustmentDocuments
+		if parcels == nil {
+			parcels = []string{}
+		}
+		row.Parcels = parcels
+		row.PendingCounterparty = catalogueText(pending)
 		row.FormedAt = formedAt.UTC()
 		row.ConfirmedAt = catalogueInstant(confirmedAt)
 

@@ -422,6 +422,8 @@ type operatorRegistryIntakes struct {
 	collectionOperationsRead *collectionhttp.OperatorOperationsReadIntake
 	settlementOperationsRead *settlementhttp.OperatorOperationsReadIntake
 	governanceOperationsRead *governancehttp.OperatorOperationsReadIntake
+	// settlement 是结算参数的登记册配置写（计费时点、费用项目映射、对账安排、供应商应付账户等），与上下各格同一只铸造器。
+	settlement *settlementhttp.OperatorRegistryIntake
 }
 
 func buildOperatorRegistryIntakes(minter *accessidentity.OperatorMinter) (operatorRegistryIntakes, error) {
@@ -533,6 +535,14 @@ func buildOperatorRegistryIntakes(minter *accessidentity.OperatorMinter) (operat
 		return operatorRegistryIntakes{}, err
 	}
 	reads, err := buildOperatorOperationsReads(minter)
+	if err != nil {
+		return operatorRegistryIntakes{}, err
+	}
+	settlementRegistryAuthenticator, err := settlementaccess.NewOperatorRegistryAuthenticator(minter)
+	if err != nil {
+		return operatorRegistryIntakes{}, err
+	}
+	reads.settlement, err = settlementhttp.NewOperatorRegistryIntake(settlementRegistryAuthenticator)
 	if err != nil {
 		return operatorRegistryIntakes{}, err
 	}

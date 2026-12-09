@@ -6,4 +6,5 @@ export { ChargesBillingPage } from './ChargesBillingPage';
 export { OperatingMetricsPage } from './OperatingMetricsPage';
 export { ReconciliationPage } from './ReconciliationPage';
 export { SettlementApplicationPage } from './SettlementApplicationPage';
+export { SettlementParametersPage } from './SettlementParametersPage';
 export { SupplierBillsPage } from './SupplierBillsPage';

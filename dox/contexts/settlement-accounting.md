@@ -174,13 +174,13 @@
 | 做什么 | 路径 |
 |---|---|
 | 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` `/settlement-supplier-cost-adjustment-registrations` `/settlement-supplier-cost-adjustment-withdrawals` |
-| 资金事实采用（集成客户端） | `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations` |
-| 资金事实采用（人工） | `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations` |
-| 只读 | `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` |
+| 资金事实采用 | 集成客户端 `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations`；人工 `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations` |
+| 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名），载荷与离线口同一份、走同一个用例，租户取登录身份 |
+| 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` |
 
 事件消费（`cmd/parcel-dispatch`）：发生项已形成发起 BUY 评价并处理失效；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代；评价未形成记停因；参数已登记触发续办；有效交付已终局记确认依据；到点截单；税费付款核对的采用；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额。
 
-离线口 `cmd/parcel-settlement-register`（数据库网络内手跑，不监听端口），子命令：
+离线口 `cmd/parcel-settlement-register`（数据库网络内手跑，不监听端口），子命令（账户与对账、评价与费用、审核与金额规则三组里，除 `sell-evaluation-trigger` `charge-confirmation-facts` `accounting-connector` `claim-amount-rule` `amount-grammar` `allocation-form` `periodic-fee` 外都另有在线登记口）：
 
 - 资金：`external-funds-fact` `external-funds-fact-correction` `funds-mapping` `funds-application` `funds-application-reversal`。映射、核销与撤销只有这一路。
 - 账户与对账：`settlement-account` `statement-arrangement` `statement-cycle` `charge-attribution` `settlement-moment`。

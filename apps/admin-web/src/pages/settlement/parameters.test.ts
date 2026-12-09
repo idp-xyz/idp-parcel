@@ -1,0 +1,94 @@
+import { describe, it } from 'node:test';
+import * as assert from 'node:assert/strict';
+import { buildGuidedPayload, initialGuidedValues, type GuidedBuildResult } from '../../components/guided-form/guided-forms';
+import { parameterCellText, parameterRegisters, registersOfGroup, rowsOfRegister, stallCauseText, type ParameterRegister, type SettlementParameterRow } from './parameters';
+
+function registerOf(id: string): ParameterRegister {
+  const found = parameterRegisters.find((register) => register.id === id);
+  if (!found) throw new Error(`没有 ${id} 这本册`);
+  return found;
+}
+
+function payloadOf(built: GuidedBuildResult): Record<string, unknown> {
+  if (!built.ok) throw new Error(`表单没装成：${JSON.stringify(built.errors)} ${built.formError ?? ''}`);
+  return built.payload;
+}
+
+describe('结算参数册表', () => {
+  it('十六本册各在一组，册名不重', () => {
+    const ids = parameterRegisters.map((register) => register.id);
+    assert.equal(ids.length, 16);
+    assert.equal(new Set(ids).size, 16);
+    const grouped = (['accounts', 'billing', 'confirmation', 'payable-audit', 'operating'] as const).flatMap((group) =>
+      registersOfGroup(group).map((register) => register.id),
+    );
+    assert.deepEqual([...grouped].sort(), [...ids].sort());
+  });
+
+  it('表单不替租户预填任何取值', () => {
+    for (const register of parameterRegisters) {
+      const values = initialGuidedValues(register.form.fields);
+      for (const field of register.form.fields) {
+        if (field.kind === 'boolean') assert.equal(values[field.path], false, `${register.id}.${field.path}`);
+        else assert.equal(values[field.path], '', `${register.id}.${field.path}`);
+      }
+    }
+  });
+
+  it('计费时点的载荷与受控批量口同形', () => {
+    const register = registerOf('sell-billing-moment-adoption');
+    const built = buildGuidedPayload(register.form, { accountId: 'SYN-SA-01', billingMoment: 'EFFECTIVE_DELIVERY_FINALIZED', pricingScopeId: '' });
+    assert.deepEqual(payloadOf(built), { accountId: 'SYN-SA-01', billingMoment: 'EFFECTIVE_DELIVERY_FINALIZED' });
+  });
+
+  it('经营口径两格不勾也照交 false：缺格会被登记口拒', () => {
+    const built = buildGuidedPayload(registerOf('operating-basis-adoption').form, { estimated: false, confirmed: true });
+    assert.deepEqual(payloadOf(built), { estimated: false, confirmed: true });
+  });
+
+  it('对账周期按周要周截日，不是按月不收月截日', () => {
+    const form = registerOf('statement-cycle').form;
+    const weekly = buildGuidedPayload(form, { accountId: 'SYN-SA-01', kind: 'WEEKLY', closingWeekday: '', closingMonthDay: '', since: '2026-12-01' });
+    assert.equal(weekly.ok, false);
+    const daily = buildGuidedPayload(form, { accountId: 'SYN-SA-01', kind: 'DAILY', closingWeekday: '', closingMonthDay: '5', since: '2026-12-01' });
+    assert.equal(daily.ok, false);
+    const monthEnd = buildGuidedPayload(form, { accountId: 'SYN-SA-01', kind: 'MONTHLY', closingWeekday: '', closingMonthDay: '0', since: '2026-12-01' });
+    assert.deepEqual(payloadOf(monthEnd), { accountId: 'SYN-SA-01', kind: 'MONTHLY', closingMonthDay: 0, since: '2026-12-01' });
+  });
+
+  it('截单时刻收 0 到 1439', () => {
+    const form = registerOf('statement-arrangement').form;
+    assert.equal(buildGuidedPayload(form, { accountId: 'SYN-SA-01', timeZone: 'Asia/Shanghai', cutoffMinute: '1440' }).ok, false);
+    const built = buildGuidedPayload(form, { accountId: 'SYN-SA-01', timeZone: 'Asia/Shanghai', cutoffMinute: '1080' });
+    assert.equal(payloadOf(built).cutoffMinute, 1080);
+  });
+});
+
+describe('结算参数的显示', () => {
+  it('封闭词译中文，集外原样回显', () => {
+    assert.equal(parameterCellText('billing_moment', 'EFFECTIVE_DELIVERY_FINALIZED'), '妥投定案时');
+    assert.equal(parameterCellText('direction', 'SOMETHING_ELSE'), 'SOMETHING_ELSE');
+    assert.equal(parameterCellText('payer_id', undefined), '—');
+  });
+
+  it('截单时刻、周截日与月截日说成人话', () => {
+    assert.equal(parameterCellText('cutoff_minute', '1080'), '18:00');
+    assert.equal(parameterCellText('closing_weekday', '1'), '星期一');
+    assert.equal(parameterCellText('closing_month_day', '0'), '月末');
+    assert.equal(parameterCellText('adopt_estimated', 'true'), '采用');
+    assert.equal(parameterCellText('ceiling_minor', '100000', { currency: 'CNY' }), '100,000 CNY');
+  });
+
+  it('停因说到缺哪一格，没收录的照原名', () => {
+    assert.equal(stallCauseText('SELL_BILLING_MOMENT_NOT_ADOPTED'), '这一户还没登计费时点');
+    assert.equal(stallCauseText('NEW_CAUSE'), 'NEW_CAUSE');
+  });
+
+  it('按册取行', () => {
+    const rows: SettlementParameterRow[] = [
+      { register: 'billing-stall', fields: { subject: 'SYN-PARCEL-1' } },
+      { register: 'settlement-moment', fields: { moment: 'CONFIRM' } },
+    ];
+    assert.deepEqual(rowsOfRegister(rows, 'settlement-moment'), [rows[1]]);
+  });
+});

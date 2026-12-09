@@ -15,6 +15,7 @@ import { listCodSubledgers, type CodSubledgerRecord } from './api';
 import { TwoLine, formatMoney, technicalRows } from '../settlement/ops-ui';
 import { CurrencyLabel } from '../refdata-labels';
 import { namedRef, usePartyNames, type PartyNames } from '../settlement/party-names';
+import { useRefdataNames } from '../use-refdata-names';
 
 // 代收货款页（主责上下文 collection-remittance：代收指令、代收事实、代收分户账、回汇批次与差异事项）。行对象是一本代收分户账
 // ——按（货主客户，公司主体，币种，代收渠道）四维隔离的受托保管账，接 GET /collection-subledgers。
@@ -32,8 +33,8 @@ const info = moduleInfoById['cod-ledger'];
 /** 短款记成负、溢款记成正，一格说清差异方向；两边都是零就说「无」。 */
 function differenceText(row: CodSubledgerRecord): string {
   const parts: string[] = [];
-  if (row.balances.shortfall !== '0') parts.push(`短 ${formatMoney(row.balances.shortfall, '')}`);
-  if (row.balances.surplus !== '0') parts.push(`溢 ${formatMoney(row.balances.surplus, '')}`);
+  if (row.balances.shortfall !== '0') parts.push(`短 ${formatMoney(row.balances.shortfall, '', row.currency)}`);
+  if (row.balances.surplus !== '0') parts.push(`溢 ${formatMoney(row.balances.surplus, '', row.currency)}`);
   return parts.join('，') || '无';
 }
 
@@ -56,7 +57,7 @@ function amountCol(id: string, header: string, pick: (row: CodSubledgerRecord) =
     header,
     align: 'right',
     className: 'whitespace-nowrap font-mono type-body leading-4 tabular-nums',
-    render: (row) => formatMoney(pick(row), ''),
+    render: (row) => formatMoney(pick(row), '', row.currency),
   };
 }
 
@@ -112,6 +113,8 @@ function rowKey(row: CodSubledgerRecord): string {
  * 口径物流收入或普通运营结算余额（COD 服务费与获准抵扣归 settlement-accounting）。查阅面，不设记账动作——开立与记账走受控 CLI。
  */
 export function CodLedgerPage() {
+  // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
+  useRefdataNames();
   const names = usePartyNames();
   const [search, setSearch] = useState('');
   const [customerName, setCustomerName] = useState('');

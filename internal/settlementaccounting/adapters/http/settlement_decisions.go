@@ -196,6 +196,8 @@ type publicationResponse struct {
 	Lines                 []string                 `json:"lines,omitempty"`
 	Exclusions            []statementExclusionBody `json:"exclusions,omitempty"`
 	ContinuationReference string                   `json:"continuationReference,omitempty"`
+	// Cause 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
 }
 
 type statementExclusionBody struct {
@@ -236,7 +238,7 @@ func writePublicationAnswer(
 		writeProblem(response, http.StatusInternalServerError, codeHandoffNotSent)
 		return
 	}
-	body := publicationResponse{Outcome: name, ContinuationReference: result.ContinuationReference()}
+	body := publicationResponse{Outcome: name, ContinuationReference: result.ContinuationReference(), Cause: result.Refusal()}
 	if result.Outcome() == application.StatementNumberingRuleCollision {
 		body.DocumentType = string(domain.CustomerStatementDocumentNumberType.Code)
 	}

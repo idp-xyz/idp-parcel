@@ -1,4 +1,4 @@
-import { formatMoney } from '../settlement/money';
+import { formatMinorAmount } from '../settlement/money';
 
 // 最小币单位整数串按币种目录的小数位写成主单位。小数位只来自目录（currencyMinorScale），这里不替币种猜。
 // 目录还没读到、这码不在目录里、或金额不是整数串时，交回最小币单位的写法。
@@ -22,7 +22,7 @@ export function decimalMoney(amount: string, currency: string, scale: number | u
 export function majorUnitMoney(amount: string | undefined, currency: string, scale: number | undefined): string {
   if (amount === undefined) return '';
   if (scale === undefined || !Number.isInteger(scale) || scale < 0 || scale > 3 || !/^-?\d+$/.test(amount)) {
-    return formatMoney(amount, currency);
+    return formatMinorAmount(amount, currency);
   }
   const negative = amount.startsWith('-');
   const digits = negative ? amount.slice(1) : amount;

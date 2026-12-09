@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,54 @@ func TestCustomerChargesNarrowByTheParcelTheirRequestNames(t *testing.T) {
 	}, func(query cataloguepage.Query) (cataloguepage.Result[ports.CustomerChargeCatalogueRow], error) {
 		return fixture.charges.ListCustomerCharges(t.Context(), tenant, 10, query)
 	}, func(row ports.CustomerChargeCatalogueRow) string { return row.Charge })
+}
+
+// Covers: 确认前来源事实与相对方还空着，册上照样答出这笔费用属哪几件（形成它的计价请求指名的，委托级的按包裹号排）与
+// 确认时才固定的相对方（确认事实册）；都没有的照实答空。
+func TestUnconfirmedCustomerChargesCarryTheirParcelsAndPendingCounterparty(t *testing.T) {
+	fixture := newCatalogueFixture(t)
+	tenant := catalogueTenantID(t, catalogueTenant)
+	for _, charge := range []string{"SYN-CHG-1", "SYN-CHG-2", "SYN-CHG-3"} {
+		fixture.seedCustomerCharge(t, catalogueTenant, charge, "SYN-FEE-01", "ESTIMATED", "SYN-CUR-01", 100, "SYN-CUR-01", 100, "", "")
+	}
+	fixture.seed(t, `INSERT INTO settlement_accounting.sell_evaluation_request
+		(tenant_id, request_id, parcel_id, account_id, settlement_currency, pricing_scope_id,
+		 billing_moment, source_fact_ref, pricing_basis_at, recorded_at, state, customer_charge_id, generation)
+		VALUES ($1, 'SYN-REQ-1', 'SYN-PARCEL-1', 'SYN-ACCOUNT', 'SYN-CUR-01', 'SYN-SCOPE', 'NETWORK_INTAKE_ADOPTED', 'SYN-FACT', $2, $2,
+		        'FORMED', 'SYN-CHG-1', 1)`, catalogueTenant, catalogueBaseAt)
+	fixture.seed(t, `INSERT INTO settlement_accounting.shipment_sell_evaluation_request
+		(tenant_id, request_id, shipment_id, member_ids, account_id, settlement_currency, pricing_scope_id, pricing_scope_ids,
+		 billing_moment, source_fact_ref, pricing_basis_at, recorded_at, state, customer_charge_id, generation)
+		VALUES ($1, 'SYN-SHIPREQ-1', 'SYN-SHIPMENT-1', ARRAY['SYN-PARCEL-3', 'SYN-PARCEL-2'], 'SYN-ACCOUNT', 'SYN-CUR-01', 'SYN-SCOPE',
+		        ARRAY['SYN-SCOPE'], 'SHIPMENT_MEMBERS_INTAKE_ADOPTED', 'SYN-FACT', $2, $2, 'FORMED', 'SYN-CHG-2', 1)`,
+		catalogueTenant, catalogueBaseAt)
+	fixture.seed(t, `INSERT INTO settlement_accounting.settlement_account
+		(tenant_id, account_id, legal_entity_id, counterparty_id, direction, currency, settlement_policy_id, responsibility_basis, registered_at)
+		VALUES ($1, 'SYN-ACCOUNT', 'SYN-LE-01', 'SYN-CUST-01', 'RECEIVABLE', 'SYN-CUR-01', 'SYN-POLICY', 'SYN-CONTRACT', $2)`,
+		catalogueTenant, catalogueBaseAt)
+	fixture.seed(t, `INSERT INTO settlement_accounting.charge_confirmation_fact
+		(tenant_id, charge_id, responsible_entity, counterparty_ref, charge_direction, settlement_account_id, contract_basis,
+		 primary_charging_scope, source_fact_ref, registered_at)
+		VALUES ($1, 'SYN-CHG-1', 'SYN-LE-01', 'SYN-CUST-01', 'RECEIVABLE', 'SYN-ACCOUNT', 'SYN-CONTRACT', 'SYN-SCOPE', 'SYN-FACT', $2)`,
+		catalogueTenant, catalogueBaseAt)
+
+	page, err := fixture.charges.ListCustomerCharges(t.Context(), tenant, 10, firstPage(t, ports.CustomerChargePages))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]ports.CustomerChargeCatalogueRow{}
+	for _, row := range page.Rows {
+		got[row.Charge] = row
+	}
+	if row := got["SYN-CHG-1"]; !slices.Equal(row.Parcels, []string{"SYN-PARCEL-1"}) || row.PendingCounterparty != "SYN-CUST-01" || row.Counterparty != "" {
+		t.Fatalf("SYN-CHG-1 = parcels %v pending %q counterparty %q", row.Parcels, row.PendingCounterparty, row.Counterparty)
+	}
+	if row := got["SYN-CHG-2"]; !slices.Equal(row.Parcels, []string{"SYN-PARCEL-2", "SYN-PARCEL-3"}) || row.PendingCounterparty != "" {
+		t.Fatalf("SYN-CHG-2 = parcels %v pending %q", row.Parcels, row.PendingCounterparty)
+	}
+	if row := got["SYN-CHG-3"]; row.Parcels == nil || len(row.Parcels) != 0 || row.PendingCounterparty != "" {
+		t.Fatalf("SYN-CHG-3 = parcels %#v pending %q", row.Parcels, row.PendingCounterparty)
+	}
 }
 
 // Covers: spec「缺省序保今天的次序」「行标识取登记表主键去掉租户那几段」——供应商预期成本版本册按发生项正序、同一发生项按（费用项目、版本）翻页：翻页期间新登的发生项不让后面的页

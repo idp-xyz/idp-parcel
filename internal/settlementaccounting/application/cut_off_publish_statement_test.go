@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -559,6 +560,43 @@ func TestAStatementPublishesOnlyConfirmedCharges(t *testing.T) {
 			t.Fatal("发布意图冲突不落单，却取了号")
 		}
 	})
+}
+
+// Covers: 发布口的`未受理`说出哪一格不成立——填单的人凭它改，而不是对着「内容不成立」一个词猜。
+func TestARefusedPublicationSaysWhichFieldToFix(t *testing.T) {
+	cases := map[string]struct {
+		edit func(*application.PublishStatementCommand)
+		want string
+	}{
+		"截单时间填了将来": {
+			edit: func(command *application.PublishStatementCommand) {
+				command.CutOffAt = command.PublishedAt.Add(time.Minute)
+			},
+			want: "截单时间晚于现在",
+		},
+		"费用不在册上": {
+			edit: func(command *application.PublishStatementCommand) { command.ChargeIDs = []string{"charge-unknown"} },
+			want: "charge-unknown 不在本公司的费用册上",
+		},
+		"归属日写错": {
+			edit: func(command *application.PublishStatementCommand) { command.LastAttributionDate = "2026/08/31" },
+			want: "YYYY-MM-DD",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			fixture := newStatementFixture(t)
+			command := publishCommand(t)
+			tc.edit(&command)
+			result, err := fixture.handler.Publish(context.Background(), command)
+			if err != nil {
+				t.Fatalf("publish: %v", err)
+			}
+			if result.Outcome() != application.StatementNotAccepted || !strings.Contains(result.Refusal(), tc.want) {
+				t.Fatalf("outcome = %q refusal = %q, want SOURCE_NOT_ACCEPTED naming %q", result.Outcome(), result.Refusal(), tc.want)
+			}
+		})
+	}
 }
 
 // Covers: `AT-SA-069`「依据作废整单：原单保留、依据必备、只作废一次；替代单用新身份」

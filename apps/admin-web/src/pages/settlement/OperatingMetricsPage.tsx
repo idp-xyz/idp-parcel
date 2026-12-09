@@ -17,6 +17,7 @@ import {
 } from './api';
 import { classifyOperatingMetrics, operatingMetricsRowKey, type OperatingMetricsRow } from './operating-metrics';
 import { formatMoney, technicalRows } from './ops-ui';
+import { useRefdataNames } from '../use-refdata-names';
 
 // 经营核算页（主责上下文 settlement-accounting，UC-SA-006 按口径、版本、币种与截至时点派生经营毛利）。两签都接
 // GET /settlement-operating-results 按 registry 分派。成本分摊在本页而不在费用页：分摊只改变经营归因、不转移原债权债务责任。
@@ -93,7 +94,7 @@ const operatingResultColumns: ListColumn<OperatingMetricsRow>[] = [
           {row.record.components.map((component) => (
             <p key={`${component.role}:${component.source}:${component.effect}:${component.amount}`} className="whitespace-nowrap">
               {labelFor(component.role)}
-              <span className="text-idpxyz-textMuted">（{labelFor(component.effect)}）</span> {formatMoney(component.amount, '')}
+              <span className="text-idpxyz-textMuted">（{labelFor(component.effect)}）</span> {formatMoney(component.amount, '', row.record.currency)}
               <span className="ml-1 font-mono type-caption text-idpxyz-textMuted">{component.source}</span>
             </p>
           ))}
@@ -190,7 +191,7 @@ const costAllocationColumns: ListColumn<CostAllocationRecord>[] = [
         <div className="min-w-48 type-body leading-4">
           {row.portions.map((portion) => (
             <p key={`${portion.target}:${portion.amount}`} className="whitespace-nowrap">
-              <span className="font-mono">{portion.target}</span> {formatMoney(portion.amount, '')}
+              <span className="font-mono">{portion.target}</span> {formatMoney(portion.amount, '', row.currency)}
             </p>
           ))}
         </div>
@@ -204,7 +205,7 @@ const costAllocationColumns: ListColumn<CostAllocationRecord>[] = [
     align: 'right',
     className: 'font-mono type-body leading-4 tabular-nums',
     // 单独成栏：未分摊余额是第一类结果不是尾差——没有合格对象或分母为零时来源金额整笔留在这里等新依据。
-    render: (row) => formatMoney(row.unallocatedAmount, ''),
+    render: (row) => formatMoney(row.unallocatedAmount, '', row.currency),
   },
   {
     id: 'allocated-at',
@@ -257,6 +258,8 @@ function CostAllocationsTable() {
  * 指标只能派生不能直接修改，本页是查阅面，不设任何指标编辑动作。
  */
 export function OperatingMetricsPage() {
+  // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
+  useRefdataNames();
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <Tabs defaultValue="results" className="flex-1 flex flex-col overflow-hidden gap-0">

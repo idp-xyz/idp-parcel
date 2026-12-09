@@ -72,6 +72,7 @@ import {
   payableNumberState,
   payableNumberStateOrder,
 } from './supplier-bills';
+import { useRefdataNames } from '../use-refdata-names';
 
 // 供应商账单与应付（主责上下文 settlement-accounting「供应商主张与审核应付」，UC-SA-004；票 document-numbering/11）。两签：
 // 供应商账单（GET /settlement-statements?registry=supplier-bill-reception，右栏读 GET /settlement-supplier-bill-lines）与审核应付
@@ -511,6 +512,8 @@ type SupplierBillsTab = (typeof supplierBillsTabs)[number];
  * 评价算不出来的那笔应付依据：查看、登记、撤下。调整成本登了之后，在「登记供应商账单」里与预期成本列在同一格里选。
  */
 export function SupplierBillsPage() {
+  // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
+  useRefdataNames();
   const names = usePartyNames();
   const legalEntities = useLegalEntities();
   const [tab, setTab] = useTabViewState<SupplierBillsTab>('supplier-bills.tab', 'bills');

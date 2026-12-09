@@ -11,5 +11,7 @@ func init() {
 		auditedPayables:             unwiredSettlementStatements{},
 		settlementFundsApplications: unwiredSettlementFundsApplications{},
 		settlementOperatingResults:  unwiredSettlementOperatingResults{},
+		settlementParameters:        unwiredSettlementParameters{},
+		parameterRegistration:       unwiredSettlementParameters{},
 	})
 }
