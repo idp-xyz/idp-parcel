@@ -126,6 +126,7 @@ type ComponentDirective struct {
 	Effect      domain.ComponentEffect
 	AmountMinor int64
 	Conversion  *domain.ComponentConversion
+	Allocation  *domain.ComponentAllocation
 }
 
 // DeriveResultCommand 携带一次经营结果派生：净额只由组成项算出，命令里没有可以直接
@@ -229,7 +230,47 @@ func (handler *AllocateCostsHandler) Allocate(
 		// 分摊规则目录是实例半边：未配置停在未决——无规则不分摊、不默认均摊。
 		return operatingUndecided(RuleUnconfigured, command.Allocation), nil
 	}
+	return handler.allocateUnder(ctx, command, allocationID, source, rule)
+}
 
+// AllocateWithRule 照调用方已按费用项目找到的规则版本形成分摊：直接成本毛利分共享金额时，规则挂在本公司费用项目上，
+// 不在按单条来源登记的那本册里。守恒、幂等、交接与 Allocate 同一条路。
+func (handler *AllocateCostsHandler) AllocateWithRule(
+	ctx context.Context,
+	command AllocateCostCommand,
+	rule domain.AllocationRuleVersionReference,
+) (OperatingResult, error) {
+	allocationID, err := domain.NewAllocationID(command.Allocation)
+	if err != nil {
+		return OperatingResult{outcome: OperatingNotAccepted}, nil
+	}
+	source, err := domain.NewAllocationSourceReference(command.Source)
+	if err != nil {
+		return OperatingResult{outcome: OperatingNotAccepted}, nil
+	}
+	return handler.allocateUnder(ctx, command, allocationID, source, rule)
+}
+
+// FindAllocation 读回一次已形成的分摊，派生编排据以判份额变了没有。
+func (handler *AllocateCostsHandler) FindAllocation(
+	ctx context.Context,
+	tenant domain.TenantID,
+	allocation string,
+) (ports.AllocationRecord, bool, error) {
+	allocationID, err := domain.NewAllocationID(allocation)
+	if err != nil {
+		return ports.AllocationRecord{}, false, err
+	}
+	return handler.deps.Allocations.FindByKey(ctx, ports.AllocationKey{TenantID: tenant, Allocation: allocationID})
+}
+
+func (handler *AllocateCostsHandler) allocateUnder(
+	ctx context.Context,
+	command AllocateCostCommand,
+	allocationID domain.AllocationID,
+	source domain.AllocationSourceReference,
+	rule domain.AllocationRuleVersionReference,
+) (OperatingResult, error) {
 	allocation, err := allocationFrom(command, allocationID, source, rule)
 	if err != nil {
 		return OperatingResult{outcome: OperatingNotAccepted}, nil
@@ -282,8 +323,7 @@ func (handler *AllocateCostsHandler) Reallocate(
 	if err != nil {
 		return OperatingResult{outcome: OperatingNotAccepted}, nil
 	}
-	newVersion, err := domain.NewAllocationVersion(command.NewVersion)
-	if err != nil {
+	if _, err := domain.NewAllocationVersion(command.NewVersion); err != nil {
 		return OperatingResult{outcome: OperatingNotAccepted}, nil
 	}
 
@@ -304,7 +344,38 @@ func (handler *AllocateCostsHandler) Reallocate(
 	if !configured {
 		return operatingUndecided(RuleUnconfigured, command.Allocation), nil
 	}
+	return handler.reallocateUnder(ctx, command, existing, rule)
+}
 
+// ReallocateWithRule 照调用方给的规则版本重分摊：份额随成员的权重变了、或费用项目换了规则版本，原分摊留在版本链上。
+func (handler *AllocateCostsHandler) ReallocateWithRule(
+	ctx context.Context,
+	command ReallocateCommand,
+	rule domain.AllocationRuleVersionReference,
+) (OperatingResult, error) {
+	existing, found, err := handler.FindAllocation(ctx, command.TenantID, command.Allocation)
+	if err != nil {
+		return operatingUndecided(AllocationStoreUnavailable, command.Allocation), nil
+	}
+	if !found {
+		return OperatingResult{outcome: OperatingNotAccepted}, nil
+	}
+	if _, err := domain.NewAllocationVersion(command.NewVersion); err != nil {
+		return OperatingResult{outcome: OperatingNotAccepted}, nil
+	}
+	return handler.reallocateUnder(ctx, command, existing, rule)
+}
+
+func (handler *AllocateCostsHandler) reallocateUnder(
+	ctx context.Context,
+	command ReallocateCommand,
+	existing ports.AllocationRecord,
+	rule domain.AllocationRuleVersionReference,
+) (OperatingResult, error) {
+	newVersion, err := domain.NewAllocationVersion(command.NewVersion)
+	if err != nil {
+		return OperatingResult{outcome: OperatingNotAccepted}, nil
+	}
 	portions, bad := portionsFrom(command.Portions)
 	if bad {
 		return OperatingResult{outcome: OperatingNotAccepted}, nil
@@ -502,6 +573,7 @@ func componentsFrom(directives []ComponentDirective) ([]domain.ResultComponent, 
 			Effect:      directive.Effect,
 			AmountMinor: directive.AmountMinor,
 			Conversion:  directive.Conversion,
+			Allocation:  directive.Allocation,
 		})
 	}
 	return components, false

@@ -100,6 +100,7 @@ type registrar struct {
 	reweighAdoptions *application.RegisterReweighAdjustmentAdoptionHandler
 	basisAdoptions   *application.RegisterOperatingBasisAdoptionHandler
 	conversions      *application.RegisterOperatingConversionHandler
+	feeItemRules     *application.RegisterAllocationFeeItemRuleHandler
 	resumes          *application.OperatorResumeEvaluationHandler
 	backfills        *application.BackfillExpectedCostSupplierHandler
 	rederive         *application.DeriveDirectOperatingResultsHandler
@@ -449,6 +450,15 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造经营核算换算登记：%w", err)
 	}
+	feeItemRuleStore, err := sapostgres.NewAllocationFeeItemRules(db)
+	if err != nil {
+		return none, fmt.Errorf("构造费用项目分摊规则册：%w", err)
+	}
+	feeItemRuleHandler, err := application.NewRegisterAllocationFeeItemRuleHandler(feeItemRuleStore, rederive, systemClock{})
+	if err != nil {
+		return none, fmt.Errorf("构造费用项目分摊规则登记：%w", err)
+	}
+	formHandler.WithRederive(rederive)
 	return registrar{
 		rederive:         rederive,
 		resumes:          resumes,
@@ -475,6 +485,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 		reweighAdoptions: reweighAdoptionHandler,
 		basisAdoptions:   basisAdoptionHandler,
 		conversions:      conversionHandler,
+		feeItemRules:     feeItemRuleHandler,
 		transactor:       db.Transactor(),
 	}, nil
 }

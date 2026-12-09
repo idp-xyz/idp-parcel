@@ -40,6 +40,8 @@ type settlementParameterRegistrar struct {
 	reweighAdoptions *application.RegisterReweighAdjustmentAdoptionHandler
 	basisAdoptions   *application.RegisterOperatingBasisAdoptionHandler
 	conversions      *application.RegisterOperatingConversionHandler
+	feeItemRules     *application.RegisterAllocationFeeItemRuleHandler
+	forms            *application.RegisterAllocationFormHandler
 	transactor       bentoapp.Transactor
 }
 
@@ -213,6 +215,23 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("经营核算换算登记", err)
 	}
+	feeItemRuleStore, err := sapostgres.NewAllocationFeeItemRules(db)
+	if err != nil {
+		return fail("费用项目分摊规则册", err)
+	}
+	feeItemRuleHandler, err := application.NewRegisterAllocationFeeItemRuleHandler(feeItemRuleStore, rederiver, clock)
+	if err != nil {
+		return fail("费用项目分摊规则登记", err)
+	}
+	formStore, err := sapostgres.NewAllocationForms(db)
+	if err != nil {
+		return fail("分摊分法册", err)
+	}
+	formHandler, err := application.NewRegisterAllocationFormHandler(formStore, clock)
+	if err != nil {
+		return fail("分摊分法登记", err)
+	}
+	formHandler.WithRederive(rederiver)
 	return &settlementParameterRegistrar{
 		accounts:         accountHandler,
 		catalogues:       catalogueHandler,
@@ -230,6 +249,8 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 		reweighAdoptions: reweighAdoptionHandler,
 		basisAdoptions:   basisAdoptionHandler,
 		conversions:      conversionHandler,
+		feeItemRules:     feeItemRuleHandler,
+		forms:            formHandler,
 		transactor:       db.Transactor(),
 	}, nil
 }
@@ -508,6 +529,30 @@ func parameterStepFor(kind string, raw []byte) (parameterStep, error) {
 				return settlementhttp.ParameterAnswer{}, err
 			}
 			return catalogueOutcome(effect, conversion.From())
+		}, nil
+	case "allocation-fee-item-rule":
+		tenant, feeItem, rule, err := registrationjson.AllocationFeeItemRuleFromJSON(raw)
+		if err != nil {
+			return nil, rejected(err)
+		}
+		return func(ctx context.Context, r *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+			effect, err := r.feeItemRules.Register(ctx, tenant, feeItem, rule)
+			if err != nil {
+				return settlementhttp.ParameterAnswer{}, err
+			}
+			return catalogueOutcome(effect, feeItem)
+		}, nil
+	case "allocation-form":
+		tenant, registration, err := registrationjson.AllocationFormFromJSON(raw)
+		if err != nil {
+			return nil, rejected(err)
+		}
+		return func(ctx context.Context, r *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+			effect, err := r.forms.RegisterAllocationForm(ctx, tenant, registration)
+			if err != nil {
+				return settlementhttp.ParameterAnswer{}, err
+			}
+			return catalogueOutcome(effect, registration.Rule().String())
 		}, nil
 	}
 	return nil, settlementhttp.RejectedInput{Detail: fmt.Sprintf("kind：在线口不收 %q 这本册", kind)}

@@ -143,6 +143,14 @@ func serveOperatingResults(
 					Series: conversion.Series, SeriesVersion: conversion.SeriesVersion, Rate: conversion.Rate, At: rfc3339(conversion.At),
 				}
 			}
+			if allocation := component.Allocation; allocation != nil {
+				body.Allocation = &operatingAllocationBody{
+					Allocation: allocation.Allocation, AllocationVersion: allocation.AllocationVersion,
+					SourceAmount: minorAmount(allocation.SourceMinor), Currency: allocation.Currency,
+					Rule: allocation.Rule, Form: allocation.Form,
+					Weight: allocation.Weight, TotalWeight: allocation.TotalWeight, Unit: allocation.Unit,
+				}
+			}
 			components = append(components, body)
 		}
 		bodies = append(bodies, operatingResultBody{
@@ -279,6 +287,21 @@ type operatingComponentBody struct {
 	Effect     string                   `json:"effect"`
 	Amount     string                   `json:"amount"`
 	Conversion *operatingConversionBody `json:"conversion,omitempty"`
+	Allocation *operatingAllocationBody `json:"allocation,omitempty"`
+}
+
+// operatingAllocationBody 透出从共享金额分来的那一项：分摊结果与版本、来源金额（最小单位，原币）、规则版本与分法、这一件的
+// 权重与全体权重之和；按重时另带重量单位，按收入时带币种。
+type operatingAllocationBody struct {
+	Allocation        string `json:"allocation"`
+	AllocationVersion string `json:"allocationVersion"`
+	SourceAmount      string `json:"sourceAmount"`
+	Currency          string `json:"currency"`
+	Rule              string `json:"rule"`
+	Form              string `json:"form"`
+	Weight            string `json:"weight"`
+	TotalWeight       string `json:"totalWeight"`
+	Unit              string `json:"unit,omitempty"`
 }
 
 // operatingConversionBody 透出按本位币换算过的那一项：原币金额（最小单位）、汇率（1 单位原币折多少本位币）、所用序列版本与取汇率的时刻。

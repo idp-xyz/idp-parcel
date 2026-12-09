@@ -59,17 +59,82 @@ type DirectAmount struct {
 	At          time.Time
 	// Conversion 只在派生编排把它折成本位币之后才有；读事实的适配器不填。
 	Conversion *domain.ComponentConversion
+	// Allocation 只在这一笔是从共享金额分到这一件的份额时才有；读事实的适配器不填。
+	Allocation *domain.ComponentAllocation
+}
+
+// SharedSide 说一笔共享金额在哪一侧、属哪一种口径的料。
+type SharedSide string
+
+const (
+	SharedEstimate     SharedSide = "ESTIMATE"
+	SharedExpectedCost SharedSide = "EXPECTED_COST"
+	SharedReceivable   SharedSide = "RECEIVABLE"
+	SharedPayable      SharedSide = "PAYABLE"
+	SharedCredit       SharedSide = "CREDIT"
+)
+
+// SharedAmount 是一笔指到不止这一件的金额：发生项按它发生那一刻展开集运单元之后落到多件包裹的预期成本与它的应付、贷项，
+// 或按票（委托）计的客户费用。Members 是它落到的全部包裹（升序，含这一件）；UnresolvedMembers 表示展开时有实物认不出是哪件
+// 包裹，份额分不准。FeeItem 是本公司费用项目，分摊规则按它找。
+type SharedAmount struct {
+	Side              SharedSide
+	Source            string
+	Currency          string
+	AmountMinor       int64
+	At                time.Time
+	FeeItem           string
+	Members           []string
+	UnresolvedMembers bool
+}
+
+// AllocationWeight 是一件包裹按重分摊时的权重：客户计费评价上的计价重量，十进制文本与单位。
+type AllocationWeight struct {
+	Value string
+	Unit  string
+}
+
+// ParcelWeightView 按包裹取按重分摊用的计价重量：预估口径读当前预估费用、已确认口径读已确认费用所依的评价。一件包裹的几笔
+// 费用重量不一致、或读不到，这一件不在答复里。
+type ParcelWeightView interface {
+	PricedWeights(ctx context.Context, tenant domain.TenantID, parcels []string, confirmed bool) (map[string]AllocationWeight, error)
+}
+
+// SharedAllocationRule 是一个本公司费用项目上的共享金额怎么分：登记的分摊规则版本与它选用的分法。
+type SharedAllocationRule struct {
+	Rule domain.AllocationRuleVersionReference
+	Form domain.AllocationForm
+}
+
+// SharedAllocationRuleView 按费用项目找分摊规则：费用项目没登规则、或规则版本没登分法，都答没找到（未配置），不用均摊顶上。
+type SharedAllocationRuleView interface {
+	SharedAllocationRule(ctx context.Context, tenant domain.TenantID, feeItem string) (SharedAllocationRule, bool, error)
+}
+
+// AllocationFeeItemRuleStore 是「费用项目用哪一版分摊规则」那本册：一户一个费用项目一行，同一格登不同版本算冲突。
+type AllocationFeeItemRuleStore interface {
+	SaveAllocationFeeItemRule(
+		ctx context.Context,
+		tenant domain.TenantID,
+		feeItem string,
+		rule domain.AllocationRuleVersionReference,
+		at time.Time,
+	) (CatalogueRegistrationEffect, error)
+}
+
+// UnitParcelsView 问一件对象在某一刻是不是集运单元；是的话，那一刻里面（逐层展开套着的袋）装着哪几件包裹。有实物认不出
+// 是哪件包裹时 unresolved 为真，认得出的照样交回。
+type UnitParcelsView interface {
+	ParcelsInUnitAt(ctx context.Context, tenant domain.TenantID, object string, at time.Time) (unit bool, parcels []string, unresolved bool, err error)
 }
 
 // ParcelDirectFacts 是一件包裹此刻能用来选料的事实，读口不在这里重算毛利。
-// ServiceForm 空即形态不可观察。SharedCost 表示它正挂在集运单元或已接受订舱的班次上。
-// NonUniqueSupplier 表示有一笔供应商金额的发生项成员不止这一件。Finalized 表示小包托运给它的当前终局已终局。
+// ServiceForm 空即形态不可观察。Finalized 表示小包托运给它的当前终局已终局。各册的直接金额只指到这一件；Shared 是指到不止
+// 这一件、要分摊才归得到它的那几笔。
 // UnformedSupplierCost 表示载有它的某一版有效发生项已发起采购评价、却还没有当前预期成本（停着、还在算）；
 // UnauditedSupplierCost 表示载有它的某一版有效发生项有当前预期成本、却还没有一笔审核应付。
 type ParcelDirectFacts struct {
 	ServiceForm           string
-	SharedCost            bool
-	NonUniqueSupplier     bool
 	Finalized             bool
 	UnformedSupplierCost  bool
 	UnauditedSupplierCost bool
@@ -78,6 +143,7 @@ type ParcelDirectFacts struct {
 	Receivables           []DirectAmount
 	Payables              []DirectAmount
 	Credits               []DirectAmount
+	Shared                []SharedAmount
 }
 
 // ParcelDirectFactsView 按包裹读直接成本选料要用的当前事实，并按费用、发生项、应付把触达的包裹找回来。
@@ -91,8 +157,10 @@ type ParcelDirectFactsView interface {
 		version domain.OccurrenceVersion,
 	) ([]domain.ParcelReference, error)
 	ParcelsOfPayable(ctx context.Context, tenant domain.TenantID, payable domain.PayableID) ([]domain.ParcelReference, error)
-	// ParcelsWithDirectAmounts 列一个租户里有客户费用或单件供应商成本的包裹，按标识升序；派生判据改过之后重算存量用。
+	// ParcelsWithDirectAmounts 列一个租户里有客户费用或供应商成本落到的包裹，按标识升序；派生判据改过之后重算存量用。
 	ParcelsWithDirectAmounts(ctx context.Context, tenant domain.TenantID) ([]domain.ParcelReference, error)
+	// CustomerAmounts 只取直接记在这一件上的客户费用（不含按票分来的），按收入分摊时作权重。
+	CustomerAmounts(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference, confirmed bool) ([]DirectAmount, error)
 }
 
 // DirectOperatingDispositionRecord 是一件包裹在某个已采用口径下答不出毛利的当前答案。

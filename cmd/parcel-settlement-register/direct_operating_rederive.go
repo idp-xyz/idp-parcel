@@ -10,54 +10,16 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
-	"go.idp.xyz/idp-parcel/cmd/internal/operatingconversion"
-	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
+	"go.idp.xyz/idp-parcel/cmd/internal/directoperating"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 )
 
 // buildDirectOperatingRederive 装存量重算口：与派发进程在事实落定之后调的是同一只派生编排、同一套册，判据只有一份。
 func buildDirectOperatingRederive(db *bentopg.DB, outboxStore *outbox.Store) (*application.DeriveDirectOperatingResultsHandler, error) {
-	adoptions, err := sapostgres.NewOperatingBasisAdoptions(db)
-	if err != nil {
-		return nil, fmt.Errorf("构造经营口径采用册：%w", err)
-	}
-	facts, err := sapostgres.NewParcelDirectFacts(db)
-	if err != nil {
-		return nil, fmt.Errorf("构造包裹直接成本事实：%w", err)
-	}
-	dispositions, err := sapostgres.NewDirectOperatingDispositions(db)
-	if err != nil {
-		return nil, fmt.Errorf("构造答不出毛利的答案册：%w", err)
-	}
-	results, err := sapostgres.NewOperatingResults(db)
-	if err != nil {
-		return nil, fmt.Errorf("构造经营结果册：%w", err)
-	}
-	allocations, err := sapostgres.NewCostAllocations(db)
-	if err != nil {
-		return nil, fmt.Errorf("构造成本分摊册：%w", err)
-	}
-	rules, err := sapostgres.NewAllocationRuleApplicability(db)
-	if err != nil {
-		return nil, fmt.Errorf("构造分摊规则册：%w", err)
-	}
-	handoff, err := sapostgres.NewOutboxOperatingHandoff(db, outboxStore, systemClock{})
-	if err != nil {
-		return nil, fmt.Errorf("构造经营结果交接：%w", err)
-	}
-	handler, err := application.NewDeriveDirectOperatingResultsHandler(application.DeriveDirectOperatingResultsDeps{
-		Adoptions: adoptions, Facts: facts, Dispositions: dispositions, Results: results,
-		Allocate: application.NewAllocateCostsHandler(application.AllocateCostsDeps{
-			Allocations: allocations, Results: results, Rules: rules, Downstream: handoff, Clock: systemClock{},
-		}),
-		Clock: systemClock{},
-	})
+	handler, err := directoperating.Build(db, outboxStore, systemClock{})
 	if err != nil {
 		return nil, fmt.Errorf("构造直接成本经营结果派生：%w", err)
-	}
-	if err := operatingconversion.Wire(db, handler); err != nil {
-		return nil, fmt.Errorf("构造经营核算换算：%w", err)
 	}
 	return handler, nil
 }

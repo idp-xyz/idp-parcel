@@ -10,8 +10,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
+	sanodeoperations "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/nodeoperations"
 	adapter "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
@@ -223,66 +225,89 @@ func TestAStalledSupplierEvaluationLeavesTheCostIncomplete(t *testing.T) {
 	}
 }
 
-func TestSharedCostRemovesAnExistingMargin(t *testing.T) {
+// 干线挂在集运单元上：成本按发生那一刻单元里装着哪几件分到各件。没登规则时两件都答成本不全；给这项费用登了按件，两件各分一半。
+func TestAConsolidationUnitSplitsItsTrunkAcrossTheParcelsInside(t *testing.T) {
 	ctx := t.Context()
 	db, pool, handler, catalogue := directOperatingStack(t)
-	tenant := "SYN-DIRECT-SHARED"
-	parcel := "SYN-PARCEL-SHARED"
-	seedServiceForm(t, pool, tenant, parcel, "SYN-PRODUCT-SHARED", "LABEL_CHANNEL_SERVICE")
-	seedCustomerCharge(t, pool, tenant, parcel, "SYN-CHG-SHARED", "2026-11-20", true)
-	seedExpectedCost(t, pool, tenant, parcel, "occ-shared", "occ-v1", "cost-shared", "", 4000)
-	seedPayable(t, pool, tenant, "claim-shared", "2026-11-20", "cost-shared", "pay-shared", 4500)
+	tenant := "SYN-DIRECT-UNIT"
+	parcels := []string{"SYN-PARCEL-U1", "SYN-PARCEL-U2"}
+	for index, parcel := range parcels {
+		seedServiceForm(t, pool, tenant, parcel, fmt.Sprintf("SYN-PRODUCT-U%d", index+1), "LABEL_CHANNEL_SERVICE")
+		seedCustomerCharge(t, pool, tenant, parcel, fmt.Sprintf("SYN-CHG-U%d", index+1), "2026-11-20", true)
+	}
+	seedUnitHolding(t, pool, tenant, "SYN-UNIT-1", map[string]string{"SYN-HU-1": parcels[0], "SYN-HU-2": parcels[1]})
+	seedExpectedCost(t, pool, tenant, "SYN-UNIT-1", "occ-unit", "occ-v1", "cost-unit", "", 6000)
+	seedPayable(t, pool, tenant, "claim-unit", "2026-11-20", "cost-unit", "pay-unit", 6000)
 	adoptBoth(t, db, tenant)
 	tenantID := directTenantID(t, tenant)
-	parcelRef := directRef(t, parcel)
 	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
-		return handler.AfterParcel(txCtx, tenantID, parcelRef)
-	})
-	if got := countOperatingResults(t, pool, tenant); got != 2 {
-		t.Fatalf("落进共享成本之前应有两份毛利，got %d", got)
-	}
-
-	mustExec(t, pool, ctx, `
-		INSERT INTO node_operations.consolidation_unit
-			(tenant_id, unit_id, asset_ref, phase, opened_source)
-		VALUES ($1, 'SYN-UNIT-SHARED', 'asset', 'OPEN',
-		        '{"sourceId":"src","performedBy":"op","evidence":"ev","occurredAt":"2026-11-20T00:00:00Z"}')`,
-		tenant)
-	mustExec(t, pool, ctx, `
-		INSERT INTO node_operations.containment_current (tenant_id, member_id, unit_id)
-		VALUES ($1, $2, 'SYN-UNIT-SHARED')`,
-		tenant, parcel)
-	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
-		return handler.AfterParcel(txCtx, tenantID, parcelRef)
+		return handler.AfterParcel(txCtx, tenantID, directRef(t, parcels[0]))
 	})
 	if got := countOperatingResults(t, pool, tenant); got != 0 {
-		t.Fatalf("挂进集运单元之后毛利行应撤下，还剩 %d", got)
+		t.Fatalf("没登分摊规则时不应有毛利，got %d", got)
 	}
-	assertDispositions(t, catalogue, tenantID, "INCOMPLETE_COST", 2)
+	// 只派生了第一件，同摊的第二件跟着答。
+	assertDispositions(t, catalogue, tenantID, "INCOMPLETE_COST", 4)
+
+	registerSharedRule(t, db, tenant, "freight", "SYN-RULE-FREIGHT/v1", domain.AllocationByPiece)
+	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+		return handler.AfterParcel(txCtx, tenantID, directRef(t, parcels[1]))
+	})
+	rows := listDirectResults(t, catalogue, tenantID)
+	if len(rows) != 4 {
+		t.Fatalf("登了按件之后两件各有两份毛利，got %d", len(rows))
+	}
+	for _, row := range rows {
+		var trunk *ports.OperatingComponentEntry
+		for index := range row.Components {
+			if row.Components[index].Allocation != nil {
+				trunk = &row.Components[index]
+			}
+		}
+		if row.MarginMinor != 10000-3000 || trunk == nil || trunk.AmountMinor != 3000 || trunk.Allocation.Form != "BY_PIECE" ||
+			trunk.Allocation.SourceMinor != 6000 || trunk.Allocation.Weight != "1" || trunk.Allocation.TotalWeight != "2" {
+			t.Fatalf("%s %s 应分到干线一半：margin=%d trunk=%+v", row.Scope, row.Basis, row.MarginMinor, trunk)
+		}
+	}
+	var allocations int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM settlement_accounting.cost_allocation WHERE tenant_id = $1`, tenant).Scan(&allocations); err != nil {
+		t.Fatal(err)
+	}
+	if allocations != 2 {
+		t.Fatalf("预期成本与应付各落一份分摊，got %d", allocations)
+	}
 }
 
-func TestNonUniqueOccurrenceMembersAreIncompleteCost(t *testing.T) {
+// 一个发生项的成员直接列着两件：同一笔应付两件分，不再一律答成本不全。
+func TestAnOccurrenceCarryingTwoParcelsIsSharedAcrossThem(t *testing.T) {
 	ctx := t.Context()
 	db, pool, handler, catalogue := directOperatingStack(t)
 	tenant := "SYN-DIRECT-MULTI"
-	parcel := "SYN-PARCEL-MULTI"
+	parcel, other := "SYN-PARCEL-MULTI", "SYN-PARCEL-MULTI-2"
 	seedServiceForm(t, pool, tenant, parcel, "SYN-PRODUCT-MULTI", "LABEL_CHANNEL_SERVICE")
+	seedServiceForm(t, pool, tenant, other, "SYN-PRODUCT-MULTI-2", "LABEL_CHANNEL_SERVICE")
 	seedCustomerCharge(t, pool, tenant, parcel, "SYN-CHG-MULTI", "2026-11-20", true)
+	seedCustomerCharge(t, pool, tenant, other, "SYN-CHG-MULTI-2", "2026-11-20", true)
 	seedExpectedCost(t, pool, tenant, parcel, "occ-multi", "occ-v1", "cost-multi", "", 4000)
 	seedPayable(t, pool, tenant, "claim-multi", "2026-11-20", "cost-multi", "pay-multi", 4500)
 	mustExec(t, pool, ctx, `
 		INSERT INTO transport_fulfillment.transport_charge_occurrence_member
 			(tenant_id, occurrence_ref, validity_version, object_ref)
-		VALUES ($1, 'occ-multi', 'occ-v1', 'SYN-OTHER-OBJECT')`,
-		tenant)
+		VALUES ($1, 'occ-multi', 'occ-v1', $2)`,
+		tenant, other)
 	adoptBoth(t, db, tenant)
+	registerSharedRule(t, db, tenant, "freight", "SYN-RULE-FREIGHT/v1", domain.AllocationByPiece)
 	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
 		return handler.AfterParcel(txCtx, directTenantID(t, tenant), directRef(t, parcel))
 	})
-	if got := countOperatingResults(t, pool, tenant); got != 0 {
-		t.Fatalf("发生项成员不止这一件时不应有毛利，got %d", got)
+	margins := map[string]int64{}
+	for _, row := range listDirectResults(t, catalogue, directTenantID(t, tenant)) {
+		margins[row.Scope+"/"+row.Basis] = row.MarginMinor
 	}
-	assertDispositions(t, catalogue, directTenantID(t, tenant), "INCOMPLETE_COST", 2)
+	if len(margins) != 4 || margins[parcel+"/ESTIMATED"] != 10000-2000 || margins[other+"/ESTIMATED"] != 10000-2000 ||
+		margins[parcel+"/CONFIRMED"] != 10000-2250 || margins[other+"/CONFIRMED"] != 10000-2250 {
+		t.Fatalf("预期成本 40.00 与应付 45.00 各分两半：%v", margins)
+	}
 }
 
 func TestLosingTheSupplierSideRemovesTheMargin(t *testing.T) {
@@ -405,6 +430,23 @@ func directOperatingStack(t *testing.T) (*bentopg.DB, *pgxpool.Pool, *applicatio
 	if err != nil {
 		t.Fatal(err)
 	}
+	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identities, err := nopostgres.NewIntakeIdentities(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	units, err := sanodeoperations.NewUnitParcels(memberships, identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts.WithUnits(units)
+	feeItemRules, err := adapter.NewAllocationFeeItemRules(db)
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler, err := application.NewDeriveDirectOperatingResultsHandler(application.DeriveDirectOperatingResultsDeps{
 		Adoptions: adoptions, Facts: facts, Dispositions: dispositions, Results: results,
 		Allocate: application.NewAllocateCostsHandler(application.AllocateCostsDeps{
@@ -415,7 +457,68 @@ func directOperatingStack(t *testing.T) (*bentopg.DB, *pgxpool.Pool, *applicatio
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 按重要计价评价，这里的场景只用按件与按收入，不装重量读口。
+	handler.WithSharedAllocation(feeItemRules, nil)
 	return db, pool, handler, catalogue
+}
+
+// seedUnitHolding 开一个集运单元，在干线发生之前把几件作业实物装进去；每件实物的收寄记录关联到一件包裹。
+func seedUnitHolding(t *testing.T, pool *pgxpool.Pool, tenant, unit string, holding map[string]string) {
+	t.Helper()
+	ctx := t.Context()
+	packed := time.Date(2026, 11, 20, 0, 30, 0, 0, time.UTC)
+	mustExec(t, pool, ctx, `
+		INSERT INTO node_operations.consolidation_unit (tenant_id, unit_id, asset_ref, phase, members, snapshots, opened_source)
+		VALUES ($1, $2, 'SYN-ASSET', 'OPEN', '[]'::jsonb, '[]'::jsonb,
+		        jsonb_build_object('sourceId', 'open-' || $2, 'performedBy', 'SYN-PACKER', 'evidence', 'SYN-SCAN', 'occurredAt', $3::timestamptz))`,
+		tenant, unit, packed.Add(-time.Hour))
+	for handlingUnit, parcel := range holding {
+		intake := fmt.Sprintf(`{"unit":%q,"node":"SYN-NODE","deliveredBy":"SYN-DRIVER","evidence":"SYN-SIGN","version":"INTAKEV-%s","association":%q,"receivedAt":"2026-11-19T20:00:00Z"}`,
+			handlingUnit, handlingUnit, parcel)
+		mustExec(t, pool, ctx, `
+			INSERT INTO node_operations.reception
+				(tenant_id, source_id, content_digest, kind, intake, control, candidates, identity_conflict,
+				 service_markers, service_result_check, identity_check, source_document, recorded_at)
+			VALUES ($1, $2, 'syn-digest', 'INTAKE_FORMED', $3::jsonb, '{}'::jsonb, jsonb_build_array($4::text), false,
+			        '[]'::jsonb, 'CHECKED', NULL, '{"shape":"NRS-1"}'::jsonb, now())`,
+			tenant, "reception-"+handlingUnit, intake, parcel)
+		mustExec(t, pool, ctx, `
+			INSERT INTO node_operations.consolidation_fact
+				(tenant_id, source_id, content_digest, action, unit_id, member_id, performed_by, evidence, occurred_at, recorded_at)
+			VALUES ($1, $2, 'syn-digest', 'ADD_MEMBER', $3, $4, 'SYN-PACKER', 'SYN-SCAN', $5, $5)`,
+			tenant, "add-"+handlingUnit, unit, handlingUnit, packed)
+	}
+}
+
+// registerSharedRule 给一个费用项目登分摊规则版本，再给那一版登分法。
+func registerSharedRule(t *testing.T, db *bentopg.DB, tenant, feeItem, version string, form domain.AllocationForm) {
+	t.Helper()
+	rules, err := adapter.NewAllocationFeeItemRules(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forms, err := adapter.NewAllocationForms(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, err := domain.NewAllocationRuleVersionReference(version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registration, err := domain.NewAllocationFormRegistration(rule, form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 21, 0, 0, 0, 0, time.UTC)
+	saWithin(t, db.Transactor(), t.Context(), func(txCtx context.Context) error {
+		if effect, err := rules.SaveAllocationFeeItemRule(txCtx, directTenantID(t, tenant), feeItem, rule, at); err != nil || effect != ports.CatalogueRegistered {
+			return fmt.Errorf("fee item rule: effect=%v err=%w", effect, err)
+		}
+		if effect, err := forms.SaveAllocationForm(txCtx, directTenantID(t, tenant), registration, at); err != nil || effect != ports.CatalogueRegistered {
+			return fmt.Errorf("allocation form: effect=%v err=%w", effect, err)
+		}
+		return nil
+	})
 }
 
 func adoptBoth(t *testing.T, db *bentopg.DB, tenant string) {
@@ -718,4 +821,49 @@ func TestALabelParcelWithACarrierAdjustmentSumsBothPayables(t *testing.T) {
 		t.Fatalf("已确认 = %+v", confirmed)
 	}
 	assertDispositions(t, catalogue, tenantID, "", 0)
+}
+
+// 按票计的客户费用：请求冻结的成员里有这一件，就作为共享金额交给分摊，成员取请求上那一份；这笔费用改动时两件都要重派生。
+func TestAShipmentChargeIsSharedAcrossItsFrozenMembers(t *testing.T) {
+	ctx := t.Context()
+	db, pool, _, _ := directOperatingStack(t)
+	tenant := "SYN-DIRECT-SHIPMENT"
+	at := time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC)
+	mustExec(t, pool, ctx, `
+		INSERT INTO settlement_accounting.customer_charge
+			(tenant_id, charge_id, fee_item, evaluation_ref, settlement_currency, settlement_minor,
+			 original_currency, original_minor, stage, formed_at, recorded_at)
+		VALUES ($1, 'SYN-CHG-SHIP', 'handling', 'eval-ship', 'CNY', 9001, 'CNY', 9001, 'ESTIMATED', $2, $2)`,
+		tenant, at)
+	mustExec(t, pool, ctx, `
+		INSERT INTO settlement_accounting.shipment_sell_evaluation_request
+			(tenant_id, request_id, shipment_id, member_ids, account_id, settlement_currency, pricing_scope_id, pricing_scope_ids,
+			 billing_moment, source_fact_ref, pricing_basis_at, recorded_at, state, customer_charge_id, generation)
+		VALUES ($1, 'ship-req', 'SYN-SHIPMENT', ARRAY['SYN-PARCEL-S2', 'SYN-PARCEL-S1'], 'SYN-ACCOUNT', 'CNY', 'SYN-SCOPE', ARRAY['SYN-SCOPE'],
+		        'SHIPMENT_MEMBERS_INTAKE_ADOPTED', 'fact', $2, $2, 'FORMED', 'SYN-CHG-SHIP', 1)`,
+		tenant, at)
+	facts, err := adapter.NewParcelDirectFacts(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := facts.LoadParcelDirectFacts(ctx, directTenantID(t, tenant), directRef(t, "SYN-PARCEL-S1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected.Estimates) != 0 || len(selected.Shared) != 1 {
+		t.Fatalf("按票费用不应直接记在这一件上，应作一笔共享金额：%+v", selected)
+	}
+	shared := selected.Shared[0]
+	if shared.Side != ports.SharedEstimate || shared.Source != "SYN-CHG-SHIP" || shared.AmountMinor != 9001 || shared.FeeItem != "handling" ||
+		len(shared.Members) != 2 || shared.Members[0] != "SYN-PARCEL-S1" || shared.Members[1] != "SYN-PARCEL-S2" {
+		t.Fatalf("共享金额 = %+v", shared)
+	}
+	charge, err := domain.NewCustomerChargeID("SYN-CHG-SHIP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	touched, err := facts.ParcelsOfCharge(ctx, directTenantID(t, tenant), charge)
+	if err != nil || len(touched) != 2 {
+		t.Fatalf("费用改动应触到两件：%v err=%v", touched, err)
+	}
 }

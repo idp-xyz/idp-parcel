@@ -224,8 +224,13 @@ func TestDirectOperatingResultsStayIncompleteWhenCostCannotBeAttributed(t *testi
 		name  string
 		alter func(*ports.ParcelDirectFacts)
 	}{
-		{name: "共享成本", alter: func(facts *ports.ParcelDirectFacts) { facts.SharedCost = true }},
-		{name: "供应商金额不能唯一指到这一件", alter: func(facts *ports.ParcelDirectFacts) { facts.NonUniqueSupplier = true }},
+		{name: "共享成本没装分摊", alter: func(facts *ports.ParcelDirectFacts) {
+			members := []string{"parcel-1", "parcel-2"}
+			facts.Shared = []ports.SharedAmount{
+				{Side: ports.SharedExpectedCost, Source: "cost-shared", Currency: "CNY", AmountMinor: 3000, FeeItem: "SYN-FEE-FREIGHT", Members: members},
+				{Side: ports.SharedPayable, Source: "payable-shared", Currency: "CNY", AmountMinor: 3000, FeeItem: "SYN-FEE-FREIGHT", Members: members},
+			}
+		}},
 		{name: "服务形态不可观察", alter: func(facts *ports.ParcelDirectFacts) { facts.ServiceForm = "" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -360,6 +365,13 @@ func (facts *directFacts) LoadParcelDirectFacts(_ context.Context, _ domain.Tena
 	return facts.byParcel[parcel.String()], nil
 }
 
+func (facts *directFacts) CustomerAmounts(_ context.Context, _ domain.TenantID, parcel domain.ParcelReference, confirmed bool) ([]ports.DirectAmount, error) {
+	if confirmed {
+		return facts.byParcel[parcel.String()].Receivables, nil
+	}
+	return facts.byParcel[parcel.String()].Estimates, nil
+}
+
 func (facts *directFacts) ParcelsOfCharge(context.Context, domain.TenantID, domain.CustomerChargeID) ([]domain.ParcelReference, error) {
 	return nil, nil
 }
@@ -441,7 +453,7 @@ func directHandler(t *testing.T, facts *directFacts, estimated, confirmed bool) 
 		Dispositions: dispositions,
 		Results:      results,
 		Allocate: application.NewAllocateCostsHandler(application.AllocateCostsDeps{
-			Results: results, Downstream: &operatingHandoffDouble{}, Clock: directClock{at: operatingAsOf},
+			Allocations: newAllocationStore(), Results: results, Downstream: &operatingHandoffDouble{}, Clock: directClock{at: operatingAsOf},
 		}),
 		Clock: directClock{at: operatingAsOf},
 	})

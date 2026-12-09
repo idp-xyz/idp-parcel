@@ -360,6 +360,7 @@ type ResultComponent struct {
 	Effect      ComponentEffect
 	AmountMinor int64
 	Conversion  *ComponentConversion
+	Allocation  *ComponentAllocation
 }
 
 // ComponentConversion 记一项组成是从哪一笔原币金额、按哪条汇率序列的哪一版、在哪一刻的取值折来的：
@@ -371,6 +372,28 @@ type ComponentConversion struct {
 	SeriesVersion    string
 	Rate             string
 	At               time.Time
+}
+
+// ComponentAllocation 记一项组成是从哪一笔共享金额分来的：分摊结果与版本、来源金额、规则版本与分法，以及这一件的权重与
+// 全体权重之和（十进制文本；按重时带单位）。金额是分到这一件的份额，原币；要换算时另有 Conversion。
+type ComponentAllocation struct {
+	Allocation        string
+	AllocationVersion string
+	SourceMinor       int64
+	Currency          string
+	Rule              string
+	Form              string
+	Weight            string
+	TotalWeight       string
+	Unit              string
+}
+
+// Equal 判两份分摊留痕是不是同一份；都没有也算相同。
+func (allocation *ComponentAllocation) Equal(other *ComponentAllocation) bool {
+	if allocation == nil || other == nil {
+		return allocation == nil && other == nil
+	}
+	return *allocation == *other
 }
 
 // Equal 判两份换算留痕是不是同一份；都没有也算相同。

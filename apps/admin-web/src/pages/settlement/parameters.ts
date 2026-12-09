@@ -74,6 +74,10 @@ export const parameterValueLabels: Record<string, string> = {
   DAILY: '按日',
   WEEKLY: '按周',
   MONTHLY: '按月',
+  BY_WEIGHT: '按重',
+  BY_PIECE: '按件',
+  BY_REVENUE: '按收入',
+  NOT_APPLICABLE: '不分摊',
   true: '采用',
   false: '不采用',
 };
@@ -379,6 +383,40 @@ export const parameterRegisters: readonly ParameterRegister[] = [
         text('fromCurrency', '外币', { placeholder: 'SGD' }),
         text('reportingCurrency', '本位币', { placeholder: 'CNY', hint: '一户只能有一种；登过之后再登别的算冲突' }),
         text('seriesId', '汇率序列', { hint: '计价「参考序列」里汇率那一种的序列编号，取值须是 1 单位外币折多少本位币' }),
+      ],
+    },
+  },
+  {
+    id: 'allocation-fee-item-rule',
+    label: '共享金额分摊规则',
+    group: 'operating',
+    // 挂在费用项目上而不是逐条来源：同一种钱该怎么摊是租户对这项费用的口径（dox/decisions.md「包裹的直接成本经营结果」）。
+    purpose:
+      '一车拉多票的干线、集运单元、订舱上的供应商成本，与按票计的客户费用，按它的费用项目找这里登的分摊规则版本，再按那一版的分法分到各件包裹。',
+    columns: [
+      { field: 'fee_item', label: '费用项目' },
+      { field: 'rule_version', label: '分摊规则版本' },
+    ],
+    form: {
+      fields: [
+        feeItem,
+        text('ruleVersion', '分摊规则版本', { hint: '本公司给这条规则起的编号与版本，例如 RULE-FREIGHT/v1；分法在「分摊分法」里登' }),
+      ],
+    },
+  },
+  {
+    id: 'allocation-form',
+    label: '分摊分法',
+    group: 'operating',
+    purpose: '一版分摊规则按什么分：按重取各件计费评价上的计价重量，按件每件一份，按收入取各件直接记在它上面的客户费用。不分摊也要登一行。',
+    columns: [
+      { field: 'rule_version', label: '分摊规则版本' },
+      { field: 'form', label: '分法' },
+    ],
+    form: {
+      fields: [
+        text('ruleVersion', '分摊规则版本'),
+        select('form', '分法', ['BY_WEIGHT', 'BY_PIECE', 'BY_REVENUE', 'NOT_APPLICABLE']),
       ],
     },
   },

@@ -164,7 +164,7 @@ func TestASupplierCostAdjustmentRoundTripsAndIsWithdrawnOnceUnlessAPayableRelies
 		t.Fatal(err)
 	}
 	if len(selected.ExpectedCosts) != 1 || selected.ExpectedCosts[0].Source != "ADJ/SYN-ADJ-2" || selected.ExpectedCosts[0].AmountMinor != 300 ||
-		selected.ExpectedCosts[0].Currency != "USD" || len(selected.Payables) != 1 || selected.Payables[0].Source != "payable-1" || selected.NonUniqueSupplier {
+		selected.ExpectedCosts[0].Currency != "USD" || len(selected.Payables) != 1 || selected.Payables[0].Source != "payable-1" || len(selected.Shared) != 0 {
 		t.Fatalf("第二件的选料 = %+v", selected)
 	}
 	if gone, err := facts.LoadParcelDirectFacts(ctx, tenant, parcelOne); err != nil || len(gone.ExpectedCosts) != 0 {

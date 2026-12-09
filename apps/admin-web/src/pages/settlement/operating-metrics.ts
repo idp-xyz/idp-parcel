@@ -1,4 +1,10 @@
-import type { DirectOperatingDispositionRecord, OperatingComponentConversion, OperatingResultListResponseBody, OperatingResultRecord } from './api';
+import type {
+  DirectOperatingDispositionRecord,
+  OperatingComponentAllocation,
+  OperatingComponentConversion,
+  OperatingResultListResponseBody,
+  OperatingResultRecord,
+} from './api';
 import { formatMoney } from './money';
 import { currentRefdataNames, type RefdataNames } from '../refdata-names';
 
@@ -43,11 +49,35 @@ const dispositionReasonWords: Record<string, string> = {
   CURRENCY_MIXED: '客户费用与各段成本币种不同，这一户还没登本位币换算',
   CONVERSION_UNREGISTERED: '有一种币还没登折成本位币用的汇率序列',
   RATE_UNAVAILABLE: '那一刻取不到在用汇率：汇率序列没有复核通过的版本，或那一期没登',
+  SHARED_COST_UNCONFIGURED: '有一笔指到多件的金额，它的费用项目还没登分摊规则或分法',
+  SHARED_COST_NOT_ALLOCATED: '有一笔指到多件的金额，它的费用项目登记为不分摊',
+  ALLOCATION_BASIS_MISSING: '有一笔指到多件的金额，同摊的包裹里有一件取不到权重（计价重量或收入）',
+  ALLOCATION_MEMBERS_UNRESOLVED: '有一笔指到多件的金额，集运单元里有实物认不出是哪件包裹',
 };
 
 export function dispositionReasonText(reason: string | undefined): string {
   if (!reason) return '不出毛利';
   return dispositionReasonWords[reason] ?? reason;
+}
+
+const allocationFormWords: Record<string, string> = { BY_WEIGHT: '按重', BY_PIECE: '按件', BY_REVENUE: '按收入' };
+
+/**
+ * 分来的那一项怎么来的：「按重 2.5 / 7.5 KG 分自 300.00 CNY（规则 R-FREIGHT/v1）」。来源金额按它自己的币种写；按收入时权重是
+ * 最小单位计数，按那个币种写成主单位。
+ */
+export function allocationText(
+  allocation: OperatingComponentAllocation | undefined,
+  names: RefdataNames = currentRefdataNames(),
+): string {
+  if (!allocation) return '';
+  const form = allocationFormWords[allocation.form] ?? allocation.form;
+  const source = formatMoney(allocation.sourceAmount, allocation.currency, allocation.currency, names);
+  const ratio =
+    allocation.form === 'BY_REVENUE' && allocation.unit
+      ? `${formatMoney(allocation.weight, '', allocation.unit, names)} / ${formatMoney(allocation.totalWeight, allocation.unit, allocation.unit, names)}`
+      : `${allocation.weight} / ${allocation.totalWeight}${allocation.unit ? ` ${allocation.unit}` : ''}`;
+  return `${form} ${ratio} 分自 ${source}（规则 ${allocation.rule}）`;
 }
 
 /** 换算过的那一项怎么来的：「SGD 4.60 × 5.35（IDP-FX-SGD-CNY v2）」。原币按它自己的小数位写。 */

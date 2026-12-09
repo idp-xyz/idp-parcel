@@ -11,8 +11,15 @@ import (
 
 // RegisterAllocationFormHandler 登记一条分摊规则版本选用的分法。落库时刻不是载荷的一格。
 type RegisterAllocationFormHandler struct {
-	forms ports.AllocationFormRegister
-	clock ports.Clock
+	forms     ports.AllocationFormRegister
+	clock     ports.Clock
+	rederiver TenantOperatingRederiver
+}
+
+// WithRederive 让新登的分法同笔重算这一户的直接成本毛利：费用项目的规则早已登下、只差分法的那几笔共享金额此刻就分得出。
+func (handler *RegisterAllocationFormHandler) WithRederive(rederiver TenantOperatingRederiver) *RegisterAllocationFormHandler {
+	handler.rederiver = rederiver
+	return handler
 }
 
 func NewRegisterAllocationFormHandler(
@@ -33,7 +40,16 @@ func (handler *RegisterAllocationFormHandler) RegisterAllocationForm(
 	if tenant.String() == "" {
 		return 0, fmt.Errorf("%w: tenant", domain.ErrBlankValue)
 	}
-	return handler.forms.SaveAllocationForm(ctx, tenant, registration, handler.clock.Now())
+	effect, err := handler.forms.SaveAllocationForm(ctx, tenant, registration, handler.clock.Now())
+	if err != nil {
+		return 0, err
+	}
+	if effect == ports.CatalogueRegistered && handler.rederiver != nil {
+		if _, err := handler.rederiver.RederiveTenant(ctx, tenant); err != nil {
+			return 0, fmt.Errorf("register allocation form: rederive: %w", err)
+		}
+	}
+	return effect, nil
 }
 
 // AllocationFormOutcome 是一次按已登记分法展开的结果。未配置与不适用都不是一份份额。

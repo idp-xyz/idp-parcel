@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -12,10 +14,15 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// ParcelDirectFacts 从本上下文的费用与成本册，以及服务形态、发生项成员、集运与订舱，读一件包裹的直接成本选料。
+// ParcelDirectFacts 从本上下文的费用与成本册，以及服务形态、发生项成员、集运与按票请求，读一件包裹的直接成本选料。
 // 结算应用不 import party-commercial 的领域包；形态只取形态册上的词。
+//
+// 一笔供应商金额落到哪几件包裹，照它所依发生项的成员在发生那一刻展开集运单元来定：单元里装着什么由节点作业答（units），
+// 本适配器只拿候选——曾经装过这件包裹的单元——去找可能载有它的发生项，载没载以展开的答复为准。没装 units 时成员一律
+// 当包裹看。
 type ParcelDirectFacts struct {
-	db *bentopg.DB
+	db    *bentopg.DB
+	units ports.UnitParcelsView
 }
 
 func NewParcelDirectFacts(db *bentopg.DB) (*ParcelDirectFacts, error) {
@@ -25,7 +32,25 @@ func NewParcelDirectFacts(db *bentopg.DB) (*ParcelDirectFacts, error) {
 	return &ParcelDirectFacts{db: db}, nil
 }
 
+// WithUnits 装上集运单元的按时刻展开。生产装配必须装上；不装，挂在集运单元上的发生项展开不到包裹，它的成本落不到任何一件。
+func (reader *ParcelDirectFacts) WithUnits(units ports.UnitParcelsView) *ParcelDirectFacts {
+	reader.units = units
+	return reader
+}
+
 var _ ports.ParcelDirectFactsView = (*ParcelDirectFacts)(nil)
+
+// occurrenceKey 是一版发生项。
+type occurrenceKey struct {
+	id      string
+	version string
+}
+
+// occurrenceParcels 是一版发生项展开到的包裹（升序）与展开时有没有认不出的实物。
+type occurrenceParcels struct {
+	parcels    []string
+	unresolved bool
+}
 
 func (reader *ParcelDirectFacts) LoadParcelDirectFacts(
 	ctx context.Context,
@@ -40,42 +65,240 @@ func (reader *ParcelDirectFacts) LoadParcelDirectFacts(
 	if err := querier.QueryRow(ctx, serviceFormSQL, tenant.String(), parcel.String()).Scan(&facts.ServiceForm); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: service form: %w", err)
 	}
-	if err := querier.QueryRow(ctx, sharedCostSQL, tenant.String(), parcel.String()).Scan(&facts.SharedCost); err != nil {
-		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: shared cost: %w", err)
-	}
-	if err := querier.QueryRow(ctx, nonUniqueSQL, tenant.String(), parcel.String()).Scan(&facts.NonUniqueSupplier); err != nil {
-		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: occurrence members: %w", err)
-	}
 	if err := querier.QueryRow(ctx, finalizedSQL, tenant.String(), parcel.String()).Scan(&facts.Finalized); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: final outcome: %w", err)
 	}
-	if err := querier.QueryRow(ctx, unformedSupplierCostSQL, tenant.String(), parcel.String()).Scan(&facts.UnformedSupplierCost); err != nil {
+	occurrences, err := reader.occurrencesCarrying(ctx, querier, tenant, parcel.String())
+	if err != nil {
+		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: occurrences: %w", err)
+	}
+	ids, versions := make([]string, 0, len(occurrences)), make([]string, 0, len(occurrences))
+	for key := range occurrences {
+		ids, versions = append(ids, key.id), append(versions, key.version)
+	}
+	if err := querier.QueryRow(ctx, unformedSupplierCostSQL, tenant.String(), ids, versions).Scan(&facts.UnformedSupplierCost); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: unformed supplier cost: %w", err)
 	}
-	if err := querier.QueryRow(ctx, unauditedSupplierCostSQL, tenant.String(), parcel.String()).Scan(&facts.UnauditedSupplierCost); err != nil {
+	if err := querier.QueryRow(ctx, unauditedSupplierCostSQL, tenant.String(), ids, versions).Scan(&facts.UnauditedSupplierCost); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: unaudited supplier cost: %w", err)
 	}
-	facts.Estimates, err = directAmounts(ctx, querier, customerAmountSQL, tenant.String(), parcel.String(), false)
-	if err != nil {
-		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: estimates: %w", err)
+
+	for _, confirmed := range []bool{false, true} {
+		direct, err := directAmounts(ctx, querier, customerAmountSQL, tenant.String(), parcel.String(), confirmed)
+		if err != nil {
+			return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: customer charges: %w", err)
+		}
+		side := ports.SharedEstimate
+		if confirmed {
+			facts.Receivables, side = direct, ports.SharedReceivable
+		} else {
+			facts.Estimates = direct
+		}
+		shipment, err := reader.shipmentCharges(ctx, querier, tenant.String(), parcel.String(), confirmed)
+		if err != nil {
+			return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: shipment charges: %w", err)
+		}
+		for _, charge := range shipment {
+			if len(charge.Members) == 1 {
+				amount := ports.DirectAmount{Source: charge.Source, Currency: charge.Currency, AmountMinor: charge.AmountMinor, At: charge.At}
+				if confirmed {
+					facts.Receivables = append(facts.Receivables, amount)
+				} else {
+					facts.Estimates = append(facts.Estimates, amount)
+				}
+				continue
+			}
+			charge.Side = side
+			facts.Shared = append(facts.Shared, charge)
+		}
 	}
-	facts.Receivables, err = directAmounts(ctx, querier, customerAmountSQL, tenant.String(), parcel.String(), true)
-	if err != nil {
-		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: receivables: %w", err)
+
+	split := func(rows []occurrenceAmount, side ports.SharedSide, direct *[]ports.DirectAmount) {
+		for _, row := range rows {
+			members, carried := occurrences[row.occurrence]
+			if !carried {
+				continue
+			}
+			if len(members.parcels) == 1 && !members.unresolved {
+				*direct = append(*direct, row.amount)
+				continue
+			}
+			facts.Shared = append(facts.Shared, ports.SharedAmount{
+				Side: side, Source: row.amount.Source, Currency: row.amount.Currency, AmountMinor: row.amount.AmountMinor,
+				At: row.amount.At, FeeItem: row.feeItem, Members: members.parcels, UnresolvedMembers: members.unresolved,
+			})
+		}
 	}
-	facts.ExpectedCosts, err = directAmounts(ctx, querier, expectedCostSQL, tenant.String(), parcel.String(), false)
-	if err != nil {
-		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: expected costs: %w", err)
-	}
-	facts.Payables, err = directAmounts(ctx, querier, payableSQL, tenant.String(), parcel.String(), false)
-	if err != nil {
-		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: payables: %w", err)
-	}
-	facts.Credits, err = directAmounts(ctx, querier, creditSQL, tenant.String(), parcel.String(), false)
-	if err != nil {
-		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: credits: %w", err)
+	for _, step := range []struct {
+		name     string
+		query    string
+		side     ports.SharedSide
+		direct   *[]ports.DirectAmount
+		adjusted string
+	}{
+		{"expected costs", expectedCostSQL, ports.SharedExpectedCost, &facts.ExpectedCosts, adjustmentCostSQL},
+		{"payables", payableSQL, ports.SharedPayable, &facts.Payables, adjustmentPayableSQL},
+		{"credits", creditSQL, ports.SharedCredit, &facts.Credits, adjustmentCreditSQL},
+	} {
+		rows, err := occurrenceAmounts(ctx, querier, step.query, tenant.String(), ids, versions)
+		if err != nil {
+			return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: %s: %w", step.name, err)
+		}
+		split(rows, step.side, step.direct)
+		adjusted, err := directAmounts(ctx, querier, step.adjusted, tenant.String(), parcel.String(), false)
+		if err != nil {
+			return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: %s on adjustments: %w", step.name, err)
+		}
+		*step.direct = append(*step.direct, adjusted...)
 	}
 	return facts, nil
+}
+
+// occurrencesCarrying 找载有这件包裹的每一版发生项：候选是成员里直接有它、或有曾经装过它的集运单元的那几版；每一版再按它
+// 发生那一刻展开成员，展开里确有这一件才算。
+func (reader *ParcelDirectFacts) occurrencesCarrying(
+	ctx context.Context,
+	querier directAmountQuery,
+	tenant domain.TenantID,
+	parcel string,
+) (map[occurrenceKey]occurrenceParcels, error) {
+	rows, err := querier.Query(ctx, candidateOccurrencesSQL, tenant.String(), parcel)
+	if err != nil {
+		return nil, err
+	}
+	type candidate struct {
+		key     occurrenceKey
+		at      time.Time
+		members []string
+	}
+	candidates := []candidate{}
+	for rows.Next() {
+		var row candidate
+		if err := rows.Scan(&row.key.id, &row.key.version, &row.at, &row.members); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		candidates = append(candidates, row)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	carrying := map[occurrenceKey]occurrenceParcels{}
+	for _, row := range candidates {
+		expanded, err := reader.expand(ctx, tenant, row.members, row.at)
+		if err != nil {
+			return nil, err
+		}
+		for _, member := range expanded.parcels {
+			if member == parcel {
+				carrying[row.key] = expanded
+				break
+			}
+		}
+	}
+	return carrying, nil
+}
+
+// expand 把发生项的成员按那一刻展开成包裹：是集运单元的问节点作业那一刻装着哪几件（套着的袋逐层展开），其余就是包裹。
+func (reader *ParcelDirectFacts) expand(ctx context.Context, tenant domain.TenantID, members []string, at time.Time) (occurrenceParcels, error) {
+	seen := map[string]bool{}
+	expanded := occurrenceParcels{}
+	add := func(parcel string) {
+		if !seen[parcel] {
+			seen[parcel] = true
+			expanded.parcels = append(expanded.parcels, parcel)
+		}
+	}
+	for _, member := range members {
+		if reader.units == nil {
+			add(member)
+			continue
+		}
+		unit, parcels, unresolved, err := reader.units.ParcelsInUnitAt(ctx, tenant, member, at)
+		if err != nil {
+			return occurrenceParcels{}, fmt.Errorf("expand %s at %s: %w", member, at, err)
+		}
+		if !unit {
+			add(member)
+			continue
+		}
+		expanded.unresolved = expanded.unresolved || unresolved
+		for _, parcel := range parcels {
+			add(parcel)
+		}
+	}
+	sort.Strings(expanded.parcels)
+	return expanded, nil
+}
+
+// shipmentCharges 是按票（委托）计、成员里有这一件的客户费用；成员取请求上冻结的那一份。
+func (reader *ParcelDirectFacts) shipmentCharges(
+	ctx context.Context,
+	querier directAmountQuery,
+	tenant, parcel string,
+	confirmed bool,
+) ([]ports.SharedAmount, error) {
+	rows, err := querier.Query(ctx, shipmentChargeSQL, tenant, parcel, confirmed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	charges := []ports.SharedAmount{}
+	for rows.Next() {
+		var charge ports.SharedAmount
+		if err := rows.Scan(&charge.Source, &charge.Currency, &charge.AmountMinor, &charge.At, &charge.FeeItem, &charge.Members); err != nil {
+			return nil, err
+		}
+		charge.At = charge.At.UTC()
+		sort.Strings(charge.Members)
+		charges = append(charges, charge)
+	}
+	return charges, rows.Err()
+}
+
+func (reader *ParcelDirectFacts) CustomerAmounts(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel domain.ParcelReference,
+	confirmed bool,
+) ([]ports.DirectAmount, error) {
+	querier, err := reader.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("customer amounts: %w", err)
+	}
+	amounts, err := directAmounts(ctx, querier, customerAmountSQL, tenant.String(), parcel.String(), confirmed)
+	if err != nil {
+		return nil, fmt.Errorf("customer amounts: %w", err)
+	}
+	return amounts, nil
+}
+
+// ChargeEvaluations 交回每件包裹当前（预估口径）或已确认（已确认口径）客户费用所依的评价引用；按重分摊据以取计价重量。
+func (reader *ParcelDirectFacts) ChargeEvaluations(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcels []string,
+	confirmed bool,
+) (map[string][]string, error) {
+	querier, err := reader.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("charge evaluations: %w", err)
+	}
+	rows, err := querier.Query(ctx, chargeEvaluationsSQL, tenant.String(), parcels, confirmed)
+	if err != nil {
+		return nil, fmt.Errorf("charge evaluations: %w", err)
+	}
+	defer rows.Close()
+	evaluations := map[string][]string{}
+	for rows.Next() {
+		var parcel, evaluation string
+		if err := rows.Scan(&parcel, &evaluation); err != nil {
+			return nil, fmt.Errorf("charge evaluations: %w", err)
+		}
+		evaluations[parcel] = append(evaluations[parcel], evaluation)
+	}
+	return evaluations, rows.Err()
 }
 
 func (reader *ParcelDirectFacts) ParcelsOfCharge(
@@ -84,9 +307,16 @@ func (reader *ParcelDirectFacts) ParcelsOfCharge(
 	charge domain.CustomerChargeID,
 ) ([]domain.ParcelReference, error) {
 	return reader.parcels(ctx,
-		`SELECT DISTINCT parcel_id
-		   FROM settlement_accounting.sell_evaluation_request
-		  WHERE tenant_id = $1 AND customer_charge_id = $2`,
+		`SELECT parcel_id FROM (
+		     SELECT parcel_id
+		       FROM settlement_accounting.sell_evaluation_request
+		      WHERE tenant_id = $1 AND customer_charge_id = $2
+		     UNION
+		     SELECT unnest(member_ids)
+		       FROM settlement_accounting.shipment_sell_evaluation_request
+		      WHERE tenant_id = $1 AND customer_charge_id = $2
+		 ) AS touched
+		 ORDER BY parcel_id`,
 		tenant.String(), charge.String())
 }
 
@@ -94,19 +324,15 @@ func (reader *ParcelDirectFacts) ParcelsWithDirectAmounts(
 	ctx context.Context,
 	tenant domain.TenantID,
 ) ([]domain.ParcelReference, error) {
-	return reader.parcels(ctx,
+	direct, err := reader.parcels(ctx,
 		`SELECT parcel_id FROM (
 		     SELECT parcel_id
 		       FROM settlement_accounting.sell_evaluation_request
 		      WHERE tenant_id = $1 AND customer_charge_id IS NOT NULL
 		     UNION
-		     SELECT member.object_ref
-		       FROM settlement_accounting.supplier_expected_cost AS cost
-		       JOIN transport_fulfillment.transport_charge_occurrence_member AS member
-		         ON member.tenant_id = cost.tenant_id
-		        AND member.occurrence_ref = cost.occurrence_id
-		        AND member.validity_version = cost.occurrence_version
-		      WHERE cost.tenant_id = $1
+		     SELECT unnest(member_ids)
+		       FROM settlement_accounting.shipment_sell_evaluation_request
+		      WHERE tenant_id = $1 AND customer_charge_id IS NOT NULL
 		     UNION
 		     SELECT parcel_id
 		       FROM settlement_accounting.supplier_cost_adjustment
@@ -114,6 +340,54 @@ func (reader *ParcelDirectFacts) ParcelsWithDirectAmounts(
 		 ) AS touched
 		 ORDER BY parcel_id`,
 		tenant.String())
+	if err != nil {
+		return nil, err
+	}
+	querier, err := reader.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("parcels with direct amounts: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT DISTINCT occurrence_id, occurrence_version
+		   FROM settlement_accounting.supplier_expected_cost
+		  WHERE tenant_id = $1`,
+		tenant.String())
+	if err != nil {
+		return nil, fmt.Errorf("parcels with direct amounts: %w", err)
+	}
+	keys := []occurrenceKey{}
+	for rows.Next() {
+		var key occurrenceKey
+		if err := rows.Scan(&key.id, &key.version); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("parcels with direct amounts: %w", err)
+		}
+		keys = append(keys, key)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("parcels with direct amounts: %w", err)
+	}
+	seen := map[string]bool{}
+	all := []domain.ParcelReference{}
+	for _, parcel := range direct {
+		seen[parcel.String()] = true
+		all = append(all, parcel)
+	}
+	for _, key := range keys {
+		carried, err := reader.parcelsOfOccurrence(ctx, tenant, key)
+		if err != nil {
+			return nil, err
+		}
+		for _, parcel := range carried {
+			if !seen[parcel.String()] {
+				seen[parcel.String()] = true
+				all = append(all, parcel)
+			}
+		}
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].String() < all[j].String() })
+	return all, nil
 }
 
 func (reader *ParcelDirectFacts) ParcelsOfOccurrence(
@@ -122,7 +396,47 @@ func (reader *ParcelDirectFacts) ParcelsOfOccurrence(
 	occurrence domain.ChargeOccurrenceID,
 	version domain.OccurrenceVersion,
 ) ([]domain.ParcelReference, error) {
-	return reader.parcels(ctx, occurrenceParcelsSQL, tenant.String(), occurrence.String(), version.String())
+	return reader.parcelsOfOccurrence(ctx, tenant, occurrenceKey{id: occurrence.String(), version: version.String()})
+}
+
+func (reader *ParcelDirectFacts) parcelsOfOccurrence(ctx context.Context, tenant domain.TenantID, key occurrenceKey) ([]domain.ParcelReference, error) {
+	querier, err := reader.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("parcels of occurrence: %w", err)
+	}
+	var at time.Time
+	var members []string
+	err = querier.QueryRow(ctx,
+		`SELECT occurrence.occurred_at,
+		        COALESCE(array_agg(member.object_ref ORDER BY member.object_ref) FILTER (WHERE member.object_ref IS NOT NULL), '{}')
+		   FROM transport_fulfillment.transport_charge_occurrence AS occurrence
+		   LEFT JOIN transport_fulfillment.transport_charge_occurrence_member AS member
+		     ON member.tenant_id = occurrence.tenant_id
+		    AND member.occurrence_ref = occurrence.occurrence_ref
+		    AND member.validity_version = occurrence.validity_version
+		  WHERE occurrence.tenant_id = $1 AND occurrence.occurrence_ref = $2 AND occurrence.validity_version = $3
+		  GROUP BY occurrence.occurred_at`,
+		tenant.String(), key.id, key.version,
+	).Scan(&at, &members)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("parcels of occurrence: %w", err)
+	}
+	expanded, err := reader.expand(ctx, tenant, members, at)
+	if err != nil {
+		return nil, fmt.Errorf("parcels of occurrence: %w", err)
+	}
+	parcels := make([]domain.ParcelReference, 0, len(expanded.parcels))
+	for _, raw := range expanded.parcels {
+		parcel, err := domain.NewParcelReference(raw)
+		if err != nil {
+			return nil, fmt.Errorf("parcels of occurrence: %w", err)
+		}
+		parcels = append(parcels, parcel)
+	}
+	return parcels, nil
 }
 
 func (reader *ParcelDirectFacts) ParcelsOfPayable(
@@ -158,15 +472,7 @@ func (reader *ParcelDirectFacts) ParcelsOfPayable(
 	if err != nil {
 		return nil, fmt.Errorf("parcels of payable: %w", err)
 	}
-	occurrenceID, err := domain.NewChargeOccurrenceID(occurrence)
-	if err != nil {
-		return nil, fmt.Errorf("parcels of payable: %w", err)
-	}
-	occurrenceVersion, err := domain.NewOccurrenceVersion(version)
-	if err != nil {
-		return nil, fmt.Errorf("parcels of payable: %w", err)
-	}
-	return reader.ParcelsOfOccurrence(ctx, tenant, occurrenceID, occurrenceVersion)
+	return reader.parcelsOfOccurrence(ctx, tenant, occurrenceKey{id: occurrence, version: version})
 }
 
 func (reader *ParcelDirectFacts) parcels(ctx context.Context, query string, args ...any) ([]domain.ParcelReference, error) {
@@ -222,7 +528,33 @@ func directAmounts(ctx context.Context, querier directAmountQuery, query, tenant
 	return amounts, nil
 }
 
-// confirmed 为真时只取已确认行。
+// occurrenceAmount 是一笔依发生项的供应商金额，连同它的费用项目与所依那一版发生项。
+type occurrenceAmount struct {
+	amount     ports.DirectAmount
+	feeItem    string
+	occurrence occurrenceKey
+}
+
+func occurrenceAmounts(ctx context.Context, querier directAmountQuery, query, tenant string, ids, versions []string) ([]occurrenceAmount, error) {
+	rows, err := querier.Query(ctx, query, tenant, ids, versions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	amounts := []occurrenceAmount{}
+	for rows.Next() {
+		var row occurrenceAmount
+		if err := rows.Scan(&row.amount.Source, &row.amount.Currency, &row.amount.AmountMinor, &row.amount.At,
+			&row.feeItem, &row.occurrence.id, &row.occurrence.version); err != nil {
+			return nil, err
+		}
+		row.amount.At = row.amount.At.UTC()
+		amounts = append(amounts, row)
+	}
+	return amounts, rows.Err()
+}
+
+// 直接记在这一件上的客户费用（逐件评价的请求）；confirmed 为真时只取已确认行。
 const customerAmountSQL = `
 SELECT charge.charge_id,
        charge.settlement_currency,
@@ -244,13 +576,101 @@ SELECT charge.charge_id,
    )
    AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')`
 
-// 链头且发生项恰有这一件成员；另并上这件包裹上没撤下的承运商调整成本——它直接指着包裹，不经发生项。
+// 按票（委托）计、请求冻结的成员里有这一件的客户费用；时刻的取法与逐件的相同。
+const shipmentChargeSQL = `
+SELECT charge.charge_id,
+       charge.settlement_currency,
+       charge.settlement_minor,
+       CASE WHEN $3::boolean THEN COALESCE(charge.confirmed_at, charge.formed_at)
+            ELSE COALESCE(charge.source_occurred_at, charge.formed_at) END,
+       charge.fee_item,
+       request.member_ids
+  FROM settlement_accounting.shipment_sell_evaluation_request AS request
+  JOIN settlement_accounting.customer_charge AS charge
+    ON charge.tenant_id = request.tenant_id
+   AND charge.charge_id = request.customer_charge_id
+ WHERE request.tenant_id = $1
+   AND request.member_ids @> ARRAY[$2]::text[]
+   AND request.state = 'FORMED'
+   AND NOT EXISTS (
+        SELECT 1
+          FROM settlement_accounting.customer_charge_supersession AS superseded
+         WHERE superseded.tenant_id = charge.tenant_id
+           AND superseded.charge_id = charge.charge_id
+   )
+   AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')`
+
+// 各件客户费用所依的评价（逐件请求），按重分摊取计价重量用。
+const chargeEvaluationsSQL = `
+SELECT DISTINCT request.parcel_id, charge.evaluation_ref
+  FROM settlement_accounting.sell_evaluation_request AS request
+  JOIN settlement_accounting.customer_charge AS charge
+    ON charge.tenant_id = request.tenant_id
+   AND charge.charge_id = request.customer_charge_id
+ WHERE request.tenant_id = $1
+   AND request.parcel_id = ANY($2::text[])
+   AND request.state = 'FORMED'
+   AND NOT EXISTS (
+        SELECT 1
+          FROM settlement_accounting.customer_charge_supersession AS superseded
+         WHERE superseded.tenant_id = charge.tenant_id
+           AND superseded.charge_id = charge.charge_id
+   )
+   AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')`
+
+// 候选发生项：成员里直接有这一件，或有曾经装过它的集运单元（逐层往上找套着它的袋）。只用来缩小范围，载没载由展开答。
+// 实物认成哪件包裹看收寄记录上的关联；这里只拿它找候选，不替节点作业判身份。
+const candidateOccurrencesSQL = `
+WITH RECURSIVE holder(unit_id) AS (
+    SELECT fact.unit_id
+      FROM node_operations.consolidation_fact AS fact
+     WHERE fact.tenant_id = $1
+       AND fact.action = 'ADD_MEMBER'
+       AND (fact.member_id = $2
+            OR fact.member_id IN (SELECT reception.intake ->> 'unit'
+                                    FROM node_operations.reception AS reception
+                                   WHERE reception.tenant_id = $1
+                                     AND reception.intake ->> 'association' = $2))
+    UNION
+    SELECT fact.unit_id
+      FROM node_operations.consolidation_fact AS fact
+      JOIN holder ON fact.member_id = holder.unit_id
+     WHERE fact.tenant_id = $1
+       AND fact.action = 'ADD_MEMBER'
+)
+SELECT occurrence.occurrence_ref,
+       occurrence.validity_version,
+       occurrence.occurred_at,
+       array_agg(member.object_ref ORDER BY member.object_ref)
+  FROM transport_fulfillment.transport_charge_occurrence AS occurrence
+  JOIN transport_fulfillment.transport_charge_occurrence_member AS member
+    ON member.tenant_id = occurrence.tenant_id
+   AND member.occurrence_ref = occurrence.occurrence_ref
+   AND member.validity_version = occurrence.validity_version
+ WHERE occurrence.tenant_id = $1
+   AND EXISTS (
+        SELECT 1
+          FROM transport_fulfillment.transport_charge_occurrence_member AS mine
+         WHERE mine.tenant_id = occurrence.tenant_id
+           AND mine.occurrence_ref = occurrence.occurrence_ref
+           AND mine.validity_version = occurrence.validity_version
+           AND (mine.object_ref = $2 OR mine.object_ref IN (SELECT unit_id FROM holder))
+   )
+ GROUP BY occurrence.occurrence_ref, occurrence.validity_version, occurrence.occurred_at`
+
+// 载有这一件的那几版发生项（$2、$3 两列成对）上的当前链头预期成本。
 const expectedCostSQL = `
 SELECT cost.version,
        cost.settlement_currency,
        cost.settlement_minor,
-       cost.occurred_at
+       cost.occurred_at,
+       cost.fee_item,
+       cost.occurrence_id,
+       cost.occurrence_version
   FROM settlement_accounting.supplier_expected_cost AS cost
+  JOIN unnest($2::text[], $3::text[]) AS touched(occurrence_id, occurrence_version)
+    ON touched.occurrence_id = cost.occurrence_id
+   AND touched.occurrence_version = cost.occurrence_version
  WHERE cost.tenant_id = $1
    AND NOT cost.withdrawn
    AND NOT EXISTS (
@@ -258,24 +678,10 @@ SELECT cost.version,
           FROM settlement_accounting.supplier_expected_cost AS later
          WHERE later.tenant_id = cost.tenant_id
            AND later.prior_version = cost.version
-   )
-   AND (
-        SELECT count(*)
-          FROM transport_fulfillment.transport_charge_occurrence_member AS counted
-         WHERE counted.tenant_id = cost.tenant_id
-           AND counted.occurrence_ref = cost.occurrence_id
-           AND counted.validity_version = cost.occurrence_version
-   ) = 1
-   AND EXISTS (
-        SELECT 1
-          FROM transport_fulfillment.transport_charge_occurrence_member AS member
-         WHERE member.tenant_id = cost.tenant_id
-           AND member.occurrence_ref = cost.occurrence_id
-           AND member.validity_version = cost.occurrence_version
-           AND member.object_ref = $2
-   )
-   AND $3::boolean IS FALSE
-UNION ALL
+   )`
+
+// 这件包裹上没撤下的承运商调整成本：它直接指着包裹，不经发生项。$3 只为与其余几支同参。
+const adjustmentCostSQL = `
 SELECT adjustment.version,
        adjustment.currency,
        adjustment.amount_minor,
@@ -286,34 +692,26 @@ SELECT adjustment.version,
    AND adjustment.withdrawn_at IS NULL
    AND $3::boolean IS FALSE`
 
-// 依着承运商调整成本的应付另成一支：它经调整成本直接指到包裹。这一件上的每一笔应付都交回，不看它在哪一期账单上。
+// 依着那几版发生项上预期成本的每一笔应付，不看它在哪一期账单上。
 const payableSQL = `
 SELECT payable.payable_id,
        payable.currency,
        payable.amount_minor,
-       payable.audited_at
+       payable.audited_at,
+       cost.fee_item,
+       cost.occurrence_id,
+       cost.occurrence_version
   FROM settlement_accounting.audited_payable AS payable
   JOIN settlement_accounting.supplier_expected_cost AS cost
     ON cost.tenant_id = payable.tenant_id
    AND cost.version = payable.expected_version
- WHERE payable.tenant_id = $1
-   AND (
-        SELECT count(*)
-          FROM transport_fulfillment.transport_charge_occurrence_member AS counted
-         WHERE counted.tenant_id = cost.tenant_id
-           AND counted.occurrence_ref = cost.occurrence_id
-           AND counted.validity_version = cost.occurrence_version
-   ) = 1
-   AND EXISTS (
-        SELECT 1
-          FROM transport_fulfillment.transport_charge_occurrence_member AS member
-         WHERE member.tenant_id = cost.tenant_id
-           AND member.occurrence_ref = cost.occurrence_id
-           AND member.validity_version = cost.occurrence_version
-           AND member.object_ref = $2
-   )
-   AND $3::boolean IS FALSE
-UNION ALL
+  JOIN unnest($2::text[], $3::text[]) AS touched(occurrence_id, occurrence_version)
+    ON touched.occurrence_id = cost.occurrence_id
+   AND touched.occurrence_version = cost.occurrence_version
+ WHERE payable.tenant_id = $1`
+
+// 依着承运商调整成本的应付：它经调整成本直接指到包裹。
+const adjustmentPayableSQL = `
 SELECT payable.payable_id,
        payable.currency,
        payable.amount_minor,
@@ -326,12 +724,15 @@ SELECT payable.payable_id,
    AND adjustment.parcel_id = $2
    AND $3::boolean IS FALSE`
 
-// 贷项经它回指的应付指到包裹；每笔贷项只取它最新的那一版。
+// 贷项经它回指的应付指到那几版发生项；每笔贷项只取它最新的那一版。
 const creditSQL = `
 SELECT note.note_id || '@' || note.note_version,
        note.currency,
        note.amount_minor,
-       COALESCE(note.issued_at, note.recorded_at)
+       COALESCE(note.issued_at, note.recorded_at),
+       cost.fee_item,
+       cost.occurrence_id,
+       cost.occurrence_version
   FROM settlement_accounting.supplier_credit_note AS note
   JOIN settlement_accounting.audited_payable AS payable
     ON payable.tenant_id = note.tenant_id
@@ -339,30 +740,19 @@ SELECT note.note_id || '@' || note.note_version,
   JOIN settlement_accounting.supplier_expected_cost AS cost
     ON cost.tenant_id = payable.tenant_id
    AND cost.version = payable.expected_version
+  JOIN unnest($2::text[], $3::text[]) AS touched(occurrence_id, occurrence_version)
+    ON touched.occurrence_id = cost.occurrence_id
+   AND touched.occurrence_version = cost.occurrence_version
  WHERE note.tenant_id = $1
    AND note.recorded_at = (
         SELECT max(current_note.recorded_at)
           FROM settlement_accounting.supplier_credit_note AS current_note
          WHERE current_note.tenant_id = note.tenant_id
            AND current_note.note_id = note.note_id
-   )
-   AND (
-        SELECT count(*)
-          FROM transport_fulfillment.transport_charge_occurrence_member AS counted
-         WHERE counted.tenant_id = cost.tenant_id
-           AND counted.occurrence_ref = cost.occurrence_id
-           AND counted.validity_version = cost.occurrence_version
-   ) = 1
-   AND EXISTS (
-        SELECT 1
-          FROM transport_fulfillment.transport_charge_occurrence_member AS member
-         WHERE member.tenant_id = cost.tenant_id
-           AND member.occurrence_ref = cost.occurrence_id
-           AND member.validity_version = cost.occurrence_version
-           AND member.object_ref = $2
-   )
-   AND $3::boolean IS FALSE
-UNION ALL
+   )`
+
+// 依着承运商调整成本的应付上的贷项。
+const adjustmentCreditSQL = `
 SELECT note.note_id || '@' || note.note_version,
        note.currency,
        note.amount_minor,
@@ -435,29 +825,6 @@ SELECT COALESCE((
      LIMIT 1
 ), '')`
 
-// 挂在集运单元上，或挂在一份未取消且已接受的订舱所指名的班次上。
-const sharedCostSQL = `
-SELECT EXISTS (
-    SELECT 1
-      FROM node_operations.containment_current AS containment
-     WHERE containment.tenant_id = $1
-       AND containment.member_id = $2
-) OR EXISTS (
-    SELECT 1
-      FROM transport_fulfillment.booking_request AS booking
-      JOIN transport_fulfillment.transport_commission AS commission
-        ON commission.tenant_id = booking.tenant_id
-       AND commission.commission_id = booking.commission_id
-       AND commission.cancelled_at IS NULL
-      JOIN transport_fulfillment.booking_answer AS answer
-        ON answer.tenant_id = booking.tenant_id
-       AND answer.booking_id = booking.booking_id
-       AND answer.outcome = 'ACCEPTED'
-     WHERE booking.tenant_id = $1
-       AND booking.cancelled_at IS NULL
-       AND commission.members @> jsonb_build_array($2::text)
-)`
-
 // 小包托运给这一件的当前终局已终局（任何种类）：之后不会再有新的一段。
 const finalizedSQL = `
 SELECT EXISTS (
@@ -469,17 +836,16 @@ SELECT EXISTS (
        AND finalized
 )`
 
-// 载有这一件、没有失效的某一版发生项，采购评价已经发起，却还没有当前预期成本：代次链头停着或还在算，或发起就停了。
-// 负向结束（零额）的那一段不该有成本，不算。没发起过评价的发生项不在此列：BUY 触发册上没有那个原因，结算不给它算成本。
+// 载有这一件、没有失效的某一版发生项（$2、$3 两列成对），采购评价已经发起，却还没有当前预期成本：代次链头停着或还在算，
+// 或发起就停了。负向结束（零额）的那一段不该有成本，不算。没发起过评价的发生项不在此列：BUY 触发册上没有那个原因，结算
+// 不给它算成本。
 const unformedSupplierCostSQL = `
 SELECT EXISTS (
     SELECT 1
       FROM settlement_accounting.evaluation_request AS request
-      JOIN transport_fulfillment.transport_charge_occurrence_member AS member
-        ON member.tenant_id = request.tenant_id
-       AND member.occurrence_ref = request.occurrence_id
-       AND member.validity_version = request.occurrence_version
-       AND member.object_ref = $2
+      JOIN unnest($2::text[], $3::text[]) AS touched(occurrence_id, occurrence_version)
+        ON touched.occurrence_id = request.occurrence_id
+       AND touched.occurrence_version = request.occurrence_version
      WHERE request.tenant_id = $1
        AND request.negative_end IS NULL
        AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request AS next
@@ -496,11 +862,9 @@ SELECT EXISTS (
 ) OR EXISTS (
     SELECT 1
       FROM settlement_accounting.buy_evaluation_initiation_stall AS stall
-      JOIN transport_fulfillment.transport_charge_occurrence_member AS member
-        ON member.tenant_id = stall.tenant_id
-       AND member.occurrence_ref = stall.occurrence_id
-       AND member.validity_version = stall.occurrence_version
-       AND member.object_ref = $2
+      JOIN unnest($2::text[], $3::text[]) AS touched(occurrence_id, occurrence_version)
+        ON touched.occurrence_id = stall.occurrence_id
+       AND touched.occurrence_version = stall.occurrence_version
      WHERE stall.tenant_id = $1
        AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request AS request
                         WHERE request.tenant_id = stall.tenant_id
@@ -517,11 +881,9 @@ const unauditedSupplierCostSQL = `
 SELECT EXISTS (
     SELECT 1
       FROM settlement_accounting.supplier_expected_cost AS cost
-      JOIN transport_fulfillment.transport_charge_occurrence_member AS member
-        ON member.tenant_id = cost.tenant_id
-       AND member.occurrence_ref = cost.occurrence_id
-       AND member.validity_version = cost.occurrence_version
-       AND member.object_ref = $2
+      JOIN unnest($2::text[], $3::text[]) AS touched(occurrence_id, occurrence_version)
+        ON touched.occurrence_id = cost.occurrence_id
+       AND touched.occurrence_version = cost.occurrence_version
      WHERE cost.tenant_id = $1
        AND NOT cost.withdrawn
        AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_expected_cost AS later
@@ -539,58 +901,3 @@ SELECT EXISTS (
                           AND paid.occurrence_id = cost.occurrence_id
                           AND paid.occurrence_version = cost.occurrence_version)
 )`
-
-// 当前链头或已形成应付所依的发生项，成员里有这一件但不止这一件。
-const nonUniqueSQL = `
-SELECT EXISTS (
-    SELECT 1
-      FROM (
-            SELECT cost.tenant_id, cost.occurrence_id, cost.occurrence_version
-              FROM settlement_accounting.supplier_expected_cost AS cost
-             WHERE cost.tenant_id = $1
-               AND NOT cost.withdrawn
-               AND NOT EXISTS (
-                    SELECT 1
-                      FROM settlement_accounting.supplier_expected_cost AS later
-                     WHERE later.tenant_id = cost.tenant_id
-                       AND later.prior_version = cost.version
-               )
-            UNION
-            SELECT cost.tenant_id, cost.occurrence_id, cost.occurrence_version
-              FROM settlement_accounting.audited_payable AS payable
-              JOIN settlement_accounting.supplier_expected_cost AS cost
-                ON cost.tenant_id = payable.tenant_id
-               AND cost.version = payable.expected_version
-             WHERE payable.tenant_id = $1
-      ) AS touched
-      JOIN transport_fulfillment.transport_charge_occurrence_member AS member
-        ON member.tenant_id = touched.tenant_id
-       AND member.occurrence_ref = touched.occurrence_id
-       AND member.validity_version = touched.occurrence_version
-       AND member.object_ref = $2
-     WHERE (
-            SELECT count(*)
-              FROM transport_fulfillment.transport_charge_occurrence_member AS counted
-             WHERE counted.tenant_id = touched.tenant_id
-               AND counted.occurrence_ref = touched.occurrence_id
-               AND counted.validity_version = touched.occurrence_version
-     ) <> 1
-)`
-
-// 成员恰一件时，那一件就是这件包裹。多于一件时只交回销售评价请求认得的包裹，避免把集运单元标识当成包裹去派生。
-const occurrenceParcelsSQL = `
-WITH members AS (
-    SELECT object_ref
-      FROM transport_fulfillment.transport_charge_occurrence_member
-     WHERE tenant_id = $1
-       AND occurrence_ref = $2
-       AND validity_version = $3
-)
-SELECT object_ref
-  FROM members
- WHERE (SELECT count(*) FROM members) = 1
-    OR object_ref IN (
-        SELECT request.parcel_id
-          FROM settlement_accounting.sell_evaluation_request AS request
-         WHERE request.tenant_id = $1
-    )`

@@ -31,11 +31,41 @@ func NewOperatingResults(db *bentopg.DB) (*OperatingResults, error) {
 // 列是 jsonb，改元素形状无需迁移，但写侧与读侧必须同笔改——读回旧形状译不出角色，而表
 // 此刻 0 行，这一点无历史负担。
 type componentRow struct {
-	Source      string         `json:"source"`
-	Role        string         `json:"role"`
-	Effect      string         `json:"effect"`
-	AmountMinor int64          `json:"amountMinor"`
-	Conversion  *conversionRow `json:"conversion,omitempty"`
+	Source      string                  `json:"source"`
+	Role        string                  `json:"role"`
+	Effect      string                  `json:"effect"`
+	AmountMinor int64                   `json:"amountMinor"`
+	Conversion  *conversionRow          `json:"conversion,omitempty"`
+	Allocation  *componentAllocationRow `json:"allocation,omitempty"`
+}
+
+// componentAllocationRow 是从共享金额分来的那一项的留痕；直接记在这一件上的组成没有这一格。
+type componentAllocationRow struct {
+	Allocation        string `json:"allocation"`
+	AllocationVersion string `json:"allocationVersion"`
+	SourceMinor       int64  `json:"sourceMinor"`
+	Currency          string `json:"currency"`
+	Rule              string `json:"rule"`
+	Form              string `json:"form"`
+	Weight            string `json:"weight"`
+	TotalWeight       string `json:"totalWeight"`
+	Unit              string `json:"unit,omitempty"`
+}
+
+func componentAllocationRowOf(allocation *domain.ComponentAllocation) *componentAllocationRow {
+	if allocation == nil {
+		return nil
+	}
+	row := componentAllocationRow(*allocation)
+	return &row
+}
+
+func (row *componentAllocationRow) domain() *domain.ComponentAllocation {
+	if row == nil {
+		return nil
+	}
+	allocation := domain.ComponentAllocation(*row)
+	return &allocation
 }
 
 // conversionRow 是按本位币换算过的那一项的留痕；同币种的组成没有这一格，旧行读回也没有。
@@ -251,6 +281,7 @@ func marshalComponents(components []domain.ResultComponent) ([]byte, error) {
 			Effect:      component.Effect.String(),
 			AmountMinor: component.AmountMinor,
 			Conversion:  conversionRowOf(component.Conversion),
+			Allocation:  componentAllocationRowOf(component.Allocation),
 		})
 	}
 	return json.Marshal(rows)
@@ -281,6 +312,7 @@ func unmarshalComponents(raw []byte) ([]domain.ResultComponent, error) {
 			Effect:      effect,
 			AmountMinor: row.AmountMinor,
 			Conversion:  row.Conversion.domain(),
+			Allocation:  row.Allocation.domain(),
 		})
 	}
 	return components, nil

@@ -458,6 +458,8 @@ type OperatingComponentEntry struct {
 	AmountMinor int64
 	// Conversion 只在按本位币换算过的那一项上有：原币金额与所用汇率序列版本。
 	Conversion *domain.ComponentConversion
+	// Allocation 只在从共享金额分来的那一项上有：分摊结果、来源金额、分法与这一件的权重。
+	Allocation *domain.ComponentAllocation
 }
 
 // OperatingResultCatalogueRow 是经营结果快照册上列的一行：口径三件（分析范围、账期、

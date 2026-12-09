@@ -16,10 +16,10 @@ function payloadOf(built: GuidedBuildResult): Record<string, unknown> {
 }
 
 describe('结算参数册表', () => {
-  it('十七本册各在一组，册名不重', () => {
+  it('十九本册各在一组，册名不重', () => {
     const ids = parameterRegisters.map((register) => register.id);
-    assert.equal(ids.length, 17);
-    assert.equal(new Set(ids).size, 17);
+    assert.equal(ids.length, 19);
+    assert.equal(new Set(ids).size, 19);
     const grouped = (['accounts', 'billing', 'confirmation', 'payable-audit', 'operating'] as const).flatMap((group) =>
       registersOfGroup(group).map((register) => register.id),
     );
@@ -50,6 +50,13 @@ describe('结算参数册表', () => {
   it('本位币换算的载荷与登记口同形', () => {
     const built = buildGuidedPayload(registerOf('operating-conversion').form, { fromCurrency: 'SGD', reportingCurrency: 'CNY', seriesId: 'SYN-FX-SGD-CNY' });
     assert.deepEqual(payloadOf(built), { fromCurrency: 'SGD', reportingCurrency: 'CNY', seriesId: 'SYN-FX-SGD-CNY' });
+  });
+
+  it('共享金额的规则与分法两本册与登记口同形', () => {
+    const rule = buildGuidedPayload(registerOf('allocation-fee-item-rule').form, { feeItem: 'SYN-FEE-FREIGHT', ruleVersion: 'SYN-RULE/v1' });
+    assert.deepEqual(payloadOf(rule), { feeItem: 'SYN-FEE-FREIGHT', ruleVersion: 'SYN-RULE/v1' });
+    const form = buildGuidedPayload(registerOf('allocation-form').form, { ruleVersion: 'SYN-RULE/v1', form: 'BY_WEIGHT' });
+    assert.deepEqual(payloadOf(form), { ruleVersion: 'SYN-RULE/v1', form: 'BY_WEIGHT' });
   });
 
   it('对账周期按周要周截日，不是按月不收月截日', () => {

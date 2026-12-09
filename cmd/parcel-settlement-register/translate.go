@@ -51,6 +51,7 @@ const (
 	commandReweighAdjustmentAdoption   = "reweigh-adjustment-adoption"
 	commandOperatingBasisAdoption      = "operating-basis-adoption"
 	commandOperatingConversion         = "operating-conversion"
+	commandAllocationFeeItemRule       = "allocation-fee-item-rule"
 	commandDirectOperatingRederive     = "direct-operating-rederive"
 )
 
@@ -86,6 +87,7 @@ var allCommands = []string{
 	commandReweighAdjustmentAdoption,
 	commandOperatingBasisAdoption,
 	commandOperatingConversion,
+	commandAllocationFeeItemRule,
 	commandDirectOperatingRederive,
 }
 
@@ -480,6 +482,19 @@ func commandFor(command string, raw []byte) (dispatchFunc, error) {
 		return operatingBasisAdoptionCommand(raw)
 	case commandOperatingConversion:
 		return operatingConversionCommand(raw)
+	case commandAllocationFeeItemRule:
+		tenant, feeItem, rule, err := registrationjson.AllocationFeeItemRuleFromJSON(raw)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, registrar registrar) (string, int, error) {
+			effect, err := registrar.feeItemRules.Register(ctx, tenant, feeItem, rule)
+			if err != nil {
+				return "", 0, err
+			}
+			message, code := catalogueAnswer(commandAllocationFeeItemRule, effect, feeItem)
+			return message, code, nil
+		}, nil
 	case commandDirectOperatingRederive:
 		return directOperatingRederiveCommand(raw)
 	default:

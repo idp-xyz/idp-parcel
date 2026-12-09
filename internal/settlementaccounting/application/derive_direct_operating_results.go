@@ -29,8 +29,6 @@ type DirectOperatingReason string
 const (
 	// 成本不全
 	DirectReasonServiceFormUnobserved DirectOperatingReason = "SERVICE_FORM_UNOBSERVED"
-	DirectReasonSharedCost            DirectOperatingReason = "SHARED_COST"
-	DirectReasonNonUniqueSupplier     DirectOperatingReason = "NON_UNIQUE_SUPPLIER"
 	DirectReasonNotFinal              DirectOperatingReason = "NOT_FINAL"
 	DirectReasonSupplierCostUnformed  DirectOperatingReason = "SUPPLIER_COST_UNFORMED"
 	DirectReasonSupplierCostUnaudited DirectOperatingReason = "SUPPLIER_COST_UNAUDITED"
@@ -75,6 +73,8 @@ type DirectOperatingNotifier interface {
 type DeriveDirectOperatingResultsHandler struct {
 	conversions  ports.OperatingConversionStore
 	rates        ports.OperatingRateView
+	sharedRules  ports.SharedAllocationRuleView
+	weights      ports.ParcelWeightView
 	adoptions    ports.OperatingBasisAdoptionStore
 	facts        ports.ParcelDirectFactsView
 	dispositions ports.DirectOperatingDispositionStore
@@ -141,30 +141,7 @@ func (handler *DeriveDirectOperatingResultsHandler) AfterParcel(
 	tenant domain.TenantID,
 	parcel domain.ParcelReference,
 ) error {
-	adoption, found, err := handler.adoptions.FindOperatingBasisAdoption(ctx, tenant)
-	if err != nil {
-		return fmt.Errorf("direct operating results: adoption: %w", err)
-	}
-	if !found {
-		return nil
-	}
-	facts, err := handler.facts.LoadParcelDirectFacts(ctx, tenant, parcel)
-	if err != nil {
-		return fmt.Errorf("direct operating results: facts: %w", err)
-	}
-	plan, err := handler.conversionPlanOf(ctx, tenant)
-	if err != nil {
-		return err
-	}
-	for _, basis := range []domain.OperatingBasis{domain.EstimatedBasis, domain.ConfirmedBasis} {
-		if !adoption.Adopts(basis) {
-			continue
-		}
-		if err := handler.one(ctx, tenant, parcel, basis, facts, plan); err != nil {
-			return err
-		}
-	}
-	return nil
+	return handler.derive(ctx, tenant, []domain.ParcelReference{parcel}, true)
 }
 
 func (handler *DeriveDirectOperatingResultsHandler) AfterOccurrence(
@@ -177,12 +154,7 @@ func (handler *DeriveDirectOperatingResultsHandler) AfterOccurrence(
 	if err != nil {
 		return fmt.Errorf("direct operating results: occurrence parcels: %w", err)
 	}
-	for _, parcel := range parcels {
-		if err := handler.AfterParcel(ctx, tenant, parcel); err != nil {
-			return err
-		}
-	}
-	return nil
+	return handler.derive(ctx, tenant, parcels, true)
 }
 
 func (handler *DeriveDirectOperatingResultsHandler) AfterCharge(
@@ -194,12 +166,7 @@ func (handler *DeriveDirectOperatingResultsHandler) AfterCharge(
 	if err != nil {
 		return fmt.Errorf("direct operating results: charge parcels: %w", err)
 	}
-	for _, parcel := range parcels {
-		if err := handler.AfterParcel(ctx, tenant, parcel); err != nil {
-			return err
-		}
-	}
-	return nil
+	return handler.derive(ctx, tenant, parcels, true)
 }
 
 // RederiveTenant 按当前判据把一个租户里有金额的每一件包裹重算一遍，交回算了几件。派生判据随产品升级改过之后，
@@ -209,10 +176,9 @@ func (handler *DeriveDirectOperatingResultsHandler) RederiveTenant(ctx context.C
 	if err != nil {
 		return 0, fmt.Errorf("direct operating results: tenant parcels: %w", err)
 	}
-	for _, parcel := range parcels {
-		if err := handler.AfterParcel(ctx, tenant, parcel); err != nil {
-			return 0, err
-		}
+	// 每一件都在单子上，不必再带出兄弟件。
+	if err := handler.derive(ctx, tenant, parcels, false); err != nil {
+		return 0, err
 	}
 	return len(parcels), nil
 }
@@ -226,8 +192,75 @@ func (handler *DeriveDirectOperatingResultsHandler) AfterPayable(
 	if err != nil {
 		return fmt.Errorf("direct operating results: payable parcels: %w", err)
 	}
+	return handler.derive(ctx, tenant, parcels, true)
+}
+
+// derive 逐件派生这次触达的包裹，每件只算一次。withSiblings 为真时，再带出与它们同在一笔共享金额上的其他包裹：一件的重量或
+// 收入变了，同一笔上其他几件分到的份额跟着变，不等它们各自的下一件事实。兄弟件只带一层，不再往外扩。
+func (handler *DeriveDirectOperatingResultsHandler) derive(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcels []domain.ParcelReference,
+	withSiblings bool,
+) error {
+	if len(parcels) == 0 {
+		return nil
+	}
+	adoption, found, err := handler.adoptions.FindOperatingBasisAdoption(ctx, tenant)
+	if err != nil {
+		return fmt.Errorf("direct operating results: adoption: %w", err)
+	}
+	if !found {
+		return nil
+	}
+	plan, err := handler.conversionPlanOf(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	cache := sharedCache{}
+	seen := map[string]bool{}
+	siblings := []domain.ParcelReference{}
+	once := func(parcel domain.ParcelReference, collect bool) error {
+		facts, err := handler.facts.LoadParcelDirectFacts(ctx, tenant, parcel)
+		if err != nil {
+			return fmt.Errorf("direct operating results: facts: %w", err)
+		}
+		for _, basis := range []domain.OperatingBasis{domain.EstimatedBasis, domain.ConfirmedBasis} {
+			if !adoption.Adopts(basis) {
+				continue
+			}
+			if err := handler.one(ctx, tenant, parcel, basis, facts, plan, cache); err != nil {
+				return err
+			}
+		}
+		if !collect {
+			return nil
+		}
+		for _, shared := range facts.Shared {
+			for _, member := range shared.Members {
+				if seen[member] {
+					continue
+				}
+				sibling, err := domain.NewParcelReference(member)
+				if err != nil {
+					return fmt.Errorf("direct operating results: sibling %q: %w", member, err)
+				}
+				seen[member] = true
+				siblings = append(siblings, sibling)
+			}
+		}
+		return nil
+	}
 	for _, parcel := range parcels {
-		if err := handler.AfterParcel(ctx, tenant, parcel); err != nil {
+		seen[parcel.String()] = true
+	}
+	for _, parcel := range parcels {
+		if err := once(parcel, withSiblings); err != nil {
+			return err
+		}
+	}
+	for _, sibling := range siblings {
+		if err := once(sibling, false); err != nil {
 			return err
 		}
 	}
@@ -241,24 +274,34 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	basis domain.OperatingBasis,
 	facts ports.ParcelDirectFacts,
 	plan conversionPlan,
+	cache sharedCache,
 ) error {
-	// 形态读不到，或还挂着要分摊才归得到的共享成本，或供应商金额不能唯一指到这一件：都不出毛利。
-	switch {
-	case facts.ServiceForm != ports.ServiceFormLabelChannel && facts.ServiceForm != ports.ServiceFormNetworkService:
+	// 形态读不到：不出毛利。
+	if facts.ServiceForm != ports.ServiceFormLabelChannel && facts.ServiceForm != ports.ServiceFormNetworkService {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonServiceFormUnobserved)
-	case facts.SharedCost:
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSharedCost)
-	case facts.NonUniqueSupplier:
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonNonUniqueSupplier)
 	}
 	customer, supplier, credits := sidesOf(basis, facts)
-	if len(customer) == 0 && len(supplier) == 0 && len(credits) == 0 {
+	shared := sidesSharedOf(basis, facts.Shared)
+	if len(customer) == 0 && len(supplier) == 0 && len(credits) == 0 && len(shared) == 0 {
 		return handler.dispositions.ForgetDirectOperatingAnswer(ctx, tenant, parcel.String(), basis)
 	}
 	// 网络服务的一件包裹要走几段，终局之前说不准：后面的段还没发生，就还没有那一段的发生项，只减已到的几段会把毛利算高。
 	// 先于「缺一侧」判断，免得半路上供应商成本还没到时答成判不出。面单渠道只有一段承运，不等终局。
 	if facts.ServiceForm == ports.ServiceFormNetworkService && !facts.Finalized {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonNotFinal)
+	}
+	// 指到不止这一件的金额（一车拉多票、集运单元、订舱、按票计的客户费用）按费用项目登的分法分到这一件，份额并进各侧。
+	if len(shared) > 0 {
+		sharedCustomer, sharedSupplier, sharedCredits, reason, err := handler.sharedPortions(ctx, tenant, parcel, basis, shared, plan, cache)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, reason)
+		}
+		customer = append(append([]ports.DirectAmount{}, customer...), sharedCustomer...)
+		supplier = append(append([]ports.DirectAmount{}, supplier...), sharedSupplier...)
+		credits = append(append([]ports.DirectAmount{}, credits...), sharedCredits...)
 	}
 	if len(customer) == 0 {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonCustomerSideMissing)
@@ -350,7 +393,7 @@ func (handler *DeriveDirectOperatingResultsHandler) toReporting(
 				return nil, nil, nil, DirectReasonRateUnavailable, nil
 			}
 			converted[index] = append(converted[index], ports.DirectAmount{
-				Source: amount.Source, Currency: plan.reporting, AmountMinor: minor, At: amount.At,
+				Source: amount.Source, Currency: plan.reporting, AmountMinor: minor, At: amount.At, Allocation: amount.Allocation,
 				Conversion: &domain.ComponentConversion{
 					OriginalCurrency: amount.Currency, OriginalMinor: amount.AmountMinor,
 					Series: rate.Series, SeriesVersion: rate.SeriesVersion, Rate: rate.Rate, At: amount.At,
@@ -424,19 +467,19 @@ func componentsOf(basis domain.OperatingBasis, customer, supplier, credits []por
 	for _, amount := range customer {
 		directives = append(directives, ComponentDirective{
 			Source: amount.Source, Role: customerRole, Effect: domain.IncreasesResult, AmountMinor: amount.AmountMinor,
-			Conversion: amount.Conversion,
+			Conversion: amount.Conversion, Allocation: amount.Allocation,
 		})
 	}
 	for _, amount := range supplier {
 		directives = append(directives, ComponentDirective{
 			Source: amount.Source, Role: supplierRole, Effect: domain.DecreasesResult, AmountMinor: amount.AmountMinor,
-			Conversion: amount.Conversion,
+			Conversion: amount.Conversion, Allocation: amount.Allocation,
 		})
 	}
 	for _, amount := range credits {
 		directives = append(directives, ComponentDirective{
 			Source: amount.Source, Role: domain.SupplierCreditNoteRole, Effect: domain.IncreasesResult, AmountMinor: amount.AmountMinor,
-			Conversion: amount.Conversion,
+			Conversion: amount.Conversion, Allocation: amount.Allocation,
 		})
 	}
 	sort.Slice(directives, func(i, j int) bool {
@@ -542,7 +585,7 @@ func componentsMatch(stored []domain.ResultComponent, directives []ComponentDire
 	for i := range left {
 		if left[i].Source.String() != directives[i].Source || left[i].Role != directives[i].Role ||
 			left[i].Effect != directives[i].Effect || left[i].AmountMinor != directives[i].AmountMinor ||
-			!left[i].Conversion.Equal(directives[i].Conversion) {
+			!left[i].Conversion.Equal(directives[i].Conversion) || !left[i].Allocation.Equal(directives[i].Allocation) {
 			return false
 		}
 	}
@@ -556,6 +599,11 @@ func directVersion(directives []ComponentDirective) string {
 		if conversion := directive.Conversion; conversion != nil {
 			raw += "\x1f" + conversion.OriginalCurrency + "\x1f" + fmt.Sprint(conversion.OriginalMinor) + "\x1f" + conversion.Series +
 				"\x1f" + conversion.SeriesVersion + "\x1f" + conversion.Rate + "\x1f" + conversion.At.UTC().Format("2006-01-02T15:04:05.999999Z")
+		}
+		if allocation := directive.Allocation; allocation != nil {
+			raw += "\x1e" + allocation.Allocation + "\x1f" + allocation.AllocationVersion + "\x1f" + fmt.Sprint(allocation.SourceMinor) +
+				"\x1f" + allocation.Currency + "\x1f" + allocation.Rule + "\x1f" + allocation.Form + "\x1f" + allocation.Weight +
+				"\x1f" + allocation.TotalWeight + "\x1f" + allocation.Unit
 		}
 		raw += "\n"
 	}

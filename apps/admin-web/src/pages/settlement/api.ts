@@ -483,6 +483,21 @@ export interface OperatingComponentRecord {
   amount: string;
   /** 只在按本位币换算过的那一项上有；amount 已是本位币。 */
   conversion?: OperatingComponentConversion;
+  /** 只在从共享金额分来的那一项上有；amount 是分到这一件的份额。 */
+  allocation?: OperatingComponentAllocation;
+}
+
+/** 分摊留痕：sourceAmount 是来源金额（最小单位，原币）；weight / totalWeight 是十进制权重，按重带 unit、按收入时 unit 是币种。 */
+export interface OperatingComponentAllocation {
+  allocation: string;
+  allocationVersion: string;
+  sourceAmount: string;
+  currency: string;
+  rule: string;
+  form: string;
+  weight: string;
+  totalWeight: string;
+  unit?: string;
 }
 
 /** 换算留痕：原币金额是最小单位计数串，rate 是 1 单位原币折多少本位币。 */

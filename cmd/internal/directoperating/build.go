@@ -1,0 +1,116 @@
+// Package directoperating 是直接成本毛利派生编排在组合根一侧的共享装配。
+//
+// 这只编排在 parcel-dispatch（事实到来时）、parcel-api（登记之后）与受控批量口（重算命令）三处各装一只。它要接的册与读口不少：
+// 口径采用、事实、答案册、经营结果与分摊、本位币换算、共享金额的分摊规则与计价重量、集运单元按时刻展开。各写一遍，就是
+// 三份会各自漏装的装配；漏装的那一处会把外币包裹答成币种不同、把一车拉多票答成没登分摊规则，而另两处答得出。
+package directoperating
+
+import (
+	"fmt"
+
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-bento-go/postgres/outbox"
+
+	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
+	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
+	sanodeoperations "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/nodeoperations"
+	saparcelpricing "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/parcelpricing"
+	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
+	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
+	saports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
+)
+
+// Build 在 db 上装一只直接成本毛利派生编排。outboxStore 给经营结果与分摊结果的交接信封用；时钟由各进程交入。
+func Build(db *bentopg.DB, outboxStore *outbox.Store, clock saports.Clock) (*saapplication.DeriveDirectOperatingResultsHandler, error) {
+	fail := func(what string, err error) (*saapplication.DeriveDirectOperatingResultsHandler, error) {
+		return nil, fmt.Errorf("direct operating %s: %w", what, err)
+	}
+	adoptions, err := sapostgres.NewOperatingBasisAdoptions(db)
+	if err != nil {
+		return fail("basis adoptions", err)
+	}
+	facts, err := sapostgres.NewParcelDirectFacts(db)
+	if err != nil {
+		return fail("facts", err)
+	}
+	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
+	if err != nil {
+		return fail("consolidation memberships", err)
+	}
+	identities, err := nopostgres.NewIntakeIdentities(db)
+	if err != nil {
+		return fail("intake identities", err)
+	}
+	units, err := sanodeoperations.NewUnitParcels(memberships, identities)
+	if err != nil {
+		return fail("unit parcels", err)
+	}
+	facts.WithUnits(units)
+	dispositions, err := sapostgres.NewDirectOperatingDispositions(db)
+	if err != nil {
+		return fail("dispositions", err)
+	}
+	results, err := sapostgres.NewOperatingResults(db)
+	if err != nil {
+		return fail("operating results", err)
+	}
+	allocations, err := sapostgres.NewCostAllocations(db)
+	if err != nil {
+		return fail("cost allocations", err)
+	}
+	rules, err := sapostgres.NewAllocationRuleApplicability(db)
+	if err != nil {
+		return fail("allocation rules", err)
+	}
+	handoff, err := sapostgres.NewOutboxOperatingHandoff(db, outboxStore, clock)
+	if err != nil {
+		return fail("operating handoff", err)
+	}
+	handler, err := saapplication.NewDeriveDirectOperatingResultsHandler(saapplication.DeriveDirectOperatingResultsDeps{
+		Adoptions: adoptions, Facts: facts, Dispositions: dispositions, Results: results,
+		Allocate: saapplication.NewAllocateCostsHandler(saapplication.AllocateCostsDeps{
+			Allocations: allocations, Results: results, Rules: rules, Downstream: handoff, Clock: clock,
+		}),
+		Clock: clock,
+	})
+	if err != nil {
+		return fail("handler", err)
+	}
+
+	conversions, err := sapostgres.NewOperatingConversions(db)
+	if err != nil {
+		return fail("conversions", err)
+	}
+	reviews, err := pppostgres.NewReferenceSeriesReviews(db)
+	if err != nil {
+		return fail("reference series reviews", err)
+	}
+	versions, err := pppostgres.NewReferenceSeriesVersions(db)
+	if err != nil {
+		return fail("reference series versions", err)
+	}
+	rates, err := saparcelpricing.NewOperatingRateAdapter(reviews, versions)
+	if err != nil {
+		return fail("rates", err)
+	}
+	handler.WithConversion(conversions, rates)
+
+	feeItemRules, err := sapostgres.NewAllocationFeeItemRules(db)
+	if err != nil {
+		return fail("fee item allocation rules", err)
+	}
+	evaluations, err := pppostgres.NewEvaluations(db)
+	if err != nil {
+		return fail("pricing evaluations", err)
+	}
+	origins, err := saparcelpricing.NewPricedWeightsAndOrigins(evaluations)
+	if err != nil {
+		return fail("priced weights", err)
+	}
+	weights, err := saparcelpricing.NewParcelPricedWeights(facts, origins)
+	if err != nil {
+		return fail("parcel priced weights", err)
+	}
+	handler.WithSharedAllocation(feeItemRules, weights)
+	return handler, nil
+}
