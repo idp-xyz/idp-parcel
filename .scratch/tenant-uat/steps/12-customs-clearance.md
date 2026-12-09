@@ -1,6 +1,6 @@
 # 第 12 步　清关:建案、申报、放行
 
-Status: 重走完(2026-12-09)。关务用 `shencheng@idp.xyz`,配置用 `linpei@idp.xyz`,授予由管人 `chenyu@idp.xyz` 在页面上加。
+Status: 过(2026-12-09 用户确认)。关务用 `shencheng@idp.xyz`,配置用 `linpei@idp.xyz`,授予由管人 `chenyu@idp.xyz` 在页面上加。
 
 美国线一票(`IDP20261208000016`,包裹 `DPCL-2WGOWUQ3I7CYELETBH4VS2RPAY`)在深圳口岸站收寄后走中国出口:建清关单 → 申报就绪 → 提交授权 → 提交申报 → 线下递交 → 录海关结果 → 放行检查 → 交出 → 关闭清关单。
 
