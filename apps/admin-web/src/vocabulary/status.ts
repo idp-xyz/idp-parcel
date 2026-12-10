@@ -329,11 +329,13 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   SEGMENT_CLOSURE: muted('运段关闭'),
   TRANSPORT_COMMISSION_SUBMISSION: muted('运输委托提交'),
   TRANSPORT_COMMISSION_CANCELLATION: muted('运输委托取消'),
-  TRANSPORT_COMMISSION_AGREEMENT_REVISION: muted('运输委托协议修订'),
+  // 运输委托与收费发生项这几种取上下文原词：委托换到同一协议的另一版叫「换版」（不是改协议条文的「修订」）；发生项长出失效版本、
+  // 还能照同一事实再登叫「失效」（不是对账单那种另发新号的「作废」）；解除段的采用叫「解除」。
+  TRANSPORT_COMMISSION_AGREEMENT_REVISION: muted('运输委托协议换版'),
   FULFILLMENT_SEGMENT_COMMISSION_ADOPTION: muted('运段委托采用'),
-  FULFILLMENT_SEGMENT_COMMISSION_ADOPTION_WITHDRAWAL: muted('运段委托采用撤回'),
-  TRANSPORT_CHARGE_OCCURRENCE_REGISTRATION: muted('运输收费发生登记'),
-  TRANSPORT_CHARGE_OCCURRENCE_INVALIDATION: muted('运输收费发生作废'),
+  FULFILLMENT_SEGMENT_COMMISSION_ADOPTION_WITHDRAWAL: muted('运段委托采用解除'),
+  TRANSPORT_CHARGE_OCCURRENCE_REGISTRATION: muted('运输收费发生项登记'),
+  TRANSPORT_CHARGE_OCCURRENCE_INVALIDATION: muted('运输收费发生项失效'),
   EFFECTIVE_TIME_JUDGMENT: muted('外部轨迹时间确认'),
   PARTICIPATION_TERMINATION: muted('参与终止'),
   CONTROLLED_CLOSURE: muted('受控关闭'),

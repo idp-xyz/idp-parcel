@@ -449,7 +449,7 @@ export const adoptionWithdrawalOutcomeLabels: Record<string, string> = {
 export function commissionProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') return '内容格式不对：核对必填的格是否都填了、时间是否写全秒与时区（北京时间写 +08:00）。';
   if (code === 'OPERATOR_NOT_GRANTED')
-    return '你没有这一项授予：提交委托要「运输委托提交」，指定与解除要「段采用委托」「解除段的采用」，换版要「运输委托协议修订」，失效与再登要「运输收费发生作废」「运输收费发生登记」。请管理员在「操作者与授予」里授。';
+    return '你没有这一项授予：提交委托要「运输委托提交」，指定与解除要「运段委托采用」「运段委托采用解除」，换版要「运输委托协议换版」，失效与再登要「运输收费发生项失效」「运输收费发生项登记」。请管理员在「操作者与授予」里授。';
   if (code === 'OUTSIDE_ADMISSION_SCOPE') return '这一种写入还没对本公司开放（准入范围或治理区间没登），请联系平台方。';
   return `这次提交没有成功（错误码 ${code}）；稍后用同一个委托号原样再交一次，仍不行请联系系统管理员。`;
 }
