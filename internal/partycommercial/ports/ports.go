@@ -216,6 +216,39 @@ type SupplierAgreementVersionRead struct {
 	HasAgreement bool
 }
 
+// SupplierAgreementInForceView 答一份供应商协议在某一刻用的是哪一版：消费方手上只有协议对象、没有钉版本。渠道择优取数
+// 默认随协议换版，换版收尾之后认后继，不靠租户回去改登记。
+//
+// 「用不用得上」问 SupplierAgreement.SupportsProcurementAt，本口不另写判据：逐版经 SupplierAgreementVersionView 读回（收尾与
+// 区间更正照折），只留答是的那几版。一版都没有答 SupplierAgreementNoneInForce；两版以上答 SupplierAgreementInForceConflict
+// 并列出各版——新版发布不自动收尾旧版，重叠处由商业责任方收尾，本口不挑新的那一版（同解析的适用冲突）。
+type SupplierAgreementInForceView interface {
+	LoadSupplierAgreementInForce(
+		ctx context.Context,
+		tenant domain.TenantID,
+		agreement domain.CommercialObjectID,
+		at time.Time,
+	) (SupplierAgreementInForceRead, error)
+}
+
+// SupplierAgreementInForceOutcome 是 SupplierAgreementInForceView 答复的三格，按续办分：用得上就用；一版都没有要去发版或改指；
+// 两版同时在用要去收尾一版。
+type SupplierAgreementInForceOutcome uint8
+
+const (
+	SupplierAgreementNoneInForce SupplierAgreementInForceOutcome = iota
+	SupplierAgreementVersionInForce
+	SupplierAgreementInForceConflict
+)
+
+// SupplierAgreementInForceRead 是 SupplierAgreementInForceView 的答复。Read 只在 SupplierAgreementVersionInForce 时有值，
+// 正文在场；Candidates 只在 SupplierAgreementInForceConflict 时有值。
+type SupplierAgreementInForceRead struct {
+	Outcome    SupplierAgreementInForceOutcome
+	Read       SupplierAgreementVersionRead
+	Candidates []domain.CommercialVersionLabel
+}
+
 // CustomerServiceRuleContentView 取已唯一选出的客户服务规则版本的正文：挂在哪个商业对象上、
 // 责任方、范围，以及首发两项——索赔期限与最低材料（ADR-0104）。
 //

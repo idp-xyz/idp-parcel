@@ -7,6 +7,7 @@ import (
 	"time"
 
 	ppdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
+	ppports "go.idp.xyz/idp-parcel/internal/parcelpricing/ports"
 	adapter "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/parcelpricing"
 	psdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	psports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
@@ -40,20 +41,35 @@ func (stub parcelFacts) LoadChannelSelectionParcelFacts(context.Context, psdomai
 	return stub.facts, stub.found, nil
 }
 
-// planLoader 按（方案/版本）交回价卡，并记下被问过哪一版。
-type planLoader struct {
-	plans map[string]ppdomain.PricingPlanVersion
-	asked *[]string
+// planResolver 按「方案@版本」交回那一刻选得中的那一版，并记下被问过哪一格、问的是哪一刻。版本空即随价卡调价那一问；
+// conflicts 里的键答同一方案两版同时选得中。
+type planResolver struct {
+	plans     map[string]ppdomain.PricingPlanVersion
+	conflicts map[string]bool
+	asked     *[]string
+	at        *time.Time
 }
 
-func (stub planLoader) FindByReference(_ context.Context, _ ppdomain.TenantID, reference ppdomain.VersionReference) (ppdomain.PricingPlanVersion, bool, error) {
-	key := reference.ID() + "/" + reference.Version()
+func (stub planResolver) ResolvePlanAt(_ context.Context, _ ppdomain.TenantID, plan, version string, at time.Time) (ppports.PriceCardInForceResolution, error) {
+	key := plan + "@" + version
 	*stub.asked = append(*stub.asked, key)
-	plan, found := stub.plans[key]
-	return plan, found, nil
+	*stub.at = at
+	if stub.conflicts[key] {
+		return ppports.PriceCardInForceResolution{Outcome: ppports.PriceCardApplicabilityConflict}, nil
+	}
+	found, ok := stub.plans[key]
+	if !ok {
+		return ppports.PriceCardInForceResolution{Outcome: ppports.PriceCardNotConfigured}, nil
+	}
+	return ppports.PriceCardInForceResolution{Outcome: ppports.PriceCardVersionInForce, Plan: found}, nil
 }
 
 func pricingSourcing(t testing.TB) pricingSourcings {
+	t.Helper()
+	return pricingSourcingWith(t, "v1")
+}
+
+func pricingSourcingWith(t testing.TB, buyPlanVersion string) pricingSourcings {
 	t.Helper()
 	sourcing, err := psdomain.NewChannelSelectionSourcing(psdomain.ChannelSelectionSourcingSpec{
 		Tenant:       mustValue(t, psdomain.NewTenantID, "tenant-1"),
@@ -63,7 +79,7 @@ func pricingSourcing(t testing.TB) pricingSourcings {
 		Candidates: []psdomain.ChannelCandidateSourcing{{
 			Candidate:     candidate(t, "cand-a"),
 			Authorization: "SYN-AUTH-A", Agreement: "SYN-AGREEMENT-A", AgreementVersion: "v1",
-			BuyPlan: "plan-a", BuyPlanVersion: "v1",
+			BuyPlan: "plan-a", BuyPlanVersion: buyPlanVersion,
 		}},
 	})
 	if err != nil {
@@ -89,7 +105,7 @@ func parcelQuery(t testing.TB) psports.ChannelSelectionQuery {
 func registeredPricing(t testing.TB, sourcings pricingSourcings, facts parcelFacts, plans map[string]ppdomain.PricingPlanVersion) (*adapter.RegisteredChannelPricing, *[]string) {
 	t.Helper()
 	asked := &[]string{}
-	source, err := adapter.NewRegisteredChannelPricing(sourcings, facts, planLoader{plans: plans, asked: asked})
+	source, err := adapter.NewRegisteredChannelPricing(sourcings, facts, planResolver{plans: plans, asked: asked, at: &time.Time{}})
 	if err != nil {
 		t.Fatalf("装配：%v", err)
 	}
@@ -159,16 +175,16 @@ func TestTheSelectionPricingInputComesFromTheRegisteredScopeAndTheDeclaredParcel
 	}
 }
 
-// Covers: 各候选的采购价卡照登记答——登了的候选按登记的方案与版本去价卡册取那一版，评价标识由包裹、候选与择优时点定，
-// 同一次择优重问得到同一个标识；范围没登、候选没登、登的那一版不在价卡册上，都答没有登记报价表，那个候选经成本口带着
-// `待判断`参选而不是消失。
+// Covers: 各候选的采购价卡照登记答——锁定了版本的候选只认那一版，且它在择优那一刻还得选得中；评价标识由包裹、候选与择优
+// 时点定，同一次择优重问得到同一个标识；范围没登、候选没登、锁定的那一版此刻选不中（不在册或已收尾），都答没有登记报价表，
+// 那个候选经成本口带着`待判断`参选而不是消失。
 func TestTheBuyPlanOfACandidateIsTheRegisteredVersionFromThePriceCardRegister(t *testing.T) {
 	query := parcelQuery(t)
 	plan := buyPlan(t, "a", "8.00", nil, ppdomain.PricingPlanStructures{})
-	source, asked := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true}, map[string]ppdomain.PricingPlanVersion{"plan-a/v1": plan})
+	source, asked := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true}, map[string]ppdomain.PricingPlanVersion{"plan-a@v1": plan})
 
 	target, found, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
-	if err != nil || !found || len(*asked) != 1 || (*asked)[0] != "plan-a/v1" {
+	if err != nil || !found || len(*asked) != 1 || (*asked)[0] != "plan-a@v1" {
 		t.Fatalf("登了的候选：found = %v %v，问过 %v", found, err, *asked)
 	}
 	again, _, _ := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
@@ -227,5 +243,34 @@ func TestTheSelectionPricingInputCarriesTheDeclaredAddressNature(t *testing.T) {
 	}
 	if _, declared := input.AddressNature(); declared {
 		t.Fatal("没报地址性质却带了一个")
+	}
+}
+
+// Covers: dox/contexts/parcel-shipment.md「渠道择优取数登记」——价卡版本不登即随价卡调价：择优那一刻问该方案选得中的那一版，
+// 卡换版收尾后自然认后继，不回去改取数；同一方案两版同时选得中不挑新的那一版，那个候选答没有登记报价表、带着待判断参选。
+func TestAnUnpinnedBuyPlanFollowsTheCardInForceAtTheSelectionTime(t *testing.T) {
+	query := parcelQuery(t)
+	successor := buyPlan(t, "a", "9.00", nil, ppdomain.PricingPlanStructures{})
+	asked, at := &[]string{}, &time.Time{}
+	source, err := adapter.NewRegisteredChannelPricing(pricingSourcingWith(t, ""), parcelFacts{facts: declaredFacts(), found: true},
+		planResolver{plans: map[string]ppdomain.PricingPlanVersion{"plan-a@": successor}, asked: asked, at: at})
+	if err != nil {
+		t.Fatalf("装配：%v", err)
+	}
+	target, found, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
+	if err != nil || !found || len(*asked) != 1 || (*asked)[0] != "plan-a@" || !at.Equal(query.At) {
+		t.Fatalf("随价卡调价：found = %v %v，问过 %v 于 %v", found, err, *asked, *at)
+	}
+	if target.Plan().Reference() != successor.Reference() {
+		t.Fatalf("评的卡 = %v，想要此刻选得中的那一版", target.Plan().Reference())
+	}
+
+	overlapping, err := adapter.NewRegisteredChannelPricing(pricingSourcingWith(t, ""), parcelFacts{facts: declaredFacts(), found: true},
+		planResolver{conflicts: map[string]bool{"plan-a@": true}, asked: &[]string{}, at: &time.Time{}})
+	if err != nil {
+		t.Fatalf("装配：%v", err)
+	}
+	if _, found, err := overlapping.BuyPlanFor(context.Background(), query, candidate(t, "cand-a")); err != nil || found {
+		t.Fatalf("两版同时选得中：found = %v %v，想要没有登记报价表", found, err)
 	}
 }

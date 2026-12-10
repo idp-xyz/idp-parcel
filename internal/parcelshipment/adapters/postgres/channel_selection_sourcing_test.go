@@ -89,6 +89,8 @@ func TestChannelSelectionSourcingsKeepEveryRevisionAndReadTheLatest(t *testing.T
 		spec.Constraint = domain.ChannelsConstrained
 		spec.AllowedChannels = []domain.ChannelCandidateID{mustBuild(t, domain.NewChannelCandidateID, "SYN-CHANNEL-B")}
 		spec.Candidates = spec.Candidates[1:]
+		// 两格版本不登（随协议换版、随价卡调价）的候选原样读回空串，不补成哪一版。
+		spec.Candidates[0].AgreementVersion, spec.Candidates[0].BuyPlanVersion = "", ""
 	})
 
 	registrations := []domain.ChannelSelectionSourcing{

@@ -564,6 +564,53 @@ func TestSupplierAgreementPointReadsFoldTheVersionClosure(t *testing.T) {
 	}
 }
 
+// Covers: dox/contexts/parcel-shipment.md「渠道择优取数登记」在真库上的 PC 那一半——问一份协议某一刻在用的是哪一版，口径同
+// 版本点读折进收尾：发了新版没收尾，重叠处两版同时在用、答冲突并列出两版；旧版截止在后继起点之后，截止前是旧版、之后是
+// 后继；一版都还没生效答没有。
+func TestTheSupplierAgreementInForceFollowsTheVersionClosure(t *testing.T) {
+	fixture := newCutFixture(t)
+	ctx := t.Context()
+	contents, err := adapter.NewSupplierAgreementContents(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := cutVersion(t, domain.SupplierAgreementObject, "agreement-1", "v1", cutRowPredecessorStart)
+	v2 := cutVersion(t, domain.SupplierAgreementObject, "agreement-1", "v2", cutRowSuccessorStart)
+	for _, version := range []domain.CommercialVersion{v1, v2} {
+		fixture.saveAgreement(t, version)
+	}
+	inForce := func(at time.Time) ports.SupplierAgreementInForceRead {
+		t.Helper()
+		read, err := contents.LoadSupplierAgreementInForce(ctx, v1.Tenant(), v1.ObjectID(), at)
+		if err != nil {
+			t.Fatalf("问 %s 在用的版本：%v", at, err)
+		}
+		return read
+	}
+
+	if read := inForce(cutRowAfter); read.Outcome != ports.SupplierAgreementInForceConflict || len(read.Candidates) != 2 ||
+		read.Candidates[0].String() != "v1" || read.Candidates[1].String() != "v2" {
+		t.Fatalf("没收尾的重叠处 = %+v，want 冲突并列出 v1、v2", read)
+	}
+	if read := inForce(cutRowBefore); read.Outcome != ports.SupplierAgreementVersionInForce || !read.Read.HasAgreement ||
+		read.Read.Version.Version().String() != "v1" {
+		t.Fatalf("后继起点之前 = %+v，want v1", read)
+	}
+	if read := inForce(cutRowPredecessorStart.Add(-time.Hour)); read.Outcome != ports.SupplierAgreementNoneInForce {
+		t.Fatalf("一版都没生效 = %+v，want 没有", read)
+	}
+
+	if result := fixture.cut(t, cutCommand(t, v1, "v2", "SYN-CUT-AGREEMENT")); result.Outcome() != application.VersionClosureRegistered {
+		t.Fatalf("cut outcome = %q (cause %v)", result.Outcome(), result.Cause())
+	}
+	if read := inForce(cutRowAfter); read.Outcome != ports.SupplierAgreementVersionInForce || read.Read.Version.Version().String() != "v2" {
+		t.Fatalf("截止之后 = %+v，want 后继 v2", read)
+	}
+	if read := inForce(cutRowBefore); read.Outcome != ports.SupplierAgreementVersionInForce || read.Read.Version.Version().String() != "v1" {
+		t.Fatalf("截止之前 = %+v，want v1", read)
+	}
+}
+
 // Covers: ADR-0233 决定五在内部成本政策点读口上的那一格——同起点退役的那一版价格政策此后答「没这份正文」，后继照常交回。
 func TestInternalCostPolicyReadFoldsTheRetirement(t *testing.T) {
 	fixture := newCutFixture(t)

@@ -39,6 +39,13 @@ func TestAChannelSelectionSourcingIsRegisteredOnlyWithEveryTenantValueNamed(t *t
 	if _, named := sourcing.CandidateSourcing(mustValue(t, domain.NewChannelCandidateID, "cand-z")); named {
 		t.Fatal("没登的候选答成登了")
 	}
+	following := sourcingSpec(t)
+	following.Candidates[0].AgreementVersion, following.Candidates[0].BuyPlanVersion = "", ""
+	if followed, err := domain.NewChannelSelectionSourcing(following); err != nil {
+		t.Fatalf("两格版本都不登（随协议换版、随价卡调价）的登记被拒：%v", err)
+	} else if registered, _ := followed.CandidateSourcing(following.Candidates[0].Candidate); registered.AgreementVersion != "" || registered.BuyPlanVersion != "" {
+		t.Fatalf("不登的版本读回成了 %+v", registered)
+	}
 	bare := sourcingSpec(t)
 	bare.Candidates = nil
 	if _, err := domain.NewChannelSelectionSourcing(bare); err != nil {
@@ -68,7 +75,8 @@ func TestAChannelSelectionSourcingIsRegisteredOnlyWithEveryTenantValueNamed(t *t
 		},
 		"a candidate without a plan":    func(spec *domain.ChannelSelectionSourcingSpec) { spec.Candidates[0].BuyPlan = "" },
 		"a candidate without a grant":   func(spec *domain.ChannelSelectionSourcingSpec) { spec.Candidates[0].Authorization = "" },
-		"a candidate without a version": func(spec *domain.ChannelSelectionSourcingSpec) { spec.Candidates[0].AgreementVersion = "" },
+		"a version with outer blanks":   func(spec *domain.ChannelSelectionSourcingSpec) { spec.Candidates[0].AgreementVersion = "v1 " },
+		"a plan version with a control": func(spec *domain.ChannelSelectionSourcingSpec) { spec.Candidates[0].BuyPlanVersion = "v\n1" },
 		"a reference with outer blanks": func(spec *domain.ChannelSelectionSourcingSpec) { spec.Candidates[0].Agreement = " SYN-AGREEMENT-A" },
 	} {
 		spec := sourcingSpec(t)

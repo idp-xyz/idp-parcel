@@ -89,8 +89,10 @@ func TestTheProductionSelectionReadsItsTenantValuesFromTheRegisteredSourcing(t *
 	if first["outcome"] != "REGISTERED" || sourcing["revision"] != float64(1) || sourcing["registeredBy"] != selectionOperatorEvidence {
 		t.Fatalf("登记 = %v", first)
 	}
+	// 再登那一次两格版本都不给：随协议换版、随价卡调价，查看口上这两键不出现。
+	following := strings.NewReplacer(`"agreementVersion":"v1",`, "", `,"buyPlanVersion":"v1"`, "").Replace(body)
 	second := selectionPost(t, register, http.MethodPost,
-		strings.Replace(body, `"constraint":"UNCONSTRAINED"`, `"constraint":"CONSTRAINED","allowedChannels":["SYN-CAND-LC28-A"]`, 1), http.StatusCreated)
+		strings.Replace(following, `"constraint":"UNCONSTRAINED"`, `"constraint":"CONSTRAINED","allowedChannels":["SYN-CAND-LC28-A"]`, 1), http.StatusCreated)
 	if revised, _ := second["sourcing"].(map[string]any); revised["revision"] != float64(2) || revised["constraint"] != "CONSTRAINED" {
 		t.Fatalf("再登 = %v", second)
 	}
@@ -111,6 +113,15 @@ func TestTheProductionSelectionReadsItsTenantValuesFromTheRegisteredSourcing(t *
 	}
 	if row, _ := rows[0].(map[string]any); row["scope"] != "SYN-SCOPE-LC28" || row["revision"] != float64(2) || row["pricingScope"] != "SYN-PRICING-SCOPE-LABEL-BUY" {
 		t.Fatalf("查看的那一条 = %v", rows[0])
+	}
+	if row, _ := rows[0].(map[string]any); row != nil {
+		candidates, _ := row["candidates"].([]any)
+		candidate, _ := candidates[0].(map[string]any)
+		_, pinnedAgreement := candidate["agreementVersion"]
+		_, pinnedPlan := candidate["buyPlanVersion"]
+		if candidate["agreement"] != "SYN-AGREEMENT-A" || pinnedAgreement || pinnedPlan {
+			t.Fatalf("随换版的候选 = %v", candidate)
+		}
 	}
 
 	_, err = chain.Flow.Establish(t.Context(), command)

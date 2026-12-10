@@ -81,3 +81,18 @@ type PriceCardInForceAmongResolver interface {
 		among []string,
 	) (PriceCardInForceResolution, error)
 }
+
+// PriceCardOfPlanResolver 答一个方案在 at 这一刻选得中的是哪一版。version 为空即随价卡调价，认该方案此刻选得中的那一版；
+// 不空即锁定，只认那一版、且它此刻还得选得中——收尾了就选不到，同协议上写成 `方案@版本` 的锁价合同。答案形同
+// PriceCardInForceResolver：恰一版即它，一版都没有答未配置，同一方案两版同时选得中答适用冲突、交人收尾，不挑新的那一版。
+//
+// 不按范围、方向、目的与产品取层：问的人手上已经点名了方案（渠道择优取数登记上的采购价卡），那几格由方案自己带着。
+type PriceCardOfPlanResolver interface {
+	ResolvePlanAt(
+		ctx context.Context,
+		tenant domain.TenantID,
+		plan string,
+		version string,
+		at time.Time,
+	) (PriceCardInForceResolution, error)
+}

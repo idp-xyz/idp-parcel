@@ -96,7 +96,12 @@ func (catalog *PriceCards) ResolveInForceAmong(
 		return none, fmt.Errorf("resolve in-force price card: %w", err)
 	}
 
-	applicable = tierForProduct(applicable, product)
+	return resolutionOf(tenant, tierForProduct(applicable, product))
+}
+
+// resolutionOf 把选得中的那几行折成一次解析的答案：零行未配置，一行即它，多行交人裁。
+func resolutionOf(tenant domain.TenantID, applicable []priceCardRow) (ports.PriceCardInForceResolution, error) {
+	none := ports.PriceCardInForceResolution{}
 	switch len(applicable) {
 	case 0:
 		return ports.PriceCardInForceResolution{Outcome: ports.PriceCardNotConfigured}, nil
@@ -117,6 +122,59 @@ func (catalog *PriceCards) ResolveInForceAmong(
 		}
 		return ports.PriceCardInForceResolution{Outcome: ports.PriceCardApplicabilityConflict, Candidates: candidates}, nil
 	}
+}
+
+var _ ports.PriceCardOfPlanResolver = (*PriceCards)(nil)
+
+// ResolvePlanAt 在一个方案的各版里取 at 这一刻选得中的那一版（ports.PriceCardOfPlanResolver）。SQL 只按发布时的适用期预筛，
+// 收尾怎样施加到选择上照旧交 selectsAt，同 ResolveInForceAmong。
+func (catalog *PriceCards) ResolvePlanAt(
+	ctx context.Context,
+	tenant domain.TenantID,
+	plan string,
+	version string,
+	at time.Time,
+) (ports.PriceCardInForceResolution, error) {
+	none := ports.PriceCardInForceResolution{}
+	if tenant.String() == "" || plan == "" || at.IsZero() {
+		return none, fmt.Errorf("resolve price card of plan: tenant, plan and at are required")
+	}
+	querier, err := catalog.db.ReadExecutor(ctx)
+	if err != nil {
+		return none, fmt.Errorf("resolve price card of plan: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT `+priceCardRowColumns+`, `+priceCardClosureColumns+`
+		   FROM parcel_pricing.price_card_version v
+		  WHERE tenant_id = $1 AND plan_id = $2
+		    AND ($3::text = '' OR plan_version = $3::text)
+		    AND effective_from <= $4
+		    AND (effective_to IS NULL OR effective_to > $4)
+		  ORDER BY plan_version`,
+		tenant.String(), plan, version, at.UTC(),
+	)
+	if err != nil {
+		return none, fmt.Errorf("resolve price card of plan: %w", err)
+	}
+	defer rows.Close()
+	var applicable []priceCardRow
+	for rows.Next() {
+		selectable, err := scanSelectablePriceCardRow(rows)
+		if err != nil {
+			return none, fmt.Errorf("resolve price card of plan: %w", err)
+		}
+		selects, err := selectable.selectsAt(at)
+		if err != nil {
+			return none, fmt.Errorf("resolve price card of plan: %w", err)
+		}
+		if selects {
+			applicable = append(applicable, selectable.priceCardRow)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return none, fmt.Errorf("resolve price card of plan: %w", err)
+	}
+	return resolutionOf(tenant, applicable)
 }
 
 // CountCardsInForceRegardlessOfProduct 数这个范围在这一刻有几张在用的卡，不按服务产品收层。

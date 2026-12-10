@@ -182,6 +182,9 @@ type problemDetail struct {
 	// Detail 只随「改请求才会好」的 MALFORMED_REQUEST 在场，只说调用方自己这份载荷错在哪一格、为什么（ADR-0140 Decision
 	// 三）。它是散文，客户端不据此分支；没有可说的时候整键不出现。
 	Detail string `json:"detail,omitempty"`
+	// Reason 是一个码底下停在哪一格的稳定细码，今天只随 CHANNEL_BASIS_TRANSLATION_STOPPED 在场（ports.ChannelBasisStop）：
+	// 管理台据它说去哪里改。没有可说的时候整键不出现。
+	Reason string `json:"reason,omitempty"`
 }
 
 func writeOutcome(response http.ResponseWriter, problem problemWriter, result application.SubmitShipmentRequestResult) {

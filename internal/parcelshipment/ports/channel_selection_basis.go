@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"errors"
 
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 )
@@ -21,4 +22,29 @@ type ChannelSelectionBasisTranslator interface {
 		query ChannelSelectionQuery,
 		selected domain.SelectedChannelCandidate,
 	) (domain.SelectedChannelBasis, error)
+}
+
+// ChannelBasisStop 是翻译停下的一格，带一个稳定的停因码。具名停下的那几格（授权未配置、协议那一版不在用、渠道产品停用……）
+// 由实现用它立错误值，调用方仍按 errors.Is 认各格；传输层按 ChannelBasisStopReasonOf 取码交给管理台，让经办的人看见停在
+// 哪一格、去哪里改，而不只是「没有建立」。码只说租户自己登的配置，不带金额与别的客户，所以可以出到操作者面前。
+type ChannelBasisStop struct {
+	reason  string
+	message string
+}
+
+// NewChannelBasisStop 立一格停下。reason 是大写下划线的稳定码，message 是给日志看的英文原文。
+func NewChannelBasisStop(reason, message string) *ChannelBasisStop {
+	return &ChannelBasisStop{reason: reason, message: message}
+}
+
+func (stop *ChannelBasisStop) Error() string  { return stop.message }
+func (stop *ChannelBasisStop) Reason() string { return stop.reason }
+
+// ChannelBasisStopReasonOf 在错误链上找具名的那一格并交回停因码；链上没有（依赖故障、写坏的查询）即空串。
+func ChannelBasisStopReasonOf(err error) string {
+	var stop *ChannelBasisStop
+	if errors.As(err, &stop) {
+		return stop.reason
+	}
+	return ""
 }

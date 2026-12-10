@@ -1,6 +1,6 @@
 import { accessRefusalOf, type AccessRefusal } from '../auth/access-refusal';
 import { withBearer } from '../auth/bearer';
-import { problemCodeOf, problemDetailOf } from './problem-body';
+import { problemCodeOf, problemDetailOf, problemReasonOf } from './problem-body';
 
 export type ApiResult<Body> =
   | { kind: 'outcome'; status: number; body: Body }
@@ -10,7 +10,8 @@ export type ApiResult<Body> =
   // 形状拒绝）。散文不是代数：原样示出、不查表、不据此分支——纪律同登记答案的 `cause`。缺席即服务端没给，
   // 不是漏字段；5xx 不带它，那是依赖故障的内部原文。
   | { kind: 'callerProblem'; status: number; code: string; detail?: string }
-  | { kind: 'noAnswer'; status: number; code: string }
+  // `reason` 是服务端具名停下的那一格（problemReasonOf）：带着它的 5xx 已经形成答案（没有办），不是依赖故障。
+  | { kind: 'noAnswer'; status: number; code: string; reason?: string }
   | { kind: 'transport'; message: string };
 
 let apiBase = '';
@@ -221,7 +222,8 @@ function classifyMasterDataResponse<Body>(
   const refusal = accessRefusalOf(response.status, code);
   if (refusal) return refusal;
   if (response.status >= 500) {
-    return { kind: 'noAnswer', status: response.status, code };
+    const reason = problemReasonOf(payload);
+    return reason === undefined ? { kind: 'noAnswer', status: response.status, code } : { kind: 'noAnswer', status: response.status, code, reason };
   }
   // 只在服务端真给了一句字符串时才带上这一格：别的形状不是散文，不冒充；缺席时不多出一个值为 undefined 的键，
   // 调用侧按「有没有这一格」判，不必再判值。

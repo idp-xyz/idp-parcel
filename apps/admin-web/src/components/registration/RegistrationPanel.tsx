@@ -139,7 +139,8 @@ export interface RegistrationPanelProps {
    */
   declarationLandingLabels?: Record<string, string>;
   /** problem+json 错误码的中文说明，取该上下文自己的 presentation，不在此处统一措辞。 */
-  problemNote: (code: string) => string;
+  /** 第二个入参是服务端具名停下的那一格（noAnswer 的 reason），没有即不传。 */
+  problemNote: (code: string, reason?: string) => string;
   /**
    * 快照框里有没提交的输入时报真、提交得到答复或清空后报假。面板住在由地址决定的登记视图里时（票
    * commercial-registers-edit-containers/05），页面据此在「返回列表」前问一句；不报就没有守卫，面板自己不管地址。
@@ -310,7 +311,8 @@ export interface RegistrationAnswerNoteProps {
   refusalReasonLabels?: Record<string, string>;
   undecidedReasonLabels?: Record<string, string>;
   declarationLandingLabels?: Record<string, string>;
-  problemNote: (code: string) => string;
+  /** 第二个入参是服务端具名停下的那一格（noAnswer 的 reason），没有即不传。 */
+  problemNote: (code: string, reason?: string) => string;
   /** 登记项路径到格子名字。服务端点名到路径时，页脚用这个名字，不用 JSON 路径。 */
   fieldLabels?: Record<string, string>;
 }
@@ -434,6 +436,15 @@ export function RegistrationAnswerNote({
       );
     }
     case 'noAnswer':
+      // 带着停因码的是服务端具名停下的一格：答案已经形成、没有办，不说「登记与否未知」，也不叫人重试——要先去改那一格。
+      if (answer.reason !== undefined) {
+        return (
+          <div className="type-body leading-4 text-idpxyz-danger">
+            <p>{problemNote(answer.code, answer.reason)}</p>
+            <TechnicalDetails rows={[...httpRows(answer.status, answer.code), { label: '停在', value: answer.reason }]} />
+          </div>
+        );
+      }
       return (
         <div className="type-body leading-4 text-idpxyz-danger">
           <p>服务端没有形成答案：{problemNote(answer.code)}；登记与否未知，可稍后重试。</p>

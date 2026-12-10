@@ -170,3 +170,42 @@ func TestInForcePriceCardAmongAgreedCardsOnlyLooksAtThoseCards(t *testing.T) {
 		t.Fatalf("约定的卡不在册 outcome = %s，想要 NOT_CONFIGURED", got.Outcome)
 	}
 }
+
+// TestThePriceCardOfAPlanFollowsTheClosure 证按方案问某一刻选得中的那一版（渠道择优取数登记上的采购价卡）：不锁版本时两版都
+// 选得中答适用冲突，不挑新的那一版；旧版退役之后认后继；锁定的那一版退役后答未配置，不退回后继；别的方案的卡不进来。
+func TestThePriceCardOfAPlanFollowsTheClosure(t *testing.T) {
+	catalog, transactor := newPriceCards(t)
+	// 方向与目的不在这一问里：问的人点名了方案，夹具借现成的销售卡构造。
+	predecessor := catalogPlanWithPeriod(t, "SYN-PLAN-FOLLOW", "v1", domain.PricingDirectionSell, "5.00", overlapJune, time.Time{})
+	successor := catalogPlanWithPeriod(t, "SYN-PLAN-FOLLOW", "v2", domain.PricingDirectionSell, "6.00", overlapJanuary, time.Time{})
+	registerOverlapCard(t, catalog, transactor, predecessor)
+	registerOverlapCard(t, catalog, transactor, successor)
+	registerOverlapCard(t, catalog, transactor, catalogPlanWithPeriod(t, "SYN-PLAN-OTHER", "v1", domain.PricingDirectionSell, "1.00", overlapJanuary, time.Time{}))
+	at := overlapJuly.AddDate(0, 6, 0)
+	resolve := func(version string) ports.PriceCardInForceResolution {
+		t.Helper()
+		resolution, err := catalog.ResolvePlanAt(t.Context(), overlapTenant(t), "SYN-PLAN-FOLLOW", version, at)
+		if err != nil {
+			t.Fatalf("按方案解析 %q：%v", version, err)
+		}
+		return resolution
+	}
+
+	if got := resolve(""); got.Outcome != ports.PriceCardApplicabilityConflict || len(got.Candidates) != 2 {
+		t.Fatalf("两版都选得中 outcome = %s 候选 %d，想要 APPLICABILITY_CONFLICT 两条", got.Outcome, len(got.Candidates))
+	}
+	if got := resolve("v1"); got.Outcome != ports.PriceCardVersionInForce || got.Plan.Reference().Version() != "v1" {
+		t.Fatalf("锁定 v1 outcome = %s，想要 IN_FORCE v1", got.Outcome)
+	}
+
+	retirePredecessor(t, catalog, transactor, predecessor, successor)
+	if got := resolve(""); got.Outcome != ports.PriceCardVersionInForce || got.Plan.Reference().ID() != "SYN-PLAN-FOLLOW" || got.Plan.Reference().Version() != "v2" {
+		t.Fatalf("退役之后不锁版本 outcome = %s，想要 IN_FORCE v2", got.Outcome)
+	}
+	if got := resolve("v1"); got.Outcome != ports.PriceCardNotConfigured {
+		t.Fatalf("锁定的 v1 退役之后 outcome = %s，想要 NOT_CONFIGURED", got.Outcome)
+	}
+	if _, err := catalog.ResolvePlanAt(t.Context(), overlapTenant(t), "", "", at); err == nil {
+		t.Fatal("空方案被接受了")
+	}
+}

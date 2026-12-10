@@ -35,7 +35,8 @@ const (
 const (
 	// codeChannelSelectionStopped：择优那一段停下（约束 / 计价输入 / 价卡未配置、成本不全、依赖故障）。登记参数或救依赖，不改请求。
 	codeChannelSelectionStopped = "CHANNEL_SELECTION_STOPPED"
-	// codeChannelBasisTranslationStopped：择优落定、译成七类依据那一段停下（账号使用授权或供应商协议未配置或对不上）。
+	// codeChannelBasisTranslationStopped：择优落定、译成七类依据那一段停下（账号使用授权或供应商协议未配置或对不上）。具名停下
+	// 的那几格随答复带 reason，说停在哪一格；依赖故障不带。
 	codeChannelBasisTranslationStopped = "CHANNEL_BASIS_TRANSLATION_STOPPED"
 )
 
@@ -802,7 +803,9 @@ func selectedEstablishmentEndpoint(
 			writeProblem(response, http.StatusServiceUnavailable, codeChannelSelectionStopped)
 			return
 		case errors.Is(err, application.ErrChannelBasisTranslationStopped):
-			writeProblem(response, http.StatusServiceUnavailable, codeChannelBasisTranslationStopped)
+			writeJSON(response, http.StatusServiceUnavailable, problemResponse{Error: problemDetail{
+				Code: codeChannelBasisTranslationStopped, Reason: ports.ChannelBasisStopReasonOf(err),
+			}})
 			return
 		case err != nil:
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)

@@ -6,15 +6,17 @@ import type {
 } from '../../components/guided-form/guided-forms';
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData } from '../catalogue-api';
+import { channelBasisStopText } from '../shipment-request/channel-basis-stop';
 import { labelTransactionEntryTargets } from '../shipment-request/label-transaction-entry';
 import type { ChannelSelectionDecisionRecord } from './api';
 
 /**
  * 渠道择优页的两个写口。
  *
- * 取数登记：一个商业范围下择优去哪里取那几样——客户有没有渠道约束、各候选凭哪条账号使用授权、哪版供应商协议、哪版
+ * 取数登记：一个商业范围下择优去哪里取那几样——客户有没有渠道约束、各候选凭哪条账号使用授权、哪份供应商协议、哪张
  * 采购价卡。这几样都是租户取值，没有默认；一个候选没登进来就不参选，整个范围没登过择优就答停下。每次登记是该范围的
- * 一条新修订，此后的择优按最新一条取。
+ * 一条新修订，此后的择优按最新一条取。协议与价卡的版本两格留空即随协议换版、随价卡调价，择优时认那一刻在用的那一版；
+ * 填了即锁定那一版。协议与价卡换版是常态，所以留空在前、锁定要人显式填，同供应商协议约定价卡的两种写法。
  *
  * 裁决并列：与面单页「经办」签的「裁决并列」是同一口，这里摆一份是因为并列的是哪几家只在本页看得到——从决定面板点
  * 「裁给它」带过来范围、映射、点名的渠道与比的那件包裹，再填依据。
@@ -74,9 +76,15 @@ export const channelSelectionSourcingForm: GuidedFormDefinition = {
         text('candidate', '候选渠道'),
         text('authorization', '账号使用授权'),
         text('agreement', '供应商协议'),
-        text('agreementVersion', '协议版本'),
+        text('agreementVersion', '协议版本', {
+          required: false,
+          hint: '留空即随协议换版：择优时认那一刻在用的那一版，换版收尾后自动认后继。填了即锁定这一版（锁价合同），那一版收尾后这个候选停下',
+        }),
         text('buyPlan', '采购价卡方案'),
-        text('buyPlanVersion', '价卡版本'),
+        text('buyPlanVersion', '价卡版本', {
+          required: false,
+          hint: '留空即随价卡调价：择优时认那一刻选得中的那一版。填了即锁定这一版，那一版收尾后这个候选带着待判断参选',
+        }),
       ],
     },
   ],
@@ -101,7 +109,8 @@ export const channelSelectionSourcingTarget: RegistrationTarget = {
   endpoint: `POST ${channelSelectionSourcingEndpoint}`,
   snapshotHint:
     '请填 scope（商业范围）、constraint（UNCONSTRAINED 客户没有渠道约束 / CONSTRAINED 只许点名的渠道）、allowedChannels（约束时点名的渠道）、' +
-    'pricingScope（采购价卡所在的计价范围）、candidates（逐候选：candidate、authorization、agreement、agreementVersion、buyPlan、buyPlanVersion）。' +
+    'pricingScope（采购价卡所在的计价范围）、candidates（逐候选：candidate、authorization、agreement、buyPlan；agreementVersion、buyPlanVersion ' +
+    '不给即随协议换版、随价卡调价，给了即锁定那一版）。' +
     '登记是整份替换：这一次没列的候选此后不参选。需要持有「登记渠道择优取数」的授予。',
   form: channelSelectionSourcingForm,
   submit: (snapshot) => postMasterData<RegistrationResponseBody>(channelSelectionSourcingEndpoint, snapshot),
@@ -121,9 +130,9 @@ export const tieRulingTarget: RegistrationTarget = (() => {
 })();
 
 /** 本页两个写口的错误码说明。 */
-export function channelSelectionEntryProblemNote(code: string): string {
+export function channelSelectionEntryProblemNote(code: string, reason?: string): string {
   if (code === 'MALFORMED_REQUEST') {
-    return '内容格式不对：登记取数请核对约束与许用的渠道是否对得上、每个候选的五格是否填齐、候选有没有重复；裁决并列请核对包裹号、点名的渠道与依据是否填了。';
+    return '内容格式不对：登记取数请核对约束与许用的渠道是否对得上、每个候选的授权、协议与价卡方案是否填齐（两格版本可以留空）、候选有没有重复；裁决并列请核对包裹号、点名的渠道与依据是否填了。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') {
     return '你没有这一口需要的授予（登记渠道择优取数 / 裁决渠道并列）。';
@@ -135,7 +144,7 @@ export function channelSelectionEntryProblemNote(code: string): string {
     return '择优停下了：这个商业范围还没登渠道择优取数，或包裹没申报重量、收件邮编，或成本卡要的分区目录此刻读不回。补齐之后再裁。';
   }
   if (code === 'CHANNEL_BASIS_TRANSLATION_STOPPED') {
-    return '点名的渠道立得住，但它的账号使用授权或供应商协议还没登记或对不上，没有建立交易。';
+    return channelBasisStopText(reason);
   }
   return `这次提交没有成功（错误码 ${code}）；稍后原样再录一次，仍不行请联系系统管理员。`;
 }

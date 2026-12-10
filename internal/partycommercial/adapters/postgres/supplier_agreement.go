@@ -415,6 +415,76 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 	return read, nil
 }
 
+var _ ports.SupplierAgreementInForceView = (*SupplierAgreementContents)(nil)
+
+// LoadSupplierAgreementInForce 逐版读回这份协议，留下 at 这一刻支持新采购决定的那几版（ports.SupplierAgreementInForceView）。
+// 逐版借 LoadSupplierAgreementVersion：收尾与区间更正怎样折到一版上只在那一处，这里另写一条 SQL 判有效就有两处口径。
+// 先把版本标签读完再逐版取：同一事务里游标没关就发下一条查询，连接会拒。
+func (repository *SupplierAgreementContents) LoadSupplierAgreementInForce(
+	ctx context.Context,
+	tenant domain.TenantID,
+	agreement domain.CommercialObjectID,
+	at time.Time,
+) (ports.SupplierAgreementInForceRead, error) {
+	none := ports.SupplierAgreementInForceRead{}
+	if tenant.String() == "" || agreement.String() == "" || at.IsZero() {
+		return none, fmt.Errorf("load supplier agreement in force: tenant, agreement and at are required")
+	}
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return none, fmt.Errorf("load supplier agreement in force: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT version_label
+		   FROM party_commercial.commercial_version
+		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3
+		  ORDER BY version_label`,
+		tenant.String(), uint8(domain.SupplierAgreementObject), agreement.String())
+	if err != nil {
+		return none, fmt.Errorf("load supplier agreement in force: %w", err)
+	}
+	var labels []string
+	for rows.Next() {
+		var label string
+		if err := rows.Scan(&label); err != nil {
+			rows.Close()
+			return none, fmt.Errorf("load supplier agreement in force: %w", err)
+		}
+		labels = append(labels, label)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return none, fmt.Errorf("load supplier agreement in force: %w", err)
+	}
+
+	var inForce []ports.SupplierAgreementVersionRead
+	for _, text := range labels {
+		label, err := domain.NewCommercialVersionLabel(text)
+		if err != nil {
+			return none, fmt.Errorf("load supplier agreement in force: %s/%s: %w", agreement, text, err)
+		}
+		read, err := repository.LoadSupplierAgreementVersion(ctx, tenant, agreement, label)
+		if err != nil {
+			return none, fmt.Errorf("load supplier agreement in force: %w", err)
+		}
+		if read.HasAgreement && read.Agreement.SupportsProcurementAt(at) {
+			inForce = append(inForce, read)
+		}
+	}
+	switch len(inForce) {
+	case 0:
+		return ports.SupplierAgreementInForceRead{Outcome: ports.SupplierAgreementNoneInForce}, nil
+	case 1:
+		return ports.SupplierAgreementInForceRead{Outcome: ports.SupplierAgreementVersionInForce, Read: inForce[0]}, nil
+	default:
+		candidates := make([]domain.CommercialVersionLabel, 0, len(inForce))
+		for _, read := range inForce {
+			candidates = append(candidates, read.Version.Version())
+		}
+		return ports.SupplierAgreementInForceRead{Outcome: ports.SupplierAgreementInForceConflict, Candidates: candidates}, nil
+	}
+}
+
 func supplierAgreementFrom(version domain.CommercialVersion, row scannedSupplierAgreement) (domain.SupplierAgreement, error) {
 	supplier, err := domain.NewPartyID(row.supplier)
 	if err != nil {

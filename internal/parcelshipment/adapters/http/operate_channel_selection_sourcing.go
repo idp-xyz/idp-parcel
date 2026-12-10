@@ -24,7 +24,7 @@ const (
 )
 
 // channelCandidateSourcingPayload 是一个候选的三样指名：账号使用授权的登记标识，供应商协议的对象与版本，采购价卡的方案
-// 标识与版本。
+// 标识与版本。两格版本可以不给：不给即随协议换版、随价卡调价，给了即锁定那一版。
 type channelCandidateSourcingPayload struct {
 	Candidate        string `json:"candidate"`
 	Authorization    string `json:"authorization"`
@@ -164,13 +164,14 @@ func (intake *OperatorDecisionIntake) IntakeLabelTieRuling(ctx context.Context, 
 	return command, nil
 }
 
+// channelCandidateSourcingBody 是读面上的一个候选。两格版本不出现即随协议换版、随价卡调价。
 type channelCandidateSourcingBody struct {
 	Candidate        string `json:"candidate"`
 	Authorization    string `json:"authorization"`
 	Agreement        string `json:"agreement"`
-	AgreementVersion string `json:"agreementVersion"`
+	AgreementVersion string `json:"agreementVersion,omitempty"`
 	BuyPlan          string `json:"buyPlan"`
-	BuyPlanVersion   string `json:"buyPlanVersion"`
+	BuyPlanVersion   string `json:"buyPlanVersion,omitempty"`
 }
 
 type channelSelectionSourcingBody struct {

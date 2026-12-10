@@ -25,7 +25,7 @@ function built(values: Record<string, unknown>) {
 
 const base = { scope: 'SYN-SCOPE-01', pricingScope: 'SYN-PRICING-SCOPE-01', candidates: [candidate] };
 
-test('登记取数：无约束时不带许用渠道，候选五格原样进载荷', () => {
+test('登记取数：无约束时不带许用渠道，候选各格原样进载荷', () => {
   const answer = built({ ...base, constraint: 'UNCONSTRAINED' });
   ok(answer.ok);
   if (answer.ok) deepEqual(answer.payload, { ...base, constraint: 'UNCONSTRAINED' });
@@ -60,11 +60,28 @@ test('登记取数：约束与许用渠道要对得上，候选不能重复，�
   equal(twice.ok, false);
   if (!twice.ok) ok(twice.formError?.includes('登了两行'));
 
-  const partial = built({ ...base, constraint: 'UNCONSTRAINED', candidates: [{ ...candidate, buyPlanVersion: '' }] });
+  const partial = built({ ...base, constraint: 'UNCONSTRAINED', candidates: [{ ...candidate, buyPlan: '' }] });
   equal(partial.ok, false);
-  if (!partial.ok) ok(partial.errors['candidates[0].buyPlanVersion']);
+  if (!partial.ok) ok(partial.errors['candidates[0].buyPlan']);
 
   equal(built({ ...base, constraint: '' }).ok, false);
+});
+
+test('登记取数：两格版本留空即随协议换版、随价卡调价，载荷里不带这两格', () => {
+  const following = built({ ...base, constraint: 'UNCONSTRAINED', candidates: [{ ...candidate, agreementVersion: '', buyPlanVersion: '' }] });
+  ok(following.ok);
+  if (following.ok) {
+    const [row] = following.payload.candidates as Record<string, unknown>[];
+    equal(row.agreement, candidate.agreement);
+    equal(row.agreementVersion ?? '', '');
+    equal(row.buyPlanVersion ?? '', '');
+  }
+  const rows = channelSelectionSourcingForm.fields.find((field) => field.path === 'candidates')?.rowFields ?? [];
+  for (const path of ['agreementVersion', 'buyPlanVersion']) {
+    const field = rows.find((row) => row.path === path);
+    equal(field?.required, false);
+    ok(field?.hint?.includes('留空即随'));
+  }
 });
 
 test('一个候选都不登也立得住：这个范围此后无人参选', () => {
@@ -94,4 +111,6 @@ test('错误码说明分得开格式不对、未授予与择优停下', () => {
   ok(channelSelectionEntryProblemNote('SHIPMENT_REQUEST_NOT_VISIBLE').includes('数据可见范围'));
   ok(channelSelectionEntryProblemNote('CHANNEL_SELECTION_STOPPED').includes('择优停下'));
   ok(channelSelectionEntryProblemNote('SOMETHING_ELSE').includes('SOMETHING_ELSE'));
+  ok(channelSelectionEntryProblemNote('CHANNEL_BASIS_TRANSLATION_STOPPED', 'AGREEMENT_NOT_EFFECTIVE').includes('随协议换版'));
+  ok(channelSelectionEntryProblemNote('CHANNEL_BASIS_TRANSLATION_STOPPED').includes('没有建立交易'));
 });

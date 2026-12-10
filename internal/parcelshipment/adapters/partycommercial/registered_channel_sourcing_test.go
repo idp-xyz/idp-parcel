@@ -41,10 +41,17 @@ func (stub stubSourcings) ListCurrent(context.Context, psdomain.TenantID) ([]psp
 	return nil, errors.New("not used")
 }
 
-// stubAgreementVersions 按（对象/版本）交回版本壳，并记下被问过哪一版。
+// stubAgreementVersions 按（对象/版本）交回版本壳，并记下被问过哪一版；随协议换版那一问按对象答 inForce 里登的那一格，
+// 记成「对象@时点」。
 type stubAgreementVersions struct {
 	versions map[string]pcdomain.CommercialVersion
+	inForce  map[string]pcports.SupplierAgreementInForceRead
 	asked    *[]string
+}
+
+func (stub stubAgreementVersions) LoadSupplierAgreementInForce(_ context.Context, _ pcdomain.TenantID, agreement pcdomain.CommercialObjectID, at time.Time) (pcports.SupplierAgreementInForceRead, error) {
+	*stub.asked = append(*stub.asked, agreement.String()+"@"+at.UTC().Format(time.RFC3339))
+	return stub.inForce[agreement.String()], nil
 }
 
 func (stub stubAgreementVersions) LoadSupplierAgreementVersion(_ context.Context, _ pcdomain.TenantID, agreement pcdomain.CommercialObjectID, version pcdomain.CommercialVersionLabel) (pcports.SupplierAgreementVersionRead, error) {
@@ -79,8 +86,13 @@ func registeredSourcing(t testing.TB, reshape func(*psdomain.ChannelSelectionSou
 
 func registeredSource(t testing.TB, sourcings stubSourcings, versions map[string]pcdomain.CommercialVersion) (*adapter.RegisteredChannelSourcing, *[]string) {
 	t.Helper()
+	return followingSource(t, sourcings, versions, nil)
+}
+
+func followingSource(t testing.TB, sourcings stubSourcings, versions map[string]pcdomain.CommercialVersion, inForce map[string]pcports.SupplierAgreementInForceRead) (*adapter.RegisteredChannelSourcing, *[]string) {
+	t.Helper()
 	asked := &[]string{}
-	source, err := adapter.NewRegisteredChannelSourcing(sourcings, stubAgreementVersions{versions: versions, asked: asked})
+	source, err := adapter.NewRegisteredChannelSourcing(sourcings, stubAgreementVersions{versions: versions, inForce: inForce, asked: asked})
 	if err != nil {
 		t.Fatalf("装配：%v", err)
 	}
@@ -156,6 +168,42 @@ func TestTheAuthorizationAndAgreementOfACandidateAreAnsweredFromTheRegisteredSou
 	}
 }
 
+// Covers: dox/contexts/parcel-shipment.md「渠道择优取数登记」——协议版本不登即随协议换版：择优那一刻问提供方在用的是哪一版，
+// 不按版本点读；那一刻一版都不在用、或两版同时在用，各自具名停下（停因码随错误走到管理台），不挑新的那一版，也不答成
+// 未配置——续办是发版或收尾，不是改取数。
+func TestAnUnpinnedAgreementFollowsTheVersionInForceAtTheSelectionTime(t *testing.T) {
+	query := selectionBasisQuery(t)
+	candidate := assemblyValue(t, psdomain.NewChannelCandidateID, basisCandidate)
+	following := registeredSourcing(t, func(spec *psdomain.ChannelSelectionSourcingSpec) { spec.Candidates[0].AgreementVersion = "" })
+	shell := effectiveSupplierAgreement(t, year2026Interval(t)).Version()
+	asking := basisAgreement + "@" + query.At.UTC().Format(time.RFC3339)
+
+	source, asked := followingSource(t, following, nil, map[string]pcports.SupplierAgreementInForceRead{
+		basisAgreement: {Outcome: pcports.SupplierAgreementVersionInForce, Read: pcports.SupplierAgreementVersionRead{Version: shell, HasVersion: true}},
+	})
+	version, found, err := source.AgreementFor(context.Background(), query, candidate)
+	if err != nil || !found || !version.SameVersionAs(shell) || len(*asked) != 1 || (*asked)[0] != asking {
+		t.Fatalf("随协议换版：found = %v %v，问过 %v", found, err, *asked)
+	}
+
+	for name, case_ := range map[string]struct {
+		read   pcports.SupplierAgreementInForceRead
+		want   error
+		reason string
+	}{
+		"none in force": {pcports.SupplierAgreementInForceRead{Outcome: pcports.SupplierAgreementNoneInForce}, adapter.ErrSupplierAgreementNoVersionInForce, "AGREEMENT_NO_VERSION_IN_FORCE"},
+		"two in force": {pcports.SupplierAgreementInForceRead{Outcome: pcports.SupplierAgreementInForceConflict,
+			Candidates: []pcdomain.CommercialVersionLabel{assemblyValue(t, pcdomain.NewCommercialVersionLabel, "v1"), assemblyValue(t, pcdomain.NewCommercialVersionLabel, "v2")}},
+			adapter.ErrSupplierAgreementVersionsOverlap, "AGREEMENT_VERSIONS_OVERLAP"},
+	} {
+		source, _ := followingSource(t, following, nil, map[string]pcports.SupplierAgreementInForceRead{basisAgreement: case_.read})
+		_, found, err := source.AgreementFor(context.Background(), query, candidate)
+		if found || !errors.Is(err, case_.want) || psports.ChannelBasisStopReasonOf(err) != case_.reason {
+			t.Errorf("%s: found = %v err = %v reason = %q", name, found, err, psports.ChannelBasisStopReasonOf(err))
+		}
+	}
+}
+
 // Covers: 取数登记接上真翻译器——登记的授权与协议在册、盖住这次使用时，选中的候选译成建立面单交易要的依据；登记指着的
 // 授权不是授给这一票的责任法人的，翻译照旧停下，不因为是登记指名的就放过。
 func TestARegisteredSourcingTranslatesASelectedCandidateThroughTheRealTranslator(t *testing.T) {
@@ -185,7 +233,39 @@ func TestARegisteredSourcingTranslatesASelectedCandidateThroughTheRealTranslator
 		t.Fatalf("登记指名的授权授给别的法人，翻译却没有停在被授权人对不上：%v", err)
 	}
 	fixture.entities = stubEntities{entity: responsibleEntity(t, "legal-1", basisOperator)}
-	if _, err := translate(stubSourcings{}); !errors.Is(err, adapter.ErrChannelAccountUseNotConfigured) {
+	if _, err := translate(stubSourcings{}); !errors.Is(err, adapter.ErrChannelAccountUseNotConfigured) ||
+		psports.ChannelBasisStopReasonOf(err) != "ACCOUNT_USE_NOT_CONFIGURED" {
 		t.Fatalf("范围没登：%v", err)
+	}
+
+	// 锁定的那一版已收尾：点读交回已退役的壳，翻译停在协议不在有效期并带停因码，不拿收尾的壳去取正文报成读取错误。
+	retiredShell, err := shell.Retire(assemblyValue(t, pcdomain.NewRetirementReference, "SYN-REISSUE-AGREEMENT"), time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	retired, _ := registeredSource(t, registeredSourcing(t, nil), map[string]pcdomain.CommercialVersion{basisAgreement + "/v1": retiredShell})
+	deps := fixture.deps()
+	deps.Accounts, deps.Agreements = retired, retired
+	translator, err := adapter.NewChannelSelectionBasisTranslator(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := translator.TranslateSelectedCandidate(context.Background(), selectionBasisQuery(t), pricedSelection(t)); !errors.Is(err, adapter.ErrSupplierAgreementNotEffective) ||
+		psports.ChannelBasisStopReasonOf(err) != "AGREEMENT_NOT_EFFECTIVE" {
+		t.Fatalf("锁定的那一版已收尾：%v", err)
+	}
+
+	// 随协议换版的登记经真翻译器译出的合同引用，就是那一刻在用的那一版。
+	source, _ := followingSource(t, registeredSourcing(t, func(spec *psdomain.ChannelSelectionSourcingSpec) { spec.Candidates[0].AgreementVersion = "" }), nil,
+		map[string]pcports.SupplierAgreementInForceRead{basisAgreement: {Outcome: pcports.SupplierAgreementVersionInForce, Read: pcports.SupplierAgreementVersionRead{Version: shell, HasVersion: true}}})
+	deps = fixture.deps()
+	deps.Accounts, deps.Agreements = source, source
+	translator, err = adapter.NewChannelSelectionBasisTranslator(deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	followed, err := translator.TranslateSelectedCandidate(context.Background(), selectionBasisQuery(t), pricedSelection(t))
+	if err != nil || followed.Contract().String() != shell.ObjectID().String()+"/"+shell.Version().String() {
+		t.Fatalf("随协议换版经真翻译器：%+v %v", followed, err)
 	}
 }

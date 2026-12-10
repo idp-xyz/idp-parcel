@@ -21,6 +21,7 @@ import {
   productKnownVersions,
   type KnownVersion,
 } from './known-versions';
+import { PinningSourcingsNote } from '../channel-selection/PinningSourcingsNote';
 import { WallTimeField } from './party-registration-fields';
 import { commercialStatusLabels, problemNote } from './presentation';
 import { Field, ProblemText, selectClass, useLoaded } from './PublicationFormFields';
@@ -113,6 +114,9 @@ export function ClosureBody({
               '收尾让旧版把位置让给指名的后继，分两种：后继晚于旧版起点的，旧版截止在后继生效的那一刻；' +
               '两版同一起点的，旧版整版退役。'}
           </p>
+          {target.kind === 'SUPPLIER_AGREEMENT' ? (
+            <PinningSourcingsNote kind="agreement" objectId={target.objectId} version={target.version} />
+          ) : null}
           {answer === null ? (
             <p className="type-body text-idpxyz-textMuted">正在读取这个对象的各个版本…</p>
           ) : all === null ? (

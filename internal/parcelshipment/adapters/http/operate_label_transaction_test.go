@@ -3,6 +3,7 @@ package shipmenthttp_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
 	"go.idp.xyz/idp-parcel/internal/parcelshipment/application"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
 )
 
 // labelOperatorRecorder 记下到达编排的命令，交回零值结果（`未命名`）——这些用例只看 Intake 译出了什么、拒在了哪一格。
@@ -20,6 +22,8 @@ type labelOperatorRecorder struct {
 	followUps      []application.AppendLabelFollowUpActionCommand
 	selected       []application.EstablishSelectedLabelTransactionCommand
 	attachments    []application.AttachLabelDocumentCommand
+	// selectedErr 是择优建立口要交回的错误；不给即翻译停下、没有具名格。
+	selectedErr error
 }
 
 func (recorder *labelOperatorRecorder) EstablishManually(_ context.Context, command application.EstablishLabelTransactionManuallyCommand) (application.LabelTransactionResult, error) {
@@ -29,6 +33,9 @@ func (recorder *labelOperatorRecorder) EstablishManually(_ context.Context, comm
 
 func (recorder *labelOperatorRecorder) EstablishSelected(_ context.Context, command application.EstablishSelectedLabelTransactionCommand) (application.SelectedLabelTransactionResult, error) {
 	recorder.selected = append(recorder.selected, command)
+	if recorder.selectedErr != nil {
+		return application.SelectedLabelTransactionResult{}, recorder.selectedErr
+	}
 	return application.SelectedLabelTransactionResult{}, application.ErrChannelBasisTranslationStopped
 }
 
@@ -242,5 +249,36 @@ func TestSelectedLabelEstablishmentBuildsTheSelectionQueryAndMapsStops(t *testin
 	}
 	if status, code := labelPost(t, endpoint, "token", `{"transaction":"SYN-LT-2","parcels":["SYN-PARCEL-1"],"mapping":"SYN-MAPPING"}`); status != http.StatusBadRequest || code != "MALFORMED_REQUEST" {
 		t.Fatalf("缺范围 = %d %s", status, code)
+	}
+}
+
+// Covers: dox/contexts/parcel-shipment.md「渠道择优取数登记」——翻译停在具名的一格时，503 带上停因码，管理台据它说去哪里改；
+// 依赖故障那样没有具名格的停下不带这一键，不拿空串冒充一格。
+func TestATranslationStopNamesTheStoppedCellInTheAnswer(t *testing.T) {
+	recorder := &labelOperatorRecorder{selectedErr: fmt.Errorf("%w: %w", application.ErrChannelBasisTranslationStopped,
+		fmt.Errorf("select supplier agreement: %w", ports.NewChannelBasisStop("AGREEMENT_NO_VERSION_IN_FORCE", "synthetic stop")))}
+	intake := decisionIntake(t, decisionAuthenticator{}, decisionTargets{})
+	endpoint := shipmenthttp.NewEstablishSelectedLabelTransactionEndpoint(intake, recorder, func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) })
+	answer := func() (int, map[string]any) {
+		request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"transaction":"SYN-LT-3","parcels":["SYN-PARCEL-1"],"scope":"SYN-SCOPE","mapping":"SYN-MAPPING"}`))
+		request.Header.Set("Authorization", "Bearer token")
+		response := httptest.NewRecorder()
+		endpoint.ServeHTTP(response, request)
+		var body struct {
+			Error map[string]any `json:"error"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatalf("答复不是 JSON：%v", err)
+		}
+		return response.Code, body.Error
+	}
+	if status, problem := answer(); status != http.StatusServiceUnavailable || problem["code"] != "CHANNEL_BASIS_TRANSLATION_STOPPED" || problem["reason"] != "AGREEMENT_NO_VERSION_IN_FORCE" {
+		t.Fatalf("具名的停下：%d %v", status, problem)
+	}
+	recorder.selectedErr = fmt.Errorf("%w: load supplier agreement: synthetic outage", application.ErrChannelBasisTranslationStopped)
+	if status, problem := answer(); status != http.StatusServiceUnavailable || problem["code"] != "CHANNEL_BASIS_TRANSLATION_STOPPED" {
+		t.Fatalf("没有具名格的停下：%d %v", status, problem)
+	} else if _, present := problem["reason"]; present {
+		t.Fatalf("没有具名格的停下带了停因码：%v", problem)
 	}
 }

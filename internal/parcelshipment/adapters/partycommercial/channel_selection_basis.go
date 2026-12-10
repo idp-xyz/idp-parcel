@@ -29,56 +29,62 @@ var (
 	// ErrSelectedCandidateRateAbsent 说择优步交出的赢家没带费率引用。Rate 是 Establish 必填的一格，缺席
 	// 只能是成本取值没把评价所用的卡带过来（装配缺件），不是「这笔交易没有费率」；这里不代填也不去问
 	// parcel-pricing——费率由择优步带出是裁决 (3)。
-	ErrSelectedCandidateRateAbsent = errors.New("parcel shipment: selected channel candidate carries no rate reference")
+	ErrSelectedCandidateRateAbsent = psports.NewChannelBasisStop("SELECTED_RATE_ABSENT", "parcel shipment: selected channel candidate carries no rate reference")
 
 	// ErrChannelAccountUseNotConfigured 说「这个候选该用哪条账号使用授权」此刻答不上来（源未装或答未配置）。
-	ErrChannelAccountUseNotConfigured = errors.New("parcel shipment: channel account use source not configured")
+	ErrChannelAccountUseNotConfigured = psports.NewChannelBasisStop("ACCOUNT_USE_NOT_CONFIGURED", "parcel shipment: channel account use source not configured")
 	// ErrChannelAccountUseNotRegistered 说源点名的那条授权从未登记——续办是去登记，不是换一条。
-	ErrChannelAccountUseNotRegistered = errors.New("parcel shipment: channel account use authorization not registered")
+	ErrChannelAccountUseNotRegistered = psports.NewChannelBasisStop("ACCOUNT_USE_NOT_REGISTERED", "parcel shipment: channel account use authorization not registered")
 	// ErrChannelAccountUseChannelMismatch 说那条授权盖的是另一个渠道产品：拿它给这个候选发起请求，账号持有人
 	// 从没允许过。它与「授权不在有效期」分开——修的是配置，不是等时间。
-	ErrChannelAccountUseChannelMismatch = errors.New("parcel shipment: channel account use authorization covers another channel product")
+	ErrChannelAccountUseChannelMismatch = psports.NewChannelBasisStop("ACCOUNT_USE_CHANNEL_MISMATCH", "parcel shipment: channel account use authorization covers another channel product")
 	// ErrChannelAccountUseGranteeMismatch 说那条授权授给的不是这一票的责任法人：用它下单，承运商账单、成本与发票抬头都
 	// 落在另一个法人上。续办是让账号持有人给这个法人发授权，不是改择优登记。
-	ErrChannelAccountUseGranteeMismatch = errors.New("parcel shipment: channel account use authorization is granted to another party")
+	ErrChannelAccountUseGranteeMismatch = psports.NewChannelBasisStop("ACCOUNT_USE_GRANTEE_MISMATCH", "parcel shipment: channel account use authorization is granted to another party")
 	// ErrChannelAccountUseScopeMismatch 说那条授权盖的是另一个商业范围。
-	ErrChannelAccountUseScopeMismatch = errors.New("parcel shipment: channel account use authorization covers another commercial scope")
+	ErrChannelAccountUseScopeMismatch = psports.NewChannelBasisStop("ACCOUNT_USE_SCOPE_MISMATCH", "parcel shipment: channel account use authorization covers another commercial scope")
 	// ErrChannelAccountUseRevoked 说那条授权在择优时点前已被持有人撤销——续办是取得新授权（ADR-0039）。
-	ErrChannelAccountUseRevoked = errors.New("parcel shipment: channel account use authorization is revoked at the selection time")
+	ErrChannelAccountUseRevoked = psports.NewChannelBasisStop("ACCOUNT_USE_REVOKED", "parcel shipment: channel account use authorization is revoked at the selection time")
 	// ErrChannelAccountUseNotEffective 说那条授权的有效区间没盖住择优时点（未起效或已到期）。
-	ErrChannelAccountUseNotEffective = errors.New("parcel shipment: channel account use authorization is not effective at the selection time")
+	ErrChannelAccountUseNotEffective = psports.NewChannelBasisStop("ACCOUNT_USE_NOT_EFFECTIVE", "parcel shipment: channel account use authorization is not effective at the selection time")
 
 	// ErrSupplierAgreementNotConfigured 说「这个候选该按哪一版供应商协议」此刻答不上来。
-	ErrSupplierAgreementNotConfigured = errors.New("parcel shipment: supplier agreement source not configured")
+	ErrSupplierAgreementNotConfigured = psports.NewChannelBasisStop("AGREEMENT_NOT_CONFIGURED", "parcel shipment: supplier agreement source not configured")
 	// ErrSupplierAgreementNotRegistered 说源点名的那一版协议在正文口取不到。
-	ErrSupplierAgreementNotRegistered = errors.New("parcel shipment: supplier agreement not registered")
+	ErrSupplierAgreementNotRegistered = psports.NewChannelBasisStop("AGREEMENT_NOT_REGISTERED", "parcel shipment: supplier agreement not registered")
+	// ErrSupplierAgreementNoVersionInForce 说取数随协议换版，而择优那一刻这份协议一版在用的都没有（都没生效、都已截止或收尾、
+	// 已终止）。续办是给协议发一版或改登记指别的协议，不是等。
+	ErrSupplierAgreementNoVersionInForce = psports.NewChannelBasisStop("AGREEMENT_NO_VERSION_IN_FORCE", "parcel shipment: no version of the supplier agreement is in force at the selection time")
+	// ErrSupplierAgreementVersionsOverlap 说取数随协议换版，而择优那一刻这份协议有两版同时在用：新版发布不自动收尾旧版，
+	// 由商业责任方收尾其中一版，这里不挑新的那一版。
+	ErrSupplierAgreementVersionsOverlap = psports.NewChannelBasisStop("AGREEMENT_VERSIONS_OVERLAP", "parcel shipment: more than one version of the supplier agreement is in force at the selection time")
 	// ErrSupplierAgreementTerminated 说那一版协议在择优时点前已终止——它不再支持新的采购决定。
-	ErrSupplierAgreementTerminated = errors.New("parcel shipment: supplier agreement is terminated at the selection time")
+	ErrSupplierAgreementTerminated = psports.NewChannelBasisStop("AGREEMENT_TERMINATED", "parcel shipment: supplier agreement is terminated at the selection time")
 	// ErrSupplierAgreementNotEffective 说那一版协议未生效或有效区间没盖住择优时点。
-	ErrSupplierAgreementNotEffective = errors.New("parcel shipment: supplier agreement is not effective at the selection time")
+	ErrSupplierAgreementNotEffective = psports.NewChannelBasisStop("AGREEMENT_NOT_EFFECTIVE", "parcel shipment: supplier agreement is not effective at the selection time")
 	// ErrSupplierAgreementLegalEntityMismatch 说那一版协议是另一个法人与供应商签的：按它采购，成本记不到这一票的责任法人
 	// 名下。
-	ErrSupplierAgreementLegalEntityMismatch = errors.New("parcel shipment: supplier agreement is signed by another legal entity than the shipment's")
+	ErrSupplierAgreementLegalEntityMismatch = psports.NewChannelBasisStop("AGREEMENT_LEGAL_ENTITY_MISMATCH", "parcel shipment: supplier agreement is signed by another legal entity than the shipment's")
 	// ErrSupplierAgreementPlanNotAgreed 说候选按之出价的那张卡不是那一版协议约定的采购价卡：成本不是按这份协议算的，
 	// 续办是改协议源的选法或在协议里约定这张卡。
-	ErrSupplierAgreementPlanNotAgreed = errors.New("parcel shipment: the rate's pricing plan is not agreed by the supplier agreement")
+	ErrSupplierAgreementPlanNotAgreed = psports.NewChannelBasisStop("AGREEMENT_PLAN_NOT_AGREED", "parcel shipment: the rate's pricing plan is not agreed by the supplier agreement")
 
 	// ErrChannelProductNotRegistered 说候选的渠道产品从未在渠道产品册登记。
-	ErrChannelProductNotRegistered = errors.New("parcel shipment: channel product not registered")
+	ErrChannelProductNotRegistered = psports.NewChannelBasisStop("CHANNEL_PRODUCT_NOT_REGISTERED", "parcel shipment: channel product not registered")
 	// ErrChannelProductNotOffered 说渠道产品的有效区间没盖住择优时点（未开始或已停用）。
-	ErrChannelProductNotOffered = errors.New("parcel shipment: channel product is not offered at the selection time")
+	ErrChannelProductNotOffered = psports.NewChannelBasisStop("CHANNEL_PRODUCT_NOT_OFFERED", "parcel shipment: channel product is not offered at the selection time")
 	// ErrChannelProductProviderMismatch 说那一版协议的供应商不是这个渠道产品的服务方：按它结算等于向没卖这项服务的
 	// 一方付钱。续办是改协议源的选法或改渠道产品登记，不是换一条授权。
-	ErrChannelProductProviderMismatch = errors.New("parcel shipment: supplier agreement is with another party than the channel product's provider")
+	ErrChannelProductProviderMismatch = psports.NewChannelBasisStop("CHANNEL_PRODUCT_PROVIDER_MISMATCH", "parcel shipment: supplier agreement is with another party than the channel product's provider")
 
 	// ErrAcceptanceResolutionNotConfigured 说接受时解析回指没装。查无委托、成员未接受、身份或包裹为空不是这一格。
-	ErrAcceptanceResolutionNotConfigured = errors.New("parcel shipment: acceptance resolution source not configured")
+	ErrAcceptanceResolutionNotConfigured = psports.NewChannelBasisStop("ACCEPTANCE_RESOLUTION_NOT_CONFIGURED", "parcel shipment: acceptance resolution source not configured")
 	// ErrAcceptanceResolutionNotFormed 说这次择优没有读到接受决定上的商业解析：来源身份或包裹为空、查无此委托，
 	// 或该成员没有已接受的回指。这是未形成，不是源没装。
-	ErrAcceptanceResolutionNotFormed = errors.New("parcel shipment: acceptance resolution is not formed")
+	ErrAcceptanceResolutionNotFormed = psports.NewChannelBasisStop("ACCEPTANCE_RESOLUTION_NOT_FORMED", "parcel shipment: acceptance resolution is not formed")
 	// ErrResponsibleLegalEntityUnresolved 说接受时的商业解析在场，却读不出这一票的责任法人：闭包查无、不是唯一已解析，
 	// 或闭包上的法人在法人册里没有。都是提供方缺数据，不当成「没有法人就不核」。
-	ErrResponsibleLegalEntityUnresolved = errors.New("parcel shipment: the shipment's responsible legal entity cannot be read from its acceptance resolution")
+	ErrResponsibleLegalEntityUnresolved = psports.NewChannelBasisStop("RESPONSIBLE_LEGAL_ENTITY_UNRESOLVED", "parcel shipment: the shipment's responsible legal entity cannot be read from its acceptance resolution")
 	// ErrAcceptanceResolutionTenantMismatch 说查询上的租户与来源身份不是同一个。这是写坏的查询，不是未配置。
 	ErrAcceptanceResolutionTenantMismatch = errors.New("parcel shipment: acceptance resolution query tenant does not match the shipment")
 )
@@ -366,12 +372,19 @@ func (translator *ChannelSelectionBasisTranslator) authorizationOf(
 
 // agreementOf 取回源点名的那一版协议并核它此刻支持新的采购决定。判据问 PC 的 SupportsProcurementAt；本包只把
 // 「不支持」分成已终止与不在有效期两格。
+//
+// 壳已不在已生效位置（锁定的那一版已收尾、已过期、被替代，或尚未生效）时取正文之前就停在不在有效期：PC 只在已生效的
+// 壳上立协议正文，拿收尾了的壳去取会是一次读取错误，答复里就说不出停在哪一格。
 func (translator *ChannelSelectionBasisTranslator) agreementOf(
 	ctx context.Context,
 	query psports.ChannelSelectionQuery,
 	keys providerKeys,
 	version pcdomain.CommercialVersion,
 ) (pcdomain.SupplierAgreement, error) {
+	if version.Status() != pcdomain.CommercialVersionEffective {
+		return pcdomain.SupplierAgreement{}, fmt.Errorf("%w: agreement %s/%s is %s", ErrSupplierAgreementNotEffective,
+			version.ObjectID(), version.Version(), version.Status())
+	}
 	agreement, found, err := translator.deps.Contents.LoadSupplierAgreement(ctx, keys.tenant, version)
 	if err != nil {
 		return pcdomain.SupplierAgreement{}, fmt.Errorf("load supplier agreement: %w", err)

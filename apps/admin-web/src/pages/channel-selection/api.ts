@@ -111,13 +111,14 @@ export function listTiedChannelSelectionDecisions(
 }
 
 /** 取数登记里一个候选的三样指名：账号使用授权、供应商协议与版本、采购价卡方案与版本。 */
+/** 一个候选的取数。两格版本缺席即随协议换版、随价卡调价；在场即锁定那一版。 */
 export interface ChannelCandidateSourcingRecord {
   candidate: string;
   authorization: string;
   agreement: string;
-  agreementVersion: string;
+  agreementVersion?: string;
   buyPlan: string;
-  buyPlanVersion: string;
+  buyPlanVersion?: string;
 }
 
 /** 一个商业范围当前那份渠道择优取数登记。constraint 取 UNCONSTRAINED 或 CONSTRAINED，后者带 allowedChannels。 */

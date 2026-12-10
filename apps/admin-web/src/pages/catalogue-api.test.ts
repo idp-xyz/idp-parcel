@@ -95,6 +95,14 @@ test('5xx 是没形成答案，可重试，与业务答案分格', async () => {
   deepEqual(result, { kind: 'noAnswer', status: 500, code: 'NO_ANSWER_FORMED' });
 });
 
+test('5xx 带停因码时一并交回：服务端具名停在哪一格，页面据它说去哪里改', async () => {
+  stubFetch(() => jsonResponse(503, { error: { code: 'CHANNEL_BASIS_TRANSLATION_STOPPED', reason: 'AGREEMENT_NOT_EFFECTIVE' } }));
+
+  const result = await postMasterData('/label-transactions/selected-establishments', {});
+
+  deepEqual(result, { kind: 'noAnswer', status: 503, code: 'CHANNEL_BASIS_TRANSLATION_STOPPED', reason: 'AGREEMENT_NOT_EFFECTIVE' });
+});
+
 test('非 2xx 且问题体缺 code 时以 UNKNOWN 占码，不吞掉状态', async () => {
   stubFetch(() => jsonResponse(502, {}));
 

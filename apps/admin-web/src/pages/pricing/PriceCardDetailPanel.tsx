@@ -13,6 +13,7 @@ import { cutPriceCardSuccessor, downloadPriceCardSpreadsheet, listPriceCards, re
 import { priceCardListConditions } from './price-card-list';
 import { closureActionFor, closureAnswerNote } from './price-card-closure';
 import { loadAgreementsPinning, type PinningAgreements } from '../party/purchase-plan-pin';
+import { PinningSourcingsNote } from '../channel-selection/PinningSourcingsNote';
 import { NotRepresentable, workbookAsNewVersion } from './card-form/workbook-to-form';
 import type { CardFormState } from './card-form/model';
 import {
@@ -473,6 +474,7 @@ export function PriceCardDetailPanel({
                 : '退役时刻取登记时刻，服务端定；旧版整版不再参选。'}
             </p>
             <PinningAgreementsNote pinning={pinning} version={row.planVersion} />
+            <PinningSourcingsNote kind="buyPlan" objectId={row.planId} version={row.planVersion} />
             <label className="mt-2 block type-caption text-idpxyz-textMuted">
               依据
               <input

@@ -29,7 +29,7 @@ export interface MultiRegistrationPanelProps {
   moduleId: string;
   targets: RegistrationTarget[];
   /** problem+json 错误码的中文说明：一个上下文一份，各册共用。 */
-  problemNote: (code: string) => string;
+  problemNote: (code: string, reason?: string) => string;
   /**
    * 列表行带出的标识，按选册键分好：同名的格在不同口上指的不是同一样东西（舱单的版本与申报的版本），
    * 所以由页面说清这一行给哪一口带哪几格，这里只取选中那一口的那一份。

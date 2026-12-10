@@ -16,6 +16,10 @@ import (
 //
 // 这里只记引用：授权、协议与价卡的内容仍在各自的登记册上，用的时候按引用取回并核它此刻有效、对得上，登记过期的在那一步
 // 停下。没登的范围、没登的候选都答未配置，不代拟。
+//
+// 协议与价卡的版本两格可以不登：不登即随协议换版、随价卡调价，择优那一刻认在用的那一版；登了即锁定那一版，那一版收尾后
+// 就用不上。协议与价卡换版是常态，钉死版本的登记会在每次换版收尾后让择优停下，等人回来改，所以默认随换版、锁定要人显式登，
+// 同供应商协议约定价卡的两种写法。
 
 // ErrInvalidChannelSelectionSourcing 说一份取数登记的内容立不起来。
 var ErrInvalidChannelSelectionSourcing = errors.New("parcel shipment: invalid channel selection sourcing")
@@ -43,7 +47,7 @@ func ChannelConstraintKindFromName(name string) (ChannelConstraintKind, error) {
 }
 
 // ChannelCandidateSourcing 是一个候选的指名，都是别的登记册上的引用：账号使用授权的登记标识；供应商协议的对象与
-// 版本；采购价卡的方案标识与版本。
+// 版本；采购价卡的方案标识与版本。两格版本空即随换版，不空即锁定那一版。
 type ChannelCandidateSourcing struct {
 	Candidate        ChannelCandidateID
 	Authorization    string
@@ -115,11 +119,17 @@ func NewChannelSelectionSourcing(spec ChannelSelectionSourcingSpec) (ChannelSele
 		}
 		seen[candidate.Candidate] = struct{}{}
 		for field, text := range map[string]string{
-			"authorization": candidate.Authorization, "agreement": candidate.Agreement, "agreementVersion": candidate.AgreementVersion,
-			"buyPlan": candidate.BuyPlan, "buyPlanVersion": candidate.BuyPlanVersion,
+			"authorization": candidate.Authorization, "agreement": candidate.Agreement, "buyPlan": candidate.BuyPlan,
 		} {
 			if !sourcingReference(text) {
 				return none, fmt.Errorf("%w: candidate %s: %s is required", ErrInvalidChannelSelectionSourcing, candidate.Candidate, field)
+			}
+		}
+		for field, text := range map[string]string{
+			"agreementVersion": candidate.AgreementVersion, "buyPlanVersion": candidate.BuyPlanVersion,
+		} {
+			if text != "" && !sourcingReference(text) {
+				return none, fmt.Errorf("%w: candidate %s: %s is not a version label", ErrInvalidChannelSelectionSourcing, candidate.Candidate, field)
 			}
 		}
 	}

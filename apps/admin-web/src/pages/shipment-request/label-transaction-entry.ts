@@ -1,6 +1,7 @@
 import { shortPrincipalRef } from '../../components/principal-ref';
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
+import { channelBasisStopText } from './channel-basis-stop';
 import { labelTransactionEntryForm } from './label-transaction-forms';
 
 /**
@@ -244,7 +245,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
 ];
 
 /** 这一组口自己的错误说明：页面上别的口的说明讲的是别的字段。 */
-export function labelTransactionEntryProblemNote(code: string): string {
+export function labelTransactionEntryProblemNote(code: string, reason?: string): string {
   if (code === 'MALFORMED_REQUEST') {
     return '内容格式不对：请核对 basis 七格是否填齐、original 是否填了（录结果必填）、裁决依据是否填了、时间是否不晚于现在（北京时间请写 +08:00，不要写 Z）；登记渠道端点时另核对 endpoint 是否 https、credentialVar 是否是 IDP_PARCEL_LABEL_<本公司租户标识>__<名字> 的形状。';
   }
@@ -261,7 +262,7 @@ export function labelTransactionEntryProblemNote(code: string): string {
     return '择优停下了：这个商业范围还没登渠道择优取数，或包裹没申报重量、收件邮编，或成本卡要的分区目录此刻读不回。补齐之后再试，也可以改走「建立（手工指名渠道）」。';
   }
   if (code === 'CHANNEL_BASIS_TRANSLATION_STOPPED') {
-    return '择优选出了渠道，但账号使用授权或供应商协议还没登记或对不上，没有建立交易。';
+    return channelBasisStopText(reason);
   }
   return `这次提交没有成功（错误码 ${code}）；稍后原样再录一次，仍不行请记下交易标识联系系统管理员。`;
 }

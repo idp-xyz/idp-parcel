@@ -197,7 +197,7 @@ func mustBePending(t testing.TB, name string, cost psdomain.ChannelCandidateCost
 func TestARegisteredBuyCardBoundToAZoneCataloguePricesFromTheDeclaredPostalCodes(t *testing.T) {
 	query := parcelQuery(t)
 	source, _ := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true},
-		map[string]ppdomain.PricingPlanVersion{"plan-a/v1": zoneBoundBuyPlan(t, "a", "8.00")})
+		map[string]ppdomain.PricingPlanVersion{"plan-a@v1": zoneBoundBuyPlan(t, "a", "8.00")})
 	catalogue := zoneCatalogue(t)
 
 	// 前置：输入自己既没有分区也没有目录读数。有了其中一样，下面评得出就不再说明补齐读数起了作用。
@@ -246,7 +246,7 @@ func TestARegisteredBuyCardBoundToAZoneCataloguePricesFromTheDeclaredPostalCodes
 func TestTheSameZoneBoundCardStaysPendingWithoutTheCompletingEvaluator(t *testing.T) {
 	query := parcelQuery(t)
 	source, _ := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true},
-		map[string]ppdomain.PricingPlanVersion{"plan-a/v1": zoneBoundBuyPlan(t, "a", "8.00")})
+		map[string]ppdomain.PricingPlanVersion{"plan-a@v1": zoneBoundBuyPlan(t, "a", "8.00")})
 
 	costs, err := costsThrough(t, source, nil, query, "cand-a")
 	if err != nil || len(costs) != 1 {
@@ -272,7 +272,7 @@ func TestUnreadableCatalogueReadingsStopTheWholeCostBatch(t *testing.T) {
 		"reading cannot be read back":         func(catalogue *zoneCatalogueDouble) { catalogue.readingErr = unreadable },
 	} {
 		source, _ := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true},
-			map[string]ppdomain.PricingPlanVersion{"plan-a/v1": zoneBoundBuyPlan(t, "a", "8.00")})
+			map[string]ppdomain.PricingPlanVersion{"plan-a@v1": zoneBoundBuyPlan(t, "a", "8.00")})
 		catalogue := zoneCatalogue(t)
 		sabotage(catalogue)
 
@@ -290,8 +290,8 @@ func TestAnUnboundCardStaysPendingWithoutDraggingDownTheBoundCardBesideIt(t *tes
 	query := parcelQuery(t)
 	source, _ := registeredPricing(t, twoCardSourcing(t), parcelFacts{facts: declaredFacts(), found: true},
 		map[string]ppdomain.PricingPlanVersion{
-			"plan-a/v1": zoneBoundBuyPlan(t, "a", "8.00"),
-			"plan-b/v1": buyPlan(t, "b", "5.00", nil, ppdomain.PricingPlanStructures{}),
+			"plan-a@v1": zoneBoundBuyPlan(t, "a", "8.00"),
+			"plan-b@v1": buyPlan(t, "b", "5.00", nil, ppdomain.PricingPlanStructures{}),
 		})
 
 	costs, err := costsThrough(t, source, completingEvaluator(t, zoneCatalogue(t)), query, "cand-b", "cand-a")
