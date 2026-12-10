@@ -16,13 +16,13 @@ import (
 // 本文件是实际履约段这一组查阅册的读面（ports.ActualFulfillmentSegmentPages 等四册）。与 ReviewCatalogue 其余各册同一条
 // 纪律：照实转写，不经领域重建门；所有语句显式带租户条件。
 //
-// 几个派生词都在 SQL 里由写侧同一个谓词算出：在场取 activeParticipationPredicate，链尾取 currentParticipationPredicate，
-// 两句的定义各只有一处。四册都写成一段 WITH listed 再在 listed 上套筛选与键集——派生出来的列（段状况、服务动作的词、
+// 几个派生词都在 SQL 里由同一组谓词算出：在场取 activeParticipationPredicate，有效取 effectiveParticipationPredicate，链尾取
+// currentParticipationPredicate，各句的定义只有一处。四册都写成一段 WITH listed 再在 listed 上套筛选与键集——派生出来的列（段状况、服务动作的词、
 // 承运商与采用的状况）才落得到筛选维上；listed 只被引用一次，PostgreSQL 会把它内联，按段号或对象点名的条件仍推得下去。
 
 // actualFulfillmentSegmentListed 是段册的取数来源：一段一行，带段内参与的汇总、当前一版承运商判断与最新一代采用。
 //
-// 参与先在子查询里逐行算出在不在场，外层再按它计数：在场谓词里带一个 NOT EXISTS 子查询，放进聚合的 FILTER 里写法上不稳。
+// 参与先在子查询里逐行算出有没有效、在不在场，外层再按它计数：两个谓词里都带一个 NOT EXISTS 子查询，放进聚合的 FILTER 里写法上不稳。
 // objects 是段内出现过的对象标识拼成的一串，只给 q 查「哪一段载过这件包裹」用，不出现在答复里。
 const actualFulfillmentSegmentListed = `WITH listed AS (
     SELECT segment.segment_ref,
@@ -55,11 +55,12 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
       FROM transport_fulfillment.actual_fulfillment_segment AS segment
      CROSS JOIN LATERAL (
           SELECT min(member.entered_at) AS established_at,
-                 count(DISTINCT member.object_ref)::bigint AS object_count,
+                 count(DISTINCT member.object_ref) FILTER (WHERE member.effective)::bigint AS object_count,
                  count(*) FILTER (WHERE member.active)::bigint AS in_control,
                  COALESCE(string_agg(DISTINCT member.object_ref, ' '), '') AS objects
             FROM (
                 SELECT participation.object_ref, participation.entered_at,
+                       (` + effectiveParticipationPredicate + `) AS effective,
                        (` + activeParticipationPredicate + `) AS active
                   FROM transport_fulfillment.fulfillment_participation AS participation
                  WHERE participation.tenant_id = segment.tenant_id

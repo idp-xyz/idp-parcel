@@ -317,12 +317,17 @@ const currentParticipationPredicate = `NOT EXISTS (
 		       AND successor.object_ref = participation.object_ref
 		       AND successor.supersedes_entry_basis = participation.entry_basis)`
 
-// activeParticipationPredicate 是「在场」在 SQL 上的写法：未离场、未失效、且是链尾——与领域 Active() 的三条
-// 同一（票 tf-segment-lifecycle-closure/11 裁决 4）。FindActiveSegments 与 EndParticipation 都用它，读写两侧对
-// 「在场」的定义因此只有这一处：被替代的版本不再是当前控制，失效的版本没有当前控制，两者都不算在场也不会被结束。
-const activeParticipationPredicate = `participation.ended_at IS NULL
-		    AND NOT participation.voided
+// effectiveParticipationPredicate 是「有效参与」在 SQL 上的写法：未失效、且是链尾——与领域
+// ActualFulfillmentSegment.FirstEffectiveParticipation 跳过的两种同一。离没离场不论：进过段、没被更正掉也没被改判失效，
+// 就算这件货走过这一段。段册的件数按它数（ports.ActualFulfillmentSegmentCatalogueRow）。
+const effectiveParticipationPredicate = `NOT participation.voided
 		    AND ` + currentParticipationPredicate
+
+// activeParticipationPredicate 是「在场」在 SQL 上的写法：未离场的有效参与——与领域 Active() 的三条同一（票
+// tf-segment-lifecycle-closure/11 裁决 4）。FindActiveSegments 与 EndParticipation 都用它，读写两侧对「在场」的定义
+// 因此只有这一处：被替代的版本不再是当前控制，失效的版本没有当前控制，两者都不算在场也不会被结束。
+const activeParticipationPredicate = `participation.ended_at IS NULL
+		    AND ` + effectiveParticipationPredicate
 
 // FindActiveSegments 按（租户 + 对象）找回该对象仍在场的全部段键。按入场时刻排序只为读回稳定，不进任何判断。
 func (repository *FulfillmentSegments) FindActiveSegments(

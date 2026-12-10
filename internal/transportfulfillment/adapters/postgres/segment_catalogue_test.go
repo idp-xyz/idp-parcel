@@ -228,8 +228,10 @@ func TestSegmentCataloguesPageWithoutRepeatsOrGapsAndCountUnderTheirConditions(t
 }
 
 // Covers: 段状况与参与状况的派生——有件在场的段是 IN_CONTROL，件都已离场的是 AWAITING_CLOSURE（领域关段的前置条件），运营关过的
-// 是 CLOSED 并带关段人；被替代的旧版是 SUPERSEDED、它的替代版才是在场的那一版，失效版本是 VOIDED，都不计进在场件数；段状况的
-// 分面不含自己那一维（点了 CLOSED 仍数得出另外两格）；有判断的段答 PENDING 与当时那一版的原因。
+// 是 CLOSED 并带关段人；被替代的旧版是 SUPERSEDED、它的替代版才是在场的那一版，失效版本是 VOIDED，都不计进在场件数；件数只数
+// 有效参与（链尾且未失效），改判失效的货不算，货全部失效的段答 0 件；成立时刻仍是全部版本里最早的进段——已成立的段不因后来的
+// 更正或失效改时刻；按货检索仍找得到它进过又被改判失效的段（追溯）；段状况的分面不含自己那一维（点了 CLOSED 仍数得出另外两格）；
+// 有判断的段答 PENDING 与当时那一版的原因。
 func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 	stores := newSegmentCatalogueStores(t)
 	const tenant = pagedTenant
@@ -241,16 +243,24 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 	stores.saveCatalogueSegment(t, tenant, "SYN-SEG-SHUT", 0, pagedAt.Add(10*time.Hour),
 		deliveredPagedMember(t, "SYN-PARCEL-4", "SYN-HANDOVER/4", pagedAt.Add(2*time.Hour)))
 
-	// 替代链：旧版被来源更正替代，替代版在场；另一件的旧版被一版失效版本替代（失效只能落在替代版上，库约束）。
+	// 替代链：旧版被来源更正替代、更正把进段时刻改晚了半小时，替代版在场；另一件进段更早，它的旧版被一版失效版本替代（失效只能
+	// 落在替代版上，库约束）——按全部版本数件数会多出一件；成立时刻却正该落在失效那件的进段上，那一刻段成立过。段的登记时刻取
+	// 首个成员（被替代的旧版）的进段（saveCatalogueSegment），与正确答案、只看有效参与的答案都不同，答错时分得出来。
 	superseded := pagedMember(t, "SYN-PARCEL-5", "SYN-HANDOVER/5-v1", pagedAt.Add(3*time.Hour))
-	successor := pagedMember(t, "SYN-PARCEL-5", "SYN-HANDOVER/5-v2", pagedAt.Add(3*time.Hour))
+	successor := pagedMember(t, "SYN-PARCEL-5", "SYN-HANDOVER/5-v2", pagedAt.Add(3*time.Hour+30*time.Minute))
 	successor.Supersedes = superseded.EntryBasis
-	voidedRoot := pagedMember(t, "SYN-PARCEL-6", "SYN-HANDOVER/6-v1", pagedAt.Add(3*time.Hour))
-	voided := pagedMember(t, "SYN-PARCEL-6", "SYN-HANDOVER/6-v2", pagedAt.Add(3*time.Hour))
+	voidedRoot := pagedMember(t, "SYN-PARCEL-6", "SYN-HANDOVER/6-v1", pagedAt.Add(2*time.Hour+30*time.Minute))
+	voided := pagedMember(t, "SYN-PARCEL-6", "SYN-HANDOVER/6-v2", pagedAt.Add(2*time.Hour+30*time.Minute))
 	voided.Supersedes = voidedRoot.EntryBasis
 	voided.Voided = true
 	stores.saveCatalogueSegment(t, tenant, "SYN-SEG-CHAIN", domain.SegmentServesLinehaul, time.Time{},
 		superseded, successor, voidedRoot, voided)
+	// 段上唯一的一件被改判失效：没有有效参与。
+	allVoidedRoot := pagedMember(t, "SYN-PARCEL-7", "SYN-HANDOVER/7-v1", pagedAt.Add(4*time.Hour))
+	allVoided := pagedMember(t, "SYN-PARCEL-7", "SYN-HANDOVER/7-v2", pagedAt.Add(4*time.Hour))
+	allVoided.Supersedes = allVoidedRoot.EntryBasis
+	allVoided.Voided = true
+	stores.saveCatalogueSegment(t, tenant, "SYN-SEG-VOID", domain.SegmentServesLinehaul, time.Time{}, allVoidedRoot, allVoided)
 	stores.openCatalogueJudgment(t, tenant, "SYN-SEG-OPEN", pagedAt.Add(time.Minute))
 
 	tenantID := segmentRef(t, domain.NewTenantID, tenant)
@@ -281,8 +291,20 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 		shut.ClosedBy != "SYN-OPERATOR-CLOSE" || shut.ServiceAction != ports.SegmentServiceActionUndeclared {
 		t.Fatalf("已关的段 = %+v", shut)
 	}
-	if chain.Standing != ports.SegmentStandingInControl || chain.InControl != 1 || chain.ObjectCount != 2 {
-		t.Fatalf("带替代链与失效版本的段 = %+v，在场只该数替代版那一件", chain)
+	if chain.Standing != ports.SegmentStandingInControl || chain.InControl != 1 || chain.ObjectCount != 1 {
+		t.Fatalf("带替代链与失效版本的段 = %+v，件数与在场都只该数替代版那一件", chain)
+	}
+	if !chain.EstablishedAt.Equal(pagedAt.Add(2*time.Hour + 30*time.Minute)) {
+		t.Fatalf("成立时刻取全部版本里最早的进段（后来被改判失效的那次也算，段在那一刻成立过）：%s", chain.EstablishedAt)
+	}
+	void := bySegment["SYN-SEG-VOID"]
+	if void.Standing != ports.SegmentStandingAwaitingClosure || void.ObjectCount != 0 || void.InControl != 0 {
+		t.Fatalf("货全部失效的段 = %+v，应答 0 件、待关段", void)
+	}
+	traced, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, 10,
+		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"q": {"syn-parcel-6"}}))
+	if err != nil || len(traced.Rows) != 1 || traced.Rows[0].Segment != "SYN-SEG-CHAIN" {
+		t.Fatalf("按货检索应找得到它进过又被改判失效的段：%+v err=%v", traced.Rows, err)
 	}
 	if !open.EstablishedAt.Equal(pagedAt) {
 		t.Fatalf("成立时刻取段内最早入场：%s", open.EstablishedAt)
@@ -293,7 +315,7 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 	if err != nil || len(closed.Rows) != 1 || closed.Rows[0].Segment != "SYN-SEG-SHUT" {
 		t.Fatalf("只看已关：%+v err=%v", closed.Rows, err)
 	}
-	want := map[string]int64{"IN_CONTROL": 2, "AWAITING_CLOSURE": 1, "CLOSED": 1}
+	want := map[string]int64{"IN_CONTROL": 2, "AWAITING_CLOSURE": 2, "CLOSED": 1}
 	for _, count := range closed.Facets["standing"] {
 		if want[count.Value] != count.Count {
 			t.Fatalf("段状况分面 = %+v，应为 %v（不含自己那一维）", closed.Facets["standing"], want)

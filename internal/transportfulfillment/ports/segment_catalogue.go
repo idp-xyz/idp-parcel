@@ -143,8 +143,12 @@ var SegmentCommissionAdoptionPages = cataloguepage.MustCatalogue(cataloguepage.S
 	Selectors: []string{RecordsRegistrySelector},
 })
 
-// ActualFulfillmentSegmentCatalogueRow 是段册上的一行。Standing、ServiceAction 是上面的状况词与服务动作词；EstablishedAt
-// 是段内最早的入场时刻；ObjectCount 数段内出现过的对象（同一对象几版只算一件），InControl 数此刻在场的参与。
+// ActualFulfillmentSegmentCatalogueRow 是段册上的一行。Standing、ServiceAction 是上面的状况词与服务动作词。EstablishedAt 是
+// 段内全部版本里最早的入场，与写侧 segmentEstablishedAt、承运商判断第一版的业务时刻同一：成立是发生过的事，已成立的段不取消，
+// 后来把那次进段更正掉或改判失效都不改它（委托采用取的开始另按 FirstEffectiveParticipation，不是这一格）。ObjectCount 只数
+// 有效参与（链尾且未失效，与 FirstEffectiveParticipation 跳过的两种同一）上的对象，同一对象几版只算一件，改判失效的货不算——
+// 它没走过这一段；段上的货全部失效时为 0。InControl 数此刻在场的参与。按货检索覆盖全部版本：进过又被改判失效的段查得到，
+// 单据页上标着失效。
 type ActualFulfillmentSegmentCatalogueRow struct {
 	Segment       string
 	ServiceAction string

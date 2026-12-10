@@ -392,7 +392,8 @@ function SegmentDocument({ segment }: { segment: string }) {
           : []),
         {
           id: 'participations',
-          title: `参与的货（${new Set(participations.map((row) => row.object)).size} 件）`,
+          // 件数取段头上读口数好的那一个（只数有效参与），不按下面列出的各版自己数：表里也列着被更正与改判失效的版本。
+          title: `参与的货（${head ? head.objectCount : '—'} 件）`,
           description: '一行一版：来源更正出新版时旧版标「已被更正」，改判失效的一版不算走过。集包运输时段上记的是袋，不是袋里的各件。',
           content: <ParticipationTable rows={participations} operatorText={operatorText} />,
         },
