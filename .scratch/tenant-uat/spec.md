@@ -59,7 +59,7 @@ UI/UX 必看项（形态照 [管理台 UI/UX 对齐](../admin-web-ux-alignment/s
 | 管理台 | `http://localhost:5174`（要按 `localhost` 打开，回调地址逐字匹配） |
 | 后端 | `parcel-api` 在 `:19082`，`parcel-dispatch` 同库；此刻连着哪个库写在运行目录的 `current-tenant` |
 | 上线验收租户 | `IDP-GOLIVE`，库 `uat_tenant_02`（2026-12-03 开通，开通时业务表全空） |
-| 先前的验收租户 | `IDP-DEMO`，库 `uat_tenant_01`，留着不动；要看它得把后端切回去 |
+| 先前的验收租户 | `IDP-DEMO`，库 `uat_tenant_01` 已不在：2026-12-03 WSL 重启时随借用库容器的内存盘一起清空，没有重建，也没有备份 |
 | 登录发行方 | 容器 `idp-parcel-uat-issuer`，`http://127.0.0.1:5557/dex`，两个租户共用同一批登录账号，各库各登各的操作者册 |
 | 验收检出 | `/home/tops/workspace/idp-parcel-uat`，分支 `cursor/tenant-uat` |
 | 运行目录 | `/home/tops/workspace/idp-parcel-uat-run`（仓外）：搭建与开通脚本、二进制、日志、手册、各步截图 |
