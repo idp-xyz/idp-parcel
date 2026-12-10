@@ -26,6 +26,7 @@ const loadShipmentRequest = domain(() => import('./pages/shipment-request'));
 const loadChannelSelection = domain(() => import('./pages/channel-selection'));
 const loadTemplatePreview = domain(() => import('./pages/template-preview'));
 const loadGovernance = domain(() => import('./pages/governance'));
+const loadGoLive = domain(() => import('./pages/golive'));
 const loadPricing = domain(() => import('./pages/pricing'));
 const loadNetwork = domain(() => import('./pages/network'));
 const loadOperations = domain(() => import('./pages/operations'));
@@ -46,6 +47,7 @@ const domainLoaders = [
   loadChannelSelection,
   loadTemplatePreview,
   loadGovernance,
+  loadGoLive,
   loadPricing,
   loadNetwork,
   loadOperations,
@@ -108,6 +110,7 @@ export const pageById: Record<string, ComponentType> = {
   'settlement-application': page(loadSettlement, (m) => m.SettlementApplicationPage),
   'settlement-parameters': page(loadSettlement, (m) => m.SettlementParametersPage),
   'stage-admission': page(loadGovernance, (m) => m.StageAdmissionPage),
+  'golive-guide': page(loadGoLive, (m) => m.GoLiveGuidePage),
   'price-card-catalog': page(loadPricing, (m) => m.PriceCardCatalogPage),
   'quotation-sends': page(loadPricing, (m) => m.QuotationSendsPage),
   'reference-series': page(loadPricing, (m) => m.ReferenceSeriesPage),
@@ -210,6 +213,7 @@ export const liveIds: ReadonlySet<string> = new Set([
   'pricing-estimate',
   'route-plans',
   'stage-admission',
+  'golive-guide',
   'node-operations-review',
   'transport-fulfillment-review',
   'transport-segments',

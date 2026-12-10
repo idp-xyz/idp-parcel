@@ -11,6 +11,7 @@ import { subjectWord } from './operator-access/operator-names';
 import { InstantCell, moduleTitleOf } from './my-work/shared';
 import { unadmittedObjectsHash } from './customs/cases-address';
 import { disputedStatementsHash } from './settlement/reconciliation-address';
+import { GoLiveCard } from './golive/GoLiveCard';
 import {
   acceptanceReviewCount,
   authorizedDispositionCount,
@@ -27,7 +28,8 @@ import {
   type TodoTileState,
 } from './my-work/today-todo';
 
-// 工作台首页 = 今日待办 + 我的工作（最近打开、保存的视图）+ 全部功能入口（设计源「九、怎么落地」第三步）。
+// 工作台首页 = 今日待办 + 我的工作（最近打开、保存的视图）+ 全部功能入口（设计源「九、怎么落地」第三步）。上线向导没走完时，
+// 今日待办之上对登配置、管账号的人摆一行下一步（golive/GoLiveCard.tsx）。
 //
 // 今日待办每格读一个队列读口，数「在等人处理」的件数（判读在 my-work/today-todo.ts）；点一格进那张列表，列表页能按地址筛的
 // 就带上筛选落在筛好的那一签。读口按格动态引入：首页在入口块里，静态引各域的 api 会把它们钉回入口块。读不到的格如实说
@@ -309,6 +311,8 @@ export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void })
             ，把页面上你的{subjectWord}发给本公司的管理员，请他登记并授予。
           </p>
         )}
+
+        <GoLiveCard onNavigate={onNavigate} />
 
         <TodoGrid onNavigate={onNavigate} />
 

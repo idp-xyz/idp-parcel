@@ -54,6 +54,7 @@ import {
   Truck,
   UsersRound,
   Warehouse,
+  ListChecks,
 } from 'lucide-react';
 import type { NavigationSection } from '@idpxyz/ui-workspace';
 
@@ -176,8 +177,10 @@ export const parcelNavigationSections: NavigationSection[] = [
   },
   {
     // 设置收公司自己的主体与各类规则、设备、审批；试点治理只给管理员；演示只演示模板长相（隔离合成 S），放最末。
+    // 上线向导排第一：新租户从它起步，按步的次序把下面各页登齐。
     title: '设置',
     items: [
+      { id: 'golive-guide', label: '上线向导', icon: 'golive-guide' },
       { id: 'group-legal-entities', label: '公司主体', icon: 'group-legal-entities' },
       { id: 'tracking-judgment-rules', label: '追踪规则', icon: 'tracking-judgment-rules' },
       { id: 'disclosure-policies', label: '通知与披露', icon: 'disclosure-policies' },
@@ -346,6 +349,7 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'settlement-parameters': SlidersHorizontal,
   'cod-ledger': Coins,
   'stage-admission': ShieldCheck,
+  'golive-guide': ListChecks,
   'template-preview': FlaskConical,
 };
 
@@ -838,6 +842,14 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '编号技术组件（platform/docnumber；不是限界上下文）；单据号归各单据所属的上下文',
     source:
       'docs/adr/0355-a-document-number-is-separate-from-internal-identity-and-is-assigned-in-the-issuing-transaction-under-built-in-rules-a-tenant-may-override.md 决定五、六、七、八；票 .scratch/document-numbering/issues/03-admin-settings-document-numbering-page.md',
+  },
+
+  // —— 设置 · 上线向导（不属任何限界上下文：只读各上下文现成的读口来判）——
+  'golive-guide': {
+    title: '上线向导',
+    summary: '新租户上线的 16 步：每步做完的标志由系统照各页的数据判断，告诉你下一步去哪一页。',
+    owner: '管理台（不是限界上下文）；各步的数据归各自的上下文',
+    source: '.scratch/tenant-uat/spec.md「验收步」；dox/work.md「在做」',
   },
 
   // —— 设置 · 试点治理（pilotgovernance）——
