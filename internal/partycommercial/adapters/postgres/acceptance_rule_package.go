@@ -20,7 +20,7 @@ import (
 // 只读。正文属实例半边，本适配器不提供写口，也不在读不到时代拟任何规则——无父行
 // 是未配置，有父行零子行是坏数据（空包等于无条件接受）。五维里只有合同一维进选择（合同层先于产品默认，由
 // LoadForScope 登进 CommercialRegistry），其余四维照存；都不进 ViewRevision——随版本摘要写定，见 dox/decisions.md
-// 「接单规则包与财务控制两层选」。
+// 「接单规则包与接受前财务控制两层选」。
 type AcceptanceRulePackages struct {
 	db *bentopg.DB
 }

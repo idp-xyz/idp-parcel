@@ -86,6 +86,24 @@ func (repository *OperatingConversions) SaveOperatingConversion(
 			return ports.CatalogueConflict, nil
 		}
 	}
+	// 本位币一户一行（迁移 0075）。先占这一行，再读回此刻在册的那一种：两笔带着不同本位币同时登时，后一笔等前一笔提交，
+	// 读回的是前一笔的本位币，照常答冲突，不撞外键答成裸错误。
+	if _, err := executor.Exec(ctx,
+		`INSERT INTO settlement_accounting.operating_reporting_currency (tenant_id, reporting_currency, recorded_at)
+		 VALUES ($1, $2, $3)
+		 ON CONFLICT DO NOTHING`,
+		tenant.String(), conversion.Reporting(), at.UTC()); err != nil {
+		return 0, fmt.Errorf("save operating conversion: reporting currency: %w", err)
+	}
+	var reporting string
+	if err := executor.QueryRow(ctx,
+		`SELECT reporting_currency FROM settlement_accounting.operating_reporting_currency WHERE tenant_id = $1`,
+		tenant.String()).Scan(&reporting); err != nil {
+		return 0, fmt.Errorf("save operating conversion: reporting currency: %w", err)
+	}
+	if reporting != conversion.Reporting() {
+		return ports.CatalogueConflict, nil
+	}
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO settlement_accounting.operating_conversion
 			(tenant_id, from_currency, reporting_currency, series_id, recorded_at)

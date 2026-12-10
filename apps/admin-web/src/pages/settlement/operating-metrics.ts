@@ -1,5 +1,6 @@
 import type {
   DirectOperatingDispositionRecord,
+  DirectOperatingRederiveRecord,
   OperatingComponentAllocation,
   OperatingComponentConversion,
   OperatingResultListResponseBody,
@@ -7,6 +8,7 @@ import type {
 } from './api';
 import { formatMoney } from './money';
 import { currentRefdataNames, type RefdataNames } from '../refdata-names';
+import { formatInstant } from '../catalogue-view';
 
 /** 经营结果表的一行：有组成项的快照，或答不出毛利的当前答案。两种不能并成「毛利为空」。 */
 export type OperatingMetricsRow =
@@ -27,6 +29,15 @@ export function classifyOperatingMetrics(body: OperatingResultListResponseBody):
     ...body.dispositions.map((record) => ({ kind: 'disposition' as const, record })),
   ];
   return { kind: 'listed', rows };
+}
+
+/**
+ * 重算中横幅。登了换算、分摊规则或分法之后，系统按包裹分批重算这一户；没走完时册上的毛利与答案有一部分还是旧口径，
+ * 要让看数的人知道。只写已重算几件、不写还剩几件：读口不数整户的存量。没有请求不出横幅。
+ */
+export function rederiveBannerText(rederive: DirectOperatingRederiveRecord | undefined): string | null {
+  if (!rederive) return null;
+  return `按新的换算 / 分摊口径重算中（${formatInstant(rederive.requestedAt)} 起）：已重算 ${rederive.rederived} 件，期间看到的毛利可能还是旧口径`;
 }
 
 export function operatingMetricsRowKey(row: OperatingMetricsRow): string {

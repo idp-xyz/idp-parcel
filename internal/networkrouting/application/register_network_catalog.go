@@ -21,7 +21,7 @@ import (
 // 的 INSERT 会把整个环境事务打进中止态（与 VE 登记用例拒撞键同一条理由），登记方
 // 得到的只是一段约束名，不是一个说得清补什么的答案。
 //
-// 七族各一个方法、独立成败：一次登记只登一行，一族被拒不牵连别族——目录修订按笔
+// 各族各一个方法、独立成败：一次登记只登一行，一族被拒不牵连别族——目录修订按笔
 // 推进（ADR-0068 Decision 五），批量原子性由进程级入口决定把几笔包进同一个事务。
 //
 // 事务不由本层开：与本上下文其余用例一致，环境事务由进程级入口给出（先例：
@@ -205,7 +205,7 @@ func catalogRefused(reason CatalogRefusalReason) RegisterCatalogResult {
 	return RegisterCatalogResult{outcome: CatalogRegistrationRefused, refusal: reason}
 }
 
-// 七个命令各携带一行登记。租户显式随命令到达（ADR-0003）：目录行只在租户内唯一，
+// 各族命令各携带一行登记。租户显式随命令到达（ADR-0003）：目录行只在租户内唯一，
 // 跨越租户边界必须在签名上看得见。
 
 type RegisterNodeVersionCommand struct {
@@ -255,7 +255,7 @@ type RegisterAvailabilityAdjustmentCommand struct {
 	Adjustment ports.AvailabilityAdjustmentStatement
 }
 
-// NetworkCatalogRegistration 是版本化网络目录七类定义原语的登记用例。
+// NetworkCatalogRegistration 是版本化网络目录各类定义原语的登记用例。
 type NetworkCatalogRegistration struct {
 	registry ports.NetworkCatalogRegistry
 	// enabledCountries 接上之后，新登记的服务区域覆盖才过启用范围这道门。生产装配与受控登记口都接；没接就不判。

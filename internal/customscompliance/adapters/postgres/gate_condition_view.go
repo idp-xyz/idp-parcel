@@ -17,7 +17,7 @@ import (
 //
 // 与义务盘点同一形状、同一理由：目录行给 configured，明细行给清单。目录未登记是未决（没有清单的门禁判断无从
 // 复核），与目录明说「不受门禁」是相反的两格；合成一格就等于用「查不到」冒充「不受管」，那是直接把门禁放开。
-// 目录行先找批次自己那一格，没有再找本程序全部批次那一格；认定跟着找到的那一格读，不跨格拼。
+// 由哪一格作答见 governingGateScopeSQL；认定跟着那一格读，不跨格拼。
 type GateConditionView struct {
 	db *bentopg.DB
 }
@@ -30,6 +30,15 @@ func NewGateConditionView(db *bentopg.DB) (*GateConditionView, error) {
 }
 
 var _ ports.GateConditionView = (*GateConditionView)(nil)
+
+// governingGateScopeSQL 定下这一问由哪一份门禁配置作答：批次登了自己的目录，这一份就整份是批次的，批次没登的
+// 规则答未配置；没登目录，才由本程序全部批次那一份作答。两条规则登记时都要挂在同一格的目录上，所以只看目录就
+// 定得下。逐样各自回落会把批次的目录与本程序的规则拼成一份谁也没登过的门禁（dox/contexts/customs-compliance.md
+// 「某批次另登的一份顶替它」）。目录与两条规则的读口都照它取范围，参数约定相同：$1 租户、$2 批次、$3 动作、
+// $4 监管程序、$5 本程序全部批次那一格。
+const governingGateScopeSQL = `CASE WHEN EXISTS (SELECT 1 FROM customs_compliance.gate_condition_catalog
+                            WHERE tenant_id = $1 AND scope_ref = $2 AND action = $3 AND boundary_ref = $4)
+            THEN $2::text ELSE $5::text END`
 
 func (view *GateConditionView) LoadPreconditionFindings(
 	ctx context.Context,
@@ -55,9 +64,7 @@ func (view *GateConditionView) LoadPreconditionFindings(
 	err = querier.QueryRow(ctx,
 		`SELECT scope_ref, not_guarded
 		   FROM customs_compliance.gate_condition_catalog
-		  WHERE tenant_id = $1 AND scope_ref IN ($2, $5) AND action = $3 AND boundary_ref = $4
-		  ORDER BY scope_ref = $5
-		  LIMIT 1`,
+		  WHERE tenant_id = $1 AND scope_ref = (`+governingGateScopeSQL+`) AND action = $3 AND boundary_ref = $4`,
 		tenant.String(), scope.String(), actionText, boundary.String(), domain.ProcedureWideScope().String(),
 	).Scan(&matchedScope, &notGuarded)
 	if errors.Is(err, pgx.ErrNoRows) {

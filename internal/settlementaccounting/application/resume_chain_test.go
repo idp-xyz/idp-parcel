@@ -114,7 +114,7 @@ func newCountingBuyHandler(t *testing.T, first ports.EvaluationRequestRecord) (*
 	chain.current = []ports.EvaluationRequestRecord{first}
 	chain.byID[first.Key.Request.String()] = first
 	handler, err := application.NewReevaluateBuyOnMeasurementChangeHandler(
-		chain, chain, chain, chain, chain, chain, sellClock(time.Date(2026, 11, 17, 4, 0, 0, 0, time.UTC)),
+		chain, chain, chain, chain, chain, chain, sellClock(time.Date(2026, 11, 17, 4, 0, 0, 0, time.UTC)), nil,
 	)
 	if err != nil {
 		t.Fatal(err)

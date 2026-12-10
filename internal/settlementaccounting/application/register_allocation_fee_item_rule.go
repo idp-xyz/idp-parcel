@@ -10,22 +10,23 @@ import (
 )
 
 // RegisterAllocationFeeItemRuleHandler 登记一个本公司费用项目上的共享金额用哪一版分摊规则。哪项费用怎么摊是租户取值，
-// 本口不预选；那一版选用哪套分法另在分法册。新登一行同笔重算这一户，先前因没登规则答成本不全的包裹此刻就出数。
+// 本口不预选；那一版选用哪套分法另在分法册。新登一行同笔记下这一户的重算请求，先前因没登规则答成本不全的包裹由派发进程
+// 分批重算出数。
 type RegisterAllocationFeeItemRuleHandler struct {
-	rules     ports.AllocationFeeItemRuleStore
-	rederiver TenantOperatingRederiver
-	clock     ports.Clock
+	rules    ports.AllocationFeeItemRuleStore
+	rederive TenantOperatingRederiveRequester
+	clock    ports.Clock
 }
 
 func NewRegisterAllocationFeeItemRuleHandler(
 	rules ports.AllocationFeeItemRuleStore,
-	rederiver TenantOperatingRederiver,
+	rederive TenantOperatingRederiveRequester,
 	clock ports.Clock,
 ) (*RegisterAllocationFeeItemRuleHandler, error) {
-	if rules == nil || rederiver == nil || clock == nil {
+	if rules == nil || rederive == nil || clock == nil {
 		return nil, fmt.Errorf("%w: allocation fee item rule", ErrNilDependency)
 	}
-	return &RegisterAllocationFeeItemRuleHandler{rules: rules, rederiver: rederiver, clock: clock}, nil
+	return &RegisterAllocationFeeItemRuleHandler{rules: rules, rederive: rederive, clock: clock}, nil
 }
 
 func (handler *RegisterAllocationFeeItemRuleHandler) Register(
@@ -38,13 +39,14 @@ func (handler *RegisterAllocationFeeItemRuleHandler) Register(
 	if tenant.String() == "" || feeItem == "" || rule.String() == "" {
 		return 0, fmt.Errorf("%w: allocation fee item rule", domain.ErrBlankValue)
 	}
-	effect, err := handler.rules.SaveAllocationFeeItemRule(ctx, tenant, feeItem, rule, handler.clock.Now())
+	at := handler.clock.Now()
+	effect, err := handler.rules.SaveAllocationFeeItemRule(ctx, tenant, feeItem, rule, at)
 	if err != nil {
 		return 0, fmt.Errorf("register allocation fee item rule: %w", err)
 	}
 	if effect == ports.CatalogueRegistered {
-		if _, err := handler.rederiver.RederiveTenant(ctx, tenant); err != nil {
-			return 0, fmt.Errorf("register allocation fee item rule: rederive: %w", err)
+		if err := handler.rederive.RequestDirectOperatingRederive(ctx, tenant, at); err != nil {
+			return 0, fmt.Errorf("register allocation fee item rule: rederive request: %w", err)
 		}
 	}
 	return effect, nil

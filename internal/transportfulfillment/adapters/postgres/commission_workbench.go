@@ -14,22 +14,45 @@ import (
 
 // CommissionWorkbench 是运输委托签的读面。只读：采用、提交与发生项的形成各有自己的编排。
 type CommissionWorkbench struct {
-	db *bentopg.DB
+	db    *bentopg.DB
+	limit int
 }
 
 func NewCommissionWorkbench(db *bentopg.DB) (*CommissionWorkbench, error) {
 	if db == nil {
 		return nil, fmt.Errorf("transport fulfillment postgres: db is nil")
 	}
-	return &CommissionWorkbench{db: db}, nil
+	return &CommissionWorkbench{db: db, limit: workbenchListLimit}, nil
 }
 
 var _ ports.CommissionWorkbenchRead = (*CommissionWorkbench)(nil)
 
-// workbenchListLimit 是一次列出的段与委托各几条。这一签是工作清单不是档案：最近的够运营指定委托用，更早的去各登记册查。
+// workbenchListLimit 是一次列出的段与委托各几条。这一签是工作清单不是档案：还没指定委托的段排在最前，余下的按新近列，
+// 更早的去各登记册查。列不全时读口同时交出总数，页面照实说还有多少没列出，不让截掉的那批悄悄消失。
 const workbenchListLimit = 500
 
-// 当前采用取最新一代、且这一代没被解除；解除之后还没再采用的段答没采用。承运方取把货送进段的那次交接的接收方——
+// workbenchAdoptionSQL 是「这一段此刻采用的那一代」：取最新一代、且这一代没被解除；解除之后还没再采用的段答没采用。
+// 列段与数还没指定委托的段共用它，两边对「没指定」只有一种说法。
+const workbenchAdoptionSQL = `
+        SELECT adoption.commission_id, adoption.generation
+          FROM transport_fulfillment.segment_commission_adoption AS adoption
+         WHERE adoption.tenant_id = segment.tenant_id AND adoption.segment_ref = segment.segment_ref
+           AND NOT EXISTS (SELECT 1 FROM transport_fulfillment.segment_commission_adoption_withdrawal AS withdrawal
+                            WHERE withdrawal.tenant_id = adoption.tenant_id AND withdrawal.segment_ref = adoption.segment_ref
+                              AND withdrawal.generation = adoption.generation)
+           AND adoption.generation = (SELECT max(latest.generation)
+                                        FROM transport_fulfillment.segment_commission_adoption AS latest
+                                       WHERE latest.tenant_id = adoption.tenant_id AND latest.segment_ref = adoption.segment_ref)`
+
+const workbenchTotalsSQL = `
+SELECT count(*), count(*) FILTER (WHERE current.commission_id IS NULL),
+       (SELECT count(*) FROM transport_fulfillment.transport_commission AS commission WHERE commission.tenant_id = $1)
+  FROM transport_fulfillment.actual_fulfillment_segment AS segment
+  LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
+       ) AS current ON true
+ WHERE segment.tenant_id = $1`
+
+// 当前采用见 workbenchAdoptionSQL。承运方取把货送进段的那次交接的接收方——
 // 段由交接形成时，接收方就是在这一段上承担控制的一方。实际履约发生项的范围就是段（ADR-0209 决定二），按范围数。
 // 链头是没有哪一版接在它后面的那一版：版本号是文本，按字面排到 V10 就错了，所以不取最大值。
 const workbenchSegmentsSQL = `
@@ -68,19 +91,10 @@ SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed
            AND unformed.state = 'UNFORMED'
          ORDER BY unformed.last_answered_at DESC LIMIT 1)
   FROM transport_fulfillment.actual_fulfillment_segment AS segment
-  LEFT JOIN LATERAL (
-        SELECT adoption.commission_id, adoption.generation
-          FROM transport_fulfillment.segment_commission_adoption AS adoption
-         WHERE adoption.tenant_id = segment.tenant_id AND adoption.segment_ref = segment.segment_ref
-           AND NOT EXISTS (SELECT 1 FROM transport_fulfillment.segment_commission_adoption_withdrawal AS withdrawal
-                            WHERE withdrawal.tenant_id = adoption.tenant_id AND withdrawal.segment_ref = adoption.segment_ref
-                              AND withdrawal.generation = adoption.generation)
-           AND adoption.generation = (SELECT max(latest.generation)
-                                        FROM transport_fulfillment.segment_commission_adoption AS latest
-                                       WHERE latest.tenant_id = adoption.tenant_id AND latest.segment_ref = adoption.segment_ref)
+  LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
        ) AS current ON true
  WHERE segment.tenant_id = $1
- ORDER BY segment.recorded_at DESC, segment.segment_ref
+ ORDER BY current.commission_id IS NULL DESC, segment.recorded_at DESC, segment.segment_ref
  LIMIT $2`
 
 const workbenchCommissionsSQL = `
@@ -102,12 +116,29 @@ SELECT commission.commission_id, COALESCE(commission.document_number, ''), commi
 func (workbench *CommissionWorkbench) ReadCommissionWorkbench(
 	ctx context.Context,
 	tenant domain.TenantID,
-) ([]ports.CommissionWorkbenchSegment, []ports.CommissionWorkbenchCommission, error) {
+) (ports.CommissionWorkbench, error) {
 	querier, err := workbench.db.ReadExecutor(ctx)
 	if err != nil {
-		return nil, nil, err
+		return ports.CommissionWorkbench{}, err
 	}
-	rows, err := querier.Query(ctx, workbenchSegmentsSQL, tenant.String(), workbenchListLimit)
+	var read ports.CommissionWorkbench
+	if err := querier.QueryRow(ctx, workbenchTotalsSQL, tenant.String()).
+		Scan(&read.SegmentTotal, &read.AwaitingTotal, &read.CommissionTotal); err != nil {
+		return ports.CommissionWorkbench{}, fmt.Errorf("数实际履约段与委托：%w", err)
+	}
+	read.Segments, read.Commissions, err = workbench.lists(ctx, querier, tenant)
+	if err != nil {
+		return ports.CommissionWorkbench{}, err
+	}
+	return read, nil
+}
+
+func (workbench *CommissionWorkbench) lists(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+) ([]ports.CommissionWorkbenchSegment, []ports.CommissionWorkbenchCommission, error) {
+	rows, err := querier.Query(ctx, workbenchSegmentsSQL, tenant.String(), workbench.limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("读实际履约段：%w", err)
 	}
@@ -141,7 +172,7 @@ func (workbench *CommissionWorkbench) ReadCommissionWorkbench(
 		return nil, nil, fmt.Errorf("读实际履约段：%w", err)
 	}
 
-	rows, err = querier.Query(ctx, workbenchCommissionsSQL, tenant.String(), workbenchListLimit)
+	rows, err = querier.Query(ctx, workbenchCommissionsSQL, tenant.String(), workbench.limit)
 	if err != nil {
 		return nil, nil, fmt.Errorf("读运输委托：%w", err)
 	}

@@ -9,6 +9,7 @@ import {
   revisionPayload,
   segmentStandingText,
   segmentsAwaitingCommission,
+  workbenchOmissionNote,
   type WorkbenchCommission,
   type WorkbenchOccurrence,
   type WorkbenchSegment,
@@ -121,4 +122,20 @@ test('换版的协议与版本合成一格选，提交时拆回两个键；手�
   });
   const typed = { commission: 'TC-1', successorAgreementObject: 'SYN-AGREEMENT-01', successorAgreementVersion: 'v2' };
   assert.deepEqual(revisionPayload(typed), typed);
+});
+
+test('列不全时照实说没列出的：没指定的段排不下要说还有几段，只截掉已指定的段与旧委托也要说', () => {
+  const body = (extra: object) => ({
+    outcome: 'COMMISSION_WORKBENCH_LISTED' as const,
+    segments: [segment(), segment({ segment: 'SYN-SEG-02', commission: 'TC-1' })],
+    commissions: [],
+    segmentTotal: 2,
+    awaitingTotal: 1,
+    commissionTotal: 0,
+    ...extra,
+  });
+  assert.equal(workbenchOmissionNote(body({})), null);
+  assert.match(workbenchOmissionNote(body({ segmentTotal: 600, awaitingTotal: 40 })) ?? '', /还没指定委托的段共 40 段，这里只列出 1 段/);
+  assert.match(workbenchOmissionNote(body({ segmentTotal: 600 })) ?? '', /段共 600 段，这里列出 2 段；没列出的都已指定委托/);
+  assert.match(workbenchOmissionNote(body({ commissionTotal: 900 })) ?? '', /委托共 900 份，这里列出最近提交的 0 份/);
 });

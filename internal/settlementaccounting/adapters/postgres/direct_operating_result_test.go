@@ -156,14 +156,10 @@ func TestNetworkServiceDerivesOnceFinalAndEverySegmentIsCosted(t *testing.T) {
 		return got
 	}
 
-	// 头一次走存量重算那一口：它按租户找回这一件，与事实触发同一判据。
-	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
-		count, err := handler.RederiveTenant(txCtx, directTenantID(t, tenant))
-		if err == nil && count != 1 {
-			err = fmt.Errorf("存量重算找回 %d 件，want 1", count)
-		}
-		return err
-	})
+	// 头一次走存量重算那一口：重算请求分批推进时按租户找回这一件，与事实触发同一判据。
+	if count := rederiveInBatches(t, db, pool, handler, tenant, 2); count != 1 {
+		t.Fatalf("存量重算找回 %d 件，want 1", count)
+	}
 	if results := listDirectResults(t, catalogue, directTenantID(t, tenant)); len(results) != 0 {
 		t.Fatalf("没终局不应有毛利，got %+v", results)
 	}

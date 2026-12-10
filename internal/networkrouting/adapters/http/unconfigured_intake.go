@@ -38,8 +38,8 @@ func (UnconfiguredIntake) IntakeCatalogueQuery(context.Context, *http.Request) (
 	return NetworkCatalogQuery{}, ErrAccessChannelNotConfigured
 }
 
-// 七族登记命令口的未配置实现（ADR-0085）：与查阅口同一分界——不读业务内容、不采信
-// 自报身份、不构造命令。隔离读放行（ADR-0078）不实现这七个接口，写行换不了。
+// 各族登记命令口的未配置实现（ADR-0085）：与查阅口同一分界——不读业务内容、不采信
+// 自报身份、不构造命令。隔离读放行（ADR-0078）不实现这些接口，写行换不了。
 var (
 	_ NodeVersionRegistrationIntake            = UnconfiguredIntake{}
 	_ ConnectionVersionRegistrationIntake      = UnconfiguredIntake{}
@@ -51,7 +51,7 @@ var (
 	_ LegPricingZonesRegistrationIntake        = UnconfiguredIntake{}
 )
 
-// 七个方法逐个写出而不借一个泛型助手：Go 的方法不能泛型化，而这里要的恰是「每族各有
+// 各方法逐个写出而不借一个泛型助手：Go 的方法不能泛型化，而这里要的恰是「每族各有
 // 一个具名方法」——某族将来换上真 Intake 时，替换的是装配点那一行，本类型不动。
 
 func (UnconfiguredIntake) IntakeNodeVersionRegistration(context.Context, *http.Request) (application.RegisterNodeVersionCommand, error) {

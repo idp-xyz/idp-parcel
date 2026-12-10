@@ -214,6 +214,7 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 | `data/commercial/register-authorized-delivery.json` | `cmd/parcel-commercial register-parties` | 授权交付关系（`PAR-NET-17`，ADR-0212 决定一）：合成交付方 `SYN-PARTY-DELIVERER-01` 一个，加一条它替 `SYN-ACCOUNT-01` 送站的授权交付方关系，范围写 `customerAccount=SYN-ACCOUNT-01`、不收到节点，带批准即生效。相对方是该账户所属的 `SYN-PARTY-SHIPPER-01`，所以排在参与方身份之后。合成取值，证据记 `S` |
 | `data/commercial/register-legal-entity-profiles.json` | `cmd/parcel-commercial register-legal-entity-profiles` | 法人资料（ADR-0145 决定三）：`SYN-LE-01` 两笔修订——修订 1 不带开票资料（按它生效的时段解析答「资料不全」），修订 2 自 3 月起补上开票抬头；注册地址在 `CN`，与法人身份层的注册国家一致，税号取目录里 `CN` 的资料层合成类型。排在参与方身份之后：资料引用已登记的责任法人 |
 | `data/commercial/close-trunk-agreement-reissues.json` | `cmd/parcel-commercial register-version-closures` | 同起点退役两笔（ADR-0233 决定三）：干线协议 `SYN-SUPPLIER-TRUNK-CN-SG-01` 的 `v1` 让位给 `v2`、`v2` 让位给 `v3`（三版同一区间，后两版是同起点重发）。退役时刻取登记时刻，重跑以重放回答；此后指名 `v1`、`v2` 的协议核对答已终止，演示动线指名的 `v3` 不受影响。票 88 落地前不要收尾仍被在途委托指名的协议版本（第 8 节末） |
+| `data/commercial/publish-rule-package-reissue.json`、`data/commercial/close-rule-package-reissue.json` | `cmd/parcel-commercial publish` 与 `register-version-closures`（步骤 111） | 快递接单规则包 `SYN-RULEPKG-01` 同起点重发 `v2`：照 `v1` 原样、只去掉正文里绑的合同 `SYN-CONTRACT-01`，成了快递产品的默认规则包，再按 ADR-0233 决定三把 `v1` 让位给 `v2`。规则包先找合同层、绑别家合同的两层都不进，`v1` 绑着合同 01 时 `SYN-ACCOUNT-02`、`-21`、`-22`、`-23` 的委托答无适用依据、停在受理之前。合成取值，证据记 S |
 | `data/commercial/publish-credit-policy-reissue.json`、`data/commercial/close-credit-policy-reissue.json` | `cmd/parcel-commercial publish` 与 `register-version-closures`（步骤 115） | 信用政策 `SYN-CREDIT-01` 同起点重发 `v2`，额度由 500000 调到 20000000（分），再按 ADR-0233 决定三把 `v1` 让位给 `v2`：一票三十来箱的 FBA 货件按演示售价卡两万多元，旧额度下信用检查答额度不足（票 declared-goods-lines/08）。`v2` 单放一份批而不并进首发那份，首发批的逐项回显被受控发布口的测试逐字钉着。合成取值，证据记 S |
 | `data/commercial/publish-fba-product.json`、`data/commercial/close-fba-contract-reissue.json`、`data/commercial/register-products-fba.json` | `cmd/parcel-commercial publish`、`register-version-closures` 与 `register-products`（步骤 116） | FBA 头程（票 declared-goods-lines/12，ADR-0376）：服务产品 `SYN-PROD-CN-SG-FBA`（交付条件照快递产品）；它自己的接单规则包 `SYN-RULEPKG-FBA-01`——壳指名该产品，适用组在 `SYN-RULEPKG-01` 那几组之外加「必要资料」，`CROSS_FIELD_CONDITION` 一类引用 `REFCFG-1:parcel-shipment/submission-conditions/FBA-HEADHAUL@1`（决定一），其余类别同快递规则包；按产品的客户服务规则 `SYN-SERVICE-RULE-FBA-01`（解析键要它，指名快递产品的那条对 FBA 不适用）；客户合同 `SYN-CONTRACT-01` 同起点重发 `v2`、壳与正文都不再指名规则包（决定三，票 11），结算政策 `SYN-SETTLEMENT-PREPAID-01` 随之重发 `v2`——正文指名合同版本（ADR-0080）；两份 `v1` 按 ADR-0233 决定三让位给 `v2`；产品—渠道映射 `SYN-MAP-CN-SG-FBA-01` 的渠道引用同快递产品。FBA 产品的售价卡另由步骤 170 登（见 `price-card-cn-sg-fba.json` 那一行）。单放一份批的理由同步骤 115。合成取值，证据记 S |
 | `data/commercial/publish-operator-decision-authority.json` | `cmd/parcel-commercial publish`（步骤 120） | 操作者决定的商业授权：四条授权规则 `SYN-AUTH-MANUAL-REVIEW-01`、`SYN-AUTH-ACTIVE-REJECTION-01`、`SYN-AUTH-CONTROLLED-CLOSURE-01`、`SYN-AUTH-REOPENING-01` 各带一条授予（动作 × 产品等级 `OPERATION_DECISION_HOLDER`，法人 `SYN-LE-01`、范围 `SYN-SCOPE-01`）。操作者办人工复核、主动拒绝、受控关闭、重开时商业权威按它们裁定，不登答授权规则未配置；放不放行是租户取值，这里是演示租户的合成取值 |
@@ -352,8 +353,8 @@ C 字典序逐个 `source`。步骤文件里直接写 `"$BIN/<CLI>" … "$SEEDS/
 「建产品 → 配价 → 一单的一生」的主数据半边，跨上下文互引全部指名：
 
 1. **建产品**（party-commercial）：服务产品 `SYN-PROD-CN-SG-EXPRESS`（中国→新加坡合成快递）
-   携待路由许可，并声明当面与自提柜两种交付方式；接单规则包 `SYN-RULEPKG-01` 的适用性钉住（产品，合同 `SYN-CONTRACT-01`，
-   法人 `SYN-LE-01`，范围）四维，并允许在已受理未收寄阶段更正收件地址；合同正文绑财务控制策略 `SYN-FIN-CONTROL-01`（预付冻结与信用检查都要过），
+   携待路由许可，并声明当面与自提柜两种交付方式；接单规则包 `SYN-RULEPKG-01` 的适用性钉住（产品，
+   法人 `SYN-LE-01`，范围）三维（首发 `v1` 还钉着合同 `SYN-CONTRACT-01`，步骤 111 重发 `v2` 去掉了这一维），并允许在已受理未收寄阶段更正收件地址；合同正文绑财务控制策略 `SYN-FIN-CONTROL-01`（预付冻结与信用检查都要过），
    把来源资料修订委派给客户账户，并把交付方式收紧到当面交付。第二个产品 `SYN-PROD-CN-SG-ECON`（合成经济线）只声明当面交付，用来撑渠道绑定的另一格：
    EXPRESS 的映射 `SYN-MAP-CN-SG-EXPRESS-01` 配 `SYN-CH-SG-POST-STD` 与 `SYN-CH-AGG-SEA-01`
    两个渠道标识引用，ECON 的映射 `SYN-MAP-CN-SG-ECON-01` 显式登记「未配置」——渠道接入后

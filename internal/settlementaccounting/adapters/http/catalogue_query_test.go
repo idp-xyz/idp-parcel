@@ -158,6 +158,11 @@ func (stub unreachableCatalogues) ListDirectOperatingDispositions(context.Contex
 	return nil, nil
 }
 
+func (stub unreachableCatalogues) PendingDirectOperatingRederive(context.Context, domain.TenantID) (ports.DirectOperatingRederiveStanding, bool, error) {
+	stub.refuse("direct operating rederive")
+	return ports.DirectOperatingRederiveStanding{}, false, nil
+}
+
 // endpointCase 是一个目录查阅端点：端点入口加一个能取到该册的合法目标。
 type endpointCase struct {
 	name    string

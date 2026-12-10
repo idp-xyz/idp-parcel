@@ -20,8 +20,25 @@ var _ accessidentity.OperatorCatalogue = (*OperatorRegistry)(nil)
 var operatorCataloguePages = accessidentity.OperatorCataloguePages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"recordedAt": "o.recorded_at"},
 	Identity: []string{"o.issuer", "o.subject"},
-	Keyword:  []string{"o.subject", "o.basis_ref", "n.name"},
+	Filters: map[string]string{
+		"grantStanding": `CASE WHEN EXISTS (SELECT 1 FROM access_identity.operator_grant AS g
+		                                     WHERE ` + grantEffectiveNow + `)
+		                       THEN '` + accessidentity.OperatorGrantStandingEffective + `'
+		                       ELSE '` + accessidentity.OperatorGrantStandingNone + `' END`,
+		"effectiveFace": `ARRAY(SELECT DISTINCT g.capability_face FROM access_identity.operator_grant AS g
+		                         WHERE ` + grantEffectiveNow + `)`,
+	},
+	MultiValued: []string{"effectiveFace"},
+	Keyword:     []string{"o.subject", "o.basis_ref", "n.name"},
 })
+
+// grantEffectiveNow 是 accessidentity.RecordedGrant.EffectiveAt 在读的那一刻的 SQL 写法：区间含起点、不含终点，自撤销时刻起
+// （含该时刻）不再生效。g 是授予表，o 是外层的操作者。
+const grantEffectiveNow = `g.tenant_id = o.tenant_id AND g.issuer = o.issuer AND g.subject = o.subject
+	AND g.effective_starts_at <= now()
+	AND (g.effective_ends_at IS NULL OR now() < g.effective_ends_at)
+	AND NOT EXISTS (SELECT 1 FROM access_identity.operator_grant_revocation AS r
+	                 WHERE r.tenant_id = g.tenant_id AND r.grant_id = g.grant_id AND r.revoked_at <= now())`
 
 // operatorCatalogueSource 把姓名连进来：姓名表的主键就是操作者的主键，连上不多出行；没登姓名的操作者这一格是 NULL。
 const operatorCatalogueSource = `access_identity.operator AS o

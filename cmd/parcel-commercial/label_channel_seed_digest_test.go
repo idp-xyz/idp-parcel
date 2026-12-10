@@ -12,7 +12,17 @@ import (
 
 // 面单渠道演示产品的发布批，声明的摘要必须与按正文算出的那一串相同。证据只记 S。
 func TestTheLabelChannelSeedDigestsMatchTheCanonicalBodies(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "demo-seeds", "data", "commercial", "publish-label-channel-product.json"))
+	seedDigestsMatch(t, "publish-label-channel-product.json")
+}
+
+// 演示接单规则包重发的那份发布批同上：正文去掉合同绑定、摘要跟着重算，两处漂开就灌不进去。
+func TestTheRulePackageReissueSeedDigestsMatchTheCanonicalBodies(t *testing.T) {
+	seedDigestsMatch(t, "publish-rule-package-reissue.json")
+}
+
+func seedDigestsMatch(t *testing.T, file string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "demo-seeds", "data", "commercial", file))
 	if err != nil {
 		t.Fatalf("读种子：%v", err)
 	}

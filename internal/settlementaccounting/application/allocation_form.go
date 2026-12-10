@@ -11,14 +11,15 @@ import (
 
 // RegisterAllocationFormHandler 登记一条分摊规则版本选用的分法。落库时刻不是载荷的一格。
 type RegisterAllocationFormHandler struct {
-	forms     ports.AllocationFormRegister
-	clock     ports.Clock
-	rederiver TenantOperatingRederiver
+	forms    ports.AllocationFormRegister
+	clock    ports.Clock
+	rederive TenantOperatingRederiveRequester
 }
 
-// WithRederive 让新登的分法同笔重算这一户的直接成本毛利：费用项目的规则早已登下、只差分法的那几笔共享金额此刻就分得出。
-func (handler *RegisterAllocationFormHandler) WithRederive(rederiver TenantOperatingRederiver) *RegisterAllocationFormHandler {
-	handler.rederiver = rederiver
+// WithRederive 让新登的分法同笔记下这一户的重算请求：费用项目的规则早已登下、只差分法的那几笔共享金额，由派发进程分批
+// 重算出数。
+func (handler *RegisterAllocationFormHandler) WithRederive(rederive TenantOperatingRederiveRequester) *RegisterAllocationFormHandler {
+	handler.rederive = rederive
 	return handler
 }
 
@@ -40,13 +41,14 @@ func (handler *RegisterAllocationFormHandler) RegisterAllocationForm(
 	if tenant.String() == "" {
 		return 0, fmt.Errorf("%w: tenant", domain.ErrBlankValue)
 	}
-	effect, err := handler.forms.SaveAllocationForm(ctx, tenant, registration, handler.clock.Now())
+	at := handler.clock.Now()
+	effect, err := handler.forms.SaveAllocationForm(ctx, tenant, registration, at)
 	if err != nil {
 		return 0, err
 	}
-	if effect == ports.CatalogueRegistered && handler.rederiver != nil {
-		if _, err := handler.rederiver.RederiveTenant(ctx, tenant); err != nil {
-			return 0, fmt.Errorf("register allocation form: rederive: %w", err)
+	if effect == ports.CatalogueRegistered && handler.rederive != nil {
+		if err := handler.rederive.RequestDirectOperatingRederive(ctx, tenant, at); err != nil {
+			return 0, fmt.Errorf("register allocation form: rederive request: %w", err)
 		}
 	}
 	return effect, nil

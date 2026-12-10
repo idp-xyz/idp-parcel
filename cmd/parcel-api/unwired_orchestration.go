@@ -1142,8 +1142,8 @@ func (unwiredPricingEstimate) Handle(
 	return pricingapp.FormEstimateEvaluationsResult{}, errOrchestrationNotWired
 }
 
-// 网络七族登记的命令占位（票 admin-write-faces/02 切片 02a）。七族一个类型，随生产侧
-// 的 transactionalNetworkCatalogRegistration：传输层只要一个 CatalogRegistrar，拆成七个
+// 网络各族登记的命令占位（票 admin-write-faces/02 切片 02a）。各族一个类型，随生产侧
+// 的 transactionalNetworkCatalogRegistration：传输层只要一个 CatalogRegistrar，拆成一族一个
 // 换不来第二道保障。
 type unwiredNetworkCatalogRegistration struct{}
 
@@ -2547,6 +2547,13 @@ func (unwiredSettlementOperatingResults) ListDirectOperatingDispositions(
 	return nil, errOrchestrationNotWired
 }
 
+func (unwiredSettlementOperatingResults) PendingDirectOperatingRederive(
+	context.Context,
+	settlementdomain.TenantID,
+) (settlementports.DirectOperatingRederiveStanding, bool, error) {
+	return settlementports.DirectOperatingRederiveStanding{}, false, errOrchestrationNotWired
+}
+
 // 外部资金事实采用 / 更正两口的命令占位（票 sa-cc/31）。两个类型而不是一个：生产上两口是同一只编排的两个方法，
 // 端点表仍各收一参，占位并成一个会让装配测试盖不住「采用口接了更正编排」这一格。
 type unwiredExternalFundsFactRegistration struct{}
@@ -2889,8 +2896,8 @@ type unwiredCommissionWorkbench struct{}
 func (unwiredCommissionWorkbench) ReadCommissionWorkbench(
 	context.Context,
 	tfdomain.TenantID,
-) ([]tfports.CommissionWorkbenchSegment, []tfports.CommissionWorkbenchCommission, error) {
-	return nil, nil, errOrchestrationNotWired
+) (tfports.CommissionWorkbench, error) {
+	return tfports.CommissionWorkbench{}, errOrchestrationNotWired
 }
 
 type unwiredFundsDecisions struct{}

@@ -163,15 +163,16 @@ func TestRegisteringAReportingCurrencyReplacesTheEarlierSnapshot(t *testing.T) {
 	}
 }
 
-func TestRegisteringAConversionRederivesTheTenantOnce(t *testing.T) {
+// Covers: dox/contexts/settlement-accounting.md「调整、分摊与经营结果」——登了换算或费用项目的分摊规则，登记口不同笔重算整户，
+// 只记下这一户的一份重算请求，时刻是登记那一刻；重放不再记。
+func TestRegisteringAConversionOrAFeeItemRuleLeavesOneRederiveRequest(t *testing.T) {
 	tenant := directTenant(t)
 	conversion, err := domain.NewOperatingConversion("SGD", "CNY", "SYN-FX-SGD-CNY")
 	if err != nil {
 		t.Fatal(err)
 	}
-	book := &conversionBook{}
-	rederiver := &countingRederiver{}
-	handler, err := application.NewRegisterOperatingConversionHandler(book, rederiver, directClock{at: operatingAsOf})
+	requests := &recordingRederiveRequests{}
+	handler, err := application.NewRegisterOperatingConversionHandler(&conversionBook{}, requests, directClock{at: operatingAsOf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,12 +181,46 @@ func TestRegisteringAConversionRederivesTheTenantOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if rederiver.calls != 1 {
-		t.Fatalf("只有新登的那一次重算，重放不重算：%d", rederiver.calls)
+	if len(requests.at) != 1 || !requests.at[0].Equal(operatingAsOf) || requests.tenants[0] != tenant.String() {
+		t.Fatalf("只有新登的那一次记请求，重放不记：%v %v", requests.tenants, requests.at)
 	}
 	if _, err := domain.NewOperatingConversion("CNY", "CNY", "SYN-FX"); err == nil {
 		t.Fatal("外币与本位币是同一种应拒")
 	}
+
+	rule, err := domain.NewAllocationRuleVersionReference("SYN-ALLOC-RULE-01@1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ruleRequests := &recordingRederiveRequests{}
+	rules, err := application.NewRegisterAllocationFeeItemRuleHandler(&feeItemRuleBook{}, ruleRequests, directClock{at: operatingAsOf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := rules.Register(context.Background(), tenant, "SYN-FEE-LINEHAUL", rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(ruleRequests.at) != 1 || !ruleRequests.at[0].Equal(operatingAsOf) {
+		t.Fatalf("分摊规则只有新登的那一次记请求：%v", ruleRequests.at)
+	}
+}
+
+type feeItemRuleBook struct{ saved map[string]bool }
+
+func (book *feeItemRuleBook) SaveAllocationFeeItemRule(
+	_ context.Context, _ domain.TenantID, feeItem string, rule domain.AllocationRuleVersionReference, _ time.Time,
+) (ports.CatalogueRegistrationEffect, error) {
+	if book.saved == nil {
+		book.saved = map[string]bool{}
+	}
+	key := feeItem + "|" + rule.String()
+	if book.saved[key] {
+		return ports.CatalogueReplay, nil
+	}
+	book.saved[key] = true
+	return ports.CatalogueRegistered, nil
 }
 
 type conversionBook struct {
@@ -273,11 +308,15 @@ func (book *forgettingDispositions) ForgetDirectOperatingAnswer(_ context.Contex
 	return nil
 }
 
-type countingRederiver struct{ calls int }
+type recordingRederiveRequests struct {
+	tenants []string
+	at      []time.Time
+}
 
-func (rederiver *countingRederiver) RederiveTenant(context.Context, domain.TenantID) (int, error) {
-	rederiver.calls++
-	return 0, nil
+func (requests *recordingRederiveRequests) RequestDirectOperatingRederive(_ context.Context, tenant domain.TenantID, at time.Time) error {
+	requests.tenants = append(requests.tenants, tenant.String())
+	requests.at = append(requests.at, at)
+	return nil
 }
 
 func directAdoptionOf(t *testing.T, estimated, confirmed bool) directAdoption {

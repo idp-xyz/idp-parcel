@@ -222,6 +222,41 @@ func TestCatalogueFamiliesDoNotBleedIntoEachOther(t *testing.T) {
 // Covers: ADR-0146 决定二——路由策略版本带它声明的排序形态登记并读回；没声明的版本读回仍是
 // 未声明（不替租户选），族外的形态值适配器拒写、库里不留行；绕过适配器直接写族外词，由库面
 // CHECK 拦下（与领域形态集合同格的第二道网）。
+// 读口透出路线策略这一版登的比较币种（租户验收 11.13）：登了答那三位码，没登答缺席，不答空串。
+func TestARouteStrategyVersionListsItsComparisonCurrency(t *testing.T) {
+	catalog, transactor, _ := newNetworkCatalog(t)
+	ctx := t.Context()
+	tenant := scalar(t, domain.NewTenantID, "SYN-TENANT-01")
+	effective := catalogAsOf.Add(-time.Hour)
+
+	within(t, transactor, ctx, func(txCtx context.Context) error {
+		if err := catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
+			Code: "SYN-STRATEGY-COMPARED", Version: 1, ApplicableScope: "SYN-SCOPE-01",
+			EffectiveFrom: effective, HasComparisonCurrency: true, ComparisonCurrency: "SGD",
+		}); err != nil {
+			return err
+		}
+		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
+			Code: "SYN-STRATEGY-UNCOMPARED", Version: 1, ApplicableScope: "SYN-SCOPE-01", EffectiveFrom: effective,
+		})
+	})
+
+	page, err := catalog.ListRouteStrategyVersions(ctx, tenant, 10, firstPage(t, ports.RouteStrategyVersionCatalogue))
+	if err != nil {
+		t.Fatalf("列路由策略族：%v", err)
+	}
+	got := map[string]ports.RouteStrategyDefinitionVersion{}
+	for _, row := range page.Rows {
+		got[row.Code] = row
+	}
+	if compared := got["SYN-STRATEGY-COMPARED"]; !compared.HasComparisonCurrency || compared.ComparisonCurrency != "SGD" {
+		t.Fatalf("登了 SGD 的一版读回 %+v", compared)
+	}
+	if uncompared := got["SYN-STRATEGY-UNCOMPARED"]; uncompared.HasComparisonCurrency || uncompared.ComparisonCurrency != "" {
+		t.Fatalf("没登比较币种的一版读回 %+v", uncompared)
+	}
+}
+
 func TestARouteStrategyVersionCarriesItsDeclaredRankingForm(t *testing.T) {
 	catalog, transactor, pool := newNetworkCatalog(t)
 	ctx := t.Context()

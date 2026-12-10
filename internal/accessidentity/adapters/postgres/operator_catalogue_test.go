@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"errors"
+	"net/url"
 	"testing"
 	"time"
 
@@ -127,5 +128,46 @@ func TestFindGrantReadsOneGrantWithinTheTenant(t *testing.T) {
 	}
 	if _, found, err := register.registry.FindGrant(t.Context(), tenantOne, "SYN-FIND-GHOST"); found || err != nil {
 		t.Fatalf("不在册：found %v, err %v", found, err)
+	}
+}
+
+// Covers: 上线向导的操作者判据——grantStanding 与 effectiveFace 按读的那一刻推：撤销了的、还没开始的授予都不算生效，总数是
+// 精确的，不随页大小截断。
+func TestOperatorsFilterByWhatIsEffectiveNow(t *testing.T) {
+	register := newOperatorRegister(t)
+	admin := subjectOf(t, syntheticIssuer, "SYN-OPERATOR-NOW-ADMIN")
+	revoked := subjectOf(t, syntheticIssuer, "SYN-OPERATOR-NOW-REVOKED")
+	pending := subjectOf(t, syntheticIssuer, "SYN-OPERATOR-NOW-PENDING")
+	bare := subjectOf(t, syntheticIssuer, "SYN-OPERATOR-NOW-BARE")
+	for _, subject := range []accessidentity.OperatorSubject{admin, revoked, pending, bare} {
+		expectOutcome(t, "bind", register.bind(t, bindingOf(t, subject, tenantOne, "SYN-OPERATOR-BASIS-NOW")), accessidentity.OperatorRegistrationRecorded)
+	}
+	expectOutcome(t, "grant admin", register.grant(t, grantOf(t, tenantOne, "SYN-NOW-GRANT-A", admin, accessidentity.CapabilityOperatorAccessAdministration, grantStartsAt, time.Time{})), accessidentity.OperatorRegistrationRecorded)
+	expectOutcome(t, "grant read", register.grant(t, grantOf(t, tenantOne, "SYN-NOW-GRANT-R", admin, accessidentity.CapabilityMasterDataAndOperationsRead, grantStartsAt, time.Time{})), accessidentity.OperatorRegistrationRecorded)
+	expectOutcome(t, "grant revoked", register.grant(t, grantOf(t, tenantOne, "SYN-NOW-GRANT-X", revoked, accessidentity.CapabilityOperatorAccessAdministration, grantStartsAt, time.Time{})), accessidentity.OperatorRegistrationRecorded)
+	expectOutcome(t, "revoke", register.revoke(t, revocationOf(t, tenantOne, "SYN-NOW-GRANT-X", grantStartsAt.Add(time.Hour), "SYN-REVOKE-BASIS-NOW")), accessidentity.OperatorRegistrationRecorded)
+	future := time.Now().UTC().Add(365 * 24 * time.Hour)
+	expectOutcome(t, "grant pending", register.grant(t, grantOf(t, tenantOne, "SYN-NOW-GRANT-P", pending, accessidentity.CapabilityOperatorAccessAdministration, future, time.Time{})), accessidentity.OperatorRegistrationRecorded)
+
+	pages := accessidentity.OperatorCataloguePages
+	count := func(values url.Values) (int64, []accessidentity.OperatorCatalogueRow) {
+		t.Helper()
+		result, err := register.registry.ListOperators(t.Context(), tenantOne, 1, pageQuery(t, pages, values))
+		if err != nil {
+			t.Fatalf("ListOperators %v：%v", values, err)
+		}
+		return result.Total, result.Rows
+	}
+	if total, rows := count(url.Values{"grantStanding": {"EFFECTIVE"}}); total != 1 || rows[0].Binding().Subject() != admin {
+		t.Fatalf("此刻有生效授予的 = %d %+v，want 只有管理员一人", total, rows)
+	}
+	if total, _ := count(url.Values{"grantStanding": {"NONE"}}); total != 3 {
+		t.Fatalf("此刻一格都没有的 = %d，want 撤销的、未开始的与没授予的三人", total)
+	}
+	if total, _ := count(url.Values{"effectiveFace": {accessidentity.CapabilityOperatorAccessAdministration.String()}}); total != 1 {
+		t.Fatalf("此刻持操作者接入管理的 = %d，want 1", total)
+	}
+	if total, _ := count(url.Values{"effectiveFace": {accessidentity.CapabilityRegistryConfigurationWrite.String()}}); total != 0 {
+		t.Fatalf("此刻持登记册配置写的 = %d，want 0", total)
 	}
 }

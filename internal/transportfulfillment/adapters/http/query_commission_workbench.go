@@ -18,17 +18,20 @@ func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader por
 		if !ok {
 			return
 		}
-		segments, commissions, err := reader.ReadCommissionWorkbench(request.Context(), query.Scope.Tenant())
+		read, err := reader.ReadCommissionWorkbench(request.Context(), query.Scope.Tenant())
 		if err != nil {
 			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
 		body := commissionWorkbenchResponse{
-			Outcome:     "COMMISSION_WORKBENCH_LISTED",
-			Segments:    make([]workbenchSegmentBody, 0, len(segments)),
-			Commissions: make([]workbenchCommissionBody, 0, len(commissions)),
+			Outcome:         "COMMISSION_WORKBENCH_LISTED",
+			Segments:        make([]workbenchSegmentBody, 0, len(read.Segments)),
+			Commissions:     make([]workbenchCommissionBody, 0, len(read.Commissions)),
+			SegmentTotal:    read.SegmentTotal,
+			AwaitingTotal:   read.AwaitingTotal,
+			CommissionTotal: read.CommissionTotal,
 		}
-		for _, segment := range segments {
+		for _, segment := range read.Segments {
 			body.Segments = append(body.Segments, workbenchSegmentBody{
 				Segment: segment.Segment, ServiceAction: segment.ServiceAction, Carrier: segment.Carrier,
 				Objects: nonNil(segment.Objects), StartedAt: startedText(segment.StartedAt, segment.HasStarted),
@@ -36,7 +39,7 @@ func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader por
 				Occurrences: segment.Occurrences, Heads: workbenchHeadBodies(segment.Heads), Unformed: segment.Unformed,
 			})
 		}
-		for _, commission := range commissions {
+		for _, commission := range read.Commissions {
 			body.Commissions = append(body.Commissions, workbenchCommissionBody{
 				Commission: commission.Commission, DocumentNumber: commission.DocumentNumber, Provider: commission.Provider,
 				AgreementObject: commission.AgreementObject, AgreementVersion: commission.AgreementVersion,
@@ -50,10 +53,14 @@ func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader por
 	})
 }
 
+// commissionWorkbenchResponse 带上册上的总数：列出的是一批，页面拿它说还有多少没列出、全部还没指定委托的段有几段。
 type commissionWorkbenchResponse struct {
-	Outcome     string                    `json:"outcome"`
-	Segments    []workbenchSegmentBody    `json:"segments"`
-	Commissions []workbenchCommissionBody `json:"commissions"`
+	Outcome         string                    `json:"outcome"`
+	Segments        []workbenchSegmentBody    `json:"segments"`
+	Commissions     []workbenchCommissionBody `json:"commissions"`
+	SegmentTotal    int                       `json:"segmentTotal"`
+	AwaitingTotal   int                       `json:"awaitingTotal"`
+	CommissionTotal int                       `json:"commissionTotal"`
 }
 
 type workbenchSegmentBody struct {

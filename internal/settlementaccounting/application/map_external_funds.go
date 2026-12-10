@@ -281,7 +281,6 @@ func (result FundsResult) UnreconciledScopes() []domain.SettlementScope {
 	return append([]domain.SettlementScope(nil), result.unreconciled...)
 }
 
-// FundsHandoffReference 非空说明记录已提交但意图还没交出去，重放会重发同一份。
 // fundsRefused 是带原因的`未受理`。原因写给录入的人看：它指向要改的那一格，不复述内部错误。
 func fundsRefused(cause string) FundsResult {
 	return FundsResult{outcome: FundsNotAccepted, refusal: cause}
@@ -292,6 +291,7 @@ func (result FundsResult) Refusal() string {
 	return result.refusal
 }
 
+// FundsHandoffReference 非空说明记录已提交但意图还没交出去，重放会重发同一份。
 func (result FundsResult) FundsHandoffReference() string {
 	return result.handoff
 }

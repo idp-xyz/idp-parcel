@@ -169,18 +169,14 @@ func (handler *DeriveDirectOperatingResultsHandler) AfterCharge(
 	return handler.derive(ctx, tenant, parcels, true)
 }
 
-// RederiveTenant 按当前判据把一个租户里有金额的每一件包裹重算一遍，交回算了几件。派生判据随产品升级改过之后，
-// 存量包裹不会再有事实触发它们，由运维点名租户补这一次；同内容重算不写新快照，重跑无害。没采用口径就一件不算。
-func (handler *DeriveDirectOperatingResultsHandler) RederiveTenant(ctx context.Context, tenant domain.TenantID) (int, error) {
-	parcels, err := handler.facts.ParcelsWithDirectAmounts(ctx, tenant)
-	if err != nil {
-		return 0, fmt.Errorf("direct operating results: tenant parcels: %w", err)
-	}
-	// 每一件都在单子上，不必再带出兄弟件。
-	if err := handler.derive(ctx, tenant, parcels, false); err != nil {
-		return 0, err
-	}
-	return len(parcels), nil
+// RederiveParcels 按当前判据重算点名的这几件，不带出兄弟件：重算请求分批推进时每一件都会轮到。同内容重算不写新快照，
+// 重跑无害；没采用口径就一件不算。
+func (handler *DeriveDirectOperatingResultsHandler) RederiveParcels(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcels []domain.ParcelReference,
+) error {
+	return handler.derive(ctx, tenant, parcels, false)
 }
 
 func (handler *DeriveDirectOperatingResultsHandler) AfterPayable(
@@ -306,16 +302,17 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	if len(customer) == 0 {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonCustomerSideMissing)
 	}
-	if len(supplier) == 0 {
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonSupplierSideMissing)
-	}
 	// 已知的每一段都要到齐：有一段的评价停着或还在算，预估少减了那一段；已确认口径还要每一段都审出应付，
-	// 否则只减了先到的那几张账单。
+	// 否则只减了先到的那几张账单。先于「缺一侧」判断：供应商侧一笔都还没到、却知道成本在路上（评价已发起、
+	// 预期成本已形成）时，财务要做的是等评价或审账单，答判不出会让人以为没有供应商成本。
 	if facts.UnformedSupplierCost {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSupplierCostUnformed)
 	}
 	if basis == domain.ConfirmedBasis && facts.UnauditedSupplierCost {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSupplierCostUnaudited)
+	}
+	if len(supplier) == 0 {
+		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonSupplierSideMissing)
 	}
 	// 已确认口径把这一件上的审核应付与贷项逐笔各计一次、相加：基础运费、承运商事后的调整、分段通过的各段都是真认下的
 	// 钱，落在哪一期账单上与按件毛利无关。同一版预期成本被重复通过由审核口按那一版的金额挡，不在这里挑。

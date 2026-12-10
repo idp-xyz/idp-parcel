@@ -120,8 +120,8 @@ func closedSet[T fmt.Stringer](raw []byte, members ...T) ([]T, error) {
 	return set, nil
 }
 
-// LoadDutyPaymentGateRule 按门禁三维键取回规则行：批次自己那一格优先，没有就取本程序全部批次那一格
-// （domain.ProcedureWideScope）。found=false 即这一道尚未登规则——门禁编排答「规则未配置」；读回经领域构造重建，库里一行若立不起 DutyPaymentGateRule，说明有人绕过写口改了它，作错误抛出。
+// LoadDutyPaymentGateRule 按门禁三维键取回规则行，由哪一格作答见 governingGateScopeSQL：批次登了自己的目录，
+// 就只读批次那一格。found=false 即这一道尚未登规则——门禁编排答「规则未配置」；读回经领域构造重建，库里一行若立不起 DutyPaymentGateRule，说明有人绕过写口改了它，作错误抛出。
 func (view *GateConditionView) LoadDutyPaymentGateRule(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -146,9 +146,7 @@ func (view *GateConditionView) LoadDutyPaymentGateRule(
 	err = querier.QueryRow(ctx,
 		`SELECT not_a_precondition, accept_coverage, accept_delta, accept_validity
 		   FROM customs_compliance.gate_condition_duty_payment_rule
-		  WHERE tenant_id = $1 AND scope_ref IN ($2, $5) AND action = $3 AND boundary_ref = $4
-		  ORDER BY scope_ref = $5
-		  LIMIT 1`,
+		  WHERE tenant_id = $1 AND scope_ref = (`+governingGateScopeSQL+`) AND action = $3 AND boundary_ref = $4`,
 		tenant.String(), scope.String(), actionText, boundary.String(), domain.ProcedureWideScope().String(),
 	).Scan(&notAPrecondition, &coverageJSON, &deltaJSON, &validityJSON)
 	if errors.Is(err, pgx.ErrNoRows) {

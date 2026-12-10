@@ -31,18 +31,19 @@ func (beat trackingPullBeat) DispatchOnce(ctx context.Context) (int, error) {
 	return summary.Adopted, err
 }
 
-// dispatchBesideTrackingPull 是 wireDispatcher 交回的那一只：它的 DispatchOnce 只是派发那一拍，拉取经 SideBeats 交给进程
-// 另起一只循环跑。拉取要等对端答复，对端不答时一拍要等满超时；挂在派发那一拍后面，所有上下文、所有租户的事件派发都得
-// 陪它等。
-type dispatchBesideTrackingPull struct {
+// dispatchBesideSlowBeats 是 wireDispatcher 交回的那一只：它的 DispatchOnce 只是派发那一拍，拉取与直接成本毛利的分批
+// 重算经 SideBeats 交给进程各起一只循环跑。拉取要等对端答复，对端不答时一拍要等满超时；重算一拍要派生一批包裹。挂在派发
+// 那一拍后面，所有上下文、所有租户的事件派发都得陪它们等。
+type dispatchBesideSlowBeats struct {
 	Beat
-	trackingPull Beat
+	trackingPull      Beat
+	operatingRederive Beat
 }
 
-var _ besideDispatch = dispatchBesideTrackingPull{}
+var _ besideDispatch = dispatchBesideSlowBeats{}
 
-func (beats dispatchBesideTrackingPull) SideBeats() map[string]Beat {
-	return map[string]Beat{"tracking pull": beats.trackingPull}
+func (beats dispatchBesideSlowBeats) SideBeats() map[string]Beat {
+	return map[string]Beat{"tracking pull": beats.trackingPull, "direct operating rederive": beats.operatingRederive}
 }
 
 // trackingSources 是随产品发布的轨迹源适配器表：轨迹源端点上的 kind 对到哪只适配器。登了一个表里没有的 kind，那个源

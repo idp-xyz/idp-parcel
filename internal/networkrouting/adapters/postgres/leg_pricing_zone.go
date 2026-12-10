@@ -10,6 +10,10 @@ import (
 
 // RegisterLegPricingZones 追加段计价区域（迁移 0019，ADR-0189 决定二）。写之前先核每一段都挂了成本依据、都还没登过区：
 // 外键与主键会拦，但撞上会把调用方的整个事务打进中止态，登记方只拿到一段约束名；先读一遍就能答一个说得清补什么的错误。
+//
+// 先读后写要先锁住这一版线路的成本依据行：两笔同时登同一段时，没有锁两笔都读到「没登过」，后写的那笔撞主键答成裸错误。
+// 锁取 FOR NO KEY UPDATE——两笔登记互斥，而写区域行时外键对同一批行取的共享锁不受它挡。拿到锁时前一笔已提交，读已登的
+// 区读得到它，后一笔就照常答「已登过」。
 func (catalog *NetworkCatalog) RegisterLegPricingZones(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -21,13 +25,28 @@ func (catalog *NetworkCatalog) RegisterLegPricingZones(
 	if err != nil {
 		return fmt.Errorf("register leg pricing zones: %w", err)
 	}
-	bases, err := catalog.LoadLineCostBases(ctx, tenant, lineCode, version)
+	rows, err := executor.Query(ctx,
+		`SELECT segment_index
+		   FROM network_routing.line_cost_basis
+		  WHERE tenant_id = $1 AND line_code = $2 AND version = $3
+		    FOR NO KEY UPDATE`,
+		tenant.String(), lineCode, version,
+	)
 	if err != nil {
-		return fmt.Errorf("register leg pricing zones: %w", err)
+		return fmt.Errorf("register leg pricing zones: lock cost bases: %w", err)
 	}
-	based := make(map[int]bool, len(bases))
-	for _, basis := range bases {
-		based[basis.SegmentIndex] = true
+	based := make(map[int]bool)
+	for rows.Next() {
+		var segment int
+		if err := rows.Scan(&segment); err != nil {
+			rows.Close()
+			return fmt.Errorf("register leg pricing zones: lock cost bases: %w", err)
+		}
+		based[segment] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("register leg pricing zones: lock cost bases: %w", err)
 	}
 	for _, zone := range zones {
 		if !based[zone.SegmentIndex] {

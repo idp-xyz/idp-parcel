@@ -68,8 +68,13 @@ type settlementApplicationDocument struct {
 var externalFundsFactPages = ports.ExternalFundsFactPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"fact": "f.fact_id", "occurredAt": "f.occurred_at"},
 	Identity: []string{"f.fact_id", "f.version"},
-	Filters:  map[string]string{"kind": "f.kind"},
-	Keyword:  []string{"f.fact_id", "f.source_ref"},
+	Filters: map[string]string{
+		"kind": "f.kind",
+		// 与读面上 applied_minor 同一口径：撤销了的核销不算。
+		"applied": `(EXISTS (SELECT 1 FROM settlement_accounting.settlement_application AS live
+		                     WHERE live.tenant_id = f.tenant_id AND live.fact_id = f.fact_id AND live.reversed_at IS NULL))::text`,
+	},
+	Keyword: []string{"f.fact_id", "f.source_ref"},
 })
 
 const (

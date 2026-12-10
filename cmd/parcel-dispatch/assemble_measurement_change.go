@@ -9,10 +9,12 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
+	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/dispatch"
 	saidentity "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/identity"
 	sainbox "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/inbox"
 	sanodeops "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/nodeoperations"
+	sapartycommercial "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/partycommercial"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	satransport "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/transportfulfillment"
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
@@ -65,8 +67,16 @@ func reevaluateOnMeasurementChangeConsumer(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: buy evaluation request handoff for measurement change: %w", err)
 	}
+	agreementPlans, err := pcpostgres.NewSupplierAgreementPurchasePlanReads(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: supplier agreement purchase plans for measurement change: %w", err)
+	}
+	cards, err := sapartycommercial.NewSupplierAgreementCards(agreementPlans)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: supplier agreement cards for measurement change: %w", err)
+	}
 	buy, err := saapplication.NewReevaluateBuyOnMeasurementChangeHandler(
-		buyRequests, buyRequests, buyRequests, buyRequests, buyIdentities, buyHandoff, clock,
+		buyRequests, buyRequests, buyRequests, buyRequests, buyIdentities, buyHandoff, clock, cards,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: reevaluate buy on measurement change: %w", err)

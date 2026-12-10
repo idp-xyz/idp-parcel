@@ -21,6 +21,7 @@ import {
   conversionText,
   dispositionReasonText,
   operatingMetricsRowKey,
+  rederiveBannerText,
   type OperatingMetricsRow,
 } from './operating-metrics';
 import { formatMoney, technicalRows } from './ops-ui';
@@ -137,36 +138,44 @@ function OperatingResultsTable() {
   const classified = answer?.kind === 'outcome' ? classifyOperatingMetrics(answer.body) : null;
   const rows = classified?.kind === 'listed' ? classified.rows : [];
   const unconfigured = classified?.kind === 'unconfigured';
+  const rederiving = answer?.kind === 'outcome' ? rederiveBannerText(answer.body.rederive) : null;
 
   return (
-    <ListPageTemplate<OperatingMetricsRow>
-      title="经营结果"
-      description="按包裹的直接毛利：客户费用减去指到这一票的各段供应商成本，不含自营的收寄、分拣等作业成本；答不出的写明原因，不写成一条毛利"
-      search={{ value: search, onChange: setSearch, placeholder: '搜分析范围、账期、计算版本' }}
-      filterSummary={classified?.kind === 'listed' ? `本页 ${rows.length} 行` : undefined}
-      columns={operatingResultColumns}
-      rows={rows}
-      rowKey={operatingMetricsRowKey}
-      emptyRowsNote="没有匹配的快照"
-      pagination={pagination}
-      viewState={
-        unconfigured
-          ? {
-              kind: 'unconfigured',
-              title: '经营口径还没有采用',
-              description:
-                '这一户还没有登记采用预估或已确认。这不是已经采用、只是还没有结果：没有这一行，系统不派生毛利。',
-            }
-          : catalogueViewState(answer, rows.length, retry, {
-              module: info,
-              endpoint: 'GET /settlement-operating-results?registry=operating-result',
-              emptyTitle: '还没有经营结果',
-              emptyDescription:
-                '已经采用的口径下，费用与成本成对之后这里会出现组成项。只有一侧是判不出；网络服务的包裹终局之前、有一段成本没到或挂着共享成本是成本不全，都不会写成一条毛利。',
-              narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
-            })
-      }
-    />
+    <>
+      {rederiving ? (
+        <p role="status" className="mx-4 mt-3 shrink-0 rounded border border-idpxyz-border px-3 py-2 type-body leading-5 text-idpxyz-text">
+          {rederiving}
+        </p>
+      ) : null}
+      <ListPageTemplate<OperatingMetricsRow>
+        title="经营结果"
+        description="按包裹的直接毛利：客户费用减去指到这一票的各段供应商成本，不含自营的收寄、分拣等作业成本；答不出的写明原因，不写成一条毛利"
+        search={{ value: search, onChange: setSearch, placeholder: '搜分析范围、账期、计算版本' }}
+        filterSummary={classified?.kind === 'listed' ? `本页 ${rows.length} 行` : undefined}
+        columns={operatingResultColumns}
+        rows={rows}
+        rowKey={operatingMetricsRowKey}
+        emptyRowsNote="没有匹配的快照"
+        pagination={pagination}
+        viewState={
+          unconfigured
+            ? {
+                kind: 'unconfigured',
+                title: '经营口径还没有采用',
+                description:
+                  '这一户还没有登记采用预估或已确认。这不是已经采用、只是还没有结果：没有这一行，系统不派生毛利。',
+              }
+            : catalogueViewState(answer, rows.length, retry, {
+                module: info,
+                endpoint: 'GET /settlement-operating-results?registry=operating-result',
+                emptyTitle: '还没有经营结果',
+                emptyDescription:
+                  '已经采用的口径下，费用与成本成对之后这里会出现组成项。只有一侧是判不出；网络服务的包裹终局之前、有一段成本没到或挂着共享成本是成本不全，都不会写成一条毛利。',
+                narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
+              })
+        }
+      />
+    </>
   );
 }
 

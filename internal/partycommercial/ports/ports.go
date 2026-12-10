@@ -2022,13 +2022,6 @@ type SellPriceArrangementCatalogueRow struct {
 // 壳上,正文缺席是合法的——壳可先入册,正文随发布登记。HasContent 因此不能省,也不能
 // 拿任一正文字段的零值兼作它;正文各字段只在 HasContent 为真时有意义。方向不在行上:
 // 领域里恒为 BUY、库上不成列,列一个常量等于为同一件事立第二个口径。
-// SupplierAgreementChargeConditionRow 是协议对一个发生原因的声明：计费时带数量形，不计费时数量形为空。
-type SupplierAgreementChargeConditionRow struct {
-	Reason       string
-	Charged      bool
-	QuantityForm string
-}
-
 type SupplierAgreementCatalogueRow struct {
 	ObjectID          string
 	VersionLabel      string
@@ -2062,6 +2055,13 @@ type SupplierAgreementCatalogueRow struct {
 	Successor       string
 	// SigningEvidenceRegistered 说这一版旁边有没有至少一条签署证据。目录用一次 EXISTS 查出，不另查一趟。
 	SigningEvidenceRegistered bool
+}
+
+// SupplierAgreementChargeConditionRow 是协议对一个发生原因的声明：计费时带数量形，不计费时数量形为空。
+type SupplierAgreementChargeConditionRow struct {
+	Reason       string
+	Charged      bool
+	QuantityForm string
 }
 
 // CommercialRelationCatalogueRead 是商业关系载体目录的伴生列表读端口(ADR-0077):

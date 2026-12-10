@@ -15,6 +15,7 @@ import {
   segmentStandingText,
   segmentsAwaitingCommission,
   serviceActionLabels,
+  workbenchOmissionNote,
   type AgreementChoice,
   type CommissionWorkbenchResponseBody,
   type WorkbenchSegment,
@@ -58,6 +59,9 @@ export function TransportCommissionsView() {
   const commissions = answer?.kind === 'outcome' ? answer.body.commissions : [];
   const awaiting = segmentsAwaitingCommission(segments);
   const shown = awaitingOnly ? awaiting : segments;
+  const omission = answer?.kind === 'outcome' ? workbenchOmissionNote(answer.body) : null;
+  const awaitingTotal = answer?.kind === 'outcome' ? answer.body.awaitingTotal : awaiting.length;
+  const segmentTotal = answer?.kind === 'outcome' ? answer.body.segmentTotal : segments.length;
   const carrierText = (id?: string) => (id ? (names.party(id) ? `${names.party(id)} · ${id}` : id) : '承运方未知');
 
   const columns: ListColumn<WorkbenchSegment>[] = [
@@ -91,6 +95,11 @@ export function TransportCommissionsView() {
 
   return (
     <div className="flex flex-col gap-4 p-4">
+      {omission ? (
+        <p role="status" className="type-body text-idpxyz-textMuted">
+          {omission}
+        </p>
+      ) : null}
       <div className="min-h-[18rem] flex flex-col">
         <ListPageTemplate<WorkbenchSegment>
           title="实际履约段"
@@ -98,10 +107,10 @@ export function TransportCommissionsView() {
           headerActions={
             <div className="flex gap-2">
               <Button type="button" variant={awaitingOnly ? 'default' : 'outline'} size="sm" onClick={() => setAwaitingOnly(true)}>
-                还没指定（{awaiting.length}）
+                还没指定（{awaitingTotal}）
               </Button>
               <Button type="button" variant={awaitingOnly ? 'outline' : 'default'} size="sm" onClick={() => setAwaitingOnly(false)}>
-                全部（{segments.length}）
+                全部（{segmentTotal}）
               </Button>
               <Button type="button" variant="outline" size="sm" onClick={load}>
                 刷新

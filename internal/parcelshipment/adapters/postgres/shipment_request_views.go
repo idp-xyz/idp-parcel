@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -45,10 +46,30 @@ var shipmentRequestKeyword = []string{"shipment_request_id", "document_number", 
 var shipmentRequestViewPages = ports.ShipmentRequestViewPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"submittedAt": "submitted_at", "shipmentRequestId": "shipment_request_id"},
 	Identity: []string{"shipment_request_id"},
-	Filters:  map[string]string{"state": "state", "customerAccountId": "customer_account_id"},
-	Codes:    map[string]func(string) (int64, error){"state": cataloguepage.Code[domain.ShipmentRequestState]},
-	Keyword:  shipmentRequestKeyword,
+	Filters: map[string]string{
+		"state": "state", "customerAccountId": "customer_account_id", "hasCancelledParcel": hasCancelledParcel,
+	},
+	Codes:   map[string]func(string) (int64, error){"state": cataloguepage.Code[domain.ShipmentRequestState]},
+	Keyword: shipmentRequestKeyword,
 })
+
+// hasCancelledParcel 与 attachCompletions 数取消同一口径：只看已接受的委托，有效取消、且这件没有当前终局。表不带别名，子查询
+// 里的列要写表名，否则 tenant_id 会落到里层的取消或终局表上。
+var hasCancelledParcel = `(shipment_request.state = ` + strconv.Itoa(int(domain.ShipmentRequestAccepted)) + ` AND EXISTS (
+	SELECT 1
+	  FROM unnest(shipment_request.declared_parcel_ids) AS member(parcel_id)
+	 WHERE EXISTS (
+	           SELECT 1
+	             FROM parcel_shipment.parcel_cancellation c
+	            WHERE c.tenant_id = shipment_request.tenant_id
+	              AND c.parcel_id = member.parcel_id
+	              AND ` + effectiveCancellation + `)
+	   AND NOT EXISTS (
+	           SELECT 1
+	             FROM parcel_shipment.final_outcome f
+	            WHERE f.tenant_id = shipment_request.tenant_id
+	              AND f.parcel_id = member.parcel_id
+	              AND f.is_current)))::text`
 
 // visibleRequests 是作用域那一段固定条件：租户与可见客户账户集合进 WHERE，读面答不出作用域外的行（`统一不可见结果`）。
 const visibleRequests = "tenant_id = $1 AND customer_account_id = ANY($2)"

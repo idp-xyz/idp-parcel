@@ -55,6 +55,61 @@ func TestOperatingConversionKeepsOneReportingCurrency(t *testing.T) {
 	}
 }
 
+// Covers: 迁移 0075——本位币一户一种由库守：两种外币带着不同本位币同时登记，后一笔答冲突而不是两行都落下；绕过写口
+// 直接插另一种本位币的行被外键拦下。
+func TestTwoConcurrentConversionsCannotLeaveTwoReportingCurrencies(t *testing.T) {
+	db, pool, _, _ := directOperatingStack(t)
+	book, err := adapter.NewOperatingConversions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	tenant := directTenantID(t, "SYN-CONVERSION-RACE")
+	conversion := func(from, reporting, series string) domain.OperatingConversion {
+		t.Helper()
+		built, err := domain.NewOperatingConversion(from, reporting, series)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return built
+	}
+
+	type answer struct {
+		effect ports.CatalogueRegistrationEffect
+		err    error
+	}
+	second := make(chan answer, 1)
+	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+		if effect, err := book.SaveOperatingConversion(txCtx, tenant, conversion("SGD", "CNY", "SYN-FX-SGD-CNY"), time.Now().UTC()); err != nil || effect != ports.CatalogueRegistered {
+			t.Fatalf("前一笔 = %d err=%v", effect, err)
+		}
+		go func() {
+			var got answer
+			got.err = db.Transactor().WithinTransaction(ctx, func(otherCtx context.Context) error {
+				var err error
+				got.effect, err = book.SaveOperatingConversion(otherCtx, tenant, conversion("USD", "SGD", "SYN-FX-USD-SGD"), time.Now().UTC())
+				return err
+			})
+			second <- got
+		}()
+		// 让另一笔在这一笔提交之前就走到先读那一步。
+		time.Sleep(300 * time.Millisecond)
+		return nil
+	})
+	if got := <-second; got.err != nil || got.effect != ports.CatalogueConflict {
+		t.Fatalf("带着另一种本位币的后一笔应答冲突：effect=%d err=%v", got.effect, got.err)
+	}
+	rows, err := book.ListOperatingConversions(ctx, tenant)
+	if err != nil || len(rows) != 1 || rows[0].Reporting() != "CNY" {
+		t.Fatalf("册上应只有本位币 CNY 的一行：%+v err=%v", rows, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO settlement_accounting.operating_conversion
+		(tenant_id, from_currency, reporting_currency, series_id, recorded_at)
+		VALUES ($1, 'EUR', 'USD', 'SYN-FX-EUR-USD', now())`, tenant.String()); err == nil {
+		t.Fatal("绕过写口插进另一种本位币的行没被库拦下")
+	}
+}
+
 func TestAConvertedSegmentKeepsItsTrailThroughTheCatalogue(t *testing.T) {
 	ctx := t.Context()
 	db, pool, handler, catalogue := directOperatingStack(t)

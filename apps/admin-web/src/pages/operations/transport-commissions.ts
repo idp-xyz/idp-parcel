@@ -68,6 +68,25 @@ export interface CommissionWorkbenchResponseBody {
   outcome: 'COMMISSION_WORKBENCH_LISTED';
   segments: WorkbenchSegment[];
   commissions: WorkbenchCommission[];
+  /** 册上的段数、还没指定委托的段数与委托份数。列出的只是一批（还没指定的段排在最前），拿这三个数说还有多少没列出。 */
+  segmentTotal: number;
+  awaitingTotal: number;
+  commissionTotal: number;
+}
+
+/** 列不全时照实说没列出的是哪些；列全了答 null。还没指定委托的段排在最前，所以只要它们列全了，没列出的段都已指定。 */
+export function workbenchOmissionNote(body: CommissionWorkbenchResponseBody): string | null {
+  const notes: string[] = [];
+  const listedAwaiting = segmentsAwaitingCommission(body.segments).length;
+  if (body.awaitingTotal > listedAwaiting) {
+    notes.push(`还没指定委托的段共 ${body.awaitingTotal} 段，这里只列出 ${listedAwaiting} 段；指定完这一批再刷新，会列出下一批`);
+  } else if (body.segmentTotal > body.segments.length) {
+    notes.push(`段共 ${body.segmentTotal} 段，这里列出 ${body.segments.length} 段；没列出的都已指定委托`);
+  }
+  if (body.commissionTotal > body.commissions.length) {
+    notes.push(`委托共 ${body.commissionTotal} 份，这里列出最近提交的 ${body.commissions.length} 份`);
+  }
+  return notes.length > 0 ? `${notes.join('；')}。` : null;
 }
 
 export function readCommissionWorkbench(): Promise<ApiResult<CommissionWorkbenchResponseBody>> {

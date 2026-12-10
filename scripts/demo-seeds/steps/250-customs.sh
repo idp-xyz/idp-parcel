@@ -19,8 +19,9 @@ echo "== 关务案件配置登记（customs-compliance：就绪/授权/规则/�
 "$BIN/parcel-customs-register" duty-payment-gate-rule -input "$SEEDS/customs/32-duty-payment-gate-rule-not-a-precondition.json"
 # 演示申报单元 SYN-UNIT-CN-EXPORT-DEMO-01 的门禁（票 launch-wiring/08）：动作准入判断读门禁用的是包裹所在申报单元的判断范围，
 # 不是上面 SYN-SCOPE-01 的商业范围，所以单元范围上要自己登一套——四个受守护动作（交出、出发、跨关务区域移动、交付）各一行目录，
-# 缺哪个该动作就答未配置；每个登了目录的动作还要各一行「税费付款」规则行，同取「不构成前置条件」。
-# 只有跨关务区域移动登前置满足（放行后才成立），其余三道目录无前置条件、折为此动作在此边界不受门禁。
+# 缺哪个该动作就答未配置；每个登了目录的动作还要各一行「税费付款」规则行，同取「不构成前置条件」——单元登了自己的目录就
+# 整份顶替本程序那一份，两条规则也只读单元自己的，不拿本程序的补。
+# 只有跨关务区域移动登前置满足（放行后才成立），其余三道目录无前置条件，即只等放行；这几份都没在目录上明说不受门禁（notGuarded）。
 # 全部是演示租户的 S 级采用取值，不是产品默认；真实租户的目录、前置与规则取值属上线实施，未登即答未配置。
 # 上面 SYN-SCOPE-01 那几行保留：放行门禁核对的演示（486 节）按商业范围问，与这里是两把键。
 "$BIN/parcel-customs-register" gate-catalog -input "$SEEDS/customs/34-gate-catalog-unit-outbound-release.json"
@@ -40,8 +41,8 @@ echo "== 关务案件配置登记（customs-compliance：就绪/授权/规则/�
 "$BIN/parcel-customs-register" weight-discrepancy-gate-rule -input "$SEEDS/customs/46-weight-discrepancy-gate-rule-unit-cross-customs-movement.json"
 "$BIN/parcel-customs-register" weight-discrepancy-gate-rule -input "$SEEDS/customs/47-weight-discrepancy-gate-rule-unit-final-delivery.json"
 # 第二份门禁只登目录、不登任何前置条件——0008 自注点名必须与「目录未登记」分得开的
-# 那一格：登记了空清单是「此动作在此边界本就不受门禁」（领域折为不适用），未登记才是
-# 无从复核。合规限制页据它展示两态各说各话（票 admin-web-page-wiring-frontier/06）。
+# 那一格：登记了空清单是这一步只等放行，未登记才是无从复核、答未配置；不受门禁须在目录上
+# 明说（notGuarded），这一份没有。合规限制页据它展示两态各说各话（票 admin-web-page-wiring-frontier/06）。
 "$BIN/parcel-customs-register" gate-catalog -input "$SEEDS/customs/15-gate-catalog-unguarded.json"
 "$BIN/parcel-customs-register" case-requirement -input "$SEEDS/customs/10-case-requirement-cn-export.json"
 "$BIN/parcel-customs-register" case-requirement -input "$SEEDS/customs/11-case-requirement-sg-import.json"

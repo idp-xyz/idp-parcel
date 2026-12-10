@@ -157,8 +157,6 @@ type ParcelDirectFactsView interface {
 		version domain.OccurrenceVersion,
 	) ([]domain.ParcelReference, error)
 	ParcelsOfPayable(ctx context.Context, tenant domain.TenantID, payable domain.PayableID) ([]domain.ParcelReference, error)
-	// ParcelsWithDirectAmounts 列一个租户里有客户费用或供应商成本落到的包裹，按标识升序；派生判据改过之后重算存量用。
-	ParcelsWithDirectAmounts(ctx context.Context, tenant domain.TenantID) ([]domain.ParcelReference, error)
 	// CustomerAmounts 只取直接记在这一件上的客户费用（不含按票分来的），按收入分摊时作权重。
 	CustomerAmounts(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference, confirmed bool) ([]DirectAmount, error)
 }

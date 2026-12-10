@@ -53,7 +53,7 @@ var settlementParameterRegisters = []struct{ register, table, order string }{
 const rowAsText = `(SELECT jsonb_object_agg(key, value #>> '{}') FROM jsonb_each(to_jsonb(t) - 'tenant_id' - 'inserted_at')
                      WHERE jsonb_typeof(value) <> 'null')`
 
-// billingStallsSQL 列还停着的计费，判据同 stalledEvaluationsSQL 那四支（发生项那两支带版本，运营续办点名一版发生项要它）：发起停办之后还没有请求，
+// billingStallsSQL 列还停着的计费，判据同 stalledEvaluationsSQL 的各支（发生项的那几支带版本，运营续办点名一版发生项要它）：发起停办之后还没有请求，
 // 请求停下之后还没有续办出下一代。BUY 两支另排除发生项已失效的那一版：失效之后它不再是任何成本的来源，替代版本自有请求，
 // 旧版挂在待处理里只会让人去补一个补了也续不动的参数。
 const billingStallsSQL = `

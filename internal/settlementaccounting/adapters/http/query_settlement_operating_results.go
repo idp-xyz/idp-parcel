@@ -27,6 +27,7 @@ type OperatingCatalogueReader interface {
 	) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error)
 	OperatingBasisAdoption(ctx context.Context, tenant domain.TenantID) (ports.OperatingBasisAdoptionAnswer, error)
 	ListDirectOperatingDispositions(ctx context.Context, tenant domain.TenantID) ([]ports.DirectOperatingDispositionRecord, error)
+	PendingDirectOperatingRederive(ctx context.Context, tenant domain.TenantID) (ports.DirectOperatingRederiveStanding, bool, error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义。
@@ -127,6 +128,15 @@ func serveOperatingResults(
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
+	var rederive *directOperatingRederiveBody
+	standing, pending, err := reader.PendingDirectOperatingRederive(request.Context(), tenant)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	if pending {
+		rederive = &directOperatingRederiveBody{RequestedAt: rfc3339(standing.RequestedAt), Rederived: standing.Rederived}
+	}
 	bodies := make([]operatingResultBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
 		components := make([]operatingComponentBody, 0, len(row.Components))
@@ -180,6 +190,7 @@ func serveOperatingResults(
 		Outcome:      outcomeOperatingResultsListed,
 		Results:      bodies,
 		Dispositions: dispositionBodies,
+		Rederive:     rederive,
 		Page:         page.Page(limit),
 	})
 }
@@ -239,7 +250,16 @@ type operatingResultListResponse struct {
 	Outcome      string                           `json:"outcome"`
 	Results      []operatingResultBody            `json:"results"`
 	Dispositions []directOperatingDispositionBody `json:"dispositions"`
-	Page         cataloguepage.Page               `json:"page"`
+	// Rederive 只在这户有还没走完的重算请求时在场：册上的毛利与答案可能还有一部分是旧口径。
+	Rederive *directOperatingRederiveBody `json:"rederive,omitempty"`
+	Page     cataloguepage.Page           `json:"page"`
+}
+
+// directOperatingRederiveBody 是还没走完的那份重算请求：何时记下（再登一次会重置），本次已重算几件。读口不估还剩几件——
+// 剩多少要把整户的存量数一遍，那正是分批推进要避免的。
+type directOperatingRederiveBody struct {
+	RequestedAt string `json:"requestedAt"`
+	Rederived   int    `json:"rederived"`
 }
 
 // directOperatingDispositionBody 是答不出毛利的当前答案。它不带 margin：缺一侧、成本不全或待判断

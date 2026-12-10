@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"net/url"
 	"testing"
 	"time"
 
@@ -45,6 +46,16 @@ func TestTheViewsCarryTheCompletionOfAnAcceptedRequest(t *testing.T) {
 		if got.State() != state || got.Finalized() != finalized || got.Cancelled() != cancelled || got.Total() != 2 || row.DeliveredParcels != delivered {
 			t.Fatalf("%s：完成摘要 = %s 已有结果 %d 取消 %d 签收 %d 共 %d, want %s %d %d %d 共 2",
 				when, got.State(), got.Finalized(), got.Cancelled(), row.DeliveredParcels, got.Total(), state, finalized, cancelled, delivered)
+		}
+	}
+
+	// hasCancelledParcel 一维与完成摘要的 cancelled 同一口径：总数里数的是有一件被数成取消的委托。
+	withCancelled := func(when, value string, want int64) {
+		t.Helper()
+		result, err := views.ListVisible(ctx, scope, 10,
+			pageQuery(t, ports.ShipmentRequestViewPages, url.Values{"hasCancelledParcel": {value}}))
+		if err != nil || result.Total != want {
+			t.Fatalf("%s：hasCancelledParcel=%s 共 %d 份（%v），want %d", when, value, result.Total, err, want)
 		}
 	}
 
@@ -108,6 +119,7 @@ func TestTheViewsCarryTheCompletionOfAnAcceptedRequest(t *testing.T) {
 	}
 	row, _ = completionOf("REQ-C1")
 	expect("取消被认定不成立", row, domain.CompletionPartial, 1, 0, 1)
+	withCancelled("取消被认定不成立", "true", 0)
 
 	// 再来一份有效的取消：全部完成；一件交付加一件取消不是已取消。
 	cancel("cancel-2", "CAN-2")
@@ -116,6 +128,8 @@ func TestTheViewsCarryTheCompletionOfAnAcceptedRequest(t *testing.T) {
 	if row.Completion.DerivesShipmentCancelled() {
 		t.Fatal("一件交付加一件取消的委托派生成了已取消")
 	}
+	withCancelled("一件签收一件取消", "true", 1)
+	withCancelled("一件签收一件取消", "false", 1)
 
 	// 另三支答同一份。
 	requestID := mustBuild(t, domain.NewShipmentRequestID, "REQ-C1")
@@ -168,6 +182,7 @@ func TestTheViewsCarryTheCompletionOfAnAcceptedRequest(t *testing.T) {
 			t.Fatal("有当前终局的那一件被标成了已取消")
 		}
 	}
+	withCancelled("签收那一件又来一份取消", "true", 1)
 }
 
 // Covers: 委托详情说得出客户收寄后要停的那一件和它当前的处置去向——申请时刻取最早那份待处置的取消，决定取版本最大的那一份

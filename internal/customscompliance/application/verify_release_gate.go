@@ -333,7 +333,7 @@ func (assessment releaseGateAssessment) preconditions() []domain.PreconditionRef
 }
 
 // assessReleaseGate 读一道门禁：盘前置条件逐项判断（目录未登记即停——没有清单的门禁判断无从复核；空清单是
-// 「此动作在此边界不受门禁」的如实答案）→ 取「税费付款」那一道的登记规则（没有即「规则未配置」停点，不取任何
+// 只等放行，不受门禁只认目录上的明说）→ 取「税费付款」那一道的登记规则（没有即「规则未配置」停点，不取任何
 // 默认折法）→ 规则要读核对时取当前那一版、按接受集合折出这一道（无核对 / 三态待确认或冲突各自停点）→ 领域
 // 折叠（冲突压过满足与未满足）。error 只留给编程错误。
 func assessReleaseGate(

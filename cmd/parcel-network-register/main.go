@@ -87,7 +87,7 @@ type systemClock struct{}
 
 func (systemClock) Now() time.Time { return time.Now().UTC() }
 
-// registrars 收本口要用到的登记用例。两族不合并成一个接口：目录七族的答案代数是
+// registrars 收本口要用到的登记用例。两族不合并成一个接口：目录各族的答案代数是
 // `已登记`/`被拒`两格，事实目录多出`已存在`与`内容冲突`两格治理答案，合并要先造一个
 // 两边都不自然的结果类型，而那正好会把「重试有用」与「重试没用」抹平成一格。
 type registrars struct {
@@ -148,7 +148,7 @@ func main() {
 	os.Exit(code)
 }
 
-// catalogRegistrationOn 在 db 上装目录七族的登记用例，连同启用范围的门：服务区域覆盖的国家要是租户此刻启用着的，与在线登记口
+// catalogRegistrationOn 在 db 上装目录各族的登记用例，连同启用范围的门：服务区域覆盖的国家要是租户此刻启用着的，与在线登记口
 // 同一道门、同一只（enablement.Gate）。灌目录之前先启用用到的国家（parcel-commercial register-reference-enablements）。
 // 收成一个函数，是让本口的真库用例走的就是 main 走的这一份装配。
 func catalogRegistrationOn(db *bentopg.DB) (*application.NetworkCatalogRegistration, error) {
@@ -292,7 +292,7 @@ func commandFor(
 	}
 }
 
-// executeAutoRerouteFacts 把一版自动改路四条件事实推进到应用答案。它与七族那条路平行
+// executeAutoRerouteFacts 把一版自动改路四条件事实推进到应用答案。它与目录各族那条路平行
 // 而不共用，因为答案代数多两格：`已存在`与`内容冲突`都不是失败——原行不被顶替，续办
 // 属治理裁决，折成退出码 1 会让操作员以为改一改输入重试就成。
 func executeAutoRerouteFacts(

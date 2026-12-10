@@ -21,6 +21,7 @@ type stubOperatingCatalogue struct {
 	dispositions []ports.DirectOperatingDispositionRecord
 	err          error
 	unconfigured bool
+	rederive     *ports.DirectOperatingRederiveStanding
 
 	gotTenant string
 	gotLimit  int
@@ -53,6 +54,15 @@ func (stub *stubOperatingCatalogue) ListDirectOperatingDispositions(
 	context.Context, domain.TenantID,
 ) ([]ports.DirectOperatingDispositionRecord, error) {
 	return stub.dispositions, stub.err
+}
+
+func (stub *stubOperatingCatalogue) PendingDirectOperatingRederive(
+	context.Context, domain.TenantID,
+) (ports.DirectOperatingRederiveStanding, bool, error) {
+	if stub.rederive == nil {
+		return ports.DirectOperatingRederiveStanding{}, false, stub.err
+	}
+	return *stub.rederive, true, stub.err
 }
 
 func operatingEndpoint(register *stubOperatingCatalogue) http.Handler {
@@ -305,5 +315,38 @@ func TestFailingOperatingReadsAreNoAnswerRatherThanEmptyRegisters(t *testing.T) 
 			}
 			assertNoOutcome(t, response)
 		})
+	}
+}
+
+// Covers: dox/contexts/settlement-accounting.md「调整、分摊与经营结果」——登了换算或分摊口径之后，重算请求没走完时读口带上
+// 记下的时刻与已重算件数；没有请求时不带这一键，页面不出横幅。
+func TestOperatingResultsCarryAPendingRederive(t *testing.T) {
+	requested := time.Date(2026, 12, 10, 8, 30, 0, 0, time.UTC)
+	response := serveGet(operatingEndpoint(&stubOperatingCatalogue{
+		rederive: &ports.DirectOperatingRederiveStanding{RequestedAt: requested, Rederived: 37},
+	}), "/settlement-operating-results?registry=operating-result")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Rederive *struct {
+			RequestedAt string `json:"requestedAt"`
+			Rederived   int    `json:"rederived"`
+		} `json:"rederive"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Rederive == nil || body.Rederive.RequestedAt != "2026-12-10T08:30:00Z" || body.Rederive.Rederived != 37 {
+		t.Fatalf("重算中没带上：%s", response.Body.String())
+	}
+
+	quiet := serveGet(operatingEndpoint(&stubOperatingCatalogue{}), "/settlement-operating-results?registry=operating-result")
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(quiet.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := raw["rederive"]; has {
+		t.Fatalf("没有重算请求不该带 rederive：%s", quiet.Body.String())
 	}
 }

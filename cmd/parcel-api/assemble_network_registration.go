@@ -14,13 +14,13 @@ import (
 	networkapp "go.idp.xyz/idp-parcel/internal/networkrouting/application"
 )
 
-// transactionalNetworkCatalogRegistration 把七族网络目录登记用例包进一笔事务，理由随
+// transactionalNetworkCatalogRegistration 把各族网络目录登记用例包进一笔事务，理由随
 // transactionalPriceCardRegistration：登记册写口按框架合同无事务即拒，事务边界归装配
 // 点，形状照登记 CLI 的 execute——在线口与 `parcel-network-register` 消费同一登记用例，
 // 答案代数一致（ADR-0085）。
 //
-// 七族一个包装而不是七个：它们交回同一个 RegisterCatalogResult，传输层也只要一个
-// CatalogRegistrar（七族共用，判据在该接口注释）。价卡那两格拆成两个类型是因为两端点
+// 各族一个包装而不是一族一个：它们交回同一个 RegisterCatalogResult，传输层也只要一个
+// CatalogRegistrar（各族共用，判据在该接口注释）。价卡那两格拆成两个类型是因为两端点
 // 各有自己的答案代数，这里不成立。
 type transactionalNetworkCatalogRegistration struct {
 	transactor bentoapp.Transactor
@@ -29,7 +29,7 @@ type transactionalNetworkCatalogRegistration struct {
 
 var _ networkhttp.CatalogRegistrar = transactionalNetworkCatalogRegistration{}
 
-// withinTransaction 是七个方法共用的事务壳。用例交回业务答案（含幂等重放与治理答案）
+// withinTransaction 是各方法共用的事务壳。用例交回业务答案（含幂等重放与治理答案）
 // 时提交；返回错误时整笔回滚，端点按 ADR-0022 答「没形成答案」。
 func (registration transactionalNetworkCatalogRegistration) withinTransaction(
 	ctx context.Context,
@@ -122,7 +122,7 @@ func (registration transactionalNetworkCatalogRegistration) RegisterLegPricingZo
 	})
 }
 
-// buildNetworkCatalogRegistrationOrchestration 装配七个 `/network-catalog-*-registrations`
+// buildNetworkCatalogRegistrationOrchestration 装配各族 `/network-catalog-*-registrations`
 // 的真编排（ADR-0085，票 admin-write-faces/02 切片 02a）。接真不等墙降：未配置 Intake
 // 拒在编排之前，接入渠道就位前编排一次也不会被调到——墙降那笔工作换的只是 Intake。
 //

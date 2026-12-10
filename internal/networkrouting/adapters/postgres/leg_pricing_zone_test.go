@@ -186,3 +186,49 @@ func TestLineLegsAnswerOnePageOfLineVersionsAtOnce(t *testing.T) {
 		t.Fatalf("不问就不读：%+v err=%v", none, err)
 	}
 }
+
+// Covers: 两笔同时登同一段——后一笔等前一笔提交之后照常答「已登过」，不撞主键答裸错误；先登的那一行原样留着。
+func TestConcurrentLegPricingZonesOnTheSameSegmentAnswerAlreadyRegistered(t *testing.T) {
+	catalog, transactor, _ := newNetworkCatalog(t)
+	ctx := t.Context()
+	tenant := scalar(t, domain.NewTenantID, "SYN-TENANT-01")
+
+	within(t, transactor, ctx, func(txCtx context.Context) error {
+		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
+			Code: "SYN-LINE-RACE", Version: 1, Segments: []string{"SYN-CONN-A"},
+			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "SYN-SCOPE-01",
+			EffectiveFrom: catalogAsOf.Add(-time.Hour),
+		}); err != nil {
+			return err
+		}
+		return catalog.RegisterLineCostBases(txCtx, tenant, "SYN-LINE-RACE", 1, []ports.LineSegmentCostBasis{
+			{SegmentIndex: 0, Kind: ports.SupplierBuyPlanBasis, Reference: "SYN-PLAN-BUY/v1"},
+		})
+	})
+
+	second := make(chan error, 1)
+	within(t, transactor, ctx, func(txCtx context.Context) error {
+		if err := catalog.RegisterLegPricingZones(txCtx, tenant, "SYN-LINE-RACE", 1, []ports.LegPricingZone{
+			{SegmentIndex: 0, Zone: "Z1", Basis: "SYN-BASIS-FIRST"},
+		}); err != nil {
+			return err
+		}
+		go func() {
+			second <- transactor.WithinTransaction(ctx, func(otherCtx context.Context) error {
+				return catalog.RegisterLegPricingZones(otherCtx, tenant, "SYN-LINE-RACE", 1, []ports.LegPricingZone{
+					{SegmentIndex: 0, Zone: "Z2", Basis: "SYN-BASIS-SECOND"},
+				})
+			})
+		}()
+		// 让另一笔在这一笔提交之前就走到先读那一步。
+		time.Sleep(300 * time.Millisecond)
+		return nil
+	})
+	if err := <-second; !errors.Is(err, ports.ErrLegPricingZoneAlreadyRegistered) {
+		t.Fatalf("后一笔该答已登过，实得 %v", err)
+	}
+	zones, err := catalog.LoadLegPricingZones(ctx, tenant, "SYN-LINE-RACE", 1)
+	if err != nil || len(zones) != 1 || zones[0].Basis != "SYN-BASIS-FIRST" {
+		t.Fatalf("先登的那一行应原样留着：%+v err=%v", zones, err)
+	}
+}

@@ -892,6 +892,47 @@ func TestAProcedureWideGateServesEveryUnitUnlessTheUnitHasItsOwn(t *testing.T) {
 	}
 }
 
+// Covers: dox/contexts/customs-compliance.md「某批次另登的一份顶替它」——整份顶替：批次只登了自己的目录时两条
+// 规则答未登，不回落到本程序那一份。拼出来的那一份谁也没登过。
+func TestAUnitsOwnGateReplacesTheProcedureWideOneWhole(t *testing.T) {
+	registry, view, fixture := newGateRegistry(t)
+	tenant := viewValue(t, domain.NewTenantID, "SYN-TENANT-01")
+	wide := domain.ProcedureWideScope()
+	catalogOnly := viewValue(t, domain.NewDecisionScopeReference, "DU-SYN-EXP-1")
+	boundary := viewValue(t, domain.NewCustomsProcedureReference, "CN-EXPORT/9610")
+
+	for _, write := range []func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error){
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterGateCatalog(ctx, tenant, wide, domain.OutboundRelease, boundary, false, registryBaseAt)
+		},
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterDutyPaymentGateRule(ctx, tenant, wide, domain.OutboundRelease, boundary,
+				domain.DutyPaymentNotAPrecondition())
+		},
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterWeightDiscrepancyGateRule(ctx, tenant, wide, domain.OutboundRelease, boundary,
+				domain.WeightDiscrepancyNotAPrecondition())
+		},
+		func(ctx context.Context) (ports.CaseConfigurationSaveOutcome, error) {
+			return registry.RegisterGateCatalog(ctx, tenant, catalogOnly, domain.OutboundRelease, boundary, false, registryBaseAt)
+		},
+	} {
+		if _, err := register(t, fixture, write); err != nil {
+			t.Fatalf("登记：%v", err)
+		}
+	}
+
+	if _, configured, err := view.LoadPreconditionFindings(t.Context(), tenant, catalogOnly, domain.OutboundRelease, boundary); err != nil || !configured {
+		t.Fatalf("批次自己的目录没读回：err=%v configured=%v", err, configured)
+	}
+	if _, found, err := view.LoadDutyPaymentGateRule(t.Context(), tenant, catalogOnly, domain.OutboundRelease, boundary); err != nil || found {
+		t.Fatalf("批次只登了目录，税费付款规则却回落到本程序那一份：err=%v found=%v", err, found)
+	}
+	if _, found, err := view.LoadWeightDiscrepancyGateRule(t.Context(), tenant, catalogOnly, domain.OutboundRelease, boundary); err != nil || found {
+		t.Fatalf("批次只登了目录，毛重差异规则却回落到本程序那一份：err=%v found=%v", err, found)
+	}
+}
+
 func TestGateFindingsRoundTripThroughTheView(t *testing.T) {
 	registry, view, fixture := newGateRegistry(t)
 	tenant := viewValue(t, domain.NewTenantID, "tenant-a")

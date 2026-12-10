@@ -715,6 +715,28 @@ func TestExternalFundsFactsPageOneChainHeadPerFact(t *testing.T) {
 		"q 命中事实标识":  {values: url.Values{"q": {"syn-fact-3"}}, want: [][]string{{"SYN-FACT-3@V1"}}, total: 1},
 		"q 的 % 按字面": {values: url.Values{"q": {"%"}}, want: [][]string{{}}, total: 0},
 	}, list, id)
+
+	// applied 只数还没撤销的核销：SYN-FACT-3 核了一笔还在，SYN-FACT-4 核了又撤了，其余没核过。
+	fixture.seed(t,
+		`INSERT INTO settlement_accounting.settlement_application
+			(tenant_id, application_id, fact_id, currency, fact_minor, applied_minor,
+			 allocations, basis, applied_at, reversal_basis, reversed_at, content_digest, recorded_at)
+		 VALUES
+			($1, 'SYN-APP-LIVE', 'SYN-FACT-3', 'SYN-CUR-01', 1000, 400,
+			 '[{"mapping":"SYN-MAP-01","targetKind":"STATEMENT","target":"SYN-STMT-01","direction":"CREDIT","amountMinor":400}]'::jsonb,
+			 'SYN-ABASIS-LIVE', $2, NULL, NULL, 'SYN-DIGEST-LIVE', $2),
+			($1, 'SYN-APP-UNDONE', 'SYN-FACT-4', 'SYN-CUR-01', 1000, 300,
+			 '[{"mapping":"SYN-MAP-01","targetKind":"STATEMENT","target":"SYN-STMT-01","direction":"CREDIT","amountMinor":300}]'::jsonb,
+			 'SYN-ABASIS-UNDONE', $2, 'SYN-REV-UNDONE', $3, 'SYN-DIGEST-UNDONE', $2)`,
+		catalogueTenant, catalogueBaseAt, catalogueBaseAt.Add(time.Hour))
+	catalogueWalkCases(t, ports.ExternalFundsFactPages, map[string]catalogueWalkCase{
+		"有没撤销的核销": {values: url.Values{"applied": {"true"}}, want: [][]string{{"SYN-FACT-3@V1"}}, total: 1},
+		"没有没撤销的核销": {
+			values: url.Values{"applied": {"false"}},
+			want:   [][]string{{"SYN-FACT-0@V1", "SYN-FACT-1@V2"}, {"SYN-FACT-2@V1", "SYN-FACT-4@V1"}, {"SYN-FACT-5@V1"}},
+			total:  5,
+		},
+	}, list, id)
 }
 
 // Covers: spec「行标识取登记表主键去掉租户那几段」——经营结果册按分析范围正序、同一范围按（账期、基准）翻页：翻页期间新登的快照不让后面的页重出或漏行；页大小 1

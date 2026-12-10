@@ -5,8 +5,9 @@ import { checkStateOf, type CheckState, type CheckVerdict } from './golive-judge
 // 上线向导的 16 步：每步的目标、做完的标志（判据）与去哪一页补。步与标志照新租户上线操作手册（第 0 步开通到第 15 步权限复核），
 // 判据只读各页现成的读口——不为向导另开读口，也不在本地记「做过了」：标志就是数据本身，换一台电脑、换一个人看到的是同一个判断。
 //
-// 读口按判据动态引入：工作台引本模块也不把各域的 api 钉进入口块（与工作台「今日待办」同一做法）。列表读口只取第一页、看服务端
-// 给的总数；读口没有能筛的维、只能看一页再判的几项，判据那一句写明看的是哪一页，宁可少判也不替服务端猜后面几页。
+// 读口按判据动态引入：工作台引本模块也不把各域的 api 钉进入口块（与工作台「今日待办」同一做法）。列表读口带上筛选维只取第一页、
+// 看服务端给的总数，不把整册读到前端来数；还要逐行解析才判得出的（公司主体的资料状态），判据那一句写明看的是哪一页；要与另一本册
+// 逐个对上才数得准的（解析键对在用的客户账户），按筛选维把那一批读全，判据那一句写明为什么。
 //
 // 手册里系统判断不了的（换账号复走、看主题与窄屏、线下递交）不写成判据，列在 manual 里给人核对，不挡这一步。
 
@@ -46,7 +47,6 @@ function check<Body>(spec: {
 }
 
 const firstPage = { pageSize: 20 } as const;
-const scanPage = { pageSize: 200 } as const;
 
 /** 列表读口「至少一行」：读口给了总数就用它，没给就数这一页。 */
 function atLeastOne(rows: readonly unknown[], page: CataloguePage | undefined, unit: string): CheckVerdict {
@@ -60,37 +60,45 @@ function facetCount(facets: Readonly<Record<string, readonly { value: string; co
   return (facets?.[dimension] ?? []).filter((entry) => values.includes(entry.value)).reduce((sum, entry) => sum + entry.count, 0);
 }
 
-const effectiveNow = () => new Date();
-
-// —— 第 1、2、15 步的操作者判据：操作者册只对持操作者接入管理的人答，别的账号答「判断不了」。
-
-async function loadOperators() {
-  const api = await import('../operator-access/api');
-  return api.listOperators({ pageSize: 200 });
-}
-
-async function effectiveFacesOf(operators: readonly { grants: Parameters<typeof import('../operator-access/presentation').grantStandingAt>[0][] }[]) {
-  const { grantStandingAt } = await import('../operator-access/presentation');
-  const now = effectiveNow();
-  return operators.map((operator) => operator.grants.filter((grant) => grantStandingAt(grant, now) === 'effective'));
-}
+// —— 第 1、2、15 步的操作者判据：操作者册只对持操作者接入管理的人答，别的账号答「判断不了」。授予此刻生不生效由服务端按读的
+// 那一刻筛（grantStanding、effectiveFace 两维），这里只看总数。
 
 function operatorCheck(spec: {
   label: string;
   optional?: boolean;
-  judge: (effective: Awaited<ReturnType<typeof effectiveFacesOf>>) => CheckVerdict;
+  filters: Readonly<Record<string, readonly string[]>>;
+  judge: (total: number) => CheckVerdict;
 }): GoLiveCheck {
-  return {
+  return check({
     label: spec.label,
     page: 'operator-access',
     optional: spec.optional,
-    judge: async () => {
-      const answer = await loadOperators();
-      if (answer.kind !== 'outcome') return checkStateOf(answer, () => ({ met: false }));
-      const effective = await effectiveFacesOf(answer.body.operators);
-      return checkStateOf(answer, () => spec.judge(effective));
-    },
-  };
+    load: async () => (await import('../operator-access/api')).listOperators({ ...firstPage, filters: spec.filters }),
+    judge: (body) => spec.judge(body.page?.total ?? body.operators.length),
+  });
+}
+
+// —— 第 2 步的三条审批与复核规则：没登记时商业发布稿、价卡草稿与参考取值谁也批不了，第 5、6 步走到发布就停住。读的是「操作者
+// 与授予 › 审批规则」那两张卡用的同一对读口，守口同是操作者接入管理。
+
+function registeredFact(registered: boolean): CheckVerdict {
+  return { met: registered, fact: registered ? '已登记' : '未登记' };
+}
+
+const commercialApprovalRule = check({
+  label: '商业发布稿的审批规则已登记',
+  page: 'operator-access',
+  load: async () => (await import('../party/approval-duty-rule')).readApprovalDutyRuleForAdministration(),
+  judge: (body) => registeredFact(body.registered),
+});
+
+function pricingDutyRuleCheck(label: string, kind: import('../pricing/duty-rules').PricingDutyRuleKind): GoLiveCheck {
+  return check({
+    label,
+    page: 'operator-access',
+    load: async () => (await import('../pricing/duty-rules')).readPricingDutyRules(),
+    judge: (body) => registeredFact(body[kind].registered),
+  });
 }
 
 // —— 第 3 步：目录行不带资料状态，逐家解析此刻的资料（最多第一页那几家）。
@@ -128,6 +136,41 @@ function policyCheck(label: string, kind: import('../party/api').CommercialPolic
   });
 }
 
+// —— 第 5 步的解析键：接单按客户账户的解析键找范围、责任法人与必需的商业依据，哪个在用的账户没登，它的委托就接不下。只数此刻
+// 生效的账户：停用的不再接单，还没到生效时刻的还不接单，都不该把这一步卡住。解析键读口不分页、一个账户至多一行；登了键的要在
+// 同一批在用账户里数——停用账户的键不算数——所以这里按状态筛、逐页把在用账户读全，不只看总数。
+
+/** 服务端按读的那一刻筛出生效的账户；每页取读口收的最大一档。 */
+export const effectiveAccountConditions = { pageSize: 200, filters: { status: ['EFFECTIVE'] } } as const;
+
+/** 只数状态为生效的账户（服务端已筛，这里再核一遍）；登了键的只在这些账户里按账户去重再数。一个在用账户都没有不算做到。 */
+export function resolutionKeyVerdict(
+  accounts: readonly { accountId: string; status: string }[],
+  keys: readonly { customerAccountId: string }[],
+): CheckVerdict {
+  const effective = new Set(accounts.filter((account) => account.status === 'EFFECTIVE').map((account) => account.accountId));
+  const keyed = new Set(keys.map((key) => key.customerAccountId).filter((account) => effective.has(account))).size;
+  return { met: effective.size > 0 && keyed === effective.size, fact: `${effective.size} 个在用的客户账户里 ${keyed} 个登了解析键` };
+}
+
+const resolutionKeyPerAccount: GoLiveCheck = {
+  label: '每个在用的客户账户都登了解析键',
+  page: 'party-contracts',
+  judge: async () => {
+    const api = await import('../party/api');
+    const keys = await api.listResolutionKeys();
+    const accounts: { accountId: string; status: string }[] = [];
+    let after: string | null = null;
+    do {
+      const listed = await api.listCustomerAccounts(effectiveAccountConditions, after);
+      if (listed.kind !== 'outcome') return checkStateOf(listed, () => ({ met: false }));
+      accounts.push(...listed.body.accounts);
+      after = listed.body.page?.next ?? null;
+    } while (after !== null);
+    return checkStateOf(keys, (body) => resolutionKeyVerdict(accounts, body.keys));
+  },
+};
+
 export const goLiveSteps: GoLiveStep[] = [
   {
     number: 0,
@@ -145,26 +188,25 @@ export const goLiveSteps: GoLiveStep[] = [
     checks: [
       operatorCheck({
         label: '有人持「操作者接入管理」授予，能登记同事',
-        judge: (effective) => {
-          const admins = effective.filter((grants) => grants.some((grant) => grant.capabilityFace === 'OPERATOR_ACCESS_ADMINISTRATION')).length;
-          return { met: admins > 0, fact: `${admins} 人持有` };
-        },
+        filters: { effectiveFace: ['OPERATOR_ACCESS_ADMINISTRATION'] },
+        judge: (admins) => ({ met: admins > 0, fact: `${admins} 人持有` }),
       }),
     ],
   },
   {
     number: 2,
     title: '账号与基础',
-    goal: '管理员把同事登进来并授予；配置员启用国家与币种、定单据编号。',
+    goal: '管理员把同事登进来并授予、登三条审批与复核规则；配置员启用国家与币种、定单据编号。',
     pages: ['operator-access', 'reference-data', 'document-numbering'],
     checks: [
       operatorCheck({
         label: '首个管理员之外至少还登了一位同事，并给了生效的授予',
-        judge: (effective) => {
-          const granted = effective.filter((grants) => grants.length > 0).length;
-          return { met: granted >= 2, fact: `${effective.length} 名操作者里 ${granted} 人持有生效的授予` };
-        },
+        filters: { grantStanding: ['EFFECTIVE'] },
+        judge: (granted) => ({ met: granted >= 2, fact: `${granted} 人持有生效的授予` }),
       }),
+      commercialApprovalRule,
+      pricingDutyRuleCheck('价卡发布的审批规则已登记', 'priceCardApproval'),
+      pricingDutyRuleCheck('汇率、燃油费率与分区表的复核规则已登记', 'referenceReview'),
       check({
         label: '至少启用一个国家 / 地区',
         page: 'reference-data',
@@ -247,8 +289,11 @@ export const goLiveSteps: GoLiveStep[] = [
   {
     number: 5,
     title: '产品与商业规则',
-    goal: '发布服务产品，配齐接单、财务控制、价格与授权规则，再签客户合同与供应商协议。',
+    goal: '发布服务产品，配齐财务控制、价格与授权规则，签客户合同，发布结算政策与客户服务规则，再登接单规则包，给每个在用的客户账户登解析键，最后登供应商协议。',
     pages: ['service-products', 'commercial-policies', 'party-contracts', 'supplier-agreements'],
+    // 判据按依赖排：「去」指第一项没做到的那一页，排在前面的必须是后面那项登得出来的前提。接单规则包要选一份已发布的客户合同，
+    // 所以合同排在规则包之前；倒过来，向导会先把人领到商业规则页去登一份登不出来的规则包。解析键要列出接单必需的商业依据，结算
+    // 政策、客户服务规则与接单规则包都在其中，所以它排在这几项之后；三项缺一，委托都接不下。
     checks: [
       check({
         label: '至少一个服务产品已发布',
@@ -256,7 +301,6 @@ export const goLiveSteps: GoLiveStep[] = [
         load: async () => (await import('../party/api')).listServiceProducts({ ...firstPage, filters: { status: ['PUBLISHED', 'EFFECTIVE'] } }),
         judge: (body) => atLeastOne(body.products, body.page, '个'),
       }),
-      policyCheck('接单规则包已登', 'ACCEPTANCE_RULE_PACKAGE', false),
       policyCheck('接受前财务控制已发布', 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY', true),
       policyCheck('价格政策已登', 'PRICE_POLICY', false),
       policyCheck('授权规则已发布', 'AUTHORIZATION_RULE', true),
@@ -266,6 +310,10 @@ export const goLiveSteps: GoLiveStep[] = [
         load: async () => (await import('../party/api')).listCustomerContracts({ ...firstPage, filters: { status: ['EFFECTIVE'] } }),
         judge: (body) => atLeastOne(body.contracts, body.page, '份'),
       }),
+      policyCheck('结算政策已发布', 'SETTLEMENT_POLICY', true),
+      policyCheck('客户服务规则已发布', 'CUSTOMER_SERVICE_RULE', true),
+      policyCheck('接单规则包已登', 'ACCEPTANCE_RULE_PACKAGE', false),
+      resolutionKeyPerAccount,
       check({
         label: '至少一份供应商协议已发布',
         page: 'supplier-agreements',
@@ -482,13 +530,16 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.cases, body.page, '个'),
       }),
       check({
-        label: '取消过一件（最近 200 票里看）',
+        label: '取消过一件',
         page: 'cancel-parcel',
         optional: true,
         load: async () =>
-          (await import('../shipment-request/api')).listShipmentRequestViews({ ...scanPage, filters: { state: ['ACCEPTED'] } }),
+          (await import('../shipment-request/api')).listShipmentRequestViews({
+            ...firstPage,
+            filters: { state: ['ACCEPTED'], hasCancelledParcel: ['true'] },
+          }),
         judge: (body) => {
-          const cancelled = body.requests.filter((row) => (row.completion?.cancelled ?? 0) > 0).length;
+          const cancelled = body.page?.total ?? body.requests.length;
           return { met: cancelled > 0, fact: cancelled > 0 ? `${cancelled} 票有取消的件` : '还没取消过' };
         },
       }),
@@ -526,11 +577,12 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.payables, body.page, '笔'),
       }),
       check({
-        label: '收款已核到账单上（最近 200 笔资金事实里看）',
+        label: '收款已核到账单上',
         page: 'settlement-application',
-        load: async () => (await import('../settlement/api')).listSettlementFundsApplications(scanPage),
+        load: async () =>
+          (await import('../settlement/api')).listSettlementFundsApplications({ ...firstPage, filters: { applied: ['true'] } }),
         judge: (body) => {
-          const applied = body.facts.filter((fact) => fact.applications.some((application) => !application.reversedAt)).length;
+          const applied = body.page?.total ?? body.facts.length;
           return { met: applied > 0, fact: applied > 0 ? `${applied} 笔已核销` : '还没有核销' };
         },
       }),
@@ -561,10 +613,8 @@ export const goLiveSteps: GoLiveStep[] = [
       operatorCheck({
         label: '没有登记了却一格生效授予都没有的操作者',
         optional: true,
-        judge: (effective) => {
-          const bare = effective.filter((grants) => grants.length === 0).length;
-          return { met: bare === 0, fact: bare === 0 ? '每人都有' : `${bare} 人一格都没有` };
-        },
+        filters: { grantStanding: ['NONE'] },
+        judge: (bare) => ({ met: bare === 0, fact: bare === 0 ? '每人都有' : `${bare} 人一格都没有` }),
       }),
     ],
     manual: [

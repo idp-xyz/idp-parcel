@@ -16,7 +16,7 @@ func TestAMeasurementChangeOpensOneBuyGenerationAndARepeatDoesNot(t *testing.T) 
 	chain.current = []ports.EvaluationRequestRecord{first}
 	chain.byID[first.Key.Request.String()] = first
 	handler, err := application.NewReevaluateBuyOnMeasurementChangeHandler(
-		chain, chain, chain, chain, chain, chain, sellClock(time.Date(2026, 11, 17, 4, 0, 0, 0, time.UTC)),
+		chain, chain, chain, chain, chain, chain, sellClock(time.Date(2026, 11, 17, 4, 0, 0, 0, time.UTC)), nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -34,10 +34,47 @@ func TestAMeasurementChangeOpensOneBuyGenerationAndARepeatDoesNot(t *testing.T) 
 	}
 }
 
+// Covers: 钉卡之前登的采购请求，实测变化另起的下一代照续办那样补钉协议约定的卡；已钉的不重读。
+func TestAMeasurementChangeGenerationPinsTheAgreedCardsAnEarlierRequestLacked(t *testing.T) {
+	chain := &buyChain{byID: map[string]ports.EvaluationRequestRecord{}, successorOf: map[string]string{}}
+	first := submittedBuyRequest(t, "EVREQ-SYN-1", "fee-linehaul")
+	chain.current = []ports.EvaluationRequestRecord{first}
+	chain.byID[first.Key.Request.String()] = first
+	cards := &agreementCards{cards: []string{"SYN-PLAN-BUY-LINEHAUL-01@v1"}}
+	handler, err := application.NewReevaluateBuyOnMeasurementChangeHandler(
+		chain, chain, chain, chain, chain, chain, sellClock(time.Date(2026, 11, 17, 4, 0, 0, 0, time.UTC)), cards,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := handler.Handle(context.Background(), application.ReevaluateBuyOnMeasurementChangeCommand{
+		Tenant: first.Key.TenantID, OccurrenceID: "syn-occ-1", OccurrenceVersion: "v1", SourceID: "measure-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	next := chain.byID["EVREQ-SYN-NEXT"]
+	if got := next.Request.AgreedCards(); len(got) != 1 || got[0] != "SYN-PLAN-BUY-LINEHAUL-01@v1" {
+		t.Fatalf("下一代应补钉协议约定的卡：%v", got)
+	}
+	if cards.asked != 1 {
+		t.Fatalf("问协议卡 %d 次", cards.asked)
+	}
+}
+
+type agreementCards struct {
+	cards []string
+	asked int
+}
+
+func (view *agreementCards) LoadSupplierAgreementCards(context.Context, domain.TenantID, domain.SupplierAgreementReference) ([]string, bool, error) {
+	view.asked++
+	return view.cards, true, nil
+}
+
 func TestAnOccurrenceWithoutABuyRequestIsLeftAlone(t *testing.T) {
 	chain := &buyChain{byID: map[string]ports.EvaluationRequestRecord{}}
 	handler, err := application.NewReevaluateBuyOnMeasurementChangeHandler(
-		chain, chain, chain, chain, chain, chain, sellClock(time.Now()),
+		chain, chain, chain, chain, chain, chain, sellClock(time.Now()), nil,
 	)
 	if err != nil {
 		t.Fatal(err)

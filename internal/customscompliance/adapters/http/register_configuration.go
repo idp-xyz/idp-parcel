@@ -48,9 +48,8 @@ type GateCatalogRegistrationIntake interface {
 	) (application.RegisterGateCatalogCommand, error)
 }
 
-// CandidatePortRegistrationIntake 同上，翻译口岸合规候选版本登记。
-// DutyPaymentGateRuleRegistrationIntake 与 WeightDiscrepancyGateRuleRegistrationIntake 翻译门禁里税费付款、毛重差异
-// 两道的规则登记。它们与门禁目录同键，随监管程序登一次，是配置不是案上事实，故与目录同走登记写面。
+// DutyPaymentGateRuleRegistrationIntake 翻译门禁里税费付款那一道的规则登记。它与门禁目录同键，随监管程序登一次，
+// 是配置不是案上事实，故与目录同走登记写面。
 type DutyPaymentGateRuleRegistrationIntake interface {
 	IntakeDutyPaymentGateRuleRegistration(
 		ctx context.Context,
@@ -58,6 +57,7 @@ type DutyPaymentGateRuleRegistrationIntake interface {
 	) (application.RegisterDutyPaymentGateRuleCommand, error)
 }
 
+// WeightDiscrepancyGateRuleRegistrationIntake 翻译门禁里毛重差异那一道的规则登记，同键与理由同税费付款那一道。
 type WeightDiscrepancyGateRuleRegistrationIntake interface {
 	IntakeWeightDiscrepancyGateRuleRegistration(
 		ctx context.Context,
@@ -65,6 +65,7 @@ type WeightDiscrepancyGateRuleRegistrationIntake interface {
 	) (application.RegisterWeightDiscrepancyGateRuleCommand, error)
 }
 
+// CandidatePortRegistrationIntake 同上，翻译口岸合规候选版本登记。
 type CandidatePortRegistrationIntake interface {
 	IntakeCandidatePortRegistration(
 		ctx context.Context,
@@ -82,10 +83,10 @@ type DeclarationPathRegistrationIntake interface {
 
 // CaseRequirementRegistrationIntake 同上，翻译建案要求规则登记。
 //
-// 它是本端点族的第五类，比另四类晚一步进来：票 admin-write-faces/02 的关务片把十二个
+// 它比解释规则、门禁目录、口岸、申报路径晚一步进来：票 admin-write-faces/02 的关务片把十二个
 // 用例分成「配置四类」与「案件事实七类」，四加七只有十一个，漏掉的第十二个正是它。
 // 按该票的判据它明明白白是配置——登的是「某辖区+方向+程序要不要建案」加依据，答案代数
-// 与另四类同为 CaseConfigurationOutcome，受控 CLI 里也有 case-requirement 一命令，读面
+// 与那几类同为 CaseConfigurationOutcome，受控 CLI 里也有 case-requirement 一命令，读面
 // 早在合规规则页的册 chip 里。漏它没有理由，只是数错了。
 type CaseRequirementRegistrationIntake interface {
 	IntakeCaseRequirementRegistration(
@@ -112,7 +113,7 @@ type GateCatalogRegistrar interface {
 	) (application.CaseConfigurationOutcome, error)
 }
 
-// CandidatePortRegistrar 同上，转交口岸目录登记编排。
+// DutyPaymentGateRuleRegistrar 转交税费付款那一道的规则登记编排。
 type DutyPaymentGateRuleRegistrar interface {
 	Handle(
 		ctx context.Context,
@@ -120,6 +121,7 @@ type DutyPaymentGateRuleRegistrar interface {
 	) (application.CaseConfigurationOutcome, error)
 }
 
+// WeightDiscrepancyGateRuleRegistrar 转交毛重差异那一道的规则登记编排。
 type WeightDiscrepancyGateRuleRegistrar interface {
 	Handle(
 		ctx context.Context,
@@ -127,6 +129,7 @@ type WeightDiscrepancyGateRuleRegistrar interface {
 	) (application.CaseConfigurationOutcome, error)
 }
 
+// CandidatePortRegistrar 同上，转交口岸目录登记编排。
 type CandidatePortRegistrar interface {
 	Handle(
 		ctx context.Context,
@@ -143,7 +146,7 @@ type DeclarationPathRegistrar interface {
 }
 
 // CaseRequirementRegistrar 同上，转交建案要求规则登记编排。它的实现方是自己的用例
-// （RegisterCaseRequirementRuleHandler），不与案件配置面那五本共一个 handler——那五本
+// （RegisterCaseRequirementRuleHandler），不与案件配置面那几本共一个 handler——那几本
 // 按票收窄执行完毕，本册随 cc-case-requirement-rule-registry 01 另立。
 type CaseRequirementRegistrar interface {
 	Handle(

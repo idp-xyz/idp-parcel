@@ -342,7 +342,7 @@ var adjustmentFamily = catalogFamily[ports.AvailabilityAdjustmentStatement]{
 var routeStrategyFamily = catalogFamily[ports.RouteStrategyDefinitionVersion]{
 	operation: "list route strategy versions",
 	table:     "network_routing.route_strategy_version",
-	selection: "strategy_code, version, applicable_scope, effective_from, effective_to, ranking_form, auto_reroute_form, auto_reroute_improvement_threshold_minor, basis_ref",
+	selection: "strategy_code, version, applicable_scope, effective_from, effective_to, ranking_form, auto_reroute_form, auto_reroute_improvement_threshold_minor, basis_ref, comparison_currency",
 	pages: ports.RouteStrategyVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"code": "strategy_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"strategy_code", "version"},
@@ -356,11 +356,15 @@ var routeStrategyFamily = catalogFamily[ports.RouteStrategyDefinitionVersion]{
 		var autoForm *string
 		var autoThreshold *int
 		var basis *string
+		var comparison *string
 		if err := rows.Scan(&row.Code, &row.Version, &row.ApplicableScope,
-			&row.EffectiveFrom, &effectiveTo, &form, &autoForm, &autoThreshold, &basis); err != nil {
+			&row.EffectiveFrom, &effectiveTo, &form, &autoForm, &autoThreshold, &basis, &comparison); err != nil {
 			return row, err
 		}
 		row.EffectiveTo, row.HasEffectiveTo = timeOf(effectiveTo), effectiveTo != nil
+		if comparison != nil {
+			row.ComparisonCurrency, row.HasComparisonCurrency = *comparison, true
+		}
 		var err error
 		row.RankingForm, err = rankingFormOf(form)
 		if err != nil {

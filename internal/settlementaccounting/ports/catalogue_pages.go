@@ -103,7 +103,8 @@ var SupplierBillReceptionPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 // ExternalFundsFactPages 是已采用外部资金事实册（GET /settlement-funds-applications）的声明。
 //
 // 缺省序是资金事实标识正序，与迁移前同一口径；另放发生时刻 occurredAt。一笔事实只列链头那一版，行标识仍取主键的（事实、版本）
-// 两段。kind 放出作筛选维，词表取自领域 FundsFactKind。q 覆盖事实标识与来源登记。
+// 两段。kind 放出作筛选维，词表取自领域 FundsFactKind；applied 是这笔事实上还有没撤销的核销，上线向导据它数「收款已核到账单
+// 上」，不必逐页扫。q 覆盖事实标识与来源登记。
 var ExternalFundsFactPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "external-funds-facts",
 	Sorts: []cataloguepage.SortDimension{
@@ -114,6 +115,7 @@ var ExternalFundsFactPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "kind", Vocabulary: cataloguepage.Words[domain.FundsFactKind]()},
+		{Name: "applied", Vocabulary: cataloguepage.BooleanVocabulary()},
 	},
 })
 

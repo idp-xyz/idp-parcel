@@ -148,6 +148,10 @@ func (stub *pagingCatalogues) ListDirectOperatingDispositions(context.Context, d
 	return []ports.DirectOperatingDispositionRecord{}, nil
 }
 
+func (stub *pagingCatalogues) PendingDirectOperatingRederive(context.Context, domain.TenantID) (ports.DirectOperatingRederiveStanding, bool, error) {
+	return ports.DirectOperatingRederiveStanding{}, false, nil
+}
+
 // settlementCatalogueReaders 是各册端点读口的并集：unreachableCatalogues 与 pagingCatalogues 都实现它，同一张册表接哪只替身
 // 由用例定。
 type settlementCatalogueReaders interface {

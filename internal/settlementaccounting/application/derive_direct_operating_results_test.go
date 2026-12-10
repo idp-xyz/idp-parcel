@@ -184,6 +184,38 @@ func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 		}
 	})
 
+	// 已确认口径一笔审核应付都还没有、预期成本已形成：是等账单，答成本不全，不答判不出（租户验收 14.18）。
+	t.Run("一笔应付都还没审出", func(t *testing.T) {
+		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
+			parcel.String(): {
+				ServiceForm: ports.ServiceFormLabelChannel, UnauditedSupplierCost: true,
+				Estimates: customer, ExpectedCosts: []ports.DirectAmount{{Source: "cost", Currency: "CNY", AmountMinor: 1000}},
+				Receivables: customer,
+			},
+		}}
+		handler, results, dispositions := directHandler(t, facts, true, true)
+		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
+			t.Fatal(err)
+		}
+		if results.saves != 1 || dispositions.reasons[domain.ConfirmedBasis] != string(application.DirectReasonSupplierCostUnaudited) {
+			t.Fatalf("预估照出、已确认应成本不全等账单，saves=%d reasons=%v", results.saves, dispositions.reasons)
+		}
+	})
+
+	// 预估口径评价已发起、一笔预期成本都还没形成：是等评价，答成本不全。
+	t.Run("一笔预期成本都还没形成", func(t *testing.T) {
+		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
+			parcel.String(): {ServiceForm: ports.ServiceFormLabelChannel, UnformedSupplierCost: true, Estimates: customer},
+		}}
+		handler, results, dispositions := directHandler(t, facts, true, false)
+		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
+			t.Fatal(err)
+		}
+		if results.saves != 0 || dispositions.reasons[domain.EstimatedBasis] != string(application.DirectReasonSupplierCostUnformed) {
+			t.Fatalf("评价已发起还没成本应成本不全，saves=%d reasons=%v", results.saves, dispositions.reasons)
+		}
+	})
+
 	t.Run("币种不同", func(t *testing.T) {
 		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
 			parcel.String(): {
@@ -382,18 +414,6 @@ func (facts *directFacts) ParcelsOfOccurrence(context.Context, domain.TenantID, 
 
 func (facts *directFacts) ParcelsOfPayable(context.Context, domain.TenantID, domain.PayableID) ([]domain.ParcelReference, error) {
 	return nil, nil
-}
-
-func (facts *directFacts) ParcelsWithDirectAmounts(context.Context, domain.TenantID) ([]domain.ParcelReference, error) {
-	parcels := []domain.ParcelReference{}
-	for id := range facts.byParcel {
-		parcel, err := domain.NewParcelReference(id)
-		if err != nil {
-			return nil, err
-		}
-		parcels = append(parcels, parcel)
-	}
-	return parcels, nil
 }
 
 type directDispositions struct {

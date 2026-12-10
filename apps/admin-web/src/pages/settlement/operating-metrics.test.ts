@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { allocationText, classifyOperatingMetrics, conversionText, dispositionReasonText } from './operating-metrics';
+import { allocationText, classifyOperatingMetrics, conversionText, dispositionReasonText, rederiveBannerText } from './operating-metrics';
+import { formatInstant } from '../catalogue-view';
 import type { OperatingResultListResponseBody } from './api';
 
 const page = { size: 0, next: null, total: 0 };
@@ -80,4 +81,12 @@ test('分来的一项写出分法、这一件的权重、来源金额与规则�
   equal(allocationText({ ...base, form: 'BY_PIECE', weight: '1', totalWeight: '3' }, names), '按件 1 / 3 分自 300.00 CNY（规则 SYN-RULE/v1）');
   equal(allocationText({ ...base, form: 'BY_REVENUE', weight: '9100', totalWeight: '30300', unit: 'CNY' }, names), '按收入 91.00 / 303.00 CNY 分自 300.00 CNY（规则 SYN-RULE/v1）');
   equal(allocationText(undefined), '');
+});
+
+test('重算请求没走完时横幅写出起始时刻与已重算件数；没有请求不出横幅', () => {
+  equal(
+    rederiveBannerText({ requestedAt: '2026-12-10T08:30:00Z', rederived: 37 }),
+    `按新的换算 / 分摊口径重算中（${formatInstant('2026-12-10T08:30:00Z')} 起）：已重算 37 件，期间看到的毛利可能还是旧口径`,
+  );
+  equal(rederiveBannerText(undefined), null);
 });

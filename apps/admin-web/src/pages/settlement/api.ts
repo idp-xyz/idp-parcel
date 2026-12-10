@@ -565,11 +565,19 @@ export interface DirectOperatingDispositionRecord {
   recordedAt: string;
 }
 
+/** 还没走完的那份重算请求：何时记下（再登一次会重置），本次已重算几件。读口不估还剩几件。 */
+export interface DirectOperatingRederiveRecord {
+  requestedAt: string;
+  rederived: number;
+}
+
 export interface OperatingResultListResponseBody {
   /** LISTED 是已经采用；UNCONFIGURED 是册上没有这一户，不是空的 results。 */
   outcome: 'OPERATING_RESULTS_LISTED' | 'OPERATING_BASIS_UNCONFIGURED';
   results: OperatingResultRecord[];
   dispositions: DirectOperatingDispositionRecord[];
+  /** 只在这户有还没走完的重算请求时在场：册上的毛利与答案可能还有一部分是旧口径。 */
+  rederive?: DirectOperatingRederiveRecord;
   page: CataloguePage;
 }
 

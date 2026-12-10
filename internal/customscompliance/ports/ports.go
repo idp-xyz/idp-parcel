@@ -280,9 +280,9 @@ type GateConditions struct {
 	NotGuarded bool
 }
 
-// GateConditionView 按（范围+动作+边界）盘出参与门禁核对的前置条件逐项判断。批次自己那一格优先，没有就取
-// 本程序全部批次那一格（domain.ProcedureWideScope）。configured=false 即两格都没登——未决，与目录明说不受门禁
-// 分开。
+// GateConditionView 按（范围+动作+边界）盘出参与门禁核对的前置条件逐项判断。批次登了自己的目录，目录与两条规则
+// 就整份读批次那一格；没登才取本程序全部批次那一格（domain.ProcedureWideScope）。
+// configured=false 即作答的那一格没登目录——未决，与目录明说不受门禁分开。
 type GateConditionView interface {
 	LoadPreconditionFindings(
 		ctx context.Context,
@@ -353,10 +353,6 @@ type GateVerificationHandoff interface {
 	HandOffGate(ctx context.Context, intent GateVerificationHandoffIntent) error
 }
 
-// GateVersionDigest 是门禁核对内容的稳定指纹：逐项判断（FindingsDigest 的行）加「税费付款」那一道的
-// 读数——三态原值与核对版本引用各成一行（票 sa-cc/06）——再加「毛重差异」那一道的读数。读数进指纹的理由：
-// 复测换了实测、或提交版本换了，门禁记录带的引用就该指向新的一次比较——那是另一版门禁判断，不是重放。
-// 两道都没挂时与 FindingsDigest 逐字节相同；只挂税费付款时与加毛重读数之前的指纹逐字节相同，旧行照旧能撞上。
 // ReleaseOnlyGateDigest 是「目录受门禁、没有放行之外的前置条件」那一版门禁的指纹。空清单的认定指纹已有
 // 主——目录明说不受门禁那一版；两版结论相反，共用一个指纹会让后一版读回前一版。
 func ReleaseOnlyGateDigest() string {
@@ -364,6 +360,10 @@ func ReleaseOnlyGateDigest() string {
 	return hex.EncodeToString(digest[:])
 }
 
+// GateVersionDigest 是门禁核对内容的稳定指纹：逐项判断（FindingsDigest 的行）加「税费付款」那一道的
+// 读数——三态原值与核对版本引用各成一行（票 sa-cc/06）——再加「毛重差异」那一道的读数。读数进指纹的理由：
+// 复测换了实测、或提交版本换了，门禁记录带的引用就该指向新的一次比较——那是另一版门禁判断，不是重放。
+// 两道都没挂时与 FindingsDigest 逐字节相同；只挂税费付款时与加毛重读数之前的指纹逐字节相同，旧行照旧能撞上。
 func GateVersionDigest(
 	findings []domain.PreconditionFinding,
 	duty domain.DutyPaymentGateReading,

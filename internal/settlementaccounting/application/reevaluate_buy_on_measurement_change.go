@@ -42,7 +42,8 @@ type ReevaluateBuyOnMeasurementChangeCommand struct {
 }
 
 // ReevaluateBuyOnMeasurementChangeHandler 找到这一版发生项上还没有下一代的采购请求，凭这次变化各另起一代。
-// 还没有请求时什么都不做。同一来源沿代次链已经用过，不再开一代。发生项版本原样留在请求上。
+// 还没有请求时什么都不做。同一来源沿代次链已经用过，不再开一代。发生项版本原样留在请求上。钉卡之前登的请求在这里
+// 另起的下一代补钉，与续办同一条规则：协议版本发布后正文不改，补读到的就是发起那一刻会读到的。
 type ReevaluateBuyOnMeasurementChangeHandler struct {
 	current    ports.EvaluationRequestsByOccurrence
 	requests   ports.EvaluationRequestView
@@ -51,6 +52,8 @@ type ReevaluateBuyOnMeasurementChangeHandler struct {
 	identity   ports.EvaluationRequestIdentityFactory
 	handoff    ports.EvaluationRequestHandoff
 	clock      ports.Clock
+	// cards 可缺，缺了不补钉，同 TriggerBuyEvaluationOnOccurrenceFormedDeps.Cards。
+	cards ports.SupplierAgreementCardView
 }
 
 func NewReevaluateBuyOnMeasurementChangeHandler(
@@ -61,13 +64,14 @@ func NewReevaluateBuyOnMeasurementChangeHandler(
 	identity ports.EvaluationRequestIdentityFactory,
 	handoff ports.EvaluationRequestHandoff,
 	clock ports.Clock,
+	cards ports.SupplierAgreementCardView,
 ) (*ReevaluateBuyOnMeasurementChangeHandler, error) {
 	if current == nil || requests == nil || successors == nil || registry == nil || identity == nil || handoff == nil || clock == nil {
 		return nil, fmt.Errorf("settlement accounting: buy reevaluation on measurement change is missing a dependency")
 	}
 	return &ReevaluateBuyOnMeasurementChangeHandler{
 		current: current, requests: requests, successors: successors, registry: registry,
-		identity: identity, handoff: handoff, clock: clock,
+		identity: identity, handoff: handoff, clock: clock, cards: cards,
 	}, nil
 }
 
@@ -141,6 +145,17 @@ func (handler *ReevaluateBuyOnMeasurementChangeHandler) open(
 	next, err := head.Request.Resume(id, basis, now, requester)
 	if err != nil {
 		return false, err
+	}
+	if len(next.AgreedCards()) == 0 && handler.cards != nil {
+		cards, found, err := handler.cards.LoadSupplierAgreementCards(ctx, tenant, next.Sources().Agreement)
+		if err != nil {
+			return false, fmt.Errorf("buy reevaluation: agreed cards: %w", err)
+		}
+		if found && len(cards) > 0 {
+			if next, err = next.WithAgreedCards(cards); err != nil {
+				return false, fmt.Errorf("buy reevaluation: agreed cards: %w", err)
+			}
+		}
 	}
 	savedRecord := ports.EvaluationRequestRecord{
 		Key:        ports.EvaluationRequestKey{TenantID: tenant, Request: id},

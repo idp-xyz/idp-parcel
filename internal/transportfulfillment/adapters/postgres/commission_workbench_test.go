@@ -16,11 +16,11 @@ func TestTheCommissionWorkbenchShowsWhichSegmentsStillNeedACommission(t *testing
 	}
 	current := func() (string, int) {
 		t.Helper()
-		segments, _, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+		read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
 		if err != nil {
 			t.Fatalf("读工作清单：%v", err)
 		}
-		for _, segment := range segments {
+		for _, segment := range read.Segments {
 			if segment.Segment == "SEG-ADOPT" {
 				if !segment.HasStarted || len(segment.Objects) == 0 {
 					t.Fatalf("段没带开始时刻或对象：%+v", segment)
@@ -48,9 +48,10 @@ func TestTheCommissionWorkbenchShowsWhichSegmentsStillNeedACommission(t *testing
 		t.Fatalf("解除之后仍答委托 %s", commission)
 	}
 
-	_, commissions, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
-	if err != nil || len(commissions) != 1 {
-		t.Fatalf("委托 %d 份，err = %v", len(commissions), err)
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+	commissions := read.Commissions
+	if err != nil || len(commissions) != 1 || read.CommissionTotal != 1 {
+		t.Fatalf("委托 %d 份（册上 %d 份），err = %v", len(commissions), read.CommissionTotal, err)
 	}
 	if commissions[0].Commission != "commission-1" || commissions[0].Provider == "" || len(commissions[0].Members) == 0 {
 		t.Fatalf("委托要点不全：%+v", commissions[0])
@@ -105,10 +106,11 @@ VALUES ('tenant-1', 'commission-1', 2, 'SYN-AGREEMENT-1', 'v2', 'SYN-AGREEMENT-1
 		t.Fatalf("插入换版：%v", err)
 	}
 
-	segments, commissions, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
 	if err != nil {
 		t.Fatalf("读工作清单：%v", err)
 	}
+	segments, commissions := read.Segments, read.Commissions
 	var heads []string
 	for _, segment := range segments {
 		if segment.Segment != "SEG-ADOPT" {
@@ -133,5 +135,30 @@ VALUES ('tenant-1', 'commission-1', 2, 'SYN-AGREEMENT-1', 'v2', 'SYN-AGREEMENT-1
 	got := commissions[0]
 	if got.Revision != 3 || got.RevisedVersion != "v3" || got.RevisedFrom.IsZero() || got.AgreementVersion == "v3" {
 		t.Fatalf("换版要点 = 第 %d 次 %s 自 %v，提交时 %s", got.Revision, got.RevisedVersion, got.RevisedFrom, got.AgreementVersion)
+	}
+}
+
+// Covers: 工作清单列不全时不悄悄截掉要办的事——还没指定委托的段排在最前，哪怕它比已指定的段都早；读口同时交出册上的段数、
+// 还没指定的段数与委托份数，页面据此说还有多少没列出。
+func TestTheCommissionWorkbenchKeepsUnassignedSegmentsAndCountsWhatItLeftOut(t *testing.T) {
+	rig := newWithdrawalRig(t)
+	if rig.adopt(t, "SEG-ADOPT", 0) != application.CommissionAdopted {
+		t.Fatal("采用不成")
+	}
+	if _, err := rig.stores.pool.Exec(t.Context(), `
+INSERT INTO transport_fulfillment.actual_fulfillment_segment (tenant_id, segment_ref, closed, recorded_at)
+VALUES ('tenant-1', 'SYN-SEG-OLD-UNASSIGNED', false, '2020-01-01T00:00:00Z')`); err != nil {
+		t.Fatalf("插入更早的段：%v", err)
+	}
+	workbench := adapter.NewCommissionWorkbenchListing(t, rig.stores.db, 1)
+	read, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+	if err != nil {
+		t.Fatalf("读工作清单：%v", err)
+	}
+	if len(read.Segments) != 1 || read.Segments[0].Segment != "SYN-SEG-OLD-UNASSIGNED" {
+		t.Fatalf("只列一段时该列还没指定委托的那段：%+v", read.Segments)
+	}
+	if read.SegmentTotal < 2 || read.AwaitingTotal != read.SegmentTotal-1 || read.CommissionTotal != 1 {
+		t.Fatalf("总数 = 段 %d、没指定 %d、委托 %d", read.SegmentTotal, read.AwaitingTotal, read.CommissionTotal)
 	}
 }

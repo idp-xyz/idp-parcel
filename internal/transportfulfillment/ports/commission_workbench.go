@@ -60,7 +60,18 @@ type CommissionWorkbenchCommission struct {
 	RevisedFrom    time.Time
 }
 
-// CommissionWorkbenchRead 是管理台运输委托签的读面：最近的段与委托各一批，按开始或提交时间倒序。
+// CommissionWorkbench 是运输委托签一次读出的全部：列出的段与委托，连同册上各有几条。列出的是一批不是全部，总数让页面
+// 说得出「还有多少没列出」；AwaitingTotal 数的是册上全部还没指定委托的段，不只是列出的那几段。
+type CommissionWorkbench struct {
+	Segments        []CommissionWorkbenchSegment
+	Commissions     []CommissionWorkbenchCommission
+	SegmentTotal    int
+	AwaitingTotal   int
+	CommissionTotal int
+}
+
+// CommissionWorkbenchRead 是管理台运输委托签的读面：段与委托各一批。还没指定委托的段排在前面，其余按记下的时刻倒序；
+// 委托按提交时间倒序。
 type CommissionWorkbenchRead interface {
-	ReadCommissionWorkbench(ctx context.Context, tenant domain.TenantID) ([]CommissionWorkbenchSegment, []CommissionWorkbenchCommission, error)
+	ReadCommissionWorkbench(ctx context.Context, tenant domain.TenantID) (CommissionWorkbench, error)
 }

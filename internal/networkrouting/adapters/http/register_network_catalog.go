@@ -14,17 +14,17 @@ import (
 // 拿一个没有指名的拒绝什么也补不了。
 const codeUnnamedOutcome = "UNNAMED_OUTCOME"
 
-// 七族各一个登记 Intake 接口，与登记口 `-kind` 的封闭集一一对应。
+// 各族各一个登记 Intake 接口，与登记口 `-kind` 的封闭集一一对应。
 //
 // 它们是接口而不是本包内的解析代码（ADR-0085 Decision 二，机制同 ADR-0055）：受理门
 // 在用例侧已实现，但「渠道原始载荷 → 登记行」的翻译与操作者认证归操作者渠道
 // （ADR-0100），其真 Intake 未就位。这里尤其不能照抄受控登记口的译装——那一份从载荷里读租户，
 // 操作员在库网内手跑时那是治理动作，搬到在线口上就是采信自报租户，穿透 ADR-0003 的
-// 隔离边界。命令的租户格与行内容格本就分开（见 application 的七个命令类型），真渠道
+// 隔离边界。命令的租户格与行内容格本就分开（见 application 的各族命令类型），真渠道
 // Intake 要把认证结果填进租户格、只从载荷取行内容。未决期间本包不带任何实现，包括
 // 「开发用」的采信头部版本。
 //
-// 不合并成一个带 kind 参数的接口：一族一个接口，渠道契约就能逐族到位而不必等齐七族，
+// 不合并成一个带 kind 参数的接口：一族一个接口，渠道契约就能逐族到位而不必等齐各族，
 // 且「某族还没有真 Intake」在装配点是看得见的一行，合并后会变成一个类型内部的分支。
 type NodeVersionRegistrationIntake interface {
 	IntakeNodeVersionRegistration(ctx context.Context, request *http.Request) (application.RegisterNodeVersionCommand, error)
@@ -59,12 +59,12 @@ type LegPricingZonesRegistrationIntake interface {
 	IntakeLegPricingZonesRegistration(ctx context.Context, request *http.Request) (application.RegisterLegPricingZonesCommand, error)
 }
 
-// CatalogRegistrar 是七个登记端点转交的登记编排。七族共一个接口而 Intake 分七个，
+// CatalogRegistrar 是各族登记端点转交的登记编排。各族共一个接口而 Intake 一族一个，
 // 因为两侧被谁实现不同：Intake 的实现方是渠道契约，逐族到位；编排的实现方是登记
-// 用例本身，它对七族是同一个对象、同一套答案代数（`RegisterCatalogResult`）。
+// 用例本身，它对各族是同一个对象、同一套答案代数（`RegisterCatalogResult`）。
 //
 // 事务边界在编排侧给出（登记写口无环境事务即拒，先例同登记 CLI 的 execute），适配器
-// 只转交与映射，不判断任何业务结果。方法各自具名而不是七个同名 `Handle`：接错一格
+// 只转交与映射，不判断任何业务结果。方法各自具名而不是各族同名 `Handle`：接错一格
 // 在端点构造函数那一行就读得出来。
 type CatalogRegistrar interface {
 	RegisterNodeVersion(ctx context.Context, command application.RegisterNodeVersionCommand) (application.RegisterCatalogResult, error)
@@ -81,13 +81,13 @@ type CatalogRegistrar interface {
 // ADR-0068 钉住的那一个登记用例，签名漂移在编译期暴露。判据同查阅侧锁到 ports 读面。
 var _ CatalogRegistrar = (*application.NetworkCatalogRegistration)(nil)
 
-// 七个登记端点（ADR-0085 Decision 一：登记写面进端点表带未配置格；在线口与受控登记
+// 各族登记端点（ADR-0085 Decision 一：登记写面进端点表带未配置格；在线口与受控登记
 // 口消费同一登记用例，答案代数一致）。
 //
-// 一族一个端点而查阅侧七族共用 `/network-catalog` 的 family 分派，两侧不同形是因为
+// 一族一个端点而查阅侧各族共用 `/network-catalog` 的 family 分派，两侧不同形是因为
 // 分派参数的位置不同：查阅的 family 只选读哪一册，请求体是空的；登记的族决定请求体
-// 是哪一种行，把它塞进查询参数就等于让一个端点收七种互不兼容的载荷。用例侧也是
-// 「七族各一个方法、独立成败」（ADR-0068 Decision 五按笔推进），端点与它一一对应。
+// 是哪一种行，把它塞进查询参数就等于让一个端点收几种互不兼容的载荷。用例侧也是
+// 「各族各一个方法、独立成败」（ADR-0068 Decision 五按笔推进），端点与它一一对应。
 func NewRegisterNodeVersionEndpoint(
 	intake NodeVersionRegistrationIntake,
 	registrar CatalogRegistrar,
@@ -145,8 +145,8 @@ func NewRegisterLegPricingZonesEndpoint(
 	return newRegistrationEndpoint(intake.IntakeLegPricingZonesRegistration, registrar.RegisterLegPricingZones)
 }
 
-// newRegistrationEndpoint 是七族共用的传输形状：方法门 → Intake → 编排 → 逐名转写。
-// 收两个函数值而不是收 kind 再自己分派——七族的命令类型互不相同，泛型参数由方法值
+// newRegistrationEndpoint 是各族共用的传输形状：方法门 → Intake → 编排 → 逐名转写。
+// 收两个函数值而不是收 kind 再自己分派——各族的命令类型互不相同，泛型参数由方法值
 // 推出，接错一格编不过。
 func newRegistrationEndpoint[Command any](
 	intake func(ctx context.Context, request *http.Request) (Command, error),

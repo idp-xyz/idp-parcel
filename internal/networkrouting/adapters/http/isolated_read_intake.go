@@ -10,7 +10,7 @@ import (
 
 // IsolatedOperationsReadIntake 是隔离读面准入（ADR-0078）的注入式放行：作用域与页大小
 // 在构造时由装配点给定，进请求路径后不读任何授权输入。它只实现网络目录查阅的
-// CatalogueQueryIntake——七族登记命令 Intake 一个不带，放行装不进登记端点由编译期
+// CatalogueQueryIntake——各族登记命令 Intake 一个不带，放行装不进登记端点由编译期
 // 决定（ADR-0085 Decision 二明文维持 ADR-0078 的这条排除）。
 //
 // 它与被禁的「开发用」采信实现分界在于：采信要求信任请求里的自报，本类型对请求零

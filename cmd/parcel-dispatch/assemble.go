@@ -771,14 +771,19 @@ func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispat
 	if err != nil {
 		return nil, err
 	}
-	return dispatchBesideTrackingPull{
+	operatingRederive, err := rederiveDirectOperatingOnBeat(db, outboxStore, clock)
+	if err != nil {
+		return nil, err
+	}
+	return dispatchBesideSlowBeats{
 		Beat: caseNumberingRedriveBeat{
 			inner:      cycleCutBeat{dispatch: dispatcher, cycles: cycles, transactor: db.Transactor()},
 			derive:     projectionDerive,
 			redrive:    caseNumberingRedrive,
 			transactor: db.Transactor(),
 		},
-		trackingPull: trackingPullBeat{pull: trackingPull},
+		trackingPull:      trackingPullBeat{pull: trackingPull},
+		operatingRederive: operatingRederive,
 	}, nil
 }
 
@@ -2890,11 +2895,6 @@ func actualMeasurements(db *bentopg.DB) (*ppnodeops.ParcelMeasurementView, error
 	return view, nil
 }
 
-// formEvaluationFromRequest 装「按评价请求形成评价」入口。BUY 与 SELL 两路各装一只，只差 Inputs：评价库与交接、价卡
-// 在用解析、铸造口和 EvaluatePricingHandler 两路同源同形，选卡与补齐读数因此只有一种装法。
-//
-// EvaluatePricingHandler 的序列 / 目录两对在用解析成对装齐（ADR-0099 决定四、ADR-0109 Decision 三）：卡绑了序列或
-// 目录时评价前按在用版本补齐取值，解析不到留说明落待判断；只装一半构造期就拒。
 // supplierCostCards 装协议约定了几张卡时 BUY 选卡的依据：对象进段的交接节点、包裹的面单交易与路由逐腿的成本卡，都接真册。
 // 约定了哪几张卡不在这里接：结算发起时已钉在请求上。
 func supplierCostCards(db *bentopg.DB, occurrences *tfpostgres.ChargeOccurrences) (*pptransport.SupplierCostCards, error) {
@@ -2950,6 +2950,11 @@ func unitParcels(db *bentopg.DB) (*ppnodeops.UnitParcels, error) {
 	return units, nil
 }
 
+// formEvaluationFromRequest 装「按评价请求形成评价」入口。BUY 与 SELL 两路各装一只，只差 Inputs：评价库与交接、价卡
+// 在用解析、铸造口和 EvaluatePricingHandler 两路同源同形，选卡与补齐读数因此只有一种装法。
+//
+// EvaluatePricingHandler 的序列 / 目录两对在用解析成对装齐（ADR-0099 决定四、ADR-0109 Decision 三）：卡绑了序列或
+// 目录时评价前按在用版本补齐取值，解析不到留说明落待判断；只装一半构造期就拒。
 func formEvaluationFromRequest(
 	db *bentopg.DB,
 	outboxStore *outbox.Store,

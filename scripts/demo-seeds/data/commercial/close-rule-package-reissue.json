@@ -1,0 +1,13 @@
+{
+  "tenantId": "SYN-TENANT-01",
+  "retirements": [
+    {
+      "kind": "ACCEPTANCE_RULE_PACKAGE",
+      "scope": "SYN-SCOPE-01",
+      "objectId": "SYN-RULEPKG-01",
+      "version": "v1",
+      "successorVersion": "v2",
+      "reference": "SYN-REISSUE-RULEPKG-01-V2"
+    }
+  ]
+}

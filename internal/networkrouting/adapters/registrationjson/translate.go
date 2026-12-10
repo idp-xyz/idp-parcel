@@ -1,4 +1,4 @@
-// Package registrationjson 是网络目录七族登记行从 JSON 到登记命令的那一份译装（票 operator-channel/04 自
+// Package registrationjson 是网络目录各族登记行从 JSON 到登记命令的那一份译装（票 operator-channel/04 自
 // cmd/parcel-network-register 下沉）。受控批量口与在线登记口两侧共用它：同一个登记口只有一套形状口径，分成两份就有
 // 两套。
 //
@@ -500,7 +500,7 @@ func timeOf(value *time.Time) time.Time {
 	return *value
 }
 
-// 七族登记行的 JSON 形状。可选终点用指针表达「不在场」——零时刻是合法的绝对时刻，不能兼作「没有终点」。
+// 各族登记行的 JSON 形状。可选终点用指针表达「不在场」——零时刻是合法的绝对时刻，不能兼作「没有终点」。
 // 稳定定义各族另有一格可选的 basis：这一版的登记依据，缺席即没给（译法见 basisFrom）。内容格单列成 *Content，
 // 直接登记行与参考配置的条目嵌同一份。
 

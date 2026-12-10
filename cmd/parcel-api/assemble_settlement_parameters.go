@@ -206,10 +206,10 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("经营核算换算册", err)
 	}
-	// 登了换算同笔重算这一户的直接成本毛利，用的是与事实到来时同一只派生编排。
-	rederiver, err := directOperatingNotifier(db, clock)
+	// 登了换算、分摊规则或分法同笔记下这一户的重算请求，由 parcel-dispatch 分批重算。
+	rederiver, err := sapostgres.NewDirectOperatingRederives(db)
 	if err != nil {
-		return fail("直接成本毛利派生", err)
+		return fail("直接成本毛利重算请求册", err)
 	}
 	conversionHandler, err := application.NewRegisterOperatingConversionHandler(conversionStore, rederiver, clock)
 	if err != nil {
