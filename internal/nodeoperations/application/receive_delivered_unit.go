@@ -229,6 +229,11 @@ func (handler *ReceiveDeliveredUnitHandler) Handle(
 		(!manual && (command.EnteredBy != "" || command.OriginalDocument != "")) {
 		return ReceiveDeliveredUnitResult{}, fmt.Errorf("%w: entered by and original document come in a pair", ErrReceptionCommandRejected)
 	}
+	// 手工登记是照已经发生的收货单据补录，发生时间晚于登记时刻只能是录错了；落了册，这件货就带着一个还没到的收寄时刻往下走。
+	// 设备上报不受这条门：发生时间的签发权在设备（ADR-0023），设备时钟的偏差不在这里猜。
+	if manual && command.OccurredAt.After(handler.deps.Clock.Now()) {
+		return ReceiveDeliveredUnitResult{}, fmt.Errorf("%w: manually entered occurredAt is later than now", ErrReceptionCommandRejected)
+	}
 
 	key := ports.ReceptionKey{TenantID: command.TenantID, SourceID: command.SourceID}
 	_, digest, err := domain.CanonicalizeDeliveryPayload(command.Unit, command.Mark.Mark, uint8(command.Claim), command.Node, command.OccurredAt)

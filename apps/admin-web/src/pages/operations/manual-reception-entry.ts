@@ -43,7 +43,7 @@ export const manualReceptionForm: GuidedFormDefinition = {
       label: '收货时间',
       kind: 'datetime',
       required: true,
-      hint: '照单据上的时间写全秒与时区；北京时间写 +08:00',
+      hint: '照单据上的时间写全秒与时区；北京时间写 +08:00。不能晚于此刻',
     },
     {
       path: 'deliveryScopeBasis.kind',
@@ -86,7 +86,7 @@ export const manualReceptionOutcomeLabels: Record<string, string> = {
 
 export function manualReceptionProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') {
-    return '内容格式不对：请核对网点、作业实物标签、交货人、所凭原件是否填了，接收、拒收、只扫号三种各要的格是否对，时间是否写全秒与时区。';
+    return '内容格式不对：请核对网点、作业实物标签、交货人、所凭原件是否填了，接收、拒收、只扫号三种各要的格是否对，时间是否写全秒与时区、是否晚于此刻（照单补录的收货时间不能在将来）。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') return '你没有「手工登记收寄」的授予；请管理员在「操作者与授予」里授。';
   if (code === 'OUTSIDE_ADMISSION_SCOPE') return '这一种写入还没对本公司开放（准入范围或治理区间没登），请联系平台方。';

@@ -556,8 +556,8 @@ func TestAnUnknownStoredDigestShapeFormsNoAnswer(t *testing.T) {
 	}
 }
 
-// Covers: ADR-0186「输入缺陷两支，交回被拒类错误」——缺租户、来源、节点、实物或发生时间，与接收观察不在三态之内，重发同样
-// 的内容不会变好：交回 ErrReceptionCommandRejected，端点据此答 400，前线导入记被拒；零落册、零意图。
+// Covers: ADR-0186「输入缺陷两支，交回被拒类错误」——缺租户、来源、节点、实物或发生时间，与接收观察不在三态之内，手工登记的
+// 收货时间晚于此刻，重发同样的内容不会变好：交回 ErrReceptionCommandRejected，端点据此答 400，前线导入记被拒；零落册、零意图。
 func TestInputDefectsAreRejected(t *testing.T) {
 	cases := map[string]func(*application.ReceiveDeliveredUnitCommand){
 		"缺来源身份": func(command *application.ReceiveDeliveredUnitCommand) { command.SourceID = " " },
@@ -571,6 +571,10 @@ func TestInputDefectsAreRejected(t *testing.T) {
 		},
 		"录入人只有空白": func(command *application.ReceiveDeliveredUnitCommand) {
 			command.EnteredBy, command.OriginalDocument = "  ", "SYN-COUNTER-SLIP-1"
+		},
+		"手工登记的收货时间晚于此刻": func(command *application.ReceiveDeliveredUnitCommand) {
+			command.EnteredBy, command.OriginalDocument = "https://iss#clerk-1", "SYN-COUNTER-SLIP-1"
+			command.OccurredAt = deliveredAt.Add(2 * time.Minute)
 		},
 	}
 	for name, mutate := range cases {
