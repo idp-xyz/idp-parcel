@@ -2914,12 +2914,17 @@ func supplierCostCards(db *bentopg.DB, occurrences *tfpostgres.ChargeOccurrences
 	if err != nil {
 		return nil, err
 	}
+	segments, err := tfpostgres.NewFulfillmentSegments(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: fulfillment segments: %w", err)
+	}
 	cards, err := pptransport.NewSupplierCostCards(pptransport.SupplierCostCardDeps{
-		Members: occurrences,
-		Entries: entries,
-		Labels:  labels,
-		Routes:  routes,
-		Units:   units,
+		Members:  occurrences,
+		Segments: pptransport.SegmentServiceActions{Records: segments},
+		Entries:  entries,
+		Labels:   labels,
+		Routes:   routes,
+		Units:    units,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: supplier cost cards: %w", err)

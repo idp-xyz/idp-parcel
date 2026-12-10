@@ -45,6 +45,15 @@ func (double scMembers) LoadMembers(_ context.Context, _ tfports.ChargeOccurrenc
 	return result, true, nil
 }
 
+// scActions 答段声明的服务动作；零值即段没声明。
+type scActions struct{ action tfdomain.SegmentServiceAction }
+
+func (double scActions) SegmentServiceAction(
+	_ context.Context, _ tfdomain.TenantID, _ tfdomain.FulfillmentSegmentReference,
+) (tfdomain.SegmentServiceAction, bool, error) {
+	return double.action, double.action.Declared(), nil
+}
+
 type scEntries struct{ releasing, onward string }
 
 func (double scEntries) LoadSegmentEntry(
@@ -179,11 +188,12 @@ func scLoad(t *testing.T, agreed []string, deps adapter.SupplierCostCardDeps) pp
 func TestASingleAgreedCardNeedsNoSegmentFacts(t *testing.T) {
 	asked := 0
 	cards := scLoad(t, []string{"SYN-PLAN-LH-01@v1"}, adapter.SupplierCostCardDeps{
-		Members: scMembers{members: []string{"SYN-PARCEL-01"}, asked: &asked},
-		Entries: scEntries{},
-		Labels:  scLabels{},
-		Routes:  scRoutes{},
-		Units:   scUnits{},
+		Members:  scMembers{members: []string{"SYN-PARCEL-01"}, asked: &asked},
+		Segments: scActions{},
+		Entries:  scEntries{},
+		Labels:   scLabels{},
+		Routes:   scRoutes{},
+		Units:    scUnits{},
 	})
 	if !reflect.DeepEqual(cards.Among(), []string{"SYN-PLAN-LH-01@v1"}) || asked != 0 {
 		t.Fatalf("among %v, members asked %d times; want the one agreed card and no member read", cards.Among(), asked)
@@ -192,8 +202,9 @@ func TestASingleAgreedCardNeedsNoSegmentFacts(t *testing.T) {
 
 func TestALastMileSegmentTakesTheCardItsLabelTransactionTranslated(t *testing.T) {
 	cards := scLoad(t, []string{"SYN-PLAN-LM-A@v1", "SYN-PLAN-LM-B@v1", "SYN-PLAN-LM-C@v1"}, adapter.SupplierCostCardDeps{
-		Members: scMembers{members: []string{"SYN-PARCEL-01"}},
-		Entries: scEntries{},
+		Members:  scMembers{members: []string{"SYN-PARCEL-01"}},
+		Segments: scActions{},
+		Entries:  scEntries{},
 		Labels: scLabels{"SYN-PARCEL-01": {
 			scLabel(t, "SYN-LT-01", "SYN-PARCEL-01", scSupplier, "SYN-PLAN-LM-C/v1", false),
 			scLabel(t, "SYN-LT-02", "SYN-PARCEL-01", "SYN-OTHER-PROVIDER", "SYN-PLAN-OTHER/v1", true),
@@ -209,9 +220,10 @@ func TestALastMileSegmentTakesTheCardItsLabelTransactionTranslated(t *testing.T)
 
 func TestATrunkSegmentTakesTheCardItsRouteLegsCarry(t *testing.T) {
 	cards := scLoad(t, []string{"SYN-PLAN-TRUNK@v1", "SYN-PLAN-DELIVERY@v1"}, adapter.SupplierCostCardDeps{
-		Members: scMembers{members: []string{"SYN-PARCEL-01"}},
-		Entries: scEntries{releasing: "SYN-NODE-A", onward: "SYN-NODE-C"},
-		Labels:  scLabels{},
+		Members:  scMembers{members: []string{"SYN-PARCEL-01"}},
+		Segments: scActions{},
+		Entries:  scEntries{releasing: "SYN-NODE-A", onward: "SYN-NODE-C"},
+		Labels:   scLabels{},
 		Routes: scRoutes{
 			{From: "SYN-NODE-A", To: "SYN-NODE-B", Plan: "SYN-PLAN-FEEDER/v1"},
 			{From: "SYN-NODE-B", To: "SYN-NODE-C", Plan: "SYN-PLAN-TRUNK/v2"},
@@ -225,11 +237,41 @@ func TestATrunkSegmentTakesTheCardItsRouteLegsCarry(t *testing.T) {
 	}
 }
 
+// 同一家既跑干线又出这件包裹的末端面单，两张卡约定在同一份协议里：声明为节点间运输的段不看面单交易，按段内的腿收到干线卡；
+// 同一件包裹在声明为末端派送、或没声明的段上，照旧认面单交易译出的那张。
+func TestADeclaredLinehaulSegmentIgnoresTheParcelsLastMileLabel(t *testing.T) {
+	agreed := []string{"SYN-PLAN-TRUNK@v1", "SYN-PLAN-DELIVERY@v1"}
+	deps := func(action tfdomain.SegmentServiceAction) adapter.SupplierCostCardDeps {
+		return adapter.SupplierCostCardDeps{
+			Members:  scMembers{members: []string{"SYN-PARCEL-01"}},
+			Segments: scActions{action: action},
+			Entries:  scEntries{releasing: "SYN-NODE-A", onward: "SYN-NODE-C"},
+			Labels:   scLabels{"SYN-PARCEL-01": {scLabel(t, "SYN-LT-01", "SYN-PARCEL-01", scSupplier, "SYN-PLAN-DELIVERY/v1", true)}},
+			Routes: scRoutes{
+				{From: "SYN-NODE-A", To: "SYN-NODE-C", Plan: "SYN-PLAN-TRUNK/v1"},
+				{From: "SYN-NODE-C", To: "SYN-NODE-D", Plan: "SYN-PLAN-DELIVERY/v1"},
+			},
+			Units: scUnits{},
+		}
+	}
+	trunk := scLoad(t, agreed, deps(tfdomain.SegmentServesLinehaul))
+	if trunk.SegmentBasis != ppports.SegmentCardFromRouteLeg || !reflect.DeepEqual(trunk.Among(), []string{"SYN-PLAN-TRUNK@v1"}) {
+		t.Fatalf("linehaul: basis %q among %v; want the trunk card the segment's legs carry, not the last-mile label's", trunk.SegmentBasis, trunk.Among())
+	}
+	for _, action := range []tfdomain.SegmentServiceAction{tfdomain.SegmentServesFinalDelivery, tfdomain.SegmentServiceActionUndeclared} {
+		cards := scLoad(t, agreed, deps(action))
+		if cards.SegmentBasis != ppports.SegmentCardFromLabelTransaction || !reflect.DeepEqual(cards.Among(), []string{"SYN-PLAN-DELIVERY@v1"}) {
+			t.Fatalf("%q: basis %q among %v; want the card the label transaction translated", action, cards.SegmentBasis, cards.Among())
+		}
+	}
+}
+
 func TestMembersPointingAtDifferentCardsLeaveTheAgreedCardsWhole(t *testing.T) {
 	agreed := []string{"SYN-PLAN-LM-A@v1", "SYN-PLAN-LM-B@v1"}
 	cards := scLoad(t, agreed, adapter.SupplierCostCardDeps{
-		Members: scMembers{members: []string{"SYN-PARCEL-01", "SYN-PARCEL-02"}},
-		Entries: scEntries{},
+		Members:  scMembers{members: []string{"SYN-PARCEL-01", "SYN-PARCEL-02"}},
+		Segments: scActions{},
+		Entries:  scEntries{},
 		Labels: scLabels{
 			"SYN-PARCEL-01": {scLabel(t, "SYN-LT-01", "SYN-PARCEL-01", scSupplier, "SYN-PLAN-LM-A/v1", true)},
 			"SYN-PARCEL-02": {scLabel(t, "SYN-LT-02", "SYN-PARCEL-02", scSupplier, "SYN-PLAN-LM-B/v1", true)},
@@ -260,8 +302,9 @@ func TestABaggedTrunkSegmentTakesTheCardTheRoutesOfItsParcelsCarry(t *testing.T)
 	}
 	deps := func(units scUnits, routes scRoutesByParcel) adapter.SupplierCostCardDeps {
 		return adapter.SupplierCostCardDeps{
-			Members: scMembers{members: []string{"SYN-CU-01"}},
-			Entries: scEntryOf{object: "SYN-CU-01", releasing: "SYN-NODE-A", onward: "SYN-NODE-C"},
+			Members:  scMembers{members: []string{"SYN-CU-01"}},
+			Segments: scActions{},
+			Entries:  scEntryOf{object: "SYN-CU-01", releasing: "SYN-NODE-A", onward: "SYN-NODE-C"},
 			// 袋里的包裹各有一笔末端渠道的面单交易，译出的卡不在这份协议里，不该挡住按路由收窄。
 			Labels: scLabels{"SYN-PARCEL-01": {scLabel(t, "SYN-LT-01", "SYN-PARCEL-01", "SYN-OTHER-PROVIDER", "SYN-PLAN-OTHER/v1", true)}},
 			Routes: routes,

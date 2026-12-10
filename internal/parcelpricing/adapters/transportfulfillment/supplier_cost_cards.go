@@ -15,15 +15,41 @@ import (
 	tfports "go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
-// SupplierCostCardDeps 是协议约定了几张卡时，选卡依据要问的四家：发生项的成员与段、对象进段时的交接节点（运输履约），包裹的
-// 面单交易（小包托运），包裹路由逐腿挂的成本卡（网络路由），成员是集运单元时袋里装着哪几件（节点作业）。约定了哪几张卡不在
-// 这里问：结算发起时已钉在请求上。
+// SupplierCostCardDeps 是协议约定了几张卡时，选卡依据要问的四家：发生项的成员与段、段登记时声明的服务动作、对象进段时的交接
+// 节点（运输履约），包裹的面单交易（小包托运），包裹路由逐腿挂的成本卡（网络路由），成员是集运单元时袋里装着哪几件（节点作业）。
+// 约定了哪几张卡不在这里问：结算发起时已钉在请求上。
 type SupplierCostCardDeps struct {
-	Members tfports.ChargeOccurrenceMemberView
-	Entries tfports.SegmentEntryView
-	Labels  psports.LabelTransactionsByParcelView
-	Routes  nrports.RouteLegCostCardView
-	Units   UnitParcelsView
+	Members  tfports.ChargeOccurrenceMemberView
+	Segments SegmentServiceActionView
+	Entries  tfports.SegmentEntryView
+	Labels   psports.LabelTransactionsByParcelView
+	Routes   nrports.RouteLegCostCardView
+	Units    UnitParcelsView
+}
+
+// SegmentServiceActionView 答一段成立时登记方声明的服务动作；未声明 declared 为假。真实装配用 SegmentServiceActions 包运输
+// 履约的段登记册。
+type SegmentServiceActionView interface {
+	SegmentServiceAction(ctx context.Context, tenant tfdomain.TenantID, segment tfdomain.FulfillmentSegmentReference) (action tfdomain.SegmentServiceAction, declared bool, err error)
+}
+
+// SegmentRecords 是段登记册的只读那一半，tfpostgres.FulfillmentSegments 天然满足它。
+type SegmentRecords interface {
+	FindByKey(ctx context.Context, key tfports.FulfillmentSegmentKey) (tfports.FulfillmentSegmentRecord, bool, error)
+}
+
+// SegmentServiceActions 从段登记册读回的段上取服务动作。段读不到答未声明：选卡照未声明的段办，不因此停住。
+type SegmentServiceActions struct{ Records SegmentRecords }
+
+func (actions SegmentServiceActions) SegmentServiceAction(
+	ctx context.Context, tenant tfdomain.TenantID, segment tfdomain.FulfillmentSegmentReference,
+) (tfdomain.SegmentServiceAction, bool, error) {
+	record, found, err := actions.Records.FindByKey(ctx, tfports.FulfillmentSegmentKey{TenantID: tenant, Segment: segment})
+	if err != nil || !found {
+		return tfdomain.SegmentServiceActionUndeclared, false, err
+	}
+	action, declared := record.Segment.ServiceAction()
+	return action, declared, nil
 }
 
 // UnitParcelsView 答一件对象在某一刻是不是集运单元、袋里装着哪几件包裹（套袋逐层展开）；成员按什么时间算、实物认成哪件包裹
@@ -36,8 +62,9 @@ type UnitParcelsView interface {
 //
 // 协议只约定一张卡时不再往下问：那一张就是答案。约定了几张时，按这一段的事实收到其中一张——2026-12-09 用户定的两条：
 // 末端段认这件包裹的面单交易译出的价卡（换哪个渠道是出面单那一刻定的）；干线段认路由上落在这一段起止之间那几腿挂的成本卡
-// （哪一腿用哪张是路由判断时定的）。两边都只认协议约定了的卡，别家的面单交易、别家的腿因此自然落空。有面单交易译出约定的卡
-// 就按它，没有才看路由。
+// （哪一腿用哪张是路由判断时定的）。两边都只认协议约定了的卡，别家的面单交易、别家的腿因此自然落空。段是不是末端段只认段成立
+// 时声明的服务动作：声明了节点间运输或场外揽收的段不看面单交易——同一家既跑干线又出末端面单、两张卡约定在同一份协议里时，
+// 不这样分，干线段会被收到末端卡上，价错了也没有一处显出来。没声明的段有面单交易译出约定的卡就按它，没有才看路由。
 // 发生项有几件成员时，每一件都得指向同一张卡才算收窄；各指各的、或哪一件没有事实，就不收窄，交选卡在约定的几张里答。
 // 成员是集运单元时（干线上走的常是一只袋），按发生那一刻展开成袋里的包裹逐件照这两条问：袋子自己没有面单交易也没有路由，
 // 进段的交出节点与去向取袋子自己的那份交接，腿取各件自己的路由；各件指向同一张卡、依据也相同才算收窄，袋里有认不出的实物就
@@ -47,8 +74,8 @@ type SupplierCostCards struct {
 }
 
 func NewSupplierCostCards(deps SupplierCostCardDeps) (*SupplierCostCards, error) {
-	if deps.Members == nil || deps.Entries == nil || deps.Labels == nil || deps.Routes == nil || deps.Units == nil {
-		return nil, fmt.Errorf("parcel pricing: supplier cost cards need member, segment entry, label, route and unit views")
+	if deps.Members == nil || deps.Segments == nil || deps.Entries == nil || deps.Labels == nil || deps.Routes == nil || deps.Units == nil {
+		return nil, fmt.Errorf("parcel pricing: supplier cost cards need member, segment service action, segment entry, label, route and unit views")
 	}
 	return &SupplierCostCards{deps: deps}, nil
 }
@@ -86,9 +113,14 @@ func (cards *SupplierCostCards) LoadSupplierCostCards(
 	if err != nil {
 		return none, fmt.Errorf("load supplier cost cards: segment: %w", err)
 	}
+	action, declared, err := cards.deps.Segments.SegmentServiceAction(ctx, key.TenantID, segment)
+	if err != nil {
+		return none, fmt.Errorf("load supplier cost cards: segment service action: %w", err)
+	}
+	ask := segmentQuestion{segment: segment, labels: !declared || action == tfdomain.SegmentServesFinalDelivery, agreedPlan: agreedPlan}
 	chosen, basis := "", ""
 	for _, member := range members.Members {
-		plan, from, err := cards.memberCard(ctx, key.TenantID, segment, member, members.OccurredAt, agreedPlan)
+		plan, from, err := cards.memberCard(ctx, key.TenantID, ask, member, members.OccurredAt)
 		if err != nil {
 			return none, err
 		}
@@ -101,21 +133,27 @@ func (cards *SupplierCostCards) LoadSupplierCostCards(
 	return result, nil
 }
 
+// segmentQuestion 是一段对每件成员都相同的那几格：哪一段、这一段看不看面单交易、协议约定了哪几张卡（按方案标识）。
+type segmentQuestion struct {
+	segment    tfdomain.FulfillmentSegmentReference
+	labels     bool
+	agreedPlan map[string]bool
+}
+
 // memberCard 答一件成员在这一段该用的方案标识与依据，答空即没有能收窄到一张的事实。成员是集运单元时展开成袋里的包裹逐件问。
 func (cards *SupplierCostCards) memberCard(
 	ctx context.Context,
 	tenant tfdomain.TenantID,
-	segment tfdomain.FulfillmentSegmentReference,
+	ask segmentQuestion,
 	member tfdomain.CarriedObjectReference,
 	at time.Time,
-	agreedPlan map[string]bool,
 ) (string, string, error) {
 	unit, parcels, unresolved, err := cards.deps.Units.ParcelsInUnitAt(ctx, tenant.String(), member.String(), at)
 	if err != nil {
 		return "", "", fmt.Errorf("load supplier cost cards: unit parcels: %w", err)
 	}
 	if !unit {
-		return cards.segmentCard(ctx, tenant, segment, member, member, agreedPlan)
+		return cards.segmentCard(ctx, tenant, ask, member, member)
 	}
 	if unresolved || len(parcels) == 0 {
 		return "", "", nil
@@ -126,7 +164,7 @@ func (cards *SupplierCostCards) memberCard(
 		if err != nil {
 			return "", "", nil
 		}
-		plan, from, err := cards.segmentCard(ctx, tenant, segment, member, parcel, agreedPlan)
+		plan, from, err := cards.segmentCard(ctx, tenant, ask, member, parcel)
 		if err != nil {
 			return "", "", err
 		}
@@ -142,16 +180,17 @@ func (cards *SupplierCostCards) memberCard(
 func (cards *SupplierCostCards) segmentCard(
 	ctx context.Context,
 	tenant tfdomain.TenantID,
-	segment tfdomain.FulfillmentSegmentReference,
+	ask segmentQuestion,
 	entered tfdomain.CarriedObjectReference,
 	parcel tfdomain.CarriedObjectReference,
-	agreedPlan map[string]bool,
 ) (string, string, error) {
-	plan, err := cards.labelCard(ctx, tenant.String(), parcel.String(), agreedPlan)
-	if err != nil || plan != "" {
-		return plan, ppports.SegmentCardFromLabelTransaction, err
+	if ask.labels {
+		plan, err := cards.labelCard(ctx, tenant.String(), parcel.String(), ask.agreedPlan)
+		if err != nil || plan != "" {
+			return plan, ppports.SegmentCardFromLabelTransaction, err
+		}
 	}
-	plan, err = cards.routeCard(ctx, tenant, segment, entered, parcel, agreedPlan)
+	plan, err := cards.routeCard(ctx, tenant, ask.segment, entered, parcel, ask.agreedPlan)
 	return plan, ppports.SegmentCardFromRouteLeg, err
 }
 
