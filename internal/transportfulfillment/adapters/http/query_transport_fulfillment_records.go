@@ -55,6 +55,18 @@ type ReviewCatalogueReader interface {
 	ListPendingAttemptResults(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.PendingAttemptResultRow], error)
+	ListActualFulfillmentSegments(
+		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow], error)
+	ListFulfillmentParticipations(
+		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow], error)
+	ListActualCarrierJudgmentVersions(
+		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow], error)
+	ListSegmentCommissionAdoptions(
+		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow], error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义。
@@ -90,12 +102,19 @@ const (
 	registryBookingRequest            = "booking-request"
 	registryBookingAnswerBounce       = "booking-answer-bounce"
 	registryPendingAttemptResult      = "pending-attempt-result"
+	registryActualFulfillmentSegment  = "actual-fulfillment-segment"
+	registryFulfillmentParticipation  = "fulfillment-participation"
+	registryActualCarrierJudgment     = "actual-carrier-judgment"
+	registrySegmentCommissionAdoption = "segment-commission-adoption"
 )
 
 // NewQueryTransportFulfillmentRecordsEndpoint 交回运输履约查阅页各本册子的 HTTP
 // 入口（GET /transport-fulfillment-records，票 admin-skeleton-closure-batch/05；总单一格
 // 由 ADR-0113 决定六补入，周期安排与运输准备结果两格由 ADR-0201 补入，订舱一格由票
 // demo-chain-gaps/48、承运答复挡回一格由票 demo-chain-gaps/167 补入）。
+//
+// 实际履约段、履约参与、实际承运商判断与段采用委托四格是运输段工作台与运单旅程读的那一组（ports.ActualFulfillmentSegmentPages
+// 头注）；段由控制事实成立，这四格同样零登记零编辑。
 //
 // 本页是治理查阅面，不是一线作业端（ADR-0021）：实时现场作业走设备渠道的命令端点，
 // 本端点零登记零编辑动作，只上列已登记的履约判断与事实。册名封闭集只有有表的册：
@@ -176,6 +195,14 @@ func NewQueryTransportFulfillmentRecordsEndpoint(
 			serveBookingAnswerBounces(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryPendingAttemptResult:
 			servePendingAttemptResults(response, request, reader, tenant, query.Limit, pageQuery)
+		case registryActualFulfillmentSegment:
+			serveActualFulfillmentSegments(response, request, reader, tenant, query.Limit, pageQuery)
+		case registryFulfillmentParticipation:
+			serveFulfillmentParticipations(response, request, reader, tenant, query.Limit, pageQuery)
+		case registryActualCarrierJudgment:
+			serveActualCarrierJudgments(response, request, reader, tenant, query.Limit, pageQuery)
+		case registrySegmentCommissionAdoption:
+			serveSegmentCommissionAdoptions(response, request, reader, tenant, query.Limit, pageQuery)
 		}
 	})
 }
@@ -196,6 +223,10 @@ var recordsCatalogues = map[string]*cataloguepage.Catalogue{
 	registryBookingRequest:            ports.BookingRequestPages,
 	registryBookingAnswerBounce:       ports.BookingAnswerBouncePages,
 	registryPendingAttemptResult:      ports.PendingAttemptResultPages,
+	registryActualFulfillmentSegment:  ports.ActualFulfillmentSegmentPages,
+	registryFulfillmentParticipation:  ports.FulfillmentParticipationPages,
+	registryActualCarrierJudgment:     ports.ActualCarrierJudgmentPages,
+	registrySegmentCommissionAdoption: ports.SegmentCommissionAdoptionPages,
 }
 
 func serveTransportSchedules(

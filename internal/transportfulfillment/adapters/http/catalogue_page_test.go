@@ -232,6 +232,10 @@ func TestEveryRecordsRegistryIsItsOwnCatalogue(t *testing.T) {
 		{"booking-request", ports.BookingRequestPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-BOOKING-1"}}},
 		{"booking-answer-bounce", ports.BookingAnswerBouncePages, cataloguepage.Position{Value: at, Identity: []string{"SYN-PARTY-1", "SYN-BOOKING-1", "SYN-ANSWER-1", "1"}}},
 		{"pending-attempt-result", ports.PendingAttemptResultPages, cataloguepage.Position{Value: at, Identity: []string{"PICKUP", "SYN-ATTEMPT-1", "SYN-PARCEL-1", "SYN-DEVICE-1/1"}}},
+		{"actual-fulfillment-segment", ports.ActualFulfillmentSegmentPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-SEGMENT-1"}}},
+		{"fulfillment-participation", ports.FulfillmentParticipationPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-SEGMENT-1", "SYN-PARCEL-1", "SYN-HANDOVER/v1"}}},
+		{"actual-carrier-judgment", ports.ActualCarrierJudgmentPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-SEGMENT-1", "2"}}},
+		{"segment-commission-adoption", ports.SegmentCommissionAdoptionPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-SEGMENT-1", "1"}}},
 	}
 	if len(cases) != len(fulfillmentRegistries) {
 		t.Fatalf("对照表与 registry 封闭集不一样长：%d 对 %d", len(cases), len(fulfillmentRegistries))

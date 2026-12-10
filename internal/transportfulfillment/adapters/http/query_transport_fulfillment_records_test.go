@@ -156,6 +156,34 @@ func (stub unreachableReviewCatalogue) ListPendingAttemptResults(
 	return cataloguepage.Result[ports.PendingAttemptResultRow]{}, nil
 }
 
+func (stub unreachableReviewCatalogue) ListActualFulfillmentSegments(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow], error) {
+	stub.refuse("actual fulfillment segment")
+	return cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow]{}, nil
+}
+
+func (stub unreachableReviewCatalogue) ListFulfillmentParticipations(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow], error) {
+	stub.refuse("fulfillment participation")
+	return cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow]{}, nil
+}
+
+func (stub unreachableReviewCatalogue) ListActualCarrierJudgmentVersions(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow], error) {
+	stub.refuse("actual carrier judgment")
+	return cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow]{}, nil
+}
+
+func (stub unreachableReviewCatalogue) ListSegmentCommissionAdoptions(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow], error) {
+	stub.refuse("segment commission adoption")
+	return cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow]{}, nil
+}
+
 // stubReviewCatalogue 是各本册子的读口替身，记下读口收到的键与查询对象。答复的总数即给定的行数，next 是给定的下一游标。
 type stubReviewCatalogue struct {
 	schedules       []ports.TransportScheduleCatalogueRow
@@ -171,6 +199,11 @@ type stubReviewCatalogue struct {
 	bookings        []ports.BookingRequestCatalogueRow
 	bounces         []ports.BookingAnswerBounceCatalogueRow
 	pendingResults  []ports.PendingAttemptResultRow
+	segments        []ports.ActualFulfillmentSegmentCatalogueRow
+	participations  []ports.FulfillmentParticipationCatalogueRow
+	judgments       []ports.ActualCarrierJudgmentVersionRow
+	adoptions       []ports.SegmentCommissionAdoptionCatalogueRow
+	facets          cataloguepage.Facets
 	next            string
 	err             error
 
@@ -187,7 +220,7 @@ func stubPage[Row any](
 	if stub.err != nil {
 		return cataloguepage.Result[Row]{}, stub.err
 	}
-	return cataloguepage.Result[Row]{Rows: rows, Next: stub.next, Total: int64(len(rows))}, nil
+	return cataloguepage.Result[Row]{Rows: rows, Next: stub.next, Total: int64(len(rows)), Facets: stub.facets}, nil
 }
 
 func (stub *stubReviewCatalogue) ListTransportSchedules(
@@ -268,6 +301,30 @@ func (stub *stubReviewCatalogue) ListPendingAttemptResults(
 	return stubPage(stub, tenant, limit, query, stub.pendingResults)
 }
 
+func (stub *stubReviewCatalogue) ListActualFulfillmentSegments(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.ActualFulfillmentSegmentCatalogueRow], error) {
+	return stubPage(stub, tenant, limit, query, stub.segments)
+}
+
+func (stub *stubReviewCatalogue) ListFulfillmentParticipations(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.FulfillmentParticipationCatalogueRow], error) {
+	return stubPage(stub, tenant, limit, query, stub.participations)
+}
+
+func (stub *stubReviewCatalogue) ListActualCarrierJudgmentVersions(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.ActualCarrierJudgmentVersionRow], error) {
+	return stubPage(stub, tenant, limit, query, stub.judgments)
+}
+
+func (stub *stubReviewCatalogue) ListSegmentCommissionAdoptions(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow], error) {
+	return stubPage(stub, tenant, limit, query, stub.adoptions)
+}
+
 func recordsEndpoint(register *stubReviewCatalogue) http.Handler {
 	return tfhttp.NewQueryTransportFulfillmentRecordsEndpoint(grantedIntake(), register)
 }
@@ -298,6 +355,7 @@ var fulfillmentRegistries = []string{
 	"transport-schedule", "transport-schedule-template", "capacity-pool", "transport-handover", "effective-delivery",
 	"carrier-master-document", "transport-preparation", "delivery-dispatch-pending", "delivery-dispatch-reask-cadence",
 	"actual-fulfillment-unformed", "booking-request", "booking-answer-bounce", "pending-attempt-result",
+	"actual-fulfillment-segment", "fulfillment-participation", "actual-carrier-judgment", "segment-commission-adoption",
 }
 
 const fulfillmentTarget = "/transport-fulfillment-records?registry=transport-schedule"
@@ -832,6 +890,10 @@ func TestEmptyFulfillmentRegistersAnswerEmptyArrays(t *testing.T) {
 		"booking-request":                 "bookings",
 		"booking-answer-bounce":           "bounces",
 		"pending-attempt-result":          "results",
+		"actual-fulfillment-segment":      "segments",
+		"fulfillment-participation":       "participations",
+		"actual-carrier-judgment":         "judgments",
+		"segment-commission-adoption":     "adoptions",
 	} {
 		t.Run(registry, func(t *testing.T) {
 			register := &stubReviewCatalogue{}

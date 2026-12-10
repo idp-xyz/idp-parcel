@@ -544,6 +544,42 @@ func (unwiredTransportFulfillmentRecords) ListDeliveryDispatchReaskCadences(
 	return cataloguepage.Result[tfports.DeliveryDispatchReaskCadenceRecord]{}, errOrchestrationNotWired
 }
 
+func (unwiredTransportFulfillmentRecords) ListActualFulfillmentSegments(
+	context.Context,
+	tfdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfports.ActualFulfillmentSegmentCatalogueRow], error) {
+	return cataloguepage.Result[tfports.ActualFulfillmentSegmentCatalogueRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredTransportFulfillmentRecords) ListFulfillmentParticipations(
+	context.Context,
+	tfdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfports.FulfillmentParticipationCatalogueRow], error) {
+	return cataloguepage.Result[tfports.FulfillmentParticipationCatalogueRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredTransportFulfillmentRecords) ListActualCarrierJudgmentVersions(
+	context.Context,
+	tfdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfports.ActualCarrierJudgmentVersionRow], error) {
+	return cataloguepage.Result[tfports.ActualCarrierJudgmentVersionRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredTransportFulfillmentRecords) ListSegmentCommissionAdoptions(
+	context.Context,
+	tfdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfports.SegmentCommissionAdoptionCatalogueRow], error) {
+	return cataloguepage.Result[tfports.SegmentCommissionAdoptionCatalogueRow]{}, errOrchestrationNotWired
+}
+
 func (unwiredTransportFulfillmentRecords) ListActualFulfillmentUnformed(
 	context.Context,
 	tfdomain.TenantID,

@@ -383,4 +383,37 @@ type ReviewCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[PendingAttemptResultRow], error)
+
+	// ListActualFulfillmentSegments 上列实际履约段，一段一行，带派生的段状况、当前承运商判断与最新一代采用
+	// （ActualFulfillmentSegmentPages）。
+	ListActualFulfillmentSegments(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[ActualFulfillmentSegmentCatalogueRow], error)
+
+	// ListFulfillmentParticipations 上列履约参与的各版本（FulfillmentParticipationPages）。
+	ListFulfillmentParticipations(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[FulfillmentParticipationCatalogueRow], error)
+
+	// ListActualCarrierJudgmentVersions 上列实际承运商判断的各版本（ActualCarrierJudgmentPages）。
+	ListActualCarrierJudgmentVersions(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[ActualCarrierJudgmentVersionRow], error)
+
+	// ListSegmentCommissionAdoptions 上列段采用委托的各代，连同解除（SegmentCommissionAdoptionPages）。
+	ListSegmentCommissionAdoptions(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[SegmentCommissionAdoptionCatalogueRow], error)
 }
