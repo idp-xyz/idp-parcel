@@ -31,6 +31,7 @@ const workbenchListLimit = 500
 
 // 当前采用取最新一代、且这一代没被解除；解除之后还没再采用的段答没采用。承运方取把货送进段的那次交接的接收方——
 // 段由交接形成时，接收方就是在这一段上承担控制的一方。实际履约发生项的范围就是段（ADR-0209 决定二），按范围数。
+// 链头是没有哪一版接在它后面的那一版：版本号是文本，按字面排到 V10 就错了，所以不取最大值。
 const workbenchSegmentsSQL = `
 SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed,
        (SELECT handover.received_by FROM transport_fulfillment.transport_handover AS handover
@@ -48,6 +49,20 @@ SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed
        (SELECT count(DISTINCT occurrence.occurrence_ref) FROM transport_fulfillment.transport_charge_occurrence AS occurrence
          WHERE occurrence.tenant_id = segment.tenant_id AND occurrence.scope_ref = segment.segment_ref
            AND occurrence.reason = 'ACTUAL_FULFILLMENT'),
+       COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                          'occurrence', head.occurrence_ref, 'version', head.validity_version, 'agreement', head.agreement_ref,
+                          'journey', head.journey_ref, 'invalidated', head.revision_kind IS NOT DISTINCT FROM 'INVALIDATED',
+                          'objects', COALESCE((SELECT jsonb_agg(member.object_ref ORDER BY member.object_ref)
+                                                 FROM transport_fulfillment.transport_charge_occurrence_member AS member
+                                                WHERE member.tenant_id = head.tenant_id AND member.occurrence_ref = head.occurrence_ref
+                                                  AND member.validity_version = head.validity_version), '[]'::jsonb))
+                        ORDER BY head.occurrence_ref)
+                   FROM transport_fulfillment.transport_charge_occurrence AS head
+                  WHERE head.tenant_id = segment.tenant_id AND head.scope_ref = segment.segment_ref
+                    AND head.reason = 'ACTUAL_FULFILLMENT'
+                    AND NOT EXISTS (SELECT 1 FROM transport_fulfillment.transport_charge_occurrence AS successor
+                                     WHERE successor.tenant_id = head.tenant_id AND successor.occurrence_ref = head.occurrence_ref
+                                       AND successor.corrects_version = head.validity_version)), '[]'::jsonb),
        (SELECT unformed.reason FROM transport_fulfillment.actual_fulfillment_unformed AS unformed
          WHERE unformed.tenant_id = segment.tenant_id AND unformed.segment_ref = segment.segment_ref
            AND unformed.state = 'UNFORMED'
@@ -69,11 +84,19 @@ SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed
  LIMIT $2`
 
 const workbenchCommissionsSQL = `
-SELECT commission_id, COALESCE(document_number, ''), provider_ref, COALESCE(agreement_object, ''), COALESCE(agreement_version, ''),
-       members, submitted_at, started_at, cancelled_at IS NOT NULL
-  FROM transport_fulfillment.transport_commission
- WHERE tenant_id = $1
- ORDER BY submitted_at DESC, commission_id
+SELECT commission.commission_id, COALESCE(commission.document_number, ''), commission.provider_ref,
+       COALESCE(commission.agreement_object, ''), COALESCE(commission.agreement_version, ''),
+       commission.members, commission.submitted_at, commission.started_at, commission.cancelled_at IS NOT NULL,
+       COALESCE(revision.revision, 0), COALESCE(revision.successor_version, ''), revision.applies_from
+  FROM transport_fulfillment.transport_commission AS commission
+  LEFT JOIN LATERAL (
+        SELECT latest.revision, latest.successor_version, latest.applies_from
+          FROM transport_fulfillment.transport_commission_agreement_revision AS latest
+         WHERE latest.tenant_id = commission.tenant_id AND latest.commission_id = commission.commission_id
+         ORDER BY latest.revision DESC LIMIT 1
+       ) AS revision ON true
+ WHERE commission.tenant_id = $1
+ ORDER BY commission.submitted_at DESC, commission.commission_id
  LIMIT $2`
 
 func (workbench *CommissionWorkbench) ReadCommissionWorkbench(
@@ -92,16 +115,20 @@ func (workbench *CommissionWorkbench) ReadCommissionWorkbench(
 	for rows.Next() {
 		var row ports.CommissionWorkbenchSegment
 		var carrier, commission, unformed *string
-		var objects []byte
+		var objects, heads []byte
 		var startedAt *time.Time
 		if err := rows.Scan(&row.Segment, &row.ServiceAction, &row.Closed, &carrier, &objects, &startedAt,
-			&commission, &row.Generation, &row.Occurrences, &unformed); err != nil {
+			&commission, &row.Generation, &row.Occurrences, &heads, &unformed); err != nil {
 			rows.Close()
 			return nil, nil, fmt.Errorf("读实际履约段：%w", err)
 		}
 		if err := json.Unmarshal(objects, &row.Objects); err != nil {
 			rows.Close()
 			return nil, nil, fmt.Errorf("段 %s 的对象不成形：%w", row.Segment, err)
+		}
+		if row.Heads, err = workbenchHeads(heads); err != nil {
+			rows.Close()
+			return nil, nil, fmt.Errorf("段 %s 的发生项链头不成形：%w", row.Segment, err)
 		}
 		row.Carrier, row.Commission, row.Unformed = deref(carrier), deref(commission), deref(unformed)
 		if startedAt != nil {
@@ -123,9 +150,9 @@ func (workbench *CommissionWorkbench) ReadCommissionWorkbench(
 	for rows.Next() {
 		var row ports.CommissionWorkbenchCommission
 		var members []byte
-		var startedAt *time.Time
+		var startedAt, revisedFrom *time.Time
 		if err := rows.Scan(&row.Commission, &row.DocumentNumber, &row.Provider, &row.AgreementObject, &row.AgreementVersion,
-			&members, &row.SubmittedAt, &startedAt, &row.Cancelled); err != nil {
+			&members, &row.SubmittedAt, &startedAt, &row.Cancelled, &row.Revision, &row.RevisedVersion, &revisedFrom); err != nil {
 			return nil, nil, fmt.Errorf("读运输委托：%w", err)
 		}
 		if err := json.Unmarshal(members, &row.Members); err != nil {
@@ -134,9 +161,31 @@ func (workbench *CommissionWorkbench) ReadCommissionWorkbench(
 		if startedAt != nil {
 			row.StartedAt, row.HasStarted = *startedAt, true
 		}
+		if revisedFrom != nil {
+			row.RevisedFrom = *revisedFrom
+		}
 		commissions = append(commissions, row)
 	}
 	return segments, commissions, rows.Err()
+}
+
+func workbenchHeads(document []byte) ([]ports.CommissionWorkbenchOccurrence, error) {
+	var bodies []struct {
+		Occurrence  string   `json:"occurrence"`
+		Version     string   `json:"version"`
+		Agreement   string   `json:"agreement"`
+		Journey     string   `json:"journey"`
+		Objects     []string `json:"objects"`
+		Invalidated bool     `json:"invalidated"`
+	}
+	if err := json.Unmarshal(document, &bodies); err != nil {
+		return nil, err
+	}
+	heads := make([]ports.CommissionWorkbenchOccurrence, 0, len(bodies))
+	for _, body := range bodies {
+		heads = append(heads, ports.CommissionWorkbenchOccurrence(body))
+	}
+	return heads, nil
 }
 
 func deref(value *string) string {

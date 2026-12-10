@@ -21,8 +21,8 @@ import (
 
 // settlementParameterRegistrar 是结算参数在线登记口背后的那一组登记用例。装法照受控批量口 parcel-settlement-register 的
 // buildRegistrar：同一组用例、同一只启用范围的门、同一批交接口——SELL 计费时点、费用项目映射、BUY 触发与实测差异采用落行时同笔交
-// 「评价参数已登记」，停着的计费由它续办；结算账户与受理前估价采用各交自己那封信。在线口只开参数册，资金采用、映射、核销与续办仍只走
-// 受控批量口（ADR-0236 决定七）。
+// 「评价参数已登记」，停着的计费由它续办；结算账户与受理前估价采用各交自己那封信。这里只装参数册；运营续办另装在
+// onlineEvaluationResume，资金的采用、映射与核销走运营决定口。
 type settlementParameterRegistrar struct {
 	accounts         *application.RegisterSettlementAccountHandler
 	catalogues       *application.RegisterSettlementCatalogueHandler

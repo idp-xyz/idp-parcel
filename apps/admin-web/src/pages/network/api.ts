@@ -69,6 +69,24 @@ export interface NetworkVersionRecord {
   source?: string;
   effectiveAt?: string;
   liftedAt?: string;
+  /** 线路这一版逐段挂的成本依据；只有线路族带，没登是空数组。 */
+  costBases?: LineCostBasisRecord[];
+  /** 线路这一版逐段登的计价区域（ADR-0189）；只有线路族带，没登是空数组。 */
+  legPricingZones?: LegPricingZoneRecord[];
+}
+
+/** 线路一段挂的成本依据。段号是 segments 的下标，段链之后那一位是交付段。 */
+export interface LineCostBasisRecord {
+  segmentIndex: number;
+  kind: string;
+  reference: string;
+}
+
+/** 线路一段登的计价区域：这一段所引的价卡没绑分区目录时，计价按这个区计。段号口径同成本依据。 */
+export interface LegPricingZoneRecord {
+  segmentIndex: number;
+  zone: string;
+  basis: string;
 }
 
 export interface NetworkCatalogListResponseBody {
@@ -145,6 +163,19 @@ export function registerNetworkCatalogVersion(
   );
 }
 
+/** 段计价区域的登记口：区域挂在线路版本的段上，不是一族版本，所以不在 networkRegistrationEndpoints 里。 */
+export const legPricingZoneRegistrationEndpoint = '/network-catalog-leg-pricing-zone-registrations';
+
+export interface LegPricingZoneRegistration {
+  line_code: string;
+  version: number;
+  zones: { segment_index: number; zone: string; basis: string }[];
+}
+
+export function registerLegPricingZones(request: LegPricingZoneRegistration): Promise<ApiResult<RegistrationResponseBody>> {
+  return postMasterData<RegistrationResponseBody>(legPricingZoneRegistrationEndpoint, request);
+}
+
 /**
  * 登记答案代数（`application.RegisterCatalogOutcome` 原名），逐格中文。
  *
@@ -189,7 +220,8 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
   NODE_ROLES_WITHOUT_COVERAGE: '没写覆盖国家就写了揽收或派送网点；先写覆盖国家',
   CALENDAR_CONTENT_OUT_OF_RANGE: '日历里有数不对：截单与派送出车时刻要在当天之内，处理、衔接和派送时长不能是负数；改那个数',
   COST_BASIS_MALFORMED: '逐段成本写法不对：段号要在线路之内、同一段只写一条、种类与引用都要填；改那一行',
-  LEG_ZONE_MALFORMED: '段计价区域写法不对：段号不能为负、同一段只写一次、区域与依据都要填；改那一行',
+  LEG_ZONE_MALFORMED: '段计价区域写法不对：段号不能为负、同一段只写一次、区域与依据都要填，区域前后不能带空格；改那一行',
+  LEG_ZONE_ALREADY_REGISTERED: '这一段已经登过计价区域；登过的不能改，要换区域就登一个新的线路版本，在新版上登',
   LEG_ZONE_WITHOUT_COST_BASIS: '给一段写了计价区域，但这一段没挂成本，或线路版本还没登；先给这一段挂上成本',
 };
 

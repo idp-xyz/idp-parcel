@@ -1160,6 +1160,13 @@ func (unwiredNetworkCatalogRegistration) RegisterRouteStrategyVersion(
 	return networkapp.RegisterCatalogResult{}, errOrchestrationNotWired
 }
 
+func (unwiredNetworkCatalogRegistration) RegisterLegPricingZones(
+	context.Context,
+	networkapp.RegisterLegPricingZonesCommand,
+) (networkapp.RegisterCatalogResult, error) {
+	return networkapp.RegisterCatalogResult{}, errOrchestrationNotWired
+}
+
 // 关务四类配置登记的命令占位（票 admin-write-faces/02 切片 02b）。四个类型分立，随
 // 生产侧的四个事务包装：合成一个会让装配测试盖不住「某一格接错了编排」。
 type unwiredInterpretationRuleRegistration struct{}
@@ -1651,6 +1658,14 @@ func (unwiredNetworkCatalogue) ListRouteStrategyVersions(
 	cataloguepage.Query,
 ) (cataloguepage.Result[networkports.RouteStrategyDefinitionVersion], error) {
 	return cataloguepage.Result[networkports.RouteStrategyDefinitionVersion]{}, errOrchestrationNotWired
+}
+
+func (unwiredNetworkCatalogue) LoadLineLegs(
+	context.Context,
+	networkdomain.TenantID,
+	[]networkports.LineVersionKey,
+) (map[networkports.LineVersionKey]networkports.LineLegs, error) {
+	return nil, errOrchestrationNotWired
 }
 
 // unwiredRoutePlans 是路由判断两册列表读口的占位，方法表与

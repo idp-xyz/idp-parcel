@@ -692,6 +692,12 @@ func TestLegPricingZonesRegisterOnlyWellFormedRowsOnCostBasedSegments(t *testing
 		t.Fatalf("没挂依据：refusal=%s err=%v", result.RefusalReason(), err)
 	}
 
+	taken := &catalogRegistryDouble{zonesErr: fmt.Errorf("segment 0: %w", ports.ErrLegPricingZoneAlreadyRegistered)}
+	result, err = newCatalogRegistration(t, taken).RegisterLegPricingZones(t.Context(), command(valid))
+	if err != nil || result.RefusalReason() != application.CatalogLegZoneAlreadyRegistered {
+		t.Fatalf("已登过：refusal=%s err=%v", result.RefusalReason(), err)
+	}
+
 	boom := errors.New("leg pricing zone store is down")
 	_, err = newCatalogRegistration(t, &catalogRegistryDouble{zonesErr: boom}).RegisterLegPricingZones(t.Context(), command(valid))
 	if !errors.Is(err, boom) {

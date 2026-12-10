@@ -113,6 +113,15 @@ func (registration transactionalNetworkCatalogRegistration) RegisterRouteStrateg
 	})
 }
 
+func (registration transactionalNetworkCatalogRegistration) RegisterLegPricingZones(
+	ctx context.Context,
+	command networkapp.RegisterLegPricingZonesCommand,
+) (networkapp.RegisterCatalogResult, error) {
+	return registration.withinTransaction(ctx, func(txCtx context.Context) (networkapp.RegisterCatalogResult, error) {
+		return registration.inner.RegisterLegPricingZones(txCtx, command)
+	})
+}
+
 // buildNetworkCatalogRegistrationOrchestration 装配七个 `/network-catalog-*-registrations`
 // 的真编排（ADR-0085，票 admin-write-faces/02 切片 02a）。接真不等墙降：未配置 Intake
 // 拒在编排之前，接入渠道就位前编排一次也不会被调到——墙降那笔工作换的只是 Intake。

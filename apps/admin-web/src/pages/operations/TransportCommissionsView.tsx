@@ -23,8 +23,9 @@ import {
 const info = moduleInfoById['transport-fulfillment-review'];
 
 /**
- * 运输委托签：上面是最近的实际履约段，默认只看还没指定委托的；点一段，下面两张表带上这段的承运方与货。提交委托与逐段采用
- * 之后点「刷新」：已运完的段采用之后由补形成回头形成发生项，形成了几项、或卡在哪，段那一行照实说。
+ * 运输委托签：上面是最近的实际履约段，默认只看还没指定委托的；点一段，下面各张表带上这段的承运方、货、委托与发生项链头。提交委托
+ * 与逐段采用之后点「刷新」：已运完的段采用之后由补形成回头形成发生项，形成了几项、或卡在哪，段那一行照实说。协议改了条款时，委托
+ * 换版、发生项失效与再登三步也在这里，次序就是选册键的次序。
  */
 export function TransportCommissionsView() {
   const names = usePartyNames();
@@ -149,6 +150,11 @@ export function TransportCommissionsView() {
                     <td className="py-2 pr-3">{carrierText(commission.provider)}</td>
                     <td className="py-2 pr-3 font-mono">
                       {commission.agreementObject ?? '—'}@{commission.agreementVersion ?? '—'}
+                      {commission.revisedVersion ? (
+                        <span className="block font-sans text-idpxyz-textMuted">
+                          已换到 {commission.revisedVersion}，自 {commission.revisedFrom ? formatInstant(commission.revisedFrom) : '—'} 起
+                        </span>
+                      ) : null}
                     </td>
                     <td className="py-2 pr-3 font-mono">{commission.members.length} 件</td>
                     <td className="py-2 pr-3 font-mono whitespace-nowrap">{formatInstant(commission.submittedAt)}</td>
@@ -163,7 +169,7 @@ export function TransportCommissionsView() {
 
       <Card>
         <CardHeader>
-          <CardTitle>提交委托与指定</CardTitle>
+          <CardTitle>提交委托、指定与更正</CardTitle>
           {picked ? <p className="type-body text-idpxyz-textMuted">已带入 {picked.segment}：{carrierText(picked.carrier)}，{picked.objects.length} 件。</p> : null}
         </CardHeader>
         <CardContent className="flex flex-col p-0">
@@ -171,7 +177,7 @@ export function TransportCommissionsView() {
             moduleId="transport-fulfillment-review"
             targets={commissionTargets(segments, commissions, agreements, names.party)}
             problemNote={commissionProblemNote}
-            prefillByTarget={commissionPrefill(picked)}
+            prefillByTarget={commissionPrefill(picked, commissions, agreements)}
             pickNonce={pickNonce}
           />
         </CardContent>

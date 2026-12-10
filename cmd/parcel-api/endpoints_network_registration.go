@@ -21,6 +21,7 @@ func init() {
 			"/network-catalog-service-calendar-registrations":        {method: http.MethodPost, face: registryWriteFace()},
 			"/network-catalog-availability-adjustment-registrations": {method: http.MethodPost, face: registryWriteFace()},
 			"/network-catalog-route-strategy-registrations":          {method: http.MethodPost, face: registryWriteFace()},
+			"/network-catalog-leg-pricing-zone-registrations":        {method: http.MethodPost, face: registryWriteFace()},
 		},
 		build: func(sources endpointSources) (networkRegistrationWiring, error) {
 			// 网络七族、关务四类与 VE 六类登记写面编排（票 admin-write-faces/02 切片
@@ -45,6 +46,8 @@ func init() {
 				{Pattern: "/network-catalog-service-calendar-registrations", Handler: networkhttp.NewRegisterServiceCalendarVersionEndpoint(channels.operatorRegistries.network, wiring.networkCatalogRegistration)},
 				{Pattern: "/network-catalog-availability-adjustment-registrations", Handler: networkhttp.NewRegisterAvailabilityAdjustmentEndpoint(channels.operatorRegistries.network, wiring.networkCatalogRegistration)},
 				{Pattern: "/network-catalog-route-strategy-registrations", Handler: networkhttp.NewRegisterRouteStrategyVersionEndpoint(channels.operatorRegistries.network, wiring.networkCatalogRegistration)},
+				// 段计价区域（ADR-0189 决定二）：不随线路版本行走，另一族另一口；族词同登记 CLI 的 `-kind leg-pricing-zone`。
+				{Pattern: "/network-catalog-leg-pricing-zone-registrations", Handler: networkhttp.NewRegisterLegPricingZonesEndpoint(channels.operatorRegistries.network, wiring.networkCatalogRegistration)},
 			}
 		},
 	})

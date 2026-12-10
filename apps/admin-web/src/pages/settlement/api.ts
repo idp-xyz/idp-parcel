@@ -983,3 +983,32 @@ export function listSettlementParameters(): Promise<ApiResult<SettlementParamete
 export function registerSettlementParameter(kind: string, document: unknown): Promise<ApiResult<RegistrationResponseBody>> {
   return postMasterData<RegistrationResponseBody>('/settlement-parameter-registrations', { kind, document });
 }
+
+/** 停着的计费的运营续办口（ADR-0229 决定六）：点名一件包裹（SELL）或一版发生项（BUY），带续办引用；同一个引用再交是重放。 */
+export const evaluationResumeEndpoint = '/settlement-evaluation-resumes';
+
+export interface EvaluationResumeRequest {
+  direction: 'SELL' | 'BUY';
+  parcel?: string;
+  occurrence?: string;
+  occurrenceVersion?: string;
+  resumeReference: string;
+}
+
+/** 续办的一件：停在哪一支、停因、这一次的答案（用例原名）；发出了新请求带它的标识，又停下带新的停因。 */
+export interface ResumedEvaluationRecord {
+  kind: string;
+  cause: string;
+  result: string;
+  request?: string;
+  stillStalledOn?: string;
+}
+
+export interface EvaluationResumeResponseBody {
+  outcome: string;
+  items: ResumedEvaluationRecord[];
+}
+
+export function resumeEvaluation(request: EvaluationResumeRequest): Promise<ApiResult<EvaluationResumeResponseBody>> {
+  return postMasterData<EvaluationResumeResponseBody>(evaluationResumeEndpoint, request);
+}

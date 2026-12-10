@@ -36,7 +36,11 @@ type registrationIntake interface {
 	networkhttp.ServiceCalendarVersionRegistrationIntake
 	networkhttp.AvailabilityAdjustmentRegistrationIntake
 	networkhttp.RouteStrategyVersionRegistrationIntake
+	networkhttp.LegPricingZonesRegistrationIntake
 }
+
+// registrationFamilies 是登记口的族：读口那七族，加段计价区域——区域随线路行并读（ADR-0189），没有自己的读族。
+var registrationFamilies = append(append([]string(nil), allFamilies...), "leg-pricing-zone")
 
 // recordingRegistrationIntake 交回测试预先备好的命令，并记下被调到的是哪一族的方法。
 //
@@ -52,6 +56,7 @@ type recordingRegistrationIntake struct {
 	calendar   ports.ServiceCalendarDefinitionVersion
 	adjustment ports.AvailabilityAdjustmentStatement
 	strategy   ports.RouteStrategyDefinitionVersion
+	zones      application.RegisterLegPricingZonesCommand
 	err        error
 
 	gotFamily string
@@ -127,6 +132,18 @@ func (intake *recordingRegistrationIntake) IntakeRouteStrategyVersionRegistratio
 	return application.RegisterRouteStrategyVersionCommand{TenantID: intake.tenant, Strategy: intake.strategy}, nil
 }
 
+func (intake *recordingRegistrationIntake) IntakeLegPricingZonesRegistration(
+	context.Context, *http.Request,
+) (application.RegisterLegPricingZonesCommand, error) {
+	intake.gotFamily = "leg-pricing-zone"
+	if intake.err != nil {
+		return application.RegisterLegPricingZonesCommand{}, intake.err
+	}
+	command := intake.zones
+	command.TenantID = intake.tenant
+	return command, nil
+}
+
 // registrarDouble 顶替登记编排：记下被调到的是哪一族，交回预置答案。
 //
 // unreachable 置位时被调即失败，用来证「拒在编排之前」的那几格（方法不对、未配置、
@@ -198,6 +215,12 @@ func (double *registrarDouble) RegisterRouteStrategyVersion(
 	context.Context, application.RegisterRouteStrategyVersionCommand,
 ) (application.RegisterCatalogResult, error) {
 	return double.answer("route-strategy")
+}
+
+func (double *registrarDouble) RegisterLegPricingZones(
+	context.Context, application.RegisterLegPricingZonesCommand,
+) (application.RegisterCatalogResult, error) {
+	return double.answer("leg-pricing-zone")
 }
 
 // stubCatalogRegistry 是写入口替身：七个方法同答一格。写入只有成功与错误两格——三道
@@ -275,6 +298,7 @@ func registrationEndpoints(
 		"service-calendar":        networkhttp.NewRegisterServiceCalendarVersionEndpoint(intake, registrar),
 		"availability-adjustment": networkhttp.NewRegisterAvailabilityAdjustmentEndpoint(intake, registrar),
 		"route-strategy":          networkhttp.NewRegisterRouteStrategyVersionEndpoint(intake, registrar),
+		"leg-pricing-zone":        networkhttp.NewRegisterLegPricingZonesEndpoint(intake, registrar),
 	}
 }
 
@@ -337,6 +361,11 @@ func validRegistrationIntake(t *testing.T) *recordingRegistrationIntake {
 			ApplicableScope: "SYN-SCOPE-1",
 			EffectiveFrom:   endpointBaseAt,
 		},
+		zones: application.RegisterLegPricingZonesCommand{
+			LineCode:    "SYN-LINE-1",
+			LineVersion: 1,
+			Zones:       []ports.LegPricingZone{{SegmentIndex: 0, Zone: "SYN-ZONE-A", Basis: "SYN-BASIS-ZONE-1"}},
+		},
 	}
 }
 
@@ -369,12 +398,12 @@ func TestNetworkCatalogRegistrationRefusesNonPostMethods(t *testing.T) {
 // 这里没有形成任何答案）。
 func TestUnconfiguredIntakeRefusesEveryRegistrationFamilyIdentically(t *testing.T) {
 	endpoints := registrationEndpoints(networkhttp.UnconfiguredIntake{}, unreachableRegistrar(t))
-	if len(endpoints) != len(allFamilies) {
-		t.Fatalf("登记端点 %d 个，族名封闭集 %d 格", len(endpoints), len(allFamilies))
+	if len(endpoints) != len(registrationFamilies) {
+		t.Fatalf("登记端点 %d 个，族名封闭集 %d 格", len(endpoints), len(registrationFamilies))
 	}
 
 	var baseline string
-	for _, family := range allFamilies {
+	for _, family := range registrationFamilies {
 		endpoint, present := endpoints[family]
 		if !present {
 			t.Fatalf("%s 族没有登记端点", family)
@@ -405,7 +434,7 @@ func TestUnconfiguredIntakeRefusesEveryRegistrationFamilyIdentically(t *testing.
 // 本用例只证接线与依赖故障那一格，不证答案代数：编排替身造不出具名答案（构造器封在
 // application 包内），转写由走真用例的那一条覆盖。
 func TestEachRegistrationEndpointDispatchesItsOwnFamily(t *testing.T) {
-	for _, family := range allFamilies {
+	for _, family := range registrationFamilies {
 		intake := validRegistrationIntake(t)
 		registrar := &registrarDouble{err: errors.New("库连不上")}
 		endpoint, present := registrationEndpoints(intake, registrar)[family]
@@ -519,6 +548,21 @@ func TestNetworkCatalogRegistrationTranscribesTheUseCaseAnswersVerbatim(t *testi
 			wantStatus: http.StatusOK,
 			wantAnswer: "REFUSED",
 			wantReason: "SOURCE_MISSING",
+		},
+		{
+			name:       "段计价区域已登记",
+			family:     "leg-pricing-zone",
+			wantStatus: http.StatusCreated,
+			wantAnswer: "REGISTERED",
+		},
+		{
+			// 区域词原样交给计价，带首尾空白会让整次候选成本取数停下，所以在登记口就拒。
+			name:       "区域词带首尾空白",
+			family:     "leg-pricing-zone",
+			spoil:      func(intake *recordingRegistrationIntake) { intake.zones.Zones[0].Zone = " SYN-ZONE-A" },
+			wantStatus: http.StatusOK,
+			wantAnswer: "REFUSED",
+			wantReason: "LEG_ZONE_MALFORMED",
 		},
 	}
 	for _, testCase := range cases {

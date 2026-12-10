@@ -428,24 +428,30 @@ func TestAnInvalidatedOccurrenceVersionLeavesTheStalledQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stallCount := func() int {
+	stalls := func() []ports.SettlementParameterRow {
 		rows, err := parameters.ListSettlementParameters(t.Context(), fixture.tenant)
 		if err != nil {
 			t.Fatal(err)
 		}
-		count := 0
+		var listed []ports.SettlementParameterRow
 		for _, row := range rows {
 			if row.Register == "billing-stall" {
-				count++
+				listed = append(listed, row)
 			}
 		}
-		return count
+		return listed
 	}
+	stallCount := func() int { return len(stalls()) }
 	if got := fixture.list(t, ports.StalledEvaluationQuery{Causes: domain.AllEvaluationStopCauses()}); len(got) != 2 {
 		t.Fatalf("失效之前的队列 = %+v，want 一份请求、一份发起停办", got)
 	}
-	if got := stallCount(); got != 2 {
-		t.Fatalf("失效之前停着的计费 = %d，want 2", got)
+	// 发生项那两支带版本：运营续办点名一版发生项，页面从这一行取它。
+	versions := map[string]string{}
+	for _, row := range stalls() {
+		versions[row.Fields["source"]+" "+row.Fields["subject"]] = row.Fields["occurrenceVersion"]
+	}
+	if len(versions) != 2 || versions["BUY_REQUEST syn-occ-1"] != "v1" || versions["BUY_INITIATION SYN-OCC-INV-2"] != "V1" {
+		t.Fatalf("失效之前停着的计费 = %v，want 两行各带发生项版本", versions)
 	}
 
 	costs, err := adapter.NewSupplierExpectedCosts(fixture.db)

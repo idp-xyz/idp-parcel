@@ -56,3 +56,82 @@ func TestTheCommissionWorkbenchShowsWhichSegmentsStillNeedACommission(t *testing
 		t.Fatalf("委托要点不全：%+v", commissions[0])
 	}
 }
+
+// Covers: 失效与再登要点名的链头——同一项发生项 V1 被 V2 失效之后，段上只列 V2、标着失效，带着行程与成员；V10 也认得出是链头
+// 而不是按字面排在 V9 之前。委托带着最近那一次换版，提交时那一版不动。
+func TestTheCommissionWorkbenchListsOccurrenceHeadsAndTheLatestRevision(t *testing.T) {
+	rig := newWithdrawalRig(t)
+	workbench, err := adapter.NewCommissionWorkbench(rig.stores.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insertOccurrence := func(occurrence, version, corrects, kind string) {
+		t.Helper()
+		var revision any
+		if corrects != "" {
+			revision = corrects
+		}
+		var revisionKind, basis, revisedAt any
+		if kind != "" {
+			revisionKind, basis, revisedAt = kind, "SYN-DECISION-1", "2026-01-03T00:00:00Z"
+		}
+		if _, err := rig.stores.pool.Exec(t.Context(), `
+INSERT INTO transport_fulfillment.transport_charge_occurrence
+       (tenant_id, occurrence_ref, validity_version, journey_ref, legal_entity_ref, provider_ref, agreement_ref, reason,
+        fact_basis, scope_ref, quantity, unit_ref, occurred_at, recorded_at, condition_basis, registered_by,
+        corrects_version, revision_kind, revision_basis, revised_at, revised_by)
+VALUES ('tenant-1', $1, $2, 'JRN/SYN-1', 'SYN-LE-1', 'partner-1', 'SYN-AGREEMENT-1/v1', 'ACTUAL_FULFILLMENT',
+        'FULFILLMENT-SEGMENT/SEG-ADOPT', 'SEG-ADOPT', 1, 'SEGMENT', '2026-01-02T00:00:00Z', now(), 'AGREEMENT_DECLARED', 'SYN-OPERATOR',
+        $3, $4, $5, $6::timestamptz, CASE WHEN $4::text IS NULL THEN NULL ELSE 'SYN-OPERATOR' END)`,
+			occurrence, version, revision, revisionKind, basis, revisedAt); err != nil {
+			t.Fatalf("插入发生项 %s %s：%v", occurrence, version, err)
+		}
+		if _, err := rig.stores.pool.Exec(t.Context(), `
+INSERT INTO transport_fulfillment.transport_charge_occurrence_member (tenant_id, occurrence_ref, validity_version, object_ref)
+VALUES ('tenant-1', $1, $2, 'parcel-1')`, occurrence, version); err != nil {
+			t.Fatalf("插入成员：%v", err)
+		}
+	}
+	insertOccurrence("SYN-TCO-1", "V1", "", "")
+	insertOccurrence("SYN-TCO-1", "V2", "V1", "INVALIDATED")
+	insertOccurrence("SYN-TCO-2", "V9", "", "")
+	insertOccurrence("SYN-TCO-2", "V10", "V9", "SUPERSEDED")
+	if _, err := rig.stores.pool.Exec(t.Context(), `
+INSERT INTO transport_fulfillment.transport_commission_agreement_revision
+       (tenant_id, commission_id, revision, successor_object, successor_version, agreement_ref, procurement_legal_entity_ref,
+        applies_from, basis, decided_by, registered_at, inserted_at)
+VALUES ('tenant-1', 'commission-1', 2, 'SYN-AGREEMENT-1', 'v2', 'SYN-AGREEMENT-1/v2', 'SYN-LE-1', '2026-01-05T00:00:00Z', 'SYN-BASIS-1', 'SYN-OPERATOR', now(), now()),
+       ('tenant-1', 'commission-1', 3, 'SYN-AGREEMENT-1', 'v3', 'SYN-AGREEMENT-1/v3', 'SYN-LE-1', '2026-01-07T00:00:00Z', 'SYN-BASIS-2', 'SYN-OPERATOR', now(), now())`); err != nil {
+		t.Fatalf("插入换版：%v", err)
+	}
+
+	segments, commissions, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+	if err != nil {
+		t.Fatalf("读工作清单：%v", err)
+	}
+	var heads []string
+	for _, segment := range segments {
+		if segment.Segment != "SEG-ADOPT" {
+			continue
+		}
+		for _, head := range segment.Heads {
+			heads = append(heads, head.Occurrence+"@"+head.Version)
+			if head.Journey != "JRN/SYN-1" || len(head.Objects) != 1 || head.Objects[0] != "parcel-1" {
+				t.Fatalf("链头没带行程或成员：%+v", head)
+			}
+			if wantInvalidated := head.Occurrence == "SYN-TCO-1"; head.Invalidated != wantInvalidated {
+				t.Fatalf("%s 失效 = %v，want %v", head.Occurrence, head.Invalidated, wantInvalidated)
+			}
+		}
+	}
+	if len(heads) != 2 || heads[0] != "SYN-TCO-1@V2" || heads[1] != "SYN-TCO-2@V10" {
+		t.Fatalf("链头 = %v，want [SYN-TCO-1@V2 SYN-TCO-2@V10]", heads)
+	}
+	if len(commissions) != 1 {
+		t.Fatalf("委托 %d 份", len(commissions))
+	}
+	got := commissions[0]
+	if got.Revision != 3 || got.RevisedVersion != "v3" || got.RevisedFrom.IsZero() || got.AgreementVersion == "v3" {
+		t.Fatalf("换版要点 = 第 %d 次 %s 自 %v，提交时 %s", got.Revision, got.RevisedVersion, got.RevisedFrom, got.AgreementVersion)
+	}
+}

@@ -25,8 +25,20 @@ type CommissionWorkbenchSegment struct {
 	Commission  string
 	Generation  int
 	Occurrences int
+	// Heads 是这一段上各项实际履约发生项的链头。失效点名链头那一版，失效之后的再登照链头记下的行程与成员交，所以两样都带上。
+	Heads []CommissionWorkbenchOccurrence
 	// Unformed 是实际履约未形成册上这一段最近一条还停在「不形成」的原因原词（NOT_CONFIGURED 等）；没有时为空。
 	Unformed string
+}
+
+// CommissionWorkbenchOccurrence 是一项实际履约发生项此刻的链头：哪一版、凭哪一版协议、行程与成员，以及链头是不是运营决定的失效。
+type CommissionWorkbenchOccurrence struct {
+	Occurrence  string
+	Version     string
+	Agreement   string
+	Journey     string
+	Objects     []string
+	Invalidated bool
 }
 
 // CommissionWorkbenchCommission 是一份运输委托的要点：发给谁、凭哪一版协议、委托了哪几件、何时提交、开始与取消。
@@ -41,6 +53,11 @@ type CommissionWorkbenchCommission struct {
 	StartedAt        time.Time
 	HasStarted       bool
 	Cancelled        bool
+	// Revision、RevisedVersion 与 RevisedFrom 是最近一次委托协议换版：第几次、换到哪一版、自哪一业务时刻起；没换过版时为零值。
+	// AgreementVersion 仍是提交时那一版，换版只增不改。
+	Revision       int
+	RevisedVersion string
+	RevisedFrom    time.Time
 }
 
 // CommissionWorkbenchRead 是管理台运输委托签的读面：最近的段与委托各一批，按开始或提交时间倒序。

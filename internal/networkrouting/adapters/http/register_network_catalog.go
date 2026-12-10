@@ -54,6 +54,11 @@ type RouteStrategyVersionRegistrationIntake interface {
 	IntakeRouteStrategyVersionRegistration(ctx context.Context, request *http.Request) (application.RegisterRouteStrategyVersionCommand, error)
 }
 
+// LegPricingZonesRegistrationIntake 是段计价区域登记口的 Intake（ADR-0189 决定二）。区域不随线路版本行走，另一族另一口。
+type LegPricingZonesRegistrationIntake interface {
+	IntakeLegPricingZonesRegistration(ctx context.Context, request *http.Request) (application.RegisterLegPricingZonesCommand, error)
+}
+
 // CatalogRegistrar 是七个登记端点转交的登记编排。七族共一个接口而 Intake 分七个，
 // 因为两侧被谁实现不同：Intake 的实现方是渠道契约，逐族到位；编排的实现方是登记
 // 用例本身，它对七族是同一个对象、同一套答案代数（`RegisterCatalogResult`）。
@@ -69,6 +74,7 @@ type CatalogRegistrar interface {
 	RegisterServiceCalendarVersion(ctx context.Context, command application.RegisterServiceCalendarVersionCommand) (application.RegisterCatalogResult, error)
 	RegisterAvailabilityAdjustment(ctx context.Context, command application.RegisterAvailabilityAdjustmentCommand) (application.RegisterCatalogResult, error)
 	RegisterRouteStrategyVersion(ctx context.Context, command application.RegisterRouteStrategyVersionCommand) (application.RegisterCatalogResult, error)
+	RegisterLegPricingZones(ctx context.Context, command application.RegisterLegPricingZonesCommand) (application.RegisterCatalogResult, error)
 }
 
 // 编译期锁缝：登记编排的形状与真用例保持一致——本端点族不新造登记语义，只消费
@@ -129,6 +135,14 @@ func NewRegisterRouteStrategyVersionEndpoint(
 	registrar CatalogRegistrar,
 ) http.Handler {
 	return newRegistrationEndpoint(intake.IntakeRouteStrategyVersionRegistration, registrar.RegisterRouteStrategyVersion)
+}
+
+// NewRegisterLegPricingZonesEndpoint 是段计价区域的在线登记口，与受控批量口 `-kind leg-pricing-zone` 同一个登记用例、同一套答案。
+func NewRegisterLegPricingZonesEndpoint(
+	intake LegPricingZonesRegistrationIntake,
+	registrar CatalogRegistrar,
+) http.Handler {
+	return newRegistrationEndpoint(intake.IntakeLegPricingZonesRegistration, registrar.RegisterLegPricingZones)
 }
 
 // newRegistrationEndpoint 是七族共用的传输形状：方法门 → Intake → 编排 → 逐名转写。

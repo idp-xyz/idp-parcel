@@ -94,7 +94,7 @@
 - 包裹的 SELL 评价按包裹计费时点发起，时点由结算账户采用；没采用不发起。合同有销售价格来源列表时，请求带这份列表，不读采用册上的范围；显式不计销售价不发起、不记停办。没有这一格的旧合同仍读采用册，采用行没登范围就记发起停办，任何登记都不续办。受理前估价读同一次控制所凭的解析：有列表就按列表问，不计销售价或旧合同没登范围答未配置。估价上记的计价范围是这次实际问的那一个：合同声明了来源就不从采用册读，采用行不带范围也照样形成；各件落到不同来源时记第一件的。请求停下时另记下问到过的每个来源自己的停因；带范围的登记只续办问到过、且解得开那一格的来源。确认事实的主要计费范围取评价实际用上的来源。两本采用册的计价范围可缺；两本都带范围时，后登的一本范围不同即冲突。
 - BUY 评价由运输履约的发生项已形成信封发起：协议取自发生项，费用项目取 BUY 触发册上那个原因的一行；册上没有就不发起。请求上钉着那一版协议约定的采购价卡，计价只在其中选；钉卡之前登的请求在续办时补钉。
 - 请求停下了不改写。租户补登解得开它的参数后，结算只续办这一次登记解得开的那几件：另起新一代、回指前一代，前一代原样留着。发生项已失效的那一版上停着的 BUY 请求与发起停办不再续办，也不列在停着的计费里，替代版本自有请求。
-- `未配置`照实答，不替租户填默认值。缺的事实不在任何参数册上的，由运营点名一件包裹或一版发生项续办。
+- `未配置`照实答，不替租户填默认值。缺的事实不在任何参数册上的，由运营点名一件包裹或一版发生项续办；在线与离线两口同一个用例，同一个续办引用再交是重放，某一件未决整笔回滚。
 
 **费用形成与确认**
 
@@ -175,7 +175,7 @@
 |---|---|
 | 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` `/settlement-supplier-cost-adjustment-registrations` `/settlement-supplier-cost-adjustment-withdrawals` |
 | 资金 | 事实采用：集成客户端 `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations`，人工 `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations`；映射、核销、撤销（三种运营决定）：`/settlement-funds-mapping-registrations` `/settlement-funds-application-registrations` `/settlement-funds-application-reversal-registrations` |
-| 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名），载荷与离线口同一份、走同一个用例，租户取登录身份 |
+| 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名），载荷与离线口同一份、走同一个用例，租户取登录身份；停着的计费的运营续办 `/settlement-evaluation-resumes`，载荷同离线口 `evaluation-resume` |
 | 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` |
 
 事件消费（`cmd/parcel-dispatch`）：发生项已形成发起 BUY 评价并处理失效；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代，集运单元上的实测为拉着那只袋子的发生项另起采购评价；评价未形成记停因；参数已登记触发续办；有效交付已终局记确认依据；到点截单；税费付款核对的采用；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额。

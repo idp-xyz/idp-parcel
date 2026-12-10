@@ -57,6 +57,7 @@ type OperationsCatalogReader interface {
 	ListServiceCalendarVersions(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.ServiceCalendarDefinitionVersion], error)
 	ListAvailabilityAdjustments(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.AvailabilityAdjustmentStatement], error)
 	ListRouteStrategyVersions(ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query) (cataloguepage.Result[ports.RouteStrategyDefinitionVersion], error)
+	LoadLineLegs(ctx context.Context, tenant domain.TenantID, keys []ports.LineVersionKey) (map[ports.LineVersionKey]ports.LineLegs, error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义，只消费 ADR-0077
@@ -166,9 +167,24 @@ func NewQueryNetworkCatalogEndpoint(
 					return reader.ListConnectionVersions(ctx, tenant, limit, pageQuery)
 				})
 		case familyLine:
-			serveVersionPage(response, outcomeLineVersionsListed, limit, lineVersionBodyOf,
+			// 线路行另并这一页各版本的逐段成本依据与段计价区域：两样另表登记，不并进来人就看不到一段登了没有。
+			// 并读读不动与列表读不动同格，答案未形成。
+			var legs map[ports.LineVersionKey]ports.LineLegs
+			serveVersionPage(response, outcomeLineVersionsListed, limit,
+				func(row ports.LineDefinitionVersion) lineVersionBody {
+					return lineVersionBodyOf(row, legs[ports.LineVersionKey{Code: row.Code, Version: row.Version}])
+				},
 				func() (cataloguepage.Result[ports.LineDefinitionVersion], error) {
-					return reader.ListLineVersions(ctx, tenant, limit, pageQuery)
+					page, err := reader.ListLineVersions(ctx, tenant, limit, pageQuery)
+					if err != nil {
+						return page, err
+					}
+					keys := make([]ports.LineVersionKey, 0, len(page.Rows))
+					for _, row := range page.Rows {
+						keys = append(keys, ports.LineVersionKey{Code: row.Code, Version: row.Version})
+					}
+					legs, err = reader.LoadLineLegs(ctx, tenant, keys)
+					return page, err
 				})
 		case familyServiceArea:
 			serveVersionPage(response, outcomeServiceAreaVersionsListed, limit, serviceAreaVersionBodyOf,
@@ -299,18 +315,41 @@ func connectionVersionBodyOf(row ports.ConnectionDefinitionVersion) connectionVe
 	}
 }
 
+// lineVersionBody 的 costBases 与 legPricingZones 恒在场、没登是空数组：段号是 segments 的下标，同 ADR-0189 的口径。
 type lineVersionBody struct {
-	Code             string   `json:"code"`
-	Version          int32    `json:"version"`
-	Segments         []string `json:"segments"`
-	SoleNode         string   `json:"soleNode,omitempty"`
-	BusinessTimezone string   `json:"businessTimezone"`
-	ApplicableScope  string   `json:"applicableScope"`
-	EffectiveFrom    string   `json:"effectiveFrom"`
-	EffectiveTo      string   `json:"effectiveTo,omitempty"`
+	Code             string               `json:"code"`
+	Version          int32                `json:"version"`
+	Segments         []string             `json:"segments"`
+	SoleNode         string               `json:"soleNode,omitempty"`
+	BusinessTimezone string               `json:"businessTimezone"`
+	ApplicableScope  string               `json:"applicableScope"`
+	EffectiveFrom    string               `json:"effectiveFrom"`
+	EffectiveTo      string               `json:"effectiveTo,omitempty"`
+	CostBases        []lineCostBasisBody  `json:"costBases"`
+	LegPricingZones  []legPricingZoneBody `json:"legPricingZones"`
 }
 
-func lineVersionBodyOf(row ports.LineDefinitionVersion) lineVersionBody {
+type lineCostBasisBody struct {
+	SegmentIndex int    `json:"segmentIndex"`
+	Kind         string `json:"kind"`
+	Reference    string `json:"reference"`
+}
+
+type legPricingZoneBody struct {
+	SegmentIndex int    `json:"segmentIndex"`
+	Zone         string `json:"zone"`
+	Basis        string `json:"basis"`
+}
+
+func lineVersionBodyOf(row ports.LineDefinitionVersion, legs ports.LineLegs) lineVersionBody {
+	bases := make([]lineCostBasisBody, 0, len(legs.CostBases))
+	for _, basis := range legs.CostBases {
+		bases = append(bases, lineCostBasisBody{SegmentIndex: basis.SegmentIndex, Kind: basis.Kind.String(), Reference: basis.Reference})
+	}
+	zones := make([]legPricingZoneBody, 0, len(legs.Zones))
+	for _, zone := range legs.Zones {
+		zones = append(zones, legPricingZoneBody{SegmentIndex: zone.SegmentIndex, Zone: zone.Zone, Basis: zone.Basis})
+	}
 	return lineVersionBody{
 		Code:             row.Code,
 		Version:          row.Version,
@@ -320,6 +359,8 @@ func lineVersionBodyOf(row ports.LineDefinitionVersion) lineVersionBody {
 		ApplicableScope:  row.ApplicableScope,
 		EffectiveFrom:    utcText(row.EffectiveFrom),
 		EffectiveTo:      optionalUTCText(row.EffectiveTo, row.HasEffectiveTo),
+		CostBases:        bases,
+		LegPricingZones:  zones,
 	}
 }
 

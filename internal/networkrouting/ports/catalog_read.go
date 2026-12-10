@@ -107,4 +107,20 @@ type OperationsCatalogRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[RouteStrategyDefinitionVersion], error)
+	// LoadLineLegs 交回一页线路版本各自的逐段成本依据与段计价区域（ADR-0189）。两样都另表登记、不随版本行走，查阅页
+	// 不并进来，人就看不到一段挂没挂成本、登没登计价区域，也就看不出计价会卡在哪一段。keys 里每一个都交回一格，
+	// 没登过的是空的那一格。
+	LoadLineLegs(ctx context.Context, tenant domain.TenantID, keys []LineVersionKey) (map[LineVersionKey]LineLegs, error)
+}
+
+// LineVersionKey 是一条线路的一个版本。
+type LineVersionKey struct {
+	Code    string
+	Version int32
+}
+
+// LineLegs 是一条线路版本另表登记的逐段明细，各按段号升序。
+type LineLegs struct {
+	CostBases []LineSegmentCostBasis
+	Zones     []LegPricingZone
 }

@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
-import { MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
+import { MultiRegistrationPanel, useEntryHiddenHint, type RegistrationTarget } from '../../components/registration';
 import type { ApiResult } from '../catalogue-api';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { useRefdataNames } from '../use-refdata-names';
-import { listSettlementParameters, registerSettlementParameter, type SettlementParametersResponseBody } from './api';
+import { evaluationResumeEndpoint, listSettlementParameters, registerSettlementParameter, type SettlementParametersResponseBody } from './api';
+import { EvaluationResumeDialog } from './EvaluationResumeDialog';
 import {
   parameterCellText,
   parameterGroupLabels,
@@ -74,6 +75,25 @@ export function SettlementParametersPage() {
 
   const rows = answer?.kind === 'outcome' ? answer.body.rows : [];
   const stalls = rowsOfRegister(rows, 'billing-stall');
+  // 续办入口按授予收起（ADR-0315）：明确没有登记册写授予时这一列不摆，页头那句说谁能续办。
+  const resumeHidden = useEntryHiddenHint(evaluationResumeEndpoint, '续办停着的计费');
+  const [resuming, setResuming] = useState<SettlementParameterRow | null>(null);
+  const columns: ListColumn<SettlementParameterRow>[] =
+    resumeHidden === null
+      ? [
+          ...stallColumns,
+          {
+            id: 'resume',
+            header: '',
+            className: 'whitespace-nowrap text-right',
+            render: (row) => (
+              <Button type="button" variant="outline" size="sm" onClick={() => setResuming(row)}>
+                续办
+              </Button>
+            ),
+          },
+        ]
+      : stallColumns;
   const refresh = (
     <Button type="button" variant="outline" size="sm" onClick={load}>
       刷新
@@ -94,20 +114,21 @@ export function SettlementParametersPage() {
         <TabsContent value="stalls" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           <ListPageTemplate<SettlementParameterRow>
             title="停着的计费"
-            description="因为缺结算参数而没算出来的客户费用与供应商成本。补登对应的参数之后会自己续办，刷新即可看到。"
+            description={`因为缺结算参数或计价依据而没算出来的客户费用与供应商成本。补登对应的参数之后会自己续办；缺的在别处补好了（运单归属、重量地址、价卡、代码修复），点那一行的「续办」。${resumeHidden ? ` ${resumeHidden}` : ''}`}
             headerActions={refresh}
-            columns={stallColumns}
+            columns={columns}
             rows={stalls}
-            rowKey={(row) => `${row.fields.source}:${row.fields.subject}:${row.fields.moment}`}
+            rowKey={(row) => `${row.fields.source}:${row.fields.subject}:${row.fields.occurrenceVersion ?? ''}:${row.fields.moment}`}
             viewState={catalogueViewState(answer, stalls.length, load, {
               module: info,
               endpoint: 'GET /settlement-parameters',
               emptyTitle: '没有停着的计费',
-              emptyDescription: '运单与运输发生项形成的计费都已发起；参数缺了的会在这里列出来，说清缺哪一格。',
+              emptyDescription: '运单与运输发生项形成的计费都没有停下；停下的会在这里列出来，说清缺哪一格。',
               narrowed: false,
             })}
           />
         </TabsContent>
+        {resuming ? <EvaluationResumeDialog row={resuming} onClose={() => setResuming(null)} onResumed={load} /> : null}
         {groups.map((group) => (
           <TabsContent key={group} value={group} className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
             <ParameterGroupView group={group} rows={rows} loaded={answer?.kind === 'outcome'} refresh={refresh} mayWrite={mayWrite} />

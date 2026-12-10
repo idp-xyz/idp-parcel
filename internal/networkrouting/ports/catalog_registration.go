@@ -285,6 +285,9 @@ type LegPricingZone struct {
 // 哪个区」，没有卡就无从谈区。
 var ErrLegPricingZoneWithoutCostBasis = errors.New("network routing: leg pricing zone names a segment without a cost basis")
 
+// ErrLegPricingZoneAlreadyRegistered 说明要登区域的段已经登过：册只增不改，一段一个区，要换区得另起线路版本。
+var ErrLegPricingZoneAlreadyRegistered = errors.New("network routing: leg pricing zone already registered on the segment")
+
 // NetworkCatalogRegistry 是版本化网络目录七类定义原语的写入口（ADR-0068）。
 //
 // 目录**内容**属实例半边（PAR-NET-01..15 待提供），本端口只建门：不带任何默认定义，
@@ -323,7 +326,8 @@ type NetworkCatalogRegistry interface {
 		bases []LineSegmentCostBasis,
 	) error
 	// RegisterLegPricingZones 追加一条线路版本若干段的段计价区域（ADR-0189 决定二）。只登在已挂成本依据的段上：
-	// 有一段没挂依据，整笔交回 ErrLegPricingZoneWithoutCostBasis，一行也不写。它不推进目录修订（同成本依据）。
+	// 有一段没挂依据，整笔交回 ErrLegPricingZoneWithoutCostBasis；有一段已经登过，整笔交回 ErrLegPricingZoneAlreadyRegistered；
+	// 两种都一行也不写。它不推进目录修订（同成本依据）。
 	RegisterLegPricingZones(
 		ctx context.Context,
 		tenant domain.TenantID,

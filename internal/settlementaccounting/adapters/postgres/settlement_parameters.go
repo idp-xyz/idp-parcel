@@ -53,7 +53,7 @@ var settlementParameterRegisters = []struct{ register, table, order string }{
 const rowAsText = `(SELECT jsonb_object_agg(key, value #>> '{}') FROM jsonb_each(to_jsonb(t) - 'tenant_id' - 'inserted_at')
                      WHERE jsonb_typeof(value) <> 'null')`
 
-// billingStallsSQL 列还停着的计费，判据同 evaluation_resumption.go 的 stalledEvaluationsSQL 那四支：发起停办之后还没有请求，
+// billingStallsSQL 列还停着的计费，判据同 stalledEvaluationsSQL 那四支（发生项那两支带版本，运营续办点名一版发生项要它）：发起停办之后还没有请求，
 // 请求停下之后还没有续办出下一代。BUY 两支另排除发生项已失效的那一版：失效之后它不再是任何成本的来源，替代版本自有请求，
 // 旧版挂在待处理里只会让人去补一个补了也续不动的参数。
 const billingStallsSQL = `
@@ -64,8 +64,8 @@ SELECT jsonb_build_object('source', 'SELL_INITIATION', 'subject', s.parcel_id, '
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.sell_evaluation_request r
                     WHERE r.tenant_id = s.tenant_id AND r.parcel_id = s.parcel_id AND r.billing_moment = s.billing_moment)
 UNION ALL
-SELECT jsonb_build_object('source', 'BUY_INITIATION', 'subject', b.occurrence_id, 'moment', b.occurrence_reason,
-                          'cause', b.stop_cause, 'stoppedAt', b.stopped_at)
+SELECT jsonb_build_object('source', 'BUY_INITIATION', 'subject', b.occurrence_id, 'occurrenceVersion', b.occurrence_version,
+                          'moment', b.occurrence_reason, 'cause', b.stop_cause, 'stoppedAt', b.stopped_at)
   FROM settlement_accounting.buy_evaluation_initiation_stall b
  WHERE b.tenant_id = $1
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request r
@@ -82,8 +82,8 @@ SELECT jsonb_build_object('source', 'SELL_REQUEST', 'subject', q.parcel_id, 'mom
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.sell_evaluation_request n
                     WHERE n.tenant_id = q.tenant_id AND n.previous_request_id = q.request_id)
 UNION ALL
-SELECT jsonb_build_object('source', 'BUY_REQUEST', 'subject', q.occurrence_id, 'moment', q.occurrence_reason,
-                          'cause', q.stop_cause, 'stoppedAt', q.stopped_at)
+SELECT jsonb_build_object('source', 'BUY_REQUEST', 'subject', q.occurrence_id, 'occurrenceVersion', q.occurrence_version,
+                          'moment', q.occurrence_reason, 'cause', q.stop_cause, 'stoppedAt', q.stopped_at)
   FROM settlement_accounting.evaluation_request q
  WHERE q.tenant_id = $1 AND q.stop_cause IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM settlement_accounting.evaluation_request n

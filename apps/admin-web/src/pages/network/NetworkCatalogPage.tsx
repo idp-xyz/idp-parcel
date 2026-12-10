@@ -32,6 +32,7 @@ import {
 import { adjustmentWindowOf, calendarContentLines, timeZoneLabel, validityOf, versionWord } from './network-rows';
 import { placeLabel, placePairLabel, type PlaceNameIndex } from './place-names';
 import { usePlaceNames } from './use-place-names';
+import { LineLegsSection } from './LineLegsSection';
 import { RecordDetailPanel, RouteWorkbench, SectionTabs, techRows, type DetailFact, type RowStatus } from './route-workbench';
 
 const info = moduleInfoById['network-catalog'];
@@ -208,7 +209,19 @@ function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex):
   }
 }
 
-function NetworkDetail({ family, row, names, onClose }: { family: NetworkCatalogFamily; row: Row; names: PlaceNameIndex; onClose: () => void }) {
+function NetworkDetail({
+  family,
+  row,
+  names,
+  onClose,
+  onRefresh,
+}: {
+  family: NetworkCatalogFamily;
+  row: Row;
+  names: PlaceNameIndex;
+  onClose: () => void;
+  onRefresh: () => void;
+}) {
   const title = identityText(row, family, names);
   return (
     <RecordDetailPanel
@@ -234,6 +247,7 @@ function NetworkDetail({ family, row, names, onClose }: { family: NetworkCatalog
       ])}
       onClose={onClose}
     >
+      {family === 'line' ? <LineLegsSection row={row} onRegistered={onRefresh} /> : null}
       <p>
         同一对象改过几次就有几版，逐版列出、不覆盖；要改就登一个更大的版本号，旧版到新版生效时自动截止。哪一版被路线规划用上，由定路线时的那一刻决定。
       </p>
@@ -280,7 +294,7 @@ function NetworkCatalogTable() {
       columns={columnsOf(familyId, names)}
       sortAccessors={{ code: { value: (row) => row.code ?? row.targetCode } }}
       defaultSort={{ key: 'code', dir: 1 }}
-      renderDetail={(row, close) => <NetworkDetail family={familyId} row={row} names={names} onClose={close} />}
+      renderDetail={(row, close) => <NetworkDetail family={familyId} row={row} names={names} onClose={close} onRefresh={retry} />}
       onRefresh={retry}
       pagination={pagination}
       viewState={catalogueViewState(answer, rows.length, retry, {

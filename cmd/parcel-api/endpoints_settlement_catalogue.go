@@ -25,6 +25,7 @@ type settlementCatalogueWiring struct {
 	settlementOperatingResults  settlementhttp.OperatingCatalogueReader
 	settlementParameters        settlementhttp.SettlementParameterReader
 	parameterRegistration       settlementhttp.ParameterRegistrar
+	evaluationResume            settlementhttp.EvaluationResumer
 }
 
 func init() {
@@ -41,6 +42,7 @@ func init() {
 			"/settlement-audited-payables":         {method: http.MethodGet, face: operationsReadFace()},
 			"/settlement-parameters":               {method: http.MethodGet, face: operationsReadFace()},
 			"/settlement-parameter-registrations":  {method: http.MethodPost, face: registryWriteFace()},
+			"/settlement-evaluation-resumes":       {method: http.MethodPost, face: registryWriteFace()},
 		},
 		build: func(sources endpointSources) (settlementCatalogueWiring, error) {
 			none := settlementCatalogueWiring{}
@@ -83,9 +85,14 @@ func init() {
 			if err != nil {
 				return none, err
 			}
+			evaluationResume, err := buildOnlineEvaluationResume(sources.db)
+			if err != nil {
+				return none, err
+			}
 			return settlementCatalogueWiring{
 				settlementParameters:  settlementParameters,
 				parameterRegistration: parameterRegistration,
+				evaluationResume:      evaluationResume,
 				settlementCharges:     settlementCharges,
 				pricedWeights:         pricedWeightBridge{origins: pricedWeights},
 				settlementStatements:  settlementStatements,
@@ -122,6 +129,8 @@ func init() {
 				// 结算参数页：各本参数册登了什么、哪些计费还停着，与这几本册的在线登记口（受控批量口 parcel-settlement-register 收同一份载荷）。
 				{Pattern: "/settlement-parameters", Handler: settlementhttp.NewQuerySettlementParametersEndpoint(settlementCatalogueIntake, wiring.settlementParameters)},
 				{Pattern: "/settlement-parameter-registrations", Handler: settlementhttp.NewRegisterParameterEndpoint(channels.operatorRegistries.settlement, wiring.parameterRegistration)},
+				// 停着的计费的运营续办（ADR-0229 决定六）：与补登参数同一页、同一个人，挂同一只登记册 Intake。
+				{Pattern: "/settlement-evaluation-resumes", Handler: settlementhttp.NewResumeEvaluationEndpoint(channels.operatorRegistries.settlement, wiring.evaluationResume)},
 			}
 		},
 	})

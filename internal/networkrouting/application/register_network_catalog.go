@@ -115,6 +115,9 @@ const (
 	// CatalogCoverageCountryNotEnabled 是覆盖国家在目录里、租户此刻却没有启用它（没登记过或已停用，见 ports.EnabledCountries）。
 	// 与目录不认分开：码没错，要做的是先去启用这个国家 / 地区，再登这一版区域。
 	CatalogCoverageCountryNotEnabled
+	// CatalogLegZoneAlreadyRegistered 是要登区域的段已经登过区：册只增不改，要换区得另起线路版本、在新版上登。与不成形
+	// 分开，因为那一行本身没毛病。
+	CatalogLegZoneAlreadyRegistered
 )
 
 func (reason CatalogRefusalReason) String() string {
@@ -173,6 +176,8 @@ func (reason CatalogRefusalReason) String() string {
 		return "SOLE_NODE_WITH_SEGMENTS"
 	case CatalogCoverageCountryNotEnabled:
 		return "COVERAGE_COUNTRY_NOT_ENABLED"
+	case CatalogLegZoneAlreadyRegistered:
+		return "LEG_ZONE_ALREADY_REGISTERED"
 	default:
 		return ""
 	}
@@ -391,7 +396,7 @@ func costBasesWellFormed(bases []ports.LineSegmentCostBasis, positions int) bool
 }
 
 // RegisterLegPricingZones 登段计价区域。区域词归 parcel-pricing，这里不核它在不在卡上——区不在卡上由计价答待判断；
-// 本用例只守形状，并把「段没挂依据」从写入口的错误译成一格拒因。
+// 本用例只守形状，并把「段没挂依据」与「段已登过」从写入口的错误各译成一格拒因。
 func (service *NetworkCatalogRegistration) RegisterLegPricingZones(
 	ctx context.Context,
 	command RegisterLegPricingZonesCommand,
@@ -410,6 +415,9 @@ func (service *NetworkCatalogRegistration) RegisterLegPricingZones(
 	err := service.registry.RegisterLegPricingZones(ctx, command.TenantID, command.LineCode, command.LineVersion, command.Zones)
 	if errors.Is(err, ports.ErrLegPricingZoneWithoutCostBasis) {
 		return catalogRefused(CatalogLegZoneWithoutCostBasis), nil
+	}
+	if errors.Is(err, ports.ErrLegPricingZoneAlreadyRegistered) {
+		return catalogRefused(CatalogLegZoneAlreadyRegistered), nil
 	}
 	if err != nil {
 		return RegisterCatalogResult{}, fmt.Errorf("register leg pricing zones: %w", err)

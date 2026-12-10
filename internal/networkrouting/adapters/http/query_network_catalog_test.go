@@ -64,6 +64,8 @@ type stubCatalogReader struct {
 	calendars   []ports.ServiceCalendarDefinitionVersion
 	adjustments []ports.AvailabilityAdjustmentStatement
 	strategies  []ports.RouteStrategyDefinitionVersion
+	legs        map[ports.LineVersionKey]ports.LineLegs
+	legsErr     error
 	next        func(cataloguepage.Query) string
 	total       int64
 	err         error
@@ -110,6 +112,14 @@ func (stub *stubCatalogReader) ListRouteStrategyVersions(_ context.Context, tena
 	return pageOf(stub, tenant, limit, query, stub.strategies)
 }
 
+func (stub *stubCatalogReader) LoadLineLegs(_ context.Context, _ domain.TenantID, keys []ports.LineVersionKey) (map[ports.LineVersionKey]ports.LineLegs, error) {
+	legs := make(map[ports.LineVersionKey]ports.LineLegs, len(keys))
+	for _, key := range keys {
+		legs[key] = stub.legs[key]
+	}
+	return legs, stub.legsErr
+}
+
 // unreachableCatalogReader 断言读口未被触到：传输形状的拒绝与未配置格都发生在读库
 // 之前。
 type unreachableCatalogReader struct{ t *testing.T }
@@ -151,6 +161,11 @@ func (stub unreachableCatalogReader) ListAvailabilityAdjustments(context.Context
 func (stub unreachableCatalogReader) ListRouteStrategyVersions(context.Context, domain.TenantID, int, cataloguepage.Query) (cataloguepage.Result[ports.RouteStrategyDefinitionVersion], error) {
 	stub.fail()
 	return cataloguepage.Result[ports.RouteStrategyDefinitionVersion]{}, nil
+}
+
+func (stub unreachableCatalogReader) LoadLineLegs(context.Context, domain.TenantID, []ports.LineVersionKey) (map[ports.LineVersionKey]ports.LineLegs, error) {
+	stub.fail()
+	return nil, nil
 }
 
 func catalogRequest(t *testing.T, query string) *http.Request {
@@ -767,5 +782,61 @@ func TestTheAnswerCarriesThePageAndItsCursorComesBack(t *testing.T) {
 	}
 	if reader.gotQuery.After == nil || !reflect.DeepEqual(*reader.gotQuery.After, last) {
 		t.Fatalf("读口收到的位置：%+v，应为 %+v", reader.gotQuery.After, last)
+	}
+}
+
+// Covers: ADR-0189 —— 线路行并入这一页各版本的逐段成本依据与段计价区域；没登的那一版两格都是空数组而不缺席，
+// 人在页面上才分得清「这一段没登」与「读口没给」。
+func TestLineRowsCarryTheirLegCostBasesAndPricingZones(t *testing.T) {
+	registered := ports.LineVersionKey{Code: "SYN-LINE-1", Version: 2}
+	reader := &stubCatalogReader{
+		lines: []ports.LineDefinitionVersion{
+			{Code: "SYN-LINE-1", Version: 2, Segments: []string{"SYN-CONN-A-B", "SYN-CONN-B-C"}, BusinessTimezone: "Asia/Shanghai", EffectiveFrom: endpointBaseAt},
+			{Code: "SYN-LINE-1", Version: 1, Segments: []string{"SYN-CONN-A-B"}, BusinessTimezone: "Asia/Shanghai", EffectiveFrom: endpointBaseAt},
+		},
+		legs: map[ports.LineVersionKey]ports.LineLegs{
+			registered: {
+				CostBases: []ports.LineSegmentCostBasis{{SegmentIndex: 0, Kind: ports.SupplierBuyPlanBasis, Reference: "SYN-PLAN-1/1"}},
+				Zones:     []ports.LegPricingZone{{SegmentIndex: 0, Zone: "SYN-ZONE-A", Basis: "SYN-BASIS-ZONE-1"}},
+			},
+		},
+	}
+	endpoint := networkhttp.NewQueryNetworkCatalogEndpoint(grantedCatalogueIntake{tenant: "TENANT-1", limit: 25}, reader)
+	response := httptest.NewRecorder()
+	endpoint.ServeHTTP(response, catalogRequest(t, "?family=line"))
+
+	var body struct {
+		Versions []struct {
+			Version   int32            `json:"version"`
+			CostBases *json.RawMessage `json:"costBases"`
+			Zones     *json.RawMessage `json:"legPricingZones"`
+		} `json:"versions"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || len(body.Versions) != 2 {
+		t.Fatalf("decode %s: %v", response.Body.Bytes(), err)
+	}
+	if got := string(*body.Versions[0].CostBases); got != `[{"segmentIndex":0,"kind":"SUPPLIER_BUY_PLAN","reference":"SYN-PLAN-1/1"}]` {
+		t.Fatalf("第二版的逐段成本走样：%s", got)
+	}
+	if got := string(*body.Versions[0].Zones); got != `[{"segmentIndex":0,"zone":"SYN-ZONE-A","basis":"SYN-BASIS-ZONE-1"}]` {
+		t.Fatalf("第二版的段计价区域走样：%s", got)
+	}
+	if body.Versions[1].CostBases == nil || string(*body.Versions[1].CostBases) != "[]" ||
+		body.Versions[1].Zones == nil || string(*body.Versions[1].Zones) != "[]" {
+		t.Fatalf("没登的那一版要两格都是空数组：%s", response.Body.String())
+	}
+}
+
+// Covers: 逐段明细并读读不动与列表读不动同格——答案未形成，不交回一页缺了明细的线路冒充「都没登」。
+func TestLineLegsUnreadableIsNoAnswerFormed(t *testing.T) {
+	reader := &stubCatalogReader{
+		lines:   []ports.LineDefinitionVersion{{Code: "SYN-LINE-1", Version: 1, Segments: []string{"SYN-CONN-A-B"}, EffectiveFrom: endpointBaseAt}},
+		legsErr: errors.New("库连不上"),
+	}
+	endpoint := networkhttp.NewQueryNetworkCatalogEndpoint(grantedCatalogueIntake{tenant: "TENANT-1", limit: 25}, reader)
+	response := httptest.NewRecorder()
+	endpoint.ServeHTTP(response, catalogRequest(t, "?family=line"))
+	if response.Code != http.StatusInternalServerError || problemCode(t, response) != "NO_ANSWER_FORMED" {
+		t.Fatalf("答 %d %s，想要 500 NO_ANSWER_FORMED", response.Code, response.Body.String())
 	}
 }

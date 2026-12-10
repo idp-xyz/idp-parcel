@@ -43,7 +43,7 @@ func operatorRegistration(token string, body io.Reader) *http.Request {
 	return request
 }
 
-// onlineRegistrationRows 是七族各一行在线登记批文，键同 registrationEndpoints：不带 tenant_id，每族只给受理所需的几格。
+// onlineRegistrationRows 是登记口各族各一行在线登记批文，键同 registrationEndpoints：不带 tenant_id，每族只给受理所需的几格。
 var onlineRegistrationRows = map[string]string{
 	"node":                    `{"code": "SYN-NODE-A", "version": 1, "business_timezone": "Asia/Shanghai", "effective_from": "2026-09-01T00:00:00Z"}`,
 	"connection":              `{"code": "SYN-CONN-A-B", "version": 1, "from_node": "SYN-NODE-A", "to_node": "SYN-NODE-B", "business_timezone": "Asia/Shanghai", "effective_from": "2026-09-01T00:00:00Z"}`,
@@ -52,6 +52,7 @@ var onlineRegistrationRows = map[string]string{
 	"service-calendar":        `{"target_kind": "NODE", "target_code": "SYN-NODE-A", "version": 1, "effective_from": "2026-09-01T00:00:00Z"}`,
 	"availability-adjustment": `{"code": "SYN-ADJ-1", "version": 1, "target_kind": "LINE", "target_code": "SYN-LINE-1", "kind": "SUSPENSION", "source": "SYN-NET-OPS/EVT-1", "effective_at": "2026-09-01T00:00:00Z"}`,
 	"route-strategy":          `{"code": "SYN-RS-1", "version": 1, "applicable_scope": "NETWORK_SERVICE", "effective_from": "2026-09-01T00:00:00Z"}`,
+	"leg-pricing-zone":        `{"line_code": "SYN-LINE-1", "version": 1, "zones": [{"segment_index": 0, "zone": "SYN-ZONE-A", "basis": "SYN-BASIS-ZONE-1"}]}`,
 }
 
 // Covers: 票 operator-channel/04 第三批——七族在线登记口都把批文交 registrationjson 在线那一路，命令的租户取认证结果。
@@ -81,6 +82,8 @@ func TestOperatorRegistryIntakeTranslatesEveryNetworkFamilyUnderTheAuthenticated
 	got["availability-adjustment"] = translated{adjustment.TenantID, adjustment.Adjustment.Code, err}
 	strategy, err := intake.IntakeRouteStrategyVersionRegistration(ctx, row("route-strategy"))
 	got["route-strategy"] = translated{strategy.TenantID, strategy.Strategy.Code, err}
+	zones, err := intake.IntakeLegPricingZonesRegistration(ctx, row("leg-pricing-zone"))
+	got["leg-pricing-zone"] = translated{zones.TenantID, zones.LineCode, err}
 
 	want := map[string]string{
 		"node":                    "SYN-NODE-A",
@@ -90,6 +93,7 @@ func TestOperatorRegistryIntakeTranslatesEveryNetworkFamilyUnderTheAuthenticated
 		"service-calendar":        "SYN-NODE-A",
 		"availability-adjustment": "SYN-ADJ-1",
 		"route-strategy":          "SYN-RS-1",
+		"leg-pricing-zone":        "SYN-LINE-1",
 	}
 	for family, code := range want {
 		if result := got[family]; result.err != nil || result.tenant.String() != "SYN-TENANT-01" || result.code != code {

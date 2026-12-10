@@ -48,6 +48,7 @@ var (
 	_ ServiceCalendarVersionRegistrationIntake = UnconfiguredIntake{}
 	_ AvailabilityAdjustmentRegistrationIntake = UnconfiguredIntake{}
 	_ RouteStrategyVersionRegistrationIntake   = UnconfiguredIntake{}
+	_ LegPricingZonesRegistrationIntake        = UnconfiguredIntake{}
 )
 
 // 七个方法逐个写出而不借一个泛型助手：Go 的方法不能泛型化，而这里要的恰是「每族各有
@@ -79,4 +80,8 @@ func (UnconfiguredIntake) IntakeAvailabilityAdjustmentRegistration(context.Conte
 
 func (UnconfiguredIntake) IntakeRouteStrategyVersionRegistration(context.Context, *http.Request) (application.RegisterRouteStrategyVersionCommand, error) {
 	return application.RegisterRouteStrategyVersionCommand{}, ErrAccessChannelNotConfigured
+}
+
+func (UnconfiguredIntake) IntakeLegPricingZonesRegistration(context.Context, *http.Request) (application.RegisterLegPricingZonesCommand, error) {
+	return application.RegisterLegPricingZonesCommand{}, ErrAccessChannelNotConfigured
 }

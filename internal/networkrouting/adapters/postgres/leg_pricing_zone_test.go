@@ -69,7 +69,7 @@ func TestLegPricingZonesRegisterOnlyOnSegmentsWithACostBasis(t *testing.T) {
 	}
 }
 
-// Covers: 迁移 0019 头注「登记只增不改」——同一段再登撞主键，整笔失败，先登的那一行原样留着。
+// Covers: 迁移 0019 头注「登记只增不改」——同一段再登先读即拒、不撞主键，整笔失败，先登的那一行原样留着。
 func TestLegPricingZoneOnTheSameSegmentIsNotRegisteredTwice(t *testing.T) {
 	catalog, transactor, _ := newNetworkCatalog(t)
 	ctx := t.Context()
@@ -97,8 +97,8 @@ func TestLegPricingZoneOnTheSameSegmentIsNotRegisteredTwice(t *testing.T) {
 		return catalog.RegisterLegPricingZones(txCtx, tenant, "line-one-leg", 1, []ports.LegPricingZone{
 			{SegmentIndex: 0, Zone: "Z2", Basis: "basis-second"},
 		})
-	}); err == nil {
-		t.Fatal("同一段再登应撞主键失败")
+	}); !errors.Is(err, ports.ErrLegPricingZoneAlreadyRegistered) {
+		t.Fatalf("同一段再登应答已登过，实得 %v", err)
 	}
 	zones, err := catalog.LoadLegPricingZones(ctx, tenant, "line-one-leg", 1)
 	if err != nil {
@@ -117,5 +117,72 @@ func TestLegPricingZonesRefuseToRunOutsideATransaction(t *testing.T) {
 		[]ports.LegPricingZone{{SegmentIndex: 0, Zone: "Z1", Basis: "basis-0"}})
 	if !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记应返回 ErrTransactionRequired，实得：%v", err)
+	}
+}
+
+// Covers: LoadLineLegs 一次交回一页线路版本的逐段成本依据与段计价区域：按（线路、版本）成对归属，不串版本、不串租户；
+// 问到的每一版都有一格，没登的那一版两样都空。
+func TestLineLegsAnswerOnePageOfLineVersionsAtOnce(t *testing.T) {
+	catalog, transactor, _ := newNetworkCatalog(t)
+	ctx := t.Context()
+	tenant := scalar(t, domain.NewTenantID, "tenant-1")
+	other := scalar(t, domain.NewTenantID, "tenant-2")
+
+	line := func(txCtx context.Context, owner domain.TenantID, version int32) error {
+		return catalog.RegisterLineVersion(txCtx, owner, ports.LineDefinitionVersion{
+			Code: "line-legs", Version: version, Segments: []string{"conn-a", "conn-b"},
+			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "purpose-export",
+			EffectiveFrom: catalogAsOf.Add(time.Duration(version) * time.Hour),
+			EffectiveTo:   catalogAsOf.Add(time.Duration(version+1) * time.Hour), HasEffectiveTo: true,
+		})
+	}
+	within(t, transactor, ctx, func(txCtx context.Context) error {
+		for _, version := range []int32{1, 2} {
+			if err := line(txCtx, tenant, version); err != nil {
+				return err
+			}
+		}
+		if err := catalog.RegisterLineCostBases(txCtx, tenant, "line-legs", 1, []ports.LineSegmentCostBasis{
+			{SegmentIndex: 1, Kind: ports.InternalPolicyBasis, Reference: "policy/v2"},
+			{SegmentIndex: 0, Kind: ports.SupplierBuyPlanBasis, Reference: "plan-buy/v1"},
+		}); err != nil {
+			return err
+		}
+		return catalog.RegisterLegPricingZones(txCtx, tenant, "line-legs", 1, []ports.LegPricingZone{
+			{SegmentIndex: 0, Zone: "Z1", Basis: "basis-0"},
+		})
+	})
+	within(t, transactor, ctx, func(txCtx context.Context) error {
+		if err := line(txCtx, other, 1); err != nil {
+			return err
+		}
+		return catalog.RegisterLineCostBases(txCtx, other, "line-legs", 1, []ports.LineSegmentCostBasis{
+			{SegmentIndex: 0, Kind: ports.SupplierBuyPlanBasis, Reference: "other-plan/v1"},
+		})
+	})
+
+	first := ports.LineVersionKey{Code: "line-legs", Version: 1}
+	second := ports.LineVersionKey{Code: "line-legs", Version: 2}
+	legs, err := catalog.LoadLineLegs(ctx, tenant, []ports.LineVersionKey{first, second})
+	if err != nil {
+		t.Fatalf("读逐段明细：%v", err)
+	}
+	if len(legs) != 2 {
+		t.Fatalf("问两版应答两格，实得 %+v", legs)
+	}
+	got := legs[first]
+	if len(got.CostBases) != 2 ||
+		got.CostBases[0] != (ports.LineSegmentCostBasis{SegmentIndex: 0, Kind: ports.SupplierBuyPlanBasis, Reference: "plan-buy/v1"}) ||
+		got.CostBases[1] != (ports.LineSegmentCostBasis{SegmentIndex: 1, Kind: ports.InternalPolicyBasis, Reference: "policy/v2"}) {
+		t.Fatalf("第一版的成本依据应按段号升序、只含本租户的：%+v", got.CostBases)
+	}
+	if len(got.Zones) != 1 || got.Zones[0] != (ports.LegPricingZone{SegmentIndex: 0, Zone: "Z1", Basis: "basis-0"}) {
+		t.Fatalf("第一版的段计价区域走样：%+v", got.Zones)
+	}
+	if empty := legs[second]; len(empty.CostBases) != 0 || len(empty.Zones) != 0 {
+		t.Fatalf("没登的第二版应两样都空：%+v", empty)
+	}
+	if none, err := catalog.LoadLineLegs(ctx, tenant, nil); err != nil || len(none) != 0 {
+		t.Fatalf("不问就不读：%+v err=%v", none, err)
 	}
 }

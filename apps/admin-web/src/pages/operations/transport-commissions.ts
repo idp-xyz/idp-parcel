@@ -15,6 +15,9 @@ export const commissionWorkbenchEndpoint = '/transport-fulfillment-commission-wo
 export const commissionSubmissionEndpoint = '/transport-fulfillment-transport-commission-submissions';
 export const segmentAdoptionEndpoint = '/transport-fulfillment-segment-commission-adoptions';
 export const adoptionWithdrawalEndpoint = '/transport-fulfillment-segment-commission-adoption-withdrawals';
+export const agreementRevisionEndpoint = '/transport-fulfillment-transport-commission-agreement-revisions';
+export const occurrenceInvalidationEndpoint = '/transport-fulfillment-charge-occurrence-invalidations';
+export const occurrenceRegistrationEndpoint = '/transport-fulfillment-charge-occurrence-registrations';
 
 export interface WorkbenchSegment {
   segment: string;
@@ -26,7 +29,18 @@ export interface WorkbenchSegment {
   commission?: string;
   generation?: number;
   occurrences: number;
+  /** 这一段上各项实际履约发生项的链头；失效点名它，再登照它记下的行程与成员交。 */
+  heads?: WorkbenchOccurrence[];
   unformed?: string;
+}
+
+export interface WorkbenchOccurrence {
+  occurrence: string;
+  version: string;
+  agreement: string;
+  journey: string;
+  objects: string[];
+  invalidated: boolean;
 }
 
 export interface WorkbenchCommission {
@@ -39,6 +53,15 @@ export interface WorkbenchCommission {
   submittedAt: string;
   startedAt?: string;
   cancelled: boolean;
+  /** 最近一次协议换版：第几次、换到哪一版、自何时起。agreementVersion 仍是提交时那一版。 */
+  revision?: number;
+  revisedVersion?: string;
+  revisedFrom?: string;
+}
+
+/** 委托此刻凭的协议版本：换过版取最近那一次的后继版本。 */
+export function currentAgreementVersion(commission: WorkbenchCommission): string {
+  return commission.revisedVersion || commission.agreementVersion || '';
 }
 
 export interface CommissionWorkbenchResponseBody {
@@ -66,11 +89,15 @@ const unformedLabels: Record<string, string> = {
   FORMATION_DEFECT: '数据对不上（行程或委托记录有矛盾），请联系系统管理员',
 };
 
-/** 一段此刻的说法：没指定委托、已指定并形成了几项、或补形成卡在哪。 */
+/** 一段此刻的说法：没指定委托、已指定并形成了几项（其中几项已失效待再登）、或补形成卡在哪。 */
 export function segmentStandingText(segment: WorkbenchSegment): string {
   if (!segment.commission) return '还没指定委托：运完也不形成供应商成本';
   if (segment.unformed) return `已指定，没形成发生项：${unformedLabels[segment.unformed] ?? segment.unformed}`;
-  if (segment.occurrences > 0) return `已指定，形成 ${segment.occurrences} 项发生项`;
+  const invalidated = (segment.heads ?? []).filter((head) => head.invalidated).length;
+  const valid = segment.heads ? segment.heads.length - invalidated : segment.occurrences;
+  const pending = invalidated > 0 ? `${invalidated} 项已失效、待再登` : '';
+  if (valid > 0) return `已指定，形成 ${valid} 项发生项${pending ? `；${pending}` : ''}`;
+  if (pending) return `已指定，${pending}`;
   return segment.closed ? '已指定，还没形成发生项' : '已指定，段运完时形成发生项';
 }
 
@@ -162,7 +189,7 @@ export function segmentAdoptionForm(segments: readonly WorkbenchSegment[], commi
             required: true,
             options: open.map((commission) => ({
               value: commission.commission,
-              label: `${commission.documentNumber ?? commission.commission} · ${commission.provider} · ${commission.agreementObject ?? ''}@${commission.agreementVersion ?? ''} · ${commission.members.length} 件`,
+              label: `${commission.documentNumber ?? commission.commission} · ${commission.provider} · ${commission.agreementObject ?? ''}@${currentAgreementVersion(commission)} · ${commission.members.length} 件`,
             })),
           }
         : text('commission', '委托', { hint: '还没有委托：先在「提交委托」里提交' }),
@@ -183,6 +210,202 @@ export const adoptionWithdrawalForm: GuidedFormDefinition = {
     { path: 'generation', label: '解除第几代', kind: 'integer', required: true, hint: '这一段当前那一代采用的代数' },
     text('commission', '委托', { hint: '这一代采用的委托号' }),
   ],
+};
+
+/**
+ * 委托协议换版（ADR-0231 决定三）：委托提交时固定的那一版协议后来改了，委托不会自己跟上，要运营指名后继版本与自何时起。只在同一份
+ * 协议的版本之间换；已形成的发生项不随换版改，要按新版重算，先失效再登。
+ */
+export function agreementRevisionForm(commissions: readonly WorkbenchCommission[], agreements: readonly AgreementChoice[]): GuidedFormDefinition {
+  const open = commissions.filter((commission) => !commission.cancelled);
+  // 协议与版本合成一格选：分两格选拼得出册上没有的组合。提交时由 `revisionPayload` 拆回载荷的两个键。
+  const successor =
+    agreements.length > 0
+      ? [
+          {
+            path: 'successor',
+            label: '换到哪一版',
+            kind: 'select' as const,
+            required: true,
+            options: agreements.map((agreement) => ({
+              value: successorValue(agreement.objectId, agreement.version),
+              label: `${agreement.objectId} ${agreement.version} · ${chargeConditionsText(agreement.chargeConditions)}`,
+            })),
+            hint: '只能换到同一份协议的另一版：换协议要另起委托。只列各协议还在用的那一版',
+          },
+        ]
+      : [text('successorAgreementObject', '协议', { hint: '与委托原来那份协议是同一份' }), text('successorAgreementVersion', '换到哪一版')];
+  return {
+    fields: [
+      open.length > 0
+        ? {
+            path: 'commission',
+            label: '委托',
+            kind: 'select',
+            required: true,
+            options: open.map((commission) => ({
+              value: commission.commission,
+              label: `${commission.documentNumber ?? commission.commission} · ${commission.provider} · ${commission.agreementObject ?? ''}@${currentAgreementVersion(commission)}`,
+            })),
+          }
+        : text('commission', '委托'),
+      ...successor,
+      {
+        path: 'appliesFrom',
+        label: '自何时起',
+        kind: 'datetime',
+        required: true,
+        hint: '业务时刻：此后的事实按新版判，此前的仍按旧版。不得早于委托发出；要让已运完的段按新版补形成，填早于段开始的时刻',
+      },
+      text('basis', '换版依据', {
+        autoIdPrefix: 'DEC',
+        hint: '这次换版所凭的运营决定编号（审批单、邮件或纪要）；没有现成编号就生成一个。同一份依据只换一次版，重交是重放',
+      }),
+    ],
+  };
+}
+
+/** 发生项失效（ADR-0232 决定四）：一项发生项所说的范围不成立，或要按新的协议重算。点名链头那一版，原项不动、长出失效版本。 */
+export function occurrenceInvalidationForm(segments: readonly WorkbenchSegment[]): GuidedFormDefinition {
+  const heads = segments.flatMap((segment) => (segment.heads ?? []).filter((head) => !head.invalidated).map((head) => ({ head, segment })));
+  return {
+    fields: [
+      heads.length > 0
+        ? {
+            path: 'occurrence',
+            label: '发生项',
+            kind: 'select',
+            required: true,
+            options: heads.map(({ head, segment }) => ({
+              value: head.occurrence,
+              label: `${head.occurrence} · ${segment.segment} · ${head.agreement} · ${head.version}`,
+            })),
+          }
+        : text('occurrence', '发生项', { hint: '还没有仍有效的实际履约发生项' }),
+      text('version', '链头版本', { hint: '这一项此刻的版本；点上面的段会带入。别人先改过时答「不是链头」，刷新再定' }),
+      text('basis', '失效依据', { autoIdPrefix: 'DEC', hint: '凭的那份证据或运营决定编号，原样记作失效依据；没有现成编号就生成一个' }),
+    ],
+  };
+}
+
+/**
+ * 再登实际履约发生项：失效之后，自动形成不凭同一份证据把它长回来（失效是运营的判断），要运营照同一事实再登一次，按段此刻采用的
+ * 委托与它此刻凭的协议版本判。服务方与协议不填、取委托的；原因固定是实际履约，由 `submit` 补上。
+ */
+export function occurrenceRegistrationForm(segments: readonly WorkbenchSegment[]): GuidedFormDefinition {
+  const adopted = segments.filter((segment) => segment.commission);
+  return {
+    fields: [
+      adopted.length > 0
+        ? {
+            path: 'segment',
+            label: '实际履约段',
+            kind: 'select',
+            required: true,
+            options: adopted.map((segment) => ({ value: segment.segment, label: `${segment.segment} · ${segmentStandingText(segment)}` })),
+          }
+        : text('segment', '实际履约段', { hint: '段要先采用委托' }),
+      { path: 'objects', label: '计费的货', kind: 'string-list', required: true, hint: '包裹号，一行一件；点段会带入失效那一版的成员' },
+      text('journey', '行程', { hint: '点段会带入失效那一版记下的行程' }),
+    ],
+  };
+}
+
+const successorSeparator = '@';
+
+function successorValue(objectId: string, version: string): string {
+  return `${objectId}${successorSeparator}${version}`;
+}
+
+/** 把合成的「协议@版本」拆回载荷的两个键；协议页读不到时表单是两格手填，原样交。 */
+export function revisionPayload(snapshot: unknown): unknown {
+  if (typeof snapshot !== 'object' || snapshot === null || !('successor' in snapshot)) return snapshot;
+  const { successor, ...rest } = snapshot as { successor: unknown } & Record<string, unknown>;
+  const value = String(successor);
+  const split = value.lastIndexOf(successorSeparator);
+  return { ...rest, successorAgreementObject: value.slice(0, split), successorAgreementVersion: value.slice(split + 1) };
+}
+
+export const agreementRevisionOutcomeLabels: Record<string, string> = {
+  COMMISSION_AGREEMENT_REVISED: '已换版：自起用时刻起这份委托按新版采购，采用了它的段按新版补形成；已形成的发生项不随换版改，要按新版重算先失效再登',
+  EXISTING_REVISION: '凭这份依据先前已经换过版（交回的是既有那一次）',
+  REVISION_CONFLICT: '这份依据已用来换过内容不同的一次；没有覆盖，换一个依据编号',
+  COMMISSION_NOT_FOUND: '没有这份委托',
+  AGREEMENT_OBJECT_MISMATCH: '换成了另一份协议：换版只在同一份协议的版本之间换，换协议要另起委托',
+  APPLIES_BEFORE_SUBMISSION: '起用时刻早于委托发出：改起用时刻',
+  AGREEMENT_NOT_REGISTERED: '这份协议或这个版本不在本公司的协议册上',
+  AGREEMENT_NOT_EFFECTIVE: '起用时刻这一版协议还没生效或已经过期：去协议页发布，或改起用时刻',
+  AGREEMENT_TERMINATED: '这一版协议已经终止',
+  PROVIDER_MISMATCH: '这一版协议的供应商与委托的服务方不是同一家',
+  INPUT_NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  REVISION_UNDECIDED: '暂时定不了，稍后用同一个依据原样再交一次即可',
+};
+
+export const agreementRevisionUndecidedLabels: Record<string, string> = {
+  REVISION_STORE_UNAVAILABLE: '换版册读不动',
+  COMMISSION_STORE_UNAVAILABLE: '委托册读不动',
+  SUPPLIER_AGREEMENT_UNAVAILABLE: '协议册读不动',
+  DOORBELL_UNAVAILABLE: '补形成的通知发不出',
+};
+
+export const occurrenceInvalidationOutcomeLabels: Record<string, string> = {
+  OCCURRENCE_INVALIDATED: '已失效：结算随之追加预期成本的纠错；要按新的协议重算，再用「再登发生项」照同一事实登一次',
+  EXISTING_INVALIDATION: '凭这份依据先前已经让它失效过（交回的是既有那一版）',
+  OCCURRENCE_NOT_FOUND: '没有这一项发生项',
+  VERSION_NOT_CURRENT: '点名的不是链头：别人可能已经改过，刷新看此刻的链头再定',
+  OCCURRENCE_ALREADY_INVALIDATED: '这一项已经失效了，不必再做',
+  INPUT_NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  INVALIDATION_UNDECIDED: '暂时定不了，稍后原样再交一次即可',
+};
+
+export const occurrenceInvalidationUndecidedLabels: Record<string, string> = {
+  OCCURRENCE_REGISTRY_UNAVAILABLE: '发生项册读不动',
+  OCCURRENCE_HANDOFF_UNAVAILABLE: '交给结算的那一步没完成',
+};
+
+export const occurrenceRegistrationOutcomeLabels: Record<string, string> = {
+  REGISTERED: '已登记：结算按段采用的委托此刻凭的那一版协议形成预期成本',
+  EXISTING: '已存在（交回的是既有那一项）',
+  CONFLICT: '这一段已有一项内容不同的发生项，没有登记：核对行程与货；确要改，先让那一项失效再登',
+  NOT_APPLICABLE: '不适用：这一段本来就没有外部成本',
+  AGREEMENT_NOT_REGISTERED: '委托凭的那一版协议不在本公司的协议册上',
+  AGREEMENT_NOT_EFFECTIVE: '段发生时委托凭的那一版协议还没生效或已经过期',
+  AGREEMENT_TERMINATED: '委托凭的那一版协议已经终止',
+  PROVIDER_MISMATCH: '协议的供应商与服务方不是同一家',
+  UNDECIDED: '暂时定不了，稍后原样再交一次即可',
+  INPUT_NOT_ACCEPTED: '没有受理',
+  NOT_CONFIGURED: '委托凭的那一版协议没声明「实际履约」怎么计费：发一版声明了的协议，再给委托换版',
+  NOT_CHARGED: '协议明说实际履约不计费',
+};
+
+export const occurrenceRegistrationDetailLabels: Record<string, string> = {
+  OCCURRENCE_INVALIDATED_BY_DECISION: '链头是运营决定失效的那一版',
+  SELF_OPERATED_DECLARED: '声明了自营',
+  ACTUAL_CARRIER_JUDGED_SELF_OPERATED: '实际承运方判为本公司自营',
+  MEMBERS_ALREADY_COVERED: '这几件货已被另一项仍有效的发生项计过：先让那一项失效',
+  SCOPE_ALREADY_CHARGED: '这一段已被另一项发生项整体计过：先让那一项失效',
+  CHARGE_CONDITION_NOT_DECLARED: '协议没声明这个原因',
+  FACT_SOURCE_UNAVAILABLE: '段的事实读不动',
+  CARRIER_JUDGMENT_UNAVAILABLE: '承运方判定读不动',
+  SUPPLIER_AGREEMENT_UNAVAILABLE: '协议册读不动',
+  OCCURRENCE_REGISTRY_UNAVAILABLE: '发生项册读不动',
+  OCCURRENCE_HANDOFF_UNAVAILABLE: '交给结算的那一步没完成',
+  REQUEST_MALFORMED: '请求不成形：核对各格',
+  FACT_NOT_FOUND: '没有这一段',
+  ATTEMPT_DID_NOT_FAIL: '这次尝试没有失败',
+  ATTEMPT_RESULT_PENDING_CONFIRMATION: '这次尝试的结果还待确认',
+  OBJECT_NOT_PARTICIPATING: '有的货不在这一段上',
+  PARTICIPATION_NOT_ENDED: '货在这一段上还没运完',
+  PROCUREMENT_CONTEXT_MISSING: '这一段没采用委托：先在「段采用委托」里指定',
+  SELF_OPERATION_CONTRADICTED: '自营声明与事实矛盾',
+  PROCUREMENT_CONTEXT_CONFLICT: '与这一段采用的委托不一致',
+  PROCUREMENT_SOURCE_UNAVAILABLE: '采用连线或委托读不动',
+  PROCUREMENT_SOURCE_CHANGED: '登记过程中这一段的采用变了，原样再交一次',
+  BOOKING_NOT_ANSWERED: '订舱还没答复',
+  BOOKING_NOT_ACCEPTED: '订舱没成约',
+  BOOKING_NOT_CANCELLED: '订舱没取消',
+  CANCELLED_AFTER_TRANSPORT_START: '取消晚于运输开始',
+  OBJECT_NOT_IN_COMMISSION: '有的货不在委托里',
 };
 
 export const commissionSubmissionOutcomeLabels: Record<string, string> = {
@@ -225,7 +448,8 @@ export const adoptionWithdrawalOutcomeLabels: Record<string, string> = {
 
 export function commissionProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') return '内容格式不对：核对必填的格是否都填了、时间是否写全秒与时区（北京时间写 +08:00）。';
-  if (code === 'OPERATOR_NOT_GRANTED') return '你没有这一项授予：提交委托要「运输委托提交」，指定与解除要「段采用委托」「解除段的采用」。请管理员在「操作者与授予」里授。';
+  if (code === 'OPERATOR_NOT_GRANTED')
+    return '你没有这一项授予：提交委托要「运输委托提交」，指定与解除要「段采用委托」「解除段的采用」，换版要「运输委托协议修订」，失效与再登要「运输收费发生作废」「运输收费发生登记」。请管理员在「操作者与授予」里授。';
   if (code === 'OUTSIDE_ADMISSION_SCOPE') return '这一种写入还没对本公司开放（准入范围或治理区间没登），请联系平台方。';
   return `这次提交没有成功（错误码 ${code}）；稍后用同一个委托号原样再交一次，仍不行请联系系统管理员。`;
 }
@@ -270,14 +494,65 @@ export function commissionTargets(
       submit: post(adoptionWithdrawalEndpoint),
       outcomeLabels: adoptionWithdrawalOutcomeLabels,
     },
+    {
+      id: 'agreement-revision',
+      label: '委托换版',
+      title: '委托改按协议的新一版采购',
+      endpoint: `POST ${agreementRevisionEndpoint}`,
+      form: agreementRevisionForm(commissions, agreements),
+      snapshotHint: '协议改了条款、委托不会自己跟上时用。旧版留在委托上，起用之前的事实仍按它判。',
+      submit: (snapshot) => post(agreementRevisionEndpoint)(revisionPayload(snapshot)),
+      outcomeLabels: agreementRevisionOutcomeLabels,
+      undecidedReasonLabels: agreementRevisionUndecidedLabels,
+    },
+    {
+      id: 'occurrence-invalidation',
+      label: '发生项失效',
+      title: '让一项发生项失效',
+      endpoint: `POST ${occurrenceInvalidationEndpoint}`,
+      form: occurrenceInvalidationForm(segments),
+      snapshotHint: '发生项说的范围不成立，或换版之后要按新版重算时用。原项不动，结算随之追加纠错。',
+      submit: post(occurrenceInvalidationEndpoint),
+      outcomeLabels: occurrenceInvalidationOutcomeLabels,
+      undecidedReasonLabels: occurrenceInvalidationUndecidedLabels,
+    },
+    {
+      id: 'occurrence-registration',
+      label: '再登发生项',
+      title: '照同一事实再登实际履约发生项',
+      endpoint: `POST ${occurrenceRegistrationEndpoint}`,
+      form: occurrenceRegistrationForm(segments),
+      snapshotHint: '失效之后系统不会自己长回来，在这里再登一次。服务方与协议取段采用的委托，不用填。',
+      submit: (snapshot) => post(occurrenceRegistrationEndpoint)({ reason: 'ACTUAL_FULFILLMENT', ...(snapshot as object) }),
+      outcomeLabels: occurrenceRegistrationOutcomeLabels,
+      detailLabels: occurrenceRegistrationDetailLabels,
+    },
   ];
 }
 
-/** 点中一段时给两张表带进去的格：采用带段与承运方；提交委托带承运方与这段上的货。 */
-export function commissionPrefill(segment: WorkbenchSegment | null): Record<string, GuidedFormValues | undefined> {
+/**
+ * 点中一段时给各张表带进去的格：采用带段与承运方；提交委托带承运方与这段上的货；换版带这段的委托与它那份协议还在用的一版；失效带第一项仍有效的
+ * 链头；再登带第一项已失效的链头记下的成员与行程，没有失效的就带段上的货。
+ */
+export function commissionPrefill(
+  segment: WorkbenchSegment | null,
+  commissions: readonly WorkbenchCommission[] = [],
+  agreements: readonly AgreementChoice[] = [],
+): Record<string, GuidedFormValues | undefined> {
   if (!segment) return {};
   const provider = segment.carrier ?? '';
+  const commission = commissions.find((candidate) => candidate.commission === segment.commission);
+  const latest = agreements.find((agreement) => agreement.objectId === commission?.agreementObject);
+  const valid = (segment.heads ?? []).find((head) => !head.invalidated);
+  const invalidated = (segment.heads ?? []).find((head) => head.invalidated);
   return {
+    'agreement-revision': commission
+      ? { commission: commission.commission, ...(latest ? { successor: successorValue(latest.objectId, latest.version) } : {}) }
+      : undefined,
+    'occurrence-invalidation': valid ? { occurrence: valid.occurrence, version: valid.version } : undefined,
+    'occurrence-registration': invalidated
+      ? { segment: segment.segment, objects: invalidated.objects.join('\n'), journey: invalidated.journey }
+      : { segment: segment.segment, objects: segment.objects.join('\n') },
     'segment-adoption': { segment: segment.segment, provider, ...(segment.commission ? { commission: segment.commission } : {}) },
     'commission-submission': { provider, members: segment.objects.join('\n') },
     'adoption-withdrawal': segment.commission

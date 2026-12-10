@@ -56,6 +56,7 @@ var (
 	_ ServiceCalendarVersionRegistrationIntake = (*OperatorRegistryIntake)(nil)
 	_ AvailabilityAdjustmentRegistrationIntake = (*OperatorRegistryIntake)(nil)
 	_ RouteStrategyVersionRegistrationIntake   = (*OperatorRegistryIntake)(nil)
+	_ LegPricingZonesRegistrationIntake        = (*OperatorRegistryIntake)(nil)
 )
 
 func NewOperatorRegistryIntake(authenticator OperatorRegistryAuthenticator) (*OperatorRegistryIntake, error) {
@@ -91,6 +92,10 @@ func (intake *OperatorRegistryIntake) IntakeAvailabilityAdjustmentRegistration(c
 
 func (intake *OperatorRegistryIntake) IntakeRouteStrategyVersionRegistration(ctx context.Context, request *http.Request) (application.RegisterRouteStrategyVersionCommand, error) {
 	return translateOnline(ctx, intake, request, registrationjson.RouteStrategyVersionFromJSONForTenant)
+}
+
+func (intake *OperatorRegistryIntake) IntakeLegPricingZonesRegistration(ctx context.Context, request *http.Request) (application.RegisterLegPricingZonesCommand, error) {
+	return translateOnline(ctx, intake, request, registrationjson.LegPricingZonesFromJSONForTenant)
 }
 
 // translateOnline 是七口共用的那一段：认证、读批文、交 registrationjson 在线那一路。批文读不出、超限或译不出都答坏报文。

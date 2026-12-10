@@ -83,6 +83,11 @@ export interface RegistrationResponseBody {
    */
   undecidedReason?: string;
   /**
+   * 已存在、不适用、冲突、未决或未受理各自落在哪一格（transport-fulfillment 的收费发生项登记口是首例）。封闭枚举原名，逐格有中文
+   * 词表（`detailLabels`）。只在页面给了词表时示出：别的口的答案体若有同名格，没有词表就不知道它是枚举还是散文。
+   */
+  detail?: string;
+  /**
    * 外部资金事实更正的超核金额（settlement-accounting 的更正口是唯一来路，最小货币单位）。它只随超核的更正在场：更正
    * 本身成立（outcome 仍是已采用，状态码不变），可新金额低于这条事实上未撤销核销的合计，差额在这里；缺席即没有超核。
    * 不并进 `outcome` 的中文：已采用与「已采用而且有核销要人去撤」续办不同，折进一句会让后者被读成前者。
@@ -131,6 +136,8 @@ export interface RegistrationPanelProps {
   refusalReasonLabels?: Record<string, string>;
   /** 业务未决原因的逐格中文；只有答案带 `undecidedReason` 的登记口需要给。 */
   undecidedReasonLabels?: Record<string, string>;
+  /** 答案细格的逐格中文；只有答案带 `detail` 枚举的登记口需要给。 */
+  detailLabels?: Record<string, string>;
   /**
    * 声明通道落点的逐格中文；只有答案带 `declarations` 的登记口需要给。
    *
@@ -174,6 +181,7 @@ function RegistrationForm({
   outcomeLabels,
   refusalReasonLabels,
   undecidedReasonLabels,
+  detailLabels,
   declarationLandingLabels,
   problemNote,
   onUnsavedChange,
@@ -299,6 +307,7 @@ function RegistrationForm({
               outcomeLabels={outcomeLabels}
               refusalReasonLabels={refusalReasonLabels}
               undecidedReasonLabels={undecidedReasonLabels}
+              detailLabels={detailLabels}
               declarationLandingLabels={declarationLandingLabels}
               problemNote={problemNote}
             />
@@ -318,6 +327,7 @@ export interface RegistrationAnswerNoteProps {
   outcomeLabels: Record<string, string>;
   refusalReasonLabels?: Record<string, string>;
   undecidedReasonLabels?: Record<string, string>;
+  detailLabels?: Record<string, string>;
   declarationLandingLabels?: Record<string, string>;
   /** 第二个入参是服务端具名停下的那一格（noAnswer 的 reason），没有即不传。 */
   problemNote: (code: string, reason?: string) => string;
@@ -336,6 +346,7 @@ export function RegistrationAnswerNote({
   outcomeLabels,
   refusalReasonLabels,
   undecidedReasonLabels,
+  detailLabels,
   declarationLandingLabels,
   problemNote,
   fieldLabels,
@@ -355,6 +366,7 @@ export function RegistrationAnswerNote({
       const reason = answer.body.refusalReason;
       // 业务未决的具名原因与拒绝理由同一纪律：查表译中文，未收录原名过线。
       const undecided = answer.body.undecidedReason;
+      const detail = detailLabels && answer.body.detail ? (detailLabels[answer.body.detail] ?? answer.body.detail) : undefined;
       // 散文原因与发布未决原因原样示出，不查表也不截断：它们没有代数可查，而截断掉的
       // 往往正是「册上最新为几、收到几」那半句——登记方要改的就是那个数。
       const prose = answer.body.cause ?? answer.body.pendingCause;
@@ -368,6 +380,7 @@ export function RegistrationAnswerNote({
             登记册答复：{label}
             {reason ? <>；拒绝理由：{refusalReasonLabels?.[reason] ?? reason}</> : null}
             {undecided ? <>；在等：{undecidedReasonLabels?.[undecided] ?? undecided}</> : null}
+            {detail ? <>；{detail}</> : null}
           </p>
           <TechnicalDetails rows={outcomeTechnicalRows(outcome, reason, undecided)} />
           {prose ? <p className="mt-1">原因：{prose}</p> : null}

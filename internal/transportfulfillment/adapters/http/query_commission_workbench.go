@@ -33,7 +33,7 @@ func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader por
 				Segment: segment.Segment, ServiceAction: segment.ServiceAction, Carrier: segment.Carrier,
 				Objects: nonNil(segment.Objects), StartedAt: startedText(segment.StartedAt, segment.HasStarted),
 				Closed: segment.Closed, Commission: segment.Commission, Generation: segment.Generation,
-				Occurrences: segment.Occurrences, Unformed: segment.Unformed,
+				Occurrences: segment.Occurrences, Heads: workbenchHeadBodies(segment.Heads), Unformed: segment.Unformed,
 			})
 		}
 		for _, commission := range commissions {
@@ -42,6 +42,8 @@ func NewQueryCommissionWorkbenchEndpoint(intake CatalogueQueryIntake, reader por
 				AgreementObject: commission.AgreementObject, AgreementVersion: commission.AgreementVersion,
 				Members: nonNil(commission.Members), SubmittedAt: commission.SubmittedAt.UTC().Format(time.RFC3339),
 				StartedAt: startedText(commission.StartedAt, commission.HasStarted), Cancelled: commission.Cancelled,
+				Revision: commission.Revision, RevisedVersion: commission.RevisedVersion,
+				RevisedFrom: startedText(commission.RevisedFrom, commission.Revision > 0),
 			})
 		}
 		writeJSON(response, http.StatusOK, body)
@@ -55,16 +57,37 @@ type commissionWorkbenchResponse struct {
 }
 
 type workbenchSegmentBody struct {
-	Segment       string   `json:"segment"`
-	ServiceAction string   `json:"serviceAction,omitempty"`
-	Carrier       string   `json:"carrier,omitempty"`
-	Objects       []string `json:"objects"`
-	StartedAt     string   `json:"startedAt,omitempty"`
-	Closed        bool     `json:"closed"`
-	Commission    string   `json:"commission,omitempty"`
-	Generation    int      `json:"generation,omitempty"`
-	Occurrences   int      `json:"occurrences"`
-	Unformed      string   `json:"unformed,omitempty"`
+	Segment       string                    `json:"segment"`
+	ServiceAction string                    `json:"serviceAction,omitempty"`
+	Carrier       string                    `json:"carrier,omitempty"`
+	Objects       []string                  `json:"objects"`
+	StartedAt     string                    `json:"startedAt,omitempty"`
+	Closed        bool                      `json:"closed"`
+	Commission    string                    `json:"commission,omitempty"`
+	Generation    int                       `json:"generation,omitempty"`
+	Occurrences   int                       `json:"occurrences"`
+	Heads         []workbenchOccurrenceBody `json:"heads"`
+	Unformed      string                    `json:"unformed,omitempty"`
+}
+
+type workbenchOccurrenceBody struct {
+	Occurrence  string   `json:"occurrence"`
+	Version     string   `json:"version"`
+	Agreement   string   `json:"agreement"`
+	Journey     string   `json:"journey"`
+	Objects     []string `json:"objects"`
+	Invalidated bool     `json:"invalidated"`
+}
+
+func workbenchHeadBodies(heads []ports.CommissionWorkbenchOccurrence) []workbenchOccurrenceBody {
+	bodies := make([]workbenchOccurrenceBody, 0, len(heads))
+	for _, head := range heads {
+		bodies = append(bodies, workbenchOccurrenceBody{
+			Occurrence: head.Occurrence, Version: head.Version, Agreement: head.Agreement, Journey: head.Journey,
+			Objects: nonNil(head.Objects), Invalidated: head.Invalidated,
+		})
+	}
+	return bodies
 }
 
 type workbenchCommissionBody struct {
@@ -77,6 +100,9 @@ type workbenchCommissionBody struct {
 	SubmittedAt      string   `json:"submittedAt"`
 	StartedAt        string   `json:"startedAt,omitempty"`
 	Cancelled        bool     `json:"cancelled"`
+	Revision         int      `json:"revision,omitempty"`
+	RevisedVersion   string   `json:"revisedVersion,omitempty"`
+	RevisedFrom      string   `json:"revisedFrom,omitempty"`
 }
 
 func startedText(at time.Time, present bool) string {

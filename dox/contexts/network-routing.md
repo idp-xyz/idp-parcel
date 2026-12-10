@@ -94,7 +94,7 @@
 - 节点、连接、线路、服务区域、服务日历、路由策略的变化都形成新版本，带明确生效时间与适用范围，不改写既有判断。新登记的服务区域覆盖，国家须在产品内置目录里、且本租户此刻启用着（启用范围的规则在 `party-commercial`）；没启用答 `COVERAGE_COUNTRY_NOT_ENABLED`，不落行。没登覆盖的版本不带国家，不问。
 - 连接有明确方向，两端不得相同；节点、连接、线路都必须有业务时区。
 - 线路的段链与唯一节点两格互斥：两格都空拒 `SEGMENTS_MISSING`，两格都给拒 `SOLE_NODE_WITH_SEGMENTS`。单节点线路的两端都是那个节点，它要同时承担某区域的收寄与交付角色才成候选。
-- 线路的逐段成本依据按段号挂在段链各段上；段链之后再多一格（段号等于段链长度）给交付段。单节点线路的交付段段号为 0。
+- 线路的逐段成本依据按段号挂在段链各段上；段链之后再多一格（段号等于段链长度）给交付段。单节点线路的交付段段号为 0。段计价区域只登在挂了成本依据的段上，一段一个、登了不改：没挂依据拒 `LEG_ZONE_WITHOUT_COST_BASIS`，已登过拒 `LEG_ZONE_ALREADY_REGISTERED`，要换区域另起线路版本。价卡绑了分区目录的段不读它。
 - 客户地址不入库。本上下文只存服务区域版本和当次解析所用地理投影的内容摘要。
 - 服务日历的截单、处理时长、派送时长、衔接缓冲没登记就不补；登记了 0 才是零分钟。跨节点时间按绝对时刻比。
 - 临时调整与稳定定义分开存，必须记来源、范围和起止时间。
@@ -170,8 +170,8 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 网络目录登记 | `/network-catalog-node-registrations` `/network-catalog-connection-registrations` `/network-catalog-line-registrations` `/network-catalog-service-area-registrations` `/network-catalog-service-calendar-registrations` `/network-catalog-availability-adjustment-registrations` `/network-catalog-route-strategy-registrations` |
-| 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`） |
+| 网络目录登记 | `/network-catalog-node-registrations` `/network-catalog-connection-registrations` `/network-catalog-line-registrations` `/network-catalog-service-area-registrations` `/network-catalog-service-calendar-registrations` `/network-catalog-availability-adjustment-registrations` `/network-catalog-route-strategy-registrations`；段计价区域 `/network-catalog-leg-pricing-zone-registrations` |
+| 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`）；线路行带这一版的逐段成本依据与段计价区域（`costBases` `legPricingZones`，没登是空数组） |
 | 查路由判断 | `/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用 |
 | 改路建议与决定 | `/route-reroute-suggestions` `/route-reroute-decisions` |
 | 并列与裁决 | `/route-initial-route-ties` `/route-initial-route-decisions` |
