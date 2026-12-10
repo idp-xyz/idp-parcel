@@ -10,6 +10,8 @@ import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState } from '../catalogue-view';
 import { formatInstant } from '../moment';
 import { RecordDetailPanel, RouteWorkbench, techRows, type RowStatus } from '../network/route-workbench';
+import { operatorLabel } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import { usePartyNames } from '../settlement/party-names';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
@@ -85,6 +87,8 @@ const instant = (value: string | undefined) => (value ? formatInstant(value) : '
 function SegmentList() {
   const parties = usePartyNames();
   const partyText = (id: string) => (parties.party(id) ? `${parties.party(id)} · ${id}` : id);
+  const operators = useOperatorNames();
+  const operatorText = (id: string) => operatorLabel(id, operators) ?? id;
   const [keyword, setKeyword] = useAddressKeyword();
   const [standing, setStanding] = useState(allStatuses);
   const [carrierStanding, setCarrierStanding] = useState('');
@@ -135,8 +139,8 @@ function SegmentList() {
       hideWhenDetailOpen: true,
       render: (row) => <span className="font-mono type-body">{row.inControl > 0 ? `${row.inControl} / ${row.objectCount}` : row.objectCount}</span>,
     },
-    { key: 'carrier', header: '承运商', hideWhenDetailOpen: true, render: (row) => carrierLine(row.carrier, partyText) },
-    { key: 'adoption', header: '委托', hideWhenDetailOpen: true, render: (row) => adoptionLine(row.adoption) },
+    { key: 'carrier', header: '承运商', hideWhenDetailOpen: true, render: (row) => carrierLine(row, partyText) },
+    { key: 'adoption', header: '委托', hideWhenDetailOpen: true, render: (row) => adoptionLine(row) },
     {
       key: 'established',
       header: '成立',
@@ -183,14 +187,14 @@ function SegmentList() {
       rowAttention={(row) => row.standing === 'AWAITING_CLOSURE'}
       searchCells={() => []}
       search={{ value: keyword, onChange: setKeyword, pushedDown: true }}
-      searchPlaceholder="搜运输段、段上的货、承运方或委托"
+      searchPlaceholder="搜运输段、段上的货、承运方编码或委托标识"
       columns={columns}
       renderDetail={(row, close) => (
         <RecordDetailPanel
           title={row.segment}
           status={segmentStatusOf(row)}
           subtitle="运输段"
-          facts={segmentFacts(row, partyText)}
+          facts={segmentFacts(row, partyText, operatorText)}
           technical={techRows([
             { label: '段标识', value: row.segment },
             { label: '服务动作原词', value: row.serviceAction },
@@ -218,14 +222,15 @@ function SegmentList() {
   );
 }
 
-function segmentFacts(row: ActualFulfillmentSegmentRecord, partyText: (id: string) => string) {
+// 关段人、终止人、指定人与解除人都是令牌主体原串：屏上换成操作者名册里的姓名，查不到时说主体那一截（operatorLabel）。
+function segmentFacts(row: ActualFulfillmentSegmentRecord, partyText: (id: string) => string, operatorText: (id: string) => string) {
   return [
     { label: '做什么', value: wordOf(segmentServiceActionLabels, row.serviceAction) },
     { label: '货', value: `${row.objectCount} 件，在段上 ${row.inControl} 件` },
     { label: '成立', value: instant(row.establishedAt) },
-    { label: '承运商', value: carrierLine(row.carrier, partyText) },
-    { label: '委托', value: adoptionLine(row.adoption) },
-    { label: '关段', value: row.closedAt ? `${instant(row.closedAt)} · ${row.closedBy ?? '—'}` : '—' },
+    { label: '承运商', value: carrierLine(row, partyText) },
+    { label: '委托', value: adoptionLine(row) },
+    { label: '关段', value: row.closedAt ? `${instant(row.closedAt)} · ${row.closedBy ? operatorText(row.closedBy) : '—'}` : '—' },
   ];
 }
 
@@ -256,6 +261,8 @@ function SegmentDocument({ segment }: { segment: string }) {
   const back = useReturnToList(segmentModuleId);
   const parties = usePartyNames();
   const partyText = (id: string) => (parties.party(id) ? `${parties.party(id)} · ${id}` : id);
+  const operators = useOperatorNames();
+  const operatorText = (id: string) => operatorLabel(id, operators) ?? id;
   const [data, setData] = useState<SegmentDocumentData | null>(null);
   const [workbench, setWorkbench] = useState<{ segments: WorkbenchSegment[]; commissions: WorkbenchCommission[] }>({
     segments: [],
@@ -281,9 +288,11 @@ function SegmentDocument({ segment }: { segment: string }) {
   const truncated =
     data !== null &&
     [data.participations, data.judgments, data.adoptions].some((answer) => answer.kind === 'outcome' && answer.body.page.next !== null);
+  // 参与超过一页时选单列不全：退回手填，翻不到的那一件也终止得了。
+  const participationsTruncated = data?.participations.kind === 'outcome' && data.participations.body.page.next !== null;
   const inControl = [...new Set(participations.filter((row) => row.state === 'IN_CONTROL').map((row) => row.object))];
   const workbenchSegment = workbench.segments.find((row) => row.segment === segment);
-  const current = head?.adoption && !head.adoption.withdrawn ? head.adoption : undefined;
+  const current = head?.adoptionStanding === 'ADOPTED' ? head.adoption : undefined;
 
   const targets: RegistrationTarget[] = [
     {
@@ -301,7 +310,7 @@ function SegmentDocument({ segment }: { segment: string }) {
       label: '终止参与',
       title: '终止一件货在这一段上的参与',
       endpoint: `POST ${participationTerminationEndpoint}`,
-      form: participationTerminationForm(inControl),
+      form: participationTerminationForm(participationsTruncated ? [] : inControl),
       snapshotHint: '货因处置决定不再往下走时用；交出与签收会自动离段，不走这里。终止人取登录的你。',
       submit: post(participationTerminationEndpoint),
       outcomeLabels: participationTerminationOutcomeLabels,
@@ -333,7 +342,8 @@ function SegmentDocument({ segment }: { segment: string }) {
     'segment-adoption': {
       segment,
       ...(head?.carrier?.subject ? { provider: head.carrier.subject } : {}),
-      ...(head?.adoption?.withdrawn ? { afterGeneration: String(head.adoption.generation) } : {}),
+      // 最新一代已解除才接在它之后；从没采用过不填，填了读口答 INPUT_NOT_ACCEPTED。
+      ...(head?.adoption && head.adoptionStanding === 'NOT_ADOPTED' ? { afterGeneration: String(head.adoption.generation) } : {}),
     },
     'adoption-withdrawal': current
       ? { segment, commission: current.commission, generation: String(current.generation) }
@@ -361,7 +371,7 @@ function SegmentDocument({ segment }: { segment: string }) {
       basicFields={
         head
           ? [
-              ...segmentFacts(head, partyText),
+              ...segmentFacts(head, partyText, operatorText),
               ...(workbenchSegment ? [{ label: '发生项', value: segmentStandingText(workbenchSegment) }] : []),
             ]
           : []
@@ -384,7 +394,7 @@ function SegmentDocument({ segment }: { segment: string }) {
           id: 'participations',
           title: `参与的货（${new Set(participations.map((row) => row.object)).size} 件）`,
           description: '一行一版：来源更正出新版时旧版标「已被更正」，改判失效的一版不算走过。集包运输时段上记的是袋，不是袋里的各件。',
-          content: <ParticipationTable rows={participations} />,
+          content: <ParticipationTable rows={participations} operatorText={operatorText} />,
         },
         {
           id: 'carrier-judgments',
@@ -396,7 +406,7 @@ function SegmentDocument({ segment }: { segment: string }) {
           id: 'adoptions',
           title: `委托采用（${adoptions.length} 代）`,
           description: '段在哪份委托下履约由运营逐段指定；没指定的段运完也不形成供应商成本。',
-          content: <AdoptionTable rows={adoptions} partyText={partyText} />,
+          content: <AdoptionTable rows={adoptions} partyText={partyText} operatorText={operatorText} />,
         },
         {
           id: 'operations',
@@ -444,7 +454,13 @@ function RecordTable({ headers, empty, children }: { headers: readonly string[];
 
 const cell = 'py-2 pr-3 align-top';
 
-function ParticipationTable({ rows }: { rows: readonly FulfillmentParticipationRecord[] }) {
+function ParticipationTable({
+  rows,
+  operatorText,
+}: {
+  rows: readonly FulfillmentParticipationRecord[];
+  operatorText: (id: string) => string;
+}) {
   return (
     <RecordTable headers={['货', '状况', '进段', '离段', '计划段', '依据']} empty="这一段上没有参与记录。">
       {rows.map((row) => (
@@ -460,7 +476,7 @@ function ParticipationTable({ rows }: { rows: readonly FulfillmentParticipationR
               <>
                 {wordOf(endKindLabels, row.endKind)}
                 <span className="block font-mono text-idpxyz-textMuted">{instant(row.endedAt)}</span>
-                {row.terminatedBy ? <span className="block text-idpxyz-textMuted">终止人 {row.terminatedBy}</span> : null}
+                {row.terminatedBy ? <span className="block text-idpxyz-textMuted">终止人 {operatorText(row.terminatedBy)}</span> : null}
               </>
             ) : (
               '—'
@@ -496,7 +512,15 @@ function JudgmentTable({ rows, partyText }: { rows: readonly ActualCarrierJudgme
   );
 }
 
-function AdoptionTable({ rows, partyText }: { rows: readonly SegmentAdoptionGenerationRecord[]; partyText: (id: string) => string }) {
+function AdoptionTable({
+  rows,
+  partyText,
+  operatorText,
+}: {
+  rows: readonly SegmentAdoptionGenerationRecord[];
+  partyText: (id: string) => string;
+  operatorText: (id: string) => string;
+}) {
   return (
     <RecordTable headers={['代', '委托', '服务方', '委托开始', '解除']} empty="这一段还没指定过委托。">
       {rows.map((row) => (
@@ -504,7 +528,7 @@ function AdoptionTable({ rows, partyText }: { rows: readonly SegmentAdoptionGene
           <td className={`${cell} font-mono`}>第 {row.generation} 代</td>
           <td className={`${cell} font-mono`}>
             {row.commissionDocumentNumber ?? row.commission}
-            {row.adoptedBy ? <span className="block font-sans text-idpxyz-textMuted">指定人 {row.adoptedBy}</span> : null}
+            {row.adoptedBy ? <span className="block font-sans text-idpxyz-textMuted">指定人 {operatorText(row.adoptedBy)}</span> : null}
           </td>
           <td className={cell}>{partyText(row.provider)}</td>
           <td className={cell}>
@@ -514,7 +538,7 @@ function AdoptionTable({ rows, partyText }: { rows: readonly SegmentAdoptionGene
           <td className={cell}>
             {row.withdrawal ? (
               <>
-                {instant(row.withdrawal.recordedAt)} · {row.withdrawal.withdrawnBy}
+                {instant(row.withdrawal.recordedAt)} · {operatorText(row.withdrawal.withdrawnBy)}
                 <span className="block text-idpxyz-textMuted">{wordOf(startChangeLabels, row.withdrawal.startChange)}</span>
               </>
             ) : (

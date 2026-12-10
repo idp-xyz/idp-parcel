@@ -149,9 +149,13 @@ type ActualFulfillmentSegmentCatalogueRow struct {
 	Segment       string
 	ServiceAction string
 	Standing      string
-	EstablishedAt time.Time
-	ObjectCount   int64
-	InControl     int64
+	// CarrierStanding 与 AdoptionStanding 是承运商与采用的状况（CarrierStanding*、AdoptionStanding*），与同名筛选维同一个派生；
+	// 调用方照它说话，不拿 Carrier、Adoption 两格自己再推一遍。
+	CarrierStanding  string
+	AdoptionStanding string
+	EstablishedAt    time.Time
+	ObjectCount      int64
+	InControl        int64
 	// ClosedAt 只在已关段时给出；ClosedBy 是作出关段决定的操作者，可缺（ADR-0303）。
 	ClosedAt   *time.Time
 	ClosedBy   string

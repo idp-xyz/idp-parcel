@@ -94,17 +94,37 @@ test('一条参与写成一句：在段上的不说离段', () => {
   );
 });
 
-test('承运商与委托两格：没形成、待确认、已确认；没采用、已解除、当前一代', () => {
-  assert.equal(carrierLine(undefined), '还没有承运商判断');
-  assert.equal(carrierLine({ version: 1, pendingReason: 'SOURCE_CONFLICT', businessTime: '' }), '待确认：几份证据说的不是同一家');
+test('承运商与委托两格照读口交回的状况说：没形成、待确认、已确认；没采用、已解除、当前一代', () => {
+  assert.equal(carrierLine({ carrierStanding: 'NOT_FORMED' }), '还没有承运商判断');
   assert.equal(
-    carrierLine({ version: 2, subject: 'SYN-CARRIER-01', subjectKind: 'EXTERNAL_PARTY', businessTime: '' }, (id) => `名·${id}`),
+    carrierLine({ carrierStanding: 'PENDING', carrier: { version: 1, pendingReason: 'SOURCE_CONFLICT', businessTime: '' } }),
+    '待确认：几份证据说的不是同一家',
+  );
+  assert.equal(
+    carrierLine(
+      { carrierStanding: 'IDENTIFIED', carrier: { version: 2, subject: 'SYN-CARRIER-01', subjectKind: 'EXTERNAL_PARTY', businessTime: '' } },
+      (id) => `名·${id}`,
+    ),
     '名·SYN-CARRIER-01',
   );
-  assert.equal(adoptionLine(undefined), '没指定委托');
+  assert.equal(adoptionLine({ adoptionStanding: 'NOT_ADOPTED' }), '没指定委托');
   const head = { generation: 2, commission: 'SYN-TC-01', provider: 'SYN-CARRIER-01', startedAt: '', withdrawn: false };
-  assert.equal(adoptionLine(head), 'SYN-TC-01（第 2 代）');
-  assert.equal(adoptionLine({ ...head, commissionDocumentNumber: 'WT-0001', withdrawn: true }), '没指定（第 2 代 WT-0001 已解除）');
+  assert.equal(adoptionLine({ adoptionStanding: 'ADOPTED', adoption: head }), 'SYN-TC-01（第 2 代）');
+  assert.equal(
+    adoptionLine({ adoptionStanding: 'NOT_ADOPTED', adoption: { ...head, commissionDocumentNumber: 'WT-0001', withdrawn: true } }),
+    '没指定（第 2 代 WT-0001 已解除）',
+  );
+});
+
+test('同一秒里的两次进段按时刻排，不按串排', () => {
+  const rows = planActualRowsOf(undefined, [
+    participation({ segment: 'SYN-SEG-LATE', entryBasis: 'SYN-HANDOVER/late', enteredAt: '2026-09-11T02:00:00.5Z' }),
+    participation({ segment: 'SYN-SEG-EARLY', entryBasis: 'SYN-HANDOVER/early', enteredAt: '2026-09-11T02:00:00Z' }),
+  ]);
+  assert.deepEqual(
+    rows.map((row) => row.participations[0].segment),
+    ['SYN-SEG-EARLY', 'SYN-SEG-LATE'],
+  );
 });
 
 test('段状况三词都有说法与色调，读口多出的词原样显示', () => {

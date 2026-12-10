@@ -267,6 +267,10 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 	if open.Standing != ports.SegmentStandingInControl || open.InControl != 1 || open.ObjectCount != 2 || open.ServiceAction != "LINEHAUL" {
 		t.Fatalf("有件在场的段 = %+v", open)
 	}
+	if open.CarrierStanding != ports.CarrierStandingPending || open.AdoptionStanding != ports.AdoptionStandingNotAdopted ||
+		done.CarrierStanding != ports.CarrierStandingNotFormed {
+		t.Fatalf("承运商与采用的状况：open=%s/%s done=%s", open.CarrierStanding, open.AdoptionStanding, done.CarrierStanding)
+	}
 	if open.Carrier == nil || open.Carrier.Version != 1 || open.Carrier.PendingReason != "NO_QUALIFIED_EVIDENCE" || open.Carrier.Subject != "" {
 		t.Fatalf("有判断的段的承运商头 = %+v", open.Carrier)
 	}
@@ -357,7 +361,7 @@ func TestAdoptionGenerationsAndWithdrawalsAreListedPerSegment(t *testing.T) {
 	if result := rig.withdraw(t, "SEG-ADOPT", 1); result.Outcome() != application.AdoptionWithdrawn {
 		t.Fatalf("解除 = %q", result.Outcome())
 	}
-	if head := segmentHead(); head.Adoption == nil || !head.Adoption.Withdrawn {
+	if head := segmentHead(); head.Adoption == nil || !head.Adoption.Withdrawn || head.AdoptionStanding != ports.AdoptionStandingNotAdopted {
 		t.Fatalf("解除之后段头应标出最新一代已解除：%+v", head.Adoption)
 	}
 	notAdopted, err := catalogue.ListActualFulfillmentSegments(t.Context(), rig.tenant, 10,
@@ -368,7 +372,8 @@ func TestAdoptionGenerationsAndWithdrawalsAreListedPerSegment(t *testing.T) {
 	if outcome := rig.adopt(t, "SEG-ADOPT", 1); outcome != application.CommissionAdopted {
 		t.Fatalf("再采用 = %q", outcome)
 	}
-	if head := segmentHead(); head.Adoption == nil || head.Adoption.Generation != 2 || head.Adoption.Withdrawn {
+	if head := segmentHead(); head.Adoption == nil || head.Adoption.Generation != 2 || head.Adoption.Withdrawn ||
+		head.AdoptionStanding != ports.AdoptionStandingAdopted {
 		t.Fatalf("再采用之后的段头 = %+v", head.Adoption)
 	}
 

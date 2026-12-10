@@ -125,7 +125,7 @@ func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 	page, err := readCataloguePage(ctx, querier, query, plan, limit,
 		actualFulfillmentSegmentListed+" "+plan.CountSQL("listed"),
 		actualFulfillmentSegmentListed+" "+plan.PageSQL(
-			`segment_ref, service_action, standing, established_at, object_count, in_control,
+			`segment_ref, service_action, standing, carrier_standing, adoption_standing, established_at, object_count, in_control,
 			 closed_at, closed_by, recorded_at,
 			 carrier_version, carrier_subject_kind, carrier_subject, carrier_pending_reason, carrier_business_time,
 			 adoption_generation, adoption_commission, adoption_provider, adoption_started_at, adoption_withdrawn`, "listed"),
@@ -170,7 +170,8 @@ func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSe
 		adoptionWithdrawn   bool
 	)
 	if err := scanned.Scan(
-		&row.Segment, &row.ServiceAction, &row.Standing, &row.EstablishedAt, &row.ObjectCount, &row.InControl,
+		&row.Segment, &row.ServiceAction, &row.Standing, &row.CarrierStanding, &row.AdoptionStanding,
+		&row.EstablishedAt, &row.ObjectCount, &row.InControl,
 		&closedAt, &row.ClosedBy, &row.RecordedAt,
 		&carrierVersion, &carrierKind, &carrierSubject, &carrierPending, &carrierBusinessTime,
 		&adoptionGeneration, &adoptionCommission, &adoptionProvider, &adoptionStartedAt, &adoptionWithdrawn,

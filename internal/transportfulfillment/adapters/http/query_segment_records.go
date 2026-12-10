@@ -35,15 +35,17 @@ func serveActualFulfillmentSegments(
 	bodies := make([]actualFulfillmentSegmentBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
 		body := actualFulfillmentSegmentBody{
-			Segment:       row.Segment,
-			ServiceAction: row.ServiceAction,
-			Standing:      row.Standing,
-			EstablishedAt: rfc3339(row.EstablishedAt),
-			ObjectCount:   row.ObjectCount,
-			InControl:     row.InControl,
-			ClosedAt:      optionalInstant(row.ClosedAt),
-			ClosedBy:      row.ClosedBy,
-			RecordedAt:    rfc3339(row.RecordedAt),
+			Segment:          row.Segment,
+			ServiceAction:    row.ServiceAction,
+			Standing:         row.Standing,
+			CarrierStanding:  row.CarrierStanding,
+			AdoptionStanding: row.AdoptionStanding,
+			EstablishedAt:    rfc3339(row.EstablishedAt),
+			ObjectCount:      row.ObjectCount,
+			InControl:        row.InControl,
+			ClosedAt:         optionalInstant(row.ClosedAt),
+			ClosedBy:         row.ClosedBy,
+			RecordedAt:       rfc3339(row.RecordedAt),
 		}
 		if carrier := row.Carrier; carrier != nil {
 			body.Carrier = &segmentCarrierBody{
@@ -84,17 +86,19 @@ type actualFulfillmentSegmentListResponse struct {
 // actualFulfillmentSegmentBody 是段册上的一段。closedAt 与 closedBy 只随已关段出现（closedBy 还可缺）；carrier 缺席即这一段
 // 还没有承运商判断，adoption 缺席即从没采用过——解除了的最新一代仍在，withdrawn 为真。
 type actualFulfillmentSegmentBody struct {
-	Segment       string                   `json:"segment"`
-	ServiceAction string                   `json:"serviceAction"`
-	Standing      string                   `json:"standing"`
-	EstablishedAt string                   `json:"establishedAt"`
-	ObjectCount   int64                    `json:"objectCount"`
-	InControl     int64                    `json:"inControl"`
-	ClosedAt      string                   `json:"closedAt,omitempty"`
-	ClosedBy      string                   `json:"closedBy,omitempty"`
-	RecordedAt    string                   `json:"recordedAt"`
-	Carrier       *segmentCarrierBody      `json:"carrier,omitempty"`
-	Adoption      *segmentAdoptionHeadBody `json:"adoption,omitempty"`
+	Segment          string                   `json:"segment"`
+	ServiceAction    string                   `json:"serviceAction"`
+	Standing         string                   `json:"standing"`
+	CarrierStanding  string                   `json:"carrierStanding"`
+	AdoptionStanding string                   `json:"adoptionStanding"`
+	EstablishedAt    string                   `json:"establishedAt"`
+	ObjectCount      int64                    `json:"objectCount"`
+	InControl        int64                    `json:"inControl"`
+	ClosedAt         string                   `json:"closedAt,omitempty"`
+	ClosedBy         string                   `json:"closedBy,omitempty"`
+	RecordedAt       string                   `json:"recordedAt"`
+	Carrier          *segmentCarrierBody      `json:"carrier,omitempty"`
+	Adoption         *segmentAdoptionHeadBody `json:"adoption,omitempty"`
 }
 
 // segmentCarrierBody 是当前一版承运商判断：已识别带 subjectKind 与 subject，待确认带 pendingReason，两组互斥。

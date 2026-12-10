@@ -46,6 +46,9 @@ export interface ActualFulfillmentSegmentRecord {
   /** 段服务动作原词；首个参与没声明时是 UNDECLARED。 */
   serviceAction: string;
   standing: string;
+  /** 承运商与采用的状况，读口按同名筛选维同一个派生交回；页面照它说话，不拿 carrier、adoption 两格再推。 */
+  carrierStanding: string;
+  adoptionStanding: string;
   establishedAt: string;
   objectCount: number;
   inControl: number;
@@ -231,19 +234,23 @@ export function segmentStandingTone(standing: string): StatusTone {
   return 'muted';
 }
 
-/** 承运商那一格：确认了说是谁；待确认说卡在哪；没形成判断说没有。 */
-export function carrierLine(carrier: SegmentCarrierHead | undefined, nameOf: (id: string) => string = (id) => id): string {
-  if (!carrier) return carrierStandingLabels.NOT_FORMED;
-  if (carrier.subject) return nameOf(carrier.subject);
-  return `待确认：${wordOf(pendingCarrierReasonLabels, carrier.pendingReason)}`;
+/** 承运商那一格：状况取读口交回的那一个；已确认补上是谁，待确认补上卡在哪。 */
+export function carrierLine(
+  row: Pick<ActualFulfillmentSegmentRecord, 'carrierStanding' | 'carrier'>,
+  nameOf: (id: string) => string = (id) => id,
+): string {
+  if (row.carrierStanding === 'IDENTIFIED' && row.carrier?.subject) return nameOf(row.carrier.subject);
+  if (row.carrierStanding === 'PENDING') return `待确认：${wordOf(pendingCarrierReasonLabels, row.carrier?.pendingReason)}`;
+  return wordOf(carrierStandingLabels, row.carrierStanding);
 }
 
-/** 委托那一格：没采用过、最新一代已解除、或当前采用的委托号与代数。 */
-export function adoptionLine(adoption: SegmentAdoptionHead | undefined): string {
-  if (!adoption) return adoptionStandingLabels.NOT_ADOPTED;
-  const number = adoption.commissionDocumentNumber ?? adoption.commission;
-  if (adoption.withdrawn) return `没指定（第 ${adoption.generation} 代 ${number} 已解除）`;
-  return `${number}（第 ${adoption.generation} 代）`;
+/** 委托那一格：状况取读口交回的那一个；已指定补上委托号与代数，没指定而有过采用的说出上一回指的是哪份。 */
+export function adoptionLine(row: Pick<ActualFulfillmentSegmentRecord, 'adoptionStanding' | 'adoption'>): string {
+  const adoption = row.adoption;
+  const number = adoption ? (adoption.commissionDocumentNumber ?? adoption.commission) : '';
+  if (row.adoptionStanding === 'ADOPTED' && adoption) return `${number}（第 ${adoption.generation} 代）`;
+  if (row.adoptionStanding === 'NOT_ADOPTED' && adoption) return `没指定（第 ${adoption.generation} 代 ${number} 已解除）`;
+  return wordOf(adoptionStandingLabels, row.adoptionStanding);
 }
 
 // ---- 计划段与运输段对照 ----
@@ -271,7 +278,8 @@ export function planActualRowsOf(
   legs: readonly PlannedLegRecord[] | undefined,
   participations: readonly FulfillmentParticipationRecord[],
 ): PlanActualRow[] {
-  const counted = participations.filter(participationCounts).sort((left, right) => left.enteredAt.localeCompare(right.enteredAt));
+  // 按时刻比，不按串比：读口的时刻去掉了末尾的零，同一秒里「…:00.5Z」与「…:00Z」按串比会排反。
+  const counted = participations.filter(participationCounts).sort((left, right) => Date.parse(left.enteredAt) - Date.parse(right.enteredAt));
   const planned = new Set((legs ?? []).map((leg) => leg.reference));
   const rows: PlanActualRow[] = (legs ?? []).map((leg) => ({
     key: `leg:${leg.reference}`,

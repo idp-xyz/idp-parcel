@@ -56,15 +56,17 @@ func TestActualFulfillmentSegmentRegistryTranscribesDerivedStandings(t *testing.
 	number := domainNumbering(t, "TC-2026-000017")
 	register := &stubReviewCatalogue{
 		segments: []ports.ActualFulfillmentSegmentCatalogueRow{{
-			Segment:       "SYN-SEG-1",
-			ServiceAction: "LINEHAUL",
-			Standing:      "CLOSED",
-			EstablishedAt: catalogueBaseAt,
-			ObjectCount:   3,
-			InControl:     0,
-			ClosedAt:      &closedAt,
-			ClosedBy:      "SYN-OPERATOR-1",
-			RecordedAt:    catalogueBaseAt.Add(time.Minute),
+			Segment:          "SYN-SEG-1",
+			ServiceAction:    "LINEHAUL",
+			Standing:         "CLOSED",
+			CarrierStanding:  "PENDING",
+			AdoptionStanding: "NOT_ADOPTED",
+			EstablishedAt:    catalogueBaseAt,
+			ObjectCount:      3,
+			InControl:        0,
+			ClosedAt:         &closedAt,
+			ClosedBy:         "SYN-OPERATOR-1",
+			RecordedAt:       catalogueBaseAt.Add(time.Minute),
 			Carrier: &ports.SegmentCarrierHead{
 				Version: 2, PendingReason: "SOURCE_CONFLICT", BusinessTime: catalogueBaseAt.Add(2 * time.Hour),
 			},
@@ -93,7 +95,8 @@ func TestActualFulfillmentSegmentRegistryTranscribesDerivedStandings(t *testing.
 	if segment["segment"] != "SYN-SEG-1" || segment["serviceAction"] != "LINEHAUL" || segment["standing"] != "CLOSED" ||
 		segment["objectCount"] != float64(3) || segment["inControl"] != float64(0) ||
 		segment["closedBy"] != "SYN-OPERATOR-1" || segment["closedAt"] != "2026-08-28T18:00:00Z" ||
-		segment["establishedAt"] != "2026-08-28T09:00:00Z" {
+		segment["establishedAt"] != "2026-08-28T09:00:00Z" ||
+		segment["carrierStanding"] != "PENDING" || segment["adoptionStanding"] != "NOT_ADOPTED" {
 		t.Fatalf("段头转写 = %v", segment)
 	}
 	carrier := segment["carrier"].(map[string]any)

@@ -391,7 +391,7 @@ function SegmentComparison({
                   {rows.map((row) => (
                     <tr key={row.key} className="border-b border-idpxyz-border last:border-0">
                       <td className="py-1 pr-3 align-top">
-                        {row.leg ? `${nameOf(row.leg.from)} → ${nameOf(row.leg.to)}` : <span className="text-idpxyz-textMuted">{unplannedLabels[row.unplanned ?? 'NO_PLANNED_LEG']}</span>}
+                        {row.leg ? `${nameOf(row.leg.from)} → ${row.leg.kind === 'DELIVERY' ? '末端派送' : nameOf(row.leg.to)}` : <span className="text-idpxyz-textMuted">{unplannedLabels[row.unplanned ?? 'NO_PLANNED_LEG']}</span>}
                       </td>
                       <td className="py-1 align-top">
                         {row.participations.length === 0 ? (
