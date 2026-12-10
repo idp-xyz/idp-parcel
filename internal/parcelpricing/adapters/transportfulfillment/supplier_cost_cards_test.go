@@ -68,6 +68,37 @@ func (double scLabels) ListByCoveredParcel(_ context.Context, _ psdomain.TenantI
 	return double[parcel.String()], nil
 }
 
+// scUnits 按对象答袋里装着哪几件；不在表里的对象不是集运单元。unresolved 里的袋答有认不出的实物。
+type scUnits struct {
+	parcels    map[string][]string
+	unresolved map[string]bool
+}
+
+func (double scUnits) ParcelsInUnitAt(_ context.Context, _ string, object string, _ time.Time) (bool, []string, bool, error) {
+	parcels, unit := double.parcels[object]
+	return unit, parcels, double.unresolved[object], nil
+}
+
+// scEntryOf 只对进段的那件对象答交接节点，问别的对象答没有——证进段节点按袋子自己的交接取，不按袋里的包裹。
+type scEntryOf struct{ object, releasing, onward string }
+
+func (double scEntryOf) LoadSegmentEntry(
+	ctx context.Context, tenant tfdomain.TenantID, segment tfdomain.FulfillmentSegmentReference, object tfdomain.CarriedObjectReference,
+) (tfports.SegmentEntry, bool, error) {
+	if object.String() != double.object {
+		return tfports.SegmentEntry{}, false, nil
+	}
+	return scEntries{releasing: double.releasing, onward: double.onward}.LoadSegmentEntry(ctx, tenant, segment, object)
+}
+
+// scRoutesByParcel 按包裹答各自路由的腿。
+type scRoutesByParcel map[string][]nrports.RouteLegCostCard
+
+func (double scRoutesByParcel) LoadRouteLegCostCards(_ context.Context, _ nrdomain.TenantID, parcel nrdomain.DeclaredParcelID) ([]nrports.RouteLegCostCard, bool, error) {
+	legs := double[parcel.String()]
+	return legs, len(legs) > 0, nil
+}
+
 type scRoutes []nrports.RouteLegCostCard
 
 func (double scRoutes) LoadRouteLegCostCards(_ context.Context, _ nrdomain.TenantID, _ nrdomain.DeclaredParcelID) ([]nrports.RouteLegCostCard, bool, error) {
@@ -152,6 +183,7 @@ func TestASingleAgreedCardNeedsNoSegmentFacts(t *testing.T) {
 		Entries: scEntries{},
 		Labels:  scLabels{},
 		Routes:  scRoutes{},
+		Units:   scUnits{},
 	})
 	if !reflect.DeepEqual(cards.Among(), []string{"SYN-PLAN-LH-01@v1"}) || asked != 0 {
 		t.Fatalf("among %v, members asked %d times; want the one agreed card and no member read", cards.Among(), asked)
@@ -168,6 +200,7 @@ func TestALastMileSegmentTakesTheCardItsLabelTransactionTranslated(t *testing.T)
 			scLabel(t, "SYN-LT-03", "SYN-PARCEL-01", scSupplier, "SYN-PLAN-LM-B/v1", true),
 		}},
 		Routes: scRoutes{},
+		Units:  scUnits{},
 	})
 	if cards.SegmentBasis != ppports.SegmentCardFromLabelTransaction || !reflect.DeepEqual(cards.Among(), []string{"SYN-PLAN-LM-B@v1"}) {
 		t.Fatalf("basis %q among %v; want the agreed card of the label transaction that did not fail", cards.SegmentBasis, cards.Among())
@@ -184,6 +217,7 @@ func TestATrunkSegmentTakesTheCardItsRouteLegsCarry(t *testing.T) {
 			{From: "SYN-NODE-B", To: "SYN-NODE-C", Plan: "SYN-PLAN-TRUNK/v2"},
 			{From: "SYN-NODE-C", To: "SYN-NODE-D", Plan: "SYN-PLAN-DELIVERY/v1"},
 		},
+		Units: scUnits{},
 	})
 	// 路由判断时挂的是干线卡 v2，协议钉的是 v1：段上的事实只回答是哪张卡，版本照协议。
 	if cards.SegmentBasis != ppports.SegmentCardFromRouteLeg || !reflect.DeepEqual(cards.Among(), []string{"SYN-PLAN-TRUNK@v1"}) {
@@ -201,6 +235,7 @@ func TestMembersPointingAtDifferentCardsLeaveTheAgreedCardsWhole(t *testing.T) {
 			"SYN-PARCEL-02": {scLabel(t, "SYN-LT-02", "SYN-PARCEL-02", scSupplier, "SYN-PLAN-LM-B/v1", true)},
 		},
 		Routes: scRoutes{},
+		Units:  scUnits{},
 	})
 	if cards.Segment != "" || !reflect.DeepEqual(cards.Among(), agreed) {
 		t.Fatalf("segment %q among %v; want no narrowing past the agreed cards", cards.Segment, cards.Among())
@@ -212,5 +247,41 @@ func TestASegmentCardTheAgreementDoesNotNameLeavesTheAgreedCardsWhole(t *testing
 	cards := ppports.SupplierCostCards{Agreed: agreed, Segment: "SYN-PLAN-LM-Z", SegmentBasis: ppports.SegmentCardFromLabelTransaction}
 	if !reflect.DeepEqual(cards.Among(), agreed) {
 		t.Fatalf("among %v; want the agreed cards whole", cards.Among())
+	}
+}
+
+// 干线上走的是一只袋：袋子没有面单交易也没有路由，按发生那一刻展开成袋里的包裹，进段节点取袋子自己的交接、腿取各件的路由；
+// 各件指向同一张干线卡就收窄到它。袋里有认不出的实物、或各件指向不同的卡，就不收窄。
+func TestABaggedTrunkSegmentTakesTheCardTheRoutesOfItsParcelsCarry(t *testing.T) {
+	agreed := []string{"SYN-PLAN-TRUNK@v1", "SYN-PLAN-DELIVERY@v1"}
+	trunk := []nrports.RouteLegCostCard{
+		{From: "SYN-NODE-A", To: "SYN-NODE-C", Plan: "SYN-PLAN-TRUNK/v2"},
+		{From: "SYN-NODE-C", To: "SYN-NODE-D", Plan: "SYN-PLAN-DELIVERY/v1"},
+	}
+	deps := func(units scUnits, routes scRoutesByParcel) adapter.SupplierCostCardDeps {
+		return adapter.SupplierCostCardDeps{
+			Members: scMembers{members: []string{"SYN-CU-01"}},
+			Entries: scEntryOf{object: "SYN-CU-01", releasing: "SYN-NODE-A", onward: "SYN-NODE-C"},
+			// 袋里的包裹各有一笔末端渠道的面单交易，译出的卡不在这份协议里，不该挡住按路由收窄。
+			Labels: scLabels{"SYN-PARCEL-01": {scLabel(t, "SYN-LT-01", "SYN-PARCEL-01", "SYN-OTHER-PROVIDER", "SYN-PLAN-OTHER/v1", true)}},
+			Routes: routes,
+			Units:  units,
+		}
+	}
+	bag := map[string][]string{"SYN-CU-01": {"SYN-PARCEL-01", "SYN-PARCEL-02"}}
+
+	cards := scLoad(t, agreed, deps(scUnits{parcels: bag}, scRoutesByParcel{"SYN-PARCEL-01": trunk, "SYN-PARCEL-02": trunk}))
+	if cards.SegmentBasis != ppports.SegmentCardFromRouteLeg || !reflect.DeepEqual(cards.Among(), []string{"SYN-PLAN-TRUNK@v1"}) {
+		t.Fatalf("basis %q among %v; want the agreed trunk card both bagged parcels' routes carry", cards.SegmentBasis, cards.Among())
+	}
+
+	unresolved := scUnits{parcels: bag, unresolved: map[string]bool{"SYN-CU-01": true}}
+	if cards := scLoad(t, agreed, deps(unresolved, scRoutesByParcel{"SYN-PARCEL-01": trunk, "SYN-PARCEL-02": trunk})); cards.Segment != "" {
+		t.Fatalf("segment %q; want no narrowing while the bag holds goods nobody can name", cards.Segment)
+	}
+
+	apart := scRoutesByParcel{"SYN-PARCEL-01": trunk, "SYN-PARCEL-02": {{From: "SYN-NODE-A", To: "SYN-NODE-C", Plan: "SYN-PLAN-DELIVERY/v1"}}}
+	if cards := scLoad(t, agreed, deps(scUnits{parcels: bag}, apart)); cards.Segment != "" || !reflect.DeepEqual(cards.Among(), agreed) {
+		t.Fatalf("segment %q among %v; want the agreed cards whole when the bagged parcels point apart", cards.Segment, cards.Among())
 	}
 }

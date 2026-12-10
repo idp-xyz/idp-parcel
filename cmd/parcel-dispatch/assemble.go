@@ -2904,11 +2904,24 @@ func supplierCostCards(db *bentopg.DB, occurrences *tfpostgres.ChargeOccurrences
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: route leg cost cards: %w", err)
 	}
+	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: consolidation memberships: %w", err)
+	}
+	identities, err := nopostgres.NewIntakeIdentities(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: intake identities: %w", err)
+	}
+	units, err := ppnodeops.NewUnitParcels(memberships, identities)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: unit parcels: %w", err)
+	}
 	cards, err := pptransport.NewSupplierCostCards(pptransport.SupplierCostCardDeps{
 		Members: occurrences,
 		Entries: entries,
 		Labels:  labels,
 		Routes:  routes,
+		Units:   units,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: supplier cost cards: %w", err)
