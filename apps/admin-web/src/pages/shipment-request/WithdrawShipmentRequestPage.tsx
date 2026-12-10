@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useEntryHiddenHint } from '../../components/registration';
+import { OnBehalfEntryHidden } from './OnBehalfEntryHidden';
 import { ConfirmDialog } from '@idpxyz/ui-primitives';
 import { pendingText } from '../../components/action-feedback';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
@@ -7,6 +9,7 @@ import {
   findShipmentRequestView,
   findShipmentRequestViewsByDocumentNumber,
   withdrawShipmentRequest,
+  onBehalfWithdrawalPath,
   type ApiResult,
   type WithdrawalResponseBody,
 } from './api';
@@ -54,7 +57,12 @@ function withdrawalConfirmText(form: WithdrawalFormState, ref: ShipmentRef): str
   );
 }
 
+const pageTitle = '撤回运单';
+const pagePurpose =
+  '客户在运单受理之前要停掉它,在这里照客户的指令替他整票撤回;录过的内容不会删。已经受理的运单要停,请走「取消运单」。';
+
 export function WithdrawShipmentRequestPage() {
+  const hiddenHint = useEntryHiddenHint(onBehalfWithdrawalPath, pageTitle);
   const [form, setForm] = useState<WithdrawalFormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
@@ -103,14 +111,16 @@ export function WithdrawShipmentRequestPage() {
     }
   }
 
+  if (hiddenHint !== null) {
+    return <OnBehalfEntryHidden title={pageTitle} purpose={pagePurpose} width="max-w-[720px]" hint={hiddenHint} />;
+  }
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="max-w-[720px] mx-auto px-6 py-6 space-y-4">
         <header>
-          <h1 className="type-title font-bold text-idpxyz-textBright">撤回运单</h1>
-          <p className="type-body leading-5 text-idpxyz-textMuted mt-1">
-            客户在运单受理之前要停掉它,在这里照客户的指令替他整票撤回;录过的内容不会删。已经受理的运单要停,请走「取消运单」。
-          </p>
+          <h1 className="type-title font-bold text-idpxyz-textBright">{pageTitle}</h1>
+          <p className="type-body leading-5 text-idpxyz-textMuted mt-1">{pagePurpose}</p>
         </header>
 
         <Section title="哪一票运单">

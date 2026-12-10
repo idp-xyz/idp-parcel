@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { useEntryHiddenHint } from '../../components/registration';
+import { OnBehalfEntryHidden } from './OnBehalfEntryHidden';
 import { pendingText } from '../../components/action-feedback';
-import { submitShipmentRequest, type ApiResult, type SubmitResponseBody } from './api';
+import { onBehalfSubmissionPath, submitShipmentRequest, type ApiResult, type SubmitResponseBody } from './api';
 import { emptyEnvelope, envelopeProblems, onBehalfSubmissionOf, type OnBehalfEnvelope } from './on-behalf';
 import { OnBehalfEnvelopeSection } from './OnBehalfEnvelopeSection';
 import { emptyGoodsLine } from './goods-form';
@@ -36,7 +38,12 @@ const smallButton =
 const cellInput =
   'w-full min-w-[72px] rounded border bg-idpxyz-inputBg px-1.5 py-1 type-value text-idpxyz-text focus:outline-none focus:border-idpxyz-accent';
 
+const pageTitle = '新建平台货件';
+const pagePurpose =
+  '送往电商平台仓的货(如亚马逊 FBA):一个平台货件建一张运单,每箱是一件包裹,送往同一个平台仓。提交后和普通运单一样等受理; 整柜、海卡与卡派不走这里。';
+
 export function FbaShipmentPage() {
+  const hiddenHint = useEntryHiddenHint(onBehalfSubmissionPath, pageTitle);
   const [form, setForm] = useState<FbaForm>(emptyFbaForm);
   // 这一页与新建运单同是运单代录(dox/decisions.md「运单代录」):替哪个客户录、凭的是哪一份原件。
   const [envelope, setEnvelope] = useState<OnBehalfEnvelope>(emptyEnvelope);
@@ -76,15 +83,16 @@ export function FbaShipmentPage() {
   const errorCount = Object.keys(errors).length;
   const zone = zoneLabel(currentDisplayTimeZone(), new Date());
 
+  if (hiddenHint !== null) {
+    return <OnBehalfEntryHidden title={pageTitle} purpose={pagePurpose} width="max-w-[1080px]" hint={hiddenHint} />;
+  }
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="max-w-[1080px] mx-auto px-6 py-6 space-y-4">
         <header>
-          <h1 className="type-title font-bold text-idpxyz-textBright">新建平台货件</h1>
-          <p className="type-body leading-5 text-idpxyz-textMuted mt-1">
-            送往电商平台仓的货(如亚马逊 FBA):一个平台货件建一张运单,每箱是一件包裹,送往同一个平台仓。提交后和普通运单一样等受理;
-            整柜、海卡与卡派不走这里。
-          </p>
+          <h1 className="type-title font-bold text-idpxyz-textBright">{pageTitle}</h1>
+          <p className="type-body leading-5 text-idpxyz-textMuted mt-1">{pagePurpose}</p>
         </header>
 
         <OnBehalfEnvelopeSection envelope={envelope} errors={errors} onChange={setEnvelope} />

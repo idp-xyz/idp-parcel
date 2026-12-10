@@ -14,3 +14,4 @@ export {
   type RegistrationTarget,
 } from './MultiRegistrationPanel';
 export { chipClass } from './chip';
+export { EntryGuarded, EntryHiddenNote, entryHiddenGrantFor, entryHiddenHintFor, useEntryHiddenHint } from './EntryGuard';

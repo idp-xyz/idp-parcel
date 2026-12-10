@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { listCustomerAccounts, type CustomerAccountRecord } from '../party/api';
+import { mayActForCustomer } from '../operator-grants';
+import { useHeldGrants } from '../use-operator-grants';
 import { Field, inputClass, Section } from './controls';
 import { originalHint, type OnBehalfEnvelope } from './on-behalf';
 
@@ -44,6 +46,10 @@ export function OnBehalfEnvelopeSection({
   }, []);
 
   const setCustomer = (customerAccountId: string) => onChange({ ...envelope, customerAccountId });
+  // 只列本人看得见的客户：看不见的选了也只会答不可见（服务端照旧判）。一个都看不见时下拉换成一句去哪补。
+  const held = useHeldGrants();
+  const listed = accounts.kind === 'listed' ? accounts.accounts.filter((account) => mayActForCustomer(held, account.accountId)) : [];
+  const noneVisible = accounts.kind === 'listed' && accounts.accounts.length > 0 && listed.length === 0;
 
   return (
     <Section title="替谁录、凭什么">
@@ -52,7 +58,13 @@ export function OnBehalfEnvelopeSection({
           label="客户"
           required
           error={errors.onBehalfCustomer}
-          hint={accounts.kind === 'unreadable' ? '客户账户册这次没读到，先填客户账户编码。' : '这票运单记在哪个客户名下。'}
+          hint={
+            accounts.kind === 'unreadable'
+              ? '客户账户册这次没读到，先填客户账户编码。'
+              : noneVisible
+                ? '你的数据可见范围里没有客户，录不了单。请管理员在「操作者与授予」里给你授客户的可见范围。'
+                : '这票运单记在哪个客户名下；只列你看得见的客户。'
+          }
         >
           {accounts.kind === 'unreadable' ? (
             <input className={`${inputClass} font-mono`} value={envelope.customerAccountId} onChange={(event) => setCustomer(event.target.value)} />
@@ -65,7 +77,7 @@ export function OnBehalfEnvelopeSection({
             >
               <option value="">{accounts.kind === 'loading' ? '正在读客户账户…' : '请选择'}</option>
               {accounts.kind === 'listed'
-                ? accounts.accounts.map((account) => (
+                ? listed.map((account) => (
                     <option key={account.accountId} value={account.accountId}>
                       {account.customerPartyNameKnown && account.customerPartyName
                         ? `${account.customerPartyName}（${account.accountId}）`

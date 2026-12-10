@@ -30,12 +30,14 @@ type GovernanceRegistryReader interface {
 	) (cataloguepage.Result[ports.ResumptionRegistryRow], error)
 	ListTakeovers(ctx context.Context, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.TakeoverRegistryRow], error)
+	ListStageReviews(ctx context.Context, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.StageReviewRegistryRow], error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义。
 var _ GovernanceRegistryReader = ports.GovernanceRegistryRead(nil)
 
-// 业务结果的封闭集合：四册各占一格。空册如实答空列表走 2xx 成格，不折成未配置
+// 业务结果的封闭集合：五册各占一格。空册如实答空列表走 2xx 成格，不折成未配置
 // （ADR-0077 Decision 四原文适用：空册的续办是运营方去登记口登记，未配置的续办是
 // 接入方去配置渠道——恢复动作不同）。
 const (
@@ -43,30 +45,32 @@ const (
 	outcomeSuspensionsListed        = "SUSPENSIONS_LISTED"
 	outcomeResumptionsListed        = "RESUMPTIONS_LISTED"
 	outcomeTakeoversListed          = "TAKEOVERS_LISTED"
+	outcomeStageReviewsListed       = "STAGE_REVIEWS_LISTED"
 )
 
-// register 查询参数的封闭四册。词取登记 CLI 子命令与库表的既有转写——登记口与
+// register 查询参数的封闭五册。词取登记 CLI 子命令与库表的既有转写——登记口与
 // 查阅口对同一册用同一个词，页面不必维护第二套对照表。接管册由 ADR-0155 打开。
-// 阶段评审查阅仍未开，不在封闭集内。
 const (
 	registerAuthorityInterval = "authority-interval"
 	registerSuspension        = "suspension"
 	registerResumption        = "resumption"
 	registerTakeover          = "takeover"
+	registerStageReview       = "stage-review"
 )
 
-// registerCatalogues 是四册各自的查询声明（ADR-0144）：register 选中哪一册，就按哪一册的声明解码其余参数。
+// registerCatalogues 是五册各自的查询声明（ADR-0144）：register 选中哪一册，就按哪一册的声明解码其余参数。
 var registerCatalogues = map[string]*cataloguepage.Catalogue{
 	registerAuthorityInterval: ports.AuthorityIntervalRegistryPages,
 	registerSuspension:        ports.SuspensionRegistryPages,
 	registerResumption:        ports.ResumptionRegistryPages,
 	registerTakeover:          ports.TakeoverRegistryPages,
+	registerStageReview:       ports.StageReviewRegistryPages,
 }
 
 // NewQueryGovernanceRegistersEndpoint 交回治理登记册查阅的 HTTP 入口
 // （GET /governance-registers；最终路径归装配票，本批为 closure-batch/07）。
 //
-// 四册共用一个端点，按 `register` 查询参数分派（先例：networkrouting 目录端点也是
+// 五册共用一个端点，按 `register` 查询参数分派（先例：networkrouting 目录端点也是
 // 一口分派多册）。register 与其余参数都在 Intake 之后读：未配置的渠道对一切请求同答 403，
 // register 缺席或写错也一样，答复不随请求内容变（ADR-0055 决定三）。配置了的渠道上
 // 缺席按坏请求拒：替调用方默认一册就是替它猜。本入口只查阅，不登记接管。其余参数
@@ -134,11 +138,17 @@ func NewQueryGovernanceRegistersEndpoint(
 				func() (cataloguepage.Result[ports.TakeoverRegistryRow], error) {
 					return reader.ListTakeovers(ctx, limit, pageQuery)
 				})
+		case registerStageReview:
+			serveRegistryList(response, outcomeStageReviewsListed, "reviews", limit,
+				stageReviewBodyOf,
+				func() (cataloguepage.Result[ports.StageReviewRegistryRow], error) {
+					return reader.ListStageReviews(ctx, limit, pageQuery)
+				})
 		}
 	})
 }
 
-// serveRegistryList 是四册共用的转写：读回、逐行转体、带上 page、2xx 成格。读不回是
+// serveRegistryList 是五册共用的转写：读回、逐行转体、带上 page、2xx 成格。读不回是
 // 答案未形成（5xx），不伪装成空册——前者该重试，后者是终局答案。
 func serveRegistryList[Entry any, Body any](
 	response http.ResponseWriter,
@@ -304,6 +314,65 @@ func resumptionBodyOf(row ports.ResumptionRegistryRow) resumptionBody {
 		DecidedAt:        rfc3339(row.DecidedAt),
 		EffectiveAt:      rfc3339(row.EffectiveAt),
 	}
+}
+
+// stageReviewBody 的 disposition 只随 No-Go 在场，缺席是真话（Go 不带处理方式）。deviations 恒在场、No-Go 时是空数组：
+// 调用方判「保留了几件」不该先判有没有字段。
+type stageReviewBody struct {
+	Objective      string                     `json:"objective"`
+	CandidateSetID string                     `json:"candidateSetId"`
+	Stage          string                     `json:"stage"`
+	Scope          string                     `json:"scope"`
+	Parameters     string                     `json:"parameters"`
+	Rules          string                     `json:"rules"`
+	EvidencePack   string                     `json:"evidencePack"`
+	Verdict        string                     `json:"verdict"`
+	Disposition    string                     `json:"disposition,omitempty"`
+	Deviations     []stageReviewDeviationBody `json:"deviations"`
+	DecidedBy      string                     `json:"decidedBy"`
+	DecidedAt      string                     `json:"decidedAt"`
+	EffectiveAt    string                     `json:"effectiveAt"`
+}
+
+type stageReviewDeviationBody struct {
+	Scope         string `json:"scope"`
+	Control       string `json:"control"`
+	Owner         string `json:"owner"`
+	CloseBy       string `json:"closeBy"`
+	ResidualRisk  string `json:"residualRisk"`
+	AcceptanceRef string `json:"acceptanceRef"`
+}
+
+func stageReviewBodyOf(row ports.StageReviewRegistryRow) stageReviewBody {
+	deviations := make([]stageReviewDeviationBody, 0, len(row.Deviations))
+	for _, deviation := range row.Deviations {
+		deviations = append(deviations, stageReviewDeviationBody{
+			Scope:         deviation.Scope,
+			Control:       deviation.Control,
+			Owner:         deviation.Owner,
+			CloseBy:       rfc3339(deviation.CloseBy),
+			ResidualRisk:  deviation.ResidualRisk,
+			AcceptanceRef: deviation.AcceptanceRef,
+		})
+	}
+	body := stageReviewBody{
+		Objective:      row.Objective,
+		CandidateSetID: row.CandidateSetID,
+		Stage:          row.Stage,
+		Scope:          row.Scope,
+		Parameters:     row.Parameters,
+		Rules:          row.Rules,
+		EvidencePack:   row.EvidencePack,
+		Verdict:        row.Verdict,
+		Deviations:     deviations,
+		DecidedBy:      row.DecidedBy,
+		DecidedAt:      rfc3339(row.DecidedAt),
+		EffectiveAt:    rfc3339(row.EffectiveAt),
+	}
+	if row.HasDisposition {
+		body.Disposition = row.Disposition
+	}
+	return body
 }
 
 func rfc3339(value time.Time) string {

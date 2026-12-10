@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"net/http"
+	"sort"
 
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	identityhttp "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/http"
@@ -18,5 +19,25 @@ func buildOperatorGrants(minter *accessidentity.OperatorMinter) (http.Handler, e
 	if err != nil {
 		return nil, err
 	}
-	return identityhttp.NewQueryOperatorGrantsEndpoint(authenticator)
+	return identityhttp.NewQueryOperatorGrantsEndpoint(authenticator, operatorEntryGates()...)
+}
+
+// operatorEntryGates 从端点登记处取操作者渠道各写口（读口之外的每一行）要的授予，交授予自查口随答复带回。只取操作者渠道那几族：
+// 别的族不经操作者授予，管理台摆不摆它们与这份对照无关。按路径排好，答复逐字节稳定。
+func operatorEntryGates() []identityhttp.OperatorEntryGate {
+	var gates []identityhttp.OperatorEntryGate
+	for _, registered := range endpointRegistry {
+		for path, line := range registered.lines {
+			if line.method == http.MethodGet {
+				continue
+			}
+			face, ok := line.face.operatorCapability()
+			if !ok {
+				continue
+			}
+			gates = append(gates, identityhttp.OperatorEntryGate{Path: path, Face: face, Decisions: line.face.decisionKinds()})
+		}
+	}
+	sort.Slice(gates, func(i, j int) bool { return gates[i].Path < gates[j].Path })
+	return gates
 }

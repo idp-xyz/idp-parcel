@@ -7,9 +7,10 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// 本文件是治理登记册四册的伴生列表读端口（票 admin-skeleton-closure-batch/02 的三册，
+// 本文件是治理登记册五册的伴生列表读端口（票 admin-skeleton-closure-batch/02 的三册，
 // 接管册依 ADR-0155；键形依 ADR-0083）：管理台 stage-admission 页的供数面。
-// 阶段评审不在本口——它的查阅仍未开。
+// 阶段评审册连同它固定的候选版本组一并上列：评审评的就是那一组，页上不看组的内容
+// 就说不出这次 Go/No-Go 是对着哪份参数与规则下的。
 //
 // 签名按登记册实有维度成形，**不收租户参数**（ADR-0083 Decision 二）：治理是产品级
 // 机制，八张表零 tenant_id 是设计不是漏了；对没有这一维的册子收下租户参数只有两种
@@ -24,7 +25,7 @@ import (
 //
 // limit 非正拒；空册如实答空页走 2xx 成格（ADR-0077 Decision 四原文适用，
 // ADR-0083 Decision 二收尾句）。查询对象由端点按 AuthorityIntervalRegistryPages 等
-// 四册的声明解出（ADR-0144 决定六），读口按它取页。
+// 五册的声明解出（ADR-0144 决定六），读口按它取页。
 
 // AuthorityIntervalRegistryRow 是生产权威区间册上列的一行。身份是（对象范围×能力×
 // 事实类型×权威方）四维加生效区间；to 缺席即开放区间——缺席是真话，不为区间齐整
@@ -90,7 +91,39 @@ type TakeoverRegistryRow struct {
 	EffectiveAt      time.Time
 }
 
-// GovernanceRegistryRead 是治理登记册四册的伴生列表读端口。阶段评审不在其中。
+// StageReviewRegistryRow 是阶段评审册上列的一行。身份是（评审目标×候选版本组），与写侧
+// 幂等键同形。范围版本、参数快照与规则版本引用取自评审固定的那一组：评审的范围就是组的
+// 范围（登记口只收一份，见 cmd/parcel-governance-register 的 stageReviewInput），列面不出
+// 两份去对。Disposition 只随 No-Go 在场，Go 时 HasDisposition 为假——不为齐整补一个空处理
+// 方式。保留偏差是 Go 的决定内容本身（六件齐全才可保留），照登全部透出，不像盘点那样另走装载口。
+type StageReviewRegistryRow struct {
+	Objective      string
+	CandidateSetID string
+	Stage          string
+	Scope          string
+	Parameters     string
+	Rules          string
+	EvidencePack   string
+	Verdict        string
+	Disposition    string
+	HasDisposition bool
+	Deviations     []StageReviewDeviationRow
+	DecidedBy      string
+	DecidedAt      time.Time
+	EffectiveAt    time.Time
+}
+
+// StageReviewDeviationRow 是随 Go 保留的一件偏差，六件照登。
+type StageReviewDeviationRow struct {
+	Scope         string
+	Control       string
+	Owner         string
+	CloseBy       time.Time
+	ResidualRisk  string
+	AcceptanceRef string
+}
+
+// GovernanceRegistryRead 是治理登记册五册的伴生列表读端口。
 type GovernanceRegistryRead interface {
 	ListAuthorityIntervals(ctx context.Context, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[AuthorityIntervalRegistryRow], error)
@@ -100,4 +133,6 @@ type GovernanceRegistryRead interface {
 	) (cataloguepage.Result[ResumptionRegistryRow], error)
 	ListTakeovers(ctx context.Context, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[TakeoverRegistryRow], error)
+	ListStageReviews(ctx context.Context, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[StageReviewRegistryRow], error)
 }

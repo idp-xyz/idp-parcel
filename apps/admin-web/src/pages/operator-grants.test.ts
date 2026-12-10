@@ -10,6 +10,11 @@ import {
   deliveryHandoverConfirmationDecision,
   effectiveTimeJudgmentDecision,
   entryHint,
+  entryGateFor,
+  mayActForCustomer,
+  groupedHiddenHints,
+  hiddenEntryGateHint,
+  mayCallEntry,
   heldGrantsFromSelfQuery,
   heldGrantsOf,
   mayAdministerAccess,
@@ -96,4 +101,74 @@ test('线路与运力区的决定授予原词与收起时的说明', () => {
   equal(mayMakeDecision(held, deliveryHandoverConfirmationDecision), true);
   equal(mayMakeDecision(held, authorizedRerouteDecision), false);
   equal(hiddenDecisionHint('确认', '交付交接确认'), '确认入口只对持交付交接确认授予的操作者显示。');
+});
+
+function withGates(grants: string[], decisions: string[], entries: unknown[]) {
+  return heldGrantsOf({ kind: 'outcome', status: 200, body: { outcome: 'OPERATOR_GRANTS_RESOLVED', grants, decisions, entries } as OperatorGrantsResponseBody });
+}
+
+const synGates = [
+  { path: '/settlement-charge-confirmations', grant: 'OPERATION_DECISION', decisions: ['CHARGE_CONFIRMATION'] },
+  { path: '/settlement-supplier-bill-audits', grant: 'OPERATION_DECISION', decisions: ['SUPPLIER_BILL_AUDIT', 'SUPPLIER_BILL_DISPUTE_DECISION'] },
+  { path: '/commercial-business-parties/{partyId}/revisions', grant: 'REGISTRY_CONFIGURATION_WRITE', decisions: [] },
+];
+
+test('写口按端点表对照收起：运营决定看种类、持任一种即摆，其余看能力面', () => {
+  const reader = withGates(['MASTER_DATA_AND_OPERATIONS_READ'], [], synGates);
+  equal(mayCallEntry(reader, '/settlement-charge-confirmations'), false);
+  equal(mayCallEntry(reader, '/settlement-supplier-bill-audits'), false);
+  equal(mayCallEntry(reader, '/commercial-business-parties/SYN-PARTY-01/revisions'), false);
+  const auditor = withGates(['MASTER_DATA_AND_OPERATIONS_READ', 'OPERATION_DECISION'], ['SUPPLIER_BILL_DISPUTE_DECISION'], synGates);
+  equal(mayCallEntry(auditor, '/settlement-supplier-bill-audits'), true);
+  equal(mayCallEntry(auditor, '/settlement-charge-confirmations'), false);
+  const writer = withGates(['REGISTRY_CONFIGURATION_WRITE'], [], synGates);
+  equal(mayCallEntry(writer, '/commercial-business-parties/SYN-PARTY-01/revisions?x=1'), true);
+  // 登记面的口串带方法词，照样认得出。
+  equal(mayCallEntry(reader, 'POST /settlement-charge-confirmations'), false);
+  equal(mayCallEntry(auditor, 'POST /settlement-supplier-bill-audits'), true);
+});
+
+test('不知道就照摆：没答出、自查被挡、答复没带对照、这一口不在对照里、对照行形状不对', () => {
+  equal(mayCallEntry(undefined, '/settlement-charge-confirmations'), true);
+  equal(mayCallEntry({ faces: new Set(), decisions: new Set(), readProbeRefused: true }, '/settlement-charge-confirmations'), true);
+  equal(mayCallEntry(heldGrantsOf(resolved(['MASTER_DATA_AND_OPERATIONS_READ'])), '/settlement-charge-confirmations'), true);
+  const reader = withGates(['MASTER_DATA_AND_OPERATIONS_READ'], [], [...synGates, { path: 'syn-no-slash', grant: 'OPERATION_DECISION' }, null]);
+  equal(mayCallEntry(reader, '/operator-grants'), true);
+  equal(mayCallEntry(reader, 'syn-no-slash'), true);
+  equal(entryGateFor(reader, '/commercial-business-parties//revisions'), undefined);
+});
+
+test('收起时那一句说到决定种类，几种之一用「或」连；不是运营决定的说到能力面', () => {
+  const reader = withGates(['MASTER_DATA_AND_OPERATIONS_READ'], [], synGates);
+  const label = (code: string) => ({ SUPPLIER_BILL_AUDIT: '审核应付', SUPPLIER_BILL_DISPUTE_DECISION: '应付争议', REGISTRY_CONFIGURATION_WRITE: '登记册配置写' })[code] ?? code;
+  const audits = entryGateFor(reader, '/settlement-supplier-bill-audits');
+  ok(audits);
+  equal(hiddenEntryGateHint('审核这一行', audits, label), '审核这一行入口只对持审核应付或应付争议授予的操作者显示。');
+  const revisions = entryGateFor(reader, '/commercial-business-parties/SYN-PARTY-01/revisions');
+  ok(revisions);
+  equal(hiddenEntryGateHint('改资料', revisions, label), '改资料入口只对持登记册配置写授予的操作者显示。');
+});
+
+test('一签里收起的几口按要的授予并成句，先后照原次序', () => {
+  equal(
+    groupedHiddenHints([
+      { action: '建立清关单', grant: '立清关单' },
+      { action: '登记申报资料已就绪', grant: '报关申报' },
+      { action: '提交申报', grant: '报关申报' },
+    ]).join('|'),
+    '建立清关单入口只对持立清关单授予的操作者显示。|登记申报资料已就绪、提交申报入口只对持报关申报授予的操作者显示。',
+  );
+});
+
+test('替客户录单只列看得见的客户；全部、点名、一笔没授各答各的，答复没带范围时照列', () => {
+  const withVisibility = (customerVisibility: unknown) =>
+    heldGrantsOf({ kind: 'outcome', status: 200, body: { outcome: 'OPERATOR_GRANTS_RESOLVED', grants: [], decisions: [], customerVisibility } as OperatorGrantsResponseBody });
+  equal(mayActForCustomer(withVisibility({ all: true, accounts: [] }), 'SYN-ACCT-02'), true);
+  const named = withVisibility({ all: false, accounts: ['SYN-ACCT-01'] });
+  equal(mayActForCustomer(named, 'SYN-ACCT-01'), true);
+  equal(mayActForCustomer(named, 'SYN-ACCT-02'), false);
+  equal(mayActForCustomer(withVisibility({ all: false, accounts: [] }), 'SYN-ACCT-01'), false);
+  equal(mayActForCustomer(withVisibility(undefined), 'SYN-ACCT-01'), true);
+  equal(mayActForCustomer(withVisibility({ all: 'yes' }), 'SYN-ACCT-01'), true);
+  equal(mayActForCustomer(undefined, 'SYN-ACCT-01'), true);
 });

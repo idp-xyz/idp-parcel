@@ -146,3 +146,43 @@ func TestOperatorGrantsAnswerFromTheOperatorChannel(t *testing.T) {
 		t.Fatal("nil minter was accepted")
 	}
 }
+
+// 授予自查带回的写口对照取自端点表本身：运营决定口带它认的全部决定种类，登记写口只带能力面，读口与不经操作者授予的族不在里面。
+func TestOperatorEntryGatesComeFromTheEndpointTable(t *testing.T) {
+	gates := operatorEntryGates()
+	byPath := make(map[string]identityhttp.OperatorEntryGate, len(gates))
+	for _, gate := range gates {
+		byPath[gate.Path] = gate
+	}
+	audit, ok := byPath["/settlement-supplier-bill-audits"]
+	if !ok || audit.Face != accessidentity.CapabilityOperationDecision ||
+		!slices.Equal(audit.Decisions, []accessidentity.DecisionKind{accessidentity.DecisionSupplierBillAudit, accessidentity.DecisionSupplierBillDisputeDecision}) {
+		t.Fatalf("supplier bill audits gate = %+v (present %v)", audit, ok)
+	}
+	if grant, ok := byPath["/operator-grant-registrations"]; !ok || grant.Face != accessidentity.CapabilityOperatorAccessAdministration || len(grant.Decisions) != 0 {
+		t.Fatalf("operator grant registrations gate = %+v (present %v)", grant, ok)
+	}
+	if _, ok := byPath["/operator-grants"]; ok {
+		t.Fatal("a read line was carried as a write gate")
+	}
+	for _, registered := range endpointRegistry {
+		for path, line := range registered.lines {
+			if _, operator := line.face.operatorCapability(); line.method != http.MethodGet && !operator {
+				if _, ok := byPath[path]; ok {
+					t.Fatalf("%s is not on the operator channel but was carried", path)
+				}
+			}
+		}
+	}
+	if !slices.IsSortedFunc(gates, func(a, b identityhttp.OperatorEntryGate) int {
+		if a.Path < b.Path {
+			return -1
+		}
+		if a.Path > b.Path {
+			return 1
+		}
+		return 0
+	}) {
+		t.Fatal("gates are not sorted by path")
+	}
+}

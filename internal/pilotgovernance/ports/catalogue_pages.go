@@ -2,16 +2,16 @@ package ports
 
 import "go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 
-// 本文件是治理登记册四册的查询声明（ADR-0144 决定三、四、七；票 catalogue-read-pagination-rollout/12）：可排维按答复体的
+// 本文件是治理登记册五册的查询声明（ADR-0144 决定三、四、七；票 catalogue-read-pagination-rollout/12）：可排维按答复体的
 // JSON 字段名点名，查询对象由端点按它解出，各维落到哪一列在 postgres 读面里。缺省序保迁移前的次序（该票 spec「缺省序保今天的
 // 次序」）。
 //
-// 四册同在 GET /governance-registers 下，按 register 选择器分派，各是一册、各有册名；register 登为选择器（端点自己读、保持
+// 五册同在 GET /governance-registers 下，按 register 选择器分派，各是一册、各有册名；register 登为选择器（端点自己读、保持
 // 原义、取值进游标摘要），换一册就得从第一页重取。治理登记册没有租户维（ADR-0083 决定一），取页条件里也就没有租户那一段。
 // 登记列全是脱敏引用、没有封闭词表；有状态的两册各放出状态一维（决定四）：权威区间的开闭、暂停有没有恢复决定，都由本册（与以
-// 暂停标识为键的恢复册）上的行直接读出。其余两册不放筛选维，找行走 q。可排维只放缺省那一维。
+// 暂停标识为键的恢复册）上的行直接读出。其余三册不放筛选维，找行走 q。可排维只放缺省那一维。
 
-// registerSelector 是四册共用的选择器键，词同端点的 register 查询参数。
+// registerSelector 是五册共用的选择器键，词同端点的 register 查询参数。
 var registerSelector = []string{"register"}
 
 // AuthorityIntervalRegistryPages 是生产权威区间册的声明。缺省序是登记时间倒序，即决定三的缺省；行标识是库面代理键
@@ -65,4 +65,15 @@ var TakeoverRegistryPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 		cataloguepage.Instant, cataloguepage.Instant,
 	},
 	Selectors: registerSelector,
+})
+
+// StageReviewRegistryPages 是阶段评审册的声明。缺省序是决定时刻倒序，理由同暂停册。行标识是主键（评审目标、候选版本组），
+// 与写侧幂等键同形。不放筛选维：结论只有两值，册子按评审次数长，找行走 q；q 在评审目标、候选版本组、范围版本、证据包与
+// 决定人上做字面包含。
+var StageReviewRegistryPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name:        "governance-registers/stage-review",
+	Sorts:       []cataloguepage.SortDimension{{Name: "decidedAt", Kind: cataloguepage.Instant}},
+	DefaultSort: cataloguepage.Sort{Field: "decidedAt", Descending: true},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
+	Selectors:   registerSelector,
 })

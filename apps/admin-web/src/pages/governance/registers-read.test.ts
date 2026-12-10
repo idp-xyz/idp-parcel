@@ -1,8 +1,8 @@
 import { afterEach, test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { listAuthorityIntervals, listResumptions, listSuspensions, listTakeovers } from './api';
+import { listAuthorityIntervals, listResumptions, listStageReviews, listSuspensions, listTakeovers } from './api';
 
-// 本文件钉治理登记册四册在 api 层带上的查询参数与答复的 page（票 catalogue-read-pagination-rollout/14；契约 ADR-0144 决定一、四、五）：
+// 本文件钉治理登记册五册在 api 层带上的查询参数与答复的 page（票 catalogue-read-pagination-rollout/14；契约 ADR-0144 决定一、四、五）：
 // register 是册子选择器、由各册的读口函数自己带上；不带条件即该册第一页，检索词与游标经 catalogueRequestPath 跟在后面。
 
 const realFetch = globalThis.fetch;
@@ -24,13 +24,14 @@ function captureRequests(): string[] {
   return urls;
 }
 
-// Covers: 四册各带自己的 register；不带条件即第一页；检索词去首尾空白、排序与游标跟在选择器后面。
-test('四册以 register 选册，不带条件即第一页，检索词、排序与游标跟在后面', async () => {
+// Covers: 五册各带自己的 register；不带条件即第一页；检索词去首尾空白、排序与游标跟在选择器后面。
+test('五册以 register 选册，不带条件即第一页，检索词、排序与游标跟在后面', async () => {
   const urls = captureRequests();
   await listAuthorityIntervals();
   await listSuspensions();
   await listResumptions();
   await listTakeovers();
+  await listStageReviews();
   await listSuspensions({ q: ' SYN-SUSP ' }, 'c1');
   await listTakeovers({ sort: 'effectiveAt' }, 'c1');
   deepEqual(urls, [
@@ -38,15 +39,16 @@ test('四册以 register 选册，不带条件即第一页，检索词、排序�
     '/governance-registers?register=suspension',
     '/governance-registers?register=resumption',
     '/governance-registers?register=takeover',
+    '/governance-registers?register=stage-review',
     '/governance-registers?register=suspension&q=SYN-SUSP&after=c1',
     '/governance-registers?register=takeover&sort=effectiveAt&after=c1',
   ]);
 });
 
 // Covers: 答复的 page 原样交出，概况里的条数取它的 total（整册），不是本页行数。
-test('四册答复的 page 原样交出', async () => {
+test('五册答复的 page 原样交出', async () => {
   captureRequests();
-  for (const result of [await listAuthorityIntervals(), await listSuspensions(), await listResumptions(), await listTakeovers()]) {
+  for (const result of [await listAuthorityIntervals(), await listSuspensions(), await listResumptions(), await listTakeovers(), await listStageReviews()]) {
     if (result.kind !== 'outcome') throw new Error(`读口答 ${result.kind}`);
     deepEqual(result.body.page, page);
   }

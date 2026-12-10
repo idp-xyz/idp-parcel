@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// GovernanceRegisters 实现治理登记册四册的列表读端口（票 admin-skeleton-closure-batch/02
+// GovernanceRegisters 实现治理登记册五册的列表读端口（票 admin-skeleton-closure-batch/02
 // 的三册，接管册依 ADR-0155；键形依 ADR-0083）。与写侧仓储分立成型：写侧按标识取单行、
 // 供冲突预检与恢复门，这一口只做目录上列——两种消费不共口，理由与
 // ports.GovernanceRegistryRead 口面注同句。接管的盘点 jsonb 不透出，装载归
@@ -62,7 +63,19 @@ var (
 		},
 		Keyword: []string{"object_scope", "capability", "fact_kind", "authority"},
 	})
+	stageReviewPages = ports.StageReviewRegistryPages.MustBind(cataloguepage.Columns{
+		Sorts:    map[string]string{"decidedAt": "decided_at"},
+		Identity: []string{"objective", "candidate_set_id"},
+		Keyword:  []string{"objective", "candidate_set_id", "scope", "evidence_pack", "decided_by"},
+	})
 )
+
+// stageReviewCandidate 取评审固定的那一组的一列。外键 stage_review_candidates_fkey 保证那一组在；子查询走组的主键，不另建
+// 索引。不改成连表：两表都有 scope 与 inserted_at，连表后 q 与行标识的列名都得改写成带表名的，取页声明上的列就不再是本册的列。
+func stageReviewCandidate(column string) string {
+	return `(SELECT candidate.` + column + ` FROM pilot_governance.candidate_version_set AS candidate
+		  WHERE candidate.set_id = stage_review.candidate_set_id)`
+}
 
 // suspensionResumed 是暂停册状态维 resumed 的表达式：恢复册上有没有这条暂停那一行。筛选维与随行选出、扫进 Resumed 的用的都是
 // 这一份，筛与答读同一格。外层的列按表名限定——子查询里不限定的 suspension_id 会落到恢复册自己那一列上。子查询走恢复册主键
@@ -309,4 +322,62 @@ func takeoverPosition(scanned scannedTakeover, _ string) cataloguepage.Position 
 			cataloguepage.FormatInstant(row.FromAt), cataloguepage.FormatInstant(scanned.intervalEnd),
 		},
 	}
+}
+
+// ListStageReviews 上列阶段评审册。缺省按决定时刻倒序、同刻按（评审目标、候选版本组）同向收尾。保留偏差从 deviations jsonb
+// 照登解出——它是 Go 的决定内容，不是盘点那种另走装载口的明细（ports.StageReviewRegistryRow 头注）。
+func (registers *GovernanceRegisters) ListStageReviews(
+	ctx context.Context,
+	limit int,
+	query cataloguepage.Query,
+) (cataloguepage.Result[ports.StageReviewRegistryRow], error) {
+	if err := registryListLimit("list stage reviews", limit); err != nil {
+		return cataloguepage.Result[ports.StageReviewRegistryRow]{}, err
+	}
+	page, err := registryPage(ctx, registers.db, stageReviewPages, query, limit,
+		`objective, candidate_set_id, stage, scope, `+stageReviewCandidate("parameters")+`, `+stageReviewCandidate("rules")+`,
+		 evidence_pack, verdict, disposition, deviations, decided_by, decided_at, effective_at`,
+		"pilot_governance.stage_review",
+		func(scan func(dest ...any) error) (ports.StageReviewRegistryRow, error) {
+			var row ports.StageReviewRegistryRow
+			var disposition *string
+			var deviationsJSON []byte
+			if err := scan(
+				&row.Objective, &row.CandidateSetID, &row.Stage, &row.Scope, &row.Parameters, &row.Rules,
+				&row.EvidencePack, &row.Verdict, &disposition, &deviationsJSON,
+				&row.DecidedBy, &row.DecidedAt, &row.EffectiveAt,
+			); err != nil {
+				return ports.StageReviewRegistryRow{}, err
+			}
+			if disposition != nil {
+				row.Disposition, row.HasDisposition = *disposition, true
+			}
+			var deviations []deviationRow
+			if err := json.Unmarshal(deviationsJSON, &deviations); err != nil {
+				return ports.StageReviewRegistryRow{}, fmt.Errorf("decode deviations of %s: %w", row.Objective, err)
+			}
+			row.Deviations = make([]ports.StageReviewDeviationRow, 0, len(deviations))
+			for _, deviation := range deviations {
+				row.Deviations = append(row.Deviations, ports.StageReviewDeviationRow{
+					Scope:         deviation.Scope,
+					Control:       deviation.Control,
+					Owner:         deviation.Owner,
+					CloseBy:       deviation.CloseBy,
+					ResidualRisk:  deviation.ResidualRisk,
+					AcceptanceRef: deviation.AcceptanceRef,
+				})
+			}
+			return row, nil
+		},
+		func(row ports.StageReviewRegistryRow, _ string) cataloguepage.Position {
+			return cataloguepage.Position{
+				Value:    cataloguepage.FormatInstant(row.DecidedAt),
+				Identity: []string{row.Objective, row.CandidateSetID},
+			}
+		},
+	)
+	if err != nil {
+		return cataloguepage.Result[ports.StageReviewRegistryRow]{}, fmt.Errorf("list stage reviews: %w", err)
+	}
+	return page, nil
 }

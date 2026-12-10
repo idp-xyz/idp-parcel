@@ -1713,6 +1713,14 @@ func (unwiredGovernanceRegisters) ListTakeovers(
 	return cataloguepage.Result[govports.TakeoverRegistryRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredGovernanceRegisters) ListStageReviews(
+	context.Context,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[govports.StageReviewRegistryRow], error) {
+	return cataloguepage.Result[govports.StageReviewRegistryRow]{}, errOrchestrationNotWired
+}
+
 type unwiredComplianceRules struct{}
 
 func (unwiredComplianceRules) ListCaseRequirementRules(

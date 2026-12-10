@@ -12,19 +12,20 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// 四册各自的可排维；缺省序都是它的倒序。
+// 五册各自的可排维；缺省序都是它的倒序。
 var registerSortDimensions = map[string]string{
 	"authority-interval": "insertedAt",
 	"suspension":         "occurredAt",
 	"resumption":         "decidedAt",
 	"takeover":           "effectiveAt",
+	"stage-review":       "decidedAt",
 }
 
 func registryRequest(target string) *http.Request {
 	return httptest.NewRequest(http.MethodGet, "/governance-registers"+target, nil)
 }
 
-// Covers: ADR-0144 决定五、六——四册的答复都带 page（size 取 Intake 给的页大小、next 与 total 原样带出，末页 next 为 null）；
+// Covers: ADR-0144 决定五、六——五册的答复都带 page（size 取 Intake 给的页大小、next 与 total 原样带出，末页 next 为 null）；
 // register 选中的那一册的声明解出查询对象，原样交给读口；不带 sort 时是该册的缺省序（倒序）。
 func TestGovernanceRegistersCarryThePageAndPassTheDecodedQuery(t *testing.T) {
 	for register, dimension := range registerSortDimensions {

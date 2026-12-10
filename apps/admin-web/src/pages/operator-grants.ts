@@ -11,7 +11,31 @@ export interface OperatorGrantsResponseBody {
   outcome: string;
   grants: string[];
   decisions: string[];
+  /** 端点表上各写口要的那一格授予（identityhttp.OperatorEntryGate）。缺席是旧的服务端，当作不知道。 */
+  entries?: OperatorEntryGateBody[];
+  /** 信封上的客户可见范围。缺席是旧的服务端，当作不知道。 */
+  customerVisibility?: { all: boolean; accounts: string[] };
 }
+
+export interface OperatorEntryGateBody {
+  path: string;
+  grant: string;
+  decisions: string[];
+}
+
+/**
+ * 一个写口要的那一格：能力面原词，运营决定再带这一口认的决定种类（持任一种即过）。对照只来自服务端的端点表，管理台不另抄
+ * 「哪一口要哪一种」——抄的那份会在端点表改授予时无声变旧。`segments` 是路径按斜杠切开的各段，`{参数}` 段认任何一段。
+ */
+export interface EntryGate {
+  path: string;
+  segments: readonly string[];
+  grant: string;
+  decisions: readonly string[];
+}
+
+/** 运营决定，原词取自 accessidentity.CapabilityOperationDecision。 */
+export const operationDecisionFace = 'OPERATION_DECISION';
 
 /** 登记册配置写：ADR-0085 那一族登记与发布端点的能力面，原词取自 accessidentity.CapabilityRegistryConfigurationWrite。 */
 export const registryWriteFace = 'REGISTRY_CONFIGURATION_WRITE';
@@ -60,6 +84,10 @@ export interface HeldGrants {
    * 首个管理员往往只有操作者接入管理，自查口答没有授予并不等于他没有那一格。
    */
   readProbeRefused?: boolean;
+  /** 端点表上各写口要的授予。缺席即答复没带对照：各写口摆不摆退回各页自己的判读。 */
+  entryGates?: readonly EntryGate[];
+  /** 客户可见范围。缺席即答复没带：替客户录单的客户下拉照列全部，让服务端去答不可见。 */
+  customerVisibility?: { all: boolean; accounts: ReadonlySet<string> };
 }
 
 /**
@@ -67,9 +95,98 @@ export interface HeldGrants {
  */
 export function heldGrantsOf(answer: ApiResult<OperatorGrantsResponseBody> | null): HeldGrants | undefined {
   if (answer?.kind !== 'outcome' || answer.body?.outcome !== 'OPERATOR_GRANTS_RESOLVED') return undefined;
-  const { grants, decisions } = answer.body;
+  const { grants, decisions, entries } = answer.body;
   if (!Array.isArray(grants) || !Array.isArray(decisions)) return undefined;
-  return { faces: new Set(grants), decisions: new Set(decisions) };
+  const held: HeldGrants = { faces: new Set(grants), decisions: new Set(decisions) };
+  if (Array.isArray(entries)) held.entryGates = entries.flatMap(entryGateOf);
+  const visibility = answer.body.customerVisibility;
+  if (visibility && typeof visibility.all === 'boolean' && Array.isArray(visibility.accounts)) {
+    held.customerVisibility = { all: visibility.all, accounts: new Set(visibility.accounts.filter((id) => typeof id === 'string')) };
+  }
+  return held;
+}
+
+/**
+ * 这个客户账户在不在本会话的客户可见范围里。只有明确知道不在才是 false；没答出、自查被挡、答复没带范围都当不知道。用在替客户
+ * 录单的客户下拉上：看不见的客户选了也只会答不可见，不先摆出来（服务端仍是裁决方）。
+ */
+export function mayActForCustomer(held: HeldGrants | undefined, customerAccountId: string): boolean {
+  const visibility = held?.customerVisibility;
+  if (visibility === undefined || held?.readProbeRefused) return true;
+  return visibility.all || visibility.accounts.has(customerAccountId);
+}
+
+/** 一行对照的判读；形状不对的那一行丢掉，那一口就当不知道、入口照摆。 */
+function entryGateOf(entry: unknown): EntryGate[] {
+  if (typeof entry !== 'object' || entry === null) return [];
+  const { path, grant, decisions } = entry as Partial<OperatorEntryGateBody>;
+  if (typeof path !== 'string' || !path.startsWith('/') || typeof grant !== 'string' || grant === '') return [];
+  const kinds = Array.isArray(decisions) ? decisions.filter((kind): kind is string => typeof kind === 'string') : [];
+  return [{ path, segments: path.split('/'), grant, decisions: kinds }];
+}
+
+function isParameterSegment(segment: string): boolean {
+  return segment.length > 2 && segment.startsWith('{') && segment.endsWith('}');
+}
+
+/**
+ * 这个写口在端点表上要的那一格。各页给的口串有的以方法词打头（`POST` 之类，登记面在技术详情里照原样示给人看），方法词与查询串都
+ * 不算。答复没带对照、或这一口不在对照里，是 undefined。
+ */
+export function entryGateFor(held: HeldGrants | undefined, endpoint: string): EntryGate | undefined {
+  const gates = held?.entryGates;
+  if (gates === undefined) return undefined;
+  const path = endpoint.replace(/^(?:GET|POST|PUT|PATCH|DELETE)\s+/, '').split('?')[0];
+  const exact = gates.find((gate) => gate.path === path);
+  if (exact !== undefined) return exact;
+  const segments = path.split('/');
+  return gates.find(
+    (gate) =>
+      gate.segments.length === segments.length &&
+      gate.segments.every((segment, index) => segment === segments[index] || (isParameterSegment(segment) && segments[index] !== '')),
+  );
+}
+
+/**
+ * 某个写口的入口摆不摆：只有明确知道这一口要的那一格不在身上才收起（ADR-0315）。答出之前、答不出、答复没带对照、这一口不在
+ * 对照里，一律照摆，让服务端去答。运营决定一口按决定种类比，持其中任一种即摆。
+ */
+export function mayCallEntry(held: HeldGrants | undefined, endpoint: string): boolean {
+  if (held === undefined || !writeFacesKnown(held)) return true;
+  const gate = entryGateFor(held, endpoint);
+  if (gate === undefined) return true;
+  if (gate.grant === operationDecisionFace && gate.decisions.length > 0) return gate.decisions.some((kind) => held.decisions.has(kind));
+  return held.faces.has(gate.grant);
+}
+
+/**
+ * 入口按对照收起时原处那一句：运营决定说到种类（几种之一时用「或」连），其余说到能力面。授予的中文名由调用方给（本文件只做
+ * 类型导入）。
+ */
+export function hiddenEntryGateHint(action: string, gate: EntryGate, grantLabel: (code: string) => string): string {
+  return hiddenDecisionHint(action, entryGateGrantText(gate, grantLabel));
+}
+
+/** 这一口要的那一格的说法：运营决定说到种类，几种之一用「或」连；其余说到能力面。 */
+export function entryGateGrantText(gate: EntryGate, grantLabel: (code: string) => string): string {
+  if (gate.grant === operationDecisionFace && gate.decisions.length > 0) return gate.decisions.map(grantLabel).join('或');
+  return grantLabel(gate.grant);
+}
+
+/**
+ * 一签里收起的几口按要的那一格并成句：同一种授予的几口写在一句里，免得十几口各占一行、句句只差动作名。先后照各口原来的次序。
+ */
+export function groupedHiddenHints(hidden: readonly { action: string; grant: string }[]): string[] {
+  const order: string[] = [];
+  const actions = new Map<string, string[]>();
+  for (const { action, grant } of hidden) {
+    if (!actions.has(grant)) {
+      actions.set(grant, []);
+      order.push(grant);
+    }
+    actions.get(grant)?.push(action);
+  }
+  return order.map((grant) => hiddenDecisionHint((actions.get(grant) ?? []).join('、'), grant));
 }
 
 /** 结束信号发作期的授予（运营决定一族），原词取自 accessidentity.DecisionSignalEpisodeEnd。 */

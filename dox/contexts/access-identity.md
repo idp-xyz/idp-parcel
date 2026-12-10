@@ -168,7 +168,7 @@
 | 登、改、删操作者姓名（不带 `name` 是删） | `/operator-names` | 操作者接入管理 |
 | 列本租户登了姓名的操作者（标识写成「发行方#sub」） | `/operator-name-list` | 主数据与运营查阅读 |
 | 登操作者、登授予、撤授予；登作业设备、停用作业设备 | `/operator-registrations` `/operator-grant-registrations` `/operator-grant-revocations` `/work-device-registrations` `/work-device-deactivations` | 操作者接入管理 |
-| 本会话操作者绑在哪个租户、持有哪几格授予 | `/operator-binding` `/operator-grants` | 主数据与运营查阅读 |
+| 本会话操作者绑在哪个租户、持有哪几格授予；`/operator-grants` 还带回端点表上各写口要哪一格（运营决定到种类）与本人的客户可见范围，管理台据此收起明确做不了的写入口、原处说谁能用，替客户录单只列看得见的客户 | `/operator-binding` `/operator-grants` | 主数据与运营查阅读 |
 | 查作业设备册 | `/work-devices` | 主数据与运营查阅读 |
 
 其余各上下文的在线口经各自 `adapters/accessidentity` 下的认证件调用本包的铸造器；`parcel-api` 进程里每族一只铸造器，共用一只准入范围。

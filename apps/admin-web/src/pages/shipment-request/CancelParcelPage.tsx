@@ -1,10 +1,13 @@
 import { formatInstant } from '../moment';
+import { useEntryHiddenHint } from '../../components/registration';
+import { OnBehalfEntryHidden } from './OnBehalfEntryHidden';
 import { useState } from 'react';
 import { ConfirmDialog } from '@idpxyz/ui-primitives';
 import { pendingText } from '../../components/action-feedback';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import {
   cancelParcel,
+  onBehalfCancellationPath,
   findShipmentRequestView,
   findShipmentRequestViewsByDocumentNumber,
   type ApiResult,
@@ -84,7 +87,12 @@ function cancellationConfirmText(form: CancellationFormState, ref: ShipmentRef):
   );
 }
 
+const pageTitle = '取消运单';
+const pagePurpose =
+  '客户要停一票已受理的运单时,在这里照客户的指令替他按包裹逐件申请取消。货已经收寄的包裹取消不了,会转到「货物处置」由运营决定去向; 还没受理的运单要停请走「新建与撤回」。';
+
 export function CancelParcelPage() {
+  const hiddenHint = useEntryHiddenHint(onBehalfCancellationPath, pageTitle);
   const [form, setForm] = useState<CancellationFormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, setPending] = useState(false);
@@ -143,15 +151,16 @@ export function CancelParcelPage() {
     }
   }
 
+  if (hiddenHint !== null) {
+    return <OnBehalfEntryHidden title={pageTitle} purpose={pagePurpose} width="max-w-[720px]" hint={hiddenHint} />;
+  }
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="max-w-[720px] mx-auto px-6 py-6 space-y-4">
         <header>
-          <h1 className="type-title font-bold text-idpxyz-textBright">取消运单</h1>
-          <p className="type-body leading-5 text-idpxyz-textMuted mt-1">
-            客户要停一票已受理的运单时,在这里照客户的指令替他按包裹逐件申请取消。货已经收寄的包裹取消不了,会转到「货物处置」由运营决定去向;
-            还没受理的运单要停请走「提交与撤回」。
-          </p>
+          <h1 className="type-title font-bold text-idpxyz-textBright">{pageTitle}</h1>
+          <p className="type-body leading-5 text-idpxyz-textMuted mt-1">{pagePurpose}</p>
         </header>
 
         <Section title="哪一票运单">

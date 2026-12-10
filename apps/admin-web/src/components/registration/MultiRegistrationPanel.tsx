@@ -2,6 +2,9 @@ import { useState } from 'react';
 import type { GuidedFormValues } from '../guided-form/guided-forms';
 import { RegistrationPanel, type RegistrationPanelProps } from './RegistrationPanel';
 import { chipClass } from './chip';
+import { EntryHiddenNote, entryHiddenGrantFor } from './EntryGuard';
+import { groupedHiddenHints } from '../../pages/operator-grants';
+import { useHeldGrants } from '../../pages/use-operator-grants';
 
 /**
  * 一页装多本登记册时的「登记」签（ADR-0085，票 admin-write-faces/02 切片 02a/02d）。
@@ -47,12 +50,21 @@ export function MultiRegistrationPanel({
   pickNonce = 0,
 }: MultiRegistrationPanelProps) {
   const [selectedId, setSelectedId] = useState(targets[0].id);
-  const selected = targets.find((target) => target.id === selectedId) ?? targets[0];
+  const held = useHeldGrants();
+  // 过不了授予的口不摆选册键：摆着点进去也只有一句「只对谁显示」。一口都过不了时整签只留各口那一句。
+  const grants = targets.map((target) => entryHiddenGrantFor(held, target.endpoint));
+  const shown = targets.filter((_, index) => grants[index] === null);
+  if (shown.length === 0) {
+    const hidden = targets.map((target, index) => ({ action: target.label, grant: grants[index] ?? '' }));
+    return <EntryHiddenNote title="这一签没有你能办的事" hints={groupedHiddenHints(hidden)} />;
+  }
+  const selected = shown.find((target) => target.id === selectedId) ?? shown[0];
+  const hiddenLabels = targets.filter((_, index) => grants[index] !== null).map((target) => target.label);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
-        {targets.map((target) => (
+        {shown.map((target) => (
           <button
             key={target.id}
             type="button"
@@ -62,6 +74,9 @@ export function MultiRegistrationPanel({
             {target.label}
           </button>
         ))}
+        {hiddenLabels.length > 0 ? (
+          <span className="type-caption text-idpxyz-breadcrumb">{hiddenLabels.join('、')}只对持相应授予的操作者显示。</span>
+        ) : null}
       </div>
       <RegistrationPanel
         // key 按册取值以强制重挂：草稿是 RegistrationPanel 的内部状态，不换 key 就会

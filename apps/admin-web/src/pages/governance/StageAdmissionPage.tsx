@@ -21,21 +21,24 @@ import { useCatalogueCursor, type CatalogueCursor } from '../use-catalogue-curso
 import {
   listAuthorityIntervals,
   listResumptions,
+  listStageReviews,
   listSuspensions,
   listTakeovers,
   type AuthorityIntervalRecord,
   type GovernanceRegisterConditions,
   type ResumptionRecord,
+  type StageReviewRecord,
   type SuspensionRecord,
   type TakeoverRecord,
 } from './api';
+import { deviationLines, stageLabel, verdictText } from './stage-review-view';
 import { PrincipalRef } from '../../components/PrincipalRef';
 import { labelFor } from '../../vocabulary/status';
 
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['stage-admission'];
 
-// 本页接 GET /governance-registers 四册（票 admin-skeleton-closure-batch/02 阶段二，
+// 本页接 GET /governance-registers 五册（票 admin-skeleton-closure-batch/02 阶段二，
 // 接管册 ADR-0155）。
 // 旧骨架「归属尚未裁定，不在本管理台接线」的未配置文案由 ADR-0083 取代：归属已裁定
 // ——受众是运营方的治理操作员（与运行 parcel-governance-register 的是同一方，
@@ -44,18 +47,18 @@ const info = moduleInfoById['stage-admission'];
 // 事实（本产品此刻拿什么去评审、谁在写生产），不按租户隔离。
 //
 // 仍选 DetailPageTemplate：治理者看的是「这个产品实例」一个对象的登记面，不是从
-// 队列里逐条消化的复核件。四册各成一个业务区块；阶段评审查阅仍未开，如实说明，
-// 不留白也不造数。决定动作不在本页——登记走受控 CLI，HTTP 命令入口不存在
-// （ADR-0083 Consequences，接管写面仍另票），headerActions 不设。
+// 队列里逐条消化的复核件。五册各成一个业务区块，阶段决定排头：能不能往下一个阶段走
+// 由它定，其余四册是走了之后谁在写、停没停。决定动作不在本页——登记走受控 CLI，
+// HTTP 命令入口不存在（ADR-0083 Consequences），headerActions 不设。
 //
-// 四册的读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/14）：各册按游标各自翻页，翻页条在区块表下；概况里的条数取
+// 五册的读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/14）：各册按游标各自翻页，翻页条在区块表下；概况里的条数取
 // 答复的 total，是整册的数，不是这一页的行数。读口另收 q，生产权威区间与暂停两册还各放了一维状态（open、resumed，
 // ports.AuthorityIntervalRegistryPages 与 SuspensionRegistryPages）；本页是逐册的区块小表，没有检索框也没有筛选条，只接翻页，
 // 不为它们新加控件。
 
 const noConditions: GovernanceRegisterConditions = {};
 
-/** 四册通用的区块小表：空册如实说「册空」而不是留白——留白读起来像数据缺件。 */
+/** 五册通用的区块小表：空册如实说「册空」而不是留白——留白读起来像数据缺件。 */
 function registryTable<Row>(
   rows: Row[],
   headers: string[],
@@ -86,13 +89,8 @@ function kindLabel(code: string): string {
   return code.includes('/') ? code : labelFor(code);
 }
 
-// 空册文案四册同句：读取入口已配置是本态与未配置态的分界（ADR-0077 Decision 四）。
+// 空册文案五册同句：读取入口已配置是本态与未配置态的分界（ADR-0077 Decision 四）。
 const emptyRegisterNote = '还没有登记。登记由管理员用命令行工具完成，本页只看。';
-
-/** 查阅仍未开的那一格：说的是查阅分批，不是数据缺件。 */
-function secondBatchNote(text: string) {
-  return <p className="type-body text-idpxyz-textMuted">{text}</p>;
-}
 
 /**
  * 一册的区块内容：这一页的小表，表下一条翻页条。翻页在途只这一区显读取中，别的区照旧；翻过第一页答出零行说的是「往后没有了」，
@@ -116,7 +114,7 @@ function registerCount(answer: ApiResult<{ page: CataloguePage }> | null): strin
 
 /**
  * 阶段决定与暂停恢复：产品实例级治理登记册的查阅面（ADR-0083）。
- * 四册照登转写——生产权威区间、暂停决定、恢复决定、对象级接管；恢复与接管的盘点
+ * 五册照登转写——阶段评审决定、生产权威区间、暂停决定、恢复决定、对象级接管；恢复与接管的盘点
  * 明细住 jsonb，属详情读法，本页列引用与时点。页面只读，不设登记与决定动作。
  */
 export function StageAdmissionPage() {
@@ -124,16 +122,17 @@ export function StageAdmissionPage() {
   const suspensionsCursor = useCatalogueCursor(noConditions, listSuspensions);
   const resumptionsCursor = useCatalogueCursor(noConditions, listResumptions);
   const takeoversCursor = useCatalogueCursor(noConditions, listTakeovers);
-  const cursors = [intervalsCursor, suspensionsCursor, resumptionsCursor, takeoversCursor];
+  const reviewsCursor = useCatalogueCursor(noConditions, listStageReviews);
+  const cursors = [reviewsCursor, intervalsCursor, suspensionsCursor, resumptionsCursor, takeoversCursor];
   const answers: Array<ApiResult<unknown> | null> = cursors.map((cursor) => cursor.answer);
-  // 重试一次重取四册，各取各此刻所在的那一页。
+  // 重试一次重取五册，各取各此刻所在的那一页。
   const retry = () => cursors.forEach((cursor) => cursor.retry());
-  // 四册头一次都答到之前整页显加载中；之后某一册翻页在途，只那一区显读取中（registerContent），整页不回加载态。
+  // 五册头一次都答到之前整页显加载中；之后某一册翻页在途，只那一区显读取中（registerContent），整页不回加载态。
   const [settled, setSettled] = useState(false);
   if (!settled && answers.every((answer) => answer !== null)) setSettled(true);
 
-  // 四册合成一个页面态。接入那一格（未配置、需要登录、没有授予）优先于错误：四册共用同一个 Intake，
-  // 那是对整个读取入口的确定陈述；错误态只取第一个失败册的事实，重试一次重取四册。
+  // 五册合成一个页面态。接入那一格（未配置、需要登录、没有授予）优先于错误：五册共用同一个 Intake，
+  // 那是对整个读取入口的确定陈述；错误态只取第一个失败册的事实，重试一次重取五册。
   let viewState: TemplateViewState = { kind: 'ready' };
   const unconfigured = answers.find((answer) => answer?.kind === 'unconfigured');
   const refused = answers.find(
@@ -175,7 +174,7 @@ export function StageAdmissionPage() {
             // 4xx 带回的理由散文（如游标与条件不符）原样接在后面，不查表。
             description:
               failed.kind === 'noAnswer'
-                ? '请稍后重试，重试会重新读取四本登记。'
+                ? '请稍后重试，重试会重新读取五本登记。'
                 : `请刷新页面后重试；仍然不行请联系系统管理员（错误码 ${failed.code}）。${failed.kind === 'callerProblem' && failed.detail ? ` ${failed.detail}` : ''}`,
             onRetry: failed.kind === 'noAnswer' ? retry : undefined,
           };
@@ -191,8 +190,40 @@ export function StageAdmissionPage() {
     resumptionsCursor.answer?.kind === 'outcome' ? resumptionsCursor.answer.body.resumptions : [];
   const takeovers =
     takeoversCursor.answer?.kind === 'outcome' ? takeoversCursor.answer.body.takeovers : [];
+  const reviews = reviewsCursor.answer?.kind === 'outcome' ? reviewsCursor.answer.body.reviews : [];
 
   const sections: DetailSection[] = [
+    {
+      id: 'stage-review',
+      title: '阶段决定',
+      description:
+        '每次阶段评审对一组候选版本给出的 Go 或 No-Go，记下即定、不能改。No-Go 写明怎么处理；Go 列出带着上线的偏差，每件有责任人和关闭期限。',
+      content: registerContent(reviewsCursor, reviews.length, registryTable<StageReviewRecord>(
+        reviews,
+        ['评审目标', '评审时所处阶段', '结论', '带着上线的偏差', '范围版本', '参数快照', '规则版本', '候选版本组', '证据包', '决定人', '决定时间', '生效时间'],
+        (row) => (
+          <TableRow key={`${row.objective}:${row.candidateSetId}`}>
+            <TableCell className={cellClass}>{row.objective}</TableCell>
+            <TableCell className="whitespace-nowrap type-body leading-4">{stageLabel(row.stage)}</TableCell>
+            <TableCell className="whitespace-nowrap type-body leading-4">{verdictText(row)}</TableCell>
+            <TableCell className="type-body leading-4">
+              {deviationLines(row).map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </TableCell>
+            <TableCell className={cellClass}>{row.scope}</TableCell>
+            <TableCell className={cellClass}>{row.parameters}</TableCell>
+            <TableCell className={cellClass}>{row.rules}</TableCell>
+            <TableCell className={cellClass}>{row.candidateSetId}</TableCell>
+            <TableCell className={cellClass}>{row.evidencePack}</TableCell>
+            <TableCell className={cellClass}><PrincipalRef value={row.decidedBy} /></TableCell>
+            <TableCell className={cellClass}>{formatInstant(row.decidedAt)}</TableCell>
+            <TableCell className={cellClass}>{formatInstant(row.effectiveAt)}</TableCell>
+          </TableRow>
+        ),
+        emptyRegisterNote,
+      )),
+    },
     {
       id: 'authority-intervals',
       title: '谁在写生产',
@@ -258,11 +289,6 @@ export function StageAdmissionPage() {
       )),
     },
     {
-      id: 'stage-review',
-      title: '阶段评审',
-      content: secondBatchNote('阶段评审的查看还没有接通；登记已可用命令行工具完成。这里不列表、不造数。'),
-    },
-    {
       id: 'takeover',
       title: '接管',
       description: '原来那条线停写之后，指定范围由新的一条线接着写。这里列停写证据、期间与时间；盘点明细另看。',
@@ -310,10 +336,11 @@ export function StageAdmissionPage() {
   return (
     <DetailPageTemplate
       title="试点治理"
-      description="试点阶段的四本登记：谁在写生产、暂停、恢复、接管；整个系统一本，不分公司"
+      description="试点阶段的五本登记：阶段决定、谁在写生产、暂停、恢复、接管；整个系统一本，不分公司"
       basicTitle="概况"
       basicFields={[
         { label: '登记方式', value: '由管理员用命令行工具登记；本页只看' },
+        { label: '阶段决定', value: registerCount(reviewsCursor.answer) },
         { label: '谁在写生产', value: registerCount(intervalsCursor.answer) },
         { label: '暂停', value: registerCount(suspensionsCursor.answer) },
         { label: '恢复', value: registerCount(resumptionsCursor.answer) },

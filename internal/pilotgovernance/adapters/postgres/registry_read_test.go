@@ -16,7 +16,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 )
 
-// 本文件对真实 PostgreSQL 16 证治理登记册三册读面（票 admin-skeleton-closure-batch/02，
+// 本文件对真实 PostgreSQL 16 证治理登记册五册读面（票 admin-skeleton-closure-batch/02，
 // 键形依 ADR-0083）：语句不带租户条件（表没有那一列，Decision 一）、检索列面照登
 // 转写、盘点 jsonb 不透出、开放区间如实缺席上界、空册答空列表、limit 生效且非正拒。
 // 夹具经写侧仓储铺设（S 级合成登记，SYN- 前缀）——治理册有受控写路（登记 CLI 的
@@ -30,6 +30,8 @@ type registryReadFixture struct {
 	suspensions *adapter.Suspensions
 	resumptions *adapter.Resumptions
 	takeovers   *adapter.Takeovers
+	sets        *adapter.CandidateSets
+	reviews     *adapter.ReviewDecisions
 	transactor  bentoapp.Transactor
 	pool        *pgxpool.Pool
 }
@@ -61,12 +63,22 @@ func newRegistryReadFixture(t *testing.T) *registryReadFixture {
 	if err != nil {
 		t.Fatalf("构造接管库：%v", err)
 	}
+	sets, err := adapter.NewCandidateSets(db)
+	if err != nil {
+		t.Fatalf("构造候选组库：%v", err)
+	}
+	reviews, err := adapter.NewReviewDecisions(db)
+	if err != nil {
+		t.Fatalf("构造评审库：%v", err)
+	}
 	return &registryReadFixture{
 		registers:   registers,
 		intervals:   intervals,
 		suspensions: suspensions,
 		resumptions: resumptions,
 		takeovers:   takeovers,
+		sets:        sets,
+		reviews:     reviews,
 		transactor:  db.Transactor(),
 		pool:        pool,
 	}
@@ -336,4 +348,99 @@ func registryTakeover(t *testing.T, scope string, effectiveAt time.Time, closed 
 		t.Fatalf("形成接管：%v", err)
 	}
 	return record
+}
+
+// saveStageReview 在一笔事务里先固定候选组、再记评审——登记口 stage-review 子命令就是这个次序（外键指回候选组）。
+func (fixture *registryReadFixture) saveStageReview(
+	t *testing.T, ctx context.Context, set domain.CandidateVersionSet, decision domain.StageReviewDecision,
+) {
+	t.Helper()
+	fixture.write(t, ctx, func(txCtx context.Context) error {
+		if err := fixture.sets.Save(txCtx, set); err != nil {
+			return err
+		}
+		_, err := fixture.reviews.Save(txCtx, ports.ReviewKey{Objective: decision.Objective(), Candidates: decision.Candidates()}, decision)
+		return err
+	})
+}
+
+// Covers: ports.StageReviewRegistryRow 头注——阶段评审册带上评审固定的那一组的参数快照与规则版本引用；Go 的保留偏差从 jsonb
+// 六件照登解出、处理方式缺席；No-Go 带处理方式、偏差为空；按决定时刻倒序；limit 生效且非正拒。
+func TestStageReviewRegistryCarriesTheCandidateSetAndDeviations(t *testing.T) {
+	fixture := newRegistryReadFixture(t)
+	ctx := t.Context()
+
+	empty, err := rowsOf(fixture.registers.ListStageReviews(ctx, 10, firstPage(t, ports.StageReviewRegistryPages)))
+	if err != nil {
+		t.Fatalf("空册上列：%v", err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("空册交回 %d 行", len(empty))
+	}
+
+	// noGoDecision 与 goDecision 同一决定时刻；No-Go 往后挪一小时，排序才有先后可验。
+	fixture.saveStageReview(t, ctx, candidateSet(t, "SYN-CANDIDATES/go"), goDecision(t, "SYN-CANDIDATES/go"))
+	later, err := domain.RecordStageReview(domain.StageReviewDecisionSpec{
+		Stage:        domain.LimitedProduction,
+		Objective:    "expand-scope",
+		Scope:        govRef(t, domain.NewScopeVersionReference, "pilot-scope/v3"),
+		Candidates:   govRef(t, domain.NewCandidateVersionSetID, "SYN-CANDIDATES/no-go"),
+		EvidencePack: "evidence-pack/r5",
+		Verdict:      domain.StageNoGo,
+		Disposition:  domain.FixAndReassess,
+		DecidedBy:    "pilot-business-owner",
+		DecidedAt:    reviewDecidedAt.Add(time.Hour),
+		EffectiveAt:  reviewDecidedAt.Add(2 * time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("形成 No-Go 决定：%v", err)
+	}
+	fixture.saveStageReview(t, ctx, candidateSet(t, "SYN-CANDIDATES/no-go"), later)
+
+	listed, err := rowsOf(fixture.registers.ListStageReviews(ctx, 10, firstPage(t, ports.StageReviewRegistryPages)))
+	if err != nil {
+		t.Fatalf("上列阶段评审：%v", err)
+	}
+	if len(listed) != 2 {
+		t.Fatalf("上列 %d 行，want 2", len(listed))
+	}
+	noGo, goRow := listed[0], listed[1]
+	if noGo.CandidateSetID != "SYN-CANDIDATES/no-go" || goRow.CandidateSetID != "SYN-CANDIDATES/go" {
+		t.Fatalf("排序变形：%q, %q", noGo.CandidateSetID, goRow.CandidateSetID)
+	}
+	if !noGo.HasDisposition || noGo.Disposition != "FIX_AND_REASSESS" || noGo.Verdict != "NO_GO" ||
+		noGo.Stage != "LIMITED_PRODUCTION" || len(noGo.Deviations) != 0 {
+		t.Fatalf("No-Go 列面变形：%+v", noGo)
+	}
+	if goRow.HasDisposition || goRow.Verdict != "GO" || goRow.Stage != "SHADOW_RUN" ||
+		goRow.Parameters != "par-snapshot/r12" || goRow.Rules != "rule-versions/r7" || goRow.Scope != "pilot-scope/v3" ||
+		goRow.EvidencePack != "evidence-pack/r4" || goRow.DecidedBy != "pilot-business-owner" ||
+		!goRow.DecidedAt.Equal(reviewDecidedAt) || !goRow.EffectiveAt.Equal(reviewDecidedAt.Add(time.Hour)) {
+		t.Fatalf("Go 列面变形：%+v", goRow)
+	}
+	want := ports.StageReviewDeviationRow{
+		Scope:         "one-lane-latency",
+		Control:       "daily-replay-check",
+		Owner:         "ops-owner-1",
+		CloseBy:       reviewDecidedAt.Add(30 * 24 * time.Hour),
+		ResidualRisk:  "delayed-visibility",
+		AcceptanceRef: "risk-acceptance/r1",
+	}
+	if len(goRow.Deviations) != 1 || goRow.Deviations[0].Owner != want.Owner ||
+		!goRow.Deviations[0].CloseBy.Equal(want.CloseBy) || goRow.Deviations[0].AcceptanceRef != want.AcceptanceRef ||
+		goRow.Deviations[0].Scope != want.Scope || goRow.Deviations[0].Control != want.Control ||
+		goRow.Deviations[0].ResidualRisk != want.ResidualRisk {
+		t.Fatalf("保留偏差变形：%+v", goRow.Deviations)
+	}
+
+	limited, err := rowsOf(fixture.registers.ListStageReviews(ctx, 1, firstPage(t, ports.StageReviewRegistryPages)))
+	if err != nil {
+		t.Fatalf("带 limit 上列：%v", err)
+	}
+	if len(limited) != 1 {
+		t.Fatalf("limit 1 交回 %d 行", len(limited))
+	}
+	if _, err := fixture.registers.ListStageReviews(ctx, 0, firstPage(t, ports.StageReviewRegistryPages)); err == nil {
+		t.Fatal("阶段评审册 limit 0 未被拒")
+	}
 }

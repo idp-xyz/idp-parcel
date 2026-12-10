@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { useEntryHiddenHint } from '../../components/registration';
+import { OnBehalfEntryHidden } from './OnBehalfEntryHidden';
 import { pendingText } from '../../components/action-feedback';
-import { submitShipmentRequest, type ApiResult, type DeclaredParcelDraft, type ShipmentRequestDraft, type SubmitResponseBody } from './api';
+import { onBehalfSubmissionPath, submitShipmentRequest, type ApiResult, type DeclaredParcelDraft, type ShipmentRequestDraft, type SubmitResponseBody } from './api';
 import { emptyEnvelope, envelopeProblems, onBehalfSubmissionOf, type OnBehalfEnvelope } from './on-behalf';
 import { OnBehalfEnvelopeSection } from './OnBehalfEnvelopeSection';
 import { emptyGoodsLine, goodsDraftOfLines, validateGoodsLines, type GoodsLineForm } from './goods-form';
@@ -233,7 +235,12 @@ function buildDraft(head: HeadFormState, parcels: ParcelFormState[], goods: Good
   };
 }
 
+const pageTitle = '新建运单';
+const pagePurpose =
+  '照客户的指令替客户录一票运单。提交后由系统判断能不能受理;受理之前它在运单列表里是「待受理」。';
+
 export function SubmitShipmentRequestPage() {
+  const hiddenHint = useEntryHiddenHint(onBehalfSubmissionPath, pageTitle);
   const [head, setHead] = useState<HeadFormState>(emptyHead);
   const [parcels, setParcels] = useState<ParcelFormState[]>([{ ...emptyParcel }]);
   const [goods, setGoods] = useState<GoodsFormState>(emptyGoods);
@@ -282,14 +289,16 @@ export function SubmitShipmentRequestPage() {
 
   const errorCount = Object.keys(errors).length;
 
+  if (hiddenHint !== null) {
+    return <OnBehalfEntryHidden title={pageTitle} purpose={pagePurpose} width="max-w-[880px]" hint={hiddenHint} />;
+  }
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="max-w-[880px] mx-auto px-6 py-6 space-y-4">
         <header>
-          <h1 className="type-title font-bold text-idpxyz-textBright">新建运单</h1>
-          <p className="type-body leading-5 text-idpxyz-textMuted mt-1">
-            照客户的指令替客户录一票运单。提交后由系统判断能不能受理;受理之前它在运单列表里是「待受理」。
-          </p>
+          <h1 className="type-title font-bold text-idpxyz-textBright">{pageTitle}</h1>
+          <p className="type-body leading-5 text-idpxyz-textMuted mt-1">{pagePurpose}</p>
         </header>
 
         <OnBehalfEnvelopeSection envelope={envelope} errors={errors} onChange={setEnvelope} />

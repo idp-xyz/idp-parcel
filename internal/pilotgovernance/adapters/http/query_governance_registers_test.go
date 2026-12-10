@@ -16,9 +16,9 @@ import (
 )
 
 // 本文件对治理登记册端点（票 admin-skeleton-closure-batch/02，接管册 ADR-0155）证
-// 传输面：方法门、配置了的渠道上 register 缺席或不在封闭四册内按坏请求拒且不触读口、
+// 传输面：方法门、配置了的渠道上 register 缺席或不在封闭五册内按坏请求拒且不触读口、
 // 未配置 Intake 对一切请求 403（register 写错也一样）、行体逐字段转写且开放区间上界如实
-// 缺席、接管盘点 jsonb 不上列、空册答空数组、读失败答 5xx。阶段评审查阅仍不在封闭集内。
+// 缺席、接管盘点 jsonb 不上列、阶段评审带上候选组与保留偏差、空册答空数组、读失败答 5xx。
 
 var registryEndpointAt = time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
 
@@ -27,6 +27,7 @@ type stubRegistryReader struct {
 	suspensions []ports.SuspensionRegistryRow
 	resumptions []ports.ResumptionRegistryRow
 	takeovers   []ports.TakeoverRegistryRow
+	reviews     []ports.StageReviewRegistryRow
 	next        string
 	total       int64
 	err         error
@@ -65,6 +66,12 @@ func (stub *stubRegistryReader) ListTakeovers(
 	return stubPage(stub, limit, query, stub.takeovers)
 }
 
+func (stub *stubRegistryReader) ListStageReviews(
+	_ context.Context, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.StageReviewRegistryRow], error) {
+	return stubPage(stub, limit, query, stub.reviews)
+}
+
 // unreachableRegistryReader 断言读口未被触到：传输形状的拒绝与未配置格都发生在
 // 读库之前。
 type unreachableRegistryReader struct{ t *testing.T }
@@ -95,6 +102,13 @@ func (reader unreachableRegistryReader) ListTakeovers(
 ) (cataloguepage.Result[ports.TakeoverRegistryRow], error) {
 	reader.t.Fatal("读口不该被触到")
 	return cataloguepage.Result[ports.TakeoverRegistryRow]{}, nil
+}
+
+func (reader unreachableRegistryReader) ListStageReviews(
+	_ context.Context, _ int, _ cataloguepage.Query,
+) (cataloguepage.Result[ports.StageReviewRegistryRow], error) {
+	reader.t.Fatal("读口不该被触到")
+	return cataloguepage.Result[ports.StageReviewRegistryRow]{}, nil
 }
 
 // grantedRegistryIntake 是已认证、授予齐备的查阅出示：交回给定页大小的作用域，只供本包用例。
@@ -140,11 +154,11 @@ func TestGovernanceRegistersEndpointRejectsNonGetAndUnknownRegister(t *testing.T
 		t.Fatalf("Allow = %q, want GET", allow)
 	}
 
-	// 阶段评审查阅仍未开，不在封闭集内——今天问就是坏请求。缺席参数与空值同拒。
+	// 封闭五册之外的词（含候选组这种不单列的册）是坏请求。缺席参数与空值同拒。
 	for _, target := range []string{
 		"/governance-registers",
 		"/governance-registers?register=",
-		"/governance-registers?register=stage-review",
+		"/governance-registers?register=candidate-set",
 	} {
 		recorder := httptest.NewRecorder()
 		endpoint.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
@@ -159,7 +173,7 @@ func TestGovernanceRegistersEndpointAnswersForbiddenWhenIntakeUnconfigured(t *te
 	endpoint := governancehttp.NewQueryGovernanceRegistersEndpoint(
 		governancehttp.UnconfiguredIntake{}, unreachableRegistryReader{t: t})
 	var answered string
-	for _, register := range []string{"authority-interval", "suspension", "resumption", "takeover"} {
+	for _, register := range []string{"authority-interval", "suspension", "resumption", "takeover", "stage-review"} {
 		recorder := httptest.NewRecorder()
 		endpoint.ServeHTTP(recorder,
 			httptest.NewRequest(http.MethodGet, "/governance-registers?register="+register, nil))
@@ -389,6 +403,90 @@ func TestGovernanceRegistersEndpointTranscribesTakeoversWithoutInventory(t *test
 	}
 }
 
+// Covers: ports.StageReviewRegistryRow 头注——阶段评审行带上候选组的参数快照与规则版本；Go 的保留偏差六件照登、处理方式
+// 缺席；No-Go 带处理方式、保留偏差是空数组而不是缺席。
+func TestGovernanceRegistersEndpointTranscribesStageReviews(t *testing.T) {
+	reader := &stubRegistryReader{
+		reviews: []ports.StageReviewRegistryRow{
+			{
+				Objective:      "SYN-OBJECTIVE/enter-limited-production",
+				CandidateSetID: "SYN-CANDIDATES/r1",
+				Stage:          "SHADOW_RUN",
+				Scope:          "SYN-PILOT-SCOPE/v1",
+				Parameters:     "SYN-PARAMS/r1",
+				Rules:          "SYN-RULES/r1",
+				EvidencePack:   "SYN-EVIDENCE/pack-1",
+				Verdict:        "GO",
+				Deviations: []ports.StageReviewDeviationRow{{
+					Scope:         "SYN-DEVIATION/lane-latency",
+					Control:       "SYN-CONTROL/daily-check",
+					Owner:         "SYN-OWNER/ops",
+					CloseBy:       registryEndpointAt.Add(30 * 24 * time.Hour),
+					ResidualRisk:  "SYN-RISK/visibility",
+					AcceptanceRef: "SYN-ACCEPT/r1",
+				}},
+				DecidedBy:   "SYN-GOV-OPERATOR",
+				DecidedAt:   registryEndpointAt,
+				EffectiveAt: registryEndpointAt.Add(time.Hour),
+			},
+			{
+				Objective:      "SYN-OBJECTIVE/expand-scope",
+				CandidateSetID: "SYN-CANDIDATES/r2",
+				Stage:          "LIMITED_PRODUCTION",
+				Scope:          "SYN-PILOT-SCOPE/v2",
+				Parameters:     "SYN-PARAMS/r2",
+				Rules:          "SYN-RULES/r2",
+				EvidencePack:   "SYN-EVIDENCE/pack-2",
+				Verdict:        "NO_GO",
+				Disposition:    "FIX_AND_REASSESS",
+				HasDisposition: true,
+				DecidedBy:      "SYN-GOV-OPERATOR",
+				DecidedAt:      registryEndpointAt,
+				EffectiveAt:    registryEndpointAt.Add(time.Hour),
+			},
+		},
+	}
+	endpoint := governancehttp.NewQueryGovernanceRegistersEndpoint(grantedIntake(t, 25), reader)
+	recorder := httptest.NewRecorder()
+	endpoint.ServeHTTP(recorder,
+		httptest.NewRequest(http.MethodGet, "/governance-registers?register=stage-review", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("阶段评审册答 %d, want 200\n%s", recorder.Code, recorder.Body.String())
+	}
+	body := registryBody(t, recorder)
+	if body["outcome"] != "STAGE_REVIEWS_LISTED" {
+		t.Fatalf("outcome = %v", body["outcome"])
+	}
+	reviews, _ := body["reviews"].([]any)
+	if len(reviews) != 2 {
+		t.Fatalf("reviews 形状变形：%v", body["reviews"])
+	}
+	goRow, _ := reviews[0].(map[string]any)
+	if goRow["candidateSetId"] != "SYN-CANDIDATES/r1" || goRow["parameters"] != "SYN-PARAMS/r1" ||
+		goRow["rules"] != "SYN-RULES/r1" || goRow["stage"] != "SHADOW_RUN" || goRow["verdict"] != "GO" {
+		t.Fatalf("Go 行转写变形：%v", goRow)
+	}
+	if _, present := goRow["disposition"]; present {
+		t.Fatalf("Go 不该带处理方式：%v", goRow)
+	}
+	deviations, _ := goRow["deviations"].([]any)
+	if len(deviations) != 1 {
+		t.Fatalf("保留偏差变形：%v", goRow["deviations"])
+	}
+	deviation, _ := deviations[0].(map[string]any)
+	if deviation["owner"] != "SYN-OWNER/ops" || deviation["acceptanceRef"] != "SYN-ACCEPT/r1" ||
+		deviation["closeBy"] != "2026-09-20T12:00:00Z" {
+		t.Fatalf("偏差六件变形：%v", deviation)
+	}
+	noGoRow, _ := reviews[1].(map[string]any)
+	if noGoRow["disposition"] != "FIX_AND_REASSESS" {
+		t.Fatalf("No-Go 处理方式没透出：%v", noGoRow)
+	}
+	if kept, isArray := noGoRow["deviations"].([]any); !isArray || len(kept) != 0 {
+		t.Fatalf("No-Go 的保留偏差应是空数组：%v", noGoRow["deviations"])
+	}
+}
+
 func TestGovernanceRegistersEndpointAnswersEmptyRegistryAsEmptyArray(t *testing.T) {
 	endpoint := governancehttp.NewQueryGovernanceRegistersEndpoint(
 		grantedIntake(t, 25), &stubRegistryReader{})
@@ -411,7 +509,7 @@ func TestGovernanceRegistersEndpointAnswersEmptyRegistryAsEmptyArray(t *testing.
 func TestGovernanceRegistersEndpointAnswersServerErrorWhenReadFails(t *testing.T) {
 	endpoint := governancehttp.NewQueryGovernanceRegistersEndpoint(
 		grantedIntake(t, 25), &stubRegistryReader{err: errors.New("寄了")})
-	for _, register := range []string{"authority-interval", "suspension", "resumption", "takeover"} {
+	for _, register := range []string{"authority-interval", "suspension", "resumption", "takeover", "stage-review"} {
 		recorder := httptest.NewRecorder()
 		endpoint.ServeHTTP(recorder,
 			httptest.NewRequest(http.MethodGet, "/governance-registers?register="+register, nil))

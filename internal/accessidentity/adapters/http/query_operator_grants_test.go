@@ -62,6 +62,61 @@ func TestQueryOperatorGrantsAnswersEmptyArraysNotNull(t *testing.T) {
 	}
 }
 
+// 端点表上各写口要的授予随答复原样带回：路径、能力面与决定种类；不是运营决定的口 decisions 是空数组。
+func TestQueryOperatorGrantsCarriesTheEntryGates(t *testing.T) {
+	handler, err := identityhttp.NewQueryOperatorGrantsEndpoint(
+		grantsAuthenticatorFake{held: identityhttp.OperatorGrantsHeld{Faces: []accessidentity.CapabilityFace{accessidentity.CapabilityMasterDataAndOperationsRead}}},
+		identityhttp.OperatorEntryGate{Path: "/syn-decisions", Face: accessidentity.CapabilityOperationDecision,
+			Decisions: []accessidentity.DecisionKind{accessidentity.DecisionSupplierBillAudit, accessidentity.DecisionSupplierBillDisputeDecision}},
+		identityhttp.OperatorEntryGate{Path: "/syn-registrations", Face: accessidentity.CapabilityRegistryConfigurationWrite},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := serveGrants(handler, http.MethodGet)
+	var body struct {
+		Entries []struct {
+			Path      string   `json:"path"`
+			Grant     string   `json:"grant"`
+			Decisions []string `json:"decisions"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Entries) != 2 ||
+		body.Entries[0].Path != "/syn-decisions" || body.Entries[0].Grant != "OPERATION_DECISION" ||
+		len(body.Entries[0].Decisions) != 2 || body.Entries[0].Decisions[1] != "SUPPLIER_BILL_DISPUTE_DECISION" ||
+		body.Entries[1].Grant != "REGISTRY_CONFIGURATION_WRITE" || body.Entries[1].Decisions == nil || len(body.Entries[1].Decisions) != 0 {
+		t.Fatalf("body %s", response.Body.String())
+	}
+}
+
+// 客户可见范围随答复带回：全部时 all 为真、accounts 是空数组；点名时逐个列出；一笔都没授是 all 假、accounts 空数组而不是 null。
+func TestQueryOperatorGrantsCarriesTheCustomerVisibility(t *testing.T) {
+	cases := []struct {
+		name string
+		held identityhttp.OperatorGrantsHeld
+		want string
+	}{
+		{"all", identityhttp.OperatorGrantsHeld{AllCustomers: true}, `{"all":true,"accounts":[]}`},
+		{"named", identityhttp.OperatorGrantsHeld{CustomerAccounts: []string{"SYN-ACCT-01", "SYN-ACCT-02"}}, `{"all":false,"accounts":["SYN-ACCT-01","SYN-ACCT-02"]}`},
+		{"none", identityhttp.OperatorGrantsHeld{}, `{"all":false,"accounts":[]}`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			response := serveGrants(grantsHandler(t, grantsAuthenticatorFake{held: testCase.held}), http.MethodGet)
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal(response.Body.Bytes(), &raw); err != nil {
+				t.Fatal(err)
+			}
+			if string(raw["customerVisibility"]) != testCase.want {
+				t.Fatalf("customerVisibility = %s, want %s", raw["customerVisibility"], testCase.want)
+			}
+		})
+	}
+}
+
 // Covers: ADR-0315——拒绝各态与其他操作者查阅口同口径（ADR-0100 决定四）：未配置、令牌不过、没有授予、依赖读不动各答各格；只收 GET。
 func TestQueryOperatorGrantsAnswerGrades(t *testing.T) {
 	cases := []struct {

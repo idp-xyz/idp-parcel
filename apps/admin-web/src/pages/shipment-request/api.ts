@@ -1069,10 +1069,15 @@ export interface PostIntakeManualItemResultResponseBody {
 // 与主数据各页同一套结果代数,不另抄一份:列表读口经 use-catalogue-cursor 翻页,那边收的就是这一形。
 export type { ApiResult } from '../catalogue-api';
 
+/** 运单代录三口的路径。页面拿同一个串去问授予自查带回的端点表对照，明确没有那一种授予时不摆表单。 */
+export const onBehalfSubmissionPath = '/shipment-requests-on-behalf';
+export const onBehalfWithdrawalPath = '/shipment-request-withdrawals-on-behalf';
+export const onBehalfCancellationPath = '/shipment-request-parcel-cancellations-on-behalf';
+
 export function submitShipmentRequest(
   draft: OnBehalfShipmentRequestDraft,
 ): Promise<ApiResult<SubmitResponseBody>> {
-  return post<SubmitResponseBody>('/shipment-requests-on-behalf', draft);
+  return post<SubmitResponseBody>(onBehalfSubmissionPath, draft);
 }
 
 export function supplementShipmentRequest(
@@ -1084,13 +1089,13 @@ export function supplementShipmentRequest(
 export function withdrawShipmentRequest(
   draft: WithdrawalDraft,
 ): Promise<ApiResult<WithdrawalResponseBody>> {
-  return post<WithdrawalResponseBody>('/shipment-request-withdrawals-on-behalf', draft);
+  return post<WithdrawalResponseBody>(onBehalfWithdrawalPath, draft);
 }
 
 export function cancelParcel(
   draft: CancellationDraft,
 ): Promise<ApiResult<CancellationResponseBody>> {
-  return post<CancellationResponseBody>('/shipment-request-parcel-cancellations-on-behalf', draft);
+  return post<CancellationResponseBody>(onBehalfCancellationPath, draft);
 }
 
 /** 运单列表,收哪些键见 ports.ShipmentRequestViewPages。 */

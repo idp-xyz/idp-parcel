@@ -16,6 +16,7 @@ import { outcomeTechnicalRows } from './answer-rows';
 import { callerProblemFacing } from '../../pages/party/caller-problem-facing';
 import { overAppliedNote, unreconciledScopesNote, type UnreconciledScope } from './over-applied-note';
 import { blockingItemLines, type BlockingItem } from './blocking-items';
+import { EntryHiddenNote, useEntryHiddenHint } from './EntryGuard';
 
 /**
  * 登记写面的表单区（ADR-0085，票 admin-write-faces/01 切片 01b 首落于计价页；票 02
@@ -154,7 +155,14 @@ type PanelState =
   | { kind: 'malformed'; message: string }
   | { kind: 'answered'; answer: ApiResult<RegistrationResponseBody> };
 
-export function RegistrationPanel({
+/** 这一口对这个人明确过不了授予时不摆表单，原处说谁能用；其余照摆，让服务端去答。 */
+export function RegistrationPanel(props: RegistrationPanelProps) {
+  const hidden = useEntryHiddenHint(props.endpoint, props.title);
+  if (hidden !== null) return <EntryHiddenNote title={props.title} hints={[hidden]} />;
+  return <RegistrationForm {...props} />;
+}
+
+function RegistrationForm({
   moduleId,
   title,
   endpoint,

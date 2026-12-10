@@ -1,7 +1,6 @@
-// 治理登记册四册的 fetch 出口（GET /governance-registers?register=…，票
+// 治理登记册五册的 fetch 出口（GET /governance-registers?register=…，票
 // admin-skeleton-closure-batch/02；接管册 ADR-0155）。形状以
 // internal/pilotgovernance/adapters/http 传输层为准，此处只做镜像不虚构。
-// 阶段评审查阅仍未开，这里不补一个空请求。
 //
 // 治理无租户维是设计不是缺列（ADR-0083）：请求上本来就不带租户，端点的准入形是
 // 产品实例级注入（隔离读开关启用时由装配侧配置），前端与其他目录页共用同一套
@@ -20,7 +19,7 @@ export type { ApiResult } from '../catalogue-api';
 /** 治理登记册一问的条件；register 不在其中，由读口函数加上。 */
 export type GovernanceRegisterConditions = Omit<CatalogueConditions, 'selectors'>;
 
-type GovernanceRegister = 'authority-interval' | 'suspension' | 'resumption' | 'takeover';
+type GovernanceRegister = 'authority-interval' | 'suspension' | 'resumption' | 'takeover' | 'stage-review';
 
 function registerPath(register: GovernanceRegister, conditions: GovernanceRegisterConditions, after: string | null): string {
   return catalogueRequestPath('/governance-registers', { ...conditions, selectors: { register } }, after);
@@ -130,4 +129,47 @@ export function listTakeovers(
   after: string | null = null,
 ): Promise<ApiResult<TakeoverListResponseBody>> {
   return exchangeMasterData<TakeoverListResponseBody>(registerPath('takeover', conditions, after));
+}
+
+/** 随 Go 保留的一件偏差，六件照登。 */
+export interface StageReviewDeviation {
+  scope: string;
+  control: string;
+  owner: string;
+  closeBy: string;
+  residualRisk: string;
+  acceptanceRef: string;
+}
+
+/**
+ * 阶段评审决定一行，带上评审固定的那一组候选版本（范围版本、参数快照、规则版本引用）。disposition 只随 No-Go 在场；
+ * deviations 恒在场，No-Go 时是空数组。
+ */
+export interface StageReviewRecord {
+  objective: string;
+  candidateSetId: string;
+  stage: string;
+  scope: string;
+  parameters: string;
+  rules: string;
+  evidencePack: string;
+  verdict: string;
+  disposition?: string;
+  deviations: StageReviewDeviation[];
+  decidedBy: string;
+  decidedAt: string;
+  effectiveAt: string;
+}
+
+export interface StageReviewListResponseBody {
+  outcome: 'STAGE_REVIEWS_LISTED';
+  reviews: StageReviewRecord[];
+  page: CataloguePage;
+}
+
+export function listStageReviews(
+  conditions: GovernanceRegisterConditions = {},
+  after: string | null = null,
+): Promise<ApiResult<StageReviewListResponseBody>> {
+  return exchangeMasterData<StageReviewListResponseBody>(registerPath('stage-review', conditions, after));
 }

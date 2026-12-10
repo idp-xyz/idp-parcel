@@ -108,6 +108,23 @@ func (face accessFace) decisionKinds() []accessidentity.DecisionKind {
 	return append([]accessidentity.DecisionKind{face.decision}, face.alsoDecisions...)
 }
 
+// operatorCapability 是操作者渠道各族对应的能力面。未配置即拒、隔离读、首方客户与集成客户端不经操作者授予，答 false。
+func (face accessFace) operatorCapability() (accessidentity.CapabilityFace, bool) {
+	switch face.family {
+	case faceOperationsRead:
+		return accessidentity.CapabilityMasterDataAndOperationsRead, true
+	case faceRegistryWrite:
+		return accessidentity.CapabilityRegistryConfigurationWrite, true
+	case faceOperationDecision:
+		return accessidentity.CapabilityOperationDecision, true
+	case faceWorkFact:
+		return accessidentity.CapabilityWorkFactRegistration, true
+	case faceOperatorAccessAdministration:
+		return accessidentity.CapabilityOperatorAccessAdministration, true
+	}
+	return "", false
+}
+
 func workFactFace(scope accessidentity.WorkScopeKind) accessFace {
 	return accessFace{family: faceWorkFact, workScope: scope}
 }

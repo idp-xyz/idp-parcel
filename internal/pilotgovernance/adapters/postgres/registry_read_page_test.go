@@ -13,7 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// 本文件对真实 PostgreSQL 证治理登记册四册按 ADR-0144 取页（票 catalogue-read-pagination-rollout/12）。四册同形，共用
+// 本文件对真实 PostgreSQL 证治理登记册五册按 ADR-0144 取页（票 catalogue-read-pagination-rollout/12）。五册同形，共用
 // 一组表驱动用例、每册各过一遍。权威区间的登记时间是库给的 now()，这里直写 SQL 才排得出时刻；其余各册的时刻是领域
 // 输入，经写侧仓储登记。夹具全是 SYN- 合成值。
 
@@ -187,10 +187,48 @@ func governanceRegistersUnderTest() map[string]registerUnderTest {
 				return keysOf(page, err, func(row ports.TakeoverRegistryRow) string { return row.ObjectScope })
 			},
 		},
+		"stage-review": {
+			catalogue: ports.StageReviewRegistryPages,
+			sortField: "decidedAt",
+			prefix:    "SYN-OBJECTIVE/",
+			seed: func(t *testing.T, fixture *registryReadFixture, index int, at time.Time) {
+				t.Helper()
+				setID := pageKey("SYN-CANDIDATES/", index)
+				set, err := domain.FixCandidateVersionSet(
+					govRef(t, domain.NewCandidateVersionSetID, setID),
+					govRef(t, domain.NewScopeVersionReference, "SYN-PILOT-SCOPE/v1"),
+					govRef(t, domain.NewParameterSnapshotReference, "SYN-PARAMS/r1"),
+					govRef(t, domain.NewRuleVersionsReference, "SYN-RULES/r1"),
+					at.Add(-time.Hour),
+				)
+				if err != nil {
+					t.Fatalf("固定候选组：%v", err)
+				}
+				decision, err := domain.RecordStageReview(domain.StageReviewDecisionSpec{
+					Stage:        domain.HistoricalReplay,
+					Objective:    pageKey("SYN-OBJECTIVE/", index),
+					Scope:        govRef(t, domain.NewScopeVersionReference, "SYN-PILOT-SCOPE/v1"),
+					Candidates:   govRef(t, domain.NewCandidateVersionSetID, setID),
+					EvidencePack: "SYN-EVIDENCE/page",
+					Verdict:      domain.StageGo,
+					DecidedBy:    "SYN-GOV-OPERATOR",
+					DecidedAt:    at,
+					EffectiveAt:  at.Add(time.Hour),
+				})
+				if err != nil {
+					t.Fatalf("形成评审：%v", err)
+				}
+				fixture.saveStageReview(t, t.Context(), set, decision)
+			},
+			list: func(ctx context.Context, fixture *registryReadFixture, limit int, query cataloguepage.Query) (keyedPage, error) {
+				page, err := fixture.registers.ListStageReviews(ctx, limit, query)
+				return keysOf(page, err, func(row ports.StageReviewRegistryRow) string { return row.Objective })
+			},
+		},
 	}
 }
 
-// Covers: ADR-0144 决定一、五——四册各按「排序时刻 + 行标识」的游标翻页：空册答空页、total 为 0；翻完第一页后在已翻过那头
+// Covers: ADR-0144 决定一、五——五册各按「排序时刻 + 行标识」的游标翻页：空册答空页、total 为 0；翻完第一页后在已翻过那头
 // 与还没翻到那头各登一行，第二页不重出第一页的行（偏移分页会在第二页开头重出 P04），新登在后头的那一行也不漏；total 随之
 // 5 → 7，末页 next 为空。
 func TestGovernanceRegistersPageByCursorWithoutRepeatsOrGapsWhileRowsAreRegistered(t *testing.T) {

@@ -1,6 +1,6 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, useAddressKeyword, type ListColumn } from '../../templates';
-import { MultiRegistrationPanel } from '../../components/registration';
+import { EntryGuarded, MultiRegistrationPanel } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { CodeRef } from '../../components/CodeRef';
 import { labelFor } from '../../vocabulary/status';
@@ -11,11 +11,12 @@ import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { listLabelTransactions, type LabelTransactionRow } from './api';
 import { labelManualEntryLines, labelTransactionEntryProblemNote, labelTransactionEntryTargets } from './label-transaction-entry';
 import { LabelDocumentUploadForm } from './LabelDocumentUploadForm';
+import { labelDocumentUploadEndpoint } from './label-document-upload';
 import { LabelChannelEndpointsView } from './LabelChannelEndpointsView';
 import { LabelManifestResultForm } from './LabelManifestResultForm';
 import { LabelManifestsView } from './LabelManifestsView';
 import { openLabelDocument } from './label-document-open';
-import { labelManifestProblemNote, labelManifestTargets } from './label-manifest-entry';
+import { labelManifestEndpoints, labelManifestProblemNote, labelManifestTargets } from './label-manifest-entry';
 import { ParcelNo } from './refs';
 
 // 页面标题取导航登记的那一份;主责上下文(parcel-shipment)只在代码里出现,屏上不说系统的话。
@@ -180,7 +181,9 @@ export function LabelTransactionsPage() {
         <MultiRegistrationPanel moduleId="label-transactions" targets={labelTransactionEntryTargets} problemNote={labelTransactionEntryProblemNote} />
       </TabsContent>
       <TabsContent value="document" className="flex-1 overflow-auto data-[state=inactive]:hidden">
-        <LabelDocumentUploadForm />
+        <EntryGuarded endpoint={labelDocumentUploadEndpoint} action="上传面单文件">
+          <LabelDocumentUploadForm />
+        </EntryGuarded>
       </TabsContent>
       <TabsContent value="manifests" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <LabelManifestsView />
@@ -189,7 +192,9 @@ export function LabelTransactionsPage() {
         <MultiRegistrationPanel moduleId="label-transactions" targets={labelManifestTargets} problemNote={labelManifestProblemNote} />
       </TabsContent>
       <TabsContent value="manifest-result" className="flex-1 overflow-auto data-[state=inactive]:hidden">
-        <LabelManifestResultForm />
+        <EntryGuarded endpoint={labelManifestEndpoints.result} action="录入清单结果">
+          <LabelManifestResultForm />
+        </EntryGuarded>
       </TabsContent>
       <TabsContent value="endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
         <LabelChannelEndpointsView />

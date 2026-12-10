@@ -80,6 +80,21 @@ export function useOperationsReadGrant(): { settled: boolean; mayRead: boolean }
   return { settled: held !== undefined, mayRead: mayReadOperations(held) };
 }
 
+/** 本会话持有的授予，连同端点表上各写口要的那一格。答出之前与答不出时是 undefined，各判读函数都把它当不知道。 */
+export function useHeldGrants(): HeldGrants | undefined {
+  const [held, setHeld] = useState<HeldGrants | undefined>(settled);
+  useEffect(() => {
+    let cancelled = false;
+    void loadHeldGrants().then((next) => {
+      if (!cancelled) setHeld(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return held;
+}
+
 /** 操作者接入管理授予的两格（ADR-0363）：口径同 useRegistryWriteGrant，只是看的是另一格能力面。 */
 export function useOperatorAccessGrant(): { settled: boolean; mayAdminister: boolean } {
   const [held, setHeld] = useState<HeldGrants | undefined>(settled);
