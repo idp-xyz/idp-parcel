@@ -141,7 +141,7 @@ function col(
 }
 
 type SectionId =
-  | 'transport-legs'
+  | 'transport-schedules'
   | 'capacity-pools'
   | 'handover-results'
   | 'handover-scope-summary'
@@ -170,7 +170,7 @@ interface ReviewSection {
 
 const sections: ReviewSection[] = [
   {
-    id: 'transport-legs',
+    id: 'transport-schedules',
     word: '班次',
     registry: 'transport-schedule',
     keywordHint: '搜班次、运输连接、两端网点编码、班次模板',

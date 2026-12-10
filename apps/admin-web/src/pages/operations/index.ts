@@ -3,4 +3,5 @@
 // 有效时间判断（票 label-channel/21）——那是所有者的显式判断（ADR-0102 决定三），不是现场作业。
 export { NodeOperationsReviewPage } from './NodeOperationsReviewPage';
 export { TransportFulfillmentReviewPage } from './TransportFulfillmentReviewPage';
+export { TransportSegmentsPage } from './TransportSegmentsPage';
 export { EffectiveTimeJudgmentPage } from './EffectiveTimeJudgmentPage';

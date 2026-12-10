@@ -1,4 +1,5 @@
 import { labelFor } from '../../vocabulary/status';
+import type { InitialRouteRecord } from '../network/api';
 import type { TransportHandoverRecord } from '../operations/records-api';
 import type { CustomerChargeRecord } from '../settlement/api';
 import type { ProjectionEntryRecord } from '../visibility/api';
@@ -42,6 +43,13 @@ export interface ParcelJourney {
   stops: JourneyStop[];
 }
 
+/** 一件货此刻按哪份路线判断走：同一件可以有几份（改路），取成了计划里记得最晚的那一份；都没成计划就取最后一份。 */
+export function currentRouteOf(parcelId: string, rows: readonly InitialRouteRecord[]): InitialRouteRecord | undefined {
+  const routes = rows.filter((row) => row.declaredParcelId === parcelId);
+  const formed = routes.filter((row) => row.conclusion === 'ROUTE_FORMED').sort((left, right) => left.recordedAt.localeCompare(right.recordedAt));
+  return formed[formed.length - 1] ?? routes[routes.length - 1];
+}
+
 export function parcelJourneyOf(parcelId: string, journey: ShipmentJourneyData, now: Date, cancelledAt?: string): ParcelJourney {
   const facts = journey.facts;
   const handovers = latestHandovers((facts?.handovers ?? []).filter((row) => row.object === parcelId));
@@ -59,10 +67,7 @@ export function parcelJourneyOf(parcelId: string, journey: ShipmentJourneyData, 
   const corrected = new Set(deliveries.flatMap((row) => (row.correctsVersion ? [row.correctsVersion] : [])));
   const inForce = deliveries.filter((row) => !corrected.has(row.version)).sort((left, right) => left.recordedAt.localeCompare(right.recordedAt));
   const proofRow = inForce[inForce.length - 1];
-  // 同一件可以有几份路线判断（改路）：取成了计划里记得最晚的那一份。
-  const routes = (journey.routes?.rows ?? []).filter((row) => row.declaredParcelId === parcelId);
-  const formed = routes.filter((row) => row.conclusion === 'ROUTE_FORMED').sort((left, right) => left.recordedAt.localeCompare(right.recordedAt));
-  const route = formed[formed.length - 1] ?? routes[routes.length - 1];
+  const route = currentRouteOf(parcelId, journey.routes?.rows ?? []);
   const releases = occurred((label) => releasedLabels.has(label));
   const deliveredAt = delivered[0];
   const delivery: ParcelDelivery | undefined =

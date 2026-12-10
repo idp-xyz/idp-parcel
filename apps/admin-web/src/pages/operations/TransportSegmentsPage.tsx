@@ -1,0 +1,528 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Maximize2, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Button } from '@idpxyz/ui-primitives';
+import { MultiRegistrationPanel, type RegistrationResponseBody, type RegistrationTarget } from '../../components/registration';
+import { DetailPageTemplate, type WorkbenchChip, type WorkbenchColumn } from '../../templates';
+import { useAddressKeyword } from '../../templates/use-address-keyword';
+import { moduleInfoById } from '../../navigation';
+import { postMasterData, type ApiResult } from '../catalogue-api';
+import { catalogueConditionsNarrow } from '../catalogue-query';
+import { catalogueViewState } from '../catalogue-view';
+import { formatInstant } from '../moment';
+import { RecordDetailPanel, RouteWorkbench, techRows, type RowStatus } from '../network/route-workbench';
+import { usePartyNames } from '../settlement/party-names';
+import { pastFirstPage } from '../shipment-request/cursor-pager';
+import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
+import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
+import { openDocument, useDocumentParts, useReturnToList } from '../warehouse/use-document';
+import { allStatuses } from './list-conditions';
+import {
+  adoptionLine,
+  adoptionStandingLabels,
+  carrierLine,
+  carrierStandingLabels,
+  carrierSubjectKindLabels,
+  endKindLabels,
+  entryKindLabels,
+  listSegmentRecords,
+  participationStateLabels,
+  participationTerminationEndpoint,
+  participationTerminationForm,
+  participationTerminationOutcomeLabels,
+  pendingCarrierReasonLabels,
+  segmentClosureEndpoint,
+  segmentClosureForm,
+  segmentClosureOutcomeLabels,
+  segmentConditions,
+  segmentModuleId,
+  segmentProblemNote,
+  segmentServiceActionLabels,
+  segmentStandingLabels,
+  segmentStandingTone,
+  startChangeLabels,
+  wordOf,
+  type ActualCarrierJudgmentRecord,
+  type ActualFulfillmentSegmentRecord,
+  type FulfillmentParticipationRecord,
+  type SegmentAdoptionGenerationRecord,
+  type SegmentBodyByRegistry,
+  type SegmentConditions,
+} from './segment-records';
+import {
+  adoptionWithdrawalEndpoint,
+  adoptionWithdrawalForm,
+  adoptionWithdrawalOutcomeLabels,
+  readCommissionWorkbench,
+  segmentAdoptionEndpoint,
+  segmentAdoptionForm,
+  segmentAdoptionOutcomeLabels,
+  segmentStandingText,
+  type WorkbenchCommission,
+  type WorkbenchSegment,
+} from './transport-commissions';
+
+const info = moduleInfoById[segmentModuleId];
+
+/**
+ * 运输段页：实际履约段一段一行，点一段在右边看要点，整页打开是这一段的单据页（`#/transport-segments/<段>`）——参与的货、承运商
+ * 判断的各版、委托采用的各代，与关段、终止参与、指定与解除委托四张表。段状况、承运商与采用的状况由读口派生好交回，页面只译词。
+ */
+export function TransportSegmentsPage() {
+  const parts = useDocumentParts();
+  return parts ? <SegmentDocument segment={parts[0]} /> : <SegmentList />;
+}
+
+// useCatalogueCursor 要稳定引用。
+const loadSegments = (conditions: SegmentConditions<'actual-fulfillment-segment'>, after: string | null) =>
+  listSegmentRecords(conditions, after);
+
+function segmentStatusOf(row: ActualFulfillmentSegmentRecord): RowStatus {
+  return { label: wordOf(segmentStandingLabels, row.standing), tone: segmentStandingTone(row.standing) };
+}
+
+const instant = (value: string | undefined) => (value ? formatInstant(value) : '—');
+
+function SegmentList() {
+  const parties = usePartyNames();
+  const partyText = (id: string) => (parties.party(id) ? `${parties.party(id)} · ${id}` : id);
+  const [keyword, setKeyword] = useAddressKeyword();
+  const [standing, setStanding] = useState(allStatuses);
+  const [carrierStanding, setCarrierStanding] = useState('');
+  const [adoptionStanding, setAdoptionStanding] = useState('');
+  const conditions = segmentConditions('actual-fulfillment-segment', {
+    q: useSettledKeyword(keyword),
+    filters: {
+      ...(standing === allStatuses ? {} : { standing: [standing] }),
+      ...(carrierStanding ? { carrierStanding: [carrierStanding] } : {}),
+      ...(adoptionStanding ? { adoptionStanding: [adoptionStanding] } : {}),
+    },
+  });
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadSegments);
+  const body = answer?.kind === 'outcome' ? answer.body : null;
+  const rows = body?.segments ?? [];
+  // 分面不含段状况自己那一维（ADR-0378 决定五）：各格就是点下它会得到几段，「全部」是三格之和。
+  const counts = new Map((body?.facets?.standing ?? []).map((entry) => [entry.value, entry.count]));
+  const facetsAnswered = body?.facets?.standing !== undefined;
+  const chips: WorkbenchChip[] = [
+    {
+      id: allStatuses,
+      label: '全部',
+      ...(facetsAnswered ? { count: [...counts.values()].reduce((sum, count) => sum + count, 0) } : {}),
+      active: standing === allStatuses,
+      onClick: () => setStanding(allStatuses),
+    },
+    ...Object.entries(segmentStandingLabels).map(([code, label]) => ({
+      id: code,
+      label,
+      ...(facetsAnswered ? { count: counts.get(code) ?? 0 } : {}),
+      active: standing === code,
+      onClick: () => setStanding(standing === code ? allStatuses : code),
+    })),
+  ];
+
+  const columns: WorkbenchColumn<ActualFulfillmentSegmentRecord>[] = [
+    {
+      key: 'segment',
+      header: '运输段',
+      render: (row) => <span className="font-mono type-body text-idpxyz-textBright">{row.segment}</span>,
+    },
+    { key: 'standing', header: '状况', render: (row) => <RowStatusPill status={segmentStatusOf(row)} /> },
+    { key: 'action', header: '做什么', hideWhenDetailOpen: true, render: (row) => wordOf(segmentServiceActionLabels, row.serviceAction) },
+    {
+      key: 'objects',
+      header: '货',
+      right: true,
+      hideWhenDetailOpen: true,
+      render: (row) => <span className="font-mono type-body">{row.inControl > 0 ? `${row.inControl} / ${row.objectCount}` : row.objectCount}</span>,
+    },
+    { key: 'carrier', header: '承运商', hideWhenDetailOpen: true, render: (row) => carrierLine(row.carrier, partyText) },
+    { key: 'adoption', header: '委托', hideWhenDetailOpen: true, render: (row) => adoptionLine(row.adoption) },
+    {
+      key: 'established',
+      header: '成立',
+      hideWhenDetailOpen: true,
+      render: (row) => <span className="font-mono type-body whitespace-nowrap">{instant(row.establishedAt)}</span>,
+    },
+  ];
+
+  const select = (label: string, value: string, onChange: (next: string) => void, labels: Record<string, string>) => (
+    <select
+      aria-label={label}
+      className="h-8 rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      <option value="">{label}：全部</option>
+      {Object.entries(labels).map(([code, word]) => (
+        <option key={code} value={code}>
+          {word}
+        </option>
+      ))}
+    </select>
+  );
+
+  return (
+    <RouteWorkbench<ActualFulfillmentSegmentRecord>
+      title={info.title}
+      subtitle="货真的交到谁手里才成立的那一段：谁在运、运了哪几件、有没有指定委托、能不能关段。计划里排的段在「路线规划」里，叫计划段。"
+      extraFilters={
+        <span className="inline-flex items-center gap-2">
+          {select('承运商', carrierStanding, setCarrierStanding, carrierStandingLabels)}
+          {select('委托', adoptionStanding, setAdoptionStanding, adoptionStandingLabels)}
+        </span>
+      }
+      answered={body !== null}
+      rows={rows}
+      rowKey={(row) => row.segment}
+      statusChips={chips}
+      onClearFilters={() => {
+        setStanding(allStatuses);
+        setCarrierStanding('');
+        setAdoptionStanding('');
+      }}
+      rowAttention={(row) => row.standing === 'AWAITING_CLOSURE'}
+      searchCells={() => []}
+      search={{ value: keyword, onChange: setKeyword, pushedDown: true }}
+      searchPlaceholder="搜运输段、段上的货、承运方或委托"
+      columns={columns}
+      renderDetail={(row, close) => (
+        <RecordDetailPanel
+          title={row.segment}
+          status={segmentStatusOf(row)}
+          subtitle="运输段"
+          facts={segmentFacts(row, partyText)}
+          technical={techRows([
+            { label: '段标识', value: row.segment },
+            { label: '服务动作原词', value: row.serviceAction },
+            { label: '登记时间', value: instant(row.recordedAt) },
+          ])}
+          actions={
+            <Button variant="outline" size="sm" onClick={() => openDocument(segmentModuleId, [row.segment])}>
+              <Maximize2 className="mr-1 h-3.5 w-3.5" aria-hidden />
+              整页打开
+            </Button>
+          }
+          onClose={close}
+        />
+      )}
+      onRefresh={retry}
+      pagination={pagination}
+      viewState={catalogueViewState(answer, rows.length, retry, {
+        module: info,
+        endpoint: 'GET /transport-fulfillment-records?registry=actual-fulfillment-segment',
+        emptyTitle: '还没有运输段',
+        emptyDescription: '货交给承运方、登了交接或场外揽收之后，段会出现在这里。',
+        narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
+      })}
+    />
+  );
+}
+
+function segmentFacts(row: ActualFulfillmentSegmentRecord, partyText: (id: string) => string) {
+  return [
+    { label: '做什么', value: wordOf(segmentServiceActionLabels, row.serviceAction) },
+    { label: '货', value: `${row.objectCount} 件，在段上 ${row.inControl} 件` },
+    { label: '成立', value: instant(row.establishedAt) },
+    { label: '承运商', value: carrierLine(row.carrier, partyText) },
+    { label: '委托', value: adoptionLine(row.adoption) },
+    { label: '关段', value: row.closedAt ? `${instant(row.closedAt)} · ${row.closedBy ?? '—'}` : '—' },
+  ];
+}
+
+// ---- 单据页 ----
+
+interface SegmentDocumentData {
+  head: ApiResult<SegmentBodyByRegistry['actual-fulfillment-segment']>;
+  participations: ApiResult<SegmentBodyByRegistry['fulfillment-participation']>;
+  judgments: ApiResult<SegmentBodyByRegistry['actual-carrier-judgment']>;
+  adoptions: ApiResult<SegmentBodyByRegistry['segment-commission-adoption']>;
+}
+
+async function readSegmentDocument(segment: string): Promise<SegmentDocumentData> {
+  const filters = { segment: [segment] };
+  const [head, participations, judgments, adoptions] = await Promise.all([
+    listSegmentRecords(segmentConditions('actual-fulfillment-segment', { filters })),
+    listSegmentRecords(segmentConditions('fulfillment-participation', { filters, pageSize: 200 })),
+    listSegmentRecords(segmentConditions('actual-carrier-judgment', { filters, pageSize: 200 })),
+    listSegmentRecords(segmentConditions('segment-commission-adoption', { filters, pageSize: 200 })),
+  ]);
+  return { head, participations, judgments, adoptions };
+}
+
+const post = (endpoint: string) => (snapshot: unknown) =>
+  postMasterData<RegistrationResponseBody>(endpoint, snapshot) as Promise<ApiResult<RegistrationResponseBody>>;
+
+function SegmentDocument({ segment }: { segment: string }) {
+  const back = useReturnToList(segmentModuleId);
+  const parties = usePartyNames();
+  const partyText = (id: string) => (parties.party(id) ? `${parties.party(id)} · ${id}` : id);
+  const [data, setData] = useState<SegmentDocumentData | null>(null);
+  const [workbench, setWorkbench] = useState<{ segments: WorkbenchSegment[]; commissions: WorkbenchCommission[] }>({
+    segments: [],
+    commissions: [],
+  });
+  const load = useCallback(() => {
+    setData(null);
+    void readSegmentDocument(segment).then(setData);
+    // 委托选单与发生项的说法借运输委托签那一份读面：它只列最近的一批段，这一段不在其中时发生项那一格不出。
+    void readCommissionWorkbench().then((answer) => {
+      if (answer.kind === 'outcome') setWorkbench({ segments: answer.body.segments, commissions: answer.body.commissions });
+    });
+  }, [segment]);
+  useEffect(load, [load]);
+
+  const head = data?.head.kind === 'outcome' ? data.head.body.segments.find((row) => row.segment === segment) : undefined;
+  const headRows = head ? [head] : [];
+  const participations = data?.participations.kind === 'outcome' ? data.participations.body.participations : [];
+  const judgments = data?.judgments.kind === 'outcome' ? data.judgments.body.judgments : [];
+  const adoptions = data?.adoptions.kind === 'outcome' ? data.adoptions.body.adoptions : [];
+  const partial =
+    data !== null && [data.participations, data.judgments, data.adoptions].some((answer) => answer.kind !== 'outcome');
+  const truncated =
+    data !== null &&
+    [data.participations, data.judgments, data.adoptions].some((answer) => answer.kind === 'outcome' && answer.body.page.next !== null);
+  const inControl = [...new Set(participations.filter((row) => row.state === 'IN_CONTROL').map((row) => row.object))];
+  const workbenchSegment = workbench.segments.find((row) => row.segment === segment);
+  const current = head?.adoption && !head.adoption.withdrawn ? head.adoption : undefined;
+
+  const targets: RegistrationTarget[] = [
+    {
+      id: 'segment-closure',
+      label: '关段',
+      title: '关闭这一段',
+      endpoint: `POST ${segmentClosureEndpoint}`,
+      form: segmentClosureForm,
+      snapshotHint: '段上的货都已离段才关得了。关段人取登录的你，不用填。',
+      submit: post(segmentClosureEndpoint),
+      outcomeLabels: segmentClosureOutcomeLabels,
+    },
+    {
+      id: 'participation-termination',
+      label: '终止参与',
+      title: '终止一件货在这一段上的参与',
+      endpoint: `POST ${participationTerminationEndpoint}`,
+      form: participationTerminationForm(inControl),
+      snapshotHint: '货因处置决定不再往下走时用；交出与签收会自动离段，不走这里。终止人取登录的你。',
+      submit: post(participationTerminationEndpoint),
+      outcomeLabels: participationTerminationOutcomeLabels,
+    },
+    {
+      id: 'segment-adoption',
+      label: '指定委托',
+      title: '把这一段指到一份委托上',
+      endpoint: `POST ${segmentAdoptionEndpoint}`,
+      form: segmentAdoptionForm([], workbench.commissions),
+      snapshotHint: '一段此刻只采用一份委托。开始依据与时刻取自段的首个参与，不用填。',
+      submit: post(segmentAdoptionEndpoint),
+      outcomeLabels: segmentAdoptionOutcomeLabels,
+    },
+    {
+      id: 'adoption-withdrawal',
+      label: '解除委托',
+      title: '解除这一段当前那一代采用',
+      endpoint: `POST ${adoptionWithdrawalEndpoint}`,
+      form: adoptionWithdrawalForm,
+      snapshotHint: '指错了委托时用。这一段已按该委托形成了仍有效的发生项就解除不了。',
+      submit: post(adoptionWithdrawalEndpoint),
+      outcomeLabels: adoptionWithdrawalOutcomeLabels,
+    },
+  ];
+  const prefill = {
+    'segment-closure': { segment },
+    'participation-termination': { segment, ...(inControl.length === 1 ? { object: inControl[0] } : {}) },
+    'segment-adoption': {
+      segment,
+      ...(head?.carrier?.subject ? { provider: head.carrier.subject } : {}),
+      ...(head?.adoption?.withdrawn ? { afterGeneration: String(head.adoption.generation) } : {}),
+    },
+    'adoption-withdrawal': current
+      ? { segment, commission: current.commission, generation: String(current.generation) }
+      : { segment },
+  };
+
+  return (
+    <DetailPageTemplate
+      title="运输段"
+      identifier={segment}
+      status={head ? <RowStatusPill status={segmentStatusOf(head)} /> : undefined}
+      headerActions={
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={back}>
+            <ArrowLeft className="mr-1 h-3.5 w-3.5" aria-hidden />
+            返回列表
+          </Button>
+          <Button variant="outline" size="sm" onClick={load}>
+            <RefreshCw className="mr-1 h-3.5 w-3.5" aria-hidden />
+            刷新
+          </Button>
+        </div>
+      }
+      basicTitle="概要"
+      basicFields={
+        head
+          ? [
+              ...segmentFacts(head, partyText),
+              ...(workbenchSegment ? [{ label: '发生项', value: segmentStandingText(workbenchSegment) }] : []),
+            ]
+          : []
+      }
+      sections={[
+        ...(partial || truncated
+          ? [
+              {
+                id: 'reading-note',
+                title: '读得不全',
+                content: (
+                  <p className="type-body text-idpxyz-textMuted">
+                    {partial ? '下面几块里有的这次没读到，点「刷新」再读一次。' : '这一段的记录超过一页，下面只列了前 200 条。'}
+                  </p>
+                ),
+              },
+            ]
+          : []),
+        {
+          id: 'participations',
+          title: `参与的货（${new Set(participations.map((row) => row.object)).size} 件）`,
+          description: '一行一版：来源更正出新版时旧版标「已被更正」，改判失效的一版不算走过。集包运输时段上记的是袋，不是袋里的各件。',
+          content: <ParticipationTable rows={participations} />,
+        },
+        {
+          id: 'carrier-judgments',
+          title: `承运商判断（${judgments.length} 版）`,
+          description: '谁在实际承运这一段，凭收寄证据判断；只追加新版，不改旧版。',
+          content: <JudgmentTable rows={judgments} partyText={partyText} />,
+        },
+        {
+          id: 'adoptions',
+          title: `委托采用（${adoptions.length} 代）`,
+          description: '段在哪份委托下履约由运营逐段指定；没指定的段运完也不形成供应商成本。',
+          content: <AdoptionTable rows={adoptions} partyText={partyText} />,
+        },
+        {
+          id: 'operations',
+          title: '关段、终止与委托',
+          content: (
+            <MultiRegistrationPanel
+              moduleId={segmentModuleId}
+              targets={targets}
+              problemNote={segmentProblemNote}
+              prefillByTarget={prefill}
+              pickNonce={data === null ? 0 : 1}
+            />
+          ),
+        },
+      ]}
+      viewState={catalogueViewState(data?.head ?? null, headRows.length, load, {
+        module: info,
+        endpoint: 'GET /transport-fulfillment-records?registry=actual-fulfillment-segment',
+        emptyTitle: '没有这一段',
+        emptyDescription: `运输段册上找不到 ${segment}。地址可能抄错了，或这一段在别的公司名下。`,
+      })}
+    />
+  );
+}
+
+function RecordTable({ headers, empty, children }: { headers: readonly string[]; empty: string; children: ReactNode[] }) {
+  if (children.length === 0) return <p className="type-body text-idpxyz-textMuted">{empty}</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-left type-body leading-6">
+        <thead className="border-b border-idpxyz-border text-idpxyz-breadcrumb">
+          <tr>
+            {headers.map((header) => (
+              <th key={header} scope="col" className="py-2 pr-3 font-medium whitespace-nowrap">
+                {header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+const cell = 'py-2 pr-3 align-top';
+
+function ParticipationTable({ rows }: { rows: readonly FulfillmentParticipationRecord[] }) {
+  return (
+    <RecordTable headers={['货', '状况', '进段', '离段', '计划段', '依据']} empty="这一段上没有参与记录。">
+      {rows.map((row) => (
+        <tr key={`${row.object}/${row.entryBasis}`} className="border-b border-idpxyz-border last:border-0">
+          <td className={`${cell} font-mono`}>{row.object}</td>
+          <td className={cell}>{wordOf(participationStateLabels, row.state)}</td>
+          <td className={cell}>
+            {wordOf(entryKindLabels, row.entryKind)}
+            <span className="block font-mono text-idpxyz-textMuted">{instant(row.enteredAt)}</span>
+          </td>
+          <td className={cell}>
+            {row.endedAt ? (
+              <>
+                {wordOf(endKindLabels, row.endKind)}
+                <span className="block font-mono text-idpxyz-textMuted">{instant(row.endedAt)}</span>
+                {row.terminatedBy ? <span className="block text-idpxyz-textMuted">终止人 {row.terminatedBy}</span> : null}
+              </>
+            ) : (
+              '—'
+            )}
+          </td>
+          <td className={`${cell} font-mono`}>{row.plannedLeg ?? '没指'}</td>
+          <td className={`${cell} font-mono`}>
+            {row.entryBasis}
+            {row.supersedes ? <span className="block font-sans text-idpxyz-textMuted">更正了 {row.supersedes}</span> : null}
+          </td>
+        </tr>
+      ))}
+    </RecordTable>
+  );
+}
+
+function JudgmentTable({ rows, partyText }: { rows: readonly ActualCarrierJudgmentRecord[]; partyText: (id: string) => string }) {
+  return (
+    <RecordTable headers={['版本', '承运商', '业务时刻', '形成']} empty="这一段还没有承运商判断。">
+      {rows.map((row) => (
+        <tr key={row.version} className="border-b border-idpxyz-border last:border-0">
+          <td className={`${cell} font-mono`}>第 {row.version} 版</td>
+          <td className={cell}>
+            {row.subject
+              ? `${partyText(row.subject)}（${wordOf(carrierSubjectKindLabels, row.subjectKind)}）`
+              : `待确认：${wordOf(pendingCarrierReasonLabels, row.pendingReason)}`}
+          </td>
+          <td className={`${cell} font-mono whitespace-nowrap`}>{instant(row.businessTime)}</td>
+          <td className={`${cell} font-mono whitespace-nowrap`}>{instant(row.formedAt)}</td>
+        </tr>
+      ))}
+    </RecordTable>
+  );
+}
+
+function AdoptionTable({ rows, partyText }: { rows: readonly SegmentAdoptionGenerationRecord[]; partyText: (id: string) => string }) {
+  return (
+    <RecordTable headers={['代', '委托', '服务方', '委托开始', '解除']} empty="这一段还没指定过委托。">
+      {rows.map((row) => (
+        <tr key={row.generation} className="border-b border-idpxyz-border last:border-0">
+          <td className={`${cell} font-mono`}>第 {row.generation} 代</td>
+          <td className={`${cell} font-mono`}>
+            {row.commissionDocumentNumber ?? row.commission}
+            {row.adoptedBy ? <span className="block font-sans text-idpxyz-textMuted">指定人 {row.adoptedBy}</span> : null}
+          </td>
+          <td className={cell}>{partyText(row.provider)}</td>
+          <td className={cell}>
+            <span className="font-mono">{instant(row.startedAt)}</span>
+            <span className="block font-mono text-idpxyz-textMuted">{row.startBasis}</span>
+          </td>
+          <td className={cell}>
+            {row.withdrawal ? (
+              <>
+                {instant(row.withdrawal.recordedAt)} · {row.withdrawal.withdrawnBy}
+                <span className="block text-idpxyz-textMuted">{wordOf(startChangeLabels, row.withdrawal.startChange)}</span>
+              </>
+            ) : (
+              '—'
+            )}
+          </td>
+        </tr>
+      ))}
+    </RecordTable>
+  );
+}

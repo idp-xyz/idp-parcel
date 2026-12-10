@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Button } from '@idpxyz/ui-primitives';
+import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/address-query';
 import type { WorkbenchColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { useCustomerNames } from '../shipment-request/use-customer-names';
@@ -137,6 +139,20 @@ function InitialRouteDetail({
           { label: `第 ${index + 1} 段成本依据码`, value: leg.costFactsBasis },
         ]),
       ])}
+      actions={
+        row.legs && row.legs.length > 0 ? (
+          // 计划段与运输段不一一对应，这里不按段跳：运输段页按货检索，列出这件货真进过的各段；逐段对照在运单详情的「运输段」那一行。
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              window.location.hash = hashWithQueryValue('#/transport-segments', ADDRESS_KEYWORD_PARAM, row.declaredParcelId);
+            }}
+          >
+            看这件货的运输段
+          </Button>
+        ) : undefined
+      }
       onClose={onClose}
     >
       {row.legs && row.legs.length > 0 ? (

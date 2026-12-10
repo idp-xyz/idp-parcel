@@ -21,7 +21,14 @@ import type { ShipmentRequestDetail } from './api';
 import { nowViewOf, parcelFactLine } from './detail-now';
 import { contentCategoryDisplayOf, foldedRowsOf, goodsLineRowsOf } from './goods-view';
 import { majorUnitMoney } from './major-unit-money';
-import { chargesInForce, chargeTotalOf, exceptionAlertOf, historyItemsOf, type ParcelJourney } from './parcel-journey';
+import { chargesInForce, chargeTotalOf, currentRouteOf, exceptionAlertOf, historyItemsOf, type ParcelJourney } from './parcel-journey';
+import {
+  participationCounts,
+  participationLine,
+  planActualRowsOf,
+  segmentHash,
+  unplannedLabels,
+} from '../operations/segment-records';
 import { PreAcceptanceFinancialControl } from './PreAcceptanceFinancialControl';
 import { documentNumberAbsenceNoteOf } from './ref-no';
 import { rejectionReasonsOf } from './rejection-reasons';
@@ -235,6 +242,9 @@ export function ShipmentDetailBody({
                   </div>
                 </div>
               </Fold>
+              <Fold name="运输段" summary={segmentSummaryOf(journey.participations, ended)}>
+                <SegmentComparison journey={journey} parcels={live} nameOf={nameOf} ended={ended} />
+              </Fold>
               <Fold name="异常" summary={exceptionSummaryOf(journey.exceptions)} open={openCases}>
                 <ExceptionDetail exceptions={journey.exceptions} />
               </Fold>
@@ -327,6 +337,87 @@ function Fold({ name, summary, open, children }: { name: string; summary: string
       </summary>
       <div className="px-3 pb-3">{children}</div>
     </details>
+  );
+}
+
+function segmentSummaryOf(participations: ShipmentJourneyData['participations'], ended?: string): string {
+  if (ended) return ended;
+  if (participations === null) return '正在读…';
+  const segments = new Set(participations.rows.filter(participationCounts).map((row) => row.segment));
+  if (segments.size === 0) return participations.failed ? '这次没读全' : '还没有运输段';
+  return `走过 ${segments.size} 段${participations.failed ? '（这次没读全）' : ''}`;
+}
+
+/**
+ * 计划段与运输段对照：左边是路线判断里按计划排的各段，右边是货真的进出过的运输段，按参与上声明的计划段引用全等对上；对不上的
+ * 运输段各成一行「计划外」。集包运输时段上记的是袋，袋里的各件没有自己的参与，那一件就答没有运输段记录，不去猜它在哪个袋里。
+ */
+function SegmentComparison({
+  journey,
+  parcels,
+  nameOf,
+  ended,
+}: {
+  journey: ShipmentJourneyData;
+  parcels: readonly ParcelJourney[];
+  nameOf: (id: string) => string;
+  ended?: string;
+}) {
+  if (ended) return <p className="text-idpxyz-textMuted">{ended}，没有运输段。</p>;
+  const participations = journey.participations;
+  if (participations === null || journey.routes === null) return <p className="text-idpxyz-textMuted">正在读…</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      {participations.failed ? <p className="text-idpxyz-textMuted">运输段这次没读到，点刷新再读。</p> : null}
+      {participations.truncated ? <p className="text-idpxyz-textMuted">这几件的运输段记录超过一页，只对了前 200 条。</p> : null}
+      {parcels.map((parcel) => {
+        const own = participations.rows.filter((row) => row.object === parcel.parcelId);
+        const rows = planActualRowsOf(currentRouteOf(parcel.parcelId, journey.routes?.rows ?? [])?.legs, own);
+        return (
+          <div key={parcel.parcelId} className="flex flex-col gap-1">
+            {parcels.length > 1 ? <ParcelHeading parcelId={parcel.parcelId} /> : null}
+            {own.length === 0 ? (
+              <p className="text-idpxyz-textMuted">这一件还没有自己的运输段记录。货装在袋里（集运单元）运输时，段上记的是袋，不是袋里的各件。</p>
+            ) : null}
+            {rows.length > 0 ? (
+              <table className="w-full border-collapse text-left type-caption leading-5">
+                <thead className="border-b border-idpxyz-border text-idpxyz-breadcrumb">
+                  <tr>
+                    <th scope="col" className="py-1 pr-3 font-medium">计划段</th>
+                    <th scope="col" className="py-1 font-medium">运输段</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.key} className="border-b border-idpxyz-border last:border-0">
+                      <td className="py-1 pr-3 align-top">
+                        {row.leg ? `${nameOf(row.leg.from)} → ${nameOf(row.leg.to)}` : <span className="text-idpxyz-textMuted">{unplannedLabels[row.unplanned ?? 'NO_PLANNED_LEG']}</span>}
+                      </td>
+                      <td className="py-1 align-top">
+                        {row.participations.length === 0 ? (
+                          <span className="text-idpxyz-textMuted">还没进段</span>
+                        ) : (
+                          row.participations.map((record) => (
+                            <span key={`${record.segment}/${record.entryBasis}`} className="block">
+                              <a className="font-mono text-idpxyz-link hover:underline" href={segmentHash(record.segment)}>
+                                {record.segment}
+                              </a>{' '}
+                              {participationLine(record, shortInstant)}
+                            </span>
+                          ))
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : own.length > 0 ? null : (
+              <p className="text-idpxyz-textMuted">也还没有计划段。</p>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

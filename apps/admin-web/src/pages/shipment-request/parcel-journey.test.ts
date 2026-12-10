@@ -71,6 +71,7 @@ test('一件货只收它自己的记录：别的件的交接、缺口与动态�
     eta: { rows: [], failed: false },
     charges: { rows: [], failed: false, truncated: false },
     exceptions: { cases: [], signals: [], failed: false },
+    participations: { rows: [], failed: false, truncated: false },
   };
   const now = new Date('2026-11-28T00:00:00Z');
   const first = parcelJourneyOf('DPCL-1', journey, now);
@@ -197,6 +198,7 @@ test('取消了的件不画行程：不在谁手里、不报预计到达、不�
     eta: { rows: [], failed: false },
     charges: { rows: [], failed: false, truncated: false },
     exceptions: { cases: [], signals: [], failed: false },
+    participations: { rows: [], failed: false, truncated: false },
   };
   const now = new Date('2026-12-01T09:00:00Z');
   // 没取消时照常：排了路线就有行程，派送缺的条件照报。

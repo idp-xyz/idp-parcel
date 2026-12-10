@@ -12,6 +12,7 @@ import {
   type TransportHandoverRecord,
   type TransportPreparationRecord,
 } from '../operations/records-api';
+import { listSegmentRecords, segmentConditions, type FulfillmentParticipationRecord } from '../operations/segment-records';
 import { listSettlementCharges, registryConditions, type CustomerChargeRecord } from '../settlement/api';
 import { findCurrentProjection, type ProjectionEntryRecord } from '../visibility/api';
 import {
@@ -69,6 +70,8 @@ export interface ShipmentJourneyData {
   charges: { rows: CustomerChargeRecord[]; failed: boolean; truncated: boolean } | null;
   /** 以这几件为根包裹的异常案件，与还在发作的信号。 */
   exceptions: { cases: ExceptionCaseRecord[]; signals: SignalEpisodeRecord[]; failed: boolean } | null;
+  /** 这几件进过哪些运输段（履约参与的各版），按对象这一筛选维逐字取，给计划段与运输段对照用。 */
+  participations: { rows: FulfillmentParticipationRecord[]; failed: boolean; truncated: boolean } | null;
 }
 
 export function useShipmentJourney(view: ShipmentRequestDetail): ShipmentJourneyData {
@@ -81,6 +84,7 @@ export function useShipmentJourney(view: ShipmentRequestDetail): ShipmentJourney
   const [eta, setEta] = useState<ShipmentJourneyData['eta']>(null);
   const [charges, setCharges] = useState<ShipmentJourneyData['charges']>(null);
   const [exceptions, setExceptions] = useState<ShipmentJourneyData['exceptions']>(null);
+  const [participations, setParticipations] = useState<ShipmentJourneyData['participations']>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -95,6 +99,14 @@ export function useShipmentJourney(view: ShipmentRequestDetail): ShipmentJourney
     setEta(null);
     setCharges(null);
     setExceptions(null);
+    setParticipations(null);
+    void listSegmentRecords(segmentConditions('fulfillment-participation', { filters: { object: parcelIds }, pageSize: 200 }))
+      .then((answer) =>
+        answer.kind === 'outcome'
+          ? { rows: answer.body.participations, failed: false, truncated: answer.body.page.next !== null }
+          : { rows: [], failed: true, truncated: false },
+      )
+      .then(settle(setParticipations));
     void listSettlementCharges(registryConditions('customer-charge', { filters: { parcel: parcelIds }, pageSize: 50 }))
       .then((answer) =>
         answer.kind === 'outcome'
@@ -156,6 +168,7 @@ export function useShipmentJourney(view: ShipmentRequestDetail): ShipmentJourney
     eta,
     charges,
     exceptions,
+    participations,
   };
 }
 
