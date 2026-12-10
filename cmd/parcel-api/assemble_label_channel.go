@@ -275,12 +275,17 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: final outcomes: %w", err)
 	}
+	cancellations, err := pspostgres.NewParcelCancellations(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: parcel cancellations: %w", err)
+	}
 	handler, err := shipmentapp.NewLabelTransactionHandler(shipmentapp.LabelTransactionDeps{
-		Transactions: transactions,
-		Judgments:    judgments,
-		Registers:    registers,
-		Finals:       finals,
-		Clock:        clock,
+		Transactions:  transactions,
+		Judgments:     judgments,
+		Registers:     registers,
+		Finals:        finals,
+		Cancellations: cancellations,
+		Clock:         clock,
 	})
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: label transaction handler: %w", err)

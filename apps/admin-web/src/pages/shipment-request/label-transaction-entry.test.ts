@@ -1,6 +1,7 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  establishmentAnswer,
   labelDispatchOutcomeLabels,
   labelSettlementOutcomeLabels,
   labelTransactionEntryEndpoints,
@@ -8,6 +9,7 @@ import {
   labelTransactionEntryTargets,
   labelTransactionOutcomeLabels,
   labelManualEntryLines,
+  selectedLabelTransactionOutcomeLabels,
   labelVoidOutcomeLabels,
 } from './label-transaction-entry';
 
@@ -78,4 +80,23 @@ test('录入留痕逐步说是谁、凭哪份原件；手工建立没有原件�
   );
   deepEqual(labelManualEntryLines(undefined), []);
   deepEqual(labelManualEntryLines([]), []);
+});
+
+test('择优外层落定而建立一步被拒时按建立那一格答，并点名不开放的包裹', () => {
+  const refused = establishmentAnswer({
+    outcome: 'ESTABLISHED',
+    selectedCandidate: 'SYN-CH-1',
+    establishment: { outcome: 'PARCEL_CONTINUED_ATTEMPT_CLOSED', closedParcels: ['SYN-PARCEL-2'] },
+  } as never);
+  equal(refused.outcome, 'PARCEL_CONTINUED_ATTEMPT_CLOSED');
+  equal(refused.cause, '不开放的包裹：SYN-PARCEL-2');
+  ok(selectedLabelTransactionOutcomeLabels[refused.outcome].includes('已取消'));
+  ok(selectedLabelTransactionOutcomeLabels[refused.outcome].includes('没有建立交易'));
+
+  const applied = establishmentAnswer({ outcome: 'ESTABLISHED', establishment: { outcome: 'APPLIED' } } as never);
+  equal(applied.outcome, 'ESTABLISHED');
+  equal(applied.cause, undefined);
+
+  const manual = establishmentAnswer({ outcome: 'PARCEL_CONTINUED_ATTEMPT_CLOSED', closedParcels: ['SYN-PARCEL-1', 'SYN-PARCEL-3'] } as never);
+  equal(manual.cause, '不开放的包裹：SYN-PARCEL-1、SYN-PARCEL-3');
 });

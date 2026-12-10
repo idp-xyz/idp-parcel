@@ -601,6 +601,38 @@ func TestAParcelWithACurrentFinalIsRefusedEvenWithoutAClosureOnRecord(t *testing
 	}
 }
 
+// Covers: 已取消的包裹不纳入新交易——取消终局不落终局册，建立同样拒在`包裹未开放`那一格并点名那一件；取消读不回则
+// error 上抛、不落库，不译成开放放行。
+func TestACancelledParcelIsRefusedLikeOneWithACurrentFinal(t *testing.T) {
+	fixture := newLabelTransactionFixture(t)
+	fixture.cancellations.cancelled = true
+	fixture.cancellations.onlyFor = fixture.parcels[1]
+
+	result, err := fixture.handler.Establish(context.Background(), fixture.establishCommand(t, "LT-1"))
+	if err != nil {
+		t.Fatalf("establish: %v", err)
+	}
+	if result.Outcome() != application.LabelTransactionParcelNotOpen {
+		t.Fatalf("outcome = %q, want PARCEL_CONTINUED_ATTEMPT_CLOSED——已取消的包裹不开放新尝试", result.Outcome())
+	}
+	if closed := result.ClosedParcels(); len(closed) != 1 || closed[0] != fixture.parcels[1] {
+		t.Fatalf("被拒清单 = %v，want 只含已取消的那一件", closed)
+	}
+	if fixture.repository.inserted != nil {
+		t.Fatal("已取消的包裹仍被纳入了新交易")
+	}
+
+	unreadable := newLabelTransactionFixture(t)
+	unreadable.cancellations.err = errors.New("cancellation store unavailable")
+	result, err = unreadable.handler.Establish(context.Background(), unreadable.establishCommand(t, "LT-1"))
+	if !errors.Is(err, unreadable.cancellations.err) || result.Outcome() != application.LabelTransactionOutcomeInvalid {
+		t.Fatalf("取消读不回：outcome = %q err = %v", result.Outcome(), err)
+	}
+	if unreadable.repository.inserted != nil {
+		t.Fatal("取消读不回仍落了库")
+	}
+}
+
 // Covers: 票 lc/32 判据 2 后句 / 红线——两个读口读不回都 error 上抛、不 Insert；不译成「开放」放行（一道坏掉的读口
 // 会放走边界后的交易），也不译成「关闭」拒绝（把库故障报成一条业务决定）。fail-closed 是拒绝建立这一步本身。
 func TestAnUnreadableRegisterOrFinalViewFailsTheEstablishmentWithoutInserting(t *testing.T) {
@@ -694,17 +726,18 @@ func TestTheLaterBeatsStillLandForAParcelUnderControlledClosure(t *testing.T) {
 }
 
 // Covers: 构造门逐口拒 nil 并点名缺的是哪一口（票 label-channel/36 条 3，形照 customscompliance 的
-// TestTheReconciliationHandlerNamesWhichDependencyIsMissing）：五口各缺一 → ErrNilDependency 且错误文本含口名、
+// TestTheReconciliationHandlerNamesWhichDependencyIsMissing）：六口各缺一 → ErrNilDependency 且错误文本含口名、
 // 不交出编排；口齐不拒。`Judgments` 也在构造期拒——lc/26 让它在 `Save` 之后运行期拒的那道门已撤。
 func TestTheLabelTransactionHandlerNamesWhichDependencyIsMissing(t *testing.T) {
 	fixture := newLabelTransactionFixture(t)
 	complete := func() application.LabelTransactionDeps {
 		return application.LabelTransactionDeps{
-			Transactions: fixture.repository,
-			Judgments:    fixture.judgments,
-			Registers:    fixture.registers,
-			Finals:       fixture.finals,
-			Clock:        fixedClock{at: handlerClockAt},
+			Transactions:  fixture.repository,
+			Judgments:     fixture.judgments,
+			Registers:     fixture.registers,
+			Finals:        fixture.finals,
+			Cancellations: fixture.cancellations,
+			Clock:         fixedClock{at: handlerClockAt},
 		}
 	}
 	cases := []struct {
@@ -715,6 +748,7 @@ func TestTheLabelTransactionHandlerNamesWhichDependencyIsMissing(t *testing.T) {
 		{"label transaction judgment handoff", func(deps *application.LabelTransactionDeps) { deps.Judgments = nil }},
 		{"continued attempt register view", func(deps *application.LabelTransactionDeps) { deps.Registers = nil }},
 		{"current final view", func(deps *application.LabelTransactionDeps) { deps.Finals = nil }},
+		{"parcel cancellation view", func(deps *application.LabelTransactionDeps) { deps.Cancellations = nil }},
 		{"clock", func(deps *application.LabelTransactionDeps) { deps.Clock = nil }},
 	}
 	for _, testCase := range cases {
@@ -744,8 +778,10 @@ type labelTransactionFixture struct {
 	judgments  *judgmentHandoffDouble
 	registers  *continuedAttemptRegisterViewDouble
 	finals     *currentFinalViewDouble
-	tenant     domain.TenantID
-	parcels    []domain.DeclaredParcelID
+	// cancellations 默认对任何包裹答没有取消。
+	cancellations *cancellationViewDouble
+	tenant        domain.TenantID
+	parcels       []domain.DeclaredParcelID
 }
 
 func newLabelTransactionFixture(t *testing.T) *labelTransactionFixture {
@@ -754,19 +790,22 @@ func newLabelTransactionFixture(t *testing.T) *labelTransactionFixture {
 	judgments := &judgmentHandoffDouble{}
 	registers := newContinuedAttemptRegisterViewDouble()
 	finals := newCurrentFinalViewDouble()
+	cancellations := &cancellationViewDouble{}
 	return &labelTransactionFixture{
 		handler: mustNewLabelTransactionHandler(t, application.LabelTransactionDeps{
-			Transactions: repository,
-			Judgments:    judgments,
-			Registers:    registers,
-			Finals:       finals,
-			Clock:        fixedClock{at: handlerClockAt},
+			Transactions:  repository,
+			Judgments:     judgments,
+			Registers:     registers,
+			Finals:        finals,
+			Cancellations: cancellations,
+			Clock:         fixedClock{at: handlerClockAt},
 		}),
-		repository: repository,
-		judgments:  judgments,
-		registers:  registers,
-		finals:     finals,
-		tenant:     mustValue(t, domain.NewTenantID, "tenant-1"),
+		repository:    repository,
+		judgments:     judgments,
+		registers:     registers,
+		finals:        finals,
+		cancellations: cancellations,
+		tenant:        mustValue(t, domain.NewTenantID, "tenant-1"),
 		parcels: []domain.DeclaredParcelID{
 			mustValue(t, domain.NewDeclaredParcelID, "PARCEL-1"),
 			mustValue(t, domain.NewDeclaredParcelID, "PARCEL-2"),

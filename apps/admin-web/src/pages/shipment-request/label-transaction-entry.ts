@@ -36,11 +36,12 @@ export const labelTransactionOutcomeLabels: Record<string, string> = {
   PRIOR_NOT_FINALIZED: '指回的原交易还没定案，不能对它建重试或替代',
   INPUT_NOT_ACCEPTED: '内容不完整或不成立（例如包裹结果与覆盖对不上、时间早于提交渠道的时间），没有受理',
   REVISION_CONFLICT: '别人刚改过这笔交易，请重读之后再录一次',
-  PARCEL_CONTINUED_ATTEMPT_CLOSED: '覆盖的包裹里有的已受控关闭或已有终局，不能纳入新交易',
+  PARCEL_CONTINUED_ATTEMPT_CLOSED: '覆盖的包裹里有的已取消、已受控关闭或已有终局，不能纳入新交易，没有建立交易',
 };
 
-/** 择优建立口的答案代数（应用层 SelectedLabelTransactionOutcome 原名）。 */
+/** 择优建立口的答案代数（应用层 SelectedLabelTransactionOutcome 原名），连同建立一步那几格（见 establishmentAnswer）。 */
 export const selectedLabelTransactionOutcomeLabels: Record<string, string> = {
+  ...labelTransactionOutcomeLabels,
   ESTABLISHED: '择优落定并建立了交易',
   SELECTION_TIED: '候选并列，择优已记下待人裁，没有建立交易；由持「裁决渠道并列」授予的人在「裁决并列」里点名一个',
   NO_QUALIFIED_CANDIDATE: '没有合格的候选，择优已记下；请补价卡或放宽约束',
@@ -119,7 +120,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
       'accountHolder 账号属于谁、channelServicer 渠道服务方、settlementCounterparty 结算对象、contract 合同、rate 费率、responsibilityBasis 接受时的商业解析引用）、' +
       'original（所凭合同或指令的引用，可不填）；重试或替代另一笔时成对填 priorTransaction 与 priorLink（RETRY / REPLACEMENT）。' +
       '录入人由系统按登录身份记下；需要持有「经办面单交易」的授予。',
-    submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.establishment, snapshot),
+    submit: (snapshot) => submitEstablishment(labelTransactionEntryEndpoints.establishment, snapshot),
     outcomeLabels: labelTransactionOutcomeLabels,
   },
   {
@@ -131,7 +132,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
     snapshotHint:
       '请填 transaction、parcels（同手工建立）、scope（商业范围引用）、mapping（产品—渠道映射标识）；重试或替代时成对填 priorTransaction 与 priorLink。' +
       '渠道由系统按映射与成本卡择优选出；这个商业范围还没登渠道择优取数时会答「择优停下」，请改走手工指名或先登取数。需要持有「经办面单交易」的授予。',
-    submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.selectedEstablishment, snapshot),
+    submit: (snapshot) => submitEstablishment(labelTransactionEntryEndpoints.selectedEstablishment, snapshot),
     outcomeLabels: selectedLabelTransactionOutcomeLabels,
   },
   {
@@ -143,7 +144,7 @@ export const labelTransactionEntryTargets: RegistrationTarget[] = [
     snapshotHint:
       '请填 transaction、parcels、scope、mapping（同按映射择优）、candidate（裁给哪个渠道，必须是并列的候选之一）、basis（裁决依据，必填）；重试或替代时成对填 priorTransaction 与 priorLink。' +
       '系统会重比一遍：并列仍在、点名的在并列之中才按它建立；裁的人由系统按登录身份记下。需要持有「裁决渠道并列」的授予。',
-    submit: (snapshot) => submitLabelTransactionEntry(labelTransactionEntryEndpoints.tieRuling, snapshot),
+    submit: (snapshot) => submitEstablishment(labelTransactionEntryEndpoints.tieRuling, snapshot),
     outcomeLabels: selectedLabelTransactionOutcomeLabels,
   },
   {
@@ -269,4 +270,33 @@ export function labelTransactionEntryProblemNote(code: string, reason?: string):
 
 export function submitLabelTransactionEntry(endpoint: string, snapshot: unknown): Promise<ApiResult<RegistrationResponseBody>> {
   return postMasterData<RegistrationResponseBody>(endpoint, snapshot);
+}
+
+type EstablishmentBody = RegistrationResponseBody & {
+  closedParcels?: unknown;
+  establishment?: { outcome?: unknown; closedParcels?: unknown };
+};
+
+/**
+ * 建立类三口的答复整成面板读得懂的一格。择优与裁决外层答 `ESTABLISHED` 只说择优走完了，建立一步答的是什么在内层：内层没落下
+ * （包裹不开放、同标识先前建过……）时按内层那一格示出，不让「择优落定并建立了交易」盖住它。拒在包裹不开放时点名是哪几件——
+ * 只说「有的」，操作员得一件件去查。
+ */
+export function establishmentAnswer(body: RegistrationResponseBody): RegistrationResponseBody {
+  const raw = body as EstablishmentBody;
+  const inner = raw.establishment;
+  const answered: EstablishmentBody =
+    raw.outcome === 'ESTABLISHED' && inner && typeof inner.outcome === 'string' && inner.outcome !== 'APPLIED'
+      ? { ...raw, outcome: inner.outcome, closedParcels: inner.closedParcels }
+      : raw;
+  const closed = Array.isArray(answered.closedParcels)
+    ? answered.closedParcels.filter((parcel): parcel is string => typeof parcel === 'string')
+    : [];
+  if (answered.outcome !== 'PARCEL_CONTINUED_ATTEMPT_CLOSED' || closed.length === 0) return answered;
+  return { ...answered, cause: `不开放的包裹：${closed.join('、')}` };
+}
+
+async function submitEstablishment(endpoint: string, snapshot: unknown): Promise<ApiResult<RegistrationResponseBody>> {
+  const answer = await submitLabelTransactionEntry(endpoint, snapshot);
+  return answer.kind === 'outcome' ? { ...answer, body: establishmentAnswer(answer.body) } : answer;
 }

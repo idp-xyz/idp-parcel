@@ -60,12 +60,17 @@ func newLabelTransactionHandlerWithRealViews(
 	if err != nil {
 		t.Fatalf("构造终局仓储：%v", err)
 	}
+	cancellations, err := adapter.NewParcelCancellations(db)
+	if err != nil {
+		t.Fatalf("构造取消仓储：%v", err)
+	}
 	handler, err := psapplication.NewLabelTransactionHandler(psapplication.LabelTransactionDeps{
-		Transactions: repository,
-		Judgments:    judgments,
-		Registers:    registers,
-		Finals:       finals,
-		Clock:        clock,
+		Transactions:  repository,
+		Judgments:     judgments,
+		Registers:     registers,
+		Finals:        finals,
+		Cancellations: cancellations,
+		Clock:         clock,
 	})
 	if err != nil {
 		t.Fatalf("构造面单交易编排：%v", err)

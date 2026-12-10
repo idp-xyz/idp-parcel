@@ -39,7 +39,7 @@ const (
 	// LabelTransactionWriteConflict：预期版本对不上，别人先写了一笔。重读再重放。
 	LabelTransactionWriteConflict
 	// LabelTransactionParcelNotOpen：覆盖包裹里至少一件的`包裹级继续尝试判断`不是`开放`——仍有生效的受控关闭，
-	// 或当前有效终局在场（CONTEXT「关闭生效后只拒绝把该包裹纳入边界后的新重试、替代或换单交易」）。恢复动作是
+	// 或当前有效终局在场，有效取消也算（取消终局；CONTEXT「关闭生效后只拒绝把该包裹纳入边界后的新重试、替代或换单交易」）。恢复动作是
 	// 去掉该包裹另建、为它申请重开、或把新服务需求进关联的新委托，与`输入未受理`的「改输入重来」不是同一个动作，
 	// 也不并进`状态不允许`——那一格说的是**这笔交易**此刻的状态，这里交易还不存在。哪几件从 ClosedParcels 读。
 	LabelTransactionParcelNotOpen
@@ -210,7 +210,9 @@ type LabelTransactionDeps struct {
 	Judgments    ports.LabelTransactionJudgmentHandoff
 	Registers    ports.ContinuedAttemptRegisterView
 	Finals       ports.CurrentFinalView
-	Clock        ports.Clock
+	// Cancellations 是有效取消的读口：取消终局不落终局册，只看 Finals 会把已取消的包裹判成开放，为它向渠道再买一张面单。
+	Cancellations ports.ParcelCancellationView
+	Clock         ports.Clock
 }
 
 // LabelTransactionHandler 是面单交易写侧的编排：建立 → 提交渠道 →（结果不确定）→ 记录结果 →
@@ -234,7 +236,7 @@ type LabelTransactionHandler struct {
 // 的同名哨兵（票 sa-cc/14）。
 var ErrNilDependency = errors.New("parcel shipment: application dependency is nil")
 
-// NewLabelTransactionHandler 构造期逐口拒 nil，五口全部必填。此前只拒两个只读口、让 `Judgments` 在 `Save` 之后运行期
+// NewLabelTransactionHandler 构造期逐口拒 nil，六口全部必填。此前只拒两个只读口、让 `Judgments` 在 `Save` 之后运行期
 // 响亮拒（lc/26 的取法），理由写的是「漏装要到第一次建立才 panic」——那条理由不成立：nil 接口在任何一步都会响亮 panic，
 // 不会静默放行，所以两个只读口并不比其余三口更需要构造期的门；真正的分界在**何时**发现，装配错要在启动时露出来，
 // 不是在第一笔业务上。运行期那道 `Judgments` 门随之撤掉：构造门保证了它不可能为 nil，留着就是第二处口径。
@@ -247,6 +249,7 @@ func NewLabelTransactionHandler(deps LabelTransactionDeps) (*LabelTransactionHan
 		{"label transaction judgment handoff", deps.Judgments == nil},
 		{"continued attempt register view", deps.Registers == nil},
 		{"current final view", deps.Finals == nil},
+		{"parcel cancellation view", deps.Cancellations == nil},
 		{"clock", deps.Clock == nil},
 	} {
 		if dependency.missing {
@@ -394,7 +397,13 @@ func (handler *LabelTransactionHandler) closedParcels(
 			return nil, LabelTransactionOutcomeInvalid,
 				fmt.Errorf("establish label transaction: read current final for parcel %s: %w", parcel, err)
 		}
-		currentFinalPresent := found && current.Finalized
+		// 有效取消是取消终局（CONTEXT「全部成员都是取消终局」），与终局册上的终局同算一格，仍交 Judge 判，不在这里另开一支。
+		_, cancelled, err := handler.deps.Cancellations.FindCancellation(ctx, tenant, parcel)
+		if err != nil {
+			return nil, LabelTransactionOutcomeInvalid,
+				fmt.Errorf("establish label transaction: read cancellation for parcel %s: %w", parcel, err)
+		}
+		currentFinalPresent := (found && current.Finalized) || cancelled
 
 		register, found, err := handler.deps.Registers.FindByParcel(ctx, tenant, parcel)
 		if err != nil {
