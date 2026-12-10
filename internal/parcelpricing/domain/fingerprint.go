@@ -749,8 +749,10 @@ type canonicalEvaluationInput struct {
 	Series []canonicalSeriesValueDocument `json:"series,omitempty"`
 	// 邮编路线与目录读数（ADR-0109）同理省略：只给分区的评价字节不变。读数带「解出了 / 没解出」那一格，
 	// 查过同一版而没查到的待判断，重放要落在同一个摘要上。
-	Postal     *canonicalPostalRouteDocument       `json:"postal,omitempty"`
-	Catalogues []canonicalCatalogueReadingDocument `json:"catalogues,omitempty"`
+	Postal *canonicalPostalRouteDocument `json:"postal,omitempty"`
+	// 各件不重合的路线同理省略：只带一条路线或不带路线的评价字节不变；带了就进摘要，各件路线变了是另一次评价。
+	MemberRoutes []canonicalPostalRouteDocument      `json:"member_routes,omitempty"`
+	Catalogues   []canonicalCatalogueReadingDocument `json:"catalogues,omitempty"`
 	// 成员清单（ADR-0111 Decision 二）进语义摘要：同一主单成员变了就是另一次评价。单包裹主体省略。
 	Members *canonicalMemberManifestDocument `json:"members,omitempty"`
 }
@@ -938,6 +940,9 @@ func hashPricingEvaluation(evaluation PricingEvaluation) string {
 	}
 	if route, declared := evaluation.input.PostalRoute(); declared {
 		input.Postal = &canonicalPostalRouteDocument{Origin: route.origin, Destination: route.destination}
+	}
+	for _, route := range evaluation.input.memberRoutes {
+		input.MemberRoutes = append(input.MemberRoutes, canonicalPostalRouteDocument{Origin: route.origin, Destination: route.destination})
 	}
 	if manifest, declared := evaluation.input.Members(); declared {
 		members := canonicalMemberManifestValue(manifest)

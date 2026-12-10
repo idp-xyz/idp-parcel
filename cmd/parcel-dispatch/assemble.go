@@ -2739,11 +2739,17 @@ func formEvaluationOnEvaluationRequestConsumer(
 	if err != nil {
 		return nil, err
 	}
+	units, err := unitParcels(db)
+	if err != nil {
+		return nil, err
+	}
 	inputs, err := pptransport.NewResolver(pptransport.ResolverDeps{
-		Members:   occurrences,
-		Declared:  shipments,
-		Addresses: shipments,
-		Measured:  measured,
+		Members:      occurrences,
+		Declared:     shipments,
+		Addresses:    shipments,
+		Measured:     measured,
+		Units:        units,
+		UnitMeasured: measured,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: pricing input resolver: %w", err)
@@ -2904,17 +2910,9 @@ func supplierCostCards(db *bentopg.DB, occurrences *tfpostgres.ChargeOccurrences
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: route leg cost cards: %w", err)
 	}
-	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
+	units, err := unitParcels(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: consolidation memberships: %w", err)
-	}
-	identities, err := nopostgres.NewIntakeIdentities(db)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: intake identities: %w", err)
-	}
-	units, err := ppnodeops.NewUnitParcels(memberships, identities)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: unit parcels: %w", err)
+		return nil, err
 	}
 	cards, err := pptransport.NewSupplierCostCards(pptransport.SupplierCostCardDeps{
 		Members: occurrences,
@@ -2927,6 +2925,24 @@ func supplierCostCards(db *bentopg.DB, occurrences *tfpostgres.ChargeOccurrences
 		return nil, fmt.Errorf("parcel-dispatch: supplier cost cards: %w", err)
 	}
 	return cards, nil
+}
+
+// unitParcels 装「这件承运对象在那一刻是不是集运单元、袋里是哪几件」的读口。选卡与造计价输入共用一只：袋子展开到
+// 哪几件只该有一种答法。
+func unitParcels(db *bentopg.DB) (*ppnodeops.UnitParcels, error) {
+	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: consolidation memberships: %w", err)
+	}
+	identities, err := nopostgres.NewIntakeIdentities(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: intake identities: %w", err)
+	}
+	units, err := ppnodeops.NewUnitParcels(memberships, identities)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: unit parcels: %w", err)
+	}
+	return units, nil
 }
 
 func formEvaluationFromRequest(

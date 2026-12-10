@@ -83,10 +83,12 @@ func TestAMeasurementSupersedesTheWholeDeclaration(t *testing.T) {
 // Covers: 当前有效实测定不下（复测之后没有采用形态，或两条发生时间相同）时整份输入不可得，不退回申报。
 func TestAnUndeterminedMeasurementDoesNotFallBackToTheDeclaration(t *testing.T) {
 	deps := adapter.ResolverDeps{
-		Members:   &memberDouble{members: membersOf(t, objectRef), found: true},
-		Declared:  declaredDouble{resolution: declaredKGWithDimensions(t, "1.25", "20", "15", "10")},
-		Addresses: addressDouble{elements: destinationPostal(t, "100115")},
-		Measured:  measurementDouble{load: adapter.ActualMeasurementLoad{Undetermined: "输入不可得：实测多于一条"}},
+		Members:      &memberDouble{members: membersOf(t, objectRef), found: true},
+		Declared:     declaredDouble{resolution: declaredKGWithDimensions(t, "1.25", "20", "15", "10")},
+		Addresses:    addressDouble{elements: destinationPostal(t, "100115")},
+		Units:        scUnits{},
+		UnitMeasured: unitMeasurementDouble{},
+		Measured:     measurementDouble{load: adapter.ActualMeasurementLoad{Undetermined: "输入不可得：实测多于一条"}},
 	}
 	resolver, err := adapter.NewResolver(deps)
 	if err != nil {
@@ -181,14 +183,15 @@ func TestAMissingDeclarationDoesNotInventAWeight(t *testing.T) {
 	}
 }
 
-func TestAConsolidationUnitIsUnavailable(t *testing.T) {
+// Covers: 承运对象既不是申报过的包裹、节点作业也不认它是集运单元时，输入不可得，不另造主体。
+func TestAnObjectThatIsNeitherAParcelNorAUnitIsUnavailable(t *testing.T) {
 	resolver := resolverWith(t, membersOf(t, "SYN-UNIT-01"), psdomain.NoDeclaredMeasurementResolution(), psdomain.NoShipmentAddressElements(), nil)
 
 	resolved, err := resolver.ResolvePricingInput(context.Background(), inputQuery(t, ppdomain.PricingPurposeSupplierCost))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Outcome != ppports.PricingInputUnavailable || !names(resolved.Missing, "consolidation unit") {
+	if resolved.Outcome != ppports.PricingInputUnavailable || !names(resolved.Missing, "not a declared parcel") {
 		t.Fatalf("outcome=%s missing=%v", resolved.Outcome, resolved.Missing)
 	}
 }
@@ -292,9 +295,11 @@ func TestSeveralMembersAreUnavailable(t *testing.T) {
 
 func TestAMissingOccurrenceIsUnavailable(t *testing.T) {
 	resolver, err := adapter.NewResolver(adapter.ResolverDeps{
-		Members:   &memberDouble{found: false},
-		Declared:  declaredDouble{resolution: declaredKG(t, "1.25")},
-		Addresses: addressDouble{elements: destinationPostal(t, "100115")},
+		Members:      &memberDouble{found: false},
+		Declared:     declaredDouble{resolution: declaredKG(t, "1.25")},
+		Addresses:    addressDouble{elements: destinationPostal(t, "100115")},
+		Units:        scUnits{},
+		UnitMeasured: unitMeasurementDouble{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -312,9 +317,11 @@ func TestAMissingOccurrenceIsUnavailable(t *testing.T) {
 func TestAProviderReadErrorIsReturned(t *testing.T) {
 	boom := errors.New("member view down")
 	resolver, err := adapter.NewResolver(adapter.ResolverDeps{
-		Members:   &memberDouble{err: boom, found: true},
-		Declared:  declaredDouble{resolution: declaredKG(t, "1.25")},
-		Addresses: addressDouble{elements: destinationPostal(t, "100115")},
+		Members:      &memberDouble{err: boom, found: true},
+		Declared:     declaredDouble{resolution: declaredKG(t, "1.25")},
+		Addresses:    addressDouble{elements: destinationPostal(t, "100115")},
+		Units:        scUnits{},
+		UnitMeasured: unitMeasurementDouble{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -370,9 +377,11 @@ func resolverWith(
 ) *adapter.Resolver {
 	t.Helper()
 	deps := adapter.ResolverDeps{
-		Members:   &memberDouble{members: members, found: true},
-		Declared:  declaredDouble{resolution: declared},
-		Addresses: addressDouble{elements: addresses},
+		Members:      &memberDouble{members: members, found: true},
+		Declared:     declaredDouble{resolution: declared},
+		Addresses:    addressDouble{elements: addresses},
+		Units:        scUnits{},
+		UnitMeasured: unitMeasurementDouble{},
 	}
 	if measured != nil {
 		deps.Measured = measurementDouble{load: *measured}

@@ -166,4 +166,14 @@ func TestTheParcelResolverRefusesMissingProviderPorts(t *testing.T) {
 	if _, err := adapter.NewResolver(adapter.ResolverDeps{Declared: declaredDouble{}, Addresses: addressDouble{}}); err == nil {
 		t.Fatal("成员读口缺席却构造成功")
 	}
+	// 认集运单元与读袋子实测的两只口缺了任一只，袋子就会被当成认不出的包裹，构造即拒。
+	members := &memberDouble{}
+	for name, deps := range map[string]adapter.ResolverDeps{
+		"集运单元": {Members: members, Declared: declaredDouble{}, Addresses: addressDouble{}, UnitMeasured: unitMeasurementDouble{}},
+		"袋子实测": {Members: members, Declared: declaredDouble{}, Addresses: addressDouble{}, Units: scUnits{}},
+	} {
+		if _, err := adapter.NewResolver(deps); err == nil {
+			t.Fatalf("%s读口缺席却构造成功", name)
+		}
+	}
 }

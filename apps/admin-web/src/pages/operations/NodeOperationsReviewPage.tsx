@@ -9,9 +9,10 @@ import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
 import { PageOnlyNote, PageOnlySearch } from '../visibility/page-only';
 import { ReviewDetail, reviewStatusOf, withPlaceNames, workbenchColumnsOf, type ReviewColumn, type ReviewStatusSpec } from './review-workbench';
 import { useMayMakeDecision } from '../use-operator-grants';
-import { hiddenDecisionHint, manualReceptionDecision, pendingIdentityRecheckDecision } from '../operator-grants';
+import { hiddenDecisionHint, manualMeasurementDecision, manualReceptionDecision, pendingIdentityRecheckDecision } from '../operator-grants';
 import { primaryActionClass } from '../../components/primary-action';
 import { ManualReceptionDialog } from './ManualReceptionDialog';
+import { ManualMeasurementDialog, ManualMeasurementInvalidationDialog } from './ManualMeasurementDialog';
 import { labelFor } from '../../vocabulary/status';
 import { OperatorRefusalNote } from '../../components/states';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
@@ -391,7 +392,9 @@ function RegistrySection({
   const [recheck, setRecheck] = useState<RecheckState | null>(null);
   const mayRecheck = useMayMakeDecision(pendingIdentityRecheckDecision);
   const mayEnterReception = useMayMakeDecision(manualReceptionDecision);
+  const mayEnterMeasurement = useMayMakeDecision(manualMeasurementDecision);
   const [manualOpen, setManualOpen] = useState(false);
+  const [voidTarget, setVoidTarget] = useState<string | null>(null);
   // 处置面板是另一本册、自己翻页；作业落地后随上方列表一起重读，重挂即回到它的第一页。
   const [unitsKey, setUnitsKey] = useState(0);
   const conditions = nodeOperationsConditions(registry, reviewListConditions(useSettledKeyword(keyword), pushed, status));
@@ -446,21 +449,28 @@ function RegistrySection({
     );
   };
 
+  /**
+   * 称重量方的右栏动作：「作废这一笔」。已作废的行照说要改数就再登一笔；没有「录入称重量方」授予时照说缺哪一种，不摆按钮（ADR-0315）。
+   */
+  const measurementActions = (row: ReviewRow) => {
+    if (row.values.voidedCode === 'true') return <p className="type-body text-idpxyz-breadcrumb">这一笔已作废；要改数就再登一笔。</p>;
+    if (!mayEnterMeasurement) return <p className="type-body text-idpxyz-breadcrumb">{hiddenDecisionHint('作废这一笔', labelFor(manualMeasurementDecision))}</p>;
+    return (
+      <Button variant="outline" onClick={() => setVoidTarget(row.values.sourceId)}>
+        作废这一笔
+      </Button>
+    );
+  };
+  const detailActions = (row: ReviewRow) =>
+    section.id === 'unidentified-items' ? recheckActions(row) : section.id === 'measurements' ? measurementActions(row) : undefined;
+
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <RouteWorkbench<ReviewRow>
         title={info.title}
         subtitle={subtitle}
         sections={tabs}
-        primaryAction={
-          registry !== 'reception' ? undefined : mayEnterReception ? (
-            <Button size="sm" className={`${primaryActionClass} h-7 type-body`} onClick={() => setManualOpen(true)}>
-              手工登记收寄
-            </Button>
-          ) : (
-            <span className="type-body text-idpxyz-breadcrumb">{hiddenDecisionHint('手工登记收寄', labelFor(manualReceptionDecision))}</span>
-          )
-        }
+        primaryAction={manualEntryAction(registry, registry === 'reception' ? mayEnterReception : mayEnterMeasurement, () => setManualOpen(true))}
         extraFilters={
           <>
             {pageStatus && body ? <PageOnlyNote>状态只筛本页</PageOnlyNote> : null}
@@ -486,7 +496,7 @@ function RegistrySection({
             columns={section.columns}
             status={reviewStatusOf(row, section.status)}
             subtitle={section.word}
-            actions={section.id === 'unidentified-items' ? recheckActions(row) : undefined}
+            actions={detailActions(row)}
             onClose={close}
           />
         )}
@@ -504,7 +514,43 @@ function RegistrySection({
           }}
         />
       ) : null}
+      {registry === 'measurement' ? (
+        <>
+          <ManualMeasurementDialog
+            open={manualOpen}
+            onOpenChange={(open) => {
+              setManualOpen(open);
+              if (!open) refresh();
+            }}
+          />
+          <ManualMeasurementInvalidationDialog
+            target={voidTarget}
+            onOpenChange={(open) => {
+              if (open) return;
+              setVoidTarget(null);
+              refresh();
+            }}
+          />
+        </>
+      ) : null}
     </div>
+  );
+}
+
+/** 收寄与称重量方两区各有一个手工登记入口；没有那一种授予时照说缺哪一种，不摆按钮（ADR-0315）。 */
+const manualEntries: Partial<Record<string, { word: string; decision: string }>> = {
+  reception: { word: '手工登记收寄', decision: manualReceptionDecision },
+  measurement: { word: '手工登记称重量方', decision: manualMeasurementDecision },
+};
+
+function manualEntryAction(registry: string, granted: boolean, open: () => void): ReactNode {
+  const entry = manualEntries[registry];
+  if (!entry) return undefined;
+  if (!granted) return <span className="type-body text-idpxyz-breadcrumb">{hiddenDecisionHint(entry.word, labelFor(entry.decision))}</span>;
+  return (
+    <Button size="sm" className={`${primaryActionClass} h-7 type-body`} onClick={open}>
+      {entry.word}
+    </Button>
   );
 }
 

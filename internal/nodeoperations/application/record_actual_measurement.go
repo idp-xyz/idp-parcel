@@ -114,6 +114,11 @@ func (handler *RecordActualMeasurementHandler) Handle(
 	if err != nil {
 		return RecordActualMeasurementResult{outcome: ActualMeasurementNotAccepted}, nil
 	}
+	// 手工登记是照已经发生的称量单据补录，发生时间晚于登记时刻只能是录错了，与手工收寄同一条门。设备上报不受这条门：
+	// 发生时间的签发权在设备（ADR-0023）。
+	if strings.TrimSpace(command.EnteredBy) != "" && command.OccurredAt.After(handler.clock.Now()) {
+		return RecordActualMeasurementResult{outcome: ActualMeasurementNotAccepted}, nil
+	}
 	record := ports.ActualMeasurementRecord{
 		Key: ports.ActualMeasurementKey{
 			TenantID: measurementTenant(command.TenantID),
@@ -408,6 +413,10 @@ func (handler *RecordActualMeasurementHandler) Invalidate(
 	}
 	invalidation, err := invalidationFromCommand(command)
 	if err != nil {
+		return InvalidateActualMeasurementResult{outcome: MeasurementInvalidationNotAccepted}, nil
+	}
+	// 手工作废与手工登记同一条门：照已经办了的更正单补录，作废时间晚于登记时刻只能是录错了。设备的作废不受这条门。
+	if strings.TrimSpace(command.EnteredBy) != "" && command.OccurredAt.After(handler.clock.Now()) {
 		return InvalidateActualMeasurementResult{outcome: MeasurementInvalidationNotAccepted}, nil
 	}
 	record := ports.MeasurementInvalidationRecord{

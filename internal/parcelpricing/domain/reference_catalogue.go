@@ -3,7 +3,9 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // ErrInvalidReferenceCatalogue 表示与计价参考目录有关的声明立不住：目录种类不在封闭集、目录
@@ -279,12 +281,9 @@ type catalogueResolution struct {
 // 的卡该格缺席，地址类型条件读到缺席仍按既有语义报特征不可用。
 func (structures PricingPlanStructures) resolveCatalogues(input PricingInputSnapshot) (catalogueResolution, error) {
 	resolution := catalogueResolution{}
-	destination := ""
-	if route, declared := input.PostalRoute(); declared {
-		destination = route.destination
-	}
+	destination, label := input.catalogueDestination()
 	if link, bound := structures.catalogueLink(CatalogueKindZone); bound {
-		value, explanation, err := resolveCatalogueValue(link, input, destination, ErrZoneUnresolved)
+		value, explanation, err := resolveCatalogueValue(link, input, destination, label, ErrZoneUnresolved)
 		if err != nil {
 			return catalogueResolution{}, err
 		}
@@ -297,7 +296,7 @@ func (structures PricingPlanStructures) resolveCatalogues(input PricingInputSnap
 		resolution.zone = CategoryValue(input.zone)
 	}
 	if link, bound := structures.catalogueLink(CatalogueKindRemoteTier); bound {
-		value, explanation, err := resolveCatalogueValue(link, input, destination, ErrRemoteTierUnresolved)
+		value, explanation, err := resolveCatalogueValue(link, input, destination, label, ErrRemoteTierUnresolved)
 		if err != nil {
 			return catalogueResolution{}, err
 		}
@@ -307,7 +306,25 @@ func (structures PricingPlanStructures) resolveCatalogues(input PricingInputSnap
 	return resolution, nil
 }
 
-func resolveCatalogueValue(link ReferenceCatalogueLink, input PricingInputSnapshot, destination string, unresolved error) (CategoryValue, string, error) {
+// catalogueDestination 给解释与问题项用的目的邮编：一条路线就是那一条的；各件路线不重合时列出各件去重后的目的邮编，
+// 解释里标明「各件」，读的人才知道这个分区是几件一致分到的，不是哪一件的。
+func (input PricingInputSnapshot) catalogueDestination() (string, string) {
+	if route, declared := input.PostalRoute(); declared {
+		return route.destination, "目的邮编 " + route.destination
+	}
+	if len(input.memberRoutes) == 0 {
+		return "", "目的邮编 "
+	}
+	destinations := make([]string, 0, len(input.memberRoutes))
+	for _, route := range input.memberRoutes {
+		if !slices.Contains(destinations, route.destination) {
+			destinations = append(destinations, route.destination)
+		}
+	}
+	return strings.Join(destinations, ","), "各件目的邮编 " + strings.Join(destinations, "、")
+}
+
+func resolveCatalogueValue(link ReferenceCatalogueLink, input PricingInputSnapshot, destination, label string, unresolved error) (CategoryValue, string, error) {
 	reading, found := input.catalogueReading(link.kind)
 	if !found {
 		return "", "", fmt.Errorf("%w: no reading from %s catalogue %s", unresolved, link.kind, link.catalogueID)
@@ -320,8 +337,8 @@ func resolveCatalogueValue(link ReferenceCatalogueLink, input PricingInputSnapsh
 		return "", "", fmt.Errorf("%w: %s catalogue %s@%s has no entry for destination %s",
 			unresolved, link.kind, reading.reference.ID(), reading.reference.Version(), destination)
 	}
-	return reading.value, fmt.Sprintf("%s：目的邮编 %s 查得 %s（%s@%s）",
-		wordFor(catalogueKindWords, string(link.kind)), destination, reading.value, reading.reference.ID(), reading.reference.Version()), nil
+	return reading.value, fmt.Sprintf("%s：%s 查得 %s（%s@%s）",
+		wordFor(catalogueKindWords, string(link.kind)), label, reading.value, reading.reference.ID(), reading.reference.Version()), nil
 }
 
 func validCatalogueLinks(links []ReferenceCatalogueLink) bool {

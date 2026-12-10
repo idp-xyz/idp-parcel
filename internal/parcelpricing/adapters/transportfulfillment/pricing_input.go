@@ -1,7 +1,7 @@
 // Package transportfulfillment 是计价消费运输履约的一侧（ADR-0025）。造计价输入快照的两只编排器都在这里：
 // 按包裹的那一只只问小包托运的申报测量与地址要素，SELL 请求点名包裹时直接用它（ADR-0190 决定四）；按发生项的
-// 那一只问话的键是运输收费发生项（目录名由此来）。成员恰为一件时整段交给前者；多于一件且在用采购卡是逐委托时，
-// 用同一取源拼一份聚合输入，主体是发生项本身。按包裹的那一只不放 adapters/parcelshipment：按发生项那一只组合它，
+// 那一只问话的键是运输收费发生项（目录名由此来）。成员恰为一件包裹时整段交给前者；恰为一只集运单元时袋子按一件计，
+// 主体是那只单元；多于一件且在用采购卡是逐委托时，用同一取源拼一份聚合输入，主体是发生项本身。按包裹的那一只不放 adapters/parcelshipment：按发生项那一只组合它，
 // 同包才不必为组合导出「从包裹到快照」那一步，实测优先、缺席取申报的取源规则（ADR-0171 决定二）也就只有一个入口。
 // 目录名的复核随 ADR-0171 越权风险点 1 归 PP owner。节点实测登记册与当前有效实测的派生在 adapters/nodeoperations，
 // 这一包只消费它答好的重量与尺寸。
@@ -10,6 +10,7 @@ package transportfulfillment
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	ppdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
@@ -21,18 +22,22 @@ import (
 )
 
 const (
-	missingMembers        = "transport-fulfillment: charge occurrence members were not found"
-	missingMemberCount    = "transport-fulfillment: charge occurrence has no carried object"
-	missingSingleMember   = "transport-fulfillment: charge occurrence has more than one carried object"
-	missingNotAParcel     = "parcel-shipment: carried object is not a declared parcel (consolidation unit is not an evaluation subject)"
-	missingDeclaredWeight = "parcel-shipment: declared weight is absent"
-	missingWeightUnit     = "parcel-shipment: declared weight unit is outside the pricing unit table"
-	missingLengthUnit     = "parcel-shipment: declared dimension unit is outside the pricing unit table"
-	missingWeightValue    = "parcel-shipment: declared weight value cannot be read as a pricing weight"
-	missingLengthValue    = "parcel-shipment: declared dimension values cannot be read as pricing dimensions"
-	missingDestination    = "parcel-shipment: destination postal code is absent"
-	missingBusinessTime   = "transport-fulfillment: charge occurrence has no business time"
-	missingParcel         = "settlement-accounting: the evaluation request names no parcel"
+	missingMembers      = "transport-fulfillment: charge occurrence members were not found"
+	missingMemberCount  = "transport-fulfillment: charge occurrence has no carried object"
+	missingSingleMember = "transport-fulfillment: charge occurrence has more than one carried object"
+	missingNotAParcel   = "parcel-shipment: carried object is not a declared parcel"
+	// 袋子按一件计：重量与外廓只取节点给袋子本身称的实测，不拿袋里各件的申报凑。
+	missingUnitMeasurement = "node-operations: consolidation unit has not been weighed and measured itself"
+	missingUnitEmpty       = "node-operations: consolidation unit held no parcel when the occurrence happened"
+	missingUnitUnresolved  = "node-operations: consolidation unit holds an item not yet identified as a parcel"
+	missingDeclaredWeight  = "parcel-shipment: declared weight is absent"
+	missingWeightUnit      = "parcel-shipment: declared weight unit is outside the pricing unit table"
+	missingLengthUnit      = "parcel-shipment: declared dimension unit is outside the pricing unit table"
+	missingWeightValue     = "parcel-shipment: declared weight value cannot be read as a pricing weight"
+	missingLengthValue     = "parcel-shipment: declared dimension values cannot be read as pricing dimensions"
+	missingDestination     = "parcel-shipment: destination postal code is absent"
+	missingBusinessTime    = "transport-fulfillment: charge occurrence has no business time"
+	missingParcel          = "settlement-accounting: the evaluation request names no parcel"
 )
 
 // ActualMeasurementLoad 是按包裹问来的当前有效实测。节点的一条测量同时带重量与尺寸，所以 Found 为真时两样都在，
@@ -52,6 +57,15 @@ type ActualMeasurementView interface {
 		ctx context.Context,
 		tenant ppdomain.TenantID,
 		object string,
+	) (ActualMeasurementLoad, error)
+}
+
+// UnitMeasurementView 是 node-operations 给集运单元本身称的当前有效实测在消费侧的形状，答法同 ActualMeasurementView。
+type UnitMeasurementView interface {
+	LoadUnitMeasurement(
+		ctx context.Context,
+		tenant ppdomain.TenantID,
+		unit string,
 	) (ActualMeasurementLoad, error)
 }
 
@@ -270,23 +284,29 @@ func (resolver *ParcelResolver) resolve(
 }
 
 // ResolverDeps 是按发生项那一只的提供方口：成员走运输履约，其余照原样交给按包裹的那一只。Measured 可以为 nil：
-// 没有实测读口。
+// 没有实测读口。Units 认成员是不是集运单元、发生那一刻袋里是哪几件，UnitMeasured 答袋子本身的实测，两只必填：
+// 缺了它们，袋子会被当成认不出的包裹答输入不可得，那正是要堵的口子。
 type ResolverDeps struct {
-	Members   tfports.ChargeOccurrenceMemberView
-	Declared  psports.DeclaredMeasurementView
-	Addresses psports.AddressElementsView
-	Measured  ActualMeasurementView
+	Members      tfports.ChargeOccurrenceMemberView
+	Declared     psports.DeclaredMeasurementView
+	Addresses    psports.AddressElementsView
+	Measured     ActualMeasurementView
+	Units        UnitParcelsView
+	UnitMeasured UnitMeasurementView
 }
 
-// Resolver 按运输收费发生项造快照。成员恰为一件时取数整段交给 ParcelResolver；多于一件时只在逐委托的采购卡上
-// 另立聚合主体。它实现 PricingInputResolver。不 import 提供方 application。
+// Resolver 按运输收费发生项造快照。成员恰为一件包裹时取数整段交给 ParcelResolver；恰为一只集运单元时袋子按一件计；
+// 多于一件时只在逐委托的采购卡上另立聚合主体，袋子在里面也按一件。它实现 PricingInputResolver。不 import 提供方
+// application。
 type Resolver struct {
-	members tfports.ChargeOccurrenceMemberView
-	parcels *ParcelResolver
+	members      tfports.ChargeOccurrenceMemberView
+	parcels      *ParcelResolver
+	units        UnitParcelsView
+	unitMeasured UnitMeasurementView
 }
 
 func NewResolver(deps ResolverDeps) (*Resolver, error) {
-	if deps.Members == nil {
+	if deps.Members == nil || deps.Units == nil || deps.UnitMeasured == nil {
 		return nil, fmt.Errorf("parcel pricing: pricing input resolver is missing a provider port")
 	}
 	parcels, err := NewParcelResolver(ParcelResolverDeps{
@@ -297,7 +317,7 @@ func NewResolver(deps ResolverDeps) (*Resolver, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Resolver{members: deps.Members, parcels: parcels}, nil
+	return &Resolver{members: deps.Members, parcels: parcels, units: deps.Units, unitMeasured: deps.UnitMeasured}, nil
 }
 
 // ResolvePricingInput 只认发生项引用。业务时点取运输履约答的发生项业务时间，不取请求上的计价基准时点：前者是提供方
@@ -327,7 +347,18 @@ func (resolver *Resolver) ResolvePricingInput(
 	case 0:
 		return unavailable(missingMemberCount), nil
 	case 1:
-		return resolver.parcels.resolve(ctx, query, members.Members[0].String(), members.OccurredAt)
+		object := members.Members[0].String()
+		unit, piece, missing, err := resolver.unitAt(ctx, query, object, members.OccurredAt)
+		if err != nil {
+			return ppports.PricingInputResolution{}, err
+		}
+		if unit {
+			if len(missing) > 0 {
+				return unavailable(missing...), nil
+			}
+			return resolver.resolveUnit(query, object, piece, members.OccurredAt)
+		}
+		return resolver.parcels.resolve(ctx, query, object, members.OccurredAt)
 	default:
 		if query.Aggregation != ppdomain.AggregationPerShipment {
 			return unavailable(missingSingleMember), nil
@@ -338,7 +369,7 @@ func (resolver *Resolver) ResolvePricingInput(
 
 // resolveOccurrenceAggregate 把已经形成、带多件已受理包裹的发生项收成一份聚合输入。主体是发生项本身。
 // 业务时点用发生项的发生时刻：请求上的计价基准时点是结算转抄的同一刻，不是这一路的权威。
-// 各件邮编路线必须一致才写进快照；不一致不挑第一件，分区与路线都空着，评价待判断。
+// 各件邮编路线经 withRoutes 写进快照：重合即那一条，不重合如实带上各条，分区一致与否交补齐读数逐条解了再定。
 func (resolver *Resolver) resolveOccurrenceAggregate(
 	ctx context.Context,
 	query ppports.PricingInputQuery,
@@ -352,12 +383,44 @@ func (resolver *Resolver) resolveOccurrenceAggregate(
 	ids := make([]ppdomain.PackageID, 0, len(members.Members))
 	var facts []ppdomain.VersionedFactReference
 	var missing []string
-	var agreed ppdomain.PostalRoute
+	var routes []ppdomain.PostalRoute
 	var agreedNature *ppdomain.AddressNature
-	routesDiffer, naturesDiffer := false, false
-	haveRoute := false
+	naturesDiffer, haveNature := false, false
+	agreeOn := func(nature *ppdomain.AddressNature) {
+		if !haveNature {
+			agreedNature, haveNature = nature, true
+			return
+		}
+		if !sameNature(nature, agreedNature) {
+			naturesDiffer = true
+		}
+	}
 	for _, member := range members.Members {
 		object := member.String()
+		unit, bag, unitMissing, err := resolver.unitAt(ctx, query, object, members.OccurredAt)
+		if err != nil {
+			return ppports.PricingInputResolution{}, err
+		}
+		if unit {
+			if len(unitMissing) > 0 {
+				for _, item := range unitMissing {
+					missing = append(missing, object+": "+item)
+				}
+				continue
+			}
+			piece, ok := bag.memberPiece(object)
+			if !ok {
+				return unavailable(missingWeightValue), nil
+			}
+			pieces = append(pieces, piece)
+			ids = append(ids, piece.ID())
+			facts = append(facts, bag.facts...)
+			// 袋里各件的地址性质自己就不一致时，整笔已经定不下一种，不必再和别的成员比。
+			routes = append(routes, bag.routes...)
+			naturesDiffer = naturesDiffer || !bag.natured
+			agreeOn(bag.nature)
+			continue
+		}
 		parcel, err := psdomain.NewDeclaredParcelID(object)
 		if err != nil {
 			return unavailable(missingNotAParcel), nil
@@ -408,16 +471,8 @@ func (resolver *Resolver) resolveOccurrenceAggregate(
 		ids = append(ids, packageID)
 		facts = append(facts, pieceFacts...)
 		facts = append(facts, addressFact)
-		if !haveRoute {
-			agreed, agreedNature, haveRoute = route, nature, true
-			continue
-		}
-		if route.Origin() != agreed.Origin() || route.Destination() != agreed.Destination() {
-			routesDiffer = true
-		}
-		if (nature == nil) != (agreedNature == nil) || (nature != nil && *nature != *agreedNature) {
-			naturesDiffer = true
-		}
+		routes = append(routes, route)
+		agreeOn(nature)
 	}
 	if len(missing) > 0 {
 		return unavailable(missing...), nil
@@ -441,19 +496,17 @@ func (resolver *Resolver) resolveOccurrenceAggregate(
 	if err != nil {
 		return unavailable(missingMembers), nil
 	}
-	// 调用方没有分区。空分区只对这个主体合法：一致的路线随后补上，不一致则留给评价答待判断。
+	// 调用方没有分区。空分区只对这个主体合法：分区由补齐读数按随后写进的路线解。
 	input, err := ppdomain.NewAggregatePricingInputSnapshot(
 		query.Tenant, query.Scope, subject, "", manifest, members.OccurredAt, facts...)
 	if err != nil {
 		return unavailable(missingWeightValue), nil
 	}
-	if haveRoute && !routesDiffer {
-		if input, err = input.WithPostalRoute(agreed); err != nil {
-			return unavailable(missingDestination), nil
-		}
+	if input, err = withRoutes(input, routes); err != nil {
+		return unavailable(missingDestination), nil
 	}
-	// 各成员地址性质一致才带；不一致与路线不一致同办，不挑一件，读它的卡答待判断。
-	if haveRoute && !naturesDiffer {
+	// 各成员地址性质一致才带；不一致不挑一件，读它的卡答待判断。
+	if haveNature && !naturesDiffer {
 		if input, err = withAddressNature(input, agreedNature); err != nil {
 			return ppports.PricingInputResolution{}, err
 		}
@@ -464,6 +517,168 @@ func (resolver *Resolver) resolveOccurrenceAggregate(
 		}
 	}
 	return ppports.PricingInputResolution{Outcome: ppports.PricingInputResolved, Input: input}, nil
+}
+
+// unitPiece 是按一件计的集运单元：袋子本身的实测，袋里各件在发生那一刻的邮编路线，以及各件地址性质是否一致。
+// 不一致时 nature 只是其中一件的，读的人先看 natured。
+type unitPiece struct {
+	weight     ppdomain.Weight
+	dimensions ppdomain.Dimensions
+	facts      []ppdomain.VersionedFactReference
+	routes     []ppdomain.PostalRoute
+	nature     *ppdomain.AddressNature
+	natured    bool
+}
+
+// memberPiece 把袋子写成聚合清单上的一件：实重与外廓都是实测。
+func (piece unitPiece) memberPiece(object string) (ppdomain.MemberPiece, bool) {
+	id, err := ppdomain.NewPackageID(object)
+	if err != nil {
+		return ppdomain.MemberPiece{}, false
+	}
+	dimensions := piece.dimensions
+	member, err := ppdomain.NewMemberPiece(id, piece.weight, &dimensions)
+	if err != nil {
+		return ppdomain.MemberPiece{}, false
+	}
+	member, err = member.WithMeasurementOrigin(ppdomain.PieceMeasurementMeasured)
+	if err != nil {
+		return ppdomain.MemberPiece{}, false
+	}
+	return member, true
+}
+
+// unitAt 问 object 在发生那一刻是不是集运单元；是的话造它那一件，missing 非空即这一件输入不可得。重量与外廓只取袋子
+// 本身的实测：袋子带着包装，内件申报之和不是承运商过磅的那个数，拿它凑会把成本算低。路线取袋里各件在那一刻的收件
+// 邮编：袋里有认不出的实物时谁也不知道还有哪条路线，答不可得，不拿认得出的那几件代表整袋。
+func (resolver *Resolver) unitAt(
+	ctx context.Context,
+	query ppports.PricingInputQuery,
+	object string,
+	at time.Time,
+) (bool, unitPiece, []string, error) {
+	unit, parcels, unresolved, err := resolver.units.ParcelsInUnitAt(ctx, query.Tenant.String(), object, at)
+	if err != nil || !unit {
+		return false, unitPiece{}, nil, err
+	}
+	measured, err := resolver.unitMeasured.LoadUnitMeasurement(ctx, query.Tenant, object)
+	if err != nil {
+		return true, unitPiece{}, nil, err
+	}
+	var missing []string
+	switch {
+	case measured.Undetermined != "":
+		missing = append(missing, measured.Undetermined)
+	case !measured.Found:
+		missing = append(missing, missingUnitMeasurement)
+	}
+	switch {
+	case unresolved:
+		missing = append(missing, missingUnitUnresolved)
+	case len(parcels) == 0:
+		missing = append(missing, missingUnitEmpty)
+	}
+	if len(missing) > 0 {
+		return true, unitPiece{}, missing, nil
+	}
+	psTenant, err := psdomain.NewTenantID(query.Tenant.String())
+	if err != nil {
+		return true, unitPiece{}, []string{missingNotAParcel}, nil
+	}
+	piece := unitPiece{
+		weight: measured.Weight, dimensions: measured.Dimensions,
+		facts:   []ppdomain.VersionedFactReference{measured.Fact},
+		natured: true,
+	}
+	seen := false
+	for _, raw := range parcels {
+		parcel, err := psdomain.NewDeclaredParcelID(raw)
+		if err != nil {
+			missing = append(missing, raw+": "+missingNotAParcel)
+			continue
+		}
+		route, fact, nature, routeMissing, err := resolver.parcels.postalRoute(ctx, psTenant, parcel)
+		if err != nil {
+			return true, unitPiece{}, nil, err
+		}
+		if len(routeMissing) > 0 {
+			for _, item := range routeMissing {
+				missing = append(missing, raw+": "+item)
+			}
+			continue
+		}
+		piece.facts = append(piece.facts, fact)
+		piece.routes = append(piece.routes, route)
+		if !seen {
+			piece.nature, seen = nature, true
+			continue
+		}
+		if !sameNature(nature, piece.nature) {
+			piece.natured = false
+		}
+	}
+	if len(missing) > 0 {
+		return true, unitPiece{}, missing, nil
+	}
+	return true, piece, nil, nil
+}
+
+// resolveUnit 把恰为一只集运单元的发生项收成按一件计的输入，主体是那只单元。业务时点用发生项的发生时刻。袋里各件
+// 的路线经 withRoutes 写进快照；地址性质不一致时不挑一件，读它的卡答待判断。
+func (resolver *Resolver) resolveUnit(
+	query ppports.PricingInputQuery,
+	object string,
+	piece unitPiece,
+	at time.Time,
+) (ppports.PricingInputResolution, error) {
+	subject, err := ppdomain.NewConsolidationUnitSubject(object)
+	if err != nil {
+		return unavailable(missingNotAParcel), nil
+	}
+	dimensions := piece.dimensions
+	input, err := ppdomain.NewConsolidationUnitPricingInputSnapshot(
+		query.Tenant, query.Scope, subject, piece.weight, &dimensions, at, piece.facts...)
+	if err != nil {
+		return unavailable(missingWeightValue), nil
+	}
+	if input, err = withRoutes(input, piece.routes); err != nil {
+		return unavailable(missingDestination), nil
+	}
+	if piece.natured {
+		if input, err = withAddressNature(input, piece.nature); err != nil {
+			return ppports.PricingInputResolution{}, err
+		}
+	}
+	if settlement, declared := query.SettlementCurrency(); declared {
+		if input, err = input.WithSettlementCurrency(settlement); err != nil {
+			return ppports.PricingInputResolution{}, err
+		}
+	}
+	return ppports.PricingInputResolution{Outcome: ppports.PricingInputResolved, Input: input}, nil
+}
+
+// withRoutes 把各件的邮编路线写进快照：重合成一条就是这一份的路线；不重合就如实带上各条。寄件人不同、收件邮编不同的
+// 几件常落在同一个分区里，逐字比邮编会把整袋判成定不下路线；分区一致与否要按卡绑的在用目录逐条解了才知道，那一步在
+// 计价侧补齐读数时做，这里不替它判。
+func withRoutes(input ppdomain.PricingInputSnapshot, routes []ppdomain.PostalRoute) (ppdomain.PricingInputSnapshot, error) {
+	distinct := make([]ppdomain.PostalRoute, 0, len(routes))
+	for _, route := range routes {
+		if !slices.Contains(distinct, route) {
+			distinct = append(distinct, route)
+		}
+	}
+	switch len(distinct) {
+	case 0:
+		return input, nil
+	case 1:
+		return input.WithPostalRoute(distinct[0])
+	default:
+		return input.WithMemberRoutes(distinct...)
+	}
+}
+
+func sameNature(one, other *ppdomain.AddressNature) bool {
+	return (one == nil) == (other == nil) && (one == nil || *one == *other)
 }
 
 func (resolver *ParcelResolver) weightAndDimensions(

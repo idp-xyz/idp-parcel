@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -307,5 +308,102 @@ func TestCatalogueResolutionBoundaries(t *testing.T) {
 	}
 	if supplied.inForce.calls != 0 {
 		t.Fatal("a request that already carries the reading was resolved again")
+	}
+}
+
+// memberRouteCommand 造一只按一件计的袋子：各件路线不重合，输入不带路线、只带各条。
+func memberRouteCommand(t *testing.T, id string, destinations ...string) application.EvaluatePricingCommand {
+	t.Helper()
+	subject, err := domain.NewConsolidationUnitSubject("SYN-CU-1")
+	if err != nil {
+		t.Fatalf("subject: %v", err)
+	}
+	actual, err := domain.NewWeight(mustValue(t, domain.ParseDecimal, "5"), domain.WeightUnitKilogram)
+	if err != nil {
+		t.Fatalf("actual weight: %v", err)
+	}
+	input, err := domain.NewConsolidationUnitPricingInputSnapshot(
+		mustValue(t, domain.NewTenantID, "tenant-1"),
+		mustValue(t, domain.NewPricingScopeID, "scope-1"),
+		subject, actual, nil,
+		time.Date(2026, 8, 7, 10, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("input: %v", err)
+	}
+	routes := make([]domain.PostalRoute, 0, len(destinations))
+	for index, destination := range destinations {
+		route, err := domain.NewPostalRoute(fmt.Sprintf("2000%02d", index), destination)
+		if err != nil {
+			t.Fatalf("route: %v", err)
+		}
+		routes = append(routes, route)
+	}
+	if input, err = input.WithMemberRoutes(routes...); err != nil {
+		t.Fatalf("member routes: %v", err)
+	}
+	request, err := domain.NewEvaluationRequest(mustValue(t, domain.NewEvaluationID, id), catalogueBoundPlan(t), input, domain.EvidenceSynthetic)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	return application.EvaluatePricingCommand{Request: request}
+}
+
+// Covers: dox/decisions.md「袋子按一件计」——袋里各件寄件人、收件邮编各不相同，逐条按同一个在用版本解出同一个分区
+// 就用它，评价完成，解释标明是各件一致分到的；分到的不同、或有一条查不到，都落 ZONE_UNRESOLVED，不挑一件代表整袋，
+// 分到不同时另留说明写出各条分到了什么。
+func TestABagWhoseParcelsShareAZoneIsPricedInThatZone(t *testing.T) {
+	agreed := newCatalogueFixture(t)
+	result, err := agreed.handler.Handle(context.Background(), memberRouteCommand(t, "eval-bag-agree", "90210", "90299"))
+	if err != nil || result.Outcome() != application.EvaluationRecorded {
+		t.Fatalf("outcome = %q err = %v", result.Outcome(), err)
+	}
+	evaluation, _ := result.Evaluation()
+	if evaluation.Status() != domain.EvaluationCompleted {
+		t.Fatalf("status = %q issues = %#v notes = %#v", evaluation.Status(), evaluation.Issues(), result.SeriesResolutionNotes())
+	}
+	if !strings.Contains(strings.Join(evaluation.Explanation(), "\n"), "各件目的邮编 90210、90299 查得 Z1") {
+		t.Fatalf("explanation = %#v", evaluation.Explanation())
+	}
+
+	differ := newCatalogueFixture(t)
+	chart := zoneChartVersion(t, "v2")
+	period, _ := domain.NewEffectivePeriod(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Time{})
+	near, _ := domain.NewCatalogueEntry("902", "Z1")
+	far, _ := domain.NewCatalogueEntry("331", "Z2")
+	twoZones, err := domain.NewReferenceCatalogueRegistration(domain.ReferenceCatalogueRegistrationSpec{
+		Tenant: mustValue(t, domain.NewTenantID, "tenant-1"), Kind: domain.CatalogueKindZone,
+		Reference: chart.Reference(), SourceIdentifier: "SYN-CARRIER/zone-chart", Registrant: "SYN-OPS",
+		Origin: domain.NewIndependentCatalogueOrigin(), PrefixLength: 3,
+		Entries: []domain.CatalogueEntry{far, near}, Period: period,
+	})
+	if err != nil {
+		t.Fatalf("two-zone chart: %v", err)
+	}
+	differ.register.registrations["v2"] = twoZones
+	result, err = differ.handler.Handle(context.Background(), memberRouteCommand(t, "eval-bag-differ", "90210", "33101"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evaluation, _ = result.Evaluation()
+	if evaluation.Status() != domain.EvaluationPending || evaluation.Issues()[0].Code() != "ZONE_UNRESOLVED" {
+		t.Fatalf("differing zones: status = %q issues = %#v", evaluation.Status(), evaluation.Issues())
+	}
+	if notes := result.SeriesResolutionNotes(); len(notes) != 1 || !strings.Contains(notes[0], "各件分到的不同") ||
+		!strings.Contains(notes[0], "Z1") || !strings.Contains(notes[0], "Z2") {
+		t.Fatalf("differing zones: notes = %#v", notes)
+	}
+	if readings := evaluation.Input().CatalogueReadings(); len(readings) != 1 || readings[0].Reference().Version() != "v2" {
+		t.Fatalf("differing zones: the consulted version was not frozen: %#v", readings)
+	}
+
+	missing := newCatalogueFixture(t)
+	result, err = missing.handler.Handle(context.Background(), memberRouteCommand(t, "eval-bag-miss", "90210", "33101"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	evaluation, _ = result.Evaluation()
+	if evaluation.Status() != domain.EvaluationPending || evaluation.Issues()[0].Code() != "ZONE_UNRESOLVED" {
+		t.Fatalf("one route uncovered: status = %q issues = %#v", evaluation.Status(), evaluation.Issues())
 	}
 }

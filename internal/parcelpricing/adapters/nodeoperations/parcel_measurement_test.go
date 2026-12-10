@@ -216,6 +216,29 @@ func TestLoadActualMeasurementAsOfAnswersNoneWhenEveryMeasurementOccurredLater(t
 	}
 }
 
+// Covers: 袋子按一件计价要袋子自己的实测——按集运单元问时不经包裹关联（夹具没有任何关联实物也读得到），走同一段
+// 翻译，事实引用的对象是那只单元；空白单元答没有实测。
+func TestAUnitMeasurementIsReadForTheUnitItself(t *testing.T) {
+	only := measured(t, "measure-bag", "12.40", time.Date(2026, 11, 17, 2, 0, 0, 0, time.UTC))
+	view := measurementView(t, nil, []nodomain.ActualMeasurement{only}, false)
+	load, err := view.LoadUnitMeasurement(context.Background(), pricingTenant(t), "SYN-CU-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !load.Found || load.Weight.Value().String() != "12.4" || load.Dimensions.Unit() != ppdomain.LengthUnitCentimeter {
+		t.Fatalf("袋子实测 = %+v", load)
+	}
+	if load.Fact.Reference().ID() != "SYN-CU-1" || load.Fact.Reference().Version() != "measure-bag" {
+		t.Fatalf("事实 = %+v", load.Fact)
+	}
+	if parcel, err := view.LoadActualMeasurement(context.Background(), pricingTenant(t), "parcel-1"); err != nil || parcel.Found {
+		t.Fatalf("没有关联实物的包裹读到了袋子的实测：%+v %v", parcel, err)
+	}
+	if blank, err := view.LoadUnitMeasurement(context.Background(), pricingTenant(t), ""); err != nil || blank.Found {
+		t.Fatalf("空白单元 = %+v %v", blank, err)
+	}
+}
+
 type measurementFixture struct {
 	units        []string
 	measurements []nodomain.ActualMeasurement

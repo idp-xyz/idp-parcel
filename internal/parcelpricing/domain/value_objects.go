@@ -354,7 +354,8 @@ func (mode AggregationMode) subjectScope() ChargeScope {
 func (mode AggregationMode) admits(kind EvaluationSubjectKind) bool {
 	switch mode {
 	case AggregationPerPackage:
-		return kind == SubjectAcceptedPackage || kind == SubjectEstimate
+		// 按一件计的集运单元也是一件：承运商按袋收费时逐包裹的卡收它。
+		return kind == SubjectAcceptedPackage || kind == SubjectEstimate || kind == SubjectConsolidationUnit
 	case AggregationPerShipment:
 		// 逐委托的卡也收运输收费发生项。逐包裹不收：多件发生项不拆成多份逐件评价。
 		return kind == SubjectShipment || kind == SubjectTransportChargeOccurrence

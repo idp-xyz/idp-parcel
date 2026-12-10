@@ -89,7 +89,8 @@ func TestSeveralMembersStayUnavailableOnAPerPackageCard(t *testing.T) {
 	}
 }
 
-func TestDivergentPostalRoutesLeaveTheSnapshotWithoutARoute(t *testing.T) {
+// Covers: 各件路线不重合时不挑一件写成路线，各条如实带上，分区一致与否交补齐读数。
+func TestDivergentPostalRoutesAreCarriedAsMemberRoutes(t *testing.T) {
 	resolver := multiResolver(t, map[string]parcelFacts{
 		"SYN-PKG-01": {weight: "2", postal: "018956"},
 		"SYN-PKG-02": {weight: "1", postal: "238001"},
@@ -98,13 +99,17 @@ func TestDivergentPostalRoutesLeaveTheSnapshotWithoutARoute(t *testing.T) {
 	if _, present := resolved.Input.PostalRoute(); present || resolved.Input.Zone() != "" {
 		t.Fatal("邮编不一致却挑了一条路线或写了分区")
 	}
+	if routes := resolved.Input.MemberRoutes(); len(routes) != 2 {
+		t.Fatalf("各件路线 = %#v，要两条", routes)
+	}
 	subject, _ := resolved.Input.Subject()
 	if subject.Kind() != ppdomain.SubjectTransportChargeOccurrence {
 		t.Fatalf("主体 = %s", subject.Kind())
 	}
 }
 
-func TestAConsolidationUnitAmongMembersStaysUnavailable(t *testing.T) {
+// Covers: 成员里有一件既不是申报过的包裹、也不是集运单元的对象时，整笔输入不可得，不撇下它只算其余几件。
+func TestAnUnknownObjectAmongMembersStaysUnavailable(t *testing.T) {
 	resolver := multiResolver(t, map[string]parcelFacts{
 		"SYN-PKG-01":  {weight: "2", postal: "018956"},
 		"SYN-UNIT-01": {},
@@ -113,7 +118,7 @@ func TestAConsolidationUnitAmongMembersStaysUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Outcome != ppports.PricingInputUnavailable || !names(resolved.Missing, "consolidation unit") {
+	if resolved.Outcome != ppports.PricingInputUnavailable || !names(resolved.Missing, "not a declared parcel") {
 		t.Fatalf("outcome=%s missing=%v", resolved.Outcome, resolved.Missing)
 	}
 }
@@ -170,9 +175,11 @@ func multiResolver(t *testing.T, facts map[string]parcelFacts) *adapter.Resolver
 		}
 	}
 	resolver, err := adapter.NewResolver(adapter.ResolverDeps{
-		Members:   &memberDouble{members: tfports.ChargeOccurrenceMembers{Members: members, OccurredAt: inputAt}, found: true},
-		Declared:  declaredByParcel{by: declared},
-		Addresses: addressByParcel{by: addresses},
+		Members:      &memberDouble{members: tfports.ChargeOccurrenceMembers{Members: members, OccurredAt: inputAt}, found: true},
+		Declared:     declaredByParcel{by: declared},
+		Addresses:    addressByParcel{by: addresses},
+		Units:        scUnits{},
+		UnitMeasured: unitMeasurementDouble{},
 	})
 	if err != nil {
 		t.Fatal(err)

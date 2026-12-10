@@ -22,13 +22,18 @@ const (
 	// SubjectTransportChargeOccurrence 是运输收费发生项本身。一张承运商运单下的多件不一定是整份客户委托，
 	// 同一委托上也可以有多笔发生项，所以不借用委托或承运总单。身份是发生项引用，版本留在结算的来源引用上。
 	SubjectTransportChargeOccurrence EvaluationSubjectKind = "TRANSPORT_CHARGE_OCCURRENCE"
+	// SubjectConsolidationUnit 是按一件计的集运单元（袋子）：承运商按袋收费，逐包裹的卡把袋子当一件，重量与外廓取节点
+	// 给袋子称的实测，邮编路线取袋里各件一致的那一套。它不是包裹的集合，不带成员清单；金额向各件的归因归
+	// settlement-accounting 的分摊。身份由 node-operations 拥有，本上下文不铸。
+	SubjectConsolidationUnit EvaluationSubjectKind = "CONSOLIDATION_UNIT"
 )
 
 func (kind EvaluationSubjectKind) String() string { return string(kind) }
 
 func (kind EvaluationSubjectKind) valid() bool {
 	switch kind {
-	case SubjectAcceptedPackage, SubjectEstimate, SubjectShipment, SubjectMasterDocument, SubjectTransportChargeOccurrence:
+	case SubjectAcceptedPackage, SubjectEstimate, SubjectShipment, SubjectMasterDocument, SubjectTransportChargeOccurrence,
+		SubjectConsolidationUnit:
 		return true
 	default:
 		return false
@@ -67,6 +72,14 @@ func NewTransportChargeOccurrenceSubject(reference string) (EvaluationSubject, e
 		return EvaluationSubject{}, ErrPricingInputInvalid
 	}
 	return EvaluationSubject{kind: SubjectTransportChargeOccurrence, id: reference}, nil
+}
+
+// NewConsolidationUnitSubject 指名一只按一件计的集运单元。身份由 node-operations 拥有，本上下文不铸。
+func NewConsolidationUnitSubject(reference string) (EvaluationSubject, error) {
+	if !trimmed(reference) {
+		return EvaluationSubject{}, ErrPricingInputInvalid
+	}
+	return EvaluationSubject{kind: SubjectConsolidationUnit, id: reference}, nil
 }
 
 // MemberManifest 是票级 / 主单级评价输入的成员清单（ADR-0111 Decision 二）：成员包裹引用、合计实重、可缺的合计
@@ -305,8 +318,12 @@ type PricingInputSnapshot struct {
 	subject  EvaluationSubject
 	// zone 是调用方直接给的分区，可缺（ADR-0109 Decision 四）：绑了目录的卡从 postal 解分区，这一格留空；
 	// 没绑的卡读这一格。两者至少一个在。
-	zone              string
-	postal            *PostalRoute
+	zone   string
+	postal *PostalRoute
+	// memberRoutes 是各件的邮编路线，只在集运单元与运输收费发生项两种主体上、各件路线不重合（postal 缺席）时带：
+	// 寄件人不同、收件邮编不同的几件常落在同一个分区里，逐字比邮编会把它们判成不一致。分区是否一致要按卡绑的在用
+	// 目录逐件解了才知道，这一步在补齐读数时做；这里只如实带着去重排好的各条路线。
+	memberRoutes      []PostalRoute
 	catalogueReadings []ResolvedCatalogueValue
 	// actualWeight 在逐包裹主体上是包裹实重，在票级 / 主单级主体上是成员清单的合计实重（ADR-0111 Decision 二）。
 	actualWeight Weight
@@ -397,6 +414,23 @@ func NewPostalPricingInputSnapshot(
 	return input, nil
 }
 
+// NewConsolidationUnitPricingInputSnapshot 立一份按一件计的集运单元输入：重量与外廓是袋子的实测，分区与邮编路线都还没有。
+// 袋里各件路线一致时调用方再 WithPostalRoute 补上；不一致不挑一件，两样都空着，评价待判断。
+func NewConsolidationUnitPricingInputSnapshot(
+	tenantID TenantID,
+	scope PricingScopeID,
+	subject EvaluationSubject,
+	actualWeight Weight,
+	dimensions *Dimensions,
+	businessAt time.Time,
+	factReferences ...VersionedFactReference,
+) (PricingInputSnapshot, error) {
+	if subject.kind != SubjectConsolidationUnit {
+		return PricingInputSnapshot{}, ErrPricingInputInvalid
+	}
+	return newPricingInputSnapshot(tenantID, scope, subject, "", actualWeight, dimensions, businessAt, factReferences)
+}
+
 // NewPostalAggregatePricingInputSnapshot 立一份不带调用方分区的票级或主单级输入。分区由绑了目录的卡从邮编路线解出；
 // 路线必须是委托上已经有的那一套，这里不另造。成员清单带逐件实重，合计实重取清单上的。
 func NewPostalAggregatePricingInputSnapshot(
@@ -441,7 +475,58 @@ func (input PricingInputSnapshot) WithPostalRoute(route PostalRoute) (PricingInp
 	updated := copyInputSnapshot(input)
 	declared := route
 	updated.postal = &declared
+	// 一条确定的路线取代各件路线：两样同在就说不清分区按哪一样解。
+	updated.memberRoutes = nil
 	return updated, nil
+}
+
+// WithMemberRoutes 记下各件不重合的邮编路线（见 memberRoutes）。去重后不足两条说明各件其实重合，调用方该用
+// WithPostalRoute；已带一条路线、或主体不是集运单元与发生项，都不收。
+func (input PricingInputSnapshot) WithMemberRoutes(routes ...PostalRoute) (PricingInputSnapshot, error) {
+	if !input.valid() || input.postal != nil || !memberRoutesAllowed(input.subject.kind) {
+		return PricingInputSnapshot{}, ErrPricingInputInvalid
+	}
+	distinct := distinctRoutes(routes)
+	if len(distinct) < 2 {
+		return PricingInputSnapshot{}, ErrPricingInputInvalid
+	}
+	for _, route := range distinct {
+		if !route.valid() {
+			return PricingInputSnapshot{}, ErrPricingInputInvalid
+		}
+	}
+	updated := copyInputSnapshot(input)
+	updated.memberRoutes = distinct
+	return updated, nil
+}
+
+// MemberRoutes 报出各件不重合的邮编路线；只带一条路线或没有路线的输入答空。
+func (input PricingInputSnapshot) MemberRoutes() []PostalRoute {
+	return append([]PostalRoute(nil), input.memberRoutes...)
+}
+
+func memberRoutesAllowed(kind EvaluationSubjectKind) bool {
+	return kind == SubjectConsolidationUnit || kind == SubjectTransportChargeOccurrence
+}
+
+// distinctRoutes 去重并按（始发、目的）排好，使同一组路线不论各件先后都落成同一份快照与摘要。
+func distinctRoutes(routes []PostalRoute) []PostalRoute {
+	seen := make(map[PostalRoute]struct{}, len(routes))
+	distinct := make([]PostalRoute, 0, len(routes))
+	for _, route := range routes {
+		if _, exists := seen[route]; exists {
+			continue
+		}
+		seen[route] = struct{}{}
+		distinct = append(distinct, route)
+	}
+	sort.Slice(distinct, func(i, j int) bool {
+		if distinct[i].origin != distinct[j].origin {
+			return distinct[i].origin < distinct[j].origin
+		}
+		return distinct[i].destination < distinct[j].destination
+	})
+	return distinct
 }
 
 // PostalRoute 报出输入携带的邮编路线；只给了分区的输入第二个返回值为假。
@@ -721,12 +806,21 @@ func (input PricingInputSnapshot) valid() bool {
 		return false
 	}
 	// 分区与邮编路线至少一个在：两个都没有，没有任何一条路径能得出分区。
-	// 运输收费发生项可以两样都没有：各件邮编路线不一致时不挑一条，评价待判断。
-	if input.zone == "" && input.postal == nil && input.subject.kind != SubjectTransportChargeOccurrence {
+	// 运输收费发生项与集运单元可以两样都没有：各件邮编路线不一致时不挑一条，评价待判断。
+	if input.zone == "" && input.postal == nil && input.subject.kind != SubjectTransportChargeOccurrence &&
+		input.subject.kind != SubjectConsolidationUnit {
 		return false
 	}
 	if input.postal != nil && !input.postal.valid() {
 		return false
+	}
+	if len(input.memberRoutes) > 0 && (input.postal != nil || len(input.memberRoutes) < 2 || !memberRoutesAllowed(input.subject.kind)) {
+		return false
+	}
+	for _, route := range input.memberRoutes {
+		if !route.valid() {
+			return false
+		}
 	}
 	for _, reading := range input.catalogueReadings {
 		if !reading.valid() {

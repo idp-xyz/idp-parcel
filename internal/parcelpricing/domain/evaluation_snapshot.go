@@ -103,6 +103,7 @@ type inputSnapshotDocument struct {
 	Subject           subjectSnapshot            `json:"subject"`
 	Zone              string                     `json:"zone"`
 	Postal            *postalRouteSnapshot       `json:"postal,omitempty"`
+	MemberRoutes      []postalRouteSnapshot      `json:"memberRoutes,omitempty"`
 	CatalogueReadings []catalogueReadingSnapshot `json:"catalogueReadings,omitempty"`
 	Members           *memberManifestSnapshot    `json:"members,omitempty"`
 	ActualWeight      weightSnapshot             `json:"actualWeight"`
@@ -577,6 +578,9 @@ func inputDocumentOf(input PricingInputSnapshot) inputSnapshotDocument {
 	if input.postal != nil {
 		document.Postal = &postalRouteSnapshot{Origin: input.postal.origin, Destination: input.postal.destination}
 	}
+	for _, route := range input.memberRoutes {
+		document.MemberRoutes = append(document.MemberRoutes, postalRouteSnapshot{Origin: route.origin, Destination: route.destination})
+	}
 	if input.members != nil {
 		manifest := memberManifestSnapshot{TotalActual: weightOf(input.members.totalActual), Members: make([]string, 0, len(input.members.members))}
 		for _, member := range input.members.members {
@@ -665,6 +669,9 @@ func inputFrom(document inputSnapshotDocument) PricingInputSnapshot {
 	input.serviceProduct = ServiceProductReference{identifier{value: document.ServiceProduct}}
 	if document.Postal != nil {
 		input.postal = &PostalRoute{origin: document.Postal.Origin, destination: document.Postal.Destination}
+	}
+	for _, route := range document.MemberRoutes {
+		input.memberRoutes = append(input.memberRoutes, PostalRoute{origin: route.Origin, destination: route.Destination})
 	}
 	if document.Members != nil {
 		manifest := MemberManifest{totalActual: weightFrom(document.Members.TotalActual)}

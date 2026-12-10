@@ -7,6 +7,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
@@ -163,7 +164,7 @@ func (completion readingCompletion) completeSeriesReadings(
 // （租户、种类、目录标识、评价形成时刻）解析在用版本——复核门照序列那一条（ADR-0099）——再按计价基准
 // 时点与输入的邮编路线在该版本内解读数；这一版在基准时点不生效同样是「没查到」。查过没查到的读数照样
 // 冻结进输入（值缺席、版本在），纯函数据以落 ZONE_UNRESOLVED / REMOTE_TIER_UNRESOLVED；没有在用版本时留
-// 说明，不编造。输入没带邮编路线的请求解不了，留说明交给纯函数按缺分区处置。
+// 说明，不编造。输入既没带路线、也没带各件路线的请求解不了，留说明交给纯函数按缺分区处置。
 func (completion readingCompletion) completeCatalogueReadings(
 	ctx context.Context,
 	request domain.EvaluationRequest,
@@ -179,11 +180,12 @@ func (completion readingCompletion) completeCatalogueReadings(
 	formedAt := completion.clock.Now()
 	basisAt := request.Input().BusinessAt()
 	route, hasRoute := request.Input().PostalRoute()
+	memberRoutes := request.Input().MemberRoutes()
 
 	readings := make([]domain.ResolvedCatalogueValue, 0, len(missing))
 	notes := make([]string, 0)
 	for _, link := range missing {
-		if !hasRoute {
+		if !hasRoute && len(memberRoutes) == 0 {
 			notes = append(notes, fmt.Sprintf("%s %s 查不了：输入没带邮编", link.Kind().Word(), link.CatalogueID()))
 			continue
 		}
@@ -193,9 +195,19 @@ func (completion readingCompletion) completeCatalogueReadings(
 		}
 		switch outcome {
 		case ports.CatalogueVersionInForce:
-			reading, applicable, err := completion.catalogues.ResolveAt(ctx, tenant, reference, basisAt, route)
+			var reading domain.ResolvedCatalogueValue
+			var applicable bool
+			var disagreement string
+			if hasRoute {
+				reading, applicable, err = completion.catalogues.ResolveAt(ctx, tenant, reference, basisAt, route)
+			} else {
+				reading, applicable, disagreement, err = completion.memberReading(ctx, tenant, link, reference, basisAt, memberRoutes)
+			}
 			if err != nil {
 				return domain.EvaluationRequest{}, nil, fmt.Errorf("resolve catalogue reading: %w", err)
+			}
+			if disagreement != "" {
+				notes = append(notes, disagreement)
 			}
 			if !applicable {
 				notes = append(notes, fmt.Sprintf("%s %s 在用版本 %s 在计价时间 %s 不生效",
@@ -229,4 +241,54 @@ func (completion readingCompletion) completeCatalogueReadings(
 		}
 	}
 	return completed.WithSeriesResolutionNotes(notes...), notes, nil
+}
+
+// memberReading 为各件路线不重合的输入解一本目录：同一个在用版本逐条解，各条都解出、且值相同才是这一份的读数。
+// 寄件人与收件邮编各不相同的几件落在同一个分区里是拼袋的常态，计价看的是分区，不是邮编字面。有一条查不到，交回
+// 那一条「查过没查到」的读数；几条解出的值不同，交回同一版「没查到」的读数并留一条说明写出各条分到了什么——两样
+// 评价都照旧落待判断，不挑一件代表整袋。这一版在基准时点不适用时整份不适用，与单条路线同办。
+func (completion readingCompletion) memberReading(
+	ctx context.Context,
+	tenant domain.TenantID,
+	link domain.ReferenceCatalogueLink,
+	reference domain.VersionReference,
+	basisAt time.Time,
+	routes []domain.PostalRoute,
+) (domain.ResolvedCatalogueValue, bool, string, error) {
+	var agreed domain.ResolvedCatalogueValue
+	readings := make([]string, 0, len(routes))
+	differ := false
+	for index, route := range routes {
+		reading, applicable, err := completion.catalogues.ResolveAt(ctx, tenant, reference, basisAt, route)
+		if err != nil || !applicable {
+			return domain.ResolvedCatalogueValue{}, false, "", err
+		}
+		value, resolved := reading.Value()
+		if !resolved {
+			return reading, true, "", nil
+		}
+		readings = append(readings, fmt.Sprintf("%s 分到 %s", routeText(route), value))
+		if index == 0 {
+			agreed = reading
+			continue
+		}
+		if first, _ := agreed.Value(); first != value {
+			differ = true
+		}
+	}
+	if !differ {
+		return agreed, true, "", nil
+	}
+	consulted, err := domain.NewUnresolvedCatalogueReading(link.Kind(), reference)
+	if err != nil {
+		return domain.ResolvedCatalogueValue{}, false, "", err
+	}
+	return consulted, true, fmt.Sprintf("%s %s 各件分到的不同：%s", link.Kind().Word(), link.CatalogueID(), strings.Join(readings, "；")), nil
+}
+
+func routeText(route domain.PostalRoute) string {
+	if route.Origin() == "" {
+		return route.Destination()
+	}
+	return route.Origin() + "→" + route.Destination()
 }

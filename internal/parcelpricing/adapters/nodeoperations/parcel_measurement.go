@@ -56,6 +56,32 @@ func (view *ParcelMeasurementView) LoadActualMeasurementAsOf(
 	return view.loadActualMeasurement(ctx, tenant, object, &asOf)
 }
 
+// LoadUnitMeasurement 按集运单元问节点给袋子本身称的当前有效实测，走同一段翻译；事实引用的对象是那只单元。
+// 取哪一条在 CurrentParcelMeasurementQuery.CurrentForUnit。
+func (view *ParcelMeasurementView) LoadUnitMeasurement(
+	ctx context.Context,
+	tenant ppdomain.TenantID,
+	unit string,
+) (pptransport.ActualMeasurementLoad, error) {
+	none := pptransport.ActualMeasurementLoad{}
+	nodeTenant, err := nodomain.NewTenantID(tenant.String())
+	if err != nil {
+		return none, err
+	}
+	id, err := nodomain.NewConsolidationUnitID(unit)
+	if errors.Is(err, nodomain.ErrBlankValue) {
+		return none, nil
+	}
+	if err != nil {
+		return none, err
+	}
+	result, err := view.query.CurrentForUnit(ctx, nodeTenant, id)
+	if err != nil {
+		return none, err
+	}
+	return translateCurrent(unit, result)
+}
+
 func (view *ParcelMeasurementView) loadActualMeasurement(
 	ctx context.Context,
 	tenant ppdomain.TenantID,
@@ -84,6 +110,12 @@ func (view *ParcelMeasurementView) loadActualMeasurement(
 	if err != nil {
 		return none, err
 	}
+	return translateCurrent(object, result)
+}
+
+// translateCurrent 把一次当前有效实测的答复译成计价的读数；按包裹与按集运单元共用。
+func translateCurrent(object string, result noapplication.CurrentParcelMeasurement) (pptransport.ActualMeasurementLoad, error) {
+	none := pptransport.ActualMeasurementLoad{}
 	switch result.Answer() {
 	case noapplication.UndeterminedCurrentParcelMeasurement:
 		text, err := causeText(result.Cause())
@@ -149,7 +181,10 @@ func translateWeight(measurement nodomain.ActualMeasurement) (ppdomain.Weight, s
 	return weight, ""
 }
 
-var _ pptransport.ActualMeasurementView = (*ParcelMeasurementView)(nil)
+var (
+	_ pptransport.ActualMeasurementView = (*ParcelMeasurementView)(nil)
+	_ pptransport.UnitMeasurementView   = (*ParcelMeasurementView)(nil)
+)
 
 // translateDimensions 与 translateWeight 同形：尺寸三边共用一个单位，单位与数值各答各的原因。
 func translateDimensions(measurement nodomain.ActualMeasurement) (ppdomain.Dimensions, string) {

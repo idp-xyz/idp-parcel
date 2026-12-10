@@ -22,6 +22,8 @@ export function measurementRowOf(record: ActualMeasurementRecord): MeasurementRe
       dimensions: `${record.length}×${record.width}×${record.height} ${record.dimensionUnit}`,
       occurredAt: formatInstant(record.occurredAt),
       voided: labelFor(String(record.voided), 'measurement-voided'),
+      // 右栏据此判摆不摆「作废这一笔」；上屏的是上一格译出的词。
+      voidedCode: String(record.voided),
       sourceId: record.sourceId,
       objectKind: labelFor(record.objectKind),
       location: record.location,

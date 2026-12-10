@@ -133,6 +133,21 @@ func (query *CurrentParcelMeasurementQuery) CurrentAsOf(
 	return query.load(ctx, tenant, parcel, measurementBound{limited: true, at: asOf})
 }
 
+// CurrentForUnit 按集运单元答当前有效实测：节点给袋子本身称的那几条，不经包裹关联。袋子按一件计价时要它的毛重与三边。
+// 取哪一条与按包裹同一段（作废与采用形态照此刻读，多条无采用、发生时间并列都定不下）；「多件作业实物」那一格的来由
+// 在这里不会出现。答复借用按包裹的形状：三种答案与后两种来由本来就不分对象种类。
+func (query *CurrentParcelMeasurementQuery) CurrentForUnit(
+	ctx context.Context,
+	tenant domain.TenantID,
+	unit domain.ConsolidationUnitID,
+) (CurrentParcelMeasurement, error) {
+	// 零值单元构不成一次问话，答没有实测，不去问读口；与空白包裹同办。
+	if strings.TrimSpace(unit.String()) == "" {
+		return CurrentParcelMeasurement{answer: NoCurrentParcelMeasurement}, nil
+	}
+	return query.selectCurrent(ctx, tenant, domain.ConsolidationUnitObject, unit.String(), measurementBound{})
+}
+
 // measurementBound 是发生时间上界。limited 为假时与不带时点的读法同一条路径，一点不多滤。
 type measurementBound struct {
 	limited bool
@@ -164,7 +179,18 @@ func (query *CurrentParcelMeasurementQuery) load(
 			cause:  SeveralAssociatedHandlingUnits,
 		}, nil
 	}
-	records, err := query.measurements.ListStillValid(ctx, tenant, domain.HandlingUnitObject, units[0].String())
+	return query.selectCurrent(ctx, tenant, domain.HandlingUnitObject, units[0].String(), bound)
+}
+
+// selectCurrent 是按包裹与按集运单元共用的那一段：在一个测量对象的仍有效实测里取当前有效的那一条。
+func (query *CurrentParcelMeasurementQuery) selectCurrent(
+	ctx context.Context,
+	tenant domain.TenantID,
+	kind domain.MeasurementObjectKind,
+	object string,
+	bound measurementBound,
+) (CurrentParcelMeasurement, error) {
+	records, err := query.measurements.ListStillValid(ctx, tenant, kind, object)
 	if err != nil {
 		return CurrentParcelMeasurement{}, err
 	}

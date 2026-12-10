@@ -168,6 +168,34 @@ func TestABlankParcelAnswersNoMeasurement(t *testing.T) {
 	assertCurrent(t, result, err, application.NoCurrentParcelMeasurement, application.CurrentParcelMeasurementCauseInvalid, "")
 }
 
+// Covers: 袋子按一件计价要袋子自己的实测——按集运单元问时直接问那只单元名下的测量，不经包裹关联；取哪一条与按包裹
+// 同一段，多条无采用照样定不下。零值单元不去问读口。
+func TestCurrentForUnitAsksTheUnitsOwnMeasurements(t *testing.T) {
+	occurred := time.Date(2026, 11, 17, 2, 0, 0, 0, time.UTC)
+	fixture := &currentParcelPorts{t: t, measurements: []domain.ActualMeasurement{weighedMeasurement(t, "measure-bag", "12.40", occurred)}}
+	query, err := application.NewCurrentParcelMeasurementQuery(fixture, fixture, fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := mustValue(t, domain.NewConsolidationUnitID, "SYN-CU-1")
+	result, err := query.CurrentForUnit(context.Background(), mustTenant(t, "tenant-a"), unit)
+	assertCurrent(t, result, err, application.OneCurrentParcelMeasurement, application.CurrentParcelMeasurementCauseInvalid, "measure-bag")
+	if fixture.askedKind != domain.ConsolidationUnitObject || fixture.askedObject != "SYN-CU-1" {
+		t.Fatalf("问的是 %s %q，want 那只集运单元", fixture.askedKind, fixture.askedObject)
+	}
+	fixture.measurements = append(fixture.measurements, weighedMeasurement(t, "measure-bag-2", "12.80", occurred.Add(time.Hour)))
+	result, err = query.CurrentForUnit(context.Background(), mustTenant(t, "tenant-a"), unit)
+	assertCurrent(t, result, err, application.UndeterminedCurrentParcelMeasurement, application.SeveralStillValidWithoutAdoption, "")
+
+	refusing := refusingParcelPorts{t: t}
+	blank, err := application.NewCurrentParcelMeasurementQuery(refusing, refusing, refusing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err = blank.CurrentForUnit(context.Background(), mustTenant(t, "tenant-a"), domain.ConsolidationUnitID{})
+	assertCurrent(t, result, err, application.NoCurrentParcelMeasurement, application.CurrentParcelMeasurementCauseInvalid, "")
+}
+
 type currentParcelPorts struct {
 	t               *testing.T
 	units           []string

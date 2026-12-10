@@ -138,6 +138,31 @@ func weightCommand() application.RecordActualMeasurementCommand {
 	}
 }
 
+// Covers: dox/contexts/node-operations.md 手工登记那一句——照单补录的称量时间晚于登记时刻不收（袋子按一件计价时操作员照
+// 称量单补录袋子的重量方，填成将来就是录错了）；设备上报的发生时间由设备签发，同样晚于此刻照收。
+func TestAManuallyEnteredMeasurementLaterThanNowIsNotAccepted(t *testing.T) {
+	now := time.Date(2026, 11, 17, 3, 0, 0, 0, time.UTC)
+	handler := newMeasurementHandler(t, newMemoryMeasurements(), now)
+	manual := weightCommand()
+	manual.ObjectKind, manual.ObjectID = "CONSOLIDATION_UNIT", "SYN-CU-1"
+	manual.EnteredBy, manual.OriginalDocument = "SYN-OPERATOR", "SYN-WEIGH-SHEET-1"
+	manual.OccurredAt = now.Add(2 * time.Minute)
+	result, err := handler.Handle(context.Background(), manual)
+	if err != nil || result.Outcome() != application.ActualMeasurementNotAccepted {
+		t.Fatalf("手工登记晚于此刻：结果 %s err %v，want 不收", result.Outcome(), err)
+	}
+	manual.OccurredAt = now
+	if result, err := handler.Handle(context.Background(), manual); err != nil || result.Outcome() != application.ActualMeasurementRecorded {
+		t.Fatalf("手工登记恰在此刻：结果 %s err %v，want 记下", result.Outcome(), err)
+	}
+	device := weightCommand()
+	device.SourceID = "measure-device-later"
+	device.OccurredAt = now.Add(2 * time.Minute)
+	if result, err := handler.Handle(context.Background(), device); err != nil || result.Outcome() != application.ActualMeasurementRecorded {
+		t.Fatalf("设备上报晚于此刻：结果 %s err %v，want 照收", result.Outcome(), err)
+	}
+}
+
 func TestAReportedWeightIsKeptAndARepeatReturnsIt(t *testing.T) {
 	store := newMemoryMeasurements()
 	handler := newMeasurementHandler(t, store, time.Date(2026, 11, 17, 3, 0, 0, 0, time.UTC))
@@ -303,5 +328,27 @@ func TestANanosecondOccurrenceReachesTheChangeNoticeAtTheRegisterInstant(t *test
 			t.Fatalf("第 %d 封通知的发生时间 = %s，want %s", index+1,
 				change.OccurredAt.Format(time.RFC3339Nano), want[index].Format(time.RFC3339Nano))
 		}
+	}
+}
+
+// Covers: 手工作废与手工登记同一条门——作废时间晚于此刻不收、恰在此刻收；设备的作废不受这条门。
+func TestAManualInvalidationLaterThanNowIsNotAccepted(t *testing.T) {
+	now := time.Date(2026, 11, 17, 3, 0, 0, 0, time.UTC)
+	handler := newMeasurementHandler(t, newMemoryMeasurements(), now)
+	if _, err := handler.Handle(context.Background(), weightCommand()); err != nil {
+		t.Fatalf("登记：%v", err)
+	}
+	manual := application.InvalidateActualMeasurementCommand{
+		TenantID: "tenant-1", SourceID: "void-manual-1", TargetSourceID: "measure-1", Reason: "称量时间录错",
+		PerformedBy: "SYN-OPERATOR", Evidence: "SYN-CORRECTION-1", OccurredAt: now.Add(2 * time.Minute),
+		EnteredBy: "SYN-OPERATOR", OriginalDocument: "SYN-CORRECTION-1",
+		Scope: application.InvalidationAcrossTenantNodes(),
+	}
+	if result, err := handler.Invalidate(context.Background(), manual); err != nil || result.Outcome() != application.MeasurementInvalidationNotAccepted {
+		t.Fatalf("手工作废晚于此刻：结果 %s err %v，want 不收", result.Outcome(), err)
+	}
+	manual.OccurredAt = now
+	if result, err := handler.Invalidate(context.Background(), manual); err != nil || result.Outcome() != application.MeasurementInvalidationRecorded {
+		t.Fatalf("手工作废恰在此刻：结果 %s err %v，want 记下", result.Outcome(), err)
 	}
 }

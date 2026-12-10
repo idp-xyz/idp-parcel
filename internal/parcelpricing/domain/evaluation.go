@@ -1375,6 +1375,7 @@ func copyInputSnapshot(input PricingInputSnapshot) PricingInputSnapshot {
 	copy.factReferences = append([]VersionedFactReference(nil), input.factReferences...)
 	copy.seriesValues = append([]ReferenceSeriesValue(nil), input.seriesValues...)
 	copy.catalogueReadings = append([]ResolvedCatalogueValue(nil), input.catalogueReadings...)
+	copy.memberRoutes = append([]PostalRoute(nil), input.memberRoutes...)
 	return copy
 }
 
