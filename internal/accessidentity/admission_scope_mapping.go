@@ -29,64 +29,11 @@ var ErrConflictingAdmissionScopeMappings = errors.New("access identity: two admi
 // （ShipmentRequestSubmissionAdmission，ADR-0308）单独认下，给 PS 生产归属目录读；别的不在铸造侧判的口登不进来。作业事实登记面取能力面 CapabilityWorkFactRegistration 与 WorkFactKind，只收在铸造侧判准入的那几种。
 // 仓配没有作业事实的运营决定与客户面写口不走能力面那个词，也不走 CUSTOMER_COMMAND：能力词与事实类型词都取该口自己的字面量
 // （ADR-0384 决定八）。商品代录、入库预报代录、入库预报完结，以及入库预报的货主写口今天会提这几对。两格必须同是该口字面量；能力词是字面量、
-// 事实类型是别的字，登不进。WAREHOUSE_READ 不判准入，没有一对可登。
+// 事实类型是别的字，登不进。WAREHOUSE_READ 不判准入，没有一对可登。逐对的清单在 AdmissionRequirementCatalogue，这里只查它：
+// 准入现状读口按同一份清单逐对答，两边不各抄一份。
 func checkAdmissionRequirement(requirement AdmissionRequirement) error {
-	switch requirement.Capability {
-	case CapabilityOperationDecision.String():
-		if _, err := ParseDecisionKind(requirement.FactKind); err == nil {
-			return nil
-		}
-	case ExternalFactAdmissionCapability:
-		if _, err := ParseExternalFactType(requirement.FactKind); err == nil {
-			return nil
-		}
-	case CustomerCommandAdmissionCapability:
-		if capability, err := ParseCustomerCapability(requirement.FactKind); err == nil && customerCommandAdmission(capability) != nil {
-			return nil
-		}
-		// 委托提交不在铸造侧判准入，但它的生产归属目录要按这一对词读对照（ADR-0308），所以登得进来。
-		if requirement == ShipmentRequestSubmissionAdmission() {
-			return nil
-		}
-	case CapabilityWorkFactRegistration.String():
-		if _, err := ParseWorkFactKind(requirement.FactKind); err == nil {
-			return nil
-		}
-	case DecisionGoodsRecordOnBehalf.String(),
-		DecisionInboundPreAdviceRecordOnBehalf.String(),
-		DecisionInboundPreAdviceClose.String(),
-		DecisionReceiptDiscrepancyRecordOnBehalf.String(),
-		DecisionUnclaimedArrivalClaim.String(),
-		DecisionUnclaimedArrivalDisposition.String(),
-		DecisionStockImportSubmission.String(),
-		DecisionConditionRestore.String(),
-		DecisionProcessingInstruction.String(),
-		DecisionRelabelInstruction.String(),
-		DecisionStockFreeze.String(),
-		DecisionStockCount.String(),
-		DecisionStockAdjustmentApproval.String(),
-		DecisionStockAdjustmentSubmission.String(),
-		DecisionOutboundRequestRecordOnBehalf.String(),
-		DecisionWaveRelease.String(),
-		DecisionOutboundConfirmationCorrection.String(),
-		DecisionReturnRecordOnBehalf.String():
-		if requirement.FactKind == requirement.Capability {
-			return nil
-		}
-	case CustomerCapabilityGoodsMaintenance.String(),
-		CustomerCapabilityInboundPreAdviceSubmission.String(),
-		CustomerCapabilityInboundPreAdviceArrivalNotice.String(),
-		CustomerCapabilityInboundPreAdviceWithdrawal.String(),
-		CustomerCapabilityReceiptDiscrepancyConclusion.String(),
-		CustomerCapabilityProcessingInstructionSubmission.String(),
-		CustomerCapabilityProcessingInstructionWithdrawal.String(),
-		CustomerCapabilityRelabelInstructionSubmission.String(),
-		CustomerCapabilityRelabelInstructionWithdrawal.String(),
-		CustomerCapabilityOutboundRequestSubmission.String(),
-		CustomerCapabilityOutboundCancellation.String(),
-		CustomerCapabilityReturnPreAdviceSubmission.String(),
-		CustomerCapabilityReturnDisposition.String():
-		if requirement.FactKind == requirement.Capability {
+	for _, entry := range AdmissionRequirementCatalogue() {
+		if entry.Requirement == requirement {
 			return nil
 		}
 	}

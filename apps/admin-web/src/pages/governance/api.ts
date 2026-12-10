@@ -173,3 +173,38 @@ export function listStageReviews(
 ): Promise<ApiResult<StageReviewListResponseBody>> {
   return exchangeMasterData<StageReviewListResponseBody>(registerPath('stage-review', conditions, after));
 }
+
+/**
+ * 准入现状的一对（GET /admission-coverage）：族、能力、事实类型与此刻的现状。objectScope 只在对照生效（ADMITTED、NOT_COVERED）
+ * 时在场。形状以 internal/accessidentity/adapters/http 的 query_admission_coverage.go 为准。
+ */
+export interface AdmissionStandingRecord {
+  family: string;
+  capability: string;
+  factKind: string;
+  standing: string;
+  objectScope?: string;
+}
+
+/** configured 为假：本产品在治理登记册里的身份没配，一切生产写入都不放行，requirements 是空数组、at 缺席。 */
+export interface AdmissionCoverageResponseBody {
+  outcome: 'ADMISSION_COVERAGE_ANSWERED';
+  configured: boolean;
+  at?: string;
+  requirements: AdmissionStandingRecord[];
+}
+
+/** 本会话所在公司此刻每一对有写口问的准入要求放没放行。租户取自会话，请求上不带。 */
+export function readAdmissionCoverage(): Promise<ApiResult<AdmissionCoverageResponseBody>> {
+  return exchangeMasterData<AdmissionCoverageResponseBody>('/admission-coverage');
+}
+
+/** 现状页头的「最近阶段决定」：阶段决定册缺省序（决定时间倒序）的第一页，取头一行；与登记记录签里那一册的翻页互不牵连。 */
+export function readLatestStageReviews(): Promise<ApiResult<StageReviewListResponseBody>> {
+  return listStageReviews({ pageSize: 20 });
+}
+
+/** 现状页头的「暂停」：名下还没有恢复决定的暂停。生效没生效按时点现算，在页上比生效时间。 */
+export function readUnresumedSuspensions(): Promise<ApiResult<SuspensionListResponseBody>> {
+  return listSuspensions({ filters: { resumed: ['false'] }, pageSize: 50 });
+}

@@ -131,7 +131,8 @@
 - 铸造器的准入范围不许缺席。权威串没配时用 `UnconfiguredAdmissionScope`，对一切生产写答不在准入范围；首个租户登记区间之前任何生产写都被拦是设计。
 - 配了之后经 `adapters/pilotgovernance` 的桥：先取对照换出对象范围，再问治理的生产权威区间。对照没登即答不在准入范围。
 - 对照的键是（租户、能力、事实类型），任一时刻至多一行生效。同键重叠在登记时拒；读到两行同时生效答 `ErrConflictingAdmissionScopeMappings`，不任选。
-- 对照只收各族认证方今天会问的词（`checkAdmissionRequirement`）。委托提交不在铸造侧判准入，它的词单独认下，供小包托运的生产归属目录读对照。
+- 对照收的词只有一份清单（`AdmissionRequirementCatalogue`），登记校验与准入现状共用。委托提交不在铸造侧判准入，它的词单独认下，供小包托运的生产归属目录读对照。运营决定词下仓配那几种也收（历来逐种登在这个词下），但仓配认证方问的是字面量那一对，那几对记为没人问。
+- 准入现状对清单上有人问的每一对答此刻卡在哪：已放行、缺生产权威区间、没登对照、对照冲突；判法与准入范围同一份，两本册各读一次。读不动答 `NO_ANSWER_FORMED`，不折成「都没放行」；权威串没配时答 `configured: false`、不逐对列。
 - 客户查阅两口（追踪视图、按运单号查询）不判准入范围。仓配查阅 `WAREHOUSE_READ` 也不判。
 - 仓配的客户写口与没有作业事实的运营决定口，能力词与事实类型词都取该口自己的字面量，不用 `CUSTOMER_COMMAND`，也不用 `OPERATION_DECISION`。今天会提的是 `GOODS_RECORD_ON_BEHALF`、`GOODS_MAINTENANCE`、`INBOUND_PRE_ADVICE_RECORD_ON_BEHALF`、`INBOUND_PRE_ADVICE_CLOSE`、`RECEIPT_DISCREPANCY_RECORD_ON_BEHALF`、`UNCLAIMED_ARRIVAL_CLAIM`、`UNCLAIMED_ARRIVAL_DISPOSITION`、`STOCK_IMPORT_SUBMISSION`、`CONDITION_RESTORE`、`PROCESSING_INSTRUCTION`、`RELABEL_INSTRUCTION`、`STOCK_FREEZE`、`STOCK_COUNT`、`INBOUND_PRE_ADVICE_SUBMISSION`、`INBOUND_PRE_ADVICE_ARRIVAL_NOTICE`、`INBOUND_PRE_ADVICE_WITHDRAWAL`、`RECEIPT_DISCREPANCY_CONCLUSION`。两格必须同是该口字面量。
 - 仓配收货确认、仓测登记、待认领到货登记与库内作业四口仍用作业事实登记面的能力词 `WORK_FACT_REGISTRATION`，事实类型分别是 `RECEIPT_CONFIRMATION`、`WAREHOUSE_MEASUREMENT`、`UNCLAIMED_ARRIVAL`、`INTERNAL_MOVE`、`FORM_CONVERSION`、`CONDITION_CONVERSION`、`SHORTAGE`、`PROCESSING_EXECUTION`、`RELABEL_EXECUTION`、`UNBOXING`、`COUNT_ENTRY`、`PICK`、`OUTBOUND_CHECK`、`PACK`。作业范围种类是 `WAREHOUSE`。
@@ -170,6 +171,7 @@
 | 登操作者、登授予、撤授予；登作业设备、停用作业设备 | `/operator-registrations` `/operator-grant-registrations` `/operator-grant-revocations` `/work-device-registrations` `/work-device-deactivations` | 操作者接入管理 |
 | 本会话操作者绑在哪个租户、持有哪几格授予；`/operator-grants` 还带回端点表上各写口要哪一格（运营决定到种类）与本人的客户可见范围，管理台据此收起明确做不了的写入口、原处说谁能用，替客户录单只列看得见的客户 | `/operator-binding` `/operator-grants` | 主数据与运营查阅读 |
 | 查作业设备册 | `/work-devices` | 主数据与运营查阅读 |
+| 本租户每一对有人问的准入要求此刻放没放行，没放行的卡在哪（试点治理页「现状」） | `/admission-coverage` | 主数据与运营查阅读 |
 
 其余各上下文的在线口经各自 `adapters/accessidentity` 下的认证件调用本包的铸造器；`parcel-api` 进程里每族一只铸造器，共用一只准入范围。
 

@@ -240,3 +240,50 @@ func TestTheMappingTablesKeepTheirInvariants(t *testing.T) {
 		}
 	}
 }
+
+// Covers: 对照册按租户整本读——本租户各键的行连同结束一并读回，别的租户的行不在其中；读回的行与按键读的逐行相同。
+func TestTheMappingLedgerListsOneTenantsWholeBook(t *testing.T) {
+	register := newMappingRegister(t)
+	first := mappingOf(t, "SYN-TENANT-01", "SYN-MAP-LOAD-V1", loadAssignment, "SYN-PILOT-SCOPE/operation-decisions@v1", mappingFrom)
+	second := mappingOf(t, "SYN-TENANT-01", "SYN-MAP-LOAD-V2", loadAssignment, "SYN-PILOT-SCOPE/operation-decisions@v2", mappingSwitchover)
+	terminate := mappingOf(t, "SYN-TENANT-01", "SYN-MAP-TERM-V1", participationTermination, "SYN-PILOT-SCOPE/operation-decisions@v1", mappingFrom)
+	other := mappingOf(t, "SYN-TENANT-02", "SYN-MAP-LOAD-V1", loadAssignment, "SYN-PILOT-SCOPE/operation-decisions@v1", mappingFrom)
+	for _, mapping := range []accessidentity.AdmissionScopeMapping{first, other, terminate} {
+		if got := register.register(t, mapping); got != accessidentity.AdmissionScopeMappingRecorded {
+			t.Fatalf("登 %s = %s", mapping.MappingID(), got)
+		}
+	}
+	if got := register.end(t, mappingEndOf(t, "SYN-TENANT-01", "SYN-MAP-LOAD-V1", mappingSwitchover, "SYN-BASIS-END")); got != accessidentity.AdmissionScopeMappingRecorded {
+		t.Fatalf("结束 = %s", got)
+	}
+	if got := register.register(t, second); got != accessidentity.AdmissionScopeMappingRecorded {
+		t.Fatalf("换版 = %s", got)
+	}
+
+	listed, err := register.mappings.ListAdmissionScopeMappings(t.Context(), "SYN-TENANT-01")
+	if err != nil {
+		t.Fatalf("ListAdmissionScopeMappings：%v", err)
+	}
+	want := append(register.find(t, "SYN-TENANT-01", loadAssignment), register.find(t, "SYN-TENANT-01", participationTermination)...)
+	if len(listed) != 3 || len(want) != 3 {
+		t.Fatalf("整本读回 %d 行、按键读回 %d 行，want 各 3 行", len(listed), len(want))
+	}
+	byID := map[string]accessidentity.RecordedAdmissionScopeMapping{}
+	for _, row := range listed {
+		if row.Mapping().TenantID() != "SYN-TENANT-01" {
+			t.Fatalf("读回别的租户的行 %+v", row.Mapping())
+		}
+		byID[row.Mapping().MappingID()] = row
+	}
+	for _, expected := range want {
+		got, found := byID[expected.Mapping().MappingID()]
+		if !found || got.Mapping() != expected.Mapping() {
+			t.Fatalf("%s：整本读回 %+v，按键读回 %+v", expected.Mapping().MappingID(), got.Mapping(), expected.Mapping())
+		}
+		gotEnd, gotEnded := got.End()
+		wantEnd, wantEnded := expected.End()
+		if gotEnded != wantEnded || gotEnd != wantEnd {
+			t.Fatalf("%s：结束 %v/%v，want %v/%v", expected.Mapping().MappingID(), gotEnd, gotEnded, wantEnd, wantEnded)
+		}
+	}
+}

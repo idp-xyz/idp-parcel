@@ -11,6 +11,7 @@ import (
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	identityhttp "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/http"
 	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
 	shipmenthttp "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/http"
@@ -358,12 +359,17 @@ func TestExemptReadLinesAnswerExactlyAsTheirHandlersDo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	coverage, err := buildAdmissionCoverageRead(minter, accessidentity.UnconfiguredAdmissionCoverage{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	bare := map[string]http.Handler{
 		"/reference-data/countries":  refdatahttp.HandlerOrUnconfigured(reference.countries),
 		"/reference-data/currencies": refdatahttp.HandlerOrUnconfigured(reference.currencies),
 		"/reference-data/units":      refdatahttp.HandlerOrUnconfigured(reference.units),
 		"/operator-binding":          identityhttp.OperatorBindingHandler(binding),
 		"/operator-grants":           identityhttp.OperatorGrantsHandler(grants),
+		"/admission-coverage":        identityhttp.AdmissionCoverageHandler(coverage),
 	}
 	if len(bare) != len(targetCheckExemptions) {
 		t.Fatalf("对照处理器 %d 只，豁免表 %d 行：豁免表变了，这条用例要跟上", len(bare), len(targetCheckExemptions))
@@ -388,7 +394,8 @@ func TestExemptReadLinesAnswerExactlyAsTheirHandlersDo(t *testing.T) {
 			"/reference-data/countries?region="+value, "/reference-data/countries?q="+value,
 			"/reference-data/currencies?q="+value,
 			"/reference-data/units?category="+value, "/reference-data/units?q="+value,
-			"/operator-binding?probeValue="+value, "/operator-grants?probeValue="+value)
+			"/operator-binding?probeValue="+value, "/operator-grants?probeValue="+value,
+			"/admission-coverage?probeValue="+value)
 	}
 	for _, target := range targets {
 		got, want := serve(assembled, target), serve(unguarded, target)
@@ -408,6 +415,7 @@ func TestExemptReadLinesAnswerExactlyAsTheirHandlersDo(t *testing.T) {
 		"/reference-data/currencies?q=SYN%C0%AFX":    {http.StatusOK, ""},
 		"/operator-binding?probeValue=SYN%ED%A0%80X": {http.StatusOK, ""},
 		"/operator-grants?probeValue=SYN%FFX":        {http.StatusOK, ""},
+		"/admission-coverage?probeValue=SYN%00X":     {http.StatusOK, ""},
 	}
 	for target, want := range pinned {
 		response := serve(assembled, target)

@@ -32,13 +32,9 @@ func buildAdmissionScope(db *bentopg.DB, selfAuthority string) (accessidentity.A
 	if strings.TrimSpace(selfAuthority) == "" {
 		return accessidentity.UnconfiguredAdmissionScope{}, nil
 	}
-	intervals, err := pgpostgres.NewAuthorityIntervals(db)
+	coverage, err := buildAuthorityCoverage(db, selfAuthority)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-api: authority intervals for the admission scope: %w", err)
-	}
-	coverage, err := pgapplication.NewAuthorityCoverage(intervals, selfAuthority)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-api: authority coverage: %w", err)
+		return nil, err
 	}
 	mappings, err := aipg.NewAdmissionScopeMappings(db)
 	if err != nil {
@@ -49,4 +45,38 @@ func buildAdmissionScope(db *bentopg.DB, selfAuthority string) (accessidentity.A
 		return nil, fmt.Errorf("parcel-api: admission scope bridge: %w", err)
 	}
 	return scope, nil
+}
+
+// buildAdmissionCoverage 建准入现状的读件，与 buildAdmissionScope 成对：同一个权威串、同一本对照、同一本区间，现状说放行的，
+// 准入范围就放行。权威串未设时交回 UnconfiguredAdmissionCoverage，一行都不读，与那时的准入范围一样。
+func buildAdmissionCoverage(db *bentopg.DB, selfAuthority string) (accessidentity.AdmissionCoverage, error) {
+	if strings.TrimSpace(selfAuthority) == "" {
+		return accessidentity.UnconfiguredAdmissionCoverage{}, nil
+	}
+	coverage, err := buildAuthorityCoverage(db, selfAuthority)
+	if err != nil {
+		return nil, err
+	}
+	ledger, err := aipg.NewAdmissionScopeMappings(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: admission scope mappings for the admission coverage: %w", err)
+	}
+	report, err := aipilot.NewAdmissionCoverageReport(ledger, coverage)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: admission coverage report: %w", err)
+	}
+	return report, nil
+}
+
+// buildAuthorityCoverage 是准入范围与准入现状共用的那一只区间读件。
+func buildAuthorityCoverage(db *bentopg.DB, selfAuthority string) (*pgapplication.AuthorityCoverage, error) {
+	intervals, err := pgpostgres.NewAuthorityIntervals(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: authority intervals for the admission scope: %w", err)
+	}
+	coverage, err := pgapplication.NewAuthorityCoverage(intervals, selfAuthority)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: authority coverage: %w", err)
+	}
+	return coverage, nil
 }

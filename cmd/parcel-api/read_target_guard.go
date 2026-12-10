@@ -33,6 +33,7 @@ var targetCheckExemptions = map[string]string{
 	"/reference-data/units":      referenceDataExemption,
 	"/operator-binding":          operatorIdentityExemption,
 	"/operator-grants":           operatorIdentityExemption,
+	"/admission-coverage":        operatorIdentityExemption,
 }
 
 const (

@@ -27,6 +27,7 @@ func NewAdmissionScopeMappings(db *bentopg.DB) (*AdmissionScopeMappings, error) 
 
 var (
 	_ accessidentity.AdmissionScopeMappingReader    = (*AdmissionScopeMappings)(nil)
+	_ accessidentity.AdmissionScopeMappingLedger    = (*AdmissionScopeMappings)(nil)
 	_ accessidentity.AdmissionScopeMappingRegistrar = (*AdmissionScopeMappings)(nil)
 )
 
@@ -225,6 +226,63 @@ func (mappings *AdmissionScopeMappings) FindAdmissionScopeMappings(
 		return nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	return found, nil
+}
+
+// ListAdmissionScopeMappings 用一条查询取本租户整本对照与各自的结束，理由同 FindAdmissionScopeMappings。词已不在
+// accessidentity.AdmissionRequirementCatalogue 上的行跳过：建不成领域行（登记校验就是那份清单），也没有哪一口再问它。
+func (mappings *AdmissionScopeMappings) ListAdmissionScopeMappings(
+	ctx context.Context,
+	tenantID string,
+) ([]accessidentity.RecordedAdmissionScopeMapping, error) {
+	const operation = "list admission scope mappings"
+	querier, err := mappings.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", operation, err)
+	}
+	catalogued := make(map[accessidentity.AdmissionRequirement]bool)
+	for _, entry := range accessidentity.AdmissionRequirementCatalogue() {
+		catalogued[entry.Requirement] = true
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT m.capability, m.fact_kind, m.mapping_id, m.object_scope, m.effective_starts_at, m.effective_ends_at,
+		        m.basis_ref, e.ended_at, e.basis_ref
+		   FROM access_identity.admission_scope_mapping m
+		   LEFT JOIN access_identity.admission_scope_mapping_end e
+		     ON e.tenant_id = m.tenant_id AND e.mapping_id = m.mapping_id
+		  WHERE m.tenant_id = $1
+		  ORDER BY m.capability, m.fact_kind, m.effective_starts_at, m.mapping_id`,
+		tenantID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", operation, err)
+	}
+	defer rows.Close()
+
+	var listed []accessidentity.RecordedAdmissionScopeMapping
+	for rows.Next() {
+		var (
+			capability, factKind, mappingID, scope, basis string
+			startsAt                                      time.Time
+			endsAt, endedAt                               *time.Time
+			endBasis                                      *string
+		)
+		if err := rows.Scan(&capability, &factKind, &mappingID, &scope, &startsAt, &endsAt, &basis, &endedAt, &endBasis); err != nil {
+			return nil, fmt.Errorf("%s: %w", operation, err)
+		}
+		requirement := accessidentity.AdmissionRequirement{Capability: capability, FactKind: factKind}
+		if !catalogued[requirement] {
+			continue
+		}
+		recorded, err := recordedMappingFromRow(tenantID, requirement, mappingID, scope, startsAt, endsAt, basis, endedAt, endBasis)
+		if err != nil {
+			return nil, fmt.Errorf("%s: 对照 %s：%w", operation, mappingID, err)
+		}
+		listed = append(listed, recorded)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("%s: %w", operation, err)
+	}
+	return listed, nil
 }
 
 func findMappings(

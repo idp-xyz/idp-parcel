@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	identityhttp "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/http"
@@ -20,6 +21,19 @@ func buildOperatorGrants(minter *accessidentity.OperatorMinter) (http.Handler, e
 		return nil, err
 	}
 	return identityhttp.NewQueryOperatorGrantsEndpoint(authenticator, operatorEntryGates()...)
+}
+
+// buildAdmissionCoverageRead 装准入现状查阅：认证件同作业设备册——主数据与运营查阅读，不判准入范围；读件由
+// buildAdmissionCoverage 给。
+func buildAdmissionCoverageRead(minter *accessidentity.OperatorMinter, coverage accessidentity.AdmissionCoverage) (http.Handler, error) {
+	if minter == nil || coverage == nil {
+		return nil, errors.New("admission coverage needs a minter and a coverage")
+	}
+	authenticator, err := identityhttp.NewOperatorCatalogueAuthenticator(minter)
+	if err != nil {
+		return nil, err
+	}
+	return identityhttp.NewQueryAdmissionCoverageEndpoint(authenticator, coverage, time.Now)
 }
 
 // operatorEntryGates 从端点登记处取操作者渠道各写口（读口之外的每一行）要的授予，交授予自查口随答复带回。只取操作者渠道那几族：

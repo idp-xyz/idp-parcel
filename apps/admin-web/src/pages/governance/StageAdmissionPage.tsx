@@ -1,5 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
   Table,
   TableHeader,
   TableBody,
@@ -18,12 +24,17 @@ import type { CataloguePage } from '../catalogue-query';
 import { formatInstant, formatRange } from '../catalogue-view';
 import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
 import { useCatalogueCursor, type CatalogueCursor } from '../use-catalogue-cursor';
+import { useRegisterRead } from '../use-register-read';
 import {
   listAuthorityIntervals,
   listResumptions,
   listStageReviews,
   listSuspensions,
   listTakeovers,
+  readAdmissionCoverage,
+  readLatestStageReviews,
+  readUnresumedSuspensions,
+  type AdmissionCoverageResponseBody,
   type AuthorityIntervalRecord,
   type GovernanceRegisterConditions,
   type ResumptionRecord,
@@ -32,6 +43,14 @@ import {
   type TakeoverRecord,
 } from './api';
 import { deviationLines, stageLabel, verdictText } from './stage-review-view';
+import {
+  coverageHeadline,
+  latestDecisionLine,
+  standingLabel,
+  summarizeCoverage,
+  suspensionLine,
+  type CoverageSummary,
+} from './admission-coverage-view';
 import { PrincipalRef } from '../../components/PrincipalRef';
 import { labelFor } from '../../vocabulary/status';
 
@@ -46,10 +65,12 @@ const info = moduleInfoById['stage-admission'];
 // 是页面没把作用域说出口。本页依 ADR-0083 Decision 四明示：登记的是产品实例级治理
 // 事实（本产品此刻拿什么去评审、谁在写生产），不按租户隔离。
 //
-// 仍选 DetailPageTemplate：治理者看的是「这个产品实例」一个对象的登记面，不是从
-// 队列里逐条消化的复核件。五册各成一个业务区块，阶段决定排头：能不能往下一个阶段走
-// 由它定，其余四册是走了之后谁在写、停没停。决定动作不在本页——登记走受控 CLI，
-// HTTP 命令入口不存在（ADR-0083 Consequences），headerActions 不设。
+// 仍选 DetailPageTemplate：治理者看的是「这个产品实例」一个对象，不是从队列里逐条消化的复核件。页分两签：「概要」答现状——
+// 最近一次阶段决定、有没有生效中的暂停、本公司的生产写入放行了哪些、没放行的卡在哪一步、跑哪条离线命令补；「登记记录」是
+// 五册原文，阶段决定排头。只摆五册时这一页读起来像日志：人要的是「现在能不能写生产」，得自己拿区间册去对，而那一问的另一半
+// （准入对照）根本不在这五册里。放行情况读 GET /admission-coverage，按本会话所在公司作答；阶段决定与暂停是整个产品实例一本。
+// 决定动作不在本页——登记走受控 CLI，HTTP 命令入口不存在（ADR-0083 Consequences）；headerActions 只放一个重新读取，
+// 跑完离线命令回来点它即可。
 //
 // 五册的读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/14）：各册按游标各自翻页，翻页条在区块表下；概况里的条数取
 // 答复的 total，是整册的数，不是这一页的行数。读口另收 q，生产权威区间与暂停两册还各放了一维状态（open、resumed，
@@ -107,15 +128,123 @@ function registerContent(cursor: CatalogueCursor<{ page: CataloguePage }>, rowCo
   );
 }
 
+/** 登记记录签里的一册：与模板给概要签区块的 Card 同一个样子。 */
+function RegisterCard({ section }: { section: DetailSection }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{section.title}</CardTitle>
+        {section.description && <CardDescription>{section.description}</CardDescription>}
+      </CardHeader>
+      <CardContent>{section.content}</CardContent>
+    </Card>
+  );
+}
+
+/** 页头一格的两行：主句与一行小字。 */
+function twoLines(line: { headline: string; detail?: string }): ReactNode {
+  return (
+    <div className="space-y-0.5">
+      <p>{line.headline}</p>
+      {line.detail ? <p className="type-caption text-idpxyz-textMuted break-words">{line.detail}</p> : null}
+    </div>
+  );
+}
+
+/** 按类别的放行表：每一族几项、放了几项、没放几项、谁在提交。 */
+function familyTable(summary: CoverageSummary): ReactNode {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>类别</TableHead>
+          <TableHead>谁提交</TableHead>
+          <TableHead className="text-right">已放行</TableHead>
+          <TableHead className="text-right">未放行</TableHead>
+          <TableHead className="text-right">共</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {summary.tallies.map((tally) => (
+          <TableRow key={tally.family.code}>
+            <TableCell className="whitespace-nowrap type-body leading-4">{tally.family.label}</TableCell>
+            <TableCell className="type-body leading-4 text-idpxyz-textMuted">{tally.family.submitter}</TableCell>
+            <TableCell className="text-right font-mono type-body leading-4 tabular-nums">{tally.admitted}</TableCell>
+            <TableCell className={`text-right font-mono type-body leading-4 tabular-nums${tally.blocked > 0 ? ' text-idpxyz-danger' : ''}`}>
+              {tally.blocked}
+            </TableCell>
+            <TableCell className="text-right font-mono type-body leading-4 tabular-nums">{tally.total}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+/**
+ * 未放行的各项，按族分小节；族内按「卡在哪 + 对象范围」归组，补法每组写一次——同一组十几行各抄一遍同一条命令，人读不出
+ * 哪几行其实是一件事。组内各项列名字与登记文件要填的坐标（能力 · 事实类型）。
+ */
+function blockedGroups(summary: CoverageSummary): ReactNode {
+  if (summary.blocked.length === 0) {
+    return <p className="type-body text-idpxyz-textMuted">本公司的生产写入全部放行。</p>;
+  }
+  return (
+    <div className="space-y-5">
+      {summary.tallies
+        .filter((tally) => tally.blocked > 0)
+        .map((tally) => (
+          <section key={tally.family.code} className="space-y-2">
+            <h3 className="type-body font-bold text-idpxyz-textBright">
+              {tally.family.label}
+              <span className="ml-2 type-caption font-normal text-idpxyz-textMuted">
+                {tally.blocked} 项 · {tally.family.submitter}
+              </span>
+            </h3>
+            {summary.blocked
+              .filter((group) => group.family.code === tally.family.code)
+              .map((group) => (
+                <div key={group.key} className="space-y-2 rounded border border-idpxyz-border p-3">
+                  <p className="type-body leading-5 text-idpxyz-text">
+                    <span className="text-idpxyz-danger">{standingLabel(group.standing)}</span>
+                    {group.objectScope ? (
+                      <>
+                        {' · 对象范围 '}
+                        <span className="font-mono break-all">{group.objectScope}</span>
+                      </>
+                    ) : null}
+                    {` · ${group.writes.length} 项`}
+                  </p>
+                  <div className="space-y-1">
+                    <p className="font-mono type-caption break-all text-idpxyz-text">{group.remedy.command}</p>
+                    <p className="type-caption text-idpxyz-textMuted">{group.remedy.note}</p>
+                  </div>
+                  <ul className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
+                    {group.writes.map((write) => (
+                      <li key={write.key} className="min-w-0 type-body leading-4">
+                        <p>{write.label}</p>
+                        <p className="font-mono type-caption text-idpxyz-textMuted break-all">
+                          {write.capability} · {write.code}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+          </section>
+        ))}
+    </div>
+  );
+}
+
 /** 概况里一册的条数：整册的 total；没答到业务答案、或读口不给总数时不报数。 */
 function registerCount(answer: ApiResult<{ page: CataloguePage }> | null): string {
   return answer?.kind === 'outcome' && answer.body.page.total !== null ? `${answer.body.page.total} 条` : '—';
 }
 
 /**
- * 阶段决定与暂停恢复：产品实例级治理登记册的查阅面（ADR-0083）。
- * 五册照登转写——阶段评审决定、生产权威区间、暂停决定、恢复决定、对象级接管；恢复与接管的盘点
- * 明细住 jsonb，属详情读法，本页列引用与时点。页面只读，不设登记与决定动作。
+ * 试点治理：概要签答现状，登记记录签是产品实例级治理登记册的五册原文（ADR-0083）——阶段评审决定、生产权威区间、暂停决定、
+ * 恢复决定、对象级接管；恢复与接管的盘点明细住 jsonb，属详情读法，本页列引用与时点。页面只读，不设登记与决定动作。
  */
 export function StageAdmissionPage() {
   const intervalsCursor = useCatalogueCursor(noConditions, listAuthorityIntervals);
@@ -123,11 +252,22 @@ export function StageAdmissionPage() {
   const resumptionsCursor = useCatalogueCursor(noConditions, listResumptions);
   const takeoversCursor = useCatalogueCursor(noConditions, listTakeovers);
   const reviewsCursor = useCatalogueCursor(noConditions, listStageReviews);
+  // 现状三格各读一次，与登记记录签里各册的翻页互不牵连：人翻到阶段决定第二页，页头的「最近阶段决定」不该跟着变。
+  const coverage = useRegisterRead(readAdmissionCoverage);
+  const latestReviews = useRegisterRead(readLatestStageReviews);
+  const unresumed = useRegisterRead(readUnresumedSuspensions);
   const cursors = [reviewsCursor, intervalsCursor, suspensionsCursor, resumptionsCursor, takeoversCursor];
-  const answers: Array<ApiResult<unknown> | null> = cursors.map((cursor) => cursor.answer);
-  // 重试一次重取五册，各取各此刻所在的那一页。
-  const retry = () => cursors.forEach((cursor) => cursor.retry());
-  // 五册头一次都答到之前整页显加载中；之后某一册翻页在途，只那一区显读取中（registerContent），整页不回加载态。
+  const reads = [coverage, latestReviews, unresumed];
+  const answers: Array<ApiResult<unknown> | null> = [
+    ...cursors.map((cursor) => cursor.answer),
+    ...reads.map((read) => read.answer),
+  ];
+  // 重试一次重取现状三格与五册，各册取各自此刻所在的那一页。
+  const retry = () => {
+    cursors.forEach((cursor) => cursor.retry());
+    reads.forEach((read) => read.reload());
+  };
+  // 头一次都答到之前整页显加载中；之后某一册翻页在途，只那一区显读取中（registerContent），整页不回加载态。
   const [settled, setSettled] = useState(false);
   if (!settled && answers.every((answer) => answer !== null)) setSettled(true);
 
@@ -174,7 +314,7 @@ export function StageAdmissionPage() {
             // 4xx 带回的理由散文（如游标与条件不符）原样接在后面，不查表。
             description:
               failed.kind === 'noAnswer'
-                ? '请稍后重试，重试会重新读取五本登记。'
+                ? '请稍后重试，重试会重新读取现状与五本登记。'
                 : `请刷新页面后重试；仍然不行请联系系统管理员（错误码 ${failed.code}）。${failed.kind === 'callerProblem' && failed.detail ? ` ${failed.detail}` : ''}`,
             onRetry: failed.kind === 'noAnswer' ? retry : undefined,
           };
@@ -192,7 +332,41 @@ export function StageAdmissionPage() {
     takeoversCursor.answer?.kind === 'outcome' ? takeoversCursor.answer.body.takeovers : [];
   const reviews = reviewsCursor.answer?.kind === 'outcome' ? reviewsCursor.answer.body.reviews : [];
 
-  const sections: DetailSection[] = [
+  const coverageBody: AdmissionCoverageResponseBody | null =
+    coverage.answer?.kind === 'outcome' ? coverage.answer.body : null;
+  const coverageSummary = coverageBody?.configured ? summarizeCoverage(coverageBody) : null;
+  const latestReviewRows = latestReviews.answer?.kind === 'outcome' ? latestReviews.answer.body.reviews : [];
+  const unresumedRows = unresumed.answer?.kind === 'outcome' ? unresumed.answer.body.suspensions : [];
+  const unresumedTotal = unresumed.answer?.kind === 'outcome' ? unresumed.answer.body.page.total : null;
+
+  const summarySections: DetailSection[] = [
+    {
+      id: 'coverage-by-family',
+      title: '放行情况',
+      description:
+        '本公司每一类生产写入此刻放行了几项。放行要两样同时在：准入对照把这一项指到一个对象范围，那个范围上有本产品生效中的生产权威区间。' +
+        (coverageBody?.at ? `按 ${formatInstant(coverageBody.at)} 的登记算。` : ''),
+      content:
+        coverageSummary === null ? (
+          <p className="type-body text-idpxyz-textMuted">本产品在治理登记册里的身份（部署参数）还没配置，本公司的生产写入一项都不放行；配好之后这里按类别列出。</p>
+        ) : (
+          familyTable(coverageSummary)
+        ),
+    },
+    ...(coverageSummary === null
+      ? []
+      : [
+          {
+            id: 'blocked-writes',
+            title: '未放行的写入',
+            description:
+              '这些写入现在提交会被拒，答 403 OUTSIDE_ADMISSION_SCOPE（不在准入范围）。按「怎么补」在服务器上跑离线命令登记，登完回来点「重新读取」。',
+            content: blockedGroups(coverageSummary),
+          },
+        ]),
+  ];
+
+  const registerSections: DetailSection[] = [
     {
       id: 'stage-review',
       title: '阶段决定',
@@ -333,20 +507,48 @@ export function StageAdmissionPage() {
     },
   ];
 
+  const registerCounts = [
+    `阶段决定 ${registerCount(reviewsCursor.answer)}`,
+    `谁在写生产 ${registerCount(intervalsCursor.answer)}`,
+    `暂停 ${registerCount(suspensionsCursor.answer)}`,
+    `恢复 ${registerCount(resumptionsCursor.answer)}`,
+    `接管 ${registerCount(takeoversCursor.answer)}`,
+  ].join(' · ');
+
   return (
     <DetailPageTemplate
       title="试点治理"
-      description="试点阶段的五本登记：阶段决定、谁在写生产、暂停、恢复、接管；整个系统一本，不分公司"
-      basicTitle="概况"
-      basicFields={[
-        { label: '登记方式', value: '由管理员用命令行工具登记；本页只看' },
-        { label: '阶段决定', value: registerCount(reviewsCursor.answer) },
-        { label: '谁在写生产', value: registerCount(intervalsCursor.answer) },
-        { label: '暂停', value: registerCount(suspensionsCursor.answer) },
-        { label: '恢复', value: registerCount(resumptionsCursor.answer) },
-        { label: '接管', value: registerCount(takeoversCursor.answer) },
+      description="本产品走到哪个阶段、停没停、本公司的生产写入放行了哪些；没放行的写明卡在哪、怎么补"
+      headerActions={
+        <Button type="button" variant="outline" size="sm" onClick={retry}>
+          重新读取
+        </Button>
+      }
+      meta={[
+        { label: '登记方式', value: '管理员用命令行工具登记；本页只看' },
+        { label: '登记记录', value: registerCounts },
       ]}
-      sections={sections}
+      basicTitle="现状"
+      basicFields={[
+        { label: '最近阶段决定', value: twoLines(latestDecisionLine(latestReviewRows)) },
+        { label: '暂停', value: twoLines(suspensionLine(unresumedRows, unresumedTotal, new Date())) },
+        { label: '本公司生产写入', value: coverageBody === null ? '—' : coverageHeadline(coverageBody) },
+      ]}
+      sections={summarySections}
+      tabs={[
+        {
+          // 固定签表里「登记记录」这一签的稳定名是 identity-revisions：它原为公司主体的身份登记链而立，签上的词说的就是
+          // 「一串登记」，五册正是一串只增不改的登记，借这一签而不另立一个同名的签。
+          id: 'identity-revisions',
+          content: (
+            <>
+              {registerSections.map((section) => (
+                <RegisterCard key={section.id} section={section} />
+              ))}
+            </>
+          ),
+        },
+      ]}
       viewState={viewState}
     />
   );

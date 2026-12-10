@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"go.idp.xyz/idp-parcel/internal/pilotgovernance/domain"
 	"go.idp.xyz/idp-parcel/internal/pilotgovernance/ports"
 )
 
@@ -57,6 +58,32 @@ func (coverage *AuthorityCoverage) Covers(ctx context.Context, coordinates Autho
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrAuthorityCoverageUnavailable, err)
 	}
+	return coverage.coveredBy(intervals, coordinates, at), nil
+}
+
+// CoversEach 对一组坐标逐个答 Covers 那一问，区间册只读一次：准入现状一次要问近两百对，逐对各读一遍整册没有必要。
+// 判据与 Covers 同一份（coveredBy），交回的切片与 coordinates 逐位对应。
+func (coverage *AuthorityCoverage) CoversEach(
+	ctx context.Context,
+	coordinates []AuthorityCoordinates,
+	at time.Time,
+) ([]bool, error) {
+	covered := make([]bool, len(coordinates))
+	if coverage.selfAuthority == "" || len(coordinates) == 0 {
+		return covered, nil
+	}
+	intervals, err := coverage.store.ListCurrent(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrAuthorityCoverageUnavailable, err)
+	}
+	for index, each := range coordinates {
+		covered[index] = each.complete() && coverage.coveredBy(intervals, each, at)
+	}
+	return covered, nil
+}
+
+// coveredBy 是覆盖的判据：同坐标、权威是本产品，区间含起点、不含终点，终点为零值即开放。
+func (coverage *AuthorityCoverage) coveredBy(intervals []domain.AuthorityInterval, coordinates AuthorityCoordinates, at time.Time) bool {
 	for _, interval := range intervals {
 		if interval.ObjectScope != coordinates.ObjectScope ||
 			interval.Capability != coordinates.Capability ||
@@ -65,8 +92,8 @@ func (coverage *AuthorityCoverage) Covers(ctx context.Context, coordinates Autho
 			continue
 		}
 		if !at.Before(interval.From) && (interval.To.IsZero() || at.Before(interval.To)) {
-			return true, nil
+			return true
 		}
 	}
-	return false, nil
+	return false
 }

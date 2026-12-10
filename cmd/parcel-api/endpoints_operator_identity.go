@@ -14,6 +14,8 @@ type operatorIdentityWiring struct {
 	workDevices     http.Handler
 	operatorBinding http.Handler
 	operatorGrants  http.Handler
+	// 准入现状：本租户清单上每一对准入要求此刻放没放行。
+	admissionCoverage http.Handler
 	// 操作者接入管理面各口（ADR-0363 决定二）：本租户操作者册的查阅读与各写面。
 	operators                  http.Handler
 	operatorRegistrations      http.Handler
@@ -35,6 +37,7 @@ func init() {
 			"/work-devices":                 {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/operator-binding":             {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/operator-grants":              {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/admission-coverage":           {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/operators":                    {method: http.MethodGet, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operator-registrations":       {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operator-grant-registrations": {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
@@ -56,6 +59,14 @@ func init() {
 				return operatorIdentityWiring{}, err
 			}
 			operatorGrants, err := buildOperatorGrants(sources.operatorMinter)
+			if err != nil {
+				return operatorIdentityWiring{}, err
+			}
+			coverage, err := buildAdmissionCoverage(sources.db, sources.selfAuthority)
+			if err != nil {
+				return operatorIdentityWiring{}, err
+			}
+			admissionCoverage, err := buildAdmissionCoverageRead(sources.operatorMinter, coverage)
 			if err != nil {
 				return operatorIdentityWiring{}, err
 			}
@@ -116,7 +127,8 @@ func init() {
 				operatorNames: operatorNames, operatorNameList: operatorNameList,
 				workScopeNames: workScopeNames, workScopeNameList: workScopeNameList,
 				workDevices: workDevices, operatorBinding: operatorBinding, operatorGrants: operatorGrants,
-				operators: operators, operatorRegistrations: operatorRegistrations,
+				admissionCoverage: admissionCoverage,
+				operators:         operators, operatorRegistrations: operatorRegistrations,
 				operatorGrantRegistrations: operatorGrantRegistrations, operatorGrantRevocations: operatorGrantRevocations,
 				workDeviceRegistrations: workDeviceRegistrations, workDeviceDeactivations: workDeviceDeactivations,
 			}, nil
@@ -133,6 +145,9 @@ func init() {
 				// 授予自查（ADR-0315）：这个会话的操作者此刻持有哪几格能力面授予与哪几种运营决定授予，管理台据此不摆做不了的写入口。
 				// 守口与认证件同操作者绑定；路径写成字面量，理由同上。
 				{Pattern: "/operator-grants", Handler: identityhttp.OperatorGrantsHandler(wiring.operatorGrants)},
+				// 准入现状（试点治理页「现状」）：清单上每一对准入要求此刻是放行、缺区间还是没登对照。守口与认证件同授予自查；
+				// 路径写成字面量，理由同上。
+				{Pattern: "/admission-coverage", Handler: identityhttp.AdmissionCoverageHandler(wiring.admissionCoverage)},
 				// 操作者接入管理面（ADR-0363 决定二）：本租户操作者册的查阅读与三个写面，守口是操作者接入管理这一格，与登记册
 				// 配置写分格——能登业务数据的人不因此能给人授权。路径写成字面量，理由同上；与 identityhttp 的各路径常量一一对应。
 				{Pattern: "/operators", Handler: identityhttp.OperatorsHandler(wiring.operators)},

@@ -684,6 +684,42 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
   // 单据编号规则的来源（ADR-0355 决定五）：产品默认是随产品发布的内置格式，不是「没配置」，所以不用琥珀；本公司登过
   // 自己的格式是蓝，提示这一类与产品默认不同。
   'document-numbering-source': { PRODUCT_DEFAULT: muted('产品默认'), TENANT_RULE: info('本公司规则') },
+  // 准入要求的事实类型（试点治理页「现状」）：作业事实、外部回传与仓配货主写入三族的词，全局表里没有的在这里补。作业事实
+  // 取仓配作业录入页的叫法，两处读到的是同一个词；运营决定与客户命令两族的码全局表里已有，不在这里重复。
+  'admission-requirement': {
+    RECEIPT_CONFIRMATION: muted('收货确认'),
+    WAREHOUSE_MEASUREMENT: muted('仓测尺寸重量'),
+    UNCLAIMED_ARRIVAL: muted('待认领到货登记'),
+    INTERNAL_MOVE: muted('上架 / 移库 / 补货'),
+    FORM_CONVERSION: muted('形态转换'),
+    CONDITION_CONVERSION: muted('状态转换'),
+    SHORTAGE: muted('短少观察登记'),
+    PROCESSING_EXECUTION: muted('加工 / 拆分执行'),
+    RELABEL_EXECUTION: muted('商品换标执行'),
+    UNBOXING: muted('整箱开箱'),
+    COUNT_ENTRY: muted('盘点清点录入'),
+    PICK: muted('拣货确认'),
+    OUTBOUND_CHECK: muted('出库复核'),
+    PACK: muted('打包称重'),
+    OUTBOUND_CONFIRMATION: muted('出库确认'),
+    PICKUP_HANDOVER: muted('自提交付'),
+    RETURN_RECEIPT: muted('退货到仓入库'),
+    CARRIER_TRACKING: muted('承运商轨迹回传'),
+    CARRIER_FIRST_EFFECTIVE_PICKUP_EVIDENCE: muted('承运商首次有效收寄证据'),
+    GOODS_MAINTENANCE: muted('商品资料维护'),
+    INBOUND_PRE_ADVICE_SUBMISSION: muted('入库预报提交'),
+    INBOUND_PRE_ADVICE_ARRIVAL_NOTICE: muted('入库预报到货通知'),
+    INBOUND_PRE_ADVICE_WITHDRAWAL: muted('入库预报撤回'),
+    RECEIPT_DISCREPANCY_CONCLUSION: muted('收货差异结论'),
+    PROCESSING_INSTRUCTION_SUBMISSION: muted('加工指令提交'),
+    PROCESSING_INSTRUCTION_WITHDRAWAL: muted('加工指令撤回'),
+    RELABEL_INSTRUCTION_SUBMISSION: muted('换标指令提交'),
+    RELABEL_INSTRUCTION_WITHDRAWAL: muted('换标指令撤回'),
+    OUTBOUND_REQUEST_SUBMISSION: muted('出库申请提交'),
+    OUTBOUND_CANCELLATION: muted('出库取消'),
+    RETURN_PRE_ADVICE_SUBMISSION: muted('退货预报提交'),
+    RETURN_DISPOSITION: muted('退货处置'),
+  },
 };
 
 type UnknownCodeHandler = (code: string) => void;
