@@ -18,7 +18,7 @@ import (
 )
 
 type workbookJSON struct {
-	TemplateVersion string                       `json:"templateVersion"`
+	TemplateVersion string                      `json:"templateVersion"`
 	Sheets          map[string][]map[string]any `json:"sheets"`
 }
 
