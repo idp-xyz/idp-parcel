@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -40,19 +41,27 @@ type AuthorityCoverage interface {
 	CoversEach(ctx context.Context, coordinates []application.AuthorityCoordinates, at time.Time) ([]bool, error)
 }
 
+// ScopeNameBook 是范围版本的名称表。
+type ScopeNameBook interface {
+	Put(ctx context.Context, name domain.ScopeVersionName) error
+	List(ctx context.Context, limit int) ([]domain.ScopeVersionName, error)
+}
+
 var (
+	_ ScopeNameBook     = (*pgadapter.ScopeVersionNames)(nil)
 	_ ProposalBook      = (*pgadapter.RegistrationProposals)(nil)
 	_ AdmissionMappings = (*aipg.AdmissionScopeMappings)(nil)
 	_ AuthorityCoverage = (*application.AuthorityCoverage)(nil)
 )
 
-// Desk 是「试点治理」页的登记台：开通与暂停一人即成；阶段评审、恢复与接管一人提议、另一人确认。登记走 Execute，与受控命令行
+// Desk 是「试点治理」页的登记台：开通与暂停一人即成；阶段评审、恢复、接管与改归范围一人提议、另一人确认。登记走 Execute，与受控命令行
 // 同一条链；第①轨记的是送达这笔登记的操作者。
 type Desk struct {
 	regs          Registrars
 	proposals     ProposalBook
 	mappings      AdmissionMappings
 	coverage      AuthorityCoverage
+	scopeNames    ScopeNameBook
 	selfAuthority string
 }
 
@@ -65,16 +74,17 @@ type DeskDeps struct {
 	Proposals     ProposalBook
 	Mappings      AdmissionMappings
 	Coverage      AuthorityCoverage
+	ScopeNames    ScopeNameBook
 	SelfAuthority string
 }
 
 func NewDesk(deps DeskDeps) (*Desk, error) {
-	if deps.Registrars.regs.transactor == nil || deps.Proposals == nil || deps.Mappings == nil || deps.Coverage == nil {
-		return nil, errors.New("governance registration: desk needs registrars, a proposal book, admission mappings and coverage")
+	if deps.Registrars.regs.transactor == nil || deps.Proposals == nil || deps.Mappings == nil || deps.Coverage == nil || deps.ScopeNames == nil {
+		return nil, errors.New("governance registration: desk needs registrars, a proposal book, admission mappings, coverage and scope names")
 	}
 	return &Desk{
 		regs: deps.Registrars, proposals: deps.Proposals, mappings: deps.Mappings,
-		coverage: deps.Coverage, selfAuthority: deps.SelfAuthority,
+		coverage: deps.Coverage, scopeNames: deps.ScopeNames, selfAuthority: deps.SelfAuthority,
 	}, nil
 }
 
@@ -100,7 +110,13 @@ func BuildDesk(db *bentopg.DB, selfAuthority string) (*Desk, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewDesk(DeskDeps{Registrars: regs, Proposals: proposals, Mappings: mappings, Coverage: coverage, SelfAuthority: selfAuthority})
+	scopeNames, err := pgadapter.NewScopeVersionNames(db)
+	if err != nil {
+		return nil, err
+	}
+	return NewDesk(DeskDeps{
+		Registrars: regs, Proposals: proposals, Mappings: mappings, Coverage: coverage, ScopeNames: scopeNames, SelfAuthority: selfAuthority,
+	})
 }
 
 // 提议、确认、撤回的答复词。
@@ -115,10 +131,43 @@ const (
 
 	// proposalListLimit 是提议列表一次给几条：待确认的在前，关上的是近来的历史。
 	proposalListLimit = 100
+	// scopeNameListLimit 是名称表一次给几行：范围版本是人一个个定下来的，到不了这个数。
+	scopeNameListLimit = 1000
 )
 
 // errConfirmationNotLanded 让确认那一笔整笔撤回：登记册不肯落时，提议改记被拒另起一笔。它只在事务闭包与 Confirm 之间传话。
 var errConfirmationNotLanded = errors.New("confirmation did not land")
+
+// ListScopeNames 交回范围版本的全部名称。
+func (desk *Desk) ListScopeNames(ctx context.Context) ([]governancehttp.ScopeName, error) {
+	names, err := desk.scopeNames.List(ctx, scopeNameListLimit)
+	if err != nil {
+		return nil, err
+	}
+	listed := make([]governancehttp.ScopeName, 0, len(names))
+	for _, name := range names {
+		listed = append(listed, scopeNameOf(name))
+	}
+	return listed, nil
+}
+
+// NameScope 给一个范围版本起名或改名。名称只供人读：不查这个范围在不在哪本册上——范围往往先起名、再往里放行写入。
+func (desk *Desk) NameScope(ctx context.Context, requester governancehttp.Requester, scope, name, note string) (governancehttp.ScopeName, error) {
+	named, err := domain.NewScopeVersionName(scope, name, note, requester.Operator, desk.regs.regs.clock.Now())
+	if err != nil {
+		return governancehttp.ScopeName{}, err
+	}
+	if err := desk.regs.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
+		return desk.scopeNames.Put(txCtx, named)
+	}); err != nil {
+		return governancehttp.ScopeName{}, err
+	}
+	return scopeNameOf(named), nil
+}
+
+func scopeNameOf(name domain.ScopeVersionName) governancehttp.ScopeName {
+	return governancehttp.ScopeName{Scope: name.Scope, Name: name.Name, Note: name.Note, NamedBy: name.NamedBy, NamedAt: name.NamedAt.UTC()}
+}
 
 // Suspend 登一次暂停。暂停一人即成：事件来了要马上停，等第二个人就晚了。
 func (desk *Desk) Suspend(ctx context.Context, requester governancehttp.Requester, payload []byte) (governancehttp.RegistrationAnswer, error) {
@@ -153,6 +202,22 @@ func (desk *Desk) Propose(
 	command, known := domain.ParseChannelCommand(word)
 	if !known || !domain.TwoPersonCommand(command) {
 		return governancehttp.ProposalAnswer{}, domain.ErrProposalCommandNotTwoPerson
+	}
+	if command == domain.ChannelCommandAdmissionRescope {
+		// 改归范围的租户与权威串不由页上给：租户取这次出示的信封，权威串取本部署的。权威串没配就登不了新范围上的区间，
+		// 照预演被拒答，不立提议。
+		if strings.TrimSpace(desk.selfAuthority) == "" {
+			refused := governancehttp.RegistrationAnswer{
+				Verdict: InputRejected.String(), Message: "本产品在治理登记册里的权威串未配置，新范围上的区间登不了；部署方配上之后再提",
+				Conflicts: []string{}, Continuations: []string{},
+			}
+			return governancehttp.ProposalAnswer{Outcome: outcomePreviewRefused, Registration: &refused}, nil
+		}
+		document, err := rescopeDocumentFor(requester.Tenant, desk.selfAuthority, payload)
+		if err != nil {
+			return governancehttp.ProposalAnswer{}, err
+		}
+		payload = document
 	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, payload); err != nil {
@@ -206,6 +271,11 @@ func (desk *Desk) Confirm(ctx context.Context, requester governancehttp.Requeste
 			return err
 		}
 		if !found {
+			return governancehttp.ErrProposalNotFound
+		}
+		// 改归范围写的是提议里那个租户的对照册：别的租户的确认人看不见也确认不了它。这一问排在最前——排在「已确认」
+		// 与「自己确认」之后，那两个答复本身就把这条提议在不在、是谁提的告诉了外人。
+		if locked.Command == domain.ChannelCommandAdmissionRescope && rescopeTenantOf(locked.Payload) != requester.Tenant {
 			return governancehttp.ErrProposalNotFound
 		}
 		proposal = locked

@@ -335,3 +335,218 @@ func grantingInterval(t *testing.T, review []byte) []byte {
 	}
 	return raw
 }
+
+func rescopeInput(scope string, at time.Time, items ...governancehttp.AdmissionItem) []byte {
+	document := rescopeRequestDocument{ToScope: scope, SwitchAt: at, Basis: "SYN-BASIS/rescope"}
+	for _, item := range items {
+		document.Items = append(document.Items, rescopeItemDocument{Capability: item.Capability, FactKind: item.FactKind})
+	}
+	raw, _ := json.Marshal(document)
+	return raw
+}
+
+func TestRescopeMovesAdmittedWritesToAnotherScopeInOneStrokeAndTakesASecondOperator(t *testing.T) {
+	fixture := newDeskFixture(t, deskSelfAuthority)
+	ctx := t.Context()
+	// 改归不追溯，切换时刻要在登记台那只钟的此刻之后；开通早它三天。
+	switchAt := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+	opened := switchAt.Add(-72 * time.Hour)
+	kinds := accessidentity.DecisionKinds()
+	first, second, unmapped := decisionRequirement(kinds[0]), decisionRequirement(kinds[1]), decisionRequirement(kinds[2])
+	if _, err := fixture.desk.OpenAdmission(ctx, opening("SYN-SCOPE-A", opened, first, second)); err != nil {
+		t.Fatal(err)
+	}
+	ends := `SELECT count(*) FROM access_identity.admission_scope_mapping_end WHERE tenant_id = 'SYN-TENANT-01'`
+	onNewScope := `SELECT count(*) FROM access_identity.admission_scope_mapping WHERE tenant_id = 'SYN-TENANT-01' AND object_scope = 'SYN-SCOPE-B'`
+	newIntervals := `SELECT count(*) FROM pilot_governance.authority_interval WHERE object_scope = 'SYN-SCOPE-B' AND authority = $1`
+
+	// 夹着一项没归过范围的：预演被拒并说出是哪一项，提议不立；能办的那一项也没有被结束——整份一笔。
+	refused, err := fixture.desk.Propose(ctx, alice, "admission-rescope", rescopeInput("SYN-SCOPE-B", switchAt, first, unmapped))
+	if err != nil || refused.Outcome != outcomePreviewRefused || refused.Proposal != nil ||
+		refused.Registration.Outcome != rescopeRefused || len(refused.Registration.Conflicts) != 1 ||
+		!strings.Contains(refused.Registration.Conflicts[0], unmapped.FactKind) {
+		t.Fatalf("夹着没归范围的一项 = %+v, %v", refused, err)
+	}
+	if got := fixture.count(t, ends); got != 0 {
+		t.Fatalf("预演被拒之后对照结束 %d 行，want 0", got)
+	}
+
+	// 切换时刻已过：改归不追溯，预演就拒。
+	stale, err := fixture.desk.Propose(ctx, alice, "admission-rescope", rescopeInput("SYN-SCOPE-B", opened.Add(time.Hour), first))
+	if err != nil || stale.Outcome != outcomePreviewRefused || len(stale.Registration.Conflicts) != 1 ||
+		!strings.Contains(stale.Registration.Conflicts[0], "不追溯") {
+		t.Fatalf("切换时刻已过 = %+v, %v", stale, err)
+	}
+
+	// 页上传不进租户与权威串：那两格由登记台填。
+	smuggled := []byte(`{"tenant":"SYN-TENANT-02","toScope":"SYN-SCOPE-B","switchAt":"2099-01-01T00:00:00Z","basis":"SYN-BASIS/x","items":[]}`)
+	if _, err := fixture.desk.Propose(ctx, alice, "admission-rescope", smuggled); !errors.Is(err, domain.ErrIncompleteRegistrationProposal) {
+		t.Fatalf("载荷里带租户 err = %v", err)
+	}
+
+	proposed, err := fixture.desk.Propose(ctx, alice, "admission-rescope", rescopeInput("SYN-SCOPE-B", switchAt, first, second))
+	if err != nil || proposed.Outcome != outcomeProposed || proposed.Proposal == nil {
+		t.Fatalf("提议 = %+v, %v", proposed, err)
+	}
+	id := proposed.Proposal.ProposalID
+	var stored admissionRescopeDocument
+	if err := json.Unmarshal(proposed.Proposal.Payload, &stored); err != nil || stored.Tenant != alice.Tenant || stored.Authority != deskSelfAuthority {
+		t.Fatalf("存下的那一份没带上租户与权威串：%+v, %v", stored, err)
+	}
+	if got := fixture.count(t, ends); got != 0 {
+		t.Fatalf("提议就结束了对照：%d 行", got)
+	}
+
+	if _, err := fixture.desk.Confirm(ctx, alice, id); !errors.Is(err, domain.ErrSelfConfirmation) {
+		t.Fatalf("自己确认 err = %v", err)
+	}
+	stranger := governancehttp.Requester{Tenant: "SYN-TENANT-02", Operator: "OPERATOR/https://id.syn.example/dex#SYN-OPERATOR-DAVE"}
+	if _, err := fixture.desk.Confirm(ctx, stranger, id); !errors.Is(err, governancehttp.ErrProposalNotFound) {
+		t.Fatalf("别的租户确认 err = %v", err)
+	}
+	confirmed, err := fixture.desk.Confirm(ctx, bob, id)
+	if err != nil || confirmed.Outcome != outcomeConfirmed || !confirmed.Registration.Landed || confirmed.Registration.Outcome != rescopeRescoped {
+		t.Fatalf("别人确认 = %+v, %v", confirmed, err)
+	}
+	if _, err := fixture.desk.Confirm(ctx, stranger, id); !errors.Is(err, governancehttp.ErrProposalNotFound) {
+		t.Fatalf("确认之后别的租户再问 err = %v", err)
+	}
+	if got := fixture.count(t, ends+` AND ended_at = $1`, switchAt); got != 2 {
+		t.Errorf("旧对照在切换时刻结束 %d 行，want 2", got)
+	}
+	if got := fixture.count(t, onNewScope); got != 2 {
+		t.Errorf("新范围上的对照 %d 行，want 2", got)
+	}
+	if got := fixture.count(t, newIntervals, deskSelfAuthority); got != 2 {
+		t.Errorf("新范围上本产品的区间 %d 行，want 2", got)
+	}
+	if got := fixture.count(t, `SELECT count(*) FROM pilot_governance.channel_execution WHERE command = 'admission-rescope' AND operator = $1`, bob.Operator); got != 1 {
+		t.Errorf("改归留痕记确认人 %d 行，want 1", got)
+	}
+
+	// 两行首尾相接：切换前一刻落在旧范围，切换那一刻起落在新范围，中间没有哪一刻两行都不生效。
+	mappings, err := aipg.NewAdmissionScopeMappings(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded, err := mappings.FindAdmissionScopeMappings(ctx, alice.Tenant,
+		accessidentity.AdmissionRequirement{Capability: first.Capability, FactKind: first.FactKind})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, moment := range []struct {
+		at   time.Time
+		want string
+	}{{switchAt.Add(-time.Second), "SYN-SCOPE-A"}, {switchAt, "SYN-SCOPE-B"}, {switchAt.Add(time.Hour), "SYN-SCOPE-B"}} {
+		scope, found, err := accessidentity.ResolveAdmissionObjectScope(recorded, moment.at)
+		if err != nil || !found || scope != moment.want {
+			t.Errorf("%s 落在 %q（found=%v, err=%v），want %q", moment.at.Format(time.RFC3339), scope, found, err, moment.want)
+		}
+	}
+
+	// 同一份再走一遍：切换时刻生效的已是新范围那一行，逐项已在位，册上不多一行。
+	again, err := fixture.desk.Propose(ctx, alice, "admission-rescope", rescopeInput("SYN-SCOPE-B", switchAt, first, second))
+	if err != nil || again.Outcome != outcomeProposed || again.Registration.Outcome != rescopeAlreadyInPlace {
+		t.Fatalf("同一份再提 = %+v, %v", again, err)
+	}
+	replayed, err := fixture.desk.Confirm(ctx, bob, again.Proposal.ProposalID)
+	if err != nil || replayed.Outcome != outcomeConfirmed || replayed.Registration.Outcome != rescopeAlreadyInPlace {
+		t.Fatalf("同一份再确认 = %+v, %v", replayed, err)
+	}
+	if got := fixture.count(t, ends); got != 2 {
+		t.Errorf("重放之后对照结束 %d 行，want 2", got)
+	}
+	if got := fixture.count(t, onNewScope); got != 2 {
+		t.Errorf("重放之后新范围上的对照 %d 行，want 2", got)
+	}
+	if got := fixture.count(t, newIntervals, deskSelfAuthority); got != 2 {
+		t.Errorf("重放之后新范围上的区间 %d 行，want 2", got)
+	}
+}
+
+func TestRescopeKeepsTheEndOfABoundedMapping(t *testing.T) {
+	fixture := newDeskFixture(t, deskSelfAuthority)
+	ctx := t.Context()
+	switchAt := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
+	expires := switchAt.Add(240 * time.Hour)
+	item := decisionRequirement(accessidentity.DecisionKinds()[0])
+	requirement := accessidentity.AdmissionRequirement{Capability: item.Capability, FactKind: item.FactKind}
+	mappings, err := aipg.NewAdmissionScopeMappings(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interval, err := accessidentity.NewEffectiveInterval(switchAt.Add(-72*time.Hour), expires)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded, err := accessidentity.NewAdmissionScopeMapping(alice.Tenant, "SYN-MAPPING/bounded", requirement, "SYN-SCOPE-A", interval, "SYN-BASIS/bounded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.desk.regs.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
+		_, err := mappings.RegisterAdmissionScopeMapping(txCtx, bounded)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	proposed, err := fixture.desk.Propose(ctx, alice, "admission-rescope", rescopeInput("SYN-SCOPE-B", switchAt, item))
+	if err != nil || proposed.Outcome != outcomeProposed {
+		t.Fatalf("提议 = %+v, %v", proposed, err)
+	}
+	if confirmed, err := fixture.desk.Confirm(ctx, bob, proposed.Proposal.ProposalID); err != nil || !confirmed.Registration.Landed {
+		t.Fatalf("确认 = %+v, %v", confirmed, err)
+	}
+	recorded, err := mappings.FindAdmissionScopeMappings(ctx, alice.Tenant, requirement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 有期限的准入改归之后仍在原来那一刻到期：到期前一刻落在新范围，到期那一刻起哪个范围都不落。
+	if scope, found, err := accessidentity.ResolveAdmissionObjectScope(recorded, expires.Add(-time.Second)); err != nil || !found || scope != "SYN-SCOPE-B" {
+		t.Errorf("到期前一刻落在 %q（found=%v, err=%v），want SYN-SCOPE-B", scope, found, err)
+	}
+	if scope, found, err := accessidentity.ResolveAdmissionObjectScope(recorded, expires); err != nil || found {
+		t.Errorf("到期那一刻仍落在 %q（found=%v, err=%v），want 不落", scope, found, err)
+	}
+}
+
+func TestAScopeVersionGetsANameThatCanBeChangedAndTouchesNoRegister(t *testing.T) {
+	fixture := newDeskFixture(t, deskSelfAuthority)
+	ctx := t.Context()
+	if _, err := fixture.desk.NameScope(ctx, alice, "SYN-SCOPE-A", " ", ""); !errors.Is(err, domain.ErrIncompleteScopeVersionName) {
+		t.Fatalf("空名称 err = %v", err)
+	}
+	// 范围还没在哪本册上出现过也能起名：范围往往先起名，再往里放行写入。
+	named, err := fixture.desk.NameScope(ctx, alice, "SYN-SCOPE-A", "运营决定 第一版", "调度与客服的全部决定")
+	if err != nil || named.Name != "运营决定 第一版" || named.NamedBy != alice.Operator {
+		t.Fatalf("起名 = %+v, %v", named, err)
+	}
+	if _, err := fixture.desk.NameScope(ctx, bob, "SYN-SCOPE-A", "运营决定（首批）", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.desk.NameScope(ctx, alice, "SYN-SCOPE-B", "运营决定 第二版", ""); err != nil {
+		t.Fatal(err)
+	}
+	names, err := fixture.desk.ListScopeNames(ctx)
+	if err != nil || len(names) != 2 || names[0].Scope != "SYN-SCOPE-A" || names[0].Name != "运营决定（首批）" ||
+		names[0].Note != "" || names[0].NamedBy != bob.Operator || names[1].Name != "运营决定 第二版" {
+		t.Fatalf("名称表 = %+v, %v", names, err)
+	}
+	// 名称不是登记：不留执行痕，也不在区间册上添行。
+	if got := fixture.count(t, `SELECT (SELECT count(*) FROM pilot_governance.channel_execution) + (SELECT count(*) FROM pilot_governance.authority_interval)`); got != 0 {
+		t.Errorf("起名之后留痕与区间共 %d 行，want 0", got)
+	}
+}
+
+func TestRescopeWithoutTheSelfAuthorityIsRefusedBeforeAnyProposal(t *testing.T) {
+	fixture := newDeskFixture(t, "")
+	at := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	answer, err := fixture.desk.Propose(t.Context(), alice, "admission-rescope",
+		rescopeInput("SYN-SCOPE-B", at, decisionRequirement(accessidentity.DecisionKinds()[0])))
+	if err != nil || answer.Outcome != outcomePreviewRefused || answer.Proposal != nil || !strings.Contains(answer.Registration.Message, "权威串未配置") {
+		t.Fatalf("权威串未配置时提议 = %+v, %v", answer, err)
+	}
+	if got := fixture.count(t, `SELECT count(*) FROM pilot_governance.registration_proposal`); got != 0 {
+		t.Errorf("提议册 %d 行，want 0", got)
+	}
+}

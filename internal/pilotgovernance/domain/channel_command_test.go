@@ -16,6 +16,7 @@ func TestChannelCommandRoundTripsThroughItsCommandLineSpelling(t *testing.T) {
 		domain.ChannelCommandResume,
 		domain.ChannelCommandStageReview,
 		domain.ChannelCommandTakeover,
+		domain.ChannelCommandAdmissionRescope,
 	} {
 		parsed, ok := domain.ParseChannelCommand(command.String())
 		if !ok || parsed != command {

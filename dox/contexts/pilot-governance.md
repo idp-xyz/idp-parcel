@@ -25,6 +25,7 @@
 |---|---|
 | 候选版本组 | 一次阶段评审固定下来的三样引用：范围版本、参数快照、规则与契约版本。不可扩张 |
 | 范围版本 | `pilotScopeVersion` 的脱敏引用。不透明串，推不出谱系 |
+| 范围版本名称 `ScopeVersionName` | 挂在范围版本旁给人读的叫法与一句说明。任何判断都不读它；一个范围一行，可改，不留历次 |
 | 执行阶段 | 评审时所处的阶段，见取值表 |
 | 阶段评审决定 | 对一个评审目标、一个候选版本组给出的 `Go` 或 `No-Go`，不可覆盖 |
 | 保留的偏差 | 随 `Go` 留下的非关键偏差，六件齐全才能留 |
@@ -47,7 +48,7 @@
 | No-Go 处理方式 `NoGoDisposition` | `KEEP_CURRENT_SCOPE` `SUSPEND_NEW_ADMISSION` `FIX_AND_REASSESS` `OBJECT_LEVEL_TAKEOVER` |
 | 覆盖关系种类 `ScopeVersionRelationKind` | `INHERITS_SUSPENSIONS`（有向） `UNRELATED`（对称） |
 | 准入暂停依据 `AdmissionSuspensionGround` | `NOT_SUSPENDED` `SUSPENDED_BY_NAMED_SCOPE` `SUSPENDED_BY_INHERITED_SCOPE` `SUSPENDED_BY_UNREADABLE_SCOPE_RELATION` |
-| 受控通道命令 `ChannelCommand` | `authority-interval` `suspend` `resume` `stage-review` `takeover` |
+| 受控通道命令 `ChannelCommand` | `authority-interval` `suspend` `resume` `stage-review` `takeover` `admission-rescope` |
 | 查阅册 `register` | `authority-interval` `suspension` `resumption` `takeover` |
 
 ## 处理结果
@@ -116,7 +117,8 @@
 
 **两人规则（管理台）**
 
-- 开通与暂停一人即成。阶段评审、恢复与接管在管理台上是一条提议：一位操作者提议，另一位确认时才把提议里那份输入原样交登记用例（`RegistrationProposal`、`TestAStageReviewProposalTakesASecondOperator`）。
+- 开通与暂停一人即成。阶段评审、恢复、接管与改归范围在管理台上是一条提议：一位操作者提议，另一位确认时才把提议里那份输入原样交登记用例（`RegistrationProposal`、`TestAStageReviewProposalTakesASecondOperator`）。
+- 改归范围把已归入某个对象范围的准入要求在切换时刻改归另一个范围：旧对照在那一刻结束、新对照自同一刻起登，本产品在新范围上的区间一并登上，整份一笔，一项办不了整份不落。改归不追溯——要挪的那一项，切换时刻不早于落册那一刻。原范围上的区间不动。租户取认证信封的，权威串取本部署的，页上传不进来（`rescope`、`TestRescopeMovesAdmittedWritesToAnotherScopeInOneStrokeAndTakesASecondOperator`）。
 - 提议人不能确认自己的提议，答 `SELF_CONFIRMATION_REFUSED`；只有提议人能撤回，别人撤答 `NOT_THE_PROPOSER`。库上的 `registration_proposal_two_persons` 再守一道。
 - 提议前先在一笔撤回的事务里预演：此刻落不了册的（冲突、输入被拒、引用悬空）不立提议，全部冲突对照实交回。同一份内容同时只有一条待确认。
 - 确认、落册、关上提议同一笔；登记册不肯落的，提议记为被拒、答案留下。已确认落册的再确认答 `ALREADY_CONFIRMED`。提议只往前走：待确认 → 已确认落册 / 撤回 / 被拒。
@@ -141,13 +143,14 @@
 | `suspend` / `resume` | 记录暂停、恢复决定 |
 | `stage-review` | 同一笔事务里固定候选版本组并记录评审；评审没落成，候选组也不留 |
 | `takeover` | 记录对象级接管 |
+| `admission-rescope` | 把一批准入要求在切换时刻改归另一个对象范围；输入另给租户与本产品的权威串 |
 
 退出码：`0` 已登记或幂等重放；`1` 用法或输入不合法；`2` 治理答案（冲突阻断，或已入册但有续办引用）；`3` 未决。
 
 在线口（`cmd/parcel-api`）：
 
 - `GET /governance-registers?register=<册>`：只查阅阶段评审、权威区间、暂停、恢复、接管五册；阶段评审册连带它固定的候选版本组（参数快照、规则版本引用）与六件照登的保留偏差。`register` 缺席或不在封闭集内按坏请求拒。走操作者查阅读认证；渠道未配置时一律答 403。筛选维：权威区间册 `open`，暂停册 `resumed`。
-- 「试点治理」页上的登记口，每一种写是一种运营决定、不进任何角色组、逐人授予，认证时不判准入范围（开的正是准入）：`POST /governance-admission-openings`（`GOVERNANCE_ADMISSION_OPENING`）开通——在本租户登准入范围对照，再登本产品同一坐标上的生产权威区间，两本册各自一笔，逐项答对照与区间各走到哪一步，已在位的不另登；`POST /governance-suspensions`（`GOVERNANCE_SUSPENSION`）暂停；`POST /governance-proposals/submissions`（`GOVERNANCE_PROPOSAL`）、`/confirmations`（`GOVERNANCE_CONFIRMATION`）、`/withdrawals`（`GOVERNANCE_PROPOSAL_WITHDRAWAL`）提议、确认、撤回；`GET /governance-proposals` 查阅提议册，走操作者查阅读。契约在 `registration_desk.go` 头注。
+- 「试点治理」页上的登记口，每一种写是一种运营决定、不进任何角色组、逐人授予，认证时不判准入范围（开的正是准入）：`POST /governance-admission-openings`（`GOVERNANCE_ADMISSION_OPENING`）开通——在本租户登准入范围对照，再登本产品同一坐标上的生产权威区间，两本册各自一笔，逐项答对照与区间各走到哪一步，已在位的不另登；`POST /governance-suspensions`（`GOVERNANCE_SUSPENSION`）暂停；`POST /governance-proposals/submissions`（`GOVERNANCE_PROPOSAL`）、`/confirmations`（`GOVERNANCE_CONFIRMATION`）、`/withdrawals`（`GOVERNANCE_PROPOSAL_WITHDRAWAL`）提议、确认、撤回，提议的种类取 `stage-review` `resume` `takeover` `admission-rescope`；`POST /governance-scope-names/namings`（同用 `GOVERNANCE_ADMISSION_OPENING`：能把写入放进范围的人就能给范围起名）给范围版本起名或改名，不留执行痕；`GET /governance-scope-names` 读名称表、`GET /governance-proposals` 查阅提议册，走操作者查阅读。契约在 `registration_desk.go` 头注。
 - 进程内读口，不是 HTTP：`AuthorityCoverage` 供 `accessidentity` 的准入范围桥使用，只在环境变量 `IDP_PARCEL_GOVERNANCE_SELF_AUTHORITY` 设了时接上；`parcel-shipment` 的生产归属适配器读区间册、暂停册与接管册。
 
 ## 有代码、但没有生产入口的

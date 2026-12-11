@@ -11,7 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
 )
 
-// 治理登记的在线口：「试点治理」页上的开通准入、暂停与两人确认的提议，和受控命令行跑同一条执行链。每一种写是一种运营决定，
+// 治理登记的在线口：「试点治理」页上的开通准入、暂停、两人确认的提议与范围版本的名称，和受控命令行跑同一条执行链。每一种写是一种运营决定，
 // 不进任何角色组、逐人授予；提议列表挂查阅读。认证件由本特性从生产共享的操作者铸造器自建（ownIntake），装配测试里恒为未配置即拒。
 
 type governanceRegistrationWiring struct {
@@ -27,6 +27,8 @@ func init() {
 			"/governance-proposals/submissions":   {method: http.MethodPost, face: decisionFace(accessidentity.DecisionGovernanceProposal), ownIntake: true},
 			"/governance-proposals/confirmations": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionGovernanceConfirmation), ownIntake: true},
 			"/governance-proposals/withdrawals":   {method: http.MethodPost, face: decisionFace(accessidentity.DecisionGovernanceProposalWithdrawal), ownIntake: true},
+			"/governance-scope-names":             {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/governance-scope-names/namings":     {method: http.MethodPost, face: decisionFace(accessidentity.DecisionGovernanceAdmissionOpening), ownIntake: true},
 		},
 		build: func(sources endpointSources) (governanceRegistrationWiring, error) {
 			return buildGovernanceRegistration(sources)
@@ -42,6 +44,8 @@ func init() {
 				{Pattern: "/governance-proposals/submissions", Handler: governancehttp.RegistrationHandlerOrUnconfigured(endpoints.ProposalSubmissions, http.MethodPost)},
 				{Pattern: "/governance-proposals/confirmations", Handler: governancehttp.RegistrationHandlerOrUnconfigured(endpoints.ProposalConfirmations, http.MethodPost)},
 				{Pattern: "/governance-proposals/withdrawals", Handler: governancehttp.RegistrationHandlerOrUnconfigured(endpoints.ProposalWithdrawals, http.MethodPost)},
+				{Pattern: "/governance-scope-names", Handler: governancehttp.RegistrationHandlerOrUnconfigured(endpoints.ScopeNames, http.MethodGet)},
+				{Pattern: "/governance-scope-names/namings", Handler: governancehttp.RegistrationHandlerOrUnconfigured(endpoints.ScopeNamings, http.MethodPost)},
 			}
 		},
 	})

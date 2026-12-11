@@ -19,6 +19,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
 	pgadapter "go.idp.xyz/idp-parcel/internal/pilotgovernance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/pilotgovernance/application"
 	"go.idp.xyz/idp-parcel/internal/pilotgovernance/domain"
@@ -165,9 +166,12 @@ type registrars struct {
 	intervals     *application.RegisterAuthorityIntervalHandler
 	candidateSets *application.FixCandidateSetHandler
 	reviews       *application.RecordStageReviewHandler
-	tracer        executionTracer
-	transactor    bentoapp.Transactor
-	clock         ports.Clock
+	// mappings 与 intervalBook 只有改归范围用：它要读写准入范围对照，并在登区间之前先问新范围此刻是否已被覆盖。
+	mappings     rescopeMappings
+	intervalBook ports.AuthorityIntervalStore
+	tracer       executionTracer
+	transactor   bentoapp.Transactor
+	clock        ports.Clock
 }
 
 // buildRegistrars 装配真实登记链：暂停/恢复/接管库 + 权威区间册 + 阶段评审的候选组、决定与覆盖关系库 + Outbox 交接 + 留痕库。
@@ -214,6 +218,10 @@ func buildRegistrars(db *bentopg.DB) (registrars, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造留痕库：%w", err)
 	}
+	mappings, err := aipg.NewAdmissionScopeMappings(db)
+	if err != nil {
+		return none, fmt.Errorf("构造准入范围对照册：%w", err)
+	}
 
 	incidents := application.NewGovernIncidentHandler(application.GovernIncidentDeps{
 		Suspensions: suspensions,
@@ -238,6 +246,8 @@ func buildRegistrars(db *bentopg.DB) (registrars, error) {
 		intervals:     registration,
 		candidateSets: application.NewFixCandidateSetHandler(candidateSets),
 		reviews:       reviews,
+		mappings:      mappings,
+		intervalBook:  intervals,
 		tracer:        tracer,
 		transactor:    db.Transactor(),
 		clock:         clock,
@@ -362,6 +372,31 @@ func perform(
 			answer.Outcome = "CANDIDATE_SET_" + fixed.Outcome().String()
 		}
 		return answer
+	case domain.ChannelCommandAdmissionRescope:
+		input, err := admissionRescopeFromJSON(raw)
+		if err != nil {
+			return rejected(err)
+		}
+		var result rescopeResult
+		err = regs.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+			moved, err := rescope(txCtx, regs, input)
+			if err != nil {
+				return err
+			}
+			result = moved
+			if len(result.refusals) > 0 {
+				return errRescopeNotLanded
+			}
+			outcome := rescopeRescoped
+			if result.moved == 0 {
+				outcome = rescopeAlreadyInPlace
+			}
+			return traceExecution(txCtx, regs, channelCommand, rescopeReference(input), identity, true, outcome)
+		})
+		if err != nil && !errors.Is(err, errRescopeNotLanded) {
+			return undecided(err)
+		}
+		return rescopeAnswer(channelCommand, input, result)
 	default:
 		// ParseChannelCommand 只交回集合内的取值；这一支留给编译器之外的那种「集合加了格、这里没跟」。
 		return answered(fmt.Sprintf("登记种类 %q 尚无执行路径", command), exitUsage)

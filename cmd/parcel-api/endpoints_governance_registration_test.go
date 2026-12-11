@@ -30,6 +30,8 @@ func TestGovernanceRegistrationPathsMatchTheEndpointTable(t *testing.T) {
 		{"/governance-proposals/submissions", governancehttp.ProposalSubmissionsPath, http.MethodPost, accessidentity.DecisionGovernanceProposal},
 		{"/governance-proposals/confirmations", governancehttp.ProposalConfirmationsPath, http.MethodPost, accessidentity.DecisionGovernanceConfirmation},
 		{"/governance-proposals/withdrawals", governancehttp.ProposalWithdrawalsPath, http.MethodPost, accessidentity.DecisionGovernanceProposalWithdrawal},
+		{"/governance-scope-names", governancehttp.ScopeNamesPath, http.MethodGet, ""},
+		{"/governance-scope-names/namings", governancehttp.ScopeNamingsPath, http.MethodPost, accessidentity.DecisionGovernanceAdmissionOpening},
 	}
 	for _, want := range lines {
 		line, found := declared[want.path]

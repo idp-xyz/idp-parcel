@@ -156,7 +156,7 @@
 - **操作者姓名**：可登、可改、可删，库里只留此刻这一个，不留改过的历史；行上记是谁登的（在线口记调用者，离线批记批头的 `recordedBy`），同一个姓名再登一遍不动那一行。只能给本租户册上的主体登，别的租户的主体与不存在的主体同答 `OPERATOR_NOT_FOUND`。为什么姓名进库见 [decisions.md「接入与身份」](../decisions.md#接入与身份)。
 - **作业设备**：已登记 → 停用（另登一行，带时刻与依据）。
 - **推送签名密钥**：已登记 → 区间内生效 → 停用。
-- **准入范围对照**：已登记 → 结束（另登一行）。换试点范围版本时先在切换时刻结束旧行，再自同一时刻登新行。
+- **准入范围对照**：已登记 → 结束（另登一行）。换试点范围版本时先在切换时刻结束旧行，再自同一时刻登新行；「试点治理」页的改归范围把这两步连同新范围上的区间关在一笔里。
 - **信封**：每次请求铸一次，不落库。
 
 ## 入口
@@ -179,7 +179,7 @@
 
 离线口 `cmd/parcel-access-register`（受控批量登记，批文每一格来自输入文件，不内置默认；退出码 0 全部落定、1 技术失败、2 有冲突或被拒）：`operator-register` `operator-grant` `operator-revoke` `operator-name` `integration-client-register` `integration-client-grant` `integration-client-revoke` `device-register` `device-deactivate` `admission-scope-mapping-register` `admission-scope-mapping-end` `push-source-register` `push-signing-key-register` `push-signing-key-retire` `customer-client-register` `customer-client-grant` `customer-client-revoke`。
 
-集成客户端、首方客户端、推送源、准入范围对照只有离线登记口，没有在线登记口。作业设备既有离线口也有在线登记与停用口。
+集成客户端、首方客户端、推送源只有离线登记口，没有在线登记口。准入范围对照的登记与换范围在线上经「试点治理」页的开通与改归范围办（口在试点治理那边）；单独结束一行仍只有离线口。作业设备既有离线口也有在线登记与停用口。
 
 ## 有代码、但没有生产入口的
 

@@ -9,6 +9,9 @@ package domain
 // 守「新增取值必须同时补 String()」，库上另有一道 CHECK 作第二道镜像（迁移 0006，阶段评审一词由
 // 0007 放宽进来）。
 //
+// 改归范围（admission-rescope，迁移 0011）是头一个不只动本上下文登记册的词：它在切换时刻结束准入范围对照的旧行、登新行，
+// 再登本产品在新范围上的生产权威区间。它进这个集合，是因为留痕与两人规则都按这个集合认命令。
+//
 // String() 交回的是 CLI 子命令的字面拼法而不是大写常量名：留痕表里已经落着这些字面值，
 // 审计查询按它们筛，换一套拼法等于把同一个命令在册上写成两种字。
 type ChannelCommand uint8
@@ -20,10 +23,11 @@ const (
 	ChannelCommandResume
 	ChannelCommandStageReview
 	ChannelCommandTakeover
+	ChannelCommandAdmissionRescope
 )
 
 func (command ChannelCommand) valid() bool {
-	return command >= ChannelCommandAuthorityInterval && command <= ChannelCommandTakeover
+	return command >= ChannelCommandAuthorityInterval && command <= ChannelCommandAdmissionRescope
 }
 
 func (command ChannelCommand) String() string {
@@ -38,6 +42,8 @@ func (command ChannelCommand) String() string {
 		return "stage-review"
 	case ChannelCommandTakeover:
 		return "takeover"
+	case ChannelCommandAdmissionRescope:
+		return "admission-rescope"
 	default:
 		return ""
 	}

@@ -14,11 +14,18 @@ package governancehttp
 //	GET  /governance-proposals                  主数据与运营查阅读
 //	  200 {"outcome":"PROPOSALS_LISTED","proposals":[...]}
 //	POST /governance-proposals/submissions      运营决定 GOVERNANCE_PROPOSAL；{"command","payload"}
+//	  command 取 stage-review / resume / takeover / admission-rescope；改归范围的 payload 是
+//	  {"toScope","switchAt","basis","items":[{"capability","factKind"}]}，租户与权威串由登记台填，页上传不进来
 //	  200 {"outcome":"PROPOSED"|"ALREADY_PROPOSED"|"PREVIEW_REFUSED","proposal"?,"registration"?}
 //	POST /governance-proposals/confirmations    运营决定 GOVERNANCE_CONFIRMATION；{"proposalId"}
 //	  200 {"outcome":"CONFIRMED"|"ALREADY_CONFIRMED"|"REFUSED","proposal","registration"?}
 //	POST /governance-proposals/withdrawals      运营决定 GOVERNANCE_PROPOSAL_WITHDRAWAL；{"proposalId"}
 //	  200 {"outcome":"WITHDRAWN","proposal"}
+//	GET  /governance-scope-names                主数据与运营查阅读
+//	  200 {"outcome":"SCOPE_NAMES_LISTED","names":[{"scope","name","note","namedBy","namedAt"}]}
+//	POST /governance-scope-names/namings        运营决定 GOVERNANCE_ADMISSION_OPENING；{"scope","name","note"?}
+//	  给范围版本起名或改名：名称只供人读，不动任何一本册。能把写入放进范围的人就能给范围起名
+//	  200 {"outcome":"SCOPE_NAMED","name":{...}}
 //
 // 失败一律 {"error":{"code"}}：400 MALFORMED_REQUEST、401 OPERATOR_CREDENTIAL_REJECTED、403 OPERATOR_NOT_GRANTED /
 // ACCESS_CHANNEL_NOT_CONFIGURED、404 PROPOSAL_NOT_FOUND、405 METHOD_NOT_ALLOWED、409 SELF_CONFIRMATION_REFUSED /
@@ -48,6 +55,8 @@ const (
 	ProposalSubmissionsPath   = "/governance-proposals/submissions"
 	ProposalConfirmationsPath = "/governance-proposals/confirmations"
 	ProposalWithdrawalsPath   = "/governance-proposals/withdrawals"
+	ScopeNamesPath            = "/governance-scope-names"
+	ScopeNamingsPath          = "/governance-scope-names/namings"
 )
 
 // RegistrationDecision 是治理登记各口要的那一种运营决定，词与共享接入身份的决定种类同拼。
@@ -144,6 +153,15 @@ type OpeningItemAnswer struct {
 	Interval   OpeningStep `json:"interval"`
 }
 
+// ScopeName 是范围版本给人读的叫法。
+type ScopeName struct {
+	Scope   string    `json:"scope"`
+	Name    string    `json:"name"`
+	Note    string    `json:"note"`
+	NamedBy string    `json:"namedBy"`
+	NamedAt time.Time `json:"namedAt"`
+}
+
 // RegistrationDesk 是在线口消费的登记台。实现在组合根那一侧，走受控命令行同一条执行链。
 type RegistrationDesk interface {
 	OpenAdmission(ctx context.Context, request OpeningRequest) ([]OpeningItemAnswer, error)
@@ -152,9 +170,11 @@ type RegistrationDesk interface {
 	Propose(ctx context.Context, requester Requester, command string, payload []byte) (ProposalAnswer, error)
 	Confirm(ctx context.Context, requester Requester, proposalID string) (ProposalAnswer, error)
 	Withdraw(ctx context.Context, requester Requester, proposalID string) (ProposalAnswer, error)
+	ListScopeNames(ctx context.Context) ([]ScopeName, error)
+	NameScope(ctx context.Context, requester Requester, scope, name, note string) (ScopeName, error)
 }
 
-// RegistrationEndpoints 是在线口的六个处理器。
+// RegistrationEndpoints 是在线口的各个处理器。
 type RegistrationEndpoints struct {
 	AdmissionOpenings     http.Handler
 	Suspensions           http.Handler
@@ -162,12 +182,16 @@ type RegistrationEndpoints struct {
 	ProposalSubmissions   http.Handler
 	ProposalConfirmations http.Handler
 	ProposalWithdrawals   http.Handler
+	ScopeNames            http.Handler
+	ScopeNamings          http.Handler
 }
 
 const (
 	outcomeAdmissionOpeningAnswered = "ADMISSION_OPENING_ANSWERED"
 	outcomeRegistrationAnswered     = "REGISTRATION_ANSWERED"
 	outcomeProposalsListed          = "PROPOSALS_LISTED"
+	outcomeScopeNamesListed         = "SCOPE_NAMES_LISTED"
+	outcomeScopeNamed               = "SCOPE_NAMED"
 
 	codeProposalNotFound        = "PROPOSAL_NOT_FOUND"
 	codeSelfConfirmationRefused = "SELF_CONFIRMATION_REFUSED"
@@ -181,7 +205,7 @@ const (
 	registrationBodyLimit = 1 << 20
 )
 
-// NewRegistrationEndpoints 交回在线口的六个处理器。
+// NewRegistrationEndpoints 交回在线口的各个处理器。
 func NewRegistrationEndpoints(
 	reader OperatorOperationsReadAuthenticator,
 	authenticator RegistrationAuthenticator,
@@ -281,6 +305,40 @@ func NewRegistrationEndpoints(
 			}
 			answer, err := desk.Withdraw(request.Context(), requester, proposalID)
 			writeProposalAnswer(response, answer, err)
+		}),
+		ScopeNames: http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+			if !allowMethod(response, request, http.MethodGet) {
+				return
+			}
+			if err := reader.AuthenticateOperationsRead(request.Context(), httpapi.BearerToken(request)); err != nil {
+				writeRegistryIntakeProblem(response, err)
+				return
+			}
+			names, err := desk.ListScopeNames(request.Context())
+			if err != nil {
+				writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+				return
+			}
+			if names == nil {
+				names = []ScopeName{}
+			}
+			writeJSON(response, http.StatusOK, scopeNamesResponse{Outcome: outcomeScopeNamesListed, Names: names})
+		}),
+		ScopeNamings: write(DecisionAdmissionOpening, func(response http.ResponseWriter, request *http.Request, requester Requester, body []byte) {
+			var payload scopeNamingPayload
+			if decodeClosed(body, &payload) != nil {
+				writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+				return
+			}
+			named, err := desk.NameScope(request.Context(), requester, payload.Scope, payload.Name, payload.Note)
+			switch {
+			case errors.Is(err, domain.ErrIncompleteScopeVersionName):
+				writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+			case err != nil:
+				writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			default:
+				writeJSON(response, http.StatusOK, scopeNamedResponse{Outcome: outcomeScopeNamed, Name: named})
+			}
 		}),
 	}, nil
 }
@@ -383,6 +441,22 @@ type openingResponse struct {
 type registrationResponse struct {
 	Outcome      string             `json:"outcome"`
 	Registration RegistrationAnswer `json:"registration"`
+}
+
+type scopeNamingPayload struct {
+	Scope string `json:"scope"`
+	Name  string `json:"name"`
+	Note  string `json:"note"`
+}
+
+type scopeNamesResponse struct {
+	Outcome string      `json:"outcome"`
+	Names   []ScopeName `json:"names"`
+}
+
+type scopeNamedResponse struct {
+	Outcome string    `json:"outcome"`
+	Name    ScopeName `json:"name"`
 }
 
 type proposalsResponse struct {

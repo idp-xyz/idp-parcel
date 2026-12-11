@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 两人规则（2026-12-10 定）：阶段评审、恢复与接管在管理台上由一位操作者提议、另一位确认，确认时才把提议里那份登记输入交给
+// 两人规则（2026-12-10 定）：阶段评审、恢复、接管与改归范围在管理台上由一位操作者提议、另一位确认，确认时才把提议里那份登记输入交给
 // 登记用例。受控命令行仍是一人跑一条命令——那条通道的信任边界是运维边界，不在这里。
 //
 // 提议册只管提议本身：谁在什么时刻提了哪一种、整份输入是什么、现在走到哪一格、谁关上的、登记册当时怎么答。输入的内容由登记
@@ -39,7 +39,8 @@ const (
 // TwoPersonCommand 答这一种登记是否走两人规则。
 func TwoPersonCommand(command ChannelCommand) bool {
 	switch command {
-	case ChannelCommandStageReview, ChannelCommandResume, ChannelCommandTakeover:
+	// 改归范围与恢复、接管同理：它把一批放行着的写入挪到另一个范围版本上，等于把生产重新交出去。
+	case ChannelCommandStageReview, ChannelCommandResume, ChannelCommandTakeover, ChannelCommandAdmissionRescope:
 		return true
 	default:
 		return false

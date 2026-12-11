@@ -8,7 +8,8 @@
 // 第二批里阶段评审已开（stage-review，票 demo-intake-admission-paused/01）：一份输入固定
 // 本次评审的候选版本组、记下 Go/No-Go，并随决定登记范围版本的覆盖关系——暂停按覆盖
 // 关系读，读不出即保守拦，这里是那条关系唯一的登记口。接管已开（takeover，ADR-0154）：
-// 调用现成 TakeOver，不加暂停或既有区间前置；HTTP 不在本入口。
+// 调用现成 TakeOver，不加暂停或既有区间前置；HTTP 不在本入口。改归范围已开（admission-rescope）：输入给租户、
+// 本产品的权威串、新的对象范围、切换时刻、依据与各项，整份一笔——旧对照结束、新对照与新范围上的区间登上。
 //
 // 执行链（翻译、事务、留痕、答案）在 cmd/internal/governanceregistration，管理台「试点治理」页走的是同一条。
 //
@@ -62,6 +63,7 @@ var (
 	commandResume            = domain.ChannelCommandResume.String()
 	commandStageReview       = domain.ChannelCommandStageReview.String()
 	commandTakeover          = domain.ChannelCommandTakeover.String()
+	commandAdmissionRescope  = domain.ChannelCommandAdmissionRescope.String()
 )
 
 // currentChannelIdentity 取身份双轨的第①轨。结构上不存在从参数或输入文件写入它的路径。
@@ -85,15 +87,15 @@ func main() {
 
 func run(ctx context.Context, args []string, getenv func(string) string, out, errOut io.Writer) int {
 	if len(args) < 1 {
-		fmt.Fprintf(errOut, "用法：parcel-governance-register <%s|%s|%s|%s|%s> -input <file>\n",
-			commandAuthorityInterval, commandSuspend, commandResume, commandStageReview, commandTakeover)
+		fmt.Fprintf(errOut, "用法：parcel-governance-register <%s|%s|%s|%s|%s|%s> -input <file>\n",
+			commandAuthorityInterval, commandSuspend, commandResume, commandStageReview, commandTakeover, commandAdmissionRescope)
 		return exitUsage
 	}
 	command := args[0]
 	channelCommand, known := domain.ParseChannelCommand(command)
 	if !known {
-		fmt.Fprintf(errOut, "未知登记种类 %q；只开 %s、%s、%s、%s、%s\n",
-			command, commandAuthorityInterval, commandSuspend, commandResume, commandStageReview, commandTakeover)
+		fmt.Fprintf(errOut, "未知登记种类 %q；只开 %s、%s、%s、%s、%s、%s\n",
+			command, commandAuthorityInterval, commandSuspend, commandResume, commandStageReview, commandTakeover, commandAdmissionRescope)
 		return exitUsage
 	}
 

@@ -68,3 +68,23 @@ func TestRegistrationProposalWritesRefuseToRunOutsideATransaction(t *testing.T) 
 		t.Errorf("无事务关提议应返回 ErrTransactionRequired，实得：%v", err)
 	}
 }
+
+// 范围版本名称的写口同受 RequireExecutor 约束：起名由登记台开一笔事务来写。
+func TestScopeVersionNameWriteRefusesToRunOutsideATransaction(t *testing.T) {
+	pool := pgtest.Pool(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	names, err := adapter.NewScopeVersionNames(db)
+	if err != nil {
+		t.Fatalf("构造名称表：%v", err)
+	}
+	named, err := domain.NewScopeVersionName("SYN-SCOPE/ntx@v1", "SYN 范围", "", "OPERATOR/SYN-ISSUER#alice", time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := names.Put(t.Context(), named); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务起名应返回 ErrTransactionRequired，实得：%v", err)
+	}
+}

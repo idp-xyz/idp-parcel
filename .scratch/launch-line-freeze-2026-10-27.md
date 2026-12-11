@@ -287,6 +287,9 @@ Status: Accepted——2026-10-27 用户同意（会话 tops-20 提议：「定�
 - 2026-12-11｜R3 换了做法（用户定要做）：不另立服务产品的参考配置（服务产品除服务形态外都是租户取值，另立一族只装得下身份与形态，采用还要给形态登记加依据格、迁库），改由参考网络目录在原文里声明它指名的服务产品与其服务目的（`service_products`）。发布门与采用时打开那一步都按声明核：只登给某个产品的线路或策略放行，没声明的范围项当服务目的核，每个服务目的与每个声明过的产品都要有线路可走、有恰一份策略可用。还没有哪一版已发布的网络目录用到这一格｜`internal/networkrouting/adapters/registrationjson/adopt.go` 的 `scopeFaults`｜R3 结
 - 2026-12-11｜「运输段声明本公司自营」（分支 `cursor/self-run-segments`）进 main 前的隔离评审：没有挡上线的。页面走查补修一条——段段都声明了自营的网络服务包裹没有供应商一侧，毛利原答判不出，改成毛利就是客户一侧（规则句见 dox/contexts/settlement-accounting.md「缺一侧答判不出」，同笔把「自营段只看关没关段」改对）。不挡上线的：①采用过委托、参与结束时发生项没形成（协议没配全）、随后解除委托的段，未形成册上那一项一直挂着，改声明自营并关段后毛利恒答 `SEGMENT_COST_UNFORMED`，页上指去补协议或给委托换版；绕法是重新采用、等形成、失效、解除再声明；不持锁的登记与补未形成之间的竞态可能落到同一处（疑似，未证）；②声明自营不看段上手工登的实际履约发生项（指明服务方与协议的那条路），毛利照减那笔、数对，但段页写「不形成供应商成本」、委托工作台不列；③段页与声明结果的「段关了即算成本已齐」说过头，未形成册上还挂着的照样拦；④端口注释 `ChargeOccurrenceScopeHold` 说持锁的「三者」，没跟上采用与自营声明也持这把锁；`currentSelfPerformanceCondition` 的注释说按段读共用这一句，实际按段读另写；⑤重复与命名——`SegmentCurrentAdoptionView` 与既有 `SegmentCommissionAdoptionView` 同形，段成本说法另写了一遍自营条件；同一把锁在解除委托里叫 `OccurrenceScope`、新代码里叫 `SegmentLock`；自营的英文名有 selfRun 与 selfPerformance 两套；`adoptionStanding`、`NOT_ADOPTED`、`SEGMENT_UNCOMMISSIONED` 沿用线上名字，意思已含自营；段页上自营两项按授予隐藏、其余动作常显，两种做法并存；⑥没在 dox/decisions.md 记一段（只加读口取值与历史表，判为可逆）｜隔离评审（两轴各一，钉 `e662357d0` 上的未提交改动）｜R3
 - 2026-12-11｜程序退回不认新决定种类的旧版本时，读授予整个失败（`/operators` 答 500、其余各口答 503），管理台用不了。不是缺陷：已定升级只进不退，退回旧版本要连库一起恢复到升级前的备份，见 dox/decisions.md「升级只进不退」｜验收环境升到 `9f610a022` 时，用旧构建连已授予过运段自营两种决定的 IDP-FRESH 库撞上｜不做
+- 2026-12-11｜改归范围只核切换时刻新范围上有没有本产品的区间；那段区间自带终点时改归照样落成，写入到终点那一刻失效，页上不提醒｜`rescopeOne`（`cmd/internal/governanceregistration/rescope.go`）；评审意见｜R3
+- 2026-12-11｜同一项写入在同一秒内再改归一次（改错了想改回）会被拒，要另选一秒：新对照的标识由写入与切换时刻拼成｜`rescopeMappingID`（同上文件）；评审意见｜R3
+- 2026-12-11｜试点治理各册与提议册整个产品实例一本、不带租户列；一个部署服务多个租户时，提议列表与范围名称各租户互相看得见｜`ListProposals`、`ListScopeNames`（`cmd/internal/governanceregistration/desk.go`）；评审意见｜R3
 
 ## 六、docs-consistency/code 队列的复核（2026-10-27，tops-26）
 
