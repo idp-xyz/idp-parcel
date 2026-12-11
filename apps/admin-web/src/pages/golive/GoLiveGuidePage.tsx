@@ -496,7 +496,7 @@ export function GoLiveGuidePage() {
               <button type="button" className="mx-1 text-idpxyz-accent underline" onClick={() => go('stage-admission')}>
                 {pageTitleById['stage-admission']}
               </button>
-              查看本公司已开通的生产写入。
+              查看本公司已放行的生产写入。
             </p>
           </section>
         ) : null}

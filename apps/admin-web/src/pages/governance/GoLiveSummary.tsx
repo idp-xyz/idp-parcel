@@ -14,15 +14,15 @@ export function GoLiveSummary() {
   const next = progress.next === null ? null : progress.steps[progress.next];
   return (
     <section className="space-y-1 rounded border border-idpxyz-border px-3 py-2">
-      <p className="type-body font-semibold text-idpxyz-textBright">上线向导的机检（只供参考，不挡评审）</p>
+      <p className="type-body font-semibold text-idpxyz-textBright">上线向导的自动判断（仅供参考，不影响评审）</p>
       <p className="type-caption text-idpxyz-textMuted">
         {progress.settled
-          ? `共 ${goLiveSteps.length} 步：已完成 ${tally.done}，待做 ${tally.todo}，你的账号判断不了 ${tally.unknown}。`
-          : '正在判断各步…'}
+          ? `共 ${goLiveSteps.length} 步：已完成 ${tally.done}，未完成 ${tally.todo}，当前账号无法判断 ${tally.unknown}。`
+          : '正在判断各步骤…'}
       </p>
       {next && next.state === 'todo' ? (
         <p className="type-body text-idpxyz-text">
-          下一步：第 {next.step.number} 步　{next.step.title}
+          接下来：第 {next.step.number} 步　{next.step.title}
         </p>
       ) : null}
       <Button type="button" variant="ghost" size="sm" onClick={() => (window.location.hash = '#/golive-guide')}>

@@ -1,9 +1,7 @@
 import { labelFor } from '../../vocabulary/status';
-import { formatInstant } from '../catalogue-view';
-import type { AdmissionCoverageResponseBody, AdmissionStandingRecord, StageReviewRecord, SuspensionRecord } from './api';
-import { stageLabel, verdictText } from './stage-review-view';
+import type { AdmissionCoverageResponseBody, AdmissionStandingRecord, SuspensionRecord } from './api';
 
-// 试点治理页「现状」三格与放行表的读法。族与现状两组封闭码取 internal/accessidentity 的 admission_coverage.go；读口出的码没收录时
+// 试点治理页「现状」与放行清单的读法。族与现状两组封闭码取 internal/accessidentity 的 admission_coverage.go；读口出的码没收录时
 // 原样显示——不认识就照实给人看，不猜一个译法。补法里的命令名与子命令以 cmd 下 parcel-governance-register 与
 // parcel-access-register 两个登记工具为准。
 
@@ -26,13 +24,50 @@ export const admissionFamilies: readonly AdmissionFamilyView[] = [
 
 const standingLabels: Record<string, string> = {
   ADMITTED: '已放行',
-  NOT_COVERED: '缺生产权威区间',
-  NOT_MAPPED: '没登准入对照',
+  NOT_COVERED: '未放行 · 范围已定',
+  NOT_MAPPED: '未放行',
   MAPPING_CONFLICT: '准入对照冲突',
 };
 
 export function standingLabel(code: string): string {
   return standingLabels[code] ?? code;
+}
+
+/**
+ * 现状一格的语气：从没办过的是中性（还没办），对照在而区间缺、或对照冲突的是登过却不成立，要人处理。五十几项全标成
+ * 警示色的话，真正登坏了的那几项反而看不出来。
+ */
+export function standingTone(code: string): 'good' | 'warn' | 'bad' | 'muted' {
+  switch (code) {
+    case 'ADMITTED':
+      return 'good';
+    case 'NOT_COVERED':
+      return 'warn';
+    case 'MAPPING_CONFLICT':
+      return 'bad';
+    default:
+      return 'muted';
+  }
+}
+
+const standingNotes: Record<string, string> = {
+  ADMITTED: '已归入对象范围，该范围上有本产品生效中的生产权威区间，这项写入会被接受。',
+  NOT_COVERED: '已归入对象范围，但该范围上没有本产品生效中的生产权威区间，这项写入提交时会被拒绝。放行时只需定生效起点。',
+  NOT_MAPPED: '尚未归入对象范围，这项写入提交时会被拒绝。放行时选定对象范围与生效起点。',
+  // 登记口不收重叠的对照，所以这一态只会来自绕过登记口写进库的数据；页上不给办法，免得把一件要查来历的事做成点一下就过去。
+  MAPPING_CONFLICT: '同一项写入有两行准入对照同时生效，系统不代为选择。经本页登记不会出现这种情况，请联系部署管理员核对数据并结束其中一行。',
+};
+
+// 页上办这件事只有一个词「放行」：没归范围的与归了范围而缺区间的，在办的人看来是同一件事，差别只在要不要选对象范围。
+// 一类里未放行的各项按这一格合计时说的是差在哪——「未放行几项」类别行的进度已经说了。
+const blockedReasonLabels: Record<string, string> = {
+  NOT_COVERED: '范围已定',
+  NOT_MAPPED: '待归范围',
+};
+
+/** 现状一格悬停时的一句解释。 */
+export function standingNote(code: string): string {
+  return standingNotes[code] ?? '';
 }
 
 /** 一项写入的名字：事实类型的词。仓配作业与货主写入那几族的词在用语词典的 admission-requirement 一册，其余在全局表。 */
@@ -154,27 +189,40 @@ export function summarizeCoverage(body: AdmissionCoverageResponseBody): Coverage
   return { total: body.requirements.length, admitted, tallies, blocked };
 }
 
-/** 页头「本公司生产写入」一格。没配置是对整本的确定陈述，不是「零项放行」。 */
-export function coverageHeadline(body: AdmissionCoverageResponseBody): string {
-  if (!body.configured) return '本产品在治理登记册里的身份还没配置：本公司的生产写入一项都不放行';
-  const summary = summarizeCoverage(body);
-  const blocked = summary.total - summary.admitted;
-  const tail = blocked === 0 ? '，全部放行' : `，${blocked} 项未放行`;
-  return `${summary.total} 项中已放行 ${summary.admitted} 项${tail}`;
+/** 放行清单的一行：一项写入连同它此刻的现状。放行的也列，人才能核「这一项到底开没开」。 */
+export interface CoverageRow extends BlockedWrite {
+  familyCode: string;
+  standing: string;
+  objectScope?: string;
 }
 
-/** 页头「最近阶段决定」一格：取决定时间最晚的那一条（读口缺省序的头一行）。没有时如实说没有。 */
-export function latestDecisionLine(reviews: readonly StageReviewRecord[]): { headline: string; detail?: string } {
-  const latest = reviews[0];
-  if (latest === undefined) return { headline: '还没有阶段决定' };
-  return {
-    headline: `${verdictText(latest)} · ${stageLabel(latest.stage)}阶段评审 · ${formatInstant(latest.decidedAt)} 决定`,
-    detail: `评审目标 ${latest.objective}`,
-  };
+/** 读口给的每一项各成一行，次序照读口。 */
+export function coverageRows(body: AdmissionCoverageResponseBody): CoverageRow[] {
+  return body.requirements.map((standing) => ({
+    key: `${standing.capability}:${standing.factKind}`,
+    label: requirementLabel(standing),
+    capability: standing.capability,
+    code: standing.factKind,
+    familyCode: standing.family,
+    standing: standing.standing,
+    objectScope: standing.objectScope,
+  }));
+}
+
+/** 一族没放行的各项卡在哪几格、各几项：族那一行收起时也看得到原因，不必展开才知道差的是对照还是区间。 */
+export function blockedReasonsOf(summary: CoverageSummary, familyCode: string): { standing: string; label: string; count: number }[] {
+  const reasons: { standing: string; label: string; count: number }[] = [];
+  for (const group of summary.blocked) {
+    if (group.family.code !== familyCode) continue;
+    const reason = reasons.find((each) => each.standing === group.standing);
+    if (reason) reason.count += group.writes.length;
+    else reasons.push({ standing: group.standing, label: blockedReasonLabels[group.standing] ?? standingLabel(group.standing), count: group.writes.length });
+  }
+  return reasons;
 }
 
 /**
- * 页头「暂停」一格：名下没有恢复决定的暂停里，生效时间已到的算生效中，未到的算待生效。读口只交回第一页时，条数按 total
+ * 现状「暂停状态」一格：名下没有恢复决定的暂停里，生效时间已到的算生效中，未到的算待生效。读口只交回第一页时，条数按 total
  * 说「共几条未恢复」，范围只列这一页里的。
  */
 export function suspensionLine(rows: readonly SuspensionRecord[], total: number | null, now: Date): { headline: string; detail?: string } {

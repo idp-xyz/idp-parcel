@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { feedbackFor } from '../../components/action-feedback';
 import { primaryActionClass } from '../../components/primary-action';
-import { statusToneText } from '../../components/status-tone';
-import { formatInstant } from '../catalogue-view';
+import { StatusPill } from '../../components/StatusPill';
+import type { StatusTone } from '../../components/status-tone';
 import { operatorLabel } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { useMayMakeDecision } from '../use-operator-grants';
-import { confirmProposal, listProposals, withdrawProposal, type ApiResult, type ProposalListBody, type ProposalRecord } from './registration-api';
+import { confirmProposal, withdrawProposal, type ApiResult, type ProposalListBody, type ProposalRecord } from './registration-api';
 import {
   operatorKeyOf,
   proposalActions,
@@ -18,9 +18,15 @@ import {
   type AnswerView,
 } from './registration-forms';
 import { AnswerBanner } from './AnswerBanner';
+import { useScopeNames } from './ScopeNames';
+import { ProposalContent } from './ProposalContent';
+import { Instant } from './record-parts';
 
-// 两人规则的提议册：阶段评审、恢复与接管由一位操作者提议，另一位确认时才交登记册。提议人看到「撤回」，别人看到「确认」；
-// 确认人照提议里那份内容原样落册，内容在「看提议内容」里，确认前看过。摆不摆按钮只是呈现，服务端照样判授予与两人规则。
+// 两人规则的提议册：阶段评审、恢复、接管与改归范围由一位操作者提议，另一位确认时才交登记册。提议人看到「撤回」，别人看到「确认」；
+// 确认人照提议里那份内容原样登记，内容在「查看提议内容」里，确认前看过。待确认的排在上面，已结束的收在下面一格里——
+// 人来这里是办事的，不是翻旧账。摆不摆按钮只是呈现，服务端照样判授予与两人规则。
+
+const pillTone: Record<StatusTone, 'good' | 'info' | 'warn' | 'bad'> = { success: 'good', info: 'info', warning: 'warn', danger: 'bad' };
 
 function ProposalItem({
   proposal,
@@ -36,6 +42,7 @@ function ProposalItem({
   onChanged: () => void;
 }) {
   const names = useOperatorNames();
+  const scopeNames = useScopeNames();
   const [armed, setArmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [answer, setAnswer] = useState<AnswerView | null>(null);
@@ -53,88 +60,105 @@ function ProposalItem({
   };
 
   return (
-    <li className="space-y-2 rounded border border-idpxyz-border p-3">
-      <p className="type-body leading-5">
-        <span className="font-semibold text-idpxyz-textBright">{proposalCommandLabels[proposal.command] ?? proposal.command}</span>
-        <span className={`ml-2 ${statusToneText[state.tone]}`}>{state.label}</span>
-        <span className="ml-2 font-mono break-all text-idpxyz-text">{proposalSummary(proposal)}</span>
-      </p>
-      <p className="type-caption text-idpxyz-textMuted">
-        {who(proposal.proposedBy)} 于 {formatInstant(proposal.proposedAt)} 提议
-        {proposal.closedBy ? ` · ${who(proposal.closedBy)} 于 ${proposal.closedAt ? formatInstant(proposal.closedAt) : '—'} ${state.label}` : ''}
-        {proposal.outcome ? ` · 登记册答 ${proposal.outcome}` : ''}
-      </p>
-      {proposal.outcomeDetail && proposal.state === 'REFUSED' ? (
-        <p className="font-mono type-caption whitespace-pre-wrap break-words text-idpxyz-text">{proposal.outcomeDetail}</p>
-      ) : null}
-      <details>
-        <summary className="cursor-pointer type-caption text-idpxyz-textMuted">看提议内容（确认时原样落册的就是这一份）</summary>
-        <pre className="mt-1 max-h-72 overflow-auto rounded bg-idpxyz-editor p-2 font-mono type-caption text-idpxyz-text">
-          {JSON.stringify(proposal.payload, null, 2)}
-        </pre>
-      </details>
-      {actions.note ? <p className="type-caption text-idpxyz-textMuted">{actions.note}</p> : null}
-      <div className="flex flex-wrap gap-2">
-        {actions.mayConfirm && mayConfirm ? (
-          armed ? (
-            <>
-              <Button type="button" size="sm" className={primaryActionClass} disabled={pending} onClick={() => void act('确认')}>
-                {pending ? '确认中…' : '确认落册'}
+    <li className="py-3 first:pt-0 last:pb-0">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className="type-body font-bold text-idpxyz-textBright">{proposalCommandLabels[proposal.command] ?? proposal.command}</span>
+            <StatusPill label={state.label} tone={pillTone[state.tone]} />
+          </p>
+          <p className="mt-1 break-all type-body text-idpxyz-text">{proposalSummary(proposal, (scope) => scopeNames.get(scope)?.name ?? scope)}</p>
+          <p className="mt-0.5 type-caption text-idpxyz-textMuted">
+            {who(proposal.proposedBy)} 提议于 <Instant value={proposal.proposedAt} />
+            {proposal.closedBy ? (
+              <>
+                {' '}
+                · {who(proposal.closedBy)} {state.label}
+                {proposal.closedAt ? (
+                  <>
+                    于 <Instant value={proposal.closedAt} />
+                  </>
+                ) : null}
+              </>
+            ) : null}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          {actions.mayConfirm && mayConfirm ? (
+            armed ? (
+              <>
+                <Button type="button" size="sm" className={primaryActionClass} disabled={pending} onClick={() => void act('确认')}>
+                  {pending ? '确认中…' : '确认登记'}
+                </Button>
+                <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setArmed(false)}>
+                  取消
+                </Button>
+              </>
+            ) : (
+              <Button type="button" size="sm" variant="outline" onClick={() => setArmed(true)}>
+                确认
               </Button>
-              <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setArmed(false)}>
-                再看看
-              </Button>
-            </>
-          ) : (
-            <Button type="button" size="sm" variant="outline" onClick={() => setArmed(true)}>
-              确认
+            )
+          ) : null}
+          {actions.mayWithdraw && mayWithdraw ? (
+            <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void act('撤回')}>
+              {pending ? '撤回中…' : '撤回'}
             </Button>
-          )
-        ) : null}
-        {actions.mayWithdraw && mayWithdraw ? (
-          <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => void act('撤回')}>
-            {pending ? '撤回中…' : '撤回'}
-          </Button>
-        ) : null}
+          ) : null}
+        </div>
       </div>
-      {answer ? <AnswerBanner view={answer} /> : null}
+      {actions.note ? <p className="mt-1.5 type-caption text-idpxyz-textMuted">{actions.note}</p> : null}
+      {proposal.outcomeDetail && proposal.state === 'REFUSED' ? (
+        <p className="mt-1.5 whitespace-pre-wrap break-words font-mono type-caption text-idpxyz-text">{proposal.outcomeDetail}</p>
+      ) : null}
+      {/* 等人确认的默认展开：确认人该先看到这一份会登记什么，不该靠他想起来去点开。 */}
+      <details className="mt-2" open={proposal.state === 'PENDING' ? true : undefined}>
+        <summary className="cursor-pointer select-none type-caption text-idpxyz-textMuted hover:text-idpxyz-text">
+          提议内容{proposal.state === 'PENDING' ? '（确认时按此原样登记）' : proposal.outcome ? `（登记结果 ${proposal.outcome}）` : ''}
+        </summary>
+        <div className="mt-2 border-l-2 border-idpxyz-border pl-3">
+          <ProposalContent proposal={proposal} />
+        </div>
+      </details>
+      {answer ? (
+        <div className="mt-2">
+          <AnswerBanner view={answer} />
+        </div>
+      ) : null}
     </li>
   );
 }
 
-export function ProposalsPanel({ reloadKey, me, onChanged }: { reloadKey: number; me: string | null; onChanged: () => void }) {
-  const [answer, setAnswer] = useState<ApiResult<ProposalListBody> | null>(null);
-  const [tick, setTick] = useState(0);
+export function ProposalsPanel({ answer, me, onChanged }: { answer: ApiResult<ProposalListBody> | null; me: string | null; onChanged: () => void }) {
   const mayConfirm = useMayMakeDecision('GOVERNANCE_CONFIRMATION');
   const mayWithdraw = useMayMakeDecision('GOVERNANCE_PROPOSAL_WITHDRAWAL');
-  useEffect(() => {
-    let cancelled = false;
-    void listProposals().then((result) => {
-      if (!cancelled) setAnswer(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey, tick]);
+  // 重读在途时照旧摆上一次答到的：清成「读取中」会把刚点完确认的那一条连同它的答复一起卸掉。
+  const [shown, setShown] = useState(answer);
+  if (answer !== null && answer !== shown) setShown(answer);
 
-  if (answer === null) return <p className="type-body text-idpxyz-textMuted">正在读取提议…</p>;
-  if (answer.kind !== 'outcome') return <AnswerBanner view={{ tone: 'warning', headline: `读不到提议：${feedbackFor(answer, '读取').text}`, lines: [] }} />;
-  if (answer.body.proposals.length === 0) return <p className="type-body text-idpxyz-textMuted">还没有提议。阶段评审、恢复与接管在这里由一人提议、另一人确认。</p>;
+  if (shown === null) return <p className="type-body text-idpxyz-textMuted">正在读取提议…</p>;
+  if (shown.kind !== 'outcome') return <AnswerBanner view={{ tone: 'warning', headline: `未能读取提议：${feedbackFor(shown, '读取').text}`, lines: [] }} />;
+  const open = shown.body.proposals.filter((proposal) => proposal.state === 'PENDING');
+  const closed = shown.body.proposals.filter((proposal) => proposal.state !== 'PENDING');
+  const item = (proposal: ProposalRecord) => (
+    <ProposalItem key={proposal.proposalId} proposal={proposal} me={me} mayConfirm={mayConfirm} mayWithdraw={mayWithdraw} onChanged={onChanged} />
+  );
   return (
-    <ul className="space-y-3">
-      {answer.body.proposals.map((proposal) => (
-        <ProposalItem
-          key={proposal.proposalId}
-          proposal={proposal}
-          me={me}
-          mayConfirm={mayConfirm}
-          mayWithdraw={mayWithdraw}
-          onChanged={() => {
-            setTick((value) => value + 1);
-            onChanged();
-          }}
-        />
-      ))}
-    </ul>
+    <div>
+      {open.length === 0 ? (
+        <div>
+          <p className="type-body text-idpxyz-text">没有待确认的提议。</p>
+          <p className="mt-1 type-caption leading-5 text-idpxyz-textMuted">阶段评审、恢复、接管与改归范围由一人发起提议，另一位操作者在这里确认后才登记。</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-idpxyz-border">{open.map(item)}</ul>
+      )}
+      {closed.length > 0 ? (
+        <details className="mt-3 border-t border-idpxyz-border pt-3">
+          <summary className="cursor-pointer select-none type-caption text-idpxyz-textMuted hover:text-idpxyz-text">已结束的提议 {closed.length} 条</summary>
+          <ul className="mt-3 divide-y divide-idpxyz-border">{closed.map(item)}</ul>
+        </details>
+      ) : null}
+    </div>
   );
 }

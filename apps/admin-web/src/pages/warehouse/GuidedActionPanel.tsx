@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Textarea } from '@idpxyz/ui-primitives';
+import { InstantInput } from '../../components/guided-form/InstantInput';
 import { primaryActionClass } from '../../components/primary-action';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import {
@@ -102,21 +103,7 @@ function FieldControl({
           ))}
         </select>
       ) : field.kind === 'datetime' ? (
-        <div className="flex gap-1.5">
-          <Input
-            className="flex-1 font-mono"
-            value={text}
-            placeholder={field.placeholder ?? '2026-11-24T08:00:00Z'}
-            onChange={(event) => onChange(event.target.value)}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onChange(new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'))}
-          >
-            填此刻
-          </Button>
-        </div>
+        <InstantInput value={text} onChange={onChange} />
       ) : field.kind === 'date' ? (
         <Input type="date" className="font-mono" value={text} onChange={(event) => onChange(event.target.value)} />
       ) : field.kind === 'string-list' || field.kind === 'json' ? (

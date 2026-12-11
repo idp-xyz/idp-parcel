@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
+import { InstantInput } from './InstantInput';
 import { emptyRowFor, fieldValueOf, guidedFieldShown, suggestionsOf, type GuidedFieldSpec, type GuidedFormValues, type GuidedSelectOption } from './guided-forms';
 
 const selectClass =
@@ -140,18 +141,7 @@ function ScalarField({
           ))}
         </select>
       ) : field.kind === 'datetime' ? (
-        <div className="flex gap-1.5">
-          <Input
-            id={id}
-            className="flex-1 font-mono"
-            value={text}
-            placeholder={field.placeholder ?? '2026-11-24T08:00:00Z'}
-            onChange={(event) => onChange(event.target.value)}
-          />
-          <Button type="button" variant="outline" onClick={() => onChange(new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'))}>
-            填此刻
-          </Button>
-        </div>
+        <InstantInput id={id} value={text} onChange={onChange} />
       ) : field.kind === 'date' ? (
         <Input id={id} type="date" className="font-mono" value={text} onChange={(event) => onChange(event.target.value)} />
       ) : field.kind === 'minute-of-day' ? (

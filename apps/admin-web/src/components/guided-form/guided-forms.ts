@@ -353,7 +353,7 @@ function parseField(
     case 'datetime':
       // 服务端按 RFC 3339 解：秒与时区都要有。只查「能解析」会放过 2026-11-24T08:00 这种，到服务端才被整份拒掉。
       if (!rfc3339Pattern.test(trimmed) || Number.isNaN(Date.parse(trimmed))) {
-        errors[errorKey] = `${field.label}请写全秒与时区（如 2026-11-24T08:00:00Z 或 2026-11-24T16:00:00+08:00）`;
+        errors[errorKey] = `${field.label}不是一个完整的时刻，请重新选择日期与时间`;
         return { present: false, value: undefined };
       }
       return { present: true, value: trimmed };

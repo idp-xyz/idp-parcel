@@ -1,16 +1,20 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
-import { buildGuidedPayload, initialGuidedValues, type GuidedFormValues } from '../../components/guided-form/guided-forms';
+import { buildGuidedPayload, guidedValuesAfterChange, initialGuidedValues, type GuidedFormValues } from '../../components/guided-form/guided-forms';
 import type { AdmissionCoverageResponseBody } from './api';
 import type { ProposalRecord } from './registration-api';
 import {
   goLiveTally,
+  formWithContext,
   instantNow,
   openingPayloadOf,
   openingStepView,
   proposalActions,
   proposalAnswerView,
+  proposalCommandLabels,
   proposalSummary,
+  rescopeItemLabels,
+  rescopePayloadOf,
   registrationAnswerView,
   resumptionForm,
   scopesInUse,
@@ -18,6 +22,8 @@ import {
   stageReviewForm,
   suspensionForm,
   takeoverForm,
+  formSections,
+  writeOptionsOf,
 } from './registration-forms';
 
 const writes = [
@@ -46,6 +52,95 @@ test('开通请求核对象范围、起点与依据，逐项带上坐标', () =>
   equal(instantNow(new Date('2026-12-10T08:00:00.123Z')), '2026-12-10T08:00:00Z');
 });
 
+// Covers: 改归范围的提议载荷三格都要有，所选各项至少有一项不在新范围上，切换时刻不早于此刻；提议列表上读得出办的是什么。
+test('改归范围核新范围、切换时刻与依据，不追溯', () => {
+  const now = new Date('2026-12-11T08:00:00Z');
+  const placed = writes.map((write) => ({ ...write, objectScope: 'SYN-SCOPE/ops@v1' }));
+  const draft = { toScope: ' SYN-SCOPE/ops@v2 ', switchAt: '2026-12-11T10:00:00Z', basis: ' SYN-BASIS/review-2 ' };
+  const built = rescopePayloadOf(draft, placed, now);
+  ok('payload' in built);
+  deepEqual(built.payload, {
+    toScope: 'SYN-SCOPE/ops@v2',
+    switchAt: '2026-12-11T10:00:00Z',
+    basis: 'SYN-BASIS/review-2',
+    items: [
+      { capability: 'OPERATION_DECISION', factKind: 'LOAD_ASSIGNMENT' },
+      { capability: 'OPERATION_DECISION', factKind: 'WAVE_RELEASE' },
+    ],
+  });
+  ok('problem' in rescopePayloadOf(draft, [], now));
+  ok('problem' in rescopePayloadOf({ ...draft, toScope: '' }, placed, now));
+  ok('problem' in rescopePayloadOf({ ...draft, toScope: 'SYN-SCOPE/ops@v1' }, placed, now));
+  ok('problem' in rescopePayloadOf({ ...draft, switchAt: '' }, placed, now));
+  ok('problem' in rescopePayloadOf({ ...draft, switchAt: '2026-12-11T07:59:59Z' }, placed, now));
+  ok('problem' in rescopePayloadOf({ ...draft, basis: ' ' }, placed, now));
+  equal(rescopeItemLabels(built.payload).length, 2);
+  equal(
+    proposalSummary({ proposalId: 'SYN-P', command: 'admission-rescope', payload: built.payload, proposedBy: 'OPERATOR/syn#a', proposedAt: '2026-12-11T08:00:00Z', state: 'PENDING' }),
+    '2 项写入改归 SYN-SCOPE/ops@v2',
+  );
+  equal(proposalCommandLabels['admission-rescope'], '改归范围');
+});
+
+// Covers: 页上打开表单时，能力与事实种类两格换成一个「写入项」下拉，选中一项把那两格带进报文；范围格挂上已有的范围；
+// 没有候选时表单原样。提议摘要里的范围按名称写。
+test('表单挂上页上的候选', () => {
+  const context = {
+    writes: [
+      { capability: 'OPERATION_DECISION', factKind: 'LOAD_ASSIGNMENT', label: '装载分派' },
+      { capability: 'OPERATION_DECISION', factKind: 'WAVE_RELEASE', label: '放波次' },
+    ],
+    scopes: [{ value: 'SYN-SCOPE/ops@v1', label: '运营决定 第一版' }],
+    authorities: ['SYN-AUTH/parcel'],
+  };
+  const form = formWithContext(takeoverForm, context);
+  const paths = form.fields.map((field) => field.path);
+  ok(paths.includes('interval.write'));
+  const write = form.fields.find((field) => field.path === 'interval.write');
+  ok(write?.local && write.required && write.options?.length === 2);
+  ok(form.fields.find((field) => field.path === 'interval.capability')?.carried);
+  ok(form.fields.find((field) => field.path === 'interval.factKind')?.carried);
+  deepEqual(write?.fills?.('OPERATION_DECISION:WAVE_RELEASE', {}), { 'interval.capability': 'OPERATION_DECISION', 'interval.factKind': 'WAVE_RELEASE' });
+  deepEqual(write?.fills?.('', {}), { 'interval.capability': '', 'interval.factKind': '' });
+  deepEqual(form.fields.find((field) => field.path === 'interval.objectScope')?.suggestions, context.scopes);
+  deepEqual(form.fields.find((field) => field.path === 'interval.authority')?.suggestions, [{ value: 'SYN-AUTH/parcel', label: 'SYN-AUTH/parcel' }]);
+  ok(formSections.takeover.some((section) => section.paths.includes('interval.write')));
+  // 对话框改值走 guidedValuesAfterChange：选中一项，两格落进表单值，报文里是那两格、没有「写入项」这一格。
+  const picked = guidedValuesAfterChange(form.fields, initialGuidedValues(form.fields), 'interval.write', 'OPERATION_DECISION:WAVE_RELEASE');
+  equal(picked['interval.capability'], 'OPERATION_DECISION');
+  const built = buildGuidedPayload(form, picked);
+  ok(!built.ok && built.errors['interval.write'] === undefined && built.errors['interval.capability'] === undefined && built.errors['interval.factKind'] === undefined);
+  const untouched = buildGuidedPayload(form, initialGuidedValues(form.fields));
+  ok(!untouched.ok && untouched.errors['interval.write'] !== undefined);
+
+  const review = formWithContext(stageReviewForm, context);
+  ok(!review.fields.find((field) => field.path === 'grantedInterval.write')?.required);
+  deepEqual(review.fields.find((field) => field.path === 'candidateSet.scope')?.suggestions, context.scopes);
+  // 偏差行里的「scope」说的是哪里没达标，不是范围：不挂范围候选。
+  const deviations = review.fields.find((field) => field.path === 'review.deviations');
+  equal(deviations?.rowFields?.find((field) => field.path === 'scope')?.suggestions, undefined);
+
+  deepEqual(formWithContext(takeoverForm, { writes: [], scopes: [], authorities: [] }).fields, takeoverForm.fields);
+  deepEqual(
+    writeOptionsOf({
+      outcome: 'ADMISSION_COVERAGE_ANSWERED',
+      configured: true,
+      requirements: [
+        { family: 'SYN_A', capability: 'SYN_CAP_A', factKind: 'SYN_SAME', standing: 'ADMITTED' },
+        { family: 'SYN_B', capability: 'SYN_CAP_B', factKind: 'SYN_SAME', standing: 'NOT_MAPPED' },
+      ],
+    } as AdmissionCoverageResponseBody).map((write) => write.label),
+    ['SYN_SAME（SYN_CAP_A）', 'SYN_SAME（SYN_CAP_B）'],
+  );
+  equal(
+    proposalSummary(
+      { proposalId: 'SYN-P', command: 'admission-rescope', payload: { toScope: 'SYN-SCOPE/ops@v1', items: [] }, proposedBy: 'OPERATOR/syn#a', proposedAt: '2026-12-11T08:00:00Z', state: 'PENDING' },
+      (scope) => (scope === 'SYN-SCOPE/ops@v1' ? '运营决定 第一版' : scope),
+    ),
+    '0 项写入改归 运营决定 第一版',
+  );
+});
+
 // Covers: 对象范围的候选是本公司对照已经用着的，去重、按出现次序；开通各步的状态有词有色调。
 test('对象范围候选与开通各步的读法', () => {
   const body: AdmissionCoverageResponseBody = {
@@ -71,7 +166,7 @@ test('对象范围候选与开通各步的读法', () => {
   equal(suggestedScope(null, [wave]), '');
   equal(openingStepView({ state: 'LANDED', conflicts: [] }).tone, 'success');
   equal(openingStepView({ state: 'REFUSED', conflicts: ['x'] }).tone, 'danger');
-  equal(openingStepView({ state: 'NOT_REACHED', conflicts: [] }).label, '没走到');
+  equal(openingStepView({ state: 'NOT_REACHED', conflicts: [] }).label, '未执行');
   equal(openingStepView({ state: 'SYN_NEW', conflicts: [] }).label, 'SYN_NEW');
 });
 
@@ -225,7 +320,7 @@ test('恢复与接管的盘点', () => {
   ok(!takeover.ok && takeover.errors['interval.authority'] !== undefined && takeover.errors.stopEvidence !== undefined);
 });
 
-// Covers: 登记答复的读法：已登记、已入册待续办、登记册没收（冲突逐条）、输入被拒带原话。
+// Covers: 登记答复的读法：已登记、已入册待续办、登记未被接受（冲突逐条）、输入被拒带原话。
 test('登记答复的读法', () => {
   const base = { message: 'suspend: SUSPENSION_RECORDED', conflicts: [], continuations: [] };
   equal(registrationAnswerView({ ...base, verdict: 'REGISTERED', outcome: 'SUSPENSION_RECORDED', landed: true }).tone, 'success');
@@ -281,4 +376,18 @@ test('提议人撤回、别人确认，自己确认的拒绝说清规则', () =>
 // Covers: 阶段评审旁边那一行机检按状态点数。
 test('上线向导机检点数', () => {
   deepEqual(goLiveTally(['done', 'done', 'todo', 'unknown', 'loading']), { done: 2, todo: 1, unknown: 1 });
+});
+
+// Covers: 表单分组只管摆法——每组点的格都在字段定义里，每一格恰好归一组；漏一格它会被排到最后、多一格是写错了名字。
+// 对的是页上打开时的那一份：挂上候选后多出来的「写入项」一格也要有组可归。
+test('表单分组与字段定义逐格对得上', () => {
+  const context = { writes: [{ capability: 'SYN_CAP', factKind: 'SYN_FACT', label: 'SYN 写入' }], scopes: [], authorities: [] };
+  const definitions = { suspend: suspensionForm, 'stage-review': stageReviewForm, resume: resumptionForm([]), takeover: takeoverForm };
+  for (const [command, sections] of Object.entries(formSections)) {
+    const grouped = sections.flatMap((section) => [...section.paths]).sort();
+    const defined = formWithContext(definitions[command as keyof typeof definitions], context)
+      .fields.map((field) => field.path)
+      .sort();
+    deepEqual(grouped, defined, command);
+  }
 });

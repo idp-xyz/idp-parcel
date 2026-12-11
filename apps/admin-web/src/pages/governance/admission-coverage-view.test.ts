@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import type { AdmissionCoverageResponseBody, StageReviewRecord, SuspensionRecord } from './api';
+import type { AdmissionCoverageResponseBody, SuspensionRecord } from './api';
 import {
   coordinateText,
   admissionRemedy,
-  coverageHeadline,
-  latestDecisionLine,
+  blockedReasonsOf,
+  coverageRows,
+  standingTone,
   requirementLabel,
   standingLabel,
   summarizeCoverage,
@@ -51,7 +52,14 @@ test('放行情况按族点数，未放行的按格与对象范围归组', () =>
   );
   deepEqual(summary.blocked[1].writes[0], { key: 'WORK_FACT_REGISTRATION:PICK', label: '拣货确认', capability: 'WORK_FACT_REGISTRATION', code: 'PICK' });
   equal(summary.blocked[1].remedy.note.includes('SYN-SCOPE/warehouse'), true);
-  equal(coverageHeadline(body), '6 项中已放行 1 项，5 项未放行');
+});
+
+// Covers: 一族没放行的原因按格合计——同一格落在两个对象范围上的并成一句；全放行的族没有原因。
+test('一族未放行的原因按格合计', () => {
+  const summary = summarizeCoverage(body);
+  deepEqual(blockedReasonsOf(summary, 'WORK_FACT'), [{ standing: 'NOT_COVERED', label: '范围已定', count: 3 }]);
+  deepEqual(blockedReasonsOf(summary, 'OPERATION_DECISION'), [{ standing: 'NOT_MAPPED', label: '待归范围', count: 1 }]);
+  deepEqual(blockedReasonsOf(summary, 'SYN_ABSENT'), []);
 });
 
 // Covers: 三格未放行各有自己的离线命令；缺区间的补法点名对照指到的对象范围；放行的没有补法。
@@ -67,40 +75,11 @@ test('每一格未放行的补法', () => {
   equal(admissionRemedy(body.requirements[4])?.command, 'parcel-access-register admission-scope-mapping-register -input <登记文件>');
   equal(admissionRemedy(body.requirements[5])?.command, 'parcel-access-register admission-scope-mapping-end -input <登记文件>');
   equal(admissionRemedy(body.requirements[3]), null);
-  equal(standingLabel('NOT_COVERED'), '缺生产权威区间');
+  equal(standingLabel('NOT_COVERED'), '未放行 · 范围已定');
+  equal(standingLabel('NOT_MAPPED'), '未放行');
   equal(standingLabel('SYN_UNKNOWN'), 'SYN_UNKNOWN');
   equal(requirementLabel({ factKind: 'LOAD_ASSIGNMENT' }), '装载分派');
   equal(requirementLabel({ factKind: 'RETURN_DISPOSITION' }), '退货处置');
-});
-
-// Covers: 没配置是确定陈述，不说「零项放行」；全部放行时说全部放行。
-test('页头放行一格：没配置与全部放行', () => {
-  equal(coverageHeadline({ ...body, configured: false, at: undefined, requirements: [] }), '本产品在治理登记册里的身份还没配置：本公司的生产写入一项都不放行');
-  equal(coverageHeadline({ ...body, requirements: [body.requirements[3]] }), '1 项中已放行 1 项，全部放行');
-});
-
-const review: StageReviewRecord = {
-  objective: 'SYN-OBJ-SHADOW',
-  candidateSetId: 'SYN-CS-1',
-  stage: 'SHADOW_RUN',
-  scope: 'SYN-SCOPE@v1',
-  parameters: 'SYN-PARAM@v1',
-  rules: 'SYN-RULES@v1',
-  evidencePack: 'SYN-EVIDENCE',
-  verdict: 'NO_GO',
-  disposition: 'FIX_AND_REASSESS',
-  deviations: [],
-  decidedBy: 'SYN-DECIDER',
-  decidedAt: '2026-12-10T02:00:00Z',
-  effectiveAt: '2026-12-10T02:00:00Z',
-};
-
-// Covers: 最近阶段决定取头一行，带结论、评审时所处阶段与决定时间；没有时如实说没有。
-test('页头最近阶段决定一格', () => {
-  deepEqual(latestDecisionLine([]), { headline: '还没有阶段决定' });
-  const line = latestDecisionLine([review, { ...review, verdict: 'GO', disposition: undefined }]);
-  equal(line.headline.startsWith('No-Go · 修复后重评 · 影子运行阶段评审 · '), true);
-  equal(line.detail, '评审目标 SYN-OBJ-SHADOW');
 });
 
 const suspension: SuspensionRecord = {
@@ -116,7 +95,7 @@ const suspension: SuspensionRecord = {
 };
 
 // Covers: 未恢复的暂停按生效时间分生效中与待生效；超过一页时按 total 报总数；没有时说没有生效中的暂停。
-test('页头暂停一格', () => {
+test('现状暂停状态一格', () => {
   const now = new Date('2026-12-10T06:00:00Z');
   deepEqual(suspensionLine([], 0, now), { headline: '没有生效中的暂停' });
   const later = { ...suspension, suspensionId: 'SYN-SUS-2', scope: 'SYN-SCOPE@v2', effectiveAt: '2026-12-11T00:00:00Z' };
@@ -124,4 +103,18 @@ test('页头暂停一格', () => {
   equal(line.headline, '1 项生效中，1 项待生效');
   equal(line.detail, '拦的是这些范围版本上的新委托纳入：SYN-SCOPE@v1、SYN-SCOPE@v2');
   equal(suspensionLine([suspension], 3, now).headline, '1 项生效中（共 3 条未恢复，这里列前 1 条）');
+});
+
+// Covers: 放行清单一项一行，放行的也在；语气分三档——没办过的中性、登过却不成立的警示或危险。
+test('放行清单逐项成行，现状分语气', () => {
+  const rows = coverageRows(body);
+  equal(rows.length, 6);
+  deepEqual(
+    rows.filter((row) => row.familyCode === 'OPERATION_DECISION').map((row) => [row.key, row.standing, row.objectScope]),
+    [
+      ['OPERATION_DECISION:LOAD_ASSIGNMENT', 'ADMITTED', 'SYN-SCOPE/ops'],
+      ['OPERATION_DECISION:SYN_UNKNOWN_KIND', 'NOT_MAPPED', undefined],
+    ],
+  );
+  deepEqual(['ADMITTED', 'NOT_MAPPED', 'NOT_COVERED', 'MAPPING_CONFLICT'].map(standingTone), ['good', 'muted', 'warn', 'bad']);
 });

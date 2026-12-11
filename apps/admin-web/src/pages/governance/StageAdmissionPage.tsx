@@ -1,30 +1,19 @@
-import { useState, type ReactNode } from 'react';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@idpxyz/ui-primitives';
-import {
-  DetailPageTemplate,
-  type DetailSection,
-  type TemplateViewState,
-} from '../../templates';
+import { useRef, useState, type ReactNode } from 'react';
+import { PauseCircle, RefreshCw } from 'lucide-react';
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from '@idpxyz/ui-patterns';
+import { Button, Tabs, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
+import type { TemplateViewState } from '../../templates';
+import { StateSlot } from '../../templates/state-slot';
 import { moduleInfoById } from '../../navigation';
+import { StatusPill } from '../../components/StatusPill';
+import { statusToneBanner, statusToneText } from '../../components/status-tone';
 import type { ApiResult } from '../catalogue-api';
 import type { CataloguePage } from '../catalogue-query';
-import { formatInstant, formatRange } from '../catalogue-view';
-import { CursorPager, pastFirstPage } from '../shipment-request/cursor-pager';
+import { formatInstant } from '../catalogue-view';
+import { CursorPagerBar, pastFirstPage } from '../shipment-request/cursor-pager';
 import { useCatalogueCursor, type CatalogueCursor } from '../use-catalogue-cursor';
 import { useRegisterRead } from '../use-register-read';
+import { stageLabel } from './stage-review-view';
 import {
   listAuthorityIntervals,
   listResumptions,
@@ -35,28 +24,21 @@ import {
   readLatestStageReviews,
   readUnresumedSuspensions,
   type AdmissionCoverageResponseBody,
-  type AuthorityIntervalRecord,
   type GovernanceRegisterConditions,
-  type ResumptionRecord,
-  type StageReviewRecord,
-  type SuspensionRecord,
-  type TakeoverRecord,
 } from './api';
-import { deviationLines, stageLabel, verdictText } from './stage-review-view';
-import {
-  coverageHeadline,
-  latestDecisionLine,
-  summarizeCoverage,
-  suspensionLine,
-  type CoverageSummary,
-} from './admission-coverage-view';
-import { BlockedWritesPanel } from './BlockedWritesPanel';
+import { summarizeCoverage, suspensionLine } from './admission-coverage-view';
+import { AdmissionCoveragePanel } from './AdmissionCoveragePanel';
 import { GovernanceActions } from './GovernanceActions';
 import { ProposalsPanel } from './ProposalsPanel';
-import { scopesInUse, suggestedScope } from './registration-forms';
+import { EmptyRegister } from './record-parts';
+import { AuthorityIntervalTable, ResumptionRecords, StageReviewRecords, SuspensionRecords, TakeoverRecords, VerdictPill, verdictRemark } from './register-records';
+import { listProposals, listScopeNames } from './registration-api';
+import { ScopeNameDialog, ScopeNamesProvider } from './ScopeNames';
+import { knownScopes, scopeNamesOf } from './scope-names';
+import { useMayMakeDecision } from '../use-operator-grants';
+import { SidePane } from './SidePane';
+import { scopesInUse, suggestedScope, writeOptionsOf } from './registration-forms';
 import { useActingOperator } from './use-acting-operator';
-import { PrincipalRef } from '../../components/PrincipalRef';
-import { labelFor } from '../../vocabulary/status';
 
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['stage-admission'];
@@ -69,130 +51,55 @@ const info = moduleInfoById['stage-admission'];
 // 是页面没把作用域说出口。本页依 ADR-0083 Decision 四明示：登记的是产品实例级治理
 // 事实（本产品此刻拿什么去评审、谁在写生产），不按租户隔离。
 //
-// 仍选 DetailPageTemplate：治理者看的是「这个产品实例」一个对象，不是从队列里逐条消化的复核件。页分两签：「概要」答现状——
-// 最近一次阶段决定、有没有生效中的暂停、本公司的生产写入放行了哪些、没放行的卡在哪一步并就地开通；「登记记录」是
-// 五册原文，阶段决定排头。只摆五册时这一页读起来像日志：人要的是「现在能不能写生产」，得自己拿区间册去对，而那一问的另一半
-// （准入对照）根本不在这五册里。放行情况读准入现状读口，按本会话所在公司作答；阶段决定与暂停是整个产品实例一本。
+// 版式照公司主体页：页头、一行现状、下面左右两栏，都从同一条左边线起、占满屏幕。左栏是办事与查册的地方，一排页签——
+// 生产写入放行（没放行的就地办）与五本册，一次摆一本；右栏是不管翻到哪一册都要在的：等人确认的提议、最近的阶段决定、
+// 办理规则与名词说明。没有用 DetailPageTemplate：它的内容列限宽居中，而页签贴左，宽屏上页签在左、内容悬在中间，对不上。
+// 只摆五册时这一页读起来像日志：人要的是「现在能不能写生产」，而答这一问的准入对照根本不在这五册里。放行情况读准入现状
+// 读口，按本会话所在公司作答；阶段决定与暂停是整个产品实例一本。
 //
-// 登记动作在本页（2026-12-10 定）：开通（准入对照连同生产权威区间）与暂停一人即成；阶段评审、恢复与接管一人提议、另一位
+// 登记动作在本页（2026-12-10 定）：开通（准入对照连同生产权威区间）与暂停一人即成；阶段评审、恢复、接管与改归范围一人提议、另一位
 // 操作者确认才落册。每一种写是一种运营决定，逐人授予；登记走受控命令行同一条执行链，命令行仍可用，两条路登的是同一本册。
 //
-// 五册的读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/14）：各册按游标各自翻页，翻页条在区块表下；概况里的条数取
-// 答复的 total，是整册的数，不是这一页的行数。读口另收 q，生产权威区间与暂停两册还各放了一维状态（open、resumed，
-// ports.AuthorityIntervalRegistryPages 与 SuspensionRegistryPages）；本页是逐册的区块小表，没有检索框也没有筛选条，只接翻页，
-// 不为它们新加控件。
+// 五册的读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/14）：各册按游标各自翻页，翻页条在册下；条数取答复的
+// total，是整册的数，不是这一页的行数。读口另收 q，生产权威区间与暂停两册还各放了一维状态（open、resumed，
+// ports.AuthorityIntervalRegistryPages 与 SuspensionRegistryPages）；本页各册没有检索框也没有筛选条，只接翻页。
 
 const noConditions: GovernanceRegisterConditions = {};
 
-/** 五册通用的区块小表：空册如实说「册空」而不是留白——留白读起来像数据缺件。 */
-function registryTable<Row>(
-  rows: Row[],
-  headers: string[],
-  renderRow: (row: Row) => ReactNode,
-  emptyNote: string,
-) {
-  if (rows.length === 0) {
-    return <p className="type-body text-idpxyz-textMuted">{emptyNote}</p>;
-  }
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          {headers.map((header) => (
-            <TableHead key={header}>{header}</TableHead>
-          ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>{rows.map(renderRow)}</TableBody>
-    </Table>
-  );
-}
-
-const cellClass = 'font-mono type-body leading-4';
-
-/** 能力与事实种类是封闭码时经词典译成一线的词；带「/」的是租户自定义引用，不是码，原样显示。 */
-function kindLabel(code: string): string {
-  return code.includes('/') ? code : labelFor(code);
-}
-
-// 空册文案五册同句：读取入口已配置是本态与未配置态的分界（ADR-0077 Decision 四）。
-const emptyRegisterNote = '还没有登记。在「概要」签上暂停、提议评审或开通，或由管理员用命令行工具登记。';
-
 /**
- * 一册的区块内容：这一页的小表，表下一条翻页条。翻页在途只这一区显读取中，别的区照旧；翻过第一页答出零行说的是「往后没有了」，
- * 不是册空——册只增不减，多半碰不到，碰到了照实说、翻页条留着好往回翻。
+ * 重读在途时照旧交出上一次答到的。读口的钩子一重读就先交回空，页面若照着空去画，放行清单会整块换成「尚未配置」再换回来，
+ * 开在清单上的开通对话框连同刚答回来的结果一起被卸掉——人办完一件事，恰好看不到它办成了没有。
  */
-function registerContent(cursor: CatalogueCursor<{ page: CataloguePage }>, rowCount: number, table: ReactNode) {
-  if (cursor.answer === null) return <p className="type-body text-idpxyz-textMuted">正在读取这一页…</p>;
-  const past = pastFirstPage(cursor.pagination);
-  return (
-    <div className="space-y-2">
-      {rowCount === 0 && past ? <p className="type-body text-idpxyz-textMuted">这一页往后没有登记了，往前翻看看。</p> : table}
-      {cursor.pagination && (rowCount > 0 || past) ? <CursorPager pagination={cursor.pagination} /> : null}
-    </div>
-  );
-}
-
-/** 登记记录签里的一册：与模板给概要签区块的 Card 同一个样子。 */
-function RegisterCard({ section }: { section: DetailSection }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{section.title}</CardTitle>
-        {section.description && <CardDescription>{section.description}</CardDescription>}
-      </CardHeader>
-      <CardContent>{section.content}</CardContent>
-    </Card>
-  );
-}
-
-/** 页头一格的两行：主句与一行小字。 */
-function twoLines(line: { headline: string; detail?: string }): ReactNode {
-  return (
-    <div className="space-y-0.5">
-      <p>{line.headline}</p>
-      {line.detail ? <p className="type-caption text-idpxyz-textMuted break-words">{line.detail}</p> : null}
-    </div>
-  );
-}
-
-/** 按类别的放行表：每一族几项、放了几项、没放几项、谁在提交。 */
-function familyTable(summary: CoverageSummary): ReactNode {
-  return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>类别</TableHead>
-          <TableHead>谁提交</TableHead>
-          <TableHead className="text-right">已放行</TableHead>
-          <TableHead className="text-right">未放行</TableHead>
-          <TableHead className="text-right">共</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {summary.tallies.map((tally) => (
-          <TableRow key={tally.family.code}>
-            <TableCell className="whitespace-nowrap type-body leading-4">{tally.family.label}</TableCell>
-            <TableCell className="type-body leading-4 text-idpxyz-textMuted">{tally.family.submitter}</TableCell>
-            <TableCell className="text-right font-mono type-body leading-4 tabular-nums">{tally.admitted}</TableCell>
-            <TableCell className={`text-right font-mono type-body leading-4 tabular-nums${tally.blocked > 0 ? ' text-idpxyz-danger' : ''}`}>
-              {tally.blocked}
-            </TableCell>
-            <TableCell className="text-right font-mono type-body leading-4 tabular-nums">{tally.total}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
-/** 概况里一册的条数：整册的 total；没答到业务答案、或读口不给总数时不报数。 */
-function registerCount(answer: ApiResult<{ page: CataloguePage }> | null): string {
-  return answer?.kind === 'outcome' && answer.body.page.total !== null ? `${answer.body.page.total} 条` : '—';
+function useLastAnswer<Answer>(answer: Answer | null): Answer | null {
+  const last = useRef(answer);
+  if (answer !== null) last.current = answer;
+  return last.current;
 }
 
 /**
- * 试点治理：概要签答现状并摆登记动作，登记记录签是产品实例级治理登记册的五册原文（ADR-0083）——阶段评审决定、生产权威区间、
+ * 一册的内容。翻页在途只这一册显读取中；册空给一块说明；翻过第一页答出零行说的是「往后没有了」，不是册空——册只增不减，
+ * 多半碰不到，碰到了照实说。翻页条不在这里：它钉在左栏底（registerPager），不跟着内容滚。
+ */
+function registerContent(cursor: CatalogueCursor<{ page: CataloguePage }>, rowCount: number, empty: { title: string; hint: string }, records: ReactNode) {
+  if (cursor.answer === null) return <p className="py-6 type-body text-idpxyz-textMuted">正在读取…</p>;
+  if (rowCount > 0) return records;
+  if (pastFirstPage(cursor.pagination)) return <p className="type-body text-idpxyz-textMuted">后面没有更多登记了，请往前翻页。</p>;
+  return <EmptyRegister title={empty.title} hint={empty.hint} />;
+}
+
+/** 一册的翻页条：有行，或翻过了第一页（好往回翻）才出；册空不出。 */
+function registerPager(cursor: CatalogueCursor<{ page: CataloguePage }>, rowCount: number): ReactNode {
+  if (cursor.answer === null || cursor.pagination === undefined) return null;
+  return rowCount > 0 || pastFirstPage(cursor.pagination) ? <CursorPagerBar pagination={cursor.pagination} /> : null;
+}
+
+/** 一册的条数：整册的 total；没答到业务答案、或读口不给总数时不报数。 */
+function registerCount(answer: ApiResult<{ page: CataloguePage }> | null): number | null {
+  return answer?.kind === 'outcome' ? answer.body.page.total : null;
+}
+
+/**
+ * 试点治理：概要签答现状并办登记，登记记录签是产品实例级治理登记册的五册原文（ADR-0083）——阶段评审决定、生产权威区间、
  * 暂停决定、恢复决定、对象级接管；恢复与接管的盘点明细住 jsonb，属详情读法，本页列引用与时点。
  */
 export function StageAdmissionPage() {
@@ -201,25 +108,38 @@ export function StageAdmissionPage() {
   const resumptionsCursor = useCatalogueCursor(noConditions, listResumptions);
   const takeoversCursor = useCatalogueCursor(noConditions, listTakeovers);
   const reviewsCursor = useCatalogueCursor(noConditions, listStageReviews);
-  // 现状三格各读一次，与登记记录签里各册的翻页互不牵连：人翻到阶段决定第二页，页头的「最近阶段决定」不该跟着变。
+  // 页头指标各读一次，与登记记录签里各册的翻页互不牵连：人翻到阶段决定第二页，页头的「最近阶段决定」不该跟着变。
   const coverage = useRegisterRead(readAdmissionCoverage);
   const latestReviews = useRegisterRead(readLatestStageReviews);
   const unresumed = useRegisterRead(readUnresumedSuspensions);
+  // 提议册不进整页的页面态：它读不到只是那一张卡说读不到，不该把现状与五册一起挡掉。
+  const proposals = useRegisterRead(listProposals);
+  // 名称表同提议册一样不进整页的页面态：读不到时各处照旧显示范围编号，页面照常可用。
+  const scopeNameRead = useRegisterRead(listScopeNames);
+  const shownScopeNames = useLastAnswer(scopeNameRead.answer);
+  const mayNameScopes = useMayMakeDecision('GOVERNANCE_ADMISSION_OPENING');
+  const [namingScope, setNamingScope] = useState<string | null>(null);
+  const shownCoverage = useLastAnswer(coverage.answer);
+  const shownLatestReviews = useLastAnswer(latestReviews.answer);
+  const shownUnresumed = useLastAnswer(unresumed.answer);
+  const shownProposals = useLastAnswer(proposals.answer);
   const acting = useActingOperator();
-  const [proposalsKey, setProposalsKey] = useState(0);
+  const [tab, setTab] = useState('admission');
   const cursors = [reviewsCursor, intervalsCursor, suspensionsCursor, resumptionsCursor, takeoversCursor];
   const reads = [coverage, latestReviews, unresumed];
   const answers: Array<ApiResult<unknown> | null> = [
     ...cursors.map((cursor) => cursor.answer),
     ...reads.map((read) => read.answer),
   ];
-  // 重试一次重取现状三格与五册，各册取各自此刻所在的那一页。
+  // 重试一次重取页头指标、提议与五册，各册取各自此刻所在的那一页。
   const retry = () => {
     cursors.forEach((cursor) => cursor.retry());
     reads.forEach((read) => read.reload());
-    setProposalsKey((key) => key + 1);
+    proposals.reload();
+    scopeNameRead.reload();
   };
-  // 头一次都答到之前整页显加载中；之后某一册翻页在途，只那一区显读取中（registerContent），整页不回加载态。
+  const reading = answers.some((answer) => answer === null) || proposals.answer === null;
+  // 头一次都答到之前整页显加载中；之后重读在途照旧摆上一次答到的，整页不回加载态。
   const [settled, setSettled] = useState(false);
   if (!settled && answers.every((answer) => answer !== null)) setSettled(true);
 
@@ -242,7 +162,7 @@ export function StageAdmissionPage() {
     viewState = {
       kind: 'unconfigured',
       title: '访问通道尚未配置',
-      description: '治理登记的读取入口当前不可用；这不是「还没有登记」。',
+      description: '治理登记的读取入口当前不可用。这不表示「暂无登记」。',
       facts: {
         owner: info.owner,
         source: info.source,
@@ -274,257 +194,241 @@ export function StageAdmissionPage() {
     viewState = { kind: 'loading' };
   }
 
-  const intervals =
-    intervalsCursor.answer?.kind === 'outcome' ? intervalsCursor.answer.body.intervals : [];
-  const suspensions =
-    suspensionsCursor.answer?.kind === 'outcome' ? suspensionsCursor.answer.body.suspensions : [];
-  const resumptions =
-    resumptionsCursor.answer?.kind === 'outcome' ? resumptionsCursor.answer.body.resumptions : [];
-  const takeovers =
-    takeoversCursor.answer?.kind === 'outcome' ? takeoversCursor.answer.body.takeovers : [];
-  const reviews = reviewsCursor.answer?.kind === 'outcome' ? reviewsCursor.answer.body.reviews : [];
+  const bodyOf = <Body,>(answer: ApiResult<Body> | null): Body | null => (answer?.kind === 'outcome' ? answer.body : null);
+  const intervals = bodyOf(intervalsCursor.answer)?.intervals ?? [];
+  const suspensions = bodyOf(suspensionsCursor.answer)?.suspensions ?? [];
+  const resumptions = bodyOf(resumptionsCursor.answer)?.resumptions ?? [];
+  const takeovers = bodyOf(takeoversCursor.answer)?.takeovers ?? [];
+  const reviews = bodyOf(reviewsCursor.answer)?.reviews ?? [];
 
-  const coverageBody: AdmissionCoverageResponseBody | null =
-    coverage.answer?.kind === 'outcome' ? coverage.answer.body : null;
+  const coverageBody: AdmissionCoverageResponseBody | null = bodyOf(shownCoverage);
+  const scopeNames = scopeNamesOf(bodyOf(shownScopeNames)?.names ?? []);
   const coverageSummary = coverageBody?.configured ? summarizeCoverage(coverageBody) : null;
-  const latestReviewRows = latestReviews.answer?.kind === 'outcome' ? latestReviews.answer.body.reviews : [];
-  const unresumedRows = unresumed.answer?.kind === 'outcome' ? unresumed.answer.body.suspensions : [];
-  const unresumedTotal = unresumed.answer?.kind === 'outcome' ? unresumed.answer.body.page.total : null;
+  const latestReviewRows = bodyOf(shownLatestReviews)?.reviews ?? [];
+  const latestReview = latestReviewRows[0];
+  const unresumedRows = bodyOf(shownUnresumed)?.suspensions ?? [];
+  const unresumedTotal = bodyOf(shownUnresumed)?.page.total ?? null;
+  const pendingProposals = bodyOf(shownProposals)?.proposals.filter((proposal) => proposal.state === 'PENDING').length ?? null;
 
-  const summarySections: DetailSection[] = [
+  // 现状一行只放读口原样给的：结论取阶段决定册头一行，暂停取未恢复那一问的 total，放行数取准入现状读口（它不分页、一次给全）。
+  const facts: { label: string; value: ReactNode }[] = [
     {
-      id: 'governance-registration',
-      title: '登记与提议',
-      description:
-        '暂停一人即成；阶段评审、恢复与接管交上去是一条提议，另一位操作者确认才落册，提议人不能确认自己的提议。交上去先预演，此刻落不了册的不立提议。',
-      content: (
-        <div className="space-y-4">
-          <GovernanceActions
-            actingName={acting.name}
-            unresumedSuspensionIds={unresumedRows.map((row) => row.suspensionId)}
-            onChanged={retry}
-          />
-          <ProposalsPanel reloadKey={proposalsKey} me={acting.id} onChanged={retry} />
-        </div>
+      label: '最近阶段决定',
+      value: latestReview ? (
+        <span className="flex flex-wrap items-center gap-2">
+          <VerdictPill verdict={latestReview.verdict} />
+          <span className="font-normal text-idpxyz-text">{verdictRemark(latestReview)}</span>
+        </span>
+      ) : (
+        '暂无'
       ),
     },
+    { label: '未恢复的暂停', value: unresumedRows.length === 0 ? '无' : <StatusPill label={`${unresumedTotal ?? unresumedRows.length} 项`} tone="bad" /> },
     {
-      id: 'coverage-by-family',
-      title: '放行情况',
-      description:
-        '本公司每一类生产写入此刻放行了几项。放行要两样同时在：准入对照把这一项指到一个对象范围，那个范围上有本产品生效中的生产权威区间。' +
-        (coverageBody?.at ? `按 ${formatInstant(coverageBody.at)} 的登记算。` : ''),
-      content:
-        coverageSummary === null ? (
-          <p className="type-body text-idpxyz-textMuted">本产品在治理登记册里的身份（部署参数）还没配置，本公司的生产写入一项都不放行；配好之后这里按类别列出。</p>
-        ) : (
-          familyTable(coverageSummary)
-        ),
+      label: '已放行的生产写入',
+      value: coverageSummary ? (
+        <span className="tabular-nums">
+          {coverageSummary.admitted}
+          <span className="font-normal text-idpxyz-textMuted"> / {coverageSummary.total} 项</span>
+        </span>
+      ) : coverageBody ? (
+        '未配置'
+      ) : (
+        '—'
+      ),
     },
-    ...(coverageSummary === null
-      ? []
-      : [
-          {
-            id: 'blocked-writes',
-            title: '未放行的写入',
-            description:
-              '这些写入现在提交会被拒，答 403 OUTSIDE_ADMISSION_SCOPE（不在准入范围）。没登对照的「开通」：落到一个对象范围并登上本产品的生产权威区间；对照已在而缺区间的「补区间」。',
-            content: (
-              <BlockedWritesPanel
-                summary={coverageSummary}
-                scopes={scopesInUse(coverageBody)}
-                scopeFor={(writes) => suggestedScope(coverageBody, writes)}
-                onChanged={retry}
-              />
-            ),
-          },
-        ]),
+    { label: '待确认的提议', value: pendingProposals === null ? '—' : pendingProposals === 0 ? '无' : <span className="tabular-nums">{pendingProposals} 条</span> },
   ];
+  const suspension = suspensionLine(unresumedRows, unresumedTotal, new Date());
 
-  const registerSections: DetailSection[] = [
+  const admission =
+    coverageBody === null || coverageSummary === null ? (
+      <div>
+        <p className="type-body text-idpxyz-text">本产品在治理登记册中的身份尚未配置。</p>
+        <p className="mt-1 type-caption leading-5 text-idpxyz-textMuted">这是一项部署参数。配置之前本公司的生产写入一项都不放行；配置后这里按类别列出。</p>
+      </div>
+    ) : (
+      <AdmissionCoveragePanel
+        body={coverageBody}
+        summary={coverageSummary}
+        // 候选是本公司对照用着的，加上起过名还没用上的（阶段评审先定下、还没往里放行的范围）。
+        scopes={knownScopes(scopeNames, scopesInUse(coverageBody))}
+        scopeFor={(writes) => suggestedScope(coverageBody, writes)}
+        // 最近一次阶段决定是 Go 才给引用：后面跟着一条 No-Go 的旧 Go 不再是放行的依据。
+        basisSuggestion={
+          latestReview?.verdict === 'GO'
+            ? `${stageLabel(latestReview.stage)}阶段评审 ${latestReview.objective} 于 ${formatInstant(latestReview.decidedAt, { precision: 'day' })} 决定 Go`
+            : undefined
+        }
+        onChanged={retry}
+      />
+    );
+
+  const howToRegister = '可由页头的「发起提议」办理，也可以由管理员用命令行工具登记。';
+  const sections: { id: string; title: string; description: string; count: ReactNode; content: ReactNode; pager?: ReactNode }[] = [
+    {
+      id: 'admission',
+      title: '生产写入放行',
+      description: '本公司提交的每一项生产写入都要先放行，系统才会接受。' + (coverageBody?.at ? `数据截至 ${formatInstant(coverageBody.at, { precision: 'minute' })}。` : ''),
+      count: coverageSummary ? `${coverageSummary.admitted}/${coverageSummary.total}` : null,
+      content: admission,
+    },
     {
       id: 'stage-review',
       title: '阶段决定',
-      description:
-        '每次阶段评审对一组候选版本给出的 Go 或 No-Go，记下即定、不能改。No-Go 写明怎么处理；Go 列出带着上线的偏差，每件有责任人和关闭期限。',
-      content: registerContent(reviewsCursor, reviews.length, registryTable<StageReviewRecord>(
-        reviews,
-        ['评审目标', '评审时所处阶段', '结论', '带着上线的偏差', '范围版本', '参数快照', '规则版本', '候选版本组', '证据包', '决定人', '决定时间', '生效时间'],
-        (row) => (
-          <TableRow key={`${row.objective}:${row.candidateSetId}`}>
-            <TableCell className={cellClass}>{row.objective}</TableCell>
-            <TableCell className="whitespace-nowrap type-body leading-4">{stageLabel(row.stage)}</TableCell>
-            <TableCell className="whitespace-nowrap type-body leading-4">{verdictText(row)}</TableCell>
-            <TableCell className="type-body leading-4">
-              {deviationLines(row).map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </TableCell>
-            <TableCell className={cellClass}>{row.scope}</TableCell>
-            <TableCell className={cellClass}>{row.parameters}</TableCell>
-            <TableCell className={cellClass}>{row.rules}</TableCell>
-            <TableCell className={cellClass}>{row.candidateSetId}</TableCell>
-            <TableCell className={cellClass}>{row.evidencePack}</TableCell>
-            <TableCell className={cellClass}><PrincipalRef value={row.decidedBy} /></TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.decidedAt)}</TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.effectiveAt)}</TableCell>
-          </TableRow>
-        ),
-        emptyRegisterNote,
-      )),
+      description: '每次阶段评审对一个试点范围（连同当时的配置与规则）作出的 Go 或 No-Go 决定，登记后不可更改。No-Go 写明处理方式；Go 列出保留的偏差，每件都有责任人和关闭期限。',
+      count: registerCount(reviewsCursor.answer),
+      pager: registerPager(reviewsCursor, reviews.length),
+      content: registerContent(reviewsCursor, reviews.length, { title: '暂无阶段决定', hint: `阶段评审确认后，决定会登记在这里。${howToRegister}` }, <StageReviewRecords reviews={reviews} />),
     },
     {
       id: 'authority-intervals',
-      title: '谁在写生产',
-      description: '哪类对象的哪项能力、哪种事实，眼下由哪条线在生产上写；没有截止时间就是现行。',
-      content: registerContent(intervalsCursor, intervals.length, registryTable<AuthorityIntervalRecord>(
-        intervals,
-        ['对象范围', '能力', '事实种类', '由谁写', '生效期间', '登记时间'],
-        (row) => (
-          <TableRow key={`${row.objectScope}:${row.capability}:${row.factKind}:${row.fromAt}`}>
-            <TableCell className={cellClass}>{row.objectScope}</TableCell>
-            <TableCell className="whitespace-nowrap type-body leading-4">{kindLabel(row.capability)}</TableCell>
-            <TableCell className="whitespace-nowrap type-body leading-4">{kindLabel(row.factKind)}</TableCell>
-            <TableCell className={cellClass}>{row.authority}</TableCell>
-            <TableCell className={cellClass}>{formatRange(row.fromAt, row.toAt)}</TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.insertedAt)}</TableCell>
-          </TableRow>
-        ),
-        emptyRegisterNote,
-      )),
+      title: '生产权威区间',
+      description: '哪个对象范围上的哪一项写入，在哪段时间由谁在生产上写入。没有截止时间的持续有效。',
+      count: registerCount(intervalsCursor.answer),
+      pager: registerPager(intervalsCursor, intervals.length),
+      content: registerContent(
+        intervalsCursor,
+        intervals.length,
+        { title: '暂无生产权威区间', hint: '在「生产写入放行」页签放行写入时，会同时登记对应的区间；阶段评审与接管也可以带出区间。' },
+        <AuthorityIntervalTable intervals={intervals} />,
+      ),
     },
     {
       id: 'suspensions',
       title: '暂停',
-      description: '暂停立即生效；在途货物怎么处理照登原文。',
-      content: registerContent(suspensionsCursor, suspensions.length, registryTable<SuspensionRecord>(
-        suspensions,
-        ['暂停编号', '范围', '触发来源', '依据', '证据', '执行人', '发生时间', '生效时间', '在途货物怎么办'],
-        (row) => (
-          <TableRow key={row.suspensionId}>
-            <TableCell className={cellClass}>{row.suspensionId}</TableCell>
-            <TableCell className={cellClass}>{row.scope}</TableCell>
-            <TableCell className={cellClass}>{row.triggerSource}</TableCell>
-            <TableCell className={cellClass}>{row.basis}</TableCell>
-            <TableCell className={cellClass}>{row.evidence}</TableCell>
-            <TableCell className={cellClass}><PrincipalRef value={row.executedBy} /></TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.occurredAt)}</TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.effectiveAt)}</TableCell>
-            <TableCell className="type-body leading-4">{row.inTransitNote}</TableCell>
-          </TableRow>
-        ),
-        emptyRegisterNote,
-      )),
+      description: '暂停拦住指定范围版本上的新委托纳入，登记后立即生效；不取消、不回退在途的货物。',
+      count: registerCount(suspensionsCursor.answer),
+      pager: registerPager(suspensionsCursor, suspensions.length),
+      content: registerContent(
+        suspensionsCursor,
+        suspensions.length,
+        { title: '暂无暂停登记', hint: '需要立即拦住某个范围上的新委托时，由页头的「登记暂停」办理，一人即可完成。' },
+        <SuspensionRecords
+          suspensions={suspensions}
+          unresumedIds={new Set(unresumedRows.map((row) => row.suspensionId))}
+          unresumedComplete={unresumedTotal !== null && unresumedTotal <= unresumedRows.length}
+        />,
+      ),
     },
     {
       id: 'resumptions',
       title: '恢复',
-      description: '恢复要有放行证据和一致性核对；盘点明细另看，这里列引用与时间。',
-      content: registerContent(resumptionsCursor, resumptions.length, registryTable<ResumptionRecord>(
-        resumptions,
-        ['暂停编号', '放行证据', '一致性核对', '盘点时间', '决定人', '决定时间', '生效时间'],
-        (row) => (
-          <TableRow key={`${row.suspensionId}:${row.decidedAt}`}>
-            <TableCell className={cellClass}>{row.suspensionId}</TableCell>
-            <TableCell className={cellClass}>{row.releaseEvidence}</TableCell>
-            <TableCell className={cellClass}>{row.consistencyCheck}</TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.inventoryTakenAt)}</TableCell>
-            <TableCell className={cellClass}><PrincipalRef value={row.decidedBy} /></TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.decidedAt)}</TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.effectiveAt)}</TableCell>
-          </TableRow>
-        ),
-        emptyRegisterNote,
-      )),
+      description: '恢复解除一条指名的暂停，需有放行证据和一致性核对。这里列出引用与时间，不含盘点明细。',
+      count: registerCount(resumptionsCursor.answer),
+      pager: registerPager(resumptionsCursor, resumptions.length),
+      content: registerContent(resumptionsCursor, resumptions.length, { title: '暂无恢复登记', hint: `有暂停需要解除时，恢复确认后会登记在这里。${howToRegister}` }, <ResumptionRecords resumptions={resumptions} />),
     },
     {
       id: 'takeover',
       title: '接管',
-      description: '原来那条线停写之后，指定范围由新的一条线接着写。这里列停写证据、期间与时间；盘点明细另看。',
-      content: registerContent(takeoversCursor, takeovers.length, registryTable<TakeoverRecord>(
-        takeovers,
-        [
-          '对象范围',
-          '能力',
-          '事实种类',
-          '由谁写',
-          '生效期间',
-          '停写证据',
-          '已接受事实',
-          '外部未决',
-          '实际控制',
-          '责任',
-          '下一步',
-          '盘点时间',
-          '生效时间',
-        ],
-        (row) => (
-          <TableRow
-            key={`${row.objectScope}:${row.capability}:${row.factKind}:${row.authority}:${row.fromAt}`}
-          >
-            <TableCell className={cellClass}>{row.objectScope}</TableCell>
-            <TableCell className="whitespace-nowrap type-body leading-4">{kindLabel(row.capability)}</TableCell>
-            <TableCell className="whitespace-nowrap type-body leading-4">{kindLabel(row.factKind)}</TableCell>
-            <TableCell className={cellClass}>{row.authority}</TableCell>
-            <TableCell className={cellClass}>{formatRange(row.fromAt, row.toAt)}</TableCell>
-            <TableCell className={cellClass}>{row.stopEvidence}</TableCell>
-            <TableCell className="type-body leading-4">{row.acceptedFacts}</TableCell>
-            <TableCell className="type-body leading-4">{row.pendingExternals}</TableCell>
-            <TableCell className="type-body leading-4">{row.actualControl}</TableCell>
-            <TableCell className="type-body leading-4">{row.responsibilities}</TableCell>
-            <TableCell className="type-body leading-4">{row.nextAction}</TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.inventoryTakenAt)}</TableCell>
-            <TableCell className={cellClass}>{formatInstant(row.effectiveAt)}</TableCell>
-          </TableRow>
-        ),
-        emptyRegisterNote,
-      )),
+      description: '原来那条线确实无法继续写入时，指定对象范围改由新的一条线写入。这里列出停写证据、期间与时间，不含盘点明细。',
+      count: registerCount(takeoversCursor.answer),
+      pager: registerPager(takeoversCursor, takeovers.length),
+      content: registerContent(takeoversCursor, takeovers.length, { title: '暂无接管登记', hint: `接管确认后会登记在这里。${howToRegister}` }, <TakeoverRecords takeovers={takeovers} />),
     },
   ];
 
-  const registerCounts = [
-    `阶段决定 ${registerCount(reviewsCursor.answer)}`,
-    `谁在写生产 ${registerCount(intervalsCursor.answer)}`,
-    `暂停 ${registerCount(suspensionsCursor.answer)}`,
-    `恢复 ${registerCount(resumptionsCursor.answer)}`,
-    `接管 ${registerCount(takeoversCursor.answer)}`,
-  ].join(' · ');
+  const active = sections.find((section) => section.id === tab) ?? sections[0];
+  // 右栏列的范围：本公司对照用着的在前，其次是最近阶段决定、暂停与此刻翻到的区间页上出现的，最后是起过名还没用上的。
+  const listedScopes = knownScopes(
+    scopeNames,
+    scopesInUse(coverageBody),
+    latestReviewRows.map((review) => review.scope),
+    unresumedRows.map((row) => row.scope),
+    intervals.map((interval) => interval.objectScope),
+  );
 
   return (
-    <DetailPageTemplate
-      title="试点治理"
-      description="本产品走到哪个阶段、停没停、本公司的生产写入放行了哪些；没放行的就地开通，评审与恢复由两人提议、确认"
-      headerActions={
-        <Button type="button" variant="outline" size="sm" onClick={retry}>
-          重新读取
-        </Button>
-      }
-      meta={[
-        { label: '登记方式', value: '本页登记：开通与暂停一人即成，评审、恢复、接管两人确认；命令行工具仍可用' },
-        { label: '登记记录', value: registerCounts },
-      ]}
-      basicTitle="现状"
-      basicFields={[
-        { label: '最近阶段决定', value: twoLines(latestDecisionLine(latestReviewRows)) },
-        { label: '暂停', value: twoLines(suspensionLine(unresumedRows, unresumedTotal, new Date())) },
-        { label: '本公司生产写入', value: coverageBody === null ? '—' : coverageHeadline(coverageBody) },
-      ]}
-      sections={summarySections}
-      tabs={[
-        {
-          // 固定签表里「登记记录」这一签的稳定名是 identity-revisions：它原为公司主体的身份登记链而立，签上的词说的就是
-          // 「一串登记」，五册正是一串只增不改的登记，借这一签而不另立一个同名的签。
-          id: 'identity-revisions',
-          content: (
-            <>
-              {registerSections.map((section) => (
-                <RegisterCard key={section.id} section={section} />
-              ))}
-            </>
-          ),
-        },
-      ]}
-      viewState={viewState}
-    />
+    <ScopeNamesProvider names={scopeNames}>
+    <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-sidebar">
+      <PageHeader>
+        <PageHeaderContent>
+          <PageHeaderTitle>试点治理</PageHeaderTitle>
+          <PageHeaderDescription>管理本产品的阶段评审、暂停与生产写入的放行</PageHeaderDescription>
+        </PageHeaderContent>
+        <PageHeaderActions>
+          <GovernanceActions
+            actingName={acting.name}
+            unresumedSuspensionIds={unresumedRows.map((row) => row.suspensionId)}
+            formContext={{
+              writes: writeOptionsOf(coverageBody),
+              scopes: listedScopes.map((scope) => ({ value: scope, label: scopeNames.get(scope)?.name ?? scope })),
+              authorities: [...new Set(intervals.map((interval) => interval.authority))],
+            }}
+            onChanged={retry}
+          />
+          <Button type="button" variant="ghost" size="sm" onClick={retry} aria-label="重新读取" title="重新读取">
+            <RefreshCw className={`h-3.5 w-3.5 ${reading ? 'animate-spin' : ''}`} aria-hidden />
+          </Button>
+        </PageHeaderActions>
+      </PageHeader>
+      {viewState.kind !== 'ready' ? (
+        <div className="flex flex-1 items-center justify-center overflow-auto bg-idpxyz-editor">
+          <StateSlot state={viewState} />
+        </div>
+      ) : active === undefined ? null : (
+        <>
+          <dl className="flex shrink-0 flex-wrap items-center gap-x-8 gap-y-1.5 border-b border-idpxyz-border bg-idpxyz-editor px-4 py-2.5">
+            {facts.map((fact) => (
+              <div key={fact.label} className="flex items-center gap-2 type-body">
+                <dt className="text-idpxyz-textMuted">{fact.label}</dt>
+                <dd className="font-bold text-idpxyz-textBright">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {unresumedRows.length > 0 ? (
+            <div className={`flex shrink-0 items-start gap-3 border-b px-4 py-2.5 ${statusToneBanner.danger}`}>
+              <PauseCircle className={`mt-0.5 h-4 w-4 shrink-0 ${statusToneText.danger}`} aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="type-body font-bold text-idpxyz-textBright">有未恢复的暂停：{suspension.headline}</p>
+                {suspension.detail ? <p className="mt-0.5 break-words type-body text-idpxyz-text">{suspension.detail}</p> : null}
+              </div>
+              <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={() => setTab('suspensions')}>
+                查看暂停登记
+              </Button>
+            </div>
+          ) : null}
+          {/* 宽屏上左右两栏各滚各的；窄屏上右栏排到左栏下面，整页一起滚——等人确认的提议不能因为屏窄就看不见。 */}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
+            <div className="flex min-w-0 flex-col xl:flex-1 xl:overflow-hidden">
+              <Tabs value={active.id} onValueChange={setTab} className="shrink-0 gap-0">
+                <TabsList className="overflow-x-auto px-1" aria-label="放行与登记册">
+                  {sections.map((section) => (
+                    <TabsTrigger key={section.id} value={section.id} className="shrink-0 px-3">
+                      {section.title}
+                      {section.count !== null ? <span className="type-caption font-normal tabular-nums text-idpxyz-textMuted">{section.count}</span> : null}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+              {/* 滚动条的位置一直留着：各册长短不一，不留位时换册整栏宽度跟着变，内容左右跳。 */}
+              <div className="xl:flex-1 xl:overflow-y-auto xl:[scrollbar-gutter:stable]">
+                <p className="px-4 pt-3 type-caption text-idpxyz-textMuted">{active.description}</p>
+                <div className="p-4">{active.content}</div>
+              </div>
+              {/* 翻页条钉在左栏底，与公司主体列表同一个位置：册再长也不用滚到底才翻页。 */}
+              {active.pager}
+            </div>
+            <aside className="flex shrink-0 flex-col gap-3 border-t border-idpxyz-border p-4 xl:w-[400px] xl:overflow-y-auto xl:border-l xl:border-t-0 2xl:w-[440px]">
+              <SidePane
+                proposals={<ProposalsPanel answer={proposals.answer} me={acting.id} onChanged={retry} />}
+                pendingProposals={pendingProposals}
+                latestReviews={latestReviewRows}
+                reviewCount={registerCount(reviewsCursor.answer)}
+                onSeeAllReviews={() => setTab('stage-review')}
+                scopes={listedScopes}
+                onNameScope={mayNameScopes ? setNamingScope : undefined}
+              />
+            </aside>
+          </div>
+        </>
+      )}
+      {namingScope !== null ? (
+        <ScopeNameDialog scope={namingScope} current={scopeNames.get(namingScope)} onClose={() => setNamingScope(null)} onNamed={() => scopeNameRead.reload()} />
+      ) : null}
+    </div>
+    </ScopeNamesProvider>
   );
+
 }

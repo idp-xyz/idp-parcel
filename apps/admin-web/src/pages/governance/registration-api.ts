@@ -1,8 +1,9 @@
 // 治理登记的在线口。形状镜像 internal/pilotgovernance/adapters/http 的 registration_desk.go 头注（那里是契约，改那里须同改这里）：
-// 开通与暂停一人即成；阶段评审、恢复与接管一人提议、另一位操作者确认。每一种写是一种运营决定，逐人授予；提议列表挂查阅读。
+// 开通与暂停一人即成；阶段评审、恢复、接管与改归范围一人提议、另一位操作者确认。每一种写是一种运营决定，逐人授予；提议列表挂查阅读。
 // 执行人、决定人是载荷里声明的内容；谁送达的这一笔由服务端从认证信封取，载荷里不带。
 
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
+import type { ScopeNameRecord } from './scope-names';
 
 export type { ApiResult } from '../catalogue-api';
 
@@ -19,7 +20,11 @@ export interface RegistrationAnswer {
   continuations: string[];
 }
 
+/** 走引导表单的三种提议。 */
 export type ProposalCommand = 'stage-review' | 'resume' | 'takeover';
+
+/** 改归范围也是一种提议，但不走引导表单：它从放行清单上勾选写入发起，载荷是 toScope、switchAt、basis 与各项坐标。 */
+export type RescopeCommand = 'admission-rescope';
 
 export interface ProposalRecord {
   proposalId: string;
@@ -90,12 +95,31 @@ export function listProposals(): Promise<ApiResult<ProposalListBody>> {
   return exchangeMasterData<ProposalListBody>('/governance-proposals');
 }
 
-export function submitProposal(command: ProposalCommand, payload: Record<string, unknown>): Promise<ApiResult<ProposalAnswerBody>> {
+export function submitProposal(command: ProposalCommand | RescopeCommand, payload: Record<string, unknown>): Promise<ApiResult<ProposalAnswerBody>> {
   return postMasterData<ProposalAnswerBody>('/governance-proposals/submissions', { command, payload });
 }
 
 export function confirmProposal(proposalId: string): Promise<ApiResult<ProposalAnswerBody>> {
   return postMasterData<ProposalAnswerBody>('/governance-proposals/confirmations', { proposalId });
+}
+
+export interface ScopeNamesBody {
+  outcome: 'SCOPE_NAMES_LISTED';
+  names: ScopeNameRecord[];
+}
+
+export interface ScopeNamedBody {
+  outcome: 'SCOPE_NAMED';
+  name: ScopeNameRecord;
+}
+
+/** 范围版本的名称表。名称只供人读；谁能放行写入，谁就能起名。 */
+export function listScopeNames(): Promise<ApiResult<ScopeNamesBody>> {
+  return exchangeMasterData<ScopeNamesBody>('/governance-scope-names');
+}
+
+export function nameScope(payload: { scope: string; name: string; note: string }): Promise<ApiResult<ScopeNamedBody>> {
+  return postMasterData<ScopeNamedBody>('/governance-scope-names/namings', payload);
 }
 
 export function withdrawProposal(proposalId: string): Promise<ApiResult<ProposalAnswerBody>> {

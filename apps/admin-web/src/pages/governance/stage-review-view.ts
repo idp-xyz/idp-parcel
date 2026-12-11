@@ -35,6 +35,16 @@ export function stageLabel(code: string): string {
   return stageLabels[code] ?? code;
 }
 
+/** 结论本身的词：`Go` / `No-Go`。 */
+export function verdictLabel(code: string): string {
+  return verdictLabels[code] ?? code;
+}
+
+/** No-Go 的处理方式的词。 */
+export function dispositionLabel(code: string): string {
+  return dispositionLabels[code] ?? code;
+}
+
 /** 结论一格：No-Go 带上处理方式（它必须显式写明，系统不代推）；Go 不带处理方式。 */
 export function verdictText(review: Pick<StageReviewRecord, 'verdict' | 'disposition'>): string {
   const verdict = verdictLabels[review.verdict] ?? review.verdict;
