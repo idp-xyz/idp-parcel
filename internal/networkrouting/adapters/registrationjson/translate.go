@@ -566,12 +566,16 @@ type lineContent struct {
 	// SoleNode 是不带连接的线路指名的唯一节点；与 segments 互斥，由受理门核。
 	SoleNode         string `json:"sole_node"`
 	BusinessTimezone string `json:"business_timezone"`
-	ApplicableScope  string `json:"applicable_scope"`
+	applicableScopes
 	// CostBases 缺席即这一版不挂成本依据；段号对 segments 数组下标。
 	CostBases []costBasisPayload `json:"cost_bases"`
 }
 
 func (content lineContent) row(header versionHeader) (ports.LineDefinitionVersion, []ports.LineSegmentCostBasis, error) {
+	scopes, err := content.applicableScopes.list()
+	if err != nil {
+		return ports.LineDefinitionVersion{}, nil, err
+	}
 	costBases, err := costBasesFrom(content.CostBases)
 	if err != nil {
 		return ports.LineDefinitionVersion{}, nil, err
@@ -582,7 +586,7 @@ func (content lineContent) row(header versionHeader) (ports.LineDefinitionVersio
 		Segments:         content.Segments,
 		SoleNode:         content.SoleNode,
 		BusinessTimezone: content.BusinessTimezone,
-		ApplicableScope:  content.ApplicableScope,
+		ApplicableScopes: scopes,
 		EffectiveFrom:    header.effectiveFrom,
 		EffectiveTo:      timeOf(header.effectiveTo),
 		HasEffectiveTo:   header.effectiveTo != nil,
@@ -688,7 +692,7 @@ type adjustmentPayload struct {
 }
 
 type strategyContent struct {
-	ApplicableScope string `json:"applicable_scope"`
+	applicableScopes
 	// RankingForm 缺席即这一版没有声明排序形态；给了就必须是族内的词，空词同样拒。
 	RankingForm *string `json:"ranking_form"`
 	// FreezeForm 与 FreezeRemainingSegments 同缺即未声明；只给一半拒。
@@ -703,7 +707,10 @@ type strategyContent struct {
 
 func (content strategyContent) row(header versionHeader) (ports.RouteStrategyDefinitionVersion, error) {
 	none := ports.RouteStrategyDefinitionVersion{}
-	var err error
+	scopes, err := content.applicableScopes.list()
+	if err != nil {
+		return none, err
+	}
 	form := domain.RankingFormUndeclared
 	if content.RankingForm != nil {
 		if form, err = domain.RankingFormFrom(*content.RankingForm); err != nil {
@@ -744,7 +751,7 @@ func (content strategyContent) row(header versionHeader) (ports.RouteStrategyDef
 	return ports.RouteStrategyDefinitionVersion{
 		Code:                                 header.code,
 		Version:                              header.version,
-		ApplicableScope:                      content.ApplicableScope,
+		ApplicableScopes:                     scopes,
 		RankingForm:                          form,
 		FreezeForm:                           freeze,
 		FreezeRemainingSegmentLimit:          freezeLimit,
@@ -776,6 +783,25 @@ func isCurrencyCode(code string) bool {
 		}
 	}
 	return true
+}
+
+// applicableScopes 是线路与路由策略版本共用的适用范围两种拼法：applicable_scopes 是一组，每项一个服务目的或一个服务产品
+// 身份；applicable_scope 是只能登一项时的拼法，照旧收，等于一组里只有它——已经发给租户的登记文件不因为这一格变了而
+// 作废。两个都给是两处说同一件事，拒。两个都没给交空，由受理门答缺适用范围。
+type applicableScopes struct {
+	Single *string  `json:"applicable_scope"`
+	Many   []string `json:"applicable_scopes"`
+}
+
+func (scopes applicableScopes) list() ([]string, error) {
+	switch {
+	case scopes.Single != nil && scopes.Many != nil:
+		return nil, fmt.Errorf("applicable_scope and applicable_scopes are both given; keep applicable_scopes")
+	case scopes.Single != nil:
+		return []string{*scopes.Single}, nil
+	default:
+		return scopes.Many, nil
+	}
 }
 
 func stringOrEmpty(value *string) string {

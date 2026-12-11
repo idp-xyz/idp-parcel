@@ -79,13 +79,14 @@ func (repository *ReachabilityJudgments) FindByCorrelation(
 		conclusion, viewRevision, geoDigest                 string
 		candidatesJSON, gapsJSON, serviceAreaVersionsJSON   []byte
 		customsCitationsJSON                                []byte
+		product                                             *string
 	)
 	err = querier.QueryRow(ctx,
 		`SELECT customer_account_id, shipment_request_id, submission_version_id,
 		        declared_parcel_id, service_purpose,
 		        as_of_semantic, as_of_at, as_of_strategy_version,
 		        conclusion, candidates, evidence_gaps, view_revision, judged_at,
-		        geo_projection_digest, service_area_versions, customs_citations
+		        geo_projection_digest, service_area_versions, customs_citations, service_product
 		   FROM network_routing.reachability_judgment
 		  WHERE tenant_id = $1
 		    AND correlation_id = $2`,
@@ -95,7 +96,7 @@ func (repository *ReachabilityJudgments) FindByCorrelation(
 		&declaredParcel, &servicePurpose,
 		&asOfSemantic, &asOfAt, &asOfStrategy,
 		&conclusion, &candidatesJSON, &gapsJSON, &viewRevision, &judgedAt,
-		&geoDigest, &serviceAreaVersionsJSON, &customsCitationsJSON)
+		&geoDigest, &serviceAreaVersionsJSON, &customsCitationsJSON, &product)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ReachabilityJudgmentRecord{}, false, nil
 	}
@@ -133,6 +134,10 @@ func (repository *ReachabilityJudgments) FindByCorrelation(
 	if err != nil {
 		return ports.ReachabilityJudgmentRecord{}, false, fmt.Errorf("find reachability judgment: %w", err)
 	}
+	serviceProduct, err := productOf(product)
+	if err != nil {
+		return ports.ReachabilityJudgmentRecord{}, false, fmt.Errorf("find reachability judgment: %w", err)
+	}
 	return ports.ReachabilityJudgmentRecord{
 		Key:                 key,
 		Finding:             finding,
@@ -141,6 +146,7 @@ func (repository *ReachabilityJudgments) FindByCorrelation(
 		GeoProjectionDigest: geoDigest,
 		ServiceAreaVersions: serviceAreaVersions,
 		CustomsCitations:    citations,
+		ServiceProduct:      serviceProduct,
 	}, true, nil
 }
 
@@ -188,8 +194,8 @@ func (repository *ReachabilityJudgments) Save(
 			 declared_parcel_id, service_purpose,
 			 as_of_semantic, as_of_at, as_of_strategy_version,
 			 conclusion, candidates, evidence_gaps, view_revision, judged_at,
-			 geo_projection_digest, service_area_versions, customs_citations)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+			 geo_projection_digest, service_area_versions, customs_citations, service_product)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 		 ON CONFLICT DO NOTHING`,
 		key.TenantID.String(),
 		correlation.String(),
@@ -209,6 +215,7 @@ func (repository *ReachabilityJudgments) Save(
 		record.GeoProjectionDigest,
 		versionsJSON,
 		citationsJSON,
+		optionalProduct(record.ServiceProduct),
 	)
 	if err != nil {
 		return ports.ReachabilityJudgmentSaveOutcomeInvalid, fmt.Errorf("save reachability judgment: %w", err)

@@ -44,9 +44,13 @@ func (requirement NetworkJudgmentRequirement) String() string {
 // `不要求`必须携带依据，`要求`不必：用例禁止以`不适用`代替`不可达`，也禁止虚构运营网络。
 // 没有依据的`不要求`正是这两件事共同的做法——它让一次未作出的判断看起来像一个结论。构造
 // 期就拦住，比留到调用方去检查可靠。
+//
+// `要求`时可另带委托采用的服务产品（WithServiceProduct）：同一形态里的产品各圈各的线路，答「要判断」的那份商业闭包里
+// 正好有这个产品，另开一问就是第二次取同一份闭包。
 type NetworkEligibility struct {
 	requirement NetworkJudgmentRequirement
 	basis       EligibilityBasisReference
+	product     ServiceProductReference
 }
 
 func NewNetworkEligibility(
@@ -74,4 +78,19 @@ func (eligibility NetworkEligibility) Basis() EligibilityBasisReference {
 // 构造一个`不适用`结果会在构造期失败——这正是拦住「端口没答话被当成不要求」的办法。
 func (eligibility NetworkEligibility) JudgmentRequired() bool {
 	return eligibility.requirement == NetworkJudgmentRequired
+}
+
+// WithServiceProduct 给`要求`的回答带上委托采用的服务产品。`不要求`不带：那一格不圈线路，带了也没人读，
+// 而一份带产品的`不要求`会让读的人以为它圈过。
+func (eligibility NetworkEligibility) WithServiceProduct(product ServiceProductReference) (NetworkEligibility, error) {
+	if eligibility.requirement != NetworkJudgmentRequired || !product.valid() {
+		return NetworkEligibility{}, ErrInvalidNetworkEligibility
+	}
+	eligibility.product = product
+	return eligibility, nil
+}
+
+// ServiceProduct 答这份回答带没带产品。不带时判断只认登成服务目的的线路与策略。
+func (eligibility NetworkEligibility) ServiceProduct() (ServiceProductReference, bool) {
+	return eligibility.product, eligibility.product.valid()
 }

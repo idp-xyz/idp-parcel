@@ -235,7 +235,8 @@ func (handler *DecideInitialRouteHandler) Decide(
 		baseline.ShipmentRequestID != key.ShipmentRequestID || baseline.AcceptanceBaseline != key.AcceptanceBaseline {
 		return DecideInitialRouteResult{}, fmt.Errorf("%w: parcel %s", ErrTieBaselineInconsistent, command.Parcel)
 	}
-	carried := ports.RequestCarriedContent{Geo: baseline.Geo}
+	// 重判按停住那一判圈线路所用的服务产品，记在未形成登记那一行上：裁的是那几家之间的并列，换一个圈法候选就不是那几家。
+	carried := ports.RequestCarriedContent{Geo: baseline.Geo, ServiceProduct: registered.ServiceProduct}
 
 	evidence, configured, err := handler.deps.Evidence.LoadInitialRouteEvidence(ctx, key, carried)
 	if err != nil {
@@ -295,7 +296,9 @@ func (handler *DecideInitialRouteHandler) Decide(
 	if err != nil {
 		return DecideInitialRouteResult{}, fmt.Errorf("form decided initial plan: %w", err)
 	}
-	record := ports.InitialRouteRecord{Key: key, Plan: plan, HasPlan: true}
+	// 裁成的计划照记登记行上的产品：之后的复核与改路决定按初始路由这一行圈线路，漏了它就只剩服务目的那一圈，
+	// 计划自己的线路可能不在里面。
+	record := ports.InitialRouteRecord{Key: key, Plan: plan, HasPlan: true, ServiceProduct: registered.ServiceProduct}
 	saved, err := handler.deps.Routes.Save(ctx, record)
 	if err != nil {
 		return handler.undecided(command, TieRouteStoreUnavailable), nil

@@ -322,7 +322,7 @@ type lineVersionBody struct {
 	Segments         []string             `json:"segments"`
 	SoleNode         string               `json:"soleNode,omitempty"`
 	BusinessTimezone string               `json:"businessTimezone"`
-	ApplicableScope  string               `json:"applicableScope"`
+	ApplicableScopes []string             `json:"applicableScopes"`
 	EffectiveFrom    string               `json:"effectiveFrom"`
 	EffectiveTo      string               `json:"effectiveTo,omitempty"`
 	CostBases        []lineCostBasisBody  `json:"costBases"`
@@ -356,7 +356,7 @@ func lineVersionBodyOf(row ports.LineDefinitionVersion, legs ports.LineLegs) lin
 		Segments:         row.Segments,
 		SoleNode:         row.SoleNode,
 		BusinessTimezone: row.BusinessTimezone,
-		ApplicableScope:  row.ApplicableScope,
+		ApplicableScopes: row.ApplicableScopes,
 		EffectiveFrom:    utcText(row.EffectiveFrom),
 		EffectiveTo:      optionalUTCText(row.EffectiveTo, row.HasEffectiveTo),
 		CostBases:        bases,
@@ -455,10 +455,10 @@ func adjustmentBodyOf(row ports.AvailabilityAdjustmentStatement) adjustmentBody 
 // routeStrategyVersionBody 的 RankingForm 未声明时整格缺席：「还没选」与「选了哪一种」各是一种
 // 答案，给个空串会让前者看起来像选了一种叫空的形态。比较币种没登同样整格缺席。
 type routeStrategyVersionBody struct {
-	Code            string `json:"code"`
-	Version         int32  `json:"version"`
-	ApplicableScope string `json:"applicableScope"`
-	RankingForm     string `json:"rankingForm,omitempty"`
+	Code             string   `json:"code"`
+	Version          int32    `json:"version"`
+	ApplicableScopes []string `json:"applicableScopes"`
+	RankingForm      string   `json:"rankingForm,omitempty"`
 	// ComparisonCurrency 是各段币种不齐时换算到哪一种再比；缺席时取数侧停下不比。
 	ComparisonCurrency string `json:"comparisonCurrency,omitempty"`
 	EffectiveFrom      string `json:"effectiveFrom"`
@@ -467,10 +467,10 @@ type routeStrategyVersionBody struct {
 
 func routeStrategyVersionBodyOf(row ports.RouteStrategyDefinitionVersion) routeStrategyVersionBody {
 	return routeStrategyVersionBody{
-		Code:            row.Code,
-		Version:         row.Version,
-		ApplicableScope: row.ApplicableScope,
-		RankingForm:     row.RankingForm.String(),
+		Code:             row.Code,
+		Version:          row.Version,
+		ApplicableScopes: row.ApplicableScopes,
+		RankingForm:      row.RankingForm.String(),
 		ComparisonCurrency: func() string {
 			if !row.HasComparisonCurrency {
 				return ""

@@ -166,6 +166,7 @@ func wireDecide(t *testing.T, fixture *reassessFixture, suggestion domain.Reques
 	}
 	decide.decide = application.NewDecideRerouteHandler(application.DecideRerouteDeps{
 		Reassessments: fixture.store,
+		Routes:        fixture.routes,
 		Decisions:     decide.decisions,
 		Applicability: fixture.applicability,
 		Baselines:     decide.baselines,

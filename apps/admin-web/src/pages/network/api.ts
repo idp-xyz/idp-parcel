@@ -50,7 +50,8 @@ export interface NetworkVersionRecord {
   segments?: string[];
   /** 不经运输连接的线路指名的唯一网点；与 segments 互斥。 */
   soleNode?: string;
-  applicableScope?: string;
+  /** 线路与路线策略的适用范围：每项是一种服务形态（这一形态的全部产品）或一个服务产品编码。 */
+  applicableScopes?: string[];
   /** 路线策略的排序形态；登记方没声明即缺席。 */
   rankingForm?: string;
   /** 路线策略的比较币种：各段价卡币种不齐时换算到它再比；没登即缺席，那时取数侧停下不比。 */
@@ -204,6 +205,7 @@ export const registrationRefusalReasonLabels: Record<string, string> = {
   SEGMENT_BLANK: '线路的运输连接里有一项是空的；补上或删掉那一项',
   SOLE_NODE_WITH_SEGMENTS: '线路既列了运输连接又填了 sole_node；二选一，经运输连接的线路删掉 sole_node',
   APPLICABLE_SCOPE_MISSING: '没写适用服务；补上这一版管哪类服务',
+  APPLICABLE_SCOPE_DUPLICATED: '适用服务里同一项填了两次；删掉重复的那一项',
   EFFECTIVE_TIME_MISSING: '没写生效时间；补上从何时起生效',
   EFFECTIVE_RANGE_REVERSED: '截止时间不晚于生效时间；把截止时间改到生效时间之后，或不填截止时间',
   TARGET_KIND_UNKNOWN: '适用对象类别写错了；只能填 NODE（网点）、CONNECTION（运输连接）或 LINE（线路）',

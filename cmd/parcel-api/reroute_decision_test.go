@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -144,7 +145,8 @@ func newRerouteFixture(t *testing.T) *rerouteFixture {
 }
 
 // seedLapsedSuggestion 落失效线上的一份建议：被复核计划 SYN-RPV-CODE29-1 在建议那次触发的业务时间离场，两条候选都合格、改善不过
-// 阈值只成建议。
+// 阈值只成建议。被复核的计划先作为这个判断键的初始路由落册——决定口按初始路由那一行上的服务产品圈线路，没有那一行是路由历史与
+// 复核册对不上。
 func (fixture *rerouteFixture) seedLapsedSuggestion(t *testing.T) {
 	t.Helper()
 	ctx := t.Context()
@@ -152,7 +154,26 @@ func (fixture *rerouteFixture) seedLapsedSuggestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	routes, err := nrpostgres.NewInitialRoutes(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
 	reviewed := mustNRValue(t, nrdomain.NewRoutePlanVersionID, "SYN-RPV-CODE29-1")
+	formed := rerouteEvidenceFor(t)
+	initial, err := nrdomain.FormInitialRoutePlan(nrdomain.InitialRoutePlanSpec{
+		Key:           fixture.key,
+		Version:       reviewed,
+		Selected:      formed.Paths[0].Candidate,
+		Candidates:    []nrdomain.RouteCandidate{qualifiedRerouteCandidate(t, formed.Paths[0].Candidate.String())},
+		Legs:          formed.Paths[0].Legs,
+		Strategy:      formed.Strategy,
+		ViewRevision:  formed.ViewRevision,
+		JudgedAt:      fixture.suggestedAt.Add(-time.Hour),
+		EffectiveFrom: fixture.suggestedAt.Add(-time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("初始路由计划：%v", err)
+	}
 	basis := mustNRValue(t, nrdomain.NewApplicabilityBasisReference, "PLAN_ORIGIN_MISMATCH/SYN-NODE-ELSEWHERE")
 	established, err := nrdomain.EstablishPlanApplicability(reviewed, fixture.suggestedAt.Add(-time.Hour))
 	if err != nil {
@@ -175,10 +196,19 @@ func (fixture *rerouteFixture) seedLapsedSuggestion(t *testing.T) {
 	}
 	correlation := mustNRValue(t, nrdomain.NewRequestCorrelationID, rerouteSuggestion)
 	mustWithin(t, fixture.db, ctx, func(txCtx context.Context) error {
+		saved, err := routes.Save(txCtx, nrports.InitialRouteRecord{
+			Key: fixture.key, Plan: initial, HasPlan: true, RecordedAt: fixture.suggestedAt.Add(-time.Hour),
+		})
+		if err != nil {
+			return err
+		}
+		if saved != nrports.InitialRouteSaved {
+			return fmt.Errorf("初始路由没落册：%v", saved)
+		}
 		if err := applicabilities.Save(txCtx, lapsed); err != nil {
 			return err
 		}
-		_, err := fixture.reassessments.Save(txCtx, correlation, nrports.ReassessmentRecord{
+		_, err = fixture.reassessments.Save(txCtx, correlation, nrports.ReassessmentRecord{
 			Correlation:       correlation,
 			Key:               fixture.key,
 			Conclusion:        nrports.ReassessmentPlanLapsed,

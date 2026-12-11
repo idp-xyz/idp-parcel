@@ -15,9 +15,11 @@ type InitialRouteNotFormedRecord struct {
 	Correlation domain.RequestCorrelationID
 	Reason      InitialRouteNotFormedReason
 	// Tied 只在 Reason 是并列时给出。
-	Tied       []domain.CandidateID
-	AcceptedAt time.Time
-	SettledAt  time.Time
+	Tied []domain.CandidateID
+	// ServiceProduct 是停住那一判圈线路所用的服务产品，裁决照它重判；零值即那一判没有产品可圈。
+	ServiceProduct domain.ServiceProductReference
+	AcceptedAt     time.Time
+	SettledAt      time.Time
 }
 
 // InitialRouteNotFormedRead 读回未形成登记。登记行答的是一件包裹「最近一次停住的原因」，所以读回的就是最新那一次，旧的已被

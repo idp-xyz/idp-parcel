@@ -137,13 +137,16 @@ type ConnectionDefinitionVersion struct {
 //
 // 线路也可以只声明一个节点而不带连接（SoleNode 非空、Segments 为空）：只做尾程的租户用一个派送站就能开网，
 // 候选只有交付段。两种形态互斥——带连接的线路两端由连接定，不再另指节点。
+//
+// ApplicableScopes 是适用范围：至少一项，每项是一个服务目的（这一形态的全部产品）或一个服务产品身份。路由策略版本同一格
+// 同一解释。
 type LineDefinitionVersion struct {
 	Code             string
 	Version          int32
 	Segments         []string
 	SoleNode         string
 	BusinessTimezone string
-	ApplicableScope  string
+	ApplicableScopes []string
 	EffectiveFrom    time.Time
 	EffectiveTo      time.Time
 	HasEffectiveTo   bool
@@ -210,10 +213,10 @@ type AvailabilityAdjustmentStatement struct {
 // 异币种进未决格，不写死任何默认币种。换到比较币种所用的汇率与口径就是各段价卡绑定的那串汇率序列
 // （ADR-0260 决定三），策略版本上没有「所引价格政策」一格：它在这里只会是一处登了却不起作用的声明。
 type RouteStrategyDefinitionVersion struct {
-	Code            string
-	Version         int32
-	ApplicableScope string
-	RankingForm     domain.RankingForm
+	Code             string
+	Version          int32
+	ApplicableScopes []string
+	RankingForm      domain.RankingForm
 	// FreezeForm 零值且限额为 nil 即这一版没有声明冻结形态。
 	FreezeForm                  domain.FreezeForm
 	FreezeRemainingSegmentLimit *int

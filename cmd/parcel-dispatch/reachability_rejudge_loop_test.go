@@ -203,7 +203,7 @@ func registerLaterRouteStrategyVersionWithHandoff(t *testing.T, db *bentopg.DB, 
 		result, err := registration.RegisterRouteStrategyVersion(txCtx, nrapplication.RegisterRouteStrategyVersionCommand{
 			TenantID: mustNR(t, nrdomain.NewTenantID, tenant),
 			Strategy: nrports.RouteStrategyDefinitionVersion{
-				Code: "SYN-RS-CN-SG-01", Version: 3, ApplicableScope: wiringPurpose,
+				Code: "SYN-RS-CN-SG-01", Version: 3, ApplicableScopes: []string{wiringPurpose},
 				RankingForm:                 nrdomain.CostSingleDimensionRanking,
 				FreezeForm:                  nrdomain.RemainingSegmentCountFreeze,
 				FreezeRemainingSegmentLimit: &limit,

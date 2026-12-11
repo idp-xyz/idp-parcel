@@ -155,7 +155,7 @@ func validConnection() ports.ConnectionDefinitionVersion {
 func validLine() ports.LineDefinitionVersion {
 	return ports.LineDefinitionVersion{
 		Code: "SYN-LINE-EU", Version: 1, Segments: []string{"SYN-CONN-A-B"},
-		BusinessTimezone: "Asia/Shanghai", ApplicableScope: "SYN-SCOPE-DECLARED",
+		BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"SYN-SCOPE-DECLARED"},
 		EffectiveFrom: catalogEffective,
 	}
 }
@@ -175,7 +175,7 @@ func validCalendar() ports.ServiceCalendarDefinitionVersion {
 
 func validStrategy() ports.RouteStrategyDefinitionVersion {
 	return ports.RouteStrategyDefinitionVersion{
-		Code: "SYN-STRATEGY-1", Version: 1, ApplicableScope: "SYN-SCOPE-DECLARED",
+		Code: "SYN-STRATEGY-1", Version: 1, ApplicableScopes: []string{"SYN-SCOPE-DECLARED"},
 		EffectiveFrom: catalogEffective,
 	}
 }
@@ -265,9 +265,19 @@ func TestCatalogRegistrationRefusesIncompleteRowsBySlot(t *testing.T) {
 		}, application.CatalogSegmentBlank},
 		{"线路缺适用范围", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			row := validLine()
-			row.ApplicableScope = ""
+			row.ApplicableScopes = nil
 			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: row})
 		}, application.CatalogApplicableScopeMissing},
+		{"线路适用范围带空项", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validLine()
+			row.ApplicableScopes = []string{"NETWORK_SERVICE", " "}
+			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: row})
+		}, application.CatalogApplicableScopeMissing},
+		{"线路适用范围同一项登两次", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validLine()
+			row.ApplicableScopes = []string{"SYN-PRODUCT-EXPRESS", "SYN-PRODUCT-EXPRESS"}
+			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: row})
+		}, application.CatalogApplicableScopeDuplicated},
 		// 段链之后还有一格给交付段（段号等于段链长度），再往后才是越界。
 		{"线路成本依据段号越出段链与交付段", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			return s.RegisterLineVersion(t.Context(), application.RegisterLineVersionCommand{TenantID: tenant(t), Line: validLine(),
@@ -360,9 +370,14 @@ func TestCatalogRegistrationRefusesIncompleteRowsBySlot(t *testing.T) {
 
 		{"策略缺适用范围", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			row := validStrategy()
-			row.ApplicableScope = "  "
+			row.ApplicableScopes = []string{"  "}
 			return s.RegisterRouteStrategyVersion(t.Context(), application.RegisterRouteStrategyVersionCommand{TenantID: tenant(t), Strategy: row})
 		}, application.CatalogApplicableScopeMissing},
+		{"策略适用范围同一项登两次", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
+			row := validStrategy()
+			row.ApplicableScopes = []string{"NETWORK_SERVICE", "NETWORK_SERVICE"}
+			return s.RegisterRouteStrategyVersion(t.Context(), application.RegisterRouteStrategyVersionCommand{TenantID: tenant(t), Strategy: row})
+		}, application.CatalogApplicableScopeDuplicated},
 		{"策略排序形态不在族内", func(t *testing.T, s *application.NetworkCatalogRegistration) (application.RegisterCatalogResult, error) {
 			row := validStrategy()
 			row.RankingForm = domain.RankingForm(99)

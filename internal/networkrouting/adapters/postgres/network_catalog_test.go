@@ -229,7 +229,7 @@ func TestCatalogRevisionAdvancesWithEveryRegistrationKind(t *testing.T) {
 		}
 		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 			Code: "line-eu", Version: 1, Segments: []string{"conn-a-b"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "scope-declared",
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"scope-declared"},
 			EffectiveFrom: effective,
 		}); err != nil {
 			return err
@@ -246,7 +246,7 @@ func TestCatalogRevisionAdvancesWithEveryRegistrationKind(t *testing.T) {
 			return err
 		}
 		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "strategy-1", Version: 1, ApplicableScope: "scope-declared",
+			Code: "strategy-1", Version: 1, ApplicableScopes: []string{"scope-declared"},
 			EffectiveFrom: effective,
 		})
 	})
@@ -315,7 +315,7 @@ func TestASoleNodeLineVersionRoundTripsAndTheCheckKeepsTheTwoFormsApart(t *testi
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 			Code: "line-lm", Version: 1, SoleNode: "node-lm",
-			BusinessTimezone: "Asia/Singapore", ApplicableScope: "scope-declared", EffectiveFrom: effective,
+			BusinessTimezone: "Asia/Singapore", ApplicableScopes: []string{"scope-declared"}, EffectiveFrom: effective,
 		}); err != nil {
 			return err
 		}
@@ -342,9 +342,9 @@ func TestASoleNodeLineVersionRoundTripsAndTheCheckKeepsTheTwoFormsApart(t *testi
 	}
 
 	for name, row := range map[string]ports.LineDefinitionVersion{
-		"两格都空": {Code: "line-blank", Version: 1, BusinessTimezone: "Asia/Singapore", ApplicableScope: "scope-declared", EffectiveFrom: effective},
+		"两格都空": {Code: "line-blank", Version: 1, BusinessTimezone: "Asia/Singapore", ApplicableScopes: []string{"scope-declared"}, EffectiveFrom: effective},
 		"两格都给": {Code: "line-both", Version: 1, Segments: []string{"conn-a-b"}, SoleNode: "node-lm",
-			BusinessTimezone: "Asia/Singapore", ApplicableScope: "scope-declared", EffectiveFrom: effective},
+			BusinessTimezone: "Asia/Singapore", ApplicableScopes: []string{"scope-declared"}, EffectiveFrom: effective},
 	} {
 		err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
 			return catalog.RegisterLineVersion(txCtx, tenant, row)
@@ -393,7 +393,7 @@ func TestStrategyComparisonAndFreezeDeclarationsFoldBack(t *testing.T) {
 
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "strategy-compare", Version: 1, ApplicableScope: "purpose-export",
+			Code: "strategy-compare", Version: 1, ApplicableScopes: []string{"purpose-export"},
 			RankingForm: domain.CostSingleDimensionRanking,
 			FreezeForm:  domain.RemainingSegmentCountFreeze, FreezeRemainingSegmentLimit: &limit,
 			HasComparisonCurrency: true, ComparisonCurrency: "CNY",
@@ -426,7 +426,7 @@ func TestStrategyWithoutComparisonDeclarationFoldsBackUndeclared(t *testing.T) {
 
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "strategy-plain", Version: 1, ApplicableScope: "purpose-export",
+			Code: "strategy-plain", Version: 1, ApplicableScopes: []string{"purpose-export"},
 			EffectiveFrom: catalogAsOf.Add(-time.Hour),
 		})
 	})
@@ -452,7 +452,7 @@ func TestLineCostBasesRoundTripInSegmentOrder(t *testing.T) {
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 			Code: "line-two-legs", Version: 1, Segments: []string{"conn-a", "conn-b"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "purpose-export",
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"purpose-export"},
 			EffectiveFrom: effective,
 		}); err != nil {
 			return err

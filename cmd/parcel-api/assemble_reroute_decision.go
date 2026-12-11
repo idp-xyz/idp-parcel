@@ -119,10 +119,15 @@ func rerouteDeciderOver(
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: reroute decision route identities: %w", err)
 	}
+	routes, err := nrpostgres.NewInitialRoutes(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: reroute decision initial routes: %w", err)
+	}
 	return transactionalRerouteDecider{
 		transactor: db.Transactor(),
 		inner: nrapplication.NewDecideRerouteHandler(nrapplication.DecideRerouteDeps{
 			Reassessments: reassessments,
+			Routes:        routes,
 			Decisions:     decisions,
 			Applicability: applicabilities,
 			Baselines:     baselines,

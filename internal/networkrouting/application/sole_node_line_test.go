@@ -21,7 +21,7 @@ func soleNodeCatalog(t *testing.T, deliveryMinutes *int) *catalogReadDouble {
 		},
 		Lines: []ports.LineDefinitionVersion{
 			{Code: "SYN-LINE-LM", Version: 1, SoleNode: "SYN-NODE-LM",
-				BusinessTimezone: "Asia/Singapore", ApplicableScope: catalogPurpose, EffectiveFrom: catalogEffectiveFrom},
+				BusinessTimezone: "Asia/Singapore", ApplicableScopes: []string{catalogPurpose}, EffectiveFrom: catalogEffectiveFrom},
 		},
 		ServiceAreas: []ports.ServiceAreaDefinitionVersion{
 			{Code: "SYN-AREA-SG-10", Version: 1, EffectiveFrom: catalogEffectiveFrom,
@@ -29,7 +29,7 @@ func soleNodeCatalog(t *testing.T, deliveryMinutes *int) *catalogReadDouble {
 				OriginNodes: []string{"SYN-NODE-LM"}, DestinationNodes: []string{"SYN-NODE-LM"}},
 		},
 		Strategies: []ports.RouteStrategyDefinitionVersion{
-			{Code: "SYN-STRATEGY-1", Version: 1, ApplicableScope: catalogPurpose, EffectiveFrom: catalogEffectiveFrom},
+			{Code: "SYN-STRATEGY-1", Version: 1, ApplicableScopes: []string{catalogPurpose}, EffectiveFrom: catalogEffectiveFrom},
 		},
 		Calendars: []ports.ServiceCalendarDefinitionVersion{
 			{TargetKind: ports.TargetNode, TargetCode: "SYN-NODE-LM", Version: 1, EffectiveFrom: catalogEffectiveFrom,

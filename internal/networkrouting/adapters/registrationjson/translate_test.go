@@ -3,6 +3,7 @@ package registrationjson_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -250,7 +251,7 @@ func TestAnAdoptRowTakesItsContentFromTheReferenceAndCitesIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("采用线路：%v", err)
 	}
-	if line.Line.ApplicableScope != "NETWORK_SERVICE" || len(line.Line.Segments) != len(line.CostBases) ||
+	if !slices.Equal(line.Line.ApplicableScopes, []string{"NETWORK_SERVICE"}) || len(line.Line.Segments) != len(line.CostBases) ||
 		line.Line.Basis.String() != citation || line.Line.HasEffectiveTo {
 		t.Fatalf("采用线路 = %+v", line)
 	}
@@ -276,7 +277,7 @@ func TestAnAdoptRowTakesItsContentFromTheReferenceAndCitesIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("采用路由策略：%v", err)
 	}
-	if strategy.Strategy.RankingForm != domain.CostSingleDimensionRanking || strategy.Strategy.ApplicableScope != "NETWORK_SERVICE" ||
+	if strategy.Strategy.RankingForm != domain.CostSingleDimensionRanking || !slices.Equal(strategy.Strategy.ApplicableScopes, []string{"NETWORK_SERVICE"}) ||
 		strategy.Strategy.Basis.String() != citation {
 		t.Fatalf("采用路由策略 = %+v", strategy.Strategy)
 	}
@@ -390,5 +391,40 @@ func TestASoleNodeLineRowCarriesItsNode(t *testing.T) {
 	}
 	if command.Line.SoleNode != "SYN-NODE-LM" || len(command.Line.Segments) != 0 || len(command.CostBases) != 1 {
 		t.Fatalf("行 = %+v 依据 = %+v", command.Line, command.CostBases)
+	}
+}
+
+// 适用范围两种拼法：一组是现行拼法，一项是只能登一项时的拼法、照旧收；两个都给是两处说同一件事，拒。
+func TestApplicableScopesTakeAListOrTheSingleSpellingButNotBoth(t *testing.T) {
+	line := func(scopes string) string {
+		return `{"tenant_id": "SYN-TENANT-01", "code": "SYN-LINE-LM", "version": 1, "sole_node": "SYN-NODE-LM",
+			"business_timezone": "Asia/Singapore", ` + scopes + `, "effective_from": "2026-09-01T00:00:00Z"}`
+	}
+	strategy := func(scopes string) string {
+		return `{"tenant_id": "SYN-TENANT-01", "code": "SYN-RS-1", "version": 1, ` + scopes +
+			`, "effective_from": "2026-09-01T00:00:00Z"}`
+	}
+
+	listed, err := registrationjson.LineVersionFromJSON([]byte(line(`"applicable_scopes": ["SYN-PRODUCT-EXPRESS", "SYN-PRODUCT-ECON"]`)))
+	if err != nil {
+		t.Fatalf("一组：%v", err)
+	}
+	if !slices.Equal(listed.Line.ApplicableScopes, []string{"SYN-PRODUCT-EXPRESS", "SYN-PRODUCT-ECON"}) {
+		t.Fatalf("一组译成 %v", listed.Line.ApplicableScopes)
+	}
+	single, err := registrationjson.RouteStrategyVersionFromJSON([]byte(strategy(`"applicable_scope": "NETWORK_SERVICE"`)))
+	if err != nil {
+		t.Fatalf("一项拼法：%v", err)
+	}
+	if !slices.Equal(single.Strategy.ApplicableScopes, []string{"NETWORK_SERVICE"}) {
+		t.Fatalf("一项拼法译成 %v", single.Strategy.ApplicableScopes)
+	}
+
+	both := `"applicable_scope": "NETWORK_SERVICE", "applicable_scopes": ["SYN-PRODUCT-EXPRESS"]`
+	if _, err := registrationjson.LineVersionFromJSON([]byte(line(both))); err == nil {
+		t.Fatal("线路两种拼法都给仍收下了")
+	}
+	if _, err := registrationjson.RouteStrategyVersionFromJSON([]byte(strategy(both))); err == nil {
+		t.Fatal("路由策略两种拼法都给仍收下了")
 	}
 }

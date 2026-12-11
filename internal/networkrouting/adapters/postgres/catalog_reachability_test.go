@@ -98,7 +98,7 @@ func (fixture *catalogReachFixture) seedNetwork(t *testing.T) {
 	fixture.registered(t, func(ctx context.Context) (application.RegisterCatalogResult, error) {
 		return registry.RegisterLineVersion(ctx, application.RegisterLineVersionCommand{TenantID: tenant, Line: ports.LineDefinitionVersion{
 			Code: "SYN-LINE-XA-XB", Version: 1, Segments: []string{"SYN-CONN-ORIGIN-GATE", "SYN-CONN-GATE-LAST-MILE"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: catalogReachPurpose, EffectiveFrom: catalogReachEffective,
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{catalogReachPurpose}, EffectiveFrom: catalogReachEffective,
 		}})
 	})
 	for _, area := range []ports.ServiceAreaDefinitionVersion{
@@ -115,7 +115,7 @@ func (fixture *catalogReachFixture) seedNetwork(t *testing.T) {
 	fixture.registered(t, func(ctx context.Context) (application.RegisterCatalogResult, error) {
 		return registry.RegisterRouteStrategyVersion(ctx, application.RegisterRouteStrategyVersionCommand{TenantID: tenant,
 			Strategy: ports.RouteStrategyDefinitionVersion{
-				Code: "SYN-STRATEGY-1", Version: 1, ApplicableScope: catalogReachPurpose, EffectiveFrom: catalogReachEffective,
+				Code: "SYN-STRATEGY-1", Version: 1, ApplicableScopes: []string{catalogReachPurpose}, EffectiveFrom: catalogReachEffective,
 			}})
 	})
 }

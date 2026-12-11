@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -134,7 +135,7 @@ func TestCatalogueFamiliesDoNotBleedIntoEachOther(t *testing.T) {
 		}
 		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 			Code: "line-eu", Version: 1, Segments: []string{"conn-a-b"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "scope-declared",
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"scope-declared"},
 			EffectiveFrom: effective,
 		}); err != nil {
 			return err
@@ -151,7 +152,7 @@ func TestCatalogueFamiliesDoNotBleedIntoEachOther(t *testing.T) {
 			return err
 		}
 		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "strategy-1", Version: 1, ApplicableScope: "scope-declared",
+			Code: "strategy-1", Version: 1, ApplicableScopes: []string{"scope-declared"},
 			EffectiveFrom: effective,
 		})
 	})
@@ -202,7 +203,7 @@ func TestCatalogueFamiliesDoNotBleedIntoEachOther(t *testing.T) {
 	}
 	strategiesPage, err := catalog.ListRouteStrategyVersions(ctx, tenant, 10, firstPage(t, ports.RouteStrategyVersionCatalogue))
 	strategies := strategiesPage.Rows
-	if err != nil || len(strategies) != 1 || strategies[0].ApplicableScope != "scope-declared" {
+	if err != nil || len(strategies) != 1 || !slices.Equal(strategies[0].ApplicableScopes, []string{"scope-declared"}) {
 		t.Fatalf("路由策略族走样：err=%v %+v", err, strategies)
 	}
 
@@ -231,13 +232,13 @@ func TestARouteStrategyVersionListsItsComparisonCurrency(t *testing.T) {
 
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		if err := catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "SYN-STRATEGY-COMPARED", Version: 1, ApplicableScope: "SYN-SCOPE-01",
+			Code: "SYN-STRATEGY-COMPARED", Version: 1, ApplicableScopes: []string{"SYN-SCOPE-01"},
 			EffectiveFrom: effective, HasComparisonCurrency: true, ComparisonCurrency: "SGD",
 		}); err != nil {
 			return err
 		}
 		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "SYN-STRATEGY-UNCOMPARED", Version: 1, ApplicableScope: "SYN-SCOPE-01", EffectiveFrom: effective,
+			Code: "SYN-STRATEGY-UNCOMPARED", Version: 1, ApplicableScopes: []string{"SYN-SCOPE-01"}, EffectiveFrom: effective,
 		})
 	})
 
@@ -265,19 +266,19 @@ func TestARouteStrategyVersionCarriesItsDeclaredRankingForm(t *testing.T) {
 
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		if err := catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "strategy-declared", Version: 1, ApplicableScope: "scope-declared",
+			Code: "strategy-declared", Version: 1, ApplicableScopes: []string{"scope-declared"},
 			EffectiveFrom: effective, RankingForm: domain.CostSingleDimensionRanking,
 		}); err != nil {
 			return err
 		}
 		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "strategy-undeclared", Version: 1, ApplicableScope: "scope-declared",
+			Code: "strategy-undeclared", Version: 1, ApplicableScopes: []string{"scope-declared"},
 			EffectiveFrom: effective,
 		})
 	})
 	outsideFamily := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
 		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "strategy-outside", Version: 1, ApplicableScope: "scope-declared",
+			Code: "strategy-outside", Version: 1, ApplicableScopes: []string{"scope-declared"},
 			EffectiveFrom: effective, RankingForm: domain.RankingForm(99),
 		})
 	})
@@ -299,8 +300,8 @@ func TestARouteStrategyVersionCarriesItsDeclaredRankingForm(t *testing.T) {
 	}
 
 	_, err = pool.Exec(ctx, `INSERT INTO network_routing.route_strategy_version
-		(tenant_id, strategy_code, version, applicable_scope, effective_from, ranking_form)
-		VALUES ('tenant-1', 'strategy-raw', 1, 'scope-declared', now(), 'TIMELINESS_FIRST')`)
+		(tenant_id, strategy_code, version, applicable_scopes, effective_from, ranking_form)
+		VALUES ('tenant-1', 'strategy-raw', 1, ARRAY['scope-declared'], now(), 'TIMELINESS_FIRST')`)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "route_strategy_version_ranking_form_known" {
 		t.Fatalf("库面放行了族外的排序形态：%v", err)

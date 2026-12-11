@@ -148,7 +148,7 @@ SELECT
         AND (effective_to IS NULL OR effective_to > $2)),
     (SELECT coalesce(jsonb_agg(jsonb_build_object(
             'code', line_code, 'version', version, 'segments', segments, 'sole_node', sole_node,
-            'timezone', business_timezone, 'scope', applicable_scope,
+            'timezone', business_timezone, 'scopes', applicable_scopes,
             'effective_from', effective_from, 'effective_to', effective_to
         ) ORDER BY line_code, version), '[]'::jsonb)
        FROM network_routing.line_version
@@ -190,7 +190,7 @@ SELECT
       WHERE current.effective_at <= $2
         AND (current.lifted_at IS NULL OR current.lifted_at > $2)),
     (SELECT coalesce(jsonb_agg(jsonb_build_object(
-            'code', strategy_code, 'version', version, 'scope', applicable_scope,
+            'code', strategy_code, 'version', version, 'scopes', applicable_scopes,
             'effective_from', effective_from, 'effective_to', effective_to,
             'ranking_form', ranking_form,
             'freeze_form', freeze_form,
@@ -280,7 +280,7 @@ func rebuildCatalogSnapshot(
 	for _, row := range lines {
 		snapshot.Lines = append(snapshot.Lines, ports.LineDefinitionVersion{
 			Code: row.Code, Version: row.Version, Segments: row.Segments, SoleNode: stringOf(row.SoleNode),
-			BusinessTimezone: row.Timezone, ApplicableScope: row.Scope,
+			BusinessTimezone: row.Timezone, ApplicableScopes: row.Scopes,
 			EffectiveFrom: row.EffectiveFrom, EffectiveTo: timeOf(row.EffectiveTo),
 			HasEffectiveTo: row.EffectiveTo != nil,
 		})
@@ -369,7 +369,7 @@ func rebuildCatalogSnapshot(
 			return none, fmt.Errorf("译回路由策略族：%w", err)
 		}
 		snapshot.Strategies = append(snapshot.Strategies, ports.RouteStrategyDefinitionVersion{
-			Code: row.Code, Version: row.Version, ApplicableScope: row.Scope, RankingForm: form,
+			Code: row.Code, Version: row.Version, ApplicableScopes: row.Scopes, RankingForm: form,
 			FreezeForm: freezeForm, FreezeRemainingSegmentLimit: freezeLimit,
 			AutoRerouteForm: autoForm, AutoRerouteImprovementThresholdMinor: autoThreshold,
 			HasComparisonCurrency: row.ComparisonCurrency != nil,
@@ -414,7 +414,7 @@ type lineVersionRow struct {
 	Segments      []string   `json:"segments"`
 	SoleNode      *string    `json:"sole_node"`
 	Timezone      string     `json:"timezone"`
-	Scope         string     `json:"scope"`
+	Scopes        []string   `json:"scopes"`
 	EffectiveFrom time.Time  `json:"effective_from"`
 	EffectiveTo   *time.Time `json:"effective_to"`
 }
@@ -503,7 +503,7 @@ type adjustmentRow struct {
 type strategyVersionRow struct {
 	Code                                 string     `json:"code"`
 	Version                              int32      `json:"version"`
-	Scope                                string     `json:"scope"`
+	Scopes                               []string   `json:"scopes"`
 	EffectiveFrom                        time.Time  `json:"effective_from"`
 	EffectiveTo                          *time.Time `json:"effective_to"`
 	RankingForm                          *string    `json:"ranking_form"`
@@ -734,10 +734,10 @@ func (catalog *NetworkCatalog) RegisterLineVersion(
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO network_routing.line_version
 			(tenant_id, line_code, version, segments, sole_node, business_timezone,
-			 applicable_scope, effective_from, effective_to, basis_ref)
+			 applicable_scopes, effective_from, effective_to, basis_ref)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 		tenant.String(), row.Code, row.Version, segments, soleNode,
-		row.BusinessTimezone, row.ApplicableScope, row.EffectiveFrom.UTC(),
+		row.BusinessTimezone, row.ApplicableScopes, row.EffectiveFrom.UTC(),
 		optionalTime(row.EffectiveTo, row.HasEffectiveTo), basisColumn(row.Basis),
 	); err != nil {
 		return fmt.Errorf("register line version: %w", err)
@@ -950,11 +950,11 @@ func (catalog *NetworkCatalog) RegisterRouteStrategyVersion(
 	}
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO network_routing.route_strategy_version
-			(tenant_id, strategy_code, version, applicable_scope, effective_from, effective_to, ranking_form,
+			(tenant_id, strategy_code, version, applicable_scopes, effective_from, effective_to, ranking_form,
 			 freeze_form, freeze_remaining_segments, auto_reroute_form, auto_reroute_improvement_threshold_minor,
 			 comparison_currency, basis_ref)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-		tenant.String(), row.Code, row.Version, row.ApplicableScope,
+		tenant.String(), row.Code, row.Version, row.ApplicableScopes,
 		row.EffectiveFrom.UTC(), optionalTime(row.EffectiveTo, row.HasEffectiveTo), form, freezeForm, freezeLimit,
 		autoForm, autoThreshold,
 		optionalString(row.ComparisonCurrency, row.HasComparisonCurrency),

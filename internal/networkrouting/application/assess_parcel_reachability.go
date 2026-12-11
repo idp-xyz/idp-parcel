@@ -225,8 +225,13 @@ func (handler *AssessParcelReachabilityHandler) Handle(
 			eligibilityBasis: eligibility.Basis(),
 		}, nil
 	}
+	// 委托采用的服务产品圈这次判断的线路，与初始路由同一条（CreateInitialRouteHandler.Handle）。
+	carried := command.Carried
+	if product, ok := eligibility.ServiceProduct(); ok {
+		carried.ServiceProduct = product
+	}
 
-	evidence, configured, err := handler.evidence.LoadNetworkEvidence(ctx, command.Key, command.Carried)
+	evidence, configured, err := handler.evidence.LoadNetworkEvidence(ctx, command.Key, carried)
 	if !configured && err == nil {
 		// 目录为空或没有适用的路由策略版本，如实答未配置。折成空证据会让领域评出`不可达`，
 		// 那是从缺配置里编出一个业务结论。
@@ -280,6 +285,7 @@ func (handler *AssessParcelReachabilityHandler) Handle(
 		GeoProjectionDigest: command.Carried.Geo.ContentDigest(),
 		ServiceAreaVersions: serviceAreaVersions(evidence.ServiceAreas),
 		CustomsCitations:    evidence.CustomsCitations,
+		ServiceProduct:      carried.ServiceProduct,
 	}
 	saved, err := handler.store.Save(ctx, command.Correlation, record)
 	if err != nil {

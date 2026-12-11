@@ -52,7 +52,7 @@ func connectionContractCatalog(t *testing.T, connections ...ports.ConnectionDefi
 		Connections: connections,
 		Lines: []ports.LineDefinitionVersion{
 			{Code: "SYN-LINE-A-C", Version: 1, Segments: []string{"SYN-CONN-A-B", "SYN@CONN/B-C"},
-				BusinessTimezone: "Asia/Shanghai", ApplicableScope: catalogPurpose, EffectiveFrom: catalogEffectiveFrom},
+				BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{catalogPurpose}, EffectiveFrom: catalogEffectiveFrom},
 		},
 		ServiceAreas: []ports.ServiceAreaDefinitionVersion{
 			{Code: "SYN-AREA-XA", Version: 1, EffectiveFrom: catalogEffectiveFrom,
@@ -62,7 +62,7 @@ func connectionContractCatalog(t *testing.T, connections ...ports.ConnectionDefi
 				DestinationNodes: []string{"SYN-NODE-C", "SYN-NODE-C2"}},
 		},
 		Strategies: []ports.RouteStrategyDefinitionVersion{
-			{Code: "SYN-STRATEGY-1", Version: 1, ApplicableScope: catalogPurpose, EffectiveFrom: catalogEffectiveFrom},
+			{Code: "SYN-STRATEGY-1", Version: 1, ApplicableScopes: []string{catalogPurpose}, EffectiveFrom: catalogEffectiveFrom},
 		},
 		Calendars: []ports.ServiceCalendarDefinitionVersion{
 			nodeCalendar("SYN-NODE-A"), nodeCalendar("SYN-NODE-B"), nodeCalendar("SYN-NODE-C"), nodeCalendar("SYN-NODE-C2"),

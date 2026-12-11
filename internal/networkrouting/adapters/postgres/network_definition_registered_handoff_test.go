@@ -62,7 +62,7 @@ func syntheticStrategy(code string) application.RegisterRouteStrategyVersionComm
 	return application.RegisterRouteStrategyVersionCommand{
 		TenantID: domain.TenantID{},
 		Strategy: ports.RouteStrategyDefinitionVersion{
-			Code: code, Version: 1, ApplicableScope: "NETWORK_SERVICE", EffectiveFrom: networkDefinitionEffective,
+			Code: code, Version: 1, ApplicableScopes: []string{"NETWORK_SERVICE"}, EffectiveFrom: networkDefinitionEffective,
 		},
 	}
 }

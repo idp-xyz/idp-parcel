@@ -66,7 +66,7 @@ func pagedFamilies() map[string]pagedFamily {
 			register: func(ctx context.Context, catalog *adapter.NetworkCatalog, tenant domain.TenantID, code string, version int32, at time.Time) error {
 				return catalog.RegisterLineVersion(ctx, tenant, ports.LineDefinitionVersion{
 					Code: code, Version: version, Segments: []string{"SYN-CONN-AB"},
-					BusinessTimezone: "Asia/Shanghai", ApplicableScope: "SYN-SCOPE", EffectiveFrom: at,
+					BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"SYN-SCOPE"}, EffectiveFrom: at,
 				})
 			},
 			list: func(ctx context.Context, catalog *adapter.NetworkCatalog, tenant domain.TenantID, limit int, query cataloguepage.Query) ([]string, string, int64, error) {
@@ -121,7 +121,7 @@ func pagedFamilies() map[string]pagedFamily {
 			catalogue: ports.RouteStrategyVersionCatalogue,
 			register: func(ctx context.Context, catalog *adapter.NetworkCatalog, tenant domain.TenantID, code string, version int32, at time.Time) error {
 				return catalog.RegisterRouteStrategyVersion(ctx, tenant, ports.RouteStrategyDefinitionVersion{
-					Code: code, Version: version, ApplicableScope: "SYN-SCOPE", EffectiveFrom: at,
+					Code: code, Version: version, ApplicableScopes: []string{"SYN-SCOPE"}, EffectiveFrom: at,
 				})
 			},
 			list: func(ctx context.Context, catalog *adapter.NetworkCatalog, tenant domain.TenantID, limit int, query cataloguepage.Query) ([]string, string, int64, error) {

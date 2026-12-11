@@ -103,9 +103,10 @@ func (repository *InitialRoutes) FindByKey(
 		conclusion            string
 		planJSON, noRouteJSON []byte
 		recordedAt            time.Time
+		product               *string
 	)
 	err = querier.QueryRow(ctx,
-		`SELECT conclusion, plan, no_route, recorded_at
+		`SELECT conclusion, plan, no_route, recorded_at, service_product
 		   FROM network_routing.initial_route
 		  WHERE tenant_id = $1
 		    AND customer_account_id = $2
@@ -119,12 +120,16 @@ func (repository *InitialRoutes) FindByKey(
 		key.AcceptanceBaseline.String(),
 		key.DeclaredParcelID.String(),
 		key.ServicePurpose.String(),
-	).Scan(&conclusion, &planJSON, &noRouteJSON, &recordedAt)
+	).Scan(&conclusion, &planJSON, &noRouteJSON, &recordedAt, &product)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.InitialRouteRecord{}, false, nil
 	}
 	if err != nil {
 		return ports.InitialRouteRecord{}, false, fmt.Errorf("find initial route: %w", err)
+	}
+	serviceProduct, err := productOf(product)
+	if err != nil {
+		return ports.InitialRouteRecord{}, false, fmt.Errorf("find initial route: %w: %v", ports.ErrStoredRouteRecordUnreadable, err)
 	}
 
 	switch conclusion {
@@ -134,7 +139,7 @@ func (repository *InitialRoutes) FindByKey(
 			return ports.InitialRouteRecord{}, false, fmt.Errorf("find initial route: %w: %v", ports.ErrStoredRouteRecordUnreadable, err)
 		}
 		return ports.InitialRouteRecord{
-			Key: key, Plan: plan, HasPlan: true, RecordedAt: recordedAt.UTC(),
+			Key: key, Plan: plan, HasPlan: true, ServiceProduct: serviceProduct, RecordedAt: recordedAt.UTC(),
 		}, true, nil
 	case conclusionNoCurrentRoute:
 		judgment, err := rebuildNoRoute(key, noRouteJSON)
@@ -142,7 +147,7 @@ func (repository *InitialRoutes) FindByKey(
 			return ports.InitialRouteRecord{}, false, fmt.Errorf("find initial route: %w: %v", ports.ErrStoredRouteRecordUnreadable, err)
 		}
 		return ports.InitialRouteRecord{
-			Key: key, NoRoute: judgment, HasNoRoute: true, RecordedAt: recordedAt.UTC(),
+			Key: key, NoRoute: judgment, HasNoRoute: true, ServiceProduct: serviceProduct, RecordedAt: recordedAt.UTC(),
 		}, true, nil
 	default:
 		return ports.InitialRouteRecord{}, false, fmt.Errorf(
@@ -173,8 +178,8 @@ func (repository *InitialRoutes) Save(
 		`INSERT INTO network_routing.initial_route
 			(tenant_id, customer_account_id, shipment_request_id,
 			 acceptance_baseline, declared_parcel_id, service_purpose,
-			 conclusion, plan_version, plan, no_route)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			 conclusion, plan_version, plan, no_route, service_product)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		 ON CONFLICT DO NOTHING`,
 		key.TenantID.String(),
 		key.CustomerAccountID.String(),
@@ -186,6 +191,7 @@ func (repository *InitialRoutes) Save(
 		planVersion,
 		planJSON,
 		noRouteJSON,
+		optionalProduct(record.ServiceProduct),
 	)
 	if err != nil {
 		return ports.InitialRouteSaveOutcomeInvalid, fmt.Errorf("save initial route: %w", err)
@@ -516,4 +522,21 @@ func candidatesOfRows(rows []candidateRow) ([]domain.RouteCandidate, error) {
 		candidates = append(candidates, candidate)
 	}
 	return candidates, nil
+}
+
+// optionalProduct 把判断圈线路所用的服务产品折成列值：没有产品可圈落 NULL（迁移 0041），与这一列落地之前的行同形。
+func optionalProduct(product domain.ServiceProductReference) *string {
+	if !product.Valid() {
+		return nil
+	}
+	value := product.String()
+	return &value
+}
+
+// productOf 读回服务产品列。NULL 即判断时没有产品可圈；有值却重建不出是坏行，由调用方按读不回的坏数据报。
+func productOf(column *string) (domain.ServiceProductReference, error) {
+	if column == nil {
+		return domain.ServiceProductReference{}, nil
+	}
+	return domain.NewServiceProductReference(*column)
 }

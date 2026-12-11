@@ -22,7 +22,7 @@ func TestLegPricingZonesRegisterOnlyOnSegmentsWithACostBasis(t *testing.T) {
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 			Code: "line-three-legs", Version: 1, Segments: []string{"conn-a", "conn-b", "conn-c"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "purpose-export",
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"purpose-export"},
 			EffectiveFrom: catalogAsOf.Add(-time.Hour),
 		}); err != nil {
 			return err
@@ -78,7 +78,7 @@ func TestLegPricingZoneOnTheSameSegmentIsNotRegisteredTwice(t *testing.T) {
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 			Code: "line-one-leg", Version: 1, Segments: []string{"conn-a"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "purpose-export",
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"purpose-export"},
 			EffectiveFrom: catalogAsOf.Add(-time.Hour),
 		}); err != nil {
 			return err
@@ -131,7 +131,7 @@ func TestLineLegsAnswerOnePageOfLineVersionsAtOnce(t *testing.T) {
 	line := func(txCtx context.Context, owner domain.TenantID, version int32) error {
 		return catalog.RegisterLineVersion(txCtx, owner, ports.LineDefinitionVersion{
 			Code: "line-legs", Version: version, Segments: []string{"conn-a", "conn-b"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "purpose-export",
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"purpose-export"},
 			EffectiveFrom: catalogAsOf.Add(time.Duration(version) * time.Hour),
 			EffectiveTo:   catalogAsOf.Add(time.Duration(version+1) * time.Hour), HasEffectiveTo: true,
 		})
@@ -196,7 +196,7 @@ func TestConcurrentLegPricingZonesOnTheSameSegmentAnswerAlreadyRegistered(t *tes
 	within(t, transactor, ctx, func(txCtx context.Context) error {
 		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 			Code: "SYN-LINE-RACE", Version: 1, Segments: []string{"SYN-CONN-A"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "SYN-SCOPE-01",
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"SYN-SCOPE-01"},
 			EffectiveFrom: catalogAsOf.Add(-time.Hour),
 		}); err != nil {
 			return err

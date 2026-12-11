@@ -268,6 +268,9 @@ func (handler *ReassessRouteHandler) judgeFromHistory(
 		// 「没有历史结果时不得凭空假定初始计划」——复核复的是一份已有判断。
 		return handler.notJudged(ctx, notJudgedFor(trigger, ports.NotJudgedNoRoutingHistory))
 	}
+	// 复核按初始路由当时采用的服务产品圈线路：产品在委托接受时就定了，复核不去商业侧重问。初始路由册上没有这一格的，
+	// 判断时就没有产品可圈，复核照那时的口径。
+	carried.ServiceProduct = history.ServiceProduct
 	start, stalled, err := handler.startingPoint(ctx, key, history)
 	if err != nil {
 		return ReassessRouteResult{}, err

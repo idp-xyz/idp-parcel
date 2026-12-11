@@ -234,7 +234,13 @@ func TestEveryReleasedNetworkCatalogReferenceHangsTogether(t *testing.T) {
 		scopes := map[string]bool{}
 		for _, line := range document.Lines {
 			identities = append(identities, line.Code)
-			scopes[line.ApplicableScope] = true
+			lineScopes, err := line.list()
+			if err != nil {
+				t.Fatalf("%s 线路 %s 的适用范围：%v", reference, line.Code, err)
+			}
+			for _, scope := range lineScopes {
+				scopes[scope] = true
+			}
 			var path []string
 			for index, segment := range line.Segments {
 				connection, found := connections[segment]
@@ -259,8 +265,14 @@ func TestEveryReleasedNetworkCatalogReferenceHangsTogether(t *testing.T) {
 		}
 		for _, strategy := range document.RouteStrategies {
 			identities = append(identities, strategy.Code)
-			if !scopes[strategy.ApplicableScope] {
-				t.Fatalf("%s 路由策略 %s 的适用范围 %s 没有线路对得上", reference, strategy.Code, strategy.ApplicableScope)
+			strategyScopes, err := strategy.list()
+			if err != nil {
+				t.Fatalf("%s 路由策略 %s 的适用范围：%v", reference, strategy.Code, err)
+			}
+			for _, scope := range strategyScopes {
+				if !scopes[scope] {
+					t.Fatalf("%s 路由策略 %s 的适用范围 %s 没有线路对得上", reference, strategy.Code, scope)
+				}
 			}
 		}
 		if synthetic {

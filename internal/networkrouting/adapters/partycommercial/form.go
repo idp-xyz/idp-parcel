@@ -19,7 +19,8 @@ var (
 )
 
 // eligibilityFromClosure 从已唯一解析的闭包翻译网络资格。键取闭包里已选出的那份产品
-// （ADR-0050 第五条），不另开产品查询键。
+// （ADR-0050 第五条），不另开产品查询键。`要求`时连同那份产品的身份一起交回：路由按它圈线路，
+// 取产品身份不取版本——产品改版换的是价格与条款，不该让租户把线路重登一遍。
 func eligibilityFromClosure(closure pcdomain.CommercialClosure) (nrdomain.NetworkEligibility, error) {
 	if closure.Outcome() != pcdomain.UniquelyResolved {
 		return nrdomain.NetworkEligibility{}, fmt.Errorf("%w: closure outcome %q", ErrServiceProductUnavailable, closure.Outcome())
@@ -32,7 +33,15 @@ func eligibilityFromClosure(closure pcdomain.CommercialClosure) (nrdomain.Networ
 	if !ok {
 		return nrdomain.NetworkEligibility{}, fmt.Errorf("%w: adopted product has no observable form", ErrServiceProductUnavailable)
 	}
-	return translateForm(product.Form())
+	eligibility, err := translateForm(product.Form())
+	if err != nil || !eligibility.JudgmentRequired() {
+		return eligibility, err
+	}
+	reference, err := nrdomain.NewServiceProductReference(product.Version().ObjectID().String())
+	if err != nil {
+		return nrdomain.NetworkEligibility{}, fmt.Errorf("%w: adopted product identity: %w", ErrServiceProductUnavailable, err)
+	}
+	return eligibility.WithServiceProduct(reference)
 }
 
 func translateForm(form pcdomain.ServiceProductForm) (nrdomain.NetworkEligibility, error) {

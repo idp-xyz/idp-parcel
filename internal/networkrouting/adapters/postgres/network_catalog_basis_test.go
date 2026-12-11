@@ -43,7 +43,7 @@ func TestCatalogVersionsKeepTheirRegistrationBasis(t *testing.T) {
 		}
 		if err := catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 			Code: "line-a-b", Version: 1, Segments: []string{"conn-a-b"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "purpose-export", EffectiveFrom: effective, Basis: own,
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"purpose-export"}, EffectiveFrom: effective, Basis: own,
 		}); err != nil {
 			return err
 		}
@@ -59,7 +59,7 @@ func TestCatalogVersionsKeepTheirRegistrationBasis(t *testing.T) {
 			return err
 		}
 		return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-			Code: "strategy-a", Version: 1, ApplicableScope: "purpose-export",
+			Code: "strategy-a", Version: 1, ApplicableScopes: []string{"purpose-export"},
 			RankingForm: domain.CostSingleDimensionRanking, EffectiveFrom: effective, Basis: own,
 		})
 	})

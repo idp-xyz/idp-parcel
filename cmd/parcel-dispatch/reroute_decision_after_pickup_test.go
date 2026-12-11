@@ -142,8 +142,13 @@ func rerouteDecisionHandlerOn(t *testing.T, fixture *reassessBothLanesFixture, a
 	if err != nil {
 		t.Fatal(err)
 	}
+	routes, err := nrpostgres.NewInitialRoutes(db)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return nrapplication.NewDecideRerouteHandler(nrapplication.DecideRerouteDeps{
 		Reassessments: reassessments,
+		Routes:        routes,
 		Decisions:     decisions,
 		Applicability: applicabilities,
 		Baselines:     baselines,

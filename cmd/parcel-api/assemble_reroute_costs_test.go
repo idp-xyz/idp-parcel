@@ -124,7 +124,7 @@ func registerRerouteSupplierLine(t *testing.T, db *bentopg.DB, tenant string) {
 			Code: "SYN-RPF-LINE", Version: 1,
 			Segments:         []string{"SYN-RPF-CONN"},
 			BusinessTimezone: "Asia/Shanghai",
-			ApplicableScope:  "SYN-RPF-SCOPE",
+			ApplicableScopes: []string{"SYN-RPF-SCOPE"},
 			EffectiveFrom:    time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
 		}); err != nil {
 			return err

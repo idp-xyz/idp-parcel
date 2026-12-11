@@ -119,6 +119,8 @@ const (
 	// CatalogLegZoneAlreadyRegistered 是要登区域的段已经登过区：册只增不改，要换区得另起线路版本、在新版上登。与不成形
 	// 分开，因为那一行本身没毛病。
 	CatalogLegZoneAlreadyRegistered
+	// CatalogApplicableScopeDuplicated 是适用范围里同一项登了两次：要删重。与缺范围分开——范围在，只是多写了一遍。
+	CatalogApplicableScopeDuplicated
 )
 
 func (reason CatalogRefusalReason) String() string {
@@ -179,6 +181,8 @@ func (reason CatalogRefusalReason) String() string {
 		return "COVERAGE_COUNTRY_NOT_ENABLED"
 	case CatalogLegZoneAlreadyRegistered:
 		return "LEG_ZONE_ALREADY_REGISTERED"
+	case CatalogApplicableScopeDuplicated:
+		return "APPLICABLE_SCOPE_DUPLICATED"
 	default:
 		return ""
 	}
@@ -395,11 +399,11 @@ func (service *NetworkCatalogRegistration) RegisterLineVersion(
 			return catalogRefused(CatalogSegmentBlank), nil
 		}
 	}
-	switch {
-	case !catalogPresent(row.BusinessTimezone):
+	if !catalogPresent(row.BusinessTimezone) {
 		return catalogRefused(CatalogTimezoneMissing), nil
-	case !catalogPresent(row.ApplicableScope):
-		return catalogRefused(CatalogApplicableScopeMissing), nil
+	}
+	if reason := checkApplicableScopes(row.ApplicableScopes); reason != CatalogRefusalReasonNone {
+		return catalogRefused(reason), nil
 	}
 	// 段号对段链数组下标；段链之后再多一格给交付段——它在计划里排在全部节点间段之后，序位正是段链长度。
 	if !costBasesWellFormed(command.CostBases, len(row.Segments)+1) {
@@ -560,10 +564,8 @@ func (service *NetworkCatalogRegistration) RegisterRouteStrategyVersion(
 		row.EffectiveFrom, row.EffectiveTo, row.HasEffectiveTo); reason != CatalogRefusalReasonNone {
 		return catalogRefused(reason), nil
 	}
-	// 「新线路版本和路由策略版本必须具有明确生效时间和适用范围」——范围是版本自带
-	// 的声明，缺了这一版就没说清自己管哪里。
-	if !catalogPresent(row.ApplicableScope) {
-		return catalogRefused(CatalogApplicableScopeMissing), nil
+	if reason := checkApplicableScopes(row.ApplicableScopes); reason != CatalogRefusalReasonNone {
+		return catalogRefused(reason), nil
 	}
 	if row.RankingForm != domain.RankingFormUndeclared && row.RankingForm.String() == "" {
 		return catalogRefused(CatalogRankingFormUnknown), nil
@@ -643,6 +645,27 @@ func checkVersionRow(
 
 func catalogPresent(value string) bool {
 	return strings.TrimSpace(value) != ""
+}
+
+// checkApplicableScopes 核线路与路由策略版本的适用范围：「新线路版本和路由策略版本必须具有明确生效时间和适用范围」——范围
+// 是版本自带的声明，一项都没有、或有一项空白，这一版就没说清自己管哪里。同一项登两次在库面的 CHECK 也会拒，这里先拒，
+// 不让它在事务里撞成中止态。项是服务目的还是服务产品身份，登记口不分辨：产品归 party-commercial，本上下文不持有产品清单，
+// 登了一个没人用的项，判断时它只是不覆盖任何委托。
+func checkApplicableScopes(scopes []string) CatalogRefusalReason {
+	if len(scopes) == 0 {
+		return CatalogApplicableScopeMissing
+	}
+	seen := make(map[string]struct{}, len(scopes))
+	for _, scope := range scopes {
+		if !catalogPresent(scope) {
+			return CatalogApplicableScopeMissing
+		}
+		if _, dup := seen[scope]; dup {
+			return CatalogApplicableScopeDuplicated
+		}
+		seen[scope] = struct{}{}
+	}
+	return CatalogRefusalReasonNone
 }
 
 // windowBasisSeparator 是窗口依据里各格之间的分隔符：候选投影把各格以它连成一串（joinSortedUnique），TF 的

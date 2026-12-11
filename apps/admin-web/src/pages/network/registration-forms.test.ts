@@ -93,7 +93,7 @@ const walked: [NetworkCatalogFamily, Record<string, unknown>][] = [
       effective_from: '2026-12-10T00:00:00Z',
       segments: ['SYN-FRESH-CONN-SHA-SIN', 'SYN-FRESH-CONN-SIN-LM'],
       business_timezone: 'Asia/Shanghai',
-      applicable_scope: 'NETWORK_SERVICE',
+      applicable_scopes: ['NETWORK_SERVICE'],
       cost_bases: [
         { segment_index: 0, kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-FRESH-PLAN-LH-TRUNK-BUY-01/v1' },
         { segment_index: 1, kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-FRESH-PLAN-SG-DELIVERY-BUY-01/v1' },
@@ -109,7 +109,7 @@ const walked: [NetworkCatalogFamily, Record<string, unknown>][] = [
     { target_kind: 'NODE', target_code: 'SYN-FRESH-NODE-SIN-LM', version: 2, processing_minutes: 240, delivery_minutes: 540, delivery_departure_local_minute: 540, effective_from: '2026-12-10T13:26:24Z', basis: 'SYN-FRESH-NET-OPS/CAL-SIN-LM-02' },
   ],
   ['service-calendar', { target_kind: 'CONNECTION', target_code: 'SYN-FRESH-CONN-SHA-SIN', version: 1, buffer_minutes: 720, effective_from: '2026-01-01T00:00:00Z', basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
-  ['route-strategy', { code: 'SYN-FRESH-RS-CN-SG-01', version: 1, applicable_scope: 'NETWORK_SERVICE', ranking_form: 'COST_SINGLE_DIMENSION', comparison_currency: 'CNY', effective_from: '2026-01-01T00:00:00Z', basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
+  ['route-strategy', { code: 'SYN-FRESH-RS-CN-SG-01', version: 1, applicable_scopes: ['NETWORK_SERVICE'], ranking_form: 'COST_SINGLE_DIMENSION', comparison_currency: 'CNY', effective_from: '2026-01-01T00:00:00Z', basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
 ];
 
 test('租户验收走查登过的几份同样经表单装回原样', () => {
@@ -118,11 +118,11 @@ test('租户验收走查登过的几份同样经表单装回原样', () => {
 
 test('种子与走查都没有的写法另造几份：唯一网点的线路、零分钟、邮编段、没解除的停运、自动改道门槛', () => {
   withNames(() => {
-    roundTrip('line', { code: 'SYN-LINE-LM-ONLY', version: 1, effective_from: '2026-02-01T00:00:00Z', sole_node: 'SYN-NODE-SIN-LM', business_timezone: 'Asia/Singapore', applicable_scope: 'NETWORK_SERVICE', cost_bases: [{ segment_index: 0, kind: 'INTERNAL_POLICY', reference: 'SYN-PLAN-INT-01/v1' }] }, '唯一网点');
+    roundTrip('line', { code: 'SYN-LINE-LM-ONLY', version: 1, effective_from: '2026-02-01T00:00:00Z', sole_node: 'SYN-NODE-SIN-LM', business_timezone: 'Asia/Singapore', applicable_scopes: ['NETWORK_SERVICE'], cost_bases: [{ segment_index: 0, kind: 'INTERNAL_POLICY', reference: 'SYN-PLAN-INT-01/v1' }] }, '唯一网点');
     roundTrip('service-calendar', { target_kind: 'LINE', target_code: 'SYN-LINE-CN-SG-01', version: 3, cutoff_local_minute: 0, buffer_minutes: 0, effective_from: '2026-03-01T00:00:00+08:00', effective_to: '2026-09-01T00:00:00+08:00' }, '零点截单、零分钟缓冲');
     roundTrip('service-area', { code: 'SYN-AREA-SH', version: 2, effective_from: '2026-04-01T00:00:00Z', coverage: { country: 'CN', postal_prefixes: ['200', '201'], origin_nodes: ['SYN-NODE-SHA-HUB'], destination_nodes: ['SYN-NODE-SHA-HUB', 'SYN-NODE-SHA-LM'] } }, '邮编段与两份名单');
     roundTrip('availability-adjustment', { code: 'SYN-ADJ-CLOSE-01', version: 1, target_kind: 'NODE', target_code: 'SYN-NODE-SHA-HUB', kind: 'CLOSURE', source: 'SYN-OPS-DESK', effective_at: '2026-08-01T00:00:00Z' }, '没解除的关闭');
-    roundTrip('route-strategy', { code: 'SYN-RS-AUTO', version: 3, applicable_scope: 'NETWORK_SERVICE', freeze_form: 'REMAINING_SEGMENT_COUNT', freeze_remaining_segments: 0, auto_reroute_form: 'COST_IMPROVEMENT', auto_reroute_improvement_threshold_minor: 5000, comparison_currency: 'CNY', effective_from: '2026-06-01T00:00:00Z' }, '自动改道门槛');
+    roundTrip('route-strategy', { code: 'SYN-RS-AUTO', version: 3, applicable_scopes: ['NETWORK_SERVICE'], freeze_form: 'REMAINING_SEGMENT_COUNT', freeze_remaining_segments: 0, auto_reroute_form: 'COST_IMPROVEMENT', auto_reroute_improvement_threshold_minor: 5000, comparison_currency: 'CNY', effective_from: '2026-06-01T00:00:00Z' }, '自动改道门槛');
   });
 });
 
@@ -133,7 +133,7 @@ test('改道门槛照元填，提交前按门槛币种换成最小单位；币�
     code: 'SYN-RS-1',
     version: '1',
     effective_from: '2026-01-01T00:00:00Z',
-    applicable_scope: 'NETWORK_SERVICE',
+    applicable_scopes: [{ scope: 'NETWORK_SERVICE' }],
     auto_reroute_form: 'COST_IMPROVEMENT',
     auto_reroute_improvement_threshold: '1500',
     auto_reroute_threshold_currency: 'JPY',
@@ -172,8 +172,8 @@ test('选了采用参考配置，内容格与依据收起、不进报文；直�
 
 test('照这一版改出新版：内容照抄，版本号取读回里同一对象最大那版加一，生效起止与依据留空', () => {
   const lines: NetworkVersionRecord[] = [
-    { code: 'SYN-LINE-1', version: 1, segments: ['SYN-CONN-A', 'SYN-CONN-B'], businessTimezone: 'Asia/Shanghai', applicableScope: 'NETWORK_SERVICE', effectiveFrom: '2026-01-01T00:00:00Z', effectiveTo: '2026-06-01T00:00:00Z', costBases: [{ segmentIndex: 1, kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-PLAN-1/v1' }], legPricingZones: [] },
-    { code: 'SYN-LINE-1', version: 3, segments: ['SYN-CONN-A'], businessTimezone: 'Asia/Shanghai', applicableScope: 'NETWORK_SERVICE', effectiveFrom: '2026-06-01T00:00:00Z', costBases: [], legPricingZones: [] },
+    { code: 'SYN-LINE-1', version: 1, segments: ['SYN-CONN-A', 'SYN-CONN-B'], businessTimezone: 'Asia/Shanghai', applicableScopes: ['NETWORK_SERVICE'], effectiveFrom: '2026-01-01T00:00:00Z', effectiveTo: '2026-06-01T00:00:00Z', costBases: [{ segmentIndex: 1, kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-PLAN-1/v1' }], legPricingZones: [] },
+    { code: 'SYN-LINE-1', version: 3, segments: ['SYN-CONN-A'], businessTimezone: 'Asia/Shanghai', applicableScopes: ['NETWORK_SERVICE'], effectiveFrom: '2026-06-01T00:00:00Z', costBases: [], legPricingZones: [] },
     { code: 'SYN-LINE-2', version: 9, effectiveFrom: '2026-01-01T00:00:00Z' },
   ];
   const values = nextVersionValues('line', lines[0], lines);
@@ -193,7 +193,7 @@ test('照这一版改出新版：内容照抄，版本号取读回里同一对�
       effective_from: '2026-12-01T00:00:00Z',
       segments: ['SYN-CONN-A', 'SYN-CONN-B'],
       business_timezone: 'Asia/Shanghai',
-      applicable_scope: 'NETWORK_SERVICE',
+      applicable_scopes: ['NETWORK_SERVICE'],
       cost_bases: [{ segment_index: 1, kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-PLAN-1/v1' }],
     },
   });

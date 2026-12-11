@@ -211,7 +211,7 @@ func seedCalendarNetwork(
 			func() error {
 				return catalog.RegisterLineVersion(txCtx, tenant, ports.LineDefinitionVersion{
 					Code: "line-sha-lax", Version: 1, Segments: []string{"conn-sha-lax"},
-					BusinessTimezone: "Asia/Shanghai", ApplicableScope: "NETWORK_SERVICE", EffectiveFrom: effective,
+					BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"NETWORK_SERVICE"}, EffectiveFrom: effective,
 				})
 			},
 			func() error {
@@ -240,7 +240,7 @@ func seedCalendarNetwork(
 			},
 			func() error {
 				return catalog.RegisterRouteStrategyVersion(txCtx, tenant, ports.RouteStrategyDefinitionVersion{
-					Code: "strategy-1", Version: 1, ApplicableScope: "NETWORK_SERVICE",
+					Code: "strategy-1", Version: 1, ApplicableScopes: []string{"NETWORK_SERVICE"},
 					RankingForm: domain.CostSingleDimensionRanking, EffectiveFrom: effective,
 				})
 			},

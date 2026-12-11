@@ -75,7 +75,7 @@ func seedWiringNetwork(t *testing.T, db *bentopg.DB, tenant string) {
 		if err := catalog.RegisterLineVersion(ctx, id, nrports.LineDefinitionVersion{
 			Code: "SYN-LINE-CN-SG-01", Version: 1,
 			Segments:         []string{"SYN-CONN-SHA-SZX", "SYN-CONN-SZX-SIN", "SYN-CONN-SIN-LM"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: wiringPurpose, EffectiveFrom: wiringEffective,
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{wiringPurpose}, EffectiveFrom: wiringEffective,
 		}); err != nil {
 			return err
 		}
@@ -92,7 +92,7 @@ func seedWiringNetwork(t *testing.T, db *bentopg.DB, tenant string) {
 			return err
 		}
 		return catalog.RegisterRouteStrategyVersion(ctx, id, nrports.RouteStrategyDefinitionVersion{
-			Code: "SYN-RS-CN-SG-01", Version: 1, ApplicableScope: wiringPurpose,
+			Code: "SYN-RS-CN-SG-01", Version: 1, ApplicableScopes: []string{wiringPurpose},
 			RankingForm: nrdomain.CostSingleDimensionRanking, EffectiveFrom: wiringEffective,
 		})
 	})

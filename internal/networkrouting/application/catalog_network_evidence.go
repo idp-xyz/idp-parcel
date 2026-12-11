@@ -61,11 +61,12 @@ func (view *CatalogNetworkEvidence) LoadNetworkEvidence(
 	if err != nil {
 		return none, false, fmt.Errorf("load network evidence: %w", err)
 	}
-	if !catalogConfiguredFor(snapshot, configured, key.ServicePurpose) {
+	scope := scopeOf(key.ServicePurpose, carried)
+	if !catalogConfiguredFor(snapshot, configured, scope) {
 		return none, false, nil
 	}
 
-	candidates, err := generateCatalogCandidates(snapshot, key.ServicePurpose)
+	candidates, err := generateCatalogCandidates(snapshot, scope)
 	if err != nil {
 		return none, false, err
 	}
@@ -191,13 +192,13 @@ func customsCitationsFor(
 }
 
 // catalogConfiguredFor 是`未配置`的唯一判法（ADR-0148 决定六），可达性与初始路由的证据视图共用：目录修订锚存在，且判断时点有
-// 适用范围等于这次服务目的的路由策略版本。快照已按判断时点选过版，这里只比范围。
-func catalogConfiguredFor(snapshot ports.NetworkCatalogSnapshot, configured bool, purpose domain.ServicePurpose) bool {
+// 适用范围覆盖这次判断的路由策略版本（见 judgmentScope）。快照已按判断时点选过版，这里只比范围。
+func catalogConfiguredFor(snapshot ports.NetworkCatalogSnapshot, configured bool, scope judgmentScope) bool {
 	if !configured {
 		return false
 	}
 	for _, strategy := range snapshot.Strategies {
-		if strategy.ApplicableScope == purpose.String() {
+		if scope.covers(strategy.ApplicableScopes) {
 			return true
 		}
 	}
@@ -234,19 +235,19 @@ type areaCoverage struct {
 	coverage  domain.ServiceAreaCoverage
 }
 
-// generateCatalogCandidates 是首版候选生成（ADR-0148 决定五）：判断时点适用、适用范围是这次服务目的的每条线路，
+// generateCatalogCandidates 是首版候选生成（ADR-0148 决定五）：判断时点适用、适用范围覆盖这次判断（见 judgmentScope）的每条线路，
 // 首节点至少服务一个区域的始发角色、末节点至少服务一个区域的交付角色，即一个候选；不拼接、不截取中段。候选
 // 空间与所携地址无关——哪条线路的区域不覆盖这个地址，要作为带依据的淘汰留在候选上，`不可达`才复算得出来。
 //
-// 线路的适用范围按路由策略版本同一解释（服务目的）：「新线路版本和路由策略版本必须具有明确生效时间和适用
-// 范围」，另一个服务目的的线路不是这次判断的可能候选。
+// 线路的适用范围按路由策略版本同一解释（服务目的或服务产品）：「新线路版本和路由策略版本必须具有明确生效时间和
+// 适用范围」，另一个服务目的、或只登给别的产品的线路，不是这次判断的可能候选。
 //
 // 首段或末段连接在判断时点没有适用版本时，定不出线路两端，就判不了它是不是候选，候选空间闭合不了，交回
 // ErrCatalogUnresolvable；判定为候选的线路再逐段核连接、段链与节点。
 //
 // 单节点线路（只做尾程的租户）两端都是它指名的那个节点：同一节点要同时服务某区域的始发与交付角色——包裹在
 // 这里收进来、也从这里派出去。它没有连接可解析，只核节点有适用版本。
-func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, purpose domain.ServicePurpose) ([]catalogCandidate, error) {
+func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, scope judgmentScope) ([]catalogCandidate, error) {
 	connections := make(map[string]ports.ConnectionDefinitionVersion, len(snapshot.Connections))
 	for _, connection := range snapshot.Connections {
 		connections[connection.Code] = connection
@@ -262,7 +263,7 @@ func generateCatalogCandidates(snapshot ports.NetworkCatalogSnapshot, purpose do
 
 	candidates := make([]catalogCandidate, 0, len(snapshot.Lines))
 	for _, line := range snapshot.Lines {
-		if line.ApplicableScope != purpose.String() {
+		if !scope.covers(line.ApplicableScopes) {
 			continue
 		}
 		lineReference := versionReference(line.Code, line.Version)

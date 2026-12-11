@@ -91,6 +91,9 @@ func TestEveryConstructableServiceProductFormHasAnExplicitTranslation(t *testing
 		if product.Form() == pcdomain.NetworkServiceForm && !eligibility.JudgmentRequired() {
 			t.Fatal("NETWORK_SERVICE 没有译成要求")
 		}
+		if _, carried := eligibility.ServiceProduct(); carried != eligibility.JudgmentRequired() {
+			t.Fatalf("form %q：要求才带产品、不要求不带，实得带产品 %v", product.Form(), carried)
+		}
 		translated++
 	}
 	if translated == 0 {
@@ -109,6 +112,11 @@ func TestRoutingApplicabilityUsesTheSameFormTranslation(t *testing.T) {
 	}
 	if !eligibility.JudgmentRequired() {
 		t.Fatal("初始路由适用性把 NETWORK_SERVICE 译成了不要求")
+	}
+
+	product, carried := eligibility.ServiceProduct()
+	if !carried || product.String() != "product-1" {
+		t.Fatalf("要求的回答带的产品 = %q（带了 %v），want 闭包采用的产品身份 product-1——路由按它圈线路", product.String(), carried)
 	}
 
 	absentClosure := closureWithProduct(t, false)

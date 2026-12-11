@@ -112,7 +112,7 @@ func syntheticCatalog(t *testing.T) *catalogReadDouble {
 		},
 		Lines: []ports.LineDefinitionVersion{
 			{Code: "SYN-LINE-XA-XB", Version: 3, Segments: []string{"SYN-CONN-ORIGIN-GATE", "SYN-CONN-GATE-LAST-MILE"},
-				BusinessTimezone: "Asia/Shanghai", ApplicableScope: catalogPurpose, EffectiveFrom: catalogEffectiveFrom},
+				BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{catalogPurpose}, EffectiveFrom: catalogEffectiveFrom},
 		},
 		ServiceAreas: []ports.ServiceAreaDefinitionVersion{
 			{Code: "SYN-AREA-XA", Version: 1, EffectiveFrom: catalogEffectiveFrom,
@@ -122,7 +122,7 @@ func syntheticCatalog(t *testing.T) *catalogReadDouble {
 				DestinationNodes: []string{"SYN-NODE-LAST-MILE"}},
 		},
 		Strategies: []ports.RouteStrategyDefinitionVersion{
-			{Code: "SYN-STRATEGY-1", Version: 1, ApplicableScope: catalogPurpose, EffectiveFrom: catalogEffectiveFrom},
+			{Code: "SYN-STRATEGY-1", Version: 1, ApplicableScopes: []string{catalogPurpose}, EffectiveFrom: catalogEffectiveFrom},
 		},
 		Revision: revision,
 	}}
@@ -379,7 +379,7 @@ func TestOnlyApplicableLinesServingBothEndsBecomeCandidates(t *testing.T) {
 	catalog := syntheticCatalog(t)
 	line := catalog.snapshot.Lines[0]
 	otherScope := line
-	otherScope.Code, otherScope.ApplicableScope = "SYN-LINE-OTHER-SCOPE", "SYN-PURPOSE-OTHER"
+	otherScope.Code, otherScope.ApplicableScopes = "SYN-LINE-OTHER-SCOPE", []string{"SYN-PURPOSE-OTHER"}
 	noOriginRole := line
 	noOriginRole.Code, noOriginRole.Segments = "SYN-LINE-FROM-GATE", []string{"SYN-CONN-GATE-LAST-MILE"}
 	catalog.snapshot.Lines = append(catalog.snapshot.Lines, otherScope, noOriginRole)
@@ -405,7 +405,7 @@ func TestTheCatalogEvidenceIsUnconfiguredWithoutAnApplicableStrategy(t *testing.
 	noStrategy := syntheticCatalog(t)
 	noStrategy.snapshot.Strategies = nil
 	otherScope := syntheticCatalog(t)
-	otherScope.snapshot.Strategies[0].ApplicableScope = "SYN-PURPOSE-OTHER"
+	otherScope.snapshot.Strategies[0].ApplicableScopes = []string{"SYN-PURPOSE-OTHER"}
 
 	for name, catalog := range map[string]*catalogReadDouble{
 		"目录修订锚不存在": noAnchor, "没有策略版本": noStrategy, "策略管的是另一个服务目的": otherScope,

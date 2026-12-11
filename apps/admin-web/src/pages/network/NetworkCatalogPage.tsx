@@ -102,6 +102,7 @@ const identityHeaders: Record<NetworkCatalogFamily, string> = {
 };
 
 const periodText = (row: Row) => (row.effectiveFrom ? formatRange(row.effectiveFrom, row.effectiveTo) : '—');
+const scopesText = (row: Row) => (row.applicableScopes?.length ? row.applicableScopes.map((scope) => labelFor(scope)).join('、') : '—');
 
 function columnsOf(family: NetworkCatalogFamily, names: PlaceNameIndex): WorkbenchColumn<Row>[] {
   const identity: WorkbenchColumn<Row> = { key: 'code', header: identityHeaders[family], sortKey: 'code', render: (row) => identityCell(row, family, names) };
@@ -120,7 +121,7 @@ function columnsOf(family: NetworkCatalogFamily, names: PlaceNameIndex): Workben
     hideWhenDetailOpen: true,
     render: (row) => <span title={row.businessTimezone}>{timeZoneLabel(row.businessTimezone)}</span>,
   };
-  const scope: WorkbenchColumn<Row> = { key: 'scope', header: '适用服务', render: (row) => (row.applicableScope ? labelFor(row.applicableScope) : '—') };
+  const scope: WorkbenchColumn<Row> = { key: 'scope', header: '适用服务', render: (row) => scopesText(row) };
   switch (family) {
     case 'connection':
       return [identity, { key: 'endpoints', header: '从 → 到', render: (row) => placePairLabel(names, row.fromNode, row.toNode) }, status, zone, period];
@@ -179,7 +180,7 @@ function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex):
     case 'line':
       return [
         { label: '途经', value: lineRouteCell(row, names) },
-        { label: '适用服务', value: row.applicableScope ? labelFor(row.applicableScope) : '—' },
+        { label: '适用服务', value: scopesText(row) },
         { label: '时区', value: timeZoneLabel(row.businessTimezone) },
         period,
       ];
@@ -192,7 +193,7 @@ function factsOf(family: NetworkCatalogFamily, row: Row, names: PlaceNameIndex):
       ];
     case 'route-strategy':
       return [
-        { label: '适用服务', value: row.applicableScope ? labelFor(row.applicableScope) : '—' },
+        { label: '适用服务', value: scopesText(row) },
         { label: '怎么选路线', value: row.rankingForm ? labelFor(row.rankingForm) : '未声明' },
         {
           label: '比较币种',
@@ -245,7 +246,7 @@ function NetworkDetail({
         { label: '到达网点编码', value: row.toNode },
         { label: '版本号', value: String(row.version) },
         { label: '时区', value: row.businessTimezone },
-        { label: '适用服务码', value: row.applicableScope },
+        { label: '适用服务码', value: row.applicableScopes?.join('、') },
         { label: '排序方式码', value: row.rankingForm },
         { label: '对象类别码', value: row.targetKind },
         { label: '调整种类码', value: row.kind },

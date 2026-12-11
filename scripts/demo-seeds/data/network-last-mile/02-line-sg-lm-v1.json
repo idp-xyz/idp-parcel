@@ -6,7 +6,7 @@
   "basis": "SYN-NET-OPS/LAST-MILE-SG-LOCAL-01",
   "sole_node": "SYN-NODE-SIN-LM",
   "business_timezone": "Asia/Singapore",
-  "applicable_scope": "NETWORK_SERVICE",
+  "applicable_scopes": ["NETWORK_SERVICE"],
   "cost_bases": [
     {"segment_index": 0, "kind": "SUPPLIER_BUY_PLAN", "reference": "SYN-PLAN-CN-SG-COST-01/v1"}
   ]

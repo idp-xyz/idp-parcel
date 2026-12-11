@@ -183,7 +183,7 @@ var connectionFamily = catalogFamily[ports.ConnectionDefinitionVersion]{
 var lineFamily = catalogFamily[ports.LineDefinitionVersion]{
 	operation: "list line versions",
 	table:     "network_routing.line_version",
-	selection: "line_code, version, segments, sole_node, business_timezone, applicable_scope, effective_from, effective_to, basis_ref",
+	selection: "line_code, version, segments, sole_node, business_timezone, applicable_scopes, effective_from, effective_to, basis_ref",
 	pages: ports.LineVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"code": "line_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"line_code", "version"},
@@ -197,7 +197,7 @@ var lineFamily = catalogFamily[ports.LineDefinitionVersion]{
 		var effectiveTo *time.Time
 		var basis *string
 		if err := rows.Scan(&row.Code, &row.Version, &segmentsRaw, &soleNode, &row.BusinessTimezone,
-			&row.ApplicableScope, &row.EffectiveFrom, &effectiveTo, &basis); err != nil {
+			&row.ApplicableScopes, &row.EffectiveFrom, &effectiveTo, &basis); err != nil {
 			return row, err
 		}
 		if err := json.Unmarshal(segmentsRaw, &row.Segments); err != nil {
@@ -342,7 +342,7 @@ var adjustmentFamily = catalogFamily[ports.AvailabilityAdjustmentStatement]{
 var routeStrategyFamily = catalogFamily[ports.RouteStrategyDefinitionVersion]{
 	operation: "list route strategy versions",
 	table:     "network_routing.route_strategy_version",
-	selection: "strategy_code, version, applicable_scope, effective_from, effective_to, ranking_form, auto_reroute_form, auto_reroute_improvement_threshold_minor, basis_ref, comparison_currency",
+	selection: "strategy_code, version, applicable_scopes, effective_from, effective_to, ranking_form, auto_reroute_form, auto_reroute_improvement_threshold_minor, basis_ref, comparison_currency",
 	pages: ports.RouteStrategyVersionCatalogue.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"code": "strategy_code", "effectiveFrom": "effective_from"},
 		Identity: []string{"strategy_code", "version"},
@@ -357,7 +357,7 @@ var routeStrategyFamily = catalogFamily[ports.RouteStrategyDefinitionVersion]{
 		var autoThreshold *int
 		var basis *string
 		var comparison *string
-		if err := rows.Scan(&row.Code, &row.Version, &row.ApplicableScope,
+		if err := rows.Scan(&row.Code, &row.Version, &row.ApplicableScopes,
 			&row.EffectiveFrom, &effectiveTo, &form, &autoForm, &autoThreshold, &basis, &comparison); err != nil {
 			return row, err
 		}

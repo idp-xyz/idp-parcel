@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -593,7 +594,7 @@ func TestExecuteAdoptsALineFromTheReferenceAndRegistersItsCostBases(t *testing.T
 		t.Fatalf("message=%q code=%d, 想要 REGISTERED/0", message, code)
 	}
 	if double.line == nil || double.line.Basis.String() != "REFCFG-1:network-routing/network-catalog/SYN-CN-SG@1" ||
-		double.line.ApplicableScope != "NETWORK_SERVICE" || len(double.line.Segments) == 0 {
+		!slices.Equal(double.line.ApplicableScopes, []string{"NETWORK_SERVICE"}) || len(double.line.Segments) == 0 {
 		t.Fatalf("采用的线路行 = %+v", double.line)
 	}
 	if len(double.costBases) != len(double.line.Segments) {

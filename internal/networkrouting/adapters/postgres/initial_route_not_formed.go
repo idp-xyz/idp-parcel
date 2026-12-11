@@ -67,8 +67,9 @@ func (repository *InitialRoutes) RecordNotFormed(ctx context.Context, record por
 		`INSERT INTO network_routing.initial_route_not_formed
 			(tenant_id, customer_account_id, shipment_request_id,
 			 acceptance_baseline, declared_parcel_id, service_purpose,
-			 correlation_id, reason, candidates, tied, tied_costs, gaps, accepted_at, settled_at, pending_costs)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+			 correlation_id, reason, candidates, tied, tied_costs, gaps, accepted_at, settled_at, pending_costs,
+			 service_product)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		 ON CONFLICT ON CONSTRAINT initial_route_not_formed_pkey DO UPDATE SET
 			correlation_id = EXCLUDED.correlation_id,
 			reason         = EXCLUDED.reason,
@@ -78,7 +79,8 @@ func (repository *InitialRoutes) RecordNotFormed(ctx context.Context, record por
 			gaps           = EXCLUDED.gaps,
 			accepted_at    = EXCLUDED.accepted_at,
 			settled_at     = EXCLUDED.settled_at,
-			pending_costs  = EXCLUDED.pending_costs`,
+			pending_costs  = EXCLUDED.pending_costs,
+			service_product = EXCLUDED.service_product`,
 		key.TenantID.String(),
 		key.CustomerAccountID.String(),
 		key.ShipmentRequestID.String(),
@@ -94,6 +96,7 @@ func (repository *InitialRoutes) RecordNotFormed(ctx context.Context, record por
 		record.AcceptedAt.UTC(),
 		record.SettledAt.UTC(),
 		pendingCosts,
+		optionalProduct(record.ServiceProduct),
 	); err != nil {
 		return fmt.Errorf("record initial route not formed: %w", err)
 	}
@@ -196,7 +199,7 @@ func rowsOfGaps(gaps []domain.EvidenceGap) []gapRow {
 
 // notFormedColumns 是读回登记行时取的列，两条读法共用，顺序与 scanNotFormed 一致。
 const notFormedColumns = `customer_account_id, shipment_request_id, acceptance_baseline, declared_parcel_id, service_purpose,
-	correlation_id, reason, tied, accepted_at, settled_at`
+	correlation_id, reason, tied, accepted_at, settled_at, service_product`
 
 // FindNotFormed 按判断键读回这件包裹最近一次停住的登记行。
 func (repository *InitialRoutes) FindNotFormed(
@@ -244,9 +247,10 @@ func scanNotFormed(tenant domain.TenantID, row pgx.Row) (ports.InitialRouteNotFo
 		correlation, text     string
 		tiedJSON              []byte
 		acceptedAt, settledAt time.Time
+		product               *string
 	)
 	err := row.Scan(&columns.customerAccount, &columns.shipmentRequest, &columns.acceptanceBaseline,
-		&columns.declaredParcel, &columns.servicePurpose, &correlation, &text, &tiedJSON, &acceptedAt, &settledAt)
+		&columns.declaredParcel, &columns.servicePurpose, &correlation, &text, &tiedJSON, &acceptedAt, &settledAt, &product)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.InitialRouteNotFormedRecord{}, false, nil
 	}
@@ -268,8 +272,12 @@ func scanNotFormed(tenant domain.TenantID, row pgx.Row) (ports.InitialRouteNotFo
 	if err != nil {
 		return ports.InitialRouteNotFormedRecord{}, false, unreadable(err)
 	}
+	serviceProduct, err := productOf(product)
+	if err != nil {
+		return ports.InitialRouteNotFormedRecord{}, false, unreadable(err)
+	}
 	record := ports.InitialRouteNotFormedRecord{
-		Key: key, Correlation: correlationID, Reason: reason,
+		Key: key, Correlation: correlationID, Reason: reason, ServiceProduct: serviceProduct,
 		AcceptedAt: acceptedAt.UTC(), SettledAt: settledAt.UTC(),
 	}
 	if tiedJSON != nil {

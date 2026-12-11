@@ -173,23 +173,37 @@ export function gateRulesVerdict(
 }
 
 /**
- * 在用线路的每个适用范围都有且只有一份此刻生效的路线策略：路线规划按适用范围取策略，取到零份或不止一份都判不出线路（目录判不了），
- * 那个范围的包裹就排不出路线。同一个策略编码只认此刻在用的那一版。
+ * 在用线路与在用路线策略指名的每个适用范围，都取得到唯一一份此刻生效的路线策略：路线规划先取指名这个产品的策略，没有再取网络服务
+ * 形态通用的那份，取到的那一层零份或不止一份都判不出线路（目录判不了），那个范围的包裹就排不出路线。只有策略指名的产品也要对——
+ * 它的线路可能都登成网络服务形态，两份策略同时指名它照样判不下去。范围项是网络服务形态时只看指名它的；别的项看作产品编码，没有
+ * 指名它的再看网络服务形态通用的那份。网络服务形态就是派发进程排路线所用的服务目的，与种子说明里那一句同值。同一个策略编码只认
+ * 此刻在用的那一版。
  */
 export function routeStrategyVerdict(lines: readonly NetworkVersionRecord[], strategies: readonly NetworkVersionRecord[], now: Date): CheckVerdict {
-  const scopes = unique([...inForceByKey(lines, (row) => row.code, now).values()].map((line) => line.applicableScope));
+  const liveLines = [...inForceByKey(lines, (row) => row.code, now).values()];
+  if (liveLines.length === 0) return { met: false, fact: '还没有在用的线路' };
   const live = [...inForceByKey(strategies, (row) => row.code, now).values()];
+  const scopes = unique([...liveLines, ...live].flatMap((row) => row.applicableScopes ?? []));
+  const naming = (scope: string) => unique(live.filter((strategy) => (strategy.applicableScopes ?? []).includes(scope)).map((strategy) => strategy.code));
   return everyCovered(
     scopes,
     (scope) => {
-      const matched = unique(live.filter((strategy) => strategy.applicableScope === scope).map((strategy) => strategy.code));
+      const named = naming(scope);
+      const fallsBack = named.length === 0 && scope !== routedForm;
+      const matched = fallsBack ? naming(routedForm) : named;
       if (matched.length === 1) return null;
-      return matched.length === 0 ? `${scope}（没有生效的路线策略）` : `${scope}（同时有 ${matched.length} 份生效：${matched.join('、')}）`;
+      const where = fallsBack ? '没有指名它的路线策略，网络服务通用的' : '';
+      return matched.length === 0
+        ? `${scope}（${where || '没有生效的路线策略'}${fallsBack ? '也没有' : ''}）`
+        : `${scope}（${where}同时有 ${matched.length} 份生效：${matched.join('、')}）`;
     },
-    '个在用线路的适用范围',
+    '个在用的适用范围',
     '还没有在用的线路',
   );
 }
+
+/** 排路线的服务形态：面单渠道形态的产品不要求路线判断。 */
+const routedForm = 'NETWORK_SERVICE';
 
 // —— 第 6 步：价卡。
 

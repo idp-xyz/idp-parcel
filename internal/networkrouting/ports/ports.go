@@ -33,10 +33,15 @@ type NetworkEvidence struct {
 
 // RequestCarriedContent 是随判断请求携带、由发起方交来的判断对象内容（ADR-0148 决定一「随请求携带」一路，
 // ADR-0075 同款，判据是同版性）：它是判断对象那一版的内容，本上下文只用它判断，不回读、不保存本体。现含地理解析
-// 投影与承诺上界，ADR-0148 决定一同列的服务要求还不在其中。零值即发起方什么都没带。
+// 投影、承诺上界与委托采用的服务产品，ADR-0148 决定一同列的其余服务要求还不在其中。零值即发起方什么都没带。
+//
+// ServiceProduct 圈线路与策略：适用范围里有这次的服务目的，或有这个产品，才算覆盖这次判断。零值即没有产品可圈，只认登成
+// 服务目的的那些。初始路由与可达性从答适用性的商业闭包取它；复核、并列裁决、改路决定与可达性重校从当初那一判的册上取，
+// 不再去商业侧重问——产品在委托接受时就定了。
 type RequestCarriedContent struct {
-	Geo        domain.GeoResolutionProjection
-	Commitment domain.CommittedTimeBound
+	Geo            domain.GeoResolutionProjection
+	Commitment     domain.CommittedTimeBound
+	ServiceProduct domain.ServiceProductReference
 }
 
 // NetworkEvidenceView 为一次判断取回版本化网络事实。
@@ -88,6 +93,7 @@ type CommercialEligibilityView interface {
 // （ADR-0075 决定三）：所携投影的版本化内容摘要，以及这次用过的服务区域版本。地址本体不在记录上。
 // CustomsCitations 是关务事实逐候选的出处（ADR-0148 决定一）：已接的关务来源逐候选带
 // 出处；来源未接时缺席是如实形态，不是判断缺件。
+// ServiceProduct 是这一判圈线路所用的服务产品，同属解析依据；零值即判断时没有产品可圈。
 type ReachabilityJudgmentRecord struct {
 	Key                 domain.ReachabilityJudgmentKey
 	Finding             domain.ReachabilityFinding
@@ -96,6 +102,7 @@ type ReachabilityJudgmentRecord struct {
 	GeoProjectionDigest string
 	ServiceAreaVersions []string
 	CustomsCitations    []domain.CustomsApplicabilityCitation
+	ServiceProduct      domain.ServiceProductReference
 }
 
 // ReachabilityJudgmentSaveOutcome 是保存一次判断的封闭写入结果。error 只留给「答不出」，
@@ -350,13 +357,17 @@ type RoutingApplicabilityView interface {
 //
 // RecordedAt 是判断落库的时刻，只由读回填充（Save 由库面 DEFAULT 承担）。消费方要用
 // 它当接收时间——业务发生时间、有效时间与接收时间分别保存，禁止拿信封时间顶替。
+//
+// ServiceProduct 是这一判圈线路所用的服务产品。复核、改路决定按它圈，不再去商业侧重问；零值即判断时没有产品可圈（这一格
+// 落地之前的行），复核照那时的口径只认登成服务目的的线路与策略。
 type InitialRouteRecord struct {
-	Key        domain.InitialRouteJudgmentKey
-	Plan       domain.InitialRoutePlan
-	HasPlan    bool
-	NoRoute    domain.NoCurrentRouteJudgment
-	HasNoRoute bool
-	RecordedAt time.Time
+	Key            domain.InitialRouteJudgmentKey
+	Plan           domain.InitialRoutePlan
+	HasPlan        bool
+	NoRoute        domain.NoCurrentRouteJudgment
+	HasNoRoute     bool
+	ServiceProduct domain.ServiceProductReference
+	RecordedAt     time.Time
 }
 
 // InitialRouteSaveOutcome 与可达性判断库同一套写入代数（ADR-0031）：`已有记录`是业务
@@ -455,8 +466,10 @@ type InitialRouteNotFormed struct {
 	Gaps        []domain.EvidenceGap
 	// PendingCosts 只在候选成本待判断时给出：各待判断候选的头一处缺口。
 	PendingCosts []CandidateLegCostPending
-	AcceptedAt   time.Time
-	SettledAt    time.Time
+	// ServiceProduct 是这一判圈线路所用的服务产品，并列裁决照它重判，与 InitialRouteRecord 同一格。
+	ServiceProduct domain.ServiceProductReference
+	AcceptedAt     time.Time
+	SettledAt      time.Time
 }
 
 // InitialRouteNotFormedRegister 留下初始路由未形成的原因与对象。同一判断键再来一次（携带同一基线的另一封交接）停在

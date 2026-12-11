@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -406,7 +407,7 @@ func TestLineSegmentsAndAdjustmentChainsAreTransliteratedVerbatim(t *testing.T) 
 	reader := &stubCatalogReader{
 		lines: []ports.LineDefinitionVersion{{
 			Code: "line-eu", Version: 1, Segments: []string{"conn-a-b", "conn-b-c"},
-			BusinessTimezone: "Asia/Shanghai", ApplicableScope: "scope-declared",
+			BusinessTimezone: "Asia/Shanghai", ApplicableScopes: []string{"scope-declared"},
 			EffectiveFrom: endpointBaseAt,
 		}},
 		adjustments: []ports.AvailabilityAdjustmentStatement{
@@ -432,15 +433,16 @@ func TestLineSegmentsAndAdjustmentChainsAreTransliteratedVerbatim(t *testing.T) 
 	var lineBody struct {
 		Outcome  string `json:"outcome"`
 		Versions []struct {
-			Segments        []string `json:"segments"`
-			ApplicableScope string   `json:"applicableScope"`
+			Segments         []string `json:"segments"`
+			ApplicableScopes []string `json:"applicableScopes"`
 		} `json:"versions"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &lineBody); err != nil {
 		t.Fatalf("decode %s: %v", response.Body.Bytes(), err)
 	}
 	if lineBody.Outcome != "LINE_VERSIONS_LISTED" || len(lineBody.Versions) != 1 ||
-		len(lineBody.Versions[0].Segments) != 2 || lineBody.Versions[0].Segments[0] != "conn-a-b" {
+		len(lineBody.Versions[0].Segments) != 2 || lineBody.Versions[0].Segments[0] != "conn-a-b" ||
+		!slices.Equal(lineBody.Versions[0].ApplicableScopes, []string{"scope-declared"}) {
 		t.Fatalf("线路转写走样：%s", response.Body.String())
 	}
 
@@ -536,10 +538,10 @@ func TestRouteStrategyVersionsShowTheirDeclaredRankingForm(t *testing.T) {
 	endpoint := networkhttp.NewQueryNetworkCatalogEndpoint(
 		grantedCatalogueIntake{tenant: "TENANT-1", limit: 25},
 		&stubCatalogReader{strategies: []ports.RouteStrategyDefinitionVersion{
-			{Code: "strategy-declared", Version: 1, ApplicableScope: "scope-1",
+			{Code: "strategy-declared", Version: 1, ApplicableScopes: []string{"scope-1"},
 				RankingForm: domain.CostSingleDimensionRanking, HasComparisonCurrency: true, ComparisonCurrency: "CNY",
 				EffectiveFrom: effective},
-			{Code: "strategy-undeclared", Version: 1, ApplicableScope: "scope-1", EffectiveFrom: effective},
+			{Code: "strategy-undeclared", Version: 1, ApplicableScopes: []string{"scope-1"}, EffectiveFrom: effective},
 		}},
 	)
 	response := httptest.NewRecorder()

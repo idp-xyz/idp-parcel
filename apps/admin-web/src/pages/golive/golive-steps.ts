@@ -311,7 +311,7 @@ const serviceCalendars = networkFamily('service-calendar');
 const routeStrategies = networkFamily('route-strategy');
 
 const routeStrategyCheck: GoLiveCheck = {
-  label: '在用线路的每个适用范围都有且只有一份生效的路线策略',
+  label: '在用线路与路线策略的每个适用范围都取得到唯一一份生效的路线策略',
   page: 'network-catalog',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), routeStrategies()]), ([lines, strategies]) => routeStrategyVerdict(lines, strategies, new Date())),

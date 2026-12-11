@@ -146,7 +146,7 @@ test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择�
     ['产品渠道设置里的每个渠道都在择优取数里有一个候选', 'channel-selection-decisions', false],
   ]);
   deepEqual(labelsOf(7).slice(4), [
-    ['在用线路的每个适用范围都有且只有一份生效的路线策略', 'network-catalog', false],
+    ['在用线路与路线策略的每个适用范围都取得到唯一一份生效的路线策略', 'network-catalog', false],
     ['在用线路经过的每个网点都登了服务日历', 'network-catalog', false],
     ['每条在用线路的各段都挂了成本依据', 'network-catalog', false],
   ]);
@@ -435,25 +435,46 @@ test('读到「还没有」时，看不全客户数据的会话判断不了：�
   equal(absenceUnprovable(grants), false);
 });
 
-test('路线策略按在用线路的适用范围对：每个范围有且只有一份此刻生效的，零份或两份都说出来', () => {
+test('路线策略按在用线路与在用策略的适用范围对：服务形态看指名它的；产品先看指名它的、没有再看网络服务通用的；零份或两份都说出来', () => {
   const since = '2026-01-01T00:00:00Z';
   const lines: NetworkVersionRecord[] = [
-    { code: 'SYN-LINE-01', version: 1, effectiveFrom: since, applicableScope: 'SYN-SCOPE-A' },
-    { code: 'SYN-LINE-02', version: 1, effectiveFrom: since, applicableScope: 'SYN-SCOPE-B' },
-    { code: 'SYN-LINE-03', version: 1, effectiveFrom: since, applicableScope: 'SYN-SCOPE-C' },
-    { code: 'SYN-LINE-OLD', version: 1, effectiveFrom: since, effectiveTo: '2026-06-01T00:00:00Z', applicableScope: 'SYN-SCOPE-D' },
+    { code: 'SYN-LINE-01', version: 1, effectiveFrom: since, applicableScopes: ['NETWORK_SERVICE'] },
+    { code: 'SYN-LINE-02', version: 1, effectiveFrom: since, applicableScopes: ['SYN-PRODUCT-EXPRESS'] },
+    { code: 'SYN-LINE-03', version: 1, effectiveFrom: since, applicableScopes: ['SYN-PRODUCT-ECON', 'SYN-PRODUCT-EXPRESS'] },
+    { code: 'SYN-LINE-OLD', version: 1, effectiveFrom: since, effectiveTo: '2026-06-01T00:00:00Z', applicableScopes: ['SYN-PRODUCT-OLD'] },
   ];
   const strategies: NetworkVersionRecord[] = [
-    { code: 'SYN-RS-01', version: 1, effectiveFrom: since, applicableScope: 'SYN-SCOPE-A' },
-    { code: 'SYN-RS-02', version: 1, effectiveFrom: since, applicableScope: 'SYN-SCOPE-B' },
-    { code: 'SYN-RS-03', version: 1, effectiveFrom: since, applicableScope: 'SYN-SCOPE-B' },
-    { code: 'SYN-RS-04', version: 1, effectiveFrom: since, effectiveTo: '2026-06-01T00:00:00Z', applicableScope: 'SYN-SCOPE-C' },
+    { code: 'SYN-RS-01', version: 1, effectiveFrom: since, applicableScopes: ['NETWORK_SERVICE'] },
+    { code: 'SYN-RS-02', version: 1, effectiveFrom: since, applicableScopes: ['NETWORK_SERVICE'] },
+    { code: 'SYN-RS-03', version: 1, effectiveFrom: since, applicableScopes: ['SYN-PRODUCT-EXPRESS'] },
+    { code: 'SYN-RS-04', version: 1, effectiveFrom: since, effectiveTo: '2026-06-01T00:00:00Z', applicableScopes: ['SYN-PRODUCT-ECON'] },
   ];
   deepEqual(routeStrategyVerdict(lines, strategies, now), {
     met: false,
-    fact: '缺：SYN-SCOPE-B（同时有 2 份生效：SYN-RS-02、SYN-RS-03）、SYN-SCOPE-C（没有生效的路线策略）',
+    fact: '缺：NETWORK_SERVICE（同时有 2 份生效：SYN-RS-01、SYN-RS-02）、SYN-PRODUCT-ECON（没有指名它的路线策略，网络服务通用的同时有 2 份生效：SYN-RS-01、SYN-RS-02）',
   });
-  deepEqual(routeStrategyVerdict(lines.slice(0, 1), strategies, now), { met: true, fact: '1 个在用线路的适用范围都齐了' });
+  const settled = strategies.filter((strategy) => strategy.code !== 'SYN-RS-02');
+  deepEqual(routeStrategyVerdict(lines, settled, now), { met: true, fact: '3 个在用的适用范围都齐了' });
+  // 只有策略指名的产品：线路都登网络服务形态，两份策略同时指名它，这个产品的包裹照样判不下去。
+  const general: NetworkVersionRecord[] = [lines[0]];
+  const twoNamingExpress: NetworkVersionRecord[] = [
+    strategies[0],
+    { code: 'SYN-RS-05', version: 1, effectiveFrom: since, applicableScopes: ['SYN-PRODUCT-EXPRESS'] },
+    { code: 'SYN-RS-06', version: 1, effectiveFrom: since, applicableScopes: ['SYN-PRODUCT-EXPRESS'] },
+  ];
+  deepEqual(routeStrategyVerdict(general, twoNamingExpress, now), {
+    met: false,
+    fact: '缺：SYN-PRODUCT-EXPRESS（同时有 2 份生效：SYN-RS-05、SYN-RS-06）',
+  });
+  deepEqual(routeStrategyVerdict(general, twoNamingExpress.slice(0, 2), now), { met: true, fact: '2 个在用的适用范围都齐了' });
+  deepEqual(routeStrategyVerdict(lines.slice(2, 3), strategies.slice(2), now), {
+    met: false,
+    fact: '缺：SYN-PRODUCT-ECON（没有指名它的路线策略，网络服务通用的也没有）',
+  });
+  deepEqual(routeStrategyVerdict(lines.slice(0, 1), strategies.slice(2), now), {
+    met: false,
+    fact: '缺：NETWORK_SERVICE（没有生效的路线策略）',
+  });
   deepEqual(routeStrategyVerdict([], strategies, now), { met: false, fact: '还没有在用的线路' });
 });
 

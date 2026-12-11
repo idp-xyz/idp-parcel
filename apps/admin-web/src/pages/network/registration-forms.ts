@@ -32,6 +32,8 @@ export interface NetworkFormChoices {
   countries: readonly GuidedSelectOption[];
   currencies: readonly GuidedSelectOption[];
   servicePurposes: readonly GuidedSelectOption[];
+  /** 服务产品编码：适用服务可以指名某一个产品，只对它适用。 */
+  serviceProducts: readonly GuidedSelectOption[];
 }
 
 export const emptyNetworkFormChoices: NetworkFormChoices = {
@@ -44,6 +46,7 @@ export const emptyNetworkFormChoices: NetworkFormChoices = {
   countries: [],
   currencies: [],
   servicePurposes: [],
+  serviceProducts: [],
 };
 
 /** 有写法之分的五族；停运与恢复只有直接写法。 */
@@ -114,7 +117,24 @@ function timeZoneField(choices: NetworkFormChoices): GuidedFieldSpec {
 }
 
 function scopeField(choices: NetworkFormChoices): GuidedFieldSpec {
-  return direct({ path: 'applicable_scope', label: '适用服务', kind: 'text', required: true, suggestions: choices.servicePurposes });
+  return direct({
+    path: 'applicable_scopes',
+    label: '适用服务',
+    kind: 'rows',
+    rowLabel: '适用服务',
+    itemPath: 'scope',
+    required: true,
+    hint: '填服务形态，这一形态的全部产品都适用；填产品编码，只对那个产品适用。可以填多项',
+    rowFields: [
+      {
+        path: 'scope',
+        label: '服务形态或产品编码',
+        kind: 'text',
+        required: true,
+        suggestions: [...choices.servicePurposes, ...choices.serviceProducts],
+      },
+    ],
+  });
 }
 
 function options(codes: readonly string[]): GuidedSelectOption[] {
@@ -391,7 +411,7 @@ export function snapshotOfRecord(family: NetworkCatalogFamily, record: NetworkVe
       put('segments', record.segments);
       put('sole_node', record.soleNode);
       put('business_timezone', record.businessTimezone);
-      put('applicable_scope', record.applicableScope);
+      put('applicable_scopes', record.applicableScopes);
       put(
         'cost_bases',
         (record.costBases ?? []).map((basis) => ({ segment_index: basis.segmentIndex, kind: basis.kind, reference: basis.reference })),
@@ -422,7 +442,7 @@ export function snapshotOfRecord(family: NetworkCatalogFamily, record: NetworkVe
       put('lifted_at', record.liftedAt);
       break;
     case 'route-strategy':
-      put('applicable_scope', record.applicableScope);
+      put('applicable_scopes', record.applicableScopes);
       put('ranking_form', record.rankingForm);
       put('comparison_currency', record.comparisonCurrency);
       break;

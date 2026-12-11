@@ -52,10 +52,11 @@ func (view *CatalogInitialRouteEvidence) LoadInitialRouteEvidence(
 	if err != nil {
 		return none, false, fmt.Errorf("load initial route evidence: %w", err)
 	}
-	if !catalogConfiguredFor(snapshot, configured, key.ServicePurpose) {
+	scope := scopeOf(key.ServicePurpose, carried)
+	if !catalogConfiguredFor(snapshot, configured, scope) {
 		return none, false, nil
 	}
-	strategy, err := applicableStrategy(snapshot.Strategies, key.ServicePurpose)
+	strategy, err := applicableStrategy(snapshot.Strategies, scope)
 	if err != nil {
 		return none, false, err
 	}
@@ -63,7 +64,7 @@ func (view *CatalogInitialRouteEvidence) LoadInitialRouteEvidence(
 	if err != nil {
 		return none, false, err
 	}
-	candidates, err := generateCatalogCandidates(snapshot, key.ServicePurpose)
+	candidates, err := generateCatalogCandidates(snapshot, scope)
 	if err != nil {
 		return none, false, err
 	}
@@ -101,23 +102,6 @@ func (view *CatalogInitialRouteEvidence) LoadInitialRouteEvidence(
 		Strategy:                             strategyRef,
 		ViewRevision:                         snapshot.Revision,
 	}, true, nil
-}
-
-func applicableStrategy(
-	strategies []ports.RouteStrategyDefinitionVersion,
-	purpose domain.ServicePurpose,
-) (ports.RouteStrategyDefinitionVersion, error) {
-	var matched []ports.RouteStrategyDefinitionVersion
-	for _, strategy := range strategies {
-		if strategy.ApplicableScope == purpose.String() {
-			matched = append(matched, strategy)
-		}
-	}
-	if len(matched) != 1 {
-		return ports.RouteStrategyDefinitionVersion{}, fmt.Errorf("%w: %d route strategy versions apply to %s",
-			ErrCatalogUnresolvable, len(matched), purpose)
-	}
-	return matched[0], nil
 }
 
 func foldTimeAndPaths(

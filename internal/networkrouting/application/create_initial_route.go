@@ -312,15 +312,21 @@ func (handler *CreateInitialRouteHandler) Handle(
 			basis:   eligibility.Basis(),
 		}, nil
 	}
+	// 委托采用的服务产品从答适用性的那份商业闭包来，圈这次判断的线路与策略，并随判断落册：复核与裁决按它圈，不再去商业侧
+	// 重问。适用性没交产品时照旧只认登成服务目的的那些。
+	carried := command.Carried
+	if product, ok := eligibility.ServiceProduct(); ok {
+		carried.ServiceProduct = product
+	}
 
 	results := make([]ParcelRouteResult, 0, len(keys))
 	for _, key := range keys {
-		result, err := handler.routeOneParcel(ctx, handoff.Correlation(), key, handoff.AcceptedAt(), command.Carried)
+		result, err := handler.routeOneParcel(ctx, handoff.Correlation(), key, handoff.AcceptedAt(), carried)
 		if err != nil {
 			return CreateInitialRouteResult{}, err
 		}
 		if result.outcome == ParcelRouteNotFormed {
-			result, err = handler.recordNotFormed(ctx, handoff.Correlation(), handoff.AcceptedAt(), result)
+			result, err = handler.recordNotFormed(ctx, handoff.Correlation(), handoff.AcceptedAt(), carried.ServiceProduct, result)
 			if err != nil {
 				return CreateInitialRouteResult{}, err
 			}
@@ -386,6 +392,7 @@ func (handler *CreateInitialRouteHandler) routeOneParcel(
 		if undecided != nil {
 			return *undecided, nil
 		}
+		record.ServiceProduct = carried.ServiceProduct
 		return handler.commit(ctx, correlation, key, record)
 	}
 	return handler.undecidedParcel(key, RouteEvidenceSuperseded), nil
@@ -688,6 +695,7 @@ func (handler *CreateInitialRouteHandler) recordNotFormed(
 	ctx context.Context,
 	correlation domain.RequestCorrelationID,
 	acceptedAt time.Time,
+	product domain.ServiceProductReference,
 	result ParcelRouteResult,
 ) (ParcelRouteResult, error) {
 	if handler.deps.NotFormed == nil {
@@ -695,16 +703,17 @@ func (handler *CreateInitialRouteHandler) recordNotFormed(
 			ErrNotFormedRegisterMissing, result.key.DeclaredParcelID, result.notFormed)
 	}
 	err := handler.deps.NotFormed.RecordNotFormed(ctx, ports.InitialRouteNotFormed{
-		Key:          result.key,
-		Correlation:  correlation,
-		Reason:       result.notFormed,
-		Candidates:   result.Candidates(),
-		Tied:         result.TiedCandidates(),
-		TiedCosts:    result.TiedCosts(),
-		Gaps:         result.EvidenceGaps(),
-		PendingCosts: result.pendingCosts,
-		AcceptedAt:   acceptedAt,
-		SettledAt:    handler.deps.Clock.Now(),
+		Key:            result.key,
+		Correlation:    correlation,
+		Reason:         result.notFormed,
+		Candidates:     result.Candidates(),
+		Tied:           result.TiedCandidates(),
+		TiedCosts:      result.TiedCosts(),
+		Gaps:           result.EvidenceGaps(),
+		PendingCosts:   result.pendingCosts,
+		ServiceProduct: product,
+		AcceptedAt:     acceptedAt,
+		SettledAt:      handler.deps.Clock.Now(),
 	})
 	if err != nil {
 		return handler.undecidedParcel(result.key, RouteNotFormedUnrecorded), nil

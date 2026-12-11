@@ -2,7 +2,7 @@
   "tenant_id": "SYN-TENANT-01",
   "code": "SYN-RS-CN-SG-01",
   "version": 2,
-  "applicable_scope": "NETWORK_SERVICE",
+  "applicable_scopes": ["NETWORK_SERVICE"],
   "ranking_form": "COST_SINGLE_DIMENSION",
   "freeze_form": "REMAINING_SEGMENT_COUNT",
   "freeze_remaining_segments": 1,

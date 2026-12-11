@@ -180,7 +180,7 @@ func registerRouteStrategyWithHandoff(t *testing.T, db *bentopg.DB, tenant, code
 		result, err := registration.RegisterRouteStrategyVersion(txCtx, nrapplication.RegisterRouteStrategyVersionCommand{
 			TenantID: tenantID,
 			Strategy: nrports.RouteStrategyDefinitionVersion{
-				Code: code, Version: 1, ApplicableScope: "NETWORK_SERVICE",
+				Code: code, Version: 1, ApplicableScopes: []string{"NETWORK_SERVICE"},
 				EffectiveFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 			},
 		})

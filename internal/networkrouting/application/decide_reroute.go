@@ -146,6 +146,8 @@ func (result DecideRerouteResult) ContinuationReference() ContinuationReference 
 type DecideRerouteDeps struct {
 	// Reassessments 读建议所在的那次复核，并以 LatestTriggerAt 取与复核同一把判断键锁。
 	Reassessments ports.ReassessmentStore
+	// Routes 读初始路由那一行，只为取它当时采用的服务产品：重判照它圈线路，与复核同一条。
+	Routes        ports.InitialRouteStore
 	Decisions     ports.AuthorizedRerouteDecisionStore
 	Applicability ports.PlanApplicabilityStore
 	Baselines     ports.AcceptanceBaselineGeoSource
@@ -243,7 +245,20 @@ func (handler *DecideRerouteHandler) Decide(
 		baseline.ShipmentRequestID != key.ShipmentRequestID || baseline.AcceptanceBaseline != key.AcceptanceBaseline {
 		return DecideRerouteResult{}, fmt.Errorf("%w: parcel %s", ErrSuggestionBaselineInconsistent, command.Parcel)
 	}
-	carried := ports.RequestCarriedContent{Geo: baseline.Geo}
+	// 重判按初始路由当时采用的服务产品圈线路，与复核同一条（ReassessRouteHandler.judgeFromHistory）。复核册上有建议，初始
+	// 路由册上就必有那一行；读不到是路由历史与复核册对不上。
+	history, found, err := handler.deps.Routes.FindByKey(ctx, key)
+	if errors.Is(err, ports.ErrStoredRouteRecordUnreadable) {
+		return DecideRerouteResult{}, fmt.Errorf("load routing history: %w", err)
+	}
+	if err != nil {
+		return handler.undecided(command, DecisionRoutingHistoryUnavailable), nil
+	}
+	if !found {
+		return DecideRerouteResult{}, fmt.Errorf("%w: suggestion %s has no initial route on its judgment key",
+			ErrInconsistentRouteStart, command.Suggestion)
+	}
+	carried := ports.RequestCarriedContent{Geo: baseline.Geo, ServiceProduct: history.ServiceProduct}
 
 	evidence, configured, err := handler.deps.Evidence.LoadInitialRouteEvidence(ctx, key, carried)
 	if err != nil {

@@ -331,7 +331,7 @@ func validRegistrationIntake(t *testing.T) *recordingRegistrationIntake {
 			Version:          1,
 			Segments:         []string{"SYN-CONN-A-B"},
 			BusinessTimezone: "Asia/Shanghai",
-			ApplicableScope:  "SYN-SCOPE-1",
+			ApplicableScopes: []string{"SYN-SCOPE-1"},
 			EffectiveFrom:    endpointBaseAt,
 		},
 		area: ports.ServiceAreaDefinitionVersion{
@@ -355,10 +355,10 @@ func validRegistrationIntake(t *testing.T) *recordingRegistrationIntake {
 			EffectiveAt: endpointBaseAt,
 		},
 		strategy: ports.RouteStrategyDefinitionVersion{
-			Code:            "SYN-STRATEGY-1",
-			Version:         1,
-			ApplicableScope: "SYN-SCOPE-1",
-			EffectiveFrom:   endpointBaseAt,
+			Code:             "SYN-STRATEGY-1",
+			Version:          1,
+			ApplicableScopes: []string{"SYN-SCOPE-1"},
+			EffectiveFrom:    endpointBaseAt,
 		},
 		zones: application.RegisterLegPricingZonesCommand{
 			LineCode:    "SYN-LINE-1",
