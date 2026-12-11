@@ -171,13 +171,14 @@ test('记录一栏：同一次交接只列一遍，同一时刻按系统记下�
   deepEqual([two[0].text, two[1].text], ['网点 已收寄（包裹尾号 2222）', '网点 已收寄（包裹尾号 1111）']);
 });
 
-test('取消了的件不画行程：不在谁手里、不报预计到达、不催派送缺什么，只留取消的时刻', () => {
+test('取消了的件不画行程：不在谁手里、不报预计到达、不催派送缺什么、不说走哪条线路，只留取消的时刻', () => {
   const journey: ShipmentJourneyData = {
     loading: false,
     routes: {
       rows: [
         {
           declaredParcelId: 'DPCL-1', conclusion: 'ROUTE_FORMED', recordedAt: '2026-12-01T08:26:30Z',
+          selectedLine: 'SYN-LINE-1@2',
           legs: [{ from: 'SHA', to: 'SZX' }],
         },
       ],
@@ -206,11 +207,13 @@ test('取消了的件不画行程：不在谁手里、不报预计到达、不�
   equal(live.cancelledAt, undefined);
   equal(live.stops.length > 0, true);
   deepEqual(live.missing, ['DELIVERY_CONDITION']);
+  // 行程照着走的那份路线选中的线路跟着带出来。
+  equal(live.selectedLine, 'SYN-LINE-1@2');
 
   const cancelled = parcelJourneyOf('DPCL-1', journey, now, '2026-12-01T08:28:57Z');
   deepEqual(
-    [cancelled.cancelledAt, cancelled.stops, cancelled.holder, cancelled.missing, cancelled.finalArrival, cancelled.routeConclusion],
-    ['2026-12-01T08:28:57Z', [], null, [], undefined, 'ROUTE_FORMED'],
+    [cancelled.cancelledAt, cancelled.stops, cancelled.holder, cancelled.missing, cancelled.finalArrival, cancelled.routeConclusion, cancelled.selectedLine],
+    ['2026-12-01T08:28:57Z', [], null, [], undefined, 'ROUTE_FORMED', undefined],
   );
 });
 

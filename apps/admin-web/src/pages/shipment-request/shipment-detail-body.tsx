@@ -7,6 +7,7 @@ import { objectNouns } from '../../vocabulary/objects';
 import { labelFor } from '../../vocabulary/status';
 import { formatInstant } from '../moment';
 import { placeLabel } from '../network/place-names';
+import { versionedCodeText } from '../network/route-selection';
 import { usePlaceNames } from '../network/use-place-names';
 import { operatorLabel } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
@@ -327,7 +328,11 @@ function RouteSection({
               {item.cancelledAt ? (
                 <p className="text-idpxyz-textMuted">这一件已取消（{shortInstant(item.cancelledAt)}），没有行程。</p>
               ) : item.stops.length > 0 ? (
-                <JourneyStops stops={item.stops} nameOf={nameOf} now={now} />
+                <>
+                  {/* 同一票里各件可以走不同的线路（按产品圈、按成本比），所以逐件说，不在票头说一句。 */}
+                  {item.selectedLine ? <p className="text-idpxyz-textMuted">走线路 {versionedCodeText(item.selectedLine)}</p> : null}
+                  <JourneyStops stops={item.stops} nameOf={nameOf} now={now} />
+                </>
               ) : (
                 <p>
                   {item.routeConclusion && item.routeConclusion !== 'ROUTE_FORMED'

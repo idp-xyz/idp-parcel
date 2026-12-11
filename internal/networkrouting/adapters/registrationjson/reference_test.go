@@ -269,6 +269,9 @@ func TestEveryReleasedNetworkCatalogReferenceHangsTogether(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s 路由策略 %s 的适用范围：%v", reference, strategy.Code, err)
 			}
+			// 策略指名某个服务产品、线路却只登服务目的的写法（给个别产品另登一份策略），租户在自己的目录里可以登，参考配置里
+			// 不放行：范围项是服务目的还是产品，要看服务产品的定义，而产品是租户取值，不随参考配置发——这一份里核不出那一项
+			// 是个真产品还是拼错的目的，放行就等于不再拦写错的范围。哪天服务产品也有随产品发布的参考配置，这里改成对着它核。
 			for _, scope := range strategyScopes {
 				if !scopes[scope] {
 					t.Fatalf("%s 路由策略 %s 的适用范围 %s 没有线路对得上", reference, strategy.Code, scope)

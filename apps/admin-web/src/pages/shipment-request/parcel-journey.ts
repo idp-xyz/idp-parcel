@@ -38,6 +38,8 @@ export interface ParcelJourney {
   finalArrival?: { at: string; node: string };
   /** 路线判断的结论原词；没读到路线判断即缺席。 */
   routeConclusion?: string;
+  /** 行程照着走的那份路线选中的线路版本（「线路编码@版本」）；没定出路线、已取消的件没有。 */
+  selectedLine?: string;
   /** 这一件已取消时的取消时刻。取消了的件不在谁手里、没有要去的地方、也不欠派送的条件：那几格都是空的。 */
   cancelledAt?: string;
   stops: JourneyStop[];
@@ -96,6 +98,7 @@ export function parcelJourneyOf(parcelId: string, journey: ShipmentJourneyData, 
     ...(delivery ? { delivery } : {}),
     finalArrival: deliveredAt === undefined ? plannedFinalArrival(route?.legs, preparations) : undefined,
     routeConclusion: route?.conclusion,
+    ...(route?.selectedLine ? { selectedLine: route.selectedLine } : {}),
     stops: journeyStops(
       {
         legs: route?.legs,
