@@ -443,7 +443,8 @@ export function GoLiveGuidePage() {
           .join('；');
 
   return (
-    <div className="flex-1 overflow-y-auto">
+    // 滚动条的位置一直留着：各步长短不一，短的一步不出滚动条、长的一步出，不留位时换步整页宽度跟着变，内容左右跳。
+    <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
       <div className="mx-auto max-w-[1240px] px-6 py-6">
         <header className="mb-4 flex items-start gap-3">
           <div className="min-w-0 flex-1">
