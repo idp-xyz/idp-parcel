@@ -165,8 +165,8 @@ func TestEveryReleasedNetworkCatalogReferencePassesTheRegistrationGates(t *testi
 
 // Covers: 每份网络目录参考配置自己拼得成路（ADR-0148 决定五、ADR-0175 决定三）：连接两端是本份的节点，线路段链是本份
 // 首尾相接的连接，首节点是某个服务区域的收寄节点、末节点是某个服务区域的交付节点，段链上每个节点都有带处理时长的
-// 节点日历，日历指的对象在本份里，每版策略的适用范围都有线路对得上。键以 SYN- 起头的是演示网络，里面的身份全是
-// SYN- 合成值。
+// 节点日历，日历指的对象在本份里，线路、路由策略的适用范围与声明的服务产品对得上（scopeFaults，打开那一步已核）。键以
+// SYN- 起头的是演示网络，里面的身份全是 SYN- 合成值，声明的服务产品也是。
 func TestEveryReleasedNetworkCatalogReferenceHangsTogether(t *testing.T) {
 	for _, reference := range releasedNetworkCatalogs(t) {
 		document, _, err := adoptedReference(reference.String())
@@ -231,16 +231,11 @@ func TestEveryReleasedNetworkCatalogReferenceHangsTogether(t *testing.T) {
 				}
 			}
 		}
-		scopes := map[string]bool{}
+		for _, product := range document.ServiceProducts {
+			identities = append(identities, product.Code)
+		}
 		for _, line := range document.Lines {
 			identities = append(identities, line.Code)
-			lineScopes, err := line.list()
-			if err != nil {
-				t.Fatalf("%s 线路 %s 的适用范围：%v", reference, line.Code, err)
-			}
-			for _, scope := range lineScopes {
-				scopes[scope] = true
-			}
 			var path []string
 			for index, segment := range line.Segments {
 				connection, found := connections[segment]
@@ -265,18 +260,6 @@ func TestEveryReleasedNetworkCatalogReferenceHangsTogether(t *testing.T) {
 		}
 		for _, strategy := range document.RouteStrategies {
 			identities = append(identities, strategy.Code)
-			strategyScopes, err := strategy.list()
-			if err != nil {
-				t.Fatalf("%s 路由策略 %s 的适用范围：%v", reference, strategy.Code, err)
-			}
-			// 策略指名某个服务产品、线路却只登服务目的的写法（给个别产品另登一份策略），租户在自己的目录里可以登，参考配置里
-			// 不放行：范围项是服务目的还是产品，要看服务产品的定义，而产品是租户取值，不随参考配置发——这一份里核不出那一项
-			// 是个真产品还是拼错的目的，放行就等于不再拦写错的范围。哪天服务产品也有随产品发布的参考配置，这里改成对着它核。
-			for _, scope := range strategyScopes {
-				if !scopes[scope] {
-					t.Fatalf("%s 路由策略 %s 的适用范围 %s 没有线路对得上", reference, strategy.Code, scope)
-				}
-			}
 		}
 		if synthetic {
 			for _, identity := range identities {

@@ -32,6 +32,9 @@ var (
 	ErrDisplayNameOnlyOnNodeAdoption = errors.New("network registration: only an adopt row of a logistics node may give a display name")
 	// ErrNotInReference 表示点名的那一版参考配置里没有这一族的这个身份。
 	ErrNotInReference = errors.New("network registration: the adopted reference has no entry for this identity")
+	// ErrReferenceScopesDoNotHangTogether 表示点名的那一版参考配置里，线路、路由策略的适用范围与它声明的服务产品对不上。
+	// 发布门已逐版核过，采用时再核一遍是不让一份对不上的原文进任何租户的目录。
+	ErrReferenceScopesDoNotHangTogether = errors.New("network registration: the adopted reference's applicable scopes do not hang together")
 )
 
 // adoptionRow 是采用行的形状。租户在受控批量口取 tenant_id，在线口取操作者信封（批文带 tenant_id 先已拒）。
@@ -112,6 +115,145 @@ type networkCatalogReferenceDocument struct {
 	ServiceAreas     []referenceServiceArea     `json:"service_areas"`
 	ServiceCalendars []referenceServiceCalendar `json:"service_calendars"`
 	RouteStrategies  []referenceRouteStrategy   `json:"route_strategies"`
+	// ServiceProducts 声明这一份的适用范围里指名的服务产品。不指名产品的网不写这一格。
+	ServiceProducts []referenceServiceProduct `json:"service_products"`
+}
+
+// referenceServiceProduct 是这张网的适用范围里指名的一个服务产品：它的身份，与申报它的委托判断时带的服务目的。
+//
+// 适用范围的一项是服务目的还是产品，这一份自己看不出来——产品由租户在商业上下文里定义，不随网络目录发。一张网要给个别
+// 产品单登线路或策略，就在这里说清它指的是哪个产品、那个产品是什么服务目的：scopeFaults 凭它核这个产品有没有线路可走、
+// 有没有恰一份策略可用。没声明的范围项一律当服务目的核。它是这张网对采用方的前提，不是产品的定义：采用方要自己有这个身份、这个形态
+// 的服务产品，没有的话指名它的线路与策略只是选不中，不影响别的判断。
+type referenceServiceProduct struct {
+	Code           string `json:"code"`
+	ServicePurpose string `json:"service_purpose"`
+}
+
+// scopeFaults 核这一份的线路、路由策略的适用范围与声明的服务产品是否对得上，逐处交回对不上的说明；空即对得上。
+//
+// 判断时一件货带服务目的，申报了产品的另带产品：候选线路是范围里有这个目的或这个产品的；策略先取指名这个产品的，没有再取
+// 登这个目的的，取到的要恰一份。范围项里声明过的是产品，其余一律当服务目的。所以一份参考配置里——
+//   - 每个服务目的：登它的策略至多一份；有线路登它就要有策略登它；有策略登它就要有线路可排——线路登它，或线路指名一个
+//     声明为这个目的的产品。写错的服务目的、没声明却只出现在一侧的产品，都落在这几条上。
+//   - 每个声明过的产品：要有线路或策略指名它（否则是多余的一行）；要有线路可走（线路指名它或登它的服务目的）；指名它的
+//     策略至多一份，一份都没有时要有策略登它的服务目的。
+//   - 声明的服务目的要在这一份的线路或策略上出现过：不出现就核不了它写得对不对，而它是这张网对采用方说的前提。
+//
+// 同一层多于一份策略照拒，不留给采用方用生效时段错开：一份参考配置装的是一张拼得成路的网，两份只能择一的策略该分在两份里。
+func (document networkCatalogReferenceDocument) scopeFaults() []string {
+	var faults []string
+	products := map[string]string{}
+	for index, product := range document.ServiceProducts {
+		if _, err := domain.NewServiceProductReference(product.Code); err != nil {
+			faults = append(faults, fmt.Sprintf("声明的第 %d 个服务产品缺身份", index+1))
+			continue
+		}
+		if _, err := domain.NewServicePurpose(product.ServicePurpose); err != nil {
+			faults = append(faults, fmt.Sprintf("声明的服务产品 %s 缺服务目的", product.Code))
+			continue
+		}
+		if _, repeated := products[product.Code]; repeated {
+			faults = append(faults, fmt.Sprintf("服务产品 %s 声明了两次", product.Code))
+			continue
+		}
+		products[product.Code] = product.ServicePurpose
+	}
+
+	// 每个范围项上登着哪几条线路、哪几份策略；同一行里重复写的一项只算一次。
+	linesOn, strategiesOn := map[string][]string{}, map[string][]string{}
+	collect := func(target map[string][]string, family, code string, scopes []string, err error) {
+		if err != nil {
+			faults = append(faults, fmt.Sprintf("%s %s 的适用范围：%v", family, code, err))
+			return
+		}
+		seen := map[string]bool{}
+		for _, scope := range scopes {
+			if !seen[scope] {
+				seen[scope] = true
+				target[scope] = append(target[scope], code)
+			}
+		}
+	}
+	for _, line := range document.Lines {
+		scopes, err := line.list()
+		collect(linesOn, "线路", line.Code, scopes, err)
+	}
+	for _, strategy := range document.RouteStrategies {
+		scopes, err := strategy.list()
+		collect(strategiesOn, "路由策略", strategy.Code, scopes, err)
+	}
+
+	productCodes := make([]string, 0, len(products))
+	for code := range products {
+		productCodes = append(productCodes, code)
+	}
+	sort.Strings(productCodes)
+
+	purposeSet := map[string]bool{}
+	for _, scopes := range []map[string][]string{linesOn, strategiesOn} {
+		for scope := range scopes {
+			if _, isProduct := products[scope]; !isProduct {
+				purposeSet[scope] = true
+			}
+		}
+	}
+	purposes := make([]string, 0, len(purposeSet))
+	for purpose := range purposeSet {
+		purposes = append(purposes, purpose)
+	}
+	sort.Strings(purposes)
+
+	for _, purpose := range purposes {
+		lines, strategies := linesOn[purpose], strategiesOn[purpose]
+		if len(strategies) > 1 {
+			faults = append(faults, fmt.Sprintf("服务目的 %s 有 %d 份路由策略（%s），判断时要恰一份",
+				purpose, len(strategies), strings.Join(strategies, "、")))
+		}
+		if len(lines) > 0 && len(strategies) == 0 {
+			faults = append(faults, fmt.Sprintf(
+				"线路 %s 的适用范围 %s 没有路由策略可用；它若是服务产品，要在 service_products 里声明它与它的服务目的",
+				strings.Join(lines, "、"), purpose))
+		}
+		if len(strategies) > 0 && len(lines) == 0 {
+			reachable := false
+			for _, code := range productCodes {
+				reachable = reachable || (products[code] == purpose && len(linesOn[code]) > 0)
+			}
+			if !reachable {
+				faults = append(faults, fmt.Sprintf(
+					"路由策略 %s 的适用范围 %s 没有线路对得上；它若是服务产品，要在 service_products 里声明它与它的服务目的",
+					strings.Join(strategies, "、"), purpose))
+			}
+		}
+	}
+
+	for _, code := range productCodes {
+		purpose := products[code]
+		if _, alsoProduct := products[purpose]; alsoProduct {
+			faults = append(faults, fmt.Sprintf("服务产品 %s 的服务目的 %s 是另一个声明的服务产品", code, purpose))
+			continue
+		}
+		if !purposeSet[purpose] {
+			faults = append(faults, fmt.Sprintf("服务产品 %s 声明的服务目的 %s 在这一份的线路与路由策略上都没出现，核不了", code, purpose))
+		}
+		named := strategiesOn[code]
+		if len(linesOn[code]) == 0 && len(named) == 0 {
+			faults = append(faults, fmt.Sprintf("服务产品 %s 声明了，却没有线路或路由策略指名它", code))
+			continue
+		}
+		if len(linesOn[code]) == 0 && len(linesOn[purpose]) == 0 {
+			faults = append(faults, fmt.Sprintf("服务产品 %s 没有线路可走：没有线路指名它，也没有线路登它的服务目的 %s", code, purpose))
+		}
+		if len(named) > 1 {
+			faults = append(faults, fmt.Sprintf("服务产品 %s 有 %d 份指名它的路由策略（%s），判断时要恰一份",
+				code, len(named), strings.Join(named, "、")))
+		}
+		if len(named) == 0 && len(strategiesOn[purpose]) == 0 {
+			faults = append(faults, fmt.Sprintf("服务产品 %s 没有路由策略可用：没有策略指名它，也没有策略登它的服务目的 %s", code, purpose))
+		}
+	}
+	return faults
 }
 
 type referenceNode struct {
@@ -163,6 +305,9 @@ func adoptedReference(text string) (networkCatalogReferenceDocument, domain.Cata
 	var document networkCatalogReferenceDocument
 	if err := decodeStrict(raw, &document); err != nil {
 		return none, domain.CatalogBasisReference{}, fmt.Errorf("参考配置 %s 不是网络目录的形状：%w", reference, err)
+	}
+	if faults := document.scopeFaults(); len(faults) > 0 {
+		return none, domain.CatalogBasisReference{}, fmt.Errorf("%w：%s：%s", ErrReferenceScopesDoNotHangTogether, reference, strings.Join(faults, "；"))
 	}
 	basis, err := domain.NewCatalogBasisReference(reference.Citation())
 	if err != nil {
