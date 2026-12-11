@@ -1,16 +1,11 @@
-import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
+import { hashQueryValue } from '../../templates/address-query';
+import { SETTLEMENT_PARAMETERS_TAB_PARAM } from './parameters-address';
 import { rowsOfRegister, stallCauseText, type SettlementParameterRow } from './parameters';
 
 // 客户费用页上「停着没算出来的」那一句：费用册是空的不等于没有费用要收——计费停在缺参数上时一笔都不会进册。停着的在
 // 结算参数页的「待处理」签，这里只数客户费用那一侧（停因来源以 SELL_ 起头的），按停因合计，并指过去。
 
-/** 结算参数页把签放进地址查询串的键。 */
-export const SETTLEMENT_PARAMETERS_TAB_PARAM = 'tab';
-/** 待处理签的签名。 */
-export const STALLS_TAB = 'stalls';
-
-/** 去结算参数页待处理签的地址。 */
-export const settlementStallsHash = hashWithQueryValue('#/settlement-parameters', SETTLEMENT_PARAMETERS_TAB_PARAM, STALLS_TAB);
+export { SETTLEMENT_PARAMETERS_TAB_PARAM, STALLS_TAB, settlementStallsHash } from './parameters-address';
 
 /** 地址上点名的签；不在这一页的签里就是没点名。 */
 export function settlementParametersTabOf(hash: string, tabs: readonly string[]): string | undefined {

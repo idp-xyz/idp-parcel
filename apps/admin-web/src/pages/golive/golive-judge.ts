@@ -2,9 +2,9 @@
 // golive-steps.ts，页面在 GoLiveGuidePage.tsx。
 //
 // 判读只认服务端读口已经答出来的东西：读口答了才判「做到 / 没做到」。读不到不当没做到——未接通、无权查看、暂时读不到三种各说
-// 各的，与工作台「今日待办」同一套（my-work/today-todo.ts），实施人员才分得清是没登，还是自己看不见。
+// 各的，与工作台的队列读数同一套（my-work/work-queues.ts），实施人员才分得清是没登，还是自己看不见。
 
-import type { TodoAnswer } from '../my-work/today-todo';
+import type { QueueAnswer as TodoAnswer } from '../my-work/work-queues';
 
 /** 判据对读口答复的结论：做到没有，外加一句此刻的事实（「已登 3 家，1 家可开票」），给人核对用。 */
 export interface CheckVerdict {

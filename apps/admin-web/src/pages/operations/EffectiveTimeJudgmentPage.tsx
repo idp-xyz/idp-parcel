@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { TrackingEntryPanel } from './TrackingEntryPanel';
 import { TrackingSourceEndpointsView } from './TrackingSourceEndpointsView';
@@ -20,11 +20,13 @@ import {
   externalTrackingFactConditions,
   judgeEffectiveTime,
   listExternalTrackingFacts,
+  listPendingEffectiveTimeSources,
   type ApiResult,
   type EffectiveTimeJudgmentResponseBody,
   type ExternalTrackingFactConditions,
   type ExternalTrackingFactListResponseBody,
   type ExternalTrackingFactView,
+  type PendingEffectiveTimeSourceRecord,
 } from './effective-time-judgment-api';
 import { allStatuses, effectiveBasisStatus, pushedStatusChips, reviewListConditions } from './list-conditions';
 import {
@@ -99,6 +101,24 @@ function FactCursor({
 export function EffectiveTimeJudgmentPage() {
   const [sourceDraft, setSourceDraft] = useState('');
   const [source, setSource] = useState('');
+  // 有待确认轨迹的来源：进页就问一次，确认过一条再问一次。判断人不必先知道来源的编码；只有一家时直接替他选上。
+  // 读不到就照旧只留输入框，不挡页面。
+  const [pendingSources, setPendingSources] = useState<readonly PendingEffectiveTimeSourceRecord[]>([]);
+  const chooseSource = useCallback((next: string) => {
+    setSourceDraft(next);
+    setSource(next);
+  }, []);
+  const loadPendingSources = useCallback(() => {
+    void listPendingEffectiveTimeSources().then((answer) => {
+      if (answer.kind !== 'outcome') return;
+      setPendingSources(answer.body.sources);
+    });
+  }, []);
+  useEffect(loadPendingSources, [loadPendingSources]);
+  // 只有一家来源有待确认的、人又还没选也没开始输：替他选上。已经在输别的来源就不动他的。
+  useEffect(() => {
+    if (pendingSources.length === 1 && source === '' && sourceDraft === '') chooseSource(pendingSources[0].source);
+  }, [pendingSources, source, sourceDraft, chooseSource]);
   const [view, setView] = useState<ExternalTrackingFactView>('pending');
   const [keyword, setKeyword] = useState('');
   // 「待确认」视图里每一条都是待确认，按确认方式筛没有意义：胶囊只在「全部轨迹」视图里摆，切视图即清。
@@ -115,13 +135,16 @@ export function EffectiveTimeJudgmentPage() {
     const answer = cursor?.answer ?? null;
     const body = answer?.kind === 'outcome' ? answer.body : null;
     const rows = body ? factRowsOf(body) : [];
-    const retry = () => cursor?.retry();
+    const retry = () => {
+      cursor?.retry();
+      loadPendingSources();
+    };
     return (
       <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
         <RouteWorkbench<FactRow>
           key={`${source}#${view}`}
           title={info.title}
-          subtitle="承运商回传的轨迹从什么时候起算，由我们确认后才进物流动态。先输入轨迹来源，再逐条确认；系统不替你推测时间。"
+          subtitle="承运商回传的轨迹从什么时候起算，由我们确认后才进物流动态。有待确认的来源列在筛选条上，点一个再逐条确认；系统不替你推测时间。"
           primaryAction={
             mayJudge ? (
               <Button variant="outline" size="sm" onClick={() => setJudgingByRef(true)}>
@@ -152,6 +175,27 @@ export function EffectiveTimeJudgmentPage() {
               <Button variant="outline" size="sm" disabled={sourceDraft.trim() === ''} onClick={() => setSource(sourceDraft.trim())}>
                 查询
               </Button>
+              {pendingSources.length > 0 ? (
+                <span className="inline-flex flex-wrap items-center gap-1.5 type-caption text-idpxyz-textMuted">
+                  有待确认的来源
+                  {pendingSources.map((entry) => (
+                    <button
+                      key={entry.source}
+                      type="button"
+                      aria-pressed={entry.source === source}
+                      onClick={() => chooseSource(entry.source)}
+                      className={`rounded-full border px-2 py-0.5 font-mono transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-idpxyz-accent ${
+                        entry.source === source
+                          ? 'border-idpxyz-accent bg-idpxyz-accent/10 text-idpxyz-text'
+                          : 'border-idpxyz-border text-idpxyz-text hover:bg-idpxyz-hover'
+                      }`}
+                    >
+                      {entry.source}
+                      <span className="ml-1.5 font-sans text-idpxyz-textMuted">{entry.pending} 条</span>
+                    </button>
+                  ))}
+                </span>
+              ) : null}
             </span>
           }
           answered={body !== null}
@@ -165,7 +209,7 @@ export function EffectiveTimeJudgmentPage() {
           searchPlaceholder="搜货物、承运商的说法、轨迹编号、来源事件"
           columns={columns}
           renderDetail={(row, close) => <FactDetail key={row.key} row={row} mayJudge={mayJudge} onClose={close} onJudged={retry} />}
-          onRefresh={cursor ? cursor.retry : undefined}
+          onRefresh={cursor ? retry : loadPendingSources}
           pagination={cursor?.pagination}
           viewState={factListViewState(answer, source, view, rows.length, retry, {
             module: info,

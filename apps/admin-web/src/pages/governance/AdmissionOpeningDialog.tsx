@@ -38,6 +38,7 @@ function StepCell({ step }: { step: OpeningStep }) {
 export function AdmissionOpeningDialog({
   writes,
   fixedScope,
+  newlyScoped = 0,
   suggestedScope,
   scopes,
   basisSuggestion,
@@ -47,6 +48,8 @@ export function AdmissionOpeningDialog({
   writes: readonly BlockedWrite[];
   /** 所选里有对照已在册的，对象范围取那一行的，不能改。 */
   fixedScope?: string;
+  /** 范围已定时，所选里还没归范围、这次会一并归进去的有几项。 */
+  newlyScoped?: number;
   /** 都没归范围时预填的对象范围：同族对照此刻只用着一个范围时给出，否则空串。 */
   suggestedScope: string;
   scopes: readonly string[];
@@ -148,7 +151,9 @@ export function AdmissionOpeningDialog({
                 </span>
               </p>
               <p className="mt-1 type-caption leading-5 text-idpxyz-textMuted">
-                所选写入已经归入这个范围，放行沿用它，这里不能改。要改归别的范围，请关闭后在清单上勾选这些写入，点「改归范围」。
+                {newlyScoped > 0
+                  ? `所选里有 ${writes.length - newlyScoped} 项已经归入这个范围，放行沿用它，这里不能改。另外 ${newlyScoped} 项还没归范围，这次会一并归进来；不想这样，请关闭后只勾那几项单独放行。`
+                  : '所选写入已经归入这个范围，放行沿用它，这里不能改。要改归别的范围，请关闭后在清单上勾选这些写入，点「改归范围」。'}
               </p>
             </div>
           ) : (

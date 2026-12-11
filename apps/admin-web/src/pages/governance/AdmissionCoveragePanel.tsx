@@ -28,7 +28,7 @@ import { useScopeNames } from './ScopeNames';
 // 或勾选几项一起办。已归了范围的（放行着的也算）勾上可以「改归范围」，那是一条要另一位操作者确认的提议。对照冲突的要先结束其中一行，页上不替人选。受控命令行的办法收在每一类末尾，两条路登的是同一本册。
 
 type Filter = 'blocked' | 'admitted' | 'all';
-type Opening = { writes: BlockedWrite[]; fixedScope?: string };
+type Opening = { writes: BlockedWrite[]; fixedScope?: string; newlyScoped?: number };
 
 // 类别行与各项同一套列，上下才对得齐。
 const columns = 'grid grid-cols-[minmax(220px,440px)_190px_120px_minmax(0,1fr)] items-center gap-x-3 px-3';
@@ -55,7 +55,9 @@ function openingOf(rows: readonly CoverageRow[]): Opening | null {
   const scopes = new Set(rows.filter((row) => row.standing === 'NOT_COVERED').map((row) => row.objectScope));
   if (scopes.size === 0) return { writes: [...rows] };
   const [scope] = scopes;
-  return scopes.size === 1 && scope !== undefined ? { writes: [...rows], fixedScope: scope } : null;
+  if (scopes.size !== 1 || scope === undefined) return null;
+  // 跟着归进去的那几项要在对话框里说出来：归错了要走两人确认的改归才撤得回。
+  return { writes: [...rows], fixedScope: scope, newlyScoped: rows.filter((row) => row.standing === 'NOT_MAPPED').length };
 }
 
 /** 一项能不能改归范围：它得已经归着一个范围。对照冲突的不行——改归要先知道结束哪一行。 */
@@ -284,6 +286,7 @@ export function AdmissionCoveragePanel({
         <AdmissionOpeningDialog
           writes={opening.writes}
           fixedScope={opening.fixedScope}
+          newlyScoped={opening.newlyScoped ?? 0}
           suggestedScope={scopeFor(opening.writes)}
           scopes={scopes}
           basisSuggestion={basisSuggestion}

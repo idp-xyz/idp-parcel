@@ -65,6 +65,8 @@ export interface ActualFulfillmentSegmentRecord {
   establishedAt: string;
   objectCount: number;
   inControl: number;
+  /** 只随待关段出现：段内最晚的一次离场，从这一刻起在等人关。段上没有一次离场时缺席。 */
+  awaitingClosureSince?: string;
   closedAt?: string;
   closedBy?: string;
   recordedAt: string;

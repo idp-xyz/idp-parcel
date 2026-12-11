@@ -107,6 +107,37 @@
 }
 
 /*
+ * 账龄五档的色阶（工作台的账龄表与分布条）：一个色相、由浅到深，等得越久越醒目；深色主题里反过来，越久越亮。
+ * 它只表示等了多久，不表示超时——超时是状态色的事，两套不混用。两组各对自己的底色验过：相邻两档亮度差看得出，
+ * 最靠近底色的一档对底色不低于 2:1。每档配一个压在它上面的字色（深字或白字，按那一档的明暗取）。
+ */
+:root {
+  --idpxyz-age-1: #84b9f3;
+  --idpxyz-age-2: #519ced;
+  --idpxyz-age-3: #257de0;
+  --idpxyz-age-4: #1b64be;
+  --idpxyz-age-5: #0e3d7e;
+  --idpxyz-age-1-ink: #0b1b2b;
+  --idpxyz-age-2-ink: #0b1b2b;
+  --idpxyz-age-3-ink: #ffffff;
+  --idpxyz-age-4-ink: #ffffff;
+  --idpxyz-age-5-ink: #ffffff;
+}
+
+.dark {
+  --idpxyz-age-1: #1757ac;
+  --idpxyz-age-2: #2370cd;
+  --idpxyz-age-3: #338ced;
+  --idpxyz-age-4: #6aabf1;
+  --idpxyz-age-5: #b6d5f8;
+  --idpxyz-age-1-ink: #ffffff;
+  --idpxyz-age-2-ink: #ffffff;
+  --idpxyz-age-3-ink: #0b1b2b;
+  --idpxyz-age-4-ink: #0b1b2b;
+  --idpxyz-age-5-ink: #0b1b2b;
+}
+
+/*
  * 管理台浅色壳层的分层关系：白色用于导航与业务面，冷灰用于工作区，浅蓝只表示选中或焦点。
  * ThemeProvider 会把上游编辑器主题令牌写成内联变量；这里用 !important 明确采用管理台的
  * SAP Fiori 风格工作区配色，避免上游 IDE 主题把业务页面压成一整张白底。

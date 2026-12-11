@@ -244,7 +244,14 @@ function segmentFacts(row: ActualFulfillmentSegmentRecord, partyText: (id: strin
     { label: '成立', value: instant(row.establishedAt) },
     { label: '承运商', value: carrierLine(row, partyText) },
     { label: '委托', value: adoptionLine(row) },
-    { label: '关段', value: row.closedAt ? `${instant(row.closedAt)} · ${row.closedBy ? operatorText(row.closedBy) : '—'}` : '—' },
+    {
+      label: '关段',
+      value: row.closedAt
+        ? `${instant(row.closedAt)} · ${row.closedBy ? operatorText(row.closedBy) : '—'}`
+        : row.awaitingClosureSince
+          ? `货已离段，${instant(row.awaitingClosureSince)} 起待关`
+          : '—',
+    },
   ];
 }
 

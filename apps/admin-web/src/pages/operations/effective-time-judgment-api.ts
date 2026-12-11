@@ -72,6 +72,23 @@ export function listExternalTrackingFacts(
   );
 }
 
+/** 一家来源上待确认的轨迹：几条、最早一条何时收到。 */
+export interface PendingEffectiveTimeSourceRecord {
+  source: string;
+  pending: number;
+  oldestReceivedAt: string;
+}
+
+export interface PendingEffectiveTimeSourcesResponseBody {
+  outcome: 'PENDING_EFFECTIVE_TIME_SOURCES_LISTED';
+  sources: PendingEffectiveTimeSourceRecord[];
+}
+
+/** 此刻哪些来源有待确认的轨迹，等得最久的在前。只答有待确认的来源；不翻页、不收条件。 */
+export function listPendingEffectiveTimeSources(): Promise<ApiResult<PendingEffectiveTimeSourcesResponseBody>> {
+  return exchangeMasterData<PendingEffectiveTimeSourcesResponseBody>('/transport-fulfillment-pending-effective-time-sources');
+}
+
 /**
  * 一次判断的载荷：指名哪条事实、从何时起有效（RFC 3339）。**没有租户、没有操作者**——身份从
  * ADR-0100 的操作者信封来，服务端对载荷里出现的身份键一律按未知键拒。

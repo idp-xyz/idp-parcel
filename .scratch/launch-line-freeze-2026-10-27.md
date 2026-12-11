@@ -290,6 +290,11 @@ Status: Accepted——2026-10-27 用户同意（会话 tops-20 提议：「定�
 - 2026-12-11｜改归范围只核切换时刻新范围上有没有本产品的区间；那段区间自带终点时改归照样落成，写入到终点那一刻失效，页上不提醒｜`rescopeOne`（`cmd/internal/governanceregistration/rescope.go`）；评审意见｜R3
 - 2026-12-11｜同一项写入在同一秒内再改归一次（改错了想改回）会被拒，要另选一秒：新对照的标识由写入与切换时刻拼成｜`rescopeMappingID`（同上文件）；评审意见｜R3
 - 2026-12-11｜试点治理各册与提议册整个产品实例一本、不带租户列；一个部署服务多个租户时，提议列表与范围名称各租户互相看得见｜`ListProposals`、`ListScopeNames`（`cmd/internal/governanceregistration/desk.go`）；评审意见｜R3
+- 2026-12-11｜确认提议后登记被拒时，结果提示随那一条一起收进「已结束的提议」，确认人在原处看不到登记没被接受｜`ProposalsPanel`（`apps/admin-web/src/pages/governance/ProposalsPanel.tsx`）；评审意见｜R3
+- 2026-12-11｜范围名称读不到（或页面打开后别人刚起了名）时，放行与改归对话框把已有范围当成新建，提交会盖掉它的名称并清空说明｜`creatingScope`（`AdmissionOpeningDialog.tsx`、`AdmissionRescopeDialog.tsx`，同上目录）；评审意见｜R3
+- 2026-12-11｜接管与阶段评审表单的「写入项」只能从本公司放行清单里选，清单之外的能力与事实类型在页上填不进去｜`contextualField`（`registration-forms.ts`，同上目录）；评审意见｜R3
+- 2026-12-11｜工作台数不出供应商账单与收付款核销的待办，首页照实列页名：前者的「待审核」是页面从几个和派生的呈现词、读口上没有这一格，后者「在等人」的口径还没定（预收款本来就留着不核销）｜`uncountedQueuePages`（`apps/admin-web/src/pages/my-work/work-queue-registry.ts`）；工作台第二期｜R3
+- 2026-12-11｜客户可见范围只切运单类的读口与事件投递；清关、异常案件、对账、运输段各册不按客户收窄，只见部分客户的操作者在这些页与工作台上看得到全部客户的件｜`CustomerVisibility` 的消费方（`internal/accessidentity/visibility.go`）；工作台第二期核对｜R3
 
 ## 六、docs-consistency/code 队列的复核（2026-10-27，tops-26）
 

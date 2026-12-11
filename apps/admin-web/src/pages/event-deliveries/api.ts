@@ -58,8 +58,10 @@ export interface ParkedListBody {
   entries: ParkedDeliveryRecord[];
 }
 
-export function readParkedDeliveries(): Promise<ApiResult<ParkedListBody>> {
-  return exchangeMasterData<ParkedListBody>('/event-deliveries');
+/** statuses 不给即读口的缺省（等待中与已放弃）；给了就只列这几种，总数也只数这几种。 */
+export function readParkedDeliveries(statuses: readonly string[] = []): Promise<ApiResult<ParkedListBody>> {
+  const query = statuses.map((status) => `status=${encodeURIComponent(status)}`).join('&');
+  return exchangeMasterData<ParkedListBody>(query === '' ? '/event-deliveries' : `/event-deliveries?${query}`);
 }
 
 export interface RedeliveryPayload {

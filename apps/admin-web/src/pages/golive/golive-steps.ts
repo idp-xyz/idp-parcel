@@ -1,4 +1,4 @@
-import type { TodoAnswer } from '../my-work/today-todo';
+import type { QueueAnswer as TodoAnswer } from '../my-work/work-queues';
 import type { CataloguePage } from '../catalogue-query';
 import type { NetworkCatalogFamily } from '../network/api';
 import type { SettlementParameterRow } from '../settlement/parameters';

@@ -36,6 +36,7 @@ import { useSessionPrincipal } from './shell/session';
 import { useBoundTenant } from './pages/use-operator-binding';
 import { useNavigationStanding } from './pages/use-navigation-standing';
 import { sectionsOpenTo } from './navigation-access';
+import { refreshWorkQueuesOfPage, useWorkQueueBadges } from './pages/my-work/work-queue-store';
 import { prefetchRefdataNames } from './pages/use-refdata-names';
 import { answerFreshForMs } from './query/freshness';
 import { tabHasUnsavedInput } from './templates/unsaved-input';
@@ -302,10 +303,22 @@ export function Layout() {
   };
   // 打不开的页不摆在左栏（navigation-access）：只在确知某一格授予不在身上时收起，不知道照摆。
   const { navigation: navigationStanding } = useNavigationStanding();
+  // 左栏各页旁的件数与工作台是同一轮读回来的（my-work/work-queue-store.ts）；工作台没读过之前不摆。
+  const queueBadges = useWorkQueueBadges();
   const activeNavigationSections = useMemo(
-    () => sectionsOpenTo(workspaceMode === 'warehouse' ? warehouseNavigationSections : parcelNavigationSections, navigationStanding),
-    [workspaceMode, navigationStanding],
+    () =>
+      sectionsOpenTo(workspaceMode === 'warehouse' ? warehouseNavigationSections : parcelNavigationSections, navigationStanding).map((section) => ({
+        ...section,
+        items: section.items.map((item) => (queueBadges[item.id] ? { ...item, badge: queueBadges[item.id] } : item)),
+      })),
+    [workspaceMode, navigationStanding, queueBadges],
   );
+  // 离开一支队列的页时只重读那一页的队列：人刚在那页办完几件，左栏那个数得跟着变。
+  const leftModule = useRef(activeModuleId);
+  useEffect(() => {
+    if (leftModule.current !== activeModuleId) refreshWorkQueuesOfPage(leftModule.current);
+    leftModule.current = activeModuleId;
+  }, [activeModuleId]);
 
   // 检查器：内容由列表页经 useInspector 交进来；控制口 useMemo 住，Provider 值不随每次渲染换引用。
   const [inspectorContent, setInspectorContent] = useState<InspectorContent | null>(null);

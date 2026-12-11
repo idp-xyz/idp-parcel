@@ -1,0 +1,288 @@
+import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
+import { disputedStatementsHash } from '../settlement/reconciliation-address';
+import { settlementStallsHash } from '../settlement/parameters-address';
+import {
+  abandonedDeliveryTally,
+  acceptanceReviewTally,
+  authorizedDispositionTally,
+  billingStallTally,
+  channelTieTally,
+  controlReleaseTally,
+  customsHeldTally,
+  customsNotConfiguredTally,
+  disputedStatementTally,
+  exceptionCaseTally,
+  initialRouteTieTally,
+  mergedReading,
+  ownPendingDrafts,
+  ownPendingProposals,
+  pendingCaseParcelTally,
+  pendingEffectiveTimeTally,
+  postIntakeManualItemTally,
+  postIntakeRequestTally,
+  proposalToConfirmTally,
+  publicationDraftTally,
+  readingOf,
+  rerouteSuggestionTally,
+  segmentAwaitingClosureTally,
+  stalledAcceptanceTally,
+  type QueueDuty,
+  type QueueReading,
+} from './work-queues';
+
+// 产品里「在等人处理」的队列登记表：工作台与左栏的件数都从这里来，一支队列只在这里说一次——点进去去哪页、读哪个读口、
+// 办它要哪种授予。各域的 api 按队列动态引入：首页在入口块里，静态引会把它们钉回入口块。页名一律取导航，这里只给页 id。
+//
+// 一页上有几支各有主人的队列时各占一行（清关单的卡关与待建清关单）；背后是同一件事的两个读口合成一行（待受理复核、
+// 货物处置、路线规划）。没进表的队列是首页今天数不出来的，列在 uncountedQueuePages。
+
+export interface WorkQueueSpec extends QueueDuty {
+  /** 表里的键。 */
+  readonly key: string;
+  /** 点进去的页 id。 */
+  readonly page: string;
+  /** 一页上不止一支队列时，页名后标出是哪一支，与页上那个签或筛选开关同名。 */
+  readonly part?: string;
+  /** 落在筛好的那一签的地址；缺席即只开页。 */
+  readonly hash?: string;
+  /** 有件数时那一句：这些件在等什么。 */
+  readonly waiting: string;
+  /** 配置缺口：办法是补配置，不是处置业务。归管配置的人，摆在「上线与配置」里。 */
+  readonly configuration?: boolean;
+  readonly load: (me: string | null) => Promise<QueueReading>;
+}
+
+// 一轮刷新里几支队列问同一个读口（卡关与配置缺口、提议的待确认与我发起的），只问一次：答复按键记几秒。
+const shared = new Map<string, { at: number; answer: Promise<unknown> }>();
+const SHARED_FOR = 5_000;
+
+/** 人刚在某页办完事、要重读那一页的队列时先忘掉记着的答复：办之前问到的不能再当新的用。 */
+export function forgetSharedAnswers(): void {
+  shared.clear();
+}
+
+function once<Answer>(key: string, ask: () => Promise<Answer>): Promise<Answer> {
+  const held = shared.get(key);
+  if (held && Date.now() - held.at < SHARED_FOR) return held.answer as Promise<Answer>;
+  const answer = ask();
+  shared.set(key, { at: Date.now(), answer });
+  return answer;
+}
+
+const unadmittedObjects = () => once('unadmitted', async () => (await import('../customs/api')).listUnadmittedObjects());
+const proposals = () => once('proposals', async () => (await import('../governance/registration-api')).listProposals());
+// 下面几支队列所在的册缺省是新的在前。首页要的是等得最久的那几件，所以点名按时刻正序取：件数超过一页时，手上那一页正是
+// 最久的一页，「最久的一件」才不是从最新的一页里挑出来的。缺省已是正序的册（待受理复核、卡关等）不必点名。
+const openDrafts = () =>
+  once('drafts', async () => (await import('../party/publication-draft-api')).listOpenPublicationDrafts({ sort: 'submittedAt' }));
+
+const pendingBy = (sort: string) => ({ sort, filters: { state: ['PENDING'] } }) as const;
+
+export const workQueues: readonly WorkQueueSpec[] = [
+  {
+    key: 'acceptance-review',
+    page: 'acceptance-review',
+    waiting: '运单等人工复核，或提交后受理没有跑起来',
+    decisions: ['MANUAL_REVIEW_COMPLETION', 'ACTIVE_REJECTION'],
+    load: async () => {
+      const [api, stalledApi] = await Promise.all([import('../shipment-request/api'), import('../shipment-request/stalled-acceptance')]);
+      const [review, stalled] = await Promise.all([api.listAcceptanceReviewQueue(), stalledApi.listStalledAcceptances()]);
+      return mergedReading(readingOf(review, acceptanceReviewTally), readingOf(stalled, stalledAcceptanceTally));
+    },
+  },
+  {
+    key: 'authorized-disposition',
+    page: 'authorized-disposition',
+    waiting: '运单受限，等有权的同事决定去向',
+    decisions: ['AUTHORIZED_DISPOSITION'],
+    load: async () => readingOf(await (await import('../shipment-request/api')).listAuthorizedDispositionQueue(), authorizedDispositionTally),
+  },
+  {
+    key: 'post-intake-disposition',
+    page: 'post-intake-disposition',
+    waiting: '已收寄的货等决定继续、拦截、改址或退运，或决定了等人去办',
+    decisions: ['POST_INTAKE_SERVICE_DISPOSITION', 'POST_INTAKE_MANUAL_ITEM_HANDLING'],
+    load: async () => {
+      const api = await import('../shipment-request/api');
+      const [requests, items] = await Promise.all([api.listPostIntakeDispositionRequests(), api.listPostIntakeManualItems()]);
+      return mergedReading(readingOf(requests, postIntakeRequestTally), readingOf(items, postIntakeManualItemTally));
+    },
+  },
+  {
+    key: 'control-release-refusals',
+    page: 'control-release-refusals',
+    waiting: '占用的资金没能自动释放，等人核对',
+    decisions: ['CONTROL_RELEASE_REFUSAL_HANDLING'],
+    load: async () => readingOf(await (await import('../shipment-request/api')).listControlReleaseRefusals(), controlReleaseTally),
+  },
+  {
+    key: 'route-plans',
+    page: 'route-plans',
+    waiting: '改路建议等人裁，或几条路线成本并列等人定走哪条',
+    decisions: ['AUTHORIZED_REROUTE'],
+    load: async () => {
+      const api = await import('../network/api');
+      const [suggestions, ties] = await Promise.all([api.listRerouteSuggestions(pendingBy('recordedAt')), api.listInitialRouteTies(pendingBy('settledAt'))]);
+      return mergedReading(readingOf(suggestions, rerouteSuggestionTally), readingOf(ties, initialRouteTieTally));
+    },
+  },
+  {
+    key: 'channel-selection-decisions',
+    page: 'channel-selection-decisions',
+    waiting: '几个渠道分不出先后，等人定用哪个',
+    decisions: ['LABEL_CHANNEL_TIE_RULING'],
+    load: async () => {
+      const api = await import('../channel-selection/api');
+      return readingOf(await api.listTiedChannelSelectionDecisions(api.tiedChannelSelectionConditions('awaiting', undefined, { sort: 'decidedAt' })), channelTieTally);
+    },
+  },
+  {
+    key: 'transport-segments',
+    page: 'transport-segments',
+    part: '待关段',
+    waiting: '货都已离段，运输段还没关',
+    decisions: ['SEGMENT_CLOSURE'],
+    load: async () => {
+      const api = await import('../operations/segment-records');
+      // 段册没有「待关起点」这一可排维（没有离场的段那一格是空的），按成立时刻正序是最接近的：先成立的段大体也先走完。
+      const conditions = api.segmentConditions('actual-fulfillment-segment', { sort: 'establishedAt', filters: { standing: ['AWAITING_CLOSURE'] } });
+      return readingOf(await api.listSegmentRecords(conditions), segmentAwaitingClosureTally);
+    },
+  },
+  {
+    key: 'effective-time-judgment',
+    page: 'effective-time-judgment',
+    waiting: '承运商回传的轨迹等人确认从什么时候起算',
+    decisions: ['EFFECTIVE_TIME_JUDGMENT'],
+    load: async () =>
+      readingOf(await (await import('../operations/effective-time-judgment-api')).listPendingEffectiveTimeSources(), pendingEffectiveTimeTally),
+  },
+  {
+    key: 'customs-held',
+    page: 'customs-cases',
+    part: '卡关',
+    hash: unadmittedObjectsHash,
+    waiting: '运单最近一次放行检查被拦下或没有结论',
+    decisions: ['CUSTOMS_CASE_ESTABLISHMENT', 'CUSTOMS_DECLARATION_SUBMISSION', 'CUSTOMS_EXTERNAL_RESULT_ENTRY', 'CUSTOMS_MANUAL_LODGEMENT'],
+    load: async () => readingOf(await unadmittedObjects(), customsHeldTally),
+  },
+  {
+    key: 'customs-pending-cases',
+    page: 'customs-cases',
+    part: '待建清关单',
+    hash: casesHash('#/customs-cases', { tab: 'pending', unadmittedOnly: false }),
+    waiting: '包裹要清关，清关单还没建',
+    decisions: ['CUSTOMS_CASE_ESTABLISHMENT'],
+    load: async () => readingOf(await (await import('../customs/api')).listPendingCaseParcels(), pendingCaseParcelTally),
+  },
+  {
+    key: 'exception-cases',
+    page: 'exception-cases',
+    waiting: '异常还没处理完',
+    decisions: ['EXCEPTION_CASE_TAKE_UP', 'EXCEPTION_CASE_CLOSURE'],
+    load: async () => {
+      const api = await import('../visibility/case-api');
+      return readingOf(await api.listExceptionCaseRecords({ sort: 'establishedAt', filters: { phase: ['AWAITING_RESPONSE', 'IN_PROGRESS'] } }), exceptionCaseTally);
+    },
+  },
+  {
+    key: 'reconciliation',
+    page: 'reconciliation',
+    part: '有异议',
+    hash: disputedStatementsHash,
+    waiting: '客户对账单上有异议，等核实或处置',
+    decisions: ['STATEMENT_DISPUTE_RESOLUTION'],
+    load: async () => readingOf(await (await import('../settlement/api')).listDisputedCustomerStatements(), disputedStatementTally),
+  },
+  {
+    key: 'pending-publications',
+    page: 'pending-publications',
+    waiting: '合同、价格等改动等批准或发布',
+    registryWrite: true,
+    load: async (me) => readingOf(await openDrafts(), (body) => publicationDraftTally(body, me)),
+  },
+  {
+    key: 'governance-proposals',
+    page: 'stage-admission',
+    part: '待确认的提议',
+    waiting: '别人提的治理提议，要你确认才生效',
+    decisions: ['GOVERNANCE_CONFIRMATION'],
+    load: async (me) => readingOf(await proposals(), (body) => proposalToConfirmTally(body, me)),
+  },
+  {
+    key: 'event-deliveries',
+    page: 'event-deliveries',
+    waiting: '发给外部系统的通知多次送不到，系统已停止重试',
+    decisions: ['ENVELOPE_REDELIVERY'],
+    load: async () => readingOf(await (await import('../event-deliveries/api')).readParkedDeliveries(['ABANDONED']), abandonedDeliveryTally),
+  },
+  {
+    key: 'customs-not-configured',
+    page: 'customs-cases',
+    part: '配置没配完',
+    hash: unadmittedObjectsHash,
+    waiting: '放行检查答「未配置」：节点没登关区或规则没配全。这不是海关扣货，补上配置就能放行',
+    registryWrite: true,
+    configuration: true,
+    load: async () => readingOf(await unadmittedObjects(), customsNotConfiguredTally),
+  },
+  {
+    key: 'billing-stalls',
+    page: 'settlement-parameters',
+    part: '计费停摆',
+    hash: settlementStallsHash,
+    waiting: '缺一项结算参数，费用算到一半停住了',
+    registryWrite: true,
+    configuration: true,
+    load: async () => readingOf(await (await import('../settlement/api')).listSettlementParameters(), billingStallTally),
+  },
+];
+
+/**
+ * 有待办、但首页今天数不出来的页：「待办」只是页面上的一个筛选，或是页面从几个读口的和派生的呈现词，读口上没有这一格。照实列出来，不报 0。
+ */
+export const uncountedQueuePages: readonly (QueueDuty & { page: string })[] = [
+  { page: 'supplier-bills', decisions: ['SUPPLIER_BILL_AUDIT', 'SUPPLIER_BILL_DISPUTE_DECISION'] },
+  { page: 'settlement-application', decisions: ['FUNDS_MAPPING', 'FUNDS_APPLICATION'] },
+];
+
+/** 自己发起、在等别人办的一件：办的人不是自己，但卡住的是自己的事。 */
+export interface OutgoingItem {
+  key: string;
+  page: string;
+  title: string;
+  /** 在等谁做什么。 */
+  awaiting: string;
+  since: string;
+}
+
+/** 读不到就是空：这一段只是提醒，哪一份读不到在它自己的页上说。 */
+export async function loadOutgoing(me: string | null): Promise<OutgoingItem[]> {
+  if (me === null) return [];
+  const [proposalAnswer, draftAnswer] = await Promise.all([proposals().catch(() => null), openDrafts().catch(() => null)]);
+  const items: OutgoingItem[] = [];
+  if (proposalAnswer?.kind === 'outcome' && Array.isArray(proposalAnswer.body?.proposals)) {
+    const { proposalCommandLabels } = await import('../governance/registration-forms');
+    for (const proposal of ownPendingProposals(proposalAnswer.body, me)) {
+      items.push({
+        key: `proposal/${proposal.proposalId}`,
+        page: 'stage-admission',
+        title: `治理提议：${proposalCommandLabels[proposal.command] ?? proposal.command}`,
+        awaiting: '等另一位操作者确认',
+        since: proposal.proposedAt,
+      });
+    }
+  }
+  if (draftAnswer?.kind === 'outcome' && Array.isArray(draftAnswer.body?.drafts)) {
+    for (const draft of ownPendingDrafts(draftAnswer.body, me)) {
+      items.push({
+        key: `draft/${draft.kind}/${draft.objectId}/${draft.version}`,
+        page: 'pending-publications',
+        title: `待发布的改动：${draft.objectId}（${draft.version}）`,
+        awaiting: '等另一位同事批准',
+        since: draft.submittedAt,
+      });
+    }
+  }
+  return items.sort((left, right) => left.since.localeCompare(right.since));
+}
