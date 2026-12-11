@@ -374,9 +374,10 @@ export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void })
         </div>
 
         <h2 className="mb-2.5 type-value font-bold text-idpxyz-textBright">全部功能</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* 分栏流式排而不用网格：各组条数差得多（运单一组十几页、客户一组两页），网格会把同一行的卡拉到一样高，留下大片空白。 */}
+        <div className="columns-1 gap-4 sm:columns-3">
           {sectionsOpenTo(entrySections, navigation).map((section) => (
-            <section key={section.title} className="rounded border border-idpxyz-border p-4">
+            <section key={section.title} className="mb-4 break-inside-avoid rounded border border-idpxyz-border p-4">
               <h3 className="mb-2 type-body font-bold text-idpxyz-textBright">{section.title}</h3>
               <ul className="space-y-0.5">
                 {section.items.map((item) => (
