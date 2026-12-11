@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { useMayMakeDecision } from '../use-operator-grants';
-import { standingLabel, type BlockedGroup, type BlockedWrite, type CoverageSummary } from './admission-coverage-view';
+import { coordinateText, standingLabel, type BlockedGroup, type BlockedWrite, type CoverageSummary } from './admission-coverage-view';
 import { AdmissionOpeningDialog } from './AdmissionOpeningDialog';
 
 // 未放行的各项，按族分小节；族内按「卡在哪 + 对象范围」归组。没登对照的可以逐项或勾选几项「开通」（对照连同区间）；对照已在
@@ -29,7 +29,18 @@ function GroupActions({ group, mayOpen, onOpen }: { group: BlockedGroup; mayOpen
   return null;
 }
 
-export function BlockedWritesPanel({ summary, scopes, onChanged }: { summary: CoverageSummary; scopes: readonly string[]; onChanged: () => void }) {
+export function BlockedWritesPanel({
+  summary,
+  scopes,
+  scopeFor,
+  onChanged,
+}: {
+  summary: CoverageSummary;
+  scopes: readonly string[];
+  /** 所选各项该预填哪个对象范围；判不出答空串。 */
+  scopeFor: (writes: readonly BlockedWrite[]) => string;
+  onChanged: () => void;
+}) {
   const mayOpen = useMayMakeDecision('GOVERNANCE_ADMISSION_OPENING');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [opening, setOpening] = useState<Opening | null>(null);
@@ -110,9 +121,7 @@ export function BlockedWritesPanel({ summary, scopes, onChanged }: { summary: Co
                         ) : null}
                         <span className="min-w-0 flex-1">
                           <p>{write.label}</p>
-                          <p className="font-mono type-caption text-idpxyz-textMuted break-all">
-                            {write.capability} · {write.code}
-                          </p>
+                          <p className="font-mono type-caption text-idpxyz-textMuted break-all">{coordinateText(write)}</p>
                         </span>
                         {mayOpen && (group.standing === 'NOT_MAPPED' || (group.standing === 'NOT_COVERED' && group.objectScope)) ? (
                           <Button
@@ -137,6 +146,7 @@ export function BlockedWritesPanel({ summary, scopes, onChanged }: { summary: Co
         <AdmissionOpeningDialog
           writes={opening.writes}
           fixedScope={opening.fixedScope}
+          suggestedScope={scopeFor(opening.writes)}
           scopes={scopes}
           onClose={() => {
             setOpening(null);

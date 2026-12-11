@@ -86,6 +86,14 @@ export interface BlockedWrite {
   code: string;
 }
 
+/**
+ * 一项写入的坐标给人看的写法。仓配运营决定按字面量判准入，能力词与事实类型词是同一个词，写两遍只是噪音；
+ * 登记文件里两格照旧各填一遍，那是 BlockedWrite 上的两个字段，不从这里取。
+ */
+export function coordinateText(write: Pick<BlockedWrite, 'capability' | 'code'>): string {
+  return write.capability === write.code ? write.code : `${write.capability} · ${write.code}`;
+}
+
 /** 一族里卡在同一格、同一对象范围的那一组未放行项，补法相同。 */
 export interface BlockedGroup {
   key: string;

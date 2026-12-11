@@ -4,7 +4,7 @@ import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFoo
 import { feedbackFor } from '../../components/action-feedback';
 import { primaryActionClass } from '../../components/primary-action';
 import { statusToneText } from '../../components/status-tone';
-import type { BlockedWrite } from './admission-coverage-view';
+import { coordinateText, type BlockedWrite } from './admission-coverage-view';
 import { openAdmission, type OpeningItemAnswer, type OpeningStep } from './registration-api';
 import { instantNow, openingPayloadOf, openingStepView } from './registration-forms';
 import { AnswerBanner } from './AnswerBanner';
@@ -30,6 +30,7 @@ function StepCell({ step }: { step: OpeningStep }) {
 export function AdmissionOpeningDialog({
   writes,
   fixedScope,
+  suggestedScope,
   scopes,
   onClose,
   onAnswered,
@@ -37,12 +38,14 @@ export function AdmissionOpeningDialog({
   writes: readonly BlockedWrite[];
   /** 补区间时对照已在册，对象范围取那一行的，不能改。 */
   fixedScope?: string;
+  /** 开通时预填的对象范围：同族对照此刻只用着一个范围时给出，否则空串。 */
+  suggestedScope: string;
   scopes: readonly string[];
   onClose: () => void;
   onAnswered: () => void;
 }) {
   const listId = useId();
-  const [objectScope, setObjectScope] = useState(fixedScope ?? '');
+  const [objectScope, setObjectScope] = useState(fixedScope ?? suggestedScope);
   const [startsAt, setStartsAt] = useState(() => instantNow());
   const [basis, setBasis] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -101,7 +104,13 @@ export function AdmissionOpeningDialog({
                 <option key={scope} value={scope} />
               ))}
             </datalist>
-            <span className="type-caption text-idpxyz-textMuted">治理登记册里的范围引用。下拉是本公司对照已经用着的，也可以填一个新的。</span>
+            <span className="type-caption text-idpxyz-textMuted">
+              {fixedScope !== undefined
+                ? '取自准入对照那一行，这里不能改。'
+                : suggestedScope !== ''
+                  ? '治理登记册里的范围引用。预填的是本公司这一类写入现在用着的范围，可以改：下拉里选本公司对照用着的另一个，或填一个新的。'
+                  : '治理登记册里的范围引用。下拉是本公司对照已经用着的，也可以填一个新的。'}
+            </span>
           </label>
           <label className="block space-y-1">
             <span className="text-idpxyz-textMuted">生效起点 *</span>
@@ -129,7 +138,7 @@ export function AdmissionOpeningDialog({
                   <td className="py-1.5 pr-3">
                     <p>{labels.get(`${item.capability}:${item.factKind}`) ?? item.factKind}</p>
                     <p className="font-mono type-caption text-idpxyz-textMuted break-all">
-                      {item.capability} · {item.factKind}
+                      {coordinateText({ capability: item.capability ?? '', code: item.factKind ?? '' })}
                     </p>
                   </td>
                   <td className="py-1.5 pr-3">{item.mapping ? <StepCell step={item.mapping} /> : <span className="text-idpxyz-textMuted">—</span>}</td>

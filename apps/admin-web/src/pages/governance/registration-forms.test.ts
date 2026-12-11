@@ -14,6 +14,7 @@ import {
   registrationAnswerView,
   resumptionForm,
   scopesInUse,
+  suggestedScope,
   stageReviewForm,
   suspensionForm,
   takeoverForm,
@@ -60,6 +61,14 @@ test('对象范围候选与开通各步的读法', () => {
   };
   deepEqual(scopesInUse(body), ['SYN-SCOPE/warehouse', 'SYN-SCOPE/ops']);
   deepEqual(scopesInUse(null), []);
+  // 同族只用着一个范围时预填它；这一族还没有对照、所选跨了用着不同范围的族、所选不在读口答的要求里，都不猜。
+  const wave = { capability: 'OPERATION_DECISION', code: 'WAVE_RELEASE' };
+  const pick = { capability: 'WORK_FACT_REGISTRATION', code: 'PICK' };
+  equal(suggestedScope(body, [wave]), 'SYN-SCOPE/ops');
+  equal(suggestedScope(body, [wave, pick]), '');
+  equal(suggestedScope(body, [{ capability: 'EXTERNAL_FACT', code: 'SYN_UNKNOWN' }]), '');
+  equal(suggestedScope({ ...body, requirements: body.requirements.filter((standing) => standing.standing !== 'ADMITTED') }, [wave]), '');
+  equal(suggestedScope(null, [wave]), '');
   equal(openingStepView({ state: 'LANDED', conflicts: [] }).tone, 'success');
   equal(openingStepView({ state: 'REFUSED', conflicts: ['x'] }).tone, 'danger');
   equal(openingStepView({ state: 'NOT_REACHED', conflicts: [] }).label, '没走到');

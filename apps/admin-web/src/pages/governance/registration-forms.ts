@@ -53,6 +53,27 @@ export function scopesInUse(body: AdmissionCoverageResponseBody | null): string[
   return scopes;
 }
 
+/**
+ * 「开通」对话框里对象范围的预填：所选各项所在的族，本公司对照此刻只用着一个范围时就是它——同族的写入落在同一个范围是
+ * 常态，不该让人去别处抄一串引用回来。同族用着两个以上、所选跨了用着不同范围的族、或这一族还一项对照都没有，都不猜，留空。
+ * 预填的是本公司自己册上的值，改得掉。
+ */
+export function suggestedScope(body: AdmissionCoverageResponseBody | null, writes: readonly Pick<BlockedWrite, 'capability' | 'code'>[]): string {
+  const requirements = body?.requirements ?? [];
+  const families = new Set<string>();
+  for (const write of writes) {
+    const own = requirements.find((standing) => standing.capability === write.capability && standing.factKind === write.code);
+    if (own === undefined) return '';
+    families.add(own.family);
+  }
+  const scopes = new Set<string>();
+  for (const standing of requirements) {
+    if (families.has(standing.family) && standing.objectScope) scopes.add(standing.objectScope);
+  }
+  if (scopes.size !== 1) return '';
+  return [...scopes][0] ?? '';
+}
+
 const openingStepWords: Record<string, { label: string; tone: StatusTone }> = {
   LANDED: { label: '已登', tone: 'success' },
   ALREADY_IN_PLACE: { label: '已在位', tone: 'success' },

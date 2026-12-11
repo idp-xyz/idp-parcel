@@ -53,7 +53,7 @@ import {
 import { BlockedWritesPanel } from './BlockedWritesPanel';
 import { GovernanceActions } from './GovernanceActions';
 import { ProposalsPanel } from './ProposalsPanel';
-import { scopesInUse } from './registration-forms';
+import { scopesInUse, suggestedScope } from './registration-forms';
 import { useActingOperator } from './use-acting-operator';
 import { PrincipalRef } from '../../components/PrincipalRef';
 import { labelFor } from '../../vocabulary/status';
@@ -329,7 +329,14 @@ export function StageAdmissionPage() {
             title: '未放行的写入',
             description:
               '这些写入现在提交会被拒，答 403 OUTSIDE_ADMISSION_SCOPE（不在准入范围）。没登对照的「开通」：落到一个对象范围并登上本产品的生产权威区间；对照已在而缺区间的「补区间」。',
-            content: <BlockedWritesPanel summary={coverageSummary} scopes={scopesInUse(coverageBody)} onChanged={retry} />,
+            content: (
+              <BlockedWritesPanel
+                summary={coverageSummary}
+                scopes={scopesInUse(coverageBody)}
+                scopeFor={(writes) => suggestedScope(coverageBody, writes)}
+                onChanged={retry}
+              />
+            ),
           },
         ]),
   ];

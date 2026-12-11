@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { AdmissionCoverageResponseBody, StageReviewRecord, SuspensionRecord } from './api';
 import {
+  coordinateText,
   admissionRemedy,
   coverageHeadline,
   latestDecisionLine,
@@ -54,6 +55,12 @@ test('放行情况按族点数，未放行的按格与对象范围归组', () =>
 });
 
 // Covers: 三格未放行各有自己的离线命令；缺区间的补法点名对照指到的对象范围；放行的没有补法。
+// Covers: 能力词与事实类型词是同一个词的（仓配运营决定按字面量判准入）只写一遍，其余两格都写。
+test('一项写入的坐标给人看的写法', () => {
+  equal(coordinateText({ capability: 'STOCK_FREEZE', code: 'STOCK_FREEZE' }), 'STOCK_FREEZE');
+  equal(coordinateText({ capability: 'WORK_FACT_REGISTRATION', code: 'PICK' }), 'WORK_FACT_REGISTRATION · PICK');
+});
+
 test('每一格未放行的补法', () => {
   equal(admissionRemedy(body.requirements[0])?.command, 'parcel-governance-register authority-interval -input <登记文件>');
   equal(admissionRemedy(body.requirements[0])?.note.includes('SYN-SCOPE/warehouse'), true);
