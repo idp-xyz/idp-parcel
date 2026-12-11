@@ -231,15 +231,20 @@ func TestSegmentCataloguesPageWithoutRepeatsOrGapsAndCountUnderTheirConditions(t
 // 是 CLOSED 并带关段人；被替代的旧版是 SUPERSEDED、它的替代版才是在场的那一版，失效版本是 VOIDED，都不计进在场件数；件数只数
 // 有效参与（链尾且未失效），改判失效的货不算，货全部失效的段答 0 件；成立时刻仍是全部版本里最早的进段——已成立的段不因后来的
 // 更正或失效改时刻；按货检索仍找得到它进过又被改判失效的段（追溯）；段状况的分面不含自己那一维（点了 CLOSED 仍数得出另外两格）；
-// 有判断的段答 PENDING 与当时那一版的原因。
+// 有判断的段答 PENDING 与当时那一版的原因；待关段答它从何时起在等人关。
 func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 	stores := newSegmentCatalogueStores(t)
 	const tenant = pagedTenant
 	stores.saveCatalogueSegment(t, tenant, "SYN-SEG-OPEN", domain.SegmentServesLinehaul, time.Time{},
 		pagedMember(t, "SYN-PARCEL-1", "SYN-HANDOVER/1", pagedAt),
 		deliveredPagedMember(t, "SYN-PARCEL-2", "SYN-HANDOVER/2", pagedAt))
+	// 待关段上另有一件离场更晚的货，后来被改判失效：失效版本承袭前一版的离场时刻，待关起点不该被它拖晚。
+	lateLeaver := deliveredPagedMember(t, "SYN-PARCEL-8", "SYN-HANDOVER/8-v1", pagedAt.Add(3*time.Hour))
+	lateLeaverVoided := deliveredPagedMember(t, "SYN-PARCEL-8", "SYN-HANDOVER/8-v2", pagedAt.Add(3*time.Hour))
+	lateLeaverVoided.Supersedes = lateLeaver.EntryBasis
+	lateLeaverVoided.Voided = true
 	stores.saveCatalogueSegment(t, tenant, "SYN-SEG-DONE", domain.SegmentServesFinalDelivery, time.Time{},
-		deliveredPagedMember(t, "SYN-PARCEL-3", "SYN-HANDOVER/3", pagedAt.Add(time.Hour)))
+		deliveredPagedMember(t, "SYN-PARCEL-3", "SYN-HANDOVER/3", pagedAt.Add(time.Hour)), lateLeaver, lateLeaverVoided)
 	stores.saveCatalogueSegment(t, tenant, "SYN-SEG-SHUT", 0, pagedAt.Add(10*time.Hour),
 		deliveredPagedMember(t, "SYN-PARCEL-4", "SYN-HANDOVER/4", pagedAt.Add(2*time.Hour)))
 
@@ -300,6 +305,15 @@ func TestSegmentStandingsAreDerivedFromTheWriteSidePredicates(t *testing.T) {
 	void := bySegment["SYN-SEG-VOID"]
 	if void.Standing != ports.SegmentStandingAwaitingClosure || void.ObjectCount != 0 || void.InControl != 0 {
 		t.Fatalf("货全部失效的段 = %+v，应答 0 件、待关段", void)
+	}
+	// 待关段从有效参与里最晚那次离场起在等人关（改判失效的那件离场更晚，不算）；还有件在场的、已关的不答这一格，
+	// 段上没有一次有效离场的答不出。
+	if done.AwaitingClosureSince == nil || !done.AwaitingClosureSince.Equal(pagedAt.Add(5*time.Hour)) {
+		t.Fatalf("待关段应从有效参与里最晚的离场（包裹三进段后四小时）起算，实得 %v", done.AwaitingClosureSince)
+	}
+	if open.AwaitingClosureSince != nil || shut.AwaitingClosureSince != nil || void.AwaitingClosureSince != nil {
+		t.Fatalf("在场的段、已关的段、没有一次离场的段都不该答待关起点：open=%v shut=%v void=%v",
+			open.AwaitingClosureSince, shut.AwaitingClosureSince, void.AwaitingClosureSince)
 	}
 	traced, err := stores.catalogue.ListActualFulfillmentSegments(t.Context(), tenantID, 10,
 		segmentQuery(t, ports.ActualFulfillmentSegmentPages, url.Values{"q": {"syn-parcel-6"}}))

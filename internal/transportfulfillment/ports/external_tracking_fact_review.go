@@ -86,3 +86,21 @@ type ExternalTrackingFactReviewRead interface {
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ExternalTrackingFactReviewRow], error)
 }
+
+// PendingEffectiveTimeSource 是一家轨迹源上待判断的当前版：有几条、最早一条何时收到。收到时刻是本上下文铸的，从那一刻起
+// 这条事实在等人判；发生时刻是源给的，不拿它算等了多久。
+type PendingEffectiveTimeSource struct {
+	Source           string
+	Pending          int64
+	OldestReceivedAt time.Time
+}
+
+// PendingEffectiveTimeSourceLimit 是一次最多交回几家源。源是承运商或聚合商那一级，一个租户接的是个位数到几十家；
+// 上限只为不让一次回答无界。
+const PendingEffectiveTimeSourceLimit = 200
+
+// PendingEffectiveTimeSourceRead 按租户答「此刻哪些轨迹源有待判断的当前版」，等得最久的源在前。没有待判断的源不在其中——
+// 判断人不必知道源的编码就能找到该判的那几家。「待判断的当前版」与 ExternalTrackingFactReviewRead 的待判断视图同一口径。
+type PendingEffectiveTimeSourceRead interface {
+	ListPendingEffectiveTimeSources(ctx context.Context, tenant domain.TenantID) ([]PendingEffectiveTimeSource, error)
+}

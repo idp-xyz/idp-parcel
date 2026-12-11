@@ -436,6 +436,11 @@ func (unwiredExternalTrackingFactReview) ListCurrentExternalTrackingFacts(
 	return cataloguepage.Result[tfports.ExternalTrackingFactReviewRow]{}, errOrchestrationNotWired
 }
 
+// ListPendingEffectiveTimeSources 同上：读不回交回稳定错误，不答「没有待判断的源」。
+func (unwiredExternalTrackingFactReview) ListPendingEffectiveTimeSources(context.Context, tfdomain.TenantID) ([]tfports.PendingEffectiveTimeSource, error) {
+	return nil, errOrchestrationNotWired
+}
+
 // unwiredEffectiveTimeJudgment 是有效时间显式判断口的编排占位（票 label-channel/21 写半边）。
 type unwiredEffectiveTimeJudgment struct{}
 

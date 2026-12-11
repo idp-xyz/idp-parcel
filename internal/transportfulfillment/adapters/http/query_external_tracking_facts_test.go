@@ -284,3 +284,67 @@ func TestFactListCarriesManualEntryOnlyOnManuallyEnteredFacts(t *testing.T) {
 		t.Fatalf("轨迹源送来的事实不得带 manualEntry：%s", response.Body.String())
 	}
 }
+
+type stubPendingSources struct {
+	sources   []ports.PendingEffectiveTimeSource
+	err       error
+	gotTenant string
+	calls     int
+}
+
+func (stub *stubPendingSources) ListPendingEffectiveTimeSources(_ context.Context, tenant domain.TenantID) ([]ports.PendingEffectiveTimeSource, error) {
+	stub.calls++
+	stub.gotTenant = tenant.String()
+	return stub.sources, stub.err
+}
+
+// Covers: 「哪些源有待判断的事实」——租户只来自接入面，各源的条数与最早接收时刻照实透出、次序照读口给的；没有待判断时答
+// 200 与空数组；未配置 Intake 在读口之前拒，读口失败答 500 且不带 outcome。
+func TestPendingSourcesAnswerWhichSourcesAwaitJudgment(t *testing.T) {
+	type sourcesView struct {
+		Outcome string `json:"outcome"`
+		Sources []struct {
+			Source           string `json:"source"`
+			Pending          int64  `json:"pending"`
+			OldestReceivedAt string `json:"oldestReceivedAt"`
+		} `json:"sources"`
+	}
+	decode := func(t *testing.T, recorder *httptest.ResponseRecorder) sourcesView {
+		t.Helper()
+		var view sourcesView
+		if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil {
+			t.Fatalf("decode: %v body=%s", err, recorder.Body.String())
+		}
+		return view
+	}
+	reader := &stubPendingSources{sources: []ports.PendingEffectiveTimeSource{
+		{Source: "aggregator-b", Pending: 7, OldestReceivedAt: factReviewOccurredAt},
+		{Source: "aggregator-a", Pending: 1, OldestReceivedAt: factReviewOccurredAt.Add(time.Hour)},
+	}}
+	response := getFacts(t, tfhttp.NewQueryPendingEffectiveTimeSourcesEndpoint(grantedIntake(), reader), "/x")
+	view := decode(t, response)
+	if response.Code != http.StatusOK || view.Outcome != "PENDING_EFFECTIVE_TIME_SOURCES_LISTED" || reader.gotTenant != "TENANT-1" {
+		t.Fatalf("status = %d view = %+v tenant = %q", response.Code, view, reader.gotTenant)
+	}
+	if len(view.Sources) != 2 || view.Sources[0].Source != "aggregator-b" || view.Sources[0].Pending != 7 ||
+		view.Sources[0].OldestReceivedAt != "2026-09-04T06:00:00Z" || view.Sources[1].OldestReceivedAt != "2026-09-04T07:00:00Z" {
+		t.Fatalf("各源的条数与最早接收时刻没有照实透出：%+v", view.Sources)
+	}
+
+	empty := getFacts(t, tfhttp.NewQueryPendingEffectiveTimeSourcesEndpoint(grantedIntake(), &stubPendingSources{}), "/x")
+	if emptyView := decode(t, empty); empty.Code != http.StatusOK || emptyView.Sources == nil || len(emptyView.Sources) != 0 {
+		t.Fatalf("没有待判断时应是 200 与空数组（不是 null）：%d %s", empty.Code, empty.Body.String())
+	}
+
+	unconfigured := &stubPendingSources{}
+	refused := getFacts(t, tfhttp.NewQueryPendingEffectiveTimeSourcesEndpoint(tfhttp.UnconfiguredIntake{}, unconfigured), "/x")
+	if refused.Code != http.StatusForbidden || unconfigured.calls != 0 {
+		t.Fatalf("未配置 Intake 应在读口之前拒：%d calls=%d", refused.Code, unconfigured.calls)
+	}
+
+	failed := getFacts(t, tfhttp.NewQueryPendingEffectiveTimeSourcesEndpoint(grantedIntake(), &stubPendingSources{err: errors.New("db down")}), "/x")
+	if failed.Code != http.StatusInternalServerError || problemCode(t, failed) != "NO_ANSWER_FORMED" {
+		t.Fatalf("status = %d body = %s", failed.Code, failed.Body.String())
+	}
+	assertNoOutcome(t, failed)
+}

@@ -167,3 +167,49 @@ func externalTrackingFactPosition(row ports.ExternalTrackingFactReviewRow, sortF
 	}
 	return cataloguepage.Position{Value: cataloguepage.FormatInstant(at), Identity: []string{row.Fact, row.Version}}
 }
+
+// ListPendingEffectiveTimeSources 按源数待判断的当前版，等得最久的源在前。「当前」与「待判断」两句与
+// ListCurrentExternalTrackingFacts 的待判断视图逐字相同；只碰待判断的行（部分索引
+// external_carrier_tracking_fact_pending_by_source），不扫整册。
+func (repository *ExternalTrackingFacts) ListPendingEffectiveTimeSources(
+	ctx context.Context,
+	tenant domain.TenantID,
+) ([]ports.PendingEffectiveTimeSource, error) {
+	fail := func(err error) ([]ports.PendingEffectiveTimeSource, error) {
+		return nil, fmt.Errorf("list pending effective time sources: %w", err)
+	}
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	rows, err := querier.Query(ctx, `
+		SELECT current.source_ref, count(*)::bigint, min(current.received_at)
+		  FROM transport_fulfillment.external_carrier_tracking_fact AS current
+		 WHERE current.tenant_id = $1
+		   AND current.effective_basis = '`+domain.EffectiveTimePending.String()+`'
+		   AND NOT EXISTS (
+		       SELECT 1 FROM transport_fulfillment.external_carrier_tracking_fact AS successor
+		        WHERE successor.tenant_id = current.tenant_id
+		          AND successor.fact_ref = current.fact_ref
+		          AND successor.supersedes_version = current.version)
+		 GROUP BY current.source_ref
+		 ORDER BY min(current.received_at), current.source_ref
+		 LIMIT $2`, tenant.String(), ports.PendingEffectiveTimeSourceLimit)
+	if err != nil {
+		return fail(err)
+	}
+	defer rows.Close()
+	sources := make([]ports.PendingEffectiveTimeSource, 0)
+	for rows.Next() {
+		var source ports.PendingEffectiveTimeSource
+		if err := rows.Scan(&source.Source, &source.Pending, &source.OldestReceivedAt); err != nil {
+			return fail(err)
+		}
+		source.OldestReceivedAt = source.OldestReceivedAt.UTC()
+		sources = append(sources, source)
+	}
+	if err := rows.Err(); err != nil {
+		return fail(err)
+	}
+	return sources, nil
+}

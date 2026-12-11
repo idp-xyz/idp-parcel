@@ -24,6 +24,10 @@ import (
 //
 // 参与先在子查询里逐行算出有没有效、在不在场，外层再按它计数：两个谓词里都带一个 NOT EXISTS 子查询，放进聚合的 FILTER 里写法上不稳。
 // objects 是段内出现过的对象标识拼成的一串，只给 q 查「哪一段载过这件包裹」用，不出现在答复里。
+//
+// awaiting_closure_since 是待关段从何时起在等人关：有效参与里最晚的一次离场。被替代的旧版与改判失效的版本上也带着离场
+// 时刻（失效版本承袭前一版的），不算——那件货的离场以更正后的为准，失效的货没走过这一段。只在待关段时给；段上没有一次
+// 有效的离场（货全部被改判失效）时是空——那一段同样待关，只是说不出从哪一刻起。它不作可排维：可排维的列必须非空。
 const actualFulfillmentSegmentListed = `WITH listed AS (
     SELECT segment.segment_ref,
            COALESCE(segment.service_action, '` + ports.SegmentServiceActionUndeclared + `') AS service_action,
@@ -31,6 +35,7 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
                 WHEN members.in_control > 0 THEN '` + ports.SegmentStandingInControl + `'
                 ELSE '` + ports.SegmentStandingAwaitingClosure + `' END AS standing,
            COALESCE(members.established_at, segment.recorded_at) AS established_at,
+           CASE WHEN NOT segment.closed AND members.in_control = 0 THEN members.last_left_at END AS awaiting_closure_since,
            members.object_count,
            members.in_control,
            members.objects,
@@ -63,9 +68,10 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
           SELECT min(member.entered_at) AS established_at,
                  count(DISTINCT member.object_ref) FILTER (WHERE member.effective)::bigint AS object_count,
                  count(*) FILTER (WHERE member.active)::bigint AS in_control,
+                 max(member.ended_at) FILTER (WHERE member.effective) AS last_left_at,
                  COALESCE(string_agg(DISTINCT member.object_ref, ' '), '') AS objects
             FROM (
-                SELECT participation.object_ref, participation.entered_at,
+                SELECT participation.object_ref, participation.entered_at, participation.ended_at,
                        (` + effectiveParticipationPredicate + `) AS effective,
                        (` + activeParticipationPredicate + `) AS active
                   FROM transport_fulfillment.fulfillment_participation AS participation
@@ -141,7 +147,7 @@ func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 		actualFulfillmentSegmentListed+" "+plan.CountSQL("listed"),
 		actualFulfillmentSegmentListed+" "+plan.PageSQL(
 			`segment_ref, service_action, standing, carrier_standing, adoption_standing, established_at, object_count, in_control,
-			 closed_at, closed_by, recorded_at,
+			 awaiting_closure_since, closed_at, closed_by, recorded_at,
 			 carrier_version, carrier_subject_kind, carrier_subject, carrier_pending_reason, carrier_business_time,
 			 adoption_generation, adoption_commission, adoption_provider, adoption_started_at, adoption_withdrawn,
 			 self_generation, self_basis, self_declared_by, self_recorded_at, self_withdrawn`, "listed"),
@@ -173,6 +179,7 @@ func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSegmentCatalogueRow, error) {
 	var (
 		row                 ports.ActualFulfillmentSegmentCatalogueRow
+		awaitingSince       *time.Time
 		closedAt            *time.Time
 		carrierVersion      *int32
 		carrierKind         string
@@ -193,7 +200,7 @@ func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSe
 	if err := scanned.Scan(
 		&row.Segment, &row.ServiceAction, &row.Standing, &row.CarrierStanding, &row.AdoptionStanding,
 		&row.EstablishedAt, &row.ObjectCount, &row.InControl,
-		&closedAt, &row.ClosedBy, &row.RecordedAt,
+		&awaitingSince, &closedAt, &row.ClosedBy, &row.RecordedAt,
 		&carrierVersion, &carrierKind, &carrierSubject, &carrierPending, &carrierBusinessTime,
 		&adoptionGeneration, &adoptionCommission, &adoptionProvider, &adoptionStartedAt, &adoptionWithdrawn,
 		&selfGeneration, &selfBasis, &selfDeclaredBy, &selfRecordedAt, &selfWithdrawn,
@@ -202,6 +209,7 @@ func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSe
 	}
 	row.EstablishedAt = row.EstablishedAt.UTC()
 	row.RecordedAt = row.RecordedAt.UTC()
+	row.AwaitingClosureSince = utcPointer(awaitingSince)
 	row.ClosedAt = utcPointer(closedAt)
 	if carrierVersion != nil {
 		head := &ports.SegmentCarrierHead{

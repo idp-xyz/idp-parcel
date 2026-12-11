@@ -163,6 +163,9 @@ type ActualFulfillmentSegmentCatalogueRow struct {
 	EstablishedAt    time.Time
 	ObjectCount      int64
 	InControl        int64
+	// AwaitingClosureSince 是待关段从何时起在等人关：有效参与里最晚的一次离场。只在待关段时给出；段上没有一次有效的离场
+	// （货全部被改判失效）时为 nil。
+	AwaitingClosureSince *time.Time
 	// ClosedAt 只在已关段时给出；ClosedBy 是作出关段决定的操作者，可缺（ADR-0303）。
 	ClosedAt   *time.Time
 	ClosedBy   string

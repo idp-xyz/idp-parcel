@@ -11,6 +11,7 @@ import (
 
 type effectiveTimeJudgmentWiring struct {
 	externalTrackingFactReview tfhttp.ExternalTrackingFactReviewReader
+	pendingSources             tfhttp.PendingEffectiveTimeSourceReader
 	effectiveTimeJudgment      tfhttp.EffectiveTimeJudge
 }
 
@@ -21,7 +22,8 @@ func init() {
 				method: http.MethodGet, face: operationsReadFace(),
 				probe: "/transport-fulfillment-external-tracking-facts?source=SYN-SOURCE-1&view=pending",
 			},
-			"/transport-fulfillment-effective-time-judgments": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionEffectiveTimeJudgment)},
+			"/transport-fulfillment-pending-effective-time-sources": {method: http.MethodGet, face: operationsReadFace()},
+			"/transport-fulfillment-effective-time-judgments":       {method: http.MethodPost, face: decisionFace(accessidentity.DecisionEffectiveTimeJudgment)},
 		},
 		build: func(sources endpointSources) (effectiveTimeJudgmentWiring, error) {
 			// 外部承运轨迹事实的判断面（票 label-channel/21）：读口取事实登记册本尊——它同时实现写侧的幂等存取与
@@ -32,7 +34,7 @@ func init() {
 				return effectiveTimeJudgmentWiring{}, err
 			}
 			judgment, err := buildEffectiveTimeJudgment(sources.db)
-			return effectiveTimeJudgmentWiring{externalTrackingFactReview: review, effectiveTimeJudgment: judgment}, err
+			return effectiveTimeJudgmentWiring{externalTrackingFactReview: review, pendingSources: review, effectiveTimeJudgment: judgment}, err
 		},
 		mount: func(channels endpointChannels, wiring effectiveTimeJudgmentWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
@@ -42,6 +44,8 @@ func init() {
 				// visibility-exception 进客户可见面：读写两个隔离开关都换不了它，挂操作者渠道的「运营决定」能力面（ADR-0151 决定一）。路径取读面册名前缀 `transport-fulfillment-`——两口都是运营侧
 				// 动作，不是承运方回传口。
 				{Pattern: "/transport-fulfillment-external-tracking-facts", Handler: tfhttp.NewQueryExternalTrackingFactsEndpoint(channels.transportCatalogue(), wiring.externalTrackingFactReview)},
+				// 判断人该去看哪几家源：只答有待判断事实的源，与上面那个读口同一只适配器、同一个 Intake。
+				{Pattern: "/transport-fulfillment-pending-effective-time-sources", Handler: tfhttp.NewQueryPendingEffectiveTimeSourcesEndpoint(channels.transportCatalogue(), wiring.pendingSources)},
 				{Pattern: "/transport-fulfillment-effective-time-judgments", Handler: tfhttp.NewJudgeEffectiveTimeEndpoint(channels.operatorDecisions.transport, wiring.effectiveTimeJudgment)},
 			}
 		},

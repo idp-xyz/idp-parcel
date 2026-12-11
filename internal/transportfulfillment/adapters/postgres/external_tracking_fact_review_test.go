@@ -121,6 +121,22 @@ func TestListingCurrentFactsSeparatesPendingFromJudgedAndFollowsTheChain(t *test
 	if err != nil || len(limited) != 1 {
 		t.Fatalf("页大小应被尊重：%v %+v", err, limited)
 	}
+
+	// 按源汇总：两家源各一条待判断，等得更久的源 B 在前；源 A 已判的那条与被回指的旧版都不计。别的租户什么都没有。
+	sources, err := repository.ListPendingEffectiveTimeSources(ctx, tenantID)
+	if err != nil || len(sources) != 2 {
+		t.Fatalf("应答出两家有待判断事实的源：%v %+v", err, sources)
+	}
+	if sources[0].Source != "syn-source-b" || sources[0].Pending != 1 || !sources[0].OldestReceivedAt.Equal(base.Add(time.Hour+90*time.Second)) {
+		t.Fatalf("等得最久的源应在前，带条数与最早的接收时刻：%+v", sources[0])
+	}
+	if sources[1].Source != "syn-source-a" || sources[1].Pending != 1 || !sources[1].OldestReceivedAt.Equal(base.Add(2*time.Hour+90*time.Second)) {
+		t.Fatalf("源 A 只该数还待判断的那一条：%+v", sources[1])
+	}
+	elsewhere, err := repository.ListPendingEffectiveTimeSources(ctx, segmentRef(t, domain.NewTenantID, "tenant-lc21-review-other"))
+	if err != nil || len(elsewhere) != 0 {
+		t.Fatalf("别的租户不该看到这两家源：%v %+v", err, elsewhere)
+	}
 }
 
 func TestListingCurrentFactsRefusesMeaninglessInput(t *testing.T) {

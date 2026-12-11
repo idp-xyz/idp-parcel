@@ -43,6 +43,7 @@ func serveActualFulfillmentSegments(
 			EstablishedAt:    rfc3339(row.EstablishedAt),
 			ObjectCount:      row.ObjectCount,
 			InControl:        row.InControl,
+			AwaitingSince:    optionalInstant(row.AwaitingClosureSince),
 			ClosedAt:         optionalInstant(row.ClosedAt),
 			ClosedBy:         row.ClosedBy,
 			RecordedAt:       rfc3339(row.RecordedAt),
@@ -92,7 +93,8 @@ type actualFulfillmentSegmentListResponse struct {
 	Facets   cataloguepage.Facets           `json:"facets,omitempty"`
 }
 
-// actualFulfillmentSegmentBody 是段册上的一段。closedAt 与 closedBy 只随已关段出现（closedBy 还可缺）；carrier 缺席即这一段
+// actualFulfillmentSegmentBody 是段册上的一段。awaitingClosureSince 只随待关段出现，是有效参与里最晚的一次离场（一次都没有时
+// 缺席）；closedAt 与 closedBy 只随已关段出现（closedBy 还可缺）；carrier 缺席即这一段
 // 还没有承运商判断，adoption 缺席即从没采用过——解除了的最新一代仍在，withdrawn 为真；selfPerformance 同此，是最新一代自营声明，
 // 页面据它的代次解除或接着再声明。
 type actualFulfillmentSegmentBody struct {
@@ -104,6 +106,7 @@ type actualFulfillmentSegmentBody struct {
 	EstablishedAt    string                          `json:"establishedAt"`
 	ObjectCount      int64                           `json:"objectCount"`
 	InControl        int64                           `json:"inControl"`
+	AwaitingSince    string                          `json:"awaitingClosureSince,omitempty"`
 	ClosedAt         string                          `json:"closedAt,omitempty"`
 	ClosedBy         string                          `json:"closedBy,omitempty"`
 	RecordedAt       string                          `json:"recordedAt"`

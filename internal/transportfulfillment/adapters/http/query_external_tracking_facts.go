@@ -174,3 +174,56 @@ func manualEntryBodyOf(note *ports.ManualEntryNote) *manualEntryBody {
 	}
 	return &manualEntryBody{EnteredBy: note.EnteredBy, Original: note.Original, EnteredAt: rfc3339(note.EnteredAt)}
 }
+
+// PendingEffectiveTimeSourceReader 是下面那个端点消费的读口。
+type PendingEffectiveTimeSourceReader interface {
+	ListPendingEffectiveTimeSources(ctx context.Context, tenant domain.TenantID) ([]ports.PendingEffectiveTimeSource, error)
+}
+
+var _ PendingEffectiveTimeSourceReader = ports.PendingEffectiveTimeSourceRead(nil)
+
+const outcomePendingEffectiveTimeSourcesListed = "PENDING_EFFECTIVE_TIME_SOURCES_LISTED"
+
+// NewQueryPendingEffectiveTimeSourcesEndpoint 交回「哪些轨迹源有待判断的事实」这一问的 HTTP 入口
+// （GET /transport-fulfillment-pending-effective-time-sources）。
+//
+// 事实查阅口把源定成必备维、缺席不猜「全部源」，那条纪律不变；这一口答的是它的前一问——判断人此刻该去看哪几家源，各有几条、
+// 最早一条从何时起在等。没有它，判断人得先知道源的编码才看得到待判断的事实，首页也数不出这支队列。只答有待判断的源，等得最久
+// 的在前；不收任何查询参数，一个租户的源不翻页。准入与事实查阅口同一个 Intake。
+func NewQueryPendingEffectiveTimeSourcesEndpoint(intake CatalogueQueryIntake, reader PendingEffectiveTimeSourceReader) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if !guardGet(response, request) {
+			return
+		}
+		query, ok := intakeCatalogueQuery(response, request, intake)
+		if !ok {
+			return
+		}
+		sources, err := reader.ListPendingEffectiveTimeSources(request.Context(), query.Scope.Tenant())
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		bodies := make([]pendingEffectiveTimeSourceBody, 0, len(sources))
+		for _, source := range sources {
+			bodies = append(bodies, pendingEffectiveTimeSourceBody{
+				Source:           source.Source,
+				Pending:          source.Pending,
+				OldestReceivedAt: rfc3339(source.OldestReceivedAt),
+			})
+		}
+		writeJSON(response, http.StatusOK, pendingEffectiveTimeSourcesResponse{Outcome: outcomePendingEffectiveTimeSourcesListed, Sources: bodies})
+	})
+}
+
+type pendingEffectiveTimeSourcesResponse struct {
+	Outcome string                           `json:"outcome"`
+	Sources []pendingEffectiveTimeSourceBody `json:"sources"`
+}
+
+// pendingEffectiveTimeSourceBody 是一家源上待判断的当前版：条数与最早一条的接收时刻。
+type pendingEffectiveTimeSourceBody struct {
+	Source           string `json:"source"`
+	Pending          int64  `json:"pending"`
+	OldestReceivedAt string `json:"oldestReceivedAt"`
+}
