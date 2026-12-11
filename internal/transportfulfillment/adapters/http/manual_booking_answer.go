@@ -93,5 +93,25 @@ func NewEnterBookingAnswerEndpoint(intake ManualBookingAnswerIntake, answerer Bo
 		}
 		result, err := answerer.AnswerBooking(request.Context(), command)
 		return result, err, true
-	}, writeBookingAnswerOutcome)
+	}, writeEnteredBookingAnswerOutcome)
+}
+
+// enteredBookingAnswerResponse 是人工录入口的响应：承运答复口那一副，加上`未受理`时的原因与那一格，给录入的人改单用。
+// 承运渠道那一口刻意不带这两格：渠道的响应形是对外契约，各格一律光秃、彼此分不开（见 bookingAnswerResponse）。
+type enteredBookingAnswerResponse struct {
+	bookingAnswerResponse
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
+}
+
+func writeEnteredBookingAnswerOutcome(response http.ResponseWriter, result application.CommissionResult) {
+	body, status, named := bookingAnswerResponseOf(result)
+	if !named {
+		writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
+		return
+	}
+	writeJSON(response, status, enteredBookingAnswerResponse{
+		bookingAnswerResponse: body, Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField(),
+	})
 }

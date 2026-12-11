@@ -148,6 +148,42 @@ type ReceiveExternalResultResult struct {
 	hasRecord    bool
 	continuation string
 	handoff      string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给录入的人或通道方改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+func (result ReceiveExternalResultResult) Cause() string { return result.cause }
+func (result ReceiveExternalResultResult) Field() string { return result.field }
+
+func resultNotAccepted(cause, field string) ReceiveExternalResultResult {
+	return ReceiveExternalResultResult{outcome: ResultNotAccepted, cause: cause, field: field}
+}
+
+// interpretationRefusal 说明领域为什么解释不成一层事实。上面已核过的格不再列；这里只分得出领域那一道还会拒的几种。
+func interpretationRefusal(command ReceiveExternalResultCommand) ReceiveExternalResultResult {
+	switch {
+	case command.Attempt <= 0:
+		return resultNotAccepted("尝试序号从 1 起。", "attempt")
+	case command.Corrects == command.SourceID:
+		return resultNotAccepted("一条结果不能更正它自己。", "correctsSourceId")
+	case command.ReceivedAt.IsZero():
+		return resultNotAccepted("没有接收时刻。", "")
+	default:
+		return resultNotAccepted("这条结果解释不成一层事实：结果层次不成立。", "layer")
+	}
+}
+
+// releaseRefusal 说明放行三件为什么立不起来。
+func releaseRefusal(release ReleaseContent) ReceiveExternalResultResult {
+	switch {
+	case release.Kind == domain.ConditionalRelease && release.Condition == "":
+		return resultNotAccepted("附条件放行要写明条件。", "release")
+	case release.Kind == domain.FullRelease && release.Condition != "":
+		return resultNotAccepted("全部放行不带条件。", "release")
+	default:
+		return resultNotAccepted("放行内容不成立：放行种类与放行机关都要有。", "release")
+	}
 }
 
 func (result ReceiveExternalResultResult) Outcome() ExternalResultOutcome {
@@ -202,21 +238,29 @@ func (handler *ReceiveExternalResultHandler) Handle(
 	ctx context.Context,
 	command ReceiveExternalResultCommand,
 ) (ReceiveExternalResultResult, error) {
-	if (strings.TrimSpace(command.EnteredBy) == "") != (strings.TrimSpace(command.Original) == "") {
-		// 人工录入必带所凭原件；接口来的不带录入人，也就不该带原件这一格。
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+	// 人工录入必带所凭原件；接口来的不带录入人，也就不该带原件这一格。
+	switch entered, original := strings.TrimSpace(command.EnteredBy) != "", strings.TrimSpace(command.Original) != ""; {
+	case entered && !original:
+		return resultNotAccepted("人工录入要带所凭原件的编号或存档引用。", "original"), nil
+	case !entered && original:
+		return resultNotAccepted("接口送来的结果不带原件这一格。", "original"), nil
 	}
-	if strings.TrimSpace(command.TenantID.String()) == "" ||
-		strings.TrimSpace(command.SourceID) == "" ||
-		strings.TrimSpace(command.RawSemantics) == "" ||
-		strings.TrimSpace(command.ClaimedVersion) == "" ||
-		(command.Corrects != "" && strings.TrimSpace(command.Corrects) == "") {
-		// 全空白的更正指向在这里就拦：它指不到任何一份，若放到归属判断之后，归属不上的那一格会把它当留存收下。
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+	// 全空白的更正指向在这里就拦：它指不到任何一份，若放到归属判断之后，归属不上的那一格会把它当留存收下。
+	switch {
+	case strings.TrimSpace(command.TenantID.String()) == "":
+		return resultNotAccepted("没有租户。", ""), nil
+	case strings.TrimSpace(command.SourceID) == "":
+		return resultNotAccepted("来源标识没填。", "sourceId"), nil
+	case strings.TrimSpace(command.RawSemantics) == "":
+		return resultNotAccepted("原始监管语义没填。", "rawSemantics"), nil
+	case strings.TrimSpace(command.ClaimedVersion) == "":
+		return resultNotAccepted("所属提交版本没填。", "claimedVersion"), nil
+	case command.Corrects != "" && strings.TrimSpace(command.Corrects) == "":
+		return resultNotAccepted("更正指向是空白的：要更正哪一份就填它的来源标识，不更正就不填。", "correctsSourceId"), nil
 	}
 	if command.Release != nil && command.Layer != domain.ReleaseResultLayer {
 		// 非放行层携带放行三件：把放行夹带进低层结果，正是 CONTEXT「任何前一层成功都不能自动生成后一层结果」禁的那种推导。矛盾输入不进幂等比对——它构造不出任何一层的事实。
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+		return resultNotAccepted("只有放行层的结果带放行内容。", "release"), nil
 	}
 
 	key := ports.ExternalResultKey{TenantID: command.TenantID, SourceID: command.SourceID}
@@ -255,7 +299,7 @@ func (handler *ReceiveExternalResultHandler) Handle(
 
 	version, err := domain.NewSubmissionVersionID(command.ClaimedVersion)
 	if err != nil {
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+		return resultNotAccepted("所属提交版本不可用。", "claimedVersion"), nil
 	}
 	attributed, err := handler.deps.Submissions.FindSubmission(ctx, command.TenantID, version)
 	if err != nil {
@@ -293,7 +337,7 @@ func (handler *ReceiveExternalResultHandler) Handle(
 	// 辖区也必须来自这条链，不留「当前唯一辖区」的兜底缝（问三丙的错法）。
 	unitID, err := domain.NewDeclarationUnitID(command.Scope)
 	if err != nil {
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+		return resultNotAccepted("结果范围没填：它要指名申报单元。", "scope"), nil
 	}
 	unit, unitFound, err := handler.deps.Units.FindByID(ctx, command.TenantID, unitID)
 	if err != nil {
@@ -328,11 +372,11 @@ func (handler *ReceiveExternalResultHandler) Handle(
 
 	role, err := domain.NewSourceAuthorityRole(command.Role)
 	if err != nil {
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+		return resultNotAccepted("来源角色没填。", "role"), nil
 	}
 	scope, err := domain.NewDecisionScopeReference(command.Scope)
 	if err != nil {
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+		return resultNotAccepted("结果范围没填。", "scope"), nil
 	}
 	interpreted, err := domain.InterpretExternalResult(domain.ExternalResultSpec{
 		Layer:        command.Layer,
@@ -348,7 +392,7 @@ func (handler *ReceiveExternalResultHandler) Handle(
 		Corrects:     command.Corrects,
 	})
 	if err != nil {
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+		return interpretationRefusal(command), nil
 	}
 
 	// 放行层在分层事实之外还要落成放行事实（UC-CC-006 步 5「各层各范围分别形成」的放行
@@ -363,7 +407,7 @@ func (handler *ReceiveExternalResultHandler) Handle(
 		received, err := domain.ReceiveReleaseOutcome(
 			command.Release.Kind, command.Release.Authority, scope, command.Release.Condition, command.ReceivedAt)
 		if err != nil {
-			return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+			return releaseRefusal(*command.Release), nil
 		}
 		release = &received
 	}
@@ -380,7 +424,7 @@ func (handler *ReceiveExternalResultHandler) Handle(
 				continuation: resultContinuation("CORRECTED_RESULT_NOT_RECORDED", command.SourceID)}, nil
 		}
 		if target.Unattributable {
-			return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+			return resultNotAccepted("要更正的那一份没归属上任何提交，只是留存，没有监管事实可更正。", "correctsSourceId"), nil
 		}
 	}
 
@@ -410,9 +454,11 @@ func (handler *ReceiveExternalResultHandler) Handle(
 		// 后续事件与来源指明的更正不走到这里，前者按业务时间、后者按更正关系进入当前判断。
 		record.LayerConflict = true
 		outcome = ResultLayerConflict
-	case errors.Is(err, domain.ErrCorrectionOutsideSubmission), errors.Is(err, domain.ErrCorrectionAcrossLayers):
+	case errors.Is(err, domain.ErrCorrectionOutsideSubmission):
 		// 更正指向跨了提交版本或层次：矛盾输入，构造不出一条同层更正关系。
-		return ReceiveExternalResultResult{outcome: ResultNotAccepted}, nil
+		return resultNotAccepted("要更正的那一份属于另一版提交。", "correctsSourceId"), nil
+	case errors.Is(err, domain.ErrCorrectionAcrossLayers):
+		return resultNotAccepted("要更正的那一份在另一层：更正只在同一层里。", "correctsSourceId"), nil
 	case err == nil:
 		record.CorrectionInForce = inForce
 	default:

@@ -30,7 +30,6 @@ import { VersionDetailPanel } from './VersionDetailPanel';
 import { versionHistoryOf } from './version-history';
 import { serviceProductDraftFromRecord } from './service-product-form';
 import {
-  serviceProductFormHash,
   serviceProductFormTargetOf,
   serviceProductsViewHash,
   serviceProductsViewOf,
@@ -52,8 +51,13 @@ import {
   serviceProductDeliveryAbsentNote,
   serviceProductFollowOn,
   serviceProductFormAbsent,
-  serviceProductFormAbsentNote,
 } from './service-product-readiness';
+import {
+  predecessorFormOf,
+  serviceProductFormAbsentText,
+  serviceProductFormHashFor,
+  type PredecessorForm,
+} from './service-product-succession';
 import { DeliveryConditionsCell } from './DeliveryConditionsCell';
 import { ServiceProductHelp } from './ServiceProductHelp';
 import { ServiceProductPublicationForm } from './ServiceProductPublicationForm';
@@ -81,9 +85,11 @@ function openFollowOn(hash: string) {
 }
 
 function productColumns(
-  onRegister: ((row: ServiceProductRecord) => void) | null,
+  onRegister: ((row: ServiceProductRecord, predecessor: PredecessorForm | null) => void) | null,
   /** 名称补登之后重取目录；没有登记册授予的人给 null，名称一格只读。 */
   onNamed: (() => void) | null,
+  /** 同一产品上一版登过的形态（service-product-succession.ts）：未登记那一格点名它，登记照它预填。 */
+  predecessorOf: (row: ServiceProductRecord) => PredecessorForm | null,
 ): WorkbenchColumn<ServiceProductRecord>[] {
   return [
   {
@@ -111,7 +117,7 @@ function productColumns(
               className="type-body text-idpxyz-accent hover:underline"
               onClick={(event) => {
                 event.stopPropagation();
-                onRegister(row);
+                onRegister(row, predecessorOf(row));
               }}
             >
               未登记
@@ -119,7 +125,7 @@ function productColumns(
           ) : (
             <span className="text-idpxyz-textMuted">未登记</span>
           )}
-          <p className="mt-0.5 type-caption text-idpxyz-textMuted">{serviceProductFormAbsentNote}</p>
+          <p className="mt-0.5 type-caption text-idpxyz-textMuted">{serviceProductFormAbsentText(predecessorOf(row))}</p>
         </div>
       ) : (
         labelOf(serviceFormLabels, row.form ?? '')
@@ -180,7 +186,7 @@ function productColumns(
             className="type-body text-idpxyz-accent hover:underline"
             onClick={(event) => {
               event.stopPropagation();
-              onRegister(row);
+              onRegister(row, predecessorOf(row));
             }}
           >
             未登记
@@ -252,8 +258,8 @@ function ServiceProductVersionsWorkbench({
   onStartNewVersion: (record: ServiceProductRecord) => void;
   /** 页头主动作：进「新增产品版本」。 */
   onOpenView: (view: ServiceProductsView) => void;
-  /** 目录「未登记」：带这一版去登记形态。 */
-  onRegisterForm: (record: ServiceProductRecord) => void;
+  /** 目录「未登记」：带这一版去登记形态，上一版登过的形态一并带去预填。 */
+  onRegisterForm: (record: ServiceProductRecord, predecessor: PredecessorForm | null) => void;
 }) {
   // 检索词在地址里（`?q=`）：别处的引用链接带着它过来，筛到那一条；刷新与换标签回来也还在。
   const [statusFilter, setStatusFilter] = useState<VersionStatusFilter>('all');
@@ -282,7 +288,7 @@ function ServiceProductVersionsWorkbench({
     ...(answer?.kind === 'outcome' ? productKnownVersions(answer.body) : []),
     ...(unfilteredBody ? productKnownVersions(unfilteredBody) : []),
   ]);
-  const columns = productColumns(mayWrite ? onRegisterForm : null, mayWrite ? retry : null);
+  const columns = productColumns(mayWrite ? onRegisterForm : null, mayWrite ? retry : null, (row) => predecessorFormOf(row, pool));
 
   return (
     <>
@@ -401,15 +407,12 @@ function ServiceProductObjectPage({ objectId, version }: VersionObjectAddress) {
   };
   const columns = productColumns(
     mayWrite
-      ? (record) => {
-          window.location.hash = serviceProductFormHash('#/service-products', {
-            productId: record.objectId,
-            version: record.version,
-            scope: record.scope,
-          });
+      ? (record, predecessor) => {
+          window.location.hash = serviceProductFormHashFor('#/service-products', record, predecessor);
         }
       : null,
     mayWrite ? refresh : null,
+    (record) => predecessorFormOf(record, historyPool),
   );
   return (
     <>
@@ -571,15 +574,7 @@ export function ServiceProductsPage() {
         refreshKey={refreshKey}
         onStartNewVersion={replaceGuard.start}
         onOpenView={openView}
-        onRegisterForm={(record) =>
-          pushed.push(
-            serviceProductFormHash(window.location.hash, {
-              productId: record.objectId,
-              version: record.version,
-              scope: record.scope,
-            }),
-          )
-        }
+        onRegisterForm={(record, predecessor) => pushed.push(serviceProductFormHashFor(window.location.hash, record, predecessor))}
       />
     </>
   );

@@ -221,6 +221,10 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造赔付与追偿认可目标口：%w", err)
 	}
+	positionRaised, err := sapostgres.NewOutboxOperationalPositionRaisedHandoff(db, outboxStore, systemClock{})
+	if err != nil {
+		return none, fmt.Errorf("构造运营余额上调交接：%w", err)
+	}
 	funds, err := application.NewMapExternalFundsHandler(application.MapExternalFundsDeps{
 		Facts:        facts,
 		Mappings:     mappings,
@@ -231,8 +235,10 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 		Books:        postings,
 		Balances:     postings,
 		Standings:    postings,
-		ClaimTargets: claimTargets,
-		FactLocks:    applications,
+		// 余额或信用状况上调时同事务交信，与在线登记口同一只：从这里映射的钱一样要叫醒停在`余额未登记`上的委托。
+		PositionRaised: positionRaised,
+		ClaimTargets:   claimTargets,
+		FactLocks:      applications,
 	})
 	if err != nil {
 		return none, fmt.Errorf("构造外部资金采用编排：%w", err)

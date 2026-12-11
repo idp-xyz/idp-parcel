@@ -1,12 +1,31 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
+import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { moduleInfoById } from '../../navigation';
 import { MultiRegistrationPanel, useEntryHiddenHint, type RegistrationTarget } from '../../components/registration';
 import type { ApiResult } from '../catalogue-api';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { useRefdataNames } from '../use-refdata-names';
+import { listOperators } from '../operator-access/api';
+import type { OperatorNames } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
+import type { GuidedSelectOption } from '../../components/guided-form/guided-forms';
+import { listCommercialPolicies, listCustomerAccounts, listCustomerContracts, listGroupLegalEntities, listSupplierAgreements } from '../party/api';
+import { listCurrencyEnablements } from '../reference-data/api';
+import { enabledCodesOf, enabledCurrencyOptions } from '../reference-data/enabled-codes';
+import { currentRefdataNames } from '../refdata-names';
+import {
+  auditAuthorityFormWith,
+  auditAuthorityRegister,
+  auditorCellText,
+  auditorOptionsOf,
+  auditorOptionsOfNames,
+  isOperatorAuditor,
+  nonOperatorAuditorNote,
+} from './audit-authority';
+import { settlementParametersTabOf, STALLS_TAB } from './charge-stalls';
 import { evaluationResumeEndpoint, listSettlementParameters, registerSettlementParameter, type SettlementParametersResponseBody } from './api';
 import { EvaluationResumeDialog } from './EvaluationResumeDialog';
 import {
@@ -21,6 +40,7 @@ import {
   type ParameterRegister,
   type SettlementParameterRow,
 } from './parameters';
+import { noParameterReferences, parameterFormWith, type ParameterReferences } from './parameter-references';
 import { problemNote } from './presentation';
 
 // 结算参数页（主责上下文 settlement-accounting）。计费时点、费用项目映射、确认条件、对账安排、供应商应付账户与审核授权这些
@@ -30,14 +50,24 @@ const info = moduleInfoById['settlement-parameters'];
 
 const groups: ParameterGroup[] = ['accounts', 'billing', 'confirmation', 'payable-audit', 'operating'];
 
-function targetOf(register: ParameterRegister): RegistrationTarget {
+const tabs: readonly string[] = [STALLS_TAB, ...groups];
+
+function targetOf(
+  register: ParameterRegister,
+  auditorOptions: readonly GuidedSelectOption[],
+  references: ParameterReferences,
+): RegistrationTarget {
+  const form = parameterFormWith(register, references);
   return {
     id: register.id,
     label: register.label,
     title: `登记${register.label}`,
     endpoint: 'POST /settlement-parameter-registrations',
-    snapshotHint: `${register.purpose} 登记册不覆盖：同一格登了不同内容会答冲突。`,
-    form: register.form,
+    snapshotHint:
+      register.id === auditAuthorityRegister
+        ? `${register.purpose} 登记册不覆盖：同一组已登了一位操作者，再登别人会答冲突；早先登的不是操作者的那一行，按操作者重登会换掉它。`
+        : `${register.purpose} 登记册不覆盖：同一格登了不同内容会答冲突。`,
+    form: register.id === auditAuthorityRegister ? auditAuthorityFormWith(form, auditorOptions) : form,
     submit: (snapshot: unknown) => registerSettlementParameter(register.id, register.toSnapshot ? register.toSnapshot(snapshot) : snapshot),
     outcomeLabels: parameterOutcomeLabels,
   };
@@ -72,9 +102,22 @@ export function SettlementParametersPage() {
     void listSettlementParameters().then(setAnswer);
   }, []);
   useEffect(load, [load]);
+  // 登记之后的重读不先清空：清空会让各签的册面与表单下的候选闪成「正在读取」，人刚看到的答复旁边空一下。
+  const reload = useCallback(() => {
+    void listSettlementParameters().then(setAnswer);
+  }, []);
 
   const rows = answer?.kind === 'outcome' ? answer.body.rows : [];
   const stalls = rowsOfRegister(rows, 'billing-stall');
+  // 签放在地址上：客户费用页指过来的是「待处理」签，别处也能指名某一组。
+  const [tab, setTab] = useState(() => settlementParametersTabOf(window.location.hash, tabs) ?? STALLS_TAB);
+  useOwnAddressChange(() => {
+    const named = settlementParametersTabOf(window.location.hash, tabs);
+    if (named) setTab(named);
+  });
+  const operatorNames = useOperatorNames();
+  const auditorOptions = useAuditorOptions(mayWrite, operatorNames);
+  const references = useParameterReferences(mayWrite, rows);
   // 续办入口按授予收起（ADR-0315）：明确没有登记册写授予时这一列不摆，页头那句说谁能续办。
   const resumeHidden = useEntryHiddenHint(evaluationResumeEndpoint, '续办停着的计费');
   const [resuming, setResuming] = useState<SettlementParameterRow | null>(null);
@@ -102,7 +145,7 @@ export function SettlementParametersPage() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="stalls" className="flex-1 flex flex-col overflow-hidden gap-0">
+      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="stalls">待处理{stalls.length > 0 ? `（${stalls.length}）` : ''}</TabsTrigger>
           {groups.map((group) => (
@@ -131,12 +174,80 @@ export function SettlementParametersPage() {
         {resuming ? <EvaluationResumeDialog row={resuming} onClose={() => setResuming(null)} onResumed={load} /> : null}
         {groups.map((group) => (
           <TabsContent key={group} value={group} className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
-            <ParameterGroupView group={group} rows={rows} loaded={answer?.kind === 'outcome'} refresh={refresh} mayWrite={mayWrite} />
+            <ParameterGroupView
+              group={group}
+              rows={rows}
+              loaded={answer?.kind === 'outcome'}
+              refresh={refresh}
+              mayWrite={mayWrite}
+              operatorNames={operatorNames}
+              auditorOptions={auditorOptions}
+              references={references}
+              onAnswered={reload}
+            />
           </TabsContent>
         ))}
       </Tabs>
     </div>
   );
+}
+
+/**
+ * 审核授权表单里审核人的候选：能登记时才读名册。名册读不到（没有查阅操作者的授予）退到登了姓名的那些人；都没有就是空，表单
+ * 仍是文本格。
+ */
+function useAuditorOptions(mayWrite: boolean, names: OperatorNames): readonly GuidedSelectOption[] {
+  const [roster, setRoster] = useState<readonly GuidedSelectOption[] | null>(null);
+  useEffect(() => {
+    if (!mayWrite) return;
+    let cancelled = false;
+    void listOperators({ pageSize: 200 }).then((answer) => {
+      if (!cancelled) setRoster(answer.kind === 'outcome' ? auditorOptionsOf(answer.body.operators) : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mayWrite]);
+  return roster !== null && roster.length > 0 ? roster : auditorOptionsOfNames(names);
+}
+
+/**
+ * 表单候选的来源（parameter-references）：能登记时才读商业侧那几本册的第一页与启用着的币种；读不到的那一本是空，对应的格退回手填。
+ * 结算参数各本册取页面已经读回的那一份，登记之后跟着重读。
+ */
+function useParameterReferences(mayWrite: boolean, rows: readonly SettlementParameterRow[]): ParameterReferences {
+  const [loaded, setLoaded] = useState<Omit<ParameterReferences, 'rows' | 'currencies'> & { currencyCodes: readonly string[] }>({
+    ...noParameterReferences,
+    currencyCodes: [],
+  });
+  useEffect(() => {
+    if (!mayWrite) return;
+    let cancelled = false;
+    void Promise.all([
+      listGroupLegalEntities(),
+      listCustomerAccounts(),
+      listCustomerContracts(),
+      listCurrencyEnablements(),
+      listCommercialPolicies('SETTLEMENT_POLICY'),
+      listSupplierAgreements(),
+    ]).then(([entities, accounts, contracts, currencies, policies, agreements]) => {
+      if (cancelled) return;
+      setLoaded({
+        legalEntities: entities.kind === 'outcome' ? entities.body.entities : [],
+        customerAccounts: accounts.kind === 'outcome' ? accounts.body.accounts : [],
+        customerContracts: contracts.kind === 'outcome' ? contracts.body.contracts : [],
+        currencyCodes: currencies.kind === 'outcome' ? enabledCodesOf(currencies.body.enablements) : [],
+        policies: policies.kind === 'outcome' && policies.body.kind === 'SETTLEMENT_POLICY' ? policies.body.policies : [],
+        agreements: agreements.kind === 'outcome' ? agreements.body.agreements : [],
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mayWrite]);
+  const { currencyCodes, ...rest } = loaded;
+  // 币种的中文名随目录读回，每次绘制按此刻的名表写。
+  return { ...rest, currencies: enabledCurrencyOptions(currencyCodes, currentRefdataNames()), rows };
 }
 
 function ParameterGroupView({
@@ -145,12 +256,20 @@ function ParameterGroupView({
   loaded,
   refresh,
   mayWrite,
+  operatorNames,
+  auditorOptions,
+  references,
+  onAnswered,
 }: {
   group: ParameterGroup;
   rows: SettlementParameterRow[];
   loaded: boolean;
   refresh: ReactNode;
   mayWrite: boolean;
+  operatorNames: OperatorNames;
+  auditorOptions: readonly GuidedSelectOption[];
+  references: ParameterReferences;
+  onAnswered: () => void;
 }) {
   const registers = registersOfGroup(group);
   return (
@@ -162,7 +281,7 @@ function ParameterGroupView({
         {refresh}
       </div>
       {registers.map((register) => (
-        <RegisterCard key={register.id} register={register} rows={rowsOfRegister(rows, register.id)} />
+        <RegisterCard key={register.id} register={register} rows={rowsOfRegister(rows, register.id)} operatorNames={operatorNames} />
       ))}
       {mayWrite ? (
         <Card>
@@ -170,7 +289,13 @@ function ParameterGroupView({
             <CardTitle>登记</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col p-0">
-            <MultiRegistrationPanel moduleId="settlement-parameters" targets={registers.map(targetOf)} problemNote={problemNote} />
+            <MultiRegistrationPanel
+              moduleId="settlement-parameters"
+              targets={registers.map((register) => targetOf(register, auditorOptions, references))}
+              problemNote={problemNote}
+              // 登成一笔就悄悄重读整页的册面：刚登的那一行要出现在这一签的册里，补登之后停着的计费也可能已经续办。
+              onRegistered={() => onAnswered()}
+            />
           </CardContent>
         </Card>
       ) : (
@@ -180,7 +305,16 @@ function ParameterGroupView({
   );
 }
 
-function RegisterCard({ register, rows }: { register: ParameterRegister; rows: SettlementParameterRow[] }) {
+function RegisterCard({
+  register,
+  rows,
+  operatorNames,
+}: {
+  register: ParameterRegister;
+  rows: SettlementParameterRow[];
+  operatorNames: OperatorNames;
+}) {
+  const auditAuthority = register.id === auditAuthorityRegister;
   return (
     <Card>
       <CardHeader>
@@ -207,11 +341,20 @@ function RegisterCard({ register, rows }: { register: ParameterRegister; rows: S
             <tbody>
               {rows.map((row, index) => (
                 <tr key={index} className="border-b border-idpxyz-border last:border-0">
-                  {register.columns.map((column) => (
-                    <td key={column.field} className="py-2 pr-3 font-mono">
-                      {parameterCellText(column.field, row.fields[column.field], row.fields)}
-                    </td>
-                  ))}
+                  {register.columns.map((column) =>
+                    auditAuthority && column.field === 'auditor_id' ? (
+                      <td key={column.field} className="py-2 pr-3">
+                        <span className="font-mono">{auditorCellText(row.fields.auditor_id, operatorNames)}</span>
+                        {isOperatorAuditor(row.fields.auditor_id) ? null : (
+                          <span className="block type-caption text-idpxyz-danger">{nonOperatorAuditorNote}：审核会停在这一组上。</span>
+                        )}
+                      </td>
+                    ) : (
+                      <td key={column.field} className="py-2 pr-3 font-mono">
+                        {parameterCellText(column.field, row.fields[column.field], row.fields)}
+                      </td>
+                    ),
+                  )}
                   <td className="py-2 pr-3 font-mono whitespace-nowrap">
                     {formatInstant(row.fields.registered_at ?? row.fields.recorded_at ?? '')}
                   </td>

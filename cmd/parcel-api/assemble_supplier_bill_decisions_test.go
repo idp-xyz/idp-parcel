@@ -58,8 +58,9 @@ func newSupplierBillFixture(t *testing.T) *settlementDecisionsFixture {
 	return fixture
 }
 
-// seedSupplierBillRegisters 登审核要的三本册与一版预期成本。auditor 为空时不登审核授权，看接收那一步怎么答。
-func seedSupplierBillRegisters(t *testing.T, fixture *settlementDecisionsFixture, withAuthority bool) {
+// seedSupplierBillRegisters 登审核要的三本册与一版预期成本。auditor 是审核授权上登的那位操作者的主体标识（发行方同本文件各用例
+// 的令牌），为空时不登审核授权，看接收那一步怎么答。
+func seedSupplierBillRegisters(t *testing.T, fixture *settlementDecisionsFixture, auditor string) {
 	t.Helper()
 	catalogues, err := sapostgres.NewSettlementCatalogues(fixture.db)
 	if err != nil {
@@ -74,7 +75,7 @@ func seedSupplierBillRegisters(t *testing.T, fixture *settlementDecisionsFixture
 		t.Fatal(err)
 	}
 	_, authority, err := registrationjson.SupplierAuditAuthorityFromJSON([]byte(
-		`{"tenantId":"` + decisionsTenant + `","supplierId":"SYN-PARTY-CARRIER-TRUNK-01","legalEntityId":"SYN-LE-01","auditorId":"SYN-AUDITOR-ROLE-01"}`))
+		`{"tenantId":"` + decisionsTenant + `","supplierId":"SYN-PARTY-CARRIER-TRUNK-01","legalEntityId":"SYN-LE-01","auditorId":"` + auditorOperator(auditor) + `"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +115,7 @@ func seedSupplierBillRegisters(t *testing.T, fixture *settlementDecisionsFixture
 		t.Fatal(err)
 	}
 	if err := fixture.db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
-		if withAuthority {
+		if auditor != "" {
 			if _, err := catalogues.SaveSupplierAuditAuthority(ctx, fixture.tenant, authority, time.Now()); err != nil {
 				return err
 			}
@@ -137,13 +138,21 @@ const supplierBillBody = `{"claim":"SYN-BILL-PSB22-1","version":"v1","supplier":
 	`"receivedAt":"2026-10-28T02:00:00Z",` +
 	`"directives":[{"line":"L1","classification":"MATCHED","expectedVersion":"SYN-BUYSC-PSB22-1"}]}`
 
+// auditorOperator 是一位用例操作者在审核授权册上的写法：`<发行方>#<主体标识>`。为空时给一个占位，seed 不登它。
+func auditorOperator(subject string) string {
+	if subject == "" {
+		return "unregistered#unregistered"
+	}
+	return customsDecisionIssuer + "#" + subject
+}
+
 const supplierBillAuditBody = `{"claim":"SYN-BILL-PSB22-1","version":"v1","line":"L1","payable":"SYN-PAYABLE-PSB22-1"}`
 
 // Covers: AT-SA-225（ADR-0340 决定一、三）——持账单接收授予的人录一份账单并裁决匹配：答 201；另一位持同种授予的人重放答已存在，接收行
 // 记下的仍是首次那一位；持审核授予的人打接收口答未授予。
 func TestTheSupplierBillReceptionFaceReceivesAndRecordsTheClerk(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
 
 	if status, answer := fixture.post(t, supplierBillReceptionFace, billAuditor, supplierBillBody); status != http.StatusForbidden {
 		t.Fatalf("持审核授予的人接收 = %d %v，want 403", status, answer)
@@ -171,7 +180,7 @@ var payableNumberPattern = regexp.MustCompile(`^AP-\d{6}-\d{5}$`)
 // 按编号规则取、随应付落库，重放答原号；载荷里的应付标识照旧是幂等键。
 func TestTheSupplierBillAuditFaceFormsAPayableAndRecordsTheAuditor(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
 	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody); status != http.StatusCreated {
 		t.Fatalf("先接收 = %d %v", status, answer)
 	}
@@ -198,15 +207,15 @@ func TestTheSupplierBillAuditFaceFormsAPayableAndRecordsTheAuditor(t *testing.T)
 		t.Fatalf("应付行的操作证据 = %q", evidence)
 	}
 	if auditor := fixture.text(t, `SELECT auditor_ref FROM settlement_accounting.audited_payable
-		 WHERE tenant_id = $1 AND payable_id = 'SYN-PAYABLE-PSB22-1'`, decisionsTenant); auditor != "SYN-AUDITOR-ROLE-01" {
-		t.Fatalf("auditor_ref = %q，want 审核授权册上那一方", auditor)
+		 WHERE tenant_id = $1 AND payable_id = 'SYN-PAYABLE-PSB22-1'`, decisionsTenant); auditor != auditorOperator(billAuditor) {
+		t.Fatalf("auditor_ref = %q，want 点审核的那位、也就是审核授权册上登的审核人", auditor)
 	}
 }
 
 // Covers: AT-SA-226（ADR-0340 决定二）——审核授权没登：接收照常成立并答复点明审核会停；审核答 200 带未配置原因，不形成应付。
 func TestAnUnconfiguredAuditAuthorityIsAnAnswer(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, false)
+	seedSupplierBillRegisters(t, fixture, "")
 	status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody)
 	if status != http.StatusCreated || answer["auditAuthority"] != "UNCONFIGURED" {
 		t.Fatalf("接收 = %d %v", status, answer)
@@ -217,11 +226,44 @@ func TestAnUnconfiguredAuditAuthorityIsAnAnswer(t *testing.T) {
 	}
 }
 
+// Covers: 审核授权给的是人（生产装配半边）——册上那一行是早先登的角色名：审核答 200 未决、原因是授权登的不是操作者，不形成应付；
+// 按操作者重登一条之后换掉那一行，同一位再审就形成应付。
+func TestANonOperatorAuditAuthorityAsksToRegisterAnOperator(t *testing.T) {
+	fixture := newSupplierBillFixture(t)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
+	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody); status != http.StatusCreated {
+		t.Fatalf("先接收 = %d %v", status, answer)
+	}
+	if err := fixture.db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+		executor, err := fixture.db.RequireExecutor(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = executor.Exec(ctx, `UPDATE settlement_accounting.supplier_audit_authority SET auditor_id = 'SYN-AUDITOR-ROLE-01'
+			 WHERE tenant_id = $1 AND supplier_id = 'SYN-PARTY-CARRIER-TRUNK-01'`, decisionsTenant)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if status, answer := fixture.post(t, supplierBillAuditFace, billAuditor, supplierBillAuditBody); status != http.StatusOK ||
+		answer["outcome"] != "AUDIT_UNDECIDED" || answer["undecidedReason"] != "AUDIT_AUTHORITY_NOT_OPERATOR" {
+		t.Fatalf("旧行上审核 = %d %v", status, answer)
+	}
+	if count := fixture.text(t, `SELECT count(*)::text FROM settlement_accounting.audited_payable WHERE tenant_id = $1`, decisionsTenant); count != "0" {
+		t.Fatalf("旧行上审核形成了 %s 份应付", count)
+	}
+	seedSupplierBillRegisters(t, fixture, billAuditor)
+	if status, answer := fixture.post(t, supplierBillAuditFace, billAuditor, supplierBillAuditBody); status != http.StatusCreated ||
+		answer["outcome"] != "PAYABLE_FORMED" {
+		t.Fatalf("按操作者重登之后审核 = %d %v", status, answer)
+	}
+}
+
 // Covers: `AT-SA-231`（生产装配半边）——租户换了一份编号格式，新格式下跳号上限（docnumber.MaxSkippedNumbers）以内的号都已被换格式前的应付占用：审核答「编号规则撞号」、
 // 带出该改哪一类的编号规则，不形成应付；生产事务壳整笔回滚、取过的流水随之释放——腾出第一个号之后再审，拿到的正是它。
 func TestAPayableNumberCollisionFormsNothingAndReleasesTheSequence(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
 	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody); status != http.StatusCreated {
 		t.Fatalf("先接收 = %d %v", status, answer)
 	}

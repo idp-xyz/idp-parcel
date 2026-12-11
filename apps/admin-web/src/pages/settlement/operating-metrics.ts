@@ -1,6 +1,7 @@
 import type {
   DirectOperatingDispositionRecord,
   DirectOperatingRederiveRecord,
+  DirectOperatingSegmentGap,
   OperatingComponentAllocation,
   OperatingComponentConversion,
   OperatingResultListResponseBody,
@@ -40,6 +41,20 @@ export function rederiveBannerText(rederive: DirectOperatingRederiveRecord | und
   return `按新的换算 / 分摊口径重算中（${formatInstant(rederive.requestedAt)} 起）：已重算 ${rederive.rederived} 件，期间看到的毛利可能还是旧口径`;
 }
 
+/**
+ * 经营结果签条数那一句。读口只给毛利快照分页、总数也只数快照；答不出毛利的当前答案不分页，每一页都整份带上。所以两种分开
+ * 数，翻页条的「共几条」写成「条毛利」，不让「共 0 条」对着三行答不出的。
+ */
+export function operatingMetricsSummary(rows: readonly OperatingMetricsRow[]): string {
+  const results = rows.filter((row) => row.kind === 'result').length;
+  const dispositions = rows.length - results;
+  const head = `本页 ${results} 条毛利`;
+  return dispositions === 0 ? head : `${head} · 另列答不出毛利的 ${dispositions} 件（不分页，每页都列全部）`;
+}
+
+/** 经营结果签翻页条上总数数的那一种：只数毛利快照。 */
+export const operatingResultTotalNoun = '条毛利';
+
 export function operatingMetricsRowKey(row: OperatingMetricsRow): string {
   if (row.kind === 'result') {
     return [row.record.scope, row.record.period, row.record.basis, row.record.version].join(':');
@@ -53,7 +68,7 @@ const dispositionReasonWords: Record<string, string> = {
   SHARED_COST: '挂在集运单元或班次上，共享成本要分摊之后才出',
   NON_UNIQUE_SUPPLIER: '有一笔供应商金额指到不止这一票，要分摊之后才出',
   NOT_FINAL: '网络服务的包裹还没终局，后面可能还有段，终局之后才出',
-  SUPPLIER_COST_UNFORMED: '有一段的预期成本还没形成（采购计费停着或还在算）',
+  SUPPLIER_COST_UNFORMED: '有一段的预期成本还没形成（采购计费停着或还在算）：去「结算参数 › 待处理」看停在哪一步',
   SUPPLIER_COST_UNAUDITED: '有一段还没审出应付，供应商账单审完才出',
   CUSTOMER_SIDE_MISSING: '只有供应商成本，客户费用还没有',
   SUPPLIER_SIDE_MISSING: '只有客户费用，供应商成本还没有',
@@ -64,7 +79,59 @@ const dispositionReasonWords: Record<string, string> = {
   SHARED_COST_NOT_ALLOCATED: '有一笔指到多件的金额，它的费用项目登记为不分摊',
   ALLOCATION_BASIS_MISSING: '有一笔指到多件的金额，同摊的包裹里有一件取不到权重（计价重量或收入）',
   ALLOCATION_MEMBERS_UNRESOLVED: '有一笔指到多件的金额，集运单元里有实物认不出是哪件包裹',
+  SEGMENT_UNCOMMISSIONED: '走过的段里有一段还没采用运输委托，那一段不会有成本',
+  SEGMENT_OPEN: '走过的段里有一段还没关段',
+  SEGMENT_COST_UNFORMED: '走过的段里有一段关了段，这一票的实际履约发生项没形成',
 };
+
+// 每一种段的缺口说缺什么、去哪里补。采用委托在运输班次页的运输委托一栏，关段在运输段页。发生项没形成多半是委托所依的协议
+// 那一版没声明收费条件、未生效或已终止，补好协议或给委托换版之后系统会补形成。
+const segmentGapWords: Record<string, { what: string; where: string }> = {
+  SEGMENT_UNCOMMISSIONED: { what: '还没采用运输委托', where: '去「运输班次 › 运输委托」采用' },
+  SEGMENT_OPEN: { what: '还没关段', where: '去「运输段」关段' },
+  SEGMENT_COST_UNFORMED: {
+    what: '关了段、这一票的实际履约发生项没形成',
+    where: '去「运输段」看这一段，委托所依的协议那一版要声明收费条件或换版',
+  },
+};
+
+// 预期成本还没形成：停在哪一步（价卡没声明金额取整、没登价卡……）由结算参数「待处理」那一行说，这里只点名是哪一项、计哪一段。
+const unformedCostWords = {
+  what: '的预期成本还没形成（采购计费停着或还在算）',
+  where: '去「结算参数 › 待处理」看停在哪一步，例如价卡没声明金额取整',
+};
+
+/** 点名的那一项怎么写：段号；停着的发生项写成「段号（发生项 X）」，没有段的写「发生项 X」。 */
+function gapName(gap: DirectOperatingSegmentGap): string {
+  if (!gap.occurrence) return gap.segment;
+  return gap.segment ? `${gap.segment}（发生项 ${gap.occurrence}）` : `发生项 ${gap.occurrence}`;
+}
+
+/**
+ * 答不出毛利那一行写的话。缺的是某几段时按缺的那一样分组点名，每组说去哪里补：「2 段还没采用运输委托（SEG-LH、SEG-SG）：
+ * 去「运输班次 › 运输委托」采用」；预期成本还没形成的点名停着的发生项与它计的段，指去「待处理」；别的原因照 dispositionReasonText。
+ */
+export function dispositionText(record: Pick<DirectOperatingDispositionRecord, 'reason' | 'segments'>): string {
+  const segments = record.segments ?? [];
+  if (segments.length === 0) return dispositionReasonText(record.reason);
+  const groups = new Map<string, string[]>();
+  for (const gap of segments) {
+    groups.set(gap.reason, [...(groups.get(gap.reason) ?? []), gapName(gap)]);
+  }
+  return [...groups]
+    .map(([reason, refs]) => {
+      if (reason === 'SUPPLIER_COST_UNFORMED') return `${refs.join('、')} ${unformedCostWords.what}：${unformedCostWords.where}`;
+      const words = segmentGapWords[reason];
+      const named = `（${refs.join('、')}）`;
+      return words ? `${refs.length} 段${words.what}${named}：${words.where}` : `${reason}${named}`;
+    })
+    .join('；');
+}
+
+/** 这一行要不要摆去「结算参数 › 待处理」的链接：答的是预期成本还没形成。 */
+export function dispositionPointsToStalls(record: Pick<DirectOperatingDispositionRecord, 'reason' | 'segments'>): boolean {
+  return record.reason === 'SUPPLIER_COST_UNFORMED' || (record.segments ?? []).some((gap) => gap.reason === 'SUPPLIER_COST_UNFORMED');
+}
 
 export function dispositionReasonText(reason: string | undefined): string {
   if (!reason) return '不出毛利';

@@ -145,6 +145,9 @@ func TestTheWiredAdoptionFaceStartsTheCommissionOfASegmentEstablishedByHandover(
 	if status != http.StatusCreated || answer["outcome"] != "COMMISSION_ADOPTED" {
 		t.Fatalf("采用 = %d %v", status, answer)
 	}
+	if !segmentRederiveRequested(t, db, "SYN-TENANT-01", trunkSegmentDCG25) {
+		t.Fatal("采用成立的那一笔应记下按段重算直接成本毛利的请求")
+	}
 	var startedBasis string
 	var startedAt time.Time
 	if err := pool.QueryRow(t.Context(),

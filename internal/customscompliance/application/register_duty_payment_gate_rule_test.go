@@ -25,10 +25,10 @@ type dutyRuleStoreDouble struct {
 	loadErr     error
 }
 
-func (double *dutyRuleStoreDouble) RegisterDutyPaymentGateRule(
+func (double *dutyRuleStoreDouble) RegisterDutyPaymentGateRuleBy(
 	_ context.Context, tenant domain.TenantID, scope domain.DecisionScopeReference,
 	action domain.GuardedAction, boundary domain.CustomsProcedureReference,
-	rule domain.DutyPaymentGateRule,
+	rule domain.DutyPaymentGateRule, _ string,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	if double.registerErr != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, double.registerErr

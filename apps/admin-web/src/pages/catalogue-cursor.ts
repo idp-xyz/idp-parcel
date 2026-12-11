@@ -22,6 +22,11 @@ export interface CatalogueCursorState<Body> {
   readonly attempt: number;
   /** 最近收下的一份答复，连同它答的是哪一问、那一问在第几页。 */
   readonly loaded: { readonly key: string; readonly answer: ApiResult<Body>; readonly page: number } | null;
+  /**
+   * 悄悄重读时手上那份答复的请求键：新答复回来之前照旧交出它，页面不回加载中。同页登成一笔之后的重读走这条（登记刷新范围）——
+   * 回加载中会收起右栏、卸下挂在上面的答复。翻页、换条件或按了重试就撤掉，那时手上那一页本来就不是要看的了。
+   */
+  readonly holding: string | null;
 }
 
 export type CatalogueCursorEvent<Body> =
@@ -29,10 +34,11 @@ export type CatalogueCursorEvent<Body> =
   | { kind: 'next'; next: string }
   | { kind: 'previous' }
   | { kind: 'retry' }
+  | { kind: 'refresh' }
   | { kind: 'answered'; key: string; answer: ApiResult<Body> };
 
 export function startCatalogueCursor<Body>(signature: string): CatalogueCursorState<Body> {
-  return { trail: startCursorTrail(signature), attempt: 0, loaded: null };
+  return { trail: startCursorTrail(signature), attempt: 0, loaded: null, holding: null };
 }
 
 /** 此刻该发的那一问：带哪个游标，以及认它的请求键（条件签名、游标、重取序号三样）。 */
@@ -43,7 +49,9 @@ export function catalogueCursorRequest<Body>(state: CatalogueCursorState<Body>):
 
 /** 手上的答复答的若正是此刻这一问就交出；否则 null——这一问还在途，页面显加载中。 */
 export function catalogueCursorAnswer<Body>(state: CatalogueCursorState<Body>): ApiResult<Body> | null {
-  return state.loaded !== null && state.loaded.key === catalogueCursorRequest(state).key ? state.loaded.answer : null;
+  const loaded = state.loaded;
+  if (loaded === null) return null;
+  return loaded.key === catalogueCursorRequest(state).key || loaded.key === state.holding ? loaded.answer : null;
 }
 
 /**
@@ -56,12 +64,12 @@ export function catalogueCursorAnswer<Body>(state: CatalogueCursorState<Body>): 
  */
 export function catalogueCursorPrevious<Body>(state: CatalogueCursorState<Body>): { body: Body; page: number } | null {
   const loaded = state.loaded;
-  if (loaded === null || loaded.key === catalogueCursorRequest(state).key) return null;
+  if (loaded === null || loaded.key === catalogueCursorRequest(state).key || loaded.key === state.holding) return null;
   return loaded.answer.kind === 'outcome' ? { body: loaded.answer.body, page: loaded.page } : null;
 }
 
 function withTrail<Body>(state: CatalogueCursorState<Body>, trail: CursorTrail): CatalogueCursorState<Body> {
-  return trail === state.trail ? state : { ...state, trail };
+  return trail === state.trail ? state : { ...state, trail, holding: null };
 }
 
 export function catalogueCursorReducer<Body>(
@@ -77,12 +85,17 @@ export function catalogueCursorReducer<Body>(
     case 'previous':
       return withTrail(state, previousCursorPage(state.trail));
     case 'retry':
-      return { ...state, attempt: state.attempt + 1 };
+      return { ...state, attempt: state.attempt + 1, holding: null };
+    case 'refresh': {
+      // 手上是此刻这一问的业务答案才垫着它重读；还在途或没答成时与重试一样。
+      const current = state.loaded !== null && state.loaded.key === catalogueCursorRequest(state).key && state.loaded.answer.kind === 'outcome';
+      return { ...state, attempt: state.attempt + 1, holding: current ? state.loaded!.key : null };
+    }
     case 'answered':
       // 只收此刻这一问的答复：换了条件或翻了页之后才回来的慢答复不盖掉新的一问。
       // 页号随答复一起记下：之后翻了页、这份答复成了垫着看的上一页时，翻页条照它当时的页号写。
       return event.key === catalogueCursorRequest(state).key
-        ? { ...state, loaded: { key: event.key, answer: event.answer, page: cursorPageNumber(state.trail) } }
+        ? { ...state, loaded: { key: event.key, answer: event.answer, page: cursorPageNumber(state.trail) }, holding: null }
         : state;
   }
 }

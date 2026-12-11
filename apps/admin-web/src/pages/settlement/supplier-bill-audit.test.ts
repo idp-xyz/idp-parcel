@@ -123,6 +123,12 @@ test('审核答复说人话：三种结果、超出已匹配、范围已裁决�
   );
   match(rangedAuditAnswerText({ outcome: 'PAYABLE_FORMED', payable: 'AUDIT-1', documentNumberAbsence: 'NUMBERING_TIME_ZONE_NOT_CONFIGURED' }, '', 'CNY'), /AUDIT-1（/);
   match(rangedAuditAnswerText({ outcome: 'DISPUTE_RECORDED' }, '', 'CNY'), /不形成应付、也不算拒绝/);
+  // 未受理带了原因就示原因，不再让人在「找不到账单、找不到行、段不在行里」三种里猜。
+  equal(
+    rangedAuditAnswerText({ outcome: 'SOURCE_NOT_ACCEPTED', cause: '这一版账单的接收里没有这一行：L9', field: 'line' }, '第 9 行 ', 'CNY'),
+    '第 9 行 没有审核：找不到这张账单或这一行，或这一段不在这一行（再审要落在原争议之内）；刷新后重试。原因：这一版账单的接收里没有这一行：L9；不成立的那一格：账单行。',
+  );
+  match(rangedAuditAnswerText({ outcome: 'SOURCE_NOT_ACCEPTED' }, '', 'CNY'), /找不到这张账单或这一行/);
   match(rangedAuditAnswerText({ outcome: 'REJECTION_RECORDED' }, '', 'CNY'), /追加账单/);
   match(rangedAuditAnswerText({ outcome: 'LINE_NOT_AUDITABLE', matchedAmount: '8000', passedAmount: '5000' }, '', 'CNY', money), /最多只能通过 8000\/CNY，已通过 5000\/CNY/);
   match(
@@ -132,6 +138,19 @@ test('审核答复说人话：三种结果、超出已匹配、范围已裁决�
   match(rangedAuditAnswerText({ outcome: 'RANGE_ALREADY_DECIDED' }, '', 'CNY'), /已经有审核结果/);
   match(rangedAuditAnswerText({ outcome: 'AUDIT_UNDECIDED', undecidedReason: 'AUDIT_AUTHORITY_UNCONFIGURED' }, '', 'CNY'), /审核授权未配置/);
   match(rangedAuditAnswerText({ outcome: 'NUMBERING_RULE_COLLISION', documentType: 'AUDITED_PAYABLE' }, '', 'CNY'), /应付单号/);
+});
+
+test('审核授权给的是人：不是登记的审核人说由谁来审；授权登的不是操作者说按操作者重登', () => {
+  const name = (operator: string) => (operator === 'iss#auditor' ? '审核员乙' : operator);
+  match(
+    rangedAuditAnswerText({ outcome: 'ACTOR_NOT_AUDITOR', registeredAuditor: 'iss#auditor' }, '第 1 行的通过：', 'CNY', undefined, name),
+    /第 1 行的通过：没有记下：这家供应商在这个公司主体下，通过与拒绝只由登记的审核人（审核员乙）提交，你不是他。记争议不在此限。/,
+  );
+  match(rangedAuditAnswerText({ outcome: 'ACTOR_NOT_AUDITOR', registeredAuditor: 'iss#someone' }, '', 'CNY'), /登记的审核人（someone）提交/);
+  match(
+    rangedAuditAnswerText({ outcome: 'AUDIT_UNDECIDED', undecidedReason: 'AUDIT_AUTHORITY_NOT_OPERATOR' }, '', 'CNY'),
+    /没有记下：审核授权登的不是操作者，按操作者重登一条。登好之后再审。/,
+  );
 });
 
 test('账单号冲突说清撞的是哪一边', () => {

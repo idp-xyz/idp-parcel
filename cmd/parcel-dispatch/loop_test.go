@@ -119,6 +119,9 @@ func TestEveryDeploymentSettingIsRequiredByName(t *testing.T) {
 		"IDP_PARCEL_DISPATCH_RETRY_AFTER":      "30s",
 		"IDP_PARCEL_DISPATCH_LIMIT":            "10",
 		"IDP_PARCEL_DISPATCH_MAX_ATTEMPTS":     "5",
+		// 停放之后未决自动重投的退避封顶与期限，同样一个默认都不给。
+		"IDP_PARCEL_DISPATCH_UNDECIDED_BACKOFF_CEILING": "1h",
+		"IDP_PARCEL_DISPATCH_UNDECIDED_HORIZON":         "168h",
 	}
 	if _, err := settingsFromEnv(lookupIn(complete)); err != nil {
 		t.Fatalf("齐全的配置反被拒：%v", err)

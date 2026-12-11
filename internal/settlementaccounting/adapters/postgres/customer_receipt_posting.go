@@ -358,7 +358,9 @@ func (repository *CustomerReceiptPostings) LockOperationalBalanceScope(
 }
 
 // AdvanceOperationalBalance 插入时授信额度列写 0，冲突更新不碰该列。
-// 同键只准往前：截至时点不更新则交回未推进。
+// 同键只准往前：截至时点不更新则交回未推进。推进前那一行（没有就是空）与写后那一行在同一条语句里比：头一回立行，或
+// 入账余额减已确认未结变大，答 OperationalBalanceRaised。调用方已持作用域锁（LockOperationalBalanceScope），推进前的读不会
+// 被并发那一笔插队。
 func (repository *CustomerReceiptPostings) AdvanceOperationalBalance(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -376,16 +378,25 @@ func (repository *CustomerReceiptPostings) AdvanceOperationalBalance(
 		return ports.OperationalBalanceAdvanceInvalid, fmt.Errorf("advance operational balance: %w", err)
 	}
 
-	tag, err := executor.Exec(ctx,
-		`INSERT INTO settlement_accounting.operational_balance
-			(tenant_id, legal_entity, account_id, currency,
-			 posted_minor, credit_minor, unsettled_minor, as_of)
-		 VALUES ($1, $2, $3, $4, $5, 0, $6, $7)
-		 ON CONFLICT ON CONSTRAINT operational_balance_pkey DO UPDATE
-		    SET posted_minor = EXCLUDED.posted_minor,
-		        unsettled_minor = EXCLUDED.unsettled_minor,
-		        as_of = EXCLUDED.as_of
-		  WHERE EXCLUDED.as_of > settlement_accounting.operational_balance.as_of`,
+	var before, after *int64
+	err = executor.QueryRow(ctx,
+		`WITH prior AS (
+		     SELECT posted_minor - unsettled_minor AS net
+		       FROM settlement_accounting.operational_balance
+		      WHERE tenant_id = $1 AND legal_entity = $2 AND account_id = $3 AND currency = $4
+		 ), written AS (
+		     INSERT INTO settlement_accounting.operational_balance
+		         (tenant_id, legal_entity, account_id, currency,
+		          posted_minor, credit_minor, unsettled_minor, as_of)
+		     VALUES ($1, $2, $3, $4, $5, 0, $6, $7)
+		     ON CONFLICT ON CONSTRAINT operational_balance_pkey DO UPDATE
+		        SET posted_minor = EXCLUDED.posted_minor,
+		            unsettled_minor = EXCLUDED.unsettled_minor,
+		            as_of = EXCLUDED.as_of
+		      WHERE EXCLUDED.as_of > settlement_accounting.operational_balance.as_of
+		     RETURNING posted_minor - unsettled_minor AS net
+		 )
+		 SELECT (SELECT net FROM prior), (SELECT net FROM written)`,
 		tenant.String(),
 		scope.LegalEntity().String(),
 		scope.Account().String(),
@@ -393,14 +404,18 @@ func (repository *CustomerReceiptPostings) AdvanceOperationalBalance(
 		postedMinor,
 		unsettledMinor,
 		asOf.UTC(),
-	)
+	).Scan(&before, &after)
 	if err != nil {
 		return ports.OperationalBalanceAdvanceInvalid, fmt.Errorf("advance operational balance: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	switch {
+	case after == nil:
 		return ports.OperationalBalanceNotAdvanced, nil
+	case before == nil || *after > *before:
+		return ports.OperationalBalanceRaised, nil
+	default:
+		return ports.OperationalBalanceAdvanced, nil
 	}
-	return ports.OperationalBalanceAdvanced, nil
 }
 
 func (repository *CustomerReceiptPostings) ConfirmedChargeAging(
@@ -444,7 +459,7 @@ func (repository *CustomerReceiptPostings) ConfirmedChargeAging(
 }
 
 // AdvanceCreditStanding 插入时登记额度列写 0，冲突更新不碰该列。
-// 同键只准往前：截至时点不更新则交回未推进。
+// 同键只准往前：截至时点不更新则交回未推进。头一回立行或逾期由真转假答 CreditStandingRaised，比法同 AdvanceOperationalBalance。
 func (repository *CustomerReceiptPostings) AdvanceCreditStanding(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -462,28 +477,41 @@ func (repository *CustomerReceiptPostings) AdvanceCreditStanding(
 		return ports.CreditStandingAdvanceInvalid, fmt.Errorf("advance credit standing: %w", err)
 	}
 
-	tag, err := executor.Exec(ctx,
-		`INSERT INTO settlement_accounting.credit_standing
-			(tenant_id, legal_entity, account_id, currency, limit_minor, overdue, as_of)
-		 VALUES ($1, $2, $3, $4, 0, $5, $6)
-		 ON CONFLICT ON CONSTRAINT credit_standing_pkey DO UPDATE
-		    SET overdue = EXCLUDED.overdue,
-		        as_of = EXCLUDED.as_of
-		  WHERE EXCLUDED.as_of > settlement_accounting.credit_standing.as_of`,
+	var before, after *bool
+	err = executor.QueryRow(ctx,
+		`WITH prior AS (
+		     SELECT overdue
+		       FROM settlement_accounting.credit_standing
+		      WHERE tenant_id = $1 AND legal_entity = $2 AND account_id = $3 AND currency = $4
+		 ), written AS (
+		     INSERT INTO settlement_accounting.credit_standing
+		         (tenant_id, legal_entity, account_id, currency, limit_minor, overdue, as_of)
+		     VALUES ($1, $2, $3, $4, 0, $5, $6)
+		     ON CONFLICT ON CONSTRAINT credit_standing_pkey DO UPDATE
+		        SET overdue = EXCLUDED.overdue,
+		            as_of = EXCLUDED.as_of
+		      WHERE EXCLUDED.as_of > settlement_accounting.credit_standing.as_of
+		     RETURNING overdue
+		 )
+		 SELECT (SELECT overdue FROM prior), (SELECT overdue FROM written)`,
 		tenant.String(),
 		scope.LegalEntity().String(),
 		scope.Account().String(),
 		scope.Currency().String(),
 		overdue,
 		asOf.UTC(),
-	)
+	).Scan(&before, &after)
 	if err != nil {
 		return ports.CreditStandingAdvanceInvalid, fmt.Errorf("advance credit standing: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	switch {
+	case after == nil:
 		return ports.CreditStandingNotAdvanced, nil
+	case before == nil || (*before && !*after):
+		return ports.CreditStandingRaised, nil
+	default:
+		return ports.CreditStandingAdvanced, nil
 	}
-	return ports.CreditStandingAdvanced, nil
 }
 
 func scopeFrom(legalEntity, account, currency string) (domain.SettlementScope, error) {

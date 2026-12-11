@@ -69,11 +69,17 @@ describe('结算参数册表', () => {
     assert.deepEqual(payloadOf(monthEnd), { accountId: 'SYN-SA-01', kind: 'MONTHLY', closingMonthDay: 0, since: '2026-12-01' });
   });
 
-  it('截单时刻收 0 到 1439', () => {
+  it('截单时刻照钟点填 HH:MM，报文是当天第几分钟', () => {
     const form = registerOf('statement-arrangement').form;
-    assert.equal(buildGuidedPayload(form, { accountId: 'SYN-SA-01', timeZone: 'Asia/Shanghai', cutoffMinute: '1440' }).ok, false);
-    const built = buildGuidedPayload(form, { accountId: 'SYN-SA-01', timeZone: 'Asia/Shanghai', cutoffMinute: '1080' });
+    const cutoff = form.fields.find((field) => field.path === 'cutoffMinute');
+    assert.equal(cutoff?.kind, 'minute-of-day');
+    for (const wrong of ['1080', '24:00', '18:60', '8:00']) {
+      assert.equal(buildGuidedPayload(form, { accountId: 'SYN-SA-01', timeZone: 'Asia/Shanghai', cutoffMinute: wrong }).ok, false, wrong);
+    }
+    const built = buildGuidedPayload(form, { accountId: 'SYN-SA-01', timeZone: 'Asia/Shanghai', cutoffMinute: '18:00' });
     assert.equal(payloadOf(built).cutoffMinute, 1080);
+    assert.equal(payloadOf(buildGuidedPayload(form, { accountId: 'SYN-SA-01', timeZone: 'Asia/Shanghai', cutoffMinute: '00:00' })).cutoffMinute, 0);
+    assert.equal(payloadOf(buildGuidedPayload(form, { accountId: 'SYN-SA-01', timeZone: 'Asia/Shanghai', cutoffMinute: '23:59' })).cutoffMinute, 1439);
   });
 });
 
@@ -86,6 +92,8 @@ describe('结算参数的显示', () => {
 
   it('截单时刻、周截日与月截日说成人话', () => {
     assert.equal(parameterCellText('cutoff_minute', '1080'), '18:00');
+    assert.equal(parameterCellText('cutoff_minute', '0'), '00:00');
+    assert.equal(parameterCellText('cutoff_minute', '1440'), '1440');
     assert.equal(parameterCellText('closing_weekday', '1'), '星期一');
     assert.equal(parameterCellText('closing_month_day', '0'), '月末');
     assert.equal(parameterCellText('adopt_estimated', 'true'), '采用');

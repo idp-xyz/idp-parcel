@@ -50,6 +50,18 @@ var warehouseDecisionsAdmittedByLiteral = []DecisionKind{
 	DecisionReturnRecordOnBehalf,
 }
 
+// decisionsAskedByNoFace 是认证时不判准入范围的决定种类：平台运维与试点治理的登记动作。治理登记不能要准入——开通准入的正是
+// 它们，要了就谁也开不了第一扇门；重新投递不形成新的生产事实。它们在运营决定词下的那一对没有哪一口问，记 Asked 为假，准入
+// 现状不把它们列成「未放行」。
+var decisionsAskedByNoFace = []DecisionKind{
+	DecisionEnvelopeRedelivery,
+	DecisionGovernanceAdmissionOpening,
+	DecisionGovernanceSuspension,
+	DecisionGovernanceProposal,
+	DecisionGovernanceConfirmation,
+	DecisionGovernanceProposalWithdrawal,
+}
+
 // AdmissionRequirementCatalogue 交回准入范围对照收得下的每一对准入要求，按族、再按各词表的次序排。它是 checkAdmissionRequirement
 // 的判据本身，也是准入现状逐对作答的那份清单：对照登得进的就是要判的，两边不会一边多一对。各族的词只从各自的唯一来源取
 // （DecisionKinds、externalFactTypes、customerCapabilitiesAdmittedAtMint、workFactKindsAdmittedAtMint、
@@ -68,7 +80,7 @@ func AdmissionRequirementCatalogue() []CataloguedAdmissionRequirement {
 	}
 	for _, kind := range DecisionKinds() {
 		add(AdmissionFamilyOperationDecision, CapabilityOperationDecision.String(), kind.String(),
-			!slices.Contains(warehouseDecisionsAdmittedByLiteral, kind))
+			!slices.Contains(warehouseDecisionsAdmittedByLiteral, kind) && !slices.Contains(decisionsAskedByNoFace, kind))
 	}
 	for _, kind := range warehouseDecisionsAdmittedByLiteral {
 		add(AdmissionFamilyWarehouseDecision, kind.String(), kind.String(), true)

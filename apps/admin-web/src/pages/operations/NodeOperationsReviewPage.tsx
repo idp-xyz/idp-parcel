@@ -46,6 +46,8 @@ import {
   type RecheckAvailability,
 } from './identity-recheck';
 import { IdentityDispositionPanel } from './IdentityDispositionPanel';
+import { MarkSupplementAnswerNote, MarkSupplementForm, type SupplementAnswer } from './MarkSupplementForm';
+import { describeMarkSupplementAnswer, type SupplementAvailability } from './mark-supplement';
 import { DeliveryPreAdvicesSection } from './DeliveryPreAdvicesSection';
 import { DeliveryHandoverNotesSection } from './DeliveryHandoverNotesSection';
 
@@ -55,8 +57,10 @@ const info = moduleInfoById['node-operations-review'];
 /**
  * 节点作业的治理查阅面。五区栏目取 node-operations CONTEXT.md 原词。实时现场作业
  * （扫描/点验/装卸）属一线作业端（ADR-0021），本页只查阅已发生的作业事实，不下发
- * 任务、不录事实、不确认身份。写动作只在待识别实物区，两样都是运营决定：「重核」（POST
+ * 任务、不录事实、不确认身份。写动作只在待识别实物区，三样都是运营决定：「重核」（POST
  * /node-operations/identity-rechecks，ADR-0199 决定三）叫服务端按存下的号再问 parcel-shipment 一次，身份照旧由那边答；
+ * 「补录号码」（POST /node-operations/mark-supplements）在号填错、录成运单号或货上另有号码时照货物补上货上的号，原样扫到的号照留，
+ * 补完服务端按补录的号再问一次，身份同样由那边答；
  * 「处置」（POST /node-operations/identity-dispositions，UC-NO-004）在一件判身份冲突的实物的处置候选里指定一件或确认都不是，
  * 候选都出自 parcel-shipment 的身份核对答复，不改正式包裹身份。
  *
@@ -79,6 +83,8 @@ interface ReviewRow {
   values: Readonly<Record<string, string>>;
   /** 只在待识别实物区的行上在场：「重核」动作能不能发起。 */
   recheck?: RecheckAvailability;
+  /** 只在待识别实物区的行上在场：「补录号码」能不能发起。 */
+  supplement?: SupplementAvailability;
 }
 
 function col(
@@ -265,7 +271,7 @@ const sections: ReviewSection[] = [
     id: 'unidentified-items',
     word: '待识别货物',
     registry: 'unidentified-item',
-    keywordHint: '搜货物标签、网点编码、扫到的号、作业来源',
+    keywordHint: '搜货物标签、网点编码、扫到的号或补录的号、作业来源',
     status: { labelKey: 'pendingCause' },
     // 待识别实物与实物身份候选、冲突是本上下文拥有的对象(CONTEXT)。正式包裹及其身份由
     // parcel-shipment 给出,「正式包裹关联」一列只放登记时已有的关联引用;识别成功不回写本行
@@ -288,6 +294,8 @@ const sections: ReviewSection[] = [
       col('node', '网点'),
       col('pendingCause', '为什么认不出'),
       col('externalMark', '扫到的号（原样）', { mono: true }),
+      // 补录的号紧挨原样扫到的号：两样分开写，看的人分得清哪个是现场扫到的、哪个是事后照货物补的；此刻身份核对问的是补录的号。
+      col('markSupplement', '补录的号', { mono: true }),
       col('candidates', '可能是哪件'),
       // 身份核对一列紧挨候选：未核对那一行候选是空的，这一列说它是没问到、不是查无此号（ADR-0199 决定五）。
       col('identityCheck', '核对过没有'),
@@ -390,6 +398,7 @@ function RegistrySection({
   const [status, setStatus] = useState(allStatuses);
   const [refine, setRefine] = useState('');
   const [recheck, setRecheck] = useState<RecheckState | null>(null);
+  const [supplementAnswer, setSupplementAnswer] = useState<SupplementAnswer | null>(null);
   const mayRecheck = useMayMakeDecision(pendingIdentityRecheckDecision);
   const mayEnterReception = useMayMakeDecision(manualReceptionDecision);
   const mayEnterMeasurement = useMayMakeDecision(manualMeasurementDecision);
@@ -450,6 +459,48 @@ function RegistrySection({
   };
 
   /**
+   * 待识别货物右栏的「补录号码」。不能发起的行照说为什么；没有「手工登记收寄」授予时照说缺哪一种，不摆按钮（ADR-0315）。答复挂在页面上、
+   * 按判断版本对回那一行：补录追加了一版就重读列表，那一行有了接续、表单收起，答复照样留在它下面。
+   */
+  const supplementActions = (row: ReviewRow) => {
+    const availability = row.supplement;
+    if (!availability) return null;
+    const answered =
+      supplementAnswer && supplementAnswer.judgmentVersion === row.values.judgmentVersion ? (
+        <MarkSupplementAnswerNote mark={supplementAnswer.mark} answer={supplementAnswer.answer} />
+      ) : null;
+    let entry: ReactNode;
+    if (availability.kind === 'unavailable') {
+      entry = <p className="type-body text-idpxyz-breadcrumb">补录号码：{availability.reason}</p>;
+    } else if (!mayEnterReception) {
+      entry = <p className="type-body text-idpxyz-breadcrumb">{hiddenDecisionHint('补录号码', labelFor(manualReceptionDecision))}</p>;
+    } else {
+      entry = (
+        <MarkSupplementForm
+          key={availability.judgmentVersion}
+          judgmentVersion={availability.judgmentVersion}
+          onAnswered={(next) => {
+            setSupplementAnswer(next);
+            if (next.answer.kind === 'outcome' && describeMarkSupplementAnswer(next.answer.body, next.mark).landed) refresh();
+          }}
+        />
+      );
+    }
+    return (
+      <div className="space-y-2">
+        {entry}
+        {answered}
+      </div>
+    );
+  };
+  const unidentifiedActions = (row: ReviewRow) => (
+    <div className="space-y-3">
+      {recheckActions(row)}
+      {supplementActions(row)}
+    </div>
+  );
+
+  /**
    * 称重量方的右栏动作：「作废这一笔」。已作废的行照说要改数就再登一笔；没有「录入称重量方」授予时照说缺哪一种，不摆按钮（ADR-0315）。
    */
   const measurementActions = (row: ReviewRow) => {
@@ -462,7 +513,7 @@ function RegistrySection({
     );
   };
   const detailActions = (row: ReviewRow) =>
-    section.id === 'unidentified-items' ? recheckActions(row) : section.id === 'measurements' ? measurementActions(row) : undefined;
+    section.id === 'unidentified-items' ? unidentifiedActions(row) : section.id === 'measurements' ? measurementActions(row) : undefined;
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">

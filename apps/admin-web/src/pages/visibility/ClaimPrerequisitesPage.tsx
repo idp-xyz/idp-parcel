@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { ListPageTemplate, type ListColumn } from '../../templates';
-import { MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { shortPrincipalRef } from '../../components/principal-ref';
 import { labelFor } from '../../vocabulary/status';
@@ -24,6 +24,7 @@ import {
   type VisibilityCatalogueConditions,
 } from './catalogue-api';
 import {
+  claimPrerequisiteFormHints,
   claimPrerequisiteKindLabels,
   claimPrerequisiteOutcomeLabels,
   claimPrerequisiteRefusalLabels,
@@ -33,7 +34,10 @@ import {
   type ClaimPrerequisiteKind,
 } from './case-presentation';
 import { exceptionViewState } from './exception-view-state';
+import { visibilityRegistrationForm } from './registration-forms';
+import { useVisibilityFormChoices } from './use-visibility-choices';
 import { PageOnlySearch } from './page-only';
+import { RefreshAction } from '../refresh-action';
 
 // 页面标题与主责出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['claim-prerequisites'];
@@ -108,6 +112,7 @@ function EligibilityTable() {
     <ListPageTemplate<ClaimEligibilityRecord>
       title={claimPrerequisiteKindLabels.CLAIM_ELIGIBILITY}
       description="每份客户合同可以索赔哪些类型。没有列在这里的合同还没有设定。"
+      headerActions={<RefreshAction onRefresh={retry} />}
       search={{ value: search, onChange: setSearch, placeholder: '搜合同、版本…' }}
       filters={<PageOnlySearch value={refine} onChange={setRefine} subject="索赔类型" />}
       filterSummary={answer?.kind === 'outcome' ? `本页 ${rows.length} 份合同` : undefined}
@@ -171,6 +176,7 @@ function AuthorizationTable({ names }: { names: PartyNames }) {
     <ListPageTemplate<ClaimAuthorizationRecord>
       title={claimPrerequisiteKindLabels.CLAIM_AUTHORIZATION}
       description="每个客户允许谁代他提出索赔。「不允许任何人代提」是一个明确的决定，不是没填。"
+      headerActions={<RefreshAction onRefresh={retry} />}
       search={{ value: search, onChange: setSearch, placeholder: '搜客户编码、版本…' }}
       filters={<PageOnlySearch value={refine} onChange={setRefine} subject="客户名称、申请人" />}
       filterSummary={answer?.kind === 'outcome' ? `本页 ${rows.length} 个客户` : undefined}
@@ -195,16 +201,27 @@ function AuthorizationTable({ names }: { names: PartyNames }) {
 
 const prerequisiteKinds: ClaimPrerequisiteKind[] = ['CLAIM_ELIGIBILITY', 'CLAIM_AUTHORIZATION'];
 
-const registrationTargets: RegistrationTarget[] = prerequisiteKinds.map((kind) => ({
-  id: kind,
-  label: claimPrerequisiteKindLabels[kind],
-  title: claimPrerequisiteRegistrationTitles[kind],
-  endpoint: `POST ${visibilityRegistrationEndpoints[kind]}`,
-  snapshotHint: claimPrerequisiteSnapshotHints[kind],
-  submit: (snapshot) => registerVisibilityCatalogue(kind, snapshot),
-  outcomeLabels: claimPrerequisiteOutcomeLabels,
-  refusalReasonLabels: claimPrerequisiteRefusalLabels,
-}));
+/** 两册逐格填写，表单底下留着粘贴快照的原文框。客户候选在这里读，没摆设定签就不读。 */
+function PrerequisiteRegistration() {
+  const choices = useVisibilityFormChoices();
+  const targets = useMemo(
+    (): RegistrationTarget[] =>
+      prerequisiteKinds.map((kind) => ({
+        id: kind,
+        label: claimPrerequisiteKindLabels[kind],
+        title: claimPrerequisiteRegistrationTitles[kind],
+        endpoint: `POST ${visibilityRegistrationEndpoints[kind]}`,
+        snapshotHint: claimPrerequisiteFormHints[kind],
+        form: visibilityRegistrationForm(kind, choices),
+        snapshotFallback: claimPrerequisiteSnapshotHints[kind],
+        submit: (snapshot) => registerVisibilityCatalogue(kind, snapshot),
+        outcomeLabels: claimPrerequisiteOutcomeLabels,
+        refusalReasonLabels: claimPrerequisiteRefusalLabels,
+      })),
+    [choices],
+  );
+  return <MultiRegistrationPanel moduleId="claim-prerequisites" targets={targets} problemNote={exceptionProblemNote} />;
+}
 
 /**
  * 索赔资格与授权：两签查阅，外加设定签（ADR-0085）。换名单走新版本，没有撤销，所以设定签只有新增一个动作。
@@ -214,25 +231,27 @@ export function ClaimPrerequisitesPage() {
   const names = usePartyNames();
   const mayWrite = useMayWriteRegistry();
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="eligibility" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="eligibility">{claimPrerequisiteKindLabels.CLAIM_ELIGIBILITY}</TabsTrigger>
-          <TabsTrigger value="authorization">{claimPrerequisiteKindLabels.CLAIM_AUTHORIZATION}</TabsTrigger>
-          {mayWrite ? <TabsTrigger value="register">新增设定</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent value="eligibility" className={tabContent}>
-          <EligibilityTable />
-        </TabsContent>
-        <TabsContent value="authorization" className={tabContent}>
-          <AuthorizationTable names={names} />
-        </TabsContent>
-        {mayWrite ? (
-          <TabsContent value="register" className={tabContent}>
-            <MultiRegistrationPanel moduleId="claim-prerequisites" targets={registrationTargets} problemNote={exceptionProblemNote} />
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs defaultValue="eligibility" className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="eligibility">{claimPrerequisiteKindLabels.CLAIM_ELIGIBILITY}</TabsTrigger>
+            <TabsTrigger value="authorization">{claimPrerequisiteKindLabels.CLAIM_AUTHORIZATION}</TabsTrigger>
+            {mayWrite ? <TabsTrigger value="register">新增设定</TabsTrigger> : null}
+          </TabsList>
+          <TabsContent value="eligibility" className={tabContent}>
+            <EligibilityTable />
           </TabsContent>
-        ) : null}
-      </Tabs>
-    </div>
+          <TabsContent value="authorization" className={tabContent}>
+            <AuthorizationTable names={names} />
+          </TabsContent>
+          {mayWrite ? (
+            <TabsContent value="register" className={tabContent}>
+              <PrerequisiteRegistration />
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

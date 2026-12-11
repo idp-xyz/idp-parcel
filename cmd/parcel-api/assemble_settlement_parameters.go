@@ -10,6 +10,7 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
+	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
 	sapartycommercial "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/partycommercial"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
@@ -77,6 +78,16 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 		return fail("结算账户登记", err)
 	}
 	accountHandler.WithEnabledCurrencies(enabledCurrencies)
+	// 新登记的应收账户要对得上已发布的结算政策（用户 2026-12-10 定）：政策读口归参与方与商业，经适配器只读它的各版本。
+	commercialCatalogue, err := pcpostgres.NewOperationsCatalogue(db)
+	if err != nil {
+		return fail("结算政策读口", err)
+	}
+	publishedPolicies, err := sapartycommercial.NewPublishedSettlementPolicies(commercialCatalogue)
+	if err != nil {
+		return fail("结算政策读口", err)
+	}
+	accountHandler.WithPublishedSettlementPolicies(publishedPolicies)
 	catalogues, err := sapostgres.NewSettlementCatalogues(db)
 	if err != nil {
 		return fail("结算读口册", err)
@@ -275,9 +286,14 @@ func (registrar *settlementParameterRegistrar) RegisterParameter(ctx context.Con
 	}
 	// 以下几格事务已回滚、什么都没落，答案按恢复动作分：先办别的事、改报文，余下是没形成答案。
 	var notEnabled *application.CurrencyNotEnabledError
+	var offPolicy *application.SettlementPolicyNotAcceptedError
 	switch {
 	case errors.As(err, &notEnabled):
 		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterCurrencyDisabled, Detail: notEnabled.Error()}, nil
+	case errors.As(err, &offPolicy):
+		return settlementhttp.ParameterAnswer{
+			Outcome: settlementhttp.ParameterInputNotAccepted, Detail: offPolicy.Cause(), Field: offPolicy.Field(),
+		}, nil
 	case errors.Is(err, sadomain.ErrCatalogueTargetMissing):
 		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterTargetMissing, Detail: "指向的结算账户还不在账户册上，先登记账户"}, nil
 	case errors.Is(err, sadomain.ErrNotReceivableAccount):

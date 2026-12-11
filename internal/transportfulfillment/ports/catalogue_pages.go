@@ -156,6 +156,36 @@ var DeliveryDispatchPendingPages = cataloguepage.MustCatalogue(cataloguepage.Spe
 	Selectors:   []string{RecordsRegistrySelector},
 })
 
+// OpenDeliveryTaskPages 是未结束的末端派送任务册（registry=open-delivery-task）的声明。
+//
+// 只列开着的末端派送任务：这一册给照签收单登派送结果的人挑任务用，结束了的任务登不进结果，揽收任务走揽收那条路。行标识是任务。
+// 缺省序是建任务时刻倒序（刚建的在前），另可按派送窗口起排。不放筛选维：q 在任务、收件地点与货上做字面包含就够挑。
+var OpenDeliveryTaskPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name: "transport-fulfillment-records/open-delivery-task",
+	Sorts: []cataloguepage.SortDimension{
+		{Name: "openedAt", Kind: cataloguepage.Instant},
+		{Name: "windowFrom", Kind: cataloguepage.Instant},
+	},
+	DefaultSort: cataloguepage.Sort{Field: "openedAt", Descending: true},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+	Selectors:   []string{RecordsRegistrySelector},
+})
+
+// DeliveredAttemptPages 是有妥投的派送尝试册（registry=delivered-attempt）的声明。
+//
+// 只列至少有一件此刻是妥投的派送尝试（待确认之后更正成妥投的也算）：这一册给照签收单登有效交付的人挑尝试用，一件都没妥投的尝试
+// 登不出交付。行标识是尝试。缺省序是到场时刻倒序，另可按计划窗口起排。
+var DeliveredAttemptPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name: "transport-fulfillment-records/delivered-attempt",
+	Sorts: []cataloguepage.SortDimension{
+		{Name: "arrivedAt", Kind: cataloguepage.Instant},
+		{Name: "plannedFrom", Kind: cataloguepage.Instant},
+	},
+	DefaultSort: cataloguepage.Sort{Field: "arrivedAt", Descending: true},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+	Selectors:   []string{RecordsRegistrySelector},
+})
+
 // DeliveryDispatchReaskCadencePages 是重问间隔册（registry=delivery-dispatch-reask-cadence）的声明。
 //
 // 一行一版，行标识是版本。缺省序是登记时刻倒序，与迁移前同一口径：第一行就是生效的那一版。只有登记时刻一维可排，不放筛选维。

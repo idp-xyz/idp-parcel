@@ -55,6 +55,7 @@ import (
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	pcapplication "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	"go.idp.xyz/idp-parcel/internal/platform/dispatch"
+	"go.idp.xyz/idp-parcel/internal/platform/dispatch/dispatchpg"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	sacustoms "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/customscompliance"
@@ -101,6 +102,10 @@ type dispatchSettings struct {
 	purpose         nrdomain.ServicePurpose
 	deliveryTimeout time.Duration
 	config          dispatch.Config
+	// undecidedBackoffCeiling 与 undecidedHorizon 是停放之后未决自动重投的节奏（dispatch.RedrivePolicy 的同名两格）：退避封顶多久、
+	// 自动重投到哪一天为止。与其余各格一样必填：一份等不到依赖的信封要转多久才交给人，是部署方要说出口的数。
+	undecidedBackoffCeiling time.Duration
+	undecidedHorizon        time.Duration
 	// warehouseFulfillment 是仓配履约的部署开关（ADR-0375 决定四），在 settingsFromEnv 里读一次。它不是必填：产品不带仓配
 	// 也是完整的，缺省为关；关着时仓配的路一路都不登记（registerWarehouseFulfillmentRoutes）。
 	warehouseFulfillment bool
@@ -114,6 +119,9 @@ const (
 	envLeaseFor        = "IDP_PARCEL_DISPATCH_LEASE"
 	envMaxAttempts     = "IDP_PARCEL_DISPATCH_MAX_ATTEMPTS"
 	envRetryAfter      = "IDP_PARCEL_DISPATCH_RETRY_AFTER"
+	// 停放之后未决自动重投的退避封顶与期限（见 dispatchSettings 的同名两格）。
+	envUndecidedBackoffCeiling = "IDP_PARCEL_DISPATCH_UNDECIDED_BACKOFF_CEILING"
+	envUndecidedHorizon        = "IDP_PARCEL_DISPATCH_UNDECIDED_HORIZON"
 )
 
 func settingsFromEnv(getenv func(string) string) (dispatchSettings, error) {
@@ -151,6 +159,12 @@ func settingsFromEnv(getenv func(string) string) (dispatchSettings, error) {
 		return dispatchSettings{}, err
 	}
 	settings.config.MaxAttempts = uint32(attempts)
+	if settings.undecidedBackoffCeiling, err = durationFromEnv(getenv, envUndecidedBackoffCeiling); err != nil {
+		return dispatchSettings{}, err
+	}
+	if settings.undecidedHorizon, err = durationFromEnv(getenv, envUndecidedHorizon); err != nil {
+		return dispatchSettings{}, err
+	}
 	// 开关不是必填项，读法在 warehouseswitch 一处：parcel-api 读的是同一个变量、同一条规则。
 	settings.warehouseFulfillment = warehouseswitch.Enabled(getenv)
 	return settings, nil
@@ -715,30 +729,27 @@ var chargeOccurrenceFormedUndecidedSentinels = []error{
 // 登记一个接不住的比不登记更糟。其余已发布但无消费者的类型照旧撞 `dispatch.no_subscriber`。
 // options 用变参收：多数调用点（含各真库装配用例）不需要观察口，变参让它们一个都不必改，
 // 与 dispatch.NewDispatcher 那一处同一手法（ADR-0095 Decision 四）。
-func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispatch.Option) (Beat, error) {
-	if db == nil {
-		return nil, errors.New("parcel-dispatch: framework db is required")
-	}
+// dispatchSourcesFor 开好各路构造消费者时共用的件。路由表的覆盖用例（本产品发出的每一类事件要么有路、要么登为终局事实）
+// 照同一份件展开路由表，所以与 wireDispatcher 共用这一处，不各开一遍。
+func dispatchSourcesFor(db *bentopg.DB, settings dispatchSettings) (dispatchSources, error) {
 	clock := systemClock{}
-
 	outboxStore, err := outbox.NewStore(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: outbox store: %w", err)
+		return dispatchSources{}, fmt.Errorf("parcel-dispatch: outbox store: %w", err)
 	}
 	inboxStore, err := inbox.NewStore(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: inbox store: %w", err)
+		return dispatchSources{}, fmt.Errorf("parcel-dispatch: inbox store: %w", err)
 	}
 	documentNumbers, err := buildDocumentNumbers(db)
 	if err != nil {
-		return nil, err
+		return dispatchSources{}, err
 	}
 	projectionDerive, err := newTenantBoundProjectionDerive(db, outboxStore, clock, documentNumbers)
 	if err != nil {
-		return nil, err
+		return dispatchSources{}, err
 	}
-
-	routes, err := assembleRoutes(dispatchSources{
+	return dispatchSources{
 		db:               db,
 		outbox:           outboxStore,
 		inbox:            inboxStore,
@@ -746,18 +757,48 @@ func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispat
 		clock:            clock,
 		projectionDerive: projectionDerive,
 		documentNumbers:  documentNumbers,
-	})
+	}, nil
+}
+
+func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispatch.Option) (Beat, error) {
+	if db == nil {
+		return nil, errors.New("parcel-dispatch: framework db is required")
+	}
+	sources, err := dispatchSourcesFor(db, settings)
 	if err != nil {
 		return nil, err
 	}
-	publisher, err := dispatch.NewDirectPublisher(routes, settings.deliveryTimeout, settings.config)
+	clock, outboxStore, inboxStore := sources.clock, sources.outbox, sources.inbox
+	documentNumbers, projectionDerive := sources.documentNumbers, sources.projectionDerive
+
+	routes, err := assembleRoutes(sources)
+	if err != nil {
+		return nil, err
+	}
+	publisher, err := dispatch.NewDirectPublisher(routes, settings.deliveryTimeout, settings.config, settings.terminalEventTypes()...)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: direct publisher: %w", err)
 	}
 
-	dispatcher, err := dispatch.NewDispatcher(outboxStore, outboxStore, publisher, clock, settings.config, options...)
+	// 预算耗尽的信封停放到派发器自己的表里（dispatch.WithAbandonmentLedger），由同一只发布通道接着送：未决的到点自动重投，
+	// 别的等人在「事件投递」页上决定重新投递。停放表与 outbox 是同一个 db，停放才并得进框架落 ABANDONED 的那一笔。
+	parked, err := dispatchpg.NewParkedDeliveries(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: parked deliveries: %w", err)
+	}
+	policy := settings.redrivePolicy()
+	dispatcherOptions := append(append([]dispatch.Option{}, options...), dispatch.WithAbandonmentLedger(parked, db.Transactor(), policy))
+	dispatcher, err := dispatch.NewDispatcher(outboxStore, outboxStore, publisher, clock, settings.config, dispatcherOptions...)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: dispatcher: %w", err)
+	}
+	redriver, err := dispatch.NewRedriver(parked, db.Transactor(), publisher, clock, policy, settings.config.Limit, settings.config.LeaseFor, options...)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: redriver: %w", err)
+	}
+	gaps, err := dispatch.NewAssemblyGapSettler(parked, db.Transactor(), publisher, clock)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: assembly gap settler: %w", err)
 	}
 	cycles, err := cutOffStatementsOnCycle(db, outboxStore, clock, documentNumbers.Assigner)
 	if err != nil {
@@ -771,16 +812,36 @@ func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispat
 	if err != nil {
 		return nil, err
 	}
+	// 「受理没有跑起来」的再驱拍子要与消费门同一条接受判断链：这里再装一遍那一组门取它的链处理方，各件都是 db 上的无状态包装。
+	chainGates, err := acceptanceChainConsumers(db, outboxStore, inboxStore, settings, clock)
+	if err != nil {
+		return nil, err
+	}
+	stalledAcceptances, err := pspostgres.NewAcceptanceReruns(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: acceptance reruns: %w", err)
+	}
 	operatingRederive, err := rederiveDirectOperatingOnBeat(db, outboxStore, clock)
 	if err != nil {
 		return nil, err
 	}
 	return dispatchBesideSlowBeats{
-		Beat: caseNumberingRedriveBeat{
-			inner:      cycleCutBeat{dispatch: dispatcher, cycles: cycles, transactor: db.Transactor()},
-			derive:     projectionDerive,
-			redrive:    caseNumberingRedrive,
-			transactor: db.Transactor(),
+		Beat: parkedRedriveBeat{
+			inner: &stalledAcceptanceRedriveBeat{
+				inner: caseNumberingRedriveBeat{
+					inner:      cycleCutBeat{dispatch: dispatcher, cycles: cycles, transactor: db.Transactor()},
+					derive:     projectionDerive,
+					redrive:    caseNumberingRedrive,
+					transactor: db.Transactor(),
+				},
+				due:        stalledAcceptances,
+				chain:      chainGates.chain,
+				transactor: db.Transactor(),
+				clock:      clock,
+				quiet:      stalledAcceptanceQuiet(settings),
+			},
+			gaps:     gaps,
+			redriver: redriver,
 		},
 		trackingPull:      trackingPullBeat{pull: trackingPull},
 		operatingRederive: operatingRederive,
@@ -832,6 +893,13 @@ type acceptanceChainGates struct {
 	controlReleaseRefusalHandled  dispatch.Consumer
 	// pricingParameterRegistration 收计价「参数已登记」（ADR-0383 决定二）。
 	pricingParameterRegistration dispatch.Consumer
+	// networkDefinitionRegistration 收网络路由「网络定义已登记」：解开可达性判断停在网络定义还没登的那一停。
+	networkDefinitionRegistration dispatch.Consumer
+	// operationalPositionRaised 收结算「运营余额或信用状况已上调」：解开财务控制停在余额、信用状况从没登过的那一停。
+	operationalPositionRaised dispatch.Consumer
+	// chain 是各扇门共用的那一只链处理方，交给「受理没有跑起来」的再驱拍子（stalledAcceptanceRedriveBeat）：拍子重跑的必须是与
+	// 消费门同一条链，另装一份就有了两处装配。
+	chain *psapplication.AdvanceAcceptanceChainHandler
 }
 
 // operatorRegistrationRedrivePageSize 是登记续办门每次向`等待运营登记`队列要多少行。它不是
@@ -961,15 +1029,17 @@ func acceptanceChainConsumers(
 			Requests:     requests,
 			Commercial:   commercial,
 			Reachability: reachability,
-			Judgments:    judgments,
-			Recorder:     judgments,
-			Release:      pspostgres.NewSavepointedControlRelease(db, control),
-			Refusals:     refusals,
-			ScopeLock:    pssettlement.NewControlScopeLocks(scopeLocks),
-			Downstream:   downstream,
-			Supplement:   supplementHandoff,
-			Identities:   identities,
-			Clock:        clock,
+			// 重校答换代或未找回时就地重判，问的是可达性那一步的同一个权威。
+			Rejudge:    reachability,
+			Judgments:  judgments,
+			Recorder:   judgments,
+			Release:    pspostgres.NewSavepointedControlRelease(db, control),
+			Refusals:   refusals,
+			ScopeLock:  pssettlement.NewControlScopeLocks(scopeLocks),
+			Downstream: downstream,
+			Supplement: supplementHandoff,
+			Identities: identities,
+			Clock:      clock,
 			// 链开头放被取代各版那一步读：凭留痕认出已处理的拒收并放行。
 			RefusalHandlings: refusalHandlings,
 		}),
@@ -1011,6 +1081,20 @@ func acceptanceChainConsumers(
 	if err != nil {
 		return none, fmt.Errorf("parcel-dispatch: pricing parameter resume consumer: %w", err)
 	}
+	// 「网络定义已登记」那一份：发布侧是 network-routing 网络目录登记的事务边界（在线登记口与 parcel-network-register），
+	// 解开的是可达性判断停在网络定义还没登的等待——网点目录是空的，或判断时点没有适用的路线策略。队列读口同上。
+	networkDefinitionRegistration, err := psinbox.NewNetworkDefinitionRegisteredConsumer(
+		db.Transactor(), inboxStore, requests, chain, operatorRegistrationRedrivePageSize)
+	if err != nil {
+		return none, fmt.Errorf("parcel-dispatch: network definition resume consumer: %w", err)
+	}
+	// 「运营余额或信用状况已上调」那一份：发布侧是 settlement-accounting 重算余额的事务边界（收款映射、费用确认收口、取消份额
+	// 释放、调整），解开的是财务控制停在这个结算作用域还从没有过余额或信用状况的等待。队列读口同上。
+	operationalPositionRaised, err := psinbox.NewOperationalPositionRaisedConsumer(
+		db.Transactor(), inboxStore, requests, chain, operatorRegistrationRedrivePageSize)
+	if err != nil {
+		return none, fmt.Errorf("parcel-dispatch: operational position resume consumer: %w", err)
+	}
 	// ADR-0106 Decision 三的续办门：PS「新提交版本已形成」信封 → 同一条链拿新版本的任务再驱一拍，
 	// 停在`等待受控补充`的那一版已随入账留在库里。发布侧是 cmd/parcel-api 受控补充的事务边界壳。
 	submissionVersionFormed, err := psinbox.NewSubmissionVersionFormedConsumer(db.Transactor(), inboxStore, chain)
@@ -1033,6 +1117,9 @@ func acceptanceChainConsumers(
 		submissionVersionFormed:       submissionVersionFormed,
 		controlReleaseRefusalHandled:  controlReleaseRefusalHandled,
 		pricingParameterRegistration:  pricingParameterRegistration,
+		networkDefinitionRegistration: networkDefinitionRegistration,
+		operationalPositionRaised:     operationalPositionRaised,
+		chain:                         chain,
 	}, nil
 }
 
@@ -1371,43 +1458,63 @@ func acceptanceConsumer(
 	settings dispatchSettings,
 	clock systemClock,
 ) (dispatch.Consumer, error) {
-	evidence, err := initialRouteEvidence(db, clock, customsApplicabilitySource(db))
+	decisions, _, _, err := routeOnAcceptance(db, outboxStore, settings, clock)
 	if err != nil {
 		return nil, err
 	}
+	consumer, err := nrinbox.NewAcceptanceConsumer(db.Transactor(), inboxStore, decisions)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: acceptance consumer: %w", err)
+	}
+	return consumer, nil
+}
+
+// routeOnAcceptance 装接受决定那一路的处理方。受理那一拍与「没定出路线」的重驱共用这一只的装法：重驱按受理那一拍原样
+// 再跑（nrparcelshipment.NotFormedRedriveAdapter），装法一分家，两拍的证据、取数与交接就不是同一套。另交回委托仓储与
+// 初始路由库，重驱要拿它们反查当前已接受委托、列未形成登记。
+func routeOnAcceptance(
+	db *bentopg.DB,
+	outboxStore *outbox.Store,
+	settings dispatchSettings,
+	clock systemClock,
+) (*nrparcelshipment.RouteOnAcceptanceAdapter, *pspostgres.ShipmentRequests, *nrpostgres.InitialRoutes, error) {
+	evidence, err := initialRouteEvidence(db, clock, customsApplicabilitySource(db))
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	routeStore, err := nrpostgres.NewInitialRoutes(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: initial route store: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: initial route store: %w", err)
 	}
 	handoffLog, err := nrpostgres.NewRouteHandoffLogs(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: route handoff log: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: route handoff log: %w", err)
 	}
 	identities, err := nrpostgres.NewRouteIdentities(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: route identities: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: route identities: %w", err)
 	}
 	downstream, err := nrpostgres.NewOutboxInitialRouteHandoff(db, outboxStore, clock)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: initial route handoff: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: initial route handoff: %w", err)
 	}
 	closures, err := pcpostgres.NewCommercialResolutions(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: commercial resolutions: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: commercial resolutions: %w", err)
 	}
 	// 适用性闭包标识从已接受解析回指（ADR-0064），不再要一份判断键到 RES 的实例映射。
 	// 解析库没有 SYN-RES-01 那一行时 found=false，视图答依赖不可用——不要默认适用，
 	// 也不要为纵向变绿去种服务产品。
 	applicability, err := nrpartycommercial.NewRoutingApplicability(closures)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: routing applicability: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: routing applicability: %w", err)
 	}
 
 	// 取数侧包 savepoint：一件包裹的成本读失败之后，编排还要重读证据做提交前重校，事务若已中毒，那一读跟着失败，未决原因
 	// 就被报成网络证据读不动。
 	costs, err := nrpostgres.NewSavepointedRouteCandidateCosts(db, routeCosts(db, clock))
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: initial route candidate costs savepoint: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: initial route candidate costs savepoint: %w", err)
 	}
 
 	routeHandler := nrapplication.NewCreateInitialRouteHandler(nrapplication.CreateInitialRouteDeps{
@@ -1424,21 +1531,17 @@ func acceptanceConsumer(
 
 	requests, err := pspostgres.NewShipmentRequests(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: shipment requests: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: shipment requests: %w", err)
 	}
 	cancellations, err := pspostgres.NewParcelCancellations(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: parcel cancellations for initial route: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: parcel cancellations for initial route: %w", err)
 	}
 	decisions, err := nrparcelshipment.NewRouteOnAcceptanceAdapter(requests, cancellations, routeHandler, settings.purpose)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: route on acceptance: %w", err)
+		return nil, nil, nil, fmt.Errorf("parcel-dispatch: route on acceptance: %w", err)
 	}
-	consumer, err := nrinbox.NewAcceptanceConsumer(db.Transactor(), inboxStore, decisions)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: acceptance consumer: %w", err)
-	}
-	return consumer, nil
+	return decisions, requests, routeStore, nil
 }
 
 // initialRouteEvidence 是初始路由与复核共用的证据视图：读版本化网络目录，选版时点取本上下文的
@@ -2664,8 +2767,13 @@ func formEstimatedCustomerChargeOnSellEvaluationConsumer(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: customer receipt postings for reweigh: %w", err)
 	}
+	reweighRaised, err := operationalPositionRaisedHandoff(db)
+	if err != nil {
+		return nil, err
+	}
 	reweigh := saapplication.NewRecordChargeAdjustmentHandler(saapplication.RecordChargeAdjustmentDeps{
 		Charges: charges, Adjustments: adjustments, Clock: clock, Balances: postings, Books: postings,
+		PositionRaised: reweighRaised,
 	})
 	parcelLocks, err := sapostgres.NewParcelConfirmationLocks(db)
 	if err != nil {
@@ -3350,6 +3458,11 @@ func requestBuyEvaluationOnChargeOccurrenceFormedConsumer(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: request buy evaluation on charge occurrence formed: %w", err)
 	}
+	rederive, err := sapostgres.NewDirectOperatingRederives(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: direct operating rederives: %w", err)
+	}
+	processing.WithSegmentRederive(rederive, clock)
 	consumer, err := sainbox.NewChargeOccurrenceFormedConsumer(db.Transactor(), inboxStore, processing)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: buy evaluation on charge occurrence formed consumer: %w", err)
@@ -3619,4 +3732,18 @@ func networkIntakeAdoption(
 			Decisions:     conflictDecisions,
 		}),
 	}, nil
+}
+
+// operationalPositionRaisedHandoff 装「运营余额或信用状况已上调」的交接口：本进程里重算余额的每一处（费用确认收口、取消份额释放、
+// 复重调整、仓储费用调整）都接同一只，余额头一回立起或往上推时同事务交信。
+func operationalPositionRaisedHandoff(db *bentopg.DB) (*sapostgres.OutboxOperationalPositionRaisedHandoff, error) {
+	store, err := outbox.NewStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: settlement outbox store: %w", err)
+	}
+	handoff, err := sapostgres.NewOutboxOperationalPositionRaisedHandoff(db, store, systemClock{})
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: operational position raised handoff: %w", err)
+	}
+	return handoff, nil
 }

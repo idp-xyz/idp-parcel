@@ -24,6 +24,13 @@ const dispositionLabels: Record<string, string> = {
   OBJECT_LEVEL_TAKEOVER: '对象级接管',
 };
 
+const optionsOf = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
+
+/** 提议阶段评审的表单里三组封闭码的选项，次序同上。 */
+export const stageOptions = optionsOf(stageLabels);
+export const verdictOptions = optionsOf(verdictLabels);
+export const dispositionOptions = optionsOf(dispositionLabels);
+
 export function stageLabel(code: string): string {
   return stageLabels[code] ?? code;
 }

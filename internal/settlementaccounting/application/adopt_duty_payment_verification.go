@@ -76,10 +76,37 @@ type SettlementInputResult struct {
 	adoption     ports.DutyPaymentVerificationAdoptionRecord
 	hasRecord    bool
 	continuation string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
 }
 
 func (result SettlementInputResult) Outcome() SettlementInputOutcome {
 	return result.outcome
+}
+
+// NotAcceptedCause 只在`未受理`时非空：一句话说哪一格不成立。
+func (result SettlementInputResult) NotAcceptedCause() string {
+	return result.cause
+}
+
+// NotAcceptedField 只在`未受理`且错在单独一格时非空：命令里那一格的名字。
+func (result SettlementInputResult) NotAcceptedField() string {
+	return result.field
+}
+
+func settlementInputNotAccepted(cause, field string) SettlementInputResult {
+	return SettlementInputResult{outcome: SettlementInputNotAccepted, cause: cause, field: field}
+}
+
+// settlementInputFieldRefusal 是引用四维里某一格没填：那一格与一句原因，由采用入口原样交回。
+type settlementInputFieldRefusal struct {
+	cause string
+	field string
+}
+
+func (refusal settlementInputFieldRefusal) Error() string {
+	return refusal.field + ": " + refusal.cause
 }
 
 // UndecidedReason 只在`未决`时非零。
@@ -111,15 +138,19 @@ func (handler *AssessAdvanceRecoveryHandler) AdoptDutyPaymentVerification(
 	// 不在这里拦，空租户会走到登记册撞 refs_not_blank 而被译成`未决`重投——重投不会长出租户来（与
 	// RequestBuyEvaluationHandler.Handle 对租户空白先答`未受理`同形）。
 	if strings.TrimSpace(command.TenantID.String()) == "" {
-		return SettlementInputResult{outcome: SettlementInputNotAccepted}, nil
+		return settlementInputNotAccepted("请求没带租户", ""), nil
 	}
 	verification, err := verificationReferenceFrom(command)
 	if err != nil {
-		return SettlementInputResult{outcome: SettlementInputNotAccepted}, nil
+		var refusal settlementInputFieldRefusal
+		if errors.As(err, &refusal) {
+			return settlementInputNotAccepted(refusal.cause, refusal.field), nil
+		}
+		return settlementInputNotAccepted("付款核对引用不成立：申报范围、税费义务、资金事实与核对版本四格都要填", ""), nil
 	}
 	adoption, err := domain.AdoptDutyPaymentVerification(verification, handler.deps.Clock.Now())
 	if err != nil {
-		return SettlementInputResult{outcome: SettlementInputNotAccepted}, nil
+		return settlementInputNotAccepted("采用不成立：引用四格要齐，采用时刻要有", ""), nil
 	}
 
 	key := ports.DutyPaymentVerificationAdoptionKey{TenantID: command.TenantID, Verification: verification}
@@ -153,19 +184,19 @@ func (handler *AssessAdvanceRecoveryHandler) AdoptDutyPaymentVerification(
 func verificationReferenceFrom(command AdoptDutyPaymentVerificationCommand) (domain.DutyPaymentVerificationReference, error) {
 	scope, err := domain.NewDeclarationScopeReference(command.Scope)
 	if err != nil {
-		return domain.DutyPaymentVerificationReference{}, err
+		return domain.DutyPaymentVerificationReference{}, settlementInputFieldRefusal{cause: "没填申报范围", field: "scope"}
 	}
 	duty, err := domain.NewTaxObligationReference(command.Duty)
 	if err != nil {
-		return domain.DutyPaymentVerificationReference{}, err
+		return domain.DutyPaymentVerificationReference{}, settlementInputFieldRefusal{cause: "没填税费义务", field: "duty"}
 	}
 	funds, err := domain.NewFundsFactReference(command.Funds)
 	if err != nil {
-		return domain.DutyPaymentVerificationReference{}, err
+		return domain.DutyPaymentVerificationReference{}, settlementInputFieldRefusal{cause: "没填资金事实", field: "funds"}
 	}
 	version, err := domain.NewDutyVerificationVersion(command.Version)
 	if err != nil {
-		return domain.DutyPaymentVerificationReference{}, err
+		return domain.DutyPaymentVerificationReference{}, settlementInputFieldRefusal{cause: "没填核对版本", field: "version"}
 	}
 	return domain.NewDutyPaymentVerificationReference(scope, duty, funds, version)
 }

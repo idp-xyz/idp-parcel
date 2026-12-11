@@ -112,6 +112,20 @@ func TestParameterRegistrationAnswersBusinessOutcomesWithOK(t *testing.T) {
 	}
 }
 
+// 未受理是 200 的业务答案，带原因与不成立的那一格：管理台照那一格的中文名示出来。
+func TestParameterRegistrationNamesTheFieldThatIsNotAccepted(t *testing.T) {
+	var got settlementhttp.ParameterRegistration
+	registrar := parameterRegistrarDouble{got: &got, answer: settlementhttp.ParameterAnswer{
+		Outcome: settlementhttp.ParameterInputNotAccepted, Detail: "币种与结算政策 SYN-SP-01（v1）上写的不同", Field: "currency",
+	}}
+	recorder := postParameter(t, registrar, "token", `{"kind":"settlement-account","document":{"accountId":"SYN-SA-01"}}`)
+	body := recorder.Body.String()
+	if recorder.Code != http.StatusOK || !strings.Contains(body, `"outcome":"INPUT_NOT_ACCEPTED"`) ||
+		!strings.Contains(body, `"field":"currency"`) || !strings.Contains(body, `"cause":"币种与结算政策 SYN-SP-01（v1）上写的不同"`) {
+		t.Fatalf("status = %d, body = %s", recorder.Code, body)
+	}
+}
+
 func TestParameterRegistrationWithoutAnAnswerIsNotACallerFault(t *testing.T) {
 	var got settlementhttp.ParameterRegistration
 	registrar := parameterRegistrarDouble{got: &got, err: errors.New("connection reset")}

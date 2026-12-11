@@ -34,12 +34,14 @@ import {
 } from './route-plan-cells';
 import { RerouteSuggestionsView } from './RerouteSuggestionsView';
 import { InitialRouteTiesView } from './InitialRouteTiesView';
+import { InitialRoutesNotFormedView } from './InitialRoutesNotFormedView';
 
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['route-plans'];
 
-// 路线规划，工作台形态：四本册（首次定路线 / 路线复核 / 改路建议 / 成本并列待裁）的签在工具条里切，前两册接
-// GET /route-plans 按 ?register= 分派，后两册各走自己的读口与决定口（RerouteSuggestionsView、InitialRouteTiesView）。
+// 路线规划，工作台形态：五本册（首次定路线 / 路线复核 / 改路建议 / 成本并列待裁 / 没定出路线）的签在工具条里切，前两册接
+// GET /route-plans 按 ?register= 分派，其余各走自己的读口（RerouteSuggestionsView、InitialRouteTiesView 带决定口，
+// InitialRoutesNotFormedView 只读、说该去哪一页登什么）。
 //
 // 行首是运营认的：哪票货（运单号，包裹号挂在下面）、哪个客户（名称从客户账户册转写，读不到显编码）、结论胶囊、
 // 路线一句话、时间。运单号按页上的委托标识经委托查阅取回（route-plan-cells 文件头）。委托标识、计划版本、受理基线、服务目的、
@@ -249,6 +251,7 @@ const routePlansViews: { id: RouteRegister; label: string }[] = [
   { id: 'reassessment', label: '路线复核' },
   { id: 'reroute-suggestion', label: '改路建议' },
   { id: 'initial-route-tie', label: '成本并列待裁' },
+  { id: 'initial-route-not-formed', label: '没定出路线' },
 ];
 
 const emptyDescription = '运单受理后，系统会为每件包裹定路线并在运输途中复核；有了这样的记录就会出现在这里。';
@@ -275,6 +278,7 @@ export function RoutePlansPage() {
   // 换册重挂：上一册的胶囊、只筛本页的框、表头先后、翻页位置与选中行不带进下一册；检索词在地址上，跟着留下。
   if (register === 'reroute-suggestion') return <RerouteSuggestionsView key={register} header={header} />;
   if (register === 'initial-route-tie') return <InitialRouteTiesView key={register} header={header} />;
+  if (register === 'initial-route-not-formed') return <InitialRoutesNotFormedView key={register} header={header} />;
   if (register === 'initial-route') return <InitialRoutesView key={register} header={header} />;
   return <ReassessmentsView key={register} header={header} />;
 }

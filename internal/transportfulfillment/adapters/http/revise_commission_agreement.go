@@ -91,6 +91,9 @@ type commissionAgreementRevisionResponse struct {
 	ContinuationReference string                           `json:"continuationReference,omitempty"`
 	AgreedSupplier        string                           `json:"agreedSupplier,omitempty"`
 	Revision              *commissionAgreementRevisionBody `json:"revision,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // commissionAgreementRevisionBody 逐字段透出一次换版：`revision` 是它在委托上的号（1 是提交那一版），`agreement` 与 `legalEntity` 是核过的
@@ -131,6 +134,8 @@ func writeCommissionAgreementRevisionOutcome(response http.ResponseWriter, resul
 		Outcome:               outcome,
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
+		Cause:                 result.NotAcceptedCause(),
+		Field:                 result.NotAcceptedField(),
 		AgreedSupplier:        result.AgreedSupplier(),
 	}
 	if revision, present := result.Revision(); present {

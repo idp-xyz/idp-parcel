@@ -247,6 +247,45 @@ var DeclarationPathPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Selectors: []string{"registry"},
 })
 
+// NodeCustomsZonePages 是节点关务区域册（GET /customs-ports-paths?registry=node-zone）的声明。
+//
+// 缺省序是节点升序，行标识是（节点、生效起点），决胜键与排序同向，同 CandidatePortPages。
+var NodeCustomsZonePages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name: "customs-ports-paths/node-zone",
+	Sorts: []cataloguepage.SortDimension{
+		{Name: "node", Kind: cataloguepage.Text},
+		{Name: "appliesFrom", Kind: cataloguepage.Instant},
+	},
+	DefaultSort: cataloguepage.Sort{Field: "node"},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Instant},
+	Selectors:   []string{"registry"},
+})
+
+// DutyPaymentGateRulePages 是税费付款规则册（GET /customs-gate-rules?registry=duty-payment）的声明。
+//
+// 键序、行标识与 action 一维同 GateConditionPages：规则挂在门禁目录行上，同一把三维键。
+var DutyPaymentGateRulePages = gateRulePages("customs-gate-rules/duty-payment")
+
+// WeightDiscrepancyGateRulePages 是毛重差异规则册（GET /customs-gate-rules?registry=weight-discrepancy）的声明，形同
+// DutyPaymentGateRulePages。
+var WeightDiscrepancyGateRulePages = gateRulePages("customs-gate-rules/weight-discrepancy")
+
+func gateRulePages(name string) *cataloguepage.Catalogue {
+	return cataloguepage.MustCatalogue(cataloguepage.Spec{
+		Name: name,
+		Sorts: []cataloguepage.SortDimension{
+			{Name: "scope", Kind: cataloguepage.Text},
+			{Name: "registeredAt", Kind: cataloguepage.Instant},
+		},
+		DefaultSort: cataloguepage.Sort{Field: "scope"},
+		Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text, cataloguepage.Text},
+		Filters: []cataloguepage.FilterDimension{
+			{Name: "action", Vocabulary: cataloguepage.Words[domain.GuardedAction]()},
+		},
+		Selectors: []string{"registry"},
+	})
+}
+
 // CredentialPages 是监管凭证册（GET /customs-credentials）的声明。
 //
 // 缺省序是凭证标识升序，行标识是凭证（主键）。凭证是不可变版本、没有状态一格，有效期是读者判读的事，不放筛选维。

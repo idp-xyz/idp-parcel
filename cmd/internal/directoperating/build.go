@@ -16,8 +16,10 @@ import (
 	sanodeoperations "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/nodeoperations"
 	saparcelpricing "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/parcelpricing"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
+	satransport "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/transportfulfillment"
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	saports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
+	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 )
 
 // Build 在 db 上装一只直接成本毛利派生编排。outboxStore 给经营结果与分摊结果的交接信封用；时钟由各进程交入。
@@ -112,5 +114,35 @@ func Build(db *bentopg.DB, outboxStore *outbox.Store, clock saports.Clock) (*saa
 		return fail("parcel priced weights", err)
 	}
 	handler.WithSharedAllocation(feeItemRules, weights)
+	segments, err := ParcelSegments(db)
+	if err != nil {
+		return fail("parcel segments", err)
+	}
+	handler.WithSegments(segments)
 	return handler, nil
+}
+
+// ParcelSegments 装按包裹读它走过的各段的读口：派生判成本到没到齐、分批重算按段展开包裹，用的是同一只。
+func ParcelSegments(db *bentopg.DB) (*satransport.ParcelSegments, error) {
+	standings, err := tfpostgres.NewSegmentCostStandings(db)
+	if err != nil {
+		return nil, fmt.Errorf("segment cost standings: %w", err)
+	}
+	facts, err := sapostgres.NewParcelDirectFacts(db)
+	if err != nil {
+		return nil, fmt.Errorf("facts: %w", err)
+	}
+	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
+	if err != nil {
+		return nil, fmt.Errorf("consolidation memberships: %w", err)
+	}
+	identities, err := nopostgres.NewIntakeIdentities(db)
+	if err != nil {
+		return nil, fmt.Errorf("intake identities: %w", err)
+	}
+	units, err := sanodeoperations.NewUnitParcels(memberships, identities)
+	if err != nil {
+		return nil, fmt.Errorf("unit parcels: %w", err)
+	}
+	return satransport.NewParcelSegments(standings, facts, units)
 }

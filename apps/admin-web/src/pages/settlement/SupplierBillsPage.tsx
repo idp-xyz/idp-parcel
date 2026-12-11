@@ -49,7 +49,7 @@ import { namedRef, usePartyNames, type PartyNames } from './party-names';
 import { SupplierBillPanel } from './SupplierBillPanel';
 import { SupplierBillReceptionDialog } from './SupplierBillReceptionDialog';
 import { SupplierCostAdjustmentsView } from './SupplierCostAdjustmentsView';
-import { MultiRegistrationPanel } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel } from '../../components/registration';
 import type { GuidedFormValues } from '../../components/guided-form/guided-forms';
 import {
   supplierCostAdjustmentProblemNote,
@@ -73,6 +73,7 @@ import {
   payableNumberStateOrder,
 } from './supplier-bills';
 import { useRefdataNames } from '../use-refdata-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 
 // 供应商账单与应付（主责上下文 settlement-accounting「供应商主张与审核应付」，UC-SA-004；票 document-numbering/11）。两签：
 // 供应商账单（GET /settlement-statements?registry=supplier-bill-reception，右栏读 GET /settlement-supplier-bill-lines）与审核应付
@@ -390,6 +391,7 @@ function PayableDetail({
   onClose: () => void;
 }) {
   const note = payableNumberAbsenceNote(row);
+  const operatorNames = useOperatorNames();
   return (
     <ExceptionDetailPanel
       ariaLabel={`审核应付 ${payableLabel(row)}`}
@@ -407,8 +409,8 @@ function PayableDetail({
         { label: '账期', value: row.period },
         { label: '本公司主体', value: legalEntityName ?? row.legalEntity },
         { label: '应付归集账户', value: <span className="font-mono">{row.account}</span> },
-        { label: '点审核的人', value: operatorWords(row.operationEvidence) },
-        { label: '有权审核的一方', value: <span className="font-mono">{row.auditor}</span> },
+        { label: '点审核的人', value: operatorWords(row.operationEvidence, operatorNames) },
+        { label: '审核人', value: operatorWords(row.auditor, operatorNames) },
       ]}
       technical={[
         { label: payableNumberName, value: row.documentNumber ?? note ?? '' },
@@ -523,67 +525,69 @@ export function SupplierBillsPage() {
   const [pickNonce, setPickNonce] = useState(0);
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs
-        value={tab}
-        onValueChange={(value) => setTab(supplierBillsTabs.find((known) => known === value) ?? 'bills')}
-        className="flex flex-1 flex-col gap-0 overflow-hidden"
-      >
-        <TabsList className="shrink-0 px-4">
-          <TabsTrigger value="bills">供应商账单</TabsTrigger>
-          <TabsTrigger value="payables">审核应付</TabsTrigger>
-          <TabsTrigger value="adjustments">调整成本</TabsTrigger>
-          <TabsTrigger value="adjustment-entry">登记调整成本</TabsTrigger>
-          <TabsTrigger value="adjustment-withdrawal">撤下调整成本</TabsTrigger>
-        </TabsList>
-        <TabsContent value="bills" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-          <SupplierBillsWorkbench
-            names={names}
-            legalEntities={legalEntities}
-            onAudited={() => setPayablesReload((value) => value + 1)}
-            onShowPayable={(number) => {
-              setPayableSearch(number);
-              setTab('payables');
-            }}
-          />
-        </TabsContent>
-        <TabsContent value="payables" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-          <AuditedPayablesWorkbench
-            names={names}
-            legalEntities={legalEntities}
-            search={payableSearch}
-            setSearch={setPayableSearch}
-            reloadKey={payablesReload}
-          />
-        </TabsContent>
-        <TabsContent value="adjustments" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-          <SupplierCostAdjustmentsView
-            names={names}
-            onWithdraw={(row) => {
-              setWithdrawing(withdrawalPrefill(row));
-              setPickNonce((nonce) => nonce + 1);
-              setTab('adjustment-withdrawal');
-            }}
-          />
-        </TabsContent>
-        <TabsContent value="adjustment-entry" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-          <MultiRegistrationPanel
-            moduleId="supplier-bills"
-            targets={[supplierCostAdjustmentRegistrationTarget]}
-            problemNote={supplierCostAdjustmentProblemNote}
-          />
-        </TabsContent>
-        {/* forceMount：从调整成本签点「撤下」带过来的标识要写进已经挂着的表单。 */}
-        <TabsContent value="adjustment-withdrawal" forceMount className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-          <MultiRegistrationPanel
-            moduleId="supplier-bills"
-            targets={[supplierCostAdjustmentWithdrawalTarget]}
-            problemNote={supplierCostAdjustmentProblemNote}
-            prefillByTarget={{ [supplierCostAdjustmentWithdrawalTarget.id]: withdrawing }}
-            pickNonce={pickNonce}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
+    <RegistrationRefreshScope>
+      <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs
+          value={tab}
+          onValueChange={(value) => setTab(supplierBillsTabs.find((known) => known === value) ?? 'bills')}
+          className="flex flex-1 flex-col gap-0 overflow-hidden"
+        >
+          <TabsList className="shrink-0 px-4">
+            <TabsTrigger value="bills">供应商账单</TabsTrigger>
+            <TabsTrigger value="payables">审核应付</TabsTrigger>
+            <TabsTrigger value="adjustments">调整成本</TabsTrigger>
+            <TabsTrigger value="adjustment-entry">登记调整成本</TabsTrigger>
+            <TabsTrigger value="adjustment-withdrawal">撤下调整成本</TabsTrigger>
+          </TabsList>
+          <TabsContent value="bills" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+            <SupplierBillsWorkbench
+              names={names}
+              legalEntities={legalEntities}
+              onAudited={() => setPayablesReload((value) => value + 1)}
+              onShowPayable={(number) => {
+                setPayableSearch(number);
+                setTab('payables');
+              }}
+            />
+          </TabsContent>
+          <TabsContent value="payables" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+            <AuditedPayablesWorkbench
+              names={names}
+              legalEntities={legalEntities}
+              search={payableSearch}
+              setSearch={setPayableSearch}
+              reloadKey={payablesReload}
+            />
+          </TabsContent>
+          <TabsContent value="adjustments" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+            <SupplierCostAdjustmentsView
+              names={names}
+              onWithdraw={(row) => {
+                setWithdrawing(withdrawalPrefill(row));
+                setPickNonce((nonce) => nonce + 1);
+                setTab('adjustment-withdrawal');
+              }}
+            />
+          </TabsContent>
+          <TabsContent value="adjustment-entry" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+            <MultiRegistrationPanel
+              moduleId="supplier-bills"
+              targets={[supplierCostAdjustmentRegistrationTarget]}
+              problemNote={supplierCostAdjustmentProblemNote}
+            />
+          </TabsContent>
+          {/* forceMount：从调整成本签点「撤下」带过来的标识要写进已经挂着的表单。 */}
+          <TabsContent value="adjustment-withdrawal" forceMount className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+            <MultiRegistrationPanel
+              moduleId="supplier-bills"
+              targets={[supplierCostAdjustmentWithdrawalTarget]}
+              problemNote={supplierCostAdjustmentProblemNote}
+              prefillByTarget={{ [supplierCostAdjustmentWithdrawalTarget.id]: withdrawing }}
+              pickNonce={pickNonce}
+            />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

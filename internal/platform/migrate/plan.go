@@ -53,6 +53,9 @@ const (
 	// SchemaWarehouseFulfillment 归 warehouse-fulfillment 的业务表所有。仓配开关关着的部署也创建它、施加它的迁移，
 	// 表是空的（ADR-0375 决定四）。
 	SchemaWarehouseFulfillment = "warehouse_fulfillment"
+	// SchemaEventDispatch 归派发一拍自有的技术表（停放的投递）。它不是限界上下文，也不并进框架的 bento schema：框架的表只经
+	// 框架的口改，这里的表由本仓的派发器写。回填那一步只读 bento。
+	SchemaEventDispatch = "event_dispatch"
 	// SchemaHistory 归 Parcel 的迁移历史所有，既不是框架 schema 也不是业务 schema。
 	SchemaHistory = "parcel_migration"
 )
@@ -167,6 +170,10 @@ func Plan() ([]Step, error) {
 	if err != nil {
 		return nil, err
 	}
+	eventDispatch, err := businessSteps(migrations.EventDispatch, SchemaEventDispatch)
+	if err != nil {
+		return nil, err
+	}
 	steps = append(steps, platform...)
 	steps = append(steps, shipment...)
 	steps = append(steps, routing...)
@@ -182,6 +189,7 @@ func Plan() ([]Step, error) {
 	steps = append(steps, access...)
 	steps = append(steps, numbering...)
 	steps = append(steps, warehouse...)
+	steps = append(steps, eventDispatch...)
 	return steps, nil
 }
 
@@ -194,6 +202,7 @@ func Schemas() []string {
 		SchemaSettlementAccounting, SchemaCustomsCompliance, SchemaTransportFulfillment,
 		SchemaPilotGovernance, SchemaPartyCommercial, SchemaParcelPricing,
 		SchemaCollectionRemittance, SchemaAccessIdentity, SchemaDocumentNumbering, SchemaWarehouseFulfillment,
+		SchemaEventDispatch,
 	}
 }
 

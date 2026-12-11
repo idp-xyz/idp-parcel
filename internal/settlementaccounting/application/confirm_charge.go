@@ -101,10 +101,21 @@ type ConfirmChargeResult struct {
 	hasCharge    bool
 	continuation string
 	handoff      string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
 }
 
 func (result ConfirmChargeResult) Outcome() ConfirmChargeOutcome {
 	return result.outcome
+}
+
+// Cause 与 Field 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（输入层面的拒绝才有）。
+func (result ConfirmChargeResult) Cause() string { return result.cause }
+func (result ConfirmChargeResult) Field() string { return result.field }
+
+func confirmNotAccepted(cause, field string) ConfirmChargeResult {
+	return ConfirmChargeResult{outcome: ConfirmNotAccepted, cause: cause, field: field}
 }
 
 // UndecidedReason 只在`未决`时非零。
@@ -185,11 +196,11 @@ func (handler *ConfirmChargeHandler) Handle(
 	command ConfirmChargeCommand,
 ) (ConfirmChargeResult, error) {
 	if strings.TrimSpace(command.TenantID.String()) == "" {
-		return ConfirmChargeResult{outcome: ConfirmNotAccepted}, nil
+		return confirmNotAccepted("请求没带租户", ""), nil
 	}
 	chargeID, err := domain.NewCustomerChargeID(command.ChargeID)
 	if err != nil {
-		return ConfirmChargeResult{outcome: ConfirmNotAccepted}, nil
+		return confirmNotAccepted("费用标识不成立", "charge"), nil
 	}
 
 	if err := handler.deps.ChargeLock.LockChargeStage(ctx, command.TenantID, chargeID); err != nil {
@@ -201,7 +212,7 @@ func (handler *ConfirmChargeHandler) Handle(
 	}
 	if !found {
 		// 指名了不存在的费用：提交矛盾，改单重来。
-		return ConfirmChargeResult{outcome: ConfirmNotAccepted}, nil
+		return confirmNotAccepted("册上没有这笔费用："+command.ChargeID, "charge"), nil
 	}
 	if charge.Stage() != domain.ChargeConfirmed {
 		superseded, err := handler.deps.Supersessions.Superseded(ctx, command.TenantID, chargeID)
@@ -253,7 +264,7 @@ func (handler *ConfirmChargeHandler) Handle(
 	// 缺项由领域的确认门拒：册上交出一份不全的，是册与本用例之间的提交矛盾，改单重来。
 	confirmed, err := charge.Confirm(facts, condition.Basis, handler.deps.Clock.Now())
 	if err != nil {
-		return ConfirmChargeResult{outcome: ConfirmNotAccepted}, nil
+		return confirmNotAccepted("确认门没过：这笔费用已不在可确认的阶段，或确认事实册上它的几项不全", ""), nil
 	}
 
 	// 归属日随确认同笔形成。判不出（对账安排或归属日形态没登，或形态要的时点费用上没有）不挡确认：确认
@@ -264,7 +275,7 @@ func (handler *ConfirmChargeHandler) Handle(
 	case ChargeAttributionJudged:
 		date, _ := attribution.Date()
 		if confirmed, err = confirmed.WithAttributionDate(date); err != nil {
-			return ConfirmChargeResult{outcome: ConfirmNotAccepted}, nil
+			return confirmNotAccepted("判出的归属日落不到这笔费用上；核对对账安排的归属日形态", ""), nil
 		}
 	case ChargeAttributionViewUnavailable:
 		return ConfirmChargeResult{outcome: ConfirmUndecided, reason: ConfirmAttributionViewUnavailable,

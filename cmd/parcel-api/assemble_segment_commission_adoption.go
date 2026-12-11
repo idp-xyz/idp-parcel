@@ -9,6 +9,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	tfapp "go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
@@ -23,6 +24,8 @@ import (
 type transactionalSegmentCommissionAdopter struct {
 	transactor bentoapp.Transactor
 	inner      *tfapp.AdoptSegmentCommissionHandler
+	// rederive 在采用成立的同一笔里记下按段重算直接成本毛利（segmentRederiveRequester）。
+	rederive segmentRederiveRequester
 }
 
 // errSegmentCommissionNotAdopted 只在本壳里流转：编排答采用成立以外的格时回调交它，逼事务回滚；回滚之后认出它，交回编排那一份
@@ -45,7 +48,7 @@ func (adopter transactionalSegmentCommissionAdopter) Adopt(
 		if handled.Outcome() != tfapp.CommissionAdopted {
 			return errSegmentCommissionNotAdopted
 		}
-		return nil
+		return requestSegmentRederive(txCtx, adopter.rederive, command.TenantID, command.Segment)
 	})
 	if errors.Is(err, errSegmentCommissionNotAdopted) {
 		return result, nil
@@ -90,7 +93,11 @@ func buildSegmentCommissionAdoption(db *bentopg.DB) (tfhttp.SegmentCommissionAdo
 		Withdrawals:      adoptions,
 		Clock:            systemClock{},
 	})
-	return transactionalSegmentCommissionAdopter{transactor: db.Transactor(), inner: handler}, nil
+	rederive, err := sapostgres.NewDirectOperatingRederives(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: direct operating rederives: %w", err)
+	}
+	return transactionalSegmentCommissionAdopter{transactor: db.Transactor(), inner: handler, rederive: rederive}, nil
 }
 
 // transactionalCancellationFaces 把取消委托与取消订舱各包进一笔事务，理由与未决时整笔回滚的做法同订舱两口那只壳

@@ -5,6 +5,8 @@
 // 话照「说人话」写：答复的业务判别由服务端给（outcome），这里只把它译成一句操作者看得懂的话，不另判业务。走到哪一步是从读口
 // 的和派生的呈现词，不是领域状态：领域里逐行记的是匹配分类与各段审核决定。
 
+import { withNotAcceptedTail } from '../../components/registration/answer-rows';
+import { noOperatorNames, type OperatorNames } from '../operator-access/operator-names';
 import { shortPrincipalRef } from '../../components/principal-ref';
 import { documentNumberAbsenceNote, documentTypeWords } from '../../vocabulary/document-numbering';
 import { labelFor, type StatusTone } from '../../vocabulary/status';
@@ -72,10 +74,14 @@ export function claimOfBillKey(key: string): string {
   return key.split('\u0000')[0];
 }
 
-/** 操作证据 `OPERATOR/<发行方>#<sub>` 的短名；缺席即那一份不记提交方。 */
-export function operatorWords(evidence: string | undefined): string {
+/**
+ * 操作证据 `OPERATOR/<发行方>#<sub>` 示成谁：登了姓名示姓名，没登示 sub 的短名；缺席即那一份不记提交方。审核授权上登的审核人
+ * 是不带前缀的「发行方#sub」，同样走这里。
+ */
+export function operatorWords(evidence: string | undefined, names: OperatorNames = noOperatorNames): string {
   if (!evidence) return '不记提交方';
-  return shortPrincipalRef(evidence.startsWith('OPERATOR/') ? evidence.slice('OPERATOR/'.length) : evidence);
+  const operator = evidence.startsWith('OPERATOR/') ? evidence.slice('OPERATOR/'.length) : evidence;
+  return names.get(operator) ?? shortPrincipalRef(operator);
 }
 
 // —— 账单走到哪一步 ——
@@ -395,6 +401,9 @@ export function receptionPayload(
 /** 接收答复里这几格说明库上已有这份账单或刚落了一份：重读账单册。 */
 export const receptionSettled = new Set(['BILL_RECEIVED', 'EXISTING_RESULT']);
 
+/** 未受理点名的那一格在账单接收表上的名字。 */
+const receptionFieldLabels: Record<string, string> = { claim: '账单主张', version: '版本', directives: '逐行对上方式' };
+
 /** 接收口答复的那一句。 */
 export function receptionAnswerText(
   body: SupplierBillReceptionResponseBody,
@@ -412,7 +421,11 @@ export function receptionAnswerText(
     case 'VERSION_CONFLICT':
       return `没有登记：同一家供应商的${bill}、同一个版本已经登记过另一份内容。先核对已登记的那份；供应商更正后重发的，把版本加一再登记。`;
     case 'SOURCE_NOT_ACCEPTED':
-      return '没有登记：账单内容立不起来——选的预期成本不在册上，或金额与所选的对上方式不符（已对上要金额一样，数量或价格不符要金额不一样）。';
+      return withNotAcceptedTail(
+        '没有登记：账单内容立不起来——选的预期成本不在册上，或金额与所选的对上方式不符（已对上要金额一样，数量或价格不符要金额不一样）。',
+        body,
+        receptionFieldLabels,
+      );
     case 'BILL_UNDECIDED':
       return body.undecidedReason === 'CONVERSION_UNCONFIGURED'
         ? '没有登记：账单币种与所选预期成本的结算币种不同，本公司没有登记换算依据（未配置），不按当前汇率猜。'

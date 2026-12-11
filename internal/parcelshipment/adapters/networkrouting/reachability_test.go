@@ -3,6 +3,7 @@ package networkrouting_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -424,6 +425,24 @@ func TestEveryProviderAnswerLandsOnItsOwnConsumerValue(t *testing.T) {
 		}
 	})
 
+	// 网络定义还没登落端口的`未配置`格：它等租户登记、由登记信封重驱，与等依赖回来的`未形成`恢复动作相反，
+	// 压成一格就会对着一个空目录内部重试到信封被弃置。提供方原因照样带过来，页面与续办引用都要它。
+	t.Run("an unregistered network definition lands in the not configured cell", func(t *testing.T) {
+		fixture := newReachabilityFixture(t)
+		fixture.evidence.notConfigured = true
+
+		assessment, err := fixture.adapter.AssessParcelReachability(context.Background(), fixture.request(t))
+		if err != nil {
+			t.Fatalf("assess: %v", err)
+		}
+		if assessment.Outcome != psports.ReachabilityNotConfigured {
+			t.Fatalf("outcome = %q, want NOT_CONFIGURED", assessment.Outcome)
+		}
+		if assessment.Reason.String() != "NR-NETWORK_EVIDENCE_NOT_CONFIGURED" {
+			t.Fatalf("reason = %q, want NR-NETWORK_EVIDENCE_NOT_CONFIGURED", assessment.Reason)
+		}
+	})
+
 	t.Run("an unreadable authority keeps the revalidation undetermined", func(t *testing.T) {
 		fixture := newReachabilityFixture(t)
 		if _, err := fixture.adapter.AssessParcelReachability(context.Background(), fixture.request(t)); err != nil {
@@ -474,5 +493,69 @@ func TestAnUnconfiguredPurposeStopsWithoutAskingTheProvider(t *testing.T) {
 	}
 	if len(fixture.store.records) != 0 {
 		t.Fatal("目的未配置却形成了判断")
+	}
+}
+
+// Covers: 网络视图换代后的重判——时点按提交接收形成、同一版本不变，首判关联重问拿回的永远是被推翻的那一份；带上
+// Supersedes 之后适配器从被顶替的标识派生新关联：提供方形成一份新判断，重校它仍然当前；同一份被顶替的判断重放落同
+// 一个关联，不多出第三份；新判断再被推翻时从它派生下一代，各代互不相撞。
+func TestARejudgeAsksUnderACorrelationDerivedFromTheSupersededJudgment(t *testing.T) {
+	ctx := context.Background()
+	fixture := newReachabilityFixture(t)
+	request := fixture.request(t)
+	request.Resolution = value(t, psdomain.NewCommercialResolutionID, "RES-1")
+	first, err := fixture.adapter.AssessParcelReachability(ctx, request)
+	if err != nil {
+		t.Fatalf("assess: %v", err)
+	}
+	revalidate := func(id psdomain.ReachabilityJudgmentID) psports.ReachabilityRevalidationOutcome {
+		t.Helper()
+		query := fixture.revalidationQuery(t)
+		query.JudgmentID = id
+		answer, err := fixture.adapter.RevalidateReachabilityJudgment(ctx, query)
+		if err != nil {
+			t.Fatalf("revalidate: %v", err)
+		}
+		return answer.Outcome
+	}
+
+	fixture.evidence.revision = "net-view-rev-2"
+	if got := revalidate(first.Judgment.JudgmentID()); got != psports.ReachabilityJudgmentSuperseded {
+		t.Fatalf("换代后重校 = %q, want SUPERSEDED", got)
+	}
+	if replay, err := fixture.adapter.AssessParcelReachability(ctx, request); err != nil || replay.Judgment.JudgmentID() != first.Judgment.JudgmentID() {
+		t.Fatalf("首判关联重问 = %q（err %v），want 仍是被推翻的 %q——这正是重判要另起关联的原因", replay.Judgment.JudgmentID(), err, first.Judgment.JudgmentID())
+	}
+
+	rejudge := request
+	rejudge.Supersedes = first.Judgment.JudgmentID()
+	second, err := fixture.adapter.AssessParcelReachability(ctx, rejudge)
+	if err != nil || second.Outcome != psports.ReachabilityAssessed {
+		t.Fatalf("重判 outcome = %q err = %v, want ASSESSED", second.Outcome, err)
+	}
+	if !strings.HasPrefix(second.Judgment.JudgmentID().String(), first.Judgment.JudgmentID().String()+"/RJ-") {
+		t.Fatalf("重判标识 = %q, want 首判关联后接 /RJ- 摘要", second.Judgment.JudgmentID())
+	}
+	if got := revalidate(second.Judgment.JudgmentID()); got != psports.ReachabilityJudgmentStillCurrent {
+		t.Fatalf("重判之后重校 = %q, want STILL_CURRENT", got)
+	}
+	again, err := fixture.adapter.AssessParcelReachability(ctx, rejudge)
+	if err != nil || again.Judgment.JudgmentID() != second.Judgment.JudgmentID() {
+		t.Fatalf("同一份被顶替的判断重放 = %q（err %v），want 原重判 %q", again.Judgment.JudgmentID(), err, second.Judgment.JudgmentID())
+	}
+	if len(fixture.store.records) != 2 {
+		t.Fatalf("提供方记了 %d 份判断, want 2（首判与一次重判）", len(fixture.store.records))
+	}
+
+	fixture.evidence.revision = "net-view-rev-3"
+	next := request
+	next.Supersedes = second.Judgment.JudgmentID()
+	third, err := fixture.adapter.AssessParcelReachability(ctx, next)
+	if err != nil {
+		t.Fatalf("再重判：%v", err)
+	}
+	if id := third.Judgment.JudgmentID(); id == second.Judgment.JudgmentID() || id == first.Judgment.JudgmentID() ||
+		len(id.String()) != len(second.Judgment.JudgmentID().String()) {
+		t.Fatalf("下一代标识 = %q, want 与前两代都不同、长度不随代数增长", id)
 	}
 }

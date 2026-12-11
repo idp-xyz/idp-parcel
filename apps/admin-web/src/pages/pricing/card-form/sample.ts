@@ -107,7 +107,7 @@ export function sampleState(): CardFormState {
     }),
   ];
   state.bounds = { minimum: '120.99', maximum: '' };
-  state.amountRounding = { enabled: true, mode: 'HALF_UP', increment: '0.01', points: ['PER_LINE', 'TOTAL'] };
-  state.refs = { zoneCatalogue: 'SYN-CAT-ZONE-CN-SG-FULL', remoteTierCatalogue: 'SYN-CAT-REMOTE-TIER-CN-SG' };
+  state.amountRounding = { mode: 'HALF_UP', increment: '0.01', points: ['PER_LINE', 'TOTAL'] };
+  state.refs = { zoneCatalogue: 'SYN-CAT-ZONE-CN-SG-FULL', remoteTierCatalogue: 'SYN-CAT-REMOTE-TIER-CN-SG', exchangeRateSeries: '' };
   return state;
 }

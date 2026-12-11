@@ -249,14 +249,13 @@ function boundsIssues(state: CardFormState, spec: PriceCardTemplateSpec): Issue[
   ) {
     issues.push({ field: field.bounds('minimum'), where: '总额上下限', text: '最低收费不能高于最高收费' });
   }
+  // 金额取整必填：结算只认按已声明单位取整过的金额入账，卡上不写，按它算出的费用进不了账（AmountRoundingState 的注释）。
   const rounding = state.amountRounding;
-  if (rounding.enabled) {
-    const where = '金额取整';
-    const roundingCheck = pick(issues, where);
-    roundingCheck.choice(field.rounding('mode'), '取整方式', rounding.mode, allowedValues(spec, sheetNames.card, 'amountRoundingMode'));
-    roundingCheck.number(field.rounding('increment'), '进位单位', rounding.increment);
-    if (rounding.points.length === 0) issues.push({ field: field.rounding('points'), where, text: '至少选一个取整的环节' });
-  }
+  const where = '金额取整';
+  const roundingCheck = pick(issues, where);
+  roundingCheck.choice(field.rounding('mode'), '取整方式', rounding.mode, allowedValues(spec, sheetNames.card, 'amountRoundingMode'));
+  roundingCheck.number(field.rounding('increment'), '进位单位', rounding.increment);
+  if (rounding.points.length === 0) issues.push({ field: field.rounding('points'), where, text: '至少选一个取整的环节' });
   return issues;
 }
 

@@ -63,11 +63,12 @@ func TestTheViewsCarryTheCompletionOfAnAcceptedRequest(t *testing.T) {
 		t.Fatal("还没接受的委托带了完成摘要")
 	}
 
-	// 接受决定的形成不是本读面要证的：直接把状态列置成已接受，读面只读这一列与成员件号。
-	if _, err := pool.Exec(ctx, `UPDATE parcel_shipment.shipment_request SET state = 2
-	      WHERE tenant_id = 'tenant-1' AND shipment_request_id = 'REQ-C1'`); err != nil {
-		t.Fatalf("置成已接受：%v", err)
+	// 接受决定的形成不是本读面要证的，但要走真接受：单份详情从快照重建聚合去答回指与收件地点，只改状态列的快照过不了重建门。
+	accepted, err := mustFind(t, repository, ctx, "view-c1").Decide(acceptanceDecisionSpec(t))
+	if err != nil {
+		t.Fatalf("形成接受：%v", err)
 	}
+	mustSave(t, transactor, ctx, repository, requestIdentity(t, "view-c1"), accepted)
 	row, _ := completionOf("REQ-C1")
 	expect("刚接受", row, domain.CompletionNone, 0, 0, 0)
 	if _, has := completionOf("REQ-C2"); has {
@@ -194,10 +195,12 @@ func TestTheDetailViewCarriesTheStopRequestAndTheCurrentDisposition(t *testing.T
 	scope := viewScope(t, "tenant-1", "customer-1")
 	mustInsert(t, transactor, ctx, repository,
 		scopedSubmittedRequest(t, "tenant-1", "customer-1", "view-d1", "REQ-D1", submittedAtFixture))
-	if _, err := pool.Exec(ctx, `UPDATE parcel_shipment.shipment_request SET state = 2
-	      WHERE tenant_id = 'tenant-1' AND shipment_request_id = 'REQ-D1'`); err != nil {
-		t.Fatalf("置成已接受：%v", err)
+	// 走真接受而不是改状态列：已接受委托的详情要从快照重建聚合去答回指与收件地点，没有接受决定的快照过不了重建门。
+	accepted, err := mustFind(t, repository, ctx, "view-d1").Decide(acceptanceDecisionSpec(t))
+	if err != nil {
+		t.Fatalf("形成接受：%v", err)
 	}
+	mustSave(t, transactor, ctx, repository, requestIdentity(t, "view-d1"), accepted)
 	requestedAt := time.Date(2026, 12, 9, 5, 24, 50, 0, time.UTC)
 	if _, err := pool.Exec(ctx, `INSERT INTO parcel_shipment.parcel_cancellation
 	      (tenant_id, request_key, parcel_id, content_digest, kind, requester_ref, authority_ref, reason_ref,

@@ -40,6 +40,12 @@ type ReviewCatalogueReader interface {
 	ListDeliveryDispatchPendings(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DeliveryDispatchPendingRecord], error)
+	ListOpenDeliveryTasks(
+		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.OpenDeliveryTaskRow], error)
+	ListDeliveredAttempts(
+		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[ports.DeliveredAttemptRow], error)
 	ListDeliveryDispatchReaskCadences(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DeliveryDispatchReaskCadenceRecord], error)
@@ -81,6 +87,8 @@ const (
 	outcomeCarrierMasterDocumentsListed    = "CARRIER_MASTER_DOCUMENTS_LISTED"
 	outcomeTransportPreparationsListed     = "TRANSPORT_PREPARATIONS_LISTED"
 	outcomeDeliveryDispatchPendingsListed  = "DELIVERY_DISPATCH_PENDINGS_LISTED"
+	outcomeOpenDeliveryTasksListed         = "OPEN_DELIVERY_TASKS_LISTED"
+	outcomeDeliveredAttemptsListed         = "DELIVERED_ATTEMPTS_LISTED"
 	outcomeReaskCadencesListed             = "REASK_CADENCES_LISTED"
 	outcomeActualFulfillmentUnformedListed = "ACTUAL_FULFILLMENT_UNFORMED_LISTED"
 	outcomeBookingRequestsListed           = "BOOKING_REQUESTS_LISTED"
@@ -97,6 +105,8 @@ const (
 	registryCarrierMasterDocument     = "carrier-master-document"
 	registryTransportPreparation      = "transport-preparation"
 	registryDeliveryDispatchPending   = "delivery-dispatch-pending"
+	registryOpenDeliveryTask          = "open-delivery-task"
+	registryDeliveredAttempt          = "delivered-attempt"
 	registryReaskCadence              = "delivery-dispatch-reask-cadence"
 	registryActualFulfillmentUnformed = "actual-fulfillment-unformed"
 	registryBookingRequest            = "booking-request"
@@ -185,6 +195,10 @@ func NewQueryTransportFulfillmentRecordsEndpoint(
 			serveTransportPreparations(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryDeliveryDispatchPending:
 			serveDeliveryDispatchPendings(response, request, reader, tenant, query.Limit, pageQuery)
+		case registryOpenDeliveryTask:
+			serveOpenDeliveryTasks(response, request, reader, tenant, query.Limit, pageQuery)
+		case registryDeliveredAttempt:
+			serveDeliveredAttempts(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryReaskCadence:
 			serveReaskCadences(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryActualFulfillmentUnformed:
@@ -218,6 +232,8 @@ var recordsCatalogues = map[string]*cataloguepage.Catalogue{
 	registryCarrierMasterDocument:     ports.CarrierMasterDocumentPages,
 	registryTransportPreparation:      ports.TransportPreparationPages,
 	registryDeliveryDispatchPending:   ports.DeliveryDispatchPendingPages,
+	registryOpenDeliveryTask:          ports.OpenDeliveryTaskPages,
+	registryDeliveredAttempt:          ports.DeliveredAttemptPages,
 	registryReaskCadence:              ports.DeliveryDispatchReaskCadencePages,
 	registryActualFulfillmentUnformed: ports.ActualFulfillmentUnformedPages,
 	registryBookingRequest:            ports.BookingRequestPages,
@@ -918,6 +934,66 @@ func serveDeliveryDispatchPendings(
 	})
 }
 
+// serveOpenDeliveryTasks 上列开着的末端派送任务，给手工登派送结果的人挑：挑中一行，任务、收件地点、窗口与货一起带进表单。
+func serveOpenDeliveryTasks(
+	response http.ResponseWriter,
+	request *http.Request,
+	reader ReviewCatalogueReader,
+	tenant domain.TenantID,
+	limit int,
+	query cataloguepage.Query,
+) {
+	page, err := reader.ListOpenDeliveryTasks(request.Context(), tenant, limit, query)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	bodies := make([]openDeliveryTaskBody, 0, len(page.Rows))
+	for _, row := range page.Rows {
+		bodies = append(bodies, openDeliveryTaskBody{
+			Task: row.Task, Place: row.Place, WindowFrom: rfc3339(row.WindowFrom), WindowTo: rfc3339(row.WindowTo),
+			Conditions: row.Conditions, OpenedAt: rfc3339(row.OpenedAt), Objects: append([]string{}, row.Objects...),
+		})
+	}
+	writeJSON(response, http.StatusOK, openDeliveryTaskListResponse{
+		Outcome: outcomeOpenDeliveryTasksListed,
+		Tasks:   bodies,
+		Page:    page.Page(limit),
+	})
+}
+
+// serveDeliveredAttempts 上列至少有一件妥投的派送尝试，给手工登有效交付的人挑：挑中一行带进尝试，货在那一行妥投的几件里挑。
+func serveDeliveredAttempts(
+	response http.ResponseWriter,
+	request *http.Request,
+	reader ReviewCatalogueReader,
+	tenant domain.TenantID,
+	limit int,
+	query cataloguepage.Query,
+) {
+	page, err := reader.ListDeliveredAttempts(request.Context(), tenant, limit, query)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	bodies := make([]deliveredAttemptBody, 0, len(page.Rows))
+	for _, row := range page.Rows {
+		results := make([]deliveredAttemptResultBody, 0, len(row.Results))
+		for _, result := range row.Results {
+			results = append(results, deliveredAttemptResultBody{Object: result.Object, Outcome: result.Outcome})
+		}
+		bodies = append(bodies, deliveredAttemptBody{
+			Attempt: row.Attempt, Task: row.Task, ExecutedBy: row.ExecutedBy, Place: row.Place,
+			PlannedFrom: rfc3339(row.PlannedFrom), ArrivedAt: rfc3339(row.ArrivedAt), Results: results,
+		})
+	}
+	writeJSON(response, http.StatusOK, deliveredAttemptListResponse{
+		Outcome:  outcomeDeliveredAttemptsListed,
+		Attempts: bodies,
+		Page:     page.Page(limit),
+	})
+}
+
 // serveReaskCadences 上列一个租户登过的各版重问间隔（ADR-0230 决定五），最近登记的在前、第一行生效。空册答 []：那个租户的到期重问
 // 答未配置。
 func serveReaskCadences(
@@ -1032,6 +1108,43 @@ type deliveryDispatchPendingListResponse struct {
 	Outcome  string                        `json:"outcome"`
 	Pendings []deliveryDispatchPendingBody `json:"pendings"`
 	Page     cataloguepage.Page            `json:"page"`
+}
+
+type openDeliveryTaskListResponse struct {
+	Outcome string                 `json:"outcome"`
+	Tasks   []openDeliveryTaskBody `json:"tasks"`
+	Page    cataloguepage.Page     `json:"page"`
+}
+
+type openDeliveryTaskBody struct {
+	Task       string   `json:"task"`
+	Place      string   `json:"place"`
+	WindowFrom string   `json:"windowFrom"`
+	WindowTo   string   `json:"windowTo"`
+	Conditions string   `json:"conditions"`
+	OpenedAt   string   `json:"openedAt"`
+	Objects    []string `json:"objects"`
+}
+
+type deliveredAttemptListResponse struct {
+	Outcome  string                 `json:"outcome"`
+	Attempts []deliveredAttemptBody `json:"attempts"`
+	Page     cataloguepage.Page     `json:"page"`
+}
+
+type deliveredAttemptBody struct {
+	Attempt     string                       `json:"attempt"`
+	Task        string                       `json:"task"`
+	ExecutedBy  string                       `json:"executedBy"`
+	Place       string                       `json:"place"`
+	PlannedFrom string                       `json:"plannedFrom"`
+	ArrivedAt   string                       `json:"arrivedAt"`
+	Results     []deliveredAttemptResultBody `json:"results"`
+}
+
+type deliveredAttemptResultBody struct {
+	Object  string `json:"object"`
+	Outcome string `json:"outcome"`
 }
 
 type deliveryDispatchPendingBody struct {

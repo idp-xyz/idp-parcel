@@ -97,6 +97,14 @@ type ConflictSignalRuleRegistrationIntake interface {
 	) (application.RegisterConflictSignalRuleCommand, error)
 }
 
+// DepartureGateSignalRuleRegistrationIntake 同上，翻译出发门禁阻断信号规则登记（0027）。
+type DepartureGateSignalRuleRegistrationIntake interface {
+	IntakeDepartureGateSignalRuleRegistration(
+		ctx context.Context,
+		request *http.Request,
+	) (application.RegisterDepartureGateSignalRuleCommand, error)
+}
+
 // MilestoneMappingRegistrar 是本端点转交的登记编排。事务边界在编排侧给出（目录写口无
 // 环境事务即拒，先例同登记 CLI 的 execute），适配器只转交与映射，不判断任何业务结果。
 type MilestoneMappingRegistrar interface {
@@ -159,6 +167,14 @@ type ConflictSignalRuleRegistrar interface {
 	Handle(
 		ctx context.Context,
 		command application.RegisterConflictSignalRuleCommand,
+	) (application.RegisterCatalogResult, error)
+}
+
+// DepartureGateSignalRuleRegistrar 同上，转交出发门禁阻断信号规则登记编排。
+type DepartureGateSignalRuleRegistrar interface {
+	Handle(
+		ctx context.Context,
+		command application.RegisterDepartureGateSignalRuleCommand,
 	) (application.RegisterCatalogResult, error)
 }
 
@@ -247,6 +263,15 @@ func NewRegisterConflictSignalRuleEndpoint(
 	registrar ConflictSignalRuleRegistrar,
 ) http.Handler {
 	return newCatalogRegistrationEndpoint(intake.IntakeConflictSignalRuleRegistration, registrar.Handle)
+}
+
+// NewRegisterDepartureGateSignalRuleEndpoint 交回出发门禁阻断信号规则登记的 HTTP 入口。它改的是「放行检查拦下一次出发时，
+// 这个租户记成哪一类异常信号、依据哪版识别规则、记什么可信度」，属配置；形同冲突信号规则，一租户一条。
+func NewRegisterDepartureGateSignalRuleEndpoint(
+	intake DepartureGateSignalRuleRegistrationIntake,
+	registrar DepartureGateSignalRuleRegistrar,
+) http.Handler {
+	return newCatalogRegistrationEndpoint(intake.IntakeDepartureGateSignalRuleRegistration, registrar.Handle)
 }
 
 // newCatalogRegistrationEndpoint 是各类登记共用的端点体。

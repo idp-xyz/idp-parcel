@@ -216,7 +216,36 @@ func TestATiedOrEmptySelectionStopsBeforeTranslationAndEstablishment(t *testing.
 			if _, present := result.Establishment(); present {
 				t.Fatal("没建立却交回了建立结果")
 			}
+			if _, present := result.SelectionDecision(); present {
+				t.Fatal("留痕没装却交回了决定")
+			}
 		})
+	}
+}
+
+// Covers: 无人参选停下时，结果带着择优步落下的那条决定——出面单的答复据它逐候选说出局因由、给出决定号，操作员不必再去翻
+// 择优页才知道该补哪张卡或收尾哪一版。
+func TestANoQualifiedStopCarriesTheRecordedDecision(t *testing.T) {
+	deps, registry := recordingDeps(t,
+		selectionUnpriceableCost(t, "CAND-A", domain.ChannelCostPendingEvidence),
+		selectionUnpriceableCost(t, "CAND-B", domain.ChannelCostConflict))
+	selection, err := application.NewSelectChannelCandidateHandler(deps).Select(context.Background(), selectionQuery(t))
+	if err != nil {
+		t.Fatalf("造择优结果：%v", err)
+	}
+	fixture := newSelectedFlowFixture(t)
+	fixture.selector.result = selection
+
+	result, err := fixture.handler.Establish(context.Background(), selectedFlowCommand(t))
+	if err != nil || result.Outcome() != application.NoQualifiedChannelCandidate {
+		t.Fatalf("outcome = %q err = %v", result.Outcome(), err)
+	}
+	decision, present := result.SelectionDecision()
+	if !present || len(registry.appended) != 1 || decision.ID() != registry.appended[0].ID() {
+		t.Fatalf("结果没带落下的决定：%v/%v", decision.ID(), present)
+	}
+	if grade, excluded := decision.Results()[1].Exclusion(); !excluded || grade != domain.ChannelCostConflict {
+		t.Fatalf("逐候选出局因由 = %v/%v", grade, excluded)
 	}
 }
 

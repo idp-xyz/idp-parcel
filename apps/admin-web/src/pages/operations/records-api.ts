@@ -111,6 +111,11 @@ export interface UnidentifiedItemRecord {
   deliveryScopeBasis?: { kind: string; id: string };
   /** 这件实物此刻最后归入的送站交接单；没归入过即缺席。 */
   assignedHandoverNote?: string;
+  /**
+   * 这一版来源里补录的号、补录人与所凭依据（补录货物上的号码），成套出现；没补录过即缺席。externalMark 照旧是送站时原样扫到的号，
+   * 此刻身份核对问的是补录的号。
+   */
+  markSupplement?: { mark: string; recordedBy: string; basis: string };
 }
 
 /**
@@ -267,7 +272,9 @@ export type TransportFulfillmentRegistry =
   | 'booking-request'
   | 'booking-answer-bounce'
   | 'transport-preparation'
-  | 'delivery-dispatch-pending';
+  | 'delivery-dispatch-pending'
+  | 'open-delivery-task'
+  | 'delivered-attempt';
 
 /**
  * 一个具体班次。没有执行准备键、也没有实际执行键——那两组在存储上没有登记格
@@ -465,6 +472,28 @@ export interface DeliveryDispatchPendingRecord {
   lastAskedAt: string;
 }
 
+/** 一项开着的末端派送任务（挑选册）：工作范围原样，货按对象升序。登派送结果时挑一行，任务、地点、窗口与货一起带进表单。 */
+export interface OpenDeliveryTaskRecord {
+  task: string;
+  place: string;
+  windowFrom: string;
+  windowTo: string;
+  conditions: string;
+  openedAt: string;
+  objects: string[];
+}
+
+/** 一次至少有一件妥投的派送尝试（挑选册）：逐件是此刻的结果，待确认后更正过的取更正那一格。登有效交付时挑一行。 */
+export interface DeliveredAttemptRecord {
+  attempt: string;
+  task: string;
+  executedBy: string;
+  place: string;
+  plannedFrom: string;
+  arrivedAt: string;
+  results: { object: string; outcome: string }[];
+}
+
 export type TransportFulfillmentListResponseBody =
   | { outcome: 'TRANSPORT_SCHEDULES_LISTED'; schedules: TransportScheduleRecord[]; page: CataloguePage }
   | { outcome: 'CAPACITY_POOLS_LISTED'; pools: CapacityPoolRecord[]; page: CataloguePage }
@@ -478,7 +507,9 @@ export type TransportFulfillmentListResponseBody =
   | { outcome: 'BOOKING_REQUESTS_LISTED'; bookings: BookingRequestRecord[]; page: CataloguePage }
   | { outcome: 'BOOKING_ANSWER_BOUNCES_LISTED'; bounces: BookingAnswerBounceRecord[]; page: CataloguePage }
   | { outcome: 'TRANSPORT_PREPARATIONS_LISTED'; preparations: TransportPreparationRecord[]; page: CataloguePage }
-  | { outcome: 'DELIVERY_DISPATCH_PENDINGS_LISTED'; pendings: DeliveryDispatchPendingRecord[]; page: CataloguePage };
+  | { outcome: 'DELIVERY_DISPATCH_PENDINGS_LISTED'; pendings: DeliveryDispatchPendingRecord[]; page: CataloguePage }
+  | { outcome: 'OPEN_DELIVERY_TASKS_LISTED'; tasks: OpenDeliveryTaskRecord[]; page: CataloguePage }
+  | { outcome: 'DELIVERED_ATTEMPTS_LISTED'; attempts: DeliveredAttemptRecord[]; page: CataloguePage };
 
 interface TransportBodyByRegistry {
   'transport-schedule': Extract<
@@ -517,6 +548,8 @@ interface TransportBodyByRegistry {
     TransportFulfillmentListResponseBody,
     { outcome: 'DELIVERY_DISPATCH_PENDINGS_LISTED' }
   >;
+  'open-delivery-task': Extract<TransportFulfillmentListResponseBody, { outcome: 'OPEN_DELIVERY_TASKS_LISTED' }>;
+  'delivered-attempt': Extract<TransportFulfillmentListResponseBody, { outcome: 'DELIVERED_ATTEMPTS_LISTED' }>;
 }
 
 /** 运输履约查阅一问的条件，registry 的身份同 NodeOperationsConditions。 */

@@ -9,6 +9,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	tfapp "go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
@@ -89,6 +90,8 @@ var errSegmentCommissionNotWithdrawn = errors.New("parcel-api: segment commissio
 type transactionalSegmentCommissionWithdrawer struct {
 	transactor bentoapp.Transactor
 	inner      *tfapp.WithdrawSegmentCommissionAdoptionHandler
+	// rederive 在解除成立的同一笔里记下按段重算直接成本毛利（segmentRederiveRequester）。
+	rederive segmentRederiveRequester
 }
 
 var _ tfhttp.SegmentCommissionAdoptionWithdrawer = transactionalSegmentCommissionWithdrawer{}
@@ -107,7 +110,7 @@ func (withdrawer transactionalSegmentCommissionWithdrawer) Withdraw(
 		if handled.Outcome() != tfapp.AdoptionWithdrawn {
 			return errSegmentCommissionNotWithdrawn
 		}
-		return nil
+		return requestSegmentRederive(txCtx, withdrawer.rederive, command.TenantID, command.Segment)
 	})
 	if errors.Is(err, errSegmentCommissionNotWithdrawn) {
 		return result, nil
@@ -145,5 +148,9 @@ func buildSegmentCommissionAdoptionWithdrawal(db *bentopg.DB) (tfhttp.SegmentCom
 		StartCorrection: commissions,
 		Clock:           systemClock{},
 	})
-	return transactionalSegmentCommissionWithdrawer{transactor: db.Transactor(), inner: handler}, nil
+	rederive, err := sapostgres.NewDirectOperatingRederives(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: direct operating rederives for adoption withdrawal: %w", err)
+	}
+	return transactionalSegmentCommissionWithdrawer{transactor: db.Transactor(), inner: handler, rederive: rederive}, nil
 }

@@ -251,7 +251,44 @@ type RouteCandidateCosts struct {
 	Facts      []domain.CandidateCostFact
 	Citations  []CandidateLegCostCitation
 	FactsBasis domain.ParcelFactsBasis
+	// Pending 逐条待判断的候选说出是哪一段、为什么待判断。候选成本事实本身只有三态，说不出缺的是什么；初始路由停在
+	// `候选成本待判断`时，未形成登记照它告诉人该去登什么、在哪一页登。
+	Pending []CandidateLegCostPending
 }
+
+// CandidateLegCostPending 是一条待判断候选的头一处缺口。只记头一处：合成按段序逐段折，遇到头一段待判断就停，后面
+// 各段根本没折到，记下来的只会是猜测。
+type CandidateLegCostPending struct {
+	Candidate domain.CandidateID
+	// Ordinal 是段号，与出处同一编号（从 1 起）。缺包裹事实时整条候选一段都没评价，取头一段。
+	Ordinal int
+	Cause   CandidateCostPendingCause
+	// Plan 是这一段引用的方案「id/version」：方案在册时是按之计价的那张卡，方案不在册时是依据指名、要去补登的那张卡；
+	// 内部政策正文没登时是那一版政策的引用。段上没挂依据时缺席。
+	Plan string
+	// Issues 是评价待判断时计价侧交回的问题码（如 EXCHANGE_RATE_UNRESOLVED），原样、按交回的序。
+	Issues []string
+}
+
+// CandidateCostPendingCause 是一段待判断的成因，封闭集合。按「该去登什么」分格，不按取数侧哪一步停下分格。
+type CandidateCostPendingCause string
+
+const (
+	// CostPendingLegBasisMissing 是这一段没挂计价依据：等在线路上登段依据。
+	CostPendingLegBasisMissing CandidateCostPendingCause = "LEG_BASIS_MISSING"
+	// CostPendingPlanNotRegistered 是依据指名的方案（Plan）不在册：等登那张价卡。
+	CostPendingPlanNotRegistered CandidateCostPendingCause = "PLAN_NOT_REGISTERED"
+	// CostPendingPolicyTextMissing 是依据引的内部政策（Plan）在而正文没登：等登政策正文。
+	CostPendingPolicyTextMissing CandidateCostPendingCause = "POLICY_TEXT_MISSING"
+	// CostPendingParcelFactsMissing 是这件包裹没有可用来计价的重量与尺寸：等客户声明或称重。
+	CostPendingParcelFactsMissing CandidateCostPendingCause = "PARCEL_FACTS_MISSING"
+	// CostPendingLegInputIncomplete 是卡要的那一格这一段没有：没绑目录的卡这一段没登计价区，绑了目录的卡包裹没有邮编路线。
+	CostPendingLegInputIncomplete CandidateCostPendingCause = "LEG_INPUT_INCOMPLETE"
+	// CostPendingEvaluationPending 是卡在、输入也齐，计价侧答待判断（缺汇率序列、参考序列等），问题码在 Issues。
+	CostPendingEvaluationPending CandidateCostPendingCause = "EVALUATION_PENDING"
+	// CostPendingLegCurrenciesDiffer 是各段出价币种不齐、路由策略又没登比较币种：等登比较币种。
+	CostPendingLegCurrenciesDiffer CandidateCostPendingCause = "LEG_CURRENCIES_DIFFER"
+)
 
 // CandidateLegCostCitation 是一条候选某一段的成本出处。出处本身只带段号，候选要在这里另带：取数侧交回时还不知道哪一条
 // 会被选中（排序在编排里），而计划只留选中候选那几段、段号按那条候选的段链计。不带候选，几条都出价的候选各自的第 1 段
@@ -416,8 +453,10 @@ type InitialRouteNotFormed struct {
 	Tied        []domain.CandidateID
 	TiedCosts   []domain.CandidateCostFact
 	Gaps        []domain.EvidenceGap
-	AcceptedAt  time.Time
-	SettledAt   time.Time
+	// PendingCosts 只在候选成本待判断时给出：各待判断候选的头一处缺口。
+	PendingCosts []CandidateLegCostPending
+	AcceptedAt   time.Time
+	SettledAt    time.Time
 }
 
 // InitialRouteNotFormedRegister 留下初始路由未形成的原因与对象。同一判断键再来一次（携带同一基线的另一封交接）停在

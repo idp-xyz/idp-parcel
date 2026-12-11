@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import {
   emptyServiceProductFormDraft,
+  initialServiceProductFormDraft,
   readServiceProductFormSnapshot,
   serviceProductFormGapSummary,
   serviceProductFormGaps,
@@ -42,4 +43,18 @@ test('粘贴的快照：在线口不收 tenantId，形态只认两个词', () =>
   equal(readServiceProductFormSnapshot('{"tenantId":"IDP-DEMO","scope":"S","forms":[{"productId":"P","version":"v1","form":"NETWORK_SERVICE"}]}').ok, false);
   equal(readServiceProductFormSnapshot('{"scope":"S","forms":[{"productId":"P","version":"v1","form":"NOT_A_FORM"}]}').ok, false);
   equal(readServiceProductFormSnapshot('{"scope":"S","mappings":[]}').ok, false);
+});
+
+test('形态不预选；只有带着上一版登过的形态时照它填上，并记下照哪一版', () => {
+  const target = { productId: 'SYN-PROD-CN-SG', version: 'v2', scope: 'SYN-SCOPE-01' };
+  deepEqual(initialServiceProductFormDraft(target), { draft: { ...target, form: '' }, prefilledFrom: null });
+  deepEqual(initialServiceProductFormDraft({ ...target, prefill: { form: 'NETWORK_SERVICE', from: 'v1' } }), {
+    draft: { ...target, form: 'NETWORK_SERVICE' },
+    prefilledFrom: 'v1',
+  });
+  deepEqual(initialServiceProductFormDraft({ ...target, prefill: { form: 'SOMETHING_ELSE', from: 'v1' } }), {
+    draft: { ...target, form: '' },
+    prefilledFrom: null,
+  });
+  deepEqual(initialServiceProductFormDraft(null), { draft: emptyServiceProductFormDraft(), prefilledFrom: null });
 });

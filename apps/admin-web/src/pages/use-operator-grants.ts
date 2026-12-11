@@ -23,6 +23,11 @@ function loadHeldGrants(): Promise<HeldGrants | undefined> {
   return pending;
 }
 
+/** 不在组件里的判读（上线向导的判据）要授予时走这里：与各钩子共用同一次自查，答不出是 undefined，同样当不知道。 */
+export function readHeldGrants(): Promise<HeldGrants | undefined> {
+  return loadHeldGrants();
+}
+
 /**
  * 登记与发布入口摆不摆。答出之前、或答不出时是 true：入口照摆，让服务端去答——摆不摆只是呈现（ADR-0315），
  * 只有明确知道没有登记册配置写授予才收起。

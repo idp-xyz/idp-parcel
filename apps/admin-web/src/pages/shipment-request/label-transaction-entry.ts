@@ -2,6 +2,7 @@ import { shortPrincipalRef } from '../../components/principal-ref';
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
 import { channelBasisStopText } from './channel-basis-stop';
+import { exclusionWithAdvice } from '../channel-selection/channel-selection-decisions';
 import { labelTransactionEntryForm } from './label-transaction-forms';
 
 /**
@@ -44,7 +45,7 @@ export const selectedLabelTransactionOutcomeLabels: Record<string, string> = {
   ...labelTransactionOutcomeLabels,
   ESTABLISHED: '择优落定并建立了交易',
   SELECTION_TIED: '候选并列，择优已记下待人裁，没有建立交易；由持「裁决渠道并列」授予的人在「裁决并列」里点名一个',
-  NO_QUALIFIED_CANDIDATE: '没有合格的候选，择优已记下；请补价卡或放宽约束',
+  NO_QUALIFIED_CANDIDATE: '一个渠道都没选出来，没有建立交易；每个渠道为什么出局、该去补什么列在下面，补齐之后再出一次面单',
   RULING_WITHOUT_TIE: '这一次没有并列（已经选得出唯一一个，或没有合格的候选），裁决没有可裁的东西，没有建立交易；请改用「建立（按映射择优）」',
   RULED_CANDIDATE_NOT_TIED: '点名的渠道不在这一次并列的候选之中，没有建立交易；请到「渠道择优」页看并列的是哪几个',
 };
@@ -275,7 +276,32 @@ export function submitLabelTransactionEntry(endpoint: string, snapshot: unknown)
 type EstablishmentBody = RegistrationResponseBody & {
   closedParcels?: unknown;
   establishment?: { outcome?: unknown; closedParcels?: unknown };
+  selectionDecision?: SelectionDecisionSummary;
 };
+
+/** 择优停在并列或没选出时答复带的那条决定摘要（服务端 selectionDecisionSummaryBody 的镜像）。 */
+interface SelectionDecisionSummary {
+  decisionId?: unknown;
+  candidates?: unknown;
+}
+
+/** 择优决定页上打开某一条的地址：页面把地址上的检索词当决定号。 */
+export function channelSelectionDecisionHash(decisionId: string): string {
+  return `#/channel-selection-decisions?q=${encodeURIComponent(decisionId)}`;
+}
+
+/**
+ * 没选出时逐个渠道的那一行：哪个渠道、为什么出局、去哪里补。没有出局因由的候选（不该出现在没选出里）照列渠道不编原因。
+ */
+export function unselectedCandidateLines(summary: SelectionDecisionSummary | undefined): string[] {
+  const candidates = Array.isArray(summary?.candidates) ? summary.candidates : [];
+  return candidates.flatMap((raw) => {
+    const row = raw as { candidate?: unknown; exclusion?: unknown };
+    if (typeof row.candidate !== 'string') return [];
+    const why = typeof row.exclusion === 'string' ? exclusionWithAdvice(row.exclusion) : '';
+    return [why ? `${row.candidate}：${why}` : row.candidate];
+  });
+}
 
 /**
  * 建立类三口的答复整成面板读得懂的一格。择优与裁决外层答 `ESTABLISHED` 只说择优走完了，建立一步答的是什么在内层：内层没落下
@@ -289,6 +315,15 @@ export function establishmentAnswer(body: RegistrationResponseBody): Registratio
     raw.outcome === 'ESTABLISHED' && inner && typeof inner.outcome === 'string' && inner.outcome !== 'APPLIED'
       ? { ...raw, outcome: inner.outcome, closedParcels: inner.closedParcels }
       : raw;
+  const decisionId = typeof raw.selectionDecision?.decisionId === 'string' ? raw.selectionDecision.decisionId : '';
+  if ((answered.outcome === 'NO_QUALIFIED_CANDIDATE' || answered.outcome === 'SELECTION_TIED') && decisionId !== '') {
+    // 没选出的逐个渠道写出局因由与续办；并列的只给去处，并列的是哪几家在那条决定上看、在那里裁。
+    return {
+      ...answered,
+      pageLines: answered.outcome === 'NO_QUALIFIED_CANDIDATE' ? unselectedCandidateLines(raw.selectionDecision) : undefined,
+      pageLinks: [{ label: `看这次择优（决定 ${decisionId}）`, href: channelSelectionDecisionHash(decisionId) }],
+    };
+  }
   const closed = Array.isArray(answered.closedParcels)
     ? answered.closedParcels.filter((parcel): parcel is string => typeof parcel === 'string')
     : [];

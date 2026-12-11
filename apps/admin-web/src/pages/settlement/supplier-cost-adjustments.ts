@@ -194,6 +194,7 @@ export function adjustmentsAsExpectedCosts(rows: readonly SupplierCostAdjustment
     settlementAmount: row.amountMinor,
     ...(row.withdrawnAt ? { withdrawn: true } : {}),
     recordedAt: row.registeredAt,
+    occurrenceMembers: [row.parcel],
   }));
 }
 

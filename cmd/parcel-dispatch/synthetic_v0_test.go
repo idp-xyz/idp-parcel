@@ -240,6 +240,8 @@ func newSYNVerticalFixture(t *testing.T) *synVerticalFixture {
 			// 重拍要立刻认领同一份未决信封；生产间隔不在本测试的观察范围内。
 			RetryAfter: time.Millisecond,
 		},
+		undecidedBackoffCeiling: time.Hour,
+		undecidedHorizon:        7 * 24 * time.Hour,
 	})
 	if err != nil {
 		t.Fatalf("装配派发器：%v", err)

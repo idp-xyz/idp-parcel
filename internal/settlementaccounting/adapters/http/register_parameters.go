@@ -120,7 +120,7 @@ func documentForTenant(raw json.RawMessage, tenant domain.TenantID) ([]byte, err
 }
 
 // ParameterOutcome 是一次结算参数登记的业务答案。已登记与已存在（同内容重放）是办成；冲突是同键已在册且内容不同，绝不覆盖；
-// 指向的账户不在册、币种没启用是先办别的事再交。
+// 指向的账户不在册、币种没启用是先办别的事再交；未受理是这一笔自己的哪一格不成立（应收账户对不上已发布的结算政策），改了再交。
 type ParameterOutcome string
 
 const (
@@ -129,13 +129,16 @@ const (
 	ParameterConflict          ParameterOutcome = "CONFLICT"
 	ParameterTargetMissing     ParameterOutcome = "TARGET_MISSING"
 	ParameterCurrencyDisabled  ParameterOutcome = "CURRENCY_NOT_ENABLED"
+	ParameterInputNotAccepted  ParameterOutcome = "INPUT_NOT_ACCEPTED"
 )
 
-// ParameterAnswer 是登记的答复：Subject 是这一行的键（账户、费用项目、计价代码……），Detail 只在先办别的事那两格在场。
+// ParameterAnswer 是登记的答复：Subject 是这一行的键（账户、费用项目、计价代码……），Detail 只在先办别的事与未受理那几格在场，
+// Field 只在未受理时点名不成立的那一格（登记载荷上的键）。
 type ParameterAnswer struct {
 	Outcome ParameterOutcome
 	Subject string
 	Detail  string
+	Field   string
 }
 
 // ParameterRegistrar 把一次结算参数登记交给那本册的登记用例，整笔在一个事务里。认不出的册名与译不出的载荷交回 RejectedInput。
@@ -148,6 +151,7 @@ type parameterRegistrationResponse struct {
 	Kind    string `json:"kind"`
 	Subject string `json:"subject,omitempty"`
 	Cause   string `json:"cause,omitempty"`
+	Field   string `json:"field,omitempty"`
 }
 
 // NewRegisterParameterEndpoint 交回结算参数登记的 HTTP 入口。新登记 201；已存在、冲突、先办别的事是 200 的业务答案；
@@ -179,7 +183,7 @@ func NewRegisterParameterEndpoint(intake ParameterRegistrationIntake, registrar 
 			status = http.StatusCreated
 		}
 		writeJSON(response, status, parameterRegistrationResponse{
-			Outcome: string(answer.Outcome), Kind: registration.Kind, Subject: answer.Subject, Cause: answer.Detail,
+			Outcome: string(answer.Outcome), Kind: registration.Kind, Subject: answer.Subject, Cause: answer.Detail, Field: answer.Field,
 		})
 	})
 }

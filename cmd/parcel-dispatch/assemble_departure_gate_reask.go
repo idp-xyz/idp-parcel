@@ -126,8 +126,13 @@ func departureGateCustomsView(db *bentopg.DB, clock systemClock) (*tfcustoms.Dep
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: reask customs action admission judgements: %w", err)
 	}
+	caseRequirements, err := ccpostgres.NewCaseRequirementView(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: reask customs case requirement view: %w", err)
+	}
 	judge, err := ccapplication.NewJudgeActionAdmissionHandler(ccapplication.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
+		CaseRequirements:     caseRequirements,
 		Scopes:               scopes,
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,

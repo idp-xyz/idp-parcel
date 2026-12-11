@@ -415,6 +415,14 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   FUNDS_MAPPING: muted('资金映射'),
   FUNDS_APPLICATION: muted('核销'),
   FUNDS_APPLICATION_REVERSAL: muted('撤销核销'),
+  // 平台运维动作，不属哪个上下文：让一份停放的事件投递再送一次（设置 → 事件投递）。
+  ENVELOPE_REDELIVERY: muted('重新投递事件'),
+  // 试点治理页的登记动作：开通准入、登记暂停，与两人确认的提议、确认、撤回。不进任何角色组、逐人授予。
+  GOVERNANCE_ADMISSION_OPENING: muted('开通准入'),
+  GOVERNANCE_SUSPENSION: muted('登记暂停'),
+  GOVERNANCE_PROPOSAL: muted('提议治理登记'),
+  GOVERNANCE_CONFIRMATION: muted('确认治理登记'),
+  GOVERNANCE_PROPOSAL_WITHDRAWAL: muted('撤回治理提议'),
   CLAIM_SUBMISSION: muted('索赔提交'),
   // —— 接受判断(复核、授权处置页的已记录判断)· parcel-shipment ——
   REACHABLE: good('可送达'),
@@ -452,8 +460,10 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   // 服务形态（线路与路由判断的适用范围、服务目的）。
   NETWORK_SERVICE: muted('网络运输服务'),
   LABEL_CHANNEL_SERVICE: muted('面单渠道服务'),
-  // 路线策略的排序形态。
+  // 路线策略的排序形态、冻结形态与自动改道形态。
   COST_SINGLE_DIMENSION: muted('成本最低优先'),
+  REMAINING_SEGMENT_COUNT: muted('剩余段数不超过所填时冻结'),
+  COST_IMPROVEMENT: muted('成本改善超过门槛时自动改道'),
   // 服务日历与停运调整的适用对象类别（NODE 已在扫描设备一段）。
   CONNECTION: muted('运输连接'),
   LINE: muted('线路'),

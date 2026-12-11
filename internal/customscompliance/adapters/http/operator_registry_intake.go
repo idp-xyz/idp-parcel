@@ -36,10 +36,10 @@ const (
 // 调用方把整段请求读进内存。超限答坏报文。
 const maxRegistrationBytes = 1 << 20
 
-// OperatorRegistryAuthenticator 认证一次登记册配置写出示，交回出示者的租户。失败只交回本包的格；从共享接入身份能力
-// 译过来的那一层在 adapters/accessidentity（跨上下文翻译的位置，见 internal/architecture 的边界门禁）。
+// OperatorRegistryAuthenticator 认证一次登记册配置写出示，交回出示者的租户与主体（发行方#sub）。失败只交回本包的格；从共享
+// 接入身份能力译过来的那一层在 adapters/accessidentity（跨上下文翻译的位置，见 internal/architecture 的边界门禁）。
 type OperatorRegistryAuthenticator interface {
-	AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, error)
+	AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (OperatorIdentity, error)
 }
 
 // OperatorRegistryIntake 是操作者渠道在本包各登记口的 Intake（ADR-0100 决定四；票 operator-channel/04）。
@@ -76,12 +76,17 @@ func (intake *OperatorRegistryIntake) IntakeGateCatalogRegistration(ctx context.
 	return translateOnline(ctx, intake, request, registrationjson.GateCatalogFromJSONForTenant)
 }
 
+// 两条门禁规则与节点关务区域记登记人：在线那一路取登录的操作者，受控命令那一路没有，留空。
 func (intake *OperatorRegistryIntake) IntakeDutyPaymentGateRuleRegistration(ctx context.Context, request *http.Request) (application.RegisterDutyPaymentGateRuleCommand, error) {
-	return translateOnline(ctx, intake, request, registrationjson.DutyPaymentGateRuleFromJSONForTenant)
+	command, presenter, err := translateOnlineAs(ctx, intake, request, registrationjson.DutyPaymentGateRuleFromJSONForTenant)
+	command.RegisteredBy = presenter.Operator
+	return command, err
 }
 
 func (intake *OperatorRegistryIntake) IntakeWeightDiscrepancyGateRuleRegistration(ctx context.Context, request *http.Request) (application.RegisterWeightDiscrepancyGateRuleCommand, error) {
-	return translateOnline(ctx, intake, request, registrationjson.WeightDiscrepancyGateRuleFromJSONForTenant)
+	command, presenter, err := translateOnlineAs(ctx, intake, request, registrationjson.WeightDiscrepancyGateRuleFromJSONForTenant)
+	command.RegisteredBy = presenter.Operator
+	return command, err
 }
 
 func (intake *OperatorRegistryIntake) IntakeCandidatePortRegistration(ctx context.Context, request *http.Request) (application.RegisterCandidatePortCommand, error) {
@@ -105,7 +110,9 @@ func (intake *OperatorRegistryIntake) IntakeDutyPaymentVerificationRegistration(
 }
 
 func (intake *OperatorRegistryIntake) IntakeNodeCustomsZoneRegistration(ctx context.Context, request *http.Request) (application.RegisterNodeCustomsZoneCommand, error) {
-	return translateOnline(ctx, intake, request, registrationjson.NodeCustomsZoneFromJSONForTenant)
+	command, presenter, err := translateOnlineAs(ctx, intake, request, registrationjson.NodeCustomsZoneFromJSONForTenant)
+	command.RegisteredBy = presenter.Operator
+	return command, err
 }
 
 // translateOnline 是各口共用的那一段：认证、读批文、交 registrationjson 在线那一路。批文读不出、超限或译不出都答坏报文。
@@ -115,24 +122,35 @@ func translateOnline[C any](
 	request *http.Request,
 	translate func(raw []byte, tenant domain.TenantID) (C, error),
 ) (C, error) {
+	command, _, err := translateOnlineAs(ctx, intake, request, translate)
+	return command, err
+}
+
+// translateOnlineAs 同 translateOnline，另交回出示者，给记登记人的几口用。失败时出示者是零值，命令也是零值。
+func translateOnlineAs[C any](
+	ctx context.Context,
+	intake *OperatorRegistryIntake,
+	request *http.Request,
+	translate func(raw []byte, tenant domain.TenantID) (C, error),
+) (C, OperatorIdentity, error) {
 	var none C
-	tenant, err := intake.authenticator.AuthenticateRegistryWrite(ctx, httpapi.BearerToken(request))
+	presenter, err := intake.authenticator.AuthenticateRegistryWrite(ctx, httpapi.BearerToken(request))
 	if err != nil {
-		return none, err
+		return none, OperatorIdentity{}, err
 	}
 	if request.Body == nil {
-		return none, fmt.Errorf("%w: empty body", ErrMalformedRequest)
+		return none, OperatorIdentity{}, fmt.Errorf("%w: empty body", ErrMalformedRequest)
 	}
 	raw, err := io.ReadAll(io.LimitReader(request.Body, maxRegistrationBytes+1))
 	if err != nil {
-		return none, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
+		return none, OperatorIdentity{}, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
 	}
 	if len(raw) > maxRegistrationBytes {
-		return none, fmt.Errorf("%w: body exceeds %d bytes", ErrMalformedRequest, maxRegistrationBytes)
+		return none, OperatorIdentity{}, fmt.Errorf("%w: body exceeds %d bytes", ErrMalformedRequest, maxRegistrationBytes)
 	}
-	command, err := translate(raw, tenant)
+	command, err := translate(raw, presenter.Tenant)
 	if err != nil {
-		return none, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
+		return none, OperatorIdentity{}, fmt.Errorf("%w: %v", ErrMalformedRequest, err)
 	}
-	return command, nil
+	return command, presenter, nil
 }

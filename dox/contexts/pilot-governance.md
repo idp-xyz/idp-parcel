@@ -1,6 +1,6 @@
 # 试点治理（`pilotgovernance`）
 
-代码在 `internal/pilotgovernance`，登记入口在 `cmd/parcel-governance-register`。对照 main `1bdbc1b7b`（2026-11-12）写成。
+代码在 `internal/pilotgovernance`，登记的执行链在 `cmd/internal/governanceregistration`，受控命令行 `cmd/parcel-governance-register` 与管理台「试点治理」页都走它。对照 main `1bdbc1b7b`（2026-11-12）写成。
 
 **这份文件核到什么程度**：旧文档里没有这个包的专属上下文文档，全文是从代码与 Go 注释里读出来的。取值表、处理结果、入口三节照抄代码里的常量。「规则」一节每条只确认了代码里有对应的类型、函数或测试名，没有跑测试验证行为。词义参照了旧的 PN-08 交接与术语表，只取用词。
 
@@ -17,7 +17,7 @@
 - 委托、包裹、在途对象的生命周期。暂停不取消、不迁移、不回退在途；盘点只是审计快照。
 - 把治理答复变成「建不建委托」——`parcel-shipment` 经自己的适配器读登记册后自行决定。
 - 租户到对象范围的对照——`accessidentity` 与 `parcel-shipment` 各自换好坐标再来问。登记册没有租户维。
-- 谁被允许运行登记入口、真实角色名——租户取值，产品不设默认。
+- 真实角色名、哪个角色持哪几种治理登记授予——租户取值，产品不设默认。谁能在页上登记由共享接入身份的逐人授予判（五种治理决定，见「入口」）；谁能跑受控命令行仍是运维边界。
 
 ## 词
 
@@ -112,7 +112,15 @@
 
 - 暂停、恢复、接管入册后各写一份意图进 Outbox，事件类型 `pilot-governance.suspension.recorded` `pilot-governance.resumption.recorded` `pilot-governance.takeover.recorded`。交出失败不翻记录，重放重发同一份。
 - 每次到达登记册的执行（落册或已在册）与登记同一笔事务留一行痕，记命令、记录引用、通道技术身份、答案与时间。留痕失败则整笔撤回。拒绝与未决不留痕。
-- 通道技术身份由入口从运行环境自取，输入里没有这一格。执行人、决定人是登记内容，只算「登记者声明了谁」。
+- 通道技术身份由入口自取，输入里没有这一格：命令行记 OS 进程属主与主机名，管理台记认证过的操作者（`OPERATOR/发行方#主体`），一行恰属一种。执行人、决定人是登记内容，只算「登记者声明了谁」。
+
+**两人规则（管理台）**
+
+- 开通与暂停一人即成。阶段评审、恢复与接管在管理台上是一条提议：一位操作者提议，另一位确认时才把提议里那份输入原样交登记用例（`RegistrationProposal`、`TestAStageReviewProposalTakesASecondOperator`）。
+- 提议人不能确认自己的提议，答 `SELF_CONFIRMATION_REFUSED`；只有提议人能撤回，别人撤答 `NOT_THE_PROPOSER`。库上的 `registration_proposal_two_persons` 再守一道。
+- 提议前先在一笔撤回的事务里预演：此刻落不了册的（冲突、输入被拒、引用悬空）不立提议，全部冲突对照实交回。同一份内容同时只有一条待确认。
+- 确认、落册、关上提议同一笔；登记册不肯落的，提议记为被拒、答案留下。已确认落册的再确认答 `ALREADY_CONFIRMED`。提议只往前走：待确认 → 已确认落册 / 撤回 / 被拒。
+- 受控命令行仍是一人跑一条命令：那条通道的信任边界是运维边界。
 - 登记输入里出现未知字段即拒；进程不内置任何默认值。
 
 ## 生命周期
@@ -139,6 +147,7 @@
 在线口（`cmd/parcel-api`）：
 
 - `GET /governance-registers?register=<册>`：只查阅阶段评审、权威区间、暂停、恢复、接管五册；阶段评审册连带它固定的候选版本组（参数快照、规则版本引用）与六件照登的保留偏差。`register` 缺席或不在封闭集内按坏请求拒。走操作者查阅读认证；渠道未配置时一律答 403。筛选维：权威区间册 `open`，暂停册 `resumed`。
+- 「试点治理」页上的登记口，每一种写是一种运营决定、不进任何角色组、逐人授予，认证时不判准入范围（开的正是准入）：`POST /governance-admission-openings`（`GOVERNANCE_ADMISSION_OPENING`）开通——在本租户登准入范围对照，再登本产品同一坐标上的生产权威区间，两本册各自一笔，逐项答对照与区间各走到哪一步，已在位的不另登；`POST /governance-suspensions`（`GOVERNANCE_SUSPENSION`）暂停；`POST /governance-proposals/submissions`（`GOVERNANCE_PROPOSAL`）、`/confirmations`（`GOVERNANCE_CONFIRMATION`）、`/withdrawals`（`GOVERNANCE_PROPOSAL_WITHDRAWAL`）提议、确认、撤回；`GET /governance-proposals` 查阅提议册，走操作者查阅读。契约在 `registration_desk.go` 头注。
 - 进程内读口，不是 HTTP：`AuthorityCoverage` 供 `accessidentity` 的准入范围桥使用，只在环境变量 `IDP_PARCEL_GOVERNANCE_SELF_AUTHORITY` 设了时接上；`parcel-shipment` 的生产归属适配器读区间册、暂停册与接管册。
 
 ## 有代码、但没有生产入口的
@@ -146,6 +155,6 @@
 四个用例处理器与 `AuthorityCoverage` 都有 `cmd/` 下的非测试装配，没有发现悬空的用例。下面几项是写得进、但没有下游的：
 
 - **阶段评审决定只有查阅一个读方。** 除查阅口的阶段评审册与记录评审时的幂等查找外，没有消费方读它；准入实际读的是权威区间与暂停，不是 `Go`。
-- **覆盖关系与执行留痕没有查阅口。** 覆盖关系只在「还拦不拦」的查询里被连表读到；留痕表只写不读。
+- **覆盖关系与执行留痕没有查阅口。** 覆盖关系只在「还拦不拦」的查询里被连表读到；留痕表只写不读。提议册有查阅口。
 - **三种治理意图没有订阅方。** 意图写进 Outbox，仓内没有找到按这三个事件类型消费的代码。
 - **`RecordStageReviewDeps.Clock` 与 `GovernIncidentDeps.Clock`** 被装配传入，应用层没有用到。

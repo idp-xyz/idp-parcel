@@ -14,4 +14,6 @@ export {
   type RegistrationTarget,
 } from './MultiRegistrationPanel';
 export { chipClass } from './chip';
+export { answerWhileReloading, registrationLanded } from './registration-landed';
+export { RegistrationRefreshScope, useRegistrationLanded, useRegistrationSignal, useReloadOnRegistration } from './registration-refresh';
 export { EntryGuarded, EntryHiddenNote, entryHiddenGrantFor, entryHiddenHintFor, useEntryHiddenHint } from './EntryGuard';

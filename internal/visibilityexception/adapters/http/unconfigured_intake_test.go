@@ -102,6 +102,27 @@ func unconfiguredVisibilityEndpoints(t *testing.T) map[string]unconfiguredCase {
 			method: http.MethodPost,
 			path:   "/visibility-catalogue-conflict-signal-rule-registrations",
 		},
+		"departure gate signal rule registration": {
+			endpoint: visibilityhttp.NewRegisterDepartureGateSignalRuleEndpoint(
+				unconfigured, unreachableRegistrar[application.RegisterDepartureGateSignalRuleCommand]{t: t},
+			),
+			method: http.MethodPost,
+			path:   "/visibility-catalogue-departure-gate-signal-rule-registrations",
+		},
+		"material receipt registration": {
+			endpoint: visibilityhttp.NewRegisterMaterialReceiptEndpoint(
+				unconfigured, unreachableReceiptRegistrar[application.RegisterMaterialReceiptCommand]{t: t},
+			),
+			method: http.MethodPost,
+			path:   "/claim-material-receipt-registrations",
+		},
+		"material receipt revocation": {
+			endpoint: visibilityhttp.NewRevokeMaterialReceiptEndpoint(
+				unconfigured, unreachableReceiptRegistrar[application.RevokeMaterialReceiptCommand]{t: t},
+			),
+			method: http.MethodPost,
+			path:   "/claim-material-receipt-revocations",
+		},
 	}
 }
 

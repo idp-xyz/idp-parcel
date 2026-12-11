@@ -25,6 +25,15 @@ type tiedCostRow struct {
 	Currency    string `json:"currency"`
 }
 
+// pendingCostRow 是候选成本待判断时一条候选头一处缺口的行模型（迁移 0040）。
+type pendingCostRow struct {
+	Candidate string   `json:"candidate"`
+	Ordinal   int      `json:"ordinal"`
+	Cause     string   `json:"cause"`
+	Plan      string   `json:"plan,omitempty"`
+	Issues    []string `json:"issues,omitempty"`
+}
+
 // RecordNotFormed 留下一件包裹初始路由未形成的原因与对象（ADR-0273 决定二）。同一判断键已有一行时按这一次改写：这一行答
 // 这件包裹「最近一次停住的原因」，旧的那一次连同它的并列与缺口依据都不留。头一次落库的时刻不改。
 //
@@ -49,13 +58,17 @@ func (repository *InitialRoutes) RecordNotFormed(ctx context.Context, record por
 	if err != nil {
 		return fmt.Errorf("record initial route not formed: %w", err)
 	}
+	pendingCosts, err := pendingCostsPart(record)
+	if err != nil {
+		return fmt.Errorf("record initial route not formed: %w", err)
+	}
 	key := record.Key
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO network_routing.initial_route_not_formed
 			(tenant_id, customer_account_id, shipment_request_id,
 			 acceptance_baseline, declared_parcel_id, service_purpose,
-			 correlation_id, reason, candidates, tied, tied_costs, gaps, accepted_at, settled_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+			 correlation_id, reason, candidates, tied, tied_costs, gaps, accepted_at, settled_at, pending_costs)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		 ON CONFLICT ON CONSTRAINT initial_route_not_formed_pkey DO UPDATE SET
 			correlation_id = EXCLUDED.correlation_id,
 			reason         = EXCLUDED.reason,
@@ -64,7 +77,8 @@ func (repository *InitialRoutes) RecordNotFormed(ctx context.Context, record por
 			tied_costs     = EXCLUDED.tied_costs,
 			gaps           = EXCLUDED.gaps,
 			accepted_at    = EXCLUDED.accepted_at,
-			settled_at     = EXCLUDED.settled_at`,
+			settled_at     = EXCLUDED.settled_at,
+			pending_costs  = EXCLUDED.pending_costs`,
 		key.TenantID.String(),
 		key.CustomerAccountID.String(),
 		key.ShipmentRequestID.String(),
@@ -79,6 +93,7 @@ func (repository *InitialRoutes) RecordNotFormed(ctx context.Context, record por
 		gaps,
 		record.AcceptedAt.UTC(),
 		record.SettledAt.UTC(),
+		pendingCosts,
 	); err != nil {
 		return fmt.Errorf("record initial route not formed: %w", err)
 	}
@@ -136,6 +151,28 @@ func notFormedParts(record ports.InitialRouteNotFormed) (candidates, tied, tiedC
 		}
 		return nil, nil, nil, nil, nil
 	}
+}
+
+// pendingCostsPart 折出候选成本待判断的头一处缺口，与迁移 0040 的 initial_route_not_formed_pending_costs_by_reason 同形：
+// 只有那一格可以带。没交缺口（取数侧没说）时落 NULL，不编一条。
+func pendingCostsPart(record ports.InitialRouteNotFormed) ([]byte, error) {
+	if len(record.PendingCosts) == 0 {
+		return nil, nil
+	}
+	if record.Reason != ports.NotFormedCandidateCostsPending {
+		return nil, fmt.Errorf("reason %s carries no pending costs", record.Reason)
+	}
+	rows := make([]pendingCostRow, 0, len(record.PendingCosts))
+	for _, pending := range record.PendingCosts {
+		rows = append(rows, pendingCostRow{
+			Candidate: pending.Candidate.String(),
+			Ordinal:   pending.Ordinal,
+			Cause:     string(pending.Cause),
+			Plan:      pending.Plan,
+			Issues:    pending.Issues,
+		})
+	}
+	return json.Marshal(rows)
 }
 
 // rowsOfGaps 与可达性判断的 gapRow 同一个行模型：两处缺口是同一个领域对象。

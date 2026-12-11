@@ -364,7 +364,8 @@ const DecisionLabelChannelTieRuling DecisionKind = "LABEL_CHANNEL_TIE_RULING"
 
 // DecisionManualReceptionEntry 是手工登记收寄：网点没有作业终端时，操作员照现场的收货单据把一次送站的接收、拒收或只扫描录进来，
 // 与设备上报同走一个收寄用例。设备上报走作业事实登记，不走这一种决定；它与录入称重量方分开授予——能补录测量的人不因此能替网点
-// 认下控制。谁持有是租户取值。
+// 认下控制。待识别实物的「补录货物上的号码」同归这一种：补录是照货物写下观察，不是身份判断，能照收货单据录一次送站的人也就能
+// 照货物把号补上。谁持有是租户取值。
 const DecisionManualReceptionEntry DecisionKind = "MANUAL_RECEPTION_ENTRY"
 
 // DecisionManualTransportFactEntry 是手工登记运输事实：运输全部外包、没有场外作业设备的租户，操作员照承运方给的交接单与签收单
@@ -391,6 +392,23 @@ const (
 	DecisionFundsMapping             DecisionKind = "FUNDS_MAPPING"
 	DecisionFundsApplication         DecisionKind = "FUNDS_APPLICATION"
 	DecisionFundsApplicationReversal DecisionKind = "FUNDS_APPLICATION_REVERSAL"
+)
+
+// DecisionEnvelopeRedelivery 是重新投递一份停放的事件投递：派发预算耗尽、不再自动重投的信封，运维看过原因后让它经同一条
+// 通道再送一次。下游会再处理一次，所以必带原因。它是平台的运维动作，不是哪个上下文的业务决定，与业务决定分开授予——能处置
+// 运单的不因此能让任意一份事件重放。谁持有是租户取值。
+const DecisionEnvelopeRedelivery DecisionKind = "ENVELOPE_REDELIVERY"
+
+// 试点治理的五种登记决定（2026-12-10 定）：在「试点治理」页上开通准入（准入对照连同生产权威区间）、暂停新准入、提议一次阶段评审
+// 或恢复或接管、确认别人的提议、撤回自己的提议。它们是产品实例级的治理动作，不是哪个业务上下文的决定，与 ENVELOPE_REDELIVERY
+// 一样不进任何角色组、逐人授予；谁持有、对应租户的哪个角色名是租户取值。分成五种是为了配得出两人规则：评审、恢复、接管由一人
+// 提议、另一人确认（规则在 pilotgovernance 的 RegistrationProposal），提议与确认分开授，才能让「这个人只提、那个人只确认」。
+const (
+	DecisionGovernanceAdmissionOpening   DecisionKind = "GOVERNANCE_ADMISSION_OPENING"
+	DecisionGovernanceSuspension         DecisionKind = "GOVERNANCE_SUSPENSION"
+	DecisionGovernanceProposal           DecisionKind = "GOVERNANCE_PROPOSAL"
+	DecisionGovernanceConfirmation       DecisionKind = "GOVERNANCE_CONFIRMATION"
+	DecisionGovernanceProposalWithdrawal DecisionKind = "GOVERNANCE_PROPOSAL_WITHDRAWAL"
 )
 
 var decisionKinds = []DecisionKind{
@@ -469,6 +487,9 @@ var decisionKinds = []DecisionKind{
 	DecisionManualTransportFactEntry,
 	DecisionExceptionSignalRecord,
 	DecisionFundsMapping, DecisionFundsApplication, DecisionFundsApplicationReversal,
+	DecisionEnvelopeRedelivery,
+	DecisionGovernanceAdmissionOpening, DecisionGovernanceSuspension, DecisionGovernanceProposal,
+	DecisionGovernanceConfirmation, DecisionGovernanceProposalWithdrawal,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

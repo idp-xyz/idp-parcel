@@ -12,6 +12,7 @@ type customsCatalogueWiring struct {
 	complianceRules    customshttp.RuleCatalogueReader
 	caseRegisters      customshttp.CaseRegisterCatalogueReader
 	gateConditions     customshttp.GateConditionCatalogueReader
+	gateRules          customshttp.GateRuleCatalogueReader
 	portsPaths         customshttp.PortsPathsCatalogueReader
 	credentials        customshttp.CredentialCatalogueReader
 	dutyCollaborations customshttp.DutyCollaborationCatalogueReader
@@ -24,6 +25,7 @@ func init() {
 			"/customs-compliance-rules":    {method: http.MethodGet, face: operationsReadFace(), probe: "/customs-compliance-rules?registry=case-requirement"},
 			"/customs-case-registers":      {method: http.MethodGet, face: operationsReadFace(), probe: "/customs-case-registers?registry=readiness"},
 			"/customs-gate-conditions":     {method: http.MethodGet, face: operationsReadFace()},
+			"/customs-gate-rules":          {method: http.MethodGet, face: operationsReadFace(), probe: "/customs-gate-rules?registry=duty-payment"},
 			"/customs-ports-paths":         {method: http.MethodGet, face: operationsReadFace(), probe: "/customs-ports-paths?registry=candidate-port"},
 			"/customs-credentials":         {method: http.MethodGet, face: operationsReadFace()},
 			"/customs-duty-collaborations": {method: http.MethodGet, face: operationsReadFace()},
@@ -40,6 +42,10 @@ func init() {
 				return none, err
 			}
 			gateConditions, err := ccpostgres.NewGateConditionCatalogue(sources.db)
+			if err != nil {
+				return none, err
+			}
+			gateRules, err := ccpostgres.NewGateRuleCatalogue(sources.db)
 			if err != nil {
 				return none, err
 			}
@@ -61,6 +67,7 @@ func init() {
 				complianceRules:    complianceRules,
 				caseRegisters:      caseRegisters,
 				gateConditions:     gateConditions,
+				gateRules:          gateRules,
 				portsPaths:         portsPaths,
 				credentials:        credentials,
 				dutyCollaborations: dutyReconciliation,
@@ -80,6 +87,8 @@ func init() {
 				// 对应「各自独立的页」（票 admin-web-page-wiring-frontier/04 的归属裁决、06 实施）。
 				{Pattern: "/customs-case-registers", Handler: customshttp.NewQueryCaseRegistersEndpoint(complianceRulesIntake, wiring.caseRegisters)},
 				{Pattern: "/customs-gate-conditions", Handler: customshttp.NewQueryGateConditionsEndpoint(complianceRulesIntake, wiring.gateConditions)},
+				// 税费付款、毛重差异两条规则册是 customs-restrictions 页的两签，共用一个端点按 registry 分派。
+				{Pattern: "/customs-gate-rules", Handler: customshttp.NewQueryGateRulesEndpoint(complianceRulesIntake, wiring.gateRules)},
 				// 口岸与申报路径两册（票 admin-remainder-mechanism-batch/03）是一张页面的两签
 				// 查阅面，共用一个端点按 registry 分派，Intake 与关务运营读面同族同变量。
 				{Pattern: "/customs-ports-paths", Handler: customshttp.NewQueryPortsPathsEndpoint(complianceRulesIntake, wiring.portsPaths)},

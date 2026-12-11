@@ -206,7 +206,7 @@ export function describeDispositionAnswer(body: IdentityDispositionResponseBody)
           ),
           '原判断与冲突版照留；业务时间沿用原接收时刻，控制起点不另起',
           body.intentVersion
-            ? `收寄意图随 ${body.intentVersion} 交 parcel-shipment；早先交出的不撤回`
+            ? `收寄结果随 ${body.intentVersion} 送出；早先送出的不撤回`
             : '没有新交收寄意图（都不是、或这件实物此前已就那件包裹交出过）',
         ],
       };

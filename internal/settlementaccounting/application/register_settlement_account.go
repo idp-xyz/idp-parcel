@@ -22,6 +22,8 @@ type RegisterSettlementAccountHandler struct {
 	clock    ports.Clock
 	// enabled 接上之后，新登记的账户的币种才过启用范围这道门（见 ports.EnabledCurrencies）。
 	enabled ports.EnabledCurrencies
+	// policies 接上之后，新登记的应收账户才过结算政策这道门（见 ports.PublishedSettlementPolicies）。
+	policies ports.PublishedSettlementPolicies
 }
 
 // NewRegisterSettlementAccountHandler 三件都不许为 nil：交接口缺席时登记照样成功，停在作用域那一格的委托
@@ -43,9 +45,16 @@ func (handler *RegisterSettlementAccountHandler) WithEnabledCurrencies(enabled p
 	return handler
 }
 
+// WithPublishedSettlementPolicies 给登记编排接上结算政策的门。
+func (handler *RegisterSettlementAccountHandler) WithPublishedSettlementPolicies(policies ports.PublishedSettlementPolicies) *RegisterSettlementAccountHandler {
+	handler.policies = policies
+	return handler
+}
+
 // Register 判据是落点：`已登记`与`已存在`都交信封（重放重发同一封，ADR-0043，认领由适配器按同一个 ID
 // 去重；本口落地之前登进册的账户也借重放补上它那一封），`冲突`不交——冲突那一行没写进册，下游重驱只会
-// 再撞见同一个缺口。交接失败上抛，信封与登记行同生共死。币种本租户没启用的新登记交回 *CurrencyNotEnabledError。
+// 再撞见同一个缺口。交接失败上抛，信封与登记行同生共死。币种本租户没启用的新登记交回 *CurrencyNotEnabledError；应收账户
+// 对不上已发布结算政策的新登记交回 *SettlementPolicyNotAcceptedError。
 func (handler *RegisterSettlementAccountHandler) Register(
 	ctx context.Context,
 	command RegisterSettlementAccountCommand,
@@ -62,6 +71,9 @@ func (handler *RegisterSettlementAccountHandler) Register(
 	case ports.SettlementAccountRegistered:
 		// 新落的一行才过启用范围的门，排在交信封之前：被拒时交回 *CurrencyNotEnabledError，环境事务回滚，行与信封都不留。
 		if err := refuseNewRegistrationInCurrency(ctx, handler.enabled, command.Tenant, command.Account.Key().Currency()); err != nil {
+			return 0, err
+		}
+		if err := refuseReceivableAccountOffPolicy(ctx, handler.policies, command.Tenant, command.Account.Key()); err != nil {
 			return 0, err
 		}
 	case ports.SettlementAccountReplay:

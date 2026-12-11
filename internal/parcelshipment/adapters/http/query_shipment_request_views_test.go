@@ -885,3 +885,29 @@ func TestViewsDetailNamesTheStopRequestAndTheCurrentDisposition(t *testing.T) {
 		t.Fatalf("没申请停运、没处置过的包裹带了这两格：%s", plain)
 	}
 }
+
+// Covers: 已接受委托的详情带回指、商业范围与收件地点三格引用（运单详情预填手工派送任务与按映射择优出面单用）；读面给空的那一格整键
+// 缺席，不拿空串冒充。
+func TestViewsDetailCarriesTheAcceptedReferencesOnlyWhenPresent(t *testing.T) {
+	record := viewDetailRecord(t)
+	record.CommercialResolution, record.CommercialScope = "CLO-0123456789abcdef", "SYN-SCOPE-01"
+	record.DeliveryPlace = "DPR-1:SYN-TENANT-01/REQ-1/DELIVERY_PLACE/baseline"
+	body := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)}, &viewsReaderDouble{detail: record, found: true},
+		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1").Body.String()
+	for _, want := range []string{
+		`"commercialResolution":"CLO-0123456789abcdef"`,
+		`"commercialScope":"SYN-SCOPE-01"`,
+		`"deliveryPlace":"DPR-1:SYN-TENANT-01/REQ-1/DELIVERY_PLACE/baseline"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("缺 %s：%s", want, body)
+		}
+	}
+	plain := getViews(t, &viewsIntakeDouble{scope: viewsScope(t)}, &viewsReaderDouble{detail: viewDetailRecord(t), found: true},
+		http.MethodGet, "/shipment-request-views?shipmentRequestId=REQ-1").Body.String()
+	for _, absent := range []string{`"commercialResolution"`, `"commercialScope"`, `"deliveryPlace"`} {
+		if strings.Contains(plain, absent) {
+			t.Fatalf("没有引用的详情带了 %s：%s", absent, plain)
+		}
+	}
+}

@@ -167,6 +167,10 @@ func TestTheTwoNonSelectingOutcomesAreRecordedToo(t *testing.T) {
 			if len(registry.appended) != 1 || registry.appended[0].Conclusion() != test.conclusion {
 				t.Fatalf("决定记录 = %d 条 / %v，want 1 条 %s", len(registry.appended), registry.appended, test.conclusion)
 			}
+			// 没选出时调用方要据落下的那条决定说出为什么：结果带着它，就是登记册里那一条。
+			if decision, present := result.Decision(); !present || decision.ID() != registry.appended[0].ID() {
+				t.Fatalf("结果没带落下的决定：%v/%v", decision.ID(), present)
+			}
 		})
 	}
 }

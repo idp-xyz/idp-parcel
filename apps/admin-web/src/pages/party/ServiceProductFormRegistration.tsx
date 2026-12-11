@@ -8,7 +8,7 @@ import { commercialRegistrationEndpoints, productChannelOutcomeLabels, registerC
 import { problemNote, serviceFormLabels } from './presentation';
 import type { ServiceProductFormTarget } from './service-products-address';
 import {
-  emptyServiceProductFormDraft,
+  initialServiceProductFormDraft,
   readServiceProductFormSnapshot,
   serviceProductFormCodes,
   serviceProductFormGapSummary,
@@ -26,7 +26,8 @@ function isFormCode(value: string): value is ServiceProductFormCode {
 }
 
 /**
- * 给已经发布的一版补服务形态。目录「未登记」带入产品、版本、适用范围，这一页只让人选形态。
+ * 给已经发布的一版补服务形态。目录「未登记」带入产品、版本、适用范围，这一页只让人选形态；同一产品上一版登过形态的，
+ * 照它预填并写明照哪一版，请人核对（initialServiceProductFormDraft）。
  * JSON 收在技术详情里：在线口与受控命令行同一份形状，但租户不自报。
  */
 export function ServiceProductFormRegistration({
@@ -36,11 +37,8 @@ export function ServiceProductFormRegistration({
   target: ServiceProductFormTarget | null;
   onRegistered?: () => void;
 }) {
-  const [draft, setDraft] = useState<ServiceProductFormDraft>(() =>
-    target
-      ? { productId: target.productId, version: target.version, scope: target.scope, form: '' }
-      : emptyServiceProductFormDraft(),
-  );
+  const [start] = useState(() => initialServiceProductFormDraft(target));
+  const [draft, setDraft] = useState<ServiceProductFormDraft>(start.draft);
   const [attempted, setAttempted] = useState(false);
   const [state, setState] = useState<RegistrationPanelState>({ kind: 'idle' });
   const [snapshotText, setSnapshotText] = useState('');
@@ -131,6 +129,9 @@ export function ServiceProductFormRegistration({
               ))}
             </select>
             {gapPaths.has('form') ? <span className="type-caption text-idpxyz-danger">{blank}</span> : null}
+            {start.prefilledFrom !== null && draft.form === start.draft.form ? (
+              <span className="type-caption text-[color:var(--ds-status-warning-fg)]">照 {start.prefilledFrom} 预填，请核对</span>
+            ) : null}
           </label>
         </div>
         {/* 两种形态决定这一版的运单往下怎么走，选之前要看得到差别；登了不能换。 */}

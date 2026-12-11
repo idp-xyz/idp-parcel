@@ -60,6 +60,9 @@ type transportCommissionCancellationResponse struct {
 	UndecidedReason       string                    `json:"undecidedReason,omitempty"`
 	ContinuationReference string                    `json:"continuationReference,omitempty"`
 	Commission            *commissionTransitionBody `json:"commission,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // commissionTransitionBody 透出委托的状态转换那几格：开始的依据与时刻、取消时刻。快照各格看委托提交口的回显，这里不重复；
@@ -105,6 +108,8 @@ func writeTransportCommissionCancellationOutcome(response http.ResponseWriter, r
 		Outcome:               outcome,
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
+		Cause:                 result.NotAcceptedCause(),
+		Field:                 result.NotAcceptedField(),
 	}
 	if record, present := result.Commission(); present {
 		body.Commission = commissionTransitionBodyOf(record)

@@ -8,10 +8,11 @@ import type { CatalogueConditions } from '../catalogue-query';
 import { labelFor } from '../../vocabulary/status';
 import { labelOf } from './presentation';
 import { initialRouteTieStateLabels } from './initial-route-tie';
+import { initialRouteNotFormedReasonLabels } from './initial-route-not-formed';
 import { rerouteSuggestionStateLabels } from './reroute-decision';
 
-/** 路线规划页上切的册：前两册同挂 GET /route-plans（register 选择器），后两册各有自己的读口。 */
-export type RouteRegister = 'initial-route' | 'reassessment' | 'reroute-suggestion' | 'initial-route-tie';
+/** 路线规划页上切的册：前两册同挂 GET /route-plans（register 选择器），其余各册各有自己的读口。 */
+export type RouteRegister = 'initial-route' | 'reassessment' | 'reroute-suggestion' | 'initial-route-tie' | 'initial-route-not-formed';
 
 /** 状态胶囊「全部」的 id：不带状态一维。 */
 export const allStatuses = 'ALL';
@@ -36,7 +37,7 @@ function stateWords(labels: Readonly<Record<string, string>>): Record<string, st
   return Object.fromEntries(Object.keys(labels).map((code) => [code, stateWordOf(labels, code)]));
 }
 
-/** 初始路由与复核按 conclusion，改路建议与成本并列按 state（ports 的 InitialRoutePages、RouteReassessmentPages 等）。 */
+/** 初始路由与复核按 conclusion，改路建议与成本并列按 state，没定出路线按 reason（ports 的 InitialRoutePages、RouteReassessmentPages 等）。 */
 export const routeStatusDimensions: Readonly<Record<RouteRegister, RouteStatusDimension>> = {
   'initial-route': { dimension: 'conclusion', labels: conclusionWords(['ROUTE_FORMED', 'NO_CURRENT_ROUTE']) },
   reassessment: {
@@ -45,6 +46,7 @@ export const routeStatusDimensions: Readonly<Record<RouteRegister, RouteStatusDi
   },
   'reroute-suggestion': { dimension: 'state', labels: stateWords(rerouteSuggestionStateLabels) },
   'initial-route-tie': { dimension: 'state', labels: stateWords(initialRouteTieStateLabels) },
+  'initial-route-not-formed': { dimension: 'reason', labels: stateWords(initialRouteNotFormedReasonLabels) },
 };
 
 /**

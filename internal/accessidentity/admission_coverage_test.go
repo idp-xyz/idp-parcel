@@ -48,11 +48,21 @@ func TestTheAdmissionRequirementCatalogueIsWhatTheMappingRegisterTakes(t *testin
 	if counts[accessidentity.AdmissionFamilyWarehouseDecision] != 18 {
 		t.Fatalf("仓配运营决定 %d 对，want 18", counts[accessidentity.AdmissionFamilyWarehouseDecision])
 	}
-	// 仓配那几种决定只按字面量那一对判：运营决定词下的同种那一对登得进、却没人问，现状不列；字面量那一对有人问。
+	// 仓配那几种决定只按字面量那一对判：运营决定词下的同种那一对登得进、却没人问，现状不列；字面量那一对有人问。重新投递与
+	// 试点治理的登记决定认证时不判准入（治理登记开的正是准入），那一对也没人问。
+	askedByNoFace := map[string]bool{
+		accessidentity.DecisionEnvelopeRedelivery.String():           true,
+		accessidentity.DecisionGovernanceAdmissionOpening.String():   true,
+		accessidentity.DecisionGovernanceSuspension.String():         true,
+		accessidentity.DecisionGovernanceProposal.String():           true,
+		accessidentity.DecisionGovernanceConfirmation.String():       true,
+		accessidentity.DecisionGovernanceProposalWithdrawal.String(): true,
+	}
 	for _, entry := range catalogue {
 		literal := entry.Family == accessidentity.AdmissionFamilyWarehouseDecision
 		shadowed := entry.Family == accessidentity.AdmissionFamilyOperationDecision &&
-			families[accessidentity.AdmissionRequirement{Capability: entry.Requirement.FactKind, FactKind: entry.Requirement.FactKind}] == accessidentity.AdmissionFamilyWarehouseDecision
+			(families[accessidentity.AdmissionRequirement{Capability: entry.Requirement.FactKind, FactKind: entry.Requirement.FactKind}] == accessidentity.AdmissionFamilyWarehouseDecision ||
+				askedByNoFace[entry.Requirement.FactKind])
 		if entry.Asked == shadowed || (literal && !entry.Asked) {
 			t.Fatalf("%+v：Asked=%v", entry.Requirement, entry.Asked)
 		}

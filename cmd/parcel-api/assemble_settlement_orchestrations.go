@@ -233,6 +233,10 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	confirm.NoticeDirectOperating(direct)
 	supplier.NoticeDirectOperating(direct)
 	costAdjust.NoticeDirectOperating(direct)
+	adjustmentRaised, err := operationalPositionRaisedHandoff(db)
+	if err != nil {
+		return none, err
+	}
 	return settlementOrchestrations{
 		transactor: db.Transactor(),
 		moments:    moments,
@@ -241,6 +245,7 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 		costAdjust: costAdjust, costAdjustments: costAdjustments,
 		adjust: saapplication.NewRecordChargeAdjustmentHandler(saapplication.RecordChargeAdjustmentDeps{
 			Charges: charges, Adjustments: adjustments, Clock: clock, Balances: adjustmentPostings, Books: adjustmentPostings,
+			PositionRaised: adjustmentRaised,
 		}),
 		allocate: saapplication.NewAllocateCostsHandler(saapplication.AllocateCostsDeps{
 			Allocations: allocations, Results: results, Rules: rules, Downstream: operatingHandoff, Clock: clock,
@@ -423,9 +428,13 @@ func occupationConversion(db *bentopg.DB, clock systemClock) (*saapplication.Con
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: customer receipt postings for conversion: %w", err)
 	}
+	raised, err := operationalPositionRaisedHandoff(db)
+	if err != nil {
+		return nil, err
+	}
 	handler, err := saapplication.NewConvertOccupationOnChargeConfirmationHandler(saapplication.ConvertOccupationDeps{
 		Book: book, Freezes: freezes, Exposures: exposures, ScopeLock: scopeLocks,
-		Balances: postings, Books: postings, Clock: clock,
+		Balances: postings, Books: postings, Clock: clock, PositionRaised: raised,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: convert occupation: %w", err)

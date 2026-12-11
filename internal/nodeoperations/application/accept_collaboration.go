@@ -112,10 +112,36 @@ type CollaborationResult struct {
 	fact       ports.ExecutionFactRecord
 	hasRecord  bool
 	handoff    string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
 }
 
 func (result CollaborationResult) Outcome() CollaborationOutcome {
 	return result.outcome
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result CollaborationResult) NotAcceptedCause() string { return result.cause }
+func (result CollaborationResult) NotAcceptedField() string { return result.field }
+
+func collaborationNotAccepted(cause, field string) CollaborationResult {
+	return CollaborationResult{outcome: CollaborationNotAccepted, cause: cause, field: field}
+}
+
+// collaborationFieldRefusal 是从命令装承接决定时某一格写坏了的那一句与那一格。
+type collaborationFieldRefusal struct{ cause, field string }
+
+func (refusal collaborationFieldRefusal) Error() string { return refusal.cause }
+
+// collaborationFormRefused 译承接决定形成时的拒收：某一格写坏了的点名那一格；领域门只交回「不成立」，说的是门上那几条判据本身。
+func collaborationFormRefused(err error) CollaborationResult {
+	var refusal collaborationFieldRefusal
+	if errors.As(err, &refusal) {
+		return collaborationNotAccepted(refusal.cause, refusal.field)
+	}
+	return collaborationNotAccepted("承接决定不成立：承接要列实物与动作；部分承接要带依据；拒绝要带依据、不列实物与动作；"+
+		"待补充要列缺什么、不列实物与动作；只有待补充才列缺口；决定时刻要写", "")
 }
 
 func (result CollaborationResult) Acceptance() (ports.CollaborationAcceptanceRecord, bool) {
@@ -174,7 +200,7 @@ func (handler *AcceptCollaborationHandler) Accept(
 ) (CollaborationResult, error) {
 	acceptance, err := decideFrom(command)
 	if err != nil {
-		return CollaborationResult{outcome: CollaborationNotAccepted}, nil
+		return collaborationFormRefused(err), nil
 	}
 
 	key := ports.CollaborationAcceptanceKey{TenantID: command.TenantID, Item: acceptance.Item()}
@@ -250,15 +276,15 @@ func (handler *AcceptCollaborationHandler) RecordExecution(
 ) (CollaborationResult, error) {
 	item, err := domain.NewCollaborationItemReference(command.Item)
 	if err != nil {
-		return CollaborationResult{outcome: CollaborationNotAccepted}, nil
+		return collaborationNotAccepted("没填协作事项", "item"), nil
 	}
 	unit, err := domain.NewHandlingUnitID(command.Unit)
 	if err != nil {
-		return CollaborationResult{outcome: CollaborationNotAccepted}, nil
+		return collaborationNotAccepted("没填实物", "unit"), nil
 	}
 	evidence, err := domain.NewExecutionEvidenceReference(command.Evidence)
 	if err != nil {
-		return CollaborationResult{outcome: CollaborationNotAccepted}, nil
+		return collaborationNotAccepted("没填执行凭据", "evidence"), nil
 	}
 
 	acceptanceRecord, found, err := handler.deps.Acceptances.FindByKey(ctx,
@@ -268,11 +294,11 @@ func (handler *AcceptCollaborationHandler) RecordExecution(
 	}
 	if !found {
 		// 没有承接决定就没有可执行的范围——先承接再执行。
-		return CollaborationResult{outcome: CollaborationNotAccepted}, nil
+		return collaborationNotAccepted("这个协作事项还没有承接决定：先承接再执行", "item"), nil
 	}
 
 	if command.Node != acceptanceRecord.Acceptance.Node() {
-		return CollaborationResult{outcome: CollaborationNotAccepted}, nil
+		return collaborationNotAccepted("执行的节点不是承接这个事项的那个节点", ""), nil
 	}
 
 	fact, err := domain.RecordExecutionFact(acceptanceRecord.Acceptance, unit, command.Action, evidence, command.PerformedAt)
@@ -286,7 +312,7 @@ func (handler *AcceptCollaborationHandler) RecordExecution(
 		return CollaborationResult{outcome: ExecutionOutsideScope}, nil
 	}
 	if err != nil {
-		return CollaborationResult{outcome: CollaborationNotAccepted}, nil
+		return collaborationNotAccepted("执行事实不成立：动作要是产品认得的一种，执行时刻要写", ""), nil
 	}
 
 	key := ports.ExecutionFactKey{TenantID: command.TenantID, Item: item, Unit: unit, Action: command.Action}
@@ -349,13 +375,13 @@ func decideFrom(command AcceptCollaborationCommand) (domain.CollaborationAccepta
 	}
 	var err error
 	if spec.Node, err = domain.NewNodeReference(command.Node); err != nil {
-		return domain.CollaborationAcceptance{}, err
+		return domain.CollaborationAcceptance{}, collaborationFieldRefusal{"没填节点", "node"}
 	}
 	if spec.Item, err = domain.NewCollaborationItemReference(command.Item); err != nil {
-		return domain.CollaborationAcceptance{}, err
+		return domain.CollaborationAcceptance{}, collaborationFieldRefusal{"没填协作事项", "item"}
 	}
 	if spec.Authority, err = domain.NewAcceptanceAuthorityReference(command.Authority); err != nil {
-		return domain.CollaborationAcceptance{}, err
+		return domain.CollaborationAcceptance{}, collaborationFieldRefusal{"没填承接权限", "authority"}
 	}
 	if strings.TrimSpace(command.Basis) != "" {
 		if spec.Basis, err = domain.NewAcceptanceBasisReference(command.Basis); err != nil {
@@ -365,7 +391,7 @@ func decideFrom(command AcceptCollaborationCommand) (domain.CollaborationAccepta
 	for _, raw := range command.AcceptedUnits {
 		unit, err := domain.NewHandlingUnitID(raw)
 		if err != nil {
-			return domain.CollaborationAcceptance{}, err
+			return domain.CollaborationAcceptance{}, collaborationFieldRefusal{"承接的实物里有一格是空的", "acceptedUnits"}
 		}
 		spec.AcceptedUnits = append(spec.AcceptedUnits, unit)
 	}

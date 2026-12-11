@@ -9,12 +9,17 @@ import (
 
 // OperationalBalanceAdvanceOutcome 是一次入账余额推进的落点。未推进不是错误：
 // 截至时点不比登记上的更新，迟到的快照不盖新值。
+//
+// 推进了的再分两格：OperationalBalanceRaised 是这一次头一回立起这个作用域的余额行，或入账余额减已确认未结比推进前大
+// （可用余额因此变多）；其余推进是 OperationalBalanceAdvanced。分开是因为前者可能解开一份停在`余额未登记`上的接受前
+// 控制，编排要在同一事务里交「运营余额或信用状况已上调」；后者（费用确认、调整往下走）解不开任何等待，不交。
 type OperationalBalanceAdvanceOutcome uint8
 
 const (
 	OperationalBalanceAdvanceInvalid OperationalBalanceAdvanceOutcome = iota
 	OperationalBalanceAdvanced
 	OperationalBalanceNotAdvanced
+	OperationalBalanceRaised
 )
 
 func (outcome OperationalBalanceAdvanceOutcome) String() string {
@@ -23,6 +28,8 @@ func (outcome OperationalBalanceAdvanceOutcome) String() string {
 		return "ADVANCED"
 	case OperationalBalanceNotAdvanced:
 		return "NOT_ADVANCED"
+	case OperationalBalanceRaised:
+		return "RAISED"
 	default:
 		return ""
 	}
@@ -100,13 +107,15 @@ type OperationalBalanceAdvance interface {
 	) (OperationalBalanceAdvanceOutcome, error)
 }
 
-// CreditStandingAdvanceOutcome 是一次信用状况推进的落点。未推进不是错误。
+// CreditStandingAdvanceOutcome 是一次信用状况推进的落点。未推进不是错误。CreditStandingRaised 是头一回立起这个作用域的
+// 信用状况行，或逾期由真转假；理由同 OperationalBalanceRaised。
 type CreditStandingAdvanceOutcome uint8
 
 const (
 	CreditStandingAdvanceInvalid CreditStandingAdvanceOutcome = iota
 	CreditStandingAdvanced
 	CreditStandingNotAdvanced
+	CreditStandingRaised
 )
 
 func (outcome CreditStandingAdvanceOutcome) String() string {
@@ -115,6 +124,8 @@ func (outcome CreditStandingAdvanceOutcome) String() string {
 		return "ADVANCED"
 	case CreditStandingNotAdvanced:
 		return "NOT_ADVANCED"
+	case CreditStandingRaised:
+		return "RAISED"
 	default:
 		return ""
 	}

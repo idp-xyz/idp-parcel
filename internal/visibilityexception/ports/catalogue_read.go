@@ -175,7 +175,18 @@ type ConflictSignalRuleCatalogueRow struct {
 	RegisteredAt time.Time
 }
 
-// CatalogueListRead 是 VE 目录的伴生列表读端口。八个方法一口装下而不按页面分组拆
+// DepartureGateSignalRuleCatalogueRow 是出发门禁阻断信号规则的检索列面（0027）：放行检查拦下一次出发时记成哪类信号、
+// 依据哪版识别规则、记什么可信度。形同冲突信号规则那一行（一租户至多一行、没有生效区间），两册各用各的行类型：两册的
+// 换版路径各归各的票，共用一个类型就绑成了一处。
+type DepartureGateSignalRuleCatalogueRow struct {
+	SignalKind   string
+	Version      string
+	Confidence   string
+	ApprovedBy   string
+	RegisteredAt time.Time
+}
+
+// CatalogueListRead 是 VE 目录的伴生列表读端口。各方法一口装下而不按页面分组拆
 // 三个接口：分组（判断规则/披露口径/索赔前置）是页面层的呈现裁决，端口的封闭集要
 // 与写入口逐一对上——目录册各法对 CatalogRegistry 的各方法，其余各法对单立的
 // ExceptionDisclosureRuleRegistry / ConflictSignalRuleRegistry（票
@@ -234,4 +245,10 @@ type CatalogueListRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ConflictSignalRuleCatalogueRow], error)
+	ListDepartureGateSignalRules(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[DepartureGateSignalRuleCatalogueRow], error)
 }

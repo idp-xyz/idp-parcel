@@ -185,7 +185,7 @@ func deriveViewFromHandover(t *testing.T, fixture *synVerticalFixture, scope, ve
 	ctx := t.Context()
 	recordRegisteredTransportHandoverIn(t, fixture, scope, version)
 	for beat := 1; beat <= 2; beat++ {
-		published, err := fixture.beat.DispatchOnce(ctx)
+		published, err := fixture.dispatchRouted(ctx)
 		if err != nil {
 			t.Fatalf("%s 第 %d 拍：%v", scope, beat, err)
 		}

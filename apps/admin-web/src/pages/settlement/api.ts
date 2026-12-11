@@ -159,6 +159,10 @@ export interface SupplierExpectedCostRecord {
   /** 只随失效纠错版本出现：它依的发生项已失效，这一版说的是那份成本不再成立，不能拿来对账（ADR-0232 决定七）。 */
   withdrawn?: boolean;
   recordedAt: string;
+  /** 所依那一版发生项的范围、事实依据与成员（包裹或集装单元），只供人认出是哪一票、哪一段；发生项读不到时缺席。 */
+  occurrenceScope?: string;
+  occurrenceBasis?: string;
+  occurrenceMembers?: string[];
 }
 
 export interface CustomerChargeListResponseBody {
@@ -562,7 +566,18 @@ export interface DirectOperatingDispositionRecord {
   disposition: string;
   /** 为什么答不出，封闭几个词（服务端 application.DirectOperatingReason）；这一格加上之前写下的答案没有。 */
   reason?: string;
+  /** 缺的是某几段时点名那几段，各带它缺的那一样（SEGMENT_ 开头的原因词）；预期成本还没形成时点名停着的那几项发生项。 */
+  segments?: DirectOperatingSegmentGap[];
   recordedAt: string;
+}
+
+/** 网络服务包裹走过、还到不了成本的一段；或预期成本还没形成的一项发生项（reason 为 SUPPLIER_COST_UNFORMED）。 */
+export interface DirectOperatingSegmentGap {
+  /** 段号。停着的发生项不是实际履约的（订舱、取消、失败尝试）时为空串。 */
+  segment: string;
+  reason: string;
+  /** 只在预期成本还没形成时有：停着的那一项发生项。 */
+  occurrence?: string;
 }
 
 /** 还没走完的那份重算请求：何时记下（再登一次会重置），本次已重算几件。读口不估还剩几件。 */
@@ -659,6 +674,9 @@ export const fundsRegistrationOutcomeLabels: Record<string, string> = {
  */
 export interface DisputeDecisionResponseBody {
   outcome: string;
+  /** 只随未受理：后端说的哪一格不成立、为什么，原样示出。 */
+  cause?: string;
+  field?: string;
   dispute?: string;
   /** 争议号与无号原因恰出其一，见 StatementDisputeRecord。 */
   documentNumber?: string;
@@ -945,6 +963,9 @@ export interface SupplierBillReceptionPayload {
 /** 接收口的答复：outcome 是业务判别；auditAuthority 只在审核授权没登时出现（值 UNCONFIGURED）。 */
 export interface SupplierBillReceptionResponseBody {
   outcome: string;
+  /** 只随未受理：后端说的哪一格不成立、为什么，原样示出。 */
+  cause?: string;
+  field?: string;
   undecidedReason?: string;
   continuationReference?: string;
   auditAuthority?: string;

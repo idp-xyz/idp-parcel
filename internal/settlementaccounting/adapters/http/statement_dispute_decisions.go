@@ -152,6 +152,9 @@ type disputeResponse struct {
 	Resolution            string `json:"resolution,omitempty"`
 	Basis                 string `json:"basis,omitempty"`
 	ResolvedAt            string `json:"resolvedAt,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // writeDisputeAnswer 与本包其余写口同一条判据（writeFundsAnswer 头注）：状态码只答有没有形成答案，业务判别在 outcome。formed 是
@@ -166,7 +169,7 @@ func writeDisputeAnswer(response http.ResponseWriter, result application.Stateme
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
-	body := disputeResponse{Outcome: name}
+	body := disputeResponse{Outcome: name, Cause: result.Refusal(), Field: result.RefusalField()}
 	if result.Outcome() == application.StatementNumberingRuleCollision {
 		body.DocumentType = string(domain.StatementDisputeDocumentNumberType.Code)
 	}

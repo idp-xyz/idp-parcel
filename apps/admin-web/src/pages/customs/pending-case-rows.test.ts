@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import { deepEqual, equal } from 'node:assert/strict';
+import type { PendingCaseParcelBody, PendingCaseParcelsResponseBody } from './api';
+import { pendingCaseEmpty, pendingCaseRows, pendingCaseSummary } from './pending-case-rows';
+import { customsDecisionPrefill } from './decision-forms';
+
+const exportSide: PendingCaseParcelBody = {
+  shipmentRequest: 'SYN-SR-01',
+  documentNumber: 'SYN-P-0001',
+  customer: 'SYN-ACCOUNT-01',
+  parcel: 'SYN-PCL-01',
+  direction: 'EXPORT',
+  country: 'CN',
+  senderCountry: 'CN',
+  deliveryCountry: 'SG',
+  submittedAt: '2026-12-10T08:00:00Z',
+  candidates: [{ jurisdiction: 'SYN-JUR-CN', procedure: 'SYN-PROC-CN-EXPORT', basis: 'SYN-BASIS' }],
+};
+
+const importSide: PendingCaseParcelBody = {
+  ...exportSide,
+  documentNumber: undefined,
+  direction: 'IMPORT',
+  country: 'SG',
+  candidates: [
+    { jurisdiction: 'SYN-JUR-SG', procedure: 'SYN-PROC-SG-IMPORT', basis: 'SYN-BASIS' },
+    { jurisdiction: 'SYN-JUR-MY', procedure: 'SYN-PROC-MY-IMPORT', basis: 'SYN-BASIS' },
+  ],
+};
+
+function body(parcels: PendingCaseParcelBody[], requiredRules = 3, truncated = false): PendingCaseParcelsResponseBody {
+  return { outcome: 'PENDING_CASE_PARCELS_LISTED', requiredRules, truncated, parcels };
+}
+
+test('一侧一条规则一行：运单号、包裹号、哪一侧、两国与辖区程序都在行上', () => {
+  const [row] = pendingCaseRows([exportSide]);
+  equal(row.values.waybill, 'SYN-P-0001');
+  equal(row.values.parcel, 'SYN-PCL-01');
+  equal(row.values.side, '出口');
+  equal(row.values.route, 'CN → SG');
+  equal(row.values.jurisdiction, 'SYN-JUR-CN');
+  equal(row.values.procedure, 'SYN-PROC-CN-EXPORT');
+  equal(row.values.candidates, '');
+});
+
+test('同一侧登了几条规则就几行，各行注明要按国家选；没有运单号写横线', () => {
+  const rows = pendingCaseRows([importSide]);
+  equal(rows.length, 2);
+  deepEqual(
+    rows.map((row) => row.values.jurisdiction),
+    ['SYN-JUR-SG', 'SYN-JUR-MY'],
+  );
+  equal(rows[0].values.waybill, '—');
+  equal(rows[0].values.candidates, '这一侧登了 2 条要建清关单的规则，按SG选对的那一条');
+  equal(new Set(rows.map((row) => row.key)).size, 2);
+});
+
+test('建立清关单带辖区、方向、程序与包裹号，义务与角色不带', () => {
+  const [row] = pendingCaseRows([exportSide]);
+  deepEqual(customsDecisionPrefill(row), {
+    'case-establishment': { jurisdiction: 'SYN-JUR-CN', direction: 'EXPORT', procedure: 'SYN-PROC-CN-EXPORT', parcels: 'SYN-PCL-01' },
+  });
+});
+
+test('摘要数包裹与侧，截断时照实说还有没列出的', () => {
+  equal(pendingCaseSummary(body([exportSide, importSide])), '1 件包裹 · 2 侧待建 · 要建清关单的规则 3 条');
+  equal(pendingCaseSummary(body([exportSide], 1, true)), '1 件包裹 · 1 侧待建 · 要建清关单的规则 1 条 · 还有没列出的，先建完这些再刷新');
+});
+
+test('空态分开「没登规则」与「都建了」', () => {
+  equal(pendingCaseEmpty(body([], 0)).title, '还没有登记要建清关单的规则');
+  equal(pendingCaseEmpty(body([], 2)).title, '没有待建的清关单');
+  equal(pendingCaseEmpty(null).title, '没有待建的清关单');
+});

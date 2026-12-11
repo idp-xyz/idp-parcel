@@ -1,3 +1,4 @@
+import { formFieldLabels, notAcceptedTail } from '../../components/registration/answer-rows';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildGuidedPayload, initialGuidedValues } from '../../components/guided-form/guided-forms';
@@ -45,4 +46,17 @@ test('建立清单逐张指名面单，发件地址收进 origin，州可以不�
   equal(built('establishment', { manifest: 'SYN-MF-1', channelAccount: 'SYN-ACCT', labels: [], handoverDate: '2026-12-03', entryPostalCode: '90745' }).ok, false);
   const seeded = initialGuidedValues(labelManifestForm('establishment').fields).manifest;
   ok(typeof seeded === 'string' && seeded.startsWith('MF-'));
+});
+
+test('建立清单经登记面板示未受理：中文原因在前，那一格按表单上的名字说，英文原话只作服务端原话跟在后', () => {
+  equal(labelManifestOutcomeLabels.INPUT_NOT_ACCEPTED.includes('refusal'), false);
+  const labels = formFieldLabels(labelManifestTargets[0].form) ?? {};
+  ok(labels.labels && labels.labels !== 'labels');
+  equal(
+    notAcceptedTail(
+      { outcome: 'INPUT_NOT_ACCEPTED', cause: '册上没有面单交易 SYN-LT-9', field: 'labels', refusal: 'label transaction SYN-LT-9 does not exist' },
+      labels,
+    ),
+    `原因：册上没有面单交易 SYN-LT-9；不成立的那一格：${labels.labels}；服务端说：label transaction SYN-LT-9 does not exist`,
+  );
 });

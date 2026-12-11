@@ -27,7 +27,61 @@ func NewSettlementCatalogues(db *bentopg.DB) (*SettlementCatalogues, error) {
 	return &SettlementCatalogues{db: db}, nil
 }
 
+// SaveSupplierAuditAuthority 同本册其余各本只增不改，例外只有一种：这一组早先登的审核人不是操作者（角色名或工号，审核读到就
+// 停下要人重登），这一次登的是操作者，就换掉那一行——旧行比不了任何人，留着只会让这一组永远审不了。已形成的审核决定与应付各自
+// 记着当时的审核人，不随这一行变。册上已是操作者的，再登别人照旧答冲突。
 func (repository *SettlementCatalogues) SaveSupplierAuditAuthority(
+	ctx context.Context,
+	tenant domain.TenantID,
+	registration domain.SupplierAuditAuthorityRegistration,
+	at time.Time,
+) (ports.CatalogueRegistrationEffect, error) {
+	effect, err := repository.saveSupplierAuditAuthority(ctx, tenant, registration, at)
+	if err != nil || effect != ports.CatalogueConflict {
+		return effect, err
+	}
+	return repository.supersedeNonOperatorAuditor(ctx, tenant, registration, at)
+}
+
+func (repository *SettlementCatalogues) supersedeNonOperatorAuditor(
+	ctx context.Context,
+	tenant domain.TenantID,
+	registration domain.SupplierAuditAuthorityRegistration,
+	at time.Time,
+) (ports.CatalogueRegistrationEffect, error) {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("save supplier_audit_authority: %w", err)
+	}
+	var registered string
+	if err := executor.QueryRow(ctx, `
+		SELECT auditor_id
+		  FROM settlement_accounting.supplier_audit_authority
+		 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3
+		   FOR UPDATE`,
+		tenant.String(), registration.Supplier().String(), registration.LegalEntity().String(),
+	).Scan(&registered); err != nil {
+		return 0, fmt.Errorf("save supplier_audit_authority: %w", err)
+	}
+	if existing, err := domain.NewAuditorReference(registered); err == nil && existing.IsOperator() {
+		return ports.CatalogueConflict, nil
+	}
+	tag, err := executor.Exec(ctx, `
+		UPDATE settlement_accounting.supplier_audit_authority
+		   SET auditor_id = $4, registered_at = $5
+		 WHERE tenant_id = $1 AND supplier_id = $2 AND legal_entity_id = $3 AND auditor_id = $6`,
+		tenant.String(), registration.Supplier().String(), registration.LegalEntity().String(),
+		registration.Auditor().String(), at.UTC(), registered)
+	if err != nil {
+		return 0, fmt.Errorf("save supplier_audit_authority: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ports.CatalogueConflict, nil
+	}
+	return ports.CatalogueRegistered, nil
+}
+
+func (repository *SettlementCatalogues) saveSupplierAuditAuthority(
 	ctx context.Context,
 	tenant domain.TenantID,
 	registration domain.SupplierAuditAuthorityRegistration,

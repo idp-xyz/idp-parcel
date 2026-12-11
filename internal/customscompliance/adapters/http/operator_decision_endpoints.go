@@ -165,6 +165,9 @@ type declarationSubmissionResponse struct {
 	AttemptResult         string `json:"attemptResult,omitempty"`
 	AttemptTarget         string `json:"attemptTarget,omitempty"`
 	AttemptSentAt         string `json:"attemptSentAt,omitempty"`
+	// Cause 与 Field 只随未受理：一句中文缘由与线格式上的字段名（指不到哪一格时不出现）。只增不改，旧的调用方照旧只看 outcome。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 func writeDeclarationSubmission(response http.ResponseWriter, result application.SubmitDeclarationResult) {
@@ -178,6 +181,8 @@ func writeDeclarationSubmission(response http.ResponseWriter, result application
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
 		HandoffReference:      result.SubmissionHandoffReference(),
+		Cause:                 result.Cause(),
+		Field:                 result.Field(),
 	}
 	if record, present := result.Record(); present {
 		body.VersionID = record.Version.ID().String()

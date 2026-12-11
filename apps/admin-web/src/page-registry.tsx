@@ -39,6 +39,7 @@ const loadWorkDevices = domain(() => import('./pages/work-devices'));
 const loadOperatorAccess = domain(() => import('./pages/operator-access'));
 const loadReferenceData = domain(() => import('./pages/reference-data'));
 const loadDocumentNumbering = domain(() => import('./pages/document-numbering'));
+const loadEventDeliveries = domain(() => import('./pages/event-deliveries'));
 const loadWarehouse = domain(() => import('./pages/warehouse'));
 
 const domainLoaders = [
@@ -59,6 +60,7 @@ const domainLoaders = [
   loadWorkDevices,
   loadReferenceData,
   loadDocumentNumbering,
+  loadEventDeliveries,
   loadWarehouse,
 ];
 
@@ -148,6 +150,7 @@ export const pageById: Record<string, ComponentType> = {
   'operator-access': page(loadOperatorAccess, (m) => m.OperatorAccessPage),
   'reference-data': page(loadReferenceData, (m) => m.ReferenceDataPage),
   'document-numbering': page(loadDocumentNumbering, (m) => m.DocumentNumberingPage),
+  'event-deliveries': page(loadEventDeliveries, (m) => m.EventDeliveriesPage),
   'warehouse-dashboard': page(loadWarehouse, (m) => m.WarehouseDashboardPage),
   'warehouse-monitor': page(loadWarehouse, (m) => m.WarehouseMonitorPage),
   'warehouse-catalogues': page(loadWarehouse, (m) => m.WarehouseCataloguesPage),
@@ -230,6 +233,7 @@ export const liveIds: ReadonlySet<string> = new Set([
   'operator-access',
   'reference-data',
   'document-numbering',
+  'event-deliveries',
   'warehouse-dashboard',
   'warehouse-monitor',
   'warehouse-catalogues',

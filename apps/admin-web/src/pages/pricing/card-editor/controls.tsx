@@ -97,6 +97,7 @@ export function TextField({
   inputMode,
   className,
   readOnly,
+  list,
 }: {
   id: string;
   label: string;
@@ -109,6 +110,8 @@ export function TextField({
   inputMode?: 'decimal' | 'numeric' | 'text';
   className?: string;
   readOnly?: boolean;
+  /** 输入提示清单的 id：给了就能从提示里选，照样可以手填。 */
+  list?: string;
 }) {
   const errors = useFieldErrors(id);
   return (
@@ -116,6 +119,7 @@ export function TextField({
       <Input
         id={id}
         data-field={id}
+        list={list}
         value={value}
         readOnly={readOnly}
         placeholder={placeholder}

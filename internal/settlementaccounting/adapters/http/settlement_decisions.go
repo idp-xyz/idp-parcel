@@ -138,6 +138,9 @@ type confirmationResponse struct {
 	Charge                string `json:"charge,omitempty"`
 	UndecidedReason       string `json:"undecidedReason,omitempty"`
 	ContinuationReference string `json:"continuationReference,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // writeConfirmationAnswer 与本包其余写口同一条判据（writeFundsAnswer 头注）：状态码只答有没有形成答案，业务判别在 outcome。
@@ -178,6 +181,7 @@ func writeConfirmationAnswer(
 	writeJSON(response, status, confirmationResponse{
 		Outcome: name, Charge: charge,
 		UndecidedReason: result.UndecidedReason().String(), ContinuationReference: result.ContinuationReference(),
+		Cause: result.Cause(), Field: result.Field(),
 	})
 }
 
@@ -196,8 +200,9 @@ type publicationResponse struct {
 	Lines                 []string                 `json:"lines,omitempty"`
 	Exclusions            []statementExclusionBody `json:"exclusions,omitempty"`
 	ContinuationReference string                   `json:"continuationReference,omitempty"`
-	// Cause 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
 	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 type statementExclusionBody struct {
@@ -238,7 +243,9 @@ func writePublicationAnswer(
 		writeProblem(response, http.StatusInternalServerError, codeHandoffNotSent)
 		return
 	}
-	body := publicationResponse{Outcome: name, ContinuationReference: result.ContinuationReference(), Cause: result.Refusal()}
+	body := publicationResponse{
+		Outcome: name, ContinuationReference: result.ContinuationReference(), Cause: result.Refusal(), Field: result.RefusalField(),
+	}
 	if result.Outcome() == application.StatementNumberingRuleCollision {
 		body.DocumentType = string(domain.CustomerStatementDocumentNumberType.Code)
 	}

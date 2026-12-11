@@ -304,12 +304,16 @@ type ActionAdmissionFinding struct {
 // 区域的移动在它那里是真问题（ADR-0300）。折叠取它与区域读数的并：起讫有一端读数已登，就已说明租户登过区域，
 // 这一位不必另问，零值也不与读数相抵。起讫两端都没登时只有它说得出，编排那时必须读回它，读不到就停在读不动，
 // 不得拿零值顶替：零值把一个跨境租户当成了纯境内租户，正是 ADR-0300 要堵的那一格。
+//
+// TenantCaseRequired 说这个租户登过一条答「要建案」的建案要求规则：一条区域都没登，它也已声明自己做跨境清关，跨区
+// 那一道同样是真问题。只在起讫两端都没登、TenantZonesInForce 又为假时才要读，读法与零值纪律同上。
 type ActionAdmissionInput struct {
 	Object             DeclaredParcelReference
 	Intent             ActionIntent
 	At                 time.Time
 	Zones              []NodeZoneReading
 	TenantZonesInForce bool
+	TenantCaseRequired bool
 	Scope              ObjectCustomsScope
 	Restrictions       []RegulatoryRestriction
 	// InternalRestrictions 是内部合规限制册上的限制（另一本册，不与 Restrictions 混用，ADR-0334）。空册不产生依据，
@@ -380,9 +384,9 @@ func (judgement ActionAdmissionJudgement) AsRecordedAt(judgedAt time.Time) Actio
 //
 // 跨区待定（起讫有一端未登记区域）时，对象确实带着跨区的门——某单元的跨区门禁目录登了且这一道不是
 // 「不受门禁」，或有限制约束跨区移动——就答未配置并指名未登记的节点（ADR-0206 决定二）。对象不在任何案件与
-// 单元里、而租户在动作时点已有节点登了区域时同样答未配置并指名那个节点：两端都登了区域时这一道会答未决，
-// 不登反而放过，跨境租户漏登一个节点就让没立案的包裹从那里静默出去（ADR-0300）。其余情形这一道不列，免得
-// 一条区域都没登的纯境内租户为了不被挡而去登区域。
+// 单元里、而租户是跨境租户（动作时点已有节点登了区域，或登过一条答要建案的建案要求规则）时同样答未配置并指名
+// 节点：两端都登了区域时这一道会答未决，不登反而放过，跨境租户漏登节点就让没立案的包裹从那里静默出去
+// （ADR-0300）。其余情形这一道不列，免得既没登区域、也没声明要建案的纯境内租户为了不被挡而去登区域。
 func JudgeActionAdmission(input ActionAdmissionInput) (ActionAdmissionJudgement, error) {
 	if !input.Object.valid() || input.At.IsZero() || input.JudgedAt.IsZero() {
 		return ActionAdmissionJudgement{}, ErrInvalidAdmissionInput
@@ -688,10 +692,10 @@ func foldFinding(action GuardedAction, bases []AdmissionBasis) (ActionAdmissionF
 	return ActionAdmissionFinding{Action: action, Answer: answer, Bases: kept}, nil
 }
 
-// tenantZoned 是「租户在动作时点登过区域」：另读的那一位，并上起讫读数里已登的那一端——同一时点读同一本册，
-// 一端已登就不可能「一条都没登」。
-func (input ActionAdmissionInput) tenantZoned() bool {
-	if input.TenantZonesInForce {
+// crossBorderTenant 是「租户做跨境清关」：登过区域（另读的那一位，并上起讫读数里已登的那一端——同一时点读同一本册，
+// 一端已登就不可能「一条都没登」），或登过一条答要建案的建案要求规则。
+func (input ActionAdmissionInput) crossBorderTenant() bool {
+	if input.TenantZonesInForce || input.TenantCaseRequired {
 		return true
 	}
 	for _, reading := range input.Zones {
@@ -705,11 +709,11 @@ func (input ActionAdmissionInput) tenantZoned() bool {
 // crossZoneMatters 判跨区待定时这一道是否落在对象身上（判据见 JudgeActionAdmission 头注末段）。门禁目录
 // 没登跨区那一道的单元不算——「有跨区目录行」是这一判据的前提，没登就说明这个范围本没有跨区的门。
 //
-// 不在册那一支只看租户登没登过区域，不看对象：不在册的对象没有单元可读，说不出它带不带跨区的门；跨区若判得
+// 不在册那一支只看租户是不是跨境租户，不看对象：不在册的对象没有单元可读，说不出它带不带跨区的门；跨区若判得
 // 出，它在这一道上本就答未决（ADR-0206 决定四）。在案而未成单元的对象不走这一支——它的每一道都已答未决，
 // 不会被放过。
 func (input ActionAdmissionInput) crossZoneMatters() (bool, error) {
-	if input.tenantZoned() && !input.Scope.inBooks() {
+	if input.crossBorderTenant() && !input.Scope.inBooks() {
 		return true, nil
 	}
 	restricted, err := input.restrictionBases(CrossCustomsMovement)

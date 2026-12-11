@@ -183,28 +183,29 @@ func TestTheBuyPlanOfACandidateIsTheRegisteredVersionFromThePriceCardRegister(t 
 	plan := buyPlan(t, "a", "8.00", nil, ppdomain.PricingPlanStructures{})
 	source, asked := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true}, map[string]ppdomain.PricingPlanVersion{"plan-a@v1": plan})
 
-	target, found, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
-	if err != nil || !found || len(*asked) != 1 || (*asked)[0] != "plan-a@v1" {
-		t.Fatalf("登了的候选：found = %v %v，问过 %v", found, err, *asked)
+	first, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
+	if err != nil || first.Standing != adapter.BuyPlanFound || len(*asked) != 1 || (*asked)[0] != "plan-a@v1" {
+		t.Fatalf("登了的候选：standing = %v %v，问过 %v", first.Standing, err, *asked)
 	}
-	again, _, _ := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
+	target := first.Target
+	again, _ := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
 	later := query
 	later.At = query.At.Add(time.Second)
-	next, _, _ := source.BuyPlanFor(context.Background(), later, candidate(t, "cand-a"))
-	if target.ID() != again.ID() || target.ID() == next.ID() || target.Plan().Reference() != plan.Reference() {
-		t.Fatalf("评价标识：%s / %s / %s", target.ID(), again.ID(), next.ID())
+	next, _ := source.BuyPlanFor(context.Background(), later, candidate(t, "cand-a"))
+	if target.ID() != again.Target.ID() || target.ID() == next.Target.ID() || target.Plan().Reference() != plan.Reference() {
+		t.Fatalf("评价标识：%s / %s / %s", target.ID(), again.Target.ID(), next.Target.ID())
 	}
 
-	if _, found, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-z")); err != nil || found {
-		t.Fatalf("没登的候选：found = %v %v", found, err)
+	if answer, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-z")); err != nil || answer.Standing != adapter.BuyPlanUnsourced {
+		t.Fatalf("没登的候选：standing = %v %v", answer.Standing, err)
 	}
 	missing, _ := registeredPricing(t, pricingSourcing(t), parcelFacts{facts: declaredFacts(), found: true}, nil)
-	if _, found, err := missing.BuyPlanFor(context.Background(), query, candidate(t, "cand-a")); err != nil || found {
-		t.Fatalf("登的那一版不在价卡册上：found = %v %v", found, err)
+	if answer, err := missing.BuyPlanFor(context.Background(), query, candidate(t, "cand-a")); err != nil || answer.Standing != adapter.BuyPlanUnsourced {
+		t.Fatalf("登的那一版不在价卡册上：standing = %v %v", answer.Standing, err)
 	}
 	unregistered, _ := registeredPricing(t, pricingSourcings{}, parcelFacts{}, nil)
-	if _, found, err := unregistered.BuyPlanFor(context.Background(), query, candidate(t, "cand-a")); err != nil || found {
-		t.Fatalf("范围没登：found = %v %v", found, err)
+	if answer, err := unregistered.BuyPlanFor(context.Background(), query, candidate(t, "cand-a")); err != nil || answer.Standing != adapter.BuyPlanUnsourced {
+		t.Fatalf("范围没登：standing = %v %v", answer.Standing, err)
 	}
 
 	// 接上真成本口：登了卡的候选被评价、没登的带着待判断回来，两格都在。
@@ -247,7 +248,8 @@ func TestTheSelectionPricingInputCarriesTheDeclaredAddressNature(t *testing.T) {
 }
 
 // Covers: dox/contexts/parcel-shipment.md「渠道择优取数登记」——价卡版本不登即随价卡调价：择优那一刻问该方案选得中的那一版，
-// 卡换版收尾后自然认后继，不回去改取数；同一方案两版同时选得中不挑新的那一版，那个候选答没有登记报价表、带着待判断参选。
+// 卡换版收尾后自然认后继，不回去改取数；同一方案两版同时选得中不挑新的那一版，那个候选答适用冲突、经成本口带着`冲突`参选，
+// 不混进待判断——续办是到价卡页收尾旧版，不是补登。
 func TestAnUnpinnedBuyPlanFollowsTheCardInForceAtTheSelectionTime(t *testing.T) {
 	query := parcelQuery(t)
 	successor := buyPlan(t, "a", "9.00", nil, ppdomain.PricingPlanStructures{})
@@ -257,12 +259,12 @@ func TestAnUnpinnedBuyPlanFollowsTheCardInForceAtTheSelectionTime(t *testing.T) 
 	if err != nil {
 		t.Fatalf("装配：%v", err)
 	}
-	target, found, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
-	if err != nil || !found || len(*asked) != 1 || (*asked)[0] != "plan-a@" || !at.Equal(query.At) {
-		t.Fatalf("随价卡调价：found = %v %v，问过 %v 于 %v", found, err, *asked, *at)
+	answer, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
+	if err != nil || answer.Standing != adapter.BuyPlanFound || len(*asked) != 1 || (*asked)[0] != "plan-a@" || !at.Equal(query.At) {
+		t.Fatalf("随价卡调价：standing = %v %v，问过 %v 于 %v", answer.Standing, err, *asked, *at)
 	}
-	if target.Plan().Reference() != successor.Reference() {
-		t.Fatalf("评的卡 = %v，想要此刻选得中的那一版", target.Plan().Reference())
+	if answer.Target.Plan().Reference() != successor.Reference() {
+		t.Fatalf("评的卡 = %v，想要此刻选得中的那一版", answer.Target.Plan().Reference())
 	}
 
 	overlapping, err := adapter.NewRegisteredChannelPricing(pricingSourcingWith(t, ""), parcelFacts{facts: declaredFacts(), found: true},
@@ -270,7 +272,15 @@ func TestAnUnpinnedBuyPlanFollowsTheCardInForceAtTheSelectionTime(t *testing.T) 
 	if err != nil {
 		t.Fatalf("装配：%v", err)
 	}
-	if _, found, err := overlapping.BuyPlanFor(context.Background(), query, candidate(t, "cand-a")); err != nil || found {
-		t.Fatalf("两版同时选得中：found = %v %v，想要没有登记报价表", found, err)
+	if answer, err := overlapping.BuyPlanFor(context.Background(), query, candidate(t, "cand-a")); err != nil || answer.Standing != adapter.BuyPlanApplicabilityConflict {
+		t.Fatalf("两版同时选得中：standing = %v %v，想要适用冲突", answer.Standing, err)
+	}
+	costs, err := adapter.NewChannelCandidateCostAdapter(adapter.ChannelCandidateCostDeps{Input: overlapping, Plans: overlapping}).
+		ChannelCandidateCosts(context.Background(), query, []psdomain.ChannelCandidateID{candidate(t, "cand-a")})
+	if err != nil || len(costs) != 1 {
+		t.Fatalf("经成本口：%d 格 %v", len(costs), err)
+	}
+	if grade, unavailable := costs[0].Unavailability(); !unavailable || grade != psdomain.ChannelCostConflict {
+		t.Fatalf("两版同时选得中的候选 = %v（unavailable = %v），want 冲突", grade, unavailable)
 	}
 }

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
-import { MultiRegistrationPanel } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel } from '../../components/registration';
 import { statementDecisionTargets } from './decisions';
+import { accountOptionsOf, receivableAccountsOf, statementPublicationTargetsWith, type ReceivableAccount } from './statement-publication';
+import { StatementPublicationCompanion } from './StatementPublicationCompanion';
 import { statementDecisionPrefill } from './decision-forms';
 import { problemNote as decisionProblemNote } from './presentation';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
@@ -20,6 +22,7 @@ import { PageOnlySearch } from '../visibility/page-only';
 import {
   listDisputedCustomerStatements,
   listSettlementCharges,
+  listSettlementParameters,
   listSettlementStatements,
   registryConditions,
   type CustomerStatementListResponseBody,
@@ -280,35 +283,51 @@ export function ReconciliationPage() {
   const [disputedOnly, place] = useDisputedOnlyPlace();
   const [statement, setStatement] = useState<string | null>(null);
   const [pickNonce, setPickNonce] = useState(0);
+  // 发布那一口的账户从结算账户册里的应收账户挑；读不到就照旧手填。
+  const [accounts, setAccounts] = useState<readonly ReceivableAccount[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void listSettlementParameters().then((answer) => {
+      if (!cancelled && answer.kind === 'outcome') setAccounts(receivableAccountsOf(answer.body.rows));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const targets = statementPublicationTargetsWith(statementDecisionTargets, accountOptionsOf(accounts, names.party), (values, update) => (
+    <StatementPublicationCompanion values={values} update={update} accounts={accounts} />
+  ));
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="statements" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="statements">对账单</TabsTrigger>
-          <TabsTrigger value="decisions">运营决定</TabsTrigger>
-        </TabsList>
-        <TabsContent value="statements" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <CustomerStatementsTable
-            names={names}
-            disputedOnly={disputedOnly}
-            onDisputedOnlyChange={place}
-            onStatementPick={(next) => {
-              setStatement(next);
-              setPickNonce((nonce) => nonce + 1);
-            }}
-          />
-        </TabsContent>
-        {/* forceMount：回对账单签点一张再回来，选的口与填了一半的格都还在。 */}
-        <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <MultiRegistrationPanel
-            moduleId="reconciliation"
-            targets={statementDecisionTargets}
-            problemNote={decisionProblemNote}
-            prefillByTarget={statementDecisionPrefill(statement)}
-            pickNonce={pickNonce}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs defaultValue="statements" className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="statements">对账单</TabsTrigger>
+            <TabsTrigger value="decisions">运营决定</TabsTrigger>
+          </TabsList>
+          <TabsContent value="statements" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <CustomerStatementsTable
+              names={names}
+              disputedOnly={disputedOnly}
+              onDisputedOnlyChange={place}
+              onStatementPick={(next) => {
+                setStatement(next);
+                setPickNonce((nonce) => nonce + 1);
+              }}
+            />
+          </TabsContent>
+          {/* forceMount：回对账单签点一张再回来，选的口与填了一半的格都还在。 */}
+          <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <MultiRegistrationPanel
+              moduleId="reconciliation"
+              targets={targets}
+              problemNote={decisionProblemNote}
+              prefillByTarget={statementDecisionPrefill(statement)}
+              pickNonce={pickNonce}
+            />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

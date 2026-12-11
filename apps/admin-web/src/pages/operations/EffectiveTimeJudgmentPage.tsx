@@ -3,7 +3,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle, Input, Tabs, TabsCont
 import { TrackingEntryPanel } from './TrackingEntryPanel';
 import { TrackingSourceEndpointsView } from './TrackingSourceEndpointsView';
 import { trackingSourceEndpointProblemNote, trackingSourceEndpointTarget } from './tracking-source-endpoints';
-import { MultiRegistrationPanel } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel } from '../../components/registration';
 import { primaryActionClass } from '../../components/primary-action';
 import type { WorkbenchColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
@@ -184,32 +184,34 @@ export function EffectiveTimeJudgmentPage() {
   };
 
   return (
-    <Tabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
-      <TabsList className="px-4 shrink-0">
-        <TabsTrigger value="facts">轨迹</TabsTrigger>
-        <TabsTrigger value="entry">录入轨迹</TabsTrigger>
-        <TabsTrigger value="source-endpoints">轨迹源端点</TabsTrigger>
-        <TabsTrigger value="source-endpoint-entry">登记轨迹源端点</TabsTrigger>
-      </TabsList>
-      <TabsContent value="facts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        {conditions === null ? render(null) : <FactCursor conditions={conditions}>{render}</FactCursor>}
-      </TabsContent>
-      <TabsContent value="entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        {/* 没有对接承运商时，轨迹从这里录入或批量导入；录进来的与接口来的一样要经过时间确认。 */}
-        <TrackingEntryPanel />
-      </TabsContent>
-      {/* 对接了轨迹源的，系统按登记的端点去拉；这两签看的与登的就是那本端点册。 */}
-      <TabsContent value="source-endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <TrackingSourceEndpointsView />
-      </TabsContent>
-      <TabsContent value="source-endpoint-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <MultiRegistrationPanel
-          moduleId="effective-time-judgment"
-          targets={[trackingSourceEndpointTarget]}
-          problemNote={trackingSourceEndpointProblemNote}
-        />
-      </TabsContent>
-    </Tabs>
+    <RegistrationRefreshScope>
+      <Tabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+        <TabsList className="px-4 shrink-0">
+          <TabsTrigger value="facts">轨迹</TabsTrigger>
+          <TabsTrigger value="entry">录入轨迹</TabsTrigger>
+          <TabsTrigger value="source-endpoints">轨迹源端点</TabsTrigger>
+          <TabsTrigger value="source-endpoint-entry">登记轨迹源端点</TabsTrigger>
+        </TabsList>
+        <TabsContent value="facts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          {conditions === null ? render(null) : <FactCursor conditions={conditions}>{render}</FactCursor>}
+        </TabsContent>
+        <TabsContent value="entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          {/* 没有对接承运商时，轨迹从这里录入或批量导入；录进来的与接口来的一样要经过时间确认。 */}
+          <TrackingEntryPanel />
+        </TabsContent>
+        {/* 对接了轨迹源的，系统按登记的端点去拉；这两签看的与登的就是那本端点册。 */}
+        <TabsContent value="source-endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <TrackingSourceEndpointsView />
+        </TabsContent>
+        <TabsContent value="source-endpoint-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <MultiRegistrationPanel
+            moduleId="effective-time-judgment"
+            targets={[trackingSourceEndpointTarget]}
+            problemNote={trackingSourceEndpointProblemNote}
+          />
+        </TabsContent>
+      </Tabs>
+    </RegistrationRefreshScope>
   );
 }
 

@@ -79,23 +79,26 @@ func (UnconfiguredIntake) IntakeChannelSelectionDecisionQuery(context.Context, *
 }
 
 // 业务结果的封闭集合。没有冲突仍是 LISTED：空列表是「该租户此刻没有等人工裁决的择优」这个如实答案，与
-// 「接入渠道未配置」（403）分得开。单份查阅查不到不在这里——按 ADR-0022 它是 404，`统一不可见结果`不区分
-// 「不存在」与「属别的租户」，也因此 4xx 不携带 outcome。
+// 「接入渠道未配置」（403）分得开。没选出的那份清单另一个词，调用方不必回头看自己问的是哪个视图。单份查阅查不到不在这里——
+// 按 ADR-0022 它是 404，`统一不可见结果`不区分「不存在」与「属别的租户」，也因此 4xx 不携带 outcome。
 const (
-	outcomeTiedChannelSelectionDecisionsListed = "TIED_CHANNEL_SELECTION_DECISIONS_LISTED"
-	outcomeChannelSelectionDecision            = "CHANNEL_SELECTION_DECISION"
+	outcomeTiedChannelSelectionDecisionsListed       = "TIED_CHANNEL_SELECTION_DECISIONS_LISTED"
+	outcomeUnselectedChannelSelectionDecisionsListed = "UNSELECTED_CHANNEL_SELECTION_DECISIONS_LISTED"
+	outcomeChannelSelectionDecision                  = "CHANNEL_SELECTION_DECISION"
 )
 
 // codeChannelSelectionDecisionNotVisible 是`统一不可见结果`的传输层表达：单一 code、无自由文本，对象存在与否、
 // 属谁，从这格答复里读不出来（ADR-0029 的探针纪律）。
 const codeChannelSelectionDecisionNotVisible = "CHANNEL_SELECTION_DECISION_NOT_VISIBLE"
 
-// 视图词是传输形状，封闭两格：awaiting 只列还等人裁的并列（待办面），tied 列全部并列（连已经处理过的）。它必备——
+// 视图词是传输形状，封闭三格：awaiting 只列还等人裁的并列（待办面），tied 列全部并列（连已经处理过的），unselected 列还没
+// 处理的没选出——出面单答「没有合格的候选」之后，此后既没再比过、也没建成交易的那些，逐候选的出局因由随决定带出。它必备——
 // 「没传就当全部」是隐含默认，而「全部决定」是另一种读法（择优历史按对象看，在写口伴生的 ListBySubject 上），不在
 // 本端点顺手长出来。
 const (
-	viewTiedChannelSelections     = "tied"
-	viewAwaitingChannelSelections = "awaiting"
+	viewTiedChannelSelections       = "tied"
+	viewAwaitingChannelSelections   = "awaiting"
+	viewUnselectedChannelSelections = "unselected"
 )
 
 // NewQueryChannelSelectionDecisionsEndpoint 交回渠道择优决定查阅的 HTTP 入口（GET /channel-selection-decisions）。
@@ -103,7 +106,7 @@ const (
 // 列表与单份共用一个端点，按 `decisionId` 查询参数分派（与 /shipment-request-views 同一形状）：参数是否在场属
 // 传输形状，先于 Intake；读它不构成读业务内容——未配置 Intake 对两条分支同答 403，分支选择不泄露任何东西。
 //
-// 列表分支：`view` 必备，取 `awaiting` 或 `tied`；`scope` 与 `mapping` 要么都给（按对象收窄）、要么都不给，只给一半是说不清对象的
+// 列表分支：`view` 必备，取 `awaiting`、`tied` 或 `unselected`；`scope` 与 `mapping` 要么都给（按对象收窄）、要么都不给，只给一半是说不清对象的
 // 请求。不做任何按时间的隐式截断（票 label-channel/23「先答再开工」里「保留期与读面」）：窄口由查询参数显式给，今天只有对象一维。
 func NewQueryChannelSelectionDecisionsEndpoint(
 	intake ChannelSelectionDecisionQueryIntake,
@@ -166,6 +169,10 @@ func serveTiedChannelSelectionDecisions(
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
+	outcome := outcomeTiedChannelSelectionDecisionsListed
+	if filter.Conclusion() == domain.ChannelSelectionConcludedNoneQualified {
+		outcome = outcomeUnselectedChannelSelectionDecisionsListed
+	}
 	// 空列表交回空数组而不是 null：调用方判「没有冲突」不该先判「有没有字段」。
 	bodies := make([]channelSelectionDecisionBody, 0, len(page.Rows))
 	for _, decision := range page.Rows {
@@ -177,7 +184,7 @@ func serveTiedChannelSelectionDecisions(
 		bodies = append(bodies, body)
 	}
 	writeJSON(response, http.StatusOK, channelSelectionDecisionsListResponse{
-		Outcome:   outcomeTiedChannelSelectionDecisionsListed,
+		Outcome:   outcome,
 		Decisions: bodies,
 		Page:      page.Page(query.Limit),
 	})
@@ -190,9 +197,13 @@ func tiedChannelSelectionFilterOf(values url.Values) (ports.TiedChannelSelection
 	case viewTiedChannelSelections:
 	case viewAwaitingChannelSelections:
 		narrow = ports.TiedChannelSelectionFilter.AwaitingOnly
+	case viewUnselectedChannelSelections:
+		narrow = func(filter ports.TiedChannelSelectionFilter) ports.TiedChannelSelectionFilter {
+			return filter.Unselected().AwaitingOnly()
+		}
 	default:
-		return ports.TiedChannelSelectionFilter{}, fmt.Errorf("%w: view must be %q or %q", ErrMalformedRequest,
-			viewAwaitingChannelSelections, viewTiedChannelSelections)
+		return ports.TiedChannelSelectionFilter{}, fmt.Errorf("%w: view must be %q, %q or %q", ErrMalformedRequest,
+			viewAwaitingChannelSelections, viewTiedChannelSelections, viewUnselectedChannelSelections)
 	}
 	hasScope, hasMapping := values.Has("scope"), values.Has("mapping")
 	if !hasScope && !hasMapping {
@@ -288,10 +299,16 @@ type channelSelectionDecisionBody struct {
 	Candidates        []channelSelectionCandidateBody `json:"candidates"`
 	// Ruling 只在这条决定上有并列裁决时在场。它不改 conclusion：决定照实记的是「比出来并列」。
 	Ruling *channelTieRulingBody `json:"ruling,omitempty"`
-	// TieStanding 只随并列的决定在场，是它的去向（domain.ChannelTieStanding 原名）；EstablishedTransaction 只随 ESTABLISHED
-	// 在场，是这条决定之后最早建成、覆盖这件包裹的那笔面单交易。
+	// TieStanding 只随并列的决定在场，是它的去向（domain.ChannelTieStanding 原名）；UnselectedStanding 只随没选出的决定在场，
+	// 同一组原名，AWAITING 读作还等人补齐再出面单。EstablishedTransaction 只随 ESTABLISHED 在场，是这条决定之后最早建成、
+	// 覆盖这件包裹的那笔面单交易。
 	TieStanding            string `json:"tieStanding,omitempty"`
+	UnselectedStanding     string `json:"unselectedStanding,omitempty"`
 	EstablishedTransaction string `json:"establishedTransaction,omitempty"`
+	// ShipmentRequest 与 DocumentNumber 是比的那件包裹所属的委托与运单号，只随并列与没选出的决定在场（这两格才要人接着办）；
+	// 包裹不在任何委托上即缺席，委托没有运单号时只有前者。
+	ShipmentRequest string `json:"shipmentRequest,omitempty"`
+	DocumentNumber  string `json:"documentNumber,omitempty"`
 }
 
 // channelTieRulingBody 是一条并列裁决：点名的候选、依据、裁的人与时刻。
@@ -308,27 +325,35 @@ type channelTieAftermath struct {
 	followUps map[domain.ChannelSelectionDecisionID]ports.ChannelTieFollowUp
 }
 
-// channelTieAftermathOf 取这一批决定之后的事实。只有结论为并列的决定才谈得上裁决与去向，别的不去问。
+// channelTieAftermathOf 取这一批决定之后的事实。只有结论为并列的决定才谈得上裁决，并列与没选出的才谈得上去向，选出唯一
+// 一家的不去问。
 func channelTieAftermathOf(
 	ctx context.Context,
 	reader ChannelSelectionDecisionsReader,
 	tenant domain.TenantID,
 	decisions []domain.ChannelSelectionDecision,
 ) (channelTieAftermath, error) {
-	var tied []domain.ChannelSelectionDecisionID
+	var tied, pending []domain.ChannelSelectionDecisionID
 	for _, decision := range decisions {
-		if decision.Conclusion() == domain.ChannelSelectionConcludedTied {
+		switch decision.Conclusion() {
+		case domain.ChannelSelectionConcludedTied:
 			tied = append(tied, decision.ID())
+			pending = append(pending, decision.ID())
+		case domain.ChannelSelectionConcludedNoneQualified:
+			pending = append(pending, decision.ID())
 		}
 	}
-	if len(tied) == 0 {
+	if len(pending) == 0 {
 		return channelTieAftermath{}, nil
 	}
-	rulings, err := reader.ListChannelTieRulings(ctx, tenant, tied)
-	if err != nil {
-		return channelTieAftermath{}, err
+	var rulings []domain.ChannelTieRuling
+	if len(tied) > 0 {
+		var err error
+		if rulings, err = reader.ListChannelTieRulings(ctx, tenant, tied); err != nil {
+			return channelTieAftermath{}, err
+		}
 	}
-	followUps, err := reader.ListChannelTieFollowUps(ctx, tenant, tied)
+	followUps, err := reader.ListChannelTieFollowUps(ctx, tenant, pending)
 	if err != nil {
 		return channelTieAftermath{}, err
 	}
@@ -372,17 +397,22 @@ func channelSelectionDecisionBodyOf(decision domain.ChannelSelectionDecision, af
 	if parcel, recorded := decision.Parcel(); recorded {
 		body.Parcel = parcel.String()
 	}
-	if decision.Conclusion() == domain.ChannelSelectionConcludedTied {
+	if conclusion := decision.Conclusion(); conclusion == domain.ChannelSelectionConcludedTied || conclusion == domain.ChannelSelectionConcludedNoneQualified {
 		// 没在交回里的决定（没记包裹的）两样事实都按没有算，去向由领域照「没记包裹」判成判不出。
 		followUp := after.followUps[decision.ID()]
 		standing, err := domain.JudgeChannelTieStanding(decision, followUp.Superseded, followUp.Established)
 		if err != nil {
 			return channelSelectionDecisionBody{}, err
 		}
-		body.TieStanding = standing.String()
+		if conclusion == domain.ChannelSelectionConcludedTied {
+			body.TieStanding = standing.String()
+		} else {
+			body.UnselectedStanding = standing.String()
+		}
 		if standing == domain.ChannelTieEstablished {
 			body.EstablishedTransaction = followUp.Transaction.String()
 		}
+		body.ShipmentRequest, body.DocumentNumber = followUp.ShipmentRequest, followUp.DocumentNumber
 	}
 	if ruling, ruled := after.rulings[decision.ID()]; ruled {
 		body.Ruling = &channelTieRulingBody{

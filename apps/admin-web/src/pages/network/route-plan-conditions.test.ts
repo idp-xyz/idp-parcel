@@ -22,6 +22,19 @@ test('各册的状态胶囊下推到读口点名的那一维，词表照读口',
       reassessment: ['conclusion', ['STILL_APPLICABLE', 'PLAN_LAPSED', 'FIRST_PLAN_FORMED', 'REROUTED']],
       'reroute-suggestion': ['state', ['PENDING', 'DECIDED', 'SUPERSEDED']],
       'initial-route-tie': ['state', ['PENDING', 'DECIDED', 'FORMED_OTHERWISE']],
+      'initial-route-not-formed': [
+        'reason',
+        [
+          'ROUTE_EVIDENCE_NOT_CONFIGURED',
+          'CANDIDATE_SPACE_NOT_ESTABLISHED',
+          'CANDIDATE_EVIDENCE_INCOMPLETE',
+          'RANKING_FORM_NOT_CONFIGURED',
+          'CANDIDATE_COSTS_PENDING',
+          'CANDIDATE_COSTS_UNPRICEABLE',
+          'CANDIDATE_COST_CURRENCIES_DIFFER',
+          'COST_SOURCE_NOT_CONFIGURED',
+        ],
+      ],
     },
   );
   equal(routeStatusDimensions['initial-route'].labels.NO_CURRENT_ROUTE, '无可用路线');

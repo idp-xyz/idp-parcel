@@ -171,11 +171,11 @@
 | 证据决定 | `/evidence-submissions` `/evidence-appraisals` `/evidence-disclosure-preparations` |
 | 披露与通知 | `/customer-disclosure-decisions` `/customer-disclosure-authorizations` `/customer-exception-notifications` |
 | 运营只读 | `/tracking-projections` `/eta-prediction-records` `/exception-triage-records` `/exception-case-records` `/claims-recovery-records` `/visibility-catalogues` |
-| 目录登记 | `/visibility-catalogue-<种类>-registrations`，种类为 `milestone-mapping` `triage-rule` `notification-policy` `claim-eligibility` `claim-authorization` `disclosure-policy` `exception-disclosure-rule` `conflict-signal-rule` |
+| 目录登记 | `/visibility-catalogue-<种类>-registrations`，种类为 `milestone-mapping` `triage-rule` `notification-policy` `claim-eligibility` `claim-authorization` `disclosure-policy` `exception-disclosure-rule` `conflict-signal-rule` `departure-gate-signal-rule`；索赔材料收讫与撤销 `/claim-material-receipt-registrations` `/claim-material-receipt-revocations`（登的是事实不是规则册，写准入仍取登记册配置写） |
 
 事件消费（`cmd/parcel-dispatch`）：节点收寄，场外揽收，运输交接，移动事实，有效交付，异常旅程，外部承运轨迹，出发门禁补问，关务案件建立，申报提交，关务外部结果，初始路由，接受决定，终局，以及本上下文自己的投影派生与 ETA 预测两种事件。撞号重驱也在这个进程里。
 
-离线口：`cmd/parcel-ve-register`，在数据库网络内手跑。除上面八种目录外，还登记出发门禁信号规则（`departure-gate-signal-rule`）、索赔材料收讫及其撤销、通知渠道的推送端点（`notification-channel`）。
+离线口：`cmd/parcel-ve-register`，在数据库网络内手跑。上面的九种目录与索赔材料收讫及其撤销各有同名子命令，收同一份批文（在线口不收 `tenantId`）；只有这一路的是通知渠道的推送端点（`notification-channel`）。
 
 ## 旧文档写了、代码里还没有的
 

@@ -350,6 +350,7 @@ func TestEachUnformedAsOfOutcomeStallsUnderItsOwnReason(t *testing.T) {
 func TestARejectedRequestIsAnAnswerNotAFailure(t *testing.T) {
 	cases := map[ports.ReachabilityOutcome]application.JudgmentPendingReason{
 		ports.ReachabilityNotFormed:          application.ReachabilityJudgmentNotFormed,
+		ports.ReachabilityNotConfigured:      application.ReachabilityNetworkNotConfigured,
 		ports.ReachabilityRequestConflict:    application.ReachabilityRequestConflict,
 		ports.ReachabilityRequestNotAccepted: application.ReachabilityRequestNotAccepted,
 	}
@@ -703,6 +704,14 @@ type judgmentRequestStore struct {
 	// recordedVersions 收下两类判断记录时编排给出的提交版本，理由同上：版本传错在替身上不会
 	// 报错，只会在真库里让一份判断记到它从未判过的那一版（ADR-0045 的版本维）。
 	recordedVersions []domain.SubmissionVersionID
+	// replaced 收下形成决定那一步每次顶替的被顶替标识与新判断；replaceErr 单独一个开关，理由同 basisErr。
+	replaced   []replacedReachability
+	replaceErr error
+}
+
+type replacedReachability struct {
+	superseded domain.ReachabilityJudgmentID
+	judgment   domain.ReachabilityJudgment
 }
 
 // RecordAdoptedCommercialResolution 用自己的错误开关，不共用 err：记不下所采用的解析与
@@ -731,6 +740,21 @@ func (store *judgmentRequestStore) RecordReachabilityJudgment(
 	store.recordedTenants = append(store.recordedTenants, tenant)
 	store.recordedVersions = append(store.recordedVersions, version)
 	return store.err
+}
+
+func (store *judgmentRequestStore) ReplaceReachabilityJudgment(
+	_ context.Context,
+	_ domain.TenantID,
+	_ domain.ShipmentRequestID,
+	_ domain.SubmissionVersionID,
+	superseded domain.ReachabilityJudgmentID,
+	judgment domain.ReachabilityJudgment,
+) error {
+	if store.replaceErr != nil {
+		return store.replaceErr
+	}
+	store.replaced = append(store.replaced, replacedReachability{superseded: superseded, judgment: judgment})
+	return nil
 }
 
 func (store *judgmentRequestStore) RecordFinancialControlResult(

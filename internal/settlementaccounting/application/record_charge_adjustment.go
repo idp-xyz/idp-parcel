@@ -104,11 +104,27 @@ type RecordChargeAdjustmentResult struct {
 	adjustment    domain.ChargeAdjustment
 	hasAdjustment bool
 	continuation  string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
 }
 
 func (result RecordChargeAdjustmentResult) Outcome() RecordChargeAdjustmentOutcome {
 	return result.outcome
 }
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result RecordChargeAdjustmentResult) NotAcceptedCause() string { return result.cause }
+func (result RecordChargeAdjustmentResult) NotAcceptedField() string { return result.field }
+
+func adjustmentNotAccepted(cause, field string) RecordChargeAdjustmentResult {
+	return RecordChargeAdjustmentResult{outcome: AdjustmentNotAccepted, cause: cause, field: field}
+}
+
+// adjustmentRefusal 是形成那一步拒收时说给提交的人的那一句与那一格。
+type adjustmentRefusal struct{ cause, field string }
+
+func (refusal adjustmentRefusal) Error() string { return refusal.cause }
 
 // UndecidedReason 只在`未决`时非零。
 func (result RecordChargeAdjustmentResult) UndecidedReason() AdjustmentUndecidedReason {
@@ -131,6 +147,8 @@ type RecordChargeAdjustmentDeps struct {
 	// 不给时不重算，只供不关心余额的单元测试用。
 	Balances ports.OperationalBalanceAdvance
 	Books    ports.CustomerReceiptBooks
+	// PositionRaised 理由同 MapExternalFundsDeps 那一格：往下调的调整让可用余额变多时同事务交信。可空。
+	PositionRaised ports.OperationalPositionRaisedHandoff
 }
 
 type RecordChargeAdjustmentHandler struct {
@@ -148,15 +166,15 @@ func (handler *RecordChargeAdjustmentHandler) Handle(
 	command RecordChargeAdjustmentCommand,
 ) (RecordChargeAdjustmentResult, error) {
 	if strings.TrimSpace(command.TenantID.String()) == "" {
-		return RecordChargeAdjustmentResult{outcome: AdjustmentNotAccepted}, nil
+		return adjustmentNotAccepted("请求没带租户", ""), nil
 	}
 	adjustmentID, err := domain.NewChargeAdjustmentID(command.AdjustmentID)
 	if err != nil {
-		return RecordChargeAdjustmentResult{outcome: AdjustmentNotAccepted}, nil
+		return adjustmentNotAccepted("没填调整标识", "adjustment"), nil
 	}
 	chargeID, err := domain.NewCustomerChargeID(command.ChargeID)
 	if err != nil {
-		return RecordChargeAdjustmentResult{outcome: AdjustmentNotAccepted}, nil
+		return adjustmentNotAccepted("没填要调整的费用", "charge"), nil
 	}
 	key := ports.ChargeAdjustmentKey{TenantID: command.TenantID, Adjustment: adjustmentID}
 
@@ -170,7 +188,7 @@ func (handler *RecordChargeAdjustmentHandler) Handle(
 	}
 	if !found {
 		// 指名了不存在的费用：提交矛盾，改单重来。
-		return RecordChargeAdjustmentResult{outcome: AdjustmentNotAccepted}, nil
+		return adjustmentNotAccepted("册上没有这笔费用："+command.ChargeID, "charge"), nil
 	}
 	if charge.Stage() != domain.ChargeConfirmed {
 		// 调预估或暂估不是调整，是重新预估——CONTEXT 的调整明细只挂在已确认费用上。
@@ -182,13 +200,13 @@ func (handler *RecordChargeAdjustmentHandler) Handle(
 
 	adjustment, err := handler.form(command, adjustmentID, chargeID)
 	if err != nil {
-		return RecordChargeAdjustmentResult{outcome: AdjustmentNotAccepted}, nil
+		return adjustmentFormRefused(err), nil
 	}
 	chargeCurrency, chargeMinor := charge.SettlementAmount()
 	adjustmentCurrency, adjustmentMinor := adjustment.SettlementAmount()
 	if adjustmentCurrency != chargeCurrency {
 		// 调整进的是费用所在的那个结算作用域：结算币种与费用不同的调整落下之后不进任何余额，登记的人却看到「已登记」。
-		return RecordChargeAdjustmentResult{outcome: AdjustmentNotAccepted}, nil
+		return adjustmentNotAccepted("调整的结算币种要与这笔费用的结算币种（"+chargeCurrency.String()+"）相同", "settlementCurrency"), nil
 	}
 
 	// 应收方向的费用：先锁它的客户作用域，再读既有调整、落这一笔、重算——同一账户上的调整与确认排成一列，两笔各自
@@ -238,7 +256,8 @@ func (handler *RecordChargeAdjustmentHandler) Handle(
 	}
 	if recompute {
 		// 重算失败（账不平、余额没推进）作错误交回：装配点整笔回滚，调整与余额同生同灭。
-		if _, err := recomputeCustomerScope(ctx, command.TenantID, scope, handler.deps.Balances, handler.deps.Books, handler.deps.Clock); err != nil {
+		if _, err := recomputeCustomerScope(ctx, command.TenantID, scope, handler.deps.Balances, handler.deps.Books, handler.deps.Clock,
+			handler.deps.PositionRaised); err != nil {
 			return RecordChargeAdjustmentResult{}, fmt.Errorf("record charge adjustment: recompute: %w", err)
 		}
 	}
@@ -333,14 +352,29 @@ func (handler *RecordChargeAdjustmentHandler) form(
 		}
 	}
 	if spec.OriginalCurrency, err = domain.NewCurrencyCode(command.OriginalCurrency); err != nil {
-		return domain.ChargeAdjustment{}, err
+		return domain.ChargeAdjustment{}, adjustmentRefusal{"没填原币币种", "originalCurrency"}
 	}
 	if spec.SettlementCurrency, err = domain.NewCurrencyCode(command.SettlementCurrency); err != nil {
-		return domain.ChargeAdjustment{}, err
+		return domain.ChargeAdjustment{}, adjustmentRefusal{"没填结算币种", "settlementCurrency"}
 	}
 	spec.OriginalMinor = command.OriginalMinor
 	spec.SettlementMinor = command.SettlementMinor
 	return domain.FormChargeAdjustment(spec)
+}
+
+// adjustmentFormRefused 把形成那一步的拒收译成给提交的人的那一句。领域的形成门只交回「不成立」与「缺换算依据」两种，
+// 前者说的是门上那几条判据本身，不在这里逐条重判——重判一次就等于把同一条判据抄成了两份。
+func adjustmentFormRefused(err error) RecordChargeAdjustmentResult {
+	var refusal adjustmentRefusal
+	switch {
+	case errors.As(err, &refusal):
+		return adjustmentNotAccepted(refusal.cause, refusal.field)
+	case errors.Is(err, domain.ErrConversionStepMissing):
+		return adjustmentNotAccepted("原币与结算币种不同，要带换算依据", "conversion")
+	default:
+		return adjustmentNotAccepted("调整没过形成门：两格金额都要为正；计价纠错只挂新评价、商业让利只挂商业授权；"+
+			"同币种时原币金额与结算金额要相等", "")
+	}
 }
 
 func (handler *RecordChargeAdjustmentHandler) registerUndecided(id string) RecordChargeAdjustmentResult {

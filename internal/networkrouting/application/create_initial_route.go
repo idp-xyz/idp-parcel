@@ -161,6 +161,8 @@ type ParcelRouteResult struct {
 	tied         []domain.CandidateID
 	tiedCosts    []domain.CandidateCostFact
 	gaps         []domain.EvidenceGap
+	// pendingCosts 只在停于候选成本待判断时在场：各待判断候选的头一处缺口，随未形成登记落库。
+	pendingCosts []ports.CandidateLegCostPending
 }
 
 func (result ParcelRouteResult) Key() domain.InitialRouteJudgmentKey {
@@ -474,6 +476,7 @@ func (handler *CreateInitialRouteHandler) judgeParcel(
 		return none, &notFormed, nil
 	case domain.RankingCostsPending:
 		notFormed := handler.notFormedParcel(key, ports.NotFormedCandidateCostsPending)
+		notFormed.pendingCosts = append([]ports.CandidateLegCostPending(nil), costs.Pending...)
 		return none, &notFormed, nil
 	case domain.RankingCostsUnpriceable:
 		notFormed := handler.notFormedParcel(key, ports.NotFormedCandidateCostsUnpriceable)
@@ -692,15 +695,16 @@ func (handler *CreateInitialRouteHandler) recordNotFormed(
 			ErrNotFormedRegisterMissing, result.key.DeclaredParcelID, result.notFormed)
 	}
 	err := handler.deps.NotFormed.RecordNotFormed(ctx, ports.InitialRouteNotFormed{
-		Key:         result.key,
-		Correlation: correlation,
-		Reason:      result.notFormed,
-		Candidates:  result.Candidates(),
-		Tied:        result.TiedCandidates(),
-		TiedCosts:   result.TiedCosts(),
-		Gaps:        result.EvidenceGaps(),
-		AcceptedAt:  acceptedAt,
-		SettledAt:   handler.deps.Clock.Now(),
+		Key:          result.key,
+		Correlation:  correlation,
+		Reason:       result.notFormed,
+		Candidates:   result.Candidates(),
+		Tied:         result.TiedCandidates(),
+		TiedCosts:    result.TiedCosts(),
+		Gaps:         result.EvidenceGaps(),
+		PendingCosts: result.pendingCosts,
+		AcceptedAt:   acceptedAt,
+		SettledAt:    handler.deps.Clock.Now(),
 	})
 	if err != nil {
 		return handler.undecidedParcel(result.key, RouteNotFormedUnrecorded), nil

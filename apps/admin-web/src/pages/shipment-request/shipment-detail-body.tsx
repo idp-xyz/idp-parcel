@@ -31,6 +31,7 @@ import {
 } from '../operations/segment-records';
 import { PreAcceptanceFinancialControl } from './PreAcceptanceFinancialControl';
 import { documentNumberAbsenceNoteOf } from './ref-no';
+import { deliveryPlaceReferenceWords, manualDispatchGuideOf, manualDispatchTaskHash, manualDispatchTaskPrefillOf } from './manual-dispatch-link';
 import { rejectionReasonsOf } from './rejection-reasons';
 import { ParcelNo } from './refs';
 import { parcelStopLineOf } from './post-intake-disposition';
@@ -114,6 +115,16 @@ export function ShipmentDetailBody({
       ? `客户费用 ${charges.length} 笔`
       : '';
   const missing = [...new Set(live.flatMap((item) => item.missing))];
+  // 派送缺交付条件这类卡住时，给一条照派送单手工建任务的路：只在已受理、还有在走的件时给。
+  const manualDispatch =
+    accepted && live.length > 0
+      ? manualDispatchTaskPrefillOf({
+          deliveryPlace: view.deliveryPlace,
+          commercialResolution: view.commercialResolution,
+          liveParcelIds: live.map((item) => item.parcelId),
+          routes: journey.routes?.rows ?? null,
+        })
+      : undefined;
   const holders = holderFactsOf(live, nameOf);
   const arrivals = live.flatMap((item) => (item.finalArrival ? [item.finalArrival] : [])).sort((left, right) => left.at.localeCompare(right.at));
   const arrival = arrivals[arrivals.length - 1];
@@ -153,8 +164,14 @@ export function ShipmentDetailBody({
       {missing.length > 0 ? (
         <JourneyAlert
           title={dispatchGapSentence(missing)}
-          guides={dispatchGapGuides(missing)}
+          guides={[
+            ...dispatchGapGuides(missing),
+            ...(manualDispatch
+              ? [{ code: 'manual-dispatch', text: manualDispatchGuideOf(manualDispatch, view.deliveryPlace), onServiceProduct: false }]
+              : []),
+          ]}
           serviceProductHref={view.requestedServiceProduct ? refHash('service-product', view.requestedServiceProduct) : undefined}
+          action={manualDispatch ? { href: manualDispatchTaskHash(manualDispatch), label: '手工建派送任务' } : undefined}
         />
       ) : pending ? (
         <JourneyAlert title={pending.sentence} guides={[]} resume={pending.resume} />
@@ -685,5 +702,13 @@ function technicalRowsOf(view: ShipmentRequestDetail): TechnicalRow[] {
     { label: '决定标识', value: view.decision?.decisionId ?? '' },
     { label: '决定时间', value: view.decision ? formatInstant(view.decision.decidedAt) : '' },
     ...(view.priorVersionCount > 0 ? [{ label: '修改过几次', value: String(view.priorVersionCount) }] : []),
+    { label: '商业解析回指', value: view.commercialResolution ?? '' },
+    { label: '商业范围', value: view.commercialScope ?? '' },
+    {
+      label: '收件地点引用',
+      value: view.deliveryPlace
+        ? `${deliveryPlaceReferenceWords(view.deliveryPlace) ?? '收件地点'}：${view.deliveryPlace}`
+        : '',
+    },
   ];
 }

@@ -382,7 +382,7 @@ func TestAnETAWithoutARegisteredRuleIsJudgedPendingAndTheViewStaysPending(t *tes
 
 func beat(t *testing.T, fixture *synVerticalFixture, label string) {
 	t.Helper()
-	published, err := fixture.beat.DispatchOnce(t.Context())
+	published, err := fixture.dispatchRouted(t.Context())
 	if err != nil {
 		t.Fatalf("%s 的一拍：%v", label, err)
 	}

@@ -28,22 +28,21 @@ import (
 // register_case_configuration.go 与 RegisterPriceCardHandler / RegisterReferenceSeriesHandler），
 // 版本行与目录修订因此必然同一笔落地或同一笔回滚。
 //
-// 写入口的错误原样上抛不折格：NR 目录写入没有出格答案（重复版本号由主键挡、未闭
-// 区间并存由部分唯一索引挡，均定于 ADR-0068 Consequences），错误在这里只表示依赖
-// 故障或撞上了那两道库上防线——登记与否未知或需换号，都不是本用例能替登记方决定
-// 的事。唯一折成拒因的是段计价区域落在没挂成本依据的段上：写入口在写之前就核出来、
-// 一行没写，补什么是确定的（ADR-0189 决定二）。
+// 写入口的错误原样上抛不折格，例外两样都是写入口在写之前就核出来、一行没写的：这一版已在册（同身份同版本号），答
+// `已在册`——同一份再交是重放，在线口与登记 CLI 同一个答案；段计价区域落在没挂成本依据的段上，折成拒因，补什么是确定的
+// （ADR-0189 决定二）。其余错误只表示依赖故障或撞上了未闭区间并存那道库上防线，登记与否未知，不是本用例能替登记方决定的事。
 
 // RegisterCatalogOutcome 是一次目录登记的应用处理结果。
 //
-// 只有两格，没有`未决`：登记是租户的管理动作，依赖调不通时没有一个如实的中间答案
-// 可记——重试即可，所以那一路交回错误（与 VE 目录登记用例同形）。
+// 没有`未决`：登记是租户的管理动作，依赖调不通时没有一个如实的中间答案可记——重试即可，所以那一路交回错误（与 VE 目录
+// 登记用例同形）。`已在册`是这一版早已登上、这一笔什么都没动：同一份再交是重放，内容要变得另起版本号。
 type RegisterCatalogOutcome uint8
 
 const (
 	RegisterCatalogOutcomeInvalid RegisterCatalogOutcome = iota
 	CatalogRegistered
 	CatalogRegistrationRefused
+	CatalogAlreadyRegistered
 )
 
 func (outcome RegisterCatalogOutcome) String() string {
@@ -52,6 +51,8 @@ func (outcome RegisterCatalogOutcome) String() string {
 		return "REGISTERED"
 	case CatalogRegistrationRefused:
 		return "REFUSED"
+	case CatalogAlreadyRegistered:
+		return "ALREADY_REGISTERED"
 	default:
 		return ""
 	}
@@ -205,6 +206,14 @@ func catalogRefused(reason CatalogRefusalReason) RegisterCatalogResult {
 	return RegisterCatalogResult{outcome: CatalogRegistrationRefused, refusal: reason}
 }
 
+// alreadyRegisteredOr 把写入口核出的「这一版已在册」折成`已在册`，其余错误原样上抛。
+func alreadyRegisteredOr(err error, operation string) (RegisterCatalogResult, error) {
+	if errors.Is(err, ports.ErrCatalogVersionAlreadyRegistered) {
+		return RegisterCatalogResult{outcome: CatalogAlreadyRegistered}, nil
+	}
+	return RegisterCatalogResult{}, fmt.Errorf("%s: %w", operation, err)
+}
+
 // 各族命令各携带一行登记。租户显式随命令到达（ADR-0003）：目录行只在租户内唯一，
 // 跨越租户边界必须在签名上看得见。
 
@@ -260,6 +269,9 @@ type NetworkCatalogRegistration struct {
 	registry ports.NetworkCatalogRegistry
 	// enabledCountries 接上之后，新登记的服务区域覆盖才过启用范围这道门。生产装配与受控登记口都接；没接就不判。
 	enabledCountries ports.EnabledCountries
+	// registered 接上之后，稳定六族每登成一版就在同一事务里交一封「网络定义已登记」。生产装配与受控登记口都接；没接就
+	// 不交——只给只验受理门与写行的用例用，那些用例没有 Outbox。
+	registered ports.NetworkDefinitionRegisteredHandoff
 }
 
 func NewNetworkCatalogRegistration(
@@ -277,6 +289,36 @@ func (service *NetworkCatalogRegistration) WithEnabledCountries(enabled ports.En
 	return service
 }
 
+// WithRegisteredHandoff 给登记用例接上「网络定义已登记」交接口（见 ports.NetworkDefinitionRegisteredHandoff）。
+func (service *NetworkCatalogRegistration) WithRegisteredHandoff(
+	handoff ports.NetworkDefinitionRegisteredHandoff,
+) *NetworkCatalogRegistration {
+	service.registered = handoff
+	return service
+}
+
+// announce 在版本行落库之后、同一事务里交「网络定义已登记」。排在写行之后：行没写成就没有可报的登记；交接失败整笔
+// 上抛，版本行随之回滚——行登了信没发，等着这封信的委托就没人去推（ADR-0094 决定四）。
+func (service *NetworkCatalogRegistration) announce(
+	ctx context.Context,
+	tenant domain.TenantID,
+	family ports.NetworkDefinitionFamily,
+	identity string,
+	version int32,
+) (RegisterCatalogResult, error) {
+	if service.registered != nil {
+		if err := service.registered.HandOffNetworkDefinitionRegistered(ctx, ports.NetworkDefinitionRegisteredIntent{
+			Tenant:   tenant,
+			Family:   family,
+			Identity: identity,
+			Version:  version,
+		}); err != nil {
+			return RegisterCatalogResult{}, fmt.Errorf("hand off %s registered: %w", family, err)
+		}
+	}
+	return catalogRegistered(), nil
+}
+
 func (service *NetworkCatalogRegistration) RegisterNodeVersion(
 	ctx context.Context,
 	command RegisterNodeVersionCommand,
@@ -291,9 +333,9 @@ func (service *NetworkCatalogRegistration) RegisterNodeVersion(
 	}
 
 	if err := service.registry.RegisterNodeVersion(ctx, command.TenantID, row); err != nil {
-		return RegisterCatalogResult{}, fmt.Errorf("register node version: %w", err)
+		return alreadyRegisteredOr(err, "register node version")
 	}
-	return catalogRegistered(), nil
+	return service.announce(ctx, command.TenantID, ports.NodeDefinitionFamily, row.Code, row.Version)
 }
 
 func (service *NetworkCatalogRegistration) RegisterConnectionVersion(
@@ -322,9 +364,9 @@ func (service *NetworkCatalogRegistration) RegisterConnectionVersion(
 	}
 
 	if err := service.registry.RegisterConnectionVersion(ctx, command.TenantID, row); err != nil {
-		return RegisterCatalogResult{}, fmt.Errorf("register connection version: %w", err)
+		return alreadyRegisteredOr(err, "register connection version")
 	}
-	return catalogRegistered(), nil
+	return service.announce(ctx, command.TenantID, ports.ConnectionDefinitionFamily, row.Code, row.Version)
 }
 
 func (service *NetworkCatalogRegistration) RegisterLineVersion(
@@ -365,7 +407,7 @@ func (service *NetworkCatalogRegistration) RegisterLineVersion(
 	}
 
 	if err := service.registry.RegisterLineVersion(ctx, command.TenantID, row); err != nil {
-		return RegisterCatalogResult{}, fmt.Errorf("register line version: %w", err)
+		return alreadyRegisteredOr(err, "register line version")
 	}
 	// 依据行外键指向版本行，所以排在它后面；两者同在进程级入口给出的那个事务里。
 	if len(command.CostBases) > 0 {
@@ -373,7 +415,7 @@ func (service *NetworkCatalogRegistration) RegisterLineVersion(
 			return RegisterCatalogResult{}, fmt.Errorf("register line cost bases: %w", err)
 		}
 	}
-	return catalogRegistered(), nil
+	return service.announce(ctx, command.TenantID, ports.LineDefinitionFamily, row.Code, row.Version)
 }
 
 // costBasesWellFormed 与迁移 0016 的 CHECK 与主键同格：段号落在可挂依据的序位内（段链各段加末尾的交付段）、
@@ -475,9 +517,9 @@ func (service *NetworkCatalogRegistration) RegisterServiceAreaVersion(
 	}
 
 	if err := service.registry.RegisterServiceAreaVersion(ctx, command.TenantID, row); err != nil {
-		return RegisterCatalogResult{}, fmt.Errorf("register service area version: %w", err)
+		return alreadyRegisteredOr(err, "register service area version")
 	}
-	return catalogRegistered(), nil
+	return service.announce(ctx, command.TenantID, ports.ServiceAreaDefinitionFamily, row.Code, row.Version)
 }
 
 func (service *NetworkCatalogRegistration) RegisterServiceCalendarVersion(
@@ -503,9 +545,10 @@ func (service *NetworkCatalogRegistration) RegisterServiceCalendarVersion(
 	}
 
 	if err := service.registry.RegisterServiceCalendarVersion(ctx, command.TenantID, row); err != nil {
-		return RegisterCatalogResult{}, fmt.Errorf("register service calendar version: %w", err)
+		return alreadyRegisteredOr(err, "register service calendar version")
 	}
-	return catalogRegistered(), nil
+	return service.announce(ctx, command.TenantID, ports.ServiceCalendarDefinitionFamily,
+		row.TargetKind.String()+"/"+row.TargetCode, row.Version)
 }
 
 func (service *NetworkCatalogRegistration) RegisterRouteStrategyVersion(
@@ -527,9 +570,9 @@ func (service *NetworkCatalogRegistration) RegisterRouteStrategyVersion(
 	}
 
 	if err := service.registry.RegisterRouteStrategyVersion(ctx, command.TenantID, row); err != nil {
-		return RegisterCatalogResult{}, fmt.Errorf("register route strategy version: %w", err)
+		return alreadyRegisteredOr(err, "register route strategy version")
 	}
-	return catalogRegistered(), nil
+	return service.announce(ctx, command.TenantID, ports.RouteStrategyDefinitionFamily, row.Code, row.Version)
 }
 
 // RegisterAvailabilityAdjustment 登记一条临时可用性调整陈述。调整族的门与稳定六族
@@ -564,7 +607,7 @@ func (service *NetworkCatalogRegistration) RegisterAvailabilityAdjustment(
 	}
 
 	if err := service.registry.RegisterAvailabilityAdjustment(ctx, command.TenantID, row); err != nil {
-		return RegisterCatalogResult{}, fmt.Errorf("register availability adjustment: %w", err)
+		return alreadyRegisteredOr(err, "register availability adjustment")
 	}
 	return catalogRegistered(), nil
 }

@@ -1,6 +1,6 @@
 import { afterEach, test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { listInitialRouteTies, listInitialRoutes, listRerouteSuggestions, listRouteReassessments } from './api';
+import { listInitialRouteTies, listInitialRoutes, listInitialRoutesNotFormed, listRerouteSuggestions, listRouteReassessments } from './api';
 
 // 本文件钉路线规划各册读口在 api 层带上的查询参数与答复的 page（票 catalogue-read-pagination-rollout/14；契约 ADR-0144 决定一、四、五）：
 // 两册 /route-plans 的 register 是选择器、由读口函数自己带上，排在最前；改路建议与成本并列不带条件即裸路径。排序、筛选维、检索词、
@@ -47,11 +47,15 @@ test('改路建议与成本并列不带条件即裸路径，state、排序、检
   await listRerouteSuggestions({ q: 'SYN-RPV', filters: { state: ['PENDING'] } }, 'c1');
   await listInitialRouteTies();
   await listInitialRouteTies({ sort: 'settledAt', filters: { state: ['DECIDED'] } });
+  await listInitialRoutesNotFormed();
+  await listInitialRoutesNotFormed({ q: 'SYN', filters: { reason: ['CANDIDATE_COSTS_PENDING'] } }, 'c1');
   deepEqual(urls, [
     '/route-reroute-suggestions',
     '/route-reroute-suggestions?state=PENDING&q=SYN-RPV&after=c1',
     '/route-initial-route-ties',
     '/route-initial-route-ties?sort=settledAt&state=DECIDED',
+    '/route-initial-routes-not-formed',
+    '/route-initial-routes-not-formed?reason=CANDIDATE_COSTS_PENDING&q=SYN&after=c1',
   ]);
 });
 

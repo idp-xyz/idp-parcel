@@ -32,13 +32,20 @@ func NewOperatorRegistryAuthenticator(minter Minter) (*OperatorRegistryAuthentic
 	return &OperatorRegistryAuthenticator{minter: minter}, nil
 }
 
-func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, error) {
+// AuthenticateRegistryWrite 交回信封上的租户与主体。主体写成「发行方#sub」，判据同 AuthenticateOperatorDecision：节点关务区域与
+// 两条门禁规则把它记作登记人。
+func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (customshttp.OperatorIdentity, error) {
 	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
 		identity.OperatorRequest{Face: identity.CapabilityRegistryConfigurationWrite})
 	if err != nil {
-		return domain.TenantID{}, answer(err)
+		return customshttp.OperatorIdentity{}, answer(err)
 	}
-	return domain.NewTenantID(envelope.TenantID())
+	tenant, err := domain.NewTenantID(envelope.TenantID())
+	if err != nil {
+		return customshttp.OperatorIdentity{}, fmt.Errorf("customs accessidentity: tenant: %w", err)
+	}
+	subject := envelope.Subject()
+	return customshttp.OperatorIdentity{Tenant: tenant, Operator: subject.Issuer() + "#" + subject.Subject()}, nil
 }
 
 // answer 把共享接入身份能力的格译成 customshttp 的格：处理器只认本上下文的哨兵。

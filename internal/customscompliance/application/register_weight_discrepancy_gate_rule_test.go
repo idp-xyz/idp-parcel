@@ -24,10 +24,10 @@ type weightRuleStoreDouble struct {
 	loadErr     error
 }
 
-func (double *weightRuleStoreDouble) RegisterWeightDiscrepancyGateRule(
+func (double *weightRuleStoreDouble) RegisterWeightDiscrepancyGateRuleBy(
 	_ context.Context, tenant domain.TenantID, scope domain.DecisionScopeReference,
 	action domain.GuardedAction, boundary domain.CustomsProcedureReference,
-	rule domain.WeightDiscrepancyGateRule,
+	rule domain.WeightDiscrepancyGateRule, _ string,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	if double.registerErr != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, double.registerErr

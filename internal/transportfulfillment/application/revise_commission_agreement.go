@@ -118,6 +118,17 @@ type CommissionAgreementRevisionResult struct {
 	hasRevision    bool
 	agreedSupplier string
 	continuation   string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result CommissionAgreementRevisionResult) NotAcceptedCause() string { return result.cause }
+func (result CommissionAgreementRevisionResult) NotAcceptedField() string { return result.field }
+
+func revisionNotAccepted(cause, field string) CommissionAgreementRevisionResult {
+	return CommissionAgreementRevisionResult{outcome: CommissionAgreementRevisionNotAccepted, cause: cause, field: field}
 }
 
 func (result CommissionAgreementRevisionResult) Outcome() CommissionAgreementRevisionOutcome {
@@ -168,13 +179,20 @@ func (handler *ReviseCommissionAgreementHandler) Revise(
 	ctx context.Context,
 	command ReviseCommissionAgreementCommand,
 ) (CommissionAgreementRevisionResult, error) {
+	if strings.TrimSpace(command.TenantID.String()) == "" {
+		return revisionNotAccepted("请求没带租户", ""), nil
+	}
 	commissionRef, err := domain.NewTransportCommissionReference(command.Commission)
-	if err != nil || strings.TrimSpace(command.TenantID.String()) == "" {
-		return CommissionAgreementRevisionResult{outcome: CommissionAgreementRevisionNotAccepted}, nil
+	if err != nil {
+		return revisionNotAccepted("没填委托标识", "commission"), nil
 	}
 	spec, err := revisionSpecFrom(command)
 	if err != nil {
-		return CommissionAgreementRevisionResult{outcome: CommissionAgreementRevisionNotAccepted}, nil
+		var refusal revisionFieldRefusal
+		if errors.As(err, &refusal) {
+			return revisionNotAccepted(refusal.cause, refusal.field), nil
+		}
+		return revisionNotAccepted("换版不全：后继协议、依据、决定人与起用时刻都要有", ""), nil
 	}
 	key := ports.TransportCommissionKey{TenantID: command.TenantID, Commission: commissionRef}
 
@@ -204,7 +222,8 @@ func (handler *ReviseCommissionAgreementHandler) Revise(
 	case errors.Is(err, domain.ErrRevisionAgreementObjectMismatch):
 		return CommissionAgreementRevisionResult{outcome: CommissionAgreementRevisionObjectMismatch}, nil
 	case err != nil:
-		return CommissionAgreementRevisionResult{outcome: CommissionAgreementRevisionNotAccepted}, nil
+		// 各格上面都判过了，领域门在这里拒的只剩它自己那几条判据。
+		return revisionNotAccepted("换版不全：后继协议、依据、决定人与起用时刻都要有", ""), nil
 	}
 
 	check, err := handler.deps.Agreements.CheckSupplierAgreement(ctx, command.TenantID, draft.Successor(), commission.Provider(), draft.AppliesFrom())
@@ -244,21 +263,29 @@ func (handler *ReviseCommissionAgreementHandler) Revise(
 	return CommissionAgreementRevisionResult{outcome: CommissionAgreementRevised, revision: revision, hasRevision: true}, nil
 }
 
+// revisionFieldRefusal 是从命令装换版时某一格写坏了的那一句与那一格。
+type revisionFieldRefusal struct{ cause, field string }
+
+func (refusal revisionFieldRefusal) Error() string { return refusal.cause }
+
 func revisionSpecFrom(command ReviseCommissionAgreementCommand) (domain.CommissionAgreementRevisionSpec, error) {
 	successor, err := domain.NewSupplierAgreementVersion(command.SuccessorObject, command.SuccessorVersion)
 	if err != nil {
-		return domain.CommissionAgreementRevisionSpec{}, err
+		if strings.TrimSpace(command.SuccessorObject) == "" {
+			return domain.CommissionAgreementRevisionSpec{}, revisionFieldRefusal{"没填后继协议", "successorAgreementObject"}
+		}
+		return domain.CommissionAgreementRevisionSpec{}, revisionFieldRefusal{"没填后继协议的版本", "successorAgreementVersion"}
 	}
 	basis, err := domain.NewCommissionAgreementRevisionBasisReference(command.Basis)
 	if err != nil {
-		return domain.CommissionAgreementRevisionSpec{}, err
+		return domain.CommissionAgreementRevisionSpec{}, revisionFieldRefusal{"没填换版依据", "basis"}
 	}
 	decidedBy, err := domain.NewRegistrantReference(command.DecidedBy)
 	if err != nil {
-		return domain.CommissionAgreementRevisionSpec{}, err
+		return domain.CommissionAgreementRevisionSpec{}, revisionFieldRefusal{"决定人标识不成立", ""}
 	}
 	if domain.AtRegistryPrecision(command.AppliesFrom).IsZero() {
-		return domain.CommissionAgreementRevisionSpec{}, domain.ErrInvalidCommissionAgreementRevision
+		return domain.CommissionAgreementRevisionSpec{}, revisionFieldRefusal{"没填起用时刻", "appliesFrom"}
 	}
 	return domain.CommissionAgreementRevisionSpec{
 		Successor: successor, AppliesFrom: command.AppliesFrom, Basis: basis, DecidedBy: decidedBy,

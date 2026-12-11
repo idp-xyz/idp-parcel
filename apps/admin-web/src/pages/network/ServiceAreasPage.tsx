@@ -1,7 +1,9 @@
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { useState } from 'react';
+import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { useAddressKeyword, type WorkbenchColumn } from '../../templates';
-import { RegistrationPanel } from '../../components/registration';
+import { RegistrationRefreshScope, RegistrationPanel } from '../../components/registration';
+import type { GuidedFormValues } from '../../components/guided-form/guided-forms';
 import { CountryLabel } from '../refdata-labels';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState, formatRange } from '../catalogue-view';
@@ -19,7 +21,9 @@ import {
   registrationRefusalReasonLabels,
   type NetworkVersionRecord,
 } from './api';
-import { keywordPlaceholders, problemNote, registrationSnapshotHints, registrationTitles } from './presentation';
+import { keywordPlaceholders, problemNote, registrationFormHints, registrationSnapshotHints, registrationTitles } from './presentation';
+import { networkRegistrationForm, nextVersionValues } from './registration-forms';
+import { useNetworkFormChoices } from './use-network-choices';
 import { validityOf, versionWord } from './network-rows';
 import { placeLabel, type PlaceNameIndex } from './place-names';
 import { usePlaceNames } from './use-place-names';
@@ -69,7 +73,18 @@ const columnsOf = (names: PlaceNameIndex): WorkbenchColumn<NetworkVersionRecord>
   { key: 'destination', header: '派送网点', hideWhenDetailOpen: true, render: (row) => nodesText(row.coverage?.destinationNodes, names) },
 ];
 
-function AreaDetail({ row, names, onClose }: { row: NetworkVersionRecord; names: PlaceNameIndex; onClose: () => void }) {
+function AreaDetail({
+  row,
+  names,
+  onClose,
+  onNewVersion,
+}: {
+  row: NetworkVersionRecord;
+  names: PlaceNameIndex;
+  onClose: () => void;
+  /** 没有登记册写授予时不给，按钮不摆。 */
+  onNewVersion?: () => void;
+}) {
   return (
     <RecordDetailPanel
       title={row.code ?? '—'}
@@ -91,6 +106,13 @@ function AreaDetail({ row, names, onClose }: { row: NetworkVersionRecord; names:
         { label: '生效起点', value: row.effectiveFrom },
         { label: '截止', value: row.effectiveTo },
       ])}
+      actions={
+        onNewVersion ? (
+          <Button variant="outline" size="sm" onClick={onNewVersion}>
+            照这一版改出新版
+          </Button>
+        ) : undefined
+      }
       onClose={onClose}
     >
       <p>下单时按收件地址落到哪个服务区域，决定这票货能不能走、由哪个网点派送。区域改过几次就有几版，逐版列出。</p>
@@ -99,7 +121,7 @@ function AreaDetail({ row, names, onClose }: { row: NetworkVersionRecord; names:
 }
 
 // 与网络与网点页同一读口(family=service-area),同一种接法:检索词沿地址上的 ?q= 停稳后下推,翻页走游标(ADR-0144)。
-function ServiceAreasTable() {
+function ServiceAreasTable({ onNewVersion }: { onNewVersion?: (values: GuidedFormValues) => void }) {
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = networkCatalogConditions('service-area', { q: useSettledKeyword(keyword) });
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listNetworkCatalog);
@@ -121,7 +143,14 @@ function ServiceAreasTable() {
       columns={columnsOf(names)}
       sortAccessors={{ area: { value: (row) => row.code } }}
       defaultSort={{ key: 'area', dir: 1 }}
-      renderDetail={(row, close) => <AreaDetail row={row} names={names} onClose={close} />}
+      renderDetail={(row, close) => (
+        <AreaDetail
+          row={row}
+          names={names}
+          onClose={close}
+          onNewVersion={onNewVersion ? () => onNewVersion(nextVersionValues('service-area', row, areas)) : undefined}
+        />
+      )}
       onRefresh={retry}
       pagination={pagination}
       viewState={catalogueViewState(answer, areas.length, retry, {
@@ -135,37 +164,56 @@ function ServiceAreasTable() {
   );
 }
 
+function ServiceAreaRegistration({ prefill }: { prefill?: GuidedFormValues }) {
+  const choices = useNetworkFormChoices();
+  return (
+    <RegistrationPanel
+      moduleId="service-areas"
+      title={registrationTitles['service-area']}
+      endpoint={`POST ${networkRegistrationEndpoints['service-area']}`}
+      snapshotHint={registrationFormHints['service-area']}
+      form={networkRegistrationForm('service-area', choices)}
+      snapshotFallback={registrationSnapshotHints['service-area']}
+      prefill={prefill}
+      submit={(snapshot) => registerNetworkCatalogVersion('service-area', snapshot)}
+      outcomeLabels={registrationOutcomeLabels}
+      refusalReasonLabels={registrationRefusalReasonLabels}
+      problemNote={problemNote}
+    />
+  );
+}
+
 /**
  * 服务区域：逐版查阅，外加登记签（ADR-0085）。服务区域族的登记签落在本页而不在网络与网点页（MCP-3 裁决③）：该族由专页
  * 承担，写签跟着读签走，登进去的结果才看得见。写入口按授予收起（ADR-0315）。
  */
 export function ServiceAreasPage() {
   const mayWrite = useMayWriteRegistry();
+  const [tab, setTab] = useState('catalog');
+  // 「照这一版改出新版」带进登记签的预填；序号每次加一，登记表单据此整个重建，不留上一份的草稿与答复。
+  const [seed, setSeed] = useState<{ values: GuidedFormValues; serial: number } | null>(null);
+  const startNewVersion = (values: GuidedFormValues) => {
+    setSeed((previous) => ({ values, serial: (previous?.serial ?? 0) + 1 }));
+    setTab('register');
+  };
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="catalog" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="catalog">服务区域</TabsTrigger>
-          {mayWrite ? <TabsTrigger value="register">新增或更新</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent value="catalog" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <ServiceAreasTable />
-        </TabsContent>
-        {mayWrite ? (
-          <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <RegistrationPanel
-              moduleId="service-areas"
-              title={registrationTitles['service-area']}
-              endpoint={`POST ${networkRegistrationEndpoints['service-area']}`}
-              snapshotHint={registrationSnapshotHints['service-area']}
-              submit={(snapshot) => registerNetworkCatalogVersion('service-area', snapshot)}
-              outcomeLabels={registrationOutcomeLabels}
-              refusalReasonLabels={registrationRefusalReasonLabels}
-              problemNote={problemNote}
-            />
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs value={mayWrite ? tab : 'catalog'} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="catalog">服务区域</TabsTrigger>
+            {mayWrite ? <TabsTrigger value="register">新增或更新</TabsTrigger> : null}
+          </TabsList>
+          <TabsContent value="catalog" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <ServiceAreasTable onNewVersion={mayWrite ? startNewVersion : undefined} />
           </TabsContent>
-        ) : null}
-      </Tabs>
-    </div>
+          {mayWrite ? (
+            <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <ServiceAreaRegistration key={seed?.serial ?? 0} prefill={seed?.values} />
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

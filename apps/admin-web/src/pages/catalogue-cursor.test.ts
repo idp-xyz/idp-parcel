@@ -186,3 +186,33 @@ test('翻页与刷新在途时垫着的页号是那一页当时的', () => {
   equal(catalogueCursorAnswer(refreshing), null);
   deepEqual(catalogueCursorPrevious(refreshing), { body: bodyOf(pageTwo), page: 2 });
 });
+
+// Covers: 同页登成一笔之后的悄悄重读——新答复回来之前照旧交出手上那一页（不回加载中，也没有垫着看的上一页），回来就换成新的；
+// 换条件、翻页或按了重试就撤掉，手上那一页不再冒充此刻这一问；手上不是业务答案时与重试一样回加载中。
+test('登成一笔后悄悄重读：垫着手上那一页，直到新答复回来', () => {
+  const first = outcome('c1');
+  let state = answered(startCatalogueCursor<Body>(all), first);
+  const before = catalogueCursorRequest(state).key;
+
+  state = apply(state, { kind: 'refresh' });
+  ok(catalogueCursorRequest(state).key !== before, '重读要换一个请求键，不然 effect 不会再问');
+  equal(catalogueCursorAnswer(state), first);
+  equal(catalogueCursorPrevious(state), null);
+
+  const fresh = outcome(null);
+  state = answered(state, fresh);
+  equal(catalogueCursorAnswer(state), fresh);
+
+  // 重读还在途时换了条件：手上那一页答的不是这一问了。
+  state = apply(state, { kind: 'refresh' }, { kind: 'conditions', signature: narrowed });
+  equal(catalogueCursorAnswer(state), null);
+
+  // 按了重试照旧回加载中。
+  state = apply(answered(state, first), { kind: 'refresh' }, { kind: 'retry' });
+  equal(catalogueCursorAnswer(state), null);
+
+  // 手上那份没答成：重读就是重试。
+  const failed: ApiResult<Body> = { kind: 'noAnswer', status: 500, code: 'NO_ANSWER_FORMED' };
+  state = apply(answered(state, failed), { kind: 'refresh' });
+  equal(catalogueCursorAnswer(state), null);
+});

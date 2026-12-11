@@ -127,10 +127,8 @@ export function listNetworkCatalog(
 // ACCESS_CHANNEL_NOT_CONFIGURED**，那是诚实答案不是接线缺陷；登记参数（PAR-INT-01，
 // 实例半边）到位后由装配点换真 Intake 即点亮，本文件一行不用改。
 //
-// **请求体形状此刻没有契约。** ADR-0085 Decision 三把「渠道原始载荷 → 登记快照」的翻译
-// 划给渠道接入契约，随 `PAR-INT-01` 提供。所以这里不发明字段：页面收的是登记快照 JSON
-// 本体，与受控登记口 `parcel-network-register -kind <族> -file` 吃的同一份形状，原样作
-// 请求体送出。真渠道接线时以渠道契约为准重谈，不得反过来把这里当成已发布的 Schema。
+// 请求体是登记快照本体，与受控登记口 `parcel-network-register -kind <族> -file` 吃的同一份形状（只差 tenant_id）。
+// 形状由产品定，页面的逐格表单照它装（registration-forms.ts），JSON 原文框收的也是它。
 
 /**
  * 逐族登记端点。路径由读口 `/network-catalog` 的册名与该族原词构成，族词与查询参数
@@ -179,12 +177,13 @@ export function registerLegPricingZones(request: LegPricingZoneRegistration): Pr
 /**
  * 登记答案代数（`application.RegisterCatalogOutcome` 原名），逐格中文。
  *
- * 本口今天没有治理格：版本号重复由主键挡，撞上时落未决而不是一种业务答案（登记 CLI
- * 的退出码同样没有治理那一路）。所以两格之外的一切都不是登记册的判断。
+ * `ALREADY_REGISTERED` 是同一身份的同一版再交：一行没动，登记 CLI 答的是同一格。它不说内容与在册那一版相同——版本号
+ * 撞上就停，要变内容得另起版本号。三格之外的一切都不是登记册的判断。
  */
 export const registrationOutcomeLabels: Record<string, string> = {
   REGISTERED: '已保存',
   REFUSED: '没有保存：内容缺了或填错了一项（见下方原因），改好后重新提交；已有的版本不受影响',
+  ALREADY_REGISTERED: '这一版早已在册，这一笔没有改动：同一份再交不会重复登记；内容要变请另起一个版本号',
 };
 
 /**
@@ -474,6 +473,56 @@ export function listInitialRouteTies(
 ): Promise<ApiResult<InitialRouteTieListResponseBody>> {
   return exchangeMasterData<InitialRouteTieListResponseBody>(
     catalogueRequestPath('/route-initial-route-ties', conditions, after),
+  );
+}
+
+/** 待判断候选的头一处缺口：哪一段、哪一种缺（封闭词表见 initial-route-not-formed.ts）、引用的那张卡或那版政策、计价侧交回的问题码。 */
+export interface CandidateLegCostPending {
+  candidate: string;
+  ordinal: number;
+  cause: string;
+  plan?: string;
+  issues?: string[];
+}
+
+/** 候选证据缺口：缺什么、影响哪几条候选、什么条件再判。 */
+export interface InitialRouteEvidenceGap {
+  reference: string;
+  scope: string;
+  affected?: string[];
+  reassessment: string;
+}
+
+/** 「没定出路线」一行：受理之后至今没定出初始路由的包裹。并列不在这里，在成本并列那一册。 */
+export interface InitialRouteNotFormedRecord {
+  customerAccountId: string;
+  shipmentRequestId: string;
+  acceptanceBaseline: string;
+  declaredParcelId: string;
+  servicePurpose: string;
+  /** 未形成原因原词。 */
+  reason: string;
+  /** 只随 CANDIDATE_COSTS_PENDING，且只有记下缺口之后停住的才有。 */
+  pendingCosts?: CandidateLegCostPending[];
+  /** 只随 CANDIDATE_EVIDENCE_INCOMPLETE。 */
+  gaps?: InitialRouteEvidenceGap[];
+  acceptedAt: string;
+  settledAt: string;
+}
+
+export interface InitialRouteNotFormedListResponseBody {
+  outcome: 'INITIAL_ROUTES_NOT_FORMED_LISTED';
+  notFormed: InitialRouteNotFormedRecord[];
+  page: CataloguePage;
+}
+
+/** 游标缺即第一页。 */
+export function listInitialRoutesNotFormed(
+  conditions: RouteRegisterConditions = {},
+  after: string | null = null,
+): Promise<ApiResult<InitialRouteNotFormedListResponseBody>> {
+  return exchangeMasterData<InitialRouteNotFormedListResponseBody>(
+    catalogueRequestPath('/route-initial-routes-not-formed', conditions, after),
   );
 }
 

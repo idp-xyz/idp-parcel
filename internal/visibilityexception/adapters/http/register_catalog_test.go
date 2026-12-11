@@ -205,6 +205,12 @@ func catalogRegistrationEndpoints(t *testing.T) map[string]http.Handler {
 			unconfigured, unreachableRegistrar[application.RegisterExceptionDisclosureRulesCommand]{t: t}),
 		"conflict signal rule": visibilityhttp.NewRegisterConflictSignalRuleEndpoint(
 			unconfigured, unreachableRegistrar[application.RegisterConflictSignalRuleCommand]{t: t}),
+		"departure gate signal rule": visibilityhttp.NewRegisterDepartureGateSignalRuleEndpoint(
+			unconfigured, unreachableRegistrar[application.RegisterDepartureGateSignalRuleCommand]{t: t}),
+		"material receipt": visibilityhttp.NewRegisterMaterialReceiptEndpoint(
+			unconfigured, unreachableReceiptRegistrar[application.RegisterMaterialReceiptCommand]{t: t}),
+		"material receipt revocation": visibilityhttp.NewRevokeMaterialReceiptEndpoint(
+			unconfigured, unreachableReceiptRegistrar[application.RevokeMaterialReceiptCommand]{t: t}),
 	}
 }
 
@@ -388,6 +394,9 @@ func TestOnlineRegistrationTakesTheSameSnapshotShapeAsTheCLI(t *testing.T) {
 	sameSnapshotShape(intake.IntakeDisclosurePolicyRegistration, registrationjson.DisclosurePolicyFromJSON)
 	sameSnapshotShape(intake.IntakeExceptionDisclosureRulesRegistration, registrationjson.ExceptionDisclosureRulesFromJSON)
 	sameSnapshotShape(intake.IntakeConflictSignalRuleRegistration, registrationjson.ConflictSignalRuleFromJSON)
+	sameSnapshotShape(intake.IntakeDepartureGateSignalRuleRegistration, registrationjson.DepartureGateSignalRuleFromJSON)
+	sameSnapshotShape(intake.IntakeMaterialReceiptRegistration, registrationjson.MaterialReceiptFromJSON)
+	sameSnapshotShape(intake.IntakeMaterialReceiptRevocation, registrationjson.MaterialReceiptRevocationFromJSON)
 }
 
 // sameSnapshotShape 两个参数都不使用：它表达的是类型相等，不是一次调用。
@@ -441,6 +450,15 @@ func TestOperationsReadIntakeCannotServeCatalogRegistration(t *testing.T) {
 	}
 	if _, ok := intake.(visibilityhttp.ConflictSignalRuleRegistrationIntake); ok {
 		t.Fatal("查阅读 Intake 不该装得进冲突信号规则登记口")
+	}
+	if _, ok := intake.(visibilityhttp.DepartureGateSignalRuleRegistrationIntake); ok {
+		t.Fatal("查阅读 Intake 不该装得进出发门禁阻断信号规则登记口")
+	}
+	if _, ok := intake.(visibilityhttp.MaterialReceiptRegistrationIntake); ok {
+		t.Fatal("查阅读 Intake 不该装得进材料收讫登记口")
+	}
+	if _, ok := intake.(visibilityhttp.MaterialReceiptRevocationIntake); ok {
+		t.Fatal("查阅读 Intake 不该装得进收讫撤销口")
 	}
 }
 

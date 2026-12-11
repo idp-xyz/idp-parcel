@@ -40,3 +40,31 @@ func TestChannelExecutionWritesRefuseToRunOutsideATransaction(t *testing.T) {
 		t.Errorf("无事务追加留痕应返回 ErrTransactionRequired，实得：%v", err)
 	}
 }
+
+// 提议册的三个写口（提议、锁、关上）同受 RequireExecutor 约束：确认要把「锁住、交登记用例、关上」放进调用方开的同一笔。
+func TestRegistrationProposalWritesRefuseToRunOutsideATransaction(t *testing.T) {
+	pool := pgtest.Pool(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	ctx := t.Context()
+	proposals, err := adapter.NewRegistrationProposals(db)
+	if err != nil {
+		t.Fatalf("构造提议册：%v", err)
+	}
+	at := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	proposal, err := domain.NewRegistrationProposal("SYN-PROPOSAL-NTX", domain.ChannelCommandResume, []byte(`{}`), "OPERATOR/SYN-ISSUER#alice", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := proposals.Propose(ctx, proposal, "SYN-DIGEST"); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务提议应返回 ErrTransactionRequired，实得：%v", err)
+	}
+	if _, _, err := proposals.Lock(ctx, "SYN-PROPOSAL-NTX"); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务锁提议应返回 ErrTransactionRequired，实得：%v", err)
+	}
+	if err := proposals.Close(ctx, "SYN-PROPOSAL-NTX", domain.ProposalWithdrawn, "OPERATOR/SYN-ISSUER#alice", at, "", ""); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务关提议应返回 ErrTransactionRequired，实得：%v", err)
+	}
+}

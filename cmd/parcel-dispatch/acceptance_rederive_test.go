@@ -110,8 +110,8 @@ func TestALateAcceptanceRederivesTheCustomerViewFromTheCurrentProjection(t *test
 	}
 
 	// 第四拍：同一封接受信封重投。VE 腿由账本跳过、不重跑派生；NR 腿照旧未决。
-	// 视图不翻倍，发布意图也不多一份。
-	published, err = fixture.beat.DispatchOnce(ctx)
+	// 视图不翻倍，发布意图也不多一份。上一拍铸出的那份发布意图是终局事实，这一拍照终局定稿，不数。
+	published, err = fixture.dispatchRouted(ctx)
 	if err != nil {
 		t.Fatalf("第四拍：%v", err)
 	}

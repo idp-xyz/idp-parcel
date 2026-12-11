@@ -336,6 +336,13 @@ export interface ShipmentRequestDetail extends ShipmentRequestSummary {
   requestedServiceProduct?: string;
   /** 这份委托上的运单代录留痕，按记下的先后；没有代录过即不带。 */
   onBehalf?: OnBehalfRecordView[];
+  /**
+   * 下面三格只在已接受的委托上可能在场，都只是引用：接受时固定的商业解析回指（`CLO-…`）、客户账户解析键上的商业范围、收件地点
+   * 引用的规范串（`DPR-1:…`）。运单详情拿它们预填手工建派送任务与按映射择优出面单；屏上用话说，原串收在技术详情里。
+   */
+  commercialResolution?: string;
+  commercialScope?: string;
+  deliveryPlace?: string;
 }
 
 export interface AddressPlaceRecord {

@@ -332,6 +332,10 @@ func TestAnAdoptionAnswersEachUnmetPreconditionWithoutWriting(t *testing.T) {
 			if err != nil || result.Outcome() != tc.want {
 				t.Fatalf("outcome = %q %v, want %q", result.Outcome(), err, tc.want)
 			}
+			// 光秃秃的`未受理`让提交的人猜：输入层面的拒绝指名哪一格并带一句原因。
+			if tc.want == application.CommissionAdoptionNotAccepted && (result.NotAcceptedField() != "segment" || result.NotAcceptedCause() == "") {
+				t.Fatalf("未受理没指名哪一格与原因：field=%q cause=%q", result.NotAcceptedField(), result.NotAcceptedCause())
+			}
 			if fixture.adoptions.saves != 0 {
 				t.Fatal("没成立的采用落了连线")
 			}

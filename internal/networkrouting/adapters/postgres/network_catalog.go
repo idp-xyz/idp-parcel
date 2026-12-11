@@ -626,6 +626,9 @@ func (catalog *NetworkCatalog) RegisterNodeVersion(
 	if err != nil {
 		return fmt.Errorf("register node version: %w", err)
 	}
+	if err := versionNotYetRegistered(ctx, executor, `logistics_node_version`, tenant, row.Version, [2]string{`node_code`, row.Code}); err != nil {
+		return fmt.Errorf("register node version: %w", err)
+	}
 	if !row.HasEffectiveTo {
 		if _, err := executor.Exec(ctx,
 			`UPDATE network_routing.logistics_node_version
@@ -659,6 +662,9 @@ func (catalog *NetworkCatalog) RegisterConnectionVersion(
 ) error {
 	executor, err := catalog.db.RequireExecutor(ctx)
 	if err != nil {
+		return fmt.Errorf("register connection version: %w", err)
+	}
+	if err := versionNotYetRegistered(ctx, executor, `network_connection_version`, tenant, row.Version, [2]string{`connection_code`, row.Code}); err != nil {
 		return fmt.Errorf("register connection version: %w", err)
 	}
 	if !row.HasEffectiveTo {
@@ -696,6 +702,9 @@ func (catalog *NetworkCatalog) RegisterLineVersion(
 ) error {
 	executor, err := catalog.db.RequireExecutor(ctx)
 	if err != nil {
+		return fmt.Errorf("register line version: %w", err)
+	}
+	if err := versionNotYetRegistered(ctx, executor, `line_version`, tenant, row.Version, [2]string{`line_code`, row.Code}); err != nil {
 		return fmt.Errorf("register line version: %w", err)
 	}
 	// nil 切片会编成 null，撞 jsonb_typeof = 'array' 的 CHECK；单节点线路的空段链要落成 []。
@@ -822,6 +831,9 @@ func (catalog *NetworkCatalog) RegisterServiceAreaVersion(
 	if err != nil {
 		return fmt.Errorf("register service area version: %w", err)
 	}
+	if err := versionNotYetRegistered(ctx, executor, `service_area_version`, tenant, row.Version, [2]string{`area_code`, row.Code}); err != nil {
+		return fmt.Errorf("register service area version: %w", err)
+	}
 	if !row.HasEffectiveTo {
 		if _, err := executor.Exec(ctx,
 			`UPDATE network_routing.service_area_version
@@ -868,6 +880,10 @@ func (catalog *NetworkCatalog) RegisterServiceCalendarVersion(
 	if kind == "" {
 		return fmt.Errorf("register service calendar version: 未知适用对象类别")
 	}
+	if err := versionNotYetRegistered(ctx, executor, `service_calendar_version`, tenant, row.Version,
+		[2]string{`target_kind`, kind}, [2]string{`target_code`, row.TargetCode}); err != nil {
+		return fmt.Errorf("register service calendar version: %w", err)
+	}
 	if !row.HasEffectiveTo {
 		if _, err := executor.Exec(ctx,
 			`UPDATE network_routing.service_calendar_version
@@ -904,6 +920,9 @@ func (catalog *NetworkCatalog) RegisterRouteStrategyVersion(
 ) error {
 	executor, err := catalog.db.RequireExecutor(ctx)
 	if err != nil {
+		return fmt.Errorf("register route strategy version: %w", err)
+	}
+	if err := versionNotYetRegistered(ctx, executor, `route_strategy_version`, tenant, row.Version, [2]string{`strategy_code`, row.Code}); err != nil {
 		return fmt.Errorf("register route strategy version: %w", err)
 	}
 	form, err := rankingFormColumn(row.RankingForm)
@@ -960,6 +979,9 @@ func (catalog *NetworkCatalog) RegisterAvailabilityAdjustment(
 	if err != nil {
 		return fmt.Errorf("register availability adjustment: %w", err)
 	}
+	if err := versionNotYetRegistered(ctx, executor, `availability_adjustment`, tenant, row.Version, [2]string{`adjustment_code`, row.Code}); err != nil {
+		return fmt.Errorf("register availability adjustment: %w", err)
+	}
 	targetKind := row.TargetKind.String()
 	if targetKind == "" {
 		return fmt.Errorf("register availability adjustment: 未知适用对象类别")
@@ -984,6 +1006,42 @@ func (catalog *NetworkCatalog) RegisterAvailabilityAdjustment(
 
 // bumpRevision 在写入所在事务里把目录修订 +1（首笔置 1）。修订由登记册派生、随写入
 // 同事务推进（ADR-0052），任何目录写入方法都必须以它收尾。
+// versionNotYetRegistered 在写之前查这一身份的这一版在不在册，在就交回 ports.ErrCatalogVersionAlreadyRegistered。
+// 先查而不是等主键挡：主键撞上时这笔事务已经废了，用例没法再答一格具名的答案，只能整笔报错——登记方重交同一份时
+// 会读到「登记与否未知」，而这一版明明早已在册。查之前按身份取事务级咨询锁，同一身份两笔同时登时后一笔等前一笔
+// 提交再查，照样答已在册而不是撞主键。identity 是身份列与取值成对排开；表名与列名只取自本文件的常量，不来自请求。
+func versionNotYetRegistered(
+	ctx context.Context,
+	executor bentopg.Executor,
+	table string,
+	tenant domain.TenantID,
+	version int32,
+	identity ...[2]string,
+) error {
+	key := []string{tenant.String()}
+	where := "tenant_id = $1 AND version = $2"
+	arguments := []any{tenant.String(), version}
+	for _, column := range identity {
+		arguments = append(arguments, column[1])
+		where += fmt.Sprintf(" AND %s = $%d", column[0], len(arguments))
+		key = append(key, column[1])
+	}
+	if _, err := executor.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
+		"network_routing."+table, strings.Join(key, "\x1f")); err != nil {
+		return fmt.Errorf("锁这一身份：%w", err)
+	}
+	var registered bool
+	if err := executor.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM network_routing.`+table+` WHERE `+where+`)`, arguments...,
+	).Scan(&registered); err != nil {
+		return fmt.Errorf("查这一版在不在册：%w", err)
+	}
+	if registered {
+		return ports.ErrCatalogVersionAlreadyRegistered
+	}
+	return nil
+}
+
 func (catalog *NetworkCatalog) bumpRevision(
 	ctx context.Context,
 	executor bentopg.Executor,

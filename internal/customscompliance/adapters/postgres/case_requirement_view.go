@@ -27,7 +27,32 @@ func NewCaseRequirementView(db *bentopg.DB) (*CaseRequirementView, error) {
 	return &CaseRequirementView{db: db}, nil
 }
 
-var _ ports.CaseRequirementView = (*CaseRequirementView)(nil)
+var (
+	_ ports.CaseRequirementView            = (*CaseRequirementView)(nil)
+	_ ports.CaseRequirementDeclarationView = (*CaseRequirementView)(nil)
+)
+
+// AnyCaseRequiredRule 答租户在册上有没有一条答「要建案」的规则（ports.CaseRequirementDeclarationView）。只数答要建案的：
+// 登了「不要求」的租户说的正是这个方向不建案，不能拿它把纯境内租户当成跨境租户。
+func (view *CaseRequirementView) AnyCaseRequiredRule(ctx context.Context, tenant domain.TenantID) (bool, error) {
+	if tenant.String() == "" {
+		return false, fmt.Errorf("any case required rule: the tenant is blank")
+	}
+	querier, err := view.db.ReadExecutor(ctx)
+	if err != nil {
+		return false, fmt.Errorf("any case required rule: %w", err)
+	}
+	var required bool
+	if err := querier.QueryRow(ctx,
+		`SELECT EXISTS (
+		    SELECT 1 FROM customs_compliance.case_requirement_rule
+		     WHERE tenant_id = $1 AND required)`,
+		tenant.String(),
+	).Scan(&required); err != nil {
+		return false, fmt.Errorf("any case required rule: %w", err)
+	}
+	return required, nil
+}
 
 func (view *CaseRequirementView) JudgeCaseRequirement(
 	ctx context.Context,

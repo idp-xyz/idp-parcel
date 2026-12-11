@@ -8,6 +8,7 @@ import { priceCardPurposeLabels, priceDirectionLabels } from '../../vocabulary/p
 import { CurrencyLabel } from '../refdata-labels';
 import { formatInstant } from '../moment';
 import { Fact, FactStrip, InstantRange } from '../party/detail-primitives';
+import { priceCardPeriodEnd, priceCardPeriodEndNotes } from './price-card-list';
 import { problemNote } from './presentation';
 import { cutPriceCardSuccessor, downloadPriceCardSpreadsheet, listPriceCards, readPriceCardWorkbook, retirePriceCardVersion, type PriceCardContentFoundBody, type PriceCardRecord } from './api';
 import { priceCardListConditions } from './price-card-list';
@@ -17,6 +18,7 @@ import { PinningSourcingsNote } from '../channel-selection/PinningSourcingsNote'
 import { NotRepresentable, workbookAsNewVersion } from './card-form/workbook-to-form';
 import type { CardFormState } from './card-form/model';
 import {
+  amountRoundingMissingWarning,
   parsePriceCardContent,
   priceCardStatus,
   priceCardStatusLabel,
@@ -315,7 +317,9 @@ export function PriceCardDetailPanel({
     if (mayWrite) void reloadSiblings();
   }, [mayWrite, reloadSiblings]);
   const action = useMemo(() => (siblings === null ? null : closureActionFor(row, siblings, new Date())), [siblings, row]);
-  const status = priceCardStatusLabel(priceCardStatus(row, new Date()));
+  const statusCode = priceCardStatus(row, new Date());
+  const status = priceCardStatusLabel(statusCode);
+  const roundingWarning = amountRoundingMissingWarning(view, statusCode);
   const direction = priceDirectionLabels[row.direction] ?? row.direction;
   const purpose = priceCardPurposeLabels[row.purpose] ?? row.purpose;
   const products = servedProductsText(row.direction, row.serviceProducts);
@@ -458,11 +462,17 @@ export function PriceCardDetailPanel({
         {view?.header.shipmentWeightAggregation ? <Fact label="票级计价重量">{view.header.shipmentWeightAggregation}</Fact> : null}
         {view?.header.shipmentWeightRoundingPoint ? <Fact label="进位发生在">{view.header.shipmentWeightRoundingPoint}</Fact> : null}
         <Fact label="适用期">
-          <InstantRange from={row.effectiveFrom} to={row.effectiveTo} />
+          <InstantRange from={row.effectiveFrom} to={priceCardPeriodEnd(row)?.at} />
+          {priceCardPeriodEndNotes[priceCardPeriodEnd(row)?.cause ?? 'PERIOD']}
         </Fact>
       </FactStrip>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {roundingWarning !== null ? (
+          <p role="note" className="mb-4 rounded border border-idpxyz-border border-l-2 border-l-[color:var(--ds-status-warning-fg)] px-3 py-2 type-body text-idpxyz-text">
+            {roundingWarning}
+          </p>
+        ) : null}
         {closing && action !== null ? (
           <div className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-4 py-3">
             <p className="type-value font-semibold text-idpxyz-textBright">

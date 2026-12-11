@@ -207,6 +207,14 @@ func TestAVerificationReferenceMissingADimensionIsNotAccepted(t *testing.T) {
 		"缺资金事实": blank(func(c *application.AdoptDutyPaymentVerificationCommand) { c.Funds = "" }),
 		"缺版本指纹": blank(func(c *application.AdoptDutyPaymentVerificationCommand) { c.Version = "" }),
 	}
+	// 各格未受理该带的原因与那一格：光秃秃的未受理留在收件箱里，没人看得出是哪一维缺了。
+	wantRefusals := map[string][2]string{
+		"缺租户":   {"请求没带租户", ""},
+		"缺申报范围": {"没填申报范围", "scope"},
+		"缺税费义务": {"没填税费义务", "duty"},
+		"缺资金事实": {"没填资金事实", "funds"},
+		"缺版本指纹": {"没填核对版本", "version"},
+	}
 	for name, command := range cases {
 		t.Run(name, func(t *testing.T) {
 			fixture := newInputFixture(t)
@@ -216,6 +224,9 @@ func TestAVerificationReferenceMissingADimensionIsNotAccepted(t *testing.T) {
 			}
 			if result.Outcome() != application.SettlementInputNotAccepted {
 				t.Fatalf("outcome = %s, want SOURCE_NOT_ACCEPTED", result.Outcome())
+			}
+			if want := wantRefusals[name]; result.NotAcceptedCause() != want[0] || result.NotAcceptedField() != want[1] {
+				t.Fatalf("原因与那一格 = %q / %q, want %q / %q", result.NotAcceptedCause(), result.NotAcceptedField(), want[0], want[1])
 			}
 			if fixture.inputs.saves != 0 {
 				t.Fatal("未受理不得写登记册")

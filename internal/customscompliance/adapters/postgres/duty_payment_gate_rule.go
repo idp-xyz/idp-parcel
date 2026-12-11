@@ -28,6 +28,7 @@ var (
 // RegisterDutyPaymentGateRule 登记「税费付款」那一道的规则。registered_at 取事务内的库时钟：它是登记这一
 // 动作的时间，不是规则的任何业务时间。写入代数与其余登记册同——一律不 UPSERT，同键由 DO NOTHING 折成
 // `已登记`交回；无 UPDATE 路径，改规则走复核另登。目录行不在场时先查出来交回 ErrConfigurationParentNotRegistered，与认定行同判据。
+// 这一写不记登记人，留给直接调写口的测试与种子；登记用例走 RegisterDutyPaymentGateRuleBy。
 func (registry *GateConditionRegistrations) RegisterDutyPaymentGateRule(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -35,6 +36,19 @@ func (registry *GateConditionRegistrations) RegisterDutyPaymentGateRule(
 	action domain.GuardedAction,
 	boundary domain.CustomsProcedureReference,
 	rule domain.DutyPaymentGateRule,
+) (ports.CaseConfigurationSaveOutcome, error) {
+	return registry.RegisterDutyPaymentGateRuleBy(ctx, tenant, scope, action, boundary, rule, "")
+}
+
+// RegisterDutyPaymentGateRuleBy 同 RegisterDutyPaymentGateRule，另把登记人记进 registered_by；空串记 NULL。
+func (registry *GateConditionRegistrations) RegisterDutyPaymentGateRuleBy(
+	ctx context.Context,
+	tenant domain.TenantID,
+	scope domain.DecisionScopeReference,
+	action domain.GuardedAction,
+	boundary domain.CustomsProcedureReference,
+	rule domain.DutyPaymentGateRule,
+	registeredBy string,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	actionText := action.String()
 	if actionText == "" {
@@ -57,11 +71,11 @@ func (registry *GateConditionRegistrations) RegisterDutyPaymentGateRule(
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.gate_condition_duty_payment_rule
 			(tenant_id, scope_ref, action, boundary_ref,
-			 not_a_precondition, accept_coverage, accept_delta, accept_validity, registered_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+			 not_a_precondition, accept_coverage, accept_delta, accept_validity, registered_at, registered_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), $9)
 		 ON CONFLICT DO NOTHING`,
 		tenant.String(), scope.String(), actionText, boundary.String(),
-		rule.NotAPrecondition(), coverage, delta, validity,
+		rule.NotAPrecondition(), coverage, delta, validity, registrantColumn(registeredBy),
 	)
 	if err != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register duty payment gate rule: %w", err)
@@ -70,6 +84,15 @@ func (registry *GateConditionRegistrations) RegisterDutyPaymentGateRule(
 		return ports.CaseConfigurationAlreadyRegistered, nil
 	}
 	return ports.CaseConfigurationRegistered, nil
+}
+
+// registrantColumn 把登记人落成列值：空串即没有操作者，记 NULL——空串进库会撞 registrant_not_blank，而且读回时分不清
+// 「没记」与「记了个空名」。
+func registrantColumn(registeredBy string) any {
+	if strings.TrimSpace(registeredBy) == "" {
+		return nil
+	}
+	return registeredBy
 }
 
 // dutyRuleSetsJSON 把三个接受集合编成 jsonb 数组的字节；「不构成前置条件」三个都是空数组。零值规则（两形

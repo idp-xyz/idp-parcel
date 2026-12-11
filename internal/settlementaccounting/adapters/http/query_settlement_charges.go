@@ -272,6 +272,9 @@ func serveSupplierExpectedCosts(
 			CorrectionReason:    row.CorrectionReason,
 			Withdrawn:           row.Withdrawn,
 			RecordedAt:          rfc3339(row.RecordedAt),
+			OccurrenceScope:     row.OccurrenceScope,
+			OccurrenceBasis:     row.OccurrenceBasis,
+			OccurrenceMembers:   row.OccurrenceMembers,
 		})
 	}
 	writeJSON(response, http.StatusOK, supplierExpectedCostListResponse{
@@ -419,4 +422,8 @@ type supplierExpectedCostBody struct {
 	// withdrawn 只随失效纠错版本出现：它依的发生项已失效，这一版说的是那份成本不再成立，金额是被撤下那一笔的原样。
 	Withdrawn  bool   `json:"withdrawn,omitempty"`
 	RecordedAt string `json:"recordedAt"`
+	// 所依发生项的范围、事实依据与成员，给选预期成本的人认出是哪一票、哪一段；发生项那一版读不到时整键不出现。
+	OccurrenceScope   string   `json:"occurrenceScope,omitempty"`
+	OccurrenceBasis   string   `json:"occurrenceBasis,omitempty"`
+	OccurrenceMembers []string `json:"occurrenceMembers,omitempty"`
 }

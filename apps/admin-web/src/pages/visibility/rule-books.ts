@@ -1,6 +1,6 @@
 // 设置区「追踪规则」「通知与披露」两页的界面口径与行模型（改版第二轮）。纯函数，node:test 钉着；两页只负责摆。
 //
-// 六本册在领域里叫里程碑映射、分诊规则、冲突信号规则、通知策略、披露策略、异常披露规则（CONTEXT 原词，代码与登记口
+// 七本册在领域里叫里程碑映射、分诊规则、冲突信号规则、出发门禁阻断信号规则、通知策略、披露策略、异常披露规则（CONTEXT 原词，代码与登记口
 // 照旧用）；配置员认的是它们**管什么事**：动态归成哪个状态、异常怎么分流、什么时候通知客户、客户能看到什么。所以签名、
 // 列名与提示都按管的事说，册名原词与版本号、批准人、原码一起进右栏「审计」与登记签的「技术详情」。
 //
@@ -20,11 +20,16 @@ import type {
   VisibilityCatalogueListResponseBody,
 } from './catalogue-api';
 
-export type JudgmentKind = 'MILESTONE_MAPPING' | 'TRIAGE_RULE' | 'CONFLICT_SIGNAL_RULE';
+export type JudgmentKind = 'MILESTONE_MAPPING' | 'TRIAGE_RULE' | 'CONFLICT_SIGNAL_RULE' | 'DEPARTURE_GATE_SIGNAL_RULE';
 export type DisclosureKind = 'NOTIFICATION_POLICY' | 'DISCLOSURE_POLICY' | 'EXCEPTION_DISCLOSURE_RULE';
 export type RuleBookKind = JudgmentKind | DisclosureKind;
 
-export const judgmentKinds: readonly JudgmentKind[] = ['MILESTONE_MAPPING', 'TRIAGE_RULE', 'CONFLICT_SIGNAL_RULE'];
+export const judgmentKinds: readonly JudgmentKind[] = [
+  'MILESTONE_MAPPING',
+  'TRIAGE_RULE',
+  'CONFLICT_SIGNAL_RULE',
+  'DEPARTURE_GATE_SIGNAL_RULE',
+];
 export const disclosureKinds: readonly DisclosureKind[] = [
   'NOTIFICATION_POLICY',
   'DISCLOSURE_POLICY',
@@ -36,6 +41,7 @@ export const ruleBookDomainNames: Record<RuleBookKind, string> = {
   MILESTONE_MAPPING: '里程碑映射',
   TRIAGE_RULE: '分诊规则',
   CONFLICT_SIGNAL_RULE: '冲突信号规则',
+  DEPARTURE_GATE_SIGNAL_RULE: '出发门禁阻断信号规则',
   NOTIFICATION_POLICY: '通知策略',
   DISCLOSURE_POLICY: '披露策略',
   EXCEPTION_DISCLOSURE_RULE: '异常披露规则',
@@ -46,6 +52,7 @@ export const ruleBookNotes: Record<RuleBookKind, string> = {
   MILESTONE_MAPPING: '各环节报上来的动态归成哪个物流状态；没有对应规则的动态保持「未归类」，系统不会替它猜一个状态。',
   TRIAGE_RULE: '某类异常信号按可信度决定怎么处理：自动立案、并入已有案件、转人工复核，或不立案。',
   CONFLICT_SIGNAL_RULE: '同一件事前后报来的动态互相矛盾、又分不出先后时，记成哪一类异常信号。每家公司只有一条。',
+  DEPARTURE_GATE_SIGNAL_RULE: '出发前的放行检查拦下一次出发时，记成哪一类异常信号；没有这条规则时拦下的出发不形成信号。每家公司只有一条。',
   NOTIFICATION_POLICY: '要通知客户时用什么渠道、在多长时间内必须通知到。',
   DISCLOSURE_POLICY: '每个客户能看到哪些物流信息：状态、预计送达、最终结果、备注四项，各自显示、待确认还是不显示。',
   EXCEPTION_DISCLOSURE_RULE: '某个客户遇到某类异常时要不要告诉客户、能不能自动发出、用哪份文案。',
@@ -190,9 +197,10 @@ export function ruleRowsOf(
         })),
       );
     case 'CONFLICT_SIGNAL_RULE':
+    case 'DEPARTURE_GATE_SIGNAL_RULE':
       return body.catalogues.map((record) => ({
-        // 一家公司一条（0025 键只有租户），行键取信号类型 + 规则版本足以区分并存的历史版。
-        key: `conflict:${record.signalKind}:${record.version}`,
+        // 一家公司一条（0025、0027 键都只有租户），行键取册 + 信号类型 + 规则版本足以区分并存的历史版。
+        key: `${body.kind}:${record.signalKind}:${record.version}`,
         cells: {
           signal: labelFor(record.signalKind),
           confidence: labelFor(record.confidence),
@@ -309,6 +317,7 @@ export const ruleBookKeywordHints: Record<RuleBookKind, string> = {
   MILESTONE_MAPPING: '搜版本号、批准人',
   TRIAGE_RULE: '搜版本号、批准人',
   CONFLICT_SIGNAL_RULE: '搜信号类型码、版本号',
+  DEPARTURE_GATE_SIGNAL_RULE: '搜信号类型码、版本号',
   NOTIFICATION_POLICY: '搜显示规则编号、渠道码',
   DISCLOSURE_POLICY: '搜版本号、批准人',
   EXCEPTION_DISCLOSURE_RULE: '搜版本号、批准人',

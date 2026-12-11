@@ -214,7 +214,7 @@ func writeRegistrationIntakeProblem(response http.ResponseWriter, err error) {
 	writeProblem(response, http.StatusInternalServerError, codeIntakeFailed)
 }
 
-// writeRegistrationAnswer 把应用答案逐名转写。已登记取 201、受理门拒绝取 200：拒绝
+// writeRegistrationAnswer 把应用答案逐名转写。已登记取 201、受理门拒绝与已在册取 200（已在册什么都没写）：拒绝
 // 是服务端形成的业务答案（ADR-0022），折成 4xx 会让调用侧把一件「改内容再来」的事
 // 读成「请求本身不合法」，而后者连改什么都指不出来。
 func writeRegistrationAnswer(response http.ResponseWriter, result application.RegisterCatalogResult) {

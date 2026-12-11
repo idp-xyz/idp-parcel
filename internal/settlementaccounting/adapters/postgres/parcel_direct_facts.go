@@ -76,7 +76,7 @@ func (reader *ParcelDirectFacts) LoadParcelDirectFacts(
 	for key := range occurrences {
 		ids, versions = append(ids, key.id), append(versions, key.version)
 	}
-	if err := querier.QueryRow(ctx, unformedSupplierCostSQL, tenant.String(), ids, versions).Scan(&facts.UnformedSupplierCost); err != nil {
+	if facts.UnformedSupplierCosts, err = unformedSupplierCosts(ctx, querier, tenant.String(), ids, versions); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: unformed supplier cost: %w", err)
 	}
 	if err := querier.QueryRow(ctx, unauditedSupplierCostSQL, tenant.String(), ids, versions).Scan(&facts.UnauditedSupplierCost); err != nil {
@@ -198,6 +198,32 @@ func (reader *ParcelDirectFacts) occurrencesCarrying(
 		}
 	}
 	return carrying, nil
+}
+
+// HolderUnits 交回曾经装过这件包裹的集运单元（逐层往上），升序。按段判成本到没到齐时，经单元走过的段要连同单元一起问。
+func (reader *ParcelDirectFacts) HolderUnits(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference) ([]string, error) {
+	querier, err := reader.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("holder units: %w", err)
+	}
+	rows, err := querier.Query(ctx, holderUnitsCTE+`
+SELECT unit_id FROM holder ORDER BY unit_id`, tenant.String(), parcel.String())
+	if err != nil {
+		return nil, fmt.Errorf("holder units: %w", err)
+	}
+	defer rows.Close()
+	units := []string{}
+	for rows.Next() {
+		var unit string
+		if err := rows.Scan(&unit); err != nil {
+			return nil, fmt.Errorf("holder units: %w", err)
+		}
+		units = append(units, unit)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("holder units: %w", err)
+	}
+	return units, nil
 }
 
 // expand 把发生项的成员按那一刻展开成包裹：是集运单元的问节点作业那一刻装着哪几件（套着的袋逐层展开），其余就是包裹。
@@ -548,9 +574,9 @@ SELECT DISTINCT request.parcel_id, charge.evaluation_ref
    )
    AND ($3::boolean IS FALSE OR charge.stage = 'CONFIRMED')`
 
-// 候选发生项：成员里直接有这一件，或有曾经装过它的集运单元（逐层往上找套着它的袋）。只用来缩小范围，载没载由展开答。
+// holderUnitsCTE 是曾经装过这件包裹（$2）的集运单元，逐层往上找套着它的袋。只用来缩小范围，装没装由按时刻展开答。
 // 实物认成哪件包裹看收寄记录上的关联；这里只拿它找候选，不替节点作业判身份。
-const candidateOccurrencesSQL = `
+const holderUnitsCTE = `
 WITH RECURSIVE holder(unit_id) AS (
     SELECT fact.unit_id
       FROM node_operations.consolidation_fact AS fact
@@ -567,7 +593,10 @@ WITH RECURSIVE holder(unit_id) AS (
       JOIN holder ON fact.member_id = holder.unit_id
      WHERE fact.tenant_id = $1
        AND fact.action = 'ADD_MEMBER'
-)
+)`
+
+// 候选发生项：成员里直接有这一件，或有曾经装过它的集运单元。
+const candidateOccurrencesSQL = holderUnitsCTE + `
 SELECT occurrence.occurrence_ref,
        occurrence.validity_version,
        occurrence.occurred_at,
@@ -766,12 +795,39 @@ SELECT EXISTS (
        AND finalized
 )`
 
+// unformedSupplierCosts 交回预期成本还没形成的那几版发生项，按发生项与版本排；实际履约发生项带上它计的段。
+func unformedSupplierCosts(ctx context.Context, querier directAmountQuery, tenant string, ids, versions []string) ([]ports.UnformedOccurrence, error) {
+	rows, err := querier.Query(ctx, unformedSupplierCostSQL, tenant, ids, versions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	unformed := []ports.UnformedOccurrence{}
+	for rows.Next() {
+		var row ports.UnformedOccurrence
+		if err := rows.Scan(&row.Occurrence, &row.Version, &row.Segment); err != nil {
+			return nil, err
+		}
+		unformed = append(unformed, row)
+	}
+	return unformed, rows.Err()
+}
+
 // 载有这一件、没有失效的某一版发生项（$2、$3 两列成对），采购评价已经发起，却还没有当前预期成本：代次链头停着或还在算，
 // 或发起就停了。负向结束（零额）的那一段不该有成本，不算。没发起过评价的发生项不在此列：BUY 触发册上没有那个原因，结算
 // 不给它算成本。
+// 实际履约发生项的范围就是它计的那一段（transport-fulfillment 的 SegmentOccurrenceScope），照它点名段；别的原因没有段。
 const unformedSupplierCostSQL = `
-SELECT EXISTS (
-    SELECT 1
+SELECT unformed.occurrence_id,
+       unformed.occurrence_version,
+       coalesce((SELECT occurrence.scope_ref
+                   FROM transport_fulfillment.transport_charge_occurrence AS occurrence
+                  WHERE occurrence.tenant_id = $1
+                    AND occurrence.occurrence_ref = unformed.occurrence_id
+                    AND occurrence.validity_version = unformed.occurrence_version
+                    AND occurrence.reason = 'ACTUAL_FULFILLMENT'), '')
+  FROM (
+    SELECT request.occurrence_id, request.occurrence_version
       FROM settlement_accounting.evaluation_request AS request
       JOIN unnest($2::text[], $3::text[]) AS touched(occurrence_id, occurrence_version)
         ON touched.occurrence_id = request.occurrence_id
@@ -789,8 +845,8 @@ SELECT EXISTS (
                           AND cost.occurrence_id = request.occurrence_id
                           AND cost.occurrence_version = request.occurrence_version
                           AND NOT cost.withdrawn)
-) OR EXISTS (
-    SELECT 1
+    UNION
+    SELECT stall.occurrence_id, stall.occurrence_version
       FROM settlement_accounting.buy_evaluation_initiation_stall AS stall
       JOIN unnest($2::text[], $3::text[]) AS touched(occurrence_id, occurrence_version)
         ON touched.occurrence_id = stall.occurrence_id
@@ -804,7 +860,8 @@ SELECT EXISTS (
                         WHERE invalidation.tenant_id = stall.tenant_id
                           AND invalidation.occurrence_id = stall.occurrence_id
                           AND invalidation.invalidated_version = stall.occurrence_version)
-)`
+  ) AS unformed
+ ORDER BY unformed.occurrence_id, unformed.occurrence_version`
 
 // 载有这一件、没有失效的某一版发生项，有当前预期成本，这一版发生项上却还没有一笔审核应付：供应商账单还没来，或来了还没审过。
 const unauditedSupplierCostSQL = `

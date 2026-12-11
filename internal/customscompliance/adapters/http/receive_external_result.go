@@ -91,6 +91,9 @@ type resultResponse struct {
 	HandoffReference      string `json:"handoffReference,omitempty"`
 	// SourceID 只在记录在场时交回：人工录入的标识由服务端加了前缀，录入的人要知道库里记的是哪一个。
 	SourceID string `json:"sourceId,omitempty"`
+	// Cause 与 Field 只随未受理：一句中文缘由与线格式上的字段名（指不到哪一格时不出现）。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // OperatorDecisionCustomsExternalResultEntry 是关务人员照海关回执人工录入一条外部监管结果（dox/decisions.md「产品形态」）。
@@ -152,7 +155,7 @@ func writeResultOutcome(response http.ResponseWriter, result application.Receive
 		return
 	}
 
-	body := resultResponse{Outcome: outcome}
+	body := resultResponse{Outcome: outcome, Cause: result.Cause(), Field: result.Field()}
 	if reason := result.UndecidedReason().String(); reason != "" {
 		body.UndecidedReason = reason
 	}

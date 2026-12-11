@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
+	"go.idp.xyz/idp-bento-go/application"
 	"go.idp.xyz/idp-bento-go/eventing"
 )
 
@@ -21,8 +23,9 @@ type Clock interface {
 // ErrNoSubscriber 由发布通道交回，表示这一类信封在本进程的路由表里没有订阅者。
 //
 // 按 ADR-0049 无订阅者显式失败并入账，因而会阻塞该分区直到失败预算耗尽。那是有意的：
-// 直投下「没有订阅者」只可能是漏装配，让它在第一份事件上就响亮地卡住，比静默吞掉一整类
-// 事件好——后者要等到有人发现下游少了数据才暴露。
+// 组合根登为终局事实的类型不走这里（见 NewDirectPublisher），余下的「没有订阅者」只可能是
+// 漏装配，让它在第一份事件上就响亮地卡住，比静默吞掉一整类事件好——后者要等到有人发现
+// 下游少了数据才暴露。
 var ErrNoSubscriber = errors.New("dispatch: no subscriber for envelope type")
 
 // ErrConsumerUndecided 表示消费者收到并处理了这份投递，但停在自己的未决上因而整份回滚。
@@ -183,6 +186,10 @@ type Dispatcher struct {
 	clock          Clock
 	config         Config
 	observeFailure DeliveryFailureObserver
+	// ledger、transactor 与 redrivePolicy 由 WithAbandonmentLedger 一起注入；ledger 为 nil 时三格都不用。
+	ledger        AbandonmentLedger
+	transactor    application.Transactor
+	redrivePolicy RedrivePolicy
 }
 
 func NewDispatcher(
@@ -209,6 +216,14 @@ func NewDispatcher(
 	for _, option := range options {
 		option(dispatcher)
 	}
+	if dispatcher.ledger != nil {
+		if dispatcher.transactor == nil {
+			return nil, errors.New("dispatch: an abandonment ledger needs a transactor")
+		}
+		if err := dispatcher.redrivePolicy.validate(); err != nil {
+			return nil, err
+		}
+	}
 	return dispatcher, nil
 }
 
@@ -218,16 +233,19 @@ func NewDispatcher(
 // 在真库门禁里从头验到尾的最大单元。逐条定稿而不是攒批：MarkPublished 是幂等锚点，
 // 攒批会让一条失败拖住同批已发布条目的定稿，重派时它们就被发布第二次。
 //
-// 发布失败记 RecordFailure（带重试时刻）不 Abandon：弃单意味着下游永远收不到这份
-// 意图，那是运维在看过失败原因后的显式决定，不是重试预算耗尽的自动结果——预算
-// 耗尽的条目由 Claim 的 MaxAttempts 拦在认领之外，留在库里可查。
+// 发布失败记 RecordFailure（带重试时刻），预算耗尽时框架在同一个口里落 ABANDONED。注入了停放（WithAbandonmentLedger）
+// 时，落下的那一笔同时把信封停放：未决的到点自动重投，别的等人决定重新投递——下游收不收得到不再取决于预算刚好够不够。
 func (dispatcher *Dispatcher) DispatchOnce(ctx context.Context) (int, error) {
 	now := dispatcher.clock.Now().UTC()
+	claimLimit := dispatcher.config.MaxAttempts
+	if dispatcher.ledger != nil && claimLimit < math.MaxUint32 {
+		claimLimit++
+	}
 	deliveries, err := dispatcher.claimer.Claim(ctx, eventing.OutboxClaim{
 		Now:         now,
 		Limit:       dispatcher.config.Limit,
 		LeaseFor:    dispatcher.config.LeaseFor,
-		MaxAttempts: dispatcher.config.MaxAttempts,
+		MaxAttempts: claimLimit,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("dispatch: claim: %w", err)
@@ -235,15 +253,17 @@ func (dispatcher *Dispatcher) DispatchOnce(ctx context.Context) (int, error) {
 
 	published := 0
 	for _, delivery := range deliveries {
+		// 之前的认领都没定稿（进程在发布途中死了、租约过期），次数已到顶：这一次不发布，弃单并停放。
+		if dispatcher.ledger != nil && delivery.Attempt > dispatcher.config.MaxAttempts {
+			if err := dispatcher.parkAtClaimLimit(ctx, delivery); err != nil {
+				return published, fmt.Errorf("dispatch: park at claim limit: %w", err)
+			}
+			continue
+		}
 		if err := dispatcher.publisher.Publish(ctx, delivery.Envelope); err != nil {
 			failedAt := dispatcher.clock.Now().UTC()
 			code := failureCodeFor(err)
-			if recordErr := dispatcher.finalizer.RecordFailure(ctx, delivery.Ref, eventing.DeliveryFailure{
-				FailedAt:    failedAt,
-				RetryAt:     failedAt.Add(dispatcher.config.RetryAfter),
-				Code:        code,
-				MaxFailures: dispatcher.config.MaxAttempts,
-			}); recordErr != nil {
+			if recordErr := dispatcher.recordFailure(ctx, delivery, code, err, failedAt); recordErr != nil {
 				// 失败没记上：租约还在，条目会在租约过期后被重新认领——比静默
 				// 丢失强，但要让装配方看见这一拍没走完。
 				return published, fmt.Errorf("dispatch: record failure: %w", errors.Join(recordErr, err))
@@ -262,6 +282,50 @@ func (dispatcher *Dispatcher) DispatchOnce(ctx context.Context) (int, error) {
 		published++
 	}
 	return published, nil
+}
+
+// recordFailure 记一次发布失败。这一次会让框架落 ABANDONED（失败数到 MaxAttempts）且注入了停放时，记失败与停放同一笔：
+// 框架的 RecordFailure 在已有事务里嵌套进去。别的情形与注入之前逐字相同。
+func (dispatcher *Dispatcher) recordFailure(
+	ctx context.Context,
+	delivery eventing.Delivery,
+	code eventing.FailureCode,
+	cause error,
+	failedAt time.Time,
+) error {
+	failure := eventing.DeliveryFailure{
+		FailedAt:    failedAt,
+		RetryAt:     failedAt.Add(dispatcher.config.RetryAfter),
+		Code:        code,
+		MaxFailures: dispatcher.config.MaxAttempts,
+	}
+	if dispatcher.ledger == nil || delivery.Failures+1 < dispatcher.config.MaxAttempts {
+		return dispatcher.finalizer.RecordFailure(ctx, delivery.Ref, failure)
+	}
+	return dispatcher.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		if err := dispatcher.finalizer.RecordFailure(txCtx, delivery.Ref, failure); err != nil {
+			return err
+		}
+		return dispatcher.ledger.Park(txCtx, Abandonment{
+			Delivery:  delivery,
+			Code:      code,
+			Cause:     cause,
+			At:        failedAt,
+			RedriveAt: dispatcher.redrivePolicy.firstRedriveAt(code, failedAt),
+		})
+	})
+}
+
+// parkAtClaimLimit 弃单并停放一份认领次数到顶、却从没记上失败的投递。它等人决定：不知道上一次为什么没定稿，自动重投
+// 可能再把进程拖死一次。
+func (dispatcher *Dispatcher) parkAtClaimLimit(ctx context.Context, delivery eventing.Delivery) error {
+	at := dispatcher.clock.Now().UTC()
+	return dispatcher.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		if err := dispatcher.finalizer.Abandon(txCtx, delivery.Ref, at, failureClaimLimitExceeded); err != nil {
+			return err
+		}
+		return dispatcher.ledger.Park(txCtx, Abandonment{Delivery: delivery, Code: failureClaimLimitExceeded, At: at})
+	})
 }
 
 // observe 把一条已入账的失败交给装配方。没注入观察口时什么都不做——那是既有装配点的形状，

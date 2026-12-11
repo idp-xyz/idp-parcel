@@ -98,8 +98,9 @@ var declaredPartitionSubjects = map[string]string{
 	"internal/customscompliance/adapters/postgres/duty_payment_verification_handoff.go": partitionSubjectPrefix + "租户/申报范围（同范围核对版本链同区排队，/duty-payment-verification/ 段）",
 
 	// —— network-routing ——
-	"internal/networkrouting/adapters/postgres/initial_route_handoff.go": partitionPerEnvelopePrefix + "键即信封 ID（判断键含接受基线）",
-	"internal/networkrouting/adapters/postgres/reachability_handoff.go":  partitionSubjectPrefix + "租户/请求关联",
+	"internal/networkrouting/adapters/postgres/initial_route_handoff.go":                 partitionPerEnvelopePrefix + "键即信封 ID（判断键含接受基线）",
+	"internal/networkrouting/adapters/postgres/reachability_handoff.go":                  partitionSubjectPrefix + "租户/请求关联",
+	"internal/networkrouting/adapters/postgres/network_definition_registered_handoff.go": partitionSubjectPrefix + "租户（运营登记续办）" + partitionRulingMark + "待裁——与 party-commercial 参数已登记口、结算账户已登记口同队有意（理由在 operator_registration_completed_handoff.go 那一行），无裁定记录",
 
 	// —— node-operations ——
 	"internal/nodeoperations/adapters/postgres/collaboration_acceptance_handoff.go": partitionPerEnvelopePrefix + "键即信封 ID（协作事项决定）",
@@ -184,6 +185,7 @@ var declaredPartitionSubjects = map[string]string{
 	"internal/settlementaccounting/adapters/postgres/supplier_bill_handoff.go":          partitionSubjectPrefix + "租户/账单主张（/bill/ 段）",
 	// 「结算账户已登记」与 party-commercial「参数已登记」同主体同字符串（票 routing-first-cut/19），同队的理由写在
 	// operator_registration_completed_handoff.go 那一行的裁段里。
+	"internal/settlementaccounting/adapters/postgres/operational_position_raised_handoff.go":   partitionSubjectPrefix + "租户（运营登记续办）" + partitionRulingMark + "待裁——与 party-commercial 参数已登记口、结算账户已登记口同队有意（理由在 operator_registration_completed_handoff.go 那一行），无裁定记录",
 	"internal/settlementaccounting/adapters/postgres/settlement_account_registered_handoff.go": partitionSubjectPrefix + "租户（运营登记续办）" + partitionRulingMark + "待裁——与 party-commercial 参数已登记口同队有意（理由在 operator_registration_completed_handoff.go 那一行），无裁定记录",
 	// 「受理前估价采用已登记」同上一行（票 product-strategy-boundary/25）。
 	"internal/settlementaccounting/adapters/postgres/pre_acceptance_estimate_adoption_registered_handoff.go": partitionSubjectPrefix + "租户（运营登记续办）" + partitionRulingMark + "待裁——与 party-commercial 参数已登记口、结算账户已登记口同队有意（理由在 operator_registration_completed_handoff.go 那一行），无裁定记录",

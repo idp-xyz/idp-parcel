@@ -20,20 +20,25 @@ import (
 // Command 取领域封闭集而不是自由文本：集合归产品定，写入方换一个也造不出集合外的行
 // （票 pilot-governance-context-gaps/01）。Outcome 仍是文本——它的取值来自应用层各结果枚举的
 // String()，那个集合在应用层已封闭，且每加一种答案都不该牵动留痕表。
+//
+// 通道有两种，一行恰属一种：受控命令行填 OSUser 与 Hostname，管理台填 Operator（认证过的「OPERATOR/发行方#主体」）。
 type ChannelExecution struct {
 	Command         domain.ChannelCommand
 	RecordReference string
 	OSUser          string
 	Hostname        string
+	Operator        string
 	Outcome         string
 	ExecutedAt      time.Time
 }
 
 func (execution ChannelExecution) complete() bool {
+	commandLine := strings.TrimSpace(execution.OSUser) != "" && strings.TrimSpace(execution.Hostname) != "" &&
+		execution.Operator == ""
+	operatorWeb := strings.TrimSpace(execution.Operator) != "" && execution.OSUser == "" && execution.Hostname == ""
 	return execution.Command.String() != "" &&
 		strings.TrimSpace(execution.RecordReference) != "" &&
-		strings.TrimSpace(execution.OSUser) != "" &&
-		strings.TrimSpace(execution.Hostname) != "" &&
+		(commandLine || operatorWeb) &&
 		strings.TrimSpace(execution.Outcome) != "" &&
 		!execution.ExecutedAt.IsZero()
 }
@@ -65,12 +70,13 @@ func (repository *ChannelExecutions) Append(ctx context.Context, execution Chann
 
 	_, err = executor.Exec(ctx,
 		`INSERT INTO pilot_governance.channel_execution
-			(command, record_reference, os_user, hostname, outcome, executed_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)`,
+			(command, record_reference, os_user, hostname, operator, outcome, executed_at)
+		 VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), $6, $7)`,
 		execution.Command.String(),
 		execution.RecordReference,
 		execution.OSUser,
 		execution.Hostname,
+		execution.Operator,
 		execution.Outcome,
 		execution.ExecutedAt.UTC(),
 	)

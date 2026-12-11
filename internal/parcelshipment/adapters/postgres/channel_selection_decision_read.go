@@ -68,7 +68,7 @@ func (registry *ChannelSelectionDecisions) ListTiedChannelSelectionDecisions(
 	}
 	tenant := scope.TenantID()
 	base := "tied.tenant_id = $1 AND tied.conclusion = $2"
-	args := []any{tenant.String(), domain.ChannelSelectionConcludedTied.String()}
+	args := []any{tenant.String(), filter.Conclusion().String()}
 	if subject, narrowed := filter.Subject(); narrowed {
 		base += " AND tied.scope_ref = $3 AND tied.mapping_ref = $4"
 		args = append(args, subject.Scope().String(), subject.Mapping().String())
@@ -302,8 +302,8 @@ func (registry *ChannelSelectionDecisions) ListChannelTieRulings(
 	return rulings, nil
 }
 
-// ListChannelTieFollowUps 取这几条决定之后的两样事实。只对记了包裹的决定作答：没记的对不出之后发生了什么。面单交易册与
-// 决定册同在本上下文的库里，这一问不另立适配器。
+// ListChannelTieFollowUps 取这几条决定之后的两样事实，连同那件包裹所属的委托与运单号。只对记了包裹的决定作答：没记的对不出
+// 之后发生了什么。面单交易册、委托册与决定册同在本上下文的库里，这一问不另立适配器。
 func (registry *ChannelSelectionDecisions) ListChannelTieFollowUps(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -325,8 +325,16 @@ func (registry *ChannelSelectionDecisions) ListChannelTieFollowUps(
 		        `+fmt.Sprintf(channelTieSupersededSQL, "tied")+` AS superseded,
 		        (SELECT established.label_transaction_id `+fmt.Sprintf(channelTieEstablishedFromSQL, "tied")+`
 		          ORDER BY established.established_at, established.label_transaction_id
-		          LIMIT 1) AS established_transaction
+		          LIMIT 1) AS established_transaction,
+		        owner.shipment_request_id, owner.document_number
 		   FROM parcel_shipment.channel_selection_decision AS tied
+		   LEFT JOIN LATERAL (
+		        SELECT s.shipment_request_id, s.document_number
+		          FROM parcel_shipment.shipment_request AS s
+		         WHERE s.tenant_id = tied.tenant_id
+		           AND s.declared_parcel_ids @> ARRAY[tied.parcel_ref]::text[]
+		         ORDER BY s.shipment_request_id
+		         LIMIT 1) AS owner ON true
 		  WHERE tied.tenant_id = $1
 		    AND tied.decision_id = ANY($2)
 		    AND tied.parcel_ref IS NOT NULL
@@ -341,11 +349,11 @@ func (registry *ChannelSelectionDecisions) ListChannelTieFollowUps(
 	for rows.Next() {
 		var decision string
 		var superseded bool
-		var transaction sql.NullString
-		if err := rows.Scan(&decision, &superseded, &transaction); err != nil {
+		var transaction, request, documentNumber sql.NullString
+		if err := rows.Scan(&decision, &superseded, &transaction, &request, &documentNumber); err != nil {
 			return nil, fmt.Errorf("list channel tie follow-ups: %w", err)
 		}
-		followUp := ports.ChannelTieFollowUp{Superseded: superseded}
+		followUp := ports.ChannelTieFollowUp{Superseded: superseded, ShipmentRequest: request.String, DocumentNumber: documentNumber.String}
 		if followUp.Decision, err = domain.NewChannelSelectionDecisionID(decision); err != nil {
 			return nil, fmt.Errorf("list channel tie follow-ups: %w", err)
 		}

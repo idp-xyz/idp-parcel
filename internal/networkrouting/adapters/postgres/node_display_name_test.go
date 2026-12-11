@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"reflect"
 	"testing"
@@ -16,7 +17,7 @@ import (
 )
 
 // Covers: AT-NR-111、AT-NR-112（真库半边）——名称随版本登记：改名是登一个更晚生效的新版本，前版照留没登名称那一格并按
-// 新版生效时间接续闭合；上列逐版带各自的名称，检索词也匹配名称。同一版本号再登（带不带名称都一样）照旧由主键挡，
+// 新版生效时间接续闭合；上列逐版带各自的名称，检索词也匹配名称。同一版本号再登（带不带名称都一样）答这一版已在册，
 // 先登的那一行一格不动。选版读口不取名称：两个租户登同一份网络、只差名称，判断时点的快照逐格相同。
 func TestNodeDisplayNamesAreRegisteredPerVersionAndStayOutOfTheSnapshot(t *testing.T) {
 	catalog, transactor, _ := newNetworkCatalog(t)
@@ -95,12 +96,12 @@ func TestNodeDisplayNamesAreRegisteredPerVersionAndStayOutOfTheSnapshot(t *testi
 			DisplayName: name,
 		})
 	})
-	if err == nil {
-		t.Fatal("同一版本号带上名称再登，应照旧由主键挡下")
+	if !errors.Is(err, ports.ErrCatalogVersionAlreadyRegistered) {
+		t.Fatalf("同一版本号带上名称再登，应答这一版已在册：%v", err)
 	}
 	plainPage, err := catalog.ListNodeVersions(ctx, plain, 10, firstPage(t, ports.NodeVersionCatalogue))
 	if err != nil || len(plainPage.Rows) != 2 || plainPage.Rows[0].DisplayName.Registered() {
-		t.Fatalf("撞主键之后先登的那一行应一格不动：err=%v rows=%+v", err, plainPage.Rows)
+		t.Fatalf("已在册之后先登的那一行应一格不动：err=%v rows=%+v", err, plainPage.Rows)
 	}
 
 	namedSnapshot, configured, err := catalog.LoadDefinitionsAt(ctx, named, catalogAsOf)

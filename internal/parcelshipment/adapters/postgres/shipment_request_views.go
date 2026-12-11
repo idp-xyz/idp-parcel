@@ -324,15 +324,16 @@ func (views *ShipmentRequestViews) FindVisibleByID(
 
 	var row summaryRow
 	var raw []byte
+	var revision int64
 	where, args, next := readScopeSQL(scope)
 	err = querier.QueryRow(ctx,
 		fmt.Sprintf(`SELECT `+summaryColumns+`,
-		        snapshot
+		        snapshot, revision
 		   FROM parcel_shipment.shipment_request
 		  WHERE %s
 		    AND shipment_request_id = $%d`, where, next),
 		append(args, requestID.String())...,
-	).Scan(append(row.targets(), &raw)...)
+	).Scan(append(row.targets(), &raw, &revision)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ShipmentRequestDetailRecord{}, false, nil
 	}
@@ -373,6 +374,13 @@ func (views *ShipmentRequestViews) FindVisibleByID(
 		if err := attachParcelDispositions(ctx, querier, scope.TenantID(), detail.DeclaredParcels); err != nil {
 			return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
 		}
+		request, err := rehydratedRequest(raw, revision, row.state, row.documentNumbering)
+		if err != nil {
+			return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
+		}
+		if err := attachAcceptedReferences(ctx, querier, scope.TenantID(), request, &detail); err != nil {
+			return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
+		}
 	}
 	if detail.OnBehalf, err = loadOnBehalfRecords(ctx, querier, scope.TenantID(), detail.ShipmentRequestID); err != nil {
 		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
@@ -384,6 +392,46 @@ func (views *ShipmentRequestViews) FindVisibleByID(
 		return ports.ShipmentRequestDetailRecord{}, false, fmt.Errorf("find shipment request view: %w", err)
 	}
 	return detail, true, nil
+}
+
+// attachAcceptedReferences 给已接受委托的详情带上回指、商业范围与收件地点三格引用。回指与收件地点走聚合自己的答法，与按包裹的
+// 两个读口（LoadCommercialResolutionReference、LoadDeliveryPlaceReference）同一条路，不在这里另读快照；两问都按委托答，问接受
+// 基线里的哪一件都一样，取第一件答得出的。商业范围读客户账户的解析键：接受时那份闭包按它解析，登下就不改，所以它就是那份闭包的范围。
+func attachAcceptedReferences(
+	ctx context.Context,
+	querier bentopg.Querier,
+	tenant domain.TenantID,
+	request domain.ShipmentRequest,
+	detail *ports.ShipmentRequestDetailRecord,
+) error {
+	for _, parcel := range detail.DeclaredParcels {
+		resolution, present, err := request.CommercialResolutionReferenceFor(parcel.Parcel)
+		if err != nil {
+			return err
+		}
+		if !present {
+			continue
+		}
+		detail.CommercialResolution = resolution.String()
+		place, err := request.DeliveryPlaceReferenceFor(parcel.Parcel)
+		if err != nil {
+			return err
+		}
+		if reference, referenced := place.Reference(); referenced {
+			detail.DeliveryPlace = reference.String()
+		}
+		break
+	}
+	err := querier.QueryRow(ctx,
+		`SELECT scope_ref
+		   FROM parcel_shipment.commercial_resolution_key_registration
+		  WHERE tenant_id = $1 AND customer_account_id = $2`,
+		tenant.String(), detail.CustomerAccountID.String(),
+	).Scan(&detail.CommercialScope)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 // attachParcelCancellations 给已取消的各件标上取消时刻。「已取消」与完成摘要同一口径（attachCompletions）：有有效取消、且

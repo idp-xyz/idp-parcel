@@ -129,12 +129,25 @@ func (double *admissionStoreDouble) FindActionAdmissionJudgedAt(
 	return judgedAt, ok, nil
 }
 
+// caseRequiredDouble 是「租户登没登过要建案的规则」那一问：required 即答案，asked 数它被问了几次。
+type caseRequiredDouble struct {
+	required bool
+	err      error
+	asked    int
+}
+
+func (double *caseRequiredDouble) AnyCaseRequiredRule(context.Context, domain.TenantID) (bool, error) {
+	double.asked++
+	return double.required, double.err
+}
+
 type mutableClock struct{ at time.Time }
 
 func (clock *mutableClock) Now() time.Time { return clock.at }
 
 type admissionFixture struct {
 	zones         *zoneViewDouble
+	caseRequired  *caseRequiredDouble
 	scopes        *objectScopeViewDouble
 	restrictions  *restrictionViewDouble
 	internal      *internalRestrictionViewDouble
@@ -154,6 +167,7 @@ func newAdmissionFixture() *admissionFixture {
 		zones: &zoneViewDouble{zones: map[string]string{
 			"SYN-NODE-SHA-HUB": "SYN-ZONE-CN", "SYN-NODE-SZX-GATE": "SYN-ZONE-CN", "SYN-NODE-SIN-HUB": "SYN-ZONE-SG",
 		}},
+		caseRequired:  &caseRequiredDouble{},
 		scopes:        &objectScopeViewDouble{},
 		restrictions:  &restrictionViewDouble{},
 		internal:      &internalRestrictionViewDouble{},
@@ -173,6 +187,7 @@ func (fixture *admissionFixture) handler(t *testing.T) *application.JudgeActionA
 	t.Helper()
 	handler, err := application.NewJudgeActionAdmissionHandler(application.JudgeActionAdmissionDeps{
 		Zones:                fixture.zones,
+		CaseRequirements:     fixture.caseRequired,
 		Scopes:               fixture.scopes,
 		Restrictions:         fixture.restrictions,
 		InternalRestrictions: fixture.internal,
@@ -422,6 +437,61 @@ func TestTheTenantsZoneRegisterIsAskedOnlyWhenCrossZoneIsUndetermined(t *testing
 	}
 	if result := handle(t, failing, "SYN-NODE-SZX-GATE", "SYN-NODE-KUL-HUB"); result.Outcome() != application.ActionAdmissionJudged {
 		t.Fatalf("一端已登时不问，那一口坏着也照常形成判断：%s / %s", result.Outcome(), result.UnreadableReason())
+	}
+}
+
+// 一条区域都没登的租户再问一句它声明过要建案没有：声明过的是跨境租户，不在册对象跨区那一道答未配置并指名两端节点，
+// 不放过没立案的包裹；没声明的照旧不列。租户登过区域时不问——区域已经说明它是跨境租户。问不动指名这一口。
+func TestATenantThatDeclaredCasesRequiredIsAskedOnlyWithoutZones(t *testing.T) {
+	handle := func(t *testing.T, fixture *admissionFixture, from, to string) application.JudgeActionAdmissionResult {
+		t.Helper()
+		result, err := fixture.handler(t).Handle(t.Context(), admissionCommand(t, from, to))
+		if err != nil {
+			t.Fatalf("判：%v", err)
+		}
+		return result
+	}
+
+	declared := newAdmissionFixture()
+	declared.zones.zones = map[string]string{}
+	declared.caseRequired.required = true
+	judgement, _ := judged(t, handle(t, declared, "SYN-NODE-SHA-HUB", "SYN-NODE-SIN-HUB"))
+	if judgement.Answer() != domain.AdmissionNotConfigured || declared.caseRequired.asked != 1 {
+		t.Fatalf("声明要建案、一条区域都没登 = %s %+v，问了 %d 次，要未配置、问一次",
+			judgement.Answer(), judgement.Findings(), declared.caseRequired.asked)
+	}
+	var cross domain.ActionAdmissionFinding
+	for _, finding := range judgement.Findings() {
+		if finding.Action == domain.CrossCustomsMovement {
+			cross = finding
+		}
+	}
+	if len(cross.Bases) != 1 || cross.Bases[0].Cause != domain.CauseNodeZoneNotRegistered ||
+		len(cross.Bases[0].Sources) != 2 || cross.Bases[0].Sources[0] != "SYN-NODE-SHA-HUB" || cross.Bases[0].Sources[1] != "SYN-NODE-SIN-HUB" {
+		t.Fatalf("跨区那一道要答未配置并指名两端节点：%+v", cross)
+	}
+
+	domestic := newAdmissionFixture()
+	domestic.zones.zones = map[string]string{}
+	if judgement, _ := judged(t, handle(t, domestic, "SYN-NODE-SHA-HUB", "SYN-NODE-SIN-HUB")); judgement.Answer() != domain.AdmissionNotGuarded ||
+		len(judgement.Findings()) != 1 || domestic.caseRequired.asked != 1 {
+		t.Fatalf("没声明要建案的纯境内租户 = %s %+v，问了 %d 次", judgement.Answer(), judgement.Findings(), domestic.caseRequired.asked)
+	}
+
+	zoned := newAdmissionFixture()
+	handle(t, zoned, "SYN-NODE-KUL-HUB", "SYN-NODE-PEN-HUB")
+	if zoned.caseRequired.asked != 0 {
+		t.Fatalf("租户登过区域时不该问它声明过要建案没有：问了 %d 次", zoned.caseRequired.asked)
+	}
+
+	failing := newAdmissionFixture()
+	failing.zones.zones = map[string]string{}
+	failing.caseRequired.err = errors.New("dependency down")
+	result := handle(t, failing, "SYN-NODE-SHA-HUB", "SYN-NODE-SIN-HUB")
+	if result.Outcome() != application.ActionAdmissionUnreadable ||
+		result.UnreadableReason() != application.CaseRequirementDeclarationUnavailable {
+		t.Fatalf("问不动 = %s / %s，要读不动 / %s", result.Outcome(), result.UnreadableReason(),
+			application.CaseRequirementDeclarationUnavailable)
 	}
 }
 

@@ -1,3 +1,4 @@
+import { notAcceptedTail } from '../../components/registration/answer-rows';
 import { equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -19,4 +20,12 @@ test('坏报文的说明讲的是这一口的字段，未决有中文', () => {
   const note = bookingAnswerEntryProblemNote('MALFORMED_REQUEST');
   for (const word of ['original', 'decidedAt', '+08:00']) ok(note.includes(word), word);
   ok(bookingAnswerEntryOutcomeLabels.COMMISSION_UNDECIDED);
+});
+
+test('订舱答复录入照提示填 JSON：未受理的那一格按录入的人填的键说', () => {
+  ok(bookingAnswerEntryOutcomeLabels.INPUT_NOT_ACCEPTED);
+  equal(
+    notAcceptedTail({ outcome: 'INPUT_NOT_ACCEPTED', cause: '没填所凭原件', field: 'original' }),
+    '原因：没填所凭原件；不成立的那一格：original',
+  );
 });

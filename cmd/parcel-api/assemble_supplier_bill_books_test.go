@@ -66,7 +66,7 @@ func getSettlementBook(t *testing.T, endpoints map[string]http.Handler, pattern,
 // 而未审的行。
 func TestTheSupplierBillBooksShowTheAuditedPayableNumber(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
 	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody); status != http.StatusCreated {
 		t.Fatalf("接收 = %d %v", status, answer)
 	}

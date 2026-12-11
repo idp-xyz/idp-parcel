@@ -71,9 +71,12 @@ func newAdmissionDB(t *testing.T) *admissionDB {
 	construct(err)
 	store, err := adapter.NewActionAdmissionJudgements(fixture.db)
 	construct(err)
+	caseRequirements, err := adapter.NewCaseRequirementView(fixture.db)
+	construct(err)
 	clock := &admissionDBClock{at: admissionDBAt.Add(time.Minute)}
 	handler, err := application.NewJudgeActionAdmissionHandler(application.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
+		CaseRequirements:     caseRequirements,
 		Scopes:               scopes,
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,
@@ -369,6 +372,64 @@ func TestAdmissionOnRealPostgresNamesTheUnregisteredNodeOnlyForAZonedTenant(t *t
 	_, unzoned, _ := domestic.judge("SYN-NODE-SZX-GATE", "SYN-NODE-KUL-HUB")
 	if unzoned.CrossZone() != domain.CrossZoneUndetermined || unzoned.Answer() != domain.AdmissionNotGuarded || len(unzoned.Findings()) != 1 {
 		t.Fatalf("一条区域都没登的租户 = %s / %s %+v", unzoned.CrossZone(), unzoned.Answer(), unzoned.Findings())
+	}
+}
+
+// requireCase 登一条建案要求规则（显式 SQL：写口另有它自己的测试，这里只要册上那一行）。
+func (db *admissionDB) requireCase(direction string, required bool) {
+	db.t.Helper()
+	db.fixture.seed(db.t,
+		`INSERT INTO customs_compliance.case_requirement_rule
+			(tenant_id, jurisdiction_ref, direction, procedure_ref, required, basis)
+		 VALUES ($1, 'SYN-JUR-CN', $2, $3, $4, 'SYN-BASIS-SERVICE-TERMS')`,
+		admissionTenant, direction, admissionProcedure, required)
+}
+
+// 租户声明了出口要建案、却一条区域都没登（演示租户实走过的那一格）：不在册的包裹从上海往新加坡交出，跨区那一道答
+// 未配置并指名两端节点，不再静默放过。登了区域、仍没立案，跨区那一道答未决；立了案、门禁满足且全部放行才答放行。
+// 只登了「不要求」的租户仍是纯境内租户，这一道不列。
+func TestAdmissionOnRealPostgresGuardsCrossingForATenantThatDeclaredCasesRequired(t *testing.T) {
+	declared := newAdmissionDB(t)
+	declared.requireCase("EXPORT", true)
+	_, unzoned, id := declared.judge("SYN-NODE-SHA-HUB", "SYN-NODE-SIN-HUB")
+	if unzoned.CrossZone() != domain.CrossZoneUndetermined || unzoned.Answer() != domain.AdmissionNotConfigured {
+		t.Fatalf("声明要建案、零区域 = %s / %s %+v", unzoned.CrossZone(), unzoned.Answer(), unzoned.Findings())
+	}
+	cross := admissionFinding(t, unzoned, domain.CrossCustomsMovement)
+	expectAdmission(t, cross, domain.AdmissionNotConfigured, domain.CauseNodeZoneNotRegistered)
+	if sources := cross.Bases[0].Sources; len(sources) != 2 || sources[0] != "SYN-NODE-SHA-HUB" || sources[1] != "SYN-NODE-SIN-HUB" {
+		t.Fatalf("未配置要指名两端节点：%v", sources)
+	}
+	var recorded string
+	if err := declared.fixture.pool.QueryRow(t.Context(),
+		`SELECT answer FROM customs_compliance.action_admission_judgement WHERE tenant_id = $1 AND judgement_id = $2`,
+		admissionTenant, id).Scan(&recorded); err != nil || recorded != "NOT_CONFIGURED" {
+		t.Fatalf("判断册那一行要记未配置：%q / %v", recorded, err)
+	}
+
+	declared.demoZones()
+	declared.clock.at = declared.clock.at.Add(time.Minute)
+	_, zonedNoCase, _ := declared.judge("SYN-NODE-SHA-HUB", "SYN-NODE-SIN-HUB")
+	expectAdmission(t, admissionFinding(t, zonedNoCase, domain.CrossCustomsMovement), domain.AdmissionUndecided, domain.CauseCustomsScopeUnresolved)
+	if zonedNoCase.Answer().Admits() {
+		t.Fatalf("登了区域、没立案不得放过：%s", zonedNoCase.Answer())
+	}
+
+	declared.inUnit()
+	declared.gate("LOADING_DEPARTURE", true, nil)
+	declared.gate("CROSS_CUSTOMS_MOVEMENT", true, map[string]string{"SYN-PRE-EXPORT-DECL-RELEASED": "MET"})
+	declared.release("SYN-SRC-FULL-DECLARED", "FULL", admissionDBAt.Add(-time.Hour), false)
+	_, admitted, _ := declared.judge("SYN-NODE-SHA-HUB", "SYN-NODE-SIN-HUB")
+	expectAdmission(t, admissionFinding(t, admitted, domain.CrossCustomsMovement), domain.AdmissionAdmitted, domain.CauseReleasedInFull)
+	if admitted.Answer() != domain.AdmissionAdmitted {
+		t.Fatalf("立案、门禁满足、全部放行 = %s %+v", admitted.Answer(), admitted.Findings())
+	}
+
+	notRequired := newAdmissionDB(t)
+	notRequired.requireCase("EXPORT", false)
+	_, domestic, _ := notRequired.judge("SYN-NODE-SHA-HUB", "SYN-NODE-SIN-HUB")
+	if domestic.Answer() != domain.AdmissionNotGuarded || len(domestic.Findings()) != 1 {
+		t.Fatalf("只登了不要求的租户 = %s %+v", domestic.Answer(), domestic.Findings())
 	}
 }
 

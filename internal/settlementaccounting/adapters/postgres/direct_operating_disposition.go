@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -30,21 +31,27 @@ func (repository *DirectOperatingDispositions) SaveDirectOperatingDisposition(
 	basis domain.OperatingBasis,
 	disposition string,
 	reason string,
+	segments []ports.SegmentGap,
 	at time.Time,
 ) error {
 	executor, err := repository.db.RequireExecutor(ctx)
 	if err != nil {
 		return fmt.Errorf("save direct operating disposition: %w", err)
 	}
+	named, err := json.Marshal(segmentGapRows(segments))
+	if err != nil {
+		return fmt.Errorf("save direct operating disposition: segments: %w", err)
+	}
 	if _, err := executor.Exec(ctx,
 		`INSERT INTO settlement_accounting.direct_operating_disposition
-			(tenant_id, scope_ref, basis, disposition, reason, recorded_at)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+			(tenant_id, scope_ref, basis, disposition, reason, segments, recorded_at)
+		 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
 		 ON CONFLICT (tenant_id, scope_ref, basis) DO UPDATE
 		    SET disposition = EXCLUDED.disposition,
 		        reason = EXCLUDED.reason,
+		        segments = EXCLUDED.segments,
 		        recorded_at = EXCLUDED.recorded_at`,
-		tenant.String(), scope, basis.String(), disposition, reason, at.UTC(),
+		tenant.String(), scope, basis.String(), disposition, reason, string(named), at.UTC(),
 	); err != nil {
 		return fmt.Errorf("save direct operating disposition: %w", err)
 	}
@@ -101,6 +108,33 @@ func (repository *DirectOperatingDispositions) deleteResults(
 		return fmt.Errorf("drop operating result: %w", err)
 	}
 	return nil
+}
+
+// segmentGapRow 是 segments 那一列里一项的线上形状。
+type segmentGapRow struct {
+	Segment    string `json:"segment"`
+	Reason     string `json:"reason"`
+	Occurrence string `json:"occurrence,omitempty"`
+}
+
+func segmentGapRows(gaps []ports.SegmentGap) []segmentGapRow {
+	rows := make([]segmentGapRow, 0, len(gaps))
+	for _, gap := range gaps {
+		rows = append(rows, segmentGapRow{Segment: gap.Segment, Reason: gap.Reason, Occurrence: gap.Occurrence})
+	}
+	return rows
+}
+
+func segmentGapsFrom(raw []byte) ([]ports.SegmentGap, error) {
+	var rows []segmentGapRow
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		return nil, err
+	}
+	gaps := make([]ports.SegmentGap, 0, len(rows))
+	for _, row := range rows {
+		gaps = append(gaps, ports.SegmentGap{Segment: row.Segment, Reason: row.Reason, Occurrence: row.Occurrence})
+	}
+	return gaps, nil
 }
 
 var _ ports.DirectOperatingDispositionStore = (*DirectOperatingDispositions)(nil)

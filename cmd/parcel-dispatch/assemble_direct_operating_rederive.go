@@ -13,8 +13,8 @@ import (
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 )
 
-// directOperatingRederiveBeat 每一拍把一份还没走完的直接成本毛利重算请求推进一批（登了换算、分摊规则或分法之后由登记口
-// 记下）。认领、这一批的派生与游标在同一笔事务里：一批没做完就回滚，游标停在上一批，下一拍原样再来。它在旁拍里跑——
+// directOperatingRederiveBeat 每一拍先重算按段记下的请求（段的采用、解除、关段或发生项变了），再把一份还没走完的整户重算请求
+// 推进一批（登了换算、分摊规则或分法之后由登记口记下）。认领、这一批的派生与游标在同一笔事务里：一批没做完就回滚，游标停在上一批，下一拍原样再来。它在旁拍里跑——
 // 一批要派生几百件，挂在派发那一拍后面，各上下文的事件派发都得陪它等。
 type directOperatingRederiveBeat struct {
 	advance    *saapplication.AdvanceDirectOperatingRederiveHandler
@@ -53,5 +53,10 @@ func rederiveDirectOperatingOnBeat(db *bentopg.DB, outboxStore *outbox.Store, cl
 	if err != nil {
 		return directOperatingRederiveBeat{}, fmt.Errorf("parcel-dispatch: %w", err)
 	}
+	segments, err := directoperating.ParcelSegments(db)
+	if err != nil {
+		return directOperatingRederiveBeat{}, fmt.Errorf("parcel-dispatch: rederive segments: %w", err)
+	}
+	advance.WithSegments(requests, segments)
 	return directOperatingRederiveBeat{advance: advance, transactor: db.Transactor()}, nil
 }

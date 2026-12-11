@@ -88,6 +88,17 @@ type ChargeOccurrenceInvalidationResult struct {
 	record       ports.ChargeOccurrenceRecord
 	hasRecord    bool
 	continuation string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result ChargeOccurrenceInvalidationResult) NotAcceptedCause() string { return result.cause }
+func (result ChargeOccurrenceInvalidationResult) NotAcceptedField() string { return result.field }
+
+func invalidationNotAccepted(cause, field string) ChargeOccurrenceInvalidationResult {
+	return ChargeOccurrenceInvalidationResult{outcome: ChargeOccurrenceInvalidationNotAccepted, cause: cause, field: field}
 }
 
 func (result ChargeOccurrenceInvalidationResult) Outcome() ChargeOccurrenceInvalidationOutcome {
@@ -132,21 +143,24 @@ func (handler *InvalidateChargeOccurrenceHandler) Invalidate(
 	ctx context.Context,
 	command InvalidateChargeOccurrenceCommand,
 ) (ChargeOccurrenceInvalidationResult, error) {
+	if strings.TrimSpace(command.TenantID.String()) == "" {
+		return invalidationNotAccepted("请求没带租户", ""), nil
+	}
 	occurrenceRef, err := domain.NewChargeOccurrenceReference(command.Occurrence)
-	if err != nil || strings.TrimSpace(command.TenantID.String()) == "" {
-		return ChargeOccurrenceInvalidationResult{outcome: ChargeOccurrenceInvalidationNotAccepted}, nil
+	if err != nil {
+		return invalidationNotAccepted("没填费用发生", "occurrence"), nil
 	}
 	named, err := domain.NewOccurrenceValidityVersion(command.Version)
 	if err != nil {
-		return ChargeOccurrenceInvalidationResult{outcome: ChargeOccurrenceInvalidationNotAccepted}, nil
+		return invalidationNotAccepted("没填要失效的那一版", "version"), nil
 	}
 	basis, err := domain.NewOccurrenceBasisReference(command.Basis)
 	if err != nil {
-		return ChargeOccurrenceInvalidationResult{outcome: ChargeOccurrenceInvalidationNotAccepted}, nil
+		return invalidationNotAccepted("没填失效依据", "basis"), nil
 	}
 	operator, err := domain.NewRegistrantReference(command.Operator)
 	if err != nil {
-		return ChargeOccurrenceInvalidationResult{outcome: ChargeOccurrenceInvalidationNotAccepted}, nil
+		return invalidationNotAccepted("操作人标识不成立", ""), nil
 	}
 	continuation := chargeOccurrenceContinuation("CHARGE_OCCURRENCE_INVALIDATION", command.TenantID.String(), occurrenceRef.String())
 

@@ -1,4 +1,4 @@
-package main
+package governanceregistration
 
 import (
 	"bytes"
@@ -14,9 +14,8 @@ import (
 // 字段名不得静默变成「没给」）、有构造门的标识在这里就拒、其余内容原样递给领域门
 // ——九件缺一、恢复四件那类判据在域，这里绝不代填。
 //
-// 输入里没有任何通道技术身份字段：那是身份双轨的第①轨，由入口自取（见 main.go
-// 的 currentChannelIdentity），不可由参数传入或覆盖；这里翻译的 executedBy /
-// decidedBy 是第②轨——登记内容，册面语义是「登记者声明了谁」。
+// 输入里没有任何通道技术身份字段：那是身份双轨的第①轨，由入口自取（见 Channel），不可由输入传入或覆盖；这里翻译的
+// executedBy / decidedBy 是第②轨——登记内容，册面语义是「登记者声明了谁」。
 
 type authorityIntervalDocument struct {
 	ObjectScope string     `json:"objectScope"`

@@ -162,6 +162,9 @@ type legEvaluation struct {
 	hasPolicy     bool
 	evaluation    ppdomain.PricingEvaluation
 	hasEvaluation bool
+	// unresolved 与 cited 只在没解出方案时在场：哪一种缺、缺的那份引用。缺依据（unresolved 空）不带引用。
+	unresolved nrports.CandidateCostPendingCause
+	cited      string
 }
 
 // LoadCandidateCosts 逐候选逐段取评价并按决定四合成（nrports.RouteCandidateCostSource）。
@@ -218,13 +221,16 @@ func (adapter *RouteCandidateCostAdapter) LoadCandidateCosts(
 		if err != nil {
 			return none, err
 		}
+		if pending != nil {
+			out.Pending = append(out.Pending, *pending)
+		}
 		for _, citation := range citations {
 			out.Citations = append(out.Citations, nrports.CandidateLegCostCitation{
 				Candidate: path.Candidate, PlannedLegCostCitation: citation,
 			})
 		}
 		switch {
-		case pending:
+		case pending != nil:
 			fact, err := nrdomain.NewPendingCandidateCost(path.Candidate)
 			if err != nil {
 				return none, err
@@ -294,6 +300,7 @@ func (adapter *RouteCandidateCostAdapter) resolveLegs(
 				}
 				if !found {
 					// 政策版本在而正文没登：缺依据，待判断。
+					entry.unresolved, entry.cited = nrports.CostPendingPolicyTextMissing, basis.Reference
 					legs = append(legs, entry)
 					continue
 				}
@@ -311,6 +318,7 @@ func (adapter *RouteCandidateCostAdapter) resolveLegs(
 			}
 			if !found {
 				// 引用指名的方案不在册：补登即出价，归待判断。
+				entry.unresolved, entry.cited = nrports.CostPendingPlanNotRegistered, planRef
 				legs = append(legs, entry)
 				continue
 			}
@@ -461,68 +469,100 @@ func estimateReference(key nrdomain.InitialRouteJudgmentKey) string {
 	return "route-cost-" + hex.EncodeToString(digest[:8])
 }
 
-// compose 把一条候选的逐段作答折成出处列表、合成金额（nil 即没合出来）与「是否待判断」。
+// compose 把一条候选的逐段作答折成出处列表、合成金额（nil 即没合出来）与待判断的头一处缺口（nil 即不待判断）。
 // 任一段待判断即整体待判断；没有待判断也没有金额即整体不可计价；全段已计价则不舍入
 // 求和、按比较币种最小币单位取整一次。
 func (adapter *RouteCandidateCostAdapter) compose(
 	legs []legEvaluation,
 	hasComparison bool,
 	basis nrdomain.ParcelFactsBasis,
-) ([]nrdomain.PlannedLegCostCitation, *int64, string, bool, error) {
+) ([]nrdomain.PlannedLegCostCitation, *int64, string, *nrports.CandidateLegCostPending, error) {
 	var citations []nrdomain.PlannedLegCostCitation
 	var sum ppdomain.Money
 	sumStarted := false
 	// 一段都没有（单节点候选的交付范围没解析出来，交付段不成）：没有东西可比，整体不可计价；它在区域那一层已出局。
 	if len(legs) == 0 {
-		return nil, nil, "", false, nil
+		return nil, nil, "", nil, nil
 	}
 	for _, leg := range legs {
 		if !leg.hasEvaluation {
-			return nil, nil, "", true, nil
+			return nil, nil, "", unevaluatedLeg(leg, basis), nil
 		}
 		switch leg.evaluation.Status() {
 		case ppdomain.EvaluationCompleted:
 			amount, ok := comparisonAmountOf(leg.evaluation)
 			if !ok {
-				return nil, nil, "", false, fmt.Errorf("%w: completed evaluation %s carries no total",
+				return nil, nil, "", nil, fmt.Errorf("%w: completed evaluation %s carries no total",
 					errUntranslatableEvaluation, leg.evaluation.ID())
 			}
 			if sumStarted {
 				if amount.Currency().String() != sum.Currency().String() {
 					if hasComparison {
 						// 声明了比较币种时提供方各段应齐币种——不一致是桥接不出，不是缺依据。
-						return nil, nil, "", false, fmt.Errorf("%w: leg %d compared in %s while others in %s",
+						return nil, nil, "", nil, fmt.Errorf("%w: leg %d compared in %s while others in %s",
 							errUntranslatableEvaluation, leg.ordinal, amount.Currency(), sum.Currency())
 					}
 					// 没登比较币种的退路：只在同币种下合成（ADR-0148 决定四.4），异币种即
 					// 停下不比——不换算、不编汇率。
-					return nil, nil, "", true, nil
+					return nil, nil, "", pendingLeg(leg, nrports.CostPendingLegCurrenciesDiffer, nil), nil
 				}
 				var err error
 				sum, err = sum.Add(amount)
 				if err != nil {
-					return nil, nil, "", false, fmt.Errorf("sum leg amounts: %w", err)
+					return nil, nil, "", nil, fmt.Errorf("sum leg amounts: %w", err)
 				}
 			} else {
 				sum, sumStarted = amount, true
 			}
 			citation, err := citationOf(leg, amount, basis)
 			if err != nil {
-				return nil, nil, "", false, err
+				return nil, nil, "", nil, err
 			}
 			citations = append(citations, citation)
 		case ppdomain.EvaluationPending:
-			return nil, nil, "", true, nil
+			issues := make([]string, 0, len(leg.evaluation.Issues()))
+			for _, issue := range leg.evaluation.Issues() {
+				issues = append(issues, issue.Code())
+			}
+			return nil, nil, "", pendingLeg(leg, nrports.CostPendingEvaluationPending, issues), nil
 		default:
 			// 不可计价 / 冲突 / 失败：改价卡或候选集合的事，不是等——整体不可计价。
-			return nil, nil, "", false, nil
+			return nil, nil, "", nil, nil
 		}
 	}
 	minor, err := minorUnitsOnce(sum)
 	if err != nil {
-		return nil, nil, "", false, err
+		return nil, nil, "", nil, err
 	}
-	return citations, &minor, sum.Currency().String(), false, nil
+	return citations, &minor, sum.Currency().String(), nil, nil
+}
+
+// unevaluatedLeg 说出一段为什么没评价：没解出方案按解析时停在哪一步（没挂依据、政策没登正文、方案不在册）；方案在而
+// 没有包裹事实是一段都没问；两样都在是卡要的那一格这一段没有。各格对应不同的登记，压成一格人就不知道该去哪一页。
+func unevaluatedLeg(leg legEvaluation, basis nrdomain.ParcelFactsBasis) *nrports.CandidateLegCostPending {
+	switch {
+	case !leg.hasPlan && leg.unresolved != "":
+		pending := pendingLeg(leg, leg.unresolved, nil)
+		pending.Plan = leg.cited
+		return pending
+	case !leg.hasPlan:
+		return pendingLeg(leg, nrports.CostPendingLegBasisMissing, nil)
+	case !basis.PricesACandidate():
+		return pendingLeg(leg, nrports.CostPendingParcelFactsMissing, nil)
+	default:
+		return pendingLeg(leg, nrports.CostPendingLegInputIncomplete, nil)
+	}
+}
+
+func pendingLeg(leg legEvaluation, cause nrports.CandidateCostPendingCause, issues []string) *nrports.CandidateLegCostPending {
+	pending := &nrports.CandidateLegCostPending{
+		Candidate: leg.candidate, Ordinal: leg.ordinal, Cause: cause, Issues: issues,
+	}
+	if leg.hasPlan {
+		reference := leg.plan.Reference()
+		pending.Plan = reference.ID() + "/" + reference.Version()
+	}
+	return pending
 }
 
 // comparisonAmountOf 取该段的比较金额：声明了比较币种时用全精度比较值（不过卡的取整点）；

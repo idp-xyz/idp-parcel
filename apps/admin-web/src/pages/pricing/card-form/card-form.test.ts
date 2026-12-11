@@ -174,11 +174,33 @@ function rejectsSeries(workbook: PriceCardWorkbook) {
   );
 }
 
-test('多一条参考序列、种类不是燃油、或没有百分比费用在读：表单不表达，不交少了绑定的卡', () => {
-  const extra = full03Workbook();
-  extra.sheets.reference_series.push({ kind: 'EXCHANGE_RATE', seriesId: 'SYN-SERIES-FX-01' });
-  rejectsSeries(extra);
+test('汇率序列收进参考数据那一步，生成时照原样写回 reference_series', () => {
+  const workbook = full03Workbook();
+  workbook.sheets.reference_series.push({ kind: 'EXCHANGE_RATE', seriesId: 'SYN-SERIES-FX-01' });
+  const state = workbookToForm(workbook);
+  equal(state.refs.exchangeRateSeries, 'SYN-SERIES-FX-01');
+  assertSameWorkbook(formToWorkbook(state, spec).workbook, workbook);
 
+  state.refs.exchangeRateSeries = '';
+  deepEqual(
+    formToWorkbook(state, spec).workbook.sheets.reference_series.map((row) => row.kind),
+    ['FUEL_RATE'],
+  );
+});
+
+test('两条汇率序列表单不表达，不替人挑一条', () => {
+  const workbook = full03Workbook();
+  workbook.sheets.reference_series.push(
+    { kind: 'EXCHANGE_RATE', seriesId: 'SYN-SERIES-FX-01' },
+    { kind: 'EXCHANGE_RATE', seriesId: 'SYN-SERIES-FX-02' },
+  );
+  throws(
+    () => workbookToForm(workbook),
+    (error: unknown) => error instanceof NotRepresentable && error.message === '表单只表达一条汇率序列',
+  );
+});
+
+test('多一条燃油序列、或没有百分比费用在读：表单不表达，不交少了绑定的卡', () => {
   const anotherFuel = full03Workbook();
   anotherFuel.sheets.reference_series.push({ kind: 'FUEL_RATE', seriesId: 'SYN-SERIES-FUEL-FULL-02' });
   rejectsSeries(anotherFuel);
@@ -251,7 +273,7 @@ function costCardState(): CardFormState {
   });
   state.base = { family: 'WEIGHT_ZONE', rows };
   state.weight = { method: 'ACTUAL_ONLY', divisor: '', lengthUnit: '', chargeable: [newSegment({ mode: 'CEILING', increment: '0.5' })], volumetric: [newSegment()] };
-  state.amountRounding = { enabled: true, mode: 'HALF_UP', increment: '0.01', points: ['TOTAL'] };
+  state.amountRounding = { mode: 'HALF_UP', increment: '0.01', points: ['TOTAL'] };
   state.refs.zoneCatalogue = 'SYN-CAT-ZONE-CN-SG';
   Object.assign(state.idHints, {
     table: 'SYN-TABLE-CN-SG-COST-01',
@@ -969,4 +991,23 @@ test('工作簿：票级聚合方式与进位点随规格口往返，不预选',
   const missing = validateAll(blank, upgraded).map((issue) => issue.field);
   ok(missing.includes('basics.shipmentWeightAggregation'));
   ok(!('shipmentWeightAggregation' in cardRowsOf(formToWorkbook(state, spec).workbook)));
+});
+
+test('金额取整必填：三格空着各报一条，不预填', () => {
+  const blank = emptyState();
+  deepEqual(blank.amountRounding, { mode: '', increment: '', points: [] });
+  const fields = validateStep('bounds', blank, spec).map((issue) => issue.field);
+  ok(fields.includes('rounding.mode'), fields.join());
+  ok(fields.includes('rounding.increment'), fields.join());
+  ok(fields.includes('rounding.points'), fields.join());
+  deepEqual(validateStep('bounds', sampleState(), spec), []);
+});
+
+test('改出新版时原卡没写金额取整：三格留空，在「总额上下限」那一步报字段错，不默默放过', () => {
+  const original = full03Workbook();
+  const card = original.sheets.card.map((row) => (String(row.field).startsWith('amountRounding') ? { ...row, value: null } : row));
+  const state = workbookAsNewVersion({ ...original, sheets: { ...original.sheets, card } });
+  deepEqual(state.amountRounding, { mode: '', increment: '', points: [] });
+  const bounds = validateAll(state, spec).filter((issue) => issue.where === '金额取整').map((issue) => issue.field);
+  deepEqual(bounds.sort(), ['rounding.increment', 'rounding.mode', 'rounding.points']);
 });

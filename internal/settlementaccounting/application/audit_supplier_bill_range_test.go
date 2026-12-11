@@ -29,6 +29,7 @@ func rangeCommand(
 		Decision: billValue(t, domain.NewAuditDecisionID, decision),
 		Verdict:  verdict,
 		Range:    span,
+		Actor:    billValue(t, domain.NewAuditorReference, testAuditor),
 	}
 	if basis != "" {
 		command.Basis = billValue(t, domain.NewAuditBasisReference, basis)
@@ -72,8 +73,8 @@ func TestALineIsAuditedInRangesWithThreeVerdicts(t *testing.T) {
 	if disputed.Outcome() != application.AuditDisputeRecorded || rejected.Outcome() != application.AuditRejectionRecorded {
 		t.Fatalf("dispute = %q reject = %q", disputed.Outcome(), rejected.Outcome())
 	}
-	if decision, has := disputed.Decision(); !has || decision.Decision.Auditor().String() != "auditor-1" {
-		t.Fatalf("争议没带回决定或没记审核授权方：%+v", decision)
+	if decision, has := disputed.Decision(); !has || decision.Decision.Auditor().String() != testAuditor {
+		t.Fatalf("争议没带回决定或没记提交的审核人：%+v", decision)
 	}
 	if len(fixture.payables.records) != 1 || len(fixture.numbers.requestsOf(domain.AuditedPayableDocumentNumberType.Code)) != 1 {
 		t.Fatal("争议或拒绝形成了应付或取了号")
@@ -207,5 +208,30 @@ func TestTheCeilingComparesTheLineNotTheRange(t *testing.T) {
 	result := auditOnce(t, fixture, rangeCommand(t, "line-1", "reject", domain.AuditRejected, 100, 200, "b", ""))
 	if result.Outcome() != application.AuditUndecided || result.UndecidedReason() != application.AuditAuthorityUnconfigured {
 		t.Fatalf("无授权不得拒绝：outcome = %q reason = %q", result.Outcome(), result.UndecidedReason())
+	}
+}
+
+// Covers: 审核授权给的是人——持审核授予、却不是审核授权册上那位的操作者，通过与拒绝都答「不是审核人」并带回登记的审核人，不记决定、
+// 不形成应付、不取号；挂争议不是接受或拒绝，照旧记下，决定上记的是挂的那个人。
+func TestOnlyTheRegisteredAuditorPassesOrRejects(t *testing.T) {
+	fixture := receivedFixture(t)
+	other := billValue(t, domain.NewAuditorReference, "issuer-1#someone-else")
+	for name, verdict := range map[string]domain.AuditVerdict{"pass": domain.AuditPassed, "reject": domain.AuditRejected} {
+		command := rangeCommand(t, "line-1", "by-other-"+name, verdict, 0, 1000, "basis", "")
+		command.Actor = other
+		result := auditOnce(t, fixture, command)
+		if result.Outcome() != application.AuditActorNotAuditor || result.RegisteredAuditor().String() != testAuditor {
+			t.Fatalf("%s: outcome = %q registered = %q", name, result.Outcome(), result.RegisteredAuditor())
+		}
+	}
+	if len(fixture.payables.records) != 0 || len(fixture.numbers.requestsOf(domain.AuditedPayableDocumentNumberType.Code)) != 0 {
+		t.Fatal("不是审核人的那一次形成了应付或取了号")
+	}
+	dispute := rangeCommand(t, "line-1", "dispute-by-other", domain.AuditDisputed, 0, 1000, "weight-proof", "")
+	dispute.Actor = other
+	disputed := auditOnce(t, fixture, dispute)
+	if decision, has := disputed.Decision(); disputed.Outcome() != application.AuditDisputeRecorded || !has ||
+		decision.Decision.Auditor().String() != other.String() {
+		t.Fatalf("别人挂争议 = %q %+v", disputed.Outcome(), decision)
 	}
 }

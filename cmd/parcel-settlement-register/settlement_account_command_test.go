@@ -162,7 +162,7 @@ func TestTheCatalogueCommandsTranslateBeforeTheTransaction(t *testing.T) {
 		"tenantId": "SYN-T1",
 		"supplierId": "SUP-1",
 		"legalEntityId": "LE-1",
-		"auditorId": "AUDITOR-1"
+		"auditorId": "https://issuer.example#AUDITOR-1"
 	}`)
 	dispatch, err := commandFor(commandSupplierAuditAuthority, raw)
 	if err != nil || dispatch == nil {

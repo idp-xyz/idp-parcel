@@ -103,11 +103,14 @@ type ChannelTieRulingRequest struct {
 	RuledBy   string
 }
 
-// ChannelSelectionResult 交回择优停在哪一格，连同选中的候选（只在 ChannelSelectionSelected 与 ChannelSelectionRuled 两格在场）。
+// ChannelSelectionResult 交回择优停在哪一格，连同选中的候选（只在 ChannelSelectionSelected 与 ChannelSelectionRuled 两格在场）
+// 与这一次落下的那条决定（留痕装了才在场）。
 type ChannelSelectionResult struct {
 	outcome     ChannelSelectionOutcome
 	selected    domain.SelectedChannelCandidate
 	hasSelected bool
+	decision    domain.ChannelSelectionDecision
+	hasDecision bool
 }
 
 func (result ChannelSelectionResult) Outcome() ChannelSelectionOutcome {
@@ -117,6 +120,17 @@ func (result ChannelSelectionResult) Outcome() ChannelSelectionOutcome {
 // Selected 交回选中的候选（自动选出的，或裁决点名的），连同它按之出价的评价痕迹与费率引用；其余各格缺席。
 func (result ChannelSelectionResult) Selected() (domain.SelectedChannelCandidate, bool) {
 	return result.selected, result.hasSelected
+}
+
+// Decision 交回这一次比出来、落了库的那条决定：没选出时调用方据它说出每个候选为什么出局、指人去哪条决定接着办。留痕三件
+// 都没装时缺席。
+func (result ChannelSelectionResult) Decision() (domain.ChannelSelectionDecision, bool) {
+	return result.decision, result.hasDecision
+}
+
+func (result ChannelSelectionResult) withDecision(decision domain.ChannelSelectionDecision, recorded bool) ChannelSelectionResult {
+	result.decision, result.hasDecision = decision, recorded
+	return result
 }
 
 // Select 选出这一票该走的渠道，连同赢家按之出价的评价痕迹与费率引用（票 `label-channel/29`：建立面单
@@ -180,18 +194,18 @@ func (handler *SelectChannelCandidateHandler) run(
 		// 币种不齐（或日后其它「没比出来」的出口）：那一次没有比较发生，没有决定可记。
 		return none, err
 	}
-	decision, recordErr := handler.recordDecision(ctx, query, costs)
+	decision, recorded, recordErr := handler.recordDecision(ctx, query, costs)
 	if recordErr != nil {
 		return none, recordErr
 	}
 	if ruling != nil {
 		if outcome != ChannelSelectionCostTied {
-			return ChannelSelectionResult{outcome: ChannelSelectionRulingWithoutTie}, nil
+			return ChannelSelectionResult{outcome: ChannelSelectionRulingWithoutTie}.withDecision(decision, recorded), nil
 		}
 		ruled, err := domain.RuleChannelTie(decision, ruling.Candidate, ruling.Basis, ruling.RuledBy, handler.deps.Clock.Now())
 		switch {
 		case errors.Is(err, domain.ErrChannelTieRulingCandidateNotTied):
-			return ChannelSelectionResult{outcome: ChannelSelectionRulingCandidateNotTied}, nil
+			return ChannelSelectionResult{outcome: ChannelSelectionRulingCandidateNotTied}.withDecision(decision, recorded), nil
 		case err != nil:
 			return none, fmt.Errorf("rule channel tie: %w", err)
 		}
@@ -202,16 +216,16 @@ func (handler *SelectChannelCandidateHandler) run(
 		if err != nil {
 			return none, err
 		}
-		return ChannelSelectionResult{outcome: ChannelSelectionRuled, selected: selected, hasSelected: true}, nil
+		return ChannelSelectionResult{outcome: ChannelSelectionRuled, selected: selected, hasSelected: true}.withDecision(decision, recorded), nil
 	}
 	if outcome != ChannelSelectionSelected {
-		return ChannelSelectionResult{outcome: outcome}, nil
+		return ChannelSelectionResult{outcome: outcome}.withDecision(decision, recorded), nil
 	}
 	selected, err := selectedCandidateOf(winner, costs)
 	if err != nil {
 		return none, err
 	}
-	return ChannelSelectionResult{outcome: ChannelSelectionSelected, selected: selected, hasSelected: true}, nil
+	return ChannelSelectionResult{outcome: ChannelSelectionSelected, selected: selected, hasSelected: true}.withDecision(decision, recorded), nil
 }
 
 // selectedCandidateOf 把赢家与它在成本表上的那一份取值对上，带出评价痕迹与费率。找不到那一份是编排
@@ -245,28 +259,28 @@ func selectedCandidateOf(
 
 // recordDecision 把刚比过的这一批记成一条决定。四格由 FormChannelSelectionDecision 从同一份排序
 // 判出，编排不给结论——给了就有第二个口径。登记口写不进去即择优不算落定：同一事务里两者要么
-// 一起成立、要么一起消失。交回落下的那条决定；留痕三件都没装时交回零值。
+// 一起成立、要么一起消失。交回落下的那条决定；留痕三件都没装时交回零值与 false。
 func (handler *SelectChannelCandidateHandler) recordDecision(
 	ctx context.Context,
 	query ports.ChannelSelectionQuery,
 	costs []domain.ChannelCandidateCost,
-) (domain.ChannelSelectionDecision, error) {
+) (domain.ChannelSelectionDecision, bool, error) {
 	none := domain.ChannelSelectionDecision{}
 	deps := handler.deps
 	if deps.Decisions == nil && deps.DecisionIDs == nil && deps.Clock == nil {
-		return none, nil
+		return none, false, nil
 	}
 	if deps.Decisions == nil || deps.DecisionIDs == nil || deps.Clock == nil {
-		return none, ErrChannelSelectionRecordingMisconfigured
+		return none, false, ErrChannelSelectionRecordingMisconfigured
 	}
 
 	id, err := deps.DecisionIDs.NextChannelSelectionDecisionID(ctx)
 	if err != nil {
-		return none, fmt.Errorf("issue channel selection decision ID: %w", err)
+		return none, false, fmt.Errorf("issue channel selection decision ID: %w", err)
 	}
 	subject, err := domain.NewChannelSelectionSubject(query.Scope, query.Mapping)
 	if err != nil {
-		return none, fmt.Errorf("form channel selection subject: %w", err)
+		return none, false, fmt.Errorf("form channel selection subject: %w", err)
 	}
 	decision, err := domain.FormChannelSelectionDecision(domain.ChannelSelectionDecisionSpec{
 		ID:            id,
@@ -278,12 +292,12 @@ func (handler *SelectChannelCandidateHandler) recordDecision(
 		Costs:         costs,
 	})
 	if err != nil {
-		return none, fmt.Errorf("form channel selection decision: %w", err)
+		return none, false, fmt.Errorf("form channel selection decision: %w", err)
 	}
 	if _, err := deps.Decisions.Append(ctx, decision); err != nil {
-		return none, fmt.Errorf("record channel selection decision: %w", err)
+		return none, false, fmt.Errorf("record channel selection decision: %w", err)
 	}
-	return decision, nil
+	return decision, true, nil
 }
 
 // coversEveryCandidate 核对成本表逐格答过每一个候选。

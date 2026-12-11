@@ -128,41 +128,45 @@ func declaredMeasurementOf(facts psports.ChannelSelectionParcelFacts) (ppdomain.
 }
 
 // BuyPlanFor 交回这个候选择优那一刻按哪一版采购价卡出价，连同这一次对它评价的标识。范围或候选没登、那一刻一版都选不中
-// （没登、锁定的那一版已收尾），或同一方案两版同时选得中，都答没有登记报价表——那个候选带着`待判断`参选；两版同时选得中
-// 要到价卡页收尾一版，这里不挑新的那一版。
-func (source *RegisteredChannelPricing) BuyPlanFor(ctx context.Context, query psports.ChannelSelectionQuery, candidate psdomain.ChannelCandidateID) (ppdomain.PlanEvaluationTarget, bool, error) {
-	none := ppdomain.PlanEvaluationTarget{}
+// （没登、锁定的那一版已收尾）答没有登记报价表——那个候选带着`待判断`参选，补登取数或补卡就能出价；同一方案两版同时
+// 选得中答适用冲突——那个候选带着`冲突`参选，要人到价卡页把旧版收尾，这里不挑新的那一版。
+func (source *RegisteredChannelPricing) BuyPlanFor(ctx context.Context, query psports.ChannelSelectionQuery, candidate psdomain.ChannelCandidateID) (BuyPlanAnswer, error) {
+	unsourced := BuyPlanAnswer{Standing: BuyPlanUnsourced}
 	record, found, err := source.sourcings.FindCurrent(ctx, query.Tenant, query.Scope)
 	if err != nil {
-		return none, false, fmt.Errorf("load channel selection sourcing: %w", err)
+		return BuyPlanAnswer{}, fmt.Errorf("load channel selection sourcing: %w", err)
 	}
 	if !found {
-		return none, false, nil
+		return unsourced, nil
 	}
 	registered, named := record.Sourcing.CandidateSourcing(candidate)
 	if !named {
-		return none, false, nil
+		return unsourced, nil
 	}
 	tenant, err := ppdomain.NewTenantID(query.Tenant.String())
 	if err != nil {
-		return none, false, fmt.Errorf("%w: tenant: %v", ErrUntranslatableEvaluation, err)
+		return BuyPlanAnswer{}, fmt.Errorf("%w: tenant: %v", ErrUntranslatableEvaluation, err)
 	}
 	resolution, err := source.plans.ResolvePlanAt(ctx, tenant, registered.BuyPlan, registered.BuyPlanVersion, query.At)
 	if err != nil {
-		return none, false, fmt.Errorf("resolve buy plan %s@%s: %w", registered.BuyPlan, registered.BuyPlanVersion, err)
+		return BuyPlanAnswer{}, fmt.Errorf("resolve buy plan %s@%s: %w", registered.BuyPlan, registered.BuyPlanVersion, err)
 	}
-	if resolution.Outcome != ppports.PriceCardVersionInForce {
-		return none, false, nil
+	switch resolution.Outcome {
+	case ppports.PriceCardVersionInForce:
+	case ppports.PriceCardApplicabilityConflict:
+		return BuyPlanAnswer{Standing: BuyPlanApplicabilityConflict}, nil
+	default:
+		return unsourced, nil
 	}
 	plan := resolution.Plan
 	// 评价标识由（包裹，候选，择优时点）定：同一次择优重放得到同一个标识，两次择优各有各的。
 	id, err := ppdomain.NewEvaluationID("CHSEL/" + query.Parcel.String() + "/" + candidate.String() + "/" + strconv.FormatInt(query.At.UTC().UnixNano(), 10))
 	if err != nil {
-		return none, false, fmt.Errorf("%w: evaluation id: %v", ErrUntranslatableEvaluation, err)
+		return BuyPlanAnswer{}, fmt.Errorf("%w: evaluation id: %v", ErrUntranslatableEvaluation, err)
 	}
 	target, err := ppdomain.NewPlanEvaluationTarget(id, plan)
 	if err != nil {
-		return none, false, fmt.Errorf("%w: evaluation target: %v", ErrUntranslatableEvaluation, err)
+		return BuyPlanAnswer{}, fmt.Errorf("%w: evaluation target: %v", ErrUntranslatableEvaluation, err)
 	}
-	return target, true, nil
+	return BuyPlanAnswer{Standing: BuyPlanFound, Target: target}, nil
 }

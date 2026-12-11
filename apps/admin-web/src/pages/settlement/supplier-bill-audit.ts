@@ -5,8 +5,10 @@
 // 还空着的地方起依次排开——位置只让「不重叠」「再审只落在原争议之内」在结构上成立，不给人多一件要想的事。金额全程用 bigint，不经
 // 浮点；服务端照样判范围、已匹配金额与上限，这里只拦人能当场改的错。
 
+import { withNotAcceptedTail } from '../../components/registration/answer-rows';
 import { documentNumberAbsenceNote, numberingCollisionNote } from '../../vocabulary/document-numbering';
 import { labelFor } from '../../vocabulary/status';
+import { operatorSubjectOf } from '../operator-access/operator-names';
 import { majorAmountProblem, majorOfMinor, minorOfMajor } from './money';
 
 /** 审核结果的三种字面（领域 AuditVerdict）。 */
@@ -284,6 +286,11 @@ export interface RangedAuditAnswer {
   expectedAmount?: string;
   expectedPassedAmount?: string;
   undecidedReason?: string;
+  /** 只在 ACTOR_NOT_AUDITOR 时有：审核授权上登的那位操作者「发行方#sub」。 */
+  registeredAuditor?: string;
+  /** 只在 SOURCE_NOT_ACCEPTED 时有：后端说的哪一格不成立、为什么，原样示出。 */
+  cause?: string;
+  field?: string;
 }
 
 /** 审核答复里这几格说明库上刚落了一份决定或本来就有：重读这张账单（与应付册）。 */
@@ -293,17 +300,23 @@ const undecidedWords: Record<string, string> = {
   AUDIT_AUTHORITY_UNCONFIGURED: '这家供应商在这个公司主体下还没有登记审核人（审核授权未配置）',
   PAYABLE_ACCOUNT_UNCONFIGURED: '这家供应商在这个公司主体下还没有登记应付归集账户（未配置）',
   AUDIT_ESCALATION_UNCONFIGURED: '本公司还没有登记越权审核上限（未配置），不默认放行',
+  // 早先登成角色名或工号的那一行：后端比不了点下提交的是不是他。重登一条会换掉旧行。
+  AUDIT_AUTHORITY_NOT_OPERATOR: '审核授权登的不是操作者，按操作者重登一条',
 };
+
+/** 未受理点名的那一格在审核表上的名字。 */
+const auditFieldLabels: Record<string, string> = { line: '账单行', decision: '审核标识', resolvesDispute: '所解的争议' };
 
 /**
  * 审核口答复的那一句。segment 是表单上这一段的说法（例如「第 2 行 50.00 CNY」），money 是页面的金额写法（ops-ui 的
- * formatMoney），由调用方交进来，本文件不引 tsx。
+ * formatMoney），operatorName 把操作者标识说成人名（登了姓名示姓名），都由调用方交进来，本文件不引 tsx。
  */
 export function rangedAuditAnswerText(
   body: RangedAuditAnswer,
   segment: string,
   currency: string,
   money: (amount: string, currency: string) => string = (amount, unit) => `${amount} ${unit}`,
+  operatorName: (operator: string) => string = operatorSubjectOf,
 ): string {
   const payable = () => {
     const label = body.documentNumber ?? body.payable ?? '';
@@ -340,10 +353,18 @@ export function rangedAuditAnswerText(
           : '这一行对的那份预期成本已经被别的账单行通过过';
       return `${segment}没有通过：${bound}，再通过这一段就付超了。多半是同一笔钱被开了两次账单：这一段记争议或拒绝；真是另一笔钱，另登一份预期成本或承运商调整成本，以新版本重新登记账单再审。`;
     }
+    case 'ACTOR_NOT_AUDITOR': {
+      const who = body.registeredAuditor ? `登记的审核人（${operatorName(body.registeredAuditor)}）` : '登记的审核人';
+      return `${segment}没有记下：这家供应商在这个公司主体下，通过与拒绝只由${who}提交，你不是他。记争议不在此限。`;
+    }
     case 'AUDIT_MUST_ESCALATE':
       return `${segment}没有形成应付：这一行的金额超过本公司登记的越权审核上限，要升级审批。升级后由谁终审还没有定，这一段先停着。`;
     case 'SOURCE_NOT_ACCEPTED':
-      return `${segment}没有审核：找不到这张账单或这一行，或这一段不在这一行（再审要落在原争议之内）；刷新后重试。`;
+      return withNotAcceptedTail(
+        `${segment}没有审核：找不到这张账单或这一行，或这一段不在这一行（再审要落在原争议之内）；刷新后重试。`,
+        body,
+        auditFieldLabels,
+      );
     case 'AUDIT_UNDECIDED': {
       const reason = body.undecidedReason ? undecidedWords[body.undecidedReason] : undefined;
       return reason

@@ -78,13 +78,15 @@ var reachabilityAsOfReasons = asOfPendingReasons{
 	inputNotAccepted: ReachabilityAsOfInputNotAccepted,
 }
 
-// reachabilityStallReasons 是 network-routing 三种非「已判断」答复各自的未决原因。
+// reachabilityStallReasons 是 network-routing 各种非「已判断」答复各自的未决原因。
 //
 // 与第二阶段那一套同一机制：一张写明的表加一次查表，查不到就是端口交回了封闭集合以外的东西。
 // `请求冲突`与`未受理`要本方纠正这次请求，`未形成判断`才是等依赖——三者共用一格，前两者会被
-// 当成故障重试，而重试改不了一个拼错或冲突的请求。
+// 当成故障重试，而重试改不了一个拼错或冲突的请求。`未配置`单独一格，理由同财务控制那张表：
+// 它等租户登网络定义，按端口的格折，不按提供方原因的名字折。
 var reachabilityStallReasons = map[ports.ReachabilityOutcome]JudgmentPendingReason{
 	ports.ReachabilityNotFormed:          ReachabilityJudgmentNotFormed,
+	ports.ReachabilityNotConfigured:      ReachabilityNetworkNotConfigured,
 	ports.ReachabilityRequestConflict:    ReachabilityRequestConflict,
 	ports.ReachabilityRequestNotAccepted: ReachabilityRequestNotAccepted,
 }
@@ -97,8 +99,8 @@ type AdvanceAcceptanceJudgmentHandler struct {
 	clock        ports.Clock
 }
 
-// requests 只在`判断时点未配置`那一停上用到：把`等待运营登记`的等待态在决定之前落库
-// （ADR-0094 Decision 五）。判断本身仍经 recorder 记到任务上，不经聚合——本步不形成决定，
+// requests 除了读这一版的地理投影，只在续办路径为`等待运营登记`的那几停上用到——`判断时点未配置`与网络路由答
+// `未配置`——把等待态在决定之前落库（ADR-0094 Decision 五）。判断本身仍经 recorder 记到任务上，不经聚合——本步不形成决定，
 // 也不该为了记一条判断去重写整份委托。
 func NewAdvanceAcceptanceJudgmentHandler(
 	commercial ports.CommercialBasisResolver,
@@ -185,11 +187,18 @@ func (handler *AdvanceAcceptanceJudgmentHandler) Handle(
 		return handler.undecided(ctx, command, ReachabilityAuthorityUnavailable, attemptDetail{}), nil
 	}
 	if assessment.Outcome != ports.ReachabilityAssessed {
-		reason, ok := reachabilityStallReasons[assessment.Outcome]
+		stall, ok := reachabilityStallReasons[assessment.Outcome]
 		if !ok {
 			return AdvanceAcceptanceJudgmentResult{}, ErrUnexpectedAssessmentOutcome
 		}
-		return handler.undecided(ctx, command, reason, attemptDetail{}), nil
+		// 与时点那一支同一道护栏：续办路径为`等待运营登记`的格（网络定义未配置）先把等待态落库再交回原因，否则等待态
+		// 随回滚蒸发、队列列不出它；其余格 awaitOperatorRegistration 原样交回、不碰聚合。按续办路径挑，不按端口格的名字挑。
+		reason, product, err := awaitOperatorRegistration(
+			ctx, handler.requests, command.Identity, command.SubmissionVersion, stall)
+		if err != nil {
+			return AdvanceAcceptanceJudgmentResult{}, err
+		}
+		return handler.undecided(ctx, command, reason, attemptDetail{serviceProduct: product}), nil
 	}
 	judgment := assessment.Judgment.FormedUnder(adopted.snapshot.ResolutionID())
 	// 判断没能记到任务上就不算推进。交回一个没记下的判断，接受那一步会引用一条查不回来

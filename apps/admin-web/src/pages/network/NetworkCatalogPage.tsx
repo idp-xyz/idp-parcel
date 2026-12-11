@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { useAddressKeyword, type WorkbenchColumn } from '../../templates';
-import { MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
+import type { GuidedFormValues } from '../../components/guided-form/guided-forms';
 import { labelFor } from '../../vocabulary/status';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState, formatInstant, formatRange } from '../catalogue-view';
@@ -26,9 +27,12 @@ import {
   keywordPlaceholders,
   networkCatalogFamilies,
   problemNote,
+  registrationFormHints,
   registrationSnapshotHints,
   registrationTitles,
 } from './presentation';
+import { networkRegistrationForm, networkSnapshotOf, nextVersionValues, type NetworkFormChoices } from './registration-forms';
+import { useNetworkFormChoices } from './use-network-choices';
 import { adjustmentWindowOf, calendarContentLines, timeZoneLabel, validityOf, versionWord } from './network-rows';
 import { placeLabel, placePairLabel, type PlaceNameIndex } from './place-names';
 import { usePlaceNames } from './use-place-names';
@@ -215,12 +219,15 @@ function NetworkDetail({
   names,
   onClose,
   onRefresh,
+  onNewVersion,
 }: {
   family: NetworkCatalogFamily;
   row: Row;
   names: PlaceNameIndex;
   onClose: () => void;
   onRefresh: () => void;
+  /** 没有登记册写授予时不给，按钮不摆。 */
+  onNewVersion?: () => void;
 }) {
   const title = identityText(row, family, names);
   return (
@@ -245,6 +252,13 @@ function NetworkDetail({
         { label: '生效起点', value: row.effectiveFrom },
         { label: '截止', value: row.effectiveTo },
       ])}
+      actions={
+        onNewVersion ? (
+          <Button variant="outline" size="sm" onClick={onNewVersion}>
+            照这一版改出新版
+          </Button>
+        ) : undefined
+      }
       onClose={onClose}
     >
       {family === 'line' ? <LineLegsSection row={row} onRegistered={onRefresh} /> : null}
@@ -261,7 +275,7 @@ function rowOf(family: NetworkCatalogFamily, record: NetworkVersionRecord): Row 
   return { ...record, key: `${family}:${identity}@${record.version}` };
 }
 
-function NetworkCatalogTable() {
+function NetworkCatalogTable({ onNewVersion }: { onNewVersion?: (family: NetworkCatalogFamily, values: GuidedFormValues) => void }) {
   const [familyId, setFamilyId] = useState<NetworkCatalogFamily>('node');
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = networkCatalogConditions(familyId, { q: useSettledKeyword(keyword) });
@@ -294,7 +308,16 @@ function NetworkCatalogTable() {
       columns={columnsOf(familyId, names)}
       sortAccessors={{ code: { value: (row) => row.code ?? row.targetCode } }}
       defaultSort={{ key: 'code', dir: 1 }}
-      renderDetail={(row, close) => <NetworkDetail family={familyId} row={row} names={names} onClose={close} onRefresh={retry} />}
+      renderDetail={(row, close) => (
+        <NetworkDetail
+          family={familyId}
+          row={row}
+          names={names}
+          onClose={close}
+          onRefresh={retry}
+          onNewVersion={onNewVersion ? () => onNewVersion(familyId, nextVersionValues(familyId, row, rows)) : undefined}
+        />
+      )}
       onRefresh={retry}
       pagination={pagination}
       viewState={catalogueViewState(answer, rows.length, retry, {
@@ -309,17 +332,44 @@ function NetworkCatalogTable() {
 }
 
 // 登记签装本页读签的同六族——服务区域的登记面随它的读面归专页,写签不比读签多铺一族:
-// 那会让同一本册在两处都能登,而其中一处的页面上根本看不到登进去的结果。
-const registrationTargets: RegistrationTarget[] = networkCatalogFamilies.map((family) => ({
-  id: family,
-  label: familyLabels[family],
-  title: registrationTitles[family],
-  endpoint: `POST ${networkRegistrationEndpoints[family]}`,
-  snapshotHint: registrationSnapshotHints[family],
-  submit: (snapshot) => registerNetworkCatalogVersion(family, snapshot),
-  outcomeLabels: registrationOutcomeLabels,
-  refusalReasonLabels: registrationRefusalReasonLabels,
-}));
+// 那会让同一本册在两处都能登,而其中一处的页面上根本看不到登进去的结果。各族逐格填写，JSON 原文收进表单底下的折叠框。
+function registrationTargetsOf(choices: NetworkFormChoices): RegistrationTarget[] {
+  return networkCatalogFamilies.map((family) => ({
+    id: family,
+    label: familyLabels[family],
+    title: registrationTitles[family],
+    endpoint: `POST ${networkRegistrationEndpoints[family]}`,
+    snapshotHint: registrationFormHints[family],
+    form: networkRegistrationForm(family, choices),
+    snapshotFallback: registrationSnapshotHints[family],
+    submit: (snapshot) => registerNetworkCatalogVersion(family, networkSnapshotOf(family, snapshot)),
+    outcomeLabels: registrationOutcomeLabels,
+    refusalReasonLabels: registrationRefusalReasonLabels,
+  }));
+}
+
+/** 「照这一版改出新版」带进登记签的那一份：哪一族、预填什么；序号每次加一，登记签据此整个重建。 */
+interface NewVersionSeed {
+  family: NetworkCatalogFamily;
+  values: GuidedFormValues;
+  serial: number;
+}
+
+function NetworkRegistrationTab({ seed }: { seed: NewVersionSeed | null }) {
+  const choices = useNetworkFormChoices();
+  const targets = useMemo(() => registrationTargetsOf(choices), [choices]);
+  return (
+    <MultiRegistrationPanel
+      // 换一次预填就重建：上一份的草稿与答复不留在新的一份旁边。
+      key={seed?.serial ?? 0}
+      moduleId="network-catalog"
+      targets={targets}
+      problemNote={problemNote}
+      seedTargetId={seed?.family}
+      prefillByTarget={seed ? { [seed.family]: seed.values } : undefined}
+    />
+  );
+}
 
 /**
  * 网络与网点：逐族查阅版本，外加登记签（ADR-0085）。
@@ -329,22 +379,30 @@ const registrationTargets: RegistrationTarget[] = networkCatalogFamilies.map((fa
  */
 export function NetworkCatalogPage() {
   const mayWrite = useMayWriteRegistry();
+  const [tab, setTab] = useState('catalog');
+  const [seed, setSeed] = useState<NewVersionSeed | null>(null);
+  const startNewVersion = (family: NetworkCatalogFamily, values: GuidedFormValues) => {
+    setSeed((previous) => ({ family, values, serial: (previous?.serial ?? 0) + 1 }));
+    setTab('register');
+  };
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="catalog" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="catalog">网络与网点</TabsTrigger>
-          {mayWrite ? <TabsTrigger value="register">新增或更新</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent value="catalog" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <NetworkCatalogTable />
-        </TabsContent>
-        {mayWrite ? (
-          <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <MultiRegistrationPanel moduleId="network-catalog" targets={registrationTargets} problemNote={problemNote} />
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs value={mayWrite ? tab : 'catalog'} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="catalog">网络与网点</TabsTrigger>
+            {mayWrite ? <TabsTrigger value="register">新增或更新</TabsTrigger> : null}
+          </TabsList>
+          <TabsContent value="catalog" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <NetworkCatalogTable onNewVersion={mayWrite ? startNewVersion : undefined} />
           </TabsContent>
-        ) : null}
-      </Tabs>
-    </div>
+          {mayWrite ? (
+            <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <NetworkRegistrationTab seed={seed} />
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

@@ -178,6 +178,79 @@ func (registration transactionalConflictSignalRuleRegistration) Handle(
 		})
 }
 
+type transactionalDepartureGateSignalRuleRegistration struct {
+	transactor bentoapp.Transactor
+	inner      *visibilityapp.CatalogRegistration
+}
+
+var _ visibilityhttp.DepartureGateSignalRuleRegistrar = transactionalDepartureGateSignalRuleRegistration{}
+
+func (registration transactionalDepartureGateSignalRuleRegistration) Handle(
+	ctx context.Context,
+	command visibilityapp.RegisterDepartureGateSignalRuleCommand,
+) (visibilityapp.RegisterCatalogResult, error) {
+	return veCatalogInTransaction(ctx, registration.transactor,
+		func(txCtx context.Context) (visibilityapp.RegisterCatalogResult, error) {
+			return registration.inner.RegisterDepartureGateSignalRule(txCtx, command)
+		})
+}
+
+// materialReceiptInTransaction 是收讫两口的事务壳，判据同 veCatalogInTransaction；答案代数是 MaterialReceiptResult，
+// 不与目录登记共用一个壳。
+func materialReceiptInTransaction(
+	ctx context.Context,
+	transactor bentoapp.Transactor,
+	write func(context.Context) (visibilityapp.MaterialReceiptResult, error),
+) (visibilityapp.MaterialReceiptResult, error) {
+	var result visibilityapp.MaterialReceiptResult
+	err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		written, writeErr := write(txCtx)
+		if writeErr != nil {
+			return writeErr
+		}
+		result = written
+		return nil
+	})
+	if err != nil {
+		return visibilityapp.MaterialReceiptResult{}, err
+	}
+	return result, nil
+}
+
+type transactionalMaterialReceiptRegistration struct {
+	transactor bentoapp.Transactor
+	inner      *visibilityapp.MaterialReceiptRegistration
+}
+
+var _ visibilityhttp.MaterialReceiptRegistrar = transactionalMaterialReceiptRegistration{}
+
+func (registration transactionalMaterialReceiptRegistration) Handle(
+	ctx context.Context,
+	command visibilityapp.RegisterMaterialReceiptCommand,
+) (visibilityapp.MaterialReceiptResult, error) {
+	return materialReceiptInTransaction(ctx, registration.transactor,
+		func(txCtx context.Context) (visibilityapp.MaterialReceiptResult, error) {
+			return registration.inner.RegisterReceipt(txCtx, command)
+		})
+}
+
+type transactionalMaterialReceiptRevocation struct {
+	transactor bentoapp.Transactor
+	inner      *visibilityapp.MaterialReceiptRegistration
+}
+
+var _ visibilityhttp.MaterialReceiptRevoker = transactionalMaterialReceiptRevocation{}
+
+func (revocation transactionalMaterialReceiptRevocation) Handle(
+	ctx context.Context,
+	command visibilityapp.RevokeMaterialReceiptCommand,
+) (visibilityapp.MaterialReceiptResult, error) {
+	return materialReceiptInTransaction(ctx, revocation.transactor,
+		func(txCtx context.Context) (visibilityapp.MaterialReceiptResult, error) {
+			return revocation.inner.RevokeReceipt(txCtx, command)
+		})
+}
+
 // veRegistrationOrchestration 收拢各格，判据同 customsRegistrationOrchestration。
 type veRegistrationOrchestration struct {
 	milestoneMapping         transactionalMilestoneMappingRegistration
@@ -188,6 +261,9 @@ type veRegistrationOrchestration struct {
 	disclosurePolicy         transactionalDisclosurePolicyRegistration
 	exceptionDisclosureRules transactionalExceptionDisclosureRulesRegistration
 	conflictSignalRule       transactionalConflictSignalRuleRegistration
+	departureGateSignalRule  transactionalDepartureGateSignalRuleRegistration
+	materialReceipt          transactionalMaterialReceiptRegistration
+	materialReceiptRevoke    transactionalMaterialReceiptRevocation
 }
 
 // buildVERegistrationOrchestration 装配全部 `/visibility-catalogue-*-registrations`
@@ -204,6 +280,15 @@ func buildVERegistrationOrchestration(db *bentopg.DB) (veRegistrationOrchestrati
 		return none, fmt.Errorf("parcel-api: visibility catalog registration: %w", err)
 	}
 
+	receiptRegistrar, err := vepostgres.NewMaterialReceiptRegistrar(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: visibility material receipt registrar: %w", err)
+	}
+	receipts, err := visibilityapp.NewMaterialReceiptRegistration(receiptRegistrar)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: visibility material receipt registration: %w", err)
+	}
+
 	transactor := db.Transactor()
 	return veRegistrationOrchestration{
 		milestoneMapping:   transactionalMilestoneMappingRegistration{transactor: transactor, inner: catalogs},
@@ -216,5 +301,10 @@ func buildVERegistrationOrchestration(db *bentopg.DB) (veRegistrationOrchestrati
 			transactor: transactor, inner: catalogs,
 		},
 		conflictSignalRule: transactionalConflictSignalRuleRegistration{transactor: transactor, inner: catalogs},
+		departureGateSignalRule: transactionalDepartureGateSignalRuleRegistration{
+			transactor: transactor, inner: catalogs,
+		},
+		materialReceipt:       transactionalMaterialReceiptRegistration{transactor: transactor, inner: receipts},
+		materialReceiptRevoke: transactionalMaterialReceiptRevocation{transactor: transactor, inner: receipts},
 	}, nil
 }

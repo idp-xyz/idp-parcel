@@ -36,15 +36,31 @@ export const conclusionLabels: Record<string, string> = {
 };
 
 /**
- * 出局因由四格(domain ChannelCostUnavailability),一一对应 parcel-pricing 四种非完成结果;措辞取该文件
- * 逐格注释的续办句——四格续办各不相同,页面不把它们折成一句「不可计价」。
+ * 出局因由四格(domain ChannelCostUnavailability),一一对应 parcel-pricing 四种非完成结果。四格续办各不相同,页面不把它们
+ * 折成一句「不可计价」:屏上先说出了什么事,再说去哪里做什么(exclusionAdvice)。账号使用授权、供应商协议与客户渠道约束
+ * 不在这里——前两样在选出之后才核,停下时答的是停因码;约束在装配候选时就把不许的渠道筛掉了,它们不进候选。
  */
 export const exclusionLabels: Record<string, string> = {
-  PENDING_EVIDENCE: '待判断——补齐事实即可计价',
-  RATECARD_EXCLUSION: '不可计价——价卡明确排除',
-  CONFLICT: '冲突——规则、区间或版本互斥,待治理裁决',
-  NOT_FORMED: '未形成——请求不合法或计算未完成,可重试',
+  PENDING_EVIDENCE: '没有可用的采购价卡:取数登记里没给这个渠道指价卡,或指的那张此刻一版都不在用',
+  RATECARD_EXCLUSION: '价卡不收这一件:超重、超尺寸或目的地不在这张卡的范围里',
+  CONFLICT: '价卡有两版同时在用:旧版没收尾,新版就生效了,系统不替人挑',
+  NOT_FORMED: '这次没算出来:计算没完成',
 };
+
+/** 出局因由逐格的续办:去哪一页、做什么。未收录的格不给建议,只照原名示出。 */
+export const exclusionAdvice: Record<string, string> = {
+  PENDING_EVIDENCE: '到「价格表」登这个渠道的采购价卡,或在本页「登记取数」给它指一张在用的卡,再重新出面单',
+  RATECARD_EXCLUSION: '这张卡不收这件货,换渠道:在出面单那里改用「建立(手工指名渠道)」,或在「登记取数」加一个收得下它的候选',
+  CONFLICT: '到「价格表」把旧的那一版收尾(价格表 › 后继截止),再重新出面单',
+  NOT_FORMED: '原样再出一次面单',
+};
+
+/** 一格出局因由连同续办,一句话说完;没有因由答空串。 */
+export function exclusionWithAdvice(exclusion: string | undefined): string {
+  if (!exclusion) return '';
+  const advice = exclusionAdvice[exclusion];
+  return advice ? `${wordOf(exclusionLabels, exclusion)}——${advice}` : wordOf(exclusionLabels, exclusion);
+}
 
 /** 择优规则引用(domain ChannelSelectionRule)。首发只有成本单维。 */
 export const ruleLabels: Record<string, string> = {
@@ -54,6 +70,14 @@ export const ruleLabels: Record<string, string> = {
 /** 并列决定的去向四格(parcelshipment domain ChannelTieStanding):还等不等人裁,由它之后发生了什么判出。 */
 export const tieStandingLabels: Record<string, string> = {
   AWAITING: '等人裁',
+  SUPERSEDED: '此后又比过一次',
+  ESTABLISHED: '已建立面单交易',
+  UNTRACEABLE: '没记包裹,判不出',
+};
+
+/** 没选出的决定的去向:同一组原名,说法换成「还没出面单」那一路。 */
+export const unselectedStandingLabels: Record<string, string> = {
+  AWAITING: '还没出面单',
   SUPERSEDED: '此后又比过一次',
   ESTABLISHED: '已建立面单交易',
   UNTRACEABLE: '没记包裹,判不出',
@@ -92,9 +116,49 @@ export function decisionRowsOf(body: TiedChannelSelectionDecisionsResponseBody):
         .map((candidate) => candidate.candidate)
         .join('、'),
       parcel: decision.parcel ?? '',
-      standing: tieStandingWords(decision),
+      shipment: decision.documentNumber ?? decision.shipmentRequest ?? '',
+      exclusions: decision.candidates
+        .filter((candidate) => candidate.outcome === 'EXCLUDED')
+        .map((candidate) => `${candidate.candidate}:${wordOf(exclusionLabels, candidate.exclusion ?? '')}`)
+        .join('\n'),
+      standing: decision.conclusion === 'NONE_QUALIFIED' ? unselectedStandingWords(decision) : tieStandingWords(decision),
     },
   }));
+}
+
+/** 没选出的决定在列表「去向」一格里的话:已建立的带出那笔交易。 */
+export function unselectedStandingWords(
+  decision: Pick<ChannelSelectionDecisionRecord, 'unselectedStanding' | 'establishedTransaction'>,
+): string {
+  if (decision.unselectedStanding === undefined) return '—';
+  if (decision.unselectedStanding === 'ESTABLISHED' && decision.establishedTransaction) {
+    return `已建立交易 ${decision.establishedTransaction}`;
+  }
+  return wordOf(unselectedStandingLabels, decision.unselectedStanding);
+}
+
+/** 没选出的决定在面板里的那一句:接下来该做什么。逐候选怎么补在明细表的续办一列。不是没选出的决定没有。 */
+export function unselectedStandingNote(
+  decision: Pick<ChannelSelectionDecisionRecord, 'conclusion' | 'unselectedStanding' | 'establishedTransaction'>,
+): string | null {
+  if (decision.conclusion !== 'NONE_QUALIFIED') return null;
+  switch (decision.unselectedStanding) {
+    case 'AWAITING':
+      return '这件包裹一个渠道都没选出来,面单还没出:照下表每个渠道的续办补齐,再到运单上点「出面单」重新择优。';
+    case 'ESTABLISHED':
+      return `这条决定之后,这件包裹已经建立了面单交易${decision.establishedTransaction ? ` ${decision.establishedTransaction}` : ''},不用再补。`;
+    case 'SUPERSEDED':
+      return '同一件包裹此后又比过一次,还要不要补看更新的那一条。';
+    case 'UNTRACEABLE':
+      return '这条决定没记是给哪件包裹比的,判不出之后有没有出过面单;补之前先到「面单」页查这件包裹有没有已建立的交易。';
+    default:
+      return null;
+  }
+}
+
+/** 运单详情的地址:运单页第二段放委托标识整串也打得开那张详情。 */
+export function shipmentDetailHash(shipmentRequest: string): string {
+  return `#/shipment-request-inquiry/${encodeURIComponent(shipmentRequest)}`;
 }
 
 /**
@@ -161,6 +225,7 @@ export function candidateRowsOf(decision: ChannelSelectionDecisionRecord): Candi
       outcome: wordOf(candidateOutcomeLabels, candidate.outcome),
       evaluation: candidate.evaluation ?? '—',
       exclusion: candidate.exclusion ? wordOf(exclusionLabels, candidate.exclusion) : '',
+      advice: candidate.exclusion ? (exclusionAdvice[candidate.exclusion] ?? '') : '',
     },
   }));
 }
@@ -175,6 +240,7 @@ export function decisionTechnicalRows(decision: ChannelSelectionDecisionRecord):
   return [
     { label: '决定标识', value: decision.decisionId },
     { label: '包裹', value: decision.parcel ?? '' },
+    { label: '委托', value: decision.shipmentRequest ?? '' },
     { label: '商业范围引用', value: decision.scope },
     { label: '产品—渠道映射', value: decision.mapping },
     { label: '择优规则码', value: decision.rule },
@@ -208,7 +274,13 @@ export function tiedListViewState(
   options: TiedListViewOptions,
 ): TemplateViewState {
   const empty =
-    view === 'awaiting'
+    view === 'unselected'
+      ? {
+          title: subject ? '这个范围与映射下现在没有没选出的' : '现在没有没选出的择优',
+          description:
+            '出面单时一个渠道都没选出来(价卡没登、两版同时在用、价卡不收这件货……)的停在这里,补齐之后重新出面单就离开清单;现在没有。',
+        }
+      : view === 'awaiting'
       ? subject
         ? {
             title: '这个范围与映射下现在没有等人裁的并列',

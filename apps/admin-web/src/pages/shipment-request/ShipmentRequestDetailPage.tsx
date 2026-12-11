@@ -33,6 +33,7 @@ import { refHash } from '../party/ref-links';
 import { countryLabel } from '../refdata-names';
 import { useRefdataNames } from '../use-refdata-names';
 import { useServiceProductName } from './use-service-product-name';
+import { selectedLabelHash } from './selected-label-link';
 
 // 运单详情（领域：委托查阅），对 GET /shipment-request-views?shipmentRequestId=… 真实端点取数。地址第二段是屏上那个号——有运单号
 // 是运单号、老运单是去前缀的委托标识，壳层的标签、状态栏与最近打开照地址写字；打开时按运单号与这个号可能对应的委托标识一起
@@ -182,6 +183,8 @@ export function ShipmentRequestDetailPage({
   const onBehalfAction = view && mayRecordOnBehalf ? detailOnBehalfActionOf(view) : null;
   const offerSupplement = view !== undefined && mayRecordOnBehalf && mayOfferSupplement(view);
   const idle = acting === null && supplementing === null;
+  // 已受理、还有没取消的件时给「出面单」：去面单交易页按映射择优，各格由那一页预填（见 selectedLabelHash）。出不出得成由服务端答。
+  const labelParcels = view?.state === 'ACCEPTED' ? view.declaredParcels.filter((parcel) => !parcel.cancelledAt).map((parcel) => parcel.parcelId) : [];
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-idpxyz-editor">
@@ -224,6 +227,14 @@ export function ShipmentRequestDetailPage({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {view && labelParcels.length > 0 && idle ? (
+            <a
+              href={selectedLabelHash({ liveParcelIds: labelParcels, commercialScope: view.commercialScope, product: view.requestedServiceProduct })}
+              className="rounded border border-idpxyz-border bg-idpxyz-editor px-2.5 py-1 type-caption text-idpxyz-text hover:border-idpxyz-accent"
+            >
+              出面单
+            </a>
+          ) : null}
           {view && offerSupplement && idle ? (
             <Button variant="secondary" size="sm" onClick={() => setSupplementing(view)}>
               补充资料

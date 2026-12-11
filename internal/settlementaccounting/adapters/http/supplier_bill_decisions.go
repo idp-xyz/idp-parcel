@@ -121,6 +121,8 @@ func (intake *OperatorDecisionIntake) IntakeSupplierBillAudit(
 		}
 	}
 	command.OperationEvidence = operatorEvidence(operator)
+	// 审核授权给的是人：编排拿这一格比审核授权册上登的审核人。认过的身份标识不会是空串，构造不出就留零值，编排答不是审核人。
+	command.Actor, _ = domain.NewAuditorReference(operator.Operator)
 	return command, nil
 }
 
@@ -223,6 +225,9 @@ type receptionResponse struct {
 	RegisteredSupplierBillNumber string                    `json:"registeredSupplierBillNumber,omitempty"`
 	RegisteredSupplier           string                    `json:"registeredSupplier,omitempty"`
 	ExpectedCostSupplier         *expectedCostSupplierBody `json:"expectedCostSupplier,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 type expectedCostSupplierBody struct {
@@ -256,6 +261,7 @@ func writeReceptionAnswer(response http.ResponseWriter, result application.Recei
 	}
 	body := receptionResponse{
 		Outcome: name, UndecidedReason: result.UndecidedReason().String(), ContinuationReference: result.ContinuationReference(),
+		Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField(),
 	}
 	if result.AuditUndecided() {
 		body.AuditAuthority = "UNCONFIGURED"
@@ -307,6 +313,11 @@ type auditResponse struct {
 	ExpectedPassedAmount  string `json:"expectedPassedAmount,omitempty"`
 	UndecidedReason       string `json:"undecidedReason,omitempty"`
 	ContinuationReference string `json:"continuationReference,omitempty"`
+	// RegisteredAuditor 只在 ACTOR_NOT_AUDITOR 时出现：审核授权册上这家供应商在这个法人下登的那位审核人。
+	RegisteredAuditor string `json:"registeredAuditor,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // writeAuditAnswer 判据同上。审核授权、应付归集账户、越权升级上限三册没登是租户取值缺席，答 200 带原因；超上限要升级、这一行不可
@@ -327,6 +338,7 @@ func writeAuditAnswer(response http.ResponseWriter, result application.AuditResu
 	}
 	body := auditResponse{
 		Outcome: name, UndecidedReason: result.UndecidedReason().String(), ContinuationReference: result.ContinuationReference(),
+		Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField(),
 	}
 	if result.Outcome() == application.PayableNumberingRuleCollision {
 		body.DocumentType = string(domain.AuditedPayableDocumentNumberType.Code)
@@ -352,6 +364,9 @@ func writeAuditAnswer(response http.ResponseWriter, result application.AuditResu
 		expected, passed := result.ExpectedCostAmounts()
 		body.ExpectedAmount, body.ExpectedPassedAmount = minorAmount(expected), minorAmount(passed)
 	}
+	if result.Outcome() == application.AuditActorNotAuditor {
+		body.RegisteredAuditor = result.RegisteredAuditor().String()
+	}
 	status := http.StatusOK
 	switch result.Outcome() {
 	case application.PayableFormed, application.AuditDisputeRecorded, application.AuditRejectionRecorded:
@@ -362,7 +377,8 @@ func writeAuditAnswer(response http.ResponseWriter, result application.AuditResu
 
 func businessUndecidedAudit(reason application.AuditUndecidedReason) bool {
 	switch reason {
-	case application.AuditAuthorityUnconfigured, application.PayableAccountUnconfigured, application.AuditEscalationUnconfigured:
+	case application.AuditAuthorityUnconfigured, application.AuditAuthorityNotOperator, application.PayableAccountUnconfigured,
+		application.AuditEscalationUnconfigured:
 		return true
 	default:
 		return false

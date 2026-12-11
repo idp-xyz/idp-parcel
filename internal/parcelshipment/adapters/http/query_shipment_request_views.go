@@ -350,6 +350,11 @@ type requestDetailBody struct {
 	RequestedServiceProduct string `json:"requestedServiceProduct,omitempty"`
 	// OnBehalf 是这份委托上的运单代录留痕（dox/decisions.md「运单代录」），按记下的先后；没有代录过即整键缺席。
 	OnBehalf []onBehalfBody `json:"onBehalf,omitempty"`
+	// CommercialResolution、CommercialScope 与 DeliveryPlace 只在已接受的委托上可能在场：接受时固定的商业解析回指、客户账户解析键
+	// 上的商业范围、收件地点引用的规范串。运单详情拿它们预填手工建派送任务与按映射择优出面单；空即整键缺席。
+	CommercialResolution string `json:"commercialResolution,omitempty"`
+	CommercialScope      string `json:"commercialScope,omitempty"`
+	DeliveryPlace        string `json:"deliveryPlace,omitempty"`
 }
 
 // onBehalfBody 是一次代录：kind 是 SUBMISSION、SUPPLEMENT、WITHDRAWAL 或 PARCEL_CANCELLATION，只有取消指名包裹；recordedBy 是代录的
@@ -505,6 +510,9 @@ func detailBodyOf(record ports.ShipmentRequestDetailRecord) requestDetailBody {
 		Destination:        addressPlaceBodyOf(record.Destination),
 
 		RequestedServiceProduct: record.RequestedServiceProduct,
+		CommercialResolution:    record.CommercialResolution,
+		CommercialScope:         record.CommercialScope,
+		DeliveryPlace:           record.DeliveryPlace,
 	}
 	for _, gap := range record.Task.SupplementGaps {
 		body.AcceptanceTask.SupplementGaps = append(body.AcceptanceTask.SupplementGaps,

@@ -86,6 +86,9 @@ type transportCommissionSubmissionResponse struct {
 	AgreementSupplier     string                   `json:"agreementSupplier,omitempty"`
 	NumberingRule         string                   `json:"numberingRule,omitempty"`
 	Commission            *transportCommissionBody `json:"commission,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // transportCommissionBody 逐字段透出在册那一份委托：`agreement` 是 party-commercial 拼出的协议快照指称，`legalEntity`
@@ -115,6 +118,8 @@ func writeTransportCommissionSubmissionOutcome(response http.ResponseWriter, res
 		Outcome:               outcome,
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
+		Cause:                 result.NotAcceptedCause(),
+		Field:                 result.NotAcceptedField(),
 		HandoffReference:      result.CommissionHandoffReference(),
 	}
 	if supplier, named := result.AgreementSupplier(); named {

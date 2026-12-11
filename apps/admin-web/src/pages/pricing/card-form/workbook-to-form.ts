@@ -98,9 +98,10 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
   state.weight.chargeable = segments('CHARGEABLE');
   state.weight.volumetric = segments('VOLUMETRIC');
 
+  // 卡上没写金额取整时三格留空，不补默认：改出新版的人在「总额上下限」那一步被要求填上（validate.ts 的 boundsIssues），按这一版
+  // 原样交回去，结算照旧入不了账。
   if (card('amountRoundingMode') !== '') {
     state.amountRounding = {
-      enabled: true,
       mode: card('amountRoundingMode'),
       increment: card('amountRoundingIncrement'),
       points: card('amountRoundingPoints').split(';'),
@@ -238,8 +239,15 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
     state.fees.push(fee);
   }
   // 绑定若在这里丢掉，交回去的卡少了序列：结算币种与价卡币种不同会改答汇率未解出，缺读数时也不再待判断。
-  // 表单带得走的只有「没有绑定」，或「恰好一条燃油费率，且只有一个百分比费用按序列在读它」。
-  requireCarryableSeries(seriesBindings, state.fees, text);
+  // 表单带得走的是：至多一条汇率序列（参考数据那一步的「汇率序列」），加上「没有燃油绑定」或「恰好一条燃油费率，且只有一个百分比费用按序列在读它」。
+  const exchangeBindings = seriesBindings.filter((row) => text(row, 'kind') === 'EXCHANGE_RATE');
+  if (exchangeBindings.length > 1) throw new NotRepresentable('表单只表达一条汇率序列');
+  state.refs.exchangeRateSeries = exchangeBindings[0] === undefined ? '' : text(exchangeBindings[0], 'seriesId');
+  requireCarryableSeries(
+    seriesBindings.filter((row) => text(row, 'kind') !== 'EXCHANGE_RATE'),
+    state.fees,
+    text,
+  );
   return state;
 }
 

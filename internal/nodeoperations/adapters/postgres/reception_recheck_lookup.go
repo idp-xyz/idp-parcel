@@ -53,9 +53,14 @@ func (repository *Receptions) FindByJudgmentVersion(
 	}
 }
 
+// effectiveMarkExpression 是来源文档里此刻该问的号（domain.DeliverySource.EffectiveMark）：补录过取补录的号，否则取原样扫到的号。
+// NRS-4 只在补录过时才写、补录的号读回门不收空串，所以不必 NULLIF。迁移 0033 的索引键按同一个表达式建，两边逐字同形。
+const effectiveMarkExpression = `COALESCE(r.source_document ->> 'supplementary_mark', r.source_document ->> 'mark')`
+
 // FindRecheckableByMark 按（租户，号码）找待重核的待识别，走索引 reception_recheckable_by_mark（迁移 0012 按 ADR-0211 决定二重建，
-// 放进来由为只因歧义信号的冲突行）：谓词里那三格与索引的部分条件逐字同形——规划器只认得出同形的部分条件，改一边不改另一边就
-// 悄悄退成全表扫。号码先比 md5 再比原文。当前有效版本这一格靠「没有一行指名它为前版」判，走 reception_predecessor_unique。
+// 放进来由为只因歧义信号的冲突行；迁移 0033 把键换成此刻该问的号）：谓词里那三格与索引的部分条件逐字同形——规划器只认得出同形的
+// 部分条件，改一边不改另一边就悄悄退成全表扫。号码比的是此刻该问的号，先比 md5 再比原文：补录过号码的那一件按补录的号找得到，
+// 按原样扫到的旧号不再找得到。当前有效版本这一格靠「没有一行指名它为前版」判，走 reception_predecessor_unique。
 func (repository *Receptions) FindRecheckableByMark(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -72,8 +77,8 @@ func (repository *Receptions) FindRecheckableByMark(
 		    AND r.kind = 'PENDING_IDENTIFICATION'
 		    AND (NOT r.identity_conflict OR r.identity_conflict_cause = 'AMBIGUITY_ONLY')
 		    AND r.source_document IS NOT NULL
-		    AND md5(r.source_document ->> 'mark') = md5($2::text)
-		    AND r.source_document ->> 'mark' = $2::text
+		    AND md5(`+effectiveMarkExpression+`) = md5($2::text)
+		    AND `+effectiveMarkExpression+` = $2::text
 		    AND r.intake ->> 'association' IS NULL
 		    AND r.judgment_version IS NOT NULL
 		    AND `+currentJudgmentPredicate+`

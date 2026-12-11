@@ -1,12 +1,12 @@
 import { useId } from 'react';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
-import { emptyRowFor, type GuidedFieldSpec, type GuidedFormValues } from './guided-forms';
+import { emptyRowFor, fieldValueOf, guidedFieldShown, suggestionsOf, type GuidedFieldSpec, type GuidedFormValues, type GuidedSelectOption } from './guided-forms';
 
 const selectClass =
   'w-full rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-value text-idpxyz-text focus:outline-none focus:border-idpxyz-accent';
 
 /**
- * 运营决定签的逐格输入。不带名册下拉：这些口点名的是已有单据标识，由列表行带出或手填。
+ * 运营决定签的逐格输入。不自己读名册：这些口点名的是已有单据标识，由列表行带出、从页面给这一格的建议值里挑，或手填。
  * 仓配动作的表单另有一份带名册下拉的输入（pages/warehouse 的 GuidedActionPanel），两份读同一套字段定义。
  */
 export function GuidedFields({
@@ -23,7 +23,8 @@ export function GuidedFields({
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {fields.map((field) =>
-        field.kind === 'rows' ? (
+        // 带进来的格不画输入框（GuidedFieldSpec.carried）：由页面带入，或由表单旁边的挑选写进来。
+        field.carried || !guidedFieldShown(field, values) ? null : field.kind === 'rows' ? (
           <RowsField
             key={field.path}
             field={field}
@@ -33,7 +34,13 @@ export function GuidedFields({
           />
         ) : (
           <div key={field.path} className={field.kind === 'string-list' || field.kind === 'json' ? 'md:col-span-2' : undefined}>
-            <ScalarField field={field} value={values[field.path]} error={errors[field.path]} onChange={(next) => onChange(field.path, next)} />
+            <ScalarField
+              field={field}
+              value={fieldValueOf(field, values)}
+              error={errors[field.path]}
+              suggestions={suggestionsOf(field, values)}
+              onChange={(next) => onChange(field.path, next)}
+            />
           </div>
         ),
       )}
@@ -45,11 +52,13 @@ function ScalarField({
   field,
   value,
   error,
+  suggestions = [],
   onChange,
 }: {
   field: GuidedFieldSpec;
   value: unknown;
   error?: string;
+  suggestions?: readonly GuidedSelectOption[];
   onChange: (next: unknown) => void;
 }) {
   // 标签用 htmlFor 指到输入框：只包住文字的 label 不给输入框起名字，读屏软件念不出这一格是什么，按标签找格的走查也找不到。
@@ -102,6 +111,19 @@ function ScalarField({
   }
 
   const text = typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value);
+  if (field.derive) {
+    // 派生格只读：下拉示所选那一项的中文，空着时说它随什么带出（写在 placeholder 里）。
+    const shown = field.kind === 'select' ? (field.options?.find((option) => option.value === text)?.label ?? text) : text;
+    return (
+      <div className="flex flex-col gap-1">
+        <label htmlFor={id} className="type-body text-idpxyz-textMuted">
+          <span>{field.label}</span>
+        </label>
+        <Input id={id} readOnly className="font-mono bg-idpxyz-editor" value={shown} placeholder={field.placeholder} />
+        {error ? <span className="type-caption text-idpxyz-danger">{error}</span> : field.hint ? <span className="type-caption text-idpxyz-textMuted">{field.hint}</span> : null}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="type-body text-idpxyz-textMuted">
@@ -132,6 +154,8 @@ function ScalarField({
         </div>
       ) : field.kind === 'date' ? (
         <Input id={id} type="date" className="font-mono" value={text} onChange={(event) => onChange(event.target.value)} />
+      ) : field.kind === 'minute-of-day' ? (
+        <Input id={id} type="time" step={60} className="font-mono" value={text} onChange={(event) => onChange(event.target.value)} />
       ) : field.kind === 'string-list' || field.kind === 'json' ? (
         <Textarea
           id={id}
@@ -142,13 +166,23 @@ function ScalarField({
           onChange={(event) => onChange(event.target.value)}
         />
       ) : (
-        <Input
-          id={id}
-          className={field.kind === 'integer' || field.kind === 'decimal' ? 'font-mono' : undefined}
-          value={text}
-          placeholder={field.placeholder}
-          onChange={(event) => onChange(event.target.value)}
-        />
+        <>
+          <Input
+            id={id}
+            className={field.kind === 'integer' || field.kind === 'decimal' ? 'font-mono' : undefined}
+            value={text}
+            placeholder={field.placeholder}
+            list={suggestions.length > 0 ? `${id}-suggestions` : undefined}
+            onChange={(event) => onChange(event.target.value)}
+          />
+          {suggestions.length > 0 ? (
+            <datalist id={`${id}-suggestions`}>
+              {suggestions.map((option) => (
+                <option key={option.value} value={option.value} label={option.label} />
+              ))}
+            </datalist>
+          ) : null}
+        </>
       )}
       {error ? <span className="type-caption text-idpxyz-danger">{error}</span> : field.hint ? <span className="type-caption text-idpxyz-textMuted">{field.hint}</span> : null}
     </div>
@@ -192,12 +226,13 @@ function RowsField({
             </Button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {rowFields.map((sub) => (
+            {rowFields.filter((sub) => guidedFieldShown(sub, row)).map((sub) => (
               <ScalarField
                 key={sub.path}
                 field={sub}
-                value={row[sub.path]}
+                value={fieldValueOf(sub, row)}
                 error={errors[`${field.path}[${index}].${sub.path}`]}
+                suggestions={suggestionsOf(sub, row)}
                 onChange={(next) => onChange(rows.map((item, i) => (i === index ? { ...item, [sub.path]: next } : item)))}
               />
             ))}

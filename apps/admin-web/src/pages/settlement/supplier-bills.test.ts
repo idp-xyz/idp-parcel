@@ -111,9 +111,13 @@ test('应付以应付单号为主标识；没号照旧显应付标识，按记�
   equal(payableNumberAbsenceNote({ documentNumberAbsence: 'ISSUED_BEFORE_NUMBERING' }), '上线前开立，无单据号');
 });
 
-test('操作证据说短名；缺席说不记提交方', () => {
+test('操作证据：登了姓名说姓名，没登说短名；缺席说不记提交方；审核人不带前缀同样认', () => {
   equal(operatorWords('OPERATOR/http://127.0.0.1:5556/dex#syn-operator-config-01'), 'syn-operator-con…');
   equal(operatorWords(undefined), '不记提交方');
+  const names = new Map([['http://127.0.0.1:5556/dex#CgZMSU5QRUkSBWxvY2Fs', '配置员甲']]);
+  equal(operatorWords('OPERATOR/http://127.0.0.1:5556/dex#CgZMSU5QRUkSBWxvY2Fs', names), '配置员甲');
+  equal(operatorWords('http://127.0.0.1:5556/dex#CgZMSU5QRUkSBWxvY2Fs', names), '配置员甲');
+  equal(operatorWords('OPERATOR/http://127.0.0.1:5556/dex#syn-operator-config-01', names), 'syn-operator-con…');
 });
 
 const cost = (overrides: Partial<SupplierExpectedCostRecord>): SupplierExpectedCostRecord => ({
@@ -318,4 +322,12 @@ test('状态胶囊的先后表盖住两个判法答得出的每一格，先要�
 test('选中的账单不在页上时按主张读回：从 billKey 取回主张身份，主张标识里带斜杠也取得对', () => {
   const key = billKey({ claim: 'SYN-PARTY-1/INV/2610-001', claimVersion: '2' });
   equal(claimOfBillKey(key), 'SYN-PARTY-1/INV/2610-001');
+});
+
+test('账单接收未受理：页面那句之后接服务端的原因与那一格', () => {
+  equal(
+    receptionAnswerText({ outcome: 'SOURCE_NOT_ACCEPTED', cause: '册上没有行 L1 点名的预期成本版本：SYN-COST-9', field: 'directives' }, 'B-1'),
+    '没有登记：账单内容立不起来——选的预期成本不在册上，或金额与所选的对上方式不符（已对上要金额一样，数量或价格不符要金额不一样）。' +
+      '原因：册上没有行 L1 点名的预期成本版本：SYN-COST-9；不成立的那一格：逐行对上方式。',
+  );
 });

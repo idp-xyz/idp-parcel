@@ -24,6 +24,7 @@ export const caseRegisterLabels: Record<CaseRegisterRegistry, string> = {
 export const portsPathsRegistryLabels: Record<PortsPathsRegistry, string> = {
   'candidate-port': '可用口岸',
   'declaration-path': '申报路径',
+  'node-zone': '网点关务区域',
 };
 
 export function labelOf(table: Record<string, string>, code: string): string {
@@ -84,7 +85,8 @@ export const registrationSnapshotHints: Record<CustomsRegistrationKind, string> 
     'gate-catalog',
     '请填 action（检查哪一步：OUTBOUND_RELEASE 出库 / LOADING_DEPARTURE 装载出发 / CROSS_CUSTOMS_MOVEMENT 跨关区移动 / FINAL_DELIVERY 交付）、' +
       'boundaryRef（监管程序）、registeredAt。scopeRef 不填即这个监管程序下全部报关批次，个别批次例外时才填批次号。' +
-      '登了这一步就要等海关放行才放过；这一步不用等放行时另填 notGuarded: true。还要等别的条件时，税费付款、毛重差异两条规则另行登记。',
+      '登了这一步就要等海关放行才放过；这一步不用等放行时另填 notGuarded: true。要等放行的这一步，放行检查要判得出来还得把税费付款、毛重差异两条规则都登上' +
+      '（duty-payment-gate-rule、weight-discrepancy-gate-rule）：哪一道不是这一步的前提，就在那条规则里写 notAPrecondition: true，这也算登了；缺一条，放行检查答「未配置」。',
   ),
   'duty-payment-gate-rule': hint(
     'duty-payment-gate-rule',
@@ -109,6 +111,39 @@ export const registrationSnapshotHints: Record<CustomsRegistrationKind, string> 
   'regulatory-credential':
     '请照凭证原件填 credentialId（凭证号）、issuerRef（签发机构）、holderRef（持有人）、procedureRef（适用程序）、validFrom / validTo（有效期两端）、uses（次数额度，原件没写就不填）。' +
     '一张凭证一条记录；换期限或额度就是另一张凭证，请另行登记。登记人由系统记下。',
+};
+
+// 逐格表单上方的提示：只说这一册管什么、填错了会怎样，不提字段名——字段名留给表单底下那个粘贴快照的原文框。
+const formTail = '所属公司由系统记下，不用填。';
+
+export const registrationFormHints: Record<CustomsRegistrationKind, string> = {
+  'regulatory-credential':
+    '照凭证原件登一张监管凭证：谁签发、谁持有、用于哪个程序、有效期两端，原件写了次数额度才填。一张凭证一条记录；换期限或额度就是另一张凭证，请另行登记。' +
+    '所属公司与登记人由系统按登录身份记下。',
+  'interpretation-rule': `某个辖区的哪一层海关结果按哪条读法解读。不填截止时间：要换读法就登一条更晚起用的，旧的自动到那时为止。${formTail}`,
+  'case-requirement': `某个辖区、某个方向、某个监管程序下要不要立清关单，以及依据。同一个辖区、方向、程序只能有一条；要改就先核对已有的那条。${formTail}`,
+  'gate-catalog':
+    '登了哪一步，这一步就要等海关放行才放过；不用等放行就勾上「这一步不受放行检查」。' +
+    `要等放行的这一步，放行检查要判得出来还得把「${registrationTitles['duty-payment-gate-rule']}」「${registrationTitles['weight-discrepancy-gate-rule']}」两条规则都登上：` +
+    `哪一道不是这一步的前提，就在那条规则里选「不是这一步的前提」，这也算登了；缺一条，放行检查答「未配置」。${formTail}`,
+  'duty-payment-gate-rule':
+    '某个监管程序下的这一步，税费付款要不要查、付款核对出哪些结果才放过。要先登了同一步的放行检查项目才登得进；' +
+    `选「税费付款不是这一步的前提」也算登了这一道。${formTail}`,
+  'weight-discrepancy-gate-rule':
+    '某个监管程序下的这一步，实测毛重与申报毛重差多少还放过。要先登了同一步的放行检查项目才登得进；' +
+    `选「不比毛重」也算登了这一道。${formTail}`,
+  'node-zone': `网点归哪个关务区域。货从一个关务区域的网点交到另一个关务区域的网点，就是跨关区移动；两端都登了才判得出来。改归属就登一条起点更晚的新版本。${formTail}`,
+  'candidate-port': `可以走的口岸和它所在的国家 / 地区。不填截止时间：要停用或改国家就登一条更晚起用的新版本。${formTail}`,
+  'declaration-path': `经哪个口岸、按哪个方向、以哪种申报模式申报的一条路径。${formTail}`,
+};
+
+export const dutyRegistrationFormHints: Record<DutyRegistrationKind, string> = {
+  'duty-collaboration':
+    '一笔申报要不要付税费、交接给谁：按海关核定的税费付，或带依据地明确无需付款。' +
+    `海关还没核定、也没有无需付款依据时，系统会答「还在等税费结果」，等结果到了重新提交同一份即可。${formTail}`,
+  'duty-payment-verification':
+    '把一笔收付款对到一笔税费上：覆盖情况、差额、有效性三项结论请分别选，系统不会按金额相等替你判。' +
+    `收付款或付款事项还没登记时系统会说明，登好后重新提交同一份。${formTail}`,
 };
 
 export const dutyRegistrationSnapshotHints: Record<DutyRegistrationKind, string> = {

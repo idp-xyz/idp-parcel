@@ -41,6 +41,8 @@ type ConvertOccupationDeps struct {
 	Balances  ports.OperationalBalanceAdvance
 	Books     ports.CustomerReceiptBooks
 	Clock     ports.Clock
+	// PositionRaised 理由同 MapExternalFundsDeps 那一格：重算把余额头一回立起或往上推时同事务交信。可空。
+	PositionRaised ports.OperationalPositionRaisedHandoff
 }
 
 type ConvertOccupationOnChargeConfirmationHandler struct {
@@ -107,7 +109,8 @@ func (handler *ConvertOccupationOnChargeConfirmationHandler) Handle(
 		}
 	}
 
-	if _, err := recomputeCustomerScope(ctx, tenant, scope, handler.deps.Balances, handler.deps.Books, handler.deps.Clock); err != nil {
+	if _, err := recomputeCustomerScope(ctx, tenant, scope, handler.deps.Balances, handler.deps.Books, handler.deps.Clock,
+		handler.deps.PositionRaised); err != nil {
 		return ConvertOccupationResult{}, fmt.Errorf("convert occupation: recompute: %w", err)
 	}
 	result.recomputed = true

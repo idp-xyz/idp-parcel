@@ -44,6 +44,9 @@ func TestTheWiredSegmentOperationsRunTheClosureSequenceAgainstARealDatabase(t *t
 	if err != nil || stillActive.Outcome() != tfapp.SegmentStillHasActiveParticipations {
 		t.Fatalf("仍有在场参与时关段：outcome=%v err=%v，want SEGMENT_STILL_ACTIVE", stillActive.Outcome(), err)
 	}
+	if segmentRederiveRequested(t, db, "SYN-TENANT-1", "SYN-SEGMENT-1") {
+		t.Fatal("没关上的段不该记按段重算直接成本毛利的请求")
+	}
 
 	terminated, err := operations.enderOf.End(t.Context(), tfapp.EndFulfillmentParticipationCommand{
 		TenantID: tenant,
@@ -60,6 +63,9 @@ func TestTheWiredSegmentOperationsRunTheClosureSequenceAgainstARealDatabase(t *t
 	closed, err := operations.closer.Close(t.Context(), closeCommand)
 	if err != nil || closed.Outcome() != tfapp.SegmentClosedNow {
 		t.Fatalf("关段：outcome=%v err=%v，want SEGMENT_CLOSED", closed.Outcome(), err)
+	}
+	if !segmentRederiveRequested(t, db, "SYN-TENANT-1", "SYN-SEGMENT-1") {
+		t.Fatal("关段成立的那一笔应记下按段重算直接成本毛利的请求")
 	}
 	replay, err := operations.closer.Close(t.Context(), closeCommand)
 	if err != nil || replay.Outcome() != tfapp.SegmentAlreadyClosed {

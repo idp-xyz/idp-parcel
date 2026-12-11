@@ -55,8 +55,11 @@ export function cursorTotalPages(size: number, total: number | null): number | n
   return Math.max(1, Math.ceil(total / size));
 }
 
-/** 翻页条上的一句：「第 2 / 5 页 · 共 812 条」；总数为 null 时只说「第 2 页」。 */
-export function cursorPageSummary(page: number, size: number, total: number | null): string {
+/**
+ * 翻页条上的一句：「第 2 / 5 页 · 共 812 条」；总数为 null 时只说「第 2 页」。noun 是总数数的那一种（「条毛利」），页上另摆着
+ * 不进分页的行时写明，免得「共 0 条」对着一屏行。
+ */
+export function cursorPageSummary(page: number, size: number, total: number | null, noun = '条'): string {
   const pages = cursorTotalPages(size, total);
-  return pages === null ? `第 ${page} 页` : `第 ${page} / ${pages} 页 · 共 ${total} 条`;
+  return pages === null ? `第 ${page} 页` : `第 ${page} / ${pages} 页 · 共 ${total} ${noun}`;
 }

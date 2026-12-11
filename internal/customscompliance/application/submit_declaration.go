@@ -144,6 +144,30 @@ type SubmitDeclarationResult struct {
 	hasRecord    bool
 	continuation string
 	handoff      string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+func (result SubmitDeclarationResult) Cause() string { return result.cause }
+func (result SubmitDeclarationResult) Field() string { return result.field }
+
+func declarationNotAccepted(cause, field string) SubmitDeclarationResult {
+	return SubmitDeclarationResult{outcome: DeclarationNotAccepted, cause: cause, field: field}
+}
+
+// fieldRefusal 是受理时某一格不成立的那句话：field 取线格式上的字段名，没有对应的格时留空。
+type fieldRefusal struct{ cause, field string }
+
+func (refusal fieldRefusal) Error() string { return refusal.cause }
+
+// refusalOf 取出 err 里的那一格；err 不是 fieldRefusal 时只给 fallback 那句。
+func refusalOf(err error, fallback string) fieldRefusal {
+	var refusal fieldRefusal
+	if errors.As(err, &refusal) {
+		return refusal
+	}
+	return fieldRefusal{cause: fallback}
 }
 
 func (result SubmitDeclarationResult) Outcome() DeclarationOutcome {
@@ -221,21 +245,26 @@ func (handler *SubmitDeclarationHandler) Handle(
 ) (SubmitDeclarationResult, error) {
 	unit, err := formUnit(command)
 	if err != nil {
-		return SubmitDeclarationResult{outcome: DeclarationNotAccepted}, nil
+		refusal := refusalOf(err, "申报单元形成不了。")
+		return declarationNotAccepted(refusal.cause, refusal.field), nil
 	}
 	dossier, err := domain.NewDossierSnapshotReference(command.Dossier)
 	if err != nil {
-		return SubmitDeclarationResult{outcome: DeclarationNotAccepted}, nil
+		return declarationNotAccepted("申报资料快照没填。", "dossier"), nil
 	}
 	roles, err := domain.NewRoleSnapshotReference(command.Roles)
 	if err != nil {
-		return SubmitDeclarationResult{outcome: DeclarationNotAccepted}, nil
+		return declarationNotAccepted("角色快照没填。", "roles"), nil
 	}
 	// 首次尝试的结果与发送时间先在受理处配对（domain.AttemptSendTimeMatches）：等到成版那一步才拒，单元行已经落了。
-	if strings.TrimSpace(command.TenantID.String()) == "" ||
-		strings.TrimSpace(command.Target) == "" ||
-		!domain.AttemptSendTimeMatches(command.InitialResult, command.SentAt) {
-		return SubmitDeclarationResult{outcome: DeclarationNotAccepted}, nil
+	if strings.TrimSpace(command.TenantID.String()) == "" {
+		return declarationNotAccepted("没有租户。", ""), nil
+	}
+	if strings.TrimSpace(command.Target) == "" {
+		return declarationNotAccepted("发送目标没填。", "target"), nil
+	}
+	if !domain.AttemptSendTimeMatches(command.InitialResult, command.SentAt) {
+		return declarationNotAccepted("首次尝试的结果与发送时间对不上：已登记待发送不带发送时间，其余结果必须带。", ""), nil
 	}
 
 	key := ports.DeclarationSubmissionKey{
@@ -359,11 +388,12 @@ func (handler *SubmitDeclarationHandler) Handle(
 		MemberWeights: weights,
 	})
 	if err != nil {
-		return SubmitDeclarationResult{outcome: DeclarationNotAccepted}, nil
+		// 就绪与授权上面已核过；走到这里是组成与实测毛重配不上（非成员、重复或缺测）这一类快照不成立。
+		return declarationNotAccepted("提交版本形成不了：组成与它们的实测毛重配不上。", "members"), nil
 	}
 	attempt, err := domain.InitialAttempt(version, command.Target, command.InitialResult, command.SentAt)
 	if err != nil {
-		return SubmitDeclarationResult{outcome: DeclarationNotAccepted}, nil
+		return declarationNotAccepted("首次发送尝试形成不了：发送目标或尝试结果不成立。", "target"), nil
 	}
 
 	return handler.commit(ctx, ports.DeclarationSubmissionRecord{
@@ -375,28 +405,37 @@ func (handler *SubmitDeclarationHandler) Handle(
 	}, unit.Case())
 }
 
+// formUnit 拒的时候交回 fieldRefusal，指出是哪一格。
 func formUnit(command SubmitDeclarationCommand) (domain.DeclarationUnit, error) {
 	unitID, err := domain.NewDeclarationUnitID(command.UnitID)
 	if err != nil {
-		return domain.DeclarationUnit{}, err
+		return domain.DeclarationUnit{}, fieldRefusal{cause: "申报单元标识没填。", field: "unitId"}
 	}
 	customsCase, err := domain.NewCustomsCaseID(command.CaseID)
 	if err != nil {
-		return domain.DeclarationUnit{}, err
+		return domain.DeclarationUnit{}, fieldRefusal{cause: "关务案件标识没填。", field: "caseId"}
 	}
 	procedure, err := domain.NewCustomsProcedureReference(command.Procedure)
 	if err != nil {
-		return domain.DeclarationUnit{}, err
+		return domain.DeclarationUnit{}, fieldRefusal{cause: "监管程序没填。", field: "procedure"}
+	}
+	if len(command.Members) == 0 {
+		return domain.DeclarationUnit{}, fieldRefusal{cause: "申报单元至少要有一件包裹。", field: "members"}
 	}
 	members := make([]domain.DeclaredParcelReference, 0, len(command.Members))
 	for _, raw := range command.Members {
 		member, err := domain.NewDeclaredParcelReference(raw)
 		if err != nil {
-			return domain.DeclarationUnit{}, err
+			return domain.DeclarationUnit{}, fieldRefusal{cause: "组成里有一件包裹的引用是空的。", field: "members"}
 		}
 		members = append(members, member)
 	}
-	return domain.FormDeclarationUnit(unitID, customsCase, procedure, members)
+	unit, err := domain.FormDeclarationUnit(unitID, customsCase, procedure, members)
+	if err != nil {
+		// 各格都单独核过了，剩下的只有同一件包裹列了两次。
+		return domain.DeclarationUnit{}, fieldRefusal{cause: "组成里同一件包裹列了两次。", field: "members"}
+	}
+	return unit, nil
 }
 
 // sameUnitIdentity 比较单元身份内容：案件、程序与组成集合。组成按排序比——形成顺序

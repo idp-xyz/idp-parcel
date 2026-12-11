@@ -110,6 +110,17 @@ type AdoptionWithdrawalResult struct {
 	hasCommission bool
 	occurrences   []ports.ChargeOccurrenceRecord
 	continuation  string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result AdoptionWithdrawalResult) NotAcceptedCause() string { return result.cause }
+func (result AdoptionWithdrawalResult) NotAcceptedField() string { return result.field }
+
+func withdrawalNotAccepted(cause, field string) AdoptionWithdrawalResult {
+	return AdoptionWithdrawalResult{outcome: AdoptionWithdrawalNotAccepted, cause: cause, field: field}
 }
 
 func (result AdoptionWithdrawalResult) Outcome() AdoptionWithdrawalOutcome { return result.outcome }
@@ -175,21 +186,27 @@ func (handler *WithdrawSegmentCommissionAdoptionHandler) Withdraw(
 	ctx context.Context,
 	command WithdrawSegmentCommissionAdoptionCommand,
 ) (AdoptionWithdrawalResult, error) {
+	if strings.TrimSpace(command.TenantID.String()) == "" {
+		return withdrawalNotAccepted("请求没带租户", ""), nil
+	}
 	segmentRef, err := domain.NewFulfillmentSegmentReference(command.Segment)
-	if err != nil || strings.TrimSpace(command.TenantID.String()) == "" {
-		return AdoptionWithdrawalResult{outcome: AdoptionWithdrawalNotAccepted}, nil
+	if err != nil {
+		return withdrawalNotAccepted("运输段标识不成立", "segment"), nil
 	}
 	commissionRef, err := domain.NewTransportCommissionReference(command.Commission)
 	if err != nil {
-		return AdoptionWithdrawalResult{outcome: AdoptionWithdrawalNotAccepted}, nil
+		return withdrawalNotAccepted("没填委托标识", "commission"), nil
 	}
 	operator, err := domain.NewRegistrantReference(command.Operator)
-	if err != nil || command.Generation < 1 {
-		return AdoptionWithdrawalResult{outcome: AdoptionWithdrawalNotAccepted}, nil
+	if err != nil {
+		return withdrawalNotAccepted("操作人标识不成立", ""), nil
+	}
+	if command.Generation < 1 {
+		return withdrawalNotAccepted("要点名解除的是第几代采用（从 1 数起）", "generation"), nil
 	}
 	scope, err := domain.SegmentOccurrenceScope(segmentRef)
 	if err != nil {
-		return AdoptionWithdrawalResult{outcome: AdoptionWithdrawalNotAccepted}, nil
+		return withdrawalNotAccepted("这个运输段标识当不了费用发生的范围", "segment"), nil
 	}
 	continuation := commissionContinuation("SEGMENT_COMMISSION_ADOPTION_WITHDRAWAL", command.TenantID.String(), segmentRef.String())
 

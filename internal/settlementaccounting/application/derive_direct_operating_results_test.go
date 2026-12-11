@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -154,7 +155,11 @@ func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 	t.Run("有一段的评价还停着", func(t *testing.T) {
 		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
 			parcel.String(): {
-				ServiceForm: ports.ServiceFormLabelChannel, UnformedSupplierCost: true,
+				ServiceForm: ports.ServiceFormLabelChannel,
+				UnformedSupplierCosts: []ports.UnformedOccurrence{
+					{Occurrence: "SYN-TCO-01", Version: "V1", Segment: "SYN-SEG-LH"},
+					{Occurrence: "SYN-TCO-02", Version: "V1"},
+				},
 				Estimates: customer, ExpectedCosts: []ports.DirectAmount{{Source: "cost", Currency: "CNY", AmountMinor: 1000}},
 			},
 		}}
@@ -164,6 +169,14 @@ func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 		}
 		if results.saves != 0 || dispositions.reasons[domain.EstimatedBasis] != string(application.DirectReasonSupplierCostUnformed) {
 			t.Fatalf("有一段成本没形成应成本不全，saves=%d reasons=%v", results.saves, dispositions.reasons)
+		}
+		// 点名停着的发生项与它计的段，页面照名字指去「待处理」；订舱一类的发生项没有段。
+		want := []ports.SegmentGap{
+			{Segment: "SYN-SEG-LH", Reason: string(application.DirectReasonSupplierCostUnformed), Occurrence: "SYN-TCO-01"},
+			{Reason: string(application.DirectReasonSupplierCostUnformed), Occurrence: "SYN-TCO-02"},
+		}
+		if !reflect.DeepEqual(dispositions.segments, want) {
+			t.Fatalf("点名 = %+v\nwant %+v", dispositions.segments, want)
 		}
 	})
 
@@ -205,7 +218,7 @@ func TestDirectOperatingResultsDoNotInventAMargin(t *testing.T) {
 	// 预估口径评价已发起、一笔预期成本都还没形成：是等评价，答成本不全。
 	t.Run("一笔预期成本都还没形成", func(t *testing.T) {
 		facts := &directFacts{byParcel: map[string]ports.ParcelDirectFacts{
-			parcel.String(): {ServiceForm: ports.ServiceFormLabelChannel, UnformedSupplierCost: true, Estimates: customer},
+			parcel.String(): {ServiceForm: ports.ServiceFormLabelChannel, UnformedSupplierCosts: []ports.UnformedOccurrence{{Occurrence: "SYN-TCO-01", Version: "V1"}}, Estimates: customer},
 		}}
 		handler, results, dispositions := directHandler(t, facts, true, false)
 		if err := handler.AfterParcel(context.Background(), tenant, parcel); err != nil {
@@ -423,7 +436,7 @@ type directDispositions struct {
 	forgotten int
 }
 
-func (book *directDispositions) SaveDirectOperatingDisposition(context.Context, domain.TenantID, string, domain.OperatingBasis, string, string, time.Time) error {
+func (book *directDispositions) SaveDirectOperatingDisposition(context.Context, domain.TenantID, string, domain.OperatingBasis, string, string, []ports.SegmentGap, time.Time) error {
 	book.saved = book.saved + " " // keep last below
 	return nil
 }
@@ -444,10 +457,12 @@ func (book *directDispositions) ForgetDirectOperatingAnswer(context.Context, dom
 
 type rememberingDispositions struct {
 	directDispositions
+	segments []ports.SegmentGap
 }
 
-func (book *rememberingDispositions) SaveDirectOperatingDisposition(_ context.Context, _ domain.TenantID, _ string, basis domain.OperatingBasis, disposition, reason string, _ time.Time) error {
+func (book *rememberingDispositions) SaveDirectOperatingDisposition(_ context.Context, _ domain.TenantID, _ string, basis domain.OperatingBasis, disposition, reason string, segments []ports.SegmentGap, _ time.Time) error {
 	book.saved = disposition
+	book.segments = segments
 	if book.reasons == nil {
 		book.reasons = map[domain.OperatingBasis]string{}
 	}

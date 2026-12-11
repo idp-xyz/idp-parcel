@@ -212,6 +212,8 @@ type FundsResult struct {
 	unreconciled []domain.SettlementScope
 	// refusal 只随`未受理`在场，说这一次要改哪一格。管理台的核销签直接摆它；离线命令只看结果名。
 	refusal string
+	// refusalField 是请求里不成立的那一格（单格之过才有），与 refusal 同进同出。
+	refusalField string
 }
 
 // FactScopePosting 说这一步之后一条资金事实怎样记入客户应收作用域的入账余额（ADR-0283）：Scopes 是它经对账单或账户映射
@@ -286,6 +288,30 @@ func fundsRefused(cause string) FundsResult {
 	return FundsResult{outcome: FundsNotAccepted, refusal: cause}
 }
 
+// fundsRefusedAt 是连那一格一起交回的`未受理`。
+func fundsRefusedAt(cause, field string) FundsResult {
+	return FundsResult{outcome: FundsNotAccepted, refusal: cause, refusalField: field}
+}
+
+// RefusalField 交回`未受理`时请求里不成立的那一格；没有时为空串。
+func (result FundsResult) RefusalField() string {
+	return result.refusalField
+}
+
+// fundsFieldRefusal 是采用首版时某一格写坏了的那一句与那一格。
+type fundsFieldRefusal struct{ cause, field string }
+
+func (refusal fundsFieldRefusal) Error() string { return refusal.cause }
+
+// factRefused 译采用首版时的拒收：各格写坏了的点名那一格；领域门只交回「不成立」，说的是门上那几条判据本身。
+func factRefused(err error) FundsResult {
+	var refusal fundsFieldRefusal
+	if errors.As(err, &refusal) {
+		return fundsRefusedAt(refusal.cause, refusal.field)
+	}
+	return fundsRefused("资金事实不成立：种类要是产品认得的一种，金额要为正，发生时刻要写")
+}
+
 // Refusal 交回`未受理`的原因；其余结果为空。
 func (result FundsResult) Refusal() string {
 	return result.refusal
@@ -309,6 +335,9 @@ type MapExternalFundsDeps struct {
 	Books     ports.CustomerReceiptBooks
 	Balances  ports.OperationalBalanceAdvance
 	Standings ports.CreditStandingAdvance
+	// PositionRaised 在余额或信用状况上调的同一事务里交「运营余额或信用状况已上调」（recomputeCustomerScope 头注）。可空，
+	// 只因为构造门之外还有不关心续办的单元测试；生产装配都接。
+	PositionRaised ports.OperationalPositionRaisedHandoff
 	// ClaimTargets 读、锁客户赔付与追偿认可两格金额本体：映射核它在本租户的册上，核销在同一事务里锁住它、按它自己的
 	// 金额本体减去已核销净额判这次分配能不能落。赔付付款与追偿到账都不是客户应收作用域上的收付：赔付是运营企业对客户
 	// 的应付，追偿是对供应商或保险方的应收，默认不与客户应收共用余额、不做净额抵销——所以 Books、Balances、Standings
@@ -360,7 +389,7 @@ func (handler *MapExternalFundsHandler) AdoptFact(
 ) (FundsResult, error) {
 	fact, err := factFrom(command)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return factRefused(err), nil
 	}
 
 	key := ports.FundsFactKey{TenantID: command.TenantID, Fact: fact.Fact()}
@@ -428,20 +457,25 @@ func (handler *MapExternalFundsHandler) CorrectFact(
 ) (FundsResult, error) {
 	factRef, err := domain.NewFundsFactReference(command.Fact)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefusedAt("资金事实编号写法不对", "factRef"), nil
 	}
 	corrects, err := domain.NewFundsFactVersion(command.Corrects)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefusedAt("被更正的版本写法不对", "corrects"), nil
 	}
 	version, err := domain.NewFundsFactVersion(command.Version)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefusedAt("新版本写法不对", "version"), nil
 	}
 	// 命令自己的形先判、不碰库：回指自己不是版本链，非正金额与缺席的更正时刻 CorrectAmount 也会拒，
 	// 提前到这里是让「同版本重放」的查询不必为一条坏命令跑一趟。
-	if version == corrects || command.AmountMinor <= 0 || command.CorrectedAt.IsZero() {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+	switch {
+	case version == corrects:
+		return fundsRefusedAt("新版本不能与被更正的版本相同", "version"), nil
+	case command.AmountMinor <= 0:
+		return fundsRefusedAt("更正后的金额要为正", "amountMinor"), nil
+	case command.CorrectedAt.IsZero():
+		return fundsRefusedAt("更正时刻要写", "correctedAt"), nil
 	}
 
 	key := ports.FundsFactKey{TenantID: command.TenantID, Fact: factRef}
@@ -451,7 +485,7 @@ func (handler *MapExternalFundsHandler) CorrectFact(
 	}
 	if !found {
 		// 更正一个未采用的事实：提交矛盾，不是库的事。
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		return fundsRefusedAt(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact), "factRef"), nil
 	}
 
 	digest := correctDigest(command)
@@ -474,13 +508,18 @@ func (handler *MapExternalFundsHandler) CorrectFact(
 	if err != nil {
 		return fundsUndecided(FundsFactStoreUnavailable, command.Fact), nil
 	}
-	if !found || head.Fact.Version() != corrects {
-		// 更正一个未采用的事实，或回指的不是当前链头：提交矛盾，不是库的事。
-		return FundsResult{outcome: FundsNotAccepted}, nil
+	if !found {
+		// 更正一个未采用的事实：提交矛盾，不是库的事。
+		return fundsRefusedAt(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact), "factRef"), nil
+	}
+	if head.Fact.Version() != corrects {
+		// 回指的不是当前链头：提交矛盾，不是库的事。
+		return fundsRefusedAt(fmt.Sprintf("被更正的版本 %s 不是这条事实当前的版本 %s", command.Corrects, head.Fact.Version()), "corrects"), nil
 	}
 	corrected, err := head.Fact.CorrectAmount(command.AmountMinor, version, command.CorrectedAt)
 	if err != nil {
-		return FundsResult{outcome: FundsNotAccepted}, nil
+		// 金额、版本与时刻的缺席上面都判过了，领域门在这里拒的只剩更正早于事实发生。
+		return fundsRefusedAt("更正时刻不能早于资金事实的发生时刻", "correctedAt"), nil
 	}
 	scopes, err := handler.factScopes(ctx, command.TenantID, corrected)
 	if err != nil {
@@ -1213,7 +1252,8 @@ func (handler *MapExternalFundsHandler) recomputeScope(
 	tenant domain.TenantID,
 	scope domain.SettlementScope,
 ) (time.Time, error) {
-	return recomputeCustomerScope(ctx, tenant, scope, handler.deps.Balances, handler.deps.Books, handler.deps.Clock)
+	return recomputeCustomerScope(ctx, tenant, scope, handler.deps.Balances, handler.deps.Books, handler.deps.Clock,
+		handler.deps.PositionRaised)
 }
 
 // admitClaimTargets 按目标逐条判本次核销分给客户赔付、追偿认可两格的合计能不能落：在调用方的事务里先锁住那条金额，
@@ -1262,21 +1302,21 @@ func factFrom(command AdoptFundsFactCommand) (domain.ExternalFundsFact, error) {
 	}
 	var err error
 	if spec.Fact, err = domain.NewFundsFactReference(command.Fact); err != nil {
-		return domain.ExternalFundsFact{}, err
+		return domain.ExternalFundsFact{}, fundsFieldRefusal{"资金事实编号写法不对", "factRef"}
 	}
 	if spec.Source, err = domain.NewFundsSourceRegistrationReference(command.Source); err != nil {
-		return domain.ExternalFundsFact{}, err
+		return domain.ExternalFundsFact{}, fundsFieldRefusal{"来源登记写法不对", "sourceRef"}
 	}
 	if strings.TrimSpace(command.Payer) != "" {
 		if spec.Payer, err = domain.NewFundsPayerReference(command.Payer); err != nil {
-			return domain.ExternalFundsFact{}, err
+			return domain.ExternalFundsFact{}, fundsFieldRefusal{"付款人写法不对", "payerRef"}
 		}
 	}
 	if spec.Currency, err = domain.NewCurrencyCode(command.Currency); err != nil {
-		return domain.ExternalFundsFact{}, err
+		return domain.ExternalFundsFact{}, fundsFieldRefusal{"币种写法不对", "currency"}
 	}
 	if spec.Version, err = domain.NewFundsFactVersion(command.Version); err != nil {
-		return domain.ExternalFundsFact{}, err
+		return domain.ExternalFundsFact{}, fundsFieldRefusal{"版本写法不对", "version"}
 	}
 	return domain.AdoptExternalFundsFact(spec)
 }
@@ -1504,11 +1544,15 @@ func (handler *MapExternalFundsHandler) advanceCreditStanding(
 	if err != nil {
 		return err
 	}
-	if advanced != ports.CreditStandingAdvanced {
+	switch advanced {
+	case ports.CreditStandingAdvanced:
+		return nil
+	case ports.CreditStandingRaised:
+		return announcePositionRaised(ctx, handler.deps.PositionRaised, tenant, scope, ports.CreditStandingPosition, asOf)
+	default:
 		// 与运营余额同一把作用域锁、同一个锁后时刻：答未推进只可能是时钟回拨，理由同 ErrPostingNotAdvanced。
 		return fmt.Errorf("%w: credit standing %s", ErrPostingNotAdvanced, advanced)
 	}
-	return nil
 }
 
 func fundsContinuation(parts ...string) string {

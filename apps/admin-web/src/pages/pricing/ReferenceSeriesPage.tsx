@@ -322,6 +322,7 @@ export function ReferenceSeriesPage() {
               submit={registerReferenceSeries}
               outcomeLabels={registrationOutcomeLabels}
               problemNote={problemNote}
+              onRegistered={() => requestReload()}
             />
           </TabsContent>
         ) : null}

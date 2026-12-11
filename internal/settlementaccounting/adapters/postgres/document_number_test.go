@@ -77,10 +77,13 @@ func (quietBillHandoff) HandOffSupplierBill(context.Context, ports.SupplierBillH
 // registeredPayableInstances 是审核授权、应付账户与越权上限三册的替身：三册各自的读写有自己的真库用例。
 type registeredPayableInstances struct{}
 
+// stackAuditor 是 registeredPayableInstances 在审核授权上登的那位操作者，本包各审核用例的命令都由他提交。
+const stackAuditor = "issuer-1#auditor-1"
+
 func (registeredPayableInstances) LoadSupplierAuditAuthority(
 	context.Context, domain.TenantID, domain.SupplierPartyReference, domain.LegalEntityReference,
 ) (domain.AuditorReference, bool, error) {
-	auditor, err := domain.NewAuditorReference("auditor-1")
+	auditor, err := domain.NewAuditorReference(stackAuditor)
 	return auditor, true, err
 }
 
@@ -532,7 +535,7 @@ func TestAnAuditedPayableNumberIsIssuedInTheAuditTransaction(t *testing.T) {
 			result, err := stack.supplier.Audit(ctx, application.AuditBillLineCommand{
 				TenantID: saTenant(t, "tenant-1"), Claim: saValue(t, domain.NewBillClaimID, claim),
 				Version: saValue(t, domain.NewBillClaimVersion, "v1"), Line: saValue(t, domain.NewBillLineReference, "L1"),
-				Payable: saValue(t, domain.NewPayableID, payable),
+				Payable: saValue(t, domain.NewPayableID, payable), Actor: saValue(t, domain.NewAuditorReference, stackAuditor),
 			})
 			record, _ = result.Payable()
 			return result.Outcome().String(), err

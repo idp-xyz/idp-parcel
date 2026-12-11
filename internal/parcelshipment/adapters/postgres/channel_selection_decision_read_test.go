@@ -421,3 +421,80 @@ func TestAwaitingTiedDecisionsAreThoseNothingHasHappenedToSince(t *testing.T) {
 		t.Fatalf("一条标识都不给应答空：%+v %v", none, err)
 	}
 }
+
+// Covers: dox/contexts/parcel-shipment.md「渠道择优决定」读面上的没选出——清单只列结论为没选出、此后既没再比过也没建成覆盖
+// 那件包裹的面单交易的决定，不混进并列；之后的事实带出那件包裹所属的委托与运单号，包裹不在任何委托上即都空。
+func TestUnselectedDecisionsAreThoseNoCardHasBeenFixedForSince(t *testing.T) {
+	registry, transactor, pool := newChannelSelectionDecisions(t)
+	ctx := t.Context()
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	requests, err := adapter.NewShipmentRequests(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transactions, err := adapter.NewLabelTransactions(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 委托夹具声明 parcel-1 与 parcel-2，开立时没取到运单号；补一个号，看读面带不带得出来。
+	mustInsert(t, db.Transactor(), ctx, requests, submittedShipmentRequest(t, "req-key-1", "request-1"))
+	if _, err := pool.Exec(ctx, `UPDATE parcel_shipment.shipment_request SET document_number = 'SYN-WB-1', document_number_absence = NULL WHERE shipment_request_id = 'request-1'`); err != nil {
+		t.Fatalf("补运单号：%v", err)
+	}
+
+	subject := selectionSubjectFixture(t, "scope-a", "mapping-1")
+	at := func(after time.Duration) time.Time { return selectionDecidedAt.Add(after) }
+	none := func(id, parcel string, when time.Time) domain.ChannelSelectionDecision {
+		return decisionFixtureFor(t, id, "tenant-1", subject, parcel, when,
+			unpriceableCandidateFixture(t, "cand-a", domain.ChannelCostPendingEvidence),
+			unpriceableCandidateFixture(t, "cand-b", domain.ChannelCostConflict))
+	}
+	for _, decision := range []domain.ChannelSelectionDecision{
+		none("none-open", "parcel-1", at(0)),
+		none("none-fixed", "parcel-9", at(time.Hour)),
+		none("none-retried-first", "parcel-3", at(2*time.Hour)),
+		none("none-retried-again", "parcel-3", at(3*time.Hour)),
+		decisionFixtureFor(t, "tie-not-listed", "tenant-1", subject, "parcel-4", at(4*time.Hour),
+			pricedCandidateFixture(t, "cand-a", "10.00", ""), pricedCandidateFixture(t, "cand-b", "10.00", "")),
+	} {
+		mustAppendDecision(t, transactor, ctx, registry, decision)
+	}
+	mustInsertLabelTransaction(t, db.Transactor(), ctx, transactions,
+		establishedLabelTransactionFixtureAt(t, "tenant-1", "LT-FIXED", at(90*time.Minute), "parcel-9"))
+
+	tenant := mustBuild(t, domain.NewTenantID, "tenant-1")
+	open, err := rowsOf(registry.ListTiedChannelSelectionDecisions(ctx, wholeTenantScope(tenant),
+		ports.EveryTiedChannelSelection().Unselected().AwaitingOnly(), 50, firstPage(t, ports.TiedChannelSelectionPages)))
+	if err != nil || !reflect.DeepEqual(ids(open), []string{"none-retried-again", "none-open"}) {
+		t.Fatalf("还没处理的没选出 = %v %v", ids(open), err)
+	}
+	if exclusion, excluded := open[1].Results()[1].Exclusion(); !excluded || exclusion != domain.ChannelCostConflict {
+		t.Fatalf("逐候选出局因由没读回：%v/%v", exclusion, excluded)
+	}
+	every, err := rowsOf(registry.ListTiedChannelSelectionDecisions(ctx, wholeTenantScope(tenant),
+		ports.EveryTiedChannelSelection().Unselected(), 50, firstPage(t, ports.TiedChannelSelectionPages)))
+	if err != nil || len(every) != 4 {
+		t.Fatalf("全部没选出应有 4 条、不含并列：%v %v", ids(every), err)
+	}
+
+	followUps, err := registry.ListChannelTieFollowUps(ctx, tenant, []domain.ChannelSelectionDecisionID{
+		mustBuild(t, domain.NewChannelSelectionDecisionID, "none-open"),
+		mustBuild(t, domain.NewChannelSelectionDecisionID, "none-fixed"),
+	})
+	if err != nil || len(followUps) != 2 {
+		t.Fatalf("取之后的事实：%+v %v", followUps, err)
+	}
+	byID := map[string]ports.ChannelTieFollowUp{}
+	for _, followUp := range followUps {
+		byID[followUp.Decision.String()] = followUp
+	}
+	if got := byID["none-open"]; got.ShipmentRequest != "request-1" || got.DocumentNumber != "SYN-WB-1" || got.Established {
+		t.Fatalf("没选出的那件包裹应带出委托与运单号：%+v", got)
+	}
+	if got := byID["none-fixed"]; got.ShipmentRequest != "" || got.DocumentNumber != "" || !got.Established || got.Transaction.String() != "LT-FIXED" {
+		t.Fatalf("不在委托上的包裹两格应空、补齐后建成的交易应带出：%+v", got)
+	}
+}

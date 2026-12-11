@@ -129,6 +129,10 @@ func buildSettlementRegistrationOrchestration(db *bentopg.DB) (settlementRegistr
 		return none, fmt.Errorf("parcel-api: settlement claim targets: %w", err)
 	}
 	// 构造门在构造期拒 nil 依赖（票 sa-cc/27 裁决 4）：装配疏漏在进程启动那一刻炸出来，不等第一条事实到达。
+	positionRaised, err := sapostgres.NewOutboxOperationalPositionRaisedHandoff(db, outboxStore, systemClock{})
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: operational position raised handoff: %w", err)
+	}
 	funds, err := settlementapp.NewMapExternalFundsHandler(settlementapp.MapExternalFundsDeps{
 		Facts:        facts,
 		Mappings:     mappings,
@@ -139,8 +143,10 @@ func buildSettlementRegistrationOrchestration(db *bentopg.DB) (settlementRegistr
 		Books:        postings,
 		Balances:     postings,
 		Standings:    postings,
-		ClaimTargets: claimTargets,
-		FactLocks:    applications,
+		// 余额或信用状况上调时同事务交信：停在`余额未登记`、`信用状况未登记`上的委托等的就是它。
+		PositionRaised: positionRaised,
+		ClaimTargets:   claimTargets,
+		FactLocks:      applications,
 	})
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: settlement external funds orchestration: %w", err)
@@ -186,4 +192,18 @@ func (decisions transactionalFundsDecisions) Reverse(ctx context.Context, comman
 		func(txCtx context.Context) (settlementapp.FundsResult, error) {
 			return decisions.inner.Reverse(txCtx, command)
 		})
+}
+
+// operationalPositionRaisedHandoff 装「运营余额或信用状况已上调」的交接口：重算余额的每一处（映射、费用确认收口、调整）都接同一只，
+// 余额头一回立起或往上推时同事务交信。
+func operationalPositionRaisedHandoff(db *bentopg.DB) (*sapostgres.OutboxOperationalPositionRaisedHandoff, error) {
+	store, err := outbox.NewStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: settlement outbox store: %w", err)
+	}
+	handoff, err := sapostgres.NewOutboxOperationalPositionRaisedHandoff(db, store, systemClock{})
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: operational position raised handoff: %w", err)
+	}
+	return handoff, nil
 }

@@ -62,6 +62,21 @@ function isFormCode(value: string): value is ServiceProductFormCode {
   return (serviceProductFormCodes as readonly string[]).includes(value);
 }
 
+/**
+ * 登记视图起头的那一份。形态不预选：只有地址带着同一产品上一版登过的形态（ServiceProductFormTarget.prefill）时照它填上，
+ * 那是租户自己先前的取值，不是产品默认值；认不出的码照旧留空。prefilledFrom 是照哪一版填的，页面据此写「照 v1 预填，请核对」。
+ */
+export function initialServiceProductFormDraft(
+  target: { productId: string; version: string; scope: string; prefill?: { form: string; from: string } } | null,
+): { draft: ServiceProductFormDraft; prefilledFrom: string | null } {
+  if (target === null) return { draft: emptyServiceProductFormDraft(), prefilledFrom: null };
+  const prefilled = target.prefill && isFormCode(target.prefill.form) ? target.prefill : null;
+  return {
+    draft: { productId: target.productId, version: target.version, scope: target.scope, form: prefilled ? (prefilled.form as ServiceProductFormCode) : '' },
+    prefilledFrom: prefilled ? prefilled.from : null,
+  };
+}
+
 /** 技术详情里粘贴的那一份。形状不对就不送：送上去也是同一句「格式不对」。 */
 export function readServiceProductFormSnapshot(text: string): ServiceProductFormSnapshotRead {
   let value: unknown;

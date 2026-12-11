@@ -142,8 +142,10 @@ func admissionHandlerOn(t *testing.T, db *bentopg.DB) *application.JudgeActionAd
 	must(err)
 	store, err := adapter.NewActionAdmissionJudgements(db)
 	must(err)
+	caseRequirements, err := adapter.NewCaseRequirementView(db)
+	must(err)
 	handler, err := application.NewJudgeActionAdmissionHandler(application.JudgeActionAdmissionDeps{
-		Zones: zones, Scopes: scopes, Restrictions: restrictions, InternalRestrictions: internalRestrictions, Conditions: gates, DutyRules: gates,
+		Zones: zones, CaseRequirements: caseRequirements, Scopes: scopes, Restrictions: restrictions, InternalRestrictions: internalRestrictions, Conditions: gates, DutyRules: gates,
 		DutyVerifications: duty, WeightRules: gates, Submissions: submissions, MemberWeights: registerMemberWeights{},
 		Releases: releases, Store: store, Clock: nodeZoneClock{},
 	})

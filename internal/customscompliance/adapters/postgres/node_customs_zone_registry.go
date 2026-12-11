@@ -30,13 +30,26 @@ func NewNodeCustomsZoneRegistrations(db *bentopg.DB) (*NodeCustomsZoneRegistrati
 
 var _ ports.NodeCustomsZoneRegistry = (*NodeCustomsZoneRegistrations)(nil)
 
-// RegisterNodeCustomsZone 登记一版节点区域。起点在键上且无默认可言（判据同口岸目录写口的零起点门）。
+// RegisterNodeCustomsZone 登记一版节点区域，不记登记人，留给直接调写口的测试与种子；登记用例走 RegisterNodeCustomsZoneBy。
 func (registry *NodeCustomsZoneRegistrations) RegisterNodeCustomsZone(
 	ctx context.Context,
 	tenant domain.TenantID,
 	node domain.NetworkNodeReference,
 	zone domain.CustomsZoneReference,
 	appliesFrom time.Time,
+) (ports.CaseConfigurationSaveOutcome, error) {
+	return registry.RegisterNodeCustomsZoneBy(ctx, tenant, node, zone, appliesFrom, "")
+}
+
+// RegisterNodeCustomsZoneBy 登记一版节点区域。起点在键上且无默认可言（判据同口岸目录写口的零起点门）。registered_at 取事务内的
+// 库时钟，它是登记这一动作的时间，不是区域的生效时间；登记人空串记 NULL。
+func (registry *NodeCustomsZoneRegistrations) RegisterNodeCustomsZoneBy(
+	ctx context.Context,
+	tenant domain.TenantID,
+	node domain.NetworkNodeReference,
+	zone domain.CustomsZoneReference,
+	appliesFrom time.Time,
+	registeredBy string,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	if appliesFrom.IsZero() {
 		return ports.CaseConfigurationSaveOutcomeInvalid,
@@ -60,10 +73,10 @@ func (registry *NodeCustomsZoneRegistrations) RegisterNodeCustomsZone(
 
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.node_customs_zone
-			(tenant_id, node_ref, applies_from, zone_ref)
-		 VALUES ($1, $2, $3, $4)
+			(tenant_id, node_ref, applies_from, zone_ref, registered_at, registered_by)
+		 VALUES ($1, $2, $3, $4, now(), $5)
 		 ON CONFLICT DO NOTHING`,
-		tenant.String(), node.String(), appliesFrom.UTC(), zone.String(),
+		tenant.String(), node.String(), appliesFrom.UTC(), zone.String(), registrantColumn(registeredBy),
 	)
 	if err != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register node customs zone: %w", err)

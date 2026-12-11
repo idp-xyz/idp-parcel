@@ -5,15 +5,16 @@ import { parcelNavigationSections, pageTitleById } from '../navigation';
 import { statusToneText } from '../components/status-tone';
 import { listRecentObjects, recentObjectHash, type RecentObject } from './my-work/recent-objects';
 import { listSavedViews, savedViewHash, type SavedView } from './my-work/saved-views';
-import { useOperationsReadGrant } from './use-operator-grants';
-import { standingWithoutRead, type StandingWithoutRead } from './operator-grants';
+import { useNavigationStanding } from './use-navigation-standing';
+import { mayOpenPage, noGrantNote, nothingOpenTo, sectionsOpenTo } from '../navigation-access';
+import { ensureSession } from '../auth/oidc';
 import { subjectWord } from './operator-access/operator-names';
 import { InstantCell, moduleTitleOf } from './my-work/shared';
 import { unadmittedObjectsHash } from './customs/cases-address';
 import { disputedStatementsHash } from './settlement/reconciliation-address';
 import { GoLiveCard } from './golive/GoLiveCard';
 import {
-  acceptanceReviewCount,
+  acceptanceAttentionState,
   authorizedDispositionCount,
   controlReleaseCount,
   disputedStatementCount,
@@ -62,10 +63,11 @@ interface TodoTile {
 const todoTiles: TodoTile[] = [
   {
     id: 'acceptance-review',
-    waiting: '运单等人工复核后才能受理',
+    waiting: '运单等人工复核，或提交后受理没有跑起来',
     load: async () => {
-      const api = await import('./shipment-request/api');
-      return todoStateOf(await api.listAcceptanceReviewQueue(), acceptanceReviewCount);
+      const [api, stalledApi] = await Promise.all([import('./shipment-request/api'), import('./shipment-request/stalled-acceptance')]);
+      const [review, stalled] = await Promise.all([api.listAcceptanceReviewQueue(), stalledApi.listStalledAcceptances()]);
+      return acceptanceAttentionState(review, stalled);
     },
   },
   {
@@ -247,33 +249,31 @@ const myWorkRowClass = 'w-full flex items-center gap-2 rounded px-2 py-1.5 text-
 // 全部功能入口按国际小包导航分区原序排，名字取导航；跳过工作台自己这一组（左栏第一组就是它）。
 const entrySections = parcelNavigationSections.filter((section) => !section.items.some((item) => item.id === 'workbench'));
 
-/**
- * 没有查阅授予的人是只管人、还是什么都没有：多问一次操作者册的读口，照 standingWithoutRead 分。只在自查口被挡住时才问；
- * 那一页的 api 动态引入，理由同今日待办各格——静态引会把它钉进入口块。答出之前是不知道，首页那一句先不摆，不先说错再改口。
- */
-function useStandingWithoutRead(refused: boolean): StandingWithoutRead {
-  const [standing, setStanding] = useState<StandingWithoutRead>('unknown');
+/** 本会话的主体标识：从身份令牌的声明解出，只显示、不上送。什么都打不开的人靠它让管理员登记。 */
+function useOwnSubjectClaim(wanted: boolean): string | null {
+  const [subject, setSubject] = useState<string | null>(null);
   useEffect(() => {
-    if (!refused) return;
+    if (!wanted) return;
     let cancelled = false;
-    void import('./operator-access/api')
-      .then(({ listOperators }) => listOperators())
-      .then((answer) => {
-        if (!cancelled) setStanding(standingWithoutRead(answer));
-      });
+    void ensureSession().then((session) => {
+      const sub = session?.claims.sub;
+      if (!cancelled && typeof sub === 'string' && sub !== '') setSubject(sub);
+    });
     return () => {
       cancelled = true;
     };
-  }, [refused]);
-  return standing;
+  }, [wanted]);
+  return subject;
 }
 
 export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void }) {
   // 一次读进 state：工作台每次从别页回来都重挂载，重读即最新；本页只读不写这两份存储，写方是外壳（记）与两页（清 / 删）。
   const [recent] = useState<RecentObject[]>(() => listRecentObjects(window.localStorage));
   const [views] = useState<SavedView[]>(() => listSavedViews(window.localStorage));
-  const readGrant = useOperationsReadGrant();
-  const standing = useStandingWithoutRead(readGrant.settled && !readGrant.mayRead);
+  // 没有查阅授予的人是只管人、还是什么都没有，照自查与操作者册那一问分；答出之前是不知道，首页那一句先不摆，不先说错再改口。
+  const { navigation, withoutRead: standing } = useNavigationStanding();
+  const nothingOpen = nothingOpenTo(parcelNavigationSections, navigation);
+  const ownSubject = useOwnSubjectClaim(nothingOpen);
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -298,23 +298,20 @@ export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void })
             给自己加上主数据与运营查阅。
           </p>
         )}
-        {standing === 'nothing' && (
+        {nothingOpen && (
           <p className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2 type-body text-idpxyz-text">
-            你的账号还没有登记进本公司，或者还没有拿到任何授予，所以下面各项都看不了。打开
-            <button
-              type="button"
-              className="mx-1 text-idpxyz-accent underline"
-              onClick={() => onNavigate?.('operator-access')}
-            >
-              操作者与授予
-            </button>
-            ，把页面上你的{subjectWord}发给本公司的管理员，请他登记并授予。
+            {noGrantNote(pageTitleById['operator-access'])}
+            {ownSubject ? (
+              <span className="mt-1 block text-idpxyz-textMuted">
+                管理员登记你时要用你的{subjectWord}：<span className="font-mono select-all text-idpxyz-text">{ownSubject}</span>
+              </span>
+            ) : null}
           </p>
         )}
 
-        <GoLiveCard onNavigate={onNavigate} />
+        {mayOpenPage('golive-guide', navigation) && <GoLiveCard onNavigate={onNavigate} />}
 
-        <TodoGrid onNavigate={onNavigate} />
+        {navigation.read !== false && <TodoGrid onNavigate={onNavigate} />}
 
         {/* 行点直接写 hash：与两张页面的行点同一条路，外壳经 hashchange 回流，不另起跳转方式。 */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
@@ -378,7 +375,7 @@ export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void })
 
         <h2 className="mb-2.5 type-value font-bold text-idpxyz-textBright">全部功能</h2>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {entrySections.map((section) => (
+          {sectionsOpenTo(entrySections, navigation).map((section) => (
             <section key={section.title} className="rounded border border-idpxyz-border p-4">
               <h3 className="mb-2 type-body font-bold text-idpxyz-textBright">{section.title}</h3>
               <ul className="space-y-0.5">

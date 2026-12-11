@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { equal } from 'node:assert/strict';
 import {
+  acceptanceAttentionState,
   acceptanceReviewCount,
   disputedStatementCount,
   openExceptionCaseCount,
@@ -41,4 +42,14 @@ test('各格数的是在等人处理的那几件', () => {
 test('卡关与待对账用读口答的全部件数，不数截断后的那一页', () => {
   equal(unadmittedObjectCount({ unadmittedCount: 250 }), 250);
   equal(disputedStatementCount({ disputedCount: 0 }), 0);
+});
+
+test('待受理复核那一格把受理没有跑起来的一并数上，一边读不到不拿另一边冒充全部', () => {
+  const review = { kind: 'outcome' as const, body: { entries: [{ reviewCompleted: false }, { reviewCompleted: true }] } };
+  const stalled = { kind: 'outcome' as const, body: { entries: [{}], page: { total: 4 } } };
+  equal(todoValueText(acceptanceAttentionState(review, stalled)), '5');
+  equal(todoValueText(acceptanceAttentionState(review, { kind: 'outcome', body: { entries: [{}, {}] } })), '3');
+  equal(todoValueText(acceptanceAttentionState(review, null)), '…');
+  equal(todoValueText(acceptanceAttentionState(review, { kind: 'noAnswer' })), '读不到');
+  equal(todoValueText(acceptanceAttentionState({ kind: 'notGranted' }, stalled)), '无权查看');
 });

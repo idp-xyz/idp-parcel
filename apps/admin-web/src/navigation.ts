@@ -39,6 +39,7 @@ import {
   ReceiptText,
   Route,
   Scale,
+  RotateCcw,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -192,6 +193,8 @@ export const parcelNavigationSections: NavigationSection[] = [
       // 操作者与授予是本租户自己的账号管理（ADR-0363），与扫描设备同属共享接入身份，排在它后面。
       { id: 'operator-access', label: '操作者与授予', icon: 'operator-access' },
       { id: 'pending-publications', label: '审批与发布', icon: 'pending-publications' },
+      // 事件投递是派发一拍的运维面，不属任何限界上下文、也不是公司登记的配置：送不到下游的事件停在这里等人重新投递。
+      { id: 'event-deliveries', label: '事件投递', icon: 'event-deliveries' },
       // 基础数据是产品内置的只读目录（ADR-0335），不是公司自己登记的配置，所以放在审批之后、管理员专用的试点治理之前。
       { id: 'reference-data', label: '基础数据', icon: 'reference-data' },
       { id: 'stage-admission', label: '试点治理', icon: 'stage-admission' },
@@ -333,6 +336,7 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'tracking-judgment-rules': Milestone,
   'disclosure-policies': Eye,
   'document-numbering': Hash,
+  'event-deliveries': RotateCcw,
   'claim-prerequisites': BadgeCheck,
   'work-devices': TabletSmartphone,
   'operator-access': KeyRound,
@@ -842,6 +846,14 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     owner: '编号技术组件（platform/docnumber；不是限界上下文）；单据号归各单据所属的上下文',
     source:
       'docs/adr/0355-a-document-number-is-separate-from-internal-identity-and-is-assigned-in-the-issuing-transaction-under-built-in-rules-a-tenant-may-override.md 决定五、六、七、八；票 .scratch/document-numbering/issues/03-admin-settings-document-numbering-page.md',
+  },
+
+  // —— 设置 · 事件投递（派发一拍的运维面；不是限界上下文）——
+  'event-deliveries': {
+    title: '事件投递',
+    summary: '送不到下游的事件：等依赖的到点自动再送，到期限没送到的与别的失败停下等人，看过原因后重新投递。',
+    owner: '事件派发（platform/dispatch；不是限界上下文）；事件归发出它的上下文',
+    source: 'dox/decisions.md「事件派发」',
   },
 
   // —— 设置 · 上线向导（不属任何限界上下文：只读各上下文现成的读口来判）——

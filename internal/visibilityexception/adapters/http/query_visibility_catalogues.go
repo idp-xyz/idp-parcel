@@ -61,6 +61,12 @@ type VisibilityCatalogueReader interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ConflictSignalRuleCatalogueRow], error)
+	ListDepartureGateSignalRules(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[ports.DepartureGateSignalRuleCatalogueRow], error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本适配器不新造查询语义，只消费票
@@ -85,6 +91,7 @@ const (
 	kindDisclosurePolicy        = "DISCLOSURE_POLICY"
 	kindExceptionDisclosureRule = "EXCEPTION_DISCLOSURE_RULE"
 	kindConflictSignalRule      = "CONFLICT_SIGNAL_RULE"
+	kindDepartureGateSignalRule = "DEPARTURE_GATE_SIGNAL_RULE"
 )
 
 // visibilityCataloguePages 按 kind 取那一册的查询声明：选择器的每个取值各是一册（ADR-0144 决定四），不在表里的取值即集外。
@@ -97,6 +104,7 @@ var visibilityCataloguePages = map[string]*cataloguepage.Catalogue{
 	kindDisclosurePolicy:        ports.DisclosurePolicyCataloguePages,
 	kindExceptionDisclosureRule: ports.ExceptionDisclosureRuleCataloguePages,
 	kindConflictSignalRule:      ports.ConflictSignalRuleCataloguePages,
+	kindDepartureGateSignalRule: ports.DepartureGateSignalRuleCataloguePages,
 }
 
 // NewQueryVisibilityCataloguesEndpoint 交回 VE 规则与策略目录查阅的 HTTP 入口
@@ -165,6 +173,8 @@ func NewQueryVisibilityCataloguesEndpoint(
 			serveExceptionDisclosureRuleCatalogues(response, request, reader, tenant, query.Limit, pageQuery)
 		case kindConflictSignalRule:
 			serveConflictSignalRuleCatalogues(response, request, reader, tenant, query.Limit, pageQuery)
+		case kindDepartureGateSignalRule:
+			serveDepartureGateSignalRuleCatalogues(response, request, reader, tenant, query.Limit, pageQuery)
 		}
 	})
 }
@@ -462,6 +472,37 @@ func serveConflictSignalRuleCatalogues(
 	})
 }
 
+func serveDepartureGateSignalRuleCatalogues(
+	response http.ResponseWriter,
+	request *http.Request,
+	reader VisibilityCatalogueReader,
+	tenant domain.TenantID,
+	limit int,
+	pageQuery cataloguepage.Query,
+) {
+	page, err := reader.ListDepartureGateSignalRules(request.Context(), tenant, limit, pageQuery)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	bodies := make([]conflictSignalRuleBody, 0, len(page.Rows))
+	for _, row := range page.Rows {
+		bodies = append(bodies, conflictSignalRuleBody{
+			SignalKind:   row.SignalKind,
+			Version:      row.Version,
+			Confidence:   row.Confidence,
+			ApprovedBy:   row.ApprovedBy,
+			RegisteredAt: catalogueInstant(row.RegisteredAt),
+		})
+	}
+	writeJSON(response, http.StatusOK, conflictSignalRuleListResponse{
+		Outcome:    outcomeVisibilityCataloguesListed,
+		Kind:       kindDepartureGateSignalRule,
+		Catalogues: bodies,
+		Page:       page.Page(limit),
+	})
+}
+
 // catalogueInstant 是目录区间时刻的传输词形。本包投影查阅同用 RFC3339Nano，两处读面
 // 对同类时刻不摆两种词形。
 func catalogueInstant(value time.Time) string {
@@ -635,7 +676,8 @@ type conflictSignalRuleListResponse struct {
 }
 
 // conflictSignalRuleBody 无生效区间字段：这份目录一租户一条、换版是治理动作（0025 头注），
-// 行上只有库落下的登记时刻；registeredAt 与区间时刻同用 catalogueInstant 的词形。
+// 行上只有库落下的登记时刻；registeredAt 与区间时刻同用 catalogueInstant 的词形。出发门禁阻断信号规则册（0027）
+// 线上同形，共用这一份响应体：线格式是对外契约，两册分写两份同形的体只会各自走样。
 type conflictSignalRuleBody struct {
 	SignalKind   string `json:"signalKind"`
 	Version      string `json:"version"`

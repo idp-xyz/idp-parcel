@@ -62,14 +62,14 @@ func (handler *AttachLabelDocumentHandler) Attach(
 ) (LabelTransactionResult, error) {
 	manual := strings.TrimSpace(command.Entry.EnteredBy) != "" || strings.TrimSpace(command.Entry.Original) != ""
 	if manual && (strings.TrimSpace(command.Entry.EnteredBy) == "" || strings.TrimSpace(command.Entry.Original) == "") {
-		return LabelTransactionResult{outcome: LabelTransactionNotAccepted}, nil
+		return labelTransactionNotAccepted("人工录入时录入人与所凭原件要一起记下", "original"), nil
 	}
 	if len(command.Body) == 0 || strings.TrimSpace(command.MediaType) == "" {
-		return LabelTransactionResult{outcome: LabelTransactionNotAccepted}, nil
+		return labelTransactionNotAccepted("没带面单文件内容，或没写媒体类型", ""), nil
 	}
 	digest, err := domain.DigestLabelDocumentBody(command.Body)
 	if err != nil {
-		return LabelTransactionResult{outcome: LabelTransactionNotAccepted}, nil
+		return labelTransactionNotAccepted("面单文件内容立不起来", ""), nil
 	}
 	// 试追加一次不落库：用算好的摘要、空定位符过一遍聚合的构造门与状态门。拒了就按那一格答，本体不存。
 	// 仓储取 06 编排手里那一只而不另收一口：另收就可能接成两张表，这里读到「在」而追加那一步读到「不在」。
@@ -78,7 +78,7 @@ func (handler *AttachLabelDocumentHandler) Attach(
 		return LabelTransactionResult{}, fmt.Errorf("attach label document: %w", err)
 	}
 	if !found {
-		return LabelTransactionResult{outcome: LabelTransactionNotAccepted}, nil
+		return labelTransactionNotAccepted("册上没有这笔面单交易："+command.TransactionID.String(), "transaction"), nil
 	}
 	if _, err := transaction.AppendLabelDocument(handler.spec(command, digest, domain.LabelDocumentLocator{})); err != nil {
 		return handler.deps.Steps.refuse("attach label document", err, &transaction)

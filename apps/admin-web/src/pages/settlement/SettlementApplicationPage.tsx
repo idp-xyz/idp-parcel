@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
-import { MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { labelFor } from '../../vocabulary/status';
@@ -148,47 +148,49 @@ export function SettlementApplicationPage() {
   const [pickNonce, setPickNonce] = useState(0);
   const statements = useOpenStatements(mayDecide);
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="facts">收付款</TabsTrigger>
-          {mayRegister ? <TabsTrigger value="register">登记收付款</TabsTrigger> : null}
-          {mayDecide ? <TabsTrigger value="decide">核销</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent value="facts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <ExternalFundsFactsTable
-            onFacts={setFacts}
-            onPick={(row) => {
-              setPicked(row);
-              setPickNonce((nonce) => nonce + 1);
-            }}
-          />
-        </TabsContent>
-        {mayRegister ? (
-          <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            {/* 两口两张表单经选册切换而不是一张带模式的表单：登记与更正的输入形状互不相容（更正只带回指与金额），
-                换册即换草稿那条纪律在 MultiRegistrationPanel 只有一处。 */}
-            <MultiRegistrationPanel
-              moduleId="settlement-application"
-              targets={fundsRegistrationTargets}
-              problemNote={problemNote}
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="facts">收付款</TabsTrigger>
+            {mayRegister ? <TabsTrigger value="register">登记收付款</TabsTrigger> : null}
+            {mayDecide ? <TabsTrigger value="decide">核销</TabsTrigger> : null}
+          </TabsList>
+          <TabsContent value="facts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <ExternalFundsFactsTable
+              onFacts={setFacts}
+              onPick={(row) => {
+                setPicked(row);
+                setPickNonce((nonce) => nonce + 1);
+              }}
             />
           </TabsContent>
-        ) : null}
-        {mayDecide ? (
-          <TabsContent value="decide" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            {/* 点中「收付款」里的一行再来这里，表单带上那笔钱；不点也能从下拉里选。 */}
-            <MultiRegistrationPanel
-              moduleId="settlement-application"
-              targets={fundsDecisionTargets(facts, statements, may)}
-              problemNote={(code) => fundsDecisionProblemNote(code, problemNote)}
-              prefillByTarget={fundsDecisionPrefill(picked)}
-              pickNonce={pickNonce}
-            />
-          </TabsContent>
-        ) : null}
-      </Tabs>
-    </div>
+          {mayRegister ? (
+            <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              {/* 两口两张表单经选册切换而不是一张带模式的表单：登记与更正的输入形状互不相容（更正只带回指与金额），
+                  换册即换草稿那条纪律在 MultiRegistrationPanel 只有一处。 */}
+              <MultiRegistrationPanel
+                moduleId="settlement-application"
+                targets={fundsRegistrationTargets}
+                problemNote={problemNote}
+              />
+            </TabsContent>
+          ) : null}
+          {mayDecide ? (
+            <TabsContent value="decide" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              {/* 点中「收付款」里的一行再来这里，表单带上那笔钱；不点也能从下拉里选。 */}
+              <MultiRegistrationPanel
+                moduleId="settlement-application"
+                targets={fundsDecisionTargets(facts, statements, may)}
+                problemNote={(code) => fundsDecisionProblemNote(code, problemNote)}
+                prefillByTarget={fundsDecisionPrefill(picked)}
+                pickNonce={pickNonce}
+              />
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }
 

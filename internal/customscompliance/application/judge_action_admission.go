@@ -67,6 +67,7 @@ const (
 	AdmissionMemberMeasurementUnavailable
 	ReleaseOutcomeViewUnavailable
 	ActionAdmissionStoreUnavailable
+	CaseRequirementDeclarationUnavailable
 )
 
 func (reason ActionAdmissionUnreadableReason) String() string {
@@ -95,6 +96,8 @@ func (reason ActionAdmissionUnreadableReason) String() string {
 		return "RELEASE_OUTCOME_VIEW_UNAVAILABLE"
 	case ActionAdmissionStoreUnavailable:
 		return "ACTION_ADMISSION_STORE_UNAVAILABLE"
+	case CaseRequirementDeclarationUnavailable:
+		return "CASE_REQUIREMENT_DECLARATION_UNAVAILABLE"
 	default:
 		return ""
 	}
@@ -135,9 +138,12 @@ func admissionUnreadable(reason ActionAdmissionUnreadableReason) JudgeActionAdmi
 
 // JudgeActionAdmissionDeps 是准入编排要问的各口。门禁读口与放行门禁核对同型，生产上接同一批适配器。
 type JudgeActionAdmissionDeps struct {
-	Zones        ports.NodeCustomsZoneView
-	Scopes       ports.ObjectCustomsScopeView
-	Restrictions ports.RestrictionScopeView
+	Zones ports.NodeCustomsZoneView
+	// CaseRequirements 答租户登没登过要建案的规则，起讫两端都没登区域、租户也一条区域都没登时才问（领域的
+	// TenantCaseRequired）。生产上接建案要求规则册那一只读口。
+	CaseRequirements ports.CaseRequirementDeclarationView
+	Scopes           ports.ObjectCustomsScopeView
+	Restrictions     ports.RestrictionScopeView
 	// InternalRestrictions 是内部合规限制册的读口，与监管限制册是两本（ADR-0334）；漏接在构造时炸出来，不静默当空册。
 	InternalRestrictions ports.InternalRestrictionScopeView
 	Conditions           ports.GateConditionView
@@ -163,6 +169,7 @@ func NewJudgeActionAdmissionHandler(deps JudgeActionAdmissionDeps) (*JudgeAction
 		missing bool
 	}{
 		{"node customs zone view", deps.Zones == nil},
+		{"case requirement declaration view", deps.CaseRequirements == nil},
 		{"object customs scope view", deps.Scopes == nil},
 		{"restriction scope view", deps.Restrictions == nil},
 		{"internal restriction scope view", deps.InternalRestrictions == nil},
@@ -224,6 +231,15 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 		tenantZonesInForce, err = handler.deps.Zones.AnyNodeCustomsZoneInForce(ctx, command.TenantID, command.At)
 		if err != nil {
 			return admissionUnreadable(NodeZoneViewUnavailable), nil
+		}
+	}
+	// 一条区域都没登时再问租户声明过要建案没有：声明过的是跨境租户，没立案的包裹跨区那一道答未配置，不放过。
+	tenantCaseRequired := false
+	if applicability.CrossZone() == domain.CrossZoneUndetermined &&
+		len(applicability.UnregisteredNodes()) == len(command.Intent.ZoneNodes()) && !tenantZonesInForce {
+		tenantCaseRequired, err = handler.deps.CaseRequirements.AnyCaseRequiredRule(ctx, command.TenantID)
+		if err != nil {
+			return admissionUnreadable(CaseRequirementDeclarationUnavailable), nil
 		}
 	}
 
@@ -305,6 +321,7 @@ func (handler *JudgeActionAdmissionHandler) Handle(
 		At:                   command.At,
 		Zones:                zones,
 		TenantZonesInForce:   tenantZonesInForce,
+		TenantCaseRequired:   tenantCaseRequired,
 		Scope:                scope,
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,

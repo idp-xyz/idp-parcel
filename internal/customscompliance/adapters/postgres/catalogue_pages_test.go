@@ -340,6 +340,61 @@ func pagedRegisters() []pagedRegister {
 			filter: url.Values{"direction": {"EXPORT"}}, other: url.Values{"direction": {"IMPORT"}},
 		},
 		{
+			// 播的是迁移 0044 之前那种行：没有登记时刻与登记人，读口照样立得起来。
+			name: "节点关务区域", catalogue: ports.NodeCustomsZonePages, key: synKey("NODE"),
+			add: func(t *testing.T, fixture *viewFixture, tenant string, n int) {
+				fixture.seed(t,
+					`INSERT INTO customs_compliance.node_customs_zone (tenant_id, node_ref, applies_from, zone_ref) VALUES ($1, $2, $3, 'SYN-ZONE-CN')`,
+					tenant, synKey("NODE")(n), viewBaseAt)
+			},
+			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
+				page, err := portsPaths(t, fixture).ListNodeCustomsZones(t.Context(), tenantOf(t, tenant), limit, query)
+				return keyed(t, page, err, func(row ports.NodeCustomsZoneCatalogueEntry) string { return row.Node.String() })
+			},
+		},
+		{
+			name: "税费付款规则", catalogue: ports.DutyPaymentGateRulePages, key: synKey("SCOPE"),
+			add: func(t *testing.T, fixture *viewFixture, tenant string, n int) {
+				action := pick(n, "OUTBOUND_RELEASE", "FINAL_DELIVERY")
+				fixture.seed(t,
+					`INSERT INTO customs_compliance.gate_condition_catalog (tenant_id, scope_ref, action, boundary_ref, registered_at)
+					 VALUES ($1, $2, $3, 'SYN-BOUNDARY-01', $4)`,
+					tenant, synKey("SCOPE")(n), action, viewBaseAt)
+				fixture.seed(t,
+					`INSERT INTO customs_compliance.gate_condition_duty_payment_rule
+						(tenant_id, scope_ref, action, boundary_ref, not_a_precondition, accept_coverage, accept_delta, accept_validity, registered_at)
+					 VALUES ($1, $2, $3, 'SYN-BOUNDARY-01', true, '[]', '[]', '[]', $4)`,
+					tenant, synKey("SCOPE")(n), action, viewBaseAt)
+			},
+			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
+				catalogue := built(adapter.NewGateRuleCatalogue(fixture.db))(t)
+				page, err := catalogue.ListDutyPaymentGateRules(t.Context(), tenantOf(t, tenant), limit, query)
+				return keyed(t, page, err, func(row ports.DutyPaymentGateRuleEntry) string { return row.Scope.String() })
+			},
+			filter: url.Values{"action": {"OUTBOUND_RELEASE"}}, other: url.Values{"action": {"FINAL_DELIVERY"}},
+		},
+		{
+			name: "毛重差异规则", catalogue: ports.WeightDiscrepancyGateRulePages, key: synKey("SCOPE"),
+			add: func(t *testing.T, fixture *viewFixture, tenant string, n int) {
+				action := pick(n, "OUTBOUND_RELEASE", "FINAL_DELIVERY")
+				fixture.seed(t,
+					`INSERT INTO customs_compliance.gate_condition_catalog (tenant_id, scope_ref, action, boundary_ref, registered_at)
+					 VALUES ($1, $2, $3, 'SYN-BOUNDARY-01', $4)`,
+					tenant, synKey("SCOPE")(n), action, viewBaseAt)
+				fixture.seed(t,
+					`INSERT INTO customs_compliance.gate_condition_weight_discrepancy_rule
+						(tenant_id, scope_ref, action, boundary_ref, not_a_precondition, max_delta, weight_unit, registered_at)
+					 VALUES ($1, $2, $3, 'SYN-BOUNDARY-01', false, '0.5', 'KG', $4)`,
+					tenant, synKey("SCOPE")(n), action, viewBaseAt)
+			},
+			list: func(t *testing.T, fixture *viewFixture, tenant string, limit int, query cataloguepage.Query) keyedPage {
+				catalogue := built(adapter.NewGateRuleCatalogue(fixture.db))(t)
+				page, err := catalogue.ListWeightDiscrepancyGateRules(t.Context(), tenantOf(t, tenant), limit, query)
+				return keyed(t, page, err, func(row ports.WeightDiscrepancyGateRuleEntry) string { return row.Scope.String() })
+			},
+			filter: url.Values{"action": {"OUTBOUND_RELEASE"}}, other: url.Values{"action": {"FINAL_DELIVERY"}},
+		},
+		{
 			name: "凭证", catalogue: ports.CredentialPages, key: synKey("CREDENTIAL"),
 			add: func(t *testing.T, fixture *viewFixture, tenant string, n int) {
 				fixture.seed(t,

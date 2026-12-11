@@ -1009,7 +1009,7 @@ type ReachabilityRevalidationQuery struct {
 
 // ReachabilityRevalidationOutcome 是可达性重校在本上下文的封闭落点。
 //
-// `已换代`与`无法判定`分开：前者重试一万次也还是换代了，要以新时点重新请求判断；后者等
+// `已换代`与`无法判定`分开：前者重试一万次也还是换代了，要重新请求判断（ReachabilityRequest.Supersedes）；后者等
 // 权威恢复重试同一次重校即可。`判断未找回`说的是提供方找不到本方回指的那次判断——恢复
 // 动作同样是重新请求判断，但可观测性上它是关联丢失而不是正常换代，压成一格运维会把丢失
 // 当成日常。
@@ -1042,7 +1042,7 @@ func (outcome ReachabilityRevalidationOutcome) String() string {
 }
 
 // ReachabilityRevalidation 不在任何取值下携带新判断：重校只回答「失效没失效」，重判是
-// 本方以新时点发起的新判断（提供方 CONTEXT 的分工句），混在一起会让一次「核对」悄悄换掉
+// 本方另行发起的新判断（提供方 CONTEXT 的分工句），混在一起会让一次「核对」悄悄换掉
 // 判断本体。
 type ReachabilityRevalidation struct {
 	Outcome ReachabilityRevalidationOutcome
@@ -1082,6 +1082,10 @@ type ReachabilityRequest struct {
 	Resolution        domain.CommercialResolutionID
 	// Geo 是当前提交版本的地理解析投影。零值表示这次请求没带。
 	Geo domain.CarriedGeoProjection
+	// Supersedes 是重判时被顶替的那一份判断的标识，零值是首判。时点按提交接收形成、同一版本不变，
+	// 关联若仍只由版本、成员与解析派生，重问拿回的永远是被推翻的那一份（提供方按关联重放）。带上它，
+	// 适配器从被顶替的标识派生一个新关联：同一份被顶替的判断重放仍落同一个关联，幂等不丢。
+	Supersedes domain.ReachabilityJudgmentID
 }
 
 // ReachabilityOutcome 是 network-routing 一次可达性答复在本上下文的落点。
@@ -1089,6 +1093,11 @@ type ReachabilityRequest struct {
 // `请求冲突`与`未受理`不译成 error。它们是业务答案而非技术故障——调用方必须能据以纠正自己
 // 这次请求，而不是当作故障重试。译成 error 之后消费侧只剩「依赖答不出」一格，续办路径是
 // 内部重试，正是那句话禁止的事：对着一个拼错的请求重试到底，冲突也不会消失。
+//
+// `未配置`与`未形成`按恢复动作分格，判据同 PreAcceptanceControlOutcome：提供方说这个判断范围的网络定义还没登
+// （网点目录是空的，或判断时点没有适用的路线策略）时落`未配置`，只有租户登一次网络定义推得动，而那次登记会发「网络
+// 定义已登记」信封来重驱；其余没形成的原因留在`未形成`，等依赖自己回来。哪个提供方原因落哪一格由消费侧适配器判，
+// 编排不解析原因串。
 type ReachabilityOutcome uint8
 
 const (
@@ -1097,6 +1106,7 @@ const (
 	ReachabilityNotFormed
 	ReachabilityRequestConflict
 	ReachabilityRequestNotAccepted
+	ReachabilityNotConfigured
 )
 
 func (outcome ReachabilityOutcome) String() string {
@@ -1109,6 +1119,8 @@ func (outcome ReachabilityOutcome) String() string {
 		return "REQUEST_CONFLICT"
 	case ReachabilityRequestNotAccepted:
 		return "REQUEST_NOT_ACCEPTED"
+	case ReachabilityNotConfigured:
+		return "NOT_CONFIGURED"
 	default:
 		return ""
 	}
@@ -1846,6 +1858,13 @@ type ShipmentRequestDetailRecord struct {
 	// OnBehalf 是这份委托上的运单代录留痕（dox/decisions.md「运单代录」），按记下的先后：哪一种命令、指的哪一件、谁代录的、
 	// 凭的哪份原件。客户自己经客户渠道办的没有留痕，这里为空。
 	OnBehalf []OnBehalfRecord
+	// 下面三格只在已接受的委托上可能非空，都只是引用、不含内容：运单详情拿它们预填手工建派送任务与按映射择优出面单。
+	// CommercialResolution 是接受决定上固定的商业解析回指（CommercialResolutionReferenceFor 的答案）。
+	CommercialResolution string
+	// CommercialScope 是这份委托的客户账户登的解析键上的商业范围：接受时那份闭包就按它解析，解析键登下就不改。没登为空。
+	CommercialScope string
+	// DeliveryPlace 是收件地点引用的规范串（DeliveryPlaceReferenceFor 的答案）；收件资料两条修订分叉待复核时为空。
+	DeliveryPlace string
 }
 
 // AddressPlaceViewRecord 是一段地址要素。每格都空即没申报。
@@ -2274,6 +2293,17 @@ type AcceptanceJudgmentRecorder interface {
 		tenant domain.TenantID,
 		requestID domain.ShipmentRequestID,
 		version domain.SubmissionVersionID,
+		judgment domain.ReachabilityJudgment,
+	) error
+	// ReplaceReachabilityJudgment 把形成决定那一步重判得来的判断记到任务上，顶替 superseded 那一份。
+	// 重判与原判同版本、同成员、同时点、同解析，追加会撞上「权威重放保留先到者」，被推翻的那一份就
+	// 一直留在读口上。已顶替过的再来一次是重放，不报错；那一行已被别的判断顶替则报错。
+	ReplaceReachabilityJudgment(
+		ctx context.Context,
+		tenant domain.TenantID,
+		requestID domain.ShipmentRequestID,
+		version domain.SubmissionVersionID,
+		superseded domain.ReachabilityJudgmentID,
 		judgment domain.ReachabilityJudgment,
 	) error
 	RecordFinancialControlResult(

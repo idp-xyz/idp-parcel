@@ -75,6 +75,9 @@ type manualLodgementResponse struct {
 	Sequence int    `json:"sequence,omitempty"`
 	Result   string `json:"result,omitempty"`
 	SentAt   string `json:"sentAt,omitempty"`
+	// Cause 与 Field 只随未受理：一句中文缘由与线格式上的字段名（指不到哪一格时不出现）。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // NewRecordManualLodgementEndpoint 交回线下递交标记口（POST /customs-declaration-manual-lodgements）。这次记下了答
@@ -101,7 +104,7 @@ func NewRecordManualLodgementEndpoint(intake ManualLodgementIntake, recorder Man
 			writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
 			return
 		}
-		body := manualLodgementResponse{Outcome: outcome}
+		body := manualLodgementResponse{Outcome: outcome, Cause: result.Cause(), Field: result.Field()}
 		if fact, has := result.Fact(); has {
 			body.Version, body.Sequence = fact.Version().String(), fact.Sequence()
 			body.Result = fact.Outcome().String()

@@ -5,6 +5,8 @@ package networkrouting
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -166,7 +168,7 @@ func (adapter *ReachabilityAdapter) assessCommandFor(
 		return nrapplication.AssessParcelReachabilityCommand{}, fmt.Errorf("%w: commercial resolution: %v", ErrUntranslatableAnswer, err)
 	}
 	return nrapplication.AssessParcelReachabilityCommand{
-		Correlation: correlationFor(request.ShipmentRequestID, request.SubmissionVersion, request.DeclaredParcelID, request.Resolution),
+		Correlation: assessCorrelationFor(request),
 		Key:         key,
 		Resolution:  resolution,
 		Carried:     nrports.RequestCarriedContent{Geo: geoProjection(request.Geo)},
@@ -254,6 +256,28 @@ func correlationFor(
 	return correlation
 }
 
+// assessCorrelationFor 交回形成半边这一问的关联。首判沿用 correlationFor；重判在其后接上被顶替判断标识的摘要。
+//
+// 从被顶替的标识派生而不是从本轮时刻或计数派生：同一份被顶替的判断不论重放几次都落同一个关联，提供方按关联交回
+// 同一份重判，不会一份推翻换出几份新判断；新判断再被推翻时，从它的标识派生出下一个，各代互不相撞。用摘要而不是
+// 原样拼接，是因为被顶替的标识本身可能就是一个重判关联，原样拼接会一代长过一代。
+func assessCorrelationFor(request psports.ReachabilityRequest) nrdomain.RequestCorrelationID {
+	base := correlationFor(request.ShipmentRequestID, request.SubmissionVersion, request.DeclaredParcelID, request.Resolution)
+	superseded := request.Supersedes.String()
+	if superseded == "" || base.String() == "" {
+		return base
+	}
+	digest := sha256.Sum256([]byte(superseded))
+	correlation, err := nrdomain.NewRequestCorrelationID(base.String() + rejudgeMarker + hex.EncodeToString(digest[:8]))
+	if err != nil {
+		return nrdomain.RequestCorrelationID{}
+	}
+	return correlation
+}
+
+// rejudgeMarker 隔开首判关联与被顶替判断的摘要。
+const rejudgeMarker = "/RJ-"
+
 // assessmentFor 是提供方形成答复到本上下文落点的全函数。`首次形成`与`重放既有`都落
 // `已判断`——两者交回的是同一份判断；`不适用`同落`已判断`，分别由判断取值与所携依据
 // 带过来（端口注释的原话，这里只是执行它）。
@@ -292,6 +316,11 @@ func assessmentFor(
 		reason, err := psdomain.NewCheckReason("NR-" + answer.NotFormedReason().String())
 		if err != nil {
 			return psports.ReachabilityAssessment{}, fmt.Errorf("%w: check reason: %v", ErrUntranslatableAnswer, err)
+		}
+		// 网络定义还没登那一种落端口的`未配置`格：只有租户登一次网络定义推得动，登记会发信封来重驱。分格按提供方的
+		// 封闭原因判，不比原因串；其余几种（存储、商业资格、网络证据读不到，候选空间没立起来）都等依赖自己回来。
+		if answer.NotFormedReason() == nrapplication.NetworkEvidenceNotConfigured {
+			return psports.ReachabilityAssessment{Outcome: psports.ReachabilityNotConfigured, Reason: reason}, nil
 		}
 		return psports.ReachabilityAssessment{Outcome: psports.ReachabilityNotFormed, Reason: reason}, nil
 	case nrapplication.RequestConflict:

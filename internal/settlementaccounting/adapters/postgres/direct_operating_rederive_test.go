@@ -34,6 +34,16 @@ func TestDirectOperatingRederivesRefuseToRunOutsideATransaction(t *testing.T) {
 	if err := requests.AdvanceDirectOperatingRederive(t.Context(), claim, next, 0, false, time.Now()); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("事务外 Advance 应答 ErrTransactionRequired，实得：%v", err)
 	}
+	if err := requests.RequestSegmentRederive(t.Context(), tenant, "SYN-SEG-TX", time.Now()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("事务外 RequestSegmentRederive 应答 ErrTransactionRequired，实得：%v", err)
+	}
+	if _, _, err := requests.ClaimSegmentRederive(t.Context()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("事务外 ClaimSegmentRederive 应答 ErrTransactionRequired，实得：%v", err)
+	}
+	segmentClaim := ports.SegmentRederiveClaim{Tenant: tenant, Segment: "SYN-SEG-TX"}
+	if err := requests.FinishSegmentRederive(t.Context(), segmentClaim); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("事务外 FinishSegmentRederive 应答 ErrTransactionRequired，实得：%v", err)
+	}
 }
 
 type rederiveRow struct {

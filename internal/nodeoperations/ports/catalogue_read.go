@@ -109,6 +109,12 @@ type UnidentifiedItemCatalogueRow struct {
 	// 旧形状的来源都读作零值），LastAssignedNote 是这件实物此刻最后归入的交接单（零值即没归入过）。两格分开给，不替看的人取「此刻起作用
 	// 的那一份」：核对态记的是做那一版判断时的推导，此后的归入要等范围成立、经重核才进判断，审阅者要同时看得见两样。
 	DeliveryScopeBasis domain.UnitDeliveryScopeBasis
+	// SupplementaryMark、SupplementRecordedBy 与 SupplementBasis 是这一版来源里补录的号、补录人与所凭依据（node-operations「补录
+	// 货物上的号码」），三格同空即这一版没带补录。Mark 照旧是送站时原样扫到的号：两样分开给，看的人分得清哪个是现场扫到的、哪个是
+	// 事后补的，此刻身份核对问的是后者。
+	SupplementaryMark    string
+	SupplementRecordedBy string
+	SupplementBasis      string
 }
 
 // IdentityReviewUnitRow 是待识别实物页按实物列的一行（ADR-0210 决定八末项与越权风险点「逐链追加会写到操作者没看过的链上」）：

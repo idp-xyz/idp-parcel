@@ -152,7 +152,7 @@ export function commissionSubmissionForm(agreements: readonly AgreementChoice[],
   return {
     fields: [
       text('commission', '委托号', { autoIdPrefix: 'TC', hint: '每开一次表单起一个；网络断了重交同一份要用同一个' }),
-      text('provider', '服务方', { hint: '承运这几件货的供应商：参与方编码，与协议上的供应商一致' }),
+      text('provider', '服务方', { hint: '承运这几件货的供应商：参与方编码，与协议上的供应商一致；选了协议照协议上的供应商带出，可改' }),
       objects.length > 0
         ? {
             path: 'agreement',
@@ -164,6 +164,7 @@ export function commissionSubmissionForm(agreements: readonly AgreementChoice[],
               return { value: objectId, label: `${objectId} · ${partyName(supplier) ?? supplier} · ${describe(objectId)}` };
             }),
             hint: '供应商成本按这份协议声明的收费发生条件形成；「没声明」的版本之下段运完也不计成本',
+            fills: (objectId, values) => agreementSubmissionFills(agreements, objectId, values),
           }
         : text('agreement', '供应商协议', { hint: '协议编号；协议页读不到时手填' }),
       versions.length > 0
@@ -471,6 +472,24 @@ export function commissionProblemNote(code: string): string {
     return '你没有这一项授予：提交委托要「运输委托提交」，指定与解除要「运段委托采用」「运段委托采用解除」，换版要「运输委托协议换版」，失效与再登要「运输收费发生项失效」「运输收费发生项登记」。请管理员在「操作者与授予」里授。';
   if (code === 'OUTSIDE_ADMISSION_SCOPE') return '这一种写入还没对本公司开放（准入范围或治理区间没登），请联系平台方。';
   return `这次提交没有成功（错误码 ${code}）；稍后用同一个委托号原样再交一次，仍不行请联系系统管理员。`;
+}
+
+/**
+ * 提交委托表上选中一份协议时顺带落下的格：服务方取协议上的供应商；这份协议只有一版在用时协议版本就是它，几版都在用时留给人
+ * 选，原先填的那一版不属于这份协议就清掉，免得交一份对不上的组合。责任安排不带：协议册上没有责任条款的引用可取。带进来的格
+ * 人照样能改。认不出的协议号交回 undefined，什么都不带。
+ */
+export function agreementSubmissionFills(
+  agreements: readonly AgreementChoice[],
+  objectId: string,
+  values: GuidedFormValues,
+): GuidedFormValues | undefined {
+  const versions = agreements.filter((agreement) => agreement.objectId === objectId);
+  if (versions.length === 0) return undefined;
+  const supplier = versions.find((agreement) => agreement.supplier)?.supplier;
+  const current = typeof values.agreementVersion === 'string' ? values.agreementVersion : '';
+  const version = versions.length === 1 ? versions[0].version : versions.some((agreement) => agreement.version === current) ? current : '';
+  return { ...(supplier ? { provider: supplier } : {}), agreementVersion: version };
 }
 
 const post = (endpoint: string) => (snapshot: unknown) =>

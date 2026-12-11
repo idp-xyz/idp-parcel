@@ -154,7 +154,7 @@ test('首次形成：落了版，点明追加的各版、意图交给了哪一�
   equal(note.tone, 'answered');
   equal(note.landed, true);
   ok(note.details.some((line) => line.includes('SYN-V-A3') && line.includes('排除 SYN-PARCEL-NRI06-X')));
-  ok(note.details.some((line) => line.includes('SYN-V-B2') && line.includes('parcel-shipment')));
+  ok(note.details.some((line) => line.includes('SYN-V-B2') && line.includes('送出')));
   ok(note.details.some((line) => line.includes('照留')));
 });
 

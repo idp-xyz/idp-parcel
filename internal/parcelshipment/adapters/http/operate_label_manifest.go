@@ -276,6 +276,9 @@ type labelManifestResponse struct {
 	Outcome  string             `json:"outcome"`
 	Refusal  string             `json:"refusal,omitempty"`
 	Manifest *labelManifestBody `json:"manifest,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么（refusal 是同一件事的英文原话）。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 type labelManifestDispatchResponse struct {
@@ -305,7 +308,7 @@ func writeLabelManifestResult(response http.ResponseWriter, result application.L
 		writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
 		return
 	}
-	body := labelManifestResponse{Outcome: outcome, Refusal: result.Refusal()}
+	body := labelManifestResponse{Outcome: outcome, Refusal: result.Refusal(), Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField()}
 	if manifest, present := result.Manifest(); present {
 		body.Manifest = labelManifestBodyOf(manifest)
 	}

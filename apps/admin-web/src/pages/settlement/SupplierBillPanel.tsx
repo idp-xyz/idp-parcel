@@ -7,6 +7,8 @@ import { labelFor, toneFor } from '../../vocabulary/status';
 import { formatInstant } from '../moment';
 import { hiddenDecisionHint, supplierBillAuditDecision, supplierBillDisputeDecision } from '../operator-grants';
 import { useMayMakeDecision } from '../use-operator-grants';
+import type { OperatorNames } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import { ExceptionDetailPanel } from '../visibility/ExceptionDetailPanel';
 import {
   auditSupplierBillLine,
@@ -69,10 +71,12 @@ function tallyWords(line: SupplierBillLineRecord, currency: string): string {
 function DecisionRow({
   decision,
   currency,
+  operatorNames,
   onShowPayable,
 }: {
   decision: SupplierBillLineDecisionRecord;
   currency: string;
+  operatorNames: OperatorNames;
   onShowPayable: (number: string) => void;
 }) {
   const note = decision.payable ? payableNumberAbsenceNote(decision.payable) : undefined;
@@ -85,7 +89,7 @@ function DecisionRow({
       )}
       <span className="font-semibold text-idpxyz-textBright">{formatMoney(decision.amount, currency)}</span>
       <span className="type-caption text-idpxyz-breadcrumb">
-        区间 {decision.rangeFrom}–{decision.rangeTo} · {formatInstant(decision.auditedAt)} 由 {operatorWords(decision.operationEvidence)} 审
+        区间 {decision.rangeFrom}–{decision.rangeTo} · {formatInstant(decision.auditedAt)} 由 {operatorWords(decision.operationEvidence, operatorNames)} 审
       </span>
       {decision.payable ? (
         <span>
@@ -129,6 +133,7 @@ function LineCard({
   row,
   line,
   grants,
+  operatorNames,
   submit,
   onSettled,
   onShowPayable,
@@ -136,6 +141,7 @@ function LineCard({
   row: SupplierBillReceptionRecord;
   line: SupplierBillLineRecord;
   grants: AuditGrants;
+  operatorNames: OperatorNames;
   submit: (payload: Parameters<typeof auditSupplierBillLine>[0]) => ReturnType<typeof auditSupplierBillLine>;
   onSettled: () => void;
   onShowPayable: (number: string) => void;
@@ -187,7 +193,7 @@ function LineCard({
         <>
           <ul className="mt-1.5 space-y-1">
             {line.decisions.map((decision) => (
-              <DecisionRow key={decision.decision} decision={decision} currency={currency} onShowPayable={onShowPayable} />
+              <DecisionRow key={decision.decision} decision={decision} currency={currency} operatorNames={operatorNames} onShowPayable={onShowPayable} />
             ))}
           </ul>
           <p className="mt-1 type-caption text-idpxyz-breadcrumb">{tallyWords(line, currency)}</p>
@@ -258,6 +264,7 @@ export function SupplierBillPanel({
     audit: useMayMakeDecision(supplierBillAuditDecision),
     dispute: useMayMakeDecision(supplierBillDisputeDecision),
   };
+  const operatorNames = useOperatorNames();
   const [reload, setReload] = useState(0);
   const [lines, setLines] = useState<ApiResult<SupplierBillLinesResponseBody> | null>(null);
 
@@ -303,7 +310,7 @@ export function SupplierBillPanel({
         { label: '争议中', value: row.openDisputeAmount !== '0' ? formatMoney(row.openDisputeAmount, row.currency) : '没有' },
         { label: '已拒绝', value: row.rejectedAmount !== '0' ? formatMoney(row.rejectedAmount, row.currency) : '没有' },
         { label: '收到时间', value: formatInstant(row.receivedAt) },
-        { label: '登记人', value: operatorWords(row.operationEvidence) },
+        { label: '登记人', value: operatorWords(row.operationEvidence, operatorNames) },
         { label: '追加于', value: supplements ?? '不是追加的账单' },
       ]}
       technical={technicalRows([
@@ -341,6 +348,7 @@ export function SupplierBillPanel({
                 row={row}
                 line={line}
                 grants={grants}
+                operatorNames={operatorNames}
                 submit={auditSupplierBillLine}
                 onSettled={onSettled}
                 onShowPayable={onShowPayable}

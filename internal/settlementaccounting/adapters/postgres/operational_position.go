@@ -14,15 +14,15 @@ import (
 )
 
 var (
-	// ErrBalanceNotRegistered 是「这个结算作用域还没有登记过运营余额」。
+	// ErrBalanceNotRegistered 是「这个结算作用域还没有登记过运营余额」，就是端口那一只哨兵（ports.ErrOperationalBalanceNotRegistered）。
 	//
 	// 它必须是错误而不是一份各项为零的余额：零余额看起来像「查过了、就是没钱」，
-	// 而实际是没人回答过。编排把读取失败翻成`余额不可用`并保持未决，那正是这里
-	// 该走到的格；交回零值则会让一次没答话的读取变成一次看起来执行过的控制。
-	ErrBalanceNotRegistered = errors.New("settlement accounting postgres: 结算作用域未登记运营余额")
+	// 而实际是没人回答过。编排把它翻成`余额未登记`并保持未决、等钱进来；交回零值
+	// 则会让一次没答话的读取变成一次看起来执行过的控制。
+	ErrBalanceNotRegistered = ports.ErrOperationalBalanceNotRegistered
 
 	// ErrCreditStandingNotRegistered 同理：额度未登记不等于额度为零，更不等于有额度。
-	ErrCreditStandingNotRegistered = errors.New("settlement accounting postgres: 结算作用域未登记信用状况")
+	ErrCreditStandingNotRegistered = ports.ErrCreditStandingNotRegistered
 )
 
 // PositionRecordOutcome 是余额与信用状况登记的落点封闭代数。它们是随外部事实推进的

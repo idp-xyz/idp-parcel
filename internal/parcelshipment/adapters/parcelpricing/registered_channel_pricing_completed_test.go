@@ -220,10 +220,11 @@ func TestARegisteredBuyCardBoundToAZoneCataloguePricesFromTheDeclaredPostalCodes
 	if grade, unavailable := cost.Unavailability(); unavailable {
 		t.Fatalf("评出了成本却带着出局格 %s", grade)
 	}
-	target, found, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
-	if err != nil || !found {
-		t.Fatalf("读回评价目标：found = %v %v", found, err)
+	answer, err := source.BuyPlanFor(context.Background(), query, candidate(t, "cand-a"))
+	if err != nil || answer.Standing != adapter.BuyPlanFound {
+		t.Fatalf("读回评价目标：standing = %v %v", answer.Standing, err)
 	}
+	target := answer.Target
 	if reference, present := cost.Evaluation(); !present || reference.String() != target.ID().String() {
 		t.Fatalf("评价引用 = %q/%v，want %q", reference, present, target.ID())
 	}

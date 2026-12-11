@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Textarea } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import type { ApiResult } from '../../pages/catalogue-api';
@@ -7,16 +7,19 @@ import { GuidedFields } from '../guided-form/GuidedFields';
 import {
   buildGuidedPayload,
   carriedGuidedValues,
+  guidedValuesAfterChange,
   initialGuidedValues,
   type GuidedFormDefinition,
   type GuidedFormValues,
 } from '../guided-form/guided-forms';
 import { OperatorRefusalNote, TechnicalDetails, httpRows } from '../states';
-import { outcomeTechnicalRows } from './answer-rows';
+import { formFieldLabels, outcomeTechnicalRows, notAcceptedWords } from './answer-rows';
 import { callerProblemFacing } from '../../pages/party/caller-problem-facing';
 import { overAppliedNote, unreconciledScopesNote, type UnreconciledScope } from './over-applied-note';
 import { blockingItemLines, type BlockingItem } from './blocking-items';
 import { EntryHiddenNote, useEntryHiddenHint } from './EntryGuard';
+import { noticeRegistration } from './registration-landed';
+import { useRegistrationLanded } from './registration-refresh';
 
 /**
  * 登记写面的表单区（ADR-0085，票 admin-write-faces/01 切片 01b 首落于计价页；票 02
@@ -34,10 +37,9 @@ import { EntryHiddenNote, useEntryHiddenHint } from './EntryGuard';
  *     原行不被顶替，续办属登记方或治理裁决。折成一句「提交失败」会让操作者以为重试有用。
  *   - 未决 —— 依赖故障，登记与否未知，可重试。
  *
- * 登记册仍收快照 JSON，与受控登记 CLI 吃的同一份形状。**登记册不逐字段建表单**：
- * 「渠道原始载荷 → 登记快照」的翻译按决定三属渠道接入契约、随 `PAR-INT-01` 提供，
- * 现在拆成字段就是替租户拟那份契约。运营决定口例外：调用方传入 `form` 时逐格填写、
- * 本地先校验，再把装好的对象送进同一个提交函数。
+ * 调用方传入 `form` 时逐格填写、本地先校验，再把装好的对象送进同一个提交函数。运营人员自己登的册都该这样给：快照形状由
+ * 产品定、与受控登记 CLI 吃的同一份，渠道接入契约管的是客户渠道的原始载荷，不管这些册。不传 `form` 的口收快照 JSON
+ * 原文；传了 `form` 又给 `snapshotFallback` 的，表单底下另有一个折叠的原文框，CLI 那份能原样粘进来。
  *
  * 词表与错误码说明都由调用页传入而不在这里内置：答案代数归各登记口自己的应用结果枚举，
  * 错误码说明归各上下文自己的 presentation——共享的是呈现形状，不是任何一个上下文的词。
@@ -87,6 +89,10 @@ export interface RegistrationResponseBody {
    * 词表（`detailLabels`）。只在页面给了词表时示出：别的口的答案体若有同名格，没有词表就不知道它是枚举还是散文。
    */
   detail?: string;
+  /** 未受理时请求里不成立的那一格（请求体里的字段名）；缺席即这一口没指名。 */
+  field?: string;
+  /** 未受理时服务端的原话（settlement-accounting 的承运商调整成本口是首例）；缺席即没带。 */
+  refusal?: string;
   /**
    * 外部资金事实更正的超核金额（settlement-accounting 的更正口是唯一来路，最小货币单位）。它只随超核的更正在场：更正
    * 本身成立（outcome 仍是已采用，状态码不变），可新金额低于这条事实上未撤销核销的合计，差额在这里；缺席即没有超核。
@@ -109,6 +115,12 @@ export interface RegistrationResponseBody {
    * 两口对同一件事不同答法，本身就是个缺口。
    */
   declarations?: RegistrationDeclarationLanding[];
+  /**
+   * 页面替这一口把答复整成的逐行说明与去处（出面单答「没有合格的候选」时逐个渠道的出局因由与续办、那条择优决定的链接是首例）。
+   * 不是服务端的格：由该口的 submit 在答复回来之后据答复里的结构化内容填上，面板只照列、不解释。缺席即没有。
+   */
+  pageLines?: string[];
+  pageLinks?: { label: string; href: string }[];
 }
 
 /** 一个声明通道的落点。通道名与落点名都取应用枚举原名，不改名也不合并。 */
@@ -123,10 +135,17 @@ export interface RegistrationPanelProps {
   endpoint: string;
   /** 快照形状的一句话提示，取各自受控登记 CLI 的文档口径。 */
   snapshotHint: string;
-  /** 有它时这一口是逐格表单，不再收 JSON 原文。登记册不传。 */
+  /** 有它时这一口是逐格表单。 */
   form?: GuidedFormDefinition;
+  /** 和 form 一起给：表单底下摆一个折叠的「高级：粘贴登记快照 JSON」，这一句是那个原文框的提示。 */
+  snapshotFallback?: string;
   /** 列表行为这一口带出的标识，键是这张表单的格名。只带单据标识，不带租户取值。 */
   prefill?: GuidedFormValues;
+  /**
+   * 摆在逐格表单下面、跟着表单值走的东西：按已填的格列出可挑的单据，挑中的写回表单（update 只改给出的那几格，不算人的输入）。
+   * 没有就不摆。
+   */
+  formCompanion?: (values: GuidedFormValues, update: (patch: GuidedFormValues) => void) => ReactNode;
   /** 每次点中列表行加一，用来把标识写进已经打开的表单。 */
   pickNonce?: number;
   submit: (snapshot: unknown) => Promise<ApiResult<RegistrationResponseBody>>;
@@ -154,6 +173,11 @@ export interface RegistrationPanelProps {
    * commercial-registers-edit-containers/05），页面据此在「返回列表」前问一句；不报就没有守卫，面板自己不管地址。
    */
   onUnsavedChange?: (unsaved: boolean) => void;
+  /**
+   * 这一笔登记落了（新登或重放，判法在 registration-landed.ts）时调，入参是答复体：页面据此重读同页那本册。未受理、冲突、拒绝、
+   * 未决与没答成业务答案的都不调。面板在登记刷新范围里时另会叫范围里的目录读重读，不必再接这一格。
+   */
+  onRegistered?: (body: RegistrationResponseBody) => void;
 }
 
 type PanelState =
@@ -166,6 +190,25 @@ type PanelState =
 export function RegistrationPanel(props: RegistrationPanelProps) {
   const hidden = useEntryHiddenHint(props.endpoint, props.title);
   if (hidden !== null) return <EntryHiddenNote title={props.title} hints={[hidden]} />;
+  if (props.form && props.snapshotFallback !== undefined) {
+    return (
+      <div className="flex-1 overflow-auto">
+        <RegistrationForm {...props} stacked />
+        <details className="mx-4 mb-4 rounded border border-idpxyz-border">
+          <summary className="cursor-pointer select-none px-4 py-2 type-value text-idpxyz-breadcrumb">高级：粘贴登记快照 JSON</summary>
+          <RegistrationForm
+            {...props}
+            form={undefined}
+            prefill={undefined}
+            formCompanion={undefined}
+            onUnsavedChange={undefined}
+            snapshotHint={props.snapshotFallback}
+            stacked
+          />
+        </details>
+      </div>
+    );
+  }
   return <RegistrationForm {...props} />;
 }
 
@@ -185,7 +228,13 @@ function RegistrationForm({
   declarationLandingLabels,
   problemNote,
   onUnsavedChange,
-}: RegistrationPanelProps) {
+  onRegistered,
+  formCompanion,
+  stacked = false,
+}: RegistrationPanelProps & {
+  /** 与折叠的原文框上下叠放时由外层滚动，自己不占满、不另起滚动条。 */
+  stacked?: boolean;
+}) {
   const info = moduleInfoById[moduleId];
   const [draft, setDraft] = useState('');
   const [values, setValues] = useState<GuidedFormValues>(() => (form ? initialGuidedValues(form.fields, prefill) : {}));
@@ -219,13 +268,21 @@ function RegistrationForm({
     });
   }, [pickNonce]);
   const carriedLabels = form ? form.fields.filter((field) => prefill?.[field.path] !== undefined).map((field) => field.label) : [];
+  const landedInScope = useRegistrationLanded();
+  // 先把答复摆上再叫重读：重读只换读签那一页，这一句照旧留在面板里。
+  const answered = (answer: ApiResult<RegistrationResponseBody>) => {
+    setState({ kind: 'answered', answer });
+    noticeRegistration(answer, landedInScope, onRegistered);
+  };
 
   const send = () => {
     if (form) {
       const built = buildGuidedPayload(form, values);
       if (!built.ok) {
         setFieldErrors(built.errors);
-        setFormError(built.formError ?? '还有没填对的格，没有提交。');
+        // 带进来的格不画输入框，它的错只能在这一句里说。
+        const carried = form.fields.find((field) => field.carried && built.errors[field.path]);
+        setFormError(carried ? built.errors[carried.path] : (built.formError ?? '还有没填对的格，没有提交。'));
         // 上一次的服务端答复不留在「没有提交」旁边：两句并排，人分不出哪一句说的是这一次。
         setState({ kind: 'idle' });
         return;
@@ -234,7 +291,7 @@ function RegistrationForm({
       setFormError(null);
       setTouched(false);
       setState({ kind: 'submitting' });
-      void submit(built.payload).then((answer) => setState({ kind: 'answered', answer }));
+      void submit(built.payload).then(answered);
       return;
     }
     let snapshot: unknown;
@@ -251,11 +308,11 @@ function RegistrationForm({
     }
     setState({ kind: 'submitting' });
     setSubmittedDraft(draft);
-    void submit(snapshot).then((answer) => setState({ kind: 'answered', answer }));
+    void submit(snapshot).then(answered);
   };
 
   return (
-    <div className="flex-1 overflow-auto p-4">
+    <div className={stacked ? 'p-4' : 'flex-1 overflow-auto p-4'}>
       <Card>
         <CardHeader>
           <CardTitle>{title}</CardTitle>
@@ -283,9 +340,10 @@ function RegistrationForm({
                 errors={fieldErrors}
                 onChange={(path, next) => {
                   setTouched(true);
-                  setValues((current) => ({ ...current, [path]: next }));
+                  setValues((current) => guidedValuesAfterChange(form.fields, current, path, next));
                 }}
               />
+              {formCompanion ? formCompanion(values, (patch) => setValues((current) => ({ ...current, ...patch }))) : null}
               {formError ? <p className="type-body leading-4 text-idpxyz-danger">{formError}</p> : null}
             </>
           ) : (
@@ -310,6 +368,7 @@ function RegistrationForm({
               detailLabels={detailLabels}
               declarationLandingLabels={declarationLandingLabels}
               problemNote={problemNote}
+              fieldLabels={formFieldLabels(form)}
             />
           </div>
         </CardContent>
@@ -374,6 +433,7 @@ export function RegistrationAnswerNote({
       const overApplied = overAppliedNote(answer.body.overAppliedMinor);
       const unreconciled = unreconciledScopesNote(answer.body.unreconciledScopes);
       const blocking = blockingItemLines(answer.body.blockingItems);
+      const notAccepted = notAcceptedWords(answer.body, fieldLabels, detail !== undefined);
       return (
         <div className="type-body leading-4 text-idpxyz-textMuted">
           <p>
@@ -384,6 +444,23 @@ export function RegistrationAnswerNote({
           </p>
           <TechnicalDetails rows={outcomeTechnicalRows(outcome, reason, undecided)} />
           {prose ? <p className="mt-1">原因：{prose}</p> : null}
+          {notAccepted ? <p className="mt-1">{notAccepted}</p> : null}
+          {answer.body.pageLines && answer.body.pageLines.length > 0 ? (
+            <ul className="mt-1 ml-4 list-disc">
+              {answer.body.pageLines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : null}
+          {answer.body.pageLinks && answer.body.pageLinks.length > 0 ? (
+            <p className="mt-1 flex flex-wrap gap-3">
+              {answer.body.pageLinks.map((link) => (
+                <a key={link.href} className="text-idpxyz-link hover:underline" href={link.href}>
+                  {link.label}
+                </a>
+              ))}
+            </p>
+          ) : null}
           {overApplied ? <p className="mt-1 text-idpxyz-danger">{overApplied}</p> : null}
           {unreconciled ? <p className="mt-1 text-idpxyz-danger">{unreconciled}</p> : null}
           {blocking.length > 0 ? (

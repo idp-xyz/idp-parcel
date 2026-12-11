@@ -65,9 +65,18 @@ type RecordManualLodgementResult struct {
 	outcome ManualLodgementOutcome
 	fact    domain.SubmissionSendFact
 	hasFact bool
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给递交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
 }
 
 func (result RecordManualLodgementResult) Outcome() ManualLodgementOutcome { return result.outcome }
+func (result RecordManualLodgementResult) Cause() string                   { return result.cause }
+func (result RecordManualLodgementResult) Field() string                   { return result.field }
+
+func lodgementNotAccepted(cause, field string) RecordManualLodgementResult {
+	return RecordManualLodgementResult{outcome: ManualLodgementNotAccepted, cause: cause, field: field}
+}
 
 // Fact 在`已记下`与`已发过`（发送事实读得回时）给出。
 func (result RecordManualLodgementResult) Fact() (domain.SubmissionSendFact, bool) {
@@ -108,9 +117,17 @@ func (handler *RecordManualLodgementHandler) Record(ctx context.Context, command
 		lodgedAt = now
 	}
 	version, err := domain.NewSubmissionVersionID(command.Version)
-	if err != nil || strings.TrimSpace(command.TenantID.String()) == "" || strings.TrimSpace(command.LodgedBy) == "" ||
-		strings.TrimSpace(command.Original) == "" || lodgedAt.After(now) {
-		return RecordManualLodgementResult{outcome: ManualLodgementNotAccepted}, nil
+	switch {
+	case err != nil:
+		return lodgementNotAccepted("提交版本没填。", "version"), nil
+	case strings.TrimSpace(command.TenantID.String()) == "":
+		return lodgementNotAccepted("没有租户。", ""), nil
+	case strings.TrimSpace(command.LodgedBy) == "":
+		return lodgementNotAccepted("没有递交人。", ""), nil
+	case strings.TrimSpace(command.Original) == "":
+		return lodgementNotAccepted("递交凭据的编号或存档引用没填。", "original"), nil
+	case lodgedAt.After(now):
+		return lodgementNotAccepted("递交时刻晚于现在：记的是已经递交了的事。", "lodgedAt"), nil
 	}
 	undecided := RecordManualLodgementResult{outcome: ManualLodgementUndecided}
 
@@ -124,12 +141,12 @@ func (handler *RecordManualLodgementHandler) Record(ctx context.Context, command
 		return undecided, nil
 	}
 	if !found {
-		return RecordManualLodgementResult{outcome: ManualLodgementNotAccepted}, nil
+		return lodgementNotAccepted("没有这一版提交。", "version"), nil
 	}
 	if lodgedAt.Before(record.Version.FixedAt()) {
 		// 递交时刻早于这一版成版的时刻：这一版那时还不存在，多半是年份或日期填错了。发送事实不可改写，错的时刻落下去就
 		// 改不回来。
-		return RecordManualLodgementResult{outcome: ManualLodgementNotAccepted}, nil
+		return lodgementNotAccepted("递交时刻早于这一版提交形成的时刻，多半是日期填错了。", "lodgedAt"), nil
 	}
 	attempt := record.Attempt
 	if attempt.Result() != domain.AttemptRegisteredPendingSend {

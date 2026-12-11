@@ -84,8 +84,8 @@ func commissionDocumentNumbers(numbers docnumbering.Components) (*tfdocnumber.Is
 // Outbox 意图交付、取号（编号组件经 TF 消费侧适配器，委托表答「是否已用」并记号，ADR-0355）与时钟。订舱与承运应答的册子
 // 留给票 24 接：本口只提交委托，编排的那几条缝在这里不装。
 //
-// 「委托已提交」信封照 ADR-0066 不登派发路由，派发对它如实答 `dispatch.no_subscriber` 直到失败预算耗尽——那是记录里认下
-// 的代价，不是装配缺口（ADR-0202 决定六）。
+// 「委托已提交」信封照 ADR-0066 不登派发路由：派发进程把它登为终局事实，送到零个订阅者即定稿，不是装配缺口（ADR-0202
+// 决定六）。
 func buildTransportCommissionSubmission(db *bentopg.DB, numbers docnumbering.Components) (tfhttp.TransportCommissionSubmitter, error) {
 	issuer, err := commissionDocumentNumbers(numbers)
 	if err != nil {

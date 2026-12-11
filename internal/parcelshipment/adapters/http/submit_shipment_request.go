@@ -132,6 +132,9 @@ type submitResponse struct {
 	Parcels               []submittedParcelView `json:"parcels,omitempty"`
 	ProductionOwnership   *ownershipView        `json:"productionOwnership,omitempty"`
 	GateBlockReasons      []string              `json:"gateBlockReasons,omitempty"`
+	// Cause 与 Field 只随这一次答出的`输入未受理`在场：哪一格不成立、为什么。重放不带。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // submittedParcelView 是答复里的一件（ADR-0223 决定一）。`customerParcelReference` 与草案 `parcels[]` 那一格同名，客户系统
@@ -196,7 +199,7 @@ func writeOutcome(response http.ResponseWriter, problem problemWriter, result ap
 		return
 	}
 
-	body := submitResponse{Outcome: outcome}
+	body := submitResponse{Outcome: outcome, Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField()}
 	if prior, present := result.PriorOutcome(); present {
 		body.PriorOutcome = prior.String()
 	}

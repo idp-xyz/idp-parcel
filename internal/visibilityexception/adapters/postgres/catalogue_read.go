@@ -74,6 +74,11 @@ var (
 		Identity: []string{"rule.signal_kind"},
 		Keyword:  []string{"rule.signal_kind", "rule.rule_version"},
 	})
+	departureGateSignalRuleCataloguePages = ports.DepartureGateSignalRuleCataloguePages.MustBind(cataloguepage.Columns{
+		Sorts:    map[string]string{"signalKind": "rule.signal_kind"},
+		Identity: []string{"rule.signal_kind"},
+		Keyword:  []string{"rule.signal_kind", "rule.rule_version"},
+	})
 )
 
 func versionCatalogueColumns(versionColumn string) cataloguepage.Columns {
@@ -528,6 +533,35 @@ func (catalogue *OperationsCatalogue) ListConflictSignalRules(
 		})
 	if err != nil {
 		return cataloguepage.Result[ports.ConflictSignalRuleCatalogueRow]{}, fmt.Errorf("list conflict signal rules: %w", err)
+	}
+	return page, nil
+}
+
+// ListDepartureGateSignalRules 上列出发门禁阻断信号规则（0027）。一租户至多一行，读法同 ListConflictSignalRules。
+func (catalogue *OperationsCatalogue) ListDepartureGateSignalRules(
+	ctx context.Context,
+	tenant domain.TenantID,
+	limit int,
+	query cataloguepage.Query,
+) (cataloguepage.Result[ports.DepartureGateSignalRuleCatalogueRow], error) {
+	const source = "visibility_exception.departure_gate_signal_rule AS rule"
+	page, err := readPage(ctx, catalogue.db, departureGateSignalRuleCataloguePages, query, tenant, "rule.tenant_id = $1", limit,
+		pageSources{
+			count: source,
+			page:  source,
+			selection: `rule.signal_kind, rule.rule_version, rule.confidence_ref, rule.approved_by,
+				rule.registered_at`,
+		},
+		func(rows pgx.Rows) (ports.DepartureGateSignalRuleCatalogueRow, error) {
+			var row ports.DepartureGateSignalRuleCatalogueRow
+			err := rows.Scan(&row.SignalKind, &row.Version, &row.Confidence, &row.ApprovedBy, &row.RegisteredAt)
+			return row, err
+		},
+		func(row ports.DepartureGateSignalRuleCatalogueRow, _ string) cataloguepage.Position {
+			return keyPosition(row.SignalKind)
+		})
+	if err != nil {
+		return cataloguepage.Result[ports.DepartureGateSignalRuleCatalogueRow]{}, fmt.Errorf("list departure gate signal rules: %w", err)
 	}
 	return page, nil
 }

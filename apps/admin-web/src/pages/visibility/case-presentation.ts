@@ -111,6 +111,12 @@ export const claimPrerequisiteSnapshotHints: Record<ClaimPrerequisiteKind, strin
     '不允许任何人代提时填 []，那是一个明确的决定；漏掉 applicants 这一项不会被当成「不允许」。',
 };
 
+/** 逐格表单上方的提示，不提字段名；字段名留给粘贴快照的原文框。 */
+export const claimPrerequisiteFormHints: Record<ClaimPrerequisiteKind, string> = {
+  CLAIM_ELIGIBILITY: '某份客户合同可以索赔哪些类型，至少一项；还没想好覆盖哪些类型就先不设定。换版时给新的版本号。',
+  CLAIM_AUTHORIZATION: '谁可以代这个客户提索赔。一个都不填，就是不允许任何人代提——那也是一个明确的决定。',
+};
+
 export const claimPrerequisiteOutcomeLabels: Record<string, string> = {
   REGISTERED: '已保存',
   REFUSED: '没有保存——原因见下方，已有的设定不受影响',

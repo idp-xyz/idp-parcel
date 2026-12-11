@@ -1,4 +1,4 @@
-import type { GuidedFieldSpec, GuidedFormDefinition } from '../../components/guided-form/guided-forms';
+import { minuteOfDayText, type GuidedFieldSpec, type GuidedFormDefinition } from '../../components/guided-form/guided-forms';
 import { formatMoney, minorOfMajor } from './money';
 import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
 
@@ -130,9 +130,11 @@ export const parameterRegisters: readonly ParameterRegister[] = [
         text('accountId', '账户编号'),
         select('direction', '方向', ['RECEIVABLE', 'PAYABLE']),
         legalEntity,
-        text('counterpartyId', '对方', { hint: '应收填客户账户，应付填供应商' }),
+        // 计费按采用的结算政策上写的主体、对方、币种与政策编号拼账户键来找账户，
+        // 对方是那份政策上的客户或供应商（参与方），不是客户账户；照客户账户填会找不到账户而停在待处理。
+        text('counterpartyId', '对方', { hint: '与结算政策上写的对方一致：应收填客户、应付填供应商的参与方编号，不是客户账户编号' }),
         currency,
-        text('settlementPolicyId', '结算政策'),
+        text('settlementPolicyId', '结算政策', { hint: '从已发布的结算政策里挑；选中后本公司主体、对方、币种照这份政策带上，改得有一格不同，计费就找不到这个账户' }),
         text('payerId', '付款方', { required: false, hint: '付款方与对方不同时填' }),
         text('responsibilityBasis', '依据', { hint: '合同或协议编号' }),
       ],
@@ -280,10 +282,9 @@ export const parameterRegisters: readonly ParameterRegister[] = [
       fields: [
         account,
         text('timeZone', '时区', { placeholder: 'Asia/Shanghai' }),
-        { path: 'cutoffMinute', label: '截单时刻（当天第几分钟）', kind: 'integer', required: true, allowZero: true, hint: '0 到 1439；18:00 截单填 1080' },
+        // 登记口收当天第几分钟；人照钟点填，换算在表单那一格里做。
+        { path: 'cutoffMinute', label: '截单时刻', kind: 'minute-of-day', required: true, hint: '按上面那个时区的钟点，几点几分截单（如 18:00）' },
       ],
-      validate: (_values, payload) =>
-        typeof payload.cutoffMinute === 'number' && payload.cutoffMinute > 1439 ? '截单时刻在 0 到 1439 之间' : null,
     },
   },
   {
@@ -319,7 +320,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     id: 'supplier-audit-authority',
     label: '审核授权',
     group: 'payable-audit',
-    purpose: '一家供应商的账单由谁审核。',
+    purpose: '一家供应商的账单由哪一位操作者审核：通过与拒绝只由他提交，别人点了会答不是审核人。',
     columns: [
       { field: 'supplier_id', label: '供应商' },
       { field: 'legal_entity_id', label: '本公司主体' },
@@ -429,6 +430,7 @@ export const parameterOutcomeLabels: Record<string, string> = {
   CONFLICT: '同一格已登过不同的内容，不覆盖；要改请联系实施核对',
   TARGET_MISSING: '指向的结算账户还没登记',
   CURRENCY_NOT_ENABLED: '这个币种本公司还没启用',
+  INPUT_NOT_ACCEPTED: '有一格不成立，没有登记：照原因改了再交',
 };
 
 /** 停着的计费：停在哪里、为什么。停因的中文说到「去补哪一格」为止。 */
@@ -450,7 +452,7 @@ export const stallCauseLabels: Record<string, string> = {
   EVALUATION_UNRATABLE: '价卡算不出这一件',
   EVALUATION_CONFLICT: '计价结果冲突',
   EVALUATION_FAILED: '计价失败',
-  AMOUNT_ROUNDING_UNDECLARED: '价卡没声明舍入',
+  AMOUNT_ROUNDING_UNDECLARED: '价卡这一版没声明金额取整，按它算出的费用进不了账：到「价格表」点「改出新版」补上，再「后继截止」这一版',
   CONVERSION_STEP_MISSING: '缺币种折算',
 };
 
@@ -472,11 +474,7 @@ export function parameterCellText(field: string, value: string | undefined, row:
   if (field === 'ceiling_minor') return formatMoney(value, row.currency ?? '');
   if (field === 'closing_weekday') return weekdayWords[Number(value)] ?? value;
   if (field === 'closing_month_day') return value === '0' ? '月末' : `${value} 号`;
-  if (field === 'cutoff_minute') {
-    const minute = Number(value);
-    if (!Number.isInteger(minute)) return value;
-    return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
-  }
+  if (field === 'cutoff_minute') return minuteOfDayText(value);
   return parameterValueLabels[value] ?? value;
 }
 

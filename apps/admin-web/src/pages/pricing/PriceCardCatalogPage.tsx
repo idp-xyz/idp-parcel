@@ -3,7 +3,7 @@ import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-pri
 import { primaryActionClass } from '../../components/primary-action';
 import { WorkbenchPageTemplate, type WorkbenchChip, type WorkbenchColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
-import { RegistrationPanel } from '../../components/registration';
+import { RegistrationRefreshScope, RegistrationPanel } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { priceDirectionLabels, priceCardPurposeLabels } from '../../vocabulary/price-card';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
@@ -22,6 +22,8 @@ import { priceCardStatus, priceCardStatusLabel } from './price-card-content';
 import {
   priceCardListConditions,
   priceCardNoMatchNote,
+  priceCardPeriodEnd,
+  priceCardPeriodEndNotes,
   priceCardRowKey,
   priceCardsOfStatus,
   priceCardStatusFilterOptions,
@@ -30,6 +32,17 @@ import {
   type PriceCardStatusFilter,
 } from './price-card-list';
 import { listPriceCards, registerPriceCard, registrationOutcomeLabels, type PriceCardRecord } from './api';
+
+/** 适用期一格：终点取适用期、后继截止与退役里最早的那个，收尾截掉的说是哪一种。 */
+function PriceCardPeriod({ row }: { row: PriceCardRecord }) {
+  const end = priceCardPeriodEnd(row);
+  return (
+    <span className="font-mono type-body">
+      <InstantRange from={row.effectiveFrom} to={end?.at} />
+      {end ? priceCardPeriodEndNotes[end.cause] : null}
+    </span>
+  );
+}
 import { servedProductsLabel, servedProductsText } from './service-products';
 
 const info = moduleInfoById['price-card-catalog'];
@@ -86,9 +99,7 @@ const columns: WorkbenchColumn<PriceCardRecord>[] = [
     header: '适用期',
     hideWhenDetailOpen: true,
     render: (row) => (
-      <span className="font-mono type-body">
-        <InstantRange from={row.effectiveFrom} to={row.effectiveTo} />
-      </span>
+      <PriceCardPeriod row={row} />
     ),
   },
   {
@@ -215,82 +226,84 @@ export function PriceCardCatalogPage() {
   const [opening, setOpening] = useState<PriceCardRevision | null>(null);
   const revisionNonce = useRef(0);
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="catalog">全部价卡</TabsTrigger>
-          {mayWrite ? <TabsTrigger value="create">新建价卡</TabsTrigger> : null}
-          {mayWrite ? <TabsTrigger value="import">导入价卡</TabsTrigger> : null}
-          <TabsTrigger value="drafts">草稿与审批</TabsTrigger>
-          <TabsTrigger value="catalogues">分区与偏远表</TabsTrigger>
-          {mayWrite ? <TabsTrigger value="advanced">高级：JSON 导入</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent
-          value="catalog"
-          className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
-          <PriceCardCatalogTable
-            mayWrite={mayWrite}
-            onCreate={() => setTab('create')}
-            onRevise={(revision) => {
-              revisionNonce.current += 1;
-              setOpening({ ...revision, nonce: revisionNonce.current });
-              setTab('create');
-            }}
-          />
-        </TabsContent>
-        {mayWrite ? (
-          // forceMount：切到别的签时表单不卸载，填了一半的内容与预览结果留着，切回来接着填。
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="catalog">全部价卡</TabsTrigger>
+            {mayWrite ? <TabsTrigger value="create">新建价卡</TabsTrigger> : null}
+            {mayWrite ? <TabsTrigger value="import">导入价卡</TabsTrigger> : null}
+            <TabsTrigger value="drafts">草稿与审批</TabsTrigger>
+            <TabsTrigger value="catalogues">分区与偏远表</TabsTrigger>
+            {mayWrite ? <TabsTrigger value="advanced">高级：JSON 导入</TabsTrigger> : null}
+          </TabsList>
           <TabsContent
-            value="create"
-            forceMount
+            value="catalog"
             className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
           >
-            <PriceCardEditorPanel
-              opening={opening}
-              onOpenDrafts={() => setTab('drafts')}
-              onDraftSaved={() => setDraftsSignal((value) => value + 1)}
+            <PriceCardCatalogTable
+              mayWrite={mayWrite}
+              onCreate={() => setTab('create')}
+              onRevise={(revision) => {
+                revisionNonce.current += 1;
+                setOpening({ ...revision, nonce: revisionNonce.current });
+                setTab('create');
+              }}
             />
           </TabsContent>
-        ) : null}
-        {mayWrite ? (
+          {mayWrite ? (
+            // forceMount：切到别的签时表单不卸载，填了一半的内容与预览结果留着，切回来接着填。
+            <TabsContent
+              value="create"
+              forceMount
+              className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
+            >
+              <PriceCardEditorPanel
+                opening={opening}
+                onOpenDrafts={() => setTab('drafts')}
+                onDraftSaved={() => setDraftsSignal((value) => value + 1)}
+              />
+            </TabsContent>
+          ) : null}
+          {mayWrite ? (
+            <TabsContent
+              value="import"
+              className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
+            >
+              <PriceCardImportPanel />
+            </TabsContent>
+          ) : null}
           <TabsContent
-            value="import"
+            value="drafts"
             className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
           >
-            <PriceCardImportPanel />
+            <PriceCardDraftsPanel refreshSignal={draftsSignal} />
           </TabsContent>
-        ) : null}
-        <TabsContent
-          value="drafts"
-          className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
-          <PriceCardDraftsPanel refreshSignal={draftsSignal} />
-        </TabsContent>
-        <TabsContent
-          value="catalogues"
-          className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
-          <ReferenceCataloguesPanel mayWrite={mayWrite} />
-        </TabsContent>
-        {mayWrite ? (
           <TabsContent
-            value="advanced"
+            value="catalogues"
             className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
           >
-            {/* 形状与受控登记口 parcel-pricing-register -kind price-card 同一份，由产品定义（ADR-0101）。 */}
-            <RegistrationPanel
-              moduleId="price-card-catalog"
-              title="高级：用 JSON 直接登记价卡"
-              endpoint="POST /pricing-price-card-registrations"
-              snapshotHint="给系统对接或批量迁移用：贴入整份价卡 JSON 直接登记，跳过草稿与审批，格式与命令行导入工具相同。日常新建或修改价卡，请用「新建价卡」或「导入价卡」。"
-              submit={registerPriceCard}
-              outcomeLabels={registrationOutcomeLabels}
-              problemNote={problemNote}
-            />
+            <ReferenceCataloguesPanel mayWrite={mayWrite} />
           </TabsContent>
-        ) : null}
-      </Tabs>
-    </div>
+          {mayWrite ? (
+            <TabsContent
+              value="advanced"
+              className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
+            >
+              {/* 形状与受控登记口 parcel-pricing-register -kind price-card 同一份，由产品定义（ADR-0101）。 */}
+              <RegistrationPanel
+                moduleId="price-card-catalog"
+                title="高级：用 JSON 直接登记价卡"
+                endpoint="POST /pricing-price-card-registrations"
+                snapshotHint="给系统对接或批量迁移用：贴入整份价卡 JSON 直接登记，跳过草稿与审批，格式与命令行导入工具相同。日常新建或修改价卡，请用「新建价卡」或「导入价卡」。"
+                submit={registerPriceCard}
+                outcomeLabels={registrationOutcomeLabels}
+                problemNote={problemNote}
+              />
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

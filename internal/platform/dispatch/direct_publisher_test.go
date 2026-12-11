@@ -171,3 +171,41 @@ func TestADeliveryTimeoutThatOutrunsTheLeaseCannotBeAssembled(t *testing.T) {
 		t.Fatalf("留足余量的超时反被拒：%v", err)
 	}
 }
+
+// Covers: 组合根登为终局事实的类型送到零个订阅者即送到——Publish 答 nil，派发据此落 PUBLISHED、不停放；没登的类型照旧撞
+// ErrNoSubscriber，终局名单不是「未知类型即放行」。
+func TestADeclaredTerminalTypeIsDeliveredToNobodyAndOthersStillFailLoudly(t *testing.T) {
+	consumer := &consumerDouble{}
+	publisher, err := dispatch.NewDirectPublisher(
+		map[eventing.EventType]dispatch.Consumer{directEventType: consumer}, time.Second, directConfig(),
+		"dispatch.direct.test.terminal")
+	if err != nil {
+		t.Fatalf("构造直投适配器：%v", err)
+	}
+
+	if err := publisher.Publish(context.Background(), directEnvelope("dispatch.direct.test.terminal")); err != nil {
+		t.Fatalf("终局事实没算送到：%v", err)
+	}
+	if len(consumer.consumed) != 0 {
+		t.Fatal("终局事实被投给了别人的消费者")
+	}
+	if err := publisher.Publish(context.Background(), directEnvelope("dispatch.direct.test.unrouted")); !errors.Is(err, dispatch.ErrNoSubscriber) {
+		t.Fatalf("没登记的类型 err = %v, want ErrNoSubscriber", err)
+	}
+}
+
+// Covers: 终局名单与路由表说法相反、名单里有空名或重名时，构造期就立不起来。
+func TestTerminalTypesThatContradictTheRouteTableAreRefused(t *testing.T) {
+	routes := map[eventing.EventType]dispatch.Consumer{directEventType: &consumerDouble{}}
+	for name, terminal := range map[string][]eventing.EventType{
+		"既有路又登为终局": {directEventType},
+		"空名":       {""},
+		"重名":       {"dispatch.direct.test.terminal", "dispatch.direct.test.terminal"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := dispatch.NewDirectPublisher(routes, time.Second, directConfig(), terminal...); err == nil {
+				t.Fatal("构造成功了，want 拒绝")
+			}
+		})
+	}
+}

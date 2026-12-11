@@ -207,7 +207,10 @@ type channelSelectionDecisionBody struct {
 	Mapping           string `json:"mapping"`
 	Parcel            string `json:"parcel"`
 	TieStanding       string `json:"tieStanding"`
+	Unselected        string `json:"unselectedStanding"`
 	EstablishedIn     string `json:"establishedTransaction"`
+	ShipmentRequest   string `json:"shipmentRequest"`
+	DocumentNumber    string `json:"documentNumber"`
 	AssembledAsOf     string `json:"assembledAsOf"`
 	Rule              string `json:"rule"`
 	DecidedAt         string `json:"decidedAt"`
@@ -595,5 +598,46 @@ func TestTiedDecisionsCarryTheirParcelAndStanding(t *testing.T) {
 		if failing.Code != http.StatusInternalServerError || problemCode(t, failing) != "NO_ANSWER_FORMED" {
 			t.Fatalf("%s 事实读不回应答未形成答案：%d %s", target, failing.Code, failing.Body)
 		}
+	}
+}
+
+// Covers: dox/contexts/parcel-shipment.md「渠道择优决定」读面上的没选出——view=unselected 只问没选出、且此后既没再比过也没
+// 建成交易的那些，答复另一个词；每条带比的那件包裹所属的运单与去向，逐候选的出局因由原样透出，不问裁决。
+func TestTheUnselectedViewListsDecisionsWithNoQualifiedCandidateAndTheirShipment(t *testing.T) {
+	unselected := decisionForParcel(t, "CSDN-7", "DPCL-7", selectionDecidedAtFixture,
+		excludedCandidate(t, "cand-a", domain.ChannelCostPendingEvidence), excludedCandidate(t, "cand-b", domain.ChannelCostConflict))
+	reader := &channelSelectionReaderDouble{
+		listed:     []domain.ChannelSelectionDecision{unselected},
+		followUps:  []ports.ChannelTieFollowUp{{Decision: unselected.ID(), ShipmentRequest: "SR-7", DocumentNumber: "SYN-WB-7"}},
+		rulingsErr: errors.New("没选出的决定不该问裁决"),
+	}
+	response := getChannelSelectionDecisions(t, channelSelectionIntake(t), reader, http.MethodGet, "/channel-selection-decisions?view=unselected")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d，body = %s", response.Code, response.Body)
+	}
+	if reader.filter.Conclusion() != domain.ChannelSelectionConcludedNoneQualified || !reader.filter.Awaiting() {
+		t.Fatalf("读口收到的结论 = %s、只留未处理 = %v", reader.filter.Conclusion(), reader.filter.Awaiting())
+	}
+	var body channelSelectionListBody
+	decodeInto(t, response, &body)
+	if body.Outcome != "UNSELECTED_CHANNEL_SELECTION_DECISIONS_LISTED" || len(body.Decisions) != 1 {
+		t.Fatalf("答复 = %s", response.Body)
+	}
+	got := body.Decisions[0]
+	if got.Conclusion != "NONE_QUALIFIED" || got.Unselected != "AWAITING" || got.TieStanding != "" ||
+		got.ShipmentRequest != "SR-7" || got.DocumentNumber != "SYN-WB-7" || got.Parcel != "DPCL-7" {
+		t.Fatalf("没选出的决定 = %+v", got)
+	}
+	if len(got.Candidates) != 2 || got.Candidates[0].Exclusion != "PENDING_EVIDENCE" || got.Candidates[1].Exclusion != "CONFLICT" {
+		t.Fatalf("逐候选出局因由 = %+v", got.Candidates)
+	}
+	if reader.ruledFor != nil {
+		t.Fatalf("没选出的决定不该问裁决：%v", reader.ruledFor)
+	}
+
+	tiedReader := &channelSelectionReaderDouble{}
+	if getChannelSelectionDecisions(t, channelSelectionIntake(t), tiedReader, http.MethodGet, "/channel-selection-decisions?view=tied").Code != http.StatusOK ||
+		tiedReader.filter.Conclusion() != domain.ChannelSelectionConcludedTied {
+		t.Fatalf("tied 视图仍问并列：%s", tiedReader.filter.Conclusion())
 	}
 }

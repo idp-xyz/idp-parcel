@@ -70,6 +70,18 @@ func TestOnlineTranslationRefusesASelfReportedTenantOnEveryFace(t *testing.T) {
 			_, err := registrationjson.ConflictSignalRuleFromJSONForTenant(raw, tenant)
 			return err
 		},
+		"departure gate signal rule": func(raw []byte) error {
+			_, err := registrationjson.DepartureGateSignalRuleFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"material receipt": func(raw []byte) error {
+			_, err := registrationjson.MaterialReceiptFromJSONForTenant(raw, tenant)
+			return err
+		},
+		"material receipt revocation": func(raw []byte) error {
+			_, err := registrationjson.MaterialReceiptRevocationFromJSONForTenant(raw, tenant)
+			return err
+		},
 	}
 	// encoding/json 认字段名不分大小写，`tenantid` 一类变体同样会解进租户格，同属自报（票 operator-channel/52）。
 	selfReported := []string{`{"tenantId": null, "version": "v"}`}

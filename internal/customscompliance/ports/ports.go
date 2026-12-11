@@ -920,28 +920,31 @@ type GateConditionRegistry interface {
 // 它挂在门禁目录既有登记册上、与目录行同键——规则与认定是同一道门的两种登法，再开一册是同一把键的
 // 第二张表；一个目录行至多一条规则（规则换了走复核，不覆盖）。写入代数与其余登记册同（ADR-0031，
 // 不 UPSERT）：同键已在册交回`已登记`，内容是否同一份由编排读回自己比。规则的取值属实例半边，本口
-// 不写任何默认。
+// 不写任何默认。registeredBy 是登记人（发行方#sub），空串即受控命令那一路、没有操作者；它不是规则内容，
+// 重放比对不看它，同键重登也不改写原行的登记人。
 type DutyPaymentGateRuleRegistry interface {
-	RegisterDutyPaymentGateRule(
+	RegisterDutyPaymentGateRuleBy(
 		ctx context.Context,
 		tenant domain.TenantID,
 		scope domain.DecisionScopeReference,
 		action domain.GuardedAction,
 		boundary domain.CustomsProcedureReference,
 		rule domain.DutyPaymentGateRule,
+		registeredBy string,
 	) (CaseConfigurationSaveOutcome, error)
 }
 
 // WeightDiscrepancyGateRuleRegistry 是门禁目录里「毛重差异」那一道规则行的写口。与税费付款规则同一把三维键、
-// 同一本目录；写入代数同样不 UPSERT。容差取值属租户，本口不写任何默认。
+// 同一本目录；写入代数同样不 UPSERT。容差取值属租户，本口不写任何默认。registeredBy 同 DutyPaymentGateRuleRegistry。
 type WeightDiscrepancyGateRuleRegistry interface {
-	RegisterWeightDiscrepancyGateRule(
+	RegisterWeightDiscrepancyGateRuleBy(
 		ctx context.Context,
 		tenant domain.TenantID,
 		scope domain.DecisionScopeReference,
 		action domain.GuardedAction,
 		boundary domain.CustomsProcedureReference,
 		rule domain.WeightDiscrepancyGateRule,
+		registeredBy string,
 	) (CaseConfigurationSaveOutcome, error)
 }
 
@@ -1503,8 +1506,8 @@ type DutyPaymentVerificationHandoff interface {
 // admin-remainder-mechanism-batch/03）。查阅不触发判断、决定或披露——它接存储读面，
 // 不接应用编排；全部版本连同区间原样上列，区间判读留给读者（判据同关闭义务上列不
 // 下推截点那条）。不拓宽 PortsPathsView 点读口：点读按键与时点伺候判断，上列按租户
-// 伺候查阅。租户在签名上、limit 非正拒、空册答空列表；查询声明是 CandidatePortPages / DeclarationPathPages
-// （ADR-0144）。
+// 伺候查阅。租户在签名上、limit 非正拒、空册答空列表；查询声明是 CandidatePortPages / DeclarationPathPages /
+// NodeCustomsZonePages（ADR-0144）。节点关务区域同在这一页登，读也并在这里，不为它另立一个读口。
 type PortsPathsCatalogueRead interface {
 	ListCandidatePorts(
 		ctx context.Context,
@@ -1518,6 +1521,61 @@ type PortsPathsCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[DeclarationPathEntry], error)
+	ListNodeCustomsZones(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[NodeCustomsZoneCatalogueEntry], error)
+}
+
+// NodeCustomsZoneCatalogueEntry 是节点关务区域登记册上列的一行：点读那一行（节点、区域与生效区间）外加登记时刻与登记人。
+// 后两格只在上列里有，点读伺候准入判断用不着它们。RegisteredAt 与 RegisteredBy 零值即没记——迁移 0044 之前登的行没有登记
+// 时刻，受控命令登的与 0044 之前登的行没有登记人，都不读成任何时刻或任何人。
+type NodeCustomsZoneCatalogueEntry struct {
+	NodeCustomsZoneEntry
+	RegisteredAt time.Time
+	RegisteredBy string
+}
+
+// DutyPaymentGateRuleEntry 是「税费付款」规则册上列的一行：门禁三维键、规则本身与登记时刻。每把键至多一行、不分版本——
+// 同键换规则答内容冲突，没有顶替的路。RegisteredBy 空串即没记登记人，约定同 NodeCustomsZoneEntry。
+type DutyPaymentGateRuleEntry struct {
+	Scope        domain.DecisionScopeReference
+	Action       domain.GuardedAction
+	Boundary     domain.CustomsProcedureReference
+	Rule         domain.DutyPaymentGateRule
+	RegisteredAt time.Time
+	RegisteredBy string
+}
+
+// WeightDiscrepancyGateRuleEntry 是「毛重差异」规则册上列的一行，键、版本与登记人约定同 DutyPaymentGateRuleEntry。
+type WeightDiscrepancyGateRuleEntry struct {
+	Scope        domain.DecisionScopeReference
+	Action       domain.GuardedAction
+	Boundary     domain.CustomsProcedureReference
+	Rule         domain.WeightDiscrepancyGateRule
+	RegisteredAt time.Time
+	RegisteredBy string
+}
+
+// GateRuleCatalogueRead 是两条门禁规则册的伴生列表读口（ADR-0077 Decision 一/五）：管理台 customs-restrictions 页上列
+// 已登的规则，上线向导拿它对门禁目录核两条规则登齐没有。不拓宽 DutyPaymentGateRuleView / WeightDiscrepancyGateRuleView
+// 点读口：点读按三维键伺候门禁编排，上列按租户伺候查阅。租户在签名上、limit 非正拒、空册答空列表；查询声明是
+// DutyPaymentGateRulePages / WeightDiscrepancyGateRulePages（ADR-0144）。
+type GateRuleCatalogueRead interface {
+	ListDutyPaymentGateRules(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[DutyPaymentGateRuleEntry], error)
+	ListWeightDiscrepancyGateRules(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[WeightDiscrepancyGateRuleEntry], error)
 }
 
 // CredentialCatalogueEntry 是监管凭证登记册上列的一行：在册的不可变凭证版本连同登记

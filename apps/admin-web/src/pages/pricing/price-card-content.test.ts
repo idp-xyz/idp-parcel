@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parsePriceCardContent, priceCardStatus, type FeeItem, type PriceCardContentView } from './price-card-content';
+import { amountRoundingMissingWarning, parsePriceCardContent, priceCardStatus, type FeeItem, type PriceCardContentView } from './price-card-content';
 
 // 价卡详情的解析。五张演示种子卡取自仓里的真实文档（scripts/demo-seeds/data/pricing，种子的 plan 块就是登记的规范化
 // 文档，后端读口原样交出的就是它）；路径相对 apps/admin-web，run-tests.mjs 固定以它为 cwd 起 node --test。
@@ -505,4 +505,13 @@ test('状态：退役 > 截止 > 未生效 > 已过期 > 生效中；截止点�
   equal(priceCardStatus({ ...base, selectionEndsAt: '2026-05-15T00:00:00Z' }, now), 'CUT_OFF');
   equal(priceCardStatus({ ...base, selectionEndsAt: '2026-08-15T00:00:00Z' }, now), 'IN_FORCE');
   equal(priceCardStatus({ ...base, selectionEndsAt: '2026-05-15T00:00:00Z', retiredAt: '2026-05-20T00:00:00Z' }, now), 'RETIRED');
+});
+
+test('还会被选用的一版没声明金额取整：详情栏提示进不了账、怎么补；截止、退役、过期与读不出的不提示', () => {
+  const warning = amountRoundingMissingWarning({ amountRounding: null }, 'IN_FORCE');
+  equal(warning, '这一版没声明金额取整：按它算出的费用进不了账。点「改出新版」补上，再「后继截止」这一版');
+  equal(amountRoundingMissingWarning({ amountRounding: null }, 'NOT_YET'), warning);
+  equal(amountRoundingMissingWarning({ amountRounding: '按 0.01 四舍五入' }, 'IN_FORCE'), null);
+  for (const status of ['CUT_OFF', 'RETIRED', 'EXPIRED'] as const) equal(amountRoundingMissingWarning({ amountRounding: null }, status), null);
+  equal(amountRoundingMissingWarning(null, 'IN_FORCE'), null);
 });

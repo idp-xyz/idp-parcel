@@ -7,7 +7,7 @@ import type { VisibilityCatalogueKind, VisibilityRegistrableCatalogueKind } from
 
 /**
  * 动态来自哪个环节（源上下文封闭五元，CONTEXT「全程追踪投影」定义句里的节点、运输、关务、路由、托运）。
- * 词按运营认的环节说——托运是「运单」、路由是「路线」、节点是「网点」、关务是「清关」；物流动态、异常分流与
+ * 词按运营认的环节说——托运是「运单」、路由是「路线」、节点是「网点」、关务是「清关」、仓配作业是「仓配」；物流动态、异常分流与
  * 追踪规则各页共用这一份。词表没收录的源（枚举扩了、页面还没跟上）由调用方原样示码，不猜词。
  */
 export const sourceContextLabels: Record<string, string> = {
@@ -16,6 +16,7 @@ export const sourceContextLabels: Record<string, string> = {
   NODE_OPERATIONS: '网点',
   TRANSPORT_FULFILLMENT: '运输',
   CUSTOMS_COMPLIANCE: '清关',
+  WAREHOUSE_FULFILLMENT: '仓配',
   // 不是源上下文：操作员照原件手工登记的那条依据，原件编号 @ 登记人，判断一格是登记人写的经过。
   OPERATOR_RECORD: '人工登记',
 };
@@ -44,7 +45,7 @@ export function problemNote(code: string): string {
 // ---- 各类目录查阅（/visibility-catalogues,票 admin-web-page-wiring-frontier/02）----
 
 /**
- * 目录种类的签词，查阅签、登记签与计数摘要共用，全管理台只此一处。追踪规则与通知与披露两页的六本册按**管什么事**
+ * 目录种类的签词，查阅签、登记签与计数摘要共用，全管理台只此一处。追踪规则与通知与披露两页的七本册按**管什么事**
  * 称呼（改版第二轮）：配置员认的是「动态归成哪个状态」「客户能看到什么」，不是册名；领域册名原词（里程碑映射、
  * 披露策略……）留在代码与 CONTEXT，界面上进右栏审计（rule-books.ts 的 ruleBookDomainNames）。
  * 「对客户显示」（披露策略，0012）与「异常告知」（异常披露规则，0023）是相邻两本册，签名各说各的事，不缩成同一个词。
@@ -58,6 +59,7 @@ export const visibilityCatalogueKindLabels: Record<VisibilityCatalogueKind, stri
   DISCLOSURE_POLICY: '对客户显示',
   EXCEPTION_DISCLOSURE_RULE: '异常告知',
   CONFLICT_SIGNAL_RULE: '动态矛盾',
+  DEPARTURE_GATE_SIGNAL_RULE: '放行拦截',
 };
 
 /**
@@ -79,7 +81,7 @@ export function labelOf(table: Record<string, string>, code: string): string {
 // ---- 各类目录登记写面的词表（ADR-0085,票 admin-write-faces/02 切片 02d;异常披露规则与
 // 冲突信号规则两册随票 ve-disclosure-policy-view/02 步二加入）----
 
-// 以下几张表覆盖规则册六本的在线登记写面（追踪规则、通知与披露两页），登记签与登记答复只认这里。
+// 以下几张表覆盖规则册七本的在线登记写面（追踪规则、通知与披露两页），登记签与登记答复只认这里。
 // 索赔资格与代提授权两册由索赔资格与授权页摆，标题、填写提示与登记答复只在 case-presentation.ts 定义。
 type RuleBookRegistrableKind = Exclude<VisibilityRegistrableCatalogueKind, 'CLAIM_ELIGIBILITY' | 'CLAIM_AUTHORIZATION'>;
 
@@ -93,6 +95,7 @@ export const registrationTitles: Record<RuleBookRegistrableKind, string> = {
   DISCLOSURE_POLICY: '新增对客户显示规则',
   EXCEPTION_DISCLOSURE_RULE: '新增异常告知规则',
   CONFLICT_SIGNAL_RULE: '设定动态矛盾规则',
+  DEPARTURE_GATE_SIGNAL_RULE: '设定放行拦截规则',
 };
 
 /**
@@ -106,9 +109,10 @@ const registrationCommands: Record<RuleBookRegistrableKind, string> = {
   DISCLOSURE_POLICY: 'disclosure-policy',
   EXCEPTION_DISCLOSURE_RULE: 'exception-disclosure-rules',
   CONFLICT_SIGNAL_RULE: 'conflict-signal-rule',
+  DEPARTURE_GATE_SIGNAL_RULE: 'departure-gate-signal-rule',
 };
 
-// 规则册六本的填写提示：只说填什么、填错了会怎样。形状与命令行工具吃的同一份,这一句留给对接的人。
+// 规则册七本的填写提示：只说填什么、填错了会怎样。形状与命令行工具吃的同一份,这一句留给对接的人。
 function taskHint(kind: RuleBookRegistrableKind, fields: string): string {
   return `${fields} 内容与命令行工具（${registrationCommands[kind]}）吃的同一份；所属公司由系统记下，不用填。写错的字段名会被退回，不会当成没填。`;
 }
@@ -131,6 +135,11 @@ export const registrationSnapshotHints: Record<RuleBookRegistrableKind, string> 
     '请填 signalKind（记成哪类信号）、version（识别规则的版本）、confidence（可信度依据）、approvedBy（批准人），四项都必填。' +
       '每家公司只有一条：已经设定过时再提交会被退回，要换规则请联系管理员。',
   ),
+  DEPARTURE_GATE_SIGNAL_RULE: taskHint(
+    'DEPARTURE_GATE_SIGNAL_RULE',
+    '请填 signalKind（记成哪类信号，通常是 DEPARTURE_GATE_BLOCKED）、version（识别规则的版本）、confidence（可信度依据）、approvedBy（批准人），四项都必填。' +
+      '每家公司只有一条：已经设定过时再提交会被退回，要换规则请联系管理员。',
+  ),
   NOTIFICATION_POLICY: taskHint(
     'NOTIFICATION_POLICY',
     '请填 policy（对应的客户显示规则版本）、channel（通知渠道）、deadlineAfter（多久之内，如 "72h"，必须大于零）、' +
@@ -147,6 +156,25 @@ export const registrationSnapshotHints: Record<RuleBookRegistrableKind, string> 
       'disclosable（要不要告诉客户，true / false）、autoRelease（能不能自动发出，只有要告诉客户时才能为 true）；要告诉客户时必填 content（文案），不告诉时不填。' +
       '同一版里同一客户、同一异常类型、同一可信度只能写一条。',
   ),
+};
+
+/**
+ * 逐格表单上方的提示：只说这一册管什么、填错了会怎样，不提字段名——字段名留给表单底下那个粘贴快照的原文框。
+ */
+export const registrationFormHints: Record<RuleBookRegistrableKind, string> = {
+  MILESTONE_MAPPING:
+    '各环节报上来的动态，归成客户看得懂的哪个状态。一版写全要用的条目，同一环节的同一动态只能写一条；要改就登新的一版，从起用时刻接替旧版。',
+  TRIAGE_RULE:
+    '某类异常信号在某种可信度下怎么处理：自动立案、关联既有案件、进入人工复核或不立案；自动立案的可以指定负责团队。一版写全要用的条目，要改就登新的一版。',
+  CONFLICT_SIGNAL_RULE:
+    '几方报上来的动态互相矛盾时，记成哪类异常信号、按什么可信度依据。每家公司只有一条：已经设定过时再提交会被退回，要换规则请联系管理员。',
+  DEPARTURE_GATE_SIGNAL_RULE:
+    '出发前的放行检查拦下一次出发时，记成哪类异常信号、按什么可信度依据。没有这条规则时，拦下的出发不会形成异常信号。每家公司只有一条：已经设定过时再提交会被退回，要换规则请联系管理员。',
+  NOTIFICATION_POLICY: '照某一版对客户显示规则通知客户时，经什么渠道、多久之内、怎样算通知到。要换时限就登一条新的，旧的仍保留。',
+  DISCLOSURE_POLICY:
+    '每个客户能看到什么：物流状态、预计送达、最终结果、备注四项各选显示、待确认或不显示，选显示的写上用哪一份文案。一版写全要管的客户，要改就登新的一版。',
+  EXCEPTION_DISCLOSURE_RULE:
+    '某个客户遇到某类异常（在某种可信度下）要不要告诉客户、怎么发出。告诉客户的要写文案，不告诉的不用选发出方式。同一版里同一客户、同一异常类型、同一可信度只能写一条。',
 };
 
 /**

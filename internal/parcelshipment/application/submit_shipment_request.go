@@ -145,7 +145,16 @@ type SubmitShipmentRequestResult struct {
 	ownershipDecision domain.ProductionOwnershipDecision
 	hasDecision       bool
 	gateBlockReasons  []domain.FutureSubmissionBlockReason
+	// cause 与 field 只随这一次答出的`输入未受理`：哪一格不成立、为什么，给提交的人改请求用。它们不进留存的答案，重放只答
+	// 原结果那一格。
+	cause string
+	field string
 }
+
+// NotAcceptedCause 与 NotAcceptedField 只随这一次答出的`输入未受理`在场：前者一句中文原因，后者是请求里不成立的那一格
+// （单格之过才有）。
+func (result SubmitShipmentRequestResult) NotAcceptedCause() string { return result.cause }
+func (result SubmitShipmentRequestResult) NotAcceptedField() string { return result.field }
 
 // SubmittedParcel 是结果所指名委托上的一件声明包裹：它的内部标识，配上客户为它声明的包裹件号（ADR-0184 决定四；没声明
 // 就缺席）。内部标识是声明包裹的永久标识，委托接受后就是正式包裹的标识、不换号（PS CONTEXT「声明包裹在委托接受时进入
@@ -432,12 +441,17 @@ func (handler *SubmitShipmentRequestHandler) proceed(
 		command.DeclaredParcelIDs,
 	)
 	if err != nil {
-		return handler.refuse(ctx, command.Identity, ports.SubmissionRefusedInputNotAccepted)
+		return handler.refuseInput(ctx, command.Identity, candidateRefusal(err))
 	}
 
 	link, refusal, err := handler.resolvePriorClaim(ctx, command)
 	if err != nil {
 		return SubmitShipmentRequestResult{}, err
+	}
+	if refusal == ports.SubmissionRefusedInputNotAccepted {
+		return handler.refuseInput(ctx, command.Identity, inputRefusal{
+			cause: "关联原委托要说全：原委托号、它的来源身份与关联方向都要给，也不能指名这一单自己",
+		})
 	}
 	if refusal != ports.SubmissionRefusalInvalid {
 		return handler.refuse(ctx, command.Identity, refusal)
@@ -503,7 +517,7 @@ func (handler *SubmitShipmentRequestHandler) proceed(
 		errors.Is(err, domain.ErrInvalidGoodsDetails) || errors.Is(err, domain.ErrInvalidPlatformIdentifier) {
 		// 画像、客户包裹件号、货物明细或平台箱标号不贴合成员集合（指着不存在的成员、一员两张或两个号、半截测量、
 		// 装箱分配漏了成员）与候选立不起来同格：客户输入的问题，答`输入未受理`让他改请求，不是本方的故障。
-		return handler.refuse(ctx, command.Identity, ports.SubmissionRefusedInputNotAccepted)
+		return handler.refuseInput(ctx, command.Identity, elementsRefusal(err))
 	}
 	if err != nil {
 		return SubmitShipmentRequestResult{}, fmt.Errorf("submit shipment request: %w", err)
@@ -608,6 +622,49 @@ func blockedResult(answer ports.SubmissionAnswer) SubmitShipmentRequestResult {
 }
 
 // refuse 记下一格拒绝再答它。
+// inputRefusal 是`输入未受理`说给提交的人的那一句与那一格。
+type inputRefusal struct{ cause, field string }
+
+// refuseInput 记下`输入未受理`并在这一次的答复上带出原因。留存的答案只有拒绝那一格，原因不进去：重放答原结果即可。
+func (handler *SubmitShipmentRequestHandler) refuseInput(
+	ctx context.Context,
+	identity domain.SourceIdentity,
+	refusal inputRefusal,
+) (SubmitShipmentRequestResult, error) {
+	result, err := handler.refuse(ctx, identity, ports.SubmissionRefusedInputNotAccepted)
+	if err != nil {
+		return result, err
+	}
+	result.cause, result.field = refusal.cause, refusal.field
+	return result, nil
+}
+
+// candidateRefusal 译最小委托身份立不起来的那几种领域拒因。
+func candidateRefusal(err error) inputRefusal {
+	switch {
+	case errors.Is(err, domain.ErrNoDeclaredParcels):
+		return inputRefusal{"委托里一件包裹也没有", "parcels"}
+	case errors.Is(err, domain.ErrDuplicateDeclaredParcel):
+		return inputRefusal{"同一件包裹在委托里出现了两次", "parcels"}
+	default:
+		return inputRefusal{"委托的批次、委托号或包裹号立不起来", ""}
+	}
+}
+
+// elementsRefusal 译声明要素不贴合成员集合的那几种领域拒因；调用方只在这四种之一时调它。
+func elementsRefusal(err error) inputRefusal {
+	switch {
+	case errors.Is(err, domain.ErrInvalidDeclaredMeasurement):
+		return inputRefusal{"包裹的申报测量不贴合包裹：指着不存在的包裹，或只报了半截测量", "parcels"}
+	case errors.Is(err, domain.ErrInvalidCustomerParcelNumber):
+		return inputRefusal{"客户包裹件号不贴合包裹：指着不存在的包裹，或一件包裹给了两个号、两件给了同一个号", "parcels"}
+	case errors.Is(err, domain.ErrInvalidGoodsDetails):
+		return inputRefusal{"货物明细不贴合包裹：指着不存在的包裹，或装箱分配漏了包裹", "goods"}
+	default:
+		return inputRefusal{"平台箱标号不贴合包裹：指着不存在的包裹，或一件包裹给了两张箱标", "platformShipment"}
+	}
+}
+
 func (handler *SubmitShipmentRequestHandler) refuse(
 	ctx context.Context,
 	identity domain.SourceIdentity,

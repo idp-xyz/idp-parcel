@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { catalogueConditionsNarrow } from '../catalogue-query';
@@ -10,6 +10,7 @@ import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { PageOnlySearch } from '../visibility/page-only';
 import {
   listSettlementCharges,
+  listSettlementParameters,
   registryConditions,
   type CustomerChargeRecord,
   type RegistryConditions,
@@ -20,7 +21,10 @@ import { objectNouns } from '../../vocabulary/objects';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { pageEmptyNote } from './list-conditions';
-import { MultiRegistrationPanel } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel, useEntryHiddenHint } from '../../components/registration';
+import { useRegisterRead } from '../use-register-read';
+import { customerChargeEmptyDescription, customerChargeStallNote, customerChargeStallsOf, settlementStallsHash } from './charge-stalls';
+import { chargeConfirmationOptionsOf, chargeDecisionTargetsWith } from './charge-confirmation-picker';
 import { chargeDecisionTargets } from './decisions';
 import { chargeDecisionPrefill } from './decision-forms';
 import { problemNote } from './presentation';
@@ -116,7 +120,7 @@ function customerChargeTechnicalRows(row: CustomerChargeRecord) {
   ]);
 }
 
-function customerChargeColumns(names: PartyNames): ListColumn<CustomerChargeRecord>[] {
+function customerChargeColumns(names: PartyNames, onConfirm?: (charge: string) => void): ListColumn<CustomerChargeRecord>[] {
   return [
     { id: 'parcel', header: objectNouns.parcelNumber, className: 'whitespace-nowrap', render: parcelCell },
     { id: 'customer', header: '客户', className: 'whitespace-nowrap', render: (row) => customerCell(row, names) },
@@ -155,13 +159,68 @@ function customerChargeColumns(names: PartyNames): ListColumn<CustomerChargeReco
       className: 'align-top',
       render: (row) => <TechnicalDetails rows={customerChargeTechnicalRows(row)} className="max-w-md open:min-w-[18rem]" />,
     },
+    // 待确认的行上直接给「确认」：开运营决定签的确认费用、带上这一笔。没有确认授予的人不摆（onConfirm 不给）。
+    ...(onConfirm
+      ? [
+          {
+            id: 'confirm',
+            header: '',
+            className: 'whitespace-nowrap text-right',
+            render: (row: CustomerChargeRecord) =>
+              row.stage !== 'CONFIRMED' && row.superseded !== true ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onConfirm(row.charge);
+                  }}
+                >
+                  确认
+                </Button>
+              ) : null,
+          },
+        ]
+      : []),
   ];
 }
 
 const loadCustomerCharges = (conditions: RegistryConditions<'customer-charge'>, after: string | null) =>
   listSettlementCharges(conditions, after);
 
-function CustomerChargesTable({ names, onChargePick }: { names: PartyNames; onChargePick: (charge: string) => void }) {
+const loadSettlementParameters = () => listSettlementParameters();
+
+/** 停着的计费那一条：费用册空着或有行都摆，说停了几笔、停在哪，指去结算参数的待处理。 */
+function ChargeStallBanner({ note }: { note: string }) {
+  return (
+    <div
+      role="status"
+      className="mx-4 mt-3 flex flex-wrap items-start gap-x-4 gap-y-2 rounded border border-[color:var(--ds-status-warning-border)] bg-[color:var(--ds-status-warning-bg-subtle)] px-3 py-2.5"
+    >
+      <p className="min-w-0 flex-[1_1_240px] type-body text-idpxyz-text">{note}</p>
+      <a
+        href={settlementStallsHash}
+        className="shrink-0 rounded border border-idpxyz-border bg-idpxyz-editor px-2.5 py-1 type-caption text-idpxyz-text hover:border-idpxyz-accent"
+      >
+        去结算参数 › 待处理
+      </a>
+    </div>
+  );
+}
+
+function CustomerChargesTable({
+  names,
+  onChargePick,
+  onConfirm,
+}: {
+  names: PartyNames;
+  onChargePick: (charge: string) => void;
+  onConfirm?: (charge: string) => void;
+}) {
+  const parameters = useRegisterRead(loadSettlementParameters).answer;
+  const stalls = parameters?.kind === 'outcome' ? customerChargeStallsOf(parameters.body.rows) : [];
+  const stallNote = customerChargeStallNote(stalls);
   const [search, setSearch] = useState('');
   const [refine, setRefine] = useState('');
   const conditions = registryConditions('customer-charge', { q: useSettledKeyword(search) });
@@ -171,38 +230,44 @@ function CustomerChargesTable({ names, onChargePick }: { names: PartyNames; onCh
   const confirmed = charges.filter((row) => row.stage === 'CONFIRMED').length;
 
   return (
-    <ListPageTemplate<CustomerChargeRecord>
-      title="客户费用"
-      description="每一票运单该向客户收的费用；确认后才会进对账单"
-      search={{
-        value: search,
-        onChange: setSearch,
-        placeholder: `搜${objectNouns.parcelNumber}、客户编码、费用项目码…`,
-      }}
-      filters={<PageOnlySearch value={refine} onChange={setRefine} subject="客户名称、费用项目名称" />}
-      filterSummary={
-        // 计数只在拿到业务答案后显示：未配置态与错误态下报「0 条」会与状态区「这不是登记册为空」直接矛盾。
-        answer?.kind === 'outcome'
-          ? `本页 ${charges.length} 笔 · 已确认 ${confirmed} 笔 · 待确认 ${charges.length - confirmed} 笔`
-          : undefined
-      }
-      columns={customerChargeColumns(names)}
-      rows={visibleCharges}
-      // 行键循库主键（租户，费用）：一费用一行，册上没有版本列。
-      rowKey={(row) => row.charge}
-      onRowClick={(row) => onChargePick(row.charge)}
-      emptyRowsNote={pageEmptyNote('费用', charges.length)}
-      pagination={pagination}
-      viewState={catalogueViewState(answer, charges.length, retry, {
-        module: info,
-        endpoint: 'GET /settlement-charges?registry=customer-charge',
-        emptyTitle: '还没有客户费用',
-        emptyDescription: '运单收寄、签收之后系统会按价格表自动算出费用，这里会随之出现；页面不会预置任何费用。',
-        narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
-      })}
-    />
+    <div className="flex-1 flex flex-col overflow-hidden">
+      {stallNote ? <ChargeStallBanner note={stallNote} /> : null}
+      <ListPageTemplate<CustomerChargeRecord>
+        title="客户费用"
+        description="每一票运单该向客户收的费用；确认后才会进对账单"
+        search={{
+          value: search,
+          onChange: setSearch,
+          placeholder: `搜${objectNouns.parcelNumber}、客户编码、费用项目码…`,
+        }}
+        filters={<PageOnlySearch value={refine} onChange={setRefine} subject="客户名称、费用项目名称" />}
+        filterSummary={
+          // 计数只在拿到业务答案后显示：未配置态与错误态下报「0 条」会与状态区「这不是登记册为空」直接矛盾。
+          answer?.kind === 'outcome'
+            ? `本页 ${charges.length} 笔 · 已确认 ${confirmed} 笔 · 待确认 ${charges.length - confirmed} 笔`
+            : undefined
+        }
+        columns={customerChargeColumns(names, onConfirm)}
+        rows={visibleCharges}
+        // 行键循库主键（租户，费用）：一费用一行，册上没有版本列。
+        rowKey={(row) => row.charge}
+        onRowClick={(row) => onChargePick(row.charge)}
+        emptyRowsNote={pageEmptyNote('费用', charges.length)}
+        pagination={pagination}
+        viewState={catalogueViewState(answer, charges.length, retry, {
+          module: info,
+          endpoint: 'GET /settlement-charges?registry=customer-charge',
+          emptyTitle: '还没有客户费用',
+          emptyDescription: customerChargeEmptyDescription(stalls),
+          narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
+        })}
+      />
+    </div>
   );
 }
+
+const pendingChargeConditions = registryConditions('customer-charge', { filters: { stage: ['ESTIMATED', 'PROVISIONAL'] }, pageSize: 200 });
+const loadPendingCharges = () => listSettlementCharges(pendingChargeConditions);
 
 // —— 供应商预期成本签 ——
 
@@ -321,37 +386,58 @@ export function ChargesBillingPage() {
   const names = usePartyNames();
   const [charge, setCharge] = useState<string | null>(null);
   const [pickNonce, setPickNonce] = useState(0);
+  // 行上「确认」指名确认那一口；只点行不指名，运营决定签上人自己选的口不被换掉。
+  const [decideTarget, setDecideTarget] = useState<string | undefined>(undefined);
+  const [tab, setTab] = useState('customer');
+  const confirmationEndpoint = chargeDecisionTargets.find((target) => target.id === 'charge-confirmation')?.endpoint ?? '';
+  const confirmHidden = useEntryHiddenHint(confirmationEndpoint, '确认费用');
+  const pending = useRegisterRead(loadPendingCharges).answer;
+  const confirmOptions = pending?.kind === 'outcome' ? chargeConfirmationOptionsOf(pending.body.charges, names.party) : null;
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="customer" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="customer">客户费用</TabsTrigger>
-          <TabsTrigger value="supplier">供应商预期成本</TabsTrigger>
-          <TabsTrigger value="decisions">运营决定</TabsTrigger>
-        </TabsList>
-        <TabsContent value="customer" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <CustomerChargesTable
-            names={names}
-            onChargePick={(next) => {
-              setCharge(next);
-              setPickNonce((nonce) => nonce + 1);
-            }}
-          />
-        </TabsContent>
-        <TabsContent value="supplier" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <SupplierExpectedCostsTable />
-        </TabsContent>
-        {/* forceMount：回费用签点一笔再回来，选的口与填了一半的格都还在。 */}
-        <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <MultiRegistrationPanel
-            moduleId="charges-billing"
-            targets={chargeDecisionTargets}
-            problemNote={problemNote}
-            prefillByTarget={chargeDecisionPrefill(charge)}
-            pickNonce={pickNonce}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="customer">客户费用</TabsTrigger>
+            <TabsTrigger value="supplier">供应商预期成本</TabsTrigger>
+            <TabsTrigger value="decisions">运营决定</TabsTrigger>
+          </TabsList>
+          <TabsContent value="customer" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <CustomerChargesTable
+              names={names}
+              onChargePick={(next) => {
+                setCharge(next);
+                setDecideTarget(undefined);
+                setPickNonce((nonce) => nonce + 1);
+              }}
+              onConfirm={
+                confirmHidden === null
+                  ? (next) => {
+                      setCharge(next);
+                      setDecideTarget('charge-confirmation');
+                      setPickNonce((nonce) => nonce + 1);
+                      setTab('decisions');
+                    }
+                  : undefined
+              }
+            />
+          </TabsContent>
+          <TabsContent value="supplier" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <SupplierExpectedCostsTable />
+          </TabsContent>
+          {/* forceMount：回费用签点一笔再回来，选的口与填了一半的格都还在。 */}
+          <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <MultiRegistrationPanel
+              moduleId="charges-billing"
+              targets={chargeDecisionTargetsWith(chargeDecisionTargets, confirmOptions, charge)}
+              problemNote={problemNote}
+              prefillByTarget={chargeDecisionPrefill(charge)}
+              pickNonce={pickNonce}
+              seedTargetId={decideTarget}
+            />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

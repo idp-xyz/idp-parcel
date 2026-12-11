@@ -84,6 +84,27 @@ export function catalogueReviewStatus(record: Pick<ReferenceCatalogueRecord, 'la
   return record.lastReview.decision === 'APPROVED' ? { label: '已复核通过', tone: 'good' } : { label: '已退回', tone: 'bad' };
 }
 
+/** 价卡「参考数据」那一步给的候选：某一种类的各个目录编号，各取最近登记的那一版报复核状态与条数。 */
+export interface CatalogueChoice {
+  catalogueId: string;
+  note: string;
+}
+
+export function catalogueChoices(records: readonly ReferenceCatalogueRecord[], kind: string): CatalogueChoice[] {
+  const latest = new Map<string, ReferenceCatalogueRecord>();
+  for (const record of records) {
+    if (record.kind !== kind) continue;
+    const held = latest.get(record.catalogueId);
+    if (!held || record.registeredAt > held.registeredAt) latest.set(record.catalogueId, record);
+  }
+  return [...latest.values()]
+    .sort((left, right) => left.catalogueId.localeCompare(right.catalogueId))
+    .map((record) => ({
+      catalogueId: record.catalogueId,
+      note: `${record.catalogueVersion} · ${catalogueReviewStatus(record).label} · ${record.entries.length} 条`,
+    }));
+}
+
 export const catalogueRegistrationOutcomeLabels: Readonly<Record<string, string>> = {
   RECORDED: '已登记。请另一位同事复核，通过后才参与计价。',
   ALREADY_REGISTERED: '同样的这一版早已登记过，没有重复登记。',

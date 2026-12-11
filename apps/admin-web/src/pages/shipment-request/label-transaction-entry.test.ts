@@ -100,3 +100,31 @@ test('择优外层落定而建立一步被拒时按建立那一格答，并点�
   const manual = establishmentAnswer({ outcome: 'PARCEL_CONTINUED_ATTEMPT_CLOSED', closedParcels: ['SYN-PARCEL-1', 'SYN-PARCEL-3'] } as never);
   equal(manual.cause, '不开放的包裹：SYN-PARCEL-1、SYN-PARCEL-3');
 });
+
+test('出面单一个渠道都没选出：答复逐个渠道写出局因由与续办，并给出那条择优决定的去处；并列只给去处', () => {
+  const none = establishmentAnswer({
+    outcome: 'NO_QUALIFIED_CANDIDATE',
+    selectionDecision: {
+      decisionId: 'CSDN-9',
+      conclusion: 'NONE_QUALIFIED',
+      candidates: [
+        { candidate: 'SYN-CHANNEL-A', outcome: 'EXCLUDED', exclusion: 'PENDING_EVIDENCE' },
+        { candidate: 'SYN-CHANNEL-B', outcome: 'EXCLUDED', exclusion: 'CONFLICT' },
+      ],
+    },
+  } as never);
+  equal(none.pageLines?.length, 2);
+  ok(none.pageLines?.[0].startsWith('SYN-CHANNEL-A：') && none.pageLines?.[0].includes('采购价卡'), none.pageLines?.[0]);
+  ok(none.pageLines?.[1].includes('后继截止'), none.pageLines?.[1]);
+  equal(none.pageLinks?.[0].href, '#/channel-selection-decisions?q=CSDN-9');
+  ok(!selectedLabelTransactionOutcomeLabels.NO_QUALIFIED_CANDIDATE.includes('放宽约束'));
+
+  const tied = establishmentAnswer({ outcome: 'SELECTION_TIED', selectionDecision: { decisionId: 'CSDN-8', candidates: [] } } as never);
+  equal(tied.pageLines, undefined);
+  equal(tied.pageLinks?.[0].href, '#/channel-selection-decisions?q=CSDN-8');
+
+  // 旧服务端不带决定摘要时照旧只有那一句。
+  const bare = establishmentAnswer({ outcome: 'NO_QUALIFIED_CANDIDATE' } as never);
+  equal(bare.pageLines, undefined);
+  equal(bare.pageLinks, undefined);
+});

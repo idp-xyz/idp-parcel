@@ -332,6 +332,30 @@ func TestAZonedTenantsUnbookedObjectAnswersNotConfiguredNamingTheUnregisteredNod
 	assertFinding(t, findingOf(t, handedOver, domain.OutboundRelease), domain.AdmissionNotGuarded, domain.CauseOutsideCustomsBooks)
 }
 
+// 一条区域都没登、却登过答要建案的建案要求规则的租户同是跨境租户：不在册对象跨区那一道答未配置并指名两端节点；
+// 对象在册而单元没登跨区目录时照旧不列——这一支只补「没立案」那一格。
+func TestATenantThatDeclaredCasesRequiredIsCrossBorderWithoutZones(t *testing.T) {
+	declared := newAdmissionCase(t).unzonedBothEnds()
+	declared.input.TenantCaseRequired = true
+	judgement := declared.judge()
+	if judgement.Answer() != domain.AdmissionNotConfigured {
+		t.Fatalf("声明要建案、零区域 = %s %+v", judgement.Answer(), judgement.Findings())
+	}
+	cross := findingOf(t, judgement, domain.CrossCustomsMovement)
+	assertFinding(t, cross, domain.AdmissionNotConfigured, domain.CauseNodeZoneNotRegistered)
+	if !slices.Equal(cross.Bases[0].Sources, []string{"SYN-NODE-SIN-HUB", "SYN-NODE-SZX-GATE"}) {
+		t.Fatalf("要指名两端节点：%v", cross.Bases[0].Sources)
+	}
+
+	booked := newAdmissionCase(t).unzonedBothEnds().inUnit().
+		gate(domain.LoadingDeparture, domain.GateReadingFormed, domain.GateNotApplicable).
+		gate(domain.CrossCustomsMovement, domain.GateReadingCatalogNotRegistered, domain.GateConclusionInvalid)
+	booked.input.TenantCaseRequired = true
+	if judgement := booked.judge(); len(judgement.Findings()) != 1 || judgement.Answer() != domain.AdmissionNotGuarded {
+		t.Fatalf("在册、没登跨区目录：%s %+v", judgement.Answer(), judgement.Findings())
+	}
+}
+
 // 已登区域的租户，ADR-0300 那一支只落在不在册的对象上：对象在册而单元没登跨区目录，这一道照旧不列；在案而未成单元，
 // 这一道照旧不列，整次答复已是未决；两端都登了区域时这一格与它无关——跨区答未决、同区只适用装载出发。
 // Covers: AT-CC-422（领域半边）。

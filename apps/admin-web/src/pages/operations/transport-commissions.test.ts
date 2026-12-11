@@ -1,6 +1,9 @@
+import { formFieldLabels, notAcceptedTail } from '../../components/registration/answer-rows';
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
+import { guidedValuesAfterChange } from '../../components/guided-form/guided-forms';
 import {
+  agreementSubmissionFills,
   commissionPrefill,
   commissionSubmissionForm,
   commissionTargets,
@@ -52,6 +55,32 @@ test('协议选单上写出各版本的收费发生条件，让人选之前看�
   const agreement = form.fields.find((field) => field.path === 'agreement');
   if (!agreement || !agreement.options) throw new Error('协议格不是选单');
   assert.match(agreement.options[0].label, /v1：没声明.*v2：实际履约（这一段运完）按件计/);
+});
+
+test('提交委托选中协议：服务方照协议上的供应商带出，只有一版在用时带出协议版本，几版时留给人选', () => {
+  const agreements = [
+    { objectId: 'SYN-AGREEMENT-01', version: 'v1', supplier: 'SYN-CARRIER-01' },
+    { objectId: 'SYN-AGREEMENT-02', version: 'v1', supplier: 'SYN-CARRIER-02' },
+    { objectId: 'SYN-AGREEMENT-02', version: 'v2', supplier: 'SYN-CARRIER-02' },
+  ];
+  const form = commissionSubmissionForm(agreements, () => undefined);
+  const picked = guidedValuesAfterChange(form.fields, { commission: 'TC-1', provider: '' }, 'agreement', 'SYN-AGREEMENT-01');
+  assert.equal(picked.provider, 'SYN-CARRIER-01');
+  assert.equal(picked.agreementVersion, 'v1');
+  assert.equal(picked.responsibility, undefined, '协议册上没有责任条款引用，责任安排不带');
+
+  // 换到有两版的协议：原先那一版 v1 也属于它，留着；不属于它的版本清掉。
+  const switched = guidedValuesAfterChange(form.fields, picked, 'agreement', 'SYN-AGREEMENT-02');
+  assert.deepEqual([switched.provider, switched.agreementVersion], ['SYN-CARRIER-02', 'v1']);
+  assert.deepEqual(agreementSubmissionFills(agreements, 'SYN-AGREEMENT-02', { agreementVersion: 'v9' }), {
+    provider: 'SYN-CARRIER-02',
+    agreementVersion: '',
+  });
+
+  // 带进来的格人照样能改；认不出的协议号什么都不带。
+  const edited = guidedValuesAfterChange(form.fields, switched, 'provider', 'SYN-CARRIER-09');
+  assert.equal(edited.provider, 'SYN-CARRIER-09');
+  assert.equal(agreementSubmissionFills(agreements, 'SYN-AGREEMENT-404', {}), undefined);
 });
 
 const head = (extra: Partial<WorkbenchOccurrence> = {}): WorkbenchOccurrence => ({
@@ -138,4 +167,14 @@ test('列不全时照实说没列出的：没指定的段排不下要说还有�
   assert.match(workbenchOmissionNote(body({ segmentTotal: 600, awaitingTotal: 40 })) ?? '', /还没指定委托的段共 40 段，这里只列出 1 段/);
   assert.match(workbenchOmissionNote(body({ segmentTotal: 600 })) ?? '', /段共 600 段，这里列出 2 段；没列出的都已指定委托/);
   assert.match(workbenchOmissionNote(body({ commissionTotal: 900 })) ?? '', /委托共 900 份，这里列出最近提交的 0 份/);
+});
+
+test('委托各表经登记面板示未受理：原因之后那一格按表单上的名字说，不是英文路径', () => {
+  const revision = commissionTargets([], [], [], () => undefined).find((target) => target.id === 'agreement-revision');
+  const labels = formFieldLabels(revision?.form) ?? {};
+  assert.ok(labels.commission && labels.commission !== 'commission');
+  assert.equal(
+    notAcceptedTail({ outcome: 'INPUT_NOT_ACCEPTED', cause: '没填委托标识', field: 'commission' }, labels),
+    `原因：没填委托标识；不成立的那一格：${labels.commission}`,
+  );
 });

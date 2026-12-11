@@ -69,4 +69,5 @@ test('总页数由 size 与 total 算；total 为 null 不给总页数、翻页�
   equal(cursorPageSummary(2, 200, 812), '第 2 / 5 页 · 共 812 条');
   equal(cursorPageSummary(1, 200, 0), '第 1 / 1 页 · 共 0 条');
   equal(cursorPageSummary(3, 200, null), '第 3 页');
+  equal(cursorPageSummary(1, 200, 0, '条毛利'), '第 1 / 1 页 · 共 0 条毛利', '总数只数某一种行时写明数的是哪种');
 });

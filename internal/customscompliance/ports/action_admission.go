@@ -25,14 +25,16 @@ type NodeCustomsZoneEntry struct {
 
 // NodeCustomsZoneRegistry 是节点关务区域登记册的写口。区域取值属租户取值（PAR-CUS-08），放进库里的那条受控
 // 路径属机制半边。版本代数照 PortsPathsRegistry：起点随登记给出并入键，终点在换版时落定，历史区间不接受
-// 追改；撞键与撞重叠都折成`已登记`交回，内容是否同一份由编排读回自己比。
+// 追改；撞键与撞重叠都折成`已登记`交回，内容是否同一份由编排读回自己比。registeredBy 是登记人（发行方#sub），空串即
+// 受控命令那一路、没有操作者；它不是版本内容，重放不看它。
 type NodeCustomsZoneRegistry interface {
-	RegisterNodeCustomsZone(
+	RegisterNodeCustomsZoneBy(
 		ctx context.Context,
 		tenant domain.TenantID,
 		node domain.NetworkNodeReference,
 		zone domain.CustomsZoneReference,
 		appliesFrom time.Time,
+		registeredBy string,
 	) (CaseConfigurationSaveOutcome, error)
 }
 
@@ -54,6 +56,13 @@ type NodeCustomsZoneView interface {
 		tenant domain.TenantID,
 		evaluatedAt time.Time,
 	) (bool, error)
+}
+
+// CaseRequirementDeclarationView 答租户有没有登过一条答「要建案」的建案要求规则。准入判断在起讫两端都没登区域、租户
+// 也一条区域都没登时据它分开两种租户：纯境内租户，与已声明某个方向要建案、却还没按节点登区域的跨境租户——后者没立案的
+// 包裹从没登区域的节点跨区出去，正是要挡的。建案要求规则没有生效区间，所以不带时点。
+type CaseRequirementDeclarationView interface {
+	AnyCaseRequiredRule(ctx context.Context, tenant domain.TenantID) (bool, error)
 }
 
 // ObjectCustomsScopeView 按对象引用从本上下文自己的册子里解析关务范围（ADR-0206 决定四，先例

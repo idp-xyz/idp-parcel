@@ -616,6 +616,24 @@ func (unwiredTransportFulfillmentRecords) ListBookingAnswerBounces(
 	return cataloguepage.Result[tfports.BookingAnswerBounceCatalogueRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredTransportFulfillmentRecords) ListOpenDeliveryTasks(
+	context.Context,
+	tfdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfports.OpenDeliveryTaskRow], error) {
+	return cataloguepage.Result[tfports.OpenDeliveryTaskRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredTransportFulfillmentRecords) ListDeliveredAttempts(
+	context.Context,
+	tfdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfports.DeliveredAttemptRow], error) {
+	return cataloguepage.Result[tfports.DeliveredAttemptRow]{}, errOrchestrationNotWired
+}
+
 func (unwiredTransportFulfillmentRecords) ListPendingAttemptResults(
 	context.Context,
 	tfdomain.TenantID,
@@ -1376,6 +1394,34 @@ func (unwiredConflictSignalRuleRegistration) Handle(
 	visibilityapp.RegisterConflictSignalRuleCommand,
 ) (visibilityapp.RegisterCatalogResult, error) {
 	return visibilityapp.RegisterCatalogResult{}, errOrchestrationNotWired
+}
+
+type unwiredDepartureGateSignalRuleRegistration struct{}
+
+func (unwiredDepartureGateSignalRuleRegistration) Handle(
+	context.Context,
+	visibilityapp.RegisterDepartureGateSignalRuleCommand,
+) (visibilityapp.RegisterCatalogResult, error) {
+	return visibilityapp.RegisterCatalogResult{}, errOrchestrationNotWired
+}
+
+// 材料收讫两口的占位：答案代数是 MaterialReceiptResult，与目录登记不同族，单立两个类型。
+type unwiredMaterialReceiptRegistration struct{}
+
+func (unwiredMaterialReceiptRegistration) Handle(
+	context.Context,
+	visibilityapp.RegisterMaterialReceiptCommand,
+) (visibilityapp.MaterialReceiptResult, error) {
+	return visibilityapp.MaterialReceiptResult{}, errOrchestrationNotWired
+}
+
+type unwiredMaterialReceiptRevocation struct{}
+
+func (unwiredMaterialReceiptRevocation) Handle(
+	context.Context,
+	visibilityapp.RevokeMaterialReceiptCommand,
+) (visibilityapp.MaterialReceiptResult, error) {
+	return visibilityapp.MaterialReceiptResult{}, errOrchestrationNotWired
 }
 
 // 商业八类配置写面的命令占位（票 admin-write-faces/02 切片 02c）。按族分三个类型，随
@@ -2316,6 +2362,15 @@ func (unwiredVisibilityCatalogue) ListConflictSignalRules(
 	cataloguepage.Query,
 ) (cataloguepage.Result[visibilityports.ConflictSignalRuleCatalogueRow], error) {
 	return cataloguepage.Result[visibilityports.ConflictSignalRuleCatalogueRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredVisibilityCatalogue) ListDepartureGateSignalRules(
+	context.Context,
+	visibilitydomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[visibilityports.DepartureGateSignalRuleCatalogueRow], error) {
+	return cataloguepage.Result[visibilityports.DepartureGateSignalRuleCatalogueRow]{}, errOrchestrationNotWired
 }
 
 // unwiredCaseReview 是 VE 案件侧三读口（分诊两册、案件单册、理赔追偿三册）的占位，

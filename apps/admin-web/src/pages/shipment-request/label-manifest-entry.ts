@@ -19,7 +19,7 @@ export const labelManifestEndpoints = {
 export const labelManifestOutcomeLabels: Record<string, string> = {
   APPLIED: '这一步已记下',
   ALREADY_APPLIED: '这张清单先前已经记过这一步（交回的是既有那一张，没有覆盖）',
-  INPUT_NOT_ACCEPTED: '内容不完整或不成立，没有受理；原因在答复的 refusal 里（例如面单不属于这个渠道账号、还没买到、已作废或被替代、已经列在另一张清单上）',
+  INPUT_NOT_ACCEPTED: '内容不完整或不成立，没有受理（例如面单不属于这个渠道账号、还没买到、已作废或被替代、已经列在另一张清单上）',
   MANIFEST_NOT_FOUND: '没有这张清单',
   STATE_NOT_ADMITTED: '这张清单此刻不在允许这一步的状态上',
   WRITE_CONFLICT: '别人刚改过这张清单，请重读之后再录一次',

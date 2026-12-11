@@ -227,7 +227,8 @@ func (handler *RecheckPendingIdentityHandler) RecheckByHandoverNote(
 	return results, nil
 }
 
-// recheck 拿被重核那一版来源文档里的外部标识观察，走收寄步骤 4 同一份身份判断，按 ADR-0199 决定三分格追加。
+// recheck 拿被重核那一版来源文档里此刻该问的号（补录过就是补录的号，见 domain.DeliverySource.EffectiveMark），走收寄步骤 4 同一份
+// 身份判断，按 ADR-0199 决定三分格追加。
 func (handler *RecheckPendingIdentityHandler) recheck(
 	ctx context.Context,
 	record ports.ReceptionRecord,
@@ -271,7 +272,7 @@ func (handler *RecheckPendingIdentityHandler) recheck(
 		scope:      handler.deps.Scope,
 		excluded:   record.Disposition.ExcludedFor(record.Intake.Unit()),
 	}.judge(ctx, tenant, identitySubject{
-		mark:           ports.ExternalMarkObservation{Mark: record.Source.Mark},
+		mark:           ports.ExternalMarkObservation{Mark: record.Source.EffectiveMark()},
 		unit:           record.Intake.Unit(),
 		node:           record.Intake.Node(),
 		receivedAt:     record.Intake.ReceivedAt(),

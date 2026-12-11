@@ -34,16 +34,34 @@ type PricingInputSource interface {
 	) (ppdomain.PricingInputSnapshot, bool, error)
 }
 
-// ChannelBuyPlanSource 给出某个渠道候选的 `BUY` 价卡版本与本次评价的标识。
-//
-// found=false 是「这个候选没有登记过报价表」，不是错误：`ADR-0088` 要求每家渠道产品的报价表
-// 逐份登记，没登记的候选按提供方 CONTEXT 属`待判断`——补一张卡就能出价。
+// BuyPlanStanding 是一个候选在择优那一刻有没有一张可评的采购价卡。两种「没有」分开：续办不同，择优的分级也不同。
+type BuyPlanStanding int
+
+const (
+	BuyPlanStandingInvalid BuyPlanStanding = iota
+	// BuyPlanFound：恰有一版选得中，评价目标随答案交回。
+	BuyPlanFound
+	// BuyPlanUnsourced：这个候选没有登记过报价表——范围或候选没登取数、那一刻一版都选不中（锁定的那一版已收尾、不在册）。
+	// 不是错误：`ADR-0088` 要求每家渠道产品的报价表逐份登记，没登记的候选按提供方 CONTEXT 属`待判断`，补一张卡就能出价。
+	BuyPlanUnsourced
+	// BuyPlanApplicabilityConflict：同一方案两版同时选得中（旧版没收尾、新版就生效了）。按提供方的`冲突`分级：补事实
+	// 推不动它，要人到价卡页把旧版收尾，这里也不挑新的那一版。
+	BuyPlanApplicabilityConflict
+)
+
+// BuyPlanAnswer 是一个候选的采购价卡答案。Target 只在 BuyPlanFound 时有值。
+type BuyPlanAnswer struct {
+	Standing BuyPlanStanding
+	Target   ppdomain.PlanEvaluationTarget
+}
+
+// ChannelBuyPlanSource 给出某个渠道候选的 `BUY` 价卡版本与本次评价的标识，或说清为什么没有。
 type ChannelBuyPlanSource interface {
 	BuyPlanFor(
 		ctx context.Context,
 		query psports.ChannelSelectionQuery,
 		candidate psdomain.ChannelCandidateID,
-	) (ppdomain.PlanEvaluationTarget, bool, error)
+	) (BuyPlanAnswer, error)
 }
 
 // ErrChannelCostReadingsUnavailable 说评价要的目录读数或序列取值此刻读不回。它不落在某个候选头上：读不回时哪张卡
@@ -87,8 +105,8 @@ var _ psports.ChannelCandidateCostSource = (*ChannelCandidateCostAdapter)(nil)
 
 // ChannelCandidateCosts 逐格作答：交回的条数与入参候选一一对应、次序相同。
 //
-// 没有登记价卡的候选带着`待判断`回来而不是从结果里消失——消失与「参选了没赢」在下游完全
-// 同形，而它其实一分钱的价都没算过。
+// 没有登记价卡的候选带着`待判断`回来、价卡两版同时选得中的带着`冲突`回来，而不是从结果里消失——消失与「参选了没赢」
+// 在下游完全同形，而它其实一分钱的价都没算过。
 func (adapter *ChannelCandidateCostAdapter) ChannelCandidateCosts(
 	ctx context.Context,
 	query psports.ChannelSelectionQuery,
@@ -106,16 +124,23 @@ func (adapter *ChannelCandidateCostAdapter) ChannelCandidateCosts(
 	// 这一批，它们不是算不出而是压根没有可算之物。
 	carded := make([]ppdomain.PlanEvaluationTarget, 0, len(candidates))
 	cardedOf := make(map[string]int, len(candidates))
+	uncarded := make(map[string]psdomain.ChannelCostUnavailability, len(candidates))
 	for _, candidate := range candidates {
-		target, found, err := adapter.plans.BuyPlanFor(ctx, query, candidate)
+		answer, err := adapter.plans.BuyPlanFor(ctx, query, candidate)
 		if err != nil {
 			return nil, fmt.Errorf("load buy plan for %s: %w", candidate.String(), err)
 		}
-		if !found {
-			continue
+		switch answer.Standing {
+		case BuyPlanFound:
+			cardedOf[candidate.String()] = len(carded)
+			carded = append(carded, answer.Target)
+		case BuyPlanUnsourced:
+			uncarded[candidate.String()] = psdomain.ChannelCostPendingEvidence
+		case BuyPlanApplicabilityConflict:
+			uncarded[candidate.String()] = psdomain.ChannelCostConflict
+		default:
+			return nil, fmt.Errorf("%w: buy plan standing %d for %s", ErrUntranslatableEvaluation, answer.Standing, candidate.String())
 		}
-		cardedOf[candidate.String()] = len(carded)
-		carded = append(carded, target)
 	}
 
 	evaluations, err := adapter.evaluate(ctx, input, carded)
@@ -132,7 +157,7 @@ func (adapter *ChannelCandidateCostAdapter) ChannelCandidateCosts(
 	for _, candidate := range candidates {
 		index, carded := cardedOf[candidate.String()]
 		if !carded {
-			cost, err := unpriceable(candidate, psdomain.ChannelCostPendingEvidence)
+			cost, err := unpriceable(candidate, uncarded[candidate.String()])
 			if err != nil {
 				return nil, err
 			}

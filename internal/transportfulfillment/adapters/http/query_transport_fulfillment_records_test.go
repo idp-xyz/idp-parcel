@@ -149,6 +149,20 @@ func (stub unreachableReviewCatalogue) ListBookingAnswerBounces(
 	return cataloguepage.Result[ports.BookingAnswerBounceCatalogueRow]{}, nil
 }
 
+func (stub unreachableReviewCatalogue) ListOpenDeliveryTasks(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.OpenDeliveryTaskRow], error) {
+	stub.refuse("open delivery task")
+	return cataloguepage.Result[ports.OpenDeliveryTaskRow]{}, nil
+}
+
+func (stub unreachableReviewCatalogue) ListDeliveredAttempts(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.DeliveredAttemptRow], error) {
+	stub.refuse("delivered attempt")
+	return cataloguepage.Result[ports.DeliveredAttemptRow]{}, nil
+}
+
 func (stub unreachableReviewCatalogue) ListPendingAttemptResults(
 	context.Context, domain.TenantID, int, cataloguepage.Query,
 ) (cataloguepage.Result[ports.PendingAttemptResultRow], error) {
@@ -199,6 +213,8 @@ type stubReviewCatalogue struct {
 	bookings        []ports.BookingRequestCatalogueRow
 	bounces         []ports.BookingAnswerBounceCatalogueRow
 	pendingResults  []ports.PendingAttemptResultRow
+	openTasks       []ports.OpenDeliveryTaskRow
+	delivered       []ports.DeliveredAttemptRow
 	segments        []ports.ActualFulfillmentSegmentCatalogueRow
 	participations  []ports.FulfillmentParticipationCatalogueRow
 	judgments       []ports.ActualCarrierJudgmentVersionRow
@@ -295,6 +311,18 @@ func (stub *stubReviewCatalogue) ListBookingAnswerBounces(
 	return stubPage(stub, tenant, limit, query, stub.bounces)
 }
 
+func (stub *stubReviewCatalogue) ListOpenDeliveryTasks(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.OpenDeliveryTaskRow], error) {
+	return stubPage(stub, tenant, limit, query, stub.openTasks)
+}
+
+func (stub *stubReviewCatalogue) ListDeliveredAttempts(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.DeliveredAttemptRow], error) {
+	return stubPage(stub, tenant, limit, query, stub.delivered)
+}
+
 func (stub *stubReviewCatalogue) ListPendingAttemptResults(
 	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.PendingAttemptResultRow], error) {
@@ -356,6 +384,7 @@ var fulfillmentRegistries = []string{
 	"carrier-master-document", "transport-preparation", "delivery-dispatch-pending", "delivery-dispatch-reask-cadence",
 	"actual-fulfillment-unformed", "booking-request", "booking-answer-bounce", "pending-attempt-result",
 	"actual-fulfillment-segment", "fulfillment-participation", "actual-carrier-judgment", "segment-commission-adoption",
+	"open-delivery-task", "delivered-attempt",
 }
 
 const fulfillmentTarget = "/transport-fulfillment-records?registry=transport-schedule"
@@ -894,6 +923,8 @@ func TestEmptyFulfillmentRegistersAnswerEmptyArrays(t *testing.T) {
 		"fulfillment-participation":       "participations",
 		"actual-carrier-judgment":         "judgments",
 		"segment-commission-adoption":     "adoptions",
+		"open-delivery-task":              "tasks",
+		"delivered-attempt":               "attempts",
 	} {
 		t.Run(registry, func(t *testing.T) {
 			register := &stubReviewCatalogue{}
@@ -1043,5 +1074,39 @@ func TestPendingAttemptResultRegistryTranscribesBothSides(t *testing.T) {
 	}
 	if register.gotTenant == "" || register.gotLimit == 0 {
 		t.Fatalf("the register was asked tenant %q limit %d", register.gotTenant, register.gotLimit)
+	}
+}
+
+// Covers: 手工登记两张表单的挑选册——开着的末端派送任务逐格转写工作范围与货，有妥投的派送尝试逐格转写尝试与逐件结果；读口收到的是
+// 接入面裁决的租户。
+func TestManualEntryPickerRegistriesTranscribeTheirRows(t *testing.T) {
+	at := time.Date(2026, 12, 9, 2, 0, 0, 0, time.UTC)
+	register := &stubReviewCatalogue{
+		openTasks: []ports.OpenDeliveryTaskRow{{
+			Task: "SYN-TASK-1", Place: "DPR-1:SYN-TENANT-01/REQ-1/DELIVERY_PLACE/baseline", WindowFrom: at, WindowTo: at.Add(4 * time.Hour),
+			Conditions: "CLO-0123456789abcdef", OpenedAt: at.Add(-time.Hour), Objects: []string{"SYN-PARCEL-1", "SYN-PARCEL-2"},
+		}},
+		delivered: []ports.DeliveredAttemptRow{{
+			Attempt: "SYN-ATT-1", Task: "SYN-TASK-1", ExecutedBy: "SYN-COURIER-1", Place: "SYN-PLACE-1", PlannedFrom: at, ArrivedAt: at.Add(time.Hour),
+			Results: []ports.DeliveredAttemptObjectResult{{Object: "SYN-PARCEL-1", Outcome: "DELIVERED"}, {Object: "SYN-PARCEL-2", Outcome: "REFUSED"}},
+		}},
+	}
+	tasks := serveGet(recordsEndpoint(register), "/transport-fulfillment-records?registry=open-delivery-task")
+	if tasks.Code != http.StatusOK || register.gotTenant == "" {
+		t.Fatalf("status = %d tenant = %q body = %s", tasks.Code, register.gotTenant, tasks.Body.String())
+	}
+	if raw := arrayAt(t, tasks, "tasks"); raw != `[{"task":"SYN-TASK-1","place":"DPR-1:SYN-TENANT-01/REQ-1/DELIVERY_PLACE/baseline",`+
+		`"windowFrom":"2026-12-09T02:00:00Z","windowTo":"2026-12-09T06:00:00Z","conditions":"CLO-0123456789abcdef",`+
+		`"openedAt":"2026-12-09T01:00:00Z","objects":["SYN-PARCEL-1","SYN-PARCEL-2"]}]` {
+		t.Fatalf("任务一行转写走样：%s", raw)
+	}
+	attempts := serveGet(recordsEndpoint(register), "/transport-fulfillment-records?registry=delivered-attempt")
+	if attempts.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", attempts.Code, attempts.Body.String())
+	}
+	if raw := arrayAt(t, attempts, "attempts"); raw != `[{"attempt":"SYN-ATT-1","task":"SYN-TASK-1","executedBy":"SYN-COURIER-1",`+
+		`"place":"SYN-PLACE-1","plannedFrom":"2026-12-09T02:00:00Z","arrivedAt":"2026-12-09T03:00:00Z",`+
+		`"results":[{"object":"SYN-PARCEL-1","outcome":"DELIVERED"},{"object":"SYN-PARCEL-2","outcome":"REFUSED"}]}]` {
+		t.Fatalf("尝试一行转写走样：%s", raw)
 	}
 }

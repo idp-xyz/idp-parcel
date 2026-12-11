@@ -104,7 +104,7 @@ type PendingFields = Pick<UnidentifiedItemRecord, 'identityCheck' | 'identityCon
  */
 export function pendingCauseOf(record: PendingFields): { cause: PendingCause; label: string } {
   if (record.identityCheck === 'UNCHECKED') {
-    return { cause: 'UNCHECKED', label: '未核对：没问到 parcel-shipment，候选空不代表查无此号' };
+    return { cause: 'UNCHECKED', label: '未核对：当时查包裹登记没有答复，候选空不代表查无此号' };
   }
   if (record.identityConflict) {
     return record.deliveryScopeCheck === 'VERIFIED'
@@ -113,7 +113,7 @@ export function pendingCauseOf(record: PendingFields): { cause: PendingCause; la
   }
   if (record.candidates.length === 0) {
     return record.identityCheck === 'CHECKED'
-      ? { cause: 'ZERO_CANDIDATES', label: '零候选：parcel-shipment 此刻查无标识这个号的包裹' }
+      ? { cause: 'ZERO_CANDIDATES', label: '零候选：系统里没有用这个号的包裹（客户件号、跟踪号、平台箱标号都没对上）——号填错了或货上另有号码：点「补录号码」' }
       : { cause: 'CHECK_NOT_RECORDED', label: '候选空、未带身份核对态：查没查过不知道' };
   }
   switch (record.deliveryScopeCheck) {

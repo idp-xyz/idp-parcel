@@ -25,6 +25,7 @@ import { caseBusinessFields, caseFailureText, caseTechnicalRows } from './review
 import { shipmentDisplayNoOf } from './ref-no';
 import { activeRejectionOutcomeText, commandNoteOf, manualReviewOutcomeText, type OperatorNote } from './words';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
+import { StalledAcceptancePanel } from './StalledAcceptancePanel';
 
 // 页面标题取导航登记的那一份;主责上下文(parcel-shipment)只在代码里出现,屏上不说系统的话。
 const info = moduleInfoById['acceptance-review'];
@@ -198,6 +199,8 @@ export function AcceptanceReviewPage() {
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-editor">
+      {/* 复核队列只列等人复核的；提交后受理根本没跑起来的不在队列里，单列在上面，否则这一页与工作台都答 0。 */}
+      <StalledAcceptancePanel reloadKey={reloadKey} />
       <ReviewFlowTemplate<ReviewCommandId>
         title={info.title}
         description="规则要求人工看一眼才能受理的运单停在这里。记录复核完成后由系统接着判断能不能受理;确定不能受理的可以直接拒绝。"

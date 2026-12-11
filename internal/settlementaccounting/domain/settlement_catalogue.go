@@ -8,7 +8,11 @@ import (
 // ErrCatalogueTargetMissing 表示登记指向的结算账户还不在账户册上。本册不代为建账户。
 var ErrCatalogueTargetMissing = errors.New("settlement accounting: catalogue target is not registered")
 
-// SupplierAuditAuthorityRegistration 是一组供应商/责任法人的审核授权。册上没有这一组，审核停在未决。
+// ErrAuditorNotOperator 表示审核授权要登的审核人不是一位操作者（`<发行方>#<主体标识>`）。
+var ErrAuditorNotOperator = errors.New("settlement accounting: auditor is not an operator")
+
+// SupplierAuditAuthorityRegistration 是一组供应商/责任法人的审核授权。册上没有这一组，审核停在未决。审核人是一位操作者：
+// 审核时比的是点下提交的那个人，登一个角色名或工号就没有人比得上。
 type SupplierAuditAuthorityRegistration struct {
 	supplier    SupplierPartyReference
 	legalEntity LegalEntityReference
@@ -22,6 +26,9 @@ func NewSupplierAuditAuthorityRegistration(
 ) (SupplierAuditAuthorityRegistration, error) {
 	if !supplier.valid() || !legalEntity.valid() || !auditor.valid() {
 		return SupplierAuditAuthorityRegistration{}, fmt.Errorf("%w: supplier audit authority", ErrBlankValue)
+	}
+	if !auditor.IsOperator() {
+		return SupplierAuditAuthorityRegistration{}, fmt.Errorf("%w: %s", ErrAuditorNotOperator, auditor)
 	}
 	return SupplierAuditAuthorityRegistration{supplier: supplier, legalEntity: legalEntity, auditor: auditor}, nil
 }

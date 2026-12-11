@@ -297,6 +297,9 @@ type collaborationResponse struct {
 	Unit                  string   `json:"unit,omitempty"`
 	Action                string   `json:"action,omitempty"`
 	PerformedAt           string   `json:"performedAt,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 func writeCollaborationOutcome(response http.ResponseWriter, result application.CollaborationResult, created bool) {
@@ -305,7 +308,10 @@ func writeCollaborationOutcome(response http.ResponseWriter, result application.
 		writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
 		return
 	}
-	body := collaborationResponse{Outcome: outcome, ContinuationReference: result.HandoffReference()}
+	body := collaborationResponse{
+		Outcome: outcome, ContinuationReference: result.HandoffReference(),
+		Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField(),
+	}
 	if record, present := result.Acceptance(); present {
 		acceptance := record.Acceptance
 		body.Item = acceptance.Item().String()

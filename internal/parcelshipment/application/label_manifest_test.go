@@ -287,6 +287,11 @@ func TestALabelManifestListsOnlyLiveLabelsOfOneChannelAccount(t *testing.T) {
 		t.Fatalf("建立没有先取渠道账号的锁：%v", fixture.manifests.locked)
 	}
 
+	manifestCauses := map[string][2]string{
+		"no such transaction":   {"册上没有面单交易 LBL-MISSING", "labels"},
+		"voided at the channel": {"包裹 PCL-2 在面单交易 LBL-1 上的面单已在渠道作废", "labels"},
+		"already on a manifest": {"包裹 PCL-1（面单交易 LBL-1）已经列在清单 MF-1 上", "labels"},
+	}
 	for name, testCase := range map[string]struct {
 		command application.EstablishLabelManifestCommand
 		names   string
@@ -309,6 +314,13 @@ func TestALabelManifestListsOnlyLiveLabelsOfOneChannelAccount(t *testing.T) {
 		refused, err := fixture.handler.Establish(context.Background(), testCase.command)
 		if err != nil || refused.Outcome() != application.LabelManifestNotAccepted || !strings.Contains(refused.Refusal(), testCase.names) {
 			t.Errorf("%s: %s %q %v，want 未受理并点名 %q", name, refused.Outcome(), refused.Refusal(), err, testCase.names)
+		}
+		// 英文原话之外每一格都带一句中文原因：管理台示给录入的人的是它。
+		if refused.NotAcceptedCause() == "" {
+			t.Errorf("%s: 未受理没带原因", name)
+		}
+		if want, pinned := manifestCauses[name]; pinned && (refused.NotAcceptedCause() != want[0] || refused.NotAcceptedField() != want[1]) {
+			t.Errorf("%s: 原因与那一格 = %q / %q, want %q / %q", name, refused.NotAcceptedCause(), refused.NotAcceptedField(), want[0], want[1])
 		}
 	}
 	if len(fixture.manifests.stored) != 1 {

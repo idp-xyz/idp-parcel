@@ -405,6 +405,89 @@ func TestAnAsOfWaitRecordsTheDeclaredProductWithoutASettlementReason(t *testing.
 	}
 }
 
+// Covers: 网络路由答`未配置`（网点目录空，或判断时点没有适用的路线策略）与时点那一停同一道护栏——等待态在决定之前
+// 落库、原因是本格自己的、处理尝试带`等待运营登记`与这一版申报的产品留下。它曾落在内部重试上：回滚把处理尝试一起
+// 带走，三次重投后信封被弃置，委托停在`已提交`，详情页读不到停在哪。
+func TestANetworkNotConfiguredParksTheRequestOnOperatorRegistration(t *testing.T) {
+	fixture := newJudgmentFixture(t)
+	fixture.reachability.outcome = ports.ReachabilityNotConfigured
+	fixture.repository.product = "SYN-PROD-01"
+
+	result, err := fixture.handler.Handle(context.Background(), fixture.command(t))
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if result.Outcome() != application.AcceptanceJudgmentUndecided {
+		t.Fatalf("outcome = %q, want UNDECIDED", result.Outcome())
+	}
+	if result.PendingReason() != application.ReachabilityNetworkNotConfigured {
+		t.Fatalf("pending reason = %q, want REACHABILITY_NETWORK_NOT_CONFIGURED", result.PendingReason())
+	}
+	saved := fixture.repository.saved
+	if saved == nil {
+		t.Fatal("等待态没有落库——交回`等待运营登记`那一格之前必须先 Save")
+	}
+	if waiting, present := saved.AcceptanceDecisionTask().WaitingOn(); !present || waiting != domain.ResumeByOperatorRegistration {
+		t.Fatalf("saved waitingOn = %v/%v, want OPERATOR_REGISTRATION", waiting, present)
+	}
+	if len(fixture.requests.recordedAttempts) != 1 {
+		t.Fatalf("processing attempts = %d, want 1", len(fixture.requests.recordedAttempts))
+	}
+	attempt := fixture.requests.recordedAttempts[0]
+	if attempt.ResumePath() != domain.ResumeByOperatorRegistration {
+		t.Fatalf("attempt resume path = %q, want OPERATOR_REGISTRATION", attempt.ResumePath())
+	}
+	if attempt.Reason().String() != "REACHABILITY_NETWORK_NOT_CONFIGURED" {
+		t.Fatalf("attempt reason = %q, want REACHABILITY_NETWORK_NOT_CONFIGURED", attempt.Reason())
+	}
+	if attempt.ServiceProduct().String() != "SYN-PROD-01" {
+		t.Fatalf("service product = %q, want SYN-PROD-01", attempt.ServiceProduct())
+	}
+}
+
+// Covers: 同一道护栏的反面——等待态没落库时不交回`网络定义未配置`，改交保存那一格自己的原因，归内部重试照旧回滚重投。
+func TestANetworkWaitThatDidNotLandFallsBackToInternalRetry(t *testing.T) {
+	fixture := newJudgmentFixture(t)
+	fixture.reachability.outcome = ports.ReachabilityNotConfigured
+	fixture.repository.saveErr = errors.New("库不可达")
+
+	result, err := fixture.handler.Handle(context.Background(), fixture.command(t))
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if result.PendingReason() != application.OperatorRegistrationWaitNotSaved {
+		t.Fatalf("pending reason = %q, want OPERATOR_REGISTRATION_WAIT_NOT_SAVED", result.PendingReason())
+	}
+	if path := fixture.requests.recordedAttempts[0].ResumePath(); path != domain.ResumeByInternalRetry {
+		t.Fatalf("attempt resume path = %q, want INTERNAL_RETRY", path)
+	}
+}
+
+// Covers: 可达性腿上不等登记的几格（依赖没形成判断、请求冲突、未受理）照旧不落等待态——它们由信封重投或本方纠正推进。
+func TestOtherReachabilityStallsLeaveTheAggregateAlone(t *testing.T) {
+	cases := map[string]ports.ReachabilityOutcome{
+		"未形成":  ports.ReachabilityNotFormed,
+		"请求冲突": ports.ReachabilityRequestConflict,
+		"未受理":  ports.ReachabilityRequestNotAccepted,
+	}
+	for name, outcome := range cases {
+		t.Run(name, func(t *testing.T) {
+			fixture := newJudgmentFixture(t)
+			fixture.reachability.outcome = outcome
+
+			if _, err := fixture.handler.Handle(context.Background(), fixture.command(t)); err != nil {
+				t.Fatalf("handle: %v", err)
+			}
+			if fixture.repository.saved != nil {
+				t.Fatal("不是`等待运营登记`的停顿落了等待态")
+			}
+			if path := fixture.requests.recordedAttempts[0].ResumePath(); path != domain.ResumeByInternalRetry {
+				t.Fatalf("attempt resume path = %q, want INTERNAL_RETRY", path)
+			}
+		})
+	}
+}
+
 // awaitingRequestStore 是两条 as-of 编排的委托仓储替身：默认交回一份`已提交`委托并记下保存的那一份；
 // 三个开关各造一种「没落库」，decided 造一份真经领域形成的已决委托（假状态挡不住领域门）。
 type awaitingRequestStore struct {

@@ -83,6 +83,9 @@ type segmentClosureResponse struct {
 	Segment               string `json:"segment,omitempty"`
 	ClosedAt              string `json:"closedAt,omitempty"`
 	ContinuationReference string `json:"continuationReference,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 func writeSegmentClosureOutcome(response http.ResponseWriter, answer segmentClosureAnswer) {
@@ -94,6 +97,8 @@ func writeSegmentClosureOutcome(response http.ResponseWriter, answer segmentClos
 	body := segmentClosureResponse{
 		Outcome:               outcome,
 		ContinuationReference: answer.result.ContinuationReference(),
+		Cause:                 answer.result.NotAcceptedCause(),
+		Field:                 answer.result.NotAcceptedField(),
 	}
 	if answer.result.Outcome() != application.SegmentCloseNotAccepted {
 		body.Segment = answer.segment

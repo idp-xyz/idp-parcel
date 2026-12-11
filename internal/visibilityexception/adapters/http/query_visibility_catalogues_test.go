@@ -32,6 +32,7 @@ type catalogueReaderDouble struct {
 	disclosures    []ports.DisclosurePolicyCatalogueRow
 	disclosureRule []ports.ExceptionDisclosureRuleCatalogueRow
 	conflictRules  []ports.ConflictSignalRuleCatalogueRow
+	departureRules []ports.DepartureGateSignalRuleCatalogueRow
 	err            error
 }
 
@@ -115,6 +116,15 @@ func (double *catalogueReaderDouble) ListConflictSignalRules(
 	return cataloguepage.Result[ports.ConflictSignalRuleCatalogueRow]{Rows: double.conflictRules, Next: double.next, Total: double.total}, nil
 }
 
+func (double *catalogueReaderDouble) ListDepartureGateSignalRules(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.DepartureGateSignalRuleCatalogueRow], error) {
+	if err := double.record(tenant, limit, query); err != nil {
+		return cataloguepage.Result[ports.DepartureGateSignalRuleCatalogueRow]{}, err
+	}
+	return cataloguepage.Result[ports.DepartureGateSignalRuleCatalogueRow]{Rows: double.departureRules, Next: double.next, Total: double.total}, nil
+}
+
 // unreachableCatalogueReader 是「被调即失败」的替身：未配置 Intake 的合同就是不构造
 // 查询，读口若被触到，说明有请求穿过了未配置格。
 type unreachableCatalogueReader struct{ t *testing.T }
@@ -179,10 +189,17 @@ func (reader unreachableCatalogueReader) ListConflictSignalRules(
 	return cataloguepage.Result[ports.ConflictSignalRuleCatalogueRow]{}, nil
 }
 
+func (reader unreachableCatalogueReader) ListDepartureGateSignalRules(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.DepartureGateSignalRuleCatalogueRow], error) {
+	reader.fail()
+	return cataloguepage.Result[ports.DepartureGateSignalRuleCatalogueRow]{}, nil
+}
+
 var visibilityCatalogueKinds = []string{
 	"MILESTONE_MAPPING", "TRIAGE_RULE", "NOTIFICATION_POLICY",
 	"CLAIM_ELIGIBILITY", "CLAIM_AUTHORIZATION", "DISCLOSURE_POLICY",
-	"EXCEPTION_DISCLOSURE_RULE", "CONFLICT_SIGNAL_RULE",
+	"EXCEPTION_DISCLOSURE_RULE", "CONFLICT_SIGNAL_RULE", "DEPARTURE_GATE_SIGNAL_RULE",
 }
 
 func vcServe(
@@ -464,6 +481,10 @@ func TestVisibilityCataloguesListRuleCataloguesVerbatim(t *testing.T) {
 			SignalKind: "FACT_CONFLICT_PENDING", Version: "conflict/v1",
 			Confidence: "ALTERNATIVE_CHAIN_FORK", ApprovedBy: "tracking-ops", RegisteredAt: registeredAt,
 		}},
+		departureRules: []ports.DepartureGateSignalRuleCatalogueRow{{
+			SignalKind: "DEPARTURE_GATE_BLOCKED", Version: "departure/v1",
+			Confidence: "SOURCE_CONFIRMED", ApprovedBy: "tracking-ops", RegisteredAt: registeredAt,
+		}},
 	}
 
 	type envelope struct {
@@ -528,7 +549,15 @@ func TestVisibilityCataloguesListRuleCataloguesVerbatim(t *testing.T) {
 		t.Fatalf("冲突信号规则行体应逐键透出：%s", conflict.Catalogues[0])
 	}
 
-	for _, kind := range []string{"EXCEPTION_DISCLOSURE_RULE", "CONFLICT_SIGNAL_RULE"} {
+	// 出发门禁阻断信号规则册（0027）与冲突信号规则册线上同形，kind 回显各是各的。
+	departure := decode(t, reader, "DEPARTURE_GATE_SIGNAL_RULE")
+	if len(departure.Catalogues) != 1 || string(departure.Catalogues[0]) !=
+		`{"signalKind":"DEPARTURE_GATE_BLOCKED","version":"departure/v1","confidence":"SOURCE_CONFIRMED","approvedBy":"tracking-ops","registeredAt":"`+
+			registeredAt.Format(time.RFC3339Nano)+`"}` {
+		t.Fatalf("出发门禁阻断信号规则行体应逐键透出：%s", departure.Catalogues)
+	}
+
+	for _, kind := range []string{"EXCEPTION_DISCLOSURE_RULE", "CONFLICT_SIGNAL_RULE", "DEPARTURE_GATE_SIGNAL_RULE"} {
 		empty := decode(t, &catalogueReaderDouble{}, kind)
 		if empty.Catalogues == nil || len(empty.Catalogues) != 0 {
 			t.Fatalf("kind=%s 空册应为 LISTED + 空数组，实得 %v", kind, empty.Catalogues)

@@ -127,9 +127,13 @@ func occupationConversion(db *bentopg.DB, clock systemClock) (*saapplication.Con
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: customer receipt postings for conversion: %w", err)
 	}
+	raised, err := operationalPositionRaisedHandoff(db)
+	if err != nil {
+		return nil, err
+	}
 	handler, err := saapplication.NewConvertOccupationOnChargeConfirmationHandler(saapplication.ConvertOccupationDeps{
 		Book: book, Freezes: freezes, Exposures: exposures, ScopeLock: scopeLocks,
-		Balances: postings, Books: postings, Clock: clock,
+		Balances: postings, Books: postings, Clock: clock, PositionRaised: raised,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: convert occupation: %w", err)

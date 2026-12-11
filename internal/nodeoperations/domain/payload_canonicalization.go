@@ -237,12 +237,15 @@ func CanonicalizeDeliveryPayload(unit HandlingUnitID, mark string, claim uint8, 
 
 // 收寄面来源文档的形状版本（ADR-0199 决定一；ADR-0014）。它与 NOC-1 是两份文档、各自换版：NOC-1 只收幂等与冲突分界的
 // 那几格，来源文档另收证据、拒收原因、交付方与交付范围依据引用。把这几格并进指纹就得另起摘要形状并长期比对两版（ADR-0199
-// 越权风险点；ADR-0212 决定七）。NRS-2 比 NRS-1 多交付范围依据引用两格，NRS-3 再多手工录入的录入人与原件两格；新落的一律写
-// NRS-3。NRS-1 照旧读得回、读作没有依据（决定七「既有行不回填」），NRS-1 与 NRS-2 都读作不是手工录入。
+// 越权风险点；ADR-0212 决定七）。NRS-2 比 NRS-1 多交付范围依据引用两格，NRS-3 再多手工录入的录入人与原件两格，NRS-4 再多补录号码
+// 的号码、补录人与所凭依据三格。带补录的写 NRS-4，不带的照写 NRS-3：补录只出在待识别链上追加的那几版，收寄首判与绝大多数行
+// 不带它，照写 NRS-3 就不让每一行都多三格空串。NRS-1 照旧读得回、读作没有依据（决定七「既有行不回填」），NRS-1 与 NRS-2 都读作
+// 不是手工录入，NRS-1 到 NRS-3 都读作没有补录。
 const (
-	deliverySourceShapeVersion      = "NRS-3"
-	deliverySourceShapeWithoutEntry = "NRS-2"
-	deliverySourceShapeWithoutBasis = "NRS-1"
+	deliverySourceShapeWithSupplement = "NRS-4"
+	deliverySourceShapeVersion        = "NRS-3"
+	deliverySourceShapeWithoutEntry   = "NRS-2"
+	deliverySourceShapeWithoutBasis   = "NRS-1"
 )
 
 // ErrInvalidDeliverySource 说明一份来源文档缺了每种观察都有的格（作业实物、接收观察、节点、发生时间），依据引用只给了半格或种类
@@ -264,6 +267,9 @@ var ErrInvalidDeliverySource = errors.New("node operations: invalid delivery sou
 // 都空，手工录入两格都在。录入人取出示的操作者，不取载荷。两格同交付方一样只进来源文档、不进内容指纹：同一来源换一个人照同一份
 // 原件重录，答的是已有结果，不另起一条收寄。
 //
+// Supplement 是网点事后补录的货物上的号码（node-operations「补录货物上的号码」），零值即没补录过。它不是这次送站的观察，不改
+// Mark：原样扫到的号照留，补录的号与补录人、所凭依据另记一格，读的人两样都看得见。重核与按号找待重核都按 EffectiveMark 问。
+//
 // 零值即「来源未保全」：来源保全（ADR-0199 决定一）之前落下的行没有来源文档，号码从未留存，补不回。
 type DeliverySource struct {
 	Unit        HandlingUnitID
@@ -278,6 +284,54 @@ type DeliverySource struct {
 
 	EnteredBy        string
 	OriginalDocument string
+
+	Supplement MarkSupplement
+}
+
+// ErrInvalidMarkSupplement 说明一份补录缺了号码、补录人或所凭依据。
+var ErrInvalidMarkSupplement = errors.New("node operations: invalid mark supplement")
+
+// MarkSupplement 是一次补录货物上的号码：网点照货物再看一遍、或与交货人核对之后写下的号，连同补录人与所凭依据。三格成套，
+// 零值即没补录。号码去两端空白后原样存——身份核对逐字比对，补录是人照着写的，两端的空白只会是手误。
+type MarkSupplement struct {
+	Mark       string
+	RecordedBy string
+	Basis      string
+}
+
+// NewMarkSupplement 收一次补录：号码去两端空白，三格都要有非空白的内容。补录人取出示的操作者，由编排给出。
+func NewMarkSupplement(mark, recordedBy, basis string) (MarkSupplement, error) {
+	supplement := MarkSupplement{Mark: strings.TrimSpace(mark), RecordedBy: recordedBy, Basis: basis}
+	if !supplement.complete() {
+		return MarkSupplement{}, ErrInvalidMarkSupplement
+	}
+	return supplement, nil
+}
+
+// Present 报告这一份是不是补录过。
+func (supplement MarkSupplement) Present() bool {
+	return supplement != MarkSupplement{}
+}
+
+func (supplement MarkSupplement) complete() bool {
+	return supplement.Mark != "" && strings.TrimSpace(supplement.RecordedBy) != "" && strings.TrimSpace(supplement.Basis) != ""
+}
+
+// EffectiveMark 是身份核对此刻该问的号：补录过就是补录的号，否则是原样扫到的号。
+func (source DeliverySource) EffectiveMark() string {
+	if source.Supplement.Present() {
+		return source.Supplement.Mark
+	}
+	return source.Mark
+}
+
+// WithSupplement 交回带上这次补录的一份来源：原样扫到的号与这次送站的其余各格不动，补录一格换成这一次的。
+func (source DeliverySource) WithSupplement(supplement MarkSupplement) (DeliverySource, error) {
+	if !supplement.complete() {
+		return DeliverySource{}, ErrInvalidMarkSupplement
+	}
+	source.Supplement = supplement
+	return source, nil
 }
 
 // ManuallyEntered 报告这份来源是不是手工登记的。
@@ -308,7 +362,16 @@ type deliverySourceDocument struct {
 	Original       string `json:"original_document"`
 }
 
-// CanonicalizeDeliverySource 把来源文档写成 NRS-3 形状，时刻按 UTC。
+// supplementedSourceDocument 是 NRS-4：NRS-3 各格之外多补录三格。只在带补录时写，读回时一律按它解，NRS-4 之外的形状里这三格
+// 没有键、读回是空串。
+type supplementedSourceDocument struct {
+	deliverySourceDocument
+	SupplementaryMark    string `json:"supplementary_mark"`
+	SupplementRecordedBy string `json:"supplement_recorded_by"`
+	SupplementBasis      string `json:"supplement_basis"`
+}
+
+// CanonicalizeDeliverySource 把来源文档写成 NRS-3 形状，带补录时写成 NRS-4，时刻按 UTC。
 func CanonicalizeDeliverySource(source DeliverySource) ([]byte, error) {
 	if !source.Unit.valid() || !source.Node.valid() || strings.TrimSpace(source.Claim) == "" || source.OccurredAt.IsZero() {
 		return nil, ErrInvalidDeliverySource
@@ -319,7 +382,10 @@ func CanonicalizeDeliverySource(source DeliverySource) ([]byte, error) {
 	if !entryPaired(source.EnteredBy, source.OriginalDocument) {
 		return nil, fmt.Errorf("%w: entered by and original document come in a pair", ErrInvalidDeliverySource)
 	}
-	return json.Marshal(deliverySourceDocument{
+	if source.Supplement.Present() && !source.Supplement.complete() {
+		return nil, fmt.Errorf("%w: half a mark supplement", ErrInvalidDeliverySource)
+	}
+	document := deliverySourceDocument{
 		Shape:          deliverySourceShapeVersion,
 		Unit:           source.Unit.String(),
 		Mark:           source.Mark,
@@ -333,6 +399,16 @@ func CanonicalizeDeliverySource(source DeliverySource) ([]byte, error) {
 		ScopeBasisID:   source.ScopeBasis.Identifier(),
 		EnteredBy:      source.EnteredBy,
 		Original:       source.OriginalDocument,
+	}
+	if !source.Supplement.Present() {
+		return json.Marshal(document)
+	}
+	document.Shape = deliverySourceShapeWithSupplement
+	return json.Marshal(supplementedSourceDocument{
+		deliverySourceDocument: document,
+		SupplementaryMark:      source.Supplement.Mark,
+		SupplementRecordedBy:   source.Supplement.RecordedBy,
+		SupplementBasis:        source.Supplement.Basis,
 	})
 }
 
@@ -344,17 +420,27 @@ func entryPaired(enteredBy, original string) bool {
 
 // ParseDeliverySource 读回一份来源文档。形状版本认不出就拒，不按已知的版本硬读：将来加格的一版被旧口读成已知版本，会静默丢掉
 // 新格（ADR-0014「只在同一形状内可比」同一条理由）。NRS-1 读作没有依据；NRS-2 的依据两格要么同空、要么成对且种类在词表里——
-// 半格读成「没有依据」，会把一次带了依据的送站说成没带。
+// 半格读成「没有依据」，会把一次带了依据的送站说成没带。NRS-4 的补录三格要成套，缺一格就拒：读成「没补录」会让重核回头去问
+// 那个已知认不出的原号。
 func ParseDeliverySource(document []byte) (DeliverySource, error) {
-	var stored deliverySourceDocument
-	if err := json.Unmarshal(document, &stored); err != nil {
+	var parsed supplementedSourceDocument
+	if err := json.Unmarshal(document, &parsed); err != nil {
 		return DeliverySource{}, fmt.Errorf("%w: %v", ErrInvalidDeliverySource, err)
 	}
+	stored := parsed.deliverySourceDocument
+	supplement := MarkSupplement{Mark: parsed.SupplementaryMark, RecordedBy: parsed.SupplementRecordedBy, Basis: parsed.SupplementBasis}
 	switch stored.Shape {
+	case deliverySourceShapeWithSupplement:
+		if !supplement.complete() || supplement.Mark != strings.TrimSpace(supplement.Mark) {
+			return DeliverySource{}, fmt.Errorf("%w: half a mark supplement", ErrInvalidDeliverySource)
+		}
 	case deliverySourceShapeVersion:
+		supplement = MarkSupplement{}
 	case deliverySourceShapeWithoutEntry:
+		supplement = MarkSupplement{}
 		stored.EnteredBy, stored.Original = "", ""
 	case deliverySourceShapeWithoutBasis:
+		supplement = MarkSupplement{}
 		stored.ScopeBasisKind, stored.ScopeBasisID = "", ""
 		stored.EnteredBy, stored.Original = "", ""
 	default:
@@ -384,6 +470,7 @@ func ParseDeliverySource(document []byte) (DeliverySource, error) {
 		OccurredAt:       occurredAt.UTC(),
 		EnteredBy:        stored.EnteredBy,
 		OriginalDocument: stored.Original,
+		Supplement:       supplement,
 	}
 	// 证据与交付方缺席时是零值：写下时就是零值，原样读回。
 	if stored.Evidence != "" {

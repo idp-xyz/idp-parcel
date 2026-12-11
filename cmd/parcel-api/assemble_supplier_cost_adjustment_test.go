@@ -23,7 +23,7 @@ const (
 func newCostAdjustmentFixture(t *testing.T) *settlementDecisionsFixture {
 	t.Helper()
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
 	operators, err := aipg.NewOperatorRegistry(fixture.db)
 	if err != nil {
 		t.Fatal(err)

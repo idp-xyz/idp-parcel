@@ -19,6 +19,11 @@ test('只看卡关只跟着放行记录签走；换签清掉，别的键原样',
   equal(casesHash(unadmittedObjectsHash, { tab: 'cases', unadmittedOnly: false }), '#/customs-cases');
 });
 
+test('待建清关单签写进地址、读得回来', () => {
+  equal(casesHash('#/customs-cases', { tab: 'pending', unadmittedOnly: false }), '#/customs-cases?tab=pending');
+  equal(casesTabOf('#/customs-cases?tab=pending'), 'pending');
+});
+
 test('认不得的签与筛选退回缺省，不猜', () => {
   equal(casesTabOf('#/customs-cases?tab=held'), 'cases');
   equal(unadmittedOnlyOf('#/customs-cases?tab=admission&only=blocked'), false);

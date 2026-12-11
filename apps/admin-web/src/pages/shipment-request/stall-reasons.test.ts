@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { deepEqual } from 'node:assert/strict';
+import { deepEqual, ok } from 'node:assert/strict';
 import { statusVocabulary } from '../../vocabulary/status';
 import { estimateGapCardSideWords, knownSettlementStallCodes, knownShipmentStallCodes, settlementReasonOf, stallReasonOf } from './stall-reasons';
 
@@ -41,6 +41,8 @@ test('财务控制以外的未决原因照样译，不算财务控制那一步',
     financialControl: false,
   });
   deepEqual(stallReasonOf('REACHABILITY_AS_OF_NOT_CONFIGURED').financialControl, false);
+  deepEqual(stallReasonOf('REACHABILITY_NETWORK_NOT_CONFIGURED').financialControl, false);
+  ok(stallReasonOf('REACHABILITY_NETWORK_NOT_CONFIGURED').text.includes('网络与网点'));
 });
 
 test('认不得的码照原样；`SA-` 前缀的仍算财务控制那一步', () => {
@@ -67,6 +69,11 @@ test('处理尝试上的结算细原因（不带前缀）查同一张 `SA-` 表�
   deepEqual(settlementReasonOf('ESTIMATE_DECLARATION_INCOMPLETE').priceCardSide, false);
   deepEqual(settlementReasonOf('ESTIMATE_DECLARATION_INCOMPLETE').estimate, true);
   deepEqual(settlementReasonOf('CONTROL_POLICY_NOT_CONFIGURED').estimate, false);
+  for (const code of ['BALANCE_NOT_REGISTERED', 'CREDIT_STANDING_NOT_REGISTERED']) {
+    deepEqual(settlementReasonOf(code).known, true);
+    deepEqual(settlementReasonOf(code).estimate, false);
+    deepEqual(settlementReasonOf(code).text.includes('收付款核销'), true);
+  }
   // 价卡一侧整份钉住（ADR-0383 决定一）：多一种就会把人指去价格表登一张解不开它的卡，少一种就少给一条该给的路。
   deepEqual(
     knownSettlementStallCodes.filter((code) => settlementReasonOf(code.replace(/^SA-/, '')).priceCardSide).sort(),

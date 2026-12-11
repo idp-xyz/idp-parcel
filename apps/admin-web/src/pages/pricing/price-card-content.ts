@@ -950,3 +950,13 @@ export function priceCardStatus(row: PriceCardStatusInput, now: Date): PriceCard
 export function priceCardStatusLabel(code: PriceCardStatusCode): { label: string; tone: 'good' | 'info' | 'warn' | 'bad' | 'muted' } {
   return priceCardStatusLabels[code];
 }
+
+/**
+ * 已发布、还会被选用的一版没声明金额取整时，详情栏顶上那一句。结算只认按已声明单位取整过的金额入账（ADR-0107）：这一版算出的客户
+ * 费用停在待处理，供应商成本不形成。截止、退役、过期的版本不再被选用，不提示；读不出内容时说不出有没有，不提示。
+ */
+export function amountRoundingMissingWarning(view: Pick<PriceCardContentView, 'amountRounding'> | null, status: PriceCardStatusCode): string | null {
+  if (view === null || view.amountRounding !== null) return null;
+  if (status !== 'IN_FORCE' && status !== 'NOT_YET') return null;
+  return '这一版没声明金额取整：按它算出的费用进不了账。点「改出新版」补上，再「后继截止」这一版';
+}

@@ -238,6 +238,7 @@ func auditCommand(t *testing.T, claimID, line, payable string) application.Audit
 		Version:  billValue(t, domain.NewBillClaimVersion, claimID+"/v1"),
 		Line:     billValue(t, domain.NewBillLineReference, line),
 		Payable:  billValue(t, domain.NewPayableID, payable),
+		Actor:    billValue(t, domain.NewAuditorReference, testAuditor),
 	}
 }
 
@@ -300,8 +301,8 @@ func TestAMatchedLineFormsAnAuditedPayable(t *testing.T) {
 		t.Fatalf("应付没有指回主张、行与预期成本：%+v", payable)
 	}
 	if payable.LegalEntity().String() != "legal-1" || payable.Account().String() != "supplier-account-1" ||
-		payable.Auditor().String() != "auditor-1" {
-		t.Fatalf("责任法人/结算账户/审核人没有从已登记实例取：%+v", payable)
+		payable.Auditor().String() != testAuditor {
+		t.Fatalf("责任法人/结算账户/审核人没有从已登记实例与提交人取：%+v", payable)
 	}
 	if !payable.AuditedAt().Equal(billRecordedAt) {
 		t.Fatalf("auditedAt = %s（审核时点由时钟给出，不由调用方声称）", payable.AuditedAt())
@@ -392,6 +393,7 @@ func TestAuditStopsOnUnconfiguredInstanceHalves(t *testing.T) {
 		reason  application.AuditUndecidedReason
 	}{
 		"authority unconfigured":  {func(f *billFixture) { f.authority.configured = false }, application.AuditAuthorityUnconfigured},
+		"authority not operator":  {func(f *billFixture) { f.authority.auditor = "SYN-AUDITOR-ROLE" }, application.AuditAuthorityNotOperator},
 		"authority unavailable":   {func(f *billFixture) { f.authority.err = errors.New("authority down") }, application.AuditAuthorityUnavailable},
 		"account unconfigured":    {func(f *billFixture) { f.accounts.configured = false }, application.PayableAccountUnconfigured},
 		"account unavailable":     {func(f *billFixture) { f.accounts.err = errors.New("accounts down") }, application.PayableAccountUnavailable},
@@ -443,7 +445,7 @@ func TestAuditStopsOnUnconfiguredInstanceHalves(t *testing.T) {
 			application.AuditBillStoreUnavailable, application.AuditAuthorityUnavailable, application.AuditAuthorityUnconfigured,
 			application.PayableAccountUnavailable, application.PayableAccountUnconfigured, application.PayableStoreUnavailable,
 			application.AuditEscalationViewUnavailable, application.AuditEscalationUnconfigured, application.AuditArrangementViewUnavailable,
-			application.AuditDecisionStoreUnavailable,
+			application.AuditDecisionStoreUnavailable, application.AuditAuthorityNotOperator,
 		} {
 			label := reason.String()
 			if label == "" {
@@ -451,11 +453,11 @@ func TestAuditStopsOnUnconfiguredInstanceHalves(t *testing.T) {
 			}
 			labels[label] = struct{}{}
 		}
-		if len(labels) != 10 {
+		if len(labels) != 11 {
 			t.Fatalf("labels collapsed into %d", len(labels))
 		}
 		if application.AuditUndecidedReason(len(labels)+1).String() != "" {
-			t.Fatal("第十一个未决原因带了标签——封闭集合被悄悄放开")
+			t.Fatal("第十二个未决原因带了标签——封闭集合被悄悄放开")
 		}
 	})
 }

@@ -251,10 +251,51 @@ type CommissionResult struct {
 	handoff           string
 	agreementSupplier domain.ServiceProviderReference
 	numberingRule     docnumber.TypeCode
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
 }
 
 func (result CommissionResult) Outcome() CommissionOutcome {
 	return result.outcome
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result CommissionResult) NotAcceptedCause() string { return result.cause }
+func (result CommissionResult) NotAcceptedField() string { return result.field }
+
+func commissionNotAccepted(cause, field string) CommissionResult {
+	return CommissionResult{outcome: CommissionNotAccepted, cause: cause, field: field}
+}
+
+// commissionFieldRefusal 是从命令装对象时某一格写坏了的那一句与那一格。
+type commissionFieldRefusal struct{ cause, field string }
+
+func (refusal commissionFieldRefusal) Error() string { return refusal.cause }
+
+// commissionFormRefused 译委托、订舱与答复三处形成的拒收：某一格写坏了的点名那一格；领域门只交回「不成立」，说的是门上那几条
+// 判据本身，不在这里逐条重判。
+func commissionFormRefused(err error) CommissionResult {
+	var refusal commissionFieldRefusal
+	switch {
+	case errors.As(err, &refusal):
+		return commissionNotAccepted(refusal.cause, refusal.field)
+	case errors.Is(err, domain.ErrInvalidTransportCommission):
+		return commissionNotAccepted("委托不全：至少要有一个受托对象且不重复，提交时刻要写", "")
+	case errors.Is(err, domain.ErrInvalidBookingRequest):
+		return commissionNotAccepted("订舱不全：数量要为正，申请时刻要写", "")
+	default:
+		return commissionNotAccepted("答复不成立：答复时刻要写且不早于订舱申请；接受要带不超过订舱数量的正数量、不带依据；"+
+			"其余走向不带数量、要带依据", "")
+	}
+}
+
+// commissionCancelRefused 译取消委托时领域门的拒收。
+func commissionCancelRefused(err error) CommissionResult {
+	if errors.Is(err, domain.ErrTransportAlreadyStarted) {
+		return commissionNotAccepted("这份委托的运输已经开始，取消不了", "")
+	}
+	return commissionNotAccepted("取消时刻要写，且不早于委托提交的时刻", "cancelledAt")
 }
 
 // UndecidedReason 只在`未决`时非零。
@@ -331,11 +372,11 @@ func (handler *CommissionTransportHandler) SubmitCommission(
 ) (CommissionResult, error) {
 	draft, err := commissionDraftFrom(command)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionFormRefused(err), nil
 	}
 	submittedBy, err := domain.OptionalRegistrantReference(command.SubmittedBy)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("提交人标识不成立", ""), nil
 	}
 
 	key := ports.TransportCommissionKey{TenantID: command.TenantID, Commission: draft.Commission()}
@@ -455,11 +496,11 @@ func (handler *CommissionTransportHandler) SubmitBooking(
 ) (CommissionResult, error) {
 	booking, err := bookingFrom(command)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionFormRefused(err), nil
 	}
 	submittedBy, err := domain.OptionalRegistrantReference(command.SubmittedBy)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("提交人标识不成立", ""), nil
 	}
 
 	key := ports.BookingKey{TenantID: command.TenantID, Booking: booking.Booking()}
@@ -568,9 +609,14 @@ func (handler *CommissionTransportHandler) AnswerBooking(
 ) (CommissionResult, error) {
 	manual := command.manual()
 	if manual {
-		if strings.TrimSpace(command.EnteredBy) == "" || strings.TrimSpace(command.Original) == "" || strings.TrimSpace(command.Source) != "" {
-			// 人工录入必带录入人与所凭原件，且不自报答复方。
-			return CommissionResult{outcome: CommissionNotAccepted}, nil
+		// 人工录入必带录入人与所凭原件，且不自报答复方。
+		switch {
+		case strings.TrimSpace(command.EnteredBy) == "":
+			return commissionNotAccepted("录入人没认出来", ""), nil
+		case strings.TrimSpace(command.Original) == "":
+			return commissionNotAccepted("没填所凭原件", "original"), nil
+		case strings.TrimSpace(command.Source) != "":
+			return commissionNotAccepted("人工录入不自报答复方：答复方取订舱所属委托的服务提供方", ""), nil
 		}
 		if handler.deps.ManualAnswers == nil {
 			return CommissionResult{}, fmt.Errorf("answer booking: a manual entry arrived but no manual answer ledger is wired")
@@ -580,11 +626,11 @@ func (handler *CommissionTransportHandler) AnswerBooking(
 	}
 	bookingRef, err := domain.NewBookingReference(command.Booking)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("订舱标识没填或写法不对", "booking"), nil
 	}
 	acceptanceRef, err := domain.NewCarrierAcceptanceReference(command.Acceptance)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("答复标识没填或写法不对", "answer"), nil
 	}
 	key := ports.BookingKey{TenantID: command.TenantID, Booking: bookingRef}
 
@@ -626,7 +672,7 @@ func (handler *CommissionTransportHandler) AnswerBooking(
 
 	acceptance, err := acceptanceFrom(command, addressed.Booking.Booking)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionFormRefused(err), nil
 	}
 	history := make([]domain.CarrierAcceptance, 0, len(answers))
 	for _, answer := range answers {
@@ -742,11 +788,11 @@ func (handler *CommissionTransportHandler) CancelCommission(
 ) (CommissionResult, error) {
 	commissionRef, err := domain.NewTransportCommissionReference(command.Commission)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("委托标识没填或写法不对", "commission"), nil
 	}
 	cancelledBy, err := domain.OptionalRegistrantReference(command.CancelledBy)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("取消人标识不成立", ""), nil
 	}
 	key := ports.TransportCommissionKey{TenantID: command.TenantID, Commission: commissionRef}
 
@@ -763,7 +809,7 @@ func (handler *CommissionTransportHandler) CancelCommission(
 
 	cancelled, err := existing.Commission.Cancel(command.CancelledAt)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionCancelRefused(err), nil
 	}
 
 	replaced := existing
@@ -818,11 +864,11 @@ func (handler *CommissionTransportHandler) CancelBooking(
 ) (CommissionResult, error) {
 	bookingRef, err := domain.NewBookingReference(command.Booking)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("订舱标识没填或写法不对", "booking"), nil
 	}
 	cancelledBy, err := domain.OptionalRegistrantReference(command.CancelledBy)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("取消人标识不成立", ""), nil
 	}
 	key := ports.BookingKey{TenantID: command.TenantID, Booking: bookingRef}
 
@@ -853,7 +899,7 @@ func (handler *CommissionTransportHandler) CancelBooking(
 
 	cancelled, err := existing.Booking.Cancel(command.CancelledAt)
 	if err != nil {
-		return CommissionResult{outcome: CommissionNotAccepted}, nil
+		return commissionNotAccepted("取消时刻要写，且不早于订舱申请的时刻", "cancelledAt"), nil
 	}
 	replaced := existing
 	replaced.Booking = cancelled
@@ -891,27 +937,30 @@ func commissionDraftFrom(command SubmitCommissionCommand) (domain.TransportCommi
 	}
 	var err error
 	if spec.Commission, err = domain.NewTransportCommissionReference(command.Commission); err != nil {
-		return domain.TransportCommissionDraft{}, err
+		return domain.TransportCommissionDraft{}, commissionFieldRefusal{"没填委托标识", "commission"}
 	}
 	if spec.Provider, err = domain.NewServiceProviderReference(command.Provider); err != nil {
-		return domain.TransportCommissionDraft{}, err
+		return domain.TransportCommissionDraft{}, commissionFieldRefusal{"没填服务提供方", "provider"}
 	}
 	if spec.Agreement, err = domain.NewSupplierAgreementVersion(command.AgreementObject, command.AgreementVersion); err != nil {
-		return domain.TransportCommissionDraft{}, err
+		if strings.TrimSpace(command.AgreementObject) == "" {
+			return domain.TransportCommissionDraft{}, commissionFieldRefusal{"没填供应商协议", "agreement"}
+		}
+		return domain.TransportCommissionDraft{}, commissionFieldRefusal{"没填协议版本", "agreementVersion"}
 	}
 	if spec.Conditions, err = domain.NewConditionsSnapshotReference(command.Conditions); err != nil {
-		return domain.TransportCommissionDraft{}, err
+		return domain.TransportCommissionDraft{}, commissionFieldRefusal{"没填条件快照", "conditions"}
 	}
 	if spec.Role, err = domain.NewRoleSnapshotReference(command.Role); err != nil {
-		return domain.TransportCommissionDraft{}, err
+		return domain.TransportCommissionDraft{}, commissionFieldRefusal{"没填角色快照", "role"}
 	}
 	if spec.Responsibility, err = domain.NewResponsibilitySnapshotReference(command.Responsibility); err != nil {
-		return domain.TransportCommissionDraft{}, err
+		return domain.TransportCommissionDraft{}, commissionFieldRefusal{"没填责任快照", "responsibility"}
 	}
 	for _, raw := range command.Members {
 		member, err := domain.NewCarriedObjectReference(raw)
 		if err != nil {
-			return domain.TransportCommissionDraft{}, err
+			return domain.TransportCommissionDraft{}, commissionFieldRefusal{"受托对象里有一格是空的", "members"}
 		}
 		spec.Members = append(spec.Members, member)
 	}
@@ -926,16 +975,16 @@ func bookingFrom(command SubmitBookingCommand) (domain.BookingRequest, error) {
 	}
 	var err error
 	if spec.Booking, err = domain.NewBookingReference(command.Booking); err != nil {
-		return domain.BookingRequest{}, err
+		return domain.BookingRequest{}, commissionFieldRefusal{"订舱标识没填或写法不对", "booking"}
 	}
 	if spec.Commission, err = domain.NewTransportCommissionReference(command.Commission); err != nil {
-		return domain.BookingRequest{}, err
+		return domain.BookingRequest{}, commissionFieldRefusal{"没填委托标识", "commission"}
 	}
 	if spec.Schedule, err = domain.NewScheduleReference(command.Schedule); err != nil {
-		return domain.BookingRequest{}, err
+		return domain.BookingRequest{}, commissionFieldRefusal{"没填班次", "schedule"}
 	}
 	if spec.Unit, err = domain.NewQuantityUnitReference(command.Unit); err != nil {
-		return domain.BookingRequest{}, err
+		return domain.BookingRequest{}, commissionFieldRefusal{"没填数量单位", "unit"}
 	}
 	return domain.SubmitBookingRequest(spec)
 }

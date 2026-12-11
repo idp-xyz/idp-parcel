@@ -47,7 +47,7 @@ func billNamingCost(claim, version string) string {
 // 照常 201。
 func TestTheReceptionFaceRefusesAnotherSuppliersExpectedCost(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
 	insertCostRow(t, fixture, "SYN-BUYSC-LM-1", "SYN-PARTY-CARRIER-LM-01")
 	insertCostRow(t, fixture, "SYN-BUYSC-OLD-1", "")
 

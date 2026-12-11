@@ -459,6 +459,12 @@ export function formToWorkbook(state: CardFormState, spec: PriceCardTemplateSpec
   }
   defaultSheet(sheetNames.referenceCatalogues, '参考数据', { field: field.refs('zoneCatalogue'), label: '分区目录' });
 
+  const exchange = trim(state.refs.exchangeRateSeries);
+  if (exchange !== '') {
+    const target = { field: field.refs('exchangeRateSeries'), label: '汇率序列' };
+    add(sheetNames.referenceSeries, { kind: 'EXCHANGE_RATE', seriesId: exchange }, { path: '参考数据', fallback: target, cells: { seriesId: target, kind: target } });
+  }
+
   // ---- card 表：字段列全，没填的写 null ----
   // 适用服务产品同此办：规格口列了它就总写这一行，没选或不是售价卡写 null（即不声明、接其余产品）；规格口没列它的模板版本
   // 不写，那几版里它是未知字段。字段集与模板版本都随规格口，页面不替服务端定版本。
@@ -482,9 +488,9 @@ export function formToWorkbook(state: CardFormState, spec: PriceCardTemplateSpec
     weightMethod: trim(state.weight.method),
     volumetricDivisor: weightMax ? trim(state.weight.divisor) : undefined,
     volumetricLengthUnit: weightMax ? trim(state.weight.lengthUnit) : undefined,
-    amountRoundingMode: state.amountRounding.enabled ? trim(state.amountRounding.mode) : undefined,
-    amountRoundingIncrement: state.amountRounding.enabled ? trim(state.amountRounding.increment) : undefined,
-    amountRoundingPoints: state.amountRounding.enabled ? pointsText(state.amountRounding.points, spec) : undefined,
+    amountRoundingMode: trim(state.amountRounding.mode),
+    amountRoundingIncrement: trim(state.amountRounding.increment),
+    amountRoundingPoints: pointsText(state.amountRounding.points, spec),
     directionAuthorizationId: trim(basics.authId),
     directionAuthorizationVersion: trim(basics.authVersion),
   };

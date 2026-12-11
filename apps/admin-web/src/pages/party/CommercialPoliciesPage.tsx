@@ -622,6 +622,8 @@ export function CommercialPoliciesPage() {
             declarationLandingLabels={declarationLandingLabels}
             problemNote={problemNote}
             onUnsavedChange={setJsonUnsaved}
+            // 发布了哪一册看快照才知道：落了一笔就让读面重读，回到政策册时结果已在。
+            onRegistered={() => setReloadKey((value) => value + 1)}
           />
         )}
         <ConfirmDialog

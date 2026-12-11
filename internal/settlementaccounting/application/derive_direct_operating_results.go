@@ -75,6 +75,7 @@ type DeriveDirectOperatingResultsHandler struct {
 	rates        ports.OperatingRateView
 	sharedRules  ports.SharedAllocationRuleView
 	weights      ports.ParcelWeightView
+	segments     ports.ParcelSegmentsView
 	adoptions    ports.OperatingBasisAdoptionStore
 	facts        ports.ParcelDirectFactsView
 	dispositions ports.DirectOperatingDispositionStore
@@ -221,11 +222,15 @@ func (handler *DeriveDirectOperatingResultsHandler) derive(
 		if err != nil {
 			return fmt.Errorf("direct operating results: facts: %w", err)
 		}
+		gaps, err := handler.segmentGapsOf(ctx, tenant, parcel, facts)
+		if err != nil {
+			return err
+		}
 		for _, basis := range []domain.OperatingBasis{domain.EstimatedBasis, domain.ConfirmedBasis} {
 			if !adoption.Adopts(basis) {
 				continue
 			}
-			if err := handler.one(ctx, tenant, parcel, basis, facts, plan, cache); err != nil {
+			if err := handler.one(ctx, tenant, parcel, basis, facts, gaps, plan, cache); err != nil {
 				return err
 			}
 		}
@@ -269,6 +274,7 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	parcel domain.ParcelReference,
 	basis domain.OperatingBasis,
 	facts ports.ParcelDirectFacts,
+	gaps []ports.SegmentGap,
 	plan conversionPlan,
 	cache sharedCache,
 ) error {
@@ -302,11 +308,22 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	if len(customer) == 0 {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonCustomerSideMissing)
 	}
+	// 网络服务包裹走过的每一段都要到得了成本：只认已有发生项的段，没采用委托、没关段、关了段发生项还没形成的那一段就静默算成
+	// 零成本。走过哪几段问运输履约的段册，不从发生项倒推。
+	if len(gaps) > 0 {
+		return handler.segmentDisposition(ctx, tenant, parcel, basis, gaps)
+	}
 	// 已知的每一段都要到齐：有一段的评价停着或还在算，预估少减了那一段；已确认口径还要每一段都审出应付，
 	// 否则只减了先到的那几张账单。先于「缺一侧」判断：供应商侧一笔都还没到、却知道成本在路上（评价已发起、
 	// 预期成本已形成）时，财务要做的是等评价或审账单，答判不出会让人以为没有供应商成本。
-	if facts.UnformedSupplierCost {
-		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSupplierCostUnformed)
+	// 点名停着的是哪几项发生项、各计哪一段：停在哪一步（例如价卡没声明金额取整）由结算参数的「待处理」那一行说，财务按名字找过去。
+	if len(facts.UnformedSupplierCosts) > 0 {
+		gaps := make([]ports.SegmentGap, 0, len(facts.UnformedSupplierCosts))
+		for _, unformed := range facts.UnformedSupplierCosts {
+			gaps = append(gaps, ports.SegmentGap{Segment: unformed.Segment, Reason: string(DirectReasonSupplierCostUnformed), Occurrence: unformed.Occurrence})
+		}
+		return handler.dispositions.SaveDirectOperatingDisposition(ctx, tenant, parcel.String(), basis,
+			DirectOperatingIncompleteCost.String(), string(DirectReasonSupplierCostUnformed), gaps, handler.clock.Now())
 	}
 	if basis == domain.ConfirmedBasis && facts.UnauditedSupplierCost {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSupplierCostUnaudited)
@@ -565,7 +582,7 @@ func (handler *DeriveDirectOperatingResultsHandler) disposition(
 	if parcel.String() == "" {
 		return fmt.Errorf("direct operating results: blank scope")
 	}
-	return handler.dispositions.SaveDirectOperatingDisposition(ctx, tenant, parcel.String(), basis, disposition.String(), string(reason), handler.clock.Now())
+	return handler.dispositions.SaveDirectOperatingDisposition(ctx, tenant, parcel.String(), basis, disposition.String(), string(reason), nil, handler.clock.Now())
 }
 
 func componentsMatch(stored []domain.ResultComponent, directives []ComponentDirective) bool {

@@ -78,6 +78,9 @@ type bookingRequestSubmissionResponse struct {
 	ContinuationReference string              `json:"continuationReference,omitempty"`
 	NumberingRule         string              `json:"numberingRule,omitempty"`
 	Booking               *bookingRequestBody `json:"booking,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // bookingRequestBody 逐字段透出在册那一份订舱；重放回显的是在册那一份，不是这次送来的。时间一律 RFC 3339 UTC。
@@ -125,6 +128,8 @@ func writeBookingRequestSubmissionOutcome(response http.ResponseWriter, result a
 		Outcome:               outcome,
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
+		Cause:                 result.NotAcceptedCause(),
+		Field:                 result.NotAcceptedField(),
 	}
 	if rule, named := result.NumberingRule(); named {
 		body.NumberingRule = string(rule)

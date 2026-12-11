@@ -19,6 +19,7 @@ import (
 type stubPortsPaths struct {
 	portEntries []ports.CandidatePortEntry
 	pathEntries []ports.DeclarationPathEntry
+	zoneEntries []ports.NodeCustomsZoneCatalogueEntry
 	err         error
 
 	gotTenant string
@@ -39,6 +40,13 @@ func (stub *stubPortsPaths) ListDeclarationPaths(
 	return cataloguepage.Result[ports.DeclarationPathEntry]{Rows: stub.pathEntries, Total: int64(len(stub.pathEntries))}, stub.err
 }
 
+func (stub *stubPortsPaths) ListNodeCustomsZones(
+	_ context.Context, tenant domain.TenantID, limit int, _ cataloguepage.Query,
+) (cataloguepage.Result[ports.NodeCustomsZoneCatalogueEntry], error) {
+	stub.gotTenant, stub.gotLimit = tenant.String(), limit
+	return cataloguepage.Result[ports.NodeCustomsZoneCatalogueEntry]{Rows: stub.zoneEntries, Total: int64(len(stub.zoneEntries))}, stub.err
+}
+
 // unreachablePortsPaths 断言读口未被触到：传输形状的拒绝与未配置格都发生在读库之前。
 type unreachablePortsPaths struct{ t *testing.T }
 
@@ -54,6 +62,13 @@ func (stub unreachablePortsPaths) ListDeclarationPaths(
 ) (cataloguepage.Result[ports.DeclarationPathEntry], error) {
 	stub.t.Fatal("a refused request reached the paths register")
 	return cataloguepage.Result[ports.DeclarationPathEntry]{}, nil
+}
+
+func (stub unreachablePortsPaths) ListNodeCustomsZones(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[ports.NodeCustomsZoneCatalogueEntry], error) {
+	stub.t.Fatal("a refused request reached the node zone register")
+	return cataloguepage.Result[ports.NodeCustomsZoneCatalogueEntry]{}, nil
 }
 
 func portsPathsRequest(t *testing.T, query string) *http.Request {
@@ -309,4 +324,65 @@ func TestAFailingPortsPathsReadIsNoAnswerRatherThanAnEmptyRegister(t *testing.T)
 		t.Fatalf("code = %q, want NO_ANSWER_FORMED", got)
 	}
 	assertNoOutcome(t, response)
+}
+
+// Covers: 节点关务区域并进口岸与申报路径的分派——各版连同区间、登记时刻与登记人逐格转写；迁移 0044 之前登的那一版两格都
+// 缺席，受控命令登的那一版只缺登记人，都不答空串、不补成任何时刻或任何人。
+func TestNodeCustomsZoneListCarriesRegistrantOnlyWhenRecorded(t *testing.T) {
+	successionAt := catalogueBaseAt.Add(48 * time.Hour)
+	registeredAt := catalogueBaseAt.Add(time.Hour)
+	zoneEntry := func(zone string, from, until time.Time) ports.NodeCustomsZoneEntry {
+		return ports.NodeCustomsZoneEntry{
+			Node:         endpointValue(t, domain.NewNetworkNodeReference, "SYN-NODE-01"),
+			Zone:         endpointValue(t, domain.NewCustomsZoneReference, zone),
+			AppliesFrom:  from,
+			AppliesUntil: until,
+		}
+	}
+	register := &stubPortsPaths{zoneEntries: []ports.NodeCustomsZoneCatalogueEntry{
+		{NodeCustomsZoneEntry: zoneEntry("SYN-ZONE-CN", catalogueBaseAt, successionAt)},
+		{
+			NodeCustomsZoneEntry: zoneEntry("SYN-ZONE-BONDED", successionAt, time.Time{}),
+			RegisteredAt:         registeredAt,
+			RegisteredBy:         "https://id.syn.example/dex#SYN-OPERATOR-01",
+		},
+		{NodeCustomsZoneEntry: zoneEntry("SYN-ZONE-SG", successionAt.Add(time.Hour), time.Time{}), RegisteredAt: registeredAt},
+	}}
+	endpoint := customshttp.NewQueryPortsPathsEndpoint(grantedCatalogueIntake{tenant: "TENANT-1", limit: 25}, register)
+	response := httptest.NewRecorder()
+	endpoint.ServeHTTP(response, portsPathsRequest(t, "?registry=node-zone"))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Outcome string                   `json:"outcome"`
+		Zones   []map[string]interface{} `json:"zones"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode %s: %v", response.Body.Bytes(), err)
+	}
+	if body.Outcome != "NODE_CUSTOMS_ZONES_LISTED" || len(body.Zones) != 3 {
+		t.Fatalf("响应走样：%s", response.Body.String())
+	}
+	old, online, offline := body.Zones[0], body.Zones[1], body.Zones[2]
+	if old["node"] != "SYN-NODE-01" || old["zone"] != "SYN-ZONE-CN" ||
+		old["appliesUntil"] != successionAt.Format(time.RFC3339Nano) {
+		t.Fatalf("旧版转写走样：%v", old)
+	}
+	if _, present := old["registeredAt"]; present {
+		t.Fatalf("0044 之前登的版本不该有登记时刻：%v", old)
+	}
+	if _, present := old["registeredBy"]; present {
+		t.Fatalf("0044 之前登的版本不该有登记人：%v", old)
+	}
+	if online["registeredBy"] != "https://id.syn.example/dex#SYN-OPERATOR-01" ||
+		online["registeredAt"] != registeredAt.Format(time.RFC3339Nano) {
+		t.Fatalf("在线登的版本该带登记时刻与登记人：%v", online)
+	}
+	if _, present := online["appliesUntil"]; present {
+		t.Fatalf("开放版终点该缺席：%v", online)
+	}
+	if _, present := offline["registeredBy"]; present || offline["registeredAt"] == nil {
+		t.Fatalf("受控命令登的版本有登记时刻、没有登记人：%v", offline)
+	}
 }

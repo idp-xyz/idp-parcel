@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
-import { MultiRegistrationPanel, RegistrationPanel } from '../../components/registration';
+import { useReloadOnRegistration, RegistrationRefreshScope, RegistrationPanel } from '../../components/registration';
 import { entrySourceLine } from '../../vocabulary/provenance';
-import { manualTransportFactProblemNote, manualTransportFactTargets } from './manual-transport-facts';
+import { manualTransportFactTargets } from './manual-transport-facts';
+import { ManualTransportFactsPanel } from './ManualTransportFactsPanel';
+import { useEntryLink } from '../../templates/use-entry-link';
 import { TransportCommissionsView } from './TransportCommissionsView';
 import {
   bookingAnswerEntryEndpoint,
@@ -483,6 +485,8 @@ function rowsOf(body: TransportFulfillmentListResponseBody, label: (code: string
     // 运输准备与派送待形成两册这一页没有签，只有运单详情按件去读；读口的答复类型里有它们，这里如实答没有行。
     case 'TRANSPORT_PREPARATIONS_LISTED':
     case 'DELIVERY_DISPATCH_PENDINGS_LISTED':
+    case 'OPEN_DELIVERY_TASKS_LISTED':
+    case 'DELIVERED_ATTEMPTS_LISTED':
       return [];
   }
 }
@@ -504,40 +508,45 @@ const bookingStandingOf = (row: ReviewRow) => row.values.standing;
  * 之后，照着录进来；「手工登记」签给运输全部外包、没有场外作业设备的租户：交接、派送任务、派送结果与有效交付照单据录。
  */
 export function TransportFulfillmentReviewPage() {
+  // 别的页送来的表单链接指名手工登记签的某一口时，切到这一签；之后人点哪一签就是哪一签。
+  const entry = useEntryLink();
+  const linksManualFact = entry.link !== null && manualTransportFactTargets.some((target) => target.id === entry.link?.targetId);
+  const [tab, setTab] = useState(linksManualFact ? 'manual-transport-facts' : 'review');
+  useEffect(() => {
+    if (entry.nonce > 0 && linksManualFact) setTab('manual-transport-facts');
+  }, [entry.nonce]);
   return (
-    <Tabs defaultValue="review" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
-      <TabsList className="px-4 shrink-0">
-        <TabsTrigger value="review">运输班次</TabsTrigger>
-        <TabsTrigger value="booking-answer-entry">录入订舱答复</TabsTrigger>
-        <TabsTrigger value="manual-transport-facts">手工登记</TabsTrigger>
-        <TabsTrigger value="commissions">运输委托</TabsTrigger>
-      </TabsList>
-      <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <TransportFulfillmentReview />
-      </TabsContent>
-      <TabsContent value="booking-answer-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <RegistrationPanel
-          moduleId="transport-fulfillment-review"
-          title={bookingAnswerEntryTitle}
-          endpoint={`POST ${bookingAnswerEntryEndpoint}`}
-          snapshotHint={bookingAnswerEntryHint}
-          submit={submitBookingAnswerEntry}
-          outcomeLabels={bookingAnswerEntryOutcomeLabels}
-          problemNote={bookingAnswerEntryProblemNote}
-        />
-      </TabsContent>
-      <TabsContent value="manual-transport-facts" className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
-        <MultiRegistrationPanel
-          moduleId="transport-fulfillment-review"
-          targets={manualTransportFactTargets}
-          problemNote={manualTransportFactProblemNote}
-        />
-      </TabsContent>
-      {/* forceMount：回别的签看一眼再回来，点中的段与填了一半的格都还在。 */}
-      <TabsContent value="commissions" forceMount className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
-        <TransportCommissionsView />
-      </TabsContent>
-    </Tabs>
+    <RegistrationRefreshScope>
+      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+        <TabsList className="px-4 shrink-0">
+          <TabsTrigger value="review">运输班次</TabsTrigger>
+          <TabsTrigger value="booking-answer-entry">录入订舱答复</TabsTrigger>
+          <TabsTrigger value="manual-transport-facts">手工登记</TabsTrigger>
+          <TabsTrigger value="commissions">运输委托</TabsTrigger>
+        </TabsList>
+        <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <TransportFulfillmentReview />
+        </TabsContent>
+        <TabsContent value="booking-answer-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <RegistrationPanel
+            moduleId="transport-fulfillment-review"
+            title={bookingAnswerEntryTitle}
+            endpoint={`POST ${bookingAnswerEntryEndpoint}`}
+            snapshotHint={bookingAnswerEntryHint}
+            submit={submitBookingAnswerEntry}
+            outcomeLabels={bookingAnswerEntryOutcomeLabels}
+            problemNote={bookingAnswerEntryProblemNote}
+          />
+        </TabsContent>
+        <TabsContent value="manual-transport-facts" className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
+          <ManualTransportFactsPanel entry={entry} />
+        </TabsContent>
+        {/* forceMount：回别的签看一眼再回来，点中的段与填了一半的格都还在。 */}
+        <TabsContent value="commissions" forceMount className="flex-1 flex flex-col overflow-auto data-[state=inactive]:hidden">
+          <TransportCommissionsView />
+        </TabsContent>
+      </Tabs>
+    </RegistrationRefreshScope>
   );
 }
 
@@ -743,6 +752,8 @@ function UnlistedSection({ section, tabs }: { section: ReviewSection; tabs: Reac
   const summaryBody = summaryAnswer?.kind === 'outcome' ? summaryAnswer.body : null;
   const rows = summaryBody ? scopeSummaryRowsOf(summaryBody) : [];
   const retry = () => setReloadKey((value) => value + 1);
+  // 同页登成一笔（订舱答复、手工登记）就重问一次汇总；重问期间照旧摆着上一份。
+  useReloadOnRegistration(retry);
   const viewState: TemplateViewState = section.absence
     ? { kind: 'unconfigured' }
     : scopeSummaryViewState(summaryAnswer, scope, retry, {

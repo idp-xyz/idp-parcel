@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	sainbox "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/inbox"
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	saports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 	tfdomain "go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	tfports "go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
@@ -50,10 +52,27 @@ type BuyEvaluationTrigger interface {
 	) (saapplication.BuyEvaluationTriggerResult, error)
 }
 
+// SegmentRederiveRequester 是按段记重算直接成本毛利请求的那一口，由 *sapostgres.DirectOperatingRederives 满足。
+type SegmentRederiveRequester interface {
+	RequestSegmentRederive(ctx context.Context, tenant sadomain.TenantID, segment string, at time.Time) error
+}
+
 // RequestOnChargeOccurrenceFormedAdapter 是 sainbox.ChargeOccurrenceFormedConsumer 的真实处理方。
 type RequestOnChargeOccurrenceFormedAdapter struct {
 	occurrences ChargeOccurrenceSource
 	trigger     BuyEvaluationTrigger
+	rederive    SegmentRederiveRequester
+	clock       saports.Clock
+}
+
+// WithSegmentRederive 装上：实际履约发生项形成、采购评价发起之后，同一笔里记下按段重算走过那一段的包裹——成本不全的答案
+// 从「那一段发生项还没形成」换到「预期成本还在算」。生产装配必须装上；不装就等预期成本形成时才重算。
+func (adapter *RequestOnChargeOccurrenceFormedAdapter) WithSegmentRederive(
+	rederive SegmentRederiveRequester,
+	clock saports.Clock,
+) *RequestOnChargeOccurrenceFormedAdapter {
+	adapter.rederive, adapter.clock = rederive, clock
+	return adapter
 }
 
 func NewRequestOnChargeOccurrenceFormedAdapter(
@@ -101,7 +120,34 @@ func (adapter *RequestOnChargeOccurrenceFormedAdapter) HandleFormedChargeOccurre
 	if err != nil {
 		return err
 	}
-	return triggerConsumption(result)
+	if err := triggerConsumption(result); err != nil {
+		return err
+	}
+	return adapter.requestSegmentRederive(ctx, command.TenantID, occurrence)
+}
+
+// requestSegmentRederive 只认实际履约发生项：它的事实依据就是它的范围那一段（tfdomain.ActualFulfillmentBasis）。别的发生项
+// 不挂在段上，没有段可重算。
+func (adapter *RequestOnChargeOccurrenceFormedAdapter) requestSegmentRederive(
+	ctx context.Context,
+	tenant sadomain.TenantID,
+	occurrence tfdomain.TransportChargeOccurrence,
+) error {
+	if adapter.rederive == nil || adapter.clock == nil {
+		return nil
+	}
+	segment, err := tfdomain.NewFulfillmentSegmentReference(occurrence.Scope().String())
+	if err != nil {
+		return nil
+	}
+	basis, err := tfdomain.ActualFulfillmentBasis(segment)
+	if err != nil || basis.String() != occurrence.FactBasis().String() {
+		return nil
+	}
+	if err := adapter.rederive.RequestSegmentRederive(ctx, tenant, segment.String(), adapter.clock.Now()); err != nil {
+		return fmt.Errorf("settlement accounting transportfulfillment adapter: segment rederive: %w", err)
+	}
+	return nil
 }
 
 // triggerCommandOf 把发生项译成发起命令。四件引用与协议原样取自发生项：协议是发生项形成时固定下来的来源事实

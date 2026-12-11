@@ -30,7 +30,7 @@ func rangedAuditBody(claim, decision, verdict, from, to, basis, resolves string)
 // 200 账单号冲突、带出已登记的主张，不落第二份；不带号的旧载荷照收；新版本换了供应商答 200 主张供应商冲突、带出原先的供应商。
 func TestTheReceptionFaceRegistersTheSupplierBillNumber(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
 
 	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, numberedSupplierBillBody("SYN-BILL-RANDOM-A", "INV-2610-001")); status != http.StatusCreated ||
 		answer["outcome"] != "BILL_RECEIVED" {
@@ -65,7 +65,7 @@ func TestTheReceptionFaceRegistersTheSupplierBillNumber(t *testing.T) {
 // 重放争议答已有的决定；只点名应付标识的旧载荷撞上已审的段答范围已裁决。审核的人持审核应付与争议决定两种授予。
 func TestTheAuditFaceGivesRangedVerdictsAndReaudits(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billArbiter)
 	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody); status != http.StatusCreated {
 		t.Fatalf("先接收 = %d %v", status, answer)
 	}
@@ -120,7 +120,7 @@ func TestTheAuditFaceGivesRangedVerdictsAndReaudits(t *testing.T) {
 // 都答 403；只持争议决定授予的人能把一段挂成争议，通过、拒绝与再审答 403；两种都持的人再审通过形成应付。
 func TestDisputeDecisionsAndAuditsAreGrantedSeparately(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billArbiter)
 	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody); status != http.StatusCreated {
 		t.Fatalf("先接收 = %d %v", status, answer)
 	}
@@ -149,16 +149,20 @@ func TestDisputeDecisionsAndAuditsAreGrantedSeparately(t *testing.T) {
 		answer["outcome"] != "PAYABLE_FORMED" {
 		t.Fatalf("两种都持的人再审通过 = %d %v", status, answer)
 	}
-	if status, answer := fixture.post(t, supplierBillAuditFace, billAuditor, rangedAuditBody(claim, "P-2", "PASSED", "1000", "8500", "", "")); status != http.StatusCreated ||
-		answer["outcome"] != "PAYABLE_FORMED" {
-		t.Fatalf("只持审核授予的人通过 = %d %v", status, answer)
+	// 持审核授予、却不是审核授权上登的那位：通过答「不是审核人」并带登记的审核人，不形成应付。
+	if status, answer := fixture.post(t, supplierBillAuditFace, billAuditor, rangedAuditBody(claim, "P-2", "PASSED", "1000", "8500", "", "")); status != http.StatusOK ||
+		answer["outcome"] != "ACTOR_NOT_AUDITOR" || answer["registeredAuditor"] != auditorOperator(billArbiter) {
+		t.Fatalf("不是登记审核人的人通过 = %d %v", status, answer)
+	}
+	if count := fixture.text(t, `SELECT count(*)::text FROM settlement_accounting.supplier_bill_audit_decision WHERE tenant_id = $1 AND decision_id = 'P-2'`, decisionsTenant); count != "0" {
+		t.Fatalf("不是审核人的那一次落了 %s 份决定", count)
 	}
 }
 
 // Covers: AT-SA-233（生产装配半边）——账单号首尾带空白答 400、不落接收行；大小写不同是另一个号，照常接收。
 func TestTheReceptionFaceTakesTheBillNumberVerbatim(t *testing.T) {
 	fixture := newSupplierBillFixture(t)
-	seedSupplierBillRegisters(t, fixture, true)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
 	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, numberedSupplierBillBody("SYN-BILL-SPACE", "INV-9 ")); status != http.StatusBadRequest {
 		t.Fatalf("尾带空格 = %d %v，want 400", status, answer)
 	}

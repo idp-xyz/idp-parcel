@@ -1,6 +1,15 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
-import { RegistrationPanel } from '../../components/registration';
-import { etaEntryEndpoint, etaEntryHint, etaEntryOutcomeLabels, etaEntryProblemNote, etaEntryTitle, submitETAEntry } from './eta-entry';
+import { RegistrationRefreshScope, RegistrationPanel } from '../../components/registration';
+import {
+  etaEntryEndpoint,
+  etaEntryFormHint,
+  etaEntryHint,
+  etaEntryOutcomeLabels,
+  etaEntryProblemNote,
+  etaEntryTitle,
+  submitETAEntry,
+} from './eta-entry';
+import { emptyVisibilityFormChoices, visibilityRegistrationForm } from './registration-forms';
 import { useState } from 'react';
 import {
   WorkbenchPageTemplate,
@@ -156,36 +165,43 @@ function viewStateOf(
   }
 }
 
+/** 录入预计到达的表单不挑客户、不挑规则版本，候选给空表即可，不必为它读别的册。 */
+const etaEntryForm = visibilityRegistrationForm('ETA_ENTRY', emptyVisibilityFormChoices);
+
 /**
  * 物流动态页。「物流动态」签是原来的查阅面；「预计到达」签列各预测线当前登记的那一版与它的来源；「录入预计到达」签给没有预测来源对接的租户：把承运商告知的或自己估的
  * 预计到达录进来。
  */
 export function TrackingProjectionPage() {
   return (
-    <Tabs defaultValue="projections" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
-      <TabsList className="px-4 shrink-0">
-        <TabsTrigger value="projections">物流动态</TabsTrigger>
-        <TabsTrigger value="eta-predictions">预计到达</TabsTrigger>
-        <TabsTrigger value="eta-entry">录入预计到达</TabsTrigger>
-      </TabsList>
-      <TabsContent value="projections" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <TrackingProjections />
-      </TabsContent>
-      <TabsContent value="eta-predictions" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <ETAPredictionsTable />
-      </TabsContent>
-      <TabsContent value="eta-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <RegistrationPanel
-          moduleId="tracking-projection"
-          title={etaEntryTitle}
-          endpoint={`POST ${etaEntryEndpoint}`}
-          snapshotHint={etaEntryHint}
-          submit={submitETAEntry}
-          outcomeLabels={etaEntryOutcomeLabels}
-          problemNote={etaEntryProblemNote}
-        />
-      </TabsContent>
-    </Tabs>
+    <RegistrationRefreshScope>
+      <Tabs defaultValue="projections" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+        <TabsList className="px-4 shrink-0">
+          <TabsTrigger value="projections">物流动态</TabsTrigger>
+          <TabsTrigger value="eta-predictions">预计到达</TabsTrigger>
+          <TabsTrigger value="eta-entry">录入预计到达</TabsTrigger>
+        </TabsList>
+        <TabsContent value="projections" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <TrackingProjections />
+        </TabsContent>
+        <TabsContent value="eta-predictions" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <ETAPredictionsTable />
+        </TabsContent>
+        <TabsContent value="eta-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <RegistrationPanel
+            moduleId="tracking-projection"
+            title={etaEntryTitle}
+            endpoint={`POST ${etaEntryEndpoint}`}
+            snapshotHint={etaEntryFormHint}
+            form={etaEntryForm}
+            snapshotFallback={etaEntryHint}
+            submit={submitETAEntry}
+            outcomeLabels={etaEntryOutcomeLabels}
+            problemNote={etaEntryProblemNote}
+          />
+        </TabsContent>
+      </Tabs>
+    </RegistrationRefreshScope>
   );
 }
 

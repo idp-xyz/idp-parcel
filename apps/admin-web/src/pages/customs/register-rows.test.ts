@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
 import type { CredentialRecord, DutyCollaborationRecord, DutyVerificationRecord } from './api';
-import { collaborationRows, credentialRows, credentialUsesLabel, supersededObligationVersions, verificationRows } from './register-rows';
+import { collaborationRows, credentialRows, credentialUsesLabel, supersededObligationVersions, verificationRows, dutyPaymentGateRuleRows, weightDiscrepancyGateRuleRows } from './register-rows';
 
 // 本文件钉的不是渲染，是三本册子各自**哪一格不得被译顺**（票 sa-cc/10 红线）：凭证的
 // 「来源未提供额度」不得显成一个数字；协作事项的两格义务依据不得互相借字段；核对的三轴
@@ -146,4 +146,48 @@ test('关闭核对一项义务的旧版标为已被顶替，只留各项起点�
   equal(superseded.has(unresolved), true);
   equal(superseded.has(concluded), false);
   equal(superseded.has(declared), false);
+});
+
+test('税费付款规则两形各说各的：接受集合逐轴列中文词，覆盖的 PARTIAL 取「部分覆盖」；不构成前置条件三轴显缺席；全部批次那份范围写成话', () => {
+  const [accepting, waived] = dutyPaymentGateRuleRows([
+    {
+      scope: '*',
+      action: 'OUTBOUND_RELEASE',
+      boundary: 'SYN-PROC-IMPORT',
+      registeredAt: '2026-12-01T02:00:00Z',
+      registeredBy: 'https://id.syn.example/dex#SYN-OPERATOR-01',
+      notAPrecondition: false,
+      acceptCoverage: ['PARTIAL', 'COVERED'],
+      acceptDelta: ['NO_DELTA'],
+      acceptValidity: ['VALID'],
+    },
+    {
+      scope: 'SYN-UNIT-01',
+      action: 'FINAL_DELIVERY',
+      boundary: 'SYN-PROC-IMPORT',
+      registeredAt: '2026-12-01T02:00:00Z',
+      notAPrecondition: true,
+      acceptCoverage: [],
+      acceptDelta: [],
+      acceptValidity: [],
+    },
+  ]);
+  equal(accepting.values.scope, '全部报关批次');
+  equal(accepting.values.coverage.includes('部分覆盖'), true);
+  equal(accepting.values.registeredBy, 'https://id.syn.example/dex#SYN-OPERATOR-01');
+  equal(waived.values.scope, 'SYN-UNIT-01');
+  equal(waived.values.rule, '税费付款不是这一步的前提');
+  deepEqual([waived.values.coverage, waived.values.delta, waived.values.validity], ['—', '—', '—']);
+  // 没记登记人留空串，由页面写「未记录」。
+  equal(waived.values.registeredBy, '');
+  equal(new Set([accepting.key, waived.key]).size, 2);
+});
+
+test('毛重差异规则：容差连单位一句话，不比毛重那一形不带容差', () => {
+  const [tolerance, waived] = weightDiscrepancyGateRuleRows([
+    { scope: '*', action: 'OUTBOUND_RELEASE', boundary: 'SYN-PROC-IMPORT', registeredAt: '2026-12-01T02:00:00Z', notAPrecondition: false, maxDelta: '0.5', unit: 'KG' },
+    { scope: '*', action: 'FINAL_DELIVERY', boundary: 'SYN-PROC-IMPORT', registeredAt: '2026-12-01T02:00:00Z', notAPrecondition: true },
+  ]);
+  equal(tolerance.values.rule, '实测与申报毛重之差不超过 0.5 KG');
+  equal(waived.values.rule, '不比毛重');
 });

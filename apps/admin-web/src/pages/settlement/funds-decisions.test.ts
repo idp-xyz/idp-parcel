@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import { deepEqual, equal, throws } from 'node:assert/strict';
 import type { RefdataNames } from '../refdata-names';
-import { fundsApplicationPayload, fundsDecisionTargets, FundsAmountError, minorAmountOf } from './funds-decisions';
+import { buildGuidedPayload } from '../../components/guided-form/guided-forms';
+import type { ExternalFundsFactRecord } from './api';
+import { fundsApplicationForm, fundsApplicationPayload, fundsDecisionTargets, FundsAmountError, minorAmountOf } from './funds-decisions';
 
 const names = { currencyScales: new Map([['CNY', 2], ['JPY', 0]]) } as unknown as RefdataNames;
 
@@ -50,4 +52,41 @@ test('三张表单各看各的授予：没有哪一项就不摆哪一张', () =>
   deepEqual(ids({ mapping: true, application: true, reversal: true }), ['funds-mapping', 'funds-application', 'funds-reversal']);
   deepEqual(ids({ mapping: false, application: true, reversal: false }), ['funds-application']);
   deepEqual(ids({ mapping: false, application: false, reversal: false }), []);
+});
+
+test('核销一条分配：选了所凭的映射，目标类别与编号随它带出、只读，报文照映射写', () => {
+  const facts = [
+    {
+      fact: 'SYN-FUNDS-01',
+      currency: 'CNY',
+      mappings: [
+        { mapping: 'FM-01', targetKind: 'STATEMENT', target: 'SYN-STMT-01', basis: 'B', mappedAt: '2026-10-31T00:00:00Z' },
+        { mapping: 'FM-02', targetKind: 'ACCOUNT', target: 'SYN-SA-01', basis: 'B', mappedAt: '2026-10-31T00:00:00Z' },
+      ],
+      applications: [],
+    },
+  ] as unknown as ExternalFundsFactRecord[];
+  const form = fundsApplicationForm(facts);
+  const rows = form.fields.find((field) => field.path === 'allocations')?.rowFields ?? [];
+  const kind = rows.find((field) => field.path === 'targetKind');
+  const target = rows.find((field) => field.path === 'targetRef');
+  equal(typeof kind?.derive, 'function');
+  equal(kind?.derive?.({ mappingRef: 'FM-02', targetKind: 'STATEMENT' }), 'ACCOUNT');
+  equal(target?.derive?.({ mappingRef: 'FM-01', targetRef: 'SOMETHING-ELSE' }), 'SYN-STMT-01');
+  equal(target?.derive?.({ mappingRef: '' }), '');
+  const built = buildGuidedPayload(form, {
+    factRef: 'SYN-FUNDS-01',
+    applicationRef: 'FA-1',
+    targetCurrency: 'CNY',
+    allocations: [{ mappingRef: 'FM-01', targetKind: 'ACCOUNT', targetRef: 'typed', direction: 'DEBIT', amount: '182.00' }],
+    basis: 'B',
+    appliedAt: '2026-10-31T00:00:00Z',
+  });
+  equal(built.ok, true);
+  if (built.ok) {
+    deepEqual(built.payload.allocations, [{ mappingRef: 'FM-01', targetKind: 'STATEMENT', targetRef: 'SYN-STMT-01', direction: 'DEBIT', amount: '182.00' }]);
+  }
+  // 一条映射都没有：照旧手填。
+  const typed = fundsApplicationForm([]).fields.find((field) => field.path === 'allocations')?.rowFields ?? [];
+  equal(typed.find((field) => field.path === 'targetKind')?.derive, undefined);
 });

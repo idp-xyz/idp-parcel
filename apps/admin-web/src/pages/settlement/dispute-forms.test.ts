@@ -104,3 +104,15 @@ test('登记答复说争议号；没号的说为什么；撞号指到规则册',
   const collided = registrationAnswerText({ outcome: 'NUMBERING_RULE_COLLISION', documentType: 'STATEMENT_DISPUTE' });
   equal(collided.includes('设置 → 单据编号') && collided.includes('争议号'), true);
 });
+
+test('争议两口未受理：页面那句之后接服务端的原因与那一格', () => {
+  equal(
+    registrationAnswerText({ outcome: 'SOURCE_NOT_ACCEPTED', cause: '册上没有这张对账单：SYN-STMT-1', field: 'statement' }),
+    '没有登记：对账单、费用、金额或时间对不上——费用要在这张单上，金额不超过这笔费用，客户提出的时间不早于单子发出、也不晚于现在。' +
+      '原因：册上没有这张对账单：SYN-STMT-1；不成立的那一格：对账单。',
+  );
+  equal(
+    resolutionAnswerText({ outcome: 'SOURCE_NOT_ACCEPTED', cause: '没填争议标识', field: 'dispute' }),
+    '没有处理：找不到这一项争议，或处理时间早于客户提出的时间。原因：没填争议标识；不成立的那一格：争议。',
+  );
+});

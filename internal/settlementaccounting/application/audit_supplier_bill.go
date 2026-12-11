@@ -51,6 +51,9 @@ const (
 	// AuditExpectedCostExceeded：这一段通过之后，各张账单凭同一版预期成本通过的金额之和会超过那一版的金额。这一行自己没超，
 	// 超的是那一版成本——它已经被别的账单行通过过。不形成应付；超出的只能争议或拒绝。
 	AuditExpectedCostExceeded
+	// AuditActorNotAuditor：要通过或拒绝的操作者不是审核授权册上这家供应商在这个法人下的审核人。不记决定、不形成应付；答复带
+	// 登记的审核人，由他来审，或改登审核授权。
+	AuditActorNotAuditor
 )
 
 func (outcome AuditOutcome) String() string {
@@ -83,6 +86,8 @@ func (outcome AuditOutcome) String() string {
 		return "RANGE_ALREADY_DECIDED"
 	case AuditExpectedCostExceeded:
 		return "EXPECTED_COST_EXCEEDED"
+	case AuditActorNotAuditor:
+		return "ACTOR_NOT_AUDITOR"
 	default:
 		return ""
 	}
@@ -108,6 +113,9 @@ const (
 	AuditArrangementViewUnavailable
 	// AuditDecisionStoreUnavailable：读不动或写不进审核决定册。
 	AuditDecisionStoreUnavailable
+	// AuditAuthorityNotOperator：审核授权册上这一组登的审核人不是一位操作者（早先登的角色名或工号），比不了点下提交的是不是他。
+	// 也是实例半边：按操作者重登一条之后再审。
+	AuditAuthorityNotOperator
 )
 
 func (reason AuditUndecidedReason) String() string {
@@ -132,13 +140,16 @@ func (reason AuditUndecidedReason) String() string {
 		return "ARRANGEMENT_VIEW_UNAVAILABLE"
 	case AuditDecisionStoreUnavailable:
 		return "AUDIT_DECISION_STORE_UNAVAILABLE"
+	case AuditAuthorityNotOperator:
+		return "AUDIT_AUTHORITY_NOT_OPERATOR"
 	default:
 		return ""
 	}
 }
 
-// AuditBillLineCommand 指名要审核哪份接收里的哪一行、哪一段，给哪种结果。刻意没有金额、账户与审核人：金额是那一段的长度、
-// 上限是册上的已匹配金额，账户与审核人从已登记实例取——命令带得了它们，「供应商不能直接写入审核结果」就只剩一句话。
+// AuditBillLineCommand 指名要审核哪份接收里的哪一行、哪一段，给哪种结果。刻意没有金额与账户：金额是那一段的长度、上限是册上的
+// 已匹配金额，账户从已登记实例取——命令带得了它们，「供应商不能直接写入审核结果」就只剩一句话。Actor 是点下提交的那位操作者，
+// 由接入身份认出、不由载荷给；它要等于审核授权册上登的审核人才审得了，决定上记的审核人就是它。
 //
 // 两种形状（ADR-0357 决定五）：
 //   - 新形给 Decision、Verdict、Range，可带 Basis 与 Resolves。Decision 是调用方生成的幂等键，通过时它就是所形成审核应付的
@@ -159,6 +170,8 @@ type AuditBillLineCommand struct {
 	Resolves domain.AuditDecisionID
 	// OperationEvidence 只进审计，见 ports.AuditDecisionRecord 的同名格。
 	OperationEvidence string
+	// Actor 是这一次审核的操作者（`<发行方>#<主体标识>`）。
+	Actor domain.AuditorReference
 }
 
 // wholeLine 说这是不是旧形载荷。
@@ -196,6 +209,24 @@ type AuditResult struct {
 	expectedPassedMinor int64
 	continuation        string
 	handoff             string
+	// registeredAuditor 只在 AuditActorNotAuditor 时有值：册上登的那位审核人。
+	registeredAuditor domain.AuditorReference
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result AuditResult) NotAcceptedCause() string { return result.cause }
+func (result AuditResult) NotAcceptedField() string { return result.field }
+
+func auditNotAccepted(cause, field string) AuditResult {
+	return AuditResult{outcome: AuditNotAccepted, cause: cause, field: field}
+}
+
+// RegisteredAuditor 只在 AuditActorNotAuditor 时有意义：审核授权册上登的那位审核人。
+func (result AuditResult) RegisteredAuditor() domain.AuditorReference {
+	return result.registeredAuditor
 }
 
 func (result AuditResult) Outcome() AuditOutcome {
@@ -250,10 +281,8 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 	if handler.deps.Numbers == nil || handler.deps.Arrangements == nil || handler.deps.Decisions == nil {
 		return AuditResult{}, fmt.Errorf("%w: audit needs document numbers, statement arrangements and the audit decision store", ErrNilDependency)
 	}
-	if strings.TrimSpace(command.TenantID.String()) == "" ||
-		command.Claim.String() == "" || command.Version.String() == "" || command.Line.String() == "" ||
-		command.wholeLine() == (command.Decision.String() != "") {
-		return AuditResult{outcome: AuditNotAccepted}, nil
+	if refused, ok := auditShapeRefused(command); ok {
+		return refused, nil
 	}
 
 	key := ports.AuditDecisionKey{TenantID: command.TenantID, Decision: command.decisionID()}
@@ -289,17 +318,17 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 	}
 	if !found {
 		// 指名了不存在的接收：提交矛盾，改单重来——审核只从已提交的匹配开始。
-		return AuditResult{outcome: AuditNotAccepted}, nil
+		return auditNotAccepted("册上没有这张账单这一版的接收："+command.Claim.String()+" 第 "+command.Version.String()+" 版", ""), nil
 	}
 	match, found := matchForLine(reception, command.Line)
 	if !found {
-		return AuditResult{outcome: AuditNotAccepted}, nil
+		return auditNotAccepted("这一版账单的接收里没有这一行："+command.Line.String(), "line"), nil
 	}
 	span := command.Range
 	if command.wholeLine() {
 		span, err = domain.NewAmountRange(0, match.ClaimedMinor())
 		if err != nil {
-			return AuditResult{outcome: AuditNotAccepted}, nil
+			return auditNotAccepted("这一行的主张金额不是正数，旧形的整行通过无从起算", ""), nil
 		}
 	}
 
@@ -324,6 +353,14 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 	if !configured {
 		return auditUndecided(AuditAuthorityUnconfigured, command.Claim.String()), nil
 	}
+	if !auditor.IsOperator() {
+		return auditUndecided(AuditAuthorityNotOperator, command.Claim.String()), nil
+	}
+	// 授权是给人的：通过与拒绝（含再审给的那两种）只由册上那位审核人给，点下提交的不是他就不审。持审核授予只说他能用这一口，
+	// 不说他能审这家供应商。挂争议不是接受或拒绝，持争议决定授予的人照旧挂得了，决定上记的是挂的那个人。
+	if command.verdict() != domain.AuditDisputed && command.Actor.String() != auditor.String() {
+		return AuditResult{outcome: AuditActorNotAuditor, registeredAuditor: auditor}, nil
+	}
 
 	if command.verdict() == domain.AuditPassed {
 		stands, err := handler.adjustmentStands(ctx, command.TenantID, match)
@@ -339,7 +376,7 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 
 	decision, err := domain.DecideBillLineAudit(match, prior, domain.BillLineAuditDecisionSpec{
 		Decision: key.Decision, Version: command.Version, Verdict: command.verdict(), Span: span,
-		Basis: command.Basis, Resolves: command.Resolves, Auditor: auditor, AuditedAt: handler.deps.Clock.Now(),
+		Basis: command.Basis, Resolves: command.Resolves, Auditor: command.Actor, AuditedAt: handler.deps.Clock.Now(),
 	})
 	switch {
 	case errors.Is(err, domain.ErrAuditRangeTaken):
@@ -349,9 +386,13 @@ func (handler *ReceiveSupplierBillHandler) Audit(
 		// 通过超出了已匹配金额：差异那一段、没有成本撑着的整行只能争议或拒绝，不在这里被顺手接受（AT-SA-086）。
 		return AuditResult{outcome: LineNotAuditable, matchedMinor: match.MatchedMinor(), passedMinor: domain.TallyLineDecisions(match.ClaimedMinor(), prior).PassedMinor,
 			continuation: billContinuation("LINE_NOT_AUDITABLE", command.Claim.String(), command.Line.String())}, nil
+	case errors.Is(err, domain.ErrAuditRangeOutsideLine):
+		return auditNotAccepted("审核范围出了这一行的主张金额，或出了所解争议的那一段", ""), nil
+	case errors.Is(err, domain.ErrDisputeNotFound):
+		return auditNotAccepted("点名要解的不是这一行上的一份争议", "resolvesDispute"), nil
 	case err != nil:
-		// 范围出了这一行或出了所解争议、点名的不是这一行上的争议、形状不全：提交矛盾，改请求。
-		return AuditResult{outcome: AuditNotAccepted}, nil
+		// 形状不全：领域的门只交回「不成立」，这里说的是门上那几条判据本身，不逐条重判。
+		return auditNotAccepted("审核决定不全：争议与拒绝要带依据；再审只能通过或拒绝，要带依据，不能解它自己", ""), nil
 	}
 
 	record := ports.AuditDecisionRecord{
@@ -418,7 +459,7 @@ func (handler *ReceiveSupplierBillHandler) formPayable(
 	}
 	payable, err := domain.FormAuditedPayable(match, decisionRecord.Decision, reception.Claim.LegalEntity(), account)
 	if err != nil {
-		return AuditResult{outcome: AuditNotAccepted}, nil
+		return auditNotAccepted("这一行形成不了应付：通过的那一段与这一行匹配上的预期成本或应付归集账户对不上", ""), nil
 	}
 	// 上限比这一行的已匹配金额，不比这一段：按段比，拆成几段小的就绕过了上限（ADR-0357 决定三、ADR-0163 决定一）。
 	if stopped, ok := handler.escalationStop(
@@ -536,13 +577,32 @@ func (handler *ReceiveSupplierBillHandler) escalationStop(
 	}
 	judgment, err := ceiling.Judge(amountMinor)
 	if err != nil {
-		return AuditResult{outcome: AuditNotAccepted}, true
+		return auditNotAccepted("要判越权升级的金额不是正数", ""), true
 	}
 	if judgment == domain.AuditMustEscalate {
 		return AuditResult{
 			outcome:      AuditMustEscalate,
 			continuation: billContinuation("AUDIT_MUST_ESCALATE", subject),
 		}, true
+	}
+	return AuditResult{}, false
+}
+
+// auditShapeRefused 判命令自己缺格：租户、主张、版本、行，以及决定标识与应付标识给且只给一个（新形点名决定，旧形只点名应付）。
+func auditShapeRefused(command AuditBillLineCommand) (AuditResult, bool) {
+	switch {
+	case strings.TrimSpace(command.TenantID.String()) == "":
+		return auditNotAccepted("请求没带租户", ""), true
+	case command.Claim.String() == "":
+		return auditNotAccepted("没填账单主张", "claim"), true
+	case command.Version.String() == "":
+		return auditNotAccepted("没填账单版本", "version"), true
+	case command.Line.String() == "":
+		return auditNotAccepted("没填账单行", "line"), true
+	case command.wholeLine() && command.Decision.String() != "":
+		return auditNotAccepted("决定标识与应付标识只能给一个：新形填决定标识，旧形只填应付标识", ""), true
+	case !command.wholeLine() && command.Decision.String() == "":
+		return auditNotAccepted("没填决定标识", "decision"), true
 	}
 	return AuditResult{}, false
 }

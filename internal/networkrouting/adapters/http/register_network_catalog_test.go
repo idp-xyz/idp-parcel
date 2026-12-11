@@ -223,9 +223,8 @@ func (double *registrarDouble) RegisterLegPricingZones(
 	return double.answer("leg-pricing-zone")
 }
 
-// stubCatalogRegistry 是写入口替身：七个方法同答一格。写入只有成功与错误两格——三道
-// 防线（重复版本号、未闭区间并存、已闭区间重叠）都判给库上约束（ADR-0068 Consequences），
-// 端口本身没有出格答案，所以这里只需要一个错误开关。
+// stubCatalogRegistry 是写入口替身：七个方法同答一格。写入只有成功与错误两格（这一版已在册也是一种错误，用例把它
+// 折成已在册），所以这里只需要一个错误开关。
 type stubCatalogRegistry struct{ err error }
 
 func (stub stubCatalogRegistry) RegisterNodeVersion(
@@ -501,6 +500,8 @@ func TestNetworkCatalogRegistrationTranscribesTheUseCaseAnswersVerbatim(t *testi
 		wantStatus int
 		wantAnswer string
 		wantReason string
+		// registryErr 是写入口交回的错误；只有「这一版已在册」那一格要它。
+		registryErr error
 	}{
 		{
 			name:       "节点版本已登记",
@@ -564,10 +565,18 @@ func TestNetworkCatalogRegistrationTranscribesTheUseCaseAnswersVerbatim(t *testi
 			wantAnswer: "REFUSED",
 			wantReason: "LEG_ZONE_MALFORMED",
 		},
+		{
+			// 同一版再交是重放：一行没动，答具名的已在册、走 200，不是没形成答案的 500。
+			name:        "同一版再交答已在册",
+			family:      "service-calendar",
+			registryErr: ports.ErrCatalogVersionAlreadyRegistered,
+			wantStatus:  http.StatusOK,
+			wantAnswer:  "ALREADY_REGISTERED",
+		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			registration, err := application.NewNetworkCatalogRegistration(stubCatalogRegistry{})
+			registration, err := application.NewNetworkCatalogRegistration(stubCatalogRegistry{err: testCase.registryErr})
 			if err != nil {
 				t.Fatalf("构造登记用例：%v", err)
 			}

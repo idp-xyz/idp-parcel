@@ -223,6 +223,36 @@ func TestSubmitLetsTheApplicationFormInputNotAcceptedRatherThanRejectingItAtTheE
 	}
 }
 
+// Covers: 未受理带原因与那一格——委托里一件包裹也没有、同一件包裹出现两次各是一句，都点名 parcels；光秃秃的
+// INPUT_NOT_ACCEPTED 让录入的人猜该改哪一格。
+func TestSubmitNamesWhatIsNotAccepted(t *testing.T) {
+	for name, testCase := range map[string]struct {
+		arrange func(*fixture)
+		cause   string
+	}{
+		"no parcels": {
+			arrange: func(value *fixture) { value.intake.commands[0].DeclaredParcelIDs = nil },
+			cause:   "委托里一件包裹也没有",
+		},
+		"duplicate parcel": {
+			arrange: func(value *fixture) {
+				declared := value.intake.commands[0].DeclaredParcelIDs
+				value.intake.commands[0].DeclaredParcelIDs = append(declared, declared[0])
+			},
+			cause: "同一件包裹在委托里出现了两次",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newFixture(t)
+			testCase.arrange(fixture)
+			body := decodeBody(t, fixture.post(t))
+			if body.Outcome != "INPUT_NOT_ACCEPTED" || body.Cause != testCase.cause || body.Field != "parcels" {
+				t.Fatalf("答 %q，原因与那一格 = %q / %q, want INPUT_NOT_ACCEPTED %q / parcels", body.Outcome, body.Cause, body.Field, testCase.cause)
+			}
+		})
+	}
+}
+
 // Covers: ADR-0022 结果语义 — 拒绝要带上它背后的门禁理由，否则操作员只知道被挡了，不知道
 // 该找治理还是找客户。
 func TestSubmitCarriesTheGateBlockReasonsBehindARefusal(t *testing.T) {
@@ -397,6 +427,8 @@ type responseBody struct {
 	SubmissionVersionID   string         `json:"submissionVersionId"`
 	GateBlockReasons      []string       `json:"gateBlockReasons"`
 	ProductionOwnership   *ownershipBody `json:"productionOwnership"`
+	Cause                 string         `json:"cause"`
+	Field                 string         `json:"field"`
 }
 
 // ownershipBody 逐字钉响应体里归属决定那一节的字段名：它是 JSON 契约，管理台按名读。

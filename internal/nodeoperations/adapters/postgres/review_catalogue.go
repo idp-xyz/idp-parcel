@@ -164,12 +164,14 @@ func (catalogue *ReviewCatalogue) ListReceptions(
 }
 
 // unidentifiedItemPages 把 ports.UnidentifiedItemPages 落到收寄登记（别名 r）的列上；q 在来源标识、作业实物、节点与来源文档里的
-// 外部标识观察上做字面包含（来源未保全的行没有那一格，只靠另几列命中）。
+// 外部标识观察、补录的号上做字面包含（来源未保全的行没有那两格、没补录过的行没有补录那一格，只靠另几列命中）：按货上的号找待识别，
+// 原样扫到的与补录的都该找得到。
 var unidentifiedItemPages = ports.UnidentifiedItemPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"recordedAt": "r.recorded_at"},
 	Identity: []string{"r.source_id"},
 	Filters:  map[string]string{"identityCheck": "r.identity_check"},
-	Keyword:  []string{"r.source_id", "r.intake ->> 'unit'", "r.intake ->> 'node'", "r.source_document ->> 'mark'"},
+	Keyword: []string{"r.source_id", "r.intake ->> 'unit'", "r.intake ->> 'node'", "r.source_document ->> 'mark'",
+		"r.source_document ->> 'supplementary_mark'"},
 })
 
 // pendingIdentification 是待识别册的定义；种类条件与部分索引 reception_pending_catalogue_by_recorded 的谓词逐字同形。
@@ -226,6 +228,9 @@ func (catalogue *ReviewCatalogue) ListUnidentifiedItems(
 		 r.delivery_scope_check, r.delivery_scope_unverified_reason, r.delivery_scope_inapplicability,
 		 COALESCE(r.source_document->>'scope_basis_kind', ''),
 		 COALESCE(r.source_document->>'scope_basis_id', ''),
+		 COALESCE(r.source_document->>'supplementary_mark', ''),
+		 COALESCE(r.source_document->>'supplement_recorded_by', ''),
+		 COALESCE(r.source_document->>'supplement_basis', ''),
 		 COALESCE((SELECT member.note_id
 		             FROM node_operations.delivery_handover_member AS member
 		            WHERE member.tenant_id = r.tenant_id
@@ -256,7 +261,9 @@ func (catalogue *ReviewCatalogue) ListUnidentifiedItems(
 			&row.JudgmentVersion, &row.SourcePreserved, &row.Mark, &row.SucceededBy,
 			&identity, &conflictCause,
 			&scope[0], &scope[1], &scope[2],
-			&basis[0], &basis[1], &basis[2],
+			&basis[0], &basis[1],
+			&row.SupplementaryMark, &row.SupplementRecordedBy, &row.SupplementBasis,
+			&basis[2],
 		); err != nil {
 			return fail(err)
 		}

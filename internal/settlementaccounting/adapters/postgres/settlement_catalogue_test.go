@@ -72,7 +72,7 @@ func TestRegisteredCataloguesAnswerAndADifferentBodyConflicts(t *testing.T) {
 		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, catalogueAuthority(t), at); err != nil || effect != ports.CatalogueReplay {
 			return errOrEffect(err, effect, ports.CatalogueReplay)
 		}
-		other := catalogueAuthorityAuditor(t, "AUDITOR-2")
+		other := catalogueAuthorityAuditor(t, "issuer-1#AUDITOR-2")
 		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, other, at); err != nil || effect != ports.CatalogueConflict {
 			return errOrEffect(err, effect, ports.CatalogueConflict)
 		}
@@ -95,7 +95,7 @@ func TestRegisteredCataloguesAnswerAndADifferentBodyConflicts(t *testing.T) {
 	}
 
 	auditor, found, err := catalogues.LoadSupplierAuditAuthority(t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t))
-	if err != nil || !found || auditor.String() != "AUDITOR-1" {
+	if err != nil || !found || auditor.String() != "issuer-1#AUDITOR-1" {
 		t.Fatalf("auditor=%s found=%v err=%v", auditor, found, err)
 	}
 	account, found, err := catalogues.LoadSupplierPayableAccount(t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t), catalogueCurrency(t))
@@ -109,6 +109,44 @@ func TestRegisteredCataloguesAnswerAndADifferentBodyConflicts(t *testing.T) {
 	facts, found, err := catalogues.LoadConfirmedChargeFacts(t.Context(), tenant, catalogueCharge(t, "CHARGE-1"))
 	if err != nil || !found || facts.SettlementAccount.String() != "ACCT-1" || facts.Direction != domain.ChargeReceivable {
 		t.Fatalf("facts found=%v err=%v account=%s", found, err, facts.SettlementAccount)
+	}
+}
+
+// Covers: 审核授权登的是操作者——早先登成角色名或工号的那一行，按操作者重登一条就换掉它（答已登记，读回新的那位）；册上已是操作者
+// 的，再登别人照旧答冲突。
+func TestALegacyNonOperatorAuditorIsReplacedByAnOperator(t *testing.T) {
+	db := catalogueDB(t)
+	catalogues := mustCatalogues(t, db)
+	tenant := registerTenant(t)
+	at := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
+	err := db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+		executor, err := db.RequireExecutor(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := executor.Exec(ctx, `INSERT INTO settlement_accounting.supplier_audit_authority
+			(tenant_id, supplier_id, legal_entity_id, auditor_id, registered_at) VALUES ($1, 'SUP-1', 'LE-1', 'SYN-AUDITOR-ROLE', $2)`,
+			tenant.String(), at); err != nil {
+			return err
+		}
+		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, catalogueAuthority(t), at.Add(time.Hour)); err != nil || effect != ports.CatalogueRegistered {
+			return errOrEffect(err, effect, ports.CatalogueRegistered)
+		}
+		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, catalogueAuthority(t), at.Add(time.Hour)); err != nil || effect != ports.CatalogueReplay {
+			return errOrEffect(err, effect, ports.CatalogueReplay)
+		}
+		other := catalogueAuthorityAuditor(t, "issuer-1#AUDITOR-2")
+		if effect, err := catalogues.SaveSupplierAuditAuthority(ctx, tenant, other, at.Add(2*time.Hour)); err != nil || effect != ports.CatalogueConflict {
+			return errOrEffect(err, effect, ports.CatalogueConflict)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auditor, found, err := catalogues.LoadSupplierAuditAuthority(t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t))
+	if err != nil || !found || auditor.String() != "issuer-1#AUDITOR-1" || !auditor.IsOperator() {
+		t.Fatalf("重登之后 auditor=%s found=%v err=%v", auditor, found, err)
 	}
 }
 
@@ -225,7 +263,7 @@ func catalogueCharge(t *testing.T, id string) domain.CustomerChargeID {
 
 func catalogueAuthority(t *testing.T) domain.SupplierAuditAuthorityRegistration {
 	t.Helper()
-	return catalogueAuthorityAuditor(t, "AUDITOR-1")
+	return catalogueAuthorityAuditor(t, "issuer-1#AUDITOR-1")
 }
 
 func catalogueAuthorityAuditor(t *testing.T, auditor string) domain.SupplierAuditAuthorityRegistration {

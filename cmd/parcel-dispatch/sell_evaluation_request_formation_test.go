@@ -295,9 +295,11 @@ func TestASellEvaluationRequestFormsACustomerChargeEvaluationThroughTheRouteTabl
 		t.Fatalf("服务目的：%v", err)
 	}
 	beat, err := wireDispatcher(fixture.db, dispatchSettings{
-		purpose:         purpose,
-		deliveryTimeout: 5 * time.Second,
-		config:          dispatch.Config{Limit: 20, LeaseFor: time.Minute, MaxAttempts: 5, RetryAfter: time.Hour},
+		purpose:                 purpose,
+		deliveryTimeout:         5 * time.Second,
+		config:                  dispatch.Config{Limit: 20, LeaseFor: time.Minute, MaxAttempts: 5, RetryAfter: time.Hour},
+		undecidedBackoffCeiling: time.Hour,
+		undecidedHorizon:        7 * 24 * time.Hour,
 	}, dispatch.WithDeliveryFailureObserver(func(delivery eventing.Delivery, _ eventing.FailureCode, err error) {
 		observed[string(delivery.Envelope.ID)] = err
 	}))

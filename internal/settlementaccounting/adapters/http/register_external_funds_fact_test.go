@@ -747,7 +747,22 @@ func assertFundsAnswer(t *testing.T, endpoint http.Handler, spec fundsAnswerCase
 	if body["outcome"] != spec.wantAnswer {
 		t.Fatalf("outcome = %v, want %s", body["outcome"], spec.wantAnswer)
 	}
+	if refusal, refused := fundsRefusals[spec.name]; refused {
+		assertKeys(t, body, "outcome", "cause", "field")
+		if body["cause"] != refusal[0] || body["field"] != refusal[1] {
+			t.Fatalf("未受理的原因与那一格 = %v / %v, want %s / %s", body["cause"], body["field"], refusal[0], refusal[1])
+		}
+		return
+	}
 	assertKeys(t, body, "outcome")
+}
+
+// fundsRefusals 是各`未受理`用例该带的原因与那一格（按用例名）：光秃秃的未受理让录入的人猜该改哪一格。
+var fundsRefusals = map[string][2]string{
+	"未受理":      {"资金事实编号写法不对", "factRef"},
+	"回指自己":     {"新版本不能与被更正的版本相同", "version"},
+	"回指非链头":    {"被更正的版本 SYN-FACT-1/v0 不是这条事实当前的版本 SYN-FACT-1/v1", "corrects"},
+	"更正未采用的事实": {"资金事实 SYN-FACT-1 不在本公司的册上：先在「外部资金事实」采用它", "factRef"},
 }
 
 func assertNoAnswerFormed(t *testing.T, endpoint http.Handler, wantCode string) {

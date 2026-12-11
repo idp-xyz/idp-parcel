@@ -17,6 +17,9 @@ import (
 // 空串写进账会在「提交接收」的同一时点上撞上旧键，决定再把旧判断配给新解析。
 var ErrReachabilityResolutionRequired = errors.New("parcel shipment: reachability judgment has no resolution")
 
+// ErrReachabilityJudgmentNotReplaced 说明任务上没有那一份待顶替的判断：那一行已被另一份判断顶替，或者两个标识缺了一个。
+var ErrReachabilityJudgmentNotReplaced = errors.New("parcel shipment: superseded reachability judgment not on the task")
+
 // AcceptanceJudgments 同时实现 ports.AcceptanceJudgmentRecorder 与
 // ports.RecordedJudgmentReader：接受判断任务上采用了什么，与提交决定前读回什么，是同一批
 // 行的两面。拆成两个类型只会让「写进去的形状」与「读出来的形状」各有一处定义。
@@ -40,9 +43,10 @@ func NewAcceptanceJudgments(db *bentopg.DB) (*AcceptanceJudgments, error) {
 
 // RecordReachabilityJudgment 把一个已采用的可达性判断追加到任务上。
 //
-// 同一成员的重判各占一行，键上带提交版本、时点与形成时的解析。重判必须以新时点发起（`AT-PS-037`）。
+// 同一成员的重判各占一行，键上带提交版本、时点与形成时的解析。
 // 同版本、同成员、同时点、同一解析再来一次是权威重放，保留先到者。新版本或新解析即使被时点策略
-// 钉在同一时点，也各占一行（迁移 0018、0023）。没有形成时的解析则拒绝写入，不记空串。
+// 钉在同一时点，也各占一行（迁移 0018、0023）。没有形成时的解析则拒绝写入，不记空串。网络视图换代后
+// 的重判与原判四样都相同，不走这里，走 ReplaceReachabilityJudgment。
 func (repository *AcceptanceJudgments) RecordReachabilityJudgment(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -81,6 +85,54 @@ func (repository *AcceptanceJudgments) RecordReachabilityJudgment(
 	)
 	if err != nil {
 		return fmt.Errorf("record reachability judgment: %w", err)
+	}
+	return nil
+}
+
+// ReplaceReachabilityJudgment 在原判那一行上换成重判：判断标识、取值与依据改写，版本、成员、时点与解析不动。
+//
+// 只认 superseded 或新判断自己：前者是这一次顶替，后者是同一次顶替的重放。两样都不是，说明那一行已被
+// 另一份判断顶替过，交回 ErrReachabilityJudgmentNotReplaced，不在别人的结果上再盖一层。
+func (repository *AcceptanceJudgments) ReplaceReachabilityJudgment(
+	ctx context.Context,
+	tenant domain.TenantID,
+	requestID domain.ShipmentRequestID,
+	version domain.SubmissionVersionID,
+	superseded domain.ReachabilityJudgmentID,
+	judgment domain.ReachabilityJudgment,
+) error {
+	executor, err := repository.db.RequireExecutor(ctx)
+	if err != nil {
+		return fmt.Errorf("replace reachability judgment: %w", err)
+	}
+	if judgment.FormedUnderResolution().String() == "" {
+		return fmt.Errorf("replace reachability judgment: %w", ErrReachabilityResolutionRequired)
+	}
+	if superseded.String() == "" || judgment.JudgmentID().String() == "" {
+		return fmt.Errorf("replace reachability judgment: %w", ErrReachabilityJudgmentNotReplaced)
+	}
+	tag, err := executor.Exec(ctx,
+		`UPDATE parcel_shipment.acceptance_reachability_judgment
+		    SET judgment_id = $7, judgment_value = $8, basis_ref = $9
+		  WHERE tenant_id = $1 AND shipment_request_id = $2 AND submission_version = $3
+		    AND parcel_id = $4 AND as_of_at = $5 AND resolution_id = $6
+		    AND judgment_id IN ($10, $7)`,
+		tenant.String(),
+		requestID.String(),
+		version.String(),
+		judgment.DeclaredParcelID().String(),
+		judgment.AsOf().At().UTC(),
+		judgment.FormedUnderResolution().String(),
+		judgment.JudgmentID().String(),
+		judgment.Value().String(),
+		nullableText(judgment.Basis().String()),
+		superseded.String(),
+	)
+	if err != nil {
+		return fmt.Errorf("replace reachability judgment: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("replace reachability judgment: %w", ErrReachabilityJudgmentNotReplaced)
 	}
 	return nil
 }

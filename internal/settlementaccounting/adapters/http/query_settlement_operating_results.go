@@ -178,11 +178,16 @@ func serveOperatingResults(
 	}
 	dispositionBodies := make([]directOperatingDispositionBody, 0, len(dispositions))
 	for _, row := range dispositions {
+		var segments []segmentGapBody
+		for _, gap := range row.Segments {
+			segments = append(segments, segmentGapBody{Segment: gap.Segment, Reason: gap.Reason, Occurrence: gap.Occurrence})
+		}
 		dispositionBodies = append(dispositionBodies, directOperatingDispositionBody{
 			Scope:       row.Scope,
 			Basis:       row.Basis,
 			Disposition: row.Disposition,
 			Reason:      row.Reason,
+			Segments:    segments,
 			RecordedAt:  rfc3339(row.RecordedAt),
 		})
 	}
@@ -269,8 +274,18 @@ type directOperatingDispositionBody struct {
 	Basis       string `json:"basis"`
 	Disposition string `json:"disposition"`
 	// Reason 说为什么答不出，封闭几个词（见 application.DirectOperatingReason）；这一列加上之前写下的答案为空。
-	Reason     string `json:"reason,omitempty"`
-	RecordedAt string `json:"recordedAt"`
+	Reason string `json:"reason,omitempty"`
+	// Segments 点名到不了成本的那几段与各缺哪一样（SEGMENT_ 开头的原因词），或预期成本还没形成的那几项发生项；只在缺的是这两样时才有。
+	Segments   []segmentGapBody `json:"segments,omitempty"`
+	RecordedAt string           `json:"recordedAt"`
+}
+
+// segmentGapBody 是答成本不全时点名的一段。
+type segmentGapBody struct {
+	Segment string `json:"segment"`
+	Reason  string `json:"reason"`
+	// Occurrence 只在原因是预期成本还没形成时有：停着的那一项发生项。Segment 那时是它所计的段，没有段为空串。
+	Occurrence string `json:"occurrence,omitempty"`
 }
 
 // operatingResultBody 逐字段透出一份经营结果快照：口径三件（分析范围、账期、基准）、

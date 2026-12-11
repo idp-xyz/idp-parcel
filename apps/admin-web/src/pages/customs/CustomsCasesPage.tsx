@@ -3,8 +3,14 @@ import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn, type ListCursorPaginationProps } from '../../templates';
 import { moduleInfoById } from '../../navigation';
-import { MultiRegistrationPanel, RegistrationPanel } from '../../components/registration';
-import { caseDecisionTargets } from './decisions';
+import {
+  RegistrationRefreshScope,
+  answerWhileReloading,
+  useReloadOnRegistration,
+  MultiRegistrationPanel,
+  RegistrationPanel,
+} from '../../components/registration';
+import { caseDecisionTargets, customsDecisionTitles } from './decisions';
 import { customsDecisionPrefill, type CustomsDecisionPrefill } from './decision-forms';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
@@ -25,6 +31,7 @@ import {
   listCustomsCases,
   listExternalManifestReferences,
   listExternalResults,
+  listPendingCaseParcels,
   listSubmissionVersions,
   listUnadmittedObjects,
   registerCustomsConfiguration,
@@ -39,8 +46,10 @@ import {
   type SubmissionVersionBody,
 } from './api';
 import { everyPage } from './every-page';
+import { pendingCaseEmpty, pendingCaseRows, pendingCaseSummary } from './pending-case-rows';
 import { casesHash, casesTabOf, casesTabs, unadmittedOnlyOf, type CasesTab } from './cases-address';
-import { problemNote, registrationSnapshotHints, registrationTitles } from './presentation';
+import { problemNote, registrationFormHints, registrationSnapshotHints, registrationTitles } from './presentation';
+import { customsRegistrationForm, emptyCustomsFormChoices } from './registration-forms';
 import { credentialRows, supersededObligationVersions, type RegisterRow } from './register-rows';
 import { placeLabel } from '../network/place-names';
 import { usePlaceNames } from '../network/use-place-names';
@@ -65,6 +74,9 @@ import { technicalRows } from '../settlement/ops-ui';
 // 界面词与领域词的对照：清关单 = 关务案件，报关批次 = 申报单元，申报资料 = 正式申报资料快照，申报记录 = 提交版本，
 // 海关结果与放行 = 外部监管结果，放行记录 = 动作准入判断册，关闭核对 = 关闭义务目录，申报准备 = 就绪判断与提交授权。
 const info = moduleInfoById['customs-cases'];
+
+// 监管凭证的逐格表单：格都是凭证原件上的字，没有要从读口挑的候选。
+const credentialForm = customsRegistrationForm('regulatory-credential', emptyCustomsFormChoices);
 
 // 四个对象族各自成签、不折进一张表：案件是稳定业务容器，批次是申报对象集合，资料是版本化快照，申报记录是不可覆盖的对外
 // 快照——各自的版本与替代关系独立，折进一张表就会让「案件状态」冒充其余三层的进度。海关结果（接收、受理、放行）另一口，
@@ -238,10 +250,19 @@ const judgementColumns = recordColumns(
   ],
 );
 
-/** 一本伴随册读到末页、取一次，交回答复与重取；被挂到行上的册与申报准备的两册用它。load 要是稳定引用（模块级函数）。 */
-function useEveryPageAnswer<Row>(load: () => Promise<ApiResult<Row[]>>) {
+/**
+ * 一本伴随册读到末页、取一次，交回答复与重取；被挂到行上的册与申报准备的两册用它，不翻页的待建清关单也用它。load 要是稳定引用
+ * （模块级函数）。
+ */
+function useEveryPageAnswer<Body>(load: () => Promise<ApiResult<Body>>) {
   const [reloadKey, setReloadKey] = useState(0);
-  const [loaded, setLoaded] = useState<{ reloadKey: number; answer: ApiResult<Row[]> } | null>(null);
+  // 同页登成一笔之后的重读悄悄进行：新答复回来之前照旧交出手上那份，表格不回加载中。
+  const [quiet, setQuiet] = useState(false);
+  const [loaded, setLoaded] = useState<{ reloadKey: number; answer: ApiResult<Body> } | null>(null);
+  useReloadOnRegistration(() => {
+    setQuiet(true);
+    setReloadKey((value) => value + 1);
+  });
   useEffect(() => {
     let cancelled = false;
     void load().then((answer) => {
@@ -251,8 +272,14 @@ function useEveryPageAnswer<Row>(load: () => Promise<ApiResult<Row[]>>) {
       cancelled = true;
     };
   }, [load, reloadKey]);
-  // 重取期间不留旧答复：按了「重试」，人要分得出是没按到还是还没回。
-  return { answer: loaded?.reloadKey === reloadKey ? loaded.answer : null, retry: () => setReloadKey((value) => value + 1) };
+  // 按了「重试」时重取期间不留旧答复：人要分得出是没按到还是还没回。
+  return {
+    answer: answerWhileReloading(loaded, reloadKey, quiet),
+    retry: () => {
+      setQuiet(false);
+      setReloadKey((value) => value + 1);
+    },
+  };
 }
 
 const allSubmissions = () => everyPage((after) => listSubmissionVersions({}, after), (body) => body.submissions);
@@ -358,11 +385,83 @@ function CustomsCasesTable() {
       }}
       endpoint="GET /customs-case-records 与 /customs-submission-records、/customs-external-result-records"
       emptyTitle="还没有清关单"
-      emptyDescription="运单收寄后按规则自动立清关单，这里会随之出现；页面不会预置。"
+      emptyDescription="清关单不会自动生成，由运营在「运营决定」签里建立；哪些跨境运单该建而还没建，看「待建清关单」签。"
       filterSummary={`本页 ${rows.length} 张 · 待申报或待发送 ${pending} 张 · 已关案 ${records.filter((c) => c.closure).length} 张`}
       noun="清关单"
       pagination={cases.pagination}
       narrowed={catalogueConditionsNarrow(conditions) || pastFirstPage(cases.pagination)}
+    />
+  );
+}
+
+// 待建清关单：已受理的跨境运单里，登了要建清关单的那一侧还没有清关单的。不翻页——建一张少一行，人照着从上往下做；读口一次
+// 至多列一页那么多，还有没列出的在摘要里照实说。一行的「建立清关单」把辖区、方向、程序与包裹号带进运营决定签的建案表单，
+// 关务义务与参与方角色没有登记册可取，人在表单里填。
+const pendingColumns = (onEstablish: (row: RegisterRow) => void): ListColumn<RegisterRow>[] => [
+  ...recordColumns(
+    [
+      { id: 'waybill', header: '运单号', mono: true, nowrap: true },
+      { id: 'parcel', header: parcelNumberName, mono: true, nowrap: true },
+      { id: 'side', header: '哪一侧', nowrap: true },
+      { id: 'route', header: '寄 → 收', mono: true, nowrap: true },
+      { id: 'jurisdiction', header: '辖区', mono: true, nowrap: true },
+      { id: 'procedure', header: '监管程序', mono: true, nowrap: true },
+      { id: 'candidates', header: '规则' },
+      { id: 'submittedAt', header: '建单时间', mono: true, nowrap: true },
+    ],
+    [
+      ['委托标识', 'shipmentRequest'],
+      ['客户账户', 'customer'],
+      ['建案要求依据', 'basis'],
+    ],
+  ),
+  {
+    id: 'establish',
+    header: '',
+    className: 'whitespace-nowrap',
+    render: (row) => (
+      <button
+        type="button"
+        className="border rounded px-3 py-1 type-body leading-5"
+        onClick={(event) => {
+          // 不让这一下再冒成整行的点选：整行点选只带格、不换签。
+          event.stopPropagation();
+          onEstablish(row);
+        }}
+      >
+        {customsDecisionTitles['case-establishment']}
+      </button>
+    ),
+  },
+];
+
+const loadPendingCaseParcels = () => listPendingCaseParcels();
+
+// 读口没有检索参数（不翻页、一次一页），检索框只筛这一页，所以不另摆只筛本页的小框。
+function PendingCaseParcelsTable({ onEstablish }: { onEstablish: (row: RegisterRow) => void }) {
+  const [search, setSearch] = useState('');
+  const pick = useContext(DecisionPick);
+  const { answer, retry } = useEveryPageAnswer(loadPendingCaseParcels);
+  const body = outcomeBody(answer);
+  const rows = pendingCaseRows(body?.parcels ?? []);
+  const empty = pendingCaseEmpty(body);
+  return (
+    <ListPageTemplate<RegisterRow>
+      onRowClick={pick}
+      title="待建清关单"
+      description="已受理的跨境运单里，登了要建清关单的那一侧（出口看寄件国、进口看收件国）还没有清关单的；建好一张，这里少一行"
+      search={{ value: search, onChange: setSearch, placeholder: `只筛本页：运单号、${parcelNumberName}、辖区、监管程序` }}
+      filterSummary={body ? pendingCaseSummary(body) : undefined}
+      columns={pendingColumns(onEstablish)}
+      rows={rows.filter((row) => matchesSearch(search, Object.values(row.values)))}
+      rowKey={(row) => row.key}
+      emptyRowsNote={pageEmptyNote('待建清关单', rows.length)}
+      viewState={catalogueViewState(answer, rows.length, retry, {
+        module: info,
+        endpoint: 'GET /customs-pending-case-parcels',
+        emptyTitle: empty.title,
+        emptyDescription: empty.description,
+      })}
     />
   );
 }
@@ -970,90 +1069,106 @@ export function CustomsCasesPage() {
   const [tab, unadmittedOnly, place] = useCasesPlace();
   const [prefill, setPrefill] = useState<CustomsDecisionPrefill>({});
   const [pickNonce, setPickNonce] = useState(0);
+  // 行上的按钮指名了要办的那一口时给；整行点选不指名，留在人选着的那一口。
+  const [seedTarget, setSeedTarget] = useState<string | undefined>(undefined);
+  const pick = (row: RegisterRow, target?: string) => {
+    setPrefill(customsDecisionPrefill(row));
+    setSeedTarget(target);
+    setPickNonce((nonce) => nonce + 1);
+  };
   return (
-    <DecisionPick.Provider
-      value={(row) => {
-        setPrefill(customsDecisionPrefill(row));
-        setPickNonce((nonce) => nonce + 1);
-      }}
-    >
-      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-        <Tabs
-          value={tab}
-          onValueChange={(value) => {
-            if ((casesTabs as readonly string[]).includes(value)) place(value as CasesTab, unadmittedOnly);
-          }}
-          className="flex-1 flex flex-col overflow-hidden gap-0"
-        >
-          <TabsList className="px-4 shrink-0">
-            <TabsTrigger value="cases">清关单</TabsTrigger>
-            <TabsTrigger value="units">报关批次</TabsTrigger>
-            <TabsTrigger value="snapshots">申报资料</TabsTrigger>
-            <TabsTrigger value="submissions">申报记录</TabsTrigger>
-            <TabsTrigger value="results">海关结果与放行</TabsTrigger>
-            <TabsTrigger value="manifests">舱单引用</TabsTrigger>
-            <TabsTrigger value="admission">放行记录</TabsTrigger>
-            <TabsTrigger value="closure-obligations">关闭核对</TabsTrigger>
-            <TabsTrigger value="preconditions">申报准备</TabsTrigger>
-            <TabsTrigger value="credentials">监管凭证</TabsTrigger>
-            <TabsTrigger value="register">登记监管凭证</TabsTrigger>
-            <TabsTrigger value="decisions">运营决定</TabsTrigger>
-          </TabsList>
-          <TabsContent value="cases" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <CustomsCasesTable />
-          </TabsContent>
-          <TabsContent value="units" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <DeclarationUnitsTable />
-          </TabsContent>
-          <TabsContent value="snapshots" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <DeclarationSnapshotsTable />
-          </TabsContent>
-          <TabsContent value="submissions" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <SubmissionVersionsTable />
-          </TabsContent>
-          <TabsContent value="results" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <ExternalResultsTable />
-          </TabsContent>
-          <TabsContent value="manifests" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <ManifestReferencesTable />
-          </TabsContent>
-          <TabsContent value="admission" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <AdmissionJudgementsTable unadmittedOnly={unadmittedOnly} onUnadmittedOnlyChange={(next) => place('admission', next)} />
-          </TabsContent>
-          <TabsContent value="closure-obligations" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <ClosureObligationsTable />
-          </TabsContent>
-          <TabsContent value="preconditions" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <SubmissionPreconditionsTable />
-          </TabsContent>
-          <TabsContent value="credentials" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <CredentialsTable />
-          </TabsContent>
-          <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            {/* 本页只有一本册可在线登记，直接摆 RegistrationPanel，不套选册。凭证交回配置族那套答案，词表复用 registrationOutcomeLabels。 */}
-            <RegistrationPanel
-              moduleId="customs-cases"
-              title={registrationTitles['regulatory-credential']}
-              endpoint={`POST ${customsRegistrationEndpoints['regulatory-credential']}`}
-              snapshotHint={registrationSnapshotHints['regulatory-credential']}
-              submit={(snapshot) => registerCustomsConfiguration('regulatory-credential', snapshot)}
-              outcomeLabels={registrationOutcomeLabels}
-              problemNote={problemNote}
-            />
-          </TabsContent>
-          {/* forceMount：去别的签点一行再回来，选的口与填了一半的格都还在；点中的行才写得进这张开着的表单。 */}
-          <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            {/* 别的签里点中的那一行，把清关单、批次、版本这些标识带进用得上它的口；带不出的格手填。 */}
-            <MultiRegistrationPanel
-              moduleId="customs-cases"
-              targets={caseDecisionTargets}
-              problemNote={problemNote}
-              prefillByTarget={prefill}
-              pickNonce={pickNonce}
-            />
-          </TabsContent>
-        </Tabs>
-      </div>
-    </DecisionPick.Provider>
+    <RegistrationRefreshScope>
+      <DecisionPick.Provider value={(row) => pick(row)}>
+        <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+          <Tabs
+            value={tab}
+            onValueChange={(value) => {
+              if ((casesTabs as readonly string[]).includes(value)) place(value as CasesTab, unadmittedOnly);
+            }}
+            className="flex-1 flex flex-col overflow-hidden gap-0"
+          >
+            <TabsList className="px-4 shrink-0">
+              <TabsTrigger value="cases">清关单</TabsTrigger>
+              <TabsTrigger value="pending">待建清关单</TabsTrigger>
+              <TabsTrigger value="units">报关批次</TabsTrigger>
+              <TabsTrigger value="snapshots">申报资料</TabsTrigger>
+              <TabsTrigger value="submissions">申报记录</TabsTrigger>
+              <TabsTrigger value="results">海关结果与放行</TabsTrigger>
+              <TabsTrigger value="manifests">舱单引用</TabsTrigger>
+              <TabsTrigger value="admission">放行记录</TabsTrigger>
+              <TabsTrigger value="closure-obligations">关闭核对</TabsTrigger>
+              <TabsTrigger value="preconditions">申报准备</TabsTrigger>
+              <TabsTrigger value="credentials">监管凭证</TabsTrigger>
+              <TabsTrigger value="register">登记监管凭证</TabsTrigger>
+              <TabsTrigger value="decisions">运营决定</TabsTrigger>
+            </TabsList>
+            <TabsContent value="cases" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <CustomsCasesTable />
+            </TabsContent>
+            <TabsContent value="pending" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <PendingCaseParcelsTable
+                onEstablish={(row) => {
+                  pick(row, 'case-establishment');
+                  place('decisions', false);
+                }}
+              />
+            </TabsContent>
+            <TabsContent value="units" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <DeclarationUnitsTable />
+            </TabsContent>
+            <TabsContent value="snapshots" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <DeclarationSnapshotsTable />
+            </TabsContent>
+            <TabsContent value="submissions" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <SubmissionVersionsTable />
+            </TabsContent>
+            <TabsContent value="results" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <ExternalResultsTable />
+            </TabsContent>
+            <TabsContent value="manifests" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <ManifestReferencesTable />
+            </TabsContent>
+            <TabsContent value="admission" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <AdmissionJudgementsTable unadmittedOnly={unadmittedOnly} onUnadmittedOnlyChange={(next) => place('admission', next)} />
+            </TabsContent>
+            <TabsContent value="closure-obligations" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <ClosureObligationsTable />
+            </TabsContent>
+            <TabsContent value="preconditions" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <SubmissionPreconditionsTable />
+            </TabsContent>
+            <TabsContent value="credentials" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <CredentialsTable />
+            </TabsContent>
+            <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              {/* 本页只有一本册可在线登记，直接摆 RegistrationPanel，不套选册。凭证交回配置族那套答案，词表复用 registrationOutcomeLabels。 */}
+              <RegistrationPanel
+                moduleId="customs-cases"
+                title={registrationTitles['regulatory-credential']}
+                endpoint={`POST ${customsRegistrationEndpoints['regulatory-credential']}`}
+                snapshotHint={registrationFormHints['regulatory-credential']}
+                form={credentialForm}
+                snapshotFallback={registrationSnapshotHints['regulatory-credential']}
+                submit={(snapshot) => registerCustomsConfiguration('regulatory-credential', snapshot)}
+                outcomeLabels={registrationOutcomeLabels}
+                problemNote={problemNote}
+              />
+            </TabsContent>
+            {/* forceMount：去别的签点一行再回来，选的口与填了一半的格都还在；点中的行才写得进这张开着的表单。 */}
+            <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              {/* 别的签里点中的那一行，把清关单、批次、版本这些标识带进用得上它的口；带不出的格手填。 */}
+              <MultiRegistrationPanel
+                moduleId="customs-cases"
+                targets={caseDecisionTargets}
+                problemNote={problemNote}
+                prefillByTarget={prefill}
+                pickNonce={pickNonce}
+                seedTargetId={seedTarget}
+              />
+            </TabsContent>
+          </Tabs>
+        </div>
+      </DecisionPick.Provider>
+    </RegistrationRefreshScope>
   );
 }

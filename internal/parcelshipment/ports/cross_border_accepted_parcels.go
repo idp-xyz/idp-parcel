@@ -1,0 +1,39 @@
+package ports
+
+import (
+	"context"
+	"time"
+
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
+)
+
+// CrossBorderAcceptedParcel 是当前已接受委托里的一件声明包裹，那份委托当前提交版本上的寄件国与收件国都报了、且不是同一国。
+// 国家码去空白、转大写交出；两端有一端没报的不在列——说不出跨不跨境，交给消费方也判不了。
+type CrossBorderAcceptedParcel struct {
+	ShipmentRequestID string
+	// DocumentNumber 是委托的单据号（运单号）；上线前开立、或开立时没取到号的委托为空。
+	DocumentNumber  string
+	CustomerAccount string
+	Parcel          string
+	SenderCountry   string
+	DeliveryCountry string
+	SubmittedAt     time.Time
+}
+
+// CrossBorderAcceptedParcelCursor 是翻页键：按（建单时间，委托标识，包裹）递增，最早建单的在前。
+type CrossBorderAcceptedParcelCursor struct {
+	SubmittedAt       time.Time
+	ShipmentRequestID string
+	Parcel            string
+}
+
+// CrossBorderAcceptedParcelListing 按租户列当前已接受委托里寄收两国不同的包裹：读委托的当前投影列与快照里当前提交版本的
+// 地址要素。只列不判——这件货要不要清关、清到哪一步是 customs-compliance 的事。after 为 nil 从头读；limit 必须为正。
+type CrossBorderAcceptedParcelListing interface {
+	ListCrossBorderAcceptedParcels(
+		ctx context.Context,
+		tenant domain.TenantID,
+		after *CrossBorderAcceptedParcelCursor,
+		limit int,
+	) ([]CrossBorderAcceptedParcel, error)
+}

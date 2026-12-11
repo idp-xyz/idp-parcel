@@ -8,6 +8,8 @@ import type { ApiResult } from './api';
 import { formatMoney } from './ops-ui';
 import { majorOfMinor } from './money';
 import { currencyMinorScale, currentRefdataNames } from '../refdata-names';
+import { operatorLabel } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import {
   auditDraftProblems,
   auditRowAmount,
@@ -77,6 +79,7 @@ export function SupplierBillLineAuditForm({
   onCancel: () => void;
 }) {
   const scale = currencyMinorScale(currency, currentRefdataNames());
+  const operatorNames = useOperatorNames();
   const [rows, setRows] = useState<AuditRowDraft[]>(() => {
     const first = firstAuditRow(context, newId(), scale);
     return [verdicts.includes(first.verdict) ? first : { ...first, verdict: verdicts[0] ?? first.verdict }];
@@ -120,7 +123,7 @@ export function SupplierBillLineAuditForm({
       const result = await submit(payload);
       const segment = segmentOf(index);
       if (result.kind === 'outcome') {
-        said.push(rangedAuditAnswerText(result.body, segment, currency, formatMoney));
+        said.push(rangedAuditAnswerText(result.body, segment, currency, formatMoney, (operator) => operatorLabel(operator, operatorNames) ?? operator));
         if (rangedAuditSettled.has(result.body.outcome)) {
           settled = true;
           continue;

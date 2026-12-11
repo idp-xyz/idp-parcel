@@ -19,7 +19,7 @@ import {
 } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
-import { MultiRegistrationPanel, chipClass } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel, chipClass } from '../../components/registration';
 import type { GuidedFormValues } from '../../components/guided-form/guided-forms';
 import { OperatorRefusalNote } from '../../components/states';
 import { StatusPill } from '../../components/StatusPill';
@@ -28,6 +28,8 @@ import { ParcelNo } from '../shipment-request/refs';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { formatInstant } from '../catalogue-view';
 import { useCatalogueCursor } from '../use-catalogue-cursor';
+import { useAddressKeyword } from '../../templates/use-address-keyword';
+import { ShipmentNo } from '../shipment-request/refs';
 import {
   findChannelSelectionDecision,
   listTiedChannelSelectionDecisions,
@@ -39,9 +41,17 @@ import {
   type TiedChannelSelectionView,
 } from './api';
 import { ChannelSelectionSourcingsView } from './ChannelSelectionSourcingsView';
-import { channelSelectionEntryProblemNote, channelSelectionSourcingTargetWith, tieRulingPrefill, tieRulingTarget } from './sourcing-entry';
+import {
+  channelSelectionEntryProblemNote,
+  channelSelectionSourcingTargetWith,
+  emptySourcingRegisters,
+  tieRulingPrefill,
+  tieRulingTarget,
+  type SourcingRegisters,
+} from './sourcing-entry';
 import { useRegisterRead } from '../use-register-read';
-import { listChannelProducts } from '../party/api';
+import { listChannelAccountUses, listChannelProducts, listScopeNames, listSupplierAgreements } from '../party/api';
+import { listPriceCards } from '../pricing/api';
 import { channelProductOptionsOf } from '../party/channel-product-form';
 import {
   candidateRowsOf,
@@ -51,6 +61,8 @@ import {
   decisionTechnicalRows,
   ruleLabels,
   rulerWords,
+  shipmentDetailHash,
+  unselectedStandingNote,
   tiedListViewState,
   tieRulable,
   tieStandingNote,
@@ -66,7 +78,9 @@ const info = moduleInfoById['channel-selection-decisions'];
  * 渠道择优决定的运营查阅面(票 label-channel/23;票 14 裁决「谁读它:运营查阅面」)。
  *
  * 列表列的是停在**并列冲突**的择优——`PAR-NET-16`「并列且无法选出唯一一条时为冲突,交人工裁决」那一格的
- * 待办面:哪一件包裹、何时、哪几家并列。缺省只列还等人裁的;「全部并列」连处理过的一起列。点一行展开逐候选结果:
+ * 待办面:哪一件包裹、何时、哪几家并列。缺省只列还等人裁的;「全部并列」连处理过的一起列。「没选出的」列出面单时一个
+ * 渠道都没选出、此后还没补齐重出的:哪张运单哪件包裹、哪条映射、每个渠道为什么出局,面板里逐个渠道写续办。地址带 `?q=`
+ * 决定号时直接打开那一条——出面单答「没有合格的候选」时给的就是这个链接。点一行展开逐候选结果:
  * 选中 / 落选 / 出局(带因由)/ 并列。按决定号也能查一条不在列表里的决定(选出唯一者的、无人参选的)。商业范围与
  * 产品—渠道映射引用是收窄条件与技术详情,不上列。
  *
@@ -115,58 +129,109 @@ const columns: ListColumn<DecisionRow>[] = [
   col('standing', '去向', { className: 'w-[250px]' }),
 ];
 
+/** 没选出那一看法的列:哪张运单、哪件包裹、按哪条映射、每个渠道为什么出局。决定号与范围引用照旧进面板的技术详情。 */
+const unselectedColumns: ListColumn<DecisionRow>[] = [
+  col('decidedAt', '比较时间', { className: 'w-[170px]' }),
+  {
+    id: 'shipment',
+    header: '运单',
+    className: 'w-[170px]',
+    render: (row) =>
+      row.values.shipment ? (
+        <span className="font-mono type-body">{row.values.shipment}</span>
+      ) : (
+        <span className="type-caption text-idpxyz-textMuted">没对上运单</span>
+      ),
+  },
+  columns[1],
+  col('mapping', '产品—渠道映射', { mono: true, className: 'w-[180px]' }),
+  {
+    id: 'exclusions',
+    header: '各渠道为什么出局',
+    render: (row) => (
+      <div className="flex flex-col gap-0.5 type-caption text-idpxyz-text">
+        {(row.values.exclusions ?? '').split('\n').filter(Boolean).map((line) => (
+          <span key={line}>{line}</span>
+        ))}
+      </div>
+    ),
+  },
+  col('standing', '去向', { className: 'w-[160px]' }),
+];
+
 /** 渠道择优页:并列的决定、裁决并列、取数登记与登记取数四签。 */
 export function ChannelSelectionDecisionsPage() {
   const [tab, setTab] = useState('tied');
   const [ruling, setRuling] = useState<GuidedFormValues | undefined>(undefined);
   const [pickNonce, setPickNonce] = useState(0);
   return (
-    <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
-      <TabsList className="px-4 shrink-0">
-        <TabsTrigger value="tied">并列的择优</TabsTrigger>
-        <TabsTrigger value="ruling">裁决并列</TabsTrigger>
-        <TabsTrigger value="sourcings">取数登记</TabsTrigger>
-        <TabsTrigger value="sourcing-entry">登记取数</TabsTrigger>
-      </TabsList>
-      <TabsContent value="tied" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <TiedDecisions
-          onRule={(decision, candidate) => {
-            setRuling(tieRulingPrefill(decision, candidate));
-            setPickNonce((nonce) => nonce + 1);
-            setTab('ruling');
-          }}
-        />
-      </TabsContent>
-      {/* forceMount:回并列签再点一家,填了一半的包裹与依据还在。 */}
-      <TabsContent value="ruling" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <MultiRegistrationPanel
-          moduleId="channel-selection-decisions"
-          targets={[tieRulingTarget]}
-          problemNote={channelSelectionEntryProblemNote}
-          prefillByTarget={{ [tieRulingTarget.id]: ruling }}
-          pickNonce={pickNonce}
-        />
-      </TabsContent>
-      <TabsContent value="sourcings" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <ChannelSelectionSourcingsView />
-      </TabsContent>
-      <TabsContent value="sourcing-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <SourcingEntry />
-      </TabsContent>
-    </Tabs>
+    <RegistrationRefreshScope>
+      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+        <TabsList className="px-4 shrink-0">
+          <TabsTrigger value="tied">并列的择优</TabsTrigger>
+          <TabsTrigger value="ruling">裁决并列</TabsTrigger>
+          <TabsTrigger value="sourcings">取数登记</TabsTrigger>
+          <TabsTrigger value="sourcing-entry">登记取数</TabsTrigger>
+        </TabsList>
+        <TabsContent value="tied" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <TiedDecisions
+            onRule={(decision, candidate) => {
+              setRuling(tieRulingPrefill(decision, candidate));
+              setPickNonce((nonce) => nonce + 1);
+              setTab('ruling');
+            }}
+          />
+        </TabsContent>
+        {/* forceMount:回并列签再点一家,填了一半的包裹与依据还在。 */}
+        <TabsContent value="ruling" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <MultiRegistrationPanel
+            moduleId="channel-selection-decisions"
+            targets={[tieRulingTarget]}
+            problemNote={channelSelectionEntryProblemNote}
+            prefillByTarget={{ [tieRulingTarget.id]: ruling }}
+            pickNonce={pickNonce}
+          />
+        </TabsContent>
+        <TabsContent value="sourcings" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <ChannelSelectionSourcingsView />
+        </TabsContent>
+        <TabsContent value="sourcing-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <SourcingEntry />
+        </TabsContent>
+      </Tabs>
+    </RegistrationRefreshScope>
   );
 }
 
-const loadChannelProducts = () => listChannelProducts();
+const loadChannelProducts = () => listChannelProducts({ pageSize: 200 });
+const loadScopeNames = () => listScopeNames();
+const loadPriceCards = () => listPriceCards({ pageSize: 200 });
+const loadChannelAccountUses = () => listChannelAccountUses({ pageSize: 200 });
+const loadSupplierAgreements = () => listSupplierAgreements({ pageSize: 200 });
 
-/** 登记取数签：候选渠道从渠道产品册里选；册读不到就退回手填编号。 */
+/**
+ * 登记取数签：候选渠道从渠道产品册里选；商业范围、计价范围、授权、协议与价卡方案各挂建议值，授权与协议按这一行的候选渠道
+ * 收窄、价卡方案按这一行的协议收窄。哪本册读不到，那几格就只能手填；候选渠道册读不到退回手填编号。
+ */
 function SourcingEntry() {
-  const { answer } = useRegisterRead(loadChannelProducts);
-  const channels = answer?.kind === 'outcome' ? channelProductOptionsOf(answer.body.channelProducts, new Map(), new Date()) : null;
+  const products = useRegisterRead(loadChannelProducts).answer;
+  const scopes = useRegisterRead(loadScopeNames).answer;
+  const cards = useRegisterRead(loadPriceCards).answer;
+  const uses = useRegisterRead(loadChannelAccountUses).answer;
+  const agreements = useRegisterRead(loadSupplierAgreements).answer;
+  const channels = products?.kind === 'outcome' ? channelProductOptionsOf(products.body.channelProducts, new Map(), new Date()) : null;
+  const registers: SourcingRegisters = {
+    ...emptySourcingRegisters,
+    ...(scopes?.kind === 'outcome' ? { scopes: scopes.body.scopes } : {}),
+    ...(cards?.kind === 'outcome' ? { priceCards: cards.body.cards } : {}),
+    ...(uses?.kind === 'outcome' ? { authorizations: uses.body.channelAccountUses } : {}),
+    ...(agreements?.kind === 'outcome' ? { agreements: agreements.body.agreements } : {}),
+    ...(products?.kind === 'outcome' ? { channelProducts: products.body.channelProducts } : {}),
+  };
   return (
     <MultiRegistrationPanel
       moduleId="channel-selection-decisions"
-      targets={[channelSelectionSourcingTargetWith(channels)]}
+      targets={[channelSelectionSourcingTargetWith(channels, registers)]}
       problemNote={channelSelectionEntryProblemNote}
     />
   );
@@ -181,8 +246,13 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
   const [subject, setSubject] = useState<ChannelSelectionSubjectFilter | undefined>(undefined);
   const [view, setView] = useState<TiedChannelSelectionView>('awaiting');
   const { answer, pagination, retry } = useCatalogueCursor(tiedChannelSelectionConditions(view, subject), listTiedChannelSelectionDecisions);
-  const [inspecting, setInspecting] = useState<string | null>(null);
+  // 地址上的检索词是决定号:从出面单的答复点过来时直接打开那一条。
+  const [addressedDecision] = useAddressKeyword();
+  const [inspecting, setInspecting] = useState<string | null>(addressedDecision.trim() === '' ? null : addressedDecision.trim());
   const [inspectDraft, setInspectDraft] = useState('');
+  useEffect(() => {
+    if (addressedDecision.trim() !== '') setInspecting(addressedDecision.trim());
+  }, [addressedDecision]);
 
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body ? decisionRowsOf(body) : [];
@@ -203,7 +273,11 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
       <ListPageTemplate<DecisionRow>
         title={info.title}
-        description="几家并列、选不出唯一一家的择优;点一行看比较结果,在并列的那一家上点「裁给它」。"
+        description={
+          view === 'unselected'
+            ? '出面单时一个渠道都没选出来的择优;点一行看每个渠道为什么出局、该去补什么。'
+            : '几家并列、选不出唯一一家的择优;点一行看比较结果,在并列的那一家上点「裁给它」。'
+        }
         headerActions={
           <div className="flex items-center gap-2">
             <Input
@@ -224,6 +298,9 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
             </button>
             <button type="button" className={chipClass(view === 'tied')} onClick={() => setView('tied')}>
               全部并列
+            </button>
+            <button type="button" className={chipClass(view === 'unselected')} onClick={() => setView('unselected')}>
+              没选出的
             </button>
             <Input
               value={scopeDraft}
@@ -249,7 +326,7 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
         }
         // 计数只在拿到业务答案后显示,未配置态不报「0 行」;整册多少条在翻页条上,这里只数本页。
         filterSummary={body ? `本页 ${rows.length} 条${subject ? '(已收窄)' : ''}` : undefined}
-        columns={columns}
+        columns={view === 'unselected' ? unselectedColumns : columns}
         rows={rows}
         rowKey={(row) => row.key}
         pagination={pagination}
@@ -362,7 +439,8 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
       const decision = state.decision;
       const candidates = candidateRowsOf(decision);
       const rulable = tieRulable(decision);
-      const standingNote = tieStandingNote(decision);
+      const standingNote = tieStandingNote(decision) ?? unselectedStandingNote(decision);
+      const unselected = decision.conclusion === 'NONE_QUALIFIED';
       return (
         <>
           <p className="type-body leading-4 text-idpxyz-text">
@@ -376,6 +454,14 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
             {decision.parcel ? (
               <>
                 ;包裹 <ParcelNo parcelId={decision.parcel} />
+              </>
+            ) : null}
+            {decision.shipmentRequest ? (
+              <>
+                ;运单{' '}
+                <a className="text-idpxyz-link hover:underline" href={shipmentDetailHash(decision.shipmentRequest)}>
+                  <ShipmentNo shipmentRequestId={decision.shipmentRequest} documentNumber={decision.documentNumber} />
+                </a>
               </>
             ) : null}
             。
@@ -396,6 +482,7 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
                 <TableHead>候选渠道</TableHead>
                 <TableHead className="w-[88px]">结果</TableHead>
                 <TableHead>出局原因</TableHead>
+                {unselected ? <TableHead>怎么办</TableHead> : null}
                 {rulable ? <TableHead className="w-[96px]">裁决</TableHead> : null}
               </TableRow>
             </TableHeader>
@@ -407,6 +494,7 @@ function DecisionPanelBody({ state, onRule, retry }: { state: DecisionDetailStat
                     <StatusPill code={decision.candidates[index]?.outcome ?? ''} label={row.values.outcome} />
                   </TableCell>
                   <TableCell>{row.values.exclusion || '—'}</TableCell>
+                  {unselected ? <TableCell>{row.values.advice || '—'}</TableCell> : null}
                   {rulable ? (
                     <TableCell>
                       {decision.candidates[index]?.outcome === 'TIED' ? (

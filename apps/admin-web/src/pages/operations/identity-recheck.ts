@@ -15,6 +15,7 @@ import {
   identityConflictCauseCellOf,
   identityConflictCauseShortOf,
 } from './identity-conflict-cause';
+import { markSupplementAvailabilityOf, markSupplementCellOf, type SupplementAvailability } from './mark-supplement';
 import { labelOf, receptionKindLabels } from './presentation';
 import type { UnidentifiedItemRecord } from './records-api';
 
@@ -41,6 +42,8 @@ export interface UnidentifiedReviewRow {
   key: string;
   values: Readonly<Record<string, string>>;
   recheck: RecheckAvailability;
+  /** 「补录号码」能不能发起，条件与重核同一组，理由写法各说各的。 */
+  supplement: SupplementAvailability;
 }
 
 /**
@@ -79,6 +82,7 @@ export function unidentifiedRowOf(record: UnidentifiedItemRecord): UnidentifiedR
       unit: record.unit,
       node: record.node,
       externalMark: externalMarkCellOf(record),
+      markSupplement: markSupplementCellOf(record),
       candidates: record.candidates.join('、'),
       identityConflict: record.identityConflict ? '有冲突' : '无冲突',
       identityConflictCause: identityConflictCauseCellOf(record),
@@ -91,6 +95,7 @@ export function unidentifiedRowOf(record: UnidentifiedItemRecord): UnidentifiedR
       deliveryScopeBasis: deliveryScopeBasisCellOf(record),
     },
     recheck: recheckAvailabilityOf(record),
+    supplement: markSupplementAvailabilityOf(record),
   };
 }
 
@@ -120,7 +125,7 @@ export function describeRecheckAnswer(body: IdentityRecheckResponseBody): Rechec
           '业务时间沿用原收寄时刻，控制起点不另起；原待识别记录照留',
           serviceResultLine(body),
           scopeLine(body),
-          '收寄意图已随新版本交 parcel-shipment',
+          '收寄结果已随新版本送出，这件包裹从此按已收寄跟进',
         ],
       };
     case 'IDENTITY_CONFLICT':
@@ -140,7 +145,7 @@ export function describeRecheckAnswer(body: IdentityRecheckResponseBody): Rechec
         landed: true,
         headline,
         details: [
-          `新版本 ${body.judgmentVersion ?? '—'} 接续${rechecked}：parcel-shipment 这回答复了，仍没有标识这个号的包裹`,
+          `新版本 ${body.judgmentVersion ?? '—'} 接续${rechecked}：这回查到了答复，系统里仍没有用这个号的包裹`,
           '那一件原先身份未核对（当时没问到），从此记为已核对、查无此号；收寄事实与控制照旧，原记录照留',
         ],
       };
@@ -161,7 +166,10 @@ export function describeRecheckAnswer(body: IdentityRecheckResponseBody): Rechec
         tone: 'answered',
         landed: false,
         headline,
-        details: [`${rechecked}照旧是当前有效版本；parcel-shipment 此刻仍没有标识这个号的包裹`],
+        details: [
+          `${rechecked}照旧是当前有效版本；系统里此刻仍没有用这个号的包裹`,
+          '号填错了或货上另有号码：点「补录号码」，按货上的号再认一次',
+        ],
       };
     case 'EXISTING_RESULT':
       return {
@@ -189,8 +197,8 @@ export function describeRecheckAnswer(body: IdentityRecheckResponseBody): Rechec
         landed: false,
         headline,
         details: [
-          `${rechecked}照旧是当前有效版本，身份冲突照留；parcel-shipment 仍只答候选 ${(body.candidates ?? []).join('、') || '—'}，同时号码还被另一份已提交、未决的委托报着`,
-          '那份委托被拒绝或撤回之后，parcel-shipment 会交出声明撤除，系统会自动再核对一次；也可届时再点重核。现在就要定，用下方「处置」。',
+          `${rechecked}照旧是当前有效版本，身份冲突照留；仍只对上候选 ${(body.candidates ?? []).join('、') || '—'}，同时号码还被另一份已提交、未决的委托报着`,
+          '那份委托被拒绝或撤回之后，系统会自动再核对一次；也可届时再点重核。现在就要定，用下方「处置」。',
         ],
       };
     case 'SOURCE_NOT_PRESERVED':

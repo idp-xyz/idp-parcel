@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
+import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { manualTrace } from '../../vocabulary/provenance';
@@ -11,6 +12,7 @@ import { formatInstant } from '../moment';
 import { matchesSearch } from '../party/list-order';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
+import { useMayWriteRegistry } from '../use-operator-grants';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { TwoLine, technicalRows } from '../settlement/ops-ui';
 import { namedRef, usePartyNames, type PartyNames } from '../settlement/party-names';
@@ -22,7 +24,20 @@ import {
   type RecoveryActionRecord,
   type RecoveryMatterRecord,
 } from './case-api';
-import { notificationScope, recoveryMilestoneScope } from './case-presentation';
+import { exceptionProblemNote, notificationScope, recoveryMilestoneScope } from './case-presentation';
+import {
+  claimMaterialEndpoints,
+  claimMaterialForm,
+  claimMaterialFormHints,
+  claimMaterialKindLabels,
+  claimMaterialKinds,
+  claimMaterialOutcomeLabels,
+  claimMaterialPrefill,
+  claimMaterialRefusalLabels,
+  claimMaterialSnapshotHints,
+  claimMaterialTitles,
+  submitClaimMaterial,
+} from './claim-material-forms';
 import { absenceText, caseNumberName, claimNumberName } from './document-number';
 import { DocumentNumberCell } from './DocumentNumberCell';
 import { RowStatusPill } from './ExceptionDetailPanel';
@@ -30,6 +45,7 @@ import { claimStatus, countByStatus, notificationStatus, type RowStatus } from '
 import { exceptionViewState } from './exception-view-state';
 import { claimsRegistryConditions } from './list-conditions';
 import { PageOnlySearch } from './page-only';
+import { RefreshAction } from '../refresh-action';
 
 // 页面标题与主责出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['claims-recovery'];
@@ -41,6 +57,9 @@ const info = moduleInfoById['claims-recovery'];
 // 三个对象各有独立的生命周期，分签而不折进一张表：客户赔付不等追偿完成，追偿也不等客户索赔。全页没有金额列——赔付与
 // 追偿的金额在账务区形成，三本册的行上连金额都没有。首次索赔期限、对方响应与外部责任结论在行上没有登记格，不上列、不代填；
 // 「对方没响应」不等于拒绝，这层真话靠不上列保住。
+//
+// 材料收讫签是本页唯一的写：客户为某项索赔寄来的材料到了，在这里登一笔收讫，或撤销一笔不能采信的。索赔行末的「登记材料…」
+// 把那一项的批次与索赔项带进去；签按登记册配置写授予收起，与受控登记命令同一道边界。
 //
 // 三本册已迁到 ADR-0144，各按游标翻页（模板的翻页条）。检索框下推成 `q`，读口只认本册的编号与编码列；往来单位名称在
 // party-commercial、码的中文词在用语词典，都不在读口的列里——按它们找留一个只筛本页的小框，字面写明。三签今天没有筛选条，
@@ -82,7 +101,29 @@ function claimDeadline(item: ClaimItemRecord): string {
   return '—';
 }
 
-function claimColumns(names: PartyNames): ListColumn<ClaimItemRecord>[] {
+function claimColumns(names: PartyNames, onRegisterMaterials?: (row: ClaimItemRecord) => void): ListColumn<ClaimItemRecord>[] {
+  const materialsColumn: ListColumn<ClaimItemRecord>[] = onRegisterMaterials
+    ? [
+        {
+          id: 'materials',
+          header: '',
+          className: 'whitespace-nowrap text-right',
+          render: (row) => (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRegisterMaterials(row);
+              }}
+            >
+              登记材料…
+            </Button>
+          ),
+        },
+      ]
+    : [];
   return [
     {
       id: 'number',
@@ -120,13 +161,20 @@ function claimColumns(names: PartyNames): ListColumn<ClaimItemRecord>[] {
       { label: '复核前结论', value: row.priorConclusion ? labelFor(row.priorConclusion) : undefined },
       { label: '撤回时间', value: row.withdrawnAt ? formatInstant(row.withdrawnAt) : undefined },
     ]),
+    ...materialsColumn,
   ];
 }
 
 const loadClaims = (conditions: ClaimsRecoveryConditions<'claim-item'>, after: string | null) =>
   listClaimsRecoveryRecords(conditions, after);
 
-function CustomerClaimsTable({ names }: { names: PartyNames }) {
+function CustomerClaimsTable({
+  names,
+  onRegisterMaterials,
+}: {
+  names: PartyNames;
+  onRegisterMaterials?: (row: ClaimItemRecord) => void;
+}) {
   const [search, setSearch] = useState('');
   const [refine, setRefine] = useState('');
   const conditions = claimsRegistryConditions('claim-item', useSettledKeyword(search));
@@ -139,10 +187,11 @@ function CustomerClaimsTable({ names }: { names: PartyNames }) {
     <ListPageTemplate<ClaimItemRecord>
       title="客户索赔"
       description="客户就丢失、破损等提出的索赔：资格审核、责任认定各走到哪一步。赔付金额在账务区。"
+      headerActions={<RefreshAction onRefresh={retry} />}
       search={{ value: search, onChange: setSearch, placeholder: '搜索赔号、包裹号、客户编码、批次…' }}
       filters={<PageOnlySearch value={refine} onChange={setRefine} subject="客户名称、索赔类型、状态" />}
       filterSummary={answer?.kind === 'outcome' ? countSummary('项', rows, claimStatus) : undefined}
-      columns={claimColumns(names)}
+      columns={claimColumns(names, onRegisterMaterials)}
       rows={visible}
       rowKey={(row) => `${row.batch}:${row.itemId}`}
       emptyRowsNote={emptyRowsNoteOf('索赔', rows.length)}
@@ -215,6 +264,7 @@ function CustomerNoticesTable({ names }: { names: PartyNames }) {
       title="客户通知"
       // 进度只示最后一步走到哪；渠道接受、送达、客户确认在技术详情里逐条可查，哪一步算「已通知」由客户合同与通知策略定。
       description="出了异常需要告诉客户时的通知：发出、送达、客户确认各走到哪一步，要在什么时间前通知到。"
+      headerActions={<RefreshAction onRefresh={retry} />}
       search={{ value: search, onChange: setSearch, placeholder: '搜客户编码、通知渠道、通知编号…' }}
       filters={<PageOnlySearch value={refine} onChange={setRefine} subject="客户名称、通知进度" />}
       filterSummary={answer?.kind === 'outcome' ? countSummary('条', rows, notificationStatus) : undefined}
@@ -299,6 +349,7 @@ function RecoveryMattersTable({ names }: { names: PartyNames }) {
     <ListPageTemplate<RecoveryMatterRecord>
       title="追偿"
       description="异常的责任在承运商、代理或保险时，向他们追回损失：预先通知与正式主张各走到哪一步。追偿金额在账务区。"
+      headerActions={<RefreshAction onRefresh={retry} />}
       search={{ value: search, onChange: setSearch, placeholder: '搜案件号、责任方编码、追偿编号…' }}
       filters={<PageOnlySearch value={refine} onChange={setRefine} subject="责任方名称" />}
       filterSummary={answer?.kind === 'outcome' ? countSummary('项', rows) : undefined}
@@ -319,30 +370,87 @@ function RecoveryMattersTable({ names }: { names: PartyNames }) {
   );
 }
 
+// —— 材料收讫签 ——
+
+const claimMaterialTargets: RegistrationTarget[] = claimMaterialKinds.map((kind) => ({
+  id: kind,
+  label: claimMaterialKindLabels[kind],
+  title: claimMaterialTitles[kind],
+  endpoint: `POST ${claimMaterialEndpoints[kind]}`,
+  snapshotHint: claimMaterialFormHints[kind],
+  form: claimMaterialForm(kind),
+  snapshotFallback: claimMaterialSnapshotHints[kind],
+  submit: (snapshot) => submitClaimMaterial(kind, snapshot),
+  outcomeLabels: claimMaterialOutcomeLabels,
+  refusalReasonLabels: claimMaterialRefusalLabels,
+}));
+
+function pickedClaimText(row: ClaimItemRecord): string {
+  const name = row.documentNumber ?? `索赔项 ${row.itemId}`;
+  return `已带上 ${name}（批次 ${row.batch}）；材料编码与时间照实物填写。`;
+}
+
 /**
- * 索赔与追偿。签的顺序按客户方向的发生先后：先有客户索赔这件运营最常处理的事，再是异常通知，追偿独立发起排最后。
+ * 索赔与追偿。签的顺序按客户方向的发生先后：先有客户索赔这件运营最常处理的事，紧跟着是为索赔收材料，再是异常通知，追偿独立发起排最后。
  * 客户名与责任方名从往来单位册转写，读不到时显编码。
  */
 export function ClaimsRecoveryPage() {
   const names = usePartyNames();
+  const mayWrite = useMayWriteRegistry();
+  const [tab, setTab] = useState('claims');
+  const [picked, setPicked] = useState<ClaimItemRecord | null>(null);
+  const [pickNonce, setPickNonce] = useState(0);
+  const prefill = claimMaterialPrefill(picked ?? undefined);
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="claims" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="claims">客户索赔</TabsTrigger>
-          <TabsTrigger value="notices">客户通知</TabsTrigger>
-          <TabsTrigger value="recoveries">追偿</TabsTrigger>
-        </TabsList>
-        <TabsContent value="claims" className={tabContent}>
-          <CustomerClaimsTable names={names} />
-        </TabsContent>
-        <TabsContent value="notices" className={tabContent}>
-          <CustomerNoticesTable names={names} />
-        </TabsContent>
-        <TabsContent value="recoveries" className={tabContent}>
-          <RecoveryMattersTable names={names} />
-        </TabsContent>
-      </Tabs>
-    </div>
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="claims">客户索赔</TabsTrigger>
+            {mayWrite ? <TabsTrigger value="materials">材料收讫</TabsTrigger> : null}
+            <TabsTrigger value="notices">客户通知</TabsTrigger>
+            <TabsTrigger value="recoveries">追偿</TabsTrigger>
+          </TabsList>
+          <TabsContent value="claims" className={tabContent}>
+            <CustomerClaimsTable
+              names={names}
+              onRegisterMaterials={
+                mayWrite
+                  ? (row) => {
+                      setPicked(row);
+                      setPickNonce((nonce) => nonce + 1);
+                      setTab('materials');
+                    }
+                  : undefined
+              }
+            />
+          </TabsContent>
+          {mayWrite ? (
+            // forceMount：回索赔签挑另一项再回来，选的口与填了一半的格都还在。
+            <TabsContent value="materials" forceMount className={tabContent}>
+              <p className="px-4 pt-3 type-body text-idpxyz-textMuted">
+                {picked
+                  ? pickedClaimText(picked)
+                  : '在「客户索赔」签点某一项行末的「登记材料…」，批次与索赔项会自动带上；也可以直接手填。'}
+              </p>
+              <MultiRegistrationPanel
+                moduleId="claims-recovery"
+                targets={claimMaterialTargets}
+                problemNote={exceptionProblemNote}
+                prefillByTarget={{ MATERIAL_RECEIPT: prefill, MATERIAL_RECEIPT_REVOCATION: prefill }}
+                pickNonce={pickNonce}
+                seedTargetId={picked ? 'MATERIAL_RECEIPT' : undefined}
+              />
+            </TabsContent>
+          ) : null}
+          <TabsContent value="notices" className={tabContent}>
+            <CustomerNoticesTable names={names} />
+          </TabsContent>
+          <TabsContent value="recoveries" className={tabContent}>
+            <RecoveryMattersTable names={names} />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

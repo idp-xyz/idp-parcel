@@ -220,6 +220,18 @@ func wirePricedSettlement(
 	control *synRLateBoundControl,
 ) *synRSettlementControl {
 	t.Helper()
+	return wirePricedSettlementFunded(t, fixture, control, true)
+}
+
+// wirePricedSettlementFunded 同 wirePricedSettlement；funded 为假时不登入账余额——这个结算作用域从没有过余额，要证`余额未登记`那一停
+// 的用例（operational_position_resume_loop_test.go）用它。
+func wirePricedSettlementFunded(
+	t *testing.T,
+	fixture *operatorRegistrationLoopFixture,
+	control *synRLateBoundControl,
+	funded bool,
+) *synRSettlementControl {
+	t.Helper()
 	ctx := t.Context()
 	tenant := mustPS(t, sadomain.NewTenantID, fixture.identity.TenantID().String())
 	accounts, err := sapostgres.NewSettlementAccounts(fixture.db)
@@ -256,6 +268,9 @@ func wirePricedSettlement(
 		}
 		if _, err := adoptions.SaveAdoption(txCtx, tenant, adoption, registeredAt); err != nil {
 			return err
+		}
+		if !funded {
+			return nil
 		}
 		_, err := balances.RecordBalance(txCtx, tenant, scope, sapostgres.BalancePosting{
 			PostedMinor: pricingResumeFreezeMinor,

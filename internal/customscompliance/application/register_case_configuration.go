@@ -492,6 +492,8 @@ type RegisterDutyPaymentGateRuleCommand struct {
 	AcceptCoverage   []domain.DutyCoverage
 	AcceptDelta      []domain.DutyDelta
 	AcceptValidity   []domain.DutyFactValidity
+	// RegisteredBy 是登记人（发行方#sub），在线口取登录的操作者；受控命令留空。它不是规则内容，重放比对不看它。
+	RegisteredBy string
 }
 
 // RegisterDutyPaymentGateRule 登记「税费付款」那一道的规则。领域构造把门（两形各自的形状、`待确认` /
@@ -520,8 +522,8 @@ func (handler *RegisterCaseConfigurationHandler) RegisterDutyPaymentGateRule(
 		rule = built
 	}
 
-	saved, err := handler.deps.DutyRules.RegisterDutyPaymentGateRule(
-		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, rule)
+	saved, err := handler.deps.DutyRules.RegisterDutyPaymentGateRuleBy(
+		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, rule, command.RegisteredBy)
 	if errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
 		return ConfigurationNotRegistered, nil
 	}
@@ -590,6 +592,8 @@ type RegisterWeightDiscrepancyGateRuleCommand struct {
 	NotAPrecondition bool
 	MaxDelta         string
 	Unit             string
+	// RegisteredBy 同 RegisterDutyPaymentGateRuleCommand 那一格。
+	RegisteredBy string
 }
 
 // RegisterWeightDiscrepancyGateRule 登记「毛重差异」那一道的规则。同键同规则重放`已存在`，同键换规则`内容冲突`。
@@ -615,8 +619,8 @@ func (handler *RegisterCaseConfigurationHandler) RegisterWeightDiscrepancyGateRu
 		rule = built
 	}
 
-	saved, err := handler.deps.WeightRules.RegisterWeightDiscrepancyGateRule(
-		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, rule)
+	saved, err := handler.deps.WeightRules.RegisterWeightDiscrepancyGateRuleBy(
+		ctx, command.TenantID, command.Scope, command.Action, command.Boundary, rule, command.RegisteredBy)
 	if errors.Is(err, ports.ErrConfigurationParentNotRegistered) {
 		return ConfigurationNotRegistered, nil
 	}

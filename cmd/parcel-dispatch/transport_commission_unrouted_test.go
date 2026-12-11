@@ -15,10 +15,10 @@ type commissionHandoffClock struct{}
 
 func (commissionHandoffClock) Now() time.Time { return beatInstant() }
 
-// Covers: `AT-TF-109` 分发半边、票 demo-chain-gaps/23 完成判据「路由不登，`no_subscriber` 如实可见」与 ADR-0202 决定六——生产的委托意图适配器
-// 入队的「委托已提交」信封，派发一拍不发布、记 `dispatch.no_subscriber`：本进程照 ADR-0066 没给这一类型登消费者，失败
-// 如实入账，不被别的路由误吃。哪天登了消费者，这条用例要随之改写，那正是它要提醒的事。
-func TestTheTransportCommissionSubmittedEnvelopeHasNoSubscriber(t *testing.T) {
+// Covers: `AT-TF-109` 分发半边与 ADR-0202 决定六——生产的委托意图适配器入队的「委托已提交」信封没有消费者（ADR-0066），
+// 登为终局事实：派发一拍送到零个订阅者即定稿 PUBLISHED，不记失败码、不停放，也不被别的路由误吃（终局与路由两处都登时
+// 发布通道拒绝装配）。哪天登了消费者，从终局名单删掉它、这条用例随之改写，那正是它要提醒的事。
+func TestTheTransportCommissionSubmittedEnvelopeSettlesAsATerminalFact(t *testing.T) {
 	beat, db, store := wiredBeat(t)
 	handoff, err := tfpostgres.NewOutboxTransportCommissionHandoff(db, store, commissionHandoffClock{})
 	if err != nil {
@@ -63,11 +63,17 @@ func TestTheTransportCommissionSubmittedEnvelopeHasNoSubscriber(t *testing.T) {
 	if err != nil {
 		t.Fatalf("一拍：%v", err)
 	}
-	if published != 0 {
-		t.Fatalf("委托信封被当成发布成功定稿了：published = %d", published)
+	if published != 1 {
+		t.Fatalf("委托信封没有按终局事实定稿：published = %d", published)
 	}
 	eventID := string(outboxintent.FingerprintEventID("transport-commission", "tenant-a", "SYN-COMMISSION-DCG23"))
-	if got := recordedFailureCode(t, db, eventID); got != "dispatch.no_subscriber" {
-		t.Fatalf("failure_code = %q, want dispatch.no_subscriber", got)
+	if got := outboxStatus(t, db, eventID); got != "PUBLISHED" {
+		t.Fatalf("status = %q, want PUBLISHED", got)
+	}
+	if got := recordedFailureCode(t, db, eventID); got != "" {
+		t.Fatalf("failure_code = %q, want 空", got)
+	}
+	if parked := parkedCodes(t, db); len(parked) != 0 {
+		t.Fatalf("终局事实被停放了：%v", parked)
 	}
 }

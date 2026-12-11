@@ -76,9 +76,13 @@ func authenticator(t *testing.T, verifier identity.OperatorCredentialVerifier, r
 func TestRegistryWriterAuthenticatesToTheBoundTenantWithoutAnAdmissionCheck(t *testing.T) {
 	// 准入范围是未配置那一只：登记写面若判了准入，这里就会答不在准入范围。
 	built := authenticator(t, operatorVerifier{}, operatorRegister{faces: []identity.CapabilityFace{identity.CapabilityRegistryConfigurationWrite}})
-	tenant, err := built.AuthenticateRegistryWrite(context.Background(), "presented.operator.token")
-	if err != nil || tenant.String() != operatorTenant {
-		t.Fatalf("tenant = %q, err = %v", tenant.String(), err)
+	presenter, err := built.AuthenticateRegistryWrite(context.Background(), "presented.operator.token")
+	if err != nil || presenter.Tenant.String() != operatorTenant {
+		t.Fatalf("tenant = %q, err = %v", presenter.Tenant.String(), err)
+	}
+	// 登记人带着发行方：sub 只在它的发行方之内唯一。
+	if presenter.Operator != "https://id.syn.example/dex#SYN-OPERATOR-01" {
+		t.Fatalf("operator = %q", presenter.Operator)
 	}
 }
 

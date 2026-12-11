@@ -30,7 +30,7 @@
 | 身份冲突 | 候选选不出唯一一件，或一个号码指向的包裹已关联到另一件实物 |
 | 身份冲突来由 | 冲突从哪一格来：只因歧义信号、多候选、一码两物。决定它能不能经重核解开 |
 | 身份冲突处置 | 持授予的人在候选里指定一件，或确认都不是。只定关联，不改变实物去向 |
-| 重核 | 用保全的外部标识观察再问一次身份；只追加新版，不改原判断 |
+| 重核 | 用保全的外部标识观察再问一次身份，补录过号码的问补录的号；只追加新版，不改原判断 |
 | 可验证交付范围 | 这次送站替哪个客户账户交付有据可查。只凭送站预报或绑定全部已确认的送站交接单成立 |
 | 送站预报 | 客户账户经客户渠道交来的预告：节点、预计送达时刻、所列客户包裹件号 |
 | 送站交接单 | 节点开立的一张单，记一次送站的交付方、声称的客户账户与成员实物 |
@@ -78,7 +78,7 @@
 | 结果 | 什么时候 | 之后 |
 |---|---|---|
 | `INTAKE_FORMED` 收寄形成 | 明确接收，且身份可靠识别 | 控制成立，关联建立，交出收寄结果 |
-| `PENDING_IDENTIFICATION` 待识别 | 明确接收，但没答复、没候选、缺范围证据或有身份冲突 | 控制照常成立；等重核或身份冲突处置 |
+| `PENDING_IDENTIFICATION` 待识别 | 明确接收，但没答复、没候选、缺范围证据或有身份冲突 | 控制照常成立；等重核、补录号码或身份冲突处置 |
 | `INTAKE_NOT_FORMED` 收寄未形成 | 明确拒收 | 来源照样保全，控制不成立 |
 | `RECEPTION_UNDECIDED` 待确认 | 只有扫描或卸载 | 来源照样保全，控制不成立 |
 | `EXISTING_RESULT` 已有结果 | 同一来源原样重投，或并入同一节点已有的收寄／控制 | 答原结果，不另起控制起点 |
@@ -88,7 +88,7 @@
 
 其余各口的应答码：
 
-- 重核：`INTAKE_FORMED` `IDENTITY_NOW_CHECKED` `STILL_UNIDENTIFIED` `STILL_AMBIGUOUS` `AMBIGUITY_GONE_SCOPE_UNVERIFIED` `IDENTITY_CONFLICT_RECORDED` `IDENTITY_CONFLICT` `NOT_PENDING_IDENTIFICATION` `SOURCE_NOT_PRESERVED` `EXISTING_RESULT`。
+- 重核：`INTAKE_FORMED` `IDENTITY_NOW_CHECKED` `STILL_UNIDENTIFIED` `STILL_AMBIGUOUS` `AMBIGUITY_GONE_SCOPE_UNVERIFIED` `IDENTITY_CONFLICT_RECORDED` `IDENTITY_CONFLICT` `NOT_PENDING_IDENTIFICATION` `SOURCE_NOT_PRESERVED` `EXISTING_RESULT`。补录号码：`INTAKE_FORMED` `IDENTITY_CONFLICT` `STILL_PENDING_IDENTIFICATION` `EXISTING_RESULT` `SUPPLEMENT_CONFLICT` `IDENTITY_CONFLICT_RECORDED` `SOURCE_NOT_PRESERVED` `NOT_PENDING_IDENTIFICATION`，号码或所凭依据缺件口上答 `MALFORMED_REQUEST`。
 - 身份冲突处置：`IDENTITY_CONFLICT_DISPOSED` `EXISTING_RESULT` `NO_IDENTITY_CONFLICT` `NOT_A_CANDIDATE` `ASSOCIATED_ELSEWHERE` `VERSION_SUPERSEDED` `ALREADY_DISPOSED`。
 - 集运：`OPENED` `MEMBER_ADDED` `MEMBER_REMOVED` `SEALED` `UNSEALED` `CLOSED` `EXISTING_RESULT` `SOURCE_CONFLICT` `UNIT_NOT_FOUND` `MEMBER_ALREADY_CONTAINED` `MEMBER_ELSEWHERE_CONTAINED` `CONTAINMENT_CYCLE` `NOT_ACCEPTED`。
 - 送站交接单：`DELIVERY_HANDOVER_NOTE_OPENED` `UNIT_ASSIGNED` `DELIVERY_HANDOVER_NOTE_CLOSED` `BINDING_CONFIRMED` `BINDING_DENIED` `EXISTING_RESULT` `EXISTING_CONCLUSION` `SOURCE_CONFLICT` `UNIT_NOT_ASSIGNABLE` `HANDOVER_NOTE_STATE_MISMATCH`（`NOTE_CLOSED`／`NOTE_NOT_CLOSED`） `NOT_IN_AUTHORIZED_DELIVERY_RELATIONSHIP` `AUTHORIZED_DELIVERY_NOT_CONFIGURED` `NUMBERING_RULE_COLLISION`。
@@ -100,7 +100,7 @@
 
 **来源与判断**
 
-- 每次交付观察先保全来源：外部标识观察原样、接收观察、证据、交付方、交付范围依据引用、节点、发生时间，手工登记的另带录入人与所凭原件。来源只写一次，此后不改不删。网点没有作业终端时，照收货单据手工登记收寄是要留名的运营决定（`MANUAL_RECEPTION_ENTRY`）：节点取载荷，录入人取出示的操作者，必带原件，发生时间不得晚于登记时刻；与设备上报同一个用例、同一套判断与结果，两格不进内容指纹。
+- 每次交付观察先保全来源：外部标识观察原样、接收观察、证据、交付方、交付范围依据引用、节点、发生时间，手工登记的另带录入人与所凭原件。来源只写一次，此后不改不删。网点没有作业终端时，照收货单据手工登记收寄是要留名的运营决定（`MANUAL_RECEPTION_ENTRY`）：节点取载荷，录入人取出示的操作者，必带原件，发生时间不得晚于登记时刻；与设备上报同一个用例、同一套判断与结果，两格不进内容指纹。录入的号不是货上可认的号（录成运单号、录错一位）或货上本没号时，原来源照留，改正走下面的补录号码，不走重录：同一实物再登答已有结果。
 - 判断只追加新版并指名前版，不覆盖。现场不得以「最后一次扫描为准」定身份。
 - 没取得 `parcel-shipment` 的答复记「未核对」。它不是「查过、没有候选」，不得以空候选顶替。
 - 已取消或已终局的包裹到站照记接收与控制；这两样只限制后续方向性作业，不重开服务。
@@ -114,7 +114,7 @@
 
 **重核与身份冲突处置**
 
-- 重核对象：当前有效版本是待识别、不带关联、来源已保全，且不记冲突或来由是只因歧义信号。多候选、一码两物与来由未记的冲突不在其中。重核结果唯一才建立关联；关联沿用原接收时刻，不另起控制起点。
+- 重核对象：当前有效版本是待识别、不带关联、来源已保全，且不记冲突或来由是只因歧义信号。多候选、一码两物与来由未记的冲突不在其中。重核结果唯一才建立关联；关联沿用原接收时刻，不另起控制起点。重核与按号找待重核都用此刻该问的号：补录过就是补录的号，否则是原样扫到的号。**补录号码**：网点照货物再看一遍、或与交货人核对后，给一件待识别实物写下货上的号与所凭依据（归手工登记收寄同一种决定 `MANUAL_RECEPTION_ENTRY`，补录人取出示的操作者）。对象同重核对象，指名当前有效版本，同一版只接一次补录；原来源不改，补录随追加的那一版保全。补完立即按补录的号走同一份身份判断，身份仍由 `parcel-shipment` 答：唯一则形成收寄、交出意图；仍认不出也照样追加一版已核对的待识别，补录的号留在册上，日后这个号的关联形成时门铃找得到它。身份核对读不动则什么也不写。
 - 只因歧义信号的冲突：信号消失后重核唯一命中即解开；信号没了而只缺范围证据，追加一版不记冲突的待识别；信号还在，判断不变。其余冲突只经身份冲突处置解除；再次收寄不解除。
 - 处置要指名自己看到的那一版当前有效版本，只能在各条判断链当前有效版本记的候选与关联里指定一件，或确认都不是。指定的那一件此刻关联在别的实物上时，同一次处置给那些实物各追加「不是它」，不留空窗。
 - 处置确认过「不是」的包裹，重核再唯一命中它也不关联，照零候选办。谁持有处置授予是租户取值。
@@ -170,7 +170,7 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 收寄（作业端；手工登记同一用例） | `/node-operations/receptions` `/node-operations/manual-receptions` |
+| 收寄（作业端；手工登记同一用例；待识别补录号码同一决定） | `/node-operations/receptions` `/node-operations/manual-receptions` `/node-operations/mark-supplements` |
 | 称重量方（作业端登记与作废；手工录入同一决定） | `/node-operations/measurements` `/node-operations/measurement-invalidations` `/node-operations/manual-measurements` `/node-operations/manual-measurement-invalidations` |
 | 重核、身份冲突处置（运营决定） | `/node-operations/identity-rechecks` `/node-operations/identity-dispositions` |
 | 送站交接单（作业端开立、归入、关闭；运营确认） | `/node-operations/delivery-handover-notes` `/node-operations/delivery-handover-assignments` `/node-operations/delivery-handover-closures` `/node-operations/delivery-handover-confirmations` |

@@ -70,6 +70,17 @@ type CloseFulfillmentSegmentResult struct {
 	outcome      SegmentCloseOutcome
 	continuation string
 	closedAt     time.Time
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（输入层面的拒绝才有）。
+func (result CloseFulfillmentSegmentResult) NotAcceptedCause() string { return result.cause }
+func (result CloseFulfillmentSegmentResult) NotAcceptedField() string { return result.field }
+
+func segmentCloseNotAccepted(cause, field string) CloseFulfillmentSegmentResult {
+	return CloseFulfillmentSegmentResult{outcome: SegmentCloseNotAccepted, cause: cause, field: field}
 }
 
 func (result CloseFulfillmentSegmentResult) Outcome() SegmentCloseOutcome {
@@ -109,16 +120,19 @@ func (handler *CloseFulfillmentSegmentHandler) Close(
 	ctx context.Context,
 	command CloseFulfillmentSegmentCommand,
 ) (CloseFulfillmentSegmentResult, error) {
-	if strings.TrimSpace(command.TenantID.String()) == "" || command.ClosedAt.IsZero() {
-		return CloseFulfillmentSegmentResult{outcome: SegmentCloseNotAccepted}, nil
+	if strings.TrimSpace(command.TenantID.String()) == "" {
+		return segmentCloseNotAccepted("请求没带租户", ""), nil
+	}
+	if command.ClosedAt.IsZero() {
+		return segmentCloseNotAccepted("没给关闭时刻", "closedAt"), nil
 	}
 	segment, err := domain.NewFulfillmentSegmentReference(command.Segment)
 	if err != nil {
-		return CloseFulfillmentSegmentResult{outcome: SegmentCloseNotAccepted}, nil
+		return segmentCloseNotAccepted("运输段标识不成立", "segment"), nil
 	}
 	closedBy, err := domain.OptionalRegistrantReference(command.ClosedBy)
 	if err != nil {
-		return CloseFulfillmentSegmentResult{outcome: SegmentCloseNotAccepted}, nil
+		return segmentCloseNotAccepted("关段人标识不成立", "closedBy"), nil
 	}
 
 	key := ports.FulfillmentSegmentKey{TenantID: command.TenantID, Segment: segment}
@@ -138,7 +152,7 @@ func (handler *CloseFulfillmentSegmentHandler) Close(
 		// 一个仍在控制中的对象足以让段继续存在；这是正当结果，登记册一动不动。
 		return CloseFulfillmentSegmentResult{outcome: SegmentStillHasActiveParticipations}, nil
 	case err != nil:
-		return CloseFulfillmentSegmentResult{outcome: SegmentCloseNotAccepted}, nil
+		return segmentCloseNotAccepted("关闭时刻早于段里的进入或离开，或这一段的内容判不过关段", "closedAt"), nil
 	}
 
 	closedAt, _ := closed.ClosedAt()

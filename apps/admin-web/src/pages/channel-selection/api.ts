@@ -43,8 +43,13 @@ export interface ChannelSelectionDecisionRecord {
   ruling?: ChannelTieRulingRecord;
   /** 只随并列的决定在场：它的去向，领域 ChannelTieStanding 原名（AWAITING / SUPERSEDED / ESTABLISHED / UNTRACEABLE）。 */
   tieStanding?: string;
+  /** 只随没选出的决定在场：它的去向，同 tieStanding 那组原名，AWAITING 读作还等人补齐再出面单。 */
+  unselectedStanding?: string;
   /** 只随 ESTABLISHED 在场：这条决定之后最早建成、覆盖这件包裹的那笔面单交易。 */
   establishedTransaction?: string;
+  /** 比的那件包裹所属的委托与运单号，只随并列与没选出的决定在场；包裹不在任何委托上即缺席，没取到运单号时只有前者。 */
+  shipmentRequest?: string;
+  documentNumber?: string;
 }
 
 /** 一条并列裁决：裁给了哪个候选、依据、裁的人（操作证据）与时刻。 */
@@ -56,7 +61,7 @@ export interface ChannelTieRulingRecord {
 }
 
 export interface TiedChannelSelectionDecisionsResponseBody {
-  outcome: 'TIED_CHANNEL_SELECTION_DECISIONS_LISTED';
+  outcome: 'TIED_CHANNEL_SELECTION_DECISIONS_LISTED' | 'UNSELECTED_CHANNEL_SELECTION_DECISIONS_LISTED';
   decisions: ChannelSelectionDecisionRecord[];
   page: CataloguePage;
 }
@@ -72,8 +77,11 @@ export interface ChannelSelectionSubjectFilter {
   mapping: string;
 }
 
-/** 并列清单的两种看法：awaiting 只列还等人裁的（待办），tied 列全部并列（处理过的也在）。 */
-export type TiedChannelSelectionView = 'awaiting' | 'tied';
+/**
+ * 清单的三种看法：awaiting 只列还等人裁的并列（待办），tied 列全部并列（处理过的也在），unselected 列还没处理的没选出——
+ * 出面单答「没有合格的候选」之后，此后既没再比过、也没建成交易的那些。
+ */
+export type TiedChannelSelectionView = 'awaiting' | 'tied' | 'unselected';
 
 /** 并列清单的查询条件：选择器只由 tiedChannelSelectionConditions 造，view 不会漏、scope 与 mapping 不会只给一半。 */
 export type TiedChannelSelectionConditions = CatalogueConditions & {

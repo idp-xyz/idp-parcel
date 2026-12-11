@@ -16,19 +16,25 @@ type veRegistrationWiring struct {
 	disclosurePolicyRegistration         visibilityhttp.DisclosurePolicyRegistrar
 	exceptionDisclosureRulesRegistration visibilityhttp.ExceptionDisclosureRulesRegistrar
 	conflictSignalRuleRegistration       visibilityhttp.ConflictSignalRuleRegistrar
+	departureGateSignalRuleRegistration  visibilityhttp.DepartureGateSignalRuleRegistrar
+	materialReceiptRegistration          visibilityhttp.MaterialReceiptRegistrar
+	materialReceiptRevocation            visibilityhttp.MaterialReceiptRevoker
 }
 
 func init() {
 	registerEndpoints(endpointFeature[veRegistrationWiring]{
 		lines: map[string]endpointLine{
-			"/visibility-catalogue-milestone-mapping-registrations":         {method: http.MethodPost, face: registryWriteFace()},
-			"/visibility-catalogue-triage-rule-registrations":               {method: http.MethodPost, face: registryWriteFace()},
-			"/visibility-catalogue-notification-policy-registrations":       {method: http.MethodPost, face: registryWriteFace()},
-			"/visibility-catalogue-claim-eligibility-registrations":         {method: http.MethodPost, face: registryWriteFace()},
-			"/visibility-catalogue-claim-authorization-registrations":       {method: http.MethodPost, face: registryWriteFace()},
-			"/visibility-catalogue-disclosure-policy-registrations":         {method: http.MethodPost, face: registryWriteFace()},
-			"/visibility-catalogue-exception-disclosure-rule-registrations": {method: http.MethodPost, face: registryWriteFace()},
-			"/visibility-catalogue-conflict-signal-rule-registrations":      {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-milestone-mapping-registrations":          {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-triage-rule-registrations":                {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-notification-policy-registrations":        {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-claim-eligibility-registrations":          {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-claim-authorization-registrations":        {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-disclosure-policy-registrations":          {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-exception-disclosure-rule-registrations":  {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-conflict-signal-rule-registrations":       {method: http.MethodPost, face: registryWriteFace()},
+			"/visibility-catalogue-departure-gate-signal-rule-registrations": {method: http.MethodPost, face: registryWriteFace()},
+			"/claim-material-receipt-registrations":                          {method: http.MethodPost, face: registryWriteFace()},
+			"/claim-material-receipt-revocations":                            {method: http.MethodPost, face: registryWriteFace()},
 		},
 		build: func(sources endpointSources) (veRegistrationWiring, error) {
 			veRegistration, err := buildVERegistrationOrchestration(sources.db)
@@ -41,6 +47,9 @@ func init() {
 				disclosurePolicyRegistration:         veRegistration.disclosurePolicy,
 				exceptionDisclosureRulesRegistration: veRegistration.exceptionDisclosureRules,
 				conflictSignalRuleRegistration:       veRegistration.conflictSignalRule,
+				departureGateSignalRuleRegistration:  veRegistration.departureGateSignalRule,
+				materialReceiptRegistration:          veRegistration.materialReceipt,
+				materialReceiptRevocation:            veRegistration.materialReceiptRevoke,
 			}, err
 		},
 		mount: func(channels endpointChannels, wiring veRegistrationWiring) []httpapi.BusinessEndpoint {
@@ -60,6 +69,12 @@ func init() {
 				// CONFLICT_SIGNAL_RULE 变形，写准入同上，挂操作者渠道的登记册 Intake。
 				{Pattern: "/visibility-catalogue-exception-disclosure-rule-registrations", Handler: visibilityhttp.NewRegisterExceptionDisclosureRulesEndpoint(channels.operatorRegistries.visibility, wiring.exceptionDisclosureRulesRegistration)},
 				{Pattern: "/visibility-catalogue-conflict-signal-rule-registrations", Handler: visibilityhttp.NewRegisterConflictSignalRuleEndpoint(channels.operatorRegistries.visibility, wiring.conflictSignalRuleRegistration)},
+				// 出发门禁阻断信号规则（0027）原先只有受控登记命令；路径与写准入同冲突信号规则那一格。
+				{Pattern: "/visibility-catalogue-departure-gate-signal-rule-registrations", Handler: visibilityhttp.NewRegisterDepartureGateSignalRuleEndpoint(channels.operatorRegistries.visibility, wiring.departureGateSignalRuleRegistration)},
+				// 索赔材料收讫与撤销：登的是作业事实不是规则册，不进 visibility-catalogue 族名；路径随受控登记命令
+				// claim-material-receipt 的词根。写准入仍取登记册配置写，与受控命令同一道边界。
+				{Pattern: "/claim-material-receipt-registrations", Handler: visibilityhttp.NewRegisterMaterialReceiptEndpoint(channels.operatorRegistries.visibility, wiring.materialReceiptRegistration)},
+				{Pattern: "/claim-material-receipt-revocations", Handler: visibilityhttp.NewRevokeMaterialReceiptEndpoint(channels.operatorRegistries.visibility, wiring.materialReceiptRevocation)},
 			}
 		},
 	})

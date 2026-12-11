@@ -50,7 +50,7 @@ const (
 	ReachabilityRequestConflict
 	ReachabilityRequestNotAccepted
 	// 提交前重校可达性那一步（AT-PS-037）的五格，与商业第三阶段的分格同一套理由：`已换代`
-	// 要以新时点重新请求判断，`未找回`同为重判但可观测性是关联丢失，`无法判定`与`答不出`
+	// 要重新请求判断（形成决定那一步就地重判，只在没接重判那一口时停在这一格），`未找回`同为重判但可观测性是关联丢失，`无法判定`与`答不出`
 	// 等权威恢复，`入参未受理`要本方改引用——续办引用由原因派生，压格就会让不同的缺口共用
 	// 一条引用。
 	ReachabilityJudgmentSuperseded
@@ -185,6 +185,13 @@ const (
 	// （ADR-0290 决定二）：接受链开头那一步遇到拒收不记册，响亮停下（ADR-0282 决定三）。
 	ControlReleaseRefusalNotRecorded
 
+	// ReachabilityNetworkNotConfigured 说的是可达性判断停在这个判断范围的网络定义还没登：网点目录是空的，或判断时点
+	// 没有适用于这一服务目的的路线策略（端口的`未配置`格）。它与 ReachabilityJudgmentNotFormed 只差恢复动作：那一格等
+	// 网络路由的依赖自己回来，回滚重投是对的；这一格重投一万次也长不出一条网络登记，烧完预算之后信封被弃置、委托
+	// 停在`已提交`，再没有东西来推它，页面上也读不到停在哪。续办由网络路由登记网络定义时同事务交出的「网络定义已登记」
+	// 信封驱动（NewNetworkDefinitionRegisteredConsumer）。
+	ReachabilityNetworkNotConfigured
+
 	// judgmentPendingReasonEnd 不是一个原因，是封闭集合的上界，**必须永远排在最后**。
 	//
 	// 它让「每个取值都有 String()」可以被遍历检查，而那条检查堵的是一条静默链：漏补
@@ -214,6 +221,7 @@ func (reason JudgmentPendingReason) resumePath() domain.ResumePath {
 		WithdrawalAuthorityRulesNotConfigured,
 		SourceDataAmendmentAuthorityRulesNotConfigured,
 		ReachabilityAsOfNotConfigured,
+		ReachabilityNetworkNotConfigured,
 		FinancialControlAsOfNotConfigured,
 		FinancialControlNotConfigured,
 		RejectionAuthorityApplicabilityConflict,
@@ -385,6 +393,8 @@ func (reason JudgmentPendingReason) String() string {
 		return "SOURCE_DATA_AMENDMENT_AUTHORITY_APPLICABILITY_CONFLICT"
 	case ControlReleaseRefusalNotRecorded:
 		return "CONTROL_RELEASE_REFUSAL_NOT_RECORDED"
+	case ReachabilityNetworkNotConfigured:
+		return "REACHABILITY_NETWORK_NOT_CONFIGURED"
 	default:
 		return ""
 	}

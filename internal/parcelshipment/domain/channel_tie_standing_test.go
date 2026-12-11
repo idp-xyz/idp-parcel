@@ -62,6 +62,25 @@ func TestATiedDecisionStandsByWhatHappenedAfterIt(t *testing.T) {
 	if _, err := domain.JudgeChannelTieStanding(selected, false, false); !errors.Is(err, domain.ErrChannelTieStandingWithoutTie) {
 		t.Fatalf("选出唯一者的决定谈不上去向：%v", err)
 	}
+
+	// 没选出的决定同一套去向：补齐之后重出面单建成了交易即已建立，又比过一次即被取代，两样都没有才还等人办。
+	unselected := decisionForParcel(t, "DPCL-1",
+		unpriceableCost(t, "cand-a", domain.ChannelCostPendingEvidence), unpriceableCost(t, "cand-b", domain.ChannelCostConflict))
+	if unselected.Conclusion() != domain.ChannelSelectionConcludedNoneQualified {
+		t.Fatalf("夹具应是没选出：%s", unselected.Conclusion())
+	}
+	for _, row := range []struct {
+		superseded, established bool
+		want                    domain.ChannelTieStanding
+	}{
+		{false, false, domain.ChannelTieAwaiting},
+		{true, false, domain.ChannelTieSuperseded},
+		{false, true, domain.ChannelTieEstablished},
+	} {
+		if got, err := domain.JudgeChannelTieStanding(unselected, row.superseded, row.established); err != nil || got != row.want {
+			t.Fatalf("没选出 superseded=%v established=%v → %s %v，want %s", row.superseded, row.established, got, err, row.want)
+		}
+	}
 }
 
 // Covers: 读回的决定带着落库时记的包裹；旧行没有这一格，读回即没记。

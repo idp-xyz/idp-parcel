@@ -529,13 +529,30 @@ func receiptIdentityFromDocument(
 }
 
 func MaterialReceiptFromJSON(raw []byte) (application.RegisterMaterialReceiptCommand, error) {
+	return materialReceiptFromJSON(raw, tenantFromDocument)
+}
+
+// MaterialReceiptFromJSONForTenant 是在线口那一路：租户取操作者信封给的，批文带 tenantId 即拒。经手声明 receivedBy 照旧是
+// 登记内容——收到材料的人不一定是在管理台上点提交的那个人。
+func MaterialReceiptFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterMaterialReceiptCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RegisterMaterialReceiptCommand{}, err
+	}
+	return materialReceiptFromJSON(raw, injectedTenant(tenant))
+}
+
+func materialReceiptFromJSON(raw []byte, tenantSource tenantOf) (application.RegisterMaterialReceiptCommand, error) {
 	none := application.RegisterMaterialReceiptCommand{}
 	var document materialReceiptDocument
 	if err := decodeStrict(raw, &document, "材料收讫"); err != nil {
 		return none, err
 	}
+	sourced, err := tenantSource(document.TenantID)
+	if err != nil {
+		return none, err
+	}
 	tenant, batch, item, material, err := receiptIdentityFromDocument(
-		document.TenantID, document.Batch, document.Item, document.Material)
+		sourced.String(), document.Batch, document.Item, document.Material)
 	if err != nil {
 		return none, err
 	}
@@ -561,13 +578,29 @@ type materialReceiptRevocationDocument struct {
 }
 
 func MaterialReceiptRevocationFromJSON(raw []byte) (application.RevokeMaterialReceiptCommand, error) {
+	return materialReceiptRevocationFromJSON(raw, tenantFromDocument)
+}
+
+// MaterialReceiptRevocationFromJSONForTenant 是在线口那一路：租户取操作者信封给的，批文带 tenantId 即拒。
+func MaterialReceiptRevocationFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RevokeMaterialReceiptCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RevokeMaterialReceiptCommand{}, err
+	}
+	return materialReceiptRevocationFromJSON(raw, injectedTenant(tenant))
+}
+
+func materialReceiptRevocationFromJSON(raw []byte, tenantSource tenantOf) (application.RevokeMaterialReceiptCommand, error) {
 	none := application.RevokeMaterialReceiptCommand{}
 	var document materialReceiptRevocationDocument
 	if err := decodeStrict(raw, &document, "材料收讫撤销"); err != nil {
 		return none, err
 	}
+	sourced, err := tenantSource(document.TenantID)
+	if err != nil {
+		return none, err
+	}
 	tenant, batch, item, material, err := receiptIdentityFromDocument(
-		document.TenantID, document.Batch, document.Item, document.Material)
+		sourced.String(), document.Batch, document.Item, document.Material)
 	if err != nil {
 		return none, err
 	}
@@ -783,15 +816,26 @@ type departureGateSignalRuleDocument struct {
 	ApprovedBy string `json:"approvedBy"`
 }
 
-// DepartureGateSignalRuleFromJSON 是受控 CLI 那一路：租户取批文里的 tenantId。在线口那一路（租户取操作者信封）随在线登记口
-// 另立票。
+// DepartureGateSignalRuleFromJSON 是受控 CLI 那一路：租户取批文里的 tenantId。
 func DepartureGateSignalRuleFromJSON(raw []byte) (application.RegisterDepartureGateSignalRuleCommand, error) {
+	return departureGateSignalRuleFromJSON(raw, tenantFromDocument)
+}
+
+// DepartureGateSignalRuleFromJSONForTenant 是在线口那一路：租户取操作者信封给的，批文带 tenantId 即拒。
+func DepartureGateSignalRuleFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterDepartureGateSignalRuleCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RegisterDepartureGateSignalRuleCommand{}, err
+	}
+	return departureGateSignalRuleFromJSON(raw, injectedTenant(tenant))
+}
+
+func departureGateSignalRuleFromJSON(raw []byte, tenantSource tenantOf) (application.RegisterDepartureGateSignalRuleCommand, error) {
 	none := application.RegisterDepartureGateSignalRuleCommand{}
 	var document departureGateSignalRuleDocument
 	if err := decodeStrict(raw, &document, "出发门禁阻断信号规则"); err != nil {
 		return none, err
 	}
-	tenant, err := tenantFromDocument(document.TenantID)
+	tenant, err := tenantSource(document.TenantID)
 	if err != nil {
 		return none, err
 	}

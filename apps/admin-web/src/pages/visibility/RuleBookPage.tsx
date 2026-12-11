@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import type { ModuleInfo } from '../../navigation';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import type { InspectorContent } from '../../templates/inspector';
-import { MultiRegistrationPanel, chipClass, type RegistrationTarget } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel, chipClass, type RegistrationTarget } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { shortPrincipalRef } from '../../components/principal-ref';
 import { labelFor } from '../../vocabulary/status';
@@ -23,6 +23,7 @@ import {
 } from './catalogue-api';
 import { PageOnlySearch } from './page-only';
 import {
+  registrationFormHints,
   registrationOutcomeLabels,
   registrationProblemNote,
   registrationRefusalReasonLabels,
@@ -39,6 +40,9 @@ import {
   type RuleBookKind,
   type RuleRow,
 } from './rule-books';
+import { visibilityRegistrationForm, visibilitySnapshotOf } from './registration-forms';
+import { useVisibilityFormChoices } from './use-visibility-choices';
+import { RefreshAction } from '../refresh-action';
 
 // 「追踪规则」「通知与披露」两页共用的规则册页：上签查阅、下签登记，各册一套列。两页只差收哪几本册与页头一句话，
 // 结构写一份——两页各写一份会在改列、改空态时分叉。
@@ -77,6 +81,12 @@ const columnsByKind: Record<RuleBookKind, RuleColumn[]> = {
     { id: 'effective', header: '生效期' },
   ],
   CONFLICT_SIGNAL_RULE: [
+    { id: 'signal', header: '记成的信号' },
+    { id: 'confidence', header: '可信度依据' },
+    { id: 'approvedBy', header: '批准人', mono: true },
+    { id: 'registeredAt', header: '设定时间', mono: true },
+  ],
+  DEPARTURE_GATE_SIGNAL_RULE: [
     { id: 'signal', header: '记成的信号' },
     { id: 'confidence', header: '可信度依据' },
     { id: 'approvedBy', header: '批准人', mono: true },
@@ -187,6 +197,7 @@ function RuleBookTable({
     <ListPageTemplate<RuleRow>
       title={info.title}
       description={`${description}当前：${ruleBookNotes[kind]}`}
+      headerActions={<RefreshAction onRefresh={retry} />}
       search={{ value: search, onChange: setSearch, placeholder: ruleBookKeywordHints[kind] }}
       filters={
         <>
@@ -226,6 +237,28 @@ function RuleBookTable({
   );
 }
 
+/** 登记签：本页各册逐格填写，表单底下留着粘贴快照的原文框。挑选候选在这里读，没摆登记签就不读。 */
+function RuleBookRegistration({ moduleId, kinds }: { moduleId: string; kinds: readonly RuleBookKind[] }) {
+  const choices = useVisibilityFormChoices();
+  const targets = useMemo(
+    (): RegistrationTarget[] =>
+      kinds.map((candidate) => ({
+        id: candidate,
+        label: visibilityCatalogueKindLabels[candidate],
+        title: registrationTitles[candidate],
+        endpoint: `POST ${visibilityRegistrationEndpoints[candidate]}`,
+        snapshotHint: registrationFormHints[candidate],
+        form: visibilityRegistrationForm(candidate, choices),
+        snapshotFallback: registrationSnapshotHints[candidate],
+        submit: (snapshot) => registerVisibilityCatalogue(candidate, visibilitySnapshotOf(candidate, snapshot)),
+        outcomeLabels: registrationOutcomeLabels,
+        refusalReasonLabels: registrationRefusalReasonLabels,
+      })),
+    [kinds, choices],
+  );
+  return <MultiRegistrationPanel moduleId={moduleId} targets={targets} problemNote={registrationProblemNote} />;
+}
+
 /**
  * 规则册页：查阅一签、登记一签（ADR-0085）。登记签铺本页查阅签里的每一册，不多铺别页的册——多铺一册会让同一本册在两处
  * 都能登，而其中一处的页面上看不到登进去的结果。
@@ -247,33 +280,25 @@ export function RuleBookPage({
 }) {
   // 没有登记册配置写授予的操作者不摆登记签（ADR-0315）；摆不摆只是呈现，登记口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
-  const targets: RegistrationTarget[] = kinds.map((candidate) => ({
-    id: candidate,
-    label: visibilityCatalogueKindLabels[candidate],
-    title: registrationTitles[candidate],
-    endpoint: `POST ${visibilityRegistrationEndpoints[candidate]}`,
-    snapshotHint: registrationSnapshotHints[candidate],
-    submit: (snapshot) => registerVisibilityCatalogue(candidate, snapshot),
-    outcomeLabels: registrationOutcomeLabels,
-    refusalReasonLabels: registrationRefusalReasonLabels,
-  }));
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="catalogue" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="catalogue">{info.title}</TabsTrigger>
-          {mayWrite ? <TabsTrigger value="register">{registerLabel}</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent value="catalogue" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <RuleBookTable info={info} kinds={kinds} description={description} mayWrite={mayWrite} />
-        </TabsContent>
-        {mayWrite ? (
-          <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <MultiRegistrationPanel moduleId={moduleId} targets={targets} problemNote={registrationProblemNote} />
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs defaultValue="catalogue" className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="catalogue">{info.title}</TabsTrigger>
+            {mayWrite ? <TabsTrigger value="register">{registerLabel}</TabsTrigger> : null}
+          </TabsList>
+          <TabsContent value="catalogue" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <RuleBookTable info={info} kinds={kinds} description={description} mayWrite={mayWrite} />
           </TabsContent>
-        ) : null}
-      </Tabs>
-    </div>
+          {mayWrite ? (
+            <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+              <RuleBookRegistration moduleId={moduleId} kinds={kinds} />
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

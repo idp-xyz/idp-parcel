@@ -58,3 +58,11 @@ export function exceptionDecisionForm(kind: ExceptionDecisionKind): GuidedFormDe
 export function exceptionDecisionPrefill(caseId: string | null): Partial<Record<ExceptionDecisionKind, GuidedFormValues>> {
   return caseId ? { 'case-take-up': { caseId }, 'case-closure': { caseId } } : {};
 }
+
+/**
+ * 详情上「接单或关闭…」「关闭这件案件…」落到哪一口：接过单的案件再接一次没有意义，直接开关闭；还没接单的开接单。
+ * 判据与那颗钮的字同一个（有没有首次响应）。
+ */
+export function caseDecisionTargetOf(record: { firstResponse?: string }): ExceptionDecisionKind {
+  return record.firstResponse ? 'case-closure' : 'case-take-up';
+}

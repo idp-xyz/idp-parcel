@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { allocationText, classifyOperatingMetrics, conversionText, dispositionReasonText, rederiveBannerText } from './operating-metrics';
+import {
+  allocationText,
+  classifyOperatingMetrics,
+  conversionText,
+  dispositionPointsToStalls,
+  dispositionReasonText,
+  dispositionText,
+  operatingMetricsSummary,
+  rederiveBannerText,
+} from './operating-metrics';
 import { formatInstant } from '../catalogue-view';
 import type { OperatingResultListResponseBody } from './api';
 
@@ -13,6 +22,40 @@ function body(partial: Partial<OperatingResultListResponseBody> & Pick<Operating
 test('没采用口径不是空的结果列表', () => {
   const classified = classifyOperatingMetrics(body({ outcome: 'OPERATING_BASIS_UNCONFIGURED' }));
   equal(classified.kind, 'unconfigured');
+});
+
+test('预期成本还没形成：点名停着的发生项与它计的段，没有段的只写发生项，指去待处理', () => {
+  const record = {
+    reason: 'SUPPLIER_COST_UNFORMED',
+    segments: [
+      { segment: 'SYN-SEG-0005-LH', reason: 'SUPPLIER_COST_UNFORMED', occurrence: 'SYN-TCO-01' },
+      { segment: '', reason: 'SUPPLIER_COST_UNFORMED', occurrence: 'SYN-TCO-02' },
+    ],
+  };
+  equal(
+    dispositionText(record),
+    'SYN-SEG-0005-LH（发生项 SYN-TCO-01）、发生项 SYN-TCO-02 的预期成本还没形成（采购计费停着或还在算）：去「结算参数 › 待处理」看停在哪一步，例如价卡没声明金额取整',
+  );
+  equal(dispositionPointsToStalls(record), true);
+  equal(dispositionPointsToStalls({ reason: 'SUPPLIER_COST_UNFORMED' }), true, '这一格加上之前写下的答案没有点名，也指去待处理');
+  equal(dispositionPointsToStalls({ reason: 'SEGMENT_OPEN', segments: [{ segment: 'SYN-SEG-01', reason: 'SEGMENT_OPEN' }] }), false);
+});
+
+test('条数那一句把分页的毛利与不分页的答不出分开数', () => {
+  const classified = classifyOperatingMetrics(
+    body({
+      outcome: 'OPERATING_RESULTS_LISTED',
+      dispositions: ['SYN-PARCEL-01', 'SYN-PARCEL-02', 'SYN-PARCEL-03'].map((scope) => ({
+        scope,
+        basis: 'ESTIMATED',
+        disposition: 'INCOMPLETE_COST',
+        recordedAt: '2026-12-10T00:00:00Z',
+      })),
+    }),
+  );
+  if (classified.kind !== 'listed') throw new Error('应当列出');
+  equal(operatingMetricsSummary(classified.rows), '本页 0 条毛利 · 另列答不出毛利的 3 件（不分页，每页都列全部）');
+  equal(operatingMetricsSummary([]), '本页 0 条毛利');
 });
 
 test('已经采用但还没有结果与未配置分开', () => {
@@ -61,6 +104,22 @@ test('答不出毛利的原因译成要做的事；没有原因的旧答案照�
   equal(dispositionReasonText('SUPPLIER_COST_UNAUDITED'), '有一段还没审出应付，供应商账单审完才出');
   equal(dispositionReasonText(undefined), '不出毛利');
   equal(dispositionReasonText('SOMETHING_NEW'), 'SOMETHING_NEW');
+});
+
+test('缺的是段时按缺的那一样分组点名，各说去哪里补；没点名段的照原因词写', () => {
+  equal(
+    dispositionText({
+      reason: 'SEGMENT_UNCOMMISSIONED',
+      segments: [
+        { segment: 'SYN-SEG-LH', reason: 'SEGMENT_UNCOMMISSIONED' },
+        { segment: 'SYN-SEG-SG', reason: 'SEGMENT_UNCOMMISSIONED' },
+        { segment: 'SYN-SEG-LM', reason: 'SEGMENT_OPEN' },
+      ],
+    }),
+    '2 段还没采用运输委托（SYN-SEG-LH、SYN-SEG-SG）：去「运输班次 › 运输委托」采用；1 段还没关段（SYN-SEG-LM）：去「运输段」关段',
+  );
+  equal(dispositionText({ reason: 'NOT_FINAL' }), dispositionReasonText('NOT_FINAL'));
+  equal(dispositionText({ reason: 'SEGMENT_OPEN', segments: [{ segment: 'SYN-SEG-X', reason: 'SEGMENT_NEW' }] }), 'SEGMENT_NEW（SYN-SEG-X）');
 });
 
 test('换算过的一项写出原币、汇率与所用序列版本', () => {

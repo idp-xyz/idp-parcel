@@ -300,7 +300,7 @@ func TestAnIncompleteOrUnknownDeliverySourceIsRefused(t *testing.T) {
 	if _, err := domain.CanonicalizeDeliverySource(domain.DeliverySource{Mark: "MARK-1", Claim: "SCAN_ONLY"}); err == nil {
 		t.Fatal("缺作业实物、节点与发生时间的来源被规范化了")
 	}
-	later := strings.Replace(refusalSourceDocumentNRS3, `"shape":"NRS-3"`, `"shape":"NRS-4"`, 1)
+	later := strings.Replace(refusalSourceDocumentNRS3, `"shape":"NRS-3"`, `"shape":"NRS-5"`, 1)
 	if _, err := domain.ParseDeliverySource([]byte(later)); err == nil {
 		t.Fatal("认不出的形状版本被读成了已知的版本")
 	}

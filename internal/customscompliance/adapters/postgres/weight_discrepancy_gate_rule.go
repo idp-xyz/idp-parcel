@@ -23,6 +23,7 @@ var (
 
 // RegisterWeightDiscrepancyGateRule 登记「毛重差异」那一道的规则。registered_at 取事务内的库时钟。
 // 写入一律不 UPSERT；目录行不在场时外键拒。零值规则在进库前拒，免得撞 CHECK 被说成依赖故障。
+// 这一写不记登记人，留给直接调写口的测试与种子；登记用例走 RegisterWeightDiscrepancyGateRuleBy。
 func (registry *GateConditionRegistrations) RegisterWeightDiscrepancyGateRule(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -30,6 +31,19 @@ func (registry *GateConditionRegistrations) RegisterWeightDiscrepancyGateRule(
 	action domain.GuardedAction,
 	boundary domain.CustomsProcedureReference,
 	rule domain.WeightDiscrepancyGateRule,
+) (ports.CaseConfigurationSaveOutcome, error) {
+	return registry.RegisterWeightDiscrepancyGateRuleBy(ctx, tenant, scope, action, boundary, rule, "")
+}
+
+// RegisterWeightDiscrepancyGateRuleBy 同 RegisterWeightDiscrepancyGateRule，另把登记人记进 registered_by；空串记 NULL。
+func (registry *GateConditionRegistrations) RegisterWeightDiscrepancyGateRuleBy(
+	ctx context.Context,
+	tenant domain.TenantID,
+	scope domain.DecisionScopeReference,
+	action domain.GuardedAction,
+	boundary domain.CustomsProcedureReference,
+	rule domain.WeightDiscrepancyGateRule,
+	registeredBy string,
 ) (ports.CaseConfigurationSaveOutcome, error) {
 	actionText := action.String()
 	if actionText == "" {
@@ -55,11 +69,11 @@ func (registry *GateConditionRegistrations) RegisterWeightDiscrepancyGateRule(
 	}
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO customs_compliance.gate_condition_weight_discrepancy_rule
-			(tenant_id, scope_ref, action, boundary_ref, not_a_precondition, max_delta, weight_unit, registered_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+			(tenant_id, scope_ref, action, boundary_ref, not_a_precondition, max_delta, weight_unit, registered_at, registered_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
 		 ON CONFLICT DO NOTHING`,
 		tenant.String(), scope.String(), actionText, boundary.String(),
-		rule.NotAPrecondition(), maxDelta, unit,
+		rule.NotAPrecondition(), maxDelta, unit, registrantColumn(registeredBy),
 	)
 	if err != nil {
 		return ports.CaseConfigurationSaveOutcomeInvalid, fmt.Errorf("register weight discrepancy gate rule: %w", err)

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, ConfirmDialog, Input } from '@idpxyz/ui-primitives';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { primaryActionClass } from '../../components/primary-action';
@@ -10,9 +10,12 @@ import {
   closeCommercialVersion,
   listCommercialPolicies,
   listCustomerContracts,
+  listProductChannelMappings,
   listServiceProducts,
   listSupplierAgreements,
+  type ProductChannelMappingRecord,
 } from './api';
+import { successionWarnings, type SuccessionWarning } from './service-product-succession';
 import { statusBadge } from './detail-primitives';
 import {
   agreementKnownVersions,
@@ -64,6 +67,40 @@ const loadVersionsOf: Record<ClosureObjectKind, () => Promise<ApiResult<KnownVer
     listCommercialPolicies('PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY').then(mapOutcome(policyKnownVersions)),
   CUSTOMER_SERVICE_RULE: () => listCommercialPolicies('CUSTOMER_SERVICE_RULE').then(mapOutcome(policyKnownVersions)),
 };
+
+// 服务产品收尾时要比形态，带形态的行只有目录读面有；与 loadVersionsOf 分开立，它交回的 KnownVersion 不带形态。
+const loadServiceProductRecords = () => listServiceProducts();
+
+type WarningsFor = (successor: KnownVersion, mode: 'cut' | 'retirement') => SuccessionWarning[];
+
+/**
+ * 服务产品收尾才有的两条提醒（service-product-succession.ts）：现读带形态的目录与这个产品的产品渠道设置，交给表单按选中的
+ * 后继算。读不到目录就不比形态；读不到渠道设置如实说没核。
+ */
+function ServiceProductClosureForm(props: Omit<Parameters<typeof ClosureForm>[0], 'warningsFor'>) {
+  const products = useLoaded(loadServiceProductRecords, { fresh: true });
+  const records = products?.kind === 'outcome' ? products.body.products : [];
+  const [mappings, setMappings] = useState<readonly ProductChannelMappingRecord[] | null | undefined>(undefined);
+  const objectId = props.target.objectId;
+  useEffect(() => {
+    let live = true;
+    void listProductChannelMappings({ q: objectId, pageSize: 200 }).then((answer) => {
+      if (live) setMappings(answer.kind === 'outcome' ? answer.body.mappings.filter((row) => row.productObjectId === objectId) : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [objectId]);
+  const recordOf = (version: string) =>
+    records.find((row) => row.objectId === props.target.objectId && row.scope === props.target.scope && row.version === version);
+  const warningsFor: WarningsFor = (successor, mode) => {
+    const old = recordOf(props.old.version);
+    const next = recordOf(successor.version);
+    if (old === undefined || next === undefined || mappings === undefined) return [];
+    return successionWarnings({ old, successor: next, mode, mappings, now: new Date() });
+  };
+  return <ClosureForm {...props} warningsFor={warningsFor} />;
+}
 
 function describeRange(row: KnownVersion): string {
   return `${formatInstant(row.effectiveStartsAt)} → ${row.effectiveEndsAt ? formatInstant(row.effectiveEndsAt) : '持续有效'}`;
@@ -130,6 +167,8 @@ export function ClosureBody({
               {'现在没有可以让这一版让位的后继。后继必须是同一对象、同一范围里「在用」、生效起点不早于这一版的另一个版本；' +
                 '需要的话先到发布页签发布新版本。'}
             </p>
+          ) : target.kind === 'SERVICE_PRODUCT' ? (
+            <ServiceProductClosureForm target={target} old={old!} successors={successors} onClose={onClose} onClosed={onClosed} />
           ) : (
             <ClosureForm target={target} old={old!} successors={successors} onClose={onClose} onClosed={onClosed} />
           )}
@@ -145,12 +184,15 @@ function ClosureForm({
   successors,
   onClose,
   onClosed,
+  warningsFor,
 }: {
   target: ClosureTarget;
   old: KnownVersion;
   successors: KnownVersion[];
   onClose: () => void;
   onClosed: () => void;
+  /** 只服务产品给：按选中的后继算形态与渠道接不接得上。 */
+  warningsFor?: WarningsFor;
 }) {
   const timeZone = currentDisplayTimeZone();
   const [draft, setDraft] = useState<ClosureDraft>(() => initialClosureDraft(successors, new Date(), timeZone));
@@ -161,6 +203,7 @@ function ClosureForm({
   const successor = successors.find((row) => row.version === draft.successor) ?? null;
   const mode = successor === null ? null : closureModeOf(old, successor);
   const problems = closureLocalProblems(draft, mode, timeZone);
+  const warnings = successor !== null && mode !== null && warningsFor ? warningsFor(successor, mode) : [];
   const locked = state.kind === 'submitting' || finished;
 
   const submit = async () => {
@@ -201,6 +244,30 @@ function ClosureForm({
             ? `${successor.version} 晚于 ${old.version} 起点：${old.version} 将截止在 ${formatInstant(successor.effectiveStartsAt)}，此前照旧可选，此后不再参选。`
             : `${successor.version} 与 ${old.version} 同一起点：${old.version} 将整版退役，此后不再参与新的选择。`}
         </p>
+      ) : null}
+      {/* 提醒、不拦：服务端不判形态与渠道接不接得上，收尾又是让旧版退场的唯一一条路。 */}
+      {warnings.length > 0 ? (
+        <ul className="flex flex-col gap-2 rounded border border-[color:var(--ds-status-warning-border)] bg-[color:var(--ds-status-warning-bg-subtle)] px-3 py-2" role="status">
+          {warnings.map((warning) => (
+            <li key={warning.key} className="flex flex-col items-start gap-1 type-body text-idpxyz-text">
+              <span>{warning.text}</span>
+              {warning.action ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="type-body"
+                  onClick={() => {
+                    const hash = warning.action!.hash;
+                    onClose();
+                    window.location.hash = hash;
+                  }}
+                >
+                  {warning.action.label}
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       ) : null}
       <Field label="收尾依据 *" path="reference" problems={problems}>
         <Input
@@ -274,9 +341,11 @@ function ClosureForm({
           message={closureConfirmMessage(mode)}
           extraContent={
             <ul className="type-body text-idpxyz-text flex flex-col gap-1">
-              {closureConfirmLines(target, old, successor, mode, draft, timeZone).map((line) => (
-                <li key={line}>{line}</li>
-              ))}
+              {[...closureConfirmLines(target, old, successor, mode, draft, timeZone), ...warnings.map((warning) => `提醒：${warning.text}`)].map(
+                (line) => (
+                  <li key={line}>{line}</li>
+                ),
+              )}
             </ul>
           }
           confirmLabel={`确认${versionClosureModeLabels[mode]}`}

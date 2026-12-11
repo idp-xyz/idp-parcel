@@ -143,8 +143,13 @@ func buildCustomsAdmissionOrchestration(db *bentopg.DB) (customsAdmissionOrchest
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: customs action admission judgements: %w", err)
 	}
+	caseRequirements, err := ccpostgres.NewCaseRequirementView(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: customs case requirement view: %w", err)
+	}
 	judge, err := customsapp.NewJudgeActionAdmissionHandler(customsapp.JudgeActionAdmissionDeps{
 		Zones:                zoneView,
+		CaseRequirements:     caseRequirements,
 		Scopes:               scopes,
 		Restrictions:         restrictions,
 		InternalRestrictions: internalRestrictions,

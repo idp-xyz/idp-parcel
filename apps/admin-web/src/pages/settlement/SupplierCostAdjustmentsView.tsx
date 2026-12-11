@@ -10,6 +10,8 @@ import { useRegisterRead } from '../use-register-read';
 import { formatMoney } from './ops-ui';
 import { namedRef, type PartyNames } from './party-names';
 import { operatorWords } from './supplier-bills';
+import type { OperatorNames } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import {
   adjustmentKindLabels,
   adjustmentNameOf,
@@ -19,7 +21,11 @@ import {
 
 const info = moduleInfoById['supplier-bills'];
 
-function columns(names: PartyNames, onWithdraw: (row: SupplierCostAdjustmentRecord) => void): ListColumn<SupplierCostAdjustmentRecord>[] {
+function columns(
+  names: PartyNames,
+  operatorNames: OperatorNames,
+  onWithdraw: (row: SupplierCostAdjustmentRecord) => void,
+): ListColumn<SupplierCostAdjustmentRecord>[] {
   return [
     {
       id: 'adjustment',
@@ -44,7 +50,7 @@ function columns(names: PartyNames, onWithdraw: (row: SupplierCostAdjustmentReco
             <StatusPill label="已撤下" tone="muted" />
             <span className="text-idpxyz-textMuted">{row.withdrawalReason}</span>
             <span className="text-idpxyz-textMuted">
-              {operatorWords(row.withdrawnBy)} · {formatInstant(row.withdrawnAt)}
+              {operatorWords(row.withdrawnBy, operatorNames)} · {formatInstant(row.withdrawnAt)}
             </span>
           </div>
         ) : (
@@ -106,7 +112,7 @@ function columns(names: PartyNames, onWithdraw: (row: SupplierCostAdjustmentReco
       className: 'w-[180px]',
       render: (row) => (
         <div className="flex flex-col gap-0.5 type-caption">
-          <span className="text-idpxyz-text">{operatorWords(row.enteredBy)}</span>
+          <span className="text-idpxyz-text">{operatorWords(row.enteredBy, operatorNames)}</span>
           <span className="text-idpxyz-textMuted">{formatInstant(row.registeredAt)}</span>
         </div>
       ),
@@ -120,6 +126,7 @@ function columns(names: PartyNames, onWithdraw: (row: SupplierCostAdjustmentReco
  */
 export function SupplierCostAdjustmentsView({ names, onWithdraw }: { names: PartyNames; onWithdraw: (row: SupplierCostAdjustmentRecord) => void }) {
   const [parcel, setParcel] = useState('');
+  const operatorNames = useOperatorNames();
   const settled = useSettledKeyword(parcel);
   const read = useCallback(() => listSupplierCostAdjustments(settled), [settled]);
   const { answer, reload } = useRegisterRead(read);
@@ -131,7 +138,7 @@ export function SupplierCostAdjustmentsView({ names, onWithdraw }: { names: Part
       description="承运商按实测改了计费依据、或加了附加费时，照它的通知登一笔。登了之后供应商账单的行可以点名它，审核通过即成应付，进这件包裹的毛利。"
       search={{ value: parcel, onChange: setParcel, placeholder: '按包裹号只看一件的（填完整包裹号）' }}
       filterSummary={answer?.kind === 'outcome' ? `${rows.length} 笔${settled.trim() ? '' : '，近的在前'}` : undefined}
-      columns={columns(names, onWithdraw)}
+      columns={columns(names, operatorNames, onWithdraw)}
       rows={rows}
       rowKey={(row) => row.version}
       emptyRowsNote="这件包裹没有登过调整成本"

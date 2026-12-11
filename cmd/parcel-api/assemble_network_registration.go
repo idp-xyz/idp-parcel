@@ -6,6 +6,7 @@ import (
 
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	networkhttp "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/http"
@@ -147,5 +148,18 @@ func buildNetworkCatalogRegistrationOrchestration(db *bentopg.DB) (transactional
 	if err != nil {
 		return transactionalNetworkCatalogRegistration{}, fmt.Errorf("parcel-api: network catalog registration: %w", err)
 	}
-	return transactionalNetworkCatalogRegistration{transactor: db.Transactor(), inner: registration.WithEnabledCountries(enabledCountries)}, nil
+	// 「网络定义已登记」交接口与登记册同一只 db，信封因此落在事务包装给的同一笔环境事务里：停在网络定义没登上、
+	// 判不出可达性的委托等的就是这封信。
+	store, err := outbox.NewStore(db)
+	if err != nil {
+		return transactionalNetworkCatalogRegistration{}, fmt.Errorf("parcel-api: network outbox store: %w", err)
+	}
+	registered, err := nrpostgres.NewOutboxNetworkDefinitionRegisteredHandoff(db, store, systemClock{})
+	if err != nil {
+		return transactionalNetworkCatalogRegistration{}, fmt.Errorf("parcel-api: network definition registered handoff: %w", err)
+	}
+	return transactionalNetworkCatalogRegistration{
+		transactor: db.Transactor(),
+		inner:      registration.WithEnabledCountries(enabledCountries).WithRegisteredHandoff(registered),
+	}, nil
 }

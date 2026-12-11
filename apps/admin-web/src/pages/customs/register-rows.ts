@@ -1,7 +1,15 @@
-// 凭证 / 税费付款事项 / 税费付款核对三册读签的行判读。抽成纯函数是为了让「哪一格不得被译顺」能在 run-tests 里钉住：
+// 凭证 / 税费付款事项 / 税费付款核对 / 两条门禁规则各册读签的行判读。抽成纯函数是为了让「哪一格不得被译顺」能在 run-tests 里钉住：
 // 页面组件只管取数与呈现，判读全在这里。状态码的中文经 vocabulary/status.ts 的 labelFor 取。
 
-import type { ClosureObligationItemRecord, CredentialRecord, DutyCollaborationRecord, DutyVerificationRecord } from './api';
+import type {
+  ClosureObligationItemRecord,
+  CredentialRecord,
+  DutyCollaborationRecord,
+  DutyPaymentGateRuleRecord,
+  DutyVerificationRecord,
+  GateRuleKeyRecord,
+  WeightDiscrepancyGateRuleRecord,
+} from './api';
 import { formatInstant, formatRange } from '../catalogue-view';
 import { labelFor } from '../../vocabulary/status';
 
@@ -106,4 +114,48 @@ export function supersededObligationVersions(items: readonly ClosureObligationIt
     if (!seen || Date.parse(item.appliesFrom) > Date.parse(seen.appliesFrom)) latest.set(item.obligation, item);
   }
   return new Set(items.filter((item) => latest.get(item.obligation) !== item));
+}
+
+// —— 两条门禁规则：每把键（申报范围、检查哪一步、监管程序）一条，登过不改，所以没有版本列。登记人由页面按操作者姓名表示成人名，
+// 这里只留原引用；没记的行留空串，页面写「未记录」。
+
+function gateRuleKeyValues(record: GateRuleKeyRecord): Record<string, string> {
+  return {
+    scope: record.scope === '*' ? '全部报关批次' : record.scope,
+    action: labelFor(record.action),
+    actionCode: record.action,
+    boundary: record.boundary,
+    registeredAt: formatInstant(record.registeredAt),
+    registeredBy: record.registeredBy ?? '',
+  };
+}
+
+/** 一个接受集合的说法：各取值的中文词，覆盖那一轴的 PARTIAL 取 duty-coverage 那一册的「部分覆盖」。 */
+function acceptedWords(values: readonly string[], scope?: string): string {
+  return values.map((value) => labelFor(value, scope)).join('、');
+}
+
+export function dutyPaymentGateRuleRows(records: DutyPaymentGateRuleRecord[]): RegisterRow[] {
+  return records.map((record) => ({
+    // 行键循库主键 (tenant, scope_ref, action, boundary_ref)。
+    key: `duty-rule:${record.scope}:${record.action}:${record.boundary}`,
+    values: {
+      ...gateRuleKeyValues(record),
+      rule: record.notAPrecondition ? '税费付款不是这一步的前提' : '要看税费付款核对的结果',
+      coverage: record.notAPrecondition ? '—' : acceptedWords(record.acceptCoverage, 'duty-coverage'),
+      delta: record.notAPrecondition ? '—' : acceptedWords(record.acceptDelta),
+      validity: record.notAPrecondition ? '—' : acceptedWords(record.acceptValidity),
+    },
+  }));
+}
+
+export function weightDiscrepancyGateRuleRows(records: WeightDiscrepancyGateRuleRecord[]): RegisterRow[] {
+  return records.map((record) => ({
+    key: `weight-rule:${record.scope}:${record.action}:${record.boundary}`,
+    values: {
+      ...gateRuleKeyValues(record),
+      // 容差缺了就显缺席，不补零：零容差是租户要明说的取值，不是缺省。
+      rule: record.notAPrecondition ? '不比毛重' : `实测与申报毛重之差不超过 ${record.maxDelta ?? '—'} ${record.unit ?? ''}`.trimEnd(),
+    },
+  }));
 }

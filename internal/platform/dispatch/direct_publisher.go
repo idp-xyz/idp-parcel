@@ -27,8 +27,9 @@ type Consumer interface {
 // 派发器可以重新认领同一条，那是真正的并发重复处理——inbox 挡得住副作用，两边仍
 // 白跑。这条约束是直投特有的，broker 下 Publish 只等 broker 应答，不等消费者。
 type DirectPublisher struct {
-	routes  map[eventing.EventType]Consumer
-	timeout time.Duration
+	routes   map[eventing.EventType]Consumer
+	terminal map[eventing.EventType]struct{}
+	timeout  time.Duration
 }
 
 // NewDirectPublisher 装配路由表。
@@ -40,10 +41,15 @@ type DirectPublisher struct {
 // timeout 必须显式给出且不超过租约的一半。不设默认与 Config 其余节奏参数同理——它
 // 约束的是进程资源与重试节奏，没有哪个值对所有部署都对。取一半而不是「小于租约」：
 // 认领与定稿本身也要时间，投递占满剩下的全部就等于没有余量。
+//
+// terminal 是组合根登的终局事实：本产品发出、而产品里没有哪个上下文消费的事件类型。这几类送到零个订阅者就算送到，Publish
+// 答 nil，派发落 PUBLISHED、不停放；只有既不在路由表、也不在这里的类型才撞 ErrNoSubscriber——那才是装配漏了。同一类既有路
+// 又登为终局，构造即拒：两处说法相反，不让哪一处悄悄赢。
 func NewDirectPublisher(
 	routes map[eventing.EventType]Consumer,
 	timeout time.Duration,
 	config Config,
+	terminal ...eventing.EventType,
 ) (*DirectPublisher, error) {
 	if err := config.validate(); err != nil {
 		return nil, err
@@ -68,12 +74,27 @@ func NewDirectPublisher(
 	for eventType, consumer := range routes {
 		table[eventType] = consumer
 	}
-	return &DirectPublisher{routes: table, timeout: timeout}, nil
+	terminalSet := make(map[eventing.EventType]struct{}, len(terminal))
+	for _, eventType := range terminal {
+		if eventType == "" {
+			return nil, errors.New("dispatch: a terminal event type must be named")
+		}
+		if _, routed := table[eventType]; routed {
+			return nil, fmt.Errorf("dispatch: %q is both routed and declared terminal", eventType)
+		}
+		if _, repeated := terminalSet[eventType]; repeated {
+			return nil, fmt.Errorf("dispatch: terminal event type %q is declared twice", eventType)
+		}
+		terminalSet[eventType] = struct{}{}
+	}
+	return &DirectPublisher{routes: table, terminal: terminalSet, timeout: timeout}, nil
 }
 
 var _ eventing.Publisher = (*DirectPublisher)(nil)
 
 // Publish 把一份信封投给它的订阅者。
+//
+// 登为终局事实的类型没有订阅者，答 nil：送到零个订阅者就是它的送到。
 //
 // 三种不成功各自成格：没有订阅者（ErrNoSubscriber，装配漏了这一类）、结果不确定
 // （ErrPublishUncertain，超时或取消——消费门事务可能已经提交，重投会真的造成重复
@@ -82,6 +103,9 @@ var _ eventing.Publisher = (*DirectPublisher)(nil)
 func (publisher *DirectPublisher) Publish(ctx context.Context, envelope eventing.Envelope) error {
 	consumer, subscribed := publisher.routes[envelope.Type]
 	if !subscribed {
+		if _, terminal := publisher.terminal[envelope.Type]; terminal {
+			return nil
+		}
 		return fmt.Errorf("%w: %q", ErrNoSubscriber, envelope.Type)
 	}
 

@@ -339,6 +339,20 @@ type ReviewCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[TransportPreparationCatalogueRow], error)
+	// ListOpenDeliveryTasks 上列开着的末端派送任务（OpenDeliveryTaskPages），ListDeliveredAttempts 上列至少有一件妥投的派送尝试
+	// （DeliveredAttemptPages）：手工登派送结果与有效交付时挑一行带进表单。
+	ListOpenDeliveryTasks(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[OpenDeliveryTaskRow], error)
+	ListDeliveredAttempts(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[DeliveredAttemptRow], error)
 	// ListDeliveryDispatchPendings 上列派送待形成册里待形成的那几件（ADR-0230 决定三）。缺省序与按册重问读的是同一个次序：
 	// 运营人员看到的清单头上就是重问会先去问的那几件。
 	ListDeliveryDispatchPendings(

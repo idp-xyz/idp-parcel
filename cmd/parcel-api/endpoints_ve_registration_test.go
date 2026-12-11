@@ -10,5 +10,8 @@ func init() {
 		disclosurePolicyRegistration:         unwiredDisclosurePolicyRegistration{},
 		exceptionDisclosureRulesRegistration: unwiredExceptionDisclosureRulesRegistration{},
 		conflictSignalRuleRegistration:       unwiredConflictSignalRuleRegistration{},
+		departureGateSignalRuleRegistration:  unwiredDepartureGateSignalRuleRegistration{},
+		materialReceiptRegistration:          unwiredMaterialReceiptRegistration{},
+		materialReceiptRevocation:            unwiredMaterialReceiptRevocation{},
 	})
 }

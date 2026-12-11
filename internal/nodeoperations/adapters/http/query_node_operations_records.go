@@ -240,6 +240,11 @@ func serveUnidentifiedItems(
 			mark := row.Mark
 			body.ExternalMark = &mark
 		}
+		if row.SupplementaryMark != "" {
+			body.MarkSupplement = &markSupplementBody{
+				Mark: row.SupplementaryMark, RecordedBy: row.SupplementRecordedBy, Basis: row.SupplementBasis,
+			}
+		}
 		bodies = append(bodies, body)
 	}
 	// units 是按实物那一册不带条件的第一页：本次的翻页、排序、筛选与 q 属于 items 那一册，不套到它头上；它的位置与总数在
@@ -389,6 +394,16 @@ type unidentifiedItemBody struct {
 	deliveryScopeCheckFields
 	DeliveryScopeBasis   *deliveryScopeBasisDocument `json:"deliveryScopeBasis,omitempty"`
 	AssignedHandoverNote string                      `json:"assignedHandoverNote,omitempty"`
+	// markSupplement 只在这一版来源带补录时出现（node-operations「补录货物上的号码」）：补录的号、补录人与所凭依据。externalMark 照旧
+	// 是送站时原样扫到的号，两样分开给；此刻身份核对问的是补录的号。
+	MarkSupplement *markSupplementBody `json:"markSupplement,omitempty"`
+}
+
+// markSupplementBody 是一次补录的三格，成套出现。
+type markSupplementBody struct {
+	Mark       string `json:"mark"`
+	RecordedBy string `json:"recordedBy"`
+	Basis      string `json:"basis"`
 }
 
 type consolidationUnitListResponse struct {

@@ -130,6 +130,17 @@ type CommissionAdoptionResult struct {
 	continuation       string
 	withdrawal         ports.SegmentCommissionAdoptionWithdrawalRecord
 	hasWithdrawal      bool
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（输入层面的拒绝才有）。
+func (result CommissionAdoptionResult) NotAcceptedCause() string { return result.cause }
+func (result CommissionAdoptionResult) NotAcceptedField() string { return result.field }
+
+func commissionAdoptionNotAccepted(cause, field string) CommissionAdoptionResult {
+	return CommissionAdoptionResult{outcome: CommissionAdoptionNotAccepted, cause: cause, field: field}
 }
 
 func (result CommissionAdoptionResult) Outcome() CommissionAdoptionOutcome {
@@ -218,19 +229,19 @@ func (handler *AdoptSegmentCommissionHandler) Adopt(
 ) (CommissionAdoptionResult, error) {
 	segmentRef, err := domain.NewFulfillmentSegmentReference(command.Segment)
 	if err != nil {
-		return CommissionAdoptionResult{outcome: CommissionAdoptionNotAccepted}, nil
+		return commissionAdoptionNotAccepted("运输段标识不成立", "segment"), nil
 	}
 	commissionRef, err := domain.NewTransportCommissionReference(command.Commission)
 	if err != nil {
-		return CommissionAdoptionResult{outcome: CommissionAdoptionNotAccepted}, nil
+		return commissionAdoptionNotAccepted("运输委托标识不成立", "commission"), nil
 	}
 	provider, err := domain.NewServiceProviderReference(command.Provider)
 	if err != nil {
-		return CommissionAdoptionResult{outcome: CommissionAdoptionNotAccepted}, nil
+		return commissionAdoptionNotAccepted("服务方标识不成立", "provider"), nil
 	}
 	adoptedBy, err := domain.OptionalRegistrantReference(command.AdoptedBy)
 	if err != nil {
-		return CommissionAdoptionResult{outcome: CommissionAdoptionNotAccepted}, nil
+		return commissionAdoptionNotAccepted("采用人标识不成立", "adoptedBy"), nil
 	}
 	digest, err := domain.CanonicalizeSegmentCommissionAdoptionPayload(command.Commission, command.Provider)
 	if err != nil {
@@ -373,7 +384,7 @@ func (handler *AdoptSegmentCommissionHandler) nextGeneration(
 	}
 	if !withdrawn {
 		if command.AfterGeneration != 0 {
-			return 0, CommissionAdoptionResult{outcome: CommissionAdoptionNotAccepted}, nil
+			return 0, commissionAdoptionNotAccepted("这一段从没解除过采用，不该带接在哪一代之后", "afterGeneration"), nil
 		}
 		return 1, CommissionAdoptionResult{}, nil
 	}
@@ -412,7 +423,7 @@ func refusedCommissionAdoption(
 	case errors.Is(err, domain.ErrSegmentStartedBeforeCommission):
 		return CommissionAdoptionResult{outcome: CommissionAdoptionSegmentStartedBeforeCommission}
 	default:
-		return CommissionAdoptionResult{outcome: CommissionAdoptionNotAccepted}
+		return commissionAdoptionNotAccepted("这一段或这份委托的内容判不过采用", "")
 	}
 }
 

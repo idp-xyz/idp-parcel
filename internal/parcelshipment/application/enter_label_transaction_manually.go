@@ -66,7 +66,7 @@ func (handler *ManualLabelTransactionHandler) EstablishManually(
 	command EstablishLabelTransactionManuallyCommand,
 ) (LabelTransactionResult, error) {
 	if strings.TrimSpace(command.Entry.EnteredBy) == "" {
-		return LabelTransactionResult{outcome: LabelTransactionNotAccepted}, nil
+		return labelTransactionNotAccepted("录入人没认出来", ""), nil
 	}
 	result, err := handler.deps.Steps.Establish(ctx, command.Establishment)
 	if err != nil || result.Outcome() != LabelTransactionApplied {
@@ -84,7 +84,7 @@ func (handler *ManualLabelTransactionHandler) RecordChannelResultManually(
 	command RecordLabelChannelResultManuallyCommand,
 ) (LabelTransactionResult, error) {
 	if strings.TrimSpace(command.Entry.EnteredBy) == "" || strings.TrimSpace(command.Entry.Original) == "" {
-		return LabelTransactionResult{outcome: LabelTransactionNotAccepted}, nil
+		return labelTransactionNotAccepted("人工录入时录入人与所凭原件要一起记下", "original"), nil
 	}
 	result, err := handler.deps.Steps.RecordChannelResult(ctx, command.Result)
 	if err != nil || result.Outcome() != LabelTransactionApplied {

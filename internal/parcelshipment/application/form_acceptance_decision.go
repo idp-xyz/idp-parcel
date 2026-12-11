@@ -102,9 +102,12 @@ type FormAcceptanceDecisionDeps struct {
 	Requests     ports.ShipmentRequestRepository
 	Commercial   ports.CommercialBasisResolver
 	Reachability ports.ReachabilityRevalidator
-	Judgments    ports.RecordedJudgmentReader
-	Recorder     ports.AcceptanceJudgmentRecorder
-	Release      ports.PreAcceptanceControlRelease
+	// Rejudge 是重校答`已换代`或`判断未找回`时重新请求判断的那一口，与可达性那一步问的是同一个权威。没接时
+	// 两格照旧停下交回原因。
+	Rejudge   ports.ReachabilityAssessor
+	Judgments ports.RecordedJudgmentReader
+	Recorder  ports.AcceptanceJudgmentRecorder
+	Release   ports.PreAcceptanceControlRelease
 	// Refusals 是释放未受理册：拒绝或停进`等待受控补充`之后随附释放被提供方确定不受理时记在这里交人处理。
 	Refusals ports.ControlReleaseRefusalRegister
 	// RefusalHandlings 只有接受链开头放被取代各版那一步读：提供方对某一笔确定不受理、而那一笔人已处理（核对后在结算侧放掉，或标记已在别处
@@ -207,13 +210,14 @@ func (handler *FormAcceptanceDecisionHandler) Handle(
 	}
 	// 可达性判断同属提交前重校窗口（`AT-PS-037`）：判断形成后网络视图换代的，原结果不再
 	// 用于接受。提交后的视图变化不追溯——已决定的委托在上面的早退分支就交回了历史决定。
-	reachabilityStall, err := handler.revalidateReachability(ctx, command, recorded.Reachability)
+	current, reachabilityStall, err := handler.revalidateReachability(ctx, command, request, recorded.Reachability)
 	if err != nil {
 		return FormAcceptanceDecisionResult{}, err
 	}
 	if reachabilityStall != PendingReasonNone {
 		return handler.undecided(ctx, command, reachabilityStall, request.State()), nil
 	}
+	recorded.Reachability = current
 
 	checks, err := assembleChecks(recorded, basis.PendingRoutingAllowance())
 	if err != nil {
@@ -512,51 +516,141 @@ func pendingReasonFor(decided domain.ShipmentRequest) JudgmentPendingReason {
 	}
 }
 
-// revalidateReachability 在提交决定前逐项核对已记录的可达性判断是否仍基于当前网络视图。
+// revalidateReachability 在提交决定前逐项核对已记录的可达性判断是否仍基于当前网络视图，交回本轮该用的那一组判断。
 // 逐项而不是抽一项：判断按成员各自形成，任何一项被推翻，整份版本的接受语言就缺了一块。
-// 零值原因表示全部仍然当前。
+// 零值原因表示全部可用。
 //
 // 时点取自那一份判断自己：重校核对的是「它形成时的依据还在不在」，拿本轮的新时点去问，
 // 问到的就是另一次判断。
+//
+// `已换代`与`判断未找回`就地重判：两格的恢复动作都是重新请求判断，停下交回原因只会落进内部重试，而重试同一次
+// 重校答的还是同一格，信封烧完预算就丢了，委托再没有东西推它。重判得来的判断顶替原判记到任务上，本轮用它往下走。
 func (handler *FormAcceptanceDecisionHandler) revalidateReachability(
 	ctx context.Context,
 	command FormAcceptanceDecisionCommand,
+	request domain.ShipmentRequest,
 	judgments []domain.ReachabilityJudgment,
-) (JudgmentPendingReason, error) {
-	for _, judgment := range judgments {
+) ([]domain.ReachabilityJudgment, JudgmentPendingReason, error) {
+	current := append([]domain.ReachabilityJudgment(nil), judgments...)
+	for index, judgment := range current {
 		// 不适用没有网络判断可核对。面单渠道服务不要求端到端网络判断，network-routing 不落这一支，
 		// 判断标识因此是空的。拿空标识派生关联再去重校，查无此判断，会对着本不该问的问题无休止内部重试。
 		// 重校只留给真正形成过的三值判断；这一支的接受语言仍是「通过」。
 		if judgment.Value() == domain.ReachabilityNotApplicable {
 			continue
 		}
-		revalidation, err := handler.deps.Reachability.RevalidateReachabilityJudgment(ctx, ports.ReachabilityRevalidationQuery{
-			Identity:          command.Identity,
-			ShipmentRequestID: command.ShipmentRequestID,
-			SubmissionVersion: command.SubmissionVersion,
-			DeclaredParcelID:  judgment.DeclaredParcelID(),
-			AsOf:              judgment.AsOf(),
-			JudgmentID:        judgment.JudgmentID(),
-		})
+		stall, err := handler.revalidateOne(ctx, command, judgment)
 		if err != nil {
-			return ReachabilityRevalidationUnavailable, nil
+			return nil, PendingReasonNone, err
 		}
-		switch revalidation.Outcome {
-		case ports.ReachabilityJudgmentStillCurrent:
-		case ports.ReachabilityJudgmentSuperseded:
-			return ReachabilityJudgmentSuperseded, nil
-		case ports.ReachabilityRevalidationJudgmentNotFound:
-			return ReachabilityRevalidationJudgmentNotFound, nil
-		case ports.ReachabilityRevalidationUndetermined:
-			return ReachabilityRevalidationUndetermined, nil
-		case ports.ReachabilityRevalidationInputNotAccepted:
-			return ReachabilityRevalidationInputNotAccepted, nil
-		default:
-			// 逐取值分派，不留兜底：端口日后新增一个取值时这里报错，而不是静默归入某一格。
-			return PendingReasonNone, ErrUnexpectedRevalidationOutcome
+		if stall == PendingReasonNone {
+			continue
 		}
+		if !rejudgeable(stall) || handler.deps.Rejudge == nil || judgment.JudgmentID().String() == "" {
+			return nil, stall, nil
+		}
+		fresh, stall, err := handler.rejudge(ctx, command, request, judgment)
+		if err != nil {
+			return nil, PendingReasonNone, err
+		}
+		if stall != PendingReasonNone {
+			return nil, stall, nil
+		}
+		current[index] = fresh
 	}
-	return PendingReasonNone, nil
+	return current, PendingReasonNone, nil
+}
+
+// revalidateOne 问一份判断是否仍然当前，零值原因表示仍然当前。
+func (handler *FormAcceptanceDecisionHandler) revalidateOne(
+	ctx context.Context,
+	command FormAcceptanceDecisionCommand,
+	judgment domain.ReachabilityJudgment,
+) (JudgmentPendingReason, error) {
+	revalidation, err := handler.deps.Reachability.RevalidateReachabilityJudgment(ctx, ports.ReachabilityRevalidationQuery{
+		Identity:          command.Identity,
+		ShipmentRequestID: command.ShipmentRequestID,
+		SubmissionVersion: command.SubmissionVersion,
+		DeclaredParcelID:  judgment.DeclaredParcelID(),
+		AsOf:              judgment.AsOf(),
+		JudgmentID:        judgment.JudgmentID(),
+	})
+	if err != nil {
+		return ReachabilityRevalidationUnavailable, nil
+	}
+	switch revalidation.Outcome {
+	case ports.ReachabilityJudgmentStillCurrent:
+		return PendingReasonNone, nil
+	case ports.ReachabilityJudgmentSuperseded:
+		return ReachabilityJudgmentSuperseded, nil
+	case ports.ReachabilityRevalidationJudgmentNotFound:
+		return ReachabilityRevalidationJudgmentNotFound, nil
+	case ports.ReachabilityRevalidationUndetermined:
+		return ReachabilityRevalidationUndetermined, nil
+	case ports.ReachabilityRevalidationInputNotAccepted:
+		return ReachabilityRevalidationInputNotAccepted, nil
+	default:
+		// 逐取值分派，不留兜底：端口日后新增一个取值时这里报错，而不是静默归入某一格。
+		return PendingReasonNone, ErrUnexpectedRevalidationOutcome
+	}
+}
+
+// rejudgeable 答这一格的恢复动作是不是重新请求判断。
+func rejudgeable(reason JudgmentPendingReason) bool {
+	return reason == ReachabilityJudgmentSuperseded || reason == ReachabilityRevalidationJudgmentNotFound
+}
+
+// rejudge 就被推翻的那一份重新请求判断，并把新判断顶替原判记到任务上。
+//
+// 版本、成员、时点与解析都取原判的：时点按提交接收形成，同一版本不变，重判问的是同一个问题在当前网络视图下的答案；
+// 解析在上面已核过与本轮采用的一致。关联由适配器从被顶替的标识派生（ReachabilityRequest.Supersedes），所以要的
+// 只是把它带上。
+//
+// 重判也可能形不成判断：网络定义此刻答`未配置`的，照可达性那一步的办法先把等待态落库，等登记信封来重驱；其余格
+// 照那张表交回原因。新判断形成时视图就是当前的，不再重校一次。
+func (handler *FormAcceptanceDecisionHandler) rejudge(
+	ctx context.Context,
+	command FormAcceptanceDecisionCommand,
+	request domain.ShipmentRequest,
+	superseded domain.ReachabilityJudgment,
+) (domain.ReachabilityJudgment, JudgmentPendingReason, error) {
+	none := domain.ReachabilityJudgment{}
+	var geo domain.CarriedGeoProjection
+	if version, ok := request.SubmissionVersionByID(command.SubmissionVersion); ok {
+		geo = version.GeoProjection()
+	}
+	assessment, err := handler.deps.Rejudge.AssessParcelReachability(ctx, ports.ReachabilityRequest{
+		Identity:          command.Identity,
+		ShipmentRequestID: command.ShipmentRequestID,
+		SubmissionVersion: command.SubmissionVersion,
+		DeclaredParcelID:  superseded.DeclaredParcelID(),
+		AsOf:              superseded.AsOf(),
+		Resolution:        superseded.FormedUnderResolution(),
+		Geo:               geo,
+		Supersedes:        superseded.JudgmentID(),
+	})
+	if err != nil {
+		return none, ReachabilityAuthorityUnavailable, nil
+	}
+	if assessment.Outcome != ports.ReachabilityAssessed {
+		stall, ok := reachabilityStallReasons[assessment.Outcome]
+		if !ok {
+			return none, PendingReasonNone, ErrUnexpectedAssessmentOutcome
+		}
+		reason, _, err := awaitOperatorRegistration(
+			ctx, handler.deps.Requests, command.Identity, command.SubmissionVersion, stall)
+		if err != nil {
+			return none, PendingReasonNone, err
+		}
+		return none, reason, nil
+	}
+	fresh := assessment.Judgment.FormedUnder(superseded.FormedUnderResolution())
+	if err := handler.deps.Recorder.ReplaceReachabilityJudgment(
+		ctx, command.Identity.TenantID(), command.ShipmentRequestID, command.SubmissionVersion,
+		superseded.JudgmentID(), fresh); err != nil {
+		return none, JudgmentNotRecorded, nil
+	}
+	return fresh, PendingReasonNone, nil
 }
 
 // releaseIfRejected 在拒绝越过提交边界后按原关联解除资金控制，并在解除没能确定完成时交回

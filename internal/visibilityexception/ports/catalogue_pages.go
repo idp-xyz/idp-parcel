@@ -163,6 +163,9 @@ var ClaimAuthorizationCataloguePages = keyedCataloguePages("visibility-catalogue
 // 主键去掉租户段后不剩一段可作标识，就拿行上的信号种类当标识——一租户一行之下它在租户内唯一，任何次序排出来都是同一页。
 var ConflictSignalRuleCataloguePages = keyedCataloguePages("visibility-catalogues/CONFLICT_SIGNAL_RULE", "signalKind")
 
+// DepartureGateSignalRuleCataloguePages 是出发门禁阻断信号规则册（kind=DEPARTURE_GATE_SIGNAL_RULE）的声明，判据同冲突信号规则册。
+var DepartureGateSignalRuleCataloguePages = keyedCataloguePages("visibility-catalogues/DEPARTURE_GATE_SIGNAL_RULE", "signalKind")
+
 func versionCataloguePages(name string) *cataloguepage.Catalogue {
 	return cataloguepage.MustCatalogue(cataloguepage.Spec{
 		Name: name,

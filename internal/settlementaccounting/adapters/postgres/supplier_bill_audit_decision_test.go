@@ -34,6 +34,7 @@ func rangedAudit(t *testing.T, claim, line, decision string, verdict domain.Audi
 		TenantID: saTenant(t, "tenant-1"), Claim: saValue(t, domain.NewBillClaimID, claim),
 		Version: saValue(t, domain.NewBillClaimVersion, "v1"), Line: saValue(t, domain.NewBillLineReference, line),
 		Decision: saValue(t, domain.NewAuditDecisionID, decision), Verdict: verdict, Range: span,
+		Actor: saValue(t, domain.NewAuditorReference, stackAuditor),
 	}
 	if basis != "" {
 		command.Basis = saValue(t, domain.NewAuditBasisReference, basis)
@@ -94,7 +95,7 @@ func TestRangedAuditDecisionsAreKeptDisjointOnTheLine(t *testing.T) {
 	legacy := application.AuditBillLineCommand{
 		TenantID: saTenant(t, "tenant-1"), Claim: saValue(t, domain.NewBillClaimID, "claim-1"),
 		Version: saValue(t, domain.NewBillClaimVersion, "v1"), Line: saValue(t, domain.NewBillLineReference, "L1"),
-		Payable: saValue(t, domain.NewPayableID, "payable-legacy"),
+		Payable: saValue(t, domain.NewPayableID, "payable-legacy"), Actor: saValue(t, domain.NewAuditorReference, stackAuditor),
 	}
 	if outcome, _ := stack.audit(t, legacy); outcome != "RANGE_ALREADY_DECIDED" {
 		t.Fatalf("旧载荷整行通过 = %s", outcome)
@@ -108,8 +109,8 @@ func TestRangedAuditDecisionsAreKeptDisjointOnTheLine(t *testing.T) {
 	decisions := make([]domain.BillLineAuditDecision, 0, len(records))
 	for _, record := range records {
 		decisions = append(decisions, record.Decision)
-		if record.Decision.Auditor().String() != "auditor-1" {
-			t.Fatalf("决定 %s 没记审核授权方", record.Key.Decision)
+		if record.Decision.Auditor().String() != stackAuditor {
+			t.Fatalf("决定 %s 没记提交的审核人", record.Key.Decision)
 		}
 	}
 	if tally := domain.TallyLineDecisions(1000, decisions); tally != (domain.LineAuditTally{PassedMinor: 700, RejectedMinor: 300}) {
@@ -463,7 +464,7 @@ func TestALegacyAuditReplaysAgainstABackfilledPayable(t *testing.T) {
 		return application.AuditBillLineCommand{
 			TenantID: saTenant(t, "tenant-1"), Claim: saValue(t, domain.NewBillClaimID, "claim-1"),
 			Version: saValue(t, domain.NewBillClaimVersion, "v1"), Line: saValue(t, domain.NewBillLineReference, "L1"),
-			Payable: saValue(t, domain.NewPayableID, payable),
+			Payable: saValue(t, domain.NewPayableID, payable), Actor: saValue(t, domain.NewAuditorReference, stackAuditor),
 		}
 	}
 	first, formed := stack.audit(t, legacy("payable-1"))

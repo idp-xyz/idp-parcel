@@ -181,9 +181,14 @@ func (double *costViewDouble) LoadExpectedCostSuccessor(
 	return domain.SupplierCostVersionID{}, false, nil
 }
 
+// testAuditor 是夹具在审核授权册上登的那位操作者；审核命令默认由他提交。
+const testAuditor = "issuer-1#auditor-1"
+
 type authorityViewDouble struct {
 	configured bool
 	err        error
+	// auditor 为空时答 testAuditor；给了就答它，用来看早先登的非操作者那一行。
+	auditor string
 }
 
 func (double *authorityViewDouble) LoadSupplierAuditAuthority(
@@ -198,7 +203,11 @@ func (double *authorityViewDouble) LoadSupplierAuditAuthority(
 	if !double.configured {
 		return domain.AuditorReference{}, false, nil
 	}
-	auditor, err := domain.NewAuditorReference("auditor-1")
+	value := double.auditor
+	if value == "" {
+		value = testAuditor
+	}
+	auditor, err := domain.NewAuditorReference(value)
 	return auditor, true, err
 }
 

@@ -54,6 +54,22 @@ type DirectOperatingRederiveRequests interface {
 	) error
 }
 
+// SegmentRederiveClaim 是认领到的一段：它的采用、关段或发生项变了，走过它的包裹要按当前判据重算。
+type SegmentRederiveClaim struct {
+	Tenant  domain.TenantID
+	Segment string
+}
+
+// SegmentRederiveRequests 是重算请求册上按段的那一路：一段一行，重算之前再变一次不排第二份。
+type SegmentRederiveRequests interface {
+	// RequestSegmentRederive 记下这一段要重算，与那一次变化同一事务。
+	RequestSegmentRederive(ctx context.Context, tenant domain.TenantID, segment string, at time.Time) error
+	// ClaimSegmentRederive 认领请求最早的、别的事务没持着的一段；没有答 false。
+	ClaimSegmentRederive(ctx context.Context) (SegmentRederiveClaim, bool, error)
+	// FinishSegmentRederive 在认领的事务里删掉这一段的请求。
+	FinishSegmentRederive(ctx context.Context, claim SegmentRederiveClaim) error
+}
+
 // DirectOperatingRederiveSource 按包裹标识与发生项键的升序分批列要重算的存量：有客户费用或承运商调整成本直接记在上面的
 // 包裹，再是有预期成本的各版发生项载着的包裹。
 type DirectOperatingRederiveSource interface {

@@ -266,6 +266,9 @@ type adjustmentResponse struct {
 	SettlementMinor    string `json:"settlementMinor,omitempty"`
 	Conversion         string `json:"conversion,omitempty"`
 	FormedAt           string `json:"formedAt,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // writeAdjustmentAnswer 与本包其余写口同一条判据：状态码只答有没有形成答案。这次落了新调整答 201；重放、费用未确认、
@@ -280,7 +283,7 @@ func writeAdjustmentAnswer(response http.ResponseWriter, result application.Reco
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
-	body := adjustmentResponse{Outcome: name}
+	body := adjustmentResponse{Outcome: name, Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField()}
 	if adjustment, has := result.Adjustment(); has {
 		body.Adjustment = adjustment.ID().String()
 		body.Charge = adjustment.Charge().String()
@@ -321,6 +324,9 @@ type followUpResponse struct {
 	OriginalPeriod   string `json:"originalPeriod,omitempty"`
 	SubsequentPeriod string `json:"subsequentPeriod,omitempty"`
 	IncludedAt       string `json:"includedAt,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // writeFollowUpAnswer 的判据同 writeDisputeAnswer：formed 是这一口「这次落了新东西」的那一格，答 201；其余具名答复
@@ -339,7 +345,7 @@ func writeFollowUpAnswer(response http.ResponseWriter, result application.Statem
 		writeProblem(response, http.StatusInternalServerError, codeHandoffNotSent)
 		return
 	}
-	body := followUpResponse{Outcome: name}
+	body := followUpResponse{Outcome: name, Cause: result.Refusal(), Field: result.RefusalField()}
 	if record, has := result.Statement(); has {
 		body.Statement = record.Statement.Number().String()
 		if basis, voidedAt, voided := record.Statement.Voided(); voided {

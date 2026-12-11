@@ -23,7 +23,10 @@ export const manualReceptionForm: GuidedFormDefinition = {
     text('sourceId', '登记标识', { autoIdPrefix: 'MANUAL-RCV', hint: '每开一次表单起一个；网络断了重录同一笔要用同一个' }),
     text('node', '网点', { hint: '收货的网点编码，在「网络与网点」页' }),
     text('handlingUnit', '作业实物标签', { autoIdPrefix: 'HU', hint: '网点给这件货贴的内部标签；同一件货再登要用同一个' }),
-    text('mark', '货物上的号码', { required: false, hint: '照货上看到的写：客户件号、渠道面单号或运单号，空白也原样留' }),
+    text('mark', '货物上的号码', {
+      required: false,
+      hint: '照货上看到的写：客户件号、跟踪号（渠道面单上的号）或平台箱标号，空白也原样留。不要填运单号：一张运单可以有几件包裹，认不出是哪一件',
+    }),
     text('deliveredBy', '交货人', { hint: '谁把货交到网点：客户、司机或代送方的标识' }),
     {
       path: 'claim',

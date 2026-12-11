@@ -15,21 +15,33 @@ export function serviceProductsViewOf(hash: string): ServiceProductsView {
   return tab === 'publish' || tab === 'register' ? tab : 'versions';
 }
 
-/** 从目录「未登记」带进登记视图的那一版。三键齐了才算带入；缺一键就是空表，不拿半截地址拼一版。 */
+/**
+ * 从目录「未登记」带进登记视图的那一版。三键齐了才算带入；缺一键就是空表，不拿半截地址拼一版。prefill 是同一产品上一版
+ * 登过的形态（租户自己先前的取值，不是产品默认）：带了就照它预选并写明照哪一版，两键缺一不带。
+ */
 export interface ServiceProductFormTarget {
   productId: string;
   version: string;
   scope: string;
+  prefill?: { form: string; from: string };
 }
 
-const formTargetParams = { product: 'productId', version: 'version', scope: 'scope' } as const;
+const formTargetParams = {
+  product: 'productId',
+  version: 'version',
+  scope: 'scope',
+  prefillForm: 'prefill.form',
+  prefillFrom: 'prefill.from',
+} as const;
 
 export function serviceProductFormTargetOf(hash: string): ServiceProductFormTarget | null {
   const productId = hashQueryValue(hash, 'product');
   const version = hashQueryValue(hash, 'version');
   const scope = hashQueryValue(hash, 'scope');
   if (productId === '' || version === '' || scope === '') return null;
-  return { productId, version, scope };
+  const form = hashQueryValue(hash, 'prefillForm');
+  const from = hashQueryValue(hash, 'prefillFrom');
+  return form === '' || from === '' ? { productId, version, scope } : { productId, version, scope, prefill: { form, from } };
 }
 
 /** 进出登记视图的地址：只改视图键，路径与检索词等别的键原样；回目录时键不写，地址保持最短。离开形态登记时把带入的那一版也清掉。 */
@@ -47,5 +59,7 @@ export function serviceProductFormHash(hash: string, target: ServiceProductFormT
   next = hashWithQueryValue(next, 'product', target.productId);
   next = hashWithQueryValue(next, 'version', target.version);
   next = hashWithQueryValue(next, 'scope', target.scope);
+  next = hashWithQueryValue(next, 'prefillForm', target.prefill?.form ?? '');
+  next = hashWithQueryValue(next, 'prefillFrom', target.prefill?.from ?? '');
   return next;
 }

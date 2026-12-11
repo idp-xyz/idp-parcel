@@ -485,6 +485,11 @@ func notFormedOutcomeFor(reason saapplication.NotFormedReason) (psports.PreAccep
 		// 采用册上没有这一户：登记采用行时 settlement-accounting 同一事务交「受理前估价采用已登记」，那一份登记续办门按租户
 		// 重驱（ADR-0179 决定五、ADR-0094 决定四）。
 		return psports.PreAcceptanceControlNotConfigured, nil
+	case saapplication.BalanceNotRegistered, saapplication.CreditStandingNotRegistered:
+		// 这个结算作用域还从没有过运营余额或信用状况：重投一万次也长不出一行余额，要等钱进来（把客户的预付款映射到这个结算
+		// 账户）。推进余额或信用状况那一笔，settlement-accounting 同事务交「运营余额或信用状况已上调」，那一份登记续办门按租户
+		// 重驱。读不回（*Unavailable）仍是`未形成`，等依赖自己回来。
+		return psports.PreAcceptanceControlNotConfigured, nil
 	case saapplication.ControlPolicyUnavailable,
 		saapplication.BalanceUnavailable,
 		saapplication.FreezeLedgerUnavailable,

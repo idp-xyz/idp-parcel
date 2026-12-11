@@ -3,6 +3,7 @@
 //
 // 话照「说人话」写：答复的业务判别由服务端给（outcome），这里只把它译成一句操作者看得懂的话，不另判业务。
 
+import { withNotAcceptedTail } from '../../components/registration/answer-rows';
 import { documentNumberAbsenceNote, documentTypeWords, numberingCollisionNote } from '../../vocabulary/document-numbering';
 import { majorAmountProblem, majorOfMinor, minorOfMajor } from './money';
 import type { CustomerStatementRecord, DisputeDecisionResponseBody, StatementDisputeRecord, StatementLinesResponseBody } from './api';
@@ -135,6 +136,9 @@ function answeredDispute(body: DisputeDecisionResponseBody): string {
   return note ? `${label}（${note}）` : label;
 }
 
+/** 未受理点名的那一格在争议两张表上的名字。 */
+const disputeFieldLabels: Record<string, string> = { dispute: '争议', statement: '对账单', charge: '费用', reason: '争议理由', basis: '依据' };
+
 /** 登记口答复的那一句。 */
 export function registrationAnswerText(body: DisputeDecisionResponseBody): string {
   switch (body.outcome) {
@@ -147,7 +151,11 @@ export function registrationAnswerText(body: DisputeDecisionResponseBody): strin
     case 'STATEMENT_VOIDED_TAKES_NO_DISPUTE':
       return '没有登记：这张单已作废，作废之后提出的异议不再登记在这张单上。';
     case 'SOURCE_NOT_ACCEPTED':
-      return '没有登记：对账单、费用、金额或时间对不上——费用要在这张单上，金额不超过这笔费用，客户提出的时间不早于单子发出、也不晚于现在。';
+      return withNotAcceptedTail(
+        '没有登记：对账单、费用、金额或时间对不上——费用要在这张单上，金额不超过这笔费用，客户提出的时间不早于单子发出、也不晚于现在。',
+        body,
+        disputeFieldLabels,
+      );
     case 'NUMBERING_RULE_COLLISION':
       return numberingCollisionNote(body.documentType);
     default:
@@ -164,7 +172,7 @@ export function resolutionAnswerText(body: DisputeDecisionResponseBody): string 
     case 'DISPUTE_ALREADY_RESOLVED':
       return `这一项已经处理完了（${word}），不能再改。`;
     case 'SOURCE_NOT_ACCEPTED':
-      return '没有处理：找不到这一项争议，或处理时间早于客户提出的时间。';
+      return withNotAcceptedTail('没有处理：找不到这一项争议，或处理时间早于客户提出的时间。', body, disputeFieldLabels);
     default:
       return `服务端答 ${body.outcome}`;
   }

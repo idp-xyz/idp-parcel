@@ -41,6 +41,9 @@ func startupEnv(dsn string) func(string) string {
 		envRetryAfter:      "30s",
 		envBatchLimit:      "10",
 		envMaxAttempts:     "5",
+
+		envUndecidedBackoffCeiling: "1h",
+		envUndecidedHorizon:        "168h",
 	}
 	return func(name string) string { return values[name] }
 }

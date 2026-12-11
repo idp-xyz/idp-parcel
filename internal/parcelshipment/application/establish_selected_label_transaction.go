@@ -79,6 +79,8 @@ type SelectedLabelTransactionResult struct {
 	outcome        SelectedLabelTransactionOutcome
 	selected       domain.SelectedChannelCandidate
 	hasSelected    bool
+	decision       domain.ChannelSelectionDecision
+	hasDecision    bool
 	basis          domain.SelectedChannelBasis
 	hasBasis       bool
 	establishment  LabelTransactionResult
@@ -92,6 +94,12 @@ func (result SelectedLabelTransactionResult) Outcome() SelectedLabelTransactionO
 // Selected 交回择优选中的候选；并列冲突与无人参选时缺席。
 func (result SelectedLabelTransactionResult) Selected() (domain.SelectedChannelCandidate, bool) {
 	return result.selected, result.hasSelected
+}
+
+// SelectionDecision 交回择优停下时落下的那条决定：只随并列与无人参选两格在场（留痕装了才有）。无人参选时调用方据它逐候选
+// 说出出局因由、给出决定号，操作员不用再去翻择优页才知道该补哪张卡。
+func (result SelectedLabelTransactionResult) SelectionDecision() (domain.ChannelSelectionDecision, bool) {
+	return result.decision, result.hasDecision
 }
 
 // Basis 交回译出的择优结果；只有走到建立那一段才有。
@@ -199,10 +207,13 @@ func (handler *EstablishSelectedLabelTransactionHandler) Establish(
 	}
 	var selected domain.SelectedChannelCandidate
 	switch selection.Outcome() {
-	case ChannelSelectionCostTied:
-		return SelectedLabelTransactionResult{outcome: ChannelSelectionTied}, nil
-	case ChannelSelectionNoQualifiedCandidate:
-		return SelectedLabelTransactionResult{outcome: NoQualifiedChannelCandidate}, nil
+	case ChannelSelectionCostTied, ChannelSelectionNoQualifiedCandidate:
+		stopped := SelectedLabelTransactionResult{outcome: ChannelSelectionTied}
+		if selection.Outcome() == ChannelSelectionNoQualifiedCandidate {
+			stopped.outcome = NoQualifiedChannelCandidate
+		}
+		stopped.decision, stopped.hasDecision = selection.Decision()
+		return stopped, nil
 	case ChannelSelectionRulingWithoutTie:
 		return SelectedLabelTransactionResult{outcome: ChannelTieRulingWithoutTie}, nil
 	case ChannelSelectionRulingCandidateNotTied:

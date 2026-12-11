@@ -24,11 +24,10 @@
 // 退出码：0 = 已登记；1 = 用法或输入不合法（含受理门指名拒绝）；2 = 治理答案（原行
 // 不被顶替，续办属治理裁决）；3 = 未决（依赖故障或撞上库上防线，登记与否未知）。
 //
-// 退出码 2 只出在自动改路事实那一族。0008 的各族与段计价区域没有治理格——重复版本号、同一段再登由主键挡
-// （ADR-0068 Consequences），落在未决的错误文本里由人按约束名续办（换号或核对内容），
-// 工具不替登记方决定哪个版本号是对的。0009 的事实目录不同：它的登记用例自己就答
-// `已存在`与`内容冲突`（同键同版本重登不覆盖，内容之争没有「后到为准」），把这两格
-// 折成失败会让操作员以为重试有用。
+// 0008 的各族同身份同版本号再登答 `ALREADY_REGISTERED`、退出码 2：原行不动，同一份再交是重放，内容要变另起版本号，
+// 与在线登记口同一个答案（两边走同一登记用例）。同一段再登区域照旧是受理门拒绝。0009 的事实目录更细：它的登记用例
+// 自己就答`已存在`与`内容冲突`（同键同版本重登不覆盖，内容之争没有「后到为准」），把这两格折成失败会让操作员以为
+// 重试有用。
 package main
 
 import (
@@ -44,6 +43,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
+	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
 	nrpartycommercial "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/partycommercial"
@@ -150,6 +150,7 @@ func main() {
 
 // catalogRegistrationOn 在 db 上装目录各族的登记用例，连同启用范围的门：服务区域覆盖的国家要是租户此刻启用着的，与在线登记口
 // 同一道门、同一只（enablement.Gate）。灌目录之前先启用用到的国家（parcel-commercial register-reference-enablements）。
+// 「网络定义已登记」交接口也与在线登记口同一只：从这里登的网络一样要叫醒停在网络定义没登上的委托。
 // 收成一个函数，是让本口的真库用例走的就是 main 走的这一份装配。
 func catalogRegistrationOn(db *bentopg.DB) (*application.NetworkCatalogRegistration, error) {
 	catalog, err := adapter.NewNetworkCatalog(db)
@@ -168,7 +169,15 @@ func catalogRegistrationOn(db *bentopg.DB) (*application.NetworkCatalogRegistrat
 	if err != nil {
 		return nil, fmt.Errorf("构造启用范围的门：%w", err)
 	}
-	return registration.WithEnabledCountries(enabledCountries), nil
+	store, err := outbox.NewStore(db)
+	if err != nil {
+		return nil, fmt.Errorf("构造 Outbox：%w", err)
+	}
+	registered, err := adapter.NewOutboxNetworkDefinitionRegisteredHandoff(db, store, systemClock{})
+	if err != nil {
+		return nil, fmt.Errorf("构造网络定义已登记交接：%w", err)
+	}
+	return registration.WithEnabledCountries(enabledCountries).WithRegisteredHandoff(registered), nil
 }
 
 // execute 把一行登记推进到应用答案：按族译装（未知字段拒绝、封闭枚举逐格译），再在
@@ -207,6 +216,8 @@ func execute(
 		return kind + ": " + result.Outcome().String(), exitRegistered
 	case application.CatalogRegistrationRefused:
 		return fmt.Sprintf("%s: %s(%s)", kind, result.Outcome(), result.RefusalReason()), exitUsage
+	case application.CatalogAlreadyRegistered:
+		return kind + ": " + result.Outcome().String(), exitAttention
 	default:
 		// 用例交回一个它自己都不认识的格是实现坏了，不是业务答案。
 		return fmt.Sprintf("%s: 未知应用结果 %d", kind, result.Outcome()), exitUndecided

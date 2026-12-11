@@ -9,6 +9,8 @@ import { postMasterData } from '../catalogue-api';
 import { channelBasisStopText } from '../shipment-request/channel-basis-stop';
 import { labelTransactionEntryTargets } from '../shipment-request/label-transaction-entry';
 import type { ChannelSelectionDecisionRecord } from './api';
+import type { ChannelAccountUseRecord, ChannelProductRecord, ScopeNameRecord, SupplierAgreementRecord } from '../party/api';
+import type { PriceCardRecord } from '../pricing/api';
 
 /**
  * 渠道择优页的两个写口。
@@ -36,20 +38,134 @@ export const constraintLabels: Record<string, string> = {
 const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {}): GuidedFieldSpec => ({ path, label, kind: 'text', required: true, ...extra });
 
 /**
- * 候选渠道那一格从渠道产品册里选：择优译依据时只认册上、在用、服务方与协议供应商对得上的渠道产品。册读不到（`null`）时
- * 退回手填编号，对不对照样由服务端在择优时判。
+ * 登记取数各格的建议值所读的几本册。哪一本没读回就是空的：那几格照样手填，对不对由服务端在择优时判。
  */
-export function channelSelectionSourcingFormWith(channels: readonly GuidedSelectOption[] | null): GuidedFormDefinition {
+export interface SourcingRegisters {
+  scopes: readonly ScopeNameRecord[];
+  priceCards: readonly PriceCardRecord[];
+  authorizations: readonly ChannelAccountUseRecord[];
+  agreements: readonly SupplierAgreementRecord[];
+  channelProducts: readonly ChannelProductRecord[];
+}
+
+export const emptySourcingRegisters: SourcingRegisters = { scopes: [], priceCards: [], authorizations: [], agreements: [], channelProducts: [] };
+
+const rowText = (row: GuidedFormValues, path: string) => (typeof row[path] === 'string' ? (row[path] as string).trim() : '');
+
+function inForceAt(startsAt: string, endsAt: string | undefined, at: Date): boolean {
+  const now = at.getTime();
+  return Date.parse(startsAt) <= now && (endsAt === undefined || endsAt === '' || now < Date.parse(endsAt));
+}
+
+/** 商业范围：起过名的范围，名字作说明。 */
+export function scopeSuggestionsOf(scopes: readonly ScopeNameRecord[]): GuidedSelectOption[] {
+  return [...scopes].sort((left, right) => left.scope.localeCompare(right.scope)).map((row) => ({ value: row.scope, label: row.name }));
+}
+
+/** 采购价卡所在的计价范围：成本卡登在哪些计价范围下，各有几张。 */
+export function pricingScopeSuggestionsOf(cards: readonly PriceCardRecord[]): GuidedSelectOption[] {
+  const counts = new Map<string, Set<string>>();
+  for (const card of cards) {
+    if (card.direction !== 'BUY') continue;
+    counts.set(card.scope, (counts.get(card.scope) ?? new Set()).add(card.planId));
+  }
+  return [...counts.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([scope, plans]) => ({ value: scope, label: `成本卡 ${plans.size} 张` }));
+}
+
+/** 账号使用授权：只列这一行候选渠道上、已发布、此刻在有效期里的授权，同一授权只看最新一版。没选候选渠道就不列。 */
+export function authorizationSuggestionsFor(candidate: string, authorizations: readonly ChannelAccountUseRecord[], at: Date): GuidedSelectOption[] {
+  if (candidate === '') return [];
+  const latest = new Map<string, ChannelAccountUseRecord>();
+  for (const row of authorizations) {
+    if (row.channel !== candidate) continue;
+    const held = latest.get(row.authorizationId);
+    if (held === undefined || row.revision > held.revision) latest.set(row.authorizationId, row);
+  }
+  return [...latest.values()]
+    .filter((row) => row.status === 'PUBLISHED' && inForceAt(row.effectiveStartsAt, row.effectiveEndsAt, at))
+    .sort((left, right) => left.authorizationId.localeCompare(right.authorizationId))
+    .map((row) => ({ value: row.authorizationId, label: `账号 ${row.account} · 授权方 ${row.grantor}` }));
+}
+
+function latestAgreementVersions(agreements: readonly SupplierAgreementRecord[]): Map<string, SupplierAgreementRecord> {
+  const latest = new Map<string, SupplierAgreementRecord>();
+  for (const row of agreements) {
+    const held = latest.get(row.objectId);
+    if (held === undefined || row.publishedAt > held.publishedAt) latest.set(row.objectId, row);
+  }
+  return latest;
+}
+
+/** 供应商协议：只列供应商就是这一行候选渠道服务方的协议（渠道产品取最新一版的服务方）。没选候选渠道就不列。 */
+export function agreementSuggestionsFor(
+  candidate: string,
+  channelProducts: readonly ChannelProductRecord[],
+  agreements: readonly SupplierAgreementRecord[],
+): GuidedSelectOption[] {
+  const product = channelProducts
+    .filter((row) => row.channelProductId === candidate)
+    .reduce<ChannelProductRecord | undefined>((best, row) => (best === undefined || row.revision > best.revision ? row : best), undefined);
+  if (product === undefined) return [];
+  return [...latestAgreementVersions(agreements).values()]
+    .filter((row) => row.supplier === product.providerPartyId)
+    .sort((left, right) => left.objectId.localeCompare(right.objectId))
+    .map((row) => ({ value: row.objectId, label: `最新版本 ${row.version}` }));
+}
+
+/**
+ * 采购价卡方案：这一行那份协议约定的采购方案——主方案与另约定的几张。协议版本填了按那一版，留空按最新一版。
+ */
+export function buyPlanSuggestionsFor(agreement: string, version: string, agreements: readonly SupplierAgreementRecord[]): GuidedSelectOption[] {
+  if (agreement === '') return [];
+  const record =
+    version === ''
+      ? latestAgreementVersions(agreements.filter((row) => row.objectId === agreement)).get(agreement)
+      : agreements.find((row) => row.objectId === agreement && row.version === version);
+  if (record === undefined) return [];
+  const main = record.purchasePlan ? [{ value: record.purchasePlan, label: '协议的主采购价卡' }] : [];
+  const additional = (record.additionalPurchasePlans ?? [])
+    .filter((plan) => plan !== record.purchasePlan)
+    .map((plan) => ({ value: plan, label: '协议另约定的采购价卡' }));
+  return [...main, ...additional];
+}
+
+/**
+ * 候选渠道那一格从渠道产品册里选：择优译依据时只认册上、在用、服务方与协议供应商对得上的渠道产品。册读不到（`null`）时
+ * 退回手填编号，对不对照样由服务端在择优时判。其余几格挂上建议值（见 SourcingRegisters），照样可以手输。
+ */
+export function channelSelectionSourcingFormWith(
+  channels: readonly GuidedSelectOption[] | null,
+  registers: SourcingRegisters = emptySourcingRegisters,
+  at: Date = new Date(),
+): GuidedFormDefinition {
   const candidate: GuidedFieldSpec =
     channels === null
       ? text('candidate', '候选渠道')
       : { path: 'candidate', label: '候选渠道', kind: 'select', required: true, options: channels };
+  const rowSuggestions: Record<string, GuidedFieldSpec['suggestions']> = {
+    authorization: (row) => authorizationSuggestionsFor(rowText(row, 'candidate'), registers.authorizations, at),
+    agreement: (row) => agreementSuggestionsFor(rowText(row, 'candidate'), registers.channelProducts, registers.agreements),
+    buyPlan: (row) => buyPlanSuggestionsFor(rowText(row, 'agreement'), rowText(row, 'agreementVersion'), registers.agreements),
+  };
+  const topSuggestions: Record<string, GuidedFieldSpec['suggestions']> = {
+    scope: scopeSuggestionsOf(registers.scopes),
+    pricingScope: pricingScopeSuggestionsOf(registers.priceCards),
+  };
   return {
     ...channelSelectionSourcingForm,
     fields: channelSelectionSourcingForm.fields.map((field) =>
       field.path === 'candidates'
-        ? { ...field, rowFields: (field.rowFields ?? []).map((row) => (row.path === 'candidate' ? candidate : row)) }
-        : field,
+        ? {
+            ...field,
+            rowFields: (field.rowFields ?? []).map((row) =>
+              row.path === 'candidate' ? candidate : rowSuggestions[row.path] ? { ...row, suggestions: rowSuggestions[row.path] } : row,
+            ),
+          }
+        : topSuggestions[field.path]
+          ? { ...field, suggestions: topSuggestions[field.path] }
+          : field,
     ),
   };
 }
@@ -117,9 +233,14 @@ export const channelSelectionSourcingTarget: RegistrationTarget = {
   outcomeLabels: channelSelectionSourcingOutcomeLabels,
 };
 
-/** 同一口，候选渠道换成从渠道产品册里选；册读不到就是原来那张手填的。 */
-export function channelSelectionSourcingTargetWith(channels: readonly GuidedSelectOption[] | null): RegistrationTarget {
-  return channels === null ? channelSelectionSourcingTarget : { ...channelSelectionSourcingTarget, form: channelSelectionSourcingFormWith(channels) };
+/** 同一口，候选渠道换成从渠道产品册里选、其余几格挂上建议值；册都读不到就是原来那张手填的。 */
+export function channelSelectionSourcingTargetWith(
+  channels: readonly GuidedSelectOption[] | null,
+  registers: SourcingRegisters = emptySourcingRegisters,
+): RegistrationTarget {
+  return channels === null && registers === emptySourcingRegisters
+    ? channelSelectionSourcingTarget
+    : { ...channelSelectionSourcingTarget, form: channelSelectionSourcingFormWith(channels, registers) };
 }
 
 /** 面单页经办签上的那一口，原样拿来：两处是同一个端点、同一张表单、同一套结果词。 */

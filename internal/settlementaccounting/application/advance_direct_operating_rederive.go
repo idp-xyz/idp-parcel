@@ -21,11 +21,13 @@ type TenantOperatingRederiveRequester interface {
 // AdvanceDirectOperatingRederiveHandler 每一拍认领一份还没走完的重算请求，按游标重算下一批，游标与这一批的派生同一事务
 // 提交：中途停下，下一拍从提交了的那一处接着走，不漏也不从头。派生用的是事实到来时的同一只编排，判据只有一份。
 type AdvanceDirectOperatingRederiveHandler struct {
-	requests ports.DirectOperatingRederiveRequests
-	source   ports.DirectOperatingRederiveSource
-	derive   *DeriveDirectOperatingResultsHandler
-	clock    ports.Clock
-	batch    int
+	requests        ports.DirectOperatingRederiveRequests
+	source          ports.DirectOperatingRederiveSource
+	segmentRequests ports.SegmentRederiveRequests
+	segments        ports.ParcelSegmentsView
+	derive          *DeriveDirectOperatingResultsHandler
+	clock           ports.Clock
+	batch           int
 }
 
 func NewAdvanceDirectOperatingRederiveHandler(
@@ -44,8 +46,62 @@ func NewAdvanceDirectOperatingRederiveHandler(
 	return &AdvanceDirectOperatingRederiveHandler{requests: requests, source: source, derive: derive, clock: clock, batch: batch}, nil
 }
 
-// AdvanceOnce 推进一份请求的一批，交回这一批重算了几件；没有可认领的请求答 0。调用方给事务。
+// WithSegments 装上按段的那一路：段的采用、解除、关段或发生项变了时记下的请求，与展开一段走过哪几件包裹的读口。生产装配
+// 必须装上；不装，段变了之后走过它的包裹要等下一件自己的事实才重算。
+func (handler *AdvanceDirectOperatingRederiveHandler) WithSegments(
+	requests ports.SegmentRederiveRequests,
+	segments ports.ParcelSegmentsView,
+) *AdvanceDirectOperatingRederiveHandler {
+	handler.segmentRequests, handler.segments = requests, segments
+	return handler
+}
+
+// AdvanceOnce 先认领按段的请求、把走过那几段的包裹重算到一批的件数，再推进一份整户请求的一批，交回这一拍重算了几件；
+// 都没有答 0。按段的在前：那是刚发生的变化，等整户请求走完就要等很久。调用方给事务。
 func (handler *AdvanceDirectOperatingRederiveHandler) AdvanceOnce(ctx context.Context) (int, error) {
+	bySegment, err := handler.advanceSegments(ctx)
+	if err != nil {
+		return 0, err
+	}
+	byTenant, err := handler.advanceTenant(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return bySegment + byTenant, nil
+}
+
+// advanceSegments 一段一段认领，展开成走过它的包裹按当前判据重算，删掉那一段的请求；重算到一批的件数、或认领满一批的段数
+// 就停。一段走过的包裹一次算完，不拆到两拍：拆了就得给段记游标。
+func (handler *AdvanceDirectOperatingRederiveHandler) advanceSegments(ctx context.Context) (int, error) {
+	if handler.segmentRequests == nil || handler.segments == nil {
+		return 0, nil
+	}
+	rederived := 0
+	for claimed := 0; claimed < handler.batch && rederived < handler.batch; claimed++ {
+		claim, found, err := handler.segmentRequests.ClaimSegmentRederive(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("advance direct operating rederive: claim segment: %w", err)
+		}
+		if !found {
+			break
+		}
+		parcels, err := handler.segments.ParcelsOfSegment(ctx, claim.Tenant, claim.Segment)
+		if err != nil {
+			return 0, fmt.Errorf("advance direct operating rederive: parcels of segment %s: %w", claim.Segment, err)
+		}
+		if err := handler.derive.RederiveParcels(ctx, claim.Tenant, parcels); err != nil {
+			return 0, fmt.Errorf("advance direct operating rederive: segment %s: %w", claim.Segment, err)
+		}
+		if err := handler.segmentRequests.FinishSegmentRederive(ctx, claim); err != nil {
+			return 0, fmt.Errorf("advance direct operating rederive: finish segment %s: %w", claim.Segment, err)
+		}
+		rederived += len(parcels)
+	}
+	return rederived, nil
+}
+
+// advanceTenant 推进一份整户请求的一批；没有可认领的请求答 0。
+func (handler *AdvanceDirectOperatingRederiveHandler) advanceTenant(ctx context.Context) (int, error) {
 	claim, found, err := handler.requests.ClaimDirectOperatingRederive(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("advance direct operating rederive: claim: %w", err)

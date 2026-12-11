@@ -24,6 +24,7 @@ type TiedChannelSelectionFilter struct {
 	subject    domain.ChannelSelectionSubject
 	hasSubject bool
 	awaiting   bool
+	unselected bool
 }
 
 // EveryTiedChannelSelection 不收窄：租户下全部并列冲突。
@@ -43,13 +44,32 @@ func (filter TiedChannelSelectionFilter) AwaitingOnly() TiedChannelSelectionFilt
 // Awaiting 说是不是只留还等人裁的。
 func (filter TiedChannelSelectionFilter) Awaiting() bool { return filter.awaiting }
 
-// ChannelTieFollowUp 是一条并列决定之后的两样登记册事实，判去向用。Superseded 是同一对象、同一件包裹有没有更新的
-// 决定；Established 是这条决定之后有没有建成覆盖这件包裹的面单交易，有则 Transaction 是其中最早的那一笔。
+// Unselected 把这一口从并列换成没选出（结论 NONE_QUALIFIED：每个候选都出局）。出面单答「没有合格的候选」之后，操作员要在
+// 这里看见是哪件包裹、哪条映射、每个候选为什么出局；与 AwaitingOnly 叠用只留此后既没再比过、也没建成交易的那些。
+func (filter TiedChannelSelectionFilter) Unselected() TiedChannelSelectionFilter {
+	filter.unselected = true
+	return filter
+}
+
+// Conclusion 是这一口列的结论：缺省并列，Unselected 之后是没选出。
+func (filter TiedChannelSelectionFilter) Conclusion() domain.ChannelSelectionConclusion {
+	if filter.unselected {
+		return domain.ChannelSelectionConcludedNoneQualified
+	}
+	return domain.ChannelSelectionConcludedTied
+}
+
+// ChannelTieFollowUp 是一条并列或没选出的决定之后的两样登记册事实，判去向用。Superseded 是同一对象、同一件包裹有没有
+// 更新的决定；Established 是这条决定之后有没有建成覆盖这件包裹的面单交易，有则 Transaction 是其中最早的那一笔。
+// ShipmentRequest 与 DocumentNumber 是那件包裹所属的委托与它的运单号，让查阅面说得出是哪一票；包裹不在任何委托上即都为空，
+// 委托开立时没取到运单号则 DocumentNumber 为空。
 type ChannelTieFollowUp struct {
-	Decision    domain.ChannelSelectionDecisionID
-	Superseded  bool
-	Established bool
-	Transaction domain.LabelTransactionID
+	Decision        domain.ChannelSelectionDecisionID
+	Superseded      bool
+	Established     bool
+	Transaction     domain.LabelTransactionID
+	ShipmentRequest string
+	DocumentNumber  string
 }
 
 // Subject 交出收窄对象，第二个返回值为 false 即不收窄。

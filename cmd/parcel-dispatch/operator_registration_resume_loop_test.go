@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-bento-go/eventing"
+	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/inbox"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
@@ -44,6 +45,10 @@ type operatorRegistrationLoopFixture struct {
 	estimateAdoptionGate *psinbox.OperatorRegistrationCompletedConsumer
 	// pricingParameterGate 是同一条链上收计价「参数已登记」的那一份（ADR-0383 决定二）。
 	pricingParameterGate *psinbox.OperatorRegistrationCompletedConsumer
+	// networkDefinitionGate 是同一条链上收网络路由「网络定义已登记」的那一份。
+	networkDefinitionGate *psinbox.OperatorRegistrationCompletedConsumer
+	// operationalPositionGate 是同一条链上收结算「运营余额或信用状况已上调」的那一份。
+	operationalPositionGate *psinbox.OperatorRegistrationCompletedConsumer
 	// chain 与 inboxStore 留给要换页大小另装一扇门的用例：门与上面几扇同链、同账本。
 	chain            *psapplication.AdvanceAcceptanceChainHandler
 	inboxStore       *inbox.Store
@@ -65,8 +70,39 @@ func newOperatorRegistrationLoopFixtureWith(
 	financial psports.PreAcceptanceFinancialController,
 ) *operatorRegistrationLoopFixture {
 	t.Helper()
+	return newOperatorRegistrationLoopFixtureWithAuthorities(t, synRReachabilityAuthority{t: t}, financial)
+}
+
+// newOperatorRegistrationLoopFixtureWithAuthorities 再多换可达性那一口：可达性判断停在网络定义未配置的闭环
+// （network_definition_registration_resume_loop_test.go）用它拨可达性端口的答复。
+func newOperatorRegistrationLoopFixtureWithAuthorities(
+	t *testing.T,
+	reachability psports.ReachabilityAssessor,
+	financial psports.PreAcceptanceFinancialController,
+) *operatorRegistrationLoopFixture {
+	t.Helper()
+	return newOperatorRegistrationLoopFixtureOnNetwork(t, func(*bentopg.DB) loopReachability {
+		return loopReachability{assess: reachability, revalidate: &synSReachabilityRevalidator{}}
+	}, financial)
+}
+
+// loopReachability 是可达性两口：形成（也是形成决定那一步重判问的那一口）与提交前重校。
+type loopReachability struct {
+	assess     psports.ReachabilityAssessor
+	revalidate psports.ReachabilityRevalidator
+}
+
+// newOperatorRegistrationLoopFixtureOnNetwork 让可达性两口建在夹具自己那一份库上：网络视图换代后重判的闭环
+// （reachability_rejudge_loop_test.go）用它接网络路由的真判断库、真目录与真重校。
+func newOperatorRegistrationLoopFixtureOnNetwork(
+	t *testing.T,
+	reachabilityOn func(db *bentopg.DB) loopReachability,
+	financial psports.PreAcceptanceFinancialController,
+) *operatorRegistrationLoopFixture {
+	t.Helper()
 
 	base := newSYNVerticalFixture(t)
+	authority := reachabilityOn(base.db)
 	store, err := outbox.NewStore(base.db)
 	if err != nil {
 		t.Fatalf("构造 Outbox Store：%v", err)
@@ -83,7 +119,8 @@ func newOperatorRegistrationLoopFixtureWith(
 	decision := psapplication.NewFormAcceptanceDecisionHandler(psapplication.FormAcceptanceDecisionDeps{
 		Requests:     base.requests,
 		Commercial:   commercial,
-		Reachability: &synSReachabilityRevalidator{},
+		Reachability: authority.revalidate,
+		Rejudge:      authority.assess,
 		Judgments:    base.judgments,
 		Recorder:     base.judgments,
 		Release:      &synSControlRelease{},
@@ -94,7 +131,7 @@ func newOperatorRegistrationLoopFixtureWith(
 	chain := psapplication.NewAdvanceAcceptanceChainHandler(psapplication.AdvanceAcceptanceChainDeps{
 		Requests: base.requests,
 		Reachability: psapplication.NewAdvanceAcceptanceJudgmentHandler(
-			commercial, synRReachabilityAuthority{t: t}, base.judgments, base.requests, systemClock{}),
+			commercial, authority.assess, base.judgments, base.requests, systemClock{}),
 		FinancialControl: psapplication.NewAdvanceFinancialControlJudgmentHandler(
 			commercial, financial, synRControlDispositions{}, base.judgments, base.requests, systemClock{}),
 		Decision: decision,
@@ -124,6 +161,16 @@ func newOperatorRegistrationLoopFixtureWith(
 	if err != nil {
 		t.Fatalf("构造计价参数续办门：%v", err)
 	}
+	networkDefinitionGate, err := psinbox.NewNetworkDefinitionRegisteredConsumer(
+		base.transactor, inboxStore, base.requests, chain, operatorRegistrationRedrivePageSize)
+	if err != nil {
+		t.Fatalf("构造网络定义续办门：%v", err)
+	}
+	operationalPositionGate, err := psinbox.NewOperationalPositionRaisedConsumer(
+		base.transactor, inboxStore, base.requests, chain, operatorRegistrationRedrivePageSize)
+	if err != nil {
+		t.Fatalf("构造运营余额上调续办门：%v", err)
+	}
 	submittedHandoff, err := pspostgres.NewOutboxShipmentRequestSubmittedHandoff(base.db, store, systemClock{})
 	if err != nil {
 		t.Fatalf("构造提交交接：%v", err)
@@ -135,18 +182,20 @@ func newOperatorRegistrationLoopFixtureWith(
 		t.Fatalf("构造登记交接：%v", err)
 	}
 	return &operatorRegistrationLoopFixture{
-		synVerticalFixture:    base,
-		store:                 store,
-		commercial:            commercial,
-		submittedGate:         submittedGate,
-		registrationGate:      registrationGate,
-		settlementAccountGate: settlementAccountGate,
-		estimateAdoptionGate:  estimateAdoptionGate,
-		pricingParameterGate:  pricingParameterGate,
-		chain:                 chain,
-		inboxStore:            inboxStore,
-		submittedHandoff:      submittedHandoff,
-		registration:          registration,
+		synVerticalFixture:      base,
+		store:                   store,
+		commercial:              commercial,
+		submittedGate:           submittedGate,
+		registrationGate:        registrationGate,
+		settlementAccountGate:   settlementAccountGate,
+		estimateAdoptionGate:    estimateAdoptionGate,
+		pricingParameterGate:    pricingParameterGate,
+		networkDefinitionGate:   networkDefinitionGate,
+		operationalPositionGate: operationalPositionGate,
+		chain:                   chain,
+		inboxStore:              inboxStore,
+		submittedHandoff:        submittedHandoff,
+		registration:            registration,
 	}
 }
 

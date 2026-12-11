@@ -89,7 +89,7 @@
 **案件与申报单元**
 
 - 建案时固定监管辖区、进出口方向、监管程序和法定义务范围；这些要素不得原地改，变了就另建案件。
-- 是否要求建案由登记的建案要求规则定；「不要求建案」也要带依据登记，未登记是未决。
+- 是否要求建案由登记的建案要求规则定；「不要求建案」也要带依据登记，未登记是未决。建案只走运营决定、不自动建；已受理的跨境包裹（寄收两国不同）里，有答要建案规则的那一侧还不在任何案件里的，列为待建清关单——辖区与国家之间没有对照册，同一方向的几条规则都作候选，由人按国家选。
 - 案件与提交版本都保存参与方角色快照；后续资格变化不覆盖历史快照。
 - 建案时在同一事务内取案件单据号（类型 `CUSTOMS_CASE`）；租户没登单据编号时区时照常建案、不带号，记下原因。
 
@@ -130,12 +130,12 @@
 - 税费付款核对分别给出覆盖、差额、有效性三个状态，不压成一个状态。迟到事实按新版本追加；结算采纳外部资金事实后重新派生。金额相等不证明覆盖，没有关联依据就是待关联。
 - 程序没登记是否要求付款人维度时，核对不进行，保持未决。
 - 「税费付款」这道门禁怎么读核对，是按监管程序登记的规则：对三个状态各自的接受集合，或声明不构成前置条件。待确认与冲突不可登记为接受；未登记答规则未配置。「毛重差异」这道门禁同挂门禁目录：声明不构成前置条件，或登记非负十进制容差加重量单位（容差是租户取值，未登记答规则未配置，不取零容差也不放过）；要判时逐成员拿此刻有效实测与当前提交版本固定毛重换算到规则单位比绝对差，等于容差算满足，成版时无固定毛重算不满足，提交版本未形成、成员无实测或实测定不下答未决。
-- 放行门禁核对绑定明确范围和拟执行动作，不能复用于其他动作。门禁满足不生成放行结果。门禁目录与税费、毛重两条规则按（动作，监管程序）登一份（申报范围记 `*`），这个程序下全部报关批次承接，某批次另登的一份顶替它，而且整份顶替：批次登了自己的目录，两条规则也只读批次自己的，没登答未配置，不拿本程序那一份补。登了目录这一步就要等全部放行，放行之外没有前提即只等放行；不受门禁须在目录上明说。
+- 放行门禁核对绑定明确范围和拟执行动作，不能复用于其他动作。门禁满足不生成放行结果。门禁目录与税费、毛重两条规则按（动作，监管程序）登一份（申报范围记 `*`），这个程序下全部报关批次承接，某批次另登的一份顶替它，而且整份顶替：批次登了自己的目录，两条规则也只读批次自己的，没登答未配置，不拿本程序那一份补。登了目录这一步就要等全部放行，放行之外没有前提即只等放行；不受门禁须在目录上明说。两条规则登过不改：同键换一条答内容冲突，没有顶替的路。经在线口登的两条规则与节点关务区域记下登记人（`发行方#主体`），只作操作证据；离线口登的与登记人入库之前登的没有。
 
 **动作准入判断**
 
 - 适用哪些受门禁动作由本上下文定：出发对应装载出发，交出对应出库，交付对应交付；起讫节点关务区域不同时另加跨关务区域移动。消费方只交意图。
-- 起讫有一端没登区域时：对象带着跨区的门，或租户已有节点登了区域，跨区那一道答未配置并指名节点；租户一条区域都没登，这一道不列。
+- 起讫有一端没登区域时：对象带着跨区的门，或租户已有节点登了区域，或租户登过一条答要建案的建案要求规则，跨区那一道答未配置并指名节点；租户一条区域都没登、也没有答要建案的规则，这一道不列。
 - 限制、门禁、放行三源逐动作折叠，都按动作时点读。门禁满足不等于放行，须有全部放行；门禁未满足而已全部放行答未决。
 - 判断按内容派生标识记下，不覆盖；答复或依据变了才另记一份，来源变化不后台重算。
 
@@ -175,9 +175,9 @@
 | 线下递交标记 `/customs-declaration-manual-lodgements`：没有对接报关行时，一版申报在线下递交后记一笔；落的是与系统发送同一种发送事实、守同一组门（尝试仍待发送、单元仍就绪且授权仍有效），结果恒为待确认，必带递交凭据，递交人与凭据另记留痕。外部舱单引用的手工首登与版本推进 `/customs-external-manifest-reference-manual-registrations` `/customs-external-manifest-reference-revision-manual-registrations`：同一只编排、同一条引用（一份舱单一条，不因谁录的分成两条），承运商由录入的人指名，必带原件，每版另记留痕。集成客户端送入（外部结果另有手工录入口 `/customs-external-result-manual-registrations`：关务人员照回执录入，进同一只接收编排，必带所凭原件，录入人与原件记在结果上、不进内容指纹；来源标识由服务端加 `MANUAL/` 前缀，与接口来的各自成行） | `/customs/external-results` `/customs/technical-receipts` `/customs-regulatory-credential-registrations` `/customs/external-manifest-references` `/customs/external-manifest-reference-revisions` |
 | 动作准入 | `/customs-action-admission-judgements` `/customs-unadmitted-objects` |
 | 登记 | `/customs-case-requirement-registrations` `/customs-interpretation-rule-registrations` `/customs-gate-catalog-registrations` `/customs-duty-payment-gate-rule-registrations` `/customs-weight-discrepancy-gate-rule-registrations` `/customs-candidate-port-registrations` `/customs-declaration-path-registrations` `/customs-node-zone-registrations` `/customs-duty-collaboration-registrations` `/customs-duty-payment-verification-registrations` |
-| 查阅 | `/customs-case-records` `/customs-submission-records` `/customs-external-result-records` `/customs-external-manifest-reference-records` `/customs-case-registers` `/customs-compliance-rules` `/customs-gate-conditions` `/customs-ports-paths` `/customs-credentials` `/customs-duty-collaborations` `/customs-duty-verifications` |
+| 查阅 | `/customs-pending-case-parcels`（待建清关单） `/customs-case-records` `/customs-submission-records` `/customs-external-result-records` `/customs-external-manifest-reference-records` `/customs-case-registers` `/customs-compliance-rules` `/customs-gate-conditions` `/customs-gate-rules`（`registry` 分税费付款、毛重差异） `/customs-ports-paths`（`registry` 分口岸、申报路径、节点关务区域） `/customs-credentials` `/customs-duty-collaborations` `/customs-duty-verifications` |
 
-没有启用接入渠道时，这些口答 `ACCESS_CHANNEL_NOT_CONFIGURED`。
+没有启用接入渠道时，这些口答 `ACCESS_CHANNEL_NOT_CONFIGURED`。申报提交、线下递交标记与外部结果接收（接口与人工录入两路）答未受理时带 `cause`（一句中文）与指得到的 `field`（线格式字段名）。
 
 后台（`cmd/parcel-dispatch`）：申报发送消费者经登记的通道发出`已登记待发送`的尝试；结算采纳资金事实后重新派生税费付款核对；出发前门禁重问；为 `network-routing` 提供关务适用性判断。
 

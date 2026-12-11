@@ -131,12 +131,12 @@ type UnitParcelsView interface {
 // ParcelDirectFacts 是一件包裹此刻能用来选料的事实，读口不在这里重算毛利。
 // ServiceForm 空即形态不可观察。Finalized 表示小包托运给它的当前终局已终局。各册的直接金额只指到这一件；Shared 是指到不止
 // 这一件、要分摊才归得到它的那几笔。
-// UnformedSupplierCost 表示载有它的某一版有效发生项已发起采购评价、却还没有当前预期成本（停着、还在算）；
+// UnformedSupplierCosts 是载有它、已发起采购评价（或评价发起停着）却还没有当前预期成本的那几版有效发生项（停着、还在算）；
 // UnauditedSupplierCost 表示载有它的某一版有效发生项有当前预期成本、却还没有一笔审核应付。
 type ParcelDirectFacts struct {
 	ServiceForm           string
 	Finalized             bool
-	UnformedSupplierCost  bool
+	UnformedSupplierCosts []UnformedOccurrence
 	UnauditedSupplierCost bool
 	Estimates             []DirectAmount
 	ExpectedCosts         []DirectAmount
@@ -161,13 +161,45 @@ type ParcelDirectFactsView interface {
 	CustomerAmounts(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference, confirmed bool) ([]DirectAmount, error)
 }
 
+// ParcelSegment 是一件网络服务包裹走过的一个实际履约段（经集运单元走的也算）在采购成本上走到哪一步：采用了委托没有、关段了
+// 没有、关段之后这一件的实际履约发生项是不是还挂着「未形成」。
+type ParcelSegment struct {
+	Segment      string
+	Commissioned bool
+	Closed       bool
+	CostUnformed bool
+}
+
+// ParcelSegmentsView 按包裹读它走过的各段（集运单元按进段那一刻装着哪几件展开），并按段把走过它的包裹找回来。
+type ParcelSegmentsView interface {
+	SegmentsOfParcel(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference) ([]ParcelSegment, error)
+	ParcelsOfSegment(ctx context.Context, tenant domain.TenantID, segment string) ([]domain.ParcelReference, error)
+}
+
+// UnformedOccurrence 是一版预期成本还没形成的发生项。Segment 是它所计的那一段：只有实际履约发生项按段计（范围就是段），
+// 订舱、取消、失败尝试的发生项没有段，留空。
+type UnformedOccurrence struct {
+	Occurrence string
+	Version    string
+	Segment    string
+}
+
+// SegmentGap 是答成本不全时点名的一段（或一项发生项）与它缺的那一样；原因词是 application.DirectOperatingReason 里段的那几个，
+// 或预期成本还没形成（SUPPLIER_COST_UNFORMED）——那时 Occurrence 点名哪一项发生项，Segment 是它所计的段，没有段留空。
+type SegmentGap struct {
+	Segment    string
+	Reason     string
+	Occurrence string
+}
+
 // DirectOperatingDispositionRecord 是一件包裹在某个已采用口径下答不出毛利的当前答案。
-// 它不是经营结果快照：读口靠它把「判不出 / 成本不全 / 待判断」和「还没有结果」分开。
+// 它不是经营结果快照：读口靠它把「判不出 / 成本不全 / 待判断」和「还没有结果」分开。Segments 只在缺的是某几段时才有。
 type DirectOperatingDispositionRecord struct {
 	Scope       string
 	Basis       string
 	Disposition string
 	Reason      string
+	Segments    []SegmentGap
 	RecordedAt  time.Time
 }
 
@@ -182,6 +214,7 @@ type DirectOperatingDispositionStore interface {
 		basis domain.OperatingBasis,
 		disposition string,
 		reason string,
+		segments []SegmentGap,
 		at time.Time,
 	) error
 	ClearDirectOperatingDisposition(ctx context.Context, tenant domain.TenantID, scope string, basis domain.OperatingBasis) error

@@ -85,7 +85,7 @@ func TestAStaleDerivedProjectionEnvelopeCannotCarryTheCustomerViewBack(t *testin
 	freshDone := make(chan error, 1)
 	go func() {
 		for beat := 1; beat <= 2; beat++ {
-			published, err := fixture.beat.DispatchOnce(t.Context())
+			published, err := fixture.dispatchRouted(t.Context())
 			if err != nil {
 				freshDone <- err
 				return

@@ -31,7 +31,8 @@ export type VisibilityCatalogueKind =
   | 'CLAIM_AUTHORIZATION'
   | 'DISCLOSURE_POLICY'
   | 'EXCEPTION_DISCLOSURE_RULE'
-  | 'CONFLICT_SIGNAL_RULE';
+  | 'CONFLICT_SIGNAL_RULE'
+  | 'DEPARTURE_GATE_SIGNAL_RULE';
 
 /**
  * 有在线登记写面的册（ADR-0085，票 admin-write-faces/02 切片 02d）。异常披露规则与冲突信号
@@ -171,6 +172,9 @@ export interface ConflictSignalRuleRecord {
   registeredAt: string;
 }
 
+/** 出发门禁阻断信号规则（0027）：放行检查拦下一次出发时记成哪类信号。服务端两册共用同一份响应体，这里同形。 */
+export type DepartureGateSignalRuleRecord = ConflictSignalRuleRecord;
+
 // 响应体按 kind 判别：唯一业务成格 VISIBILITY_CATALOGUES_LISTED，空册也是这一格
 // （ADR-0077 Decision 四，空册本身就是内容，不折成未配置）。page 数的是册上的记录：版本册一版一条，不是摊开后的条目数。
 export type VisibilityCatalogueListResponseBody =
@@ -186,7 +190,13 @@ export type VisibilityCatalogueListResponseBody =
       catalogues: ExceptionDisclosureRuleCatalogueRecord[];
       page: CataloguePage;
     }
-  | { outcome: 'VISIBILITY_CATALOGUES_LISTED'; kind: 'CONFLICT_SIGNAL_RULE'; catalogues: ConflictSignalRuleRecord[]; page: CataloguePage };
+  | { outcome: 'VISIBILITY_CATALOGUES_LISTED'; kind: 'CONFLICT_SIGNAL_RULE'; catalogues: ConflictSignalRuleRecord[]; page: CataloguePage }
+  | {
+      outcome: 'VISIBILITY_CATALOGUES_LISTED';
+      kind: 'DEPARTURE_GATE_SIGNAL_RULE';
+      catalogues: DepartureGateSignalRuleRecord[];
+      page: CataloguePage;
+    };
 
 /** 目录查阅一问的条件：kind 选哪本册，保持原义、不兼作筛选维（ADR-0144 决定四），但同样进游标摘要。 */
 export type VisibilityCatalogueConditions<Kind extends VisibilityCatalogueKind> = CatalogueConditions & {
@@ -242,6 +252,7 @@ export const visibilityRegistrationEndpoints: Record<VisibilityRegistrableCatalo
   DISCLOSURE_POLICY: '/visibility-catalogue-disclosure-policy-registrations',
   EXCEPTION_DISCLOSURE_RULE: '/visibility-catalogue-exception-disclosure-rule-registrations',
   CONFLICT_SIGNAL_RULE: '/visibility-catalogue-conflict-signal-rule-registrations',
+  DEPARTURE_GATE_SIGNAL_RULE: '/visibility-catalogue-departure-gate-signal-rule-registrations',
 };
 
 /**

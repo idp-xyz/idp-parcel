@@ -127,6 +127,17 @@ type ReceiveSupplierBillResult struct {
 	numbering    SupplierBillNumberConflict
 	supplier     domain.SupplierPartyReference
 	costSupplier ExpectedCostSupplierRefusal
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result ReceiveSupplierBillResult) NotAcceptedCause() string { return result.cause }
+func (result ReceiveSupplierBillResult) NotAcceptedField() string { return result.field }
+
+func billNotAccepted(cause, field string) ReceiveSupplierBillResult {
+	return ReceiveSupplierBillResult{outcome: BillNotAccepted, cause: cause, field: field}
 }
 
 // ExpectedCostSupplierRefusal 说哪一行点名的哪一版不是这家供应商的：Supplier 是那一版记下的供应商，没记时为零值。
@@ -240,9 +251,14 @@ func (handler *ReceiveSupplierBillHandler) Handle(
 	ctx context.Context,
 	command ReceiveSupplierBillCommand,
 ) (ReceiveSupplierBillResult, error) {
-	if strings.TrimSpace(command.TenantID.String()) == "" ||
-		!commandIdentityPresent(command) {
-		return ReceiveSupplierBillResult{outcome: BillNotAccepted}, nil
+	if strings.TrimSpace(command.TenantID.String()) == "" {
+		return billNotAccepted("请求没带租户", ""), nil
+	}
+	if command.Claim.Claim.String() == "" {
+		return billNotAccepted("没填账单主张", "claim"), nil
+	}
+	if !commandIdentityPresent(command) {
+		return billNotAccepted("没填账单版本", "version"), nil
 	}
 
 	key := ports.BillReceptionKey{
@@ -287,11 +303,13 @@ func (handler *ReceiveSupplierBillHandler) Handle(
 
 	claim, err := domain.ReceiveSupplierBillClaim(command.Claim)
 	if err != nil {
-		return ReceiveSupplierBillResult{outcome: BillNotAccepted}, nil
+		// 领域的门只交回「不成立」，这里说的是门上那几条判据本身，不逐条重判。
+		return billNotAccepted("账单不全：供应商、法人、账期、币种、到达时刻与至少一行都要有；每行要有行号、费用项与正的主张金额，"+
+			"行号不重复；所补的主张不能是它自己", ""), nil
 	}
 	// 每行必须有且仅有一个裁决：漏行会让未匹配金额凭空消失，多余裁决指向主张外的行，同一行两条会让另一行没有匹配。
 	if !eachLineDirectedOnce(claim, command.Directives) {
-		return ReceiveSupplierBillResult{outcome: BillNotAccepted}, nil
+		return billNotAccepted("每一行要有且只有一条匹配裁决，裁决也不能指向账单之外的行", "directives"), nil
 	}
 
 	record := ports.BillReceptionRecord{
@@ -311,7 +329,7 @@ func (handler *ReceiveSupplierBillHandler) Handle(
 			}
 			if !found {
 				// 指名了不存在的预期成本版本：提交矛盾，改单重来。
-				return ReceiveSupplierBillResult{outcome: BillNotAccepted}, nil
+				return billNotAccepted("册上没有行 "+directive.Line.String()+" 点名的预期成本版本："+directive.ExpectedVersion.String(), "directives"), nil
 			}
 			if answer, stale, err := handler.notCurrent(ctx, command, directive, loaded); err != nil || stale {
 				return answer, err
@@ -329,7 +347,8 @@ func (handler *ReceiveSupplierBillHandler) Handle(
 				continuation: billContinuation("CONVERSION_UNCONFIGURED", command.Claim.Claim.String(), directive.Line.String())}, nil
 		}
 		if err != nil {
-			return ReceiveSupplierBillResult{outcome: BillNotAccepted}, nil
+			return billNotAccepted("行 "+directive.Line.String()+" 的匹配裁决与它的分类对不上：MATCHED 要点名预期成本、金额相等、不带依据；"+
+				"两种差异要点名预期成本、金额不等并带依据；NO_MATCHING_OCCURRENCE 不点名预期成本、要带依据；DUPLICATE_BILLING 两样都要", "directives"), nil
 		}
 		record.Matches = append(record.Matches, match)
 	}

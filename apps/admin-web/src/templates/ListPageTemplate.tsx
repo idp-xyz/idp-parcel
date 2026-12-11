@@ -99,6 +99,8 @@ export interface ListCursorPaginationProps {
   onNext: (next: string) => void;
   /** 给了就能改每页多少条。不给时翻页条与原来逐字节相同。 */
   pageSize?: { value: number; options: readonly number[]; onChange: (next: number) => void };
+  /** 总数数的是哪一种行（「条毛利」）；不给即「条」。页上另摆着不进分页的行时给。 */
+  totalNoun?: string;
 }
 
 /** 游标翻页条上的「每页」选择。没给控制时什么都不渲染。 */
@@ -321,7 +323,7 @@ export function CursorPaginationBar({ pagination }: { pagination: ListCursorPagi
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 type-caption text-idpxyz-textMuted"
       data-cursor-pagination
     >
-      <span className="whitespace-nowrap tabular-nums">{cursorPageSummary(page, size, total)}</span>
+      <span className="whitespace-nowrap tabular-nums">{cursorPageSummary(page, size, total, pagination.totalNoun)}</span>
       <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
         <CursorPageSizeSelect control={pagination.pageSize} />
         <Button variant="ghost" size="sm" disabled={!canPrevious} onClick={onPrevious}>

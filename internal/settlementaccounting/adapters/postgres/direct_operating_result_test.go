@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -210,6 +211,10 @@ func TestAStalledSupplierEvaluationLeavesTheCostIncomplete(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Basis != "ESTIMATED" || rows[0].Reason != "SUPPLIER_COST_UNFORMED" {
 		t.Fatalf("有一段停着 = %+v err=%v", rows, err)
 	}
+	// 点名停着的那一项发生项；它是实际履约发生项，范围就是它计的段。
+	if want := []ports.SegmentGap{{Segment: "scope", Reason: "SUPPLIER_COST_UNFORMED", Occurrence: "occ-stalled"}}; !reflect.DeepEqual(rows[0].Segments, want) {
+		t.Fatalf("点名 = %+v\nwant %+v", rows[0].Segments, want)
+	}
 	mustExec(t, pool, ctx, `
 		INSERT INTO settlement_accounting.supplier_cost_occurrence_invalidation
 			(tenant_id, occurrence_id, invalidated_version, invalidating_version, recorded_at)
@@ -370,7 +375,7 @@ func TestOperatingBasisAdoptionSaveRefusesOutsideATransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenant := directTenantID(t, "SYN-DIRECT-TX")
-	if err := dispositions.SaveDirectOperatingDisposition(t.Context(), tenant, "parcel", domain.EstimatedBasis, "INDETERMINATE", "CUSTOMER_SIDE_MISSING", time.Now().UTC()); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if err := dispositions.SaveDirectOperatingDisposition(t.Context(), tenant, "parcel", domain.EstimatedBasis, "INDETERMINATE", "CUSTOMER_SIDE_MISSING", nil, time.Now().UTC()); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("无事务保存答案应被拒，err=%v", err)
 	}
 	if err := dispositions.ClearDirectOperatingDisposition(t.Context(), tenant, "parcel", domain.EstimatedBasis); !errors.Is(err, bentopg.ErrTransactionRequired) {

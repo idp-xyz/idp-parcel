@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import {
+  catalogueChoices,
   catalogueDraftProblems,
   cataloguePayloadOf,
   catalogueReviewStatus,
@@ -91,4 +92,37 @@ test('更正此版本：照原版预填映射，版本留空，更正指回原�
     catalogueReviewStatus({ lastReview: { reviewedAt: '', decision: 'APPROVED', reviewer: '', basis: '' } }).label,
     '已复核通过',
   );
+});
+
+test('价卡参考数据的候选按种类分，每个目录取最近登记的那一版报复核状态', () => {
+  const record = (catalogueId: string, catalogueVersion: string, kind: string, registeredAt: string, approved: boolean): ReferenceCatalogueRecord => ({
+    catalogueId,
+    catalogueVersion,
+    kind,
+    sourceIdentifier: 'SYN-SOURCE',
+    registrant: 'SYN-OPERATOR',
+    origin: { scope: 'INDEPENDENT' },
+    prefixLength: 2,
+    entries: [{ prefix: '01', value: 'SYN-A' }],
+    effectiveFrom: '2026-01-01T00:00:00Z',
+    contentDigest: 'SYN-DIGEST',
+    registeredAt,
+    reviewCount: approved ? 1 : 0,
+    approvedReviewCount: approved ? 1 : 0,
+    lastReview: approved ? { reviewedAt: registeredAt, decision: 'APPROVED', reviewer: 'SYN-OPERATOR', basis: 'SYN-BASIS' } : undefined,
+  });
+  const choices = catalogueChoices(
+    [
+      record('SYN-ZONE-B', 'v1', 'ZONE', '2026-01-02T00:00:00Z', true),
+      record('SYN-ZONE-A', 'v1', 'ZONE', '2026-01-01T00:00:00Z', true),
+      record('SYN-ZONE-A', 'v2', 'ZONE', '2026-01-03T00:00:00Z', false),
+      record('SYN-REMOTE-A', 'v1', 'REMOTE_TIER', '2026-01-01T00:00:00Z', true),
+    ],
+    'ZONE',
+  );
+  deepEqual(choices, [
+    { catalogueId: 'SYN-ZONE-A', note: 'v2 · 待复核 · 1 条' },
+    { catalogueId: 'SYN-ZONE-B', note: 'v1 · 已复核通过 · 1 条' },
+  ]);
+  deepEqual(catalogueChoices([], 'ZONE'), []);
 });

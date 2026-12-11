@@ -1,6 +1,7 @@
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
 import { settlementDecisionForm } from './decision-forms';
+import { statementPublicationSnapshot } from './statement-publication';
 
 /**
  * 账务的运营决定口：费用确认与调整登记（费用页），对账单发布、作废与后续账期纳入（对账页）。
@@ -44,8 +45,8 @@ export const settlementDecisionHints: Record<SettlementDecisionKind, string> = {
     'settlementCurrency、settlementMinor。结算币种要与费用相同，减收不能把费用减成负数。金额填最小货币单位的整数串。' +
     identityNote,
   'statement-publication':
-    '请填 account（结算账户）、period（账期）、version（版本，如 v1）、currency（币种）、charges（费用标识数组）、lastAttributionDate（本期最后归属日，' +
-    'YYYY-MM-DD）、declaredTotal（申明总额，最小货币单位整数串）、cutOffAt（截单时间，RFC 3339）。单号由系统取。' +
+    '请填结算账户、账期、版本与本期最后归属日：下面列出这个账户已确认、还没出过账、归属日不晚于那一天的费用，默认都勾上；申明总额按勾上的合计照元填好，' +
+    '可以改，提交时按币种换成最小单位。币种随账户，截单时间默认此刻。单号由系统取。' +
     identityNote,
   'statement-void': '请填 statement（对账单号）、basis（作废依据）。原单保留，作废只成立一次；替代单另行发布、用新单号。' + identityNote,
   'late-charge-inclusion':
@@ -102,7 +103,9 @@ function target(kind: SettlementDecisionKind): RegistrationTarget {
     endpoint: `POST ${settlementDecisionEndpoints[kind]}`,
     snapshotHint: settlementDecisionHints[kind],
     form: settlementDecisionForm(kind),
-    submit: (snapshot: unknown) => submitSettlementDecision(kind, snapshot),
+    // 发布那一口的申明总额照元填，交出去之前换成最小单位；其余各口原样交。
+    submit: (snapshot: unknown) =>
+      submitSettlementDecision(kind, kind === 'statement-publication' ? statementPublicationSnapshot(snapshot) : snapshot),
     outcomeLabels: settlementDecisionOutcomeLabels,
   };
 }

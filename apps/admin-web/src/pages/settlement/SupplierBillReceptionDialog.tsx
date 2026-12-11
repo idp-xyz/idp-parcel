@@ -13,7 +13,6 @@ import {
 import { feedbackFor } from '../../components/action-feedback';
 import { primaryActionClass } from '../../components/primary-action';
 import { statusToneText } from '../../components/status-tone';
-import { formatInstant } from '../moment';
 import { listBusinessParties, type BusinessPartyRecord } from '../party/api';
 import { listCurrencies, type CurrencyRecord } from '../reference-data/api';
 import {
@@ -27,6 +26,7 @@ import {
   type SupplierExpectedCostRecord,
 } from './api';
 import { instantToLocalInput, localInputToInstant } from './dispute-forms';
+import { expectedCostOptionHint, expectedCostOptionLabel } from './expected-cost-picker';
 import { formatMoney } from './ops-ui';
 import { newClaimId } from './supplier-bill-audit';
 import { adjustmentsAsExpectedCosts, listSupplierCostAdjustments, mergeCostsByVersion } from './supplier-cost-adjustments';
@@ -424,10 +424,10 @@ function ReceptionForm({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <Field label="对的是哪一笔预期成本" problem={touched ? lineProblems.expected : null} className="sm:col-span-2">
                   <select className={fieldClass} value={line.expected} onChange={(event) => setLine(index, { expected: event.target.value })}>
-                    <option value="">选一笔</option>
+                    <option value="">选一笔（{expectedCostOptionHint}）</option>
                     {options.map((cost) => (
                       <option key={cost.version} value={cost.version}>
-                        {formatMoney(cost.settlementAmount, cost.settlementCurrency)} · {cost.feeItem} · {formatInstant(cost.occurredAt)} · {cost.agreement}
+                        {expectedCostOptionLabel(cost, supplierName)}
                       </option>
                     ))}
                     <option value={NO_EXPECTED_COST}>找不到对应运输（我们这边没有这笔）</option>

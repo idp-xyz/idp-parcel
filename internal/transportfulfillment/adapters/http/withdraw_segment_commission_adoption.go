@@ -67,6 +67,9 @@ type adoptionWithdrawalResponse struct {
 	Adoption              *segmentCommissionAdoptionBody `json:"adoption,omitempty"`
 	Commission            *commissionTransitionBody      `json:"commission,omitempty"`
 	FormedOccurrences     []chargeOccurrenceBody         `json:"formedOccurrences,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // adoptionWithdrawalBody 逐字段透出一次解除：被解除的那一代、谁解的、委托的开始之前与之后（撤回时之后两格不出现）和变法。
@@ -95,6 +98,8 @@ func writeAdoptionWithdrawalOutcome(response http.ResponseWriter, result applica
 		Outcome:               outcome,
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
+		Cause:                 result.NotAcceptedCause(),
+		Field:                 result.NotAcceptedField(),
 	}
 	if record, present := result.Withdrawal(); present {
 		body.Withdrawal = adoptionWithdrawalBodyOf(record)

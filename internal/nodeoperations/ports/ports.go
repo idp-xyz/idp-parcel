@@ -412,7 +412,8 @@ type PendingIdentityLookup interface {
 		version domain.IntakeResultVersion,
 	) (ReceptionRecord, bool, error)
 	// FindRecheckableByMark 交回本租户里当前有效版本是待识别、不带关联、不记身份冲突或冲突来由是只因歧义信号（ADR-0211 决定二），
-	// 且来源文档的外部标识观察与 mark 逐字相等的各行，按来源标识定序；没有交回空切片。来源文档缺席的旧行不在其中：号码从未在册上
+	// 且来源文档里此刻该问的号（补录过取补录的号，见 domain.DeliverySource.EffectiveMark）与 mark 逐字相等的各行，按来源标识定序；
+	// 没有交回空切片。来源文档缺席的旧行不在其中：号码从未在册上
 	// 留存，无从按号匹配。来由是另两格或缺席的冲突行也不在其中：它们只经身份冲突处置解开。
 	FindRecheckableByMark(
 		ctx context.Context,

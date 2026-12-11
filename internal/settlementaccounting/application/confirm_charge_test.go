@@ -526,6 +526,9 @@ func TestConfirmationFactsComeFromTheRegisterNotTheCaller(t *testing.T) {
 		if result.Outcome() != application.ConfirmNotAccepted {
 			t.Fatalf("outcome = %q；册上交出缺项的一份，确认照样成立了", result.Outcome())
 		}
+		if result.Cause() == "" {
+			t.Fatal("确认门没过的未受理没带原因")
+		}
 		if fixture.store.saves != 0 {
 			t.Fatal("缺项还提交了确认")
 		}
@@ -583,6 +586,10 @@ func TestConditionGridsSplitByRecoveryAction(t *testing.T) {
 		}
 		if result.Outcome() != application.ConfirmNotAccepted {
 			t.Fatalf("outcome = %q, want SOURCE_NOT_ACCEPTED", result.Outcome())
+		}
+		// 光秃秃的`未受理`让提交的人猜：答复说是哪一格、为什么。
+		if result.Field() != "charge" || !strings.Contains(result.Cause(), "charge-9") {
+			t.Fatalf("未受理没指名哪一格与原因：field=%q cause=%q", result.Field(), result.Cause())
 		}
 	})
 

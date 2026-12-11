@@ -94,6 +94,11 @@ const (
 	EstimateNotPositive
 	EstimateTrialNegative
 	EstimateSumOverflow
+	// BalanceNotRegistered / CreditStandingNotRegistered 是这个结算作用域还从没有过运营余额、信用状况（端口哨兵
+	// ports.ErrOperationalBalanceNotRegistered、ports.ErrCreditStandingNotRegistered）。与 *Unavailable 分开：读不回等依赖自己回来，
+	// 没登过要等钱进来——推进余额或信用状况那一笔同事务交「运营余额或信用状况已上调」来重驱。不读成零余额、零额度。
+	BalanceNotRegistered
+	CreditStandingNotRegistered
 )
 
 func (reason NotFormedReason) String() string {
@@ -150,6 +155,10 @@ func (reason NotFormedReason) String() string {
 		return "ESTIMATE_TRIAL_NEGATIVE"
 	case EstimateSumOverflow:
 		return "ESTIMATE_SUM_OVERFLOW"
+	case BalanceNotRegistered:
+		return "BALANCE_NOT_REGISTERED"
+	case CreditStandingNotRegistered:
+		return "CREDIT_STANDING_NOT_REGISTERED"
 	default:
 		return ""
 	}
@@ -722,6 +731,9 @@ func (handler *ApplyPreAcceptanceControlHandler) freezeFunds(
 		return controlStep{}, handler.haltNotFormed(command, FreezeLedgerUnavailable), nil
 	}
 	balance, err := handler.balance.LoadBalance(ctx, command.TenantID, command.Scope)
+	if errors.Is(err, ports.ErrOperationalBalanceNotRegistered) {
+		return controlStep{}, handler.haltNotFormed(command, BalanceNotRegistered), nil
+	}
 	if err != nil {
 		return controlStep{}, handler.haltNotFormed(command, BalanceUnavailable), nil
 	}
@@ -793,6 +805,9 @@ func (handler *ApplyPreAcceptanceControlHandler) exposeCredit(
 		return controlStep{}, handler.haltNotFormed(command, ExposureLedgerUnavailable), nil
 	}
 	standing, err := handler.credit.LoadCreditStanding(ctx, command.TenantID, command.Scope)
+	if errors.Is(err, ports.ErrCreditStandingNotRegistered) {
+		return controlStep{}, handler.haltNotFormed(command, CreditStandingNotRegistered), nil
+	}
 	if err != nil {
 		return controlStep{}, handler.haltNotFormed(command, CreditStandingUnavailable), nil
 	}

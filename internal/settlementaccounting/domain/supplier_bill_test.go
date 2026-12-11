@@ -395,3 +395,23 @@ func TestACreditNoteSupplementsWithoutRewriting(t *testing.T) {
 		})
 	}
 }
+
+// Covers: 审核授权登的审核人是一位操作者（`<发行方>#<主体标识>`）；角色名、工号或缺了一半的写法登不上。审核人标识本身仍收旧值，
+// 早先形成的审核决定与应付要读得回来。
+func TestAnAuditAuthorityNamesAnOperator(t *testing.T) {
+	supplier := settlementValue(t, domain.NewSupplierPartyReference, "SUP-1")
+	entity := settlementValue(t, domain.NewLegalEntityReference, "LE-1")
+	if _, err := domain.NewSupplierAuditAuthorityRegistration(supplier, entity,
+		settlementValue(t, domain.NewAuditorReference, "https://issuer.example#subject-1")); err != nil {
+		t.Fatalf("操作者登不上：%v", err)
+	}
+	for _, value := range []string{"SYN-AUDITOR-ROLE", "#subject-1", "https://issuer.example#"} {
+		auditor := settlementValue(t, domain.NewAuditorReference, value)
+		if auditor.IsOperator() {
+			t.Fatalf("%q 被认成操作者", value)
+		}
+		if _, err := domain.NewSupplierAuditAuthorityRegistration(supplier, entity, auditor); !errors.Is(err, domain.ErrAuditorNotOperator) {
+			t.Fatalf("%q 登上了审核授权：%v", value, err)
+		}
+	}
+}

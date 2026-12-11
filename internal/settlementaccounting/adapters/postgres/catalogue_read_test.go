@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -452,6 +453,48 @@ func TestSupplierExpectedCostCatalogueKeepsTheVersionChain(t *testing.T) {
 		correction.CorrectionReason != "PRICING_CORRECTION" ||
 		correction.SettlementMinor != 41000 || correction.OriginalMinor != 41000 {
 		t.Fatalf("纠错版本走样（整组重述，两额同为新评价的数）：%+v", correction)
+	}
+}
+
+// Covers: 选预期成本的人要认出是哪一票、哪一段——行上带所依那一版发生项的范围、依据与成员；发生项读不到时三格空着，不挡这一页。
+func TestSupplierExpectedCostCatalogueNamesTheOccurrenceScopeAndMembers(t *testing.T) {
+	fixture := newCatalogueFixture(t)
+	fixture.seed(t,
+		`INSERT INTO transport_fulfillment.transport_charge_occurrence
+			(tenant_id, occurrence_ref, validity_version, journey_ref, legal_entity_ref, provider_ref, agreement_ref,
+			 reason, fact_basis, scope_ref, quantity, unit_ref, occurred_at, recorded_at, condition_basis, registered_by)
+		 VALUES ($1, 'SYN-OCC-01', 'V1', 'SYN-JOURNEY-01', 'SYN-LE-01', 'SYN-SUPPLIER-01', 'SYN-AGR-01', 'ACTUAL_FULFILLMENT',
+		         'FULFILLMENT-SEGMENT/SYN-SEG-LH', 'SYN-SEG-LH', 1, 'piece', $2, $2, 'AGREEMENT_DECLARED', 'SYN-REGISTRAR')`,
+		catalogueTenant, catalogueBaseAt)
+	for _, member := range []string{"SYN-PARCEL-02", "SYN-PARCEL-01"} {
+		fixture.seed(t,
+			`INSERT INTO transport_fulfillment.transport_charge_occurrence_member (tenant_id, occurrence_ref, validity_version, object_ref)
+			 VALUES ($1, 'SYN-OCC-01', 'V1', $2)`,
+			catalogueTenant, member)
+	}
+	for _, cost := range []struct{ version, occurrence string }{{"SYN-COST-01", "SYN-OCC-01"}, {"SYN-COST-02", "SYN-OCC-UNKNOWN"}} {
+		fixture.seed(t,
+			`INSERT INTO settlement_accounting.supplier_expected_cost
+				(tenant_id, version, occurrence_id, occurrence_reason, occurrence_version,
+				 occurred_at, fee_item, purchase_rule_version, agreement_ref, evaluation_ref,
+				 original_currency, original_minor, settlement_currency, settlement_minor, recorded_at)
+			 VALUES ($1, $2, $3, 'ACTUAL_FULFILLMENT', 'V1', $4, 'SYN-FEE-01', 'SYN-RULE-01', 'SYN-AGR-01', 'SYN-BUY-01',
+			         'SYN-CUR-01', 2000, 'SYN-CUR-01', 2000, $4)`,
+			catalogueTenant, cost.version, cost.occurrence, catalogueBaseAt)
+	}
+
+	rows, err := rowsOf(fixture.charges.ListSupplierExpectedCosts(
+		t.Context(), catalogueTenantID(t, catalogueTenant), 10, firstPage(t, ports.SupplierExpectedCostPages)))
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("上列预期成本走样：err=%v rows=%+v", err, rows)
+	}
+	known, unknown := rows[0], rows[1]
+	if known.OccurrenceScope != "SYN-SEG-LH" || known.OccurrenceBasis != "FULFILLMENT-SEGMENT/SYN-SEG-LH" ||
+		!slices.Equal(known.OccurrenceMembers, []string{"SYN-PARCEL-01", "SYN-PARCEL-02"}) {
+		t.Fatalf("发生项的范围、依据与成员没带上：%+v", known)
+	}
+	if unknown.OccurrenceScope != "" || unknown.OccurrenceBasis != "" || len(unknown.OccurrenceMembers) != 0 {
+		t.Fatalf("读不到的发生项该空着：%+v", unknown)
 	}
 }
 

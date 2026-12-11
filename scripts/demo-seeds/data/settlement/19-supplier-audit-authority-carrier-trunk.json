@@ -2,5 +2,5 @@
   "tenantId": "SYN-TENANT-01",
   "supplierId": "SYN-PARTY-CARRIER-TRUNK-01",
   "legalEntityId": "SYN-LE-01",
-  "auditorId": "SYN-AUDITOR-SETTLEMENT-01"
+  "auditorId": "http://127.0.0.1:5556/dex#ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA"
 }

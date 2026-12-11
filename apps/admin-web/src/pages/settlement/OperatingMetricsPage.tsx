@@ -19,12 +19,16 @@ import {
   allocationText,
   classifyOperatingMetrics,
   conversionText,
-  dispositionReasonText,
+  dispositionPointsToStalls,
+  dispositionText,
   operatingMetricsRowKey,
+  operatingMetricsSummary,
+  operatingResultTotalNoun,
   rederiveBannerText,
   type OperatingMetricsRow,
 } from './operating-metrics';
 import { formatMoney, technicalRows } from './ops-ui';
+import { settlementStallsHash } from './charge-stalls';
 import { useRefdataNames } from '../use-refdata-names';
 
 // 经营核算页（主责上下文 settlement-accounting，UC-SA-006 按口径、版本、币种与截至时点派生经营毛利）。两签都接
@@ -110,8 +114,17 @@ const operatingResultColumns: ListColumn<OperatingMetricsRow>[] = [
             </p>
           ))}
         </div>
+      ) : row.kind === 'result' ? (
+        <span className="text-idpxyz-textMuted">无组成项</span>
       ) : (
-        <span className="text-idpxyz-textMuted">{row.kind === 'result' ? '无组成项' : dispositionReasonText(row.record.reason)}</span>
+        <span className="text-idpxyz-textMuted">
+          {dispositionText(row.record)}
+          {dispositionPointsToStalls(row.record) ? (
+            <a href={settlementStallsHash} className="ml-1 whitespace-nowrap text-idpxyz-accent hover:underline">
+              去结算参数 › 待处理
+            </a>
+          ) : null}
+        </span>
       ),
   },
   {
@@ -151,12 +164,12 @@ function OperatingResultsTable() {
         title="经营结果"
         description="按包裹的直接毛利：客户费用减去指到这一票的各段供应商成本，不含自营的收寄、分拣等作业成本；答不出的写明原因，不写成一条毛利"
         search={{ value: search, onChange: setSearch, placeholder: '搜分析范围、账期、计算版本' }}
-        filterSummary={classified?.kind === 'listed' ? `本页 ${rows.length} 行` : undefined}
+        filterSummary={classified?.kind === 'listed' ? operatingMetricsSummary(rows) : undefined}
         columns={operatingResultColumns}
         rows={rows}
         rowKey={operatingMetricsRowKey}
         emptyRowsNote="没有匹配的快照"
-        pagination={pagination}
+        pagination={pagination && { ...pagination, totalNoun: operatingResultTotalNoun }}
         viewState={
           unconfigured
             ? {

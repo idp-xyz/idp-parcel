@@ -259,6 +259,11 @@ export function customsDecisionPrefill(row: { key: string; values: Record<string
       };
     case 'manifest':
       return { 'manifest-revision-entry': known({ manifestId: v.manifest, carrier: v.carrier }) };
+    // 待建清关单的一行带这一侧的辖区、方向、程序与包裹号；关务义务与参与方角色没有登记册可取，留给人填。
+    case 'pending':
+      return {
+        'case-establishment': known({ jurisdiction: v.jurisdiction, direction: v.direction, procedure: v.procedure, parcels: v.parcel }),
+      };
     default:
       return {};
   }

@@ -72,6 +72,9 @@ type segmentCommissionAdoptionResponse struct {
 	SegmentStart          *segmentStartBody              `json:"segmentStart,omitempty"`
 	// Withdrawal 只随 `ADOPTION_ALREADY_WITHDRAWN` 出现：这一段最近那一次解除，新一代要接在它那一代之后（ADR-0232 决定一）。
 	Withdrawal *adoptionWithdrawalBody `json:"withdrawal,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // segmentStartBody 是段的首个当前参与：入场依据与入场时刻（RFC 3339 UTC）。
@@ -104,6 +107,8 @@ func writeSegmentCommissionAdoptionOutcome(response http.ResponseWriter, result 
 		Outcome:               outcome,
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
+		Cause:                 result.NotAcceptedCause(),
+		Field:                 result.NotAcceptedField(),
 	}
 	if provider, named := result.CommissionProvider(); named {
 		body.CommissionProvider = provider.String()

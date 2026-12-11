@@ -3,6 +3,7 @@ package settlementaccounting_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -1095,6 +1096,15 @@ func TestNotFormedReasonsLandOnTheCellOfTheirRecoveryAction(t *testing.T) {
 			wantOutcome: psports.PreAcceptanceControlNotFormed,
 			wantReason:  "SA-BALANCE_UNAVAILABLE",
 		},
+		"余额从没登过": {
+			arrange: func(t *testing.T) *controlFixture {
+				fixture := newControlFixture(t)
+				fixture.balance.err = fmt.Errorf("load: %w", saports.ErrOperationalBalanceNotRegistered)
+				return fixture
+			},
+			wantOutcome: psports.PreAcceptanceControlNotConfigured,
+			wantReason:  "SA-BALANCE_NOT_REGISTERED",
+		},
 		"冻结账本读不回": {
 			arrange: func(t *testing.T) *controlFixture {
 				fixture := newControlFixture(t)
@@ -1110,6 +1120,13 @@ func TestNotFormedReasonsLandOnTheCellOfTheirRecoveryAction(t *testing.T) {
 			},
 			wantOutcome: psports.PreAcceptanceControlNotFormed,
 			wantReason:  "SA-CREDIT_STANDING_UNAVAILABLE",
+		},
+		"信用状况从没登过": {
+			arrange: func(t *testing.T) *controlFixture {
+				return termsFixtureWithViews(t, creditViews{credit: &creditDouble{err: saports.ErrCreditStandingNotRegistered}})
+			},
+			wantOutcome: psports.PreAcceptanceControlNotConfigured,
+			wantReason:  "SA-CREDIT_STANDING_NOT_REGISTERED",
 		},
 		"暴露账本读不回": {
 			arrange: func(t *testing.T) *controlFixture {

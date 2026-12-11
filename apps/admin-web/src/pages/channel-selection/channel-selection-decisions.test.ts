@@ -11,7 +11,13 @@ import {
   candidateRowsOf,
   decisionDetailState,
   decisionRowsOf,
+  exclusionAdvice,
+  exclusionLabels,
+  exclusionWithAdvice,
   rulerWords,
+  shipmentDetailHash,
+  unselectedStandingNote,
+  unselectedStandingWords,
   tiedListViewState,
   tieRulable,
   tieStandingNote,
@@ -116,19 +122,21 @@ test('逐候选明细：评价引用缺席显 —，出局因由四格各自成�
   deepEqual(
     rows.map((row) => row.values),
     [
-      { candidate: 'cand-a', outcome: '并列', evaluation: 'eval-a', exclusion: '' },
-      { candidate: 'cand-b', outcome: '并列', evaluation: '—', exclusion: '' },
+      { candidate: 'cand-a', outcome: '并列', evaluation: 'eval-a', exclusion: '', advice: '' },
+      { candidate: 'cand-b', outcome: '并列', evaluation: '—', exclusion: '', advice: '' },
       {
         candidate: 'cand-c',
         outcome: '出局',
         evaluation: '—',
-        exclusion: '待判断——补齐事实即可计价',
+        exclusion: exclusionLabels.PENDING_EVIDENCE,
+        advice: exclusionAdvice.PENDING_EVIDENCE,
       },
       {
         candidate: 'cand-d',
         outcome: '出局',
         evaluation: '—',
-        exclusion: '不可计价——价卡明确排除',
+        exclusion: exclusionLabels.RATECARD_EXCLUSION,
+        advice: exclusionAdvice.RATECARD_EXCLUSION,
       },
     ],
   );
@@ -210,4 +218,41 @@ test('单份查阅：查不到是终局答案自成一格，未配置与故障�
   equal(decisionDetailState({ kind: 'loginRequired' }, 'CSDN-1').kind, 'loginRequired');
   equal(decisionDetailState({ kind: 'notGranted' }, 'CSDN-1').kind, 'notGranted');
   equal(decisionDetailState(null, 'CSDN-1').kind, 'loading');
+});
+
+test('没选出的决定：行上写运单与各渠道为什么出局，去向说「还没出面单」；面板那一句指人照续办补齐再出面单', () => {
+  const unselected: ChannelSelectionDecisionRecord = {
+    ...tied,
+    decisionId: 'CSDN-9',
+    conclusion: 'NONE_QUALIFIED',
+    parcel: 'DPCL-9',
+    shipmentRequest: 'SR-9',
+    documentNumber: 'SYN-WB-9',
+    unselectedStanding: 'AWAITING',
+    candidates: [
+      { candidate: 'cand-a', outcome: 'EXCLUDED', exclusion: 'PENDING_EVIDENCE' },
+      { candidate: 'cand-b', outcome: 'EXCLUDED', exclusion: 'CONFLICT' },
+    ],
+  };
+  const [row] = decisionRowsOf({ outcome: 'UNSELECTED_CHANNEL_SELECTION_DECISIONS_LISTED', decisions: [unselected], page: { size: 50, next: null, total: 1 } });
+  equal(row.values.shipment, 'SYN-WB-9');
+  equal(row.values.standing, '还没出面单');
+  deepEqual(row.values.exclusions.split('\n'), [`cand-a:${exclusionLabels.PENDING_EVIDENCE}`, `cand-b:${exclusionLabels.CONFLICT}`]);
+  ok(unselectedStandingNote(unselected)?.includes('出面单'));
+  equal(unselectedStandingNote(tied), null);
+  equal(unselectedStandingWords({ unselectedStanding: 'ESTABLISHED', establishedTransaction: 'LT-9' }), '已建立交易 LT-9');
+  equal(shipmentDetailHash('SR/9'), '#/shipment-request-inquiry/SR%2F9');
+  // 两版同时在用指去价格表的后继截止，价卡没登指去登卡或登记取数；四格都有续办。
+  ok(exclusionWithAdvice('CONFLICT').includes('后继截止'));
+  ok(exclusionWithAdvice('PENDING_EVIDENCE').includes('登记取数'));
+  for (const grade of ['PENDING_EVIDENCE', 'RATECARD_EXCLUSION', 'CONFLICT', 'NOT_FORMED']) ok(exclusionAdvice[grade], grade);
+  equal(exclusionWithAdvice('SOMETHING_NEW'), 'SOMETHING_NEW');
+  equal(exclusionWithAdvice(undefined), '');
+  // 屏上不说系统的话：四格因由与续办里没有英文原名。
+  for (const words of [...Object.values(exclusionLabels), ...Object.values(exclusionAdvice)]) ok(!/[A-Z_]{4,}/.test(words), words);
+});
+
+test('没选出的空清单说清什么会停在这里，不与并列的空态混', () => {
+  const empty = tiedListViewState(outcome({ outcome: 'UNSELECTED_CHANNEL_SELECTION_DECISIONS_LISTED', decisions: [], page: { size: 50, next: null, total: 0 } }), 'unselected', undefined, 0, noRetry, options);
+  ok(JSON.stringify(empty).includes('没有没选出的'), JSON.stringify(empty));
 });

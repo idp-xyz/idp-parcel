@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
-import { MultiRegistrationPanel } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel } from '../../components/registration';
 import { exceptionDecisionTargets } from './decisions';
-import { exceptionDecisionPrefill } from './decision-forms';
+import { caseDecisionTargetOf, exceptionDecisionPrefill } from './decision-forms';
 import { exceptionProblemNote } from './case-presentation';
 import {
   WorkbenchPageTemplate,
@@ -156,6 +156,8 @@ export function ExceptionCasesPage() {
   const [sort, setSort] = useState<WorkbenchSort>(defaultCaseSort);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [pickNonce, setPickNonce] = useState(0);
+  // 详情上那颗钮指名的口；只点行时不指名，运营决定签上人自己选的口不被换掉。
+  const [decideTarget, setDecideTarget] = useState<string | undefined>(undefined);
   const [tab, setTab] = useState('cases');
   const conditions = exceptionCaseConditions(useSettledKeyword(search), phase, sort);
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listExceptionCaseRecords);
@@ -167,66 +169,80 @@ export function ExceptionCasesPage() {
   ];
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="cases">案件</TabsTrigger>
-          <TabsTrigger value="decisions">运营决定</TabsTrigger>
-        </TabsList>
-        <TabsContent value="cases" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <WorkbenchPageTemplate<ExceptionCaseRecord>
-            title={info.title}
-            subtitle="已立案的异常：哪票货出了问题、谁在处理、处理到哪一步。待响应的案件行首亮灯。"
-            onRefresh={retry}
-            refreshing={answer === null}
-            search={{ value: search, onChange: setSearch, placeholder: '搜案件号、包裹号、处理团队…' }}
-            statusChips={statusChips}
-            pagination={pagination}
-            columns={columns}
-            rows={rows}
-            rowKey={(row) => row.caseId}
-            selectedKey={selectedKey}
-            onSelect={(key) => {
-              setSelectedKey(key);
-              setPickNonce((nonce) => nonce + 1);
-            }}
-            rowAttention={(row) => row.phase === 'AWAITING_RESPONSE'}
-            sort={sort}
-            onSort={(key) => setSort(toggleWorkbenchSort(sort, key))}
-            noMatchText="当前筛选条件下没有匹配的案件"
-            onClearFilters={() => {
-              setSearch('');
-              setPhase(allStatuses);
-            }}
-            renderDetail={(key) => {
-              const record = rows.find((row) => row.caseId === key);
-              return record ? <CaseDetail record={record} onClose={() => setSelectedKey(null)} onDecide={() => setTab('decisions')} /> : null;
-            }}
-            viewState={exceptionViewState(answer, rows.length, retry, {
-              module: info,
-              endpoint: 'GET /exception-case-records',
-              subject: '异常案件',
-              emptyTitle: '还没有异常案件',
-              emptyDescription: '异常信号经分诊决定立案后会出现在这里；要看刚进来的异常信号，去「异常处理」。',
-              narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
-            })}
-          />
-        </TabsContent>
-        {/* forceMount：回案件签选一件再回来，选的口与填了一半的格都还在。 */}
-        <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          {/* 选中的案件带进接单与关闭；别的口要的标识不在案件行上，手填。 */}
-          {selectedKey === null ? (
-            <p className="px-4 pt-3 type-body text-idpxyz-textMuted">先在「案件」签选中一件案件，接单和关闭会自动带上它。</p>
-          ) : null}
-          <MultiRegistrationPanel
-            moduleId="exception-cases"
-            targets={exceptionDecisionTargets}
-            problemNote={exceptionProblemNote}
-            prefillByTarget={exceptionDecisionPrefill(selectedKey)}
-            pickNonce={pickNonce}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="cases">案件</TabsTrigger>
+            <TabsTrigger value="decisions">运营决定</TabsTrigger>
+          </TabsList>
+          <TabsContent value="cases" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            <WorkbenchPageTemplate<ExceptionCaseRecord>
+              title={info.title}
+              subtitle="已立案的异常：哪票货出了问题、谁在处理、处理到哪一步。待响应的案件行首亮灯。"
+              onRefresh={retry}
+              refreshing={answer === null}
+              search={{ value: search, onChange: setSearch, placeholder: '搜案件号、包裹号、处理团队…' }}
+              statusChips={statusChips}
+              pagination={pagination}
+              columns={columns}
+              rows={rows}
+              rowKey={(row) => row.caseId}
+              selectedKey={selectedKey}
+              onSelect={(key) => {
+                setSelectedKey(key);
+                setDecideTarget(undefined);
+                setPickNonce((nonce) => nonce + 1);
+              }}
+              rowAttention={(row) => row.phase === 'AWAITING_RESPONSE'}
+              sort={sort}
+              onSort={(key) => setSort(toggleWorkbenchSort(sort, key))}
+              noMatchText="当前筛选条件下没有匹配的案件"
+              onClearFilters={() => {
+                setSearch('');
+                setPhase(allStatuses);
+              }}
+              renderDetail={(key) => {
+                const record = rows.find((row) => row.caseId === key);
+                return record ? (
+                  <CaseDetail
+                    record={record}
+                    onClose={() => setSelectedKey(null)}
+                    onDecide={() => {
+                      setDecideTarget(caseDecisionTargetOf(record));
+                      setPickNonce((nonce) => nonce + 1);
+                      setTab('decisions');
+                    }}
+                  />
+                ) : null;
+              }}
+              viewState={exceptionViewState(answer, rows.length, retry, {
+                module: info,
+                endpoint: 'GET /exception-case-records',
+                subject: '异常案件',
+                emptyTitle: '还没有异常案件',
+                emptyDescription: '异常信号经分诊决定立案后会出现在这里；要看刚进来的异常信号，去「异常处理」。',
+                narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
+              })}
+            />
+          </TabsContent>
+          {/* forceMount：回案件签选一件再回来，选的口与填了一半的格都还在。 */}
+          <TabsContent value="decisions" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            {/* 选中的案件带进接单与关闭；别的口要的标识不在案件行上，手填。 */}
+            {selectedKey === null ? (
+              <p className="px-4 pt-3 type-body text-idpxyz-textMuted">先在「案件」签选中一件案件，接单和关闭会自动带上它。</p>
+            ) : null}
+            <MultiRegistrationPanel
+              moduleId="exception-cases"
+              targets={exceptionDecisionTargets}
+              problemNote={exceptionProblemNote}
+              prefillByTarget={exceptionDecisionPrefill(selectedKey)}
+              pickNonce={pickNonce}
+              seedTargetId={decideTarget}
+            />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

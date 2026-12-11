@@ -3,7 +3,8 @@ package domain
 import "fmt"
 
 // SettlementPolicyReference 回指商业侧一份结算政策对象。版本不在这一格：同一对象换版仍是这一账户，
-// 除非新版改了法人、相对方、币种或方向——那已经是另一组键。政策正文不在本上下文。
+// 除非新版改了法人、相对方、币种或方向——那已经是另一组键。政策正文不在本上下文。应付账户上这一格放的是供应商协议对象：
+// 应付按供应商应付账户册找账户，没有哪一步把它当结算政策解析，登记口也只对应收账户核政策。
 type SettlementPolicyReference struct{ requiredValue }
 
 func NewSettlementPolicyReference(value string) (SettlementPolicyReference, error) {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
+import { primaryActionClass } from '../../components/primary-action';
 import { currentDisplayTimeZone } from '../moment';
 import type { NewVersionStart } from './new-version';
 import { listServiceProducts, registerDisplayName } from './api';
@@ -11,6 +12,13 @@ import { Field, Problems, fieldLabel, useLoaded } from './PublicationFormFields'
 import { ScopePicker } from './ScopePicker';
 import type { DeliveryConditionDraft } from './delivery-condition-section';
 import { WallTimeField } from './party-registration-fields';
+import { wallMomentOf } from './publication-form-shared';
+import {
+  predecessorFormOf,
+  serviceProductFormAbsentText,
+  serviceProductFormHashFor,
+  type PredecessorForm,
+} from './service-product-succession';
 import {
   emptyReferenceRow,
   emptyServiceProductDraft,
@@ -58,8 +66,23 @@ export function ServiceProductPublicationForm({ onPublished, start }: ServicePro
   // 这个对象已有哪些版本（票 party-commercial-uiux/15）：读不到就不提示，不报错。
   const knownAnswer = useLoaded(loadKnownVersions);
   const known = knownAnswer?.kind === 'outcome' ? productKnownVersions(knownAnswer.body) : null;
+  // 发布落定之后，这一版还没有形态（发布口不登形态）：接着摆去登记的入口，上一版登过的照它预填。
+  const [published, setPublished] = useState(false);
+  const predecessor: PredecessorForm | null =
+    published && knownAnswer?.kind === 'outcome'
+      ? predecessorFormOf(
+          {
+            objectId: draft.objectId.trim(),
+            version: draft.version.trim(),
+            scope: draft.scope.trim(),
+            effectiveStartsAt: wallMomentOf(draft.effectiveStartsAt, timeZone),
+          },
+          knownAnswer.body.products,
+        )
+      : null;
 
   return (
+    <>
     <PublicationDraftFlow
       kind="SERVICE_PRODUCT"
       title="新增服务产品版本"
@@ -69,6 +92,7 @@ export function ServiceProductPublicationForm({ onPublished, start }: ServicePro
         if (name !== '') {
           void registerDisplayName(draft.objectId.trim(), draft.version.trim(), name);
         }
+        setPublished(true);
         onPublished?.();
       }}
       fieldPaths={serviceProductFieldPaths(draft)}
@@ -107,6 +131,38 @@ export function ServiceProductPublicationForm({ onPublished, start }: ServicePro
         </div>
       )}
     </PublicationDraftFlow>
+    {published ? (
+      <PublishedFormFollowOn
+        row={{ objectId: draft.objectId.trim(), version: draft.version.trim(), scope: draft.scope.trim() }}
+        predecessor={predecessor}
+      />
+    ) : null}
+    </>
+  );
+}
+
+/** 发布之后接着登形态：说清没登的后果，按钮去登记视图；上一版登过的带去预填。 */
+function PublishedFormFollowOn({
+  row,
+  predecessor,
+}: {
+  row: { objectId: string; version: string; scope: string };
+  predecessor: PredecessorForm | null;
+}) {
+  return (
+    <div className="mx-4 mb-4 flex flex-wrap items-center gap-3 rounded border border-[color:var(--ds-status-warning-border)] bg-[color:var(--ds-status-warning-bg-subtle)] px-3 py-2" role="status">
+      <p className="min-w-0 flex-[1_1_240px] type-body text-idpxyz-text">{serviceProductFormAbsentText(predecessor)}</p>
+      <Button
+        variant="default"
+        size="sm"
+        className={`${primaryActionClass} type-body`}
+        onClick={() => {
+          window.location.hash = serviceProductFormHashFor('#/service-products', row, predecessor);
+        }}
+      >
+        给 {row.version} 登记服务形态
+      </Button>
+    </div>
   );
 }
 

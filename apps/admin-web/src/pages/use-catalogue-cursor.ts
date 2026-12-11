@@ -1,4 +1,5 @@
 import { useEffect, useReducer, useState } from 'react';
+import { useReloadOnRegistration } from '../components/registration/registration-refresh';
 import { cursorPageNumber, type ListCursorPaginationProps } from '../templates';
 import type { ApiResult } from './catalogue-api';
 import {
@@ -59,6 +60,8 @@ export function useCatalogueCursor<C extends CatalogueConditions, Body extends {
     };
     // sized 不作依赖：它的签名已在 request.key 里，而它本身每次渲染都是新对象，作依赖会每次渲染重取。
   }, [load, request.key]);
+  // 同页登成一笔（登记刷新范围）就悄悄重读：新答复回来之前照旧摆着手上那一页。
+  useReloadOnRegistration(() => dispatch({ kind: 'refresh' }));
 
   const answer = catalogueCursorAnswer(state);
   const page = answer?.kind === 'outcome' ? answer.body.page : null;

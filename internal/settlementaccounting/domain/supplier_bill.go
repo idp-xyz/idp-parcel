@@ -475,11 +475,21 @@ func NewPayableID(value string) (PayableID, error) {
 }
 
 // AuditorReference 指名形成审核决定的授权责任方。无授权不得人工接受或拒绝。
+//
+// 审核授权册上登的、审核决定上记的都是一位操作者：`<发行方>#<主体标识>`，与接入身份交给各写口的操作者标识同一个串，审核时拿它
+// 比点下提交的那个人。早先的行登的是自由文本（一个角色名或工号），读回照样构造得出——已形成的决定与应付要原样读回——只是
+// IsOperator 答否，审核读到这样的授权就停下要人按操作者重登。
 type AuditorReference struct{ requiredValue }
 
 func NewAuditorReference(value string) (AuditorReference, error) {
 	required, err := newRequiredValue("auditor reference", value)
 	return AuditorReference{required}, err
+}
+
+// IsOperator 说这是不是一位操作者的标识：井号前后都不空。
+func (reference AuditorReference) IsOperator() bool {
+	mark := strings.LastIndex(reference.value, "#")
+	return mark > 0 && mark < len(reference.value)-1
 }
 
 // AuditedPayable 是通过协议、履约和费用审核的明确金额范围（UC-SA-004「审核应付」）。

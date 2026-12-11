@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { GuidedFormValues } from '../guided-form/guided-forms';
-import { RegistrationPanel, type RegistrationPanelProps } from './RegistrationPanel';
+import { RegistrationPanel, type RegistrationPanelProps, type RegistrationResponseBody } from './RegistrationPanel';
 import { chipClass } from './chip';
+import { registeredFor } from './registration-landed';
 import { EntryHiddenNote, entryHiddenGrantFor } from './EntryGuard';
 import { groupedHiddenHints } from '../../pages/operator-grants';
 import { useHeldGrants } from '../../pages/use-operator-grants';
@@ -40,6 +41,15 @@ export interface MultiRegistrationPanelProps {
   prefillByTarget?: Readonly<Record<string, GuidedFormValues | undefined>>;
   /** 每次点中列表行加一。 */
   pickNonce?: number;
+  /**
+   * 带进来的那一份是给哪一口的：别的页送来的表单链接或页上的挑选指名了一口时给，首帧与 pickNonce 每变一次都切到这一口。
+   * 那一口过不了授予时照旧落在能办的第一口，带进来的格也就不写进去。
+   */
+  seedTargetId?: string;
+  /** 摆在选中那一口表单上面的东西（从册里挑一行带进表单的挑选框）；按口给，没有就不摆。 */
+  aboveForm?: (targetId: string) => ReactNode;
+  /** 选中那一口的一笔登记落了时调（判法同 RegistrationPanel 的 onRegistered），第一个入参是那一口的选册键。 */
+  onRegistered?: (targetId: string, body: RegistrationResponseBody) => void;
 }
 
 export function MultiRegistrationPanel({
@@ -48,8 +58,14 @@ export function MultiRegistrationPanel({
   problemNote,
   prefillByTarget,
   pickNonce = 0,
+  seedTargetId,
+  aboveForm,
+  onRegistered,
 }: MultiRegistrationPanelProps) {
-  const [selectedId, setSelectedId] = useState(targets[0].id);
+  const [selectedId, setSelectedId] = useState(seedTargetId ?? targets[0].id);
+  useEffect(() => {
+    if (seedTargetId !== undefined && pickNonce > 0) setSelectedId(seedTargetId);
+  }, [pickNonce]);
   const held = useHeldGrants();
   // 过不了授予的口不摆选册键：摆着点进去也只有一句「只对谁显示」。一口都过不了时整签只留各口那一句。
   const grants = targets.map((target) => entryHiddenGrantFor(held, target.endpoint));
@@ -78,6 +94,7 @@ export function MultiRegistrationPanel({
           <span className="type-caption text-idpxyz-breadcrumb">{hiddenLabels.join('、')}只对持相应授予的操作者显示。</span>
         ) : null}
       </div>
+      {aboveForm ? aboveForm(selected.id) : null}
       <RegistrationPanel
         // key 按册取值以强制重挂：草稿是 RegistrationPanel 的内部状态，不换 key 就会
         // 跨册留存，而各册的快照形状互不相容。宁可换册清草稿，也不让一册的内容送进
@@ -88,8 +105,10 @@ export function MultiRegistrationPanel({
         endpoint={selected.endpoint}
         snapshotHint={selected.snapshotHint}
         form={selected.form}
+        snapshotFallback={selected.snapshotFallback}
         prefill={prefillByTarget?.[selected.id]}
         pickNonce={pickNonce}
+        formCompanion={selected.formCompanion}
         submit={selected.submit}
         outcomeLabels={selected.outcomeLabels}
         refusalReasonLabels={selected.refusalReasonLabels}
@@ -97,6 +116,7 @@ export function MultiRegistrationPanel({
         detailLabels={selected.detailLabels}
         declarationLandingLabels={selected.declarationLandingLabels}
         problemNote={problemNote}
+        onRegistered={registeredFor(selected.id, selected.onRegistered, onRegistered)}
       />
     </div>
   );

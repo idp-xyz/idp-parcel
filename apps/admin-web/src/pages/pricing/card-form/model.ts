@@ -126,8 +126,11 @@ export interface BoundsState {
   maximum: string;
 }
 
+/**
+ * 金额取整没有「不取整」这一格：结算只认按已声明单位取整过的金额入账（ADR-0107），卡上不写，按它算出的客户费用停在待处理、
+ * 供应商成本不形成。三格都是租户取值，表单不预填。
+ */
 export interface AmountRoundingState {
-  enabled: boolean;
   mode: string;
   increment: string;
   points: string[];
@@ -136,6 +139,8 @@ export interface AmountRoundingState {
 export interface RefsState {
   zoneCatalogue: string;
   remoteTierCatalogue: string;
+  /** 换算用的汇率序列。价卡币种与结算币种或选路比较币种不同时，计价按它换算；不绑就答汇率未解出，路线比价也停在待判断。 */
+  exchangeRateSeries: string;
 }
 
 export interface CardFormState {
@@ -221,8 +226,8 @@ export function emptyState(): CardFormState {
     weight: { method: '', divisor: '', lengthUnit: '', chargeable: [newSegment()], volumetric: [newSegment()] },
     fees: [],
     bounds: { minimum: '', maximum: '' },
-    amountRounding: { enabled: false, mode: '', increment: '', points: [] },
-    refs: { zoneCatalogue: '', remoteTierCatalogue: '' },
+    amountRounding: { mode: '', increment: '', points: [] },
+    refs: { zoneCatalogue: '', remoteTierCatalogue: '', exchangeRateSeries: '' },
     idHints: {},
   };
 }

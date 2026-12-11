@@ -58,6 +58,9 @@ type bookingRequestCancellationResponse struct {
 	UndecidedReason       string              `json:"undecidedReason,omitempty"`
 	ContinuationReference string              `json:"continuationReference,omitempty"`
 	Booking               *bookingRequestBody `json:"booking,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 func writeBookingRequestCancellationOutcome(response http.ResponseWriter, result application.CommissionResult) {
@@ -70,6 +73,8 @@ func writeBookingRequestCancellationOutcome(response http.ResponseWriter, result
 		Outcome:               outcome,
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
+		Cause:                 result.NotAcceptedCause(),
+		Field:                 result.NotAcceptedField(),
 	}
 	if record, present := result.Booking(); present {
 		body.Booking = bookingRequestBodyOf(record)

@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, useAddressKeyword, type ListColumn } from '../../templates';
-import { EntryGuarded, MultiRegistrationPanel } from '../../components/registration';
+import { RegistrationRefreshScope, EntryGuarded, MultiRegistrationPanel } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { CodeRef } from '../../components/CodeRef';
 import { labelFor } from '../../vocabulary/status';
@@ -9,7 +10,9 @@ import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { listLabelTransactions, type LabelTransactionRow } from './api';
-import { labelManualEntryLines, labelTransactionEntryProblemNote, labelTransactionEntryTargets } from './label-transaction-entry';
+import { labelManualEntryLines, labelTransactionEntryTargets } from './label-transaction-entry';
+import { LabelTransactionEntryPanel } from './LabelTransactionEntryPanel';
+import { useEntryLink } from '../../templates/use-entry-link';
 import { LabelDocumentUploadForm } from './LabelDocumentUploadForm';
 import { labelDocumentUploadEndpoint } from './label-document-upload';
 import { LabelChannelEndpointsView } from './LabelChannelEndpointsView';
@@ -163,43 +166,52 @@ const columns: ListColumn<LabelTransactionRow>[] = [
  * 文件、录入清单结果)各是一张自己的表单,各占一签。
  */
 export function LabelTransactionsPage() {
+  // 运单详情的「出面单」送来表单链接时切到经办签；之后人点哪一签就是哪一签。
+  const entry = useEntryLink();
+  const linksEntry = entry.link !== null && labelTransactionEntryTargets.some((target) => target.id === entry.link?.targetId);
+  const [tab, setTab] = useState(linksEntry ? 'entry' : 'review');
+  useEffect(() => {
+    if (entry.nonce > 0 && linksEntry) setTab('entry');
+  }, [entry.nonce]);
   return (
-    <Tabs defaultValue="review" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
-      <TabsList className="px-4 shrink-0">
-        <TabsTrigger value="review">面单交易</TabsTrigger>
-        <TabsTrigger value="entry">经办</TabsTrigger>
-        <TabsTrigger value="document">上传面单文件</TabsTrigger>
-        <TabsTrigger value="manifests">交接清单</TabsTrigger>
-        <TabsTrigger value="manifest-entry">清单经办</TabsTrigger>
-        <TabsTrigger value="manifest-result">录入清单结果</TabsTrigger>
-        <TabsTrigger value="endpoints">渠道端点</TabsTrigger>
-      </TabsList>
-      <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <LabelTransactionsReview />
-      </TabsContent>
-      <TabsContent value="entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <MultiRegistrationPanel moduleId="label-transactions" targets={labelTransactionEntryTargets} problemNote={labelTransactionEntryProblemNote} />
-      </TabsContent>
-      <TabsContent value="document" className="flex-1 overflow-auto data-[state=inactive]:hidden">
-        <EntryGuarded endpoint={labelDocumentUploadEndpoint} action="上传面单文件">
-          <LabelDocumentUploadForm />
-        </EntryGuarded>
-      </TabsContent>
-      <TabsContent value="manifests" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <LabelManifestsView />
-      </TabsContent>
-      <TabsContent value="manifest-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <MultiRegistrationPanel moduleId="label-transactions" targets={labelManifestTargets} problemNote={labelManifestProblemNote} />
-      </TabsContent>
-      <TabsContent value="manifest-result" className="flex-1 overflow-auto data-[state=inactive]:hidden">
-        <EntryGuarded endpoint={labelManifestEndpoints.result} action="录入清单结果">
-          <LabelManifestResultForm />
-        </EntryGuarded>
-      </TabsContent>
-      <TabsContent value="endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-        <LabelChannelEndpointsView />
-      </TabsContent>
-    </Tabs>
+    <RegistrationRefreshScope>
+      <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+        <TabsList className="px-4 shrink-0">
+          <TabsTrigger value="review">面单交易</TabsTrigger>
+          <TabsTrigger value="entry">经办</TabsTrigger>
+          <TabsTrigger value="document">上传面单文件</TabsTrigger>
+          <TabsTrigger value="manifests">交接清单</TabsTrigger>
+          <TabsTrigger value="manifest-entry">清单经办</TabsTrigger>
+          <TabsTrigger value="manifest-result">录入清单结果</TabsTrigger>
+          <TabsTrigger value="endpoints">渠道端点</TabsTrigger>
+        </TabsList>
+        <TabsContent value="review" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <LabelTransactionsReview />
+        </TabsContent>
+        <TabsContent value="entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <LabelTransactionEntryPanel entry={entry} />
+        </TabsContent>
+        <TabsContent value="document" className="flex-1 overflow-auto data-[state=inactive]:hidden">
+          <EntryGuarded endpoint={labelDocumentUploadEndpoint} action="上传面单文件">
+            <LabelDocumentUploadForm />
+          </EntryGuarded>
+        </TabsContent>
+        <TabsContent value="manifests" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <LabelManifestsView />
+        </TabsContent>
+        <TabsContent value="manifest-entry" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <MultiRegistrationPanel moduleId="label-transactions" targets={labelManifestTargets} problemNote={labelManifestProblemNote} />
+        </TabsContent>
+        <TabsContent value="manifest-result" className="flex-1 overflow-auto data-[state=inactive]:hidden">
+          <EntryGuarded endpoint={labelManifestEndpoints.result} action="录入清单结果">
+            <LabelManifestResultForm />
+          </EntryGuarded>
+        </TabsContent>
+        <TabsContent value="endpoints" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <LabelChannelEndpointsView />
+        </TabsContent>
+      </Tabs>
+    </RegistrationRefreshScope>
   );
 }
 

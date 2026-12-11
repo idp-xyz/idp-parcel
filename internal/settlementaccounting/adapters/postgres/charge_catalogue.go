@@ -293,6 +293,18 @@ func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
 		return fail(err)
 	}
 	const source = `settlement_accounting.supplier_expected_cost`
+	// 发生项的范围、依据与成员只为让选预期成本的人认出是哪一票、哪一段：照 parcelsOfOccurrence 同一处读运输履约的发生项
+	// 与成员，按这一版成本所依的那一版发生项对；读不到就空着，不挡这一页。
+	const occurrenceColumns = `,
+		(SELECT o.scope_ref FROM transport_fulfillment.transport_charge_occurrence AS o
+		  WHERE o.tenant_id = supplier_expected_cost.tenant_id AND o.occurrence_ref = supplier_expected_cost.occurrence_id
+		    AND o.validity_version = supplier_expected_cost.occurrence_version),
+		(SELECT o.fact_basis FROM transport_fulfillment.transport_charge_occurrence AS o
+		  WHERE o.tenant_id = supplier_expected_cost.tenant_id AND o.occurrence_ref = supplier_expected_cost.occurrence_id
+		    AND o.validity_version = supplier_expected_cost.occurrence_version),
+		COALESCE((SELECT array_agg(m.object_ref ORDER BY m.object_ref) FROM transport_fulfillment.transport_charge_occurrence_member AS m
+		  WHERE m.tenant_id = supplier_expected_cost.tenant_id AND m.occurrence_ref = supplier_expected_cost.occurrence_id
+		    AND m.validity_version = supplier_expected_cost.occurrence_version), '{}')`
 	var total int64
 	if err := querier.QueryRow(ctx, plan.CountSQL(source), plan.Args...).Scan(&total); err != nil {
 		return fail(fmt.Errorf("count: %w", err))
@@ -302,7 +314,7 @@ func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
 		        fee_item, purchase_rule_version, agreement_ref, supplier_party_ref, evaluation_ref,
 		        original_currency, original_minor,
 		        settlement_currency, settlement_minor,
-		        conversion_ref, prior_version, correction_reason, withdrawn, recorded_at`, source), plan.PageArgs...)
+		        conversion_ref, prior_version, correction_reason, withdrawn, recorded_at`+occurrenceColumns, source), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
 	}
@@ -316,6 +328,8 @@ func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
 			conversionStep   *string
 			priorVersion     *string
 			correctionReason *string
+			occurrenceScope  *string
+			occurrenceBasis  *string
 			occurredAt       time.Time
 			recordedAt       time.Time
 		)
@@ -325,6 +339,7 @@ func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
 			&row.OriginalCurrency, &row.OriginalMinor,
 			&row.SettlementCurrency, &row.SettlementMinor,
 			&conversionStep, &priorVersion, &correctionReason, &row.Withdrawn, &recordedAt,
+			&occurrenceScope, &occurrenceBasis, &row.OccurrenceMembers,
 		); err != nil {
 			return fail(err)
 		}
@@ -332,6 +347,8 @@ func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
 		row.ConversionStep = catalogueText(conversionStep)
 		row.PriorVersion = catalogueText(priorVersion)
 		row.CorrectionReason = catalogueText(correctionReason)
+		row.OccurrenceScope = catalogueText(occurrenceScope)
+		row.OccurrenceBasis = catalogueText(occurrenceBasis)
 		row.OccurredAt = occurredAt.UTC()
 		row.RecordedAt = recordedAt.UTC()
 		entries = append(entries, row)

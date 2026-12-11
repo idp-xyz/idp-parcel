@@ -86,6 +86,8 @@ func wiredBeat(t *testing.T, options ...dispatch.Option) (Beat, *bentopg.DB, *ou
 			MaxAttempts: 5,
 			RetryAfter:  30 * time.Second,
 		},
+		undecidedBackoffCeiling: time.Hour,
+		undecidedHorizon:        7 * 24 * time.Hour,
 	}, options...)
 	if err != nil {
 		t.Fatalf("装配派发器：%v", err)
@@ -211,9 +213,12 @@ func TestARegisteredOffsitePickupReachesTheConsumerThroughTheRouteTable(t *testi
 }
 
 // Covers: 尝试级 `offsite-pickup.formed` 不得进采用路由。一封信带一批成功对象，而采用
-// 判断逐对象成立；挂上这条会让同一份揽收结果被采用两次。未登记的类型必须撞
-// dispatch.no_subscriber，而不是被第四路误吃。
+// 判断逐对象成立；挂上这条会让同一份揽收结果被采用两次。它登为终局事实：一拍送到零个订阅者
+// 即定稿——而终局与路由两处都登时发布通道拒绝装配，所以 wiredBeat 装得起来本身就证它没有路。
 func TestAnOffsitePickupFormedEnvelopeIsNotRouted(t *testing.T) {
+	if _, terminal := terminalEvents["transport-fulfillment.offsite-pickup.formed"]; !terminal {
+		t.Fatal("尝试级揽收信封没登为终局事实")
+	}
 	beat, db, store := wiredBeat(t)
 	enqueueForBeat(t, db, store, "pickup-formed-1", "transport-fulfillment.offsite-pickup.formed", `{"ok":true}`)
 
@@ -221,11 +226,11 @@ func TestAnOffsitePickupFormedEnvelopeIsNotRouted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("一拍：%v", err)
 	}
-	if published != 0 {
-		t.Fatalf("尝试级揽收信封被当成发布成功定稿了：published = %d", published)
+	if published != 1 {
+		t.Fatalf("尝试级揽收信封没有按终局事实定稿：published = %d", published)
 	}
-	if got := recordedFailureCode(t, db, "pickup-formed-1"); got != "dispatch.no_subscriber" {
-		t.Fatalf("failure_code = %q, want dispatch.no_subscriber", got)
+	if got := recordedFailureCode(t, db, "pickup-formed-1"); got != "" {
+		t.Fatalf("failure_code = %q, want 空", got)
 	}
 }
 

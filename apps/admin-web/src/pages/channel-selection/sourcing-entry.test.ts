@@ -1,11 +1,14 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildGuidedPayload, carriedGuidedValues, initialGuidedValues } from '../../components/guided-form/guided-forms';
+import { buildGuidedPayload, carriedGuidedValues, initialGuidedValues, suggestionsOf } from '../../components/guided-form/guided-forms';
+import type { ChannelAccountUseRecord, ChannelProductRecord, SupplierAgreementRecord } from '../party/api';
+import type { PriceCardRecord } from '../pricing/api';
 import {
   channelSelectionEntryProblemNote,
   channelSelectionSourcingForm,
   channelSelectionSourcingTarget,
   channelSelectionSourcingTargetWith,
+  emptySourcingRegisters,
   tieRulingPrefill,
   tieRulingTarget,
 } from './sourcing-entry';
@@ -113,4 +116,98 @@ test('错误码说明分得开格式不对、未授予与择优停下', () => {
   ok(channelSelectionEntryProblemNote('SOMETHING_ELSE').includes('SOMETHING_ELSE'));
   ok(channelSelectionEntryProblemNote('CHANNEL_BASIS_TRANSLATION_STOPPED', 'AGREEMENT_NOT_EFFECTIVE').includes('随协议换版'));
   ok(channelSelectionEntryProblemNote('CHANNEL_BASIS_TRANSLATION_STOPPED').includes('没有建立交易'));
+});
+
+function authorization(authorizationId: string, channel: string, extra: Partial<ChannelAccountUseRecord> = {}): ChannelAccountUseRecord {
+  return {
+    tenantId: 'SYN-TENANT-01',
+    authorizationId,
+    revision: 1,
+    account: `ACCT-${authorizationId}`,
+    grantor: 'SYN-PARTY-GRANTOR',
+    grantee: 'SYN-TENANT-01',
+    channel,
+    scope: 'SYN-SCOPE-01',
+    effectiveStartsAt: '2026-01-01T00:00:00Z',
+    status: 'PUBLISHED',
+    publishedAt: '2026-01-01T00:00:00Z',
+    registeredAt: '2026-01-01T00:00:00Z',
+    ...extra,
+  };
+}
+
+function channelProduct(channelProductId: string, providerPartyId: string, revision = 1): ChannelProductRecord {
+  return {
+    tenantId: 'SYN-TENANT-01',
+    channelProductId,
+    revision,
+    name: channelProductId,
+    providerPartyId,
+    basis: 'SYN-BASIS',
+    effectiveStartsAt: '2026-01-01T00:00:00Z',
+    registeredAt: '2026-01-01T00:00:00Z',
+  };
+}
+
+function agreement(objectId: string, version: string, supplier: string, publishedAt: string, plans: { main?: string; more?: string[] } = {}): SupplierAgreementRecord {
+  return {
+    objectId,
+    version,
+    scope: 'SYN-SCOPE-01',
+    status: 'PUBLISHED',
+    effectiveStartsAt: '2026-01-01T00:00:00Z',
+    publishedAt,
+    contentRegistered: true,
+    supplier,
+    ...(plans.main ? { purchasePlan: plans.main } : {}),
+    ...(plans.more ? { additionalPurchasePlans: plans.more } : {}),
+  };
+}
+
+function card(planId: string, scope: string, direction: string): PriceCardRecord {
+  return { planId, planVersion: 'v1', direction, purpose: 'COST', scope } as PriceCardRecord;
+}
+
+test('登记取数的建议值：范围与计价范围列在顶层；授权、协议按这一行的候选渠道收窄，价卡方案按这一行的协议收窄', () => {
+  const registers = {
+    ...emptySourcingRegisters,
+    scopes: [{ scope: 'SYN-SCOPE-02', name: '合成范围乙' }, { scope: 'SYN-SCOPE-01', name: '合成范围甲' }],
+    priceCards: [card('P1', 'SYN-PRICING-SCOPE-01', 'BUY'), card('P2', 'SYN-PRICING-SCOPE-01', 'BUY'), card('P3', 'SYN-SELL-SCOPE', 'SELL')],
+    authorizations: [
+      authorization('AUTH-1', 'CH-A'),
+      authorization('AUTH-2', 'CH-B'),
+      authorization('AUTH-3', 'CH-A', { status: 'REVOKED' }),
+      authorization('AUTH-4', 'CH-A', { effectiveEndsAt: '2026-02-01T00:00:00Z' }),
+      authorization('AUTH-4', 'CH-A', { revision: 2, effectiveEndsAt: '2026-03-01T00:00:00Z' }),
+    ],
+    channelProducts: [channelProduct('CH-A', 'SUP-OLD'), channelProduct('CH-A', 'SUP-1', 2), channelProduct('CH-B', 'SUP-2')],
+    agreements: [
+      agreement('AGR-1', 'v1', 'SUP-1', '2026-01-01T00:00:00Z', { main: 'PLAN-OLD' }),
+      agreement('AGR-1', 'v2', 'SUP-1', '2026-06-01T00:00:00Z', { main: 'PLAN-MAIN', more: ['PLAN-EXTRA', 'PLAN-MAIN'] }),
+      agreement('AGR-2', 'v1', 'SUP-2', '2026-01-01T00:00:00Z', { main: 'PLAN-B' }),
+      agreement('AGR-3', 'v1', 'SUP-OLD', '2026-01-01T00:00:00Z', { main: 'PLAN-C' }),
+    ],
+  };
+  const form = channelSelectionSourcingTargetWith(null, registers).form!;
+  const top = (path: string) => form.fields.find((field) => field.path === path)!;
+  const sub = (path: string) => top('candidates').rowFields!.find((field) => field.path === path)!;
+  const values = (field: Parameters<typeof suggestionsOf>[0], row: Record<string, unknown>) => suggestionsOf(field, row).map((option) => option.value);
+
+  deepEqual(suggestionsOf(top('scope'), {}), [
+    { value: 'SYN-SCOPE-01', label: '合成范围甲' },
+    { value: 'SYN-SCOPE-02', label: '合成范围乙' },
+  ]);
+  deepEqual(suggestionsOf(top('pricingScope'), {}), [{ value: 'SYN-PRICING-SCOPE-01', label: '成本卡 2 张' }]);
+
+  deepEqual(values(sub('authorization'), { candidate: 'CH-A' }), ['AUTH-1'], '撤销的、过期的都不列');
+  deepEqual(values(sub('authorization'), { candidate: '' }), [], '没选候选渠道就不列');
+  deepEqual(values(sub('agreement'), { candidate: 'CH-A' }), ['AGR-1'], '按渠道产品最新一版的服务方');
+  deepEqual(values(sub('agreement'), { candidate: 'CH-B' }), ['AGR-2']);
+  deepEqual(values(sub('buyPlan'), { agreement: 'AGR-1', agreementVersion: '' }), ['PLAN-MAIN', 'PLAN-EXTRA'], '留空按最新一版，主方案在前、不重复');
+  deepEqual(values(sub('buyPlan'), { agreement: 'AGR-1', agreementVersion: 'v1' }), ['PLAN-OLD'], '填了版本按那一版');
+  deepEqual(values(sub('buyPlan'), { agreement: '', agreementVersion: '' }), []);
+
+  const answer = buildGuidedPayload(form, { ...initialGuidedValues(form.fields), ...base, constraint: 'UNCONSTRAINED' });
+  ok(answer.ok, '挂了建议值的表单载荷照旧');
+  if (answer.ok) deepEqual(answer.payload, { ...base, constraint: 'UNCONSTRAINED' });
 });

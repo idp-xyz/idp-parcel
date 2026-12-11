@@ -96,8 +96,10 @@ func newDepartureGateDB(t *testing.T) *departureGateDB {
 	must(err)
 	store, err := ccpostgres.NewActionAdmissionJudgements(db)
 	must(err)
+	caseRequirements, err := ccpostgres.NewCaseRequirementView(db)
+	must(err)
 	handler, err := ccapp.NewJudgeActionAdmissionHandler(ccapp.JudgeActionAdmissionDeps{
-		Zones: zones, Scopes: scopes, Restrictions: restrictions, InternalRestrictions: internalRestrictions, Conditions: gates, DutyRules: gates,
+		Zones: zones, CaseRequirements: caseRequirements, Scopes: scopes, Restrictions: restrictions, InternalRestrictions: internalRestrictions, Conditions: gates, DutyRules: gates,
 		DutyVerifications: duty, WeightRules: gates, Submissions: submissions, MemberWeights: departureMemberWeights{},
 		Releases: releases, Store: store, Clock: fixedClock{at: departureGateAt.Add(time.Minute)},
 	})

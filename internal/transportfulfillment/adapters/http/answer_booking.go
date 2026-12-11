@@ -112,10 +112,19 @@ type bookingAnswerBody struct {
 }
 
 func writeBookingAnswerOutcome(response http.ResponseWriter, result application.CommissionResult) {
-	outcome := result.Outcome().String()
-	if outcome == "" {
+	body, status, named := bookingAnswerResponseOf(result)
+	if !named {
 		writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
 		return
+	}
+	writeJSON(response, status, body)
+}
+
+// bookingAnswerResponseOf 把编排结果译成承运答复口那一副响应与状态码；named 为假说明结果没有名字，该答 500。
+func bookingAnswerResponseOf(result application.CommissionResult) (bookingAnswerResponse, int, bool) {
+	outcome := result.Outcome().String()
+	if outcome == "" {
+		return bookingAnswerResponse{}, 0, false
 	}
 	body := bookingAnswerResponse{
 		Outcome:               outcome,
@@ -141,5 +150,5 @@ func writeBookingAnswerOutcome(response http.ResponseWriter, result application.
 	if result.Outcome() == application.BookingAnswered {
 		status = http.StatusCreated
 	}
-	writeJSON(response, status, body)
+	return body, status, true
 }

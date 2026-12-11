@@ -62,6 +62,9 @@ type chargeOccurrenceInvalidationResponse struct {
 	UndecidedReason       string                `json:"undecidedReason,omitempty"`
 	ContinuationReference string                `json:"continuationReference,omitempty"`
 	Occurrence            *chargeOccurrenceBody `json:"occurrence,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 func writeChargeOccurrenceInvalidationOutcome(response http.ResponseWriter, result application.ChargeOccurrenceInvalidationResult) {
@@ -74,6 +77,8 @@ func writeChargeOccurrenceInvalidationOutcome(response http.ResponseWriter, resu
 		Outcome:               outcome,
 		UndecidedReason:       result.UndecidedReason().String(),
 		ContinuationReference: result.ContinuationReference(),
+		Cause:                 result.NotAcceptedCause(),
+		Field:                 result.NotAcceptedField(),
 	}
 	if record, present := result.Record(); present {
 		occurrence := chargeOccurrenceBodyOf(record)

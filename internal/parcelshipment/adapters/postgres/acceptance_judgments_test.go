@@ -534,6 +534,67 @@ func TestRecordingTheSameJudgmentTwiceKeepsTheFirst(t *testing.T) {
 	}
 }
 
+// TestARejudgedReachabilityJudgmentReplacesTheSupersededOneOnTheTask 证网络视图换代后的重判就地顶替原判：与原判同版本、
+// 同成员、同时点、同解析，追加会被「保留先到者」吞掉，决定就一直读到被推翻的那一份。顶替之后读回的是重判；同一次顶替
+// 重放不报错；可达性那一步按首判关联再记一次原判是重放，不把原判翻回来；任务上没有的被顶替标识拒绝。
+func TestARejudgedReachabilityJudgmentReplacesTheSupersededOneOnTheTask(t *testing.T) {
+	judgments, transactor, pool := newAcceptanceJudgments(t)
+	ctx := t.Context()
+	tenant, requestID, version := psTenant(t, "tenant-1"), taskRequestID(t, "REQ-1"), taskVersion(t, "VER-1")
+	resolution := mustBuild(t, domain.NewCommercialResolutionID, "RES-1")
+	original := reachabilityJudgment(t, "parcel-1", domain.ReachabilityReachable, "NRJ-1", "", taskAsOfFirst).
+		FormedUnder(resolution)
+	rejudged := reachabilityJudgment(t, "parcel-1", domain.ReachabilityUnreachable, "NRJ-1/RJ-0011223344556677", "", taskAsOfFirst).
+		FormedUnder(resolution)
+	mustWithinTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+		return judgments.RecordReachabilityJudgment(txCtx, tenant, requestID, version, original)
+	})
+
+	var afterReplace, afterReplay []domain.ReachabilityJudgment
+	mustWithinTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+		if err := judgments.ReplaceReachabilityJudgment(txCtx, tenant, requestID, version, original.JudgmentID(), rejudged); err != nil {
+			return err
+		}
+		recorded, err := judgments.LoadRecordedJudgments(txCtx, tenant, requestID, version)
+		afterReplace = recorded.Reachability
+		return err
+	})
+	if len(afterReplace) != 1 || afterReplace[0] != rejudged {
+		t.Fatalf("顶替后读回 %+v, want 重判那一份", afterReplace)
+	}
+
+	mustWithinTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+		if err := judgments.ReplaceReachabilityJudgment(txCtx, tenant, requestID, version, original.JudgmentID(), rejudged); err != nil {
+			return err
+		}
+		if err := judgments.RecordReachabilityJudgment(txCtx, tenant, requestID, version, original); err != nil {
+			return err
+		}
+		recorded, err := judgments.LoadRecordedJudgments(txCtx, tenant, requestID, version)
+		afterReplay = recorded.Reachability
+		return err
+	})
+	if len(afterReplay) != 1 || afterReplay[0] != rejudged {
+		t.Fatalf("重放顶替、再记原判之后读回 %+v, want 仍是重判那一份", afterReplay)
+	}
+	if rows := countTaskRows(t, pool,
+		`SELECT count(*) FROM parcel_shipment.acceptance_reachability_judgment
+		  WHERE tenant_id = $1 AND shipment_request_id = $2`,
+		"tenant-1", "REQ-1"); rows != 1 {
+		t.Fatalf("库里 %d 行判断, want 1——顶替是改写那一行，不是追加", rows)
+	}
+
+	stranger := mustBuild(t, domain.NewReachabilityJudgmentID, "NRJ-NOT-ON-THE-TASK")
+	other := reachabilityJudgment(t, "parcel-1", domain.ReachabilityReachable, "NRJ-1/RJ-8899aabbccddeeff", "", taskAsOfFirst).
+		FormedUnder(resolution)
+	err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		return judgments.ReplaceReachabilityJudgment(txCtx, tenant, requestID, version, stranger, other)
+	})
+	if !errors.Is(err, adapter.ErrReachabilityJudgmentNotReplaced) {
+		t.Fatalf("被顶替标识不在任务上, err = %v, want ErrReachabilityJudgmentNotReplaced", err)
+	}
+}
+
 // TestTheAdoptedResolutionIsReplacedByTheLaterOne 证所采用解析后写覆盖（端口原文），并且
 // 同标识重复记录是幂等的——一份委托的多轮判断本就该采用同一次解析。
 func TestTheAdoptedResolutionIsReplacedByTheLaterOne(t *testing.T) {
@@ -971,6 +1032,15 @@ func TestAcceptanceJudgmentWritesRefuseToRunOutsideATransaction(t *testing.T) {
 		mustBuild(t, domain.NewCommercialResolutionID, "RES-1"),
 	); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务记录所采用解析应返回 ErrTransactionRequired，实得：%v", err)
+	}
+	resolution := mustBuild(t, domain.NewCommercialResolutionID, "RES-1")
+	superseded := reachabilityJudgment(t, "parcel-1", domain.ReachabilityReachable, "NRJ-1", "", taskAsOfFirst).
+		FormedUnder(resolution)
+	if err := judgments.ReplaceReachabilityJudgment(ctx, tenant, requestID, taskVersion(t, "VER-1"), superseded.JudgmentID(),
+		reachabilityJudgment(t, "parcel-1", domain.ReachabilityReachable, "NRJ-1/RJ-0011223344556677", "", taskAsOfFirst).
+			FormedUnder(resolution),
+	); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务顶替可达性判断应返回 ErrTransactionRequired，实得：%v", err)
 	}
 }
 

@@ -27,35 +27,44 @@ type PortsPathsCatalogueReader interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.DeclarationPathEntry], error)
+	ListNodeCustomsZones(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[ports.NodeCustomsZoneCatalogueEntry], error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义。
 var _ PortsPathsCatalogueReader = ports.PortsPathsCatalogueRead(nil)
 
-// 业务结果的封闭集合：两本册子各占一格。空册如实答空列表走 2xx 成格，不折成未配置
+// 业务结果的封闭集合：三本册子各占一格。空册如实答空列表走 2xx 成格，不折成未配置
 // （ADR-0077 Decision 四）。
 const (
 	outcomeCandidatePortsListed   = "CANDIDATE_PORTS_LISTED"
 	outcomeDeclarationPathsListed = "DECLARATION_PATHS_LISTED"
+	outcomeNodeCustomsZonesListed = "NODE_CUSTOMS_ZONES_LISTED"
 )
 
 // registry 查询参数的封闭集（未知值坏请求），判据同 /customs-case-registers；取值
-// 与受控 CLI 的两命令同词（candidate-port / declaration-path）。
+// 与受控 CLI 的三命令同词（candidate-port / declaration-path / node-zone）。
 const (
 	registryCandidatePort   = "candidate-port"
 	registryDeclarationPath = "declaration-path"
+	registryNodeZone        = "node-zone"
 )
 
 // portsPathsPages 把 registry 的每个取值对到那一册的声明，判据同 ruleCataloguePages。
 var portsPathsPages = map[string]*cataloguepage.Catalogue{
 	registryCandidatePort:   ports.CandidatePortPages,
 	registryDeclarationPath: ports.DeclarationPathPages,
+	registryNodeZone:        ports.NodeCustomsZonePages,
 }
 
 // NewQueryPortsPathsEndpoint 交回口岸目录与申报路径目录查阅的 HTTP 入口
 // （GET /customs-ports-paths，票 admin-remainder-mechanism-batch/03）。
 //
-// 两本册子是「口岸与申报路径」一张页面的两签查阅面，共用一个端点按 `registry` 分派
+// 三本册子是「口岸与申报路径」一张页面的各签查阅面，共用一个端点按 `registry` 分派
 // ——「一页里的页签」共入口、「各自独立的页」各立入口，分界照 /customs-case-registers
 // 文件头那道裁决。合规候选区域不在本分派：区域维未建模（等自己的票），封闭集不为
 // 它预留一个 501 格。
@@ -108,6 +117,8 @@ func NewQueryPortsPathsEndpoint(
 			serveCandidatePorts(response, request, reader, tenant, query.Limit, pageQuery)
 		case registryDeclarationPath:
 			serveDeclarationPaths(response, request, reader, tenant, query.Limit, pageQuery)
+		case registryNodeZone:
+			serveNodeCustomsZones(response, request, reader, tenant, query.Limit, pageQuery)
 		}
 	})
 }
@@ -181,6 +192,59 @@ func serveDeclarationPaths(
 		Paths:   bodies,
 		Page:    page.Page(limit),
 	})
+}
+
+func serveNodeCustomsZones(
+	response http.ResponseWriter,
+	request *http.Request,
+	reader PortsPathsCatalogueReader,
+	tenant domain.TenantID,
+	limit int,
+	pageQuery cataloguepage.Query,
+) {
+	page, err := reader.ListNodeCustomsZones(request.Context(), tenant, limit, pageQuery)
+	if err != nil {
+		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+		return
+	}
+	bodies := make([]nodeCustomsZoneBody, 0, len(page.Rows))
+	for _, entry := range page.Rows {
+		body := nodeCustomsZoneBody{
+			Node:         entry.Node.String(),
+			Zone:         entry.Zone.String(),
+			AppliesFrom:  entry.AppliesFrom.UTC().Format(time.RFC3339Nano),
+			RegisteredBy: entry.RegisteredBy,
+		}
+		if !entry.AppliesUntil.IsZero() {
+			body.AppliesUntil = entry.AppliesUntil.UTC().Format(time.RFC3339Nano)
+		}
+		if !entry.RegisteredAt.IsZero() {
+			body.RegisteredAt = entry.RegisteredAt.UTC().Format(time.RFC3339Nano)
+		}
+		bodies = append(bodies, body)
+	}
+	writeJSON(response, http.StatusOK, nodeCustomsZoneListResponse{
+		Outcome: outcomeNodeCustomsZonesListed,
+		Zones:   bodies,
+		Page:    page.Page(limit),
+	})
+}
+
+type nodeCustomsZoneListResponse struct {
+	Outcome string                `json:"outcome"`
+	Zones   []nodeCustomsZoneBody `json:"zones"`
+	Page    cataloguepage.Page    `json:"page"`
+}
+
+// nodeCustomsZoneBody 逐字段透出一版节点关务区域：节点、区域与生效区间，外加登记时刻与登记人。registeredAt 缺席即这一版是
+// 迁移 0044 之前登的；registeredBy 缺席即受控命令登的或 0044 之前登的，没记是谁——两格都不补成任何时刻或任何人。
+type nodeCustomsZoneBody struct {
+	Node         string `json:"node"`
+	Zone         string `json:"zone"`
+	AppliesFrom  string `json:"appliesFrom"`
+	AppliesUntil string `json:"appliesUntil,omitempty"`
+	RegisteredAt string `json:"registeredAt,omitempty"`
+	RegisteredBy string `json:"registeredBy,omitempty"`
 }
 
 type candidatePortListResponse struct {

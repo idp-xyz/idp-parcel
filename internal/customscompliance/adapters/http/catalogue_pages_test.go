@@ -41,6 +41,7 @@ var (
 	_ customshttp.RuleCatalogueReader              = (*pageRecorder)(nil)
 	_ customshttp.CaseRegisterCatalogueReader      = (*pageRecorder)(nil)
 	_ customshttp.GateConditionCatalogueReader     = (*pageRecorder)(nil)
+	_ customshttp.GateRuleCatalogueReader          = (*pageRecorder)(nil)
 	_ customshttp.PortsPathsCatalogueReader        = (*pageRecorder)(nil)
 	_ customshttp.CredentialCatalogueReader        = (*pageRecorder)(nil)
 	_ customshttp.DutyCollaborationCatalogueReader = (*pageRecorder)(nil)
@@ -141,6 +142,24 @@ func (recorder *pageRecorder) ListCandidatePorts(
 	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 ) (cataloguepage.Result[ports.CandidatePortEntry], error) {
 	return recorded[ports.CandidatePortEntry](recorder, tenant, limit, query)
+}
+
+func (recorder *pageRecorder) ListNodeCustomsZones(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.NodeCustomsZoneCatalogueEntry], error) {
+	return recorded[ports.NodeCustomsZoneCatalogueEntry](recorder, tenant, limit, query)
+}
+
+func (recorder *pageRecorder) ListDutyPaymentGateRules(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.DutyPaymentGateRuleEntry], error) {
+	return recorded[ports.DutyPaymentGateRuleEntry](recorder, tenant, limit, query)
+}
+
+func (recorder *pageRecorder) ListWeightDiscrepancyGateRules(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[ports.WeightDiscrepancyGateRuleEntry], error) {
+	return recorded[ports.WeightDiscrepancyGateRuleEntry](recorder, tenant, limit, query)
 }
 
 func (recorder *pageRecorder) ListDeclarationPaths(
@@ -292,6 +311,23 @@ func pagedCatalogues() []pagedCatalogue {
 			catalogue: ports.DeclarationPathPages, endpoint: serving(customshttp.NewQueryPortsPathsEndpoint),
 			sort: "-appliesFrom", at: at(pageInstant, "SYN-PATH-01", pageInstant),
 			filters: url.Values{"direction": {direction}}, outOfVocabulary: outside("direction"), list: "paths",
+		},
+		{
+			name: "节点关务区域", target: "/customs-ports-paths?registry=node-zone",
+			catalogue: ports.NodeCustomsZonePages, endpoint: serving(customshttp.NewQueryPortsPathsEndpoint),
+			sort: "-appliesFrom", at: at(pageInstant, "SYN-NODE-01", pageInstant), list: "zones",
+		},
+		{
+			name: "税费付款规则", target: "/customs-gate-rules?registry=duty-payment",
+			catalogue: ports.DutyPaymentGateRulePages, endpoint: serving(customshttp.NewQueryGateRulesEndpoint),
+			sort: "-registeredAt", at: at(pageInstant, "SYN-SCOPE-01", action, "SYN-BOUNDARY-01"),
+			filters: url.Values{"action": {action}}, outOfVocabulary: outside("action"), list: "rules",
+		},
+		{
+			name: "毛重差异规则", target: "/customs-gate-rules?registry=weight-discrepancy",
+			catalogue: ports.WeightDiscrepancyGateRulePages, endpoint: serving(customshttp.NewQueryGateRulesEndpoint),
+			sort: "-registeredAt", at: at(pageInstant, "SYN-SCOPE-01", action, "SYN-BOUNDARY-01"),
+			filters: url.Values{"action": {action}}, outOfVocabulary: outside("action"), list: "rules",
 		},
 		{
 			name: "凭证", target: "/customs-credentials", catalogue: ports.CredentialPages,

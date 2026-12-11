@@ -675,6 +675,28 @@ func (catalogue *OperationsCatalogue) FindSettlementPolicy(
 	return settlementPolicyRead.find(ctx, catalogue.db, "find settlement policy", keyOf(objectID, version), tenant.String())
 }
 
+var _ ports.SettlementPolicyVersionsView = (*OperationsCatalogue)(nil)
+
+// LoadSettlementPolicyVersions 读一个结算政策对象的各版本，与列表同一段 listed、同一份列与扫描，新登的在前。
+func (catalogue *OperationsCatalogue) LoadSettlementPolicyVersions(
+	ctx context.Context,
+	tenant domain.TenantID,
+	objectID domain.CommercialObjectID,
+) ([]ports.SettlementPolicyRow, error) {
+	querier, err := catalogue.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load settlement policy versions: %w", err)
+	}
+	versions, err := settlementPolicyRead.rows(ctx, querier,
+		settlementPolicyRead.listed+" SELECT "+settlementPolicyRead.selection+
+			" FROM listed WHERE object_id = $2 ORDER BY registered_at DESC, version_label DESC",
+		[]any{tenant.String(), objectID.String()}, 2)
+	if err != nil {
+		return nil, fmt.Errorf("load settlement policy versions: %w", err)
+	}
+	return versions, nil
+}
+
 // asOfPolicyRead 上列时点锚声明册:某规则包为某类下游判断声明的时点
 // 语义与政策版本。表不存时点值,这里也就没有时点值可列。
 //

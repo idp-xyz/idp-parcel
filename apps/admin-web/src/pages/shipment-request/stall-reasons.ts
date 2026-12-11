@@ -28,6 +28,13 @@ const settlementStallWords: Record<string, StallWords> = {
   'SA-BALANCE_UNAVAILABLE': financial('运营余额读不到'),
   'SA-FREEZE_LEDGER_UNAVAILABLE': financial('冻结账本读写不通'),
   'SA-CREDIT_STANDING_UNAVAILABLE': financial('信用状况读不到'),
+  // 从没登过与读不到分开：要等钱进来，账户级映射同时立起余额与信用状况；立起来时结算交信，委托自己续办，不用人再点一次。
+  'SA-BALANCE_NOT_REGISTERED': financial(
+    '这个结算账户还没有到过账：在「收付款核销」把客户的预付款登进来并映射到这个账户后自动续办',
+  ),
+  'SA-CREDIT_STANDING_NOT_REGISTERED': financial(
+    '这个结算账户还没有信用状况：在「收付款核销」把客户的款项映射到这个账户后会立起来，随后自动续办',
+  ),
   'SA-EXPOSURE_LEDGER_UNAVAILABLE': financial('信用占用账本读写不通'),
   'SA-CREDIT_BASIS_UNAVAILABLE': financial('授信依据读不到'),
   'SA-CREDIT_BASIS_NOT_CONFIGURED': financial('授信依据未配置'),
@@ -73,6 +80,10 @@ const shipmentStallWords: Record<string, StallWords> = {
   REACHABILITY_AS_OF_INPUT_NOT_ACCEPTED: { text: '可达性判断时点的入参未受理' },
   REACHABILITY_AUTHORITY_UNAVAILABLE: { text: '可达性判断调不通' },
   REACHABILITY_JUDGMENT_NOT_FORMED: { text: '可达性判断没形成' },
+  // 等运营登记那一族：网络路由答网络定义未配置。登一版网点、线路或路线策略就会叫醒它，不用人再点一次。
+  REACHABILITY_NETWORK_NOT_CONFIGURED: {
+    text: '网络还没登齐：判断那一刻没有适用的路线策略，或网点目录是空的；在「网络与网点」登好后会自己续办',
+  },
   REACHABILITY_REQUEST_CONFLICT: { text: '可达性判断请求两次内容不一致' },
   REACHABILITY_REQUEST_NOT_ACCEPTED: { text: '可达性判断请求未受理' },
   REACHABILITY_JUDGMENT_SUPERSEDED: { text: '可达性判断已换代，要按新时点重判' },

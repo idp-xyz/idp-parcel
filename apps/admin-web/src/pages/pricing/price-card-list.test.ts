@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import {
+  priceCardPeriodEnd,
   priceCardListConditions,
   priceCardRowKey,
   priceCardsOfStatus,
@@ -67,4 +68,18 @@ test('状态选项', () => {
     priceCardStatusFilterOptions().map((option) => option.label),
     ['全部', '生效中', '未生效', '已过期', '已截止', '已退役'],
   );
+});
+
+test('适用期终点取适用期、后继截止与退役里最早的那个；截止或退役过的旧版不再显持续有效', () => {
+  const v1 = { effectiveFrom: '2026-01-01T00:00:00Z' };
+  equal(priceCardPeriodEnd(v1), null);
+  deepEqual(priceCardPeriodEnd({ ...v1, selectionEndsAt: '2026-05-01T00:00:00Z' }), { at: '2026-05-01T00:00:00Z', cause: 'CUT_OFF' });
+  deepEqual(priceCardPeriodEnd({ ...v1, retiredAt: '2026-04-01T00:00:00Z', selectionEndsAt: '2026-05-01T00:00:00Z' }), {
+    at: '2026-04-01T00:00:00Z',
+    cause: 'RETIRED',
+  });
+  deepEqual(priceCardPeriodEnd({ ...v1, effectiveTo: '2026-03-01T00:00:00Z', selectionEndsAt: '2026-05-01T00:00:00Z' }), {
+    at: '2026-03-01T00:00:00Z',
+    cause: 'PERIOD',
+  });
 });

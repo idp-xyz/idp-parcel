@@ -6,7 +6,7 @@
 // 传输与五格判读收敛在共享 catalogue-api,本文件只保留本上下文的类型与查询函数。
 //
 // 各列表读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/09、14）：游标、排序、筛选维与 `q` 经 catalogueRequestPath
-// 拼进查询串，答复多一格 page；不带条件即裸路径，答第一页。按 ?registry= 分派的三个读口把册名收进条件（registryConditions），
+// 拼进查询串，答复多一格 page；不带条件即裸路径，答第一页。按 ?registry= 分派的几个读口把册名收进条件（registryConditions），
 // 当选择器拼在最前。各册点名了哪些维只在 internal/customscompliance/ports 的 catalogue_pages.go 一处。
 
 import type { ManualEntryRecord } from '../../vocabulary/provenance';
@@ -229,10 +229,10 @@ export function listGateConditions(
 // 此处只做镜像不虚构。
 
 /**
- * 口岸/申报路径册封闭两格,与传输层 ?registry= 分派同词(也与受控 CLI 的两命令同词)。
+ * 口岸/申报路径页的册封闭三格,与传输层 ?registry= 分派同词(也与受控 CLI 的三命令同词)：可用口岸、申报路径与网点关务区域。
  * 合规候选区域不在本集:区域维未建模(等自己的票),封闭集不为它预留假格。
  */
-export type PortsPathsRegistry = 'candidate-port' | 'declaration-path';
+export type PortsPathsRegistry = 'candidate-port' | 'declaration-path' | 'node-zone';
 
 /**
  * 一版口岸合规候选:口岸标识、所在国与生效区间。所属区域与关务适用性判断都不在册
@@ -266,6 +266,27 @@ export interface DeclarationPathRecord {
   appliesUntil?: string;
 }
 
+/**
+ * 一版网点关务区域：网点、区域与生效区间，外加登记时刻与登记人。registeredAt 缺席即这一版登在记登记时刻之前；registeredBy
+ * 缺席即命令行登的或登在记登记人之前，没记是谁——两格都不当作「某时某人」。registeredBy 写作「发行方#sub」。
+ */
+export interface NodeCustomsZoneRecord {
+  node: string;
+  zone: string;
+  appliesFrom: string;
+  /** 缺席即尚无终点，约定同 CandidatePortRecord。 */
+  appliesUntil?: string;
+  registeredAt?: string;
+  registeredBy?: string;
+}
+
+/** 缺省按网点升序；同一网点的各版按生效起点旧的在前。 */
+export interface NodeCustomsZoneListResponseBody {
+  outcome: 'NODE_CUSTOMS_ZONES_LISTED';
+  zones: NodeCustomsZoneRecord[];
+  page: CataloguePage;
+}
+
 /** 缺省按口岸升序；同一口岸的各版按生效起点旧的在前。 */
 export interface CandidatePortListResponseBody {
   outcome: 'CANDIDATE_PORTS_LISTED';
@@ -285,9 +306,10 @@ export interface DeclarationPathListResponseBody {
 interface PortsPathsBodyByRegistry {
   'candidate-port': CandidatePortListResponseBody;
   'declaration-path': DeclarationPathListResponseBody;
+  'node-zone': NodeCustomsZoneListResponseBody;
 }
 
-/** 收哪些键见 ports.CandidatePortPages 与 DeclarationPathPages。 */
+/** 收哪些键见 ports.CandidatePortPages、DeclarationPathPages 与 NodeCustomsZonePages。 */
 export function listPortsPaths<Registry extends PortsPathsRegistry>(
   conditions: RegistryConditions<Registry>,
   after: string | null = null,
@@ -295,6 +317,65 @@ export function listPortsPaths<Registry extends PortsPathsRegistry>(
   return exchangeMasterData<PortsPathsBodyByRegistry[Registry]>(
     catalogueRequestPath('/customs-ports-paths', conditions, after),
   );
+}
+
+// —— 两条门禁规则册(customs-restrictions 页两签) ——
+// 形状以 internal/customscompliance/adapters/http/query_gate_rules.go 为准。
+
+/** 两本规则册,与传输层 ?registry= 分派同词。 */
+export type GateRuleRegistry = 'duty-payment' | 'weight-discrepancy';
+
+/**
+ * 两本规则册共有的几格：门禁三维键、登记时刻与登记人。每把键至多一条、不分版本——同键换规则答内容冲突。scope 为 * 的是随监管
+ * 程序登的一份；某批次另登的那份对那一批次整份顶替它。registeredBy 缺席的意思同 NodeCustomsZoneRecord。
+ */
+export interface GateRuleKeyRecord {
+  scope: string;
+  /** 封闭四值，同 GateConditionCatalogueRecord.action。 */
+  action: string;
+  boundary: string;
+  registeredAt: string;
+  registeredBy?: string;
+}
+
+/** 税费付款规则：notAPrecondition 为真即这一步不看付款核对，三个集合都是空数组；否则三个集合是各轴算放过的取值。 */
+export interface DutyPaymentGateRuleRecord extends GateRuleKeyRecord {
+  notAPrecondition: boolean;
+  acceptCoverage: string[];
+  acceptDelta: string[];
+  acceptValidity: string[];
+}
+
+/** 毛重差异规则：notAPrecondition 为真即不比毛重，容差与单位缺席；否则两格都在。 */
+export interface WeightDiscrepancyGateRuleRecord extends GateRuleKeyRecord {
+  notAPrecondition: boolean;
+  maxDelta?: string;
+  unit?: string;
+}
+
+export interface DutyPaymentGateRuleListResponseBody {
+  outcome: 'DUTY_PAYMENT_GATE_RULES_LISTED';
+  rules: DutyPaymentGateRuleRecord[];
+  page: CataloguePage;
+}
+
+export interface WeightDiscrepancyGateRuleListResponseBody {
+  outcome: 'WEIGHT_DISCREPANCY_GATE_RULES_LISTED';
+  rules: WeightDiscrepancyGateRuleRecord[];
+  page: CataloguePage;
+}
+
+interface GateRuleBodyByRegistry {
+  'duty-payment': DutyPaymentGateRuleListResponseBody;
+  'weight-discrepancy': WeightDiscrepancyGateRuleListResponseBody;
+}
+
+/** 收哪些键见 ports.DutyPaymentGateRulePages 与 WeightDiscrepancyGateRulePages。 */
+export function listGateRules<Registry extends GateRuleRegistry>(
+  conditions: RegistryConditions<Registry>,
+  after: string | null = null,
+): Promise<ApiResult<GateRuleBodyByRegistry[Registry]>> {
+  return exchangeMasterData<GateRuleBodyByRegistry[Registry]>(catalogueRequestPath('/customs-gate-rules', conditions, after));
 }
 
 // —— 监管凭证册(customs-cases 页凭证签,票 sa-cc/10) ——
@@ -873,6 +954,43 @@ export interface UnadmittedObjectListResponseBody {
   truncated: boolean;
   judgements: AdmissionJudgementBody[];
   page: CataloguePage;
+}
+
+/** 待建清关单一行可用来建案的一条规则：辖区与监管程序，取自答要建案的建案要求规则。 */
+export interface PendingCaseCandidateBody {
+  jurisdiction: string;
+  procedure: string;
+  basis: string;
+}
+
+/**
+ * 待建清关单的一行：一件已接受的跨境包裹在一个方向上还没有清关单，而那个方向有答要建案的规则。country 是这一侧的国家（出口取寄件国，
+ * 进口取收件国）；documentNumber 是委托的运单号，没有号的委托缺席；candidates 至少一项，几项时由人按国家选。
+ * 以 internal/customscompliance/adapters/http 的待建清关单答复为准，此处只做镜像。
+ */
+export interface PendingCaseParcelBody {
+  shipmentRequest: string;
+  documentNumber?: string;
+  customer: string;
+  parcel: string;
+  direction: 'EXPORT' | 'IMPORT';
+  country: string;
+  senderCountry: string;
+  deliveryCountry: string;
+  submittedAt: string;
+  candidates: PendingCaseCandidateBody[];
+}
+
+/** requiredRules 为零即租户没登任何答要建案的规则；truncated 即还有没列出的。不翻页。 */
+export interface PendingCaseParcelsResponseBody {
+  outcome: 'PENDING_CASE_PARCELS_LISTED';
+  requiredRules: number;
+  truncated: boolean;
+  parcels: PendingCaseParcelBody[];
+}
+
+export function listPendingCaseParcels(): Promise<ApiResult<PendingCaseParcelsResponseBody>> {
+  return exchangeMasterData<PendingCaseParcelsResponseBody>('/customs-pending-case-parcels');
 }
 
 /** 收哪些键见 ports.UnadmittedObjectPages；首页待办只数 unadmittedCount，不带条件调。 */

@@ -268,14 +268,23 @@ function SegmentDocument({ segment }: { segment: string }) {
     segments: [],
     commissions: [],
   });
-  const load = useCallback(() => {
-    setData(null);
-    void readSegmentDocument(segment).then(setData);
+  // 读到第几次：每读到一次就把列表行带出的标识重写进表单（采用之后代数变了，解除那一口要带新的那一代）。
+  const [reads, setReads] = useState(0);
+  // 悄悄重读：不先清空，单据页不回加载中，下面登记面板里刚答回来的那句留着。同页登成一笔之后走这条。
+  const reload = useCallback(() => {
+    void readSegmentDocument(segment).then((read) => {
+      setData(read);
+      setReads((count) => count + 1);
+    });
     // 委托选单与发生项的说法借运输委托签那一份读面：它只列最近的一批段，这一段不在其中时发生项那一格不出。
     void readCommissionWorkbench().then((answer) => {
       if (answer.kind === 'outcome') setWorkbench({ segments: answer.body.segments, commissions: answer.body.commissions });
     });
   }, [segment]);
+  const load = useCallback(() => {
+    setData(null);
+    reload();
+  }, [reload]);
   useEffect(load, [load]);
 
   const head = data?.head.kind === 'outcome' ? data.head.body.segments.find((row) => row.segment === segment) : undefined;
@@ -418,7 +427,8 @@ function SegmentDocument({ segment }: { segment: string }) {
               targets={targets}
               problemNote={segmentProblemNote}
               prefillByTarget={prefill}
-              pickNonce={data === null ? 0 : 1}
+              pickNonce={data === null ? 0 : reads}
+              onRegistered={() => reload()}
             />
           ),
         },

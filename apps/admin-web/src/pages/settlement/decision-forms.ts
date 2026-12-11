@@ -1,5 +1,6 @@
 import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues } from '../../components/guided-form/guided-forms';
 import type { SettlementDecisionKind } from './decisions';
+import { declaredTotalProblem } from './statement-publication';
 
 const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {}): GuidedFieldSpec => ({
   path,
@@ -76,7 +77,7 @@ const forms: Record<SettlementDecisionKind, GuidedFormDefinition> = {
       text('currency', '币种'),
       { path: 'charges', label: '费用', kind: 'string-list', hint: '勾上带走调整时可以不列' },
       { path: 'lastAttributionDate', label: '本期最后归属日', kind: 'date', required: true },
-      minor('declaredTotal', '申明总额'),
+      text('declaredTotal', '申明总额', { hint: '照元写，默认是勾上的费用合计；勾上带走调整时只报费用' }),
       { path: 'cutOffAt', label: '截单时间', kind: 'datetime', required: true },
       {
         path: 'carryUnbilledAdjustments',
@@ -87,9 +88,9 @@ const forms: Record<SettlementDecisionKind, GuidedFormDefinition> = {
       },
     ],
     validate: (_values, payload) => {
-      const total = minorText(payload.declaredTotal, '申明总额');
+      const total = declaredTotalProblem(payload.declaredTotal, payload.currency);
       if (total) return total;
-      if (!payload.carryUnbilledAdjustments && !payload.charges) return '请至少填写一笔费用';
+      if (!payload.carryUnbilledAdjustments && !payload.charges) return '请至少勾上一笔费用';
       return null;
     },
   },

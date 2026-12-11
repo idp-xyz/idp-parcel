@@ -8,6 +8,8 @@ export type GuidedFieldKind =
   | 'decimal'
   | 'datetime'
   | 'date'
+  /** 当地一天里的几点几分，人填 HH:MM，报文是当天第几分钟（0–1439 的整数）。 */
+  | 'minute-of-day'
   | 'select'
   /** 封闭词里多选，报文里是词的数组，顺序随 options。 */
   | 'choices'
@@ -48,6 +50,11 @@ export interface GuidedFieldSpec {
   lookup?: WarehouseLookupKind;
   /** 新开表单时自动生成可读单据/决定标识的前缀（保留可手动改写）。 */
   autoIdPrefix?: string;
+  /**
+   * 文本格的建议值：输入框下挂一份候选，照样可以手输。给函数时按这一格所在的那一行算（顶层格给整份表单的值），一行里的
+   * 建议因此随同一行别的格变——账号使用授权只列这一行候选渠道上的。没有候选就不挂。
+   */
+  suggestions?: readonly GuidedSelectOption[] | ((row: GuidedFormValues) => readonly GuidedSelectOption[]);
   /** kind 为 rows 时每一行的列定义。 */
   rowFields?: readonly GuidedFieldSpec[];
   rowLabel?: string;
@@ -64,6 +71,60 @@ export interface GuidedFieldSpec {
    * 没带上时仍按必填拦住，不另造一个号。
    */
   carried?: boolean;
+  /**
+   * 只读的派生格：值由同一行别的格算出（顶层格按整份表单），画成不能改的一格，报文照它写。领域要求这一格等于别处已登的值时
+   * 用它——核销的目标就是所凭映射的目标，换一个服务端只会拒。
+   */
+  derive?: (row: GuidedFormValues) => string;
+  /**
+   * 只在此刻的值让它为真时才有这一格：为假时不画、不核、不写进报文。顶层格按整份表单算，行里的格按这一行算。同一口两种
+   * 写法互斥时用它——网络目录的采用行只许带身份与生效时点，内容格摆着人就会填，填了服务端整行拒；分诊规则只有自动立案
+   * 那一条才有负责团队。
+   */
+  shownWhen?: (values: GuidedFormValues) => boolean;
+  /**
+   * kind 为 select 且选项是 true / false 时，报文写布尔。是非题不画成勾选框：不勾就是「否」，等于替租户选了一边。与
+   * omitWhenFalse 同给时选「否」不写这一格，摊回表单时缺这一格读成「否」——两种写法二选一、缺省即否的口用它。
+   */
+  asBoolean?: boolean;
+  /** 表单自己的控制格（选写法、换算用的币种）：照样核必填，不写进报文。 */
+  local?: boolean;
+  /** 控制格的起始值。只给 local 格用：业务格不替租户填默认值。 */
+  initial?: string;
+  /** kind 为 rows 时，每行只取这一格，报文里是这些值的数组——段链与网点名单是编码的数组，一行一个才挂得上挑选框。 */
+  itemPath?: string;
+  /**
+   * 这一格填成某个值时顺带写进同一份表单的别的格（只给顶层格）：选中一份结算政策，主体、对方与币种照那份政策上写的落下。
+   * 交回 undefined 是这个值认不出（还在输入、或不在已读回的候选里），什么都不带；带进来的格人照样能改。
+   */
+  fills?: (value: string, values: GuidedFormValues) => GuidedFormValues | undefined;
+}
+
+/** 这一格此刻在不在表单上（shownWhen）。 */
+export function guidedFieldShown(field: GuidedFieldSpec, values: GuidedFormValues): boolean {
+  return field.shownWhen === undefined || field.shownWhen(values);
+}
+
+/**
+ * 人改了一格之后整份表单的值：改的那一格落下，它的 fills 认得这个值时连带的几格一并写进去。同一路径摆着几种写法时
+ * （按别的格切换的 shownWhen），按改之前此刻画着的那一种算。
+ */
+export function guidedValuesAfterChange(
+  fields: readonly GuidedFieldSpec[],
+  values: GuidedFormValues,
+  path: string,
+  next: unknown,
+): GuidedFormValues {
+  const changed = { ...values, [path]: next };
+  const field = fields.find((candidate) => candidate.path === path && guidedFieldShown(candidate, values));
+  if (field?.fills === undefined || typeof next !== 'string') return changed;
+  const filled = field.fills(next, changed);
+  return filled === undefined ? changed : { ...changed, ...filled };
+}
+
+/** 一格此刻的值：派生格按同一行算，其余取表单里填的。 */
+export function fieldValueOf(field: GuidedFieldSpec, row: GuidedFormValues): unknown {
+  return field.derive ? field.derive(row) : row[field.path];
 }
 
 export type GuidedFormValues = Record<string, unknown>;
@@ -88,6 +149,7 @@ const intPattern = /^\d+$/;
 const signedIntPattern = /^-?\d+$/;
 const decimalPattern = /^\d{1,9}(\.\d{1,6})?$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const minuteOfDayPattern = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const rfc3339Pattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 /** 生成易读且不撞号的决定/单据标识（如 DEC-20261124-120835-42）。不替代租户业务取值。 */
@@ -118,6 +180,8 @@ export function initialGuidedValues(
       values[field.path] = field.required ? [emptyRowFor(field.rowFields ?? [])] : [];
     } else if (field.kind === 'choices') {
       values[field.path] = [];
+    } else if (field.local && field.initial !== undefined) {
+      values[field.path] = field.initial;
     } else if (field.autoIdPrefix) {
       values[field.path] = generateReadableId(field.autoIdPrefix);
     } else {
@@ -206,15 +270,17 @@ function parseField(
   if (field.kind === 'rows') {
     const list = Array.isArray(raw) ? (raw as GuidedFormValues[]) : [];
     const rowFields = field.rowFields ?? [];
-    const builtRows: Record<string, unknown>[] = [];
+    const builtRows: unknown[] = [];
     list.forEach((row, index) => {
       if (isRowBlank(row, rowFields)) return;
       const rowPayload: Record<string, unknown> = {};
       for (const sub of rowFields) {
-        const parsed = parseField(sub, row[sub.path], `${errorKey}[${index}].${sub.path}`, errors);
+        if (!guidedFieldShown(sub, row)) continue;
+        const parsed = parseField(sub, fieldValueOf(sub, row), `${errorKey}[${index}].${sub.path}`, errors);
         if (parsed.present) setNested(rowPayload, sub.path, parsed.value);
       }
-      builtRows.push(rowPayload);
+      if (field.itemPath === undefined) builtRows.push(rowPayload);
+      else if (rowPayload[field.itemPath] !== undefined) builtRows.push(rowPayload[field.itemPath]);
     });
     if (builtRows.length === 0) {
       if (field.required) errors[errorKey] = `请至少填写一行${field.rowLabel ?? field.label}`;
@@ -234,8 +300,11 @@ function parseField(
 
   switch (field.kind) {
     case 'text':
-    case 'select':
       return { present: true, value: trimmed };
+    case 'select':
+      if (!field.asBoolean) return { present: true, value: trimmed };
+      if (trimmed !== 'true' && field.omitWhenFalse) return { present: false, value: undefined };
+      return { present: true, value: trimmed === 'true' };
     case 'decimal':
       if (!decimalPattern.test(trimmed)) {
         errors[errorKey] = `${field.label}请填十进制数（如 12 或 12.50，整数最多 9 位、小数最多 6 位）`;
@@ -266,6 +335,14 @@ function parseField(
         return { present: false, value: undefined };
       }
       return { present: true, value: parsed };
+    }
+    case 'minute-of-day': {
+      const matched = minuteOfDayPattern.exec(trimmed);
+      if (!matched) {
+        errors[errorKey] = `${field.label}请用 HH:MM 写（如 18:00）`;
+        return { present: false, value: undefined };
+      }
+      return { present: true, value: Number(matched[1]) * 60 + Number(matched[2]) };
     }
     case 'date':
       if (!datePattern.test(trimmed)) {
@@ -309,8 +386,9 @@ export function buildGuidedPayload(
   const payload: Record<string, unknown> = {};
 
   for (const field of definition.fields) {
-    const parsed = parseField(field, values[field.path], field.path, errors);
-    if (parsed.present) setNested(payload, field.path, parsed.value);
+    if (!guidedFieldShown(field, values)) continue;
+    const parsed = parseField(field, fieldValueOf(field, values), field.path, errors);
+    if (parsed.present && !field.local) setNested(payload, field.path, parsed.value);
   }
 
   const formError = Object.keys(errors).length === 0 && definition.validate ? definition.validate(values, payload) : null;
@@ -318,4 +396,68 @@ export function buildGuidedPayload(
     return { ok: false, errors, ...(formError ? { formError } : {}) };
   }
   return { ok: true, payload };
+}
+
+/**
+ * buildGuidedPayload 的反向：一份报文摊回表单值。照册上某一版改出新版、核对表单与命令行吃的是同一份形状时用。只认表单里
+ * 有的格；控制格（local）与派生格不从报文取，由调用方补。
+ */
+export function guidedValuesOf(fields: readonly GuidedFieldSpec[], payload: Record<string, unknown>): GuidedFormValues {
+  const values: GuidedFormValues = {};
+  for (const field of fields) {
+    if (field.local || field.derive) continue;
+    const raw = nestedValue(payload, field.path);
+    if (raw !== undefined && raw !== null) values[field.path] = valueOfRaw(field, raw);
+    else if (field.asBoolean && field.omitWhenFalse) values[field.path] = 'false';
+  }
+  return values;
+}
+
+function nestedValue(source: Record<string, unknown>, path: string): unknown {
+  let node: unknown = source;
+  for (const key of path.split('.')) {
+    if (typeof node !== 'object' || node === null || Array.isArray(node)) return undefined;
+    node = (node as Record<string, unknown>)[key];
+  }
+  return node;
+}
+
+function valueOfRaw(field: GuidedFieldSpec, raw: unknown): unknown {
+  switch (field.kind) {
+    case 'rows': {
+      const list = Array.isArray(raw) ? raw : [];
+      const rowFields = field.rowFields ?? [];
+      const item = rowFields.find((sub) => sub.path === field.itemPath);
+      return list.map((entry) =>
+        item !== undefined
+          ? { ...emptyRowFor(rowFields), [item.path]: valueOfRaw(item, entry) }
+          : { ...emptyRowFor(rowFields), ...guidedValuesOf(rowFields, entry as Record<string, unknown>) },
+      );
+    }
+    case 'boolean':
+      return raw === true;
+    case 'choices':
+      return Array.isArray(raw) ? raw.map(String) : [];
+    case 'string-list':
+      return Array.isArray(raw) ? raw.map(String).join('\n') : String(raw);
+    case 'minute-of-day':
+      return typeof raw === 'number' ? minuteOfDayText(raw) : String(raw);
+    case 'json':
+      return JSON.stringify(raw);
+    default:
+      return String(raw);
+  }
+}
+
+/** 一格此刻的建议值；row 是这一格所在的那一行，顶层格是整份表单的值。 */
+export function suggestionsOf(field: GuidedFieldSpec, row: GuidedFormValues): readonly GuidedSelectOption[] {
+  if (field.suggestions === undefined) return [];
+  return typeof field.suggestions === 'function' ? field.suggestions(row) : field.suggestions;
+}
+
+/** 当天第几分钟写回 HH:MM；不是 0–1439 的整数就原样交回。册上示截单时刻、表单回填都用它。 */
+export function minuteOfDayText(minute: number | string): string {
+  const value = typeof minute === 'number' ? minute : Number(minute);
+  if (!Number.isInteger(value) || value < 0 || value > 1439) return String(minute);
+  return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
 }

@@ -81,6 +81,23 @@ export function acceptanceReviewCount(body: { entries: { reviewCompleted: boolea
   return body.entries.filter((entry) => !entry.reviewCompleted).length;
 }
 
+/**
+ * 待受理复核那一格：等人复核的，加上提交后受理没有跑起来的。后者不在复核队列里，不加就答 0，而这些运单正等人去点「重新受理」。
+ * 两边都读到才有数（后者读口给了总数用总数）；有一边还在读就还在读；一边读不到按那一边的格答，不拿另一边的数冒充全部。
+ */
+export function acceptanceAttentionState(
+  review: TodoAnswer<{ entries: { reviewCompleted: boolean }[] }> | null,
+  stalled: TodoAnswer<{ entries: unknown[]; page?: { total?: number | null } }> | null,
+): TodoTileState {
+  const reviewState = todoStateOf(review, acceptanceReviewCount);
+  const stalledState = todoStateOf(stalled, (body) => body.page?.total ?? body.entries.length);
+  if (reviewState.kind === 'count' && stalledState.kind === 'count') {
+    return { kind: 'count', value: reviewState.value + stalledState.value };
+  }
+  if (reviewState.kind === 'loading' || stalledState.kind === 'loading') return { kind: 'loading' };
+  return reviewState.kind === 'count' ? stalledState : reviewState;
+}
+
 /** 受限运单处置：队列里每一行都在等有权的人选去向。 */
 export function authorizedDispositionCount(body: { entries: unknown[] }): number {
   return body.entries.length;

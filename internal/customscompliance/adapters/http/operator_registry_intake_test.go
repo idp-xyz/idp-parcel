@@ -15,14 +15,15 @@ import (
 
 type registryAuthenticator struct{ err error }
 
-func (fake registryAuthenticator) AuthenticateRegistryWrite(_ context.Context, token string) (domain.TenantID, error) {
+func (fake registryAuthenticator) AuthenticateRegistryWrite(_ context.Context, token string) (customshttp.OperatorIdentity, error) {
 	if token == "" {
-		return domain.TenantID{}, customshttp.ErrOperatorCredentialRejected
+		return customshttp.OperatorIdentity{}, customshttp.ErrOperatorCredentialRejected
 	}
 	if fake.err != nil {
-		return domain.TenantID{}, fake.err
+		return customshttp.OperatorIdentity{}, fake.err
 	}
-	return domain.NewTenantID("SYN-TENANT-01")
+	tenant, err := domain.NewTenantID("SYN-TENANT-01")
+	return customshttp.OperatorIdentity{Tenant: tenant, Operator: "https://id.syn.example/dex#SYN-OPERATOR-01"}, err
 }
 
 type gateRegistrarMustNotRun struct{ t *testing.T }

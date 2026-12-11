@@ -847,6 +847,9 @@ type labelTransactionResponse struct {
 	Outcome       string                `json:"outcome"`
 	Transaction   *labelTransactionBody `json:"transaction,omitempty"`
 	ClosedParcels []string              `json:"closedParcels,omitempty"`
+	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
+	Cause string `json:"cause,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 type labelTransactionBody struct {
@@ -904,11 +907,46 @@ type labelPriorLinkBody struct {
 	Kind        string `json:"kind"`
 }
 
-// selectedLabelTransactionResponse 是择优建立口的响应：前置步停在哪一格、选中的候选、建立一步的答复。
+// selectedLabelTransactionResponse 是择优建立口的响应：前置步停在哪一格、选中的候选、建立一步的答复。selectionDecision 只随
+// 并列与无人参选两格在场：这一次落下的那条决定的号与逐候选结果（出局的带因由），让答复本身说得出为什么没建成、该去哪条
+// 决定接着办；没有金额，同择优决定查阅面。
 type selectedLabelTransactionResponse struct {
-	Outcome       string                    `json:"outcome"`
-	Selected      string                    `json:"selectedCandidate,omitempty"`
-	Establishment *labelTransactionResponse `json:"establishment,omitempty"`
+	Outcome           string                        `json:"outcome"`
+	Selected          string                        `json:"selectedCandidate,omitempty"`
+	Establishment     *labelTransactionResponse     `json:"establishment,omitempty"`
+	SelectionDecision *selectionDecisionSummaryBody `json:"selectionDecision,omitempty"`
+}
+
+// selectionDecisionSummaryBody 是答复里那条决定的摘要：号、结论与逐候选几格，形状取查阅面的同名几格。
+type selectionDecisionSummaryBody struct {
+	DecisionID string                          `json:"decisionId"`
+	Conclusion string                          `json:"conclusion"`
+	Mapping    string                          `json:"mapping"`
+	Parcel     string                          `json:"parcel,omitempty"`
+	Candidates []channelSelectionCandidateBody `json:"candidates"`
+}
+
+func selectionDecisionSummaryOf(decision domain.ChannelSelectionDecision) *selectionDecisionSummaryBody {
+	body := &selectionDecisionSummaryBody{
+		DecisionID: decision.ID().String(),
+		Conclusion: decision.Conclusion().String(),
+		Mapping:    decision.Subject().Mapping().String(),
+		Candidates: make([]channelSelectionCandidateBody, 0, len(decision.Results())),
+	}
+	if parcel, recorded := decision.Parcel(); recorded {
+		body.Parcel = parcel.String()
+	}
+	for _, result := range decision.Results() {
+		candidate := channelSelectionCandidateBody{Candidate: result.Candidate().String(), Outcome: result.Outcome().String()}
+		if evaluation, present := result.Evaluation(); present {
+			candidate.Evaluation = evaluation.String()
+		}
+		if grade, excluded := result.Exclusion(); excluded {
+			candidate.Exclusion = grade.String()
+		}
+		body.Candidates = append(body.Candidates, candidate)
+	}
+	return body
 }
 
 func labelTransactionResponseOf(result application.LabelTransactionResult) (labelTransactionResponse, bool) {
@@ -916,7 +954,7 @@ func labelTransactionResponseOf(result application.LabelTransactionResult) (labe
 	if outcome == "" {
 		return labelTransactionResponse{}, false
 	}
-	body := labelTransactionResponse{Outcome: outcome}
+	body := labelTransactionResponse{Outcome: outcome, Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField()}
 	if transaction, present := result.Transaction(); present {
 		body.Transaction = labelTransactionBodyOf(transaction)
 	}
@@ -1008,6 +1046,9 @@ func writeSelectedLabelTransactionOutcome(response http.ResponseWriter, result a
 	body := selectedLabelTransactionResponse{Outcome: outcome}
 	if selected, present := result.Selected(); present {
 		body.Selected = selected.Candidate().String()
+	}
+	if decision, present := result.SelectionDecision(); present {
+		body.SelectionDecision = selectionDecisionSummaryOf(decision)
 	}
 	status := http.StatusOK
 	if establishment, present := result.Establishment(); present {

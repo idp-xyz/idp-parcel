@@ -63,6 +63,9 @@ type LabelManifestResult struct {
 	manifest domain.LabelManifest
 	present  bool
 	refusal  string
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
 }
 
 func (result LabelManifestResult) Outcome() LabelManifestOutcome { return result.outcome }
@@ -74,6 +77,12 @@ func (result LabelManifestResult) Manifest() (domain.LabelManifest, bool) {
 
 // Refusal 只在`未受理`时非空。
 func (result LabelManifestResult) Refusal() string { return result.refusal }
+
+// NotAcceptedCause 只在`未受理`时非空：一句中文说哪一格不成立。
+func (result LabelManifestResult) NotAcceptedCause() string { return result.cause }
+
+// NotAcceptedField 只在`未受理`且错在单独一格时非空：请求里那一格的名字。
+func (result LabelManifestResult) NotAcceptedField() string { return result.field }
 
 // LabelManifestLabel 指名清单上的一张面单：哪一笔面单交易里的哪一件。面单号不由调用方给，从交易上读。
 type LabelManifestLabel struct {
@@ -158,7 +167,7 @@ func (handler *LabelManifestHandler) Establish(ctx context.Context, command Esta
 		return LabelManifestResult{outcome: LabelManifestAlreadyApplied, manifest: existing, present: true}, nil
 	}
 	if len(command.Labels) == 0 {
-		return refuseLabelManifest("a manifest lists at least one label"), nil
+		return refuseLabelManifest("a manifest lists at least one label", "清单里至少要列一张面单", "labels"), nil
 	}
 
 	transactions := map[domain.LabelTransactionID]domain.LabelTransaction{}
@@ -172,35 +181,35 @@ func (handler *LabelManifestHandler) Establish(ctx context.Context, command Esta
 				return LabelManifestResult{}, fmt.Errorf("establish label manifest: %w", err)
 			}
 			if !found {
-				return refuseLabelManifest(fmt.Sprintf("label transaction %s does not exist", label.Transaction)), nil
+				return refuseLabelManifest(fmt.Sprintf("label transaction %s does not exist", label.Transaction), fmt.Sprintf("册上没有面单交易 %s", label.Transaction), "labels"), nil
 			}
 			transactions[label.Transaction] = transaction
 		}
 		if transaction.ChannelAccount() != command.ChannelAccount {
-			return refuseLabelManifest(fmt.Sprintf("label transaction %s belongs to another channel account", label.Transaction)), nil
+			return refuseLabelManifest(fmt.Sprintf("label transaction %s belongs to another channel account", label.Transaction), fmt.Sprintf("面单交易 %s 不属于这个渠道账号", label.Transaction), "labels"), nil
 		}
 		if provider.String() == "" {
 			provider = transaction.ServiceProvider()
 		} else if transaction.ServiceProvider() != provider {
-			return refuseLabelManifest(fmt.Sprintf("label transaction %s was bought from another channel service provider", label.Transaction)), nil
+			return refuseLabelManifest(fmt.Sprintf("label transaction %s was bought from another channel service provider", label.Transaction), fmt.Sprintf("面单交易 %s 是向另一家渠道服务方买的：一张清单只收同一家的面单", label.Transaction), "labels"), nil
 		}
 		identifier, accepted := acceptedLabelIdentifier(transaction, label.Parcel)
 		if !accepted {
-			return refuseLabelManifest(fmt.Sprintf("parcel %s has no accepted label on transaction %s", label.Parcel, label.Transaction)), nil
+			return refuseLabelManifest(fmt.Sprintf("parcel %s has no accepted label on transaction %s", label.Parcel, label.Transaction), fmt.Sprintf("包裹 %s 在面单交易 %s 上还没有买到的面单", label.Parcel, label.Transaction), "labels"), nil
 		}
 		if channelVoidRecorded(transaction, label.Parcel) {
-			return refuseLabelManifest(fmt.Sprintf("the label of parcel %s on transaction %s was voided at the channel", label.Parcel, label.Transaction)), nil
+			return refuseLabelManifest(fmt.Sprintf("the label of parcel %s on transaction %s was voided at the channel", label.Parcel, label.Transaction), fmt.Sprintf("包裹 %s 在面单交易 %s 上的面单已在渠道作废", label.Parcel, label.Transaction), "labels"), nil
 		}
 		if labelReplaced(transaction, label.Parcel) {
-			return refuseLabelManifest(fmt.Sprintf("the label of parcel %s on transaction %s was replaced by another label", label.Parcel, label.Transaction)), nil
+			return refuseLabelManifest(fmt.Sprintf("the label of parcel %s on transaction %s was replaced by another label", label.Parcel, label.Transaction), fmt.Sprintf("包裹 %s 在面单交易 %s 上的面单已被换单替代", label.Parcel, label.Transaction), "labels"), nil
 		}
 		number, err := domain.NewChannelParcelIdentifier(identifier)
 		if err != nil {
-			return refuseLabelManifest(fmt.Sprintf("parcel %s on transaction %s: %v", label.Parcel, label.Transaction, err)), nil
+			return refuseLabelManifest(fmt.Sprintf("parcel %s on transaction %s: %v", label.Parcel, label.Transaction, err), fmt.Sprintf("包裹 %s 在面单交易 %s 上的面单号立不起来", label.Parcel, label.Transaction), "labels"), nil
 		}
 		entry, err := domain.NewLabelManifestEntry(label.Transaction, label.Parcel, number)
 		if err != nil {
-			return refuseLabelManifest(err.Error()), nil
+			return refuseLabelManifest(err.Error(), "清单上的一张面单要有面单交易、包裹与渠道给的面单号", "labels"), nil
 		}
 		entries = append(entries, entry)
 	}
@@ -211,7 +220,7 @@ func (handler *LabelManifestHandler) Establish(ctx context.Context, command Esta
 		EstablishedAt: handler.deps.Clock.Now(),
 	})
 	if err != nil {
-		return refuseLabelManifest(err.Error()), nil
+		return refuseLabelManifest(err.Error(), "清单立不起来：至少列一张面单，同一件包裹、同一个面单号不重复列，交接日期写成 YYYY-MM-DD", ""), nil
 	}
 	occupied, err := handler.deps.Manifests.ListOccupied(ctx, command.Tenant, entries)
 	if err != nil {
@@ -219,7 +228,7 @@ func (handler *LabelManifestHandler) Establish(ctx context.Context, command Esta
 	}
 	if len(occupied) > 0 {
 		first := occupied[0]
-		return refuseLabelManifest(fmt.Sprintf("parcel %s of transaction %s is already listed on manifest %s", first.Parcel, first.Transaction, first.Manifest)), nil
+		return refuseLabelManifest(fmt.Sprintf("parcel %s of transaction %s is already listed on manifest %s", first.Parcel, first.Transaction, first.Manifest), fmt.Sprintf("包裹 %s（面单交易 %s）已经列在清单 %s 上", first.Parcel, first.Transaction, first.Manifest), "labels"), nil
 	}
 	inserted, err := handler.deps.Manifests.Insert(ctx, manifest)
 	if err != nil {
@@ -250,14 +259,14 @@ func (handler *LabelManifestHandler) MarkResultUncertain(ctx context.Context, co
 func (handler *LabelManifestHandler) RecordResult(ctx context.Context, command RecordLabelManifestResultCommand) (LabelManifestResult, error) {
 	enteredBy, original := strings.TrimSpace(command.Entry.EnteredBy), strings.TrimSpace(command.Entry.Original)
 	if (enteredBy == "") != (original == "") {
-		return refuseLabelManifest("the operator and the original evidence are recorded together"), nil
+		return refuseLabelManifest("the operator and the original evidence are recorded together", "录入人与所凭原件要一起记下", "original"), nil
 	}
 	if command.ObservedAt.IsZero() {
-		return refuseLabelManifest("the time the result was observed is required"), nil
+		return refuseLabelManifest("the time the result was observed is required", "没填看到结果的时间", "observedAt"), nil
 	}
 	if !command.Accepted {
 		if command.Document != nil {
-			return refuseLabelManifest("a rejected manifest has no document"), nil
+			return refuseLabelManifest("a rejected manifest has no document", "被拒的清单不带清单文件", "document"), nil
 		}
 		return handler.step(ctx, command.Tenant, command.ID, func(manifest domain.LabelManifest) (domain.LabelManifest, error) {
 			return manifest.Reject(command.Reason, enteredBy, original, command.ObservedAt)
@@ -265,11 +274,11 @@ func (handler *LabelManifestHandler) RecordResult(ctx context.Context, command R
 	}
 	reference, err := domain.NewLabelManifestChannelReference(strings.TrimSpace(command.ChannelReference))
 	if err != nil {
-		return refuseLabelManifest("an accepted manifest carries the channel's reference"), nil
+		return refuseLabelManifest("an accepted manifest carries the channel's reference", "受理的清单要带渠道给的清单号", "channelReference"), nil
 	}
 	settlement := domain.LabelManifestSettlement{Reference: reference, EnteredBy: enteredBy, Original: original, SettledAt: command.ObservedAt}
 	if command.Document != nil && (len(command.Document.Body) == 0 || strings.TrimSpace(command.Document.MediaType) == "" || command.Document.Format.String() == "") {
-		return refuseLabelManifest("a document needs its format, media type and body"), nil
+		return refuseLabelManifest("a document needs its format, media type and body", "清单文件要有格式、媒体类型与内容", "document"), nil
 	}
 	return handler.step(ctx, command.Tenant, command.ID, func(manifest domain.LabelManifest) (domain.LabelManifest, error) {
 		accepted, err := manifest.Accept(settlement)
@@ -311,7 +320,7 @@ func (handler *LabelManifestHandler) step(
 	case errors.Is(err, domain.ErrLabelManifestStepNotAdmitted):
 		return LabelManifestResult{outcome: LabelManifestStepNotAdmitted, manifest: manifest, present: true}, nil
 	case err != nil:
-		return refuseLabelManifest(err.Error()), nil
+		return refuseLabelManifest(err.Error(), "这一步立不起来：结果、时间与清单文件要彼此相符", ""), nil
 	}
 	saved, err := handler.deps.Manifests.Save(ctx, advanced, manifest.State())
 	if err != nil {
@@ -343,6 +352,8 @@ func labelReplaced(transaction domain.LabelTransaction, parcel domain.DeclaredPa
 	return false
 }
 
-func refuseLabelManifest(reason string) LabelManifestResult {
-	return LabelManifestResult{outcome: LabelManifestNotAccepted, refusal: reason}
+// refuseLabelManifest 交回`未受理`：reason 是既有的英文原话（refusal 一格照旧），cause 是说给录入的人的那一句，field 是错在单独一格时
+// 请求里那一格的名字。
+func refuseLabelManifest(reason, cause, field string) LabelManifestResult {
+	return LabelManifestResult{outcome: LabelManifestNotAccepted, refusal: reason, cause: cause, field: field}
 }

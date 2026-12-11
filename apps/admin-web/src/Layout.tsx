@@ -34,6 +34,8 @@ import { WorkspaceStatusBar } from './shell/WorkspaceStatusBar';
 import { isOpenCommandPaletteShortcut } from './shell/command-actions';
 import { useSessionPrincipal } from './shell/session';
 import { useBoundTenant } from './pages/use-operator-binding';
+import { useNavigationStanding } from './pages/use-navigation-standing';
+import { sectionsOpenTo } from './navigation-access';
 import { prefetchRefdataNames } from './pages/use-refdata-names';
 import { answerFreshForMs } from './query/freshness';
 import { tabHasUnsavedInput } from './templates/unsaved-input';
@@ -298,8 +300,12 @@ export function Layout() {
       setActive(workspaceHomeModule.parcel);
     }
   };
-  const activeNavigationSections =
-    workspaceMode === 'warehouse' ? warehouseNavigationSections : parcelNavigationSections;
+  // 打不开的页不摆在左栏（navigation-access）：只在确知某一格授予不在身上时收起，不知道照摆。
+  const { navigation: navigationStanding } = useNavigationStanding();
+  const activeNavigationSections = useMemo(
+    () => sectionsOpenTo(workspaceMode === 'warehouse' ? warehouseNavigationSections : parcelNavigationSections, navigationStanding),
+    [workspaceMode, navigationStanding],
+  );
 
   // 检查器：内容由列表页经 useInspector 交进来；控制口 useMemo 住，Provider 值不随每次渲染换引用。
   const [inspectorContent, setInspectorContent] = useState<InspectorContent | null>(null);

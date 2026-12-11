@@ -61,3 +61,30 @@ export function priceCardStatusFilterOptions(): { value: PriceCardStatusFilter; 
     ...priceCardStatusOrder.map((code) => ({ value: code as PriceCardStatusFilter, label: priceCardStatusLabels[code].label })),
   ];
 }
+
+/**
+ * 适用期一格的终点。发布时登的适用期终点之外，后继截止与退役是册上另记的收尾（不改登记的适用期），哪一个先到，这一版就在那一刻
+ * 起不再参选：终点取三者里最早的那个，并说是哪一种收尾。三者都没有才是持续有效（null）。不取这一格，截止或退役过的旧版仍显
+ * 「持续有效」，与状态列的「已截止」「已退役」对不上。
+ */
+export interface PriceCardPeriodEnd {
+  at: string;
+  cause: 'PERIOD' | 'CUT_OFF' | 'RETIRED';
+}
+
+export function priceCardPeriodEnd(row: PriceCardStatusInput): PriceCardPeriodEnd | null {
+  const candidates: PriceCardPeriodEnd[] = [];
+  if (row.retiredAt) candidates.push({ at: row.retiredAt, cause: 'RETIRED' });
+  if (row.selectionEndsAt) candidates.push({ at: row.selectionEndsAt, cause: 'CUT_OFF' });
+  if (row.effectiveTo) candidates.push({ at: row.effectiveTo, cause: 'PERIOD' });
+  const readable = candidates.filter((candidate) => !Number.isNaN(Date.parse(candidate.at)));
+  if (readable.length === 0) return null;
+  return readable.reduce((earliest, candidate) => (Date.parse(candidate.at) < Date.parse(earliest.at) ? candidate : earliest));
+}
+
+/** 终点后面那半句：是收尾截掉的就说是哪一种；登记的适用期终点不加话。 */
+export const priceCardPeriodEndNotes: Record<PriceCardPeriodEnd['cause'], string> = {
+  PERIOD: '',
+  CUT_OFF: '（后继截止）',
+  RETIRED: '（已退役）',
+};

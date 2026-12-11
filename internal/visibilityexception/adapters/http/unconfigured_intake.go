@@ -76,6 +76,9 @@ var (
 	_ DisclosurePolicyRegistrationIntake         = UnconfiguredIntake{}
 	_ ExceptionDisclosureRulesRegistrationIntake = UnconfiguredIntake{}
 	_ ConflictSignalRuleRegistrationIntake       = UnconfiguredIntake{}
+	_ DepartureGateSignalRuleRegistrationIntake  = UnconfiguredIntake{}
+	_ MaterialReceiptRegistrationIntake          = UnconfiguredIntake{}
+	_ MaterialReceiptRevocationIntake            = UnconfiguredIntake{}
 )
 
 // IntakeMilestoneMappingRegistration 不读请求，判据同上。以下各登记口同此。
@@ -133,4 +136,25 @@ func (UnconfiguredIntake) IntakeConflictSignalRuleRegistration(
 	*http.Request,
 ) (application.RegisterConflictSignalRuleCommand, error) {
 	return application.RegisterConflictSignalRuleCommand{}, ErrAccessChannelNotConfigured
+}
+
+func (UnconfiguredIntake) IntakeDepartureGateSignalRuleRegistration(
+	context.Context,
+	*http.Request,
+) (application.RegisterDepartureGateSignalRuleCommand, error) {
+	return application.RegisterDepartureGateSignalRuleCommand{}, ErrAccessChannelNotConfigured
+}
+
+func (UnconfiguredIntake) IntakeMaterialReceiptRegistration(
+	context.Context,
+	*http.Request,
+) (application.RegisterMaterialReceiptCommand, error) {
+	return application.RegisterMaterialReceiptCommand{}, ErrAccessChannelNotConfigured
+}
+
+func (UnconfiguredIntake) IntakeMaterialReceiptRevocation(
+	context.Context,
+	*http.Request,
+) (application.RevokeMaterialReceiptCommand, error) {
+	return application.RevokeMaterialReceiptCommand{}, ErrAccessChannelNotConfigured
 }

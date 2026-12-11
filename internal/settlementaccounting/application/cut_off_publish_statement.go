@@ -299,6 +299,8 @@ type StatementResult struct {
 	// refusal 只随发布口的`未受理`在场：哪一格不成立、为什么，给填单的人看。`未受理`在这一口有十来条来路（日期写错、
 	// 费用不在册、列了别户的费用、截单时间填了将来……），只答一个词，填单的人分不出该改哪一格。
 	refusal string
+	// refusalField 是请求里不成立的那一格（单格之过才有），与 refusal 同进同出。
+	refusalField string
 }
 
 // notAccepted 是发布口的`未受理`，带一句给填单的人看的原因。
@@ -306,9 +308,27 @@ func notAccepted(refusal string) StatementResult {
 	return StatementResult{outcome: StatementNotAccepted, refusal: refusal}
 }
 
+// notAcceptedAt 是带上那一格的`未受理`：作废、纳入与争议各口同用，原因同样给填单的人看。
+func notAcceptedAt(refusal, field string) StatementResult {
+	return StatementResult{outcome: StatementNotAccepted, refusal: refusal, refusalField: field}
+}
+
+// lateInclusionRefused 译后到费用纳入时领域门的拒收。走到这一步时各标识与纳入时刻都已齐，「不成立」那一路只剩门上的判据本身。
+func lateInclusionRefused(err error) StatementResult {
+	if errors.Is(err, domain.ErrChargeAccountMismatch) {
+		return notAcceptedAt("这笔费用不是这张对账单那个结算账户的", "charge")
+	}
+	return notAcceptedAt("纳入不成立：纳入标识、原对账单、费用、后续账期与纳入时刻都要有", "")
+}
+
 // Refusal 是`未受理`的原因散文，没有时为空串。前端原样示出，不据此分支。
 func (result StatementResult) Refusal() string {
 	return result.refusal
+}
+
+// RefusalField 是`未受理`时请求里不成立的那一格，没有时为空串。
+func (result StatementResult) RefusalField() string {
+	return result.refusalField
 }
 
 func (result StatementResult) Outcome() StatementOutcome {
@@ -722,11 +742,11 @@ func (handler *CutOffPublishStatementHandler) Void(
 ) (StatementResult, error) {
 	number, err := domain.NewStatementNumber(command.Number)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填对账单号", "statement"), nil
 	}
 	basis, err := domain.NewStatementVoidBasisReference(command.Basis)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填作废依据", "basis"), nil
 	}
 
 	key := ports.StatementKey{TenantID: command.TenantID, Number: number}
@@ -735,7 +755,7 @@ func (handler *CutOffPublishStatementHandler) Void(
 		return statementUndecided(StatementStoreUnavailable, command.Number), nil
 	}
 	if !found {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("册上没有这张对账单："+command.Number, "statement"), nil
 	}
 	if _, _, voided := existing.Statement.Voided(); voided {
 		// 已作废重放：返回原作废，不二废。
@@ -750,7 +770,7 @@ func (handler *CutOffPublishStatementHandler) Void(
 	}
 	voidedStatement, err := existing.Statement.Void(basis, voidedAt)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("作废时刻不能早于这张对账单的发布时刻", ""), nil
 	}
 	existing.Statement = voidedStatement
 	existing.RecordedAt = handler.deps.Clock.Now()
@@ -768,7 +788,7 @@ func (handler *CutOffPublishStatementHandler) Void(
 		if _, _, voided := winner.Statement.Voided(); found && voided {
 			return StatementResult{outcome: StatementAlreadyVoided, statement: winner, hasRecord: true}, nil
 		}
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("这张对账单没换成作废：册上那一份已不是刚读到的样子，刷新后再试", ""), nil
 	}
 	// 作废落下了，纳入却没撤回：这张单带走的调整会永远算已出账。交回错误让调用方整笔回滚。
 	if err := handler.withdrawCarriedInclusions(ctx, command.TenantID, existing.Statement, voidedAt); err != nil {
@@ -787,19 +807,19 @@ func (handler *CutOffPublishStatementHandler) IncludeLateCharge(
 ) (StatementResult, error) {
 	inclusionRef, err := domain.NewInclusionReference(command.Inclusion)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填纳入标识", "inclusion"), nil
 	}
 	number, err := domain.NewStatementNumber(command.Number)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填原对账单号", "statement"), nil
 	}
 	chargeID, err := domain.NewCustomerChargeID(command.ChargeID)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填费用", "charge"), nil
 	}
 	period, err := domain.NewBillingPeriodReference(command.SubsequentPeriod)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填后续账期", "subsequentPeriod"), nil
 	}
 
 	if command.IncludedAt.IsZero() {
@@ -816,14 +836,14 @@ func (handler *CutOffPublishStatementHandler) IncludeLateCharge(
 		return statementUndecided(StatementStoreUnavailable, command.Number), nil
 	}
 	if !found {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("册上没有这张对账单："+command.Number, "statement"), nil
 	}
 	charge, chargeFound, err := handler.deps.Charges.FindByID(ctx, command.TenantID, chargeID)
 	if err != nil {
 		return statementUndecided(StatementChargeStoreUnavailable, command.ChargeID), nil
 	}
 	if !chargeFound {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("册上没有这笔费用："+command.ChargeID, "charge"), nil
 	}
 
 	if _, _, voided := statementRecord.Statement.Voided(); voided {
@@ -833,7 +853,7 @@ func (handler *CutOffPublishStatementHandler) IncludeLateCharge(
 	if _, billed, err := handler.deps.Billing.LockChargeBilling(ctx, command.TenantID, chargeID); err != nil {
 		return statementUndecided(StatementStoreUnavailable, command.ChargeID), nil
 	} else if billed {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("这笔费用已在一张有效对账单上出过账，不是后到费用", "charge"), nil
 	}
 	inclusion, err := domain.IncludeLateChargeInSubsequentPeriod(
 		statementRecord.Statement, charge, inclusionRef, period, command.IncludedAt)
@@ -845,7 +865,7 @@ func (handler *CutOffPublishStatementHandler) IncludeLateCharge(
 		return StatementResult{outcome: StatementChargeNotConfirmed}, nil
 	}
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return lateInclusionRefused(err), nil
 	}
 
 	return handler.commitInclusion(ctx, inclusionCommit{
@@ -868,19 +888,19 @@ func (handler *CutOffPublishStatementHandler) IncludeAdjustment(
 ) (StatementResult, error) {
 	inclusionRef, err := domain.NewInclusionReference(command.Inclusion)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填纳入标识", "inclusion"), nil
 	}
 	number, err := domain.NewStatementNumber(command.Number)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填原对账单号", "statement"), nil
 	}
 	adjustmentID, err := domain.NewChargeAdjustmentID(command.AdjustmentID)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填调整标识", "adjustment"), nil
 	}
 	period, err := domain.NewBillingPeriodReference(command.SubsequentPeriod)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填后续账期", "subsequentPeriod"), nil
 	}
 
 	if command.IncludedAt.IsZero() {
@@ -897,7 +917,7 @@ func (handler *CutOffPublishStatementHandler) IncludeAdjustment(
 		return statementUndecided(StatementStoreUnavailable, command.Number), nil
 	}
 	if !found {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("册上没有这张对账单："+command.Number, "statement"), nil
 	}
 	adjustmentRecord, adjustmentFound, err := handler.deps.Adjustments.FindByKey(ctx,
 		ports.ChargeAdjustmentKey{TenantID: command.TenantID, Adjustment: adjustmentID})
@@ -910,7 +930,7 @@ func (handler *CutOffPublishStatementHandler) IncludeAdjustment(
 	if !adjustmentFound {
 		// 指名了不存在的调整：提交矛盾，改单重来。调整还没形成不是「等」——形成它的是
 		// 另一个用例，本用例等不来它，也不替它形成（AT-SA-072）。
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("册上没有这笔调整："+command.AdjustmentID, "adjustment"), nil
 	}
 
 	inclusion, err := domain.IncludeAdjustmentInSubsequentPeriod(
@@ -919,7 +939,7 @@ func (handler *CutOffPublishStatementHandler) IncludeAdjustment(
 		return StatementResult{outcome: InclusionBackfillsOutcome}, nil
 	}
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("这笔调整挂的费用不在这张对账单上：别的账户的数不进这一户", "adjustment"), nil
 	}
 
 	return handler.commitInclusion(ctx, inclusionCommit{
@@ -1017,19 +1037,19 @@ func (handler *CutOffPublishStatementHandler) OpenDispute(
 ) (StatementResult, error) {
 	disputeID, err := domain.NewDisputeID(command.Dispute)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填争议标识", "dispute"), nil
 	}
 	number, err := domain.NewStatementNumber(command.Number)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填对账单号", "statement"), nil
 	}
 	chargeID, err := domain.NewCustomerChargeID(command.ChargeID)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填费用", "charge"), nil
 	}
 	reason, err := domain.NewDisputeBasisReference(command.Reason)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填争议理由", "reason"), nil
 	}
 
 	statementRecord, found, err := handler.deps.Statements.FindByKey(ctx,
@@ -1038,7 +1058,7 @@ func (handler *CutOffPublishStatementHandler) OpenDispute(
 		return statementUndecided(StatementStoreUnavailable, command.Number), nil
 	}
 	if !found {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("册上没有这张对账单："+command.Number, "statement"), nil
 	}
 
 	dispute, err := domain.OpenStatementDispute(
@@ -1047,7 +1067,7 @@ func (handler *CutOffPublishStatementHandler) OpenDispute(
 		return StatementResult{outcome: DisputeOnVoidedStatement}, nil
 	}
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("争议不成立：提出时刻要在对账单发布之后、不晚于此刻；费用要在这张单上；争议金额要为正且不超过那一行的金额", ""), nil
 	}
 
 	key := ports.DisputeKey{TenantID: command.TenantID, Dispute: disputeID}
@@ -1133,11 +1153,11 @@ func (handler *CutOffPublishStatementHandler) ResolveDispute(
 ) (StatementResult, error) {
 	disputeID, err := domain.NewDisputeID(command.Dispute)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填争议标识", "dispute"), nil
 	}
 	basis, err := domain.NewDisputeBasisReference(command.Basis)
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("没填处理依据", "basis"), nil
 	}
 
 	key := ports.DisputeKey{TenantID: command.TenantID, Dispute: disputeID}
@@ -1146,7 +1166,7 @@ func (handler *CutOffPublishStatementHandler) ResolveDispute(
 		return statementUndecided(DisputeStoreUnavailable, command.Dispute), nil
 	}
 	if !found {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("册上没有这项争议："+command.Dispute, "dispute"), nil
 	}
 
 	resolved, err := existing.Dispute.Resolve(command.Kind, basis, command.ResolvedAt)
@@ -1155,7 +1175,7 @@ func (handler *CutOffPublishStatementHandler) ResolveDispute(
 		return StatementResult{outcome: DisputeAlreadyResolved, dispute: existing, hasRecord: true}, nil
 	}
 	if err != nil {
-		return StatementResult{outcome: StatementNotAccepted}, nil
+		return notAcceptedAt("处理不成立：走向要是接受、部分接受、拒绝或待复核之一，处理时刻不能早于争议提出的时刻", ""), nil
 	}
 
 	existing.Dispute = resolved

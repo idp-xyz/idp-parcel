@@ -74,7 +74,7 @@
 | 判断 | 结果 | 之后 |
 |---|---|---|
 | 可达性判断 | `JUDGMENT_FORMED` `EXISTING_JUDGMENT` `JUDGMENT_NOT_FORMED` `REQUEST_CONFLICT` `REQUEST_NOT_ACCEPTED` `NOT_APPLICABLE` | 形成的判断不可变；依据变了由消费方请求新判断 |
-| 初始路由（每件包裹） | `ROUTE_FORMED` `NO_CURRENT_ROUTE` `NOT_FORMED` `UNDECIDED` `EXISTING_RESULT` | 路由未形成等登记补齐或授权裁决；未决回滚重投 |
+| 初始路由（每件包裹） | `ROUTE_FORMED` `NO_CURRENT_ROUTE` `NOT_FORMED` `UNDECIDED` `EXISTING_RESULT` | 路由未形成等登记补齐或授权裁决，登记推得动的那几格一登记即再判；未决回滚重投 |
 | 复核 | `STILL_APPLICABLE` `PLAN_LAPSED` `FIRST_PLAN_FORMED` `REROUTED` `TRIGGER_NOT_JUDGED` `UNDECIDED` `EXISTING_RESULT` `TRIGGER_CONFLICT` `TRIGGER_NOT_ACCEPTED` | 触发未判不动计划；未决回滚重投 |
 
 `路由未形成`、`触发未判`与未决不得互相替代：前两者是重投推不动的缺口，入账并记原因；未决是依赖故障，整封回滚重投。
@@ -121,7 +121,8 @@
 - 策略版本登了比较币种（登记快照的 `comparison_currency`，三位大写币种码）就换算后再比；没登而一条候选各段币种不齐就停下不比，这条候选待判断，未形成原因答 `CANDIDATE_COSTS_PENDING`。
 - 最低成本并列是冲突，交授权角色裁决，不按候选标识或任何无业务依据的次序收尾。同一份依据再判仍是同一个并列。
 - 没有可行候选时形成无当前有效路由，不建空计划、默认计划或占位计划。
-- 同一封交接里，一件包裹路由未形成不连累已判成的包裹。同一判断键再停一次，登记按最新那一次改写。
+- 同一封交接里，一件包裹路由未形成不连累已判成的包裹。同一判断键再停一次，登记按最新那一次改写；判成之后登记照留作出处，但不再算没定出路线。成本待判断另记各待判断候选的头一处缺口：哪一段、缺什么（`LEG_BASIS_MISSING` `PLAN_NOT_REGISTERED` `POLICY_TEXT_MISSING` `PARCEL_FACTS_MISSING` `LEG_INPUT_INCOMPLETE` `EVALUATION_PENDING` `LEG_CURRENCIES_DIFFER`）、哪张卡、计价侧的问题码。
+- 并列与 `COST_SOURCE_NOT_CONFIGURED` 之外的未形成，网络定义或计价参数（两个方向）一登记就按租户重驱：从 parcel-shipment 取回同一份接受决定与受理基线那一版的地理投影，按原交接关联重放再判，判成的出局，仍停住的改写原因。委托已不在那条基线上的不再驱。
 - 交付节点的服务日历登了派送时长，计划才带一段交付段；没登就止于交付节点。交付段从离开交付节点起算；日历另登了派送出车时刻，就从此后最近一次出车起算，离开不晚于当天出车即当天，晚了排次日。冻结与已执行前缀只数节点间段。
 - 单节点线路的候选只有交付段：派送站日历没登派送时长就一段都没有，按日历未登记落成不可执行；成了的计划唯一计划节点是派送站，剩余段数为零，运输准备没有连接可备班次、零写入入账。
 - 计划履约段在计划之外以「路由计划版本 + 段序位」被引用；按引用取到的是那一版的段内容，该版之后被替代也不变。
@@ -156,7 +157,7 @@
 
 ## 生命周期
 
-- **网络定义各族**：登记一版 → 自生效时间起参与新判断 → 被更新的版本接替。只增不改。
+- **网络定义各族**：登记一版 → 自生效时间起参与新判断 → 被更新的版本接替。只增不改：同一身份的同一版再交答 `ALREADY_REGISTERED`、一行不动、不交信，在线口与离线口同答，内容要变另起版本号。节点、连接、线路、服务区域、服务日历、路由策略登成一版时，同一事务交出「网络定义已登记」（`network-routing.network-definition.registered`，带租户与族），`parcel-shipment` 据此续办停在网络定义未配置上的委托；可用性调整与段计价区域解不开那一停，不交。
 - **可用性调整**：登记 → 到期或被恢复类调整解除。解除只恢复候选资格，不把已改路的包裹切回去。
 - **可达性判断**：形成即定；依据换代后由新判断接替。
 - **路由计划**：形成即当前有效 → 已被替代（新版生效）、已失效（不可执行）或已结束。离开当前有效后不得原地恢复，原路径重新可用也要重判出新版本。
@@ -174,7 +175,7 @@
 | 查目录 | `/network-catalog`（`family` 取 `node` `connection` `line` `service-area` `service-calendar` `availability-adjustment` `route-strategy`）；线路行带这一版的逐段成本依据与段计价区域（`costBases` `legPricingZones`，没登是空数组） |
 | 查路由判断 | `/route-plans`（`register` 取 `initial-route` `reassessment`）；成计划行逐段带选路时的成本出处（`cost*`：哪张卡、全精度比较金额、包裹事实依据），是试算不是费用 |
 | 改路建议与决定 | `/route-reroute-suggestions` `/route-reroute-decisions` |
-| 并列与裁决 | `/route-initial-route-ties` `/route-initial-route-decisions` |
+| 并列与裁决；没定出路线 | `/route-initial-route-ties` `/route-initial-route-decisions`；`/route-initial-routes-not-formed`（并列之外至今没定出路线的，按 `reason` 筛，成本待判断带缺口） |
 
 事件口（`adapters/inbox`，由 `cmd/parcel-dispatch` 派发）：
 
@@ -184,6 +185,7 @@
 | `parcel-shipment.network-intake.recorded` | 收寄后复核（节点收寄与场外揽收） |
 | `transport-fulfillment.transport-handover.registered` | 交接进节点后复核 |
 | `node-operations.actual-measurement.changed` | 实测变化重判 |
+| `network-routing.network-definition.registered` `parcel-pricing.pricing-parameter.registered` | 重驱没定出路线的初始路由 |
 
 可达性判断及其有效性核对没有 HTTP 路径，由 `cmd/parcel-dispatch` 在进程内装配给委托接受链调用。计划履约段的时间窗口由 `transport-fulfillment` 经读口（`PlannedLegWindowRead`）取。
 
@@ -195,8 +197,4 @@
 - **集运兼容判断**：搜 `集运兼容` `Consolidation` `Compatib`，本上下文零命中。`node-operations` 自己经适配器读路由依据，这里不形成判断。
 - **路由偏离与改路/装载并发裁决**：`domain` 里有 `ArbitrateLoadingConcurrency`，但没有任何用例或适配器调用它，偏离结果不落库。
 - **真实拆分、合并后给后继包裹另立路由**：搜 `拆分` `Split`，没有。
-- **退运的独立路由计划**：搜 `退运`，没有。
-- **计划「已结束」**：状态值与 `Conclude` 方法在，生产代码里没有调用方。
-- **外部不透明履约段**：计划段上有 `Opaque` 一格并能存取，但没有任何生产路径把它置为真。
 - **班次或装载分配失败、运输机会消失、异常处置请求、网络变化触发重评**：复核只听事件口表里的收寄、交接与实测变化，没有这几类触发。
-- **委托层面汇总成员包裹的判断**：没有找到对应类型。

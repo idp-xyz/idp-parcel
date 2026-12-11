@@ -177,6 +177,9 @@ echo $! > "$RUN_DIR/usps-peer.pid"
   export IDP_PARCEL_DISPATCH_LEASE='1m'
   export IDP_PARCEL_DISPATCH_MAX_ATTEMPTS='3'
   export IDP_PARCEL_DISPATCH_RETRY_AFTER='10s'
+  # 停放之后未决自动重投：退避封顶 1 小时，自动重投 7 天，过了交给人在「事件投递」页决定。
+  export IDP_PARCEL_DISPATCH_UNDECIDED_BACKOFF_CEILING='1h'
+  export IDP_PARCEL_DISPATCH_UNDECIDED_HORIZON='168h'
   # 轨迹源端点上登的凭据变量：拉取节拍在这只进程里跑，值也得在它的环境里。
   export IDP_PARCEL_TRACKING_SYN_TENANT_01__USPS="$usps_peer_credential"
   nohup "$BIN_DIR/parcel-dispatch" >"$RUN_DIR/parcel-dispatch.log" 2>&1 &

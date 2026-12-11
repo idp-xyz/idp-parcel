@@ -8,6 +8,7 @@ import (
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
+	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	tfapp "go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
@@ -20,6 +21,8 @@ import (
 type transactionalSegmentCloser struct {
 	transactor bentoapp.Transactor
 	inner      *tfapp.CloseFulfillmentSegmentHandler
+	// rederive 在关段成立的同一笔里记下按段重算直接成本毛利（segmentRederiveRequester）。
+	rederive segmentRederiveRequester
 }
 
 var _ tfhttp.SegmentCloser = transactionalSegmentCloser{}
@@ -35,6 +38,9 @@ func (closer transactionalSegmentCloser) Close(
 			return handleErr
 		}
 		result = handled
+		if handled.Outcome() == tfapp.SegmentClosedNow {
+			return requestSegmentRederive(txCtx, closer.rederive, command.TenantID, command.Segment)
+		}
 		return nil
 	})
 	if err != nil {
@@ -187,12 +193,17 @@ func buildSegmentOperations(db *bentopg.DB) (segmentOperations, error) {
 	if err != nil {
 		return segmentOperations{}, fmt.Errorf("parcel-api: delivery dispatch pendings: %w", err)
 	}
+	rederive, err := sapostgres.NewDirectOperatingRederives(db)
+	if err != nil {
+		return segmentOperations{}, fmt.Errorf("parcel-api: direct operating rederives: %w", err)
+	}
 	clock := systemClock{}
 	transactor := db.Transactor()
 	return segmentOperations{
 		closer: transactionalSegmentCloser{
 			transactor: transactor,
 			inner:      tfapp.NewCloseFulfillmentSegmentHandler(tfapp.CloseFulfillmentSegmentDeps{Segments: segments}),
+			rederive:   rederive,
 		},
 		opener: transactionalDispatchTaskOpener{
 			transactor: transactor,

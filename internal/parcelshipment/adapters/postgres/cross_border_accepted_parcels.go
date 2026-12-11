@@ -1,0 +1,83 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
+	"go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
+)
+
+var _ ports.CrossBorderAcceptedParcelListing = (*ShipmentRequests)(nil)
+
+// ListCrossBorderAcceptedParcels 实现 ports.CrossBorderAcceptedParcelListing。成员取 declared_parcel_ids 投影列（与按包裹反查同一列），
+// 国家取快照里当前提交版本的地址要素——要素值原样落库，比较前去空白、转大写，免得「cn」与「CN」被当成两国。
+func (repository *ShipmentRequests) ListCrossBorderAcceptedParcels(
+	ctx context.Context,
+	tenant domain.TenantID,
+	after *ports.CrossBorderAcceptedParcelCursor,
+	limit int,
+) ([]ports.CrossBorderAcceptedParcel, error) {
+	if tenant.String() == "" {
+		return nil, fmt.Errorf("list cross-border accepted parcels: the tenant is blank")
+	}
+	if limit <= 0 {
+		return nil, fmt.Errorf("list cross-border accepted parcels: limit must be positive, got %d", limit)
+	}
+	querier, err := repository.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list cross-border accepted parcels: %w", err)
+	}
+	var afterAt *time.Time
+	afterRequest, afterParcel := "", ""
+	if after != nil {
+		at := after.SubmittedAt.UTC()
+		afterAt, afterRequest, afterParcel = &at, after.ShipmentRequestID, after.Parcel
+	}
+	rows, err := querier.Query(ctx,
+		`WITH accepted AS (
+		     SELECT r.shipment_request_id,
+		            COALESCE(r.document_number, '') AS document_number,
+		            r.customer_account_id,
+		            r.submitted_at,
+		            r.declared_parcel_ids,
+		            upper(btrim(r.snapshot #>> '{currentVersion,elements,sender,countryCode}')) AS sender_country,
+		            upper(btrim(r.snapshot #>> '{currentVersion,elements,delivery,countryCode}')) AS delivery_country
+		       FROM parcel_shipment.shipment_request r
+		      WHERE r.tenant_id = $1
+		        AND r.state = $2)
+		 SELECT a.shipment_request_id, a.document_number, a.customer_account_id, p.parcel,
+		        a.sender_country, a.delivery_country, a.submitted_at
+		   FROM accepted a
+		  CROSS JOIN LATERAL unnest(a.declared_parcel_ids) AS p(parcel)
+		  WHERE a.sender_country <> ''
+		    AND a.delivery_country <> ''
+		    AND a.sender_country <> a.delivery_country
+		    AND ($3::timestamptz IS NULL
+		         OR (a.submitted_at, a.shipment_request_id, p.parcel) > ($3::timestamptz, $4::text, $5::text))
+		  ORDER BY a.submitted_at, a.shipment_request_id, p.parcel
+		  LIMIT $6`,
+		tenant.String(), uint8(domain.ShipmentRequestAccepted), afterAt, afterRequest, afterParcel, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list cross-border accepted parcels: %w", err)
+	}
+	defer rows.Close()
+	listed := make([]ports.CrossBorderAcceptedParcel, 0, limit)
+	for rows.Next() {
+		var row ports.CrossBorderAcceptedParcel
+		if err := rows.Scan(
+			&row.ShipmentRequestID, &row.DocumentNumber, &row.CustomerAccount, &row.Parcel,
+			&row.SenderCountry, &row.DeliveryCountry, &row.SubmittedAt,
+		); err != nil {
+			return nil, fmt.Errorf("list cross-border accepted parcels: %w", err)
+		}
+		row.SubmittedAt = row.SubmittedAt.UTC()
+		listed = append(listed, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list cross-border accepted parcels: %w", err)
+	}
+	return listed, nil
+}

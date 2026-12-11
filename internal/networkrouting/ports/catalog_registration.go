@@ -285,6 +285,10 @@ type LegPricingZone struct {
 // 哪个区」，没有卡就无从谈区。
 var ErrLegPricingZoneWithoutCostBasis = errors.New("network routing: leg pricing zone names a segment without a cost basis")
 
+// ErrCatalogVersionAlreadyRegistered 说明这一身份的这一版已在册：写入口在写之前就核出来、一行没动。册只增不改，同一份再交
+// 是重放，内容要变得另起版本号——登记方据此续办，所以它不是故障，用例把它答成一格具名的答案。
+var ErrCatalogVersionAlreadyRegistered = errors.New("network routing: catalog version already registered")
+
 // ErrLegPricingZoneAlreadyRegistered 说明要登区域的段已经登过：册只增不改，一段一个区，要换区得另起线路版本。
 var ErrLegPricingZoneAlreadyRegistered = errors.New("network routing: leg pricing zone already registered on the segment")
 
@@ -297,8 +301,8 @@ var ErrLegPricingZoneAlreadyRegistered = errors.New("network routing: leg pricin
 // 事务推进（ADR-0068 Decision 五），环境事务由进程级登记口给出。
 //
 // 写入结果只有成功与错误两格，没有 VE 目录写入口那样的出格答案，三道防线各有归属
-// （均定于 ADR-0068，本端口不重判）：同身份重复版本号由主键挡，未闭区间的并存由
-// 部分唯一索引挡，已闭区间的重叠由读口以 ErrAmbiguousNetworkCatalog 兜。
+// （均定于 ADR-0068，本端口不重判）：同身份重复版本号由主键挡（写入口在写之前先查，撞上交回
+// ErrCatalogVersionAlreadyRegistered），未闭区间的并存由部分唯一索引挡，已闭区间的重叠由读口以 ErrAmbiguousNetworkCatalog 兜。
 type NetworkCatalogRegistry interface {
 	RegisterNodeVersion(
 		ctx context.Context,

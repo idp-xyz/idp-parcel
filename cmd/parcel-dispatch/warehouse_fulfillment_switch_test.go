@@ -27,6 +27,9 @@ func warehouseSwitchEnvironment() map[string]string {
 		"IDP_PARCEL_DISPATCH_RETRY_AFTER":      "30s",
 		"IDP_PARCEL_DISPATCH_LIMIT":            "10",
 		"IDP_PARCEL_DISPATCH_MAX_ATTEMPTS":     "5",
+
+		"IDP_PARCEL_DISPATCH_UNDECIDED_BACKOFF_CEILING": "1h",
+		"IDP_PARCEL_DISPATCH_UNDECIDED_HORIZON":         "168h",
 	}
 }
 

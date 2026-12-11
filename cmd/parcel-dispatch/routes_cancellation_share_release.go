@@ -60,9 +60,13 @@ func releaseShareOnCancellationConsumer(db *bentopg.DB, inboxStore *inbox.Store,
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: customer receipt postings for share release: %w", err)
 	}
+	raised, err := operationalPositionRaisedHandoff(db)
+	if err != nil {
+		return nil, err
+	}
 	handler, err := saapplication.NewReleaseOccupationShareOnCancellationHandler(saapplication.ReleaseOccupationShareDeps{
 		Book: book, Freezes: freezes, Exposures: exposures, ScopeLock: scopeLocks,
-		Balances: postings, Books: postings, Clock: clock,
+		Balances: postings, Books: postings, Clock: clock, PositionRaised: raised,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: release occupation share: %w", err)

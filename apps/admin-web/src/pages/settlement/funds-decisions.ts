@@ -91,6 +91,26 @@ function mappingField(facts: readonly ExternalFundsFactRecord[]) {
     : { path: 'mappingRef', label: '凭哪条映射', kind: 'text' as const, required: true, hint: '还没有映射：先在「映射」里登' };
 }
 
+/**
+ * 一条分配的目标类别与目标编号：有已登的映射时随所凭的那条映射带出、只读——领域要求分配的目标等于映射的目标，换一个服务端
+ * 只会拒（映射不支撑这条分配）。一条映射都没有时照旧手填。
+ */
+function allocationTargetFields(facts: readonly ExternalFundsFactRecord[]): GuidedFormDefinition['fields'] {
+  const mappings = new Map(facts.flatMap((fact) => fact.mappings.map((mapping) => [mapping.mapping, mapping] as const)));
+  if (mappings.size === 0) {
+    return [
+      { path: 'targetKind', label: '目标类别', kind: 'select', required: true, options: targetKindOptions },
+      { path: 'targetRef', label: '目标编号', kind: 'text', required: true },
+    ];
+  }
+  const picked = (row: GuidedFormValues) => mappings.get(String(row.mappingRef ?? ''));
+  const carried = { required: true, hint: '随所凭的映射带出；核销的目标就是映射的目标', placeholder: '选了映射之后带出' };
+  return [
+    { path: 'targetKind', label: '目标类别', kind: 'select', options: targetKindOptions, derive: (row) => picked(row)?.targetKind ?? '', ...carried },
+    { path: 'targetRef', label: '目标编号', kind: 'text', derive: (row) => picked(row)?.target ?? '', ...carried },
+  ];
+}
+
 export function fundsApplicationForm(facts: readonly ExternalFundsFactRecord[]): GuidedFormDefinition {
   return {
     fields: [
@@ -105,8 +125,7 @@ export function fundsApplicationForm(facts: readonly ExternalFundsFactRecord[]):
         rowLabel: '一条分配',
         rowFields: [
           mappingField(facts),
-          { path: 'targetKind', label: '目标类别', kind: 'select', required: true, options: targetKindOptions },
-          { path: 'targetRef', label: '目标编号', kind: 'text', required: true },
+          ...allocationTargetFields(facts),
           {
             path: 'direction',
             label: '方向',

@@ -197,9 +197,13 @@ func TestAnAdoptionIsWithdrawnOnlyAfterItsOccurrencesAreInvalidated(t *testing.T
 	db := migratedChargeDB(t)
 	endpoints := correctionFacesForTest(t, db)
 	occurrence, provider := adoptedTrunkOccurrence(t, db, endpoints)
+	clearSegmentRederives(t, db)
 
 	refused := mustPost(t, endpoints.withdrawal, adoptionWithdrawalPath, withdrawalBody(adoptedChargeSegment, adoptedChargeCommiss, 1),
 		http.StatusOK, "OCCURRENCES_FORMED")
+	if segmentRederiveRequested(t, db, "SYN-TENANT-01", adoptedChargeSegment) {
+		t.Fatal("没解除成的不该记按段重算直接成本毛利的请求")
+	}
 	if formed, _ := refused["formedOccurrences"].([]any); len(formed) != 1 || formed[0].(map[string]any)["occurrence"] != occurrence {
 		t.Fatalf("已形成发生项 = %v", refused)
 	}
@@ -213,6 +217,9 @@ func TestAnAdoptionIsWithdrawnOnlyAfterItsOccurrencesAreInvalidated(t *testing.T
 	if withdrawal["startChange"] != "WITHDRAWN" || withdrawal["generation"] != float64(1) || withdrawal["startBeforeAt"] != "2026-10-19T09:00:00Z" ||
 		withdrawal["withdrawnBy"] == nil || commission["startedAt"] != nil {
 		t.Fatalf("解除 = %v", answer)
+	}
+	if !segmentRederiveRequested(t, db, "SYN-TENANT-01", adoptedChargeSegment) {
+		t.Fatal("解除成立的那一笔应记下按段重算直接成本毛利的请求")
 	}
 	mustPost(t, endpoints.withdrawal, adoptionWithdrawalPath, withdrawalBody(adoptedChargeSegment, adoptedChargeCommiss, 1),
 		http.StatusOK, "EXISTING_WITHDRAWAL")

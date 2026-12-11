@@ -140,6 +140,11 @@ type SupplierExpectedCostCatalogueRow struct {
 	// Withdrawn 为真：这一版是失效纠错版本，它依的发生项已失效、这份成本不再成立；金额是被撤下那一笔的原样（ADR-0232 决定七）。
 	Withdrawn  bool
 	RecordedAt time.Time
+	// 这一版所依发生项在运输履约那边的范围、事实依据与成员（包裹或集装单元），给人认出是哪一票、哪一段用；发生项那一版
+	// 读不到时三格都空。只供呈现，不参与任何判断。
+	OccurrenceScope   string
+	OccurrenceBasis   string
+	OccurrenceMembers []string
 }
 
 // ChargeCatalogueRead 是费用与计费页的伴生列表读端口：客户费用册与供应商预期成本

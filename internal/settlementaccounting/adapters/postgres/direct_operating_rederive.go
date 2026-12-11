@@ -121,6 +121,70 @@ func (requests *DirectOperatingRederives) AdvanceDirectOperatingRederive(
 	return nil
 }
 
+var _ ports.SegmentRederiveRequests = (*DirectOperatingRederives)(nil)
+
+// RequestSegmentRederive 一段一行：没有就记一行，有就只把请求时刻挪到这一次。派发进程正持着这一行重算时，这一句等那一笔
+// 提交——那一笔删了这一行，这一句就另记一行，那一笔没看见的这次变化下一拍再算。
+func (requests *DirectOperatingRederives) RequestSegmentRederive(
+	ctx context.Context,
+	tenant domain.TenantID,
+	segment string,
+	at time.Time,
+) error {
+	executor, err := requests.db.RequireExecutor(ctx)
+	if err != nil {
+		return fmt.Errorf("request segment rederive: %w", err)
+	}
+	if _, err := executor.Exec(ctx,
+		`INSERT INTO settlement_accounting.direct_operating_rederive_segment (tenant_id, segment_ref, requested_at)
+		 VALUES ($1, $2, $3)
+		 ON CONFLICT (tenant_id, segment_ref) DO UPDATE SET requested_at = EXCLUDED.requested_at`,
+		tenant.String(), segment, at.UTC()); err != nil {
+		return fmt.Errorf("request segment rederive: %w", err)
+	}
+	return nil
+}
+
+// ClaimSegmentRederive 同整户请求一样用 SKIP LOCKED 认领，两只派发进程各领各的段。
+func (requests *DirectOperatingRederives) ClaimSegmentRederive(ctx context.Context) (ports.SegmentRederiveClaim, bool, error) {
+	executor, err := requests.db.RequireExecutor(ctx)
+	if err != nil {
+		return ports.SegmentRederiveClaim{}, false, fmt.Errorf("claim segment rederive: %w", err)
+	}
+	var tenant, segment string
+	err = executor.QueryRow(ctx,
+		`SELECT tenant_id, segment_ref
+		   FROM settlement_accounting.direct_operating_rederive_segment
+		  ORDER BY requested_at, tenant_id, segment_ref
+		  LIMIT 1
+		  FOR UPDATE SKIP LOCKED`,
+	).Scan(&tenant, &segment)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ports.SegmentRederiveClaim{}, false, nil
+	}
+	if err != nil {
+		return ports.SegmentRederiveClaim{}, false, fmt.Errorf("claim segment rederive: %w", err)
+	}
+	claim := ports.SegmentRederiveClaim{Segment: segment}
+	if claim.Tenant, err = domain.NewTenantID(tenant); err != nil {
+		return ports.SegmentRederiveClaim{}, false, fmt.Errorf("claim segment rederive: %w", err)
+	}
+	return claim, true, nil
+}
+
+func (requests *DirectOperatingRederives) FinishSegmentRederive(ctx context.Context, claim ports.SegmentRederiveClaim) error {
+	executor, err := requests.db.RequireExecutor(ctx)
+	if err != nil {
+		return fmt.Errorf("finish segment rederive: %w", err)
+	}
+	if _, err := executor.Exec(ctx,
+		`DELETE FROM settlement_accounting.direct_operating_rederive_segment WHERE tenant_id = $1 AND segment_ref = $2`,
+		claim.Tenant.String(), claim.Segment); err != nil {
+		return fmt.Errorf("finish segment rederive: %w", err)
+	}
+	return nil
+}
+
 func nullableText(value string) *string {
 	if value == "" {
 		return nil

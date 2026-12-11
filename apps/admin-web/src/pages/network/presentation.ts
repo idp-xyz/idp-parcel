@@ -33,6 +33,7 @@ export const routeKeywordPlaceholders: Record<RouteRegister, string> = {
   reassessment: '搜包裹号、委托标识、客户编码、受理基线、复核关联、被复核计划',
   'reroute-suggestion': '搜包裹号、委托标识、客户编码、受理基线、所在复核、失效的计划',
   'initial-route-tie': '搜包裹号、委托标识、客户编码、受理基线',
+  'initial-route-not-formed': '搜包裹号、委托标识、客户编码、受理基线',
 };
 
 /** 网络与网点页的六个签:服务区域另有专页,这里不露。 */
@@ -55,6 +56,26 @@ export const registrationTitles: Record<NetworkCatalogFamily, string> = {
   'service-calendar': '新增或更新服务日历',
   'availability-adjustment': '登记停运或恢复',
   'route-strategy': '新增或更新路线策略',
+};
+
+// 逐格表单的那一句：说这一族登什么、要改已有的怎么办。改法各族同一句，由一处拼出。
+function formHint(fields: string): string {
+  return (
+    fields +
+    '要改一条已有的，在列表里点开那一版选「照这一版改出新版」，或用同一个编码登一个更大的版本号、填新的生效时间；旧版到那时自动截止，已登的版本不会被覆盖。'
+  );
+}
+
+export const registrationFormHints: Record<NetworkCatalogFamily, string> = {
+  node: formHint('登一个网点：编码、版本号、所在时区和从何时起生效。'),
+  connection: formHint('登一条两个网点之间的运输连接：出发与到达网点不能相同，编码里不要带「+」。'),
+  line: formHint('登一条线路：按先后排好经过的运输连接，或只填一个唯一网点；各段可挂成本依据。'),
+  'service-area': formHint('登一个服务区域：覆盖的国家或地区、邮编前缀，以及由哪些网点揽收、派送。'),
+  'service-calendar': formHint('给一个网点、运输连接或线路登截单时刻与各段时长；时刻按它所在时区的当地时间填。'),
+  'availability-adjustment': formHint('登一次停运、关闭、恢复或范围调整：适用对象、消息来源与开始时间。'),
+  'route-strategy':
+    formHint('登一条路线策略：适用服务、排序方式，以及可选的冻结与自动改道。') +
+    '照某一版改出新版时，冻结与自动改道两格册上不显示，要照原登记重填。',
 };
 
 // 填写提示:只说填什么、怎么改。形状与受控登记命令 parcel-network-register -kind <族> 吃的同一份,

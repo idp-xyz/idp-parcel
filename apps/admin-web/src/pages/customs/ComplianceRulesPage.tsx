@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { ListPageTemplate, type ListColumn } from '../../templates';
-import { MultiRegistrationPanel, chipClass, type RegistrationTarget } from '../../components/registration';
+import { RegistrationRefreshScope, MultiRegistrationPanel, chipClass, type RegistrationTarget } from '../../components/registration';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState, formatRange } from '../catalogue-view';
 import { matchesSearch } from '../party/list-order';
@@ -20,8 +20,10 @@ import {
   type ComplianceRegistry,
   type ComplianceRulesListResponseBody,
 } from './api';
-import { problemNote, registrationSnapshotHints, registrationTitles, registryLabels } from './presentation';
+import { problemNote, registrationFormHints, registrationSnapshotHints, registrationTitles, registryLabels } from './presentation';
+import { customsRegistrationForm, emptyCustomsFormChoices } from './registration-forms';
 import { labelFor } from '../../vocabulary/status';
+import { RefreshAction } from '../refresh-action';
 
 const info = moduleInfoById['compliance-rules'];
 
@@ -119,6 +121,7 @@ function ComplianceRulesTable() {
     <ListPageTemplate<RuleRow>
       title="合规规则"
       description="按辖区和程序定下的两类规则：什么情况要立清关单、海关回执怎么读；新规则只管以后的判断，同一条规则的几版按生效先后排"
+      headerActions={<RefreshAction onRefresh={retry} />}
       search={{ value: search, onChange: setSearch, placeholder: selected.keywordHint }}
       filters={
         <>
@@ -164,6 +167,8 @@ function ComplianceRulesTable() {
 // 选册按钮取读面已有的 `registryLabels`,不为写签另造说法;但键要转一道——读口的册词是
 // `interpretation`,写口与 CLI 的册词是 `interpretation-rule`,两处各随自己的端点,谁也
 // 不迁就谁。这一行转换就是那道差异的全部落点,写在这里而不是在词表里改名。
+//
+// 两册逐格填写，表单底下留着粘贴快照的原文框。辖区、程序、读法都是租户的引用，没有现成的读口可挑，候选给空表。
 const registrationTargets: RegistrationTarget[] = (
   [
     ['case-requirement', 'case-requirement'],
@@ -174,7 +179,9 @@ const registrationTargets: RegistrationTarget[] = (
   label: registryLabels[readRegistry],
   title: registrationTitles[kind],
   endpoint: `POST ${customsRegistrationEndpoints[kind]}`,
-  snapshotHint: registrationSnapshotHints[kind],
+  snapshotHint: registrationFormHints[kind],
+  form: customsRegistrationForm(kind, emptyCustomsFormChoices),
+  snapshotFallback: registrationSnapshotHints[kind],
   submit: (snapshot: unknown) => registerCustomsConfiguration(kind, snapshot),
   outcomeLabels: registrationOutcomeLabels,
 }));
@@ -198,31 +205,33 @@ const registrationTargets: RegistrationTarget[] = (
 export function ComplianceRulesPage() {
   const mayWrite = useMayWriteRegistry();
   return (
-    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="rules" className="flex-1 flex flex-col overflow-hidden gap-0">
-        <TabsList className="px-4 shrink-0">
-          <TabsTrigger value="rules">合规规则</TabsTrigger>
-          {mayWrite ? <TabsTrigger value="register">登记合规规则</TabsTrigger> : null}
-        </TabsList>
-        <TabsContent
-          value="rules"
-          className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
-        >
-          <ComplianceRulesTable />
-        </TabsContent>
-        {mayWrite ? (
+    <RegistrationRefreshScope>
+      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+        <Tabs defaultValue="rules" className="flex-1 flex flex-col overflow-hidden gap-0">
+          <TabsList className="px-4 shrink-0">
+            <TabsTrigger value="rules">合规规则</TabsTrigger>
+            {mayWrite ? <TabsTrigger value="register">登记合规规则</TabsTrigger> : null}
+          </TabsList>
           <TabsContent
-            value="register"
+            value="rules"
             className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
           >
-            <MultiRegistrationPanel
-              moduleId="compliance-rules"
-              targets={registrationTargets}
-              problemNote={problemNote}
-            />
+            <ComplianceRulesTable />
           </TabsContent>
-        ) : null}
-      </Tabs>
-    </div>
+          {mayWrite ? (
+            <TabsContent
+              value="register"
+              className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
+            >
+              <MultiRegistrationPanel
+                moduleId="compliance-rules"
+                targets={registrationTargets}
+                problemNote={problemNote}
+              />
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      </div>
+    </RegistrationRefreshScope>
   );
 }

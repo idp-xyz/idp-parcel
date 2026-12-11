@@ -20,6 +20,8 @@ type RegisterNodeCustomsZoneCommand struct {
 	Node        domain.NetworkNodeReference
 	Zone        domain.CustomsZoneReference
 	AppliesFrom time.Time
+	// RegisteredBy 是登记人（发行方#sub），在线口取登录的操作者；受控命令留空。它不是版本内容，重放比对不看它。
+	RegisteredBy string
 }
 
 type RegisterNodeCustomsZoneDeps struct {
@@ -48,8 +50,8 @@ func (handler *RegisterNodeCustomsZoneHandler) Handle(
 		return ConfigurationNotAccepted, nil
 	}
 
-	saved, err := handler.deps.Registry.RegisterNodeCustomsZone(
-		ctx, command.TenantID, command.Node, command.Zone, command.AppliesFrom)
+	saved, err := handler.deps.Registry.RegisterNodeCustomsZoneBy(
+		ctx, command.TenantID, command.Node, command.Zone, command.AppliesFrom, command.RegisteredBy)
 	if err != nil {
 		return ConfigurationUndecided, nil
 	}

@@ -4,7 +4,7 @@ import { listCurrencies, listCurrencyEnablements, listUnits } from '../../refere
 import { enabledCodesFromAnswer } from '../../reference-data/enabled-codes';
 import { listReferenceSeries, readPriceCardTemplateSpec, type PriceCardTemplateSpec } from '../api';
 
-/** 编辑器在表单之外要读的东西：模板规格（必须有）、币种与单位目录、本公司启用着的币种、已登记的燃油费率序列（读不到各有退路）。 */
+/** 编辑器在表单之外要读的东西：模板规格（必须有）、币种与单位目录、本公司启用着的币种、已登记的燃油费率与汇率序列（读不到各有退路）。 */
 export interface EditorEnv {
   /** 币种目录；读不到是 null，页面退回手填。 */
   currencies: { code: string; label: string }[] | null;
@@ -14,6 +14,8 @@ export interface EditorEnv {
   unitNames: Record<string, string>;
   /** 已登记的燃油费率序列标识；读不到是 null，页面退回手填。 */
   fuelSeries: string[] | null;
+  /** 已登记的汇率序列标识；读不到是 null，页面退回手填。 */
+  exchangeRateSeries: string[] | null;
 }
 
 export interface EditorEnvState {
@@ -22,7 +24,11 @@ export interface EditorEnvState {
   reload: () => void;
 }
 
-const emptyEnv: EditorEnv = { currencies: null, enabledCurrencies: null, unitNames: {}, fuelSeries: null };
+const emptyEnv: EditorEnv = { currencies: null, enabledCurrencies: null, unitNames: {}, fuelSeries: null, exchangeRateSeries: null };
+
+function seriesOfKind(answer: Awaited<ReturnType<typeof listReferenceSeries>>, kind: string): string[] | null {
+  return answer.kind === 'outcome' ? [...new Set(answer.body.series.filter((row) => row.kind === kind).map((row) => row.seriesId))] : null;
+}
 
 export function useEditorEnv(): EditorEnvState {
   const [spec, setSpec] = useState<ApiResult<PriceCardTemplateSpec> | null>(null);
@@ -44,10 +50,8 @@ export function useEditorEnv(): EditorEnvState {
             : null,
         enabledCurrencies: enabledCodesFromAnswer(enablements),
         unitNames: units.kind === 'outcome' ? Object.fromEntries(units.body.units.map((unit) => [unit.code, unit.nameZh])) : {},
-        fuelSeries:
-          series.kind === 'outcome'
-            ? [...new Set(series.body.series.filter((row) => row.kind === 'FUEL_RATE').map((row) => row.seriesId))]
-            : null,
+        fuelSeries: seriesOfKind(series, 'FUEL_RATE'),
+        exchangeRateSeries: seriesOfKind(series, 'EXCHANGE_RATE'),
       });
     });
     return () => {

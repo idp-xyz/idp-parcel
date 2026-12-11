@@ -261,6 +261,10 @@ func TestAClosureWithoutATimeOrASegmentIsNotAccepted(t *testing.T) {
 		if got := result.Outcome(); got != application.SegmentCloseNotAccepted {
 			t.Fatalf("%s：outcome = %s, want SegmentCloseNotAccepted", name, got)
 		}
+		// 光秃秃的`未受理`让提交的人猜：答复指名哪一格并带一句原因。
+		if result.NotAcceptedField() == "" || result.NotAcceptedCause() == "" {
+			t.Fatalf("%s：未受理没指名哪一格与原因", name)
+		}
 	}
 	if fixture.segments.saved(t, "tenant-1", "segment-1").Segment.Closed() {
 		t.Fatal("不受理的声明把段关了")

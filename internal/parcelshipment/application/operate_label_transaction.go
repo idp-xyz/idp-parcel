@@ -73,10 +73,21 @@ type LabelTransactionResult struct {
 	transaction   domain.LabelTransaction
 	hasValue      bool
 	closedParcels []domain.DeclaredParcelID
+	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
+	cause string
+	field string
 }
 
 func (result LabelTransactionResult) Outcome() LabelTransactionOutcome {
 	return result.outcome
+}
+
+// NotAcceptedCause 与 NotAcceptedField 只随`未受理`在场：前者一句中文原因，后者是请求里不成立的那一格（单格之过才有）。
+func (result LabelTransactionResult) NotAcceptedCause() string { return result.cause }
+func (result LabelTransactionResult) NotAcceptedField() string { return result.field }
+
+func labelTransactionNotAccepted(cause, field string) LabelTransactionResult {
+	return LabelTransactionResult{outcome: LabelTransactionNotAccepted, cause: cause, field: field}
 }
 
 // Transaction 交回本步之后的交易；重放时交回既有那一笔。输入未受理与版本冲突时缺席——
@@ -295,16 +306,16 @@ func (handler *LabelTransactionHandler) Establish(
 	if err != nil {
 		return LabelTransactionResult{}, err
 	}
-	if refusal != LabelTransactionOutcomeInvalid {
-		return LabelTransactionResult{outcome: refusal}, nil
+	if refusal.Outcome() != LabelTransactionOutcomeInvalid {
+		return refusal, nil
 	}
 
 	closed, refusal, err := handler.closedParcels(ctx, command.Tenant, command.CoveredParcels)
 	if err != nil {
 		return LabelTransactionResult{}, err
 	}
-	if refusal != LabelTransactionOutcomeInvalid {
-		return LabelTransactionResult{outcome: refusal}, nil
+	if refusal.Outcome() != LabelTransactionOutcomeInvalid {
+		return refusal, nil
 	}
 	if len(closed) != 0 {
 		return labelTransactionParcelNotOpen(closed), nil
@@ -355,27 +366,28 @@ func (handler *LabelTransactionHandler) Establish(
 func (handler *LabelTransactionHandler) priorLink(
 	ctx context.Context,
 	command EstablishLabelTransactionCommand,
-) (domain.PriorLabelTransactionLink, LabelTransactionOutcome, error) {
+) (domain.PriorLabelTransactionLink, LabelTransactionResult, error) {
 	if command.PriorLinkKind == domain.LabelTransactionLinkKindInvalid {
-		return domain.PriorLabelTransactionLink{}, LabelTransactionOutcomeInvalid, nil
+		return domain.PriorLabelTransactionLink{}, LabelTransactionResult{}, nil
 	}
 	prior, found, err := handler.deps.Transactions.FindByID(ctx, command.Tenant, command.PriorTransactionID)
 	if err != nil {
-		return domain.PriorLabelTransactionLink{}, LabelTransactionOutcomeInvalid,
+		return domain.PriorLabelTransactionLink{}, LabelTransactionResult{},
 			fmt.Errorf("establish label transaction: read prior transaction: %w", err)
 	}
 	if !found {
 		// 指名一笔查不到的原交易：改输入重来，不是等它出现。
-		return domain.PriorLabelTransactionLink{}, LabelTransactionNotAccepted, nil
+		return domain.PriorLabelTransactionLink{}, labelTransactionNotAccepted(
+			"册上没有这笔原交易："+command.PriorTransactionID.String(), "priorTransaction"), nil
 	}
 	link, err := domain.EstablishPriorLabelTransactionLink(prior, command.PriorLinkKind)
 	if err != nil {
 		if errors.Is(err, domain.ErrPriorLabelTransactionNotFinalized) {
-			return domain.PriorLabelTransactionLink{}, LabelTransactionPriorNotFinalized, nil
+			return domain.PriorLabelTransactionLink{}, LabelTransactionResult{outcome: LabelTransactionPriorNotFinalized}, nil
 		}
-		return domain.PriorLabelTransactionLink{}, LabelTransactionNotAccepted, nil
+		return domain.PriorLabelTransactionLink{}, labelTransactionNotAccepted("回指原交易的方式不成立", "priorLink"), nil
 	}
-	return link, LabelTransactionOutcomeInvalid, nil
+	return link, LabelTransactionResult{}, nil
 }
 
 // closedParcels 对覆盖包裹逐件现算`包裹级继续尝试判断`，交回判为`受控关闭`的那几件（按覆盖顺序）。
@@ -389,37 +401,37 @@ func (handler *LabelTransactionHandler) closedParcels(
 	ctx context.Context,
 	tenant domain.TenantID,
 	parcels []domain.DeclaredParcelID,
-) ([]domain.DeclaredParcelID, LabelTransactionOutcome, error) {
+) ([]domain.DeclaredParcelID, LabelTransactionResult, error) {
 	var closed []domain.DeclaredParcelID
 	for _, parcel := range parcels {
 		current, found, err := handler.deps.Finals.FindCurrentFinal(ctx, tenant, parcel)
 		if err != nil {
-			return nil, LabelTransactionOutcomeInvalid,
+			return nil, LabelTransactionResult{},
 				fmt.Errorf("establish label transaction: read current final for parcel %s: %w", parcel, err)
 		}
 		// 有效取消是取消终局（CONTEXT「全部成员都是取消终局」），与终局册上的终局同算一格，仍交 Judge 判，不在这里另开一支。
 		_, cancelled, err := handler.deps.Cancellations.FindCancellation(ctx, tenant, parcel)
 		if err != nil {
-			return nil, LabelTransactionOutcomeInvalid,
+			return nil, LabelTransactionResult{},
 				fmt.Errorf("establish label transaction: read cancellation for parcel %s: %w", parcel, err)
 		}
 		currentFinalPresent := (found && current.Finalized) || cancelled
 
 		register, found, err := handler.deps.Registers.FindByParcel(ctx, tenant, parcel)
 		if err != nil {
-			return nil, LabelTransactionOutcomeInvalid,
+			return nil, LabelTransactionResult{},
 				fmt.Errorf("establish label transaction: read continued attempt register for parcel %s: %w", parcel, err)
 		}
 		if !found {
 			if register, err = domain.OpenContinuedAttemptRegister(tenant, parcel); err != nil {
-				return nil, LabelTransactionNotAccepted, nil
+				return nil, labelTransactionNotAccepted("覆盖包裹里有一件的标识立不住："+parcel.String(), "parcels"), nil
 			}
 		}
 		if register.Judge(currentFinalPresent) == domain.ContinuedAttemptControlledClosed {
 			closed = append(closed, parcel)
 		}
 	}
-	return closed, LabelTransactionOutcomeInvalid, nil
+	return closed, LabelTransactionResult{}, nil
 }
 
 // SubmitToChannel 把交易推到`已提交渠道`并落库。提交时间由本层铸——发出请求是我方的动作。
@@ -555,7 +567,7 @@ func (handler *LabelTransactionHandler) advance(
 	if !found {
 		// 指名一笔查不到的交易是调用方的错，改输入重来。不细分「不存在」与「不属于你」——
 		// 仓储以租户为键，否定结果本来就不携带这个差别（ADR-0022 统一不可见结果同理）。
-		return LabelTransactionResult{outcome: LabelTransactionNotAccepted}, nil
+		return labelTransactionNotAccepted("册上没有这笔面单交易："+transactionID.String(), "transaction"), nil
 	}
 
 	advanced, err := transition(transaction)
@@ -585,6 +597,12 @@ func (handler *LabelTransactionHandler) advance(
 
 // refuse 把领域错误译成本层的恢复动作分格。**只认领域显式分出来的那几格**，其余照原样上抛：
 // 把一个没预料到的错误吞成某个业务答案，调用方会对着一个坏了的依赖反复重放。
+// labelStepRefusals 是各步被领域门以「不成立」拒下时说给提交的人的那一句：门只交回这一种，说的是门上那几条判据本身。
+var labelStepRefusals = map[string]string{
+	"establish label transaction": "建立不成立：渠道账户、账户持有方、渠道服务方、结算对手、合同、费率与责任依据都要有，" +
+		"覆盖包裹至少一件且不重复，原交易不能是它自己",
+}
+
 func (handler *LabelTransactionHandler) refuse(
 	step string,
 	err error,
@@ -596,7 +614,12 @@ func (handler *LabelTransactionHandler) refuse(
 	case errors.Is(err, domain.ErrPriorLabelTransactionNotFinalized):
 		return labelTransactionRefused(LabelTransactionPriorNotFinalized, transaction), nil
 	case errors.Is(err, domain.ErrInvalidLabelTransaction):
-		return labelTransactionRefused(LabelTransactionNotAccepted, transaction), nil
+		refused := labelTransactionRefused(LabelTransactionNotAccepted, transaction)
+		refused.cause = labelStepRefusals[step]
+		if refused.cause == "" {
+			refused.cause = "这一步的输入立不起来：缺项、覆盖的包裹对不上，或时刻早于上一步"
+		}
+		return refused, nil
 	default:
 		return LabelTransactionResult{}, fmt.Errorf("%s: %w", step, err)
 	}
