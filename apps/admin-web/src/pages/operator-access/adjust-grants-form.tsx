@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
+import { statusToneText } from '../../components/status-tone';
 import { selectClass } from '../party/PublicationFormFields';
 import type { ApiResult } from '../catalogue-api';
 import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment';
 import { registerOperatorGrant, type OperatorListResponseBody, type OperatorRecord, type OperatorWriteResponseBody } from './api';
-import { planGrantChecklist } from './grant-checklist';
+import { heldGrantLines, planGrantChecklist } from './grant-checklist';
 import { decisionBundles, unbundledDecisionKinds } from './operator-brief';
 import { dataVisibilityKindLabels, decisionKindLabel, faceLabel, operatorWriteOutcomeLabel, workScopeKindLabels } from './presentation';
 
@@ -60,6 +61,8 @@ export function AdjustGrantsForm({
     .map((bundle) => ({ ...bundle, kinds: bundle.kinds.filter((kind) => offered.has(kind)) }))
     .filter((bundle) => bundle.kinds.length > 0);
   const others = unbundledDecisionKinds(vocabulary.decisionKinds);
+  // 这个人已经持有的各格：标「已有」并锁住——勾了也只会被跳过，而不标出来就得翻到表单下面那一长串卡片里去对。
+  const held = heldGrantLines(operator.grants, new Date());
   const [chosenFaces, setChosenFaces] = useState<string[]>([]);
   const [chosenDecisions, setChosenDecisions] = useState<string[]>([]);
   const [scopes, setScopes] = useState<{ kind: string; reference: string }[]>([]);
@@ -95,10 +98,12 @@ export function AdjustGrantsForm({
   const toggleKind = (kind: string) => {
     setChosenDecisions((current) => (current.includes(kind) ? current.filter((item) => item !== kind) : [...current, kind]));
   };
+  /** 整组勾选只管这个人还没有的那几种。 */
   const toggleBundle = (kinds: readonly string[]) => {
+    const open = kinds.filter((kind) => !held.decisionKinds.has(kind));
     setChosenDecisions((current) => {
-      const all = kinds.every((kind) => current.includes(kind));
-      return all ? current.filter((kind) => !kinds.includes(kind)) : [...new Set([...current, ...kinds])];
+      const all = open.every((kind) => current.includes(kind));
+      return all ? current.filter((kind) => !open.includes(kind)) : [...new Set([...current, ...open])];
     });
   };
   const addVisibility = (kind: string, reference: string) => {
@@ -133,7 +138,7 @@ export function AdjustGrantsForm({
   return (
     <section className="flex flex-col gap-3 rounded border border-idpxyz-border bg-idpxyz-inputBg p-3">
       <h3 className="type-value font-medium text-idpxyz-text">{title}</h3>
-      <p className="type-caption text-idpxyz-textMuted">勾中的每一项各登一笔。已经生效的同一项会跳过。这里不撤销，撤销仍在下面每一笔上。</p>
+      <p className="type-caption text-idpxyz-textMuted">勾中的每一项各登一笔。他已经有的标着「已有」、不用再勾。这里不撤销，撤销仍在下面每一笔上。</p>
       <div className="grid grid-cols-2 gap-3">
         <label className="flex flex-col gap-1 type-body">
           <span className="text-idpxyz-textMuted">授予标识前缀</span>
@@ -162,18 +167,22 @@ export function AdjustGrantsForm({
               <label className="flex shrink-0 items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={chosenFaces.includes(face)}
+                  checked={held.faces.has(face) || chosenFaces.includes(face)}
+                  disabled={held.faces.has(face)}
                   onChange={() => setChosenFaces((current) => (current.includes(face) ? current.filter((item) => item !== face) : [...current, face]))}
                 />
                 {word}
               </label>
+              {held.faces.has(face) ? <span className={`type-caption ${statusToneText.success}`}>已有</span> : null}
               <span className="type-caption text-idpxyz-textMuted">{note}</span>
             </div>
           ))}
         </div>
       </fieldset>
       {groups.map((group) => {
-        const all = group.kinds.every((kind) => chosenDecisions.includes(kind));
+        const heldCount = group.kinds.filter((kind) => held.decisionKinds.has(kind)).length;
+        const allHeld = heldCount === group.kinds.length;
+        const all = group.kinds.every((kind) => held.decisionKinds.has(kind) || chosenDecisions.includes(kind));
         return (
           <details key={group.label} className="rounded border border-idpxyz-border p-2">
             <summary className="flex cursor-pointer list-none items-center gap-2 type-body">
@@ -182,17 +191,27 @@ export function AdjustGrantsForm({
                 type="checkbox"
                 aria-label={`${group.label}整组`}
                 checked={all}
+                disabled={allHeld}
                 onClick={(event) => event.stopPropagation()}
                 onChange={() => toggleBundle(group.kinds)}
               />
               {group.label}
               <span className="type-caption text-idpxyz-textMuted">{group.kinds.length}</span>
+              {heldCount > 0 ? (
+                <span className={`type-caption ${statusToneText.success}`}>{allHeld ? '已全有' : `已有 ${heldCount}`}</span>
+              ) : null}
             </summary>
             <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-3 gap-y-1">
               {group.kinds.map((kind) => (
-                <label key={kind} className="flex min-w-0 items-start gap-2 type-body" title={kind}>
-                  <input type="checkbox" className="mt-1" checked={chosenDecisions.includes(kind)} onChange={() => toggleKind(kind)} />
-                  <span>{decisionKindLabel(kind)}</span>
+                <label key={kind} className="flex min-w-0 items-start gap-2 type-body" title={held.decisionKinds.has(kind) ? `${kind}（已有）` : kind}>
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={held.decisionKinds.has(kind) || chosenDecisions.includes(kind)}
+                    disabled={held.decisionKinds.has(kind)}
+                    onChange={() => toggleKind(kind)}
+                  />
+                  <span className={held.decisionKinds.has(kind) ? 'text-idpxyz-textMuted' : undefined}>{decisionKindLabel(kind)}</span>
                 </label>
               ))}
             </div>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { planGrantChecklist } from './grant-checklist';
+import { heldGrantLines, planGrantChecklist } from './grant-checklist';
 import type { OperatorGrantRecord } from './api';
 
 const now = new Date('2026-11-27T08:00:00Z');
@@ -110,6 +110,27 @@ test('已经生效或未到的同一格跳过，已撤销的可以再授', () =>
     plan.payloads.map((payload) => payload.grantId),
     ['SYN-G-SEGMENT_CLOSURE'],
   );
+});
+
+// Covers: 表单标「已有」的口径与跳过的口径相同——生效中、未到的算，已撤销、已到期的不算；带细分的作业范围与可见范围不收。
+test('已有的各格：生效中与未到的算，已撤销与已到期的不算', () => {
+  const held = heldGrantLines(
+    [
+      grant({ grantId: 'G-READ', capabilityFace: 'MASTER_DATA_AND_OPERATIONS_READ' }),
+      grant({ grantId: 'G-ADMIN-ENDED', capabilityFace: 'OPERATOR_ACCESS_ADMINISTRATION', effectiveEndsAt: '2026-06-01T00:00:00Z' }),
+      grant({ grantId: 'G-FUTURE', capabilityFace: 'OPERATION_DECISION', decisionKind: 'WAVE_RELEASE', effectiveStartsAt: '2027-01-01T00:00:00Z' }),
+      grant({
+        grantId: 'G-REVOKED',
+        capabilityFace: 'OPERATION_DECISION',
+        decisionKind: 'SEGMENT_CLOSURE',
+        revocation: { revokedAt: '2026-06-01T00:00:00Z', basis: 'SYN-REVOKE' },
+      }),
+      grant({ grantId: 'G-VIS', capabilityFace: 'DATA_VISIBILITY', dataVisibility: { kind: 'CUSTOMER_ACCOUNT', reference: '*' } }),
+    ],
+    now,
+  );
+  deepEqual([...held.faces], ['MASTER_DATA_AND_OPERATIONS_READ']);
+  deepEqual([...held.decisionKinds], ['WAVE_RELEASE']);
 });
 
 test('前缀、依据、起点缺了就不生成', () => {

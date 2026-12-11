@@ -57,6 +57,28 @@ function suffixOf(line: {
   return line.capabilityFace;
 }
 
+/** 这个人此刻已经持有的各格里，清单上按勾选授的两类：不带细分的能力面与运营决定种类。 */
+export interface HeldGrantLines {
+  faces: ReadonlySet<string>;
+  decisionKinds: ReadonlySet<string>;
+}
+
+/**
+ * 清单表单给每一格标「已有」用的。口径与 planGrantChecklist 跳过的那一格相同：生效中或未到的算已有，已撤销、已到期的不算
+ * （可以再授）。作业范围与可见范围是逐条填的，不在勾选清单上，这里不收。
+ */
+export function heldGrantLines(already: readonly OperatorGrantRecord[], now: Date): HeldGrantLines {
+  const faces = new Set<string>();
+  const decisionKinds = new Set<string>();
+  for (const grant of already) {
+    const standing = grantStandingAt(grant, now);
+    if (standing !== 'effective' && standing !== 'pending') continue;
+    if (grant.decisionKind) decisionKinds.add(grant.decisionKind);
+    else if (!qualifiedFaces.has(grant.capabilityFace)) faces.add(grant.capabilityFace);
+  }
+  return { faces, decisionKinds };
+}
+
 /** 把勾选收成要登记的载荷。同一格只留一笔。 */
 export function planGrantChecklist(
   selection: GrantChecklistSelection,
