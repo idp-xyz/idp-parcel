@@ -1,0 +1,33 @@
+{
+  "identifier": "party-commercial/product-templates/DIRECT-PARCEL",
+  "version": 1,
+  "title": "直发小包",
+  "source": "随产品发布的参考配置 parcel-shipment/submission-conditions/DIRECT-PARCEL@1 与 parcel-shipment/as-of-semantics/submission-receipt@1；提交条件要在「必要资料」组适用时才判，见那一版提交条件的说明。",
+  "note": "给直发小包服务产品起草接单规则包用：委托要报收件国家 / 地区、邮编、城市与街道地址、联系人姓名与电话、每件毛重与货物明细才接，逐条以所引那一版提交条件为准。带出之后每一格照旧可改，发布的是租户自己的那一版；模板只是起草的起点，不是一版规则包，登记依据里不留它。只装与租户无关的部分：服务形态、引哪一版提交条件、哪些校验组适用、各类接受判断按哪种时点语义取依据。对象与版本、服务产品、合同、法人、范围、生效时间、其余分类的规则引用、时点政策版本、收货来源、要不要人工复核、终局规则与源数据更正规则都是租户取值，这里不带。会员基线、接受前财务控制两组适用与否由租户自己定，这里不勾；两类接受判断的时点策略都带，因为每票委托两类判断都走，哪一类没声明时点，哪一类就停在未声明。",
+  "service_form": "NETWORK_SERVICE",
+  "acceptance_rule_package": {
+    "rules": [
+      {
+        "category": "CROSS_FIELD_CONDITION",
+        "reference": "REFCFG-1:parcel-shipment/submission-conditions/DIRECT-PARCEL@1"
+      }
+    ],
+    "applicable_groups": [
+      "CUSTOMER_RELATIONSHIP",
+      "LEGAL_ENTITY_AND_CONTRACT",
+      "PRODUCT_AND_SERVICE",
+      "NETWORK_REACHABILITY",
+      "REQUIRED_DOCUMENT"
+    ],
+    "as_of_policies": [
+      {
+        "judgment": "NETWORK_REACHABILITY",
+        "semantics": "REFCFG-1:parcel-shipment/as-of-semantics/submission-receipt@1"
+      },
+      {
+        "judgment": "PRE_ACCEPTANCE_FINANCIAL_CONTROL",
+        "semantics": "REFCFG-1:parcel-shipment/as-of-semantics/submission-receipt@1"
+      }
+    ]
+  }
+}

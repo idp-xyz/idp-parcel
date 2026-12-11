@@ -3,6 +3,7 @@ package registrationjson
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"go.idp.xyz/idp-parcel/referenceconfig"
 )
@@ -19,12 +20,16 @@ type ReferenceConfiguration struct {
 	Title      string
 }
 
-// ReleasedReferenceConfigurations 按标识、版本列出全部已发布的参考配置。任一份打不开或没有标题即交回错误：进程启动时
+// ReleasedReferenceConfigurations 按标识、版本列出已发布的、引得着的参考配置。产品模板不在其中：它是起草的起点，不是哪一格
+// 的依据，列进候选就会有人把它的引用串填进规则引用，发布收得下、执行器读不懂。任一份打不开或没有标题即交回错误：进程启动时
 // 调它，一份坏掉的参考配置不该等到有人打开表单才发现；没有标题的那份在候选里只能显一串标识，人挑不出它是什么。
 func ReleasedReferenceConfigurations() ([]ReferenceConfiguration, error) {
 	released := referenceconfig.Released()
 	listed := make([]ReferenceConfiguration, 0, len(released))
 	for _, reference := range released {
+		if strings.HasPrefix(reference.Identifier(), productTemplateDirectory) {
+			continue
+		}
 		raw, err := referenceconfig.Open(reference)
 		if err != nil {
 			return nil, err

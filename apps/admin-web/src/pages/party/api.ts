@@ -1070,6 +1070,31 @@ export function listReferenceConfigurations(): Promise<ApiResult<ReferenceConfig
   return exchangeMasterData<ReferenceConfigurationListResponseBody>('/commercial-reference-configurations');
 }
 
+// 随产品发布的产品模板（后端 productTemplateBody）：给某一类服务产品起草接单规则包的起点，只带与租户无关的几格。各码与
+// 引用串是发布载荷里原样用的词；三张表恒为数组。
+export interface ProductTemplateRecord {
+  citation: string;
+  identifier: string;
+  version: number;
+  title: string;
+  note: string;
+  serviceForm: string;
+  acceptanceRulePackage: {
+    rules: { category: string; reference: string }[];
+    applicableGroups: string[];
+    asOfPolicies: { judgment: string; semantics: string }[];
+  };
+}
+
+export interface ProductTemplateListResponseBody {
+  outcome: string;
+  templates: ProductTemplateRecord[];
+}
+
+export function listProductTemplates(): Promise<ApiResult<ProductTemplateListResponseBody>> {
+  return exchangeMasterData<ProductTemplateListResponseBody>('/commercial-product-templates');
+}
+
 /**
  * 登记一笔注册号类型修订（后端 registrationjson.RegistrationNumberTypeDocument）。两种写法二选一：带 adopt 是采用参考配置，
  * 名称、层、格式与依据取自那一版，这四格不许另写；不带是本公司自己登记，四格都要给。修订 1 是登记，其后是内容更正，

@@ -96,6 +96,10 @@ var releases = []release{
 	{"party-commercial/registration-number-types/SI", 1, "8cad3f39e10b99059f001045ca303b5bcb8eae5ba1c919f0b4a24d6e08cf9e30"},
 	{"party-commercial/registration-number-types/SK", 1, "b891afd0b84686f937c7022cfbfe5a328cc6c79bed9e01c54f0e394b2b5d9f10"},
 	{"party-commercial/registration-number-types/US", 1, "42ca69905eb38616291c5f0fbebefd7a4093ee0ae89bff02d3b3187aee81cae8"},
+	// 产品模板：给某一类服务产品起草接单规则包的起点，只装与租户无关的部分（服务形态、引哪一版提交条件、适用的校验组、
+	// 时点语义）。构造门是参与方与商业登记入口的 productTemplateFrom，已发布的每一版由它的测试逐版过一遍。
+	{"party-commercial/product-templates/DIRECT-PARCEL", 1, "b70f2f583432bd30b12b1a6f41dd8d5bc2bec810199098b958615191e5b3624a"},
+	{"party-commercial/product-templates/FBA-HEADHAUL", 1, "c3610b9f091924f10fc26f6d616040f8497906f630ef6a5c97dbf2af9eb9eb56"},
 }
 
 // Reference 指名一份参考配置的一个版本。

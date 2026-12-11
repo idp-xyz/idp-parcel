@@ -1638,6 +1638,13 @@ func (unwiredReferenceConfigurations) ReferenceConfigurations() ([]registrationj
 	return nil, errOrchestrationNotWired
 }
 
+// unwiredProductTemplates 是产品模板读口的占位，分法与答法同上。
+type unwiredProductTemplates struct{}
+
+func (unwiredProductTemplates) ProductTemplates() ([]registrationjson.ProductTemplate, error) {
+	return nil, errOrchestrationNotWired
+}
+
 // unwiredLegalEntityProfileRevisions 是法人资料修订历史读口的占位。不挂在 unwiredCommercialCatalogue 上：生产装配交入
 // 的是资料登记册适配器，不是商业目录适配器，占位跟着生产的分法走。
 type unwiredLegalEntityProfileRevisions struct{}

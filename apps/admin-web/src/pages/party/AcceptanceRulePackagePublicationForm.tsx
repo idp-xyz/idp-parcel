@@ -14,12 +14,15 @@ import { WallTimeField, legalEntityPickerOptions } from './party-registration-fi
 import {
   listCustomerContracts,
   listGroupLegalEntities,
+  listProductTemplates,
   listReferenceConfigurations,
   listServiceProducts,
   listCommercialPolicies,
   commercialPolicyLoaders,
   type ReferenceConfigurationListResponseBody,
 } from './api';
+import { labelOf, serviceFormLabels } from './presentation';
+import { applyProductTemplate, productTemplateCarries, productTemplateOptions, type AppliedProductTemplate } from './product-template';
 import { customerContractObjectOptions, referenceConfigurationOptionsIn, serviceProductObjectOptions } from './picker-options';
 import { SuggestInput } from './reference-inputs';
 import {
@@ -124,6 +127,7 @@ export function AcceptanceRulePackagePublicationForm({ onPublished, start }: Acc
       {(form) => (
         <div className="flex flex-col gap-5">
           <VocabularyNotice vocabulary={vocabulary} />
+          <ProductTemplateFields draft={draft} update={update} locked={form.locked} />
           <ShellFields draft={draft} update={update} form={form} timeZone={timeZone} />
           <RulePackageBodyFields draft={draft} update={update} form={form} vocabulary={vocabulary} timeZone={timeZone} />
           <AsOfPolicyFields draft={draft} update={update} form={form} vocabulary={vocabulary} />
@@ -134,6 +138,66 @@ export function AcceptanceRulePackagePublicationForm({ onPublished, start }: Acc
         </div>
       )}
     </PublicationDraftFlow>
+  );
+}
+
+// ——产品模板：随产品发布的几类服务产品的规则包起点。它只带与租户无关的三张表（引哪一版提交条件、哪些校验组适用、
+// 各类判断的时点语义），带出是往草稿里添，添完每一格照旧可改；租户自己的那些格它一格不带。读不到模板时这一块不出现：
+// 它是起草的捷径，不是发布的前提，那堵墙前的原因由词表那句提示说。
+
+const templateRemainder =
+  '模板不带你公司自己的值：对象与版本、服务产品、合同、法人、范围、生效时间、其余分类的规则引用、时点政策版本、要不要人工复核，以及收货来源、终局规则、源数据更正这几节，都要你填。';
+
+function ProductTemplateFields({ draft, update, locked }: { draft: AcceptanceRulePackageDraft; update: Update; locked: boolean }) {
+  const answer = useLoaded(listProductTemplates);
+  const [chosen, setChosen] = useState('');
+  const [applied, setApplied] = useState<AppliedProductTemplate | null>(null);
+  if (answer?.kind !== 'outcome' || answer.body.templates.length === 0) return null;
+  const templates = answer.body.templates;
+  const template = templates.find((candidate) => candidate.citation === chosen) ?? null;
+  return (
+    <section className="flex flex-col gap-2 rounded border border-idpxyz-border p-3">
+      <h3 className={sectionTitle}>从产品模板带出（可选）</h3>
+      <p className={hint}>
+        产品随附了几类服务产品的规则包起点。选一份带出，下面的规则引用表、适用的校验组和时点策略就照它填好，你再补自己公司的那些格。
+        带出只往表里添，不清掉你已经填的；带出之后每一格都还能改。换一份模板再带，上一份添的规则行和校验组会撤掉、换成新的。
+      </p>
+      <div className="flex items-end gap-2">
+        <label className="flex-1">
+          <span className={fieldLabel}>产品模板</span>
+          <select className={selectClass} value={chosen} disabled={locked} onChange={(event) => setChosen(event.target.value)}>
+            <option value="">未选</option>
+            {productTemplateOptions(templates).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          variant="outline"
+          disabled={locked || template === null}
+          onClick={() => {
+            if (template === null) return;
+            // 草稿照例函数式更新；这次带出添了什么按眼前这份草稿记，供换模板时撤。
+            update((current) => applyProductTemplate(current, template, applied).draft);
+            setApplied(applyProductTemplate(draft, template, applied).applied);
+          }}
+        >
+          带出
+        </Button>
+      </div>
+      {template ? (
+        <p className={hint}>
+          适用服务形态：{labelOf(serviceFormLabels, template.serviceForm)}。{template.note}
+        </p>
+      ) : null}
+      {applied ? (
+        <p className="type-caption text-idpxyz-text" role="status">
+          已带出「{applied.template.title} · 第 {applied.template.version} 版」：{productTemplateCarries(applied.template)}。{templateRemainder}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

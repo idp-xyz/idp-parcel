@@ -13,6 +13,7 @@ func init() {
 		registrationNumberTypes:          unwiredCommercialCatalogue{},
 		registrationNumberTypeReferences: unwiredRegistrationNumberTypeReferences{},
 		referenceConfigurations:          unwiredReferenceConfigurations{},
+		productTemplates:                 unwiredProductTemplates{},
 		publicationDrafts:                unwiredPublicationDraftRead{},
 		legalEntityProfiles:              unwiredLegalEntityProfileRevisions{},
 		legalEntityProfileResolver:       unwiredLegalEntityProfileResolver{},

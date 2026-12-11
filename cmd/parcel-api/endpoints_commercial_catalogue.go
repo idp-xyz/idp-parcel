@@ -28,7 +28,9 @@ type commercialCatalogueWiring struct {
 	// registrationNumberTypeReferences 是随产品发布的注册号类型参考配置，build 里读一次：读不动就让装配失败。
 	registrationNumberTypeReferences commercialhttp.RegistrationNumberTypeReferenceReader
 	// referenceConfigurations 是随产品发布的全部参考配置，同上在 build 里读一次。
-	referenceConfigurations    commercialhttp.ReferenceConfigurationReader
+	referenceConfigurations commercialhttp.ReferenceConfigurationReader
+	// productTemplates 是随产品发布的产品模板，同上在 build 里读一次：过不了发布门的模板让装配失败。
+	productTemplates           commercialhttp.ProductTemplateReader
 	publicationDrafts          commercialhttp.PublicationDraftReader
 	legalEntityProfiles        commercialhttp.LegalEntityProfileRevisionHistoryReader
 	legalEntityProfileResolver commercialhttp.LegalEntityProfileResolver
@@ -109,6 +111,7 @@ func init() {
 			"/commercial-registration-number-types":           {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-registration-number-type-references": {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-reference-configurations":            {method: http.MethodGet, face: operationsReadFace()},
+			"/commercial-product-templates":                   {method: http.MethodGet, face: operationsReadFace()},
 			"/reference-data/enablement":                      {method: http.MethodGet, face: operationsReadFace(), probe: "/reference-data/enablement?kind=COUNTRY"},
 			"/commercial-signing-evidences/{kind}/{objectId}/{version}": {
 				method: http.MethodGet, face: operationsReadFace(),
@@ -158,8 +161,13 @@ func init() {
 			if err != nil {
 				return none, err
 			}
+			productTemplates, err := registrationjson.ReleasedProductTemplates()
+			if err != nil {
+				return none, err
+			}
 			return commercialCatalogueWiring{
 				referenceConfigurations:          commercialhttp.ReleasedReferenceConfigurations(referenceConfigurations),
+				productTemplates:                 commercialhttp.ReleasedProductTemplates(productTemplates),
 				publicationDrafts:                publicationDrafts,
 				serviceProducts:                  commercialCatalog,
 				commercialPolicies:               commercialCatalog,
@@ -253,6 +261,8 @@ func init() {
 				{Pattern: "/commercial-registration-number-type-references", Handler: commercialhttp.NewQueryRegistrationNumberTypeReferencesEndpoint(commercialCatalogueIntake, wiring.registrationNumberTypeReferences)},
 				// 随产品发布的全部参考配置（ADR-0147）：接单规则包引提交条件、时点语义那几格列候选的供数面。产品内容、不读库，同上。
 				{Pattern: "/commercial-reference-configurations", Handler: commercialhttp.NewQueryReferenceConfigurationsEndpoint(commercialCatalogueIntake, wiring.referenceConfigurations)},
+				// 产品模板：起草接单规则包时带出与租户无关的那几格。产品内容、不读库，同上。
+				{Pattern: "/commercial-product-templates", Handler: commercialhttp.NewQueryProductTemplatesEndpoint(commercialCatalogueIntake, wiring.productTemplates)},
 				// 启用范围读回（ADR-0345）：按种类读出本租户册上登过的每个码此刻的状态与全部修订；册上没有行的码不在结果里
 				// （未配置由缺席表达）。同 Intake 变量，挂操作者查阅读；此刻的状态由读侧编排对读的这一刻导出，不在装配点预先挑。
 				{Pattern: "/reference-data/enablement", Handler: commercialhttp.NewQueryReferenceEnablementsEndpoint(commercialCatalogueIntake, wiring.referenceEnablements)},
