@@ -1,0 +1,9 @@
+{
+  "tenant_id": "SYN-TENANT-01",
+  "target_kind": "CONNECTION",
+  "target_code": "SYN-CONN-SHA-SIN",
+  "version": 1,
+  "buffer_minutes": 720,
+  "effective_from": "2026-01-01T00:00:00Z",
+  "basis": "SYN-NET-OPS/FBA-DIRECT-CN-SG-01"
+}

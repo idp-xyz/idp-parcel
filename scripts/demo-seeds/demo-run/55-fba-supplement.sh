@@ -331,7 +331,7 @@ evaluation = (candidates[0].get("evaluation") or {}) if len(candidates) == 1 els
 first = (evaluation.get("explanation") or [""])[0]
 if (len(candidates) != 1 or candidates[0]["plan"]["id"] != plan or evaluation.get("status") != "COMPLETED"
         or evaluation.get("serviceProduct") != product
-        or first != f"price card selected for declared service product {product}"):
+        or first != f"按申报的服务产品 {product} 选中这张价卡"):
     print(json.dumps(answer, ensure_ascii=False), file=sys.stderr)
     sys.exit(f"[失败] 试算 {product}：要恰一张 {plan}、评价 COMPLETED、快照与解释首行都写 {product}")
 total = evaluation["total"]
@@ -348,16 +348,42 @@ FBA_BOX1_REF="SYN-CTN55-${STAMP}-001"
 FBA_BOX1="$(python3 -c 'import json,sys; print({p["customerParcelReference"]: p["parcelId"] for p in json.loads(sys.argv[1])["parcels"]}[sys.argv[2]])' \
   "$FBA_SUBMIT" "$FBA_BOX1_REF")"
 SMALL_REF="SYN-PCLREF55-${STAMP}"
-_prepared() { # 收寄前等三段运输准备都有结果，同主链 chain.sh 的 ch_submit。
-  curl -s -H "Authorization: Bearer $OP" "$API_BASE/transport-fulfillment-records?registry=transport-preparation" > "$LAST"
-  python3 - "$LAST" "$1" <<'PY'
+
+# 线路按产品圈（种子 steps/206）：FBA 头程产品另有一条只登给它的直飞线，申报它的委托在直飞线与三段干线之间比价，同一张
+# 成本卡下两段的直飞线便宜，所以 FBA 各箱走上海枢纽 → 新加坡枢纽 → 末端；快递产品的候选里没有直飞线，照旧走三段干线。
+# 路由计划读口不带选中的线路编码，这里按计划的节点间段认。
+routed_through() { # $1 标签 $2 包裹 $3 应走的节点序列（逗号分隔）
+  _routed() {
+    curl -s -H "Authorization: Bearer $OP" "$API_BASE/route-plans?register=initial-route" > "$LAST"
+    [[ "$(jsel "$LAST" judgments declaredParcelId "$2" conclusion)" == ROUTE_FORMED ]]
+  }
+  poll "$1 ${2} 初始路由" 90 _routed "$1" "$2"
+  python3 - "$LAST" "$1" "$2" "$3" <<'PY'
 import json, sys
-rows = [r for r in json.load(open(sys.argv[1])).get("preparations", []) if r["object"] == sys.argv[2]]
-sys.exit(0 if len(rows) >= 3 and all(r["outcome"] == "OPPORTUNITY_PREPARED" for r in rows) else 1)
+answer, label, parcel, want = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2], sys.argv[3], sys.argv[4].split(",")
+row = next(r for r in answer["judgments"] if r["declaredParcelId"] == parcel)
+legs = [leg for leg in row["legs"] if leg["kind"] == "BETWEEN_NODES"]
+nodes = [legs[0]["from"]] + [leg["to"] for leg in legs] if legs else []
+if nodes != want:
+    print(json.dumps(row, ensure_ascii=False), file=sys.stderr)
+    sys.exit(f"[失败] {label} 的路由计划经过 {' → '.join(nodes)}，要 {' → '.join(want)}"
+             "——这个库登过 FBA 直飞线与它的班期吗？见种子 steps/206-network-fba-line.sh 与 steps/760-transport-fba-line.sh")
+print(f"{'初始路由 ' + label:<34} → plan={row['planVersion']} {' → '.join(nodes)}")
 PY
 }
-poll "FBA 第 1 箱 ${FBA_BOX1} 三段运输准备" 90 _prepared "$FBA_BOX1"
-poll "快递小包 ${SMALL_PARCEL} 三段运输准备" 90 _prepared "$SMALL_PARCEL"
+routed_through "FBA 第 1 箱" "$FBA_BOX1" SYN-NODE-SHA-HUB,SYN-NODE-SIN-HUB,SYN-NODE-SIN-LM
+routed_through "快递小包" "$SMALL_PARCEL" SYN-NODE-SHA-HUB,SYN-NODE-SZX-GATE,SYN-NODE-SIN-HUB,SYN-NODE-SIN-LM
+
+_prepared() { # 收寄前等各段运输准备都有结果，同主链 chain.sh 的 ch_submit。$2 是这件包裹的计划有几段节点间段。
+  curl -s -H "Authorization: Bearer $OP" "$API_BASE/transport-fulfillment-records?registry=transport-preparation" > "$LAST"
+  python3 - "$LAST" "$1" "$2" <<'PY'
+import json, sys
+rows = [r for r in json.load(open(sys.argv[1])).get("preparations", []) if r["object"] == sys.argv[2]]
+sys.exit(0 if len(rows) >= int(sys.argv[3]) and all(r["outcome"] == "OPPORTUNITY_PREPARED" for r in rows) else 1)
+PY
+}
+poll "FBA 第 1 箱 ${FBA_BOX1} 两段运输准备" 90 _prepared "$FBA_BOX1" 2
+poll "快递小包 ${SMALL_PARCEL} 三段运输准备" 90 _prepared "$SMALL_PARCEL" 3
 PRE="$(bash "$SEEDS_DIR/submit-one-pre-advice.sh" "$FBA_BOX1_REF" "$SMALL_REF" 2>/dev/null)" \
   || { printf '[失败] submit-one-pre-advice.sh\n' >&2; exit 1; }
 printf '%-34s → DELIVERY_PRE_ADVICE_REGISTERED preAdvice=%s（FBA 第 1 箱与快递小包）\n' "送站预报（首方客户令牌）" "$PRE"

@@ -1,0 +1,10 @@
+{
+  "tenant_id": "SYN-TENANT-01",
+  "code": "SYN-CONN-SHA-SIN",
+  "version": 1,
+  "effective_from": "2026-01-01T00:00:00Z",
+  "basis": "SYN-NET-OPS/FBA-DIRECT-CN-SG-01",
+  "from_node": "SYN-NODE-SHA-HUB",
+  "to_node": "SYN-NODE-SIN-HUB",
+  "business_timezone": "Asia/Shanghai"
+}

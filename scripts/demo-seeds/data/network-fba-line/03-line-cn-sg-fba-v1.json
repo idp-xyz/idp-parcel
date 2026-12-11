@@ -1,0 +1,14 @@
+{
+  "tenant_id": "SYN-TENANT-01",
+  "code": "SYN-LINE-CN-SG-FBA-01",
+  "version": 1,
+  "effective_from": "2026-01-01T00:00:00Z",
+  "basis": "SYN-NET-OPS/FBA-DIRECT-CN-SG-01",
+  "segments": ["SYN-CONN-SHA-SIN", "SYN-CONN-SIN-LM"],
+  "business_timezone": "Asia/Shanghai",
+  "applicable_scopes": ["SYN-PROD-CN-SG-FBA"],
+  "cost_bases": [
+    {"segment_index": 0, "kind": "SUPPLIER_BUY_PLAN", "reference": "SYN-PLAN-CN-SG-COST-01/v1"},
+    {"segment_index": 1, "kind": "SUPPLIER_BUY_PLAN", "reference": "SYN-PLAN-CN-SG-COST-01/v1"}
+  ]
+}
