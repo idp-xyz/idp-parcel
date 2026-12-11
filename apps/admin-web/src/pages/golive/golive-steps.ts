@@ -2,6 +2,7 @@ import type { TodoAnswer } from '../my-work/today-todo';
 import type { CataloguePage } from '../catalogue-query';
 import type { NetworkCatalogFamily } from '../network/api';
 import type { SettlementParameterRow } from '../settlement/parameters';
+import { checkGuidance } from './golive-guidance';
 import { checkStateOf, type CheckState, type CheckVerdict } from './golive-judge';
 import {
   absenceUnprovable,
@@ -47,7 +48,7 @@ import {
 // 看服务端给的总数，不把整册读到前端来数；还要逐行解析才判得出的（公司主体的资料状态），判据那一句写明看的是哪一页；要与另一本册
 // 逐个对上才数得准的（解析键对在用的客户账户），按筛选维把那一批读全，判据那一句写明为什么。
 //
-// 手册里系统判断不了的（换账号复走、看主题与窄屏、线下递交）不写成判据，列在 manual 里给人核对，不挡这一步；该有的册管理台还
+// 手册里系统判断不了的（换账号复走、线下递交）不写成判据，列在 manual 里给人核对，不挡这一步；该有的册管理台还
 // 没有读口的（信用状况），同样列在 manual 里，写明为什么判不了。
 
 export interface GoLiveCheck {
@@ -57,13 +58,19 @@ export interface GoLiveCheck {
   page: string;
   /** 只作提醒、不挡这一步的标志。 */
   optional?: boolean;
+  /** 没做到会怎样、到哪一页的哪一处去做：文字在 golive-guidance.ts，按 label 并进来。 */
+  why?: string;
+  how?: string;
   judge: () => Promise<CheckState>;
 }
 
 export interface GoLiveStep {
   number: number;
   title: string;
+  /** 这一步为什么要做，一句话；做什么由判据逐项说。 */
   goal: string;
+  /** 建议由哪个岗位来做。只是提示：谁能做由授予定，不由这一格定。 */
+  owner: string;
   /** 这一步主要在哪几页做；判据都做到或判不了时，「去」指头一页。 */
   pages: string[];
   checks: GoLiveCheck[];
@@ -91,8 +98,8 @@ const firstPage = { pageSize: 20 } as const;
 function atLeastOne(rows: readonly unknown[], page: CataloguePage | undefined, unit: string): CheckVerdict {
   const total = page?.total ?? null;
   const count = total ?? rows.length;
-  if (count > 0) return { met: true, fact: total === null ? `这一页有 ${count} ${unit}` : `已有 ${count} ${unit}` };
-  return { met: false, fact: `还没有` };
+  if (count > 0) return { met: true, fact: total === null ? `本页 ${count} ${unit}` : `已有 ${count} ${unit}` };
+  return { met: false, fact: '暂无' };
 }
 
 function facetCount(facets: Readonly<Record<string, readonly { value: string; count: number }[]>> | undefined, dimension: string, values: readonly string[]): number {
@@ -197,19 +204,19 @@ const channelMappings = shared(async () => {
 });
 
 const productFormCheck: GoLiveCheck = {
-  label: '每个在用的服务产品版本都登了服务形态',
+  label: '每个在用的服务产品版本都已登记服务形态',
   page: 'service-products',
   judge: async () => fromAll([await productsInUse()] as const, ([products]) => productFormVerdict(products)),
 };
 
 const productOverlapCheck: GoLiveCheck = {
-  label: '没有同一服务产品两版同时在用（发了新版要到服务产品页收尾旧版）',
+  label: '同一服务产品没有两个版本同时在用',
   page: 'service-products',
   judge: async () => fromAll([await productsInUse()] as const, ([products]) => productOverlapVerdict(products, new Date())),
 };
 
 const deliveryConditionCheck: GoLiveCheck = {
-  label: '每个在用的网络服务产品版本都声明了交付条件',
+  label: '每个在用的网络服务产品版本都已声明交付条件',
   page: 'service-products',
   judge: async () => fromAll([await productsInUse()] as const, ([products]) => deliveryConditionVerdict(products)),
 };
@@ -222,7 +229,7 @@ const productChannelCheck: GoLiveCheck = {
 };
 
 const accountUseCheck: GoLiveCheck = {
-  label: '产品渠道设置里的每个渠道都有生效的账号使用授权',
+  label: '产品渠道设置中的每个渠道都有生效的账号使用授权',
   page: 'channel-product-catalog',
   judge: async () => {
     const mappings = channelMappings();
@@ -238,7 +245,7 @@ const accountUseCheck: GoLiveCheck = {
 
 // 择优取数要指名一张采购价卡，排在第 6 步成本价卡发布之后；登在渠道择优页。
 const sourcingCheck: GoLiveCheck = {
-  label: '产品渠道设置里的每个渠道都在择优取数里有一个候选',
+  label: '产品渠道设置中的每个渠道都已列为择优取数的候选',
   page: 'channel-selection-decisions',
   judge: async () => {
     const mappings = channelMappings();
@@ -281,13 +288,13 @@ const inForceCardDocuments = shared(async (): Promise<Collected<CardDocument>> =
 });
 
 const singleVersionCheck: GoLiveCheck = {
-  label: '没有哪个价格方案同时有两版在用',
+  label: '同一价格方案没有两个版本同时在用',
   page: 'price-card-catalog',
   judge: async () => fromAll([await sellBuyCards()] as const, ([cards]) => singleVersionVerdict(cards, new Date())),
 };
 
 const amountRoundingCheck: GoLiveCheck = {
-  label: '每张在用的价卡都声明了金额取整',
+  label: '每张在用的价卡都已声明金额取整',
   page: 'price-card-catalog',
   judge: async () => fromAll([await inForceCardDocuments()] as const, ([cards]) => amountRoundingVerdict(cards)),
 };
@@ -311,14 +318,14 @@ const serviceCalendars = networkFamily('service-calendar');
 const routeStrategies = networkFamily('route-strategy');
 
 const routeStrategyCheck: GoLiveCheck = {
-  label: '在用线路与路线策略的每个适用范围都取得到唯一一份生效的路线策略',
+  label: '每个适用范围都能取到唯一一份生效的路线策略',
   page: 'network-catalog',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), routeStrategies()]), ([lines, strategies]) => routeStrategyVerdict(lines, strategies, new Date())),
 };
 
 const nodeCalendarCheck: GoLiveCheck = {
-  label: '在用线路经过的每个网点都登了服务日历',
+  label: '在用线路经过的每个网点都已登记服务日历',
   page: 'network-catalog',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), networkConnections(), serviceCalendars()]), ([lines, connections, calendars]) =>
@@ -327,7 +334,7 @@ const nodeCalendarCheck: GoLiveCheck = {
 };
 
 const lineCostBasisCheck: GoLiveCheck = {
-  label: '每条在用线路的各段都挂了成本依据',
+  label: '每条在用线路的各段都已关联成本依据',
   page: 'network-catalog',
   judge: async () => fromAll([await networkLines()] as const, ([lines]) => lineCostBasisVerdict(lines, new Date())),
 };
@@ -371,7 +378,7 @@ const weightDiscrepancyGateRules = shared(async () => {
 });
 
 const nodeZoneCheck: GoLiveCheck = {
-  label: '在用线路经过的每个网点都登了关务区域',
+  label: '在用线路经过的每个网点都已登记关务区域',
   page: 'customs-ports-paths',
   judge: async () =>
     fromAll(await Promise.all([networkLines(), networkConnections(), customsNodeZones()]), ([lines, connections, zones]) =>
@@ -380,7 +387,7 @@ const nodeZoneCheck: GoLiveCheck = {
 };
 
 const gateRulesCheck: GoLiveCheck = {
-  label: '要等放行的每一步都登了税费付款与毛重差异两条规则',
+  label: '需等待放行的每个作业步骤都已登记税费付款规则与毛重差异规则',
   page: 'customs-restrictions',
   judge: async () => {
     const { labelFor } = await import('../../vocabulary/status');
@@ -405,7 +412,7 @@ function visibilityCatalogueCheck(kind: import('../visibility/catalogue-api').Vi
 }
 
 const triageRuleCheck: GoLiveCheck = {
-  label: '分诊规则此刻有一版生效',
+  label: '异常分流规则有一个版本正在生效',
   page: 'tracking-judgment-rules',
   judge: async () => {
     const api = await import('../visibility/catalogue-api');
@@ -466,7 +473,7 @@ const settlementPoliciesInForce = shared(async () => {
 });
 
 const estimateCheck: GoLiveCheck = {
-  label: '要做接受前财务控制的客户，应收结算账户都采用了受理前估价',
+  label: '做接受前财务控制的客户，其应收结算账户都已采用受理前估价',
   page: 'settlement-parameters',
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), contractsInForce(), settlementPoliciesInForce()]), ([rows, contracts, policies]) =>
@@ -475,7 +482,7 @@ const estimateCheck: GoLiveCheck = {
 };
 
 const prepaidBalanceCheck: GoLiveCheck = {
-  label: '财务控制用到预付冻结时，已有到账记进客户余额',
+  label: '财务控制使用预付冻结时，已有到账记入客户余额',
   page: 'settlement-application',
   judge: async () => {
     const contracts = contractsInForce();
@@ -502,26 +509,26 @@ const prepaidBalanceCheck: GoLiveCheck = {
 };
 
 const feeItemMappingCheck: GoLiveCheck = {
-  label: '在用价卡上的每个计价费用代码都映射到了费用项目',
+  label: '在用价卡上的每个计价费用代码都已映射到费用项目',
   page: 'settlement-parameters',
   judge: async () => fromAll(await Promise.all([settlementParameters(), inForceCardDocuments()]), ([rows, cards]) => feeItemMappingVerdict(rows, cards)),
 };
 
 const feeItemTermsCheck: GoLiveCheck = {
-  label: '在用价卡映射到的每个费用项目都登了确认条件与归属日',
+  label: '在用价卡映射到的每个费用项目都已登记确认条件与归属日',
   page: 'settlement-parameters',
   judge: async () => fromAll(await Promise.all([settlementParameters(), inForceCardDocuments()]), ([rows, cards]) => feeItemTermsVerdict(rows, cards)),
 };
 
 const operatingConversionCheck: GoLiveCheck = {
-  label: '在用价卡不止一种币时，每种外币都登了本位币换算',
+  label: '在用价卡涉及多种币种时，每种外币都已登记本位币换算',
   page: 'settlement-parameters',
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), inForceCardDocuments()]), ([rows, cards]) => operatingConversionVerdict(rows, cards)),
 };
 
 const supplierPayableCheck: GoLiveCheck = {
-  label: '每家有协议的供应商都登了应付账户、审核授权与升级上限',
+  label: '每家有协议的供应商都已登记应付账户、审核授权与升级上限',
   page: 'settlement-parameters',
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), agreementsInUse()]), ([rows, agreements]) => supplierPayableVerdict(rows, agreements)),
@@ -533,7 +540,7 @@ const supplierPayableCheck: GoLiveCheck = {
 const segmentBatch = 50;
 
 const deliveredSegmentAdoptionCheck: GoLiveCheck = {
-  label: '签收包裹走过的运输段都采用了运输委托或声明了本公司自营',
+  label: '已签收包裹经过的运输段都已采用运输委托或声明本公司自营',
   page: 'transport-fulfillment-review',
   judge: async () => {
     const segmentsApi = await import('../operations/segment-records');
@@ -617,7 +624,7 @@ function pricingDutyRuleCheck(label: string, kind: import('../pricing/duty-rules
 // —— 第 3 步：目录行不带资料状态，逐家解析此刻的资料（最多第一页那几家）。
 
 const invoiceReadyEntity: GoLiveCheck = {
-  label: '至少一家公司主体资料状态为「可开票」',
+  label: '至少一家公司主体的资料状态为「可开票」',
   page: 'group-legal-entities',
   judge: async () => {
     const api = await import('../party/api');
@@ -629,10 +636,10 @@ const invoiceReadyEntity: GoLiveCheck = {
       (answer) => answer.kind === 'outcome' && answer.body.outcome === 'RESOLVED' && answer.body.effectiveRevision !== undefined,
     ).length;
     const entities = listed.body.entities.length;
-    if (entities === 0) return { kind: 'unmet', fact: '还没有生效的公司主体' };
-    if (ready > 0) return { kind: 'met', fact: `生效的 ${entities} 家里 ${ready} 家可开票` };
+    if (entities === 0) return { kind: 'unmet', fact: '暂无生效的公司主体' };
+    if (ready > 0) return { kind: 'met', fact: `生效的 ${entities} 家中 ${ready} 家可开票` };
     const unread = resolutions.find((answer) => answer.kind !== 'outcome');
-    return unread ? checkStateOf(unread, () => ({ met: false })) : { kind: 'unmet', fact: `生效的 ${entities} 家都还不能开票：缺开票资料` };
+    return unread ? checkStateOf(unread, () => ({ met: false })) : { kind: 'unmet', fact: `生效的 ${entities} 家均不能开票：开票资料未齐` };
   },
 };
 
@@ -721,11 +728,11 @@ export function resolutionKeyVerdict(
 ): CheckVerdict {
   const effective = new Set(accounts.filter((account) => account.status === 'EFFECTIVE').map((account) => account.accountId));
   const keyed = new Set(keys.map((key) => key.customerAccountId).filter((account) => effective.has(account))).size;
-  return { met: effective.size > 0 && keyed === effective.size, fact: `${effective.size} 个在用的客户账户里 ${keyed} 个登了解析键` };
+  return { met: effective.size > 0 && keyed === effective.size, fact: `${effective.size} 个在用的客户账户中 ${keyed} 个已登记解析键` };
 }
 
 const resolutionKeyPerAccount: GoLiveCheck = {
-  label: '每个在用的客户账户都登了解析键',
+  label: '每个在用的客户账户都已登记解析键',
   page: 'party-contracts',
   judge: async () => {
     const api = await import('../party/api');
@@ -742,23 +749,25 @@ const resolutionKeyPerAccount: GoLiveCheck = {
   },
 };
 
-export const goLiveSteps: GoLiveStep[] = [
+const steps: GoLiveStep[] = [
   {
     number: 0,
-    title: '开通包',
-    goal: '实施方在系统外给本公司建库、施加迁移，登记首个管理员并授「操作者接入管理」。',
+    title: '租户开通',
+    goal: '实施方在系统外为本公司创建独立的数据库，登记首位管理员并授予「操作者接入管理」。',
+    owner: '实施方',
     pages: ['operator-access'],
     checks: [],
-    manual: ['建库与首个管理员由实施方在系统外办好；你能打开这一页，这一步就已做完'],
+    manual: ['本步骤由实施方在系统外完成；能打开本页，即表示已完成'],
   },
   {
     number: 1,
-    title: '进门',
-    goal: '首个管理员登录，认识外壳与工作台。',
+    title: '首次登录',
+    goal: '首位管理员登录系统，确认可以进入工作台，并有权登记同事。',
+    owner: '系统管理员',
     pages: ['operator-access'],
     checks: [
       operatorCheck({
-        label: '有人持「操作者接入管理」授予，能登记同事',
+        label: '至少一人持有「操作者接入管理」授予',
         filters: { effectiveFace: ['OPERATOR_ACCESS_ADMINISTRATION'] },
         judge: (admins) => ({ met: admins > 0, fact: `${admins} 人持有` }),
       }),
@@ -766,12 +775,13 @@ export const goLiveSteps: GoLiveStep[] = [
   },
   {
     number: 2,
-    title: '账号与基础',
-    goal: '管理员把同事登进来并授予、登三条审批与复核规则；配置员启用国家与币种、定单据编号。',
+    title: '账号与基础数据',
+    goal: '让同事能够登录并各有授予，同时备好后续各步都要引用的审批规则、国家、币种与单据编号。',
+    owner: '系统管理员、业务配置员',
     pages: ['operator-access', 'reference-data', 'document-numbering'],
     checks: [
       operatorCheck({
-        label: '首个管理员之外至少还登了一位同事，并给了生效的授予',
+        label: '除首位管理员外，至少一位同事已登记并持有生效的授予',
         filters: { grantStanding: ['EFFECTIVE'] },
         judge: (granted) => ({ met: granted >= 2, fact: `${granted} 人持有生效的授予` }),
       }),
@@ -779,7 +789,7 @@ export const goLiveSteps: GoLiveStep[] = [
       pricingDutyRuleCheck('价卡发布的审批规则已登记', 'priceCardApproval'),
       pricingDutyRuleCheck('汇率、燃油费率与分区表的复核规则已登记', 'referenceReview'),
       check({
-        label: '至少启用一个国家 / 地区',
+        label: '至少启用一个国家或地区',
         page: 'reference-data',
         load: async () => (await import('../reference-data/api')).listCountryEnablements(),
         judge: (body) => {
@@ -797,12 +807,12 @@ export const goLiveSteps: GoLiveStep[] = [
         },
       }),
       check({
-        label: '运单号能出号（单据编号时区已登）',
+        label: '运单号可以生成（已登记单据编号时区）',
         page: 'document-numbering',
         load: async () => (await import('../document-numbering/api')).readDocumentNumbering(),
         judge: (body) => {
           const shipment = body.documentTypes.find((row) => row.documentType === 'SHIPMENT');
-          return shipment?.sample ? { met: true, fact: `样例号 ${shipment.sample}` } : { met: false, fact: '还出不了号' };
+          return shipment?.sample ? { met: true, fact: `样例号 ${shipment.sample}` } : { met: false, fact: '暂时无法生成运单号' };
         },
       }),
     ],
@@ -810,43 +820,45 @@ export const goLiveSteps: GoLiveStep[] = [
   {
     number: 3,
     title: '公司主体',
-    goal: '登记我方签约开票的公司，做到「可开票」。',
+    goal: '登记本公司用于签约和开票的法人主体，资料齐备到可以开票。',
+    owner: '业务配置员',
     pages: ['group-legal-entities'],
     checks: [invoiceReadyEntity],
   },
   {
     number: 4,
     title: '往来单位',
-    goal: '把客户、承运商、清关行登成往来单位，登好资料，并登记它们与我方公司的合作关系。',
+    goal: '登记客户、承运商、清关行等往来单位，并建立它们与本公司的合作关系。',
+    owner: '业务配置员',
     pages: ['business-parties'],
     checks: [
       check({
-        label: '至少登了一家客户',
+        label: '至少登记一家客户',
         page: 'business-parties',
         load: async () => (await import('../party/api')).listBusinessParties({ ...firstPage, filters: { status: ['EFFECTIVE'] } }),
         judge: (body) => {
           const customers = facetCount(body.facets, 'categories', ['CUSTOMER']);
-          return { met: customers > 0, fact: `${customers} 家` };
+          return { met: customers > 0, fact: `已登记 ${customers} 家` };
         },
       }),
       check({
-        label: '至少登了一家承运商或供应商',
+        label: '至少登记一家承运商或供应商',
         page: 'business-parties',
         load: async () => (await import('../party/api')).listBusinessParties({ ...firstPage, filters: { status: ['EFFECTIVE'] } }),
         judge: (body) => {
           const suppliers = facetCount(body.facets, 'categories', ['CARRIER_AGENT', 'SUPPLIER']);
-          return { met: suppliers > 0, fact: `${suppliers} 家` };
+          return { met: suppliers > 0, fact: `已登记 ${suppliers} 家` };
         },
       }),
       check({
-        label: '客户的合作关系已生效（已批准）',
+        label: '与客户的合作关系已批准生效',
         page: 'business-parties',
         load: async () =>
           (await import('../party/api')).listPartyRelationships({ ...firstPage, filters: { status: ['EFFECTIVE'], role: ['CUSTOMER'] } }),
         judge: (body) => atLeastOne(body.relationships, body.page, '条'),
       }),
       check({
-        label: '承运商或供应商的合作关系已生效（已批准）',
+        label: '与承运商或供应商的合作关系已批准生效',
         page: 'business-parties',
         load: async () =>
           (await import('../party/api')).listPartyRelationships({
@@ -860,7 +872,8 @@ export const goLiveSteps: GoLiveStep[] = [
   {
     number: 5,
     title: '产品与商业规则',
-    goal: '发布服务产品、给每一版登服务形态并声明交付条件，发了新版就收尾旧版，配齐财务控制、价格与授权规则，签客户合同，发布结算政策与客户服务规则，再登接单规则包，给每个在用的客户账户登解析键，登供应商协议，最后给面单渠道产品设好渠道与账号使用授权。',
+    goal: '定义对外销售的服务产品，以及受理委托所依据的合同、商业规则和出面单的渠道。',
+    owner: '业务配置员',
     pages: ['service-products', 'commercial-policies', 'party-contracts', 'supplier-agreements', 'channel-product-catalog'],
     // 判据按依赖排：「去」指第一项没做到的那一页，排在前面的必须是后面那项登得出来的前提。接单规则包要选一份已发布的客户合同，
     // 所以合同排在规则包之前；倒过来，向导会先把人领到商业规则页去登一份登不出来的规则包。解析键要列出接单必需的商业依据，结算
@@ -876,7 +889,7 @@ export const goLiveSteps: GoLiveStep[] = [
       deliveryConditionCheck,
       productOverlapCheck,
       policyCheck('接受前财务控制已发布', 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY', true),
-      policyCheck('价格政策已登', 'PRICE_POLICY', false),
+      policyCheck('价格政策已登记', 'PRICE_POLICY', false),
       policyCheck('授权规则已发布', 'AUTHORIZATION_RULE', true),
       {
         label: '至少一份客户合同已生效',
@@ -885,7 +898,7 @@ export const goLiveSteps: GoLiveStep[] = [
       },
       policyCheck('结算政策已发布', 'SETTLEMENT_POLICY', true),
       policyCheck('客户服务规则已发布', 'CUSTOMER_SERVICE_RULE', true),
-      policyCheck('接单规则包已登', 'ACCEPTANCE_RULE_PACKAGE', false),
+      policyCheck('接单规则包已登记', 'ACCEPTANCE_RULE_PACKAGE', false),
       resolutionKeyPerAccount,
       {
         label: '至少一份供应商协议已发布',
@@ -898,12 +911,13 @@ export const goLiveSteps: GoLiveStep[] = [
   },
   {
     number: 6,
-    title: '价格',
-    goal: '登齐汇率与燃油费率，导入并发布售价卡与成本价卡（每个方案只留一版在用、每张都声明金额取整），登渠道择优取数，试算两条线，把报价发给客户。',
+    title: '价格与报价',
+    goal: '备齐计价所需的汇率、售价与成本价，使每一票都能算出应收与成本。',
+    owner: '业务配置员',
     pages: ['reference-series', 'price-card-catalog', 'channel-selection-decisions', 'pricing-estimate', 'quotation-sends'],
     checks: [
       check({
-        label: '汇率已登',
+        label: '汇率已登记',
         page: 'reference-series',
         load: async () => (await import('../pricing/api')).listReferenceSeries({ ...firstPage, filters: { kind: ['EXCHANGE_RATE'] } }),
         judge: (body) => atLeastOne(body.series, body.page, '条'),
@@ -930,15 +944,16 @@ export const goLiveSteps: GoLiveStep[] = [
         page: 'quotation-sends',
         optional: true,
         load: async () => (await import('../pricing/quotation-api')).listQuotationSends(),
-        judge: (body) => ({ met: body.items.length > 0, fact: body.items.length > 0 ? '已发过' : '还没发' }),
+        judge: (body) => ({ met: body.items.length > 0, fact: body.items.length > 0 ? '已发出' : '尚未发出' }),
       }),
     ],
-    manual: ['两条线各试算一票，价格与报价对得上'],
+    manual: ['每条业务线各试算一票，确认算出的价格与报价一致'],
   },
   {
     number: 7,
     title: '线路与运力',
-    goal: '登一套网络：网点、运输连接、线路、服务区域与路线策略，给在用线路经过的网点登服务日历，给线路各段挂成本依据。',
+    goal: '搭建运输网络，使每个包裹都能规划出路线与时刻。',
+    owner: '业务配置员',
     pages: ['network-catalog', 'service-areas'],
     checks: (
       [
@@ -964,7 +979,8 @@ export const goLiveSteps: GoLiveStep[] = [
   {
     number: 8,
     title: '清关配置',
-    goal: '登口岸与申报路径、何时要立清关单与怎么读海关结果的合规规则、放行检查项目与门禁规则、网点关务区域与税费。',
+    goal: '配置口岸、申报路径与放行规则，使跨境包裹能判断是否需要清关、何时可以放行。',
+    owner: '关务',
     pages: ['customs-ports-paths', 'compliance-rules', 'customs-restrictions'],
     checks: [
       check({
@@ -986,7 +1002,7 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.paths, body.page, '条'),
       }),
       check({
-        label: '何时要立清关单的规则已登',
+        label: '「何时要立清关单」规则已登记',
         page: 'compliance-rules',
         load: async () => {
           const api = await import('../customs/api');
@@ -995,7 +1011,7 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.rules, body.page, '条'),
       }),
       check({
-        label: '海关结果的解释规则已登',
+        label: '「海关回执怎么读」规则已登记',
         page: 'compliance-rules',
         load: async () => {
           const api = await import('../customs/api');
@@ -1004,7 +1020,7 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.rules, body.page, '条'),
       }),
       check({
-        label: '放行检查（门禁条件）目录已登',
+        label: '放行检查目录已登记',
         page: 'customs-restrictions',
         load: async () => (await import('../customs/api')).listGateConditions(firstPage),
         judge: (body) => atLeastOne(body.gates, body.page, '份'),
@@ -1016,19 +1032,21 @@ export const goLiveSteps: GoLiveStep[] = [
   {
     number: 9,
     title: '追踪与对客规则',
-    goal: '登里程碑映射与分诊、通知与披露、索赔资格与授权。',
+    goal: '规定承运商动态如何归类、异常如何分流、哪些信息告知客户，以及哪些情形可以索赔。',
+    owner: '客服、业务配置员',
     pages: ['tracking-judgment-rules', 'disclosure-policies', 'claim-prerequisites'],
     checks: [
-      visibilityCatalogueCheck('MILESTONE_MAPPING', '承运商事件的状态归类（里程碑映射）已登', 'tracking-judgment-rules'),
+      visibilityCatalogueCheck('MILESTONE_MAPPING', '状态归类规则已登记', 'tracking-judgment-rules'),
       triageRuleCheck,
-      visibilityCatalogueCheck('DISCLOSURE_POLICY', '对客披露策略已登', 'disclosure-policies'),
-      visibilityCatalogueCheck('CLAIM_ELIGIBILITY', '索赔资格已登', 'claim-prerequisites'),
+      visibilityCatalogueCheck('DISCLOSURE_POLICY', '对客披露规则已登记', 'disclosure-policies'),
+      visibilityCatalogueCheck('CLAIM_ELIGIBILITY', '可索赔范围已设定', 'claim-prerequisites'),
     ],
   },
   {
     number: 10,
-    title: '设备与账务准备',
-    goal: '登扫描设备与作业范围，开结算账户并登齐结算参数（计费时点、受理前估价、费用项目、确认与对账、供应商应付、经营口径），把预付客户的到账登进来。',
+    title: '设备与结算参数',
+    goal: '登记作业使用的扫描设备，配置计费、确认、对账与应付所依据的结算参数。',
+    owner: '系统管理员（设备）、财务（结算参数）',
     pages: ['work-devices', 'settlement-parameters', 'settlement-application'],
     checks: [
       check({
@@ -1038,48 +1056,49 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.devices, body.page, '台'),
       }),
       check({
-        label: '至少一个结算账户',
+        label: '至少开立一个结算账户',
         page: 'settlement-parameters',
         load: async () => (await import('../settlement/api')).listSettlementParameters(),
         judge: (body) => {
           const accounts = body.rows.filter((row) => row.register === 'settlement-account').length;
-          return { met: accounts > 0, fact: `已开 ${accounts} 个` };
+          return { met: accounts > 0, fact: `已开立 ${accounts} 个` };
         },
       }),
-      parameterCheck('每个应收结算账户都采用了计费时点', billingMomentVerdict),
+      parameterCheck('每个应收结算账户都已采用计费时点', billingMomentVerdict),
       estimateCheck,
       prepaidBalanceCheck,
       feeItemMappingCheck,
       feeItemTermsCheck,
-      parameterCheck('结算时点「确认费用」与「截单出账」都已登', settlementMomentVerdict),
-      parameterCheck('每个应收结算账户都登了对账安排与对账周期', statementVerdict),
+      parameterCheck('结算时点「确认费用」与「截单出账」都已登记', settlementMomentVerdict),
+      parameterCheck('每个应收结算账户都已登记对账安排与对账周期', statementVerdict),
       supplierPayableCheck,
-      parameterCheck('供应商成本触发已登', (rows) => registeredRowsVerdict(rows, 'buy-evaluation-trigger')),
+      parameterCheck('供应商成本触发已登记', (rows) => registeredRowsVerdict(rows, 'buy-evaluation-trigger')),
       parameterCheck('经营口径已采用', (rows) => registeredRowsVerdict(rows, 'operating-basis-adoption')),
       operatingConversionCheck,
     ],
-    manual: ['做信用校验的客户在信用状况册上登了额度：管理台还没有这本册的读口，照受控命令行登记的回执核'],
+    manual: ['做信用校验的客户已登记信用额度（信用状况暂不能在管理台查询，请按登记时的回执核对）'],
   },
   {
     number: 11,
     title: '下单到签收',
-    goal: '两条线各走货：受理、路线、面单、收寄、运输、轨迹，直到签收。',
+    goal: '用一票真实业务走完受理、路线、面单、收寄、运输直到签收，验证前面的配置可用。',
+    owner: '客服、运营',
     pages: ['shipment-request-inquiry', 'route-plans', 'label-transactions', 'node-operations-review', 'transport-fulfillment-review'],
     checks: [
       customerScoped(check({
-        label: '至少一票运单已接受并有运单号',
+        label: '至少一票运单已受理并取得运单号',
         page: 'shipment-request-inquiry',
         load: async () =>
           (await import('../shipment-request/api')).listShipmentRequestViews({ ...firstPage, filters: { state: ['ACCEPTED'] } }),
         judge: (body) => {
           const numbered = body.requests.filter((row) => row.documentNumber).length;
           return numbered > 0
-            ? { met: true, fact: body.page.total === null ? `这一页有 ${numbered} 票有号` : `已接受 ${body.page.total} 票` }
-            : { met: false, fact: body.requests.length > 0 ? '已接受的运单还没有运单号' : '还没有已接受的运单' };
+            ? { met: true, fact: body.page.total === null ? `本页 ${numbered} 票已取得运单号` : `已受理 ${body.page.total} 票` }
+            : { met: false, fact: body.requests.length > 0 ? '已受理的运单尚未取得运单号' : '暂无已受理的运单' };
         },
       })),
       customerScoped(check({
-        label: '至少一张面单已出（面单交易成功）',
+        label: '至少一张面单已成功出单',
         page: 'label-transactions',
         load: async () =>
           (await import('../shipment-request/api')).listLabelTransactions({
@@ -1089,7 +1108,7 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.rows, body.page, '笔'),
       })),
       check({
-        label: '至少一件包裹已收寄（收寄已形成）',
+        label: '至少一件包裹已收寄',
         page: 'node-operations-review',
         load: async () => {
           const api = await import('../operations/records-api');
@@ -1108,27 +1127,29 @@ export const goLiveSteps: GoLiveStep[] = [
       }),
       deliveredSegmentAdoptionCheck,
     ],
-    manual: ['路线规划有选中线路、运费冻结成立'],
+    manual: ['路线规划已选出线路，运费冻结已成立'],
   },
   {
     number: 12,
-    title: '清关',
-    goal: '跨境一票走完出口清关：建清关单、申报、录海关结果、放行检查、交出、关闭。',
+    title: '出口清关',
+    goal: '用一票跨境业务走完建单、申报、录入海关结果、放行检查直到关闭。',
+    owner: '关务',
     pages: ['customs-cases'],
     checks: [
       check({
-        label: '至少一票海关放行结果已录',
+        label: '至少一票已录入海关放行结果',
         page: 'customs-cases',
         load: async () => (await import('../customs/api')).listExternalResults({ ...firstPage, filters: { layer: ['RELEASE_RESULT'] } }),
         judge: (body) => atLeastOne(body.results, body.page, '票'),
       }),
     ],
-    manual: ['线下递交与海关结果按实际办，清关单最后关闭'],
+    manual: ['线下递交与海关结果按实际情况办理，清关单最终已关闭'],
   },
   {
     number: 13,
     title: '异常与售后',
-    goal: '取消、拦截、异常与索赔各走一遍，确认每种情况都有人接、有去向。',
+    goal: '把取消、拦截、异常与索赔各办理一次，确认每种情况都有人承接、有明确去向。',
+    owner: '客服',
     pages: ['exception-cases', 'cancel-parcel'],
     checks: [
       check({
@@ -1138,7 +1159,7 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.cases, body.page, '个'),
       }),
       customerScoped(check({
-        label: '取消过一件',
+        label: '至少取消过一件包裹',
         page: 'cancel-parcel',
         optional: true,
         load: async () =>
@@ -1148,16 +1169,17 @@ export const goLiveSteps: GoLiveStep[] = [
           }),
         judge: (body) => {
           const cancelled = body.page?.total ?? body.requests.length;
-          return { met: cancelled > 0, fact: cancelled > 0 ? `${cancelled} 票有取消的件` : '还没取消过' };
+          return { met: cancelled > 0, fact: cancelled > 0 ? `${cancelled} 票含已取消的包裹` : '尚未取消过' };
         },
       })),
     ],
-    manual: ['取消一件后运单详情标出、冻结按件释放、这件不再排路线'],
+    manual: ['取消一件包裹后：运单详情有标注，冻结金额按件释放，该件不再参与路线规划'],
   },
   {
     number: 14,
-    title: '账务结果',
-    goal: '费用自己出来并确认，对账单发给客户，供应商账单审出应付，收款核到账单上，经营结果看得到。',
+    title: '费用与结算',
+    goal: '验证费用自动生成并确认、对账单发布给客户、供应商账单审核形成应付、收款完成核销，并能看到经营结果。',
+    owner: '财务',
     pages: ['charges-billing', 'reconciliation', 'supplier-bills', 'settlement-application', 'operating-metrics'],
     checks: [
       check({
@@ -1170,7 +1192,7 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.charges, body.page, '笔'),
       }),
       check({
-        label: '至少一张对账单已发给客户',
+        label: '至少一张对账单已发布给客户',
         page: 'reconciliation',
         load: async () => {
           const api = await import('../settlement/api');
@@ -1179,57 +1201,63 @@ export const goLiveSteps: GoLiveStep[] = [
         judge: (body) => atLeastOne(body.statements, body.page, '张'),
       }),
       check({
-        label: '至少一笔供应商应付已审出',
+        label: '至少一笔供应商账单已审核形成应付',
         page: 'supplier-bills',
         load: async () => (await import('../settlement/api')).listAuditedPayables(firstPage),
         judge: (body) => atLeastOne(body.payables, body.page, '笔'),
       }),
       check({
-        label: '收款已核到账单上',
+        label: '至少一笔收款已完成核销',
         page: 'settlement-application',
         load: async () =>
           (await import('../settlement/api')).listSettlementFundsApplications({ ...firstPage, filters: { applied: ['true'] } }),
         judge: (body) => {
           const applied = body.page?.total ?? body.facts.length;
-          return { met: applied > 0, fact: applied > 0 ? `${applied} 笔已核销` : '还没有核销' };
+          return { met: applied > 0, fact: applied > 0 ? `${applied} 笔已核销` : '暂无核销' };
         },
       }),
       check({
-        label: '经营核算出了结果',
+        label: '经营核算已得出结果',
         page: 'operating-metrics',
         load: async () => {
           const api = await import('../settlement/api');
           return api.listSettlementOperatingResults(api.registryConditions('operating-result', firstPage));
         },
         judge: (body) =>
-          body.outcome === 'OPERATING_RESULTS_LISTED' ? atLeastOne(body.results, body.page, '件') : { met: false, fact: '经营核算口径还没配置' },
+          body.outcome === 'OPERATING_RESULTS_LISTED' ? atLeastOne(body.results, body.page, '件') : { met: false, fact: '经营口径尚未配置' },
       }),
     ],
   },
   {
     number: 15,
     title: '权限复核与上线',
-    goal: '换各岗位账号复走，核对能看到的页面与能办的动作；看试点治理的阶段决定。',
+    goal: '用各岗位的账号复核权限边界，并在试点治理中作出上线的阶段决定。',
+    owner: '系统管理员',
     pages: ['operator-access', 'stage-admission'],
     checks: [
       check({
-        label: '试点治理有阶段决定',
+        label: '试点治理已有阶段决定',
         page: 'stage-admission',
         load: async () => (await import('../governance/api')).readLatestStageReviews(),
         judge: (body) => atLeastOne(body.reviews, body.page, '份'),
       }),
       operatorCheck({
-        label: '没有登记了却一格生效授予都没有的操作者',
+        label: '每位已登记的操作者都持有至少一项生效的授予',
         optional: true,
         filters: { grantStanding: ['NONE'] },
-        judge: (bare) => ({ met: bare === 0, fact: bare === 0 ? '每人都有' : `${bare} 人一格都没有` }),
+        judge: (bare) => ({ met: bare === 0, fact: bare === 0 ? '均已持有' : `${bare} 人没有任何生效的授予` }),
       }),
     ],
     manual: [
-      '换只读账号把各页走一遍，不该有写入口与决定按钮',
-      '换部分客户可见的账号，看不到别家的运单、面单与清单',
-      '各岗位账号能看到的页面与能办的动作，与授予清单对得上',
-      '抽查深色主题与窄屏',
+      '用只读账号逐页检查，不应出现登记入口与决定按钮',
+      '用仅部分客户可见的账号检查，看不到其他客户的运单、面单与清单',
+      '各岗位账号可见的页面、可办理的操作，与其授予清单一致',
     ],
   },
 ];
+
+/** 各步连同每项判据的说明（golive-guidance.ts）。 */
+export const goLiveSteps: GoLiveStep[] = steps.map((step) => ({
+  ...step,
+  checks: step.checks.map((check) => ({ ...check, ...checkGuidance[check.label] })),
+}));

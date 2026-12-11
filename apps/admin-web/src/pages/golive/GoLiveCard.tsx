@@ -24,18 +24,18 @@ function GoLiveProgressLine({ onNavigate }: { onNavigate?: (id: string) => void 
       <div className="flex items-center gap-2">
         <ListChecks className={`h-4 w-4 shrink-0 ${statusToneText.warning}`} aria-hidden />
         <span className="type-body font-bold text-idpxyz-textBright">
-          上线向导：下一步是第 {next.step.number} 步　{next.step.title}
+          上线向导：接下来是第 {next.step.number} 步　{next.step.title}
         </span>
         <span className="ml-auto shrink-0 type-caption text-idpxyz-textMuted">
           {done === progress.next
-            ? `共 ${goLiveSteps.length} 步，前面 ${done} 步都已完成`
-            : `共 ${goLiveSteps.length} 步，前面 ${progress.next} 步里 ${done} 步已完成，其余你的账号判断不了`}
+            ? `共 ${goLiveSteps.length} 步，前 ${done} 步均已完成`
+            : `共 ${goLiveSteps.length} 步，前 ${progress.next} 步中 ${done} 步已完成，其余当前账号无法判断`}
         </span>
       </div>
       <p className="mt-1 type-body text-idpxyz-text">{nextStepSentence(next)}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button type="button" size="sm" onClick={() => open(next.page)}>
-          去{pageTitleById[next.page] ?? next.page}
+          前往{pageTitleById[next.page] ?? next.page}
           <ArrowRight className="h-3.5 w-3.5" aria-hidden />
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={() => open('golive-guide')}>

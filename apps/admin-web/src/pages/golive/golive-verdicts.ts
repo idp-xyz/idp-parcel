@@ -32,7 +32,7 @@ function everyCovered(subjects: readonly string[], missingOf: (subject: string) 
     const gap = missingOf(subject);
     return gap === null ? [] : [gap];
   });
-  return missing.length === 0 ? { met: true, fact: `${subjects.length} ${what}都齐了` } : { met: false, fact: `缺：${listed(missing)}` };
+  return missing.length === 0 ? { met: true, fact: `${subjects.length} ${what}均已齐备` } : { met: false, fact: `缺：${listed(missing)}` };
 }
 
 const unique = (values: readonly unknown[]): string[] =>
@@ -82,7 +82,7 @@ export function nodeCalendarVerdict(
     (row) => row.targetCode,
     now,
   );
-  return everyCovered(nodesInUse(lines, connections, now), (node) => (covered.has(node) ? null : node), '个在用线路经过的网点', '还没有在用的线路');
+  return everyCovered(nodesInUse(lines, connections, now), (node) => (covered.has(node) ? null : node), '个在用线路经过的网点', '暂无在用的线路');
 }
 
 /** 每条在用线路的各段都挂了成本依据：缺一段，路线规划就停在候选成本未齐，选不出线路。段号从 1 数给人看。 */
@@ -97,7 +97,7 @@ export function lineCostBasisVerdict(lines: readonly NetworkVersionRecord[], now
       return missing.length === 0 ? null : `${code} 第 ${missing.map((index) => index + 1).join('、')} 段`;
     },
     '条在用线路',
-    '还没有在用的线路',
+    '暂无在用的线路',
   );
 }
 
@@ -114,11 +114,11 @@ export interface PolicyWindow {
  * 不算——委托接进来解析时选不中它们。
  */
 export function policyInForceVerdict(rows: readonly PolicyWindow[], now: Date): CheckVerdict {
-  if (rows.length === 0) return { met: false, fact: '还没有' };
+  if (rows.length === 0) return { met: false, fact: '暂无' };
   const windowed = rows.filter((row) => row.effectiveStartsAt !== undefined);
   if (windowed.length === 0) return { met: true, fact: `已有 ${rows.length} 条` };
   const current = windowed.filter((row) => inForce(row.effectiveStartsAt, row.effectiveEndsAt, now)).length;
-  return current > 0 ? { met: true, fact: `此刻在期的 ${current} 条` } : { met: false, fact: `登了 ${rows.length} 条，此刻都不在期` };
+  return current > 0 ? { met: true, fact: `当前生效 ${current} 条` } : { met: false, fact: `已登记 ${rows.length} 条，当前均不在生效期内` };
 }
 
 // —— 第 8 步：清关配置。
@@ -134,7 +134,7 @@ export function nodeZoneVerdict(
   now: Date,
 ): CheckVerdict {
   const covered = new Set(zones.filter((zone) => inForce(zone.appliesFrom, zone.appliesUntil, now)).map((zone) => zone.node));
-  return everyCovered(nodesInUse(lines, connections, now), (node) => (covered.has(node) ? null : node), '个在用线路经过的网点', '还没有在用的线路');
+  return everyCovered(nodesInUse(lines, connections, now), (node) => (covered.has(node) ? null : node), '个在用线路经过的网点', '暂无在用的线路');
 }
 
 type GateKey = Pick<GateRuleKeyRecord, 'scope' | 'action' | 'boundary'>;
@@ -152,9 +152,9 @@ export function gateRulesVerdict(
   weightRules: readonly GateKey[],
   actionLabel: (code: string) => string,
 ): CheckVerdict {
-  if (gates.length === 0) return { met: false, fact: '还没有登放行检查目录' };
+  if (gates.length === 0) return { met: false, fact: '尚未登记放行检查目录' };
   const guarded = new Map(gates.filter((gate) => !gate.notGuarded).map((gate) => [gateKeyOf(gate), gate] as const));
-  if (guarded.size === 0) return { met: true, fact: `登了的 ${gates.length} 份目录都写明不用检查，没有要登规则的步骤` };
+  if (guarded.size === 0) return { met: true, fact: `已登记的 ${gates.length} 份目录均注明无需检查，没有需要登记规则的步骤` };
   const duty = new Set(dutyRules.map(gateKeyOf));
   const weight = new Set(weightRules.map(gateKeyOf));
   return everyCovered(
@@ -181,7 +181,7 @@ export function gateRulesVerdict(
  */
 export function routeStrategyVerdict(lines: readonly NetworkVersionRecord[], strategies: readonly NetworkVersionRecord[], now: Date): CheckVerdict {
   const liveLines = [...inForceByKey(lines, (row) => row.code, now).values()];
-  if (liveLines.length === 0) return { met: false, fact: '还没有在用的线路' };
+  if (liveLines.length === 0) return { met: false, fact: '暂无在用的线路' };
   const live = [...inForceByKey(strategies, (row) => row.code, now).values()];
   const scopes = unique([...liveLines, ...live].flatMap((row) => row.applicableScopes ?? []));
   const naming = (scope: string) => unique(live.filter((strategy) => (strategy.applicableScopes ?? []).includes(scope)).map((strategy) => strategy.code));
@@ -198,7 +198,7 @@ export function routeStrategyVerdict(lines: readonly NetworkVersionRecord[], str
         : `${scope}（${where}同时有 ${matched.length} 份生效：${matched.join('、')}）`;
     },
     '个在用的适用范围',
-    '还没有在用的线路',
+    '暂无在用的线路',
   );
 }
 
@@ -229,8 +229,8 @@ export function singleVersionVerdict(cards: readonly CardInForce[], now: Date): 
     versions.set(card.planId, [...(versions.get(card.planId) ?? []), card.planVersion]);
   }
   const doubled = [...versions.entries()].filter(([, held]) => held.length > 1).sort(([left], [right]) => left.localeCompare(right));
-  if (doubled.length === 0) return { met: true, fact: `在用的 ${versions.size} 个方案各只有一版` };
-  return { met: false, fact: `同时有几版在用：${listed(doubled.map(([plan, held]) => `${plan}（${[...held].sort().join('、')}）`))}` };
+  if (doubled.length === 0) return { met: true, fact: `在用的 ${versions.size} 个方案均只有一个版本` };
+  return { met: false, fact: `多个版本同时在用：${listed(doubled.map(([plan, held]) => `${plan}（${[...held].sort().join('、')}）`))}` };
 }
 
 /** 读回的一版价卡：标识与规范化文档；文档读不到（查无、本构建读不了）时是 undefined。 */
@@ -246,7 +246,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export function amountRoundingVerdict(cards: readonly CardDocument[]): CheckVerdict {
   const refOf = (card: CardDocument) => `${card.planId}@${card.planVersion}`;
   const declared = new Set(cards.filter((card) => isRecord(card.document) && card.document.amountRounding !== undefined).map(refOf));
-  return everyCovered(unique(cards.map(refOf)), (ref) => (declared.has(ref) ? null : ref), '张在用的价卡', '还没有在用的价卡');
+  return everyCovered(unique(cards.map(refOf)), (ref) => (declared.has(ref) ? null : ref), '张在用的价卡', '暂无在用的价卡');
 }
 
 /** 一张价卡会出的计价费用代码：基础运费、各条固定费与附加费规则的码，声明了总额上下限的再加补足与冲减那两个码。 */
@@ -277,7 +277,7 @@ export function receivableAccounts(rows: readonly SettlementParameterRow[]): str
 /** 每个应收结算账户都采用了计费时点（按件或按票任一本）：没采用的账户，它的包裹不发起计费。 */
 export function billingMomentVerdict(rows: readonly SettlementParameterRow[]): CheckVerdict {
   const adopted = new Set([...valuesOf(rows, 'sell-billing-moment-adoption', 'account_id'), ...valuesOf(rows, 'shipment-billing-moment-adoption', 'account_id')]);
-  return everyCovered(receivableAccounts(rows), (account) => (adopted.has(account) ? null : account), '个应收结算账户', '还没有应收结算账户');
+  return everyCovered(receivableAccounts(rows), (account) => (adopted.has(account) ? null : account), '个应收结算账户', '暂无应收结算账户');
 }
 
 /** 合同的一版：对象与版本，与各费用范围的财务控制约定（指名策略即要做控制，带不适用依据即不做）。 */
@@ -308,13 +308,13 @@ export function estimateVerdict(
   policies: readonly ContractSettlementPolicy[],
 ): CheckVerdict {
   const controlled = contracts.filter((contract) => contract.bindings.some((binding) => binding.policyId));
-  if (controlled.length === 0) return { met: true, fact: '在用合同都不做接受前财务控制，不需要' };
+  if (controlled.length === 0) return { met: true, fact: '在用合同均不做接受前财务控制，无需配置' };
   const receivable = fieldsOf(rows, 'settlement-account').filter((fields) => fields.direction === 'RECEIVABLE');
   const adopted = valuesOf(rows, 'pre-acceptance-estimate-adoption', 'account_id');
   const labels = unique(controlled.map((contract) => `${contract.objectId}/${contract.version}`));
   const missing = labels.flatMap((label) => {
     const bound = policies.filter((policy) => policy.contractLabel === label);
-    if (bound.length === 0) return [`${label}（还没有属于它的结算政策）`];
+    if (bound.length === 0) return [`${label}（尚无所属的结算政策）`];
     return unique(bound.map((policy) => policy.objectId)).flatMap((policyId) => {
       const versions = bound.filter((policy) => policy.objectId === policyId);
       const accounts = unique(
@@ -330,11 +330,11 @@ export function estimateVerdict(
           )
           .map((fields) => fields.account_id),
       );
-      if (accounts.length === 0) return [`${label}（结算政策 ${policyId} 还没有应收结算账户）`];
+      if (accounts.length === 0) return [`${label}（结算政策 ${policyId} 尚无应收结算账户）`];
       return accounts.filter((account) => !adopted.has(account)).map((account) => `${account}（合同 ${label}）`);
     });
   });
-  return missing.length === 0 ? { met: true, fact: `${labels.length} 份做财务控制的合同都采用了` } : { met: false, fact: `缺：${listed(missing)}` };
+  return missing.length === 0 ? { met: true, fact: `${labels.length} 份做财务控制的合同均已采用` } : { met: false, fact: `缺：${listed(missing)}` };
 }
 
 /** 在用合同指名的财务控制策略里，有没有一份用到预付冻结。 */
@@ -351,15 +351,15 @@ export function prepaidFreezeRequired(
  * 一笔都没有时每一票都判余额不足。没有预付冻结的控制就不需要。
  */
 export function prepaidBalanceVerdict(prepaidRequired: boolean, scopedReceipts: number): CheckVerdict {
-  if (!prepaidRequired) return { met: true, fact: '在用的财务控制不用预付冻结，不需要' };
-  return scopedReceipts > 0 ? { met: true, fact: `已有 ${scopedReceipts} 笔到账记进客户余额` } : { met: false, fact: '还没有记进客户余额的到账' };
+  if (!prepaidRequired) return { met: true, fact: '在用的财务控制不使用预付冻结，无需配置' };
+  return scopedReceipts > 0 ? { met: true, fact: `已有 ${scopedReceipts} 笔到账记入客户余额` } : { met: false, fact: '暂无记入客户余额的到账' };
 }
 
 /** 在用价卡会出的每个计价费用代码都映射到了本公司的费用项目：没映射的码，费用落不到项目上，确认与对账都走不下去。 */
 export function feeItemMappingVerdict(rows: readonly SettlementParameterRow[], cards: readonly CardDocument[]): CheckVerdict {
   const mapped = valuesOf(rows, 'fee-item-mapping', 'pricing_charge_code');
   const codes = unique(cards.flatMap((card) => chargeCodesOf(card.document)));
-  return everyCovered(codes, (code) => (mapped.has(code) ? null : code), '个在用价卡上的计价费用代码', '还没有在用的价卡');
+  return everyCovered(codes, (code) => (mapped.has(code) ? null : code), '个在用价卡上的计价费用代码', '暂无在用的价卡');
 }
 
 /**
@@ -370,7 +370,7 @@ export function feeItemTermsVerdict(rows: readonly SettlementParameterRow[], car
   const confirmed = valuesOf(rows, 'charge-confirmation-condition', 'fee_item');
   const attributed = valuesOf(rows, 'charge-attribution', 'fee_item');
   const codes = new Set(cards.flatMap((card) => chargeCodesOf(card.document)));
-  if (codes.size === 0) return { met: false, fact: '还没有在用的价卡' };
+  if (codes.size === 0) return { met: false, fact: '暂无在用的价卡' };
   return everyCovered(
     unique(fieldsOf(rows, 'fee-item-mapping').filter((fields) => codes.has(fields.pricing_charge_code)).map((fields) => fields.fee_item)),
     (item) => {
@@ -378,7 +378,7 @@ export function feeItemTermsVerdict(rows: readonly SettlementParameterRow[], car
       return gaps.length === 0 ? null : `${item}（${gaps.join('、')}）`;
     },
     '个在用价卡映射到的费用项目',
-    '在用价卡的计价费用代码还没映射到费用项目',
+    '在用价卡的计价费用代码尚未映射到费用项目',
   );
 }
 
@@ -396,7 +396,7 @@ export function cardCurrencyOf(document: unknown): string | undefined {
 export function operatingConversionVerdict(rows: readonly SettlementParameterRow[], cards: readonly CardDocument[]): CheckVerdict {
   const currencies = unique(cards.map((card) => cardCurrencyOf(card.document)));
   if (currencies.length <= 1) {
-    return { met: true, fact: currencies.length === 0 ? '还没有在用的价卡，不需要' : `在用价卡只有一种币（${currencies[0]}），不需要` };
+    return { met: true, fact: currencies.length === 0 ? '暂无在用的价卡，无需配置' : `在用价卡只有一种币种（${currencies[0]}），无需配置` };
   }
   const conversions = fieldsOf(rows, 'operating-conversion');
   const reporting = unique(conversions.map((fields) => fields.reporting_currency));
@@ -406,7 +406,7 @@ export function operatingConversionVerdict(rows: readonly SettlementParameterRow
     currencies.filter((currency) => !reporting.includes(currency)),
     (currency) => (converted.has(currency) ? null : `${currency}（折 ${reporting.join('、')}）`),
     '种外币',
-    '在用价卡的币都是本位币',
+    '在用价卡的币种均为本位币',
   );
 }
 
@@ -416,7 +416,7 @@ const settlementMomentWords: Record<string, string> = { CONFIRM: '确认费用',
 export function settlementMomentVerdict(rows: readonly SettlementParameterRow[]): CheckVerdict {
   const registered = valuesOf(rows, 'settlement-moment', 'moment');
   const missing = Object.keys(settlementMomentWords).filter((moment) => !registered.has(moment));
-  return missing.length === 0 ? { met: true, fact: '两步都登了' } : { met: false, fact: `缺：${missing.map((moment) => settlementMomentWords[moment]).join('、')}` };
+  return missing.length === 0 ? { met: true, fact: '两个时点均已登记' } : { met: false, fact: `缺：${missing.map((moment) => settlementMomentWords[moment]).join('、')}` };
 }
 
 /** 每个应收结算账户都登了对账安排与对账周期：两样缺一，这个账户出不了对账单。 */
@@ -430,7 +430,7 @@ export function statementVerdict(rows: readonly SettlementParameterRow[]): Check
       return gaps.length === 0 ? null : `${account}（${gaps.join('、')}）`;
     },
     '个应收结算账户',
-    '还没有应收结算账户',
+    '暂无应收结算账户',
   );
 }
 
@@ -458,14 +458,14 @@ export function supplierPayableVerdict(rows: readonly SettlementParameterRow[], 
       return gaps.length === 0 ? null : `${supplier} / ${legalEntity}（${gaps.join('、')}）`;
     },
     '家有协议的供应商',
-    '还没有在用的供应商协议',
+    '暂无在用的供应商协议',
   );
 }
 
 /** 某本册至少登了一行：供应商成本触发、经营口径这类整租户一份的参数。 */
 export function registeredRowsVerdict(rows: readonly SettlementParameterRow[], register: string): CheckVerdict {
   const count = fieldsOf(rows, register).length;
-  return count > 0 ? { met: true, fact: `已登 ${count} 行` } : { met: false, fact: '还没登' };
+  return count > 0 ? { met: true, fact: `已登记 ${count} 项` } : { met: false, fact: '尚未登记' };
 }
 
 // —— 第 5、6 步：产品与渠道。
@@ -492,7 +492,7 @@ export function versionInUse(row: VersionInUseFacts, now: Date): boolean {
 
 /** 在用的至少一版。 */
 export function inUseCountVerdict(rows: readonly unknown[], unit: string): CheckVerdict {
-  return rows.length > 0 ? { met: true, fact: `在用的 ${rows.length} ${unit}` } : { met: false, fact: '还没有在用的' };
+  return rows.length > 0 ? { met: true, fact: `在用的 ${rows.length} ${unit}` } : { met: false, fact: '暂无在用的' };
 }
 
 export interface ProductVersion {
@@ -512,7 +512,7 @@ const formAbsent = (form: string | undefined) => form === undefined || form.trim
  */
 export function productFormVerdict(products: readonly ProductVersion[]): CheckVerdict {
   const missing = new Set(products.filter((product) => formAbsent(product.form)).map(productRefOf));
-  return everyCovered(unique(products.map(productRefOf)), (ref) => (missing.has(ref) ? ref : null), '个在用的服务产品版本', '还没有在用的服务产品');
+  return everyCovered(unique(products.map(productRefOf)), (ref) => (missing.has(ref) ? ref : null), '个在用的服务产品版本', '暂无在用的服务产品');
 }
 
 export interface ProductVersionWindow extends ProductVersion {
@@ -548,8 +548,8 @@ export function productOverlapVerdict(products: readonly ProductVersionWindow[],
       if (Math.max(leftStart, rightStart) < Math.min(leftEnd, rightEnd)) pairs.push(`${left.objectId}@${left.version} 与 ${right.version}`);
     }
   });
-  if (products.length === 0) return { met: false, fact: '还没有在用的服务产品' };
-  return pairs.length === 0 ? { met: true, fact: '每个服务产品此刻与以后都只有一版在用' } : { met: false, fact: `重叠：${listed(pairs)}` };
+  if (products.length === 0) return { met: false, fact: '暂无在用的服务产品' };
+  return pairs.length === 0 ? { met: true, fact: '各服务产品当前及以后均只有一个版本在用' } : { met: false, fact: `重叠：${listed(pairs)}` };
 }
 
 /**
@@ -560,7 +560,7 @@ export function deliveryConditionVerdict(products: readonly ProductVersion[]): C
   const network = products.filter((product) => product.form === 'NETWORK_SERVICE');
   const refOf = (product: ProductVersion) => `${product.objectId}@${product.version}`;
   const declared = new Set(network.filter((product) => product.deliveryConditions !== undefined).map(refOf));
-  return everyCovered(unique(network.map(refOf)), (ref) => (declared.has(ref) ? null : ref), '个在用的网络服务产品版本', '还没有在用的网络服务产品');
+  return everyCovered(unique(network.map(refOf)), (ref) => (declared.has(ref) ? null : ref), '个在用的网络服务产品版本', '暂无在用的网络服务产品');
 }
 
 export interface ChannelMapping {
@@ -578,11 +578,11 @@ export function mappedChannels(mappings: readonly ChannelMapping[], now: Date): 
 /** 每个在用的面单渠道服务产品都有此刻生效、列了渠道的产品渠道设置：没有的产品择优无从选起，面单出不来。 */
 export function productChannelVerdict(products: readonly ProductVersion[], mappings: readonly ChannelMapping[], now: Date): CheckVerdict {
   const labelProducts = unique(products.filter((product) => product.form === 'LABEL_CHANNEL_SERVICE').map((product) => product.objectId));
-  if (labelProducts.length === 0) return { met: true, fact: '没有在用的面单渠道服务产品，不需要' };
+  if (labelProducts.length === 0) return { met: true, fact: '暂无在用的面单渠道服务产品，无需配置' };
   const mapped = new Set(
     mappings.filter((mapping) => mapping.channels.length > 0 && inForce(mapping.effectiveStartsAt, mapping.effectiveEndsAt, now)).map((mapping) => mapping.productObjectId),
   );
-  return everyCovered(labelProducts, (product) => (mapped.has(product) ? null : product), '个面单渠道服务产品', '还没有在用的面单渠道服务产品');
+  return everyCovered(labelProducts, (product) => (mapped.has(product) ? null : product), '个面单渠道服务产品', '暂无在用的面单渠道服务产品');
 }
 
 export interface AccountUse {
@@ -595,9 +595,9 @@ export interface AccountUse {
 /** 产品渠道设置里的每个渠道都有此刻生效的账号使用授权：出面单要用某个账号，没有授权的渠道参不了择优。 */
 export function accountUseVerdict(mappings: readonly ChannelMapping[], uses: readonly AccountUse[], now: Date): CheckVerdict {
   const channels = mappedChannels(mappings, now);
-  if (channels.length === 0) return { met: true, fact: '产品渠道设置里还没有渠道，不需要' };
+  if (channels.length === 0) return { met: true, fact: '产品渠道设置中暂无渠道，无需配置' };
   const granted = new Set(uses.filter((use) => use.status === 'PUBLISHED' && inForce(use.effectiveStartsAt, use.effectiveEndsAt, now)).map((use) => use.channel));
-  return everyCovered(channels, (channel) => (granted.has(channel) ? null : channel), '个渠道', '产品渠道设置里还没有渠道');
+  return everyCovered(channels, (channel) => (granted.has(channel) ? null : channel), '个渠道', '产品渠道设置中暂无渠道');
 }
 
 /** 产品渠道设置里的每个渠道都在某份择优取数里是一个候选：取数说明凭哪条授权、哪份协议、哪张采购价卡比价，没有就比不了。 */
@@ -607,9 +607,9 @@ export function sourcingVerdict(
   now: Date,
 ): CheckVerdict {
   const channels = mappedChannels(mappings, now);
-  if (channels.length === 0) return { met: true, fact: '产品渠道设置里还没有渠道，不需要' };
+  if (channels.length === 0) return { met: true, fact: '产品渠道设置中暂无渠道，无需配置' };
   const sourced = new Set(sourcings.flatMap((row) => row.candidates.map((candidate) => candidate.candidate)));
-  return everyCovered(channels, (channel) => (sourced.has(channel) ? null : channel), '个渠道', '产品渠道设置里还没有渠道');
+  return everyCovered(channels, (channel) => (sourced.has(channel) ? null : channel), '个渠道', '产品渠道设置中暂无渠道');
 }
 
 // —— 第 9 步：分诊。
@@ -620,8 +620,8 @@ export function triageRuleVerdict(
   now: Date,
 ): CheckVerdict {
   const live = rules.filter((rule) => rule.entries.length > 0 && inForce(rule.effectiveFrom, rule.effectiveTo, now));
-  if (live.length > 0) return { met: true, fact: `生效的 ${live.length} 版` };
-  return { met: false, fact: rules.length > 0 ? `登了 ${rules.length} 版，此刻没有一版生效` : '还没登' };
+  if (live.length > 0) return { met: true, fact: `当前生效 ${live.length} 版` };
+  return { met: false, fact: rules.length > 0 ? `已登记 ${rules.length} 版，当前均未生效` : '尚未登记' };
 }
 
 // —— 第 11 步：签收包裹走过的运输段。
@@ -638,8 +638,8 @@ export function deliveredSegmentAdoptionVerdict(
   const pending = new Set(unadopted);
   const missing = unique(participations.filter((row) => pending.has(row.segment) && delivered.has(row.object)).map((row) => row.segment));
   if (missing.length > 0)
-    return { met: false, fact: `这些段还没采用委托也没声明自营：${listed(missing)}；去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营` };
-  return { met: true, fact: pending.size === 0 ? '运输段都采用了运输委托或声明了本公司自营' : '签收包裹走过的段都采用了委托或声明了自营' };
+    return { met: false, fact: `缺：${listed(missing)}` };
+  return { met: true, fact: pending.size === 0 ? '各运输段均已采用运输委托或声明本公司自营' : '已签收包裹经过的运输段均已采用委托或声明自营' };
 }
 
 // —— 看得见与看不见。

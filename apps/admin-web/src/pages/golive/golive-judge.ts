@@ -43,15 +43,15 @@ export function checkStateText(state: CheckState): string {
     case 'loading':
       return '正在读取…';
     case 'met':
-      return state.fact ?? '已做到';
+      return state.fact ?? '已完成';
     case 'unmet':
-      return state.fact ?? '还没做';
+      return state.fact ?? '未完成';
     case 'unconfigured':
-      return '这项数据的接入还没配置好，判断不了';
+      return '该项数据的接入尚未配置，无法判断';
     case 'denied':
-      return '你的账号看不到这一项，判断不了；换有查看权限的账号再看';
+      return '当前账号无权查看此项，无法判断；请换用有查看权限的账号';
     case 'unavailable':
-      return '这次没有读到，稍后刷新再看';
+      return '本次未读取到，请稍后重新判断';
   }
 }
 
@@ -75,10 +75,10 @@ export function stepStateOf(checks: readonly JudgedCheck[]): StepState {
 }
 
 export const stepStateLabels: Record<StepState, string> = {
-  loading: '正在判断',
+  loading: '判断中',
   done: '已完成',
-  todo: '待做',
-  unknown: '判断不了',
+  todo: '未完成',
+  unknown: '无法判断',
 };
 
 /**
@@ -120,15 +120,108 @@ export function nextStepSentence(step: {
         const fact = check.state.kind === 'unmet' ? check.state.fact : undefined;
         return fact ? `${check.label}（${fact}）` : check.label;
       });
-      return `还差：${items.join('；')}。`;
+      return `未完成：${items.join('；')}。`;
     }
     case 'unknown': {
       const hidden = required.filter((check) => check.state.kind !== 'met').map((check) => check.label);
-      return `这几项判断不了：${hidden.join('；')}。多半是你的账号看不到这些数据，换有查看权限的账号再看，或请管理员给你加上查阅授予。`;
+      return `以下各项无法判断：${hidden.join('；')}。通常是当前账号无权查看这些数据，请换用有查看权限的账号，或请管理员添加查阅授予。`;
     }
     case 'loading':
-      return '正在判断这一步…';
+      return '正在判断此步骤…';
     case 'done':
-      return '这一步已经做完。';
+      return '此步骤已完成。';
   }
+}
+
+/** 一步里必做判据的点数：做到、读口答了没做到、读不到、还在读各几项。可选的不数。 */
+export interface CheckTally {
+  required: number;
+  met: number;
+  unmet: number;
+  hidden: number;
+  loading: number;
+}
+
+export function checkTallyOf(checks: readonly JudgedCheck[]): CheckTally {
+  const tally: CheckTally = { required: 0, met: 0, unmet: 0, hidden: 0, loading: 0 };
+  for (const check of checks) {
+    if (check.optional) continue;
+    tally.required += 1;
+    if (check.state.kind === 'met') tally.met += 1;
+    else if (check.state.kind === 'unmet') tally.unmet += 1;
+    else if (check.state.kind === 'loading') tally.loading += 1;
+    else tally.hidden += 1;
+  }
+  return tally;
+}
+
+/** 各步合计还有几项必做的没做到。只数读口答了「没做到」的；读不到的不是没做，不数进来催人。 */
+export function outstandingOf(steps: readonly { checks: readonly JudgedCheck[] }[]): number {
+  return steps.reduce((sum, step) => sum + checkTallyOf(step.checks).unmet, 0);
+}
+
+const openers = '（(【[';
+const closers = '）)】]';
+
+/** 判据没做到时列得出逐项的几种句式：句首的引子 → 页面上的说法。写法出自 golive-verdicts.ts。 */
+const listLeads: readonly (readonly [string, string])[] = [
+  ['缺：', '缺少'],
+  ['重叠：', '版本重叠'],
+  ['多个版本同时在用：', '多个版本同时在用'],
+];
+
+/**
+ * 把判据没做到时那一句「缺：A、B 等 7 个」拆成逐项，页面一项一行地列——缺的常是带括注的长编码，挤在一句里读不下来。
+ * 括号里的顿号不拆（「甲（应付账户、审核授权）」是一项）；句尾的「等 N 个」是总数，列出来的只是前几个。不是 listLeads
+ * 那几种引子开头的事实（「已登记 0 项」「暂无」）答 null，原样显示。
+ */
+export function missingItemsOf(fact: string | undefined): { lead: string; items: string[]; total: number } | null {
+  const matched = fact === undefined ? undefined : listLeads.find(([opener]) => fact.startsWith(opener));
+  if (fact === undefined || matched === undefined) return null;
+  let body = fact.slice(matched[0].length);
+  let total: number | null = null;
+  const tail = /^(.*) 等 (\d+) 个$/s.exec(body);
+  if (tail) {
+    body = tail[1] ?? '';
+    total = Number(tail[2]);
+  }
+  const items: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const char of body) {
+    if (openers.includes(char)) depth += 1;
+    else if (closers.includes(char)) depth = Math.max(0, depth - 1);
+    if (char === '、' && depth === 0) {
+      if (current.trim() !== '') items.push(current.trim());
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim() !== '') items.push(current.trim());
+  if (items.length === 0) return null;
+  return { lead: matched[1], items, total: total ?? items.length };
+}
+
+/**
+ * 缺的那一项常是「对象（缺什么或为什么）」：拆成两格，页面把对象与括注分两栏排。括注只认句尾那一对、且配得上对的括号；
+ * 没有括注、或整项就是一对括号的，detail 答 null。
+ */
+export function missingItemParts(item: string): { subject: string; detail: string | null } {
+  const last = item[item.length - 1];
+  if (last === undefined || !closers.includes(last)) return { subject: item, detail: null };
+  let depth = 0;
+  for (let at = item.length - 1; at >= 0; at -= 1) {
+    const char = item[at] ?? '';
+    if (closers.includes(char)) depth += 1;
+    else if (openers.includes(char)) {
+      depth -= 1;
+      if (depth === 0) {
+        const subject = item.slice(0, at).trim();
+        const detail = item.slice(at + 1, -1).trim();
+        return subject === '' || detail === '' ? { subject: item, detail: null } : { subject, detail };
+      }
+    }
+  }
+  return { subject: item, detail: null };
 }

@@ -11,6 +11,8 @@ export interface JudgedCheck {
   label: string;
   page: string;
   optional?: boolean;
+  why?: string;
+  how?: string;
   state: CheckState;
 }
 
@@ -36,6 +38,8 @@ function judged(step: GoLiveStep, states: readonly CheckState[]): JudgedStep {
     label: check.label,
     page: check.page,
     optional: check.optional,
+    why: check.why,
+    how: check.how,
     state: states[index] ?? { kind: 'loading' as const },
   }));
   return { step, checks, state: stepStateOf(checks), page: nextPageOf(checks, step.pages[0]) };

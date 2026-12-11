@@ -50,20 +50,20 @@ test('第 5 步的判据按依赖排：合同之后是结算政策与客户服�
     stepNumbered(5).checks.map((check) => [check.label, check.page, check.optional ?? false]),
     [
       ['至少一个服务产品已发布', 'service-products', false],
-      ['每个在用的服务产品版本都登了服务形态', 'service-products', false],
-      ['每个在用的网络服务产品版本都声明了交付条件', 'service-products', false],
-      ['没有同一服务产品两版同时在用（发了新版要到服务产品页收尾旧版）', 'service-products', false],
+      ['每个在用的服务产品版本都已登记服务形态', 'service-products', false],
+      ['每个在用的网络服务产品版本都已声明交付条件', 'service-products', false],
+      ['同一服务产品没有两个版本同时在用', 'service-products', false],
       ['接受前财务控制已发布', 'commercial-policies', false],
-      ['价格政策已登', 'commercial-policies', false],
+      ['价格政策已登记', 'commercial-policies', false],
       ['授权规则已发布', 'commercial-policies', false],
       ['至少一份客户合同已生效', 'party-contracts', false],
       ['结算政策已发布', 'commercial-policies', false],
       ['客户服务规则已发布', 'commercial-policies', false],
-      ['接单规则包已登', 'commercial-policies', false],
-      ['每个在用的客户账户都登了解析键', 'party-contracts', false],
+      ['接单规则包已登记', 'commercial-policies', false],
+      ['每个在用的客户账户都已登记解析键', 'party-contracts', false],
       ['至少一份供应商协议已发布', 'supplier-agreements', false],
       ['每个在用的面单渠道服务产品都有生效的产品渠道设置', 'channel-product-catalog', false],
-      ['产品渠道设置里的每个渠道都有生效的账号使用授权', 'channel-product-catalog', false],
+      ['产品渠道设置中的每个渠道都有生效的账号使用授权', 'channel-product-catalog', false],
     ],
   );
 });
@@ -72,7 +72,7 @@ test('登完规则包、还没给账户登解析键时，第 5 步领去合同�
   const checks = stepNumbered(5).checks.map((check) => ({
     page: check.page,
     optional: check.optional,
-    state: ['每个在用的客户账户都登了解析键', '至少一份供应商协议已发布', '每个在用的面单渠道服务产品都有生效的产品渠道设置'].includes(check.label) ? unmet : met,
+    state: ['每个在用的客户账户都已登记解析键', '至少一份供应商协议已发布', '每个在用的面单渠道服务产品都有生效的产品渠道设置'].includes(check.label) ? unmet : met,
   }));
   equal(nextPageOf(checks, stepNumbered(5).pages[0]), 'party-contracts');
 });
@@ -81,26 +81,26 @@ const effective = (accountId: string) => ({ accountId, status: 'EFFECTIVE' });
 const retired = (accountId: string) => ({ accountId, status: 'DEACTIVATED' });
 
 test('解析键要每个在用的客户账户都登了才算做到，一个在用账户都没有不算', () => {
-  deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01')], []), { met: false, fact: '1 个在用的客户账户里 0 个登了解析键' });
+  deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01')], []), { met: false, fact: '1 个在用的客户账户中 0 个已登记解析键' });
   deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01'), effective('SYN-ACCOUNT-02')], [{ customerAccountId: 'SYN-ACCOUNT-01' }]), {
     met: false,
-    fact: '2 个在用的客户账户里 1 个登了解析键',
+    fact: '2 个在用的客户账户中 1 个已登记解析键',
   });
   deepEqual(
     resolutionKeyVerdict([effective('SYN-ACCOUNT-01'), effective('SYN-ACCOUNT-02')], [{ customerAccountId: 'SYN-ACCOUNT-01' }, { customerAccountId: 'SYN-ACCOUNT-02' }]),
-    { met: true, fact: '2 个在用的客户账户里 2 个登了解析键' },
+    { met: true, fact: '2 个在用的客户账户中 2 个已登记解析键' },
   );
-  deepEqual(resolutionKeyVerdict([], []), { met: false, fact: '0 个在用的客户账户里 0 个登了解析键' });
+  deepEqual(resolutionKeyVerdict([], []), { met: false, fact: '0 个在用的客户账户中 0 个已登记解析键' });
 });
 
 test('停用的账户不计入：没登键的停用账户不卡这一步，停用账户登过的键也不顶在用账户的数', () => {
   deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01'), retired('SYN-ACCOUNT-02')], [{ customerAccountId: 'SYN-ACCOUNT-01' }]), {
     met: true,
-    fact: '1 个在用的客户账户里 1 个登了解析键',
+    fact: '1 个在用的客户账户中 1 个已登记解析键',
   });
   deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01'), retired('SYN-ACCOUNT-02')], [{ customerAccountId: 'SYN-ACCOUNT-02' }]), {
     met: false,
-    fact: '1 个在用的客户账户里 0 个登了解析键',
+    fact: '1 个在用的客户账户中 0 个已登记解析键',
   });
   deepEqual(effectiveAccountConditions.filters.status, ['EFFECTIVE']);
 });
@@ -113,11 +113,11 @@ test('空租户做完规则、还没签合同时，第 5 步先领去合同页�
       '至少一份客户合同已生效',
       '结算政策已发布',
       '客户服务规则已发布',
-      '接单规则包已登',
-      '每个在用的客户账户都登了解析键',
+      '接单规则包已登记',
+      '每个在用的客户账户都已登记解析键',
       '至少一份供应商协议已发布',
       '每个在用的面单渠道服务产品都有生效的产品渠道设置',
-      '产品渠道设置里的每个渠道都有生效的账号使用授权',
+      '产品渠道设置中的每个渠道都有生效的账号使用授权',
     ].includes(check.label)
       ? unmet
       : met,
@@ -141,55 +141,55 @@ const labelsOf = (number: number) => stepNumbered(number).checks.map((check) => 
 
 test('第 6、7、8、9 步各补的判据：方案单版、金额取整与择优取数排在成本价卡之后，网点日历与成本依据排在线路之后', () => {
   deepEqual(labelsOf(6).slice(3, 6), [
-    ['没有哪个价格方案同时有两版在用', 'price-card-catalog', false],
-    ['每张在用的价卡都声明了金额取整', 'price-card-catalog', false],
-    ['产品渠道设置里的每个渠道都在择优取数里有一个候选', 'channel-selection-decisions', false],
+    ['同一价格方案没有两个版本同时在用', 'price-card-catalog', false],
+    ['每张在用的价卡都已声明金额取整', 'price-card-catalog', false],
+    ['产品渠道设置中的每个渠道都已列为择优取数的候选', 'channel-selection-decisions', false],
   ]);
   deepEqual(labelsOf(7).slice(4), [
-    ['在用线路与路线策略的每个适用范围都取得到唯一一份生效的路线策略', 'network-catalog', false],
-    ['在用线路经过的每个网点都登了服务日历', 'network-catalog', false],
-    ['每条在用线路的各段都挂了成本依据', 'network-catalog', false],
+    ['每个适用范围都能取到唯一一份生效的路线策略', 'network-catalog', false],
+    ['在用线路经过的每个网点都已登记服务日历', 'network-catalog', false],
+    ['每条在用线路的各段都已关联成本依据', 'network-catalog', false],
   ]);
   deepEqual(labelsOf(8).slice(3), [
-    ['海关结果的解释规则已登', 'compliance-rules', false],
-    ['放行检查（门禁条件）目录已登', 'customs-restrictions', false],
-    ['要等放行的每一步都登了税费付款与毛重差异两条规则', 'customs-restrictions', false],
-    ['在用线路经过的每个网点都登了关务区域', 'customs-ports-paths', false],
+    ['「海关回执怎么读」规则已登记', 'compliance-rules', false],
+    ['放行检查目录已登记', 'customs-restrictions', false],
+    ['需等待放行的每个作业步骤都已登记税费付款规则与毛重差异规则', 'customs-restrictions', false],
+    ['在用线路经过的每个网点都已登记关务区域', 'customs-ports-paths', false],
   ]);
   // 关务区域与两条规则有了读口，不再留给人核。
   equal(stepNumbered(8).manual, undefined);
   deepEqual(labelsOf(9).slice(0, 2), [
-    ['承运商事件的状态归类（里程碑映射）已登', 'tracking-judgment-rules', false],
-    ['分诊规则此刻有一版生效', 'tracking-judgment-rules', false],
+    ['状态归类规则已登记', 'tracking-judgment-rules', false],
+    ['异常分流规则有一个版本正在生效', 'tracking-judgment-rules', false],
   ]);
 });
 
 test('第 10 步拆成逐本参数的判据，每项都必做，信用状况没有读口留给人核', () => {
   deepEqual(labelsOf(10), [
     ['至少一台扫描设备在用', 'work-devices', false],
-    ['至少一个结算账户', 'settlement-parameters', false],
-    ['每个应收结算账户都采用了计费时点', 'settlement-parameters', false],
-    ['要做接受前财务控制的客户，应收结算账户都采用了受理前估价', 'settlement-parameters', false],
-    ['财务控制用到预付冻结时，已有到账记进客户余额', 'settlement-application', false],
-    ['在用价卡上的每个计价费用代码都映射到了费用项目', 'settlement-parameters', false],
-    ['在用价卡映射到的每个费用项目都登了确认条件与归属日', 'settlement-parameters', false],
-    ['结算时点「确认费用」与「截单出账」都已登', 'settlement-parameters', false],
-    ['每个应收结算账户都登了对账安排与对账周期', 'settlement-parameters', false],
-    ['每家有协议的供应商都登了应付账户、审核授权与升级上限', 'settlement-parameters', false],
-    ['供应商成本触发已登', 'settlement-parameters', false],
+    ['至少开立一个结算账户', 'settlement-parameters', false],
+    ['每个应收结算账户都已采用计费时点', 'settlement-parameters', false],
+    ['做接受前财务控制的客户，其应收结算账户都已采用受理前估价', 'settlement-parameters', false],
+    ['财务控制使用预付冻结时，已有到账记入客户余额', 'settlement-application', false],
+    ['在用价卡上的每个计价费用代码都已映射到费用项目', 'settlement-parameters', false],
+    ['在用价卡映射到的每个费用项目都已登记确认条件与归属日', 'settlement-parameters', false],
+    ['结算时点「确认费用」与「截单出账」都已登记', 'settlement-parameters', false],
+    ['每个应收结算账户都已登记对账安排与对账周期', 'settlement-parameters', false],
+    ['每家有协议的供应商都已登记应付账户、审核授权与升级上限', 'settlement-parameters', false],
+    ['供应商成本触发已登记', 'settlement-parameters', false],
     ['经营口径已采用', 'settlement-parameters', false],
-    ['在用价卡不止一种币时，每种外币都登了本位币换算', 'settlement-parameters', false],
+    ['在用价卡涉及多种币种时，每种外币都已登记本位币换算', 'settlement-parameters', false],
   ]);
   equal(stepNumbered(10).manual?.some((line) => line.includes('信用状况')), true);
 });
 
 test('第 11 步从运单走到签收：出面单、收寄排在签收之前，签收之后看走过的段采用了运输委托或声明了自营', () => {
   deepEqual(labelsOf(11), [
-    ['至少一票运单已接受并有运单号', 'shipment-request-inquiry', false],
-    ['至少一张面单已出（面单交易成功）', 'label-transactions', false],
-    ['至少一件包裹已收寄（收寄已形成）', 'node-operations-review', false],
+    ['至少一票运单已受理并取得运单号', 'shipment-request-inquiry', false],
+    ['至少一张面单已成功出单', 'label-transactions', false],
+    ['至少一件包裹已收寄', 'node-operations-review', false],
     ['至少一件包裹已签收', 'transport-fulfillment-review', false],
-    ['签收包裹走过的运输段都采用了运输委托或声明了本公司自营', 'transport-fulfillment-review', false],
+    ['已签收包裹经过的运输段都已采用运输委托或声明本公司自营', 'transport-fulfillment-review', false],
   ]);
 });
 
@@ -214,8 +214,8 @@ test('网点日历只看在用线路此刻那一版连接的两端；过期的�
   ];
   deepEqual(nodeCalendarVerdict(lines, connections, calendars, now), { met: false, fact: '缺：SYN-NODE-B、SYN-NODE-C' });
   const complete = [...calendars, { version: 2, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-B' }, { version: 1, effectiveFrom: since, targetKind: 'NODE', targetCode: 'SYN-NODE-C' }];
-  deepEqual(nodeCalendarVerdict(lines, connections, complete, now), { met: true, fact: '3 个在用线路经过的网点都齐了' });
-  deepEqual(nodeCalendarVerdict([], connections, complete, now), { met: false, fact: '还没有在用的线路' });
+  deepEqual(nodeCalendarVerdict(lines, connections, complete, now), { met: true, fact: '3 个在用线路经过的网点均已齐备' });
+  deepEqual(nodeCalendarVerdict([], connections, complete, now), { met: false, fact: '暂无在用的线路' });
 });
 
 test('成本依据逐段对：缺哪条线路的第几段就说哪一段', () => {
@@ -236,14 +236,14 @@ const card = (planId: string, planVersion: string, extra: Partial<{ effectiveTo:
 test('同一方案两版同时在用要报；退役、截止或过期的那版不算', () => {
   deepEqual(singleVersionVerdict([card('SYN-PLAN-01', 'v1'), card('SYN-PLAN-01', 'v2'), card('SYN-PLAN-02', 'v1')], now), {
     met: false,
-    fact: '同时有几版在用：SYN-PLAN-01（v1、v2）',
+    fact: '多个版本同时在用：SYN-PLAN-01（v1、v2）',
   });
   deepEqual(
     singleVersionVerdict(
       [card('SYN-PLAN-01', 'v1', { retiredAt: '2026-12-01T00:00:00Z' }), card('SYN-PLAN-01', 'v2'), card('SYN-PLAN-02', 'v1', { effectiveTo: '2026-12-01T00:00:00Z' }), card('SYN-PLAN-02', 'v2')],
       now,
     ),
-    { met: true, fact: '在用的 2 个方案各只有一版' },
+    { met: true, fact: '在用的 2 个方案均只有一个版本' },
   );
 });
 
@@ -260,7 +260,7 @@ test('金额取整与费用项目映射都看价卡文档：缺取整的卡、�
     met: false,
     fact: '缺：MINIMUM_CHARGE、SYN_HANDLING',
   });
-  deepEqual(feeItemMappingVerdict([], []), { met: false, fact: '还没有在用的价卡' });
+  deepEqual(feeItemMappingVerdict([], []), { met: false, fact: '暂无在用的价卡' });
 });
 
 const row = (register: string, fields: Record<string, string>): SettlementParameterRow => ({ register, fields });
@@ -277,7 +277,7 @@ test('应收结算账户逐个对计费时点、对账安排与对账周期；�
   ];
   deepEqual(billingMomentVerdict(rows), { met: false, fact: '缺：SYN-SA-02' });
   deepEqual(statementVerdict(rows), { met: false, fact: '缺：SYN-SA-01（对账周期）、SYN-SA-02（对账安排）' });
-  deepEqual(billingMomentVerdict([]), { met: false, fact: '还没有应收结算账户' });
+  deepEqual(billingMomentVerdict([]), { met: false, fact: '暂无应收结算账户' });
 });
 
 test('在用价卡映射到的费用项目逐个对确认条件与归属日，结算时点两步都要登', () => {
@@ -294,10 +294,10 @@ test('在用价卡映射到的费用项目逐个对确认条件与归属日，�
   const cards = [{ planId: 'SYN-PLAN-01', planVersion: 'v1', document: { baseChargeCode: 'SYN_FREIGHT', rules: [{ code: 'SYN_HANDLING' }] } }];
   // 映射里还有、在用价卡已不出的 SYN-FEE-09 不挡。
   deepEqual(feeItemTermsVerdict(rows, cards), { met: false, fact: '缺：SYN-FEE-02（归属日）' });
-  deepEqual(feeItemTermsVerdict(rows, []), { met: false, fact: '还没有在用的价卡' });
-  deepEqual(feeItemTermsVerdict([], cards), { met: false, fact: '在用价卡的计价费用代码还没映射到费用项目' });
+  deepEqual(feeItemTermsVerdict(rows, []), { met: false, fact: '暂无在用的价卡' });
+  deepEqual(feeItemTermsVerdict([], cards), { met: false, fact: '在用价卡的计价费用代码尚未映射到费用项目' });
   deepEqual(settlementMomentVerdict(rows), { met: false, fact: '缺：截单出账' });
-  deepEqual(settlementMomentVerdict([...rows, row('settlement-moment', { moment: 'CUT_OFF' })]), { met: true, fact: '两步都登了' });
+  deepEqual(settlementMomentVerdict([...rows, row('settlement-moment', { moment: 'CUT_OFF' })]), { met: true, fact: '两个时点均已登记' });
 });
 
 test('受理前估价照接受时的作用域认账户：合同→属于它的结算政策→（法人、相对方、币种、政策）对上的应收账户；相对方是客户参与方，不是客户账户', () => {
@@ -332,11 +332,11 @@ test('受理前估价照接受时的作用域认账户：合同→属于它的�
   ];
   deepEqual(estimateVerdict(rows, contracts, policies), {
     met: false,
-    fact: '缺：SYN-CONTRACT-02/v1（结算政策 SYN-SETTLE-02 还没有应收结算账户）、SYN-CONTRACT-03/v1（还没有属于它的结算政策）',
+    fact: '缺：SYN-CONTRACT-02/v1（结算政策 SYN-SETTLE-02 尚无应收结算账户）、SYN-CONTRACT-03/v1（尚无所属的结算政策）',
   });
-  deepEqual(estimateVerdict(rows, contracts.slice(0, 1), policies), { met: true, fact: '1 份做财务控制的合同都采用了' });
+  deepEqual(estimateVerdict(rows, contracts.slice(0, 1), policies), { met: true, fact: '1 份做财务控制的合同均已采用' });
   deepEqual(estimateVerdict(rows.slice(0, 1), contracts.slice(0, 1), policies), { met: false, fact: '缺：SYN-SA-01（合同 SYN-CONTRACT-01/v1）' });
-  deepEqual(estimateVerdict(rows, [contracts[3]], policies), { met: true, fact: '在用合同都不做接受前财务控制，不需要' });
+  deepEqual(estimateVerdict(rows, [contracts[3]], policies), { met: true, fact: '在用合同均不做接受前财务控制，无需配置' });
 });
 
 test('预付冻结只在合同指名的策略用到时才要到账', () => {
@@ -346,8 +346,8 @@ test('预付冻结只在合同指名的策略用到时才要到账', () => {
   const unbound = { objectId: 'SYN-FIN-CONTROL-09', content: { controls: [{ control: 'PREPAID_FREEZE' }] } };
   equal(prepaidFreezeRequired(contracts, [prepaid]), true);
   equal(prepaidFreezeRequired(contracts, [credit, unbound]), false);
-  deepEqual(prepaidBalanceVerdict(true, 0), { met: false, fact: '还没有记进客户余额的到账' });
-  deepEqual(prepaidBalanceVerdict(false, 0), { met: true, fact: '在用的财务控制不用预付冻结，不需要' });
+  deepEqual(prepaidBalanceVerdict(true, 0), { met: false, fact: '暂无记入客户余额的到账' });
+  deepEqual(prepaidBalanceVerdict(false, 0), { met: true, fact: '在用的财务控制不使用预付冻结，无需配置' });
 });
 
 test('有协议的供应商按签约主体逐家对应付账户、审核授权与升级上限；正文没登的协议不算', () => {
@@ -366,10 +366,10 @@ test('每个在用的服务产品版本都要登形态，没登的照「产品@�
     { objectId: 'SYN-PROD-LABEL', version: 'v1', form: 'LABEL_CHANNEL_SERVICE' },
   ];
   deepEqual(productFormVerdict(products), { met: false, fact: '缺：SYN-PROD-CN-SG@v2' });
-  deepEqual(productFormVerdict(products.filter((product) => product.form)), { met: true, fact: '2 个在用的服务产品版本都齐了' });
-  deepEqual(productFormVerdict([]), { met: false, fact: '还没有在用的服务产品' });
+  deepEqual(productFormVerdict(products.filter((product) => product.form)), { met: true, fact: '2 个在用的服务产品版本均已齐备' });
+  deepEqual(productFormVerdict([]), { met: false, fact: '暂无在用的服务产品' });
   // v2 没登形态也没声明交付条件：交付条件那项只数登了网络服务的 v1，缺口由形态那项报。
-  deepEqual(deliveryConditionVerdict([...products, { objectId: 'SYN-PROD-NEW', version: 'v1' }]), { met: true, fact: '1 个在用的网络服务产品版本都齐了' });
+  deepEqual(deliveryConditionVerdict([...products, { objectId: 'SYN-PROD-NEW', version: 'v1' }]), { met: true, fact: '1 个在用的网络服务产品版本均已齐备' });
 });
 
 test('同一服务产品两版同时在用要点名那一对；截止过、退役了或区间不相交的不算', () => {
@@ -379,7 +379,7 @@ test('同一服务产品两版同时在用要点名那一对；截止过、退�
   deepEqual(productOverlapVerdict([v1, v2], now), { met: false, fact: '重叠：SYN-PROD-CN-SG@v1 与 v2' });
   deepEqual(productOverlapVerdict([{ ...v1, selectionEndsAt: v2.effectiveStartsAt }, v2], now), {
     met: true,
-    fact: '每个服务产品此刻与以后都只有一版在用',
+    fact: '各服务产品当前及以后均只有一个版本在用',
   });
   deepEqual(productOverlapVerdict([{ ...v1, retiredAt: '2026-12-09T00:00:00Z' }, { ...v2, effectiveStartsAt: v1.effectiveStartsAt }], now).met, true);
   deepEqual(productOverlapVerdict([v1, { ...v2, scope: 'SYN-SCOPE-02' }], now).met, true, '另一范围的同号产品不算同一产品');
@@ -397,7 +397,7 @@ test('交付条件只问网络服务产品；面单渠道产品要有生效且�
     { productObjectId: 'SYN-PROD-LABEL', channels: ['SYN-CHANNEL-01', 'SYN-CHANNEL-02'], effectiveStartsAt: since },
     { productObjectId: 'SYN-PROD-NET', channels: ['SYN-CHANNEL-03'], effectiveStartsAt: since, effectiveEndsAt: '2026-12-01T00:00:00Z' },
   ];
-  deepEqual(productChannelVerdict(products, mappings, now), { met: true, fact: '1 个面单渠道服务产品都齐了' });
+  deepEqual(productChannelVerdict(products, mappings, now), { met: true, fact: '1 个面单渠道服务产品均已齐备' });
   deepEqual(productChannelVerdict(products, [{ ...mappings[0], channels: [] }], now), { met: false, fact: '缺：SYN-PROD-LABEL' });
   const uses = [
     { channel: 'SYN-CHANNEL-01', status: 'PUBLISHED', effectiveStartsAt: since },
@@ -405,24 +405,24 @@ test('交付条件只问网络服务产品；面单渠道产品要有生效且�
   ];
   deepEqual(accountUseVerdict(mappings, uses, now), { met: false, fact: '缺：SYN-CHANNEL-02' });
   deepEqual(sourcingVerdict(mappings, [{ candidates: [{ candidate: 'SYN-CHANNEL-02' }] }], now), { met: false, fact: '缺：SYN-CHANNEL-01' });
-  deepEqual(sourcingVerdict([], [], now), { met: true, fact: '产品渠道设置里还没有渠道，不需要' });
+  deepEqual(sourcingVerdict([], [], now), { met: true, fact: '产品渠道设置中暂无渠道，无需配置' });
 });
 
 test('分诊规则要有一版此刻生效且有条目', () => {
-  deepEqual(triageRuleVerdict([{ effectiveFrom: '2027-01-01T00:00:00Z', entries: [{}] }], now), { met: false, fact: '登了 1 版，此刻没有一版生效' });
-  deepEqual(triageRuleVerdict([{ effectiveFrom: since, entries: [{}] }], now), { met: true, fact: '生效的 1 版' });
+  deepEqual(triageRuleVerdict([{ effectiveFrom: '2027-01-01T00:00:00Z', entries: [{}] }], now), { met: false, fact: '已登记 1 版，当前均未生效' });
+  deepEqual(triageRuleVerdict([{ effectiveFrom: since, entries: [{}] }], now), { met: true, fact: '当前生效 1 版' });
 });
 
-test('签收包裹走过的段没采用委托就点名那几段与去处；没签收的包裹走的段不算', () => {
+test('签收包裹走过的段没采用委托就点名那几段；没签收的包裹走的段不算', () => {
   const participations = [
     { segment: 'SYN-SEG-LH', object: 'SYN-PARCEL-01' },
     { segment: 'SYN-SEG-SG', object: 'SYN-PARCEL-02' },
   ];
   deepEqual(deliveredSegmentAdoptionVerdict(['SYN-SEG-LH', 'SYN-SEG-SG'], participations, new Set(['SYN-PARCEL-01'])), {
     met: false,
-    fact: '这些段还没采用委托也没声明自营：SYN-SEG-LH；去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营',
+    fact: '缺：SYN-SEG-LH',
   });
-  deepEqual(deliveredSegmentAdoptionVerdict([], [], new Set()), { met: true, fact: '运输段都采用了运输委托或声明了本公司自营' });
+  deepEqual(deliveredSegmentAdoptionVerdict([], [], new Set()), { met: true, fact: '各运输段均已采用运输委托或声明本公司自营' });
 });
 
 test('读到「还没有」时，看不全客户数据的会话判断不了：自查被挡或可见范围不是全部；没答出当不知道', () => {
@@ -454,7 +454,7 @@ test('路线策略按在用线路与在用策略的适用范围对：服务形�
     fact: '缺：NETWORK_SERVICE（同时有 2 份生效：SYN-RS-01、SYN-RS-02）、SYN-PRODUCT-ECON（没有指名它的路线策略，网络服务通用的同时有 2 份生效：SYN-RS-01、SYN-RS-02）',
   });
   const settled = strategies.filter((strategy) => strategy.code !== 'SYN-RS-02');
-  deepEqual(routeStrategyVerdict(lines, settled, now), { met: true, fact: '3 个在用的适用范围都齐了' });
+  deepEqual(routeStrategyVerdict(lines, settled, now), { met: true, fact: '3 个在用的适用范围均已齐备' });
   // 只有策略指名的产品：线路都登网络服务形态，两份策略同时指名它，这个产品的包裹照样判不下去。
   const general: NetworkVersionRecord[] = [lines[0]];
   const twoNamingExpress: NetworkVersionRecord[] = [
@@ -466,7 +466,7 @@ test('路线策略按在用线路与在用策略的适用范围对：服务形�
     met: false,
     fact: '缺：SYN-PRODUCT-EXPRESS（同时有 2 份生效：SYN-RS-05、SYN-RS-06）',
   });
-  deepEqual(routeStrategyVerdict(general, twoNamingExpress.slice(0, 2), now), { met: true, fact: '2 个在用的适用范围都齐了' });
+  deepEqual(routeStrategyVerdict(general, twoNamingExpress.slice(0, 2), now), { met: true, fact: '2 个在用的适用范围均已齐备' });
   deepEqual(routeStrategyVerdict(lines.slice(2, 3), strategies.slice(2), now), {
     met: false,
     fact: '缺：SYN-PRODUCT-ECON（没有指名它的路线策略，网络服务通用的也没有）',
@@ -475,18 +475,18 @@ test('路线策略按在用线路与在用策略的适用范围对：服务形�
     met: false,
     fact: '缺：NETWORK_SERVICE（没有生效的路线策略）',
   });
-  deepEqual(routeStrategyVerdict([], strategies, now), { met: false, fact: '还没有在用的线路' });
+  deepEqual(routeStrategyVerdict([], strategies, now), { met: false, fact: '暂无在用的线路' });
 });
 
 test('在用价卡只有一种币不要换算；不止一种时每种外币都要登本位币换算', () => {
   const card = (planId: string, currency: string) => ({ planId, planVersion: 'v1', document: { rateTable: { currency } } });
-  deepEqual(operatingConversionVerdict([], [card('SYN-PLAN-01', 'SYN-CUR-A')]), { met: true, fact: '在用价卡只有一种币（SYN-CUR-A），不需要' });
+  deepEqual(operatingConversionVerdict([], [card('SYN-PLAN-01', 'SYN-CUR-A')]), { met: true, fact: '在用价卡只有一种币种（SYN-CUR-A），无需配置' });
   const cards = [card('SYN-PLAN-01', 'SYN-CUR-A'), card('SYN-PLAN-02', 'SYN-CUR-B'), card('SYN-PLAN-03', 'SYN-CUR-C')];
   deepEqual(operatingConversionVerdict([], cards), { met: false, fact: '缺：本位币换算（在用价卡有 SYN-CUR-A、SYN-CUR-B、SYN-CUR-C）' });
   const rows = [row('operating-conversion', { from_currency: 'SYN-CUR-B', reporting_currency: 'SYN-CUR-A', series_id: 'SYN-SERIES-01' })];
   deepEqual(operatingConversionVerdict(rows, cards), { met: false, fact: '缺：SYN-CUR-C（折 SYN-CUR-A）' });
   const complete = [...rows, row('operating-conversion', { from_currency: 'SYN-CUR-C', reporting_currency: 'SYN-CUR-A', series_id: 'SYN-SERIES-02' })];
-  deepEqual(operatingConversionVerdict(complete, cards), { met: true, fact: '2 种外币都齐了' });
+  deepEqual(operatingConversionVerdict(complete, cards), { met: true, fact: '2 种外币均已齐备' });
 });
 
 test('关务区域按在用线路经过的全部网点核：过期的区域版本不算，别的网点登的不顶', () => {
@@ -499,8 +499,8 @@ test('关务区域按在用线路经过的全部网点核：过期的区域版�
   ];
   deepEqual(nodeZoneVerdict(lines, connections, zones, now), { met: false, fact: '缺：SYN-NODE-B' });
   const complete = [...zones, { node: 'SYN-NODE-B', zone: 'SYN-ZONE-SG', appliesFrom: '2026-12-01T00:00:00Z' }];
-  deepEqual(nodeZoneVerdict(lines, connections, complete, now), { met: true, fact: '2 个在用线路经过的网点都齐了' });
-  deepEqual(nodeZoneVerdict([], connections, complete, now), { met: false, fact: '还没有在用的线路' });
+  deepEqual(nodeZoneVerdict(lines, connections, complete, now), { met: true, fact: '2 个在用线路经过的网点均已齐备' });
+  deepEqual(nodeZoneVerdict([], connections, complete, now), { met: false, fact: '暂无在用的线路' });
 });
 
 test('两条门禁规则逐份对要等放行的目录：不是前提也算登了，写明不受检查的那份不要规则，批次的目录只认批次自己的规则', () => {
@@ -522,12 +522,12 @@ test('两条门禁规则逐份对要等放行的目录：不是前提也算登�
     [...weight, key('*', 'FINAL_DELIVERY'), key('SYN-UNIT-01', 'OUTBOUND_RELEASE')],
     label,
   );
-  deepEqual(complete, { met: true, fact: '3 个要等放行的步骤都齐了' });
+  deepEqual(complete, { met: true, fact: '3 个要等放行的步骤均已齐备' });
   deepEqual(gateRulesVerdict([gate('*', 'LOADING_DEPARTURE', true)], [], [], label), {
     met: true,
-    fact: '登了的 1 份目录都写明不用检查，没有要登规则的步骤',
+    fact: '已登记的 1 份目录均注明无需检查，没有需要登记规则的步骤',
   });
-  deepEqual(gateRulesVerdict([], duty, weight, label), { met: false, fact: '还没有登放行检查目录' });
+  deepEqual(gateRulesVerdict([], duty, weight, label), { met: false, fact: '尚未登记放行检查目录' });
 });
 
 const realFetch = globalThis.fetch;
@@ -550,17 +550,17 @@ function answerExcept(refused: readonly string[]) {
 test('第 8 步新加的两项读不到册时答看不到、判断不了，不答「缺」', async () => {
   const checks = new Map(stepNumbered(8).checks.map((check) => [check.label, check]));
   answerExcept(['/customs-ports-paths?registry=node-zone']);
-  equal((await checks.get('在用线路经过的每个网点都登了关务区域')?.judge())?.kind, 'denied');
+  equal((await checks.get('在用线路经过的每个网点都已登记关务区域')?.judge())?.kind, 'denied');
   answerExcept(['/customs-gate-rules?registry=weight-discrepancy']);
-  equal((await checks.get('要等放行的每一步都登了税费付款与毛重差异两条规则')?.judge())?.kind, 'denied');
+  equal((await checks.get('需等待放行的每个作业步骤都已登记税费付款规则与毛重差异规则')?.judge())?.kind, 'denied');
   // 都读得到、目录一份都没登：答「缺」而不是判断不了。
   answerExcept([]);
-  deepEqual(await checks.get('要等放行的每一步都登了税费付款与毛重差异两条规则')?.judge(), { kind: 'unmet', fact: '还没有登放行检查目录' });
+  deepEqual(await checks.get('需等待放行的每个作业步骤都已登记税费付款规则与毛重差异规则')?.judge(), { kind: 'unmet', fact: '尚未登记放行检查目录' });
 });
 
 test('没有状态维的策略册按此刻在期认已发布：没到起点、已过终点的不算，行上不带区间的登了就算', () => {
   const at = new Date('2026-12-10T00:00:00Z');
-  deepEqual(policyInForceVerdict([], at), { met: false, fact: '还没有' });
+  deepEqual(policyInForceVerdict([], at), { met: false, fact: '暂无' });
   deepEqual(
     policyInForceVerdict(
       [
@@ -569,9 +569,9 @@ test('没有状态维的策略册按此刻在期认已发布：没到起点、�
       ],
       at,
     ),
-    { met: false, fact: '登了 2 条，此刻都不在期' },
+    { met: false, fact: '已登记 2 条，当前均不在生效期内' },
   );
-  deepEqual(policyInForceVerdict([{ effectiveStartsAt: '2026-01-01T00:00:00Z' }], at), { met: true, fact: '此刻在期的 1 条' });
+  deepEqual(policyInForceVerdict([{ effectiveStartsAt: '2026-01-01T00:00:00Z' }], at), { met: true, fact: '当前生效 1 条' });
   deepEqual(policyInForceVerdict([{}, {}], at), { met: true, fact: '已有 2 条' });
 });
 
@@ -588,7 +588,7 @@ test('第 5 步的策略判据只送各册读口声明了的筛选维：结算�
     });
   }) as typeof fetch;
   const checks = new Map(stepNumbered(5).checks.map((check) => [check.label, check]));
-  deepEqual(await checks.get('结算政策已发布')?.judge(), { kind: 'met', fact: '此刻在期的 1 条' });
+  deepEqual(await checks.get('结算政策已发布')?.judge(), { kind: 'met', fact: '当前生效 1 条' });
   const settlement = seen.filter((url) => url.searchParams.get('kind') === 'SETTLEMENT_POLICY');
   equal(settlement.length > 0 && settlement.every((url) => !url.searchParams.has('status')), true);
   seen.length = 0;
@@ -641,11 +641,11 @@ test('第 5 步各项不把截止或退役之后让位的旧版当在用：产�
   const checks = new Map(stepNumbered(5).checks.map((check) => [check.label, check]));
   const judged = async (label: string) => checks.get(label)?.judge();
   deepEqual(await judged('至少一个服务产品已发布'), { kind: 'met', fact: '在用的 1 个版本' });
-  deepEqual(await judged('每个在用的服务产品版本都登了服务形态'), { kind: 'met', fact: '1 个在用的服务产品版本都齐了' });
-  deepEqual(await judged('每个在用的网络服务产品版本都声明了交付条件'), { kind: 'met', fact: '1 个在用的网络服务产品版本都齐了' });
-  deepEqual(await judged('没有同一服务产品两版同时在用（发了新版要到服务产品页收尾旧版）'), { kind: 'met', fact: '每个服务产品此刻与以后都只有一版在用' });
-  deepEqual(await judged('至少一份客户合同已生效'), { kind: 'unmet', fact: '还没有在用的' });
-  deepEqual(await judged('至少一份供应商协议已发布'), { kind: 'unmet', fact: '还没有在用的' });
+  deepEqual(await judged('每个在用的服务产品版本都已登记服务形态'), { kind: 'met', fact: '1 个在用的服务产品版本均已齐备' });
+  deepEqual(await judged('每个在用的网络服务产品版本都已声明交付条件'), { kind: 'met', fact: '1 个在用的网络服务产品版本均已齐备' });
+  deepEqual(await judged('同一服务产品没有两个版本同时在用'), { kind: 'met', fact: '各服务产品当前及以后均只有一个版本在用' });
+  deepEqual(await judged('至少一份客户合同已生效'), { kind: 'unmet', fact: '暂无在用的' });
+  deepEqual(await judged('至少一份供应商协议已发布'), { kind: 'unmet', fact: '暂无在用的' });
   deepEqual(await judged('客户服务规则已发布'), { kind: 'met', fact: '在用的 1 条' });
-  deepEqual(await judged('授权规则已发布'), { kind: 'unmet', fact: '还没有在用的' });
+  deepEqual(await judged('授权规则已发布'), { kind: 'unmet', fact: '暂无在用的' });
 });
