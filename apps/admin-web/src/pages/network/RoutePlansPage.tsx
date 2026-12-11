@@ -15,6 +15,7 @@ import { labelFor } from '../../vocabulary/status';
 import { listInitialRoutes, listRouteReassessments, type InitialRouteRecord, type RouteReassessmentRecord } from './api';
 import { routeSummaryOf } from './network-rows';
 import { legCostFactsBasisLabels, legCostText, routeCostTotalText } from './route-leg-cost';
+import { routeSelectionFacts } from './route-selection';
 import { placeLabel, type PlaceNameIndex } from './place-names';
 import { usePlaceNames } from './use-place-names';
 import { routeKeywordPlaceholders } from './presentation';
@@ -121,6 +122,7 @@ function InitialRouteDetail({
         },
         { label: '定路线时间', value: formatInstant(row.recordedAt) },
         { label: '服务', value: labelFor(row.servicePurpose) },
+        ...routeSelectionFacts(row),
         ...routeCostFacts(row),
       ]}
       technical={techRows([

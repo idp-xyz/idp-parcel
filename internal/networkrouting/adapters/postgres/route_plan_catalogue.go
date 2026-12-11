@@ -96,7 +96,7 @@ func (catalogue *RoutePlanCatalogue) ListInitialRoutes(
 	rows, err := querier.Query(ctx, plan.PageSQL(
 		`r.customer_account_id, r.shipment_request_id, r.acceptance_baseline,
 		 r.declared_parcel_id, r.service_purpose, r.conclusion, r.plan_version,
-		 a.state, a.basis, a.successor, a.transitioned_at, r.recorded_at, r.plan`,
+		 a.state, a.basis, a.successor, a.transitioned_at, r.recorded_at, r.plan, r.service_product`,
 		`network_routing.initial_route r
 		 LEFT JOIN network_routing.plan_applicability a ON a.plan_id = r.plan_version`,
 	), plan.PageArgs...)
@@ -109,14 +109,17 @@ func (catalogue *RoutePlanCatalogue) ListInitialRoutes(
 	for rows.Next() {
 		var scanned scannedInitialRoute
 		row := &scanned.row
-		var planVersion, state, basis, successor *string
+		var planVersion, state, basis, successor, serviceProduct *string
 		var transitionedAt *time.Time
 		if err := rows.Scan(
 			&row.CustomerAccountID, &row.ShipmentRequestID, &row.AcceptanceBaseline,
 			&row.DeclaredParcelID, &row.ServicePurpose, &row.Conclusion, &planVersion,
-			&state, &basis, &successor, &transitionedAt, &row.RecordedAt, &scanned.plan,
+			&state, &basis, &successor, &transitionedAt, &row.RecordedAt, &scanned.plan, &serviceProduct,
 		); err != nil {
 			return fail(err)
+		}
+		if serviceProduct != nil {
+			row.ServiceProduct, row.HasServiceProduct = *serviceProduct, true
 		}
 		if planVersion != nil {
 			row.PlanVersion, row.HasPlanVersion = *planVersion, true
@@ -149,11 +152,9 @@ func (catalogue *RoutePlanCatalogue) ListInitialRoutes(
 	for _, scanned := range page.Rows {
 		row := scanned.row
 		if scanned.plan != nil {
-			legs, err := catalogueLegsOf(tenant, row, scanned.plan)
-			if err != nil {
+			if err := fillCataloguePlan(tenant, &row, scanned.plan); err != nil {
 				return fail(err)
 			}
-			row.Legs = legs
 		}
 		judgments = append(judgments, row)
 	}
@@ -171,13 +172,13 @@ func initialRoutePosition(scanned scannedInitialRoute, _ string) cataloguepage.P
 	}
 }
 
-// catalogueLegsOf 按判断口的装载纪律重建整份计划，再逐段转写：重建失败是坏数据，整页答不出，不跳过这一行
-// ——跳过会让一份坏计划在查阅页上看起来像一行没有段的计划。
-func catalogueLegsOf(
+// fillCataloguePlan 按判断口的装载纪律重建整份计划，把选中的线路、所用策略与各段转写到行上：重建失败是坏数据，整页答不出，
+// 不跳过这一行——跳过会让一份坏计划在查阅页上看起来像一行没有段的计划。
+func fillCataloguePlan(
 	tenant domain.TenantID,
-	row ports.InitialRouteCatalogueRow,
+	row *ports.InitialRouteCatalogueRow,
 	planJSON []byte,
-) ([]ports.RoutePlanLegCatalogueRow, error) {
+) error {
 	key, err := rebuildRouteKey(tenant, routeKeyColumns{
 		customerAccount:    row.CustomerAccountID,
 		shipmentRequest:    row.ShipmentRequestID,
@@ -186,12 +187,17 @@ func catalogueLegsOf(
 		servicePurpose:     row.ServicePurpose,
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	plan, err := rebuildPlan(key, planJSON)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	// 这一格叫线路，就只在选中的候选确是线路版本时给：别的形态的候选标识不顶着线路的名字透出去。
+	if _, _, isLine := plan.SelectedCandidate().LineVersion(); isLine {
+		row.SelectedLine = plan.SelectedCandidate().String()
+	}
+	row.Strategy = plan.Strategy().String()
 	legs := plan.Legs()
 	// 成本出处的段号与段引用同一口径（自首段起计），构造门已保证落在段链之内且不重复。
 	costs := make(map[int]*ports.RoutePlanLegCostCatalogueRow, len(plan.CostCitations()))
@@ -210,7 +216,7 @@ func catalogueLegsOf(
 	for index, leg := range legs {
 		reference, err := domain.NewPlannedLegReference(plan.Version(), index+1)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		window := leg.Window()
 		legRow := ports.RoutePlanLegCatalogueRow{
@@ -229,7 +235,8 @@ func catalogueLegsOf(
 		}
 		rows = append(rows, legRow)
 	}
-	return rows, nil
+	row.Legs = rows
+	return nil
 }
 
 var routeReassessmentPages = ports.RouteReassessmentPages.MustBind(cataloguepage.Columns{

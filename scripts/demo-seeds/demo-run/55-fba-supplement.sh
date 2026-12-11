@@ -351,16 +351,17 @@ SMALL_REF="SYN-PCLREF55-${STAMP}"
 
 # 线路按产品圈（种子 steps/206）：FBA 头程产品另有一条只登给它的直飞线，申报它的委托在直飞线与三段干线之间比价，同一张
 # 成本卡下两段的直飞线便宜，所以 FBA 各箱走上海枢纽 → 新加坡枢纽 → 末端；快递产品的候选里没有直飞线，照旧走三段干线。
-# 路由计划读口不带选中的线路编码，这里按计划的节点间段认。
-routed_through() { # $1 标签 $2 包裹 $3 应走的节点序列（逗号分隔）
+# 选中的线路与判断所用的产品照路由计划读口答的核，经过的节点按计划的节点间段核。
+routed_through() { # $1 标签 $2 包裹 $3 应走的节点序列（逗号分隔） $4 应选中的线路版本 $5 判断所用的服务产品
   _routed() {
     curl -s -H "Authorization: Bearer $OP" "$API_BASE/route-plans?register=initial-route" > "$LAST"
     [[ "$(jsel "$LAST" judgments declaredParcelId "$2" conclusion)" == ROUTE_FORMED ]]
   }
   poll "$1 ${2} 初始路由" 90 _routed "$1" "$2"
-  python3 - "$LAST" "$1" "$2" "$3" <<'PY'
+  python3 - "$LAST" "$1" "$2" "$3" "$4" "$5" <<'PY'
 import json, sys
 answer, label, parcel, want = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2], sys.argv[3], sys.argv[4].split(",")
+line, product = sys.argv[5], sys.argv[6]
 row = next(r for r in answer["judgments"] if r["declaredParcelId"] == parcel)
 legs = [leg for leg in row["legs"] if leg["kind"] == "BETWEEN_NODES"]
 nodes = [legs[0]["from"]] + [leg["to"] for leg in legs] if legs else []
@@ -368,11 +369,16 @@ if nodes != want:
     print(json.dumps(row, ensure_ascii=False), file=sys.stderr)
     sys.exit(f"[失败] {label} 的路由计划经过 {' → '.join(nodes)}，要 {' → '.join(want)}"
              "——这个库登过 FBA 直飞线与它的班期吗？见种子 steps/206-network-fba-line.sh 与 steps/760-transport-fba-line.sh")
-print(f"{'初始路由 ' + label:<34} → plan={row['planVersion']} {' → '.join(nodes)}")
+got = (row.get("selectedLine"), row.get("serviceProduct"))
+if got != (line, product):
+    print(json.dumps(row, ensure_ascii=False), file=sys.stderr)
+    sys.exit(f"[失败] {label} 的路由计划按产品 {got[1]} 选了 {got[0]}，要按 {product} 选 {line}"
+             "——两格都是 None 即 parcel-api 是不带这两格的旧版本，重新 up；线路不同看它是不是登了新版本")
+print(f"{'初始路由 ' + label:<34} → plan={row['planVersion']} 线路 {line}（产品 {product}）{' → '.join(nodes)}")
 PY
 }
-routed_through "FBA 第 1 箱" "$FBA_BOX1" SYN-NODE-SHA-HUB,SYN-NODE-SIN-HUB,SYN-NODE-SIN-LM
-routed_through "快递小包" "$SMALL_PARCEL" SYN-NODE-SHA-HUB,SYN-NODE-SZX-GATE,SYN-NODE-SIN-HUB,SYN-NODE-SIN-LM
+routed_through "FBA 第 1 箱" "$FBA_BOX1" SYN-NODE-SHA-HUB,SYN-NODE-SIN-HUB,SYN-NODE-SIN-LM SYN-LINE-CN-SG-FBA-01@1 SYN-PROD-CN-SG-FBA
+routed_through "快递小包" "$SMALL_PARCEL" SYN-NODE-SHA-HUB,SYN-NODE-SZX-GATE,SYN-NODE-SIN-HUB,SYN-NODE-SIN-LM SYN-LINE-CN-SG-01@1 SYN-PROD-CN-SG-EXPRESS
 
 _prepared() { # 收寄前等各段运输准备都有结果，同主链 chain.sh 的 ch_submit。$2 是这件包裹的计划有几段节点间段。
   curl -s -H "Authorization: Bearer $OP" "$API_BASE/transport-fulfillment-records?registry=transport-preparation" > "$LAST"

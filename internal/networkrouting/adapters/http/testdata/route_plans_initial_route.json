@@ -7,8 +7,11 @@
       "acceptanceBaseline": "SYN-BASELINE-1",
       "declaredParcelId": "SYN-PARCEL-1",
       "servicePurpose": "DELIVERY",
+      "serviceProduct": "SYN-PROD-1",
       "conclusion": "ROUTE_FORMED",
       "planVersion": "SYN-PLAN-1#v1",
+      "selectedLine": "SYN-LINE-1@1",
+      "routeStrategy": "SYN-RS-1@2",
       "applicability": {
         "state": "SUPERSEDED",
         "transitionedAt": "2026-08-20T13:00:00Z",
@@ -51,6 +54,7 @@
       "acceptanceBaseline": "SYN-BASELINE-1",
       "declaredParcelId": "SYN-PARCEL-2",
       "servicePurpose": "DELIVERY",
+      "serviceProduct": "SYN-PROD-1",
       "conclusion": "NO_CURRENT_ROUTE",
       "recordedAt": "2026-08-20T12:00:00Z"
     }

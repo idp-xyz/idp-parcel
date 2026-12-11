@@ -1,6 +1,7 @@
 package postgres_test
 
 import (
+	"strings"
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/networkrouting/domain"
@@ -62,5 +63,70 @@ func TestInitialRouteCatalogueListsTheCostCitedOnEachLeg(t *testing.T) {
 	if outsourced == nil || outsourced.PlanReference != "SYN-PLAN-BUY-3/v1" || outsourced.HasPolicy ||
 		outsourced.ComparisonAmount != "27.285" || outsourced.FactsBasis != "PHYSICAL" || outsourced.EvaluationID != "EST-3" {
 		t.Fatalf("第 3 段成本 = %+v", outsourced)
+	}
+}
+
+// Covers: 路线规划册透出一次判断按哪个服务产品圈的、选中了哪条线路、按哪份策略排的——成计划行三格都带；委托没带产品的行
+// 产品缺席；无路可走行没有计划，线路与策略缺席，但判断当时的产品照带（产品没有线路可走正是要在这里看出来的）；选中的候选
+// 不是「线路@版本」形态的，线路一格缺席，不把别的标识当线路编码透出。
+func TestInitialRouteCatalogueListsTheSelectedLineStrategyAndServiceProduct(t *testing.T) {
+	catalogue, pool := newRoutePlanCatalogue(t)
+	ctx := t.Context()
+	tenant := scalar(t, domain.NewTenantID, "tenant-a")
+
+	plan := []byte(`{"version":"SYN-PLAN-1#v1","selected":"SYN-LINE-FBA@3",
+		"candidates":[{"id":"SYN-LINE-TRUNK@1","outcome":"QUALIFIED"},{"id":"SYN-LINE-FBA@3","outcome":"QUALIFIED"}],
+		"legs":[{"from":"SYN-NODE-A","to":"SYN-NODE-B","responsible":"SYN-CONN-A-B@1",
+			"earliest":"2026-08-02T08:00:00Z","latest":"2026-08-02T10:00:00Z","window_basis":"CONNECTION/SYN-CONN-A-B@1"}],
+		"strategy":"SYN-RS@2","view_revision":"1",
+		"judged_at":"2026-08-02T08:00:00Z","effective_from":"2026-08-02T08:00:00Z"}`)
+	insert := func(parcel, conclusion string, planVersion *string, planJSON, noRoute []byte, product *string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO network_routing.initial_route
+				(tenant_id, customer_account_id, shipment_request_id, acceptance_baseline,
+				 declared_parcel_id, service_purpose, conclusion, plan_version, plan, no_route, recorded_at, service_product)
+			 VALUES ('tenant-a', 'SYN-ACC-1', 'SYN-REQ-1', 'SYN-BASELINE-1', $1, 'NETWORK_SERVICE',
+			         $2, $3, $4, $5, $6, $7)`,
+			parcel, conclusion, planVersion, planJSON, noRoute, routePlanBaseAt, product,
+		); err != nil {
+			t.Fatalf("插 %s：%v", parcel, err)
+		}
+	}
+	version, product := "SYN-PLAN-1#v1", "SYN-PROD-FBA"
+	otherVersion := "SYN-PLAN-2#v1"
+	otherPlan := []byte(strings.ReplaceAll(string(plan), "SYN-PLAN-1#v1", otherVersion))
+	insert("SYN-PARCEL-PRODUCT", "ROUTE_FORMED", &version, plan, nil, &product)
+	insert("SYN-PARCEL-PLAIN", "ROUTE_FORMED", &otherVersion, otherPlan, nil, nil)
+	insert("SYN-PARCEL-NONE", "NO_CURRENT_ROUTE", nil, nil, []byte(`{"reasons":[]}`), &product)
+	shapeVersion := "SYN-PLAN-3#v1"
+	shapePlan := []byte(strings.ReplaceAll(strings.ReplaceAll(string(plan), "SYN-PLAN-1#v1", shapeVersion), "SYN-LINE-FBA@3", "SYN-CAND-1"))
+	insert("SYN-PARCEL-OTHER-SHAPE", "ROUTE_FORMED", &shapeVersion, shapePlan, nil, nil)
+
+	rows, err := rowsOf(catalogue.ListInitialRoutes(ctx, tenant, 10, firstPage(t, ports.InitialRoutePages)))
+	if err != nil {
+		t.Fatalf("上列初始路由：%v", err)
+	}
+	byParcel := map[string]ports.InitialRouteCatalogueRow{}
+	for _, row := range rows {
+		byParcel[row.DeclaredParcelID] = row
+	}
+	if len(byParcel) != 4 {
+		t.Fatalf("上列 = %+v", rows)
+	}
+	if row := byParcel["SYN-PARCEL-PRODUCT"]; !row.HasServiceProduct || row.ServiceProduct != "SYN-PROD-FBA" ||
+		row.SelectedLine != "SYN-LINE-FBA@3" || row.Strategy != "SYN-RS@2" {
+		t.Fatalf("带产品的成计划行 = %+v", row)
+	}
+	if row := byParcel["SYN-PARCEL-PLAIN"]; row.HasServiceProduct || row.ServiceProduct != "" ||
+		row.SelectedLine != "SYN-LINE-FBA@3" || row.Strategy != "SYN-RS@2" {
+		t.Fatalf("没带产品的成计划行 = %+v", row)
+	}
+	if row := byParcel["SYN-PARCEL-NONE"]; !row.HasServiceProduct || row.ServiceProduct != "SYN-PROD-FBA" ||
+		row.SelectedLine != "" || row.Strategy != "" {
+		t.Fatalf("无路可走行 = %+v", row)
+	}
+	if row := byParcel["SYN-PARCEL-OTHER-SHAPE"]; row.SelectedLine != "" || row.Strategy != "SYN-RS@2" {
+		t.Fatalf("选中候选不是线路版本形态的行 = %+v", row)
 	}
 }

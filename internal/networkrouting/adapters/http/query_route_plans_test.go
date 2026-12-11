@@ -134,6 +134,10 @@ func TestRoutePlansEndpointTranscribesInitialRoutesWithApplicability(t *testing.
 			Conclusion:             "ROUTE_FORMED",
 			PlanVersion:            "SYN-PLAN-1#v1",
 			HasPlanVersion:         true,
+			ServiceProduct:         "SYN-PROD-1",
+			HasServiceProduct:      true,
+			SelectedLine:           "SYN-LINE-1@1",
+			Strategy:               "SYN-RS-1@2",
 			HasApplicability:       true,
 			ApplicabilityState:     "SUPERSEDED",
 			ApplicabilityBasis:     "SYN-REROUTE/network-lapse",
@@ -168,6 +172,8 @@ func TestRoutePlansEndpointTranscribesInitialRoutesWithApplicability(t *testing.
 			DeclaredParcelID:   "SYN-PARCEL-2",
 			ServicePurpose:     "DELIVERY",
 			Conclusion:         "NO_CURRENT_ROUTE",
+			ServiceProduct:     "SYN-PROD-1",
+			HasServiceProduct:  true,
 			RecordedAt:         endpointBaseAt,
 		},
 	}}
@@ -196,6 +202,10 @@ func TestRoutePlansEndpointTranscribesInitialRoutesWithApplicability(t *testing.
 	if formed["declaredParcelId"] != "SYN-PARCEL-1" || formed["conclusion"] != "ROUTE_FORMED" ||
 		formed["planVersion"] != "SYN-PLAN-1#v1" || formed["servicePurpose"] != "DELIVERY" {
 		t.Fatalf("成计划行转写变形：%v", formed)
+	}
+	if formed["serviceProduct"] != "SYN-PROD-1" || formed["selectedLine"] != "SYN-LINE-1@1" ||
+		formed["routeStrategy"] != "SYN-RS-1@2" {
+		t.Fatalf("成计划行没带出服务产品、选中的线路与所用策略：%v", formed)
 	}
 	applicability, ok := formed["applicability"].(map[string]any)
 	if !ok || applicability["state"] != "SUPERSEDED" ||
@@ -229,6 +239,15 @@ func TestRoutePlansEndpointTranscribesInitialRoutesWithApplicability(t *testing.
 	}
 	if _, present := noRoute["applicability"]; present {
 		t.Fatalf("无路可走行长出了适用性：%v", noRoute)
+	}
+	// 无路可走行没有计划，线路与策略如实缺席；判断当时的产品照带——某个产品没有线路可走，正要在这一行上看出来。
+	if noRoute["serviceProduct"] != "SYN-PROD-1" {
+		t.Fatalf("无路可走行没带出服务产品：%v", noRoute)
+	}
+	for _, key := range []string{"selectedLine", "routeStrategy"} {
+		if _, present := noRoute[key]; present {
+			t.Fatalf("无路可走行长出了 %s：%v", key, noRoute)
+		}
 	}
 
 	// 上面逐键断言过的这份响应体原样钉成契约夹具：两行一成计划带适用性与段链（ADR-0217，一段
@@ -275,6 +294,10 @@ func TestRoutePlansEndpointListsThePlannedLegsOfAFormedRoute(t *testing.T) {
 		t.Fatalf("judgments = %v", judgments)
 	}
 	formed, _ := judgments[0].(map[string]any)
+	// 这一行的委托没带服务产品：产品一格如实缺席，不透成空串。
+	if _, present := formed["serviceProduct"]; present {
+		t.Fatalf("没带产品的行长出了 serviceProduct：%v", formed)
+	}
 	legs, ok := formed["legs"].([]any)
 	if !ok || len(legs) != 2 {
 		t.Fatalf("legs = %v", formed["legs"])

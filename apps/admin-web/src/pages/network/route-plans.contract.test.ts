@@ -146,7 +146,7 @@ const legOptional = [
 ] as const satisfies readonly OptionalKeys<PlannedLegRecord>[];
 const legComplete: Exhaustive<PlannedLegRecord, (typeof legRequired)[number] | (typeof legOptional)[number]> = true;
 
-const judgmentOptional = ['planVersion', 'legs', 'applicability'] as const satisfies readonly OptionalKeys<InitialRouteRecord>[];
+const judgmentOptional = ['serviceProduct', 'planVersion', 'selectedLine', 'routeStrategy', 'legs', 'applicability'] as const satisfies readonly OptionalKeys<InitialRouteRecord>[];
 const judgmentComplete: Exhaustive<
   InitialRouteRecord,
   (typeof judgmentRequired)[number] | (typeof judgmentOptional)[number]

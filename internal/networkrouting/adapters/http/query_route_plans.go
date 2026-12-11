@@ -148,15 +148,19 @@ type initialRouteListResponse struct {
 
 // initialRouteBody 逐字段透出检索列面。conclusion 是封闭两格原词——「无当前有效
 // 路由」是明确判断，照登透出不折成空行；planVersion 仅成计划行在场；applicability
-// 组仅计划版本已有适用性登记时在场，其内的 basis/successor 逐态矩阵照登转写。
+// 组仅计划版本已有适用性登记时在场，其内的 basis/successor 逐态矩阵照登转写。serviceProduct 是判断当时委托申报的服务产品，
+// 委托没带即缺席，无路可走行也照带；selectedLine（「线路编码@版本」）与 routeStrategy 仅成计划行在场。
 type initialRouteBody struct {
 	CustomerAccountID  string             `json:"customerAccountId"`
 	ShipmentRequestID  string             `json:"shipmentRequestId"`
 	AcceptanceBaseline string             `json:"acceptanceBaseline"`
 	DeclaredParcelID   string             `json:"declaredParcelId"`
 	ServicePurpose     string             `json:"servicePurpose"`
+	ServiceProduct     string             `json:"serviceProduct,omitempty"`
 	Conclusion         string             `json:"conclusion"`
 	PlanVersion        string             `json:"planVersion,omitempty"`
+	SelectedLine       string             `json:"selectedLine,omitempty"`
+	RouteStrategy      string             `json:"routeStrategy,omitempty"`
 	Applicability      *applicabilityBody `json:"applicability,omitempty"`
 	Legs               []plannedLegBody   `json:"legs,omitempty"`
 	RecordedAt         string             `json:"recordedAt"`
@@ -202,8 +206,13 @@ func initialRouteBodyOf(row ports.InitialRouteCatalogueRow) initialRouteBody {
 		Conclusion:         row.Conclusion,
 		RecordedAt:         utcText(row.RecordedAt),
 	}
+	if row.HasServiceProduct {
+		body.ServiceProduct = row.ServiceProduct
+	}
 	if row.HasPlanVersion {
 		body.PlanVersion = row.PlanVersion
+		body.SelectedLine = row.SelectedLine
+		body.RouteStrategy = row.Strategy
 	}
 	if row.HasApplicability {
 		applicability := applicabilityBody{

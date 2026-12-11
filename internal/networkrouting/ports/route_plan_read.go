@@ -40,6 +40,15 @@ type InitialRouteCatalogueRow struct {
 	PlanVersion        string
 	HasPlanVersion     bool
 
+	// ServiceProduct 是判断当时委托申报的服务产品——候选线路与路由策略按它圈。委托没带产品即缺席；成计划行与无路可走行
+	// 都可能带。
+	ServiceProduct    string
+	HasServiceProduct bool
+	// SelectedLine 与 Strategy 仅 ROUTE_FORMED 行在场：选中的候选（线路版本，「线路编码@版本」）与排序所用的路由策略版本。
+	// 运营看一件货定路线时选了哪条线路、按哪份策略排的，不必从经过的节点倒推。选中的候选不是线路版本形态时 SelectedLine 为空。
+	SelectedLine string
+	Strategy     string
+
 	// 适用性组：State 是封闭四态原词（CURRENTLY_EFFECTIVE/SUPERSEDED/LAPSED/
 	// CONCLUDED）；Basis 与 Successor 的在场矩阵由库面 CHECK 钉住（当前有效两缺、
 	// 已被替代两在、失效/结束有据无接班），照登转写不补半边。

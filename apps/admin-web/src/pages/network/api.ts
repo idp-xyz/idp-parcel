@@ -277,10 +277,16 @@ export interface InitialRouteRecord {
   acceptanceBaseline: string;
   declaredParcelId: string;
   servicePurpose: string;
+  /** 判断当时委托申报的服务产品——候选线路与路由策略按它圈；委托没带产品即缺席。 */
+  serviceProduct?: string;
   /** 封闭两格原词:ROUTE_FORMED/NO_CURRENT_ROUTE。 */
   conclusion: string;
   /** 仅成计划行在场。 */
   planVersion?: string;
+  /** 选中的线路版本，「线路编码@版本」；仅成计划行在场。 */
+  selectedLine?: string;
+  /** 排序所用的路由策略版本，「策略编码@版本」；仅成计划行在场。 */
+  routeStrategy?: string;
   /** 计划各段，按计划顺序；仅成计划行在场，无路可走行缺席。 */
   legs?: PlannedLegRecord[];
   applicability?: RoutePlanApplicability;
