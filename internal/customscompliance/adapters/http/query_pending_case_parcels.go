@@ -39,16 +39,19 @@ type pendingCaseParcelBody struct {
 	Candidates      []pendingCaseCandidateBody `json:"candidates"`
 }
 
+// pendingCaseParcelsResponse 的 olderUnscanned 为真即只扫了最近受理的那一段、更早受理的没有查；truncated 为真即清单不是全貌，
+// 它包含 olderUnscanned。两者分开交，页面才说得清「还有没列出的」与「更早的没查」。
 type pendingCaseParcelsResponse struct {
-	Outcome       string                  `json:"outcome"`
-	RequiredRules int                     `json:"requiredRules"`
-	Truncated     bool                    `json:"truncated"`
-	Parcels       []pendingCaseParcelBody `json:"parcels"`
+	Outcome        string                  `json:"outcome"`
+	RequiredRules  int                     `json:"requiredRules"`
+	Truncated      bool                    `json:"truncated"`
+	OlderUnscanned bool                    `json:"olderUnscanned"`
+	Parcels        []pendingCaseParcelBody `json:"parcels"`
 }
 
 // NewQueryPendingCaseParcelsEndpoint 交回待建清关单的 HTTP 入口（GET /customs-pending-case-parcels）：哪些已接受的跨境包裹在哪一侧
 // 还该建清关单而没建，哪几条建案要求规则可用来建。判法见 application.ListPendingCaseParcelsHandler。不翻页：一次至多列接入面给的
-// 页大小那么多行，还有没列出的就标截断；建一张少一行，人照着列表从上往下做。读不动答 500，不伪装成空清单。
+// 页大小那么多行，清单不是全貌就标截断；建一张少一行，人照着列表从上往下做。读不动答 500，不伪装成空清单。
 func NewQueryPendingCaseParcelsEndpoint(intake CatalogueQueryIntake, reader PendingCaseParcelReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
@@ -86,10 +89,11 @@ func NewQueryPendingCaseParcelsEndpoint(intake CatalogueQueryIntake, reader Pend
 			})
 		}
 		writeJSON(response, http.StatusOK, pendingCaseParcelsResponse{
-			Outcome:       outcomePendingCaseParcelsListed,
-			RequiredRules: listed.RequiredRules,
-			Truncated:     listed.Truncated,
-			Parcels:       parcels,
+			Outcome:        outcomePendingCaseParcelsListed,
+			RequiredRules:  listed.RequiredRules,
+			Truncated:      listed.Truncated,
+			OlderUnscanned: listed.OlderUnscanned,
+			Parcels:        parcels,
 		})
 	})
 }

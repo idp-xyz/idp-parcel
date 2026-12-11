@@ -25,23 +25,23 @@ func NewCrossBorderParcels(listing psports.CrossBorderAcceptedParcelListing) (*C
 
 var _ ccports.CrossBorderParcelSource = (*CrossBorderParcels)(nil)
 
-func (parcels *CrossBorderParcels) ListCrossBorderAcceptedParcels(
+func (parcels *CrossBorderParcels) ListCrossBorderAcceptedParcelsNewestFirst(
 	ctx context.Context,
 	tenant ccdomain.TenantID,
-	after *ccports.CrossBorderParcelCursor,
+	olderThan *ccports.CrossBorderParcelCursor,
 	limit int,
 ) ([]ccports.CrossBorderParcel, error) {
 	providerTenant, err := psdomain.NewTenantID(tenant.String())
 	if err != nil {
 		return nil, fmt.Errorf("customs compliance parcelshipment adapter: tenant: %w", err)
 	}
-	var providerAfter *psports.CrossBorderAcceptedParcelCursor
-	if after != nil {
-		providerAfter = &psports.CrossBorderAcceptedParcelCursor{
-			SubmittedAt: after.SubmittedAt, ShipmentRequestID: after.ShipmentRequest, Parcel: after.Parcel,
+	var providerOlderThan *psports.CrossBorderAcceptedParcelCursor
+	if olderThan != nil {
+		providerOlderThan = &psports.CrossBorderAcceptedParcelCursor{
+			SubmittedAt: olderThan.SubmittedAt, ShipmentRequestID: olderThan.ShipmentRequest, Parcel: olderThan.Parcel,
 		}
 	}
-	listed, err := parcels.listing.ListCrossBorderAcceptedParcels(ctx, providerTenant, providerAfter, limit)
+	listed, err := parcels.listing.ListCrossBorderAcceptedParcelsNewestFirst(ctx, providerTenant, providerOlderThan, limit)
 	if err != nil {
 		return nil, fmt.Errorf("customs compliance parcelshipment adapter: %w", err)
 	}

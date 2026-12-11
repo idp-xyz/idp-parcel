@@ -15,7 +15,7 @@ import {
 } from './registration-forms';
 
 // 本文件钉的是「表单装出的就是命令行吃的那一份」：演示租户的网络目录种子（scripts/demo-seeds/data/network）与租户验收走查
-// 登过的几份（FRESH- 开头，照抄进来），逐份摊回表单值、再由表单装出报文，与原件逐键相等。种子带 tenant_id 是受控批量口的写法，
+// 登过的几份（形状照抄，编码一律用 SYN-FRESH- 开头的合成值），逐份摊回表单值、再由表单装出报文，与原件逐键相等。种子带 tenant_id 是受控批量口的写法，
 // 在线口不收，比对前拿掉。
 
 const seedRoot = '../../scripts/demo-seeds/data/network';
@@ -83,33 +83,33 @@ test('演示种子逐份经表单装回原样：采用行与直接登记行都�
 });
 
 const walked: [NetworkCatalogFamily, Record<string, unknown>][] = [
-  ['node', { code: 'FRESH-NODE-SHA-HUB', display_name: '上海枢纽', version: 1, effective_from: '2026-01-01T00:00:00Z', business_timezone: 'Asia/Shanghai', basis: 'FRESH-NET-OPS/NETWORK-01' }],
-  ['connection', { code: 'FRESH-CONN-SHA-SIN', version: 1, effective_from: '2026-01-01T00:00:00Z', from_node: 'FRESH-NODE-SHA-HUB', to_node: 'FRESH-NODE-SIN-HUB', business_timezone: 'Asia/Shanghai', basis: 'FRESH-NET-OPS/NETWORK-01' }],
+  ['node', { code: 'SYN-FRESH-NODE-SHA-HUB', display_name: '上海枢纽', version: 1, effective_from: '2026-01-01T00:00:00Z', business_timezone: 'Asia/Shanghai', basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
+  ['connection', { code: 'SYN-FRESH-CONN-SHA-SIN', version: 1, effective_from: '2026-01-01T00:00:00Z', from_node: 'SYN-FRESH-NODE-SHA-HUB', to_node: 'SYN-FRESH-NODE-SIN-HUB', business_timezone: 'Asia/Shanghai', basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
   [
     'line',
     {
-      code: 'FRESH-LINE-CN-SG-01',
+      code: 'SYN-FRESH-LINE-CN-SG-01',
       version: 2,
       effective_from: '2026-12-10T00:00:00Z',
-      segments: ['FRESH-CONN-SHA-SIN', 'FRESH-CONN-SIN-LM'],
+      segments: ['SYN-FRESH-CONN-SHA-SIN', 'SYN-FRESH-CONN-SIN-LM'],
       business_timezone: 'Asia/Shanghai',
       applicable_scope: 'NETWORK_SERVICE',
       cost_bases: [
-        { segment_index: 0, kind: 'SUPPLIER_BUY_PLAN', reference: 'FRESH-PLAN-LH-TRUNK-BUY-01/v1' },
-        { segment_index: 1, kind: 'SUPPLIER_BUY_PLAN', reference: 'FRESH-PLAN-SG-DELIVERY-BUY-01/v1' },
+        { segment_index: 0, kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-FRESH-PLAN-LH-TRUNK-BUY-01/v1' },
+        { segment_index: 1, kind: 'SUPPLIER_BUY_PLAN', reference: 'SYN-FRESH-PLAN-SG-DELIVERY-BUY-01/v1' },
       ],
-      basis: 'FRESH-NET-OPS/LINE-COST-02',
+      basis: 'SYN-FRESH-NET-OPS/LINE-COST-02',
     },
   ],
-  ['service-area', { code: 'FRESH-AREA-CN-EAST', version: 1, effective_from: '2026-01-01T00:00:00Z', coverage: { country: 'CN', origin_nodes: ['FRESH-NODE-SHA-HUB'] }, basis: 'FRESH-NET-OPS/NETWORK-01' }],
-  ['service-area', { code: 'FRESH-AREA-SG', version: 1, effective_from: '2026-01-01T00:00:00Z', coverage: { country: 'SG', destination_nodes: ['FRESH-NODE-SIN-LM'] }, basis: 'FRESH-NET-OPS/NETWORK-01' }],
-  ['service-calendar', { target_kind: 'NODE', target_code: 'FRESH-NODE-SHA-HUB', version: 1, cutoff_local_minute: 1080, processing_minutes: 240, effective_from: '2026-01-01T00:00:00Z', basis: 'FRESH-NET-OPS/NETWORK-01' }],
+  ['service-area', { code: 'SYN-FRESH-AREA-CN-EAST', version: 1, effective_from: '2026-01-01T00:00:00Z', coverage: { country: 'CN', origin_nodes: ['SYN-FRESH-NODE-SHA-HUB'] }, basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
+  ['service-area', { code: 'SYN-FRESH-AREA-SG', version: 1, effective_from: '2026-01-01T00:00:00Z', coverage: { country: 'SG', destination_nodes: ['SYN-FRESH-NODE-SIN-LM'] }, basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
+  ['service-calendar', { target_kind: 'NODE', target_code: 'SYN-FRESH-NODE-SHA-HUB', version: 1, cutoff_local_minute: 1080, processing_minutes: 240, effective_from: '2026-01-01T00:00:00Z', basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
   [
     'service-calendar',
-    { target_kind: 'NODE', target_code: 'FRESH-NODE-SIN-LM', version: 2, processing_minutes: 240, delivery_minutes: 540, delivery_departure_local_minute: 540, effective_from: '2026-12-10T13:26:24Z', basis: 'FRESH-NET-OPS/CAL-SIN-LM-02' },
+    { target_kind: 'NODE', target_code: 'SYN-FRESH-NODE-SIN-LM', version: 2, processing_minutes: 240, delivery_minutes: 540, delivery_departure_local_minute: 540, effective_from: '2026-12-10T13:26:24Z', basis: 'SYN-FRESH-NET-OPS/CAL-SIN-LM-02' },
   ],
-  ['service-calendar', { target_kind: 'CONNECTION', target_code: 'FRESH-CONN-SHA-SIN', version: 1, buffer_minutes: 720, effective_from: '2026-01-01T00:00:00Z', basis: 'FRESH-NET-OPS/NETWORK-01' }],
-  ['route-strategy', { code: 'FRESH-RS-CN-SG-01', version: 1, applicable_scope: 'NETWORK_SERVICE', ranking_form: 'COST_SINGLE_DIMENSION', comparison_currency: 'CNY', effective_from: '2026-01-01T00:00:00Z', basis: 'FRESH-NET-OPS/NETWORK-01' }],
+  ['service-calendar', { target_kind: 'CONNECTION', target_code: 'SYN-FRESH-CONN-SHA-SIN', version: 1, buffer_minutes: 720, effective_from: '2026-01-01T00:00:00Z', basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
+  ['route-strategy', { code: 'SYN-FRESH-RS-CN-SG-01', version: 1, applicable_scope: 'NETWORK_SERVICE', ranking_form: 'COST_SINGLE_DIMENSION', comparison_currency: 'CNY', effective_from: '2026-01-01T00:00:00Z', basis: 'SYN-FRESH-NET-OPS/NETWORK-01' }],
 ];
 
 test('租户验收走查登过的几份同样经表单装回原样', () => {

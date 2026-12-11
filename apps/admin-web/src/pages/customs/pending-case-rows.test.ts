@@ -28,8 +28,13 @@ const importSide: PendingCaseParcelBody = {
   ],
 };
 
-function body(parcels: PendingCaseParcelBody[], requiredRules = 3, truncated = false): PendingCaseParcelsResponseBody {
-  return { outcome: 'PENDING_CASE_PARCELS_LISTED', requiredRules, truncated, parcels };
+function body(
+  parcels: PendingCaseParcelBody[],
+  requiredRules = 3,
+  truncated = false,
+  olderUnscanned = false,
+): PendingCaseParcelsResponseBody {
+  return { outcome: 'PENDING_CASE_PARCELS_LISTED', requiredRules, truncated, olderUnscanned, parcels };
 }
 
 test('一侧一条规则一行：运单号、包裹号、哪一侧、两国与辖区程序都在行上', () => {
@@ -67,8 +72,26 @@ test('摘要数包裹与侧，截断时照实说还有没列出的', () => {
   equal(pendingCaseSummary(body([exportSide], 1, true)), '1 件包裹 · 1 侧待建 · 要建清关单的规则 1 条 · 还有没列出的，先建完这些再刷新');
 });
 
-test('空态分开「没登规则」与「都建了」', () => {
+test('更早受理的没查时，摘要只说没查、指去按包裹号建，不说还有没列出的', () => {
+  const summary = pendingCaseSummary(body([exportSide], 1, true, true));
+  equal(
+    summary,
+    '1 件包裹 · 1 侧待建 · 要建清关单的规则 1 条 · 只查了最近受理的一批跨境运单，更早受理的没有再查，那几件若还没建，到「运营决定」签用「建立清关单」按包裹号建',
+  );
+  equal(summary.includes('还有没列出的'), false);
+});
+
+test('空态分开「没登规则」「更早的没查」与「都建了」', () => {
   equal(pendingCaseEmpty(body([], 0)).title, '还没有登记要建清关单的规则');
   equal(pendingCaseEmpty(body([], 2)).title, '没有待建的清关单');
+  equal(pendingCaseEmpty(body([], 2)).description, '已受理的跨境运单，凡登了要建清关单的那一侧，都已经建了清关单。');
   equal(pendingCaseEmpty(null).title, '没有待建的清关单');
+
+  const unscanned = pendingCaseEmpty(body([], 2, true, true));
+  equal(unscanned.title, '最近受理的一批跨境运单都已建清关单');
+  equal(
+    unscanned.description,
+    '只查了最近受理的一批，凡登了要建清关单的那一侧都已经建了；更早受理的没有再查，那几件若还没建，到「运营决定」签用「建立清关单」按包裹号建。',
+  );
+  equal(unscanned.description.includes('都已经建了清关单。'), false);
 });

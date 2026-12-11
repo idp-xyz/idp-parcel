@@ -1,6 +1,7 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -10,8 +11,9 @@ import (
 	"go.idp.xyz/idp-parcel/internal/customscompliance/ports"
 )
 
-// 待建清关单一次最多扫多少件跨境包裹、每页问多少件。扫到上限还没扫完就答截断，不把一次查阅变成全表扫描；限量生产的量级下
-// 已接受未建案的跨境包裹远在上限之内。
+// 待建清关单一次只扫最近受理的这么多件跨境包裹，每页问这么多件。会没立案就出境的是新受理的那几件，所以扫最近的一段而不是最早的
+// 一段：从最早扫起，早年的包裹都建了案也照样占满上限，新受理的反而一件扫不到。更早的没扫到就照实答，不把一次查阅变成全表扫描，
+// 也不跨上下文连表去掉已建案的。
 const (
 	pendingCaseScanPage  = 200
 	pendingCaseScanLimit = 5000
@@ -43,11 +45,13 @@ type PendingCaseParcel struct {
 }
 
 // PendingCaseParcels 是一次待建清关单查阅的答案。RequiredRules 为零即租户没声明任何方向要建案，按定义没有待建的——页面据此
-// 说清是「没登规则」而不是「都建了」。Truncated 为真即还有没列出的（行数到了上限，或扫到扫描上限还没扫完）。
+// 说清是「没登规则」而不是「都建了」。Truncated 为真即这份清单不是全貌：扫到的待建行多于上限，或 OlderUnscanned。
+// OlderUnscanned 为真即扫满了最近受理的那一段、更早受理的没有查——那些里有没有待建的，这份答案说不出。
 type PendingCaseParcels struct {
-	Rows          []PendingCaseParcel
-	RequiredRules int
-	Truncated     bool
+	Rows           []PendingCaseParcel
+	RequiredRules  int
+	Truncated      bool
+	OlderUnscanned bool
 }
 
 type ListPendingCaseParcelsDeps struct {
@@ -69,8 +73,8 @@ func NewListPendingCaseParcelsHandler(deps ListPendingCaseParcelsDeps) (*ListPen
 	return &ListPendingCaseParcelsHandler{deps: deps}, nil
 }
 
-// ListPendingCaseParcels 按建单先后（等得最久的在前）列至多 limit 行。任一口读不动整次报错，不交半份清单：漏掉的那几件正是
-// 会没立案就出境的。
+// ListPendingCaseParcels 扫最近受理的一段跨境包裹，把其中的待建行按建单先后（等得最久的在前）列至多 limit 行。任一口读不动
+// 整次报错，不交半份清单：漏掉的那几件正是会没立案就出境的。
 func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -96,14 +100,44 @@ func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 		return result, nil
 	}
 
-	var after *ports.CrossBorderParcelCursor
+	pending, olderUnscanned, err := handler.scanNewestWindow(ctx, tenant, candidates)
+	if err != nil {
+		return PendingCaseParcels{}, err
+	}
+	// 扫的是最近的一段，列的仍是等得最久的在前：方向按名字排，同一件包裹出口在进口前。
+	slices.SortFunc(pending, func(left, right PendingCaseParcel) int {
+		return cmp.Or(
+			left.SubmittedAt.Compare(right.SubmittedAt),
+			cmp.Compare(left.ShipmentRequest, right.ShipmentRequest),
+			cmp.Compare(left.Parcel, right.Parcel),
+			cmp.Compare(left.Direction.String(), right.Direction.String()),
+		)
+	})
+	result.OlderUnscanned = olderUnscanned
+	result.Truncated = olderUnscanned || len(pending) > limit
+	result.Rows = pending[:min(limit, len(pending))]
+	return result, nil
+}
+
+// scanNewestWindow 从最近受理的往前扫，至多 pendingCaseScanLimit 件，交回其中全部待建行。每页多问一件：扫满上限时据此分得清
+// 「恰好扫完」与「更早的还有」，不必为此再空问一次。
+func (handler *ListPendingCaseParcelsHandler) scanNewestWindow(
+	ctx context.Context,
+	tenant domain.TenantID,
+	candidates map[domain.ManifestDirection][]PendingCaseCandidate,
+) ([]PendingCaseParcel, bool, error) {
+	pending := []PendingCaseParcel{}
+	var olderThan *ports.CrossBorderParcelCursor
 	for scanned := 0; ; {
-		page, err := handler.deps.Parcels.ListCrossBorderAcceptedParcels(ctx, tenant, after, pendingCaseScanPage)
+		size := min(pendingCaseScanPage, pendingCaseScanLimit-scanned)
+		page, err := handler.deps.Parcels.ListCrossBorderAcceptedParcelsNewestFirst(ctx, tenant, olderThan, size+1)
 		if err != nil {
-			return PendingCaseParcels{}, fmt.Errorf("list pending case parcels: cross-border parcels: %w", err)
+			return nil, false, fmt.Errorf("list pending case parcels: cross-border parcels: %w", err)
 		}
+		more := len(page) > size
+		page = page[:min(size, len(page))]
 		if len(page) == 0 {
-			return result, nil
+			return pending, false, nil
 		}
 		identities := make([]string, 0, len(page))
 		for _, parcel := range page {
@@ -111,7 +145,7 @@ func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 		}
 		inCases, err := handler.deps.Cases.CaseDirectionsOfParcels(ctx, tenant, identities)
 		if err != nil {
-			return PendingCaseParcels{}, fmt.Errorf("list pending case parcels: case directions: %w", err)
+			return nil, false, fmt.Errorf("list pending case parcels: case directions: %w", err)
 		}
 		for _, parcel := range page {
 			for _, side := range []struct {
@@ -125,11 +159,7 @@ func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 				if len(candidates[side.direction]) == 0 || slices.Contains(inCases[parcel.Parcel], side.direction) {
 					continue
 				}
-				if len(result.Rows) == limit {
-					result.Truncated = true
-					return result, nil
-				}
-				result.Rows = append(result.Rows, PendingCaseParcel{
+				pending = append(pending, PendingCaseParcel{
 					ShipmentRequest: parcel.ShipmentRequest,
 					DocumentNumber:  parcel.DocumentNumber,
 					Customer:        parcel.Customer,
@@ -144,14 +174,13 @@ func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 			}
 		}
 		scanned += len(page)
-		if len(page) < pendingCaseScanPage {
-			return result, nil
+		if !more {
+			return pending, false, nil
 		}
 		if scanned >= pendingCaseScanLimit {
-			result.Truncated = true
-			return result, nil
+			return pending, true, nil
 		}
 		last := page[len(page)-1]
-		after = &ports.CrossBorderParcelCursor{SubmittedAt: last.SubmittedAt, ShipmentRequest: last.ShipmentRequest, Parcel: last.Parcel}
+		olderThan = &ports.CrossBorderParcelCursor{SubmittedAt: last.SubmittedAt, ShipmentRequest: last.ShipmentRequest, Parcel: last.Parcel}
 	}
 }

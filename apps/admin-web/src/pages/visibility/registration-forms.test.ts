@@ -6,7 +6,7 @@ import { scopeLabels } from '../../vocabulary/status';
 import { emptyVisibilityFormChoices, visibilityRegistrationForm, visibilitySnapshotOf, type VisibilityFormKind } from './registration-forms';
 
 // 本文件钉的是「表单装出的就是命令行吃的那一份」：演示租户的追踪与索赔种子（scripts/demo-seeds/data/visibility，哪份是哪一册
-// 照灌种脚本 300-visibility.sh 认）与租户验收走查登过的几份（FRESH- 开头，照抄进来），逐份摊回表单值、再由表单装出报文，
+// 照灌种脚本 300-visibility.sh 认）与租户验收走查登过的几份（形状照抄，编码一律用 SYN-FRESH- 开头的合成值），逐份摊回表单值、再由表单装出报文，
 // 与原件逐键相等；没有种子的口手搭一份。种子带 tenantId 是受控批量口的写法，在线口不收，比对前拿掉。
 
 const seedRoot = '../../scripts/demo-seeds';
@@ -69,10 +69,10 @@ test('租户验收走查登过的几份经表单装回原样', () => {
       'CLAIM_ELIGIBILITY',
       'e1',
       {
-        version: 'FRESH-VE-CLAIMS-V1',
-        approvedBy: 'FRESH-OPS-CLAIMS-LEAD',
-        contract: 'FRESH-CONTRACT-CUST-01-SH',
-        customer: 'FRESH-ACCT-CUST-01-SH',
+        version: 'SYN-FRESH-VE-CLAIMS-V1',
+        approvedBy: 'SYN-FRESH-OPS-CLAIMS-LEAD',
+        contract: 'SYN-FRESH-CONTRACT-CUST-01-SH',
+        customer: 'SYN-FRESH-ACCT-CUST-01-SH',
         coveredKinds: ['LOSS', 'DAMAGE'],
       },
     ],
@@ -80,8 +80,8 @@ test('租户验收走查登过的几份经表单装回原样', () => {
       'MILESTONE_MAPPING',
       'm1',
       {
-        version: 'FRESH-VE-MAP-V1',
-        approvedBy: 'FRESH-OPS-TRACKING-LEAD',
+        version: 'SYN-FRESH-VE-MAP-V1',
+        approvedBy: 'SYN-FRESH-OPS-TRACKING-LEAD',
         effectiveFrom: '2026-01-05T00:00:00Z',
         entries: [
           { source: 'NODE_OPERATIONS', factKind: 'node-intake', milestone: 'PICKED_UP' },
@@ -96,14 +96,14 @@ test('租户验收走查登过的几份经表单装回原样', () => {
       'DISCLOSURE_POLICY',
       's1',
       {
-        version: 'FRESH-VE-DISCLOSE-V1',
-        approvedBy: 'FRESH-OPS-TRACKING-LEAD',
+        version: 'SYN-FRESH-VE-DISCLOSE-V1',
+        approvedBy: 'SYN-FRESH-OPS-TRACKING-LEAD',
         effectiveFrom: '2026-01-05T00:00:00Z',
         entries: [
           {
-            customer: 'FRESH-ACCT-CUST-01-SH',
-            milestones: { state: 'SHOWN', content: 'FRESH-VE-CONTENT-PUBLIC-MILESTONES-V1' },
-            eta: { state: 'SHOWN', content: 'FRESH-VE-CONTENT-ETA-BAND-V1' },
+            customer: 'SYN-FRESH-ACCT-CUST-01-SH',
+            milestones: { state: 'SHOWN', content: 'SYN-FRESH-VE-CONTENT-PUBLIC-MILESTONES-V1' },
+            eta: { state: 'SHOWN', content: 'SYN-FRESH-VE-CONTENT-ETA-BAND-V1' },
             final: { state: 'PENDING_CONFIRMATION' },
             note: { state: 'NOT_DISCLOSED' },
           },
@@ -114,12 +114,12 @@ test('租户验收走查登过的几份经表单装回原样', () => {
       'TRIAGE_RULE',
       't1',
       {
-        version: 'FRESH-VE-TRIAGE-V1',
-        approvedBy: 'FRESH-OPS-TRACKING-LEAD',
+        version: 'SYN-FRESH-VE-TRIAGE-V1',
+        approvedBy: 'SYN-FRESH-OPS-TRACKING-LEAD',
         effectiveFrom: '2026-12-10T00:00:00Z',
         entries: [
-          { kind: 'DELIVERY_FAILED', confidence: 'CARRIER_CONFIRMED', outcome: 'AUTO_ESTABLISH', team: 'FRESH-TEAM-EXC' },
-          { kind: 'CUSTOMS_HOLD', confidence: 'CARRIER_CONFIRMED', outcome: 'AUTO_ESTABLISH', team: 'FRESH-TEAM-EXC' },
+          { kind: 'DELIVERY_FAILED', confidence: 'CARRIER_CONFIRMED', outcome: 'AUTO_ESTABLISH', team: 'SYN-FRESH-TEAM-EXC' },
+          { kind: 'CUSTOMS_HOLD', confidence: 'CARRIER_CONFIRMED', outcome: 'AUTO_ESTABLISH', team: 'SYN-FRESH-TEAM-EXC' },
           { kind: 'SOURCE_FACT_CONFLICT', confidence: 'SOURCE_CONFIRMED', outcome: 'MANUAL_REVIEW' },
         ],
       },

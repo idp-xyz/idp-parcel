@@ -23,24 +23,24 @@ func (double *requiredRulesDouble) ListRequiredCaseRules(context.Context, domain
 	return double.rules, double.err
 }
 
-// crossBorderDouble 按游标切片作答，记下每次问的页大小与问了几次。
+// crossBorderDouble 按游标切片作答，记下问了几次。parcels 照提供方的答法排：最近建单的在前。
 type crossBorderDouble struct {
 	parcels []ports.CrossBorderParcel
 	err     error
 	asked   int
 }
 
-func (double *crossBorderDouble) ListCrossBorderAcceptedParcels(
-	_ context.Context, _ domain.TenantID, after *ports.CrossBorderParcelCursor, limit int,
+func (double *crossBorderDouble) ListCrossBorderAcceptedParcelsNewestFirst(
+	_ context.Context, _ domain.TenantID, olderThan *ports.CrossBorderParcelCursor, limit int,
 ) ([]ports.CrossBorderParcel, error) {
 	double.asked++
 	if double.err != nil {
 		return nil, double.err
 	}
 	start := 0
-	if after != nil {
+	if olderThan != nil {
 		for index, parcel := range double.parcels {
-			if parcel.Parcel == after.Parcel {
+			if parcel.Parcel == olderThan.Parcel {
 				start = index + 1
 			}
 		}
@@ -155,8 +155,62 @@ func TestPendingCaseParcelsTruncateAtTheLimitAndPageThroughTheSource(t *testing.
 
 	parcels = &crossBorderDouble{parcels: many}
 	listed := listPending(t, pendingHandler(t, rules, parcels, &caseDirectionsDouble{}), 1000)
-	if len(listed.Rows) != 450 || listed.Truncated || parcels.asked != 3 || listed.Rows[449].Parcel != "SYN-PCL-0449" {
+	if len(listed.Rows) != 450 || listed.Truncated || listed.OlderUnscanned || parcels.asked != 3 || listed.Rows[449].Parcel != "SYN-PCL-0449" {
 		t.Fatalf("要翻三页列全 450 行：%d 行，截断 %v，问了 %d 次", len(listed.Rows), listed.Truncated, parcels.asked)
+	}
+}
+
+// newestFirstParcels 照提供方的答法排：fresh 件新受理的在前（按分钟往前），其后 history 件早年受理的（按小时往前）。
+// casedFresh 为真时新受理的出口一侧也已建案；早年的出口一侧一律已建案。
+func newestFirstParcels(fresh, history int, casedFresh bool) ([]ports.CrossBorderParcel, map[string][]domain.ManifestDirection) {
+	parcels := make([]ports.CrossBorderParcel, 0, fresh+history)
+	cased := map[string][]domain.ManifestDirection{}
+	for index := range fresh {
+		parcel := crossBorderParcel(fmt.Sprintf("SYN-PCL-NEW-%d", index), "CN", "SG")
+		parcel.SubmittedAt = pendingCaseAt.Add(-time.Duration(index) * time.Minute)
+		parcels = append(parcels, parcel)
+		if casedFresh {
+			cased[parcel.Parcel] = []domain.ManifestDirection{domain.ExportManifest}
+		}
+	}
+	for index := range history {
+		parcel := crossBorderParcel(fmt.Sprintf("SYN-PCL-OLD-%04d", index), "CN", "SG")
+		parcel.SubmittedAt = pendingCaseAt.Add(-time.Duration(index+1) * time.Hour)
+		parcels = append(parcels, parcel)
+		cased[parcel.Parcel] = []domain.ManifestDirection{domain.ExportManifest}
+	}
+	return parcels, cased
+}
+
+// 早年受理的都建了清关单、多过扫描上限，新受理还没建的照样列出，按等得最久的在前；扫满上限而更早的还有，照实答更早的没查。
+// 从最早扫起时，这里答的是零行。
+func TestPendingCaseParcelsScanTheNewestWindowSoCasedHistoryCannotHideNewArrivals(t *testing.T) {
+	rules := &requiredRulesDouble{rules: []ports.CaseRequirementRuleEntry{requiredRule(t, "SYN-JUR-CN", domain.ExportManifest, "SYN-PROC-CN-EXPORT")}}
+
+	newest, cased := newestFirstParcels(3, 5100, false)
+	parcels := &crossBorderDouble{parcels: newest}
+	listed := listPending(t, pendingHandler(t, rules, parcels, &caseDirectionsDouble{in: cased}), 50)
+	if len(listed.Rows) != 3 || !listed.OlderUnscanned || !listed.Truncated || parcels.asked != 25 {
+		t.Fatalf("要列新受理的三行、答更早的没查：%d 行，更早没查 %v，截断 %v，问了 %d 次",
+			len(listed.Rows), listed.OlderUnscanned, listed.Truncated, parcels.asked)
+	}
+	if got := []string{listed.Rows[0].Parcel, listed.Rows[1].Parcel, listed.Rows[2].Parcel}; got[0] != "SYN-PCL-NEW-2" || got[2] != "SYN-PCL-NEW-0" {
+		t.Fatalf("等得最久的在前：%v", got)
+	}
+
+	// 都建了而更早的没查：空清单与「都建了」分得开。
+	newest, cased = newestFirstParcels(3, 5100, true)
+	listed = listPending(t, pendingHandler(t, rules, &crossBorderDouble{parcels: newest}, &caseDirectionsDouble{in: cased}), 50)
+	if len(listed.Rows) != 0 || !listed.OlderUnscanned || !listed.Truncated {
+		t.Fatalf("空清单要答更早的没查：%+v", listed)
+	}
+
+	// 恰好扫满上限那么多件就扫完了：不答更早的没查。
+	newest, cased = newestFirstParcels(0, 5000, false)
+	parcels = &crossBorderDouble{parcels: newest}
+	listed = listPending(t, pendingHandler(t, rules, parcels, &caseDirectionsDouble{in: cased}), 50)
+	if len(listed.Rows) != 0 || listed.OlderUnscanned || listed.Truncated || parcels.asked != 25 {
+		t.Fatalf("恰好扫完：%d 行，更早没查 %v，截断 %v，问了 %d 次", len(listed.Rows), listed.OlderUnscanned, listed.Truncated, parcels.asked)
 	}
 }
 

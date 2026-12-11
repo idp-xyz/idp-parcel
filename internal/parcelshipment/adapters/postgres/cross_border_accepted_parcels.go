@@ -11,12 +11,12 @@ import (
 
 var _ ports.CrossBorderAcceptedParcelListing = (*ShipmentRequests)(nil)
 
-// ListCrossBorderAcceptedParcels 实现 ports.CrossBorderAcceptedParcelListing。成员取 declared_parcel_ids 投影列（与按包裹反查同一列），
+// ListCrossBorderAcceptedParcelsNewestFirst 实现 ports.CrossBorderAcceptedParcelListing。成员取 declared_parcel_ids 投影列（与按包裹反查同一列），
 // 国家取快照里当前提交版本的地址要素——要素值原样落库，比较前去空白、转大写，免得「cn」与「CN」被当成两国。
-func (repository *ShipmentRequests) ListCrossBorderAcceptedParcels(
+func (repository *ShipmentRequests) ListCrossBorderAcceptedParcelsNewestFirst(
 	ctx context.Context,
 	tenant domain.TenantID,
-	after *ports.CrossBorderAcceptedParcelCursor,
+	olderThan *ports.CrossBorderAcceptedParcelCursor,
 	limit int,
 ) ([]ports.CrossBorderAcceptedParcel, error) {
 	if tenant.String() == "" {
@@ -29,11 +29,11 @@ func (repository *ShipmentRequests) ListCrossBorderAcceptedParcels(
 	if err != nil {
 		return nil, fmt.Errorf("list cross-border accepted parcels: %w", err)
 	}
-	var afterAt *time.Time
-	afterRequest, afterParcel := "", ""
-	if after != nil {
-		at := after.SubmittedAt.UTC()
-		afterAt, afterRequest, afterParcel = &at, after.ShipmentRequestID, after.Parcel
+	var beforeAt *time.Time
+	beforeRequest, beforeParcel := "", ""
+	if olderThan != nil {
+		at := olderThan.SubmittedAt.UTC()
+		beforeAt, beforeRequest, beforeParcel = &at, olderThan.ShipmentRequestID, olderThan.Parcel
 	}
 	rows, err := querier.Query(ctx,
 		`WITH accepted AS (
@@ -55,10 +55,10 @@ func (repository *ShipmentRequests) ListCrossBorderAcceptedParcels(
 		    AND a.delivery_country <> ''
 		    AND a.sender_country <> a.delivery_country
 		    AND ($3::timestamptz IS NULL
-		         OR (a.submitted_at, a.shipment_request_id, p.parcel) > ($3::timestamptz, $4::text, $5::text))
-		  ORDER BY a.submitted_at, a.shipment_request_id, p.parcel
+		         OR (a.submitted_at, a.shipment_request_id, p.parcel) < ($3::timestamptz, $4::text, $5::text))
+		  ORDER BY a.submitted_at DESC, a.shipment_request_id DESC, p.parcel DESC
 		  LIMIT $6`,
-		tenant.String(), uint8(domain.ShipmentRequestAccepted), afterAt, afterRequest, afterParcel, limit,
+		tenant.String(), uint8(domain.ShipmentRequestAccepted), beforeAt, beforeRequest, beforeParcel, limit,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list cross-border accepted parcels: %w", err)

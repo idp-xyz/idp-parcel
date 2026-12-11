@@ -20,7 +20,7 @@ type CrossBorderAcceptedParcel struct {
 	SubmittedAt     time.Time
 }
 
-// CrossBorderAcceptedParcelCursor 是翻页键：按（建单时间，委托标识，包裹）递增，最早建单的在前。
+// CrossBorderAcceptedParcelCursor 是翻页键：按（建单时间，委托标识，包裹）递减，最近建单的在前；取上一页最后一件。
 type CrossBorderAcceptedParcelCursor struct {
 	SubmittedAt       time.Time
 	ShipmentRequestID string
@@ -28,12 +28,15 @@ type CrossBorderAcceptedParcelCursor struct {
 }
 
 // CrossBorderAcceptedParcelListing 按租户列当前已接受委托里寄收两国不同的包裹：读委托的当前投影列与快照里当前提交版本的
-// 地址要素。只列不判——这件货要不要清关、清到哪一步是 customs-compliance 的事。after 为 nil 从头读；limit 必须为正。
+// 地址要素。只列不判——这件货要不要清关、清到哪一步是 customs-compliance 的事。
+//
+// 最近建单的在前：消费方只扫得起最近的一段，而没立案就出境的正是新受理的那几件。olderThan 为 nil 从最近的读起，否则答比它
+// 更早的；limit 必须为正。
 type CrossBorderAcceptedParcelListing interface {
-	ListCrossBorderAcceptedParcels(
+	ListCrossBorderAcceptedParcelsNewestFirst(
 		ctx context.Context,
 		tenant domain.TenantID,
-		after *CrossBorderAcceptedParcelCursor,
+		olderThan *CrossBorderAcceptedParcelCursor,
 		limit int,
 	) ([]CrossBorderAcceptedParcel, error)
 }

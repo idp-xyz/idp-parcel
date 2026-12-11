@@ -19,19 +19,20 @@ type CrossBorderParcel struct {
 	SubmittedAt     time.Time
 }
 
-// CrossBorderParcelCursor 是跨境包裹翻页键，按（建单时间，委托，包裹）递增。
+// CrossBorderParcelCursor 是跨境包裹翻页键，按（建单时间，委托，包裹）递减；取上一页最后一件。
 type CrossBorderParcelCursor struct {
 	SubmittedAt     time.Time
 	ShipmentRequest string
 	Parcel          string
 }
 
-// CrossBorderParcelSource 列租户当前已接受委托里的跨境包裹（提供方是 parcel-shipment）。after 为 nil 从头读；limit 必须为正。
+// CrossBorderParcelSource 列租户当前已接受委托里的跨境包裹（提供方是 parcel-shipment），最近建单的在前。olderThan 为 nil
+// 从最近的读起，否则答比它更早的；limit 必须为正。
 type CrossBorderParcelSource interface {
-	ListCrossBorderAcceptedParcels(
+	ListCrossBorderAcceptedParcelsNewestFirst(
 		ctx context.Context,
 		tenant domain.TenantID,
-		after *CrossBorderParcelCursor,
+		olderThan *CrossBorderParcelCursor,
 		limit int,
 	) ([]CrossBorderParcel, error)
 }

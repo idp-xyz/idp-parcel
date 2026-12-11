@@ -114,9 +114,9 @@ test('应付以应付单号为主标识；没号照旧显应付标识，按记�
 test('操作证据：登了姓名说姓名，没登说短名；缺席说不记提交方；审核人不带前缀同样认', () => {
   equal(operatorWords('OPERATOR/http://127.0.0.1:5556/dex#syn-operator-config-01'), 'syn-operator-con…');
   equal(operatorWords(undefined), '不记提交方');
-  const names = new Map([['http://127.0.0.1:5556/dex#CgZMSU5QRUkSBWxvY2Fs', '配置员甲']]);
-  equal(operatorWords('OPERATOR/http://127.0.0.1:5556/dex#CgZMSU5QRUkSBWxvY2Fs', names), '配置员甲');
-  equal(operatorWords('http://127.0.0.1:5556/dex#CgZMSU5QRUkSBWxvY2Fs', names), '配置员甲');
+  const names = new Map([['http://127.0.0.1:5556/dex#ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA', '配置员甲']]);
+  equal(operatorWords('OPERATOR/http://127.0.0.1:5556/dex#ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA', names), '配置员甲');
+  equal(operatorWords('http://127.0.0.1:5556/dex#ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA', names), '配置员甲');
   equal(operatorWords('OPERATOR/http://127.0.0.1:5556/dex#syn-operator-config-01', names), 'syn-operator-con…');
 });
 

@@ -6,7 +6,7 @@ import { customsRegistrationForm, emptyCustomsFormChoices, nodeZoneNextVersionVa
 import { registrationFormHints, registrationSnapshotHints, registrationTitles } from './presentation';
 
 // 本文件钉的是「表单装出的就是命令行吃的那一份」：演示租户的清关种子（scripts/demo-seeds/data/customs，哪份是哪一口照灌种脚本
-// 250-customs.sh 认）与租户验收走查登过的几份（FRESH- 开头，照抄进来），逐份摊回表单值、再由表单装出报文，与原件逐键相等；
+// 250-customs.sh 认）与租户验收走查登过的几份（形状照抄，编码一律用 SYN-FRESH- 开头的合成值），逐份摊回表单值、再由表单装出报文，与原件逐键相等；
 // 没有种子的写法手搭一份。种子带 tenantId 是受控批量口的写法，在线口不收，比对前拿掉。
 
 const seedRoot = '../../scripts/demo-seeds';
@@ -52,24 +52,24 @@ test('演示种子逐份经表单装回原样', () => {
 test('租户验收走查登过的几份经表单装回原样', () => {
   const appliesFrom = '2026-01-01T00:00:00Z';
   const walked: [CustomsFormKind, string, Record<string, unknown>][] = [
-    ['declaration-path', 'd1', { pathRef: 'FRESH-PATH-CN-EXPORT-01', portRef: 'FRESH-PORT-SHA-01', direction: 'EXPORT', declarationMode: 'FRESH-MODE-MANIFEST-01', appliesFrom }],
-    ['declaration-path', 'd2', { pathRef: 'FRESH-PATH-SG-IMPORT-01', portRef: 'FRESH-PORT-SIN-01', direction: 'IMPORT', declarationMode: 'FRESH-MODE-FORMAL-01', appliesFrom }],
-    ['duty-payment-gate-rule', 'dr1', { action: 'OUTBOUND_RELEASE', boundaryRef: 'FRESH-PROC-CN-EXPORT', notAPrecondition: true }],
-    ['duty-payment-gate-rule', 'dr2', { action: 'CROSS_CUSTOMS_MOVEMENT', boundaryRef: 'FRESH-PROC-CN-EXPORT', notAPrecondition: true }],
-    ['gate-catalog', 'g1', { action: 'OUTBOUND_RELEASE', boundaryRef: 'FRESH-PROC-CN-EXPORT', registeredAt: '2026-12-10T13:05:41Z' }],
-    ['gate-catalog', 'g2', { action: 'CROSS_CUSTOMS_MOVEMENT', boundaryRef: 'FRESH-PROC-CN-EXPORT', registeredAt: '2026-12-10T13:05:41Z' }],
-    ['interpretation-rule', 'ir1', { resultLayer: 'REGULATORY_RECEIPT', jurisdictionRef: 'FRESH-JUR-CN', ruleRef: 'FRESH-IR-CN-REGULATORY_RECEIPT-01', appliesFrom }],
-    ['interpretation-rule', 'ir2', { resultLayer: 'BUSINESS_ACCEPTANCE', jurisdictionRef: 'FRESH-JUR-CN', ruleRef: 'FRESH-IR-CN-BUSINESS_ACCEPTANCE-01', appliesFrom }],
-    ['interpretation-rule', 'ir3', { resultLayer: 'RELEASE_RESULT', jurisdictionRef: 'FRESH-JUR-CN', ruleRef: 'FRESH-IR-CN-RELEASE_RESULT-01', appliesFrom }],
-    ['candidate-port', 'p1', { portRef: 'FRESH-PORT-SHA-01', country: 'CN', displayName: '上海出境口岸', appliesFrom }],
-    ['candidate-port', 'p2', { portRef: 'FRESH-PORT-SIN-01', country: 'SG', displayName: '新加坡入境口岸', appliesFrom }],
-    ['case-requirement', 'r1', { jurisdictionRef: 'FRESH-JUR-CN', direction: 'EXPORT', procedureRef: 'FRESH-PROC-CN-EXPORT', required: true, basis: 'FRESH-BASIS-CASE-REQ-01' }],
-    ['case-requirement', 'r2', { jurisdictionRef: 'FRESH-JUR-SG', direction: 'IMPORT', procedureRef: 'FRESH-PROC-SG-IMPORT', required: false, basis: 'FRESH-BASIS-CASE-REQ-02' }],
-    ['weight-discrepancy-gate-rule', 'wr1', { action: 'OUTBOUND_RELEASE', boundaryRef: 'FRESH-PROC-CN-EXPORT', notAPrecondition: true }],
-    ['weight-discrepancy-gate-rule', 'wr2', { action: 'CROSS_CUSTOMS_MOVEMENT', boundaryRef: 'FRESH-PROC-CN-EXPORT', notAPrecondition: true }],
-    ['node-zone', 'z1', { nodeRef: 'FRESH-NODE-SHA-HUB', zoneRef: 'CN', appliesFrom }],
-    ['node-zone', 'z2', { nodeRef: 'FRESH-NODE-SIN-HUB', zoneRef: 'SG', appliesFrom }],
-    ['node-zone', 'z3', { nodeRef: 'FRESH-NODE-SIN-LM', zoneRef: 'SG', appliesFrom }],
+    ['declaration-path', 'd1', { pathRef: 'SYN-FRESH-PATH-CN-EXPORT-01', portRef: 'SYN-FRESH-PORT-SHA-01', direction: 'EXPORT', declarationMode: 'SYN-FRESH-MODE-MANIFEST-01', appliesFrom }],
+    ['declaration-path', 'd2', { pathRef: 'SYN-FRESH-PATH-SG-IMPORT-01', portRef: 'SYN-FRESH-PORT-SIN-01', direction: 'IMPORT', declarationMode: 'SYN-FRESH-MODE-FORMAL-01', appliesFrom }],
+    ['duty-payment-gate-rule', 'dr1', { action: 'OUTBOUND_RELEASE', boundaryRef: 'SYN-FRESH-PROC-CN-EXPORT', notAPrecondition: true }],
+    ['duty-payment-gate-rule', 'dr2', { action: 'CROSS_CUSTOMS_MOVEMENT', boundaryRef: 'SYN-FRESH-PROC-CN-EXPORT', notAPrecondition: true }],
+    ['gate-catalog', 'g1', { action: 'OUTBOUND_RELEASE', boundaryRef: 'SYN-FRESH-PROC-CN-EXPORT', registeredAt: '2026-12-10T13:05:41Z' }],
+    ['gate-catalog', 'g2', { action: 'CROSS_CUSTOMS_MOVEMENT', boundaryRef: 'SYN-FRESH-PROC-CN-EXPORT', registeredAt: '2026-12-10T13:05:41Z' }],
+    ['interpretation-rule', 'ir1', { resultLayer: 'REGULATORY_RECEIPT', jurisdictionRef: 'SYN-FRESH-JUR-CN', ruleRef: 'SYN-FRESH-IR-CN-REGULATORY_RECEIPT-01', appliesFrom }],
+    ['interpretation-rule', 'ir2', { resultLayer: 'BUSINESS_ACCEPTANCE', jurisdictionRef: 'SYN-FRESH-JUR-CN', ruleRef: 'SYN-FRESH-IR-CN-BUSINESS_ACCEPTANCE-01', appliesFrom }],
+    ['interpretation-rule', 'ir3', { resultLayer: 'RELEASE_RESULT', jurisdictionRef: 'SYN-FRESH-JUR-CN', ruleRef: 'SYN-FRESH-IR-CN-RELEASE_RESULT-01', appliesFrom }],
+    ['candidate-port', 'p1', { portRef: 'SYN-FRESH-PORT-SHA-01', country: 'CN', displayName: '上海出境口岸', appliesFrom }],
+    ['candidate-port', 'p2', { portRef: 'SYN-FRESH-PORT-SIN-01', country: 'SG', displayName: '新加坡入境口岸', appliesFrom }],
+    ['case-requirement', 'r1', { jurisdictionRef: 'SYN-FRESH-JUR-CN', direction: 'EXPORT', procedureRef: 'SYN-FRESH-PROC-CN-EXPORT', required: true, basis: 'SYN-FRESH-BASIS-CASE-REQ-01' }],
+    ['case-requirement', 'r2', { jurisdictionRef: 'SYN-FRESH-JUR-SG', direction: 'IMPORT', procedureRef: 'SYN-FRESH-PROC-SG-IMPORT', required: false, basis: 'SYN-FRESH-BASIS-CASE-REQ-02' }],
+    ['weight-discrepancy-gate-rule', 'wr1', { action: 'OUTBOUND_RELEASE', boundaryRef: 'SYN-FRESH-PROC-CN-EXPORT', notAPrecondition: true }],
+    ['weight-discrepancy-gate-rule', 'wr2', { action: 'CROSS_CUSTOMS_MOVEMENT', boundaryRef: 'SYN-FRESH-PROC-CN-EXPORT', notAPrecondition: true }],
+    ['node-zone', 'z1', { nodeRef: 'SYN-FRESH-NODE-SHA-HUB', zoneRef: 'CN', appliesFrom }],
+    ['node-zone', 'z2', { nodeRef: 'SYN-FRESH-NODE-SIN-HUB', zoneRef: 'SG', appliesFrom }],
+    ['node-zone', 'z3', { nodeRef: 'SYN-FRESH-NODE-SIN-LM', zoneRef: 'SG', appliesFrom }],
   ];
   for (const [kind, label, snapshot] of walked) roundTrip(kind, snapshot, label);
 });

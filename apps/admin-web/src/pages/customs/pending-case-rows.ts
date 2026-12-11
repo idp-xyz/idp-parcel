@@ -34,20 +34,36 @@ export function pendingCaseRows(parcels: readonly PendingCaseParcelBody[]): Regi
   );
 }
 
-/** 一页的摘要：行数、涉及几件包裹、几条要建清关单的规则；还有没列出的照实说。 */
+// 读口只扫最近受理的一批跨境运单；更早受理的没查到时，那几件不会因为刷新而出现，只能按包裹号去建。
+const olderUnscannedNote = '更早受理的没有再查，那几件若还没建，到「运营决定」签用「建立清关单」按包裹号建';
+
+/**
+ * 一页的摘要：行数、涉及几件包裹、几条要建清关单的规则。更早受理的没查与还有没列出的分开说：前者这一批里列没列全说不准，
+ * 只说没查；后者刷新就能看到。
+ */
 export function pendingCaseSummary(body: PendingCaseParcelsResponseBody): string {
   const parcels = new Set(body.parcels.map((parcel) => parcel.parcel)).size;
   const sides = body.parcels.length;
   const base = `${parcels} 件包裹 · ${sides} 侧待建 · 要建清关单的规则 ${body.requiredRules} 条`;
+  if (body.olderUnscanned) return `${base} · 只查了最近受理的一批跨境运单，${olderUnscannedNote}`;
   return body.truncated ? `${base} · 还有没列出的，先建完这些再刷新` : base;
 }
 
-/** 空态分两种：租户一条要建清关单的规则都没登，与登了而都已建好。两者续办完全不同，不能共用一句。 */
+/**
+ * 空态分三种：租户一条要建清关单的规则都没登；最近受理的一批都建了而更早的没查；登了而都已建好。续办各不相同，不能共用一句——
+ * 更早的没查时说「都建了」，那几件就会没立案出境。
+ */
 export function pendingCaseEmpty(body: PendingCaseParcelsResponseBody | null): { title: string; description: string } {
   if (body && body.requiredRules === 0) {
     return {
       title: '还没有登记要建清关单的规则',
       description: '合规规则里「何时要立清关单」没有一条答要建，所以这里不列任何运单。跨境运单要清关的，先去登规则。',
+    };
+  }
+  if (body?.olderUnscanned) {
+    return {
+      title: '最近受理的一批跨境运单都已建清关单',
+      description: `只查了最近受理的一批，凡登了要建清关单的那一侧都已经建了；${olderUnscannedNote}。`,
     };
   }
   return {

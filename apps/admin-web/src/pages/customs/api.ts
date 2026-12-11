@@ -981,11 +981,15 @@ export interface PendingCaseParcelBody {
   candidates: PendingCaseCandidateBody[];
 }
 
-/** requiredRules 为零即租户没登任何答要建案的规则；truncated 即还有没列出的。不翻页。 */
+/**
+ * requiredRules 为零即租户没登任何答要建案的规则。olderUnscanned 即只扫了最近受理的一批跨境包裹、更早受理的没有查；truncated
+ * 即清单不是全貌，它包含 olderUnscanned——olderUnscanned 为假时 truncated 就是还有没列出的。不翻页。
+ */
 export interface PendingCaseParcelsResponseBody {
   outcome: 'PENDING_CASE_PARCELS_LISTED';
   requiredRules: number;
   truncated: boolean;
+  olderUnscanned: boolean;
   parcels: PendingCaseParcelBody[];
 }
 

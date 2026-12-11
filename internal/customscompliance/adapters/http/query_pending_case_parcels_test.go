@@ -56,7 +56,7 @@ func TestPendingCaseParcelQueryCarriesEachRowAndItsCandidates(t *testing.T) {
 	}
 	body := response.Body.String()
 	for _, want := range []string{
-		`"outcome":"PENDING_CASE_PARCELS_LISTED"`, `"requiredRules":2`, `"truncated":true`,
+		`"outcome":"PENDING_CASE_PARCELS_LISTED"`, `"requiredRules":2`, `"truncated":true`, `"olderUnscanned":false`,
 		`"documentNumber":"SYN-P-0001"`, `"direction":"EXPORT"`, `"country":"CN"`, `"senderCountry":"CN"`, `"deliveryCountry":"SG"`,
 		`"candidates":[{"jurisdiction":"SYN-JUR-CN","procedure":"SYN-PROC-CN-EXPORT","basis":"SYN-BASIS"}]`,
 		`"direction":"IMPORT"`,
@@ -67,6 +67,14 @@ func TestPendingCaseParcelQueryCarriesEachRowAndItsCandidates(t *testing.T) {
 	}
 	if strings.Count(body, `"documentNumber"`) != 1 {
 		t.Fatalf("没有单据号的那一行不该带这一格：%s", body)
+	}
+
+	// 更早受理的没扫到，与行数到上限分开交：空清单也要说得出不是「都建了」。
+	unscanned := servePendingCaseParcels(t, &stubPendingCaseParcels{listed: application.PendingCaseParcels{
+		Rows: []application.PendingCaseParcel{}, RequiredRules: 1, Truncated: true, OlderUnscanned: true,
+	}}, http.MethodGet)
+	if got := unscanned.Body.String(); !strings.Contains(got, `"truncated":true,"olderUnscanned":true,"parcels":[]`) {
+		t.Fatalf("更早的没扫到 = %s", got)
 	}
 
 	failing := servePendingCaseParcels(t, &stubPendingCaseParcels{err: errors.New("dependency down")}, http.MethodGet)
