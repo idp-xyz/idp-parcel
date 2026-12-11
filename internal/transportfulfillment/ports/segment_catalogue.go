@@ -41,11 +41,14 @@ const (
 	CarrierStandingNotFormed  = "NOT_FORMED"
 )
 
-// 段采用委托的状况词：最新一代采用没有被解除即 ADOPTED；从没采用过、或最新一代已解除都是 NOT_ADOPTED。没采用的段不自动形成
-// 实际履约发生项（CONTEXT「收费发生项」），这一维就是给结算看「哪些段还没人认领成本」用的。
+// 段采用委托的状况词：最新一代采用没有被解除即 ADOPTED；最新一代自营声明没有被解除即 SELF_PERFORMED（两者互斥）；其余——从没
+// 采用也没声明过、或最新一代都已解除——是 NOT_ADOPTED。没采用的段不自动形成实际履约发生项（CONTEXT「收费发生项」），这一维就是给
+// 结算看「哪些段还没人认领成本」用的：自营的段有了说法（没有供应商成本），所以不落在 NOT_ADOPTED 里，上线向导按它点名的段才是
+// 真缺的。
 const (
-	AdoptionStandingAdopted    = "ADOPTED"
-	AdoptionStandingNotAdopted = "NOT_ADOPTED"
+	AdoptionStandingAdopted       = "ADOPTED"
+	AdoptionStandingSelfPerformed = "SELF_PERFORMED"
+	AdoptionStandingNotAdopted    = "NOT_ADOPTED"
 )
 
 // 参与的状况词。IN_CONTROL 与段状况里的在场同一个谓词；SUPERSEDED 是被来源更正替代的旧版（ADR-0112，原行一字不动、按回指
@@ -77,7 +80,7 @@ var ActualFulfillmentSegmentPages = cataloguepage.MustCatalogue(cataloguepage.Sp
 		},
 		{Name: "serviceAction", Vocabulary: append(cataloguepage.Words[domain.SegmentServiceAction](), SegmentServiceActionUndeclared)},
 		{Name: "carrierStanding", Vocabulary: []string{CarrierStandingIdentified, CarrierStandingPending, CarrierStandingNotFormed}},
-		{Name: "adoptionStanding", Vocabulary: []string{AdoptionStandingAdopted, AdoptionStandingNotAdopted}},
+		{Name: "adoptionStanding", Vocabulary: []string{AdoptionStandingAdopted, AdoptionStandingSelfPerformed, AdoptionStandingNotAdopted}},
 		{Name: SegmentFilter},
 	},
 	Selectors: []string{RecordsRegistrySelector},
@@ -168,6 +171,17 @@ type ActualFulfillmentSegmentCatalogueRow struct {
 	Carrier *SegmentCarrierHead
 	// Adoption 是最新一代采用（解除了的也在，Withdrawn 为真）；nil 即从没采用过。
 	Adoption *SegmentAdoptionHead
+	// SelfPerformance 是最新一代自营声明（解除了的也在，Withdrawn 为真）；nil 即从没声明过。页面据它的代次解除、或接着再声明。
+	SelfPerformance *SegmentSelfPerformanceHead
+}
+
+// SegmentSelfPerformanceHead 是段上最新一代自营声明：依据、声明人与登记时刻原样转写。
+type SegmentSelfPerformanceHead struct {
+	Generation int
+	Basis      string
+	DeclaredBy string
+	RecordedAt time.Time
+	Withdrawn  bool
 }
 
 // SegmentCarrierHead 是段上当前一版承运商判断：已识别带主体种类与主体，待确认带原因，两者互斥（库约束）。

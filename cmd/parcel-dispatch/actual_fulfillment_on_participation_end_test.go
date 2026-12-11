@@ -146,6 +146,25 @@ func registerFormationHandover(
 	}
 }
 
+// adoptionSegmentLock 与 adoptionSelfPerformances 是采用编排在段锁下核自营声明的两样必备缝，接真库。
+func adoptionSegmentLock(t *testing.T, db *bentopg.DB) *tfpostgres.ChargeOccurrences {
+	t.Helper()
+	occurrences, err := tfpostgres.NewChargeOccurrences(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return occurrences
+}
+
+func adoptionSelfPerformances(t *testing.T, db *bentopg.DB) *tfpostgres.SegmentSelfPerformances {
+	t.Helper()
+	selfPerformances, err := tfpostgres.NewSegmentSelfPerformances(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return selfPerformances
+}
+
 // adoptTrunkCommission 走真采用编排：段在册、委托在册、服务方等于委托的服务方。
 func adoptTrunkCommission(t *testing.T, db *bentopg.DB) {
 	t.Helper()
@@ -172,6 +191,7 @@ func adoptTrunkCommission(t *testing.T, db *bentopg.DB) {
 	adopter := tfapplication.NewAdoptSegmentCommissionHandler(tfapplication.AdoptSegmentCommissionDeps{
 		Adoptions: adoptions, Segments: segments, Commissions: commissions, StartAdvancement: commissions, CommissionHold: commissions,
 		Doorbell: doorbell, Withdrawals: adoptions, Clock: systemClock{},
+		SegmentLock: adoptionSegmentLock(t, db), SelfPerformances: adoptionSelfPerformances(t, db),
 	})
 	var adopted tfapplication.CommissionAdoptionResult
 	mustWithinTX(t, db.Transactor(), t.Context(), func(txCtx context.Context) error {

@@ -61,7 +61,8 @@ func TestAnEstablishedAdoptionLeavesOneDoorbellAndIsListedByItsCommission(t *tes
 	adopter := application.NewAdoptSegmentCommissionHandler(application.AdoptSegmentCommissionDeps{
 		Adoptions: stores.adoptions, Segments: stores.segments, Commissions: stores.commissions, StartAdvancement: stores.commissions,
 		Doorbell: stores.doorbell, CommissionHold: stores.commissions, Withdrawals: stores.adoptions,
-		Clock: fixedAdoptionClock{at: segmentEnteredAtFixture.Add(24 * time.Hour)},
+		Clock:       fixedAdoptionClock{at: segmentEnteredAtFixture.Add(24 * time.Hour)},
+		SegmentLock: stores.scopes, SelfPerformances: stores.selfPerformances,
 	})
 	tenant := deliveryValue(t, domain.NewTenantID, "tenant-1")
 	adopt := func(segment string) application.CommissionAdoptionOutcome {

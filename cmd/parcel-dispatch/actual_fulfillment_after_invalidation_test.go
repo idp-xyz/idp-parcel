@@ -103,6 +103,7 @@ func readoptTrunkCommission(t *testing.T, db *bentopg.DB, store *outbox.Store, a
 	adopter := tfapplication.NewAdoptSegmentCommissionHandler(tfapplication.AdoptSegmentCommissionDeps{
 		Adoptions: adoptions, Segments: segments, Commissions: commissions, StartAdvancement: commissions, CommissionHold: commissions,
 		Doorbell: doorbell, Withdrawals: adoptions, Clock: systemClock{},
+		SegmentLock: adoptionSegmentLock(t, db), SelfPerformances: adoptionSelfPerformances(t, db),
 	})
 	var adopted tfapplication.CommissionAdoptionResult
 	mustWithinTX(t, db.Transactor(), t.Context(), func(txCtx context.Context) error {

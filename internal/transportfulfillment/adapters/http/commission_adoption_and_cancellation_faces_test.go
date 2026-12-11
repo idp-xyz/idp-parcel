@@ -147,6 +147,8 @@ func newAdoptionFaces(t *testing.T) adoptionFaces {
 		CommissionHold:   freeCommissionHold{},
 		Withdrawals:      noWithdrawals{},
 		Clock:            fixedCommissionClock{},
+		SegmentLock:      freeSegmentLock{},
+		SelfPerformances: noSelfPerformances{},
 	})
 	intake := operatorIntake(t, authenticatorFake{})
 	return adoptionFaces{

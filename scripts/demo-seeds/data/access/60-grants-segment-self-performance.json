@@ -1,0 +1,23 @@
+{
+  "tenantId": "SYN-TENANT-01",
+  "grants": [
+    {
+      "grantId": "SYN-GRANT-DEX-CONFIG-SELF-PERFORMANCE-DECLARATION-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "FULFILLMENT_SEGMENT_SELF_PERFORMANCE_DECLARATION",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-SELF-PERFORMANCE-DECLARATION-01"
+    },
+    {
+      "grantId": "SYN-GRANT-DEX-CONFIG-SELF-PERFORMANCE-WITHDRAWAL-01",
+      "issuer": "http://127.0.0.1:5556/dex",
+      "subject": "ChZTWU4tT1BFUkFUT1ItQ09ORklHLTAxEgVsb2NhbA",
+      "capabilityFace": "OPERATION_DECISION",
+      "decisionKind": "FULFILLMENT_SEGMENT_SELF_PERFORMANCE_WITHDRAWAL",
+      "effectiveStartsAt": "2026-01-01T00:00:00Z",
+      "basis": "SYN-GRANT-BASIS-DEX-SELF-PERFORMANCE-WITHDRAWAL-01"
+    }
+  ]
+}

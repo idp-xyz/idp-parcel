@@ -627,7 +627,7 @@ export function triageRuleVerdict(
 // —— 第 11 步：签收包裹走过的运输段。
 
 /**
- * 签收的包裹走过的运输段都采用了运输委托：没采用的段成本无从形成，经营核算里这件包裹的毛利只能答成本未齐。只看包裹自己参与
+ * 签收的包裹走过的运输段都采用了运输委托或声明了本公司自营：两样都没有的段成本无从形成，经营核算里这件包裹的毛利只能答成本未齐。只看包裹自己参与
  * 的段；包裹装在集装单元里时参与记在单元上，这里对不到，以经营核算页上点名的段为准。
  */
 export function deliveredSegmentAdoptionVerdict(
@@ -637,8 +637,9 @@ export function deliveredSegmentAdoptionVerdict(
 ): CheckVerdict {
   const pending = new Set(unadopted);
   const missing = unique(participations.filter((row) => pending.has(row.segment) && delivered.has(row.object)).map((row) => row.segment));
-  if (missing.length > 0) return { met: false, fact: `这些段还没采用：${listed(missing)}；去「运输班次 › 运输委托」采用` };
-  return { met: true, fact: pending.size === 0 ? '运输段都采用了运输委托' : '签收包裹走过的段都采用了' };
+  if (missing.length > 0)
+    return { met: false, fact: `这些段还没采用委托也没声明自营：${listed(missing)}；去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营` };
+  return { met: true, fact: pending.size === 0 ? '运输段都采用了运输委托或声明了本公司自营' : '签收包裹走过的段都采用了委托或声明了自营' };
 }
 
 // —— 看得见与看不见。

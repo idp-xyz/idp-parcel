@@ -113,7 +113,7 @@
 **委托、订舱、容量、装载**
 
 - 委托的取消是整份的。已开始的委托不能取消；取消不向订舱、预占传递，它们各自经运营决定停下。
-- 段在哪份委托下履约由运营决定逐段声明，不推导。一段此刻至多一份当前采用；指错了经解除，只在这一段上还没有按该委托形成仍有效的发生项时允许。解除与再采用都要点名是哪一代。
+- 段在哪份委托下履约由运营决定逐段声明，不推导；本公司自己的人与车跑的段改为声明「本段由本公司自营」，必带依据与声明人。采用与自营声明在一段上互斥，一样当前在时另一样被拒（`SEGMENT_SELF_PERFORMED`、`SEGMENT_COMMISSION_ADOPTED`）。一段此刻至多一份当前采用或一代当前自营声明；采用指错了经解除，只在这一段上还没有按该委托形成仍有效的发生项时允许；自营之下不形成实际履约发生项（答 `SEGMENT_NOT_ADOPTED`），解除总是允许，段照样要关。解除、再采用与再声明都要点名是哪一代，同内容重投交回已有结果。
 - 委托下的运输以已采用各段里最早的首个参与为开始；解除后重新派生，一段不剩时撤回到已提交。
 - 承运答复候补之后还要一份定局；定局之后再来不同的答复是冲突。接受量不超过申请量。
 - 订舱与承运接受不占容量，只有当前有效的预占扣减池的可用量。池的硬上限不可突破。
@@ -174,13 +174,13 @@
 | 移动（执行方） | `/transport-fulfillment/movement-facts` `/departure-gate-previews` |
 | 承运答复（集成客户端） | `/transport-fulfillment/booking-answers` |
 | 委托、订舱、发生项 | `/transport-fulfillment-transport-commission-submissions` `-transport-commission-cancellations` `-transport-commission-agreement-revisions` `-booking-request-submissions` `-booking-request-cancellations` `-charge-occurrence-registrations` `-charge-occurrence-invalidations` |
-| 段 | `/transport-fulfillment-segment-commission-adoptions` `-segment-commission-adoption-withdrawals` `-segment-closures` `-participation-terminations` |
+| 段 | `/transport-fulfillment-segment-commission-adoptions` `-segment-commission-adoption-withdrawals` `-segment-self-performance-declarations` `-segment-self-performance-withdrawals` `-segment-closures` `-participation-terminations` |
 | 容量与装载 | `/transport-fulfillment-capacity-reservations` `-capacity-releases` `-load-assignment-registrations` |
 | 揽派任务与派送发起 | `/transport-fulfillment-dispatch-task-registrations` `-delivery-dispatch-triggers` `-delivery-dispatch-reasks` `-pickup-attempt-result-confirmations` `-delivery-attempt-result-confirmations` |
 | 判断、监管处置、旅程 | `/transport-fulfillment-carrier-first-effective-pickup-judgments` `-effective-time-judgments` `-regulatory-disposition-acceptances` `-alternate-journey-starts` |
 | 登记册写口 | `/transport-fulfillment-transport-schedule-template-registrations` `-transport-schedule-registrations` `-capacity-pool-registrations` `-carrier-master-document-registrations` `-carrier-master-document-revisions` `-external-carrier-credential-registrations` `-external-carrier-credential-applicability-changes` `-effective-time-rule-registrations` `-delivery-dispatch-reask-cadence-registrations` `-tracking-source-endpoint-registrations` |
-| 查阅 | `/transport-fulfillment-records`（`registry=` 取下列册名） `-handover-scope-summary` `-external-tracking-facts` `-carrier-first-effective-pickups` `-tracking-source-endpoints` `-commission-workbench`（各段指没指定委托、形成了几笔实际履约发生项或为什么没形成，各项发生项的链头与失没失效，连同已提交的委托与它最近一次换版） |
-查阅的册名：`transport-schedule` `transport-schedule-template` `capacity-pool` `transport-handover` `effective-delivery` `carrier-master-document` `transport-preparation` `delivery-dispatch-pending` `delivery-dispatch-reask-cadence` `actual-fulfillment-unformed` `booking-request` `booking-answer-bounce` `pending-attempt-result` `actual-fulfillment-segment`（一段一行，段状况、当前承运商判断与最新一代采用按写侧同一谓词派生） `fulfillment-participation`（按 `object` 点名即一件货进过哪些段） `actual-carrier-judgment` `segment-commission-adoption`（一代一行，解除挂在被解除的那一代上） `open-delivery-task`（开着的末端派送任务连同所派的货，手工登派送结果时挑） `delivered-attempt`（至少一件此刻是妥投的派送尝试，更正过的取更正那一格，手工登有效交付时挑）。
+| 查阅 | `/transport-fulfillment-records`（`registry=` 取下列册名） `-handover-scope-summary` `-external-tracking-facts` `-carrier-first-effective-pickups` `-tracking-source-endpoints` `-commission-workbench`（各段指没指定委托、形成了几笔实际履约发生项或为什么没形成，声明了本公司自营的段不列、不计数，各项发生项的链头与失没失效，连同已提交的委托与它最近一次换版） |
+查阅的册名：`transport-schedule` `transport-schedule-template` `capacity-pool` `transport-handover` `effective-delivery` `carrier-master-document` `transport-preparation` `delivery-dispatch-pending` `delivery-dispatch-reask-cadence` `actual-fulfillment-unformed` `booking-request` `booking-answer-bounce` `pending-attempt-result` `actual-fulfillment-segment`（一段一行，段状况、当前承运商判断与最新一代采用及自营声明按写侧同一谓词派生，采用状况多一格 `SELF_PERFORMED`，`NOT_ADOPTED` 不含自营段） `fulfillment-participation`（按 `object` 点名即一件货进过哪些段） `actual-carrier-judgment` `segment-commission-adoption`（一代一行，解除挂在被解除的那一代上） `open-delivery-task`（开着的末端派送任务连同所派的货，手工登派送结果时挑） `delivered-attempt`（至少一件此刻是妥投的派送尝试，更正过的取更正那一格，手工登有效交付时挑）。
 
 离线口：`cmd/parcel-transport-register`（周期安排、班次、容量池三本册子的受控登记，运营在数据库网络内手跑，不监听端口；命令 `schedule-template` `schedule` `capacity-pool`）。后台节拍在 `cmd/parcel-dispatch`（各上下文共用的分发进程）。本上下文挂在上面的有：随交接发起派送任务、参与结束时形成实际履约发生项及其补形成、出发门禁补问（随控制事实、随成员识别）、初始路由形成后的运输准备、实际测量变化后按实测的补判、外部承运轨迹的拉取、随面单交易对齐外部承运凭证。
 

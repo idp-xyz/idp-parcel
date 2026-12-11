@@ -39,7 +39,7 @@ func NewParcelSegments(standings SegmentStandingSource, holders HolderUnitSource
 	return &ParcelSegments{standings: standings, holders: holders, units: units}, nil
 }
 
-// SegmentsOfParcel 按段号升序交回这件包裹走过的各段。同一段里经几个对象走过的，关段与采用是段上的、各行一样；未形成任一个
+// SegmentsOfParcel 按段号升序交回这件包裹走过的各段。同一段里经几个对象走过的，关段、采用与自营声明是段上的、各行一样；未形成任一个
 // 对象还挂着就算挂着。
 func (view *ParcelSegments) SegmentsOfParcel(
 	ctx context.Context,
@@ -72,7 +72,9 @@ func (view *ParcelSegments) SegmentsOfParcel(
 		}
 		segment, seen := bySegment[standing.Segment]
 		if !seen {
-			segment = &saports.ParcelSegment{Segment: standing.Segment, Commissioned: standing.Commissioned, Closed: standing.Closed}
+			segment = &saports.ParcelSegment{
+				Segment: standing.Segment, Commissioned: standing.Commissioned, SelfPerformed: standing.SelfPerformed, Closed: standing.Closed,
+			}
 			bySegment[standing.Segment] = segment
 			order = append(order, standing.Segment)
 		}

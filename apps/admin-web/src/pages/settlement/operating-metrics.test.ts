@@ -116,7 +116,7 @@ test('缺的是段时按缺的那一样分组点名，各说去哪里补；没�
         { segment: 'SYN-SEG-LM', reason: 'SEGMENT_OPEN' },
       ],
     }),
-    '2 段还没采用运输委托（SYN-SEG-LH、SYN-SEG-SG）：去「运输班次 › 运输委托」采用；1 段还没关段（SYN-SEG-LM）：去「运输段」关段',
+    '2 段还没采用运输委托或声明本公司自营（SYN-SEG-LH、SYN-SEG-SG）：去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营；1 段还没关段（SYN-SEG-LM）：去「运输段」关段',
   );
   equal(dispositionText({ reason: 'NOT_FINAL' }), dispositionReasonText('NOT_FINAL'));
   equal(dispositionText({ reason: 'SEGMENT_OPEN', segments: [{ segment: 'SYN-SEG-X', reason: 'SEGMENT_NEW' }] }), 'SEGMENT_NEW（SYN-SEG-X）');

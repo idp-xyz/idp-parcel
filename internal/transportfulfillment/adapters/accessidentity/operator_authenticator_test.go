@@ -112,6 +112,8 @@ func TestEveryTFDecisionMapsToItsOwnDecisionKind(t *testing.T) {
 		tfhttp.OperatorDecisionTransportCommissionAgreementRevision: identity.DecisionTransportCommissionAgreementRevision,
 		tfhttp.OperatorDecisionSegmentCommissionAdoptionWithdrawal:  identity.DecisionFulfillmentSegmentCommissionAdoptionWithdrawal,
 		tfhttp.OperatorDecisionChargeOccurrenceInvalidation:         identity.DecisionTransportChargeOccurrenceInvalidation,
+		tfhttp.OperatorDecisionSegmentSelfPerformanceDeclaration:    identity.DecisionFulfillmentSegmentSelfPerformanceDeclaration,
+		tfhttp.OperatorDecisionSegmentSelfPerformanceWithdrawal:     identity.DecisionFulfillmentSegmentSelfPerformanceWithdrawal,
 	}
 	for decision, kind := range decisions {
 		for other, otherKind := range decisions {

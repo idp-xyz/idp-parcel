@@ -41,7 +41,7 @@ func newWithdrawalRig(t *testing.T) withdrawalRig {
 		adopter: application.NewAdoptSegmentCommissionHandler(application.AdoptSegmentCommissionDeps{
 			Adoptions: stores.adoptions, Segments: stores.segments, Commissions: stores.commissions,
 			StartAdvancement: stores.commissions, CommissionHold: stores.commissions, Withdrawals: stores.adoptions,
-			Doorbell: stores.doorbell, Clock: clock,
+			Doorbell: stores.doorbell, Clock: clock, SegmentLock: stores.scopes, SelfPerformances: stores.selfPerformances,
 		}),
 		handler: application.NewWithdrawSegmentCommissionAdoptionHandler(application.WithdrawSegmentCommissionAdoptionDeps{
 			Adoptions: stores.adoptions, Withdrawals: stores.adoptions, CommissionLinks: stores.adoptions,

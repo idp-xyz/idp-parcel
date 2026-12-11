@@ -42,6 +42,8 @@ const (
 	// CommissionAdoptionAlreadyWithdrawn：这一段的上一代采用已被解除，而请求没有点名、或点错了新一代接在哪一代之后（ADR-0232 决定一）。
 	// 回显那一次解除：多半是解除之前那一次采用请求被原样重交，不该在解除之后悄悄落成新一代。
 	CommissionAdoptionAlreadyWithdrawn
+	// CommissionAdoptionSegmentSelfPerformed：这一段正声明着本公司自营（回显那一代声明）。自营与外包互斥，要改先解除自营声明。
+	CommissionAdoptionSegmentSelfPerformed
 )
 
 func (outcome CommissionAdoptionOutcome) String() string {
@@ -72,6 +74,8 @@ func (outcome CommissionAdoptionOutcome) String() string {
 		return "ADOPTION_UNDECIDED"
 	case CommissionAdoptionAlreadyWithdrawn:
 		return "ADOPTION_ALREADY_WITHDRAWN"
+	case CommissionAdoptionSegmentSelfPerformed:
+		return "SEGMENT_SELF_PERFORMED"
 	default:
 		return ""
 	}
@@ -87,6 +91,9 @@ const (
 	CommissionAdoptionCommissionStoreUnavailable
 	// CommissionAdoptionDoorbellUnavailable：采用成立了，可交给补形成的那封门铃此刻入不了队；整笔回滚，连线不留。
 	CommissionAdoptionDoorbellUnavailable
+	// CommissionAdoptionSegmentLockUnavailable：取不到这一段的段锁，判不了它是不是正声明着自营。
+	CommissionAdoptionSegmentLockUnavailable
+	CommissionAdoptionSelfPerformanceStoreUnavailable
 )
 
 func (reason CommissionAdoptionUndecidedReason) String() string {
@@ -99,6 +106,10 @@ func (reason CommissionAdoptionUndecidedReason) String() string {
 		return "COMMISSION_STORE_UNAVAILABLE"
 	case CommissionAdoptionDoorbellUnavailable:
 		return "DOORBELL_UNAVAILABLE"
+	case CommissionAdoptionSegmentLockUnavailable:
+		return "OCCURRENCE_REGISTRY_UNAVAILABLE"
+	case CommissionAdoptionSelfPerformanceStoreUnavailable:
+		return "SELF_PERFORMANCE_STORE_UNAVAILABLE"
 	default:
 		return ""
 	}
@@ -130,6 +141,7 @@ type CommissionAdoptionResult struct {
 	continuation       string
 	withdrawal         ports.SegmentCommissionAdoptionWithdrawalRecord
 	hasWithdrawal      bool
+	selfPerformance    ports.SegmentSelfPerformanceRecord
 	// cause 与 field 只随`未受理`：哪一格不成立、为什么，给提交的人改单用。管理台原样示出，不据此分支。
 	cause string
 	field string
@@ -182,6 +194,11 @@ func (result CommissionAdoptionResult) Withdrawal() (ports.SegmentCommissionAdop
 	return result.withdrawal, result.hasWithdrawal
 }
 
+// SelfPerformance 只在`段已声明自营`时有值：段上那一代当前声明。
+func (result CommissionAdoptionResult) SelfPerformance() (ports.SegmentSelfPerformanceRecord, bool) {
+	return result.selfPerformance, result.outcome == CommissionAdoptionSegmentSelfPerformed
+}
+
 // AdoptSegmentCommissionDeps 全部必备。Doorbell 是采用成立时交给实际履约补形成的那封门铃（ADR-0231 决定一）。
 type AdoptSegmentCommissionDeps struct {
 	Adoptions        ports.SegmentCommissionAdoptionStore
@@ -195,7 +212,11 @@ type AdoptSegmentCommissionDeps struct {
 	// Withdrawals 读这一段最近一次解除，判新一代该接在哪一代之后（ADR-0232 决定一）。必备：缺了它，解除之后那一次旧采用请求原样
 	// 重交就会悄悄落成新一代、让委托重新开始。
 	Withdrawals ports.SegmentCommissionAdoptionWithdrawalStore
-	Clock       ports.Clock
+	// SegmentLock 是这一段实际履约范围的发生项锁，与自营声明共用；SelfPerformances 在锁下读这一段有没有当前自营声明。两者必备：缺了
+	// 锁，一笔采用与一笔自营声明并发时各读不到对方，段上会同时挂着外包与自营。
+	SegmentLock      ports.ChargeOccurrenceScopeHold
+	SelfPerformances ports.SegmentSelfPerformanceView
+	Clock            ports.Clock
 }
 
 type AdoptSegmentCommissionHandler struct {
@@ -206,8 +227,8 @@ func NewAdoptSegmentCommissionHandler(deps AdoptSegmentCommissionDeps) *AdoptSeg
 	return &AdoptSegmentCommissionHandler{deps: deps}
 }
 
-// Adopt 登记一次采用（ADR-0204）：声明过构造门 → 按（租户、段）分已有与冲突 → 这一段解除过就核新一代接在哪一代之后（ADR-0232
-// 决定一）→ 段在册 → 取委托的开始锁、委托在册 → 领域判服务方、取消、
+// Adopt 登记一次采用（ADR-0204）：声明过构造门 → 取段锁 → 按（租户、段）分已有与冲突 → 段正声明着自营即拒 → 这一段解除过就核新一代
+// 接在哪一代之后（ADR-0232 决定一）→ 段在册 → 取委托的开始锁、委托在册 → 领域判服务方、取消、
 // 首个参与与开始先后 → 落连线 → 把委托的开始写成已采用各段首个参与里最早的那一条（尚未开始的标开始，开始晚于这一段的
 // 前移，其余不动）。
 //
@@ -247,6 +268,17 @@ func (handler *AdoptSegmentCommissionHandler) Adopt(
 	if err != nil {
 		return CommissionAdoptionResult{}, err
 	}
+	scope, err := domain.SegmentOccurrenceScope(segmentRef)
+	if err != nil {
+		return commissionAdoptionNotAccepted("这个运输段标识当不了费用发生的范围", "segment"), nil
+	}
+	if handler.deps.SegmentLock == nil || handler.deps.SelfPerformances == nil {
+		return CommissionAdoptionResult{}, errors.New("transport fulfillment: segment commission adoption is wired without the segment lock or the self-performance register")
+	}
+	// 段锁先于委托的开始锁，与解除采用同一次序，不成环。
+	if err := handler.deps.SegmentLock.HoldOccurrenceScope(ctx, command.TenantID, domain.ActualFulfillmentOccurrence, scope); err != nil {
+		return commissionAdoptionUndecided(CommissionAdoptionSegmentLockUnavailable, command.Segment), nil
+	}
 
 	key := ports.SegmentCommissionAdoptionKey{TenantID: command.TenantID, Segment: segmentRef}
 	existing, found, err := handler.deps.Adoptions.FindBySegment(ctx, key)
@@ -255,6 +287,13 @@ func (handler *AdoptSegmentCommissionHandler) Adopt(
 	}
 	if found {
 		return answerFromStoredCommissionAdoption(existing, digest, command.Segment), nil
+	}
+	selfPerformance, declared, err := handler.deps.SelfPerformances.FindLatestSelfPerformance(ctx, ports.SegmentSelfPerformanceKey{TenantID: command.TenantID, Segment: segmentRef})
+	if err != nil {
+		return commissionAdoptionUndecided(CommissionAdoptionSelfPerformanceStoreUnavailable, command.Segment), nil
+	}
+	if declared && selfPerformance.Current() {
+		return CommissionAdoptionResult{outcome: CommissionAdoptionSegmentSelfPerformed, selfPerformance: selfPerformance}, nil
 	}
 	generation, refused, err := handler.nextGeneration(ctx, key, command)
 	if err != nil || refused.outcome != CommissionAdoptionOutcomeInvalid {

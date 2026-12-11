@@ -183,13 +183,13 @@ test('第 10 步拆成逐本参数的判据，每项都必做，信用状况没�
   equal(stepNumbered(10).manual?.some((line) => line.includes('信用状况')), true);
 });
 
-test('第 11 步从运单走到签收：出面单、收寄排在签收之前，签收之后看走过的段采没采用运输委托', () => {
+test('第 11 步从运单走到签收：出面单、收寄排在签收之前，签收之后看走过的段采用了运输委托或声明了自营', () => {
   deepEqual(labelsOf(11), [
     ['至少一票运单已接受并有运单号', 'shipment-request-inquiry', false],
     ['至少一张面单已出（面单交易成功）', 'label-transactions', false],
     ['至少一件包裹已收寄（收寄已形成）', 'node-operations-review', false],
     ['至少一件包裹已签收', 'transport-fulfillment-review', false],
-    ['签收包裹走过的运输段都采用了运输委托', 'transport-fulfillment-review', false],
+    ['签收包裹走过的运输段都采用了运输委托或声明了本公司自营', 'transport-fulfillment-review', false],
   ]);
 });
 
@@ -420,9 +420,9 @@ test('签收包裹走过的段没采用委托就点名那几段与去处；没�
   ];
   deepEqual(deliveredSegmentAdoptionVerdict(['SYN-SEG-LH', 'SYN-SEG-SG'], participations, new Set(['SYN-PARCEL-01'])), {
     met: false,
-    fact: '这些段还没采用：SYN-SEG-LH；去「运输班次 › 运输委托」采用',
+    fact: '这些段还没采用委托也没声明自营：SYN-SEG-LH；去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营',
   });
-  deepEqual(deliveredSegmentAdoptionVerdict([], [], new Set()), { met: true, fact: '运输段都采用了运输委托' });
+  deepEqual(deliveredSegmentAdoptionVerdict([], [], new Set()), { met: true, fact: '运输段都采用了运输委托或声明了本公司自营' });
 });
 
 test('读到「还没有」时，看不全客户数据的会话判断不了：自查被挡或可见范围不是全部；没答出当不知道', () => {

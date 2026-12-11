@@ -350,6 +350,7 @@ func TestAnAdoptionAfterAWithdrawalMustNameTheGenerationItFollows(t *testing.T) 
 		CommissionHold: freeCommissionHold{}, Doorbell: fixture.doorbell,
 		Withdrawals: withdrawnOnce{latest: ports.SegmentCommissionAdoptionWithdrawalRecord{Withdrawal: withdrawal}},
 		Clock:       commissionClock{at: commissionNowAt},
+		SegmentLock: &scopeHoldDouble{}, SelfPerformances: newSelfPerformanceStore(),
 	})
 	for _, after := range []int{0, 2} {
 		command := adoptCommand("SEG-1", "commission-1", "partner-1")

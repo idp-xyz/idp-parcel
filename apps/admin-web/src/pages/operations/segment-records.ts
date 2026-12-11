@@ -19,6 +19,10 @@ export const segmentModuleId = 'transport-segments';
 export const segmentRecordsEndpoint = '/transport-fulfillment-records';
 export const segmentClosureEndpoint = '/transport-fulfillment-segment-closures';
 export const participationTerminationEndpoint = '/transport-fulfillment-participation-terminations';
+export const selfPerformanceDeclarationEndpoint = '/transport-fulfillment-segment-self-performance-declarations';
+export const selfPerformanceWithdrawalEndpoint = '/transport-fulfillment-segment-self-performance-withdrawals';
+export const selfPerformanceDeclarationDecision = 'FULFILLMENT_SEGMENT_SELF_PERFORMANCE_DECLARATION';
+export const selfPerformanceWithdrawalDecision = 'FULFILLMENT_SEGMENT_SELF_PERFORMANCE_WITHDRAWAL';
 
 export type SegmentRegistry = 'actual-fulfillment-segment' | 'fulfillment-participation' | 'actual-carrier-judgment' | 'segment-commission-adoption';
 
@@ -41,6 +45,15 @@ export interface SegmentAdoptionHead {
   withdrawn: boolean;
 }
 
+/** 段上最新一代「本段由本公司自营」声明；解除了的也在，withdrawn 为真。 */
+export interface SegmentSelfPerformanceHead {
+  generation: number;
+  basis: string;
+  declaredBy: string;
+  recordedAt: string;
+  withdrawn: boolean;
+}
+
 export interface ActualFulfillmentSegmentRecord {
   segment: string;
   /** 段服务动作原词；首个参与没声明时是 UNDECLARED。 */
@@ -59,6 +72,8 @@ export interface ActualFulfillmentSegmentRecord {
   carrier?: SegmentCarrierHead;
   /** 从没采用过即缺席。 */
   adoption?: SegmentAdoptionHead;
+  /** 从没声明过自营即缺席。 */
+  selfPerformance?: SegmentSelfPerformanceHead;
 }
 
 export interface FulfillmentParticipationRecord {
@@ -175,6 +190,7 @@ export const carrierStandingLabels: Record<string, string> = {
 
 export const adoptionStandingLabels: Record<string, string> = {
   ADOPTED: '已指定委托',
+  SELF_PERFORMED: '本公司自营',
   NOT_ADOPTED: '没指定委托',
 };
 
@@ -244,14 +260,22 @@ export function carrierLine(
   return wordOf(carrierStandingLabels, row.carrierStanding);
 }
 
-/** 委托那一格：状况取读口交回的那一个；已指定补上委托号与代数，没指定而有过采用的说出上一回指的是哪份。 */
-export function adoptionLine(row: Pick<ActualFulfillmentSegmentRecord, 'adoptionStanding' | 'adoption'>): string {
+/**
+ * 委托那一格：状况取读口交回的那一个；已指定补上委托号与代数，声明了自营补上代数，没指定而有过采用或自营声明的说出上一回是什么。
+ */
+export function adoptionLine(row: Pick<ActualFulfillmentSegmentRecord, 'adoptionStanding' | 'adoption' | 'selfPerformance'>): string {
   const adoption = row.adoption;
+  const selfPerformance = row.selfPerformance;
   const number = adoption ? (adoption.commissionDocumentNumber ?? adoption.commission) : '';
   if (row.adoptionStanding === 'ADOPTED' && adoption) return `${number}（第 ${adoption.generation} 代）`;
+  if (row.adoptionStanding === 'SELF_PERFORMED' && selfPerformance) return `本公司自营（第 ${selfPerformance.generation} 代）`;
   if (row.adoptionStanding === 'NOT_ADOPTED' && adoption) return `没指定（第 ${adoption.generation} 代 ${number} 已解除）`;
+  if (row.adoptionStanding === 'NOT_ADOPTED' && selfPerformance) return `没指定（第 ${selfPerformance.generation} 代自营声明已解除）`;
   return wordOf(adoptionStandingLabels, row.adoptionStanding);
 }
+
+/** 单据页「发生项」那一格在自营段上的说法：自营之下不形成发生项，不说「没指定委托」。 */
+export const selfPerformedCostText = '本公司自营：不形成供应商成本，段关了即算成本已齐';
 
 // ---- 计划段与运输段对照 ----
 
@@ -350,6 +374,75 @@ export function participationTerminationForm(inControl: readonly string[]): Guid
   };
 }
 
+/**
+ * 声明本段由本公司自营：这一段由本公司自己的人与车完成、没有外部服务方时用，结算据此把这一段当作成本已齐。依据必填，是日后复核的人
+ * 唯一能看到的说法；声明人取登录的你。上一代解除过才填「接在第几代之后」。
+ */
+export const selfPerformanceDeclarationForm: GuidedFormDefinition = {
+  fields: [
+    text('segment', '运输段'),
+    text('basis', '依据', { hint: '为什么这一段由本公司自己完成，如「本公司车队上门揽收」「自有网点末端派送」' }),
+    {
+      path: 'afterGeneration',
+      label: '接在第几代之后',
+      kind: 'integer',
+      hint: '首次声明留空；这一段的上一代自营声明解除过，才填上一代的代数',
+    },
+  ],
+};
+
+/** 解除自营声明：自营之下没有发生项，解除总是允许；解除之后这一段又回到没指定，结算重新答成本不全。 */
+export const selfPerformanceWithdrawalForm: GuidedFormDefinition = {
+  fields: [
+    text('segment', '运输段'),
+    { path: 'generation', label: '解除第几代', kind: 'integer', required: true, hint: '这一段当前那一代自营声明的代数' },
+  ],
+};
+
+export const selfPerformanceDeclarationOutcomeLabels: Record<string, string> = {
+  SELF_PERFORMANCE_DECLARED: '已声明：这一段由本公司自营，不再等供应商成本；段关了即算成本已齐',
+  EXISTING_SELF_PERFORMANCE: '这一段先前已经这样声明过（交回的是既有那一代）',
+  SELF_PERFORMANCE_CONFLICT: '这一段当前那一代自营声明写的是另一句依据；要改先解除那一代',
+  SEGMENT_NOT_FOUND: '没有这一段',
+  SEGMENT_COMMISSION_ADOPTED: '这一段已指定了委托，自营与外包只能二选一：要改为自营先解除委托',
+  SELF_PERFORMANCE_ALREADY_WITHDRAWN: '这一段的上一代自营声明已解除：要再声明，填「接在第几代之后」',
+  INPUT_NOT_ACCEPTED: '内容不完整或不成立（例如依据空着），没有受理',
+  SELF_PERFORMANCE_UNDECIDED: '暂时定不了，稍后原样再交一次即可',
+};
+
+export const selfPerformanceWithdrawalOutcomeLabels: Record<string, string> = {
+  SELF_PERFORMANCE_WITHDRAWN: '已解除；这一段可以指定委托或重新声明自营',
+  EXISTING_SELF_PERFORMANCE_WITHDRAWAL: '这一代先前已经解除过',
+  SELF_PERFORMANCE_NOT_FOUND: '这一段从没声明过自营',
+  GENERATION_NOT_CURRENT: '这一代不是这一段最近那一代自营声明',
+  INPUT_NOT_ACCEPTED: '内容不完整或不成立，没有受理',
+  SELF_PERFORMANCE_WITHDRAWAL_UNDECIDED: '暂时定不了，稍后原样再交一次即可',
+};
+
+export interface SelfPerformanceActions {
+  /** 摆不摆「声明本公司自营」：这一段此刻没在自营、且持有声明授予。 */
+  declare: boolean;
+  /** 摆不摆「解除自营声明」：这一段此刻正自营、且持有解除授予。 */
+  withdraw: boolean;
+  /** 因为缺授予而收起的入口：页面照常说一句只对持那一种授予的人显示。 */
+  hiddenForGrant: Array<'declare' | 'withdraw'>;
+}
+
+/**
+ * 自营两张表摆哪几张。按段此刻的状况挑：正自营的段只摆解除，其余摆声明（已指定委托的段也摆，交上去读口答要先解除委托，比让人
+ * 找不到入口好）。授予答出之前按有授予摆（useMayMakeDecision 的口径），明确没有才收起。
+ */
+export function selfPerformanceActions(
+  head: Pick<ActualFulfillmentSegmentRecord, 'adoptionStanding'> | undefined,
+  grants: { declare: boolean; withdraw: boolean },
+): SelfPerformanceActions {
+  const selfPerformed = head?.adoptionStanding === 'SELF_PERFORMED';
+  const hiddenForGrant: Array<'declare' | 'withdraw'> = [];
+  if (!selfPerformed && !grants.declare) hiddenForGrant.push('declare');
+  if (selfPerformed && !grants.withdraw) hiddenForGrant.push('withdraw');
+  return { declare: !selfPerformed && grants.declare, withdraw: selfPerformed && grants.withdraw, hiddenForGrant };
+}
+
 export const segmentClosureOutcomeLabels: Record<string, string> = {
   SEGMENT_CLOSED: '已关段',
   SEGMENT_ALREADY_CLOSED: '这一段先前已经关过（交回的是在册那一次的关段时间）',
@@ -374,7 +467,7 @@ export const participationTerminationOutcomeLabels: Record<string, string> = {
 export function segmentProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') return '内容格式不对：核对必填的格是否都填了、时间是否写全秒与时区（北京时间写 +08:00）。';
   if (code === 'OPERATOR_NOT_GRANTED')
-    return '你没有这一项授予：关段要「运段关闭」，终止要「参与终止」，指定与解除委托要「运段委托采用」「运段委托采用解除」。请管理员在「操作者与授予」里授。';
+    return '你没有这一项授予：关段要「运段关闭」，终止要「参与终止」，指定与解除委托要「运段委托采用」「运段委托采用解除」，声明与解除自营要「运段自营声明」「运段自营声明解除」。请管理员在「操作者与授予」里授。';
   if (code === 'OUTSIDE_ADMISSION_SCOPE') return '这一种写入还没对本公司开放（准入范围或治理区间没登），请联系平台方。';
   return `这次提交没有成功（错误码 ${code}）；稍后原样再交一次，仍不行请联系系统管理员。`;
 }

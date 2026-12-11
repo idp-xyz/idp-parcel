@@ -91,6 +91,58 @@ func TestANetworkParcelWaitsForEverySegmentItWentThrough(t *testing.T) {
 	}
 }
 
+// Covers: dox/contexts/settlement-accounting.md「规则」直接成本那一条的自营半句——租户自己跑的上门揽收段采用不了委托，声明本公司
+// 自营之前答没采用委托；声明之后那一段有了说法、改答没关段；关段之后与采用了委托、关了段、成本审过的干线一起出毛利，毛利只减干线。
+func TestANetworkParcelWithASelfPerformedSegmentGetsItsMargin(t *testing.T) {
+	ctx := t.Context()
+	db, pool, handler, catalogue := directOperatingStack(t)
+	segments := parcelSegmentsView(t, db)
+	handler.WithSegments(segments)
+	advance := segmentRederiveAdvance(t, db, handler, segments)
+	tenant := "SYN-DIRECT-SELF-RUN"
+	parcel := "SYN-PARCEL-SELF-RUN"
+	seedServiceForm(t, pool, tenant, parcel, "SYN-PRODUCT-SELF-RUN", "NETWORK_SERVICE")
+	seedCustomerCharge(t, pool, tenant, parcel, "SYN-CHG-SELF-RUN", "2026-11-20", true)
+	seedFinalOutcome(t, pool, tenant, parcel)
+	for _, segment := range []string{"SYN-SEG-PICKUP", "SYN-SEG-TRUNK"} {
+		seedSegmentParticipation(t, pool, tenant, segment, parcel, time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC))
+	}
+	adoptSegmentCommission(t, pool, tenant, "SYN-SEG-TRUNK", "SYN-TC-TRUNK")
+	closeSegment(t, pool, tenant, "SYN-SEG-TRUNK")
+	seedExpectedCost(t, pool, tenant, parcel, "occ-trunk", "occ-v1", "cost-trunk", "", 2000)
+	seedPayable(t, pool, tenant, "claim-trunk", "2026-11-20", "cost-trunk", "pay-trunk", 2000)
+	adoptBoth(t, db, tenant)
+
+	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {
+		return handler.AfterParcel(txCtx, directTenantID(t, tenant), directRef(t, parcel))
+	})
+	assertSegmentGaps(t, catalogue, tenant, "SEGMENT_UNCOMMISSIONED", []ports.SegmentGap{
+		{Segment: "SYN-SEG-PICKUP", Reason: "SEGMENT_UNCOMMISSIONED"},
+	})
+
+	declareSegmentSelfPerformance(t, pool, tenant, "SYN-SEG-PICKUP")
+	rederiveSegments(t, db, advance, tenant, "SYN-SEG-PICKUP")
+	assertSegmentGaps(t, catalogue, tenant, "SEGMENT_OPEN", []ports.SegmentGap{
+		{Segment: "SYN-SEG-PICKUP", Reason: "SEGMENT_OPEN"},
+	})
+
+	closeSegment(t, pool, tenant, "SYN-SEG-PICKUP")
+	rederiveSegments(t, db, advance, tenant, "SYN-SEG-PICKUP")
+	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant))
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("自营段关了之后不该还有答不出的答案：%+v err=%v", rows, err)
+	}
+	results := listDirectResults(t, catalogue, directTenantID(t, tenant))
+	if len(results) != 2 {
+		t.Fatalf("两种口径都应出毛利：%+v", results)
+	}
+	for _, row := range results {
+		if row.MarginMinor != 10000-2000 {
+			t.Fatalf("%s 口径毛利只减干线：%+v", row.Basis, row)
+		}
+	}
+}
+
 // 装在集运单元里走的段同样算：单元进段那一刻装着这一件，那一段没采用委托就答成本不全；按段重算把单元展开成里面的包裹。
 // 面单渠道的包裹不看段。
 func TestASegmentRiddenInsideAUnitCountsAndLabelParcelsIgnoreSegments(t *testing.T) {
@@ -276,6 +328,16 @@ func adoptSegmentCommission(t *testing.T, pool *pgxpool.Pool, tenant, segment, c
 		INSERT INTO transport_fulfillment.segment_commission_adoption
 			(tenant_id, segment_ref, commission_id, provider_ref, start_basis, started_at, content_digest, recorded_at, generation)
 		VALUES ($1, $2, $3, 'SYN-PROVIDER', 'SYN-START', $4, 'syn-digest', $4, 1)`, tenant, segment, commission, at)
+}
+
+// declareSegmentSelfPerformance 让这一段声明本公司自营（第一代）。
+func declareSegmentSelfPerformance(t *testing.T, pool *pgxpool.Pool, tenant, segment string) {
+	t.Helper()
+	at := time.Date(2026, 11, 20, 3, 0, 0, 0, time.UTC)
+	mustExec(t, pool, t.Context(), `
+		INSERT INTO transport_fulfillment.segment_self_performance
+			(tenant_id, segment_ref, generation, basis, declared_by, content_digest, recorded_at)
+		VALUES ($1, $2, 1, 'SYN 本公司车队上门揽收', 'https://id.syn.example#SYN-OPERATOR-01', 'syn-digest', $3)`, tenant, segment, at)
 }
 
 func closeSegment(t *testing.T, pool *pgxpool.Pool, tenant, segment string) {

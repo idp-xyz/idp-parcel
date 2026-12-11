@@ -72,6 +72,8 @@ type segmentCommissionAdoptionResponse struct {
 	SegmentStart          *segmentStartBody              `json:"segmentStart,omitempty"`
 	// Withdrawal 只随 `ADOPTION_ALREADY_WITHDRAWN` 出现：这一段最近那一次解除，新一代要接在它那一代之后（ADR-0232 决定一）。
 	Withdrawal *adoptionWithdrawalBody `json:"withdrawal,omitempty"`
+	// SelfPerformance 只随 `SEGMENT_SELF_PERFORMED` 出现：段上那一代当前自营声明——要改为外包，先解除它。
+	SelfPerformance *segmentSelfPerformanceBody `json:"selfPerformance,omitempty"`
 	// Cause 与 Field 只随`未受理`在场：哪一格不成立、为什么。前端原样示出，不据此分支。
 	Cause string `json:"cause,omitempty"`
 	Field string `json:"field,omitempty"`
@@ -124,6 +126,9 @@ func writeSegmentCommissionAdoptionOutcome(response http.ResponseWriter, result 
 	}
 	if record, present := result.Withdrawal(); present {
 		body.Withdrawal = adoptionWithdrawalBodyOf(record)
+	}
+	if record, present := result.SelfPerformance(); present {
+		body.SelfPerformance = segmentSelfPerformanceBodyOf(record)
 	}
 	// ADR-0022：只有这次真把段挂到委托上用 201；已有采用、冲突、前置条件不满足的各格、未受理、未决都是形成了的答案（200）。
 	status := http.StatusOK

@@ -104,6 +104,14 @@ const (
 	DecisionTransportChargeOccurrenceInvalidation          DecisionKind = "TRANSPORT_CHARGE_OCCURRENCE_INVALIDATION"
 )
 
+// 声明本段由本公司自营与解除它：运营逐段声明一个实际履约段由租户自己的人与车完成，结算据此把那一段当作成本已齐。它与采用委托
+// 同是对段由谁履约的声明，却不向外部服务方要任何东西，所以不借采用那一种授予——能把一段挂到委托上的人，不因此能说这一段没有供应商
+// 成本。声明与解除分开授予，理由同采用与解除采用。
+const (
+	DecisionFulfillmentSegmentSelfPerformanceDeclaration DecisionKind = "FULFILLMENT_SEGMENT_SELF_PERFORMANCE_DECLARATION"
+	DecisionFulfillmentSegmentSelfPerformanceWithdrawal  DecisionKind = "FULFILLMENT_SEGMENT_SELF_PERFORMANCE_WITHDRAWAL"
+)
+
 // DecisionAuthorizedReroute 是授权改路（ADR-0284 决定一）：授权角色据一份改路建议择一候选、形成改路决定与新计划。它是路由侧
 // 的生产决定，与运输、关务各口的授予互不相通——能提交委托的不因此能改一件包裹的路由。
 const DecisionAuthorizedReroute DecisionKind = "AUTHORIZED_REROUTE"
@@ -490,6 +498,7 @@ var decisionKinds = []DecisionKind{
 	DecisionEnvelopeRedelivery,
 	DecisionGovernanceAdmissionOpening, DecisionGovernanceSuspension, DecisionGovernanceProposal,
 	DecisionGovernanceConfirmation, DecisionGovernanceProposalWithdrawal,
+	DecisionFulfillmentSegmentSelfPerformanceDeclaration, DecisionFulfillmentSegmentSelfPerformanceWithdrawal,
 }
 
 // DecisionKinds 交出全部决定种类，顺序固定：这是「运营决定」一格的列，管理台据它摆选项而不在前端抄第二份（ADR-0363 决定二）。

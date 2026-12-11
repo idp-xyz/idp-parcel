@@ -66,6 +66,15 @@ func serveActualFulfillmentSegments(
 				Withdrawn:            adoption.Withdrawn,
 			}
 		}
+		if declared := row.SelfPerformance; declared != nil {
+			body.SelfPerformance = &segmentSelfPerformanceHeadBody{
+				Generation: declared.Generation,
+				Basis:      declared.Basis,
+				DeclaredBy: declared.DeclaredBy,
+				RecordedAt: rfc3339(declared.RecordedAt),
+				Withdrawn:  declared.Withdrawn,
+			}
+		}
 		bodies = append(bodies, body)
 	}
 	writeJSON(response, http.StatusOK, actualFulfillmentSegmentListResponse{
@@ -84,21 +93,31 @@ type actualFulfillmentSegmentListResponse struct {
 }
 
 // actualFulfillmentSegmentBody 是段册上的一段。closedAt 与 closedBy 只随已关段出现（closedBy 还可缺）；carrier 缺席即这一段
-// 还没有承运商判断，adoption 缺席即从没采用过——解除了的最新一代仍在，withdrawn 为真。
+// 还没有承运商判断，adoption 缺席即从没采用过——解除了的最新一代仍在，withdrawn 为真；selfPerformance 同此，是最新一代自营声明，
+// 页面据它的代次解除或接着再声明。
 type actualFulfillmentSegmentBody struct {
-	Segment          string                   `json:"segment"`
-	ServiceAction    string                   `json:"serviceAction"`
-	Standing         string                   `json:"standing"`
-	CarrierStanding  string                   `json:"carrierStanding"`
-	AdoptionStanding string                   `json:"adoptionStanding"`
-	EstablishedAt    string                   `json:"establishedAt"`
-	ObjectCount      int64                    `json:"objectCount"`
-	InControl        int64                    `json:"inControl"`
-	ClosedAt         string                   `json:"closedAt,omitempty"`
-	ClosedBy         string                   `json:"closedBy,omitempty"`
-	RecordedAt       string                   `json:"recordedAt"`
-	Carrier          *segmentCarrierBody      `json:"carrier,omitempty"`
-	Adoption         *segmentAdoptionHeadBody `json:"adoption,omitempty"`
+	Segment          string                          `json:"segment"`
+	ServiceAction    string                          `json:"serviceAction"`
+	Standing         string                          `json:"standing"`
+	CarrierStanding  string                          `json:"carrierStanding"`
+	AdoptionStanding string                          `json:"adoptionStanding"`
+	EstablishedAt    string                          `json:"establishedAt"`
+	ObjectCount      int64                           `json:"objectCount"`
+	InControl        int64                           `json:"inControl"`
+	ClosedAt         string                          `json:"closedAt,omitempty"`
+	ClosedBy         string                          `json:"closedBy,omitempty"`
+	RecordedAt       string                          `json:"recordedAt"`
+	Carrier          *segmentCarrierBody             `json:"carrier,omitempty"`
+	Adoption         *segmentAdoptionHeadBody        `json:"adoption,omitempty"`
+	SelfPerformance  *segmentSelfPerformanceHeadBody `json:"selfPerformance,omitempty"`
+}
+
+type segmentSelfPerformanceHeadBody struct {
+	Generation int    `json:"generation"`
+	Basis      string `json:"basis"`
+	DeclaredBy string `json:"declaredBy"`
+	RecordedAt string `json:"recordedAt"`
+	Withdrawn  bool   `json:"withdrawn"`
 }
 
 // segmentCarrierBody 是当前一版承运商判断：已识别带 subjectKind 与 subject，待确认带 pendingReason，两组互斥。

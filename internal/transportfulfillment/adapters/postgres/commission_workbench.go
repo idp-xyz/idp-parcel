@@ -44,13 +44,17 @@ const workbenchAdoptionSQL = `
                                         FROM transport_fulfillment.segment_commission_adoption AS latest
                                        WHERE latest.tenant_id = adoption.tenant_id AND latest.segment_ref = adoption.segment_ref)`
 
+// workbenchSegmentScopeSQL 是这一签上列哪些段：声明了本公司自营的段不等委托，不是待办，不列也不数——留着它，签上就报着一件
+// 并不存在的事。已采用的段照列：段册的采用状况也是已采用优先于自营，这里与它同一谓词。列段与数段共用这一句。
+const workbenchSegmentScopeSQL = `segment.tenant_id = $1 AND (current.commission_id IS NOT NULL OR NOT ` + segmentSelfPerformedSQL + `)`
+
 const workbenchTotalsSQL = `
 SELECT count(*), count(*) FILTER (WHERE current.commission_id IS NULL),
        (SELECT count(*) FROM transport_fulfillment.transport_commission AS commission WHERE commission.tenant_id = $1)
   FROM transport_fulfillment.actual_fulfillment_segment AS segment
   LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
        ) AS current ON true
- WHERE segment.tenant_id = $1`
+ WHERE ` + workbenchSegmentScopeSQL
 
 // 当前采用见 workbenchAdoptionSQL。承运方取把货送进段的那次交接的接收方——
 // 段由交接形成时，接收方就是在这一段上承担控制的一方。实际履约发生项的范围就是段（ADR-0209 决定二），按范围数。
@@ -93,7 +97,7 @@ SELECT segment.segment_ref, COALESCE(segment.service_action, ''), segment.closed
   FROM transport_fulfillment.actual_fulfillment_segment AS segment
   LEFT JOIN LATERAL (` + workbenchAdoptionSQL + `
        ) AS current ON true
- WHERE segment.tenant_id = $1
+ WHERE ` + workbenchSegmentScopeSQL + `
  ORDER BY current.commission_id IS NULL DESC, segment.recorded_at DESC, segment.segment_ref
  LIMIT $2`
 

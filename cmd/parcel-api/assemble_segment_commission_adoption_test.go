@@ -329,6 +329,7 @@ func TestTheAdoptionShellRollsBackALinkWhenTheCommissionIsCancelledUnderneath(t 
 		inner: tfapp.NewAdoptSegmentCommissionHandler(tfapp.AdoptSegmentCommissionDeps{
 			Adoptions: adoptions, Segments: segments, Commissions: racing, StartAdvancement: commissions, Doorbell: doorbell,
 			CommissionHold: commissions, Withdrawals: adoptions, Clock: systemClock{},
+			SegmentLock: segmentLockForTest(t, db), SelfPerformances: selfPerformancesForTest(t, db),
 		}),
 	}
 	result, err := adopter.Adopt(t.Context(), tfapp.AdoptSegmentCommissionCommand{

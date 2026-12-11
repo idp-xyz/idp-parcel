@@ -14,6 +14,7 @@ import {
   segmentRecordsEndpoint,
   segmentStandingLabels,
   segmentStandingTone,
+  selfPerformanceActions,
   wordOf,
   type FulfillmentParticipationRecord,
 } from './segment-records';
@@ -114,6 +115,27 @@ test('承运商与委托两格照读口交回的状况说：没形成、待确�
     adoptionLine({ adoptionStanding: 'NOT_ADOPTED', adoption: { ...head, commissionDocumentNumber: 'WT-0001', withdrawn: true } }),
     '没指定（第 2 代 WT-0001 已解除）',
   );
+  const declared = { generation: 1, basis: '本公司车队上门揽收', declaredBy: 'SYN-OPERATOR', recordedAt: '', withdrawn: false };
+  assert.equal(adoptionLine({ adoptionStanding: 'SELF_PERFORMED', selfPerformance: declared }), '本公司自营（第 1 代）');
+  assert.equal(adoptionLine({ adoptionStanding: 'SELF_PERFORMED' }), '本公司自营');
+  assert.equal(
+    adoptionLine({ adoptionStanding: 'NOT_ADOPTED', selfPerformance: { ...declared, withdrawn: true } }),
+    '没指定（第 1 代自营声明已解除）',
+  );
+});
+
+// Covers: 自营两张表按段此刻的状况二选一；授予答出之前照摆，明确没有那一种才收起并说一句。
+test('正自营的段只摆解除，其余摆声明；缺授予的那一张收起', () => {
+  const held = { declare: true, withdraw: true };
+  assert.deepEqual(selfPerformanceActions({ adoptionStanding: 'NOT_ADOPTED' }, held), { declare: true, withdraw: false, hiddenForGrant: [] });
+  assert.deepEqual(selfPerformanceActions({ adoptionStanding: 'ADOPTED' }, held), { declare: true, withdraw: false, hiddenForGrant: [] });
+  assert.deepEqual(selfPerformanceActions({ adoptionStanding: 'SELF_PERFORMED' }, held), { declare: false, withdraw: true, hiddenForGrant: [] });
+  assert.deepEqual(selfPerformanceActions({ adoptionStanding: 'SELF_PERFORMED' }, { declare: true, withdraw: false }), {
+    declare: false,
+    withdraw: false,
+    hiddenForGrant: ['withdraw'],
+  });
+  assert.deepEqual(selfPerformanceActions(undefined, { declare: false, withdraw: true }), { declare: false, withdraw: false, hiddenForGrant: ['declare'] });
 });
 
 test('同一秒里的两次进段按时刻排，不按串排', () => {

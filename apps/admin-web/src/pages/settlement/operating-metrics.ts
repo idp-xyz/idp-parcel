@@ -79,15 +79,18 @@ const dispositionReasonWords: Record<string, string> = {
   SHARED_COST_NOT_ALLOCATED: '有一笔指到多件的金额，它的费用项目登记为不分摊',
   ALLOCATION_BASIS_MISSING: '有一笔指到多件的金额，同摊的包裹里有一件取不到权重（计价重量或收入）',
   ALLOCATION_MEMBERS_UNRESOLVED: '有一笔指到多件的金额，集运单元里有实物认不出是哪件包裹',
-  SEGMENT_UNCOMMISSIONED: '走过的段里有一段还没采用运输委托，那一段不会有成本',
+  SEGMENT_UNCOMMISSIONED: '走过的段里有一段还没采用运输委托或声明本公司自营，那一段不会有成本',
   SEGMENT_OPEN: '走过的段里有一段还没关段',
   SEGMENT_COST_UNFORMED: '走过的段里有一段关了段，这一票的实际履约发生项没形成',
 };
 
-// 每一种段的缺口说缺什么、去哪里补。采用委托在运输班次页的运输委托一栏，关段在运输段页。发生项没形成多半是委托所依的协议
+// 每一种段的缺口说缺什么、去哪里补。采用委托在运输班次页的运输委托一栏，声明本公司自营与关段在运输段页。发生项没形成多半是委托所依的协议
 // 那一版没声明收费条件、未生效或已终止，补好协议或给委托换版之后系统会补形成。
 const segmentGapWords: Record<string, { what: string; where: string }> = {
-  SEGMENT_UNCOMMISSIONED: { what: '还没采用运输委托', where: '去「运输班次 › 运输委托」采用' },
+  SEGMENT_UNCOMMISSIONED: {
+    what: '还没采用运输委托或声明本公司自营',
+    where: '去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营',
+  },
   SEGMENT_OPEN: { what: '还没关段', where: '去「运输段」关段' },
   SEGMENT_COST_UNFORMED: {
     what: '关了段、这一票的实际履约发生项没形成',
@@ -108,8 +111,8 @@ function gapName(gap: DirectOperatingSegmentGap): string {
 }
 
 /**
- * 答不出毛利那一行写的话。缺的是某几段时按缺的那一样分组点名，每组说去哪里补：「2 段还没采用运输委托（SEG-LH、SEG-SG）：
- * 去「运输班次 › 运输委托」采用」；预期成本还没形成的点名停着的发生项与它计的段，指去「待处理」；别的原因照 dispositionReasonText。
+ * 答不出毛利那一行写的话。缺的是某几段时按缺的那一样分组点名，每组说去哪里补：「2 段还没关段（SEG-LH、SEG-SG）：
+ * 去「运输段」关段」；预期成本还没形成的点名停着的发生项与它计的段，指去「待处理」；别的原因照 dispositionReasonText。
  */
 export function dispositionText(record: Pick<DirectOperatingDispositionRecord, 'reason' | 'segments'>): string {
   const segments = record.segments ?? [];

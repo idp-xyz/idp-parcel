@@ -11,6 +11,9 @@ import { catalogueViewState } from '../catalogue-view';
 import { formatInstant } from '../moment';
 import { RecordDetailPanel, RouteWorkbench, techRows, type RowStatus } from '../network/route-workbench';
 import { operatorLabel } from '../operator-access/operator-names';
+import { hiddenDecisionHint } from '../operator-grants';
+import { useMayMakeDecision } from '../use-operator-grants';
+import { labelFor } from '../../vocabulary/status';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { usePartyNames } from '../settlement/party-names';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
@@ -41,6 +44,16 @@ import {
   segmentServiceActionLabels,
   segmentStandingLabels,
   segmentStandingTone,
+  selfPerformanceActions,
+  selfPerformanceDeclarationDecision,
+  selfPerformanceDeclarationEndpoint,
+  selfPerformanceDeclarationForm,
+  selfPerformanceDeclarationOutcomeLabels,
+  selfPerformanceWithdrawalDecision,
+  selfPerformanceWithdrawalEndpoint,
+  selfPerformanceWithdrawalForm,
+  selfPerformanceWithdrawalOutcomeLabels,
+  selfPerformedCostText,
   startChangeLabels,
   wordOf,
   type ActualCarrierJudgmentRecord,
@@ -67,7 +80,8 @@ const info = moduleInfoById[segmentModuleId];
 
 /**
  * 运输段页：实际履约段一段一行，点一段在右边看要点，整页打开是这一段的单据页（`#/transport-segments/<段>`）——参与的货、承运商
- * 判断的各版、委托采用的各代，与关段、终止参与、指定与解除委托四张表。段状况、承运商与采用的状况由读口派生好交回，页面只译词。
+ * 判断的各版、委托采用的各代，与关段、终止参与、指定与解除委托、声明与解除本公司自营几张表。段状况、承运商与采用的状况由读口派生
+ * 好交回，页面只译词。
  */
 export function TransportSegmentsPage() {
   const parts = useDocumentParts();
@@ -168,7 +182,7 @@ function SegmentList() {
   return (
     <RouteWorkbench<ActualFulfillmentSegmentRecord>
       title={info.title}
-      subtitle="货真的交到谁手里才成立的那一段：谁在运、运了哪几件、有没有指定委托、能不能关段。计划里排的段在「路线规划」里，叫计划段。"
+      subtitle="货真的交到谁手里才成立的那一段：谁在运、运了哪几件、有没有指定委托或声明本公司自营、能不能关段。计划里排的段在「路线规划」里，叫计划段。"
       extraFilters={
         <span className="inline-flex items-center gap-2">
           {select('承运商', carrierStanding, setCarrierStanding, carrierStandingLabels)}
@@ -302,6 +316,16 @@ function SegmentDocument({ segment }: { segment: string }) {
   const inControl = [...new Set(participations.filter((row) => row.state === 'IN_CONTROL').map((row) => row.object))];
   const workbenchSegment = workbench.segments.find((row) => row.segment === segment);
   const current = head?.adoptionStanding === 'ADOPTED' ? head.adoption : undefined;
+  const selfPerformed = head?.adoptionStanding === 'SELF_PERFORMED' ? head.selfPerformance : undefined;
+  const selfRun = selfPerformanceActions(head, {
+    declare: useMayMakeDecision(selfPerformanceDeclarationDecision),
+    withdraw: useMayMakeDecision(selfPerformanceWithdrawalDecision),
+  });
+  const hiddenSelfRun = selfRun.hiddenForGrant.map((action) =>
+    action === 'declare'
+      ? hiddenDecisionHint('声明本公司自营', labelFor(selfPerformanceDeclarationDecision))
+      : hiddenDecisionHint('解除自营声明', labelFor(selfPerformanceWithdrawalDecision)),
+  );
 
   const targets: RegistrationTarget[] = [
     {
@@ -344,6 +368,34 @@ function SegmentDocument({ segment }: { segment: string }) {
       submit: post(adoptionWithdrawalEndpoint),
       outcomeLabels: adoptionWithdrawalOutcomeLabels,
     },
+    ...(selfRun.declare
+      ? [
+          {
+            id: 'self-performance-declaration',
+            label: '声明本公司自营',
+            title: '声明这一段由本公司自营',
+            endpoint: `POST ${selfPerformanceDeclarationEndpoint}`,
+            form: selfPerformanceDeclarationForm,
+            snapshotHint: '本公司自己的人与车跑的段采用不了委托，声明之后不再等供应商成本；段照样要关。与指定委托二选一。声明人取登录的你。',
+            submit: post(selfPerformanceDeclarationEndpoint),
+            outcomeLabels: selfPerformanceDeclarationOutcomeLabels,
+          },
+        ]
+      : []),
+    ...(selfRun.withdraw
+      ? [
+          {
+            id: 'self-performance-withdrawal',
+            label: '解除自营声明',
+            title: '解除这一段当前那一代自营声明',
+            endpoint: `POST ${selfPerformanceWithdrawalEndpoint}`,
+            form: selfPerformanceWithdrawalForm,
+            snapshotHint: '声明错了时用；解除之后这一段要指定委托或重新声明，结算才算得出毛利。解除人取登录的你。',
+            submit: post(selfPerformanceWithdrawalEndpoint),
+            outcomeLabels: selfPerformanceWithdrawalOutcomeLabels,
+          },
+        ]
+      : []),
   ];
   const prefill = {
     'segment-closure': { segment },
@@ -357,6 +409,12 @@ function SegmentDocument({ segment }: { segment: string }) {
     'adoption-withdrawal': current
       ? { segment, commission: current.commission, generation: String(current.generation) }
       : { segment },
+    'self-performance-declaration': {
+      segment,
+      // 最新一代已解除才接在它之后；从没声明过不填，填了读口答 INPUT_NOT_ACCEPTED。
+      ...(head?.selfPerformance?.withdrawn ? { afterGeneration: String(head.selfPerformance.generation) } : {}),
+    },
+    'self-performance-withdrawal': selfPerformed ? { segment, generation: String(selfPerformed.generation) } : { segment },
   };
 
   return (
@@ -381,7 +439,12 @@ function SegmentDocument({ segment }: { segment: string }) {
         head
           ? [
               ...segmentFacts(head, partyText, operatorText),
-              ...(workbenchSegment ? [{ label: '发生项', value: segmentStandingText(workbenchSegment) }] : []),
+              ...(selfPerformed
+                ? [{ label: '发生项', value: selfPerformedCostText }]
+                : workbenchSegment
+                  ? [{ label: '发生项', value: segmentStandingText(workbenchSegment) }]
+                  : []),
+              ...(selfPerformed ? [{ label: '自营依据', value: `${selfPerformed.basis} · ${operatorText(selfPerformed.declaredBy)}` }] : []),
             ]
           : []
       }
@@ -415,21 +478,28 @@ function SegmentDocument({ segment }: { segment: string }) {
         {
           id: 'adoptions',
           title: `委托采用（${adoptions.length} 代）`,
-          description: '段在哪份委托下履约由运营逐段指定；没指定的段运完也不形成供应商成本。',
+          description: '段在哪份委托下履约由运营逐段指定，本公司自己跑的段改为声明自营；两样都没有的段运完也说不出成本，结算答成本不全。',
           content: <AdoptionTable rows={adoptions} partyText={partyText} operatorText={operatorText} />,
         },
         {
           id: 'operations',
-          title: '关段、终止与委托',
+          title: '关段、终止、委托与自营',
           content: (
-            <MultiRegistrationPanel
-              moduleId={segmentModuleId}
-              targets={targets}
-              problemNote={segmentProblemNote}
-              prefillByTarget={prefill}
-              pickNonce={data === null ? 0 : reads}
-              onRegistered={() => reload()}
-            />
+            <>
+              {hiddenSelfRun.map((hint) => (
+                <p key={hint} className="mb-2 type-body text-idpxyz-breadcrumb">
+                  {hint}
+                </p>
+              ))}
+              <MultiRegistrationPanel
+                moduleId={segmentModuleId}
+                targets={targets}
+                problemNote={segmentProblemNote}
+                prefillByTarget={prefill}
+                pickNonce={data === null ? 0 : reads}
+                onRegistered={() => reload()}
+              />
+            </>
           ),
         },
       ]}

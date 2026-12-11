@@ -68,7 +68,10 @@ export interface CommissionWorkbenchResponseBody {
   outcome: 'COMMISSION_WORKBENCH_LISTED';
   segments: WorkbenchSegment[];
   commissions: WorkbenchCommission[];
-  /** 册上的段数、还没指定委托的段数与委托份数。列出的只是一批（还没指定的段排在最前），拿这三个数说还有多少没列出。 */
+  /**
+   * 册上的段数、还没指定委托的段数与委托份数。列出的只是一批（还没指定的段排在最前），拿这三个数说还有多少没列出。声明了本公司
+   * 自营的段不等委托，两个段数都不算它，也不列出。
+   */
   segmentTotal: number;
   awaitingTotal: number;
   commissionTotal: number;
@@ -451,6 +454,7 @@ export const segmentAdoptionOutcomeLabels: Record<string, string> = {
   PROVIDER_MISMATCH: '服务方与委托的服务方不是同一家',
   SEGMENT_WITHOUT_EFFECTIVE_PARTICIPATION: '这一段上的货都已被改判失效，没有可作开始的那一件',
   SEGMENT_STARTED_BEFORE_COMMISSION: '段开始得比委托发出还早：两份事实里至少一份的时间填错了，核对委托发出时间',
+  SEGMENT_SELF_PERFORMED: '这一段声明了本公司自营，自营与外包只能二选一：要指定委托先在「运输段」解除自营声明',
   INPUT_NOT_ACCEPTED: '内容不完整或不成立（例如首次采用填了「接在第几代之后」），没有受理',
   ADOPTION_UNDECIDED: '暂时定不了，稍后原样再交一次即可',
 };

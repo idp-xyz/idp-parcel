@@ -11,7 +11,7 @@ import (
 // 当前采用了哪份委托、按它形成了几项实际履约发生项、补形成卡在哪。
 //
 // 段在哪份委托下履约由运营逐段声明、不推导（transport-fulfillment 规则「委托、订舱、容量、装载」）；没采用的段运完也不形成
-// 发生项，供应商成本便无从说起。这一行就是给运营看「哪段还没指定」用的，自身不判任何事。
+// 发生项，供应商成本便无从说起。这一行就是给运营看「哪段还没指定」用的，自身不判任何事。声明了本公司自营的段不等委托，不在这一签上。
 type CommissionWorkbenchSegment struct {
 	Segment       string
 	ServiceAction string
@@ -61,7 +61,7 @@ type CommissionWorkbenchCommission struct {
 }
 
 // CommissionWorkbench 是运输委托签一次读出的全部：列出的段与委托，连同册上各有几条。列出的是一批不是全部，总数让页面
-// 说得出「还有多少没列出」；AwaitingTotal 数的是册上全部还没指定委托的段，不只是列出的那几段。
+// 说得出「还有多少没列出」；AwaitingTotal 数的是册上全部还没指定委托的段，不只是列出的那几段。两个段数都不算声明了本公司自营的段。
 type CommissionWorkbench struct {
 	Segments        []CommissionWorkbenchSegment
 	Commissions     []CommissionWorkbenchCommission

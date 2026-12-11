@@ -103,7 +103,7 @@ export function TransportCommissionsView() {
       <div className="min-h-[18rem] flex flex-col">
         <ListPageTemplate<WorkbenchSegment>
           title="实际履约段"
-          description="段在哪份委托下履约要逐段指定：没指定的段运完也不形成供应商成本，供应商账单无从核对。点一段，下面的表带上它的承运方与货。"
+          description="段在哪份委托下履约要逐段指定：没指定的段运完也不形成供应商成本，供应商账单无从核对；声明了本公司自营的段不等委托，不列在这里。点一段，下面的表带上它的承运方与货。"
           headerActions={
             <div className="flex gap-2">
               <Button type="button" variant={awaitingOnly ? 'default' : 'outline'} size="sm" onClick={() => setAwaitingOnly(true)}>

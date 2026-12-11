@@ -29,9 +29,12 @@ type adoptionStores struct {
 	bookings    *adapter.BookingRequests
 	adoptions   *adapter.SegmentCommissionAdoptions
 	doorbell    *adapter.OutboxSegmentCommissionAdoptionHandoff
-	transactor  bentoapp.Transactor
-	pool        *pgxpool.Pool
-	db          *bentopg.DB
+	// scopes 与 selfPerformances 是采用在段锁下核自营声明的两样。
+	scopes           *adapter.ChargeOccurrences
+	selfPerformances *adapter.SegmentSelfPerformances
+	transactor       bentoapp.Transactor
+	pool             *pgxpool.Pool
+	db               *bentopg.DB
 }
 
 func newAdoptionStores(t *testing.T) adoptionStores {
@@ -65,8 +68,16 @@ func newAdoptionStores(t *testing.T) adoptionStores {
 	if err != nil {
 		t.Fatal(err)
 	}
+	scopes, err := adapter.NewChargeOccurrences(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfPerformances, err := adapter.NewSegmentSelfPerformances(db)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return adoptionStores{segments: segments, commissions: commissions, bookings: bookings, adoptions: adoptions, doorbell: doorbell,
-		transactor: db.Transactor(), pool: pool, db: db}
+		scopes: scopes, selfPerformances: selfPerformances, transactor: db.Transactor(), pool: pool, db: db}
 }
 
 // seed 立段 SEG-ADOPT（首个参与 segmentEnteredAtFixture）、提交 commission-1（tenant-1，服务方 partner-1）并在它下面订一舱。
@@ -96,6 +107,7 @@ func TestAWiredAdoptionStartsTheCommissionAndCancellationThenAnswersAlreadyStart
 	adopter := application.NewAdoptSegmentCommissionHandler(application.AdoptSegmentCommissionDeps{
 		Adoptions: stores.adoptions, Segments: stores.segments, Commissions: stores.commissions, StartAdvancement: stores.commissions,
 		CommissionHold: stores.commissions, Withdrawals: stores.adoptions, Doorbell: stores.doorbell, Clock: clock,
+		SegmentLock: stores.scopes, SelfPerformances: stores.selfPerformances,
 	})
 	tenant := deliveryValue(t, domain.NewTenantID, "tenant-1")
 	command := application.AdoptSegmentCommissionCommand{TenantID: tenant, Segment: "SEG-ADOPT", Commission: "commission-1", Provider: "partner-1"}
@@ -284,6 +296,7 @@ func TestAnEarlierStartingSegmentAdoptedLaterAdvancesTheCommissionStart(t *testi
 	adopter := application.NewAdoptSegmentCommissionHandler(application.AdoptSegmentCommissionDeps{
 		Adoptions: stores.adoptions, Segments: stores.segments, Commissions: stores.commissions, StartAdvancement: stores.commissions,
 		CommissionHold: stores.commissions, Withdrawals: stores.adoptions, Doorbell: stores.doorbell, Clock: clock,
+		SegmentLock: stores.scopes, SelfPerformances: stores.selfPerformances,
 	})
 	tenant := deliveryValue(t, domain.NewTenantID, "tenant-1")
 	adopt := func(segment string) application.CommissionAdoptionOutcome {
@@ -385,6 +398,7 @@ func TestAnAdoptionAfterACancellationDatedAfterTheSegmentStartedAnswersTheConfli
 	adopter := application.NewAdoptSegmentCommissionHandler(application.AdoptSegmentCommissionDeps{
 		Adoptions: stores.adoptions, Segments: stores.segments, Commissions: stores.commissions, StartAdvancement: stores.commissions,
 		CommissionHold: stores.commissions, Withdrawals: stores.adoptions, Doorbell: stores.doorbell, Clock: clock,
+		SegmentLock: stores.scopes, SelfPerformances: stores.selfPerformances,
 	})
 	var result application.CommissionAdoptionResult
 	mustWithinDeliveryTransaction(t, stores.transactor, ctx, func(txCtx context.Context) error {

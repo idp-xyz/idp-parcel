@@ -222,7 +222,7 @@ func (handler *DeriveDirectOperatingResultsHandler) derive(
 		if err != nil {
 			return fmt.Errorf("direct operating results: facts: %w", err)
 		}
-		gaps, err := handler.segmentGapsOf(ctx, tenant, parcel, facts)
+		coverage, err := handler.segmentCoverageOf(ctx, tenant, parcel, facts)
 		if err != nil {
 			return err
 		}
@@ -230,7 +230,7 @@ func (handler *DeriveDirectOperatingResultsHandler) derive(
 			if !adoption.Adopts(basis) {
 				continue
 			}
-			if err := handler.one(ctx, tenant, parcel, basis, facts, gaps, plan, cache); err != nil {
+			if err := handler.one(ctx, tenant, parcel, basis, facts, coverage, plan, cache); err != nil {
 				return err
 			}
 		}
@@ -274,7 +274,7 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	parcel domain.ParcelReference,
 	basis domain.OperatingBasis,
 	facts ports.ParcelDirectFacts,
-	gaps []ports.SegmentGap,
+	coverage segmentCoverage,
 	plan conversionPlan,
 	cache sharedCache,
 ) error {
@@ -310,8 +310,8 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	}
 	// 网络服务包裹走过的每一段都要到得了成本：只认已有发生项的段，没采用委托、没关段、关了段发生项还没形成的那一段就静默算成
 	// 零成本。走过哪几段问运输履约的段册，不从发生项倒推。
-	if len(gaps) > 0 {
-		return handler.segmentDisposition(ctx, tenant, parcel, basis, gaps)
+	if len(coverage.gaps) > 0 {
+		return handler.segmentDisposition(ctx, tenant, parcel, basis, coverage.gaps)
 	}
 	// 已知的每一段都要到齐：有一段的评价停着或还在算，预估少减了那一段；已确认口径还要每一段都审出应付，
 	// 否则只减了先到的那几张账单。先于「缺一侧」判断：供应商侧一笔都还没到、却知道成本在路上（评价已发起、
@@ -328,7 +328,8 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	if basis == domain.ConfirmedBasis && facts.UnauditedSupplierCost {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIncompleteCost, DirectReasonSupplierCostUnaudited)
 	}
-	if len(supplier) == 0 {
+	// 段段自营的网络服务包裹没有供应商一侧：直接毛利不含租户自营作业的成本，毛利就是客户一侧，不答判不出。
+	if len(supplier) == 0 && !coverage.selfPerformedOnly {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonSupplierSideMissing)
 	}
 	// 已确认口径把这一件上的审核应付与贷项逐笔各计一次、相加：基础运费、承运商事后的调整、分段通过的各段都是真认下的

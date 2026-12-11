@@ -527,13 +527,13 @@ const supplierPayableCheck: GoLiveCheck = {
     fromAll(await Promise.all([settlementParameters(), agreementsInUse()]), ([rows, agreements]) => supplierPayableVerdict(rows, agreements)),
 };
 
-// —— 第 11 步：签收包裹走过的运输段。先读没采用委托的段（通常没几段），有才去读签收与这几段上的参与来对；段名按批放进筛选，
+// —— 第 11 步：签收包裹走过的运输段。先读既没采用委托也没声明自营的段（读口的「没指定委托」，通常没几段），有才去读签收与这几段上的参与来对；段名按批放进筛选，
 // 免得查询串过长。
 
 const segmentBatch = 50;
 
 const deliveredSegmentAdoptionCheck: GoLiveCheck = {
-  label: '签收包裹走过的运输段都采用了运输委托',
+  label: '签收包裹走过的运输段都采用了运输委托或声明了本公司自营',
   page: 'transport-fulfillment-review',
   judge: async () => {
     const segmentsApi = await import('../operations/segment-records');

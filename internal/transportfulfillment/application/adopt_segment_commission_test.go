@@ -153,6 +153,9 @@ type commissionAdoptionFixture struct {
 	segments  *adoptedSegmentViewDouble
 	doorbell  *adoptionDoorbellDouble
 	adopter   *application.AdoptSegmentCommissionHandler
+	// selfPerformances 与 scopes 是采用在段锁下核自营声明的两样；自营声明的用例拿同一份册接着声明与解除。
+	selfPerformances *selfPerformanceStoreDouble
+	scopes           *scopeHoldDouble
 }
 
 // newCommissionAdoptionFixture 交回一份已提交的委托（服务方 partner-1）与两个在册的段：SEG-1、SEG-2 都在委托提交之后开始。
@@ -170,9 +173,13 @@ func newCommissionAdoptionFixture(t *testing.T) *commissionAdoptionFixture {
 			"tenant-1|SEG-1": adoptableSegment(t, "SEG-1", segmentEnteredAt),
 			"tenant-1|SEG-2": adoptableSegment(t, "SEG-2", segmentEnteredAt.Add(time.Hour)),
 		}},
-		doorbell: &adoptionDoorbellDouble{},
+		doorbell:         &adoptionDoorbellDouble{},
+		selfPerformances: newSelfPerformanceStore(),
+		scopes:           &scopeHoldDouble{},
 	}
 	fixture.adopter = application.NewAdoptSegmentCommissionHandler(application.AdoptSegmentCommissionDeps{
+		SegmentLock:      fixture.scopes,
+		SelfPerformances: fixture.selfPerformances,
 		Adoptions:        fixture.adoptions,
 		Segments:         fixture.segments,
 		Commissions:      fixture.racing,
@@ -510,7 +517,8 @@ func TestAdoptionRecoveryAndConcurrency(t *testing.T) {
 		adopter := application.NewAdoptSegmentCommissionHandler(application.AdoptSegmentCommissionDeps{
 			Adoptions: lateWinner, Segments: fixture.segments, Commissions: fixture.racing, Doorbell: fixture.doorbell,
 			CommissionHold: freeCommissionHold{}, Withdrawals: noWithdrawals{},
-			Clock: commissionClock{at: commissionNowAt},
+			Clock:       commissionClock{at: commissionNowAt},
+			SegmentLock: &scopeHoldDouble{}, SelfPerformances: newSelfPerformanceStore(),
 		})
 		result, err := adopter.Adopt(context.Background(), adoptCommand("SEG-1", "commission-1", "partner-1"))
 		if err != nil || result.Outcome() != application.CommissionAdoptionConflict {

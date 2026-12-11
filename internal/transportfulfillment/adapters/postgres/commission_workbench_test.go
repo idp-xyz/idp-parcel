@@ -162,3 +162,44 @@ VALUES ('tenant-1', 'SYN-SEG-OLD-UNASSIGNED', false, '2020-01-01T00:00:00Z')`); 
 		t.Fatalf("总数 = 段 %d、没指定 %d、委托 %d", read.SegmentTotal, read.AwaitingTotal, read.CommissionTotal)
 	}
 }
+
+// Covers: 声明了本公司自营的段不等委托——它不在工作清单上，册上的段数与还没指定的段数都不算它；解除自营声明之后它又回到还没指定。
+func TestTheCommissionWorkbenchLeavesOutSelfPerformedSegments(t *testing.T) {
+	rig := newSelfPerformanceRig(t)
+	workbench, err := adapter.NewCommissionWorkbench(rig.stores.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() (listed bool, segments, awaiting int) {
+		t.Helper()
+		answer, err := workbench.ReadCommissionWorkbench(t.Context(), rig.tenant)
+		if err != nil {
+			t.Fatalf("读工作清单：%v", err)
+		}
+		for _, segment := range answer.Segments {
+			if segment.Segment == "SEG-ADOPT" {
+				listed = true
+			}
+		}
+		return listed, answer.SegmentTotal, answer.AwaitingTotal
+	}
+
+	listed, segmentsBefore, awaitingBefore := read()
+	if !listed || awaitingBefore < 1 {
+		t.Fatalf("声明之前 SEG-ADOPT 该列着、算在还没指定里：列着 %v、没指定 %d", listed, awaitingBefore)
+	}
+	if result := rig.declare(t, "本公司车队跑这一段", 0); result.Outcome() != application.SelfPerformanceDeclared {
+		t.Fatalf("声明 = %s", result.Outcome())
+	}
+	if listed, segments, awaiting := read(); listed || segments != segmentsBefore-1 || awaiting != awaitingBefore-1 {
+		t.Fatalf("自营之后 = 列着 %v、段 %d、没指定 %d，want 不列、段 %d、没指定 %d",
+			listed, segments, awaiting, segmentsBefore-1, awaitingBefore-1)
+	}
+	if result := rig.withdrawSelfPerformance(t, 1); result.Outcome() != application.SelfPerformanceWithdrawn {
+		t.Fatalf("解除 = %s", result.Outcome())
+	}
+	if listed, segments, awaiting := read(); !listed || segments != segmentsBefore || awaiting != awaitingBefore {
+		t.Fatalf("解除之后 = 列着 %v、段 %d、没指定 %d，want 列着、段 %d、没指定 %d",
+			listed, segments, awaiting, segmentsBefore, awaitingBefore)
+	}
+}

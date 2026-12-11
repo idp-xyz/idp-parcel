@@ -11,7 +11,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
-// SegmentCostStandings 是段册、采用册与未形成册上「这件货走过的段在采购成本上走到哪一步」的只读口。有效参与的谓词与段册的
+// SegmentCostStandings 是段册、采用册、自营声明册与未形成册上「这件货走过的段在采购成本上走到哪一步」的只读口。有效参与的谓词与段册的
 // 件数同一处（effectiveParticipationPredicate）：被更正掉、改判失效的参与不算走过那一段。
 type SegmentCostStandings struct {
 	db *bentopg.DB
@@ -47,7 +47,7 @@ func (reader *SegmentCostStandings) SegmentCostStandingsOfObjects(
 	for rows.Next() {
 		var standing ports.SegmentCostStanding
 		if err := rows.Scan(&standing.Segment, &standing.Object, &standing.EnteredAt,
-			&standing.Commissioned, &standing.Closed, &standing.CostUnformed); err != nil {
+			&standing.Commissioned, &standing.SelfPerformed, &standing.Closed, &standing.CostUnformed); err != nil {
 			return nil, fmt.Errorf("segment cost standings: %w", err)
 		}
 		standing.EnteredAt = standing.EnteredAt.UTC()
@@ -95,12 +95,19 @@ func (reader *SegmentCostStandings) SegmentParticipants(
 	return participants, nil
 }
 
-// 采用取每段最新的一代，有解除即没采用（与段册「采用状况」同一读法）；未形成只认还挂着的那一格。
+// 采用取每段最新的一代，有解除即没采用；自营声明同样取最新一代、没解除即自营（两句都与段册「采用状况」同一读法）；未形成只认还挂着
+// 的那一格。
 const segmentCostStandingsSQL = `
 SELECT participation.segment_ref,
        participation.object_ref,
        participation.entered_at,
        COALESCE(adoption.generation IS NOT NULL AND withdrawal.generation IS NULL, false) AS commissioned,
+       EXISTS (
+           SELECT 1
+             FROM transport_fulfillment.segment_self_performance AS self_performance
+            WHERE self_performance.tenant_id = participation.tenant_id
+              AND self_performance.segment_ref = participation.segment_ref
+              AND ` + currentSelfPerformanceCondition + `) AS self_performed,
        segment.closed,
        EXISTS (
            SELECT 1

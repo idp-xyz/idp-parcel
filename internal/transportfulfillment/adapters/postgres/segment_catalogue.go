@@ -20,7 +20,7 @@ import (
 // currentParticipationPredicate，各句的定义只有一处。四册都写成一段 WITH listed 再在 listed 上套筛选与键集——派生出来的列（段状况、服务动作的词、
 // 承运商与采用的状况）才落得到筛选维上；listed 只被引用一次，PostgreSQL 会把它内联，按段号或对象点名的条件仍推得下去。
 
-// actualFulfillmentSegmentListed 是段册的取数来源：一段一行，带段内参与的汇总、当前一版承运商判断与最新一代采用。
+// actualFulfillmentSegmentListed 是段册的取数来源：一段一行，带段内参与的汇总、当前一版承运商判断、最新一代采用与最新一代自营声明。
 //
 // 参与先在子查询里逐行算出有没有效、在不在场，外层再按它计数：两个谓词里都带一个 NOT EXISTS 子查询，放进聚合的 FILTER 里写法上不稳。
 // objects 是段内出现过的对象标识拼成的一串，只给 q 查「哪一段载过这件包裹」用，不出现在答复里。
@@ -50,7 +50,13 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
            COALESCE(adoption.provider_ref, '') AS adoption_provider,
            adoption.started_at AS adoption_started_at,
            withdrawal.generation IS NOT NULL AS adoption_withdrawn,
+           self_run.generation AS self_generation,
+           COALESCE(self_run.basis, '') AS self_basis,
+           COALESCE(self_run.declared_by, '') AS self_declared_by,
+           self_run.recorded_at AS self_recorded_at,
+           COALESCE(self_run.withdrawn, false) AS self_withdrawn,
            CASE WHEN adoption.generation IS NOT NULL AND withdrawal.generation IS NULL THEN '` + ports.AdoptionStandingAdopted + `'
+                WHEN self_run.generation IS NOT NULL AND NOT self_run.withdrawn THEN '` + ports.AdoptionStandingSelfPerformed + `'
                 ELSE '` + ports.AdoptionStandingNotAdopted + `' END AS adoption_standing
       FROM transport_fulfillment.actual_fulfillment_segment AS segment
      CROSS JOIN LATERAL (
@@ -83,6 +89,14 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
         ON withdrawal.tenant_id = segment.tenant_id
        AND withdrawal.segment_ref = segment.segment_ref
        AND withdrawal.generation = adoption.generation
+      LEFT JOIN LATERAL (
+          SELECT self_performance.generation, self_performance.basis, self_performance.declared_by, self_performance.recorded_at,
+                 NOT ` + currentSelfPerformanceCondition + ` AS withdrawn
+            FROM transport_fulfillment.segment_self_performance AS self_performance
+           WHERE self_performance.tenant_id = segment.tenant_id
+             AND self_performance.segment_ref = segment.segment_ref
+           ORDER BY self_performance.generation DESC
+           LIMIT 1) AS self_run ON TRUE
      WHERE segment.tenant_id = $1)`
 
 // actualFulfillmentSegmentPages 把 ports.ActualFulfillmentSegmentPages 落到 listed 的列上。q 在段号、段内各对象、承运主体与
@@ -129,7 +143,8 @@ func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 			`segment_ref, service_action, standing, carrier_standing, adoption_standing, established_at, object_count, in_control,
 			 closed_at, closed_by, recorded_at,
 			 carrier_version, carrier_subject_kind, carrier_subject, carrier_pending_reason, carrier_business_time,
-			 adoption_generation, adoption_commission, adoption_provider, adoption_started_at, adoption_withdrawn`, "listed"),
+			 adoption_generation, adoption_commission, adoption_provider, adoption_started_at, adoption_withdrawn,
+			 self_generation, self_basis, self_declared_by, self_recorded_at, self_withdrawn`, "listed"),
 		scanActualFulfillmentSegmentRow, actualFulfillmentSegmentPosition)
 	if err != nil {
 		return fail(err)
@@ -169,6 +184,11 @@ func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSe
 		adoptionProvider    string
 		adoptionStartedAt   *time.Time
 		adoptionWithdrawn   bool
+		selfGeneration      *int32
+		selfBasis           string
+		selfDeclaredBy      string
+		selfRecordedAt      *time.Time
+		selfWithdrawn       bool
 	)
 	if err := scanned.Scan(
 		&row.Segment, &row.ServiceAction, &row.Standing, &row.CarrierStanding, &row.AdoptionStanding,
@@ -176,6 +196,7 @@ func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSe
 		&closedAt, &row.ClosedBy, &row.RecordedAt,
 		&carrierVersion, &carrierKind, &carrierSubject, &carrierPending, &carrierBusinessTime,
 		&adoptionGeneration, &adoptionCommission, &adoptionProvider, &adoptionStartedAt, &adoptionWithdrawn,
+		&selfGeneration, &selfBasis, &selfDeclaredBy, &selfRecordedAt, &selfWithdrawn,
 	); err != nil {
 		return ports.ActualFulfillmentSegmentCatalogueRow{}, err
 	}
@@ -205,6 +226,18 @@ func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSe
 			head.StartedAt = adoptionStartedAt.UTC()
 		}
 		row.Adoption = head
+	}
+	if selfGeneration != nil {
+		head := &ports.SegmentSelfPerformanceHead{
+			Generation: int(*selfGeneration),
+			Basis:      selfBasis,
+			DeclaredBy: selfDeclaredBy,
+			Withdrawn:  selfWithdrawn,
+		}
+		if selfRecordedAt != nil {
+			head.RecordedAt = selfRecordedAt.UTC()
+		}
+		row.SelfPerformance = head
 	}
 	return row, nil
 }

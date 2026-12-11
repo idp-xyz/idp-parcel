@@ -546,6 +546,7 @@ func TestAnAdoptionRacingAWithdrawalOfTheSameCommissionSerializesOnItsStart(t *t
 	adopter := transactionalSegmentCommissionAdopter{transactor: db.Transactor(), inner: tfapp.NewAdoptSegmentCommissionHandler(tfapp.AdoptSegmentCommissionDeps{
 		Adoptions: paused, Segments: segments, Commissions: commissions, StartAdvancement: commissions, CommissionHold: commissions,
 		Withdrawals: adoptions, Doorbell: doorbell, Clock: systemClock{},
+		SegmentLock: segmentLockForTest(t, db), SelfPerformances: selfPerformancesForTest(t, db),
 	})}
 	adopted, err := adopter.Adopt(t.Context(), tfapp.AdoptSegmentCommissionCommand{
 		TenantID: chargeValue(t, tfdomain.NewTenantID, chargeTenant), Segment: laterSegment, Commission: adoptedChargeCommiss,
