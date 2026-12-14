@@ -86,6 +86,10 @@ func TestTheAssignerTranslatesEveryAssignmentOutcome(t *testing.T) {
 			docnumber.Assignment{Outcome: docnumber.NumberingRuleCollision, Skipped: docnumber.MaxSkippedNumbers},
 			ports.DocumentNumberAssignment{Outcome: ports.DocumentNumberRuleCollision},
 		},
+		"too long": {
+			docnumber.Assignment{Outcome: docnumber.NumberTooLong, Skipped: 1},
+			ports.DocumentNumberAssignment{Outcome: ports.DocumentNumberTooLong},
+		},
 	} {
 		issuer := &issuerDouble{answer: tc.answer}
 		assigner, err := documentnumber.NewAssigner(issuer, registeredAccount(t))

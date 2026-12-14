@@ -20,7 +20,8 @@ import (
 // ReceiveSupplierBillHandler.Audit。确认与截单先问触发册：没登记答未配置，不调用编排。
 // 账期不在这本册里。
 
-// errDocumentNumberingCollided 只在本壳里流转：发布对账单、登记争议、形成审核应付答「编号规则撞号」时回调交它，逼事务回滚——
+// errDocumentNumberingCollided 只在本壳里流转：发布对账单、登记争议、形成审核应付答编号规则这一次没出号（撞号，或号太长；
+// 见 StatementOutcome.NumberNotIssued）时回调交它，逼事务回滚——
 // 取号编排取过的流水只有回滚才释放，照常提交就全成了空号（ADR-0355 决定三、八）。回滚之后认出它，交回编排那一份答复。
 var errDocumentNumberingCollided = errors.New("parcel-api: document numbering rule collided; transaction rolled back")
 
@@ -312,7 +313,7 @@ func (orchestrations settlementOrchestrations) CutOff(
 			return publishErr
 		}
 		result = published
-		if published.Outcome() == saapplication.StatementNumberingRuleCollision {
+		if published.Outcome().NumberNotIssued() {
 			return errDocumentNumberingCollided
 		}
 		return nil
@@ -353,7 +354,7 @@ func (orchestrations settlementOrchestrations) AuditSupplierBill(
 	err := orchestrations.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
 		audited, auditErr := orchestrations.supplier.Audit(txCtx, command)
 		result = audited
-		if auditErr == nil && audited.Outcome() == saapplication.PayableNumberingRuleCollision {
+		if auditErr == nil && audited.Outcome().NumberNotIssued() {
 			return errDocumentNumberingCollided
 		}
 		return auditErr
@@ -377,7 +378,7 @@ func (orchestrations settlementOrchestrations) OpenDispute(
 	err := orchestrations.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
 		opened, handleErr := orchestrations.cutoff.OpenDispute(txCtx, command)
 		result = opened
-		if handleErr == nil && opened.Outcome() == saapplication.StatementNumberingRuleCollision {
+		if handleErr == nil && opened.Outcome().NumberNotIssued() {
 			return errDocumentNumberingCollided
 		}
 		return handleErr

@@ -417,6 +417,28 @@ func TestAPreAdviceWithoutANumberStillRegistersAndACollisionLandsNothing(t *test
 		t.Fatalf("撞号也落了预报：%d 份", len(register.preAdvices))
 	}
 
+	// 规则带了网点代码而这个网点的代码太长：同样不落预报，答的是另一格，进程级入口照样据它回滚。
+	tooLong := newDocumentNumbers()
+	tooLong.outcome = ports.DocumentNumberTooLong
+	register = &preAdviceRegisterDouble{}
+	result, err = preAdviceHandlerNumberedBy(t, register, &preAdviceIDs{values: []string{"PREADV-SYN-0001"}}, tooLong, &nodeTimeZonesDouble{}).
+		Submit(ctx, submitCommand(t, accountOne, "SYN-ACCESS-REQUEST-PA-0001", "SYN-PCL-PA-0001"))
+	if err != nil || result.Outcome() != application.DeliveryPreAdviceDocumentNumberTooLong || result.Outcome().String() != "DOCUMENT_NUMBER_TOO_LONG" {
+		t.Fatalf("号太长 = %s, %v", result.Outcome(), err)
+	}
+	if result.PreAdvice().ID().String() != "" || len(register.preAdvices) != 0 {
+		t.Fatalf("号太长也落了预报：%d 份", len(register.preAdvices))
+	}
+	for outcome, want := range map[application.DeliveryPreAdviceOutcome]bool{
+		application.DeliveryPreAdviceNumberingRuleCollision: true, application.DeliveryPreAdviceDocumentNumberTooLong: true,
+		application.DeliveryPreAdviceRegistered: false, application.DeliveryPreAdviceExistingResult: false,
+		application.DeliveryPreAdviceSourceConflict: false, application.DeliveryPreAdviceWithdrawn: false,
+	} {
+		if outcome.NumberNotIssued() != want {
+			t.Fatalf("%s 该不该回滚开立事务：要 %v", outcome, want)
+		}
+	}
+
 	broken := fmt.Errorf("sequence table unreachable")
 	failing := newDocumentNumbers()
 	failing.err = broken

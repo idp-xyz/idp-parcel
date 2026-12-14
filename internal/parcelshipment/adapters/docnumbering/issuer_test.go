@@ -61,6 +61,7 @@ func TestTheIssuerTranslatesEveryAssignmentOutcome(t *testing.T) {
 		{"assigned", docnumber.Assignment{Outcome: docnumber.NumberAssigned, Number: "P20261102000002"}, ports.ShipmentDocumentNumberAssigned},
 		{"time zone not configured", docnumber.Assignment{Outcome: docnumber.NumberingTimeZoneNotConfigured}, ports.ShipmentDocumentNumberingTimeZoneNotConfigured},
 		{"collision", docnumber.Assignment{Outcome: docnumber.NumberingRuleCollision, Skipped: docnumber.MaxSkippedNumbers}, ports.ShipmentDocumentNumberRuleCollision},
+		{"too long", docnumber.Assignment{Outcome: docnumber.NumberTooLong, Skipped: 1}, ports.ShipmentDocumentNumberTooLong},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

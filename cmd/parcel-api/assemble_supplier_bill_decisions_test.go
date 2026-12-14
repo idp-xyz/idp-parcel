@@ -314,3 +314,40 @@ func TestAPayableNumberCollisionFormsNothingAndReleasesTheSequence(t *testing.T)
 		t.Fatalf("腾出第一个号之后 = %d %v，撞号那一次取过的流水没随回滚释放", status, answer)
 	}
 }
+
+// Covers: 生产装配半边——租户的格式带了责任法人，登记时按占位取值放得下，而这张应付的法人代码比占位长、号超出长度上限：审核答
+// 「单据号太长」、带出该改哪一类的编号规则，不形成应付；生产事务壳整笔回滚、取过的流水随之释放——格式改短之后再审，拿到的是
+// 这个法人的第一个号。
+func TestAPayableNumberLongerThanTheLimitFormsNothingAndReleasesTheSequence(t *testing.T) {
+	fixture := newSupplierBillFixture(t)
+	seedSupplierBillRegisters(t, fixture, billAuditor)
+	if status, answer := fixture.post(t, supplierBillReceptionFace, billClerk, supplierBillBody); status != http.StatusCreated {
+		t.Fatalf("先接收 = %d %v", status, answer)
+	}
+	registerRule := func(template string, effectiveFrom time.Time) {
+		t.Helper()
+		if _, err := fixture.numbers.Registrations.RegisterRule(t.Context(), docnumber.RegisterRuleCommand{
+			Tenant: decisionsTenant, Type: sadomain.AuditedPayableDocumentNumberType.Code, Template: template,
+			EffectiveFrom: effectiveFrom, RegisteredBy: "SYN-TEST",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	registerRule("SYN-AUDITED-PAYABLE-NUMBERING-{le}{seq:6}", time.Now().Add(-2*time.Hour))
+
+	status, answer := fixture.post(t, supplierBillAuditFace, billAuditor, supplierBillAuditBody)
+	if status != http.StatusOK || answer["outcome"] != "DOCUMENT_NUMBER_TOO_LONG" || answer["documentType"] != "AUDITED_PAYABLE" ||
+		answer["payable"] != nil {
+		t.Fatalf("号太长 = %d %v", status, answer)
+	}
+	if count := fixture.text(t, `SELECT count(*)::text FROM settlement_accounting.audited_payable
+		 WHERE tenant_id = $1 AND payable_id = 'SYN-PAYABLE-PSB22-1'`, decisionsTenant); count != "0" {
+		t.Fatalf("号太长还形成了应付：%s", count)
+	}
+
+	registerRule("AP-{le}-{seq:3}", time.Now().Add(-time.Hour))
+	if status, answer := fixture.post(t, supplierBillAuditFace, billAuditor, supplierBillAuditBody); status != http.StatusCreated ||
+		answer["documentNumber"] != "AP-SYN-LE-01-001" {
+		t.Fatalf("格式改短之后 = %d %v，号太长那一次取过的流水没随回滚释放", status, answer)
+	}
+}

@@ -27,6 +27,11 @@ var ErrCycleCutUndecided = errors.New("settlement accounting: cycle cut stalled 
 // 流水随回滚释放。单独一个哨兵只为日志分得开：规则册换格式之前每拍都会撞在同一段上，要人去改规则册，不是等它自愈。
 var ErrCycleCutNumberingCollision = errors.New("settlement accounting: cycle cut stopped on a document numbering rule collision")
 
+// ErrCycleCutDocumentNumberTooLong 说明这一户截单发布时对账单号超出长度上限（编号规则带了责任法人，这一户的法人代码太长）。
+// 回滚与重截同 ErrCycleCutNumberingCollision，也同时是 ErrCycleCutUndecided；单独一个哨兵同样只为日志分得开——它只挡这
+// 一个法人的账户，要租户把格式改短。
+var ErrCycleCutDocumentNumberTooLong = errors.New("settlement accounting: cycle cut stopped on a statement number longer than the limit")
+
 // StatementCutter 是截单发布那一口：先问截单时点，再截单发布。到点截单与运营发布口进的是同一道门、同一只编排。调用方给环境事务。
 type StatementCutter interface {
 	CutOff(ctx context.Context, command PublishStatementCommand) (SettlementMomentOutcome, StatementResult, error)
@@ -247,6 +252,10 @@ func (handler *CutOffStatementsOnCycleHandler) cutClosing(
 	if published.Outcome() == StatementNumberingRuleCollision {
 		// 撞号不照记截止日：取过的流水只有整笔回滚才释放，记下截止日就得提交，那些流水全成空号（ADR-0355 决定三）。
 		return ports.StatementCycleCut{}, false, fmt.Errorf("%w: %w: closing %s", ErrCycleCutUndecided, ErrCycleCutNumberingCollision, closing)
+	}
+	if published.Outcome() == StatementDocumentNumberTooLong {
+		// 同撞号：渲染出超长号的那个流水已取过，记下截止日就得提交。
+		return ports.StatementCycleCut{}, false, fmt.Errorf("%w: %w: closing %s", ErrCycleCutUndecided, ErrCycleCutDocumentNumberTooLong, closing)
 	}
 	if published.StatementHandoffReference() != "" {
 		return ports.StatementCycleCut{}, false, fmt.Errorf("%w: statement handoff pending %s", ErrCycleCutUndecided,

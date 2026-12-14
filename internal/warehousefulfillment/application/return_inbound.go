@@ -24,6 +24,12 @@ const (
 	ReturnUnclaimed
 	ReturnDisposed
 	ReturnNotConfigured
+	// ReturnNumberingCollision：租户的编号规则渲染出的退货单号连续撞上已用的号、到了跳号上限。预报不落；要租户在规则册
+	// 换一个不与旧号重复的格式。取号适配器已把取过的流水退回保存点，受理事务照常提交不留空号。
+	ReturnNumberingCollision
+	// ReturnDocumentNumberTooLong：租户的编号规则带了仓或货主的代码，而这份退货预报的代码太长，出的号超出长度上限
+	// （docnumber.NumberTooLong）。预报不落；要租户把格式改短或去掉代码那一段。
+	ReturnDocumentNumberTooLong
 )
 
 func (outcome ReturnOutcome) String() string {
@@ -48,6 +54,10 @@ func (outcome ReturnOutcome) String() string {
 		return "DISPOSED"
 	case ReturnNotConfigured:
 		return "NOT_CONFIGURED"
+	case ReturnNumberingCollision:
+		return "NUMBERING_RULE_COLLISION"
+	case ReturnDocumentNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	default:
 		return ""
 	}
@@ -214,6 +224,13 @@ func (handler *ReturnHandler) Accept(ctx context.Context, command AcceptReturnCo
 	})
 	if err != nil {
 		return ReturnResult{}, fmt.Errorf("accept return: %w", err)
+	}
+	// 撞号与号太长在签发标识之前就答：标识只在决定落册时取，而这一份不落。
+	switch issue.Outcome {
+	case ports.PreAdviceNumberRuleCollision:
+		return ReturnResult{outcome: ReturnNumberingCollision}, nil
+	case ports.PreAdviceNumberTooLong:
+		return ReturnResult{outcome: ReturnDocumentNumberTooLong}, nil
 	}
 	adviceID, err := handler.identities.NextReturnAdviceID()
 	if err != nil {

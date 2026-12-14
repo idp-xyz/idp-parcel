@@ -810,6 +810,19 @@ func TestAHandoverNoteWithoutANumberStillOpensAndACollisionLandsNothing(t *testi
 		t.Fatal("撞号也落了交接单")
 	}
 
+	// 规则带了网点代码而这个网点的代码太长：同样不落交接单，答的是另一格，进程级入口照样据它回滚。
+	fixture.numbers.outcome = ports.DocumentNumberTooLong
+	tooLong, err := fixture.handover.Open(ctx, openCommand(t, "SYN-HANDOVER-82", handoverAccount))
+	if err != nil || tooLong.Outcome() != application.DeliveryHandoverDocumentNumberTooLong || tooLong.Outcome().String() != "DOCUMENT_NUMBER_TOO_LONG" {
+		t.Fatalf("号太长 = %s, %v", tooLong.Outcome(), err)
+	}
+	if _, landed := fixture.notes.notes["SYN-HANDOVER-82"]; landed || tooLong.Note().ID().String() != "" {
+		t.Fatal("号太长也落了交接单")
+	}
+	if !collided.Outcome().NumberNotIssued() || !tooLong.Outcome().NumberNotIssued() || withheld.Outcome().NumberNotIssued() {
+		t.Fatal("只有撞号与号太长两格要回滚开立事务")
+	}
+
 	fixture.numbers.outcome = ports.DocumentNumberIssued
 	retried, err := fixture.handover.Open(ctx, openCommand(t, "SYN-HANDOVER-82", handoverAccount))
 	if err != nil || retried.Outcome() != application.DeliveryHandoverNoteOpened {

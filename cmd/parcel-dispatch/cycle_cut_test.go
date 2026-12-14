@@ -496,3 +496,34 @@ func cycleChargeAttribution(t *testing.T, db *bentopg.DB) string {
 	}
 	return *date
 }
+
+// Covers: 到点截单时租户的格式带了责任法人，登记时按占位取值放得下，这一户的法人代码比占位长、对账单号超出长度上限：与撞号
+// 同样停在依赖上，日志单独一类；不出单、不记截止日，这一户整笔回滚。
+func TestADispatchCycleCutStopsOnAStatementNumberLongerThanTheLimit(t *testing.T) {
+	beat, db, dayBeforeYesterday := dueCycleCut(t)
+	numbers, err := docnumbering.Build(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := numbers.Registrations.RegisterRule(t.Context(), docnumber.RegisterRuleCommand{
+		Tenant: demoTenant, Type: sadomain.CustomerStatementDocumentNumberType.Code, Template: "SYN-CUSTOMER-STATEMENT-NUMBER-{le}{seq:6}",
+		EffectiveFrom: time.Now().Add(-time.Hour), RegisteredBy: "SYN-TEST",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = beat.DispatchOnce(t.Context())
+	if !errors.Is(err, saapplication.ErrCycleCutDocumentNumberTooLong) || !errors.Is(err, saapplication.ErrCycleCutUndecided) ||
+		!strings.Contains(err.Error(), "stalled on a statement number longer than the limit") {
+		t.Fatalf("号太长那一拍 = %v，want 停在依赖上、日志单独按号太长分类", err)
+	}
+	if n := countRows(t, db, `SELECT count(*) FROM settlement_accounting.customer_statement WHERE account_id = 'SYN-SA-SHIPPER-01-RECEIVABLE'`); n != 0 {
+		t.Fatalf("号太长还出了 %d 张单", n)
+	}
+	if n := countRows(t, db, `SELECT count(*) FROM settlement_accounting.statement_cycle_cut WHERE closing_date >= $1::date`, dayBeforeYesterday); n != 0 {
+		t.Fatalf("号太长还记了 %d 个截止日：照记就得提交，取过的流水成了空号", n)
+	}
+	if got := cycleChargeAttribution(t, db); got != "" {
+		t.Fatalf("号太长那一户没整笔回滚，补判的归属日 %s 落了库", got)
+	}
+}

@@ -186,6 +186,18 @@ func TestAcceptPreAdviceRecordsAMissingNumberingTimeZoneAndDropsACollision(t *te
 	if collision.Outcome() != application.PreAdviceOutcomeNumberingRuleCollision || colliding.store.inserts.Load() != 0 || colliding.ids.calls.Load() != 0 {
 		t.Fatalf("撞号 = %s 插入 %d 标识 %d", collision.Outcome(), colliding.store.inserts.Load(), colliding.ids.calls.Load())
 	}
+
+	// 规则带了仓或货主的代码而这份预报的代码太长：同样不留预报、不签发标识，答的是另一格。
+	overlong := newPreAdviceWorld(t)
+	overlong.numbers.outcome = ports.PreAdviceNumberTooLong
+	tooLong := mustAccept(t, overlong, acceptCommand(t, "REQ-LONG", nil))
+	if tooLong.Outcome() != application.PreAdviceOutcomeDocumentNumberTooLong || tooLong.Outcome().String() != "DOCUMENT_NUMBER_TOO_LONG" ||
+		overlong.store.inserts.Load() != 0 || overlong.ids.calls.Load() != 0 {
+		t.Fatalf("号太长 = %s 插入 %d 标识 %d", tooLong.Outcome(), overlong.store.inserts.Load(), overlong.ids.calls.Load())
+	}
+	if _, has := tooLong.PreAdvice(); has {
+		t.Fatal("号太长的答案带了预报")
+	}
 }
 
 func TestUpdatePreAdviceNoticeKeepsVersionsAndClearsWhatWasLeftOut(t *testing.T) {
@@ -638,6 +650,8 @@ func (fake *fakePreAdviceNumbers) IssuePreAdviceNumber(context.Context, domain.T
 		return ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberTimeZoneNotConfigured}, nil
 	case ports.PreAdviceNumberRuleCollision:
 		return ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberRuleCollision}, nil
+	case ports.PreAdviceNumberTooLong:
+		return ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberTooLong}, nil
 	default:
 		number, err := domain.NewDocumentNumber(fake.number)
 		if err != nil {

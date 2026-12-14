@@ -36,6 +36,9 @@ const (
 	// DocumentNumberRuleCollision：跳过到上限仍撞上已用的号。这一次开立不落单，开立事务必须回滚——取过的流水只有回滚才释放
 	// （docnumber.NumberingRuleCollision 的注释）。
 	DocumentNumberRuleCollision
+	// DocumentNumberTooLong：租户的规则带了网点代码，而这个网点的代码太长，渲染出的号超出长度上限
+	// （docnumber.NumberTooLong 的注释）。与撞号同办：这一次开立不落单，开立事务必须回滚。
+	DocumentNumberTooLong
 )
 
 // DocumentNumberIssue 是一次取号的结果；Number 只在 DocumentNumberIssued 时在场。
@@ -45,7 +48,7 @@ type DocumentNumberIssue struct {
 }
 
 // DocumentNumberIssuer 是取号编排。必须在开立事务的 ctx 里调，且那笔事务与单据落库同一个库：事务外或另一个库的事务里调一律是错误。
-// 交回 error 时调用方回滚开立事务，与撞号同办。
+// 交回 error 时调用方回滚开立事务，与撞号、号太长同办。
 type DocumentNumberIssuer interface {
 	IssueDocumentNumber(ctx context.Context, request DocumentNumberRequest) (DocumentNumberIssue, error)
 }

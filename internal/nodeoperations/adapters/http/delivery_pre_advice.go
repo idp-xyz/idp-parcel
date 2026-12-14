@@ -237,8 +237,8 @@ func (UnconfiguredIntake) IntakeDeliveryPreAdviceWithdrawal(context.Context, *ht
 }
 
 // NewSubmitDeliveryPreAdviceEndpoint 交回预报提交的 HTTP 入口。按 ADR-0022 映射：首次形成答 201；已有结果与来源冲突都是形成了的
-// 答案，答 200 带 outcome 并回显在册那一份。编号规则撞号也是形成了的答案（ADR-0355 决定八），答 200 只带 outcome：预报没落，没有
-// 一份可回显，同一接入请求在租户换了编号格式之后重交即可。编排拒形答坏载荷；编排读写不动答没形成答案，册上什么也没落。
+// 答案，答 200 带 outcome 并回显在册那一份。编号规则撞号与单据号太长也是形成了的答案（ADR-0355 决定八；
+// docnumber.NumberTooLong），答 200 只带 outcome：预报没落，没有一份可回显，同一接入请求在租户换了编号格式之后重交即可。编排拒形答坏载荷；编排读写不动答没形成答案，册上什么也没落。
 func NewSubmitDeliveryPreAdviceEndpoint(intake DeliveryPreAdviceSubmissionIntake, handler DeliveryPreAdviceHandler) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		problem := problemDetails(response, request)

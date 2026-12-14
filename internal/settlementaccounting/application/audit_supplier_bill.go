@@ -39,6 +39,9 @@ const (
 	// PayableNumberingRuleCollision：形成审核应付时单据编号规则跳号到上限仍撞上已用的号（ADR-0355 决定八）。是答案不是故障：
 	// 这一次不形成应付，要去规则册改格式；调用方必须回滚这一笔事务，取过的流水才释放。
 	PayableNumberingRuleCollision
+	// PayableDocumentNumberTooLong：编号规则带了责任法人，而这张应付归入的账户的法人代码太长，号超出长度上限。与撞号
+	// 同一路：不形成应付，调用方必须回滚；别的法人照常，这一个要等规则册把格式改短。
+	PayableDocumentNumberTooLong
 	// AuditDisputeRecorded 与 AuditRejectionRecorded：争议、拒绝那一段已记下，不形成应付、不取号。
 	AuditDisputeRecorded
 	AuditRejectionRecorded
@@ -55,6 +58,11 @@ const (
 	// 登记的审核人，由他来审，或改登审核授权。
 	AuditActorNotAuditor
 )
+
+// NumberNotIssued 说这一格是编号规则这一次没出号（撞号，或号太长）；含义与回滚要求同 StatementOutcome.NumberNotIssued。
+func (outcome AuditOutcome) NumberNotIssued() bool {
+	return outcome == PayableNumberingRuleCollision || outcome == PayableDocumentNumberTooLong
+}
 
 func (outcome AuditOutcome) String() string {
 	switch outcome {
@@ -74,6 +82,8 @@ func (outcome AuditOutcome) String() string {
 		return "AUDIT_UNDECIDED"
 	case PayableNumberingRuleCollision:
 		return "NUMBERING_RULE_COLLISION"
+	case PayableDocumentNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	case AuditDisputeRecorded:
 		return "DISPUTE_RECORDED"
 	case AuditRejectionRecorded:
@@ -529,7 +539,7 @@ func (handler *ReceiveSupplierBillHandler) numberPayable(
 	if arranged {
 		zone = arrangement.TimeZone()
 	}
-	numbering, collided, err := issueDocumentNumber(ctx, handler.deps.Numbers, ports.DocumentNumberRequest{
+	numbering, refused, err := issueDocumentNumber(ctx, handler.deps.Numbers, ports.DocumentNumberRequest{
 		Tenant:         tenant,
 		Type:           domain.AuditedPayableDocumentNumberType.Code,
 		Account:        account,
@@ -541,8 +551,11 @@ func (handler *ReceiveSupplierBillHandler) numberPayable(
 	if err != nil {
 		return domain.DocumentNumbering{}, AuditResult{}, true, fmt.Errorf("settlement accounting: number payable %s: %w", payable, err)
 	}
-	if collided {
+	switch refused {
+	case numberRefusedByCollision:
 		return domain.DocumentNumbering{}, AuditResult{outcome: PayableNumberingRuleCollision}, true, nil
+	case numberRefusedAsTooLong:
+		return domain.DocumentNumbering{}, AuditResult{outcome: PayableDocumentNumberTooLong}, true, nil
 	}
 	return numbering, AuditResult{}, false, nil
 }

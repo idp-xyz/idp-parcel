@@ -421,3 +421,83 @@ func TestHandoverNoteDocumentNumbersOnARealDatabase(t *testing.T) {
 		t.Fatalf("撞号也落了交接单：%v %v", landed, err)
 	}
 }
+
+// registerRule 给租户登一版编号规则，自 2000 年起生效。
+func (rig *documentNumberRig) registerRule(t *testing.T, tenant string, code docnumber.TypeCode, template string) {
+	t.Helper()
+	numbers, err := docnumbering.Build(rig.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered, err := numbers.Registrations.RegisterRule(context.Background(), docnumber.RegisterRuleCommand{
+		Tenant: tenant, Type: code, Template: template, EffectiveFrom: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), RegisteredBy: "SYN-TEST",
+	})
+	if err != nil || registered.Outcome != docnumber.VersionRegistered {
+		t.Fatalf("登 %s 的编号规则：%+v %v", code, registered, err)
+	}
+}
+
+// numberingTraces 数这个租户这一类单据在平台序列表与号段用量册上留下的行。分了号段的序列，范围键是租户接上号段键，所以按前缀数。
+func (rig *documentNumberRig) numberingTraces(t *testing.T, tenant, docType string) (sequences, usage int) {
+	t.Helper()
+	if err := rig.pool.QueryRow(context.Background(),
+		`SELECT (SELECT count(*) FROM platform.numbering_sequence WHERE left(scope, length($1)) = $1 AND doc_type = $2),
+		        (SELECT count(*) FROM document_numbering.series_usage WHERE tenant_id = $1 AND type_code = $2)`,
+		tenant, docType,
+	).Scan(&sequences, &usage); err != nil {
+		t.Fatal(err)
+	}
+	return sequences, usage
+}
+
+// Covers: 租户的规则带了网点代码、而某个网点的代码太长（docnumber.NumberTooLong，真库）——那个网点的预报与交接单答单据号太长：
+// 册上什么也没落，整笔回滚，平台序列与号段用量册上取过的值一个也不留；代码短的网点不受牵连，照常按自己的号段出号。
+func TestADocumentNumberTooLongForOneNodeRollsBackOnARealDatabase(t *testing.T) {
+	rig := newDocumentNumberRig(t)
+	const (
+		tenant    = "SYN-TENANT-DN-1"
+		shortNode = "SYN-NODE-SHA-HUB"
+		longNode  = "SYN-NODE-WITH-A-VERY-LONG-CODE"
+	)
+	rig.registerNode(t, tenant, shortNode, "Asia/Shanghai")
+	rig.registerNode(t, tenant, longNode, "Asia/Shanghai")
+	rig.registerRule(t, tenant, "DELIVERY_PRE_ADVICE", "PA-{site}-{yyyy}{mm}{dd}-{seq:5}")
+	rig.registerRule(t, tenant, "DELIVERY_HANDOVER_NOTE", "HO-{site}-{yyyy}{mm}{dd}-{seq:5}")
+	rig.clock.set(time.Date(2026, 11, 9, 17, 0, 0, 0, time.UTC))
+
+	refused, err := rig.submit(t, tenant, longNode, "SYN-REQ-DN-LONG", "SYN-PCL-DN-LONG")
+	if err != nil || refused.Outcome() != nodeopsapp.DeliveryPreAdviceDocumentNumberTooLong || refused.PreAdvice().ID().String() != "" {
+		t.Fatalf("号太长 = %s %v", refused.Outcome(), err)
+	}
+	if sequences, usage := rig.numberingTraces(t, tenant, "DELIVERY_PRE_ADVICE"); sequences != 0 || usage != 0 {
+		t.Fatalf("号太长回滚之后还留着：序列 %d 行、用量册 %d 行", sequences, usage)
+	}
+	var landed bool
+	if err := rig.pool.QueryRow(context.Background(),
+		`SELECT EXISTS (SELECT 1 FROM node_operations.delivery_pre_advice WHERE tenant_id = $1 AND source_request_key = 'SYN-REQ-DN-LONG')`, tenant,
+	).Scan(&landed); err != nil || landed {
+		t.Fatalf("号太长也落了预报：%v %v", landed, err)
+	}
+	registered, err := rig.submit(t, tenant, shortNode, "SYN-REQ-DN-SHORT", "SYN-PCL-DN-SHORT")
+	if err != nil || registered.Outcome() != nodeopsapp.DeliveryPreAdviceRegistered || preAdviceNumberOf(registered) != "PA-SYN-NODE-SHA-HUB-20261110-00001" {
+		t.Fatalf("代码短的网点 = %s %q %v", registered.Outcome(), preAdviceNumberOf(registered), err)
+	}
+
+	openedAt := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
+	refusedNote, err := rig.open(t, tenant, longNode, "SYN-HANDOVER-DN-LONG", openedAt)
+	if err != nil || refusedNote.Outcome() != nodeopsapp.DeliveryHandoverDocumentNumberTooLong || refusedNote.Note().ID().String() != "" {
+		t.Fatalf("号太长 = %s %v", refusedNote.Outcome(), err)
+	}
+	if sequences, usage := rig.numberingTraces(t, tenant, "DELIVERY_HANDOVER_NOTE"); sequences != 0 || usage != 0 {
+		t.Fatalf("号太长回滚之后还留着：序列 %d 行、用量册 %d 行", sequences, usage)
+	}
+	if err := rig.pool.QueryRow(context.Background(),
+		`SELECT EXISTS (SELECT 1 FROM node_operations.delivery_handover_note WHERE tenant_id = $1 AND note_id = 'SYN-HANDOVER-DN-LONG')`, tenant,
+	).Scan(&landed); err != nil || landed {
+		t.Fatalf("号太长也落了交接单：%v %v", landed, err)
+	}
+	opened, err := rig.open(t, tenant, shortNode, "SYN-HANDOVER-DN-SHORT", openedAt)
+	if err != nil || opened.Outcome() != nodeopsapp.DeliveryHandoverNoteOpened || noteNumberOf(opened) != "HO-SYN-NODE-SHA-HUB-20261110-00001" {
+		t.Fatalf("代码短的网点 = %s %q %v", opened.Outcome(), noteNumberOf(opened), err)
+	}
+}

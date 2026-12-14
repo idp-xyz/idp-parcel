@@ -74,6 +74,14 @@ func TestThePreAdviceAnswerCarriesItsDocumentNumber(t *testing.T) {
 	if response.Code != http.StatusOK || string(body["outcome"]) != `"NUMBERING_RULE_COLLISION"` || len(body) != 1 {
 		t.Fatalf("撞号：%d %s", response.Code, response.Body.String())
 	}
+
+	rig = newPreAdviceRig(t)
+	rig.handler.submission = application.NewDeliveryPreAdviceSubmissionResult(application.DeliveryPreAdviceDocumentNumberTooLong, domain.DeliveryPreAdvice{})
+	response = post(rig.submit, preAdviceSubmissionBody)
+	body = rawFields(t, response.Body.Bytes())
+	if response.Code != http.StatusOK || string(body["outcome"]) != `"DOCUMENT_NUMBER_TOO_LONG"` || len(body) != 1 {
+		t.Fatalf("号太长：%d %s", response.Code, response.Body.String())
+	}
 }
 
 // Covers: AT-NO-136（传输半边）——开立口的答复带交接单单据号与设备签发的标识；撞号答 200 只带 outcome，不回显交接单。
@@ -96,6 +104,14 @@ func TestTheHandoverOpeningAnswerCarriesItsDocumentNumber(t *testing.T) {
 	body := rawFields(t, response.Body.Bytes())
 	if response.Code != http.StatusOK || string(body["outcome"]) != `"NUMBERING_RULE_COLLISION"` || body["handoverNote"] != nil {
 		t.Fatalf("撞号：%d %s", response.Code, response.Body.String())
+	}
+
+	tooLong := &handoverHandlerDouble{result: application.NewDeliveryHandoverResult(application.DeliveryHandoverDocumentNumberTooLong, application.DeliveryHandoverAnswer{})}
+	response = httptest.NewRecorder()
+	line.endpoint(t, tooLong, nil).ServeHTTP(response, handoverRequest(line, line.body))
+	body = rawFields(t, response.Body.Bytes())
+	if response.Code != http.StatusOK || string(body["outcome"]) != `"DOCUMENT_NUMBER_TOO_LONG"` || body["handoverNote"] != nil {
+		t.Fatalf("号太长：%d %s", response.Code, response.Body.String())
 	}
 }
 

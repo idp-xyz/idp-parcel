@@ -204,7 +204,7 @@ test('开立方代码的占位与余量', () => {
   equal(contextNoteOf([{ word: '网点', sample: 'SITE01' }], undefined), '样例里的 SITE01 是占位，开立时换成这张单据的网点的代码。');
   equal(
     contextNoteOf([{ word: '客户账户', sample: 'CUST01' }], 22),
-    '样例里的 CUST01 是占位，开立时换成这张单据的客户账户的代码。号有长度上限：按这个格式，客户账户代码最长能有 22 个字符，代码更长的那张单据开立时会失败。',
+    '样例里的 CUST01 是占位，开立时换成这张单据的客户账户的代码。号有长度上限：按这个格式，客户账户代码最长能有 22 个字符；代码更长的那张单据开不出来，届时会提示回这里把格式改短。',
   );
   ok(
     contextNoteOf(
@@ -213,7 +213,7 @@ test('开立方代码的占位与余量', () => {
         { word: '货主', sample: 'CUST01' },
       ],
       20,
-    ).endsWith('仓代码与货主代码合计最长能有 20 个字符，代码更长的那张单据开立时会失败。'),
+    ).endsWith('仓代码与货主代码合计最长能有 20 个字符；代码更长的那张单据开不出来，届时会提示回这里把格式改短。'),
   );
   const rendered = previewViewOf(
     { kind: 'outcome', status: 200, body: { outcome: 'PREVIEW_RENDERED', sample: 'PA-SITE01-001', timeZone: 'Asia/Shanghai', at, resetPeriod: 'DAILY', overlaps: [], contextRoom: 33 } },

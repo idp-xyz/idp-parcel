@@ -60,6 +60,8 @@ func (issuer *Issuer) IssueDocumentNumber(ctx context.Context, request ports.Doc
 		return ports.DocumentNumberIssue{Outcome: ports.DocumentNumberTimeZoneNotConfigured}, nil
 	case docnumber.NumberingRuleCollision:
 		return ports.DocumentNumberIssue{Outcome: ports.DocumentNumberRuleCollision}, nil
+	case docnumber.NumberTooLong:
+		return ports.DocumentNumberIssue{Outcome: ports.DocumentNumberTooLong}, nil
 	default:
 		// 编排答出上面各 case 之外的格是实现坏了，不是业务答案。
 		return ports.DocumentNumberIssue{}, fmt.Errorf("issue %s document number: unexpected outcome %q", request.Type, assignment.Outcome)

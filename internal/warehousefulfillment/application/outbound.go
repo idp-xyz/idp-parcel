@@ -33,6 +33,9 @@ const (
 	OutboundPartialShipmentNotConfigured
 	OutboundPartialShipmentNotAllowed
 	OutboundPrefetchStands
+	// OutboundDocumentNumberTooLong：租户的编号规则带了仓或货主的代码，而这张出库请求的代码太长，出的号超出长度
+	// 上限（docnumber.NumberTooLong）。与 OutboundNumberingCollision 一样不落请求、不留预占。
+	OutboundDocumentNumberTooLong
 )
 
 func (outcome OutboundOutcome) String() string {
@@ -75,6 +78,8 @@ func (outcome OutboundOutcome) String() string {
 		return "PARTIAL_SHIPMENT_NOT_ALLOWED"
 	case OutboundPrefetchStands:
 		return "PREFETCH_STANDS"
+	case OutboundDocumentNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	default:
 		return ""
 	}
@@ -301,12 +306,15 @@ func (handler *OutboundHandler) save(
 	if err != nil {
 		return OutboundResult{}, fmt.Errorf("accept outbound: %w", err)
 	}
-	number, absence, collided, err := numberFrom(issued)
+	number, absence, refusal, err := numberFrom(issued)
 	if err != nil {
 		return OutboundResult{}, fmt.Errorf("accept outbound: %w", err)
 	}
-	if collided {
+	switch refusal {
+	case numberRefusedByCollision:
 		return OutboundResult{outcome: OutboundNumberingCollision}, nil
+	case numberRefusedAsTooLong:
+		return OutboundResult{outcome: OutboundDocumentNumberTooLong}, nil
 	}
 	id, err := handler.identities.NextOutboundRequestID()
 	if err != nil {

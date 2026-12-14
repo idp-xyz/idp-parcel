@@ -18,7 +18,7 @@ type PreAdviceNumberAssigner interface {
 }
 
 // PreAdviceNumbers 把入库预报接到编号组件的取号编排上。是否已用查本表。
-// 取号包在保存点里：撞号退回保存点，取过的流水不留；成功则释放保存点，号留在调用方的受理事务里，
+// 取号包在保存点里：撞号与号太长退回保存点，取过的流水不留；成功则释放保存点，号留在调用方的受理事务里，
 // 预报插入失败时整笔回滚，号也不留。
 type PreAdviceNumbers struct {
 	db       *bentopg.DB
@@ -94,11 +94,11 @@ func (numbers *PreAdviceNumbers) IssuePreAdviceNumber(
 		issue = ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberAssigned, Number: number}
 	case docnumber.NumberingTimeZoneNotConfigured:
 		issue = ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberTimeZoneNotConfigured}
-	case docnumber.NumberingRuleCollision:
+	case docnumber.NumberingRuleCollision, docnumber.NumberTooLong:
 		if _, err := executor.Exec(ctx, "ROLLBACK TO SAVEPOINT "+preAdviceNumberSavepoint); err != nil {
-			return ports.PreAdviceNumberIssue{}, fmt.Errorf("%s: release the collided sequence values: %w", operation, err)
+			return ports.PreAdviceNumberIssue{}, fmt.Errorf("%s: release the sequence values taken without a number: %w", operation, err)
 		}
-		issue = ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberRuleCollision}
+		issue = ports.PreAdviceNumberIssue{Outcome: numberNotIssuedOutcome(assignment.Outcome)}
 	default:
 		_, _ = executor.Exec(ctx, "ROLLBACK TO SAVEPOINT "+preAdviceNumberSavepoint)
 		_, _ = executor.Exec(ctx, "RELEASE SAVEPOINT "+preAdviceNumberSavepoint)
@@ -108,6 +108,15 @@ func (numbers *PreAdviceNumbers) IssuePreAdviceNumber(
 		return ports.PreAdviceNumberIssue{}, fmt.Errorf("%s: %w", operation, err)
 	}
 	return issue, nil
+}
+
+// numberNotIssuedOutcome 把编号组件「取过流水却没出号」的两格译成端口的两格。三类单据的取号在这两格上做同一件事——
+// 退回保存点——所以并在一个 case 里，只在这里分出答哪一格。
+func numberNotIssuedOutcome(outcome docnumber.AssignmentOutcome) ports.PreAdviceNumberOutcome {
+	if outcome == docnumber.NumberTooLong {
+		return ports.PreAdviceNumberTooLong
+	}
+	return ports.PreAdviceNumberRuleCollision
 }
 
 // issuerContext 把仓配单据的开立方译成编号组件要的部件取值：仓的编码与货主的客户账户。三类单据的类型声明都交这两个

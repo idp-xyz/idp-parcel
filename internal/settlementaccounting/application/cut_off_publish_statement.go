@@ -68,7 +68,16 @@ const (
 	// StatementNumberingRuleCollision：发布对账单或登记争议时，单据编号规则跳号到上限仍撞上已用的号（ADR-0355 决定八）。是答案不是
 	// 故障：这一次不落单，要去规则册改格式。调用方必须回滚这一笔事务，取过的流水才释放。
 	StatementNumberingRuleCollision
+	// StatementDocumentNumberTooLong：发布对账单或登记争议时，编号规则带了责任法人，而这个结算账户的法人代码太长，号
+	// 超出长度上限。与撞号同一路：这一次不落单，调用方必须回滚；别的法人照常，这一个要等规则册把格式改短。
+	StatementDocumentNumberTooLong
 )
+
+// NumberNotIssued 说这一格是编号规则这一次没出号（撞号，或号太长）：单据没落，取号编排却已从序列取过流水。调用方
+// 据它回滚这一笔事务——照常提交，取过的流水就全成了空号。两格的回滚要求相同，所以回滚只问这一句，不逐格比。
+func (outcome StatementOutcome) NumberNotIssued() bool {
+	return outcome == StatementNumberingRuleCollision || outcome == StatementDocumentNumberTooLong
+}
 
 func (outcome StatementOutcome) String() string {
 	switch outcome {
@@ -122,6 +131,8 @@ func (outcome StatementOutcome) String() string {
 		return "STATEMENT_VOIDED_TAKES_NO_DISPUTE"
 	case StatementNumberingRuleCollision:
 		return "NUMBERING_RULE_COLLISION"
+	case StatementDocumentNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	default:
 		return ""
 	}
@@ -522,6 +533,8 @@ func (handler *CutOffPublishStatementHandler) Publish(
 	case ports.DocumentNumberAssigned:
 	case ports.DocumentNumberRuleCollision:
 		return StatementResult{outcome: StatementNumberingRuleCollision, exclusions: admission.exclusions}, nil
+	case ports.DocumentNumberTooLong:
+		return StatementResult{outcome: StatementDocumentNumberTooLong, exclusions: admission.exclusions}, nil
 	case ports.DocumentNumberTimeZoneUnconfigured:
 		return StatementResult{}, fmt.Errorf("%w: %s", ErrStatementNumberingTimeZoneMissing, subject)
 	default:
@@ -1096,7 +1109,7 @@ func (handler *CutOffPublishStatementHandler) OpenDispute(
 	if !zoneRead {
 		return statementUndecided(StatementArrangementViewUnavailable, command.Dispute), nil
 	}
-	numbering, collided, err := issueDocumentNumber(ctx, handler.deps.Numbers, ports.DocumentNumberRequest{
+	numbering, refused, err := issueDocumentNumber(ctx, handler.deps.Numbers, ports.DocumentNumberRequest{
 		Tenant:         command.TenantID,
 		Type:           domain.StatementDisputeDocumentNumberType.Code,
 		Account:        statementRecord.Statement.Account(),
@@ -1108,8 +1121,11 @@ func (handler *CutOffPublishStatementHandler) OpenDispute(
 	if err != nil {
 		return StatementResult{}, fmt.Errorf("settlement accounting: number dispute %s: %w", command.Dispute, err)
 	}
-	if collided {
+	switch refused {
+	case numberRefusedByCollision:
 		return StatementResult{outcome: StatementNumberingRuleCollision}, nil
+	case numberRefusedAsTooLong:
+		return StatementResult{outcome: StatementDocumentNumberTooLong}, nil
 	}
 
 	record := ports.DisputeRecord{

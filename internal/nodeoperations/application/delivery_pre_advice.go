@@ -60,7 +60,17 @@ const (
 	// DeliveryPreAdviceNumberingRuleCollision：取单据号跳过到上限仍撞上已用的号（ADR-0355 决定八），这一份预报不落，答案不带预报。
 	// 进程级入口见到这一格必须回滚开立事务：取过的流水只有回滚才释放。同一接入请求在规则册换了格式之后重交即可，什么也没占用。
 	DeliveryPreAdviceNumberingRuleCollision
+	// DeliveryPreAdviceDocumentNumberTooLong：租户的编号规则带了网点代码，而这个网点的代码太长，出的号超出长度上限
+	// （docnumber.NumberTooLong）。这一份预报不落，答案不带预报；回滚与重交同 DeliveryPreAdviceNumberingRuleCollision，
+	// 只是要租户改的是把格式改短或去掉网点代码。别的网点照常出号。
+	DeliveryPreAdviceDocumentNumberTooLong
 )
+
+// NumberNotIssued 答这一格是不是「取号没成、这一份预报不落」的那两格之一。进程级入口只认这一个判断来回滚开立事务：
+// 逐格去比，新加一格取号不成的答案时就会漏掉一处，取过的流水随事务提交成了空号。
+func (outcome DeliveryPreAdviceOutcome) NumberNotIssued() bool {
+	return outcome == DeliveryPreAdviceNumberingRuleCollision || outcome == DeliveryPreAdviceDocumentNumberTooLong
+}
 
 func (outcome DeliveryPreAdviceOutcome) String() string {
 	switch outcome {
@@ -74,6 +84,8 @@ func (outcome DeliveryPreAdviceOutcome) String() string {
 		return "SOURCE_CONFLICT"
 	case DeliveryPreAdviceNumberingRuleCollision:
 		return "NUMBERING_RULE_COLLISION"
+	case DeliveryPreAdviceDocumentNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	default:
 		return ""
 	}
@@ -139,8 +151,8 @@ func NewDeliveryPreAdviceHandler(deps DeliveryPreAdviceDeps) (*DeliveryPreAdvice
 // 那一份，本编排比内容摘要——同一份答已有结果，另一份答来源冲突，册上那一份连同它的单据号都不被顶替。标识先签后落：撞上在册那一
 // 份时这一次签的标识作废，客户拿到的永远是第一次签的那个。
 //
-// 单据号只在确定要落单之后取（ADR-0355 决定三）：锁住来源、读过没有在册的那一份，才去取号；重放那一笔一个号也不碰。取号答撞号时
-// 不落单，答编号规则撞号——进程级入口据此回滚事务。
+// 单据号只在确定要落单之后取（ADR-0355 决定三）：锁住来源、读过没有在册的那一份，才去取号；重放那一笔一个号也不碰。取号答撞号或
+// 号太长时不落单，答编号规则撞号或单据号太长——进程级入口据此回滚事务（DeliveryPreAdviceOutcome.NumberNotIssued）。
 func (handler *DeliveryPreAdviceHandler) Submit(ctx context.Context, command SubmitDeliveryPreAdviceCommand) (DeliveryPreAdviceSubmissionResult, error) {
 	_, digest, err := domain.CanonicalizeDeliveryPreAdviceSubmissionPayload(command.Node, command.ExpectedArrivalAt, command.Numbers, command.DeliveringParty)
 	if err != nil {
@@ -186,6 +198,9 @@ func (handler *DeliveryPreAdviceHandler) Submit(ctx context.Context, command Sub
 	}
 	if issued.collided {
 		return NewDeliveryPreAdviceSubmissionResult(DeliveryPreAdviceNumberingRuleCollision, domain.DeliveryPreAdvice{}), nil
+	}
+	if issued.tooLong {
+		return NewDeliveryPreAdviceSubmissionResult(DeliveryPreAdviceDocumentNumberTooLong, domain.DeliveryPreAdvice{}), nil
 	}
 	recorded, outcome, err := handler.deps.Register.RecordDeliveryPreAdvice(ctx, preAdvice.WithDocumentNumbering(issued.numbering))
 	if err != nil {

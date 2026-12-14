@@ -29,6 +29,9 @@ const (
 	PreAdviceOutcomeReceiptStarted
 	PreAdviceOutcomeNotFound
 	PreAdviceOutcomeNumberingRuleCollision
+	// PreAdviceOutcomeDocumentNumberTooLong：租户的编号规则带了仓或货主的代码，而这份预报的代码太长，出的号超出
+	// 长度上限（docnumber.NumberTooLong）。与撞号一样不留预报；要租户改的是把格式改短或去掉代码那一段。
+	PreAdviceOutcomeDocumentNumberTooLong
 )
 
 func (outcome AcceptPreAdviceOutcome) String() string {
@@ -59,6 +62,8 @@ func (outcome AcceptPreAdviceOutcome) String() string {
 		return "PRE_ADVICE_NOT_FOUND"
 	case PreAdviceOutcomeNumberingRuleCollision:
 		return "NUMBERING_RULE_COLLISION"
+	case PreAdviceOutcomeDocumentNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	default:
 		return ""
 	}
@@ -345,7 +350,8 @@ func NewAcceptPreAdviceHandler(
 //  3. 按（租户，途径，来源，键）认重放与冲突。内容相同答 EXISTING_RESULT 并回显在册的那一份与原号；重放不取号、不签发标识；
 //  4. 仓没登记答 WAREHOUSE_NOT_FOUND；已停用答 WAREHOUSE_NOT_ACCEPTING/DEACTIVATED；代理仓答 AGENT；
 //  5. 明细逐行收齐，任一处不合答 CONTENT_INVALID，不落、不取号；
-//  6. 同一事务里取号再落成已预报，告知第 1 版同笔写入。撞号答 NUMBERING_RULE_COLLISION，不留预报。
+//  6. 同一事务里取号再落成已预报，告知第 1 版同笔写入。撞号答 NUMBERING_RULE_COLLISION、号太长答
+//     DOCUMENT_NUMBER_TOO_LONG，都不留预报。
 //
 // 重放排在核仓之前：仓后来停用，原样重投仍是已经形成的答案。
 func (handler *AcceptPreAdviceHandler) Accept(
@@ -399,12 +405,15 @@ func (handler *AcceptPreAdviceHandler) Accept(
 	if err != nil {
 		return AcceptPreAdviceResult{}, fmt.Errorf("accept pre-advice: %w", err)
 	}
-	number, absence, collided, err := numberFrom(issued)
+	number, absence, refusal, err := numberFrom(issued)
 	if err != nil {
 		return AcceptPreAdviceResult{}, fmt.Errorf("accept pre-advice: %w", err)
 	}
-	if collided {
+	switch refusal {
+	case numberRefusedByCollision:
 		return AcceptPreAdviceResult{outcome: PreAdviceOutcomeNumberingRuleCollision}, nil
+	case numberRefusedAsTooLong:
+		return AcceptPreAdviceResult{outcome: PreAdviceOutcomeDocumentNumberTooLong}, nil
 	}
 
 	id, err := handler.identities.NextPreAdviceID()
@@ -819,19 +828,30 @@ func cartonGoodsCodes(cartons []domain.Carton) []domain.GoodsCode {
 	return codes
 }
 
-func numberFrom(issued ports.PreAdviceNumberIssue) (domain.DocumentNumber, domain.NumberingAbsence, bool, error) {
+// numberRefusal 说取号为什么没成、这一次单据不落。零值是没有拒：取到了号，或照常受理不带号。
+type numberRefusal uint8
+
+const (
+	numberNotRefused numberRefusal = iota
+	numberRefusedByCollision
+	numberRefusedAsTooLong
+)
+
+func numberFrom(issued ports.PreAdviceNumberIssue) (domain.DocumentNumber, domain.NumberingAbsence, numberRefusal, error) {
 	switch issued.Outcome {
 	case ports.PreAdviceNumberAssigned:
 		if !issued.Number.Assigned() {
-			return domain.DocumentNumber{}, 0, false, errors.New("取号答取到了号，号却是空的")
+			return domain.DocumentNumber{}, 0, numberNotRefused, errors.New("取号答取到了号，号却是空的")
 		}
-		return issued.Number, domain.NumberingAbsenceNone, false, nil
+		return issued.Number, domain.NumberingAbsenceNone, numberNotRefused, nil
 	case ports.PreAdviceNumberTimeZoneNotConfigured:
-		return domain.DocumentNumber{}, domain.NumberingTimeZoneNotConfigured, false, nil
+		return domain.DocumentNumber{}, domain.NumberingTimeZoneNotConfigured, numberNotRefused, nil
 	case ports.PreAdviceNumberRuleCollision:
-		return domain.DocumentNumber{}, 0, true, nil
+		return domain.DocumentNumber{}, 0, numberRefusedByCollision, nil
+	case ports.PreAdviceNumberTooLong:
+		return domain.DocumentNumber{}, 0, numberRefusedAsTooLong, nil
 	default:
-		return domain.DocumentNumber{}, 0, false, fmt.Errorf("unexpected numbering outcome %s", issued.Outcome)
+		return domain.DocumentNumber{}, 0, numberNotRefused, fmt.Errorf("unexpected numbering outcome %s", issued.Outcome)
 	}
 }
 

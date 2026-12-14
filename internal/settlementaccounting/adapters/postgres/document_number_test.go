@@ -202,14 +202,14 @@ func newNumberingStack(t *testing.T) numberingStack {
 // errRolledBack 让一笔开立事务在编排答完之后回滚：撞号与「开立回滚释放号码」两格都靠它，与 parcel-api 的事务壳同一个做法。
 var errRolledBack = errors.New("the issuing transaction rolls back")
 
-// within 在一笔事务里跑 fn；rollBack 为真或编排答撞号时整笔回滚，答复照样交回。
+// within 在一笔事务里跑 fn；rollBack 为真或编排答撞号、号太长时整笔回滚，答复照样交回。
 func (stack numberingStack) within(t *testing.T, rollBack bool, fn func(context.Context) (string, error)) string {
 	t.Helper()
 	var outcome string
 	err := stack.db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
 		answered, err := fn(txCtx)
 		outcome = answered
-		if err == nil && (rollBack || answered == "NUMBERING_RULE_COLLISION") {
+		if err == nil && (rollBack || answered == "NUMBERING_RULE_COLLISION" || answered == "DOCUMENT_NUMBER_TOO_LONG") {
 			return errRolledBack
 		}
 		return err

@@ -57,7 +57,17 @@ const (
 	// DeliveryHandoverNumberingRuleCollision：开立时取单据号跳过到上限仍撞上已用的号（ADR-0355 决定八），交接单不落，答案不带交接单。
 	// 进程级入口见到这一格必须回滚事务，理由同 DeliveryPreAdviceNumberingRuleCollision；设备在规则册换了格式之后原样重投即可。
 	DeliveryHandoverNumberingRuleCollision
+	// DeliveryHandoverDocumentNumberTooLong：租户的编号规则带了网点代码，而这个网点的代码太长，出的号超出长度上限
+	// （docnumber.NumberTooLong）。交接单不落，答案不带交接单；回滚与重投同 DeliveryHandoverNumberingRuleCollision，
+	// 只是要租户改的是把格式改短或去掉网点代码。
+	DeliveryHandoverDocumentNumberTooLong
 )
+
+// NumberNotIssued 答这一格是不是「取号没成、交接单不落」的那两格之一；进程级入口只认它来回滚事务，理由同
+// DeliveryPreAdviceOutcome.NumberNotIssued。
+func (outcome DeliveryHandoverOutcome) NumberNotIssued() bool {
+	return outcome == DeliveryHandoverNumberingRuleCollision || outcome == DeliveryHandoverDocumentNumberTooLong
+}
 
 func (outcome DeliveryHandoverOutcome) String() string {
 	switch outcome {
@@ -85,6 +95,8 @@ func (outcome DeliveryHandoverOutcome) String() string {
 		return "AUTHORIZED_DELIVERY_NOT_CONFIGURED"
 	case DeliveryHandoverNumberingRuleCollision:
 		return "NUMBERING_RULE_COLLISION"
+	case DeliveryHandoverDocumentNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	default:
 		return ""
 	}
@@ -286,6 +298,9 @@ func (handler *DeliveryHandoverNoteHandler) Open(ctx context.Context, command Op
 	}
 	if issued.collided {
 		return NewDeliveryHandoverResult(DeliveryHandoverNumberingRuleCollision, DeliveryHandoverAnswer{}), nil
+	}
+	if issued.tooLong {
+		return NewDeliveryHandoverResult(DeliveryHandoverDocumentNumberTooLong, DeliveryHandoverAnswer{}), nil
 	}
 	opened, outcome, err := handler.deps.Notes.OpenDeliveryHandoverNote(ctx, note.WithDocumentNumbering(issued.numbering))
 	if err != nil {

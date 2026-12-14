@@ -4,7 +4,7 @@
 // 话照「说人话」写：答复的业务判别由服务端给（outcome），这里只把它译成一句操作者看得懂的话，不另判业务。
 
 import { withNotAcceptedTail } from '../../components/registration/answer-rows';
-import { documentNumberAbsenceNote, documentTypeWords, numberingCollisionNote } from '../../vocabulary/document-numbering';
+import { documentNumberAbsenceNote, documentNumberTooLongNote, documentTypeWords, numberingCollisionNote } from '../../vocabulary/document-numbering';
 import { majorAmountProblem, majorOfMinor, minorOfMajor } from './money';
 import type { CustomerStatementRecord, DisputeDecisionResponseBody, StatementDisputeRecord, StatementLinesResponseBody } from './api';
 
@@ -158,6 +158,8 @@ export function registrationAnswerText(body: DisputeDecisionResponseBody): strin
       );
     case 'NUMBERING_RULE_COLLISION':
       return numberingCollisionNote(body.documentType);
+    case 'DOCUMENT_NUMBER_TOO_LONG':
+      return documentNumberTooLongNote(body.documentType);
     default:
       return `服务端答 ${body.outcome}`;
   }

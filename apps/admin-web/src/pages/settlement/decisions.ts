@@ -77,6 +77,7 @@ export const settlementDecisionOutcomeLabels: Record<string, string> = {
   NO_CHARGE_IN_PERIOD: '本期没有可出账的费用',
   STATEMENT_CUT_UNCONFIGURED: '截单安排还没有登记',
   NUMBERING_RULE_COLLISION: '单号规则撞号，请先调整编号规则',
+  DOCUMENT_NUMBER_TOO_LONG: '带上法人代码后单号太长，请先把编号格式改短',
   STATEMENT_VOIDED: '已作废',
   ALREADY_VOIDED: '此前已经作废',
   LATE_CHARGE_INCLUDED: '已纳入后续账期',

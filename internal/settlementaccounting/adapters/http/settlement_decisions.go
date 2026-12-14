@@ -191,7 +191,7 @@ func businessUndecidedConfirmation(reason application.ConfirmUndecidedReason) bo
 }
 
 // publicationResponse 的 statement 是这一次发布（或同一发布意图那一张原单）的单号，由服务端在发布事务里按编号规则取
-// （ADR-0355 决定九），载荷不带。documentType 只在撞号时出现，指名规则册上该改哪一类单据的编号规则。
+// （ADR-0355 决定九），载荷不带。documentType 只在撞号或号太长时出现，指名规则册上该改哪一类单据的编号规则。
 type publicationResponse struct {
 	Outcome               string                   `json:"outcome"`
 	Statement             string                   `json:"statement,omitempty"`
@@ -246,7 +246,7 @@ func writePublicationAnswer(
 	body := publicationResponse{
 		Outcome: name, ContinuationReference: result.ContinuationReference(), Cause: result.Refusal(), Field: result.RefusalField(),
 	}
-	if result.Outcome() == application.StatementNumberingRuleCollision {
+	if result.Outcome().NumberNotIssued() {
 		body.DocumentType = string(domain.CustomerStatementDocumentNumberType.Code)
 	}
 	if record, has := result.Statement(); has {

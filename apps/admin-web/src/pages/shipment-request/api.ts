@@ -52,7 +52,8 @@ export type SubmitOutcome =
   | 'ADMISSION_PAUSED'
   | 'PRIOR_REQUEST_NOT_FOUND'
   | 'LINK_INELIGIBLE'
-  | 'NUMBERING_RULE_COLLISION';
+  | 'NUMBERING_RULE_COLLISION'
+  | 'DOCUMENT_NUMBER_TOO_LONG';
 
 // 归属决定本身而不只是结论字符串:非本产品归属要报当前权威方与交接结果,归属未决
 // 要报缺口与安全续办引用,少了它们调用方不知道该找治理还是找客户。

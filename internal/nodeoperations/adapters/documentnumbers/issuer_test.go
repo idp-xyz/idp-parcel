@@ -41,6 +41,7 @@ func TestTheIssuerTranslatesTheAssignersAnswers(t *testing.T) {
 		"取到号":       {docnumber.Assignment{Outcome: docnumber.NumberAssigned, Number: "PA-20261102-00045"}, ports.DocumentNumberIssued, "PA-20261102-00045"},
 		"单据编号时区未配置": {docnumber.Assignment{Outcome: docnumber.NumberingTimeZoneNotConfigured}, ports.DocumentNumberTimeZoneNotConfigured, ""},
 		"撞号":        {docnumber.Assignment{Outcome: docnumber.NumberingRuleCollision, Skipped: docnumber.MaxSkippedNumbers}, ports.DocumentNumberRuleCollision, ""},
+		"号太长":       {docnumber.Assignment{Outcome: docnumber.NumberTooLong, Skipped: 1}, ports.DocumentNumberTooLong, ""},
 	} {
 		double := &assignerDouble{assignment: testCase.assignment}
 		issuer, err := documentnumbers.NewIssuer(double)

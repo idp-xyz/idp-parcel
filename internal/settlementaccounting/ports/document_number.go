@@ -27,7 +27,7 @@ type DocumentNumberRequest struct {
 	IsUsed func(ctx context.Context, number string) (bool, error)
 }
 
-// DocumentNumberOutcome 是取号的答案：取到号、单据编号时区未配置、编号规则撞号，封闭集。
+// DocumentNumberOutcome 是取号的答案：取到号、单据编号时区未配置、编号规则撞号、单据号太长，封闭集。
 type DocumentNumberOutcome uint8
 
 const (
@@ -40,6 +40,9 @@ const (
 	// DocumentNumberRuleCollision：跳过到上限仍撞上已用的号（决定八）。这一次开立不落单，编排答「编号规则撞号」，
 	// 开立事务必须回滚——取过的流水只有回滚才释放，提交就全成了空号。
 	DocumentNumberRuleCollision
+	// DocumentNumberTooLong：编号规则带了责任法人，而这个法人的代码太长，渲染出的号超出长度上限。这一次开立不落单，
+	// 开立事务同样必须回滚；别的法人照常出号，只有这一个要等规则册把格式改短。
+	DocumentNumberTooLong
 )
 
 // DocumentNumberAssignment 是取号的结果。Number 只在 DocumentNumberAssigned 时非零。

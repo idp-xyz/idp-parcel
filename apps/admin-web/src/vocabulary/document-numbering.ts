@@ -275,3 +275,17 @@ export function numberingCollisionNote(documentType?: string): string {
   const numberName = (documentType && documentTypeWords[documentType]?.numberName) || '单据号';
   return `这一次没有开立：按本公司的编号规则出的${numberName}与已有的号重复了。请到「设置 → 单据编号」换一个不会与旧号重复的格式后再试。`;
 }
+
+/**
+ * 开立答「单据号太长」（`DOCUMENT_NUMBER_TOO_LONG`）时的说法：这一次没有开立，指到规则册。本公司的格式带了开立方的
+ * 代码，而这张单据的代码比登记时样例里的占位长，号超出了长度上限。只挡这一个开立方，别的照常出号，所以要说清是
+ * 「这张单据的代码太长」而不是格式整个不能用。`documentType` 认不出就泛说「开立方」与「单据号」。
+ */
+export function documentNumberTooLongNote(documentType?: string): string {
+  const numberName = (documentType && documentTypeWords[documentType]?.numberName) || '单据号';
+  const names = Object.values((documentType && contextTokenWordsByType[documentType]) || {}).join('或') || genericIssuerWord;
+  return (
+    `这一次没有开立：本公司的编号格式带了${names}代码，而这张单据的${names}代码太长，出的${numberName}超过了 40 个字符。` +
+    '请到「设置 → 单据编号」把格式改短，或去掉代码那一段后再试。'
+  );
+}

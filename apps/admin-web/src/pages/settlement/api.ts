@@ -669,7 +669,7 @@ export const fundsRegistrationOutcomeLabels: Record<string, string> = {
 
 /**
  * 两口的答复。outcome 是业务判别：DISPUTE_OPENED / DISPUTE_RESOLVED 是这次落了新东西；EXISTING_DISPUTE、DISPUTE_CONFLICT、
- * DISPUTE_ALREADY_RESOLVED、SOURCE_NOT_ACCEPTED、STATEMENT_VOIDED_TAKES_NO_DISPUTE、NUMBERING_RULE_COLLISION 都是答案。带了争议的那几格
+ * DISPUTE_ALREADY_RESOLVED、SOURCE_NOT_ACCEPTED、STATEMENT_VOIDED_TAKES_NO_DISPUTE、NUMBERING_RULE_COLLISION、DOCUMENT_NUMBER_TOO_LONG 都是答案。带了争议的那几格
  * 就是库上此刻那一项。
  */
 export interface DisputeDecisionResponseBody {
@@ -681,7 +681,7 @@ export interface DisputeDecisionResponseBody {
   /** 争议号与无号原因恰出其一，见 StatementDisputeRecord。 */
   documentNumber?: string;
   documentNumberAbsence?: string;
-  /** 只在 NUMBERING_RULE_COLLISION 时出现：规则册上该改哪一类单据的编号规则（此处是 STATEMENT_DISPUTE）。 */
+  /** 只在 NUMBERING_RULE_COLLISION 或 DOCUMENT_NUMBER_TOO_LONG 时出现：规则册上该改哪一类单据的编号规则（此处是 STATEMENT_DISPUTE）。 */
   documentType?: string;
   statement?: string;
   charge?: string;

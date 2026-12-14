@@ -111,6 +111,21 @@ func TestSubmitAnswersANumberingRuleCollisionAsAnOutcome(t *testing.T) {
 	}
 }
 
+// Covers: 单据号太长与撞号同样是业务答案：200、`outcome` 是 DOCUMENT_NUMBER_TOO_LONG，不指名委托、不带号。
+func TestSubmitAnswersADocumentNumberLongerThanTheLimitAsAnOutcome(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.numbers.outcome = ports.ShipmentDocumentNumberTooLong
+
+	response := fixture.post(t)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.Code)
+	}
+	body := decodeBody(t, response)
+	if body.Outcome != "DOCUMENT_NUMBER_TOO_LONG" || body.ShipmentRequestID != "" || body.DocumentNumber != "" {
+		t.Fatalf("body = %+v", body)
+	}
+}
+
 // Covers: ADR-0022 「业务判别一律进响应体」 — 六种没有建单的答案都是答案，因此都是 200；
 // 状态码不区分它们，`outcome` 区分。
 func TestSubmitReportsOKForEveryAnswerThatBuiltNoRequest(t *testing.T) {

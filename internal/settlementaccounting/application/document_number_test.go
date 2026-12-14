@@ -65,6 +65,24 @@ func TestAStatementTakesItsNumberOnlyWhenItIsPublished(t *testing.T) {
 		if _, has := result.Statement(); has || len(collided.statements.records) != 0 || len(collided.handoff.intents) != 0 {
 			t.Fatal("撞号还落了单或交了意图")
 		}
+		if !result.Outcome().NumberNotIssued() {
+			t.Fatal("撞号没被认作编号规则没出号，事务壳就不会回滚")
+		}
+	})
+
+	t.Run("a number longer than the limit publishes nothing", func(t *testing.T) {
+		refused := newStatementFixture(t)
+		refused.numbers.outcome = ports.DocumentNumberTooLong
+		result, err := refused.handler.Publish(context.Background(), publishCommand(t))
+		if err != nil || result.Outcome() != application.StatementDocumentNumberTooLong || result.Outcome().String() != "DOCUMENT_NUMBER_TOO_LONG" {
+			t.Fatalf("too long: %v %q", err, result.Outcome())
+		}
+		if _, has := result.Statement(); has || len(refused.statements.records) != 0 || len(refused.handoff.intents) != 0 {
+			t.Fatal("号太长还落了单或交了意图")
+		}
+		if !result.Outcome().NumberNotIssued() {
+			t.Fatal("号太长没被认作编号规则没出号，事务壳就不会回滚")
+		}
 	})
 
 	t.Run("a statement without a business time zone is a contradiction", func(t *testing.T) {
@@ -226,6 +244,20 @@ func TestADisputeTakesItsNumberWhenItIsRegistered(t *testing.T) {
 			t.Fatal("撞号还登记了争议")
 		}
 	})
+
+	t.Run("a number longer than the limit registers nothing", func(t *testing.T) {
+		fixture.numbers.outcome = ports.DocumentNumberTooLong
+		defer func() { fixture.numbers.outcome = ports.DocumentNumberOutcomeInvalid }()
+		refused := open
+		refused.Dispute = "dispute-too-long"
+		result, err := fixture.handler.OpenDispute(context.Background(), refused)
+		if err != nil || result.Outcome() != application.StatementDocumentNumberTooLong || !result.Outcome().NumberNotIssued() {
+			t.Fatalf("too long: %v %q", err, result.Outcome())
+		}
+		if _, saved := fixture.disputes.records["tenant-1|dispute-too-long"]; saved {
+			t.Fatal("号太长还登记了争议")
+		}
+	})
 }
 
 // Covers: `AT-SA-231`（编排半边）——形成审核应付时取应付号：应付账户登了对账安排就按它的业务时区，没登交空、由编号组件退到租户的
@@ -298,6 +330,24 @@ func TestAnAuditedPayableTakesItsNumberWhenItIsFormed(t *testing.T) {
 		}
 		if len(collided.payables.records) != 0 || len(collided.handoff.intents) != 1 {
 			t.Fatal("撞号还形成了应付或交了应付意图")
+		}
+		if !result.Outcome().NumberNotIssued() {
+			t.Fatal("撞号没被认作编号规则没出号，事务壳就不会回滚")
+		}
+	})
+
+	t.Run("a number longer than the limit forms nothing", func(t *testing.T) {
+		refused := receivedFixture(t)
+		refused.numbers.outcome = ports.DocumentNumberTooLong
+		result, err := refused.handler.Audit(context.Background(), auditCommand(t, "bill-1", "line-1", "payable-1"))
+		if err != nil || result.Outcome() != application.PayableDocumentNumberTooLong || result.Outcome().String() != "DOCUMENT_NUMBER_TOO_LONG" {
+			t.Fatalf("too long: %v %q", err, result.Outcome())
+		}
+		if len(refused.payables.records) != 0 || len(refused.handoff.intents) != 1 {
+			t.Fatal("号太长还形成了应付或交了应付意图")
+		}
+		if !result.Outcome().NumberNotIssued() {
+			t.Fatal("号太长没被认作编号规则没出号，事务壳就不会回滚")
 		}
 	})
 

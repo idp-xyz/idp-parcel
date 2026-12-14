@@ -72,11 +72,11 @@ func (numbers *OutboundNumbers) IssueOutboundNumber(ctx context.Context, tenant 
 		issue = ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberAssigned, Number: number}
 	case docnumber.NumberingTimeZoneNotConfigured:
 		issue = ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberTimeZoneNotConfigured}
-	case docnumber.NumberingRuleCollision:
+	case docnumber.NumberingRuleCollision, docnumber.NumberTooLong:
 		if _, err := executor.Exec(ctx, "ROLLBACK TO SAVEPOINT "+outboundNumberSavepoint); err != nil {
 			return ports.PreAdviceNumberIssue{}, fmt.Errorf("%s: %w", operation, err)
 		}
-		issue = ports.PreAdviceNumberIssue{Outcome: ports.PreAdviceNumberRuleCollision}
+		issue = ports.PreAdviceNumberIssue{Outcome: numberNotIssuedOutcome(assignment.Outcome)}
 	default:
 		_, _ = executor.Exec(ctx, "ROLLBACK TO SAVEPOINT "+outboundNumberSavepoint)
 		_, _ = executor.Exec(ctx, "RELEASE SAVEPOINT "+outboundNumberSavepoint)

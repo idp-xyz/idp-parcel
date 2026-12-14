@@ -94,6 +94,26 @@ func TestANumberingRuleCollisionAnswersWithoutRecordingANumber(t *testing.T) {
 	}
 }
 
+// Covers: 规则带了客户账户而这个客户账户太长、号超出长度上限，是与撞号并列的一个业务答案：这一次不建单，不记号。
+func TestADocumentNumberLongerThanTheLimitAnswersWithoutRecordingANumber(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.numbers.outcome = ports.ShipmentDocumentNumberTooLong
+
+	result, err := fixture.handler.Handle(context.Background(), fixture.command(t))
+	if err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	if result.Outcome() != application.OutcomeDocumentNumberTooLong || result.Outcome().String() != "DOCUMENT_NUMBER_TOO_LONG" {
+		t.Fatalf("outcome = %s", result.Outcome())
+	}
+	if _, named := result.ShipmentRequestID(); named {
+		t.Fatal("the answer names a shipment request that the rolled-back transaction never kept")
+	}
+	if slices.Contains(fixture.calls, "record-document-number") {
+		t.Fatalf("a refused number recorded document numbering: %v", fixture.calls)
+	}
+}
+
 // Covers: 取号失败不得被吞成一个业务答案，也不得让委托以「没有号」的样子答已提交——错误上抛，生产装配里守卫整笔回滚。
 func TestAFailedIssueSurfacesInsteadOfSubmittingWithoutANumber(t *testing.T) {
 	fixture := newFixture(t)

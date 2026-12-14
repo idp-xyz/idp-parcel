@@ -6,7 +6,7 @@
 // 浮点；服务端照样判范围、已匹配金额与上限，这里只拦人能当场改的错。
 
 import { withNotAcceptedTail } from '../../components/registration/answer-rows';
-import { documentNumberAbsenceNote, numberingCollisionNote } from '../../vocabulary/document-numbering';
+import { documentNumberAbsenceNote, documentNumberTooLongNote, numberingCollisionNote } from '../../vocabulary/document-numbering';
 import { labelFor } from '../../vocabulary/status';
 import { operatorSubjectOf } from '../operator-access/operator-names';
 import { majorAmountProblem, majorOfMinor, minorOfMajor } from './money';
@@ -373,6 +373,8 @@ export function rangedAuditAnswerText(
     }
     case 'NUMBERING_RULE_COLLISION':
       return numberingCollisionNote(body.documentType);
+    case 'DOCUMENT_NUMBER_TOO_LONG':
+      return documentNumberTooLongNote(body.documentType);
     default:
       return `服务端答 ${body.outcome}`;
   }

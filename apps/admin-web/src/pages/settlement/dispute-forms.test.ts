@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { deepEqual, equal } from 'node:assert/strict';
+import { deepEqual, equal, match } from 'node:assert/strict';
 import {
   amountProblem,
   chargesOnStatement,
@@ -101,6 +101,7 @@ test('登记答复说争议号；没号的说为什么；撞号指到规则册',
     registrationAnswerText({ outcome: 'DISPUTE_OPENED', dispute: 'X', documentNumberAbsence: 'NUMBERING_TIME_ZONE_NOT_CONFIGURED' }),
     '已登记争议 X（开立时单据编号时区未配置，无单据号），等财务核实处理。',
   );
+  match(registrationAnswerText({ outcome: 'DOCUMENT_NUMBER_TOO_LONG', documentType: 'STATEMENT_DISPUTE' }), /法人代码太长.*单据编号/);
   const collided = registrationAnswerText({ outcome: 'NUMBERING_RULE_COLLISION', documentType: 'STATEMENT_DISPUTE' });
   equal(collided.includes('设置 → 单据编号') && collided.includes('争议号'), true);
 });

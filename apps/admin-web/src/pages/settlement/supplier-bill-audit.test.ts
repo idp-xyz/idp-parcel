@@ -138,6 +138,7 @@ test('审核答复说人话：三种结果、超出已匹配、范围已裁决�
   match(rangedAuditAnswerText({ outcome: 'RANGE_ALREADY_DECIDED' }, '', 'CNY'), /已经有审核结果/);
   match(rangedAuditAnswerText({ outcome: 'AUDIT_UNDECIDED', undecidedReason: 'AUDIT_AUTHORITY_UNCONFIGURED' }, '', 'CNY'), /审核授权未配置/);
   match(rangedAuditAnswerText({ outcome: 'NUMBERING_RULE_COLLISION', documentType: 'AUDITED_PAYABLE' }, '', 'CNY'), /应付单号/);
+  match(rangedAuditAnswerText({ outcome: 'DOCUMENT_NUMBER_TOO_LONG', documentType: 'AUDITED_PAYABLE' }, '', 'CNY'), /法人代码太长.*应付单号/);
 });
 
 test('审核授权给的是人：不是登记的审核人说由谁来审；授权登的不是操作者说按操作者重登', () => {

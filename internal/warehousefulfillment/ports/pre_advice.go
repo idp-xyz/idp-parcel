@@ -6,7 +6,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/warehousefulfillment/domain"
 )
 
-// PreAdviceNumberOutcome 是一次取入库预报单据号的答案。三格都是已形成的答案；读不动另走 error。
+// PreAdviceNumberOutcome 是一次取入库预报单据号的答案。各格都是已形成的答案；读不动另走 error。
 type PreAdviceNumberOutcome uint8
 
 const (
@@ -17,6 +17,9 @@ const (
 	PreAdviceNumberTimeZoneNotConfigured
 	// PreAdviceNumberRuleCollision 是规则撞号。这一次不落预报。
 	PreAdviceNumberRuleCollision
+	// PreAdviceNumberTooLong 是租户的规则带了仓或货主的代码，而这张单据的代码太长，出的号超出长度上限
+	// （docnumber.NumberTooLong）。这一次不落单据；别的仓与货主照常出号。
+	PreAdviceNumberTooLong
 )
 
 func (outcome PreAdviceNumberOutcome) String() string {
@@ -27,6 +30,8 @@ func (outcome PreAdviceNumberOutcome) String() string {
 		return "NUMBERING_TIME_ZONE_NOT_CONFIGURED"
 	case PreAdviceNumberRuleCollision:
 		return "NUMBERING_RULE_COLLISION"
+	case PreAdviceNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	default:
 		return ""
 	}
@@ -48,7 +53,7 @@ type DocumentIssuer struct {
 
 // PreAdviceNumberIssuer 在调用方的受理事务里取入库预报的单据号。
 //
-// 只许在确定要落预报的那一步调。答撞号时实现已把这一次从序列取过的值退回，调用方不落预报。
+// 只许在确定要落预报的那一步调。答撞号或号太长时实现已把这一次从序列取过的值退回，调用方不落预报。
 // 答时区未配置时一个序列值也没动。交回错误时调用方必须回滚受理事务。
 type PreAdviceNumberIssuer interface {
 	IssuePreAdviceNumber(

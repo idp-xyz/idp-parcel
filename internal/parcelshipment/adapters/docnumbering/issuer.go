@@ -68,6 +68,8 @@ func (issuer Issuer) IssueShipmentDocumentNumber(ctx context.Context, tenant dom
 		return ports.ShipmentDocumentNumberIssue{Outcome: ports.ShipmentDocumentNumberingTimeZoneNotConfigured}, nil
 	case docnumber.NumberingRuleCollision:
 		return ports.ShipmentDocumentNumberIssue{Outcome: ports.ShipmentDocumentNumberRuleCollision}, nil
+	case docnumber.NumberTooLong:
+		return ports.ShipmentDocumentNumberIssue{Outcome: ports.ShipmentDocumentNumberTooLong}, nil
 	}
 	return ports.ShipmentDocumentNumberIssue{}, fmt.Errorf("%w: %q", ErrUntranslatableAssignment, assignment.Outcome)
 }

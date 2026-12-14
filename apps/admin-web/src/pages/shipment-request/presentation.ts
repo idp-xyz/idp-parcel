@@ -5,7 +5,7 @@ import type {
   SubmitOutcome,
   WithdrawalOutcome,
 } from './api';
-import { documentTypeWords, numberingCollisionNote } from '../../vocabulary/document-numbering';
+import { documentNumberTooLongNote, documentTypeWords, numberingCollisionNote } from '../../vocabulary/document-numbering';
 
 // outcome 与领域状态的中文标签。标签取 UC-PS-001 / UC-PS-005 / UC-PS-006 结果语义
 // 的原词,不自造译法;note 讲操作员的下一步,措辞守住各结果的「禁止行为」——尤其是
@@ -60,6 +60,11 @@ export const submitOutcomeViews: Record<SubmitOutcome, OutcomeView> = {
   NUMBERING_RULE_COLLISION: {
     label: `${documentTypeWords.SHIPMENT.numberName}撞号`,
     note: numberingCollisionNote('SHIPMENT'),
+  },
+  // 格式带了客户账户代码而这个客户账户太长：同样是规则册的事，只挡这一个客户账户。
+  DOCUMENT_NUMBER_TOO_LONG: {
+    label: `${documentTypeWords.SHIPMENT.numberName}太长`,
+    note: documentNumberTooLongNote('SHIPMENT'),
   },
 };
 

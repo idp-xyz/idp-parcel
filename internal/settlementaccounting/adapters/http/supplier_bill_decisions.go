@@ -340,7 +340,7 @@ func writeAuditAnswer(response http.ResponseWriter, result application.AuditResu
 		Outcome: name, UndecidedReason: result.UndecidedReason().String(), ContinuationReference: result.ContinuationReference(),
 		Cause: result.NotAcceptedCause(), Field: result.NotAcceptedField(),
 	}
-	if result.Outcome() == application.PayableNumberingRuleCollision {
+	if result.Outcome().NumberNotIssued() {
 		body.DocumentType = string(domain.AuditedPayableDocumentNumberType.Code)
 	}
 	if decision, has := result.Decision(); has {

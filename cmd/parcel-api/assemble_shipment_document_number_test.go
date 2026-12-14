@@ -416,6 +416,39 @@ func TestANumberingRuleCollisionRollsTheSubmissionBack(t *testing.T) {
 	}
 }
 
+// Covers: 租户的格式带了客户账户，登记时按占位取值放得下，这个客户账户比占位长、号超出长度上限：这一次不建单，答「单据号
+// 太长」；守卫那一笔整笔回滚，取过的流水一并释放（格式改短后第一个号从 1 起），答案不记、重发接着办。
+func TestADocumentNumberLongerThanTheLimitRollsTheSubmissionBack(t *testing.T) {
+	fixture := newNumberingFixture(t, nil)
+	fixture.registerTimeZone(t, "SYN-TENANT-A")
+
+	switchAt := time.Date(2026, 11, 2, 4, 0, 0, 0, time.UTC)
+	fixture.registerRule(t, "SYN-TENANT-A", "SYN-NUMBERING-TEST-{owner}{yyyy}{mm}{dd}{seq:6}", switchAt)
+	fixture.clock.set(switchAt.Add(time.Minute))
+
+	refused := fixture.submit(t, "SYN-TENANT-A", "NEW-1")
+	if refused.Outcome() != shipmentapp.OutcomeDocumentNumberTooLong {
+		t.Fatalf("outcome = %s, want DOCUMENT_NUMBER_TOO_LONG", refused.Outcome())
+	}
+	if _, named := refused.ShipmentRequestID(); named {
+		t.Fatal("答复指名了一份被回滚的委托")
+	}
+	if _, _, found := fixture.stored(t, "SYN-TENANT-A", "NEW-1"); found {
+		t.Fatal("号太长那一笔留下了委托行")
+	}
+	if again := fixture.submit(t, "SYN-TENANT-A", "NEW-1"); again.Outcome() != shipmentapp.OutcomeDocumentNumberTooLong {
+		t.Fatalf("重发 = %s；答案没记，格式没改短之前重发仍是这一格", again.Outcome())
+	}
+
+	fixedAt := switchAt.Add(time.Hour)
+	fixture.registerRule(t, "SYN-TENANT-A", "{owner}-{yyyy}{mm}{dd}-{seq:6}", fixedAt)
+	fixture.clock.set(fixedAt.Add(time.Minute))
+	resumed := fixture.submit(t, "SYN-TENANT-A", "NEW-1")
+	if resumed.Outcome() != shipmentapp.OutcomeSubmitted || numberOf(t, resumed) != "SYN-CUSTOMER-1-20261102-000001" {
+		t.Fatalf("格式改短后重发：%s %s——两次取过的流水都该随回滚释放", resumed.Outcome(), numberOf(t, resumed))
+	}
+}
+
 // Covers: `AT-PS-177`；PS CONTEXT「委托」草稿 → 已提交那一句「已提交期间形成的新提交版本不换号」——经生产的受控补充编排形成新
 // 提交版本之后，委托行上的单据号与无号原因一字不变，原提交重放答的仍是原号、带的是新版本；有号与时区未配置两种都钉。
 func TestASupplementedSubmissionVersionKeepsTheDocumentNumbering(t *testing.T) {

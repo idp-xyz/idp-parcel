@@ -82,6 +82,10 @@ export const warehouseActionOutcomeLabels: Record<string, string> = {
   WAREHOUSE_NOT_FOUND: '这个仓还没登记',
   WAREHOUSE_NOT_ACCEPTING: '这个仓不受理这一操作',
   STATUS_MISMATCH: '当前状态不允许这一操作',
+  // 入库预报、出库请求、退货预报取单号时的两格：单据都没落，要到规则册改格式。
+  NUMBERING_RULE_COLLISION: '没有受理：按本公司的编号格式出的单号与已有的号重复了，请到「设置 → 单据编号」换一个格式后再试',
+  DOCUMENT_NUMBER_TOO_LONG:
+    '没有受理：编号格式带了仓或货主代码，而这张单据的代码太长，单号超过了 40 个字符。请到「设置 → 单据编号」把格式改短，或去掉代码那一段后再试',
   CLOSED: '已完结',
   CLAIMED: '已认领',
   ALREADY_CLAIMED: '已经被认领',

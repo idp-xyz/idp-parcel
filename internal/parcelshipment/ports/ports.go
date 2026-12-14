@@ -293,6 +293,9 @@ const (
 	// ShipmentDocumentNumberRuleCollision：编号规则渲染出的号连续撞上已用的号到了跳号上限（决定八）。这一次不建单：
 	// 编排必须让建单那一笔事务回滚——取过的流水只有回滚才释放，提交了就全成空号。
 	ShipmentDocumentNumberRuleCollision
+	// ShipmentDocumentNumberTooLong：编号规则带了客户账户，而这个客户账户太长，渲染出的号超出长度上限。这一次不建单，
+	// 事务同样必须回滚；别的客户账户照常出号，只有这一个要等规则册把格式改短。
+	ShipmentDocumentNumberTooLong
 )
 
 // ShipmentDocumentNumberIssue 是取号的结果。Number 只在 ShipmentDocumentNumberAssigned 时在场。

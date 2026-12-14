@@ -770,5 +770,5 @@ export function contextNoteOf(used: readonly UsedContextWord[], contextRoom: num
   const placeholders = used.map((entry) => `样例里的 ${entry.sample} 是占位，开立时换成这张单据的${entry.word}的代码。`).join('');
   if (contextRoom === undefined) return placeholders;
   const names = used.map((entry) => `${entry.word}代码`).join('与');
-  return `${placeholders}号有长度上限：按这个格式，${names}${used.length > 1 ? '合计' : ''}最长能有 ${contextRoom} 个字符，代码更长的那张单据开立时会失败。`;
+  return `${placeholders}号有长度上限：按这个格式，${names}${used.length > 1 ? '合计' : ''}最长能有 ${contextRoom} 个字符；代码更长的那张单据开不出来，届时会提示回这里把格式改短。`;
 }

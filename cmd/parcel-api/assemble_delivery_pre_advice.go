@@ -46,7 +46,7 @@ func customerPreAdviceIntakes(intake *nodeopshttp.CustomerPreAdviceIntake) (node
 }
 
 // transactionalDeliveryPreAdvices 把预报的每次提交与撤回包进一笔事务，理由随 transactionalPreAdviceWindowRegistrar：预报册的写口按
-// 框架合同无事务即拒，事务边界归装配点。提交答编号规则撞号时整笔回滚、答案照交（errNumberingCollisionRollsBack）。
+// 框架合同无事务即拒，事务边界归装配点。提交答编号规则撞号或单据号太长时整笔回滚、答案照交（errNumberingCollisionRollsBack）。
 type transactionalDeliveryPreAdvices struct {
 	transactor bentoapp.Transactor
 	inner      *nodeopsapp.DeliveryPreAdviceHandler
@@ -65,7 +65,7 @@ func (handler transactionalDeliveryPreAdvices) Submit(
 			return handleErr
 		}
 		result = handled
-		if handled.Outcome() == nodeopsapp.DeliveryPreAdviceNumberingRuleCollision {
+		if handled.Outcome().NumberNotIssued() {
 			return errNumberingCollisionRollsBack
 		}
 		return nil

@@ -163,7 +163,7 @@ func buildDeliveryHandoverNoteOrchestration(db *bentopg.DB, assigner *docnumber.
 }
 
 // transactionalDeliveryHandoverNotes 把五口的每次调用包进一笔事务：交接单册的写口无事务即拒；归入的实物锁、结论的交接单锁、落下的
-// 成员或结论与它的门铃必须同生共死。开立答编号规则撞号时整笔回滚、答案照交（errNumberingCollisionRollsBack）。
+// 成员或结论与它的门铃必须同生共死。开立答编号规则撞号或单据号太长时整笔回滚、答案照交（errNumberingCollisionRollsBack）。
 type transactionalDeliveryHandoverNotes struct {
 	transactor bentoapp.Transactor
 	inner      *nodeopsapp.DeliveryHandoverNoteHandler
@@ -184,7 +184,7 @@ func withinHandoverTransaction[Command any](
 			return handleErr
 		}
 		result = handled
-		if handled.Outcome() == nodeopsapp.DeliveryHandoverNumberingRuleCollision {
+		if handled.Outcome().NumberNotIssued() {
 			return errNumberingCollisionRollsBack
 		}
 		return nil

@@ -137,7 +137,7 @@ func NewResolveStatementDisputeEndpoint(intake StatementDisputeResolutionIntake,
 // 处理三件同在或同缺，未处理时不出现，不代填「待处理」。
 //
 // documentNumber 是争议号，登记时由服务端按编号规则取（ADR-0355）；没有争议号时不出这一格（不答空串、不拿争议标识顶），
-// 改出 documentNumberAbsence 说为什么没有。documentType 只在撞号时出现，指名规则册上该改哪一类单据的编号规则。
+// 改出 documentNumberAbsence 说为什么没有。documentType 只在撞号或号太长时出现，指名规则册上该改哪一类单据的编号规则。
 type disputeResponse struct {
 	Outcome               string `json:"outcome"`
 	Dispute               string `json:"dispute,omitempty"`
@@ -170,7 +170,7 @@ func writeDisputeAnswer(response http.ResponseWriter, result application.Stateme
 		return
 	}
 	body := disputeResponse{Outcome: name, Cause: result.Refusal(), Field: result.RefusalField()}
-	if result.Outcome() == application.StatementNumberingRuleCollision {
+	if result.Outcome().NumberNotIssued() {
 		body.DocumentType = string(domain.StatementDisputeDocumentNumberType.Code)
 	}
 	if record, has := result.Dispute(); has {

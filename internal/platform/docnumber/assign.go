@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.idp.xyz/idp-platform-go/numbering"
 )
@@ -64,6 +65,12 @@ const (
 	// 提交就全成了空号，而决定三只许随单落定的跳号成为空号。退回之后下一次开立还会撞上同一段，直到规则册换了格式——
 	// 这正是要页面指到规则册的原因。
 	NumberingRuleCollision AssignmentOutcome = "NUMBERING_RULE_COLLISION"
+	// NumberTooLong：按此刻生效的规则给这个开立方渲染出的号超出长度上限。只有带了开立方代码的规则会答这一格，所以
+	// 类型声明里没有这类部件（TypeDeclaration.Context 为空）的单据永远见不到它。规则带了开立方的代码，登记时按占位取值
+	// 查过长度，而这个开立方的真代码比占位长（预览把余量说在前头，Preview.ContextRoom）。出一个进不了条码与录入框
+	// 的号比这一次开不出更难收拾，所以不出号、这一次开立不落单；调用方照 NumberingRuleCollision 那样让取过的流水
+	// 不提交。它是业务答案不是错误：别的开立方照常出号，只有这一个要等规则册把格式改短，页面同样指到规则册。
+	NumberTooLong AssignmentOutcome = "DOCUMENT_NUMBER_TOO_LONG"
 )
 
 // RuleSource 说一类单据此刻用的是哪份规则。
@@ -85,7 +92,8 @@ type Assignment struct {
 	// IssuedAt 是取号所用的服务端时刻（ADR-0355 决定七：开立时刻取服务端落单那一刻）。
 	IssuedAt time.Time
 	// Skipped 是这一次从序列取到、因已用而弃掉的值数。取到号时是号之前那几个，随单提交成为空号（决定八唯一许可的
-	// 空号）；答撞号时等于 MaxSkippedNumbers，即取过的每一个值——调用方回滚后它们一个也不留。
+	// 空号）；答撞号时等于 MaxSkippedNumbers，答号太长时连同渲染出超长号的那一个，都是取过的每一个值——调用方
+	// 回滚后它们一个也不留。
 	Skipped int
 }
 
@@ -207,10 +215,12 @@ func (assigner *Assigner) Assign(ctx context.Context, request IssueRequest) (Ass
 		if err != nil {
 			return Assignment{}, fmt.Errorf("document numbering: render %s: %w", request.Type, err)
 		}
-		// 登记时按占位取值查过号可用，真号要再查一遍：开立方的代码比占位长，号就可能超出上限。超了不出号——出一个
-		// 进不了条码与录入框的号，比这一次开不出更难收拾；预览把代码最长能有几个字符说在前头（Preview.ContextRoom）。
-		if err := usableNumber(number); err != nil {
-			return Assignment{}, fmt.Errorf("document numbering: %s for this issuer: %w", request.Type, err)
+		// 登记时按占位取值查过长度，带了开立方代码的规则要按真号再查一遍：代码比占位长，号就可能超出上限
+		// （NumberTooLong）。没带开立方代码的规则不在这里查：它的号只会因流水数满进位而变长，那是模板说明里许下的
+		// 「照常进位、不截断」，不因此停掉一类单据的开立。
+		if len(checked.context) > 0 && utf8.RuneCountInString(number) > maxNumberLength {
+			result.Outcome, result.Skipped = NumberTooLong, skipped+1
+			return result, nil
 		}
 		used, err := request.IsUsed(ctx, number)
 		if err != nil {

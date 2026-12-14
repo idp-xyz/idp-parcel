@@ -41,6 +41,10 @@ const (
 	// 上限（ADR-0355 决定八）。这一次没有建单：建单那一笔整笔回滚，答案不记，原样重发接着办——规则册换了格式之前，
 	// 重发还会撞上同一段，所以它不是一次可以靠重试解开的故障，要人去改规则册。
 	OutcomeNumberingRuleCollision
+	// OutcomeDocumentNumberTooLong 说委托本可建成，只是租户的单据编号规则带了客户账户，而这个客户账户太长，渲染出的
+	// 运单号超出长度上限。这一次没有建单，整笔回滚、答案不记，与撞号同一路；规则册把格式改短之前，这个客户账户重发
+	// 还是这一格，别的客户账户不受影响。
+	OutcomeDocumentNumberTooLong
 )
 
 func (outcome SubmitOutcome) String() string {
@@ -65,6 +69,8 @@ func (outcome SubmitOutcome) String() string {
 		return "LINK_INELIGIBLE"
 	case OutcomeNumberingRuleCollision:
 		return "NUMBERING_RULE_COLLISION"
+	case OutcomeDocumentNumberTooLong:
+		return "DOCUMENT_NUMBER_TOO_LONG"
 	default:
 		return ""
 	}
@@ -361,6 +367,9 @@ func (handler *SubmitShipmentRequestHandler) resolveExclusively(
 		// 守卫那一笔已经整笔回滚：答案、委托、信封与取过的流水一起消失，来源保全在守卫之外、照旧在册。答案不记，重发接着办。
 		return SubmitShipmentRequestResult{outcome: OutcomeNumberingRuleCollision}, nil
 	}
+	if errors.Is(err, errDocumentNumberTooLong) {
+		return SubmitShipmentRequestResult{outcome: OutcomeDocumentNumberTooLong}, nil
+	}
 	if err != nil {
 		return SubmitShipmentRequestResult{}, err
 	}
@@ -370,6 +379,10 @@ func (handler *SubmitShipmentRequestHandler) resolveExclusively(
 // errNumberingRuleCollision 是编号规则撞号在守卫里的传法：它是一个业务答案，却必须让守卫那一笔回滚——撞号时已从序列取过的
 // 流水只有回滚才释放（ADR-0355 决定八）。守卫只认错误才回滚，所以借错误出去，在守卫外译回答案。
 var errNumberingRuleCollision = errors.New("parcel shipment: document numbering rule collision")
+
+// errDocumentNumberTooLong 是「单据号太长」在守卫里的传法，理由同 errNumberingRuleCollision：渲染出超长号的那个流水也已
+// 取过，只有回滚才释放。
+var errDocumentNumberTooLong = errors.New("parcel shipment: document number longer than the limit")
 
 // submissionStanding 是一份来源身份此刻的站位：settled 为真时 result 就是答复；否则 answer 是最近一次答案（answered 为假即什么
 // 都没留下），由守卫里那一段决定怎么接着办。
@@ -554,7 +567,7 @@ func (handler *SubmitShipmentRequestHandler) proceed(
 
 // issueDocumentNumber 在委托落库之后、同一笔事务里为它开立单据号（ADR-0355 决定三；PS CONTEXT「委托」草稿 → 已提交）。
 // 放在建单答「已建成」之后而不是之前：建单答「已存在」时这一笔不落单、事务照常提交，先取了号就是一个空号。取到号或
-// 答单据编号时区未配置，都同一笔记在委托上；撞号交回 errNumberingRuleCollision，让守卫整笔回滚。
+// 答单据编号时区未配置，都同一笔记在委托上；撞号交回 errNumberingRuleCollision、号太长交回 errDocumentNumberTooLong，让守卫整笔回滚。
 func (handler *SubmitShipmentRequestHandler) issueDocumentNumber(
 	ctx context.Context,
 	identity domain.SourceIdentity,
@@ -572,6 +585,8 @@ func (handler *SubmitShipmentRequestHandler) issueDocumentNumber(
 		numbering, err = domain.UnnumberedShipment(domain.DocumentNumberingTimeZoneNotConfigured)
 	case ports.ShipmentDocumentNumberRuleCollision:
 		return domain.ShipmentRequest{}, errNumberingRuleCollision
+	case ports.ShipmentDocumentNumberTooLong:
+		return domain.ShipmentRequest{}, errDocumentNumberTooLong
 	default:
 		return domain.ShipmentRequest{}, fmt.Errorf("%w: %d", ErrUnexpectedDocumentNumberIssue, issue.Outcome)
 	}

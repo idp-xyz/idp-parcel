@@ -66,6 +66,8 @@ func (assigner *Assigner) AssignDocumentNumber(
 		return ports.DocumentNumberAssignment{Outcome: ports.DocumentNumberTimeZoneUnconfigured}, nil
 	case docnumber.NumberingRuleCollision:
 		return ports.DocumentNumberAssignment{Outcome: ports.DocumentNumberRuleCollision}, nil
+	case docnumber.NumberTooLong:
+		return ports.DocumentNumberAssignment{Outcome: ports.DocumentNumberTooLong}, nil
 	}
 	// 编号组件将来多出一格，这里不悄悄落到哪一格上：响亮报错，由改它的人给新格定落点（ADR-0025 全函数翻译）。
 	return ports.DocumentNumberAssignment{}, fmt.Errorf("settlement documentnumber: unknown assignment outcome %q", assigned.Outcome)

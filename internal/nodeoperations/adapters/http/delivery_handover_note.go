@@ -409,8 +409,8 @@ func handoverEndpoint[Command any](
 	})
 }
 
-// NewOpenDeliveryHandoverNoteEndpoint 交回开立口。首次开立答 201；已有结果与来源冲突答 200 带 outcome，回显在册那一张。编号规则撞号
-// 答 200 只带 outcome：交接单没落（ADR-0355 决定八），设备在租户换了编号格式之后原样重投。
+// NewOpenDeliveryHandoverNoteEndpoint 交回开立口。首次开立答 201；已有结果与来源冲突答 200 带 outcome，回显在册那一张。编号规则撞号与
+// 单据号太长答 200 只带 outcome：交接单没落（ADR-0355 决定八；docnumber.NumberTooLong），设备在租户换了编号格式之后原样重投。
 func NewOpenDeliveryHandoverNoteEndpoint(intake DeliveryHandoverNoteOpeningIntake, handler DeliveryHandoverNoteHandler) http.Handler {
 	return handoverEndpoint(intake.IntakeDeliveryHandoverNoteOpening, handler.Open, writeOperatorHandoverAnswer[application.OpenDeliveryHandoverNoteCommand], legacyProblems)
 }

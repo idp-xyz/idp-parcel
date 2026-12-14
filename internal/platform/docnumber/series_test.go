@@ -130,13 +130,20 @@ func TestAssignSplitsTheSeriesByTheContextTokensInTheRule(t *testing.T) {
 		t.Fatalf("a type that declares no site accepted {site}: %v", err)
 	}
 
-	// 代码太长、号超出上限的那个网点取不到号；别的网点照常。预览把余量说在前头：号里其余部分占 16 个字符。
+	// 代码太长、号超出上限的那个网点取不到号，答的是业务答案而不是错误；别的网点照常。预览把余量说在前头：
+	// 号里其余部分占 16 个字符。
 	long := "SYN-NODE-" + strings.Repeat("X", 16)
-	if _, err := assigner.Assign(t.Context(), IssueRequest{Tenant: testTenant, Type: "DELIVERY_PRE_ADVICE", Context: site(long), IsUsed: neverUsed}); !errors.Is(err, ErrTemplateUnrenderable) {
-		t.Fatalf("a number longer than the limit was issued: %v", err)
+	tooLong, err := assigner.Assign(t.Context(), IssueRequest{Tenant: testTenant, Type: "DELIVERY_PRE_ADVICE", Context: site(long), IsUsed: neverUsed})
+	if err != nil || tooLong.Outcome != NumberTooLong || tooLong.Number != "" || tooLong.Skipped != 1 {
+		t.Fatalf("a number longer than the limit should be refused as a business answer: %+v %v", tooLong, err)
 	}
 	if got := fixture.issue(t, IssueRequest{Type: "DELIVERY_PRE_ADVICE", Context: site("SYN-NODE-B")}); got != "PA-SYN-NODE-B-20261102-002" {
 		t.Fatalf("got %s", got)
+	}
+	// 没带开立方代码的规则不查这一格：流水数满进位、号比上限长一位，照常出号。
+	fixture.registerRule(RuleVersion{Type: "SHIPMENT", Template: "SYN-SHIPMENT-NUMBER-WITH-A-LONG-PREFIX-{seq:1}", StartSequence: 10})
+	if got := fixture.issue(t, IssueRequest{Type: "SHIPMENT"}); got != "SYN-SHIPMENT-NUMBER-WITH-A-LONG-PREFIX-10" {
+		t.Fatalf("a sequence that outgrew its width should still carry: got %s", got)
 	}
 	preview, err := newReaderOver(t, fixture.book, fixture.ledger, SecretTable{}).Preview(t.Context(), PreviewRequest{
 		Tenant: testTenant, Type: "DELIVERY_PRE_ADVICE", Template: "PA-{site}-{yyyy}{mm}{dd}-{seq:3}",
