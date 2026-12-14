@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { useWithdrawMissingObject } from '../my-work/use-missing-object';
 import { FileText } from 'lucide-react';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
@@ -230,6 +231,7 @@ export function LegalEntityDetailPage({
   const grant = useRegistryWriteGrant();
   const mayWrite = grant.mayWrite;
   const viewState = viewStateOf(listAnswer, row, retry, mayWrite);
+  useWithdrawMissingObject(viewState.kind === 'empty');
   // 编辑态落册的次数：资料版本分区按它重挂，让版本历史重读。
   const [headerLanded, setHeaderLanded] = useState(0);
   // 页脚动作条的槽位：模板挂上后表单把「保存 / 取消」portal 进去；联系人分区的槽位同理，装表单的联系人那一组（票 04）。

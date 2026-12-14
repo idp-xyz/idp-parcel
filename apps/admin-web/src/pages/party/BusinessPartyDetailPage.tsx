@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useWithdrawMissingObject } from '../my-work/use-missing-object';
 import { partyAnswersDomain } from './party-writes';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
@@ -199,6 +200,7 @@ export function BusinessPartyDetailPage({
   const grant = useRegistryWriteGrant();
   const mayWrite = grant.mayWrite;
   const viewState = viewStateOf(listAnswer, row, retry, mayWrite);
+  useWithdrawMissingObject(viewState.kind === 'empty');
   // 查看者拿着编辑态地址进来（票 company-subject-section-edit/05）：授予已答出、明确没有写授予时清掉编辑键（替换地址）。加载期不动。
   useEffect(() => {
     if (identityEditing && grant.settled && !grant.mayWrite) onExitIdentityEdit();

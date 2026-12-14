@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { StateSlot, type TemplateViewState } from '../../templates';
+import { useWithdrawMissingObject } from '../my-work/use-missing-object';
 import { ShipmentStandingPill } from './ShipmentStandingPill';
 import { objectNouns } from '../../vocabulary/objects';
 import { problemNote } from './presentation';
@@ -170,6 +171,7 @@ export function ShipmentRequestDetailPage({
 
   const view = loaded?.kind === 'detail' && loaded.answer.kind === 'outcome' ? loaded.answer.body.request : undefined;
   const state = viewStateOf(loaded, shipmentRef, () => setReloadToken((token) => token + 1));
+  useWithdrawMissingObject(state.kind === 'empty');
   const customer = view ? customerDisplayOf(view, names) : undefined;
   const productName = useServiceProductName(view?.requestedServiceProduct);
   const refdata = useRefdataNames();

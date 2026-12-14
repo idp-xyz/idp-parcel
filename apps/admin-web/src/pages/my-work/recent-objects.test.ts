@@ -11,11 +11,12 @@ import {
   recentObjectHash,
   recentObjectTitle,
   recordRecentObject,
+  withdrawRecentObject,
   type RecentObject,
   type RecentObjectsStorage,
 } from './recent-objects';
 
-// 本文件钉的是最近对象的纯逻辑（票 admin-web-ux-alignment/02 第 2 条）：键名带产品名、去重置顶、上限、清空是唯一删除入口、
+// 本文件钉的是最近对象的纯逻辑（票 admin-web-ux-alignment/02 第 2 条）：键名带产品名、去重置顶、上限、清空与撤回、
 // 从 hash 认对象地址、标题不发请求只拼字。存储用 Map 顶替，不碰真 localStorage。
 
 function storageOf(initial: Record<string, string> = {}): RecentObjectsStorage & { dump(): Record<string, string> } {
@@ -94,8 +95,26 @@ test('上限 50 从尾部截', () => {
   equal(list[list.length - 1].objectId, '2');
 });
 
+// Covers: 那一页答了「没有这个对象」——只撤那一条，别的原样；本来就没有的不动存储；撤完空了不留空数组。
+test('页面答找不到时撤回那一条', () => {
+  const storage = storageOf();
+  recordRecentObject(storage, entry('shipments', 'IDP-1'));
+  recordRecentObject(storage, entry('shipments', 'P-MISSING'));
+  recordRecentObject(storage, entry('customers', 'P-MISSING'));
+  deepEqual(
+    withdrawRecentObject(storage, { moduleId: 'shipments', objectId: 'P-MISSING' }).map((item) => `${item.moduleId}/${item.objectId}`),
+    ['customers/P-MISSING', 'shipments/IDP-1'],
+  );
+  const before = storage.dump();
+  equal(withdrawRecentObject(storage, { moduleId: 'shipments', objectId: 'NEVER-OPENED' }).length, 2);
+  deepEqual(storage.dump(), before);
+  withdrawRecentObject(storage, { moduleId: 'customers', objectId: 'P-MISSING' });
+  withdrawRecentObject(storage, { moduleId: 'shipments', objectId: 'IDP-1' });
+  deepEqual(storage.dump(), {});
+});
+
 // Covers: 清空整键移除、读回为空；空存储上清空不抛。
-test('清空是唯一删除入口', () => {
+test('清空把整键移除', () => {
   const storage = storageOf();
   recordRecentObject(storage, entry('m', '1'));
   clearRecentObjects(storage);

@@ -5,8 +5,11 @@
 // 标题只从模块名与对象标识拼（列表页打开时自己知道名字、进详情页再显）。
 //
 // 隐私边界：存的是本机浏览器的 localStorage（键带产品名，与 shell/preferences.ts 同一前缀约定），换机、换浏览器不带，
-// 不上服务端、不进任何读口；`clearRecentObjects` 是唯一的删除入口，页面上「清空历史」就是它，没有逐条删——
+// 不上服务端、不进任何读口；人能用的删除入口只有 `clearRecentObjects`，页面上「清空历史」就是它，没有逐条删——
 // 一条历史不是一个对象，删一条并不让那个对象消失，只会让人以为它消失了。
+//
+// 外壳记的时候还不知道那个地址上有没有对象（敲错的号、别的租户留下的地址、后来看不到了的对象）。那一页读回来答了
+// 「没有这个对象」，就由它撤回这一条（`withdrawRecentObject`）：历史里只留真打开过的，不留一条点进去永远是「找不到」的。
 //
 // 为什么零依赖：与 shell/preferences.ts 同款，不 import 任何 @idpxyz/* 的东西（只引同样零依赖的 templates/address-query.ts），
 // 测试编成 CommonJS 后能直接 require；存储经 RecentObjectsStorage 注入，测试用 Map 顶替、不碰真 localStorage。
@@ -75,7 +78,19 @@ export function recordRecentObject(storage: RecentObjectsStorage, entry: RecentO
   return next;
 }
 
-/** 唯一删除入口：整键移除，不留空数组。 */
+/**
+ * 撤回一条：那个地址上的页答了「没有这个对象」。本来就没有这一条时不写存储；撤完空了就整键移除。返回撤回后的列表。
+ */
+export function withdrawRecentObject(storage: RecentObjectsStorage, target: Pick<RecentObject, 'moduleId' | 'objectId'>): RecentObject[] {
+  const list = listRecentObjects(storage);
+  const next = list.filter((item) => !sameObject(item, target));
+  if (next.length === list.length) return list;
+  if (next.length === 0) storage.removeItem(RECENT_OBJECTS_STORAGE_KEY);
+  else storage.setItem(RECENT_OBJECTS_STORAGE_KEY, JSON.stringify(next));
+  return next;
+}
+
+/** 人能用的唯一删除入口：整键移除，不留空数组。 */
 export function clearRecentObjects(storage: RecentObjectsStorage): void {
   storage.removeItem(RECENT_OBJECTS_STORAGE_KEY);
 }
