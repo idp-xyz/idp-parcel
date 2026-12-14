@@ -150,6 +150,10 @@ func TestCommandForRejectsVocabularyOutsideTheClosedSets(t *testing.T) {
 			"tenantId": "SYN-T1", "jurisdictionRef": "JURIS/DE", "direction": "TRANSIT",
 			"procedureRef": "PROC/EXPORT-STANDARD", "required": true, "basis": "basis-1"
 		}`, "direction"},
+		{commandJurisdictionCoverage, `{
+			"tenantId": "SYN-T1", "jurisdictionRef": "JURIS/DE", "appliesFrom": "2026-08-24T01:00:00Z",
+			"countries": ["DE", "ZZ"], "basis": "basis-1"
+		}`, "country"},
 		{commandDeclarationPath, `{
 			"tenantId": "SYN-T1", "pathRef": "SYN-PATH-01", "portRef": "SYN-PORT-01",
 			"direction": "TRANSIT", "declarationMode": "SYN-MODE-GENERAL",

@@ -46,6 +46,9 @@ echo "== 关务案件配置登记（customs-compliance：就绪/授权/规则/�
 "$BIN/parcel-customs-register" gate-catalog -input "$SEEDS/customs/15-gate-catalog-unguarded.json"
 "$BIN/parcel-customs-register" case-requirement -input "$SEEDS/customs/10-case-requirement-cn-export.json"
 "$BIN/parcel-customs-register" case-requirement -input "$SEEDS/customs/11-case-requirement-sg-import.json"
+# 辖区覆盖：两个辖区各管哪一国。待建清关单据此只把管得到那一侧国家的规则列作候选。
+"$BIN/parcel-customs-register" jurisdiction-coverage -input "$SEEDS/customs/48-jurisdiction-coverage-cn.json"
+"$BIN/parcel-customs-register" jurisdiction-coverage -input "$SEEDS/customs/49-jurisdiction-coverage-sg.json"
 # 口岸目录与申报路径目录（票 admin-remainder-mechanism-batch/03）：SZX 口岸 v1→v2 换版
 # 展示版本轴（v1 终点由 v2 登记落定），两条路径三维（口岸、方向、申报模式）齐全。
 # 路径以标识引用口岸、不查在册性——两册对照是读侧判断，裁量记在票 03。

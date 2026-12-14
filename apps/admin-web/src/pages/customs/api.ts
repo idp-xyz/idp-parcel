@@ -524,6 +524,7 @@ export function listDutyVerifications(
 export type CustomsRegistrationKind =
   | 'interpretation-rule'
   | 'case-requirement'
+  | 'jurisdiction-coverage'
   | 'gate-catalog'
   | 'duty-payment-gate-rule'
   | 'weight-discrepancy-gate-rule'
@@ -535,6 +536,7 @@ export type CustomsRegistrationKind =
 export const customsRegistrationEndpoints: Record<CustomsRegistrationKind, string> = {
   'interpretation-rule': '/customs-interpretation-rule-registrations',
   'case-requirement': '/customs-case-requirement-registrations',
+  'jurisdiction-coverage': '/customs-jurisdiction-coverage-registrations',
   'gate-catalog': '/customs-gate-catalog-registrations',
   'duty-payment-gate-rule': '/customs-duty-payment-gate-rule-registrations',
   'weight-discrepancy-gate-rule': '/customs-weight-discrepancy-gate-rule-registrations',
@@ -957,10 +959,12 @@ export interface UnadmittedObjectListResponseBody {
 }
 
 /** 待建清关单一行可用来建案的一条规则：辖区与监管程序，取自答要建案的建案要求规则。 */
+/** coverageRegistered 为真即这个辖区登了覆盖且覆盖这一侧的国家；为假即辖区没登覆盖，这条规则管不管这个国家要人自己核对。 */
 export interface PendingCaseCandidateBody {
   jurisdiction: string;
   procedure: string;
   basis: string;
+  coverageRegistered: boolean;
 }
 
 /**
@@ -995,6 +999,31 @@ export interface PendingCaseParcelsResponseBody {
 
 export function listPendingCaseParcels(): Promise<ApiResult<PendingCaseParcelsResponseBody>> {
   return exchangeMasterData<PendingCaseParcelsResponseBody>('/customs-pending-case-parcels');
+}
+
+/**
+ * 辖区覆盖的一版：一个辖区自 appliesFrom 起覆盖哪些国家 / 地区（码升序）。inForce 为真即它是这个辖区此刻生效的那一版；
+ * 起点还没到的新版与已被后一版取代的旧版都是假。registeredBy 是登记人（发行方#sub），命令行工具登的缺席。
+ */
+export interface JurisdictionCoverageRecord {
+  jurisdiction: string;
+  appliesFrom: string;
+  countries: string[];
+  basis: string;
+  inForce: boolean;
+  registeredBy?: string;
+  registeredAt: string;
+}
+
+/** 按辖区升序、同一辖区起点晚的在前。不翻页；truncated 为真即册上的版本多于这一次列出的。 */
+export interface JurisdictionCoverageListResponseBody {
+  outcome: 'JURISDICTION_COVERAGES_LISTED';
+  truncated: boolean;
+  coverages: JurisdictionCoverageRecord[];
+}
+
+export function listJurisdictionCoverages(): Promise<ApiResult<JurisdictionCoverageListResponseBody>> {
+  return exchangeMasterData<JurisdictionCoverageListResponseBody>('/customs-jurisdiction-coverages');
 }
 
 /** 收哪些键见 ports.UnadmittedObjectPages；首页待办只数 unadmittedCount，不带条件调。 */

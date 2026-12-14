@@ -14,7 +14,7 @@ const exportSide: PendingCaseParcelBody = {
   senderCountry: 'CN',
   deliveryCountry: 'SG',
   submittedAt: '2026-12-10T08:00:00Z',
-  candidates: [{ jurisdiction: 'SYN-JUR-CN', procedure: 'SYN-PROC-CN-EXPORT', basis: 'SYN-BASIS' }],
+  candidates: [{ jurisdiction: 'SYN-JUR-CN', procedure: 'SYN-PROC-CN-EXPORT', basis: 'SYN-BASIS', coverageRegistered: true }],
 };
 
 const importSide: PendingCaseParcelBody = {
@@ -23,8 +23,8 @@ const importSide: PendingCaseParcelBody = {
   direction: 'IMPORT',
   country: 'SG',
   candidates: [
-    { jurisdiction: 'SYN-JUR-SG', procedure: 'SYN-PROC-SG-IMPORT', basis: 'SYN-BASIS' },
-    { jurisdiction: 'SYN-JUR-MY', procedure: 'SYN-PROC-MY-IMPORT', basis: 'SYN-BASIS' },
+    { jurisdiction: 'SYN-JUR-SG', procedure: 'SYN-PROC-SG-IMPORT', basis: 'SYN-BASIS', coverageRegistered: true },
+    { jurisdiction: 'SYN-JUR-MY', procedure: 'SYN-PROC-MY-IMPORT', basis: 'SYN-BASIS', coverageRegistered: false },
   ],
 };
 
@@ -48,7 +48,7 @@ test('一侧一条规则一行：运单号、包裹号、哪一侧、两国与�
   equal(row.values.candidates, '');
 });
 
-test('同一侧登了几条规则就几行，各行注明要按国家选；没有运单号写横线', () => {
+test('同一侧有几条可用的规则就几行，各行注明要选；辖区没登覆盖的另说要核对国家；没有运单号写横线', () => {
   const rows = pendingCaseRows([importSide]);
   equal(rows.length, 2);
   deepEqual(
@@ -56,7 +56,8 @@ test('同一侧登了几条规则就几行，各行注明要按国家选；没�
     ['SYN-JUR-SG', 'SYN-JUR-MY'],
   );
   equal(rows[0].values.waybill, '—');
-  equal(rows[0].values.candidates, '这一侧登了 2 条要建清关单的规则，按SG选对的那一条');
+  equal(rows[0].values.candidates, '这一侧有 2 条可用的规则，选对的那一条');
+  equal(rows[1].values.candidates, '这个辖区没登覆盖哪些国家，请核对它管不管SG；这一侧有 2 条可用的规则，选对的那一条');
   equal(new Set(rows.map((row) => row.key)).size, 2);
 });
 

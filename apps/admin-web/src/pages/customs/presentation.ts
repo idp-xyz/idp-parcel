@@ -50,6 +50,7 @@ export function problemNote(code: string): string {
 export const registrationTitles: Record<CustomsRegistrationKind, string> = {
   'interpretation-rule': '新增海关回执读法',
   'case-requirement': '设定何时要立清关单',
+  'jurisdiction-coverage': '设定辖区覆盖哪些国家',
   'gate-catalog': '新增放行检查项目',
   'duty-payment-gate-rule': '设定税费付款这一道怎么查',
   'weight-discrepancy-gate-rule': '设定毛重差异这一道怎么查',
@@ -75,6 +76,11 @@ export const registrationSnapshotHints: Record<CustomsRegistrationKind, string> 
     '请填 resultLayer（海关结果层：REGULATORY_RECEIPT 海关已接收 / BUSINESS_ACCEPTANCE 海关已受理 / PROCESS_DECISION 过程决定 / ' +
       'ASSESSED_DUTY 核定税费 / RELEASE_RESULT 放行结果 / DISPOSITION_DECISION 处置决定）、jurisdictionRef（辖区）、ruleRef（读法引用）、appliesFrom（从何时起用）。' +
       '不填截止时间：要换读法就登一条更晚起用的，旧的自动到那时为止。',
+  ),
+  'jurisdiction-coverage': hint(
+    'jurisdiction-coverage',
+    '请填 jurisdictionRef（辖区）、appliesFrom（从何时起）、countries（覆盖的国家 / 地区，两位大写代码的数组）、basis（依据，必填）。' +
+      '成员有增减就登一条起点更晚的，名单整份重报；同一个辖区、同一个起点只能有一条。',
   ),
   'case-requirement': hint(
     'case-requirement',
@@ -121,6 +127,9 @@ export const registrationFormHints: Record<CustomsRegistrationKind, string> = {
     '照凭证原件登一张监管凭证：谁签发、谁持有、用于哪个程序、有效期两端，原件写了次数额度才填。一张凭证一条记录；换期限或额度就是另一张凭证，请另行登记。' +
     '所属公司与登记人由系统按登录身份记下。',
   'interpretation-rule': `某个辖区的哪一层海关结果按哪条读法解读。不填截止时间：要换读法就登一条更晚起用的，旧的自动到那时为止。${formTail}`,
+  'jurisdiction-coverage':
+    '某个辖区从哪一天起管哪些国家和地区。登了之后，待建清关单只把这个辖区的规则列给它管得到的国家；没登的辖区照旧对所有国家都列，由人核对。' +
+    `成员有增减就登一条起点更晚的，名单整份重报，旧的留着不动。${formTail}`,
   'case-requirement': `某个辖区、某个方向、某个监管程序下要不要立清关单，以及依据。同一个辖区、方向、程序只能有一条；要改就先核对已有的那条。${formTail}`,
   'gate-catalog':
     '登了哪一步，这一步就要等海关放行才放过；不用等放行就勾上「这一步不受放行检查」。' +

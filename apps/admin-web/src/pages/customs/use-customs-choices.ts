@@ -2,11 +2,18 @@ import { useEffect, useMemo, useState } from 'react';
 import type { GuidedSelectOption } from '../../components/guided-form/guided-forms';
 import { listNetworkCatalog, networkCatalogConditions, type NetworkVersionRecord } from '../network/api';
 import { codeChoicesOf } from '../network/registration-forms';
-import { listCountryEnablements, listUnits } from '../reference-data/api';
+import { listCountryEnablements, listCountryGroups, listUnits, type CountryGroupRecord } from '../reference-data/api';
 import { useRefdataNames } from '../use-refdata-names';
-import { listGateConditions, listPortsPaths, registryConditions, type CandidatePortRecord, type GateConditionCatalogueRecord } from './api';
+import {
+  listComplianceRules,
+  listGateConditions,
+  listPortsPaths,
+  registryConditions,
+  type CandidatePortRecord,
+  type GateConditionCatalogueRecord,
+} from './api';
 import { everyPage } from './every-page';
-import type { CustomsFormChoices } from './registration-forms';
+import { emptyCustomsFormChoices, type CustomsFormChoices } from './registration-forms';
 
 // 清关各登记表单挑选框的候选：启用着的国家、已登的口岸、网络目录的网点、重量单位、放行检查项目里的监管程序，都读已有的读口。
 // 每次挂载读一次；读不回的那一样是空表，格照样能手填——候选只是省得人去别的页抄编码，不是准入。
@@ -77,7 +84,50 @@ export function useCustomsFormChoices(): CustomsFormChoices {
       nodes: codeChoicesOf(loaded.nodes, (record) => record.displayName ?? record.code ?? ''),
       weightUnits: loaded.weightUnits,
       boundaries: distinct(loaded.gates.map((gate) => ({ value: gate.boundary, label: gate.boundary }))),
+      catalogueCountries: [],
+      countryGroups: [],
+      jurisdictions: [],
     }),
     [loaded, refdata],
+  );
+}
+
+async function countryGroups(): Promise<CountryGroupRecord[]> {
+  const answer = await listCountryGroups();
+  return answer.kind === 'outcome' ? answer.body.groups : [];
+}
+
+async function ruleJurisdictions(): Promise<string[]> {
+  const answer = await everyPage((after) => listComplianceRules(registryConditions('case-requirement'), after), (body) => body.rules);
+  return answer.kind === 'outcome' ? [...new Set(answer.body.map((rule) => rule.jurisdiction))].sort() : [];
+}
+
+/**
+ * 辖区覆盖那张表单的候选：目录里的全部国家 / 地区（不论启用没有）、随产品发布的国家组、建案要求规则里出现过的辖区。
+ * 合规规则页只有这一张表单要候选，所以不读口岸、网点那几样。
+ */
+export function useJurisdictionCoverageChoices(): CustomsFormChoices {
+  const [groups, setGroups] = useState<CountryGroupRecord[]>([]);
+  const [jurisdictions, setJurisdictions] = useState<string[]>([]);
+  const refdata = useRefdataNames();
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([countryGroups(), ruleJurisdictions()]).then(([groupRecords, jurisdictionRefs]) => {
+      if (cancelled) return;
+      setGroups(groupRecords);
+      setJurisdictions(jurisdictionRefs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return useMemo(
+    () => ({
+      ...emptyCustomsFormChoices,
+      catalogueCountries: [...refdata.countries].map(([code, name]) => ({ value: code, label: name })),
+      countryGroups: groups.map((group) => ({ value: group.code, label: `${group.nameZh}（${group.members.length} 个）`, members: group.members })),
+      jurisdictions: jurisdictions.map((jurisdiction) => ({ value: jurisdiction, label: jurisdiction })),
+    }),
+    [groups, jurisdictions, refdata],
   );
 }

@@ -43,7 +43,7 @@ func TestPendingCaseParcelQueryCarriesEachRowAndItsCandidates(t *testing.T) {
 		Rows: []application.PendingCaseParcel{{
 			ShipmentRequest: "SYN-SR-01", DocumentNumber: "SYN-P-0001", Customer: "SYN-ACCOUNT-01", Parcel: "SYN-PCL-01",
 			Direction: domain.ExportManifest, Country: "CN", SenderCountry: "CN", DeliveryCountry: "SG", SubmittedAt: catalogueBaseAt,
-			Candidates: []application.PendingCaseCandidate{{Jurisdiction: "SYN-JUR-CN", Procedure: "SYN-PROC-CN-EXPORT", Basis: "SYN-BASIS"}},
+			Candidates: []application.PendingCaseCandidate{{Jurisdiction: "SYN-JUR-CN", Procedure: "SYN-PROC-CN-EXPORT", Basis: "SYN-BASIS", CoverageRegistered: true}},
 		}, {
 			ShipmentRequest: "SYN-SR-02", Customer: "SYN-ACCOUNT-01", Parcel: "SYN-PCL-02",
 			Direction: domain.ImportManifest, Country: "SG", SenderCountry: "CN", DeliveryCountry: "SG", SubmittedAt: catalogueBaseAt,
@@ -58,7 +58,8 @@ func TestPendingCaseParcelQueryCarriesEachRowAndItsCandidates(t *testing.T) {
 	for _, want := range []string{
 		`"outcome":"PENDING_CASE_PARCELS_LISTED"`, `"requiredRules":2`, `"truncated":true`, `"olderUnscanned":false`,
 		`"documentNumber":"SYN-P-0001"`, `"direction":"EXPORT"`, `"country":"CN"`, `"senderCountry":"CN"`, `"deliveryCountry":"SG"`,
-		`"candidates":[{"jurisdiction":"SYN-JUR-CN","procedure":"SYN-PROC-CN-EXPORT","basis":"SYN-BASIS"}]`,
+		`"candidates":[{"jurisdiction":"SYN-JUR-CN","procedure":"SYN-PROC-CN-EXPORT","basis":"SYN-BASIS","coverageRegistered":true}]`,
+		`"jurisdiction":"SYN-JUR-SG","procedure":"SYN-PROC-SG-IMPORT","basis":"SYN-BASIS","coverageRegistered":false`,
 		`"direction":"IMPORT"`,
 	} {
 		if !strings.Contains(body, want) {

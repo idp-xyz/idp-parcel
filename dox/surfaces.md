@@ -107,7 +107,7 @@
 |---|---|---|---|---|
 | 清关单 | 可用 | 每件包裹的清关单、报关批次与海关回执。 | 能看案件、舱单引用（含是否人工录入），能登记案件要求与凭证；建案、提交授权、申报提交、放行门禁核对、关闭在「运营决定」签上逐格填写，别的签里点中的行把清关单、批次、版本带进用得上它的口 | customs-compliance |
 | 合规限制与税费 | 部分可用 | 合规限制及其解除、监管核定税费、放行检查。 | 能登记税费协作与付款核对；税费付款与毛重差异两条门禁规则可看、只读（登过不改）；内部合规限制的建立与逐项决定有接口没页面，监管限制后端没有入口 | customs-compliance |
-| 合规规则 | 可用 | 禁限运、归类、申报价值等合规判断规则的版本。 | 登记解释规则 | customs-compliance |
+| 合规规则 | 可用 | 何时要立清关单、海关回执怎么读这两册规则的版本；「辖区覆盖」签列每个辖区从哪一天起管哪些国家 / 地区，以及各版是生效中、还没到起点还是已被新版取代。 | 登记建案要求规则、解释规则、辖区覆盖（名单可按国家组填） | customs-compliance |
 
 **异常与索赔**
 
@@ -184,7 +184,7 @@
 
 完整词典在 `apps/admin-web/src/vocabulary/`。
 
-## 接口：357 个，按接入面分
+## 接口：359 个，按接入面分
 
 谁能调哪一类接口，由接入面定。每一面的授予在[接入与身份](./contexts/access-identity.md)里登记。
 
@@ -194,8 +194,8 @@
 | 集成客户端 | 外部系统回传事实：报关服务商、承运商、银行或财务系统 | 8 |
 | 作业事实登记 | 一线作业端用登记过的设备登事实：收寄、称重量方、交接、揽收、派送、交付、仓内收货 | 21 |
 | 运营决定 | 操作员作出要留名的决定：复核、处置、裁决、确认、审核、凭原件的手工录入与代录 | 107 |
-| 登记册配置写 | 操作员登记主数据与规则：合同、价卡、网络、目录 | 84 |
-| 主数据与运营查阅读 | 操作员查阅 | 113 |
+| 登记册配置写 | 操作员登记主数据与规则：合同、价卡、网络、目录 | 85 |
+| 主数据与运营查阅读 | 操作员查阅 | 114 |
 | 操作者与授予管理 | 管理员管谁能登录、持有哪几格授予 | 4 |
 | 隔离读 | 受理复核与授权处置的队列读口 | 3 |
 
@@ -240,8 +240,8 @@
 
 ### 操作员与作业端接口
 
-其余各面的接口太多，不在这里逐条列；登记处就是完整清单。客户接口之外的 335 个按路径首词的数量（含上表集成客户端那 8 个）。`warehouse` 那 29 个是仓配的，部署没打开仓配开关时不提供业务答复：
-`transport` 54、`commercial` 43、`customs` 41、`pricing` 23、`settlement` 26、`node` 20、`visibility` 10、`network` 8、`shipment` 6、`reference` 7、`route` 5、`operator` 5、`document` 4、`post` 4、`cancellation` 2、`exception` 5、`evidence` 3、`eta` 2、`customer` 4、`control` 2、`claims` 3、`channel` 3、`collection` 1、`governance` 1、`label` 19、`work` 1、`operators` 1、`acceptance` 1、`authorized` 1、`tracking` 1、`warehouse` 29。
+其余各面的接口太多，不在这里逐条列；登记处就是完整清单。客户接口之外的 337 个按路径首词的数量（含上表集成客户端那 8 个）。`warehouse` 那 29 个是仓配的，部署没打开仓配开关时不提供业务答复：
+`transport` 54、`commercial` 43、`customs` 43、`pricing` 23、`settlement` 26、`node` 20、`visibility` 10、`network` 8、`shipment` 6、`reference` 7、`route` 5、`operator` 5、`document` 4、`post` 4、`cancellation` 2、`exception` 5、`evidence` 3、`eta` 2、`customer` 4、`control` 2、`claims` 3、`channel` 3、`collection` 1、`governance` 1、`label` 19、`work` 1、`operators` 1、`acceptance` 1、`authorized` 1、`tracking` 1、`warehouse` 29。
 
 ## 离线登记命令
 

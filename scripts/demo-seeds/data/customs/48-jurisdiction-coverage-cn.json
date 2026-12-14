@@ -1,0 +1,9 @@
+{
+  "tenantId": "SYN-TENANT-01",
+  "jurisdictionRef": "SYN-JUR-CN",
+  "appliesFrom": "2026-01-01T00:00:00Z",
+  "countries": [
+    "CN"
+  ],
+  "basis": "SYN-BASIS-JUR-COVERAGE-01"
+}

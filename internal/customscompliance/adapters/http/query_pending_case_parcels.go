@@ -19,10 +19,13 @@ type PendingCaseParcelReader interface {
 
 var _ PendingCaseParcelReader = (*application.ListPendingCaseParcelsHandler)(nil)
 
+// pendingCaseCandidateBody 的 coverageRegistered 为真即这个辖区登了覆盖且覆盖这一侧的国家；为假即辖区没登覆盖，
+// 这条规则管不管这个国家要人自己核对。
 type pendingCaseCandidateBody struct {
-	Jurisdiction string `json:"jurisdiction"`
-	Procedure    string `json:"procedure"`
-	Basis        string `json:"basis"`
+	Jurisdiction       string `json:"jurisdiction"`
+	Procedure          string `json:"procedure"`
+	Basis              string `json:"basis"`
+	CoverageRegistered bool   `json:"coverageRegistered"`
 }
 
 // pendingCaseParcelBody 的 documentNumber 在委托没有单据号时缺席；candidates 恒为数组且至少一项。
@@ -50,7 +53,7 @@ type pendingCaseParcelsResponse struct {
 }
 
 // NewQueryPendingCaseParcelsEndpoint 交回待建清关单的 HTTP 入口（GET /customs-pending-case-parcels）：哪些已接受的跨境包裹在哪一侧
-// 还该建清关单而没建，哪几条建案要求规则可用来建。判法见 application.ListPendingCaseParcelsHandler。不翻页：一次至多列接入面给的
+// 还该建清关单而没建，哪几条建案要求规则可用来建（按辖区覆盖收窄到管得到那一侧国家的）。判法见 application.ListPendingCaseParcelsHandler。不翻页：一次至多列接入面给的
 // 页大小那么多行，清单不是全貌就标截断；建一张少一行，人照着列表从上往下做。读不动答 500，不伪装成空清单。
 func NewQueryPendingCaseParcelsEndpoint(intake CatalogueQueryIntake, reader PendingCaseParcelReader) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {

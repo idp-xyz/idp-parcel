@@ -665,6 +665,58 @@ func caseRequirementFromJSON(raw []byte, tenantSource tenantOf) (application.Reg
 	}, nil
 }
 
+type jurisdictionCoverageDocument struct {
+	TenantID        string    `json:"tenantId"`
+	JurisdictionRef string    `json:"jurisdictionRef"`
+	AppliesFrom     time.Time `json:"appliesFrom"`
+	Countries       []string  `json:"countries"`
+	Basis           string    `json:"basis"`
+}
+
+// JurisdictionCoverageFromJSON 译装一版辖区覆盖登记。
+func JurisdictionCoverageFromJSON(raw []byte) (application.RegisterJurisdictionCoverageCommand, error) {
+	return jurisdictionCoverageFromJSON(raw, tenantFromDocument)
+}
+
+// JurisdictionCoverageFromJSONForTenant 是在线口那一路：租户取操作者信封给的，批文带 tenantId 即拒。
+func JurisdictionCoverageFromJSONForTenant(raw []byte, tenant domain.TenantID) (application.RegisterJurisdictionCoverageCommand, error) {
+	if err := refuseSelfReportedTenant(raw); err != nil {
+		return application.RegisterJurisdictionCoverageCommand{}, err
+	}
+	return jurisdictionCoverageFromJSON(raw, injectedTenant(tenant))
+}
+
+func jurisdictionCoverageFromJSON(raw []byte, tenantSource tenantOf) (application.RegisterJurisdictionCoverageCommand, error) {
+	none := application.RegisterJurisdictionCoverageCommand{}
+	var document jurisdictionCoverageDocument
+	if err := decodeStrict(raw, &document); err != nil {
+		return none, fmt.Errorf("辖区覆盖登记输入不是本入口的形状：%w", err)
+	}
+	tenant, err := tenantSource(document.TenantID)
+	if err != nil {
+		return none, err
+	}
+	jurisdiction, err := domain.NewRegulatoryJurisdictionReference(document.JurisdictionRef)
+	if err != nil {
+		return none, err
+	}
+	// 生效起点在键上且无默认可言：替登记方填「现在」会让同一份名单每登一次多一版。
+	if document.AppliesFrom.IsZero() {
+		return none, fmt.Errorf("辖区覆盖登记缺 appliesFrom——生效起点没有默认值")
+	}
+	// 名单与依据过领域构造门：空名单、目录之外的码、空依据都在这里拒，不等到编排才答不可受理。
+	if _, err := domain.NewJurisdictionCoverage(jurisdiction, document.AppliesFrom, document.Countries, document.Basis); err != nil {
+		return none, err
+	}
+	return application.RegisterJurisdictionCoverageCommand{
+		TenantID:     tenant,
+		Jurisdiction: jurisdiction,
+		AppliesFrom:  document.AppliesFrom,
+		Countries:    document.Countries,
+		Basis:        document.Basis,
+	}, nil
+}
+
 type candidatePortDocument struct {
 	TenantID    string    `json:"tenantId"`
 	PortRef     string    `json:"portRef"`

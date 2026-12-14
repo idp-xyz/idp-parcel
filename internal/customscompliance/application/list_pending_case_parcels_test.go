@@ -77,9 +77,47 @@ func crossBorderParcel(parcel, sender, delivery string) ports.CrossBorderParcel 
 	}
 }
 
+// coveragesInForceDouble 记下被问的是哪一刻。
+type coveragesInForceDouble struct {
+	inForce map[string]domain.JurisdictionCoverage
+	err     error
+	askedAt time.Time
+}
+
+func (double *coveragesInForceDouble) JurisdictionCoveragesInForce(
+	_ context.Context, _ domain.TenantID, at time.Time,
+) (map[string]domain.JurisdictionCoverage, error) {
+	double.askedAt = at
+	return double.inForce, double.err
+}
+
+type pendingCaseClock struct{}
+
+func (pendingCaseClock) Now() time.Time { return pendingCaseAt }
+
+func coverageOf(t *testing.T, jurisdiction string, countries ...string) domain.JurisdictionCoverage {
+	t.Helper()
+	coverage, err := domain.NewJurisdictionCoverage(
+		mustValue(t, domain.NewRegulatoryJurisdictionReference, jurisdiction), pendingCaseAt.AddDate(-1, 0, 0), countries, "SYN-BASIS-COVERAGE")
+	if err != nil {
+		t.Fatalf("构造覆盖：%v", err)
+	}
+	return coverage
+}
+
+// pendingHandler 是没有任何辖区登过覆盖的那一格；要带覆盖用 pendingHandlerWithCoverages。
 func pendingHandler(t *testing.T, rules *requiredRulesDouble, parcels *crossBorderDouble, cases *caseDirectionsDouble) *application.ListPendingCaseParcelsHandler {
 	t.Helper()
-	handler, err := application.NewListPendingCaseParcelsHandler(application.ListPendingCaseParcelsDeps{Rules: rules, Parcels: parcels, Cases: cases})
+	return pendingHandlerWithCoverages(t, rules, parcels, cases, &coveragesInForceDouble{})
+}
+
+func pendingHandlerWithCoverages(
+	t *testing.T, rules *requiredRulesDouble, parcels *crossBorderDouble, cases *caseDirectionsDouble, coverages *coveragesInForceDouble,
+) *application.ListPendingCaseParcelsHandler {
+	t.Helper()
+	handler, err := application.NewListPendingCaseParcelsHandler(application.ListPendingCaseParcelsDeps{
+		Rules: rules, Parcels: parcels, Cases: cases, Coverages: coverages, Clock: pendingCaseClock{},
+	})
 	if err != nil {
 		t.Fatalf("构造待建清关单编排：%v", err)
 	}
@@ -231,5 +269,55 @@ func TestPendingCaseParcelsRefuseToAnswerFromAPartialRead(t *testing.T) {
 	}
 	if _, err := application.NewListPendingCaseParcelsHandler(application.ListPendingCaseParcelsDeps{}); !errors.Is(err, application.ErrNilDependency) {
 		t.Fatalf("缺依赖：err = %v", err)
+	}
+}
+
+// 登了覆盖的辖区只对它覆盖的国家作候选：发往覆盖之外国家的包裹不再带着它；一侧的候选全被排除，这一侧就不待建。没登覆盖的
+// 辖区无从排除，照旧作候选并标明没登。覆盖按此刻问；读不动整次报错，不照没登覆盖列。
+func TestPendingCaseCandidatesAreNarrowedByTheJurisdictionCoverageInForce(t *testing.T) {
+	rules := &requiredRulesDouble{rules: []ports.CaseRequirementRuleEntry{
+		requiredRule(t, "SYN-JUR-UNION", domain.ImportManifest, "SYN-PROC-UNION-IMPORT"),
+		requiredRule(t, "SYN-JUR-SG", domain.ImportManifest, "SYN-PROC-SG-IMPORT"),
+		requiredRule(t, "SYN-JUR-OPEN", domain.ImportManifest, "SYN-PROC-OPEN-IMPORT"),
+	}}
+	parcels := &crossBorderDouble{parcels: []ports.CrossBorderParcel{
+		crossBorderParcel("SYN-PCL-DE", "CN", "DE"),
+		crossBorderParcel("SYN-PCL-US", "CN", "US"),
+	}}
+	coverages := &coveragesInForceDouble{inForce: map[string]domain.JurisdictionCoverage{
+		"SYN-JUR-UNION": coverageOf(t, "SYN-JUR-UNION", "DE", "FR"),
+		"SYN-JUR-SG":    coverageOf(t, "SYN-JUR-SG", "SG"),
+	}}
+	listed := listPending(t, pendingHandlerWithCoverages(t, rules, parcels, &caseDirectionsDouble{}, coverages), 50)
+	if !coverages.askedAt.Equal(pendingCaseAt) {
+		t.Fatalf("覆盖问的是 %v，要此刻 %v", coverages.askedAt, pendingCaseAt)
+	}
+	if len(listed.Rows) != 2 {
+		t.Fatalf("要两行（各一件的进口一侧）：%+v", listed.Rows)
+	}
+	byParcel := map[string][]application.PendingCaseCandidate{}
+	for _, row := range listed.Rows {
+		byParcel[row.Parcel] = row.Candidates
+	}
+	germany := byParcel["SYN-PCL-DE"]
+	if len(germany) != 2 || germany[0].Jurisdiction != "SYN-JUR-UNION" || !germany[0].CoverageRegistered ||
+		germany[1].Jurisdiction != "SYN-JUR-OPEN" || germany[1].CoverageRegistered {
+		t.Fatalf("发往 DE：要覆盖到它的那个辖区加没登覆盖的那个：%+v", germany)
+	}
+	states := byParcel["SYN-PCL-US"]
+	if len(states) != 1 || states[0].Jurisdiction != "SYN-JUR-OPEN" || states[0].CoverageRegistered {
+		t.Fatalf("发往 US：登了覆盖的两个辖区都不管它，只剩没登覆盖的：%+v", states)
+	}
+
+	allCovered := &requiredRulesDouble{rules: rules.rules[:2]}
+	listed = listPending(t, pendingHandlerWithCoverages(t, allCovered, parcels, &caseDirectionsDouble{}, coverages), 50)
+	if len(listed.Rows) != 1 || listed.Rows[0].Parcel != "SYN-PCL-DE" || listed.RequiredRules != 2 {
+		t.Fatalf("发往 US 的那件没有管得到它的规则，不该待建：%+v", listed)
+	}
+
+	failure := errors.New("SYN-COVERAGE-DOWN")
+	broken := pendingHandlerWithCoverages(t, rules, parcels, &caseDirectionsDouble{}, &coveragesInForceDouble{err: failure})
+	if _, err := broken.ListPendingCaseParcels(t.Context(), mustValue(t, domain.NewTenantID, "SYN-TENANT-01"), 50); !errors.Is(err, failure) {
+		t.Fatalf("覆盖读不动：err = %v", err)
 	}
 }

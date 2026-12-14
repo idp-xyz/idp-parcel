@@ -40,8 +40,12 @@ func init() {
 			if err != nil {
 				return customsPendingCasesWiring{}, err
 			}
+			coverages, err := ccpostgres.NewJurisdictionCoverages(sources.db)
+			if err != nil {
+				return customsPendingCasesWiring{}, err
+			}
 			pending, err := ccapplication.NewListPendingCaseParcelsHandler(ccapplication.ListPendingCaseParcelsDeps{
-				Rules: rules, Parcels: parcels, Cases: cases,
+				Rules: rules, Parcels: parcels, Cases: cases, Coverages: coverages, Clock: systemClock{},
 			})
 			if err != nil {
 				return customsPendingCasesWiring{}, err

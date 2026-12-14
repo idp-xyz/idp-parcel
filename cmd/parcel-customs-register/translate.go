@@ -42,6 +42,7 @@ const (
 	commandDutyPaymentGateRule       = "duty-payment-gate-rule"
 	commandWeightDiscrepancyGateRule = "weight-discrepancy-gate-rule"
 	commandCaseRequirement           = "case-requirement"
+	commandJurisdictionCoverage      = "jurisdiction-coverage"
 	commandCandidatePort             = "candidate-port"
 	commandDeclarationPath           = "declaration-path"
 	commandRegulatoryCredential      = "regulatory-credential"
@@ -57,7 +58,7 @@ var allCommands = []string{
 	commandInterpretationRule,
 	commandObligationCatalog, commandObligationItem,
 	commandGateCatalog, commandGateFinding, commandDutyPaymentGateRule, commandWeightDiscrepancyGateRule,
-	commandCaseRequirement,
+	commandCaseRequirement, commandJurisdictionCoverage,
 	commandCandidatePort, commandDeclarationPath,
 	commandRegulatoryCredential, commandDutyCollaboration, commandDutyPaymentVerification,
 	commandNodeZone,
@@ -198,6 +199,14 @@ func commandFor(command string, raw []byte) (dispatchFunc, error) {
 		}
 		return configured(func(ctx context.Context, registrar registrar) (application.CaseConfigurationOutcome, error) {
 			return registrar.requirements.Handle(ctx, translated)
+		}), nil
+	case commandJurisdictionCoverage:
+		translated, err := registrationjson.JurisdictionCoverageFromJSON(raw)
+		if err != nil {
+			return nil, err
+		}
+		return configured(func(ctx context.Context, registrar registrar) (application.CaseConfigurationOutcome, error) {
+			return registrar.coverages.Handle(ctx, translated)
 		}), nil
 	case commandCandidatePort:
 		translated, err := registrationjson.CandidatePortFromJSON(raw)

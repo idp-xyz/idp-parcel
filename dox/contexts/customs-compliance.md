@@ -89,7 +89,7 @@
 **案件与申报单元**
 
 - 建案时固定监管辖区、进出口方向、监管程序和法定义务范围；这些要素不得原地改，变了就另建案件。
-- 是否要求建案由登记的建案要求规则定；「不要求建案」也要带依据登记，未登记是未决。建案只走运营决定、不自动建；已受理的跨境包裹（寄收两国不同）里，有答要建案规则的那一侧还不在任何案件里的，列为待建清关单——辖区与国家之间没有对照册，同一方向的几条规则都作候选，由人按国家选。
+- 是否要求建案由登记的建案要求规则定；「不要求建案」也要带依据登记，未登记是未决。建案只走运营决定、不自动建；已受理的跨境包裹（寄收两国不同）里，有答要建案规则的那一侧还不在任何案件里的，列为待建清关单。一个辖区管哪些国家 / 地区由辖区覆盖登记：按（辖区，起点）登不可覆盖的版本，名单整份报、码取自产品内置目录（不要求租户启用），成员有增减就登一版起点更晚的。此刻生效的那一版不含这一侧国家的辖区，它的规则不作候选；没登覆盖的辖区照旧作候选并标明没登，由人核对。覆盖只收窄候选，不挡建案。
 - 案件与提交版本都保存参与方角色快照；后续资格变化不覆盖历史快照。
 - 建案时在同一事务内取案件单据号（类型 `CUSTOMS_CASE`）；租户没登单据编号时区时照常建案、不带号，记下原因。
 
@@ -174,14 +174,14 @@
 | 运营决定 | `/customs-cases` `/customs-declaration-submissions` `/customs-submission-authorizations` `/customs-case-closures` `/customs-readiness-registrations` `/customs-readiness-revocations`（认提交申报那一种决定） `/customs-closure-obligation-catalog-registrations` `/customs-closure-obligation-registrations`（认关闭清关单那一种决定） `/customs-release-gate-verifications` `/customs-internal-restrictions` `/customs-internal-restriction-decisions` `/customs-regulatory-restrictions` `/customs-regulatory-restriction-releases` `/customs-regulatory-credential-manual-registrations` |
 | 线下递交标记 `/customs-declaration-manual-lodgements`：没有对接报关行时，一版申报在线下递交后记一笔；落的是与系统发送同一种发送事实、守同一组门（尝试仍待发送、单元仍就绪且授权仍有效），结果恒为待确认，必带递交凭据，递交人与凭据另记留痕。外部舱单引用的手工首登与版本推进 `/customs-external-manifest-reference-manual-registrations` `/customs-external-manifest-reference-revision-manual-registrations`：同一只编排、同一条引用（一份舱单一条，不因谁录的分成两条），承运商由录入的人指名，必带原件，每版另记留痕。集成客户端送入（外部结果另有手工录入口 `/customs-external-result-manual-registrations`：关务人员照回执录入，进同一只接收编排，必带所凭原件，录入人与原件记在结果上、不进内容指纹；来源标识由服务端加 `MANUAL/` 前缀，与接口来的各自成行） | `/customs/external-results` `/customs/technical-receipts` `/customs-regulatory-credential-registrations` `/customs/external-manifest-references` `/customs/external-manifest-reference-revisions` |
 | 动作准入 | `/customs-action-admission-judgements` `/customs-unadmitted-objects` |
-| 登记 | `/customs-case-requirement-registrations` `/customs-interpretation-rule-registrations` `/customs-gate-catalog-registrations` `/customs-duty-payment-gate-rule-registrations` `/customs-weight-discrepancy-gate-rule-registrations` `/customs-candidate-port-registrations` `/customs-declaration-path-registrations` `/customs-node-zone-registrations` `/customs-duty-collaboration-registrations` `/customs-duty-payment-verification-registrations` |
-| 查阅 | `/customs-pending-case-parcels`（待建清关单） `/customs-case-records` `/customs-submission-records` `/customs-external-result-records` `/customs-external-manifest-reference-records` `/customs-case-registers` `/customs-compliance-rules` `/customs-gate-conditions` `/customs-gate-rules`（`registry` 分税费付款、毛重差异） `/customs-ports-paths`（`registry` 分口岸、申报路径、节点关务区域） `/customs-credentials` `/customs-duty-collaborations` `/customs-duty-verifications` |
+| 登记 | `/customs-case-requirement-registrations` `/customs-jurisdiction-coverage-registrations` `/customs-interpretation-rule-registrations` `/customs-gate-catalog-registrations` `/customs-duty-payment-gate-rule-registrations` `/customs-weight-discrepancy-gate-rule-registrations` `/customs-candidate-port-registrations` `/customs-declaration-path-registrations` `/customs-node-zone-registrations` `/customs-duty-collaboration-registrations` `/customs-duty-payment-verification-registrations` |
+| 查阅 | `/customs-pending-case-parcels`（待建清关单） `/customs-jurisdiction-coverages` `/customs-case-records` `/customs-submission-records` `/customs-external-result-records` `/customs-external-manifest-reference-records` `/customs-case-registers` `/customs-compliance-rules` `/customs-gate-conditions` `/customs-gate-rules`（`registry` 分税费付款、毛重差异） `/customs-ports-paths`（`registry` 分口岸、申报路径、节点关务区域） `/customs-credentials` `/customs-duty-collaborations` `/customs-duty-verifications` |
 
 没有启用接入渠道时，这些口答 `ACCESS_CHANNEL_NOT_CONFIGURED`。申报提交、线下递交标记与外部结果接收（接口与人工录入两路）答未受理时带 `cause`（一句中文）与指得到的 `field`（线格式字段名）。
 
 后台（`cmd/parcel-dispatch`）：申报发送消费者经登记的通道发出`已登记待发送`的尝试；结算采纳资金事实后重新派生税费付款核对；出发前门禁重问；为 `network-routing` 提供关务适用性判断。
 
-离线口：`cmd/parcel-customs-register`，运营在数据库网络内手跑，不监听端口，输入是 JSON 文件。登记就绪判断与提交授权（含撤销）、解释规则、关闭义务目录与明细、门禁目录与明细、税费付款门禁规则、毛重差异门禁规则、建案要求规则、口岸、申报路径、监管凭证、税费付款协作事项与核对、节点关务区域、申报发送通道。门禁逐项认定、提交授权撤销与申报发送通道只有这一路，其余各有在线口，收同一份载荷。
+离线口：`cmd/parcel-customs-register`，运营在数据库网络内手跑，不监听端口，输入是 JSON 文件。登记就绪判断与提交授权（含撤销）、解释规则、关闭义务目录与明细、门禁目录与明细、税费付款门禁规则、毛重差异门禁规则、建案要求规则、辖区覆盖、口岸、申报路径、监管凭证、税费付款协作事项与核对、节点关务区域、申报发送通道。门禁逐项认定、提交授权撤销与申报发送通道只有这一路，其余各有在线口，收同一份载荷。
 
 **有用例代码、但没有接进任何进程的**（`cmd/` 下非测试代码里找不到构造点）：后续申报动作与替代（`ManageFollowUpHandler`）、原案内更正（`CorrectDeclarationHandler`）、处置执行核对（`VerifyDispositionHandler`）、凭证门禁判断（`RecordCredentialGateHandler`、`JudgeCredentialApplicabilityHandler`）。合规判断只有领域类型 `ComplianceJudgment`，没有用例。上面「规则」里属于这几块的句子，眼下没有生产入口能触发。
 

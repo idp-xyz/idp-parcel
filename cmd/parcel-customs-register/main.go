@@ -9,7 +9,8 @@
 // 随之落定，历史区间不接受追改）；关闭义务与门禁前置条件各分目录与明细两个命令——
 // 「目录登记了但清单空」是必须登得出来的一格，与「未登记」含义相反；建案要求规则
 // （case-requirement）挡的是建案链第一步那堵 EstablishCaseUndecided 墙，「不要求建案」
-// 也必须带依据登记，未登记是未决不是「不要求」；口岸目录与申报路径目录（candidate-port /
+// 也必须带依据登记，未登记是未决不是「不要求」；辖区覆盖（jurisdiction-coverage）按（辖区，生效起点）登记一个辖区覆盖哪些
+// 国家 / 地区，改名单是登一版起点更晚的新版；口岸目录与申报路径目录（candidate-port /
 // declaration-path，票 admin-remainder-mechanism-batch/03）按（键，生效起点）登记版本，
 // 代数同解释规则；监管凭证（regulatory-credential，票 sa-cc/07）是不可变版本，同身份换
 // 期限 / 持有人 / 额度全是冲突——那是另一张凭证。税费付款协作与核对族（duty-collaboration /
@@ -71,6 +72,7 @@ const (
 type registrar struct {
 	configurations     *application.RegisterCaseConfigurationHandler
 	requirements       *application.RegisterCaseRequirementRuleHandler
+	coverages          *application.RegisterJurisdictionCoverageHandler
 	portsPaths         *application.RegisterPortsPathsHandler
 	credentials        *application.RegisterCredentialHandler
 	dutyReconciliation *application.DutyPaymentReconciliationHandler
@@ -263,6 +265,15 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	})
 	requirementHandler := application.NewRegisterCaseRequirementRuleHandler(
 		application.RegisterCaseRequirementRuleDeps{Rules: requirements, View: requirementView})
+	coverages, err := adapter.NewJurisdictionCoverages(db)
+	if err != nil {
+		return none, fmt.Errorf("构造辖区覆盖册：%w", err)
+	}
+	coverageHandler, err := application.NewRegisterJurisdictionCoverageHandler(
+		application.RegisterJurisdictionCoverageDeps{Coverages: coverages, Versions: coverages})
+	if err != nil {
+		return none, fmt.Errorf("构造辖区覆盖登记编排：%w", err)
+	}
 	gate, err := enablement.Gate(db)
 	if err != nil {
 		return none, fmt.Errorf("构造启用范围的门：%w", err)
@@ -305,6 +316,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 		channels:           application.NewRegisterDeclarationChannelHandler(sends, systemClock{}),
 		configurations:     configurations,
 		requirements:       requirementHandler,
+		coverages:          coverageHandler,
 		portsPaths:         portsPathsHandler,
 		credentials:        credentialHandler,
 		dutyReconciliation: dutyReconciliationHandler,

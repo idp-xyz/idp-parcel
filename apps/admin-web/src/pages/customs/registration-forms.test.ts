@@ -1,7 +1,13 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { buildGuidedPayload, guidedValuesOf, initialGuidedValues, type GuidedFormValues } from '../../components/guided-form/guided-forms';
+import {
+  buildGuidedPayload,
+  guidedValuesAfterChange,
+  guidedValuesOf,
+  initialGuidedValues,
+  type GuidedFormValues,
+} from '../../components/guided-form/guided-forms';
 import { customsRegistrationForm, emptyCustomsFormChoices, nodeZoneNextVersionValues, type CustomsFormKind } from './registration-forms';
 import { registrationFormHints, registrationSnapshotHints, registrationTitles } from './presentation';
 
@@ -17,6 +23,7 @@ const allKinds: CustomsFormKind[] = [
   'node-zone',
   'interpretation-rule',
   'case-requirement',
+  'jurisdiction-coverage',
   'gate-catalog',
   'duty-payment-gate-rule',
   'weight-discrepancy-gate-rule',
@@ -120,7 +127,7 @@ test('没有种子的写法手搭一份：按核对结果放过的税费、带�
   covered.add('duty-payment-verification');
 });
 
-test('十一个口都有一份经表单装回原样', () => {
+test('每个口都有一份经表单装回原样', () => {
   deepEqual([...covered].sort(), [...allKinds].sort());
 });
 
@@ -220,4 +227,37 @@ test('网点关务区域照这一版改出新版：网点与区域照抄，从�
   });
   ok(filled.ok);
   if (filled.ok) deepEqual(filled.payload, { nodeRef: 'SYN-NODE-A', zoneRef: 'SYN-ZONE-CN', appliesFrom });
+});
+
+// Covers: 辖区覆盖——选国家组把成员填进名单（国家组本身不进报文），填进来的照样能增删；名单空着不让提交。
+test('辖区覆盖按国家组填名单，报文里只有名单', () => {
+  const choices = {
+    ...emptyCustomsFormChoices,
+    countryGroups: [{ value: 'SYN-GROUP', label: '合成国家组', members: ['DE', 'FR'] }],
+  };
+  const form = customsRegistrationForm('jurisdiction-coverage', choices);
+  const start = {
+    ...initialGuidedValues(form.fields),
+    jurisdictionRef: 'SYN-FRESH-JUR-UNION',
+    appliesFrom: '2026-01-01T00:00:00Z',
+    basis: 'SYN-FRESH-BASIS-UNION',
+  };
+  const empty = buildGuidedPayload(form, start);
+  ok(!empty.ok, '名单空着不该装得出来');
+
+  const filled = guidedValuesAfterChange(form.fields, start, 'countryGroup', 'SYN-GROUP');
+  const built = buildGuidedPayload(form, filled);
+  ok(built.ok, JSON.stringify(built));
+  if (built.ok) {
+    deepEqual(built.payload, {
+      jurisdictionRef: 'SYN-FRESH-JUR-UNION',
+      countries: ['DE', 'FR'],
+      appliesFrom: '2026-01-01T00:00:00Z',
+      basis: 'SYN-FRESH-BASIS-UNION',
+    });
+  }
+  // 认不出的国家组什么都不带，已填的名单不动。
+  deepEqual(guidedValuesAfterChange(form.fields, filled, 'countryGroup', 'NOPE').countries, filled.countries);
+  // 没有国家组可挑时不摆这一格。
+  equal(customsRegistrationForm('jurisdiction-coverage', emptyCustomsFormChoices).fields.some((field) => field.path === 'countryGroup'), false);
 });

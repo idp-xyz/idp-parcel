@@ -32,7 +32,7 @@
 | `parcel-network-register` | 版本化网络目录：服务区域、日历、线路、路由策略；可采用随产品发布的参考配置 |
 | `parcel-node-operations-register` | 送站预报有效时窗及其收口、当前有效实测形态的采用 |
 | `parcel-transport-register` | 周期安排、具体班次、容量池 |
-| `parcel-customs-register` | 关务案件配置：就绪判断、提交授权、解释规则、关闭义务、门禁前置条件、建案要求规则、口岸与申报路径目录、监管凭证、税费付款协作与核对 |
+| `parcel-customs-register` | 关务案件配置：就绪判断、提交授权、解释规则、关闭义务、门禁前置条件、建案要求规则、辖区覆盖、口岸与申报路径目录、监管凭证、税费付款协作与核对 |
 | `parcel-ve-register` | 追踪与异常目录：里程碑映射、分诊规则、通知策略、索赔资格与授权、披露策略、异常披露规则、信号规则；索赔材料收讫 |
 | `parcel-pricing-register` | 价卡与计价参考序列的登记快照；序列版本复核 |
 | `parcel-pricing-feed` | 来源连接器绑定；按绑定抓一次序列取值 |

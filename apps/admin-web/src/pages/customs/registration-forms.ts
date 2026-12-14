@@ -31,9 +31,28 @@ export interface CustomsFormChoices {
   weightUnits: readonly GuidedSelectOption[];
   /** 放行检查项目里已登的监管程序。 */
   boundaries: readonly GuidedSelectOption[];
+  /** 基础数据目录里的全部国家 / 地区，不论启用没有：辖区覆盖哪些国家是辖区的事实，不是租户做哪国生意。 */
+  catalogueCountries: readonly GuidedSelectOption[];
+  /** 随产品发布的国家组，连同成员，给辖区覆盖成批填名单用。 */
+  countryGroups: readonly CountryGroupChoice[];
+  /** 建案要求规则里已经出现过的辖区。 */
+  jurisdictions: readonly GuidedSelectOption[];
 }
 
-export const emptyCustomsFormChoices: CustomsFormChoices = { countries: [], ports: [], nodes: [], weightUnits: [], boundaries: [] };
+export interface CountryGroupChoice extends GuidedSelectOption {
+  members: readonly string[];
+}
+
+export const emptyCustomsFormChoices: CustomsFormChoices = {
+  countries: [],
+  ports: [],
+  nodes: [],
+  weightUnits: [],
+  boundaries: [],
+  catalogueCountries: [],
+  countryGroups: [],
+  jurisdictions: [],
+};
 
 function codes(values: readonly string[], scope?: string): GuidedSelectOption[] {
   return values.map((value) => ({ value, label: labelFor(value, scope) }));
@@ -173,6 +192,40 @@ export function customsRegistrationForm(kind: CustomsFormKind, choices: CustomsF
               { value: 'false', label: '不用立' },
             ],
           },
+          text('basis', '依据'),
+        ],
+      };
+    case 'jurisdiction-coverage':
+      return {
+        fields: [
+          text('jurisdictionRef', '辖区', { suggestions: choices.jurisdictions, hint: '与「何时要立清关单」里写的辖区同一个写法' }),
+          // 国家组只是填名单的省事办法，不进报文：成员照登记这一刻的名单落进下面各行，之后国家组变了不会带着这一版变。
+          ...(choices.countryGroups.length > 0
+            ? [
+                {
+                  path: 'countryGroup',
+                  label: '按国家组填名单',
+                  kind: 'select',
+                  local: true,
+                  options: choices.countryGroups,
+                  hint: '选一个国家组，它的成员就填进下面的名单；填进来的照样能增删',
+                  fills: (value: string) => {
+                    const group = choices.countryGroups.find((candidate) => candidate.value === value);
+                    return group ? { countries: group.members.map((code) => ({ country: code })) } : undefined;
+                  },
+                } satisfies GuidedFieldSpec,
+              ]
+            : []),
+          {
+            path: 'countries',
+            label: '覆盖的国家 / 地区',
+            kind: 'rows',
+            required: true,
+            rowLabel: '国家 / 地区',
+            itemPath: 'country',
+            rowFields: [text('country', '国家 / 地区', { suggestions: choices.catalogueCountries, placeholder: '两位代码，如 DE' })],
+          },
+          { ...appliesFrom, label: '从何时起' },
           text('basis', '依据'),
         ],
       };

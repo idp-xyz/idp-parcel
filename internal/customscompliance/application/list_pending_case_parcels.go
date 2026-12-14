@@ -20,16 +20,19 @@ const (
 )
 
 // PendingCaseCandidate 是一条可用来建这张清关单的规则：辖区与监管程序，取自答要建案的建案要求规则。
+// CoverageRegistered 为真即这个辖区登了覆盖、且此刻生效的那一版覆盖这一侧的国家；为假即辖区没登覆盖，这条规则管不管
+// 这个国家要人自己核对。
 type PendingCaseCandidate struct {
-	Jurisdiction string
-	Procedure    string
-	Basis        string
+	Jurisdiction       string
+	Procedure          string
+	Basis              string
+	CoverageRegistered bool
 }
 
-// PendingCaseParcel 是待建清关单的一行：一件跨境包裹在一个方向上还没有清关单，而那个方向有答要建案的规则。
+// PendingCaseParcel 是待建清关单的一行：一件跨境包裹在一个方向上还没有清关单，而那个方向有管得到这一侧国家的答要建案的规则。
 //
-// 规则按辖区立键，而辖区与国家之间没有登记册，这一侧该用哪条规则只能由人对着国家选：Candidates 是这个方向上全部答要建案的
-// 规则，只有一条时就是它。按辖区名猜国家是替租户拟对照表。
+// 规则按辖区立键，辖区管哪些国家由辖区覆盖册答：登了覆盖的辖区只对它覆盖的国家作候选；没登覆盖的辖区无从排除，照旧作候选、
+// 由人对着国家选。按辖区名猜国家是替租户拟对照表。一侧的候选全被覆盖排除了，这一侧就不待建。
 type PendingCaseParcel struct {
 	ShipmentRequest string
 	DocumentNumber  string
@@ -55,19 +58,21 @@ type PendingCaseParcels struct {
 }
 
 type ListPendingCaseParcelsDeps struct {
-	Rules   ports.RequiredCaseRuleView
-	Parcels ports.CrossBorderParcelSource
-	Cases   ports.ParcelCaseDirectionView
+	Rules     ports.RequiredCaseRuleView
+	Parcels   ports.CrossBorderParcelSource
+	Cases     ports.ParcelCaseDirectionView
+	Coverages ports.JurisdictionCoverageInForce
+	Clock     ports.Clock
 }
 
 // ListPendingCaseParcelsHandler 列待建清关单（UC-CC-001 的前一步）：当前已接受、寄收两国不同、有一侧的建案要求规则答要建案、
-// 而这一侧还不在任何清关单里的包裹。只读，不建案——建案仍走运营决定「建立清关单」，那一只自己再判一遍要不要建、幂等与范围冲突。
+// 而这一侧还不在任何清关单里的包裹。「有一侧的规则」按辖区覆盖册此刻生效的各版收窄到管得到那一侧国家的规则。只读，不建案——建案仍走运营决定「建立清关单」，那一只自己再判一遍要不要建、幂等与范围冲突。
 type ListPendingCaseParcelsHandler struct {
 	deps ListPendingCaseParcelsDeps
 }
 
 func NewListPendingCaseParcelsHandler(deps ListPendingCaseParcelsDeps) (*ListPendingCaseParcelsHandler, error) {
-	if deps.Rules == nil || deps.Parcels == nil || deps.Cases == nil {
+	if deps.Rules == nil || deps.Parcels == nil || deps.Cases == nil || deps.Coverages == nil || deps.Clock == nil {
 		return nil, fmt.Errorf("%w: list pending case parcels", ErrNilDependency)
 	}
 	return &ListPendingCaseParcelsHandler{deps: deps}, nil
@@ -87,17 +92,18 @@ func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 	if err != nil {
 		return PendingCaseParcels{}, fmt.Errorf("list pending case parcels: required rules: %w", err)
 	}
-	candidates := map[domain.ManifestDirection][]PendingCaseCandidate{}
-	for _, rule := range rules {
-		candidates[rule.Direction] = append(candidates[rule.Direction], PendingCaseCandidate{
-			Jurisdiction: rule.Jurisdiction.String(),
-			Procedure:    rule.Procedure.String(),
-			Basis:        rule.Judgment.Basis,
-		})
-	}
 	result := PendingCaseParcels{Rows: []PendingCaseParcel{}, RequiredRules: len(rules)}
 	if len(rules) == 0 {
 		return result, nil
+	}
+	// 覆盖读不动整次报错：照没登覆盖列出来，会把本该排除的规则当候选交给人。
+	coverages, err := handler.deps.Coverages.JurisdictionCoveragesInForce(ctx, tenant, handler.deps.Clock.Now())
+	if err != nil {
+		return PendingCaseParcels{}, fmt.Errorf("list pending case parcels: jurisdiction coverages: %w", err)
+	}
+	candidates := pendingCaseCandidates{byDirection: map[domain.ManifestDirection][]ports.CaseRequirementRuleEntry{}, coverages: coverages}
+	for _, rule := range rules {
+		candidates.byDirection[rule.Direction] = append(candidates.byDirection[rule.Direction], rule)
 	}
 
 	pending, olderUnscanned, err := handler.scanNewestWindow(ctx, tenant, candidates)
@@ -124,7 +130,7 @@ func (handler *ListPendingCaseParcelsHandler) ListPendingCaseParcels(
 func (handler *ListPendingCaseParcelsHandler) scanNewestWindow(
 	ctx context.Context,
 	tenant domain.TenantID,
-	candidates map[domain.ManifestDirection][]PendingCaseCandidate,
+	candidates pendingCaseCandidates,
 ) ([]PendingCaseParcel, bool, error) {
 	pending := []PendingCaseParcel{}
 	var olderThan *ports.CrossBorderParcelCursor
@@ -156,7 +162,11 @@ func (handler *ListPendingCaseParcelsHandler) scanNewestWindow(
 				{domain.ImportManifest, parcel.DeliveryCountry},
 			} {
 				// 出口、进口各自建案：一侧已在某张清关单里，那一侧就不再待建，另一侧照列。
-				if len(candidates[side.direction]) == 0 || slices.Contains(inCases[parcel.Parcel], side.direction) {
+				if slices.Contains(inCases[parcel.Parcel], side.direction) {
+					continue
+				}
+				applicable := candidates.forSide(side.direction, side.country)
+				if len(applicable) == 0 {
 					continue
 				}
 				pending = append(pending, PendingCaseParcel{
@@ -169,7 +179,7 @@ func (handler *ListPendingCaseParcelsHandler) scanNewestWindow(
 					SenderCountry:   parcel.SenderCountry,
 					DeliveryCountry: parcel.DeliveryCountry,
 					SubmittedAt:     parcel.SubmittedAt,
-					Candidates:      slices.Clone(candidates[side.direction]),
+					Candidates:      applicable,
 				})
 			}
 		}
@@ -183,4 +193,28 @@ func (handler *ListPendingCaseParcelsHandler) scanNewestWindow(
 		last := page[len(page)-1]
 		olderThan = &ports.CrossBorderParcelCursor{SubmittedAt: last.SubmittedAt, ShipmentRequest: last.ShipmentRequest, Parcel: last.Parcel}
 	}
+}
+
+// pendingCaseCandidates 是一次查阅里用来挑候选的两样：各方向答要建案的规则，与各辖区此刻生效的覆盖。
+type pendingCaseCandidates struct {
+	byDirection map[domain.ManifestDirection][]ports.CaseRequirementRuleEntry
+	coverages   map[string]domain.JurisdictionCoverage
+}
+
+// forSide 挑出一个方向上管得到某国的规则：辖区登了覆盖的，覆盖到这个国家才算；没登覆盖的无从排除，照旧算。
+func (candidates pendingCaseCandidates) forSide(direction domain.ManifestDirection, country string) []PendingCaseCandidate {
+	var applicable []PendingCaseCandidate
+	for _, rule := range candidates.byDirection[direction] {
+		coverage, registered := candidates.coverages[rule.Jurisdiction.String()]
+		if registered && !coverage.Covers(country) {
+			continue
+		}
+		applicable = append(applicable, PendingCaseCandidate{
+			Jurisdiction:       rule.Jurisdiction.String(),
+			Procedure:          rule.Procedure.String(),
+			Basis:              rule.Judgment.Basis,
+			CoverageRegistered: registered,
+		})
+	}
+	return applicable
 }

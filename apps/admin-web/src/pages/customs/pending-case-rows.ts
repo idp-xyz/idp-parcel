@@ -1,5 +1,6 @@
-// 待建清关单签的行与空态（纯函数，node:test 直接跑）。一行是一件包裹的一侧配一条可用规则：同一侧登了几条要建案的规则时各占
-// 一行，每行的「建立清关单」带的就是那一条——辖区与国家之间没有登记册，选哪条由人对着国家定，页面不猜。
+// 待建清关单签的行与空态（纯函数，node:test 直接跑）。一行是一件包裹的一侧配一条可用规则：同一侧有几条可用的规则时各占
+// 一行，每行的「建立清关单」带的就是那一条。读口已按辖区覆盖把管不到这一侧国家的规则去掉；辖区没登覆盖的规则去不掉，
+// 行上写明，由人对着国家核对，页面不猜。
 
 import type { PendingCaseParcelBody, PendingCaseParcelsResponseBody } from './api';
 import type { RegisterRow } from './register-rows';
@@ -21,10 +22,7 @@ export function pendingCaseRows(parcels: readonly PendingCaseParcelBody[]): Regi
         country: parcel.country,
         jurisdiction: candidate.jurisdiction,
         procedure: candidate.procedure,
-        candidates:
-          parcel.candidates.length > 1
-            ? `这一侧登了 ${parcel.candidates.length} 条要建清关单的规则，按${parcel.country}选对的那一条`
-            : '',
+        candidates: candidateNote(parcel, candidate),
         submittedAt: formatInstant(parcel.submittedAt),
         shipmentRequest: parcel.shipmentRequest,
         customer: parcel.customer,
@@ -32,6 +30,14 @@ export function pendingCaseRows(parcels: readonly PendingCaseParcelBody[]): Regi
       },
     })),
   );
+}
+
+/** 「规则」那一格：辖区登了覆盖的不用再核；没登的说明要核什么；几条并列时说清是几条。 */
+function candidateNote(parcel: PendingCaseParcelBody, candidate: PendingCaseParcelBody['candidates'][number]): string {
+  const notes: string[] = [];
+  if (!candidate.coverageRegistered) notes.push(`这个辖区没登覆盖哪些国家，请核对它管不管${parcel.country}`);
+  if (parcel.candidates.length > 1) notes.push(`这一侧有 ${parcel.candidates.length} 条可用的规则，选对的那一条`);
+  return notes.join('；');
 }
 
 // 读口只扫最近受理的一批跨境运单；更早受理的没查到时，那几件不会因为刷新而出现，只能按包裹号去建。
