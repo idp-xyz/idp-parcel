@@ -8,6 +8,7 @@ import {
   profileSectionBasisOf,
   profileSectionOwnsPath,
   profileSections,
+  profileUpdateBasisOf,
   splitMissingBySection,
 } from './legal-entity-profile-sections';
 
@@ -94,4 +95,20 @@ test('来源单据按本区改动自动写一句', () => {
 test('读出卡的请求折成页面持有的编辑态，钉住公司', () => {
   deepEqual(profileSectionEditingOf('SYN-LE-01', { section: 'contacts', addRow: true }), { legalEntityId: 'SYN-LE-01', section: 'contacts', addRow: true });
   deepEqual(profileSectionEditingOf('SYN-LE-01', { section: 'invoicing' }), { legalEntityId: 'SYN-LE-01', section: 'invoicing', addRow: false });
+});
+
+// Covers: 整版保存的自动来源单据——只动一区用那一区的写法（点得出改了哪几处），动了几区按页面次序点出区名，没改也写一句。
+test('整版保存的来源单据：一区点出改动，几区点出区名', () => {
+  const oneSection = comparison([
+    change({ group: '公司概况', field: '法律形式', kind: 'added' }),
+    change({ group: '地址信息', field: '注册地址', kind: 'unchanged' }),
+  ]);
+  equal(profileUpdateBasisOf(oneSection), '更新公司概况：新增 法律形式');
+  const several = comparison([
+    change({ group: '收款账户', field: '收款账户 · 人民币（CNY） 6222', kind: 'added', subject: '收款账户 · 人民币（CNY） 6222' }),
+    change({ group: '公司联系方式', field: '公司电话', kind: 'modified' }),
+    change({ group: '公司概况', field: '法律形式', kind: 'added' }),
+  ]);
+  equal(profileUpdateBasisOf(several), '更新公司资料：公司概况、代表人、地址与联系方式、收款账户');
+  equal(profileUpdateBasisOf(comparison([change({ group: '联系人', field: '姓名', kind: 'unchanged' })])), '更新公司资料：尚无改动');
 });

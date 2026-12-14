@@ -166,39 +166,16 @@ function viewStateOf(
 }
 
 /**
- * 「资料版本」分区折着时标题后的一句：当前第几版、哪天起生效、共几版（票 company-subject-ux/13 第 2 条）。
- * 哪一格没读到就不说那一格，一格都没有就不给摘要——不拿「第 ? 版」占位。
- */
-function profileVersionsSummary(
-  effective: { revision: number; effectiveFrom: string } | undefined,
-  total: number | undefined,
-): ReactNode {
-  const parts: ReactNode[] = [];
-  if (effective) {
-    parts.push(
-      <Fragment key="effective">
-        {profileRevisionLabel(effective.revision)} · <Instant value={effective.effectiveFrom} precision="day" /> 起生效
-      </Fragment>,
-    );
-  }
-  if (total !== undefined) parts.push(<Fragment key="total">共 {total} 版</Fragment>);
-  if (parts.length === 0) return undefined;
-  return parts.map((part, index) => (
-    <Fragment key={index}>
-      {index > 0 ? ' · ' : null}
-      {part}
-    </Fragment>
-  ));
-}
-
-/**
- * 对象页按分区版式摆（票 company-subject-ux/13）：概要、联系人、资料版本（默认折起）、登记记录（默认折起）、关联一页纵排，
- * 签成锚点栏。
+ * 对象页按分签摆：概要、联系人、资料版本、登记记录、关联各是一签，一次只显一签。概要是当前生效的那一版资料；另外三签
+ * 是两份历史与一份「被谁用着」，各是各的事，摆在一页上纵向滚要翻好几屏，而签栏长得与别的对象页一样、点了却只是滚动。
+ * 历史与关联的读口也因此等点到那一签才问。
  *
  * 编辑态（票 company-subject-section-edit/03，参考 Fiori 对象页的显示态 / 编辑态）：由地址上的 `?edit=profile` 决定（调用方
- * 判好传进来，进出经 onEnterProfileEdit / onExitProfileEdit 改地址），概要分区换成整张表单，「保存 / 取消」钉在模板的页脚动作条；页头的
- * 「更新公司资料」与「更多」收起，联系人分区只留一句指路，分区就地编辑的按钮也收起——一次只有一个编辑态。落册后报 toast、
- * 回到显示态，并把资料版本分区按钥匙重挂让版本历史重读。不是模态，所以「返回列表」与表单里的站内链接要离开时先问一句。
+ * 判好传进来，进出经 onEnterProfileEdit / onExitProfileEdit 改地址），概要签的卡换成可填的，联系人签换成表单的联系人那一组
+ * ——查看时在哪一签，改的时候就在哪一签，两签合起来是一张表单、一起存。「保存 / 取消」钉在模板的页脚动作条，保存前的
+ * 核对是一个对话框；页头的「更新公司资料」与「更多」收起，各卡就地编辑的按钮也收起——一次只有一个编辑态。别的签照常
+ * 能看，概要与联系人两签这时不随切签卸载。落册后报 toast、回到显示态，并把资料版本签
+ * 按钥匙重挂让版本历史重读。不是模态，所以「返回列表」与表单里的站内链接要离开时先问一句。
  */
 export function LegalEntityDetailPage({
   legalEntityId,
@@ -234,11 +211,13 @@ export function LegalEntityDetailPage({
   const mayWrite = grant.mayWrite;
   const viewState = viewStateOf(listAnswer, row, retry, mayWrite);
   useWithdrawMissingObject(viewState.kind === 'empty');
-  // 编辑态落册的次数：资料版本分区按它重挂，让版本历史重读。
+  // 编辑态落册的次数：资料版本签按它重挂，让版本历史重读。
   const [headerLanded, setHeaderLanded] = useState(0);
-  // 页脚动作条的槽位：模板挂上后表单把「保存 / 取消」portal 进去；联系人分区的槽位同理，装表单的联系人那一组（票 04）。
+  // 页脚动作条的槽位：模板挂上后表单把「保存 / 取消」portal 进去；联系人签的槽位同理，装表单的联系人那一组。
   const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
   const [contactsSlot, setContactsSlot] = useState<HTMLElement | null>(null);
+  // 编辑态下右栏让给表单的「本次修改」（ProfileEditMode 的 changesSlot）：查看用的提醒与联系人这时帮不上手。
+  const [changesSlot, setChangesSlot] = useState<HTMLElement | null>(null);
   // 查看者拿着编辑态地址进来（票 05）：授予已答出、明确没有写授予时把编辑键清掉（替换地址，不压历史）。加载期不动。
   useEffect(() => {
     if (profileEditing && grant.settled && !grant.mayWrite) onExitProfileEdit();
@@ -302,7 +281,7 @@ export function LegalEntityDetailPage({
       identifier={row ? (row.partyNameKnown ? row.partyName : partyNameUnknownNote) : legalEntityId}
       status={row ? <StatusPill code={row.status} /> : undefined}
       avatar={row ? <CompanyLogoMark logo={profileBody?.effectiveRevision?.logo} name={row.partyNameKnown ? row.partyName : undefined} fit /> : undefined}
-      aside={row ? <LegalEntityAside row={row} profile={profileBody} references={references} /> : undefined}
+      aside={row ? editing ? <div ref={setChangesSlot} /> : <LegalEntityAside row={row} profile={profileBody} references={references} /> : undefined}
       headerActions={
         <>
           {row && !editing ? (
@@ -369,6 +348,8 @@ export function LegalEntityDetailPage({
           ? [
               {
                 id: 'summary',
+                // 编辑时这一签不随切签卸载：人去「关联」「资料版本」查一眼再回来，填了一半的表单还在。
+                keepMounted: editing,
                 // 读出撑满模板的内容列，卡按自己的宽度排一列或两列（legal-entity-profile-readout.css 的容器查询），
                 // 与详情栏同一规矩：不设上限，宽度归容器定。
                 content: editing ? (
@@ -378,6 +359,8 @@ export function LegalEntityDetailPage({
                       legalEntityId={row.legalEntityId}
                       footerSlot={footerSlot}
                       contactsSlot={contactsSlot}
+                      changesSlot={changesSlot}
+                      onShowTab={setTab}
                       onLanded={(sent) => {
                         addToast({
                           type: 'success',
@@ -401,11 +384,14 @@ export function LegalEntityDetailPage({
               {
                 id: 'contacts',
                 count: contactCount,
+                // 编辑时不随切签卸载：槽位得一直在，表单的联系人那一组才有处落。
+                keepMounted: editing,
                 content: (
                   <section className="bg-idpxyz-bg p-5">
                     {editing ? (
-                      // 编辑态：表单的联系人那一组经 portal 落在这里（ProfileEditMode 的 contactsSlot），分区里改分区的事。
-                      <div ref={setContactsSlot} />
+                      // 编辑态：表单的联系人那一组落在这里（ProfileEditMode 的 contactsSlot）——查看时在哪一签，改的时候就在哪一签。
+                      // 限宽：一位联系人点开是两列的格，撑满宽屏的话一格有八百多像素；概要签里可填的卡也就这么宽。
+                      <div ref={setContactsSlot} className="max-w-[60rem]" />
                     ) : (
                       <LegalEntityContactsSection query={profileQuery} onEdit={onEdit} editing={activeEditing} onEditEnd={onEditEnd} />
                     )}
@@ -415,9 +401,6 @@ export function LegalEntityDetailPage({
               {
                 id: 'profile-versions',
                 count: tabCounts.profileRevisions,
-                // 默认折起：版本历史与按日期查询都要取数，来对象页的人多数只看当前资料；折着时摘要那一句够判断要不要展开。
-                collapsed: true,
-                summary: profileVersionsSummary(profileBody?.effectiveRevision, tabCounts.profileRevisions),
                 content: (
                   <section className="bg-idpxyz-bg p-5">
                     <LegalEntityProfileSection
@@ -433,8 +416,6 @@ export function LegalEntityDetailPage({
               {
                 id: 'identity-revisions',
                 count: tabCounts.identityRevisions,
-                collapsed: true,
-                summary: tabCounts.identityRevisions !== undefined ? `共 ${tabCounts.identityRevisions} 笔` : undefined,
                 content: (
                   <section className="bg-idpxyz-bg p-5">
                     <RevisionHistorySection
@@ -449,8 +430,6 @@ export function LegalEntityDetailPage({
               {
                 id: 'related',
                 count: referenced ?? undefined,
-                // 可折叠但默认展开：关联是来对象页常看的一块，折起来的权利留给人。
-                collapsed: false,
                 content: (
                   <section className="bg-idpxyz-bg p-5">
                     <LegalEntityReferencesSection legalEntityId={row.legalEntityId} references={references} />
@@ -462,7 +441,7 @@ export function LegalEntityDetailPage({
       }
       activeTab={activeTab}
       onActiveTabChange={setTab}
-      layout="sections"
+      contentWidth="fluid"
       viewState={viewState}
     />
     <ConfirmDialog

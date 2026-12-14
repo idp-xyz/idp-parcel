@@ -117,9 +117,46 @@
   }
 }
 
-/* 三列只给联系人卡：一张卡最宽的一行是邮箱，三列各剩 21rem 多放得下常见长度；资料读出的地址与双语抬头放不下，仍两列。 */
+/* 再宽只给联系人卡多排几列：一张卡最宽的一行是邮箱，21rem 放得下常见长度，所以按 21rem 一列能排几列排几列
+   （66rem 时正好三列）——一位联系人就那么几行，卡跟着外框一路撑宽的话，宽屏上一张名片能有半个屏幕宽。
+   资料读出的地址与双语抬头 21rem 放不下，仍两列。 */
 @container legal-entity-profile (min-width: 66rem) {
   .legal-entity-contact-cards-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+  }
+}
+
+/* 概要的卡：窄时一栏到底；外框够宽时分左右两摞——左边「这家公司是谁」（公司概况、代表人与地址），右边「钱怎么走」
+   （税务与开票、收款账户），两摞各自往下排、互不对齐。不用两列栅格按行排：一行里两张卡高矮差得多（公司概况几格，
+   代表人与地址一长串），矮的那张下面会空出一大块。一栏到底的值列能有一千七百像素宽、标签与值对不上行，所以要分栏。
+   量的是外层那个 legal-entity-profile 容器（概要读出的外框）：这一层自己也是同名容器，容器查询不量自己，量到的是它
+   外面最近的那一个；外面没有同名容器的用法（按日期查旧版）一直是一栏。96rem 时每摞 47rem 多，收款账户表的 40rem
+   下限放得下。两摞以外的东西（联系人卡、资料维护提示）占整行。窄时两摞不成盒（display: contents），卡按文档序
+   一张接一张，与分栏时从左摞读到右摞是同一个次序。 */
+.legal-entity-readout-cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.legal-entity-readout-column {
+  display: contents;
+}
+
+@container legal-entity-profile (min-width: 96rem) {
+  .legal-entity-readout-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .legal-entity-readout-column {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .legal-entity-readout-cards > :not(.legal-entity-readout-column) {
+    grid-column: 1 / -1;
   }
 }

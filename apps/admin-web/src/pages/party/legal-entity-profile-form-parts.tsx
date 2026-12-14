@@ -66,8 +66,7 @@ export function ChangePreview({
       <div>
         <h3 className="type-section font-semibold text-idpxyz-textBright">这次改了什么</h3>
         <p className="mt-1 type-body leading-5 text-idpxyz-breadcrumb">
-          与{baselineQualifier}{profileRevisionLabel(current.revision)}相比。确认后登记为第 {nextRevision.trim() || '?'} 版，{effectiveFrom.replace('T', ' ')}（{timeZone}）起生效；
-          版本连不连续、国家对不对得上由服务端判。
+          与{baselineQualifier}{profileRevisionLabel(current.revision)}相比。确认后登记为第 {nextRevision.trim() || '?'} 版，{effectiveFrom.replace('T', ' ')}（{timeZone}）起生效。
           {basis !== undefined ? <>来源单据：<span className="font-mono text-idpxyz-text">{basis}</span>。</> : null}
         </p>
         {comparison.contactMatchingLimited ? (
@@ -102,8 +101,13 @@ export function ChangePreview({
   );
 }
 
+/** 一处改动的名字：联系人的带上是谁，别的就是那一格的名字。核对表与右栏的「本次修改」同一句。 */
+function changeLabelOf(field: ProfileFieldChange): string {
+  return field.contactKey ? `${field.subject}${field.detail ? `（${field.detail}）` : ''} · ${field.field}` : field.field;
+}
+
 function ChangeRow({ field }: { field: ProfileFieldChange }) {
-  const label = field.contactKey ? `${field.subject}${field.detail ? `（${field.detail}）` : ''} · ${field.field}` : field.field;
+  const label = changeLabelOf(field);
   return (
     <tr className="border-t border-idpxyz-border align-top">
       <td className="min-w-28 px-3 py-2">
@@ -117,5 +121,56 @@ function ChangeRow({ field }: { field: ProfileFieldChange }) {
         {field.after || '—'}
       </td>
     </tr>
+  );
+}
+
+/** 右栏「本次修改」最多列几处：这里是边改边看的提要，全表在保存前的核对那一步。 */
+const liveChangeLimit = 12;
+
+/**
+ * 编辑态下对象页右栏的「本次修改」（只在宽屏上有）：边改边看已经动了哪几处、还差哪几格必填，不用等点了保存才知道。
+ * 与保存前核对表读的是同一份比较，字也同一套（新增 / 修改 / 移除）。第一版没有上一版可比，只说还差什么。
+ */
+export function LiveChanges({
+  comparison,
+  missing,
+}: {
+  comparison: ProfileComparison | null;
+  missing: readonly { path: string; label: string }[];
+}) {
+  const changed = comparison?.fields.filter((field) => field.kind !== 'unchanged') ?? [];
+  return (
+    <section className="rounded-lg border border-idpxyz-border bg-idpxyz-bg p-3" aria-label="本次修改">
+      <h3 className="type-body font-semibold text-idpxyz-textBright">
+        本次修改{changed.length ? <span className="ml-1.5 font-normal text-idpxyz-breadcrumb">{changed.length} 处</span> : null}
+      </h3>
+      <div className="mt-2 type-body leading-5 text-idpxyz-text">
+        {comparison === null ? (
+          <p className="text-idpxyz-breadcrumb">这是第一版，没有上一版可比。</p>
+        ) : changed.length === 0 ? (
+          <p className="text-idpxyz-breadcrumb">还没有改动。</p>
+        ) : (
+          <ul className="space-y-1">
+            {changed.slice(0, liveChangeLimit).map((field) => (
+              <li key={field.id} className="break-words">
+                <span className={`mr-1.5 font-medium ${changeKindClasses[field.kind]}`}>{changeKindLabels[field.kind]}</span>
+                {changeLabelOf(field)}
+              </li>
+            ))}
+            {changed.length > liveChangeLimit ? <li className="text-idpxyz-breadcrumb">另有 {changed.length - liveChangeLimit} 处，保存前的核对表里列全。</li> : null}
+          </ul>
+        )}
+        {missing.length ? (
+          <div className="mt-3 border-t border-idpxyz-border pt-2">
+            <p className="font-medium text-idpxyz-text">还差必填 {missing.length} 项</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-idpxyz-breadcrumb">
+              {missing.map((field) => (
+                <li key={field.path}>{field.label}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </section>
   );
 }

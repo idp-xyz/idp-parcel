@@ -123,7 +123,11 @@ function ReferenceBody<Row>({
       return state.rows.length === 0 ? (
         <p className={note}>{emptyNote}</p>
       ) : (
-        <ul className="flex flex-col gap-1.5">{state.rows.map(renderRow)}</ul>
+        // 一条记录就三四行短字：按 26rem 一格能排几格排几格，不让一条撑满整行（宽屏上一行有一千七百像素）；
+        // 窄的地方（详情栏）不足一格时一格到底。
+        <ul className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(26rem, 100%), 1fr))' }}>
+          {state.rows.map(renderRow)}
+        </ul>
       );
   }
 }
@@ -152,7 +156,7 @@ function Register<Row>({
   const target = moduleInfoById[moduleId];
   return (
     <details open className="border-b border-idpxyz-border py-3 last:border-b-0">
-      <summary className="flex cursor-pointer select-none items-center justify-between gap-2 type-body font-medium text-idpxyz-text">
+      <summary className="flex cursor-pointer select-none items-center gap-4 type-body font-medium text-idpxyz-text">
         <span>{referenceLineText(title, state, withInUse)}</span>
         {target ? (
           <a
@@ -175,7 +179,7 @@ function RowLink({ href, children }: { href: string; children: ReactNode }) {
     <li>
       <a
         href={href}
-        className="block rounded border border-idpxyz-border px-2.5 py-2 type-body text-idpxyz-text hover:border-idpxyz-accent hover:bg-idpxyz-hover"
+        className="block h-full rounded border border-idpxyz-border px-2.5 py-2 type-body text-idpxyz-text hover:border-idpxyz-accent hover:bg-idpxyz-hover"
       >
         {children}
       </a>
@@ -209,8 +213,8 @@ function PartyRef({ partyId, nameOf }: { partyId: string | undefined; nameOf: Pa
 /** 行首：对象标识是对象名、作主键；版本拆成「第 N 版」放状态旁，不再拼成 `标识@v1`。 */
 function VersionHead({ objectId, version, children }: { objectId: string; version: string; children?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-2">
-      <span className="font-mono">{objectId}</span>
+    <div className="flex items-start justify-between gap-2">
+      <span className="min-w-0 break-all font-mono">{objectId}</span>
       <span className="flex shrink-0 items-center gap-2">
         <span className="text-idpxyz-breadcrumb" title={`版本标识 ${version}`}>
           {versionOrdinalText(version)}

@@ -366,7 +366,7 @@ export function FormGroup({
   children: ReactNode;
 }) {
   return (
-    <section className="flex scroll-mt-28 flex-col gap-3" data-form-group={title} aria-label={titleHidden ? title : undefined}>
+    <section className="flex flex-col gap-3" aria-label={titleHidden ? title : undefined}>
       {titleHidden ? (
         description ? <p className="type-body leading-4 text-idpxyz-breadcrumb">{description}</p> : null
       ) : (

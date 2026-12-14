@@ -2,7 +2,10 @@ import { LegalEntityProfileContent } from './LegalEntityProfileContent';
 import { FieldAnchor, LegalEntityProfileFields } from './LegalEntityProfileFields';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Input } from '@idpxyz/ui-primitives';
+import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from '@idpxyz/ui-primitives';
+import { Building2, Contact, Landmark, Receipt, UserRound, type LucideIcon } from 'lucide-react';
+import { ProfileCardColumns, ProfileReadoutCard } from './LegalEntityProfileReadout';
+import { firstProfileBasis, profileSectionOrder, profileSections, profileUpdateBasisOf, type ProfileFieldGroupId, type ProfileSectionId } from './legal-entity-profile-sections';
 import { isOperatorRefusal } from '../../auth/access-refusal';
 import { moduleInfoById } from '../../navigation';
 import { primaryActionClass } from '../../components/primary-action';
@@ -10,7 +13,7 @@ import { RegistrationAnswerNote } from '../../components/registration';
 import { OperatorRefusalNote, SectionError, TechnicalDetails, httpRows } from '../../components/states';
 import { StatusPill } from '../../components/StatusPill';
 import type { ApiResult } from '../catalogue-api';
-import { currentDisplayTimeZone, formatInstant } from '../moment';
+import { currentDisplayTimeZone, formatInstant, wallTimeOf } from '../moment';
 import {
   legalEntityProfileOutcomeLabels,
   listRegistrationNumberTypes,
@@ -33,7 +36,7 @@ import {
   useRegistrationForm,
 } from './party-registration-fields';
 import { advancedGroupOpen } from './registration-form';
-import { compareLegalEntityProfiles, type ProfileComparison } from './legal-entity-profile-history';
+import { compareLegalEntityProfiles } from './legal-entity-profile-history';
 import {
   legalEntityProfileDraftBasedOn,
   legalEntityProfileLocalProblems,
@@ -51,7 +54,7 @@ import { useMayWriteRegistry } from '../use-operator-grants';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { CurrentLegalEntityProfile, useCurrentLegalEntityProfile } from './CurrentLegalEntityProfile';
 import { LegalEntityProfileHistory } from './LegalEntityProfileHistory';
-import { ChangePreview, scrollToField, useTypeNameOf } from './legal-entity-profile-form-parts';
+import { ChangePreview, LiveChanges, scrollToField, useTypeNameOf } from './legal-entity-profile-form-parts';
 import { useLegalEntityRead } from './legal-entity-reads';
 
 // 公司资料的版本历史与更新表单沿同一条不可覆盖的资料链维护。当前时点摘要由 LegalEntityProfileSummary 负责；判读、折算与载荷
@@ -66,8 +69,23 @@ import { useLegalEntityRead } from './legal-entity-reads';
 const info = moduleInfoById['group-legal-entities'];
 const kind = 'legal-entity-profile';
 // 编辑态下联系人那一组落到联系人分区（票 company-subject-section-edit/04），其余四组留在概要分区。
-const groupsOutsideContacts = ['company', 'representative', 'addresses', 'invoicing', 'bankAccounts'] as const;
+// 编辑态的卡与读出卡同一套：同样的次序、标题与图标（LegalEntityProfileContent），人进出编辑态页面不换样子。
+const sectionIcons: Record<ProfileSectionId, LucideIcon> = {
+  company: Building2,
+  representativeAndAddresses: UserRound,
+  invoicing: Receipt,
+  bankAccounts: Landmark,
+  contacts: Contact,
+};
+// 「这次更新」的三格不在表单里、在保存前的核对那一步：登记册答的问题落在它们身上时要把那一步重新打开。
 const contactsOnly = ['contacts'] as const;
+// 左右两摞各放哪几张卡，与读出（LegalEntityProfileContent）同一个分法：左边公司是谁，右边钱怎么走。
+const leftColumn: readonly ProfileSectionId[] = ['company', 'representativeAndAddresses'];
+const rightColumn: readonly ProfileSectionId[] = ['invoicing', 'bankAccounts'];
+/** 表单的一格住在对象页的哪一签：联系人那一组在联系人签，其余都在概要签。 */
+export type ProfileFormTab = 'summary' | 'contacts';
+const formTabOf = (path: string): ProfileFormTab => (path.startsWith('profiles[0].contacts') ? 'contacts' : 'summary');
+const commitPaths = ['profiles[0].basis', 'profiles[0].effectiveFrom', 'profiles[0].revision'];
 const note = 'mt-1 type-body text-idpxyz-breadcrumb';
 // 资料表单收在高级组里的那一格；组里有问题时组一律展开。
 const profileAdvancedPaths = ['profiles[0].revision'];
@@ -149,6 +167,8 @@ export function ProfileEditMode({
   legalEntityId,
   footerSlot,
   contactsSlot = null,
+  changesSlot = null,
+  onShowTab,
   onLanded,
   onUnsavedChange,
   onRequestLeave,
@@ -156,8 +176,15 @@ export function ProfileEditMode({
   legalEntityId: string;
   /** 页脚动作条的槽位元素；null 即还没挂上。 */
   footerSlot: HTMLElement | null;
-  /** 联系人分区的槽位元素（票 company-subject-section-edit/04）：表单的联系人那一组 portal 进去；null 即落回概要分区里。 */
+  /** 对象页右栏在编辑态让出来的槽位：表单把「本次修改」摆进去（LiveChanges）；不给就不摆。 */
+  changesSlot?: HTMLElement | null;
+  /**
+   * 联系人签在编辑态让出来的槽位：表单的联系人那一组摆进去——查看时联系人在哪一签，改的时候就在哪一签。
+   * null 即没有这个槽位，联系人留在表单里当第五张卡。
+   */
   contactsSlot?: HTMLElement | null;
+  /** 要人看某一格时调（点保存还缺必填、登记册点了某一格的问题）：那一格可能在人没停着的那一签上，先把签换过去。 */
+  onShowTab?: (tab: ProfileFormTab) => void;
   /** 登记册答已落册时调用，带送出的草稿（版本号在里面）。 */
   onLanded: (sent: LegalEntityProfileDraft | null) => void;
   onUnsavedChange: (unsaved: boolean) => void;
@@ -218,6 +245,8 @@ export function ProfileEditMode({
       typeCatalogue={typeCatalogue}
       renderFooter={renderFooter}
       renderContacts={renderContacts}
+      changesSlot={changesSlot}
+      onShowTab={onShowTab}
       onLanded={onLanded}
       onUnsavedChange={onUnsavedChange}
       onRequestLeave={onRequestLeave}
@@ -243,8 +272,10 @@ const blankContent: ProfileContent = {
  * 登记新版本的逐字段表单。本地提示输入结构、联系人分工（legalEntityProfileLocalProblems）与必填未填
  * （legalEntityProfileMissingFields）；地址国家与身份对不对得上、登记号合不合目录、版本连不连续都由服务端答，答复原样示出。
  *
- * 保存前先看差异（票面第 2 项）：有当前生效版时点「保存」先把草稿折成资料内容与它比，列出新增 / 修改 / 移除，预览里再点
- * 「确认保存」才发；没有当前生效版（第一版）直接发。版本号有建议值，收进高级组。
+ * 表单与读出同一副骨架：同样的卡、次序与标题，卡里是可填的格（收款账户与联系人每行平时收成一行摘要，ProfileFormRow）。
+ * 「这次更新」的来源单据、生效时间与版本号不在表单里：点「保存」先到核对那一步——有当前生效版时列出与它相比的新增 /
+ * 修改 / 移除，第一版没有可比的只说一句——那三格在这一步填，来源单据按改动自动写、生效时间预填打开表单的时刻，再点
+ * 「确认保存」才发。
  */
 function ProfileRegistrationForm({
   legalEntityId,
@@ -256,10 +287,16 @@ function ProfileRegistrationForm({
   typeCatalogue,
   renderFooter,
   renderContacts,
+  changesSlot,
+  onShowTab,
   onLanded,
   onUnsavedChange,
   onRequestLeave,
 }: {
+  changesSlot: HTMLElement | null;
+  onShowTab?: (tab: ProfileFormTab) => void;
+  /** 联系人那一组摆到哪里去（联系人签的槽位）；不给就留在本表单里当第五张卡。 */
+  renderContacts?: (node: ReactNode) => ReactNode;
   legalEntityId: string;
   /** 当前生效的那一版；没有为 null。预填默认基于它，差异预览与它比。 */
   current: ProfileContent | null;
@@ -271,8 +308,6 @@ function ProfileRegistrationForm({
   typeCatalogue: ApiResult<RegistrationNumberTypeListResponseBody> | null;
   /** 动作条摆到哪里去（页脚槽位）；ProfileEditMode 给。 */
   renderFooter: (node: ReactNode) => ReactNode;
-  /** 联系人那一组摆到哪里去（联系人分区的槽位，票 company-subject-section-edit/04）；不给就留在本表单里。 */
-  renderContacts?: (node: ReactNode) => ReactNode;
   onLanded: (sent: LegalEntityProfileDraft | null) => void;
   onUnsavedChange: (unsaved: boolean) => void;
   onRequestLeave: (href: string | null) => void;
@@ -280,8 +315,13 @@ function ProfileRegistrationForm({
   const [base, setBase] = useState<DraftBase>(current === null ? { kind: 'blank' } : { kind: 'current' });
   const baseContent =
     base.kind === 'current' ? current : base.kind === 'blank' ? null : (known?.find((row) => row.revision === base.revision) ?? null);
-  // 未保存的基线就是打开（或改基）时预填进去的那份：只有预填、人什么都没动，不算没提交。
-  const baseDraft = useMemo(() => legalEntityProfileDraftBasedOn(legalEntityId, baseContent), [legalEntityId, baseContent]);
+  // 未保存的基线就是打开（或改基）时预填进去的那份：只有预填、人什么都没动，不算没提交。生效时间预填打开时的此刻，
+  // 与分区就地编辑同一个缺省（LegalEntityProfileSectionEditor），也算进基线。
+  const openedAt = useMemo(() => wallTimeOf(new Date(), currentDisplayTimeZone()), []);
+  const baseDraft = useMemo(
+    () => ({ ...legalEntityProfileDraftBasedOn(legalEntityId, baseContent), effectiveFrom: openedAt }),
+    [legalEntityId, baseContent, openedAt],
+  );
   const form = useRegistrationForm<LegalEntityProfileDraft>({
     kind,
     empty: () => baseDraft,
@@ -302,37 +342,61 @@ function ProfileRegistrationForm({
     patch(profileDraftContentOf(content ?? blankContent));
   };
 
-  const [sourceRevision, setSourceRevision] = useState('');
-  const source = known?.find((row) => String(row.revision) === sourceRevision) ?? null;
-
-  // 必填未填只在点过保存之后才显在格下与按钮旁；之后随输入实时更新，填上一格少一条。
-  const [attempted, setAttempted] = useState(false);
-  const missing = legalEntityProfileMissingFields(form.effectiveDraft);
-  const problems = attempted ? problemsWithMissing(form.problems, missing) : form.problems;
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<ProfileComparison | null>(null);
-  // 预览比表单短得多：表单住在整页滚动的分区里，内容一换短，滚动位置会落到后面的分区上，人看不见预览——把它滚进视野。
-  useEffect(() => {
-    if (preview !== null) bodyRef.current?.scrollIntoView({ block: 'start' });
-  }, [preview]);
   const typeNameOf = useTypeNameOf(typeCatalogue);
-  // 内容没变就不登新版（票 06）：有当前版时把将要送的内容与它比，一处都没变就禁用保存；只改来源单据或生效时间不算。第一版照旧。
-  const changed =
-    current === null ||
-    compareLegalEntityProfiles(current, profileComparisonContentOf(form.effectiveDraft, timeZone), typeNameOf).fields.some(
-      (field) => field.kind !== 'unchanged',
-    );
+  // 与当前生效版比：没变就不登新版（票 06，只改来源单据或生效时间不算），变了的在核对那一步列出来。第一版没有可比的。
+  const comparison =
+    current === null ? null : compareLegalEntityProfiles(current, profileComparisonContentOf(form.effectiveDraft, timeZone), typeNameOf);
+  const changed = comparison === null || comparison.fields.some((field) => field.kind !== 'unchanged');
+  // 来源单据按这次改动自动写，人一改就按人的、可复位（做法同分区就地编辑）。
+  const [basisEdited, setBasisEdited] = useState(false);
+  const autoBasis = comparison === null ? firstProfileBasis : profileUpdateBasisOf(comparison);
+  const sendingDraft = basisEdited ? form.effectiveDraft : { ...form.effectiveDraft, basis: autoBasis };
+
+  // 必填未填分两摞：资料内容的在点「保存」时拦、滚到格；「这次更新」那几格在核对那一步点「确认保存」时拦。
+  // 都只在点过之后才显在格下，之后随输入实时更新。
+  const allMissing = legalEntityProfileMissingFields(sendingDraft);
+  const missing = allMissing.filter((field) => !commitPaths.includes(field.path));
+  const commitMissing = allMissing.filter((field) => commitPaths.includes(field.path));
+  const [attempted, setAttempted] = useState(false);
+  const [commitAttempted, setCommitAttempted] = useState(false);
+  const problems = problemsWithMissing(form.problems, [...(attempted ? missing : []), ...(commitAttempted ? commitMissing : [])]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
+  const [confirming, setConfirming] = useState(false);
+  // 登记册答的问题落在「这次更新」那几格上（生效时间早于上一版、版本号对不上）：那几格只在核对框里，把它重新打开。
+  const commitRefused = commitPaths.some((path) => (form.problems[path]?.length ?? 0) > 0);
+  useEffect(() => {
+    if (commitRefused) setConfirming(true);
+  }, [commitRefused]);
+  // 要人看的那一格可能在另一签上：先换签，晚一帧再滚——那一签要等这次重绘之后才显出来，藏着的格滚不到。
+  const showField = (path: string) => {
+    onShowTab?.(formTabOf(path));
+    requestAnimationFrame(() => scrollToField(bodyRef.current, path));
+  };
+  // 登记册点了资料内容里某一格的问题：把人带到那一格所在的签。「这次更新」那几格的归核对框（commitRefused）。
+  const refusedPath = Object.keys(form.problems).find((path) => (form.problems[path]?.length ?? 0) > 0 && !commitPaths.includes(path));
+  useEffect(() => {
+    if (refusedPath !== undefined) showField(refusedPath);
+    // 只在被点的那一格换了的时候带一次：showField 每次渲染都是新函数。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refusedPath]);
   const save = () => {
     if (missing.length > 0) {
       setAttempted(true);
-      scrollToField(bodyRef.current, missing[0].path);
+      showField(missing[0].path);
       return;
     }
-    if (current === null) {
-      form.send();
+    setConfirming(true);
+  };
+  const confirm = () => {
+    if (commitMissing.length > 0) {
+      setCommitAttempted(true);
       return;
     }
-    setPreview(compareLegalEntityProfiles(current, profileComparisonContentOf(form.effectiveDraft, timeZone), typeNameOf));
+    setConfirming(false);
+    void form.sendVia((sending, submitDraft) =>
+      submitDraft(legalEntityProfilePayloadOf(basisEdited ? sending : { ...sending, basis: autoBasis }, timeZone), sending),
+    );
   };
 
   const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
@@ -340,102 +404,116 @@ function ProfileRegistrationForm({
   const advancedSummary = `版本号 ${form.revisionField.value.trim() || '未填'}${
     form.revisionField.edited ? '（手填）' : '（建议值）'
   }`;
-  const knownOptions = [...(known ?? [])].sort((a, b) => b.revision - a.revision);
+  const fieldsOf = (groups: readonly ProfileFieldGroupId[], hideTitle: boolean) => (
+    <div className="flex flex-col gap-5">
+      <LegalEntityProfileFields
+        draft={draft}
+        patch={patch}
+        problems={problems}
+        locked={locked}
+        onLeave={onRequestLeave}
+        groups={groups}
+        hideTitleOf={hideTitle ? groups : undefined}
+      />
+    </div>
+  );
+  // 联系人签给了槽位时（renderContacts）这里只摆前四张卡，联系人那一组落到联系人签；没有槽位时它是第五张。
+  const sections = profileSectionOrder.map((id) => profileSections[id]).filter((section) => section.id !== 'contacts' || !renderContacts);
+
+  const cardsOf = (ids: readonly ProfileSectionId[]) =>
+    sections
+      .filter((section) => ids.includes(section.id))
+      .map((section) => (
+        <ProfileReadoutCard key={section.id} icon={sectionIcons[section.id]} title={section.title}>
+          {fieldsOf(section.groups, section.groups.length === 1)}
+        </ProfileReadoutCard>
+      ));
 
   return (
     <>
-      {/* scroll-mt：对象页的锚点栏吸在滚动容器顶上，滚进视野时按它留出高度，预览的标题不被盖住。 */}
-      <div ref={bodyRef} className="min-w-0 scroll-mt-14">
-          {preview !== null && current !== null ? (
-            <>
-            {renderContacts ? renderContacts(<p className="type-value leading-6 text-idpxyz-breadcrumb">联系人的改动在上方「概要」分区的预览里。</p>) : null}
-            <ChangePreview
-              comparison={preview}
-              current={current}
-              nextRevision={form.effectiveDraft.revision}
-              effectiveFrom={draft.effectiveFrom}
-              timeZone={timeZone}
-            />
-            </>
-          ) : (
-            <div className="flex flex-col gap-5">
-              <div className="rounded-md border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2 type-body leading-5 text-idpxyz-text">
-                <BaseLine base={base} current={current} baseContent={baseContent} known={known} noCurrentNote={noCurrentNote} locked={locked} onSwitch={switchBase} />
-                {knownOptions.length > 0 || knownFailed ? (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-idpxyz-border pt-1.5 text-idpxyz-breadcrumb">
-                    <label htmlFor={`profile-source-${legalEntityId}`}>从已登记版本带入</label>
-                    <select
-                      id={`profile-source-${legalEntityId}`}
-                      disabled={locked || known === null}
-                      value={sourceRevision}
-                      onChange={(event) => setSourceRevision(event.target.value)}
-                      className="h-7 min-w-0 max-w-full rounded-md border border-idpxyz-border bg-idpxyz-card px-2 type-body text-idpxyz-text"
-                    >
-                      <option value="">{knownFailed ? '版本读取失败' : '选择资料版本'}</option>
-                      {knownOptions.map((row) => (
-                        <option key={row.revision} value={row.revision}>
-                          {profileRevisionLabel(row.revision)} · {formatInstant(row.effectiveFrom, { precision: 'day' })} 起生效
-                        </option>
-                      ))}
-                    </select>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="type-body"
-                      disabled={locked || source === null}
-                      onClick={() => {
-                        if (source) switchBase({ kind: 'revision', revision: source.revision }, source);
-                      }}
-                    >
-                      带入此版本
-                    </Button>
-                    {knownFailed ? (
-                      <Button variant="outline" size="sm" className="type-body" disabled={locked} onClick={onRetryKnown}>
-                        重试读取版本
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-
-              <ul className="list-disc pl-4 type-body leading-5 text-idpxyz-breadcrumb">
-                <li>每次更新都留一版，新的一版从它的生效时间起取代上一版；可以提前登记未来生效的资料。</li>
-                <li>注册地址的国家 / 地区须与身份上的注册国家 / 地区一致。</li>
-                <li>没填开票抬头的那一版生效后，开票会因「资料不全」被拒。</li>
-              </ul>
-
-              <FormGroupNav />
-              <LegalEntityProfileFields
-                draft={draft}
-                patch={patch}
-                problems={problems}
+      <div ref={bodyRef} className="min-w-0">
+            <div className="flex flex-col gap-3">
+              <BaseLine
+                base={base}
+                current={current}
+                baseContent={baseContent}
+                known={known}
+                knownFailed={knownFailed}
+                onRetryKnown={onRetryKnown}
+                noCurrentNote={noCurrentNote}
                 locked={locked}
-                onLeave={onRequestLeave}
-                groups={renderContacts ? groupsOutsideContacts : undefined}
+                onSwitch={switchBase}
               />
-              {renderContacts
-                ? renderContacts(
-                    <LegalEntityProfileFields
-                      draft={draft}
-                      patch={patch}
-                      problems={problems}
-                      locked={locked}
-                      onLeave={onRequestLeave}
-                      groups={contactsOnly}
-                    />,
-                  )
-                : null}
-
-              <FormGroup title="这次更新" description="依据哪份单据、从什么时候起生效；生效时间可以在未来。">
+              {/* 外层是读出的同名容器：卡按它的宽度排一栏或两栏（legal-entity-profile-readout.css），与读出同一个断点。 */}
+              <div className="legal-entity-profile-readout">
+                <ProfileCardColumns left={cardsOf(leftColumn)} right={cardsOf(rightColumn)}>
+                  {cardsOf(sections.filter((section) => !leftColumn.includes(section.id) && !rightColumn.includes(section.id)).map((section) => section.id))}
+                </ProfileCardColumns>
+              </div>
+            </div>
+      </div>
+      {renderContacts ? renderContacts(fieldsOf(contactsOnly, true)) : null}
+      {/* 核对是一个框、不占哪一签：表单分住在概要与联系人两签，核对的是两签合起来的这一版。 */}
+      <Dialog open={confirming} onOpenChange={(open) => (locked ? undefined : setConfirming(open))}>
+        <DialogContent
+          className="flex max-h-[90vh] max-w-3xl flex-col overflow-hidden"
+          // 焦点落在「确认保存」上：默认会落进第一格（来源单据）并把自动写好的那句全选，像是在催人改它。
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            confirmButtonRef.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <div>
+              <DialogTitle>保存前核对</DialogTitle>
+              <DialogDescription className="mt-1">确认后登记为新的一版，历次版本都保留。</DialogDescription>
+            </div>
+          </DialogHeader>
+          <DialogBody className="min-h-0 flex-1 overflow-y-auto">
+            <div className="flex flex-col gap-5">
+              {comparison !== null && current !== null ? (
+                <ChangePreview
+                  comparison={comparison}
+                  current={current}
+                  nextRevision={form.effectiveDraft.revision}
+                  effectiveFrom={draft.effectiveFrom}
+                  timeZone={timeZone}
+                />
+              ) : (
+                <div>
+                  <h3 className="type-section font-semibold text-idpxyz-textBright">登记第一版公司资料</h3>
+                  <p className="mt-1 type-body leading-5 text-idpxyz-breadcrumb">这家公司还没有生效的资料，没有上一版可比；确认后登记为第 {form.effectiveDraft.revision.trim() || '?'} 版。</p>
+                </div>
+              )}
+              <FormGroup title="这次更新" description="每次保存都留一版。来源单据按这次改动自动写好，也可以改成单据号；生效时间默认是打开表单的时刻，可以改到未来。">
                 <FieldAnchor path="profiles[0].basis">
                   <Field label="来源单据 *" path="profiles[0].basis" problems={problems}>
-                    <Input
-                      value={draft.basis}
-                      readOnly={locked}
-                      className="font-mono type-value"
-                      placeholder="营业执照、税务登记或审批单号"
-                      onChange={(event) => patch({ basis: event.target.value })}
-                    />
+                    <div className="flex items-center gap-2">
+                      <Input
+                        value={basisEdited ? draft.basis : autoBasis}
+                        readOnly={locked}
+                        className="font-mono type-value"
+                        placeholder="营业执照、税务登记或审批单号"
+                        onChange={(event) => {
+                          setBasisEdited(true);
+                          patch({ basis: event.target.value });
+                        }}
+                      />
+                      {basisEdited ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="shrink-0 type-body text-idpxyz-breadcrumb"
+                          disabled={locked}
+                          onClick={() => {
+                            setBasisEdited(false);
+                            patch({ basis: '' });
+                          }}
+                        >
+                          用自动写的
+                        </Button>
+                      ) : null}
+                    </div>
                   </Field>
                 </FieldAnchor>
                 <FieldAnchor path="profiles[0].effectiveFrom">
@@ -450,7 +528,6 @@ function ProfileRegistrationForm({
                   />
                 </FieldAnchor>
               </FormGroup>
-
               <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
                 <RevisionField
                   label="版本号"
@@ -461,14 +538,30 @@ function ProfileRegistrationForm({
                 />
               </AdvancedGroup>
             </div>
-          )}
-      </div>
+          </DialogBody>
+          <DialogFooter>
+            {commitAttempted && commitMissing.length > 0 ? (
+              <p role="alert" className="mr-auto type-body text-idpxyz-danger">
+                还差：{commitMissing.map((field) => field.label).join('、')}
+              </p>
+            ) : null}
+            <Button variant="outline" disabled={locked} onClick={() => setConfirming(false)}>
+              返回修改
+            </Button>
+            <Button ref={confirmButtonRef} variant="default" className={primaryActionClass} disabled={locked} onClick={confirm}>
+              确认保存
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {changesSlot ? createPortal(<LiveChanges comparison={comparison} missing={missing} />, changesSlot) : null}
       {renderFooter(
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1 type-body">
-          {attempted && missing.length > 0 ? (
-            <p role="alert" className="text-idpxyz-danger">
-              还有 {missing.length} 项必填未填：{missing.map((field) => field.label).join('、')}
+          {/* 还差哪几格必填一直说着：点过保存之前是平常的字，点过之后才标红——没动手就一片红是在催人。 */}
+          {changed && missing.length > 0 ? (
+            <p role={attempted ? 'alert' : undefined} className={attempted ? 'text-idpxyz-danger' : 'text-idpxyz-breadcrumb'}>
+              还差 {missing.length} 项必填：{missing.map((field) => field.label).join('、')}
             </p>
           ) : null}
           <RegistrationAnswerNote
@@ -477,41 +570,20 @@ function ProfileRegistrationForm({
             outcomeLabels={legalEntityProfileOutcomeLabels}
             problemNote={problemNote}
           />
-          {!changed && preview === null && form.state.kind === 'idle' ? <p className="text-idpxyz-breadcrumb">资料没有改动，不用保存。</p> : null}
+          {!changed && form.state.kind === 'idle' ? <p className="text-idpxyz-breadcrumb">资料没有改动，不用保存。</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {preview !== null ? (
-            <>
-              <Button variant="outline" disabled={locked} onClick={() => setPreview(null)}>
-                返回修改
-              </Button>
-              <Button
-                variant="default"
-                className={primaryActionClass}
-                disabled={locked}
-                onClick={() => {
-                  setPreview(null);
-                  form.send();
-                }}
-              >
-                确认保存
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="outline" disabled={locked} onClick={() => onRequestLeave(null)}>
-                取消
-              </Button>
-              <Button
-                variant="default"
-                className={primaryActionClass}
-                onClick={save}
-                disabled={locked || known === null || !form.canSend || !changed}
-              >
-                {locked ? '保存中…' : '保存'}
-              </Button>
-            </>
-          )}
+          <Button variant="outline" disabled={locked} onClick={() => onRequestLeave(null)}>
+            取消
+          </Button>
+          <Button
+            variant="default"
+            className={primaryActionClass}
+            onClick={save}
+            disabled={locked || known === null || !form.canSend || !changed}
+          >
+            {locked ? '保存中…' : '保存'}
+          </Button>
         </div>
       </div>,
       )}
@@ -519,12 +591,17 @@ function ProfileRegistrationForm({
   );
 }
 
-/** 表单顶上那一行：内容格基于哪一版、怎么换（票面第 1 项）。 */
+/**
+ * 表单顶上那一行：内容格基于哪一版、怎么换（票面第 1 项）。只占一行、不画框——它是交代，不是要填的东西；「带入旧版本」
+ * 点了才在同一行展开选单，多数人用不到。
+ */
 function BaseLine({
   base,
   current,
   baseContent,
   known,
+  knownFailed,
+  onRetryKnown,
   noCurrentNote,
   locked,
   onSwitch,
@@ -533,63 +610,100 @@ function BaseLine({
   current: ProfileContent | null;
   baseContent: ProfileContent | null;
   known: LegalEntityProfileRevisionRecord[] | null;
+  knownFailed: boolean;
+  onRetryKnown: () => void;
   noCurrentNote: string | null;
   locked: boolean;
   onSwitch: (next: DraftBase, content: ProfileContent | null) => void;
 }) {
+  const [picking, setPicking] = useState(false);
+  const [sourceRevision, setSourceRevision] = useState('');
+  const options = [...(known ?? [])].sort((a, b) => b.revision - a.revision);
+  const source = known?.find((row) => String(row.revision) === sourceRevision) ?? null;
   const link = 'text-idpxyz-accent underline-offset-2 hover:underline disabled:opacity-60';
+  const dot = <span className="text-idpxyz-breadcrumb" aria-hidden="true">·</span>;
   const versionOf = (content: ProfileContent) => (
     <>
-      <span className="font-medium">{profileRevisionLabel(content.revision)}</span>（
+      <span className="font-medium text-idpxyz-text">{profileRevisionLabel(content.revision)}</span>（
       <Instant value={content.effectiveFrom} precision="day" /> 起生效）
     </>
   );
-  const backToCurrent =
-    current !== null && base.kind !== 'current' ? (
-      <button type="button" className={link} disabled={locked} onClick={() => onSwitch({ kind: 'current' }, current)}>
-        改回基于{profileRevisionLabel(current.revision)}
-      </button>
-    ) : null;
-  const toBlank =
-    base.kind !== 'blank' ? (
-      <button type="button" className={link} disabled={locked} onClick={() => onSwitch({ kind: 'blank' }, null)}>
-        改为从空白开始
-      </button>
-    ) : null;
-  if (base.kind === 'current' && current !== null) {
-    return (
-      <p className="flex flex-wrap items-center gap-x-2">
-        <span>基于 {versionOf(current)}修改</span>
-        <span className="text-idpxyz-breadcrumb">·</span>
-        {toBlank}
-      </p>
-    );
-  }
-  if (base.kind === 'revision' && baseContent !== null) {
-    return (
-      <p className="flex flex-wrap items-center gap-x-2">
-        <span>已带入 {versionOf(baseContent)}的内容</span>
-        <span className="text-idpxyz-breadcrumb">·</span>
-        {backToCurrent}
-        {backToCurrent ? <span className="text-idpxyz-breadcrumb">·</span> : null}
-        {toBlank}
-      </p>
-    );
-  }
   // 空白：是第一版，还是当前没有生效版、或人主动改成空白的，各说各的。
-  const why =
-    current !== null
-      ? '从空白开始'
-      : (known?.length ?? 0) === 0
-        ? '这是第一版资料，从空白开始'
-        : `${noCurrentNote ?? '当前没有生效的资料'}，从空白开始；也可以从下面带入已登记的版本`;
+  const lead =
+    base.kind === 'current' && current !== null ? (
+      <>基于 {versionOf(current)}修改，没动的内容原样带着</>
+    ) : base.kind === 'revision' && baseContent !== null ? (
+      <>已带入 {versionOf(baseContent)}的内容</>
+    ) : current !== null ? (
+      <>从空白开始：没填的内容保存后就没有了</>
+    ) : (
+      <>{noCurrentNote ?? '还没有登记过资料'}，从空白开始填</>
+    );
   return (
-    <p className="flex flex-wrap items-center gap-x-2">
-      <span>{why}</span>
-      {backToCurrent ? (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 type-body leading-6 text-idpxyz-breadcrumb">
+      <span>{lead}</span>
+      {current !== null && base.kind !== 'current' ? (
         <>
-          <span className="text-idpxyz-breadcrumb">·</span>
-          {backToCurrent}
+          {dot}
+          <button type="button" className={link} disabled={locked} onClick={() => onSwitch({ kind: 'current' }, current)}>
+            改回基于{profileRevisionLabel(current.revision)}
+          </button>
+        </>
+      ) : null}
+      {base.kind !== 'blank' ? (
+        <>
+          {dot}
+          <button type="button" className={link} disabled={locked} onClick={() => onSwitch({ kind: 'blank' }, null)}>
+            改为从空白开始
+          </button>
+        </>
+      ) : null}
+      {options.length > 0 && !picking ? (
+        <>
+          {dot}
+          <button type="button" className={link} disabled={locked} onClick={() => setPicking(true)}>
+            带入旧版本
+          </button>
+        </>
+      ) : null}
+      {picking ? (
+        <>
+          {dot}
+          <select
+            aria-label="带入哪一版"
+            disabled={locked}
+            value={sourceRevision}
+            onChange={(event) => setSourceRevision(event.target.value)}
+            className="h-7 min-w-0 max-w-full rounded-md border border-idpxyz-border bg-idpxyz-card px-2 type-body text-idpxyz-text"
+          >
+            <option value="">选择资料版本</option>
+            {options.map((row) => (
+              <option key={row.revision} value={row.revision}>
+                {profileRevisionLabel(row.revision)} · {formatInstant(row.effectiveFrom, { precision: 'day' })} 起生效
+              </option>
+            ))}
+          </select>
+          <Button
+            variant="outline"
+            size="sm"
+            className="type-body"
+            disabled={locked || source === null}
+            onClick={() => {
+              if (source) onSwitch({ kind: 'revision', revision: source.revision }, source);
+              setPicking(false);
+            }}
+          >
+            带入
+          </Button>
+        </>
+      ) : null}
+      {knownFailed ? (
+        <>
+          {dot}
+          <span>版本清单读取失败</span>
+          <Button variant="outline" size="sm" className="type-body" disabled={locked} onClick={onRetryKnown}>
+            重试
+          </Button>
         </>
       ) : null}
     </p>
@@ -718,49 +832,5 @@ function ResolutionAnswer({
       ) : null}
       {effective ? <LegalEntityProfileContent content={effective} typeNameOf={typeNameOf} /> : null}
     </div>
-  );
-}
-
-/** 整版表单里各组的标题，照表单从上到下的次序；与 FormGroup 写在 `data-form-group` 上的是同一个词。 */
-const formGroupTitles = ['公司概况', '代表人 / 负责人', '地址', '公司联系方式', '税务与开票', '收款账户', '联系人', '这次更新'] as const;
-
-/**
- * 把一组格滚到它所在的滚动容器顶上，让出吸顶的两条（页面的锚点栏与这条导航）。只动最近的那个滚动容器：scrollIntoView
- * 会连外层一起滚，矮窗口里把页头也带出了视野。
- */
-function scrollToFormGroup(title: string): void {
-  const target = document.querySelector(`[data-form-group="${title}"]`);
-  if (!target) return;
-  let container = target.parentElement;
-  while (container && !/(auto|scroll)/.test(getComputedStyle(container).overflowY)) container = container.parentElement;
-  if (!container) return;
-  const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 96;
-  container.scrollTo({ top, behavior: 'smooth' });
-}
-
-/**
- * 整版表单的分区导航：表单有两屏多长，一栏到底。这一条吸在顶上，点哪一组滚到哪一组；页面上此刻没有的组（联系人另有分区、
- * 调用方不摆时）点了不动，所以只列找得到的。
- */
-function FormGroupNav() {
-  const [present, setPresent] = useState<readonly string[]>([]);
-  useEffect(() => {
-    setPresent(formGroupTitles.filter((title) => document.querySelector(`[data-form-group="${title}"]`) !== null));
-  }, []);
-  if (present.length === 0) return null;
-  return (
-    <nav aria-label="表单分区" className="sticky top-8 z-10 -mx-1 flex flex-wrap items-center gap-1 border-b border-idpxyz-border bg-idpxyz-bg px-1 pb-1.5 pt-3">
-      <span className="mr-1 type-body text-idpxyz-breadcrumb">跳到</span>
-      {present.map((title) => (
-        <button
-          key={title}
-          type="button"
-          className="rounded px-2 py-0.5 type-body text-idpxyz-text hover:bg-idpxyz-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-idpxyz-accent"
-          onClick={() => scrollToFormGroup(title)}
-        >
-          {title}
-        </button>
-      ))}
-    </nav>
   );
 }

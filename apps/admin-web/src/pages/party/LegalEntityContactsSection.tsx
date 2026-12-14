@@ -32,7 +32,8 @@ export function LegalEntityContactsSection({
         // 小字与读出的标签同一档 13（票 company-subject-ux/13 第 3 条）。
         return (
           <section>
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            {/* 动作跟在标题与版本后面、不甩到右端：这一条没有卡框，宽屏上右端离标题一千多像素。 */}
+            <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
               <h4 className="type-section font-semibold leading-6 text-idpxyz-textBright">
                 联系人 <span className="ml-1 type-body font-normal text-idpxyz-breadcrumb">{profile.contacts.length} 位</span>
               </h4>

@@ -46,6 +46,20 @@ export function ProfileReadoutCard({
   );
 }
 
+/**
+ * 概要的卡的摆法：左右两摞各自往下排，其余的（联系人卡、提示）跟在下面占整行；怎么分栏在
+ * legal-entity-profile-readout.css 的 legal-entity-readout-cards。读出与整版表单共用——两边是同一副骨架。
+ */
+export function ProfileCardColumns({ left, right, children, className }: { left: ReactNode; right: ReactNode; children?: ReactNode; className?: string }) {
+  return (
+    <div className={`legal-entity-readout-cards ${className ?? ''}`}>
+      <div className="legal-entity-readout-column">{left}</div>
+      <div className="legal-entity-readout-column">{right}</div>
+      {children}
+    </div>
+  );
+}
+
 export function ProfileReadoutGrid({ children }: { children: ReactNode }) {
   return <dl className="legal-entity-readout-grid">{children}</dl>;
 }

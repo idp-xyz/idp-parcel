@@ -7,6 +7,7 @@ import { LegalEntityContactCards } from './LegalEntityContactCards';
 import { CopyAside, RefText } from './detail-primitives';
 import {
   ProfileReadoutAddresses,
+  ProfileCardColumns,
   ProfileReadoutCard,
   ProfileReadoutField,
   ProfileReadoutGrid,
@@ -79,104 +80,114 @@ export function LegalEntityProfileContent({
   const contacts = content?.contacts ?? [];
   const invoiceTitleRows = content ? invoiceTitleRowsOf(content) : [];
   return (
-    <div className="legal-entity-profile-readout mt-3 flex flex-col gap-3">
-      <ProfileReadoutCard icon={Building2} title="公司概况" actions={actionsOf('company')}>
-        {editorOf('company') ?? <LegalEntityCompanyReadout content={content} legalEntityId={legalEntityId} />}
-      </ProfileReadoutCard>
-      <ProfileReadoutCard icon={UserRound} title="代表人、地址与联系方式" actions={actionsOf('representativeAndAddresses')}>
-        {editorOf('representativeAndAddresses') ?? (
+    <ProfileCardColumns
+      className="legal-entity-profile-readout mt-3"
+      left={
         <>
-        <ProfileReadoutGrid>
-          <ProfileReadoutField
-            label={content?.representative ? representativeLabel(content.representative.kind) : '代表人 / 负责人'}
-            value={content?.representative?.name}
-            emphasized
-            wide
-          />
-        </ProfileReadoutGrid>
-        {/* 注册地址是资料的必填格，没有也画一栏「—」；办公 / 通信两个可缺的地址没有就不画栏。 */}
-        <div className="mt-3">
-          <ProfileReadoutAddresses
-            items={[
-              { key: 'registered', label: '注册地址', address: content?.registeredAddress },
-              ...(content?.officeAddress ? [{ key: 'office', label: '办公地址', address: content.officeAddress }] : []),
-              ...(content?.correspondenceAddress ? [{ key: 'correspondence', label: '通信地址', address: content.correspondenceAddress }] : []),
-            ]}
-          />
-        </div>
-        {/* 公司自己的电话、邮箱、网址：一格都没登就整段不画，不摆三行「—」。 */}
-        {content?.channels ? (
-          <div className="mt-3">
-            <ProfileReadoutGrid>
-              {content.channels.phone ? <ProfileReadoutField label="公司电话" value={<RefText value={content.channels.phone} name="公司电话" />} /> : null}
-              {content.channels.email ? <ProfileReadoutField label="公司邮箱" value={<RefText value={content.channels.email} name="公司邮箱" />} /> : null}
-              {content.channels.website ? <ProfileReadoutField label="网址" wide value={<RefText value={content.channels.website} name="网址" />} /> : null}
-            </ProfileReadoutGrid>
-          </div>
-        ) : null}
+            <ProfileReadoutCard icon={Building2} title="公司概况" actions={actionsOf('company')}>
+              {editorOf('company') ?? <LegalEntityCompanyReadout content={content} legalEntityId={legalEntityId} />}
+            </ProfileReadoutCard>
+            <ProfileReadoutCard icon={UserRound} title="代表人、地址与联系方式" actions={actionsOf('representativeAndAddresses')}>
+              {editorOf('representativeAndAddresses') ?? (
+              <>
+              <ProfileReadoutGrid>
+                <ProfileReadoutField
+                  label={content?.representative ? representativeLabel(content.representative.kind) : '代表人 / 负责人'}
+                  value={content?.representative?.name}
+                  emphasized
+                  wide
+                />
+              </ProfileReadoutGrid>
+              {/* 注册地址是资料的必填格，没有也画一栏「—」；办公 / 通信两个可缺的地址没有就不画栏。 */}
+              <div className="mt-3">
+                <ProfileReadoutAddresses
+                  items={[
+                    { key: 'registered', label: '注册地址', address: content?.registeredAddress },
+                    ...(content?.officeAddress ? [{ key: 'office', label: '办公地址', address: content.officeAddress }] : []),
+                    ...(content?.correspondenceAddress ? [{ key: 'correspondence', label: '通信地址', address: content.correspondenceAddress }] : []),
+                  ]}
+                />
+              </div>
+              {/* 公司自己的电话、邮箱、网址：一格都没登就整段不画，不摆三行「—」。 */}
+              {content?.channels ? (
+                <div className="mt-3">
+                  <ProfileReadoutGrid>
+                    {content.channels.phone ? <ProfileReadoutField label="公司电话" value={<RefText value={content.channels.phone} name="公司电话" />} /> : null}
+                    {content.channels.email ? <ProfileReadoutField label="公司邮箱" value={<RefText value={content.channels.email} name="公司邮箱" />} /> : null}
+                    {content.channels.website ? <ProfileReadoutField label="网址" wide value={<RefText value={content.channels.website} name="网址" />} /> : null}
+                  </ProfileReadoutGrid>
+                </div>
+              ) : null}
+              </>
+              )}
+            </ProfileReadoutCard>
         </>
-        )}
-      </ProfileReadoutCard>
-      <ProfileReadoutCard icon={Receipt} title="税务与开票" actions={actionsOf('invoicing')}>
-        {editorOf('invoicing') ?? (
-        <ProfileReadoutGrid>
-          {/* 语言 → 抬头、类型名 → 号各是一张两列小表（ProfileReadoutPairs），两张都占整行——抬头与几种号并排时半列放不下。
-              主抬头排第一、语言格后带「主抬头」：它仍是「可开票」的判据，但与其他语言的抬头是同一类内容，不再分两格两种排法。
-              没标语言的主抬头语言格显「—」：空格一律「—」（spec「统一用语」）。
-              抬头是文本类、号是号码类（票 company-subject-ux/14）：抬头末尾悬停出复制图标，号整个是按钮点击即复制。 */}
-          <ProfileReadoutField
-            label="开票抬头"
-            wide
-            value={
-              invoiceTitleRows.length ? (
-                <ProfileReadoutPairs
-                  headNowrap
-                  rows={invoiceTitleRows.map((row, index) => ({
-                    key: `${row.language}-${index}`,
-                    head: (
-                      <>
-                        {row.language ? languageTagLabel(row.language) : absentValueMark}
-                        {row.primary ? <PrimaryTitleMark /> : null}
-                      </>
-                    ),
-                    value: (
-                      <CopyAside value={row.title} name="开票抬头">
-                        {row.primary ? <span className="font-medium text-idpxyz-textBright"><ReadoutText text={row.title} /></span> : <ReadoutText text={row.title} />}
-                      </CopyAside>
-                    ),
-                  }))}
+      }
+      right={
+        <>
+            <ProfileReadoutCard icon={Receipt} title="税务与开票" actions={actionsOf('invoicing')}>
+              {editorOf('invoicing') ?? (
+              <ProfileReadoutGrid>
+                {/* 语言 → 抬头、类型名 → 号各是一张两列小表（ProfileReadoutPairs），两张都占整行——抬头与几种号并排时半列放不下。
+                    主抬头排第一、语言格后带「主抬头」：它仍是「可开票」的判据，但与其他语言的抬头是同一类内容，不再分两格两种排法。
+                    没标语言的主抬头语言格显「—」：空格一律「—」（spec「统一用语」）。
+                    抬头是文本类、号是号码类（票 company-subject-ux/14）：抬头末尾悬停出复制图标，号整个是按钮点击即复制。 */}
+                <ProfileReadoutField
+                  label="开票抬头"
+                  wide
+                  value={
+                    invoiceTitleRows.length ? (
+                      <ProfileReadoutPairs
+                        headNowrap
+                        rows={invoiceTitleRows.map((row, index) => ({
+                          key: `${row.language}-${index}`,
+                          head: (
+                            <>
+                              {row.language ? languageTagLabel(row.language) : absentValueMark}
+                              {row.primary ? <PrimaryTitleMark /> : null}
+                            </>
+                          ),
+                          value: (
+                            <CopyAside value={row.title} name="开票抬头">
+                              {row.primary ? <span className="font-medium text-idpxyz-textBright"><ReadoutText text={row.title} /></span> : <ReadoutText text={row.title} />}
+                            </CopyAside>
+                          ),
+                        }))}
+                      />
+                    ) : undefined
+                  }
                 />
-              ) : undefined
-            }
-          />
-          <ProfileReadoutField
-            label="监管登记号"
-            title="税务 / 海关的监管登记号"
-            wide
-            value={
-              content?.taxRegistrationNumbers.length ? (
-                <ProfileReadoutPairs
-                  mono
-                  rows={content.taxRegistrationNumbers.map((row, index) => {
-                    // 别国发的号按那一国的目录取类型名，名前标国家：两国都有「增值税识别号」，不标分不出是哪一国的。
-                    const typeName = taxTypeName(row);
-                    return {
-                      key: `${row.countryCode ?? ''}-${row.typeCode}-${row.number}-${index}`,
-                      head: row.countryCode ? `${countryLabel(row.countryCode)} · ${typeName}` : typeName,
-                      headTitle: row.typeCode,
-                      value: <TaxNumberValue number={row.number} typeName={typeName} validUntil={row.validUntil} />,
-                    };
-                  })}
+                <ProfileReadoutField
+                  label="监管登记号"
+                  title="税务 / 海关的监管登记号"
+                  wide
+                  value={
+                    content?.taxRegistrationNumbers.length ? (
+                      <ProfileReadoutPairs
+                        mono
+                        rows={content.taxRegistrationNumbers.map((row, index) => {
+                          // 别国发的号按那一国的目录取类型名，名前标国家：两国都有「增值税识别号」，不标分不出是哪一国的。
+                          const typeName = taxTypeName(row);
+                          return {
+                            key: `${row.countryCode ?? ''}-${row.typeCode}-${row.number}-${index}`,
+                            head: row.countryCode ? `${countryLabel(row.countryCode)} · ${typeName}` : typeName,
+                            headTitle: row.typeCode,
+                            value: <TaxNumberValue number={row.number} typeName={typeName} validUntil={row.validUntil} />,
+                          };
+                        })}
+                      />
+                    ) : undefined
+                  }
                 />
-              ) : undefined
-            }
-          />
-        </ProfileReadoutGrid>
-        )}
-      </ProfileReadoutCard>
-      <ProfileReadoutCard icon={Landmark} title="收款账户" extra={bankAccounts.length ? `${bankAccounts.length} 个` : undefined} actions={actionsOf('bankAccounts')}>
-        {editorOf('bankAccounts') ?? <LegalEntityBankAccountsTable accounts={bankAccounts} />}
-      </ProfileReadoutCard>
+              </ProfileReadoutGrid>
+              )}
+            </ProfileReadoutCard>
+            <ProfileReadoutCard icon={Landmark} title="收款账户" extra={bankAccounts.length ? `${bankAccounts.length} 个` : undefined} actions={actionsOf('bankAccounts')}>
+              {editorOf('bankAccounts') ?? <LegalEntityBankAccountsTable accounts={bankAccounts} />}
+            </ProfileReadoutCard>
+        </>
+      }
+    >
       {includeContacts ? (
         <ProfileReadoutCard icon={Contact} title="联系人" extra={contacts.length ? `${contacts.length} 位` : undefined} actions={actionsOf('contacts')}>
           {editorOf('contacts') ?? <LegalEntityContactCards contacts={contacts} />}
@@ -192,7 +203,7 @@ export function LegalEntityProfileContent({
           </ul>
         </div>
       ) : null}
-    </div>
+    </ProfileCardColumns>
   );
 }
 

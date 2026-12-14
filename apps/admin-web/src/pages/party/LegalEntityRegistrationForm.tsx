@@ -201,9 +201,9 @@ export function LegalEntityRegistrationForm({
 
   return (
     <div className="flex-1 overflow-auto p-4">
-      {/* 与对象页的正文同一个列宽、同样居中：撑满宽屏时一格输入有八百像素宽，两列之间隔得读不成一行。卡不再另摆标题——
-          页头已经写着「新增公司主体」。 */}
-      <div className="mx-auto flex max-w-[960px] flex-col gap-4">
+      {/* 一列定宽、贴左：撑满宽屏时一格输入有八百像素宽，两列之间隔得读不成一行；居中则与贴左的页头对不上。卡不再
+          另摆标题——页头已经写着「新增公司主体」。 */}
+      <div className="flex max-w-[960px] flex-col gap-4">
       <Card>
         <CardContent className="flex flex-col gap-6 pt-5">
           <FormGroup title="公司身份" description="这家公司是谁：名称、编码、注册地、注册号。客户与供应商不在这里登记，去「往来单位」。">

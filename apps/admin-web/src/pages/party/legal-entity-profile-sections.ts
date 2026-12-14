@@ -168,3 +168,21 @@ export function profileSectionBasisOf(section: ProfileSection, comparison: Profi
   const shown = parts.slice(0, 3).join('、');
   return `更新${section.title}：${parts.length > 3 ? `${shown} 等 ${parts.length} 处` : shown}`;
 }
+
+/** 各区在页面上从上到下的次序：读出卡、整版表单的卡与自动写的来源单据都照它排。 */
+export const profileSectionOrder: readonly ProfileSectionId[] = ['company', 'representativeAndAddresses', 'invoicing', 'bankAccounts', 'contacts'];
+
+/** 一家公司头一次登记资料时自动写的来源单据：没有上一版可比，说不出「改了什么」。 */
+export const firstProfileBasis = '首次登记公司资料';
+
+/**
+ * 整版保存时来源单据的自动写法（与 profileSectionBasisOf 同一条产品策略）：只动了一区就用那一区的写法，点得出改了哪几处；
+ * 动了几区就点出是哪几区——来源单据是一行字，逐处的差异在保存前的核对表与版本历史里。
+ */
+export function profileUpdateBasisOf(comparison: ProfileComparison): string {
+  const changedGroups = new Set(comparison.fields.filter((field) => field.kind !== 'unchanged').map((field) => field.group));
+  if (changedGroups.size === 0) return '更新公司资料：尚无改动';
+  const touched = profileSectionOrder.map((id) => profileSections[id]).filter((section) => section.changeGroups.some((group) => changedGroups.has(group)));
+  if (touched.length === 1) return profileSectionBasisOf(touched[0], comparison);
+  return touched.length === 0 ? '更新公司资料' : `更新公司资料：${touched.map((section) => section.title).join('、')}`;
+}

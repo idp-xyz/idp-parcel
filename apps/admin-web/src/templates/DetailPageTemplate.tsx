@@ -129,6 +129,12 @@ export interface DetailPageTemplateProps {
    */
   aside?: ReactNode;
   /**
+   * 正文列宽。缺省 `'fixed'` 是 960px 居中的一列（有右栏时多出右栏）；`'fluid'` 让正文贴左、随屏幕放宽到 1760px，右栏在
+   * 2xl 起宽到 320px 并吸在锚点栏下——超宽屏上固定列两侧各空出六七百像素，而页头与锚点栏贴着左边，正文对不上它们。
+   * 放宽之后一栏到底会太宽，所以只给内容自己会按宽度分栏的页面用（容器查询）。分签与分区两种版式都认这个口。
+   */
+  contentWidth?: 'fixed' | 'fluid';
+  /**
    * 页脚动作条（Fiori 对象页的 footer toolbar，票 company-subject-section-edit/03）：对象进入编辑态时「保存 / 取消」钉在
    * 这里，不随内容滚、不被分区挤走；内容归调用方。只在 ready 态渲染——非 ready 态没有东西可保存。不传不渲染，渲染逐字节同。
    */
@@ -159,6 +165,7 @@ export function DetailPageTemplate({
   onActiveTabChange,
   layout = 'tabs',
   aside,
+  contentWidth = 'fixed',
   footer,
   viewState,
   stateOverride,
@@ -238,6 +245,7 @@ export function DetailPageTemplate({
             (tabs ?? []).filter((tab) => hasRenderableContent(tab.content)),
           )}
           aside={aside}
+          fluid={contentWidth === 'fluid'}
           activeTab={activeTab}
           onActiveTabChange={onActiveTabChange}
           footer={footer}
@@ -316,6 +324,7 @@ export function DetailPageTemplate({
               tabs.filter((tab) => hasRenderableContent(tab.content)),
             )}
             aside={aside}
+            fluid={contentWidth === 'fluid'}
             activeTab={activeTab}
             onActiveTabChange={onActiveTabChange}
           />
@@ -353,7 +362,31 @@ function hasRenderableContent(node: ReactNode): boolean {
 
 // 内容列：不传 aside 时就是今天那一列（960px 居中），传了才在 xl 及以上多出右侧 280px 一列，
 // 主列宽度不变、容器随之放宽。两种形态（叠 Card / 分签）都从这里过，右栏只在一处定义。
-function ContentColumns({ aside, children }: { aside: ReactNode; children: ReactNode }) {
+function ContentColumns({
+  aside,
+  fluid = false,
+  asideTop = 'top-14',
+  children,
+}: {
+  aside: ReactNode;
+  fluid?: boolean;
+  /** 放宽时右栏吸在滚动容器顶下多远：分区版式的锚点栏在滚动容器里面，要让出它的高度；分签的签栏在外面，只留内边距。 */
+  asideTop?: 'top-14' | 'top-4';
+  children: ReactNode;
+}) {
+  // 放宽的那一支另写、不与下面两支共用类名串：不传 fluid 时下面两支一字不动。上限按正文 1760px 算——再宽，两栏的卡
+  // 每张也超过一行好读的长度。不居中、贴着左边起：页头与锚点栏都贴左，居中的正文在超宽屏上与它们对不上。
+  if (fluid) {
+    if (!hasRenderableContent(aside)) {
+      return <div className="flex max-w-[1792px] flex-col gap-4 p-4">{children}</div>;
+    }
+    return (
+      <div className="flex max-w-[1792px] gap-4 p-4 xl:max-w-[2088px] 2xl:max-w-[2128px]">
+        <div className="flex min-w-0 flex-1 flex-col gap-4">{children}</div>
+        <aside className={`sticky ${asideTop} hidden w-[280px] shrink-0 flex-col gap-4 self-start xl:flex 2xl:w-[320px]`}>{aside}</aside>
+      </div>
+    );
+  }
   if (!hasRenderableContent(aside)) {
     return <div className="mx-auto flex max-w-[960px] flex-col gap-4 p-4">{children}</div>;
   }
@@ -370,18 +403,25 @@ function ContentColumns({ aside, children }: { aside: ReactNode; children: React
 function WorkspaceTabs({
   tabs,
   aside,
+  fluid,
   activeTab,
   onActiveTabChange,
 }: {
   tabs: ResolvedWorkspaceTab<ReactNode>[];
   aside: ReactNode;
+  fluid: boolean;
   activeTab?: WorkspaceTabId;
   onActiveTabChange?: (tab: WorkspaceTabId) => void;
 }) {
   const [ownActive, setOwnActive] = useState<WorkspaceTabId | undefined>(undefined);
   const active = activeTab ?? ownActive;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const value = active !== undefined && tabs.some((tab) => tab.id === active) ? active : tabs[0]?.id;
+  // 各签共用一个滚动容器：换签不回到顶上的话，在长的一签里滚到半截再换，新的一签就从半截开始显。
+  useLayoutEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [value]);
   if (tabs.length === 0) return <div className="flex-1 overflow-auto" />;
-  const value = active !== undefined && tabs.some((tab) => tab.id === active) ? active : tabs[0].id;
   return (
     <Tabs
       value={value}
@@ -404,8 +444,8 @@ function WorkspaceTabs({
           </TabsTrigger>
         ))}
       </TabsList>
-      <div className="flex-1 overflow-auto">
-        <ContentColumns aside={aside}>
+      <div ref={scrollRef} className="flex-1 overflow-auto">
+        <ContentColumns aside={aside} fluid={fluid} asideTop="top-4">
           {tabs.map((tab) => (
             <TabsContent
               key={tab.id}
@@ -442,6 +482,7 @@ function SectionsWorkspace({
   ready,
   tabs,
   aside,
+  fluid,
   activeTab,
   onActiveTabChange,
   footer,
@@ -458,6 +499,7 @@ function SectionsWorkspace({
   ready: boolean;
   tabs: ResolvedWorkspaceTab<ReactNode>[];
   aside: ReactNode;
+  fluid: boolean;
   activeTab?: WorkspaceTabId;
   onActiveTabChange?: (tab: WorkspaceTabId) => void;
   footer?: ReactNode;
@@ -514,6 +556,7 @@ function SectionsWorkspace({
         <WorkspaceSections
           tabs={tabs}
           aside={aside}
+          fluid={fluid}
           activeTab={activeTab}
           onActiveTabChange={onActiveTabChange}
           headerCollapsed={collapsed}
@@ -591,6 +634,7 @@ function measureSections(scroller: HTMLElement): SectionPosition<WorkspaceTabId>
 function WorkspaceSections({
   tabs,
   aside,
+  fluid,
   activeTab,
   onActiveTabChange,
   headerCollapsed,
@@ -599,6 +643,7 @@ function WorkspaceSections({
 }: {
   tabs: ResolvedWorkspaceTab<ReactNode>[];
   aside: ReactNode;
+  fluid: boolean;
   activeTab?: WorkspaceTabId;
   onActiveTabChange?: (tab: WorkspaceTabId) => void;
   headerCollapsed: boolean;
@@ -712,7 +757,7 @@ function WorkspaceSections({
         </Tabs>
       </div>
       <div ref={contentRef}>
-        <ContentColumns aside={aside}>
+        <ContentColumns aside={aside} fluid={fluid}>
           {/* 分区之间比卡之间空得多一些：分区是一级、卡是二级，间距也得分两级。 */}
           <div className="flex flex-col gap-7">
             {tabs.map((tab) => {

@@ -4,7 +4,7 @@ import type { ContactPurpose } from './api';
 import { policiesHash } from './commercial-policies-address';
 import { useRegistrationNumberTypeCandidates } from './registration-number-type-candidates';
 import { useRefdataNames } from '../use-refdata-names';
-import { countryLabel, type RefdataNames } from '../refdata-names';
+import { countryLabel, currencyLabel, type RefdataNames } from '../refdata-names';
 import { registrationNumberHintOf } from './registration-number-hint';
 import {
   contactPurposeLabels,
@@ -16,7 +16,7 @@ import {
   type ContactDraft,
   type LegalEntityProfileDraft,
 } from './legal-entity-profile';
-import { Field, Problems, SearchableSelect, useLoaded } from './PublicationFormFields';
+import { Field, Problems, SearchableSelect, selectClass, useLoaded } from './PublicationFormFields';
 import { listCountryEnablements, listCurrencyEnablements } from '../reference-data/api';
 import {
   enableCountriesHint,
@@ -30,6 +30,7 @@ import type { ProfileFieldGroupId } from './legal-entity-profile-sections';
 import { FormGroup, RegistrationNumberHintLine } from './party-registration-fields';
 import { accountNumberHintOf, swiftCodeHintOf } from './bank-account-hints';
 import { LegalEntityCompanyFields } from './LegalEntityCompanyFields';
+import { AddRowButton, ProfileFormRow, RemoveIconButton, rowHasProblems, useOpenRows } from './ProfileFormRow';
 import { localDateOf, validityNote, validityStateOf } from './license-validity';
 import { useAddressRules } from '../use-address-rules';
 import { addressReminders, subdivisionOptionLabel } from '../reference-data/country-rules';
@@ -92,6 +93,11 @@ export function LegalEntityProfileFields({
   const [openedAddresses, setOpenedAddresses] = useState<ReadonlySet<string>>(() => new Set());
   // 中间行只有跨境收款才用得上：同样没填就收着，按账户行记点开了哪几个。
   const [openedIntermediaries, setOpenedIntermediaries] = useState<ReadonlySet<number>>(() => new Set());
+  // 收款账户与联系人平时每行收成一行摘要（ProfileFormRow）；缺必填或被点了问题的行一直开着。新添的行先点开——
+  // 它多半也缺必填、本来就开着，记这一笔是为了填完必填之后不在人手底下自己收起来。
+  const openBankRows = useOpenRows();
+  const openContactRows = useOpenRows();
+  const openTaxRows = useOpenRows();
   const setTaxNumber = (index: number, change: Partial<LegalEntityProfileDraft['taxNumbers'][number]>) =>
     patch({ taxNumbers: draft.taxNumbers.map((item, at) => (at === index ? { ...item, ...change } : item)) });
   return (
@@ -123,7 +129,7 @@ export function LegalEntityProfileFields({
             onChange={(event) =>
               patch({ representativeKind: event.target.value as LegalEntityProfileDraft['representativeKind'] })
             }
-            className="h-9 w-full rounded-md border border-idpxyz-border bg-idpxyz-card px-3 type-value text-idpxyz-text"
+            className={selectClass}
           >
             <option value="">未选</option>
             <option value="LEGAL_REPRESENTATIVE">法定代表人</option>
@@ -147,7 +153,7 @@ export function LegalEntityProfileFields({
         description={
           registeredAddressOptional
             ? '都可以不填；往来单位登了注册地时，注册地址的国家 / 地区须与它一致。'
-            : '注册地址须与身份的注册国家 / 地区一致；办公和通信地址可分别登记。'
+            : '注册地址须与身份的注册国家 / 地区一致；办公和通信地址可分别登记。国家 / 地区只列已启用的。'
         }
       >
         {(
@@ -192,7 +198,7 @@ export function LegalEntityProfileFields({
                       ? '本公司启用的国家 / 地区这会儿读不到，先手填两位国家码。'
                       : enabledCountries.length === 0
                         ? `本公司还没有启用任何国家 / 地区：${enableCountriesHint}。`
-                        : `只列已启用的；要用别的，${enableCountriesHint}。`}
+                        : null}
                   </span>
                 ) : null}
               </Field>
@@ -258,9 +264,7 @@ export function LegalEntityProfileFields({
           return collapsed.length > 0 ? (
             <div className="md:col-span-2 flex flex-wrap items-center gap-2">
               {collapsed.map(([path, label]) => (
-                <Button key={path} variant="outline" disabled={locked} onClick={() => setOpenedAddresses(new Set([...openedAddresses, path]))}>
-                  添加{label}
-                </Button>
+                <AddRowButton key={path} disabled={locked} onClick={() => setOpenedAddresses(new Set([...openedAddresses, path]))}>添加{label}</AddRowButton>
               ))}
               <span className="type-body text-idpxyz-breadcrumb">与注册地址不同时才用填。</span>
             </div>
@@ -348,26 +352,18 @@ export function LegalEntityProfileFields({
                   readOnly={locked}
                   onChange={(event) => setInvoiceTitle(index, { title: event.target.value })}
                 />
-                <Button
-                  variant="ghost"
+                <RemoveIconButton
                   aria-label={`移除其他语言的抬头 ${index + 1}`}
                   disabled={locked}
-                  onClick={() => patch({ invoiceTitles: draft.invoiceTitles.filter((_, at) => at !== index) })}
-                >
-                  移除
-                </Button>
+                  onClick={() => patch({ invoiceTitles: draft.invoiceTitles.filter((_, at) => at !== index) })} />
               </div>
               <Problems lines={problems[`profiles[0].invoiceTitles[${index}]`]} />
             </div>
           ))}
-          <Button
-            variant="ghost"
-            size="sm"
+          <AddRowButton
             disabled={locked}
             onClick={() => patch({ invoiceTitles: [...draft.invoiceTitles, { language: '', title: '' }] })}
-          >
-            添加其他语言的抬头
-          </Button>
+          >添加其他语言的抬头</AddRowButton>
         </div>
         {/* 币种不在本表单：结算政策按公司主体、相对方与合同解析，这里只指路（票 company-subject-ux/04 第 7 项）。 */}
         <p className="md:col-span-2 type-body leading-5 text-idpxyz-breadcrumb">
@@ -386,34 +382,45 @@ export function LegalEntityProfileFields({
         </p>
         <div className="md:col-span-2">
           <p className="mb-2 type-body font-medium text-idpxyz-text">监管登记号（税务 / 海关）</p>
-          {draft.taxNumbers.map((row, index) => (
-            <TaxNumberRow
-              key={index}
-              index={index}
-              row={row}
-              registeredCountry={taxNumberCountry ?? draft.addressCountry}
-              enabledCountries={enabledCountries}
-              refdataNames={refdataNames}
-              locked={locked}
-              problems={problems}
-              onChange={(change) => setTaxNumber(index, change)}
-              onRemove={() => patch({ taxNumbers: draft.taxNumbers.filter((_, at) => at !== index) })}
-            />
-          ))}
+          <div className="mb-2 space-y-2">
+            {draft.taxNumbers.map((row, index) => (
+              <TaxNumberRow
+                key={index}
+                index={index}
+                row={row}
+                registeredCountry={taxNumberCountry ?? draft.addressCountry}
+                enabledCountries={enabledCountries}
+                refdataNames={refdataNames}
+                locked={locked}
+                problems={problems}
+                open={openTaxRows.has(index)}
+                onToggle={() => openTaxRows.toggle(index)}
+                onStick={() => openTaxRows.add(index)}
+                onChange={(change) => setTaxNumber(index, change)}
+                onRemove={() => {
+                  openTaxRows.removed(index);
+                  patch({ taxNumbers: draft.taxNumbers.filter((_, at) => at !== index) });
+                }}
+              />
+            ))}
+          </div>
           <Problems lines={problems['profiles[0].taxRegistrationNumbers']} />
-          <Button
-            variant="outline"
+          <AddRowButton
             disabled={locked}
-            onClick={() => patch({ taxNumbers: [...draft.taxNumbers, { ...emptyTaxNumberDraft }] })}
-          >
-            添加监管登记号
-          </Button>
+            onClick={() => {
+              openTaxRows.add(draft.taxNumbers.length);
+              patch({ taxNumbers: [...draft.taxNumbers, { ...emptyTaxNumberDraft }] });
+            }}
+          >添加监管登记号</AddRowButton>
           {/* 税务与海关的号不分两组（ADR-0359 决定一）：判法一样——类型与格式由目录按注册地说，号属税务还是海关也由类型说。 */}
-          <p className="mt-2 type-body leading-5 text-idpxyz-breadcrumb">
+          <details className="mt-2 type-body leading-5 text-idpxyz-breadcrumb">
+            <summary className="cursor-pointer select-none hover:text-idpxyz-text">哪些号登在这里</summary>
+            <p className="mt-1">
             税务、海关等监管机关发给公司、可后办可变的登记号都登在这里：税号、海关注册编码、AEO 认证编号、VAT / IOSS / EORI。证照有到期日的把最后一天填进「有效期至」，到期前会提醒；不填即长期有效。
             别的国家 / 地区发的号（如欧盟的 EORI、英国的 VAT）把「发号国家 / 地区」改成那一国；各国有哪几类在「基础数据 ›
             注册号类型」配置。
-          </p>
+            </p>
+          </details>
         </div>
       </FormGroup>
       ) : null}
@@ -423,10 +430,23 @@ export function LegalEntityProfileFields({
         titleHidden={titleHidden('bankAccounts')}
         description={`对账单与发票上印的我方银行账户，可按币种登记多个；同一币种有几个时，单据上先用勾了默认的那一个。币种只说这个账户收哪种钱，不决定结算币种，只列已启用的，要用别的${enableCurrenciesHint}。`}
       >
-        <div className="md:col-span-2 space-y-4">
+        <div className="md:col-span-2 space-y-2">
           {draft.bankAccounts.map((row, index) => (
-            <fieldset key={index} disabled={locked} className="min-w-0 border-t border-idpxyz-border pt-3">
-              <legend className="px-1 type-value font-medium text-idpxyz-text">收款账户 {index + 1}</legend>
+            <ProfileFormRow
+              key={index}
+              title={row.label.trim() || `收款账户 ${index + 1}`}
+              summary={bankAccountSummary(row, refdataNames)}
+              open={openBankRows.has(index)}
+              forcedOpen={bankAccountRequiredKeys.some((key) => row[key].trim() === '') || rowHasProblems(problems, `profiles[0].bankAccounts[${index}]`)}
+              onToggle={() => openBankRows.toggle(index)}
+              onStick={() => openBankRows.add(index)}
+              onRemove={() => {
+                openBankRows.removed(index);
+                patch({ bankAccounts: draft.bankAccounts.filter((_, at) => at !== index) });
+              }}
+              removeLabel={`移除收款账户 ${index + 1}`}
+              locked={locked}
+            >
               <div className="grid gap-3 sm:grid-cols-2">
                 {bankAccountLeadFields.map((field) => (
                   <BankAccountTextField key={field[0]} field={field} index={index} row={row} locked={locked} problems={problems} onChange={(change) => setBankAccount(index, change)} />
@@ -446,14 +466,11 @@ export function LegalEntityProfileFields({
                   ))
                 ) : (
                   <div className="sm:col-span-2">
-                    <Button
-                      variant="ghost"
+                    <AddRowButton
                       disabled={locked}
                       title="跨境汇款要经代理行转一道时才用填"
                       onClick={() => setOpenedIntermediaries(new Set([...openedIntermediaries, index]))}
-                    >
-                      添加中间行
-                    </Button>
+                    >添加中间行</AddRowButton>
                   </div>
                 )}
                 <Field label="备注" path={`profiles[0].bankAccounts[${index}].note`} problems={problems}>
@@ -488,39 +505,43 @@ export function LegalEntityProfileFields({
               </label>
               <Problems lines={problems[`profiles[0].bankAccounts[${index}].defaultForCurrency`]} />
               <Problems lines={problems[`profiles[0].bankAccounts[${index}]`]} />
-              <Button
-                className="mt-2"
-                variant="ghost"
-                disabled={locked}
-                onClick={() => patch({ bankAccounts: draft.bankAccounts.filter((_, at) => at !== index) })}
-              >
-                移除此账户
-              </Button>
-            </fieldset>
+            </ProfileFormRow>
           ))}
-          <Button
-            variant="outline"
+          {draft.bankAccounts.length === 0 ? <p className="type-body text-idpxyz-breadcrumb">还没有登记收款账户。</p> : null}
+          <AddRowButton
             disabled={locked}
-            onClick={() =>
+            onClick={() => {
+              openBankRows.add(draft.bankAccounts.length);
               patch({
                 bankAccounts: [
                   ...draft.bankAccounts,
                   { ...emptyBankAccountDraft },
                 ],
-              })
-            }
-          >
-            添加收款账户
-          </Button>
+              });
+            }}
+          >添加收款账户</AddRowButton>
         </div>
       </FormGroup>
       ) : null}
       {show('contacts') ? (
       <FormGroup title="联系人" description="可配置多个用途；每种用途可分别指名一位主要联系人。" titleHidden={titleHidden('contacts')}>
-        <div className="md:col-span-2 space-y-4">
+        <div className="md:col-span-2 space-y-2">
           {draft.contacts.map((row, index) => (
-            <fieldset key={index} disabled={locked} className="min-w-0 border-t border-idpxyz-border pt-3">
-              <legend className="px-1 type-value font-medium text-idpxyz-text">联系人 {index + 1}</legend>
+            <ProfileFormRow
+              key={index}
+              title={row.name.trim() || `联系人 ${index + 1}`}
+              summary={contactSummary(row)}
+              open={openContactRows.has(index)}
+              forcedOpen={row.name.trim() === '' || rowHasProblems(problems, `profiles[0].contacts[${index}]`)}
+              onToggle={() => openContactRows.toggle(index)}
+              onStick={() => openContactRows.add(index)}
+              onRemove={() => {
+                openContactRows.removed(index);
+                patch({ contacts: draft.contacts.filter((_, at) => at !== index) });
+              }}
+              removeLabel={`移除联系人 ${index + 1}`}
+              locked={locked}
+            >
               <div className="grid gap-3 sm:grid-cols-2">
                 {(
                   [
@@ -569,12 +590,12 @@ export function LegalEntityProfileFields({
                         value={social.account}
                         onChange={(event) => setContact(index, { socialAccounts: row.socialAccounts!.map((item, at) => at === accountIndex ? { ...item, account: event.target.value } : item) })}
                       />
-                      <Button variant="ghost" aria-label={`移除联系人 ${index + 1} 社交账号 ${accountIndex + 1}`} onClick={() => setContact(index, { socialAccounts: row.socialAccounts!.filter((_, at) => at !== accountIndex) })}>移除</Button>
+                      <RemoveIconButton aria-label={`移除联系人 ${index + 1} 社交账号 ${accountIndex + 1}`} onClick={() => setContact(index, { socialAccounts: row.socialAccounts!.filter((_, at) => at !== accountIndex) })} />
                     </div>
                     <Problems lines={problems[`profiles[0].contacts[${index}].socialAccounts[${accountIndex}]`]} />
                   </div>
                 ))}
-                <Button variant="ghost" size="sm" aria-label={`为联系人 ${index + 1} 添加社交账号`} onClick={() => setContact(index, { socialAccounts: [...(row.socialAccounts ?? []), { platform: '', account: '' }] })}>添加社交账号</Button>
+                <AddRowButton aria-label={`为联系人 ${index + 1} 添加社交账号`} onClick={() => setContact(index, { socialAccounts: [...(row.socialAccounts ?? []), { platform: '', account: '' }] })}>添加社交账号</AddRowButton>
               </div>
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
                 {(Object.entries(contactPurposeLabels) as [ContactPurpose, string][]).map(([purpose, label]) => {
@@ -621,35 +642,44 @@ export function LegalEntityProfileFields({
                   );
                 })}
               </div>
-              <Button
-                className="mt-2"
-                variant="ghost"
-                disabled={locked}
-                onClick={() => patch({ contacts: draft.contacts.filter((_, at) => at !== index) })}
-              >
-                移除此联系人
-              </Button>
-            </fieldset>
+            </ProfileFormRow>
           ))}
-          <Button
-            variant="outline"
+          {draft.contacts.length === 0 ? <p className="type-body text-idpxyz-breadcrumb">还没有登记联系人。</p> : null}
+          <AddRowButton
             disabled={locked}
-            onClick={() =>
+            onClick={() => {
+              openContactRows.add(draft.contacts.length);
               patch({
                 contacts: [
                   ...draft.contacts,
                   { name: '', email: '', phone: '', department: '', position: '', purposes: [], primaryFor: [] },
                 ],
-              })
-            }
-          >
-            添加联系人
-          </Button>
+              });
+            }}
+          >添加联系人</AddRowButton>
         </div>
       </FormGroup>
       ) : null}
     </>
   );
+}
+
+/** 收款账户的必填四格：缺任何一格的行不许收起（与 legalEntityProfileMissingFields 点名的是同四格）。 */
+const bankAccountRequiredKeys = ['holderName', 'bankName', 'accountNumber', 'currency'] as const;
+
+/** 收着的收款账户行的摘要：币种、户名、开户行、账号，末尾标默认。够人认出是哪一个，不必点开。 */
+function bankAccountSummary(row: BankAccountDraft, names: RefdataNames): string {
+  const parts = [row.currency.trim() === '' ? '' : currencyLabel(row.currency.trim(), names), row.holderName.trim(), row.bankName.trim(), row.accountNumber.trim()];
+  return [...parts.filter((part) => part !== ''), ...(row.defaultForCurrency ? ['默认'] : [])].join(' · ');
+}
+
+/** 收着的联系人行的摘要：部门职务、用途（主要的标出来）、电话、邮箱。 */
+function contactSummary(row: ContactDraft): string {
+  const primary = new Set<string>(row.primaryFor ?? []);
+  const purposes = (row.purposes ?? []).map((purpose) => `${contactPurposeLabels[purpose] ?? purpose}${primary.has(purpose) ? '（主要）' : ''}`).join('、');
+  return [[row.department, row.position].map((part) => (part ?? '').trim()).filter((part) => part !== '').join(' '), purposes, (row.phone ?? '').trim(), (row.email ?? '').trim()]
+    .filter((part) => part !== '')
+    .join(' · ');
 }
 
 type BankAccountTextKey = Exclude<keyof BankAccountDraft, 'defaultForCurrency' | 'currency' | 'note'>;
@@ -781,9 +811,15 @@ function TaxNumberRow({
   refdataNames,
   locked,
   problems,
+  open,
+  onToggle,
+  onStick,
   onChange,
   onRemove,
 }: {
+  open: boolean;
+  onToggle: () => void;
+  onStick: () => void;
   index: number;
   row: LegalEntityProfileDraft['taxNumbers'][number];
   registeredCountry: string;
@@ -817,8 +853,25 @@ function TaxNumberRow({
         : candidates.kind === 'outcome'
           ? `目录里「${issuing}」还没有资料层的注册号类型，可先手填类型码。`
           : '注册号类型目录暂时读不到，可先手填类型码。';
+  // 收着时的一行：类型叫什么（目录里有名字用名字，没有按码）、号码、别国发的点出是哪国、有到期日的带上。
+  const typeName = options.find((option) => option.value === row.typeCode.trim())?.label ?? row.typeCode.trim();
+  const summary = [row.number.trim(), row.country.trim() !== '' && row.country.trim() !== registered ? countryName(row.country.trim()) : '', row.validUntil ? `有效期至 ${row.validUntil}` : '']
+    .filter((part) => part !== '')
+    .join(' · ');
   return (
-    <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 rounded-md border border-idpxyz-border p-3">
+    <ProfileFormRow
+      title={typeName || `监管登记号 ${index + 1}`}
+      summary={<span className="font-mono">{summary}</span>}
+      open={open}
+      // 格式对不上的也不许收：那句提醒只在点开的行里有，收起来人就看不见了。
+      forcedOpen={row.typeCode.trim() === '' || row.number.trim() === '' || hint?.tone === 'bad' || hint?.tone === 'warn' || rowHasProblems(problems, `profiles[0].taxRegistrationNumbers[${index}]`)}
+      onToggle={onToggle}
+      onStick={onStick}
+      onRemove={onRemove}
+      removeLabel={`移除监管登记号 ${index + 1}`}
+      locked={locked}
+    >
+    <div className="grid grid-cols-2 items-start gap-x-3 gap-y-2">
       <Field label="发号国家 / 地区" path={`profiles[0].taxRegistrationNumbers[${index}].countryCode`} problems={problems}>
         {enabledCountries === null && row.country.trim() === '' ? (
           <Input
@@ -835,7 +888,7 @@ function TaxNumberRow({
             disabled={locked}
             // 换了国家，原来选的类型是另一国目录里的码，清掉重选。
             onChange={(event) => onChange({ country: event.target.value, typeCode: '' })}
-            className="h-9 w-full rounded-md border border-idpxyz-border bg-idpxyz-card px-3 type-value text-idpxyz-text"
+            className={selectClass}
           >
             <option value="">{registered === '' ? '注册地' : `注册地 · ${countryName(registered)}`}</option>
             {others.map((code) => (
@@ -863,9 +916,6 @@ function TaxNumberRow({
           </>
         )}
       </Field>
-      <Button variant="ghost" className="mt-5" disabled={locked} onClick={onRemove}>
-        移除
-      </Button>
       <div className="col-span-2">
         <Field label="号码" path={`profiles[0].taxRegistrationNumbers[${index}].number`} problems={problems}>
           <Input
@@ -894,6 +944,7 @@ function TaxNumberRow({
         </Field>
       </div>
     </div>
+    </ProfileFormRow>
   );
 }
 
