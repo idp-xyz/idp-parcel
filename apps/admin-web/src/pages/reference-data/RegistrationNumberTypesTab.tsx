@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Plus, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { Button, Dialog, DialogContent, Input } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, type WorkbenchChip, type WorkbenchColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
@@ -41,6 +41,9 @@ import {
   layerShortWords,
   layerWords,
   referenceCountriesOf,
+  referenceUpgradeOf,
+  referenceUpgradePayload,
+  samplesOfAdoptedType,
   trialMatch,
   typeKeyOf,
   typeKeyParts,
@@ -48,8 +51,23 @@ import {
   typeWriteAnswerOf,
   yearStartWallTime,
   type CustomTypeDraft,
+  type ReferenceUpgrade,
   type TypeWriteAnswer,
 } from './registration-number-types';
+import { checkDigitFormatFault, checkDigitName, checkDigitWords } from './registration-number-check-digit';
+import {
+  SEGMENT_LENGTH_LIMIT,
+  buildableKinds,
+  buildableSegmentsOf,
+  formatListWords,
+  formatWordsOf,
+  newSegment,
+  patternOfSegments,
+  segmentKindWords,
+  segmentsProblem,
+  type FormatSegment,
+  type FormatSegmentKind,
+} from './registration-number-format';
 
 // 基础数据 › 注册号类型（ADR-0145 决定一；用户 2026-12-03 定上线全流程里缺页面的都补）。各国家 / 地区的公司有哪几类号、各长什么样；
 // 登记公司主体和往来单位时，注册号只能从这里登过的类型里选。产品不带任何目录条目——随产品发布的是参考表，本公司采用了才进目录
@@ -182,6 +200,13 @@ function AdoptForm({
     existing?.kind === 'outcome' ? existing.body.registrationNumberTypes.map((row) => typeKeyOf(row.countryCode, row.typeCode)) : [],
   );
   const existingKnown = existing?.kind === 'outcome';
+  const upgradable = new Set(
+    existing?.kind === 'outcome'
+      ? existing.body.registrationNumberTypes
+          .filter((row) => row.status !== 'DEACTIVATED' && referenceUpgradeOf(references.body.references, row) !== null)
+          .map((row) => row.typeCode)
+      : [],
+  );
   const payloads = time.instant === null ? [] : adoptionPayloads(candidates, chosen, existingKeys, time.instant);
   const toggle = (typeCode: string) =>
     setChosen((current) => {
@@ -256,8 +281,12 @@ function AdoptForm({
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-idpxyz-textBright">{candidate.name}</span>
                     <span className="type-caption text-idpxyz-breadcrumb">{layerShortWords(candidate.layer)}</span>
+                    {candidate.checkDigit !== '' ? <span className="type-caption text-idpxyz-breadcrumb">核对校验位</span> : null}
                     {has ? <StatusPill label="已在目录里" tone="muted" /> : null}
                   </span>
+                  {has && upgradable.has(candidate.typeCode) ? (
+                    <span className="type-caption text-idpxyz-breadcrumb">目录里的是参考表的旧版；到目录里点开这一类，可以改用第 {candidate.version} 版。</span>
+                  ) : null}
                   {candidate.sample ? (
                     <span className="type-caption text-idpxyz-breadcrumb">
                       样子如 <span className="font-mono">{candidate.sample}</span>（合成样例）
@@ -292,6 +321,169 @@ function AdoptForm({
 
 // —— 自己登记，或更正 ——
 
+const segmentInputClass = 'h-8 w-16 font-mono type-body';
+
+/**
+ * 「号的格式」这一格：一段段搭（几位数字、几位字母、固定文字），页面替人写成正则。会写正则的可以切过去直接写；
+ * 更正一条逐段搭不出来的旧格式（带选择、指定字符集）时只有正则那一栏。
+ */
+function FormatField({
+  format,
+  segments,
+  onSegments,
+  onFormat,
+}: {
+  format: string;
+  /** 非 null 即正在逐段搭；null 即直接写正则。 */
+  segments: FormatSegment[] | null;
+  onSegments: (segments: FormatSegment[] | null) => void;
+  onFormat: (format: string) => void;
+}) {
+  if (segments === null) {
+    const back = format.trim() === '' ? [] : buildableSegmentsOf(format);
+    return (
+      <Field
+        label="号的格式"
+        note={
+          <>
+            一条正则表达式，整个号都要对得上。如 8 位数字写成 [0-9]{'{8}'}。
+            {back === null ? (
+              ' 这条正则逐段搭不出来，只能在这里改。'
+            ) : (
+              <button type="button" className="ml-2 text-idpxyz-accent hover:underline" onClick={() => onSegments(back)}>
+                改回逐段搭
+              </button>
+            )}
+          </>
+        }
+      >
+        <Input className="font-mono type-body" value={format} onChange={(event) => onFormat(event.target.value)} placeholder="[0-9]{8}" />
+      </Field>
+    );
+  }
+  const patch = (index: number, change: Partial<FormatSegment>) =>
+    onSegments(segments.map((segment, at) => (at === index ? { ...segment, ...change } : segment)));
+  const move = (index: number, by: number) => {
+    const next = [...segments];
+    const [moved] = next.splice(index, 1);
+    next.splice(index + by, 0, moved);
+    onSegments(next);
+  };
+  const fault = segmentsProblem(segments);
+  const words = fault === null ? formatWordsOf(patternOfSegments(segments)) : null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className={`type-body ${fieldLabel}`}>号的格式</span>
+      <p className="type-caption text-idpxyz-breadcrumb">照着号从左到右一段段搭：每段是几位数字、几位字母，或者一段固定不变的文字（如前缀、连字符）。</p>
+      {segments.length > 0 ? (
+        <ol className="flex flex-col gap-1.5">
+          {segments.map((segment, index) => (
+            <li key={index} className="flex items-center gap-2 rounded border border-idpxyz-border bg-idpxyz-sidebar px-2 py-1.5">
+              <span className="w-12 shrink-0 type-body text-idpxyz-breadcrumb">第 {index + 1} 段</span>
+              <select
+                className={`${compactSelectClass} w-36`}
+                aria-label={`第 ${index + 1} 段是什么`}
+                value={segment.kind}
+                onChange={(event) => {
+                  const kind = event.target.value as FormatSegmentKind;
+                  // 在数字、字母之间换只换字符，位数留着；换到固定文字或换回来才重新起一段。
+                  onSegments(
+                    segments.map((entry, at) =>
+                      at !== index ? entry : kind === 'LITERAL' || entry.kind === 'LITERAL' ? newSegment(kind) : { kind, min: entry.min, max: entry.max },
+                    ),
+                  );
+                }}
+              >
+                {buildableKinds.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {segmentKindWords[kind]}
+                  </option>
+                ))}
+              </select>
+              {segment.kind === 'LITERAL' ? (
+                <Input
+                  className="h-8 w-40 font-mono type-body"
+                  aria-label={`第 ${index + 1} 段的固定文字`}
+                  placeholder="如 GB 或 -"
+                  value={segment.text ?? ''}
+                  onChange={(event) => patch(index, { text: event.target.value, min: event.target.value.length, max: event.target.value.length })}
+                />
+              ) : (
+                <span className="flex items-center gap-1.5 type-body text-idpxyz-text">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={SEGMENT_LENGTH_LIMIT}
+                    className={segmentInputClass}
+                    aria-label={`第 ${index + 1} 段最少几位`}
+                    value={segment.min === 0 ? '' : segment.min}
+                    onChange={(event) => {
+                      const min = Number(event.target.value) || 0;
+                      // 两格原来一样就是固定位数，跟着一起改；填成范围之后各改各的。
+                      patch(index, segment.max === segment.min ? { min, max: min } : { min });
+                    }}
+                  />
+                  至
+                  <Input
+                    type="number"
+                    min={1}
+                    max={SEGMENT_LENGTH_LIMIT}
+                    className={segmentInputClass}
+                    aria-label={`第 ${index + 1} 段最多几位`}
+                    value={segment.max === 0 ? '' : segment.max}
+                    onChange={(event) => patch(index, { max: Number(event.target.value) || 0 })}
+                  />
+                  位
+                </span>
+              )}
+              <span className="ml-auto flex shrink-0 items-center gap-0.5">
+                <Button variant="ghost" size="icon" className="h-7 w-7 text-idpxyz-breadcrumb" disabled={index === 0} onClick={() => move(index, -1)} aria-label={`第 ${index + 1} 段前移`} title="前移">
+                  <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 text-idpxyz-breadcrumb"
+                  disabled={index === segments.length - 1}
+                  onClick={() => move(index, 1)}
+                  aria-label={`第 ${index + 1} 段后移`}
+                  title="后移"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+                <Button variant="ghost" size="icon" className="h-7 w-7 text-idpxyz-breadcrumb" onClick={() => onSegments(segments.filter((_, at) => at !== index))} aria-label={`删掉第 ${index + 1} 段`} title="删掉这一段">
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="type-body text-idpxyz-breadcrumb">{segments.length === 0 ? '先加第一段：' : '再加一段：'}</span>
+        {buildableKinds.map((kind) => (
+          <Button key={kind} variant="outline" size="sm" className="type-body" onClick={() => onSegments([...segments, newSegment(kind)])}>
+            <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+            {segmentKindWords[kind]}
+          </Button>
+        ))}
+      </div>
+      {words !== null ? (
+        <p className="type-body text-idpxyz-text">
+          搭出来的是：<span className="font-semibold text-idpxyz-textBright">{words.lines[0]}</span>
+          <span className="ml-2 font-mono type-caption text-idpxyz-breadcrumb">{format}</span>
+        </p>
+      ) : null}
+      <p className="type-caption text-idpxyz-breadcrumb">
+        有几种写法、或者只许其中几个字母的号，逐段搭不出来。
+        <button type="button" className="ml-1 text-idpxyz-accent hover:underline" onClick={() => onSegments(null)}>
+          改用正则表达式写
+        </button>
+      </p>
+    </div>
+  );
+}
+
 function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTypeRecord | null; onLanded: () => void }) {
   const names = useRefdataNames();
   // 新登一类只给启用着的国家 / 地区（启用范围管住新登记）；更正在册的类型不受这一条管，国家那一格本来就锁着。
@@ -304,10 +496,13 @@ function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTy
           name: correcting.typeName,
           layer: correcting.layer,
           format: correcting.formatPattern,
+          checkDigit: correcting.checkDigit ?? '',
           basis: '',
         }
-      : { countryCode: '', typeCode: '', name: '', layer: '', format: '', basis: '' },
+      : { countryCode: '', typeCode: '', name: '', layer: '', format: '', checkDigit: '', basis: '' },
   );
+  // 新登一类从逐段搭起步、一段都不预填（预填一个「8 位数字」会被人原样登上去）；更正时旧格式搭得出来才回到逐段搭。
+  const [segments, setSegments] = useState<FormatSegment[] | null>(() => (correcting ? buildableSegmentsOf(correcting.formatPattern) : []));
   const [sample, setSample] = useState('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<TypeWriteAnswer | null>(null);
@@ -318,8 +513,17 @@ function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTy
     setDraft((current) => ({ ...current, ...patch }));
     setAnswer(null);
   };
-  const problem = customTypeProblem(draft) ?? (time.instant === null ? '填从什么时候起可以用。' : null);
-  const trial = trialMatch(draft.format, sample);
+  const changeSegments = (next: FormatSegment[] | null) => {
+    setSegments(next);
+    // 登记口收的是正则：搭到哪一步，draft.format 就跟到哪一步；搭得还不成形时留空，由 segmentsProblem 说哪里不行。
+    if (next !== null) set({ format: segmentsProblem(next) === null ? patternOfSegments(next) : '' });
+  };
+  const checkDigitFault = checkDigitFormatFault(draft.checkDigit, draft.format);
+  const problem =
+    customTypeProblem(draft, segments === null ? null : segmentsProblem(segments)) ??
+    (checkDigitFault === null ? null : `校验位：${checkDigitFault}`) ??
+    (time.instant === null ? '填从什么时候起可以用。' : null);
+  const trial = trialMatch(draft.format, sample, draft.checkDigit);
   const countries = enabled === null ? [...names.countries.keys()].sort() : [...enabled];
 
   const submit = () => {
@@ -375,20 +579,49 @@ function CustomForm({ correcting, onLanded }: { correcting: RegistrationNumberTy
           </select>
         </Field>
       </div>
-      <Field label="号的格式" note="一条正则表达式，整个号都要对得上。如 8 位数字写成 [0-9]{8}。">
-        <Input className="font-mono type-body" value={draft.format} onChange={(event) => set({ format: event.target.value })} placeholder="[0-9]{8}" />
+      <FormatField format={draft.format} segments={segments} onSegments={changeSegments} onFormat={(format) => set({ format })} />
+      <Field
+        label="校验位"
+        note={
+          checkDigitFault !== null ? (
+            <span className="text-idpxyz-danger">{checkDigitFault}</span>
+          ) : draft.checkDigit === '' ? (
+            '很多注册号的某一位是按其余各位算出来的，抄错一位就对不上。这一类号有校验位、算法又在列表里的，选上它，登记时系统替你拦下抄错的号。'
+          ) : (
+            `${checkDigitWords[draft.checkDigit]?.hint ?? ''}。选了之后，格式对而校验位不对的号登记不上。`
+          )
+        }
+      >
+        <select className={selectClass} value={draft.checkDigit} aria-invalid={checkDigitFault !== null} onChange={(event) => set({ checkDigit: event.target.value })}>
+          <option value="">不核对</option>
+          {draft.checkDigit !== '' && !(draft.checkDigit in checkDigitWords) ? <option value={draft.checkDigit}>{draft.checkDigit}</option> : null}
+          {Object.entries(checkDigitWords).map(([code, words]) => (
+            <option key={code} value={code}>
+              {words.name}
+            </option>
+          ))}
+        </select>
       </Field>
       <Field
         label="试一个号（可不填）"
         note={
           trial === 'matches'
-            ? '这个号合这条格式。'
+            ? draft.checkDigit === ''
+              ? '这个号合这条格式。'
+              : '这个号合这条格式，校验位也对。'
             : trial === 'differs'
               ? '这个号不合这条格式。'
-              : '填一个真实会遇到的号看合不合；只是帮你核对，登记时以系统判断为准。'
+              : trial === 'check-digit-differs'
+                ? '这个号合格式，但校验位不对：要么号抄错了，要么这一类号用的不是选的这种算法。'
+                : '填一个真实会遇到的号看合不合；只是帮你核对，登记时以系统判断为准。'
         }
       >
-        <Input className="w-72 font-mono type-body" value={sample} onChange={(event) => setSample(event.target.value)} aria-invalid={trial === 'differs'} />
+        <Input
+          className="w-72 font-mono type-body"
+          value={sample}
+          onChange={(event) => setSample(event.target.value)}
+          aria-invalid={trial === 'differs' || trial === 'check-digit-differs'}
+        />
       </Field>
       <Field label="来源单据" note={correcting ? '这次更正依据哪份单据。' : '依据哪份文件定的这一类，如官方编码规则的文号。'}>
         <Input className="type-body" value={draft.basis} onChange={(event) => set({ basis: event.target.value })} />
@@ -502,6 +735,67 @@ function EffectiveTimeDialog({ record, onClose, onLanded }: { record: Registrati
   );
 }
 
+/**
+ * 改用参考表的新版：在这一类上再登一笔，采用的是新版。生效时间预填册上原来那个——改版本不该顺手把生效时间挪到现在，
+ * 那会让早就在经营的公司登不进来。
+ */
+function ReferenceUpgradeDialog({
+  record,
+  upgrade,
+  onClose,
+  onLanded,
+}: {
+  record: RegistrationNumberTypeRecord;
+  upgrade: ReferenceUpgrade;
+  onClose: () => void;
+  onLanded: () => void;
+}) {
+  const time = useWallTime(new Date(record.effectiveFrom));
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<TypeWriteAnswer | null>(null);
+  const submit = () => {
+    if (time.instant === null || busy) return;
+    setBusy(true);
+    void registerRegistrationNumberType(referenceUpgradePayload(record, upgrade, time.instant)).then((result) => {
+      const next = typeWriteAnswerOf(result, '改用新版');
+      setBusy(false);
+      setAnswer(next);
+      if (next.landed) onLanded();
+    });
+  };
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <DialogContent size="md" className="p-0" aria-label="改用参考表的新版">
+        <div className="flex flex-col gap-3 p-5">
+          <h2 className="type-title font-semibold text-idpxyz-textBright">
+            「{record.typeName}」改用参考表第 {upgrade.candidate.version} 版
+          </h2>
+          <p className="type-body leading-5 text-idpxyz-textMuted">
+            新版{upgrade.changes}。改用之后，新登记的公司主体、往来单位按新版核对；已经登记上的号不重新核对，也不会被退回。
+          </p>
+          {upgrade.candidate.sample ? (
+            <p className="type-body text-idpxyz-text">
+              新版的样例（虚构的号）：<span className="font-mono">{upgrade.candidate.sample}</span>
+            </p>
+          ) : null}
+          <EffectiveFromField time={time} />
+          <AnswerLine answer={answer} />
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="outline" size="sm" className="type-body" onClick={onClose}>
+              {answer?.landed ? '关闭' : '取消'}
+            </Button>
+            {answer?.landed ? null : (
+              <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} disabled={time.instant === null || busy} onClick={submit}>
+                {busy ? '保存中…' : `改用第 ${upgrade.candidate.version} 版`}
+              </Button>
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 // —— 停用 ——
 
 function DeactivateDialog({ record, onClose, onLanded }: { record: RegistrationNumberTypeRecord | null; onClose: () => void; onLanded: () => void }) {
@@ -577,16 +871,27 @@ const columns: WorkbenchColumn<RegistrationNumberTypeRecord>[] = [
     header: '格式',
     hideWhenDetailOpen: true,
     minListWidth: 980,
-    render: (row) => (
-      <span className="block max-w-[22rem] truncate font-mono type-caption text-idpxyz-breadcrumb" title={row.formatPattern}>
-        {row.formatPattern}
-      </span>
-    ),
+    render: (row) => {
+      const words = formatListWords(row.formatPattern);
+      // 读不成人话的（带分组、通配符的正则）照旧摆正则本身。
+      return words === null ? (
+        <span className="block max-w-[22rem] truncate font-mono type-caption text-idpxyz-breadcrumb" title={row.formatPattern}>
+          {row.formatPattern}
+        </span>
+      ) : (
+        <span className="block max-w-[22rem] truncate text-idpxyz-text" title={formatWordsOf(row.formatPattern)?.lines.join('；或 ')}>
+          {words}
+        </span>
+      );
+    },
   },
 ];
 
 function DetailPanel({
   record,
+  samples,
+  upgrade,
+  onUpgrade,
   mayWrite,
   onClose,
   onCorrect,
@@ -594,6 +899,11 @@ function DetailPanel({
   onDeactivate,
 }: {
   record: RegistrationNumberTypeRecord;
+  /** 参考表随附的样例（合成值）；自己登记的类型没有。 */
+  samples: readonly string[];
+  /** 参考表里有内容不同的新版时给出；没有就是 null。 */
+  upgrade: ReferenceUpgrade | null;
+  onUpgrade: () => void;
   mayWrite: boolean;
   onClose: () => void;
   onCorrect: () => void;
@@ -602,6 +912,7 @@ function DetailPanel({
 }) {
   const source = typeSourceOf(record.basis);
   const live = record.status !== 'DEACTIVATED';
+  const words = formatWordsOf(record.formatPattern);
   const facts: { label: string; value: ReactNode }[] = [
     { label: '国家 / 地区', value: countryLabel(record.countryCode) },
     { label: '用在哪', value: layerShortWords(record.layer) },
@@ -651,9 +962,43 @@ function DetailPanel({
         </dl>
         <div className="mt-3 rounded-md border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2">
           <p className="type-body text-idpxyz-breadcrumb">号的格式</p>
-          <p className="mt-0.5 break-all font-mono type-body text-idpxyz-textBright">{record.formatPattern}</p>
-          <p className="mt-1 type-caption text-idpxyz-breadcrumb">一条正则表达式，整个号都要对得上；登记注册号时系统按它判。</p>
+          {words === null ? (
+            <p className="mt-0.5 break-all font-mono type-body text-idpxyz-textBright">{record.formatPattern}</p>
+          ) : (
+            <ul className="mt-0.5 type-body font-semibold leading-6 text-idpxyz-textBright">
+              {words.lines.map((line, index) => (
+                <li key={line}>
+                  {words.lines.length > 1 ? `写法 ${index + 1}：` : ''}
+                  {line}
+                </li>
+              ))}
+            </ul>
+          )}
+          {samples.length > 0 ? (
+            <p className="mt-1 type-body text-idpxyz-text">
+              样例（虚构的号）：<span className="font-mono">{samples.join('、')}</span>
+            </p>
+          ) : null}
+          <p className="mt-1 type-body text-idpxyz-text">
+            校验位：
+            {record.checkDigit ? `核对（${checkDigitName(record.checkDigit)}），抄错一位的号登记不上。` : '不核对，只看格式。'}
+          </p>
+          <p className="mt-1 type-caption text-idpxyz-breadcrumb">
+            登记注册号时系统按它核对，整个号都要对得上。{words === null ? '这条格式是一条正则表达式。' : ''}
+          </p>
         </div>
+        {upgrade && live ? (
+          <div className={`mt-3 flex items-start justify-between gap-3 rounded border px-3 py-2 type-body leading-5 ${statusToneBanner.info}`}>
+            <p>
+              产品参考表出了第 {upgrade.candidate.version} 版，这一类{upgrade.changes}。改用之后新登记的号按新版核对，已经登记上的不重新核对。
+            </p>
+            {mayWrite ? (
+              <Button variant="outline" size="sm" className="shrink-0 type-body" onClick={onUpgrade}>
+                改用第 {upgrade.candidate.version} 版…
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {source.adopted ? (
           <p className="mt-3 type-body leading-5 text-idpxyz-breadcrumb">
             这一类采用自产品参考表，名称和格式随那一版定，不在这里更正；从什么时候起可以用是本公司填的，可以改。
@@ -665,6 +1010,8 @@ function DetailPanel({
             { label: '类型代码', value: record.typeCode },
             { label: '国家 / 地区码', value: record.countryCode },
             { label: '修订号', value: String(record.revision) },
+            { label: '格式（正则）', value: record.formatPattern },
+            ...(record.checkDigit ? [{ label: '校验位算法', value: record.checkDigit }] : []),
             { label: source.adopted ? '参考配置' : '来源单据', value: source.detail },
             { label: '登记时间', value: record.registeredAt },
             ...(record.deactivationBasis ? [{ label: '停用依据', value: record.deactivationBasis }] : []),
@@ -676,7 +1023,6 @@ function DetailPanel({
 }
 
 export function RegistrationNumberTypesTab() {
-  useRefdataNames();
   const mayWrite = useMayWriteRegistry();
   const [layer, setLayer] = useState('ALL');
   const [status, setStatus] = useState('ALL');
@@ -686,7 +1032,15 @@ export function RegistrationNumberTypesTab() {
   const [adding, setAdding] = useState<{ correcting: RegistrationNumberTypeRecord | null } | null>(null);
   const [deactivating, setDeactivating] = useState<RegistrationNumberTypeRecord | null>(null);
   const [retiming, setRetiming] = useState<RegistrationNumberTypeRecord | null>(null);
+  const [upgrading, setUpgrading] = useState<RegistrationNumberTypeRecord | null>(null);
   const [landedAway, setLandedAway] = useState(false);
+  const names = useRefdataNames();
+  // 样例随参考表发布；目录里采用来的类型凭依据格找回它那一版。读不到时详情只是不摆样例。
+  const referencesAnswer = useLoaded(listRegistrationNumberTypeReferences);
+  const references = referencesAnswer?.kind === 'outcome' ? referencesAnswer.body.references : [];
+  // 筛选只列本公司启用着的国家 / 地区：类型只能登在它们名下。启用范围读不到时列全部。
+  const enabledCountries = enabledCodesFromAnswer(useLoaded(listCountryEnablements));
+  const filterCountries = enabledCountries === null ? [...names.countries.keys()].sort() : [...enabledCountries];
 
   const conditions: CatalogueConditions = {
     filters: {
@@ -745,14 +1099,15 @@ export function RegistrationNumberTypesTab() {
               <option value="REGISTERED">待生效</option>
               <option value="DEACTIVATED">已停用</option>
             </select>
-            <Input
-              className="h-8 w-32 shrink-0 font-mono type-body"
-              aria-label="国家 / 地区码"
-              placeholder="国家码，如 CN"
-              maxLength={2}
-              value={country}
-              onChange={(event) => setCountry(event.target.value)}
-            />
+            <select className={`${compactSelectClass} w-40`} aria-label="国家 / 地区" value={country} onChange={(event) => setCountry(event.target.value)}>
+              <option value="">全部国家 / 地区</option>
+              {country !== '' && !filterCountries.includes(country) ? <option value={country}>{countryLabel(country, names)}</option> : null}
+              {filterCountries.map((code) => (
+                <option key={code} value={code}>
+                  {countryLabel(code, names)}
+                </option>
+              ))}
+            </select>
           </div>
         }
         pagination={pagination}
@@ -775,6 +1130,9 @@ export function RegistrationNumberTypesTab() {
             <DetailPanel
               key={key}
               record={record}
+              samples={samplesOfAdoptedType(references, record.basis, record.typeCode)}
+              upgrade={referenceUpgradeOf(references, record)}
+              onUpgrade={() => setUpgrading(record)}
               mayWrite={mayWrite}
               onClose={() => setSelectedKey(null)}
               onCorrect={() => setAdding({ correcting: record })}
@@ -793,6 +1151,17 @@ export function RegistrationNumberTypesTab() {
           narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
         })}
       />
+      {upgrading && referenceUpgradeOf(references, upgrading) ? (
+        <ReferenceUpgradeDialog
+          key={typeKeyOf(upgrading.countryCode, upgrading.typeCode)}
+          record={upgrading}
+          upgrade={referenceUpgradeOf(references, upgrading) as ReferenceUpgrade}
+          onClose={() => setUpgrading(null)}
+          onLanded={() => {
+            retry();
+          }}
+        />
+      ) : null}
       {retiming ? (
         <EffectiveTimeDialog
           key={typeKeyOf(retiming.countryCode, retiming.typeCode)}

@@ -181,7 +181,7 @@ export function filterUnits(rows: readonly UnitRecord[], filter: { search: strin
   return rows.filter(
     (row) =>
       (filter.category === 'ALL' || row.category === filter.category) &&
-      matchesSearch(filter.search, [row.code, row.nameZh, unitCategoryLabel(row.category)]),
+      matchesSearch(filter.search, [row.code, row.nameZh, row.nameEn, row.symbol, row.commonCode, unitCategoryLabel(row.category)]),
   );
 }
 

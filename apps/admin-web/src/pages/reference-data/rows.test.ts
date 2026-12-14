@@ -47,12 +47,12 @@ const currencies: CurrencyRecord[] = [
 ];
 
 const units: UnitRecord[] = [
-  { code: 'KG', nameZh: '千克', category: 'WEIGHT', baseUnit: 'KG', factorToBase: '1' },
-  { code: 'LB', nameZh: '磅', category: 'WEIGHT', baseUnit: 'KG', factorToBase: '0.45359237' },
-  { code: 'M3', nameZh: '立方米', category: 'VOLUME', baseUnit: 'M3', factorToBase: '1' },
-  { code: 'CBM', nameZh: '立方米（CBM 写法）', category: 'VOLUME', baseUnit: 'M3', factorToBase: '1' },
-  { code: 'PCS', nameZh: '件', category: 'COUNT', baseUnit: 'PCS', factorToBase: '1' },
-  { code: 'DZ', nameZh: '打', category: 'COUNT', baseUnit: 'PCS', factorToBase: '12' },
+  { code: 'KG', nameZh: '千克', nameEn: 'Kilogram', symbol: 'kg', commonCode: 'KGM', category: 'WEIGHT', baseUnit: 'KG', factorToBase: '1' },
+  { code: 'LB', nameZh: '磅', nameEn: 'Pound', symbol: 'lb', commonCode: 'LBR', category: 'WEIGHT', baseUnit: 'KG', factorToBase: '0.45359237' },
+  { code: 'M3', nameZh: '立方米', nameEn: 'Cubic metre', symbol: 'm³', commonCode: 'MTQ', category: 'VOLUME', baseUnit: 'M3', factorToBase: '1' },
+  { code: 'CBM', nameZh: '立方米（CBM 写法）', nameEn: 'Cubic metre', symbol: 'm³', commonCode: 'MTQ', category: 'VOLUME', baseUnit: 'M3', factorToBase: '1' },
+  { code: 'PCS', nameZh: '件', nameEn: 'Piece', symbol: 'pcs', commonCode: 'H87', category: 'COUNT', baseUnit: 'PCS', factorToBase: '1' },
+  { code: 'DZ', nameZh: '打', nameEn: 'Dozen', symbol: 'doz', commonCode: 'DZN', category: 'COUNT', baseUnit: 'PCS', factorToBase: '12' },
 ];
 
 test('大洲与单位类别经词典译成中文，集外取值原样显示', () => {
@@ -155,6 +155,10 @@ test('单位检索与类别筛选；类别计数按重量、长度、体积、�
   deepEqual(filterUnits(units, { search: '体积', category: 'ALL' }).map((row) => row.code), ['M3', 'CBM']);
   deepEqual(filterUnits(units, { search: 'pcs', category: 'COUNT' }).map((row) => row.code), ['PCS']);
   deepEqual(filterUnits(units, { search: '', category: 'WEIGHT' }).map((row) => row.code), ['KG', 'LB']);
+  // 英文名、符号与国际代码也认：承运商单据上写的是 lb、Pound，报关报文上是 LBR。
+  deepEqual(filterUnits(units, { search: 'pound', category: 'ALL' }).map((row) => row.code), ['LB']);
+  deepEqual(filterUnits(units, { search: 'm³', category: 'ALL' }).map((row) => row.code), ['M3', 'CBM']);
+  deepEqual(filterUnits(units, { search: 'LBR', category: 'ALL' }).map((row) => row.code), ['LB']);
   deepEqual(
     countByUnitCategory(units).map((entry) => [entry.label, entry.count]),
     [['重量', 2], ['体积', 2], ['件数', 2]],

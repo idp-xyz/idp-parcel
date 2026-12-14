@@ -49,15 +49,44 @@ func TestReleasedRegistrationNumberTypeReferencesAreExactlyWhatAdoptionAccepts(t
 				t.Fatalf("%s/%s 列得出来却采用不了：%v", entry.Reference, item.TypeCode, err)
 			}
 			if adoptedFrom.String() != entry.Reference || command.Spec.Name.String() != item.Name || command.Spec.Layer.String() != item.Layer ||
-				command.Spec.Format.Pattern() != item.Format || command.Spec.Basis.String() != adoptedFrom.Citation() {
+				command.Spec.Format.Pattern() != item.Format || command.Spec.CheckDigit.String() != item.CheckDigit ||
+				command.Spec.Basis.String() != adoptedFrom.Citation() {
 				t.Fatalf("%s/%s 列的与采用到的不是同一份：%+v", entry.Reference, item.TypeCode, command.Spec)
 			}
 		}
 	}
-	// 中国大陆与新加坡各发过两版：两版都在，页面才能让人照旧引第 1 版。
-	for _, country := range []string{"CN", "SG"} {
-		if got := versions[country]; len(got) != 2 || got[0] != 1 || got[1] != 2 {
+	// 发过不止一版的国家 / 地区每一版都在：页面才能让人照旧引旧版，已采用旧版的类型也才读得回它的样例。
+	for country, want := range map[string]int{"CN": 3, "SG": 2, "JP": 2} {
+		got := versions[country]
+		if len(got) != want {
 			t.Errorf("%s 的版本：%v", country, got)
+			continue
+		}
+		for index, version := range got {
+			if version != index+1 {
+				t.Errorf("%s 的版本：%v", country, got)
+			}
+		}
+	}
+	// 校验位算法只在点了名的那一版、那一类上：旧版与同版的别的类型都不带。
+	checked := map[string]string{}
+	for _, entry := range listed {
+		for _, item := range entry.Types {
+			if item.CheckDigit != "" {
+				checked[entry.Reference+" "+item.TypeCode] = item.CheckDigit
+			}
+		}
+	}
+	wantChecked := map[string]string{
+		"party-commercial/registration-number-types/CN@3 USCC":         "CN_UNIFIED_SOCIAL_CREDIT",
+		"party-commercial/registration-number-types/JP@2 CORPORATE_NO": "JP_CORPORATE_NUMBER",
+	}
+	if len(checked) != len(wantChecked) {
+		t.Errorf("带校验位算法的类型：%v", checked)
+	}
+	for key, want := range wantChecked {
+		if checked[key] != want {
+			t.Errorf("%s 的校验位算法 = %q, want %q", key, checked[key], want)
 		}
 	}
 }

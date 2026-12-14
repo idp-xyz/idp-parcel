@@ -38,13 +38,15 @@ var (
 // registrationNumberTypeDocument 是登记快照的形状。生命周期两件随快照走，所以停用修订与它前一笔
 // 登记修订的内容摘要不同——停用落在下一个修订号上，不会被当成对前一笔的重放。
 type registrationNumberTypeDocument struct {
-	Tenant            string     `json:"tenant"`
-	Country           string     `json:"country"`
-	TypeCode          string     `json:"typeCode"`
-	Revision          int        `json:"revision"`
-	TypeName          string     `json:"typeName"`
-	Layer             string     `json:"layer"`
-	FormatPattern     string     `json:"formatPattern"`
+	Tenant        string `json:"tenant"`
+	Country       string `json:"country"`
+	TypeCode      string `json:"typeCode"`
+	Revision      int    `json:"revision"`
+	TypeName      string `json:"typeName"`
+	Layer         string `json:"layer"`
+	FormatPattern string `json:"formatPattern"`
+	// CheckDigit 不核对时不出现在快照里：早先落册的修订没有这一格，它们的内容摘要（重放判据）必须照旧算得出同一个值。
+	CheckDigit        string     `json:"checkDigit,omitempty"`
 	Basis             string     `json:"basis"`
 	EffectiveFrom     time.Time  `json:"effectiveFrom"`
 	DeactivatedAt     *time.Time `json:"deactivatedAt,omitempty"`
@@ -63,6 +65,7 @@ func documentOfRegistrationNumberType(
 		TypeName:      registration.Name().String(),
 		Layer:         registration.Layer().String(),
 		FormatPattern: registration.Format().Pattern(),
+		CheckDigit:    registration.CheckDigit().String(),
 		Basis:         registration.Basis().String(),
 		EffectiveFrom: lifecycle.EffectiveFrom().UTC(),
 	}
@@ -253,6 +256,10 @@ func registrationNumberTypeFromSnapshot(raw []byte) (domain.RegistrationNumberTy
 	if err != nil {
 		return domain.RegistrationNumberTypeRegistration{}, err
 	}
+	checkDigit, known := domain.RegistrationNumberCheckDigitNamed(document.CheckDigit)
+	if !known {
+		return domain.RegistrationNumberTypeRegistration{}, fmt.Errorf("快照里的校验位算法 %q 不在封闭集内", document.CheckDigit)
+	}
 	basis, err := domain.NewRegistrationNumberTypeBasisReference(document.Basis)
 	if err != nil {
 		return domain.RegistrationNumberTypeRegistration{}, err
@@ -273,9 +280,10 @@ func registrationNumberTypeFromSnapshot(raw []byte) (domain.RegistrationNumberTy
 	}
 	return domain.NewRegistrationNumberTypeRegistration(tenant, country, code, document.Revision,
 		domain.RegistrationNumberTypeSpec{
-			Name:   name,
-			Layer:  layer,
-			Format: format,
-			Basis:  basis,
+			Name:       name,
+			Layer:      layer,
+			Format:     format,
+			CheckDigit: checkDigit,
+			Basis:      basis,
 		}, lifecycle)
 }

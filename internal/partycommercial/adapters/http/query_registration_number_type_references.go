@@ -64,7 +64,7 @@ func NewQueryRegistrationNumberTypeReferencesEndpoint(
 					samples = []string{}
 				}
 				body.Types = append(body.Types, registrationNumberTypeReferenceItemBody{
-					TypeCode: item.TypeCode, Name: item.Name, Layer: item.Layer, Format: item.Format, Samples: samples,
+					TypeCode: item.TypeCode, Name: item.Name, Layer: item.Layer, Format: item.Format, CheckDigit: item.CheckDigit, Samples: samples,
 				})
 			}
 			bodies = append(bodies, body)
@@ -96,6 +96,8 @@ type registrationNumberTypeReferenceItemBody struct {
 	Name     string `json:"name"`
 	Layer    string `json:"layer"`
 	Format   string `json:"format"`
+	// CheckDigit 只在这一类核对校验位时出现，值是算法的原词。
+	CheckDigit string `json:"checkDigit,omitempty"`
 	// Samples 是随参考配置发布的合成样例，不指向任何真实主体。
 	Samples []string `json:"samples"`
 }

@@ -244,6 +244,67 @@ func TestRegistrationNumberTypeLookupRefusesLayerFormatAndUnregisteredCountry(t 
 
 // Covers: 目录按租户隔离——他租户按同一国家 / 地区取回空目录（答未登记）、点读与从未登记同形、上列
 // 为空；一个租户登记的格式不会成为另一个租户的默认。
+// Covers: 校验位算法随登记快照落册、读回——经登记册取回的目录据它判号（格式合而校验位不对的号答校验位不符），
+// 目录上列把算法原词带出来；不点名算法的类型那一格是空串。
+func TestRegistrationNumberTypeCheckDigitRoundTripsThroughTheRegistry(t *testing.T) {
+	types, catalogueRead, transactor := newRegistrationNumberTypes(t)
+	ctx := t.Context()
+
+	plain := registrationTypeFixture(t, "tenant-1", "XA", "SYN-PLAIN", 1, domain.RegistrationNumberIdentityLayer, `[0-9]{13}`)
+	format, err := domain.NewRegistrationNumberFormat(`[0-9]{13}`)
+	if err != nil {
+		t.Fatalf("new format: %v", err)
+	}
+	checked, err := domain.NewRegistrationNumberTypeRegistration(
+		plain.Tenant(), plain.Country(), pcValue(t, domain.NewRegistrationNumberTypeCode, "SYN-CHECKED"), 1,
+		domain.RegistrationNumberTypeSpec{
+			Name:       pcValue(t, domain.NewRegistrationNumberTypeName, "合成类型（带校验位）"),
+			Layer:      domain.RegistrationNumberIdentityLayer,
+			Format:     format,
+			CheckDigit: domain.RegistrationNumberCheckDigitJPCorporateNumber,
+			Basis:      pcValue(t, domain.NewRegistrationNumberTypeBasisReference, "SYN-BASIS-CHECKED"),
+		},
+		plain.Lifecycle(),
+	)
+	if err != nil {
+		t.Fatalf("new checked registration number type: %v", err)
+	}
+	for _, registration := range []domain.RegistrationNumberTypeRegistration{plain, checked} {
+		if outcome := saveRegistrationType(t, transactor, types, registration); outcome != ports.RegistrationNumberTypeRegistrySaved {
+			t.Fatalf("登记 %s = %s, want SAVED", registration.Code(), outcome)
+		}
+	}
+	if outcome := saveRegistrationType(t, transactor, types, checked); outcome != ports.RegistrationNumberTypeRegistryAlreadyRegistered {
+		t.Fatalf("重放带校验位的修订 = %s, want ALREADY_REGISTERED", outcome)
+	}
+
+	catalogue, err := types.LoadRegistrationNumberTypeCatalogue(ctx, plain.Tenant(), plain.Country())
+	if err != nil {
+		t.Fatalf("load catalogue XA: %v", err)
+	}
+	if got := checkRegistrationNumber(t, catalogue, "SYN-CHECKED", domain.RegistrationNumberIdentityLayer, "0000000000000"); got.Outcome() != domain.RegistrationNumberCheckDigitMismatch {
+		t.Fatalf("格式合而校验位不对的号 = %s, want CHECK_DIGIT_MISMATCH", got.Outcome())
+	}
+	if got := checkRegistrationNumber(t, catalogue, "SYN-CHECKED", domain.RegistrationNumberIdentityLayer, "9000000000000"); got.Outcome() != domain.RegistrationNumberAccepted {
+		t.Fatalf("校验位对的号 = %s, want ACCEPTED", got.Outcome())
+	}
+	if got := checkRegistrationNumber(t, catalogue, "SYN-PLAIN", domain.RegistrationNumberIdentityLayer, "0000000000000"); got.Outcome() != domain.RegistrationNumberAccepted {
+		t.Fatalf("不核对校验位的类型 = %s, want ACCEPTED", got.Outcome())
+	}
+
+	rows, err := rowsOf(catalogueRead.ListRegistrationNumberTypes(ctx, plain.Tenant(), 10, firstPage(t, ports.RegistrationNumberTypePages)))
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("目录上列 = (%d 行, %v)", len(rows), err)
+	}
+	listed := map[string]string{}
+	for _, row := range rows {
+		listed[row.TypeCode] = row.CheckDigit
+	}
+	if listed["SYN-CHECKED"] != "JP_CORPORATE_NUMBER" || listed["SYN-PLAIN"] != "" {
+		t.Fatalf("目录上列的校验位算法：%v", listed)
+	}
+}
+
 func TestRegistrationNumberTypeRegistryIsTenantScoped(t *testing.T) {
 	types, catalogue, transactor := newRegistrationNumberTypes(t)
 	ctx := t.Context()

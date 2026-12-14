@@ -14,7 +14,7 @@
 //	  200 {"outcome":"CURRENCIES_LISTED","currencies":[{"code","nameZh","nameEn","symbol","minorUnitScale","numeric",
 //	       "countries":[…两位码],"withdrawnOn"?,"replacedBy"?}]}
 //	GET /reference-data/units?q=&category=
-//	  200 {"outcome":"UNITS_LISTED","units":[{"code","nameZh","category","baseUnit","factorToBase"}]}
+//	  200 {"outcome":"UNITS_LISTED","units":[{"code","nameZh","nameEn","symbol","commonCode","category","baseUnit","factorToBase"}]}
 //
 // q 按码或名称检索（不分大小写、子串匹配），空检索答全表；region 是封闭七词、category 是封闭四词，写错答 400 而不是空表。
 // 省州一次只答一个国家 / 地区的：country 必须是目录里的两位码，缺了或不在目录里答 400；目录没收这个国家 / 地区的省州时
@@ -189,7 +189,8 @@ func NewUnitsEndpoint(authenticator OperationsReadAuthenticator) (http.Handler, 
 		bodies := make([]unitBody, 0, len(rows))
 		for _, row := range rows {
 			bodies = append(bodies, unitBody{
-				Code: row.Code, NameZh: row.NameZh, Category: string(row.Category), BaseUnit: row.BaseUnit, FactorToBase: row.FactorToBase,
+				Code: row.Code, NameZh: row.NameZh, NameEn: row.NameEn, Symbol: row.Symbol, CommonCode: row.CommonCode,
+				Category: string(row.Category), BaseUnit: row.BaseUnit, FactorToBase: row.FactorToBase,
 			})
 		}
 		writeJSON(response, http.StatusOK, unitListResponse{Outcome: outcomeUnitsListed, Units: bodies})
@@ -330,8 +331,12 @@ type currencyListResponse struct {
 }
 
 type unitBody struct {
-	Code         string `json:"code"`
-	NameZh       string `json:"nameZh"`
+	Code   string `json:"code"`
+	NameZh string `json:"nameZh"`
+	NameEn string `json:"nameEn"`
+	Symbol string `json:"symbol"`
+	// CommonCode 是 UN/ECE 第 20 号建议书的单位代码。
+	CommonCode   string `json:"commonCode"`
 	Category     string `json:"category"`
 	BaseUnit     string `json:"baseUnit"`
 	FactorToBase string `json:"factorToBase"`

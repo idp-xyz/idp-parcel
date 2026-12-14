@@ -41,6 +41,12 @@ type UnitInfo struct {
 	Category     UnitCategory
 	BaseUnit     string
 	FactorToBase string
+	// NameEn 与 Symbol 是英文名与通行的符号（kg、lb、m³）：承运商的限重、面单与英文单据上写的是它们。
+	NameEn string
+	Symbol string
+	// CommonCode 是联合国 UN/ECE 第 20 号建议书的单位代码（KGM、LBR、MTQ）：报关报文与电子发票用它不用本目录的码。
+	// 同一个量的两种写法（M3 与 CBM、PCS 与 PIECE）共用一个。
+	CommonCode string
 }
 
 // Factor 把 FactorToBase 解成精确有理数；每次交回新值，调用方可以随便改。
@@ -59,7 +65,7 @@ func (unit UnitInfo) Factor() *big.Rat {
 // 体积里的 CM3、IN3、FT3 是按长度单位立方得来的精确值（2.54³ cm³ = 16.387064 cm³，0.3048³ m³ = 0.028316846592 m³），
 // 体积重换算里最常遇到。CBM 是 M3 的另一种写法，系数同为 1；PIECE 之于 PCS 同理。两对别名都留着，
 // 因为 parcelpricing 里两种写法都在用，目录不替数据挑一个。
-var units = []UnitInfo{
+var unitFactors = []unitFactor{
 	{"KG", "千克", UnitCategoryWeight, "KG", "1"},
 	{"G", "克", UnitCategoryWeight, "KG", "0.001"},
 	{"MG", "毫克", UnitCategoryWeight, "KG", "0.000001"},
@@ -88,7 +94,68 @@ var units = []UnitInfo{
 	{"DZ", "打", UnitCategoryCount, "PCS", "12"},
 }
 
-var unitIndex = indexOf(units, func(row UnitInfo) string { return row.Code })
+// unitFactor 是换算那五格；英文名、符号与国际代码在 unitLabels。
+type unitFactor struct {
+	Code         string
+	NameZh       string
+	Category     UnitCategory
+	BaseUnit     string
+	FactorToBase string
+}
+
+type unitLabel struct {
+	NameEn     string
+	Symbol     string
+	CommonCode string
+}
+
+// unitLabels 的英文名与国际代码照 UN/ECE 第 20 号建议书的代码表（2026-12 对着公开数据集核过）；符号取通行写法，
+// 升与毫升用大写 L，免得与数字 1 混。件没有通行符号，取承运商单据上的缩写。
+var unitLabels = map[string]unitLabel{
+	"KG": {"Kilogram", "kg", "KGM"},
+	"G":  {"Gram", "g", "GRM"},
+	"MG": {"Milligram", "mg", "MGM"},
+	"T":  {"Tonne (metric ton)", "t", "TNE"},
+	"LB": {"Pound", "lb", "LBR"},
+	"OZ": {"Ounce (avoirdupois)", "oz", "ONZ"},
+
+	"CM": {"Centimetre", "cm", "CMT"},
+	"MM": {"Millimetre", "mm", "MMT"},
+	"M":  {"Metre", "m", "MTR"},
+	"IN": {"Inch", "in", "INH"},
+	"FT": {"Foot", "ft", "FOT"},
+	"YD": {"Yard", "yd", "YRD"},
+
+	"M3":  {"Cubic metre", "m³", "MTQ"},
+	"CBM": {"Cubic metre", "m³", "MTQ"},
+	"L":   {"Litre", "L", "LTR"},
+	"ML":  {"Millilitre", "mL", "MLT"},
+	"CM3": {"Cubic centimetre", "cm³", "CMQ"},
+	"IN3": {"Cubic inch", "in³", "INQ"},
+	"FT3": {"Cubic foot", "ft³", "FTQ"},
+
+	"PCS":   {"Piece", "pcs", "H87"},
+	"PIECE": {"Piece", "pcs", "H87"},
+	"PR":    {"Pair", "pr", "PR"},
+	"DZ":    {"Dozen", "doz", "DZN"},
+}
+
+func buildUnits() []UnitInfo {
+	built := make([]UnitInfo, 0, len(unitFactors))
+	for _, row := range unitFactors {
+		label := unitLabels[row.Code]
+		built = append(built, UnitInfo{
+			Code: row.Code, NameZh: row.NameZh, Category: row.Category, BaseUnit: row.BaseUnit, FactorToBase: row.FactorToBase,
+			NameEn: label.NameEn, Symbol: label.Symbol, CommonCode: label.CommonCode,
+		})
+	}
+	return built
+}
+
+var (
+	units     = buildUnits()
+	unitIndex = indexOf(units, func(row UnitInfo) string { return row.Code })
+)
 
 // Unit 按码精确查一个计量单位，命中规则同 Country。
 func Unit(code string) (UnitInfo, bool) {
@@ -117,7 +184,7 @@ func Units() []UnitInfo {
 	return copied
 }
 
-// SearchUnits 按码或中文名称检索（不分大小写、子串匹配），category 非空时再按类别过滤。规则同 SearchCountries。
+// SearchUnits 按码、中英文名称、符号或国际代码检索（不分大小写、子串匹配），category 非空时再按类别过滤。规则同 SearchCountries。
 func SearchUnits(query string, category UnitCategory) []UnitInfo {
 	needle := normalizedQuery(query)
 	matched := make([]UnitInfo, 0, len(units))
@@ -125,7 +192,7 @@ func SearchUnits(query string, category UnitCategory) []UnitInfo {
 		if category != "" && row.Category != category {
 			continue
 		}
-		if matchesAny(needle, row.Code, row.NameZh) {
+		if matchesAny(needle, row.Code, row.NameZh, row.NameEn, row.Symbol, row.CommonCode) {
 			matched = append(matched, row)
 		}
 	}
@@ -146,8 +213,7 @@ var (
 // 商可能是无限小数（1 千克折多少磅），所以交回的是有理数而不是定标十进制——要落成某个小数位的十进制文本，
 // 由调用方在它自己的业务位置上取整一次（那是它的业务决定，目录不替它做）。输入的 value 不被修改。
 //
-// 计价评价的重量与长度换算是它的调用方（ADR-0346，接上 ADR-0335 决定四原先留着的后续轮次）；
-// 体积、件数单位尚无调用方。
+// 计价评价的重量与长度换算、清关毛重差异门禁的重量换算是它的调用方；体积、件数单位尚无调用方。
 func Convert(value *big.Rat, from, to string) (*big.Rat, error) {
 	if value == nil {
 		return nil, ErrNilValue

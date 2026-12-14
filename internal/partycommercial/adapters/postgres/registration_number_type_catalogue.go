@@ -26,6 +26,8 @@ var registrationNumberTypeListed = `WITH entry AS (
      ), listed AS (
         SELECT entry.tenant_id, entry.country_code, entry.type_code, entry.revision,
                entry.type_name, entry.layer, entry.format_pattern, entry.basis_ref,
+               -- 校验位算法只在快照里（不核对时没有这一格），不另占一列。
+               COALESCE(entry.snapshot->>'checkDigit', '') AS check_digit,
                entry.effective_from, entry.deactivated_at, entry.deactivation_basis, entry.recorded_at,
                CASE
                    WHEN entry.deactivated_at IS NOT NULL AND entry.deactivated_at <= now()
@@ -46,7 +48,7 @@ var registrationNumberTypeRead = catalogueRead[ports.RegistrationNumberTypeRow]{
 	}),
 	listed: registrationNumberTypeListed,
 	selection: `tenant_id, country_code, type_code, revision,
-		        type_name, layer, format_pattern, basis_ref,
+		        type_name, layer, format_pattern, basis_ref, check_digit,
 		        effective_from, deactivated_at, deactivation_basis, recorded_at, status`,
 	scan:     scanRegistrationNumberType,
 	position: registrationNumberTypePosition,
@@ -68,7 +70,7 @@ func scanRegistrationNumberType(rows pgx.Rows) (ports.RegistrationNumberTypeRow,
 	var deactivationBasis *string
 	if err := rows.Scan(
 		&row.TenantID, &row.CountryCode, &row.TypeCode, &row.Revision,
-		&row.TypeName, &row.Layer, &row.FormatPattern, &row.Basis,
+		&row.TypeName, &row.Layer, &row.FormatPattern, &row.Basis, &row.CheckDigit,
 		&row.EffectiveFrom, &deactivatedAt, &deactivationBasis, &row.RegisteredAt,
 		&row.Status,
 	); err != nil {

@@ -96,6 +96,10 @@ var releases = []release{
 	{"party-commercial/registration-number-types/SI", 1, "8cad3f39e10b99059f001045ca303b5bcb8eae5ba1c919f0b4a24d6e08cf9e30"},
 	{"party-commercial/registration-number-types/SK", 1, "b891afd0b84686f937c7022cfbfe5a328cc6c79bed9e01c54f0e394b2b5d9f10"},
 	{"party-commercial/registration-number-types/US", 1, "42ca69905eb38616291c5f0fbebefd7a4093ee0ae89bff02d3b3187aee81cae8"},
+	// 注册号类型的校验位：CN 第 3 版给统一社会信用代码、JP 第 2 版给法人番号点名校验位算法（算法在参与方与商业
+	// 领域的 RegistrationNumberCheckDigit），格式与其余类型同前一版。
+	{"party-commercial/registration-number-types/CN", 3, "c50c32aa9511277f5129c3c1911ae59b2d17ae8d6bbeb99c5adcf23246079ea6"},
+	{"party-commercial/registration-number-types/JP", 2, "2cfd2aab6689da5b003b69cb60b97bad417f26ecbe954070d0a9d8e4f86ffa00"},
 	// 产品模板：给某一类服务产品起草接单规则包的起点，只装与租户无关的部分（服务形态、引哪一版提交条件、适用的校验组、
 	// 时点语义）。构造门是参与方与商业登记入口的 productTemplateFrom，已发布的每一版由它的测试逐版过一遍。
 	{"party-commercial/product-templates/DIRECT-PARCEL", 1, "b70f2f583432bd30b12b1a6f41dd8d5bc2bec810199098b958615191e5b3624a"},

@@ -5,6 +5,7 @@
 // 只是参考配置，本公司点名采用才进自己的目录（ADR-0147）。目录空着时，公司主体和往来单位的登记表单没有类型可选。
 
 import { isOperatorRefusal, operatorRefusalMessage } from '../../auth/access-refusal';
+import { checkDigitName, checkDigitPasses } from './registration-number-check-digit';
 import type { ApiResult } from '../catalogue-api';
 import type {
   RegistrationNumberTypeDeactivationPayload,
@@ -35,6 +36,20 @@ export function typeSourceOf(basis: string): { adopted: boolean; words: string; 
   return { adopted: true, words: version ? `产品参考表（第 ${version} 版）` : '产品参考表', detail: reference };
 }
 
+/**
+ * 采用来的这一类在参考表里随附的样例（合成值）；自己登记的、参考表没读回的、那一版里找不到的都是空表。
+ */
+export function samplesOfAdoptedType(
+  references: readonly RegistrationNumberTypeReferenceRecord[],
+  basis: string,
+  typeCode: string,
+): string[] {
+  const source = typeSourceOf(basis);
+  if (!source.adopted) return [];
+  const reference = references.find((entry) => entry.reference === source.detail);
+  return reference?.types.find((item) => item.typeCode === typeCode)?.samples ?? [];
+}
+
 /** 参考表里的一类，连同它出自哪一份。 */
 export interface AdoptionCandidate {
   countryCode: string;
@@ -42,6 +57,8 @@ export interface AdoptionCandidate {
   name: string;
   layer: string;
   format: string;
+  /** 校验位算法的原词，空串即不核对。 */
+  checkDigit: string;
   sample: string | undefined;
   /** 采用时填进 adopt 的串。 */
   reference: string;
@@ -65,6 +82,7 @@ export function adoptionCandidatesOf(references: readonly RegistrationNumberType
         name: item.name,
         layer: item.layer,
         format: item.format,
+        checkDigit: item.checkDigit ?? '',
         sample: item.samples[0],
         reference: reference.reference,
         version: reference.version,
@@ -120,6 +138,8 @@ export interface CustomTypeDraft {
   name: string;
   layer: string;
   format: string;
+  /** 校验位算法的原词，空串即不核对。 */
+  checkDigit: string;
   basis: string;
 }
 
@@ -136,12 +156,14 @@ function wholeMatch(format: string): RegExp | null {
  * 草稿哪里还不行；都行交回 null。这里只挡一眼看得出的：空格、码的形状、格式写不成正则。号合不合格式、码有没有被占，
  * 由服务端答。
  */
-export function customTypeProblem(draft: CustomTypeDraft): string | null {
+export function customTypeProblem(draft: CustomTypeDraft, segmentsFault: string | null = null): string | null {
   if (!/^[A-Z]{2}$/.test(draft.countryCode.trim())) return '选一个国家 / 地区。';
   if (draft.typeCode.trim() === '') return '填类型代码。';
   if (/\s/.test(draft.typeCode.trim())) return '类型代码里不能有空格。';
   if (draft.name.trim() === '') return '填这一类号的名称。';
   if (!(draft.layer in layerWords)) return '选这一类号用在哪。';
+  // 逐段搭的时候，格式哪里不行由搭的那一侧说（segmentsFault），说得比「正则写得不对」具体。
+  if (segmentsFault !== null) return `号的格式：${segmentsFault}`;
   if (draft.format.trim() === '') return '填号的格式。';
   if (wholeMatch(draft.format.trim()) === null) return '号的格式写得不对：它是一条正则表达式，括号、方括号要成对。';
   if (draft.basis.trim() === '') return '填来源单据。';
@@ -149,14 +171,15 @@ export function customTypeProblem(draft: CustomTypeDraft): string | null {
 }
 
 /**
- * 拿一个号试格式：合、不合，或没法试（号或格式空着、格式写不成正则）。只是帮填表的人看一眼——浏览器与服务端的正则方言
- * 略有出入，登记时以服务端为准。
+ * 拿一个号试格式与校验位：都合、格式不合、格式合而校验位不对，或没法试（号或格式空着、格式写不成正则）。只是帮填表的人
+ * 看一眼——浏览器与服务端的正则方言略有出入，登记时以服务端为准。页面不认识的校验位算法不在这一侧算，只试格式。
  */
-export function trialMatch(format: string, sample: string): 'matches' | 'differs' | 'untested' {
+export function trialMatch(format: string, sample: string, checkDigit = ''): 'matches' | 'differs' | 'check-digit-differs' | 'untested' {
   if (format.trim() === '' || sample.trim() === '') return 'untested';
   const pattern = wholeMatch(format.trim());
   if (pattern === null) return 'untested';
-  return pattern.test(sample.trim()) ? 'matches' : 'differs';
+  if (!pattern.test(sample.trim())) return 'differs';
+  return checkDigitPasses(checkDigit, sample.trim()) === false ? 'check-digit-differs' : 'matches';
 }
 
 /** 自己登记的载荷。更正时 revision 是册上最新修订加一，层不许改（表单把那一格钉住）。 */
@@ -168,6 +191,7 @@ export function customTypePayload(draft: CustomTypeDraft, revision: number, effe
     name: draft.name.trim(),
     layer: draft.layer,
     format: draft.format.trim(),
+    ...(draft.checkDigit === '' ? {} : { checkDigit: draft.checkDigit }),
     basis: draft.basis.trim(),
     effectiveFrom,
   };
@@ -187,17 +211,64 @@ export function yearStartWallTime(wallTimeNow: string): string {
 
 /**
  * 只改生效时间：在这一类上再登一笔，内容照旧。采用的那一类照原来那一版参考配置再采用一次（名称、层、格式不带）；自己登的
- * 把册上的四格原样带上，来源单据由人另给。
+ * 把册上的名称、层、格式与校验位算法原样带上（漏带校验位算法，改一次生效时间就把校验位核对悄悄关了），来源单据由人另给。
  */
 export function effectiveTimePayload(
-  record: Pick<RegistrationNumberTypeRecord, 'countryCode' | 'typeCode' | 'revision' | 'typeName' | 'layer' | 'formatPattern' | 'basis'>,
+  record: Pick<RegistrationNumberTypeRecord, 'countryCode' | 'typeCode' | 'revision' | 'typeName' | 'layer' | 'formatPattern' | 'checkDigit' | 'basis'>,
   effectiveFrom: string,
   basis: string,
 ): RegistrationNumberTypeRegistrationPayload {
   const source = typeSourceOf(record.basis);
   const head = { countryCode: record.countryCode, typeCode: record.typeCode, revision: record.revision + 1, effectiveFrom };
   if (source.adopted) return { ...head, adopt: source.detail };
-  return { ...head, name: record.typeName, layer: record.layer, format: record.formatPattern, basis: basis.trim() };
+  return {
+    ...head,
+    name: record.typeName,
+    layer: record.layer,
+    format: record.formatPattern,
+    ...(record.checkDigit ? { checkDigit: record.checkDigit } : {}),
+    basis: basis.trim(),
+  };
+}
+
+/** 参考表里比册上这一类更新的一版，连同它改了什么。 */
+export interface ReferenceUpgrade {
+  candidate: AdoptionCandidate;
+  /** 新版相对册上这一笔改了什么，一句话。 */
+  changes: string;
+}
+
+/**
+ * 册上这一类是采用来的、参考表里又出了内容不同的新版时，交回那一版；自己登记的、已经是最新的、新版对这一类没改动的都交回 null。
+ * 新版只是给同一份里别的类型增列或更正时，这一类没有东西可升，不该亮出来让人白点一次。
+ */
+export function referenceUpgradeOf(
+  references: readonly RegistrationNumberTypeReferenceRecord[],
+  record: Pick<RegistrationNumberTypeRecord, 'countryCode' | 'typeCode' | 'typeName' | 'formatPattern' | 'checkDigit' | 'basis'>,
+): ReferenceUpgrade | null {
+  const source = typeSourceOf(record.basis);
+  if (!source.adopted) return null;
+  const candidate = adoptionCandidatesOf(references, record.countryCode).find((item) => item.typeCode === record.typeCode);
+  if (!candidate || candidate.reference === source.detail) return null;
+  const adoptedVersion = Number(source.detail.split('@')[1]);
+  if (!(candidate.version > adoptedVersion)) return null;
+  const changes: string[] = [];
+  const checkDigit = record.checkDigit ?? '';
+  if (candidate.checkDigit !== checkDigit) {
+    changes.push(candidate.checkDigit === '' ? '不再核对校验位' : `加上校验位核对（${checkDigitName(candidate.checkDigit)}）`);
+  }
+  if (candidate.format !== record.formatPattern) changes.push('更正了号的格式');
+  if (candidate.name !== record.typeName) changes.push(`名称改为「${candidate.name}」`);
+  return changes.length === 0 ? null : { candidate, changes: changes.join('，') };
+}
+
+/** 改用参考表的新版：在这一类上再登一笔，采用的是新版；名称、层、格式与校验位算法都随新版，载荷里不带。 */
+export function referenceUpgradePayload(
+  record: Pick<RegistrationNumberTypeRecord, 'countryCode' | 'typeCode' | 'revision'>,
+  upgrade: ReferenceUpgrade,
+  effectiveFrom: string,
+): RegistrationNumberTypeRegistrationPayload {
+  return { countryCode: record.countryCode, typeCode: record.typeCode, revision: record.revision + 1, adopt: upgrade.candidate.reference, effectiveFrom };
 }
 
 export function deactivationPayload(

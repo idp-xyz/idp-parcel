@@ -361,6 +361,33 @@ func TestWithdrawnCurrenciesStayReadableAndAreRefusedForNewRegistrations(t *test
 	}
 }
 
+// Covers: 计量单位的英文名、符号与国际代码——每个单位都有；同一个量的两种写法共用一个国际代码，此外不重复；按它们检索得到。
+func TestUnitCarriesEnglishNameSymbolAndCommonCode(t *testing.T) {
+	t.Parallel()
+
+	owners := map[string]string{}
+	for _, row := range Units() {
+		if row.NameEn == "" || row.Symbol == "" || !regexp.MustCompile(`^[A-Z0-9]{2,3}$`).MatchString(row.CommonCode) {
+			t.Errorf("单位 %s 缺英文名、符号或国际代码：%+v", row.Code, row)
+		}
+		if other, taken := owners[row.CommonCode]; taken {
+			a, _ := Unit(other)
+			if a.BaseUnit != row.BaseUnit || a.FactorToBase != row.FactorToBase {
+				t.Errorf("单位 %s 与 %s 不是同一个量，却共用国际代码 %s", row.Code, other, row.CommonCode)
+			}
+		}
+		owners[row.CommonCode] = row.Code
+	}
+	if len(unitLabels) != len(unitFactors) {
+		t.Errorf("unitLabels 有 %d 行，单位有 %d 个", len(unitLabels), len(unitFactors))
+	}
+	for query, want := range map[string]string{"pound": "LB", "m³": "M3", "KGM": "KG", "inch": "IN"} {
+		if got := SearchUnits(query, ""); len(got) == 0 || got[0].Code != want {
+			t.Errorf("检索 %q 应先命中 %s：%v", query, want, got)
+		}
+	}
+}
+
 // Covers: ADR-0335 决定五——Currency.MinorUnitScale 改查目录而行为不变。parcelpricing 改查之前内置的是两张封闭小表
 // （0 位十六个、3 位七个，其余按 2 位答），目录里每个币种的小数位必须与之一致；这里钉死那两张表，
 // 改目录时若想动其中任何一个码，先来这里改并说明。

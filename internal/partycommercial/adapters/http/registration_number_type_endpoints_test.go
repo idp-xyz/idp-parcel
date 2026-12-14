@@ -231,7 +231,7 @@ func TestRegistrationNumberTypesEndpointTranscribesRows(t *testing.T) {
 		rows: []ports.RegistrationNumberTypeRow{
 			{
 				TenantID: "tenant-1", CountryCode: "XA", TypeCode: "SYN-LIFETIME", Revision: 2,
-				TypeName: "合成终身注册号", Layer: "IDENTITY", FormatPattern: `SYN-[0-9]{6}`,
+				TypeName: "合成终身注册号", Layer: "IDENTITY", FormatPattern: `SYN-[0-9]{6}`, CheckDigit: "LUHN",
 				Basis: "SYN-BASIS-01", Status: "EFFECTIVE",
 				EffectiveFrom: listedAt.AddDate(0, -1, 0), RegisteredAt: listedAt,
 			},
@@ -267,6 +267,10 @@ func TestRegistrationNumberTypesEndpointTranscribesRows(t *testing.T) {
 		active["typeName"] != "合成终身注册号" || active["basis"] != "SYN-BASIS-01" ||
 		active["effectiveFrom"] != "2026-08-24T09:00:00Z" {
 		t.Fatalf("在用行 = %v", active)
+	}
+	// 校验位算法只在核对校验位的类型上出现；不核对的那一行没有这一格。
+	if _, has := retired["checkDigit"]; active["checkDigit"] != "LUHN" || has {
+		t.Fatalf("校验位算法：在用行 %v，停用行 %v", active["checkDigit"], retired["checkDigit"])
 	}
 	if _, has := active["deactivatedAt"]; has {
 		t.Fatalf("在用行不该出现 deactivatedAt：%v", active)

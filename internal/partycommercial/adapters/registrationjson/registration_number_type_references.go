@@ -28,7 +28,9 @@ type RegistrationNumberTypeReferenceItem struct {
 	Name     string
 	Layer    string
 	Format   string
-	Samples  []string
+	// CheckDigit 是这一类核对校验位用的算法原词，空串即不核对。
+	CheckDigit string
+	Samples    []string
 }
 
 // ReleasedRegistrationNumberTypeReferences 列出全部已发布的注册号类型参考配置，按国家 / 地区、版本排。任一份读不动或过不了
@@ -58,11 +60,12 @@ func ReleasedRegistrationNumberTypeReferences() ([]RegistrationNumberTypeReferen
 				samples = append(samples, sample.String())
 			}
 			entry.Types = append(entry.Types, RegistrationNumberTypeReferenceItem{
-				TypeCode: numberType.code.String(),
-				Name:     numberType.spec.Name.String(),
-				Layer:    numberType.spec.Layer.String(),
-				Format:   numberType.spec.Format.Pattern(),
-				Samples:  samples,
+				TypeCode:   numberType.code.String(),
+				Name:       numberType.spec.Name.String(),
+				Layer:      numberType.spec.Layer.String(),
+				Format:     numberType.spec.Format.Pattern(),
+				CheckDigit: numberType.spec.CheckDigit.String(),
+				Samples:    samples,
 			})
 		}
 		listed = append(listed, entry)

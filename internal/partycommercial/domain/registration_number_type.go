@@ -225,16 +225,18 @@ func (lifecycle RegistrationNumberTypeLifecycle) valid() bool {
 	return !lifecycle.effectiveFrom.IsZero()
 }
 
-// RegistrationNumberTypeSpec 是一笔类型登记的正文：名称、所属层、格式校验与登记依据。
+// RegistrationNumberTypeSpec 是一笔类型登记的正文：名称、所属层、格式校验、校验位算法与登记依据。
+// CheckDigit 留零值即不核对校验位。
 type RegistrationNumberTypeSpec struct {
-	Name   RegistrationNumberTypeName
-	Layer  RegistrationNumberLayer
-	Format RegistrationNumberFormat
-	Basis  RegistrationNumberTypeBasisReference
+	Name       RegistrationNumberTypeName
+	Layer      RegistrationNumberLayer
+	Format     RegistrationNumberFormat
+	CheckDigit RegistrationNumberCheckDigit
+	Basis      RegistrationNumberTypeBasisReference
 }
 
 func (spec RegistrationNumberTypeSpec) valid() bool {
-	return spec.Name.valid() && spec.Layer.valid() && spec.Format.valid() && spec.Basis.valid()
+	return spec.Name.valid() && spec.Layer.valid() && spec.Format.valid() && spec.CheckDigit.valid() && spec.Basis.valid()
 }
 
 // RegistrationNumberTypeRegistration 是注册号类型目录上的一笔修订（ADR-0145 决定一）：租户 +
@@ -314,6 +316,10 @@ func (registration RegistrationNumberTypeRegistration) Format() RegistrationNumb
 	return registration.spec.Format
 }
 
+func (registration RegistrationNumberTypeRegistration) CheckDigit() RegistrationNumberCheckDigit {
+	return registration.spec.CheckDigit
+}
+
 func (registration RegistrationNumberTypeRegistration) Basis() RegistrationNumberTypeBasisReference {
 	return registration.spec.Basis
 }
@@ -324,7 +330,8 @@ func (registration RegistrationNumberTypeRegistration) Lifecycle() RegistrationN
 
 // RegistrationNumberCheckOutcome 是「这个号是否属目录里的某一类型且格式合格」的答案代数。各格
 // 的续办不同：国家 / 地区未登记与类型未登记要实施方去目录登记；类型不在生效期要换一个在用的
-// 类型或等它生效；层不符与格式不符要登记方改号——所以分格交回，不压成一个「不合格」。
+// 类型或等它生效；层不符与格式不符要登记方改号；校验位不符多半是抄错或漏了一位，要登记方对着
+// 证照重核——所以分格交回，不压成一个「不合格」。
 type RegistrationNumberCheckOutcome uint8
 
 const (
@@ -335,6 +342,7 @@ const (
 	RegistrationNumberTypeNotEffective
 	RegistrationNumberLayerMismatch
 	RegistrationNumberFormatMismatch
+	RegistrationNumberCheckDigitMismatch
 )
 
 func (outcome RegistrationNumberCheckOutcome) String() string {
@@ -351,6 +359,8 @@ func (outcome RegistrationNumberCheckOutcome) String() string {
 		return "LAYER_MISMATCH"
 	case RegistrationNumberFormatMismatch:
 		return "FORMAT_MISMATCH"
+	case RegistrationNumberCheckDigitMismatch:
+		return "CHECK_DIGIT_MISMATCH"
 	default:
 		return ""
 	}
@@ -417,7 +427,7 @@ func (catalogue RegistrationNumberTypeCatalogue) Country() RegistrationCountryCo
 
 // Check 回答一个按类型给出的号在明确时点是否属目录里的该类型、且落在要求的那一层、格式合格。
 //
-// 判断次序即答案的优先级：国家 / 地区 → 类型 → 层 → 生效期 → 格式。层排在生效期之前，因为交错
+// 判断次序即答案的优先级：国家 / 地区 → 类型 → 层 → 生效期 → 格式 → 校验位。层排在生效期之前，因为交错
 // 了层是登记方把一类号填进了另一格，不论那个类型此刻在不在用都要改号；目录里没有该国家 / 地区
 // 时答`未登记`，不以任何默认格式代替（ADR-0145 决定一）。
 func (catalogue RegistrationNumberTypeCatalogue) Check(
@@ -447,6 +457,9 @@ func (catalogue RegistrationNumberTypeCatalogue) Check(
 	}
 	if !numberType.spec.Format.matches(number) {
 		return answer(RegistrationNumberFormatMismatch)
+	}
+	if !numberType.spec.CheckDigit.passes(number) {
+		return answer(RegistrationNumberCheckDigitMismatch)
 	}
 	return answer(RegistrationNumberAccepted)
 }

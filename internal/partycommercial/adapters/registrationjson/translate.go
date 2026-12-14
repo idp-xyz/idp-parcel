@@ -241,12 +241,14 @@ type RegistrationNumberTypeBatchDocument struct {
 }
 
 type RegistrationNumberTypeDocument struct {
-	CountryCode   string    `json:"countryCode"`
-	TypeCode      string    `json:"typeCode"`
-	Revision      int       `json:"revision"`
-	Name          string    `json:"name"`
-	Layer         string    `json:"layer"`
-	Format        string    `json:"format"`
+	CountryCode string `json:"countryCode"`
+	TypeCode    string `json:"typeCode"`
+	Revision    int    `json:"revision"`
+	Name        string `json:"name"`
+	Layer       string `json:"layer"`
+	Format      string `json:"format"`
+	// CheckDigit 点名校验位算法（domain.RegistrationNumberCheckDigit 的原词），缺席即不核对。
+	CheckDigit    string    `json:"checkDigit,omitempty"`
 	Basis         string    `json:"basis"`
 	Adopt         string    `json:"adopt,omitempty"`
 	EffectiveFrom time.Time `json:"effectiveFrom"`
@@ -267,6 +269,7 @@ type registrationNumberTypeReferenceItemDocument struct {
 	Name        string   `json:"name"`
 	Layer       string   `json:"layer"`
 	Format      string   `json:"format"`
+	CheckDigit  string   `json:"checkDigit,omitempty"`
 	Samples     []string `json:"samples"`
 }
 
@@ -322,7 +325,7 @@ func referencedRegistrationNumberTypes(reference referenceconfig.Reference, key 
 		if err != nil {
 			return nil, err
 		}
-		spec, err := registrationNumberTypeContentFrom(item.Name, item.Layer, item.Format)
+		spec, err := registrationNumberTypeContentFrom(item.Name, item.Layer, item.Format, item.CheckDigit)
 		if err != nil {
 			return nil, fmt.Errorf("参考配置 %s 的类型 %s：%w", reference, item.TypeCode, err)
 		}
@@ -339,8 +342,8 @@ func referencedRegistrationNumberTypes(reference referenceconfig.Reference, key 
 	return types, nil
 }
 
-// registrationNumberTypeContentFrom 翻译一个类型的名称、层与格式，批文与参考配置两条路共用这一段。
-func registrationNumberTypeContentFrom(name, layer, format string) (pcdomain.RegistrationNumberTypeSpec, error) {
+// registrationNumberTypeContentFrom 翻译一个类型的名称、层、格式与校验位算法，批文与参考配置两条路共用这一段。
+func registrationNumberTypeContentFrom(name, layer, format, checkDigit string) (pcdomain.RegistrationNumberTypeSpec, error) {
 	typeName, err := pcdomain.NewRegistrationNumberTypeName(name)
 	if err != nil {
 		return pcdomain.RegistrationNumberTypeSpec{}, err
@@ -354,7 +357,11 @@ func registrationNumberTypeContentFrom(name, layer, format string) (pcdomain.Reg
 	if err != nil {
 		return pcdomain.RegistrationNumberTypeSpec{}, err
 	}
-	return pcdomain.RegistrationNumberTypeSpec{Name: typeName, Layer: typeLayer, Format: typeFormat}, nil
+	typeCheckDigit, known := pcdomain.RegistrationNumberCheckDigitNamed(checkDigit)
+	if !known {
+		return pcdomain.RegistrationNumberTypeSpec{}, fmt.Errorf("未知校验位算法 %q：只收产品内置的那几种，不核对就不写这一格", checkDigit)
+	}
+	return pcdomain.RegistrationNumberTypeSpec{Name: typeName, Layer: typeLayer, Format: typeFormat, CheckDigit: typeCheckDigit}, nil
 }
 
 // adoptedRegistrationNumberTypeSpec 按批文点名的参考配置版本形成一项采用的正文，依据格写成引用串。
@@ -363,9 +370,9 @@ func adoptedRegistrationNumberTypeSpec(
 	country pcdomain.RegistrationCountryCode,
 	code pcdomain.RegistrationNumberTypeCode,
 ) (pcdomain.RegistrationNumberTypeSpec, referenceconfig.Reference, error) {
-	if item.Name != "" || item.Layer != "" || item.Format != "" || item.Basis != "" {
+	if item.Name != "" || item.Layer != "" || item.Format != "" || item.CheckDigit != "" || item.Basis != "" {
 		return pcdomain.RegistrationNumberTypeSpec{}, referenceconfig.Reference{},
-			fmt.Errorf("采用项的名称、层、格式与依据取自参考配置，批文不另写")
+			fmt.Errorf("采用项的名称、层、格式、校验位算法与依据取自参考配置，批文不另写")
 	}
 	reference, err := referenceconfig.ParseReference(item.Adopt)
 	if err != nil {
@@ -424,7 +431,7 @@ func RegistrationNumberTypeCommand(
 		spec = adopted
 		adoptedFrom = reference
 	} else {
-		content, err := registrationNumberTypeContentFrom(item.Name, item.Layer, item.Format)
+		content, err := registrationNumberTypeContentFrom(item.Name, item.Layer, item.Format, item.CheckDigit)
 		if err != nil {
 			return none, referenceconfig.Reference{}, err
 		}

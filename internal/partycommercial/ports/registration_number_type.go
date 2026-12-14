@@ -73,13 +73,15 @@ type RegistrationNumberTypeLookup interface {
 // GroupLegalEntityRow；停用两件只在 HasDeactivation 为真时有意义，零时刻不兼作「没停用」。
 // FormatPattern 是登记原文，按整串匹配的语义在领域门里，页面照原文显示。
 type RegistrationNumberTypeRow struct {
-	TenantID          string
-	CountryCode       string
-	TypeCode          string
-	Revision          int
-	TypeName          string
-	Layer             string
-	FormatPattern     string
+	TenantID      string
+	CountryCode   string
+	TypeCode      string
+	Revision      int
+	TypeName      string
+	Layer         string
+	FormatPattern string
+	// CheckDigit 是校验位算法的原词，空串即不核对。
+	CheckDigit        string
 	Basis             string
 	Status            string
 	EffectiveFrom     time.Time

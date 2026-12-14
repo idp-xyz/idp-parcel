@@ -408,6 +408,8 @@ export interface RegistrationNumberTypeRecord {
   typeName: string;
   layer: string;
   formatPattern: string;
+  /** 校验位算法的原词；不核对校验位时没有这一格。 */
+  checkDigit?: string;
   basis: string;
   status: string;
   effectiveFrom: string;
@@ -1029,6 +1031,8 @@ export interface RegistrationNumberTypeReferenceItemRecord {
   /** IDENTITY（终身注册号）/ PROFILE（资料层的号）。 */
   layer: string;
   format: string;
+  /** 校验位算法的原词；不核对校验位时没有这一格。 */
+  checkDigit?: string;
   /** 随参考配置发布的合成样例，不指向任何真实主体。 */
   samples: string[];
 }
@@ -1109,6 +1113,8 @@ export interface RegistrationNumberTypeRegistrationPayload {
   name?: string;
   layer?: string;
   format?: string;
+  /** 校验位算法的原词；不核对就不带。采用项不带（取自参考配置）。 */
+  checkDigit?: string;
   basis?: string;
 }
 

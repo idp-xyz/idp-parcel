@@ -36,6 +36,18 @@ func numberType(
 	pattern string,
 ) domain.RegistrationNumberTypeRegistration {
 	t.Helper()
+	return checkedNumberType(t, country, code, layer, pattern, domain.RegistrationNumberCheckDigitNone)
+}
+
+// checkedNumberType 同 numberType，另点名校验位算法。
+func checkedNumberType(
+	t *testing.T,
+	country, code string,
+	layer domain.RegistrationNumberLayer,
+	pattern string,
+	checkDigit domain.RegistrationNumberCheckDigit,
+) domain.RegistrationNumberTypeRegistration {
+	t.Helper()
 	format, err := domain.NewRegistrationNumberFormat(pattern)
 	if err != nil {
 		t.Fatalf("new format %q: %v", pattern, err)
@@ -50,10 +62,11 @@ func numberType(
 		identityValue(t, domain.NewRegistrationNumberTypeCode, code),
 		1,
 		domain.RegistrationNumberTypeSpec{
-			Name:   identityValue(t, domain.NewRegistrationNumberTypeName, "合成类型 "+code),
-			Layer:  layer,
-			Format: format,
-			Basis:  identityValue(t, domain.NewRegistrationNumberTypeBasisReference, "SYN-BASIS-"+code),
+			Name:       identityValue(t, domain.NewRegistrationNumberTypeName, "合成类型 "+code),
+			Layer:      layer,
+			Format:     format,
+			CheckDigit: checkDigit,
+			Basis:      identityValue(t, domain.NewRegistrationNumberTypeBasisReference, "SYN-BASIS-"+code),
 		},
 		lifecycle,
 	)
@@ -71,6 +84,8 @@ func newFakeNumberTypes(t *testing.T) *fakeNumberTypes {
 		"CN": {
 			numberType(t, "CN", "SYN-XA-LIFETIME", domain.RegistrationNumberIdentityLayer, `SYN-XA-[0-9]{6}`),
 			numberType(t, "CN", "SYN-XA-TAX", domain.RegistrationNumberProfileLayer, `SYN-XA-TAX-[0-9]{4}`),
+			checkedNumberType(t, "CN", "SYN-XA-CHECKED", domain.RegistrationNumberIdentityLayer, `[0-9]{13}`,
+				domain.RegistrationNumberCheckDigitJPCorporateNumber),
 		},
 	}}
 }
@@ -118,7 +133,7 @@ func expectNotAccepted(t *testing.T, result application.PartyRegistryResult, err
 }
 
 // Covers: 票 legal-entity-profile/02「新登记缺一拒登，号经 01 的校验」——新登记缺国家 / 地区、缺号、国家 / 地区
-// 未登记、类型未登记、号属资料层、格式不符各拒一条（理由各自说清续办），合格即落册、同内容重放答重复。
+// 未登记、类型未登记、号属资料层、格式不符、校验位不符各拒一条（理由各自说清续办），合格即落册、同内容重放答重复。
 func TestLegalEntityIdentityLayerGates(t *testing.T) {
 	registry := newFakePartyRegistry()
 	handler := application.NewRegisterPartyIdentityHandler(registry, newFakeNumberTypes(t))
@@ -146,6 +161,7 @@ func TestLegalEntityIdentityLayerGates(t *testing.T) {
 		{"类型未登记", "CN", "SYN-XA-OTHER", "SYN-XA-000001", "SYN-XA-OTHER"},
 		{"号属资料层", "CN", "SYN-XA-TAX", "SYN-XA-TAX-0001", "属资料层"},
 		{"格式不符", "CN", "SYN-XA-LIFETIME", "SYN-XA-12", "不合类型"},
+		{"校验位不符", "CN", "SYN-XA-CHECKED", "0000000000000", "校验位不对"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

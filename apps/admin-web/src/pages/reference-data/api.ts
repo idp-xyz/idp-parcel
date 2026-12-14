@@ -90,6 +90,11 @@ export interface CurrencyRecord {
 export interface UnitRecord {
   code: string;
   nameZh: string;
+  /** 英文名与通行的符号（kg、lb、m³）。 */
+  nameEn: string;
+  symbol: string;
+  /** 联合国 UN/ECE 第 20 号建议书的单位代码（KGM、LBR）；同一个量的两种写法共用一个。 */
+  commonCode: string;
   /** 封闭四词（类别），译法在词典的 refdata-unit-category 册。 */
   category: string;
   baseUnit: string;

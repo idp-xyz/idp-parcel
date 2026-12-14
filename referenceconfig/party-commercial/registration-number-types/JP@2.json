@@ -1,0 +1,30 @@
+{
+  "identifier": "party-commercial/registration-number-types/JP",
+  "version": 2,
+  "title": "日本：法人番号（身份层，核对检查数字）与适格请求书发行事业者登记番号（资料层）",
+  "source": "法人番号：国税厅发给的 13 位数字；适格请求书发行事业者登记番号：国税厅发给的「T」加 13 位法人番号",
+  "note": "第 2 版在第 1 版之上给法人番号加上检查数字核对（国税厅公布的算法：其余 12 位从右往左奇数位乘 1、偶数位乘 2 求和，9 减去和对 9 的余数，放在最左一位），格式不变；第 1 版照旧可引，已采用旧版的类型不受影响，要核对检查数字就改用本版。适格请求书发行事业者登记番号不核对：没有法人番号的个人事业者拿到的是「T」加另发的 13 位数字，不是法人番号。样例为合成值（其余 12 位全零，检查数字按算法算出），不指向任何真实主体",
+  "types": [
+    {
+      "countryCode": "JP",
+      "typeCode": "CORPORATE_NO",
+      "name": "法人番号",
+      "layer": "IDENTITY",
+      "format": "[0-9]{13}",
+      "checkDigit": "JP_CORPORATE_NUMBER",
+      "samples": [
+        "9000000000000"
+      ]
+    },
+    {
+      "countryCode": "JP",
+      "typeCode": "INVOICE_REG_NO",
+      "name": "适格请求书发行事业者登记番号",
+      "layer": "PROFILE",
+      "format": "T[0-9]{13}",
+      "samples": [
+        "T0000000000000"
+      ]
+    }
+  ]
+}

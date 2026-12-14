@@ -83,13 +83,15 @@ type registrationNumberTypeListResponse struct {
 // registrationNumberTypeBody 逐字段透出类型的最新修订。停用两件只在已停用时出现：缺席即没有停用，
 // 不拿空串兼作「没停用」（判据同法人目录行）。
 type registrationNumberTypeBody struct {
-	TenantID          string `json:"tenantId"`
-	CountryCode       string `json:"countryCode"`
-	TypeCode          string `json:"typeCode"`
-	Revision          int    `json:"revision"`
-	TypeName          string `json:"typeName"`
-	Layer             string `json:"layer"`
-	FormatPattern     string `json:"formatPattern"`
+	TenantID      string `json:"tenantId"`
+	CountryCode   string `json:"countryCode"`
+	TypeCode      string `json:"typeCode"`
+	Revision      int    `json:"revision"`
+	TypeName      string `json:"typeName"`
+	Layer         string `json:"layer"`
+	FormatPattern string `json:"formatPattern"`
+	// CheckDigit 只在这一类核对校验位时出现，值是算法的原词。
+	CheckDigit        string `json:"checkDigit,omitempty"`
 	Basis             string `json:"basis"`
 	Status            string `json:"status"`
 	EffectiveFrom     string `json:"effectiveFrom"`
@@ -107,6 +109,7 @@ func registrationNumberTypeBodyOf(row ports.RegistrationNumberTypeRow) registrat
 		TypeName:      row.TypeName,
 		Layer:         row.Layer,
 		FormatPattern: row.FormatPattern,
+		CheckDigit:    row.CheckDigit,
 		Basis:         row.Basis,
 		Status:        row.Status,
 		EffectiveFrom: rfc3339(row.EffectiveFrom),

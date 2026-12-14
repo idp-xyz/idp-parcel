@@ -35,6 +35,8 @@ func registrationNumberRefusal(
 		return fmt.Sprintf("注册号类型 %s 属身份层（终身注册号那一类），资料层只收税务登记号", typeCode), nil
 	case domain.RegistrationNumberFormatMismatch:
 		return fmt.Sprintf("注册号 %q 不合类型 %s 登记的格式", number, typeCode), nil
+	case domain.RegistrationNumberCheckDigitMismatch:
+		return fmt.Sprintf("注册号 %q 的校验位不对：格式合类型 %s，但按它的校验规则算不出最后这一位，多半是抄错或漏了一位，请对着证照重核", number, typeCode), nil
 	default:
 		return "", fmt.Errorf("注册号类型目录答出了未知结果 %d", check.Outcome())
 	}

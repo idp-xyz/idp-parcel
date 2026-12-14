@@ -30,6 +30,7 @@ import { hashQueryValue, hashWithQueryValue } from '../../templates/address-quer
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { RegistrationNumberTypesTab } from './RegistrationNumberTypesTab';
 import { useCatalogue } from './use-catalogue';
+import { convertQuantity, quantityProblem } from './unit-convert';
 import {
   listCountries,
   listCountryGroups,
@@ -63,6 +64,7 @@ import {
   noMatchNote,
   referenceViewState,
   regionLabel,
+  shortUnitName,
   unitCategoryLabel,
   unitConversionText,
   withdrawnOnText,
@@ -609,9 +611,63 @@ function unitColumns(all: readonly UnitRecord[]): WorkbenchColumn<UnitRecord>[] 
   return [
     { key: 'code', header: '代码', width: '88px', render: (row) => codeCell(row.code) },
     { key: 'name-zh', header: '中文名', render: (row) => <span className="text-idpxyz-textBright">{row.nameZh}</span> },
-    { key: 'category', header: '类别', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-breadcrumb">{unitCategoryLabel(row.category)}</span> },
+    { key: 'name-en', header: '英文名', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-text">{row.nameEn}</span> },
+    { key: 'symbol', header: '符号', width: '72px', render: (row) => <span className="text-idpxyz-text">{row.symbol}</span> },
+    { key: 'category', header: '类别', width: '88px', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-breadcrumb">{unitCategoryLabel(row.category)}</span> },
     { key: 'conversion', header: '换算', render: (row) => <span className="text-idpxyz-text">{unitConversionText(row, all)}</span> },
   ];
+}
+
+/**
+ * 详情里的换算：填一个数，列出它在同类别其余单位里是多少。承运商的限重限尺寸常是另一套单位（70 磅、108 英寸），
+ * 核对时要一个不出错的换算。同一个量的另一种写法（CBM 之于 M3）不列，列了只是同一个数重复一遍。
+ */
+function UnitConverter({ unit, all }: { unit: UnitRecord; all: readonly UnitRecord[] }) {
+  const [amount, setAmount] = useState('1');
+  const others = all.filter(
+    (row) => row.category === unit.category && row.code !== unit.code && !(row.baseUnit === unit.baseUnit && row.factorToBase === unit.factorToBase),
+  );
+  if (others.length === 0) return null;
+  const problem = quantityProblem(amount);
+  return (
+    <section className="mt-4" aria-label={`${unit.nameZh}换算`}>
+      <h3 className="type-body font-semibold text-idpxyz-textBright">换算</h3>
+      <label className="mt-2 flex items-center gap-2 type-body text-idpxyz-text">
+        <input
+          className="h-7 w-32 rounded border border-idpxyz-border bg-idpxyz-bg px-2 font-mono type-body text-idpxyz-textBright"
+          value={amount}
+          inputMode="decimal"
+          aria-label={`多少${shortUnitName(unit.nameZh)}`}
+          aria-invalid={problem !== null}
+          onChange={(event) => setAmount(event.target.value)}
+        />
+        <span>
+          {shortUnitName(unit.nameZh)}（{unit.symbol}）
+        </span>
+      </label>
+      {problem ? (
+        <p className="mt-2 type-body text-idpxyz-danger">{problem}</p>
+      ) : (
+        <table className="mt-2 w-full type-body">
+          <tbody>
+            {others.map((row) => {
+              const converted = convertQuantity(amount, unit, row);
+              return (
+                <tr key={row.code} className="border-t border-idpxyz-border">
+                  <td className="w-8 py-1.5 text-idpxyz-breadcrumb">{converted === null || converted.exact ? '=' : '≈'}</td>
+                  <td className="py-1.5 font-mono text-idpxyz-textBright">{converted?.text ?? ''}</td>
+                  <td className="py-1.5 text-idpxyz-text">
+                    {shortUnitName(row.nameZh)}（{row.symbol}）
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <p className="mt-2 type-body text-idpxyz-breadcrumb">「=」是一位不差的精确值；「≈」是除不尽、四舍五入到六位有效数字。</p>
+    </section>
+  );
 }
 
 function UnitsTab() {
@@ -626,10 +682,10 @@ function UnitsTab() {
   return (
     <WorkbenchPageTemplate<UnitRecord>
       title="计量单位"
-      subtitle="重量、长度、体积和件数的单位，以及它们之间精确的换算关系，只读。"
+subtitle="重量、长度、体积和件数的单位，以及它们之间精确的换算关系。随产品发布，不能增改。"
       onRefresh={retry}
       refreshing={refreshing}
-      search={{ value: search, onChange: setSearch, placeholder: '搜代码、中文名…' }}
+      search={{ value: search, onChange: setSearch, placeholder: '搜代码、名称、符号…' }}
       statusChips={answered ? filterChips(countByUnitCategory(rows), rows.length, category, setCategory) : undefined}
       toolbarRight={answered ? countSummary(rows.length, visible.length, '个单位') : undefined}
       columns={unitColumns(rows)}
@@ -649,10 +705,14 @@ function UnitsTab() {
             code={row.code}
             name={row.nameZh}
             facts={[
+              { label: '英文名', value: row.nameEn },
+              { label: '符号', value: row.symbol },
               { label: '类别', value: unitCategoryLabel(row.category) },
-              { label: '换算', value: unitConversionText(row, rows) },
+              { label: '定义', value: unitConversionText(row, rows) },
+              { label: '国际代码', value: <span className="font-mono">{row.commonCode}</span> },
             ]}
-            note="换算系数是精确的定义值，不做四舍五入。同一类别的单位之间才能换算，不同类别之间没有换算；当前计价仍要求重量单位一致，不会自动换算。"
+            extra={<UnitConverter key={row.code} unit={row} all={rows} />}
+            note="换算系数是精确的定义值。同一类别的单位之间才能换算。计价时包裹的重量、尺寸单位与价卡不一致，系统按这里的系数换算，并在计价明细里留下原值与所用系数。国际代码是联合国 UN/ECE 第 20 号建议书的写法，报关报文与电子发票上用它。"
             technical={[
               { label: '单位代码', value: row.code },
               { label: '类别码', value: row.category },
