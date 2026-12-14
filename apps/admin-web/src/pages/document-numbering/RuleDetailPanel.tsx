@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { checkAlgorithmWords } from '../../vocabulary/document-numbering';
 import { AlertTriangle, PenLine, X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
@@ -11,7 +12,8 @@ import { NewFormatForm } from './NewFormatForm';
 import { registrantWords, ruleHistoryOf, type RuleRow } from './rows';
 import { TemplateParts } from './TemplateParts';
 
-// 右栏：一类单据此刻怎么出号、历次规则版本与生效时刻；类型代码与模板原文进技术详情（票 document-numbering/03）。
+// 右栏：一类单据此刻怎么出号、各号段用到了哪儿、历次规则版本与生效时刻；类型代码与模板原文进技术详情
+// （票 document-numbering/03）。
 // 「改用新的编号格式」按登记册配置写授予收起（ADR-0315）：只在明确知道没有授予时不摆。
 
 const SOURCE_SCOPE = 'document-numbering-source';
@@ -92,9 +94,16 @@ export function RuleDetailPanel({
             )}
           </Fact>
           <Fact label="格式">
-            <TemplateParts template={row.template} />
+            <TemplateParts template={row.template} documentType={row.code} />
           </Fact>
           <Fact label="流水重排">{row.reset.sentence || row.reset.short}</Fact>
+          <Fact label="流水从几数起">
+            <span className="tabular-nums">{row.startSequence}</span>
+            {row.startSequence > 1 ? <span className="ml-1.5 font-normal text-idpxyz-breadcrumb">每个周期的第一个号</span> : null}
+          </Fact>
+          <Fact label="校验位">
+            {row.checkAlgorithm === 'NONE' ? <span className="font-normal">不带</span> : (checkAlgorithmWords[row.checkAlgorithm] ?? row.checkAlgorithm)}
+          </Fact>
           <Fact label="生效">
             {row.source === 'TENANT_RULE' && row.effectiveFrom ? (
               `${formatInstant(row.effectiveFrom)} 起`
@@ -106,8 +115,57 @@ export function RuleDetailPanel({
         <div className="type-body leading-5 text-idpxyz-text">
           <p className="text-idpxyz-breadcrumb">日期所用时区</p>
           <p className="mt-0.5">{row.dateZone.sentence}</p>
-          {row.sample ? <p className="mt-1 text-idpxyz-breadcrumb">样例按单据编号时区与第一个流水出，只示号的形状，不占号。</p> : null}
+          {row.sample ? (
+            <p className="mt-1 text-idpxyz-breadcrumb">
+              样例按单据编号时区与一个周期的第一个流水出，只示号的形状，不占号
+              {row.contextTokens.some((entry) => row.sample?.includes(entry.sample)) ? '；开立方的代码用占位顶着' : ''}。
+            </p>
+          ) : null}
         </div>
+
+        <section aria-label="用到哪儿了">
+          <h3 className="type-value font-semibold text-idpxyz-textBright">用到哪儿了</h3>
+          {row.usage.idleNote ? <p className="mt-0.5 type-body text-idpxyz-text">{row.usage.idleNote}</p> : null}
+          {row.usage.rows.length === 0 ? (
+            row.usage.idleNote ? null : <p className="mt-0.5 type-body text-idpxyz-breadcrumb">这类单据还没出过号。</p>
+          ) : (
+            <>
+              <p className="mt-0.5 type-body text-idpxyz-breadcrumb">
+                每条号段每个周期出到了第几个流水，最近的在上。被跳过的空号也算在流水里。
+                {row.usage.periodKnown ? '' : '单据编号时区未配置，认不出哪几行是本期。'}
+              </p>
+              <table className="mt-2 w-full text-left type-body">
+                <thead className="text-idpxyz-breadcrumb">
+                  <tr className="border-b border-idpxyz-border">
+                    <th className="py-1 pr-2 font-normal">周期</th>
+                    {row.usage.rows.some((entry) => entry.seriesWords !== '') ? <th className="py-1 pr-2 font-normal">号段</th> : null}
+                    <th className="py-1 pr-2 text-right font-normal">已到流水</th>
+                    <th className="py-1 pr-4 text-right font-normal">下一个</th>
+                    <th className="py-1 pr-2 font-normal">上一个号</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {row.usage.rows.map((entry) => (
+                    <tr key={entry.key} className="border-b border-idpxyz-border align-top last:border-b-0">
+                      <td className="whitespace-nowrap py-1 pr-2 text-idpxyz-text">
+                        {entry.periodWords}
+                        {entry.current ? <span className="ml-1 text-idpxyz-breadcrumb">本期</span> : null}
+                      </td>
+                      {row.usage.rows.some((other) => other.seriesWords !== '') ? (
+                        <td className="break-all py-1 pr-2 text-idpxyz-text">{entry.seriesWords || '不分号段'}</td>
+                      ) : null}
+                      <td className="py-1 pr-2 text-right tabular-nums text-idpxyz-textBright">{entry.lastSequence}</td>
+                      <td className="py-1 pr-4 text-right tabular-nums text-idpxyz-text">{entry.nextSequence ?? '—'}</td>
+                      <td className="break-all py-1 pr-2 font-mono text-idpxyz-text" title={`${formatInstant(entry.lastIssuedAt)} 出的`}>
+                        {entry.lastNumber ?? <span className="font-sans text-idpxyz-breadcrumb">升级前出的，没记号</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+        </section>
 
         {formOpen ? (
           <NewFormatForm
@@ -134,8 +192,9 @@ export function RuleDetailPanel({
                   </span>
                 </div>
                 <div className="mt-1">
-                  <TemplateParts template={entry.template} />
+                  <TemplateParts template={entry.template} documentType={row.code} />
                 </div>
+                {entry.extras ? <p className="mt-1 type-body text-idpxyz-text">{entry.extras}</p> : null}
                 {entry.registeredBy ? (
                   <p className="mt-1 type-body text-idpxyz-breadcrumb">
                     <span title={entry.registeredBy}>{registrantWords(entry.registeredBy, names)}</span> 登记于 {formatInstant(entry.registeredAt ?? '')}
@@ -154,6 +213,8 @@ export function RuleDetailPanel({
           rows={[
             { label: '类型代码', value: row.code },
             { label: '此刻的模板', value: row.template },
+            { label: '校验位算法码', value: row.checkAlgorithm },
+            { label: '本期周期键', value: row.record.currentPeriod ?? '（算不出）' },
             { label: '产品默认模板', value: row.defaultTemplate },
             { label: '日期时区来路', value: String(row.record.dateTimeZone.source) },
             { label: '重置周期码', value: row.record.resetPeriod },

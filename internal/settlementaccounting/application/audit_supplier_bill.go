@@ -532,6 +532,7 @@ func (handler *ReceiveSupplierBillHandler) numberPayable(
 	numbering, collided, err := issueDocumentNumber(ctx, handler.deps.Numbers, ports.DocumentNumberRequest{
 		Tenant:         tenant,
 		Type:           domain.AuditedPayableDocumentNumberType.Code,
+		Account:        account,
 		IssuerTimeZone: zone,
 		IsUsed: func(ctx context.Context, number string) (bool, error) {
 			return handler.deps.Payables.DocumentNumberUsed(ctx, tenant, number)

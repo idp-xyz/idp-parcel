@@ -51,6 +51,7 @@ func issueDocumentNumber(
 	issued, err := deps.Issuer.IssueDocumentNumber(ctx, ports.DocumentNumberRequest{
 		Tenant:         tenant,
 		Type:           declaration.Code,
+		Node:           node,
 		IssuerTimeZone: zone,
 		IsUsed: func(ctx context.Context, number string) (bool, error) {
 			return isUsed(ctx, tenant, number)

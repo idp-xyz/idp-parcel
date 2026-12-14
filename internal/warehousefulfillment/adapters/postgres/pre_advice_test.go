@@ -12,6 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
 	"go.idp.xyz/idp-parcel/internal/warehousefulfillment/application"
 	"go.idp.xyz/idp-parcel/internal/warehousefulfillment/domain"
+	"go.idp.xyz/idp-parcel/internal/warehousefulfillment/ports"
 )
 
 func TestPreAdviceAcceptsGoodsInboundOnARealWarehouse(t *testing.T) {
@@ -141,7 +142,7 @@ func TestPreAdviceWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if err := world.preAdvices.MarkClosed(ctx, tenant, id); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("MarkClosed：%v", err)
 	}
-	if _, err := world.numbers.IssuePreAdviceNumber(ctx, tenant, domain.BusinessTimeZone{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if _, err := world.numbers.IssuePreAdviceNumber(ctx, tenant, ports.DocumentIssuer{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("IssuePreAdviceNumber：%v", err)
 	}
 }

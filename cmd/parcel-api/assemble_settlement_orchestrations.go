@@ -48,7 +48,11 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	if issuer == nil {
 		return none, fmt.Errorf("parcel-api: settlement orchestrations: document numbering is not built")
 	}
-	numbers, err := sadocnumber.NewAssigner(issuer)
+	numberedAccounts, err := sapostgres.NewSettlementAccounts(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: settlement accounts for document numbers: %w", err)
+	}
+	numbers, err := sadocnumber.NewAssigner(issuer, numberedAccounts)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: settlement document numbers: %w", err)
 	}

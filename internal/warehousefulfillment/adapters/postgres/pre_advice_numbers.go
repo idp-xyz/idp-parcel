@@ -39,7 +39,7 @@ const preAdviceNumberSavepoint = "warehouse_fulfillment_pre_advice_number"
 func (numbers *PreAdviceNumbers) IssuePreAdviceNumber(
 	ctx context.Context,
 	tenant domain.TenantID,
-	issuerZone domain.BusinessTimeZone,
+	issuer ports.DocumentIssuer,
 ) (ports.PreAdviceNumberIssue, error) {
 	const operation = "issue inbound pre-advice number"
 	if tenant.String() == "" {
@@ -54,13 +54,14 @@ func (numbers *PreAdviceNumbers) IssuePreAdviceNumber(
 	}
 	// 仓的业务时区没登记就留空：编号组件改用租户的单据编号时区。两者都没有时答时区未配置，不在这里填 UTC。
 	zone := ""
-	if issuerZone.Registered() {
-		zone = issuerZone.String()
+	if issuer.Zone.Registered() {
+		zone = issuer.Zone.String()
 	}
 	assignment, err := numbers.assigner.Assign(ctx, docnumber.IssueRequest{
 		Tenant:         tenant.String(),
 		Type:           domain.InboundPreAdviceDocumentNumberType.Code,
 		IssuerTimeZone: zone,
+		Context:        issuerContext(issuer),
 		IsUsed: func(ctx context.Context, number string) (bool, error) {
 			var used bool
 			err := executor.QueryRow(ctx,
@@ -107,4 +108,13 @@ func (numbers *PreAdviceNumbers) IssuePreAdviceNumber(
 		return ports.PreAdviceNumberIssue{}, fmt.Errorf("%s: %w", operation, err)
 	}
 	return issue, nil
+}
+
+// issuerContext 把仓配单据的开立方译成编号组件要的部件取值：仓的编码与货主的客户账户。三类单据的类型声明都交这两个
+// （domain.InboundPreAdviceDocumentNumberType），所以共用这一处。
+func issuerContext(issuer ports.DocumentIssuer) map[docnumber.ContextToken]string {
+	return map[docnumber.ContextToken]string{
+		docnumber.ContextSite:  issuer.Warehouse.String(),
+		docnumber.ContextOwner: issuer.Owner.String(),
+	}
 }

@@ -21,6 +21,9 @@ func TestCatalogueRefusesInconsistentDeclarations(t *testing.T) {
 		{"no time zone source", [][]TypeDeclaration{{{Code: "SHIPMENT", DefaultTemplate: valid.DefaultTemplate}}}},
 		{"default without sequence", [][]TypeDeclaration{{{Code: "SHIPMENT", DefaultTemplate: "P{yyyy}{mm}{dd}{rand:6}", DateTimeZone: DateTimeZoneFromTenant}}}},
 		{"default with scrambled sequence", [][]TypeDeclaration{{{Code: "SHIPMENT", DefaultTemplate: "P{yyyy}{seqx:6}", DateTimeZone: DateTimeZoneFromTenant}}}},
+		{"default split by a context token", [][]TypeDeclaration{{{Code: "SHIPMENT", DefaultTemplate: "P{owner}{seq:6}", DateTimeZone: DateTimeZoneFromTenant, Context: []ContextToken{ContextOwner}}}}},
+		{"unknown context token", [][]TypeDeclaration{{{Code: "SHIPMENT", DefaultTemplate: valid.DefaultTemplate, DateTimeZone: DateTimeZoneFromTenant, Context: []ContextToken{"region"}}}}},
+		{"context token declared twice", [][]TypeDeclaration{{{Code: "SHIPMENT", DefaultTemplate: valid.DefaultTemplate, DateTimeZone: DateTimeZoneFromTenant, Context: []ContextToken{ContextOwner, ContextOwner}}}}},
 		{"nothing declared", nil},
 	}
 	for _, testCase := range cases {
@@ -43,8 +46,8 @@ func TestCatalogueRefusesInconsistentDeclarations(t *testing.T) {
 	}
 }
 
-// Covers: ADR-0355 决定五、八——模板须能被平台 Parse、含流水令牌；编排给不出取值的令牌（上下文值、校验位）、渲染出
-// 空白或过长的号都拒；在两个重置周期能出同一个号的模板拒（缺年、缺月，加扰换了键也一样）；加扰与其余令牌照收，并
+// Covers: ADR-0355 决定五、八——模板须能被平台 Parse、含流水令牌；这类单据的开立方交不出取值的部件、没配算法的
+// 校验位、渲染出空白或过长的号都拒；在两个重置周期能出同一个号的模板拒（缺年、缺月，加扰换了键也一样）；加扰与其余令牌照收，并
 // 认得出用了加扰。
 func TestTemplateCheck(t *testing.T) {
 	cases := []struct {
@@ -64,7 +67,8 @@ func TestTemplateCheck(t *testing.T) {
 		{"P{rand:8}", ErrTemplateWithoutSequence, false},
 		{"{site}-{seq:5}", ErrTemplateNeedsUnsuppliedValue, false},
 		{"{le}{seq:5}", ErrTemplateNeedsUnsuppliedValue, false},
-		{"P{seq:6}{check}", ErrTemplateNeedsUnsuppliedValue, false},
+		{"{region}{seq:5}", ErrTemplateNeedsUnsuppliedValue, false},
+		{"P{seq:6}{check}", ErrCheckDigitIncomplete, false},
 		{"P {seq:6}", ErrTemplateUnrenderable, false},
 		{"P\t{seq:6}", ErrTemplateUnrenderable, false},
 		{"P{seq:50}", ErrTemplateUnrenderable, false},
@@ -81,7 +85,7 @@ func TestTemplateCheck(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.template, func(t *testing.T) {
-			checked, err := checkTemplate("SHIPMENT", testCase.template)
+			checked, err := checkTemplate(testDeclarations[0], testCase.template, CheckNone)
 			if testCase.want == nil {
 				if err != nil {
 					t.Fatalf("refused: %v", err)

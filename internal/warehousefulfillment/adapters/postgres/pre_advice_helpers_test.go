@@ -60,7 +60,7 @@ func newPreAdviceWorld(t *testing.T, at time.Time) preAdviceWorld {
 	}
 	clock := fixedClock{at: at}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: book, Sequences: sequences, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: clock,
+		Catalogue: catalogue, Book: book, Sequences: sequences, Series: book, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: clock,
 	})
 	if err != nil {
 		t.Fatal(err)

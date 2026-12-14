@@ -136,6 +136,58 @@ func (sequences *memorySequences) Next(_ context.Context, key numbering.Sequence
 	return sequences.next[key], nil
 }
 
+// memoryLedger 是号段用量册的内存替身，与 docnumberpg.Store 同一组语义：偏移只增不减，流水是平台的值加偏移。
+type memoryLedger struct {
+	rows map[SeriesKey]*memoryLedgerRow
+}
+
+type memoryLedgerRow struct {
+	offset int64
+	usage  SeriesUsage
+}
+
+func (ledger *memoryLedger) AdvanceSeries(_ context.Context, key SeriesKey, allocated, startSequence int64, at time.Time) (int64, error) {
+	if ledger.rows == nil {
+		ledger.rows = map[SeriesKey]*memoryLedgerRow{}
+	}
+	row := ledger.rows[key]
+	if row == nil {
+		row = &memoryLedgerRow{usage: SeriesUsage{Type: key.Type, Series: key.Series, Period: key.Period}}
+		ledger.rows[key] = row
+	}
+	row.offset = max(row.offset, startSequence-allocated)
+	row.usage.LastSequence, row.usage.LastIssuedAt = allocated+row.offset, at
+	return row.usage.LastSequence, nil
+}
+
+func (ledger *memoryLedger) RecordIssuedNumber(_ context.Context, key SeriesKey, number string) error {
+	row := ledger.rows[key]
+	if row == nil {
+		return errors.New("series row is missing")
+	}
+	row.usage.LastNumber = number
+	return nil
+}
+
+func (ledger *memoryLedger) RecentSeriesUsage(_ context.Context, tenant string, _ int) ([]SeriesUsage, error) {
+	var usage []SeriesUsage
+	for key, row := range ledger.rows {
+		if key.Tenant == tenant {
+			usage = append(usage, row.usage)
+		}
+	}
+	sort.Slice(usage, func(left, right int) bool {
+		if usage[left].Type != usage[right].Type {
+			return usage[left].Type < usage[right].Type
+		}
+		if usage[left].Period != usage[right].Period {
+			return usage[left].Period > usage[right].Period
+		}
+		return usage[left].Series < usage[right].Series
+	})
+	return usage, nil
+}
+
 // transactionScope 是事务归属的替身：inside 为假时答不在事务里。
 type transactionScope struct{ inside bool }
 
@@ -156,8 +208,8 @@ func (clock fixedClock) Now() time.Time { return clock.at }
 // 且开立方有业务时区的。
 var testDeclarations = []TypeDeclaration{
 	{Code: "SHIPMENT", DefaultTemplate: "P{yyyy}{mm}{dd}{seq:6}", DateTimeZone: DateTimeZoneFromTenant},
-	{Code: "DELIVERY_PRE_ADVICE", DefaultTemplate: "PA-{yyyy}{mm}{dd}-{seq:5}", DateTimeZone: DateTimeZoneFromIssuer},
-	{Code: "CUSTOMER_STATEMENT", DefaultTemplate: "STMT-{yyyy}{mm}-{seq:5}", DateTimeZone: DateTimeZoneFromIssuer},
+	{Code: "DELIVERY_PRE_ADVICE", DefaultTemplate: "PA-{yyyy}{mm}{dd}-{seq:5}", DateTimeZone: DateTimeZoneFromIssuer, Context: []ContextToken{ContextSite}},
+	{Code: "CUSTOMER_STATEMENT", DefaultTemplate: "STMT-{yyyy}{mm}-{seq:5}", DateTimeZone: DateTimeZoneFromIssuer, Context: []ContextToken{ContextLegalEntity}},
 }
 
 func testCatalogue() *Catalogue {

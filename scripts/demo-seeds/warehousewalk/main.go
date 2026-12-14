@@ -94,7 +94,7 @@ func walkOperations(ctx context.Context, db *bentopg.DB) error {
 		return fmt.Errorf("装配单据编号序列：%w", err)
 	}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: docCatalogue, Book: docBook, Sequences: docSeqs, Transactions: docBook, Secrets: docBook, Clock: opClock,
+		Catalogue: docCatalogue, Book: docBook, Sequences: docSeqs, Series: docBook, Transactions: docBook, Secrets: docBook, Clock: opClock,
 	})
 	if err != nil {
 		return fmt.Errorf("装配单据编号分配器：%w", err)

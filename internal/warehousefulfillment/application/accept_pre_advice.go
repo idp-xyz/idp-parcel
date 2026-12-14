@@ -393,7 +393,9 @@ func (handler *AcceptPreAdviceHandler) Accept(
 		return AcceptPreAdviceResult{outcome: PreAdviceOutcomeContentInvalid, issues: issues}, nil
 	}
 
-	issued, err := handler.numbers.IssuePreAdviceNumber(ctx, command.Tenant, warehouse.Content().BusinessTimeZone())
+	issued, err := handler.numbers.IssuePreAdviceNumber(ctx, command.Tenant, ports.DocumentIssuer{
+		Warehouse: warehouse.Code(), Zone: warehouse.Content().BusinessTimeZone(), Owner: command.Owner,
+	})
 	if err != nil {
 		return AcceptPreAdviceResult{}, fmt.Errorf("accept pre-advice: %w", err)
 	}

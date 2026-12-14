@@ -99,7 +99,7 @@ func newHarness(t *testing.T) harness {
 		t.Fatal(err)
 	}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: store, Sequences: sequences, Transactions: store, Secrets: docnumber.SecretTable{}, Clock: clock,
+		Catalogue: catalogue, Book: store, Sequences: sequences, Series: store, Transactions: store, Secrets: docnumber.SecretTable{}, Clock: clock,
 	})
 	if err != nil {
 		t.Fatal(err)

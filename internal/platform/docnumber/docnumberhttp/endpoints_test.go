@@ -55,6 +55,7 @@ func (fake *services) RegisterRule(_ context.Context, command docnumber.Register
 	fake.ruleCommand = command
 	return docnumber.RuleRegistration{Outcome: fake.outcome, Version: docnumber.RuleVersion{
 		Tenant: command.Tenant, Type: command.Type, Template: command.Template, EffectiveFrom: command.EffectiveFrom,
+		StartSequence: command.StartSequence, CheckAlgorithm: command.CheckAlgorithm,
 		RegisteredBy: command.RegisteredBy, RegisteredAt: fake.registeredAt,
 	}}, fake.err
 }
@@ -356,6 +357,108 @@ func TestPreviewEndpointShape(t *testing.T) {
 
 	if response := serve(t, handler, http.MethodPost, PreviewsPath, `{"documentType":"SHIPMENT","bogus":1}`); response.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field: %d", response.Code)
+	}
+}
+
+// Covers: 起始流水、校验位、分号段与用量在线上的样子——登记口与预览口把起始流水和校验位算法交给编排，不给时线上
+// 答 1 与 NONE；读口带出这类单据可用的部件与占位、本期的周期键与各号段用到的流水；新拒因各有其码。
+func TestStartSequenceCheckDigitSeriesAndUsageOnTheWire(t *testing.T) {
+	registeredAt := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	fake := &services{outcome: docnumber.VersionRegistered, registeredAt: registeredAt}
+	register, err := NewRuleRegistrationEndpoint(authenticator{}, fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := serve(t, register, http.MethodPost, RuleRegistrationsPath,
+		`{"documentType":"SHIPMENT","template":"P{yyyy}{seq:6}{check}","startSequence":5000,"checkAlgorithm":"MOD10","effectiveFrom":"2026-12-01T00:00:00+08:00"}`)
+	version, _ := decode(t, response)["version"].(map[string]any)
+	if response.Code != http.StatusCreated || fake.ruleCommand.StartSequence != 5000 || fake.ruleCommand.CheckAlgorithm != docnumber.CheckMod10 ||
+		version["startSequence"] != float64(5000) || version["checkAlgorithm"] != "MOD10" {
+		t.Fatalf("register: %d %+v %v", response.Code, fake.ruleCommand, version)
+	}
+	version, _ = decode(t, serve(t, register, http.MethodPost, RuleRegistrationsPath, endpointCases[2].body))["version"].(map[string]any)
+	if version["startSequence"] != float64(1) || version["checkAlgorithm"] != "NONE" {
+		t.Fatalf("omitted start and check: %v", version)
+	}
+	for reason, code := range map[error]string{
+		docnumber.ErrCheckDigitIncomplete:        "CHECK_DIGIT_INCOMPLETE",
+		docnumber.ErrCheckAlgorithmNotRecognized: "CHECK_ALGORITHM_NOT_RECOGNIZED",
+		docnumber.ErrStartSequenceOutOfRange:     "START_SEQUENCE_OUT_OF_RANGE",
+	} {
+		fake.err = fmt.Errorf("%w: %w", docnumber.ErrRegistrationRejected, reason)
+		if rejected := serve(t, register, http.MethodPost, RuleRegistrationsPath, endpointCases[2].body); rejected.Code != http.StatusBadRequest || errorCode(t, rejected) != code {
+			t.Fatalf("%v: %d %s", reason, rejected.Code, rejected.Body.String())
+		}
+	}
+	fake.err = nil
+
+	preview, err := NewPreviewEndpoint(authenticator{}, fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.preview = docnumber.Preview{Outcome: docnumber.PreviewRejected, Rejection: docnumber.ErrCheckDigitIncomplete}
+	body := decode(t, serve(t, preview, http.MethodPost, PreviewsPath,
+		`{"documentType":"SHIPMENT","template":"P{yyyy}{seq:6}{check}","startSequence":300,"checkAlgorithm":"LUHN"}`))
+	if body["reason"] != "CHECK_DIGIT_INCOMPLETE" || fake.previewRequest.StartSequence != 300 || fake.previewRequest.CheckAlgorithm != docnumber.CheckLuhn {
+		t.Fatalf("preview: %v %+v", body, fake.previewRequest)
+	}
+	// 模板用了开立方的代码才交回余量；没用时这一格缺席，不拿零去冒充「一个字符也放不下」。
+	fake.preview = docnumber.Preview{Outcome: docnumber.PreviewRendered, Sample: "PA-SITE01-001", TimeZone: "Asia/Shanghai", Context: []docnumber.ContextToken{docnumber.ContextSite}, ContextRoom: 33}
+	body = decode(t, serve(t, preview, http.MethodPost, PreviewsPath, `{"documentType":"DELIVERY_PRE_ADVICE","template":"PA-{site}-{seq:3}"}`))
+	if body["contextRoom"] != float64(33) {
+		t.Fatalf("preview should carry the room for issuer codes: %v", body)
+	}
+	fake.preview = docnumber.Preview{Outcome: docnumber.PreviewRendered, Sample: "PA-001", TimeZone: "Asia/Shanghai"}
+	body = decode(t, serve(t, preview, http.MethodPost, PreviewsPath, `{"documentType":"DELIVERY_PRE_ADVICE","template":"PA-{seq:3}"}`))
+	if _, present := body["contextRoom"]; present {
+		t.Fatalf("no issuer codes, no room to report: %v", body)
+	}
+
+	fake.view = docnumber.RegisterView{Tenant: "SYN-TENANT-01", At: registeredAt, Types: []docnumber.TypeView{{
+		Declaration: docnumber.TypeDeclaration{
+			Code: "DELIVERY_PRE_ADVICE", DefaultTemplate: "PA-{yyyy}{mm}{dd}-{seq:5}", DateTimeZone: docnumber.DateTimeZoneFromIssuer,
+			Context: []docnumber.ContextToken{docnumber.ContextSite},
+		},
+		Source: docnumber.SourceTenantRule, Template: "PA-{site}-{yyyy}{mm}{dd}-{seq:3}{check}", ResetPeriod: docnumber.ResetDaily,
+		StartSequence: 100, CheckAlgorithm: docnumber.CheckMod11, CurrentPeriod: "20261102", PeriodKnown: true,
+		Usage: []docnumber.SeriesUsage{
+			{Type: "DELIVERY_PRE_ADVICE", Series: "site=SYN-NODE-A", Period: "20261102", LastSequence: 104, LastNumber: "PA-SYN-NODE-A-20261102-1047", LastIssuedAt: registeredAt},
+			{Type: "DELIVERY_PRE_ADVICE", Series: "", Period: "20261101", LastSequence: 9, LastIssuedAt: registeredAt},
+		},
+	}, {
+		Declaration: docnumber.TypeDeclaration{Code: "SHIPMENT", DefaultTemplate: "P{seq:6}", DateTimeZone: docnumber.DateTimeZoneFromTenant},
+		Source:      docnumber.SourceProductDefault, Template: "P{seq:6}", ResetPeriod: docnumber.ResetContinuous,
+	}}}
+	read, err := NewReadEndpoint(authenticator{}, fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types, _ := decode(t, serve(t, read, http.MethodGet, RulesPath, ""))["documentTypes"].([]any)
+	advice, _ := types[0].(map[string]any)
+	tokens, _ := advice["context"].([]any)
+	usage, _ := advice["usage"].([]any)
+	if advice["startSequence"] != float64(100) || advice["checkAlgorithm"] != "MOD11" || advice["currentPeriod"] != "20261102" || len(tokens) != 1 || len(usage) != 2 {
+		t.Fatalf("pre-advice: %v", advice)
+	}
+	if token, _ := tokens[0].(map[string]any); token["token"] != "site" || token["sample"] != "SITE01" {
+		t.Fatalf("context: %v", tokens)
+	}
+	split, _ := usage[0].(map[string]any)
+	series, _ := split["series"].([]any)
+	if split["lastSequence"] != float64(104) || split["lastNumber"] != "PA-SYN-NODE-A-20261102-1047" || len(series) != 1 {
+		t.Fatalf("split usage: %v", split)
+	}
+	if value, _ := series[0].(map[string]any); value["token"] != "site" || value["value"] != "SYN-NODE-A" {
+		t.Fatalf("series: %v", series)
+	}
+	if carried, _ := usage[1].(map[string]any); carried["lastNumber"] != nil || len(carried["series"].([]any)) != 0 {
+		t.Fatalf("a row carried over from before the upgrade: %v", carried)
+	}
+	// 用产品默认、单据编号时区未配置的类型：起始流水 1、不带校验位、没有本期键，部件与用量是空数组而不是缺席。
+	shipment, _ := types[1].(map[string]any)
+	if _, present := shipment["currentPeriod"]; present || shipment["startSequence"] != float64(1) || shipment["checkAlgorithm"] != "NONE" ||
+		len(shipment["context"].([]any)) != 0 || len(shipment["usage"].([]any)) != 0 {
+		t.Fatalf("shipment: %v", shipment)
 	}
 }
 

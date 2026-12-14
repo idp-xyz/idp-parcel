@@ -67,6 +67,16 @@ export const resetPeriodWords: Readonly<Record<string, { short: string; sentence
   CONTINUOUS: { short: '不重置', sentence: '流水一直往下数，不重新从 1 起' },
 };
 
+const resetPeriodEvery: Readonly<Record<string, string>> = { DAILY: '每天', MONTHLY: '每月', QUARTERLY: '每季', YEARLY: '每年' };
+
+/** 起始流水不是 1 时「流水重排」那一句：每个周期数起的是起始流水，照说「从 1 起」就说错了。认不出的周期码答空串。 */
+export function resetSentenceFrom(code: string, startSequence: number): string {
+  const every = resetPeriodEvery[code];
+  if (every !== undefined) return `流水${every}从 ${startSequence} 起重新数`;
+  if (code === 'CONTINUOUS') return `流水从 ${startSequence} 起一直往下数，不重排`;
+  return '';
+}
+
 /**
  * 开立方业务时区的那一方叫什么（ADR-0355 决定七点名网点与结算账户）。读口只答「按开立方业务时区」，不答开立方是谁；
  * 这里按类型给一句人话，表里没有的类型说「开立方」——声明改了也不至于说错。
@@ -96,11 +106,16 @@ export const registrationRejectionWords: Readonly<Record<string, string>> = {
     '格式里有认不出的写法：花括号里只能写下面列出的部件（如 {yyyy}、{seq:6}），花括号要成对；格式也不能是空的。',
   TEMPLATE_WITHOUT_SEQUENCE: '格式里没有流水号。每个号都要带一段流水（{seq} 或加扰流水），只靠日期或随机数会出重复的号。',
   TEMPLATE_NEEDS_UNSUPPLIED_VALUE:
-    '格式用了开立时给不出取值的部件（网点、货主、区域、法人或校验位）。这些部件会渲染成空的一段，号就少了一截，所以不能登记。',
+    '格式用了这类单据开立时给不出取值的部件——每类单据只能用「加一段」里列出的那几种（例如运单能带客户账户，带不了网点）。' +
+    '给不出取值的部件会出成空的一段，号就少了一截，所以不能登记。',
+  CHECK_DIGIT_INCOMPLETE:
+    '校验位只配了一半：格式里有校验位就要选一种算法，选了算法格式里就要有校验位这一段。',
+  CHECK_ALGORITHM_NOT_RECOGNIZED: '认不出这种校验位算法，请从列表里选一种。',
+  START_SEQUENCE_OUT_OF_RANGE: '流水从几数起要填 1 到 999999999999 之间的整数。',
   TEMPLATE_UNRENDERABLE:
     '按这个格式出的号不能用：格式最多 64 个字符、出来的号最多 40 个字符，号里也不能有空格或换行。',
   TEMPLATE_REPEATS_ACROSS_PERIODS:
-    '这个格式会在不同周期出同一个号：流水每个周期从 1 重新数，而格式里缺了比重置周期更粗的日期部件（例如按月重排却不带年、' +
+    '这个格式会在不同周期出同一个号：流水每个周期重新数，而格式里缺了比重置周期更粗的日期部件（例如按月重排却不带年、' +
     '按日重排却不带月或年），下个周期就会出和上个周期一样的号。把年（以及月）加进格式即可。',
   SCRAMBLE_SECRET_NOT_CONFIGURED:
     '格式用了加扰流水，但本公司还没有加扰密钥。先点本页右上的「加扰密钥」生成一把，再登记；不想用加扰就改成普通流水。',
@@ -124,9 +139,51 @@ export interface TemplateTokenGuide {
   note?: string;
 }
 
+/** 校验位算法的叫法（docnumber.CheckAlgorithm）。 */
+export const checkAlgorithmWords: Readonly<Record<string, string>> = {
+  NONE: '不带校验位',
+  MOD10: '模 10（GS1，条码与箱唛常用）',
+  LUHN: 'Luhn（银行卡号用的那一种）',
+  MOD11: '模 11（余 10 时写成 X）',
+};
+
+/** 校验位那一段在列表与版本里的短写法。 */
+export const checkAlgorithmShortWords: Readonly<Record<string, string>> = {
+  NONE: '不带',
+  MOD10: '模 10',
+  LUHN: 'Luhn',
+  MOD11: '模 11',
+};
+
 /**
- * 给填格式的人看的部件说明（ADR-0355 决定五）。只列登记得上的部件；网点、货主、区域、法人与校验位登不上
- * （开立时给不出取值，见 TEMPLATE_NEEDS_UNSUPPLIED_VALUE），不列。花括号以外的字原样出现在号里。
+ * 随开立方取值的部件在每类单据上叫什么（各上下文的单据号类型声明里的 Context）。同是 `{site}`，交接单上是网点、
+ * 入库预报上是仓；表里没有的类型用通用叫法。
+ */
+export const contextTokenWordsByType: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  SHIPMENT: { owner: '客户账户' },
+  CUSTOMER_STATEMENT: { le: '法人' },
+  STATEMENT_DISPUTE: { le: '法人' },
+  AUDITED_PAYABLE: { le: '法人' },
+  DELIVERY_PRE_ADVICE: { site: '网点' },
+  DELIVERY_HANDOVER_NOTE: { site: '网点' },
+  INBOUND_PRE_ADVICE: { site: '仓', owner: '货主' },
+  OUTBOUND_REQUEST: { site: '仓', owner: '货主' },
+  RETURN_PRE_ADVICE: { site: '仓', owner: '货主' },
+};
+
+export const genericContextTokenWords: Readonly<Record<string, string>> = {
+  le: '法人',
+  site: '网点或仓',
+  owner: '客户或货主',
+};
+
+export function contextTokenWord(documentType: string | undefined, token: string): string {
+  return (documentType ? contextTokenWordsByType[documentType]?.[token] : undefined) ?? genericContextTokenWords[token] ?? token;
+}
+
+/**
+ * 给填格式的人看的部件说明（ADR-0355 决定五）。这里只列每类单据都能用的部件；校验位与随开立方取值的部件按类型另加
+ * （checkTokenGuide、contextTokenGuideOf）。花括号以外的字原样出现在号里。
  */
 export const templateTokenGuide: readonly TemplateTokenGuide[] = [
   { token: '{yyyy}', label: '年', example: '2026' },
@@ -149,11 +206,28 @@ export const templateTokenGuide: readonly TemplateTokenGuide[] = [
   },
 ];
 
+export const checkTokenGuide: TemplateTokenGuide = {
+  token: '{check}',
+  label: '校验位',
+  example: 'P20261102000042 → P202611020000427',
+  note: '按号里的数字算出的一位，录错或串了一位当场能验出来；用哪种算法在逐段搭的那一段上选',
+};
+
+export function contextTokenGuideOf(documentType: string, token: string, sample: string): TemplateTokenGuide {
+  const word = contextTokenWord(documentType, token);
+  return {
+    token: `{${token}}`,
+    label: `${word}代码`,
+    example: sample,
+    note: `开立时换成这张单据的${word}的代码；带了它，流水就按${word}分开数`,
+  };
+}
+
 /** 流水按格式里最细的日期部件重排——填格式的人最容易忽略的一条。 */
 export const resetRuleSentence =
-  '流水按格式里最细的日期部件重新从 1 数：有「日」每天、有「月」每月、有「季」每季、只有「年」每年，没有日期部件就一直往下数。';
+  '流水按格式里最细的日期部件重新数：有「日」每天、有「月」每月、有「季」每季、只有「年」每年，没有日期部件就一直往下数。';
 
-/** 格式里每个部件在「格式」一格里的叫法（含登不上的那几种：老版本或产品默认里出现时也要读得懂）。 */
+/** 格式里每个部件在「格式」一格里的叫法（含登不上的那几种：手写里出现时也要读得懂）。随开立方取值的那几个，知道是哪类单据时改用 contextTokenWord 的叫法。 */
 export const templateTokenWords: Readonly<Record<string, string>> = {
   yyyy: '年',
   yy: '年',
@@ -172,10 +246,10 @@ export const templateTokenWords: Readonly<Record<string, string>> = {
   seqx36: '字母数字加扰流水',
   rand: '随机数',
   type: '类型代码',
-  site: '网点',
-  owner: '货主',
+  site: '网点或仓代码',
+  owner: '客户或货主代码',
   region: '区域',
-  le: '法人',
+  le: '法人代码',
   check: '校验位',
 };
 

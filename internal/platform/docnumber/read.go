@@ -8,38 +8,40 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"go.idp.xyz/idp-platform-go/numbering"
+	"unicode/utf8"
 )
 
 // previewScrambleSecret 是样例号与预览里加扰流水用的键。样例只示号的形状，不用租户的真密钥：用真密钥渲染出的
 // 样例就是某个周期第一个真号的加扰值，读口与预览口没理由把它交给每个有查阅读授予的人。
 const previewScrambleSecret = "document-numbering-preview"
 
-// sampleSequence 是样例号用的流水：一个周期的第一个号。
-const sampleSequence = 1
+// usageRowsPerType 是读口每类单据交回的号段用量行数。按日重置的类型一天一行、分号段的一个网点一行，二十行够看
+// 最近在用的那几条；更早的在单据列表里按号查。
+const usageRowsPerType = 20
 
 // ReaderDeps 是读口与预览口的依赖。
 type ReaderDeps struct {
 	Catalogue *Catalogue
 	Book      RuleBook
+	Series    SeriesLedger
 	Secrets   ScrambleSecrets
 	Clock     Clock
 }
 
-// Reader 答规则册的读与预览（ADR-0355 决定六）。两口都只读规则册、不读也不占序列。
+// Reader 答规则册的读与预览（ADR-0355 决定六）。两口都只读规则册与号段用量册，不占序列。
 type Reader struct {
 	catalogue *Catalogue
 	book      RuleBook
+	series    SeriesLedger
 	secrets   ScrambleSecrets
 	clock     Clock
 }
 
 func NewReader(deps ReaderDeps) (*Reader, error) {
-	if deps.Catalogue == nil || deps.Book == nil || deps.Secrets == nil || deps.Clock == nil {
-		return nil, errors.New("document numbering: reader needs a catalogue, a rule book, scramble secrets and a clock")
+	if deps.Catalogue == nil || deps.Book == nil || deps.Series == nil || deps.Secrets == nil || deps.Clock == nil {
+		return nil, errors.New("document numbering: reader needs a catalogue, a rule book, a series ledger, scramble secrets and a clock")
 	}
-	return &Reader{catalogue: deps.Catalogue, book: deps.Book, secrets: deps.Secrets, clock: deps.Clock}, nil
+	return &Reader{catalogue: deps.Catalogue, book: deps.Book, series: deps.Series, secrets: deps.Secrets, clock: deps.Clock}, nil
 }
 
 // RegisterView 是一个租户此刻的规则册。
@@ -60,12 +62,22 @@ type TypeView struct {
 	Source      RuleSource
 	// Template 是此刻生效的模板原文。
 	Template string
+	// StartSequence 与 CheckAlgorithm 是此刻生效的规则的另外两格；用产品默认时是 1 与 CheckNone。
+	StartSequence  int64
+	CheckAlgorithm CheckAlgorithm
 	// EffectiveVersion 是此刻生效的租户版本；用产品默认时为 nil。
 	EffectiveVersion *RuleVersion
 	ResetPeriod      ResetPeriod
-	// Sample 是按生效模板、单据编号时区与样例流水渲染的样例号；单据编号时区未配置时为空——没有时区就没有日期，
-	// 拿 UTC 渲染一个样例等于在页面上替租户选了时区。开立方有业务时区的类型，样例按单据编号时区渲染，只示形状。
+	// Sample 是按生效规则与单据编号时区渲染的样例号，流水取起始流水——一个周期的第一个号，随开立方取值的部件用
+	// 占位（SampleContextValue）；单据编号时区未配置时为空——没有时区就没有日期，拿 UTC 渲染一个样例等于在页面上
+	// 替租户选了时区。开立方有业务时区的类型，样例按单据编号时区渲染，只示形状。
 	Sample string
+	// CurrentPeriod 是此刻按单据编号时区算的周期键，页面据此在 Usage 里认出「本期」那几行；单据编号时区未配置时
+	// PeriodKnown 为假。开立方有业务时区的类型在周期交界的几个小时里，开立方的本期可能与它差一期。
+	CurrentPeriod string
+	PeriodKnown   bool
+	// Usage 是这类单据最近用过的号段行，最近的在前。
+	Usage []SeriesUsage
 	// Versions 是该租户这一类的历次规则版本，按生效时刻排序。
 	Versions []RuleVersion
 }
@@ -105,30 +117,45 @@ func (reader *Reader) Read(ctx context.Context, tenant string) (RegisterView, er
 	}
 	byType := map[TypeCode][]RuleVersion{}
 	for _, version := range versions {
+		version.StartSequence, version.CheckAlgorithm = normalizedStart(version.StartSequence), normalizedCheck(version.CheckAlgorithm)
 		byType[version.Type] = append(byType[version.Type], version)
+	}
+	usage, err := reader.series.RecentSeriesUsage(ctx, tenant, usageRowsPerType)
+	if err != nil {
+		return RegisterView{}, fmt.Errorf("document numbering: read series usage: %w", err)
+	}
+	usageByType := map[TypeCode][]SeriesUsage{}
+	for _, row := range usage {
+		usageByType[row.Type] = append(usageByType[row.Type], row)
 	}
 
 	for _, declaration := range reader.catalogue.Declarations() {
-		raw, source, err := effectiveTemplate(ctx, reader.catalogue, reader.book, tenant, declaration.Code, now)
+		rule, err := effectiveRuleOf(ctx, reader.catalogue, reader.book, tenant, declaration.Code, now)
 		if err != nil {
 			return RegisterView{}, err
 		}
-		typeView := TypeView{Declaration: declaration, Source: source, Template: raw, Versions: byType[declaration.Code]}
-		if source == SourceTenantRule {
+		typeView := TypeView{
+			Declaration: declaration, Source: rule.Source, Template: rule.Template,
+			StartSequence: rule.StartSequence, CheckAlgorithm: rule.Check,
+			Versions: byType[declaration.Code], Usage: usageByType[declaration.Code],
+		}
+		if rule.Source == SourceTenantRule {
 			effective, _ := latestEffective(typeView.Versions, now)
 			typeView.EffectiveVersion = effective
 		}
-		checked, err := checkTemplate(declaration.Code, raw)
+		checked, err := checkTemplate(declaration, rule.Template, rule.Check)
 		if err != nil {
 			return RegisterView{}, fmt.Errorf("document numbering: effective template of %s no longer passes the template check: %w", declaration.Code, err)
 		}
 		typeView.ResetPeriod = resetPeriodOf(checked.template)
 		if location != nil {
-			sample, err := render(checked.template, declaration.Code, tenant, previewScrambleSecret, sampleSequence, now.In(location), zeroDigits)
+			at := now.In(location)
+			sample, err := checked.sample(tenant, previewScrambleSecret, rule.StartSequence, at, zeroDigits)
 			if err != nil {
 				return RegisterView{}, fmt.Errorf("document numbering: render sample of %s: %w", declaration.Code, err)
 			}
 			typeView.Sample = sample
+			typeView.CurrentPeriod, typeView.PeriodKnown = checked.template.PeriodKey(at), true
 		}
 		view.Types = append(view.Types, typeView)
 	}
@@ -146,11 +173,14 @@ func latestEffective(versions []RuleVersion, at time.Time) (*RuleVersion, bool) 
 	return found, found != nil
 }
 
-// PreviewRequest 是一次预览：给定类型与模板，按样例流水渲染一个号。
+// PreviewRequest 是一次预览：给定类型、模板、起始流水与校验位算法，渲染一个周期的第一个号。
 type PreviewRequest struct {
 	Tenant   string
 	Type     TypeCode
 	Template string
+	// StartSequence 为零读成从 1 数起，CheckAlgorithm 为空读成不带校验位，同登记。
+	StartSequence  int64
+	CheckAlgorithm CheckAlgorithm
 	// TimeZone 是预览用的 IANA 时区；空则取租户此刻的单据编号时区。
 	TimeZone string
 	// At 是样例时刻；零值取此刻。登记新规则带生效时刻时传它，样例就是生效那一刻的号。
@@ -172,7 +202,8 @@ const (
 // Preview 是预览的结果。
 type Preview struct {
 	Outcome PreviewOutcome
-	// Rejection 是拒因哨兵（模板检查各格、ErrTypeNotDeclared、ErrScrambleSecretNotConfigured、ErrTimeZoneNotRecognized）。
+	// Rejection 是拒因哨兵（模板检查各格、ErrTypeNotDeclared、ErrStartSequenceOutOfRange、ErrScrambleSecretNotConfigured、
+	// ErrTimeZoneNotRecognized）。
 	Rejection   error
 	Sample      string
 	TimeZone    string
@@ -181,6 +212,11 @@ type Preview struct {
 	// Overlaps 是这一类单据此前用过的模板里，与新模板可能渲染出同一个号的那几份（ADR-0355 决定八：登记新版时
 	// 预览提示可能与已用号段重叠）。
 	Overlaps []Overlap
+	// Context 是模板用到的随开立方取值的部件；ContextRoom 是这些部件的取值合计最多能有几个字符，号才不超出长度
+	// 上限。样例里顶着的是占位，真代码长短不一，超出的那一次开立取不到号（Assign），所以预览把余量说在前头。
+	// 模板没用这类部件时两格都是零值。
+	Context     []ContextToken
+	ContextRoom int
 }
 
 // Overlap 指一份可能重叠的早先模板。EffectiveFrom 在产品默认上为零值。
@@ -188,9 +224,11 @@ type Overlap struct {
 	Source        RuleSource
 	Template      string
 	EffectiveFrom time.Time
+	// check 是那一版的校验位算法，比形状时照它渲染。
+	check CheckAlgorithm
 }
 
-// Preview 按样例流水渲染一份模板，不读也不占序列，并提示与此前用过的模板可能重叠。
+// Preview 按起始流水渲染一份模板，不读也不占序列，并提示与此前用过的模板可能重叠。
 //
 // 重叠是提示，不是判决：它报的是「在样例时刻，这两份模板按形状能出同一个号」（见 overlaps），不知道那个号是不是
 // 真被用过（预览不读单据）。真撞上时由取号编排跳过（决定八），这里只让登记的人在换格式之前看见。
@@ -198,10 +236,14 @@ func (reader *Reader) Preview(ctx context.Context, request PreviewRequest) (Prev
 	if strings.TrimSpace(request.Tenant) == "" {
 		return Preview{}, errors.New("document numbering: preview needs a tenant")
 	}
-	if _, declared := reader.catalogue.Declaration(request.Type); !declared {
+	declaration, declared := reader.catalogue.Declaration(request.Type)
+	if !declared {
 		return Preview{Outcome: PreviewRejected, Rejection: ErrTypeNotDeclared}, nil
 	}
-	checked, err := checkTemplate(request.Type, request.Template)
+	if request.StartSequence < 0 || request.StartSequence > MaxStartSequence {
+		return Preview{Outcome: PreviewRejected, Rejection: ErrStartSequenceOutOfRange}, nil
+	}
+	checked, err := checkTemplate(declaration, request.Template, request.CheckAlgorithm)
 	if err != nil {
 		return Preview{Outcome: PreviewRejected, Rejection: RejectionReason(err)}, nil
 	}
@@ -234,13 +276,21 @@ func (reader *Reader) Preview(ctx context.Context, request PreviewRequest) (Prev
 	at = at.In(location)
 	preview.TimeZone, preview.At = zone, at
 
-	sample, err := render(checked.template, request.Type, request.Tenant, previewScrambleSecret, sampleSequence, at, zeroDigits)
+	sample, err := checked.sample(request.Tenant, previewScrambleSecret, normalizedStart(request.StartSequence), at, zeroDigits)
 	if err != nil {
 		return Preview{}, fmt.Errorf("document numbering: render preview: %w", err)
 	}
 	preview.Outcome, preview.Sample = PreviewRendered, sample
+	if len(checked.context) > 0 {
+		placeholders := 0
+		for _, token := range checked.context {
+			placeholders += utf8.RuneCountInString(SampleContextValue(token))
+		}
+		preview.Context = append([]ContextToken(nil), checked.context...)
+		preview.ContextRoom = maxNumberLength - (utf8.RuneCountInString(sample) - placeholders)
+	}
 
-	overlaps, err := reader.overlaps(ctx, request, checked.template, at)
+	overlaps, err := reader.overlaps(ctx, request, declaration, checked, at)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -278,20 +328,19 @@ func (reader *Reader) previewTimeZone(ctx context.Context, request PreviewReques
 // 等长且每一位的区间都有交集，就可能出同一个号。按日与按月这种不同重置周期的模板，各自的流水从 1 数起，任意两段
 // 都要比；重置周期相同的两份模板共用一条序列，同一位数段若逐个探针都渲染得一样，那一段两边是同一个函数，同号必
 // 同流水，不会撞，跳过。加扰流水与随机段只有探针那几个取值，区间可能偏窄，宁可少报——撞上了取号编排照样跳过。
-func (reader *Reader) overlaps(ctx context.Context, request PreviewRequest, candidate *numbering.Template, at time.Time) ([]Overlap, error) {
-	declaration, _ := reader.catalogue.Declaration(request.Type)
-	earlier := []Overlap{{Source: SourceProductDefault, Template: declaration.DefaultTemplate}}
+func (reader *Reader) overlaps(ctx context.Context, request PreviewRequest, declaration TypeDeclaration, candidate checkedTemplate, at time.Time) ([]Overlap, error) {
+	earlier := []Overlap{{Source: SourceProductDefault, Template: declaration.DefaultTemplate, check: CheckNone}}
 	versions, err := reader.book.RuleVersions(ctx, request.Tenant)
 	if err != nil {
 		return nil, fmt.Errorf("document numbering: read rule versions: %w", err)
 	}
 	for _, version := range versions {
 		if version.Type == request.Type {
-			earlier = append(earlier, Overlap{Source: SourceTenantRule, Template: version.Template, EffectiveFrom: version.EffectiveFrom})
+			earlier = append(earlier, Overlap{Source: SourceTenantRule, Template: version.Template, EffectiveFrom: version.EffectiveFrom, check: version.CheckAlgorithm})
 		}
 	}
 
-	candidateShapes, err := shapesOf(candidate, request.Type, request.Tenant, at)
+	candidateShapes, err := shapesOf(candidate, request.Tenant, at)
 	if err != nil {
 		return nil, fmt.Errorf("document numbering: render preview: %w", err)
 	}
@@ -302,16 +351,17 @@ func (reader *Reader) overlaps(ctx context.Context, request PreviewRequest, cand
 			continue
 		}
 		seen[previous.Template] = true
-		template, err := numbering.Parse(previous.Template)
+		checked, err := checkTemplate(declaration, previous.Template, previous.check)
 		if err != nil {
-			// 早先的一版今天解析不了（平台库升级收紧了文法）：它也就不会再出号，谈不上与新号重叠。
+			// 早先的一版今天过不了模板检查（平台库升级收紧了文法）：它也就不会再出号，谈不上与新号重叠。
 			continue
 		}
-		previousShapes, err := shapesOf(template, request.Type, request.Tenant, at)
+		previousShapes, err := shapesOf(checked, request.Tenant, at)
 		if err != nil {
 			continue
 		}
-		sharedSequence := template.Granularity() == candidate.Granularity()
+		// 重置周期与分号段的部件都相同，两份模板才共用同一条序列。
+		sharedSequence := checked.template.Granularity() == candidate.template.Granularity() && slices.Equal(checked.context, candidate.context)
 		if shapesMeet(candidateShapes, previousShapes, sharedSequence) {
 			found = append(found, previous)
 		}
@@ -334,7 +384,7 @@ type segmentShape struct {
 	high   []rune
 }
 
-func shapesOf(template *numbering.Template, code TypeCode, tenant string, at time.Time) ([]segmentShape, error) {
+func shapesOf(checked checkedTemplate, tenant string, at time.Time) ([]segmentShape, error) {
 	var shapes []segmentShape
 	for digits := 1; digits <= overlapMaxDigits; digits++ {
 		low := int64(1)
@@ -347,7 +397,7 @@ func shapesOf(template *numbering.Template, code TypeCode, tenant string, at tim
 			seq := low + (high-low)*int64(index)/(overlapProbes-1)
 			// 随机段在各探针上取不同的全同数字（0、2、4、6、9），逐位的上下界才张得开。
 			digit := strconv.Itoa(index * 9 / (overlapProbes - 1))
-			number, err := render(template, code, tenant, previewScrambleSecret, seq, at, func(width int) (string, error) {
+			number, err := checked.sample(tenant, previewScrambleSecret, seq, at, func(width int) (string, error) {
 				return strings.Repeat(digit, width), nil
 			})
 			if err != nil {
@@ -407,7 +457,8 @@ func shapesMeet(candidate, previous []segmentShape, sharedSequence bool) bool {
 // RejectionReason 从登记或模板检查的错误里取出拒因哨兵，预览答复与登记答复用同一组码；认不出时原样交回。
 func RejectionReason(err error) error {
 	for _, reason := range []error{
-		ErrTemplateUnparseable, ErrTemplateWithoutSequence, ErrTemplateNeedsUnsuppliedValue, ErrTemplateUnrenderable, ErrTemplateRepeatsAcrossPeriods,
+		ErrTemplateUnparseable, ErrTemplateWithoutSequence, ErrTemplateNeedsUnsuppliedValue, ErrCheckDigitIncomplete,
+		ErrCheckAlgorithmNotRecognized, ErrTemplateUnrenderable, ErrTemplateRepeatsAcrossPeriods, ErrStartSequenceOutOfRange,
 		ErrTypeNotDeclared, ErrScrambleSecretNotConfigured, ErrTimeZoneNotRecognized, ErrRegistrationIncomplete,
 	} {
 		if errors.Is(err, reason) {

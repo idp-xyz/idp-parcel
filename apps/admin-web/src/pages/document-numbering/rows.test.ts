@@ -9,10 +9,13 @@ import {
   effectiveFromProblem,
   failureWords,
   filterRuleRows,
+  contextNoteOf,
   nextMonthStartWallTime,
   numberingZoneStateOf,
+  periodWords,
   previewViewOf,
   registrantWords,
+  ruleExtrasWords,
   ruleHistoryOf,
   ruleRegistrationAnswerOf,
   ruleRowsOf,
@@ -20,12 +23,15 @@ import {
   scrambleSecretRules,
   scrambleSecretShortWords,
   scrambleSecretStateOf,
+  startSequenceFrom,
+  startSequenceProblem,
   templateProblem,
   templateReading,
   templateSegmentsOf,
   timeZoneHistoryOf,
   timeZoneOptionsOf,
   timeZoneRegistrationAnswerOf,
+  usageViewOf,
   wallTimeIn,
   zoneWords,
 } from './rows';
@@ -94,6 +100,126 @@ test('格式读给人听', () => {
   const segments = templateSegmentsOf('A{nope}{seq:3}');
   deepEqual(segments[1], { kind: 'token', raw: '{nope}', label: '{nope}', date: false, known: false });
   deepEqual(templateSegmentsOf(''), []);
+  // 随开立方取值的部件：知道是哪类单据就说准是谁的代码，不知道时用通用叫法。
+  equal(templateReading('IN-{site}-{owner}-{seq:4}{check}', 'INBOUND_PRE_ADVICE'), 'IN- · 仓代码 · - · 货主代码 · - · 4 位流水 · 校验位');
+  equal(templateReading('HN-{site}-{seq:4}', 'DELIVERY_HANDOVER_NOTE'), 'HN- · 网点代码 · - · 4 位流水');
+  equal(templateReading('HN-{site}-{seq:4}'), 'HN- · 网点或仓代码 · - · 4 位流水');
+});
+
+// Covers: 用量——周期键读成人话；本期的行标出并给下一个流水（不到起始流水就从起始流水起）；列表那一格的短话。
+test('用到哪儿了', () => {
+  equal(periodWords('20261102'), '2026-11-02');
+  equal(periodWords('202611'), '2026-11');
+  equal(periodWords('2026Q4'), '2026 年第 4 季');
+  equal(periodWords('2026'), '2026 年');
+  equal(periodWords(''), '不分周期');
+
+  const none = usageViewOf(typeRecord({ currentPeriod: '20261102', usage: [] }));
+  equal(none.short, '本期未出号');
+  deepEqual(none.rows, []);
+  equal(none.idleNote, '本期（2026-11-02）还没出号，第一个号用流水 1。');
+  equal(usageViewOf(typeRecord({ currentPeriod: '', startSequence: 800, usage: [] })).idleNote, '还没出过号，第一个号用流水 800。');
+
+  const single = usageViewOf(
+    typeRecord({
+      currentPeriod: '20261102',
+      usage: [
+        { period: '20261102', series: [], lastSequence: 17, lastNumber: 'P20261102000017', lastIssuedAt: '2026-11-02T07:00:00Z' },
+        { period: '20261101', series: [], lastSequence: 40, lastIssuedAt: '2026-11-01T09:00:00Z' },
+      ],
+    }),
+  );
+  equal(single.short, '本期到 17');
+  equal(single.idleNote, '');
+  deepEqual(
+    single.rows.map((row) => [row.periodWords, row.current, row.lastSequence, row.nextSequence, row.lastNumber]),
+    [
+      ['2026-11-02', true, 17, 18, 'P20261102000017'],
+      ['2026-11-01', false, 40, undefined, undefined],
+    ],
+  );
+
+  // 起始流水比已到的流水大：下一个从起始流水起。
+  const jumped = usageViewOf(
+    typeRecord({ currentPeriod: '20261102', startSequence: 5000, usage: [{ period: '20261102', series: [], lastSequence: 17, lastIssuedAt: at }] }),
+  );
+  equal(jumped.rows[0].nextSequence, 5000);
+
+  const split = usageViewOf(
+    typeRecord({
+      documentType: 'INBOUND_PRE_ADVICE',
+      currentPeriod: '202611',
+      usage: [
+        { period: '202611', series: [{ token: 'site', value: 'SYN-WH-A' }, { token: 'owner', value: 'SYN-OWNER-1' }], lastSequence: 3, lastIssuedAt: at },
+        { period: '202611', series: [{ token: 'site', value: 'SYN-WH-B' }, { token: 'owner', value: 'SYN-OWNER-1' }], lastSequence: 9, lastIssuedAt: at },
+      ],
+    }),
+  );
+  equal(split.short, '本期 2 条号段');
+  equal(split.rows[0].seriesWords, '仓 SYN-WH-A，货主 SYN-OWNER-1');
+
+  // 单据编号时区未配置：读口答不出本期，行里都不标本期。
+  const unknown = usageViewOf(typeRecord({ usage: [{ period: '20261102', series: [], lastSequence: 17, lastIssuedAt: at }] }));
+  equal(unknown.periodKnown, false);
+  equal(unknown.rows[0].current, false);
+  equal(unknown.short, '最近到 17');
+  equal(usageViewOf(typeRecord()).short, '—');
+});
+
+// Covers: 起始流水与校验位——读口没带这两格时按 1 与不带读；版本上凑成一句短话；起始流水框的本地检查。
+test('起始流水与校验位', () => {
+  const [plain] = ruleRowsOf(readBody());
+  equal(plain.startSequence, 1);
+  equal(plain.checkAlgorithm, 'NONE');
+  deepEqual(plain.contextTokens, []);
+  const [custom] = ruleRowsOf(
+    readBody({ documentTypes: [typeRecord({ startSequence: 5000, checkAlgorithm: 'MOD10', context: [{ token: 'owner', sample: 'CUST01' }] })] }),
+  );
+  equal(custom.startSequence, 5000);
+  equal(custom.checkAlgorithm, 'MOD10');
+  deepEqual(custom.contextTokens, [{ token: 'owner', sample: 'CUST01' }]);
+
+  equal(ruleExtrasWords(1, 'NONE'), '');
+  equal(ruleExtrasWords(5000, 'NONE'), '流水从 5000 数起');
+  equal(ruleExtrasWords(5000, 'MOD11'), '流水从 5000 数起，校验位 模 11');
+
+  equal(startSequenceFrom(' 5000 '), 5000);
+  equal(startSequenceFrom('0'), null);
+  equal(startSequenceFrom('1.5'), null);
+  equal(startSequenceFrom(''), null);
+  equal(startSequenceFrom('1000000000000'), null);
+  equal(startSequenceProblem('1'), null);
+  equal(startSequenceProblem('-3'), '填 1 到 999999999999 之间的整数');
+
+  // 起始流水不是 1 时，「流水重排」那一句照它说，不再说「从 1 起」。
+  equal(custom.reset.sentence, '流水每天从 5000 起重新数');
+  equal(plain.reset.sentence, '流水每天从 1 起重新数');
+  const continuous = ruleRowsOf(readBody({ documentTypes: [typeRecord({ resetPeriod: 'CONTINUOUS', startSequence: 800 })] }))[0];
+  equal(continuous.reset.sentence, '流水从 800 起一直往下数，不重排');
+});
+
+// Covers: 预览里关于开立方代码的话——占位是哪几个；服务端带回余量时说出真代码最长几个字符，两种代码说合计。
+test('开立方代码的占位与余量', () => {
+  equal(contextNoteOf([], 24), '');
+  equal(contextNoteOf([{ word: '网点', sample: 'SITE01' }], undefined), '样例里的 SITE01 是占位，开立时换成这张单据的网点的代码。');
+  equal(
+    contextNoteOf([{ word: '客户账户', sample: 'CUST01' }], 22),
+    '样例里的 CUST01 是占位，开立时换成这张单据的客户账户的代码。号有长度上限：按这个格式，客户账户代码最长能有 22 个字符，代码更长的那张单据开立时会失败。',
+  );
+  ok(
+    contextNoteOf(
+      [
+        { word: '仓', sample: 'SITE01' },
+        { word: '货主', sample: 'CUST01' },
+      ],
+      20,
+    ).endsWith('仓代码与货主代码合计最长能有 20 个字符，代码更长的那张单据开立时会失败。'),
+  );
+  const rendered = previewViewOf(
+    { kind: 'outcome', status: 200, body: { outcome: 'PREVIEW_RENDERED', sample: 'PA-SITE01-001', timeZone: 'Asia/Shanghai', at, resetPeriod: 'DAILY', overlaps: [], contextRoom: 33 } },
+    300,
+  );
+  ok(rendered.kind === 'sample' && rendered.contextRoom === 33 && rendered.reset.sentence === '流水每天从 300 起重新数');
 });
 
 // Covers: 读口答复成行；来源、重置与样例照搬；筛选按来源与检索词（检索认单据名、号名、样例与格式读法）。
@@ -176,6 +302,9 @@ test('历次规则版本的处境', () => {
     ],
   );
   equal(history[3].productDefault, true);
+  equal(history[1].extras, '');
+  const tuned = ruleHistoryOf(typeRecord({ versions: [{ ...record.versions[0], startSequence: 5000, checkAlgorithm: 'LUHN' }] }), at);
+  equal(tuned[0].extras, '流水从 5000 数起，校验位 Luhn');
 
   // 本公司登的版本都还没到生效时刻：产品默认此刻生效。
   const future = ruleHistoryOf(typeRecord({ versions: [record.versions[2]] }), at);
@@ -220,11 +349,13 @@ test('登记人的叫法', () => {
   equal(registrantWords('OPERATOR/https://dex.example/dex#syn-operator-2', names), 'syn-operator-2');
 });
 
-// Covers: 表单本地只拦「没填」「与此刻相同」「时刻写不成」三样；格式合不合法交给预览口。
+// Covers: 表单本地只拦「没填」「与此刻相同」「时刻写不成」三样；格式合不合法交给预览口。只改起始流水或校验位也算改了。
 test('表单的本地检查', () => {
-  equal(templateProblem('  ', 'P{seq}'), '格式还是空的：至少要有一段流水号');
-  equal(templateProblem('P{seq}', 'P{seq}'), '和此刻用的格式一样，不用再登记');
-  equal(templateProblem('P{nope', 'P{seq}'), null);
+  const current = { template: 'P{seq}', startSequence: 1, checkAlgorithm: 'NONE' as const };
+  equal(templateProblem({ ...current, template: '  ' }, current), '格式还是空的：至少要有一段流水号');
+  equal(templateProblem({ ...current }, current), '格式、起始流水与校验位都和此刻用的一样，不用再登记');
+  equal(templateProblem({ ...current, template: 'P{nope' }, current), null);
+  equal(templateProblem({ ...current, startSequence: 5000 }, current), null);
   equal(effectiveFromProblem('', null), '填从什么时候起用');
   equal(effectiveFromProblem('2026-13-01T00:00', null), '时刻写法不对');
   equal(effectiveFromProblem('2026-12-01T00:00', '2026-11-30T16:00:00Z'), null);

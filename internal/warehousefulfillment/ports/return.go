@@ -72,7 +72,7 @@ type ReturnStore interface {
 
 // ReturnNumberIssuer 在记下退货预报的同一事务里取单据号。
 type ReturnNumberIssuer interface {
-	IssueReturnNumber(ctx context.Context, tenant domain.TenantID, issuerZone domain.BusinessTimeZone) (PreAdviceNumberIssue, error)
+	IssueReturnNumber(ctx context.Context, tenant domain.TenantID, issuer DocumentIssuer) (PreAdviceNumberIssue, error)
 }
 
 // ReturnIdentities 签发退货预报标识。

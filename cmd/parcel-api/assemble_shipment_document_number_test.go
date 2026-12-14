@@ -88,7 +88,7 @@ func newNumberingFixture(t *testing.T, wrapRecorder func(ports.ShipmentDocumentN
 	}
 	clock := &movableClock{at: time.Date(2026, 11, 2, 3, 0, 0, 0, time.UTC)}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: book, Sequences: sequences, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: clock,
+		Catalogue: catalogue, Book: book, Sequences: sequences, Series: book, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: clock,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -302,12 +302,12 @@ type ShipmentDocumentNumberIssue struct {
 }
 
 // ShipmentDocumentNumberIssuer 是委托取单据号的消费侧端口（ADR-0025；ADR-0355 决定四）：编号能力属平台编号组件，
-// 本上下文只说要一个`SHIPMENT`的号。
+// 本上下文只说要一个`SHIPMENT`的号，并交上委托所属的客户账户——规则里带了客户账户时，它进号、流水也按它分开数。
 //
 // 它只能在建单那一笔事务里调——取号与委托落库同一事务，回滚即释放号码（决定三）；事务外调用即失败，不得替调用方另开
 // 事务。只在委托确定落库之后调：建单答了「已存在」而没落单、事务照常提交的那一路不取号，否则留下空号。
 type ShipmentDocumentNumberIssuer interface {
-	IssueShipmentDocumentNumber(ctx context.Context, tenant domain.TenantID) (ShipmentDocumentNumberIssue, error)
+	IssueShipmentDocumentNumber(ctx context.Context, tenant domain.TenantID, account domain.CustomerAccountID) (ShipmentDocumentNumberIssue, error)
 }
 
 // ShipmentDocumentNumberRecorder 把开立结果（号或无号原因）记在刚建成的委托上，与建单同一笔事务。它只写还没有结果的

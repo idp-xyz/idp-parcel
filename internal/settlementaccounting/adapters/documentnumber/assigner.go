@@ -19,16 +19,19 @@ type Issuer interface {
 
 // Assigner 实现 ports.DocumentNumberAssigner。
 type Assigner struct {
-	issuer Issuer
+	issuer   Issuer
+	accounts ports.SettlementAccountByIDView
 }
 
 var _ ports.DocumentNumberAssigner = (*Assigner)(nil)
 
-func NewAssigner(issuer Issuer) (*Assigner, error) {
-	if issuer == nil {
-		return nil, errors.New("settlement documentnumber: assigner needs the document numbering issuer")
+// NewAssigner 装配结算的取号适配器。accounts 用来按结算账户读责任法人，须与开立事务接在同一个库上：应付归入的账户
+// 可能就是同一笔事务里刚建的。
+func NewAssigner(issuer Issuer, accounts ports.SettlementAccountByIDView) (*Assigner, error) {
+	if issuer == nil || accounts == nil {
+		return nil, errors.New("settlement documentnumber: assigner needs the document numbering issuer and the settlement accounts")
 	}
-	return &Assigner{issuer: issuer}, nil
+	return &Assigner{issuer: issuer, accounts: accounts}, nil
 }
 
 // AssignDocumentNumber 在调用方的开立事务里取号。编号组件交回错误照原样上抛：事务外、密钥被撤、序列写不进都是要回滚
@@ -37,10 +40,20 @@ func (assigner *Assigner) AssignDocumentNumber(
 	ctx context.Context,
 	request ports.DocumentNumberRequest,
 ) (ports.DocumentNumberAssignment, error) {
+	// 账户不在册时法人留空、不在这里拦：规则没把法人写进号里，这张单照常取号；写了，编号组件会因交不出取值而失败。
+	legalEntity := ""
+	account, found, err := assigner.accounts.FindByID(ctx, request.Tenant, request.Account)
+	if err != nil {
+		return ports.DocumentNumberAssignment{}, fmt.Errorf("settlement documentnumber: read settlement account %s: %w", request.Account, err)
+	}
+	if found {
+		legalEntity = account.Key().LegalEntity().String()
+	}
 	assigned, err := assigner.issuer.Assign(ctx, docnumber.IssueRequest{
 		Tenant:         request.Tenant.String(),
 		Type:           request.Type,
 		IssuerTimeZone: request.IssuerTimeZone,
+		Context:        map[docnumber.ContextToken]string{docnumber.ContextLegalEntity: legalEntity},
 		IsUsed:         request.IsUsed,
 	})
 	if err != nil {

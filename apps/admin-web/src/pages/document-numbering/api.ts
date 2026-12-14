@@ -15,10 +15,38 @@ export type DateTimeZoneSource = 'ISSUER_BUSINESS_TIME_ZONE' | 'TENANT_NUMBERING
 
 export type NumberingTimeZoneStatus = 'CONFIGURED' | 'NOT_CONFIGURED';
 
+/** 校验位算法（docnumber.CheckAlgorithm）。NONE 即不带校验位。 */
+export type CheckAlgorithm = 'NONE' | 'MOD10' | 'LUHN' | 'MOD11';
+
+/** 随开立方取值的部件（docnumber.ContextToken）：法人、网点或仓、客户或货主。 */
+export type ContextToken = 'le' | 'site' | 'owner';
+
+/** 一类单据的格式里可以用的一个部件，与样例号里顶替它的占位。 */
+export interface ContextTokenRecord {
+  token: ContextToken | string;
+  sample: string;
+}
+
+/** 一条号段在一个周期里用到了哪儿。 */
+export interface SeriesUsageRecord {
+  /** 周期键：按日 20261102、按月 202611、按季 2026Q4、按年 2026，不分周期是空串。 */
+  period: string;
+  /** 分号段的各部件取值；空数组是不分号段的那一条。 */
+  series: { token: ContextToken | string; value: string }[];
+  lastSequence: number;
+  /** 上一个出的号。缺席表示这一行是升级前的序列带过来的，那时还没记号。 */
+  lastNumber?: string;
+  lastIssuedAt: string;
+}
+
 export interface RuleVersionRecord {
   /** 只在登记口的答复里有；读口的历次版本挂在类型下面，不重复带。 */
   documentType?: string;
   template: string;
+  /** 每个周期流水数起的那个数；不带这一格的后端按 1 读。 */
+  startSequence?: number;
+  /** 不带这一格的后端按 NONE 读。 */
+  checkAlgorithm?: CheckAlgorithm | string;
   effectiveFrom: string;
   /** 「OPERATOR/<发行方>#<sub>」或受控登记口的「CONTROLLED-CLI/…」。 */
   registeredBy: string;
@@ -48,6 +76,11 @@ export interface DocumentTypeRecord {
   source: RuleSource;
   /** 此刻生效的模板原文（租户版或产品默认）。 */
   template: string;
+  /** 此刻生效的起始流水与校验位算法；用产品默认时是 1 与 NONE。 */
+  startSequence?: number;
+  checkAlgorithm?: CheckAlgorithm | string;
+  /** 这类单据的格式里可以用的随开立方取值的部件。 */
+  context?: ContextTokenRecord[];
   /** 只随租户版本在场；产品默认没有生效时刻。 */
   effectiveFrom?: string;
   resetPeriod: string;
@@ -56,8 +89,12 @@ export interface DocumentTypeRecord {
     numberingTimeZoneStatus: NumberingTimeZoneStatus;
     numberingTimeZone?: string;
   };
-  /** 按生效模板、单据编号时区与第一个流水渲染的样例号；单据编号时区未配置时缺席。 */
+  /** 按生效规则与单据编号时区渲染的样例号，流水取起始流水；单据编号时区未配置时缺席。 */
   sample?: string;
+  /** 此刻按单据编号时区算的周期键，据此在 usage 里认出本期；单据编号时区未配置时缺席。不分周期的类型是空串。 */
+  currentPeriod?: string;
+  /** 最近用过的号段行，最近的在前。 */
+  usage?: SeriesUsageRecord[];
   /** 本公司这一类的历次规则版本，按生效时刻升序。 */
   versions: RuleVersionRecord[];
 }
@@ -91,6 +128,10 @@ export function readDocumentNumbering(): Promise<ApiResult<DocumentNumberingRead
 export interface PreviewPayload {
   documentType: string;
   template: string;
+  /** 不给按 1；样例就是按它出的那个周期的第一个号。 */
+  startSequence?: number;
+  /** 不给按 NONE。 */
+  checkAlgorithm?: CheckAlgorithm;
   /** 不给取租户的单据编号时区。 */
   timeZone?: string;
   /** 样例时刻；不给取此刻。登记新规则时传生效时刻，样例就是生效那一刻的号。 */
@@ -113,6 +154,8 @@ export type PreviewBody =
       at: string;
       resetPeriod: string;
       overlaps: PreviewOverlapRecord[];
+      /** 只在格式用了开立方的代码时出现：这些代码合计最多能有几个字符，号才不超出长度上限。 */
+      contextRoom?: number;
     }
   | { outcome: 'PREVIEW_REJECTED'; reason: string; resetPeriod?: string }
   | { outcome: 'NUMBERING_TIME_ZONE_NOT_CONFIGURED'; resetPeriod: string };
@@ -125,6 +168,8 @@ export function previewDocumentNumber(payload: PreviewPayload): Promise<ApiResul
 export interface RuleRegistrationPayload {
   documentType: string;
   template: string;
+  startSequence: number;
+  checkAlgorithm: CheckAlgorithm;
   effectiveFrom: string;
 }
 

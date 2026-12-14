@@ -509,6 +509,7 @@ func (handler *CutOffPublishStatementHandler) Publish(
 	assigned, err := handler.deps.Numbers.AssignDocumentNumber(ctx, ports.DocumentNumberRequest{
 		Tenant:         command.TenantID,
 		Type:           domain.CustomerStatementDocumentNumberType.Code,
+		Account:        intent.Account,
 		IssuerTimeZone: zone,
 		IsUsed: func(ctx context.Context, number string) (bool, error) {
 			return handler.deps.Statements.StatementNumberUsed(ctx, command.TenantID, number)
@@ -1098,6 +1099,7 @@ func (handler *CutOffPublishStatementHandler) OpenDispute(
 	numbering, collided, err := issueDocumentNumber(ctx, handler.deps.Numbers, ports.DocumentNumberRequest{
 		Tenant:         command.TenantID,
 		Type:           domain.StatementDisputeDocumentNumberType.Code,
+		Account:        statementRecord.Statement.Account(),
 		IssuerTimeZone: zone,
 		IsUsed: func(ctx context.Context, number string) (bool, error) {
 			return handler.deps.Disputes.DocumentNumberUsed(ctx, command.TenantID, number)

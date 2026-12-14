@@ -140,7 +140,7 @@ func newNumberingStack(t *testing.T) numberingStack {
 		t.Fatal(err)
 	}
 	issuer, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: book, Sequences: sequences, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: stack.clock,
+		Catalogue: catalogue, Book: book, Sequences: sequences, Series: book, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: stack.clock,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +150,11 @@ func newNumberingStack(t *testing.T) numberingStack {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	numbers, err := sadocnumber.NewAssigner(issuer)
+	numberedAccounts, err := adapter.NewSettlementAccounts(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	numbers, err := sadocnumber.NewAssigner(issuer, numberedAccounts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,12 @@ import (
 
 func newReader(t *testing.T, book *memoryBook, secrets SecretTable) *Reader {
 	t.Helper()
-	reader, err := NewReader(ReaderDeps{Catalogue: testCatalogue(), Book: book, Secrets: secrets, Clock: fixedClock{at: utcEvening}})
+	return newReaderOver(t, book, &memoryLedger{}, secrets)
+}
+
+func newReaderOver(t *testing.T, book *memoryBook, ledger *memoryLedger, secrets SecretTable) *Reader {
+	t.Helper()
+	reader, err := NewReader(ReaderDeps{Catalogue: testCatalogue(), Book: book, Series: ledger, Secrets: secrets, Clock: fixedClock{at: utcEvening}})
 	if err != nil {
 		t.Fatal(err)
 	}

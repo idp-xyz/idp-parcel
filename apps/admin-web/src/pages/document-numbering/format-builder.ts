@@ -1,5 +1,5 @@
 // 「改用新的编号格式」里逐段搭格式的模型（纯逻辑，node:test 钉着）。一份格式是从左到右的几段：固定文字、日期部件、
-// 流水号。人在界面上增删、换位、改每一段，这里把它们拼成平台库认的模板写法。
+// 开立方的代码、流水号、校验位。人在界面上增删、换位、改每一段，这里把它们拼成平台库认的模板写法。
 //
 // 这里只**写**模板，不判它合不合法——合法与否仍只由预览口与登记口答（rows.ts 文件头说的同一条）。所以老格式或手写里
 // 出现的、搭建器自己不会造的部件（时分秒、随机数、字母数字流水等）原样留作一段，不丢也不改写。
@@ -7,9 +7,16 @@
 /** 搭建器会造的日期部件。 */
 export type DateToken = 'yyyy' | 'yy' | 'mm' | 'dd' | 'q';
 
+/** 随开立方取值的部件：法人、网点或仓、客户或货主。哪类单据能用哪几个由读口答。 */
+export type ContextPartToken = 'le' | 'site' | 'owner';
+
 export type FormatPart =
   | { kind: 'text'; text: string }
   | { kind: 'date'; token: DateToken }
+  /** 开立时换成开立方的代码，流水也按它分开数。 */
+  | { kind: 'context'; token: ContextPartToken }
+  /** 校验位。用哪种算法不写在格式里，另记在规则版本上。 */
+  | { kind: 'check' }
   /** digits 为 null 即不写位数：普通流水不补零，加扰流水取平台库的默认位数。 */
   | { kind: 'sequence'; scrambled: boolean; digits: number | null }
   /** 搭建器不会造的部件，带着花括号原样留着。 */
@@ -19,6 +26,7 @@ export type FormatPart =
 const tokenPattern = /\{([a-z0-9]+)(?::(\d+))?\}/g;
 
 const dateTokenSet: ReadonlySet<string> = new Set<DateToken>(['yyyy', 'yy', 'mm', 'dd', 'q']);
+const contextTokenSet: ReadonlySet<string> = new Set<ContextPartToken>(['le', 'site', 'owner']);
 
 export const dateTokenOptions: readonly { value: DateToken; label: string }[] = [
   { value: 'yyyy', label: '年（四位，如 2026）' },
@@ -33,6 +41,8 @@ export const MAX_SEQUENCE_DIGITS = 12;
 
 function partOfToken(raw: string, name: string, width: string | undefined): FormatPart {
   if (dateTokenSet.has(name) && width === undefined) return { kind: 'date', token: name as DateToken };
+  if (contextTokenSet.has(name) && width === undefined) return { kind: 'context', token: name as ContextPartToken };
+  if (name === 'check' && width === undefined) return { kind: 'check' };
   if (name === 'seq' || name === 'seqx') {
     return { kind: 'sequence', scrambled: name === 'seqx', digits: width === undefined ? null : Number(width) };
   }
@@ -58,7 +68,10 @@ function templateOfPart(part: FormatPart): string {
     case 'text':
       return part.text;
     case 'date':
+    case 'context':
       return `{${part.token}}`;
+    case 'check':
+      return '{check}';
     case 'sequence': {
       const name = part.scrambled ? 'seqx' : 'seq';
       return part.digits === null ? `{${name}}` : `{${name}:${part.digits}}`;
@@ -90,14 +103,29 @@ export function hasSequence(parts: readonly FormatPart[]): boolean {
   return parts.some((part) => part.kind === 'sequence');
 }
 
+export function hasCheck(parts: readonly FormatPart[]): boolean {
+  return parts.some((part) => part.kind === 'check');
+}
+
+export function hasContext(parts: readonly FormatPart[], token: ContextPartToken): boolean {
+  return parts.some((part) => part.kind === 'context' && part.token === token);
+}
+
+/** 一份模板里有没有校验位。表单据此决定带不带校验位算法。 */
+export function templateUsesCheck(template: string): boolean {
+  return hasCheck(formatPartsOf(template));
+}
+
 /**
- * 加一段。流水号通常收尾：流水在最后时，新加的文字与日期排到它前面，免得人每加一段都要再挪一次；流水不在最后，或加的
- * 就是流水，排到末尾。
+ * 加一段。号通常以流水收尾、校验位在流水之后：新加的文字、日期与开立方代码排到收尾的流水（和校验位）前面，免得人每
+ * 加一段都要再挪一次；流水排到收尾的校验位前面；校验位总在最后。
  */
 export function withPartAdded(parts: readonly FormatPart[], part: FormatPart): FormatPart[] {
-  const last = parts[parts.length - 1];
-  if (part.kind !== 'sequence' && last?.kind === 'sequence') return [...parts.slice(0, -1), part, last];
-  return [...parts, part];
+  if (part.kind === 'check') return [...parts, part];
+  let tail = parts.length;
+  if (tail > 0 && parts[tail - 1].kind === 'check') tail -= 1;
+  if (part.kind !== 'sequence' && tail > 0 && parts[tail - 1].kind === 'sequence') tail -= 1;
+  return [...parts.slice(0, tail), part, ...parts.slice(tail)];
 }
 
 export function withPartChanged(parts: readonly FormatPart[], index: number, part: FormatPart): FormatPart[] {
@@ -124,6 +152,10 @@ export function partKindLabel(part: FormatPart): string {
       return '固定文字';
     case 'date':
       return '日期';
+    case 'context':
+      return '开立方';
+    case 'check':
+      return '校验位';
     case 'sequence':
       return '流水号';
     case 'other':

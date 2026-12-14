@@ -670,6 +670,7 @@ type documentNumberIssuerDouble struct {
 func (double *documentNumberIssuerDouble) IssueShipmentDocumentNumber(
 	context.Context,
 	domain.TenantID,
+	domain.CustomerAccountID,
 ) (ports.ShipmentDocumentNumberIssue, error) {
 	if double.outcome != ports.ShipmentDocumentNumberIssueOutcomeInvalid && double.outcome != ports.ShipmentDocumentNumberAssigned {
 		return ports.ShipmentDocumentNumberIssue{Outcome: double.outcome}, nil

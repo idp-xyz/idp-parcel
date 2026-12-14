@@ -273,7 +273,7 @@ func TestOutboundWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if err := requests.SavePolicy(ctx, tenant, valueOf(t, domain.NewOwnerAccountID, "SYN-OWNER-01"), ports.StoredShortagePolicy{Revision: 1, Kind: domain.ShortagePolicyPartial}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("SavePolicy：%v", err)
 	}
-	if _, err := numbers.IssueOutboundNumber(ctx, tenant, domain.BusinessTimeZone{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if _, err := numbers.IssueOutboundNumber(ctx, tenant, ports.DocumentIssuer{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("IssueOutboundNumber：%v", err)
 	}
 }
@@ -332,7 +332,7 @@ func (world receiptWorld) outboundNumbers(t *testing.T) *adapter.OutboundNumbers
 		t.Fatal(err)
 	}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: book, Sequences: sequences, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: world.clock,
+		Catalogue: catalogue, Book: book, Sequences: sequences, Series: book, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: world.clock,
 	})
 	if err != nil {
 		t.Fatal(err)

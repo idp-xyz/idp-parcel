@@ -3,9 +3,12 @@ import { deepEqual, equal } from 'node:assert/strict';
 import {
   cleanFixedText,
   formatPartsOf,
+  hasCheck,
+  hasContext,
   hasSequence,
   sequenceDigitsOf,
   templateOfParts,
+  templateUsesCheck,
   withPartAdded,
   withPartChanged,
   withPartMoved,
@@ -40,7 +43,21 @@ test('模板拆成几段，再拼回去一字不差', () => {
   ]) {
     equal(templateOfParts(formatPartsOf(template)), template);
   }
-  // 时分、随机数、字母数字流水、校验位不是搭建器会造的段，原样留着。
+  // 开立方的代码与校验位各是一种段。
+  deepEqual(formatPartsOf('IN-{site}{owner}{le}-{seq:4}{check}'), [
+    { kind: 'text', text: 'IN-' },
+    { kind: 'context', token: 'site' },
+    { kind: 'context', token: 'owner' },
+    { kind: 'context', token: 'le' },
+    { kind: 'text', text: '-' },
+    { kind: 'sequence', scrambled: false, digits: 4 },
+    { kind: 'check' },
+  ]);
+  equal(templateOfParts(formatPartsOf('IN-{site}{owner}{le}-{seq:4}{check}')), 'IN-{site}{owner}{le}-{seq:4}{check}');
+  equal(templateUsesCheck('P{seq:6}{check}'), true);
+  equal(templateUsesCheck('P{seq:6}'), false);
+  // 时分、随机数、字母数字流水、区域不是搭建器会造的段，原样留着。
+  deepEqual(formatPartsOf('{region}{seq}')[0], { kind: 'other', raw: '{region}' });
   deepEqual(
     formatPartsOf('A{hh}-{rand:4}{seq36:5}').filter((part) => part.kind === 'other'),
     [
@@ -89,4 +106,26 @@ test('固定文字去掉花括号，位数夹进范围', () => {
   equal(sequenceDigitsOf('0'), 1);
   equal(sequenceDigitsOf('40'), 12);
   equal(sequenceDigitsOf('5.9'), 5);
+});
+
+// Covers: 校验位总在最后；流水排到收尾的校验位前面；别的段排到收尾的流水（和校验位）前面；开立方代码每种认得出有没有。
+test('校验位收尾，别的段排到流水前面', () => {
+  const base: FormatPart[] = [
+    { kind: 'text', text: 'P' },
+    { kind: 'sequence', scrambled: false, digits: 6 },
+  ];
+  const checked = withPartAdded(base, { kind: 'check' });
+  equal(templateOfParts(checked), 'P{seq:6}{check}');
+  equal(hasCheck(checked), true);
+  const withSite = withPartAdded(checked, { kind: 'context', token: 'site' });
+  equal(templateOfParts(withSite), 'P{site}{seq:6}{check}');
+  equal(hasContext(withSite, 'site'), true);
+  equal(hasContext(withSite, 'owner'), false);
+  // 只剩校验位收尾时，流水排到它前面。
+  equal(templateOfParts(withPartAdded([{ kind: 'text', text: 'P' }, { kind: 'check' }], { kind: 'sequence', scrambled: false, digits: 5 })), 'P{seq:5}{check}');
+  // 流水不在收尾处：新段照旧排到末尾（校验位之前）。
+  equal(
+    templateOfParts(withPartAdded([{ kind: 'sequence', scrambled: false, digits: 5 }, { kind: 'text', text: '-A' }, { kind: 'check' }], { kind: 'date', token: 'yyyy' })),
+    '{seq:5}-A{yyyy}{check}',
+  );
 });

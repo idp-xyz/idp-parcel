@@ -3,7 +3,8 @@
 //
 // 它不是限界上下文，不拥有任何单据（CONTEXT-MAP「公司级技术组件」）：只认类型代码，不读任何业务数据。单据号归
 // 单据所属的上下文，各上下文经自己的消费侧端口调本包的取号编排，号随单据落在它们自己的表里。模板语法、加扰与
-// 序列表只在平台库 `go.idp.xyz/idp-platform-go/numbering` 一处；本包只用它的公开原语编排，不复制其算法或 SQL。
+// 序列表只在平台库 `go.idp.xyz/idp-platform-go/numbering` 一处；本包只用它的公开原语编排，不复制其算法或 SQL。起始流水与
+// 各号段用到哪儿记在本组件自己的号段用量册上（SeriesLedger），不改平台的序列表。
 //
 // 本包不依赖 HTTP 与驱动：规则册的存储、序列分配与事务归属经端口注入，适配器在 docnumberpg 与 docnumberhttp。
 package docnumber
@@ -33,13 +34,51 @@ func (source DateTimeZoneSource) valid() bool {
 	return source == DateTimeZoneFromIssuer || source == DateTimeZoneFromTenant
 }
 
-// TypeDeclaration 是一类单据的编号声明：类型代码、产品默认模板与日期时区来路。每类只由所属上下文声明一处
-// （ADR-0355 决定六），装配时经 NewCatalogue 汇总。
+// ContextToken 是模板里随开立方取值的部件。规则用了它，号里就带上开立方的代码，流水也按它分开数（见 seriesOf）。
+type ContextToken string
+
+const (
+	// ContextLegalEntity 是 `{le}`：开立这张单据的法人。
+	ContextLegalEntity ContextToken = "le"
+	// ContextSite 是 `{site}`：开立网点或仓。
+	ContextSite ContextToken = "site"
+	// ContextOwner 是 `{owner}`：单据所属的客户账户或货主。
+	ContextOwner ContextToken = "owner"
+)
+
+// contextTokens 是本包认的随开立方取值的部件，顺序就是号段键里的排列顺序。平台文法里还有 `{region}`：本仓没有哪类
+// 单据的开立方带得出区域，所以不在这里，用了它的模板拒登。
+var contextTokens = []ContextToken{ContextLegalEntity, ContextSite, ContextOwner}
+
+func (token ContextToken) known() bool {
+	for _, known := range contextTokens {
+		if token == known {
+			return true
+		}
+	}
+	return false
+}
+
+// TypeDeclaration 是一类单据的编号声明：类型代码、产品默认模板、日期时区来路与开立方交得出的部件。每类只由所属
+// 上下文声明一处（ADR-0355 决定六），装配时经 NewCatalogue 汇总。
 type TypeDeclaration struct {
 	Code TypeCode
 	// DefaultTemplate 是产品内置的默认模板（ADR-0355 决定五：内置策略，租户没登记自己的规则时就用它）。
 	DefaultTemplate string
 	DateTimeZone    DateTimeZoneSource
+	// Context 是所属上下文开立时交得出取值的那几个部件，租户的规则只能用这里声明过的。只声明开立时一定有值的：
+	// 规则用到了而这一次交不出，取号失败（ErrInvalidIssueRequest），不出一个少一段的号。
+	Context []ContextToken
+}
+
+// Supplies 答这类单据的开立方交不交得出某个部件的取值。
+func (declaration TypeDeclaration) Supplies(token ContextToken) bool {
+	for _, supplied := range declaration.Context {
+		if supplied == token {
+			return true
+		}
+	}
+	return false
 }
 
 var (
@@ -59,7 +98,7 @@ type Catalogue struct {
 	byCode  map[TypeCode]TypeDeclaration
 }
 
-// NewCatalogue 汇总各上下文的声明。类型代码重复、模板不合规、默认模板用了加扰，都是编程错误。
+// NewCatalogue 汇总各上下文的声明。类型代码重复、模板不合规、默认模板用了加扰或随开立方取值的部件，都是编程错误。
 //
 // 默认模板要过与租户登记同一道模板检查（checkTemplate）：产品默认不比租户的规则享有豁免，开立时才发现默认
 // 模板渲染不出号就太晚了。默认模板不许用加扰——加扰密钥是租户取值、无默认（ADR-0355 决定五），一份依赖它的
@@ -77,12 +116,23 @@ func NewCatalogue(groups ...[]TypeDeclaration) (*Catalogue, error) {
 			if !declaration.DateTimeZone.valid() {
 				return nil, fmt.Errorf("%w: type %s has no date time zone source", ErrInvalidDeclaration, declaration.Code)
 			}
-			checked, err := checkTemplate(declaration.Code, declaration.DefaultTemplate)
+			seen := map[ContextToken]bool{}
+			for _, token := range declaration.Context {
+				if !token.known() || seen[token] {
+					return nil, fmt.Errorf("%w: type %s declares context token %q twice or it is not a known one", ErrInvalidDeclaration, declaration.Code, token)
+				}
+				seen[token] = true
+			}
+			checked, err := checkTemplate(declaration, declaration.DefaultTemplate, CheckNone)
 			if err != nil {
 				return nil, fmt.Errorf("%w: type %s default template: %w", ErrInvalidDeclaration, declaration.Code, err)
 			}
 			if checked.scrambled {
 				return nil, fmt.Errorf("%w: type %s default template uses a scrambled sequence", ErrInvalidDeclaration, declaration.Code)
+			}
+			// 默认模板不分号段：按法人、网点还是客户分是租户自己的编号习惯，产品不替它选。
+			if len(checked.context) > 0 {
+				return nil, fmt.Errorf("%w: type %s default template uses a context token", ErrInvalidDeclaration, declaration.Code)
 			}
 			catalogue.ordered = append(catalogue.ordered, declaration)
 			catalogue.byCode[declaration.Code] = declaration

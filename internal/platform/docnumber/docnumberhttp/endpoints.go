@@ -8,14 +8,18 @@
 //	       "numberingTimeZoneVersions":[{"timeZone","effectiveFrom","registeredBy","registeredAt"}],
 //	       "scrambleSecret":{"status":"CONFIGURED"|"NOT_CONFIGURED","registeredBy","registeredAt"},
 //	       "documentTypes":[{"documentType","defaultTemplate","source":"PRODUCT_DEFAULT"|"TENANT_RULE","template",
+//	         "startSequence","checkAlgorithm":"NONE"|"MOD10"|"LUHN"|"MOD11","context":[{"token":"le"|"site"|"owner","sample"}],
 //	         "effectiveFrom","resetPeriod","dateTimeZone":{"source","numberingTimeZoneStatus","numberingTimeZone"},
-//	         "sample","versions":[{"template","effectiveFrom","registeredBy","registeredAt"}]}]}
+//	         "sample","currentPeriod",
+//	         "usage":[{"period","series":[{"token","value"}],"lastSequence","lastNumber","lastIssuedAt"}],
+//	         "versions":[{"template","startSequence","checkAlgorithm","effectiveFrom","registeredBy","registeredAt"}]}]}
 //	POST /document-numbering/previews                 主数据与运营查阅读（同试算：不写册、不占号）
-//	  {"documentType","template","timeZone"?,"at"?}
-//	  200 {"outcome":"PREVIEW_RENDERED","sample","timeZone","at","resetPeriod","overlaps":[{"source","template","effectiveFrom"}]}
+//	  {"documentType","template","startSequence"?,"checkAlgorithm"?,"timeZone"?,"at"?}
+//	  200 {"outcome":"PREVIEW_RENDERED","sample","timeZone","at","resetPeriod","overlaps":[{"source","template","effectiveFrom"}],
+//	       "contextRoom"?}   contextRoom 只在模板用了开立方的代码时出现：这些代码合计最多能有几个字符
 //	  200 {"outcome":"PREVIEW_REJECTED","reason"} / {"outcome":"NUMBERING_TIME_ZONE_NOT_CONFIGURED","resetPeriod"}
 //	POST /document-numbering/rule-registrations       登记册配置写
-//	  {"documentType","template","effectiveFrom"}
+//	  {"documentType","template","startSequence"?,"checkAlgorithm"?,"effectiveFrom"}
 //	  201 {"outcome":"VERSION_REGISTERED","version":{...}} / 200 VERSION_EXISTING / 200 EFFECTIVE_FROM_TAKEN
 //	POST /document-numbering/time-zone-registrations  登记册配置写
 //	  {"timeZone","effectiveFrom"}
@@ -26,7 +30,11 @@
 //	  200 {"outcome":"SCRAMBLE_SECRET_EXISTING","scrambleSecret":{...}}
 //
 // dateTimeZone.source 为 ISSUER_BUSINESS_TIME_ZONE 的类型按开立方业务时区出日期，numberingTimeZone 是开立方给不出时
-// 退到的那一个；为 TENANT_NUMBERING_TIME_ZONE 的类型只用它。sample 只在单据编号时区已登时出现。
+// 退到的那一个；为 TENANT_NUMBERING_TIME_ZONE 的类型只用它。sample 与 currentPeriod 只在单据编号时区已登时出现。
+//
+// startSequence 不给读成 1、checkAlgorithm 不给读成 NONE。context 是这类单据的格式里可以用的随开立方取值的部件，
+// sample 是样例号里顶替它的占位。usage 是最近用过的号段行，最近的在前；series 为空数组是不分号段的那一条，period
+// 为空串是不分周期；lastNumber 缺席表示那一行是升级前的序列带过来的。
 //
 // 加扰密钥本身不在任何答复里：scrambleSecret 只答有没有、谁在什么时刻生成的。生成口的载荷是空对象——密钥由服务端出，
 // 调用方没有可填的格；已有一把时答已存在，那一把不换。
@@ -89,6 +97,9 @@ var reasonCodes = []struct {
 	{docnumber.ErrTemplateUnparseable, "TEMPLATE_UNPARSEABLE"},
 	{docnumber.ErrTemplateWithoutSequence, "TEMPLATE_WITHOUT_SEQUENCE"},
 	{docnumber.ErrTemplateNeedsUnsuppliedValue, "TEMPLATE_NEEDS_UNSUPPLIED_VALUE"},
+	{docnumber.ErrCheckDigitIncomplete, "CHECK_DIGIT_INCOMPLETE"},
+	{docnumber.ErrCheckAlgorithmNotRecognized, "CHECK_ALGORITHM_NOT_RECOGNIZED"},
+	{docnumber.ErrStartSequenceOutOfRange, "START_SEQUENCE_OUT_OF_RANGE"},
 	{docnumber.ErrTemplateUnrenderable, "TEMPLATE_UNRENDERABLE"},
 	{docnumber.ErrTemplateRepeatsAcrossPeriods, "TEMPLATE_REPEATS_ACROSS_PERIODS"},
 	{docnumber.ErrScrambleSecretNotConfigured, "SCRAMBLE_SECRET_NOT_CONFIGURED"},
@@ -154,9 +165,12 @@ type ScrambleSecretGenerator interface {
 
 // RuleRegistrationPayload 是规则版本登记的线格式。受控登记口把它原样嵌进自己的输入、另加租户。
 type RuleRegistrationPayload struct {
-	DocumentType  string    `json:"documentType"`
-	Template      string    `json:"template"`
-	EffectiveFrom time.Time `json:"effectiveFrom"`
+	DocumentType string `json:"documentType"`
+	Template     string `json:"template"`
+	// StartSequence 与 CheckAlgorithm 可不给：不给是从 1 数起、不带校验位，与产品默认同。
+	StartSequence  int64     `json:"startSequence"`
+	CheckAlgorithm string    `json:"checkAlgorithm"`
+	EffectiveFrom  time.Time `json:"effectiveFrom"`
 }
 
 // Command 把载荷连同租户与登记人译成命令。生效时刻缺席不是零，是没说——规则版本没有默认生效时刻。
@@ -164,15 +178,17 @@ func (payload RuleRegistrationPayload) Command(tenant, registeredBy string) (doc
 	if payload.EffectiveFrom.IsZero() {
 		return docnumber.RegisterRuleCommand{}, fmt.Errorf("%w: effectiveFrom is required; it has no default", errMalformed)
 	}
-	if strings.ContainsRune(payload.DocumentType+payload.Template, 0) {
+	if strings.ContainsRune(payload.DocumentType+payload.Template+payload.CheckAlgorithm, 0) {
 		return docnumber.RegisterRuleCommand{}, fmt.Errorf("%w: payload carries NUL", errMalformed)
 	}
 	return docnumber.RegisterRuleCommand{
-		Tenant:        tenant,
-		Type:          docnumber.TypeCode(payload.DocumentType),
-		Template:      payload.Template,
-		EffectiveFrom: payload.EffectiveFrom,
-		RegisteredBy:  registeredBy,
+		Tenant:         tenant,
+		Type:           docnumber.TypeCode(payload.DocumentType),
+		Template:       payload.Template,
+		StartSequence:  payload.StartSequence,
+		CheckAlgorithm: docnumber.CheckAlgorithm(payload.CheckAlgorithm),
+		EffectiveFrom:  payload.EffectiveFrom,
+		RegisteredBy:   registeredBy,
 	}, nil
 }
 
@@ -199,10 +215,12 @@ func (payload TimeZoneRegistrationPayload) Command(tenant, registeredBy string) 
 
 // previewPayload 是预览口的线格式。timeZone 与 at 可不给：不给时区取租户的单据编号时区，不给时刻取此刻。
 type previewPayload struct {
-	DocumentType string     `json:"documentType"`
-	Template     string     `json:"template"`
-	TimeZone     string     `json:"timeZone"`
-	At           *time.Time `json:"at"`
+	DocumentType   string     `json:"documentType"`
+	Template       string     `json:"template"`
+	StartSequence  int64      `json:"startSequence"`
+	CheckAlgorithm string     `json:"checkAlgorithm"`
+	TimeZone       string     `json:"timeZone"`
+	At             *time.Time `json:"at"`
 }
 
 var errMalformed = errors.New("document numbering http: malformed request")
@@ -251,10 +269,12 @@ func NewPreviewEndpoint(authenticator OperationsReadAuthenticator, reader Regist
 			return
 		}
 		previewRequest := docnumber.PreviewRequest{
-			Tenant:   tenant,
-			Type:     docnumber.TypeCode(payload.DocumentType),
-			Template: payload.Template,
-			TimeZone: payload.TimeZone,
+			Tenant:         tenant,
+			Type:           docnumber.TypeCode(payload.DocumentType),
+			Template:       payload.Template,
+			StartSequence:  payload.StartSequence,
+			CheckAlgorithm: docnumber.CheckAlgorithm(payload.CheckAlgorithm),
+			TimeZone:       payload.TimeZone,
 		}
 		if payload.At != nil {
 			previewRequest.At = *payload.At
@@ -500,21 +520,33 @@ type registrationResponse struct {
 }
 
 type ruleVersionDetails struct {
-	DocumentType  string    `json:"documentType"`
-	Template      string    `json:"template"`
-	EffectiveFrom time.Time `json:"effectiveFrom"`
-	RegisteredBy  string    `json:"registeredBy"`
-	RegisteredAt  time.Time `json:"registeredAt"`
+	DocumentType   string    `json:"documentType"`
+	Template       string    `json:"template"`
+	StartSequence  int64     `json:"startSequence"`
+	CheckAlgorithm string    `json:"checkAlgorithm"`
+	EffectiveFrom  time.Time `json:"effectiveFrom"`
+	RegisteredBy   string    `json:"registeredBy"`
+	RegisteredAt   time.Time `json:"registeredAt"`
 }
 
 func ruleVersionBody(version docnumber.RuleVersion) ruleVersionDetails {
 	return ruleVersionDetails{
-		DocumentType:  string(version.Type),
-		Template:      version.Template,
-		EffectiveFrom: version.EffectiveFrom,
-		RegisteredBy:  version.RegisteredBy,
-		RegisteredAt:  version.RegisteredAt,
+		DocumentType:   string(version.Type),
+		Template:       version.Template,
+		StartSequence:  max(version.StartSequence, docnumber.MinStartSequence),
+		CheckAlgorithm: checkAlgorithmCode(version.CheckAlgorithm),
+		EffectiveFrom:  version.EffectiveFrom,
+		RegisteredBy:   version.RegisteredBy,
+		RegisteredAt:   version.RegisteredAt,
 	}
+}
+
+// checkAlgorithmCode 把没带算法的旧版本写成 NONE：线上这一格总有值，页面不必分「缺席」与「不带校验位」。
+func checkAlgorithmCode(algorithm docnumber.CheckAlgorithm) string {
+	if algorithm == "" {
+		return string(docnumber.CheckNone)
+	}
+	return string(algorithm)
 }
 
 type timeZoneVersionDetails struct {
@@ -555,12 +587,37 @@ type documentTypeDetails struct {
 	DefaultTemplate string `json:"defaultTemplate"`
 	Source          string `json:"source"`
 	Template        string `json:"template"`
+	StartSequence   int64  `json:"startSequence"`
+	CheckAlgorithm  string `json:"checkAlgorithm"`
+	// Context 是这类单据的格式里可以用的随开立方取值的部件。
+	Context []contextTokenDetails `json:"context"`
 	// EffectiveFrom 只随租户版本在场；产品默认没有生效时刻。
-	EffectiveFrom *time.Time           `json:"effectiveFrom,omitempty"`
-	ResetPeriod   string               `json:"resetPeriod"`
-	DateTimeZone  dateTimeZoneDetails  `json:"dateTimeZone"`
-	Sample        string               `json:"sample,omitempty"`
+	EffectiveFrom *time.Time          `json:"effectiveFrom,omitempty"`
+	ResetPeriod   string              `json:"resetPeriod"`
+	DateTimeZone  dateTimeZoneDetails `json:"dateTimeZone"`
+	Sample        string              `json:"sample,omitempty"`
+	// CurrentPeriod 用指针：不分周期的类型本期键是空串，它与「单据编号时区未配置、算不出本期」得分得开。
+	CurrentPeriod *string              `json:"currentPeriod,omitempty"`
+	Usage         []seriesUsageDetails `json:"usage"`
 	Versions      []ruleVersionDetails `json:"versions"`
+}
+
+type contextTokenDetails struct {
+	Token  string `json:"token"`
+	Sample string `json:"sample"`
+}
+
+type seriesUsageDetails struct {
+	Period       string               `json:"period"`
+	Series       []seriesValueDetails `json:"series"`
+	LastSequence int64                `json:"lastSequence"`
+	LastNumber   string               `json:"lastNumber,omitempty"`
+	LastIssuedAt time.Time            `json:"lastIssuedAt"`
+}
+
+type seriesValueDetails struct {
+	Token string `json:"token"`
+	Value string `json:"value"`
 }
 
 type dateTimeZoneDetails struct {
@@ -600,8 +657,29 @@ func readBody(view docnumber.RegisterView) readResponse {
 				NumberingTimeZoneStatus: body.NumberingTimeZone.Status,
 				NumberingTimeZone:       body.NumberingTimeZone.TimeZone,
 			},
-			Sample:   typeView.Sample,
-			Versions: []ruleVersionDetails{},
+			StartSequence:  max(typeView.StartSequence, docnumber.MinStartSequence),
+			CheckAlgorithm: checkAlgorithmCode(typeView.CheckAlgorithm),
+			Context:        []contextTokenDetails{},
+			Sample:         typeView.Sample,
+			Usage:          []seriesUsageDetails{},
+			Versions:       []ruleVersionDetails{},
+		}
+		for _, token := range typeView.Declaration.Context {
+			details.Context = append(details.Context, contextTokenDetails{Token: string(token), Sample: docnumber.SampleContextValue(token)})
+		}
+		if typeView.PeriodKnown {
+			period := typeView.CurrentPeriod
+			details.CurrentPeriod = &period
+		}
+		for _, row := range typeView.Usage {
+			usage := seriesUsageDetails{
+				Period: row.Period, Series: []seriesValueDetails{},
+				LastSequence: row.LastSequence, LastNumber: row.LastNumber, LastIssuedAt: row.LastIssuedAt,
+			}
+			for _, value := range docnumber.SeriesValues(row.Series) {
+				usage.Series = append(usage.Series, seriesValueDetails{Token: string(value.Token), Value: value.Value})
+			}
+			details.Usage = append(details.Usage, usage)
 		}
 		if typeView.EffectiveVersion != nil {
 			effectiveFrom := typeView.EffectiveVersion.EffectiveFrom
@@ -623,6 +701,7 @@ type previewResponse struct {
 	At          *time.Time       `json:"at,omitempty"`
 	ResetPeriod string           `json:"resetPeriod,omitempty"`
 	Overlaps    []overlapDetails `json:"overlaps,omitempty"`
+	ContextRoom *int             `json:"contextRoom,omitempty"`
 }
 
 type overlapDetails struct {
@@ -644,6 +723,10 @@ func previewBody(preview docnumber.Preview) (previewResponse, error) {
 	case docnumber.PreviewRendered:
 		at := preview.At
 		body.Sample, body.TimeZone, body.At = preview.Sample, preview.TimeZone, &at
+		if len(preview.Context) > 0 {
+			room := preview.ContextRoom
+			body.ContextRoom = &room
+		}
 		body.Overlaps = []overlapDetails{}
 		for _, overlap := range preview.Overlaps {
 			details := overlapDetails{Source: string(overlap.Source), Template: overlap.Template}

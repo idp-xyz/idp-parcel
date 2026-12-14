@@ -43,6 +43,7 @@ func (issuer *Issuer) IssueDocumentNumber(ctx context.Context, request ports.Doc
 		Tenant:         request.Tenant.String(),
 		Type:           request.Type,
 		IssuerTimeZone: request.IssuerTimeZone,
+		Context:        map[docnumber.ContextToken]string{docnumber.ContextSite: request.Node.String()},
 		IsUsed:         request.IsUsed,
 	})
 	if err != nil {

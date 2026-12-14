@@ -18,6 +18,8 @@ type DocumentNumberAssigner interface {
 type DocumentNumberRequest struct {
 	Tenant domain.TenantID
 	Type   docnumber.TypeCode
+	// Account 是这张单据归入的结算账户。适配器按它读出责任法人：规则里带了法人时，法人进号、流水也按法人分开数。
+	Account domain.SettlementAccountID
 	// IssuerTimeZone 是开立方结算账户对账安排的业务时区（IANA 名）。那个账户没登对账安排时留空，由编号组件退到租户
 	// 的单据编号时区。
 	IssuerTimeZone string

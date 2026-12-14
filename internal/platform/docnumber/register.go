@@ -8,15 +8,27 @@ import (
 	"time"
 )
 
-// RuleVersion 是规则册上一类单据的一版租户规则（ADR-0355 决定五、六）：模板与生效时刻，外加谁在什么时刻登的。
-// 只增不改：换规则是新的一版，已开立的单据号不随之改。
+// RuleVersion 是规则册上一类单据的一版租户规则（ADR-0355 决定五、六）：模板、起始流水、校验位算法与生效时刻，外加
+// 谁在什么时刻登的。只增不改：换规则是新的一版，已开立的单据号不随之改。
 type RuleVersion struct {
-	Tenant        string
-	Type          TypeCode
-	Template      string
-	EffectiveFrom time.Time
-	RegisteredBy  string
-	RegisteredAt  time.Time
+	Tenant   string
+	Type     TypeCode
+	Template string
+	// StartSequence 是每个周期流水数起的那个数。这一版生效时本周期的流水不到它就跳到它，已经超过就接着数
+	// （SeriesLedger.AdvanceSeries）；没给读成 1。
+	StartSequence int64
+	// CheckAlgorithm 是模板里 `{check}` 用的校验位算法；模板没有校验位时是 CheckNone。
+	CheckAlgorithm CheckAlgorithm
+	EffectiveFrom  time.Time
+	RegisteredBy   string
+	RegisteredAt   time.Time
+}
+
+// sameRule 答两版规则的内容是否相同：同一生效时刻再登相同内容是重放，不同是抢占。
+func (version RuleVersion) sameRule(other RuleVersion) bool {
+	return version.Template == other.Template &&
+		normalizedStart(version.StartSequence) == normalizedStart(other.StartSequence) &&
+		normalizedCheck(version.CheckAlgorithm) == normalizedCheck(other.CheckAlgorithm)
 }
 
 // TimeZoneVersion 是租户单据编号时区的一版（ADR-0355 决定七）：IANA 时区名与生效时刻。它是租户取值，产品不给
@@ -52,7 +64,8 @@ type Clock interface {
 
 var (
 	// ErrRegistrationRejected 是登记被拒的总哨兵，具体拒因另以哨兵包在同一个错误里（模板检查各格、
-	// ErrTypeNotDeclared、ErrScrambleSecretNotConfigured、ErrTimeZoneNotRecognized、ErrRegistrationIncomplete）。
+	// ErrTypeNotDeclared、ErrStartSequenceOutOfRange、ErrScrambleSecretNotConfigured、ErrTimeZoneNotRecognized、
+	// ErrRegistrationIncomplete）。
 	ErrRegistrationRejected = errors.New("document numbering: registration rejected")
 	// ErrRegistrationIncomplete 表示登记缺了必给的一格（租户、登记人、生效时刻）。
 	ErrRegistrationIncomplete = errors.New("document numbering: registration is incomplete")
@@ -86,11 +99,15 @@ type TimeZoneRegistration struct {
 
 // RegisterRuleCommand 登记一版规则。RegisteredBy 是登记人（在线口取操作者主体，受控登记口写明那一道运维边界）。
 type RegisterRuleCommand struct {
-	Tenant        string
-	Type          TypeCode
-	Template      string
-	EffectiveFrom time.Time
-	RegisteredBy  string
+	Tenant   string
+	Type     TypeCode
+	Template string
+	// StartSequence 为零表示没给，读成从 1 数起。
+	StartSequence int64
+	// CheckAlgorithm 为空表示没给，读成不带校验位。
+	CheckAlgorithm CheckAlgorithm
+	EffectiveFrom  time.Time
+	RegisteredBy   string
 }
 
 // RegisterTimeZoneCommand 登记一版单据编号时区。
@@ -124,7 +141,8 @@ func NewRegistrar(deps RegistrarDeps) (*Registrar, error) {
 	return &Registrar{catalogue: deps.Catalogue, book: deps.Book, secrets: deps.Secrets, clock: deps.Clock}, nil
 }
 
-// RegisterRule 登记一版租户规则：类型须已声明、模板须过模板检查，用了加扰而该租户还没生成密钥即拒。
+// RegisterRule 登记一版租户规则：类型须已声明、起始流水在界内、模板连同校验位算法须过模板检查，用了加扰而该租户
+// 还没生成密钥即拒。
 //
 // 生效时刻可以早于登记时刻：号在开立时取、开立后不变，生效时刻早于登记的那一段改不到已开立的单据，册上同时记着
 // 登记时刻，读的人分得清。拒它反倒让重灌种子与受控登记口没法用一个固定的生效时刻重放。
@@ -132,10 +150,15 @@ func (registrar *Registrar) RegisterRule(ctx context.Context, command RegisterRu
 	if err := requireRegistrationBasics(command.Tenant, command.RegisteredBy, command.EffectiveFrom); err != nil {
 		return RuleRegistration{}, err
 	}
-	if _, declared := registrar.catalogue.Declaration(command.Type); !declared {
+	declaration, declared := registrar.catalogue.Declaration(command.Type)
+	if !declared {
 		return RuleRegistration{}, fmt.Errorf("%w: %w: %s", ErrRegistrationRejected, ErrTypeNotDeclared, command.Type)
 	}
-	checked, err := checkTemplate(command.Type, command.Template)
+	// 零是没给；给了负数或大过上限的才拒，不悄悄收成 1。
+	if command.StartSequence < 0 || command.StartSequence > MaxStartSequence {
+		return RuleRegistration{}, fmt.Errorf("%w: %w: %d", ErrRegistrationRejected, ErrStartSequenceOutOfRange, command.StartSequence)
+	}
+	checked, err := checkTemplate(declaration, command.Template, command.CheckAlgorithm)
 	if err != nil {
 		return RuleRegistration{}, fmt.Errorf("%w: %w", ErrRegistrationRejected, err)
 	}
@@ -150,12 +173,14 @@ func (registrar *Registrar) RegisterRule(ctx context.Context, command RegisterRu
 	}
 
 	version := RuleVersion{
-		Tenant:        command.Tenant,
-		Type:          command.Type,
-		Template:      command.Template,
-		EffectiveFrom: storedInstant(command.EffectiveFrom),
-		RegisteredBy:  command.RegisteredBy,
-		RegisteredAt:  storedInstant(registrar.clock.Now()),
+		Tenant:         command.Tenant,
+		Type:           command.Type,
+		Template:       command.Template,
+		StartSequence:  normalizedStart(command.StartSequence),
+		CheckAlgorithm: checked.check,
+		EffectiveFrom:  storedInstant(command.EffectiveFrom),
+		RegisteredBy:   command.RegisteredBy,
+		RegisteredAt:   storedInstant(registrar.clock.Now()),
 	}
 	stored, appended, err := registrar.book.AppendRuleVersion(ctx, version)
 	if err != nil {
@@ -164,7 +189,7 @@ func (registrar *Registrar) RegisterRule(ctx context.Context, command RegisterRu
 	switch {
 	case appended:
 		return RuleRegistration{Outcome: VersionRegistered, Version: stored}, nil
-	case stored.Template == version.Template:
+	case stored.sameRule(version):
 		return RuleRegistration{Outcome: VersionExisting, Version: stored}, nil
 	default:
 		return RuleRegistration{Outcome: EffectiveFromTaken, Version: stored}, nil

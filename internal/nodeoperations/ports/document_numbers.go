@@ -17,6 +17,8 @@ import (
 type DocumentNumberRequest struct {
 	Tenant domain.TenantID
 	Type   docnumber.TypeCode
+	// Node 是开立网点。规则里带了网点时，它进号、流水也按它分开数。
+	Node domain.NodeReference
 	// IssuerTimeZone 是开立网点此刻生效的业务时区（IANA 名）；网点在网络目录里没有生效版本时留空，取号退到租户的单据编号时区。
 	IssuerTimeZone string
 	IsUsed         func(ctx context.Context, number string) (bool, error)

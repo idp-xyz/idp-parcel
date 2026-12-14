@@ -29,6 +29,7 @@ type Store struct {
 
 var (
 	_ docnumber.RuleBook           = (*Store)(nil)
+	_ docnumber.SeriesLedger       = (*Store)(nil)
 	_ docnumber.TransactionScope   = (*Store)(nil)
 	_ docnumber.ScrambleSecretBook = (*Store)(nil)
 )
@@ -58,7 +59,7 @@ func (store *Store) RequireTransaction(ctx context.Context) error {
 	return nil
 }
 
-const ruleColumns = `tenant_id, type_code, template, effective_from, registered_by, registered_at`
+const ruleColumns = `tenant_id, type_code, template, start_sequence, check_algorithm, effective_from, registered_by, registered_at`
 
 // AppendRuleVersion 追加一版；同（租户，类型，生效时刻）已在册时不落，交回在册那一版。并发两笔同键追加时，后到者的
 // INSERT 等前者提交后走 DO NOTHING，随后的 SELECT 在读已提交下看得见前者那一行。
@@ -69,10 +70,11 @@ func (store *Store) AppendRuleVersion(ctx context.Context, version docnumber.Rul
 	}
 	stored, err := scanRule(executor.QueryRow(ctx, `
 		INSERT INTO document_numbering.rule_version (`+ruleColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (tenant_id, type_code, effective_from) DO NOTHING
 		RETURNING `+ruleColumns,
-		version.Tenant, string(version.Type), version.Template, version.EffectiveFrom, version.RegisteredBy, version.RegisteredAt))
+		version.Tenant, string(version.Type), version.Template, version.StartSequence, string(version.CheckAlgorithm),
+		version.EffectiveFrom, version.RegisteredBy, version.RegisteredAt))
 	if err == nil {
 		return stored, true, nil
 	}
@@ -134,6 +136,84 @@ func (store *Store) RuleVersions(ctx context.Context, tenant string) ([]docnumbe
 		return nil, fmt.Errorf("read rule versions: %w", err)
 	}
 	return versions, nil
+}
+
+// AdvanceSeries 一条语句里定偏移、算流水并记下：偏移取「在册的」与「起始流水减去平台刚分出的值」里大的那个，
+// 所以只增不减；流水就是平台的值加偏移。头一回见这条号段这个周期时没有在册的偏移，按零算。
+func (store *Store) AdvanceSeries(ctx context.Context, key docnumber.SeriesKey, allocated, startSequence int64, at time.Time) (int64, error) {
+	executor, err := store.db.RequireExecutor(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("advance series: %w", err)
+	}
+	var sequence int64
+	err = executor.QueryRow(ctx, `
+		INSERT INTO document_numbering.series_usage AS usage
+		       (tenant_id, type_code, series, period, sequence_offset, last_sequence, last_issued_at)
+		VALUES ($1, $2, $3, $4, GREATEST($6::bigint - $5::bigint, 0), $5::bigint + GREATEST($6::bigint - $5::bigint, 0), $7)
+		ON CONFLICT (tenant_id, type_code, series, period) DO UPDATE
+		   SET sequence_offset = GREATEST(usage.sequence_offset, $6::bigint - $5::bigint),
+		       last_sequence   = $5::bigint + GREATEST(usage.sequence_offset, $6::bigint - $5::bigint),
+		       last_issued_at  = $7
+		RETURNING last_sequence`,
+		key.Tenant, string(key.Type), key.Series, key.Period, allocated, startSequence, at).Scan(&sequence)
+	if err != nil {
+		return 0, fmt.Errorf("advance series: %w", err)
+	}
+	return sequence, nil
+}
+
+// RecordIssuedNumber 把刚出的号记到这条号段这个周期的那一行上。那一行由同一事务里先行的 AdvanceSeries 写下，
+// 改不到行就是调用顺序错了，不悄悄放过。
+func (store *Store) RecordIssuedNumber(ctx context.Context, key docnumber.SeriesKey, number string) error {
+	executor, err := store.db.RequireExecutor(ctx)
+	if err != nil {
+		return fmt.Errorf("record issued number: %w", err)
+	}
+	tag, err := executor.Exec(ctx, `
+		UPDATE document_numbering.series_usage
+		   SET last_number = $5
+		 WHERE tenant_id = $1 AND type_code = $2 AND series = $3 AND period = $4`,
+		key.Tenant, string(key.Type), key.Series, key.Period, number)
+	if err != nil {
+		return fmt.Errorf("record issued number: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("record issued number: series row of %s/%s is missing; advance the series first", key.Tenant, key.Type)
+	}
+	return nil
+}
+
+func (store *Store) RecentSeriesUsage(ctx context.Context, tenant string, perType int) ([]docnumber.SeriesUsage, error) {
+	querier, err := store.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read series usage: %w", err)
+	}
+	rows, err := querier.Query(ctx, `
+		SELECT type_code, series, period, last_sequence, COALESCE(last_number, ''), last_issued_at
+		  FROM (SELECT usage.*,
+		               row_number() OVER (PARTITION BY type_code ORDER BY last_issued_at DESC, period DESC, series) AS recency
+		          FROM document_numbering.series_usage AS usage
+		         WHERE tenant_id = $1) AS ranked
+		 WHERE recency <= $2
+		 ORDER BY type_code, recency`, tenant, perType)
+	if err != nil {
+		return nil, fmt.Errorf("read series usage: %w", err)
+	}
+	defer rows.Close()
+	var usage []docnumber.SeriesUsage
+	for rows.Next() {
+		var row docnumber.SeriesUsage
+		var code string
+		if err := rows.Scan(&code, &row.Series, &row.Period, &row.LastSequence, &row.LastNumber, &row.LastIssuedAt); err != nil {
+			return nil, fmt.Errorf("read series usage: %w", err)
+		}
+		row.Type, row.LastIssuedAt = docnumber.TypeCode(code), row.LastIssuedAt.UTC()
+		usage = append(usage, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read series usage: %w", err)
+	}
+	return usage, nil
 }
 
 const timeZoneColumns = `tenant_id, time_zone, effective_from, registered_by, registered_at`
@@ -285,11 +365,12 @@ func scanSecretStanding(row pgx.Row) (docnumber.ScrambleSecretStanding, error) {
 
 func scanRule(row pgx.Row) (docnumber.RuleVersion, error) {
 	var version docnumber.RuleVersion
-	var code string
-	if err := row.Scan(&version.Tenant, &code, &version.Template, &version.EffectiveFrom, &version.RegisteredBy, &version.RegisteredAt); err != nil {
+	var code, check string
+	if err := row.Scan(&version.Tenant, &code, &version.Template, &version.StartSequence, &check,
+		&version.EffectiveFrom, &version.RegisteredBy, &version.RegisteredAt); err != nil {
 		return docnumber.RuleVersion{}, err
 	}
-	version.Type = docnumber.TypeCode(code)
+	version.Type, version.CheckAlgorithm = docnumber.TypeCode(code), docnumber.CheckAlgorithm(check)
 	version.EffectiveFrom, version.RegisteredAt = version.EffectiveFrom.UTC(), version.RegisteredAt.UTC()
 	return version, nil
 }

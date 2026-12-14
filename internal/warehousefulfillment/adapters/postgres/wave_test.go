@@ -981,7 +981,7 @@ func TestWavesRefuseToRunOutsideATransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := numbers.IssueReturnNumber(ctx, tenant, domain.BusinessTimeZone{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if _, err := numbers.IssueReturnNumber(ctx, tenant, ports.DocumentIssuer{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("IssueReturnNumber：%v", err)
 	}
 	agents, err := adapter.NewAgents(world.db)

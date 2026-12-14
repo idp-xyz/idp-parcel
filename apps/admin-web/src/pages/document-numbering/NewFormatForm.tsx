@@ -5,24 +5,38 @@ import { AlertTriangle } from 'lucide-react';
 import { primaryActionClass } from '../../components/primary-action';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
-import { resetRuleSentence, templateTokenGuide } from '../../vocabulary/document-numbering';
-import { currentDisplayTimeZone, formatInstant, wallTimeToRfc3339, zoneLabel } from '../moment';
-import { previewDocumentNumber, registerRuleVersion } from './api';
 import {
+  checkTokenGuide,
+  contextTokenGuideOf,
+  contextTokenWord,
+  resetRuleSentence,
+  templateTokenGuide,
+} from '../../vocabulary/document-numbering';
+import { currentDisplayTimeZone, formatInstant, wallTimeToRfc3339, zoneLabel } from '../moment';
+import { previewDocumentNumber, registerRuleVersion, type CheckAlgorithm } from './api';
+import { formatPartsOf, templateUsesCheck } from './format-builder';
+import {
+  contextNoteOf,
   effectiveFromProblem,
+  MAX_START_SEQUENCE,
+  MIN_START_SEQUENCE,
   nextMonthStartWallTime,
   overlapSourceWords,
   previewViewOf,
   ruleRegistrationAnswerOf,
+  startSequenceFrom,
+  startSequenceProblem,
   templateProblem,
   wallTimeIn,
   type PreviewView,
   type RegistrationAnswerView,
   type RuleRow,
+  type UsedContextWord,
 } from './rows';
 import { TemplateParts } from './TemplateParts';
 
-// 任务式表单「改用新的编号格式」（ADR-0355 决定五、八）：逐段搭格式、填生效时刻，边搭边调预览口看样例号与重叠提示，再登记。
+// 任务式表单「改用新的编号格式」（ADR-0355 决定五、八）：逐段搭格式、定流水从几数起、填生效时刻，边搭边调预览口看样例号与
+// 重叠提示，再登记。
 // 花括号写法是内部写法（同一 ADR 决定十一），收在「直接写格式」里给写惯的人用；两处改的是同一份格式。
 // 只在持登记册配置写授予（或还不知道有没有）时摆出（ADR-0315），服务端照旧每次判授予。
 //
@@ -48,6 +62,7 @@ function PreviewPanel({
   view,
   loading,
   row,
+  usedContext,
   overlapConfirmed,
   onConfirmOverlap,
   onOpenScrambleSecret,
@@ -55,6 +70,8 @@ function PreviewPanel({
   view: PreviewView | null;
   loading: boolean;
   row: RuleRow;
+  /** 格式里用到的开立方代码；没带时是空数组。 */
+  usedContext: readonly UsedContextWord[];
   overlapConfirmed: boolean;
   onConfirmOverlap: (value: boolean) => void;
   onOpenScrambleSecret?: () => void;
@@ -94,15 +111,17 @@ function PreviewPanel({
     );
   }
   const issuerType = row.record.dateTimeZone.source === 'ISSUER_BUSINESS_TIME_ZONE';
+  const contextNote = contextNoteOf(usedContext, view.contextRoom);
   return (
     <div className={`space-y-2 ${loading ? 'opacity-60' : ''}`}>
       <div className="rounded border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2">
         <p className="type-caption text-idpxyz-breadcrumb">样例号</p>
         <p className="mt-0.5 break-all font-mono type-title font-semibold text-idpxyz-textBright">{view.sample}</p>
         <p className="mt-1 type-body leading-5 text-idpxyz-text">
-          {formatInstant(view.at)} 开立的第一张{row.type.name}会拿到这个号；日期按{view.zone}算
+          {formatInstant(view.at)} 所在周期开立的第一张{row.type.name}会拿到这个号；日期按{view.zone}算
           {issuerType ? '（实际按开立方的业务时区，这里只示形状）' : ''}。{view.reset.sentence ? `${view.reset.sentence}。` : ''}
         </p>
+        {contextNote ? <p className="mt-1 type-body leading-5 text-idpxyz-breadcrumb">{contextNote}</p> : null}
       </div>
       {view.overlaps.length > 0 ? (
         <Note tone="warning">
@@ -114,7 +133,7 @@ function PreviewPanel({
             {view.overlaps.map((overlap) => (
               <li key={`${overlap.source}|${overlap.template}|${overlap.effectiveFrom ?? ''}`} className="flex flex-wrap items-center gap-1.5">
                 <span>{overlapSourceWords(overlap)}</span>
-                <TemplateParts template={overlap.template} />
+                <TemplateParts template={overlap.template} documentType={row.code} />
               </li>
             ))}
           </ul>
@@ -150,6 +169,9 @@ export function NewFormatForm({
 }) {
   const displayZone = currentDisplayTimeZone();
   const [template, setTemplate] = useState(row.template);
+  const [startInput, setStartInput] = useState(String(row.startSequence));
+  // 校验位算法只在格式里有校验位那一段时才算数；没有那一段时提交的是不带校验位。先记着上一次选的，加回那一段时不用重选。
+  const [chosenAlgorithm, setChosenAlgorithm] = useState<CheckAlgorithm>(row.checkAlgorithm === 'NONE' ? 'MOD10' : row.checkAlgorithm);
   const [wallTime, setWallTime] = useState('');
   const [overlapConfirmed, setOverlapConfirmed] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -160,7 +182,9 @@ export function NewFormatForm({
   const requestSeq = useRef(0);
 
   const effectiveFrom = wallTime.trim() === '' ? null : wallTimeToRfc3339(wallTime, displayZone);
-  const previewKey = `${template}|${effectiveFrom ?? ''}`;
+  const checkAlgorithm: CheckAlgorithm = templateUsesCheck(template) ? chosenAlgorithm : 'NONE';
+  const startSequence = startSequenceFrom(startInput);
+  const previewKey = `${template}|${startSequence ?? ''}|${checkAlgorithm}|${effectiveFrom ?? ''}`;
 
   useEffect(() => {
     if (template.trim() === '') {
@@ -171,14 +195,21 @@ export function NewFormatForm({
     setPreviewLoading(true);
     const seq = ++requestSeq.current;
     const timer = window.setTimeout(() => {
-      void previewDocumentNumber({ documentType: row.code, template, ...(effectiveFrom ? { at: effectiveFrom } : {}) }).then((result) => {
+      void previewDocumentNumber({
+        documentType: row.code,
+        template,
+        // 起始流水还没填对时按 1 预览：样例先示出号的形状，那一格自己的提示另说。
+        startSequence: startSequence ?? MIN_START_SEQUENCE,
+        checkAlgorithm,
+        ...(effectiveFrom ? { at: effectiveFrom } : {}),
+      }).then((result) => {
         if (seq !== requestSeq.current) return;
-        setPreview({ key: previewKey, view: previewViewOf(result) });
+        setPreview({ key: previewKey, view: previewViewOf(result, startSequence ?? MIN_START_SEQUENCE) });
         setPreviewLoading(false);
       });
     }, PREVIEW_DELAY_MS);
     return () => window.clearTimeout(timer);
-    // previewKey 由 template 与 effectiveFrom 拼成，二者变它才变。
+    // previewKey 由格式、起始流水、校验位算法与生效时刻拼成，它们变它才变。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewKey, row.code, readAt]);
 
@@ -188,9 +219,17 @@ export function NewFormatForm({
   const view = preview?.view ?? null;
   const fresh = preview?.key === previewKey;
   const problems = {
-    template: templateProblem(template, row.template),
+    template: templateProblem(
+      { template, startSequence: startSequence ?? MIN_START_SEQUENCE, checkAlgorithm },
+      { template: row.template, startSequence: row.startSequence, checkAlgorithm: row.checkAlgorithm },
+    ),
+    startSequence: startSequenceProblem(startInput),
     effectiveFrom: effectiveFromProblem(wallTime, effectiveFrom),
   };
+  const usedTokens = formatPartsOf(template).flatMap((part) => (part.kind === 'context' ? [part.token] : []));
+  const usedContext: UsedContextWord[] = row.contextTokens
+    .filter((entry) => usedTokens.some((token) => token === entry.token))
+    .map((entry) => ({ word: contextTokenWord(row.code, entry.token), sample: entry.sample }));
   const rejectedNow = fresh && view?.kind === 'rejected';
   const overlapUnconfirmed = fresh && view?.kind === 'sample' && view.overlaps.length > 0 && !overlapConfirmed;
 
@@ -201,10 +240,11 @@ export function NewFormatForm({
 
   const submit = async () => {
     setTouched(true);
-    if (problems.template !== null || problems.effectiveFrom !== null || effectiveFrom === null) return;
+    if (problems.template !== null || problems.startSequence !== null || problems.effectiveFrom !== null) return;
+    if (effectiveFrom === null || startSequence === null) return;
     if (rejectedNow || overlapUnconfirmed) return;
     setPending(true);
-    const result = await registerRuleVersion({ documentType: row.code, template, effectiveFrom });
+    const result = await registerRuleVersion({ documentType: row.code, template, startSequence, checkAlgorithm, effectiveFrom });
     setPending(false);
     const next = ruleRegistrationAnswerOf(result, row.type);
     setAnswer(next);
@@ -247,7 +287,17 @@ export function NewFormatForm({
             ) : null}
           </span>
         </div>
-        <FormatBuilder template={template} onChange={changeTemplate} />
+        <FormatBuilder
+          template={template}
+          onChange={changeTemplate}
+          documentType={row.code}
+          contextTokens={row.contextTokens}
+          checkAlgorithm={checkAlgorithm}
+          onCheckAlgorithmChange={(next) => {
+            setChosenAlgorithm(next);
+            setAnswer(null);
+          }}
+        />
         {touched && problems.template ? <span className={`mt-1 block type-caption ${statusToneText.warning}`}>{problems.template}</span> : null}
       </div>
 
@@ -257,6 +307,7 @@ export function NewFormatForm({
           view={view}
           loading={previewLoading || !fresh}
           row={row}
+          usedContext={usedContext}
           overlapConfirmed={overlapConfirmed}
           onConfirmOverlap={setOverlapConfirmed}
           onOpenScrambleSecret={onOpenScrambleSecret}
@@ -285,7 +336,11 @@ export function NewFormatForm({
               </tr>
             </thead>
             <tbody>
-              {templateTokenGuide.map((entry) => (
+              {[
+                ...templateTokenGuide,
+                ...row.contextTokens.map((entry) => contextTokenGuideOf(row.code, entry.token, entry.sample)),
+                checkTokenGuide,
+              ].map((entry) => (
                 <tr key={entry.token} className="align-top">
                   <td className="py-0.5 pr-2 font-mono">{entry.token}</td>
                   <td className="py-0.5 pr-2">
@@ -302,6 +357,32 @@ export function NewFormatForm({
       <p className="type-body leading-5 text-idpxyz-breadcrumb">
         {resetRuleSentence}按月或按日重排的格式要带上年（按日的还要带月），否则下个周期会出与上个周期相同的号。
       </p>
+
+      <div className="block">
+        <span className="mb-0.5 block type-caption text-idpxyz-textMuted">流水从几数起</span>
+        <input
+          className={`${fieldClass} w-40`}
+          type="number"
+          inputMode="numeric"
+          min={MIN_START_SEQUENCE}
+          max={MAX_START_SEQUENCE}
+          step={1}
+          value={startInput}
+          onChange={(event) => {
+            setStartInput(event.target.value);
+            setAnswer(null);
+          }}
+          aria-label="流水从几数起"
+          aria-invalid={touched && problems.startSequence !== null}
+        />
+        {touched && problems.startSequence ? (
+          <span className={`mt-0.5 block type-caption ${statusToneText.warning}`}>{problems.startSequence}</span>
+        ) : null}
+        <p className="mt-1 type-body leading-5 text-idpxyz-breadcrumb">
+          每个周期的第一个号用这个流水，一般就是 1。从旧系统接着编时，填旧系统已用到的流水加 1；新格式生效时本期的流水还没到它就跳到它，
+          已经超过就接着数、不回头。只想让接手的这一期接着数、下一期回到 1，就再登一版从下期第一天起、流水从 1 数起的。
+        </p>
+      </div>
 
       <div className="block">
         <span className="mb-0.5 block type-caption text-idpxyz-textMuted">

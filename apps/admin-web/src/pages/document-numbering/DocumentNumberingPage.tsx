@@ -93,7 +93,18 @@ const columns: WorkbenchColumn<RuleRow>[] = [
         </span>
       ),
   },
-  { key: 'format', header: '格式', minListWidth: 640, render: (row) => <TemplateParts template={row.template} /> },
+  { key: 'format', header: '格式', minListWidth: 640, render: (row) => <TemplateParts template={row.template} documentType={row.code} /> },
+  {
+    key: 'usage',
+    header: '用到哪儿',
+    width: '112px',
+    hideWhenDetailOpen: true,
+    render: (row) => (
+      <span className="tabular-nums text-idpxyz-text" title="本期按单据编号时区算；各号段的明细在右栏">
+        {row.usage.short}
+      </span>
+    ),
+  },
   {
     key: 'source',
     header: '来源',

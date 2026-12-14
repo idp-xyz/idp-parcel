@@ -9,7 +9,7 @@ import (
 
 // OutboundNumberIssuer 在调用方的受理事务里取出库请求的单据号。
 type OutboundNumberIssuer interface {
-	IssueOutboundNumber(ctx context.Context, tenant domain.TenantID, issuerZone domain.BusinessTimeZone) (PreAdviceNumberIssue, error)
+	IssueOutboundNumber(ctx context.Context, tenant domain.TenantID, issuer DocumentIssuer) (PreAdviceNumberIssue, error)
 }
 
 // OutboundIdentities 签发出库请求标识。只在决定落册时取。

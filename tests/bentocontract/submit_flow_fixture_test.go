@@ -282,7 +282,7 @@ func shipmentDocumentNumberIssuer(t *testing.T, db *bentopg.DB, requests *psadap
 		t.Fatalf("构造平台序列:%v", err)
 	}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: book, Sequences: sequences, Transactions: book,
+		Catalogue: catalogue, Book: book, Sequences: sequences, Series: book, Transactions: book,
 		Secrets: docnumber.SecretTable{}, Clock: fixedContractClock{at: submitFlowSubmittedAt},
 	})
 	if err != nil {

@@ -29,7 +29,7 @@ var _ ports.ReturnNumberIssuer = (*ReturnNumbers)(nil)
 
 const returnNumberSavepoint = "warehouse_fulfillment_return_number"
 
-func (numbers *ReturnNumbers) IssueReturnNumber(ctx context.Context, tenant domain.TenantID, issuerZone domain.BusinessTimeZone) (ports.PreAdviceNumberIssue, error) {
+func (numbers *ReturnNumbers) IssueReturnNumber(ctx context.Context, tenant domain.TenantID, issuer ports.DocumentIssuer) (ports.PreAdviceNumberIssue, error) {
 	const operation = "issue return pre-advice number"
 	executor, err := numbers.db.RequireExecutor(ctx)
 	if err != nil {
@@ -39,11 +39,12 @@ func (numbers *ReturnNumbers) IssueReturnNumber(ctx context.Context, tenant doma
 		return ports.PreAdviceNumberIssue{}, fmt.Errorf("%s: %w", operation, err)
 	}
 	zone := ""
-	if issuerZone.Registered() {
-		zone = issuerZone.String()
+	if issuer.Zone.Registered() {
+		zone = issuer.Zone.String()
 	}
 	assignment, err := numbers.assigner.Assign(ctx, docnumber.IssueRequest{
 		Tenant: tenant.String(), Type: domain.ReturnPreAdviceDocumentNumberType.Code, IssuerTimeZone: zone,
+		Context: issuerContext(issuer),
 		IsUsed: func(ctx context.Context, number string) (bool, error) {
 			var used bool
 			err := executor.QueryRow(ctx,

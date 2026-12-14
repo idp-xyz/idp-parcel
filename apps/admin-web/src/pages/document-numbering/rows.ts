@@ -8,12 +8,15 @@ import { operatorRefusalMessage, isOperatorRefusal } from '../../auth/access-ref
 import { shortPrincipalRef } from '../../components/principal-ref';
 import type { TechnicalRow } from '../../components/TechnicalDetails';
 import {
+  checkAlgorithmShortWords,
+  contextTokenWord,
   documentTypeAreaWords,
   documentTypeWords,
   genericIssuerWord,
   issuerWordsByType,
   registrationRejectionWords,
   resetPeriodWords,
+  resetSentenceFrom,
   templateTokenWords,
 } from '../../vocabulary/document-numbering';
 import { matchesSearch } from '../party/list-order';
@@ -21,6 +24,8 @@ import { formatInstant } from '../moment';
 import { noOperatorNames, type OperatorNames } from '../operator-access/operator-names';
 import type {
   ApiResult,
+  CheckAlgorithm,
+  ContextTokenRecord,
   DocumentNumberingReadBody,
   DocumentTypeRecord,
   PreviewBody,
@@ -66,9 +71,13 @@ const dateTokens = new Set(['yyyy', 'yy', 'mm', 'dd', 'q', 'hh', 'mi', 'ss', 'ms
 // 平台库在没写位数时的取法：加扰流水 6 位、随机数 4 位；普通流水不补零。
 const defaultWidths: Record<string, number> = { seqx: 6, seqx36: 6, rand: 4 };
 
-function tokenLabel(name: string, width: number | undefined): { label: string; known: boolean } {
+const contextTokenNames = new Set(['le', 'site', 'owner']);
+
+function tokenLabel(name: string, width: number | undefined, documentType?: string): { label: string; known: boolean } {
   const word = templateTokenWords[name];
   if (word === undefined) return { label: `{${name}}`, known: false };
+  // 知道是哪类单据时说准是谁的代码：同是 {site}，交接单上是网点、入库预报上是仓。
+  if (documentType !== undefined && contextTokenNames.has(name)) return { label: `${contextTokenWord(documentType, name)}代码`, known: true };
   if (name === 'yy') return { label: '年（两位）', known: true };
   if (name === 'seq' || name === 'seq36') {
     return { label: width ? `${width} 位${word}` : word, known: true };
@@ -78,8 +87,8 @@ function tokenLabel(name: string, width: number | undefined): { label: string; k
   return { label: word, known: true };
 }
 
-/** 把一份模板拆成字面与部件。空模板答空数组。 */
-export function templateSegmentsOf(template: string): TemplateSegment[] {
+/** 把一份模板拆成字面与部件。空模板答空数组。给了单据类型，随开立方取值的部件按那一类的叫法读。 */
+export function templateSegmentsOf(template: string, documentType?: string): TemplateSegment[] {
   const segments: TemplateSegment[] = [];
   let cursor = 0;
   for (const match of template.matchAll(tokenPattern)) {
@@ -87,7 +96,7 @@ export function templateSegmentsOf(template: string): TemplateSegment[] {
     if (index > cursor) segments.push({ kind: 'literal', text: template.slice(cursor, index) });
     const name = match[1];
     const width = match[2] !== undefined ? Number(match[2]) : undefined;
-    const { label, known } = tokenLabel(name, width);
+    const { label, known } = tokenLabel(name, width, documentType);
     segments.push({ kind: 'token', raw: match[0], label, date: dateTokens.has(name), known });
     cursor = index + match[0].length;
   }
@@ -96,10 +105,10 @@ export function templateSegmentsOf(template: string): TemplateSegment[] {
 }
 
 /** 一句话读出格式：「P · 年 月 日 · 6 位流水」。字面原样，相邻的日期部件并成一组，组间用间隔点。 */
-export function templateReading(template: string): string {
+export function templateReading(template: string, documentType?: string): string {
   const groups: string[] = [];
   let lastWasDate = false;
-  for (const segment of templateSegmentsOf(template)) {
+  for (const segment of templateSegmentsOf(template, documentType)) {
     if (segment.kind === 'literal') {
       groups.push(segment.text);
       lastWasDate = false;
@@ -186,9 +195,107 @@ export interface ResetWords {
   sentence: string;
 }
 
-export function resetWordsOf(code: string | undefined): ResetWords {
+export function resetWordsOf(code: string | undefined, startSequence: number = 1): ResetWords {
   if (code === undefined || code === '') return { short: '—', sentence: '' };
-  return resetPeriodWords[code] ?? { short: code, sentence: '' };
+  const words = resetPeriodWords[code] ?? { short: code, sentence: '' };
+  return startSequence > 1 ? { short: words.short, sentence: resetSentenceFrom(code, startSequence) } : words;
+}
+
+// —— 起始流水、校验位与用量 ——
+
+export const MIN_START_SEQUENCE = 1;
+export const MAX_START_SEQUENCE = 999_999_999_999;
+
+const checkAlgorithms: ReadonlySet<string> = new Set<CheckAlgorithm>(['NONE', 'MOD10', 'LUHN', 'MOD11']);
+
+/** 读口没带这一格（旧后端）或带了认不出的值时按不带校验位读。 */
+export function checkAlgorithmOf(value: string | undefined): CheckAlgorithm {
+  return value !== undefined && checkAlgorithms.has(value) ? (value as CheckAlgorithm) : 'NONE';
+}
+
+/** 读口没带这一格（旧后端）时按从 1 数起读。 */
+export function startSequenceOf(value: number | undefined): number {
+  return value !== undefined && Number.isFinite(value) && value >= MIN_START_SEQUENCE ? Math.trunc(value) : MIN_START_SEQUENCE;
+}
+
+/** 一版规则在格式之外的两格，凑成一句短话；都是默认值时答空串。 */
+export function ruleExtrasWords(startSequence: number, checkAlgorithm: CheckAlgorithm): string {
+  const words: string[] = [];
+  if (startSequence > MIN_START_SEQUENCE) words.push(`流水从 ${startSequence} 数起`);
+  if (checkAlgorithm !== 'NONE') words.push(`校验位 ${checkAlgorithmShortWords[checkAlgorithm] ?? checkAlgorithm}`);
+  return words.join('，');
+}
+
+/** 周期键读成人话：20261102 → 2026-11-02，202611 → 2026-11，2026Q4 → 2026 年第 4 季，2026 → 2026 年，空串 → 不分周期。 */
+export function periodWords(period: string): string {
+  if (period === '') return '不分周期';
+  let match = /^(\d{4})(\d{2})(\d{2})$/.exec(period);
+  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  match = /^(\d{4})(\d{2})$/.exec(period);
+  if (match) return `${match[1]}-${match[2]}`;
+  match = /^(\d{4})Q(\d)$/.exec(period);
+  if (match) return `${match[1]} 年第 ${match[2]} 季`;
+  match = /^(\d{4})$/.exec(period);
+  if (match) return `${match[1]} 年`;
+  return period;
+}
+
+export interface UsageRow {
+  key: string;
+  period: string;
+  periodWords: string;
+  /** 这一行是不是本期（读口答的本期周期键）。 */
+  current: boolean;
+  /** 号段叫什么：「网点 SYN-NODE-A」；不分号段的那一条是空串。 */
+  seriesWords: string;
+  lastSequence: number;
+  /** 本期的行才有：这条号段下一个流水。不到起始流水就从起始流水起。 */
+  nextSequence?: number;
+  lastNumber?: string;
+  lastIssuedAt: string;
+}
+
+export interface UsageView {
+  rows: UsageRow[];
+  /** 读口答不出本期（单据编号时区未配置）时为假，行里就都不标本期。 */
+  periodKnown: boolean;
+  /** 列表那一格的短话。 */
+  short: string;
+  /** 本期一个号也没出时的一句话：本期是哪一期、第一个号用哪个流水。本期出过号或认不出本期时为空串。 */
+  idleNote: string;
+}
+
+export function usageViewOf(record: DocumentTypeRecord): UsageView {
+  const startSequence = startSequenceOf(record.startSequence);
+  const periodKnown = record.currentPeriod !== undefined;
+  const rows: UsageRow[] = (record.usage ?? []).map((usage) => {
+    const current = periodKnown && usage.period === record.currentPeriod;
+    return {
+      key: `${usage.period}|${usage.series.map((value) => `${value.token}=${value.value}`).join('|')}`,
+      period: usage.period,
+      periodWords: periodWords(usage.period),
+      current,
+      seriesWords: usage.series.map((value) => `${contextTokenWord(record.documentType, value.token)} ${value.value}`).join('，'),
+      lastSequence: usage.lastSequence,
+      ...(current ? { nextSequence: Math.max(usage.lastSequence + 1, startSequence) } : {}),
+      ...(usage.lastNumber ? { lastNumber: usage.lastNumber } : {}),
+      lastIssuedAt: usage.lastIssuedAt,
+    };
+  });
+  const inPeriod = rows.filter((row) => row.current);
+  let short: string;
+  if (!periodKnown) short = rows.length === 0 ? '—' : `最近到 ${rows[0].lastSequence}`;
+  else if (inPeriod.length === 0) short = '本期未出号';
+  else if (inPeriod.length === 1 && inPeriod[0].seriesWords === '') short = `本期到 ${inPeriod[0].lastSequence}`;
+  else short = `本期 ${inPeriod.length} 条号段`;
+  let idleNote = '';
+  if (periodKnown && inPeriod.length === 0) {
+    idleNote =
+      record.currentPeriod === ''
+        ? `还没出过号，第一个号用流水 ${startSequence}。`
+        : `本期（${periodWords(record.currentPeriod ?? '')}）还没出号，第一个号用流水 ${startSequence}。`;
+  }
+  return { rows, periodKnown, short, idleNote };
 }
 
 export interface RuleRow {
@@ -198,10 +305,15 @@ export interface RuleRow {
   source: RuleSource;
   template: string;
   defaultTemplate: string;
+  startSequence: number;
+  checkAlgorithm: CheckAlgorithm;
+  /** 这类单据的格式里可以用的随开立方取值的部件。 */
+  contextTokens: ContextTokenRecord[];
   effectiveFrom?: string;
   reset: ResetWords;
   dateZone: DateZoneCell;
   sample?: string;
+  usage: UsageView;
   record: DocumentTypeRecord;
 }
 
@@ -213,10 +325,14 @@ export function ruleRowsOf(body: DocumentNumberingReadBody): RuleRow[] {
     source: record.source,
     template: record.template,
     defaultTemplate: record.defaultTemplate,
+    startSequence: startSequenceOf(record.startSequence),
+    checkAlgorithm: checkAlgorithmOf(record.checkAlgorithm),
+    contextTokens: record.context ?? [],
     effectiveFrom: record.effectiveFrom,
-    reset: resetWordsOf(record.resetPeriod),
+    reset: resetWordsOf(record.resetPeriod, startSequenceOf(record.startSequence)),
     dateZone: dateZoneOf(record),
     sample: record.sample,
+    usage: usageViewOf(record),
     record,
   }));
 }
@@ -227,7 +343,7 @@ export function filterRuleRows(rows: readonly RuleRow[], filter: { search: strin
   return rows.filter(
     (row) =>
       (filter.source === 'ALL' || row.source === filter.source) &&
-      matchesSearch(filter.search, [row.type.name, row.type.numberName, row.area, row.sample ?? '', row.template, templateReading(row.template), row.code]),
+      matchesSearch(filter.search, [row.type.name, row.type.numberName, row.area, row.sample ?? '', row.template, templateReading(row.template, row.code), row.code]),
   );
 }
 
@@ -261,6 +377,8 @@ export interface RuleHistoryEntry {
   /** 产品默认那一行没有生效时刻与登记人。 */
   productDefault: boolean;
   template: string;
+  /** 格式之外的两格凑成的短话（ruleExtrasWords）；都是默认值时为空串。 */
+  extras: string;
   effectiveFrom?: string;
   registeredBy?: string;
   registeredAt?: string;
@@ -296,6 +414,7 @@ export function ruleHistoryOf(record: DocumentTypeRecord, at: string): RuleHisto
     key: `${version.effectiveFrom}|${version.template}`,
     productDefault: false,
     template: version.template,
+    extras: ruleExtrasWords(startSequenceOf(version.startSequence), checkAlgorithmOf(version.checkAlgorithm)),
     effectiveFrom: version.effectiveFrom,
     registeredBy: version.registeredBy,
     registeredAt: version.registeredAt,
@@ -306,6 +425,7 @@ export function ruleHistoryOf(record: DocumentTypeRecord, at: string): RuleHisto
     key: 'PRODUCT_DEFAULT',
     productDefault: true,
     template: record.defaultTemplate,
+    extras: '',
     standing: record.source === 'PRODUCT_DEFAULT' ? 'IN_FORCE' : 'SUPERSEDED',
   });
   return entries;
@@ -364,10 +484,31 @@ export const numberingZoneMissingSentence =
 
 // —— 新格式表单 ——
 
-export function templateProblem(template: string, currentTemplate: string): string | null {
-  if (template.trim() === '') return '格式还是空的：至少要有一段流水号';
-  if (template === currentTemplate) return '和此刻用的格式一样，不用再登记';
+/** 一版规则的三格：格式、起始流水、校验位算法。 */
+export interface RuleDraft {
+  template: string;
+  startSequence: number;
+  checkAlgorithm: CheckAlgorithm;
+}
+
+export function templateProblem(draft: RuleDraft, current: RuleDraft): string | null {
+  if (draft.template.trim() === '') return '格式还是空的：至少要有一段流水号';
+  if (draft.template === current.template && draft.startSequence === current.startSequence && draft.checkAlgorithm === current.checkAlgorithm) {
+    return '格式、起始流水与校验位都和此刻用的一样，不用再登记';
+  }
   return null;
+}
+
+/** 起始流水框里的字落成数：空着或不是 1 到上限之间的整数答 null。 */
+export function startSequenceFrom(input: string): number | null {
+  const text = input.trim();
+  if (!/^\d+$/.test(text)) return null;
+  const value = Number(text);
+  return value >= MIN_START_SEQUENCE && value <= MAX_START_SEQUENCE ? value : null;
+}
+
+export function startSequenceProblem(input: string): string | null {
+  return startSequenceFrom(input) === null ? `填 ${MIN_START_SEQUENCE} 到 ${MAX_START_SEQUENCE} 之间的整数` : null;
 }
 
 export function effectiveFromProblem(wallTime: string, instant: string | null): string | null {
@@ -427,12 +568,13 @@ export function failureTechnicalRows(answer: ApiResult<unknown>): TechnicalRow[]
 }
 
 export type PreviewView =
-  | { kind: 'sample'; sample: string; zone: string; at: string; reset: ResetWords; overlaps: PreviewOverlapRecord[] }
+  | { kind: 'sample'; sample: string; zone: string; at: string; reset: ResetWords; overlaps: PreviewOverlapRecord[]; contextRoom?: number }
   | { kind: 'rejected'; reason: string; words: string }
   | { kind: 'noZone'; reset: ResetWords }
   | { kind: 'failed'; words: string; technical: TechnicalRow[] };
 
-export function previewViewOf(answer: ApiResult<PreviewBody>): PreviewView {
+/** startSequence 是这一次预览带去的起始流水：「流水重排」那一句照它说。 */
+export function previewViewOf(answer: ApiResult<PreviewBody>, startSequence: number = 1): PreviewView {
   if (answer.kind !== 'outcome') {
     return { kind: 'failed', words: failureWords(answer, '预览'), technical: failureTechnicalRows(answer) };
   }
@@ -444,8 +586,9 @@ export function previewViewOf(answer: ApiResult<PreviewBody>): PreviewView {
         sample: body.sample,
         zone: zoneWords(body.timeZone),
         at: body.at,
-        reset: resetWordsOf(body.resetPeriod),
+        reset: resetWordsOf(body.resetPeriod, startSequence),
         overlaps: body.overlaps ?? [],
+        ...(body.contextRoom !== undefined ? { contextRoom: body.contextRoom } : {}),
       };
     case 'PREVIEW_REJECTED':
       return {
@@ -454,7 +597,7 @@ export function previewViewOf(answer: ApiResult<PreviewBody>): PreviewView {
         words: registrationRejectionWords[body.reason] ?? '这个格式登记不上，服务端给的理由界面还不认识；请把技术详情里的码报给产品支持。',
       };
     case 'NUMBERING_TIME_ZONE_NOT_CONFIGURED':
-      return { kind: 'noZone', reset: resetWordsOf(body.resetPeriod) };
+      return { kind: 'noZone', reset: resetWordsOf(body.resetPeriod, startSequence) };
     default:
       return { kind: 'failed', words: '预览答了一个界面不认识的结果；请刷新页面后重试。', technical: [] };
   }
@@ -610,4 +753,22 @@ export function timeZoneOptionsOf(
       const name = zoneWords(zone);
       return { zone, label: name === zone ? `${offsetLabel(zone)} · ${zone}` : `${offsetLabel(zone)} · ${name} · ${zone}` };
     });
+}
+
+/** 一段用到的开立方代码：它在这类单据上叫什么、样例里顶替它的占位。 */
+export interface UsedContextWord {
+  word: string;
+  sample: string;
+}
+
+/**
+ * 预览里关于开立方代码的那几句：样例里哪几个是占位，真代码最长能有几个字符。格式没带开立方代码时答空串。
+ * 余量由预览口算（长度上限只在服务端一处），没带回来就只说占位。
+ */
+export function contextNoteOf(used: readonly UsedContextWord[], contextRoom: number | undefined): string {
+  if (used.length === 0) return '';
+  const placeholders = used.map((entry) => `样例里的 ${entry.sample} 是占位，开立时换成这张单据的${entry.word}的代码。`).join('');
+  if (contextRoom === undefined) return placeholders;
+  const names = used.map((entry) => `${entry.word}代码`).join('与');
+  return `${placeholders}号有长度上限：按这个格式，${names}${used.length > 1 ? '合计' : ''}最长能有 ${contextRoom} 个字符，代码更长的那张单据开立时会失败。`;
 }

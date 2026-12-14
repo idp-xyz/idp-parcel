@@ -32,6 +32,15 @@ func (double *usedDouble) ShipmentDocumentNumberUsed(_ context.Context, tenant d
 	return number == "P20261102000001", nil
 }
 
+func account(t *testing.T) domain.CustomerAccountID {
+	t.Helper()
+	value, err := domain.NewCustomerAccountID("SYN-ACCOUNT-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
 func tenant(t *testing.T) domain.TenantID {
 	t.Helper()
 	value, err := domain.NewTenantID("SYN-TENANT-01")
@@ -61,7 +70,7 @@ func TestTheIssuerTranslatesEveryAssignmentOutcome(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			issue, err := issuer.IssueShipmentDocumentNumber(t.Context(), tenant(t))
+			issue, err := issuer.IssueShipmentDocumentNumber(t.Context(), tenant(t), account(t))
 			if err != nil {
 				t.Fatalf("issue: %v", err)
 			}
@@ -92,7 +101,7 @@ func TestTheIssuerSurfacesFailuresAndUnknownOutcomes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := issuer.IssueShipmentDocumentNumber(t.Context(), tenant(t)); !errors.Is(err, failure) {
+	if _, err := issuer.IssueShipmentDocumentNumber(t.Context(), tenant(t), account(t)); !errors.Is(err, failure) {
 		t.Fatalf("error = %v", err)
 	}
 
@@ -100,7 +109,7 @@ func TestTheIssuerSurfacesFailuresAndUnknownOutcomes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := unknown.IssueShipmentDocumentNumber(t.Context(), tenant(t)); !errors.Is(err, docnumbering.ErrUntranslatableAssignment) {
+	if _, err := unknown.IssueShipmentDocumentNumber(t.Context(), tenant(t), account(t)); !errors.Is(err, docnumbering.ErrUntranslatableAssignment) {
 		t.Fatalf("unknown outcome: %v", err)
 	}
 

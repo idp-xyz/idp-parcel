@@ -90,7 +90,7 @@ func newNumberingChain(t *testing.T) numberingChain {
 	}
 	secrets := docnumber.SecretTable{}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: book, Sequences: sequences, Transactions: book, Secrets: secrets, Clock: chain.clock,
+		Catalogue: catalogue, Book: book, Sequences: sequences, Series: book, Transactions: book, Secrets: secrets, Clock: chain.clock,
 	})
 	if err != nil {
 		t.Fatal(err)

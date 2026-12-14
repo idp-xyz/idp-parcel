@@ -295,7 +295,9 @@ func (handler *OutboundHandler) save(
 	status domain.OutboundStatus,
 	planned []domain.OutboundReservation,
 ) (OutboundResult, error) {
-	issued, err := handler.numbers.IssueOutboundNumber(ctx, command.Tenant, warehouse.Content().BusinessTimeZone())
+	issued, err := handler.numbers.IssueOutboundNumber(ctx, command.Tenant, ports.DocumentIssuer{
+		Warehouse: warehouse.Code(), Zone: warehouse.Content().BusinessTimeZone(), Owner: command.Owner,
+	})
 	if err != nil {
 		return OutboundResult{}, fmt.Errorf("accept outbound: %w", err)
 	}

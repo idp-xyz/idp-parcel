@@ -209,7 +209,9 @@ func (handler *ReturnHandler) Accept(ctx context.Context, command AcceptReturnCo
 	if warehouse.Content().Kind() == domain.WarehouseKindAgent {
 		return ReturnResult{outcome: ReturnWarehouseNotAccepting, reason: WarehouseNotAcceptingAgent}, nil
 	}
-	issue, err := handler.numbers.IssueReturnNumber(ctx, command.Tenant, warehouse.Content().BusinessTimeZone())
+	issue, err := handler.numbers.IssueReturnNumber(ctx, command.Tenant, ports.DocumentIssuer{
+		Warehouse: warehouse.Code(), Zone: warehouse.Content().BusinessTimeZone(), Owner: command.Owner,
+	})
 	if err != nil {
 		return ReturnResult{}, fmt.Errorf("accept return: %w", err)
 	}

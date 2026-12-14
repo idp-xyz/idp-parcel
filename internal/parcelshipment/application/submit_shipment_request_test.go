@@ -1077,6 +1077,7 @@ type documentNumberIssuerDouble struct {
 func (double *documentNumberIssuerDouble) IssueShipmentDocumentNumber(
 	context.Context,
 	domain.TenantID,
+	domain.CustomerAccountID,
 ) (ports.ShipmentDocumentNumberIssue, error) {
 	double.record("issue-document-number")
 	if err := double.failNext; err != nil {

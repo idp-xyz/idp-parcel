@@ -45,10 +45,11 @@ func NewIssuer(assigner assigner, used usedNumbers) (Issuer, error) {
 
 // IssueShipmentDocumentNumber 在调用方的开立事务里取一个委托单据号。不交开立方业务时区：委托的类型声明为「开立方没有业务
 // 时区」（domain.ShipmentDocumentNumberType），日期按租户的单据编号时区。
-func (issuer Issuer) IssueShipmentDocumentNumber(ctx context.Context, tenant domain.TenantID) (ports.ShipmentDocumentNumberIssue, error) {
+func (issuer Issuer) IssueShipmentDocumentNumber(ctx context.Context, tenant domain.TenantID, account domain.CustomerAccountID) (ports.ShipmentDocumentNumberIssue, error) {
 	assignment, err := issuer.assigner.Assign(ctx, docnumber.IssueRequest{
-		Tenant: tenant.String(),
-		Type:   domain.ShipmentDocumentNumberType.Code,
+		Tenant:  tenant.String(),
+		Type:    domain.ShipmentDocumentNumberType.Code,
+		Context: map[docnumber.ContextToken]string{docnumber.ContextOwner: account.String()},
 		IsUsed: func(ctx context.Context, number string) (bool, error) {
 			return issuer.used.ShipmentDocumentNumberUsed(ctx, tenant, number)
 		},

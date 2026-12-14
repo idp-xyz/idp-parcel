@@ -94,7 +94,11 @@ func cutOffStatementsOnCycle(
 	if issuer == nil {
 		return nil, errors.New("parcel-dispatch: cycle cut needs the document numbering assigner")
 	}
-	numbers, err := sadocnumber.NewAssigner(issuer)
+	accounts, err := sapostgres.NewSettlementAccounts(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: settlement accounts: %w", err)
+	}
+	numbers, err := sadocnumber.NewAssigner(issuer, accounts)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: statement document numbers: %w", err)
 	}
@@ -153,10 +157,6 @@ func cutOffStatementsOnCycle(
 	cycles, err := sapostgres.NewStatementCycles(db)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: statement cycles: %w", err)
-	}
-	accounts, err := sapostgres.NewSettlementAccounts(db)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: settlement accounts for cycle cut: %w", err)
 	}
 	handler, err := saapplication.NewCutOffStatementsOnCycleHandler(saapplication.CutOffStatementsOnCycleDeps{
 		Ledger: cycles, Candidates: cycles, Arrangements: arrangements, Accounts: accounts, Moments: moments,

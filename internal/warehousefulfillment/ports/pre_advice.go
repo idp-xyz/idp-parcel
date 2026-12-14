@@ -38,7 +38,15 @@ type PreAdviceNumberIssue struct {
 	Number  domain.DocumentNumber
 }
 
-// PreAdviceNumberIssuer 在调用方的受理事务里取入库预报的单据号。issuerZone 是仓的业务时区，没登记就是零值。
+// DocumentIssuer 是一张仓配单据的开立方：开立的仓、它的业务时区（没登记就是零值）与单据所属的货主。仓的业务时区
+// 定号里的日期；规则里带了仓或货主时，它们进号、流水也按它们分开数。
+type DocumentIssuer struct {
+	Warehouse domain.WarehouseCode
+	Zone      domain.BusinessTimeZone
+	Owner     domain.OwnerAccountID
+}
+
+// PreAdviceNumberIssuer 在调用方的受理事务里取入库预报的单据号。
 //
 // 只许在确定要落预报的那一步调。答撞号时实现已把这一次从序列取过的值退回，调用方不落预报。
 // 答时区未配置时一个序列值也没动。交回错误时调用方必须回滚受理事务。
@@ -46,7 +54,7 @@ type PreAdviceNumberIssuer interface {
 	IssuePreAdviceNumber(
 		ctx context.Context,
 		tenant domain.TenantID,
-		issuerZone domain.BusinessTimeZone,
+		issuer DocumentIssuer,
 	) (PreAdviceNumberIssue, error)
 }
 

@@ -86,7 +86,7 @@ func newNumberingFixture(t *testing.T) *numberingFixture {
 	}
 	clock := &movableClock{at: numberingNow}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: book, Sequences: sequences, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: clock,
+		Catalogue: catalogue, Book: book, Sequences: sequences, Series: book, Transactions: book, Secrets: docnumber.SecretTable{}, Clock: clock,
 	})
 	if err != nil {
 		t.Fatal(err)

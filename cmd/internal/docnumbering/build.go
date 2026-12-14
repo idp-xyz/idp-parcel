@@ -55,12 +55,12 @@ func Build(db *bentopg.DB) (Components, error) {
 	if err != nil {
 		return Components{}, err
 	}
-	reader, err := docnumber.NewReader(docnumber.ReaderDeps{Catalogue: catalogue, Book: store, Secrets: store, Clock: clock})
+	reader, err := docnumber.NewReader(docnumber.ReaderDeps{Catalogue: catalogue, Book: store, Series: store, Secrets: store, Clock: clock})
 	if err != nil {
 		return Components{}, err
 	}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: store, Sequences: sequences, Transactions: store, Secrets: store, Clock: clock,
+		Catalogue: catalogue, Book: store, Sequences: sequences, Series: store, Transactions: store, Secrets: store, Clock: clock,
 	})
 	if err != nil {
 		return Components{}, err

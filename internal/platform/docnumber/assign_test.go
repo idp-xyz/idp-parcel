@@ -15,6 +15,7 @@ var utcEvening = time.Date(2026, time.November, 1, 17, 30, 0, 0, time.UTC)
 type assignerFixture struct {
 	book      *memoryBook
 	sequences *memorySequences
+	ledger    *memoryLedger
 	secrets   SecretTable
 	scope     transactionScope
 	clock     fixedClock
@@ -24,6 +25,7 @@ func newAssignerFixture() *assignerFixture {
 	return &assignerFixture{
 		book:      &memoryBook{},
 		sequences: &memorySequences{},
+		ledger:    &memoryLedger{},
 		secrets:   SecretTable{},
 		scope:     transactionScope{inside: true},
 		clock:     fixedClock{at: utcEvening},
@@ -33,7 +35,7 @@ func newAssignerFixture() *assignerFixture {
 func (fixture *assignerFixture) assigner(t *testing.T) *Assigner {
 	t.Helper()
 	assigner, err := NewAssigner(AssignerDeps{
-		Catalogue: testCatalogue(), Book: fixture.book, Sequences: fixture.sequences,
+		Catalogue: testCatalogue(), Book: fixture.book, Sequences: fixture.sequences, Series: fixture.ledger,
 		Transactions: fixture.scope, Secrets: fixture.secrets, Clock: fixture.clock,
 	})
 	if err != nil {

@@ -42,6 +42,9 @@ type IssueRequest struct {
 	Type   TypeCode
 	// IssuerTimeZone 是开立方已登记的业务时区（IANA 名）。开立方没有或没登时留空，取租户的单据编号时区。
 	IssuerTimeZone string
+	// Context 是类型声明里那几个部件此刻的取值（TypeDeclaration.Context）：开立法人、网点或仓、客户或货主的代码。
+	// 声明了的都交上；规则用没用到由编排看，调用方不必知道。
+	Context map[ContextToken]string
 	// IsUsed 答渲染出的号在本类单据里是否已被用过。调用方在同一事务内查自己的表——（租户，类型，单据号）唯一
 	// 由单据所在表担保（ADR-0355 决定八），本包不读任何单据表。
 	IsUsed func(ctx context.Context, number string) (bool, error)
@@ -91,6 +94,7 @@ type AssignerDeps struct {
 	Catalogue    *Catalogue
 	Book         RuleBook
 	Sequences    numbering.SequenceAllocator
+	Series       SeriesLedger
 	Transactions TransactionScope
 	Secrets      ScrambleSecrets
 	Clock        Clock
@@ -103,27 +107,30 @@ type Assigner struct {
 	catalogue    *Catalogue
 	book         RuleBook
 	sequences    numbering.SequenceAllocator
+	series       SeriesLedger
 	transactions TransactionScope
 	secrets      ScrambleSecrets
 	clock        Clock
 }
 
 func NewAssigner(deps AssignerDeps) (*Assigner, error) {
-	if deps.Catalogue == nil || deps.Book == nil || deps.Sequences == nil || deps.Transactions == nil || deps.Secrets == nil || deps.Clock == nil {
-		return nil, errors.New("document numbering: assigner needs a catalogue, a rule book, sequences, a transaction scope, scramble secrets and a clock")
+	if deps.Catalogue == nil || deps.Book == nil || deps.Sequences == nil || deps.Series == nil || deps.Transactions == nil || deps.Secrets == nil || deps.Clock == nil {
+		return nil, errors.New("document numbering: assigner needs a catalogue, a rule book, sequences, a series ledger, a transaction scope, scramble secrets and a clock")
 	}
 	return &Assigner{
 		catalogue:    deps.Catalogue,
 		book:         deps.Book,
 		sequences:    deps.Sequences,
+		series:       deps.Series,
 		transactions: deps.Transactions,
 		secrets:      deps.Secrets,
 		clock:        deps.Clock,
 	}, nil
 }
 
-// Assign 在调用方的开立事务内取一个号：读此刻生效的模板（租户版或产品默认）→ 定时区 → 用服务端此刻在该时区下
-// 算周期 → 经平台序列取（租户，类型代码，周期）的下一个值 → 渲染 → 经调用方的「是否已用」判撞，撞了取下一个值。
+// Assign 在调用方的开立事务内取一个号：读此刻生效的规则（租户版或产品默认）→ 定时区 → 用服务端此刻在该时区下
+// 算周期 → 按规则用到的部件定号段 → 经平台序列取（租户与号段，类型代码，周期）的下一个值 → 经号段用量册换成这条
+// 号段的流水（起始流水在这一步起作用）→ 渲染 → 经调用方的「是否已用」判撞，撞了取下一个值。
 //
 // 调用方按答案办：取到号就随单落库；答单据编号时区未配置，单据照常开立、不带号，记无号原因；答编号规则撞号或交回
 // 错误，必须让取过的流水不提交：回滚开立事务，或在取号那一步包保存点只退号（见 NumberingRuleCollision）。
@@ -146,17 +153,21 @@ func (assigner *Assigner) Assign(ctx context.Context, request IssueRequest) (Ass
 	}
 
 	now := assigner.clock.Now()
-	raw, source, err := assigner.effectiveTemplate(ctx, request.Tenant, request.Type, now)
+	rule, err := effectiveRuleOf(ctx, assigner.catalogue, assigner.book, request.Tenant, request.Type, now)
 	if err != nil {
 		return Assignment{}, err
 	}
-	// 每次取号都把生效模板再过一遍模板检查，而不是信登记那一刻的结论：平台库升级可能改了令牌的渲染，宁可在这里
+	// 每次取号都把生效规则再过一遍模板检查，而不是信登记那一刻的结论：平台库升级可能改了令牌的渲染，宁可在这里
 	// 带原因失败，也不出一个少了一段的号。
-	checked, err := checkTemplate(request.Type, raw)
+	checked, err := checkTemplate(declaration, rule.Template, rule.Check)
 	if err != nil {
 		return Assignment{}, fmt.Errorf("document numbering: effective template of %s no longer passes the template check: %w", request.Type, err)
 	}
-	result := Assignment{Source: source, Template: raw, IssuedAt: now}
+	values, err := contextValuesFor(declaration, checked.context, request.Context)
+	if err != nil {
+		return Assignment{}, err
+	}
+	result := Assignment{Source: rule.Source, Template: rule.Template, IssuedAt: now}
 
 	location, zone, found, err := assigner.issuingTimeZone(ctx, request, now)
 	if err != nil {
@@ -180,23 +191,35 @@ func (assigner *Assigner) Assign(ctx context.Context, request IssueRequest) (Ass
 		}
 	}
 
-	template := checked.template
 	at := now.In(location)
-	key := numbering.SequenceKey{Scope: request.Tenant, DocType: string(request.Type), Period: template.PeriodKey(at)}
+	series := SeriesKey{Tenant: request.Tenant, Type: request.Type, Series: seriesOf(checked.context, values), Period: checked.template.PeriodKey(at)}
+	key := numbering.SequenceKey{Scope: sequenceScope(series.Tenant, series.Series), DocType: string(series.Type), Period: series.Period}
 	for skipped := 0; skipped < MaxSkippedNumbers; skipped++ {
-		seq, err := assigner.sequences.Next(ctx, key)
+		allocated, err := assigner.sequences.Next(ctx, key)
 		if err != nil {
 			return Assignment{}, fmt.Errorf("document numbering: allocate %s/%s: %w", request.Tenant, request.Type, err)
 		}
-		number, err := render(template, request.Type, request.Tenant, secret, seq, at, nil)
+		seq, err := assigner.series.AdvanceSeries(ctx, series, allocated, rule.StartSequence, now)
+		if err != nil {
+			return Assignment{}, fmt.Errorf("document numbering: advance series of %s/%s: %w", request.Tenant, request.Type, err)
+		}
+		number, err := checked.render(request.Tenant, secret, values, seq, at, nil)
 		if err != nil {
 			return Assignment{}, fmt.Errorf("document numbering: render %s: %w", request.Type, err)
+		}
+		// 登记时按占位取值查过号可用，真号要再查一遍：开立方的代码比占位长，号就可能超出上限。超了不出号——出一个
+		// 进不了条码与录入框的号，比这一次开不出更难收拾；预览把代码最长能有几个字符说在前头（Preview.ContextRoom）。
+		if err := usableNumber(number); err != nil {
+			return Assignment{}, fmt.Errorf("document numbering: %s for this issuer: %w", request.Type, err)
 		}
 		used, err := request.IsUsed(ctx, number)
 		if err != nil {
 			return Assignment{}, fmt.Errorf("document numbering: check whether %s is used: %w", number, err)
 		}
 		if !used {
+			if err := assigner.series.RecordIssuedNumber(ctx, series, number); err != nil {
+				return Assignment{}, fmt.Errorf("document numbering: record issued number %s: %w", number, err)
+			}
 			result.Outcome, result.Number, result.Skipped = NumberAssigned, number, skipped
 			return result, nil
 		}
@@ -205,21 +228,30 @@ func (assigner *Assigner) Assign(ctx context.Context, request IssueRequest) (Ass
 	return result, nil
 }
 
-// effectiveTemplate 读 at 时刻生效的模板原文：租户在册的那一版，没有就是产品默认。
-func (assigner *Assigner) effectiveTemplate(ctx context.Context, tenant string, code TypeCode, at time.Time) (string, RuleSource, error) {
-	return effectiveTemplate(ctx, assigner.catalogue, assigner.book, tenant, code, at)
+// effectiveRule 是一类单据在某一刻生效的规则：模板、起始流水与校验位算法，外加它出自哪里。
+type effectiveRule struct {
+	Template      string
+	StartSequence int64
+	Check         CheckAlgorithm
+	Source        RuleSource
 }
 
-func effectiveTemplate(ctx context.Context, catalogue *Catalogue, book RuleBook, tenant string, code TypeCode, at time.Time) (string, RuleSource, error) {
+// effectiveRuleOf 读 at 时刻生效的规则：租户在册的那一版，没有就是产品默认——默认模板、从 1 数起、不带校验位。
+func effectiveRuleOf(ctx context.Context, catalogue *Catalogue, book RuleBook, tenant string, code TypeCode, at time.Time) (effectiveRule, error) {
 	version, found, err := book.EffectiveRuleVersion(ctx, tenant, code, at)
 	if err != nil {
-		return "", "", fmt.Errorf("document numbering: read effective rule of %s: %w", code, err)
+		return effectiveRule{}, fmt.Errorf("document numbering: read effective rule of %s: %w", code, err)
 	}
 	if !found {
 		declaration, _ := catalogue.Declaration(code)
-		return declaration.DefaultTemplate, SourceProductDefault, nil
+		return effectiveRule{Template: declaration.DefaultTemplate, StartSequence: MinStartSequence, Check: CheckNone, Source: SourceProductDefault}, nil
 	}
-	return version.Template, SourceTenantRule, nil
+	return effectiveRule{
+		Template:      version.Template,
+		StartSequence: normalizedStart(version.StartSequence),
+		Check:         normalizedCheck(version.CheckAlgorithm),
+		Source:        SourceTenantRule,
+	}, nil
 }
 
 // issuingTimeZone 定日期所用的时区：开立方交来的业务时区，没有就取租户此刻生效的单据编号时区；都没有答 found=false。

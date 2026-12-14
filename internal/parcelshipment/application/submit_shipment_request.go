@@ -560,7 +560,7 @@ func (handler *SubmitShipmentRequestHandler) issueDocumentNumber(
 	identity domain.SourceIdentity,
 	request domain.ShipmentRequest,
 ) (domain.ShipmentRequest, error) {
-	issue, err := handler.numbers.IssueShipmentDocumentNumber(ctx, identity.TenantID())
+	issue, err := handler.numbers.IssueShipmentDocumentNumber(ctx, identity.TenantID(), identity.CustomerAccountID())
 	if err != nil {
 		return domain.ShipmentRequest{}, fmt.Errorf("issue shipment document number: %w", err)
 	}

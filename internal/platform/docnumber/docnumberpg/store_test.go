@@ -28,6 +28,8 @@ var declarations = []docnumber.TypeDeclaration{
 	{Code: "MONTHLY_DOC", DefaultTemplate: "M{yyyy}{mm}-{seq:4}", DateTimeZone: docnumber.DateTimeZoneFromTenant},
 	{Code: "YEARLY_DOC", DefaultTemplate: "Y{yyyy}-{seq:4}", DateTimeZone: docnumber.DateTimeZoneFromTenant},
 	{Code: "CONTINUOUS_DOC", DefaultTemplate: "C{seq:6}", DateTimeZone: docnumber.DateTimeZoneFromTenant},
+	{Code: "SITE_DOC", DefaultTemplate: "S{yyyy}{mm}-{seq:4}", DateTimeZone: docnumber.DateTimeZoneFromTenant,
+		Context: []docnumber.ContextToken{docnumber.ContextSite}},
 }
 
 type movableClock struct {
@@ -79,12 +81,12 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reader, err := docnumber.NewReader(docnumber.ReaderDeps{Catalogue: catalogue, Book: store, Secrets: secrets, Clock: clock})
+	reader, err := docnumber.NewReader(docnumber.ReaderDeps{Catalogue: catalogue, Book: store, Series: store, Secrets: secrets, Clock: clock})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assigner, err := docnumber.NewAssigner(docnumber.AssignerDeps{
-		Catalogue: catalogue, Book: store, Sequences: sequences, Transactions: store, Secrets: secrets, Clock: clock,
+		Catalogue: catalogue, Book: store, Sequences: sequences, Series: store, Transactions: store, Secrets: secrets, Clock: clock,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -362,6 +364,169 @@ func TestStoreWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	}
 	if err := store.RequireTransaction(t.Context()); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务时 RequireTransaction 应返回 ErrTransactionRequired，实得：%v", err)
+	}
+	series := docnumber.SeriesKey{Tenant: tenant, Type: "DAILY_DOC", Period: "20260101"}
+	if _, err := store.AdvanceSeries(t.Context(), series, 1, 1, at); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务推进号段应返回 ErrTransactionRequired，实得：%v", err)
+	}
+	if err := store.RecordIssuedNumber(t.Context(), series, "D20260101-0001"); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务记号应返回 ErrTransactionRequired，实得：%v", err)
+	}
+}
+
+func (f fixture) registerVersion(t *testing.T, command docnumber.RegisterRuleCommand) docnumber.RuleRegistration {
+	t.Helper()
+	command.Tenant, command.RegisteredBy = tenant, "SYN-TEST"
+	var result docnumber.RuleRegistration
+	err := f.db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+		registered, err := f.registrar.RegisterRule(ctx, command)
+		result = registered
+		return err
+	})
+	if err != nil {
+		t.Fatalf("register rule: %v", err)
+	}
+	return result
+}
+
+func (f fixture) issueAt(t *testing.T, code docnumber.TypeCode, site string) docnumber.Assignment {
+	t.Helper()
+	var assignment docnumber.Assignment
+	err := f.db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+		assigned, err := f.assigner.Assign(ctx, docnumber.IssueRequest{
+			Tenant: tenant, Type: code, IsUsed: neverUsed,
+			Context: map[docnumber.ContextToken]string{docnumber.ContextSite: site},
+		})
+		assignment = assigned
+		return err
+	})
+	if err != nil {
+		t.Fatalf("issue %s at %s: %v", code, site, err)
+	}
+	return assignment
+}
+
+// Covers: 起始流水与校验位落在规则版本上——登记带着它们存下、读回；本周期流水不到起始流水就跳到它，调低之后不回头；
+// 校验位随号出；同一生效时刻改一格起始流水就不再是重放。回滚的开立不留用量。
+func TestStartSequenceAndCheckDigitTravelWithTheRuleVersion(t *testing.T) {
+	f := newFixture(t)
+	f.registerZone(t, tenant, "Asia/Shanghai")
+
+	if first := f.issue(t, tenant, "MONTHLY_DOC"); first.Number != "M202611-0001" {
+		t.Fatalf("default: %s", first.Number)
+	}
+	command := docnumber.RegisterRuleCommand{
+		Type: "MONTHLY_DOC", Template: "M{yyyy}{mm}-{seq:4}{check}", StartSequence: 500, CheckAlgorithm: docnumber.CheckMod10,
+		EffectiveFrom: f.clock.Now().Add(-time.Minute),
+	}
+	registered := f.registerVersion(t, command)
+	if registered.Outcome != docnumber.VersionRegistered || registered.Version.StartSequence != 500 || registered.Version.CheckAlgorithm != docnumber.CheckMod10 {
+		t.Fatalf("register: %+v", registered)
+	}
+	if replay := f.registerVersion(t, command); replay.Outcome != docnumber.VersionExisting {
+		t.Fatalf("replay: %+v", replay)
+	}
+	changed := command
+	changed.StartSequence = 501
+	if taken := f.registerVersion(t, changed); taken.Outcome != docnumber.EffectiveFromTaken || taken.Version.StartSequence != 500 {
+		t.Fatalf("a different start at the same moment: %+v", taken)
+	}
+
+	// 校验位按号里的数字算：2026110500 的 GS1 模 10 校验位是 9，2026110501 的是 6。
+	lifted, next := f.issue(t, tenant, "MONTHLY_DOC"), f.issue(t, tenant, "MONTHLY_DOC")
+	if lifted.Number != "M202611-05009" || next.Number != "M202611-05016" {
+		t.Fatalf("lifted to the start with a check digit: %s %s", lifted.Number, next.Number)
+	}
+
+	lower := docnumber.RegisterRuleCommand{Type: "MONTHLY_DOC", Template: "M{yyyy}{mm}-{seq:4}", StartSequence: 1, EffectiveFrom: f.clock.Now()}
+	f.registerVersion(t, lower)
+	if onward := f.issue(t, tenant, "MONTHLY_DOC"); onward.Number != "M202611-0502" {
+		t.Fatalf("a lower start must not send the sequence backwards: %s", onward.Number)
+	}
+
+	failure := errors.New("the issuing transaction fails")
+	err := f.db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+		if _, err := f.assigner.Assign(ctx, docnumber.IssueRequest{Tenant: tenant, Type: "MONTHLY_DOC", IsUsed: neverUsed}); err != nil {
+			return err
+		}
+		return failure
+	})
+	if !errors.Is(err, failure) {
+		t.Fatalf("rollback: %v", err)
+	}
+
+	view, err := f.reader.Read(t.Context(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, typeView := range view.Types {
+		if typeView.Declaration.Code != "MONTHLY_DOC" {
+			continue
+		}
+		if typeView.StartSequence != 1 || typeView.CheckAlgorithm != docnumber.CheckNone || len(typeView.Versions) != 2 ||
+			typeView.Versions[0].StartSequence != 500 || typeView.Versions[0].CheckAlgorithm != docnumber.CheckMod10 {
+			t.Fatalf("view: %+v", typeView)
+		}
+		if len(typeView.Usage) != 1 || typeView.Usage[0].LastSequence != 502 || typeView.Usage[0].LastNumber != "M202611-0502" ||
+			typeView.Usage[0].Period != "202611" || typeView.CurrentPeriod != "202611" {
+			t.Fatalf("usage should stop at the last committed number: %+v", typeView.Usage)
+		}
+	}
+}
+
+// Covers: 分号段——规则用到网点时每个网点各数各的流水、各有一行用量；并发在同一个网点上取号不撞。
+func TestSeriesSplitByTheContextTokenCountSeparately(t *testing.T) {
+	f := newFixture(t)
+	f.registerZone(t, tenant, "Asia/Shanghai")
+	f.registerVersion(t, docnumber.RegisterRuleCommand{
+		Type: "SITE_DOC", Template: "S-{site}-{yyyy}{mm}-{seq:4}", EffectiveFrom: f.clock.Now().Add(-time.Minute),
+	})
+
+	for _, want := range []struct{ site, number string }{
+		{"SYN-A", "S-SYN-A-202611-0001"}, {"SYN-B", "S-SYN-B-202611-0001"}, {"SYN-A", "S-SYN-A-202611-0002"},
+	} {
+		if got := f.issueAt(t, "SITE_DOC", want.site); got.Number != want.number {
+			t.Fatalf("site %s: got %s, want %s", want.site, got.Number, want.number)
+		}
+	}
+
+	const workers = 12
+	numbers := make([]string, workers)
+	var group sync.WaitGroup
+	for index := range workers {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			numbers[index] = f.issueAt(t, "SITE_DOC", "SYN-C").Number
+		}()
+	}
+	group.Wait()
+	sort.Strings(numbers)
+	for index, number := range numbers {
+		if want := fmt.Sprintf("S-SYN-C-202611-%04d", index+1); number != want {
+			t.Fatalf("concurrent numbers on one site: %v", numbers)
+		}
+	}
+
+	view, err := f.reader.Read(t.Context(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := map[string]int64{}
+	for _, typeView := range view.Types {
+		if typeView.Declaration.Code != "SITE_DOC" {
+			continue
+		}
+		for _, row := range typeView.Usage {
+			values := docnumber.SeriesValues(row.Series)
+			if len(values) != 1 || values[0].Token != docnumber.ContextSite {
+				t.Fatalf("series: %+v", row)
+			}
+			last[values[0].Value] = row.LastSequence
+		}
+	}
+	if len(last) != 3 || last["SYN-A"] != 2 || last["SYN-B"] != 1 || last["SYN-C"] != workers {
+		t.Fatalf("usage per site: %v", last)
 	}
 }
 

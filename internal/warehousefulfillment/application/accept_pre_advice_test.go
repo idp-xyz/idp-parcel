@@ -631,7 +631,7 @@ type fakePreAdviceNumbers struct {
 	calls   atomic.Int32
 }
 
-func (fake *fakePreAdviceNumbers) IssuePreAdviceNumber(context.Context, domain.TenantID, domain.BusinessTimeZone) (ports.PreAdviceNumberIssue, error) {
+func (fake *fakePreAdviceNumbers) IssuePreAdviceNumber(context.Context, domain.TenantID, ports.DocumentIssuer) (ports.PreAdviceNumberIssue, error) {
 	fake.calls.Add(1)
 	switch fake.outcome {
 	case ports.PreAdviceNumberTimeZoneNotConfigured:
