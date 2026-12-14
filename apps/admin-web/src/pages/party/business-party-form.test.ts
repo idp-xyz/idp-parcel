@@ -8,6 +8,7 @@ import {
   emptyBusinessPartyDraft,
   identificationChanged,
   identificationDraftOf,
+  identityCorrectionBasisOf,
   identityCorrectionChanges,
   registeredNumbersChanged,
   suggestedBusinessPartyRevision,
@@ -203,4 +204,7 @@ test('identityCorrectionChanges 只列有改动的格', () => {
     { field: '注册号', before: 'A 1；B 2', after: 'A 1' },
     { field: '外部系统编码', before: 'ERP · CUSTOMER C-1', after: '' },
   ]);
+  // 来源单据的自动写法点出改了哪几格；没有改动时只有那半句。
+  equal(identityCorrectionBasisOf(identityCorrectionChanges(row, '合成代理七号', corrected)), '更正登记信息：名称、注册号、外部系统编码');
+  equal(identityCorrectionBasisOf([]), '更正登记信息');
 });

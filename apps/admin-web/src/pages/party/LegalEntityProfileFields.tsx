@@ -67,7 +67,10 @@ export function LegalEntityProfileFields({
   groups?: readonly ProfileFieldGroupId[];
   /** 这几组不画自己的标题：调用方已经把同一个标题摆成了卡头（往来单位的编辑态），再画一遍就是上下两行同一个词。 */
   hideTitleOf?: readonly ProfileFieldGroupId[];
-  /** 往来单位资料（ADR-0369）各项都可缺：注册地址不标必填，地址组的说明也换一句。法人资料不给。 */
+  /**
+   * 往来单位资料（ADR-0369）给它：各项都可缺，注册地址不标必填，地址组的说明换一句；收款账户说的是对方的账户、不是印在
+   * 我方单据上的，那一句说明也换。法人资料不给。
+   */
   registeredAddressOptional?: boolean;
   /** 监管登记号的类型候选按哪个国家 / 地区取；不给按注册地址国家。往来单位带注册国家时由调用方交它。 */
   taxNumberCountry?: string;
@@ -428,7 +431,11 @@ export function LegalEntityProfileFields({
       <FormGroup
         title="收款账户"
         titleHidden={titleHidden('bankAccounts')}
-        description={`对账单与发票上印的我方银行账户，可按币种登记多个；同一币种有几个时，单据上先用勾了默认的那一个。币种只说这个账户收哪种钱，不决定结算币种，只列已启用的，要用别的${enableCurrenciesHint}。`}
+        description={
+          registeredAddressOptional
+            ? `对方收款用的银行账户，对账与出付款指令时用，可按币种登记多个；同一币种有几个时先用勾了默认的那一个。币种只说这个账户收哪种钱，不决定结算币种，只列已启用的，要用别的${enableCurrenciesHint}。`
+            : `对账单与发票上印的我方银行账户，可按币种登记多个；同一币种有几个时，单据上先用勾了默认的那一个。币种只说这个账户收哪种钱，不决定结算币种，只列已启用的，要用别的${enableCurrenciesHint}。`
+        }
       >
         <div className="md:col-span-2 space-y-2">
           {draft.bankAccounts.map((row, index) => (

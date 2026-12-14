@@ -5,10 +5,12 @@ import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { primaryActionClass } from '../../components/primary-action';
-import { BusinessPartyEditShell, type EditSlots } from './BusinessPartyEditShell';
 import { BusinessPartyIdentityEditMode } from './BusinessPartyIdentityEditMode';
 import { partyLiveRelationshipsOf, partyTileKindOf } from './business-parties-workbench';
-import { closesTabOnExit, peekEditOrigin, takeEditOrigin, type EditOrigin } from './business-party-edit-origin';
+import { closesTabOnExit, peekEditOrigin, profileEditTabOf, takeEditOrigin, type EditOrigin } from './business-party-edit-origin';
+import { BusinessPartyAside } from './BusinessPartyAside';
+import { PartyTile } from './party-role-visuals';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { PartyRelationshipRegistrationForm } from './PartyRelationshipRegistrationForm';
 import { DetailPageTemplate, type DetailMeta, type TemplateViewState, type WorkspaceTabId } from '../../templates';
 import { moduleInfoById } from '../../navigation';
@@ -28,7 +30,7 @@ import { StatusPill } from '../../components/StatusPill';
 import { businessPartyRevisionHistoryNote, businessPartyRevisionTimeline } from './business-party-revisions';
 import { BusinessPartyBanners, BusinessPartyMoreMenu, businessPartyHasBanners } from './BusinessPartyHeaderParts';
 import { usePartyRelationships } from './use-party-relationships';
-import { PartyOverviewSection, usePartyOverviewCount } from './PartyOverviewSection';
+import { PartyOverviewSection, usePartyOverviewStates } from './PartyOverviewSection';
 import { RevisionHistorySection, type RevisionHistoryRegister } from './RevisionHistorySection';
 import { Instant } from './detail-primitives';
 import { RefText } from './copy-affordance';
@@ -42,8 +44,6 @@ import {
   ourCompanyProfileNote,
   useBusinessPartyProfiles,
 } from './BusinessPartyProfileSection';
-import type { AnswerQuery } from '../../query/answers';
-import type { BusinessPartyProfileRevisionListResponseBody } from './api';
 import { useRegistryWriteGrant } from '../use-operator-grants';
 import { entryHint } from '../operator-grants';
 
@@ -64,23 +64,14 @@ export const businessPartyRevisionHistory: RevisionHistoryRegister<BusinessParty
   noteOf: businessPartyRevisionHistoryNote,
 };
 
-/** 「资料版本」分区折起时标题后那一句：此刻是第几版，或还没有。 */
-function profileVersionsSummary(query: AnswerQuery<BusinessPartyProfileRevisionListResponseBody>, partyId: string): string | undefined {
-  const { record, body } = effectiveProfileOf(query, partyId);
-  if (body === null) return undefined;
-  if (record) return `当前第 ${record.revision} 版`;
-  return body.revisions.length ? '尚无生效版本' : '未登记';
-}
-
 function muted(text: string): ReactNode {
   return <span className="text-idpxyz-breadcrumb">{text}</span>;
 }
 
-// 版式照公司主体对象页（票 business-parties-object-page/01）：头区一行元信息、不摆大指标卡；分区走共用模板的固定签——「概要」是
-// 往来单位资料（ADR-0369）的读出与技术详情，「联系人」「资料版本」读同一份资料修订链（我方公司不摆，资料登在公司主体上），
-// 「登记记录」是身份修订链，「关联」是全景（合作关系、客户账户、公司主体、供应商协议、结算政策）。
-// 身份这一层（名称、编码、识别信息、状态、生效与登记版次）只在头区出现一次，与右栏头区同一份（票 business-party-ux/03）；
-// 当前来源单据在「登记记录」折起时的摘要里，排查用的标识与依据收进技术详情。
+// 版式照公司主体对象页：头区一行元信息、不摆大指标卡；分签走共用模板的固定签——「概要」是往来单位资料（ADR-0369）的读出与
+// 技术详情，「联系人」「资料版本」读同一份资料修订链（我方公司不摆，资料登在公司主体上），「登记记录」是身份修订链，「关联」是
+// 全景（合作关系、客户账户、公司主体、供应商协议、结算政策）。
+// 身份这一层（名称、编码、识别信息、状态、生效与登记版次）只在头区出现一次，与右栏头区同一份；排查用的标识与依据收进技术详情。
 
 function buildMeta(row: BusinessPartyRecord, related: number | undefined, identification: DetailMeta[]): DetailMeta[] {
   return [
@@ -134,9 +125,15 @@ function viewStateOf(
 
 /**
  * 参与方对象页（`#/business-parties/<参与方标识>`）。结构同工作台详情栏（BusinessPartyDetailPanel）。关系册答案由列表页
- * 持有、传进来（与关系册同一份），全景区不另取。签由本页记、经模板的受控签口交进去，与法人对象页同一做法。
- * 按分区版式摆（票 company-subject-ux/13；版式对齐公司主体，票 business-parties-object-page/01）：概要、登记记录、关联一页纵排，
- * 登记记录默认折起——修订链要取数，折着时标题后显当前第几版与来源单据。
+ * 持有、传进来（与关系册同一份），全景区不另取。
+ *
+ * 与公司主体对象页同一副骨架（LegalEntityDetailPage）：概要、联系人、资料版本、登记记录、关联各是一签，一次只显一签；宽屏上
+ * 带右栏，把「找谁」与「和我们有哪些往来」提到首屏。
+ *
+ * 两个编辑态都住在这一页里、由地址上的键决定（调用方判好传进来）：「更新资料」把概要签的卡换成可填的、联系人签换成表单的
+ * 联系人那一组，两签合起来是一张表单、一起存；「更正登记信息」把概要签换成单位身份那一张卡。「保存 / 取消」钉在模板的页脚
+ * 动作条，保存前的核对是一个对话框；页头的动作收起——一次只有一个编辑态。别的签照常能看，概要与联系人两签这时不随切签卸载。
+ * 不是模态，所以「返回列表」与表单里的站内链接要离开时先问一句。
  */
 export function BusinessPartyDetailPage({
   partyId,
@@ -185,14 +182,19 @@ export function BusinessPartyDetailPage({
   roles: readonly string[];
 }) {
   const ours = pinned === true;
-  const [tab, setTab] = useState<WorkspaceTabId>('summary');
+  const [tab, setTab] = useTabViewState<WorkspaceTabId>('business-party.object-tab', 'summary');
   // 这家单位名下的合作关系按它筛着读（party-relationships-of.ts），不从整册的第一页里挑；整册的那一页只给登记表单建议修订号。
   const ownRelationships = usePartyRelationships(partyId);
   const retryAllRelationships = () => {
     retryRelationships();
     ownRelationships.retry();
   };
-  const related = usePartyOverviewCount(partyId, ownRelationships.answer);
+  // 全景各段一页只读一次：签上的合计、右栏的合作关系与「关联」签用同一批缓存的读口。任一段还没答出或答不出，合计就是
+  // undefined——签上不显数，不拿半截数冒充总数。
+  const overview = usePartyOverviewStates(partyId, ownRelationships.answer);
+  const related = Object.values(overview).every((state) => state.kind === 'answered')
+    ? Object.values(overview).reduce((total, state) => total + (state.kind === 'answered' ? state.rows.length : 0), 0)
+    : undefined;
   // 停用对话框说明里「名下还有几段在用的合作关系」的数取读口在这一行上答的（与工作台右栏同一个数）；行还没读到是 null。
   const liveRelationships = row === null ? null : partyLiveRelationshipsOf(row).live;
   const identificationMeta = useBusinessPartyIdentificationMeta(row);
@@ -222,9 +224,7 @@ export function BusinessPartyDetailPage({
   // 往来单位资料（ADR-0369）：概要、联系人与资料版本几处读同一份修订链。我方公司的资料在公司主体上，不读；法人册答出之前
   // 也先不读，免得先发一笔再认出是我方公司。
   const profiles = useBusinessPartyProfiles(partyId, false, pinned === false);
-  // 编辑态（票 business-party-edit-mode/02 定了它住在对象页的地址上；版式是票 business-party-redesign/11 的）：这一页换成编辑
-  // 外壳（BusinessPartyEditShell）——页头、分段的表单、底部固定的动作条，只读时的各分区都不摆。不是模态，离开前有没提交的
-  // 输入先问一句。
+  // 编辑态住在对象页的地址上；一次只开一个，「更正登记信息」在先。不是模态，离开前有没提交的输入先问一句。
   const editing = identityEditing && mayWrite && takesRevisions;
   const editingProfile = profileEditing && !identityEditing && mayWrite && takesRevisions && !ours;
   const anyEditing = editing || editingProfile;
@@ -246,11 +246,18 @@ export function BusinessPartyDetailPage({
   const leaveTo = origin === null ? undefined : closesTabOnExit(origin) ? onBackClosingTab : onBack;
   // `then` 是退出后还要去的地方（表单里的站内链接）；没给就按来处走。
   const exitEditing = (then?: () => void) => (editingProfile ? onExitProfileEdit(then ?? leaveTo) : onExitIdentityEdit(then ?? leaveTo));
-  // 外壳留给表单的三个槽位：页头右端的标记、锚点列、底部的动作条。
-  const [tagSlot, setTagSlot] = useState<HTMLElement | null>(null);
-  const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
+  // 模板留给表单的三个槽位：页脚动作条、联系人签（装表单的联系人那一组）、右栏（装「本次修改」）。
   const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
-  const slots: EditSlots = { tag: tagSlot, nav: navSlot, footer: footerSlot };
+  const [contactsSlot, setContactsSlot] = useState<HTMLElement | null>(null);
+  const [changesSlot, setChangesSlot] = useState<HTMLElement | null>(null);
+  // 进编辑态先落到表单所在的签：人可能正停在「关联」上点的页头按钮，或带着编辑键的地址进来。从名录右栏卡头进来的落到
+  // 那一段所在的签（联系人那一段在联系人签）。
+  const editEntryTab: WorkspaceTabId = editingProfile && origin?.section ? profileEditTabOf(origin.section) : 'summary';
+  useEffect(() => {
+    if (anyEditing) setTab(editEntryTab);
+    // 只在进出编辑态的那一下换签：之后人自己切到别的签看一眼，不该被拉回来。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyEditing]);
   const [unsaved, setUnsaved] = useState(false);
   // 要确认才做的那件事（放弃编辑态、放弃关系登记、离开）；null 即没在问。
   const [confirming, setConfirming] = useState<(() => void) | null>(null);
@@ -309,59 +316,10 @@ export function BusinessPartyDetailPage({
     />
   );
 
-  if (anyEditing && row) {
-    return (
-      <>
-        <BusinessPartyEditShell
-          row={row}
-          tileKind={partyTileKindOf(ours, roles)}
-          label={editingProfile ? '更新资料' : '更正登记信息'}
-          onTagSlot={setTagSlot}
-          onNavSlot={setNavSlot}
-          onFooterSlot={setFooterSlot}
-        >
-          {editingProfile ? (
-            <BusinessPartyProfileEditMode
-              key={row.partyId}
-              partyId={row.partyId}
-              registrationCountry={row.identityLayerRegistered ? row.registrationCountry : undefined}
-              slots={slots}
-              initialSection={origin?.section ?? null}
-              onLanded={(sent) => {
-                addToast({ type: 'success', title: `资料已更新${sent ? `，登记为第 ${sent.revision} 版` : ''}` });
-                setUnsaved(false);
-                exitEditing();
-              }}
-              onUnsavedChange={setUnsaved}
-              onCancel={() => (unsaved ? setConfirming(() => () => exitEditing()) : exitEditing())}
-              onRequestLeave={(href) => {
-                const leave = () => exitEditing(() => (window.location.hash = href));
-                if (unsaved) setConfirming(() => leave);
-                else leave();
-              }}
-            />
-          ) : (
-            <BusinessPartyIdentityEditMode
-              key={row.partyId}
-              row={row}
-              ours={ours}
-              knownParties={knownParties}
-              slots={slots}
-              onLanded={(sent) => {
-                addToast({ type: 'success', title: `登记信息已更正${sent ? `，登记为${updateOrdinalLabel(Number(sent.revision))}` : ''}` });
-                setUnsaved(false);
-                retry();
-                exitEditing();
-              }}
-              onUnsavedChange={setUnsaved}
-              onCancel={() => (unsaved ? setConfirming(() => () => exitEditing()) : exitEditing())}
-            />
-          )}
-        </BusinessPartyEditShell>
-        {confirmDialog}
-      </>
-    );
-  }
+  const contacts = row && !ours ? effectiveProfileOf(profiles, row.partyId) : null;
+  const profileVersionCount = contacts?.body ? contacts.body.revisions.length : undefined;
+  const contactCount = contacts?.body ? (contacts.record?.contacts.length ?? 0) : undefined;
+  const requestCancel = () => (unsaved ? setConfirming(() => () => exitEditing()) : exitEditing());
 
   return (
     <>
@@ -369,6 +327,23 @@ export function BusinessPartyDetailPage({
       title={info.title}
       identifier={row?.partyName ?? partyId}
       status={row ? <StatusPill code={row.status} /> : undefined}
+      avatar={row ? <PartyTile kind={partyTileKindOf(ours, roles)} /> : undefined}
+      aside={
+        row ? (
+          editingProfile ? (
+            <div ref={setChangesSlot} />
+          ) : editing ? undefined : (
+            <BusinessPartyAside
+              ours={ours}
+              contacts={contacts?.body ? (contacts.record?.contacts ?? []) : undefined}
+              relationships={overview.relationships}
+              activeTab={tab}
+              onShowTab={setTab}
+            />
+          )
+        ) : undefined
+      }
+      footer={anyEditing ? <div ref={setFooterSlot} /> : undefined}
       headerActions={
         <>
           {row && !anyEditing ? (
@@ -399,7 +374,11 @@ export function BusinessPartyDetailPage({
             size="sm"
             className="type-body text-idpxyz-breadcrumb"
             onClick={() => {
-              if (registeringRelationship && relationshipUnsaved) setConfirming(() => onBack);
+              if (anyEditing) {
+                const leave = () => exitEditing(onBack);
+                if (unsaved) setConfirming(() => leave);
+                else leave();
+              } else if (registeringRelationship && relationshipUnsaved) setConfirming(() => onBack);
               else onBack();
             }}
           >
@@ -431,49 +410,94 @@ export function BusinessPartyDetailPage({
       tabs={
         row
           ? [
-              ...(anyEditing
-                ? []
-                : [
-                    {
-                      id: 'summary' as const,
-                      content: (
-                        <section className="bg-idpxyz-bg p-5">
-                          {ours ? (
-                            <p className="type-value leading-6 text-idpxyz-breadcrumb">{ourCompanyProfileNote}</p>
-                          ) : (
-                            <BusinessPartyProfileReadout
-                              partyId={row.partyId}
-                              query={profiles}
-                              registrationCountry={row.identityLayerRegistered ? row.registrationCountry : undefined}
-                              roles={roles}
-                              takesRevisions={takesRevisions}
-                              onUpdate={profileUpdate}
-                            />
-                          )}
-                          <TechnicalDetails className="mt-4" rows={technicalRowsOf(row)} />
-                        </section>
-                      ),
-                    },
-                  ]),
-              ...(ours || anyEditing
-                ? []
-                : [
-                    {
-                      id: 'contacts' as const,
-                      content: (
-                        <section className="bg-idpxyz-bg p-5">
-                          <BusinessPartyContactsReadout partyId={row.partyId} query={profiles} takesRevisions={takesRevisions} onUpdate={profileUpdate} />
-                        </section>
-                      ),
-                    },
-                  ]),
+              {
+                id: 'summary' as const,
+                // 编辑时这一签不随切签卸载：人去「关联」「资料版本」查一眼再回来，填了一半的表单还在。
+                keepMounted: anyEditing,
+                content: editing ? (
+                  <section className="bg-idpxyz-bg p-5" aria-label="更正登记信息">
+                    <BusinessPartyIdentityEditMode
+                      key={row.partyId}
+                      row={row}
+                      ours={ours}
+                      knownParties={knownParties}
+                      footerSlot={footerSlot}
+                      onLanded={(sent) => {
+                        addToast({ type: 'success', title: `登记信息已更正${sent ? `，登记为${updateOrdinalLabel(Number(sent.revision))}` : ''}` });
+                        setUnsaved(false);
+                        retry();
+                        exitEditing();
+                      }}
+                      onUnsavedChange={setUnsaved}
+                      onCancel={requestCancel}
+                    />
+                  </section>
+                ) : editingProfile ? (
+                  <section className="bg-idpxyz-bg p-5" aria-label="更新资料">
+                    <BusinessPartyProfileEditMode
+                      key={row.partyId}
+                      partyId={row.partyId}
+                      registrationCountry={row.identityLayerRegistered ? row.registrationCountry : undefined}
+                      footerSlot={footerSlot}
+                      contactsSlot={contactsSlot}
+                      changesSlot={changesSlot}
+                      onShowTab={setTab}
+                      initialSection={origin?.section ?? null}
+                      onLanded={(sent) => {
+                        addToast({ type: 'success', title: `资料已更新${sent ? `，登记为第 ${sent.revision} 版` : ''}` });
+                        setUnsaved(false);
+                        exitEditing();
+                      }}
+                      onUnsavedChange={setUnsaved}
+                      onRequestLeave={(href) => {
+                        if (href === null) return requestCancel();
+                        const leave = () => exitEditing(() => (window.location.hash = href));
+                        if (unsaved) setConfirming(() => leave);
+                        else leave();
+                      }}
+                    />
+                  </section>
+                ) : (
+                  <section className="bg-idpxyz-bg p-5">
+                    {ours ? (
+                      <p className="type-value leading-6 text-idpxyz-breadcrumb">{ourCompanyProfileNote}</p>
+                    ) : (
+                      <BusinessPartyProfileReadout
+                        partyId={row.partyId}
+                        query={profiles}
+                        registrationCountry={row.identityLayerRegistered ? row.registrationCountry : undefined}
+                        roles={roles}
+                        takesRevisions={takesRevisions}
+                        onUpdate={profileUpdate}
+                      />
+                    )}
+                    <TechnicalDetails className="mt-4" rows={technicalRowsOf(row)} />
+                  </section>
+                ),
+              },
               ...(ours
                 ? []
                 : [
                     {
+                      id: 'contacts' as const,
+                      count: contactCount,
+                      // 编辑时不随切签卸载：槽位得一直在，表单的联系人那一组才有处落。
+                      keepMounted: editingProfile,
+                      content: (
+                        <section className="bg-idpxyz-bg p-5">
+                          {editingProfile ? (
+                            // 「更新资料」时表单的联系人那一组落在这里——查看时在哪一签，改的时候就在哪一签。限宽：一位联系人
+                            // 点开是两列的格，撑满宽屏的话一格有八百多像素。
+                            <div ref={setContactsSlot} className="max-w-[60rem]" />
+                          ) : (
+                            <BusinessPartyContactsReadout partyId={row.partyId} query={profiles} takesRevisions={takesRevisions} onUpdate={profileUpdate} />
+                          )}
+                        </section>
+                      ),
+                    },
+                    {
                       id: 'profile-versions' as const,
-                      collapsed: true,
-                      summary: profileVersionsSummary(profiles, row.partyId),
+                      count: profileVersionCount,
                       content: (
                         <section className="bg-idpxyz-bg p-5">
                           <BusinessPartyProfileVersions partyId={row.partyId} query={profiles} takesRevisions={takesRevisions} onUpdate={profileUpdate} />
@@ -482,13 +506,7 @@ export function BusinessPartyDetailPage({
                     },
                   ]),
               {
-                id: 'identity-revisions',
-                collapsed: true,
-                summary: (
-                  <>
-                    当前{updateOrdinalLabel(row.revision)} · 来源单据 <span className="font-mono">{row.basis}</span>
-                  </>
-                ),
+                id: 'identity-revisions' as const,
                 content: (
                   <section className="bg-idpxyz-bg p-5">
                     <RevisionHistorySection register={businessPartyRevisionHistory} subjectId={row.partyId} revision={row.revision} />
@@ -496,10 +514,8 @@ export function BusinessPartyDetailPage({
                 ),
               },
               {
-                id: 'related',
+                id: 'related' as const,
                 count: related,
-                // 默认展开：来往来单位对象页多半就是要看它和我们有哪些往来。
-                collapsed: false,
                 content: (
                   <section className="bg-idpxyz-bg p-5">
                     <PartyOverviewSection
@@ -520,7 +536,7 @@ export function BusinessPartyDetailPage({
       }
       activeTab={tab}
       onActiveTabChange={setTab}
-      layout="sections"
+      contentWidth="fluid"
       viewState={viewState}
     />
     {confirmDialog}

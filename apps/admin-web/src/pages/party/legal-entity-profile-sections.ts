@@ -149,7 +149,7 @@ const changeVerbs: Record<Exclude<ProfileChangeKind, 'unchanged'>, string> = { a
  * 最多点三处，其余并成「等 N 处」：来源单据是一行字，不是变更日志，整份差异在版本历史里。什么都没改时写「尚无改动」——
  * 那时保存钮是禁用的（票 06），这一句只是让人看见格里为什么还空着。
  */
-export function profileSectionBasisOf(section: ProfileSection, comparison: ProfileComparison): string {
+export function profileSectionBasisOf(section: Pick<ProfileSection, 'title' | 'changeGroups'>, comparison: ProfileComparison): string {
   const entries = new Map<string, { label: string; kinds: Set<ProfileChangeKind> }>();
   for (const field of comparison.fields) {
     if (field.kind === 'unchanged' || !section.changeGroups.includes(field.group)) continue;

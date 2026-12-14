@@ -10,6 +10,7 @@ import {
   businessPartyProfileMissingFields,
   businessPartyProfilePayloadOf,
   businessPartyProfileStateOf,
+  businessPartyProfileUpdateBasisOf,
   businessPartyProfileVersionFact,
   customerLacksContacts,
   effectiveBusinessPartyProfile,
@@ -17,7 +18,6 @@ import {
   otherLanguageNameOf,
   profileClosedLine,
   profileContactsEmptyNoteOf,
-  profileEditTagText,
   profileSummaryEmptyNoteOf,
   profileVersionsEmptyNoteOf,
   suggestedBusinessPartyProfileRevision,
@@ -194,9 +194,14 @@ test('businessPartyProfileComparisonOf：其他语言名称排在最前，内容
   ]);
 });
 
-// Covers: 编辑态页头那枚标记——有生效版说在第几版的基础上改；基于的那一版还没生效时说清；一版都没有是登记第一版。
-test('profileEditTagText 说清在哪一版的基础上改', () => {
-  equal(profileEditTagText(null, false), '正在登记资料 · 第 1 版');
-  equal(profileEditTagText({ revision: 2 }, false), '正在更新资料 · 在第 2 版的基础上改');
-  equal(profileEditTagText({ revision: 3 }, true), '正在更新资料 · 在尚未生效的第 3 版的基础上改');
+// Covers: 来源单据的自动写法——没改动说尚无改动；只动了一张卡点出改了哪几处；动了几张卡点出是哪几张，次序同卡片。
+test('businessPartyProfileUpdateBasisOf：一张卡点出改动，几张卡点出卡名', () => {
+  const untouched = businessPartyProfileDraftBasedOn(record.partyId, record);
+  const basisOf = (draft: typeof untouched) => businessPartyProfileUpdateBasisOf(businessPartyProfileComparisonOf(record, draft, 'UTC'));
+  equal(basisOf(untouched), '更新资料：尚无改动');
+  equal(
+    basisOf({ ...untouched, names: [{ language: 'en', name: 'SYN Shipper 1' }] }),
+    `更新名称与地址：修改 其他语言名称 · ${languageTagLabel('en')}`,
+  );
+  equal(basisOf({ ...untouched, names: [], invoiceTitle: '合成货主一号有限公司' }), '更新资料：名称与地址、税务与开票');
 });

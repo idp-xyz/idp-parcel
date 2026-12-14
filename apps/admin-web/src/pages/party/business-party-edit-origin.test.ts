@@ -6,21 +6,26 @@ import {
   markEditFromRoster,
   peekEditOrigin,
   profileEditSections,
+  profileEditTabOf,
   takeEditOrigin,
 } from './business-party-edit-origin';
 
 // 本文件钉编辑态的两样（票 business-party-redesign/11）：表单分段的次序，以及从名录右栏进编辑态时记的那一笔怎么取；
 // 再加退出时对象页那张标签关不关（票 14）。
 
-// Covers: 这次更新在最前，其余与只读时概要的卡片同名同序；各段的 DOM id 不重。
-test('profileEditSections 的次序：这次更新在前，其余同概要的卡片', () => {
+// Covers: 分段与只读时概要的卡片同名同序；各段的 DOM id 不重；联系人那一段住在联系人签，其余在概要签。
+test('profileEditSections 的次序同概要的卡片，联系人住在联系人签', () => {
   deepEqual(
     profileEditSections.map((section) => section.label),
-    ['这次更新', '名称与地址', '税务与开票', '收款账户', '联系人'],
+    ['名称与地址', '税务与开票', '收款账户', '联系人'],
   );
   const ids = profileEditSections.map((section) => editSectionDomId(section.id));
   equal(new Set(ids).size, ids.length);
   equal(editSectionDomId('contacts'), 'party-edit-contacts');
+  deepEqual(
+    profileEditSections.map((section) => profileEditTabOf(section.id)),
+    ['summary', 'summary', 'summary', 'contacts'],
+  );
 });
 
 // Covers: 记下的那一笔对得上这一家才交出、交出即清（第二次取不到）；记的是别家时不交也不清，留给那一家；后一次覆盖前一次；

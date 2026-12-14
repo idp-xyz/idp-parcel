@@ -1,12 +1,11 @@
-// 往来单位编辑态的两样纯逻辑（票 business-party-redesign/11）：「更新资料」表单分哪几段，以及从名录右栏进编辑态时记的那一笔。
+// 往来单位编辑态的两样纯逻辑：「更新资料」表单分哪几段，以及从名录右栏进编辑态时记的那一笔。
 // 不引 React，node:test 直接钉。
 
 /**
- * 「更新资料」表单的分段，次序即表单里的先后：这次更新（来源单据、生效时间、版本号）在最前——这几格说的是这一次，不沿用上一版；
- * 其余与只读时右栏概要的卡片同名同序。锚点列、各段的 id、卡头「编辑」落到哪一段，都认这一份。
+ * 「更新资料」表单的分段，与只读时概要的卡片同名同序；联系人那一段住在对象页的联系人签，其余在概要签。各段的 id、名录右栏
+ * 卡头「编辑」落到哪一段，都认这一份。
  */
 export const profileEditSections = [
-  { id: 'this-update', label: '这次更新' },
   { id: 'names-addresses', label: '名称与地址' },
   { id: 'invoicing', label: '税务与开票' },
   { id: 'bank-accounts', label: '收款账户' },
@@ -15,13 +14,12 @@ export const profileEditSections = [
 
 export type ProfileEditSectionId = (typeof profileEditSections)[number]['id'];
 
-/** 「更正登记信息」表单的分段：这次更正（来源单据、生效时间、更新序号）在前，同上一份的道理；后面是名称与识别信息。 */
-export const identityEditSections = [
-  { id: 'this-correction', label: '这次更正' },
-  { id: 'identity', label: '单位身份' },
-] as const;
+/** 表单的一段住在对象页的哪一签：查看时在哪一签，改的时候就在哪一签。 */
+export function profileEditTabOf(section: ProfileEditSectionId): 'summary' | 'contacts' {
+  return section === 'contacts' ? 'contacts' : 'summary';
+}
 
-/** 表单里一段的 DOM id；锚点列与进来时落到哪一段都按它找。 */
+/** 表单里一段的 DOM id；进来时落到哪一段按它找。 */
 export function editSectionDomId(section: string): string {
   return `party-edit-${section}`;
 }

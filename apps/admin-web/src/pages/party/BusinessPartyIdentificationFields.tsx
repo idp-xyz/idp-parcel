@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
-import { Button, Input } from '@idpxyz/ui-primitives';
+import { Input } from '@idpxyz/ui-primitives';
 import type { RegistrationNumberTypeListResponseBody } from './api';
 import type { BusinessPartyDraft, PartyExternalReferenceRow, PartyNumberRow } from './business-party-form';
 import { RegistrationNumberHintLine } from './party-registration-fields';
+import { AddRowButton, RemoveIconButton } from './ProfileFormRow';
 import { activeTypeNames, identityNumberHintOf, identityTypeEmptyNote, identityTypeOptions } from './legal-entity-form';
 import { externalReferencePurposeLabels } from './presentation';
 import { Field, Problems, ReferencePickerFor, SearchableSelect, fieldLabel, useLoaded } from './PublicationFormFields';
@@ -142,27 +143,24 @@ export function BusinessPartyIdentificationFields({
                       )}
                     />
                   </Field>
-                  <Button
-                    variant="ghost"
-                    className="mt-5 text-idpxyz-breadcrumb"
+                  <RemoveIconButton
+                    aria-label={`移除注册号 ${index + 1}`}
+                    className="mt-5"
                     disabled={locked}
                     onClick={() => patch({ lifetimeNumbers: draft.lifetimeNumbers.filter((_, at) => at !== index) })}
-                  >
-                    移除
-                  </Button>
+                  />
                 </div>
               ))}
             </div>
             <Problems lines={problems['businessParties[0].lifetimeRegistrationNumbers']} />
             <div className="mt-2 flex items-center gap-3">
-              <Button
-                variant="outline"
-                className="shrink-0 whitespace-nowrap text-idpxyz-breadcrumb"
+              <AddRowButton
+                className="shrink-0 whitespace-nowrap"
                 disabled={locked}
                 onClick={() => patch({ lifetimeNumbers: [...draft.lifetimeNumbers, { typeCode: '', number: '' }] })}
               >
                 添加一个注册号
-              </Button>
+              </AddRowButton>
               <span className="type-body text-idpxyz-breadcrumb">同一个号在本公司的名录里只能登在一家单位上。</span>
             </div>
           </div>
@@ -216,27 +214,24 @@ export function BusinessPartyIdentificationFields({
                   onChange={(event) => setReference(index, { code: event.target.value })}
                 />
               </Field>
-              <Button
-                variant="ghost"
-                className="mt-5 text-idpxyz-breadcrumb"
+              <RemoveIconButton
+                aria-label={`移除外部系统编码 ${index + 1}`}
+                className="mt-5"
                 disabled={locked}
                 onClick={() => patch({ externalReferences: draft.externalReferences.filter((_, at) => at !== index) })}
-              >
-                移除
-              </Button>
+              />
             </div>
           ))}
         </div>
         <Problems lines={problems['businessParties[0].externalReferences']} />
         <div className="mt-2 flex items-center gap-3">
-          <Button
-            variant="outline"
-            className="shrink-0 whitespace-nowrap text-idpxyz-breadcrumb"
+          <AddRowButton
+            className="shrink-0 whitespace-nowrap"
             disabled={locked}
             onClick={() => patch({ externalReferences: [...draft.externalReferences, { system: '', purpose: '', code: '' }] })}
           >
             添加一个外部编码
-          </Button>
+          </AddRowButton>
           <span className="type-body text-idpxyz-breadcrumb">这家单位在财务或其他系统里的编码，同一系统同一用途只填一个。</span>
         </div>
       </div>

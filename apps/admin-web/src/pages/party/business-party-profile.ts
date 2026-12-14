@@ -30,6 +30,7 @@ import {
   type ProfileComparison,
   type ProfileFieldChange,
 } from './legal-entity-profile-history';
+import { profileSectionBasisOf } from './legal-entity-profile-sections';
 
 /** 法人资料草稿的那一份（legalEntityId 一格不用，留空）外加往来单位编码与其他语言名称。 */
 export interface BusinessPartyProfileDraft extends LegalEntityProfileDraft {
@@ -300,13 +301,27 @@ export function businessPartyProfileComparisonOf(
   return { ...comparison, fields: [...otherLanguageNameChanges(base.names ?? [], sending), ...comparison.fields] };
 }
 
+/** 资料表单的各张卡在差异比较里认领哪几组（compareLegalEntityProfiles 给每一项标的那个词，其他语言名称标的是卡名）。 */
+const profileBasisSections = [
+  { title: '名称与地址', changeGroups: ['名称与地址', '地址信息', '公司联系方式'] },
+  { title: '税务与开票', changeGroups: ['税务与开票'] },
+  { title: '收款账户', changeGroups: ['收款账户'] },
+  { title: '联系人', changeGroups: ['联系人'] },
+] as const;
+
+/** 一家单位头一次登记资料时自动写的来源单据：没有上一版可比，说不出「改了什么」。 */
+export const firstBusinessPartyProfileBasis = '首次登记资料';
+
 /**
- * 编辑态页头右端那枚标记上的话：在哪一版的基础上改。表单基于的那一版还没生效时（已登记的都在未来生效，预填用的是最新登记的
- * 那一版）说清它还没生效；一版都没有就是登记第一版。
+ * 保存资料时来源单据的自动写法，与公司资料同一条产品策略（profileUpdateBasisOf）：只动了一张卡就点出改了哪几处，动了几张就
+ * 点出是哪几张——来源单据是一行字，逐处的差异在保存前的核对表里。
  */
-export function profileEditTagText(base: Pick<BusinessPartyProfileRevisionRecord, 'revision'> | null, scheduled: boolean): string {
-  if (base === null) return '正在登记资料 · 第 1 版';
-  return scheduled ? `正在更新资料 · 在尚未生效的第 ${base.revision} 版的基础上改` : `正在更新资料 · 在第 ${base.revision} 版的基础上改`;
+export function businessPartyProfileUpdateBasisOf(comparison: ProfileComparison): string {
+  const changedGroups = new Set(comparison.fields.filter((field) => field.kind !== 'unchanged').map((field) => field.group));
+  if (changedGroups.size === 0) return '更新资料：尚无改动';
+  const touched = profileBasisSections.filter((section) => section.changeGroups.some((group) => changedGroups.has(group)));
+  if (touched.length === 1) return profileSectionBasisOf(touched[0], comparison);
+  return touched.length === 0 ? '更新资料' : `更新资料：${touched.map((section) => section.title).join('、')}`;
 }
 
 /** 将要送上去的内容与基线比有没有改动：只比内容各格，版本号、来源单据与生效时间不算。 */

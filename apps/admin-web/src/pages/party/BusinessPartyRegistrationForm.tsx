@@ -18,7 +18,7 @@ import {
   suggestedBusinessPartyRevision,
   type BusinessPartyDraft,
 } from './business-party-form';
-import { EditSectionCard } from './BusinessPartyEditShell';
+import { ProfileReadoutCard } from './LegalEntityProfileReadout';
 import { BusinessPartyIdentificationFields } from './BusinessPartyIdentificationFields';
 import { BusinessPartySimilarParties } from './BusinessPartySimilarParties';
 import './business-party-create.css';
@@ -34,8 +34,7 @@ import './business-party-create.css';
  * 一律原样送上去让服务端逐格答，答回来的问题码经 field-problem-text.ts 译成「哪里错、怎么改」；本地只拦编码层（修订号编
  * 不进正整数、生效时刻换不成 RFC 3339），纯函数在 business-party-form.ts。**不带租户格**、**不裁首尾空白**，理由在那个文件头上。
  *
- * 版式（票 business-party-redesign/11）：各组是一张张带标题的卡，与编辑态的卡同一种长相（BusinessPartyEditShell.tsx 的
- * EditSectionCard）；旁边一栏随名称与编码的输入列出名录里相近的单位（BusinessPartySimilarParties.tsx），只提醒、不拦保存；
+ * 版式：各组是一张张带标题的卡，与对象页读出、编辑态的卡是同一个组件（ProfileReadoutCard）；旁边一栏随名称与编码的输入列出名录里相近的单位（BusinessPartySimilarParties.tsx），只提醒、不拦保存；
  * 「取消」「保存」在底部一条固定的动作条里，表单滚到哪儿都够得着。排法在 business-party-create.css。
  */
 export interface BusinessPartyRegistrationFormProps {
@@ -99,7 +98,8 @@ export function BusinessPartyRegistrationForm({
             识别信息，到它的对象页用「更正登记信息」，那里会带上它已登的内容。
           </p>
 
-          <EditSectionCard id="new-identity" icon={Building2} title="单位身份" note="编码登记后不能改">
+          <ProfileReadoutCard icon={Building2} title="单位身份" extra="编码登记后不能改">
+            <div className="flex flex-col gap-5">
             <FormGroup title="单位身份" titleHidden>
               <Field label="名称 *" path="businessParties[0].name" problems={problems}>
                 <Input
@@ -155,7 +155,8 @@ export function BusinessPartyRegistrationForm({
                 note="系统按已登记的记录自动算好，一般不用改。保存时提示序号对不上，说明列表已过时，刷新后再试。"
               />
             </AdvancedGroup>
-          </EditSectionCard>
+            </div>
+          </ProfileReadoutCard>
 
           {/* 在文档里紧跟「单位身份」：只有一列时它就在人正在填的名称与编码下面；宽处由样式表挪到右边一栏。 */}
           <BusinessPartySimilarParties
@@ -164,7 +165,8 @@ export function BusinessPartyRegistrationForm({
             className="business-party-create-similar"
           />
 
-          <EditSectionCard id="new-identification" icon={Receipt} title="识别信息" note="选填，以后可以在「更正登记信息」里补">
+          <ProfileReadoutCard icon={Receipt} title="识别信息" extra="选填，以后可以在「更正登记信息」里补">
+            <div className="flex flex-col gap-5">
             <FormGroup
               title="识别信息（选填）"
               titleHidden
@@ -187,7 +189,8 @@ export function BusinessPartyRegistrationForm({
                 }
               />
             </FormGroup>
-          </EditSectionCard>
+            </div>
+          </ProfileReadoutCard>
 
           <SnapshotJsonDetails kind={kind} submit={form.submit} />
         </div>

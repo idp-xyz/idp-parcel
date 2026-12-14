@@ -1,5 +1,10 @@
 import { useMemo, type ReactNode } from 'react';
-import { listRegistrationNumberTypes, type GroupLegalEntityRecord, type LegalEntityProfileResolutionResponseBody } from './api';
+import {
+  listRegistrationNumberTypes,
+  type GroupLegalEntityRecord,
+  type LegalEntityContactRecord,
+  type LegalEntityProfileResolutionResponseBody,
+} from './api';
 import { RefText } from './detail-primitives';
 import { contactCardOf } from './legal-entity-contact-cards';
 import { registrationNumberTypeNamesOf } from './legal-entity-identity';
@@ -35,7 +40,6 @@ export function LegalEntityAside({
   );
   const content = profile?.effectiveRevision;
   const notes = content ? currentProfileNotesOf(content, typeNameOf) : [];
-  const contacts = (content?.contacts ?? []).map(contactCardOf);
   const { states } = references;
   const registers: { kind: ReferenceRowKind; text: string }[] = [
     { kind: 'supplier-agreement', text: lineOf('供应商协议', states.agreements, true) },
@@ -62,26 +66,7 @@ export function LegalEntityAside({
         )}
       </AsideBlock>
       <AsideBlock title="联系人">
-        {contacts.length ? (
-          <ul className="space-y-2">
-            {contacts.slice(0, asideContactLimit).map((card, index) => {
-              const primary = card.purposes.filter((purpose) => purpose.primary).map((purpose) => purpose.label);
-              return (
-                <li key={index} className="min-w-0">
-                  <p className="break-words font-medium text-idpxyz-textBright">
-                    {card.name}
-                    {primary.length ? <span className={`ml-1.5 font-normal ${quiet}`}>{primary.join('、')}主要</span> : null}
-                  </p>
-                  {card.phone ? <p className="break-all"><RefText value={card.phone} name="联系人电话" /></p> : null}
-                  {card.email ? <p className="break-all"><RefText value={card.email} name="联系人邮箱" /></p> : null}
-                </li>
-              );
-            })}
-            {contacts.length > asideContactLimit ? <li className={quiet}>另有 {contacts.length - asideContactLimit} 位，见「联系人」分区。</li> : null}
-          </ul>
-        ) : (
-          <p className={quiet}>{profile === undefined ? '—' : '还没有登记联系人'}</p>
-        )}
+        <AsideContacts contacts={profile === undefined ? undefined : (content?.contacts ?? [])} />
       </AsideBlock>
       <AsideBlock title="用在哪里">
         <ul className="space-y-1">
@@ -103,8 +88,34 @@ function lineOf<Row>(title: string, state: OverviewSectionState<Row & { status?:
   return referenceLineText(title, state, withInUse);
 }
 
+/** 右栏「联系人」一块的内容，公司主体与往来单位两张对象页共用：只列头几位、各带主要分工与电话邮箱。还没读到给 undefined。 */
+export function AsideContacts({ contacts }: { contacts: readonly LegalEntityContactRecord[] | undefined }) {
+  const quiet = 'text-idpxyz-breadcrumb';
+  if (contacts === undefined) return <p className={quiet}>—</p>;
+  if (contacts.length === 0) return <p className={quiet}>还没有登记联系人</p>;
+  return (
+    <ul className="space-y-2">
+      {contacts.slice(0, asideContactLimit).map((contact, index) => {
+        const card = contactCardOf(contact);
+        const primary = card.purposes.filter((purpose) => purpose.primary).map((purpose) => purpose.label);
+        return (
+          <li key={index} className="min-w-0">
+            <p className="break-words font-medium text-idpxyz-textBright">
+              {card.name}
+              {primary.length ? <span className={`ml-1.5 font-normal ${quiet}`}>{primary.join('、')}主要</span> : null}
+            </p>
+            {card.phone ? <p className="break-all"><RefText value={card.phone} name="联系人电话" /></p> : null}
+            {card.email ? <p className="break-all"><RefText value={card.email} name="联系人邮箱" /></p> : null}
+          </li>
+        );
+      })}
+      {contacts.length > asideContactLimit ? <li className={quiet}>另有 {contacts.length - asideContactLimit} 位，见「联系人」签。</li> : null}
+    </ul>
+  );
+}
+
 /** 右栏里的一块：小标题加内容，白底细边，与正文分区同一层面。 */
-function AsideBlock({ title, children }: { title: string; children: ReactNode }) {
+export function AsideBlock({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rounded-lg border border-idpxyz-border bg-idpxyz-bg p-3">
       <h3 className="type-body font-semibold text-idpxyz-textBright">{title}</h3>
