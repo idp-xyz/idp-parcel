@@ -77,6 +77,8 @@ export interface DetailPageTemplateProps {
   identifier?: string;
   /** 标题行右侧的状态展示，通常是 StatusBadge；语义归调用方。 */
   status?: ReactNode;
+  /** 对象的小标记（公司标志、头像一类），摆在标题前，高度不超过标题行；只在对象头区画。不传不占位，渲染逐字节同。 */
+  avatar?: ReactNode;
   description?: string;
   headerActions?: ReactNode;
   /**
@@ -142,6 +144,7 @@ export function DetailPageTemplate({
   title,
   identifier,
   status,
+  avatar,
   description,
   headerActions,
   meta,
@@ -221,6 +224,7 @@ export function DetailPageTemplate({
           title={title}
           identifier={identifier}
           status={status}
+          avatar={avatar}
           description={description}
           headerActions={headerActions}
           meta={meta}
@@ -255,6 +259,7 @@ export function DetailPageTemplate({
         <PageHeader className="items-start">
           <PageHeaderContent className="flex-col items-start gap-1">
             <div className="flex min-w-0 max-w-full items-center gap-3">
+              {avatar}
               <PageHeaderTitle>{title}</PageHeaderTitle>
               {identifier && (
                 <span className="inline-flex items-center gap-1">
@@ -429,6 +434,7 @@ function SectionsWorkspace({
   title,
   identifier,
   status,
+  avatar,
   description,
   headerActions,
   meta,
@@ -444,6 +450,7 @@ function SectionsWorkspace({
   title: string;
   identifier?: string;
   status?: ReactNode;
+  avatar?: ReactNode;
   description?: string;
   headerActions?: ReactNode;
   meta?: DetailMeta[];
@@ -467,6 +474,7 @@ function SectionsWorkspace({
       <PageHeader className="items-start">
         <PageHeaderContent className="flex-col items-start">
           <div className="flex min-w-0 max-w-full items-center gap-3">
+            {avatar}
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {identifier && (
               <span className="inline-flex items-center gap-1">

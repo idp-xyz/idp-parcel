@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Card, CardContent, CardHeader, CardTitle, Input } from '@idpxyz/ui-primitives';
+import { Button, Card, CardContent, Input } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { primaryActionClass } from '../../components/primary-action';
 import { RegistrationAnswerNote, RegistrationPanel, type RegistrationPanelState } from '../../components/registration';
@@ -58,10 +58,10 @@ import {
  * 修订号连不连续、依据是否为空，一律原样送上去让服务端逐格答。本地只拦编码层的两件（修订号编不进正整数、
  * 生效时刻换不成 RFC 3339），纯函数在 legal-entity-form.ts。
  *
- * **建档一体化**（票 company-subject-ux/02）：往来单位档案是一个二选一——这家公司还没有档案就一并登记（缺省），已有就从
- * 参与方册上选。一并登记时保存串行两步：先打往来单位口、落了再打法人口，次序与停止条件在 runPairedSave；两步各自原样送、
- * 原样示答复，往来单位那一步的答复显在它自己那组里，法人那一步的显在保存钮旁。第一步落了、第二步没过时，那一组锁成
- * 「已登记 ✓」、输入全留着，再保存只发第二步。两步串行是管理台把两次登记串起来，不加后端复合命令（spec「不变的决定」）。
+ * **建档一体化**（票 company-subject-ux/02）：公司名称登在往来单位档案上。缺省就填名称、保存时一并建档；这家公司早已是
+ * 往来单位时，从名称格下那一句改成从参与方册上选。一并建档时保存串行两步：先打往来单位口、落了再打法人口，次序与停止
+ * 条件在 runPairedSave；两步各自原样送、原样示答复，往来单位那一步的答复显在公司名称格下，法人那一步的显在保存钮旁。
+ * 第一步落了、第二步没过时，名称与往来单位编码锁住、输入全留着，再保存只发第二步。两步串行是管理台把两次登记串起来，不加后端复合命令（spec「不变的决定」）。
  *
  * **不带租户格**：在线 Intake 从认证结果取租户、只从载荷取行内容（register_party_identity.go 包注释）；表单里摆一格
  * 租户就是让操作者自报。今天端点挂 UnconfiguredIntake{} 必答 403，答案由 RegistrationAnswerNote 与 JSON 签同一份呈现。
@@ -71,8 +71,9 @@ import {
  * 批量口的一项就是一个法人，往来单位在那条路上是另一批。
  *
  * **分组与措辞照读者来**（票 group-legal-entities-uiux/03，用语照 company-subject-ux spec 的统一用语表）：读表单的是运营
- * 配置员，所以格按「公司身份 / 登记 / 高级」分三组，版本号与更正来源单据这两格平时用不上（版本号有系统算的值，更正来源单据
- * 只在更正那一笔填），收进高级组；端点、「由服务端判」这类实现交代不进格下，「登记册判定」只在说明里说一次。
+ * 配置员，所以格按「公司身份 / 登记 / 高级」分三组，版本号、往来单位编码与更正来源单据这三格平时用不上（前两格有系统
+ * 算的值，更正来源单据只在更正那一笔填），收进高级组，更正与换号的做法也只在那里说；端点、「由服务端判」这类实现交代
+ * 不进格下。表单开头不摆说明框——要先读四条才能动手的表单，多数人一条也不读。
  */
 export interface LegalEntityRegistrationFormProps {
   /** 已取回的法人列表（给修订号建议用）；列表没取到（未配置 / 出错 / 加载中）传 null，建议一律为 1。 */
@@ -91,7 +92,7 @@ const partyInfo = moduleInfoById['business-parties'];
 const kind = 'legal-entity';
 const endpoint = `POST ${commercialRegistrationEndpoints[kind]}`;
 // 收在高级组里的两格；组里有问题时组一律展开，问题不被收起藏住。
-const advancedPaths = ['legalEntities[0].revision', 'legalEntities[0].identityCorrectionBasis'];
+const advancedPaths = ['legalEntities[0].revision', 'legalEntities[0].identityCorrectionBasis', 'businessParties[0].partyId'];
 export function LegalEntityRegistrationForm({
   knownEntities,
   onRegistered,
@@ -161,9 +162,9 @@ export function LegalEntityRegistrationForm({
   const companionIdNote = companionRegistered
     ? `已登记为往来单位 ${draft.companionRegisteredPartyId}；这次保存只登记公司主体。`
     : companionPartyId === ''
-      ? '留空即与公司主体编码相同；先填上面的编码。'
+      ? '留空即与公司主体编码相同。'
       : companionKnown !== undefined
-        ? `这个编码已登记为「${companionKnown.partyName}」：一并登记只登首笔，要用已有的档案请选下面「已有往来单位档案」。`
+        ? `这个编码已登记为「${companionKnown.partyName}」：一并建档只登首笔，要用已有的档案请在公司名称格下点「选已有档案」。`
         : `将登记为往来单位 ${companionPartyId}；留空即与公司主体编码相同。`;
 
   // 两步串行（runPairedSave）：壳只管锁与法人那一步的答复，往来单位那一步的答复与落册后钉编码由这里接。
@@ -195,26 +196,85 @@ export function LegalEntityRegistrationForm({
   const correctionBasis = draft.identityCorrectionBasis.trim();
   const advancedSummary =
     `版本号 ${form.revisionField.value.trim() || '未填'}${form.revisionField.edited ? '（手填）' : '（系统算的）'}` +
+    (draft.partyMode === 'together' ? ` · 往来单位编码${draft.companionPartyId.trim() === '' ? '同公司主体' : ` ${draft.companionPartyId.trim()}`}` : '') +
     ` · 更正来源单据${correctionBasis === '' ? '不带' : ` ${correctionBasis}`}`;
 
   return (
-    <div className="flex-1 overflow-auto p-4 flex flex-col gap-4">
+    <div className="flex-1 overflow-auto p-4">
+      {/* 与对象页的正文同一个列宽、同样居中：撑满宽屏时一格输入有八百像素宽，两列之间隔得读不成一行。卡不再另摆标题——
+          页头已经写着「新增公司主体」。 */}
+      <div className="mx-auto flex max-w-[960px] flex-col gap-4">
       <Card>
-        <CardHeader>
-          <CardTitle>{registrationTitles[kind]}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-6">
-          <div className="rounded-md border border-idpxyz-border bg-idpxyz-sidebar p-3">
-            <p className="type-value font-medium text-idpxyz-text">说明</p>
-            <ul className="mt-1 list-disc pl-4 type-body leading-5 text-idpxyz-breadcrumb">
-              <li>这里登记的是我们自己开票、签约用的公司。客户、供应商在「往来单位」里登记。</li>
-              <li>还没有往来单位档案的公司会在保存时一并登记一份；已有档案的从下拉里选。</li>
-              <li>录错了就填同一个编码再保存一次；改正注册地或注册号时在「高级」里写明更正的来源单据。</li>
-              <li>注册号换了就是另一家公司：停用旧的、新增一个。</li>
-            </ul>
-          </div>
+        <CardContent className="flex flex-col gap-6 pt-5">
+          <FormGroup title="公司身份" description="这家公司是谁：名称、编码、注册地、注册号。客户与供应商不在这里登记，去「往来单位」。">
+            {/* 公司名称登在往来单位档案上（法人不抄第二份）。缺省就填名称、保存时一并建档；这家公司早已是往来单位的少数情形，
+                从格下那一句改成选已有档案。两种来源只占这一格的位置，不摆成并列的两个选项——绝大多数人只走前一种。 */}
+            {draft.partyMode === 'together' ? (
+              <Field label="公司名称 *" path="businessParties[0].name" problems={problems}>
+                <Input
+                  value={draft.partyName}
+                  readOnly={companionLocked}
+                  className="type-value"
+                  placeholder="营业执照上的全称"
+                  onChange={(event) => patch({ partyName: event.target.value })}
+                />
+                {companionRegistered ? (
+                  <span className="mt-1 block type-body text-idpxyz-breadcrumb">
+                    已登记为往来单位 <span className="font-mono">{draft.companionRegisteredPartyId}</span> ✓ 这次保存只登记公司主体。
+                  </span>
+                ) : (
+                  <span className="mt-1 block type-body text-idpxyz-breadcrumb">
+                    这家公司已在「往来单位」里登记过？
+                    <button
+                      type="button"
+                      className="ml-1 text-idpxyz-accent hover:underline disabled:opacity-50"
+                      disabled={companionLocked}
+                      onClick={() => patch({ partyMode: 'existing' })}
+                    >
+                      选已有档案
+                    </button>
+                  </span>
+                )}
+                {partyState.kind === 'answered' ? (
+                  <div className="mt-1 flex items-start gap-2">
+                    <span className="shrink-0 type-body leading-4 text-idpxyz-textMuted">往来单位这一步：</span>
+                    <RegistrationAnswerNote
+                      state={partyState}
+                      owner={partyInfo.owner}
+                      outcomeLabels={partyIdentityOutcomeLabels}
+                      problemNote={problemNote}
+                    />
+                  </div>
+                ) : null}
+              </Field>
+            ) : (
+              <div>
+                <ReferencePickerFor<BusinessPartyListResponseBody>
+                  answer={partyCatalogue}
+                  label="公司名称（取自往来单位档案）*"
+                  path="legalEntities[0].partyId"
+                  problems={problems}
+                  value={draft.partyId}
+                  locked={locked}
+                  onChange={(partyId) => patch({ partyId })}
+                  optionsOf={businessPartyPickerOptions}
+                  emptyNote="还没有登记任何往来单位。"
+                  readFace="往来单位册"
+                />
+                <span className="mt-1 block type-body text-idpxyz-breadcrumb">
+                  列表里没有这家公司？
+                  <button
+                    type="button"
+                    className="ml-1 text-idpxyz-accent hover:underline disabled:opacity-50"
+                    disabled={locked}
+                    onClick={() => patch({ partyMode: 'together' })}
+                  >
+                    直接填名称
+                  </button>
+                </span>
+              </div>
+            )}
 
-          <FormGroup title="公司身份" description="这家公司是谁：编码、注册地、注册号。">
             <Field label="编码 *" path="legalEntities[0].legalEntityId" problems={problems}>
               <Input
                 value={draft.legalEntityId}
@@ -242,94 +302,6 @@ export function LegalEntityRegistrationForm({
               unknownNote={notEnabledNote}
             />
 
-            {/* 往来单位档案二选一：缺省一并登记，选已有时那组收起、下拉照旧。单选是原生控件，与结算页的做法一样。 */}
-            <fieldset className="md:col-span-2 flex flex-col gap-2">
-              <legend className={fieldLabel}>往来单位档案 *</legend>
-              <label className="flex items-center gap-1.5 type-value text-idpxyz-text">
-                <input
-                  type="radio"
-                  name="legal-entity-party-mode"
-                  value="together"
-                  checked={draft.partyMode === 'together'}
-                  disabled={companionLocked}
-                  onChange={() => patch({ partyMode: 'together' })}
-                />
-                <span>这家公司还没有往来单位档案，一并登记</span>
-              </label>
-              {draft.partyMode === 'together' ? (
-                <div
-                  className="ml-5 grid grid-cols-1 gap-3 rounded-md border border-idpxyz-border p-3 md:grid-cols-2"
-                  aria-label="一并登记的往来单位"
-                >
-                  {companionRegistered ? (
-                    <p className="md:col-span-2 type-value text-idpxyz-text">
-                      已登记 ✓ 往来单位 <span className="font-mono">{draft.companionRegisteredPartyId}</span> 已在册，这次保存只登记公司主体。
-                    </p>
-                  ) : null}
-                  <Field label="公司名称 *" path="businessParties[0].name" problems={problems}>
-                    <Input
-                      value={draft.partyName}
-                      readOnly={companionLocked}
-                      className="type-value"
-                      placeholder="如 深圳某某跨境电商有限公司"
-                      onChange={(event) => patch({ partyName: event.target.value })}
-                    />
-                  </Field>
-                  <Field label="往来单位编码" path="businessParties[0].partyId" problems={problems}>
-                    <Input
-                      value={companionRegistered ? draft.companionRegisteredPartyId : draft.companionPartyId}
-                      readOnly={companionLocked}
-                      className="font-mono type-value"
-                      placeholder={identifier === '' ? '缺省与公司主体编码相同' : identifier}
-                      onChange={(event) => patch({ companionPartyId: event.target.value })}
-                    />
-                    <span className="block type-body text-idpxyz-breadcrumb mt-1">{companionIdNote}</span>
-                  </Field>
-                  <p className="md:col-span-2 type-body text-idpxyz-breadcrumb">
-                    来源单据与生效时间用下面「登记」里填的那一份：往来单位与公司主体同一时刻生效。
-                  </p>
-                  {partyState.kind === 'answered' ? (
-                    <div className="md:col-span-2 flex items-start gap-2">
-                      <span className="shrink-0 type-body leading-4 text-idpxyz-textMuted">往来单位这一步：</span>
-                      <RegistrationAnswerNote
-                        state={partyState}
-                        owner={partyInfo.owner}
-                        outcomeLabels={partyIdentityOutcomeLabels}
-                        problemNote={problemNote}
-                      />
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              <label className="flex items-center gap-1.5 type-value text-idpxyz-text">
-                <input
-                  type="radio"
-                  name="legal-entity-party-mode"
-                  value="existing"
-                  checked={draft.partyMode === 'existing'}
-                  disabled={companionLocked}
-                  onChange={() => patch({ partyMode: 'existing' })}
-                />
-                <span>已有往来单位档案：选择</span>
-              </label>
-              {draft.partyMode === 'existing' ? (
-                <div className="ml-5">
-                  <ReferencePickerFor<BusinessPartyListResponseBody>
-                    answer={partyCatalogue}
-                    label="往来单位档案"
-                    path="legalEntities[0].partyId"
-                    problems={problems}
-                    value={draft.partyId}
-                    locked={locked}
-                    onChange={(partyId) => patch({ partyId })}
-                    optionsOf={businessPartyPickerOptions}
-                    emptyNote="还没有登记任何往来单位：选上面「一并登记」。"
-                    readFace="往来单位册"
-                    optionsNote="候选列出往来单位册上的全部档案并标出状态。"
-                  />
-                </div>
-              ) : null}
-            </fieldset>
 
             <div className="md:col-span-2">
               <p className={fieldLabel}>注册号 *</p>
@@ -415,6 +387,19 @@ export function LegalEntityRegistrationForm({
               note="系统按已登记的记录自动算好，一般不用改。保存时提示版本号对不上，说明列表已过时，刷新后再试。"
             />
 
+            {draft.partyMode === 'together' ? (
+              <Field label="往来单位编码" path="businessParties[0].partyId" problems={problems}>
+                <Input
+                  value={companionRegistered ? draft.companionRegisteredPartyId : draft.companionPartyId}
+                  readOnly={companionLocked}
+                  className="font-mono type-value"
+                  placeholder={identifier === '' ? '缺省与公司主体编码相同' : identifier}
+                  onChange={(event) => patch({ companionPartyId: event.target.value })}
+                />
+                <span className="block type-body text-idpxyz-breadcrumb mt-1">{companionIdNote}</span>
+              </Field>
+            ) : null}
+
             <Field label="更正来源单据" path="legalEntities[0].identityCorrectionBasis" problems={problems}>
               <Input
                 value={draft.identityCorrectionBasis}
@@ -424,7 +409,7 @@ export function LegalEntityRegistrationForm({
                 onChange={(event) => patch({ identityCorrectionBasis: event.target.value })}
               />
               <span className="block type-body text-idpxyz-breadcrumb mt-1">
-                改正录错的注册地或注册号时，写明依据哪份单据；首次登记不填。
+                录错了就填同一个编码再保存一次；改正的是注册地或注册号时，在这里写明依据哪份单据。首次登记不填。注册号真的换了是另一家公司：停用旧的、新增一个。
               </span>
             </Field>
           </AdvancedGroup>
@@ -463,6 +448,7 @@ export function LegalEntityRegistrationForm({
           problemNote={problemNote}
         />
       </details>
+      </div>
     </div>
   );
 }

@@ -33,6 +33,8 @@ import { useTabViewState } from '../../templates/workspace-view-state';
 import { LegalEntityProfileSummary } from './LegalEntityProfileSummary';
 import { LegalEntityContactsSection } from './LegalEntityContactsSection';
 import { useCurrentLegalEntityProfile } from './CurrentLegalEntityProfile';
+import { CompanyLogoMark } from './CompanyLogoMark';
+import { LegalEntityAside } from './LegalEntityAside';
 import { legalEntityContactCountOf } from './legal-entity-profile';
 import { identityLayerCellsOf, type RegistrationNumberTypeNameOf } from './legal-entity-identity';
 import { legalEntityRevisionTimeline, revisionHistoryNote } from './legal-entity-revisions';
@@ -299,6 +301,8 @@ export function LegalEntityDetailPage({
       title={info.title}
       identifier={row ? (row.partyNameKnown ? row.partyName : partyNameUnknownNote) : legalEntityId}
       status={row ? <StatusPill code={row.status} /> : undefined}
+      avatar={row ? <CompanyLogoMark logo={profileBody?.effectiveRevision?.logo} name={row.partyNameKnown ? row.partyName : undefined} fit /> : undefined}
+      aside={row ? <LegalEntityAside row={row} profile={profileBody} references={references} /> : undefined}
       headerActions={
         <>
           {row && !editing ? (
@@ -389,7 +393,7 @@ export function LegalEntityDetailPage({
                   </section>
                 ) : (
                   <section className="bg-idpxyz-bg p-5">
-                    <LegalEntityProfileSummary query={profileQuery} onEdit={onEdit} editing={activeEditing} onEditEnd={onEditEnd} />
+                    <LegalEntityProfileSummary query={profileQuery} onEdit={onEdit} editing={activeEditing} onEditEnd={onEditEnd} notesInAside />
                     <TechnicalDetails className="mt-4" rows={legalEntityTechnicalRows(row)} />
                   </section>
                 ),

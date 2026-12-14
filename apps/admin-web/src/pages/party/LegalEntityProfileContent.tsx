@@ -23,6 +23,17 @@ import { localDateOf } from './license-validity';
 import { profileSections, type ProfileEditRequest, type ProfileSectionEditing, type ProfileSectionId } from './legal-entity-profile-sections';
 
 /**
+ * 此刻当前资料的维护提示：缺的开票要件、没指名的主要联系人，加上快到期与已过期的证照。到期只对当前资料说——旧版里
+ * 过期的证照是旧事，不是待办，所以按日期查旧版的读出不走这里。
+ */
+export function currentProfileNotesOf(content: ProfileContent, typeNameOf?: RegistrationNumberTypeNameOf): string[] {
+  return profileMaintenanceNotes(content, {
+    today: localDateOf(new Date()),
+    typeNameOf: (row) => typeNameOf?.(row.countryCode ?? content.registeredAddress.country ?? '', row.typeCode, 'PROFILE') ?? row.typeCode,
+  });
+}
+
+/**
  * 当前资料的读出，四张卡（票 company-subject-ux/09）：代表人、地址与联系方式，税务与开票，收款账户，联系人。代表人与地址并成
  * 一张——代表人只有一格，单独成卡是一条标题条带一行字。详情栏概要签、对象页概要签与按日期查询的读出都是这一份；
  * 概要签不带联系人卡（联系人有自己的签），按日期查询带。卡之间只留间距，不再画横线分节。
@@ -35,8 +46,14 @@ export function LegalEntityProfileContent({
   editing,
   onEditEnd,
   legalEntityId,
+  notesInAside = false,
 }: {
   content?: ProfileContent;
+  /**
+   * 页面在宽屏上另有右栏摆着同一份资料提示时给（LegalEntityAside）：这里的那一段到 xl 及以上就不画，窄屏照画。断点与
+   * DetailPageTemplate 显右栏的断点是同一个，两份不会同时在、也不会同时不在。
+   */
+  notesInAside?: boolean;
   /** 读的是这家公司此刻的当前资料时给：公司概况卡据它列下属公司，并提醒快到期的证照。按日期查旧版不给。 */
   legalEntityId?: string;
   includeContacts?: boolean;
@@ -51,11 +68,10 @@ export function LegalEntityProfileContent({
   editing?: ProfileSectionEditing | null;
   onEditEnd?: () => void;
 }) {
-  const today = localDateOf(new Date());
   const taxTypeName = (row: { countryCode?: string; typeCode: string }) =>
     typeNameOf?.(row.countryCode ?? content?.registeredAddress.country ?? '', row.typeCode, 'PROFILE') ?? row.typeCode;
   // 到期提醒只对此刻的当前资料说：旧版里过期的证照是旧事，不是待办。
-  const notes = content ? profileMaintenanceNotes(content, legalEntityId ? { today, typeNameOf: taxTypeName } : undefined) : [];
+  const notes = content ? (legalEntityId ? currentProfileNotesOf(content, typeNameOf) : profileMaintenanceNotes(content)) : [];
   const actionsOf = (section: ProfileSectionId) => (onEdit && content && !editing ? <SectionActions section={section} onEdit={onEdit} /> : undefined);
   const editorOf = (section: ProfileSectionId) =>
     editing && editing.section === section && onEditEnd ? <ProfileSectionEditor key={`${editing.legalEntityId}|${section}`} editing={editing} onClose={onEditEnd} /> : null;
@@ -167,7 +183,7 @@ export function LegalEntityProfileContent({
         </ProfileReadoutCard>
       ) : null}
       {notes.length ? (
-        <div className="mt-2 border-t border-idpxyz-border pt-4 type-body leading-6 text-idpxyz-breadcrumb">
+        <div className={`mt-2 border-t border-idpxyz-border pt-4 type-body leading-6 text-idpxyz-breadcrumb ${notesInAside ? 'xl:hidden' : ''}`}>
           <p className="font-medium text-idpxyz-text">资料维护提示</p>
           <ul className="mt-1 list-disc pl-4">
             {notes.map((note) => (

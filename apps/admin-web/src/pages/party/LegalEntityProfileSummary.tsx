@@ -17,8 +17,11 @@ export function LegalEntityProfileSummary({
   onEdit,
   editing,
   onEditEnd,
+  notesInAside,
 }: {
   query: CurrentLegalEntityProfileQuery;
+  /** 透给 LegalEntityProfileContent 的同名口：页面在宽屏右栏另摆资料提示时给。 */
+  notesInAside?: boolean;
   /** 读出卡上的「编辑」「添加…」与页面持有的编辑态（LegalEntityProfileContent 的同名口）；页面有写授予才给。 */
   onEdit?: (request: ProfileEditRequest) => void;
   editing?: ProfileSectionEditing | null;
@@ -32,7 +35,7 @@ export function LegalEntityProfileSummary({
   );
   return (
     <CurrentLegalEntityProfile query={query}>
-      {(body) => <ProfileSummary body={body} typeNameOf={typeNameOf} onEdit={onEdit} editing={editing} onEditEnd={onEditEnd} />}
+      {(body) => <ProfileSummary body={body} typeNameOf={typeNameOf} onEdit={onEdit} editing={editing} onEditEnd={onEditEnd} notesInAside={notesInAside} />}
     </CurrentLegalEntityProfile>
   );
 }
@@ -43,8 +46,10 @@ function ProfileSummary({
   onEdit,
   editing,
   onEditEnd,
+  notesInAside,
 }: {
   body: LegalEntityProfileResolutionResponseBody;
+  notesInAside?: boolean;
   typeNameOf: RegistrationNumberTypeNameOf;
   onEdit?: (request: ProfileEditRequest) => void;
   editing?: ProfileSectionEditing | null;
@@ -71,7 +76,7 @@ function ProfileSummary({
       {status.tone !== 'good' ? (
         <p className="mt-1 type-value leading-6 text-idpxyz-breadcrumb">{status.description}</p>
       ) : null}
-      <LegalEntityProfileContent content={effective} legalEntityId={body.legalEntityId} includeContacts={false} typeNameOf={typeNameOf} onEdit={onEdit} editing={editing} onEditEnd={onEditEnd} />
+      <LegalEntityProfileContent content={effective} legalEntityId={body.legalEntityId} includeContacts={false} typeNameOf={typeNameOf} onEdit={onEdit} editing={editing} onEditEnd={onEditEnd} notesInAside={notesInAside} />
       <TechnicalDetails
         title="资料来源"
         className="mt-4"

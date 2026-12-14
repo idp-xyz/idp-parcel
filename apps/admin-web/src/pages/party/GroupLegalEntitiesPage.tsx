@@ -80,6 +80,7 @@ import { CountryLabel } from '../refdata-labels';
 import { entryHint } from '../operator-grants';
 import { legalEntityReadVersion, neighborsOf, prefetchLegalEntityReads } from './legal-entity-reads';
 import { useCurrentLegalEntityProfile } from './CurrentLegalEntityProfile';
+import { CompanyLogoMark } from './CompanyLogoMark';
 import { ProfileStatusValue } from './LegalEntityHeaderParts';
 import { profileStatusCellOf } from './legal-entity-references';
 import { useLoaded } from './PublicationFormFields';
@@ -203,6 +204,13 @@ function ListProfileStatus({ row }: { row: GroupLegalEntityRecord }) {
   );
 }
 
+/** 列表上的公司标记：标志存在当前资料里，与资料状态那一格读同一键，不为它多问一次。 */
+function ListCompanyMark({ row }: { row: GroupLegalEntityRecord }) {
+  const { answer } = useCurrentLegalEntityProfile(row.legalEntityId, legalEntityReadVersion(row));
+  const logo = answer?.kind === 'outcome' && answer.body.legalEntityId === row.legalEntityId ? answer.body.effectiveRevision?.logo : undefined;
+  return <CompanyLogoMark logo={logo} name={row.partyNameKnown ? row.partyName : undefined} />;
+}
+
 function columnsOf(typeNameOf: RegistrationNumberTypeNameOf): WorkbenchColumn<GroupLegalEntityRecord>[] {
   return [
   {
@@ -212,13 +220,14 @@ function columnsOf(typeNameOf: RegistrationNumberTypeNameOf): WorkbenchColumn<Gr
     // 名称在参与方册上（法人不抄第二份）；转写不到那一格的话与判据在 presentation.ts 的 partyNameUnknownNote。
     // 主列把名称与法人标识并排成两层，方便扫描；参与方标识、修订号、登记依据仍进详情栏底部的「技术详情」。
     render: (row) => (
-      <div className="flex min-w-44 max-w-[22rem] items-start gap-2">
+      <div className="flex min-w-44 max-w-[24rem] items-start gap-2">
         <span
-          className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass[row.status] ?? 'bg-idpxyz-textMuted'} ${
+          className={`mt-[11px] h-1.5 w-1.5 shrink-0 rounded-full ${statusDotClass[row.status] ?? 'bg-idpxyz-textMuted'} ${
             legalEntityNeedsAttention(row) ? 'animate-pulse' : ''
           }`}
           aria-hidden="true"
         />
+        <ListCompanyMark row={row} />
         <span
           className="min-w-0 truncate type-section font-semibold leading-5 text-idpxyz-textBright"
           title={row.partyNameKnown ? row.partyName : row.legalEntityId}
