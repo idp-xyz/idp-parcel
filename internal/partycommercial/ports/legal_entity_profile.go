@@ -97,11 +97,15 @@ type LegalEntityProfileRevisionRow struct {
 	CorrespondenceAddress *LegalEntityAddressRow
 	// BankAccounts 为 nil 即这笔修订没带收款账户；旧修订读回就是 nil，不回填（ADR-0359 决定三）。
 	BankAccounts []domain.LegalEntityBankAccount
+	// Channels 为 nil 即这笔修订没带公司自己的电话、邮箱与网址。
+	Channels *domain.ProfileChannels
 }
 
+// CountryCode 是点名的发号国家 / 地区；空串即法人自己的注册国家 / 地区。
 type TaxRegistrationNumberRow struct {
-	TypeCode string
-	Number   string
+	CountryCode string
+	TypeCode    string
+	Number      string
 }
 
 // LegalEntityContactRow 的邮箱与电话空串即未登记。

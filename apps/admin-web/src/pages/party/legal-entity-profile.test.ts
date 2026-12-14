@@ -134,8 +134,8 @@ test('草稿组成载荷：一项、各格去空白、可缺键按填没填', ()
         addressCountry: ' CN ',
         addressLines: ' SYN 地址一行 \n\n SYN 地址二行 ',
         taxNumbers: [
-          { typeCode: ' SYN-VAT ', number: ' 123 ' },
-          { typeCode: '', number: ' ' },
+          { country: '', typeCode: ' SYN-VAT ', number: ' 123 ' },
+          { country: '', typeCode: '', number: ' ' },
         ],
         invoiceTitle: ' SYN 开票抬头 ',
         contacts: [
@@ -186,8 +186,8 @@ test('本地只报编码层问题', () => {
         effectiveFrom: 'someday',
         addressCountry: 'NOT-A-COUNTRY',
         taxNumbers: [
-          { typeCode: 'SYN-VAT', number: '' },
-          { typeCode: 'SYN-GST', number: '9' },
+          { country: '', typeCode: 'SYN-VAT', number: '' },
+          { country: '', typeCode: 'SYN-GST', number: '9' },
         ],
       }),
       'UTC',
@@ -360,7 +360,7 @@ test('草稿折成资料内容与基线比：不动无差异、改一格列一�
   const typeNameOf = (country: string, typeCode: string, layer?: string) => (country === 'CN' && typeCode === 'SYN-CN-TAX' && layer === 'PROFILE' ? 'SYN 税号' : undefined);
   const taxChanged = compareLegalEntityProfiles(
     base,
-    profileComparisonContentOf({ ...untouched, taxNumbers: [{ typeCode: 'SYN-CN-TAX', number: 'SYN-CN-TAX-0102' }, { typeCode: 'SYN-OTHER', number: '9' }] }, 'UTC'),
+    profileComparisonContentOf({ ...untouched, taxNumbers: [{ country: '', typeCode: 'SYN-CN-TAX', number: 'SYN-CN-TAX-0102' }, { country: '', typeCode: 'SYN-OTHER', number: '9' }] }, 'UTC'),
     typeNameOf,
   );
   deepEqual(
@@ -558,4 +558,56 @@ test('开票抬头清单：主抬头排第一，其余照登记次序，未登�
   );
   deepEqual(invoiceTitleRowsOf({ invoicingRegistered: true, invoiceTitle: 'SYN 主抬头' }), [{ language: '', title: 'SYN 主抬头', primary: true }]);
   deepEqual(invoiceTitleRowsOf({ invoicingRegistered: false, invoiceTitle: 'SYN 主抬头', invoiceTitles: [{ language: 'en', title: 'SYN' }] }), []);
+});
+
+test('监管登记号的发号国家 / 地区：别国的带键，留空或与注册地同国的不带；带入再保存保全', () => {
+  const item = legalEntityProfilePayloadOf(
+    draft({
+      addressCountry: 'CN',
+      addressLines: 'SYN 地址',
+      taxNumbers: [
+        { country: '', typeCode: 'SYN-TAX', number: 'SYN-0001' },
+        { country: ' CN ', typeCode: 'SYN-CUSTOMS', number: 'SYN-0002' },
+        { country: 'DE', typeCode: 'SYN-EORI', number: 'SYN-0003' },
+      ],
+    }),
+    'Asia/Shanghai',
+  ).profiles[0];
+  deepEqual(item.taxRegistrationNumbers, [
+    { typeCode: 'SYN-TAX', number: 'SYN-0001' },
+    { typeCode: 'SYN-CUSTOMS', number: 'SYN-0002' },
+    { countryCode: 'DE', typeCode: 'SYN-EORI', number: 'SYN-0003' },
+  ]);
+  const prefilled = profileDraftContentOf(revision({ taxRegistrationNumbers: item.taxRegistrationNumbers }));
+  deepEqual(prefilled.taxNumbers, [
+    { country: '', typeCode: 'SYN-TAX', number: 'SYN-0001' },
+    { country: '', typeCode: 'SYN-CUSTOMS', number: 'SYN-0002' },
+    { country: 'DE', typeCode: 'SYN-EORI', number: 'SYN-0003' },
+  ]);
+});
+
+test('公司联系方式：填了的格带键，三格都空整个键缺席；带入再保存保全；邮箱与网址的形状先提', () => {
+  const filled = draft({ addressCountry: 'CN', addressLines: 'SYN 地址', companyPhone: ' +86 000 0000 ', companyEmail: '', companyWebsite: ' https://syn.example.invalid ' });
+  const item = legalEntityProfilePayloadOf(filled, 'Asia/Shanghai').profiles[0];
+  deepEqual(item.channels, { phone: '+86 000 0000', website: 'https://syn.example.invalid' });
+  equal('channels' in legalEntityProfilePayloadOf(draft({ addressCountry: 'CN', addressLines: 'SYN 地址', companyPhone: '  ' }), 'Asia/Shanghai').profiles[0], false);
+  const prefilled = profileDraftContentOf(revision({ channels: item.channels }));
+  deepEqual([prefilled.companyPhone, prefilled.companyEmail, prefilled.companyWebsite], ['+86 000 0000', '', 'https://syn.example.invalid']);
+  deepEqual(profileComparisonContentOf(filled, 'Asia/Shanghai').channels, item.channels);
+  const problems = legalEntityProfileLocalProblems(draft({ companyEmail: 'syn.example.invalid', companyWebsite: 'syn example' }), 'Asia/Shanghai');
+  deepEqual(problems['profiles[0].channels.email'], ['邮箱要带「@」、不含空格']);
+  deepEqual(problems['profiles[0].channels.website'], ['网址不含空格']);
+});
+
+test('版本比较：公司联系方式逐格列出，别国发的监管登记号带国家码', () => {
+  const before = revision({ taxRegistrationNumbers: [{ typeCode: 'SYN-TAX', number: 'SYN-0001' }] });
+  const after = revision({
+    taxRegistrationNumbers: [{ typeCode: 'SYN-TAX', number: 'SYN-0001' }, { countryCode: 'DE', typeCode: 'SYN-EORI', number: 'SYN-0003' }],
+    channels: { phone: '+86 000 0000' },
+  });
+  const changed = compareLegalEntityProfiles(before, after).fields.filter((row) => row.kind !== 'unchanged');
+  deepEqual(changed.map((row) => [row.group, row.field, row.kind, row.after]), [
+    ['公司联系方式', '公司电话', 'added', '+86 000 0000'],
+    ['税务与开票', '监管登记号（税务 / 海关）', 'modified', 'DE SYN-EORI SYN-0003；SYN-TAX SYN-0001'],
+  ]);
 });

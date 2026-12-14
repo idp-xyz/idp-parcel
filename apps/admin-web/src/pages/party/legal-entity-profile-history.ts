@@ -146,11 +146,17 @@ export function compareLegalEntityProfiles(
   const representative = (content: LegalEntityProfileContent) => content.representative
     ? `${representativeLabel(content.representative.kind)}：${content.representative.name}` : '';
   const tax = (content: LegalEntityProfileContent) => values(content.taxRegistrationNumbers
-    .map((row) => `${typeNameOf?.(content.registeredAddress.country, row.typeCode, 'PROFILE') ?? row.typeCode} ${row.number}`)).join('；');
+    .map((row) => {
+      const typeName = typeNameOf?.(row.countryCode ?? content.registeredAddress.country, row.typeCode, 'PROFILE') ?? row.typeCode;
+      return `${row.countryCode ? `${row.countryCode} ` : ''}${typeName} ${row.number}`;
+    })).join('；');
   add('representative', '代表人信息', '代表人 / 负责人', representative(before), representative(after));
   add('registered-address', '地址信息', '注册地址', address(before.registeredAddress), address(after.registeredAddress));
   add('office-address', '地址信息', '办公地址', address(before.officeAddress), address(after.officeAddress));
   add('correspondence-address', '地址信息', '通信地址', address(before.correspondenceAddress), address(after.correspondenceAddress));
+  add('company-phone', '公司联系方式', '公司电话', before.channels?.phone ?? '', after.channels?.phone ?? '');
+  add('company-email', '公司联系方式', '公司邮箱', before.channels?.email ?? '', after.channels?.email ?? '');
+  add('company-website', '公司联系方式', '网址', before.channels?.website ?? '', after.channels?.website ?? '');
   add('tax-numbers', '税务与开票', '监管登记号（税务 / 海关）', tax(before), tax(after));
   add('invoicing', '税务与开票', '开票资料', before.invoicingRegistered ? '已登记' : '未登记', after.invoicingRegistered ? '已登记' : '未登记');
   add('invoice-title', '税务与开票', '开票抬头', before.invoiceTitle ?? '', after.invoiceTitle ?? '');

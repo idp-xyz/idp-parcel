@@ -7,8 +7,11 @@ import {
   activeTypeNames,
   companionPartyDraftOf,
   companionPartyIdOf,
+  defaultLegalEntityBasis,
+  effectiveFromShortcuts,
   effectivePartyIdOf,
   emptyLegalEntityDraft,
+  identityNumberHintOf,
   identityTypeEmptyNote,
   identityTypeOptions,
   legalEntityDraftUnsaved,
@@ -379,4 +382,31 @@ test('两步串行：选已有档案只发法人', async () => {
   deepEqual(log, ['entity SYN-LE-02 -> SYN-PARTY-SHIPPER-01']);
   equal(result.party, null);
   equal(result.draft.companionRegisteredPartyId, '');
+});
+
+test('来源单据留空记默认那一句，填了用填的；一并登记的往来单位那一步用同一句', () => {
+  equal(legalEntityPayloadOf({ ...emptyLegalEntityDraft(), basis: '  ' }, 'Asia/Shanghai').legalEntities[0].basis, defaultLegalEntityBasis);
+  equal(legalEntityPayloadOf({ ...emptyLegalEntityDraft(), basis: ' SYN-BASIS-01 ' }, 'Asia/Shanghai').legalEntities[0].basis, 'SYN-BASIS-01');
+  equal(companionPartyDraftOf({ ...emptyLegalEntityDraft(), legalEntityId: 'SYN-LE-09' }).basis, defaultLegalEntityBasis);
+  // 默认那一句不算操作者的输入：空表单照旧不拦离开。
+  equal(legalEntityDraftUnsaved(emptyLegalEntityDraft(), null), false);
+});
+
+test('生效时间的快捷填：此刻与今年 1 月 1 日零点', () => {
+  deepEqual(effectiveFromShortcuts('2026-12-14T09:30:05'), [
+    { label: '现在', value: '2026-12-14T09:30:05' },
+    { label: '今年 1 月 1 日', value: '2026-01-01T00:00' },
+  ]);
+});
+
+test('注册号一行的提示按注册地与类型码找身份层的那一类；找不到不提示', () => {
+  const types = [
+    { countryCode: 'SYN-A', typeCode: 'SYN-NO', layer: 'IDENTITY', formatPattern: '[0-9]{9}' },
+    { countryCode: 'SYN-A', typeCode: 'SYN-TAX', layer: 'PROFILE', formatPattern: '[0-9]{4}' },
+  ] as RegistrationNumberTypeRecord[];
+  equal(identityNumberHintOf(types, ' SYN-A ', { typeCode: ' SYN-NO ', number: '' })?.text, '9 位数字。');
+  equal(identityNumberHintOf(types, 'SYN-A', { typeCode: 'SYN-NO', number: '12345' })?.tone, 'bad');
+  equal(identityNumberHintOf(types, 'SYN-A', { typeCode: 'SYN-TAX', number: '1234' }), null);
+  equal(identityNumberHintOf(types, 'SYN-B', { typeCode: 'SYN-NO', number: '' }), null);
+  equal(identityNumberHintOf(null, 'SYN-A', { typeCode: 'SYN-NO', number: '' }), null);
 });

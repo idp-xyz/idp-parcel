@@ -8,7 +8,7 @@ import type { ProfileChangeKind, ProfileComparison } from './legal-entity-profil
 /** 四个分区，与读出的四张卡（LegalEntityProfileContent）一一对应。 */
 export type ProfileSectionId = 'representativeAndAddresses' | 'invoicing' | 'bankAccounts' | 'contacts';
 
-/** 表单里的五组格（LegalEntityProfileFields 的 FormGroup）；读出的「代表人与地址」一张卡对应前两组。 */
+/** 表单里的五组格（LegalEntityProfileFields 的 FormGroup）；读出的「代表人、地址与联系方式」一张卡对应前两组。 */
 export type ProfileFieldGroupId = 'representative' | 'addresses' | 'invoicing' | 'bankAccounts' | 'contacts';
 
 export interface ProfileSection {
@@ -30,10 +30,16 @@ export interface ProfileSection {
 export const profileSections: Record<ProfileSectionId, ProfileSection> = {
   representativeAndAddresses: {
     id: 'representativeAndAddresses',
-    title: '代表人与地址',
+    title: '代表人、地址与联系方式',
     groups: ['representative', 'addresses'],
-    pathPrefixes: ['profiles[0].representative', 'profiles[0].registeredAddress', 'profiles[0].officeAddress', 'profiles[0].correspondenceAddress'],
-    changeGroups: ['代表人信息', '地址信息'],
+    pathPrefixes: [
+      'profiles[0].representative',
+      'profiles[0].registeredAddress',
+      'profiles[0].officeAddress',
+      'profiles[0].correspondenceAddress',
+      'profiles[0].channels',
+    ],
+    changeGroups: ['代表人信息', '地址信息', '公司联系方式'],
   },
   invoicing: {
     id: 'invoicing',

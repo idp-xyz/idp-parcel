@@ -44,6 +44,7 @@ type legalEntityProfileItemDocument struct {
 	OfficeAddress          *legalEntityProfileAddressDocument    `json:"officeAddress,omitempty"`
 	CorrespondenceAddress  *legalEntityProfileAddressDocument    `json:"correspondenceAddress,omitempty"`
 	BankAccounts           []pcdomain.LegalEntityBankAccount     `json:"bankAccounts,omitempty"`
+	Channels               *pcdomain.ProfileChannels             `json:"channels,omitempty"`
 }
 
 type legalEntityProfileAddressDocument struct {
@@ -51,9 +52,11 @@ type legalEntityProfileAddressDocument struct {
 	Lines   []string `json:"lines"`
 }
 
+// CountryCode 点名发号的国家 / 地区；缺席即法人自己的注册国家 / 地区。
 type legalEntityProfileTaxNumberDocument struct {
-	TypeCode string `json:"typeCode"`
-	Number   string `json:"number"`
+	CountryCode string `json:"countryCode,omitempty"`
+	TypeCode    string `json:"typeCode"`
+	Number      string `json:"number"`
 }
 
 type legalEntityProfileContactDocument struct {
@@ -146,6 +149,12 @@ func legalEntityProfileCommandFrom(
 			return none, err
 		}
 		tax, err := pcdomain.NewTaxRegistrationNumber(typeCode, value)
+		if err == nil && number.CountryCode != "" {
+			var issuing pcdomain.RegistrationCountryCode
+			if issuing, err = pcdomain.NewRegistrationCountryCode(number.CountryCode); err == nil {
+				tax, err = pcdomain.NewTaxRegistrationNumberIn(issuing, typeCode, value)
+			}
+		}
 		if err != nil {
 			return none, err
 		}
@@ -215,6 +224,7 @@ func legalEntityProfileCommandFrom(
 		return none, fmt.Errorf("bankAccounts：%w", err)
 	}
 	supplement.BankAccounts = accounts
+	supplement.Channels = item.Channels
 	return pcapplication.RegisterLegalEntityProfileCommand{
 		Tenant:        tenant,
 		Entity:        entity,

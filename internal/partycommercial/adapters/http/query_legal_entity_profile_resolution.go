@@ -97,6 +97,7 @@ type legalEntityProfileEffectiveRevisionBody struct {
 	OfficeAddress          *registeredAddressBody          `json:"officeAddress,omitempty"`
 	CorrespondenceAddress  *registeredAddressBody          `json:"correspondenceAddress,omitempty"`
 	BankAccounts           []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
+	Channels               *domain.ProfileChannels         `json:"channels,omitempty"`
 }
 
 // legalEntityProfileResolutionBodyOf 把解析答案译成答复体；领域答出没有名字的格时交回 false，由端点答没命名的结果。
@@ -136,8 +137,7 @@ func legalEntityProfileEffectiveRevisionBodyOf(revision domain.LegalEntityProfil
 		Contacts:               make([]legalEntityContactBody, 0, len(content.Contacts())),
 	}
 	for _, number := range content.TaxNumbers() {
-		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers,
-			taxRegistrationNumberBody{TypeCode: number.TypeCode().String(), Number: number.Number().String()})
+		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBodyOf(number))
 	}
 	if details, has := content.Invoicing(); has {
 		body.InvoicingRegistered = true
@@ -160,5 +160,6 @@ func legalEntityProfileEffectiveRevisionBodyOf(revision domain.LegalEntityProfil
 		body.CorrespondenceAddress = &registeredAddressBody{Country: value.Country().String(), Lines: value.Lines()}
 	}
 	body.BankAccounts = supplement.BankAccounts
+	body.Channels = supplement.Channels
 	return body
 }

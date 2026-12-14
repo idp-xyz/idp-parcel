@@ -39,7 +39,8 @@ var (
 // 字节，摘要才判得出重放。
 //
 // 自 LEP-2 起增列的格一律 omitempty，且排在 Shape 之前：缺席的格不落字节，旧形状的快照才逐字节不变
-// （ADR-0267 最低可表达版本）。LEP-4 的三格（主抬头语言、多语言抬头、收款账户）同此。
+// （ADR-0267 最低可表达版本）。LEP-4 的三格（主抬头语言、多语言抬头、收款账户）同此；LEP-5 的两格是公司自己的联系方式
+// （channels）与监管登记号上点名的发号国家 / 地区。
 type legalEntityProfileDocument struct {
 	Tenant                string                           `json:"tenant"`
 	LegalEntity           string                           `json:"legalEntity"`
@@ -56,6 +57,7 @@ type legalEntityProfileDocument struct {
 	InvoiceTitleLanguage  string                           `json:"invoiceTitleLanguage,omitempty"`
 	InvoiceTitles         []domain.LocalizedInvoiceTitle   `json:"invoiceTitles,omitempty"`
 	BankAccounts          []domain.LegalEntityBankAccount  `json:"bankAccounts,omitempty"`
+	Channels              *domain.ProfileChannels          `json:"channels,omitempty"`
 	Shape                 string                           `json:"shape,omitempty"`
 }
 
@@ -64,9 +66,38 @@ type legalEntityProfileAddressDoc struct {
 	Lines   []string `json:"lines"`
 }
 
+// CountryCode 只在点名了发号国家 / 地区时写：没点名的号照旧只有两格，已在册快照的字节与内容摘要不变。
 type legalEntityProfileTaxNumberDoc struct {
-	TypeCode string `json:"typeCode"`
-	Number   string `json:"number"`
+	CountryCode string `json:"countryCode,omitempty"`
+	TypeCode    string `json:"typeCode"`
+	Number      string `json:"number"`
+}
+
+func taxNumberDocOf(number domain.TaxRegistrationNumber) legalEntityProfileTaxNumberDoc {
+	document := legalEntityProfileTaxNumberDoc{TypeCode: number.TypeCode().String(), Number: number.Number().String()}
+	if country, named := number.IssuingCountry(); named {
+		document.CountryCode = country.String()
+	}
+	return document
+}
+
+func taxNumberOfDoc(raw legalEntityProfileTaxNumberDoc) (domain.TaxRegistrationNumber, error) {
+	typeCode, err := domain.NewRegistrationNumberTypeCode(raw.TypeCode)
+	if err != nil {
+		return domain.TaxRegistrationNumber{}, err
+	}
+	number, err := domain.NewRegistrationNumber(raw.Number)
+	if err != nil {
+		return domain.TaxRegistrationNumber{}, err
+	}
+	if raw.CountryCode == "" {
+		return domain.NewTaxRegistrationNumber(typeCode, number)
+	}
+	country, err := domain.NewRegistrationCountryCode(raw.CountryCode)
+	if err != nil {
+		return domain.TaxRegistrationNumber{}, err
+	}
+	return domain.NewTaxRegistrationNumberIn(country, typeCode, number)
 }
 
 type legalEntityProfileContactDoc struct {
@@ -99,10 +130,7 @@ func documentOfLegalEntityProfile(revision domain.LegalEntityProfileRevision) le
 		Contacts:      make([]legalEntityProfileContactDoc, 0, len(content.Contacts())),
 	}
 	for _, number := range content.TaxNumbers() {
-		document.TaxNumbers = append(document.TaxNumbers, legalEntityProfileTaxNumberDoc{
-			TypeCode: number.TypeCode().String(),
-			Number:   number.Number().String(),
-		})
+		document.TaxNumbers = append(document.TaxNumbers, taxNumberDocOf(number))
 	}
 	if details, has := content.Invoicing(); has {
 		title := details.Title().String()
@@ -129,6 +157,7 @@ func documentOfLegalEntityProfile(revision domain.LegalEntityProfileRevision) le
 		document.CorrespondenceAddress = &legalEntityProfileAddressDoc{Country: value.Country().String(), Lines: value.Lines()}
 	}
 	document.BankAccounts = supplement.BankAccounts
+	document.Channels = supplement.Channels
 	document.Shape = document.minimumShape()
 	return document
 }
@@ -150,7 +179,23 @@ func (document legalEntityProfileDocument) hasExtendedDetails() bool {
 	return false
 }
 
+// hasForeignNumbersOrChannels 回答这份快照有没有 LEP-5 才能表达的格。
+func (document legalEntityProfileDocument) hasForeignNumbersOrChannels() bool {
+	if document.Channels != nil {
+		return true
+	}
+	for _, number := range document.TaxNumbers {
+		if number.CountryCode != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (document legalEntityProfileDocument) minimumShape() string {
+	if document.hasForeignNumbersOrChannels() {
+		return "LEP-5"
+	}
 	if document.hasCrossBorderDetails() {
 		return "LEP-4"
 	}
@@ -166,7 +211,7 @@ func (document legalEntityProfileDocument) minimumShape() string {
 }
 
 func (document legalEntityProfileDocument) checkShape() error {
-	if document.Shape != "" && document.Shape != "LEP-2" && document.Shape != "LEP-3" && document.Shape != "LEP-4" {
+	if document.Shape != "" && document.Shape != "LEP-2" && document.Shape != "LEP-3" && document.Shape != "LEP-4" && document.Shape != "LEP-5" {
 		return fmt.Errorf("法人资料快照形状 %q 不受本构建支持", document.Shape)
 	}
 	if document.Shape != document.minimumShape() {
@@ -185,6 +230,14 @@ func (document legalEntityProfileDocument) checkShape() error {
 	}
 	if _, err := domain.NewLegalEntityBankAccounts(document.BankAccounts); err != nil {
 		return fmt.Errorf("法人资料快照收款账户无效：%w", err)
+	}
+	// 带了 channels 却三格都空，是「缺席」的第二种写法，同一份内容就有了两种字节。
+	channels, err := domain.NewProfileChannels(document.Channels)
+	if err != nil {
+		return fmt.Errorf("法人资料快照的公司联系方式无效：%w", err)
+	}
+	if document.Channels != nil && (channels == nil || *channels != *document.Channels) {
+		return errors.New("法人资料快照的公司联系方式不是规范写法")
 	}
 	return nil
 }
@@ -391,7 +444,7 @@ func (repository *LegalEntityProfiles) ListLegalEntityProfileRevisions(
 			RegisteredAt:   recordedAt[index],
 		}
 		for _, number := range document.TaxNumbers {
-			row.TaxNumbers = append(row.TaxNumbers, ports.TaxRegistrationNumberRow{TypeCode: number.TypeCode, Number: number.Number})
+			row.TaxNumbers = append(row.TaxNumbers, ports.TaxRegistrationNumberRow{CountryCode: number.CountryCode, TypeCode: number.TypeCode, Number: number.Number})
 		}
 		if document.InvoiceTitle != nil {
 			row.HasInvoicing, row.InvoiceTitle = true, *document.InvoiceTitle
@@ -410,6 +463,7 @@ func (repository *LegalEntityProfiles) ListLegalEntityProfileRevisions(
 			row.CorrespondenceAddress = &ports.LegalEntityAddressRow{Country: value.Country, Lines: value.Lines}
 		}
 		row.BankAccounts = document.BankAccounts
+		row.Channels = document.Channels
 		rows = append(rows, row)
 	}
 	return rows, nil
@@ -487,15 +541,7 @@ func legalEntityProfileFromSnapshot(raw []byte) (domain.LegalEntityProfileRevisi
 	}
 	taxNumbers := make([]domain.TaxRegistrationNumber, 0, len(document.TaxNumbers))
 	for _, raw := range document.TaxNumbers {
-		typeCode, err := domain.NewRegistrationNumberTypeCode(raw.TypeCode)
-		if err != nil {
-			return domain.LegalEntityProfileRevision{}, err
-		}
-		number, err := domain.NewRegistrationNumber(raw.Number)
-		if err != nil {
-			return domain.LegalEntityProfileRevision{}, err
-		}
-		tax, err := domain.NewTaxRegistrationNumber(typeCode, number)
+		tax, err := taxNumberOfDoc(raw)
 		if err != nil {
 			return domain.LegalEntityProfileRevision{}, err
 		}
@@ -541,6 +587,7 @@ func legalEntityProfileFromSnapshot(raw []byte) (domain.LegalEntityProfileRevisi
 		*entry.target = &address
 	}
 	supplement.BankAccounts = document.BankAccounts
+	supplement.Channels = document.Channels
 	content, err := domain.NewLegalEntityProfileContentWithSupplement(address, taxNumbers, invoicing, contacts, supplement)
 	if err != nil {
 		return domain.LegalEntityProfileRevision{}, err

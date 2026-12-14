@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import type { RegistrationNumberTypeListResponseBody } from './api';
 import type { BusinessPartyDraft, PartyExternalReferenceRow, PartyNumberRow } from './business-party-form';
-import { activeTypeNames, identityTypeEmptyNote, identityTypeOptions } from './legal-entity-form';
+import { RegistrationNumberHintLine } from './party-registration-fields';
+import { activeTypeNames, identityNumberHintOf, identityTypeEmptyNote, identityTypeOptions } from './legal-entity-form';
 import { externalReferencePurposeLabels } from './presentation';
 import { Field, Problems, ReferencePickerFor, SearchableSelect, fieldLabel, useLoaded } from './PublicationFormFields';
 import { listIdentityRegistrationNumberTypes, useRegistrationNumberTypeCandidates } from './registration-number-type-candidates';
@@ -132,6 +133,13 @@ export function BusinessPartyIdentificationFields({
                       placeholder="注册号原样填"
                       aria-label={`注册号（第 ${index + 1} 行）`}
                       onChange={(event) => setNumber(index, { number: event.target.value })}
+                    />
+                    <RegistrationNumberHintLine
+                      hint={identityNumberHintOf(
+                        typeCandidates?.kind === 'outcome' ? typeCandidates.body.registrationNumberTypes : null,
+                        draft.registrationCountry,
+                        row,
+                      )}
                     />
                   </Field>
                   <Button

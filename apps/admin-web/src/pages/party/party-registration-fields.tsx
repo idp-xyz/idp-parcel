@@ -7,6 +7,7 @@ import {
   type RegistrationPanelState,
   type RegistrationResponseBody,
 } from '../../components/registration';
+import { statusToneText } from '../../components/status-tone';
 import type { ApiResult } from '../catalogue-api';
 import { currentDisplayTimeZone, wallTimeStoredOf, wallTimeTextOf } from '../moment';
 import {
@@ -27,6 +28,7 @@ import {
   registrationTitles,
 } from './presentation';
 import { Field, type PickerOption } from './PublicationFormFields';
+import type { RegistrationNumberHint } from './registration-number-hint';
 import {
   effectiveDraftOf,
   registrationContentKey,
@@ -214,6 +216,7 @@ export function WallTimeField({
   timeZone,
   onChange,
   note,
+  shortcuts,
   plain = false,
 }: {
   label: string;
@@ -225,6 +228,8 @@ export function WallTimeField({
   onChange: (value: string) => void;
   /** 时区那句之前再加的一句；不给就只显时区那句。`plain` 时这句单独留，不再跟时区那句。 */
   note?: string;
+  /** 格下的快捷填：点一下把这个墙钟填进格里（「现在」「今年 1 月 1 日」）。只读时不摆。 */
+  shortcuts?: readonly { label: string; value: string }[];
   /**
    * 文本格，空态是 `yyyy-mm-dd hh:mm:ss`。`datetime-local` 的空态跟浏览器区域走，英文系统画成月/日/年。
    * 库存仍是带 T 的墙钟。
@@ -249,7 +254,39 @@ export function WallTimeField({
           {note ? `${note} ` : ''}按本地时刻（{timeZone}）填。
         </span>
       )}
+      {shortcuts && !locked ? (
+        <span className="mt-1 flex flex-wrap items-center gap-2 type-body text-idpxyz-breadcrumb">
+          快捷填：
+          {shortcuts.map((shortcut) => (
+            <button
+              key={shortcut.label}
+              type="button"
+              className="rounded border border-idpxyz-border px-2 py-0.5 text-idpxyz-text hover:border-idpxyz-accent hover:text-idpxyz-accent"
+              onClick={() => onChange(shortcut.value)}
+            >
+              {shortcut.label}
+            </button>
+          ))}
+        </span>
+      ) : null}
     </Field>
+  );
+}
+
+const hintToneClass: Record<RegistrationNumberHint['tone'], string> = {
+  muted: 'text-idpxyz-breadcrumb',
+  good: statusToneText.success,
+  warn: statusToneText.warning,
+  bad: statusToneText.danger,
+};
+
+/** 号格底下那一行：这一类号该长什么样、填的对不对得上（registrationNumberHintOf、bank-account-hints.ts）。 */
+export function RegistrationNumberHintLine({ hint }: { hint: RegistrationNumberHint | null }) {
+  if (hint === null) return null;
+  return (
+    <span role={hint.tone === 'bad' ? 'alert' : undefined} className={`mt-1 block type-body ${hintToneClass[hint.tone]}`}>
+      {hint.text}
+    </span>
   );
 }
 

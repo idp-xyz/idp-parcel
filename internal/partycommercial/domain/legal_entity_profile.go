@@ -63,7 +63,11 @@ func (address RegisteredAddress) valid() bool {
 // 监管机关发给法人、可后办、可变的那类（ADR-0145 决定一、三；ADR-0359 决定一把这一组从税务登记号放宽到监管登记号，
 // 类型名与线上字段名不改：名窄于义，改名换不来任何判断上的差别，却要让已在册的快照与载荷都换一次字）；号是否属
 // 该类型、格式是否合格，由写入用例按注册号类型目录判。
+//
+// 号可以是别的国家 / 地区的机关发的（中国公司的欧盟 EORI、英国 VAT）：country 点名发号的国家 / 地区，类型就按那一国的
+// 目录判。不点名即法人自己的注册国家 / 地区——已在册的修订都没点名，照旧这样读。
 type TaxRegistrationNumber struct {
+	country  RegistrationCountryCode
 	typeCode RegistrationNumberTypeCode
 	number   RegistrationNumber
 }
@@ -76,6 +80,28 @@ func NewTaxRegistrationNumber(
 		return TaxRegistrationNumber{}, fmt.Errorf("%w: tax registration number needs a type and a number", ErrInvalidLegalEntityProfile)
 	}
 	return TaxRegistrationNumber{typeCode: typeCode, number: number}, nil
+}
+
+// NewTaxRegistrationNumberIn 登一个点名了发号国家 / 地区的监管登记号。
+func NewTaxRegistrationNumberIn(
+	country RegistrationCountryCode,
+	typeCode RegistrationNumberTypeCode,
+	number RegistrationNumber,
+) (TaxRegistrationNumber, error) {
+	if !country.valid() {
+		return TaxRegistrationNumber{}, fmt.Errorf("%w: tax registration number names no issuing country or region", ErrInvalidLegalEntityProfile)
+	}
+	tax, err := NewTaxRegistrationNumber(typeCode, number)
+	if err != nil {
+		return TaxRegistrationNumber{}, err
+	}
+	tax.country = country
+	return tax, nil
+}
+
+// IssuingCountry 交回点名的发号国家 / 地区；没点名时第二个值为 false，按法人自己的注册国家 / 地区判。
+func (number TaxRegistrationNumber) IssuingCountry() (RegistrationCountryCode, bool) {
+	return number.country, number.country.valid()
 }
 
 func (number TaxRegistrationNumber) TypeCode() RegistrationNumberTypeCode {
@@ -191,12 +217,15 @@ func NewLegalEntityProfileContent(
 	return content, nil
 }
 
-// canonicalTaxRegistrationNumbers 把一组监管登记号按类型代码、再按号升序排好并拒同一类型同一个号出现两次：同一组号
+// canonicalTaxRegistrationNumbers 把一组监管登记号按发号国家 / 地区（没点名的在前）、类型代码、再按号升序排好并拒同一类型同一个号出现两次：同一组号
 // 只有一种次序，登记册按内容比对重放时不随录入次序变答案。法人资料与参与方资料（ADR-0369）都用它。
 func canonicalTaxRegistrationNumbers(taxNumbers []TaxRegistrationNumber) ([]TaxRegistrationNumber, error) {
 	ordered := make([]TaxRegistrationNumber, len(taxNumbers))
 	copy(ordered, taxNumbers)
 	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].country != ordered[j].country {
+			return ordered[i].country.String() < ordered[j].country.String()
+		}
 		if ordered[i].typeCode != ordered[j].typeCode {
 			return ordered[i].typeCode.String() < ordered[j].typeCode.String()
 		}

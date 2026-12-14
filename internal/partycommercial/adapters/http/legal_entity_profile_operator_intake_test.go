@@ -92,3 +92,51 @@ func TestOperatorRegistryIntakeRefusesMalformedLegalEntityProfiles(t *testing.T)
 		}
 	}
 }
+
+// Covers: 监管登记号上的 countryCode 译成点名的发号国家 / 地区，缺席即不点名；channels 译成公司自己的联系方式，三格都空即不带；
+// 国家码不是两位大写、邮箱没有「@」都答 MALFORMED_REQUEST。
+func TestOperatorRegistryIntakeTranslatesIssuingCountriesAndChannels(t *testing.T) {
+	intake := operatorIntake(t)
+	item := func(from, to string) string {
+		changed := strings.Replace(profileItem, from, to, 1)
+		if changed == profileItem {
+			t.Fatalf("用例自身写错：%q 不在基准项里", from)
+		}
+		return `{"profiles":[` + changed + `]}`
+	}
+	foreign := `"taxRegistrationNumbers":[{"typeCode":"SYN-CN-TAX","number":"SYN-CN-TAX-0001"},{"countryCode":"DE","typeCode":"SYN-DE-EORI","number":"SYN-DE-EORI-0001"}],"channels":{"phone":" +86 000 0000 0000 ","email":"syn@example.invalid"}`
+	command, err := intake.IntakeLegalEntityProfileRegistration(context.Background(), legalEntityProfileRegistrationRequest(
+		item(`"taxRegistrationNumbers":[{"typeCode":"SYN-CN-TAX","number":"SYN-CN-TAX-0001"}]`, foreign)))
+	if err != nil {
+		t.Fatalf("intake：%v", err)
+	}
+	if len(command.TaxNumbers) != 2 {
+		t.Fatalf("监管登记号 = %+v", command.TaxNumbers)
+	}
+	if _, named := command.TaxNumbers[0].IssuingCountry(); named {
+		t.Fatal("没给 countryCode 的号被点了名")
+	}
+	if country, named := command.TaxNumbers[1].IssuingCountry(); !named || country.String() != "DE" {
+		t.Fatalf("发号国家 = %v %v", country, named)
+	}
+	if channels := command.Supplement.Channels; channels == nil || channels.Phone != "+86 000 0000 0000" || channels.Email != "syn@example.invalid" || channels.Website != "" {
+		t.Fatalf("公司联系方式 = %+v", channels)
+	}
+
+	empty, err := intake.IntakeLegalEntityProfileRegistration(context.Background(), legalEntityProfileRegistrationRequest(
+		item(`"invoiceTitle":"合成抬头"`, `"invoiceTitle":"合成抬头","channels":{"phone":"  "}`)))
+	if err != nil || empty.Supplement.Channels != nil {
+		t.Fatalf("三格都空该是不带：%+v %v", empty.Supplement.Channels, err)
+	}
+
+	for name, body := range map[string]string{
+		"发号国家小写":  item(`{"typeCode":"SYN-CN-TAX"`, `{"countryCode":"de","typeCode":"SYN-CN-TAX"`),
+		"邮箱没有 @":  item(`"invoiceTitle":"合成抬头"`, `"invoiceTitle":"合成抬头","channels":{"email":"syn.example.invalid"}`),
+		"联系方式未知键": item(`"invoiceTitle":"合成抬头"`, `"invoiceTitle":"合成抬头","channels":{"fax":"0"}`),
+	} {
+		if _, err := intake.IntakeLegalEntityProfileRegistration(context.Background(),
+			legalEntityProfileRegistrationRequest(body)); !errors.Is(err, commercialhttp.ErrMalformedRequest) {
+			t.Fatalf("%s：err = %v, want ErrMalformedRequest", name, err)
+		}
+	}
+}

@@ -199,25 +199,7 @@ func (handler *RegisterLegalEntityProfileHandler) checkSuccessor(
 	if handler.numberTypes == nil {
 		return "", errors.New("注册号类型目录未装配，判不了税务登记号")
 	}
-	catalogue, err := handler.numberTypes.LoadRegistrationNumberTypeCatalogue(ctx, revision.Tenant(), country)
-	if err != nil {
-		return "", err
-	}
-	// 判号时点取这笔资料修订的生效时点：号自那一刻起随资料对外使用，类型那一刻就得在用。
-	at := revision.EffectiveFrom()
-	for _, number := range numbers {
-		check, err := catalogue.Check(number.TypeCode(), domain.RegistrationNumberProfileLayer, number.Number(), at)
-		if err != nil {
-			return "", err
-		}
-		refusal, err := registrationNumberRefusal(
-			check, country, number.TypeCode(), number.Number(), domain.RegistrationNumberProfileLayer, "资料生效时点", at,
-		)
-		if err != nil || refusal != "" {
-			return refusal, err
-		}
-	}
-	return "", nil
+	return taxRegistrationNumbersRefusal(ctx, handler.numberTypes, handler.enabled, revision.Tenant(), country, numbers, revision.EffectiveFrom())
 }
 
 // enablementRefusal 判这笔资料里出现的国家 / 地区与币种此刻启用着没有（见 EnabledReferences）：注册、办公、通信三种地址的

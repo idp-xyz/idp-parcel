@@ -7,6 +7,7 @@ import { RegistrationAnswerNote } from '../../components/registration';
 import { moduleInfoById } from '../../navigation';
 import { useAnswer, type AnswerQuery } from '../../query/answers';
 import { formatInstant } from '../catalogue-view';
+import { countryLabel } from '../refdata-names';
 import {
   businessPartyProfileOutcomeLabels,
   listBusinessPartyProfileRevisions,
@@ -226,6 +227,15 @@ export function BusinessPartyNamesAndAddresses({ record }: { record: BusinessPar
           </ProfileReadoutGrid>
         )}
       </div>
+      {record.channels ? (
+        <div className="mt-3">
+          <ProfileReadoutGrid>
+            {record.channels.phone ? <ProfileReadoutField label="公司电话" value={<RefText value={record.channels.phone} name="公司电话" />} /> : null}
+            {record.channels.email ? <ProfileReadoutField label="公司邮箱" value={<RefText value={record.channels.email} name="公司邮箱" />} /> : null}
+            {record.channels.website ? <ProfileReadoutField label="网址" wide value={<RefText value={record.channels.website} name="网址" />} /> : null}
+          </ProfileReadoutGrid>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -274,10 +284,10 @@ export function BusinessPartyTaxAndInvoicing({
             <ProfileReadoutPairs
               mono
               rows={record.taxRegistrationNumbers.map((row, index) => {
-                const typeName = typeNameOf(taxCountry, row.typeCode, 'PROFILE') ?? row.typeCode;
+                const typeName = typeNameOf(row.countryCode ?? taxCountry, row.typeCode, 'PROFILE') ?? row.typeCode;
                 return {
-                  key: `${row.typeCode}-${row.number}-${index}`,
-                  head: typeName,
+                  key: `${row.countryCode ?? ''}-${row.typeCode}-${row.number}-${index}`,
+                  head: row.countryCode ? `${countryLabel(row.countryCode)} · ${typeName}` : typeName,
                   headTitle: row.typeCode,
                   value: <RefText value={row.number} name={typeName} />,
                 };

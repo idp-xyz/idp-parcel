@@ -2,6 +2,7 @@ import { Contact, Landmark, Pencil, Plus, Receipt, UserRound } from 'lucide-reac
 import { Button } from '@idpxyz/ui-primitives';
 import type { LegalEntityBankAccountRecord, LegalEntityProfileContent as ProfileContent } from './api';
 import { CurrencyLabel } from '../refdata-labels';
+import { countryLabel } from '../refdata-names';
 import { LegalEntityContactCards } from './LegalEntityContactCards';
 import { CopyAside, RefText } from './detail-primitives';
 import {
@@ -19,7 +20,7 @@ import { ProfileSectionEditor } from './LegalEntityProfileSectionEditor';
 import { profileSections, type ProfileEditRequest, type ProfileSectionEditing, type ProfileSectionId } from './legal-entity-profile-sections';
 
 /**
- * 当前资料的读出，四张卡（票 company-subject-ux/09）：代表人与地址、税务与开票、收款账户、联系人。代表人与地址并成
+ * 当前资料的读出，四张卡（票 company-subject-ux/09）：代表人、地址与联系方式，税务与开票，收款账户，联系人。代表人与地址并成
  * 一张——代表人只有一格，单独成卡是一条标题条带一行字。详情栏概要签、对象页概要签与按日期查询的读出都是这一份；
  * 概要签不带联系人卡（联系人有自己的签），按日期查询带。卡之间只留间距，不再画横线分节。
  */
@@ -53,7 +54,7 @@ export function LegalEntityProfileContent({
   const invoiceTitleRows = content ? invoiceTitleRowsOf(content) : [];
   return (
     <div className="legal-entity-profile-readout mt-3 flex flex-col gap-3">
-      <ProfileReadoutCard icon={UserRound} title="代表人与地址" actions={actionsOf('representativeAndAddresses')}>
+      <ProfileReadoutCard icon={UserRound} title="代表人、地址与联系方式" actions={actionsOf('representativeAndAddresses')}>
         {editorOf('representativeAndAddresses') ?? (
         <>
         <ProfileReadoutGrid>
@@ -74,6 +75,16 @@ export function LegalEntityProfileContent({
             ]}
           />
         </div>
+        {/* 公司自己的电话、邮箱、网址：一格都没登就整段不画，不摆三行「—」。 */}
+        {content?.channels ? (
+          <div className="mt-3">
+            <ProfileReadoutGrid>
+              {content.channels.phone ? <ProfileReadoutField label="公司电话" value={<RefText value={content.channels.phone} name="公司电话" />} /> : null}
+              {content.channels.email ? <ProfileReadoutField label="公司邮箱" value={<RefText value={content.channels.email} name="公司邮箱" />} /> : null}
+              {content.channels.website ? <ProfileReadoutField label="网址" wide value={<RefText value={content.channels.website} name="网址" />} /> : null}
+            </ProfileReadoutGrid>
+          </div>
+        ) : null}
         </>
         )}
       </ProfileReadoutCard>
@@ -118,10 +129,11 @@ export function LegalEntityProfileContent({
                 <ProfileReadoutPairs
                   mono
                   rows={content.taxRegistrationNumbers.map((row, index) => {
-                    const typeName = typeNameOf?.(content.registeredAddress.country, row.typeCode, 'PROFILE') ?? row.typeCode;
+                    // 别国发的号按那一国的目录取类型名，名前标国家：两国都有「增值税识别号」，不标分不出是哪一国的。
+                    const typeName = typeNameOf?.(row.countryCode ?? content.registeredAddress.country, row.typeCode, 'PROFILE') ?? row.typeCode;
                     return {
-                      key: `${row.typeCode}-${row.number}-${index}`,
-                      head: typeName,
+                      key: `${row.countryCode ?? ''}-${row.typeCode}-${row.number}-${index}`,
+                      head: row.countryCode ? `${countryLabel(row.countryCode)} · ${typeName}` : typeName,
                       headTitle: row.typeCode,
                       value: <RefText value={row.number} name={typeName} />,
                     };

@@ -208,27 +208,15 @@ func (handler *RegisterBusinessPartyProfileHandler) checkSuccessor(
 	case parts.RegisteredAddress != nil:
 		country = parts.RegisteredAddress.Country()
 	default:
-		return "带了监管登记号却没有可判的国家 / 地区：先在往来单位上登注册地与注册号，或在这一版资料里填注册地址", nil
+		// 每个号都点名了发号国家 / 地区时不靠注册国家也判得了。
+		for _, number := range parts.TaxNumbers {
+			if _, named := number.IssuingCountry(); !named {
+				return "带了监管登记号却没有可判的国家 / 地区：给这个号点名发号的国家 / 地区，或先在往来单位上登注册地与注册号，或在这一版资料里填注册地址", nil
+			}
+		}
 	}
 	if handler.numberTypes == nil {
 		return "", errors.New("注册号类型目录未装配，判不了监管登记号")
 	}
-	catalogue, err := handler.numberTypes.LoadRegistrationNumberTypeCatalogue(ctx, tenant, country)
-	if err != nil {
-		return "", err
-	}
-	at := revision.EffectiveFrom()
-	for _, number := range parts.TaxNumbers {
-		check, err := catalogue.Check(number.TypeCode(), domain.RegistrationNumberProfileLayer, number.Number(), at)
-		if err != nil {
-			return "", err
-		}
-		refusal, err := registrationNumberRefusal(
-			check, country, number.TypeCode(), number.Number(), domain.RegistrationNumberProfileLayer, "资料生效时点", at,
-		)
-		if err != nil || refusal != "" {
-			return refusal, err
-		}
-	}
-	return "", nil
+	return taxRegistrationNumbersRefusal(ctx, handler.numberTypes, handler.enabled, tenant, country, parts.TaxNumbers, revision.EffectiveFrom())
 }

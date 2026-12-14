@@ -433,8 +433,17 @@ export interface RegisteredAddressRecord {
 }
 
 export interface TaxRegistrationNumberRecord {
+  /** 点名的发号国家 / 地区（中国公司的德国 EORI 填 DE）；缺席即公司自己的注册国家 / 地区。 */
+  countryCode?: string;
   typeCode: string;
   number: string;
+}
+
+/** 公司自己的联系方式：总机电话、对外邮箱、网址。与具名的联系人分开；三格都可缺，整个值缺席即这一版不带。 */
+export interface ProfileChannelsRecord {
+  phone?: string;
+  email?: string;
+  website?: string;
 }
 
 export type ContactPurpose = 'GENERAL' | 'BUSINESS' | 'OPERATIONS' | 'FINANCE' | 'LEGAL';
@@ -495,6 +504,7 @@ export interface LegalEntityProfileContent {
   correspondenceAddress?: RegisteredAddressRecord;
   /** 缺席即这一版不带收款账户；旧修订读作「未登记收款账户」，不回填（ADR-0359 决定三）。 */
   bankAccounts?: LegalEntityBankAccountRecord[];
+  channels?: ProfileChannelsRecord;
 }
 
 export interface LegalEntityProfileRevisionRecord extends LegalEntityProfileContent {
@@ -528,6 +538,7 @@ export interface BusinessPartyProfileRevisionRecord {
   invoiceTitles?: LocalizedInvoiceTitleRecord[];
   contacts: LegalEntityContactRecord[];
   bankAccounts?: LegalEntityBankAccountRecord[];
+  channels?: ProfileChannelsRecord;
 }
 
 /** effectiveRevision 只在此刻有一笔生效时在场：哪一笔由服务端按领域判法答，页面不另抄一份。 */

@@ -51,6 +51,7 @@ type businessPartyProfileDocument struct {
 	InvoiceTitles         []domain.LocalizedInvoiceTitle   `json:"invoiceTitles,omitempty"`
 	Contacts              []legalEntityProfileContactDoc   `json:"contacts,omitempty"`
 	BankAccounts          []domain.LegalEntityBankAccount  `json:"bankAccounts,omitempty"`
+	Channels              *domain.ProfileChannels          `json:"channels,omitempty"`
 }
 
 func addressDocOf(address *domain.RegisteredAddress) *legalEntityProfileAddressDoc {
@@ -88,11 +89,10 @@ func documentOfBusinessPartyProfile(revision domain.BusinessPartyProfileRevision
 		OfficeAddress:         addressDocOf(parts.OfficeAddress),
 		CorrespondenceAddress: addressDocOf(parts.CorrespondenceAddress),
 		BankAccounts:          parts.BankAccounts,
+		Channels:              parts.Channels,
 	}
 	for _, number := range parts.TaxNumbers {
-		document.TaxNumbers = append(document.TaxNumbers, legalEntityProfileTaxNumberDoc{
-			TypeCode: number.TypeCode().String(), Number: number.Number().String(),
-		})
+		document.TaxNumbers = append(document.TaxNumbers, taxNumberDocOf(number))
 	}
 	if details := parts.Invoicing; details != nil {
 		title := details.Title().String()
@@ -129,7 +129,7 @@ func businessPartyProfileFromSnapshot(raw []byte) (domain.BusinessPartyProfileRe
 	if err != nil {
 		return none, err
 	}
-	parts := domain.BusinessPartyProfileParts{Names: document.Names, BankAccounts: document.BankAccounts}
+	parts := domain.BusinessPartyProfileParts{Names: document.Names, BankAccounts: document.BankAccounts, Channels: document.Channels}
 	if parts.RegisteredAddress, err = addressOfDoc(document.RegisteredAddress); err != nil {
 		return none, err
 	}
@@ -140,15 +140,7 @@ func businessPartyProfileFromSnapshot(raw []byte) (domain.BusinessPartyProfileRe
 		return none, err
 	}
 	for _, raw := range document.TaxNumbers {
-		typeCode, err := domain.NewRegistrationNumberTypeCode(raw.TypeCode)
-		if err != nil {
-			return none, err
-		}
-		number, err := domain.NewRegistrationNumber(raw.Number)
-		if err != nil {
-			return none, err
-		}
-		tax, err := domain.NewTaxRegistrationNumber(typeCode, number)
+		tax, err := taxNumberOfDoc(raw)
 		if err != nil {
 			return none, err
 		}

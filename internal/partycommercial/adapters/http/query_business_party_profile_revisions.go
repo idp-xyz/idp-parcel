@@ -104,6 +104,7 @@ type businessPartyProfileRevisionBody struct {
 	InvoiceTitles          []domain.LocalizedInvoiceTitle  `json:"invoiceTitles,omitempty"`
 	Contacts               []legalEntityContactBody        `json:"contacts"`
 	BankAccounts           []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
+	Channels               *domain.ProfileChannels         `json:"channels,omitempty"`
 }
 
 func addressBodyOf(address *domain.RegisteredAddress) *registeredAddressBody {
@@ -130,11 +131,10 @@ func businessPartyProfileRevisionBodyOf(entry ports.RecordedBusinessPartyProfile
 		TaxRegistrationNumbers: make([]taxRegistrationNumberBody, 0, len(parts.TaxNumbers)),
 		Contacts:               make([]legalEntityContactBody, 0, len(parts.Contacts)),
 		BankAccounts:           parts.BankAccounts,
+		Channels:               parts.Channels,
 	}
 	for _, number := range parts.TaxNumbers {
-		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBody{
-			TypeCode: number.TypeCode().String(), Number: number.Number().String(),
-		})
+		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBodyOf(number))
 	}
 	if details := parts.Invoicing; details != nil {
 		body.InvoicingRegistered = true

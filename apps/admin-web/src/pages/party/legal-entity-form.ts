@@ -3,7 +3,7 @@
 // LegalEntityRegistrationForm.tsx 只负责摆。
 //
 // **本文件不算摘要、不裁任何门、不判领域规则**（伞票 admin-write-faces/07 硬句）。参与方在不在册、届时
-// 是否已生效、修订号连不连续、依据是否为空，一律原样送上去让服务端逐格答；这里只做编码层的事：
+// 是否已生效、修订号连不连续，一律原样送上去让服务端逐格答；这里只做编码层的事：
 // 修订号编成 JSON 整数、墙钟时刻换成 RFC 3339、可缺的键缺席而不是空串。
 //
 // **载荷不带租户格。** 镜像受控 CLI `parcel-commercial register-parties` 输入里 `legalEntities` 数组的一项，
@@ -19,6 +19,8 @@ import type { ApiResult } from '../catalogue-api';
 import type { RegistrationResponseBody } from '../../components/registration';
 import type { GroupLegalEntityRecord, LifetimeRegistrationNumberRecord, RegistrationNumberTypeRecord } from './api';
 import { wallTimeToRfc3339 } from '../moment';
+import { yearStartWallTime } from '../reference-data/registration-number-types';
+import { registrationNumberHintOf, type RegistrationNumberHint } from './registration-number-hint';
 import { emptyBusinessPartyDraft, type BusinessPartyDraft } from './business-party-form';
 import { revisionOf, suggestedNextRevision } from './registration-form';
 
@@ -143,14 +145,14 @@ export const legalEntityFieldPaths = [
 export type LegalEntityFieldPath = (typeof legalEntityFieldPaths)[number];
 
 /**
- * 草稿 → 载荷。各格去首尾空白后原样带（空串照送，那是服务端要点名的格）；修订号编不进正整数
+ * 草稿 → 载荷。各格去首尾空白后原样带（空串照送，那是服务端要点名的格；来源单据例外，见 legalEntityBasisOf）；修订号编不进正整数
  * 与生效时刻换不出来时**该键缺席**——不造一个假数顶上，由 legalEntityLocalProblems 在送之前拦。
  */
 export function legalEntityPayloadOf(draft: LegalEntityDraft, timeZone: string): LegalEntityRegistrationPayload {
   const item: LegalEntityRegistrationItem = {
     legalEntityId: draft.legalEntityId.trim(),
     partyId: effectivePartyIdOf(draft),
-    basis: draft.basis.trim(),
+    basis: legalEntityBasisOf(draft),
   };
   const revision = revisionOf(draft.revision);
   if (revision !== undefined) item.revision = revision;
@@ -167,6 +169,14 @@ export function legalEntityPayloadOf(draft: LegalEntityDraft, timeZone: string):
   const correction = draft.identityCorrectionBasis.trim();
   if (correction !== '') item.identityCorrectionBasis = correction;
   return { legalEntities: [item] };
+}
+
+/** 来源单据格留空时记的那一句（产品策略）：手头没有单号的人也登得进来，册上照样说得清这一笔是从哪来的。 */
+export const defaultLegalEntityBasis = '管理台新建公司主体';
+
+/** 送上去的来源单据：填了用填的，留空用 defaultLegalEntityBasis。 */
+export function legalEntityBasisOf(draft: Pick<LegalEntityDraft, 'basis'>): string {
+  return draft.basis.trim() === '' ? defaultLegalEntityBasis : draft.basis.trim();
 }
 
 /**
@@ -200,7 +210,7 @@ export function companionPartyDraftOf(draft: LegalEntityDraft): BusinessPartyDra
     partyId: companionPartyIdOf(draft),
     name: draft.partyName.trim(),
     revision: '1',
-    basis: draft.basis.trim(),
+    basis: legalEntityBasisOf(draft),
     effectiveFrom: draft.effectiveFrom,
   };
 }
@@ -332,4 +342,24 @@ export function activeTypeNames(types: readonly RegistrationNumberTypeRecord[]):
  */
 export function suggestedRevision(rows: readonly GroupLegalEntityRecord[] | null, legalEntityId: string): number {
   return suggestedNextRevision(rows, legalEntityId.trim(), (row) => row.legalEntityId);
+}
+
+/** 生效时间格下的两个快捷填：此刻，与今年 1 月 1 日零点（补录今年早些时候的单据要它）。`wallTimeNow` 是操作者时区的此刻。 */
+export function effectiveFromShortcuts(wallTimeNow: string): { label: string; value: string }[] {
+  return [
+    { label: '现在', value: wallTimeNow },
+    { label: '今年 1 月 1 日', value: yearStartWallTime(wallTimeNow) },
+  ];
+}
+
+/** 注册号一行底下的提示：按注册地与类型码在目录答案里找身份层的那一类；目录没读回、类型没选或找不到时没有提示。 */
+export function identityNumberHintOf(
+  types: readonly RegistrationNumberTypeRecord[] | null,
+  registrationCountry: string,
+  row: { typeCode: string; number: string },
+): RegistrationNumberHint | null {
+  const country = registrationCountry.trim();
+  const typeCode = row.typeCode.trim();
+  const type = (types ?? []).find((item) => item.layer === 'IDENTITY' && item.countryCode === country && item.typeCode === typeCode);
+  return registrationNumberHintOf(type, row.number);
 }

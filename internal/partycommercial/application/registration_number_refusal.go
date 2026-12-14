@@ -1,10 +1,12 @@
 package application
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 )
 
 // registrationNumberRefusal 把目录对一个号的判断译成登记方看得懂的拒绝理由，空串即合格。身份层的终身注册号
@@ -40,4 +42,48 @@ func registrationNumberRefusal(
 	default:
 		return "", fmt.Errorf("注册号类型目录答出了未知结果 %d", check.Outcome())
 	}
+}
+
+// taxRegistrationNumbersRefusal 逐个判资料上的监管登记号：点名了发号国家 / 地区的按那一国的目录判，并要求本公司此刻
+// 启用着那个国家 / 地区（见 EnabledReferences）；没点名的按 registered——法人或往来单位自己的注册国家 / 地区。
+// 判号时点取资料修订的生效时点：号自那一刻起随资料对外使用，类型那一刻就得在用。
+func taxRegistrationNumbersRefusal(
+	ctx context.Context,
+	numberTypes ports.RegistrationNumberTypeLookup,
+	enabled EnabledReferences,
+	tenant domain.TenantID,
+	registered domain.RegistrationCountryCode,
+	numbers []domain.TaxRegistrationNumber,
+	at time.Time,
+) (string, error) {
+	catalogues := make(map[domain.RegistrationCountryCode]domain.RegistrationNumberTypeCatalogue)
+	for _, number := range numbers {
+		country := registered
+		if issuing, named := number.IssuingCountry(); named && issuing != registered {
+			country = issuing
+			field := "监管登记号 " + number.Number().String() + " 的发号国家 / 地区"
+			if refusal, err := enabledCountryRefusal(ctx, enabled, tenant, field, country.String()); err != nil || refusal != "" {
+				return refusal, err
+			}
+		}
+		catalogue, loaded := catalogues[country]
+		if !loaded {
+			var err error
+			if catalogue, err = numberTypes.LoadRegistrationNumberTypeCatalogue(ctx, tenant, country); err != nil {
+				return "", err
+			}
+			catalogues[country] = catalogue
+		}
+		check, err := catalogue.Check(number.TypeCode(), domain.RegistrationNumberProfileLayer, number.Number(), at)
+		if err != nil {
+			return "", err
+		}
+		refusal, err := registrationNumberRefusal(
+			check, country, number.TypeCode(), number.Number(), domain.RegistrationNumberProfileLayer, "资料生效时点", at,
+		)
+		if err != nil || refusal != "" {
+			return refusal, err
+		}
+	}
+	return "", nil
 }

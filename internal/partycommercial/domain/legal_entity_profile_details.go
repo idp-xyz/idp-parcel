@@ -116,6 +116,8 @@ type LegalEntityProfileSupplement struct {
 	OfficeAddress         *RegisteredAddress
 	CorrespondenceAddress *RegisteredAddress
 	BankAccounts          []LegalEntityBankAccount
+	// Channels 是公司自己的电话、邮箱与网址；nil 即这一版不带。
+	Channels *ProfileChannels
 }
 
 func (supplement LegalEntityProfileSupplement) clone() LegalEntityProfileSupplement {
@@ -132,6 +134,10 @@ func (supplement LegalEntityProfileSupplement) clone() LegalEntityProfileSupplem
 		supplement.CorrespondenceAddress = &value
 	}
 	supplement.BankAccounts = slices.Clone(supplement.BankAccounts)
+	if supplement.Channels != nil {
+		value := *supplement.Channels
+		supplement.Channels = &value
+	}
 	return supplement
 }
 
@@ -158,7 +164,12 @@ func NewLegalEntityProfileContentWithSupplement(address RegisteredAddress, taxes
 	if err != nil {
 		return LegalEntityProfileContent{}, err
 	}
+	channels, err := NewProfileChannels(supplement.Channels)
+	if err != nil {
+		return LegalEntityProfileContent{}, err
+	}
 	content.supplement = supplement.clone()
 	content.supplement.BankAccounts = accounts
+	content.supplement.Channels = channels
 	return content, nil
 }

@@ -96,6 +96,7 @@ type legalEntityProfileRevisionBody struct {
 	OfficeAddress          *registeredAddressBody          `json:"officeAddress,omitempty"`
 	CorrespondenceAddress  *registeredAddressBody          `json:"correspondenceAddress,omitempty"`
 	BankAccounts           []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
+	Channels               *domain.ProfileChannels         `json:"channels,omitempty"`
 }
 
 type registeredAddressBody struct {
@@ -103,9 +104,19 @@ type registeredAddressBody struct {
 	Lines   []string `json:"lines"`
 }
 
+// CountryCode 是点名的发号国家 / 地区；缺席即法人或往来单位自己的注册国家 / 地区。
 type taxRegistrationNumberBody struct {
-	TypeCode string `json:"typeCode"`
-	Number   string `json:"number"`
+	CountryCode string `json:"countryCode,omitempty"`
+	TypeCode    string `json:"typeCode"`
+	Number      string `json:"number"`
+}
+
+func taxRegistrationNumberBodyOf(number domain.TaxRegistrationNumber) taxRegistrationNumberBody {
+	body := taxRegistrationNumberBody{TypeCode: number.TypeCode().String(), Number: number.Number().String()}
+	if country, named := number.IssuingCountry(); named {
+		body.CountryCode = country.String()
+	}
+	return body
 }
 
 type legalEntityContactBody struct {
@@ -142,7 +153,7 @@ func legalEntityProfileRevisionBodyOf(row ports.LegalEntityProfileRevisionRow) l
 		RegisteredAt:           rfc3339(row.RegisteredAt),
 	}
 	for _, number := range row.TaxNumbers {
-		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBody{TypeCode: number.TypeCode, Number: number.Number})
+		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBody{CountryCode: number.CountryCode, TypeCode: number.TypeCode, Number: number.Number})
 	}
 	if row.HasInvoicing {
 		body.InvoiceTitle = row.InvoiceTitle
@@ -162,6 +173,7 @@ func legalEntityProfileRevisionBodyOf(row ports.LegalEntityProfileRevisionRow) l
 		body.CorrespondenceAddress = &registeredAddressBody{Country: value.Country, Lines: value.Lines}
 	}
 	body.BankAccounts = row.BankAccounts
+	body.Channels = row.Channels
 	return body
 }
 

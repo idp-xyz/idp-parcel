@@ -4,9 +4,11 @@ import type { ContactPurpose } from './api';
 import { policiesHash } from './commercial-policies-address';
 import { useRegistrationNumberTypeCandidates } from './registration-number-type-candidates';
 import { useRefdataNames } from '../use-refdata-names';
-import type { RefdataNames } from '../refdata-names';
+import { countryLabel, type RefdataNames } from '../refdata-names';
+import { registrationNumberHintOf } from './registration-number-hint';
 import {
   contactPurposeLabels,
+  emptyTaxNumberDraft,
   invoiceTitleLanguageOptions,
   profileTaxTypeOptions,
   type BankAccountDraft,
@@ -24,7 +26,8 @@ import {
   notEnabledNote,
 } from '../reference-data/enabled-codes';
 import type { ProfileFieldGroupId } from './legal-entity-profile-sections';
-import { FormGroup } from './party-registration-fields';
+import { FormGroup, RegistrationNumberHintLine } from './party-registration-fields';
+import { accountNumberHintOf, swiftCodeHintOf } from './bank-account-hints';
 
 /** 结算政策册在商业规则页里的位置：开票币种在那里按公司主体、相对方与合同解析，这里只指路。 */
 export const settlementPolicyHash = policiesHash('#/commercial-policies', { tab: 'registers', register: 'SETTLEMENT_POLICY' });
@@ -188,6 +191,40 @@ export function LegalEntityProfileFields({
         ))}
       </FormGroup>
       ) : null}
+      {show('addresses') ? (
+      <FormGroup
+        title="公司联系方式"
+        titleHidden={titleHidden('addresses')}
+        description="公司层面的总机电话、对外邮箱和网址；具体的人登在联系人里。都可以不填。"
+      >
+        <Field label="电话" path="profiles[0].channels.phone" problems={problems}>
+          <Input
+            aria-label="公司电话"
+            placeholder="带国家区号，如 +86 755 0000 0000"
+            value={draft.companyPhone}
+            readOnly={locked}
+            onChange={(event) => patch({ companyPhone: event.target.value })}
+          />
+        </Field>
+        <Field label="邮箱" path="profiles[0].channels.email" problems={problems}>
+          <Input
+            aria-label="公司邮箱"
+            type="email"
+            value={draft.companyEmail}
+            readOnly={locked}
+            onChange={(event) => patch({ companyEmail: event.target.value })}
+          />
+        </Field>
+        <Field label="网址" path="profiles[0].channels.website" problems={problems}>
+          <Input
+            aria-label="公司网址"
+            value={draft.companyWebsite}
+            readOnly={locked}
+            onChange={(event) => patch({ companyWebsite: event.target.value })}
+          />
+        </Field>
+      </FormGroup>
+      ) : null}
       {show('invoicing') ? (
       <FormGroup
         title="税务与开票"
@@ -273,47 +310,32 @@ export function LegalEntityProfileFields({
         <div className="md:col-span-2">
           <p className="mb-2 type-body font-medium text-idpxyz-text">监管登记号（税务 / 海关）</p>
           {draft.taxNumbers.map((row, index) => (
-            <div key={index} className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-3">
-              <TaxTypeField
-                index={index}
-                country={taxNumberCountry ?? draft.addressCountry}
-                value={row.typeCode}
-                locked={locked}
-                problems={problems}
-                onChange={(typeCode) => setTaxNumber(index, { typeCode })}
-              />
-              <Field label="号码" path={`profiles[0].taxRegistrationNumbers[${index}].number`} problems={problems}>
-                <Input
-                  aria-label={`监管登记号 ${index + 1} 号码`}
-                  placeholder="登记号原样填"
-                  className="font-mono type-value"
-                  value={row.number}
-                  readOnly={locked}
-                  onChange={(event) => setTaxNumber(index, { number: event.target.value })}
-                />
-              </Field>
-              <Button
-                variant="ghost"
-                className="mt-5"
-                disabled={locked}
-                onClick={() => patch({ taxNumbers: draft.taxNumbers.filter((_, at) => at !== index) })}
-              >
-                移除
-              </Button>
-            </div>
+            <TaxNumberRow
+              key={index}
+              index={index}
+              row={row}
+              registeredCountry={taxNumberCountry ?? draft.addressCountry}
+              enabledCountries={enabledCountries}
+              refdataNames={refdataNames}
+              locked={locked}
+              problems={problems}
+              onChange={(change) => setTaxNumber(index, change)}
+              onRemove={() => patch({ taxNumbers: draft.taxNumbers.filter((_, at) => at !== index) })}
+            />
           ))}
           <Problems lines={problems['profiles[0].taxRegistrationNumbers']} />
           <Button
             variant="outline"
             disabled={locked}
-            onClick={() => patch({ taxNumbers: [...draft.taxNumbers, { typeCode: '', number: '' }] })}
+            onClick={() => patch({ taxNumbers: [...draft.taxNumbers, { ...emptyTaxNumberDraft }] })}
           >
             添加监管登记号
           </Button>
           {/* 税务与海关的号不分两组（ADR-0359 决定一）：判法一样——类型与格式由目录按注册地说，号属税务还是海关也由类型说。 */}
           <p className="mt-2 type-body leading-5 text-idpxyz-breadcrumb">
-            税务、海关等监管机关发给公司、可后办可变的登记号都登在这里：税号、海关注册编码、AEO 认证编号、VAT / IOSS / EORI；
-            类型按注册地在「基础数据 › 注册号类型」配置后在这里选。
+            税务、海关等监管机关发给公司、可后办可变的登记号都登在这里：税号、海关注册编码、AEO 认证编号、VAT / IOSS / EORI。
+            别的国家 / 地区发的号（如欧盟的 EORI、英国的 VAT）把「发号国家 / 地区」改成那一国；各国有哪几类在「基础数据 ›
+            注册号类型」配置。
           </p>
         </div>
       </FormGroup>
@@ -352,6 +374,8 @@ export function LegalEntityProfileFields({
                           readOnly={locked}
                           onChange={(event) => setBankAccount(index, { [key]: event.target.value })}
                         />
+                        {key === 'accountNumber' ? <RegistrationNumberHintLine hint={accountNumberHintOf(row.accountNumber)} /> : null}
+                        {key === 'swiftCode' ? <RegistrationNumberHintLine hint={swiftCodeHintOf(row.swiftCode)} /> : null}
                       </Field>
                     </FieldAnchor>
                   );
@@ -597,56 +621,117 @@ function BankAccountCurrencyField({
 }
 
 /**
- * 监管登记号的类型格（票 company-subject-ux/04 第 6 项）：候选是目录里资料层、国家 = 注册地址国家的类型，由读口按这两格收窄
- * （registration-number-type-candidates.ts），显目录译名，码进载荷。目录里这一国家没有资料层类型、或目录读不到时退回手填类型码
- * 并指路——要加类型得先到基础数据配置，表单不替目录造码。选出来的只是类型码，合不合目录仍由服务端登记时判。
+ * 监管登记号的一行：发号国家 / 地区、类型、号。类型候选是目录里资料层、国家 = 发号国家 / 地区的类型，由读口按这两格收窄
+ * （registration-number-type-candidates.ts），显目录译名，码进载荷；发号国家 / 地区不改就是公司自己的注册国家 / 地区。
+ * 目录里这一国家没有资料层类型、或目录读不到时退回手填类型码并指路——要加类型得先到基础数据配置，表单不替目录造码。
+ * 号底下那一行当场说这一类号该长什么样、填的对不对得上；合不合目录仍由服务端登记时判。
  */
-function TaxTypeField({
+function TaxNumberRow({
   index,
-  country,
-  value,
+  row,
+  registeredCountry,
+  enabledCountries,
+  refdataNames,
   locked,
   problems,
   onChange,
+  onRemove,
 }: {
   index: number;
-  country: string;
-  value: string;
+  row: LegalEntityProfileDraft['taxNumbers'][number];
+  registeredCountry: string;
+  enabledCountries: readonly string[] | null;
+  refdataNames: RefdataNames;
   locked: boolean;
   problems: Record<string, string[]>;
-  onChange: (typeCode: string) => void;
+  onChange: (change: Partial<LegalEntityProfileDraft['taxNumbers'][number]>) => void;
+  onRemove: () => void;
 }) {
-  const path = `profiles[0].taxRegistrationNumbers[${index}].typeCode`;
-  const candidates = useRegistrationNumberTypeCandidates('PROFILE', country);
-  const options = candidates?.kind === 'outcome' ? profileTaxTypeOptions(candidates.body.registrationNumberTypes, country) : [];
-  if (options.length > 0) {
-    return (
-      <Field label="类型" path={path} problems={problems}>
-        <SearchableSelect options={options} value={value} disabled={locked} onChange={onChange} unknownNote="手填，不在目录上" />
-      </Field>
-    );
-  }
+  const registered = registeredCountry.trim();
+  const issuing = row.country.trim() === '' ? registered : row.country.trim();
+  const candidates = useRegistrationNumberTypeCandidates('PROFILE', issuing);
+  const types = candidates?.kind === 'outcome' ? candidates.body.registrationNumberTypes : [];
+  const options = profileTaxTypeOptions(types, issuing);
+  const hint = registrationNumberHintOf(
+    types.find((type) => type.layer === 'PROFILE' && type.countryCode === issuing && type.typeCode === row.typeCode.trim()),
+    row.number,
+  );
+  const typePath = `profiles[0].taxRegistrationNumbers[${index}].typeCode`;
+  // 别国候选：本公司启用着的、不是注册地的那些；这一行已经点名的国家即使后来停用了也照列，不让它从选单里消失。
+  const others = [...new Set([...(enabledCountries ?? []), ...(row.country.trim() === '' ? [] : [row.country.trim()])])]
+    .filter((code) => code !== registered)
+    .sort();
+  const countryName = (code: string) => countryLabel(code, refdataNames);
   const reason =
-    country.trim() === ''
+    issuing === ''
       ? '先填注册地址国家 / 地区，这里才有候选。'
       : candidates === null
         ? '正在读注册号类型目录…'
         : candidates.kind === 'outcome'
-          ? `目录里「${country.trim()}」还没有资料层的注册号类型，可先手填类型码。`
+          ? `目录里「${issuing}」还没有资料层的注册号类型，可先手填类型码。`
           : '注册号类型目录暂时读不到，可先手填类型码。';
   return (
-    <Field label="类型" path={path} problems={problems}>
-      <Input
-        aria-label={`监管登记号 ${index + 1} 类型`}
-        placeholder="类型码"
-        className="font-mono type-value"
-        value={value}
-        readOnly={locked}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-        {reason}要加类型，先到「基础数据 › 注册号类型」配置。
-      </span>
-    </Field>
+    <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 rounded-md border border-idpxyz-border p-3">
+      <Field label="发号国家 / 地区" path={`profiles[0].taxRegistrationNumbers[${index}].countryCode`} problems={problems}>
+        {enabledCountries === null && row.country.trim() === '' ? (
+          <Input
+            aria-label={`监管登记号 ${index + 1} 发号国家 / 地区`}
+            placeholder="留空即注册地；别国填两位国家码"
+            value={row.country}
+            readOnly={locked}
+            onChange={(event) => onChange({ country: event.target.value.toUpperCase(), typeCode: '' })}
+          />
+        ) : (
+          <select
+            aria-label={`监管登记号 ${index + 1} 发号国家 / 地区`}
+            value={row.country.trim() === registered ? '' : row.country.trim()}
+            disabled={locked}
+            // 换了国家，原来选的类型是另一国目录里的码，清掉重选。
+            onChange={(event) => onChange({ country: event.target.value, typeCode: '' })}
+            className="h-9 w-full rounded-md border border-idpxyz-border bg-idpxyz-card px-3 type-value text-idpxyz-text"
+          >
+            <option value="">{registered === '' ? '注册地' : `注册地 · ${countryName(registered)}`}</option>
+            {others.map((code) => (
+              <option key={code} value={code}>
+                {countryName(code)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      <Field label="类型" path={typePath} problems={problems}>
+        {options.length > 0 ? (
+          <SearchableSelect options={options} value={row.typeCode} disabled={locked} onChange={(typeCode) => onChange({ typeCode })} unknownNote="手填，不在目录上" />
+        ) : (
+          <>
+            <Input
+              aria-label={`监管登记号 ${index + 1} 类型`}
+              placeholder="类型码"
+              className="font-mono type-value"
+              value={row.typeCode}
+              readOnly={locked}
+              onChange={(event) => onChange({ typeCode: event.target.value })}
+            />
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">{reason}要加类型，先到「基础数据 › 注册号类型」配置。</span>
+          </>
+        )}
+      </Field>
+      <Button variant="ghost" className="mt-5" disabled={locked} onClick={onRemove}>
+        移除
+      </Button>
+      <div className="col-span-2">
+        <Field label="号码" path={`profiles[0].taxRegistrationNumbers[${index}].number`} problems={problems}>
+          <Input
+            aria-label={`监管登记号 ${index + 1} 号码`}
+            placeholder="登记号原样填"
+            className="font-mono type-value"
+            value={row.number}
+            readOnly={locked}
+            onChange={(event) => onChange({ number: event.target.value })}
+          />
+          <RegistrationNumberHintLine hint={hint} />
+        </Field>
+      </div>
+    </div>
   );
 }

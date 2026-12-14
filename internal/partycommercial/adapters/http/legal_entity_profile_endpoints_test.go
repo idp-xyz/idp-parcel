@@ -225,7 +225,11 @@ func TestLegalEntityProfileRevisionsEndpointTranscribesRows(t *testing.T) {
 			{
 				TenantID: "tenant-1", LegalEntityID: "le-1", Revision: 1, Basis: "SYN-PROFILE-BASIS",
 				EffectiveFrom: registeredAt.AddDate(0, -2, 0), AddressCountry: "CN", AddressLines: []string{"SYN 一号路", "SYN 二层"},
-				TaxNumbers:   []ports.TaxRegistrationNumberRow{{TypeCode: "SYN-XA-TAX", Number: "SYN-XA-TAX-0001"}},
+				TaxNumbers: []ports.TaxRegistrationNumberRow{
+					{TypeCode: "SYN-XA-TAX", Number: "SYN-XA-TAX-0001"},
+					{CountryCode: "DE", TypeCode: "SYN-XB-EORI", Number: "SYN-XB-EORI-0001"},
+				},
+				Channels:     &domain.ProfileChannels{Phone: "+86 000 0000 0000"},
 				HasInvoicing: true, InvoiceTitle: "SYN 抬头",
 				Contacts:     []ports.LegalEntityContactRow{{Name: "SYN 联系人", Email: "syn@example.invalid"}},
 				RegisteredAt: registeredAt,
@@ -262,6 +266,15 @@ func TestLegalEntityProfileRevisionsEndpointTranscribesRows(t *testing.T) {
 		first["contacts"].([]interface{})[0].(map[string]interface{})["email"] != "syn@example.invalid" ||
 		first["effectiveFrom"] != "2026-07-24T09:00:00Z" {
 		t.Fatalf("第一笔转写走样：%v", first)
+	}
+	// 没点名的号不落 countryCode 那一键；点名的逐字交回。公司联系方式缺席即不落键。
+	firstTaxes := first["taxRegistrationNumbers"].([]interface{})
+	if _, named := firstTaxes[0].(map[string]interface{})["countryCode"]; named || firstTaxes[1].(map[string]interface{})["countryCode"] != "DE" ||
+		first["channels"].(map[string]interface{})["phone"] != "+86 000 0000 0000" {
+		t.Fatalf("发号国家或公司联系方式没有照抄：%v", first)
+	}
+	if _, has := second["channels"]; has {
+		t.Fatalf("没带公司联系方式的修订不该落键：%v", second)
 	}
 	if _, present := first["contacts"].([]interface{})[0].(map[string]interface{})["phone"]; present {
 		t.Fatalf("未登记的电话应缺席：%v", first["contacts"])

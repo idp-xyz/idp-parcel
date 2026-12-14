@@ -18,11 +18,13 @@ import {
   AdvancedGroup,
   FormGroup,
   RevisionField,
+  RegistrationNumberHintLine,
   WallTimeField,
   businessPartyPickerOptions,
   useRegistrationForm,
 } from './party-registration-fields';
 import { advancedGroupOpen } from './registration-form';
+import { wallTimeOf } from '../moment';
 import { listIdentityRegistrationNumberTypes, useRegistrationNumberTypeCandidates } from './registration-number-type-candidates';
 import { businessPartyPayloadOf } from './business-party-form';
 import { useRefdataNames } from '../use-refdata-names';
@@ -31,7 +33,10 @@ import { enableCountriesHint, enabledCodesOf, enabledCountryOptions, notEnabledN
 import {
   activeTypeNames,
   companionPartyIdOf,
+  defaultLegalEntityBasis,
+  effectiveFromShortcuts,
   emptyLegalEntityDraft,
+  identityNumberHintOf,
   identityTypeEmptyNote,
   identityTypeOptions,
   legalEntityDraftUnsaved,
@@ -122,6 +127,7 @@ export function LegalEntityRegistrationForm({
   const identityTypes = useLoaded(listIdentityRegistrationNumberTypes);
   const countryTypes = useRegistrationNumberTypeCandidates('IDENTITY', draft.registrationCountry);
   const typeCandidates = draft.registrationCountry.trim() === '' ? identityTypes : countryTypes;
+  const identityTypeRows = typeCandidates?.kind === 'outcome' ? typeCandidates.body.registrationNumberTypes : null;
   const profileTypes = useRegistrationNumberTypeCandidates('PROFILE', draft.registrationCountry);
   const typeEmptyNote = identityTypeEmptyNote(
     draft.registrationCountry,
@@ -352,6 +358,7 @@ export function LegalEntityRegistrationForm({
                         placeholder="注册号原样填"
                         onChange={(event) => setNumberRow(index, { number: event.target.value })}
                       />
+                      <RegistrationNumberHintLine hint={identityNumberHintOf(identityTypeRows, draft.registrationCountry, row)} />
                     </Field>
                     <Button variant="ghost" className="mt-5 text-idpxyz-breadcrumb" disabled={locked} onClick={() => removeNumberRow(index)}>
                       移除
@@ -372,14 +379,15 @@ export function LegalEntityRegistrationForm({
           </FormGroup>
 
           <FormGroup title="登记" description="这次登记依据哪份单据、从什么时候起生效。">
-            <Field label="来源单据 *" path="legalEntities[0].basis" problems={problems}>
+            <Field label="来源单据" path="legalEntities[0].basis" problems={problems}>
               <Input
                 value={draft.basis}
                 readOnly={locked}
                 className="font-mono type-value"
-                placeholder="董事会决议、营业执照或审批单号"
+                placeholder="营业执照、董事会决议或审批单号"
                 onChange={(event) => patch({ basis: event.target.value })}
               />
+              <span className="mt-1 block type-body text-idpxyz-breadcrumb">不填记为「{defaultLegalEntityBasis}」。</span>
             </Field>
 
             <WallTimeField
@@ -390,6 +398,8 @@ export function LegalEntityRegistrationForm({
               locked={locked}
               timeZone={timeZone}
               onChange={(effectiveFrom) => patch({ effectiveFrom })}
+              note="从这一刻起单据上可以用这家公司；要补录今年早些时候的单据，填今年 1 月 1 日。"
+              shortcuts={effectiveFromShortcuts(wallTimeOf(new Date(), timeZone))}
             />
           </FormGroup>
 

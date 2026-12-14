@@ -153,3 +153,40 @@ func (details InvoicingDetails) LocalizedTitles() []LocalizedInvoiceTitle {
 func (details InvoicingDetails) checked() (InvoicingDetails, error) {
 	return NewInvoicingDetailsWithLocalizedTitles(details.title, details.titleLanguage, details.localizedTitles)
 }
+
+// ProfileChannels 是公司自己的联系方式——总机电话、对外邮箱、网址，印在发票与对账单的抬头区，与具名的联系人分开：
+// 联系人换了人，公司的电话不变。三格都可空，但整个值存在时至少带一格。
+type ProfileChannels struct {
+	Phone   string `json:"phone,omitempty"`
+	Email   string `json:"email,omitempty"`
+	Website string `json:"website,omitempty"`
+}
+
+// profileChannelLengthLimit 是各格的长度上限：这三格是照抄来的短文字，长过它的是贴错了格。
+const profileChannelLengthLimit = 200
+
+// NewProfileChannels 是公司联系方式的构造门：各格去首尾空白；三格都空交回 nil，表示这一版不带联系方式。邮箱只看有没有
+// 「@」、网址只看不含空白——它们是给人看的，不在这里替邮件系统与浏览器判合法。
+func NewProfileChannels(value *ProfileChannels) (*ProfileChannels, error) {
+	if value == nil {
+		return nil, nil
+	}
+	channels := ProfileChannels{
+		Phone: strings.TrimSpace(value.Phone), Email: strings.TrimSpace(value.Email), Website: strings.TrimSpace(value.Website),
+	}
+	if channels == (ProfileChannels{}) {
+		return nil, nil
+	}
+	for _, field := range []string{channels.Phone, channels.Email, channels.Website} {
+		if len([]rune(field)) > profileChannelLengthLimit {
+			return nil, fmt.Errorf("%w: a company channel is longer than %d characters", ErrInvalidLegalEntityProfile, profileChannelLengthLimit)
+		}
+	}
+	if channels.Email != "" && (!strings.Contains(channels.Email, "@") || strings.ContainsAny(channels.Email, " \t\r\n")) {
+		return nil, fmt.Errorf("%w: company email %q is not an email address", ErrInvalidLegalEntityProfile, channels.Email)
+	}
+	if strings.ContainsAny(channels.Website, " \t\r\n") {
+		return nil, fmt.Errorf("%w: company website %q contains whitespace", ErrInvalidLegalEntityProfile, channels.Website)
+	}
+	return &channels, nil
+}

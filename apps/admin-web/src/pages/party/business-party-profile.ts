@@ -228,6 +228,7 @@ export function businessPartyProfileContentOf(record: BusinessPartyProfileRevisi
     officeAddress: record.officeAddress,
     correspondenceAddress: record.correspondenceAddress,
     bankAccounts: record.bankAccounts,
+    channels: record.channels,
   };
 }
 

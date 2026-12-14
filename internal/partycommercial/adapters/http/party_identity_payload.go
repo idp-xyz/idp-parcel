@@ -424,7 +424,9 @@ type legalEntityProfileBatchDocument struct {
 // profileContentDocument 是法人资料与参与方资料（ADR-0369）共有的那几格，两类资料的载荷都内嵌它：同一种资料在两个口上同一个
 // 样子，翻译也只有一份。子格沿修订历史读口的答复体。注册地址键可缺：缺即没给。invoiceTitle 缺席即这笔修订不带开票资料，
 // 给了空串照样拒，不当缺席。taxRegistrationNumbers 收的是监管登记号（税务、海关等，ADR-0359 决定一），键名不改。
+// 其中一项带 countryCode 即点名了发号国家 / 地区，按那一国的类型目录判；不带按主体自己的注册国家 / 地区。
 // invoiceTitleLanguage 与 invoiceTitles 挂在主抬头上，没带 invoiceTitle 却带了它们是形状错；bankAccounts 缺席即这一版不带收款账户。
+// channels 是公司自己的电话、邮箱与网址，缺席即这一版不带。
 type profileContentDocument struct {
 	RegisteredAddress      *registeredAddressBody          `json:"registeredAddress,omitempty"`
 	TaxRegistrationNumbers []taxRegistrationNumberBody     `json:"taxRegistrationNumbers,omitempty"`
@@ -435,6 +437,7 @@ type profileContentDocument struct {
 	OfficeAddress          *registeredAddressBody          `json:"officeAddress,omitempty"`
 	CorrespondenceAddress  *registeredAddressBody          `json:"correspondenceAddress,omitempty"`
 	BankAccounts           []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
+	Channels               *domain.ProfileChannels         `json:"channels,omitempty"`
 }
 
 // profileContentParts 是 profileContentDocument 译出来的领域值；指针为空、切片为空即没给。
@@ -446,6 +449,7 @@ type profileContentParts struct {
 	invoicing             *domain.InvoicingDetails
 	contacts              []domain.LegalEntityContact
 	bankAccounts          []domain.LegalEntityBankAccount
+	channels              *domain.ProfileChannels
 }
 
 // parts 把共有的几格译成领域值。形状级失败包 ErrMalformedRequest，字段路径随报（项一律在 profiles[0]）；主体在不在册、地址国家
@@ -484,6 +488,13 @@ func (fields profileContentDocument) parts() (profileContentParts, error) {
 			return parts, fmt.Errorf("%w: profiles[0].taxRegistrationNumbers[%d].number: %v", ErrMalformedRequest, index, err)
 		}
 		tax, err := domain.NewTaxRegistrationNumber(typeCode, value)
+		if err == nil && number.CountryCode != "" {
+			var issuing domain.RegistrationCountryCode
+			if issuing, err = domain.NewRegistrationCountryCode(number.CountryCode); err != nil {
+				return parts, fmt.Errorf("%w: profiles[0].taxRegistrationNumbers[%d].countryCode: %v", ErrMalformedRequest, index, err)
+			}
+			tax, err = domain.NewTaxRegistrationNumberIn(issuing, typeCode, value)
+		}
 		if err != nil {
 			return parts, fmt.Errorf("%w: profiles[0].taxRegistrationNumbers[%d]: %v", ErrMalformedRequest, index, err)
 		}
@@ -516,6 +527,9 @@ func (fields profileContentDocument) parts() (profileContentParts, error) {
 		return parts, fmt.Errorf("%w: profiles[0].bankAccounts: %v", ErrMalformedRequest, err)
 	}
 	parts.bankAccounts = accounts
+	if parts.channels, err = domain.NewProfileChannels(fields.Channels); err != nil {
+		return parts, fmt.Errorf("%w: profiles[0].channels: %v", ErrMalformedRequest, err)
+	}
 	for index, contact := range fields.Contacts {
 		built, err := domain.NewLegalEntityContactWithDetails(contact.Name, contact.Email, contact.Phone, domain.LegalEntityContactDetails{Department: contact.Department, Position: contact.Position, Purposes: contact.Purposes, PrimaryFor: contact.PrimaryFor, SocialAccounts: contact.SocialAccounts})
 		if err != nil {
@@ -566,6 +580,7 @@ func (item legalEntityProfileDocument) command(tenant domain.TenantID) (applicat
 		command.Address = *parts.registeredAddress
 	}
 	command.Supplement.BankAccounts = parts.bankAccounts
+	command.Supplement.Channels = parts.channels
 	command.Supplement.OfficeAddress = parts.officeAddress
 	command.Supplement.CorrespondenceAddress = parts.correspondenceAddress
 	if item.Representative != nil {
@@ -627,6 +642,7 @@ func (item businessPartyProfileDocument) command(tenant domain.TenantID) (applic
 			Invoicing:             parts.invoicing,
 			Contacts:              parts.contacts,
 			BankAccounts:          parts.bankAccounts,
+			Channels:              parts.channels,
 		},
 	}, nil
 }
