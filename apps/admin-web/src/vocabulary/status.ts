@@ -594,6 +594,21 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     OCEANIA: muted('大洋洲'),
     ANTARCTICA: muted('南极洲'),
   },
+  // 省州这一级在各国的叫法（refdata 包的 SubdivisionKind）：只给「省州」那一格换个更准的标签。
+  'refdata-subdivision-kind': {
+    AREA: muted('地区'),
+    COUNTY: muted('郡'),
+    DEPARTMENT: muted('省'),
+    DISTRICT: muted('区'),
+    DO_SI: muted('道 / 市'),
+    EMIRATE: muted('酋长国'),
+    ISLAND: muted('岛'),
+    OBLAST: muted('州'),
+    PARISH: muted('堂区'),
+    PREFECTURE: muted('都道府县'),
+    PROVINCE: muted('省'),
+    STATE: muted('州'),
+  },
   // 计价费用代码（parcel-pricing 的「计价费用代码」）：开放词表，由价卡声明；这里收随产品发布的参考译法，演示租户
   // 按真实租户对待（ADR-0150），它价卡上的码先译好，别的租户的新码如实露码并告警，由那张票补译，不猜。
   'charge-code': {

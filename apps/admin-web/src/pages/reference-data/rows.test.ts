@@ -3,6 +3,7 @@ import { deepEqual, equal } from 'node:assert/strict';
 import { moduleInfoById } from '../../navigation';
 import type { CountryRecord, CurrencyRecord, UnitRecord } from './api';
 import {
+  countByCountryGroup,
   countByMinorUnitScale,
   countByRegion,
   countByUnitCategory,
@@ -18,11 +19,15 @@ import {
   unitConversionText,
 } from './rows';
 
+function country(code: string, nameZh: string, nameEn: string, region: string, more: Partial<CountryRecord> = {}): CountryRecord {
+  return { code, nameZh, nameEn, region, alpha3: `${code}X`, numeric: '000', postal: { used: false, required: false }, subdivisionCount: 0, groups: [], ...more };
+}
+
 const countries: CountryRecord[] = [
-  { code: 'CN', nameZh: '中国', nameEn: 'China', region: 'ASIA' },
-  { code: 'DE', nameZh: '德国', nameEn: 'Germany', region: 'EUROPE' },
-  { code: 'HK', nameZh: '中国香港', nameEn: 'Hong Kong', region: 'ASIA' },
-  { code: 'US', nameZh: '美国', nameEn: 'United States', region: 'NORTH_AMERICA' },
+  country('CN', '中国', 'China', 'ASIA', { alpha3: 'CHN', numeric: '156', callingCode: '86' }),
+  country('DE', '德国', 'Germany', 'EUROPE', { alpha3: 'DEU', numeric: '276', callingCode: '49', groups: ['EU'] }),
+  country('HK', '中国香港', 'Hong Kong', 'ASIA', { alpha3: 'HKG', numeric: '344', callingCode: '852' }),
+  country('US', '美国', 'United States', 'NORTH_AMERICA', { alpha3: 'USA', numeric: '840', callingCode: '1' }),
 ];
 
 const currencies: CurrencyRecord[] = [
@@ -65,7 +70,7 @@ test('大洲计数按固定次序、只列真出现过的，集外的新取值�
     { value: 'EUROPE', label: '欧洲', count: 1 },
     { value: 'NORTH_AMERICA', label: '北美洲', count: 1 },
   ]);
-  const withNew = [...countries, { code: 'ZZ', nameZh: '新地', nameEn: 'New', region: 'MARS' }];
+  const withNew = [...countries, country('ZZ', '新地', 'New', 'MARS')];
   const regions = countByRegion(withNew);
   equal(regions[regions.length - 1].value, 'MARS');
 });
@@ -141,4 +146,21 @@ test('页面态：空目录不是“还没登记”，未配置与未授予各�
     'notGranted',
   );
   equal(referenceViewState(null, 0, () => undefined, module, 'GET /reference-data/countries', '国家和地区').kind, 'loading');
+});
+
+// Covers: 国家组这一维与大洲、检索叠着筛；三位码、数字码与电话区号也搜得到；一个成员都不在这批行里的组不列。
+test('国家按国家组筛，按另几种码也搜得到', () => {
+  deepEqual(filterCountries(countries, { search: '', region: 'ALL', group: 'EU' }).map((row) => row.code), ['DE']);
+  deepEqual(filterCountries(countries, { search: '', region: 'ASIA', group: 'EU' }), []);
+  deepEqual(filterCountries(countries, { search: '', region: 'ALL', group: 'ALL' }).length, 4);
+  deepEqual(filterCountries(countries, { search: 'chn', region: 'ALL' }).map((row) => row.code), ['CN']);
+  deepEqual(filterCountries(countries, { search: '840', region: 'ALL' }).map((row) => row.code), ['US']);
+  deepEqual(filterCountries(countries, { search: '+852', region: 'ALL' }).map((row) => row.code), ['HK']);
+  deepEqual(
+    countByCountryGroup(countries, [
+      { code: 'EU', nameZh: '欧盟成员国' },
+      { code: 'NONE', nameZh: '没有成员在这批行里' },
+    ]),
+    [{ value: 'EU', label: '欧盟成员国', count: 1 }],
+  );
 });

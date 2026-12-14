@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
@@ -13,6 +13,9 @@ import {
   type SupplementResponseBody,
 } from './api';
 import { Field, inputClass, NoticeCard } from './controls';
+import { addressReminders, type AddressReminders } from '../reference-data/country-rules';
+import { SubdivisionOptions } from '../refdata-labels';
+import { useAddressRules, type AddressRules } from '../use-address-rules';
 import { emptyGoodsLine } from './goods-form';
 import { GoodsLinesEditor } from './GoodsLinesEditor';
 import { addressNatureWords } from './shipment-journey';
@@ -76,6 +79,28 @@ const unknownOutcome: OutcomeView = {
   label: '结果未收录',
   note: '系统交回了本页还不认识的结果,请按技术详情里的结果码核对记录。',
 };
+
+interface PlaceAids {
+  rules: AddressRules;
+  reminders: AddressReminders;
+  regionListId: string;
+}
+
+function usePlaceAids(patch: PlacePatchForm, record: AddressPlaceRecord | undefined): PlaceAids {
+  const countryCode = patch.countryCode.trim() !== '' ? patch.countryCode : (record?.countryCode ?? '');
+  const rules = useAddressRules(countryCode);
+  const reminders = addressReminders({ countryCode, postalCode: patch.postalCode, region: patch.region }, rules, { blankIsUnchanged: true });
+  // 国家这一格没补时，认不出的是运单上原有的码，不是这次填的，不在空格子下面说它。
+  const country = patch.countryCode.trim() === '' ? null : reminders.country;
+  return { rules, reminders: { ...reminders, country }, regionListId: useId() };
+}
+
+function placeRemind(reminders: AddressReminders, field: keyof PlacePatchForm): string | null {
+  if (field === 'countryCode') return reminders.country;
+  if (field === 'postalCode') return reminders.postal;
+  if (field === 'region') return reminders.region;
+  return null;
+}
 
 function SupplementOutcomeCard({ body, status }: { body: SupplementResponseBody; status: number }) {
   const view = supplementOutcomeViews[body.outcome] ?? unknownOutcome;
@@ -164,17 +189,30 @@ export function OnBehalfSupplementPanel({ view, onClose, onDone }: { view: Shipm
     </details>
   );
 
+  // 补的那一格对着当地的写法提醒：国家这次没改就按运单上现有的那个认；没补的格不提醒，空着即不改。
+  const placeAids = {
+    sender: usePlaceAids(form.sender, view.origin),
+    recipient: usePlaceAids(form.recipient, view.destination),
+  };
+
   const place = (side: 'sender' | 'recipient', title: string, record: AddressPlaceRecord | undefined) => (
     <fieldset className="space-y-2">
       <legend className="type-body font-bold text-idpxyz-text">{title}</legend>
       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
         {placeFieldWords.map(([field, word]) => (
           <div key={field} className={field === 'address' ? 'col-span-2' : undefined}>
-            <Field label={`${title}${word}`} hint={nowWord(record?.[placeNow[field]])}>
+            <Field
+              label={`${title}${field === 'region' ? (placeAids[side].reminders.regionWord ?? word) : word}`}
+              hint={nowWord(record?.[placeNow[field]])}
+              remind={placeRemind(placeAids[side].reminders, field)}
+            >
+              {field === 'region' ? <SubdivisionOptions id={placeAids[side].regionListId} rows={placeAids[side].rules.subdivisions} /> : null}
               <input
                 className={inputClass}
                 value={form[side][field]}
                 autoComplete="off"
+                list={field === 'region' ? placeAids[side].regionListId : undefined}
+                placeholder={field === 'phone' ? placeAids[side].reminders.phonePlaceholder : undefined}
                 onChange={(event) => {
                   const value = event.target.value;
                   update((current) => ({ [side]: { ...current[side], [field]: value } }));

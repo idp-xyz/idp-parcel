@@ -1,9 +1,9 @@
 package refdata
 
-// countries 是 ISO 3166-1 alpha-2 官方已分配的全部两位码。用户指派码（如 XK）与已撤销码不在其中：
-// 目录说的是“标准里有这个码”，不替任何一方对未被标准承认的实体表态。
+// countryNames 是 ISO 3166-1 alpha-2 官方已分配的全部两位码，外加 userAssignedCountries 里点名的用户指派码；已撤销码不在其中。
+// 收一个用户指派码只说明“承运商与邮政拿这个码收寄”，不替任何一方对它指的实体表态。
 // 中文名取通行的简称；香港、澳门、台湾按国内通行写法冠“中国”。名称只用于显示与检索，不参与任何判断。
-var countries = []CountryInfo{
+var countryNames = []countryName{
 	{"AD", "安道尔", "Andorra", RegionEurope},
 	{"AE", "阿拉伯联合酋长国", "United Arab Emirates", RegionAsia},
 	{"AF", "阿富汗", "Afghanistan", RegionAsia},
@@ -248,6 +248,7 @@ var countries = []CountryInfo{
 	{"VU", "瓦努阿图", "Vanuatu", RegionOceania},
 	{"WF", "瓦利斯和富图纳", "Wallis and Futuna", RegionOceania},
 	{"WS", "萨摩亚", "Samoa", RegionOceania},
+	{"XK", "科索沃", "Kosovo", RegionEurope},
 	{"YE", "也门", "Yemen", RegionAsia},
 	{"YT", "马约特", "Mayotte", RegionAfrica},
 	{"ZA", "南非", "South Africa", RegionAfrica},

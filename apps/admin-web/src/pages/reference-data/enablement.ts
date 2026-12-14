@@ -173,6 +173,28 @@ export function confirmMessage(action: EnablementAction, name: string): string {
     : `停用${name}。停用之后新的登记不能再用它；已经登记的公司主体、往来单位和资料不受影响。`;
 }
 
+/** 勾选的码里这一动作还用得着的那些：启用只对此刻没启用的，停用只对此刻启用着的。次序照 codes。 */
+export function bulkTargets(codes: readonly string[], byCode: ReadonlyMap<string, EnablementRecord>, action: EnablementAction): string[] {
+  return codes.filter((code) => (standingOf(byCode, code) === 'ENABLED') === (action === 'DISABLE'));
+}
+
+/** 成批动作的确认语：只说后果，与逐个做时同一句；是几个已经在窗口标题上。 */
+export function bulkConfirmMessage(action: EnablementAction): string {
+  return action === 'ENABLE'
+    ? '启用之后，登记公司主体、往来单位、它们的资料和注册号类型时才选得到它们。'
+    : '停用之后新的登记不能再用它们；已经登记的公司主体、往来单位和资料不受影响。';
+}
+
+/**
+ * 成批登记完的那句话；全都登记上了是 null（页面关窗即可）。没登记上的逐个点名带原因：一批里常是个别几行刚被别人改过，
+ * 人要知道是哪几行。
+ */
+export function bulkOutcomeNote(action: EnablementAction, landed: number, failed: readonly { name: string; text: string }[]): string | null {
+  if (failed.length === 0) return null;
+  const done = landed > 0 ? `${landed} 个已${actionLabel(action)}；` : '';
+  return `${done}${failed.length} 个没登记上：${failed.map((row) => `${row.name}（${row.text}）`).join('；')}`;
+}
+
 /** 列表上的状态格怎么显示：没读到时不假装“未配置”。 */
 export type StandingCell = { kind: 'standing'; standing: EnablementStanding } | { kind: 'loading' } | { kind: 'unreadable' };
 

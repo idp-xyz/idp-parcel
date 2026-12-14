@@ -1,6 +1,7 @@
-// Package refdata 是产品内置的基础数据目录：国家 / 地区、币种、计量单位（ADR-0335）。
+// Package refdata 是产品内置的基础数据目录：国家 / 地区（连同它的作业属性、省州目录与国家组）、币种、计量单位（ADR-0335）。
 //
-// 三份目录都是公开标准（ISO 3166-1 alpha-2、ISO 4217）与物理常数（单位换算系数），属 ADR-0146 所说的“产品内置数据”，
+// 各份目录都是公开标准（ISO 3166-1、ISO 4217）、公开数据集（来源与版本写在 catalogue_gen.go 的文件头）与物理常数
+// （单位换算系数），属 ADR-0146 所说的“产品内置数据”，
 // 不是租户取值：只读、随代码发布、不入库，租户改不了它，也就不会因为某个租户改了一个小数位或一个换算系数，
 // 让同一份计价在别处算出不同的钱。目录的版本就是代码的版本——ISO 修订靠发版跟进。
 //
@@ -48,12 +49,27 @@ func (region Region) Valid() bool {
 	return false
 }
 
-// CountryInfo 是 ISO 3166-1 alpha-2 目录的一行。Code 是两位大写字母。
+// CountryInfo 是国家 / 地区目录的一行。Code 是两位大写字母。
+//
+// 名称与大洲之外的各格是跟这个国家 / 地区做业务要用的：报关单与承运商接口上的另两种写法、联系电话的区号、
+// 地址上邮编与省州怎么写。它们随产品发布、来自公开数据集（见 catalogue_gen.go 的文件头），数据集没说的留零值——
+// 零值是“目录不知道”，不是“没有”。
 type CountryInfo struct {
 	Code   string
 	NameZh string
 	NameEn string
 	Region Region
+	// Alpha3 与 Numeric 是 ISO 3166-1 的三位字母码与三位数字码（带前导零）。用户指派码取通行的那一对。
+	Alpha3  string
+	Numeric string
+	// CallingCode 是国际电话区号，不带“+”。几个国家 / 地区共用一个的（+1、+7、+44）各自都写它；没有独立电话编号的为空。
+	CallingCode string
+	// Postal 是地址上邮编怎么写。
+	Postal PostalRule
+	// SubdivisionKind 是省州这一级在当地叫什么；目录没有收这个国家 / 地区的省州时为空，Subdivisions 也答空。
+	SubdivisionKind SubdivisionKind
+	// UserAssigned 为真即这个码不是 ISO 3166-1 官方分配的，是承运商与邮政通行的用户指派码。
+	UserAssigned bool
 }
 
 // CurrencyInfo 是 ISO 4217 常用集的一行。Code 是三位大写字母。
@@ -67,6 +83,7 @@ type CurrencyInfo struct {
 }
 
 var (
+	countries     = buildCountries()
 	countryIndex  = indexOf(countries, func(row CountryInfo) string { return row.Code })
 	currencyIndex = indexOf(currencies, func(row CurrencyInfo) string { return row.Code })
 )
@@ -117,7 +134,7 @@ func (err *NotInCatalogueError) Unwrap() error { return ErrNotInCatalogue }
 // 写法同 Country：精确匹配，不做大小写或空白的宽容。
 func CheckCountry(code string) error {
 	if _, found := Country(code); !found {
-		return &NotInCatalogueError{Kind: "国家 / 地区", Code: code, Standard: "ISO 3166-1 alpha-2"}
+		return &NotInCatalogueError{Kind: "国家 / 地区", Code: code, Standard: "ISO 3166-1 alpha-2，另收承运商通行的 XK"}
 	}
 	return nil
 }

@@ -7,9 +7,9 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/refdata/refdatahttp"
 )
 
-// 基础数据目录三口（国家 / 地区、币种、计量单位；ADR-0335 决定六）：产品内置、不分租户的只读目录，不属任何限界上下文，
+// 基础数据目录各口（国家 / 地区连同省州与国家组、币种、计量单位；ADR-0335 决定六）：产品内置、不分租户的只读目录，不属任何限界上下文，
 // 所以不经 endpointChannels 里某个上下文的 Intake，认证件由本特性从生产共享的操作者铸造器自建（ownIntake），
-// 装配测试里恒为未配置即拒；三口的授予、凭证与租户取自信封的用例在 assemble_reference_data_test.go 对真铸造器另证。
+// 装配测试里恒为未配置即拒；各口的授予、凭证与租户取自信封的用例在 assemble_reference_data_test.go 对真铸造器另证。
 
 type referenceDataWiring struct {
 	reference referenceDataHandlers
@@ -21,6 +21,10 @@ func init() {
 			"/reference-data/countries":  {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/reference-data/currencies": {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/reference-data/units":      {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/reference-data/subdivisions": {
+				method: http.MethodGet, face: operationsReadFace(), ownIntake: true, probe: "/reference-data/subdivisions?country=US",
+			},
+			"/reference-data/country-groups": {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 		},
 		build: func(sources endpointSources) (referenceDataWiring, error) {
 			reference, err := buildReferenceData(sources.operatorMinter)
@@ -33,6 +37,8 @@ func init() {
 				{Pattern: "/reference-data/countries", Handler: refdatahttp.HandlerOrUnconfigured(wiring.reference.countries)},
 				{Pattern: "/reference-data/currencies", Handler: refdatahttp.HandlerOrUnconfigured(wiring.reference.currencies)},
 				{Pattern: "/reference-data/units", Handler: refdatahttp.HandlerOrUnconfigured(wiring.reference.units)},
+				{Pattern: "/reference-data/subdivisions", Handler: refdatahttp.HandlerOrUnconfigured(wiring.reference.subdivisions)},
+				{Pattern: "/reference-data/country-groups", Handler: refdatahttp.HandlerOrUnconfigured(wiring.reference.countryGroups)},
 			}
 		},
 	})

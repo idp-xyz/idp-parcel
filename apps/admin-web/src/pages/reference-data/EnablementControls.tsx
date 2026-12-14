@@ -29,6 +29,8 @@ import {
   sourceProblem,
   standingCell,
   type EnablementAction,
+  bulkConfirmMessage,
+  bulkOutcomeNote,
 } from './enablement';
 
 // 国家和地区、币种两个签共用的“启用状态”列与“启用 / 停用”动作（ADR-0345）。登记册由本公司自己的登记人员维护，
@@ -263,6 +265,99 @@ export function EnablementDialog({
           return;
         }
         setNote(outcome.text);
+      }}
+      onCancel={close}
+    />
+  );
+}
+
+/**
+ * 成批启用 / 停用的确认窗：勾选的行里这一动作还用得着的那些，一张来源单据，逐个登记。登记口一次只收一个码，
+ * 所以是一笔一笔送：全登记上了关窗，有没登记上的把是哪几个、为什么摆在窗里，册面照样重取——已经登记上的不回滚，
+ * 再点一次只送剩下的。
+ */
+export function BulkEnablementDialog({
+  kind,
+  action,
+  targets,
+  noun,
+  enablement,
+  onAllLanded,
+  onClose,
+}: {
+  kind: EnablementKind;
+  action: EnablementAction | null;
+  targets: readonly { code: string; name: string }[];
+  noun: string;
+  enablement: Enablement;
+  /** 这一批全都登记上了：页面据此放掉勾选。有没登记上的不调，勾选留着好让人改了再试。 */
+  onAllLanded: () => void;
+  onClose: () => void;
+}): ReactNode {
+  const [source, setSource] = useState('');
+  const [note, setNote] = useState<string | null>(null);
+  if (action === null) return null;
+  const problem = sourceProblem(source);
+  const verb = actionLabel(action);
+
+  const close = () => {
+    setSource('');
+    setNote(null);
+    onClose();
+  };
+
+  return (
+    <ConfirmDialog
+      open
+      renderFooter={confirmDialogFooter}
+      title={`${verb}所选的 ${targets.length} 个${noun}`}
+      message={bulkConfirmMessage(action)}
+      extraContent={
+        <div className="space-y-2 type-value">
+          <p className="max-h-24 overflow-y-auto text-idpxyz-breadcrumb">{targets.map((row) => row.name).join('、')}</p>
+          <label className="block">
+            <span className="text-idpxyz-breadcrumb">来源单据（可不填，这一批共用）</span>
+            <Input
+              className="mt-1"
+              value={source}
+              onChange={(event) => {
+                setSource(event.target.value);
+                setNote(null);
+              }}
+              placeholder="例如会议纪要或审批单编号"
+              aria-invalid={problem !== null}
+            />
+          </label>
+          {problem ? <p className="text-idpxyz-breadcrumb">{problem}</p> : null}
+          {note ? (
+            <p role="alert" className="text-idpxyz-text">
+              {note}
+            </p>
+          ) : null}
+        </div>
+      }
+      confirmLabel={verb}
+      cancelLabel={note ? '关闭' : '先不改'}
+      onConfirm={async () => {
+        if (problem !== null) return;
+        if (targets.length === 0) {
+          close();
+          return;
+        }
+        let landed = 0;
+        const failed: { name: string; text: string }[] = [];
+        for (const row of targets) {
+          const payload = nextRegistration(kind, row.code, enablement.byCode.get(row.code), action, source, new Date());
+          const outcome = enablementOutcomeNote(await registerEnablement(payload), action);
+          if (outcome.landed) landed += 1;
+          else failed.push({ name: row.name, text: outcome.text });
+        }
+        enablement.reload();
+        const failure = bulkOutcomeNote(action, landed, failed);
+        if (failure === null) {
+          onAllLanded();
+          close();
+        } else setNote(failure);
       }}
       onCancel={close}
     />

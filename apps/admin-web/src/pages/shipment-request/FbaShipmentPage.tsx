@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useEntryHiddenHint } from '../../components/registration';
 import { OnBehalfEntryHidden } from './OnBehalfEntryHidden';
 import { pendingText } from '../../components/action-feedback';
@@ -19,6 +19,9 @@ import {
   type FbaHeadForm,
 } from './fba-form';
 import { Field, inputClass, Section } from './controls';
+import { addressReminders } from '../reference-data/country-rules';
+import { SubdivisionOptions } from '../refdata-labels';
+import { useAddressRules } from '../use-address-rules';
 import { GoodsLinesEditor } from './GoodsLinesEditor';
 import { PackingMatrixEditor } from './PackingMatrixEditor';
 import { SubmitOutcomeCard } from './SubmitOutcomeCard';
@@ -53,6 +56,20 @@ export function FbaShipmentPage() {
   const errors = attempted ? { ...envelopeProblems(envelope), ...validateFba(form) } : {};
 
   const update = (change: (current: FbaForm) => Partial<FbaForm>) => setForm((current) => ({ ...current, ...change(current) }));
+  // 两头的国家认出来之后，邮编与省州对着当地的写法提醒一句；都不拦提交。
+  const senderRules = useAddressRules(form.head.senderCountryCode);
+  const senderReminders = addressReminders(
+    { countryCode: form.head.senderCountryCode, postalCode: form.head.senderPostalCode, region: form.head.senderRegion },
+    senderRules,
+  );
+  const warehouseRules = useAddressRules(form.head.warehouseCountryCode);
+  const warehouseReminders = addressReminders(
+    { countryCode: form.head.warehouseCountryCode, postalCode: form.head.warehousePostalCode, region: form.head.warehouseRegion },
+    warehouseRules,
+  );
+  const senderRegionListId = useId();
+  const warehouseRegionListId = useId();
+
   const headInput = (field: keyof FbaHeadForm) => ({
     className: inputClass,
     value: form.head[field],
@@ -145,16 +162,17 @@ export function FbaShipmentPage() {
                 <input {...headInput('senderName')} autoComplete="off" />
               </Field>
               <Field label="发货电话">
-                <input {...headInput('senderPhone')} inputMode="tel" autoComplete="off" />
+                <input {...headInput('senderPhone')} inputMode="tel" autoComplete="off" placeholder={senderReminders.phonePlaceholder} />
               </Field>
-              <Field label="发货国家或地区">
+              <Field label="发货国家或地区" hint={senderReminders.countryName} remind={senderReminders.country}>
                 <input {...headInput('senderCountryCode')} placeholder="两位代码,如 CN" />
               </Field>
-              <Field label="发货邮编">
+              <Field label="发货邮编" remind={senderReminders.postal}>
                 <input {...headInput('senderPostalCode')} />
               </Field>
-              <Field label="发货省或州">
-                <input {...headInput('senderRegion')} />
+              <Field label={`发货${senderReminders.regionWord ?? '省或州'}`} remind={senderReminders.region}>
+                <input {...headInput('senderRegion')} list={senderRegionListId} autoComplete="off" />
+                <SubdivisionOptions id={senderRegionListId} rows={senderRules.subdivisions} />
               </Field>
               <Field label="发货城市">
                 <input {...headInput('senderCity')} />
@@ -165,16 +183,17 @@ export function FbaShipmentPage() {
                 <input {...headInput('warehouseContactName')} autoComplete="off" />
               </Field>
               <Field label="平台仓电话">
-                <input {...headInput('warehouseContactPhone')} inputMode="tel" autoComplete="off" />
+                <input {...headInput('warehouseContactPhone')} inputMode="tel" autoComplete="off" placeholder={warehouseReminders.phonePlaceholder} />
               </Field>
-              <Field label="平台仓国家或地区">
+              <Field label="平台仓国家或地区" hint={warehouseReminders.countryName} remind={warehouseReminders.country}>
                 <input {...headInput('warehouseCountryCode')} placeholder="两位代码,如 US" />
               </Field>
-              <Field label="平台仓邮编">
+              <Field label="平台仓邮编" remind={warehouseReminders.postal}>
                 <input {...headInput('warehousePostalCode')} />
               </Field>
-              <Field label="平台仓省或州">
-                <input {...headInput('warehouseRegion')} />
+              <Field label={`平台仓${warehouseReminders.regionWord ?? '省或州'}`} remind={warehouseReminders.region}>
+                <input {...headInput('warehouseRegion')} list={warehouseRegionListId} autoComplete="off" />
+                <SubdivisionOptions id={warehouseRegionListId} rows={warehouseRules.subdivisions} />
               </Field>
               <Field label="平台仓城市">
                 <input {...headInput('warehouseCity')} />

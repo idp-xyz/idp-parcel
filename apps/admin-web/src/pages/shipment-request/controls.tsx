@@ -22,12 +22,15 @@ export function Field({
   required,
   error,
   hint,
+  remind,
   children,
 }: {
   label: string;
   required?: boolean;
   error?: string;
   hint?: string;
+  /** 不拦提交的提醒：填的东西看着不对（不像当地的邮编），但对不对由人定。 */
+  remind?: string | null;
   children: ReactNode;
 }) {
   return (
@@ -39,6 +42,11 @@ export function Field({
       {children}
       {hint ? (
         <span className="block type-caption leading-4 text-idpxyz-textMuted mt-1">{hint}</span>
+      ) : null}
+      {remind ? (
+        <span role="status" className="block type-caption leading-4 text-idpxyz-text mt-1">
+          {remind}
+        </span>
       ) : null}
       {error ? (
         // 校验失败用亮色文字陈述,不用红:形状级问题是「话没说全」,不是故障。

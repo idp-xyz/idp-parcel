@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useEntryHiddenHint } from '../../components/registration';
 import { OnBehalfEntryHidden } from './OnBehalfEntryHidden';
 import { pendingText } from '../../components/action-feedback';
@@ -18,6 +18,9 @@ import { duplicatedAt, positiveDecimal, requestEffectiveAtOf } from './form-shap
 import { objectNouns } from '../../vocabulary/objects';
 import { currentDisplayTimeZone, zoneLabel } from '../moment';
 import { Field, inputClass, Section } from './controls';
+import { addressReminders } from '../reference-data/country-rules';
+import { SubdivisionOptions } from '../refdata-labels';
+import { useAddressRules } from '../use-address-rules';
 import { GoodsLinesEditor } from './GoodsLinesEditor';
 import { PackingMatrixEditor } from './PackingMatrixEditor';
 import { SubmitOutcomeCard } from './SubmitOutcomeCard';
@@ -448,6 +451,13 @@ function PartyFields({
     onChange: (event: { target: { value: string } }) => onChange(partyKey(side, field))(event.target.value),
   });
   const error = (field: PartyField) => errors[partyKey(side, field)];
+  // 国家认出来之后，邮编与省州对着当地的写法提醒一句；都不拦提交，哪几格必填仍由服务产品定。
+  const rules = useAddressRules(head[partyKey(side, 'CountryCode')]);
+  const reminders = addressReminders(
+    { countryCode: head[partyKey(side, 'CountryCode')], postalCode: head[partyKey(side, 'PostalCode')], region: head[partyKey(side, 'Region')] },
+    rules,
+  );
+  const regionListId = useId();
   return (
     <div className="space-y-3">
       <p className="type-value font-bold text-idpxyz-textBright">{title}</p>
@@ -459,16 +469,17 @@ function PartyFields({
           <input {...bind('Name')} autoComplete="off" />
         </Field>
         <Field label="电话" error={error('Phone')}>
-          <input {...bind('Phone')} inputMode="tel" autoComplete="off" />
+          <input {...bind('Phone')} inputMode="tel" autoComplete="off" placeholder={reminders.phonePlaceholder} />
         </Field>
-        <Field label="国家或地区" error={error('CountryCode')}>
+        <Field label="国家或地区" error={error('CountryCode')} hint={reminders.countryName} remind={reminders.country}>
           <input {...bind('CountryCode')} placeholder="两位代码,如 SG" />
         </Field>
-        <Field label="邮编" error={error('PostalCode')}>
+        <Field label="邮编" error={error('PostalCode')} remind={reminders.postal}>
           <input {...bind('PostalCode')} />
         </Field>
-        <Field label="省或州" error={error('Region')}>
-          <input {...bind('Region')} />
+        <Field label={reminders.regionWord ?? '省或州'} error={error('Region')} remind={reminders.region}>
+          <input {...bind('Region')} list={regionListId} autoComplete="off" />
+          <SubdivisionOptions id={regionListId} rows={rules.subdivisions} />
         </Field>
         <Field label="城市" error={error('City')}>
           <input {...bind('City')} />

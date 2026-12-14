@@ -1,3 +1,5 @@
+import type { SubdivisionRecord } from './reference-data/api';
+import { subdivisionOptionLabel } from './reference-data/country-rules';
 import { countryLabel, currencyLabel } from './refdata-names';
 import { useRefdataNames } from './use-refdata-names';
 
@@ -10,4 +12,18 @@ export function CountryLabel({ code }: { code: string }) {
 
 export function CurrencyLabel({ code }: { code: string }) {
   return <>{currencyLabel(code, useRefdataNames())}</>;
+}
+
+/**
+ * 省州那一格的候选：输入框用 list 指到这里。是候选不是限定——目录之外的写法照样能填，表单另有一句提醒。
+ * 选中填进去的是面单上的写法。
+ */
+export function SubdivisionOptions({ id, rows }: { id: string; rows: readonly SubdivisionRecord[] }) {
+  return (
+    <datalist id={id}>
+      {rows.map((row) => (
+        <option key={row.key} value={row.key} label={subdivisionOptionLabel(row)} />
+      ))}
+    </datalist>
+  );
 }

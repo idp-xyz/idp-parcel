@@ -69,12 +69,33 @@ export function countByMinorUnitScale(rows: readonly CurrencyRecord[]): FilterCo
   return countBy(rows, (row) => String(row.minorUnitScale), (value) => minorUnitScaleText(Number(value)), ['0', '2', '3']);
 }
 
-export function filterCountries(rows: readonly CountryRecord[], filter: { search: string; region: string }): CountryRecord[] {
+/**
+ * group 是国家组的码，'ALL' 或不给即不筛。检索除了码与名称，还认三位码、数字码与电话区号（带不带「+」都行）：
+ * 报关单与承运商回执上写的常是这几样。
+ */
+export function filterCountries(rows: readonly CountryRecord[], filter: { search: string; region: string; group?: string }): CountryRecord[] {
+  const group = filter.group ?? 'ALL';
   return rows.filter(
     (row) =>
       (filter.region === 'ALL' || row.region === filter.region) &&
-      matchesSearch(filter.search, [row.code, row.nameZh, row.nameEn, regionLabel(row.region)]),
+      (group === 'ALL' || row.groups.includes(group)) &&
+      matchesSearch(filter.search, [
+        row.code,
+        row.nameZh,
+        row.nameEn,
+        regionLabel(row.region),
+        row.alpha3,
+        row.numeric,
+        ...(row.callingCode ? [row.callingCode, `+${row.callingCode}`] : []),
+      ]),
   );
+}
+
+/** 各国家组在这批行里各有几个；一个都没有的组不列。次序照 groups 给的。 */
+export function countByCountryGroup(rows: readonly CountryRecord[], groups: readonly { code: string; nameZh: string }[]): FilterCount[] {
+  return groups
+    .map((group) => ({ value: group.code, label: group.nameZh, count: rows.filter((row) => row.groups.includes(group.code)).length }))
+    .filter((entry) => entry.count > 0);
 }
 
 export function filterCurrencies(rows: readonly CurrencyRecord[], filter: { search: string; scale: string }): CurrencyRecord[] {

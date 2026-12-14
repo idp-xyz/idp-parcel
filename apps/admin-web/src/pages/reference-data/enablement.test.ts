@@ -17,6 +17,9 @@ import {
   sourceProblem,
   standingCell,
   standingOf,
+  bulkConfirmMessage,
+  bulkOutcomeNote,
+  bulkTargets,
 } from './enablement';
 
 const china: EnablementRecord = {
@@ -197,4 +200,22 @@ test('状态格：没读到时不假装未配置', () => {
   deepEqual(standingCell({ kind: 'notGranted' }, new Map(), 'CN'), { kind: 'unreadable' });
   deepEqual(standingCell({ kind: 'outcome', status: 200, body: { enablements: [china] } }, byCode, 'CN'), { kind: 'standing', standing: 'ENABLED' });
   deepEqual(standingCell({ kind: 'outcome', status: 200, body: { enablements: [china] } }, byCode, 'US'), { kind: 'standing', standing: 'NOT_CONFIGURED' });
+});
+
+// Covers: 成批启用 / 停用——只对这一动作还用得着的码动手；确认语说清几个；有没登记上的逐个点名带原因，全登记上了不出话。
+test('成批动作只对用得着的码动手', () => {
+  const byCode = enablementByCode([
+    { code: 'DE', standing: 'ENABLED', latestRevision: 1, history: [] },
+    { code: 'FR', standing: 'DISABLED', latestRevision: 2, history: [] },
+  ]);
+  deepEqual(bulkTargets(['DE', 'FR', 'IT'], byCode, 'ENABLE'), ['FR', 'IT']);
+  deepEqual(bulkTargets(['DE', 'FR', 'IT'], byCode, 'DISABLE'), ['DE']);
+  equal(bulkConfirmMessage('ENABLE').startsWith('启用之后，'), true);
+  equal(bulkConfirmMessage('DISABLE').startsWith('停用之后新的登记不能再用它们'), true);
+  equal(bulkOutcomeNote('ENABLE', 26, []), null);
+  equal(
+    bulkOutcomeNote('ENABLE', 2, [{ name: '法国', text: '这一行刚被别人改过，请刷新后再试。' }]),
+    '2 个已启用；1 个没登记上：法国（这一行刚被别人改过，请刷新后再试。）',
+  );
+  equal(bulkOutcomeNote('DISABLE', 0, [{ name: '法国', text: '原因' }]), '1 个没登记上：法国（原因）');
 });

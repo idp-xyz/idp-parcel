@@ -1,16 +1,23 @@
-// Package refdatahttp 是产品内置基础数据目录（国家 / 地区、币种、计量单位，ADR-0335）的三个运营查阅读口。
+// Package refdatahttp 是产品内置基础数据目录（国家 / 地区连同省州与国家组、币种、计量单位，ADR-0335）的运营查阅读口。
 //
 // 契约（读口形状，ADR-0335 决定六；管理台镜像此处，改这里须同改 apps/admin-web/src/pages/reference-data/api.ts）：
 //
 //	GET /reference-data/countries?q=&region=
-//	  200 {"outcome":"COUNTRIES_LISTED","countries":[{"code","nameZh","nameEn","region"}]}
+//	  200 {"outcome":"COUNTRIES_LISTED","countries":[{"code","nameZh","nameEn","region","alpha3","numeric","callingCode"?,
+//	       "postal":{"used","required","pattern"?,"examples"?},"subdivisionKind"?,"subdivisionCount","groups","userAssigned"?}]}
+//	GET /reference-data/subdivisions?country=
+//	  200 {"outcome":"SUBDIVISIONS_LISTED","country","kind"?,"subdivisions":[{"key","name","latinName"?,"isoCode"?}]}
+//	GET /reference-data/country-groups
+//	  200 {"outcome":"COUNTRY_GROUPS_LISTED","groups":[{"code","nameZh","nameEn","members":[…两位码]}]}
 //	GET /reference-data/currencies?q=
 //	  200 {"outcome":"CURRENCIES_LISTED","currencies":[{"code","nameZh","nameEn","symbol","minorUnitScale"}]}
 //	GET /reference-data/units?q=&category=
 //	  200 {"outcome":"UNITS_LISTED","units":[{"code","nameZh","category","baseUnit","factorToBase"}]}
 //
 // q 按码或名称检索（不分大小写、子串匹配），空检索答全表；region 是封闭七词、category 是封闭四词，写错答 400 而不是空表。
-// 失败一律 {"error":{"code"}}：400 REGION_NOT_RECOGNIZED / CATEGORY_NOT_RECOGNIZED、401 OPERATOR_CREDENTIAL_REJECTED、
+// 省州一次只答一个国家 / 地区的：country 必须是目录里的两位码，缺了或不在目录里答 400；目录没收这个国家 / 地区的省州时
+// 答 200 加空表，kind 缺席。postal.pattern 是整段匹配的正则，对去掉首尾空白、转成大写的邮编用。
+// 失败一律 {"error":{"code"}}：400 REGION_NOT_RECOGNIZED / CATEGORY_NOT_RECOGNIZED / COUNTRY_NOT_RECOGNIZED、401 OPERATOR_CREDENTIAL_REJECTED、
 // 403 OPERATOR_NOT_GRANTED / ACCESS_CHANNEL_NOT_CONFIGURED、405 METHOD_NOT_ALLOWED、503 IDENTITY_DEPENDENCY_UNAVAILABLE。
 //
 // 租户只取自认证信封：请求里自报的租户（查询串、头）一概不采信，也不送给目录——目录本身不分租户，
@@ -27,17 +34,23 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/refdata"
 )
 
-// 三个读口的路径。parcel-api 端点表按字面量登记同一批路径（管理台路径门禁只认端点表上的字符串，不认常量引用）。
+// 各读口的路径。parcel-api 端点表按字面量登记同一批路径（管理台路径门禁只认端点表上的字符串，不认常量引用）。
 const (
 	CountriesPath  = "/reference-data/countries"
 	CurrenciesPath = "/reference-data/currencies"
 	UnitsPath      = "/reference-data/units"
+	// SubdivisionsPath 与 CountryGroupsPath 是国家 / 地区目录的两本附册：省州一国一份，国家组是成批挑选用的现成名单。
+	SubdivisionsPath  = "/reference-data/subdivisions"
+	CountryGroupsPath = "/reference-data/country-groups"
 )
 
 const (
 	outcomeCountriesListed  = "COUNTRIES_LISTED"
 	outcomeCurrenciesListed = "CURRENCIES_LISTED"
 	outcomeUnitsListed      = "UNITS_LISTED"
+
+	outcomeSubdivisionsListed  = "SUBDIVISIONS_LISTED"
+	outcomeCountryGroupsListed = "COUNTRY_GROUPS_LISTED"
 )
 
 const (
@@ -49,6 +62,7 @@ const (
 	codeIntakeFailed                  = "INTAKE_FAILED"
 	codeRegionNotRecognized           = "REGION_NOT_RECOGNIZED"
 	codeCategoryNotRecognized         = "CATEGORY_NOT_RECOGNIZED"
+	codeCountryNotRecognized          = "COUNTRY_NOT_RECOGNIZED"
 )
 
 // 认证件交回的四格，各对一种恢复动作（ADR-0029）。从共享接入身份译过来的那一层在组合根（cmd/parcel-api）：
@@ -80,9 +94,58 @@ func NewCountriesEndpoint(authenticator OperationsReadAuthenticator) (http.Handl
 		rows := refdata.SearchCountries(request.URL.Query().Get("q"), region)
 		bodies := make([]countryBody, 0, len(rows))
 		for _, row := range rows {
-			bodies = append(bodies, countryBody{Code: row.Code, NameZh: row.NameZh, NameEn: row.NameEn, Region: string(row.Region)})
+			bodies = append(bodies, countryBodyOf(row))
 		}
 		writeJSON(response, http.StatusOK, countryListResponse{Outcome: outcomeCountriesListed, Countries: bodies})
+	})
+}
+
+func countryBodyOf(row refdata.CountryInfo) countryBody {
+	groups := refdata.CountryGroupsOf(row.Code)
+	if groups == nil {
+		groups = []string{}
+	}
+	return countryBody{
+		Code: row.Code, NameZh: row.NameZh, NameEn: row.NameEn, Region: string(row.Region),
+		Alpha3: row.Alpha3, Numeric: row.Numeric, CallingCode: row.CallingCode,
+		Postal: postalBody{
+			Used: row.Postal.Used, Required: row.Postal.Required, Pattern: row.Postal.Pattern, Examples: row.Postal.Examples,
+		},
+		SubdivisionKind:  string(row.SubdivisionKind),
+		SubdivisionCount: len(refdata.Subdivisions(row.Code)),
+		Groups:           groups,
+		UserAssigned:     row.UserAssigned,
+	}
+}
+
+// NewSubdivisionsEndpoint 交回省州目录查阅的 HTTP 入口：一次一个国家 / 地区。
+func NewSubdivisionsEndpoint(authenticator OperationsReadAuthenticator) (http.Handler, error) {
+	return newEndpoint(authenticator, func(response http.ResponseWriter, request *http.Request) {
+		country, found := refdata.Country(request.URL.Query().Get("country"))
+		if !found {
+			writeProblem(response, http.StatusBadRequest, codeCountryNotRecognized)
+			return
+		}
+		rows := refdata.Subdivisions(country.Code)
+		bodies := make([]subdivisionBody, 0, len(rows))
+		for _, row := range rows {
+			bodies = append(bodies, subdivisionBody{Key: row.Key, Name: row.Name, LatinName: row.LatinName, ISOCode: row.ISOCode})
+		}
+		writeJSON(response, http.StatusOK, subdivisionListResponse{
+			Outcome: outcomeSubdivisionsListed, Country: country.Code, Kind: string(country.SubdivisionKind), Subdivisions: bodies,
+		})
+	})
+}
+
+// NewCountryGroupsEndpoint 交回国家组查阅的 HTTP 入口。
+func NewCountryGroupsEndpoint(authenticator OperationsReadAuthenticator) (http.Handler, error) {
+	return newEndpoint(authenticator, func(response http.ResponseWriter, _ *http.Request) {
+		groups := refdata.CountryGroups()
+		bodies := make([]countryGroupBody, 0, len(groups))
+		for _, group := range groups {
+			bodies = append(bodies, countryGroupBody{Code: group.Code, NameZh: group.NameZh, NameEn: group.NameEn, Members: group.Members})
+		}
+		writeJSON(response, http.StatusOK, countryGroupListResponse{Outcome: outcomeCountryGroupsListed, Groups: bodies})
 	})
 }
 
@@ -119,7 +182,7 @@ func NewUnitsEndpoint(authenticator OperationsReadAuthenticator) (http.Handler, 
 	})
 }
 
-// newEndpoint 收拢三口共有的外壳：方法、认证、再交给各口自己的取数。认证在读参数之前——没有授予的人
+// newEndpoint 收拢各口共有的外壳：方法、认证、再交给各口自己的取数。认证在读参数之前——没有授予的人
 // 连 400（参数不成立）都不该看见。其余目录读口有的先校验封闭选择参数再认证，这里取更保守的一头，不与它们同序。
 func newEndpoint(authenticator OperationsReadAuthenticator, serve http.HandlerFunc) (http.Handler, error) {
 	if authenticator == nil {
@@ -185,6 +248,48 @@ type countryBody struct {
 	NameZh string `json:"nameZh"`
 	NameEn string `json:"nameEn"`
 	Region string `json:"region"`
+
+	Alpha3           string     `json:"alpha3"`
+	Numeric          string     `json:"numeric"`
+	CallingCode      string     `json:"callingCode,omitempty"`
+	Postal           postalBody `json:"postal"`
+	SubdivisionKind  string     `json:"subdivisionKind,omitempty"`
+	SubdivisionCount int        `json:"subdivisionCount"`
+	Groups           []string   `json:"groups"`
+	UserAssigned     bool       `json:"userAssigned,omitempty"`
+}
+
+type postalBody struct {
+	Used     bool     `json:"used"`
+	Required bool     `json:"required"`
+	Pattern  string   `json:"pattern,omitempty"`
+	Examples []string `json:"examples,omitempty"`
+}
+
+type subdivisionBody struct {
+	Key       string `json:"key"`
+	Name      string `json:"name"`
+	LatinName string `json:"latinName,omitempty"`
+	ISOCode   string `json:"isoCode,omitempty"`
+}
+
+type subdivisionListResponse struct {
+	Outcome      string            `json:"outcome"`
+	Country      string            `json:"country"`
+	Kind         string            `json:"kind,omitempty"`
+	Subdivisions []subdivisionBody `json:"subdivisions"`
+}
+
+type countryGroupBody struct {
+	Code    string   `json:"code"`
+	NameZh  string   `json:"nameZh"`
+	NameEn  string   `json:"nameEn"`
+	Members []string `json:"members"`
+}
+
+type countryGroupListResponse struct {
+	Outcome string             `json:"outcome"`
+	Groups  []countryGroupBody `json:"groups"`
 }
 
 type countryListResponse struct {

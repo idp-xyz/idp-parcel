@@ -15,7 +15,7 @@ var (
 	unitCodeShape     = regexp.MustCompile(`^[A-Z][A-Z0-9]*$`)
 )
 
-// Covers: ADR-0335 决定三——国家 / 地区目录是 ISO 3166-1 alpha-2 的全量，码唯一、两位大写、名称与大洲俱全。
+// Covers: ADR-0335 决定三——国家 / 地区目录是 ISO 3166-1 alpha-2 的全量外加点名的用户指派码，码唯一、两位大写、名称与大洲俱全。
 func TestCountryCatalogueIsCompleteAndWellFormed(t *testing.T) {
 	t.Parallel()
 
@@ -35,20 +35,215 @@ func TestCountryCatalogueIsCompleteAndWellFormed(t *testing.T) {
 			t.Errorf("国家 %s 的大洲 %q 不在封闭七词里", row.Code, row.Region)
 		}
 	}
-	// ISO 3166-1 官方已分配 249 个 alpha-2 码；少了就是漏登，多了就是混进了用户指派码。
-	if len(countries) != 249 {
-		t.Errorf("国家目录 %d 项，ISO 3166-1 alpha-2 官方已分配 249 个", len(countries))
+	// ISO 3166-1 官方已分配 249 个 alpha-2 码；少了就是漏登，多了就是混进了没点名的用户指派码。
+	official := 0
+	for _, row := range countries {
+		if !row.UserAssigned {
+			official++
+		}
+	}
+	if official != 249 {
+		t.Errorf("国家目录里官方码 %d 项，ISO 3166-1 alpha-2 官方已分配 249 个", official)
+	}
+	if len(countries)-official != len(userAssignedCountries) {
+		t.Errorf("用户指派码 %d 项，点名的是 %d 项", len(countries)-official, len(userAssignedCountries))
 	}
 	for _, code := range []string{"CN", "US", "GB", "JP", "SG", "HK", "MO", "TW", "DE", "FR", "AU", "BR", "AE", "ZA"} {
 		if _, found := Country(code); !found {
 			t.Errorf("跨境小包的常见国家 / 地区 %s 不在目录里", code)
 		}
 	}
-	if _, found := Country("XK"); found {
-		t.Error("XK 是用户指派码，不是 ISO 3166-1 已分配码，不该在目录里")
+	// 科索沃没有 ISO 官方码，承运商与邮政通行 XK：目录收它并标明是用户指派码，别的用户指派码不跟着进来。
+	if kosovo, found := Country("XK"); !found || !kosovo.UserAssigned || kosovo.Alpha3 != "XKK" {
+		t.Errorf("XK 应在目录里、标为用户指派码：%+v %v", kosovo, found)
+	}
+	if china, _ := Country("CN"); china.UserAssigned {
+		t.Error("官方码不该标成用户指派码")
+	}
+	if _, found := Country("XI"); found {
+		t.Error("没点名的用户指派码不该在目录里")
 	}
 	if _, found := Country("cn"); found {
 		t.Error("目录只认大写写法，小写不算命中")
+	}
+}
+
+var (
+	alpha3Shape  = regexp.MustCompile(`^[A-Z]{3}$`)
+	numericShape = regexp.MustCompile(`^[0-9]{3}$`)
+	callingShape = regexp.MustCompile(`^[1-9][0-9]{0,2}$`)
+)
+
+// Covers: 国家 / 地区的作业属性——每一行都有三位码与数字码且各自唯一；电话区号是一到三位数字；邮编格式整段可编译、
+// 示例合乎自己的格式、不写邮编的地方不带格式；属性表里没有目录之外的行。
+func TestCountryAttributesAreWellFormed(t *testing.T) {
+	t.Parallel()
+
+	alpha3, numeric := map[string]string{}, map[string]string{}
+	for _, row := range Countries() {
+		if !alpha3Shape.MatchString(row.Alpha3) || !numericShape.MatchString(row.Numeric) {
+			t.Errorf("%s 的三位码 %q 或数字码 %q 不成形", row.Code, row.Alpha3, row.Numeric)
+		}
+		if other, taken := alpha3[row.Alpha3]; taken {
+			t.Errorf("三位码 %s 被 %s 与 %s 同用", row.Alpha3, other, row.Code)
+		}
+		if other, taken := numeric[row.Numeric]; taken {
+			t.Errorf("数字码 %s 被 %s 与 %s 同用", row.Numeric, other, row.Code)
+		}
+		alpha3[row.Alpha3], numeric[row.Numeric] = row.Code, row.Code
+		if row.CallingCode != "" && !callingShape.MatchString(row.CallingCode) {
+			t.Errorf("%s 的电话区号 %q 不成形", row.Code, row.CallingCode)
+		}
+		postal := row.Postal
+		if !postal.Used {
+			if postal.Required || postal.Pattern != "" || len(postal.Examples) != 0 {
+				t.Errorf("%s 的地址不写邮编，却带着必填、格式或示例：%+v", row.Code, postal)
+			}
+			continue
+		}
+		if postal.Pattern == "" {
+			if len(postal.Examples) != 0 {
+				t.Errorf("%s 没有邮编格式，示例无从核对：%v", row.Code, postal.Examples)
+			}
+			continue
+		}
+		if strings.Contains(postal.Pattern, "(?") && regexp.MustCompile(`\(\?[^:]`).MatchString(postal.Pattern) {
+			t.Errorf("%s 的邮编格式用了内联标志或环视，浏览器与服务端读法不一：%s", row.Code, postal.Pattern)
+		}
+		whole, err := regexp.Compile("^(?:" + postal.Pattern + ")$")
+		if err != nil {
+			t.Errorf("%s 的邮编格式不可编译：%v", row.Code, err)
+			continue
+		}
+		for _, example := range postal.Examples {
+			if !whole.MatchString(strings.ToUpper(example)) {
+				t.Errorf("%s 的邮编示例 %q 不合格式 %s", row.Code, example, postal.Pattern)
+			}
+		}
+	}
+	for code := range countryAttributes {
+		if _, found := Country(code); !found {
+			t.Errorf("属性表里的 %s 不在国家目录里", code)
+		}
+	}
+
+	// 几处定点，值照数据集：中国六位邮编且必填，韩国是 2015 年改制后的五位，中国香港的地址不写邮编，美加共用区号 1。
+	china, _ := Country("CN")
+	if china.Alpha3 != "CHN" || china.Numeric != "156" || china.CallingCode != "86" || !china.Postal.Required || china.Postal.Pattern != `\d{6}` {
+		t.Errorf("中国的属性不对：%+v", china)
+	}
+	if korea, _ := Country("KR"); korea.Postal.Pattern != `\d{5}` {
+		t.Errorf("韩国邮编应是五位：%+v", korea.Postal)
+	}
+	if hongKong, _ := Country("HK"); hongKong.Postal.Used || hongKong.SubdivisionKind != SubdivisionArea {
+		t.Errorf("中国香港的地址不写邮编、分区叫地区：%+v", hongKong)
+	}
+	unitedStates, _ := Country("US")
+	canada, _ := Country("CA")
+	if unitedStates.CallingCode != "1" || canada.CallingCode != "1" {
+		t.Errorf("美国与加拿大共用区号 1：%q %q", unitedStates.CallingCode, canada.CallingCode)
+	}
+	if antarctica, _ := Country("AQ"); antarctica.CallingCode != "" || antarctica.Postal.Used {
+		t.Errorf("数据集没说的格留零值：%+v", antarctica)
+	}
+}
+
+// Covers: 省州目录——只挂在目录里的国家 / 地区上；一国之内写法唯一、名称不空；有省州的国家必有叫法，没有的没有；
+// ISO 码带着本国前缀；交回的是副本。
+func TestSubdivisionCatalogueIsWellFormed(t *testing.T) {
+	t.Parallel()
+
+	for code, rows := range subdivisions {
+		country, found := Country(code)
+		if !found {
+			t.Errorf("省州目录里的 %s 不在国家目录里", code)
+			continue
+		}
+		if len(rows) == 0 || !country.SubdivisionKind.Valid() {
+			t.Errorf("%s 有省州目录就该有省州与叫法：%d 个，%q", code, len(rows), country.SubdivisionKind)
+		}
+		seen := map[string]bool{}
+		for _, row := range rows {
+			if strings.TrimSpace(row.Key) == "" || strings.TrimSpace(row.Name) == "" || seen[row.Key] {
+				t.Errorf("%s 的省州 %+v 写法为空、重复或缺名称", code, row)
+			}
+			seen[row.Key] = true
+			if row.ISOCode != "" && !strings.HasPrefix(row.ISOCode, code+"-") {
+				t.Errorf("%s 的省州 %s 的 ISO 码 %q 不带本国前缀", code, row.Key, row.ISOCode)
+			}
+		}
+	}
+	for _, country := range Countries() {
+		if _, listed := subdivisions[country.Code]; !listed && country.SubdivisionKind != "" {
+			t.Errorf("%s 没有省州目录，却带着叫法 %q", country.Code, country.SubdivisionKind)
+		}
+	}
+
+	states := Subdivisions("US")
+	california := SubdivisionInfo{}
+	for _, state := range states {
+		if state.Key == "CA" {
+			california = state
+		}
+	}
+	if california.Name != "California" || california.ISOCode != "US-CA" {
+		t.Errorf("美国加州应写作 CA、ISO 码 US-CA：%+v", california)
+	}
+	guangdong := SubdivisionInfo{}
+	for _, province := range Subdivisions("CN") {
+		if province.Key == "广东省" {
+			guangdong = province
+		}
+	}
+	if guangdong.LatinName != "Guangdong Sheng" || guangdong.ISOCode != "CN-GD" {
+		t.Errorf("广东省应带拉丁写法与 ISO 码 CN-GD：%+v", guangdong)
+	}
+	if len(Subdivisions("DE")) != 0 || len(Subdivisions("ZZ")) != 0 {
+		t.Error("目录没收省州的国家与目录外的码都答空")
+	}
+	states[0].Key = "篡改"
+	if Subdivisions("US")[0].Key == "篡改" {
+		t.Error("Subdivisions 交回的应是副本")
+	}
+}
+
+// Covers: 国家组——成员都在国家目录里、不重复；欧盟是现行的二十七国，英国不在；按国家反查得到它所在的组；交回的是副本。
+func TestCountryGroupsAreWellFormed(t *testing.T) {
+	t.Parallel()
+
+	groups := CountryGroups()
+	if len(groups) != len(countryGroupNames) || len(groups) != len(countryGroupMembers) {
+		t.Fatalf("国家组的名称 %d 项、成员 %d 项、交回 %d 项，应一一对上", len(countryGroupNames), len(countryGroupMembers), len(groups))
+	}
+	for _, group := range groups {
+		if strings.TrimSpace(group.NameZh) == "" || strings.TrimSpace(group.NameEn) == "" || len(group.Members) == 0 {
+			t.Errorf("国家组 %s 缺名称或成员", group.Code)
+		}
+		seen := map[string]bool{}
+		for _, member := range group.Members {
+			if _, found := Country(member); !found || seen[member] {
+				t.Errorf("国家组 %s 的成员 %s 不在目录里或重复", group.Code, member)
+			}
+			seen[member] = true
+		}
+	}
+	union := groups[0]
+	if union.Code != "EU" || len(union.Members) != 27 {
+		t.Fatalf("欧盟应是二十七国：%s %d", union.Code, len(union.Members))
+	}
+	joined := strings.Join(union.Members, " ")
+	if !strings.Contains(joined, "HR") || strings.Contains(joined, "GB") {
+		t.Errorf("欧盟成员应含克罗地亚、不含英国：%s", joined)
+	}
+	if got := CountryGroupsOf("DE"); len(got) != 1 || got[0] != "EU" {
+		t.Errorf("德国在欧盟：%v", got)
+	}
+	if got := CountryGroupsOf("CN"); len(got) != 0 {
+		t.Errorf("中国不在任何国家组：%v", got)
+	}
+	union.Members[0] = "篡改"
+	if CountryGroups()[0].Members[0] == "篡改" {
+		t.Error("CountryGroups 交回的应是副本")
 	}
 }
 

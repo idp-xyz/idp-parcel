@@ -11,14 +11,17 @@ import {
   setCurrentRefdataNames,
 } from './refdata-names';
 
+// 名称显示件只用码与名称；其余各格照读口的形状给齐。
+const countryAttributes = (alpha3: string, numeric: string) => ({ alpha3, numeric, postal: { used: true, required: true }, subdivisionCount: 0, groups: [] });
+
 const countriesOk: ApiResult<CountryListResponseBody> = {
   kind: 'outcome',
   status: 200,
   body: {
     outcome: 'COUNTRIES_LISTED',
     countries: [
-      { code: 'CN', nameZh: '中国', nameEn: 'China', region: 'ASIA' },
-      { code: 'SG', nameZh: '新加坡', nameEn: 'Singapore', region: 'ASIA' },
+      { code: 'CN', nameZh: '中国', nameEn: 'China', region: 'ASIA', ...countryAttributes('CHN', '156') },
+      { code: 'SG', nameZh: '新加坡', nameEn: 'Singapore', region: 'ASIA', ...countryAttributes('SGP', '702') },
     ],
   },
 };

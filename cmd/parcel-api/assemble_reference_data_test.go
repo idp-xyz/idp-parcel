@@ -17,6 +17,9 @@ func TestReferenceDataPathsMatchTheEndpointTable(t *testing.T) {
 		"/reference-data/countries":  refdatahttp.CountriesPath,
 		"/reference-data/currencies": refdatahttp.CurrenciesPath,
 		"/reference-data/units":      refdatahttp.UnitsPath,
+
+		"/reference-data/subdivisions":   refdatahttp.SubdivisionsPath,
+		"/reference-data/country-groups": refdatahttp.CountryGroupsPath,
 	}
 	declared := declaredEndpointLines()
 	for literal, constant := range want {
@@ -97,7 +100,9 @@ func TestReferenceDataEndpointsAnswerFromTheOperatorChannel(t *testing.T) {
 		{"write grant is not a read grant", ungranted, "presented.operator.token", http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
 		{"read grant answers the catalogue", granted, "presented.operator.token", http.StatusOK, ""},
 	}
-	for _, path := range []string{refdatahttp.CountriesPath, refdatahttp.CurrenciesPath, refdatahttp.UnitsPath} {
+	for _, path := range []string{
+		refdatahttp.CountriesPath, refdatahttp.CurrenciesPath, refdatahttp.UnitsPath, refdatahttp.SubdivisionsPath, refdatahttp.CountryGroupsPath,
+	} {
 		for _, testCase := range cases {
 			t.Run(path+" "+testCase.name, func(t *testing.T) {
 				handlers, err := buildReferenceData(testCase.minter)
@@ -108,9 +113,12 @@ func TestReferenceDataEndpointsAnswerFromTheOperatorChannel(t *testing.T) {
 					refdatahttp.CountriesPath:  handlers.countries,
 					refdatahttp.CurrenciesPath: handlers.currencies,
 					refdatahttp.UnitsPath:      handlers.units,
+
+					refdatahttp.SubdivisionsPath:  handlers.subdivisions,
+					refdatahttp.CountryGroupsPath: handlers.countryGroups,
 				}[path]
-				// 自报的租户不算数：下面的答复不随它变（目录不分租户），而认证只看令牌。
-				response := referenceDataRequest(t, handler, http.MethodGet, path+"?tenant=SYN-TENANT-02", testCase.token)
+				// 自报的租户不算数：下面的答复不随它变（目录不分租户），而认证只看令牌。省州一口必带国家，别的口不读它。
+				response := referenceDataRequest(t, handler, http.MethodGet, path+"?country=US&tenant=SYN-TENANT-02", testCase.token)
 				if response.Code != testCase.status {
 					t.Fatalf("status %d body %s", response.Code, response.Body.String())
 				}

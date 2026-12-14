@@ -31,7 +31,13 @@ var allEndpoints = map[string]endpointConstructor{
 	refdatahttp.CountriesPath:  refdatahttp.NewCountriesEndpoint,
 	refdatahttp.CurrenciesPath: refdatahttp.NewCurrenciesEndpoint,
 	refdatahttp.UnitsPath:      refdatahttp.NewUnitsEndpoint,
+
+	refdatahttp.SubdivisionsPath:  refdatahttp.NewSubdivisionsEndpoint,
+	refdatahttp.CountryGroupsPath: refdatahttp.NewCountryGroupsEndpoint,
 }
+
+// requiredQuery 是各口自己必带的查询参数：省州一次只答一个国家 / 地区。
+var requiredQuery = map[string]string{refdatahttp.SubdivisionsPath: "country=US"}
 
 func serve(t *testing.T, handler http.Handler, method, target string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -67,8 +73,8 @@ func TestTenantComesFromTheEnvelopeAndNeverFromTheRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		plain := serve(t, handler, http.MethodGet, path, map[string]string{"Authorization": "Bearer token-1"})
-		selfReported := serve(t, handler, http.MethodGet, path+"?tenant=SYN-TENANT-02&tenantId=X",
+		plain := serve(t, handler, http.MethodGet, path+"?"+requiredQuery[path], map[string]string{"Authorization": "Bearer token-1"})
+		selfReported := serve(t, handler, http.MethodGet, path+"?"+requiredQuery[path]+"&tenant=SYN-TENANT-02&tenantId=X",
 			map[string]string{"Authorization": "Bearer token-1", "X-Tenant": "SYN-TENANT-02", "X-Tenant-Id": "SYN-TENANT-02"})
 		if plain.Code != http.StatusOK || selfReported.Code != http.StatusOK {
 			t.Fatalf("%s：status %d / %d", path, plain.Code, selfReported.Code)
@@ -154,6 +160,99 @@ func TestListingSearchAndFilters(t *testing.T) {
 	if response := serve(t, units, http.MethodGet, refdatahttp.UnitsPath+"?category=NOPE", headers); response.Code != http.StatusBadRequest ||
 		problemCode(t, response) != "CATEGORY_NOT_RECOGNIZED" {
 		t.Errorf("写错的类别应答 400：%d %s", response.Code, response.Body.String())
+	}
+}
+
+// Covers: 国家 / 地区的作业属性、省州与国家组在读口上的形状——属性随国家一行给全，可缺的格缺席而不是空串；
+// 省州一次一个国家，缺了国家或国家不在目录里答 400，目录没收的答空表；国家组带成员。
+func TestCountryAttributesSubdivisionsAndGroups(t *testing.T) {
+	t.Parallel()
+
+	spy := &spyAuthenticator{tenant: "SYN-TENANT-01"}
+	headers := map[string]string{"Authorization": "Bearer token-1"}
+
+	countries, _ := refdatahttp.NewCountriesEndpoint(spy)
+	var listed struct {
+		Countries []map[string]json.RawMessage `json:"countries"`
+	}
+	if err := json.Unmarshal(serve(t, countries, http.MethodGet, refdatahttp.CountriesPath, headers).Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]map[string]json.RawMessage{}
+	for _, row := range listed.Countries {
+		var code string
+		_ = json.Unmarshal(row["code"], &code)
+		rows[code] = row
+	}
+	if got := string(rows["US"]["postal"]); got != `{"used":true,"required":true,"pattern":"(\\d{5})(?:[ \\-](\\d{4}))?","examples":["95014","22162-1010"]}` {
+		t.Errorf("美国的邮编规则：%s", got)
+	}
+	if string(rows["US"]["alpha3"]) != `"USA"` || string(rows["US"]["numeric"]) != `"840"` || string(rows["US"]["callingCode"]) != `"1"` ||
+		string(rows["US"]["subdivisionKind"]) != `"STATE"` || string(rows["US"]["groups"]) != `[]` {
+		t.Errorf("美国的属性：%v", rows["US"])
+	}
+	if string(rows["HK"]["postal"]) != `{"used":false,"required":false}` {
+		t.Errorf("中国香港不写邮编：%s", rows["HK"]["postal"])
+	}
+	if string(rows["DE"]["groups"]) != `["EU"]` || string(rows["DE"]["subdivisionCount"]) != `0` {
+		t.Errorf("德国在欧盟、目录没收它的省州：%v", rows["DE"])
+	}
+	if _, present := rows["DE"]["subdivisionKind"]; present {
+		t.Error("没有省州目录的国家，叫法一格应缺席")
+	}
+	if _, present := rows["AQ"]["callingCode"]; present {
+		t.Error("没有电话区号的地区，这一格应缺席")
+	}
+	if string(rows["XK"]["userAssigned"]) != `true` {
+		t.Errorf("XK 应标明是用户指派码：%v", rows["XK"])
+	}
+	if _, present := rows["CN"]["userAssigned"]; present {
+		t.Error("官方码不带用户指派那一格")
+	}
+
+	subdivisions, _ := refdatahttp.NewSubdivisionsEndpoint(spy)
+	var states struct {
+		Outcome      string `json:"outcome"`
+		Country      string `json:"country"`
+		Kind         string `json:"kind"`
+		Subdivisions []struct {
+			Key, Name, LatinName, ISOCode string
+		} `json:"subdivisions"`
+	}
+	response := serve(t, subdivisions, http.MethodGet, refdatahttp.SubdivisionsPath+"?country=US", headers)
+	if err := json.Unmarshal(response.Body.Bytes(), &states); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || states.Outcome != "SUBDIVISIONS_LISTED" || states.Country != "US" || states.Kind != "STATE" ||
+		len(states.Subdivisions) != len(refdata.Subdivisions("US")) || states.Subdivisions[0].Key != "AL" {
+		t.Errorf("美国的省州：%d %s", response.Code, response.Body.String())
+	}
+	response = serve(t, subdivisions, http.MethodGet, refdatahttp.SubdivisionsPath+"?country=DE", headers)
+	if response.Code != http.StatusOK || !containsEmptyList(response.Body.Bytes(), "subdivisions") {
+		t.Errorf("目录没收省州的国家应答 200 加空表：%d %s", response.Code, response.Body.String())
+	}
+	for _, target := range []string{refdatahttp.SubdivisionsPath, refdatahttp.SubdivisionsPath + "?country=us", refdatahttp.SubdivisionsPath + "?country=ZZ"} {
+		if response := serve(t, subdivisions, http.MethodGet, target, headers); response.Code != http.StatusBadRequest ||
+			problemCode(t, response) != "COUNTRY_NOT_RECOGNIZED" {
+			t.Errorf("%s 应答 400 COUNTRY_NOT_RECOGNIZED：%d %s", target, response.Code, response.Body.String())
+		}
+	}
+
+	groups, _ := refdatahttp.NewCountryGroupsEndpoint(spy)
+	var grouped struct {
+		Outcome string `json:"outcome"`
+		Groups  []struct {
+			Code, NameZh, NameEn string
+			Members              []string
+		} `json:"groups"`
+	}
+	response = serve(t, groups, http.MethodGet, refdatahttp.CountryGroupsPath, headers)
+	if err := json.Unmarshal(response.Body.Bytes(), &grouped); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || grouped.Outcome != "COUNTRY_GROUPS_LISTED" || len(grouped.Groups) != 1 ||
+		grouped.Groups[0].Code != "EU" || grouped.Groups[0].NameZh != "欧盟成员国" || len(grouped.Groups[0].Members) != 27 {
+		t.Errorf("国家组：%d %s", response.Code, response.Body.String())
 	}
 }
 
