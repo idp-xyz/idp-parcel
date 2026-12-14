@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ApiResult } from '../../catalogue-api';
 import { listCurrencies, listCurrencyEnablements, listUnits } from '../../reference-data/api';
-import { enabledCodesFromAnswer } from '../../reference-data/enabled-codes';
+import { enabledCodesFromAnswer, selectableCurrencies } from '../../reference-data/enabled-codes';
 import { listReferenceSeries, readPriceCardTemplateSpec, type PriceCardTemplateSpec } from '../api';
 
 /** 编辑器在表单之外要读的东西：模板规格（必须有）、币种与单位目录、本公司启用着的币种、已登记的燃油费率与汇率序列（读不到各有退路）。 */
@@ -46,7 +46,7 @@ export function useEditorEnv(): EditorEnvState {
       setEnv({
         currencies:
           currencies.kind === 'outcome'
-            ? currencies.body.currencies.map((currency) => ({ code: currency.code, label: `${currency.nameZh}（${currency.code}）` }))
+            ? selectableCurrencies(currencies.body.currencies).map((currency) => ({ code: currency.code, label: `${currency.nameZh}（${currency.code}）` }))
             : null,
         enabledCurrencies: enabledCodesFromAnswer(enablements),
         unitNames: units.kind === 'outcome' ? Object.fromEntries(units.body.units.map((unit) => [unit.code, unit.nameZh])) : {},

@@ -94,6 +94,7 @@ const usa: CountryRecord = {
   subdivisionKind: 'STATE',
   subdivisionCount: 2,
   groups: [],
+  currencies: ['USD'],
 };
 
 // Covers: 一段地址的提醒——国家认出来了才核邮编与省州，并给当地的叫法与区号；码不在目录里只在目录读回之后才说；

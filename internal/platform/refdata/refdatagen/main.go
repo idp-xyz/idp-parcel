@@ -17,6 +17,8 @@
 //	  -out internal/platform/refdata/catalogue_gen.go
 //
 // 只为目录里已有的国家 / 地区生成（countries.go 手写的那张表）；数据集里多出来的码不进目录。
+//
+// 币种的那一份（currency_gen.go）另有来源与用法，见 currencies.go 的文件头。
 package main
 
 import (
@@ -78,7 +80,20 @@ func main() {
 	phonePath := flag.String("phone", "", "libphonenumber 的 PhoneNumberMetadata.xml")
 	phoneVersion := flag.String("phone-version", "", "libphonenumber 的提交号")
 	outPath := flag.String("out", "", "生成到哪个文件")
+	isoCurrentPath := flag.String("iso-current", "", "ISO 4217 现行表 list-one.xml；给了它就只生成币种那一份")
+	isoHistoricPath := flag.String("iso-historic", "", "ISO 4217 历史表 list-three.xml")
 	flag.Parse()
+	if *isoCurrentPath != "" {
+		if *isoHistoricPath == "" || *cldrPath == "" || *cldrVersion == "" || *outPath == "" {
+			flag.Usage()
+			os.Exit(2)
+		}
+		if err := runCurrencies(*isoCurrentPath, *isoHistoricPath, *cldrPath, *cldrVersion, *outPath); err != nil {
+			fmt.Fprintln(os.Stderr, "refdatagen:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *addressPath == "" || *cldrPath == "" || *cldrVersion == "" || *phonePath == "" || *phoneVersion == "" || *outPath == "" {
 		flag.Usage()
 		os.Exit(2)

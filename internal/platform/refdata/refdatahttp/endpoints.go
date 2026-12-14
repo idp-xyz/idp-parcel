@@ -4,19 +4,23 @@
 //
 //	GET /reference-data/countries?q=&region=
 //	  200 {"outcome":"COUNTRIES_LISTED","countries":[{"code","nameZh","nameEn","region","alpha3","numeric","callingCode"?,
-//	       "postal":{"used","required","pattern"?,"examples"?},"subdivisionKind"?,"subdivisionCount","groups","userAssigned"?}]}
+//	       "postal":{"used","required","pattern"?,"examples"?},"subdivisionKind"?,"subdivisionCount","groups","currencies",
+//	       "userAssigned"?}]}
 //	GET /reference-data/subdivisions?country=
 //	  200 {"outcome":"SUBDIVISIONS_LISTED","country","kind"?,"subdivisions":[{"key","name","latinName"?,"isoCode"?}]}
 //	GET /reference-data/country-groups
 //	  200 {"outcome":"COUNTRY_GROUPS_LISTED","groups":[{"code","nameZh","nameEn","members":[…两位码]}]}
 //	GET /reference-data/currencies?q=
-//	  200 {"outcome":"CURRENCIES_LISTED","currencies":[{"code","nameZh","nameEn","symbol","minorUnitScale"}]}
+//	  200 {"outcome":"CURRENCIES_LISTED","currencies":[{"code","nameZh","nameEn","symbol","minorUnitScale","numeric",
+//	       "countries":[…两位码],"withdrawnOn"?,"replacedBy"?}]}
 //	GET /reference-data/units?q=&category=
 //	  200 {"outcome":"UNITS_LISTED","units":[{"code","nameZh","category","baseUnit","factorToBase"}]}
 //
 // q 按码或名称检索（不分大小写、子串匹配），空检索答全表；region 是封闭七词、category 是封闭四词，写错答 400 而不是空表。
 // 省州一次只答一个国家 / 地区的：country 必须是目录里的两位码，缺了或不在目录里答 400；目录没收这个国家 / 地区的省州时
 // 答 200 加空表，kind 缺席。postal.pattern 是整段匹配的正则，对去掉首尾空白、转成大写的邮编用。
+// 国家 / 地区的 currencies 是当地现行的法定货币（主要的在前），币种的 countries 是反过来的那一面。币种带 withdrawnOn（写到月）
+// 即 ISO 4217 已撤销它：照旧列出来供已有的金额查名称与小数位，新登记不收，replacedBy 是接替它的现行码。
 // 失败一律 {"error":{"code"}}：400 REGION_NOT_RECOGNIZED / CATEGORY_NOT_RECOGNIZED / COUNTRY_NOT_RECOGNIZED、401 OPERATOR_CREDENTIAL_REJECTED、
 // 403 OPERATOR_NOT_GRANTED / ACCESS_CHANNEL_NOT_CONFIGURED、405 METHOD_NOT_ALLOWED、503 IDENTITY_DEPENDENCY_UNAVAILABLE。
 //
@@ -114,8 +118,17 @@ func countryBodyOf(row refdata.CountryInfo) countryBody {
 		SubdivisionKind:  string(row.SubdivisionKind),
 		SubdivisionCount: len(refdata.Subdivisions(row.Code)),
 		Groups:           groups,
+		Currencies:       orEmpty(row.Currencies),
 		UserAssigned:     row.UserAssigned,
 	}
+}
+
+// orEmpty 让空名单在线上写成 []：页面拿到的总是数组，不必分辨 null 与缺席。
+func orEmpty(codes []string) []string {
+	if codes == nil {
+		return []string{}
+	}
+	return codes
 }
 
 // NewSubdivisionsEndpoint 交回省州目录查阅的 HTTP 入口：一次一个国家 / 地区。
@@ -157,6 +170,7 @@ func NewCurrenciesEndpoint(authenticator OperationsReadAuthenticator) (http.Hand
 		for _, row := range rows {
 			bodies = append(bodies, currencyBody{
 				Code: row.Code, NameZh: row.NameZh, NameEn: row.NameEn, Symbol: row.Symbol, MinorUnitScale: row.MinorUnitScale,
+				Numeric: row.Numeric, Countries: orEmpty(row.Countries), WithdrawnOn: row.WithdrawnOn, ReplacedBy: row.ReplacedBy,
 			})
 		}
 		writeJSON(response, http.StatusOK, currencyListResponse{Outcome: outcomeCurrenciesListed, Currencies: bodies})
@@ -256,6 +270,7 @@ type countryBody struct {
 	SubdivisionKind  string     `json:"subdivisionKind,omitempty"`
 	SubdivisionCount int        `json:"subdivisionCount"`
 	Groups           []string   `json:"groups"`
+	Currencies       []string   `json:"currencies"`
 	UserAssigned     bool       `json:"userAssigned,omitempty"`
 }
 
@@ -298,11 +313,15 @@ type countryListResponse struct {
 }
 
 type currencyBody struct {
-	Code           string `json:"code"`
-	NameZh         string `json:"nameZh"`
-	NameEn         string `json:"nameEn"`
-	Symbol         string `json:"symbol"`
-	MinorUnitScale uint8  `json:"minorUnitScale"`
+	Code           string   `json:"code"`
+	NameZh         string   `json:"nameZh"`
+	NameEn         string   `json:"nameEn"`
+	Symbol         string   `json:"symbol"`
+	MinorUnitScale uint8    `json:"minorUnitScale"`
+	Numeric        string   `json:"numeric"`
+	Countries      []string `json:"countries"`
+	WithdrawnOn    string   `json:"withdrawnOn,omitempty"`
+	ReplacedBy     string   `json:"replacedBy,omitempty"`
 }
 
 type currencyListResponse struct {

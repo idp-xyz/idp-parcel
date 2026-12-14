@@ -44,6 +44,7 @@ func TestEnablementCodeMustBeInTheBuiltInCatalogueOfItsKind(t *testing.T) {
 		{"币种码在目录内", domain.ReferenceKindCurrency, "USD", true},
 		{"形状合法而目录外的国家码", domain.ReferenceKindCountry, "ZZ", false},
 		{"形状合法而目录外的币种码", domain.ReferenceKindCurrency, "XXX", false},
+		{"目录留着的已撤销币种不能新启用", domain.ReferenceKindCurrency, "BGN", false},
 		{"国家码不能当币种登", domain.ReferenceKindCurrency, "CN", false},
 		{"币种码不能当国家登", domain.ReferenceKindCountry, "CNY", false},
 		{"小写不是目录里的写法", domain.ReferenceKindCountry, "cn", false},

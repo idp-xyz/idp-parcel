@@ -38,6 +38,14 @@ export function enabledCurrencyOptions(codes: readonly string[], names?: Refdata
   return codes.map((code) => ({ value: code, label: currencyLabel(code, names) }));
 }
 
+/**
+ * 能进新登记的币种：ISO 已撤销的码目录还留着（已有的金额要靠它查名称与小数位），但不摆进候选——选了也会被拒。
+ * 拿整本币种目录当选单的表单都先过这一道。
+ */
+export function selectableCurrencies<Row extends { withdrawnOn?: string }>(rows: readonly Row[]): Row[] {
+  return rows.filter((row) => !row.withdrawnOn);
+}
+
 /** 去哪里启用：各表单的空态与选单下的说明都用这两句，入口改名时只改这里。 */
 export const enableCountriesHint = '先到「基础数据 › 国家和地区」启用';
 export const enableCurrenciesHint = '先到「基础数据 › 币种」启用';

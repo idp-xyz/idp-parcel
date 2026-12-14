@@ -9,6 +9,8 @@ import {
   tiedAmountText,
 } from './initial-route-tie';
 
+const scales = { countries: new Map<string, string>(), currencies: new Map<string, string>(), currencyScales: new Map([['CNY', 2], ['JPY', 0]]) };
+
 function tie(overrides: Partial<InitialRouteTieRecord> = {}): InitialRouteTieRecord {
   return {
     customerAccountId: 'SYN-CUST-01',
@@ -35,7 +37,13 @@ function tie(overrides: Partial<InitialRouteTieRecord> = {}): InitialRouteTieRec
 // ADR-0309 决定二「所择不在并列里」：只给并列的那几家，不给并列之外的合格候选。
 test('only the tied candidates can be chosen', () => {
   deepEqual(decidableTiedCandidatesOf(tie()), ['SYN-CANDIDATE-01', 'SYN-CANDIDATE-02']);
-  match(tiedAmountText(tie()), /SYN-CANDIDATE-01 42\.00 CNY；SYN-CANDIDATE-02 42\.00 CNY/);
+  match(tiedAmountText(tie(), scales), /SYN-CANDIDATE-01 42\.00 CNY；SYN-CANDIDATE-02 42\.00 CNY/);
+});
+
+// 金额按币种的小数位写：日元没有小数，4200 就是 4,200 日元，不是 42.00。
+test('the tied amount follows the minor unit scale of its currency', () => {
+  const yen = tie({ tied: [{ candidate: 'SYN-CANDIDATE-01', amountMinor: 4200, currency: 'JPY' }] });
+  equal(tiedAmountText(yen, scales), 'SYN-CANDIDATE-01 4,200 JPY');
 });
 
 // ADR-0309 决定六：待裁决才给裁决动作；已裁决与另行形成说清为什么不给。

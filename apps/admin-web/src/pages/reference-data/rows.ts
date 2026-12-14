@@ -71,7 +71,7 @@ export function countByMinorUnitScale(rows: readonly CurrencyRecord[]): FilterCo
 
 /**
  * group 是国家组的码，'ALL' 或不给即不筛。检索除了码与名称，还认三位码、数字码与电话区号（带不带「+」都行）：
- * 报关单与承运商回执上写的常是这几样。
+ * 报关单与承运商回执上写的常是这几样。也认当地法定货币的码：搜「EUR」列出用欧元的国家和地区。
  */
 export function filterCountries(rows: readonly CountryRecord[], filter: { search: string; region: string; group?: string }): CountryRecord[] {
   const group = filter.group ?? 'ALL';
@@ -87,6 +87,7 @@ export function filterCountries(rows: readonly CountryRecord[], filter: { search
         row.alpha3,
         row.numeric,
         ...(row.callingCode ? [row.callingCode, `+${row.callingCode}`] : []),
+        ...row.currencies,
       ]),
   );
 }
@@ -98,12 +99,82 @@ export function countByCountryGroup(rows: readonly CountryRecord[], groups: read
     .filter((entry) => entry.count > 0);
 }
 
-export function filterCurrencies(rows: readonly CurrencyRecord[], filter: { search: string; scale: string }): CurrencyRecord[] {
+/** 币种在「谁在用」这一维的筛：不筛、本公司启用的国家和地区在用的、ISO 已撤销的。 */
+export type CurrencyScope = 'ALL' | 'ENABLED_COUNTRIES' | 'WITHDRAWN';
+
+export interface CurrencyFilter {
+  search: string;
+  scale: string;
+  scope?: CurrencyScope;
+  /** 本公司启用着的国家 / 地区码；scope 是 ENABLED_COUNTRIES 时用。 */
+  enabledCountries?: readonly string[];
+  /** 国家 / 地区码 → 中文名，让人能按国家名找币种；没给时只认码。 */
+  countryName?: (code: string) => string;
+}
+
+export function isWithdrawnCurrency(row: CurrencyRecord): boolean {
+  return Boolean(row.withdrawnOn);
+}
+
+/** 本公司启用的国家和地区里，有一个拿它当法定货币。已撤销的币种没有使用地区，自然不在内。 */
+export function usedByEnabledCountries(row: CurrencyRecord, enabledCountries: readonly string[]): boolean {
+  return row.countries.some((country) => enabledCountries.includes(country));
+}
+
+/**
+ * 检索除了码、名称与符号，还认数字码与使用它的国家 / 地区（码与中文名）：人想找的常是「泰国用的钱」，不是 THB 这三个字母。
+ */
+export function filterCurrencies(rows: readonly CurrencyRecord[], filter: CurrencyFilter): CurrencyRecord[] {
+  const scope = filter.scope ?? 'ALL';
+  const enabledCountries = filter.enabledCountries ?? [];
+  const countryName = filter.countryName;
   return rows.filter(
     (row) =>
       (filter.scale === 'ALL' || String(row.minorUnitScale) === filter.scale) &&
-      matchesSearch(filter.search, [row.code, row.nameZh, row.nameEn, row.symbol]),
+      (scope === 'ALL' ||
+        (scope === 'WITHDRAWN' ? isWithdrawnCurrency(row) : usedByEnabledCountries(row, enabledCountries))) &&
+      matchesSearch(filter.search, [
+        row.code,
+        row.nameZh,
+        row.nameEn,
+        row.symbol,
+        row.numeric,
+        ...row.countries,
+        ...(countryName ? row.countries.map(countryName) : []),
+      ]),
   );
+}
+
+/** 「谁在用」这一维的两格与各自的行数；一行都没有的那一格不列。 */
+export function countByCurrencyScope(rows: readonly CurrencyRecord[], enabledCountries: readonly string[]): FilterCount[] {
+  return [
+    { value: 'ENABLED_COUNTRIES', label: '启用的国家在用', count: rows.filter((row) => usedByEnabledCountries(row, enabledCountries)).length },
+    { value: 'WITHDRAWN', label: '已撤销', count: rows.filter(isWithdrawnCurrency).length },
+  ].filter((entry) => entry.count > 0);
+}
+
+/**
+ * 列表上「使用地区」一格：一两个就写名字，多了只报个数（欧元三十多个，全写出来这一行就没法读），详情里再列全。
+ * 已撤销的写它被谁接替；现行而没有使用地区的（当地已改用别的钱、ISO 仍登着）留空。
+ */
+export function currencyUsageText(row: CurrencyRecord, countryName: (code: string) => string, currencyName: (code: string) => string): string {
+  if (isWithdrawnCurrency(row)) return row.replacedBy ? `已由${currencyName(row.replacedBy)}接替` : '已撤销';
+  if (row.countries.length === 0) return '';
+  if (row.countries.length <= 2) return row.countries.map(countryName).join('、');
+  return `${row.countries.length} 个国家和地区`;
+}
+
+/** 撤销月份的人话：「2026-01」写成「2026 年 1 月」；认不出的原样。 */
+export function withdrawnOnText(month: string): string {
+  const parts = /^(\d{4})-(\d{2})$/.exec(month);
+  return parts ? `${parts[1]} 年 ${Number(parts[2])} 月` : month;
+}
+
+/** 金额在屏上怎么写的示例：按这个币种的小数位，带千分位。 */
+export function amountExample(row: CurrencyRecord): string {
+  const whole = '12,345';
+  const fraction = '678'.slice(0, row.minorUnitScale);
+  return `${fraction === '' ? whole : `${whole}.${fraction}`} ${row.code}`;
 }
 
 export function filterUnits(rows: readonly UnitRecord[], filter: { search: string; category: string }): UnitRecord[] {

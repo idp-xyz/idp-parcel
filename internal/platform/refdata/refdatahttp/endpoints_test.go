@@ -209,6 +209,33 @@ func TestCountryAttributesSubdivisionsAndGroups(t *testing.T) {
 	if _, present := rows["CN"]["userAssigned"]; present {
 		t.Error("官方码不带用户指派那一格")
 	}
+	if string(rows["PA"]["currencies"]) != `["PAB","USD"]` || string(rows["AQ"]["currencies"]) != `[]` {
+		t.Errorf("法定货币主要的在前，没有的答空数组：%s %s", rows["PA"]["currencies"], rows["AQ"]["currencies"])
+	}
+
+	currencies, _ := refdatahttp.NewCurrenciesEndpoint(spy)
+	var money struct {
+		Currencies []map[string]json.RawMessage `json:"currencies"`
+	}
+	if err := json.Unmarshal(serve(t, currencies, http.MethodGet, refdatahttp.CurrenciesPath, headers).Body.Bytes(), &money); err != nil {
+		t.Fatal(err)
+	}
+	coins := map[string]map[string]json.RawMessage{}
+	for _, row := range money.Currencies {
+		var code string
+		_ = json.Unmarshal(row["code"], &code)
+		coins[code] = row
+	}
+	if string(coins["CNY"]["numeric"]) != `"156"` || string(coins["CNY"]["countries"]) != `["CN"]` {
+		t.Errorf("人民币的数字码与使用地区：%v", coins["CNY"])
+	}
+	if _, present := coins["CNY"]["withdrawnOn"]; present {
+		t.Error("现行币种不带撤销那两格")
+	}
+	if string(coins["BGN"]["withdrawnOn"]) != `"2026-01"` || string(coins["BGN"]["replacedBy"]) != `"EUR"` ||
+		string(coins["BGN"]["countries"]) != `[]` || string(coins["BGN"]["minorUnitScale"]) != `2` {
+		t.Errorf("已撤销的币种照旧列出，带撤销月份与接替码：%v", coins["BGN"])
+	}
 
 	subdivisions, _ := refdatahttp.NewSubdivisionsEndpoint(spy)
 	var states struct {

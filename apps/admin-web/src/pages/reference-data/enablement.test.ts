@@ -20,6 +20,7 @@ import {
   bulkConfirmMessage,
   bulkOutcomeNote,
   bulkTargets,
+  rowsInEnablementScope,
 } from './enablement';
 
 const china: EnablementRecord = {
@@ -218,4 +219,13 @@ test('成批动作只对用得着的码动手', () => {
     '2 个已启用；1 个没登记上：法国（这一行刚被别人改过，请刷新后再试。）',
   );
   equal(bulkOutcomeNote('DISABLE', 0, [{ name: '法国', text: '原因' }]), '1 个没登记上：法国（原因）');
+});
+
+// Covers: 已废止的码（ISO 撤销了的币种）不进启用状态的三格，除非它此刻还启用着。
+test('已废止的码只在还启用着时算进启用状态这一维', () => {
+  const rows = [{ code: 'BGN' }, { code: 'HRK' }, { code: 'EUR' }];
+  const retired = (row: { code: string }) => row.code !== 'EUR';
+  const byCode = new Map<string, EnablementRecord>([['BGN', { code: 'BGN', standing: 'ENABLED', latestRevision: 1, history: [] }]]);
+  deepEqual(rowsInEnablementScope(rows, byCode, retired).map((row) => row.code), ['BGN', 'EUR']);
+  deepEqual(rowsInEnablementScope(rows, byCode).map((row) => row.code), ['BGN', 'HRK', 'EUR']);
 });

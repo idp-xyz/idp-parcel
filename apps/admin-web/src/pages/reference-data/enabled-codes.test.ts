@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { EnablementListResponseBody, EnablementRecord } from './api';
-import { enabledCodesFromAnswer, enabledCodesOf, enabledCountryOptions, enabledCurrencyOptions } from './enabled-codes';
+import { enabledCodesFromAnswer, enabledCodesOf, enabledCountryOptions, enabledCurrencyOptions, selectableCurrencies } from './enabled-codes';
 
 // 本文件钉登记表单拿到的启用范围：只有此刻启用着的码进选单；读不到不折成「一个都没启用」。
 
@@ -41,4 +41,10 @@ test('选项显名字，值是码', () => {
     { value: 'CNY', label: '人民币（CNY）' },
     { value: 'USD', label: 'USD' },
   ]);
+});
+
+// Covers: 拿整本币种目录当选单的表单不摆 ISO 已撤销的码。
+test('已撤销的币种不进候选', () => {
+  const rows = [{ code: 'BGN', withdrawnOn: '2026-01' }, { code: 'EUR' }];
+  deepEqual(selectableCurrencies(rows).map((row) => row.code), ['EUR']);
 });

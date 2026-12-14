@@ -13,7 +13,17 @@ import {
   useEnablement,
   useMayConfigureEnablement,
 } from './EnablementControls';
-import { actionLabel, bulkTargets, enablementScopeNote, filterByEnablementStanding, type EnablementAction, type EnablementStandingChoice } from './enablement';
+import {
+  actionLabel,
+  bulkTargets,
+  enablementScopeNote,
+  filterByEnablementStanding,
+  rowsInEnablementScope,
+  standingOf,
+  type EnablementAction,
+  type EnablementStandingChoice,
+} from './enablement';
+import { enabledCodesOf } from './enabled-codes';
 import { callingCodeText, postalRuleText, subdivisionKindLabel } from './country-rules';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
@@ -37,20 +47,26 @@ import {
   type UnitRecord,
 } from './api';
 import {
+  amountExample,
   countByCountryGroup,
+  countByCurrencyScope,
   countByMinorUnitScale,
   countByRegion,
   countByUnitCategory,
   countSummary,
+  currencyUsageText,
   filterCountries,
   filterCurrencies,
   filterUnits,
+  isWithdrawnCurrency,
   minorUnitScaleText,
   noMatchNote,
   referenceViewState,
   regionLabel,
   unitCategoryLabel,
   unitConversionText,
+  withdrawnOnText,
+  type CurrencyScope,
   type FilterCount,
 } from './rows';
 
@@ -58,7 +74,8 @@ import {
 const info = moduleInfoById['reference-data'];
 
 // 基础数据：国家 / 地区、币种、计量单位三本产品内置目录的只读查阅（ADR-0335 决定七）。三签各接一个读口，整表取回、前端检索。
-// 国家 / 地区另带着跟它做业务要用的几样：另两种代码、电话区号、邮编怎么写、省州目录（点开一行才取）与所在的国家组。
+// 国家 / 地区另带着跟它做业务要用的几样：另两种代码、电话区号、邮编怎么写、省州目录（点开一行才取）、所在的国家组与法定货币。
+// 币种另带数字代码与使用它的国家和地区；ISO 撤销了的币种照旧列着（已有的金额要查它的名称与小数位），标「已撤销」、不能启用。
 // 目录本身没有写入口——随产品发布，租户与操作者都改不了；要的码不在里面是发版的事，不是登记的事。国家和币种两签另有一列
 // “启用状态”与“启用 / 停用”动作：那是本公司自己的登记（ADR-0345），登记的码只能从目录里选，登记不改目录也不拦任何业务。
 
@@ -156,19 +173,21 @@ const countryColumns: WorkbenchColumn<CountryRecord>[] = [
   },
 ];
 
-/** 国家组这一维的胶囊，跟大洲、启用状态分开；再点已按下的那一格回到全部。 */
-function CountryGroupChips({
+/** 主筛选之外另一维的胶囊（国家的国家组、币种的「谁在用」），跟启用状态分开；再点已按下的那一格回到全部。 */
+function DimensionChips({
+  label,
   groups,
   active,
   onChange,
 }: {
+  label: string;
   groups: readonly { value: string; label: string; count: number }[];
   active: string;
   onChange: (next: string) => void;
 }) {
   if (groups.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1 border-l border-idpxyz-border pl-3" role="group" aria-label="国家组">
+    <div className="flex flex-wrap items-center gap-1 border-l border-idpxyz-border pl-3" role="group" aria-label={label}>
       {groups.map((entry) => {
         const pressed = active === entry.value;
         return (
@@ -264,6 +283,13 @@ function CountriesTab() {
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<EnablementAction | null>(null);
   const groups = useCatalogue<CountryGroupListResponseBody>(listCountryGroups).answer;
+  const currencies = useCatalogue<CurrencyListResponseBody>(listCurrencies).answer;
+  const currencyRows = currencies?.kind === 'outcome' ? currencies.body.currencies : [];
+  // 「欧元（EUR）」；币种目录没读回时只显码。
+  const currencyText = (code: string) => {
+    const name = currencyRows.find((row) => row.code === code)?.nameZh;
+    return name ? `${name}（${code}）` : code;
+  };
   const answered = answer?.kind === 'outcome';
   const enablementReady = enablement.answer?.kind === 'outcome';
   const rows = answered ? answer.body.countries : [];
@@ -287,12 +313,13 @@ function CountriesTab() {
           enablement.reload();
         }}
         refreshing={refreshing || enablement.refreshing}
-        search={{ value: search, onChange: setSearch, placeholder: '搜代码、名称、三位码、电话区号…' }}
+        search={{ value: search, onChange: setSearch, placeholder: '搜代码、名称、三位码、电话区号、币种代码…' }}
         statusChips={answered ? filterChips(countByRegion(rows), rows.length, region, setRegion) : undefined}
         extraFilters={
           answered ? (
             <>
-              <CountryGroupChips
+              <DimensionChips
+                label="国家组"
                 groups={countByCountryGroup(filterCountries(rows, { search, region }), groupRows)}
                 active={group}
                 onChange={setGroup}
@@ -353,6 +380,7 @@ function CountriesTab() {
                 { label: '数字代码', value: <span className="font-mono">{row.numeric}</span> },
                 { label: '电话区号', value: row.callingCode ? <span className="font-mono">{callingCodeText(row.callingCode)}</span> : '没有独立的区号' },
                 { label: '邮编', value: postalRuleText(row.postal) },
+                ...(row.currencies.length > 0 ? [{ label: '法定货币', value: row.currencies.map(currencyText).join('、') }] : []),
                 ...(row.groups.length > 0 ? [{ label: '国家组', value: row.groups.map(groupName).join('、') }] : []),
                 ...audit.facts,
               ]}
@@ -390,49 +418,112 @@ function CountriesTab() {
 
 // —— 币种 ——
 
-const currencyColumns: WorkbenchColumn<CurrencyRecord>[] = [
-  { key: 'code', header: '代码', width: '88px', render: (row) => codeCell(row.code) },
-  { key: 'name-zh', header: '中文名', render: (row) => <span className="text-idpxyz-textBright">{row.nameZh}</span> },
-  { key: 'name-en', header: '英文名', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-text">{row.nameEn}</span> },
-  { key: 'symbol', header: '符号', width: '72px', render: (row) => <span className="font-mono text-idpxyz-text">{row.symbol}</span> },
-  { key: 'scale', header: '小数位', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-breadcrumb">{minorUnitScaleText(row.minorUnitScale)}</span> },
-];
+function currencyColumns(countryName: (code: string) => string, currencyName: (code: string) => string): WorkbenchColumn<CurrencyRecord>[] {
+  return [
+    { key: 'code', header: '代码', width: '88px', render: (row) => codeCell(row.code) },
+    { key: 'name-zh', header: '中文名', render: (row) => <span className="text-idpxyz-textBright">{row.nameZh}</span> },
+    { key: 'name-en', header: '英文名', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-text">{row.nameEn}</span> },
+    { key: 'symbol', header: '符号', width: '72px', render: (row) => <span className="font-mono text-idpxyz-text">{row.symbol}</span> },
+    { key: 'scale', header: '小数位', width: '88px', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-breadcrumb">{minorUnitScaleText(row.minorUnitScale)}</span> },
+    {
+      key: 'usage',
+      header: '使用地区',
+      hideWhenDetailOpen: true,
+      render: (row) => <span className="block truncate text-idpxyz-text">{currencyUsageText(row, countryName, currencyName)}</span>,
+    },
+  ];
+}
 
 function CurrenciesTab() {
   const { answer, retry, refreshing } = useCatalogue<CurrencyListResponseBody>(listCurrencies);
   const enablement = useEnablement('CURRENCY');
+  // 国家和地区的目录与启用范围只读来用：给「使用地区」译名，以及筛出「启用的国家在用」的币种。
+  const countries = useCatalogue<CountryListResponseBody>(listCountries).answer;
+  const countryEnablement = useEnablement('COUNTRY');
   const names = useOperatorNames();
   const mayConfigure = useMayConfigureEnablement();
   const [asking, setAsking] = useState<Parameters<typeof EnablementDialog>[0]['pending']>(null);
   const [search, setSearch] = useState('');
   const [scale, setScale] = useState('ALL');
+  const [scope, setScope] = useState<CurrencyScope>('ALL');
   const [standing, setStanding] = useState<EnablementStandingChoice>('ALL');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // 勾选只为成批启用 / 停用：筛出「启用的国家在用」、全选、一次启用。没有登记写授予的人不摆勾选框。
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const [bulkAction, setBulkAction] = useState<EnablementAction | null>(null);
   const answered = answer?.kind === 'outcome';
   const enablementReady = enablement.answer?.kind === 'outcome';
   const rows = answered ? answer.body.currencies : [];
-  const matched = filterCurrencies(rows, { search, scale });
-  const visible = enablementReady ? filterByEnablementStanding(matched, standing, enablement.byCode) : matched;
+  const countryRows = countries?.kind === 'outcome' ? countries.body.countries : [];
+  const countryName = (code: string) => countryRows.find((row) => row.code === code)?.nameZh ?? code;
+  const nameOf = (code: string) => rows.find((row) => row.code === code)?.nameZh ?? code;
+  const enabledCountries = countryEnablement.answer?.kind === 'outcome' ? enabledCodesOf(countryEnablement.answer.body.enablements) : [];
+  const filter = { search, scale, enabledCountries, countryName };
+  const matched = filterCurrencies(rows, { ...filter, scope });
+  const inScope = rowsInEnablementScope(matched, enablement.byCode, isWithdrawnCurrency);
+  const visible = enablementReady && standing !== 'ALL' ? filterByEnablementStanding(inScope, standing, enablement.byCode) : matched;
+  const checkedRows = rows.filter((row) => checked.has(row.code));
+  const toEnable = enablementReady
+    ? bulkTargets(checkedRows.filter((row) => !isWithdrawnCurrency(row)).map((row) => row.code), enablement.byCode, 'ENABLE')
+    : [];
+  const toDisable = enablementReady ? bulkTargets(checkedRows.map((row) => row.code), enablement.byCode, 'DISABLE') : [];
+  const bulkCodes = bulkAction === 'ENABLE' ? toEnable : bulkAction === 'DISABLE' ? toDisable : [];
 
   return (
     <>
       <WorkbenchPageTemplate<CurrencyRecord>
         title="币种"
-        subtitle={`标准三位币种代码，以及各币种金额最小到几位小数。${enablementScopeNote}`}
+        subtitle={`标准三位币种代码，各币种金额最小到几位小数，以及哪些国家和地区在用。${enablementScopeNote}`}
         onRefresh={() => {
           retry();
           enablement.reload();
+          countryEnablement.reload();
         }}
         refreshing={refreshing || enablement.refreshing}
-        search={{ value: search, onChange: setSearch, placeholder: '搜代码、中文名、英文名、符号…' }}
+        search={{ value: search, onChange: setSearch, placeholder: '搜代码、名称、符号、国家…' }}
         statusChips={answered ? filterChips(countByMinorUnitScale(rows), rows.length, scale, setScale) : undefined}
         extraFilters={
-          answered && enablementReady ? (
-            <EnablementStandingChips codes={matched.map((row) => row.code)} byCode={enablement.byCode} active={standing} onChange={setStanding} />
+          answered ? (
+            <>
+              <DimensionChips
+                label="谁在用"
+                groups={countByCurrencyScope(filterCurrencies(rows, filter), enabledCountries)}
+                active={scope}
+                onChange={(next) => setScope(next as CurrencyScope)}
+              />
+              {enablementReady ? (
+                <EnablementStandingChips codes={inScope.map((row) => row.code)} byCode={enablement.byCode} active={standing} onChange={setStanding} />
+              ) : null}
+            </>
           ) : undefined
         }
+        selection={mayConfigure && enablementReady ? { selected: checked, onChange: setChecked } : undefined}
+        bulkActions={
+          <>
+            {(['ENABLE', 'DISABLE'] as const).map((action) => {
+              const count = (action === 'ENABLE' ? toEnable : toDisable).length;
+              return (
+                <Button
+                  key={action}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={count === 0}
+                  title={count === 0 ? `所选里没有可以${actionLabel(action)}的` : undefined}
+                  onClick={() => setBulkAction(action)}
+                >
+                  {actionLabel(action)}
+                  {count > 0 ? ` ${count} 个` : ''}
+                </Button>
+              );
+            })}
+          </>
+        }
         toolbarRight={answered ? countSummary(rows.length, visible.length, '种币种') : undefined}
-        columns={[...currencyColumns, ...enablementColumns<CurrencyRecord>(enablement, mayConfigure, (row) => row.nameZh, setAsking, names)]}
+        columns={[
+          ...currencyColumns(countryName, nameOf),
+          ...enablementColumns<CurrencyRecord>(enablement, mayConfigure, (row) => row.nameZh, setAsking, names, isWithdrawnCurrency),
+        ]}
         rows={visible}
         rowKey={(row) => row.code}
         selectedKey={selectedKey}
@@ -441,12 +532,15 @@ function CurrenciesTab() {
         onClearFilters={() => {
           setSearch('');
           setScale('ALL');
+          setScope('ALL');
           setStanding('ALL');
         }}
         renderDetail={(key) => {
           const row = rows.find((item) => item.code === key);
           if (!row) return null;
           const audit = enablementAudit(enablement.byCode.get(row.code), enablement.asOf, names);
+          const withdrawn = isWithdrawnCurrency(row);
+          const stillEnabled = withdrawn && enablementReady && standingOf(enablement.byCode, row.code) === 'ENABLED';
           return (
             <DetailPanel
               code={row.code}
@@ -455,12 +549,38 @@ function CurrenciesTab() {
                 { label: '英文名', value: row.nameEn },
                 { label: '符号', value: row.symbol },
                 { label: '小数位', value: minorUnitScaleText(row.minorUnitScale) },
+                { label: '金额写法', value: <span className="font-mono">{amountExample(row)}</span> },
+                { label: '数字代码', value: <span className="font-mono">{row.numeric}</span> },
+                ...(withdrawn
+                  ? [
+                      {
+                        label: '撤销',
+                        value: `${withdrawnOnText(row.withdrawnOn ?? '')}撤销${row.replacedBy ? `，由${nameOf(row.replacedBy)}（${row.replacedBy}）接替` : ''}`,
+                      },
+                    ]
+                  : []),
                 ...audit.facts,
               ]}
-              note="小数位是这个币种金额最小到哪一位：计价与结算把金额合计取整时按它定位数。目录之外的三位代码仍可使用，只是这里查不到名称。"
+              extra={
+                row.countries.length > 0 ? (
+                  <section className="mt-4" aria-label={`使用${row.nameZh}的国家和地区`}>
+                    <h3 className="type-body font-semibold text-idpxyz-textBright">
+                      使用地区
+                      <span className="ml-2 font-normal text-idpxyz-breadcrumb">{row.countries.length} 个，把它当法定货币的国家和地区</span>
+                    </h3>
+                    <p className="mt-2 type-body leading-6 text-idpxyz-text">{row.countries.map(countryName).join('、')}</p>
+                  </section>
+                ) : undefined
+              }
+              note={
+                withdrawn
+                  ? `这个币种已被 ISO 撤销。已经记下的金额照旧按它的名称与小数位显示；新的登记不能再用它，也不能新启用。${stillEnabled ? '本公司还启用着它，可以停用。' : ''}`
+                  : '小数位是这个币种金额最小到哪一位：计价与结算把金额合计取整时按它定位数。使用地区取自公开数据集，只供查找，不限制哪张单据用哪个币种。目录之外的三位代码仍可使用，只是这里查不到名称。'
+              }
               technical={[
                 { label: '三位代码', value: row.code },
                 { label: '最小币单位小数位', value: String(row.minorUnitScale) },
+                ...(row.withdrawnOn ? [{ label: '撤销月份', value: row.withdrawnOn }] : []),
                 ...audit.technical,
               ]}
               onClose={() => setSelectedKey(null)}
@@ -470,6 +590,15 @@ function CurrenciesTab() {
         viewState={referenceViewState(answer, rows.length, retry, info, 'GET /reference-data/currencies', '币种')}
       />
       <EnablementDialog kind="CURRENCY" pending={asking} enablement={enablement} onClose={() => setAsking(null)} />
+      <BulkEnablementDialog
+        kind="CURRENCY"
+        action={bulkAction}
+        targets={bulkCodes.map((code) => ({ code, name: nameOf(code) }))}
+        noun="币种"
+        enablement={enablement}
+        onAllLanded={() => setChecked(new Set())}
+        onClose={() => setBulkAction(null)}
+      />
     </>
   );
 }

@@ -62,6 +62,8 @@ export function enablementColumns<Row extends { code: string }>(
   nameOf: (row: Row) => string,
   ask: (pending: PendingAction) => void,
   names: OperatorNames,
+  /** 目录里已废止的码（ISO 撤销了的币种）：不能新启用，状态格写「已撤销」；此刻还启用着的照常显示、能停用。 */
+  retired?: (row: Row) => boolean,
 ): WorkbenchColumn<Row>[] {
   const status: WorkbenchColumn<Row> = {
     key: 'enablement',
@@ -71,6 +73,7 @@ export function enablementColumns<Row extends { code: string }>(
       const cell = standingCell(enablement.answer, enablement.byCode, row.code);
       if (cell.kind === 'loading') return <span className="text-idpxyz-breadcrumb">…</span>;
       if (cell.kind === 'unreadable') return <StatusPill label="读不到" tone="muted" />;
+      if (retired?.(row) && cell.standing !== 'ENABLED') return <StatusPill label="已撤销" tone="muted" />;
       // 未配置占绝大多数行，且不是警告（未登记的码照常可用），所以灰色；词仍取词典。
       return <StatusPill code={cell.standing} tone={cell.standing === 'NOT_CONFIGURED' ? 'muted' : undefined} />;
     },
@@ -79,6 +82,8 @@ export function enablementColumns<Row extends { code: string }>(
     key: 'enablement-registrant',
     header: '登记人',
     width: '7rem',
+    // 详情栏打开时列表只剩一半宽，登记人让给名称；详情里有这一格。
+    hideWhenDetailOpen: true,
     render: (row) => {
       const cell = standingCell(enablement.answer, enablement.byCode, row.code);
       if (cell.kind === 'loading') return <span className="text-idpxyz-breadcrumb">…</span>;
@@ -105,6 +110,7 @@ export function enablementColumns<Row extends { code: string }>(
       // 没读到册面时不摆动作：不知道现状就不知道该启用还是该停用。
       if (cell.kind !== 'standing') return null;
       const action = actionFor(cell.standing);
+      if (action === 'ENABLE' && retired?.(row)) return null;
       return (
         <Button
           variant="ghost"

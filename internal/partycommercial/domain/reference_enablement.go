@@ -208,9 +208,9 @@ func rehydrateReferenceEnablementRegistration(
 	}, nil
 }
 
-// RetiredCodeMayStillBeTouched 回答：册上已有这个码的行（latest 是最新一行），而它已不在内置目录里（ISO 废止后目录随发版
-// 删了它），登记方还能对它做什么。能：重放或冲突比对已在册的修订（revision 不超过册上最新的），以及追加停用——停用一个
-// 目录里已经没有的码是合理动作，不放行就等于它在册上再也停不掉。不能：新启用它，也不能首次登记一个目录外的码。
+// RetiredCodeMayStillBeTouched 回答：册上已有这个码的行（latest 是最新一行），而它已不是目录里可新登记的码（国家 / 地区的码
+// ISO 废止后目录随发版删了它；币种的码 ISO 撤销后目录留着、标了撤销），登记方还能对它做什么。能：重放或冲突比对已在册的修订（revision 不超过册上最新的），以及追加停用——停用一个
+// 已经废止的码是合理动作，不放行就等于它在册上再也停不掉。不能：新启用它，也不能首次登记一个目录外的码。
 func RetiredCodeMayStillBeTouched(latest ReferenceEnablementRegistration, revision int, status ReferenceEnablementStatus) bool {
 	return revision <= latest.revision || status == ReferenceEnablementDisabled
 }
@@ -221,8 +221,8 @@ func referenceCodeInCatalogue(kind ReferenceKind, code string) bool {
 		_, found := refdata.Country(code)
 		return found
 	case ReferenceKindCurrency:
-		_, found := refdata.Currency(code)
-		return found
+		// 已撤销的币种目录还留着（给已有的金额查名称与小数位），在启用册上与目录外的码同一待遇：不能新启用，能停用。
+		return refdata.CheckCurrency(code) == nil
 	}
 	return false
 }

@@ -5,6 +5,8 @@
 // 没形成计划而不是失败。页面组件要 React 与 DOM，判读拿 node:test 就能钉住。
 
 import { formatInstant } from '../catalogue-view';
+import type { RefdataNames } from '../refdata-names';
+import { formatMoney } from '../settlement/money';
 import type {
   InitialRouteTieDecisionRequest,
   InitialRouteTieDecisionResponseBody,
@@ -62,9 +64,9 @@ export function decidableTiedCandidatesOf(tie: InitialRouteTieRecord): string[] 
   return tie.tied.map((cost) => cost.candidate);
 }
 
-/** 打平的金额，一句话：每一家同一个数。 */
-export function tiedAmountText(tie: InitialRouteTieRecord): string {
-  return tie.tied.map((cost) => `${cost.candidate} ${(cost.amountMinor / 100).toFixed(2)} ${cost.currency}`).join('；');
+/** 打平的金额，一句话：每一家同一个数。金额按币种的小数位写（formatMoney），不当每个币种都是两位。 */
+export function tiedAmountText(tie: InitialRouteTieRecord, names?: RefdataNames): string {
+  return tie.tied.map((cost) => `${cost.candidate} ${formatMoney(String(cost.amountMinor), cost.currency, cost.currency, names)}`).join('；');
 }
 
 /** 「裁决」动作此刻能不能发起；能时带可择的候选，不能时带一句为什么。 */

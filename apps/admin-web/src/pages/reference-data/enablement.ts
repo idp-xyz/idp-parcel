@@ -61,6 +61,19 @@ export function filterByEnablementStanding<Row extends { code: string }>(
 }
 
 /**
+ * 启用状态这一维管得着的行：目录里已废止的码（ISO 撤销了的币种）不能新启用，「未配置」「已停用」对它没有意义，不进这三格；
+ * 只有它此刻还启用着（废止之前启用的，等人来停）才算进「已启用」。retired 不给即没有废止这回事。
+ */
+export function rowsInEnablementScope<Row extends { code: string }>(
+  rows: readonly Row[],
+  byCode: ReadonlyMap<string, EnablementRecord>,
+  retired?: (row: Row) => boolean,
+): Row[] {
+  if (retired === undefined) return [...rows];
+  return rows.filter((row) => !retired(row) || standingOf(byCode, row.code) === 'ENABLED');
+}
+
+/**
  * 此刻生效的那一笔，登记人在这一笔上。读回只把登记人放在各修订里，不放在码的汇总上；
  * 哪一笔说了算与 EnablementStandingAt 同一条：生效时点不晚于这份读回的 asOf，先比生效时点、再比修订。
  * 没有这样的一笔（没登记，或全是以后才生效）就没有登记人。asOf 解析不了时不猜是谁。

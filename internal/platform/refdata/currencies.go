@@ -1,12 +1,16 @@
 package refdata
 
-// currencies 是 ISO 4217 的常用集：跨境小包会遇到的现行币种，不含已被取代的旧码与基金、贵金属、测试用码。
+// currencyNames 是 ISO 4217 现行表里实际流通的币种：名称、符号与小数位手写在这里，数字码、使用它的国家 / 地区与撤销月份
+// 在 currency_gen.go（由 refdatagen 对着 ISO 与 CLDR 的现行文件生成，同时核这张表的码与小数位没有偏离 ISO）。
+// 不收基金、贵金属、记账单位与测试用码——它们不是哪一国流通的钱，名单与理由在 refdatagen 的 notCirculating。
 // 目录之外的三位大写码仍是形状合法的币种码（parcelpricing 的 NewCurrency 只验形状，ADR-0335 决定五不收紧它），
 // 只是目录答不出它的名称——小数位按 2 位答，与目录建立之前一致。
 //
 // MinorUnitScale 与 ISO 4217 的 minor unit 位数一致，封闭在 0..3：消费侧（费用取整、成本换算）依赖这个上界，
 // 不收 4 位的计价单位类码（如 CLF）。
-var currencies = []CurrencyInfo{
+//
+// ISO 撤销一个码时不从这里删掉它，挪到 withdrawnCurrencyNames：理由写在那张表上。
+var currencyNames = []currencyName{
 	{"AED", "阿联酋迪拉姆", "UAE Dirham", "د.إ", 2},
 	{"AFN", "阿富汗尼", "Afghan Afghani", "؋", 2},
 	{"ALL", "阿尔巴尼亚列克", "Albanian Lek", "L", 2},
@@ -161,4 +165,20 @@ var currencies = []CurrencyInfo{
 	{"ZAR", "南非兰特", "South African Rand", "R", 2},
 	{"ZMW", "赞比亚克瓦查", "Zambian Kwacha", "ZK", 2},
 	{"ZWG", "津巴布韦金", "Zimbabwe Gold", "ZiG", 2},
+}
+
+// withdrawnCurrencyNames 是 ISO 4217 已撤销、目录仍留着的码，各带接替它的现行码。
+//
+// 留着是因为已经记下的金额还要读得出来：一笔 2025 年的保加利亚列弗应收，页面要能写出它的名称、按它的小数位把最小币单位
+// 换回主单位；从目录里删掉这一行，这笔钱在屏上就按最小单位写，差一百倍。所以撤销的码照旧查得到（Currency），
+// 只是不再收进新登记（CheckCurrency 拒、Currencies 不列），租户也不能新启用它。
+//
+// 只收近年撤销的（起点是 refdatagen 的 withdrawnSince）：更早的码进不了一套 2026 年起用的系统的账。
+var withdrawnCurrencyNames = []withdrawnCurrencyName{
+	{currencyName{"ANG", "荷属安的列斯盾", "Netherlands Antillean Guilder", "ƒ", 2}, "XCG"},
+	{currencyName{"BGN", "保加利亚列弗", "Bulgarian Lev", "лв", 2}, "EUR"},
+	{currencyName{"CUC", "古巴可兑换比索", "Cuban Convertible Peso", "CUC$", 2}, "CUP"},
+	{currencyName{"HRK", "克罗地亚库纳", "Croatian Kuna", "kn", 2}, "EUR"},
+	{currencyName{"SLL", "塞拉利昂利昂（旧）", "Sierra Leonean Leone (old)", "Le", 2}, "SLE"},
+	{currencyName{"ZWL", "津巴布韦元", "Zimbabwean Dollar", "Z$", 2}, "ZWG"},
 }

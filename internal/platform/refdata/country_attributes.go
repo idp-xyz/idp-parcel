@@ -112,6 +112,7 @@ func buildCountries() []CountryInfo {
 			Code: name.Code, NameZh: name.NameZh, NameEn: name.NameEn, Region: name.Region,
 			Alpha3: attribute.Alpha3, Numeric: attribute.Numeric, CallingCode: attribute.CallingCode,
 			Postal: attribute.Postal, SubdivisionKind: attribute.SubdivisionKind,
+			Currencies:   CurrenciesOf(name.Code),
 			UserAssigned: userAssignedCountries[name.Code],
 		})
 	}

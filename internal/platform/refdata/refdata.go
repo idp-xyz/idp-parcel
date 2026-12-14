@@ -66,13 +66,15 @@ type CountryInfo struct {
 	CallingCode string
 	// Postal 是地址上邮编怎么写。
 	Postal PostalRule
+	// Currencies 是当地现行的法定货币，主要的在前；目录不知道的为空。
+	Currencies []string
 	// SubdivisionKind 是省州这一级在当地叫什么；目录没有收这个国家 / 地区的省州时为空，Subdivisions 也答空。
 	SubdivisionKind SubdivisionKind
 	// UserAssigned 为真即这个码不是 ISO 3166-1 官方分配的，是承运商与邮政通行的用户指派码。
 	UserAssigned bool
 }
 
-// CurrencyInfo 是 ISO 4217 常用集的一行。Code 是三位大写字母。
+// CurrencyInfo 是币种目录的一行。Code 是三位大写字母。
 // MinorUnitScale 是最小币单位的小数位，封闭在 0..3。Symbol 是常见的显示符号，没有通行符号的币种取通行缩写。
 type CurrencyInfo struct {
 	Code           string
@@ -80,12 +82,25 @@ type CurrencyInfo struct {
 	NameEn         string
 	Symbol         string
 	MinorUnitScale uint8
+	// Numeric 是 ISO 4217 的三位数字码（带前导零）：银行报文与一部分报关、承运商接口用它不用字母码。
+	Numeric string
+	// Countries 是把它当现行法定货币的国家 / 地区（目录里的两位码，按码升序）。已撤销的币种为空。
+	Countries []string
+	// WithdrawnOn 非空即 ISO 4217 已撤销这个码，写到月（“2026-01”）；ReplacedBy 是接替它的现行码。
+	WithdrawnOn string
+	ReplacedBy  string
 }
 
+// Withdrawn 报这个码是不是已被 ISO 4217 撤销：撤销的码只用来读已有的金额，不进新登记。
+func (info CurrencyInfo) Withdrawn() bool { return info.WithdrawnOn != "" }
+
 var (
-	countries     = buildCountries()
-	countryIndex  = indexOf(countries, func(row CountryInfo) string { return row.Code })
-	currencyIndex = indexOf(currencies, func(row CurrencyInfo) string { return row.Code })
+	countries                       = buildCountries()
+	countryIndex                    = indexOf(countries, func(row CountryInfo) string { return row.Code })
+	currencies, withdrawnCurrencies = buildCurrencies()
+	// currencyIndex 连已撤销的码一起收：查名称与小数位不分现行与否。
+	currencyIndex = indexOf(append(append([]CurrencyInfo(nil), currencies...), withdrawnCurrencies...),
+		func(row CurrencyInfo) string { return row.Code })
 )
 
 func indexOf[Row any](rows []Row, code func(Row) string) map[string]Row {
@@ -103,7 +118,8 @@ func Country(code string) (CountryInfo, bool) {
 	return row, found
 }
 
-// Currency 按码精确查一个币种，命中规则同 Country。
+// Currency 按码精确查一个币种，命中规则同 Country。已撤销的码也查得到（见 CurrencyInfo.Withdrawn）：
+// 它答的是“这个码叫什么、几位小数”，不是“新登记能不能用它”——后者问 CheckCurrency。
 func Currency(code string) (CurrencyInfo, bool) {
 	row, found := currencyIndex[code]
 	return row, found
@@ -139,10 +155,30 @@ func CheckCountry(code string) error {
 	return nil
 }
 
-// CheckCurrency 判一个币种码是不是目录里的码，语义同 CheckCountry。
+// WithdrawnCurrencyError 是 CheckCurrency 对已撤销币种交回的错误。errors.Is 认 ErrNotInCatalogue：各写入边界把它与
+// 目录外的码归进同一格拒掉，文字则说清它是撤销了、该换成哪一个。
+type WithdrawnCurrencyError struct {
+	Code        string
+	WithdrawnOn string
+	ReplacedBy  string
+}
+
+func (err *WithdrawnCurrencyError) Error() string {
+	return fmt.Sprintf("币种码 %q 已于 %s 被 ISO 4217 撤销，接替它的是 %s；新登记不收已撤销的币种", err.Code, err.WithdrawnOn, err.ReplacedBy)
+}
+
+// Unwrap 让 errors.Is(err, ErrNotInCatalogue) 命中。
+func (err *WithdrawnCurrencyError) Unwrap() error { return ErrNotInCatalogue }
+
+// CheckCurrency 判一个币种码能不能进新登记：目录里没有的交回 *NotInCatalogueError，已撤销的交回 *WithdrawnCurrencyError。
+// 写法同 Currency：精确匹配。
 func CheckCurrency(code string) error {
-	if _, found := Currency(code); !found {
-		return &NotInCatalogueError{Kind: "币种", Code: code, Standard: "ISO 4217 常用集"}
+	row, found := Currency(code)
+	if !found {
+		return &NotInCatalogueError{Kind: "币种", Code: code, Standard: "ISO 4217 现行流通的币种"}
+	}
+	if row.Withdrawn() {
+		return &WithdrawnCurrencyError{Code: row.Code, WithdrawnOn: row.WithdrawnOn, ReplacedBy: row.ReplacedBy}
 	}
 	return nil
 }
@@ -152,7 +188,8 @@ func Countries() []CountryInfo {
 	return sortedCopy(countries, func(row CountryInfo) string { return row.Code })
 }
 
-// Currencies 按码升序交回全表的副本。
+// Currencies 按码升序交回现行币种的副本。已撤销的不在其中（WithdrawnCurrencies）：拿这张表当候选的地方
+// 不会把撤销的码摆出来给人选。
 func Currencies() []CurrencyInfo {
 	return sortedCopy(currencies, func(row CurrencyInfo) string { return row.Code })
 }
@@ -179,11 +216,13 @@ func SearchCountries(query string, region Region) []CountryInfo {
 	return matched
 }
 
-// SearchCurrencies 按码或中英文名称检索，规则同 SearchCountries。
+// SearchCurrencies 按码或中英文名称检索，规则同 SearchCountries。它是查阅用的，现行与已撤销的一起答、按码升序：
+// 查一个撤销了的码，要答得出它撤销了、换成了哪一个。
 func SearchCurrencies(query string) []CurrencyInfo {
 	needle := normalizedQuery(query)
-	matched := make([]CurrencyInfo, 0, len(currencies))
-	for _, row := range Currencies() {
+	all := sortedCopy(append(Currencies(), withdrawnCurrencies...), func(row CurrencyInfo) string { return row.Code })
+	matched := make([]CurrencyInfo, 0, len(all))
+	for _, row := range all {
 		if matchesAny(needle, row.Code, row.NameZh, row.NameEn) {
 			matched = append(matched, row)
 		}

@@ -15,6 +15,7 @@ import { primaryActionClass } from '../../components/primary-action';
 import { statusToneText } from '../../components/status-tone';
 import { listBusinessParties, type BusinessPartyRecord } from '../party/api';
 import { listCurrencies, type CurrencyRecord } from '../reference-data/api';
+import { selectableCurrencies } from '../reference-data/enabled-codes';
 import {
   findSupplierBillReceptions,
   listSettlementCharges,
@@ -116,7 +117,7 @@ function useReceptionCatalogues(open: boolean): Catalogues | null {
       ].filter((item): item is string => item !== null);
       setCatalogues({
         parties: parties.kind === 'outcome' ? parties.body.parties.filter((party) => !party.deactivatedAt) : [],
-        currencies: currencies.kind === 'outcome' ? currencies.body.currencies : [],
+        currencies: currencies.kind === 'outcome' ? selectableCurrencies(currencies.body.currencies) : [],
         costs: [
           ...(costs.kind === 'outcome' ? costs.body.costs : []),
           ...(adjustments.kind === 'outcome' ? adjustmentsAsExpectedCosts(adjustments.body.rows) : []),

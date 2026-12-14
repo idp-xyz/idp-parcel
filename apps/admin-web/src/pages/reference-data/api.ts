@@ -34,6 +34,8 @@ export interface CountryRecord {
   subdivisionCount: number;
   /** 所在的国家组的码。 */
   groups: string[];
+  /** 当地现行的法定货币，主要的在前；目录不知道的是空表。 */
+  currencies: string[];
   /** 真即不是 ISO 官方分配的码，是承运商与邮政通行的用户指派码。 */
   userAssigned?: boolean;
 }
@@ -75,6 +77,14 @@ export interface CurrencyRecord {
   symbol: string;
   /** 最小币单位的小数位，0..3。 */
   minorUnitScale: number;
+  /** ISO 4217 的三位数字码（带前导零）。 */
+  numeric: string;
+  /** 把它当现行法定货币的国家 / 地区（两位码，按码排）；已撤销的币种是空表。 */
+  countries: string[];
+  /** 有即 ISO 4217 已撤销这个码，写到月（「2026-01」）：照旧列出来供已有的金额查名称与小数位，新登记不收。 */
+  withdrawnOn?: string;
+  /** 接替它的现行码，只在已撤销时有。 */
+  replacedBy?: string;
 }
 
 export interface UnitRecord {

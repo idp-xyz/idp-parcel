@@ -183,7 +183,7 @@ func (handler *RegisterBusinessPartyProfileHandler) checkSuccessor(
 		}
 	}
 	if err := domain.BankAccountCurrenciesInCatalogue(parts.BankAccounts); err != nil {
-		return fmt.Sprintf("收款账户的币种不在产品内置的币种目录里：%v", err), nil
+		return fmt.Sprintf("收款账户的币种不能用：%v", err), nil
 	}
 	for _, account := range parts.BankAccounts {
 		if refusal, err := enabledCurrencyRefusal(ctx, handler.enabled, tenant, "收款账户 "+account.AccountNumber, account.Currency); err != nil || refusal != "" {

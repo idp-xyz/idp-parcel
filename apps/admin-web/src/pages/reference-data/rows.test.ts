@@ -3,7 +3,12 @@ import { deepEqual, equal } from 'node:assert/strict';
 import { moduleInfoById } from '../../navigation';
 import type { CountryRecord, CurrencyRecord, UnitRecord } from './api';
 import {
+  amountExample,
   countByCountryGroup,
+  countByCurrencyScope,
+  currencyUsageText,
+  isWithdrawnCurrency,
+  withdrawnOnText,
   countByMinorUnitScale,
   countByRegion,
   countByUnitCategory,
@@ -20,21 +25,25 @@ import {
 } from './rows';
 
 function country(code: string, nameZh: string, nameEn: string, region: string, more: Partial<CountryRecord> = {}): CountryRecord {
-  return { code, nameZh, nameEn, region, alpha3: `${code}X`, numeric: '000', postal: { used: false, required: false }, subdivisionCount: 0, groups: [], ...more };
+  return { code, nameZh, nameEn, region, alpha3: `${code}X`, numeric: '000', postal: { used: false, required: false }, subdivisionCount: 0, groups: [], currencies: [], ...more };
 }
 
 const countries: CountryRecord[] = [
   country('CN', '中国', 'China', 'ASIA', { alpha3: 'CHN', numeric: '156', callingCode: '86' }),
-  country('DE', '德国', 'Germany', 'EUROPE', { alpha3: 'DEU', numeric: '276', callingCode: '49', groups: ['EU'] }),
+  country('DE', '德国', 'Germany', 'EUROPE', { alpha3: 'DEU', numeric: '276', callingCode: '49', groups: ['EU'], currencies: ['EUR'] }),
   country('HK', '中国香港', 'Hong Kong', 'ASIA', { alpha3: 'HKG', numeric: '344', callingCode: '852' }),
   country('US', '美国', 'United States', 'NORTH_AMERICA', { alpha3: 'USA', numeric: '840', callingCode: '1' }),
 ];
 
 const currencies: CurrencyRecord[] = [
-  { code: 'CNY', nameZh: '人民币', nameEn: 'Chinese Yuan Renminbi', symbol: '¥', minorUnitScale: 2 },
-  { code: 'JPY', nameZh: '日元', nameEn: 'Japanese Yen', symbol: '¥', minorUnitScale: 0 },
-  { code: 'KWD', nameZh: '科威特第纳尔', nameEn: 'Kuwaiti Dinar', symbol: 'KD', minorUnitScale: 3 },
-  { code: 'USD', nameZh: '美元', nameEn: 'United States Dollar', symbol: '$', minorUnitScale: 2 },
+  { code: 'BGN', nameZh: '保加利亚列弗', nameEn: 'Bulgarian Lev', symbol: 'лв', minorUnitScale: 2, numeric: '975', countries: [], withdrawnOn: '2026-01', replacedBy: 'EUR' },
+  { code: 'CNY', nameZh: '人民币', nameEn: 'Chinese Yuan Renminbi', symbol: '¥', minorUnitScale: 2, numeric: '156', countries: ['CN'] },
+  { code: 'EUR', nameZh: '欧元', nameEn: 'Euro', symbol: '€', minorUnitScale: 2, numeric: '978', countries: ['AT', 'BG', 'DE'] },
+  { code: 'JPY', nameZh: '日元', nameEn: 'Japanese Yen', symbol: '¥', minorUnitScale: 0, numeric: '392', countries: ['JP'] },
+  { code: 'KWD', nameZh: '科威特第纳尔', nameEn: 'Kuwaiti Dinar', symbol: 'KD', minorUnitScale: 3, numeric: '414', countries: ['KW'] },
+  { code: 'PAB', nameZh: '巴拿马巴波亚', nameEn: 'Panamanian Balboa', symbol: 'B/.', minorUnitScale: 2, numeric: '590', countries: ['PA'] },
+  { code: 'SVC', nameZh: '萨尔瓦多科朗', nameEn: 'Salvadoran Colón', symbol: '₡', minorUnitScale: 2, numeric: '222', countries: [] },
+  { code: 'USD', nameZh: '美元', nameEn: 'United States Dollar', symbol: '$', minorUnitScale: 2, numeric: '840', countries: ['PA', 'US'] },
 ];
 
 const units: UnitRecord[] = [
@@ -85,8 +94,60 @@ test('币种检索含符号；小数位筛选与人话', () => {
   equal(minorUnitScaleText(3), '3 位小数');
   deepEqual(
     countByMinorUnitScale(currencies).map((entry) => [entry.label, entry.count]),
-    [['无小数', 1], ['2 位小数', 2], ['3 位小数', 1]],
+    [['无小数', 1], ['2 位小数', 6], ['3 位小数', 1]],
   );
+});
+
+const countryNames: Record<string, string> = { AT: '奥地利', BG: '保加利亚', CN: '中国', DE: '德国', JP: '日本', KW: '科威特', PA: '巴拿马', US: '美国' };
+const countryName = (code: string) => countryNames[code] ?? code;
+const currencyName = (code: string) => currencies.find((row) => row.code === code)?.nameZh ?? code;
+
+test('币种按数字码、使用它的国家找得到；国家名要给了译名才认', () => {
+  deepEqual(filterCurrencies(currencies, { search: '156', scale: 'ALL' }).map((row) => row.code), ['CNY']);
+  deepEqual(filterCurrencies(currencies, { search: 'DE', scale: 'ALL' }).map((row) => row.code), ['EUR']);
+  deepEqual(filterCurrencies(currencies, { search: '巴拿马', scale: 'ALL', countryName }).map((row) => row.code), ['PAB', 'USD']);
+  deepEqual(filterCurrencies(currencies, { search: '德国', scale: 'ALL', countryName }).map((row) => row.code), ['EUR']);
+  deepEqual(filterCurrencies(currencies, { search: '德国', scale: 'ALL' }).map((row) => row.code), []);
+});
+
+test('「谁在用」这一维：启用的国家在用的、已撤销的；一行都没有的那一格不列', () => {
+  deepEqual(
+    filterCurrencies(currencies, { search: '', scale: 'ALL', scope: 'ENABLED_COUNTRIES', enabledCountries: ['CN', 'PA'] }).map((row) => row.code),
+    ['CNY', 'PAB', 'USD'],
+  );
+  // 保加利亚启用着：它现在用欧元，已撤销的列弗不跟着出来。
+  deepEqual(
+    filterCurrencies(currencies, { search: '', scale: 'ALL', scope: 'ENABLED_COUNTRIES', enabledCountries: ['BG'] }).map((row) => row.code),
+    ['EUR'],
+  );
+  deepEqual(filterCurrencies(currencies, { search: '', scale: 'ALL', scope: 'WITHDRAWN' }).map((row) => row.code), ['BGN']);
+  deepEqual(
+    countByCurrencyScope(currencies, ['CN']).map((entry) => [entry.value, entry.label, entry.count]),
+    [['ENABLED_COUNTRIES', '启用的国家在用', 1], ['WITHDRAWN', '已撤销', 1]],
+  );
+  deepEqual(countByCurrencyScope(currencies.filter((row) => !isWithdrawnCurrency(row)), []), []);
+});
+
+test('使用地区一格：一两个写名字，多了报个数，已撤销的写接替它的，没有的留空', () => {
+  const text = (code: string) => currencyUsageText(currencies.find((row) => row.code === code)!, countryName, currencyName);
+  equal(text('CNY'), '中国');
+  equal(text('USD'), '巴拿马、美国');
+  equal(text('EUR'), '3 个国家和地区');
+  equal(text('BGN'), '已由欧元接替');
+  equal(text('SVC'), '');
+  equal(withdrawnOnText('2026-01'), '2026 年 1 月');
+  equal(withdrawnOnText('不是月份'), '不是月份');
+});
+
+test('金额示例按小数位写', () => {
+  const example = (code: string) => amountExample(currencies.find((row) => row.code === code)!);
+  equal(example('CNY'), '12,345.67 CNY');
+  equal(example('JPY'), '12,345 JPY');
+  equal(example('KWD'), '12,345.678 KWD');
+});
+
+test('国家和地区按法定货币的码找得到', () => {
+  deepEqual(filterCountries(countries, { search: 'EUR', region: 'ALL' }).map((row) => row.code), ['DE']);
 });
 
 test('单位检索与类别筛选；类别计数按重量、长度、体积、件数的次序', () => {

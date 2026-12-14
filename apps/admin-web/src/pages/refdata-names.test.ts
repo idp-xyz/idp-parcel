@@ -12,7 +12,7 @@ import {
 } from './refdata-names';
 
 // 名称显示件只用码与名称；其余各格照读口的形状给齐。
-const countryAttributes = (alpha3: string, numeric: string) => ({ alpha3, numeric, postal: { used: true, required: true }, subdivisionCount: 0, groups: [] });
+const countryAttributes = (alpha3: string, numeric: string) => ({ alpha3, numeric, postal: { used: true, required: true }, subdivisionCount: 0, groups: [], currencies: [] });
 
 const countriesOk: ApiResult<CountryListResponseBody> = {
   kind: 'outcome',
@@ -32,8 +32,8 @@ const currenciesOk: ApiResult<CurrencyListResponseBody> = {
   body: {
     outcome: 'CURRENCIES_LISTED',
     currencies: [
-      { code: 'CNY', nameZh: '人民币', nameEn: 'Chinese Yuan Renminbi', symbol: '¥', minorUnitScale: 2 },
-      { code: 'THB', nameZh: '泰铢', nameEn: 'Thai Baht', symbol: '฿', minorUnitScale: 2 },
+      { code: 'CNY', nameZh: '人民币', nameEn: 'Chinese Yuan Renminbi', symbol: '¥', minorUnitScale: 2, numeric: '156', countries: ['CN'] },
+      { code: 'THB', nameZh: '泰铢', nameEn: 'Thai Baht', symbol: '฿', minorUnitScale: 2, numeric: '764', countries: ['TH'] },
     ],
   },
 };

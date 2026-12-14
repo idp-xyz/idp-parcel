@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -280,6 +281,86 @@ func TestCurrencyCatalogueCoversTheCommonSetAndIsWellFormed(t *testing.T) {
 	}
 }
 
+// Covers: 币种的数字码与使用地区——现行币种各有唯一的三位数字码（接替的码可以沿用被撤销那个的数字码，加勒比盾就沿用了
+// 荷属安的列斯盾的 532，所以唯一只在现行币种之间成立）；国家 / 地区与币种两面对得上，主要的货币在前。
+func TestCurrencyCarriesNumericCodeAndTheCountriesUsingIt(t *testing.T) {
+	t.Parallel()
+
+	numerics := map[string]string{}
+	for _, row := range append(Currencies(), WithdrawnCurrencies()...) {
+		if !regexp.MustCompile(`^\d{3}$`).MatchString(row.Numeric) {
+			t.Errorf("币种 %s 的数字码 %q 不是三位数字", row.Code, row.Numeric)
+		}
+		if row.Withdrawn() {
+			continue
+		}
+		if other, taken := numerics[row.Numeric]; taken {
+			t.Errorf("现行币种 %s 与 %s 的数字码都是 %s", row.Code, other, row.Numeric)
+		}
+		numerics[row.Numeric] = row.Code
+	}
+	for code, want := range map[string]string{"CNY": "156", "USD": "840", "EUR": "978", "ALL": "008", "BGN": "975"} {
+		if row, _ := Currency(code); row.Numeric != want {
+			t.Errorf("%s 的数字码 = %q，应为 %s", code, row.Numeric, want)
+		}
+	}
+
+	for country, want := range map[string][]string{"CN": {"CNY"}, "BG": {"EUR"}, "HR": {"EUR"}, "PA": {"PAB", "USD"}, "AQ": nil} {
+		row, _ := Country(country)
+		if !slices.Equal(row.Currencies, want) || !slices.Equal(CurrenciesOf(country), want) {
+			t.Errorf("%s 的法定货币 = %v，应为 %v", country, row.Currencies, want)
+		}
+	}
+	for _, country := range Countries() {
+		for _, code := range country.Currencies {
+			row, found := Currency(code)
+			if !found || row.Withdrawn() || !slices.Contains(row.Countries, country.Code) {
+				t.Errorf("%s 的法定货币 %s 要是现行币种，且它的使用地区里有 %s", country.Code, code, country.Code)
+			}
+		}
+	}
+	euro, _ := Currency("EUR")
+	if !slices.IsSorted(euro.Countries) || !slices.Contains(euro.Countries, "DE") || !slices.Contains(euro.Countries, "BG") ||
+		slices.Contains(euro.Countries, "GB") {
+		t.Errorf("欧元的使用地区：%v", euro.Countries)
+	}
+	CurrenciesOf("PA")[0] = "篡改"
+	if CurrenciesOf("PA")[0] != "PAB" {
+		t.Error("CurrenciesOf 交回的应是副本")
+	}
+}
+
+// Covers: 已撤销的币种——目录留着它，查得到名称、小数位、撤销月份与接替码；新登记不收，候选表不列。
+func TestWithdrawnCurrenciesStayReadableAndAreRefusedForNewRegistrations(t *testing.T) {
+	t.Parallel()
+
+	lev, found := Currency("BGN")
+	if !found || !lev.Withdrawn() || lev.WithdrawnOn != "2026-01" || lev.ReplacedBy != "EUR" || lev.MinorUnitScale != 2 ||
+		lev.NameZh != "保加利亚列弗" || len(lev.Countries) != 0 {
+		t.Fatalf("BGN = %+v %v", lev, found)
+	}
+	err := CheckCurrency("BGN")
+	var withdrawn *WithdrawnCurrencyError
+	if !errors.Is(err, ErrNotInCatalogue) || !errors.As(err, &withdrawn) || withdrawn.ReplacedBy != "EUR" {
+		t.Fatalf("CheckCurrency(BGN) = %v", err)
+	}
+	if text := err.Error(); !strings.Contains(text, "2026-01") || !strings.Contains(text, "EUR") || strings.Contains(text, "refdata") {
+		t.Errorf("撤销的拒绝要说清何时撤销、换成哪个，且只出中文：%s", text)
+	}
+	if hasCurrency(Currencies(), "BGN") || !hasCurrency(WithdrawnCurrencies(), "BGN") {
+		t.Error("已撤销的码只在 WithdrawnCurrencies 里，Currencies 不列")
+	}
+	for _, row := range WithdrawnCurrencies() {
+		successor, known := Currency(row.ReplacedBy)
+		if !regexp.MustCompile(`^\d{4}-\d{2}$`).MatchString(row.WithdrawnOn) || !known || successor.Withdrawn() {
+			t.Errorf("已撤销的 %s 要有撤销月份与一个现行的接替码：%+v", row.Code, row)
+		}
+	}
+	if euro, _ := Currency("EUR"); euro.Withdrawn() || CheckCurrency("EUR") != nil {
+		t.Error("现行币种不带撤销")
+	}
+}
+
 // Covers: ADR-0335 决定五——Currency.MinorUnitScale 改查目录而行为不变。parcelpricing 改查之前内置的是两张封闭小表
 // （0 位十六个、3 位七个，其余按 2 位答），目录里每个币种的小数位必须与之一致；这里钉死那两张表，
 // 改目录时若想动其中任何一个码，先来这里改并说明。
@@ -517,8 +598,11 @@ func TestSearchAndListing(t *testing.T) {
 	if got := SearchCurrencies("dollar"); !hasCurrency(got, "USD") || !hasCurrency(got, "HKD") {
 		t.Errorf("按英文名检索 dollar 应命中 USD、HKD：%v", got)
 	}
-	if got := SearchCurrencies(""); len(got) != len(currencies) {
-		t.Errorf("币种空检索应答全表，得到 %d 项", len(got))
+	if got := SearchCurrencies(""); len(got) != len(currencies)+len(withdrawnCurrencies) {
+		t.Errorf("币种空检索应答全表（现行与已撤销），得到 %d 项", len(got))
+	}
+	if got := SearchCurrencies("BGN"); len(got) != 1 || !got[0].Withdrawn() {
+		t.Errorf("查阅要答得出已撤销的码：%v", got)
 	}
 
 	weights := SearchUnits("", UnitCategoryWeight)
