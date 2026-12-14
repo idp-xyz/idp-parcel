@@ -1,0 +1,45 @@
+{
+  "identifier": "party-commercial/registration-number-types/GB",
+  "version": 2,
+  "title": "英国：公司编号（身份层）、VAT 登记号与 EORI 号（资料层）；公开编码格式",
+  "source": "公司编号：Companies House 发给的 8 位编号，纯数字，或 2 位大写字母前缀加 6 位（多为数字，登记社团与苏格兰有限合伙等的后几位带字母），或北爱尔兰分治前公司的 R0 加 6 位数字（Companies House《URI Customer Guide》的前缀表与现行登记册）；VAT 登记号：HMRC 公布的 GB 加 9 位或 12 位数字，政府部门 GBGD 加 3 位、医疗机构 GBHA 加 3 位；EORI：HMRC 公布的 GB（北爱尔兰 XI）加 12 位数字",
+  "note": "第 2 版更正第 1 版偏窄的一处：公司编号增收 R0 开头的北爱尔兰旧公司，以及 2 位字母前缀之后带字母的编号（如登记社团 IP、RS，苏格兰有限合伙 SL）；第 1 版只收纯数字或 2 位字母加 6 位数字。前缀不逐个点名：Companies House 公布的前缀表是 2012 年的，登记册上已有它没列的新前缀。第 1 版照旧可引。只校验编码格式；样例为合成值，不指向任何真实主体。",
+  "types": [
+    {
+      "countryCode": "GB",
+      "typeCode": "COMPANY_NO",
+      "name": "公司编号（Companies House）",
+      "layer": "IDENTITY",
+      "format": "[0-9]{8}|R0[0-9]{6}|[A-Z]{2}[0-9A-Z]{6}",
+      "samples": [
+        "00000000",
+        "SC000000",
+        "R0000000",
+        "IP00000A"
+      ]
+    },
+    {
+      "countryCode": "GB",
+      "typeCode": "VAT",
+      "name": "VAT 登记号",
+      "layer": "PROFILE",
+      "format": "GB[0-9]{9}|GB[0-9]{12}|GBGD[0-9]{3}|GBHA[0-9]{3}",
+      "samples": [
+        "GB000000000",
+        "GB000000000000",
+        "GBGD000"
+      ]
+    },
+    {
+      "countryCode": "GB",
+      "typeCode": "EORI",
+      "name": "经济运营商注册识别号（EORI）",
+      "layer": "PROFILE",
+      "format": "(GB|XI)[0-9]{12}",
+      "samples": [
+        "GB000000000000",
+        "XI000000000000"
+      ]
+    }
+  ]
+}

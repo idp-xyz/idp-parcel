@@ -1,0 +1,61 @@
+{
+  "identifier": "party-commercial/registration-number-types/HR",
+  "version": 2,
+  "title": "克罗地亚（欧盟成员国）：个人识别号 OIB 与主体登记号 MBS（身份层，核对校验位）；增值税识别号 VAT、进口一站式服务识别号 IOSS 与经济运营商注册识别号 EORI（资料层）",
+  "source": "OIB：克罗地亚《个人识别号法》（NN 60/2008）第 3 条，税务局发给的 11 位数字，《OIB 细则》（NN 1/2009）第 3 条规定末位为按 ISO 7064「MOD 11,10」算出的校验位；MBS：《法院登记册登记办法细则》（NN 121/2019）第 27 至 29 条，登记法院发给的 9 位数字——2 位法院号、6 位序号、1 位按 ISO 7064「MOD 11,10」算出的校验位；VAT：欧盟委员会 VIES「VAT 识别号结构」公布的本成员国格式（含国家前缀）；IOSS：欧盟 IOSS 增值税识别号公开格式，IM 加 10 位数字（前 3 位为识别成员国的数字代码）；EORI：欧盟海关 EORI 号公开格式，2 位 ISO 国家码加最多 15 位字母数字",
+  "note": "第 2 版在第 1 版之上增列公司注册号（身份层），资料层三类与第 1 版相同，第 1 版照旧可引。两个号都全国唯一、随主体终身，登哪一个都行；两个都核对校验位。OIB 不带「HR」前缀（带前缀的是增值税识别号）。MBS 写满 9 位、带前导零；分支机构在创办人的 MBS 之后另带 3 位序号，那不是公司的号。样例为合成值，不指向任何真实主体。",
+  "types": [
+    {
+      "countryCode": "HR",
+      "typeCode": "OIB",
+      "name": "个人识别号（OIB）",
+      "layer": "IDENTITY",
+      "format": "[0-9]{11}",
+      "checkDigit": "ISO_7064_MOD_11_10",
+      "samples": [
+        "00000000001"
+      ]
+    },
+    {
+      "countryCode": "HR",
+      "typeCode": "MBS",
+      "name": "主体登记号（MBS）",
+      "layer": "IDENTITY",
+      "format": "[0-9]{9}",
+      "checkDigit": "ISO_7064_MOD_11_10",
+      "samples": [
+        "000000003"
+      ]
+    },
+    {
+      "countryCode": "HR",
+      "typeCode": "VAT",
+      "name": "增值税识别号（VAT）",
+      "layer": "PROFILE",
+      "format": "HR[0-9]{11}",
+      "samples": [
+        "HR00000000000"
+      ]
+    },
+    {
+      "countryCode": "HR",
+      "typeCode": "IOSS",
+      "name": "进口一站式服务识别号（IOSS）",
+      "layer": "PROFILE",
+      "format": "IM[0-9]{10}",
+      "samples": [
+        "IM0000000000"
+      ]
+    },
+    {
+      "countryCode": "HR",
+      "typeCode": "EORI",
+      "name": "经济运营商注册识别号（EORI）",
+      "layer": "PROFILE",
+      "format": "[A-Z]{2}[A-Za-z0-9]{1,15}",
+      "samples": [
+        "HR000000000000000"
+      ]
+    }
+  ]
+}

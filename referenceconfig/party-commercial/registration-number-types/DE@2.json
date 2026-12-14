@@ -1,0 +1,60 @@
+{
+  "identifier": "party-commercial/registration-number-types/DE",
+  "version": 2,
+  "title": "德国（欧盟成员国）：经济识别号 W-IdNr.（身份层）与商业登记号 Handelsregisternummer（资料层）；增值税识别号 VAT、进口一站式服务识别号 IOSS 与经济运营商注册识别号 EORI（资料层）",
+  "source": "经济识别号：德国《税收通则》（Abgabenordnung）第 139c 条与联邦中央税务局（BZSt）的说明，大写字母 DE 加 9 位数字，结构同增值税识别号，已有增值税识别号的以它为经济识别号，自 2024 年 11 月起分批发给；其后的 5 位区分码标的是同一主体的各项经营活动，不属主体的号。商业登记号：《商业登记条例》（HRV）第 13 条与 handelsregister.de 的检索说明，登记类别（HRA、HRB、GnR、PR、VR、GsR）加各登记法院内连续的号，部分法院另带 1 至 3 个字母的地点标记；VAT：欧盟委员会 VIES「VAT 识别号结构」公布的本成员国格式（含国家前缀）；IOSS：欧盟 IOSS 增值税识别号公开格式，IM 加 10 位数字（前 3 位为识别成员国的数字代码）；EORI：欧盟海关 EORI 号公开格式，2 位 ISO 国家码加最多 15 位字母数字",
+  "note": "第 2 版在第 1 版之上增列身份层的经济识别号与资料层的商业登记号，其余三类与第 1 版相同，第 1 版照旧可引。德国的商业登记号只在一个登记法院之内唯一，迁址到别的法院辖区或改制都会换号，所以它放在资料层、不当终身注册号；身份层收全国唯一、随主体终身的经济识别号。经济识别号不带区分码（-00001 那一段）。商业登记号按「类别 空格 号」写，带地点标记的再空一格接标记；登记法院不在号里，另记在公司资料上。样例为合成值，不指向任何真实主体。",
+  "types": [
+    {
+      "countryCode": "DE",
+      "typeCode": "WIDNR",
+      "name": "经济识别号（W-IdNr.）",
+      "layer": "IDENTITY",
+      "format": "DE[0-9]{9}",
+      "samples": [
+        "DE000000000"
+      ]
+    },
+    {
+      "countryCode": "DE",
+      "typeCode": "VAT",
+      "name": "增值税识别号（VAT）",
+      "layer": "PROFILE",
+      "format": "DE[0-9]{9}",
+      "samples": [
+        "DE000000000"
+      ]
+    },
+    {
+      "countryCode": "DE",
+      "typeCode": "IOSS",
+      "name": "进口一站式服务识别号（IOSS）",
+      "layer": "PROFILE",
+      "format": "IM[0-9]{10}",
+      "samples": [
+        "IM0000000000"
+      ]
+    },
+    {
+      "countryCode": "DE",
+      "typeCode": "EORI",
+      "name": "经济运营商注册识别号（EORI）",
+      "layer": "PROFILE",
+      "format": "[A-Z]{2}[A-Za-z0-9]{1,15}",
+      "samples": [
+        "DE000000000000000"
+      ]
+    },
+    {
+      "countryCode": "DE",
+      "typeCode": "HANDELSREGISTER",
+      "name": "商业登记号（Handelsregisternummer）",
+      "layer": "PROFILE",
+      "format": "(HRA|HRB|GnR|PR|VR|GsR) [0-9]{1,9}|(HRA|HRB|GnR|PR|VR|GsR) [0-9]{1,9} [A-ZÄÖÜ]{1,3}",
+      "samples": [
+        "HRB 000000",
+        "HRB 000000 B"
+      ]
+    }
+  ]
+}

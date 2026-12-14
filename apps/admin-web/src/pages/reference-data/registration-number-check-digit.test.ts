@@ -8,6 +8,9 @@ test('三种校验位算法的已知答案', () => {
     ['CN_UNIFIED_SOCIAL_CREDIT', ['91000000000000001N', '12000000MA0000000U', '9100000000000000AJ', '910000000000000040'], ['91000000000000001X', '91000000000000002N', '910000000000000041', '9100000000000000']],
     ['JP_CORPORATE_NUMBER', ['9000000000000', '8000000000001', '7000000000010'], ['0000000000000', '8000000000000', '900000000000']],
     ['LUHN', ['79927398713', '000000018', '000000000'], ['79927398710', '79927398731', 'A9927398713']],
+    ['ISO_7064_MOD_11_10', ['000000003', '000000011', '00000000001'], ['000000000', '000000013', '00000000011', '0000000000A']],
+    ['SI_REGISTRATION_NUMBER', ['0000019', '0000027', '0000060', '0000019000', '0000019001'], ['0000010', '0000029', '0000140', '0000141', '00000190']],
+    ['FI_BUSINESS_ID', ['0000000-0', '0000001-9', '0000010-7', '0000100-3', '0100000-2'], ['0000000-1', '0000001-0', '0000006-0', '0000006-1', '00000000']],
   ];
   for (const [algorithm, accepted, mistyped] of cases) {
     for (const number of accepted) equal(checkDigitPasses(algorithm, number), true, `${algorithm} ${number}`);
@@ -34,6 +37,8 @@ test('算法与格式对不上时说得出来', () => {
   equal(checkDigitFormatFault('CN_UNIFIED_SOCIAL_CREDIT', '[0-9A-HJ-NPQRTUWXY]{2}[0-9]{6}[0-9A-HJ-NPQRTUWXY]{10}'), null);
   equal(checkDigitFormatFault('CN_UNIFIED_SOCIAL_CREDIT', '[0-9A-Z]{15,20}'), null);
   equal(checkDigitFormatFault('CN_UNIFIED_SOCIAL_CREDIT', '[0-9]{8}')?.includes('18 位'), true);
+  equal(checkDigitFormatFault('FI_BUSINESS_ID', '[0-9]{7}-[0-9]'), null);
+  equal(checkDigitFormatFault('FI_BUSINESS_ID', '[0-9]{8}')?.includes('9 个字符'), true);
   // 不核对、格式空着、格式读不成人话、页面不认识的算法：都不下结论。
   equal(checkDigitFormatFault('', 'FR[0-9]{9}'), null);
   equal(checkDigitFormatFault('LUHN', ''), null);

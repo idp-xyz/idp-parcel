@@ -1,0 +1,50 @@
+{
+  "identifier": "party-commercial/registration-number-types/ES",
+  "version": 2,
+  "title": "西班牙（欧盟成员国）：税务识别号 NIF（身份层）；增值税识别号 VAT、进口一站式服务识别号 IOSS 与经济运营商注册识别号 EORI（资料层）",
+  "source": "NIF：财政部令 Orden EHA/451/2008 第 2 条，法人的税务识别号为 9 个字符——表示法律形式的一个字母、7 位数字、一个校验字符；自然人的为 8 位数字加字母或字母开头，整体形态同欧盟委员会 VIES 公布的西班牙增值税识别号去掉国家前缀；VAT：欧盟委员会 VIES「VAT 识别号结构」公布的本成员国格式（含国家前缀）；IOSS：欧盟 IOSS 增值税识别号公开格式，IM 加 10 位数字（前 3 位为识别成员国的数字代码）；EORI：欧盟海关 EORI 号公开格式，2 位 ISO 国家码加最多 15 位字母数字",
+  "note": "第 2 版在第 1 版之上增列公司注册号（身份层），资料层三类与第 1 版相同，第 1 版照旧可引。只校验编码格式：部令没有给出校验字符的算法。首字符不按法律形式逐个点名，个体经营者用本人的 NIF 也登得上。商事登记册的页号（hoja）不随附。样例为合成值，不指向任何真实主体。",
+  "types": [
+    {
+      "countryCode": "ES",
+      "typeCode": "NIF",
+      "name": "税务识别号（NIF）",
+      "layer": "IDENTITY",
+      "format": "[0-9A-Z][0-9]{7}[0-9A-Z]",
+      "samples": [
+        "A00000000",
+        "00000000A"
+      ]
+    },
+    {
+      "countryCode": "ES",
+      "typeCode": "VAT",
+      "name": "增值税识别号（VAT）",
+      "layer": "PROFILE",
+      "format": "ES[0-9A-Z][0-9]{7}[0-9A-Z]",
+      "samples": [
+        "ESA0000000A"
+      ]
+    },
+    {
+      "countryCode": "ES",
+      "typeCode": "IOSS",
+      "name": "进口一站式服务识别号（IOSS）",
+      "layer": "PROFILE",
+      "format": "IM[0-9]{10}",
+      "samples": [
+        "IM0000000000"
+      ]
+    },
+    {
+      "countryCode": "ES",
+      "typeCode": "EORI",
+      "name": "经济运营商注册识别号（EORI）",
+      "layer": "PROFILE",
+      "format": "[A-Z]{2}[A-Za-z0-9]{1,15}",
+      "samples": [
+        "ES000000000000000"
+      ]
+    }
+  ]
+}

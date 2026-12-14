@@ -9,7 +9,10 @@ import { formatShapeOf } from './registration-number-format';
 export const checkDigitWords: Readonly<Record<string, { name: string; hint: string }>> = {
   CN_UNIFIED_SOCIAL_CREDIT: { name: '统一社会信用代码的校验码', hint: 'GB 32100-2015，18 位里最后一位是校验码' },
   JP_CORPORATE_NUMBER: { name: '日本法人番号的检查数字', hint: '13 位里最左一位是检查数字' },
-  LUHN: { name: '卢恩算法', hint: '整个号都是数字、最右一位是校验位，如法国 SIREN / SIRET、瑞典组织号' },
+  LUHN: { name: '卢恩算法', hint: '整个号都是数字、最右一位是校验位，如法国 SIREN' },
+  FI_BUSINESS_ID: { name: '芬兰企业识别号的校验位', hint: '写作 7 位数字、连字符、1 位校验位' },
+  ISO_7064_MOD_11_10: { name: 'ISO 7064 MOD 11,10', hint: '整个号都是数字、最右一位是校验位，如克罗地亚的 MBS 与 OIB' },
+  SI_REGISTRATION_NUMBER: { name: '斯洛文尼亚主体登记号的校验位', hint: '前 7 位里最后一位是校验位，其后的 3 位标主体的各部分' },
 };
 
 export function checkDigitName(algorithm: string): string {
@@ -54,6 +57,37 @@ function luhnPasses(text: string): boolean {
   return sum % 10 === 0;
 }
 
+const finlandBusinessIdWeights = [7, 9, 10, 5, 8, 4, 2];
+
+function finlandBusinessIdPasses(text: string): boolean {
+  if (!/^[0-9]{7}-[0-9]$/.test(text)) return false;
+  const sum = finlandBusinessIdWeights.reduce((total, weight, position) => total + Number(text[position]) * weight, 0);
+  const remainder = sum % 11;
+  // 余 1 时 11 − 1 = 10 不是一位数字，这样的序号不发。
+  if (remainder === 1) return false;
+  return Number(text[8]) === (remainder === 0 ? 0 : 11 - remainder);
+}
+
+function iso7064Mod1110Passes(text: string): boolean {
+  if (!/^[0-9]{2,}$/.test(text)) return false;
+  let product = 10;
+  for (const digit of text.slice(0, -1)) {
+    const sum = (Number(digit) + product) % 10 || 10;
+    product = (sum * 2) % 11;
+  }
+  return Number(text[text.length - 1]) === (11 - product) % 10;
+}
+
+const sloveniaRegistrationNumberWeights = [7, 6, 5, 4, 3, 2];
+
+function sloveniaRegistrationNumberPasses(text: string): boolean {
+  if (!/^[0-9]{7}(?:.{3})?$/.test(text)) return false;
+  const remainder = sloveniaRegistrationNumberWeights.reduce((total, weight, position) => total + Number(text[position]) * weight, 0) % 11;
+  // 余 0 的序号不发；余 1 时 11 − 1 = 10，校验位取 0。
+  if (remainder === 0) return false;
+  return Number(text[6]) === (11 - remainder) % 10;
+}
+
 /** 这个号的校验位对不对。不核对（空串）答 true；页面不认识的算法答 null（没法在这一侧算，由服务端判）。 */
 export function checkDigitPasses(algorithm: string, number: string): boolean | null {
   switch (algorithm) {
@@ -65,6 +99,12 @@ export function checkDigitPasses(algorithm: string, number: string): boolean | n
       return japanCorporateNumberPasses(number);
     case 'LUHN':
       return luhnPasses(number);
+    case 'FI_BUSINESS_ID':
+      return finlandBusinessIdPasses(number);
+    case 'ISO_7064_MOD_11_10':
+      return iso7064Mod1110Passes(number);
+    case 'SI_REGISTRATION_NUMBER':
+      return sloveniaRegistrationNumberPasses(number);
     default:
       return null;
   }
@@ -87,6 +127,13 @@ export function checkDigitFormatFault(algorithm: string, format: string): string
       return shape.min > 13 || shape.max < 13 || !shape.digitsOnly ? '日本法人番号是 13 位数字，这条格式不是，按它登记的号都会被校验位拦下。' : null;
     case 'LUHN':
       return !shape.digitsOnly ? '卢恩算法要求整个号都是数字，这条格式里有字母或固定文字，按它登记的号都会被校验位拦下。' : null;
+    case 'ISO_7064_MOD_11_10':
+      return !shape.digitsOnly ? 'ISO 7064 MOD 11,10 要求整个号都是数字，这条格式里有字母或固定文字，按它登记的号都会被校验位拦下。' : null;
+    case 'SI_REGISTRATION_NUMBER':
+      return shape.max < 7 || shape.min > 10 ? '斯洛文尼亚主体登记号是 7 位或 10 位，这条格式放不进它，按它登记的号都会被校验位拦下。' : null;
+    case 'FI_BUSINESS_ID':
+      // 形态固定是「7 位数字、连字符、1 位数字」；这里只粗看总长，细处由试号去验。
+      return shape.min > 9 || shape.max < 9 ? '芬兰企业识别号写作 7 位数字、连字符、1 位校验位，共 9 个字符，这条格式放不进它，按它登记的号都会被校验位拦下。' : null;
     default:
       return null;
   }

@@ -71,6 +71,11 @@ test('正则读成人话', () => {
     ],
   });
   deepEqual(formatWordsOf('(GB|XI)[0-9]{12}'), { short: '14 位', lines: ['共 14 位：「GB」或「XI」，12 位数字'] });
+  // 小写校验字母、空格、带变音符的大写字母都说得出来。
+  deepEqual(formatWordsOf('[0-9]{1,6}[a-z]'), { short: '2 至 7 位', lines: ['共 2 至 7 位：1 至 6 位数字，1 位小写字母'] });
+  deepEqual(formatWordsOf('(HRA|HRB) [0-9]{1,9} [A-ZÄÖÜ]{1,3}')?.lines, ['共 7 至 17 位：「HRA」或「HRB」，一个空格，1 至 9 位数字，一个空格，1 至 3 位大写字母']);
+  deepEqual(formatWordsOf('[01][0-9]{9}')?.lines, ['共 10 位：1 位（0、1 之一），9 位数字']);
+  deepEqual(formatWordsOf('[A-O][0-9]{1,7}')?.lines, ['共 2 至 8 位：1 位大写字母（A 至 O），1 至 7 位数字']);
   deepEqual(formatWordsOf('GB[0-9]{9}([0-9]{3})?'), null);
   deepEqual(formatWordsOf('.+'), null);
   deepEqual(formatWordsOf(''), null);

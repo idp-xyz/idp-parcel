@@ -90,6 +90,29 @@ func TestRegistrationNumberCheckDigitKnownAnswers(t *testing.T) {
 			accepted:   []string{"79927398713", "000000018", "000000000"},
 			mistyped:   []string{"79927398710", "79927398731", "000000019"},
 		},
+		{
+			// 「0000000-0」是余 0 的一格；序号「0000006」余 1，这样的号不发，配哪个校验位都不合格。
+			name:       "芬兰企业识别号",
+			pattern:    `[0-9]{7}-[0-9]`,
+			checkDigit: domain.RegistrationNumberCheckDigitFIBusinessID,
+			accepted:   []string{"0000000-0", "0000001-9", "0000010-7", "0000100-3", "0100000-2"},
+			mistyped:   []string{"0000000-1", "0000001-0", "0000010-9", "0100000-3", "0000006-0", "0000006-1"},
+		},
+		{
+			name:       "ISO 7064 MOD 11,10",
+			pattern:    `[0-9]{9}|[0-9]{11}`,
+			checkDigit: domain.RegistrationNumberCheckDigitISO7064Mod1110,
+			accepted:   []string{"000000003", "000000011", "00000000001"},
+			mistyped:   []string{"000000000", "000000013", "00000000000", "00000000011"},
+		},
+		{
+			// 序号「000006」余 1，校验位为 0；序号「000014」余 0，这样的序号不发，配哪个校验位都不合格。带后缀的写法照前 7 位判。
+			name:       "斯洛文尼亚主体登记号",
+			pattern:    `[0-9]{7}|[0-9]{7}[0-9A-Z][0-9]{2}`,
+			checkDigit: domain.RegistrationNumberCheckDigitSIRegistrationNumber,
+			accepted:   []string{"0000019", "0000027", "0000060", "0000019000", "0000019001"},
+			mistyped:   []string{"0000010", "0000029", "0000140", "0000141", "0000010000"},
+		},
 	}
 	for _, tc := range cases {
 		catalogue := checkDigitCatalogue(t, tc.pattern, tc.checkDigit)
@@ -106,7 +129,7 @@ func TestRegistrationNumberCheckDigitKnownAnswers(t *testing.T) {
 	}
 }
 
-// Covers: 校验位拦的就是抄错一位——统一社会信用代码与卢恩算法下，合格的号任改一位成别的合法字符都不再合格。
+// Covers: 校验位拦的就是抄错一位——统一社会信用代码、卢恩算法与 ISO 7064 MOD 11,10 下，合格的号任改一位成别的合法字符都不再合格。
 // （法人番号的算法对 0 与 9 互换不敏感，那是算法本身的性质，不在这里断言。）
 func TestRegistrationNumberCheckDigitCatchesEverySingleCharacterSlip(t *testing.T) {
 	cases := []struct {
@@ -117,6 +140,7 @@ func TestRegistrationNumberCheckDigitCatchesEverySingleCharacterSlip(t *testing.
 	}{
 		{`[0-9A-HJ-NPQRTUWXY]{18}`, domain.RegistrationNumberCheckDigitCNUnifiedSocialCredit, "9100000000000000AJ", "0123456789ABCDEFGHJKLMNPQRTUWXY"},
 		{`[0-9]{11}`, domain.RegistrationNumberCheckDigitLuhn, "79927398713", "0123456789"},
+		{`[0-9]{11}`, domain.RegistrationNumberCheckDigitISO7064Mod1110, "00000000001", "0123456789"},
 	}
 	for _, tc := range cases {
 		catalogue := checkDigitCatalogue(t, tc.pattern, tc.checkDigit)
@@ -157,6 +181,9 @@ func TestRegistrationNumberCheckDigitIsAClosedSet(t *testing.T) {
 		domain.RegistrationNumberCheckDigitCNUnifiedSocialCredit,
 		domain.RegistrationNumberCheckDigitJPCorporateNumber,
 		domain.RegistrationNumberCheckDigitLuhn,
+		domain.RegistrationNumberCheckDigitFIBusinessID,
+		domain.RegistrationNumberCheckDigitISO7064Mod1110,
+		domain.RegistrationNumberCheckDigitSIRegistrationNumber,
 	} {
 		named, known := domain.RegistrationNumberCheckDigitNamed(checkDigit.String())
 		if !known || named != checkDigit || checkDigit.String() == "" {

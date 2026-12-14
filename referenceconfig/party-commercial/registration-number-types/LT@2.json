@@ -1,0 +1,49 @@
+{
+  "identifier": "party-commercial/registration-number-types/LT",
+  "version": 2,
+  "title": "立陶宛（欧盟成员国）：法人代码 Juridinio asmens kodas（身份层）；增值税识别号 VAT、进口一站式服务识别号 IOSS 与经济运营商注册识别号 EORI（资料层）",
+  "source": "法人代码：立陶宛《法人登记册条例》（政府第 1407 号决议）规定登记时发给代码，主体存续期间不变；长度固定为 9 位数字（经合组织公布的、由该国主管机关提供的税务识别号说明）；VAT：欧盟委员会 VIES「VAT 识别号结构」公布的本成员国格式（含国家前缀）；IOSS：欧盟 IOSS 增值税识别号公开格式，IM 加 10 位数字（前 3 位为识别成员国的数字代码）；EORI：欧盟海关 EORI 号公开格式，2 位 ISO 国家码加最多 15 位字母数字",
+  "note": "第 2 版在第 1 版之上增列公司注册号（身份层），资料层三类与第 1 版相同，第 1 版照旧可引。只校验编码格式：校验位算法未从立陶宛的规则原文核实，不随附。9 位的长度出自经合组织的说明，登记册的编码规则原文未读到。登记册建立之前的旧代码已换发，不收。样例为合成值，不指向任何真实主体。",
+  "types": [
+    {
+      "countryCode": "LT",
+      "typeCode": "LEGAL_ENTITY_CODE",
+      "name": "法人代码（Juridinio asmens kodas）",
+      "layer": "IDENTITY",
+      "format": "[0-9]{9}",
+      "samples": [
+        "000000000"
+      ]
+    },
+    {
+      "countryCode": "LT",
+      "typeCode": "VAT",
+      "name": "增值税识别号（VAT）",
+      "layer": "PROFILE",
+      "format": "LT[0-9]{9}|LT[0-9]{12}",
+      "samples": [
+        "LT000000000"
+      ]
+    },
+    {
+      "countryCode": "LT",
+      "typeCode": "IOSS",
+      "name": "进口一站式服务识别号（IOSS）",
+      "layer": "PROFILE",
+      "format": "IM[0-9]{10}",
+      "samples": [
+        "IM0000000000"
+      ]
+    },
+    {
+      "countryCode": "LT",
+      "typeCode": "EORI",
+      "name": "经济运营商注册识别号（EORI）",
+      "layer": "PROFILE",
+      "format": "[A-Z]{2}[A-Za-z0-9]{1,15}",
+      "samples": [
+        "LT000000000000000"
+      ]
+    }
+  ]
+}

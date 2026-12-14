@@ -1,0 +1,49 @@
+{
+  "identifier": "party-commercial/registration-number-types/PL",
+  "version": 2,
+  "title": "波兰（欧盟成员国）：国家经济登记号 REGON（身份层）；增值税识别号 VAT、进口一站式服务识别号 IOSS 与经济运营商注册识别号 EORI（资料层）",
+  "source": "REGON：波兰中央统计局（GUS）国家经济登记册的识别号，主体的为 9 位数字（前 8 位序号、第 9 位校验位），主体存续期间不变、不转给权利继受人（登记册条例与 GUS 术语定义）；VAT：欧盟委员会 VIES「VAT 识别号结构」公布的本成员国格式（含国家前缀）；IOSS：欧盟 IOSS 增值税识别号公开格式，IM 加 10 位数字（前 3 位为识别成员国的数字代码）；EORI：欧盟海关 EORI 号公开格式，2 位 ISO 国家码加最多 15 位字母数字",
+  "note": "第 2 版在第 1 版之上增列公司注册号（身份层），资料层三类与第 1 版相同，第 1 版照旧可引。只校验编码格式：条例提到校验位但没有给出算法，算法只见于二手出处，不随附。14 位的 REGON 标的是地方单位，不收。国家法院登记号（KRS）在改制、合并、分立时会换号，其 10 位长度也只从一个官方示例得知，本版不随附。样例为合成值，不指向任何真实主体。",
+  "types": [
+    {
+      "countryCode": "PL",
+      "typeCode": "REGON",
+      "name": "国家经济登记号（REGON）",
+      "layer": "IDENTITY",
+      "format": "[0-9]{9}",
+      "samples": [
+        "000000000"
+      ]
+    },
+    {
+      "countryCode": "PL",
+      "typeCode": "VAT",
+      "name": "增值税识别号（VAT）",
+      "layer": "PROFILE",
+      "format": "PL[0-9]{10}",
+      "samples": [
+        "PL0000000000"
+      ]
+    },
+    {
+      "countryCode": "PL",
+      "typeCode": "IOSS",
+      "name": "进口一站式服务识别号（IOSS）",
+      "layer": "PROFILE",
+      "format": "IM[0-9]{10}",
+      "samples": [
+        "IM0000000000"
+      ]
+    },
+    {
+      "countryCode": "PL",
+      "typeCode": "EORI",
+      "name": "经济运营商注册识别号（EORI）",
+      "layer": "PROFILE",
+      "format": "[A-Z]{2}[A-Za-z0-9]{1,15}",
+      "samples": [
+        "PL000000000000000"
+      ]
+    }
+  ]
+}

@@ -56,16 +56,16 @@ func TestReleasedRegistrationNumberTypeReferencesAreExactlyWhatAdoptionAccepts(t
 		}
 	}
 	// 发过不止一版的国家 / 地区每一版都在：页面才能让人照旧引旧版，已采用旧版的类型也才读得回它的样例。
-	for country, want := range map[string]int{"CN": 3, "SG": 2, "JP": 2} {
-		got := versions[country]
-		if len(got) != want {
-			t.Errorf("%s 的版本：%v", country, got)
-			continue
-		}
+	for country, got := range versions {
 		for index, version := range got {
 			if version != index+1 {
 				t.Errorf("%s 的版本：%v", country, got)
 			}
+		}
+	}
+	for country, want := range map[string]int{"CN": 4, "SG": 3, "JP": 2, "GB": 2, "HK": 2, "FR": 2, "US": 1} {
+		if len(versions[country]) != want {
+			t.Errorf("%s 的版本：%v", country, versions[country])
 		}
 	}
 	// 校验位算法只在点了名的那一版、那一类上：旧版与同版的别的类型都不带。
@@ -79,7 +79,13 @@ func TestReleasedRegistrationNumberTypeReferencesAreExactlyWhatAdoptionAccepts(t
 	}
 	wantChecked := map[string]string{
 		"party-commercial/registration-number-types/CN@3 USCC":         "CN_UNIFIED_SOCIAL_CREDIT",
+		"party-commercial/registration-number-types/CN@4 USCC":         "CN_UNIFIED_SOCIAL_CREDIT",
 		"party-commercial/registration-number-types/JP@2 CORPORATE_NO": "JP_CORPORATE_NUMBER",
+		"party-commercial/registration-number-types/FR@2 SIREN":        "LUHN",
+		"party-commercial/registration-number-types/FI@2 BUSINESS_ID":  "FI_BUSINESS_ID",
+		"party-commercial/registration-number-types/HR@2 OIB":          "ISO_7064_MOD_11_10",
+		"party-commercial/registration-number-types/HR@2 MBS":          "ISO_7064_MOD_11_10",
+		"party-commercial/registration-number-types/SI@2 MATICNA":      "SI_REGISTRATION_NUMBER",
 	}
 	if len(checked) != len(wantChecked) {
 		t.Errorf("带校验位算法的类型：%v", checked)

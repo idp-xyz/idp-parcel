@@ -1,0 +1,49 @@
+{
+  "identifier": "party-commercial/registration-number-types/AT",
+  "version": 2,
+  "title": "奥地利（欧盟成员国）：公司登记号 Firmenbuchnummer（身份层）；增值税识别号 VAT、进口一站式服务识别号 IOSS 与经济运营商注册识别号 EORI（资料层）",
+  "source": "公司登记号：奥地利《公司登记法》（FBG）第 30 条，每个主体在全国统一的公司登记数据库里一个连续的号；由不超过 6 位数字加一个小写校验字母组成（企业服务门户 usp.gv.at 与司法部教学材料）；VAT：欧盟委员会 VIES「VAT 识别号结构」公布的本成员国格式（含国家前缀）；IOSS：欧盟 IOSS 增值税识别号公开格式，IM 加 10 位数字（前 3 位为识别成员国的数字代码）；EORI：欧盟海关 EORI 号公开格式，2 位 ISO 国家码加最多 15 位字母数字",
+  "note": "第 2 版在第 1 版之上增列公司注册号（身份层），资料层三类与第 1 版相同，第 1 版照旧可引。只校验编码格式：未见官方公布的校验字母算法。号按数字紧接小写字母写，不带「FN」字样与空格（FN 100233 i 是同一个号的展示写法）。样例为合成值，不指向任何真实主体。",
+  "types": [
+    {
+      "countryCode": "AT",
+      "typeCode": "FIRMENBUCH",
+      "name": "公司登记号（Firmenbuchnummer）",
+      "layer": "IDENTITY",
+      "format": "[0-9]{1,6}[a-z]",
+      "samples": [
+        "000000a"
+      ]
+    },
+    {
+      "countryCode": "AT",
+      "typeCode": "VAT",
+      "name": "增值税识别号（VAT）",
+      "layer": "PROFILE",
+      "format": "ATU[0-9]{8}",
+      "samples": [
+        "ATU00000000"
+      ]
+    },
+    {
+      "countryCode": "AT",
+      "typeCode": "IOSS",
+      "name": "进口一站式服务识别号（IOSS）",
+      "layer": "PROFILE",
+      "format": "IM[0-9]{10}",
+      "samples": [
+        "IM0000000000"
+      ]
+    },
+    {
+      "countryCode": "AT",
+      "typeCode": "EORI",
+      "name": "经济运营商注册识别号（EORI）",
+      "layer": "PROFILE",
+      "format": "[A-Z]{2}[A-Za-z0-9]{1,15}",
+      "samples": [
+        "AT000000000000000"
+      ]
+    }
+  ]
+}

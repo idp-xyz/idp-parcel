@@ -188,7 +188,8 @@ function lengthWords(min: number, max: number): string {
 }
 
 function segmentWords(segment: FormatSegment): string {
-  if (segment.kind === 'LITERAL') return `固定「${segment.text ?? ''}」`;
+  // 单独一个空格写成「固定「 」」没人看得出来。
+  if (segment.kind === 'LITERAL') return segment.text === ' ' ? '一个空格' : `固定「${segment.text ?? ''}」`;
   if (segment.kind === 'CHOICE') return (segment.text ?? '').split('|').map((option) => `「${option}」`).join('或');
   if (segment.kind === 'OTHER') {
     const body = segment.text ?? '';
@@ -196,7 +197,24 @@ function segmentWords(segment: FormatSegment): string {
     const hasUpper = /[A-Z]/.test(body);
     // 只有三五个候选字符时直接点名（新加坡 UEN 的首位只许 R、S、T），比「指定字符」有用。
     if (!body.includes('-') && body.length <= 6) return `${lengthWords(segment.min, segment.max)}（${[...body].join('、')} 之一）`;
-    const kind = hasDigits && hasUpper ? '数字或部分大写字母' : hasUpper ? '部分大写字母' : hasDigits ? '部分数字' : segmentKindWords.OTHER;
+    // 只是一段大写字母时把两头点出来（卢森堡登记号的分部字母只到 O）。
+    const span = /^([A-Z])-([A-Z])$/.exec(body);
+    if (span !== null) return `${lengthWords(segment.min, segment.max)}大写字母（${span[1]} 至 ${span[2]}）`;
+    // 小写字母（奥地利公司登记号的校验字母）与带变音符的大写字母（德国登记法院的地点标记）各有其名，别的才归「指定字符」。
+    const kind =
+      body === 'a-z'
+        ? '小写字母'
+        : body === 'A-Za-z0-9'
+          ? '字母或数字'
+          : /^A-Z[^\x00-\x7F]+$/.test(body)
+            ? '大写字母'
+            : hasDigits && hasUpper
+              ? '数字或部分大写字母'
+              : hasUpper
+                ? '部分大写字母'
+                : hasDigits
+                  ? '部分数字'
+                  : segmentKindWords.OTHER;
     return `${lengthWords(segment.min, segment.max)}${kind}`;
   }
   return `${lengthWords(segment.min, segment.max)}${segmentKindWords[segment.kind]}`;

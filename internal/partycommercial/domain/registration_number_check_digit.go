@@ -22,6 +22,17 @@ const (
 	// RegistrationNumberCheckDigitLuhn 是卢恩算法（ISO/IEC 7812-1 附录 B）：整个号都是数字，最右一位是校验位。
 	// 法国 SIREN / SIRET、瑞典组织号等一批登记号用它。
 	RegistrationNumberCheckDigitLuhn
+	// RegistrationNumberCheckDigitFIBusinessID 是芬兰企业识别号（Y-tunnus，写作 NNNNNNN-T）的校验位（芬兰税务局
+	// 《企业识别号与个人识别号校验位的核算》）：7 位序号从左到右乘 7、9、10、5、8、4、2 求和，对 11 取余——余 0
+	// 校验位为 0，余 1 的号不使用，其余为 11 减余数。
+	RegistrationNumberCheckDigitFIBusinessID
+	// RegistrationNumberCheckDigitISO7064Mod1110 是 ISO 7064 的「MOD 11,10」混合校验：整个号都是数字，最右一位是
+	// 校验位。克罗地亚的主体登记号 MBS 与个人识别号 OIB 用它（《法院登记册登记办法细则》与《OIB 细则》点名这一标准）。
+	RegistrationNumberCheckDigitISO7064Mod1110
+	// RegistrationNumberCheckDigitSIRegistrationNumber 是斯洛文尼亚主体登记号（matična številka）的校验位（《斯洛文尼亚
+	// 商业登记册的管理与维护条例》第 11 条）：6 位序号从左到右乘 7、6、5、4、3、2 求和，对 11 取余，第 7 位是 11 减余数
+	// ——余 1 时为 0，余 0 的序号不发。号写 7 位，或 7 位之后再带 3 位标主体各部分的后缀。
+	RegistrationNumberCheckDigitSIRegistrationNumber
 )
 
 func (checkDigit RegistrationNumberCheckDigit) String() string {
@@ -32,6 +43,12 @@ func (checkDigit RegistrationNumberCheckDigit) String() string {
 		return "JP_CORPORATE_NUMBER"
 	case RegistrationNumberCheckDigitLuhn:
 		return "LUHN"
+	case RegistrationNumberCheckDigitFIBusinessID:
+		return "FI_BUSINESS_ID"
+	case RegistrationNumberCheckDigitISO7064Mod1110:
+		return "ISO_7064_MOD_11_10"
+	case RegistrationNumberCheckDigitSIRegistrationNumber:
+		return "SI_REGISTRATION_NUMBER"
 	default:
 		return ""
 	}
@@ -60,6 +77,12 @@ func (checkDigit RegistrationNumberCheckDigit) passes(number RegistrationNumber)
 		return japanCorporateNumberCheckPasses(text)
 	case RegistrationNumberCheckDigitLuhn:
 		return luhnCheckPasses(text)
+	case RegistrationNumberCheckDigitFIBusinessID:
+		return finlandBusinessIDCheckPasses(text)
+	case RegistrationNumberCheckDigitISO7064Mod1110:
+		return iso7064Mod1110CheckPasses(text)
+	case RegistrationNumberCheckDigitSIRegistrationNumber:
+		return sloveniaRegistrationNumberCheckPasses(text)
 	default:
 		return false
 	}
@@ -127,4 +150,81 @@ func luhnCheckPasses(text string) bool {
 		sum += value
 	}
 	return sum%10 == 0
+}
+
+var finlandBusinessIDWeights = [7]int{7, 9, 10, 5, 8, 4, 2}
+
+func finlandBusinessIDCheckPasses(text string) bool {
+	if len(text) != len(finlandBusinessIDWeights)+2 || text[len(finlandBusinessIDWeights)] != '-' {
+		return false
+	}
+	sum := 0
+	for position, weight := range finlandBusinessIDWeights {
+		digit := text[position]
+		if digit < '0' || digit > '9' {
+			return false
+		}
+		sum += int(digit-'0') * weight
+	}
+	check := text[len(text)-1]
+	if check < '0' || check > '9' {
+		return false
+	}
+	remainder := sum % 11
+	if remainder == 1 {
+		// 余 1 时 11 − 1 = 10 不是一位数字，这样的序号不发。
+		return false
+	}
+	want := 0
+	if remainder > 1 {
+		want = 11 - remainder
+	}
+	return int(check-'0') == want
+}
+
+func iso7064Mod1110CheckPasses(text string) bool {
+	if len(text) < 2 {
+		return false
+	}
+	product := 10
+	for position := 0; position < len(text); position++ {
+		digit := text[position]
+		if digit < '0' || digit > '9' {
+			return false
+		}
+		if position == len(text)-1 {
+			return int(digit-'0') == (11-product)%10
+		}
+		sum := (int(digit-'0') + product) % 10
+		if sum == 0 {
+			sum = 10
+		}
+		product = sum * 2 % 11
+	}
+	return false
+}
+
+var sloveniaRegistrationNumberWeights = [6]int{7, 6, 5, 4, 3, 2}
+
+func sloveniaRegistrationNumberCheckPasses(text string) bool {
+	if len(text) != 7 && len(text) != 10 {
+		return false
+	}
+	sum := 0
+	for position, weight := range sloveniaRegistrationNumberWeights {
+		digit := text[position]
+		if digit < '0' || digit > '9' {
+			return false
+		}
+		sum += int(digit-'0') * weight
+	}
+	check := text[len(sloveniaRegistrationNumberWeights)]
+	if check < '0' || check > '9' {
+		return false
+	}
+	remainder := sum % 11
+	if remainder == 0 {
+		return false
+	}
+	return int(check-'0') == (11-remainder)%10
 }
