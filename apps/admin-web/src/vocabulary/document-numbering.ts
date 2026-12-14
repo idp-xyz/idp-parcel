@@ -37,6 +37,27 @@ export const documentTypeWords: Readonly<Record<string, DocumentTypeWords>> = {
   RETURN_PRE_ADVICE: { name: '退货预报', numberName: '退货单号' },
 };
 
+/**
+ * 每类单据用在哪一块业务上，取管理台导航分组的叫法。只为让第一次来的人在十几行里找得到「订舱号」「交接单号」是谁的号；
+ * 表里没有的类型不猜，那一格留空。
+ */
+export const documentTypeAreaWords: Readonly<Record<string, string>> = {
+  SHIPMENT: '运单',
+  CUSTOMER_STATEMENT: '结算',
+  STATEMENT_DISPUTE: '结算',
+  AUDITED_PAYABLE: '结算',
+  EXCEPTION_CASE: '异常与索赔',
+  CLAIM: '异常与索赔',
+  CUSTOMS_CASE: '清关',
+  DELIVERY_PRE_ADVICE: '网点作业',
+  DELIVERY_HANDOVER_NOTE: '网点作业',
+  BOOKING: '运输',
+  TRANSPORT_COMMISSION: '运输',
+  INBOUND_PRE_ADVICE: '仓配',
+  OUTBOUND_REQUEST: '仓配',
+  RETURN_PRE_ADVICE: '仓配',
+};
+
 /** 重置周期（docnumber.ResetPeriod 的封闭五值）：列上的短词与详情里的一句。 */
 export const resetPeriodWords: Readonly<Record<string, { short: string; sentence: string }>> = {
   DAILY: { short: '按日', sentence: '流水每天从 1 起重新数' },

@@ -31,6 +31,7 @@ export function RuleDetailPanel({
   mayWrite,
   onClose,
   onRegistered,
+  onOpenScrambleSecret,
 }: {
   row: RuleRow;
   /** 读口答这一问的时刻：历次版本的「生效中 / 未生效」按它判，与服务端同一刻。 */
@@ -38,6 +39,7 @@ export function RuleDetailPanel({
   mayWrite: boolean;
   onClose: () => void;
   onRegistered: () => void;
+  onOpenScrambleSecret: () => void;
 }) {
   const [formOpen, setFormOpen] = useState(false);
   // 换了一类单据就收起表单：表单里填的是上一类的格式。
@@ -107,7 +109,15 @@ export function RuleDetailPanel({
           {row.sample ? <p className="mt-1 text-idpxyz-breadcrumb">样例按单据编号时区与第一个流水出，只示号的形状，不占号。</p> : null}
         </div>
 
-        {formOpen ? <NewFormatForm row={row} readAt={at} onRegistered={onRegistered} onClose={() => setFormOpen(false)} /> : null}
+        {formOpen ? (
+          <NewFormatForm
+            row={row}
+            readAt={at}
+            onRegistered={onRegistered}
+            onClose={() => setFormOpen(false)}
+            onOpenScrambleSecret={onOpenScrambleSecret}
+          />
+        ) : null}
 
         <section>
           <h3 className="type-value font-semibold text-idpxyz-textBright">历次规则版本</h3>

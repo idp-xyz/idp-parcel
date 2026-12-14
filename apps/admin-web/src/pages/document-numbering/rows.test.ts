@@ -4,11 +4,11 @@ import type { DocumentNumberingReadBody, DocumentTypeRecord } from './api';
 import {
   countRuleRows,
   dateZoneOf,
+  documentTypeAreaOf,
   documentTypeNameOf,
   effectiveFromProblem,
   failureWords,
   filterRuleRows,
-  insertToken,
   nextMonthStartWallTime,
   numberingZoneStateOf,
   previewViewOf,
@@ -26,7 +26,6 @@ import {
   timeZoneHistoryOf,
   timeZoneOptionsOf,
   timeZoneRegistrationAnswerOf,
-  tokenWithDigits,
   wallTimeIn,
   zoneWords,
 } from './rows';
@@ -81,6 +80,8 @@ test('单据类型的叫法：十一类都有，查不到的如实标出', () =>
     equal(/[A-Za-z]/.test(name.name + name.numberName), false, `${code} 的叫法含英文`);
   }
   equal(documentTypeNameOf('SHIPMENT').numberName, '运单号');
+  equal(documentTypeAreaOf('BOOKING'), '运输');
+  equal(documentTypeAreaOf('NEW_KIND'), '');
   deepEqual(documentTypeNameOf('NEW_KIND'), { name: 'NEW_KIND', numberName: '单据号', known: false });
 });
 
@@ -219,19 +220,9 @@ test('登记人的叫法', () => {
   equal(registrantWords('OPERATOR/https://dex.example/dex#syn-operator-2', names), 'syn-operator-2');
 });
 
-// Covers: 部件按光标插入（有选区替换选区），带 N 的写法按位数落成实写法。
-test('插入部件', () => {
-  deepEqual(insertToken('P-', 1, 1, '{yyyy}'), { text: 'P{yyyy}-', caret: 7 });
-  deepEqual(insertToken('PXX', 1, 3, '{dd}'), { text: 'P{dd}', caret: 5 });
-  deepEqual(insertToken('P', 99, 99, '{mm}'), { text: 'P{mm}', caret: 5 });
-  equal(tokenWithDigits('{seq:N}', 5), '{seq:5}');
-  equal(tokenWithDigits('{seqx:N}', 8), '{seqx:8}');
-  equal(tokenWithDigits('{yyyy}', 5), '{yyyy}');
-});
-
 // Covers: 表单本地只拦「没填」「与此刻相同」「时刻写不成」三样；格式合不合法交给预览口。
 test('表单的本地检查', () => {
-  equal(templateProblem('  ', 'P{seq}'), '填一个格式');
+  equal(templateProblem('  ', 'P{seq}'), '格式还是空的：至少要有一段流水号');
   equal(templateProblem('P{seq}', 'P{seq}'), '和此刻用的格式一样，不用再登记');
   equal(templateProblem('P{nope', 'P{seq}'), null);
   equal(effectiveFromProblem('', null), '填从什么时候起用');

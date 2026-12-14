@@ -8,6 +8,7 @@ import { operatorRefusalMessage, isOperatorRefusal } from '../../auth/access-ref
 import { shortPrincipalRef } from '../../components/principal-ref';
 import type { TechnicalRow } from '../../components/TechnicalDetails';
 import {
+  documentTypeAreaWords,
   documentTypeWords,
   genericIssuerWord,
   issuerWordsByType,
@@ -44,6 +45,11 @@ export interface DocumentTypeName {
 export function documentTypeNameOf(code: string): DocumentTypeName {
   const words = documentTypeWords[code];
   return words ? { ...words, known: true } : { name: code, numberName: '单据号', known: false };
+}
+
+/** 这一类单据用在哪一块业务上；词典里没有的答空串。 */
+export function documentTypeAreaOf(code: string): string {
+  return documentTypeAreaWords[code] ?? '';
 }
 
 // —— 格式的读法 ——
@@ -188,6 +194,7 @@ export function resetWordsOf(code: string | undefined): ResetWords {
 export interface RuleRow {
   code: string;
   type: DocumentTypeName;
+  area: string;
   source: RuleSource;
   template: string;
   defaultTemplate: string;
@@ -202,6 +209,7 @@ export function ruleRowsOf(body: DocumentNumberingReadBody): RuleRow[] {
   return body.documentTypes.map((record) => ({
     code: record.documentType,
     type: documentTypeNameOf(record.documentType),
+    area: documentTypeAreaOf(record.documentType),
     source: record.source,
     template: record.template,
     defaultTemplate: record.defaultTemplate,
@@ -219,7 +227,7 @@ export function filterRuleRows(rows: readonly RuleRow[], filter: { search: strin
   return rows.filter(
     (row) =>
       (filter.source === 'ALL' || row.source === filter.source) &&
-      matchesSearch(filter.search, [row.type.name, row.type.numberName, row.sample ?? '', row.template, templateReading(row.template), row.code]),
+      matchesSearch(filter.search, [row.type.name, row.type.numberName, row.area, row.sample ?? '', row.template, templateReading(row.template), row.code]),
   );
 }
 
@@ -356,20 +364,8 @@ export const numberingZoneMissingSentence =
 
 // —— 新格式表单 ——
 
-/** 把部件写法插进格式里光标所在处（有选区就替换选区），交回新格式与插入后光标的位置。 */
-export function insertToken(template: string, selectionStart: number, selectionEnd: number, token: string): { text: string; caret: number } {
-  const start = Math.max(0, Math.min(selectionStart, template.length));
-  const end = Math.max(start, Math.min(selectionEnd, template.length));
-  return { text: template.slice(0, start) + token + template.slice(end), caret: start + token.length };
-}
-
-/** 部件说明里带 N 的写法按选好的位数落成实写法：`{seq:N}` 选 5 位 → `{seq:5}`。 */
-export function tokenWithDigits(token: string, digits: number): string {
-  return token.replace(':N}', `:${digits}}`);
-}
-
 export function templateProblem(template: string, currentTemplate: string): string | null {
-  if (template.trim() === '') return '填一个格式';
+  if (template.trim() === '') return '格式还是空的：至少要有一段流水号';
   if (template === currentTemplate) return '和此刻用的格式一样，不用再登记';
   return null;
 }

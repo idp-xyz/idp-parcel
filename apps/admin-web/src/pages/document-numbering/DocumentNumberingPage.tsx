@@ -75,6 +75,13 @@ const columns: WorkbenchColumn<RuleRow>[] = [
     ),
   },
   {
+    key: 'area',
+    header: '用在',
+    width: '92px',
+    hideWhenDetailOpen: true,
+    render: (row) => <span className="text-idpxyz-text">{row.area || '—'}</span>,
+  },
+  {
     key: 'sample',
     header: '样例号',
     render: (row) =>
@@ -197,7 +204,21 @@ export function DocumentNumberingPage() {
               ]
             : []),
           // 没生成不是毛病（默认格式都不用加扰），所以这一格不带警示；它在这里是让想用加扰流水的人一眼看到有没有。
-          { label: '加扰密钥', value: scrambleSecretShortWords(scrambleSecretStateOf(body)) },
+          (() => {
+            const secret = scrambleSecretStateOf(body);
+            const words = scrambleSecretShortWords(secret);
+            return {
+              label: '加扰密钥',
+              value: words,
+              custom:
+                secret.known && !secret.configured ? (
+                  <span className="type-section font-semibold text-idpxyz-textBright">
+                    {words}
+                    <span className="ml-1 type-body font-normal text-idpxyz-breadcrumb">可选</span>
+                  </span>
+                ) : undefined,
+            };
+          })(),
         ]
       : undefined;
 
@@ -225,7 +246,7 @@ export function DocumentNumberingPage() {
             </span>
           ) : null
         }
-        search={{ value: search, onChange: setSearch, placeholder: '搜单据名、样例号或格式…' }}
+        search={{ value: search, onChange: setSearch, placeholder: '搜单据名、业务、样例号或格式…' }}
         statusChips={
           body
             ? [chip('ALL', '全部', counts.total), chip('PRODUCT_DEFAULT', '产品默认', counts.productDefault), chip('TENANT_RULE', '本公司规则', counts.tenantRule)]
@@ -246,7 +267,14 @@ export function DocumentNumberingPage() {
         renderDetail={(key) => {
           const row = visible.find((candidate) => candidate.code === key);
           return row && body ? (
-            <RuleDetailPanel row={row} at={body.at} mayWrite={mayWrite} onClose={() => setSelectedKey(null)} onRegistered={reload} />
+            <RuleDetailPanel
+              row={row}
+              at={body.at}
+              mayWrite={mayWrite}
+              onClose={() => setSelectedKey(null)}
+              onRegistered={reload}
+              onOpenScrambleSecret={() => setSecretDialogOpen(true)}
+            />
           ) : null;
         }}
         viewState={catalogueViewState(answer, rows.length, reload, {
