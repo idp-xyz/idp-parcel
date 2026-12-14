@@ -147,7 +147,8 @@ func TestBusinessPartiesEndpointCarriesCategoriesCountsAndFacets(t *testing.T) {
 			{
 				TenantID: "tenant-1", PartyID: "party-ours", PartyName: "我方公司", Status: "EFFECTIVE", Revision: 1,
 				Basis: "basis-ours", EffectiveFrom: identityListedAt, RegisteredAt: identityListedAt,
-				Categories: []string{"ACCOUNT_HOLDER", "OUR_COMPANY"},
+				Categories:        []string{"ACCOUNT_HOLDER", "OUR_COMPANY"},
+				ServiceCategories: []string{"END_TO_END", "CUSTOMS_BROKERAGE"},
 				RelationshipCounts: ports.PartyRelationshipCounts{
 					AsHolder:       ports.RelationshipTally{Live: 1, Candidate: 0},
 					AsCounterparty: ports.RelationshipTally{Live: 6, Candidate: 3},
@@ -183,6 +184,12 @@ func TestBusinessPartiesEndpointCarriesCategoriesCountsAndFacets(t *testing.T) {
 	if got, want := string(parties[0]["relationshipCounts"]),
 		`{"asHolder":{"live":1,"candidate":0},"asCounterparty":{"live":6,"candidate":3}}`; got != want {
 		t.Fatalf("relationshipCounts = %s, want %s", got, want)
+	}
+	if got := string(parties[0]["serviceCategories"]); got != `["END_TO_END","CUSTOMS_BROKERAGE"]` {
+		t.Fatalf("serviceCategories = %s", got)
+	}
+	if got := string(parties[1]["serviceCategories"]); got != `[]` {
+		t.Fatalf("没登服务类型的行 serviceCategories = %s, want []（数组，不是 null）", got)
 	}
 	if got := string(parties[1]["categories"]); got != `[]` {
 		t.Fatalf("读面没给类别的行 categories = %s, want []（数组，不是 null）", got)

@@ -568,6 +568,8 @@ export interface BusinessPartyProfileRevisionRecord {
   contacts: LegalEntityContactRecord[];
   bankAccounts?: LegalEntityBankAccountRecord[];
   channels?: ProfileChannelsRecord;
+  /** 服务类型（presentation.ts 的 partyServiceCategoryLabels），照词表次序；这一版没登即缺席。 */
+  serviceCategories?: string[];
 }
 
 /** effectiveRevision 只在此刻有一笔生效时在场：哪一笔由服务端按领域判法答，页面不另抄一份。 */
@@ -728,6 +730,8 @@ export interface BusinessPartyRecord extends BusinessPartyIdentificationRecord {
    * （business-party-list.ts 的 partyRolesOf、partyIsOurCompany）。
    */
   categories: string[];
+  /** 此刻生效的那一版资料上登的服务类型，照词表次序；没登是空数组。 */
+  serviceCategories: string[];
   /** 它名下的关系段数，作为持有方（它担任角色）与作为相对方各记；只是行数，不带判断。 */
   relationshipCounts: { asHolder: PartyRelationshipTallyRecord; asCounterparty: PartyRelationshipTallyRecord };
 }
@@ -736,7 +740,7 @@ export interface BusinessPartyListResponseBody {
   outcome: 'BUSINESS_PARTIES_LISTED';
   parties: BusinessPartyRecord[];
   page: CataloguePage;
-  /** 分面计数（ADR-0378 决定六）：本册点名的是 `categories` 与 `status`。 */
+  /** 分面计数（ADR-0378 决定六）：本册点名的是 `categories`、`serviceCategories` 与 `status`。 */
   facets?: CatalogueFacets;
 }
 

@@ -12,6 +12,7 @@ import {
   partyFooterPageText,
   partyLiveRelationshipsOf,
   partyRelationshipCellOf,
+  partyServiceOptionsOf,
   partyStatusOptionsOf,
   partyTileKindOf,
   partyTileKindOfRow,
@@ -217,4 +218,38 @@ test('partyTypeChipsFit 按工具条宽度判', () => {
   equal(partyTypeChipsFit(null, chips), false);
   equal(partyTypeChipsFit(4000, chips), true);
   equal(partyTypeChipsFit(700, chips), false);
+});
+
+// Covers: 服务类型下拉——摆哪几项看整册（一家都没登的不摆，选中的总在），数看当前条件那一问；整册里一家都没登过、又没在筛
+// 时不摆这个下拉；不带条件那一问还没答出也不摆。筛着类型时再筛服务类型，类型「全部」上的数凑不出。
+test('partyServiceOptionsOf 只摆整册里登过的服务类型', () => {
+  const whole = new Map([
+    ['CUSTOMS_BROKERAGE', 3],
+    ['AIR_LINEHAUL', 1],
+    ['LAST_MILE', 0],
+  ]);
+  const conditioned = new Map([
+    ['CUSTOMS_BROKERAGE', 2],
+    ['AIR_LINEHAUL', 0],
+  ]);
+  deepEqual(partyServiceOptionsOf(whole, conditioned, 'ALL'), [
+    { value: 'ALL', label: '全部', count: null },
+    { value: 'AIR_LINEHAUL', label: '空运干线', count: 0 },
+    { value: 'CUSTOMS_BROKERAGE', label: '报关清关', count: 2 },
+  ]);
+  deepEqual(
+    partyServiceOptionsOf(whole, null, 'LAST_MILE')?.map((option) => [option.value, option.count]),
+    [
+      ['ALL', null],
+      ['AIR_LINEHAUL', null],
+      ['LAST_MILE', null],
+      ['CUSTOMS_BROKERAGE', null],
+    ],
+  );
+  equal(partyServiceOptionsOf(new Map([['LAST_MILE', 0]]), conditioned, 'ALL'), null);
+  equal(partyServiceOptionsOf(null, conditioned, 'ALL'), null);
+  equal(
+    partyTypeAllCount({ type: 'SUPPLIER', keyword: '', status: 'ALL', conditionedTotal: 2, wholeTotal: 24, wholeStatus: null, serviceNarrowed: true }),
+    null,
+  );
 });

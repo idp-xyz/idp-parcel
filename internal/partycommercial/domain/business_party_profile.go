@@ -71,6 +71,8 @@ type BusinessPartyProfileParts struct {
 	BankAccounts          []LegalEntityBankAccount
 	// Channels 是这家单位自己的电话、邮箱与网址；nil 即这一版不带。
 	Channels *ProfileChannels
+	// ServiceCategories 是我们向这家单位买的服务类型，照词表次序；空即这一版没登。
+	ServiceCategories []PartyServiceCategory
 }
 
 // BusinessPartyProfileContent 是一笔参与方资料修订的正文（ADR-0369 决定一）。各项都可缺，一项都不带也成立——那表示这一版
@@ -137,6 +139,9 @@ func newBusinessPartyProfileContent(parts BusinessPartyProfileParts) (BusinessPa
 	if content.parts.Channels, err = NewProfileChannels(parts.Channels); err != nil {
 		return BusinessPartyProfileContent{}, err
 	}
+	if content.parts.ServiceCategories, err = NewPartyServiceCategories(PartyServiceCategoryStrings(parts.ServiceCategories)); err != nil {
+		return BusinessPartyProfileContent{}, err
+	}
 	return content, nil
 }
 
@@ -146,7 +151,8 @@ func (content BusinessPartyProfileContent) Empty() bool {
 	parts := content.parts
 	return len(parts.Names) == 0 && parts.RegisteredAddress == nil && parts.OfficeAddress == nil &&
 		parts.CorrespondenceAddress == nil && len(parts.TaxNumbers) == 0 && parts.Invoicing == nil &&
-		len(parts.Contacts) == 0 && len(parts.BankAccounts) == 0 && parts.Channels == nil
+		len(parts.Contacts) == 0 && len(parts.BankAccounts) == 0 && parts.Channels == nil &&
+		len(parts.ServiceCategories) == 0
 }
 
 // Parts 交回各项的一份拷贝，调用方改它不会改到正文。
@@ -172,6 +178,7 @@ func (content BusinessPartyProfileContent) Parts() BusinessPartyProfileParts {
 		copied := *parts.Channels
 		parts.Channels = &copied
 	}
+	parts.ServiceCategories = slices.Clone(parts.ServiceCategories)
 	return parts
 }
 

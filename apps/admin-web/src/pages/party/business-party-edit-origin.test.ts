@@ -17,14 +17,14 @@ import {
 test('profileEditSections 的次序同概要的卡片，联系人住在联系人签', () => {
   deepEqual(
     profileEditSections.map((section) => section.label),
-    ['名称与地址', '税务与开票', '收款账户', '联系人'],
+    ['名称与地址', '服务类型', '税务与开票', '收款账户', '联系人'],
   );
   const ids = profileEditSections.map((section) => editSectionDomId(section.id));
   equal(new Set(ids).size, ids.length);
   equal(editSectionDomId('contacts'), 'party-edit-contacts');
   deepEqual(
     profileEditSections.map((section) => profileEditTabOf(section.id)),
-    ['summary', 'summary', 'summary', 'contacts'],
+    ['summary', 'summary', 'summary', 'summary', 'contacts'],
   );
 });
 

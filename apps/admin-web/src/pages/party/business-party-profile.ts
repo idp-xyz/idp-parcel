@@ -31,16 +31,19 @@ import {
   type ProfileFieldChange,
 } from './legal-entity-profile-history';
 import { profileSectionBasisOf } from './legal-entity-profile-sections';
+import { labelOf, orderedServiceCategories, partyServiceCategoryLabels } from './presentation';
 
-/** 法人资料草稿的那一份（legalEntityId 一格不用，留空）外加往来单位编码与其他语言名称。 */
+/** 法人资料草稿的那一份（legalEntityId 一格不用，留空）外加往来单位编码、其他语言名称与服务类型。 */
 export interface BusinessPartyProfileDraft extends LegalEntityProfileDraft {
   partyId: string;
   names: LocalizedPartyNameRecord[];
+  serviceCategories: string[];
 }
 
 export type BusinessPartyProfileItem = Omit<LegalEntityProfileItem, 'legalEntityId' | 'representative'> & {
   partyId: string;
   names?: LocalizedPartyNameRecord[];
+  serviceCategories?: string[];
 };
 
 export interface BusinessPartyProfilePayload {
@@ -48,12 +51,12 @@ export interface BusinessPartyProfilePayload {
 }
 
 export function emptyBusinessPartyProfileDraft(partyId: string): BusinessPartyProfileDraft {
-  return { ...emptyLegalEntityProfileDraft(''), partyId, names: [] };
+  return { ...emptyLegalEntityProfileDraft(''), partyId, names: [], serviceCategories: [] };
 }
 
 /**
  * 草稿 → 载荷：内容各格照法人资料的编码（去空白、空行不送、可缺即缺席），再换主体格、去掉法定代表人，带上其他语言名称（整行空着
- * 不送，填了一半照送，由服务端点名）。
+ * 不送，填了一半照送，由服务端点名）与服务类型（照词表次序，一项没勾即缺席）。
  */
 export function businessPartyProfilePayloadOf(draft: BusinessPartyProfileDraft, timeZone: string): BusinessPartyProfilePayload {
   // 公司概况与公司标志只属公司主体，往来单位的资料口不收这两键。
@@ -69,6 +72,8 @@ export function businessPartyProfilePayloadOf(draft: BusinessPartyProfileDraft, 
     .map((row) => ({ language: row.language.trim(), name: row.name.trim() }))
     .filter((row) => row.language !== '' || row.name !== '');
   if (names.length > 0) item.names = names;
+  const serviceCategories = orderedServiceCategories(draft.serviceCategories);
+  if (serviceCategories.length > 0) item.serviceCategories = serviceCategories;
   return { profiles: [item] };
 }
 
@@ -250,7 +255,12 @@ export function businessPartyProfileDraftBasedOn(
 ): BusinessPartyProfileDraft {
   const empty = emptyBusinessPartyProfileDraft(partyId);
   if (base === null) return empty;
-  return { ...empty, ...profileDraftContentOf(businessPartyProfileContentOf(base)), names: (base.names ?? []).map((row) => ({ ...row })) };
+  return {
+    ...empty,
+    ...profileDraftContentOf(businessPartyProfileContentOf(base)),
+    names: (base.names ?? []).map((row) => ({ ...row })),
+    serviceCategories: [...(base.serviceCategories ?? [])],
+  };
 }
 
 /**
@@ -285,9 +295,30 @@ function otherLanguageNameChanges(
   return changes;
 }
 
+/** 服务类型在差异比较与来源单据里的组名，也是那张卡的卡名。 */
+export const serviceCategoriesGroup = '服务类型';
+
+/** 服务类型的改动，勾上或去掉的每一项一行；没动的不列——它是一组勾选，不是逐格的内容。 */
+function serviceCategoryChanges(before: readonly string[], after: readonly string[]): ProfileFieldChange[] {
+  const was = new Set(before);
+  const now = new Set(after);
+  return orderedServiceCategories([...before, ...after])
+    .filter((code) => was.has(code) !== now.has(code))
+    .map((code): ProfileFieldChange => ({
+      id: `service-category-${code}`,
+      group: serviceCategoriesGroup,
+      subject: '',
+      detail: '',
+      field: labelOf(partyServiceCategoryLabels, code),
+      before: was.has(code) ? '已勾选' : '',
+      after: now.has(code) ? '已勾选' : '',
+      kind: now.has(code) ? 'added' : 'removed',
+    }));
+}
+
 /**
  * 保存前核对用的比较（票 business-party-redesign/11）：将要送上去的内容与表单基于的那一版比。内容各格借法人资料那一份比较；
- * 其他语言名称另比、排在最前——读出里它也在「名称与地址」卡的头一格。比的是将要送的那一份（经载荷折过），去空白、空行不送
+ * 服务类型与其他语言名称另比、排在最前——服务类型那张卡在最上面，其他语言名称在「名称与地址」卡的头一格。比的是将要送的那一份（经载荷折过），去空白、空行不送
  * 都已经算进去，与 businessPartyProfileChanged 判「有没有改动」用的是同一份载荷。
  */
 export function businessPartyProfileComparisonOf(
@@ -297,12 +328,20 @@ export function businessPartyProfileComparisonOf(
   typeNameOf?: RegistrationNumberTypeNameOf,
 ): ProfileComparison {
   const comparison = compareLegalEntityProfiles(businessPartyProfileContentOf(base), profileComparisonContentOf(draft, timeZone), typeNameOf);
-  const sending = businessPartyProfilePayloadOf(draft, timeZone).profiles[0].names ?? [];
-  return { ...comparison, fields: [...otherLanguageNameChanges(base.names ?? [], sending), ...comparison.fields] };
+  const sending = businessPartyProfilePayloadOf(draft, timeZone).profiles[0];
+  return {
+    ...comparison,
+    fields: [
+      ...serviceCategoryChanges(base.serviceCategories ?? [], sending.serviceCategories ?? []),
+      ...otherLanguageNameChanges(base.names ?? [], sending.names ?? []),
+      ...comparison.fields,
+    ],
+  };
 }
 
 /** 资料表单的各张卡在差异比较里认领哪几组（compareLegalEntityProfiles 给每一项标的那个词，其他语言名称标的是卡名）。 */
 const profileBasisSections = [
+  { title: serviceCategoriesGroup, changeGroups: [serviceCategoriesGroup] },
   { title: '名称与地址', changeGroups: ['名称与地址', '地址信息', '公司联系方式'] },
   { title: '税务与开票', changeGroups: ['税务与开票'] },
   { title: '收款账户', changeGroups: ['收款账户'] },

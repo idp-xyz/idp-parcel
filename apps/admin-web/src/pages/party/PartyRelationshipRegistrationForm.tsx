@@ -28,6 +28,7 @@ import { advancedGroupOpen } from './registration-form';
 import { pointedFieldProblem } from './caller-problem-facing';
 import {
   deliveryScopeSpellingOf,
+  defaultRelationshipScope,
   emptyPartyRelationshipDraft,
   firstPartyRelationshipGapPath,
   partyRelationshipFormIntro,
@@ -111,7 +112,9 @@ export interface PartyRelationshipRegistrationFormProps {
 const info = moduleInfoById['business-parties'];
 const kind = 'party-relationship';
 const roleOptions = partyRoleOptions();
-const advancedPaths = ['relationships[0].revision'] as const;
+// 高级组里的格：更新序号总在；授权交付方以外的角色，覆盖范围也收在这里（party-relationship-form.ts 的 defaultRelationshipScope）。
+const revisionPaths = ['relationships[0].revision'] as const;
+const revisionAndScopePaths = ['relationships[0].revision', 'relationships[0].scope'] as const;
 
 export function PartyRelationshipRegistrationForm({
   knownRelationships,
@@ -132,7 +135,7 @@ export function PartyRelationshipRegistrationForm({
   const form = useRegistrationForm<PartyRelationshipDraft>({
     kind,
     // 空白草稿随方向走：只点了「换方向」、别的什么都没填，不算有没提交的输入。
-    empty: () => ({ ...emptyPartyRelationshipDraft(), ...prefill, ...selfFields(selfSide) }),
+    empty: () => ({ ...emptyPartyRelationshipDraft(), scope: defaultRelationshipScope, ...prefill, ...selfFields(selfSide) }),
     suggestion: (draft) => suggestedPartyRelationshipRevision(knownRelationships, draft.relationshipId),
     localProblems: partyRelationshipLocalProblems,
     payloadOf: partyRelationshipPayloadOf,
@@ -182,12 +185,15 @@ export function PartyRelationshipRegistrationForm({
     ...partyRelationshipServerProblems(serverDetail, form.effectiveDraft, { ...form.problems, ...gaps }),
   };
   const gapSummary = partyRelationshipGapSummary(gaps, (path) => fieldLabels[path] ?? path);
-  const advancedOpen = advancedGroupOpen(advancedChoice, problems, advancedPaths, known !== undefined);
-  const advancedSummary = form.revisionField.edited
+  const advancedOpen = advancedGroupOpen(advancedChoice, problems, deliveryScope ? revisionPaths : revisionAndScopePaths, known !== undefined);
+  const revisionSummary = form.revisionField.edited
     ? `更新序号改为 ${form.revisionField.value}`
     : known
       ? `这是关系 ${known.relationshipId} 的第 ${form.revisionField.suggestion} 次更新，序号已算好`
       : '首次登记，序号由系统填';
+  // 覆盖范围收在高级组里，收着时在摘要上说出登的是哪一句——人不展开也知道这段关系记成了管什么。
+  const shownScope = draft.scope.trim() === '' ? defaultRelationshipScope : draft.scope.trim();
+  const advancedSummary = deliveryScope ? revisionSummary : `${revisionSummary}；覆盖范围：${shownScope}`;
 
   // 一句话那一行的几件。这一行里各件一律与输入框同高（h-7）：句子里的字夹在控件之间，控件高矮不一，字就对不齐——原生下拉
   // 自己的上下留白比输入框高一截，所以在这里压到同高。
@@ -271,7 +277,7 @@ export function PartyRelationshipRegistrationForm({
           {/* 两段：先说这段关系是谁对谁、什么角色、管哪些业务，再说从何时到何时、依据什么（票 business-party-ux/06）。 */}
           <FormGroup title="双方与角色">
             {/* 头一行是一句话，照着读就是这段关系——〔担任角色的一方〕对〔另一方〕担任〔角色〕。各格上面留同样高的一行标签位，
-                句子里的字才与控件在同一条线上。两列的组里它占整行，四列时占一半（另一半是覆盖范围）。 */}
+                句子里的字才与控件在同一条线上。两列的组里它占整行，四列时占一半（选了授权交付方，另一半是它的范围两格）。 */}
             <div className="flex flex-col gap-2 md:col-span-2">
               <div className="flex flex-wrap items-start gap-x-2.5 gap-y-3">
                 <div className="min-w-[180px] flex-[1_1_180px]">{partyCell('holder')}</div>
@@ -307,9 +313,10 @@ export function PartyRelationshipRegistrationForm({
               <p className="type-body leading-5 text-idpxyz-breadcrumb">{sentenceHint}</p>
             </div>
 
-            {/* 覆盖范围这一格带一个钩子类：宽处四列时它占两列（party-relationship-registration-form.css）。 */}
-            <div className="party-relationship-scope min-w-0">
-              {deliveryScope ? (
+            {/* 只有授权交付方在这里问范围：它的范围是客户账户加网点，进授权判断。其余角色的覆盖范围系统不拿来判断，收在高级组里。
+                这一格带一个钩子类：宽处四列时它占两列（party-relationship-registration-form.css）。 */}
+            {deliveryScope ? (
+              <div className="party-relationship-scope min-w-0">
                 <Field label="覆盖范围 *" path="relationships[0].scope" problems={problems} as="div">
                   <div className="grid grid-cols-2 gap-2">
                     <label className="block">
@@ -346,19 +353,8 @@ export function PartyRelationshipRegistrationForm({
                     这家单位替哪个客户账户交付，可以再限定到一个网点。
                   </span>
                 </Field>
-              ) : (
-                <Field label="覆盖范围 *" path="relationships[0].scope" problems={problems}>
-                  <Input
-                    value={draft.scope}
-                    readOnly={locked}
-                    className="font-mono type-value"
-                    placeholder="如 全部业务，或某条线路、某个客户账户"
-                    onChange={(event) => patch({ scope: event.target.value })}
-                  />
-                  <span className="block type-body text-idpxyz-breadcrumb mt-1">这段关系管哪些业务；按公司约定的写法填。</span>
-                </Field>
-              )}
-            </div>
+              </div>
+            ) : null}
           </FormGroup>
 
           <FormGroup title="有效期与依据">
@@ -456,6 +452,20 @@ export function PartyRelationshipRegistrationForm({
                 {...form.revisionField}
                 note="系统按已登记的记录自动算好，一般不用改。保存时提示序号对不上，说明列表已过时，刷新后再试。"
               />
+              {deliveryScope ? null : (
+                <Field label="覆盖范围" path="relationships[0].scope" problems={problems}>
+                  <Input
+                    value={draft.scope}
+                    readOnly={locked}
+                    className="type-value"
+                    placeholder={defaultRelationshipScope}
+                    onChange={(event) => patch({ scope: event.target.value })}
+                  />
+                  <span className="block type-body text-idpxyz-breadcrumb mt-1">
+                    一句备注，说这段关系管哪些业务，例如「华东出口」。一般不用改；系统不按它做判断。
+                  </span>
+                </Field>
+              )}
             </AdvancedGroup>
           </div>
 

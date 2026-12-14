@@ -78,6 +78,13 @@ export interface PartyRelationshipRegistrationPayload {
   relationships: PartyRelationshipRegistrationItem[];
 }
 
+/**
+ * 授权交付方以外的角色，覆盖范围没人填时登记的那一句。这些角色的覆盖范围是一段给人看的说明，登记册要它非空、却不拿它做
+ * 判断——一格系统不用的必填项，人答不出该填什么。所以表单不在主区问它：缺省登这一句，要备注「只管某条线路」的在「高级」里改。
+ * 授权交付方的范围另由客户账户与网点两格拼，进授权判断，不用它。
+ */
+export const defaultRelationshipScope = '全部业务';
+
 export function emptyPartyRelationshipDraft(): PartyRelationshipDraft {
   return {
     relationshipId: '',
@@ -131,9 +138,12 @@ export function deliveryScopeSpellingOf(draft: PartyRelationshipDraft) {
   return spellAuthorizedDeliveryScope({ customerAccount: draft.scopeCustomerAccount, node: draft.scopeNode });
 }
 
-/** 本草稿送出去的适用范围：授权交付方由两格拼，拼不出 → undefined（键缺席）；其余角色原样带 scope。 */
+/**
+ * 本草稿送出去的适用范围：授权交付方由两格拼，拼不出 → undefined（键缺席）；其余角色原样带 scope，空着就登
+ * defaultRelationshipScope。
+ */
 function scopeOf(draft: PartyRelationshipDraft): string | undefined {
-  if (draft.role !== authorizedDeliveringPartyRole) return draft.scope;
+  if (draft.role !== authorizedDeliveringPartyRole) return draft.scope.trim() === '' ? defaultRelationshipScope : draft.scope;
   const spelled = deliveryScopeSpellingOf(draft);
   return spelled.ok ? spelled.scope : undefined;
 }
@@ -276,8 +286,8 @@ export const partyRelationshipGapLabels: Record<string, string> = {
 };
 
 /**
- * 点保存时才露出的必填空格。表单打开时不调用，所以空表不会先红一片。授权交付方的覆盖范围另有拼法，空账户已在
- * 编码层报，这里不把 scope 原值再报一遍。区间倒置、角色词不在封闭集里，仍留给服务端。
+ * 点保存时才露出的必填空格。表单打开时不调用，所以空表不会先红一片。覆盖范围不在其内：授权交付方的另有拼法，空账户已在
+ * 编码层报；其余角色空着就登 defaultRelationshipScope。区间倒置、角色词不在封闭集里，仍留给服务端。
  */
 export function partyRelationshipSubmitGaps(draft: PartyRelationshipDraft): Record<string, string[]> {
   const problems: Record<string, string[]> = {};
@@ -288,7 +298,6 @@ export function partyRelationshipSubmitGaps(draft: PartyRelationshipDraft): Reco
   blank('relationships[0].holder', draft.holder);
   blank('relationships[0].counterparty', draft.counterparty);
   blank('relationships[0].role', draft.role);
-  if (draft.role !== authorizedDeliveringPartyRole) blank('relationships[0].scope', draft.scope);
   blank('relationships[0].basis', draft.basis);
   blank('relationships[0].effectiveStartsAt', draft.effectiveStartsAt);
   return problems;

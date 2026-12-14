@@ -14,10 +14,17 @@ import {
   ourCompanyLabel,
   partyIsOurCompany,
   partyRolesOf,
+  type BusinessPartyServiceFilter,
   type BusinessPartyStatusFilter,
   type BusinessPartyTypeFilter,
 } from './business-party-list';
-import { partyRoleLabels, partyTypeFallbackLabel, type PartyRoleCode } from './presentation';
+import {
+  partyRoleLabels,
+  partyServiceCategoryCodes,
+  partyServiceCategoryLabels,
+  partyTypeFallbackLabel,
+  type PartyRoleCode,
+} from './presentation';
 
 /** 分面里一维各值的行数。 */
 export type FacetCounts = ReadonlyMap<string, number>;
@@ -144,7 +151,7 @@ export function partyTypeChipsOf(input: {
  * 类型「全部」那一枚上的数：类型不筛时，当前检索词与状态下有几家。读口不直接答它，从手上的几样里凑：
  * - 类型此刻就没筛：当前这一问的总数就是它；
  * - 筛着类型、没有检索词：从不带条件那一问里取——状态也没筛是整册的总数，筛着状态是那个状态的家数；
- * - 筛着类型、又有检索词：凑不出，交 null，那一枚只写词。为这一个数另发一问不值当。
+ * - 筛着类型、又有检索词或服务类型：凑不出，交 null，那一枚只写词。为这一个数另发一问不值当。
  */
 export function partyTypeAllCount(input: {
   type: BusinessPartyTypeFilter;
@@ -155,12 +162,39 @@ export function partyTypeAllCount(input: {
   wholeTotal: number | null;
   /** 不带条件那一问的状态分面。 */
   wholeStatus: FacetCounts | null;
+  /** 此刻有没有按服务类型筛；不给即没有。 */
+  serviceNarrowed?: boolean;
 }): number | null {
   const { type, keyword, status, conditionedTotal, wholeTotal, wholeStatus } = input;
   if (type === 'ALL') return conditionedTotal;
-  if (keyword.trim() !== '') return null;
+  if (keyword.trim() !== '' || input.serviceNarrowed) return null;
   if (status === 'ALL') return wholeTotal;
   return wholeStatus?.get(status) ?? null;
+}
+
+export interface PartyServiceOption {
+  value: BusinessPartyServiceFilter;
+  label: string;
+  /** null 即这一项此刻数不出，只写词。「全部」总是 null：一家可以登几项，各项之和不是家数。 */
+  count: number | null;
+}
+
+/**
+ * 名录服务类型下拉的各项：摆哪几项看不带条件那一问（整册里一家都没登的不摆，选中的那一项总在），数看当前条件那一问。整册里
+ * 一家都没登过服务类型、又没在按它筛时交 null——没有可筛的，不摆这个下拉；不带条件那一问还没答出也交 null，免得先摆后收。
+ */
+export function partyServiceOptionsOf(
+  whole: FacetCounts | null,
+  conditioned: FacetCounts | null,
+  selected: BusinessPartyServiceFilter,
+): PartyServiceOption[] | null {
+  if (whole === null) return null;
+  const shown = partyServiceCategoryCodes.filter((code) => code === selected || (whole.get(code) ?? 0) > 0);
+  if (shown.length === 0) return null;
+  return [
+    { value: 'ALL', label: '全部', count: null },
+    ...shown.map((code) => ({ value: code, label: partyServiceCategoryLabels[code], count: conditioned?.get(code) ?? null })),
+  ];
 }
 
 export interface PartyStatusOption {

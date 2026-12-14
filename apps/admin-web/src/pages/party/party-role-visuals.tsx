@@ -1,6 +1,6 @@
 import { Building2, KeyRound, Route, ShieldCheck, Store, Truck, Users, type LucideIcon } from 'lucide-react';
 import type { PartyTileKind } from './business-parties-workbench';
-import { labelOf, partyRoleLabels, type PartyRoleCode } from './presentation';
+import { labelOf, partyRoleLabels, partyServiceCategoryLabels, type PartyRoleCode } from './presentation';
 
 // 往来单位按类型取的图标与颜色（票 business-party-redesign/02）：行首的图标块、类型标签上的色点都从这里取，一种类型只有一套。
 // 此前每一行都是同一个记号，占着位置却不帮人认行；现在客户、供应商、代理与我方公司一眼分得出。颜色不是唯一的载体——
@@ -36,6 +36,15 @@ export function PartyTile({ kind, large = false, small = false }: { kind: PartyT
 /** 角色码对应哪一种图标块；词表里没有的码（服务端新增的一格）按「都不是」画。 */
 export function partyRoleTileKind(role: string): PartyTileKind {
   return role in partyRoleLabels ? (role as PartyRoleCode) : 'NONE';
+}
+
+/** 一枚服务类型标签：只有词，不带色点——色点是角色的，服务类型与角色并排时一眼分得开。词表里没有的码原样显。 */
+export function PartyServiceTag({ code }: { code: string }) {
+  return (
+    <span className="inline-flex items-center whitespace-nowrap rounded border border-idpxyz-border px-1.5 py-0.5 type-body leading-4 text-idpxyz-text">
+      {labelOf(partyServiceCategoryLabels, code)}
+    </span>
+  );
 }
 
 /** 一枚角色标签：色点加词，色点与行首图标块同一套颜色。词表里没有的码原样显、不带色点。 */

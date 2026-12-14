@@ -1111,18 +1111,20 @@ type PartyIdentityRegistry interface {
 // domain.PartyCategoryWords，照词表次序，永不为空。RelationshipCounts 是它名下在用关系的段数，只是行数、不带判断。
 // 行上不带导出它们的那几本册的事实，要别的时点的调用方自己去读。
 type BusinessPartyRow struct {
-	TenantID           string
-	PartyID            string
-	PartyName          string
-	Status             string
-	Revision           int
-	Basis              string
-	EffectiveFrom      time.Time
-	DeactivatedAt      time.Time
-	DeactivationBasis  string
-	HasDeactivation    bool
-	RegisteredAt       time.Time
-	Categories         []string
+	TenantID          string
+	PartyID           string
+	PartyName         string
+	Status            string
+	Revision          int
+	Basis             string
+	EffectiveFrom     time.Time
+	DeactivatedAt     time.Time
+	DeactivationBasis string
+	HasDeactivation   bool
+	RegisteredAt      time.Time
+	Categories        []string
+	// ServiceCategories 是此刻生效的那一版参与方资料上登的服务类型，照 domain.PartyServiceCategoryWords 的次序；没登即空。
+	ServiceCategories  []string
 	RelationshipCounts PartyRelationshipCounts
 	BusinessPartyIdentificationRow
 }

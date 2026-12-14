@@ -1,20 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import {
-  ChevronRight,
-  CircleMinus,
-  Clock,
-  Contact,
-  Handshake,
-  Info,
-  Landmark,
-  Link2,
-  Mail,
-  MapPin,
-  MessageCircle,
-  Phone,
-  Receipt,
-  type LucideIcon,
-} from 'lucide-react';
+import { ChevronRight, CircleMinus, Clock, Contact, Handshake, Info, Landmark, Link2, Mail, MapPin, MessageCircle, Phone, Receipt, Truck, type LucideIcon } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { StatusPill } from '../../components/StatusPill';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
@@ -46,6 +31,7 @@ import {
   profileContactsEmptyNoteOf,
   profileSummaryEmptyNoteOf,
   profileVersionsEmptyNoteOf,
+  serviceCategoriesGroup,
   type BusinessPartyProfileState,
 } from './business-party-profile';
 import { BusinessPartyDeactivationNote } from './BusinessPartyHeaderParts';
@@ -53,8 +39,11 @@ import { PanelCard, PanelCardEmpty, PanelNoteCard, RelationshipPeriod, panelLink
 import {
   BusinessPartyNamesAndAddresses,
   BusinessPartyProfileVersions,
+  BusinessPartyServiceCategories,
   BusinessPartyTaxAndInvoicing,
   ourCompanyProfileNoteParts,
+  serviceCategoriesExtra,
+  showsServiceCategories,
 } from './BusinessPartyProfileSection';
 import { CopyAside, RefText } from './copy-affordance';
 import {
@@ -468,6 +457,11 @@ function ProfileColumn({
       <PanelCard readout icon={MapPin} title="名称与地址" action={editOf('names-addresses')}>
         <BusinessPartyNamesAndAddresses record={record} />
       </PanelCard>
+      {showsServiceCategories(record, roles) ? (
+        <PanelCard readout icon={Truck} title={serviceCategoriesGroup} extra={serviceCategoriesExtra} action={editOf('service-categories')}>
+          <BusinessPartyServiceCategories record={record} />
+        </PanelCard>
+      ) : null}
       <PanelCard readout icon={Receipt} title="税务与开票" action={editOf('invoicing')}>
         <BusinessPartyTaxAndInvoicing record={record} registrationCountry={row.identityLayerRegistered ? row.registrationCountry : undefined} />
       </PanelCard>

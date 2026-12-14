@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Landmark, MapPin, Receipt, UserPlus } from 'lucide-react';
+import { FileText, Landmark, MapPin, Receipt, Truck, UserPlus } from 'lucide-react';
 import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
@@ -35,6 +35,7 @@ import {
   profileContactsEmptyNoteOf,
   profileSummaryEmptyNoteOf,
   profileVersionsEmptyNoteOf,
+  serviceCategoriesGroup,
   suggestedBusinessPartyProfileRevision,
   type BusinessPartyProfileDraft,
 } from './business-party-profile';
@@ -59,7 +60,14 @@ import { ChangePreview, LiveChanges, scrollToField, useTypeNameOf } from './lega
 import { CopyAside, RefText } from './detail-primitives';
 import { AdvancedGroup, FormGroup, RevisionField, WallTimeField, useRegistrationForm } from './party-registration-fields';
 import { partyAnswersDomain } from './party-writes';
-import { problemNote } from './presentation';
+import { PartyServiceTag } from './party-role-visuals';
+import {
+  orderedServiceCategories,
+  partyServiceCategoryCodes,
+  partyServiceCategoryHints,
+  partyServiceCategoryLabels,
+  problemNote,
+} from './presentation';
 import { Field, Problems, fieldLabel, useLoaded } from './PublicationFormFields';
 import { advancedGroupOpen } from './registration-form';
 
@@ -134,7 +142,33 @@ function ProfileEmptyState({ title, lines, onUpdate }: { title: string; lines: r
   );
 }
 
-/** 「概要」里的资料读出：名称与地址、税务与开票、收款账户三张卡。联系人有自己的分区。 */
+/** 服务类型卡标题后的那句小字：读出与表单同一句，说清这一格登的是什么。 */
+export const serviceCategoriesExtra = '我们向这家单位买什么';
+
+/**
+ * 读出里摆不摆「服务类型」卡：登了就摆；没登时只对供应方摆（它对别人担任客户以外的角色）——纯客户身上这张卡永远是空的，
+ * 摆着只是噪声。要给一家还没有角色的单位登服务类型，进「更新资料」，表单里这张卡总在。
+ */
+export function showsServiceCategories(record: BusinessPartyProfileRevisionRecord, roles: readonly string[]): boolean {
+  return (record.serviceCategories ?? []).length > 0 || roles.some((role) => role !== 'CUSTOMER');
+}
+
+/** 「服务类型」卡里的读出：一排标签；没登说一句。对象页的读出与工作台右栏共用。 */
+export function BusinessPartyServiceCategories({ record }: { record: Pick<BusinessPartyProfileRevisionRecord, 'serviceCategories'> }) {
+  const codes = orderedServiceCategories(record.serviceCategories ?? []);
+  if (codes.length === 0) {
+    return <p className="type-value leading-6 text-idpxyz-breadcrumb">还没有登记。登了之后，名录里可以按服务类型找到这家单位。</p>;
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {codes.map((code) => (
+        <PartyServiceTag key={code} code={code} />
+      ))}
+    </div>
+  );
+}
+
+/** 「概要」里的资料读出：服务类型、名称与地址、税务与开票、收款账户几张卡。联系人有自己的分区。 */
 export function BusinessPartyProfileReadout({
   partyId,
   query,
@@ -186,6 +220,11 @@ export function BusinessPartyProfileReadout({
         }
         right={
           <>
+            {showsServiceCategories(record, roles) ? (
+              <ProfileReadoutCard icon={Truck} title={serviceCategoriesGroup} extra={serviceCategoriesExtra}>
+                <BusinessPartyServiceCategories record={record} />
+              </ProfileReadoutCard>
+            ) : null}
             <ProfileReadoutCard icon={Receipt} title="税务与开票">
               <BusinessPartyTaxAndInvoicing record={record} registrationCountry={registrationCountry} />
             </ProfileReadoutCard>
@@ -670,6 +709,41 @@ function ProfileForm({
               }
               right={
                 <>
+                  <FormSection id="service-categories">
+                    <ProfileReadoutCard icon={Truck} title={serviceCategoriesGroup} extra={serviceCategoriesExtra}>
+                      <FieldAnchor path="profiles[0].serviceCategories">
+                        <fieldset className="min-w-0">
+                          <legend className="mb-2 type-body leading-5 text-idpxyz-breadcrumb">
+                            勾它单独卖给我们的服务，可多选；不是供应商就不用勾。一家负责到底的只勾「全程服务」，各段实际由谁承运在运单上另记。
+                          </legend>
+                          <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+                            {partyServiceCategoryCodes.map((code) => (
+                              <label key={code} className="flex min-w-0 items-start gap-2 type-value leading-5 text-idpxyz-text">
+                                <input
+                                  type="checkbox"
+                                  className="mt-1 shrink-0"
+                                  checked={draft.serviceCategories.includes(code)}
+                                  disabled={locked}
+                                  onChange={(event) =>
+                                    patch({
+                                      serviceCategories: event.target.checked
+                                        ? orderedServiceCategories([...draft.serviceCategories, code])
+                                        : draft.serviceCategories.filter((value) => value !== code),
+                                    })
+                                  }
+                                />
+                                <span className="min-w-0">
+                                  {partyServiceCategoryLabels[code]}
+                                  <span className="block type-body leading-4 text-idpxyz-breadcrumb">{partyServiceCategoryHints[code]}</span>
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                          <Problems lines={problems['profiles[0].serviceCategories']} />
+                        </fieldset>
+                      </FieldAnchor>
+                    </ProfileReadoutCard>
+                  </FormSection>
                   <FormSection id="invoicing">
                     <ProfileReadoutCard icon={Receipt} title="税务与开票">
                       <div className="flex flex-col gap-5">

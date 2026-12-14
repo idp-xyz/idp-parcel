@@ -65,7 +65,8 @@ func fullPartyProfile(t *testing.T, tenant string, revision int, effectiveFrom t
 		Names:             []domain.LocalizedPartyName{{Language: "en", Name: "SYN Party Co., Ltd."}},
 		RegisteredAddress: &address, OfficeAddress: &office,
 		TaxNumbers: []domain.TaxRegistrationNumber{tax}, Invoicing: &invoicing, Contacts: []domain.LegalEntityContact{contact},
-		BankAccounts: []domain.LegalEntityBankAccount{{HolderName: "合成单位", BankName: "SYN 银行", AccountNumber: "6222000000000001", Currency: "CNY"}},
+		BankAccounts:      []domain.LegalEntityBankAccount{{HolderName: "合成单位", BankName: "SYN 银行", AccountNumber: "6222000000000001", Currency: "CNY"}},
+		ServiceCategories: []domain.PartyServiceCategory{domain.AirLinehaulService, domain.CustomsBrokerageService},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +142,7 @@ func TestBusinessPartyProfileRegistryRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"names", "registeredAddress", "contacts", "bankAccounts", "taxRegistrationNumbers", "invoiceTitle"} {
+	for _, key := range []string{"names", "registeredAddress", "contacts", "bankAccounts", "taxRegistrationNumbers", "invoiceTitle", "serviceCategories"} {
 		if strings.Contains(snapshot, `"`+key+`"`) {
 			t.Fatalf("空正文的快照不该出现 %s：%s", key, snapshot)
 		}
@@ -195,6 +196,7 @@ func fmtParts(parts domain.BusinessPartyProfileParts) string {
 	for _, account := range parts.BankAccounts {
 		text += account.HolderName + account.BankName + account.AccountNumber + account.Currency + ";"
 	}
+	text += strings.Join(domain.PartyServiceCategoryStrings(parts.ServiceCategories), ",") + ";"
 	return text
 }
 

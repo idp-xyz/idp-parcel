@@ -105,6 +105,7 @@ type businessPartyProfileRevisionBody struct {
 	Contacts               []legalEntityContactBody        `json:"contacts"`
 	BankAccounts           []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
 	Channels               *domain.ProfileChannels         `json:"channels,omitempty"`
+	ServiceCategories      []string                        `json:"serviceCategories,omitempty"`
 }
 
 func addressBodyOf(address *domain.RegisteredAddress) *registeredAddressBody {
@@ -132,6 +133,7 @@ func businessPartyProfileRevisionBodyOf(entry ports.RecordedBusinessPartyProfile
 		Contacts:               make([]legalEntityContactBody, 0, len(parts.Contacts)),
 		BankAccounts:           parts.BankAccounts,
 		Channels:               parts.Channels,
+		ServiceCategories:      domain.PartyServiceCategoryStrings(parts.ServiceCategories),
 	}
 	for _, number := range parts.TaxNumbers {
 		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBodyOf(number))

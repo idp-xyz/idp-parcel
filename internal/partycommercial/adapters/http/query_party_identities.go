@@ -130,7 +130,9 @@ type businessPartyBody struct {
 	RegisteredAt      string `json:"registeredAt"`
 	// Categories 与 RelationshipCounts 是装载时点由登记的事实读出的（ADR-0378 决定三），与 status 同一口径：类别永不
 	// 为空、照词表次序；段数只是行数。
-	Categories         []string               `json:"categories"`
+	Categories []string `json:"categories"`
+	// ServiceCategories 是此刻生效的那一版资料上登的服务类型；没登是空数组，不缺席。
+	ServiceCategories  []string               `json:"serviceCategories"`
 	RelationshipCounts relationshipCountsBody `json:"relationshipCounts"`
 	businessPartyIdentificationBody
 }
@@ -156,7 +158,8 @@ func businessPartyBodyOf(row ports.BusinessPartyRow) businessPartyBody {
 		EffectiveFrom: rfc3339(row.EffectiveFrom),
 		RegisteredAt:  rfc3339(row.RegisteredAt),
 		// 读面保证类别不为空；这里仍给一个非 nil 的切片，答复里这一格总是数组，不会编成 null。
-		Categories: append([]string{}, row.Categories...),
+		Categories:        append([]string{}, row.Categories...),
+		ServiceCategories: append([]string{}, row.ServiceCategories...),
 		RelationshipCounts: relationshipCountsBody{
 			AsHolder: relationshipTallyBody{
 				Live: row.RelationshipCounts.AsHolder.Live, Candidate: row.RelationshipCounts.AsHolder.Candidate,

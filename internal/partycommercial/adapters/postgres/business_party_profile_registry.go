@@ -52,6 +52,8 @@ type businessPartyProfileDocument struct {
 	Contacts              []legalEntityProfileContactDoc   `json:"contacts,omitempty"`
 	BankAccounts          []domain.LegalEntityBankAccount  `json:"bankAccounts,omitempty"`
 	Channels              *domain.ProfileChannels          `json:"channels,omitempty"`
+	// ServiceCategories 这个键名同时被业务参与方目录读面的 SQL 读（businessPartyListed 的 profile 一段），改名要两处一起改。
+	ServiceCategories []string `json:"serviceCategories,omitempty"`
 }
 
 func addressDocOf(address *domain.RegisteredAddress) *legalEntityProfileAddressDoc {
@@ -94,6 +96,7 @@ func documentOfBusinessPartyProfile(revision domain.BusinessPartyProfileRevision
 		CorrespondenceAddress: addressDocOf(parts.CorrespondenceAddress),
 		BankAccounts:          parts.BankAccounts,
 		Channels:              parts.Channels,
+		ServiceCategories:     domain.PartyServiceCategoryStrings(parts.ServiceCategories),
 	}
 	for _, number := range parts.TaxNumbers {
 		document.TaxNumbers = append(document.TaxNumbers, taxNumberDocOf(number))
@@ -134,6 +137,9 @@ func businessPartyProfileFromSnapshot(raw []byte) (domain.BusinessPartyProfileRe
 		return none, err
 	}
 	parts := domain.BusinessPartyProfileParts{Names: document.Names, BankAccounts: document.BankAccounts, Channels: document.Channels}
+	if parts.ServiceCategories, err = domain.NewPartyServiceCategories(document.ServiceCategories); err != nil {
+		return none, err
+	}
 	if parts.RegisteredAddress, err = addressOfDoc(document.RegisteredAddress); err != nil {
 		return none, err
 	}

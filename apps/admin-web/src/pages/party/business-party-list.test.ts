@@ -40,6 +40,12 @@ test('businessPartyListConditions 按读口声明的维下推', () => {
   equal(catalogueConditionsQuery(businessPartyListConditions('', 'REGISTERED', 'ALL', { key: 'no-such-column', dir: 1 })), 'status=REGISTERED');
   deepEqual(defaultBusinessPartySort, { key: 'registered-at', dir: -1 });
   equal(businessPartyNoMatchNote, '当前筛选条件下没有匹配的单位');
+  // 服务类型下推成读口的 serviceCategories 维，与别的维一起带；「全部」即这一维缺席。
+  equal(
+    catalogueConditionsQuery(businessPartyListConditions('', 'EFFECTIVE', 'SUPPLIER', defaultBusinessPartySort, 'CUSTOMS_BROKERAGE')),
+    'categories=SUPPLIER&serviceCategories=CUSTOMS_BROKERAGE&status=EFFECTIVE',
+  );
+  equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', defaultBusinessPartySort, 'ALL')), '');
 });
 
 // Covers: 类型下推成读口的 categories 维——角色原样，我方公司与「未担任角色」各换成读口的词；与状态、检索词可以一起带。

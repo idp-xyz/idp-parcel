@@ -31,7 +31,7 @@ import {
 import { useBoundTenant } from '../use-operator-binding';
 import { useVisited } from './keep-alive-tabs';
 import { StatusPill } from '../../components/StatusPill';
-import { labelOf, partyRoleLabels } from './presentation';
+import { labelOf, partyRoleLabels, serviceCategoriesText } from './presentation';
 import { Instant, UnknownPartyName, filterSelectClass } from './detail-primitives';
 import { useRegisterList } from './register-list';
 import { BusinessPartyRegistrationForm } from './BusinessPartyRegistrationForm';
@@ -84,6 +84,7 @@ import {
   partyFilteredFooterCountText,
   partyFooterCountText,
   partyRelationshipCellOf,
+  partyServiceOptionsOf,
   partyStatusOptionsOf,
   partyTileKindOfRow,
   partyTypeAllCount,
@@ -104,6 +105,7 @@ import {
   partyIsOurCompany,
   partyRegistrationCountriesOf,
   partyRolesOf,
+  type BusinessPartyServiceFilter,
   type BusinessPartyStatusFilter,
   type BusinessPartyTypeFilter,
 } from './business-party-list';
@@ -197,7 +199,20 @@ function identityColumnsOf(countries: ReadonlyMap<string, string>): PartyWorkben
       width: 240,
       narrowWidth: 180,
       skeleton: 96,
-      render: (row) => <BusinessPartyTypeTags ours={partyIsOurCompany(row)} roles={partyRolesOf(row)} />,
+      render: (row) => {
+        const services = serviceCategoriesText(row.serviceCategories);
+        return (
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <BusinessPartyTypeTags ours={partyIsOurCompany(row)} roles={partyRolesOf(row)} />
+            {/* 角色说它对我们是什么，下面这一行说我们向它买什么；没登的不占一行。 */}
+            {services ? (
+              <span className="truncate type-caption leading-4 text-idpxyz-breadcrumb" title={services}>
+                {services}
+              </span>
+            ) : null}
+          </span>
+        );
+      },
     },
     {
       key: 'relationships',
@@ -699,6 +714,7 @@ export function BusinessPartiesPage() {
   const [search, setSearch] = useAddressKeyword();
   const [status, setStatus] = useTabViewState<BusinessPartyStatusFilter>('business-parties.status', 'ALL');
   const [type, setType] = useTabViewState<BusinessPartyTypeFilter>('business-parties.type', 'ALL');
+  const [service, setService] = useTabViewState<BusinessPartyServiceFilter>('business-parties.service', 'ALL');
   const [sort, setSort] = useTabViewState<WorkbenchSort>('business-parties.sort', defaultBusinessPartySort);
   const [selectedParty, setSelectedParty] = useTabViewState<string | null>('business-parties.selected', null);
   // 选中的那家最后一次在列表里读到的那一行（party-roster.ts 的 selectedPartyRowOf）：翻了页、换了条件之后它不在手上的任何一页里，
@@ -915,6 +931,7 @@ export function BusinessPartiesPage() {
           setBook('identities');
           setStatus('ALL');
           setType('ALL');
+          setService('ALL');
           setSelectedParty(sent.partyId);
         }),
     );
@@ -975,6 +992,7 @@ export function BusinessPartiesPage() {
   // 不带条件那两问的分面（ADR-0378）：整册里各类别、各状态有几条。摆哪几枚筛选项、视图签右端的待办都看它。
   const partyFacets = parties.answer?.kind === 'outcome' ? parties.answer.body.facets : null;
   const wholeCategories = facetCountsOf(partyFacets, 'categories');
+  const wholeServices = facetCountsOf(partyFacets, 'serviceCategories');
   const wholePartyStatus = facetCountsOf(partyFacets, 'status');
   const wholeRelationshipStatus = facetCountsOf(relationships.answer?.kind === 'outcome' ? relationships.answer.body.facets : null, 'status');
   // 「我方关联」的行是往来单位读口（按类别筛出的我方公司）、法人册与关系册组合出来的，这几问重读时旧答案照旧留着（register-list.ts），表本来就不闪；这里只定要不要照
@@ -1177,6 +1195,7 @@ export function BusinessPartiesPage() {
     setSearch('');
     setStatus('REGISTERED');
     setType('ALL');
+    setService('ALL');
   };
   const attention =
     candidateCount || registeredCount ? (
@@ -1304,6 +1323,7 @@ export function BusinessPartiesPage() {
         setBook('identities');
         setStatus('ALL');
         setType('ALL');
+        setService('ALL');
         setSearch(detailParty === null ? detailRow.partyId : '');
         applyPartySelection(detailRow.partyId, detailParty);
       };
@@ -1387,12 +1407,13 @@ export function BusinessPartiesPage() {
     }
   } else if (book === 'identities') {
     // 类型与状态一样下推给读口（ADR-0378 的 categories 维）：筛的是整册，不是到手的这一页。
-    const conditions = businessPartyListConditions(settledSearch, status, type, sort);
-    const narrowed = search.trim() !== '' || status !== 'ALL' || type !== 'ALL';
+    const conditions = businessPartyListConditions(settledSearch, status, type, sort, service);
+    const narrowed = search.trim() !== '' || status !== 'ALL' || type !== 'ALL' || service !== 'ALL';
     const clearFilters = () => {
       setSearch('');
       setStatus('ALL');
       setType('ALL');
+      setService('ALL');
     };
     const emptyTitle = '还没有登记任何往来单位';
     const emptyDescription = `客户、承运商、代理都从这里登记。${entryHint(mayWrite, '用页头的「新增往来单位」登记第一家。')}`;
@@ -1434,10 +1455,30 @@ export function BusinessPartiesPage() {
                     conditionedTotal: answer?.kind === 'outcome' ? answer.body.page.total : null,
                     wholeTotal: partyTotal,
                     wholeStatus: wholePartyStatus,
+                    serviceNarrowed: service !== 'ALL',
                   }),
                   selected: type,
                 });
           const statusOptions = partyStatusOptionsOf(facetCountsOf(facets, 'status'));
+          // 服务类型下拉：整册里一家都没登过就不摆（partyServiceOptionsOf）。名录栏与表的工具条是同一份。
+          const serviceOptions = partyServiceOptionsOf(wholeServices, facetCountsOf(facets, 'serviceCategories'), service);
+          const serviceSelect = (className: string, allLabel: string, prefix: string) =>
+            serviceOptions === null ? null : (
+              <select
+                className={className}
+                value={service}
+                aria-label="服务类型"
+                onChange={(event) => setService(event.target.value as BusinessPartyServiceFilter)}
+              >
+                {serviceOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {`${option.value === 'ALL' ? allLabel : `${prefix}${option.label}`}${
+                      option.count !== null ? `（${formatCount(option.count)}）` : ''
+                    }`}
+                  </option>
+                ))}
+              </select>
+            );
           const searchBox = { value: search, onChange: setSearch, placeholder: '搜索名称、编码、注册号或外部编码' };
           const noMatchText = businessPartyNoMatchNote;
           // 垫着上一页时表底照那一页写（共几家、第几页），后面由列表件跟一句「正在读取…」，翻页钮按不动。
@@ -1510,6 +1551,8 @@ export function BusinessPartiesPage() {
                           </option>
                         ))}
                       </select>
+                      {/* 服务类型占一整行：词比类型长，半格里会被截。 */}
+                      {serviceSelect(`${partyRosterSelectClass(service !== 'ALL')} col-span-2`, '全部服务类型', '')}
                     </>
                   }
                   rows={visible}
@@ -1525,7 +1568,9 @@ export function BusinessPartiesPage() {
                             {row.partyName}
                           </span>
                           <span className="truncate type-body leading-4 text-idpxyz-breadcrumb">
-                            {partyRosterTypeOf(partyIsOurCompany(row), partyRolesOf(row))}
+                            {[partyRosterTypeOf(partyIsOurCompany(row), partyRolesOf(row)), serviceCategoriesText(row.serviceCategories)]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </span>
                         </span>
                         <PartyRosterStatus code={row.status} />
@@ -1604,6 +1649,7 @@ export function BusinessPartiesPage() {
                         </select>
                       )
                     )}
+                    {serviceSelect(`${filterSelectClass} shrink-0`, '服务类型：全部', '服务类型：')}
                     {narrowed ? <ClearFiltersLink onClick={clearFilters} /> : null}
                   </>
                 )}

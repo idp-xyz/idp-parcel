@@ -625,6 +625,8 @@ type businessPartyProfileDocument struct {
 	Basis         string                      `json:"basis"`
 	EffectiveFrom time.Time                   `json:"effectiveFrom"`
 	Names         []domain.LocalizedPartyName `json:"names,omitempty"`
+	// ServiceCategories 是我们向这家单位买的服务类型，词取 domain.PartyServiceCategoryWords。
+	ServiceCategories []string `json:"serviceCategories,omitempty"`
 	profileContentDocument
 }
 
@@ -640,6 +642,10 @@ func (item businessPartyProfileDocument) command(tenant domain.TenantID) (applic
 	}
 	if err := domain.CheckLocalizedPartyNames(item.Names); err != nil {
 		return none, fmt.Errorf("%w: profiles[0].names: %v", ErrMalformedRequest, err)
+	}
+	serviceCategories, err := domain.NewPartyServiceCategories(item.ServiceCategories)
+	if err != nil {
+		return none, fmt.Errorf("%w: profiles[0].serviceCategories: %v", ErrMalformedRequest, err)
 	}
 	parts, err := item.parts()
 	if err != nil {
@@ -661,6 +667,7 @@ func (item businessPartyProfileDocument) command(tenant domain.TenantID) (applic
 			Contacts:              parts.contacts,
 			BankAccounts:          parts.bankAccounts,
 			Channels:              parts.channels,
+			ServiceCategories:     serviceCategories,
 		},
 	}, nil
 }

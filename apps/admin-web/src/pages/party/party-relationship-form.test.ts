@@ -3,6 +3,7 @@ import { deepEqual, equal } from 'node:assert/strict';
 import type { PartyRelationshipRecord } from './api';
 import { partyRoleLabels } from './presentation';
 import {
+  defaultRelationshipScope,
   emptyPartyRelationshipDraft,
   partyRelationshipApprovalPrefill,
   partyRelationshipFieldPaths,
@@ -112,6 +113,11 @@ test('空白原样带、空串照送、角色未选照送空串', () => {
   equal(item.role, '');
   equal(item.scope, ' s ');
   equal(item.basis, '');
+  // 授权交付方以外的角色，覆盖范围空着就登缺省的那一句：这一格系统不拿来判断，不让人非填不可。
+  for (const scope of ['', '   ']) {
+    equal(partyRelationshipPayloadOf(draft({ role: 'SUPPLIER', scope }), 'UTC').relationships[0].scope, defaultRelationshipScope);
+  }
+  equal(defaultRelationshipScope, '全部业务');
 });
 
 // Covers: 本地只报编码层——修订号、各时刻换不出来时报在各自路径上；批准那两格只在勾了已批准时才判，勾了就都要有；
@@ -215,22 +221,18 @@ test('角色选项从 partyRoleLabels 派生', () => {
 
 const scopeDetail = 'relationships[0].scope: party commercial: blank value: commercial scope reference';
 
-// Covers: 点保存才报的必填空格——空表点出标了星号而留空的那些，填齐的草稿没有；授权交付方不把 scope 原值再报一遍。
+// Covers: 点保存才报的必填空格——空表点出标了星号而留空的那些，填齐的草稿没有；覆盖范围不算必填（哪种角色都不报）。
 test('点保存才报必填空格', () => {
   deepEqual(Object.keys(partyRelationshipSubmitGaps(emptyPartyRelationshipDraft())), [
     'relationships[0].relationshipId',
     'relationships[0].holder',
     'relationships[0].counterparty',
     'relationships[0].role',
-    'relationships[0].scope',
     'relationships[0].basis',
     'relationships[0].effectiveStartsAt',
   ]);
-  equal(partyRelationshipSubmitGaps(emptyPartyRelationshipDraft())['relationships[0].scope']?.[0], '必填，不能留空');
   deepEqual(partyRelationshipSubmitGaps(draft({})), {});
-  deepEqual(partyRelationshipSubmitGaps(draft({ scope: '   ' })), {
-    'relationships[0].scope': ['必填，不能留空'],
-  });
+  deepEqual(partyRelationshipSubmitGaps(draft({ scope: '   ' })), {});
   deepEqual(partyRelationshipSubmitGaps(draft({ role: 'AUTHORIZED_DELIVERING_PARTY', scope: '' })), {});
 });
 

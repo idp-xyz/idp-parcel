@@ -52,6 +52,46 @@ test('往来单位资料的载荷', () => {
   deepEqual(item.names, [{ language: 'en', name: 'SYN One' }]);
   deepEqual(item.correspondenceAddress, { country: 'CN', lines: ['上海市', 'SYN 路'] });
   equal(item.effectiveFrom, '2026-03-01T00:00:00Z');
+  // 服务类型一项没勾，这一键缺席。
+  equal('serviceCategories' in item, false);
+});
+
+// Covers: 服务类型照词表次序送、重复的只送一次；预填沿用基线那一版的；勾上或去掉一项都算改动。
+test('服务类型：载荷照词表次序，预填沿用，增减都算改动', () => {
+  const draft = { ...emptyBusinessPartyProfileDraft('SYN-PARTY-01'), serviceCategories: ['CUSTOMS_BROKERAGE', 'END_TO_END', 'CUSTOMS_BROKERAGE'] };
+  deepEqual(businessPartyProfilePayloadOf(draft, 'UTC').profiles[0].serviceCategories, ['END_TO_END', 'CUSTOMS_BROKERAGE']);
+
+  const base = businessPartyProfileDraftBasedOn('SYN-PARTY-SHIPPER-01', { ...record, serviceCategories: ['AIR_LINEHAUL'] });
+  deepEqual(base.serviceCategories, ['AIR_LINEHAUL']);
+  deepEqual(businessPartyProfileDraftBasedOn('SYN-PARTY-SHIPPER-01', record).serviceCategories, []);
+  equal(businessPartyProfileChanged(base, { ...base, serviceCategories: ['AIR_LINEHAUL'] }, 'UTC'), false);
+  equal(businessPartyProfileChanged(base, { ...base, serviceCategories: ['AIR_LINEHAUL', 'LAST_MILE'] }, 'UTC'), true);
+  equal(businessPartyProfileChanged(base, { ...base, serviceCategories: [] }, 'UTC'), true);
+});
+
+// Covers: 保存前的核对里，服务类型勾上的一项是新增、去掉的一项是移除，没动的不列；它们排在最前。来源单据只动这一张卡时点出
+// 是哪几项，连别的卡一起动时点出卡名。
+test('服务类型的改动进核对表与来源单据', () => {
+  const based = { ...record, serviceCategories: ['AIR_LINEHAUL', 'WAREHOUSING'] };
+  const draft = businessPartyProfileDraftBasedOn('SYN-PARTY-SHIPPER-01', based);
+  const comparison = businessPartyProfileComparisonOf(based, { ...draft, serviceCategories: ['WAREHOUSING', 'CUSTOMS_BROKERAGE'] }, 'UTC');
+  const changed = comparison.fields.filter((field) => field.kind !== 'unchanged');
+  deepEqual(
+    changed.map((field) => [field.group, field.field, field.kind]),
+    [
+      ['服务类型', '空运干线', 'removed'],
+      ['服务类型', '报关清关', 'added'],
+    ],
+  );
+  equal(comparison.fields[0].group, '服务类型');
+  equal(businessPartyProfileUpdateBasisOf(comparison), '更新服务类型：移除 空运干线、新增 报关清关');
+
+  const both = businessPartyProfileComparisonOf(
+    based,
+    { ...draft, serviceCategories: ['WAREHOUSING'], names: [{ language: 'en', name: 'Renamed' }] },
+    'UTC',
+  );
+  equal(businessPartyProfileUpdateBasisOf(both), '更新资料：服务类型、名称与地址');
 });
 
 // Covers: 注册地址不算必填；来源单据与生效时间照旧必填；名称半行、语言重复本地先提。

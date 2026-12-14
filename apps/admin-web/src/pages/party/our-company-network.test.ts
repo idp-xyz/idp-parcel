@@ -26,6 +26,7 @@ function party(partyId: string, partyName: string, held: [number, number] = [0, 
     effectiveFrom: '2026-01-01T00:00:00Z',
     registeredAt: '2026-01-01T00:00:00Z',
     categories: ['OUR_COMPANY'],
+    serviceCategories: [],
     relationshipCounts: { asHolder: { live: held[0], candidate: held[1] }, asCounterparty: { live: faced[0], candidate: faced[1] } },
   };
 }

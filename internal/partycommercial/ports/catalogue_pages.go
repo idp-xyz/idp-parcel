@@ -27,6 +27,9 @@ var identityStatuses = cataloguepage.Words[domain.PartyIdentityStatus]()
 //
 // categories 是类别（ADR-0378 决定四）：多值维，词表取 domain.PartyCategoryWords，读面按本上下文几本登记册上「有没有那样
 // 一行」导出。status 与 categories 都给分面：管理台的状态下拉与类型芯片上摆着各值的家数（决定六）。
+//
+// serviceCategories 是服务类型：多值维，词表取 domain.PartyServiceCategoryWords，读自此刻生效的那一版参与方资料；一家都没登
+// 的单位不匹配任何值。同样给分面。
 var BusinessPartyPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "commercial-business-parties",
 	Sorts: []cataloguepage.SortDimension{
@@ -39,6 +42,7 @@ var BusinessPartyPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "status", Vocabulary: identityStatuses, Facet: true},
 		{Name: "categories", Vocabulary: domain.PartyCategoryWords(), Facet: true},
+		{Name: "serviceCategories", Vocabulary: domain.PartyServiceCategoryWords(), Facet: true},
 	},
 })
 

@@ -22,7 +22,7 @@ function party(partyId: string, over: Partial<BusinessPartyRecord> = {}): Busine
     basis: 'SYN-REG-BASIS-01',
     effectiveFrom: '2026-01-02T00:00:00Z',
     registeredAt: '2026-09-16T04:27:55Z',
-    categories: ['NO_ROLE'], relationshipCounts: { asHolder: { live: 0, candidate: 0 }, asCounterparty: { live: 0, candidate: 0 } },
+    categories: ['NO_ROLE'], serviceCategories: [], relationshipCounts: { asHolder: { live: 0, candidate: 0 }, asCounterparty: { live: 0, candidate: 0 } },
     ...over,
   };
 }

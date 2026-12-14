@@ -14,7 +14,15 @@
 import type { WorkbenchSort } from '../../templates/workbench';
 import type { CatalogueConditions } from '../catalogue-query';
 import type { BusinessPartyRecord, GroupLegalEntityRecord } from './api';
-import { identityStatusLabels, labelOf, partyRoleLabels, partyTypeLabel, type IdentityStatusCode, type PartyRoleCode } from './presentation';
+import {
+  identityStatusLabels,
+  labelOf,
+  partyRoleLabels,
+  partyTypeLabel,
+  type IdentityStatusCode,
+  type PartyRoleCode,
+  type PartyServiceCategoryCode,
+} from './presentation';
 import { catalogueSortOf, codeFilterOptions, type CatalogueSortColumns, type CodeFilter } from './list-order';
 
 /** 身份状态封闭三格（domain IdentityStatus 原名，从 identityStatusLabels 的键派生）加「全部」。 */
@@ -22,6 +30,9 @@ export type BusinessPartyStatusFilter = CodeFilter<IdentityStatusCode>;
 
 /** 类型筛选：全部、某个角色、OURS——我方公司，或 NONE——既不是我方公司、一个角色也没有的（类型格显「未担任角色」）。 */
 export type BusinessPartyTypeFilter = CodeFilter<PartyRoleCode> | 'NONE' | 'OURS';
+
+/** 服务类型筛选：全部，或词表上的一个词（presentation.ts 的 partyServiceCategoryLabels）。 */
+export type BusinessPartyServiceFilter = CodeFilter<PartyServiceCategoryCode>;
 
 // 胶囊的码与词都从 identityStatusLabels 派生——那份词表是 CONTEXT 原词在前端的唯一一处。
 export const businessPartyStatusFilterOptions = codeFilterOptions(identityStatusLabels, '全部');
@@ -124,20 +135,22 @@ export const businessPartySortColumns: CatalogueSortColumns = {
 export const defaultBusinessPartySort: WorkbenchSort = { key: 'registered-at', dir: -1 };
 
 /**
- * 身份本体册一问的条件：检索词、状态与类型（「全部」即那一维缺席）与表头排序；登记时间新→旧是读口的缺省序，不写进查询串。
- * 类型下推成读口的 `categories` 维。
+ * 身份本体册一问的条件：检索词、状态、类型与服务类型（「全部」即那一维缺席）与表头排序；登记时间新→旧是读口的缺省序，不写进
+ * 查询串。类型下推成读口的 `categories` 维，服务类型下推成 `serviceCategories` 维。
  */
 export function businessPartyListConditions(
   keyword: string,
   status: BusinessPartyStatusFilter,
   type: BusinessPartyTypeFilter,
   sort: WorkbenchSort,
+  service: BusinessPartyServiceFilter = 'ALL',
 ): CatalogueConditions {
   return {
     q: keyword,
     filters: {
       status: status === 'ALL' ? [] : [status],
       categories: type === 'ALL' ? [] : [businessPartyCategoryOf(type)],
+      serviceCategories: service === 'ALL' ? [] : [service],
     },
     sort: catalogueSortOf(sort, businessPartySortColumns, '-registeredAt'),
   };

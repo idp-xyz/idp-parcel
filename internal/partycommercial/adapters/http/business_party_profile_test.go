@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ func TestOperatorRegistryIntakeTranslatesBusinessPartyProfile(t *testing.T) {
 	command, err := intake.IntakeBusinessPartyProfileRegistration(context.Background(), identityRequest(partyProfilePath, `{"profiles":[{
 		"partyId":"SYN-PARTY-02","revision":1,"basis":"SYN-PROFILE-02","effectiveFrom":"2026-09-16T00:00:00Z",
 		"names":[{"language":"en","name":"SYN Party Two Ltd."}],
+		"serviceCategories":["CUSTOMS_BROKERAGE","END_TO_END"],
 		"correspondenceAddress":{"country":"CN","lines":["上海市 SYN 路 2 号"]},
 		"invoiceTitle":"合成参与方二号","invoiceTitleLanguage":"zh-Hans",
 		"contacts":[{"name":"林悦","email":"finance@example.invalid","purposes":["FINANCE"],"primaryFor":["FINANCE"]}],
@@ -36,9 +38,15 @@ func TestOperatorRegistryIntakeTranslatesBusinessPartyProfile(t *testing.T) {
 		parts.Invoicing == nil || len(parts.Contacts) != 1 || len(parts.BankAccounts) != 1 {
 		t.Fatalf("command = %+v", command)
 	}
+	// 服务类型照词表次序落进命令，不照载荷里的先后。
+	if got := domain.PartyServiceCategoryStrings(parts.ServiceCategories); !reflect.DeepEqual(got, []string{"END_TO_END", "CUSTOMS_BROKERAGE"}) {
+		t.Fatalf("serviceCategories = %v", got)
+	}
 	for name, fields := range map[string]string{
 		"带了租户":      `"tenantId":"x",`,
 		"名称语言不成立":   `"names":[{"language":"english!","name":"x"}],`,
+		"服务类型不在词表":  `"serviceCategories":["FREIGHT"],`,
+		"服务类型重复":    `"serviceCategories":["LAST_MILE","LAST_MILE"],`,
 		"没主抬头带语言版本": `"invoiceTitles":[{"language":"en","title":"x"}],`,
 		"币种不在目录":    `"bankAccounts":[{"holderName":"a","bankName":"b","accountNumber":"1","currency":"XXX"}],`,
 		"未知键":       `"representative":{"kind":"LEGAL_REPRESENTATIVE","name":"x"},`,
@@ -86,7 +94,10 @@ func partyProfileAt(t *testing.T, revision int, effectiveFrom time.Time, parts d
 // Covers: 读口交全部修订，此刻有效的是生效时点不晚于此刻里修订号最大的那一笔；没有一笔生效时那一格缺席。
 func TestBusinessPartyProfileRevisionsEndpointAnswersTheEffectiveRevision(t *testing.T) {
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	names := domain.BusinessPartyProfileParts{Names: []domain.LocalizedPartyName{{Language: "en", Name: "SYN"}}}
+	names := domain.BusinessPartyProfileParts{
+		Names:             []domain.LocalizedPartyName{{Language: "en", Name: "SYN"}},
+		ServiceCategories: []domain.PartyServiceCategory{domain.AirLinehaulService, domain.WarehousingService},
+	}
 	serve := func(rows []ports.RecordedBusinessPartyProfileRevision) map[string]json.RawMessage {
 		recorder := httptest.NewRecorder()
 		commercialhttp.NewQueryBusinessPartyProfileRevisionsEndpoint(intakeDouble{query: catalogueQuery(t)}, partyProfileHistoryDouble{rows: rows}, func() time.Time { return now }).
@@ -118,6 +129,12 @@ func TestBusinessPartyProfileRevisionsEndpointAnswersTheEffectiveRevision(t *tes
 	}
 	if _, has := revisions[1]["names"]; has {
 		t.Fatal("空正文那一笔不该带 names")
+	}
+	if got := string(revisions[0]["serviceCategories"]); got != `["AIR_LINEHAUL","WAREHOUSING"]` {
+		t.Fatalf("serviceCategories = %s", got)
+	}
+	if _, has := revisions[1]["serviceCategories"]; has {
+		t.Fatal("空正文那一笔不该带 serviceCategories")
 	}
 	if string(revisions[1]["contacts"]) != "[]" || string(revisions[1]["invoicingRegistered"]) != "false" {
 		t.Fatalf("集合格总是数组、开票资料用显式布尔：%s %s", revisions[1]["contacts"], revisions[1]["invoicingRegistered"])

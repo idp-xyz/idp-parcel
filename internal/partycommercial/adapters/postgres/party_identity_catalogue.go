@@ -40,6 +40,9 @@ func identityNumbersText(alias string) string {
 //   - billed：它是某个未停用客户账户的所属客户参与方（客户角色的另一条）；
 //   - pinned：它被某个未停用的责任法人钉着（我方公司）。
 //
+// 服务类型取自参与方资料册此刻生效的那一版（生效时点不晚于 now() 的修订里修订号最大的，判据同
+// domain.EffectiveBusinessPartyProfileRevision），读它快照里的 serviceCategories；没有生效的资料、或那一版没登，是空数组。
+//
 // 「未停用」与 status 那一格同一句判据取反，时点同为 now()。先聚后连而不是逐行去探：探要对每个参与方扫一遍折叠出来的
 // 册，聚一遍之后是按标识的散列连接。类别照词表次序排，一项都没有时是只含无角色的一格，永不为空。
 var businessPartyListed = `WITH party AS (
@@ -85,6 +88,11 @@ var businessPartyListed = `WITH party AS (
         SELECT DISTINCT party_id
           FROM entity
          WHERE NOT (deactivated_at IS NOT NULL AND deactivated_at <= now())
+     ), profile AS (
+        SELECT DISTINCT ON (party_id) party_id, snapshot -> 'serviceCategories' AS services
+          FROM party_commercial.business_party_profile_revision
+         WHERE tenant_id = $1 AND effective_from <= now()
+         ORDER BY party_id, revision DESC
      ), listed AS (
         SELECT party.tenant_id, party.party_id, party.party_name,
                party.revision, party.basis_ref, party.effective_from,
@@ -110,6 +118,10 @@ var businessPartyListed = `WITH party AS (
                            SELECT '` + string(domain.OurCompanyCategory) + `' WHERE pinned.party_id IS NOT NULL
                           ) AS found
                ), ARRAY['` + string(domain.NoRoleCategory) + `']) AS categories,
+               COALESCE((
+                   SELECT array_agg(entry.word ORDER BY array_position(` + partyServiceCategoryWordsSQL + `, entry.word))
+                     FROM jsonb_array_elements_text(profile.services) AS entry(word)
+               ), ARRAY[]::text[]) AS service_categories,
                COALESCE(held.live, 0) AS held_live, COALESCE(held.candidate, 0) AS held_candidate,
                COALESCE(faced.live, 0) AS faced_live, COALESCE(faced.candidate, 0) AS faced_candidate
           FROM party
@@ -117,20 +129,26 @@ var businessPartyListed = `WITH party AS (
           LEFT JOIN faced ON faced.party_id = party.party_id
           LEFT JOIN billed ON billed.party_id = party.party_id
           LEFT JOIN pinned ON pinned.party_id = party.party_id
+          LEFT JOIN profile ON profile.party_id = party.party_id
      )`
 
 // partyCategoryWordsSQL 是类别词表写成的 SQL 文本数组字面量，只给上面那一句按词表次序排类别用。词取自领域的
 // domain.PartyCategoryWords——全大写加下划线的常量，不含引号，直接拼进语句。
 var partyCategoryWordsSQL = "ARRAY['" + strings.Join(domain.PartyCategoryWords(), "','") + "']"
 
+// partyServiceCategoryWordsSQL 是服务类型词表写成的 SQL 文本数组字面量，用法与拼法同 partyCategoryWordsSQL。
+var partyServiceCategoryWordsSQL = "ARRAY['" + strings.Join(domain.PartyServiceCategoryWords(), "','") + "']"
+
 // businessPartyRead：q 覆盖参与方号、名称与行上的识别信息（终身注册号、外部编码），即管理台检索的那几格。
 var businessPartyRead = catalogueRead[ports.BusinessPartyRow]{
 	binding: ports.BusinessPartyPages.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"registeredAt": "recorded_at", "effectiveFrom": "effective_from", "partyId": "party_id"},
 		Identity: []string{"party_id"},
-		Filters:  map[string]string{"status": "status", "categories": "categories"},
-		// 类别是多值维：一行的类别里有所给的任一个值即匹配（ADR-0378 决定四）。
-		MultiValued: []string{"categories"},
+		Filters: map[string]string{
+			"status": "status", "categories": "categories", "serviceCategories": "service_categories",
+		},
+		// 类别与服务类型是多值维：一行的值里有所给的任一个即匹配（ADR-0378 决定四）。
+		MultiValued: []string{"categories", "serviceCategories"},
 		Keyword:     []string{"party_id", "party_name", "registration_numbers", "external_codes"},
 	}),
 	listed: businessPartyListed,
@@ -139,7 +157,7 @@ var businessPartyRead = catalogueRead[ports.BusinessPartyRow]{
 		        deactivated_at, deactivation_basis, recorded_at,
 		        registration_country, lifetime_registration_numbers,
 		        identity_correction_basis, external_references, status,
-		        categories, held_live, held_candidate, faced_live, faced_candidate`,
+		        categories, service_categories, held_live, held_candidate, faced_live, faced_candidate`,
 	scan:     scanBusinessParty,
 	position: businessPartyPosition,
 }
@@ -166,7 +184,7 @@ func scanBusinessParty(rows pgx.Rows) (ports.BusinessPartyRow, error) {
 		&identification.country, &identification.numbers,
 		&identification.correction, &identification.references,
 		&row.Status,
-		&row.Categories,
+		&row.Categories, &row.ServiceCategories,
 		&row.RelationshipCounts.AsHolder.Live, &row.RelationshipCounts.AsHolder.Candidate,
 		&row.RelationshipCounts.AsCounterparty.Live, &row.RelationshipCounts.AsCounterparty.Candidate,
 	); err != nil {

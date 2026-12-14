@@ -7,6 +7,7 @@
  */
 export const profileEditSections = [
   { id: 'names-addresses', label: '名称与地址' },
+  { id: 'service-categories', label: '服务类型' },
   { id: 'invoicing', label: '税务与开票' },
   { id: 'bank-accounts', label: '收款账户' },
   { id: 'contacts', label: '联系人' },

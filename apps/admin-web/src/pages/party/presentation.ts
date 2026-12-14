@@ -203,6 +203,63 @@ export const partyRoleLabels = {
 
 export type PartyRoleCode = keyof typeof partyRoleLabels;
 
+/**
+ * 服务类型封闭集（domain PartyServiceCategory），键的次序就是词表次序：我们向这家单位买的是哪一类服务。它是供应商目录上的
+ * 分类，只给名录筛选与找人用——某一件包裹的某一段实际由谁承运，由运输履约按段判，不读这一格。
+ */
+export const partyServiceCategoryLabels = {
+  END_TO_END: '全程服务',
+  EXPRESS_POSTAL: '快递与邮政',
+  AIR_LINEHAUL: '空运干线',
+  OCEAN_LINEHAUL: '海运干线',
+  ROAD_LINEHAUL: '陆运干线',
+  RAIL_LINEHAUL: '铁路干线',
+  PICKUP_DRAYAGE: '揽收与短驳',
+  LAST_MILE: '末端派送',
+  CUSTOMS_BROKERAGE: '报关清关',
+  WAREHOUSING: '仓储',
+  CHANNEL_PROVIDER: '渠道商',
+  INSURANCE: '保险',
+  OTHER: '其他',
+} as const satisfies Record<string, string>;
+
+export type PartyServiceCategoryCode = keyof typeof partyServiceCategoryLabels;
+
+/** 勾选时每一项下面那句话：说清这一项与相邻几项怎么分，免得一家单位被勾成它不单卖的东西。 */
+export const partyServiceCategoryHints: Record<PartyServiceCategoryCode, string> = {
+  END_TO_END: '门到门、专线小包，一家对整票负责（一票到底）',
+  EXPRESS_POSTAL: '快递公司与邮政，自有网络从收寄到投递',
+  AIR_LINEHAUL: '航空公司或空运代理的干线运力',
+  OCEAN_LINEHAUL: '船公司或海运代理的干线运力',
+  ROAD_LINEHAUL: '卡车干线、跨境陆运',
+  RAIL_LINEHAUL: '班列等铁路运力',
+  PICKUP_DRAYAGE: '上门揽收、拖车、短途转运',
+  LAST_MILE: '只做目的地派送',
+  CUSTOMS_BROKERAGE: '报关行、清关代理',
+  WAREHOUSING: '仓库与海外仓',
+  CHANNEL_PROVIDER: '用自己的账号转卖承运商的服务',
+  INSURANCE: '货运保险',
+  OTHER: '上面都不是',
+};
+
+export const partyServiceCategoryCodes = Object.keys(partyServiceCategoryLabels) as PartyServiceCategoryCode[];
+
+/** 一组服务类型写成一行字（名录行、右栏）：照词表次序，顿号隔开；一项没有为空串。 */
+export function serviceCategoriesText(codes: readonly string[] | undefined): string {
+  return orderedServiceCategories(codes ?? [])
+    .map((code) => labelOf(partyServiceCategoryLabels, code))
+    .join('、');
+}
+
+/** 照词表次序排一组服务类型；词表外的词（后端先发了新词、页面还没跟上）排在最后、原样留着。 */
+export function orderedServiceCategories(codes: readonly string[]): string[] {
+  const rank = (code: string) => {
+    const index = (partyServiceCategoryCodes as string[]).indexOf(code);
+    return index < 0 ? partyServiceCategoryCodes.length : index;
+  };
+  return [...new Set(codes)].sort((left, right) => rank(left) - rank(right));
+}
+
 // 外部系统编码的用途封闭集（domain ExternalReferencePurpose，ADR-0367 决定三）：说这个码是对方系统里哪一本主档的码。
 export const externalReferencePurposeLabels = {
   CUSTOMER: '客户编码',
