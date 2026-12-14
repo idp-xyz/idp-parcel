@@ -71,7 +71,7 @@ function ProfileSummary({
       {status.tone !== 'good' ? (
         <p className="mt-1 type-value leading-6 text-idpxyz-breadcrumb">{status.description}</p>
       ) : null}
-      <LegalEntityProfileContent content={effective} includeContacts={false} typeNameOf={typeNameOf} onEdit={onEdit} editing={editing} onEditEnd={onEditEnd} />
+      <LegalEntityProfileContent content={effective} legalEntityId={body.legalEntityId} includeContacts={false} typeNameOf={typeNameOf} onEdit={onEdit} editing={editing} onEditEnd={onEditEnd} />
       <TechnicalDetails
         title="资料来源"
         className="mt-4"

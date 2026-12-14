@@ -45,11 +45,15 @@ type legalEntityProfileItemDocument struct {
 	CorrespondenceAddress  *legalEntityProfileAddressDocument    `json:"correspondenceAddress,omitempty"`
 	BankAccounts           []pcdomain.LegalEntityBankAccount     `json:"bankAccounts,omitempty"`
 	Channels               *pcdomain.ProfileChannels             `json:"channels,omitempty"`
+	CompanyFacts           *pcdomain.LegalEntityCompanyFacts     `json:"companyFacts,omitempty"`
+	Logo                   *pcdomain.ProfileLogo                 `json:"logo,omitempty"`
 }
 
+// city、subdivision、postalCode 三格内嵌，都可缺。
 type legalEntityProfileAddressDocument struct {
 	Country string   `json:"country"`
 	Lines   []string `json:"lines"`
+	pcdomain.AddressParts
 }
 
 // CountryCode 点名发号的国家 / 地区；缺席即法人自己的注册国家 / 地区。
@@ -57,6 +61,8 @@ type legalEntityProfileTaxNumberDocument struct {
 	CountryCode string `json:"countryCode,omitempty"`
 	TypeCode    string `json:"typeCode"`
 	Number      string `json:"number"`
+	// ValidUntil 是有效期的最后一天（YYYY-MM-DD）；缺席即长期有效。
+	ValidUntil string `json:"validUntil,omitempty"`
 }
 
 type legalEntityProfileContactDocument struct {
@@ -133,7 +139,7 @@ func legalEntityProfileCommandFrom(
 	if err != nil {
 		return none, err
 	}
-	address, err := pcdomain.NewRegisteredAddress(country, item.RegisteredAddress.Lines)
+	address, err := pcdomain.NewRegisteredAddressWithParts(country, item.RegisteredAddress.Lines, item.RegisteredAddress.AddressParts)
 	if err != nil {
 		return none, err
 	}
@@ -154,6 +160,9 @@ func legalEntityProfileCommandFrom(
 			if issuing, err = pcdomain.NewRegistrationCountryCode(number.CountryCode); err == nil {
 				tax, err = pcdomain.NewTaxRegistrationNumberIn(issuing, typeCode, value)
 			}
+		}
+		if err == nil && number.ValidUntil != "" {
+			tax, err = tax.WithValidUntil(number.ValidUntil)
 		}
 		if err != nil {
 			return none, err
@@ -210,7 +219,7 @@ func legalEntityProfileCommandFrom(
 		if err != nil {
 			return none, err
 		}
-		address, err := pcdomain.NewRegisteredAddress(country, entry.raw.Lines)
+		address, err := pcdomain.NewRegisteredAddressWithParts(country, entry.raw.Lines, entry.raw.AddressParts)
 		if err != nil {
 			return none, err
 		}
@@ -225,6 +234,13 @@ func legalEntityProfileCommandFrom(
 	}
 	supplement.BankAccounts = accounts
 	supplement.Channels = item.Channels
+	if supplement.CompanyFacts, err = pcdomain.NewLegalEntityCompanyFacts(item.CompanyFacts); err != nil {
+		return none, err
+	}
+	if err := pcdomain.RegisteredCapitalCurrencyInCatalogue(supplement.CompanyFacts); err != nil {
+		return none, fmt.Errorf("companyFacts.registeredCapital：%w", err)
+	}
+	supplement.Logo = item.Logo
 	return pcapplication.RegisterLegalEntityProfileCommand{
 		Tenant:        tenant,
 		Entity:        entity,

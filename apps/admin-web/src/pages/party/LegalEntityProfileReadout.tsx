@@ -3,7 +3,9 @@ import type { LucideIcon } from 'lucide-react';
 import type { RegisteredAddressRecord } from './api';
 import { countryLabel } from '../refdata-names';
 import { useRefdataNames } from '../use-refdata-names';
-import { CopyAside } from './detail-primitives';
+import { CopyAside, RefText } from './detail-primitives';
+import { localDateOf, validityNote, validityStateOf } from './license-validity';
+import { statusToneText } from '../../components/status-tone';
 import { addressCopyText, addressLinesOf, glueBracketGroups } from './legal-entity-profile';
 import './legal-entity-profile-readout.css';
 
@@ -180,5 +182,25 @@ export function ProfileReadoutPairs({
         </Fragment>
       ))}
     </dl>
+  );
+}
+
+/**
+ * 监管登记号那一格的值：号（点击即复制），标了有效期的跟「有效期至 …」，快到期与已过期的再跟一句带语气色的话。
+ * 公司主体与往来单位的读出共用这一份。
+ */
+export function TaxNumberValue({ number, typeName, validUntil }: { number: string; typeName: string; validUntil?: string }) {
+  const validity = validityStateOf(validUntil, localDateOf(new Date()));
+  const due = validityNote(validity);
+  return (
+    <>
+      <RefText value={number} name={typeName} />
+      {validUntil ? (
+        <span className="ml-2 whitespace-nowrap font-sans type-body text-idpxyz-breadcrumb">
+          有效期至 {validUntil}
+          {due ? <span className={`ml-1.5 font-medium ${validity.kind === 'expired' ? statusToneText.danger : statusToneText.warning}`}>{due}</span> : null}
+        </span>
+      ) : null}
+    </>
   );
 }

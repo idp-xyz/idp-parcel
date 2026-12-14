@@ -25,6 +25,8 @@ func NewLegalEntityProfileBasisReference(value string) (LegalEntityProfileBasisR
 type RegisteredAddress struct {
 	country RegistrationCountryCode
 	lines   []string
+	// parts 是单列的城市、省州与邮编（NewRegisteredAddressWithParts）；零值即没填。
+	parts AddressParts
 }
 
 func NewRegisteredAddress(country RegistrationCountryCode, lines []string) (RegisteredAddress, error) {
@@ -70,6 +72,8 @@ type TaxRegistrationNumber struct {
 	country  RegistrationCountryCode
 	typeCode RegistrationNumberTypeCode
 	number   RegistrationNumber
+	// validUntil 是有效期的最后一天（WithValidUntil）；空串即长期有效。
+	validUntil string
 }
 
 func NewTaxRegistrationNumber(
@@ -353,6 +357,8 @@ func NewLegalEntityProfileRevision(
 		return LegalEntityProfileRevision{}, fmt.Errorf("%w: effective-from is required", ErrInvalidLegalEntityProfile)
 	case !content.valid():
 		return LegalEntityProfileRevision{}, fmt.Errorf("%w: content is incomplete", ErrInvalidLegalEntityProfile)
+	case content.supplement.CompanyFacts != nil && content.supplement.CompanyFacts.ParentLegalEntityID == entity.String():
+		return LegalEntityProfileRevision{}, fmt.Errorf("%w: a legal entity cannot be its own parent", ErrInvalidLegalEntityProfile)
 	}
 	return LegalEntityProfileRevision{
 		tenant:        tenant,

@@ -25,6 +25,15 @@ type LegalEntityBankAccount struct {
 	BankAddress   string `json:"bankAddress,omitempty"`
 	Currency      string `json:"currency"`
 	Note          string `json:"note,omitempty"`
+	// ClearingCode 是境内清算用的行号：中国的联行号（CNAPS）、美国的 ABA、英国的 Sort Code、澳大利亚的 BSB。境内汇款
+	// 认它不认 SWIFT；哪一种由开户行所在地定，这里不分格、不判形状。
+	ClearingCode string `json:"clearingCode,omitempty"`
+	// 中间行是跨境汇款经手的代理行：收款行在汇款币种的清算地没有账户时，汇款方要照着它填。
+	IntermediaryBankName  string `json:"intermediaryBankName,omitempty"`
+	IntermediarySwiftCode string `json:"intermediarySwiftCode,omitempty"`
+	// DefaultForCurrency 标这个账户是它那个币种的默认收款账户：同一币种登了几个账户时，开单方不必猜印哪一个。
+	// 一个币种至多一个默认；一个都没标时开单方取该币种登记次序里的第一个。
+	DefaultForCurrency bool `json:"defaultForCurrency,omitempty"`
 }
 
 // 币种只锁 ISO 4217 的形状：构造门同时是快照重建门，目录随发版变，重建不能因目录更新读不出已在册的行
@@ -50,6 +59,9 @@ func NewLegalEntityBankAccounts(values []LegalEntityBankAccount) ([]LegalEntityB
 		account.BankAddress = strings.TrimSpace(account.BankAddress)
 		account.Currency = strings.TrimSpace(account.Currency)
 		account.Note = strings.TrimSpace(account.Note)
+		account.ClearingCode = strings.TrimSpace(account.ClearingCode)
+		account.IntermediaryBankName = strings.TrimSpace(account.IntermediaryBankName)
+		account.IntermediarySwiftCode = strings.TrimSpace(account.IntermediarySwiftCode)
 		if account.HolderName == "" || account.BankName == "" || account.AccountNumber == "" {
 			return nil, fmt.Errorf("%w: bank account needs a holder name, a bank name and an account number", ErrInvalidLegalEntityProfile)
 		}
@@ -59,6 +71,9 @@ func NewLegalEntityBankAccounts(values []LegalEntityBankAccount) ([]LegalEntityB
 		for _, previous := range result[:i] {
 			if previous.Currency == account.Currency && previous.AccountNumber == account.AccountNumber {
 				return nil, fmt.Errorf("%w: duplicate bank account %s %s", ErrInvalidLegalEntityProfile, account.Currency, account.AccountNumber)
+			}
+			if previous.Currency == account.Currency && previous.DefaultForCurrency && account.DefaultForCurrency {
+				return nil, fmt.Errorf("%w: more than one default bank account for %s", ErrInvalidLegalEntityProfile, account.Currency)
 			}
 		}
 	}

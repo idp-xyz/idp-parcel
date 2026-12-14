@@ -66,7 +66,7 @@ import { useLegalEntityRead } from './legal-entity-reads';
 const info = moduleInfoById['group-legal-entities'];
 const kind = 'legal-entity-profile';
 // 编辑态下联系人那一组落到联系人分区（票 company-subject-section-edit/04），其余四组留在概要分区。
-const groupsOutsideContacts = ['representative', 'addresses', 'invoicing', 'bankAccounts'] as const;
+const groupsOutsideContacts = ['company', 'representative', 'addresses', 'invoicing', 'bankAccounts'] as const;
 const contactsOnly = ['contacts'] as const;
 const note = 'mt-1 type-body text-idpxyz-breadcrumb';
 // 资料表单收在高级组里的那一格；组里有问题时组一律展开。
@@ -404,6 +404,7 @@ function ProfileRegistrationForm({
                 <li>没填开票抬头的那一版生效后，开票会因「资料不全」被拒。</li>
               </ul>
 
+              <FormGroupNav />
               <LegalEntityProfileFields
                 draft={draft}
                 patch={patch}
@@ -717,5 +718,49 @@ function ResolutionAnswer({
       ) : null}
       {effective ? <LegalEntityProfileContent content={effective} typeNameOf={typeNameOf} /> : null}
     </div>
+  );
+}
+
+/** 整版表单里各组的标题，照表单从上到下的次序；与 FormGroup 写在 `data-form-group` 上的是同一个词。 */
+const formGroupTitles = ['公司概况', '代表人 / 负责人', '地址', '公司联系方式', '税务与开票', '收款账户', '联系人', '这次更新'] as const;
+
+/**
+ * 把一组格滚到它所在的滚动容器顶上，让出吸顶的两条（页面的锚点栏与这条导航）。只动最近的那个滚动容器：scrollIntoView
+ * 会连外层一起滚，矮窗口里把页头也带出了视野。
+ */
+function scrollToFormGroup(title: string): void {
+  const target = document.querySelector(`[data-form-group="${title}"]`);
+  if (!target) return;
+  let container = target.parentElement;
+  while (container && !/(auto|scroll)/.test(getComputedStyle(container).overflowY)) container = container.parentElement;
+  if (!container) return;
+  const top = target.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 96;
+  container.scrollTo({ top, behavior: 'smooth' });
+}
+
+/**
+ * 整版表单的分区导航：表单有两屏多长，一栏到底。这一条吸在顶上，点哪一组滚到哪一组；页面上此刻没有的组（联系人另有分区、
+ * 调用方不摆时）点了不动，所以只列找得到的。
+ */
+function FormGroupNav() {
+  const [present, setPresent] = useState<readonly string[]>([]);
+  useEffect(() => {
+    setPresent(formGroupTitles.filter((title) => document.querySelector(`[data-form-group="${title}"]`) !== null));
+  }, []);
+  if (present.length === 0) return null;
+  return (
+    <nav aria-label="表单分区" className="sticky top-8 z-10 -mx-1 flex flex-wrap items-center gap-1 border-b border-idpxyz-border bg-idpxyz-bg px-1 pb-1.5 pt-3">
+      <span className="mr-1 type-body text-idpxyz-breadcrumb">跳到</span>
+      {present.map((title) => (
+        <button
+          key={title}
+          type="button"
+          className="rounded px-2 py-0.5 type-body text-idpxyz-text hover:bg-idpxyz-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-idpxyz-accent"
+          onClick={() => scrollToFormGroup(title)}
+        >
+          {title}
+        </button>
+      ))}
+    </nav>
   );
 }

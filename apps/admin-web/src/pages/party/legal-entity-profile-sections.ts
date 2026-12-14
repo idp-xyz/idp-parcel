@@ -2,14 +2,14 @@
 // 服务端只收整版资料（CONTEXT「法人资料」：资料链不可覆盖），分区只是界面上的分区：提交仍是「此刻的当前版 + 这一组
 // 的改动」拼成的整版新资料。本文件是纯判读——分区表、路径归属、新行、来源单据的自动写法——node:test 钉着；组件只摆。
 
-import type { LegalEntityProfileDraft, ProfileMissingField } from './legal-entity-profile';
+import { emptyBankAccountDraft, type LegalEntityProfileDraft, type ProfileMissingField } from './legal-entity-profile';
 import type { ProfileChangeKind, ProfileComparison } from './legal-entity-profile-history';
 
-/** 四个分区，与读出的四张卡（LegalEntityProfileContent）一一对应。 */
-export type ProfileSectionId = 'representativeAndAddresses' | 'invoicing' | 'bankAccounts' | 'contacts';
+/** 分区，与读出的卡（LegalEntityProfileContent）一一对应。 */
+export type ProfileSectionId = 'company' | 'representativeAndAddresses' | 'invoicing' | 'bankAccounts' | 'contacts';
 
-/** 表单里的五组格（LegalEntityProfileFields 的 FormGroup）；读出的「代表人、地址与联系方式」一张卡对应前两组。 */
-export type ProfileFieldGroupId = 'representative' | 'addresses' | 'invoicing' | 'bankAccounts' | 'contacts';
+/** 表单里的各组格（LegalEntityProfileFields 的 FormGroup）；读出的「代表人、地址与联系方式」一张卡对应其中两组。 */
+export type ProfileFieldGroupId = 'company' | 'representative' | 'addresses' | 'invoicing' | 'bankAccounts' | 'contacts';
 
 export interface ProfileSection {
   id: ProfileSectionId;
@@ -28,6 +28,13 @@ export interface ProfileSection {
 }
 
 export const profileSections: Record<ProfileSectionId, ProfileSection> = {
+  company: {
+    id: 'company',
+    title: '公司概况',
+    groups: ['company'],
+    pathPrefixes: ['profiles[0].companyFacts', 'profiles[0].logo'],
+    changeGroups: ['公司概况'],
+  },
   representativeAndAddresses: {
     id: 'representativeAndAddresses',
     title: '代表人、地址与联系方式',
@@ -118,7 +125,7 @@ export function draftWithNewRow(
         ...draft,
         bankAccounts: [
           ...draft.bankAccounts,
-          { label: '', holderName: '', bankName: '', accountNumber: '', swiftCode: '', bankAddress: '', currency: '', note: '' },
+          { ...emptyBankAccountDraft },
         ],
       },
       focusPath: section.list.focusPath(index),

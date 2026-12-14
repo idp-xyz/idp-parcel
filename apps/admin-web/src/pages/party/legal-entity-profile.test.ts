@@ -5,7 +5,10 @@ import { compareLegalEntityProfiles } from './legal-entity-profile-history';
 import {
   addressCopyText,
   addressLinesOf,
+  addressLocalityLine,
   addressText,
+  capitalAmountOf,
+  groupedAmount,
   emptyLegalEntityProfileDraft,
   glueBracketGroups,
   invoiceTitleRowsOf,
@@ -134,8 +137,8 @@ test('草稿组成载荷：一项、各格去空白、可缺键按填没填', ()
         addressCountry: ' CN ',
         addressLines: ' SYN 地址一行 \n\n SYN 地址二行 ',
         taxNumbers: [
-          { country: '', typeCode: ' SYN-VAT ', number: ' 123 ' },
-          { country: '', typeCode: '', number: ' ' },
+          { country: '', typeCode: ' SYN-VAT ', number: ' 123 ', validUntil: '' },
+          { country: '', typeCode: '', number: ' ', validUntil: '' },
         ],
         invoiceTitle: ' SYN 开票抬头 ',
         contacts: [
@@ -186,8 +189,8 @@ test('本地只报编码层问题', () => {
         effectiveFrom: 'someday',
         addressCountry: 'NOT-A-COUNTRY',
         taxNumbers: [
-          { country: '', typeCode: 'SYN-VAT', number: '' },
-          { country: '', typeCode: 'SYN-GST', number: '9' },
+          { country: '', typeCode: 'SYN-VAT', number: '', validUntil: '' },
+          { country: '', typeCode: 'SYN-GST', number: '9', validUntil: '' },
         ],
       }),
       'UTC',
@@ -360,7 +363,7 @@ test('草稿折成资料内容与基线比：不动无差异、改一格列一�
   const typeNameOf = (country: string, typeCode: string, layer?: string) => (country === 'CN' && typeCode === 'SYN-CN-TAX' && layer === 'PROFILE' ? 'SYN 税号' : undefined);
   const taxChanged = compareLegalEntityProfiles(
     base,
-    profileComparisonContentOf({ ...untouched, taxNumbers: [{ country: '', typeCode: 'SYN-CN-TAX', number: 'SYN-CN-TAX-0102' }, { country: '', typeCode: 'SYN-OTHER', number: '9' }] }, 'UTC'),
+    profileComparisonContentOf({ ...untouched, taxNumbers: [{ country: '', typeCode: 'SYN-CN-TAX', number: 'SYN-CN-TAX-0102', validUntil: '' }, { country: '', typeCode: 'SYN-OTHER', number: '9', validUntil: '' }] }, 'UTC'),
     typeNameOf,
   );
   deepEqual(
@@ -426,12 +429,12 @@ test('收款账户：带入与再保存保全、缺项按格点名、重复先�
     invoicingRegistered: true,
     invoiceTitle: 'SYN 抬头',
     bankAccounts: [
-      { label: '人民币对公', holderName: 'SYN 户名', bankName: 'SYN 银行', accountNumber: 'SYN-CNY-01', swiftCode: 'SYNBCNBJ', bankAddress: 'SYN 地址', currency: 'CNY', note: 'SYN 备注' },
+      { label: '人民币对公', holderName: 'SYN 户名', bankName: 'SYN 银行', accountNumber: 'SYN-CNY-01', swiftCode: 'SYNBCNBJ', bankAddress: 'SYN 地址', currency: 'CNY', note: 'SYN 备注', clearingCode: 'SYN-CLEAR-01', intermediaryBankName: 'SYN 代理行', intermediarySwiftCode: 'SYNBUS33', defaultForCurrency: true },
       { holderName: 'SYN Holder', bankName: 'SYN Bank', accountNumber: 'SYN-USD-01', currency: 'USD' },
     ],
   });
   const content = profileDraftContentOf(source);
-  deepEqual(content.bankAccounts[1], { label: '', holderName: 'SYN Holder', bankName: 'SYN Bank', accountNumber: 'SYN-USD-01', swiftCode: '', bankAddress: '', currency: 'USD', note: '' });
+  deepEqual(content.bankAccounts[1], { label: '', holderName: 'SYN Holder', bankName: 'SYN Bank', accountNumber: 'SYN-USD-01', swiftCode: '', bankAddress: '', currency: 'USD', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: false });
   const payload = legalEntityProfilePayloadOf(draft(content), 'UTC').profiles[0];
   deepEqual(payload.bankAccounts, source.bankAccounts);
   deepEqual(profileComparisonContentOf(draft(content), 'UTC').bankAccounts, source.bankAccounts);
@@ -440,8 +443,8 @@ test('收款账户：带入与再保存保全、缺项按格点名、重复先�
 
   const trimmed = legalEntityProfilePayloadOf(
     draft({ bankAccounts: [
-      { label: ' ', holderName: ' SYN 户名 ', bankName: ' SYN 银行 ', accountNumber: ' SYN-CNY-02 ', swiftCode: '', bankAddress: ' ', currency: ' CNY ', note: '' },
-      { label: '', holderName: '', bankName: '', accountNumber: '', swiftCode: '', bankAddress: '', currency: '', note: '' },
+      { label: ' ', holderName: ' SYN 户名 ', bankName: ' SYN 银行 ', accountNumber: ' SYN-CNY-02 ', swiftCode: '', bankAddress: ' ', currency: ' CNY ', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: false },
+      { label: '', holderName: '', bankName: '', accountNumber: '', swiftCode: '', bankAddress: '', currency: '', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: false },
     ] }),
     'UTC',
   ).profiles[0];
@@ -452,8 +455,8 @@ test('收款账户：带入与再保存保全、缺项按格点名、重复先�
   const half = draft({
     addressCountry: 'CN', addressLines: 'SYN 地址',
     bankAccounts: [
-      { label: '', holderName: 'SYN 户名', bankName: '', accountNumber: 'SYN-01', swiftCode: '', bankAddress: '', currency: '', note: '' },
-      { label: '', holderName: '', bankName: '', accountNumber: '', swiftCode: '', bankAddress: '', currency: '', note: '' },
+      { label: '', holderName: 'SYN 户名', bankName: '', accountNumber: 'SYN-01', swiftCode: '', bankAddress: '', currency: '', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: false },
+      { label: '', holderName: '', bankName: '', accountNumber: '', swiftCode: '', bankAddress: '', currency: '', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: false },
     ],
   });
   deepEqual(legalEntityProfileMissingFields(half), [
@@ -467,9 +470,9 @@ test('收款账户：带入与再保存保全、缺项按格点名、重复先�
   deepEqual(legalEntityProfileLocalProblems(half, 'UTC'), {});
   const duplicated = legalEntityProfileLocalProblems(
     draft({ bankAccounts: [
-      { label: '', holderName: 'A', bankName: 'B', accountNumber: 'SYN-01', swiftCode: '', bankAddress: '', currency: 'CNY', note: '' },
-      { label: '', holderName: 'A', bankName: 'B', accountNumber: 'SYN-01', swiftCode: '', bankAddress: '', currency: 'USD', note: '' },
-      { label: '', holderName: 'C', bankName: 'D', accountNumber: ' SYN-01 ', swiftCode: '', bankAddress: '', currency: ' CNY', note: '' },
+      { label: '', holderName: 'A', bankName: 'B', accountNumber: 'SYN-01', swiftCode: '', bankAddress: '', currency: 'CNY', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: false },
+      { label: '', holderName: 'A', bankName: 'B', accountNumber: 'SYN-01', swiftCode: '', bankAddress: '', currency: 'USD', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: false },
+      { label: '', holderName: 'C', bankName: 'D', accountNumber: ' SYN-01 ', swiftCode: '', bankAddress: '', currency: ' CNY', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: false },
     ] }),
     'UTC',
   );
@@ -566,9 +569,9 @@ test('监管登记号的发号国家 / 地区：别国的带键，留空或与�
       addressCountry: 'CN',
       addressLines: 'SYN 地址',
       taxNumbers: [
-        { country: '', typeCode: 'SYN-TAX', number: 'SYN-0001' },
-        { country: ' CN ', typeCode: 'SYN-CUSTOMS', number: 'SYN-0002' },
-        { country: 'DE', typeCode: 'SYN-EORI', number: 'SYN-0003' },
+        { country: '', typeCode: 'SYN-TAX', number: 'SYN-0001', validUntil: '' },
+        { country: ' CN ', typeCode: 'SYN-CUSTOMS', number: 'SYN-0002', validUntil: '' },
+        { country: 'DE', typeCode: 'SYN-EORI', number: 'SYN-0003', validUntil: '' },
       ],
     }),
     'Asia/Shanghai',
@@ -580,9 +583,9 @@ test('监管登记号的发号国家 / 地区：别国的带键，留空或与�
   ]);
   const prefilled = profileDraftContentOf(revision({ taxRegistrationNumbers: item.taxRegistrationNumbers }));
   deepEqual(prefilled.taxNumbers, [
-    { country: '', typeCode: 'SYN-TAX', number: 'SYN-0001' },
-    { country: '', typeCode: 'SYN-CUSTOMS', number: 'SYN-0002' },
-    { country: 'DE', typeCode: 'SYN-EORI', number: 'SYN-0003' },
+    { country: '', typeCode: 'SYN-TAX', number: 'SYN-0001', validUntil: '' },
+    { country: '', typeCode: 'SYN-CUSTOMS', number: 'SYN-0002', validUntil: '' },
+    { country: 'DE', typeCode: 'SYN-EORI', number: 'SYN-0003', validUntil: '' },
   ]);
 });
 
@@ -610,4 +613,114 @@ test('版本比较：公司联系方式逐格列出，别国发的监管登记�
     ['公司联系方式', '公司电话', 'added', '+86 000 0000'],
     ['税务与开票', '监管登记号（税务 / 海关）', 'modified', 'DE SYN-EORI SYN-0003；SYN-TAX SYN-0001'],
   ]);
+});
+
+// Covers: 三种地址上单列的城市、省州、邮编填了才带键，带入再保存保全；读出把三格排成街道行之后的一行；只填了三格而没有
+// 国家与街道行的办公 / 通信地址本地先提。
+test('地址的城市、省州、邮编：填了才带键，带入再保存保全，读出另成一行', () => {
+  const source = revision({
+    registeredAddress: { country: 'CN', lines: ['SYN 路 1 号'], city: 'SYN 市', subdivision: '广东省', postalCode: '518000' },
+    officeAddress: { country: 'SG', lines: ['SYN Road 1'], postalCode: '018956' },
+  });
+  const content = profileDraftContentOf(source);
+  equal(content.addressCity, 'SYN 市');
+  equal(content.officePostalCode, '018956');
+  equal(content.correspondenceCity, '');
+  const payload = legalEntityProfilePayloadOf(draft(content), 'UTC').profiles[0];
+  deepEqual(payload.registeredAddress, source.registeredAddress);
+  deepEqual(payload.officeAddress, source.officeAddress);
+  equal('correspondenceAddress' in payload, false);
+  deepEqual(legalEntityProfilePayloadOf(draft({ addressCountry: 'CN', addressLines: 'SYN 路', addressPostalCode: ' 518000 ' }), 'UTC').profiles[0].registeredAddress, {
+    country: 'CN', lines: ['SYN 路'], postalCode: '518000',
+  });
+
+  equal(addressLocalityLine(source.registeredAddress), 'SYN 市 广东省 518000');
+  equal(addressLocalityLine({}), '');
+  deepEqual(addressLinesOf(source.registeredAddress), ['SYN 路 1 号', 'SYN 市 广东省 518000']);
+  equal(addressCopyText(source.registeredAddress, '中国'), 'SYN 路 1 号\nSYN 市 广东省 518000\n中国');
+  equal(addressText(source.officeAddress), 'SG · SYN Road 1 · 018956');
+
+  deepEqual(legalEntityProfileLocalProblems(draft({ addressCountry: 'CN', addressLines: 'SYN', officePostalCode: '018956' }), 'UTC'), {
+    'profiles[0].officeAddress': ['国家 / 地区与地址需要一起填写'],
+  });
+});
+
+// Covers: 监管登记号的有效期与收款账户的默认标记进载荷、带入保全；同一币种勾了两个默认本地先提；只勾了默认别的都空的行不送；
+// 给了今天才提证照到期，过期的排在前面。
+test('证照有效期与默认收款账户：进载荷、带入保全、两个默认先提、到期进维护提示', () => {
+  const source = revision({
+    taxRegistrationNumbers: [
+      { typeCode: 'SYN-AEO', number: 'SYN-AEO-0001', validUntil: '2026-12-20' },
+      { typeCode: 'SYN-TAX', number: 'SYN-TAX-0001' },
+      { typeCode: 'SYN-LIC', number: 'SYN-LIC-0001', validUntil: '2026-11-30' },
+    ],
+  });
+  const content = profileDraftContentOf(source);
+  equal(content.taxNumbers[0].validUntil, '2026-12-20');
+  equal(content.taxNumbers[1].validUntil, '');
+  deepEqual(legalEntityProfilePayloadOf(draft(content), 'UTC').profiles[0].taxRegistrationNumbers, source.taxRegistrationNumbers);
+
+  const account = { label: '', holderName: 'A', bankName: 'B', accountNumber: 'SYN-01', swiftCode: '', bankAddress: '', currency: 'USD', note: '', clearingCode: '', intermediaryBankName: '', intermediarySwiftCode: '', defaultForCurrency: true };
+  const blank = { ...account, holderName: '', bankName: '', accountNumber: '', currency: '' };
+  deepEqual(legalEntityProfilePayloadOf(draft({ bankAccounts: [account, blank] }), 'UTC').profiles[0].bankAccounts, [
+    { holderName: 'A', bankName: 'B', accountNumber: 'SYN-01', currency: 'USD', defaultForCurrency: true },
+  ]);
+  deepEqual(legalEntityProfileLocalProblems(draft({ bankAccounts: [account, { ...account, accountNumber: 'SYN-02' }, { ...account, accountNumber: 'SYN-03', currency: 'CNY' }] }), 'UTC'), {
+    'profiles[0].bankAccounts[1].defaultForCurrency': ['此币种已有默认账户，先取消那一个'],
+  });
+
+  equal(profileMaintenanceNotes(source).some((note) => note.includes('到期') || note.includes('过期')), false);
+  deepEqual(
+    profileMaintenanceNotes(source, { today: '2026-12-14', typeNameOf: (row) => (row.typeCode === 'SYN-AEO' ? '合成认证' : row.typeCode) }).slice(0, 2),
+    ['SYN-LIC SYN-LIC-0001 已过期 14 天（有效期至 2026-11-30）', '合成认证 SYN-AEO-0001 还有 6 天到期（有效期至 2026-12-20）'],
+  );
+});
+
+// Covers: 公司概况填了的格带键，都空整个键缺席；注册资本的千分位组载荷时去掉、金额与币种要成对、形状先提；上级公司不能是自己；
+// 公司标志带入再保存保全且不与来源共享；版本比较逐格列出。
+test('公司概况与公司标志：进载荷、带入保全、本地先提、版本比较逐格列出', () => {
+  const source = revision({
+    companyFacts: { legalForm: '有限责任公司', incorporationDate: '2019-07-01', registeredCapital: { amount: '5000000.00', currency: 'CNY' }, parentLegalEntityId: 'SYN-LE-HQ' },
+    logo: { mediaType: 'image/png', data: 'iVBORw0KGgo=' },
+  });
+  const content = profileDraftContentOf(source);
+  const payload = legalEntityProfilePayloadOf(draft(content), 'UTC').profiles[0];
+  deepEqual(payload.companyFacts, source.companyFacts);
+  deepEqual(payload.logo, source.logo);
+  content.logo!.data = 'AAAA';
+  equal(source.logo!.data, 'iVBORw0KGgo=');
+  const empty = legalEntityProfilePayloadOf(draft({}), 'UTC').profiles[0];
+  equal('companyFacts' in empty, false);
+  equal('logo' in empty, false);
+
+  equal(capitalAmountOf(' 5,000,000.50 '), '5000000.50');
+  equal(groupedAmount('5000000.50'), '5,000,000.50');
+  equal(groupedAmount('999'), '999');
+  equal(groupedAmount('不是数'), '不是数');
+  deepEqual(legalEntityProfilePayloadOf(draft({ capitalAmount: '5,000,000', capitalCurrency: 'CNY' }), 'UTC').profiles[0].companyFacts, {
+    registeredCapital: { amount: '5000000', currency: 'CNY' },
+  });
+
+  const base = { addressCountry: 'CN', addressLines: 'SYN' };
+  deepEqual(legalEntityProfileLocalProblems(draft({ ...base, capitalAmount: '100' }), 'UTC'), {
+    'profiles[0].companyFacts.registeredCapital': ['注册资本的金额与币种要一起填'],
+  });
+  deepEqual(legalEntityProfileLocalProblems(draft({ ...base, capitalAmount: '一百万', capitalCurrency: 'CNY' }), 'UTC'), {
+    'profiles[0].companyFacts.registeredCapital': ['金额填数字，至多四位小数，如 5,000,000 或 5000000.00'],
+  });
+  deepEqual(legalEntityProfileLocalProblems(draft({ ...base, parentLegalEntityId: ' SYN-LE-01 ' }), 'UTC'), {
+    'profiles[0].companyFacts.parentLegalEntityId': ['上级公司不能是这家公司自己'],
+  });
+
+  const changes = compareLegalEntityProfiles(revision({}), source).fields.filter((field) => field.group === '公司概况');
+  deepEqual(
+    changes.map((field) => [field.field, field.kind, field.after]),
+    [
+      ['法律形式', 'added', '有限责任公司'],
+      ['成立日期', 'added', '2019-07-01'],
+      ['注册资本', 'added', '5000000.00 CNY'],
+      ['上级公司', 'added', 'SYN-LE-HQ'],
+      ['公司标志', 'added', '已登记（12 字符）'],
+    ],
+  );
 });

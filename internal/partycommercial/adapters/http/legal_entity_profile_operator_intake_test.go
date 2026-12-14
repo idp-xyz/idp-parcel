@@ -140,3 +140,60 @@ func TestOperatorRegistryIntakeTranslatesIssuingCountriesAndChannels(t *testing.
 		}
 	}
 }
+
+// Covers: 资料登记口译出地址上单列的三格、监管登记号的有效期、收款账户的清算行号与默认标记、公司概况与公司标志；
+// 各格形状不对即 MALFORMED_REQUEST，注册资本的币种不在产品目录里也是。
+func TestOperatorRegistryIntakeTranslatesCompanyDetails(t *testing.T) {
+	intake := operatorIntake(t)
+	item := func(from, to string) string {
+		changed := strings.Replace(profileItem, from, to, 1)
+		if changed == profileItem {
+			t.Fatalf("用例自身写错：%q 不在基准项里", from)
+		}
+		return `{"profiles":[` + changed + `]}`
+	}
+	const title = `"invoiceTitle":"合成抬头"`
+	full := strings.NewReplacer(
+		`"lines":["合成市演示路 1 号"]}`, `"lines":["合成市演示路 1 号"],"city":" 合成市 ","subdivision":"广东省","postalCode":"518000"}`,
+		`"number":"SYN-CN-TAX-0001"}`, `"number":"SYN-CN-TAX-0001","validUntil":"2027-03-31"}`,
+		title, title+`,"bankAccounts":[{"holderName":"合成户名","bankName":"合成银行","accountNumber":"SYN-0001","currency":"USD","clearingCode":"000000000","intermediaryBankName":"合成代理行","defaultForCurrency":true}],`+
+			`"companyFacts":{"legalForm":"有限责任公司","incorporationDate":"2019-07-01","registeredCapital":{"amount":"5000000","currency":"CNY"},"parentLegalEntityId":"SYN-LE-HQ"},`+
+			`"logo":{"mediaType":"image/png","data":"iVBORw0KGgo="}`,
+	).Replace(profileItem)
+	command, err := intake.IntakeLegalEntityProfileRegistration(context.Background(), legalEntityProfileRegistrationRequest(`{"profiles":[`+full+`]}`))
+	if err != nil {
+		t.Fatalf("intake：%v", err)
+	}
+	if parts := command.Address.Parts(); parts.City != "合成市" || parts.Subdivision != "广东省" || parts.PostalCode != "518000" {
+		t.Fatalf("地址三格 = %+v", parts)
+	}
+	if date, has := command.TaxNumbers[0].ValidUntil(); !has || date != "2027-03-31" {
+		t.Fatalf("有效期 = %q %v", date, has)
+	}
+	if account := command.Supplement.BankAccounts[0]; account.ClearingCode != "000000000" || account.IntermediaryBankName != "合成代理行" || !account.DefaultForCurrency {
+		t.Fatalf("收款账户 = %+v", account)
+	}
+	if facts := command.Supplement.CompanyFacts; facts == nil || facts.LegalForm != "有限责任公司" || facts.IncorporationDate != "2019-07-01" ||
+		facts.RegisteredCapital.Amount != "5000000" || facts.ParentLegalEntityID != "SYN-LE-HQ" {
+		t.Fatalf("公司概况 = %+v", facts)
+	}
+	if command.Supplement.Logo == nil || command.Supplement.Logo.MediaType != "image/png" {
+		t.Fatalf("公司标志 = %+v", command.Supplement.Logo)
+	}
+
+	for name, body := range map[string]string{
+		"有效期不是日历日":   item(`"number":"SYN-CN-TAX-0001"}`, `"number":"SYN-CN-TAX-0001","validUntil":"2027/03/31"}`),
+		"邮编超长":       item(`"lines":["合成市演示路 1 号"]}`, `"lines":["合成市演示路 1 号"],"postalCode":"000000000000000000000"}`),
+		"注册资本带千分位":   item(title, title+`,"companyFacts":{"registeredCapital":{"amount":"5,000,000","currency":"CNY"}}`),
+		"注册资本币种不在目录": item(title, title+`,"companyFacts":{"registeredCapital":{"amount":"1","currency":"ZZZ"}}`),
+		"公司概况未知键":    item(title, title+`,"companyFacts":{"shareholders":[]}`),
+		"标志是 SVG":    item(title, title+`,"logo":{"mediaType":"image/svg+xml","data":"PHN2Zy8+"}`),
+		"两个默认账户": item(title, title+`,"bankAccounts":[{"holderName":"合成户名","bankName":"合成银行","accountNumber":"SYN-0001","currency":"USD","defaultForCurrency":true},`+
+			`{"holderName":"合成户名","bankName":"合成银行","accountNumber":"SYN-0002","currency":"USD","defaultForCurrency":true}]`),
+	} {
+		if _, err := intake.IntakeLegalEntityProfileRegistration(context.Background(),
+			legalEntityProfileRegistrationRequest(body)); !errors.Is(err, commercialhttp.ErrMalformedRequest) {
+			t.Errorf("%s：err = %v, want ErrMalformedRequest", name, err)
+		}
+	}
+}

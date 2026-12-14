@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
 import type { ContactPurpose } from './api';
 import { policiesHash } from './commercial-policies-address';
@@ -8,6 +8,7 @@ import { countryLabel, type RefdataNames } from '../refdata-names';
 import { registrationNumberHintOf } from './registration-number-hint';
 import {
   contactPurposeLabels,
+  emptyBankAccountDraft,
   emptyTaxNumberDraft,
   invoiceTitleLanguageOptions,
   profileTaxTypeOptions,
@@ -28,6 +29,10 @@ import {
 import type { ProfileFieldGroupId } from './legal-entity-profile-sections';
 import { FormGroup, RegistrationNumberHintLine } from './party-registration-fields';
 import { accountNumberHintOf, swiftCodeHintOf } from './bank-account-hints';
+import { LegalEntityCompanyFields } from './LegalEntityCompanyFields';
+import { localDateOf, validityNote, validityStateOf } from './license-validity';
+import { useAddressRules } from '../use-address-rules';
+import { addressReminders, subdivisionOptionLabel } from '../reference-data/country-rules';
 
 /** 结算政策册在商业规则页里的位置：开票币种在那里按公司主体、相对方与合同解析，这里只指路。 */
 export const settlementPolicyHash = policiesHash('#/commercial-policies', { tab: 'registers', register: 'SETTLEMENT_POLICY' });
@@ -83,6 +88,10 @@ export function LegalEntityProfileFields({
     patch({ contacts: draft.contacts.map((row, at) => (at === index ? { ...row, ...change } : row)) });
   const setBankAccount = (index: number, change: Partial<BankAccountDraft>) =>
     patch({ bankAccounts: draft.bankAccounts.map((row, at) => (at === index ? { ...row, ...change } : row)) });
+  // 办公与通信地址多数公司不登：没填的收成一个「添加」按钮，点开才出那五格；填了的一直展开。
+  const [openedAddresses, setOpenedAddresses] = useState<ReadonlySet<string>>(() => new Set());
+  // 中间行只有跨境收款才用得上：同样没填就收着，按账户行记点开了哪几个。
+  const [openedIntermediaries, setOpenedIntermediaries] = useState<ReadonlySet<number>>(() => new Set());
   const setTaxNumber = (index: number, change: Partial<LegalEntityProfileDraft['taxNumbers'][number]>) =>
     patch({ taxNumbers: draft.taxNumbers.map((item, at) => (at === index ? { ...item, ...change } : item)) });
   return (
@@ -93,6 +102,17 @@ export function LegalEntityProfileFields({
       <datalist id={languageListId}>
         {invoiceTitleLanguageOptions.map((option) => <option key={option.value} value={option.value} label={option.label} />)}
       </datalist>
+      {show('company') ? (
+        <LegalEntityCompanyFields
+          draft={draft}
+          patch={patch}
+          problems={problems}
+          locked={locked}
+          titleHidden={titleHidden('company')}
+          enabledCurrencies={enabledCurrencies}
+          refdataNames={refdataNames}
+        />
+      ) : null}
       {show('representative') ? (
       <FormGroup title="代表人 / 负责人" description="按登记资料填写；与业务联系人分别管理。" titleHidden={titleHidden('representative')}>
         <Field label="身份类型" path="profiles[0].representative" problems={problems}>
@@ -132,11 +152,16 @@ export function LegalEntityProfileFields({
       >
         {(
           [
-            ['registeredAddress', '注册地址', 'addressCountry', 'addressLines'],
-            ['officeAddress', '办公地址', 'officeCountry', 'officeLines'],
-            ['correspondenceAddress', '通信地址', 'correspondenceCountry', 'correspondenceLines'],
+            ['registeredAddress', '注册地址', 'addressCountry', 'addressLines', 'address'],
+            ['officeAddress', '办公地址', 'officeCountry', 'officeLines', 'office'],
+            ['correspondenceAddress', '通信地址', 'correspondenceCountry', 'correspondenceLines', 'correspondence'],
           ] as const
-        ).map(([path, label, country, lines]) => (
+        ).map(([path, label, country, lines, part]) => {
+          const optional = path !== 'registeredAddress';
+          const filled = [draft[country], draft[lines], draft[`${part}City`], draft[`${part}Subdivision`], draft[`${part}PostalCode`]].some((value) => value.trim() !== '');
+          // 收着的两种地址不在这里各画一行：它们的「添加」并排摆在这一组的末尾，说明只说一遍。
+          if (optional && !filled && !openedAddresses.has(path)) return null;
+          return (
           <div key={path} className="md:col-span-2 grid gap-3 sm:grid-cols-[9rem_minmax(0,1fr)]">
             <FieldAnchor path={`profiles[0].${path}`}>
               <Field
@@ -181,14 +206,66 @@ export function LegalEntityProfileFields({
                 <Textarea
                   aria-label={label}
                   rows={2}
+                  placeholder="街道、门牌、楼层，一行一段"
                   value={draft[lines]}
                   readOnly={locked}
                   onChange={(event) => patch({ [lines]: event.target.value })}
                 />
               </Field>
             </FieldAnchor>
+            <AddressPartsFields
+              path={`profiles[0].${path}`}
+              label={label}
+              country={draft[country]}
+              linesFilled={draft[lines].trim() !== ''}
+              city={draft[`${part}City`]}
+              subdivision={draft[`${part}Subdivision`]}
+              postalCode={draft[`${part}PostalCode`]}
+              locked={locked}
+              problems={problems}
+              onChange={(change) =>
+                patch({
+                  ...(change.city === undefined ? {} : { [`${part}City`]: change.city }),
+                  ...(change.subdivision === undefined ? {} : { [`${part}Subdivision`]: change.subdivision }),
+                  ...(change.postalCode === undefined ? {} : { [`${part}PostalCode`]: change.postalCode }),
+                })
+              }
+            />
+            {optional ? (
+              <div className="sm:col-start-2">
+                <Button
+                  variant="ghost"
+                  disabled={locked}
+                  onClick={() => {
+                    patch({ [country]: '', [lines]: '', [`${part}City`]: '', [`${part}Subdivision`]: '', [`${part}PostalCode`]: '' });
+                    setOpenedAddresses(new Set([...openedAddresses].filter((opened) => opened !== path)));
+                  }}
+                >
+                  不登{label}
+                </Button>
+              </div>
+            ) : null}
           </div>
-        ))}
+          );
+        })}
+        {(() => {
+          const collapsed = (
+            [
+              ['officeAddress', '办公地址', [draft.officeCountry, draft.officeLines, draft.officeCity, draft.officeSubdivision, draft.officePostalCode]],
+              ['correspondenceAddress', '通信地址', [draft.correspondenceCountry, draft.correspondenceLines, draft.correspondenceCity, draft.correspondenceSubdivision, draft.correspondencePostalCode]],
+            ] as const
+          ).filter(([path, , values]) => !openedAddresses.has(path) && values.every((value) => value.trim() === ''));
+          return collapsed.length > 0 ? (
+            <div className="md:col-span-2 flex flex-wrap items-center gap-2">
+              {collapsed.map(([path, label]) => (
+                <Button key={path} variant="outline" disabled={locked} onClick={() => setOpenedAddresses(new Set([...openedAddresses, path]))}>
+                  添加{label}
+                </Button>
+              ))}
+              <span className="type-body text-idpxyz-breadcrumb">与注册地址不同时才用填。</span>
+            </div>
+          ) : null;
+        })()}
       </FormGroup>
       ) : null}
       {show('addresses') ? (
@@ -333,7 +410,7 @@ export function LegalEntityProfileFields({
           </Button>
           {/* 税务与海关的号不分两组（ADR-0359 决定一）：判法一样——类型与格式由目录按注册地说，号属税务还是海关也由类型说。 */}
           <p className="mt-2 type-body leading-5 text-idpxyz-breadcrumb">
-            税务、海关等监管机关发给公司、可后办可变的登记号都登在这里：税号、海关注册编码、AEO 认证编号、VAT / IOSS / EORI。
+            税务、海关等监管机关发给公司、可后办可变的登记号都登在这里：税号、海关注册编码、AEO 认证编号、VAT / IOSS / EORI。证照有到期日的把最后一天填进「有效期至」，到期前会提醒；不填即长期有效。
             别的国家 / 地区发的号（如欧盟的 EORI、英国的 VAT）把「发号国家 / 地区」改成那一国；各国有哪几类在「基础数据 ›
             注册号类型」配置。
           </p>
@@ -344,42 +421,16 @@ export function LegalEntityProfileFields({
       <FormGroup
         title="收款账户"
         titleHidden={titleHidden('bankAccounts')}
-        description="对账单与发票上印的我方银行账户，可按币种登记多个。币种只说这个账户收哪种钱，不决定结算币种。"
+        description={`对账单与发票上印的我方银行账户，可按币种登记多个；同一币种有几个时，单据上先用勾了默认的那一个。币种只说这个账户收哪种钱，不决定结算币种，只列已启用的，要用别的${enableCurrenciesHint}。`}
       >
         <div className="md:col-span-2 space-y-4">
           {draft.bankAccounts.map((row, index) => (
             <fieldset key={index} disabled={locked} className="min-w-0 border-t border-idpxyz-border pt-3">
               <legend className="px-1 type-value font-medium text-idpxyz-text">收款账户 {index + 1}</legend>
               <div className="grid gap-3 sm:grid-cols-2">
-                {(
-                  [
-                    ['label', '用途标签', '如 人民币对公、美元收款'],
-                    ['holderName', '户名 *', ''],
-                    ['bankName', '开户行 *', ''],
-                    ['accountNumber', '账号 / IBAN *', '账号原样填'],
-                    ['swiftCode', 'SWIFT / BIC', ''],
-                    ['bankAddress', '开户行地址', ''],
-                  ] as const
-                ).map(([key, label, placeholder]) => {
-                  const path = `profiles[0].bankAccounts[${index}].${key}`;
-                  const mono = key === 'accountNumber' || key === 'swiftCode';
-                  return (
-                    <FieldAnchor key={key} path={path}>
-                      <Field label={label} path={path} problems={problems}>
-                        <Input
-                          aria-label={`收款账户 ${index + 1} ${label.replace(' *', '')}`}
-                          placeholder={placeholder || undefined}
-                          className={mono ? 'font-mono type-value' : undefined}
-                          value={row[key]}
-                          readOnly={locked}
-                          onChange={(event) => setBankAccount(index, { [key]: event.target.value })}
-                        />
-                        {key === 'accountNumber' ? <RegistrationNumberHintLine hint={accountNumberHintOf(row.accountNumber)} /> : null}
-                        {key === 'swiftCode' ? <RegistrationNumberHintLine hint={swiftCodeHintOf(row.swiftCode)} /> : null}
-                      </Field>
-                    </FieldAnchor>
-                  );
-                })}
+                {bankAccountLeadFields.map((field) => (
+                  <BankAccountTextField key={field[0]} field={field} index={index} row={row} locked={locked} problems={problems} onChange={(change) => setBankAccount(index, change)} />
+                ))}
                 <BankAccountCurrencyField
                   index={index}
                   value={row.currency}
@@ -389,6 +440,22 @@ export function LegalEntityProfileFields({
                   enabled={enabledCurrencies}
                   onChange={(currency) => setBankAccount(index, { currency })}
                 />
+                {row.intermediaryBankName.trim() !== '' || row.intermediarySwiftCode.trim() !== '' || openedIntermediaries.has(index) ? (
+                  bankAccountTailFields.map((field) => (
+                    <BankAccountTextField key={field[0]} field={field} index={index} row={row} locked={locked} problems={problems} onChange={(change) => setBankAccount(index, change)} />
+                  ))
+                ) : (
+                  <div className="sm:col-span-2">
+                    <Button
+                      variant="ghost"
+                      disabled={locked}
+                      title="跨境汇款要经代理行转一道时才用填"
+                      onClick={() => setOpenedIntermediaries(new Set([...openedIntermediaries, index]))}
+                    >
+                      添加中间行
+                    </Button>
+                  </div>
+                )}
                 <Field label="备注" path={`profiles[0].bankAccounts[${index}].note`} problems={problems}>
                   <Input
                     aria-label={`收款账户 ${index + 1} 备注`}
@@ -398,6 +465,28 @@ export function LegalEntityProfileFields({
                   />
                 </Field>
               </div>
+              <label className="mt-3 flex items-start gap-2 type-value text-idpxyz-text" data-field-path={`profiles[0].bankAccounts[${index}].defaultForCurrency`}>
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={row.defaultForCurrency}
+                  disabled={locked}
+                  // 一个币种只有一个默认：勾上这一个，同币种的其余几个一并取消。
+                  onChange={(event) =>
+                    patch({
+                      bankAccounts: draft.bankAccounts.map((other, at) =>
+                        at === index
+                          ? { ...other, defaultForCurrency: event.target.checked }
+                          : event.target.checked && other.currency.trim() !== '' && other.currency.trim() === row.currency.trim()
+                            ? { ...other, defaultForCurrency: false }
+                            : other,
+                      ),
+                    })
+                  }
+                />
+                <span>设为这个币种的默认收款账户</span>
+              </label>
+              <Problems lines={problems[`profiles[0].bankAccounts[${index}].defaultForCurrency`]} />
               <Problems lines={problems[`profiles[0].bankAccounts[${index}]`]} />
               <Button
                 className="mt-2"
@@ -416,7 +505,7 @@ export function LegalEntityProfileFields({
               patch({
                 bankAccounts: [
                   ...draft.bankAccounts,
-                  { label: '', holderName: '', bankName: '', accountNumber: '', swiftCode: '', bankAddress: '', currency: '', note: '' },
+                  { ...emptyBankAccountDraft },
                 ],
               })
             }
@@ -563,6 +652,64 @@ export function LegalEntityProfileFields({
   );
 }
 
+type BankAccountTextKey = Exclude<keyof BankAccountDraft, 'defaultForCurrency' | 'currency' | 'note'>;
+type BankAccountTextFieldSpec = readonly [key: BankAccountTextKey, label: string, placeholder: string];
+
+/** 币种格之前的几格：先说是谁的哪个账户，再说境内外各凭什么找到这家行。 */
+const bankAccountLeadFields: readonly BankAccountTextFieldSpec[] = [
+  ['label', '用途标签', '如 人民币对公、美元收款'],
+  ['holderName', '户名 *', ''],
+  ['bankName', '开户行 *', ''],
+  ['accountNumber', '账号 / IBAN *', '账号原样填'],
+  ['swiftCode', 'SWIFT / BIC', ''],
+  ['clearingCode', '境内清算行号', '联行号（CNAPS）、ABA、Sort Code、BSB 等'],
+  ['bankAddress', '开户行地址', ''],
+];
+
+/** 币种格之后的几格：跨境汇款要经代理行时才用得上的中间行。 */
+const bankAccountTailFields: readonly BankAccountTextFieldSpec[] = [
+  ['intermediaryBankName', '中间行名称', '跨境汇款要经代理行时填'],
+  ['intermediarySwiftCode', '中间行 SWIFT / BIC', ''],
+];
+
+const bankAccountMonoKeys: readonly BankAccountTextKey[] = ['accountNumber', 'swiftCode', 'clearingCode', 'intermediarySwiftCode'];
+
+/** 收款账户的一格文本；账号与两格 SWIFT 底下当场说格式像不像（bank-account-hints.ts）。 */
+function BankAccountTextField({
+  field: [key, label, placeholder],
+  index,
+  row,
+  locked,
+  problems,
+  onChange,
+}: {
+  field: BankAccountTextFieldSpec;
+  index: number;
+  row: BankAccountDraft;
+  locked: boolean;
+  problems: Record<string, string[]>;
+  onChange: (change: Partial<BankAccountDraft>) => void;
+}) {
+  const path = `profiles[0].bankAccounts[${index}].${key}`;
+  return (
+    <FieldAnchor path={path}>
+      <Field label={label} path={path} problems={problems}>
+        <Input
+          aria-label={`收款账户 ${index + 1} ${label.replace(' *', '')}`}
+          placeholder={placeholder || undefined}
+          className={bankAccountMonoKeys.includes(key) ? 'font-mono type-value' : undefined}
+          value={row[key]}
+          readOnly={locked}
+          onChange={(event) => onChange({ [key]: event.target.value })}
+        />
+        {key === 'accountNumber' ? <RegistrationNumberHintLine hint={accountNumberHintOf(row.accountNumber)} /> : null}
+        {key === 'swiftCode' ? <RegistrationNumberHintLine hint={swiftCodeHintOf(row.swiftCode)} /> : null}
+        {key === 'intermediarySwiftCode' ? <RegistrationNumberHintLine hint={swiftCodeHintOf(row.intermediarySwiftCode)} /> : null}
+      </Field>
+    </FieldAnchor>
+  );
+}
+
 /**
  * 收款账户的币种格：候选是本公司启用着的币种（基础数据 › 币种），显「人民币（CNY）」、值是码。启用范围读不回时退回手填并
  * 提示填 ISO 4217——收不收由服务端判（码要在产品内置目录里、本公司此刻启用着），表单不替目录造码，也不在本地判形状。
@@ -598,9 +745,9 @@ function BankAccountCurrencyField({
               onChange={onChange}
               unknownNote={notEnabledNote}
             />
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-              {enabled.length === 0 ? `本公司还没有启用任何币种：${enableCurrenciesHint}。` : `只列已启用的；要用别的，${enableCurrenciesHint}。`}
-            </span>
+            {enabled.length === 0 ? (
+              <span className="mt-1 block type-body text-idpxyz-breadcrumb">本公司还没有启用任何币种：{enableCurrenciesHint}。</span>
+            ) : null}
           </>
         ) : (
           <>
@@ -732,6 +879,89 @@ function TaxNumberRow({
           <RegistrationNumberHintLine hint={hint} />
         </Field>
       </div>
+      <div className="col-span-2 sm:max-w-[16rem]">
+        <Field label="有效期至（选填）" path={`profiles[0].taxRegistrationNumbers[${index}].validUntil`} problems={problems}>
+          <Input
+            aria-label={`监管登记号 ${index + 1} 有效期至`}
+            type="date"
+            value={row.validUntil}
+            readOnly={locked}
+            onChange={(event) => onChange({ validUntil: event.target.value })}
+          />
+          {validityNote(validityStateOf(row.validUntil, localDateOf(new Date()))) ? (
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">{validityNote(validityStateOf(row.validUntil, localDateOf(new Date())))}</span>
+          ) : null}
+        </Field>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 一个地址上单列的三格：城市、省州、邮编。街道门牌仍按行填在上面那一格；这三格单列出来，单据与对接系统才能各取各的。
+ * 省州的候选与叫法、邮编的格式都取自基础数据里这个国家 / 地区的作业属性，只提醒不拦（reference-data/country-rules.ts）。
+ */
+function AddressPartsFields({
+  path,
+  label,
+  country,
+  linesFilled,
+  city,
+  subdivision,
+  postalCode,
+  locked,
+  problems,
+  onChange,
+}: {
+  path: string;
+  label: string;
+  country: string;
+  /** 街道行填了没有：没填的地址不催邮编。 */
+  linesFilled: boolean;
+  city: string;
+  subdivision: string;
+  postalCode: string;
+  locked: boolean;
+  problems: Record<string, string[]>;
+  onChange: (change: { city?: string; subdivision?: string; postalCode?: string }) => void;
+}) {
+  const rules = useAddressRules(country);
+  const reminders = addressReminders({ countryCode: country, postalCode, region: subdivision }, rules, { blankIsUnchanged: !linesFilled });
+  const listId = useId();
+  const regionWord = reminders.regionWord ?? '省 / 州';
+  const note = (text: string | null) => (text ? <span className="mt-1 block type-body text-idpxyz-breadcrumb">{text}</span> : null);
+  return (
+    <div className="grid gap-3 sm:col-start-2 sm:grid-cols-3">
+      <Field label="城市" path={`${path}.city`} problems={problems}>
+        <Input aria-label={`${label}城市`} value={city} readOnly={locked} onChange={(event) => onChange({ city: event.target.value })} />
+      </Field>
+      <Field label={regionWord} path={`${path}.subdivision`} problems={problems}>
+        <Input
+          aria-label={`${label}${regionWord}`}
+          list={rules.subdivisions.length > 0 ? listId : undefined}
+          value={subdivision}
+          readOnly={locked}
+          onChange={(event) => onChange({ subdivision: event.target.value })}
+        />
+        {rules.subdivisions.length > 0 ? (
+          <datalist id={listId}>
+            {rules.subdivisions.map((row) => (
+              <option key={row.key} value={row.key} label={subdivisionOptionLabel(row)} />
+            ))}
+          </datalist>
+        ) : null}
+        {note(reminders.region)}
+      </Field>
+      <Field label="邮编" path={`${path}.postalCode`} problems={problems}>
+        <Input
+          aria-label={`${label}邮编`}
+          className="font-mono type-value"
+          value={postalCode}
+          readOnly={locked}
+          onChange={(event) => onChange({ postalCode: event.target.value })}
+        />
+        {note(reminders.postal)}
+      </Field>
     </div>
   );
 }

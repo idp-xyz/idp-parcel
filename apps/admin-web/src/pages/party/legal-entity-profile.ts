@@ -6,6 +6,7 @@
 // 一律送上去让服务端答。本地只多一类「必填未填」的编码层提示（legalEntityProfileMissingFields），那是在说格空着，不是在判
 // 领域规则。载荷镜像受控 CLI `register-legal-entity-profiles` 的一项、不带租户格——理由同法人登记表单（legal-entity-form.ts 文件头）。
 
+import { validityNote, validityReminders } from './license-validity';
 import type {
   ContactPurpose,
   ContactSocialAccountRecord,
@@ -15,8 +16,10 @@ import type {
   LegalEntityProfileContent,
   LegalEntityProfileResolutionResponseBody,
   LegalEntityProfileRevisionRecord,
+  CompanyFactsRecord,
   LocalizedInvoiceTitleRecord,
   ProfileChannelsRecord,
+  ProfileLogoRecord,
   RegisteredAddressRecord,
   RegistrationNumberTypeRecord,
   TaxRegistrationNumberRecord,
@@ -29,16 +32,37 @@ export interface TaxNumberDraft {
   country: string;
   typeCode: string;
   number: string;
+  /** 有效期的最后一天，`date` 输入框原值（YYYY-MM-DD）；空串即长期有效。 */
+  validUntil: string;
 }
 
-/** 新加的一行监管登记号：发号国家 / 地区先按注册地。 */
-export const emptyTaxNumberDraft: TaxNumberDraft = { country: '', typeCode: '', number: '' };
+/** 新加的一行监管登记号：发号国家 / 地区先按注册地，不标有效期。 */
+export const emptyTaxNumberDraft: TaxNumberDraft = { country: '', typeCode: '', number: '', validUntil: '' };
 
 /** 收款账户一行的文本框原值：可缺的格空串即缺席，折成载荷时再判。 */
-export type BankAccountDraft = Record<keyof LegalEntityBankAccountRecord, string>;
+export type BankAccountDraft = Record<Exclude<keyof LegalEntityBankAccountRecord, 'defaultForCurrency'>, string> & {
+  /** 这个账户是它那个币种的默认收款账户。 */
+  defaultForCurrency: boolean;
+};
+
+/** 新加的一行收款账户。 */
+export const emptyBankAccountDraft: BankAccountDraft = {
+  label: '',
+  holderName: '',
+  bankName: '',
+  accountNumber: '',
+  swiftCode: '',
+  bankAddress: '',
+  currency: '',
+  note: '',
+  clearingCode: '',
+  intermediaryBankName: '',
+  intermediarySwiftCode: '',
+  defaultForCurrency: false,
+};
 
 /** 收款账户里必填的格与它在缺项清单里的名字；次序照表单里格的次序。 */
-const bankAccountRequiredFields: readonly (readonly [keyof BankAccountDraft, string])[] = [
+const bankAccountRequiredFields: readonly (readonly ['holderName' | 'bankName' | 'accountNumber' | 'currency', string])[] = [
   ['holderName', '户名'],
   ['bankName', '开户行'],
   ['accountNumber', '账号 / IBAN'],
@@ -95,6 +119,24 @@ export interface LegalEntityProfileDraft {
   companyPhone: string;
   companyEmail: string;
   companyWebsite: string;
+  /** 三种地址上单列的城市、省州与邮编；都可空，街道门牌仍在各行里。 */
+  addressCity: string;
+  addressSubdivision: string;
+  addressPostalCode: string;
+  officeCity: string;
+  officeSubdivision: string;
+  officePostalCode: string;
+  correspondenceCity: string;
+  correspondenceSubdivision: string;
+  correspondencePostalCode: string;
+  /** 公司概况；四组都空即这一版不带。注册资本的金额可以带千分位，组载荷时去掉。 */
+  legalForm: string;
+  incorporationDate: string;
+  capitalAmount: string;
+  capitalCurrency: string;
+  parentLegalEntityId: string;
+  /** 公司标志；null 即这一版不带。 */
+  logo: ProfileLogoRecord | null;
 }
 
 export interface LegalEntityProfileItem {
@@ -113,6 +155,8 @@ export interface LegalEntityProfileItem {
   officeAddress?: RegisteredAddressRecord;
   correspondenceAddress?: RegisteredAddressRecord;
   channels?: ProfileChannelsRecord;
+  companyFacts?: CompanyFactsRecord;
+  logo?: ProfileLogoRecord;
 }
 
 export interface LegalEntityProfilePayload {
@@ -142,6 +186,21 @@ export function emptyLegalEntityProfileDraft(legalEntityId: string): LegalEntity
     companyPhone: '',
     companyEmail: '',
     companyWebsite: '',
+    addressCity: '',
+    addressSubdivision: '',
+    addressPostalCode: '',
+    officeCity: '',
+    officeSubdivision: '',
+    officePostalCode: '',
+    correspondenceCity: '',
+    correspondenceSubdivision: '',
+    correspondencePostalCode: '',
+    legalForm: '',
+    incorporationDate: '',
+    capitalAmount: '',
+    capitalCurrency: '',
+    parentLegalEntityId: '',
+    logo: null,
   };
 }
 
@@ -161,16 +220,14 @@ export function legalEntityProfilePayloadOf(
     if (moment !== null) item.effectiveFrom = moment;
   }
   const country = draft.addressCountry.trim();
-  const lines = draft.addressLines
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-  if (country !== '' || lines.length > 0) item.registeredAddress = { country, lines };
+  const registered = addressPayload(draft.addressCountry, draft.addressLines, draft.addressCity, draft.addressSubdivision, draft.addressPostalCode);
+  if (registered) item.registeredAddress = registered;
   // 发号国家 / 地区留空或与注册地址同国即公司自己的注册国家 / 地区，不带键：同一个号只有一种写法。
   const taxes = draft.taxNumbers
     .map((row): TaxRegistrationNumberRecord => {
       const issuing = row.country.trim();
-      const pair = { typeCode: row.typeCode.trim(), number: row.number.trim() };
+      const pair: TaxRegistrationNumberRecord = { typeCode: row.typeCode.trim(), number: row.number.trim() };
+      if (row.validUntil.trim() !== '') pair.validUntil = row.validUntil.trim();
       return issuing === '' || issuing === country ? pair : { countryCode: issuing, ...pair };
     })
     .filter((row) => row.typeCode !== '' || row.number !== '');
@@ -206,12 +263,21 @@ export function legalEntityProfilePayloadOf(
   if (draft.representativeKind && draft.representativeName.trim()) {
     item.representative = { kind: draft.representativeKind, name: draft.representativeName.trim() };
   }
-  const office = addressPayload(draft.officeCountry, draft.officeLines);
-  const correspondence = addressPayload(draft.correspondenceCountry, draft.correspondenceLines);
+  const office = addressPayload(draft.officeCountry, draft.officeLines, draft.officeCity, draft.officeSubdivision, draft.officePostalCode);
+  const correspondence = addressPayload(
+    draft.correspondenceCountry,
+    draft.correspondenceLines,
+    draft.correspondenceCity,
+    draft.correspondenceSubdivision,
+    draft.correspondencePostalCode,
+  );
   if (office) item.officeAddress = office;
   if (correspondence) item.correspondenceAddress = correspondence;
   const channels = channelsPayload(draft);
   if (channels) item.channels = channels;
+  const facts = companyFactsPayload(draft);
+  if (facts) item.companyFacts = facts;
+  if (draft.logo) item.logo = { ...draft.logo };
   return { profiles: [item] };
 }
 
@@ -222,6 +288,31 @@ function channelsPayload(draft: Pick<LegalEntityProfileDraft, 'companyPhone' | '
   if (draft.companyEmail.trim()) channels.email = draft.companyEmail.trim();
   if (draft.companyWebsite.trim()) channels.website = draft.companyWebsite.trim();
   return Object.keys(channels).length > 0 ? channels : undefined;
+}
+
+/** 注册资本金额的文本框原值 → 载荷里的十进制字面量：去掉千分位逗号与空格，别的不动，形状对不对由服务端答。 */
+export function capitalAmountOf(typed: string): string {
+  return typed.replace(/[,，\s]/g, '');
+}
+
+/** 金额的读出写法：整数部分每三位一个逗号，小数部分原样。不是十进制数字面量的原样交回。 */
+export function groupedAmount(amount: string): string {
+  const match = /^(\d+)(\.\d+)?$/.exec(amount.trim());
+  return match ? match[1].replace(/\B(?=(\d{3})+$)/g, ',') + (match[2] ?? '') : amount;
+}
+
+/** 公司概况折成载荷：填了的格带键；注册资本金额与币种填了一个就带（缺的那个由服务端点名）；都空交回 undefined。 */
+function companyFactsPayload(
+  draft: Pick<LegalEntityProfileDraft, 'legalForm' | 'incorporationDate' | 'capitalAmount' | 'capitalCurrency' | 'parentLegalEntityId'>,
+): CompanyFactsRecord | undefined {
+  const facts: CompanyFactsRecord = {};
+  if (draft.legalForm.trim()) facts.legalForm = draft.legalForm.trim();
+  if (draft.incorporationDate.trim()) facts.incorporationDate = draft.incorporationDate.trim();
+  const amount = capitalAmountOf(draft.capitalAmount);
+  const currency = draft.capitalCurrency.trim();
+  if (amount || currency) facts.registeredCapital = { amount, currency };
+  if (draft.parentLegalEntityId.trim()) facts.parentLegalEntityId = draft.parentLegalEntityId.trim();
+  return Object.keys(facts).length > 0 ? facts : undefined;
 }
 
 /** 表单里一格「必填未填」：路径是那一格认领问题的 JSON 路径，标签给按钮旁的缺项清单。 */
@@ -285,6 +376,16 @@ export function legalEntityProfileLocalProblems(
     problems['profiles[0].channels.email'] = ['邮箱要带「@」、不含空格'];
   }
   if (/\s/.test(draft.companyWebsite.trim())) problems['profiles[0].channels.website'] = ['网址不含空格'];
+  // 注册资本：金额与币种要成对，金额是不带符号的十进制数（千分位逗号组载荷时去掉）。
+  const capitalAmount = capitalAmountOf(draft.capitalAmount);
+  if (Boolean(capitalAmount) !== Boolean(draft.capitalCurrency.trim())) {
+    problems['profiles[0].companyFacts.registeredCapital'] = ['注册资本的金额与币种要一起填'];
+  } else if (capitalAmount !== '' && !/^(0|[1-9][0-9]{0,17})(\.[0-9]{1,4})?$/.test(capitalAmount)) {
+    problems['profiles[0].companyFacts.registeredCapital'] = ['金额填数字，至多四位小数，如 5,000,000 或 5000000.00'];
+  }
+  if (draft.parentLegalEntityId.trim() !== '' && draft.parentLegalEntityId.trim() === draft.legalEntityId.trim()) {
+    problems['profiles[0].companyFacts.parentLegalEntityId'] = ['上级公司不能是这家公司自己'];
+  }
   if (Boolean(draft.representativeKind) !== Boolean(draft.representativeName.trim())) {
     problems['profiles[0].representative'] = ['身份类型与姓名需要成对填写'];
   }
@@ -314,11 +415,25 @@ export function legalEntityProfileLocalProblems(
     if (seenAccounts.has(key)) problems[`profiles[0].bankAccounts[${index}]`] = ['此币种与账号已经填写'];
     seenAccounts.add(key);
   }
-  for (const [key, country, lines] of [
-    ['officeAddress', draft.officeCountry, draft.officeLines],
-    ['correspondenceAddress', draft.correspondenceCountry, draft.correspondenceLines],
+  // 一个币种至多一个默认账户，也是服务端的规则；后勾的那一行提示。
+  const defaultCurrencies = new Set<string>();
+  for (const [index, row] of draft.bankAccounts.entries()) {
+    const currency = row.currency.trim();
+    if (!row.defaultForCurrency || currency === '') continue;
+    if (defaultCurrencies.has(currency)) problems[`profiles[0].bankAccounts[${index}].defaultForCurrency`] = ['此币种已有默认账户，先取消那一个'];
+    defaultCurrencies.add(currency);
+  }
+  for (const [key, country, lines, parts] of [
+    ['officeAddress', draft.officeCountry, draft.officeLines, draft.officeCity + draft.officeSubdivision + draft.officePostalCode],
+    [
+      'correspondenceAddress',
+      draft.correspondenceCountry,
+      draft.correspondenceLines,
+      draft.correspondenceCity + draft.correspondenceSubdivision + draft.correspondencePostalCode,
+    ],
   ]) {
-    if (Boolean(country.trim()) !== Boolean(lines.trim()))
+    // 只填了城市、省州或邮编而没有国家与街道行的，也不成一个地址。
+    if (Boolean(country.trim()) !== Boolean(lines.trim()) || (parts.trim() !== '' && !country.trim()))
       problems[`profiles[0].${key}`] = ['国家 / 地区与地址需要一起填写'];
   }
   const primary = new Set<ContactPurpose>();
@@ -489,7 +604,9 @@ export function invoiceTitleRowsOf(
  * 缺项判读（legalEntityProfileMissingFields）在送之前就会点名拦下，这里不替它判。
  */
 function bankAccountPayload(row: BankAccountDraft): LegalEntityBankAccountRecord | undefined {
-  const value = Object.fromEntries(Object.entries(row).map(([key, text]) => [key, text.trim()])) as BankAccountDraft;
+  const { defaultForCurrency, ...texts } = row;
+  const value = Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, text.trim()])) as typeof texts;
+  // 整行空着不送；只勾了「默认」别的都没填，也是空行。
   if (Object.values(value).every((text) => text === '')) return undefined;
   const account: LegalEntityBankAccountRecord = {
     holderName: value.holderName,
@@ -501,23 +618,36 @@ function bankAccountPayload(row: BankAccountDraft): LegalEntityBankAccountRecord
   if (value.swiftCode) account.swiftCode = value.swiftCode;
   if (value.bankAddress) account.bankAddress = value.bankAddress;
   if (value.note) account.note = value.note;
+  if (value.clearingCode) account.clearingCode = value.clearingCode;
+  if (value.intermediaryBankName) account.intermediaryBankName = value.intermediaryBankName;
+  if (value.intermediarySwiftCode) account.intermediarySwiftCode = value.intermediarySwiftCode;
+  if (defaultForCurrency) account.defaultForCurrency = true;
   return account;
 }
 
-function addressPayload(country: string, lines: string): RegisteredAddressRecord | undefined {
-  const value = {
+/** 一个地址折成载荷：国家、各行与单列的三格全空才算没给，填了一部分照带，缺的由服务端点名。 */
+function addressPayload(country: string, lines: string, city = '', subdivision = '', postalCode = ''): RegisteredAddressRecord | undefined {
+  const value: RegisteredAddressRecord = {
     country: country.trim(),
     lines: lines
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean),
   };
-  return value.country || value.lines.length ? value : undefined;
+  if (city.trim()) value.city = city.trim();
+  if (subdivision.trim()) value.subdivision = subdivision.trim();
+  if (postalCode.trim()) value.postalCode = postalCode.trim();
+  return value.country || value.lines.length || value.city || value.subdivision || value.postalCode ? value : undefined;
+}
+
+/** 地址上单列的三格拼成的一行：城市、省州、邮编，空的不占位；三格都没填是空串。 */
+export function addressLocalityLine(address: Pick<RegisteredAddressRecord, 'city' | 'subdivision' | 'postalCode'>): string {
+  return [address.city, address.subdivision, address.postalCode].map((part) => (part ?? '').trim()).filter(Boolean).join(' ');
 }
 
 /** 没有地址显「—」（spec「统一用语」的空值规则）：空值不是结论句，不配一句话。只给 title 与对比用；读出按行走 addressLinesOf。 */
 export function addressText(address?: RegisteredAddressRecord): string {
-  return address ? [address.country, ...address.lines].filter(Boolean).join(' · ') : '—';
+  return address ? [address.country, ...address.lines, addressLocalityLine(address)].filter(Boolean).join(' · ') : '—';
 }
 
 /**
@@ -526,7 +656,8 @@ export function addressText(address?: RegisteredAddressRecord): string {
  * 它经基础数据译名（CountryLabel 是 React 件）、由读出件另作末行。
  */
 export function addressLinesOf(address: RegisteredAddressRecord): string[] {
-  return address.lines.map((line) => line.trim()).filter((line) => line !== '');
+  // 单列的城市、省州、邮编排在街道行之后、国家之前，另成一行。
+  return [...address.lines.map((line) => line.trim()), addressLocalityLine(address)].filter((line) => line !== '');
 }
 
 /**
@@ -592,8 +723,17 @@ export function legalEntityContactCountOf(resolution: LegalEntityProfileResoluti
   return undefined;
 }
 
-export function profileMaintenanceNotes(content: LegalEntityProfileContent): string[] {
+export function profileMaintenanceNotes(
+  content: LegalEntityProfileContent,
+  /** 给了今天的日历日才提证照到期；typeNameOf 把类型码译成目录里的名字，不给按码显。 */
+  validity?: { today: string; typeNameOf?: (row: TaxRegistrationNumberRecord) => string },
+): string[] {
   const notes: string[] = [];
+  if (validity) {
+    for (const { row, state } of validityReminders(content.taxRegistrationNumbers, validity.today)) {
+      notes.push(`${validity.typeNameOf?.(row) ?? row.typeCode} ${row.number} ${validityNote(state)}（有效期至 ${row.validUntil}）`);
+    }
+  }
   if (!content.representative) notes.push('法定代表人 / 登记负责人未配置');
   // 只在有开票抬头时提：没有开票资料的那一版本来就开不了票，再说印不出账户是重复的话。
   if (content.invoicingRegistered && !content.bankAccounts?.length) notes.push('未登记收款账户，对账单与发票上印不出收款账户');
@@ -642,38 +782,26 @@ export function profileComparisonContentOf(draft: LegalEntityProfileDraft, timeZ
   if (item.officeAddress) content.officeAddress = item.officeAddress;
   if (item.correspondenceAddress) content.correspondenceAddress = item.correspondenceAddress;
   if (item.channels) content.channels = item.channels;
+  if (item.companyFacts) content.companyFacts = item.companyFacts;
+  if (item.logo) content.logo = item.logo;
   return content;
 }
 
 export function profileDraftContentOf(
   content: LegalEntityProfileContent,
-): Pick<
-  LegalEntityProfileDraft,
-  | 'addressCountry'
-  | 'addressLines'
-  | 'invoiceTitle'
-  | 'invoiceTitleLanguage'
-  | 'invoiceTitles'
-  | 'taxNumbers'
-  | 'bankAccounts'
-  | 'contacts'
-  | 'representativeKind'
-  | 'representativeName'
-  | 'officeCountry'
-  | 'officeLines'
-  | 'correspondenceCountry'
-  | 'correspondenceLines'
-  | 'companyPhone'
-  | 'companyEmail'
-  | 'companyWebsite'
-> {
+): Omit<LegalEntityProfileDraft, 'legalEntityId' | 'revision' | 'basis' | 'effectiveFrom'> {
   return {
     addressCountry: content.registeredAddress.country,
     addressLines: content.registeredAddress.lines.join('\n'),
     invoiceTitle: content.invoicingRegistered ? (content.invoiceTitle ?? '') : '',
     invoiceTitleLanguage: content.invoicingRegistered ? (content.invoiceTitleLanguage ?? '') : '',
     invoiceTitles: content.invoicingRegistered ? (content.invoiceTitles ?? []).map((row) => ({ ...row })) : [],
-    taxNumbers: content.taxRegistrationNumbers.map((row) => ({ country: row.countryCode ?? '', typeCode: row.typeCode, number: row.number })),
+    taxNumbers: content.taxRegistrationNumbers.map((row) => ({
+      country: row.countryCode ?? '',
+      typeCode: row.typeCode,
+      number: row.number,
+      validUntil: row.validUntil ?? '',
+    })),
     bankAccounts: (content.bankAccounts ?? []).map((row) => ({
       label: row.label ?? '',
       holderName: row.holderName,
@@ -683,6 +811,10 @@ export function profileDraftContentOf(
       bankAddress: row.bankAddress ?? '',
       currency: row.currency,
       note: row.note ?? '',
+      clearingCode: row.clearingCode ?? '',
+      intermediaryBankName: row.intermediaryBankName ?? '',
+      intermediarySwiftCode: row.intermediarySwiftCode ?? '',
+      defaultForCurrency: row.defaultForCurrency === true,
     })),
     contacts: content.contacts.map((row) => ({
       ...row,
@@ -701,5 +833,20 @@ export function profileDraftContentOf(
     companyPhone: content.channels?.phone ?? '',
     companyEmail: content.channels?.email ?? '',
     companyWebsite: content.channels?.website ?? '',
+    addressCity: content.registeredAddress.city ?? '',
+    addressSubdivision: content.registeredAddress.subdivision ?? '',
+    addressPostalCode: content.registeredAddress.postalCode ?? '',
+    officeCity: content.officeAddress?.city ?? '',
+    officeSubdivision: content.officeAddress?.subdivision ?? '',
+    officePostalCode: content.officeAddress?.postalCode ?? '',
+    correspondenceCity: content.correspondenceAddress?.city ?? '',
+    correspondenceSubdivision: content.correspondenceAddress?.subdivision ?? '',
+    correspondencePostalCode: content.correspondenceAddress?.postalCode ?? '',
+    legalForm: content.companyFacts?.legalForm ?? '',
+    incorporationDate: content.companyFacts?.incorporationDate ?? '',
+    capitalAmount: content.companyFacts?.registeredCapital?.amount ?? '',
+    capitalCurrency: content.companyFacts?.registeredCapital?.currency ?? '',
+    parentLegalEntityId: content.companyFacts?.parentLegalEntityId ?? '',
+    logo: content.logo ? { ...content.logo } : null,
   };
 }

@@ -1,4 +1,4 @@
-import { Contact, Landmark, Pencil, Plus, Receipt, UserRound } from 'lucide-react';
+import { Building2, Contact, Landmark, Pencil, Plus, Receipt, UserRound } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import type { LegalEntityBankAccountRecord, LegalEntityProfileContent as ProfileContent } from './api';
 import { CurrencyLabel } from '../refdata-labels';
@@ -12,11 +12,14 @@ import {
   ProfileReadoutGrid,
   ProfileReadoutPairs,
   ReadoutText,
+  TaxNumberValue,
   absentValueMark,
 } from './LegalEntityProfileReadout';
 import { invoiceTitleRowsOf, languageTagLabel, profileMaintenanceNotes, representativeLabel } from './legal-entity-profile';
 import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
 import { ProfileSectionEditor } from './LegalEntityProfileSectionEditor';
+import { LegalEntityCompanyReadout } from './LegalEntityCompanyReadout';
+import { localDateOf } from './license-validity';
 import { profileSections, type ProfileEditRequest, type ProfileSectionEditing, type ProfileSectionId } from './legal-entity-profile-sections';
 
 /**
@@ -31,8 +34,11 @@ export function LegalEntityProfileContent({
   onEdit,
   editing,
   onEditEnd,
+  legalEntityId,
 }: {
   content?: ProfileContent;
+  /** 读的是这家公司此刻的当前资料时给：公司概况卡据它列下属公司，并提醒快到期的证照。按日期查旧版不给。 */
+  legalEntityId?: string;
   includeContacts?: boolean;
   /** 监管登记号的类型码 → 目录译名（按注册地址国家查）；不给或查不到按码显。码留在 title 里给要对照的人。 */
   typeNameOf?: RegistrationNumberTypeNameOf;
@@ -45,7 +51,11 @@ export function LegalEntityProfileContent({
   editing?: ProfileSectionEditing | null;
   onEditEnd?: () => void;
 }) {
-  const notes = content ? profileMaintenanceNotes(content) : [];
+  const today = localDateOf(new Date());
+  const taxTypeName = (row: { countryCode?: string; typeCode: string }) =>
+    typeNameOf?.(row.countryCode ?? content?.registeredAddress.country ?? '', row.typeCode, 'PROFILE') ?? row.typeCode;
+  // 到期提醒只对此刻的当前资料说：旧版里过期的证照是旧事，不是待办。
+  const notes = content ? profileMaintenanceNotes(content, legalEntityId ? { today, typeNameOf: taxTypeName } : undefined) : [];
   const actionsOf = (section: ProfileSectionId) => (onEdit && content && !editing ? <SectionActions section={section} onEdit={onEdit} /> : undefined);
   const editorOf = (section: ProfileSectionId) =>
     editing && editing.section === section && onEditEnd ? <ProfileSectionEditor key={`${editing.legalEntityId}|${section}`} editing={editing} onClose={onEditEnd} /> : null;
@@ -54,6 +64,9 @@ export function LegalEntityProfileContent({
   const invoiceTitleRows = content ? invoiceTitleRowsOf(content) : [];
   return (
     <div className="legal-entity-profile-readout mt-3 flex flex-col gap-3">
+      <ProfileReadoutCard icon={Building2} title="公司概况" actions={actionsOf('company')}>
+        {editorOf('company') ?? <LegalEntityCompanyReadout content={content} legalEntityId={legalEntityId} />}
+      </ProfileReadoutCard>
       <ProfileReadoutCard icon={UserRound} title="代表人、地址与联系方式" actions={actionsOf('representativeAndAddresses')}>
         {editorOf('representativeAndAddresses') ?? (
         <>
@@ -130,12 +143,12 @@ export function LegalEntityProfileContent({
                   mono
                   rows={content.taxRegistrationNumbers.map((row, index) => {
                     // 别国发的号按那一国的目录取类型名，名前标国家：两国都有「增值税识别号」，不标分不出是哪一国的。
-                    const typeName = typeNameOf?.(row.countryCode ?? content.registeredAddress.country, row.typeCode, 'PROFILE') ?? row.typeCode;
+                    const typeName = taxTypeName(row);
                     return {
                       key: `${row.countryCode ?? ''}-${row.typeCode}-${row.number}-${index}`,
                       head: row.countryCode ? `${countryLabel(row.countryCode)} · ${typeName}` : typeName,
                       headTitle: row.typeCode,
-                      value: <RefText value={row.number} name={typeName} />,
+                      value: <TaxNumberValue number={row.number} typeName={typeName} validUntil={row.validUntil} />,
                     };
                   })}
                 />
@@ -202,6 +215,15 @@ function PrimaryTitleMark() {
   );
 }
 
+/** 「默认」小标，跟在币种后：同一币种登了几个账户时，单据上先用它。画法与「主抬头」同一个。 */
+function DefaultAccountMark() {
+  return (
+    <span className="ml-1.5 inline-flex items-center rounded-full border border-idpxyz-border bg-idpxyz-editor px-1.5 align-[1px] type-caption font-medium leading-4 text-idpxyz-text">
+      默认
+    </span>
+  );
+}
+
 /**
  * 收款账户表，一行一个账户、币种打头（ADR-0359 决定三「按币种登记」，开单方按单据币种挑账户）。没有账户是结论句
  * 「未登记收款账户」（ADR 给旧修订的读法）；表内空格「—」。币种经基础数据译名；账号与 SWIFT 是号码类、点击即复制，
@@ -237,7 +259,10 @@ export function LegalEntityBankAccountsTable({ accounts }: { accounts: readonly 
           {accounts.map((account, index) => (
             <tr key={`${account.currency}-${account.accountNumber}-${index}`} className="align-top">
               <th scope="row" className="py-2.5 pr-3 font-medium text-idpxyz-textBright">
-                <span className="block"><CurrencyLabel code={account.currency} /></span>
+                <span className="block">
+                  <CurrencyLabel code={account.currency} />
+                  {account.defaultForCurrency ? <DefaultAccountMark /> : null}
+                </span>
                 {account.label ? <span className="block type-body font-normal text-idpxyz-breadcrumb">{account.label}</span> : null}
               </th>
               <td className="px-3 py-2.5 text-idpxyz-text">
@@ -248,11 +273,22 @@ export function LegalEntityBankAccountsTable({ accounts }: { accounts: readonly 
                   <CopyAside value={account.bankName} name="开户行"><ReadoutText text={account.bankName} /></CopyAside>
                 </span>
                 {account.bankAddress ? <span className="block type-body text-idpxyz-breadcrumb"><ReadoutText text={account.bankAddress} /></span> : null}
+                {account.intermediaryBankName || account.intermediarySwiftCode ? (
+                  <span className="block type-body text-idpxyz-breadcrumb">
+                    中间行 <ReadoutText text={[account.intermediaryBankName, account.intermediarySwiftCode].filter(Boolean).join(' · ')} />
+                  </span>
+                ) : null}
               </td>
               <td className="px-3 py-2.5 font-mono type-body">
                 <span className="block text-idpxyz-text"><RefText value={account.accountNumber} name="账号" /></span>
                 {account.swiftCode ? (
                   <span className="block text-idpxyz-breadcrumb"><RefText value={account.swiftCode} name="SWIFT / BIC" /></span>
+                ) : null}
+                {account.clearingCode ? (
+                  <span className="block text-idpxyz-breadcrumb">
+                    <span className="font-sans">清算行号 </span>
+                    <RefText value={account.clearingCode} name="清算行号" />
+                  </span>
                 ) : null}
               </td>
               <td className="py-2.5 pl-3">

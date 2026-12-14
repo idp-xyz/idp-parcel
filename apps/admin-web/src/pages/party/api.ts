@@ -430,6 +430,10 @@ export interface RegistrationNumberTypeListResponseBody {
 export interface RegisteredAddressRecord {
   country: string;
   lines: string[];
+  /** 单列的城市、省州（地址上的写法）与邮编；没填的缺席，街道门牌仍在 lines 里。 */
+  city?: string;
+  subdivision?: string;
+  postalCode?: string;
 }
 
 export interface TaxRegistrationNumberRecord {
@@ -437,6 +441,22 @@ export interface TaxRegistrationNumberRecord {
   countryCode?: string;
   typeCode: string;
   number: string;
+  /** 有效期的最后一天（YYYY-MM-DD）；缺席即长期有效。 */
+  validUntil?: string;
+}
+
+/** 公司概况：法律形式、成立日期（YYYY-MM-DD）、注册资本与上级公司（同租户另一个公司主体的编码）。各格都可缺。 */
+export interface CompanyFactsRecord {
+  legalForm?: string;
+  incorporationDate?: string;
+  registeredCapital?: { amount: string; currency: string };
+  parentLegalEntityId?: string;
+}
+
+/** 公司标志：PNG 或 JPEG，data 是图的字节的标准 base64。 */
+export interface ProfileLogoRecord {
+  mediaType: string;
+  data: string;
 }
 
 /** 公司自己的联系方式：总机电话、对外邮箱、网址。与具名的联系人分开；三格都可缺，整个值缺席即这一版不带。 */
@@ -479,6 +499,13 @@ export interface LegalEntityBankAccountRecord {
   bankAddress?: string;
   currency: string;
   note?: string;
+  /** 境内清算用的行号：联行号（CNAPS）、ABA、Sort Code、BSB。 */
+  clearingCode?: string;
+  /** 跨境汇款经手的中间行。 */
+  intermediaryBankName?: string;
+  intermediarySwiftCode?: string;
+  /** 真即这个账户是它那个币种的默认收款账户；一个币种至多一个。 */
+  defaultForCurrency?: boolean;
 }
 
 /** 开票抬头的一个语言版本（ADR-0359 决定四）：language 是 BCP 47 语言标签（zh-Hans、en、zh-Hant），title 是该语言的抬头。 */
@@ -505,6 +532,8 @@ export interface LegalEntityProfileContent {
   /** 缺席即这一版不带收款账户；旧修订读作「未登记收款账户」，不回填（ADR-0359 决定三）。 */
   bankAccounts?: LegalEntityBankAccountRecord[];
   channels?: ProfileChannelsRecord;
+  companyFacts?: CompanyFactsRecord;
+  logo?: ProfileLogoRecord;
 }
 
 export interface LegalEntityProfileRevisionRecord extends LegalEntityProfileContent {

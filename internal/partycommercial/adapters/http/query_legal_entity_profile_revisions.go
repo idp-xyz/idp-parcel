@@ -97,11 +97,15 @@ type legalEntityProfileRevisionBody struct {
 	CorrespondenceAddress  *registeredAddressBody          `json:"correspondenceAddress,omitempty"`
 	BankAccounts           []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
 	Channels               *domain.ProfileChannels         `json:"channels,omitempty"`
+	CompanyFacts           *domain.LegalEntityCompanyFacts `json:"companyFacts,omitempty"`
+	Logo                   *domain.ProfileLogo             `json:"logo,omitempty"`
 }
 
+// city、subdivision、postalCode 三格内嵌：没填的缺席，地址照旧只有国家与各行。
 type registeredAddressBody struct {
 	Country string   `json:"country"`
 	Lines   []string `json:"lines"`
+	domain.AddressParts
 }
 
 // CountryCode 是点名的发号国家 / 地区；缺席即法人或往来单位自己的注册国家 / 地区。
@@ -109,6 +113,8 @@ type taxRegistrationNumberBody struct {
 	CountryCode string `json:"countryCode,omitempty"`
 	TypeCode    string `json:"typeCode"`
 	Number      string `json:"number"`
+	// ValidUntil 是有效期的最后一天（YYYY-MM-DD）；缺席即长期有效。
+	ValidUntil string `json:"validUntil,omitempty"`
 }
 
 func taxRegistrationNumberBodyOf(number domain.TaxRegistrationNumber) taxRegistrationNumberBody {
@@ -116,6 +122,7 @@ func taxRegistrationNumberBodyOf(number domain.TaxRegistrationNumber) taxRegistr
 	if country, named := number.IssuingCountry(); named {
 		body.CountryCode = country.String()
 	}
+	body.ValidUntil, _ = number.ValidUntil()
 	return body
 }
 
@@ -146,14 +153,14 @@ func legalEntityProfileRevisionBodyOf(row ports.LegalEntityProfileRevisionRow) l
 		Revision:               row.Revision,
 		Basis:                  row.Basis,
 		EffectiveFrom:          rfc3339(row.EffectiveFrom),
-		RegisteredAddress:      registeredAddressBody{Country: row.AddressCountry, Lines: lines},
+		RegisteredAddress:      registeredAddressBody{Country: row.AddressCountry, Lines: lines, AddressParts: row.AddressParts},
 		TaxRegistrationNumbers: make([]taxRegistrationNumberBody, 0, len(row.TaxNumbers)),
 		InvoicingRegistered:    row.HasInvoicing,
 		Contacts:               make([]legalEntityContactBody, 0, len(row.Contacts)),
 		RegisteredAt:           rfc3339(row.RegisteredAt),
 	}
 	for _, number := range row.TaxNumbers {
-		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBody{CountryCode: number.CountryCode, TypeCode: number.TypeCode, Number: number.Number})
+		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBody{CountryCode: number.CountryCode, TypeCode: number.TypeCode, Number: number.Number, ValidUntil: number.ValidUntil})
 	}
 	if row.HasInvoicing {
 		body.InvoiceTitle = row.InvoiceTitle
@@ -167,13 +174,15 @@ func legalEntityProfileRevisionBodyOf(row ports.LegalEntityProfileRevisionRow) l
 		body.Representative = &legalEntityRepresentativeBody{Kind: value.Kind, Name: value.Name}
 	}
 	if value := row.OfficeAddress; value != nil {
-		body.OfficeAddress = &registeredAddressBody{Country: value.Country, Lines: value.Lines}
+		body.OfficeAddress = &registeredAddressBody{Country: value.Country, Lines: value.Lines, AddressParts: value.Parts}
 	}
 	if value := row.CorrespondenceAddress; value != nil {
-		body.CorrespondenceAddress = &registeredAddressBody{Country: value.Country, Lines: value.Lines}
+		body.CorrespondenceAddress = &registeredAddressBody{Country: value.Country, Lines: value.Lines, AddressParts: value.Parts}
 	}
 	body.BankAccounts = row.BankAccounts
 	body.Channels = row.Channels
+	body.CompanyFacts = row.CompanyFacts
+	body.Logo = row.Logo
 	return body
 }
 

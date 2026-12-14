@@ -58,7 +58,7 @@ func addressDocOf(address *domain.RegisteredAddress) *legalEntityProfileAddressD
 	if address == nil {
 		return nil
 	}
-	return &legalEntityProfileAddressDoc{Country: address.Country().String(), Lines: address.Lines()}
+	return &legalEntityProfileAddressDoc{Country: address.Country().String(), Lines: address.Lines(), AddressParts: address.Parts()}
 }
 
 func addressOfDoc(document *legalEntityProfileAddressDoc) (*domain.RegisteredAddress, error) {
@@ -69,9 +69,13 @@ func addressOfDoc(document *legalEntityProfileAddressDoc) (*domain.RegisteredAdd
 	if err != nil {
 		return nil, err
 	}
-	address, err := domain.NewRegisteredAddress(country, document.Lines)
+	address, err := domain.NewRegisteredAddressWithParts(country, document.Lines, document.AddressParts)
 	if err != nil {
 		return nil, err
+	}
+	// 三格带着首尾空白是同一个地址的第二种写法，同一份内容就有了两种字节。
+	if address.Parts() != document.AddressParts {
+		return nil, errors.New("快照里地址的城市、省州或邮编不是规范写法")
 	}
 	return &address, nil
 }

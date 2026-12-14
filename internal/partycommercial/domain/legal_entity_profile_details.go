@@ -118,6 +118,10 @@ type LegalEntityProfileSupplement struct {
 	BankAccounts          []LegalEntityBankAccount
 	// Channels 是公司自己的电话、邮箱与网址；nil 即这一版不带。
 	Channels *ProfileChannels
+	// CompanyFacts 是公司概况（法律形式、成立日期、注册资本、上级公司）；nil 即这一版不带。
+	CompanyFacts *LegalEntityCompanyFacts
+	// Logo 是公司标志；nil 即这一版不带。
+	Logo *ProfileLogo
 }
 
 func (supplement LegalEntityProfileSupplement) clone() LegalEntityProfileSupplement {
@@ -137,6 +141,11 @@ func (supplement LegalEntityProfileSupplement) clone() LegalEntityProfileSupplem
 	if supplement.Channels != nil {
 		value := *supplement.Channels
 		supplement.Channels = &value
+	}
+	supplement.CompanyFacts = supplement.CompanyFacts.clone()
+	if supplement.Logo != nil {
+		value := *supplement.Logo
+		supplement.Logo = &value
 	}
 	return supplement
 }
@@ -168,8 +177,18 @@ func NewLegalEntityProfileContentWithSupplement(address RegisteredAddress, taxes
 	if err != nil {
 		return LegalEntityProfileContent{}, err
 	}
+	facts, err := NewLegalEntityCompanyFacts(supplement.CompanyFacts)
+	if err != nil {
+		return LegalEntityProfileContent{}, err
+	}
+	logo, err := NewProfileLogo(supplement.Logo)
+	if err != nil {
+		return LegalEntityProfileContent{}, err
+	}
 	content.supplement = supplement.clone()
 	content.supplement.BankAccounts = accounts
 	content.supplement.Channels = channels
+	content.supplement.CompanyFacts = facts
+	content.supplement.Logo = logo
 	return content, nil
 }

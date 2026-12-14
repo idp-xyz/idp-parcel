@@ -98,6 +98,8 @@ type legalEntityProfileEffectiveRevisionBody struct {
 	CorrespondenceAddress  *registeredAddressBody          `json:"correspondenceAddress,omitempty"`
 	BankAccounts           []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
 	Channels               *domain.ProfileChannels         `json:"channels,omitempty"`
+	CompanyFacts           *domain.LegalEntityCompanyFacts `json:"companyFacts,omitempty"`
+	Logo                   *domain.ProfileLogo             `json:"logo,omitempty"`
 }
 
 // legalEntityProfileResolutionBodyOf 把解析答案译成答复体；领域答出没有名字的格时交回 false，由端点答没命名的结果。
@@ -132,7 +134,7 @@ func legalEntityProfileEffectiveRevisionBodyOf(revision domain.LegalEntityProfil
 		Revision:               revision.Revision(),
 		Basis:                  revision.Basis().String(),
 		EffectiveFrom:          rfc3339(revision.EffectiveFrom()),
-		RegisteredAddress:      registeredAddressBody{Country: address.Country().String(), Lines: address.Lines()},
+		RegisteredAddress:      *addressBodyOf(&address),
 		TaxRegistrationNumbers: make([]taxRegistrationNumberBody, 0, len(content.TaxNumbers())),
 		Contacts:               make([]legalEntityContactBody, 0, len(content.Contacts())),
 	}
@@ -153,13 +155,11 @@ func legalEntityProfileEffectiveRevisionBodyOf(revision domain.LegalEntityProfil
 	if value := supplement.Representative; value != nil {
 		body.Representative = &legalEntityRepresentativeBody{Kind: value.Kind(), Name: value.Name()}
 	}
-	if value := supplement.OfficeAddress; value != nil {
-		body.OfficeAddress = &registeredAddressBody{Country: value.Country().String(), Lines: value.Lines()}
-	}
-	if value := supplement.CorrespondenceAddress; value != nil {
-		body.CorrespondenceAddress = &registeredAddressBody{Country: value.Country().String(), Lines: value.Lines()}
-	}
+	body.OfficeAddress = addressBodyOf(supplement.OfficeAddress)
+	body.CorrespondenceAddress = addressBodyOf(supplement.CorrespondenceAddress)
 	body.BankAccounts = supplement.BankAccounts
 	body.Channels = supplement.Channels
+	body.CompanyFacts = supplement.CompanyFacts
+	body.Logo = supplement.Logo
 	return body
 }

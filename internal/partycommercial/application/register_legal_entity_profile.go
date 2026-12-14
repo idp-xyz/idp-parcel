@@ -191,6 +191,9 @@ func (handler *RegisterLegalEntityProfileHandler) checkSuccessor(
 	if refusal, err := handler.enablementRefusal(ctx, revision.Tenant(), content); err != nil || refusal != "" {
 		return refusal, err
 	}
+	if refusal, err := handler.parentRefusal(ctx, revision); err != nil || refusal != "" {
+		return refusal, err
+	}
 
 	numbers := content.TaxNumbers()
 	if len(numbers) == 0 {
@@ -227,7 +230,60 @@ func (handler *RegisterLegalEntityProfileHandler) enablementRefusal(
 			return refusal, err
 		}
 	}
+	if facts := supplement.CompanyFacts; facts != nil && facts.RegisteredCapital != nil {
+		return enabledCurrencyRefusal(ctx, handler.enabled, tenant, "注册资本", facts.RegisteredCapital.Currency)
+	}
 	return "", nil
+}
+
+// parentLegalEntityDepthLimit 是往上找上级公司时最多走的层数：真实的集团架构到不了这个数，到了多半是册上已经有环。
+const parentLegalEntityDepthLimit = 16
+
+// parentRefusal 判上级公司这一格：上级得是本租户在册、没停用的责任法人，而且顺着它一路往上不能绕回自己。
+// 往上走看的是各家公司册上最新的那一笔资料修订，不按这笔修订的生效时点去解析：归属写成环是录入错，哪一天生效都是错。
+func (handler *RegisterLegalEntityProfileHandler) parentRefusal(
+	ctx context.Context,
+	revision domain.LegalEntityProfileRevision,
+) (string, error) {
+	facts := revision.Content().Supplement().CompanyFacts
+	if facts == nil || facts.ParentLegalEntityID == "" {
+		return "", nil
+	}
+	self := revision.LegalEntity()
+	current, err := domain.NewLegalEntityReference(facts.ParentLegalEntityID)
+	if err != nil {
+		return "", err
+	}
+	parent, found, err := handler.entities.LoadLatestLegalEntity(ctx, revision.Tenant(), current)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return fmt.Sprintf("上级公司 %s 未登记：上级公司要先登记为公司主体", current), nil
+	}
+	if _, _, deactivated := parent.Lifecycle().Deactivation(); deactivated {
+		return fmt.Sprintf("上级公司 %s 已停用，不能再挂到它下面", current), nil
+	}
+	for depth := 0; depth < parentLegalEntityDepthLimit; depth++ {
+		latest, found, err := handler.profiles.LoadLatestLegalEntityProfile(ctx, revision.Tenant(), current)
+		if err != nil {
+			return "", err
+		}
+		if !found {
+			return "", nil
+		}
+		above := latest.Content().Supplement().CompanyFacts
+		if above == nil || above.ParentLegalEntityID == "" {
+			return "", nil
+		}
+		if above.ParentLegalEntityID == self.String() {
+			return fmt.Sprintf("上级公司 %s 往上绕回了 %s 自己：两家公司不能互为上下级", facts.ParentLegalEntityID, self), nil
+		}
+		if current, err = domain.NewLegalEntityReference(above.ParentLegalEntityID); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("上级公司 %s 往上超过 %d 层仍没到顶，册上的归属多半已经成环，先理清再登", facts.ParentLegalEntityID, parentLegalEntityDepthLimit), nil
 }
 
 // ResolveLegalEntityProfileHandler 是「按时点解析法人资料」的用例（ADR-0145 决定五、六）：给开立方用。开立方

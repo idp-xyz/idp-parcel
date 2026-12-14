@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -40,7 +41,7 @@ var (
 //
 // 自 LEP-2 起增列的格一律 omitempty，且排在 Shape 之前：缺席的格不落字节，旧形状的快照才逐字节不变
 // （ADR-0267 最低可表达版本）。LEP-4 的三格（主抬头语言、多语言抬头、收款账户）同此；LEP-5 的两格是公司自己的联系方式
-// （channels）与监管登记号上点名的发号国家 / 地区。
+// （channels）与监管登记号上点名的发号国家 / 地区；LEP-6 的见 hasCompanyDetails。
 type legalEntityProfileDocument struct {
 	Tenant                string                           `json:"tenant"`
 	LegalEntity           string                           `json:"legalEntity"`
@@ -58,12 +59,16 @@ type legalEntityProfileDocument struct {
 	InvoiceTitles         []domain.LocalizedInvoiceTitle   `json:"invoiceTitles,omitempty"`
 	BankAccounts          []domain.LegalEntityBankAccount  `json:"bankAccounts,omitempty"`
 	Channels              *domain.ProfileChannels          `json:"channels,omitempty"`
+	CompanyFacts          *domain.LegalEntityCompanyFacts  `json:"companyFacts,omitempty"`
+	Logo                  *domain.ProfileLogo              `json:"logo,omitempty"`
 	Shape                 string                           `json:"shape,omitempty"`
 }
 
+// 城市、省州与邮编三格内嵌、各自 omitempty：没填的地址照旧只有国家与各行两格。
 type legalEntityProfileAddressDoc struct {
 	Country string   `json:"country"`
 	Lines   []string `json:"lines"`
+	domain.AddressParts
 }
 
 // CountryCode 只在点名了发号国家 / 地区时写：没点名的号照旧只有两格，已在册快照的字节与内容摘要不变。
@@ -71,6 +76,8 @@ type legalEntityProfileTaxNumberDoc struct {
 	CountryCode string `json:"countryCode,omitempty"`
 	TypeCode    string `json:"typeCode"`
 	Number      string `json:"number"`
+	// ValidUntil 是有效期的最后一天（YYYY-MM-DD），只在标了有效期时写。
+	ValidUntil string `json:"validUntil,omitempty"`
 }
 
 func taxNumberDocOf(number domain.TaxRegistrationNumber) legalEntityProfileTaxNumberDoc {
@@ -78,6 +85,7 @@ func taxNumberDocOf(number domain.TaxRegistrationNumber) legalEntityProfileTaxNu
 	if country, named := number.IssuingCountry(); named {
 		document.CountryCode = country.String()
 	}
+	document.ValidUntil, _ = number.ValidUntil()
 	return document
 }
 
@@ -90,14 +98,18 @@ func taxNumberOfDoc(raw legalEntityProfileTaxNumberDoc) (domain.TaxRegistrationN
 	if err != nil {
 		return domain.TaxRegistrationNumber{}, err
 	}
-	if raw.CountryCode == "" {
-		return domain.NewTaxRegistrationNumber(typeCode, number)
+	tax, err := domain.NewTaxRegistrationNumber(typeCode, number)
+	if raw.CountryCode != "" {
+		country, countryErr := domain.NewRegistrationCountryCode(raw.CountryCode)
+		if countryErr != nil {
+			return domain.TaxRegistrationNumber{}, countryErr
+		}
+		tax, err = domain.NewTaxRegistrationNumberIn(country, typeCode, number)
 	}
-	country, err := domain.NewRegistrationCountryCode(raw.CountryCode)
-	if err != nil {
-		return domain.TaxRegistrationNumber{}, err
+	if err != nil || raw.ValidUntil == "" {
+		return tax, err
 	}
-	return domain.NewTaxRegistrationNumberIn(country, typeCode, number)
+	return tax.WithValidUntil(raw.ValidUntil)
 }
 
 type legalEntityProfileContactDoc struct {
@@ -125,7 +137,7 @@ func documentOfLegalEntityProfile(revision domain.LegalEntityProfileRevision) le
 		Revision:      revision.Revision(),
 		Basis:         revision.Basis().String(),
 		EffectiveFrom: revision.EffectiveFrom().UTC(),
-		Address:       legalEntityProfileAddressDoc{Country: address.Country().String(), Lines: address.Lines()},
+		Address:       *addressDocOf(&address),
 		TaxNumbers:    make([]legalEntityProfileTaxNumberDoc, 0, len(content.TaxNumbers())),
 		Contacts:      make([]legalEntityProfileContactDoc, 0, len(content.Contacts())),
 	}
@@ -150,14 +162,12 @@ func documentOfLegalEntityProfile(revision domain.LegalEntityProfileRevision) le
 	if value := supplement.Representative; value != nil {
 		document.Representative = &legalEntityRepresentativeDoc{Kind: value.Kind(), Name: value.Name()}
 	}
-	if value := supplement.OfficeAddress; value != nil {
-		document.OfficeAddress = &legalEntityProfileAddressDoc{Country: value.Country().String(), Lines: value.Lines()}
-	}
-	if value := supplement.CorrespondenceAddress; value != nil {
-		document.CorrespondenceAddress = &legalEntityProfileAddressDoc{Country: value.Country().String(), Lines: value.Lines()}
-	}
+	document.OfficeAddress = addressDocOf(supplement.OfficeAddress)
+	document.CorrespondenceAddress = addressDocOf(supplement.CorrespondenceAddress)
 	document.BankAccounts = supplement.BankAccounts
 	document.Channels = supplement.Channels
+	document.CompanyFacts = supplement.CompanyFacts
+	document.Logo = supplement.Logo
 	document.Shape = document.minimumShape()
 	return document
 }
@@ -192,7 +202,34 @@ func (document legalEntityProfileDocument) hasForeignNumbersOrChannels() bool {
 	return false
 }
 
+// hasCompanyDetails 回答这份快照有没有 LEP-6 才能表达的格：地址上单列的城市、省州或邮编，监管登记号的有效期，
+// 收款账户的清算行号、中间行或默认标记，公司概况，公司标志。
+func (document legalEntityProfileDocument) hasCompanyDetails() bool {
+	if document.CompanyFacts != nil || document.Logo != nil || !document.Address.AddressParts.Empty() {
+		return true
+	}
+	for _, address := range []*legalEntityProfileAddressDoc{document.OfficeAddress, document.CorrespondenceAddress} {
+		if address != nil && !address.AddressParts.Empty() {
+			return true
+		}
+	}
+	for _, number := range document.TaxNumbers {
+		if number.ValidUntil != "" {
+			return true
+		}
+	}
+	for _, account := range document.BankAccounts {
+		if account.ClearingCode != "" || account.IntermediaryBankName != "" || account.IntermediarySwiftCode != "" || account.DefaultForCurrency {
+			return true
+		}
+	}
+	return false
+}
+
 func (document legalEntityProfileDocument) minimumShape() string {
+	if document.hasCompanyDetails() {
+		return "LEP-6"
+	}
 	if document.hasForeignNumbersOrChannels() {
 		return "LEP-5"
 	}
@@ -211,7 +248,7 @@ func (document legalEntityProfileDocument) minimumShape() string {
 }
 
 func (document legalEntityProfileDocument) checkShape() error {
-	if document.Shape != "" && document.Shape != "LEP-2" && document.Shape != "LEP-3" && document.Shape != "LEP-4" && document.Shape != "LEP-5" {
+	if document.Shape != "" && document.Shape != "LEP-2" && document.Shape != "LEP-3" && document.Shape != "LEP-4" && document.Shape != "LEP-5" && document.Shape != "LEP-6" {
 		return fmt.Errorf("法人资料快照形状 %q 不受本构建支持", document.Shape)
 	}
 	if document.Shape != document.minimumShape() {
@@ -238,6 +275,17 @@ func (document legalEntityProfileDocument) checkShape() error {
 	}
 	if document.Channels != nil && (channels == nil || *channels != *document.Channels) {
 		return errors.New("法人资料快照的公司联系方式不是规范写法")
+	}
+	// 公司概况同理：带了却四格都空，或格里带着首尾空白，都是同一份内容的第二种字节。
+	facts, err := domain.NewLegalEntityCompanyFacts(document.CompanyFacts)
+	if err != nil {
+		return fmt.Errorf("法人资料快照的公司概况无效：%w", err)
+	}
+	if document.CompanyFacts != nil && (facts == nil || !reflect.DeepEqual(facts, document.CompanyFacts)) {
+		return errors.New("法人资料快照的公司概况不是规范写法")
+	}
+	if _, err := domain.NewProfileLogo(document.Logo); err != nil {
+		return fmt.Errorf("法人资料快照的公司标志无效：%w", err)
 	}
 	return nil
 }
@@ -439,12 +487,13 @@ func (repository *LegalEntityProfiles) ListLegalEntityProfileRevisions(
 			EffectiveFrom:  document.EffectiveFrom,
 			AddressCountry: document.Address.Country,
 			AddressLines:   document.Address.Lines,
+			AddressParts:   document.Address.AddressParts,
 			TaxNumbers:     make([]ports.TaxRegistrationNumberRow, 0, len(document.TaxNumbers)),
 			Contacts:       make([]ports.LegalEntityContactRow, 0, len(document.Contacts)),
 			RegisteredAt:   recordedAt[index],
 		}
 		for _, number := range document.TaxNumbers {
-			row.TaxNumbers = append(row.TaxNumbers, ports.TaxRegistrationNumberRow{CountryCode: number.CountryCode, TypeCode: number.TypeCode, Number: number.Number})
+			row.TaxNumbers = append(row.TaxNumbers, ports.TaxRegistrationNumberRow{CountryCode: number.CountryCode, TypeCode: number.TypeCode, Number: number.Number, ValidUntil: number.ValidUntil})
 		}
 		if document.InvoiceTitle != nil {
 			row.HasInvoicing, row.InvoiceTitle = true, *document.InvoiceTitle
@@ -457,13 +506,15 @@ func (repository *LegalEntityProfiles) ListLegalEntityProfileRevisions(
 			row.Representative = &ports.LegalEntityRepresentativeRow{Kind: value.Kind, Name: value.Name}
 		}
 		if value := document.OfficeAddress; value != nil {
-			row.OfficeAddress = &ports.LegalEntityAddressRow{Country: value.Country, Lines: value.Lines}
+			row.OfficeAddress = &ports.LegalEntityAddressRow{Country: value.Country, Lines: value.Lines, Parts: value.AddressParts}
 		}
 		if value := document.CorrespondenceAddress; value != nil {
-			row.CorrespondenceAddress = &ports.LegalEntityAddressRow{Country: value.Country, Lines: value.Lines}
+			row.CorrespondenceAddress = &ports.LegalEntityAddressRow{Country: value.Country, Lines: value.Lines, Parts: value.AddressParts}
 		}
 		row.BankAccounts = document.BankAccounts
 		row.Channels = document.Channels
+		row.CompanyFacts = document.CompanyFacts
+		row.Logo = document.Logo
 		rows = append(rows, row)
 	}
 	return rows, nil
@@ -531,14 +582,11 @@ func legalEntityProfileFromSnapshot(raw []byte) (domain.LegalEntityProfileRevisi
 	if err != nil {
 		return domain.LegalEntityProfileRevision{}, err
 	}
-	country, err := domain.NewRegistrationCountryCode(document.Address.Country)
+	registered, err := addressOfDoc(&document.Address)
 	if err != nil {
 		return domain.LegalEntityProfileRevision{}, err
 	}
-	address, err := domain.NewRegisteredAddress(country, document.Address.Lines)
-	if err != nil {
-		return domain.LegalEntityProfileRevision{}, err
-	}
+	address := *registered
 	taxNumbers := make([]domain.TaxRegistrationNumber, 0, len(document.TaxNumbers))
 	for _, raw := range document.TaxNumbers {
 		tax, err := taxNumberOfDoc(raw)
@@ -567,25 +615,14 @@ func legalEntityProfileFromSnapshot(raw []byte) (domain.LegalEntityProfileRevisi
 		}
 		supplement.Representative = &representative
 	}
-	for _, entry := range []struct {
-		raw    *legalEntityProfileAddressDoc
-		target **domain.RegisteredAddress
-	}{
-		{document.OfficeAddress, &supplement.OfficeAddress}, {document.CorrespondenceAddress, &supplement.CorrespondenceAddress},
-	} {
-		if entry.raw == nil {
-			continue
-		}
-		country, err := domain.NewRegistrationCountryCode(entry.raw.Country)
-		if err != nil {
-			return domain.LegalEntityProfileRevision{}, err
-		}
-		address, err := domain.NewRegisteredAddress(country, entry.raw.Lines)
-		if err != nil {
-			return domain.LegalEntityProfileRevision{}, err
-		}
-		*entry.target = &address
+	if supplement.OfficeAddress, err = addressOfDoc(document.OfficeAddress); err != nil {
+		return domain.LegalEntityProfileRevision{}, err
 	}
+	if supplement.CorrespondenceAddress, err = addressOfDoc(document.CorrespondenceAddress); err != nil {
+		return domain.LegalEntityProfileRevision{}, err
+	}
+	supplement.CompanyFacts = document.CompanyFacts
+	supplement.Logo = document.Logo
 	supplement.BankAccounts = document.BankAccounts
 	supplement.Channels = document.Channels
 	content, err := domain.NewLegalEntityProfileContentWithSupplement(address, taxNumbers, invoicing, contacts, supplement)

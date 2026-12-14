@@ -31,14 +31,23 @@ import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { useAnswer } from '../../query/answers';
+import { useToast } from '@idpxyz/ui-theme-runtime';
 import { partyAnswersDomain } from './party-writes';
 import { useAddressKeyword } from '../../templates/use-address-keyword';
 import {
   listGroupLegalEntities,
   listRegistrationNumberTypes,
+  resolveLegalEntityProfile,
   type GroupLegalEntityRecord,
   type RegistrationNumberTypeRecord,
 } from './api';
+import { retainSelectedRows, selectedRows } from '../../templates/list-selection';
+import { downloadTextFile } from '../../templates/download-text-file';
+import { legalEntityExportCsv, legalEntityExportFileName } from './legal-entity-export';
+import { localDateOf } from './license-validity';
+import { formatInstant } from '../moment';
+import { countryLabel, currencyLabel } from '../refdata-names';
+import { labelFor } from '../../vocabulary/status';
 import { useBoundTenant } from '../use-operator-binding';
 import { groupLegalEntitiesViewOf, objectHash, profileEditHash, profileEditRequested, registerViewHash } from './group-legal-entities-address';
 import { identityLayerAbsentNote } from './presentation';
@@ -308,6 +317,7 @@ export function GroupLegalEntitiesPage() {
   const tabReturn = useTabReturn();
   // 渲列表、登记视图还是对象页由地址定：对象地址在壳层是自己的一张标签，本组件在那张标签里渲对象页。
   const [hash, setHash] = useState(() => window.location.hash);
+  const { addToast } = useToast();
   const view = groupLegalEntitiesViewOf(hash);
   // 从列表压进登记视图的用后退回列表，不再压一条；刷新、深链、或压完之后地址被别处动过的（切过标签）那时后退一格不一定是
   // 列表，改用替换——判法在 usePushedAddress。
@@ -392,13 +402,26 @@ export function GroupLegalEntitiesPage() {
           <div className="min-w-0">
             <h1 className="type-title font-semibold leading-tight text-idpxyz-textBright">新增公司主体</h1>
             <p className="truncate type-body text-idpxyz-breadcrumb">
-              我们自己签约、开票用的公司；填注册地与注册号，开票资料和联系人保存后在详情里补
+              我们自己签约、开票用的公司；先填注册地与注册号，保存后接着填地址、开票资料和联系人
             </p>
           </div>
         </div>
         <LegalEntityRegistrationForm
           knownEntities={knownEntities}
-          onRegistered={register.retry}
+          onRegistered={(legalEntityId) => {
+            register.retry();
+            // 身份登上了，资料还空着：直接进这家公司的资料表单，不让人回列表再找一遍。先把本标签从登记视图替换回列表、再去
+            // 对象页（它在壳层是另一张标签）——与 exitProfileEdit「退出后还要去别处时一律替换再走」同一个做法，后退不会回到
+            // 一张已经提交过的登记表单。
+            if (legalEntityId) {
+              addToast({ type: 'success', title: '公司主体已登记，接着填地址、开票资料和联系人' });
+              pushedRegister.forget();
+              const list = registerViewHash(window.location.hash, false);
+              window.location.replace(list);
+              setHash(list);
+              window.location.hash = profileEditHash(objectHash(legalEntityId), true);
+            }
+          }}
           onUnsavedChange={setRegisterUnsaved}
         />
         <ConfirmDialog
@@ -493,6 +516,10 @@ function LegalEntityListView({
     else setSelectedKey(key);
   };
   const columns = useMemo(() => columnsOf(typeNameOf), [typeNameOf]);
+  // 圈进「导出所选」的那几行。选中集只记键；翻页后被翻走的行靠这份记忆找回来（list-selection.ts 的 retainSelectedRows）。
+  const [checked, setChecked] = useState<Set<string>>(() => new Set());
+  const checkedRows = useRef<Map<string, GroupLegalEntityRecord>>(new Map());
+  const [exporting, setExporting] = useState(false);
 
   const conditions = legalEntityListConditions(useSettledKeyword(search), status, registrationCountry, sort);
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listGroupLegalEntities);
@@ -507,6 +534,35 @@ function LegalEntityListView({
     (body) => body.entities,
   );
   const counts = completeEntities === null ? null : countLegalEntities(completeEntities);
+  checkedRows.current = retainSelectedRows(checkedRows.current, checked, entities, (row) => row.legalEntityId);
+  // 导出带上每家公司此刻的当前资料：逐家现问一遍（不走缓存——导出去的表会离开这个页面，要的是此刻册上的）。
+  const exportChecked = async () => {
+    const rows = selectedRows(checkedRows.current, checked);
+    if (rows.length === 0) return;
+    setExporting(true);
+    try {
+      const at = new Date().toISOString();
+      const resolutions = await Promise.all(rows.map((row) => resolveLegalEntityProfile(row.legalEntityId, at)));
+      const today = localDateOf(new Date());
+      const known = new Map([...(completeEntities ?? []), ...entities, ...rows].map((row) => [row.legalEntityId, row]));
+      const csv = legalEntityExportCsv(
+        rows.map((entity, index) => ({ entity, resolution: resolutions[index] })),
+        {
+          instant: (value) => formatInstant(value),
+          status: (code) => labelFor(code),
+          country: (code) => countryLabel(code),
+          currency: (code) => currencyLabel(code),
+          identityType: (country, typeCode) => typeNameOf(country, typeCode, 'IDENTITY') ?? typeCode,
+          profileType: (country, typeCode) => typeNameOf(country, typeCode, 'PROFILE') ?? typeCode,
+          entityName: (legalEntityId) => known.get(legalEntityId)?.partyName,
+        },
+        today,
+      );
+      downloadTextFile(legalEntityExportFileName(today), csv, 'text/csv;charset=utf-8');
+    } finally {
+      setExporting(false);
+    }
+  };
   const registrationCountries = registrationCountryOptions(types, completeEntities ?? entities, registrationCountry);
 
   // 右栏的三种读预先读好（legal-entity-reads.ts）：这一页取回后先把前若干行读进取数层的缓存，选中一行后再把它在当前
@@ -631,6 +687,12 @@ function LegalEntityListView({
       rowKey={(row) => row.legalEntityId}
       selectedKey={selectedKey}
       onSelect={selectRow}
+      selection={{ selected: checked, onChange: setChecked }}
+      bulkActions={
+        <Button variant="ghost" size="sm" className="shrink-0" disabled={exporting} onClick={() => void exportChecked()}>
+          {exporting ? '正在导出…' : '导出所选（CSV，含公司资料）'}
+        </Button>
+      }
       rowAttention={legalEntityNeedsAttention}
       sort={sort}
       onSort={(key) => setSort(toggleWorkbenchSort(sort, key))}

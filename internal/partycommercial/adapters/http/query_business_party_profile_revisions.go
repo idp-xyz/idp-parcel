@@ -111,7 +111,7 @@ func addressBodyOf(address *domain.RegisteredAddress) *registeredAddressBody {
 	if address == nil {
 		return nil
 	}
-	return &registeredAddressBody{Country: address.Country().String(), Lines: address.Lines()}
+	return &registeredAddressBody{Country: address.Country().String(), Lines: address.Lines(), AddressParts: address.Parts()}
 }
 
 func businessPartyProfileRevisionBodyOf(entry ports.RecordedBusinessPartyProfileRevision) businessPartyProfileRevisionBody {

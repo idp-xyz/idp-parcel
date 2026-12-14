@@ -9,7 +9,7 @@ import type {
 } from './api';
 import { countryLabel, currencyLabel } from '../refdata-names';
 import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
-import { contactPurposeLabels, languageTagLabel, representativeLabel } from './legal-entity-profile';
+import { addressLinesOf, contactPurposeLabels, languageTagLabel, representativeLabel } from './legal-entity-profile';
 
 export type ProfileChangeKind = 'added' | 'modified' | 'removed' | 'unchanged';
 export interface ProfileFieldChange {
@@ -67,8 +67,7 @@ export function profileRevisionState(
  */
 export function profileAddressText(address?: RegisteredAddressRecord): string {
   if (!address) return '';
-  const lines = address.lines.filter((line) => line.trim() !== '');
-  return [...lines, address.country ? countryLabel(address.country) : ''].filter(Boolean).join(' · ');
+  return [...addressLinesOf(address), address.country ? countryLabel(address.country) : ''].filter(Boolean).join(' · ');
 }
 
 const values = (items: readonly string[] = []) => [...items].sort();
@@ -95,10 +94,14 @@ function bankAccountKey(account: LegalEntityBankAccountRecord) {
   return JSON.stringify([account.currency.trim(), account.accountNumber.trim()]);
 }
 /** 对比格里一个账户的文本：币种与账号已在项目名里，这里只列其余格，空着的不列。 */
-function bankAccountText(account: LegalEntityBankAccountRecord) {
+export function bankAccountText(account: LegalEntityBankAccountRecord) {
   return [
     account.label, account.holderName, account.bankName,
-    account.swiftCode ? `SWIFT / BIC ${account.swiftCode}` : '', account.bankAddress, account.note,
+    account.swiftCode ? `SWIFT / BIC ${account.swiftCode}` : '', account.bankAddress,
+    account.clearingCode ? `清算行号 ${account.clearingCode}` : '',
+    account.intermediaryBankName || account.intermediarySwiftCode
+      ? `中间行 ${[account.intermediaryBankName, account.intermediarySwiftCode].filter(Boolean).join(' ')}` : '',
+    account.defaultForCurrency ? '默认账户' : '', account.note,
   ].filter(Boolean).join(' · ');
 }
 /** 项目名「收款账户 · 人民币（CNY） SYN-…」：币种经基础数据译名（译名表没读回时显码），账号原样。 */
@@ -148,8 +151,19 @@ export function compareLegalEntityProfiles(
   const tax = (content: LegalEntityProfileContent) => values(content.taxRegistrationNumbers
     .map((row) => {
       const typeName = typeNameOf?.(row.countryCode ?? content.registeredAddress.country, row.typeCode, 'PROFILE') ?? row.typeCode;
-      return `${row.countryCode ? `${row.countryCode} ` : ''}${typeName} ${row.number}`;
+      return `${row.countryCode ? `${row.countryCode} ` : ''}${typeName} ${row.number}${row.validUntil ? `（有效期至 ${row.validUntil}）` : ''}`;
     })).join('；');
+  const capital = (content: LegalEntityProfileContent) => {
+    const value = content.companyFacts?.registeredCapital;
+    return value ? `${value.amount} ${value.currency}` : '';
+  };
+  // 标志只说有没有、换没换：图本身摆不进一格文字。换了图 base64 的长度几乎必变，这一格就不一样。
+  const logo = (content: LegalEntityProfileContent) => (content.logo ? `已登记（${content.logo.data.length} 字符）` : '');
+  add('legal-form', '公司概况', '法律形式', before.companyFacts?.legalForm ?? '', after.companyFacts?.legalForm ?? '');
+  add('incorporation-date', '公司概况', '成立日期', before.companyFacts?.incorporationDate ?? '', after.companyFacts?.incorporationDate ?? '');
+  add('registered-capital', '公司概况', '注册资本', capital(before), capital(after));
+  add('parent', '公司概况', '上级公司', before.companyFacts?.parentLegalEntityId ?? '', after.companyFacts?.parentLegalEntityId ?? '');
+  add('logo', '公司概况', '公司标志', logo(before), logo(after));
   add('representative', '代表人信息', '代表人 / 负责人', representative(before), representative(after));
   add('registered-address', '地址信息', '注册地址', address(before.registeredAddress), address(after.registeredAddress));
   add('office-address', '地址信息', '办公地址', address(before.officeAddress), address(after.officeAddress));

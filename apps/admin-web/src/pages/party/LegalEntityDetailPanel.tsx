@@ -111,6 +111,11 @@ export function LegalEntityDetailPanel({
   const readVersion = legalEntityReadVersion(row);
   const profileQuery = useCurrentLegalEntityProfile(row.legalEntityId, readVersion);
   const tabCounts = useLegalEntityTabCounts(row.legalEntityId, readVersion);
+  // 与对象页同一个判法：读到了、此刻没有生效的资料，「更新公司资料」才是主动作。
+  const profileMissing =
+    profileQuery.answer?.kind === 'outcome' &&
+    profileQuery.answer.body.legalEntityId === row.legalEntityId &&
+    profileQuery.answer.body.effectiveRevision === undefined;
   const contactCount = legalEntityContactCountOf(
     profileQuery.answer?.kind === 'outcome' && profileQuery.answer.body.legalEntityId === row.legalEntityId
       ? profileQuery.answer.body
@@ -145,7 +150,13 @@ export function LegalEntityDetailPanel({
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {mayWrite ? (
-              <Button size="sm" variant="default" className={`${primaryActionClass} type-body`} onClick={openProfileForm}>
+              <Button
+                size="sm"
+                variant={profileMissing ? 'default' : 'outline'}
+                className={profileMissing ? `${primaryActionClass} type-body` : 'type-body text-idpxyz-breadcrumb'}
+                title={profileMissing ? undefined : '一次改几处、或从旧版本带入时用；只改一块直接点那张卡的「编辑」'}
+                onClick={openProfileForm}
+              >
                 <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                 更新公司资料
               </Button>

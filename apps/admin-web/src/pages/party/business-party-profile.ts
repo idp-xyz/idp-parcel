@@ -55,7 +55,14 @@ export function emptyBusinessPartyProfileDraft(partyId: string): BusinessPartyPr
  * 不送，填了一半照送，由服务端点名）。
  */
 export function businessPartyProfilePayloadOf(draft: BusinessPartyProfileDraft, timeZone: string): BusinessPartyProfilePayload {
-  const { legalEntityId: _subject, representative: _representative, ...content } = legalEntityProfilePayloadOf(draft, timeZone).profiles[0];
+  // 公司概况与公司标志只属公司主体，往来单位的资料口不收这两键。
+  const {
+    legalEntityId: _subject,
+    representative: _representative,
+    companyFacts: _companyFacts,
+    logo: _logo,
+    ...content
+  } = legalEntityProfilePayloadOf(draft, timeZone).profiles[0];
   const item: BusinessPartyProfileItem = { partyId: draft.partyId.trim(), ...content };
   const names = draft.names
     .map((row) => ({ language: row.language.trim(), name: row.name.trim() }))

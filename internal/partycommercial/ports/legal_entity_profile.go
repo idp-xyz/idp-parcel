@@ -83,7 +83,9 @@ type LegalEntityProfileRevisionRow struct {
 	EffectiveFrom  time.Time
 	AddressCountry string
 	AddressLines   []string
-	TaxNumbers     []TaxRegistrationNumberRow
+	// AddressParts 是注册地址上单列的城市、省州与邮编；零值即没填。
+	AddressParts domain.AddressParts
+	TaxNumbers   []TaxRegistrationNumberRow
 	// HasInvoicing 为假即这笔修订没带开票资料；InvoiceTitle、InvoiceTitleLanguage 与 InvoiceTitles 只在它为真时有意义，
 	// 后两格缺席即空串、nil（ADR-0359 决定四）。
 	HasInvoicing          bool
@@ -99,6 +101,9 @@ type LegalEntityProfileRevisionRow struct {
 	BankAccounts []domain.LegalEntityBankAccount
 	// Channels 为 nil 即这笔修订没带公司自己的电话、邮箱与网址。
 	Channels *domain.ProfileChannels
+	// CompanyFacts 与 Logo 为 nil 即这笔修订没带公司概况、公司标志。
+	CompanyFacts *domain.LegalEntityCompanyFacts
+	Logo         *domain.ProfileLogo
 }
 
 // CountryCode 是点名的发号国家 / 地区；空串即法人自己的注册国家 / 地区。
@@ -106,6 +111,8 @@ type TaxRegistrationNumberRow struct {
 	CountryCode string
 	TypeCode    string
 	Number      string
+	// ValidUntil 是有效期的最后一天（YYYY-MM-DD）；空串即长期有效。
+	ValidUntil string
 }
 
 // LegalEntityContactRow 的邮箱与电话空串即未登记。
@@ -124,6 +131,8 @@ type LegalEntityRepresentativeRow struct{ Kind, Name string }
 type LegalEntityAddressRow struct {
 	Country string
 	Lines   []string
+	// Parts 是单列的城市、省州与邮编；零值即没填。
+	Parts domain.AddressParts
 }
 
 // LegalEntityProfileRevisionHistoryRead 是法人资料修订历史的读端口：按单个法人展开登记册上的全部修订，按

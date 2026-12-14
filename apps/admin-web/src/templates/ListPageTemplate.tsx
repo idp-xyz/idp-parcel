@@ -43,6 +43,7 @@ import {
   toggleSelected,
   type CsvCellText,
 } from './list-selection';
+import { downloadTextFile } from './download-text-file';
 import { skeletonOf } from './loading-shape';
 import { PageSelectAllCheckbox, checkboxClass, stopRowEvent } from './selection-checkbox';
 import { StateSlot, type TemplateViewState, type StateSlotProps } from './state-slot';
@@ -337,19 +338,6 @@ export function CursorPaginationBar({ pagination }: { pagination: ListCursorPagi
       </div>
     </nav>
   );
-}
-
-// 本机下载：Blob → 对象 URL → 隐藏 <a download> 点一下。URL 延后释放：部分浏览器在 click 返回时尚未开始读 Blob，同步 revoke 会下到空文件。
-function downloadTextFile(fileName: string, text: string, mimeType: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: mimeType }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.rel = 'noopener';
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // 列表页模板：Breadcrumb + PageHeader + FilterBar + Table + Pagination，形态对齐 Monitor 页黄金标准

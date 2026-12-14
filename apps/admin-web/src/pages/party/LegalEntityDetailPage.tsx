@@ -282,6 +282,8 @@ export function LegalEntityDetailPage({
       ? profileQuery.answer.body
       : undefined;
   const contactCount = legalEntityContactCountOf(profileBody);
+  // 读到了、且此刻没有生效的资料：这家公司还没登过资料（或登的都在未来生效）。
+  const profileMissing = profileBody !== undefined && profileBody.effectiveRevision === undefined;
   // 两册一页只读一次：首屏「被引用」与「关联」签用同一份答案。
   const references = useLegalEntityReferences(row?.legalEntityId ?? legalEntityId);
   const profileCell = profileStatusCellOf(profileQuery.answer, row?.legalEntityId ?? legalEntityId);
@@ -304,8 +306,10 @@ export function LegalEntityDetailPage({
               {mayWrite ? (
                 <Button
                   size="sm"
-                  variant="default"
-                  className={`${primaryActionClass} type-body`}
+                  // 有当前资料时日常修改走各卡自己的「编辑」，整版表单是次要入口；还没登过资料才是这一页该先做的事。
+                  variant={profileMissing ? 'default' : 'outline'}
+                  className={profileMissing ? `${primaryActionClass} type-body` : 'type-body text-idpxyz-breadcrumb'}
+                  title={profileMissing ? undefined : '一次改几处、或从旧版本带入时用；只改一块直接点那张卡的「编辑」'}
                   onClick={openProfileForm}
                 >
                   <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />

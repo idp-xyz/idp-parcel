@@ -472,7 +472,7 @@ func (fields profileContentDocument) parts() (profileContentParts, error) {
 		if err != nil {
 			return parts, fmt.Errorf("%w: profiles[0].%s.country: %v", ErrMalformedRequest, entry.path, err)
 		}
-		address, err := domain.NewRegisteredAddress(country, entry.raw.Lines)
+		address, err := domain.NewRegisteredAddressWithParts(country, entry.raw.Lines, entry.raw.AddressParts)
 		if err != nil {
 			return parts, fmt.Errorf("%w: profiles[0].%s: %v", ErrMalformedRequest, entry.path, err)
 		}
@@ -497,6 +497,11 @@ func (fields profileContentDocument) parts() (profileContentParts, error) {
 		}
 		if err != nil {
 			return parts, fmt.Errorf("%w: profiles[0].taxRegistrationNumbers[%d]: %v", ErrMalformedRequest, index, err)
+		}
+		if number.ValidUntil != "" {
+			if tax, err = tax.WithValidUntil(number.ValidUntil); err != nil {
+				return parts, fmt.Errorf("%w: profiles[0].taxRegistrationNumbers[%d].validUntil: %v", ErrMalformedRequest, index, err)
+			}
 		}
 		parts.taxNumbers = append(parts.taxNumbers, tax)
 	}
@@ -548,6 +553,9 @@ type legalEntityProfileDocument struct {
 	Basis          string                         `json:"basis"`
 	EffectiveFrom  time.Time                      `json:"effectiveFrom"`
 	Representative *legalEntityRepresentativeBody `json:"representative,omitempty"`
+	// companyFacts（法律形式、成立日期、注册资本、上级公司）与 logo 只有我方公司的资料带：往来单位的资料不登这两组。
+	CompanyFacts *domain.LegalEntityCompanyFacts `json:"companyFacts,omitempty"`
+	Logo         *domain.ProfileLogo             `json:"logo,omitempty"`
 	profileContentDocument
 }
 
@@ -583,6 +591,16 @@ func (item legalEntityProfileDocument) command(tenant domain.TenantID) (applicat
 	command.Supplement.Channels = parts.channels
 	command.Supplement.OfficeAddress = parts.officeAddress
 	command.Supplement.CorrespondenceAddress = parts.correspondenceAddress
+	if command.Supplement.CompanyFacts, err = domain.NewLegalEntityCompanyFacts(item.CompanyFacts); err != nil {
+		return none, fmt.Errorf("%w: profiles[0].companyFacts: %v", ErrMalformedRequest, err)
+	}
+	// 注册资本的币种与收款账户的币种同一道目录门：目录外的码是改载荷才会好的调用方的错。
+	if err := domain.RegisteredCapitalCurrencyInCatalogue(command.Supplement.CompanyFacts); err != nil {
+		return none, fmt.Errorf("%w: profiles[0].companyFacts.registeredCapital.currency: %v", ErrMalformedRequest, err)
+	}
+	if command.Supplement.Logo, err = domain.NewProfileLogo(item.Logo); err != nil {
+		return none, fmt.Errorf("%w: profiles[0].logo: %v", ErrMalformedRequest, err)
+	}
 	if item.Representative != nil {
 		value, err := domain.NewLegalEntityRepresentative(item.Representative.Kind, item.Representative.Name)
 		if err != nil {

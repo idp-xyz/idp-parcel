@@ -217,6 +217,7 @@ function SectionForm({
             locked={locked}
             onLeave={requestLeave}
             groups={section.groups}
+            hideTitleOf={section.groups.length === 1 ? section.groups : undefined}
           />
           <FormGroup title="这次更新" description="来源单据按这次改动自动写好，也可以改成单据号；生效时间默认现在，要改在高级里。">
             <FieldAnchor path="profiles[0].basis">

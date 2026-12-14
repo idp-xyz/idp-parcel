@@ -227,8 +227,11 @@ func TestLegalEntityProfileRevisionsEndpointTranscribesRows(t *testing.T) {
 				EffectiveFrom: registeredAt.AddDate(0, -2, 0), AddressCountry: "CN", AddressLines: []string{"SYN 一号路", "SYN 二层"},
 				TaxNumbers: []ports.TaxRegistrationNumberRow{
 					{TypeCode: "SYN-XA-TAX", Number: "SYN-XA-TAX-0001"},
-					{CountryCode: "DE", TypeCode: "SYN-XB-EORI", Number: "SYN-XB-EORI-0001"},
+					{CountryCode: "DE", TypeCode: "SYN-XB-EORI", Number: "SYN-XB-EORI-0001", ValidUntil: "2027-03-31"},
 				},
+				AddressParts: domain.AddressParts{City: "SYN 市", PostalCode: "518000"},
+				CompanyFacts: &domain.LegalEntityCompanyFacts{LegalForm: "有限责任公司", ParentLegalEntityID: "le-hq"},
+				Logo:         &domain.ProfileLogo{MediaType: "image/png", Data: "iVBORw0KGgo="},
 				Channels:     &domain.ProfileChannels{Phone: "+86 000 0000 0000"},
 				HasInvoicing: true, InvoiceTitle: "SYN 抬头",
 				Contacts:     []ports.LegalEntityContactRow{{Name: "SYN 联系人", Email: "syn@example.invalid"}},
@@ -275,6 +278,21 @@ func TestLegalEntityProfileRevisionsEndpointTranscribesRows(t *testing.T) {
 	}
 	if _, has := second["channels"]; has {
 		t.Fatalf("没带公司联系方式的修订不该落键：%v", second)
+	}
+	// 地址上单列的格、有效期、公司概况与公司标志同理：填了的照抄，没填的不落键。
+	if _, dated := firstTaxes[0].(map[string]interface{})["validUntil"]; dated || firstTaxes[1].(map[string]interface{})["validUntil"] != "2027-03-31" ||
+		address["city"] != "SYN 市" || address["postalCode"] != "518000" ||
+		first["companyFacts"].(map[string]interface{})["parentLegalEntityId"] != "le-hq" ||
+		first["logo"].(map[string]interface{})["mediaType"] != "image/png" {
+		t.Fatalf("公司概况、标志、地址三格或有效期没有照抄：%v", first)
+	}
+	if _, has := address["subdivision"]; has {
+		t.Fatalf("没填的省州不该落键：%v", address)
+	}
+	for _, key := range []string{"companyFacts", "logo"} {
+		if _, has := second[key]; has {
+			t.Fatalf("没带 %s 的修订不该落键：%v", key, second)
+		}
 	}
 	if _, present := first["contacts"].([]interface{})[0].(map[string]interface{})["phone"]; present {
 		t.Fatalf("未登记的电话应缺席：%v", first["contacts"])

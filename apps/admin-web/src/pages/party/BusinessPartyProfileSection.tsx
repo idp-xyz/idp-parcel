@@ -41,6 +41,7 @@ import { LegalEntityContactCards } from './LegalEntityContactCards';
 import { FieldAnchor, LegalEntityProfileFields } from './LegalEntityProfileFields';
 import {
   ProfileReadoutAddresses,
+  TaxNumberValue,
   ProfileReadoutCard,
   ProfileReadoutField,
   ProfileReadoutGrid,
@@ -289,7 +290,7 @@ export function BusinessPartyTaxAndInvoicing({
                   key: `${row.countryCode ?? ''}-${row.typeCode}-${row.number}-${index}`,
                   head: row.countryCode ? `${countryLabel(row.countryCode)} · ${typeName}` : typeName,
                   headTitle: row.typeCode,
-                  value: <RefText value={row.number} name={typeName} />,
+                  value: <TaxNumberValue number={row.number} typeName={typeName} validUntil={row.validUntil} />,
                 };
               })}
             />

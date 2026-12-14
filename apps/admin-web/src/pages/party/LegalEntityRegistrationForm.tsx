@@ -77,8 +77,11 @@ import {
 export interface LegalEntityRegistrationFormProps {
   /** 已取回的法人列表（给修订号建议用）；列表没取到（未配置 / 出错 / 加载中）传 null，建议一律为 1。 */
   knownEntities: readonly GroupLegalEntityRecord[] | null;
-  /** 登记册答 `REGISTERED` 时回调，页面借它重取列表让新行在「集团与法人」签立刻可见。 */
-  onRegistered: () => void;
+  /**
+   * 登记册答 `REGISTERED` 时回调，页面借它重取列表。逐格填的那条路带上刚登记的公司编码，页面据它把人直接带去填公司资料；
+   * 导入 JSON 那条路一次可以登几家，不带。
+   */
+  onRegistered: (legalEntityId?: string) => void;
   /** 草稿有没有没提交的输入（legalEntityDraftUnsaved）；页面据此决定离开登记视图前要不要先确认。卸载时报 false。 */
   onUnsavedChange?: (unsaved: boolean) => void;
 }
@@ -108,7 +111,7 @@ export function LegalEntityRegistrationForm({
     landedOutcome: 'REGISTERED',
     onLanded: (sent) => {
       if (sent !== null) setLandedDraft(sent);
-      onRegistered();
+      onRegistered(sent?.legalEntityId.trim() || undefined);
     },
   });
   const { draft, patch, problems, locked, timeZone } = form;
