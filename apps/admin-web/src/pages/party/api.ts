@@ -177,6 +177,8 @@ export interface AuthorizationRuleRecord extends VersionClosureEcho {
   cancellationAuthorityDeclared: boolean;
   declaredAt?: string;
   cancellationAuthorities: CancellationAuthorityRecord[];
+  /** 这一版指名的价格政策，给价卡做方向授权用；缺席即不给价卡授权。 */
+  pricePolicy?: string;
   /** 这一版带的授予；缺席即这一版没有授予。 */
   authorityGrant?: AuthorityGrantRecord;
 }

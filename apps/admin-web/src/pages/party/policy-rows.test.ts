@@ -3,6 +3,7 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { CommercialPolicyListResponseBody } from './api';
 import { cancellationCell, kindColumns, pricePolicyCaliberCell, rowsOf } from './policy-rows';
 import { emptyRefdataNames, setCurrentRefdataNames } from '../refdata-names';
+import { emptyNameDirectory } from './ref-links';
 import {
   commercialPolicyKinds,
   policyKindLabels,
@@ -170,7 +171,7 @@ test('登了正文的策略按判断顺序逐项列出控制项，共同通过�
   equal(full.values.jointPassCondition, '全部控制通过');
   equal(
     full.values.controls,
-    '1. 预付冻结@charge-scope-a → 拒绝;责任:customer-1 | 2. 信用校验@charge-scope-a → 进入授权处置;责任:operator-legal-1',
+    '1. 预付冻结（费用范围 charge-scope-a），不通过就拒绝，customer-1负责；2. 信用校验（费用范围 charge-scope-a），不通过就进入授权处置，operator-legal-1负责',
   );
   equal(full.values.effective, '2026-01-01 00:00:00 UTC → 2026-01-01 01:00:00 UTC');
 });
@@ -454,11 +455,69 @@ test('商业价格政策册多一列口径：两段各显自己的真话，历�
   equal(withFx.values.planDirection, '成本');
   equal(
     withFx.values.caliber,
-    '税务 未税@vat-standard;汇率 boc-cash-selling/AT_ORDER_DATE/asof-policy/v3;历史体积系数 5000（不参与计价）',
+    '未税@vat-standard；汇率：用牌价 boc-cash-selling，按「AT_ORDER_DATE」的时点取（规则版本 asof-policy/v3）；历史体积系数 5000（不参与计价）',
   );
-  equal(plain.values.caliber, '税务 税务不适用;汇率 未声明');
+  equal(plain.values.caliber, '税务不适用；汇率：未声明');
   equal(bare.values.caliber, '未登记');
   equal(pricePolicyCaliberCell({ ...pricePolicies.policies[0], caliber: undefined }), '数据异常：缺计价口径');
+});
+
+test('授权规则的行写出给哪份价格政策的价卡授权，授予里的公司、等级与范围用名称', () => {
+  const names = {
+    ...emptyNameDirectory,
+    legalEntities: new Map([['SYN-LE-01', '合成公司甲']]),
+    scopes: new Map([['SYN-SCOPE', '跨境小包']]),
+  };
+  const shell = {
+    version: 'v1',
+    scope: 'SYN-SCOPE',
+    status: 'EFFECTIVE',
+    effectiveStartsAt: '2026-01-01T00:00:00Z',
+    publishedAt: '2026-01-01T00:00:00Z',
+    cancellationAuthorityDeclared: false,
+    cancellationAuthorities: [],
+  };
+  const [pricing, granting] = rowsOf(
+    {
+      outcome: 'COMMERCIAL_POLICIES_LISTED',
+      page: firstPage,
+      kind: 'AUTHORIZATION_RULE',
+      policies: [
+        { ...shell, objectId: 'authz-pricing', pricePolicy: 'SYN-PRICE-01' },
+        {
+          ...shell,
+          objectId: 'authz-granting',
+          authorityGrant: {
+            action: 'ACTIVE_REJECTION',
+            legalEntity: 'SYN-LE-01',
+            level: 'OPERATION_DECISION_HOLDER',
+            scope: 'SYN-SCOPE',
+            effectiveStartsAt: '2026-01-01T00:00:00Z',
+          },
+        },
+      ],
+    },
+    names,
+  );
+  equal(pricing.values.pricePolicy, 'SYN-PRICE-01');
+  deepEqual(pricing.refs, { pricePolicy: { kind: 'price-policy', id: 'SYN-PRICE-01' } });
+  equal(pricing.values.scope, '跨境小包（SYN-SCOPE）');
+  equal(granting.values.pricePolicy, '不授权');
+  equal(granting.refs, undefined);
+  ok(granting.values.grant.startsWith('主动拒绝 · 合成公司甲 / 运营决定 · 跨境小包（SYN-SCOPE）'), granting.values.grant);
+});
+
+test('客户服务规则的责任方按认得它的那本册链过去，都不认得就只显标识', () => {
+  const full = (names: typeof emptyNameDirectory) => rowsOf(customerServiceRules, names).find((row) => row.key.includes('csr-full'));
+  equal(full(emptyNameDirectory)?.refs?.responsibleParty, undefined);
+  deepEqual(full({ ...emptyNameDirectory, parties: new Map([['operator-1', '合成单位乙']]) })?.refs?.responsibleParty, {
+    kind: 'party',
+    id: 'operator-1',
+  });
+  deepEqual(full({ ...emptyNameDirectory, legalEntities: new Map([['operator-1', '合成公司甲']]) })?.refs?.responsibleParty, {
+    kind: 'legal-entity',
+    id: 'operator-1',
+  });
 });
 
 // 抽出行转写时顺带钉住取消授权的三态：这三句是页面替目录说的话，抽出来之后不能变。

@@ -1013,7 +1013,7 @@ var authorizationRuleRead = catalogueRead[ports.AuthorizationRuleRow]{
 	binding: ports.AuthorizationRulePages.MustBind(authorizationRuleColumns()),
 	listed:  authorizationRuleListed,
 	selection: versionShellSelection + `, authority_declared_at, authorities,
-		        grant_action, grant_legal_entity, grant_level, grant_scope, grant_starts_at, grant_ends_at`,
+		        grant_action, grant_legal_entity, grant_level, grant_scope, grant_starts_at, grant_ends_at, price_policy_id`,
 	scan: func(rows pgx.Rows) (ports.AuthorizationRuleRow, error) {
 		var row ports.AuthorizationRuleRow
 		var status int16
@@ -1023,13 +1023,17 @@ var authorizationRuleRead = catalogueRead[ports.AuthorizationRuleRow]{
 		var authoritiesJSON []byte
 		var grantAction, grantLegalEntity, grantLevel, grantScope *string
 		var grantStartsAt, grantEndsAt *time.Time
+		var pricePolicyID *string
 		targets := append([]any{
 			&row.ObjectID, &row.VersionLabel, &row.Scope, &status,
 			&row.EffectiveStartsAt, &endsAt, &row.PublishedAt}, closure.targets()...)
 		targets = append(targets, &declaredAt, &authoritiesJSON,
-			&grantAction, &grantLegalEntity, &grantLevel, &grantScope, &grantStartsAt, &grantEndsAt)
+			&grantAction, &grantLegalEntity, &grantLevel, &grantScope, &grantStartsAt, &grantEndsAt, &pricePolicyID)
 		if err := rows.Scan(targets...); err != nil {
 			return row, err
+		}
+		if pricePolicyID != nil {
+			row.PricePolicyID = *pricePolicyID
 		}
 		// 授予行上这几格都 NOT NULL：动作在场即授予在场。
 		if grantAction != nil && grantLegalEntity != nil && grantLevel != nil && grantScope != nil && grantStartsAt != nil {

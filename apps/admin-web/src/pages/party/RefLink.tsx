@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { useRegisterList } from './register-list';
 import type { ListColumn } from '../../templates';
-import { listBusinessParties, listGroupLegalEntities } from './api';
+import { listBusinessParties, listGroupLegalEntities, listReferenceConfigurations, listScopeNames, listServiceProducts } from './api';
 import { emptyNameDirectory, nameDirectoryOf, refHash, refName, type NameDirectory, type RefKind, type RowRefs } from './ref-links';
 
 // 引用画成链接（票 party-commercial-uiux/07）。去处与名称的规则在 ref-links.ts，这里只摆。
@@ -27,6 +27,27 @@ export function useNameDirectory(): NameDirectory {
 }
 
 /**
+ * 商业规则与合同这些页用的目录：在往来单位与公司主体之外，再收服务产品、适用范围与随产品发布的参考配置。单立一个，只显
+ * 单位名称的页不必多读三本册。
+ */
+export function useCommercialNameDirectory(): NameDirectory {
+  const parties = useRegisterList(listBusinessParties).answer;
+  const entities = useRegisterList(listGroupLegalEntities).answer;
+  const products = useRegisterList(listServiceProducts).answer;
+  const scopes = useRegisterList(listScopeNames).answer;
+  const references = useRegisterList(listReferenceConfigurations).answer;
+  return useMemo(
+    () =>
+      nameDirectoryOf(parties?.kind === 'outcome' ? parties.body : null, entities?.kind === 'outcome' ? entities.body : null, {
+        products: products?.kind === 'outcome' ? products.body.products : undefined,
+        scopes: scopes?.kind === 'outcome' ? scopes.body.scopes : undefined,
+        references: references?.kind === 'outcome' ? references.body : undefined,
+      }),
+    [parties, entities, products, scopes, references],
+  );
+}
+
+/**
  * 一格引用：有名称时名称在上、标识小字在下；没有名称只显标识（`text` 给了就显 `text`，如带版本号的「合同@v1」）。
  * 点了去对象所在的页并带上检索词。阻止冒泡：引用格所在的行可能自己就能点开详情，点链接不该同时开详情。
  */
@@ -39,7 +60,7 @@ export function RefLink({
   kind: RefKind;
   id: string;
   text?: string;
-  /** 合同、产品、规则包没有名称，可不传。 */
+  /** 合同、规则包、策略没有名称，可不传。 */
   directory?: NameDirectory;
 }) {
   const name = directory ? refName(directory, kind, id) : null;
@@ -52,7 +73,7 @@ export function RefLink({
       {name ? (
         <>
           <span className="block font-sans type-value">{name}</span>
-          <span className="block font-mono type-caption text-idpxyz-breadcrumb">{id}</span>
+          <span className="block font-mono type-caption text-idpxyz-breadcrumb">{text ?? id}</span>
         </>
       ) : (
         <span className="font-mono">{text ?? id}</span>

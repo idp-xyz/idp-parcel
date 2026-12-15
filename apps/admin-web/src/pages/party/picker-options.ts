@@ -14,11 +14,12 @@ interface VersionRow {
   objectId: string;
   version: string;
   status: string;
+  displayName?: string;
 }
 
 const versionOrder = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
-/** 一版一行 → 一对象一项：「标识 · 各版 · 在用的那版」，按对象标识排。 */
+/** 一版一行 → 一对象一项：「名称 · 标识 · 各版 · 在用的那版」，按对象标识排；名称取最新一版登了的，都没登就不写。 */
 export function objectOptionsOf(rows: readonly VersionRow[]): PickerOption[] {
   const byObject = new Map<string, VersionRow[]>();
   for (const row of rows) byObject.set(row.objectId, [...(byObject.get(row.objectId) ?? []), row]);
@@ -28,9 +29,10 @@ export function objectOptionsOf(rows: readonly VersionRow[]): PickerOption[] {
       const sorted = [...versions].sort((a, b) => versionOrder.compare(b.version, a.version));
       const inUse = sorted.filter((row) => row.status === 'EFFECTIVE').map((row) => row.version);
       const versionsText = sorted.map((row) => row.version).join('、');
+      const name = sorted.find((row) => row.displayName)?.displayName;
       return {
         value: objectId,
-        label: `${objectId} · ${versionsText}${inUse.length > 0 ? ` · 在用 ${inUse.join('、')}` : ''}`,
+        label: `${name ? `${name} · ` : ''}${objectId} · ${versionsText}${inUse.length > 0 ? ` · 在用 ${inUse.join('、')}` : ''}`,
       };
     });
 }
@@ -43,11 +45,22 @@ export function customerContractObjectOptions(body: CustomerContractListResponse
   return objectOptionsOf(body.contracts);
 }
 
+/** 两本册的候选并成一份，同一个值只留前一本的那项：公司主体登成往来单位时两本册上是同一个标识。 */
+export function mergedOptions(first: readonly PickerOption[], second: readonly PickerOption[]): PickerOption[] {
+  const taken = new Set(first.map((option) => option.value));
+  return [...first, ...second.filter((option) => !taken.has(option.value))];
+}
+
 /** 随产品发布的参考配置里某一目录的各版：值是原样填进引用格的引用串，标签写标题与第几版。 */
 export function referenceConfigurationOptionsIn(body: ReferenceConfigurationListResponseBody, directory: string): PickerOption[] {
   return body.references
     .filter((reference) => reference.identifier.startsWith(directory))
     .map((reference) => ({ value: reference.citation, label: `${reference.title} · 第 ${reference.version} 版` }));
+}
+
+/** 随产品发布的时点语义：一项判断或一次取数按哪个业务时刻算。 */
+export function asOfSemanticsOptions(body: ReferenceConfigurationListResponseBody): PickerOption[] {
+  return referenceConfigurationOptionsIn(body, 'parcel-shipment/as-of-semantics/');
 }
 
 /** 对象 + 版本一起选时的一项：两格同时落，不让人手拼版本号。 */

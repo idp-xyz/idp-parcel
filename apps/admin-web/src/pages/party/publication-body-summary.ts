@@ -4,13 +4,16 @@
 // 再读一遍的恰恰是正文里写了什么。这里从表单此刻组出的那份载荷里，按册取出几条白话要点：谁、对什么、怎么约定。它只是
 // 复述，不判任何门、不替服务端校验；表单格子、预览逐格问题与内容摘要都照旧。
 //
-// 编码一律换成词表里的中文，词表里没有的原样显示（服务端新增一格时宁可露出原词，也不归进已有的说法）。
+// 编码一律换成词表里的中文，词表里没有的原样显示（服务端新增一格时宁可露出原词，也不归进已有的说法）。引用别的对象的写
+// 「名称（标识）」：批准的人认名称，标识留着去对册。
 // 纯函数，node:test 直接跑。
 
 import { chargeConditionsText } from './charge-conditions';
 import { purchasePlanPinText } from './purchase-plan-pin';
 import { formatInstant } from '../moment';
+import { currencyLabel } from '../refdata-names';
 import {
+  authorityLevelLabels,
   authorizedActionLabels,
   cancellationPartyLabels,
   claimDeadlineKindLabels,
@@ -41,7 +44,7 @@ import type {
   SupplierAgreementBodyPayload,
 } from './publication-draft-api';
 import type { PublicationFact } from './publication-summary';
-import { noReferenceTitles, type ReferenceTitles } from './reference-titles';
+import { emptyNameDirectory, nameWithId, partyWithId, type NameDirectory } from './ref-links';
 
 const none = '无';
 
@@ -54,13 +57,17 @@ function range(startsAt: string, endsAt: string | undefined, timeZone: string): 
 }
 
 // 一版只带取消目录或授予之一：带了授予就复述授予，不再写一行「取消授权：未声明」把人引去补目录。
-function authorizationRuleBodyFacts(body: AuthorizationRuleBodyPayload | undefined, timeZone: string): PublicationFact[] {
+function authorizationRuleBodyFacts(
+  body: AuthorizationRuleBodyPayload | undefined,
+  timeZone: string,
+  names: NameDirectory,
+): PublicationFact[] {
   const grant = body?.authorityGrant;
   if (grant) {
     return [
       { label: '授予动作', value: labelOf(authorizedActionLabels, grant.action) },
-      { label: '授给', value: `${grant.legalEntity} 名下的 ${grant.level}` },
-      { label: '授予范围', value: grant.scope },
+      { label: '授给', value: `${partyWithId(names, grant.legalEntity)} 名下的 ${labelOf(authorityLevelLabels, grant.level)}` },
+      { label: '授予范围', value: nameWithId(names.scopes, grant.scope) },
       { label: '授予区间', value: range(grant.effectiveStartsAt, grant.effectiveEndsAt, timeZone) },
     ];
   }
@@ -73,22 +80,22 @@ function authorizationRuleBodyFacts(body: AuthorizationRuleBodyPayload | undefin
   ];
 }
 
-function deliveryConditionFacts(dc: DeliveryConditionPayload | undefined, layer: string, titles: ReferenceTitles): PublicationFact[] {
-  const named = (reference: string) => titles.get(reference) ?? reference;
+function deliveryConditionFacts(dc: DeliveryConditionPayload | undefined, layer: string, names: NameDirectory): PublicationFact[] {
+  const named = (reference: string) => names.references.get(reference) ?? reference;
   if (!dc) return [{ label: layer, value: '未声明（这一版没有这一层的交付条件）' }];
   const facts: PublicationFact[] = [
     { label: `${layer}：交付方式`, value: listOrNone(dc.methods.map(named)) },
     { label: `${layer}：谁可以收件`, value: named(dc.recipientScopeRule) },
     { label: `${layer}：交付证明`, value: named(dc.proofOfDeliveryRule) },
   ];
-  if (dc.tightens) facts.push({ label: `${layer}：收紧的产品版本`, value: `${dc.tightens.objectId} ${dc.tightens.version}` });
+  if (dc.tightens) facts.push({ label: `${layer}：收紧的产品版本`, value: `${nameWithId(names.serviceProducts, dc.tightens.objectId)} ${dc.tightens.version}` });
   return facts;
 }
 
 /** 规则包不绑合同时那一格的说法：它是本产品默认，不是缺了一格。 */
 const productDefaultLabel = '不绑（本产品默认）';
 
-function contractFacts(body: CustomerContractBodyPayload | undefined, titles: ReferenceTitles): PublicationFact[] {
+function contractFacts(body: CustomerContractBodyPayload | undefined, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '合同正文', value: '未填' }];
   const { contractContent, preAcceptanceControl } = body;
   const bindings = (contractContent.bindings ?? []).map((binding) =>
@@ -109,26 +116,26 @@ function contractFacts(body: CustomerContractBodyPayload | undefined, titles: Re
     });
   }
   facts.push({ label: '销售价格约定', value: sellPriceArrangementText(body.sellPriceArrangement) });
-  return [...facts, ...deliveryConditionFacts(body.deliveryConditions, '合同层交付条件', titles)];
+  return [...facts, ...deliveryConditionFacts(body.deliveryConditions, '合同层交付条件', names)];
 }
 
-function agreementFacts(body: SupplierAgreementBodyPayload | undefined, timeZone: string): PublicationFact[] {
+function agreementFacts(body: SupplierAgreementBodyPayload | undefined, timeZone: string, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '协议正文', value: '未填' }];
   return [
-    { label: '供应商', value: body.supplier },
-    { label: '责任法人', value: body.legalEntity },
+    { label: '供应商', value: partyWithId(names, body.supplier) },
+    { label: '责任法人', value: partyWithId(names, body.legalEntity) },
     // 批准与发布前要看清是随价卡调价还是锁定某一版：锁定的那一版收尾后，这份协议之下的采购评价就选不到卡。
     { label: '采购方案', value: purchasePlanPinText(body.purchasePlan) },
     ...(body.additionalPurchasePlans && body.additionalPurchasePlans.length > 0
       ? [{ label: '另约定的采购方案', value: body.additionalPurchasePlans.map((plan) => purchasePlanPinText(plan)).join('、') }]
       : []),
-    { label: '协议适用范围', value: body.scope },
+    { label: '协议适用范围', value: nameWithId(names.scopes, body.scope) },
     { label: '协议有效区间', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) },
     { label: '收费发生条件', value: chargeConditionsText(body.chargeConditions) },
   ];
 }
 
-function rulePackageFacts(body: AcceptanceRulePackageBodyPayload | undefined, timeZone: string): PublicationFact[] {
+function rulePackageFacts(body: AcceptanceRulePackageBodyPayload | undefined, timeZone: string, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '规则包正文', value: '未填' }];
   const main = body.rulePackageBody;
   const rules = main.rules ?? [];
@@ -143,10 +150,10 @@ function rulePackageFacts(body: AcceptanceRulePackageBodyPayload | undefined, ti
     ['资料修订允许', body.sourceDataAmendment !== undefined],
   ];
   return [
-    { label: '服务产品', value: main.serviceProduct },
+    { label: '服务产品', value: nameWithId(names.serviceProducts, main.serviceProduct) },
     { label: '客户合同', value: main.contract ?? productDefaultLabel },
-    { label: '责任法人', value: main.legalEntity },
-    { label: '规则适用范围', value: main.scope },
+    { label: '责任法人', value: partyWithId(names, main.legalEntity) },
+    { label: '规则适用范围', value: nameWithId(names.scopes, main.scope) },
     { label: '规则适用区间', value: range(main.effectiveStartsAt, main.effectiveEndsAt, timeZone) },
     {
       label: '规则引用',
@@ -163,7 +170,10 @@ function rulePackageFacts(body: AcceptanceRulePackageBodyPayload | undefined, ti
   ];
 }
 
-function controlPolicyFacts(body: PreAcceptanceFinancialControlPolicyBodyPayload | undefined): PublicationFact[] {
+function controlPolicyFacts(
+  body: PreAcceptanceFinancialControlPolicyBodyPayload | undefined,
+  names: NameDirectory,
+): PublicationFact[] {
   if (!body) return [{ label: '策略正文', value: '未填' }];
   return [
     { label: '共同通过条件', value: labelOf(jointPassConditionLabels, body.jointPassCondition) },
@@ -171,12 +181,12 @@ function controlPolicyFacts(body: PreAcceptanceFinancialControlPolicyBodyPayload
       label: `控制项 ${index + 1}`,
       value:
         `${item.order === undefined ? '' : `第 ${item.order} 位：`}${labelOf(controlKindLabels, item.control)} × 费用范围 ${item.chargeScope}` +
-        `；不通过则${labelOf(controlFailureDispositionLabels, item.onFailure)}；责任 ${item.responsibility}`,
+        `；不通过则${labelOf(controlFailureDispositionLabels, item.onFailure)}；责任 ${partyWithId(names, item.responsibility)}`,
     })),
   ];
 }
 
-function priceFacts(body: PricePolicyBodyPayload | undefined, timeZone: string): PublicationFact[] {
+function priceFacts(body: PricePolicyBodyPayload | undefined, timeZone: string, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '价格政策正文', value: '未填' }];
   const facts: PublicationFact[] = [
     { label: '政策方向', value: labelOf(commercialDirectionLabels, body.direction) },
@@ -186,7 +196,7 @@ function priceFacts(body: PricePolicyBodyPayload | undefined, timeZone: string):
       label: '定价方案绑定',
       value: '这是留痕，不决定选卡。包裹的销售价按客户合同的销售价格来源选卡。',
     },
-    { label: '政策适用范围', value: body.scope },
+    { label: '政策适用范围', value: nameWithId(names.scopes, body.scope) },
     { label: '政策有效区间', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) },
   ];
   if (body.caliber) {
@@ -196,7 +206,7 @@ function priceFacts(body: PricePolicyBodyPayload | undefined, timeZone: string):
       facts.push({
         label: '外币口径',
         value:
-          `报价类型 ${body.caliber.fx.quoteType}；取值时点 ${body.caliber.fx.asOfSemantics}；` +
+          `报价类型 ${body.caliber.fx.quoteType}；取值时点 ${names.references.get(body.caliber.fx.asOfSemantics) ?? body.caliber.fx.asOfSemantics}；` +
           `时点策略版本 ${body.caliber.fx.asOfPolicyVersion}`,
       });
     }
@@ -206,15 +216,15 @@ function priceFacts(body: PricePolicyBodyPayload | undefined, timeZone: string):
   return facts;
 }
 
-function settlementFacts(body: SettlementPolicyBodyPayload | undefined, timeZone: string): PublicationFact[] {
+function settlementFacts(body: SettlementPolicyBodyPayload | undefined, timeZone: string, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '结算政策正文', value: '未填' }];
   return [
     { label: '结算方式', value: labelOf(settlementMethodLabels, body.method) },
-    { label: '责任法人', value: body.legalEntity },
-    { label: '相对方', value: body.counterparty },
+    { label: '责任法人', value: partyWithId(names, body.legalEntity) },
+    { label: '相对方', value: partyWithId(names, body.counterparty) },
     { label: '客户合同', value: `${body.contract.objectId} ${body.contract.version}` },
     { label: '费用范围', value: body.chargeScope },
-    { label: '币种', value: body.currency },
+    { label: '币种', value: currencyLabel(body.currency) },
     { label: '政策有效区间', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) },
   ];
 }
@@ -228,24 +238,24 @@ function creditLimit(body: CreditPolicyBodyPayload): string {
   return '未填';
 }
 
-function creditFacts(body: CreditPolicyBodyPayload | undefined, timeZone: string): PublicationFact[] {
+function creditFacts(body: CreditPolicyBodyPayload | undefined, timeZone: string, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '信用政策正文', value: '未填' }];
   return [
-    { label: '责任法人', value: body.legalEntity },
-    { label: '授权层级', value: body.authorityLevel },
+    { label: '责任法人', value: partyWithId(names, body.legalEntity) },
+    { label: '授权层级', value: labelOf(authorityLevelLabels, body.authorityLevel) },
     { label: '费用类型', value: body.chargeType },
     { label: '额度', value: creditLimit(body) },
     { label: '政策有效区间', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) },
   ];
 }
 
-function serviceRuleFacts(body: CustomerServiceRuleBodyPayload | undefined): PublicationFact[] {
+function serviceRuleFacts(body: CustomerServiceRuleBodyPayload | undefined, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '规则正文', value: '未填' }];
-  const target = body.serviceProduct ? `服务产品 ${body.serviceProduct}` : body.customerContract ? `客户合同 ${body.customerContract}` : '未填';
+  const target = body.serviceProduct ? `服务产品 ${nameWithId(names.serviceProducts, body.serviceProduct)}` : body.customerContract ? `客户合同 ${body.customerContract}` : '未填';
   return [
     { label: '适用对象', value: target },
-    { label: '责任方', value: body.responsible },
-    { label: '规则适用范围', value: body.scope },
+    { label: '责任方', value: partyWithId(names, body.responsible) },
+    { label: '规则适用范围', value: nameWithId(names.scopes, body.scope) },
     {
       label: '索赔期限',
       value:
@@ -268,32 +278,32 @@ function serviceRuleFacts(body: CustomerServiceRuleBodyPayload | undefined): Pub
   ];
 }
 
-/** 按册取这一份载荷的正文要点；没有可复述的返回空数组。`titles` 是参考配置的名称，读不到时交付条件照显引用串。 */
+/** 按册取这一份载荷的正文要点；没有可复述的返回空数组。`names` 是按标识查名称的目录，查不到照显标识或引用串。 */
 export function publicationBodySummary(
   payload: CommercialPublicationPayload,
   timeZone: string,
-  titles: ReferenceTitles = noReferenceTitles,
+  names: NameDirectory = emptyNameDirectory,
 ): PublicationFact[] {
   switch (payload.kind) {
     case 'SERVICE_PRODUCT':
-      return deliveryConditionFacts(payload.serviceProduct?.deliveryConditions, '产品层交付条件', titles);
+      return deliveryConditionFacts(payload.serviceProduct?.deliveryConditions, '产品层交付条件', names);
     case 'CUSTOMER_CONTRACT':
-      return contractFacts(payload.customerContract, titles);
+      return contractFacts(payload.customerContract, names);
     case 'SUPPLIER_AGREEMENT':
-      return agreementFacts(payload.supplierAgreement, timeZone);
+      return agreementFacts(payload.supplierAgreement, timeZone, names);
     case 'ACCEPTANCE_RULE_PACKAGE':
-      return rulePackageFacts(payload.acceptanceRulePackage, timeZone);
+      return rulePackageFacts(payload.acceptanceRulePackage, timeZone, names);
     case 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY':
-      return controlPolicyFacts(payload.preAcceptanceFinancialControlPolicy);
+      return controlPolicyFacts(payload.preAcceptanceFinancialControlPolicy, names);
     case 'PRICE_RULE':
-      return priceFacts(payload.pricePolicy, timeZone);
+      return priceFacts(payload.pricePolicy, timeZone, names);
     case 'SETTLEMENT_POLICY':
-      return settlementFacts(payload.settlementPolicy, timeZone);
+      return settlementFacts(payload.settlementPolicy, timeZone, names);
     case 'CREDIT_POLICY':
-      return creditFacts(payload.creditPolicy, timeZone);
+      return creditFacts(payload.creditPolicy, timeZone, names);
     case 'AUTHORIZATION_RULE':
-      return [{ label: '价格政策', value: payload.references?.PRICE_RULE ?? '不指名' }, ...authorizationRuleBodyFacts(payload.authorizationRule, timeZone)];
+      return [{ label: '价格政策', value: payload.references?.PRICE_RULE ?? '不指名' }, ...authorizationRuleBodyFacts(payload.authorizationRule, timeZone, names)];
     case 'CUSTOMER_SERVICE_RULE':
-      return serviceRuleFacts(payload.customerServiceRule);
+      return serviceRuleFacts(payload.customerServiceRule, names);
   }
 }

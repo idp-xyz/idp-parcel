@@ -8,6 +8,7 @@
 // 纯函数，node:test 直接跑。
 
 import { formatInstant } from '../moment';
+import { nameWithId } from './ref-links';
 import type { CommercialObjectKindName, CommercialPublicationPayload } from './publication-draft-api';
 
 /** 发布类别的中文名，与各页、各册的叫法同词（价格规则的结果显示在「商业价格政策」册）。 */
@@ -39,12 +40,16 @@ export type PublicationShell = Pick<
   'kind' | 'objectId' | 'version' | 'scope' | 'effectiveStartsAt' | 'effectiveEndsAt'
 >;
 
-export function publicationSummary(payload: PublicationShell, timeZone: string): PublicationFact[] {
+export function publicationSummary(
+  payload: PublicationShell,
+  timeZone: string,
+  scopeNames: ReadonlyMap<string, string> = new Map(),
+): PublicationFact[] {
   return [
     { label: '类别', value: publicationKindLabels[payload.kind] ?? payload.kind },
     { label: '对象', value: payload.objectId },
     { label: '版本号', value: payload.version },
-    { label: '适用范围', value: payload.scope },
+    { label: '适用范围', value: nameWithId(scopeNames, payload.scope) },
     { label: '生效起点', value: momentText(payload.effectiveStartsAt, timeZone) },
     {
       label: '生效止点',

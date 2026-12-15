@@ -16,6 +16,7 @@ import type {
   SettlementPolicyRecord,
 } from './api';
 import {
+  authorityLevelLabels,
   authorizedActionLabels,
   claimDeadlineKindLabels,
   commercialDirectionLabels,
@@ -28,14 +29,16 @@ import {
   intakeSourceLabels,
   jointPassConditionLabels,
   labelOf,
+  planBindingConversionLabels,
   settlementMethodLabels,
   taxDispositionLabels,
 } from './presentation';
-import type { RowRefs } from './ref-links';
+import { emptyNameDirectory, nameWithId, partyNameOf, type NameDirectory, type RowRefs } from './ref-links';
 import { judgmentTypeLabels, ruleCategoryLabels } from './acceptance-rule-package-form';
 import type { CatalogueConditions } from '../catalogue-query';
 import { versionListConditions, type VersionFacts, type VersionStatusFilter } from './version-groups';
 import { versionPeriodText, versionStanding } from './version-period';
+import { planIdOfReference } from './publication-form-shared';
 
 /**
  * 这一行对应的读口记录，按册判别（票 party-commercial-uiux/14）：「发新版本」要从记录还原发布表单的草稿，行上只有转写好的
@@ -78,8 +81,8 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
     col('serviceProduct', '服务产品', true),
     col('contract', '客户合同', true),
     col('legalEntity', '公司主体', true),
-    col('scope', '适用范围', true),
-    col('rules', '组装规则', true),
+    col('scope', '适用范围'),
+    col('rules', '组装规则'),
     col('allowedIntakeSources', '允许收寄来源'),
     col('intakeQualifications', '收寄资格', true),
     col('finalRules', '完结规则', true),
@@ -97,9 +100,9 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
     col('direction', '方向'),
     col('planRef', '价格表', true),
     col('planDirection', '价格表方向'),
-    col('bindingConversion', '绑定转换', true),
-    col('policyScope', '适用范围', true),
-    col('caliber', '计价口径', true),
+    col('bindingConversion', '绑定转换'),
+    col('policyScope', '适用范围'),
+    col('caliber', '计价口径'),
     col('effective', '有效期', true),
     col('registeredAt', '登记时间', true),
   ],
@@ -108,7 +111,7 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
     col('method', '结算方式'),
     col('legalEntity', '公司主体', true),
     col('counterparty', '相对方', true),
-    col('contractLabel', '合同标签', true),
+    col('contractLabel', '客户合同', true),
     col('chargeScope', '费用范围', true),
     col('currency', '币种', true),
     col('effective', '有效期', true),
@@ -117,7 +120,7 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   AS_OF_POLICY: [
     col('package', '规则包', true),
     col('judgmentType', '判断类型'),
-    col('semanticsRef', '判断时点规则', true),
+    col('semanticsRef', '判断时点规则'),
     col('policyVersion', '规则版本', true),
     col('declaredAt', '声明时间', true),
   ],
@@ -125,8 +128,9 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   // 独立授权,合成一栏读不出哪一方缺席。
   AUTHORIZATION_RULE: [
     col('identity', '授权规则', true),
-    col('scope', '适用范围', true),
+    col('scope', '适用范围'),
     col('status', '状态'),
+    col('pricePolicy', '给价卡授权', true),
     col('grant', '授予'),
     col('customerCancellation', '客户取消授权'),
     col('operationsCancellation', '运营取消授权'),
@@ -149,11 +153,11 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   // 拆成「预付冻结 / 信用校验」两列会把范围与顺序压扁;顺序是正文的一部分,合栏里逐项带上。
   PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY: [
     col('identity', '策略', true),
-    col('scope', '适用范围', true),
+    col('scope', '适用范围'),
     col('status', '状态'),
     col('contentRegistered', '正文'),
     col('jointPassCondition', '共同通过条件'),
-    col('controls', '控制项', true),
+    col('controls', '控制项'),
     col('effective', '有效期', true),
     col('publishedAt', '发布时间', true),
   ],
@@ -164,12 +168,12 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   // 版本壳上的,「规则范围」是正文上的(0023 父行 scope_ref),两处都上列、不抄成一处。
   CUSTOMER_SERVICE_RULE: [
     col('identity', '规则', true),
-    col('scope', '适用范围', true),
+    col('scope', '适用范围'),
     col('status', '状态'),
     col('contentRegistered', '正文'),
     col('appliesTo', '适用对象', true),
     col('responsibleParty', '责任方', true),
-    col('ruleScope', '规则范围', true),
+    col('ruleScope', '规则范围'),
     col('claimDeadlines', '索赔期限', true),
     col('minimumMaterials', '最低材料', true),
     col('effective', '有效期', true),
@@ -192,17 +196,17 @@ function contentRegisteredCell(record: {
 // 控制项三态:未登记 / 已登记且至少一项 / 已登记却零项。第三态按领域规矩不该出现(有父行而零子行
 // 是坏数据,内容读口会拒),所以那句写成「已登记,正文为空」而不是一句无害的空话——它是一份坏数据
 // 的如实呈现,不该读起来像正常态。未登记那态正是票 admin-write-faces/06 立票时看不见的那一格。
-function controlsCell(record: PreAcceptanceFinancialControlPolicyRecord): string {
+function controlsCell(record: PreAcceptanceFinancialControlPolicyRecord, names: NameDirectory): string {
   if (!record.contentRegistered) return '未登记正文';
   if (!record.content) return '数据异常：缺正文';
   if (record.content.controls.length === 0) return '已登记,正文为空';
   return record.content.controls
     .map(
       (item) =>
-        `${item.order}. ${labelOf(controlKindLabels, item.control)}@${item.chargeScope} → ` +
-        `${labelOf(controlFailureDispositionLabels, item.onFailure)};责任:${item.responsibility}`,
+        `${item.order}. ${labelOf(controlKindLabels, item.control)}（费用范围 ${item.chargeScope}），` +
+        `不通过就${labelOf(controlFailureDispositionLabels, item.onFailure)}，${partyNameOf(names, item.responsibility)}负责`,
     )
-    .join(' | ');
+    .join('；');
 }
 
 // 适用对象四态:未登记正文(壳)、恰一键在场(显哪个就是哪个)、两键皆无、两键皆有。后两态按 0023 的
@@ -222,7 +226,19 @@ export function serviceRuleAppliesToCell(record: CustomerServiceRuleRecord): str
 }
 
 // 适用对象恰一项时才画链接；两项都在或都缺是数据异常，那一格照旧显异常说法，不挑一项去链。
-function serviceRuleRefs(record: CustomerServiceRuleRecord): RowRefs {
+function serviceRuleRefs(record: CustomerServiceRuleRecord, names: NameDirectory): RowRefs {
+  return { ...serviceRuleTargetRef(record), ...responsiblePartyRef(record.content?.responsibleParty, names) };
+}
+
+// 责任方是一个单位的标识，哪本册认得就链到哪本册；都不认得时链过去也筛不到，只显标识。
+function responsiblePartyRef(id: string | undefined, names: NameDirectory): RowRefs {
+  if (id === undefined) return {};
+  if (names.legalEntities.has(id)) return { responsibleParty: { kind: 'legal-entity', id } };
+  if (names.parties.has(id)) return { responsibleParty: { kind: 'party', id } };
+  return {};
+}
+
+function serviceRuleTargetRef(record: CustomerServiceRuleRecord): RowRefs {
   const serviceProduct = record.content?.serviceProduct;
   const customerContract = record.content?.customerContract;
   if (serviceProduct !== undefined && customerContract === undefined) {
@@ -279,18 +295,20 @@ function creditLimitCell(record: CreditPolicyRecord): string {
 // 点名而不是折成「—」,判据同 creditLimitCell)。已登记时两段各显自己的真话:分类缺席是「不适用因而没有」、汇率缺席
 // 是「未声明(不涉外币)」——都不是空白,不显成「—」让人去补。体积系数是价卡内容、不在口径上(ADR-0260 决定二);
 // 0041 之前销售行登下的那一份如实列出并标「不参与计价」,不抹掉也不显成现行口径的一段。
-export function pricePolicyCaliberCell(record: PricePolicyRecord): string {
+export function pricePolicyCaliberCell(record: PricePolicyRecord, names: NameDirectory = emptyNameDirectory): string {
   if (!record.caliberDeclared) return '未登记';
   const caliber = record.caliber;
   if (!caliber) return '数据异常：缺计价口径';
   const tax = caliber.taxClassification
     ? `${labelOf(taxDispositionLabels, caliber.taxDisposition)}@${caliber.taxClassification}`
     : labelOf(taxDispositionLabels, caliber.taxDisposition);
-  const fx = caliber.fx ? `${caliber.fx.quoteType}/${caliber.fx.asOfSemantics}/${caliber.fx.asOfPolicyVersion}` : '未声明';
+  const fx = caliber.fx
+    ? `用牌价 ${caliber.fx.quoteType}，按「${names.references.get(caliber.fx.asOfSemantics) ?? caliber.fx.asOfSemantics}」的时点取（规则版本 ${caliber.fx.asOfPolicyVersion}）`
+    : '未声明';
   const historical = caliber.historicalVolumetricFactor
-    ? `;历史体积系数 ${caliber.historicalVolumetricFactor}（不参与计价）`
+    ? `；历史体积系数 ${caliber.historicalVolumetricFactor}（不参与计价）`
     : '';
-  return `税务 ${tax};汇率 ${fx}${historical}`;
+  return `${tax}；汇率：${fx}${historical}`;
 }
 
 // 两族阶段内容声明的三栏各有自己的「空」。「未声明」与「声明了但为空」在数组长度上
@@ -317,18 +335,17 @@ export function cancellationCell(record: AuthorizationRuleRecord, party: string)
 
 // 授予一格:动作、授给哪个法人名下的哪个等级。范围与区间各在授予自己身上,与这一版的壳不一定相同,一并写出,
 // 免得人拿「适用范围」「有效期」两列去对授予。
-export function grantCell(record: AuthorizationRuleRecord): string {
+export function grantCell(record: AuthorizationRuleRecord, names: NameDirectory = emptyNameDirectory): string {
   const grant = record.authorityGrant;
   if (!grant) return '—';
   return (
-    `${labelOf(authorizedActionLabels, grant.action)} · ${grant.legalEntity} / ${grant.level}` +
-    ` · ${grant.scope} · ${formatRange(grant.effectiveStartsAt, grant.effectiveEndsAt)}`
+    `${labelOf(authorizedActionLabels, grant.action)} · ${partyNameOf(names, grant.legalEntity)} / ${labelOf(authorityLevelLabels, grant.level)}` +
+    ` · ${nameWithId(names.scopes, grant.scope)} · ${formatRange(grant.effectiveStartsAt, grant.effectiveEndsAt)}`
   );
 }
 
-// 响应体按 kind 判别(api.ts 的联合),各分支读各自的行形;判断类型与绑定转换是
-// 开放引用集,按原词展示不配词表。
-export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
+// 响应体按 kind 判别(api.ts 的联合),各分支读各自的行形。`names` 是按标识查名称的目录,查不到照显标识。
+export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirectory = emptyNameDirectory): PolicyRow[] {
   switch (body.kind) {
     case 'ACCEPTANCE_RULE_PACKAGE':
       return body.policies.map((record) => ({
@@ -340,9 +357,9 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
           serviceProduct: record.serviceProduct,
           contract: record.contract === '' ? '本产品默认' : record.contract,
           legalEntity: record.legalEntity,
-          scope: record.scope,
+          scope: nameWithId(names.scopes, record.scope),
           rules: record.rules
-            .map((rule) => `${labelOf(ruleCategoryLabels, rule.category)}：${rule.reference}`)
+            .map((rule) => `${labelOf(ruleCategoryLabels, rule.category)}：${names.references.get(rule.reference) ?? rule.reference}`)
             .join('、'),
           allowedIntakeSources: declaredList(
             record.intakeQualificationDeclared,
@@ -393,12 +410,13 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
           direction: labelOf(commercialDirectionLabels, record.direction),
           planRef: record.planRef,
           planDirection: labelOf(commercialDirectionLabels, record.planDirection),
-          bindingConversion: record.bindingConversion,
-          policyScope: record.policyScope,
-          caliber: pricePolicyCaliberCell(record),
+          bindingConversion: labelOf(planBindingConversionLabels, record.bindingConversion),
+          policyScope: nameWithId(names.scopes, record.policyScope),
+          caliber: pricePolicyCaliberCell(record, names),
           effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
           registeredAt: formatInstant(record.registeredAt),
         },
+        refs: { planRef: { kind: 'price-card', id: planIdOfReference(record.planRef) } },
       }));
     case 'SETTLEMENT_POLICY':
       return body.policies.map((record) => ({
@@ -429,7 +447,7 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         values: {
           package: `${record.rulePackageObjectId}@${record.rulePackageVersion}`,
           judgmentType: labelOf(judgmentTypeLabels, record.judgmentType),
-          semanticsRef: record.semanticsRef,
+          semanticsRef: names.references.get(record.semanticsRef) ?? record.semanticsRef,
           policyVersion: record.policyVersion,
           declaredAt: formatInstant(record.declaredAt),
         },
@@ -447,14 +465,16 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         },
         values: {
           identity: `${record.objectId}@${record.version}`,
-          scope: record.scope,
+          scope: nameWithId(names.scopes, record.scope),
           status: labelOf(commercialStatusLabels, versionStanding(record)),
-          grant: grantCell(record),
+          pricePolicy: record.pricePolicy ?? '不授权',
+          grant: grantCell(record, names),
           customerCancellation: cancellationCell(record, 'CUSTOMER'),
           operationsCancellation: cancellationCell(record, 'OPERATIONS'),
           effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           publishedAt: formatInstant(record.publishedAt),
         },
+        refs: record.pricePolicy ? { pricePolicy: { kind: 'price-policy', id: record.pricePolicy } } : undefined,
       }));
     case 'CREDIT_POLICY':
       return body.policies.map((record) => ({
@@ -484,13 +504,13 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         },
         values: {
           identity: `${record.objectId}@${record.version}`,
-          scope: record.scope,
+          scope: nameWithId(names.scopes, record.scope),
           status: labelOf(commercialStatusLabels, versionStanding(record)),
           contentRegistered: contentRegisteredCell(record),
           jointPassCondition: record.content
             ? labelOf(jointPassConditionLabels, record.content.jointPassCondition)
             : '—',
-          controls: controlsCell(record),
+          controls: controlsCell(record, names),
           effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           publishedAt: formatInstant(record.publishedAt),
         },
@@ -507,18 +527,18 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         },
         values: {
           identity: `${record.objectId}@${record.version}`,
-          scope: record.scope,
+          scope: nameWithId(names.scopes, record.scope),
           status: labelOf(commercialStatusLabels, versionStanding(record)),
           contentRegistered: contentRegisteredCell(record),
           appliesTo: serviceRuleAppliesToCell(record),
           responsibleParty: record.content?.responsibleParty ?? '—',
-          ruleScope: record.content?.scope ?? '—',
+          ruleScope: record.content ? nameWithId(names.scopes, record.content.scope) : '—',
           claimDeadlines: serviceRuleClaimDeadlinesCell(record),
           minimumMaterials: serviceRuleMinimumMaterialsCell(record),
           effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           publishedAt: formatInstant(record.publishedAt),
         },
-        refs: serviceRuleRefs(record),
+        refs: serviceRuleRefs(record, names),
       }));
   }
 }

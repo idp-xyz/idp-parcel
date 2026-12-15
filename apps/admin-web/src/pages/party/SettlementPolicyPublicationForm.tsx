@@ -21,6 +21,7 @@ import {
   fieldLabel,
   useLoaded,
 } from './PublicationFormFields';
+import { ChargeScopeInput } from './ReferenceSuggestions';
 import { ScopePicker } from './ScopePicker';
 import { WallTimeField, businessPartyPickerOptions, legalEntityPickerOptions } from './party-registration-fields';
 import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
@@ -213,15 +214,14 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                 locked={locked}
                 onChange={(choice) => patch({ contractObjectId: choice.objectId, contractVersion: choice.version })}
               />
-              <Field label="费用范围 *" path="settlementPolicy.chargeScope" problems={problems}>
-                <Input
-                  value={draft.chargeScope}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  placeholder="服务或费用范围"
-                  onChange={(event) => patch({ chargeScope: event.target.value })}
-                />
-              </Field>
+              <ChargeScopeInput
+                label="费用范围 *"
+                path="settlementPolicy.chargeScope"
+                problems={problems}
+                value={draft.chargeScope}
+                locked={locked}
+                onChange={(chargeScope) => patch({ chargeScope })}
+              />
               <Field label="币种 *" path="settlementPolicy.currency" problems={problems}>
                 <EnabledCurrencyPicker
                   value={draft.currency}

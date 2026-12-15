@@ -4,7 +4,7 @@ import { Button, Input } from '@idpxyz/ui-primitives';
 import { accessRefusalTitle } from '../../auth/access-refusal';
 import type { ApiResult } from '../catalogue-api';
 import { currentDisplayTimeZone } from '../moment';
-import { authorizedActionLabels, cancellationPartyLabels } from './presentation';
+import { authorizedActionLabels, cancellationPartyLabels, commercialDirectionLabels, labelOf } from './presentation';
 import {
   commercialPolicyLoaders,
   listGroupLegalEntities,
@@ -193,7 +193,7 @@ function pricePolicyReferenceOptions(body: CommercialPolicyListResponseBody) {
   for (const policy of body.policies as PricePolicyRecord[]) {
     if (seen.has(policy.objectId)) continue;
     seen.add(policy.objectId);
-    options.push({ value: policy.objectId, label: `${policy.objectId} · ${policy.direction} · ${policy.version}` });
+    options.push({ value: policy.objectId, label: `${policy.objectId} · ${labelOf(commercialDirectionLabels, policy.direction)} · ${policy.version}` });
   }
   return options;
 }

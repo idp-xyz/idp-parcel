@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { equal } from 'node:assert/strict';
 import type { BusinessPartyListResponseBody, GroupLegalEntityListResponseBody } from './api';
-import { emptyNameDirectory, nameDirectoryOf, refHash, refName } from './ref-links';
+import { emptyNameDirectory, nameDirectoryOf, nameWithId, partyNameOf, refHash, refName } from './ref-links';
 
 test('引用的去处是对象所在的页，标识作检索词', () => {
   equal(refHash('party', 'SYN-PARTY-01'), '#/business-parties?q=SYN-PARTY-01');
@@ -40,7 +40,24 @@ test('名称目录：参与方按标识取名，法人取它所钉参与方的�
   equal(refName(directory, 'party', 'P9'), null);
 });
 
-test('合同、产品、规则包没有名称；目录没取到时一律只显标识', () => {
+test('服务产品取最近一版登了的名称，后一版没登名称不把前一版的抹掉', () => {
+  const directory = nameDirectoryOf(null, null, {
+    products: [
+      { objectId: 'SYN-PROD-1', displayName: '新名称', effectiveStartsAt: '2026-06-01T00:00:00Z' },
+      { objectId: 'SYN-PROD-1', displayName: '旧名称', effectiveStartsAt: '2026-01-01T00:00:00Z' },
+      { objectId: 'SYN-PROD-1', effectiveStartsAt: '2026-09-01T00:00:00Z' },
+      { objectId: 'SYN-PROD-2', effectiveStartsAt: '2026-01-01T00:00:00Z' },
+    ],
+    scopes: [{ scope: 'SYN-SCOPE', name: '跨境小包' }],
+  });
+  equal(refName(directory, 'service-product', 'SYN-PROD-1'), '新名称');
+  equal(refName(directory, 'service-product', 'SYN-PROD-2'), null);
+  equal(nameWithId(directory.scopes, 'SYN-SCOPE'), '跨境小包（SYN-SCOPE）');
+  equal(nameWithId(directory.scopes, 'SYN-OTHER'), 'SYN-OTHER');
+  equal(partyNameOf(directory, 'SYN-LE-01'), 'SYN-LE-01');
+});
+
+test('合同、规则包没有名称；目录没取到时一律只显标识', () => {
   equal(refName(emptyNameDirectory, 'party', 'P1'), null);
   equal(refName(nameDirectoryOf(null, null), 'legal-entity', 'LE1'), null);
   equal(refName(emptyNameDirectory, 'contract', 'C1'), null);

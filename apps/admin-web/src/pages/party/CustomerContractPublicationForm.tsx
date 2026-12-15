@@ -12,6 +12,7 @@ import { DeliveryConditionFields } from './DeliveryConditionFields';
 import type { NewVersionStart } from './new-version';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import { Field, RowFrame, SearchableSelect, fieldLabel, selectClass, useLoaded } from './PublicationFormFields';
+import { ChargeScopeInput } from './ReferenceSuggestions';
 import { ScopePicker } from './ScopePicker';
 import type { DeliveryConditionDraft } from './delivery-condition-section';
 import { WallTimeField, customerAccountPickerOptions } from './party-registration-fields';
@@ -268,15 +269,14 @@ function ContractContentFields({
               columns="grid-cols-[1fr_auto_1fr_auto]"
               onRemove={() => patch({ bindings: draft.bindings.filter((_, at) => at !== index) })}
             >
-              <Field label="费用范围 *" path={`${row}.chargeScope`} problems={form.problems}>
-                <Input
-                  value={binding.chargeScope}
-                  readOnly={form.locked}
-                  className="font-mono type-body"
-                  placeholder="费用范围引用"
-                  onChange={(event) => patchBinding(index, { chargeScope: event.target.value })}
-                />
-              </Field>
+              <ChargeScopeInput
+                label="费用范围 *"
+                path={`${row}.chargeScope`}
+                problems={form.problems}
+                value={binding.chargeScope}
+                locked={form.locked}
+                onChange={(chargeScope) => patchBinding(index, { chargeScope })}
+              />
               <div>
                 <span className={fieldLabel}>约定 *</span>
                 <BindingModePicker

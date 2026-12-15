@@ -69,6 +69,54 @@ func TestAuthorizationRuleCatalogueSeparatesUndeclaredFromPartyAbsent(t *testing
 	}
 }
 
+// Covers: 授权规则指名的价格政策随目录行交回；没指名的那一版答空。
+//
+// 「发新版本」按这一行预填，漏交它，照着发出去的新版就不再给价卡授权。
+func TestAuthorizationRuleCatalogueReportsTheNamedPricePolicy(t *testing.T) {
+	catalogue, repository, transactor := newCatalogue(t)
+	ctx := t.Context()
+
+	plain := effectiveDeclarationOwner(t, domain.AuthorizationRuleObject, "authz-plain", "v1")
+	approval, err := domain.NewApprovalBasis(
+		pcValue(t, domain.NewApprovalReference, "approval-authz-pricing"),
+		pcValue(t, domain.NewCommercialSourceReference, "source-authz-pricing"),
+		approvedAtFixture,
+	)
+	if err != nil {
+		t.Fatalf("批准依据：%v", err)
+	}
+	pricing, err := domain.RehydrateCommercialVersion(domain.RehydrateCommercialVersionSpec{
+		TenantID:      pcTenant(t, "tenant-1"),
+		Kind:          domain.AuthorizationRuleObject,
+		ObjectID:      pcValue(t, domain.NewCommercialObjectID, "authz-pricing"),
+		Version:       plain.Version(),
+		Scope:         plain.Scope(),
+		ContentDigest: pcValue(t, domain.NewCommercialContentDigest, "digest-authz-pricing"),
+		Effective:     plain.Effective(),
+		Status:        domain.CommercialVersionEffective,
+		Approval:      approval,
+		PublishedAt:   publishedAtRow,
+		EffectiveAt:   effectiveAtRow,
+		References: map[domain.CommercialObjectKind]domain.CommercialObjectID{
+			domain.PriceRuleObject: pcValue(t, domain.NewCommercialObjectID, "price-sell"),
+		},
+	})
+	if err != nil {
+		t.Fatalf("指名价格政策的授权规则：%v", err)
+	}
+	for _, version := range []domain.CommercialVersion{plain, pricing} {
+		mustSaveVersion(t, transactor, ctx, repository, version)
+	}
+
+	byID := authorizationRulesByID(t, catalogue, ctx, pcTenant(t, "tenant-1"), 10)
+	if got := byID["authz-pricing"].PricePolicyID; got != "price-sell" {
+		t.Fatalf("指名的价格政策 = %q, want price-sell", got)
+	}
+	if got := byID["authz-plain"].PricePolicyID; got != "" {
+		t.Fatalf("没指名价格政策的那一版答了 %q", got)
+	}
+}
+
 // Covers: 目录只收 object_kind=9,别类商业对象连同它们各自的正文都不串进来。
 //
 // 同名不同类是这条的取证形状:三个对象共用一个标识与版本号,只有授权规则那份该在列。

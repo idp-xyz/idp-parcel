@@ -1743,6 +1743,9 @@ type AuthorizationRuleRow struct {
 	DeclaredAt               time.Time
 	CancellationAuthorities  []CancellationAuthorityRow
 
+	// PricePolicyID 是这一版指名的商业价格政策，给价卡做方向授权用；空即这一版不给价卡授权。
+	PricePolicyID string
+
 	// 这一版带的授予（授予册与版本同主键，至多一行）。HasGrant 为假即这一版没有授予，Grant 各格无意义。
 	HasGrant bool
 	Grant    AuthorityGrantRow

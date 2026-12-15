@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { publicationBodySummary } from './publication-body-summary';
+import { emptyNameDirectory } from './ref-links';
 import type { CommercialObjectKindName, CommercialPublicationPayload } from './publication-draft-api';
 
 const tz = 'Asia/Shanghai';
@@ -47,10 +48,13 @@ test('服务产品：没有交付条件说「未声明」，有则列方式与�
       serviceProduct: { deliveryConditions: { methods: ['A', 'B'], recipientScopeRule: 'R1', proofOfDeliveryRule: 'R2' } },
     }),
     tz,
-    new Map([
-      ['A', '当面交付'],
-      ['R1', '仅限收件人本人'],
-    ]),
+    {
+      ...emptyNameDirectory,
+      references: new Map([
+        ['A', '当面交付'],
+        ['R1', '仅限收件人本人'],
+      ]),
+    },
   );
   equal(valueOf(named, '产品层交付条件：交付方式'), '当面交付、B', '认得的显名称，自己写的照原样');
   equal(valueOf(named, '产品层交付条件：谁可以收件'), '仅限收件人本人');
@@ -77,6 +81,43 @@ test('客户合同：约定行按「策略 / 不适用 + 依据」复述，合�
   equal(valueOf(facts, '费用范围约定'), 'COD → 控制策略 FC-1；FREIGHT → 不适用（依据：BASIS-1）');
   equal(valueOf(facts, '合同级受理前财务控制'), '不适用（不适用依据：B2）');
   equal(valueOf(facts, '销售价格约定'), '本版合同没有销售价格约定，计价范围取自结算账户的采用登记');
+});
+
+test('引用别的对象的写「名称（标识）」，目录里没有的只写标识', () => {
+  const names = {
+    ...emptyNameDirectory,
+    legalEntities: new Map([['LE', '合成公司甲']]),
+    parties: new Map([['CP', '合成客户乙']]),
+    scopes: new Map([['SC', '跨境小包']]),
+    serviceProducts: new Map([['PROD', '合成快递']]),
+  };
+  const grant = publicationBodySummary(
+    payload('AUTHORIZATION_RULE', {
+      authorizationRule: {
+        authorityGrant: {
+          action: 'ACTIVE_REJECTION',
+          legalEntity: 'LE',
+          level: 'OPERATION_DECISION_HOLDER',
+          scope: 'SC',
+          effectiveStartsAt: '2026-01-01T00:00:00Z',
+        },
+      },
+    }),
+    tz,
+    names,
+  );
+  equal(valueOf(grant, '授给'), '合成公司甲（LE） 名下的 运营决定');
+  equal(valueOf(grant, '授予范围'), '跨境小包（SC）');
+  const rule = publicationBodySummary(
+    payload('CUSTOMER_SERVICE_RULE', {
+      customerServiceRule: { serviceProduct: 'PROD', responsible: 'CP', scope: 'OTHER', claimDeadlines: [], minimumMaterials: [] },
+    }),
+    tz,
+    names,
+  );
+  equal(valueOf(rule, '适用对象'), '服务产品 合成快递（PROD）');
+  equal(valueOf(rule, '责任方'), '合成客户乙（CP）');
+  equal(valueOf(rule, '规则适用范围'), 'OTHER');
 });
 
 test('供应商协议、结算政策、信用政策：关键格与区间（显示时区加持续有效）', () => {

@@ -91,6 +91,12 @@ export const taxDispositionLabels: Record<string, string> = {
   TAX_NOT_APPLICABLE: '税务不适用',
 };
 
+// 授权等级是租户的开放引用；系统自己会拿去对的那两个有说法，别的照原词显示。
+export const authorityLevelLabels: Record<string, string> = {
+  OPERATION_DECISION_HOLDER: '运营决定',
+  WAREHOUSE_FULFILLMENT_AGENT: '仓配代办',
+};
+
 // 方案绑定转换封闭两格（domain PlanBindingConversion，ADR-0057）。NONE 是「明说不转换」，与「没写」是两回事——表单不预选。
 export const planBindingConversionLabels: Record<string, string> = {
   NONE: '不转换（政策方向与方案方向一致）',

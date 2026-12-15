@@ -24,7 +24,12 @@ import {
 } from './api';
 import { labelOf, serviceFormLabels } from './presentation';
 import { applyProductTemplate, productTemplateCarries, productTemplateOptions, type AppliedProductTemplate } from './product-template';
-import { customerContractObjectOptions, referenceConfigurationOptionsIn, serviceProductObjectOptions } from './picker-options';
+import {
+  asOfSemanticsOptions,
+  customerContractObjectOptions,
+  referenceConfigurationOptionsIn,
+  serviceProductObjectOptions,
+} from './picker-options';
 import { SuggestInput } from './reference-inputs';
 import {
   acceptanceRulePackageFieldPaths,
@@ -49,13 +54,10 @@ import {
 
 const loadKnownVersions = commercialPolicyLoaders.ACCEPTANCE_RULE_PACKAGE;
 
-// 随产品发布的参考配置里，规则包引得着的两个目录：小包托运按跨字段条件读提交条件，按时点语义引用形成判断时点。
+// 随产品发布的参考配置里，跨字段条件引的是提交条件那个目录。
 const crossFieldCondition = 'CROSS_FIELD_CONDITION';
 function submissionConditionOptions(body: ReferenceConfigurationListResponseBody) {
   return referenceConfigurationOptionsIn(body, 'parcel-shipment/submission-conditions/');
-}
-function asOfSemanticsOptions(body: ReferenceConfigurationListResponseBody) {
-  return referenceConfigurationOptionsIn(body, 'parcel-shipment/as-of-semantics/');
 }
 
 /**

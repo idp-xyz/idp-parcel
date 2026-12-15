@@ -50,7 +50,7 @@ import { settlementPolicyDraftFromRecord } from './settlement-policy-form';
 import { useVisited } from './keep-alive-tabs';
 import { VersionStatusChips } from './VersionStatusChips';
 import { groupedByObject, versionPoolOf, type VersionFacts, type VersionStatusFilter } from './version-groups';
-import { useNameDirectory, withRefLinks } from './RefLink';
+import { useCommercialNameDirectory, withRefLinks } from './RefLink';
 import type { NameDirectory } from './ref-links';
 import {
   policiesHash,
@@ -149,11 +149,11 @@ function PolicyRegisters({
   useRetryWhenChanged(externalReloadKey, retry);
   // 行里的币种经 currencyLabel 译名；订阅名表只为名表读回时重绘这些行。
   useRefdataNames();
-  const rows = answer?.kind === 'outcome' ? rowsOf(answer.body) : [];
+  const rows = answer?.kind === 'outcome' ? rowsOf(answer.body, directory) : [];
   const unfilteredBody = unfiltered.answer?.kind === 'outcome' ? unfiltered.answer.body : null;
   // 同一对象的各版排在一起、新版在上（声明类两册按所属版本，票 party-commercial-uiux/08）。
   const visibleRows = groupedByObject(rows, policyFacts);
-  const pool = versionPoolOf(rows, unfilteredBody ? rowsOf(unfilteredBody) : [], (row) => row.key);
+  const pool = versionPoolOf(rows, unfilteredBody ? rowsOf(unfilteredBody, directory) : [], (row) => row.key);
   const closable = closableKeys([
     ...(answer?.kind === 'outcome' ? policyKnownVersions(answer.body) : []),
     ...(unfilteredBody ? policyKnownVersions(unfilteredBody) : []),
@@ -293,9 +293,9 @@ function PolicyObjectPage({ register, objectId, version, directory }: VersionObj
   );
   const record = readVersionOf(readback.answer);
   // 读回的那一份与这本册的目录行同形：套进目录的行转写，列与引用链接都照目录那一套。
-  const row = record ? (rowsOf({ outcome: 'COMMERCIAL_POLICIES_LISTED', kind: register, policies: [record] } as CommercialPolicyListResponseBody)[0] ?? null) : null;
+  const row = record ? (rowsOf({ outcome: 'COMMERCIAL_POLICIES_LISTED', kind: register, policies: [record] } as CommercialPolicyListResponseBody, directory)[0] ?? null) : null;
   const list = useRegisterList(commercialPolicyLoaders[register]);
-  const listRows = list.answer?.kind === 'outcome' ? rowsOf(list.answer.body) : [];
+  const listRows = list.answer?.kind === 'outcome' ? rowsOf(list.answer.body, directory) : [];
   const closable = closableKeys(list.answer?.kind === 'outcome' ? policyKnownVersions(list.answer.body) : []);
   const [closing, setClosing] = useState<ClosureTarget | null>(null);
   const pool = listRows.flatMap((candidate) => (candidate.source ? [candidate.source.record] : []));
@@ -560,7 +560,7 @@ export function CommercialPoliciesPage() {
     if (placedTab !== 'registers' && grant.settled && !grant.mayWrite) place('registers', register);
   }, [placedTab, grant.settled, grant.mayWrite]);
   const [reloadKey, setReloadKey] = useState(0);
-  const directory = useNameDirectory();
+  const directory = useCommercialNameDirectory();
   // 从政策册压进视图的用后退回册；刷新、深链、或压完之后地址被别处动过的（切过标签）用替换——判法在 usePushedAddress。
   // 视图里换册走 usePoliciesPlace 的 replaceState，不经 hashchange，后退照常可用。
   const pushed = usePushedAddress();

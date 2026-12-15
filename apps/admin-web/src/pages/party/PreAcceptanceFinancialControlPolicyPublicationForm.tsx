@@ -11,6 +11,7 @@ import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } fr
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import type { NewVersionStart } from './new-version';
 import { Field, ProblemText, VocabularySelect, useLoaded } from './PublicationFormFields';
+import { ChargeScopeInput, ResponsiblePartyInput } from './ReferenceSuggestions';
 import { ScopePicker } from './ScopePicker';
 import { WallTimeField } from './party-registration-fields';
 import { fieldProblemText } from './field-problem-text';
@@ -260,15 +261,14 @@ function ControlRow({
           locked={locked}
           onChange={(control) => onChange({ control })}
         />
-        <Field label="费用范围 *" path={`${rowPath}.chargeScope`} problems={problems}>
-          <Input
-            value={row.chargeScope}
-            disabled={locked}
-            className="font-mono type-value"
-            placeholder="费用范围（系统不核对是否已登记）"
-            onChange={(event) => onChange({ chargeScope: event.target.value })}
-          />
-        </Field>
+        <ChargeScopeInput
+          label="费用范围 *"
+          path={`${rowPath}.chargeScope`}
+          problems={problems}
+          value={row.chargeScope}
+          locked={locked}
+          onChange={(chargeScope) => onChange({ chargeScope })}
+        />
         <Field label="判断顺序 *" path={`${rowPath}.order`} problems={problems}>
           <Input
             value={row.order}
@@ -291,15 +291,15 @@ function ControlRow({
           locked={locked}
           onChange={(onFailure) => onChange({ onFailure })}
         />
-        <Field label="失败或补偿责任方 *" path={`${rowPath}.responsibility`} problems={problems}>
-          <Input
-            value={row.responsibility}
-            disabled={locked}
-            className="font-mono type-value"
-            placeholder="参与方、条款或角色"
-            onChange={(event) => onChange({ responsibility: event.target.value })}
-          />
-        </Field>
+        <ResponsiblePartyInput
+          label="失败或补偿责任方 *"
+          path={`${rowPath}.responsibility`}
+          problems={problems}
+          value={row.responsibility}
+          locked={locked}
+          onChange={(responsibility) => onChange({ responsibility })}
+          hint="从公司主体或往来单位里选；由条款或角色承担的，直接写它。"
+        />
       </div>
       {rowLines.map((line) => (
         <span key={line} className="block type-caption text-idpxyz-danger">

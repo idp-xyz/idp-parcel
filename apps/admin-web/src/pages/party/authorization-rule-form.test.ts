@@ -276,6 +276,7 @@ test('基于此版本预填：抄对象、范围与目录各行，留版本号�
     publishedAt: '2026-01-01T00:00:00Z',
     cancellationAuthorityDeclared: true,
     declaredAt: '2026-01-01T00:00:00Z',
+    pricePolicy: 'SYN-PRICE-01',
     cancellationAuthorities: [
       { party: 'OPERATIONS', ruleReference: 'SYN-RULE-CANCEL-OPS-01' },
       { party: 'CUSTOMER', ruleReference: 'SYN-RULE-CANCEL-CUSTOMER-01' },
@@ -287,7 +288,7 @@ test('基于此版本预填：抄对象、范围与目录各行，留版本号�
     scope: 'SYN-SCOPE-01',
     effectiveStartsAt: '',
     effectiveEndsAt: '',
-    pricePolicy: '',
+    pricePolicy: 'SYN-PRICE-01',
     body: 'cancellation',
     rows: [
       { party: 'OPERATIONS', rule: 'SYN-RULE-CANCEL-OPS-01' },

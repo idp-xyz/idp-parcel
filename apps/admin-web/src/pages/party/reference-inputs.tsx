@@ -100,6 +100,56 @@ export function ObjectVersionPicker<Body>({
   );
 }
 
+/**
+ * 可以从候选里选、也可以直接写的一格。当前值在候选里时，格下写出它是哪一个——输入格里只有标识，不写名称人认不出选对了没有。
+ */
+export function SuggestedInput({
+  label,
+  path,
+  alsoPaths,
+  problems,
+  value,
+  locked,
+  onChange,
+  options,
+  hint,
+  placeholder,
+}: {
+  label: string;
+  path: string;
+  alsoPaths?: string[];
+  problems: Record<string, string[]>;
+  value: string;
+  locked: boolean;
+  onChange: (value: string) => void;
+  options: readonly PickerOption[];
+  hint: string;
+  placeholder?: string;
+}) {
+  const listId = useId();
+  const chosen = options.find((option) => option.value === value.trim());
+  return (
+    <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems}>
+      <Input
+        value={value}
+        readOnly={locked}
+        list={options.length > 0 ? listId : undefined}
+        className="font-mono type-value"
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {options.length > 0 ? (
+        <datalist id={listId}>
+          {options.map((option) => (
+            <option key={option.value} value={option.value} label={option.label} />
+          ))}
+        </datalist>
+      ) : null}
+      <span className={note}>{chosen ? chosen.label : hint}</span>
+    </Field>
+  );
+}
+
 export function SuggestInput<Body>({
   label,
   path,
@@ -126,7 +176,6 @@ export function SuggestInput<Body>({
   placeholder?: string;
 }) {
   const answer = useLoaded(load);
-  const listId = useId();
   const options = answer?.kind === 'outcome' ? optionsOf(answer.body) : [];
   const hint =
     answer === null
@@ -139,23 +188,17 @@ export function SuggestInput<Body>({
           ? `${readFace}里还没有内容，直接输入标识。`
           : '可以从输入提示里选，也可以直接输入标识。';
   return (
-    <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems}>
-      <Input
-        value={value}
-        readOnly={locked || answer?.kind === 'notGranted'}
-        list={options.length > 0 ? listId : undefined}
-        className="font-mono type-value"
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {options.length > 0 ? (
-        <datalist id={listId}>
-          {options.map((option) => (
-            <option key={option.value} value={option.value} label={option.label} />
-          ))}
-        </datalist>
-      ) : null}
-      <span className={note}>{hint}</span>
-    </Field>
+    <SuggestedInput
+      label={label}
+      path={path}
+      alsoPaths={alsoPaths}
+      problems={problems}
+      value={value}
+      locked={locked || answer?.kind === 'notGranted'}
+      onChange={onChange}
+      options={options}
+      hint={hint}
+      placeholder={placeholder}
+    />
   );
 }

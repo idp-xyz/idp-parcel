@@ -20,7 +20,7 @@
 import { currentDisplayTimeZone } from '../moment';
 import type { PricePolicyRecord } from './api';
 import { commercialDirectionLabels, planBindingConversionLabels, taxDispositionLabels } from './presentation';
-import { wallMomentOf, wallMomentProblem } from './publication-form-shared';
+import { planReferenceOf, wallMomentOf, wallMomentProblem } from './publication-form-shared';
 import type {
   CommercialPublicationPayload,
   FxCaliberPayload,
@@ -115,6 +115,17 @@ function optionsOf(table: Record<string, string>): ClosedSetOption[] {
 /** 价格方向三格（domain PriceDirection 的 String() 原词），中文与政策册读面同词。 */
 export const priceDirectionOptions: readonly ClosedSetOption[] = optionsOf(commercialDirectionLabels);
 /** 方案绑定转换两格（domain PlanBindingConversion）。 */
+/**
+ * 选中的方案在价卡目录上的方向；目录上没有这一版就答 undefined，由人填。
+ * 方案方向本来就是价卡那边对这一版的答复（ADR-0057），照目录行取不是替人推断；让人照抄只会抄错，而抄错时发布照样过。
+ */
+export function planDirectionOnCard(
+  cards: readonly { planId: string; planVersion: string; direction: string }[],
+  reference: string,
+): string | undefined {
+  return cards.find((card) => planReferenceOf(card) === reference)?.direction;
+}
+
 export const planBindingConversionOptions: readonly ClosedSetOption[] = optionsOf(planBindingConversionLabels);
 /** 税务口径三格（domain TaxDisposition）。 */
 export const taxDispositionOptions: readonly ClosedSetOption[] = optionsOf(taxDispositionLabels);

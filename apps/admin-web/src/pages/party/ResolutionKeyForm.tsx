@@ -15,6 +15,7 @@ import {
   resolutionKeyRegistrationEndpoint,
 } from './api';
 import { Field, SearchableSelect, useLoaded, type PickerOption } from './PublicationFormFields';
+import { ChargeScopeInput } from './ReferenceSuggestions';
 import { ScopePicker } from './ScopePicker';
 import {
   WallTimeField,
@@ -204,15 +205,14 @@ export function ResolutionKeyForm({
                 </Button>
               ) : null}
             </Field>
-            <Field label="费用范围 *" path="chargeScope" problems={problems}>
-              <Input
-                value={draft.chargeScope}
-                disabled={busy}
-                className="font-mono type-value"
-                placeholder="与结算政策上的费用范围同一个"
-                onChange={(event) => patch({ chargeScope: event.target.value })}
-              />
-            </Field>
+            <ChargeScopeInput
+              label="费用范围 *"
+              path="chargeScope"
+              problems={problems}
+              value={draft.chargeScope}
+              locked={busy}
+              onChange={(chargeScope) => patch({ chargeScope })}
+            />
             <Field label="币种 *" path="currency" problems={problems}>
               <EnabledCurrencyPicker
                 value={draft.currency}

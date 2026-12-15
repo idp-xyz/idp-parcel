@@ -780,6 +780,9 @@ type authorizationRuleBody struct {
 	DeclaredAt                    string                      `json:"declaredAt,omitempty"`
 	CancellationAuthorities       []cancellationAuthorityBody `json:"cancellationAuthorities"`
 
+	// PricePolicy 是这一版指名的商业价格政策，给价卡做方向授权用；缺席即这一版不给价卡授权。键名与同册的筛选维相同。
+	PricePolicy string `json:"pricePolicy,omitempty"`
+
 	// AuthorityGrant 是这一版带的授予；缺席即这一版没有授予。
 	AuthorityGrant *authorityGrantBody `json:"authorityGrant,omitempty"`
 
@@ -804,6 +807,7 @@ func authorizationRuleBodyOf(row ports.AuthorizationRuleRow) authorizationRuleBo
 		Status:            row.Status,
 		EffectiveStartsAt: rfc3339(row.EffectiveStartsAt),
 		PublishedAt:       rfc3339(row.PublishedAt),
+		PricePolicy:       row.PricePolicyID,
 
 		CancellationAuthorityDeclared: row.HasCancellationAuthority,
 		CancellationAuthorities:       make([]cancellationAuthorityBody, 0, len(row.CancellationAuthorities)),

@@ -5,19 +5,23 @@ import { currentDisplayTimeZone } from '../moment';
 import { listPriceCards, type PriceCardListResponseBody } from '../pricing/api';
 import { pricingAnswersDomain } from '../pricing/pricing-writes';
 import type { NewVersionStart } from './new-version';
-import { commercialPolicyLoaders } from './api';
+import { commercialPolicyLoaders, listReferenceConfigurations } from './api';
 import { ExistingVersionsNote } from './ExistingVersionsNote';
 import { policyKnownVersions } from './known-versions';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
-import { Field, Problems, ReferencePicker, fieldLabel, selectClass, useLoaded } from './PublicationFormFields';
+import { Field, Problems, ReferencePickerFor, fieldLabel, selectClass, useLoaded } from './PublicationFormFields';
 import { ScopePicker } from './ScopePicker';
+import { asOfSemanticsOptions } from './picker-options';
+import { SuggestInput } from './reference-inputs';
 import { WallTimeField } from './party-registration-fields';
 import { planReferenceOf } from './publication-form-shared';
-import { commercialDirectionLabels } from './presentation';
+import { commercialDirectionLabels, labelOf } from './presentation';
+import { priceCardPurposeLabels } from '../../vocabulary/price-card';
 import {
   declaresFx,
   emptyPricePolicyDraft,
   planBindingConversionOptions,
+  planDirectionOnCard,
   priceDirectionOptions,
   pricePolicyFieldPaths,
   pricePolicyLocalProblems,
@@ -39,8 +43,8 @@ const loadKnownVersions = commercialPolicyLoaders.PRICE_POLICY;
  * 政策正文七格与口径节，草稿 → 载荷在 price-policy-form.ts。
  *
  * **方案从价卡目录选**：跨上下文只传引用，选出来的是 `planId@planVersion` 引用串，表单不读方案内容。目录行上的方向、
- * 用途、范围显给人看，**不按方向过滤、不预选**。`planDirection` 与 `conversion` 是发布当时保全的邻接答复与声明
- * （ADR-0057）：操作者照目录上看到的方案方向如实填，表单不从选中的方案反推、不代填 NONE。
+ * 用途、范围显给人看，**不按方向过滤、不预选**。`planDirection` 与 `conversion` 是发布当时保全的邻接答复与声明（ADR-0057）：
+ * 方案方向就是目录行上那个方向，选中即照它填（planDirectionOnCard），服务端发布时不拿价卡核它；`conversion` 不代填 NONE。
  *
  * **口径作条件节，显隐是呈现不是裁门**：税务分类只在含税 / 未税时显；隐掉的格草稿里有值照送，
  * 组件把它与服务端答在那一格的问题如实显出来并给「清空」，不静默丢。汇率三格全空即不声明汇率口径，填了任一格整节送。
@@ -118,12 +122,16 @@ function PricePolicyFields({
       />
     </Field>
   );
-  const closedSet = (path: string, label: string, key: keyof PricePolicyDraft, options: readonly ClosedSetOption[]) => (
+  const cards = useLoaded(listPriceCards, { domain: pricingAnswersDomain });
+  const cardRows = cards?.kind === 'outcome' ? cards.body.cards : [];
+  // 目录上查得到方向、草稿里也正是它时，这一格不再让人改；查不到（手填的方案、读不到目录）或两边不一致时照旧由人定。
+  const directionFromCard = planDirectionOnCard(cardRows, draft.pricingPlan);
+  const closedSet = (path: string, label: string, key: keyof PricePolicyDraft, options: readonly ClosedSetOption[], fixed = false) => (
     <Field label={label} path={path} problems={problems}>
       <select
         className={selectClass}
         value={draft[key]}
-        disabled={locked}
+        disabled={locked || fixed}
         onChange={(event) => patch({ [key]: event.target.value } as Partial<PricePolicyDraft>)}
       >
         <option value="">未选</option>
@@ -189,41 +197,46 @@ function PricePolicyFields({
             范围与区间从版本信息带入
           </Button>
         </div>
-        {/* 方案方向是发布当时价卡上下文的答复，照目录行填、表单不从选中的方案反推（ADR-0057）；方向 × 方案方向 × 转换的
-            组合由服务端判（AT-PC-033），预览时以成因一句回来。 */}
+        {/* 方向 × 方案方向 × 转换的组合由服务端判（AT-PC-033），预览时以成因一句回来。 */}
         <p className={noteClass}>
           政策方向说明这条政策定的是买价、卖价还是内部价；定价方案从价卡目录选，目录是空的就按「方案标识@版本」写上。
-          <strong>方案方向照目录行上显示的方向填</strong>
-          ，表单不会替你推断。绑定转换：两个方向相同时选「不转换」；方向不同时，只有卖价政策可以引用一次已冻结的采购评价。组合是否成立由服务端在预览时检查，并说明原因。
+          方案方向随所选的价卡带出，手写方案时自己填。绑定转换：两个方向相同时选「不转换」；方向不同时，只有卖价政策可以引用一次已冻结的采购评价。
+          组合是否成立由服务端在预览时检查，并说明原因。
           定价方案绑定是留痕，不决定选卡；包裹的销售价按客户合同的销售价格来源选卡。
         </p>
         <div className="grid grid-cols-2 gap-3">
           {closedSet('pricePolicy.direction', '政策方向 *', 'direction', priceDirectionOptions)}
-          {/* 从价卡目录选一份方案版本：每行显方案引用、方向、用途、范围，**不按方向过滤**（表单不裁，方案方向由操作者照这里
-              看到的如实填进「方案方向」那格，表单不替他填）；选出来的只是引用串，在不在册、方向对不对仍由服务端判。 */}
-          <ReferencePicker
+          {/* 从价卡目录选一份方案版本：每行显方案引用、方向、用途、范围，**不按方向过滤**（表单不裁）；选出来的只是引用串。 */}
+          <ReferencePickerFor
+            answer={cards}
             label="定价方案（价卡目录）*"
             path="pricePolicy.pricingPlan"
             problems={problems}
             value={draft.pricingPlan}
             locked={locked}
-            onChange={(pricingPlan) => patch({ pricingPlan })}
-            load={listPriceCards}
-            domain={pricingAnswersDomain}
+            onChange={(pricingPlan) => {
+              const planDirection = planDirectionOnCard(cardRows, pricingPlan);
+              patch(planDirection === undefined ? { pricingPlan } : { pricingPlan, planDirection });
+            }}
             optionsOf={(body: PriceCardListResponseBody) =>
               body.cards.map((card) => ({
                 value: planReferenceOf(card),
-                label: `${planReferenceOf(card)} · ${commercialDirectionLabels[card.direction] ?? card.direction} · ${card.purpose} · ${card.scope}`,
+                label: `${planReferenceOf(card)} · ${commercialDirectionLabels[card.direction] ?? card.direction} · ${labelOf(priceCardPurposeLabels, card.purpose)} · ${card.scope}`,
               }))
             }
             emptyNote="目录里还没有价卡。写下方案标识@版本，价卡以后按这个标识登记；解析时方案还不在册，答未确认。"
-            optionsNote="照所选目录行上的方向填「方案方向」；表单不会替你推断。"
             unknownNote="手填，不在目录上"
             manualWhenEmpty
             manualPlaceholder="方案标识@方案版本"
             readFace="价卡目录"
           />
-          {closedSet('pricePolicy.planDirection', '方案方向（照价卡目录上的方向）*', 'planDirection', priceDirectionOptions)}
+          {closedSet(
+            'pricePolicy.planDirection',
+            directionFromCard === undefined ? '方案方向 *' : '方案方向（取自价卡）*',
+            'planDirection',
+            priceDirectionOptions,
+            directionFromCard !== undefined && directionFromCard === draft.planDirection,
+          )}
           {closedSet('pricePolicy.conversion', '绑定转换 *', 'conversion', planBindingConversionOptions)}
           <div className="col-span-2">
             <ScopePicker
@@ -268,9 +281,19 @@ function PricePolicyFields({
             汇率口径（可不填；{declaresFx(draft) ? '已填写，三格需填齐' : '三格全空，不声明汇率口径'}）
           </span>
           <div className="grid grid-cols-3 gap-3">
-            {text('pricePolicy.caliber.fx.quoteType', '牌价类型引用', 'fxQuoteType', '本公司与银行约定的牌价类型')}
-            {text('pricePolicy.caliber.fx.asOfSemantics', '取值时点语义引用', 'fxAsOfSemantics')}
-            {text('pricePolicy.caliber.fx.asOfPolicyVersion', '时点政策版本', 'fxAsOfPolicyVersion')}
+            {text('pricePolicy.caliber.fx.quoteType', '牌价类型', 'fxQuoteType', '本公司与银行约定的牌价类型')}
+            <SuggestInput
+              label="按哪个时点取汇率"
+              path="pricePolicy.caliber.fx.asOfSemantics"
+              problems={problems}
+              value={draft.fxAsOfSemantics}
+              locked={locked}
+              onChange={(fxAsOfSemantics) => patch({ fxAsOfSemantics })}
+              load={listReferenceConfigurations}
+              optionsOf={asOfSemanticsOptions}
+              readFace="随产品发布的时点语义"
+            />
+            {text('pricePolicy.caliber.fx.asOfPolicyVersion', '时点规则的版本', 'fxAsOfPolicyVersion')}
           </div>
           <Problems lines={problems['pricePolicy.caliber.fx']} />
         </div>

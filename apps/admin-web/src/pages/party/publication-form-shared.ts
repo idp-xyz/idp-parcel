@@ -64,6 +64,12 @@ export function planReferenceOf(card: Pick<PriceCardRecord, 'planId' | 'planVers
   return `${card.planId}@${card.planVersion}`;
 }
 
+/** planReferenceOf 的反向：取方案标识，去价卡目录里找那张卡用。版本号不含 @，从最后一个 @ 断开。 */
+export function planIdOfReference(reference: string): string {
+  const at = reference.lastIndexOf('@');
+  return at > 0 ? reference.slice(0, at) : reference;
+}
+
 /**
  * 认领了却没有一处渲染的路径（票 22 判据 3）。`claimed` 是表单交给 PublicationDraftFlow 的认领表，`rendered` 是它自己声明
  * 会渲染 Problems 的路径；差集非空就是服务端点到那一格时会被认领又不显示——公共半边按「已认领」不单列，表单又没地方显，

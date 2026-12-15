@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal, notEqual } from 'node:assert/strict';
 import type { ServiceProductListResponseBody } from './api';
-import { objectOptionsOf, referenceConfigurationOptionsIn, serviceProductVersionChoices, versionChoiceKey } from './picker-options';
+import { mergedOptions, objectOptionsOf, referenceConfigurationOptionsIn, serviceProductVersionChoices, versionChoiceKey } from './picker-options';
 
 test('参考配置只列指定目录下的各版，值是引用串', () => {
   const body = {
@@ -30,6 +30,24 @@ test('一版一行去重成一对象一项，写出各版与在用的那版，�
       { value: 'SYN-PROD-B', label: 'SYN-PROD-B · v10、v2、v1 · 在用 v10' },
     ],
   );
+});
+
+test('登过名称的对象把名称写在最前，取最新一版登了的那个', () => {
+  deepEqual(
+    objectOptionsOf([
+      { objectId: 'P', version: 'v1', status: 'RETIRED', displayName: '旧名称' },
+      { objectId: 'P', version: 'v2', status: 'RETIRED', displayName: '新名称' },
+      { objectId: 'P', version: 'v3', status: 'EFFECTIVE' },
+    ]),
+    [{ value: 'P', label: '新名称 · P · v3、v2、v1 · 在用 v3' }],
+  );
+});
+
+test('两本册上同一个标识只留一项，用前一本的说法', () => {
+  deepEqual(mergedOptions([{ value: 'LE', label: '公司主体那本' }], [{ value: 'LE', label: '往来单位那本' }, { value: 'CP', label: '客户' }]), [
+    { value: 'LE', label: '公司主体那本' },
+    { value: 'CP', label: '客户' },
+  ]);
 });
 
 test('没有在用的版本就不写在用', () => {

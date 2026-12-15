@@ -10,6 +10,7 @@ import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } fr
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import type { NewVersionStart } from './new-version';
 import { Field, ProblemText, ReferencePicker, VocabularySelect, selectClass, useLoaded } from './PublicationFormFields';
+import { ResponsiblePartyInput } from './ReferenceSuggestions';
 import { ScopePicker } from './ScopePicker';
 import { listCustomerContracts, listServiceProducts, listCommercialPolicies, commercialPolicyLoaders } from './api';
 import { customerContractObjectOptions, serviceProductObjectOptions } from './picker-options';
@@ -235,15 +236,15 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                   ))}
                 </div>
               )}
-              <Field label="责任方 *" path={`${bodyPath}.responsible`} problems={problems}>
-                <Input
-                  value={draft.responsible}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  placeholder="参与方标识（系统不核对是否已登记）"
-                  onChange={(event) => patch({ responsible: event.target.value })}
-                />
-              </Field>
+              <ResponsiblePartyInput
+                label="责任方 *"
+                path={`${bodyPath}.responsible`}
+                problems={problems}
+                value={draft.responsible}
+                locked={locked}
+                onChange={(responsible) => patch({ responsible })}
+                hint="从公司主体或往来单位里选，或直接写标识；系统不核对它是否已登记。"
+              />
               {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
               <div className="col-span-2">
                 <ScopePicker

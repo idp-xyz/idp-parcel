@@ -13,6 +13,7 @@ import {
   taxDispositionOptions,
   withShellCopiedIntoPolicy,
   type PricePolicyDraft,
+  planDirectionOnCard,
 } from './price-policy-form';
 import type { PricePolicyRecord } from './api';
 
@@ -305,4 +306,14 @@ test('基于此版本预填：口径节或其中可缺的键缺席时留空，�
   equal(noTaxNoFx.taxDisposition, 'TAX_NOT_APPLICABLE');
   equal(noTaxNoFx.taxClassification, '');
   equal(declaresFx(noTaxNoFx), false);
+});
+
+test('方案方向照价卡目录上那一版取，版本不同或不在目录上都不猜', () => {
+  const cards = [
+    { planId: 'SYN-PLAN', planVersion: 'v1', direction: 'BUY' },
+    { planId: 'SYN-PLAN', planVersion: 'v2', direction: 'SELL' },
+  ];
+  equal(planDirectionOnCard(cards, 'SYN-PLAN@v2'), 'SELL');
+  equal(planDirectionOnCard(cards, 'SYN-PLAN@v3'), undefined);
+  equal(planDirectionOnCard(cards, ''), undefined);
 });
