@@ -28,14 +28,13 @@ import {
   productOptionsOf,
   type ProductChannelMappingDraft,
 } from './product-channel-mapping-form';
-import { revisionFollowingId } from './revision-suggestion';
 
 /**
  * 「设置产品渠道」的逐格表单：哪个服务产品版本、能走哪些渠道、从什么时候起。渠道从渠道产品册里选——服务端只收已登记、
  * 在这条设置开始那一刻有效的渠道产品；册读不到时退回手填编号，对不对照样由服务端判。
  *
  * 一条设置按「更新」推进：同一个设置编号再登一笔、更新序号加一，旧的一笔留在历史里。表单把这个产品已有的设置列出来，
- * 点「接着改这一条」带出编号与下一个序号；序号是算出来的建议，人可以改，对不对由服务端判。
+ * 点「接着改这一条」带出编号；序号由系统按册上最新一笔算，不摆成格，对不对仍由服务端判。
  *
  * 原先的粘贴 JSON 收进页底的「高级」，给手上已有登记快照的人。
  */
@@ -68,7 +67,10 @@ export function ProductChannelMappingForm({
     onUnsavedChange?.(dirty);
   }, [dirty]);
 
-  const gaps = attempted ? productChannelMappingGaps(draft, timeZone) : [];
+  // 更新序号由系统按册上最新一笔算，随请求送上去：登记册只收「最新一笔加一」，两个人同时改时后保存的那个会被拒掉。
+  const nextRevision = nextRevisionOf(mappings, draft.mappingId);
+  const sending = { ...draft, revision: String(nextRevision) };
+  const gaps = attempted ? productChannelMappingGaps(sending, timeZone) : [];
   const problems: Record<string, string[]> = {};
   for (const gap of gaps) (problems[gap.path] ??= []).push(gap.text);
 
@@ -78,7 +80,7 @@ export function ProductChannelMappingForm({
 
   const submit = () => {
     setAttempted(true);
-    const payload = productChannelMappingPayload(draft, timeZone);
+    const payload = productChannelMappingPayload(sending, timeZone);
     if (payload === null) {
       setState({ kind: 'idle' });
       return;
@@ -133,7 +135,6 @@ export function ProductChannelMappingForm({
                   onClick={() =>
                     patch({
                       mappingId: row.mappingId,
-                      revision: String(nextRevisionOf(mappings, row.mappingId)),
                       channels: row.channels.length > 0 ? [...row.channels] : [''],
                       noChannels: row.channels.length === 0,
                     })
@@ -203,32 +204,14 @@ export function ProductChannelMappingForm({
               disabled={busy}
               className="font-mono type-value"
               placeholder="如 MAP-CN-SG-EXPRESS-01"
-              onChange={(event) => {
-                const mappingId = event.target.value;
-                setDraft((current) => ({
-                  ...current,
-                  mappingId,
-                  revision: revisionFollowingId(
-                    { id: current.mappingId, revision: current.revision },
-                    mappingId,
-                    (id) => nextRevisionOf(mappings, id),
-                  ),
-                }));
-              }}
+              onChange={(event) => patch({ mappingId: event.target.value })}
             />
             <span className="mt-1 block type-body text-idpxyz-breadcrumb">这条设置自己的编号，由本公司起。</span>
           </Field>
-          <Field label="更新序号 *" path="revision" problems={problems}>
-            <Input
-              value={draft.revision}
-              disabled={busy}
-              inputMode="numeric"
-              className="font-mono type-value"
-              placeholder="第一次登记填 1"
-              onChange={(event) => patch({ revision: event.target.value })}
-            />
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">新编号从 1 起；改已有的设置，填它最新一笔的序号加一。</span>
-          </Field>
+          <div className="self-end pb-1 type-body leading-5 text-idpxyz-breadcrumb">
+            {/* 第几次登记是系统按册上最新一笔数的，不摆成能改的格。 */}
+            {draft.mappingId.trim() === '' ? null : nextRevision === 1 ? '新编号，保存即首次登记。' : `这个编号已登记过，保存会记为这条设置的第 ${nextRevision} 次登记，之前的记录都保留。`}
+          </div>
           <WallTimeField
             label="开始时间 *"
             path="effectiveStartsAt"

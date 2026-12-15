@@ -12,7 +12,7 @@ import {
   type BusinessPartyRecord,
   type PartyRelationshipRecord,
 } from './api';
-import { labelOf, partyRoleLabels, problemNote } from './presentation';
+import { labelOf, partyRoleHints, partyRoleLabels, problemNote, type PartyRoleCode } from './presentation';
 import { Field, Problems, fieldLabel } from './PublicationFormFields';
 import { AdvancedGroup, FormGroup, WallTimeField, useRegistrationForm } from './party-registration-fields';
 import { businessPartyLocalProblems, businessPartyPayloadOf, type BusinessPartyDraft } from './business-party-form';
@@ -237,6 +237,19 @@ export function BusinessPartyRegistrationForm({
                   <span className="mt-1 block type-body leading-5 text-idpxyz-breadcrumb">
                     可以多选。暂时说不清就不选，先把单位登上，合作关系以后在它的页上再登。
                   </span>
+                  {/* 选中的每个角色说一句它是什么意思、登了之后还要办什么（partyRoleHints）。 */}
+                  {draft.roles.length > 0 ? (
+                    <ul className="mt-1.5 flex flex-col gap-1 type-body leading-5 text-idpxyz-text">
+                      {onboardingRoleCodes
+                        .filter((code) => draft.roles.includes(code))
+                        .map((code) => (
+                          <li key={code}>
+                            <span className="font-medium">{labelOf(partyRoleLabels, code)}：</span>
+                            {partyRoleHints[code as PartyRoleCode]}
+                          </li>
+                        ))}
+                    </ul>
+                  ) : null}
                 </div>
 
                 {draft.roles.length > 0 ? (

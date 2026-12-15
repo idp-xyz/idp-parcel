@@ -191,18 +191,36 @@ export const relationshipStatusLabels = statusTable(['CANDIDATE', 'EFFECTIVE', '
 
 export type RelationshipStatusCode = keyof typeof relationshipStatusLabels;
 
-// 参与方角色封闭集(domain PartyRole),中文取 CONTEXT 原词。
+// 参与方角色封闭集(domain PartyRole)。屏幕上一律是名词——句子读作「甲 对 乙 担任 客户」，角色是甲的身份，不是一个动作。
 export const partyRoleLabels = {
   CUSTOMER: '客户',
   SUPPLIER: '供应商',
   CARRIER_AGENT: '承运商代理',
-  RESELLER: '转售',
-  ACCOUNT_HOLDER: '渠道账号持有',
+  RESELLER: '转售商',
+  ACCOUNT_HOLDER: '渠道账号持有方',
   // 屏幕上叫「授权代送方」：网点作业页说的是「送货」「授权代送关系」，同一样东西两页一个叫法。领域词仍是授权交付方。
   AUTHORIZED_DELIVERING_PARTY: '授权代送方',
 } as const satisfies Record<string, string>;
 
 export type PartyRoleCode = keyof typeof partyRoleLabels;
+
+/**
+ * 选角色时每一项下面那句话（2026-12-15 定）：说清这一个角色是什么意思、登了之后还要办什么。除授权代送方之外，角色只是
+ * 「它是我们的什么」这一句分类，登记册不拿它判任何事——接单看客户账户，成本与对账看供应商协议，用别人的承运商账号看渠道
+ * 产品页的账号使用授权——所以每句话都把真正起作用的那一册点出来，免得人以为选了角色就办完了。
+ * 转售商站在买我们服务的那一侧：它替自己的客户下单，照样要客户账户。
+ */
+export const partyRoleHints: Record<PartyRoleCode, string> = {
+  CUSTOMER: '它向我们买服务，我们向它收款。要接它的单，还要给它开客户账户。',
+  SUPPLIER: '我们向它买服务、向它付款：运输、清关、仓储等。成本与对账按供应商协议算。',
+  CARRIER_AGENT: '它不是承运商本身，而是替某家承运商卖运力或开账号的代理；我们经它用那家承运商的服务，同样签供应商协议。',
+  RESELLER: '它买我们的服务，再卖给它自己的客户（同行、下级代理）。它也要下单，所以照客户办：开客户账户、签合同。',
+  ACCOUNT_HOLDER: '承运商的账号登在它名下，我们用这个账号出面单。能不能用、用到什么范围，另在「渠道产品」页的账号使用授权里登。',
+  AUTHORIZED_DELIVERING_PARTY: '它可以替某个客户账户把货送到我们的网点。范围要指定客户账户，可以再限定到一个网点。',
+};
+
+/** 站在买我们服务那一侧的角色：新单位的建议编码、详情上「还没有客户账户」的提示都照它。 */
+export const customerSideRoles: readonly string[] = ['CUSTOMER', 'RESELLER'];
 
 /**
  * 服务类型封闭集（domain PartyServiceCategory），键的次序就是词表次序：我们向这家单位买的是哪一类服务。它是供应商目录上的

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { moduleInfoById } from '../../navigation';
@@ -8,13 +8,10 @@ import { partyIdentityOutcomeLabels, type BusinessPartyListResponseBody, type Cu
 import { problemNote, registrationTitles } from './presentation';
 import { Field, ReferencePickerFor } from './PublicationFormFields';
 import {
-  AdvancedGroup,
-  RevisionField,
   WallTimeField,
   businessPartyPickerOptions,
   useRegistrationForm,
 } from './party-registration-fields';
-import { advancedGroupOpen } from './registration-form';
 import {
   customerAccountLocalProblems,
   customerAccountPayloadOf,
@@ -47,7 +44,6 @@ export interface CustomerAccountRegistrationFormProps {
 
 const info = moduleInfoById['party-contracts'];
 const kind = 'customer-account';
-const advancedPaths = ['customerAccounts[0].revision'] as const;
 
 export function CustomerAccountRegistrationForm({
   knownAccounts,
@@ -75,13 +71,6 @@ export function CustomerAccountRegistrationForm({
 
   // 按原串找而不裁空白：载荷也不裁，" X" 送上去就是另一个账户。
   const known = knownAccounts?.find((row) => row.accountId === draft.accountId);
-  const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
-  const advancedOpen = advancedGroupOpen(advancedChoice, problems, advancedPaths, known !== undefined);
-  const advancedSummary = form.revisionField.edited
-    ? `更新序号改为 ${form.revisionField.value}`
-    : known
-      ? `这是账户 ${known.accountId} 的第 ${form.revisionField.suggestion} 次更新，序号已算好`
-      : '首次登记，序号由系统填';
 
   const body = (
     <>
@@ -134,15 +123,12 @@ export function CustomerAccountRegistrationForm({
           note="从这一刻起这个账户可以下单；填未来的时间就先显示为待生效。"
         />
       </div>
-      <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
-        <RevisionField
-          label="更新序号"
-          path="customerAccounts[0].revision"
-          problems={problems}
-          {...form.revisionField}
-          note="系统按已登记的记录自动算好，一般不用改。保存时提示序号对不上，说明列表已过时，刷新后再试。"
-        />
-      </AdvancedGroup>
+      {/* 第几次登记是系统数的，不摆成能改的格；只在改已有的账户时说一句。 */}
+      {known ? (
+        <p className="type-body leading-5 text-idpxyz-breadcrumb">
+          这是账户 {known.accountId} 的第 {form.revision} 次登记，之前的记录都保留。
+        </p>
+      ) : null}
     </>
   );
   const answer = (

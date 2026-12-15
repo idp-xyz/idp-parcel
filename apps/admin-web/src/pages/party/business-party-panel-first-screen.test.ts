@@ -74,6 +74,7 @@ test('下一步：客户缺账户、供应商缺协议才给，册没答出、�
   const agreement = { kind: 'answered' as const, rows: [{}] };
 
   deepEqual(panelNextStepsOf(effective, false, ['CUSTOMER'], none, none), ['customer-account']);
+  deepEqual(panelNextStepsOf(effective, false, ['RESELLER'], none, none), ['customer-account']);
   deepEqual(panelNextStepsOf(effective, false, ['CUSTOMER'], account('DEACTIVATED'), none), ['customer-account']);
   deepEqual(panelNextStepsOf(effective, false, ['CUSTOMER'], account('EFFECTIVE'), none), []);
   deepEqual(panelNextStepsOf(effective, false, ['CUSTOMER'], account('REGISTERED'), none), []);
@@ -87,6 +88,7 @@ test('下一步：客户缺账户、供应商缺协议才给，册没答出、�
   deepEqual(panelNextStepsOf({ status: 'REGISTERED' }, false, ['CUSTOMER', 'SUPPLIER'], none, none), []);
   deepEqual(panelNextStepsOf({ status: 'DEACTIVATED' }, false, ['CUSTOMER', 'SUPPLIER'], none, none), []);
   deepEqual(panelNextStepsOf(effective, true, ['CUSTOMER', 'SUPPLIER'], none, none), []);
-  deepEqual(panelNextStepsOf(effective, false, ['RESELLER', 'AUTHORIZED_DELIVERING_PARTY'], none, none), []);
+  // 渠道账号持有方、授权代送方既不下单也不卖给我们服务，两册都不提。
+  deepEqual(panelNextStepsOf(effective, false, ['ACCOUNT_HOLDER', 'AUTHORIZED_DELIVERING_PARTY'], none, none), []);
   deepEqual(panelNextStepsOf(effective, false, [], none, none), []);
 });

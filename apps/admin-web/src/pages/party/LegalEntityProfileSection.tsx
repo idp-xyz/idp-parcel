@@ -29,13 +29,10 @@ import { Field, useLoaded } from './PublicationFormFields';
 import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
 import { Instant } from './detail-primitives';
 import {
-  AdvancedGroup,
   FormGroup,
-  RevisionField,
   WallTimeField,
   useRegistrationForm,
 } from './party-registration-fields';
-import { advancedGroupOpen } from './registration-form';
 import { compareLegalEntityProfiles } from './legal-entity-profile-history';
 import {
   legalEntityProfileDraftBasedOn,
@@ -88,7 +85,6 @@ const formTabOf = (path: string): ProfileFormTab => (path.startsWith('profiles[0
 const commitPaths = ['profiles[0].basis', 'profiles[0].effectiveFrom', 'profiles[0].revision'];
 const note = 'mt-1 type-body text-idpxyz-breadcrumb';
 // 资料表单收在高级组里的那一格；组里有问题时组一律展开。
-const profileAdvancedPaths = ['profiles[0].revision'];
 
 export function LegalEntityProfileSection({
   legalEntityId,
@@ -399,11 +395,6 @@ function ProfileRegistrationForm({
     );
   };
 
-  const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
-  const advancedOpen = advancedGroupOpen(advancedChoice, problems, profileAdvancedPaths, false);
-  const advancedSummary = `版本号 ${form.revisionField.value.trim() || '未填'}${
-    form.revisionField.edited ? '（手填）' : '（建议值）'
-  }`;
   const fieldsOf = (groups: readonly ProfileFieldGroupId[], hideTitle: boolean) => (
     <div className="flex flex-col gap-5">
       <LegalEntityProfileFields
@@ -528,15 +519,6 @@ function ProfileRegistrationForm({
                   />
                 </FieldAnchor>
               </FormGroup>
-              <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
-                <RevisionField
-                  label="版本号"
-                  path="profiles[0].revision"
-                  problems={problems}
-                  {...form.revisionField}
-                  note="系统按已登记的记录自动算好，一般不用改。"
-                />
-              </AdvancedGroup>
             </div>
           </DialogBody>
           <DialogFooter>

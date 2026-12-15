@@ -22,7 +22,6 @@ import {
   nextChannelProductRevisionOf,
   type ChannelProductDraft,
 } from './channel-product-form';
-import { revisionFollowingId } from './revision-suggestion';
 
 /**
  * 「登记渠道产品」的逐格表单：本公司在哪家渠道服务方那里买的哪一项服务。映射与账号使用授权只收册上、在它们开始那一刻有效的
@@ -54,14 +53,17 @@ export function ChannelProductForm({
     onUnsavedChange?.(dirty);
   }, [dirty]);
 
-  const gaps = attempted ? channelProductGaps(draft, timeZone) : [];
+  // 更新序号由系统按册上最新一笔算，随请求送上去：登记册只收「最新一笔加一」，两个人同时改时后保存的那个会被拒掉。
+  const nextRevision = nextChannelProductRevisionOf(products, draft.channelProductId);
+  const sending = { ...draft, revision: String(nextRevision) };
+  const gaps = attempted ? channelProductGaps(sending, timeZone) : [];
   const problems: Record<string, string[]> = {};
   for (const gap of gaps) (problems[gap.path] ??= []).push(gap.text);
   const partyOptions = parties?.kind === 'outcome' ? businessPartyPickerOptions(parties.body) : null;
 
   const submit = () => {
     setAttempted(true);
-    const payload = channelProductPayload(draft, timeZone);
+    const payload = channelProductPayload(sending, timeZone);
     if (payload === null) {
       setState({ kind: 'idle' });
       return;
@@ -110,32 +112,14 @@ export function ChannelProductForm({
               disabled={busy}
               className="font-mono type-value"
               placeholder="如 CH-US-USPS-GA"
-              onChange={(event) => {
-                const channelProductId = event.target.value;
-                setDraft((current) => ({
-                  ...current,
-                  channelProductId,
-                  revision: revisionFollowingId(
-                    { id: current.channelProductId, revision: current.revision },
-                    channelProductId,
-                    (id) => nextChannelProductRevisionOf(products, id),
-                  ),
-                }));
-              }}
+              onChange={(event) => patch({ channelProductId: event.target.value })}
             />
             <span className="mt-1 block type-body text-idpxyz-breadcrumb">由本公司起；面单、择优与映射各处都按这个编号指它。</span>
           </Field>
-          <Field label="更新序号 *" path="revision" problems={problems}>
-            <Input
-              value={draft.revision}
-              disabled={busy}
-              inputMode="numeric"
-              className="font-mono type-value"
-              placeholder="第一次登记填 1"
-              onChange={(event) => patch({ revision: event.target.value })}
-            />
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">新编号从 1 起；改已有的，填它最新一笔的序号加一。</span>
-          </Field>
+          <div className="self-end pb-1 type-body leading-5 text-idpxyz-breadcrumb">
+            {/* 第几次登记是系统按册上最新一笔数的，不摆成能改的格。 */}
+            {draft.channelProductId.trim() === '' ? null : nextRevision === 1 ? '新编号，保存即首次登记。' : `这个编号已登记过，保存会记为这个渠道产品的第 ${nextRevision} 次登记，之前的记录都保留。`}
+          </div>
         </div>
         <Field label="名称 *" path="name" problems={problems}>
           <Input

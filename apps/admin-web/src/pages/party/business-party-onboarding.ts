@@ -19,7 +19,7 @@ import {
   relationshipIdFor,
   type PartyRelationshipDraft,
 } from './party-relationship-form';
-import { partyRoleLabels } from './presentation';
+import { customerSideRoles, partyRoleLabels } from './presentation';
 
 export interface PartyOnboardingDraft extends BusinessPartyDraft {
   /** 它对我方公司担任的角色，可以几个；空即这次只登单位。 */
@@ -64,13 +64,13 @@ export function orderedOnboardingRoles(roles: readonly string[]): string[] {
 export const onboardingDefaultBasis = '新增往来单位';
 
 /**
- * 建议编码的前缀：客户 CUS，其余角色（都是供应一方）SUP，没选角色 PTY。编码登记后不能改，而角色以后会变，所以前缀只是
+ * 建议编码的前缀：买我们服务的一侧（客户、转售商，customerSideRoles）CUS，其余角色（都是供应一方）SUP，没选角色 PTY。编码登记后不能改，而角色以后会变，所以前缀只是
  * 让人在名录里一眼分得开，系统不按它判断任何事；想用自己的编码规则，在「高级」里直接改。
  */
 export function partyCodePrefixOf(roles: readonly string[]): string {
   const ordered = orderedOnboardingRoles(roles);
   if (ordered.length === 0) return 'PTY';
-  return ordered[0] === 'CUSTOMER' ? 'CUS' : 'SUP';
+  return customerSideRoles.includes(ordered[0]) ? 'CUS' : 'SUP';
 }
 
 /** 流水号的位数：定宽，按文本排序时大的号排在后面，取最大的那一个才不必把整册读回来。 */

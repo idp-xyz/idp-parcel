@@ -108,7 +108,7 @@ test('筛选选项表', () => {
   );
   deepEqual(
     partyRelationshipRoleFilterOptions.map((option) => option.label),
-    ['全部角色', '客户', '供应商', '承运商代理', '转售', '渠道账号持有', '授权代送方'],
+    ['全部角色', '客户', '供应商', '承运商代理', '转售商', '渠道账号持有方', '授权代送方'],
   );
   deepEqual(
     partyRelationshipStatusFilterOptions.map((option) => option.value),

@@ -43,6 +43,9 @@ test('可选角色与建议编码的前缀', () => {
   equal(partyCodePrefixOf(['CUSTOMER']), 'CUS');
   equal(partyCodePrefixOf(['CARRIER_AGENT']), 'SUP');
   equal(partyCodePrefixOf(['SUPPLIER', 'CUSTOMER']), 'CUS');
+  // 转售商站在买我们服务的一侧，与客户同前缀；同时又是供应方时照词表次序取头一个。
+  equal(partyCodePrefixOf(['RESELLER']), 'CUS');
+  equal(partyCodePrefixOf(['SUPPLIER', 'RESELLER']), 'SUP');
 });
 
 // Covers: 下一个编码是已有最大流水号加一、定宽五位；只认「前缀-纯数字」——别的前缀、手起的写法、名称里碰巧带这几个字的都不算；

@@ -28,6 +28,7 @@ import { PageChunkBoundary, PageLoading } from './shell/PageChunkBoundary';
 import { Workbench } from './pages/Workbench';
 import { UnwiredModule } from './pages/UnwiredModule';
 import { TopBar } from './shell/TopBar';
+import { subscribeObjectTabNames } from './shell/object-tab-names';
 import { CommandPaletteHost } from './shell/CommandPaletteHost';
 import { useWarehouseOffered } from './shell/use-warehouse-switch';
 import { WorkspaceStatusBar } from './shell/WorkspaceStatusBar';
@@ -64,6 +65,8 @@ import {
   closeToRight,
   hashOfUrl,
   loadWorkspaceState,
+  nameObjectTab,
+  workspaceTabFace,
   moduleIdOfTab,
   openTab,
   rememberTabAddress,
@@ -196,6 +199,10 @@ export function Layout() {
   useEffect(() => {
     saveWorkspaceState(window.localStorage, workspace);
   }, [workspace]);
+
+  // 对象页递来自己的名称，记到它那张标签上（shell/object-tab-names.ts）；标签栏摆的是换过字的那一份。
+  useEffect(() => subscribeObjectTabNames((tabId, name) => setWorkspace((state) => nameObjectTab(state, tabId, name))), []);
+  const tabFaces = useMemo(() => workspace.tabs.map(workspaceTabFace), [workspace.tabs]);
 
   useEffect(() => {
     // 首帧也记一次：刷新回到详情页、从收藏直接打开，都是「打开过」；同一对象去重置顶，重复记不会多出一条。
@@ -475,7 +482,7 @@ export function Layout() {
           <TabReturnProvider value={tabReturn}>
           <div ref={editorHostRef} className="contents">
           <EditorGroup
-            group={{ id: MAIN_EDITOR_GROUP_ID, tabs: workspace.tabs, activeTab: workspace.activeTabId ?? '' }}
+            group={{ id: MAIN_EDITOR_GROUP_ID, tabs: tabFaces, activeTab: workspace.activeTabId ?? '' }}
             isActive
             showSplitButtons={false}
             onActivate={() => {}}

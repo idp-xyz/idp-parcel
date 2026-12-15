@@ -29,7 +29,6 @@ import {
   type ChannelAccountUseDraft,
   type TechnicalStanding,
 } from './channel-account-use-form';
-import { revisionFollowingId } from './revision-suggestion';
 
 /**
  * 「登记账号使用授权」的逐格表单：账号持有人允许被授权人在哪个渠道产品上、哪个范围里、哪段期间用这个账号。渠道只从渠道产品
@@ -60,7 +59,10 @@ export function ChannelAccountUseForm({
     onUnsavedChange?.(dirty);
   }, [dirty]);
 
-  const gaps = attempted ? channelAccountUseGaps(draft, timeZone) : [];
+  // 更新序号由系统按册上最新一笔算，随请求送上去：登记册只收「最新一笔加一」，两个人同时改时后保存的那个会被拒掉。
+  const nextRevision = nextAuthorizationRevisionOf(uses, draft.authorizationId);
+  const sending = { ...draft, revision: String(nextRevision) };
+  const gaps = attempted ? channelAccountUseGaps(sending, timeZone) : [];
   const problems: Record<string, string[]> = {};
   for (const gap of gaps) (problems[gap.path] ??= []).push(gap.text);
   const partyOptions = parties?.kind === 'outcome' ? businessPartyPickerOptions(parties.body) : null;
@@ -70,7 +72,7 @@ export function ChannelAccountUseForm({
 
   const submit = () => {
     setAttempted(true);
-    const payload = channelAccountUsePayload(draft, timeZone);
+    const payload = channelAccountUsePayload(sending, timeZone);
     if (payload === null) {
       setState({ kind: 'idle' });
       return;
@@ -180,30 +182,13 @@ export function ChannelAccountUseForm({
               disabled={busy}
               className="font-mono type-value"
               placeholder="如 CAU-US-MERIDIAN-01"
-              onChange={(event) => {
-                const authorizationId = event.target.value;
-                setDraft((current) => ({
-                  ...current,
-                  authorizationId,
-                  revision: revisionFollowingId(
-                    { id: current.authorizationId, revision: current.revision },
-                    authorizationId,
-                    (id) => nextAuthorizationRevisionOf(uses, id),
-                  ),
-                }));
-              }}
+              onChange={(event) => patch({ authorizationId: event.target.value })}
             />
           </Field>
-          <Field label="更新序号 *" path="revision" problems={problems}>
-            <Input
-              value={draft.revision}
-              disabled={busy}
-              inputMode="numeric"
-              className="font-mono type-value"
-              placeholder="第一次登记填 1"
-              onChange={(event) => patch({ revision: event.target.value })}
-            />
-          </Field>
+          <div className="self-end pb-1 type-body leading-5 text-idpxyz-breadcrumb">
+            {/* 第几次登记是系统按册上最新一笔数的，不摆成能改的格。 */}
+            {draft.authorizationId.trim() === '' ? null : nextRevision === 1 ? '新编号，保存即首次登记。' : `这个编号已登记过，保存会记为这笔授权的第 ${nextRevision} 次登记，之前的记录都保留。`}
+          </div>
           <WallTimeField
             label="开始时间 *"
             path="effectiveStartsAt"

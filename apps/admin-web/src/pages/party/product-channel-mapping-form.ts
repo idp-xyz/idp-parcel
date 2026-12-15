@@ -12,7 +12,7 @@ export interface ProductChannelMappingDraft {
   /** 选中的产品版本，productKeyOf 拼出的键；没选是空串。 */
   product: string;
   mappingId: string;
-  /** 更新序号的文本；空串即还没填。 */
+  /** 更新序号的文本。表单上不摆这一格，送出前由表单按册上最新一笔顶进去。 */
   revision: string;
   channels: string[];
   /** 明说这个产品暂时没有可走的渠道。 */

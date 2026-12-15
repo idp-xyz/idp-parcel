@@ -27,7 +27,7 @@ import { registrationGroup, useUnsavedGuard } from './unsaved-guard';
 /**
  * 参与方模块各登记表单（票 admin-web-group-legal-entities/02 的法人表单与票 10 的三份）共用的壳与格。各表单各留一份
  * 同形副本就是票 09 / 10 评审点过的 Duplicated Code，所以这里各只有一份：表单壳（草稿、建议值顶格、锁定、提交、
- * 落地回调）、修订号格（建议值 + 「用建议值」复位）、墙钟时刻格（datetime-local + 时区说明）与各册的候选转写。
+ * 落地回调）、墙钟时刻格（datetime-local + 时区说明）与各册的候选转写。
  * 这几张表单不带「粘贴登记快照 JSON」的折叠区：整批导入走受控批量口，页面上摆一块给开发者核对形状的区，运营的人看不懂。
  *
  * **本文件不算摘要、不裁任何门**：修订号格只显建议、不拦手填；时刻格只收墙钟原值，换 RFC 3339 在各表单的纯逻辑里；
@@ -39,7 +39,7 @@ export interface RegistrationFormSpec<Draft extends RevisionedDraft> {
   /** 这一口的种类，决定端点。 */
   kind: CommercialRegistrationKind;
   empty: () => Draft;
-  /** 修订号建议值：按草稿里的标识到已取回的册上数；闭包持有那份册（页面传进来的或表单自己读的）。 */
+  /** 要送的修订号：按草稿里的标识到已取回的册上数；闭包持有那份册（页面传进来的或表单自己读的）。 */
   suggestion: (draft: Draft) => number;
   /** 本地能判的编码层问题，按 JSON 路径归组；非空即不送。 */
   localProblems: (draft: Draft, timeZone: string) => Record<string, string[]>;
@@ -59,16 +59,14 @@ export interface RegistrationFormSpec<Draft extends RevisionedDraft> {
 }
 
 /**
- * 登记表单的壳：草稿与修订号建议、编码层问题、提交锁定、两条路（逐字段 / JSON 镜像）共用的一次提交。
- * 建议值何时顶进草稿、答什么才算落地，规则在 registration-form.ts（node:test 钉着），这里只接线。
+ * 登记表单的壳：草稿与系统顶进去的修订号、编码层问题、提交锁定、两条路（逐字段 / JSON 镜像）共用的一次提交。
+ * 修订号怎么顶进草稿、答什么才算落地，规则在 registration-form.ts（node:test 钉着），这里只接线。
  *
  * `submit` 给 JSON 镜像区，与 `send` 打同一个端点、走同一条落地判据——两条路答落册时都要触发读签重取。
  * `sendVia` 是 `send` 的底：要在本册之前先走别的一步（建档一体化）的表单把流程交进来，壳仍只管锁与本册的答复。
  */
 export function useRegistrationForm<Draft extends RevisionedDraft>(spec: RegistrationFormSpec<Draft>) {
   const [draft, setDraft] = useState<Draft>(spec.empty);
-  // 修订号建议随标识变；操作者一改过就不再跟着建议走，直到点「用建议值」复位。
-  const [revisionEdited, setRevisionEdited] = useState(false);
   const [state, setState] = useState<RegistrationPanelState>({ kind: 'idle' });
   // 最近一次落册送出的那份草稿的内容键：之后没再动就不算没提交（票 party-commercial-uiux/17）。
   const [landedKey, setLandedKey] = useState<string | null>(null);
@@ -77,7 +75,7 @@ export function useRegistrationForm<Draft extends RevisionedDraft>(spec: Registr
 
   const timeZone = currentDisplayTimeZone();
   const suggestion = spec.suggestion(draft);
-  const effectiveDraft = effectiveDraftOf(draft, revisionEdited, suggestion);
+  const effectiveDraft = effectiveDraftOf(draft, suggestion);
   const problems = spec.localProblems(effectiveDraft, timeZone);
   const locked = state.kind === 'submitting';
   const canSend = Object.keys(problems).length === 0;
@@ -107,19 +105,6 @@ export function useRegistrationForm<Draft extends RevisionedDraft>(spec: Registr
 
   const send = () => sendVia((sending, submitDraft) => submitDraft(spec.payloadOf(sending, timeZone), sending));
 
-  /** RevisionField 要的那几件，表单只需再给路径、问题表与格下那句。 */
-  const revisionField = {
-    value: effectiveDraft.revision,
-    suggestion,
-    edited: revisionEdited,
-    locked,
-    onChange: (revision: string) => {
-      setRevisionEdited(true);
-      setDraft((current) => ({ ...current, revision }));
-    },
-    onUseSuggestion: () => setRevisionEdited(false),
-  };
-
   // unsaved 与 landedKey 一并交出：住在地址上的登记视图（业务参与方页）要在「返回列表」前问一句，问的就是这一格；
   // 由深链预填的表单拿 landedKey 对着带预填的基线自己再算一次（IdentityDeactivationForm）。
   return {
@@ -134,60 +119,13 @@ export function useRegistrationForm<Draft extends RevisionedDraft>(spec: Registr
     submit,
     send,
     sendVia,
-    revisionField,
+    /** 这一笔要送的修订号，系统算的；表单只拿它说「这是第几次更新」，不摆成能改的格。 */
+    revision: suggestion,
     unsaved,
     landedKey,
   };
 }
 
-/**
- * 修订号一格：显示的是「建议值」或操作者改过的值；改过就不再跟着建议走，直到点「用建议值」复位。建议只是省一次
- * 翻册，连续性（登记）或错位（停用）仍由服务端按册面判——这一句就显在格下，不让人把建议读成校验。
- */
-export function RevisionField({
-  label = '更新序号',
-  path,
-  problems,
-  value,
-  suggestion,
-  edited,
-  locked,
-  onChange,
-  onUseSuggestion,
-  note,
-}: {
-  /** 一册有两条修订轴时点名是哪一条（法人页的身份 / 资料）；只有一条轴的册用缺省。 */
-  label?: string;
-  path: string;
-  problems: Record<string, string[]>;
-  value: string;
-  suggestion: number;
-  edited: boolean;
-  locked: boolean;
-  onChange: (value: string) => void;
-  onUseSuggestion: () => void;
-  note: string;
-}) {
-  return (
-    <Field label={label} path={path} problems={problems}>
-      <div className="flex items-center gap-2">
-        <Input
-          value={value}
-          readOnly={locked}
-          inputMode="numeric"
-          className="font-mono type-value"
-          onChange={(event) => onChange(event.target.value)}
-        />
-        {edited ? (
-          <Button variant="outline" size="sm" className="type-body text-idpxyz-breadcrumb" disabled={locked} onClick={onUseSuggestion}>
-            用系统算的 {suggestion}
-          </Button>
-        ) : null}
-      </div>
-      <span className="block type-body text-idpxyz-breadcrumb mt-1">{note}</span>
-    </Field>
-  );
-}
 
 /**
  * 墙钟时刻一格：按操作者本地时刻填，送出时由纯逻辑换成 RFC 3339 UTC。格下那句只说按哪个时区填，免得有人按 UTC 填；

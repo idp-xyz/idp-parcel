@@ -56,13 +56,11 @@ test('建议修订号取该标识最新修订加一，键由调用方取', () =>
   equal(suggestedNextRevision(null, 'A', codeOf), 1);
 });
 
-// Covers: 操作者没改过修订号时建议值顶进草稿（其余格不动）；改过就用草稿原值，建议再变也不覆盖——「用建议值」复位
-// 之前建议只显不占格。建议只是省一次翻册，连续性仍由服务端判，所以顶进去的也只是个待送的字符串。
-test('建议值只在未手改时顶进草稿', () => {
+// Covers: 修订号一律由系统顶进草稿（其余格不动）；草稿里原有什么都不算数——表单上没有这一格，人改不了它。
+test('修订号一律由系统顶进草稿', () => {
   const draft = { partyId: 'SYN-PARTY-01', revision: '', basis: 'b' };
-  deepEqual(effectiveDraftOf(draft, false, 4), { partyId: 'SYN-PARTY-01', revision: '4', basis: 'b' });
-  deepEqual(effectiveDraftOf({ ...draft, revision: '9' }, true, 4), { partyId: 'SYN-PARTY-01', revision: '9', basis: 'b' });
-  deepEqual(effectiveDraftOf({ ...draft, revision: '9' }, false, 4).revision, '4');
+  deepEqual(effectiveDraftOf(draft, 4), { partyId: 'SYN-PARTY-01', revision: '4', basis: 'b' });
+  deepEqual(effectiveDraftOf({ ...draft, revision: '9' }, 4).revision, '4');
 });
 
 // Covers: 只有登记册答这一口的「已落册」线上名才算落地、才触发读签重取；答别的（已在册 / 冲突 / 未受理）都没写进去，

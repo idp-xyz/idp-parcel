@@ -19,6 +19,8 @@ import {
   TabsTrigger,
   Timeline,
 } from '@idpxyz/ui-primitives';
+import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
+import { reportObjectTabName } from '../shell/object-tab-names';
 import { StateSlot, type TemplateViewState, type StateSlotProps } from './state-slot';
 import type { DetailField, AuditEntry } from './types';
 import {
@@ -161,6 +163,13 @@ export function DetailPageTemplate({
   // 手册「对象工作区」的 Object Header 随 meta 或 tabs 任一启用；旧形态那一支的 JSX
   // 原样保留而不抽成共用片段，是为了让「不传新 prop 时渲染逐字节同」能对着代码读出来。
   const objectHeader = meta !== undefined || tabs !== undefined;
+
+  // 给了名称的对象把它递给外壳，标签上写名称而不是编码（shell/object-tab-names.ts）。名称读到、改了各递一次；
+  // 外壳只认开着的对象标签，这张模板摆在别处（模块标签里的预览）递了也不会盖掉模块名。
+  const panelTabId = useWorkspaceTabPanel()?.tabId;
+  useEffect(() => {
+    if (panelTabId && name) reportObjectTabName(panelTabId, name);
+  }, [panelTabId, name]);
 
   // 三类模板内容各造一次，叠 Card 与分签两种形态共用同一份元素——两边渲染的是同一个东西，
   // 差别只在装进哪个容器。

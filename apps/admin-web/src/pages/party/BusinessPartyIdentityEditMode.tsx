@@ -21,14 +21,14 @@ import {
 } from './business-party-form';
 import { BusinessPartyIdentificationFields } from './BusinessPartyIdentificationFields';
 import { ProfileReadoutCard } from './LegalEntityProfileReadout';
-import { AdvancedGroup, FormGroup, RevisionField, WallTimeField, useRegistrationForm } from './party-registration-fields';
+import { AdvancedGroup, FormGroup, WallTimeField, useRegistrationForm } from './party-registration-fields';
 import { problemNote, updateOrdinalLabel } from './presentation';
 import { Field } from './PublicationFormFields';
 import { advancedGroupOpen } from './registration-form';
 
 const info = moduleInfoById['business-parties'];
 const kind = 'business-party';
-const advancedPaths = ['businessParties[0].revision', 'businessParties[0].effectiveFrom'];
+const advancedPaths = ['businessParties[0].effectiveFrom'];
 // 「这次更正」的三格不在表单里、在保存前的核对框里：登记册答的问题落在它们身上时要把那个框重新打开。
 const commitPaths = ['businessParties[0].basis', 'businessParties[0].effectiveFrom', 'businessParties[0].revision'];
 
@@ -93,9 +93,7 @@ export function BusinessPartyIdentityEditMode({
   // 「高级」一组默认收着，人可以点开；格上有问题时自己打开（advancedGroupOpen）。
   const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
   const advancedOpen = advancedGroupOpen(advancedChoice, problems, advancedPaths, false);
-  const advancedSummary = `生效时间 ${draft.effectiveFrom.trim().replace('T', ' ') || '未填'} · 更新序号 ${
-    form.revisionField.value.trim() || '未填'
-  }${form.revisionField.edited ? '（手填）' : '（建议值）'}`;
+  const advancedSummary = `生效时间 ${draft.effectiveFrom.trim().replace('T', ' ') || '未填'}`;
   // 名称与识别信息都没变就不登新的一笔。
   const changed = draft.name !== row.partyName || identificationChanged(row, draft);
   const correcting = registeredNumbersChanged(row, draft);
@@ -251,13 +249,6 @@ export function BusinessPartyIdentityEditMode({
                   timeZone={timeZone}
                   note="默认是打开这张表单的时刻；可以改到未来。"
                   onChange={(effectiveFrom) => patch({ effectiveFrom })}
-                />
-                <RevisionField
-                  label="更新序号"
-                  path="businessParties[0].revision"
-                  problems={problems}
-                  {...form.revisionField}
-                  note="系统按已登记的记录自动算好，一般不用改。保存时提示序号对不上，说明列表已过时，刷新后再试。"
                 />
               </AdvancedGroup>
             </div>

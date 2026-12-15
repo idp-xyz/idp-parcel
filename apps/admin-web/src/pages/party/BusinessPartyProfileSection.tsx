@@ -56,7 +56,7 @@ import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
 import { invoiceTitleRowsOf, languageTagLabel, problemsWithMissing } from './legal-entity-profile';
 import { ChangePreview, ChangeRow, LiveChanges, changeLabelOf, scrollToField, useTypeNameOf } from './legal-entity-profile-form-parts';
 import { CopyAside, RefText } from './detail-primitives';
-import { AdvancedGroup, FormGroup, RevisionField, WallTimeField, useRegistrationForm } from './party-registration-fields';
+import { FormGroup, WallTimeField, useRegistrationForm } from './party-registration-fields';
 import { partyAnswersDomain } from './party-writes';
 import { PartyServiceTag } from './party-role-visuals';
 import {
@@ -67,7 +67,6 @@ import {
   problemNote,
 } from './presentation';
 import { Field, Problems, fieldLabel, useLoaded } from './PublicationFormFields';
-import { advancedGroupOpen } from './registration-form';
 
 // 往来单位资料（ADR-0369）的几件：各张卡里的读出格（名录右栏与对象页共用，卡框在 BusinessPartyPanelSummary.tsx）、版本清单与
 // 「更新资料」编辑态。资料的形状与法人资料相同，读出的小组件与字段组件都借法人资料那一套；这里只摆往来单位自己的：其他语言
@@ -80,7 +79,6 @@ const addressesGroup = ['addresses'] as const;
 const invoicingGroup = ['invoicing'] as const;
 const bankAccountsGroup = ['bankAccounts'] as const;
 const contactsGroup = ['contacts'] as const;
-const advancedPaths = ['profiles[0].revision'];
 
 /**
  * 一家往来单位的资料修订链。读写两处共用一个键：写口答到后参与方域整域作废（party-writes.ts），读出与编辑态下次都现问。
@@ -627,8 +625,6 @@ function ProfileForm({
     );
   };
 
-  const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
-  const advancedOpen = advancedGroupOpen(advancedChoice, problems, advancedPaths, false);
   const setName = (index: number, change: Partial<BusinessPartyProfileDraft['names'][number]>) =>
     patch({ names: draft.names.map((row, at) => (at === index ? { ...row, ...change } : row)) });
   const fields = { draft, patch, problems, locked, onLeave: onRequestLeave, registeredAddressOptional: true, taxNumberCountry: registrationCountry };
@@ -850,19 +846,6 @@ function ProfileForm({
                   />
                 </FieldAnchor>
               </FormGroup>
-              <AdvancedGroup
-                open={advancedOpen}
-                onToggle={() => setAdvancedChoice(!advancedOpen)}
-                summary={`版本号 ${form.revisionField.value.trim() || '未填'}${form.revisionField.edited ? '（手填）' : '（建议值）'}`}
-              >
-                <RevisionField
-                  label="版本号"
-                  path="profiles[0].revision"
-                  problems={problems}
-                  {...form.revisionField}
-                  note="系统按已登记的版本自动算好，一般不用改。"
-                />
-              </AdvancedGroup>
             </div>
           </DialogBody>
           <DialogFooter>

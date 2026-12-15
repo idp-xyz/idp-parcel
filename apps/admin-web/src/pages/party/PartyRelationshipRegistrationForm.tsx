@@ -1,3 +1,4 @@
+import { partyRoleHints, type PartyRoleCode } from './presentation';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -18,7 +19,6 @@ import { authorizedDeliveringPartyRole } from './authorized-delivery-scope';
 import {
   AdvancedGroup,
   FormGroup,
-  RevisionField,
   WallTimeField,
   businessPartyPickerOptions,
   customerAccountPickerOptions,
@@ -124,7 +124,6 @@ const kind = 'party-relationship';
 const roleOptions = partyRoleOptions();
 // 高级组里的格：更新序号总在；授权交付方以外的角色，覆盖范围也收在这里（party-relationship-form.ts 的 defaultRelationshipScope）。
 const advancedOnlyPaths = [
-  'relationships[0].revision',
   'relationships[0].relationshipId',
   'relationships[0].approval.reference',
   'relationships[0].approval.approvedAt',
@@ -255,15 +254,12 @@ export function PartyRelationshipRegistrationForm({
     deliveryScope || amending ? advancedOnlyPaths : advancedAndScopePaths,
     known !== undefined && !amending,
   );
-  const revisionSummary = form.revisionField.edited
-    ? `更新序号改为 ${form.revisionField.value}`
-    : known
-      ? `这是关系 ${known.relationshipId} 的第 ${form.revisionField.suggestion} 次更新，序号已算好`
-      : '首次登记，序号由系统填';
+  // 第几次更新是系统数的；只在改已有的关系时说一句，首次登记没有可说的。
+  const revisionSummary = known ? [`这是关系 ${known.relationshipId} 的第 ${form.revision} 次登记`] : [];
   // 覆盖范围收在高级组里，收着时在摘要上说出登的是哪一句——人不展开也知道这段关系记成了管什么。
   const shownScope = draft.scope.trim() === '' ? defaultRelationshipScope : draft.scope.trim();
   const idSummary = draft.relationshipId !== '' ? `关系编号 ${draft.relationshipId}` : filled.relationshipId !== '' ? `关系编号 ${filled.relationshipId}（自动）` : '关系编号自动生成';
-  const advancedSummary = [idSummary, revisionSummary, ...(deliveryScope || amending ? [] : [`覆盖范围：${shownScope}`])].join('；');
+  const advancedSummary = [idSummary, ...revisionSummary, ...(deliveryScope || amending ? [] : [`覆盖范围：${shownScope}`])].join('；');
 
   // 一句话那一行的几件。这一行里各件一律与输入框同高（h-7）：句子里的字夹在控件之间，控件高矮不一，字就对不齐——原生下拉
   // 自己的上下留白比输入框高一截，所以在这里压到同高。
@@ -396,6 +392,10 @@ export function PartyRelationshipRegistrationForm({
                   </div>
                 ) : null}
               </div>
+              {/* 选了角色就说一句它是什么意思、登了之后还要办什么（partyRoleHints）；码不在词表里就不说。 */}
+              {draft.role in partyRoleHints ? (
+                <p className="type-body leading-5 text-idpxyz-breadcrumb">{partyRoleHints[draft.role as PartyRoleCode]}</p>
+              ) : null}
               {/* 本单位那一格是锁死的，登记册在它那一格上报的问题没有控件可挂，显在句子下面。 */}
               {self ? <Problems lines={problems[selfHolds ? 'relationships[0].holder' : 'relationships[0].counterparty']} /> : null}
               <p className="type-body leading-5 text-idpxyz-breadcrumb">{sentenceHint}</p>
@@ -553,13 +553,6 @@ export function PartyRelationshipRegistrationForm({
                   />
                 </>
               ) : null}
-              <RevisionField
-                label="更新序号"
-                path="relationships[0].revision"
-                problems={problems}
-                {...form.revisionField}
-                note="系统按已登记的记录自动算好，一般不用改。保存时提示序号对不上，说明列表已过时，刷新后再试。"
-              />
               {deliveryScope || amending ? null : scopeNoteField}
             </AdvancedGroup>
           </div>

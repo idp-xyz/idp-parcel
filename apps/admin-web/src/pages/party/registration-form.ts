@@ -20,14 +20,14 @@ export function revisionOf(raw: string): number | undefined {
   return positiveInteger.test(trimmed) ? Number(trimmed) : undefined;
 }
 
-/** 带修订号格的草稿：各册的登记都是「一笔一个修订」，这一格各表单同形。 */
+/** 带修订号的草稿：各册的登记都是「一笔一个修订」，这一格各表单同形。 */
 export interface RevisionedDraft {
-  /** 文本框原值；编成整数在组载荷时做。 */
+  /** 系统顶进去的号（effectiveDraftOf）；编成整数在组载荷时做。 */
   revision: string;
 }
 
 /**
- * 修订号建议值：标识在已取回的册里 → 该行的最新修订 + 1；不在（或册没取到、标识为空）→ 1。**只是建议**：列表答的是
+ * 要送的修订号：标识在已取回的册里 → 该行的最新修订 + 1；不在（或册没取到、标识为空）→ 1。**不替服务端作数**：列表答的是
  * 最新修订、且取回那一刻起就可能过期，连续性（登记）或错位（停用）仍由服务端按册面判；这一格省的是操作者翻一次册，
  * 不替服务端作数。
  *
@@ -65,15 +65,12 @@ export function registrationDraftUnsaved<Draft extends RevisionedDraft>(
 }
 
 /**
- * 送出与校验用的草稿：操作者没改过修订号时把建议值顶进去（其余格不动）；改过就用草稿原值，直到点「用建议值」
- * 复位。建议只是省一次翻册，连续性（登记）或错位（停用）仍由服务端按册面判，所以顶进去的也只是个待送的字符串。
+ * 送出与校验用的草稿：修订号一律由系统顶进去（其余格不动），表单上不摆这一格（2026-12-15 定）。登记册只收「头一笔是 1、
+ * 之后是最新一笔加一」，人在这一格上没有可选的余地，摆出来只会填错。号仍随请求送上去，是为了两个人同时改同一条时
+ * 后保存的那个被登记册拒掉，而不是悄悄盖掉先保存的——所以顶进去的是打开表单时读到的那一册算出来的号，不在保存那一刻重读。
  */
-export function effectiveDraftOf<Draft extends RevisionedDraft>(
-  draft: Draft,
-  revisionEdited: boolean,
-  suggestion: number,
-): Draft {
-  return revisionEdited ? draft : { ...draft, revision: String(suggestion) };
+export function effectiveDraftOf<Draft extends RevisionedDraft>(draft: Draft, suggestion: number): Draft {
+  return { ...draft, revision: String(suggestion) };
 }
 
 /**

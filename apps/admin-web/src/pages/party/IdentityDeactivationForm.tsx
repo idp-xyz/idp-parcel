@@ -23,7 +23,6 @@ import {
   type ReferencePickerFaceProps,
 } from './PublicationFormFields';
 import {
-  RevisionField,
   WallTimeField,
   businessPartyPickerOptions,
   customerAccountPickerOptions,
@@ -332,19 +331,10 @@ export function IdentityDeactivationForm({
         </Field>
       )}
 
-      <RevisionField
-        label="版本号"
-        path="deactivations[0].revision"
-        problems={problems}
-        {...form.revisionField}
-        note={
-          // 落点显的就是建议值本身（同一份 rows、同一个标识算出来的），不在这里再加一次——「最新修订加一」只在
-          // suggestedNextRevision 一处。
-          known
-            ? '系统按已登记的记录自动算好，一般不用改；提示版本号对不上时刷新后再试。'
-            : '列表里没有这个编码（或还没读到）；停用一个从未登记的对象会提示「没有找到」。'
-        }
-      />
+      {/* 停用这一笔的序号由系统按册上最新一笔算，不摆成格；册上找不到这个编码时先说一声。 */}
+      {known || draft.id === '' ? null : (
+        <p className="type-body leading-5 text-idpxyz-breadcrumb">列表里没有这个编码（或还没读到）；停用一个从未登记的对象会提示「没有找到」。</p>
+      )}
 
       <Field label="来源单据 *" path="deactivations[0].basis" problems={problems}>
         <Input

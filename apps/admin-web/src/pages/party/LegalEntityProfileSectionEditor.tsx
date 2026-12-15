@@ -38,7 +38,7 @@ import {
   type ProfileSection,
   type ProfileSectionEditing,
 } from './legal-entity-profile-sections';
-import { AdvancedGroup, FormGroup, RevisionField, WallTimeField, useRegistrationForm } from './party-registration-fields';
+import { AdvancedGroup, FormGroup, WallTimeField, useRegistrationForm } from './party-registration-fields';
 import { problemNote, profileRevisionLabel } from './presentation';
 import { Field, useLoaded } from './PublicationFormFields';
 import { advancedGroupOpen } from './registration-form';
@@ -179,10 +179,8 @@ function SectionForm({
     );
 
   const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
-  const advancedOpen = advancedGroupOpen(advancedChoice, problems, ['profiles[0].revision', 'profiles[0].effectiveFrom'], false);
-  const advancedSummary = `生效时间 ${draft.effectiveFrom.trim().replace('T', ' ') || '未填'} · 版本号 ${
-    form.revisionField.value.trim() || '未填'
-  }${form.revisionField.edited ? '（手填）' : '（建议值）'}`;
+  const advancedOpen = advancedGroupOpen(advancedChoice, problems, ['profiles[0].effectiveFrom'], false);
+  const advancedSummary = `生效时间 ${draft.effectiveFrom.trim().replace('T', ' ') || '未填'}`;
 
   // 不是模态：取消、表单里的站内链接要离开时，有没提交的输入先问一句。null 是取消，字符串是要去的地址。
   const [pendingLeave, setPendingLeave] = useState<{ href: string | null } | null>(null);
@@ -263,13 +261,6 @@ function SectionForm({
                 onChange={(effectiveFrom) => patch({ effectiveFrom })}
               />
             </FieldAnchor>
-            <RevisionField
-              label="版本号"
-              path="profiles[0].revision"
-              problems={problems}
-              {...form.revisionField}
-              note="系统按已登记的记录自动算好，一般不用改。"
-            />
             {knownFailed ? (
               <Button variant="outline" size="sm" className="type-body" disabled={locked} onClick={onRetryKnown}>
                 重试读取版本清单

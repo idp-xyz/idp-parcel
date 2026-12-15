@@ -42,6 +42,9 @@ import {
   type TabAddressBook,
   type WorkspaceState,
   type WorkspaceTab,
+  nameObjectTab,
+  workspaceTabFace,
+  OBJECT_NAME_LIMIT,
 } from './workspace-state';
 
 // 本文件钉的是工作区状态的操作事实（票 admin-web-workspace-form/01 第 1 条）：每个操作的正向 + 至少一条边界，
@@ -526,4 +529,50 @@ test('workspaceShortcutOf：Ctrl/⌘+W 关、Ctrl/⌘+Shift+T 重开；Alt 不�
   equal(workspaceShortcutOf(key('w', { ctrlKey: true, shiftKey: true })), null);
   equal(workspaceShortcutOf(key('t', { ctrlKey: true })), null);
   equal(workspaceShortcutOf(key('w')), null);
+});
+
+// Covers: 对象页递来的名称只记到开着的对象标签上；模块标签、没开的标签不认；名称没变不换状态；过长截到上限。
+test('nameObjectTab：只给开着的对象标签记名称', () => {
+  let state = openTab(initialWorkspaceState(), { id: 'business-parties', name: '往来单位' });
+  state = openTab(state, { id: 'business-parties/SYN-PARTY-01', name: '往来单位', subtitle: 'SYN-PARTY-01' });
+  const named = nameObjectTab(state, 'business-parties/SYN-PARTY-01', '  SYN 合成往来单位  ');
+  equal(named.tabs[1].objectName, 'SYN 合成往来单位');
+  equal(nameObjectTab(named, 'business-parties/SYN-PARTY-01', 'SYN 合成往来单位'), named);
+  equal(nameObjectTab(state, 'business-parties', 'SYN 合成往来单位'), state);
+  equal(nameObjectTab(state, 'business-parties/SYN-PARTY-02', 'SYN 合成往来单位'), state);
+  equal(nameObjectTab(state, 'business-parties/SYN-PARTY-01', '   '), state);
+  const long = nameObjectTab(state, 'business-parties/SYN-PARTY-01', '名'.repeat(OBJECT_NAME_LIMIT + 5));
+  equal([...(long.tabs[1].objectName ?? '')].length, OBJECT_NAME_LIMIT);
+});
+
+// Covers: 标签栏上名称在前、模块名作副标题；没递过名称的照旧；状态栏写「模块名 · 名称」；再走一次地址不丢名称。
+test('workspaceTabFace 与位置文字：递过名称的对象标签写名称', () => {
+  const bare = { id: 'business-parties/SYN-PARTY-01', name: '往来单位', subtitle: 'SYN-PARTY-01' };
+  deepEqual(workspaceTabFace(bare), bare);
+  const named = { ...bare, objectName: 'SYN 合成往来单位' };
+  deepEqual(workspaceTabFace(named), { ...named, name: 'SYN 合成往来单位', subtitle: '往来单位' });
+  equal(workspaceLocationLabel(named, '工作台'), '往来单位 · SYN 合成往来单位');
+  const reopened = openTab({ ...initialWorkspaceState(), tabs: [named], activeTabId: null }, bare);
+  equal(reopened.tabs[0].objectName, 'SYN 合成往来单位');
+});
+
+// Covers: 名称随标签存、读回；形不对的当没有；模块标签上的不读。
+test('loadWorkspaceState：对象名称照存的读回', () => {
+  const titles = { 'business-parties': '往来单位' };
+  const storage = new MapStorage();
+  storage.setItem(
+    WORKSPACE_STORAGE_KEY,
+    JSON.stringify({
+      tabs: [
+        { id: 'business-parties', name: '往来单位', objectName: '不该有' },
+        { id: 'business-parties/SYN-PARTY-01', name: '往来单位', objectName: 'SYN 合成往来单位' },
+        { id: 'business-parties/SYN-PARTY-02', name: '往来单位', objectName: 7 },
+      ],
+      activeTabId: null,
+    }),
+  );
+  deepEqual(
+    loadWorkspaceState(storage, titles).tabs.map((tab) => tab.objectName),
+    [undefined, 'SYN 合成往来单位', undefined],
+  );
 });

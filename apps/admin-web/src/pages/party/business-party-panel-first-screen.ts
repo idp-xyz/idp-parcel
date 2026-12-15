@@ -8,6 +8,7 @@
 // （CONTEXT 规则「一个业务参与方持有客户角色，当且仅当……」），有账户没关系的单位头部正挂着「客户」。
 // 我方公司不提「没有关系」：它多半是关系的相对方，持有的角色本来就少，提了是误报。已停用不在这里——停用横幅已经在说。
 
+import { customerSideRoles } from './presentation';
 import { formatCount } from './business-parties-workbench';
 import type { OverviewSectionState } from './party-overview';
 
@@ -45,7 +46,7 @@ export type PanelNextStep = 'customer-account' | 'supplier-agreement';
 
 /**
  * 「概要」签顶上的「下一步」。合作关系只说「它是我们的什么」，接单与算成本读的是另外两册：
- * - 客户：接单按货主客户账户找合同（CONTEXT「合同版本必须关联货主客户账户」），没有未停用的账户就接不了它的单；
+ * - 客户、转售商（customerSideRoles）：接单按货主客户账户找合同（CONTEXT「合同版本必须关联货主客户账户」），没有未停用的账户就接不了它的单；
  * - 供应商、承运商代理：成本估算与应付对账按供应商协议算，没有协议这两样都没有依据。
  * 所以登了角色、那一册却是空的，就把下一步摆出来。两册各自答出（answered）才判：没答出、读不到都不说「还没有」。
  * 只给已生效、又不是我方公司的单位——待生效、已停用的各有自己的那一条提示，我方公司的账户与协议登在别家名下。
@@ -60,7 +61,7 @@ export function panelNextStepsOf(
 ): PanelNextStep[] {
   if (row.status !== 'EFFECTIVE' || ours) return [];
   const steps: PanelNextStep[] = [];
-  if (roles.includes('CUSTOMER') && accounts.kind === 'answered' && !accounts.rows.some((account) => account.status !== 'DEACTIVATED')) {
+  if (roles.some((role) => customerSideRoles.includes(role)) && accounts.kind === 'answered' && !accounts.rows.some((account) => account.status !== 'DEACTIVATED')) {
     steps.push('customer-account');
   }
   if ((roles.includes('SUPPLIER') || roles.includes('CARRIER_AGENT')) && agreements.kind === 'answered' && agreements.rows.length === 0) {

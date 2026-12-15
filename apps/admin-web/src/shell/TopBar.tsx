@@ -232,7 +232,8 @@ function UserMenu({ principal, onSignOut }: { principal?: string; onSignOut: () 
     >
       {principal ? (
         <>
-          <MenuLabel className="max-w-[280px] truncate">{principal}</MenuLabel>
+          {/* MenuLabel 缺省把字转成大写、拉开字距，那是给分组小标题用的；这里摆的是登录的账号，照原样显。 */}
+          <MenuLabel className="max-w-[280px] truncate normal-case tracking-normal">{principal}</MenuLabel>
           <MenuSeparator />
         </>
       ) : null}

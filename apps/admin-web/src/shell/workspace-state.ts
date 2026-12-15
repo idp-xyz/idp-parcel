@@ -46,8 +46,16 @@ export interface WorkspaceTab {
   name: string;
   /** 对象标签的对象标识（解码后）；模块标签没有。 */
   subtitle?: string;
+  /**
+   * 对象的名称，由对象页读到自己那一行后递过来（object-tab-names.ts）；没递过就没有。它是业务数据不是导航词，所以单放一格：
+   * name 与 subtitle 仍由词表与 id 现算，摆的时候才换（workspaceTabFace）。
+   */
+  objectName?: string;
   pinned?: boolean;
 }
+
+/** 标签上摆得下的名称长度；再长的截掉，全名在对象页的头区。 */
+export const OBJECT_NAME_LIMIT = 80;
 
 export interface WorkspaceState {
   tabs: WorkspaceTab[];
@@ -116,6 +124,31 @@ export function tabForHash(hash: string, pageTitleById: Record<string, string>):
   const tab: WorkspaceTab = { id, name: pageTitleById[moduleIdOfTab(id)] };
   if (objectId !== null) tab.subtitle = objectId;
   return tab;
+}
+
+function cleanObjectName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = value.trim();
+  return name === '' ? null : [...name].slice(0, OBJECT_NAME_LIMIT).join('');
+}
+
+/**
+ * 把对象页递来的名称记到它那张标签上。只认开着的对象标签——模块标签没有「这个对象」，递错了不该把模块名盖掉；
+ * 名称没变就交回原状态，免得每次重读都触发一轮存储与重绘。
+ */
+export function nameObjectTab(state: WorkspaceState, tabId: string, objectName: string): WorkspaceState {
+  const name = cleanObjectName(objectName);
+  const tab = state.tabs.find((t) => t.id === tabId);
+  if (name === null || tab === undefined || tab.subtitle === undefined || tab.objectName === name) return state;
+  return { ...state, tabs: state.tabs.map((t) => (t.id === tabId ? { ...t, objectName: name } : t)) };
+}
+
+/**
+ * 标签栏上这张标签摆什么字。对象标签递过名称的：名称在前、模块名作副标题——人认的是「哪家公司」，哪个模块是次要的；
+ * 没递过的照旧「模块名 + 对象标识」。只在交给标签栏的那一刻换，状态里的 name 仍是模块名。
+ */
+export function workspaceTabFace(tab: WorkspaceTab): WorkspaceTab {
+  return tab.objectName === undefined ? tab : { ...tab, name: tab.objectName, subtitle: tab.name };
 }
 
 /** 标签的地址：`#/<id>`；null（工作台）写 `#/workbench`，与侧栏点「工作台」写的同一形。 */
@@ -317,7 +350,7 @@ function clampWidth(value: unknown, min: number, max: number, fallback: number):
 }
 
 /** 存储里一张标签要读的只有 id 与固定标记；名字与副标题不读，由 id 现算（见 sanitizeTabs）。 */
-function isStoredTab(value: unknown): value is { id: string; pinned?: boolean } {
+function isStoredTab(value: unknown): value is { id: string; pinned?: boolean; objectName?: unknown } {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
   return typeof v.id === 'string' && v.id !== '' && (v.pinned === undefined || typeof v.pinned === 'boolean');
@@ -337,6 +370,7 @@ function tabFromStoredId(id: string, pageTitleById: Record<string, string>): Wor
 /**
  * 只保留形对的、id 规范且可解码的、不重复的、模块在词表内的标签——词表已改的模块留在标签栏上会点进 UnwiredModule。
  * 名字与副标题由词表与 id 现算、存储里那一份不读：导航词表是页面标题的唯一来源，词表改了名，恢复出来的标签跟着改。
+ * 对象名称例外，见下面读回它的那一行。
  */
 function sanitizeTabs(value: unknown, pageTitleById: Record<string, string>): WorkspaceTab[] {
   if (!Array.isArray(value)) return [];
@@ -348,6 +382,9 @@ function sanitizeTabs(value: unknown, pageTitleById: Record<string, string>): Wo
     if (tab === null) continue;
     seen.add(item.id);
     if (item.pinned) tab.pinned = true;
+    // 对象名称是页面递过来的业务数据，词表算不出，照存的读回；形不对就当没有，页面重挂会再递。
+    const objectName = cleanObjectName(item.objectName);
+    if (objectName !== null && tab.subtitle !== undefined) tab.objectName = objectName;
     tabs.push(tab);
   }
   return tabs;
@@ -394,12 +431,14 @@ export function saveWorkspaceState(storage: WorkspaceStorage, state: WorkspaceSt
 // —— 状态栏 ——
 
 /**
- * 状态栏左侧的位置文字：活动标签地址的人话——`<模块名> · <对象标识>`，模块标签只有模块名，工作台显工作台的名字。
+ * 状态栏左侧的位置文字：活动标签地址的人话——`<模块名> · <对象名称>`（名称没递过来时是对象标识），模块标签只有模块名，
+ * 工作台显工作台的名字。
  * 与 pages/my-work/recent-objects.ts 的 recentObjectTitle 同一个间隔号，同一件事两处不写两种字。
  */
 export function workspaceLocationLabel(active: WorkspaceTab | null, workbenchTitle: string): string {
   if (active === null) return workbenchTitle;
-  return active.subtitle ? `${active.name} · ${active.subtitle}` : active.name;
+  const object = active.objectName ?? active.subtitle;
+  return object ? `${active.name} · ${object}` : active.name;
 }
 
 /** 状态栏右侧的主题词：说现在是什么（顶栏的切换按钮说切过去会变成什么，两处分工不同，词不重复）。 */

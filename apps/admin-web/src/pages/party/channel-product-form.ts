@@ -11,7 +11,7 @@ import type { PickerOption } from './PublicationFormFields';
 
 export interface ChannelProductDraft {
   channelProductId: string;
-  /** 更新序号的文本；空串即还没填。 */
+  /** 更新序号的文本。表单上不摆这一格，送出前由表单按册上最新一笔顶进去。 */
   revision: string;
   name: string;
   provider: string;

@@ -17,7 +17,6 @@ import { Field, Problems, ReferencePickerFor, fieldLabel, useLoaded, rowLabel } 
 import {
   AdvancedGroup,
   FormGroup,
-  RevisionField,
   RegistrationNumberHintLine,
   WallTimeField,
   businessPartyPickerOptions,
@@ -92,7 +91,7 @@ const partyInfo = moduleInfoById['business-parties'];
 const kind = 'legal-entity';
 const endpoint = `POST ${commercialRegistrationEndpoints[kind]}`;
 // 收在高级组里的两格；组里有问题时组一律展开，问题不被收起藏住。
-const advancedPaths = ['legalEntities[0].revision', 'legalEntities[0].identityCorrectionBasis', 'businessParties[0].partyId'];
+const advancedPaths = ['legalEntities[0].identityCorrectionBasis', 'businessParties[0].partyId'];
 export function LegalEntityRegistrationForm({
   knownEntities,
   onRegistered,
@@ -195,9 +194,8 @@ export function LegalEntityRegistrationForm({
   const advancedOpen = advancedGroupOpen(advancedChoice, problems, advancedPaths, known !== undefined);
   const correctionBasis = draft.identityCorrectionBasis.trim();
   const advancedSummary =
-    `版本号 ${form.revisionField.value.trim() || '未填'}${form.revisionField.edited ? '（手填）' : '（系统算的）'}` +
-    (draft.partyMode === 'together' ? ` · 往来单位编码${draft.companionPartyId.trim() === '' ? '同公司主体' : ` ${draft.companionPartyId.trim()}`}` : '') +
-    ` · 更正来源单据${correctionBasis === '' ? '不带' : ` ${correctionBasis}`}`;
+    (draft.partyMode === 'together' ? `往来单位编码${draft.companionPartyId.trim() === '' ? '同公司主体' : ` ${draft.companionPartyId.trim()}`} · ` : '') +
+    `更正来源单据${correctionBasis === '' ? '不带' : ` ${correctionBasis}`}`;
 
   return (
     <div className="flex-1 overflow-auto p-4">
@@ -379,14 +377,6 @@ export function LegalEntityRegistrationForm({
           </FormGroup>
 
           <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
-            <RevisionField
-              label="版本号"
-              path="legalEntities[0].revision"
-              problems={problems}
-              {...form.revisionField}
-              note="系统按已登记的记录自动算好，一般不用改。保存时提示版本号对不上，说明列表已过时，刷新后再试。"
-            />
-
             {draft.partyMode === 'together' ? (
               <Field label="往来单位编码" path="businessParties[0].partyId" problems={problems}>
                 <Input
