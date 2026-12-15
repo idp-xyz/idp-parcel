@@ -3,7 +3,7 @@ import { equal } from 'node:assert/strict';
 import { DEMO_ISSUER, issuerFrom, issuerOriginOf, tokenProxyPathOf } from './oidc-issuer';
 
 // Covers: 发行方是部署取值——配置给了就用它（逐字，不裁末尾斜杠），没给或只有空白落到演示发行方；代理目标是它的源，
-// 换令牌的同源地址带着它自己的路径，不写死 `/dex`。
+// 换令牌的同源地址带着它自己的路径，不写死演示发行方的那一段。
 test('发行方地址：配置优先、没给落到演示发行方；代理目标与换令牌地址都从它推', () => {
   equal(issuerFrom(undefined), DEMO_ISSUER);
   equal(issuerFrom('  '), DEMO_ISSUER);

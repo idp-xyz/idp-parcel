@@ -19,8 +19,8 @@ export function issuerOriginOf(issuer: string): string {
 }
 
 /**
- * 换令牌走的同源地址：`/oidc` 接发行方自己的路径再接 `/token`（演示发行方即 `/oidc/dex/token`）。代理剥掉 `/oidc` 转给
- * issuerOriginOf 那个源，所以发行方挂在哪条路径下这里就带哪条路径，不写死 `/dex`。
+ * 换令牌走的同源地址：`/oidc` 接发行方自己的路径再接 token 一段（演示发行方即 `/oidc/dex/token`）。代理剥掉 `/oidc` 转给
+ * issuerOriginOf 那个源，所以发行方挂在哪条路径下这里就带哪条路径，不写死演示发行方的那一段。
  */
 export function tokenProxyPathOf(issuer: string): string {
   return `/oidc${new URL(issuer).pathname.replace(/\/$/, '')}/token`;
