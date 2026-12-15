@@ -66,6 +66,12 @@ export interface DetailPageTemplateProps {
   title: string;
   /** 业务标识（如申报单号），展示在标题旁，等宽字体便于比对抄录。 */
   identifier?: string;
+  /**
+   * 对象的名称。公司、往来单位这类对象，人认的是名称，编号只是抄录用的：给了它，标题位摆名称（大一档、放不下截断、悬停看全），
+   * 模块名不再占标题位——壳层的标签与面包屑已经写着它。编号这时由调用方摆进 meta，不再传 identifier。只在对象头区起作用；
+   * 不传时渲染逐字节同。
+   */
+  name?: string;
   /** 标题行右侧的状态展示，通常是 StatusBadge；语义归调用方。 */
   status?: ReactNode;
   /** 对象的小标记（公司标志、头像一类），摆在标题前，高度不超过标题行；只在对象头区画。不传不占位，渲染逐字节同。 */
@@ -131,6 +137,7 @@ export interface DetailPageTemplateProps {
 export function DetailPageTemplate({
   title,
   identifier,
+  name,
   status,
   avatar,
   description,
@@ -209,7 +216,14 @@ export function DetailPageTemplate({
           <PageHeaderContent className="flex-col items-start gap-1">
             <div className="flex min-w-0 max-w-full items-center gap-3">
               {avatar}
-              <PageHeaderTitle>{title}</PageHeaderTitle>
+              {name ? (
+                // 不借 PageHeaderTitle：它把字号写死在类里，大一档的标题要另起一个 h2。
+                <h2 className="min-w-0 truncate type-title font-semibold leading-6 text-idpxyz-textBright" title={name}>
+                  {name}
+                </h2>
+              ) : (
+                <PageHeaderTitle>{title}</PageHeaderTitle>
+              )}
               {identifier && (
                 <span className="inline-flex items-center gap-1">
                   <span className="select-all font-mono type-body text-idpxyz-accent">
@@ -383,7 +397,8 @@ function WorkspaceTabs({
           </TabsTrigger>
         ))}
       </TabsList>
-      <div ref={scrollRef} className="flex-1 overflow-auto">
+      {/* data-tab-scroller：签内容里要「落到某一段」的件凭它找到滚动区，量着滚，不用 scrollIntoView 连外层一起带动。 */}
+      <div ref={scrollRef} data-tab-scroller className="flex-1 overflow-auto">
         <ContentColumns aside={aside} fluid={fluid}>
           {tabs.map((tab) => (
             <TabsContent

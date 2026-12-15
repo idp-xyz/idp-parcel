@@ -24,7 +24,6 @@ import {
 } from './PublicationFormFields';
 import {
   RevisionField,
-  SnapshotJsonDetails,
   WallTimeField,
   businessPartyPickerOptions,
   customerAccountPickerOptions,
@@ -442,8 +441,6 @@ export function IdentityDeactivationForm({
           {actions}
         </CardContent>
       </Card>
-
-      <SnapshotJsonDetails kind={kind} submit={form.submit} />
 
       {confirm}
     </div>

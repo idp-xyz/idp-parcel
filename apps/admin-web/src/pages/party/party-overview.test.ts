@@ -11,7 +11,6 @@ import type {
 import {
   countText,
   customerAccountsOfParty,
-  effectiveRolesOf,
   legalEntitiesOfParty,
   relationshipsOfParty,
   sectionOf,
@@ -75,36 +74,6 @@ test('关系段按本方所在一侧取行并标出另一方', () => {
       ['SYN-REL-01', 'HOLDER', 'SYN-PARTY-OPERATOR-01', '合成运营方一号（演示）'],
     ],
   );
-});
-
-// Covers: 摘要只看登记为「已生效」的关系（关系状态是登记事实，不按装载时钟推）；按本方所在一侧分组、去重；
-// 词表内的码按 CONTEXT 列举顺序，词表外的码排在后面原样保留、按字典序。
-test('已生效角色摘要按一侧分组去重', () => {
-  const views = relationshipsOfParty(SELF, [
-    relationship({ relationshipId: 'SYN-REL-01', role: 'SUPPLIER' }),
-    relationship({ relationshipId: 'SYN-REL-02', role: 'CUSTOMER' }),
-    relationship({ relationshipId: 'SYN-REL-03', role: 'CUSTOMER' }),
-    relationship({ relationshipId: 'SYN-REL-04', role: 'RESELLER', status: 'REVOKED' }),
-    relationship({ relationshipId: 'SYN-REL-05', role: 'FUTURE_ROLE' }),
-    relationship({
-      relationshipId: 'SYN-REL-06',
-      holderId: 'SYN-PARTY-OPERATOR-01',
-      counterpartyId: SELF,
-      role: 'ACCOUNT_HOLDER',
-    }),
-    relationship({
-      relationshipId: 'SYN-REL-07',
-      holderId: 'SYN-PARTY-OPERATOR-01',
-      counterpartyId: SELF,
-      role: 'CARRIER_AGENT',
-      status: 'CANDIDATE',
-    }),
-  ]);
-
-  deepEqual(effectiveRolesOf(views), {
-    asHolder: ['CUSTOMER', 'SUPPLIER', 'FUTURE_ROLE'],
-    asCounterparty: ['ACCOUNT_HOLDER'],
-  });
 });
 
 function agreement(over: Partial<SupplierAgreementRecord>): SupplierAgreementRecord {

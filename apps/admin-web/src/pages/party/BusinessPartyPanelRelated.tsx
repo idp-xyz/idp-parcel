@@ -10,6 +10,7 @@ import { formatCount, type PartyTileKind } from './business-parties-workbench';
 import {
   leadingRows,
   relatedRelationshipLimit,
+  shownRelatedObjectSections,
   type PanelRelatedObjectSection,
   type PanelRelatedTarget,
 } from './business-party-panel-content';
@@ -48,7 +49,7 @@ function StripFact({ label, mono = false, children }: { label: string; mono?: bo
 }
 
 /**
- * 合作关系表的一行与它点开后的那一条。行上只摆要一行一行比着看的四格；对方的编码、适用范围、到秒的有效区间、关系编号
+ * 合作关系表的一行与它点开后的那一条。行上只摆要一行一行比着看的四格；对方的编码、覆盖范围、到秒的有效区间、关系编号
  * 与「结束…」在点开的那一条里——结束件与合作关系视图右栏是同一个（PartyRelationshipEndActions）。
  */
 function RelationshipRow({
@@ -143,14 +144,14 @@ function RelationshipRow({
                   </>
                 )}
               </StripFact>
-              <StripFact label="适用范围" mono>
+              <StripFact label="覆盖范围" mono>
                 {view.scope}
               </StripFact>
               <StripFact label="有效区间" mono>
                 <Instant value={view.effectiveStartsAt} /> → {view.effectiveEndsAt ? <Instant value={view.effectiveEndsAt} /> : '长期有效'}
               </StripFact>
               <StripFact label="关系编号">
-                <RefText value={view.relationshipId} name="关系编号" /> <span className="font-mono">r{view.revision}</span>
+                <RefText value={view.relationshipId} name="关系编号" />
               </StripFact>
             </dl>
             {onEnded && record && view.status === 'EFFECTIVE' ? (
@@ -263,6 +264,7 @@ function ObjectSection<Row>({
 export function BusinessPartyPanelRelated({
   row,
   ours,
+  roles,
   centerKind,
   tileKindOf,
   overview,
@@ -281,6 +283,8 @@ export function BusinessPartyPanelRelated({
   row: BusinessPartyRecord;
   /** 法人册上有在用的公司主体钉着它：关系图中心标「我方公司」。 */
   ours: boolean;
+  /** 这家单位此刻持有的角色：另外四册只摆与角色有关的那几段（shownRelatedObjectSections）。 */
+  roles: readonly string[];
   /** 关系图中心那一枚图标块，与右栏头区、名录的行同一份。 */
   centerKind: PartyTileKind;
   /** 对方的图标块按它自己的类型取：页面认得这家单位就交出来，认不得交 null；不给或交 null 就按这段关系里的角色画。 */
@@ -314,7 +318,7 @@ export function BusinessPartyPanelRelated({
   // 落到某一处：量它到这一签滚动区顶边的距离再滚过去。不用 scrollIntoView——它会连外层能滚的容器一起带动。
   const scrollTo = useCallback((selector: string, margin = 0) => {
     const root = rootRef.current;
-    const scroller = root?.closest<HTMLElement>('[data-panel-scroller]');
+    const scroller = root?.closest<HTMLElement>('[data-tab-scroller]');
     const element = root?.querySelector<HTMLElement>(selector);
     if (!scroller || !element) return;
     scroller.scrollTop += element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - margin;
@@ -337,6 +341,7 @@ export function BusinessPartyPanelRelated({
   const tileOf = (view: PartyRelationshipView): PartyTileKind =>
     tileKindOf?.(view.otherPartyId) ?? (view.side === 'COUNTERPARTY' ? partyRoleTileKind(view.role) : 'NONE');
   const registration = relationshipRegistration;
+  const shownSections = shownRelatedObjectSections(overview, roles, ours);
 
   return (
     <div ref={rootRef}>
@@ -446,142 +451,150 @@ export function BusinessPartyPanelRelated({
         )}
       </section>
 
-      <ObjectSection
-        section="accounts"
-        icon={Users}
-        title={partyOverviewSectionTitles.accounts}
-        state={overview.accounts}
-        what="客户账户"
-        emptyNote="还没有关联到这家单位的客户账户。"
-        retry={lists.accounts.retry}
-        moduleId="party-contracts"
-        partyId={row.partyId}
-        action={
-          accountFlow.canRegister ? (
-            <button type="button" className={panelLinkClass} onClick={accountFlow.openForm}>
-              新增客户账户
-            </button>
-          ) : undefined
-        }
-        form={accountFlow.form}
-        renderRow={(account) => (
-          <ObjectRow
-            key={account.accountId}
-            lead={`${account.accountId} r${account.revision}`}
-            status={
-              <>
-                {accountFlow.canDeactivate(account) ? (
-                  <Button variant="ghost" size="sm" className="h-6 px-1.5 type-body text-idpxyz-breadcrumb" onClick={() => accountFlow.startDeactivation(account)}>
-                    停用…
-                  </Button>
-                ) : null}
-                {statusBadge(identityStatusLabels, account.status)}
-              </>
-            }
-          >
-            <StripFact label="生效时间" mono>
-              <Instant value={account.effectiveFrom} precision="day" />
-            </StripFact>
-            {account.deactivatedAt ? (
-              <StripFact label="停用时间" mono>
-                <Instant value={account.deactivatedAt} precision="day" />
+      {shownSections.includes('accounts') ? (
+        <ObjectSection
+          section="accounts"
+          icon={Users}
+          title={partyOverviewSectionTitles.accounts}
+          state={overview.accounts}
+          what="客户账户"
+          emptyNote="还没有关联到这家单位的客户账户。"
+          retry={lists.accounts.retry}
+          moduleId="party-contracts"
+          partyId={row.partyId}
+          action={
+            accountFlow.canRegister ? (
+              <button type="button" className={panelLinkClass} onClick={accountFlow.openForm}>
+                新增客户账户
+              </button>
+            ) : undefined
+          }
+          form={accountFlow.form}
+          renderRow={(account) => (
+            <ObjectRow
+              key={account.accountId}
+              lead={account.accountId}
+              status={
+                <>
+                  {accountFlow.canDeactivate(account) ? (
+                    <Button variant="ghost" size="sm" className="h-6 px-1.5 type-body text-idpxyz-breadcrumb" onClick={() => accountFlow.startDeactivation(account)}>
+                      停用…
+                    </Button>
+                  ) : null}
+                  {statusBadge(identityStatusLabels, account.status)}
+                </>
+              }
+            >
+              <StripFact label="生效时间" mono>
+                <Instant value={account.effectiveFrom} precision="day" />
               </StripFact>
-            ) : null}
-          </ObjectRow>
-        )}
-      />
+              {account.deactivatedAt ? (
+                <StripFact label="停用时间" mono>
+                  <Instant value={account.deactivatedAt} precision="day" />
+                </StripFact>
+              ) : null}
+            </ObjectRow>
+          )}
+        />
+      ) : null}
       {accountFlow.dialogs}
 
-      <ObjectSection
-        section="agreements"
-        icon={FileText}
-        title={partyOverviewSectionTitles.agreements}
-        state={overview.agreements}
-        what="供应商协议"
-        emptyNote="还没有以这家单位为供应商的协议。"
-        retry={lists.agreements.retry}
-        moduleId="supplier-agreements"
-        partyId={row.partyId}
-        footnote="只发布了版本、还没登记正文的协议看不出供应商，所以不在此列。"
-        renderRow={(agreement) => (
-          <ObjectRow
-            key={`${agreement.objectId}@${agreement.version}`}
-            lead={`${agreement.objectId}@${agreement.version}`}
-            status={statusBadge(commercialStatusLabels, agreement.status)}
-          >
-            <StripFact label="公司主体" mono>
-              {agreement.legalEntity}
-            </StripFact>
-            <StripFact label="采购方案" mono>
-              {agreement.purchasePlan}
-            </StripFact>
-            <StripFact label="协议范围" mono>
-              {agreement.agreementScope}
-            </StripFact>
-            {agreement.agreementEffectiveStartsAt ? (
-              <StripFact label="协议区间" mono>
-                <InstantRange from={agreement.agreementEffectiveStartsAt} to={agreement.agreementEffectiveEndsAt} />
+      {shownSections.includes('agreements') ? (
+        <ObjectSection
+          section="agreements"
+          icon={FileText}
+          title={partyOverviewSectionTitles.agreements}
+          state={overview.agreements}
+          what="供应商协议"
+          emptyNote="还没有以这家单位为供应商的协议。"
+          retry={lists.agreements.retry}
+          moduleId="supplier-agreements"
+          partyId={row.partyId}
+          footnote="只发布了版本、还没登记正文的协议看不出供应商，所以不在此列。"
+          renderRow={(agreement) => (
+            <ObjectRow
+              key={`${agreement.objectId}@${agreement.version}`}
+              lead={`${agreement.objectId}@${agreement.version}`}
+              status={statusBadge(commercialStatusLabels, agreement.status)}
+            >
+              <StripFact label="公司主体" mono>
+                {agreement.legalEntity}
               </StripFact>
-            ) : null}
-          </ObjectRow>
-        )}
-      />
+              <StripFact label="采购方案" mono>
+                {agreement.purchasePlan}
+              </StripFact>
+              <StripFact label="协议范围" mono>
+                {agreement.agreementScope}
+              </StripFact>
+              {agreement.agreementEffectiveStartsAt ? (
+                <StripFact label="协议区间" mono>
+                  <InstantRange from={agreement.agreementEffectiveStartsAt} to={agreement.agreementEffectiveEndsAt} />
+                </StripFact>
+              ) : null}
+            </ObjectRow>
+          )}
+        />
+      ) : null}
 
-      <ObjectSection
-        section="settlement"
-        icon={SlidersHorizontal}
-        title="结算政策（作为客户）"
-        state={overview.settlement}
-        what="结算政策"
-        emptyNote="还没有以这家单位为客户的结算政策。"
-        retry={lists.settlement.retry}
-        moduleId="commercial-policies"
-        partyId={row.partyId}
-        renderRow={(policy) => (
-          <ObjectRow key={`${policy.objectId}@${policy.version}`} lead={`${policy.objectId}@${policy.version}`} status={labelOf(settlementMethodLabels, policy.method)}>
-            <StripFact label="公司主体" mono>
-              {policy.legalEntity}
-            </StripFact>
-            <StripFact label="合同" mono>
-              {policy.contractLabel}
-            </StripFact>
-            <StripFact label="费用范围 · 币种" mono>
-              {policy.chargeScope} · {policy.currency}
-            </StripFact>
-            <StripFact label="有效区间" mono>
-              <InstantRange from={policy.effectiveStartsAt} to={policy.effectiveEndsAt} />
-            </StripFact>
-          </ObjectRow>
-        )}
-      />
+      {shownSections.includes('settlement') ? (
+        <ObjectSection
+          section="settlement"
+          icon={SlidersHorizontal}
+          title="结算政策（作为客户）"
+          state={overview.settlement}
+          what="结算政策"
+          emptyNote="还没有以这家单位为客户的结算政策。"
+          retry={lists.settlement.retry}
+          moduleId="commercial-policies"
+          partyId={row.partyId}
+          renderRow={(policy) => (
+            <ObjectRow key={`${policy.objectId}@${policy.version}`} lead={`${policy.objectId}@${policy.version}`} status={labelOf(settlementMethodLabels, policy.method)}>
+              <StripFact label="公司主体" mono>
+                {policy.legalEntity}
+              </StripFact>
+              <StripFact label="合同" mono>
+                {policy.contractLabel}
+              </StripFact>
+              <StripFact label="费用范围 · 币种" mono>
+                {policy.chargeScope} · {policy.currency}
+              </StripFact>
+              <StripFact label="有效区间" mono>
+                <InstantRange from={policy.effectiveStartsAt} to={policy.effectiveEndsAt} />
+              </StripFact>
+            </ObjectRow>
+          )}
+        />
+      ) : null}
 
-      <ObjectSection
-        section="entities"
-        icon={Building2}
-        title={partyOverviewSectionTitles.entities}
-        state={overview.entities}
-        what="公司主体"
-        emptyNote="这家单位不是我们登记的公司主体。"
-        retry={lists.entities.retry}
-        moduleId="group-legal-entities"
-        partyId={row.partyId}
-        renderRow={(entity) => (
-          <ObjectRow
-            key={entity.legalEntityId}
-            lead={
-              // 点了去公司主体的对象页，不是带检索词的列表。
-              <a className={panelTextLinkClass} href={`#/group-legal-entities/${encodeURIComponent(entity.legalEntityId)}`}>
-                {entity.legalEntityId} r{entity.revision}
-              </a>
-            }
-            status={statusBadge(identityStatusLabels, entity.status)}
-          >
-            <StripFact label="注册国家 / 地区" mono>
-              {entity.identityLayerRegistered ? entity.registrationCountry : identityLayerAbsentNote}
-            </StripFact>
-          </ObjectRow>
-        )}
-      />
+      {shownSections.includes('entities') ? (
+        <ObjectSection
+          section="entities"
+          icon={Building2}
+          title={partyOverviewSectionTitles.entities}
+          state={overview.entities}
+          what="公司主体"
+          emptyNote="这家单位不是我们登记的公司主体。"
+          retry={lists.entities.retry}
+          moduleId="group-legal-entities"
+          partyId={row.partyId}
+          renderRow={(entity) => (
+            <ObjectRow
+              key={entity.legalEntityId}
+              lead={
+                // 点了去公司主体的对象页，不是带检索词的列表。
+                <a className={panelTextLinkClass} href={`#/group-legal-entities/${encodeURIComponent(entity.legalEntityId)}`}>
+                  {entity.legalEntityId}
+                </a>
+              }
+              status={statusBadge(identityStatusLabels, entity.status)}
+            >
+              <StripFact label="注册国家 / 地区" mono>
+                {entity.identityLayerRegistered ? entity.registrationCountry : identityLayerAbsentNote}
+              </StripFact>
+            </ObjectRow>
+          )}
+        />
+      ) : null}
 
       <p className="px-6 py-3 type-body leading-5 text-idpxyz-breadcrumb">授信、余额与运单不在这里显示。</p>
     </div>

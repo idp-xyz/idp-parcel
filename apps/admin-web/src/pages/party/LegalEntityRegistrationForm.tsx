@@ -13,7 +13,7 @@ import {
   type RegistrationNumberTypeListResponseBody,
 } from './api';
 import { identityRevisionLabel, problemNote, registrationSnapshotHints, registrationTitles } from './presentation';
-import { Field, Problems, ReferencePickerFor, fieldLabel, useLoaded } from './PublicationFormFields';
+import { Field, Problems, ReferencePickerFor, fieldLabel, useLoaded, rowLabel } from './PublicationFormFields';
 import {
   AdvancedGroup,
   FormGroup,
@@ -310,7 +310,7 @@ export function LegalEntityRegistrationForm({
                   <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-start gap-3">
                     <ReferencePickerFor<RegistrationNumberTypeListResponseBody>
                       answer={typeCandidates}
-                      label={`类型（第 ${index + 1} 行）`}
+                      label={rowLabel('类型', index, draft.lifetimeNumbers.length)}
                       path={`legalEntities[0].lifetimeRegistrationNumbers[${index}].typeCode`}
                       problems={problems}
                       value={row.typeCode}
@@ -322,7 +322,7 @@ export function LegalEntityRegistrationForm({
                       manualPlaceholder="类型码（如 USCC、UEN）"
                     />
                     <Field
-                      label={`号（第 ${index + 1} 行）`}
+                      label={rowLabel('号码', index, draft.lifetimeNumbers.length)}
                       path={`legalEntities[0].lifetimeRegistrationNumbers[${index}].number`}
                       problems={problems}
                     >

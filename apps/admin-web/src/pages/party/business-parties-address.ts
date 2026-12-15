@@ -150,3 +150,24 @@ export function withoutDeactivationPreset(hash: string): string {
   const stripped = hashWithQueryValue(hashWithQueryValue(hash, DEACTIVATE_KIND_PARAM, ''), DEACTIVATE_ID_PARAM, '');
   return deactivationPresetOf(hash) === null ? stripped : registerViewHash(stripped, 'identity-deactivation');
 }
+
+/**
+ * 「看这家单位名下的全部合作关系」的地址键。对象页在自己的标签上，够不着名录那张标签里的视图与检索词，就把要看的那一家写进
+ * 地址；名录页读到后切到合作关系视图、按它的编码检索，再把这个键从地址里去掉——留着的话，换到别的标签再回来会再筛一次，
+ * 把人之后自己改过的筛选冲掉（与 withoutDeactivationPreset 同一个理由）。
+ */
+export const RELATIONSHIPS_OF_PARAM = 'relationships-of';
+
+export function relationshipsOfPartyHash(partyId: string): string {
+  return hashWithQueryValue(`#/${MODULE_ID}`, RELATIONSHIPS_OF_PARAM, partyId);
+}
+
+/** 地址里带着的那一家；没带或是空白都当没带。 */
+export function relationshipsOfPartyIn(hash: string): string | null {
+  const partyId = hashQueryValue(hash, RELATIONSHIPS_OF_PARAM).trim();
+  return partyId === '' ? null : partyId;
+}
+
+export function withoutRelationshipsOfParty(hash: string): string {
+  return hashWithQueryValue(hash, RELATIONSHIPS_OF_PARAM, '');
+}

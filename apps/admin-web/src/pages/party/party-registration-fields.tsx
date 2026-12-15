@@ -1,32 +1,18 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button, Input } from '@idpxyz/ui-primitives';
-import {
-  RegistrationPanel,
-  type RegistrationPanelProps,
-  type RegistrationPanelState,
-  type RegistrationResponseBody,
-} from '../../components/registration';
+import { type RegistrationPanelState, type RegistrationResponseBody } from '../../components/registration';
 import { statusToneText } from '../../components/status-tone';
 import type { ApiResult } from '../catalogue-api';
 import { currentDisplayTimeZone, wallTimeStoredOf, wallTimeTextOf } from '../moment';
 import {
-  commercialRegistrationEndpoints,
-  partyIdentityOutcomeLabels,
   registerCommercial,
   type BusinessPartyListResponseBody,
   type CommercialRegistrationKind,
   type CustomerAccountListResponseBody,
   type GroupLegalEntityListResponseBody,
 } from './api';
-import {
-  identityStatusLabels,
-  labelOf,
-  partyNameUnknownNote,
-  problemNote,
-  registrationSnapshotHints,
-  registrationTitles,
-} from './presentation';
+import { identityStatusLabels, labelOf, partyNameUnknownNote } from './presentation';
 import { Field, type PickerOption } from './PublicationFormFields';
 import type { RegistrationNumberHint } from './registration-number-hint';
 import {
@@ -41,8 +27,8 @@ import { registrationGroup, useUnsavedGuard } from './unsaved-guard';
 /**
  * 参与方模块各登记表单（票 admin-web-group-legal-entities/02 的法人表单与票 10 的三份）共用的壳与格。各表单各留一份
  * 同形副本就是票 09 / 10 评审点过的 Duplicated Code，所以这里各只有一份：表单壳（草稿、建议值顶格、锁定、提交、
- * 落地回调）、修订号格（建议值 + 「用建议值」复位）、墙钟时刻格（datetime-local + 时区说明）、各册的候选转写、以及
- * 折起来的 JSON 快照镜像区。
+ * 落地回调）、修订号格（建议值 + 「用建议值」复位）、墙钟时刻格（datetime-local + 时区说明）与各册的候选转写。
+ * 这几张表单不带「粘贴登记快照 JSON」的折叠区：整批导入走受控批量口，页面上摆一块给开发者核对形状的区，运营的人看不懂。
  *
  * **本文件不算摘要、不裁任何门**：修订号格只显建议、不拦手填；时刻格只收墙钟原值，换 RFC 3339 在各表单的纯逻辑里；
  * 壳只拦各表单自己报的编码层问题，领域规则一律送上去让服务端答。
@@ -316,37 +302,6 @@ export function customerAccountPickerOptions(body: CustomerAccountListResponseBo
       `${account.customerPartyNameKnown ? account.customerPartyName : partyNameUnknownNote} · ${account.accountId} · ` +
       labelOf(identityStatusLabels, account.status),
   }));
-}
-
-/**
- * JSON 快照签降成的折叠区（票 10 第 4 条，做法同票 02）：受控批量口的在线镜像（ADR-0101 决定一），不是运营配置员
- * 的主路径，但仍要在——CLI 那份形状能原样粘进来核对，是两口锁到同一登记用例的可见证据。提示句取 registrationSnapshotHints
- * 里票 08 改过的那份（已写明不带 tenantId）。`submit` 与逐字段表单共用同一个：两条路答 REGISTERED / DEACTIVATED 时
- * 都要触发读签重取。
- */
-export function SnapshotJsonDetails({
-  kind,
-  submit,
-}: {
-  kind: CommercialRegistrationKind;
-  submit: RegistrationPanelProps['submit'];
-}) {
-  return (
-    <details className="rounded border border-idpxyz-border">
-      <summary className="cursor-pointer select-none px-4 py-2 type-value text-idpxyz-breadcrumb">
-        高级：粘贴登记快照 JSON
-      </summary>
-      <RegistrationPanel
-        moduleId="business-parties"
-        title={registrationTitles[kind]}
-        endpoint={`POST ${commercialRegistrationEndpoints[kind]}`}
-        snapshotHint={registrationSnapshotHints[kind]}
-        submit={submit}
-        outcomeLabels={partyIdentityOutcomeLabels}
-        problemNote={problemNote}
-      />
-    </details>
-  );
 }
 
 /**

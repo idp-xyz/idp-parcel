@@ -61,10 +61,17 @@ export function partyIdentificationSearchTerms(record: BusinessPartyIdentificati
 export function identificationChangeLines(
   before: BusinessPartyIdentificationRecord | null,
   after: BusinessPartyIdentificationRecord,
+  typeNameOf?: (country: string, typeCode: string) => string | undefined,
 ): string[] {
+  // 号的写法：目录里查得到类型名就说「类型名 号」，与头区那一格同一种说法；查不到（目录没读到、类型已不在目录里）退回
+  // 「国家 类型码 号」，不留一格空白。两笔之间比的也是这一串——同一次渲染里两笔用同一个查法，比得出增删。
   const numberKey = (record: BusinessPartyIdentificationRecord | null) =>
     record?.identityLayerRegistered === true
-      ? (record.lifetimeRegistrationNumbers ?? []).map((entry) => `${record.registrationCountry ?? ''} ${entry.typeCode} ${entry.number}`)
+      ? (record.lifetimeRegistrationNumbers ?? []).map((entry) => {
+          const country = record.registrationCountry ?? '';
+          const typeName = typeNameOf?.(country, entry.typeCode);
+          return typeName ? `${typeName} ${entry.number}` : `${country} ${entry.typeCode} ${entry.number}`;
+        })
       : [];
   const referenceKey = (record: BusinessPartyIdentificationRecord | null) => (record?.externalReferences ?? []).map(externalReferenceText);
   const lines: string[] = [];

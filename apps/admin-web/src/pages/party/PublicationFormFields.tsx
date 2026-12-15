@@ -43,6 +43,11 @@ import {
  */
 
 export const fieldLabel = 'block type-body text-idpxyz-breadcrumb mb-1';
+
+/** 可增删行的格的标签：只有一行时就是词本身；多于一行才带行号——问题清单要点得出是哪一行。 */
+export function rowLabel(word: string, index: number, count: number): string {
+  return count > 1 ? `${word}（第 ${index + 1} 行）` : word;
+}
 export const selectClass =
   'w-full rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-value ' +
   'text-idpxyz-text focus:outline-none focus:border-idpxyz-accent disabled:opacity-60';

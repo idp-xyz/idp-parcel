@@ -48,3 +48,10 @@ test('两笔修订之间识别信息的变化', () => {
   );
   deepEqual(identificationChangeLines(identified, identified), []);
 });
+
+// Covers: 给了类型名的查法，号按「类型名 号」说，与头区同一种说法；查不到的类型退回「国家 类型码 号」，不留空。
+test('修订记录里的注册号按类型名说，查不到退回类型码', () => {
+  const nameOf = (country: string, typeCode: string) => (country === 'CN' && typeCode === 'USCC' ? '统一社会信用代码' : undefined);
+  deepEqual(identificationChangeLines(null, identified, nameOf)[0], '注册号新增 统一社会信用代码 91000000000000009X');
+  deepEqual(identificationChangeLines(null, identified, () => undefined)[0], '注册号新增 CN USCC 91000000000000009X');
+});

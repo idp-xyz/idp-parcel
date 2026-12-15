@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { ClipboardList, FileText, Handshake, Maximize2, X } from 'lucide-react';
+import { FileText, Handshake, Maximize2, X } from 'lucide-react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { WorkspaceTabLabel } from '../../templates/workspace-tab-icons';
@@ -12,7 +12,6 @@ import { businessPartyObjectHash, businessPartyObjectTabId, identityEditHash, pr
 import { markEditFromRoster, type ProfileEditSectionId } from './business-party-edit-origin';
 import { effectiveProfileOf, useBusinessPartyProfiles } from './BusinessPartyProfileSection';
 import { businessPartyProfileVersionFact, otherLanguageNameOf } from './business-party-profile';
-import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { StatusPill } from '../../components/StatusPill';
 import { BusinessPartyMoreMenu, BusinessPartyTypeTags } from './BusinessPartyHeaderParts';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -26,14 +25,12 @@ import { partyOverviewStatesOf, usePartyOverviewLists } from './PartyOverviewSec
 import { panelHeaderActionsOf, panelHintOf } from './business-party-panel-first-screen';
 import { identityTakesRevisions } from './identity-write-entries';
 import { panelProfileTabCountsOf, panelRelatedCountOf, type PanelRelatedTarget } from './business-party-panel-content';
-import { businessPartyRevisionHistory } from './BusinessPartyDetailPage';
-import { RevisionHistorySection } from './RevisionHistorySection';
-import { DetailRow, Fact, Instant } from './detail-primitives';
+import { BusinessPartyIdentityHistory } from './BusinessPartyIdentityHistory';
+import { Fact, Instant } from './detail-primitives';
 import { formatCount, partyLiveRelationshipsOf, partyTileKindOf, type PartyTileKind } from './business-parties-workbench';
 import { PartyTile } from './party-role-visuals';
 import { BusinessPartyIdentificationFacts } from './BusinessPartyIdentificationRows';
 import { CopyAside, RefText } from './copy-affordance';
-import { PanelBand } from './BusinessPartyPanelParts';
 import { BusinessPartyPanelRelated } from './BusinessPartyPanelRelated';
 import { BusinessPartyPanelContacts, BusinessPartyPanelSummary, BusinessPartyPanelVersions } from './BusinessPartyPanelSummary';
 
@@ -42,7 +39,7 @@ const tabTriggerClass =
   'px-2.5 type-value font-normal text-idpxyz-breadcrumb data-[state=active]:text-idpxyz-textBright data-[state=active]:after:-bottom-px data-[state=active]:after:rounded-none';
 
 // 各签自己滚：卡片式的签垫一层底色、留小留白，通栏的签贴边。两种都是签内容的容器，卡片两列与关系表的列数按它的宽度定
-// （business-party-panel.css）；data-panel-scroller 给「落到某一段」找滚动区用。
+// （business-party-panel.css）；data-tab-scroller 给「落到某一段」找滚动区用。
 const tabBodyClass = 'business-party-panel-body min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden';
 const cardTabClass = `${tabBodyClass} bg-idpxyz-editor p-4`;
 const flushTabClass = `${tabBodyClass} bg-idpxyz-bg`;
@@ -197,7 +194,7 @@ export function BusinessPartyDetailPanel({
     markEditFromRoster(row.partyId, section, objectTabWasOpen());
     window.location.hash = profileEditHash(businessPartyObjectHash(row.partyId), true);
   };
-  // 「更正登记信息」是同一个容器里的另一张表单（「更多」菜单里的那一项），去处与来处的记法同上。
+  // 「更正名称与注册号」是同一个容器里的另一张表单（「更多」菜单里的那一项），去处与来处的记法同上。
   const openIdentityForm = () => {
     markEditFromRoster(row.partyId, null, objectTabWasOpen());
     window.location.hash = identityEditHash(businessPartyObjectHash(row.partyId), true);
@@ -286,6 +283,7 @@ export function BusinessPartyDetailPanel({
               liveRelationships={liveRelationships}
               onOpenObjectPage={onOpenObjectPage}
               onCorrectIdentity={openIdentityForm}
+              ours={pinned === true}
               onChanged={onChanged}
             />
             <Button
@@ -347,7 +345,7 @@ export function BusinessPartyDetailPanel({
             <TabCount value={relatedCount} />
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="summary" forceMount={visited.has('summary') || undefined} data-panel-scroller className={cardTabClass}>
+        <TabsContent value="summary" forceMount={visited.has('summary') || undefined} data-tab-scroller className={cardTabClass}>
           <BusinessPartyPanelSummary
             row={row}
             roles={roles}
@@ -368,7 +366,7 @@ export function BusinessPartyDetailPanel({
           />
         </TabsContent>
         {tabs.includes('contacts') ? (
-          <TabsContent value="contacts" forceMount={visited.has('contacts') || undefined} data-panel-scroller className={cardTabClass}>
+          <TabsContent value="contacts" forceMount={visited.has('contacts') || undefined} data-tab-scroller className={cardTabClass}>
             <BusinessPartyPanelContacts
               partyId={row.partyId}
               profiles={profiles}
@@ -379,7 +377,7 @@ export function BusinessPartyDetailPanel({
           </TabsContent>
         ) : null}
         {tabs.includes('profile') ? (
-          <TabsContent value="profile" forceMount={visited.has('profile') || undefined} data-panel-scroller className={cardTabClass}>
+          <TabsContent value="profile" forceMount={visited.has('profile') || undefined} data-tab-scroller className={cardTabClass}>
             <BusinessPartyPanelVersions
               partyId={row.partyId}
               profiles={profiles}
@@ -389,12 +387,13 @@ export function BusinessPartyDetailPanel({
             />
           </TabsContent>
         ) : null}
-        <TabsContent value="overview" forceMount={visited.has('overview') || undefined} data-panel-scroller className={flushTabClass}>
+        <TabsContent value="overview" forceMount={visited.has('overview') || undefined} data-tab-scroller className={flushTabClass}>
           {/* 按单位重挂：栏换行时不重挂，这一签里开着的表单、对话框、点开的行与「结束」不能串到下一家单位。 */}
           <BusinessPartyPanelRelated
             key={row.partyId}
             row={row}
             ours={ours}
+            roles={roles}
             centerKind={partyTileKindOf(ours, roles)}
             tileKindOf={tileKindOf}
             overview={overview}
@@ -411,28 +410,8 @@ export function BusinessPartyDetailPanel({
             onTargetHandled={clearRelatedTarget}
           />
         </TabsContent>
-        <TabsContent value="identity" forceMount={visited.has('identity') || undefined} data-panel-scroller className={flushTabClass}>
-          <PanelBand icon={ClipboardList} title="历次更新" />
-          <div className="px-6 py-4">
-            {row.deactivationBasis ? (
-              <dl className="mb-4">
-                <DetailRow label="停用的来源单据" mono>
-                  {row.deactivationBasis}
-                </DetailRow>
-              </dl>
-            ) : null}
-            <RevisionHistorySection register={businessPartyRevisionHistory} subjectId={row.partyId} revision={row.revision} />
-            <TechnicalDetails
-              className="mt-4"
-              rows={[
-                { label: '参与方标识', value: row.partyId },
-                { label: '当前修订号', value: String(row.revision) },
-                { label: '登记依据', value: row.basis },
-                { label: '停用依据', value: row.deactivationBasis ?? '' },
-                { label: '租户', value: row.tenantId },
-              ]}
-            />
-          </div>
+        <TabsContent value="identity" forceMount={visited.has('identity') || undefined} data-tab-scroller className={flushTabClass}>
+          <BusinessPartyIdentityHistory row={row} />
         </TabsContent>
       </Tabs>
     </div>

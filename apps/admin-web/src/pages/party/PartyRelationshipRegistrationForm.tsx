@@ -18,7 +18,6 @@ import {
   AdvancedGroup,
   FormGroup,
   RevisionField,
-  SnapshotJsonDetails,
   WallTimeField,
   businessPartyPickerOptions,
   customerAccountPickerOptions,
@@ -53,7 +52,7 @@ import './party-relationship-registration-form.css';
  * 更新序号由表单算好收在「高级」里。
  *
  * 表单开在两种地方，是同一副骨架：某家单位的页上（右栏的「关联」签、对象页的「合作关系」块）给 `self`，句子里它那一方锁死、
- * 可以换方向；合作关系视图里表的上方不给 `self`，两方都选，底下带 JSON 快照的折叠区（`snapshotJson`）。后一处宽得多，各组在
+ * 可以换方向；合作关系视图里表的上方不给 `self`，两方都选。后一处宽得多，各组在
  * 宽处排四列，排法在 party-relationship-registration-form.css。
  *
  * **本组件不算摘要、不裁任何门、不判领域规则**（伞票 admin-write-faces/07 硬句）：双方在不在册、角色与双方是否匹配、
@@ -93,11 +92,6 @@ export interface PartyRelationshipRegistrationFormProps {
   /** 「取消」。有没提交的输入时要不要先问一句由调用方定：表单收掉之后页面去哪，只有它知道。 */
   onCancel: () => void;
   /**
-   * 表单底下带不带「粘贴登记快照 JSON」的折叠区。合作关系视图里的那一张带——这一册的 JSON 镜像只有这一个入口；开在某家单位
-   * 页上的不带。
-   */
-  snapshotJson?: boolean;
-  /**
    * 开头那段说明（party-relationship-form.ts 的 partyRelationshipFormIntro）调用方已经摆在别处时给——合作关系视图把它摆在
    * 段头上，表单省下一行的高。
    */
@@ -124,7 +118,6 @@ export function PartyRelationshipRegistrationForm({
   self,
   onPartiesChange,
   onCancel,
-  snapshotJson = false,
   introHidden = false,
   prefill,
 }: PartyRelationshipRegistrationFormProps) {
@@ -471,8 +464,7 @@ export function PartyRelationshipRegistrationForm({
 
     </>
   );
-  // 动作行左边说话、右边「取消 / 保存」，主动作靠右，与对象页编辑态的页脚同一排法。JSON 快照的折叠区排在动作行之后：它自己带
-  // 提交钮，是另一条路，不归上面那枚「保存」管。
+  // 动作行左边说话、右边「取消 / 保存」，主动作靠右，与对象页编辑态的页脚同一排法。
   const save = () => {
     const nextGaps = partyRelationshipSubmitGaps(form.effectiveDraft);
     if (!form.canSend || Object.keys(nextGaps).length > 0) {
@@ -507,7 +499,6 @@ export function PartyRelationshipRegistrationForm({
           </Button>
         </div>
       </div>
-      {snapshotJson ? <SnapshotJsonDetails kind={kind} submit={form.submit} /> : null}
     </div>
   );
 }

@@ -10,7 +10,6 @@ import { Field, ReferencePickerFor } from './PublicationFormFields';
 import {
   AdvancedGroup,
   RevisionField,
-  SnapshotJsonDetails,
   WallTimeField,
   businessPartyPickerOptions,
   useRegistrationForm,
@@ -183,7 +182,6 @@ export function CustomerAccountRegistrationForm({
           </div>
         </CardContent>
       </Card>
-      <SnapshotJsonDetails kind={kind} submit={form.submit} />
     </div>
   );
 }

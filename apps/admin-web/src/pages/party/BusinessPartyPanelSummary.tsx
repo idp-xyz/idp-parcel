@@ -18,7 +18,7 @@ import {
   contactInitialOf,
   contactPlatformsOf,
   leadingRows,
-  panelRelatedObjectSections,
+  shownRelatedObjectSections,
   summaryContactLimit,
   summaryRelationshipLimit,
   type PanelRelatedTarget,
@@ -324,12 +324,25 @@ function RelationshipsCard({
   );
 }
 
-/** 另外四册各有几条与它有关：整行可点，去「关联」签里的那一段。哪一册没答出显「—」，不拿 0 冒充「没有」（countText）。 */
-function RelatedObjectsCard({ overview, onOpenRelated }: { overview: PartyOverviewStates; onOpenRelated: (target: PanelRelatedTarget) => void }) {
+/** 另外四册里与它的角色有关的那几册各有几条：整行可点，去「关联」签里的那一段。哪一册没答出显「—」，不拿 0 冒充「没有」（countText）。 */
+function RelatedObjectsCard({
+  overview,
+  roles,
+  ours,
+  onOpenRelated,
+}: {
+  overview: PartyOverviewStates;
+  roles: readonly string[];
+  ours: boolean;
+  onOpenRelated: (target: PanelRelatedTarget) => void;
+}) {
+  // 只列与这家单位的角色有关的那几册（shownRelatedObjectSections）；一册都不相干就整张卡不摆。
+  const sections = shownRelatedObjectSections(overview, roles, ours);
+  if (sections.length === 0) return null;
   return (
     <PanelCard flush icon={Link2} title="关联对象">
       <ul>
-        {panelRelatedObjectSections.map((section) => {
+        {sections.map((section) => {
           const state = overview[section];
           const some = state.kind === 'answered' && state.rows.length > 0;
           return (
@@ -558,7 +571,7 @@ export function BusinessPartyPanelSummary({
             onOpenRelated={onOpenRelated}
             onShowRelationships={onShowRelationships}
           />
-          <RelatedObjectsCard overview={overview} onOpenRelated={onOpenRelated} />
+          <RelatedObjectsCard overview={overview} roles={roles} ours={pinned === true} onOpenRelated={onOpenRelated} />
         </div>
       </div>
     </>

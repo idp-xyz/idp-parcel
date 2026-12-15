@@ -6,7 +6,7 @@ import { RegistrationNumberHintLine } from './party-registration-fields';
 import { AddRowButton, RemoveIconButton } from './ProfileFormRow';
 import { activeTypeNames, identityNumberHintOf, identityTypeEmptyNote, identityTypeOptions } from './legal-entity-form';
 import { externalReferencePurposeLabels } from './presentation';
-import { Field, Problems, ReferencePickerFor, SearchableSelect, fieldLabel, useLoaded } from './PublicationFormFields';
+import { Field, Problems, ReferencePickerFor, SearchableSelect, fieldLabel, useLoaded, rowLabel } from './PublicationFormFields';
 import { listIdentityRegistrationNumberTypes, useRegistrationNumberTypeCandidates } from './registration-number-type-candidates';
 import { useRefdataNames } from '../use-refdata-names';
 import { listCountryEnablements, type EnablementListResponseBody } from '../reference-data/api';
@@ -115,7 +115,7 @@ export function BusinessPartyIdentificationFields({
                 <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-start gap-3">
                   <ReferencePickerFor<RegistrationNumberTypeListResponseBody>
                     answer={typeCandidates}
-                    label={`类型（第 ${index + 1} 行）`}
+                    label={rowLabel('类型', index, draft.lifetimeNumbers.length)}
                     path={`${numberPaths[index]}.typeCode`}
                     problems={problems}
                     value={row.typeCode}
@@ -126,7 +126,7 @@ export function BusinessPartyIdentificationFields({
                     readFace="注册号类型目录"
                     manualPlaceholder="类型码（如 USCC、UEN）"
                   />
-                  <Field label={`号（第 ${index + 1} 行）`} path={`${numberPaths[index]}.number`} problems={problems}>
+                  <Field label={rowLabel('号码', index, draft.lifetimeNumbers.length)} path={`${numberPaths[index]}.number`} problems={problems}>
                     <Input
                       value={row.number}
                       readOnly={locked}
@@ -186,7 +186,7 @@ export function BusinessPartyIdentificationFields({
         <div className="flex flex-col gap-2">
           {draft.externalReferences.map((row, index) => (
             <div key={index} className="grid grid-cols-[1fr_1fr_1fr_auto] items-start gap-3">
-              <Field label={`系统（第 ${index + 1} 行）`} path={`${referencePaths[index]}.system`} problems={problems}>
+              <Field label={rowLabel('系统', index, draft.externalReferences.length)} path={`${referencePaths[index]}.system`} problems={problems}>
                 <Input
                   value={row.system}
                   readOnly={locked}
@@ -196,7 +196,7 @@ export function BusinessPartyIdentificationFields({
                   onChange={(event) => setReference(index, { system: event.target.value })}
                 />
               </Field>
-              <Field label={`用途（第 ${index + 1} 行）`} path={`${referencePaths[index]}.purpose`} problems={problems}>
+              <Field label={rowLabel('用途', index, draft.externalReferences.length)} path={`${referencePaths[index]}.purpose`} problems={problems}>
                 <SearchableSelect
                   options={purposeOptions}
                   value={row.purpose}
@@ -204,7 +204,7 @@ export function BusinessPartyIdentificationFields({
                   onChange={(purpose) => setReference(index, { purpose })}
                 />
               </Field>
-              <Field label={`编码（第 ${index + 1} 行）`} path={`${referencePaths[index]}.code`} problems={problems}>
+              <Field label={rowLabel('编码', index, draft.externalReferences.length)} path={`${referencePaths[index]}.code`} problems={problems}>
                 <Input
                   value={row.code}
                   readOnly={locked}

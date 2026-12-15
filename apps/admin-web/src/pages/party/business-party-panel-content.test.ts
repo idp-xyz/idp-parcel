@@ -11,6 +11,7 @@ import {
   panelRelatedCountOf,
   panelRelatedObjectSections,
   relatedRelationshipLimit,
+  shownRelatedObjectSections,
   summaryRelationshipLimit,
   type PanelRelatedStates,
 } from './business-party-panel-content';
@@ -70,6 +71,20 @@ test('panelRelatedCountOf 五段都答出才报', () => {
     0,
   );
   deepEqual([...panelRelatedObjectSections], ['accounts', 'agreements', 'settlement', 'entities']);
+});
+
+// Covers: 另外四册只摆与角色有关的——供应商不摆客户账户、结算政策与公司主体，客户不摆供应商协议；有行的那一段不管角色都摆；
+// 还没有角色的单位摆客户账户与供应商协议两段；没答出的按角色判，不先摆再收；我方公司才有公司主体那一段。
+test('shownRelatedObjectSections 按角色摆另外四册', () => {
+  const answered = (count: number) => ({ kind: 'answered' as const, rows: Array.from({ length: count }, (_, index) => index) });
+  const none = { accounts: answered(0), agreements: answered(0), settlement: answered(0), entities: answered(0) };
+  deepEqual(shownRelatedObjectSections(none, ['SUPPLIER'], false), ['agreements']);
+  deepEqual(shownRelatedObjectSections(none, ['CUSTOMER'], false), ['accounts', 'settlement']);
+  deepEqual(shownRelatedObjectSections(none, ['CUSTOMER', 'CARRIER_AGENT'], false), ['accounts', 'agreements', 'settlement']);
+  deepEqual(shownRelatedObjectSections({ ...none, accounts: answered(2) }, ['SUPPLIER'], false), ['accounts', 'agreements']);
+  deepEqual(shownRelatedObjectSections(none, [], false), ['accounts', 'agreements']);
+  deepEqual(shownRelatedObjectSections({ ...none, accounts: { kind: 'loading' }, entities: { kind: 'loading' } }, ['SUPPLIER'], false), ['agreements']);
+  deepEqual(shownRelatedObjectSections({ ...none, entities: answered(1) }, [], true), ['entities']);
 });
 
 // Covers: 头像字——汉字、假名、谚文取末字，其余取首字母大写；按码点取（扩展区汉字不劈成半个）；前后空白不算，空名不放字。

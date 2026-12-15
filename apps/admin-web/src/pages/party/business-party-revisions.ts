@@ -4,6 +4,7 @@
 
 import type { BusinessPartyRevisionRecord } from './api';
 import { identificationChangeLines } from './business-party-identification';
+import { updateOrdinalLabel } from './presentation';
 import {
   identityRevisionHistoryNote,
   identityRevisionTimeline,
@@ -20,16 +21,22 @@ export type { RevisionTimelineItem } from './revision-timeline';
 export function businessPartyRevisionTimeline(
   revisions: readonly BusinessPartyRevisionRecord[],
   format: (iso: string) => string,
+  /** 注册号类型码 → 类型名的查法（注册号类型目录）；不给或查不到就按码显。 */
+  typeNameOf?: (country: string, typeCode: string) => string | undefined,
 ): RevisionTimelineItem[] {
   // 读口按修订号升序交回（ports.BusinessPartyRevisionHistoryRead），前一笔就是数组里的前一个。
   const previous = new Map<number, BusinessPartyRevisionRecord | null>(
     revisions.map((row, index) => [row.revision, index === 0 ? null : revisions[index - 1]]),
   );
-  return identityRevisionTimeline(revisions, format, (row) =>
-    [`名称 ${row.partyName}`, ...identificationChangeLines(previous.get(row.revision) ?? null, row)].join(' · '),
+  // 每笔的标题说「第 N 版」，与头区、合作关系右栏同一个词（updateOrdinalLabel）；裸的 rN 是技术详情里的写法。
+  return identityRevisionTimeline(
+    revisions,
+    format,
+    (row) => [`名称 ${row.partyName}`, ...identificationChangeLines(previous.get(row.revision) ?? null, row, typeNameOf)].join(' · '),
+    updateOrdinalLabel,
   );
 }
 
 export function businessPartyRevisionHistoryNote(count: number): string {
-  return identityRevisionHistoryNote(count, '参与方');
+  return identityRevisionHistoryNote(count, '往来单位', '登记');
 }

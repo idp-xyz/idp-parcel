@@ -27,11 +27,11 @@ export function endingAvailability(row: PartyRelationshipRecord, action: PartyRe
   if (row.status !== 'EFFECTIVE') {
     return {
       available: false,
-      reason: `关系状态为「${labelOf(relationshipStatusLabels, row.status)}」：只有已生效的关系能${partyRelationshipEndingActionLabels[action]}。`,
+      reason: `这段关系现在是「${labelOf(relationshipStatusLabels, row.status)}」，只有已生效的关系能${partyRelationshipEndingActionLabels[action]}。`,
     };
   }
   if (action === 'expiration' && !row.effectiveEndsAt) {
-    return { available: false, reason: '有效区间没有终点：开区间的关系无期可到，要结束它用撤销。' };
+    return { available: false, reason: '这段关系没有填结束时间，不会到期；要结束它请用「撤销」。' };
   }
   return { available: true };
 }

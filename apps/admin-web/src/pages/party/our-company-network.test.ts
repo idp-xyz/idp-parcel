@@ -11,7 +11,7 @@ import {
 import type { BusinessPartyRecord, GroupLegalEntityRecord, PartyRelationshipRecord } from './api';
 import { relationshipsOfParty } from './party-overview';
 
-// 本文件钉「我方关联」一册怎么组合：行来自读口按类别筛出的我方公司，在用的段数取那一行上答的；按侧、按角色的段数从合作关系册
+// 本文件钉「我方公司」一册怎么组合：行来自读口按类别筛出的我方公司，在用的段数取那一行上答的；按侧、按角色的段数从合作关系册
 // 到手的行里数，只数还在起作用的，待确认另数；关系多的在前。以及主从分栏里那几句话——名录栏一行名称下的那一句、按角色汇总里
 // 的小字。
 

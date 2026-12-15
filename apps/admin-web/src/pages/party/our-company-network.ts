@@ -1,4 +1,4 @@
-// 往来单位页「我方关联」一册的判读（票 business-party-relationship-graph/02）。纯函数，node:test 钉着；页面与
+// 往来单位页「我方公司」一册的判读（票 business-party-relationship-graph/02）。纯函数，node:test 钉着；页面与
 // OurCompanyNetworkPanel.tsx 只负责摆。
 //
 // 这一册以我方公司为主体：每一家我方公司一行，数出谁对它担任什么角色、它又对谁担任什么角色，选中一行在右栏看以它为中心的

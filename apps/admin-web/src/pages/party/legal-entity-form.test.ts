@@ -215,8 +215,8 @@ test('类型候选：按国家列身份层，停用照列并括注', () => {
     numberType({ countryCode: 'CN', typeCode: 'SYN-USCC' }),
   ];
   deepEqual(identityTypeOptions(types, ' SG '), [
-    { value: 'SYN-UEN', label: 'SYN-UEN · 合成终身号' },
-    { value: 'SYN-OLD', label: 'SYN-OLD · 旧号（已停用）' },
+    { value: 'SYN-UEN', label: '合成终身号 · SYN-UEN' },
+    { value: 'SYN-OLD', label: '旧号（已停用） · SYN-OLD' },
   ]);
   deepEqual(identityTypeOptions(types, ''), []);
 });

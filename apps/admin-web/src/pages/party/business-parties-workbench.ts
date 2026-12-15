@@ -82,7 +82,7 @@ export function partyRelationshipCellOf(row: Pick<BusinessPartyRecord, 'relation
 
 /**
  * 一家单位名下在用的合作关系共几段、其中待确认几段，两侧都算：列表「合作关系」一格、右栏那句「还没有合作关系」、停用对话框的
- * 说明与「我方关联」名录栏的那一句用它。数是读口在行上答的，不随合作关系册读到第几页而变。
+ * 说明与「我方公司」名录栏的那一句用它。数是读口在行上答的，不随合作关系册读到第几页而变。
  */
 export function partyLiveRelationshipsOf(row: Pick<BusinessPartyRecord, 'relationshipCounts'>): { live: number; candidates: number } {
   const { asHolder, asCounterparty } = row.relationshipCounts;

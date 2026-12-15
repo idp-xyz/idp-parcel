@@ -33,7 +33,7 @@ const advancedPaths = ['businessParties[0].revision', 'businessParties[0].effect
 const commitPaths = ['businessParties[0].basis', 'businessParties[0].effectiveFrom', 'businessParties[0].revision'];
 
 /**
- * 往来单位对象页的「更正登记信息」编辑态：更正就是同一个编码再登记一笔（CONTEXT「参与方身份」：内容更正形成新的登记修订，
+ * 往来单位对象页的「更正名称与注册号」编辑态（叫法见 identityCorrectionActionLabel）：更正就是同一个编码再登记一笔（CONTEXT「参与方身份」：内容更正形成新的登记修订，
  * 不原地改写），所以壳与载荷仍是「新增往来单位」那一套——useRegistrationForm 与 business-party-form.ts——只是编码锁死、名称与
  * 识别信息预填当前值。识别信息必须预填：一笔修订是整份内容，只改名称时不带原有的号，服务端就当成去掉了它（ADR-0367 决定一）。
  *

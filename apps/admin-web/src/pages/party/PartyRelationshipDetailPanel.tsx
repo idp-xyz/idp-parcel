@@ -18,13 +18,14 @@ import { candidateRelationshipStatus } from './party-relationship-form';
  * 撤销 / 到期动作；正文是各格与技术详情。没有生命周期条：关系状态是登记进来的事实（候选、生效、到期、撤销、替代），不是按
  * 时点导出的一条线，画成主线会把三种终局读成先后。
  *
- * 头区与往来单位右栏、「我方关联」右栏同一种排法（BusinessPartyDetailPanel.tsx）：三个视图的右栏一眼看得出是同一页的东西。
+ * 头区与往来单位右栏、「我方公司」右栏同一种排法（BusinessPartyDetailPanel.tsx）：三个视图的右栏一眼看得出是同一页的东西。
  * 图标块按这段关系的角色取——一段关系说的就是「谁担任什么」，而持有方自己是什么类型要别的册才推得出，那几本册没读全时会推错。
  * 换的只是外框，栏里有哪几项与原来一样。
  *
  * 一个事实只出现一处（票 group-legal-entities-uiux/06）：更新次数、有效区间两端与登记时间归那一行事实，角色与状态归徽章，终止
- * 时点归横幅；标题用一句人话说这段关系（「甲 是 乙 的客户」），标识、适用范围、依据、后继与租户收进底部的「技术详情」。那一行
- * 事实里的时刻照旧显到秒：撤销与到期只影响边界之后的新决定，边界在哪一刻要看得见。
+ * 时点归横幅；标题用一句人话说这段关系（「甲 是 乙 的客户」），正文是登记时填的覆盖范围、来源单据与关系编号，两方的编码、后继与
+ * 租户收进底部的「技术详情」。那一行
+ * 事实里的时刻显到分，到秒带时区的完整时刻在悬停里：撤销与到期的边界要查得到，但不必每一眼都读秒。
  *
  * 撤销 / 到期动作（PartyRelationshipEndActions）在栏内、按写授予收起（ADR-0315）；答 `ENDED` 时页面重取关系册——重取保留旧答案
  * （register-list.ts），栏不关，这一行就地换成终止后的那一笔。
@@ -86,13 +87,13 @@ export function PartyRelationshipDetailPanel({
             {updateOrdinalLabel(row.revision)}
           </Fact>
           <Fact inline label="开始">
-            <Instant value={row.effectiveStartsAt} />
+            <Instant value={row.effectiveStartsAt} precision="minute" />
           </Fact>
           <Fact inline label="结束">
-            {row.effectiveEndsAt ? <Instant value={row.effectiveEndsAt} /> : '长期有效'}
+            {row.effectiveEndsAt ? <Instant value={row.effectiveEndsAt} precision="minute" /> : '长期有效'}
           </Fact>
           <Fact inline label="登记时间">
-            <Instant value={row.registeredAt} />
+            <Instant value={row.registeredAt} precision="minute" />
           </Fact>
         </dl>
 
@@ -113,8 +114,12 @@ export function PartyRelationshipDetailPanel({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <dl>
-          <DetailRow label={labelOf(partyRoleLabels, row.role)}>{row.holderNameKnown ? row.holderName : <UnknownPartyName />}</DetailRow>
-          <DetailRow label="对方">{row.counterpartyNameKnown ? row.counterpartyName : <UnknownPartyName />}</DetailRow>
+          {/* 谁对谁担任什么已经在标题那一句里，正文不再重说一遍；这里摆登这段关系时人填的另外三格。 */}
+          <DetailRow label="覆盖范围">{row.scope}</DetailRow>
+          <DetailRow label="来源单据">{row.basis}</DetailRow>
+          <DetailRow label="关系编号" mono>
+            {row.relationshipId}
+          </DetailRow>
           {row.endBasis ? (
             <DetailRow label="终止的来源单据" mono>
               {row.endBasis}
@@ -124,12 +129,8 @@ export function PartyRelationshipDetailPanel({
         <TechnicalDetails
           className="mt-4"
           rows={[
-            { label: '关系标识', value: row.relationshipId },
-            { label: '当前修订号', value: String(row.revision) },
-            { label: '持有方标识', value: row.holderId },
-            { label: '相对方标识', value: row.counterpartyId },
-            { label: '适用范围', value: row.scope },
-            { label: '登记依据', value: row.basis },
+            { label: '担任角色一方的编码', value: row.holderId },
+            { label: '对方的编码', value: row.counterpartyId },
             { label: '后继关系', value: row.successorId ?? '' },
             { label: '租户', value: row.tenantId },
           ]}

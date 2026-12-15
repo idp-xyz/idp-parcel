@@ -7,7 +7,7 @@ import { RegistrationAnswerNote } from '../../components/registration';
 import { partyIdentityOutcomeLabels, type BusinessPartyRecord } from './api';
 import { problemNote } from './presentation';
 import { Field } from './PublicationFormFields';
-import { AdvancedGroup, FormGroup, RevisionField, SnapshotJsonDetails, WallTimeField, useRegistrationForm } from './party-registration-fields';
+import { AdvancedGroup, FormGroup, RevisionField, WallTimeField, useRegistrationForm } from './party-registration-fields';
 import { advancedGroupOpen } from './registration-form';
 import {
   businessPartyLocalProblems,
@@ -95,7 +95,7 @@ export function BusinessPartyRegistrationForm({
           {/* 字段的来历都说在这一段里，格下只留会改变操作的那一句（票 business-party-ux/06）——每格下面都挂一两句解释，整张表读起来像文档。 */}
           <p className="rounded-md border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2 type-body leading-5 text-idpxyz-text">
             登记一家新的往来单位：名称、内部编码（建议用单位简称）、这次登记依据的单据，以及从何时起可以与它建立合作关系。要更正已登记单位的名称或
-            识别信息，到它的对象页用「更正登记信息」，那里会带上它已登的内容。
+            注册号，在名录里点开它，用「…」里的「更正名称与注册号」，那里会带上它已登的内容。
           </p>
 
           <ProfileReadoutCard icon={Building2} title="单位身份" extra="编码登记后不能改">
@@ -165,7 +165,7 @@ export function BusinessPartyRegistrationForm({
             className="business-party-create-similar"
           />
 
-          <ProfileReadoutCard icon={Receipt} title="识别信息" extra="选填，以后可以在「更正登记信息」里补">
+          <ProfileReadoutCard icon={Receipt} title="识别信息" extra="选填，以后可以用「更正名称与注册号」补">
             <div className="flex flex-col gap-5">
             <FormGroup
               title="识别信息（选填）"
@@ -184,15 +184,13 @@ export function BusinessPartyRegistrationForm({
                 }
                 correction={
                   known && registeredNumbersChanged(known, draft)
-                    ? { note: '这个编码已登过注册号，这次没有原样带上：要保留就在对象页用「更正登记信息」；是当初录错了，才在这里填更正依据。' }
+                    ? { note: '这个编码已登过注册号，这次没有原样带上：要保留就点开这家单位，用「更正名称与注册号」；是当初录错了，才在这里填更正依据。' }
                     : undefined
                 }
               />
             </FormGroup>
             </div>
           </ProfileReadoutCard>
-
-          <SnapshotJsonDetails kind={kind} submit={form.submit} />
         </div>
       </div>
 

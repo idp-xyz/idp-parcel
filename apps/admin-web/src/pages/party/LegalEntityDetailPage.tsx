@@ -278,7 +278,9 @@ export function LegalEntityDetailPage({
     <>
     <DetailPageTemplate
       title={info.title}
-      identifier={row ? (row.partyNameKnown ? row.partyName : partyNameUnknownNote) : legalEntityId}
+      // 标题位写公司名，与往来单位同一种头区：标签页与面包屑已经说了这是哪个模块，头区再写一遍模块名会把名字挤成小字。
+      name={row ? (row.partyNameKnown ? row.partyName : partyNameUnknownNote) : undefined}
+      identifier={row ? undefined : legalEntityId}
       status={row ? <StatusPill code={row.status} /> : undefined}
       avatar={row ? <CompanyLogoMark logo={profileBody?.effectiveRevision?.logo} name={row.partyNameKnown ? row.partyName : undefined} fit /> : undefined}
       aside={row ? editing ? <div ref={setChangesSlot} /> : <LegalEntityAside row={row} profile={profileBody} references={references} /> : undefined}

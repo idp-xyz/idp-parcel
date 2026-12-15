@@ -46,6 +46,32 @@ export function panelProfileTabCountsOf(
 export const panelRelatedObjectSections = ['accounts', 'agreements', 'settlement', 'entities'] as const;
 export type PanelRelatedObjectSection = (typeof panelRelatedObjectSections)[number];
 
+/**
+ * 另外四册里哪几段要摆。有行的一定摆；没有行的只在这家单位本该有时摆，好让人看出缺什么——客户才谈得上客户账户与结算政策，
+ * 对别人担任客户以外角色的（供应方）才谈得上供应商协议，公司主体那一段只给我方公司。还没有任何角色的单位，客户账户与
+ * 供应商协议两段照摆：它接下来多半要建其中一样。没答出的那一段按角色判，不先摆出来再收回去。
+ * 供应商身上摆着「客户账户 0、公司主体 0」，读的人要先想一遍「这与它有关吗」。
+ */
+export function shownRelatedObjectSections(
+  states: Record<PanelRelatedObjectSection, OverviewSectionState<unknown>>,
+  roles: readonly string[],
+  ours: boolean,
+): PanelRelatedObjectSection[] {
+  const customer = roles.includes('CUSTOMER');
+  const supplier = roles.some((role) => role !== 'CUSTOMER');
+  const none = roles.length === 0 && !ours;
+  const expected: Record<PanelRelatedObjectSection, boolean> = {
+    accounts: customer || none,
+    agreements: supplier || none,
+    settlement: customer,
+    entities: ours,
+  };
+  return panelRelatedObjectSections.filter((section) => {
+    const state = states[section];
+    return expected[section] || (state.kind === 'answered' && state.rows.length > 0);
+  });
+}
+
 export type PanelRelatedStates = Record<'relationships' | PanelRelatedObjectSection, OverviewSectionState<unknown>>;
 
 /** 从概要跳进「关联」签时落在哪：某一段的段头，或合作关系表里的某一段（落到那一行并把它展开）。 */

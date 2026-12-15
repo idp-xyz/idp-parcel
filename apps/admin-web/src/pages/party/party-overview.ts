@@ -13,7 +13,6 @@ import type {
   SupplierAgreementRecord,
 } from './api';
 import { byInstant, byString } from './list-order';
-import { partyRoleLabels } from './presentation';
 import { ADDRESS_KEYWORD_PARAM, hashWithQueryValue } from '../../templates/address-query';
 import { policiesHash } from './commercial-policies-address';
 
@@ -71,36 +70,6 @@ export function relationshipsOfParty(
     (left, right) =>
       byInstant(right.effectiveStartsAt, left.effectiveStartsAt) || byString(left.relationshipId, right.relationshipId),
   );
-}
-
-export interface EffectiveRoles {
-  /** 本方作持有方、状态为已生效的关系里出现的角色码。 */
-  asHolder: string[];
-  /** 本方作相对方、状态为已生效的关系里出现的角色码。 */
-  asCounterparty: string[];
-}
-
-// 词表的键序就是 CONTEXT 列举角色的顺序；服务端新增一格时词表里没有它，排在后面原样保留，不归进某个已知角色。
-const roleOrder: readonly string[] = Object.keys(partyRoleLabels);
-
-function orderedRoles(roles: Iterable<string>): string[] {
-  const rank = (role: string) => {
-    const index = roleOrder.indexOf(role);
-    return index < 0 ? roleOrder.length : index;
-  };
-  return [...new Set(roles)].sort((left, right) => rank(left) - rank(right) || byString(left, right));
-}
-
-/**
- * 「它对我们是什么」的一行答案：只看关系册登记为已生效的关系。关系状态是登记进来的事实，不随装载时钟走，所以这里不拿
- * 有效区间去推「此刻是否有效」；候选、到期、撤销、替代的关系照旧列在关系段里，只是不进这行摘要。
- */
-export function effectiveRolesOf(views: readonly PartyRelationshipView[]): EffectiveRoles {
-  const effective = views.filter((view) => view.status === 'EFFECTIVE');
-  return {
-    asHolder: orderedRoles(effective.filter((view) => view.side === 'HOLDER').map((view) => view.role)),
-    asCounterparty: orderedRoles(effective.filter((view) => view.side === 'COUNTERPARTY').map((view) => view.role)),
-  };
 }
 
 const byObjectVersion = (

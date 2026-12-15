@@ -42,6 +42,8 @@ import {
   businessPartyObjectHash,
   businessPartyRegisters,
   deactivationPresetOf,
+  relationshipsOfPartyIn,
+  withoutRelationshipsOfParty,
   identityEditHash,
   identityEditRequested,
   isRegisterPageBook,
@@ -137,12 +139,12 @@ import { entryHint } from '../operator-grants';
 const info = moduleInfoById['business-parties'];
 
 /**
- * 本页三个视图。身份册与关系册分册而不并表，理由见 BusinessPartiesPage 头注。「我方关联」不是第三本登记册，是以我方公司为
+ * 本页三个视图。身份册与关系册分册而不并表，理由见 BusinessPartiesPage 头注。「我方公司」不是第三本登记册，是以我方公司为
  * 主体把关系册重新组合一遍（our-company-network.ts，票 business-party-relationship-graph/02）。
  */
 type Book = 'identities' | 'relationships' | 'network';
 
-// 「我方关联」的行从哪来：往来单位读口按类别「我方公司」筛出的那一问（our-company-network.ts 文件头）。写成模块级函数：取数层
+// 「我方公司」的行从哪来：往来单位读口按类别「我方公司」筛出的那一问（our-company-network.ts 文件头）。写成模块级函数：取数层
 // 按读函数本身认缓存（register-list.ts）。
 const listOurCompanies = () => listBusinessParties({ filters: { categories: [ourCompanyCategory] } });
 
@@ -415,14 +417,14 @@ const registerHeadings: Record<RegisterPageBook, { title: string; subtitle: stri
 const registerReturnLabels: Record<Book, string> = {
   identities: '返回名录',
   relationships: '返回合作关系',
-  network: '返回我方关联',
+  network: '返回我方公司',
 };
 
 // 列表视图里就地开着的表单有没提交的输入、又要被收掉时问的那句话。
 const rosterDraftDiscardNote = '有内容还没有保存，离开名录后填写的内容不会保留。';
 const relationshipFormDiscardNote = '合作关系登记还没有保存，离开后填写的内容不会保留。';
 
-/** 「我方关联」一行里按角色的段数：「客户 2 · 承运商代理 1」；关系册没答出显「—」，不拿 0 冒充「没有」。 */
+/** 「我方公司」一行里按角色的段数：「客户 2 · 承运商代理 1」；关系册没答出显「—」，不拿 0 冒充「没有」。 */
 function roleCountsText(counts: readonly RoleCount[], answered: boolean): string {
   if (!answered) return '—';
   if (counts.length === 0) return '—';
@@ -431,7 +433,7 @@ function roleCountsText(counts: readonly RoleCount[], answered: boolean): string
 
 /**
  * 整页登记视图里的两张表单：往来单位与停用（ADR-0085，票 admin-write-faces/02 切片 02c；自票 admin-web-group-legal-entities/10
- * 起各册都是逐字段表单，ADR-0101 决定八自裁，JSON 快照签降为各表单底部的折叠区）。合作关系那一册的表单不在这里：它摆在
+ * 起各册都是逐字段表单，ADR-0101 决定八自裁）。合作关系那一册的表单不在这里：它摆在
  * 合作关系视图里、表的上方（票 business-party-redesign/11）。
  *
  * 停用这一本摆在本页，理由是本页读得见它刚写进去的那两件：停用每项必填 basis，而三个身份读面里只有身份本体册把
@@ -603,7 +605,7 @@ function registerTotalOf<Body extends { page: CataloguePage }>(answer: ApiResult
  * 按时点导出、关系状态是登记进来的事实，所以分册而不是并表。
  *
  * 版式（票 business-party-redesign/02）：页头一行——页名、一句说明、刷新与登记入口；下面一行视图签——单位名录、合作关系、
- * 我方关联，签上带各自的总数，右端是待办（几段合作关系待确认、几家单位尚未生效，点了带着筛选跳过去）；再下面是各视图自己的
+ * 我方公司，签上带各自的总数，右端是待办（几段合作关系待确认、几家单位尚未生效，点了带着筛选跳过去）；再下面是各视图自己的
  * 工具条、表与表底翻页条（PartyWorkbench.tsx）。页头与视图签三个视图共用、换视图不重挂；各视图的检索、筛选、排序与选中行
  * 都挂在页面上，换视图再换回来还在。表头点排序、单击行在右栏开详情、详情栏「更多」或对象地址开整页对象标签、
  * ↑/↓ 换行 Esc 收栏 `/` 检索。
@@ -611,7 +613,7 @@ function registerTotalOf<Body extends { page: CataloguePage }>(answer: ApiResult
  * 名录的右栏是主从分栏（票 business-party-redesign/03，PartyRoster.tsx）：选中一家之后表换成左边一条定宽的名录栏——栏头
  * （页名、刷新、写入口）、视图签、检索与类型和状态两个下拉、一行两句的名单、栏底翻页——右边整块是这一家的详情，页头与整行的
  * 视图签这时不摆。选中的那家不在当前这一页上（翻了页、换了条件）右栏照旧显它，名录栏不为它跳页（party-roster.ts 的
- * selectedPartyRowOf）。「我方关联」选中一家也是同一种分栏（票 business-party-redesign/04）：左边是我方公司的名录栏，右边是这家
+ * selectedPartyRowOf）。「我方公司」选中一家也是同一种分栏（票 business-party-redesign/04）：左边是我方公司的名录栏，右边是这家
  * 公司的关系图与按角色的汇总。合作关系视图的右栏仍在表里对半开、可拖宽——一段关系要与它上下的几段比着看，表留着。
  *
  * 两册的读口都在 ADR-0144 下（票 catalogue-read-pagination-rollout/11、14）：检索词、状态、角色与表头排序下推
@@ -636,9 +638,9 @@ export function BusinessPartiesPage() {
   const parties = useRegisterList(listBusinessParties);
   const relationships = useRegisterList(listPartyRelationships);
   // 法人册还读着，但不为推类型：对象页与右栏据它收起资料入口（partiesPinnedByLegalEntities），名录的「注册地」取公司主体登的那
-  // 一份，「我方关联」列出钉着每家公司的公司主体编号。读不到时这几处各自缺一格，列表照常。
+  // 一份，「我方公司」列出钉着每家公司的公司主体编号。读不到时这几处各自缺一格，列表照常。
   const entities = useRegisterList(listGroupLegalEntities);
-  // 「我方关联」的行：往来单位读口按类别「我方公司」筛出的那一问（our-company-network.ts 文件头）。
+  // 「我方公司」的行：往来单位读口按类别「我方公司」筛出的那一问（our-company-network.ts 文件头）。
   const ourCompanyParties = useRegisterList(listOurCompanies);
   // 页名下的「集团」是 ADR-0003 三级边界的第一级，即本会话绑定的租户；答不出就不显，不拿列表行上的 tenantId 顶。
   const boundTenant = useBoundTenant();
@@ -772,8 +774,8 @@ export function BusinessPartiesPage() {
     pageRef.current?.querySelector<HTMLElement>(`[data-view-tab="${book}"]`)?.focus();
   }, [book]);
   // 关系册的列表状态。检索留在页内、不进地址：地址上的 `?q=` 归身份这一册，停用入口与引用链接定位的是它。
-  // 这几格与「我方关联」的两格同样按标签保留（票 business-party-redesign/13）。选中的只记标识、不记行：右栏显哪一行每次都从
-  // 当前读到的行里认（合作关系是这一页上的行，我方关联是法人册与关系册组合出来的行），重挂之后读回来的册上没有它、或被
+  // 这几格与「我方公司」的两格同样按标签保留（票 business-party-redesign/13）。选中的只记标识、不记行：右栏显哪一行每次都从
+  // 当前读到的行里认（合作关系是这一页上的行，我方公司是法人册与关系册组合出来的行），重挂之后读回来的册上没有它、或被
   // 筛掉了，右栏就不开——不会拿一行没有重读过的旧样子接着显，所以不必像名录那样另记一行再标「可能已经变了」。
   // 翻到第几页不保留：重挂即重读，游标从第一页起。
   const [relationshipSearch, setRelationshipSearch] = useTabViewState('business-parties.relationships.search', '');
@@ -782,7 +784,7 @@ export function BusinessPartiesPage() {
   const [attentionOnly, setAttentionOnly] = useTabViewState('business-parties.relationships.attention-only', false);
   const [relationshipSort, setRelationshipSort] = useTabViewState<WorkbenchSort>('business-parties.relationships.sort', defaultPartyRelationshipSort);
   const [selectedRelationship, setSelectedRelationship] = useTabViewState<string | null>('business-parties.relationships.selected', null);
-  // 「我方关联」一册：检索只在手上这几行里找（our-company-network.ts 的 matchesOurCompanySearch）。
+  // 「我方公司」一册：检索只在手上这几行里找（our-company-network.ts 的 matchesOurCompanySearch）。
   const [networkSearch, setNetworkSearch] = useTabViewState('business-parties.network.search', '');
   const [selectedOurCompany, setSelectedOurCompany] = useTabViewState<string | null>('business-parties.network.selected', null);
   // 右栏刚收起的那一家：这一视图从主从分栏收回成表时把焦点落回它那一行，做法同名录的 closedParty。
@@ -791,8 +793,8 @@ export function BusinessPartiesPage() {
     closedOurCompany.current = key === null ? selectedOurCompany : null;
     setSelectedOurCompany(key);
   };
-  // 切到合作关系视图、按这家单位的编码检索，看它名下的关系；给了角色就连角色一起筛（「我方关联」右栏按角色的汇总）。名录右栏
-  // （概要与「关联」签的「在「合作关系」里看全部」、关系图的合成节点）与「我方关联」右栏（合成节点、「已结束」那句、段头的
+  // 切到合作关系视图、按这家单位的编码检索，看它名下的关系；给了角色就连角色一起筛（「我方公司」右栏按角色的汇总）。名录右栏
+  // （概要与「关联」签的「在「合作关系」里看全部」、关系图的合成节点）与「我方公司」右栏（合成节点、「已结束」那句、段头的
   // 「看全部」）都从这里去。
   const showRelationshipsOf = (partyId: string, relationshipRole: PartyRelationshipRoleFilter = 'ALL') => {
     setBook('relationships');
@@ -816,7 +818,14 @@ export function BusinessPartiesPage() {
   // 地址是位置的唯一权威。停用预填读到就收下并从地址去掉（理由见 withoutDeactivationPreset），之后视图按去掉后的地址判。
   // 只读本标签名下的地址（useOwnAddressChange）：藏着的这一页若也读，会把别的标签地址上的预填剥掉。
   const readAddress = () => {
-    const current = window.location.hash;
+    let current = window.location.hash;
+    // 对象页送来的「看这家单位名下的全部合作关系」（relationshipsOfPartyHash）：切过去、筛上，用过就从地址里去掉。
+    const relationshipsOf = relationshipsOfPartyIn(current);
+    if (relationshipsOf !== null) {
+      showRelationshipsOf(relationshipsOf);
+      current = withoutRelationshipsOfParty(current);
+      window.history.replaceState(window.history.state, '', current);
+    }
     const next = deactivationPresetOf(current);
     if (next === null) {
       setHash(current);
@@ -984,7 +993,7 @@ export function BusinessPartiesPage() {
   );
   const entityCountries = useMemo(() => partyRegistrationCountriesOf(knownEntities), [knownEntities]);
   // 合作关系册不带条件的那一页若已是整册就交出它的行（complete-register.ts）：「待查」是页面在到手的行上筛的，整册到手才筛得准；
-  // 「我方关联」按角色分的段数也从这一页数，不是整册就在页上写明。
+  // 「我方公司」按角色分的段数也从这一页数，不是整册就在页上写明。
   const completeRelationships = completeRegisterRows(
     relationships.answer?.kind === 'outcome' ? relationships.answer.body : null,
     (body) => body.relationships,
@@ -995,7 +1004,7 @@ export function BusinessPartiesPage() {
   const wholeServices = facetCountsOf(partyFacets, 'serviceCategories');
   const wholePartyStatus = facetCountsOf(partyFacets, 'status');
   const wholeRelationshipStatus = facetCountsOf(relationships.answer?.kind === 'outcome' ? relationships.answer.body.facets : null, 'status');
-  // 「我方关联」的行是往来单位读口（按类别筛出的我方公司）、法人册与关系册组合出来的，这几问重读时旧答案照旧留着（register-list.ts），表本来就不闪；这里只定要不要照
+  // 「我方公司」的行是往来单位读口（按类别筛出的我方公司）、法人册与关系册组合出来的，这几问重读时旧答案照旧留着（register-list.ts），表本来就不闪；这里只定要不要照
   // 另两个视图那样把「在重读」显出来（票 business-party-redesign/06）。本页挂上来之后的头一轮重读不显：那是取数层见答案过了
   // 新鲜期自己发的，行还是刚才那些，这时把行按住，人一回到这张标签就点的那一下会落空。都静下来过一次之后的重读——刷新钮、
   // 登记之后——才显。
@@ -1034,6 +1043,7 @@ export function BusinessPartiesPage() {
         onExitProfileEdit={exitProfileEdit}
         ours={entities.answer == null ? null : pinnedParties.has(view.partyId)}
         roles={row === null ? [] : partyRolesOf(row)}
+        tileKindOf={tileKindOf}
       />
     );
   }
@@ -1097,7 +1107,7 @@ export function BusinessPartiesPage() {
   // 名录选中了一家、又读得到它那一行，就摆主从分栏（PartyRoster.tsx）：页头与整行的视图签让出来，右栏从页面顶到底。这里只看
   // 不带条件的那一页与记着的那一行；当前这一页上的行挂在视图里面，由 SelectedPartyMemory 报上来。
   const partySplit = book === 'identities' && selectedPartyRowOf(selectedParty, [], knownParties, rememberedParty) !== null;
-  // 「我方关联」同理（票 business-party-redesign/04）：选中的那家还在手上的行里，就摆同一种主从分栏——左边是我方公司的名录栏，
+  // 「我方公司」同理（票 business-party-redesign/04）：选中的那家还在手上的行里，就摆同一种主从分栏——左边是我方公司的名录栏，
   // 右边是这家公司。这一视图的行是从法人册与关系册组合出来的，都在手上，不必另记一行。
   const networkDetailRow =
     book === 'network' && selectedOurCompany !== null ? (networkRows.find((row) => row.partyId === selectedOurCompany) ?? null) : null;
@@ -1176,7 +1186,7 @@ export function BusinessPartiesPage() {
   const viewTabs: ViewTab<Book>[] = [
     { id: 'identities', label: '单位名录', count: partyTotal },
     { id: 'relationships', label: '合作关系', count: relationshipTotal },
-    { id: 'network', label: '我方关联', count: knownOurCompanies !== null ? networkRows.length : null },
+    { id: 'network', label: '我方公司', count: knownOurCompanies !== null ? networkRows.length : null },
   ];
 
   // 视图签右端的待办：为零或数不出就不出现；点了带着对应的状态筛选落到那个视图，别的筛选清掉——留着的话落过去可能一行都没有。
@@ -1871,7 +1881,7 @@ export function BusinessPartiesPage() {
                       }
                     : undefined
                 }
-                // 「建立合作关系」的表单摆在这里：表的上方、同一个滚动区里。没有本方，两方都选；JSON 快照的折叠区随它带着。
+                // 「建立合作关系」的表单摆在这里：表的上方、同一个滚动区里。没有本方，两方都选。
                 // 表单开头的那段说明摆在段头上、跟在标题后面：表单每矮一行，下面的表就多露一行。
                 aboveRows={
                   registeringRelationship ? (
@@ -1896,7 +1906,6 @@ export function BusinessPartiesPage() {
                           onRegistered={onRelationshipRegistered}
                           onUnsavedChange={reportUnsaved['party-relationship']}
                           onCancel={() => afterDiscardingDrafts(leaveRegister)}
-                          snapshotJson
                           introHidden
                         />
                       </div>

@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Landmark, MapPin, Receipt, Truck, UserPlus } from 'lucide-react';
+import { FileText, Landmark, MapPin, Receipt, Truck } from 'lucide-react';
 import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
-import { statusToneBanner, statusToneText } from '../../components/status-tone';
 import { RegistrationAnswerNote } from '../../components/registration';
 import { moduleInfoById } from '../../navigation';
 import { useAnswer, type AnswerQuery } from '../../query/answers';
@@ -28,19 +27,13 @@ import {
   businessPartyProfilePayloadOf,
   businessPartyProfileStateOf,
   businessPartyProfileUpdateBasisOf,
-  customerLacksContacts,
-  customerWithoutContactsLine,
   effectiveBusinessPartyProfile,
   firstBusinessPartyProfileBasis,
-  profileContactsEmptyNoteOf,
-  profileSummaryEmptyNoteOf,
   profileVersionsEmptyNoteOf,
   serviceCategoriesGroup,
   suggestedBusinessPartyProfileRevision,
   type BusinessPartyProfileDraft,
 } from './business-party-profile';
-import { LegalEntityBankAccountsTable } from './LegalEntityProfileContent';
-import { LegalEntityContactCards } from './LegalEntityContactCards';
 import { FieldAnchor, LegalEntityProfileFields } from './LegalEntityProfileFields';
 import { AddRowButton, RemoveIconButton } from './ProfileFormRow';
 import {
@@ -71,8 +64,9 @@ import {
 import { Field, Problems, fieldLabel, useLoaded } from './PublicationFormFields';
 import { advancedGroupOpen } from './registration-form';
 
-// 往来单位资料（ADR-0369）在对象页上的几块：读出、联系人、版本清单与「更新资料」编辑态。资料的形状与法人资料相同，读出的小组件、
-// 字段组件与收款账户表、联系人卡都借法人资料那一套；这里只摆往来单位自己的卡：其他语言名称并进地址卡，没有法定代表人。
+// 往来单位资料（ADR-0369）的几件：各张卡里的读出格（名录右栏与对象页共用，卡框在 BusinessPartyPanelSummary.tsx）、版本清单与
+// 「更新资料」编辑态。资料的形状与法人资料相同，读出的小组件与字段组件都借法人资料那一套；这里只摆往来单位自己的：其他语言
+// 名称并进地址卡，没有法定代表人。
 
 const info = moduleInfoById['business-parties'];
 const kind = 'business-party-profile';
@@ -108,14 +102,12 @@ export function effectiveProfileOf(
 }
 
 /**
- * 我方公司的往来单位在资料位置上的那句话：它的资料登在公司主体上（ADR-0369 决定二）。对象页摆成一句；工作台右栏的说明卡
- * 把冒号前后分成标题与正文，两处是同一句话。
+ * 我方公司的往来单位在资料位置上的那句话：它的资料登在公司主体上（ADR-0369 决定二）。概要的说明卡把它分成标题与正文。
  */
 export const ourCompanyProfileNoteParts = {
   title: '这是我方公司的往来单位',
   line: '联系人、地址、税号与收款账户登在公司主体的资料上。',
 };
-export const ourCompanyProfileNote = `${ourCompanyProfileNoteParts.title}：${ourCompanyProfileNoteParts.line}`;
 
 /**
  * 资料空着时的那一块：说清空在哪、下一步去哪。有写授予的给「更新资料」——描边按钮：页头已有一枚实心的主动作，两枚实心会抢；
@@ -164,76 +156,6 @@ export function BusinessPartyServiceCategories({ record }: { record: Pick<Busine
       {codes.map((code) => (
         <PartyServiceTag key={code} code={code} />
       ))}
-    </div>
-  );
-}
-
-/** 「概要」里的资料读出：服务类型、名称与地址、税务与开票、收款账户几张卡。联系人有自己的分区。 */
-export function BusinessPartyProfileReadout({
-  partyId,
-  query,
-  registrationCountry,
-  roles = [],
-  takesRevisions,
-  onUpdate,
-}: {
-  partyId: string;
-  query: AnswerQuery<BusinessPartyProfileRevisionListResponseBody>;
-  /** 往来单位登记的注册国家：监管登记号的类型名按它查，没有按注册地址国家。 */
-  registrationCountry?: string;
-  /** 这家单位此刻持有的角色；是客户而缺联系人时提示一句（customerLacksContacts）。 */
-  roles?: readonly string[];
-  /**
-   * 这家单位还收不收新的一版资料（identity-write-entries.ts 的 identityTakesRevisions）。不收时空状态的去处换一句说明，客户缺
-   * 联系人的那句建议也不提——登不了的事不建议。
-   */
-  takesRevisions: boolean;
-  /** 空状态与提示里的「更新资料」；不给就不摆按钮（查看者、登过停用的单位）。 */
-  onUpdate?: () => void;
-}) {
-  const state = businessPartyProfileStateOf(query.answer, partyId);
-  if (state.kind === 'note') return <p className="type-value leading-6 text-idpxyz-breadcrumb">{state.text}</p>;
-  if (state.kind === 'empty') {
-    return <ProfileEmptyState {...profileSummaryEmptyNoteOf(state.scheduled, roles, takesRevisions)} onUpdate={onUpdate} />;
-  }
-  const record = state.record;
-  const bankAccounts = record.bankAccounts ?? [];
-  return (
-    <div className="legal-entity-profile-readout flex flex-col gap-3">
-      {takesRevisions && customerLacksContacts(roles, record) ? (
-        <div className={`flex items-center gap-2 rounded border px-3 py-2 type-body ${statusToneBanner.info}`}>
-          <UserPlus className={`h-3.5 w-3.5 shrink-0 ${statusToneText.info}`} aria-hidden="true" />
-          <span className="min-w-0 flex-1 leading-5">{customerWithoutContactsLine}</span>
-          {onUpdate ? (
-            <Button size="sm" variant="outline" className="h-7 shrink-0 type-body" onClick={onUpdate}>
-              更新资料
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {/* 左边这家单位是谁、在哪，右边钱怎么走；宽屏上两摞并排、各自往下排，窄了叠成一列（与公司资料读出同一个断点）。 */}
-      <ProfileCardColumns
-        left={
-          <ProfileReadoutCard icon={MapPin} title="名称与地址">
-            <BusinessPartyNamesAndAddresses record={record} />
-          </ProfileReadoutCard>
-        }
-        right={
-          <>
-            {showsServiceCategories(record, roles) ? (
-              <ProfileReadoutCard icon={Truck} title={serviceCategoriesGroup} extra={serviceCategoriesExtra}>
-                <BusinessPartyServiceCategories record={record} />
-              </ProfileReadoutCard>
-            ) : null}
-            <ProfileReadoutCard icon={Receipt} title="税务与开票">
-              <BusinessPartyTaxAndInvoicing record={record} registrationCountry={registrationCountry} />
-            </ProfileReadoutCard>
-            <ProfileReadoutCard icon={Landmark} title="收款账户" extra={bankAccounts.length ? `${bankAccounts.length} 个` : undefined}>
-              <LegalEntityBankAccountsTable accounts={bankAccounts} />
-            </ProfileReadoutCard>
-          </>
-        }
-      />
     </div>
   );
 }
@@ -350,26 +272,6 @@ export function BusinessPartyTaxAndInvoicing({
       />
     </ProfileReadoutGrid>
   );
-}
-
-/** 「联系人」分区：此刻有效那一版的联系人卡；没有资料或资料里没有联系人时是空状态。 */
-export function BusinessPartyContactsReadout({
-  partyId,
-  query,
-  takesRevisions,
-  onUpdate,
-}: {
-  partyId: string;
-  query: AnswerQuery<BusinessPartyProfileRevisionListResponseBody>;
-  /** 同 BusinessPartyProfileReadout 的那一格：不收新的一版资料时，空状态的去处换一句说明。 */
-  takesRevisions: boolean;
-  onUpdate?: () => void;
-}) {
-  const state = businessPartyProfileStateOf(query.answer, partyId);
-  if (state.kind === 'note') return <p className="type-value leading-6 text-idpxyz-breadcrumb">{state.text}</p>;
-  const contacts = state.kind === 'present' ? state.record.contacts : [];
-  if (contacts.length === 0) return <ProfileEmptyState {...profileContactsEmptyNoteOf(state, takesRevisions)} onUpdate={onUpdate} />;
-  return <LegalEntityContactCards contacts={contacts} />;
 }
 
 /** 「资料版本」分区：全部已登记的版本，从新到旧；此刻有效的那一版标「当前」，未到生效时间的标「未生效」。 */

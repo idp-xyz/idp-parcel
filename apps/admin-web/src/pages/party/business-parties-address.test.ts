@@ -12,7 +12,10 @@ import {
   registerPageBooks,
   registerViewHash,
   listAfterRegistrationHash,
+  relationshipsOfPartyHash,
+  relationshipsOfPartyIn,
   withoutDeactivationPreset,
+  withoutRelationshipsOfParty,
 } from './business-parties-address';
 
 // 本文件钉的是 hash 是位置的唯一权威：列表、三本册的登记视图与对象页都从地址判出，停用深链落到停用册，预填用过即从地址去掉。
@@ -112,4 +115,17 @@ test('对象页「更正名称」的编辑态住在查询串上', () => {
   equal(identityEditHash('#/business-parties/SYN-P-01', true), '#/business-parties/SYN-P-01?edit=identity');
   equal(identityEditHash('#/business-parties/SYN-P-01?edit=identity', false), '#/business-parties/SYN-P-01');
   deepEqual(businessPartiesViewOf('#/business-parties/SYN-P-01?edit=identity'), { kind: 'object', partyId: 'SYN-P-01' });
+});
+
+// Covers: 对象页送人去名录看「这家单位名下的全部合作关系」——地址落在列表（不是对象页、不是登记视图），带着那一家的编码，
+// 编码里的保留字符照样读得回来；用过从地址去掉时别的键原样留着；没带或是空白都当没带。
+test('看某家单位名下全部合作关系的深链：落在列表、读得回、用过即去', () => {
+  const id = 'SYN-PARTY/甲?&=01';
+  const hash = relationshipsOfPartyHash(id);
+  deepEqual(businessPartiesViewOf(hash), { kind: 'list' });
+  equal(relationshipsOfPartyIn(hash), id);
+  equal(withoutRelationshipsOfParty(hash), '#/business-parties');
+  equal(withoutRelationshipsOfParty('#/business-parties?q=SYN&relationships-of=SYN-PARTY-01'), '#/business-parties?q=SYN');
+  equal(relationshipsOfPartyIn('#/business-parties'), null);
+  equal(relationshipsOfPartyIn('#/business-parties?relationships-of=%20'), null);
 });

@@ -137,7 +137,7 @@ const referencesText = (rows: readonly PartyExternalReferenceRow[]) =>
   [...rows].map((row) => `${[row.system, row.purpose].filter(Boolean).join(' · ')} ${row.code}`.trim()).sort().join('；');
 
 /**
- * 「更正登记信息」保存前核对的那几行：名称、注册国家 / 地区、注册号、外部系统编码，只列有改动的。
+ * 「更正名称与注册号」保存前核对的那几行：名称、注册国家 / 地区、注册号、外部系统编码，只列有改动的。
  * 号与编码各折成一段文字比，与录入次序无关，没填的空行不算——与 identificationChanged 判「有没有改动」同一个口径。码照原样列
  * （国家码、类型码），列的是将要送上去的值。
  */
@@ -161,11 +161,19 @@ export function identityCorrectionChanges(
 }
 
 /**
- * 「更正登记信息」保存时来源单据的自动写法（与资料更新同一条产品策略：按改动自动写，人可以改成单据号）：点出改了哪几格。
+ * 「更正」那一项在菜单与编辑态上的叫法：说它改的是哪几格——名称与注册号——人不必先知道这几格登在哪一本册子上。我方公司的
+ * 注册号登在公司主体上，这里只改名称。
+ */
+export function identityCorrectionActionLabel(ours: boolean): string {
+  return ours ? '更正名称' : '更正名称与注册号';
+}
+
+/**
+ * 「更正名称与注册号」保存时来源单据的自动写法（与资料更新同一条产品策略：按改动自动写，人可以改成单据号）：点出改了哪几格。
  * 来源单据是一行字，改前改后的值在保存前的核对表与登记记录里。
  */
 export function identityCorrectionBasisOf(changes: readonly IdentityCorrectionChange[]): string {
-  return changes.length === 0 ? '更正登记信息' : `更正登记信息：${changes.map((change) => change.field).join('、')}`;
+  return changes.length === 0 ? '更正' : `更正：${changes.map((change) => change.field).join('、')}`;
 }
 
 /** 表单认领的 JSON 路径；一项一批，下标固定 0。 */

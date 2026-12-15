@@ -176,7 +176,7 @@ test('识别信息的预填与改动判读', () => {
   equal(registeredNumbersChanged({}, draft({ registrationCountry: 'CN', lifetimeNumbers: [{ typeCode: 'A', number: '1' }] })), false);
 });
 
-// Covers: 「更正登记信息」保存前核对的那几行（票 business-party-redesign/11）——预填后不动一行都没有；号与编码按内容比、与次序
+// Covers: 「更正名称与注册号」保存前核对的那几行（票 business-party-redesign/11）——预填后不动一行都没有；号与编码按内容比、与次序
 // 无关，没填的空行不算；改了的只列改了的那几格，值是将要送上去的（去首尾空白）。
 test('identityCorrectionChanges 只列有改动的格', () => {
   const row = {
@@ -205,6 +205,6 @@ test('identityCorrectionChanges 只列有改动的格', () => {
     { field: '外部系统编码', before: 'ERP · CUSTOMER C-1', after: '' },
   ]);
   // 来源单据的自动写法点出改了哪几格；没有改动时只有那半句。
-  equal(identityCorrectionBasisOf(identityCorrectionChanges(row, '合成代理七号', corrected)), '更正登记信息：名称、注册号、外部系统编码');
-  equal(identityCorrectionBasisOf([]), '更正登记信息');
+  equal(identityCorrectionBasisOf(identityCorrectionChanges(row, '合成代理七号', corrected)), '更正：名称、注册号、外部系统编码');
+  equal(identityCorrectionBasisOf([]), '更正');
 });

@@ -81,7 +81,7 @@ function groupNode(side: string, role: string, views: readonly PartyRelationship
   };
 }
 
-/** 合成的门槛。缺省照上面两个常量；地方更大的视图（「我方关联」的右栏）可以放宽一些。 */
+/** 合成的门槛。缺省照上面两个常量；地方更大的视图（「我方公司」的右栏）可以放宽一些。 */
 export interface RelationshipGraphLimits {
   role: number;
   column: number;

@@ -114,8 +114,8 @@ export function PartyRelationshipEndActions({
           <div className="type-body text-idpxyz-breadcrumb">
             <p>
               {open === 'revocation'
-                ? '撤销即时结束这段关系：终止修订一落册，它就不再支持新的商业决定。时刻不得晚于此刻。'
-                : '登记这段关系已到期：到期时刻不早于有效区间终点，也不晚于此刻；终点未到的关系由服务端拒。'}
+                ? '撤销会立即结束这段关系，之后不能再按它办新业务。撤销时间不能晚于现在。'
+                : '登记这段关系已经到期。到期时间不能早于它的结束时间，也不能晚于现在；结束时间还没到的不能登记到期。'}
             </p>
             <TechnicalDetails
               rows={[
@@ -124,17 +124,17 @@ export function PartyRelationshipEndActions({
               ]}
             />
           </div>
-          <Field label={`${partyRelationshipEndingActionLabels[open]}依据 *`} path="basis" problems={problems}>
+          <Field label="来源单据 *" path="basis" problems={problems}>
             <Input
               value={draft.basis}
               readOnly={locked}
               className="font-mono type-value"
-              placeholder={`${partyRelationshipEndingActionLabels[open]}依据引用`}
+              placeholder={`凭哪张单据${partyRelationshipEndingActionLabels[open]}，例如邮件、审批单号`}
               onChange={(event) => setDraft((current) => ({ ...current, basis: event.target.value }))}
             />
           </Field>
           <WallTimeField
-            label={`${open === 'revocation' ? '撤销' : '到期'}时刻 *`}
+            label={`${partyRelationshipEndingActionLabels[open]}时间 *`}
             path="at"
             problems={problems}
             value={draft.at}

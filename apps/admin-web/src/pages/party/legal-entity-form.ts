@@ -312,7 +312,8 @@ export function identityTypeOptions(
     .filter((type) => type.layer === 'IDENTITY' && type.countryCode === code)
     .map((type) => ({
       value: type.typeCode,
-      label: `${type.typeCode} · ${type.typeName}${type.deactivatedAt !== undefined ? '（已停用）' : ''}`,
+      // 名称在前、类型码在后：格窄时截掉的是码，人认的那个名称留着。
+      label: `${type.typeName}${type.deactivatedAt !== undefined ? '（已停用）' : ''} · ${type.typeCode}`,
     }));
 }
 

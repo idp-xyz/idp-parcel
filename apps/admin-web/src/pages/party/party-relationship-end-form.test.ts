@@ -49,7 +49,7 @@ test('只有已生效的关系开得了两个动作，开不了时按状态词�
   ok(!candidate.available && candidate.reason.includes('待确认') && candidate.reason.includes('到期'));
 });
 
-test('到期另要区间有终点：开区间的关系无期可到，指去撤销', () => {
+test('到期另要关系填了结束时间：没填的不会到期，那句话指去撤销', () => {
   const open = endingAvailability(row(), 'expiration');
   ok(!open.available && open.reason.includes('撤销'));
   deepEqual(endingAvailability(row({ effectiveEndsAt: '2026-06-01T00:00:00Z' }), 'expiration'), { available: true });

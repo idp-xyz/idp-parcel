@@ -18,7 +18,7 @@ import { PartyTile, partyRoleTileKind } from './party-role-visuals';
 import { labelOf, partyRoleLabels } from './presentation';
 import { usePartyRelationships } from './use-party-relationships';
 
-// 「我方关联」一册的右栏（票 business-party-relationship-graph/02 立；外框与两张汇总自票 business-party-redesign/04）：以选中的
+// 「我方公司」一册的右栏（票 business-party-relationship-graph/02 立；外框与两张汇总自票 business-party-redesign/04）：以选中的
 // 那家我方公司为中心。头区与往来单位右栏同一种排法——图标块、名称与状态、类型标签，右端是去处与关闭，下面一行事实；正文通栏
 // 三段，段头是带底色的窄带（BusinessPartyPanelParts.tsx 的 PanelBand）：关系图，再按「谁对它担任角色」「它对谁担任角色」
 // 各一张按角色的汇总，每行点了去合作关系视图看这家公司的这一类关系。

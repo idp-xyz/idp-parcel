@@ -6,6 +6,7 @@ import type { BusinessPartyRecord, PartyRelationshipRecord, BusinessPartyListRes
 import { businessPartyObjectHash } from './business-parties-address';
 import { labelOf, partyNameUnknownNote, partyRoleLabels, partyTypeFallbackLabel, relationshipStatusLabels } from './presentation';
 import { ourCompanyLabel } from './business-party-list';
+import { identityCorrectionActionLabel } from './business-party-form';
 import { partyRelationshipNeedsAttention } from './party-relationship-list';
 import { Instant, useCopyToClipboard } from './detail-primitives';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -42,28 +43,13 @@ export function BusinessPartyTypeTags({ ours, roles }: { ours: boolean; roles: r
   );
 }
 
-/** 这一行要不要摆横幅：停用了。参与方册是名称的来源，没有「待补」可报。 */
-export function businessPartyHasBanners(row: BusinessPartyRecord): boolean {
-  return row.deactivatedAt !== undefined;
-}
-
-/** 停用那一句：从哪一刻起、依据哪张单据。对象页的横幅与工作台右栏概要上方的提示条各套各的框，话只在这里写一遍。 */
+/** 停用那一句：从哪一刻起、依据哪张单据。摆在概要顶上的提示条里（BusinessPartyPanelSummary.tsx）。 */
 export function BusinessPartyDeactivationNote({ deactivatedAt, deactivationBasis }: { deactivatedAt: string; deactivationBasis?: string }) {
   return (
     <span>
       自 <Instant value={deactivatedAt} /> 起停用，新的业务不再找它
       {deactivationBasis ? ` — 来源单据 ${deactivationBasis}` : ''}
     </span>
-  );
-}
-
-export function BusinessPartyBanners({ row }: { row: BusinessPartyRecord }) {
-  if (!row.deactivatedAt) return null;
-  return (
-    <div className={`flex items-center gap-2 rounded border px-2.5 py-1.5 type-body ${statusToneBanner.danger}`}>
-      <Ban className={`h-3.5 w-3.5 shrink-0 ${statusToneText.danger}`} aria-hidden="true" />
-      <BusinessPartyDeactivationNote deactivatedAt={row.deactivatedAt} deactivationBasis={row.deactivationBasis} />
-    </div>
   );
 }
 
@@ -79,6 +65,7 @@ export function BusinessPartyMoreMenu({
   liveRelationships = null,
   onOpenObjectPage,
   onCorrectIdentity,
+  ours = false,
   onChanged,
 }: {
   row: BusinessPartyRecord;
@@ -88,10 +75,12 @@ export function BusinessPartyMoreMenu({
   liveRelationships?: number | null;
   onOpenObjectPage?: () => void;
   /**
-   * 去「更正登记信息」的编辑态。只有详情栏给：对象页的页头自己摆着这一枚按钮，菜单里不再重复。摆不摆照对象页那一枚的规则——
-   * 有写授予、这个身份还收新修订就摆（identityTakesRevisions），我方公司也摆（改的是名称，注册号那几格表单自己不摆）。
+   * 去「更正名称与注册号」的编辑态；详情栏与对象页都给，这一项只在菜单里。有写授予、这个身份还收新修订就摆
+   * （identityTakesRevisions），我方公司也摆（改的是名称，注册号那几格表单自己不摆）。
    */
   onCorrectIdentity?: () => void;
+  /** 法人册上有公司主体钉着它：更正那一项只改名称，叫法随之（identityCorrectionActionLabel）。 */
+  ours?: boolean;
   /** 停用落册后回调；页面借它重取参与方册让「已停用」立刻可见。 */
   onChanged?: () => void;
 }) {
@@ -126,7 +115,7 @@ export function BusinessPartyMoreMenu({
       {canCorrect ? (
         <MenuItem onSelect={onCorrectIdentity}>
           <PencilLine className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-          更正登记信息…
+          {identityCorrectionActionLabel(ours)}…
         </MenuItem>
       ) : null}
       {canDeactivate ? <MenuSeparator /> : null}

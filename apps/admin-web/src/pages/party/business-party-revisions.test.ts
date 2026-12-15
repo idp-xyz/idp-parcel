@@ -48,8 +48,8 @@ test('每笔修订一项，停用那笔标出', () => {
     items.map((item) => item.id),
     ['r1', 'r2'],
   );
-  equal(items[0].title, 'r1');
-  equal(items[1].title, 'r2 · 已停用');
+  equal(items[0].title, '第 1 版');
+  equal(items[1].title, '第 2 版 · 已停用');
   deepEqual(
     items.map((item) => item.variant),
     ['default', 'warning'],
@@ -85,7 +85,7 @@ test('描述逐笔列依据、生效自、名称，停用两件只在停用那�
 // 一句话说，且那句话点名的是「参与方」不是「法人」——两册共用一份判读，注释句却不能共用一个主语。
 test('空修订链交回空项，注释句分得开「没有」与「没问到」且主语是参与方', () => {
   deepEqual(businessPartyRevisionTimeline([], tagged), []);
-  match(businessPartyRevisionHistoryNote(0), /没有这个参与方的修订/);
+  match(businessPartyRevisionHistoryNote(0), /没有这个往来单位的登记/);
   equal(/法人/.test(businessPartyRevisionHistoryNote(0)), false);
   match(businessPartyRevisionHistoryNote(1), /1 笔/);
   match(businessPartyRevisionHistoryNote(2), /2 笔/);
