@@ -1,3 +1,4 @@
+import { SystemVersionField } from './SystemVersionField';
 import { useState, type ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { accessRefusalTitle } from '../../auth/access-refusal';
@@ -337,14 +338,7 @@ function ShellFields({ draft, update, form, timeZone }: Omit<SectionProps, 'voca
             onChange={(event) => patch({ objectId: event.target.value })}
           />
         </Field>
-        <Field label="版本号 *" path="version" problems={form.problems}>
-          <Input
-            value={draft.version}
-            readOnly={form.locked}
-            className="font-mono type-value"
-            onChange={(event) => patch({ version: event.target.value })}
-          />
-        </Field>
+        <SystemVersionField />
         {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
         <div className="col-span-2">
           <ScopePicker

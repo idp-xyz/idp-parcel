@@ -27,3 +27,27 @@ export function readCommercialVersion<Record>(
 export function readVersionOf<Record>(answer: ApiResult<CommercialVersionReadBody<Record>> | null): Record | null {
   return answer?.kind === 'outcome' && answer.body.outcome === 'COMMERCIAL_VERSION_READ' ? answer.body.version : null;
 }
+
+/**
+ * 「这个对象下一版叫什么」的答复。版本号由系统排、不由人起：发布表单不摆版本号一格，照 `nextVersion` 送。排法只在服务端
+ * 一处，表单不自己数——目录是分页读的，只看一页会把已有的号再排一次。还没有任何一版的对象答它的第一版。
+ */
+export interface CommercialVersionNumberingBody {
+  outcome: 'COMMERCIAL_VERSION_NUMBERING_READ';
+  kind: CommercialObjectKindName;
+  objectId: string;
+  nextVersion: string;
+  /** 下一版上已有一份待批准的录入：照这个号再存一次是替换它。 */
+  replacesPendingDraft: boolean;
+  /** 已占住的号：已发布的各版，加上已批准、内容已固定的。 */
+  takenVersions: string[];
+}
+
+export function readCommercialVersionNumbering(
+  kind: CommercialObjectKindName,
+  objectId: string,
+): Promise<ApiResult<CommercialVersionNumberingBody>> {
+  return exchangeMasterData<CommercialVersionNumberingBody>(
+    `/commercial-version-numbering/${encodeURIComponent(kind)}/${encodeURIComponent(objectId)}`,
+  );
+}

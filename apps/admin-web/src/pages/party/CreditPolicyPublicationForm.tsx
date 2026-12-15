@@ -1,3 +1,4 @@
+import { SystemVersionField } from './SystemVersionField';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import type { ApiResult } from '../catalogue-api';
@@ -149,7 +150,7 @@ function CreditPolicyFields({
         <Problems lines={problems['kind']} />
         <div className="grid grid-cols-2 gap-3">
           {field('objectId', '信用政策编号 *', 'objectId')}
-          {field('version', '版本号 *', 'version')}
+          <SystemVersionField />
           <div className="col-span-2">
             <ScopePicker
               label="适用范围 *"

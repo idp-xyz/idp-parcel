@@ -1,3 +1,4 @@
+import { SystemVersionField } from './SystemVersionField';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { currentDisplayTimeZone } from '../moment';
@@ -104,14 +105,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start, initialSu
                   onChange={(event) => patch({ objectId: event.target.value })}
                 />
               </Field>
-              <Field label="版本号 *" path="version" problems={problems}>
-                <Input
-                  value={draft.version}
-                  disabled={locked}
-                  className="font-mono type-value"
-                  onChange={(event) => patch({ version: event.target.value })}
-                />
-              </Field>
+              <SystemVersionField />
               {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
               <div className="col-span-2">
                 <ScopePicker

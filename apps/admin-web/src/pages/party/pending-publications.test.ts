@@ -116,8 +116,8 @@ test('读不回的载体不摆批准与发布，读得回的照状态', () => {
 
 // Covers: AT-PC-071——恢复动作随状态：待批准的按同一版本号重录，已批准的换版本号，已发布的无需处理；陌生状态词不替服务端猜。
 test('读不回的恢复动作按状态说，陌生状态不猜', () => {
-  equal(unreadableRecovery('PENDING_APPROVAL').includes('同一版本号重新录入'), true);
-  equal(unreadableRecovery('APPROVED').includes('新的版本号'), true);
+  equal(unreadableRecovery('PENDING_APPROVAL').includes('排到同一个版本号'), true);
+  equal(unreadableRecovery('APPROVED').includes('排下一个版本号'), true);
   equal(unreadableRecovery('PUBLISHED').includes('不需要处理'), true);
   equal(unreadableRecovery('SOMETHING_NEW'), '');
 });

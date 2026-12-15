@@ -1398,7 +1398,7 @@ export const publicationOutcomeLabels: Record<string, string> = {
   PUBLISHED_EFFECTIVE: '已发布，已生效：这一版现在起作用。',
   PLANNED_EFFECTIVE: '已发布，尚未生效：到生效时点后才起作用。',
   REPLAYED: '已发布过同样的内容：原版本不变，这次没有新建版本。',
-  CONTENT_CONFLICT: '内容冲突：这个版本号已发布过不同的内容，原版本不变。要改内容，请用新的版本号发布。',
+  CONTENT_CONFLICT: '内容冲突：这个版本号已发布过不同的内容，原版本不变。请重新预览，系统会排下一个版本号。',
   PENDING: '发布暂未完成：批准角色还没确认，或正文引用的对象还没发布。没有写入任何内容。',
   SIGNING_EVIDENCE_REQUIRED: '还不能发布：这一版要先登记签署证据。版本没有入册。',
 };

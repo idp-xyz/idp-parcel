@@ -17,6 +17,7 @@ import (
 
 type commercialCatalogueWiring struct {
 	serviceProducts         commercialhttp.ServiceProductCatalogueReader
+	commercialVersionLabels commercialhttp.CommercialVersionLabelReader
 	commercialPolicies      commercialhttp.CommercialPolicyCatalogueReader
 	commercialRelations     commercialhttp.CommercialRelationCatalogueReader
 	partyIdentities         commercialhttp.PartyIdentityCatalogueReader
@@ -108,6 +109,9 @@ func init() {
 			"/commercial-version-readbacks/{kind}/{objectId}/{version}": {
 				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-version-readbacks/SERVICE_PRODUCT/SYN-PROD-CN-SG-EXPRESS/v1",
 			},
+			"/commercial-version-numbering/{kind}/{objectId}": {
+				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-version-numbering/SERVICE_PRODUCT/SYN-PROD-CN-SG-EXPRESS",
+			},
 			"/commercial-registration-number-types":           {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-registration-number-type-references": {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-reference-configurations":            {method: http.MethodGet, face: operationsReadFace()},
@@ -170,6 +174,7 @@ func init() {
 				productTemplates:                 commercialhttp.ReleasedProductTemplates(productTemplates),
 				publicationDrafts:                publicationDrafts,
 				serviceProducts:                  commercialCatalog,
+				commercialVersionLabels:          commercialCatalog,
 				commercialPolicies:               commercialCatalog,
 				commercialRelations:              commercialCatalog,
 				partyIdentities:                  commercialCatalog,
@@ -244,6 +249,8 @@ func init() {
 				// 商业版本按身份读回（ADR-0361 决定一）：管理台对象页的供数面，三个目录读口按类别分派，答与该类别目录行同形的一份。
 				// 同 Intake 变量，挂操作者查阅读；交入的三只读口与各目录列表口是同一只商业目录适配器——按身份读回是列表的投影。
 				{Pattern: "/commercial-version-readbacks/{kind}/{objectId}/{version}", Handler: commercialhttp.NewQueryCommercialVersionEndpoint(commercialCatalogueIntake, wiring.serviceProducts, wiring.commercialRelations, wiring.commercialPolicies)},
+				// 下一版叫什么：版本号由系统排，发布表单照这里答的送。同 Intake 变量，挂操作者查阅读；读的是商业目录适配器上的版本册与载体册。
+				{Pattern: "/commercial-version-numbering/{kind}/{objectId}", Handler: commercialhttp.NewQueryCommercialVersionNumberingEndpoint(commercialCatalogueIntake, wiring.commercialVersionLabels)},
 				// 映射修订历史（票 party-commercial-uiux-backend/02）：渠道产品目录页详情抽屉「历史」栏的供数面，按路径里的映射展开整条修订链。
 				// 同读口参数、同 Intake 变量，裁决与业务参与方修订历史那一行一字不改（在 ports.ProductChannelMappingRevisionHistoryRead）；
 				// {mappingId} 由路由填进 PathValue，端点按同名取。

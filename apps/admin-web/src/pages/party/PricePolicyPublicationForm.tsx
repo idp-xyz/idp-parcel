@@ -1,3 +1,4 @@
+import { SystemVersionField } from './SystemVersionField';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { currentDisplayTimeZone } from '../moment';
@@ -164,7 +165,7 @@ function PricePolicyFields({
         <Problems lines={problems['kind']} />
         <div className="grid grid-cols-2 gap-3">
           {text('objectId', '价格政策编号 *', 'objectId')}
-          {text('version', '版本号 *', 'version')}
+          <SystemVersionField />
           <div className="col-span-2">
             <ScopePicker
               label="版本适用范围 *"

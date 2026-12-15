@@ -209,7 +209,7 @@ export function PendingDraftPanel({
         open={confirmingPublish}
         tone="warning"
         title="发布这一版？"
-        message="发布后这一版不能修改；要改内容，须用新的版本号再发布。"
+        message="发布后这一版不能修改；要改内容就再发一版，系统会排下一个版本号。"
         extraContent={draft ? <FactList facts={draftFacts(draft, timeZone, names)} /> : undefined}
         confirmLabel="发布"
         cancelLabel="先不发布"

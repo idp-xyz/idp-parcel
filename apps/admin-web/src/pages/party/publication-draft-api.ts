@@ -608,7 +608,7 @@ export const submitOutcomeLabels: Record<string, string> = {
   DRAFT_SUBMITTED: '已存为待批准，等待批准。录入人能否自己批准，由本公司的审批规则决定。',
   DRAFT_REPLAYED: '这份内容已经存过，没有重复保存。',
   DRAFT_REVISED: '待批准的发布稿已更新为眼前这份，仍待批准。',
-  CONTENT_FIXED: '内容已固定：这一版已经批准，不能再改。要改内容，请用新的版本号。',
+  CONTENT_FIXED: '内容已固定：这一版已经批准，不能再改。要改内容，请重新预览，系统会排下一个版本号。',
   NOT_ACCEPTED: '没有受理：有几格填得不对，没有保存任何内容。',
 };
 

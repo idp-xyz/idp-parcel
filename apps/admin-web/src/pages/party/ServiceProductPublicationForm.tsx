@@ -1,3 +1,4 @@
+import { SystemVersionField } from './SystemVersionField';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
@@ -96,6 +97,8 @@ export function ServiceProductPublicationForm({ onPublished, start }: ServicePro
         onPublished?.();
       }}
       fieldPaths={serviceProductFieldPaths(draft)}
+      // 发布落定后登形态、登显示名都要这一版的号：号是系统排的，流程排好就记进草稿。
+      onVersionNumbered={(version) => setDraft((current) => (current.version === version ? current : { ...current, version }))}
       localProblems={serviceProductLocalProblems(draft, timeZone)}
       prefilledFrom={start?.from}
       prefilledCaution={start?.caution}
@@ -223,7 +226,7 @@ function ServiceProductFields({
             名称在这张表单上发布成功后登上。发布如果是别的同事在「审批与发布」里点的，发布后到这一版的详情里补登。
           </span>
         </div>
-        {field('version', '版本号 *', '如 v1；改条款就用下一个版本号')}
+        <SystemVersionField />
         <div />
         {/* 范围独占一行：格里除了选单还有就地登记的两只输入框，挤在半栏里摆不开。 */}
         <div className="col-span-2">

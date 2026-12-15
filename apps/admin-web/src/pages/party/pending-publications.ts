@@ -49,9 +49,9 @@ export function draftDecisions(record: Pick<PublicationDraftRecord, 'status' | '
 export function unreadableRecovery(status: string): string {
   switch (status) {
     case 'PENDING_APPROVAL':
-      return '请在原来的页面按同一版本号重新录入一次，新内容会替换这一份，之后照常批准。';
+      return '请在原来的页面重新录入一次，系统会排到同一个版本号，新内容替换这一份，之后照常批准。';
     case 'APPROVED':
-      return '已批准的内容不能再改；要发布，请换一个新的版本号重新录入、批准、发布。';
+      return '已批准的内容不能再改；要发布，请在原来的页面重新录入一次，系统会排下一个版本号，再批准、发布。';
     case 'PUBLISHED':
       return '这一版已经发布，已生效的内容不受影响，不需要处理。';
     default:

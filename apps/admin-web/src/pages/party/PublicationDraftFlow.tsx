@@ -11,6 +11,8 @@ import { DraftNote, FactList, PreviewNote, PublicationNote } from './Publication
 import { fieldProblemText } from './field-problem-text';
 import { ProblemText } from './PublicationFormFields';
 import { publicationGroup, useUnsavedGuard } from './unsaved-guard';
+import { useVersionNumbering, VersionNumberingContext } from './use-version-numbering';
+import { numberedVersion, versionNumberingProblems } from './version-numbering';
 import {
   approveOutcomeLabels,
   approvePublicationDraft,
@@ -93,6 +95,8 @@ export interface PublicationDraftFlowProps {
   prefilledCaution?: string;
   /** 已有版本提示，原样经 `children` 的 form 上下文交给字段子组件；不给就是 null。 */
   versionNote?: ReactNode;
+  /** 系统排好的版本号（没排好是空串）每变一次回调一次：流程之外还要用这个号的表单（服务产品发布后登形态）借它记下来。 */
+  onVersionNumbered?: (version: string) => void;
 }
 
 export interface PublicationFormContext {
@@ -113,19 +117,45 @@ export function PublicationDraftFlow({
   prefilledFrom,
   prefilledCaution,
   versionNote = null,
+  onVersionNumbered,
 }: PublicationDraftFlowProps) {
   const [flow, setFlow] = useState<PublicationFlowState>(emptyFlow());
   const [busy, setBusy] = useState<FlowAction | null>(null);
   const [confirmingPublish, setConfirmingPublish] = useState(false);
 
-  const payload = assemblePayload();
+  // 版本号由系统排、不由人起：表单草稿里那一格不算数，这里照服务端排的号顶进载荷（use-version-numbering.ts）。
+  // 表单一锁定（存为待批准之后）就不再重排——后面几步绑的是这一份载荷，换号等于换了一份；解锁时再排一次。
+  const assembled = assemblePayload();
+  const numberingPaused = useRef(false);
+  const { numbering, renumber } = useVersionNumbering(kind, assembled.objectId, numberingPaused);
+  const version = numberedVersion(numbering);
+  const payload = { ...assembled, version };
   const key = payloadKey(payload);
   const step = reachedStep(flow, key);
   const action = nextAction(step);
   const locked = isFormLocked(step);
-  // 表单起头那一份（空表单或预填）的键：人动过它、又还没发布，离开前要问（票 party-commercial-uiux/17）。
-  const initialKey = useRef(key);
-  useUnsavedGuard(publicationGroup(kind), publicationDraftUnsaved(initialKey.current, key, step));
+  numberingPaused.current = locked;
+  const wasLocked = useRef(locked);
+  useEffect(() => {
+    if (wasLocked.current && !locked) renumber();
+    wasLocked.current = locked;
+    // 依赖里不放 renumber：它每次渲染都是新函数，这里只该跟着 locked 跑。
+  }, [locked]);
+  // 服务端每答一次（预览、存为待批准没成）都再排一遍：答「这个号刚被占了」时，下一次预览该带着新号去。锁定时不排。
+  useEffect(() => {
+    if (!numberingPaused.current) renumber();
+    // 依赖里不放 renumber，理由同上。
+  }, [flow]);
+  const versionNumbered = useRef(onVersionNumbered);
+  versionNumbered.current = onVersionNumbered;
+  useEffect(() => {
+    versionNumbered.current?.(version);
+  }, [version]);
+  // 表单起头那一份（空表单或预填）的键：人动过它、又还没发布，离开前要问（票 party-commercial-uiux/17）。版本号是系统
+  // 顶进去的，不算人动过——预填的表单一排出号就与起头那一份不同，比它会把什么都没改的表单问成没保存。
+  const contentKey = payloadKey({ ...assembled, version: '' });
+  const initialKey = useRef(contentKey);
+  useUnsavedGuard(publicationGroup(kind), publicationDraftUnsaved(initialKey.current, contentKey, step));
 
   const preview = currentAnswer(flow.preview, key);
   const submission = currentAnswer(flow.submission, key);
@@ -139,9 +169,13 @@ export function PublicationDraftFlow({
     preview?.kind === 'outcome' && preview.body.outcome === 'NOT_ACCEPTED'
       ? problemsByField(preview.body.problems)
       : {};
-  const problems = mergeProblems(serverProblems, localProblems);
-  const unclaimed = unclaimedProblems(problems, fieldPaths);
-  const hasLocalProblems = Object.values(localProblems).some((lines) => lines.length > 0);
+  // 没排好版本号时拦住预览：带着空号送上去，服务端只会答这一格必填，而这一格人填不了。
+  const numberingProblems = versionNumberingProblems(numbering);
+  const problems = mergeProblems(mergeProblems(serverProblems, localProblems), numberingProblems);
+  // 版本号一格由 SystemVersionField 摆，各册表单的 fieldPaths 不必都声明它。
+  const unclaimed = unclaimedProblems(problems, [...fieldPaths, 'version']);
+  const hasLocalProblems =
+    Object.values(localProblems).some((lines) => lines.length > 0) || Object.keys(numberingProblems).length > 0;
 
   // 发布落定回调按键去重：同一份载荷到达发布那一步只报一次，重渲染不重复刷读面。
   const publishedKey = useRef<string | null>(null);
@@ -218,7 +252,7 @@ export function PublicationDraftFlow({
         {prefilledFrom ? (
           <div className="flex flex-col gap-1 rounded border border-idpxyz-border px-3 py-2 type-body leading-4 text-idpxyz-text">
             <p>
-              {`已按「${prefilledFrom}」预填。版本号和生效区间要自己填；读面上看不到的格也是空的。发布前请逐格核对，改动的格才是这一版新的内容。`}
+              {`已按「${prefilledFrom}」预填。版本号由系统排，生效区间要自己填；读面上看不到的格也是空的。发布前请逐格核对，改动的格才是这一版新的内容。`}
             </p>
             {prefilledCaution ? <p className="font-medium text-idpxyz-danger">{prefilledCaution}</p> : null}
           </div>
@@ -227,7 +261,9 @@ export function PublicationDraftFlow({
         <Stepper step={step} />
 
         {/* 发布落定之后不再摆「已有版本」的提示：它会把刚发出去的这一版读成「已经发布过，请换一个版本号」。 */}
-        {children({ problems, locked, versionNote: step === 'publish' ? null : versionNote })}
+        <VersionNumberingContext.Provider value={{ numbering, renumber, problems: problems.version ?? [] }}>
+          {children({ problems, locked, versionNote: step === 'publish' ? null : versionNote })}
+        </VersionNumberingContext.Provider>
 
         {unclaimed.length > 0 ? (
           <ul className="type-body leading-4 text-idpxyz-danger list-disc ml-4">
@@ -337,7 +373,7 @@ export function PublicationDraftFlow({
         open={confirmingPublish}
         tone="warning"
         title="发布这一版？"
-        message="发布后这一版不能修改；要改内容，须用新的版本号再发布。"
+        message="发布后这一版不能修改；要改内容就再发一版，系统会排下一个版本号。"
         extraContent={
           summary ? (
             <div className="flex max-h-[40vh] flex-col gap-3 overflow-auto">

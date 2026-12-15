@@ -2129,6 +2129,15 @@ func (unwiredCommercialCatalogue) FindCustomerContract(
 	return commercialports.CustomerContractCatalogueRow{}, false, errOrchestrationNotWired
 }
 
+func (unwiredCommercialCatalogue) CommercialVersionLabels(
+	context.Context,
+	commercialdomain.TenantID,
+	commercialdomain.CommercialObjectKind,
+	commercialdomain.CommercialObjectID,
+) (commercialports.CommercialVersionLabels, error) {
+	return commercialports.CommercialVersionLabels{}, errOrchestrationNotWired
+}
+
 func (unwiredCommercialCatalogue) FindSupplierAgreement(
 	context.Context,
 	commercialdomain.TenantID,

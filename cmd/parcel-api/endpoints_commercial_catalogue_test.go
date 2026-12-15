@@ -3,6 +3,7 @@ package main
 func init() {
 	registerUnwired(commercialCatalogueWiring{
 		serviceProducts:                  unwiredCommercialCatalogue{},
+		commercialVersionLabels:          unwiredCommercialCatalogue{},
 		commercialPolicies:               unwiredCommercialCatalogue{},
 		commercialRelations:              unwiredCommercialCatalogue{},
 		partyIdentities:                  unwiredCommercialCatalogue{},
