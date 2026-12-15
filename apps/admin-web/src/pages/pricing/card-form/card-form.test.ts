@@ -6,7 +6,7 @@ import { parsePriceCardContent } from '../price-card-content';
 import { feeConditionText } from './describe';
 import { workbookServiceProducts, workbookToDocument } from './document';
 import { closedValuesWhen } from './spec';
-import { stepOfField } from './fields';
+import { field, stepOfField } from './fields';
 import {
   alwaysCondition,
   basicsWithAggregation,
@@ -23,6 +23,7 @@ import { conditionCategoryChoices, currencyChoices, enabledCurrencyChoices } fro
 import { mapProblems, problemCountsByStep, problemWords, unlocatedWords } from './problems';
 import { sampleState } from './sample';
 import { validateAll, validateStep } from './validate';
+import { planVersionCaution, planVersionIssues, planVersionNote } from './version-numbering';
 import { formToWorkbook, specTakesServiceProducts, specTakesShipmentWeightAggregation } from './workbook';
 import { NotRepresentable, workbookAsNewVersion, workbookToForm } from './workbook-to-form';
 
@@ -1010,4 +1011,25 @@ test('改出新版时原卡没写金额取整：三格留空，在「总额上�
   deepEqual(state.amountRounding, { mode: '', increment: '', points: [] });
   const bounds = validateAll(state, spec).filter((issue) => issue.where === '金额取整').map((issue) => issue.field);
   deepEqual(bounds.sort(), ['rounding.increment', 'rounding.mode', 'rounding.points']);
+});
+
+test('版本由系统排：没排好拦住预览，排好了不拦；格里的话照方案标识说', () => {
+  const at = field.basics('planVersion');
+  deepEqual(planVersionIssues({ status: 'idle' }), []);
+  deepEqual(planVersionIssues({ status: 'loading' }), [{ field: at, where: '基本信息', text: '正在排版本号，排好再预览' }]);
+  deepEqual(planVersionIssues({ status: 'failed' }), [{ field: at, where: '基本信息', text: '版本号没排出来，点「重试」' }]);
+  const ready = { status: 'ready', version: 'v3', replacesPendingDraft: false, takenVersions: ['v1', 'v2'] } as const;
+  deepEqual(planVersionIssues(ready), []);
+  equal(planVersionNote({ status: 'idle' }), '填了方案标识，系统接着已有的版本往下排。');
+  equal(planVersionNote({ ...ready, takenVersions: [] }), '这个方案标识的第一版。');
+  equal(planVersionNote(ready), '系统排的，接在已有的 2 版之后。');
+  equal(planVersionCaution(ready), null);
+  equal(planVersionCaution({ ...ready, replacesPendingDraft: true }), '这一版已有一份还没批准的草稿，存为草稿会替换它。');
+});
+
+test('版本不再是人填的格：空着版本的基本信息不报「请填写版本」', () => {
+  const state = sampleState();
+  state.basics.planVersion = '';
+  const issues = validateAll(state, spec).filter((issue) => issue.field === field.basics('planVersion'));
+  deepEqual(issues, []);
 });

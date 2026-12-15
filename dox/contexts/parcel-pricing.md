@@ -134,7 +134,7 @@
 
 ## 生命周期
 
-- **价卡**：草稿 → 提交 → 批准 → 发布 → 在用 →（后继截断，或退役）。已批准、还没发布的可以撤下，终态不能恢复，也不能再发布，版本号不再使用。也可以经受控登记口直接登记一版。已发布的要改，另起草稿。
+- **价卡**：草稿 → 提交 → 批准 → 发布 → 在用 →（后继截断，或退役）。已批准、还没发布的可以撤下，终态不能恢复，也不能再发布，版本号不再使用。也可以经受控登记口直接登记一版。已发布的要改，另起草稿。版本号由系统排、不由人起：沿用这个方案已有的写法往下数（新方案从 v1 起，排法与商业对象共用 `versionlabel.Next`），登记过的各版与已批准、已撤下的草稿占住号，没批准的草稿不占——下一版排到它头上就是替换它。上传的 Excel 与 JSON 登记带着自己的号进来，照收。
 - **序列版本**：已登记 → 复核通过即在用，或退回；更新的版本复核通过后，旧版被替代。登记与复核记录只增不改。
 - **评价**：形成即定为上面五种结果之一，此后不变。
 - **职责规则**：价卡批准与参考取值复核各按本租户一条规则走：两个角色是否必须是不同的人，后一个人是否另须持一格授予。规则没登时，批准与复核都答未配置。一租户一条：同内容重放答已登记，内容不同答冲突，原行不被顶替。要求的授予须是操作者实际能被授出的那几格之一，否则不登。规则由持操作者授予管理的人在线登记。
@@ -147,7 +147,7 @@
 |---|---|
 | 评价、试算、回放 | `/pricing-evaluations` `/pricing-estimates` `/pricing-evaluation-replays` `/pricing-pending-series-evaluations` |
 | 价卡草稿到发布 | `/pricing-price-card-previews` `/pricing-price-card-drafts` `/pricing-price-card-draft-views` `/pricing-price-card-draft-approvals` `/pricing-price-card-draft-publications` `/pricing-price-card-draft-withdrawals` |
-| 价卡登记、读、收尾 | `/pricing-price-card-registrations` `/pricing-price-cards` `/pricing-price-cards/content` `/pricing-price-cards/workbook` `/pricing-price-card-successor-cuts` `/pricing-price-card-retirements` `/pricing-price-card-template/spec` |
+| 价卡登记、读、收尾 | `/pricing-price-card-registrations` `/pricing-price-cards` `/pricing-price-cards/content` `/pricing-price-cards/workbook` `/pricing-price-cards/version-numbering` `/pricing-price-card-successor-cuts` `/pricing-price-card-retirements` `/pricing-price-card-template/spec` |
 | 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` |
 | 分区与偏远目录 | `/pricing-reference-catalogues` `/pricing-reference-catalogue-registrations` `/pricing-reference-catalogue-reviews` |
 | 职责规则 | `/pricing-duty-rules-administration` `/pricing-price-card-approval-duty-rule-registrations` `/pricing-reference-review-duty-rule-registrations` |

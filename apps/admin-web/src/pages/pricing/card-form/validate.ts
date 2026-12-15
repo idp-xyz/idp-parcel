@@ -77,7 +77,6 @@ function basicsIssues(state: CardFormState, spec: PriceCardTemplateSpec): Issue[
   const { basics } = state;
   const check = pick(issues, '基本信息');
   check.required(field.basics('planId'), '方案标识', basics.planId);
-  check.required(field.basics('planVersion'), '版本', basics.planVersion);
   check.required(field.basics('scope'), '适用范围', basics.scope);
   check.choice(field.basics('direction'), '价格方向', basics.direction, allowedValues(spec, sheetNames.card, 'direction'));
   check.choice(field.basics('purpose'), '用途', basics.purpose, allowedValues(spec, sheetNames.card, 'purpose'));

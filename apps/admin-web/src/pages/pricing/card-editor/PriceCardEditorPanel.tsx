@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useMarkUnsavedInput } from '../../../templates/unsaved-input';
+import { useNumberedVersion } from '../../party/use-version-numbering';
+import { numberedVersion } from '../../party/version-numbering';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { AlertTriangle, Check } from 'lucide-react';
 import { confirmDialogFooter } from '../../../components/confirm-dialog-footer';
@@ -7,6 +9,7 @@ import { primaryActionClass } from '../../../components/primary-action';
 import type { ApiResult } from '../../catalogue-api';
 import {
   previewPriceCardWorkbook,
+  readPriceCardVersionNumbering,
   submitPriceCardWorkbookDraft,
   type PriceCardDraftSubmissionBody,
   type PriceCardImportReading,
@@ -17,6 +20,7 @@ import { emptyState, stepOrder, stepTitles, type CardFormState, type StepId } fr
 import { mapProblems, problemCountsByStep, type MappedProblems } from '../card-form/problems';
 import { sampleNote, sampleState } from '../card-form/sample';
 import { validateAll, validateStep, type Issue } from '../card-form/validate';
+import { planVersionIssues } from '../card-form/version-numbering';
 import { formToWorkbook, type GeneratedWorkbook } from '../card-form/workbook';
 import { sortPriceCardProblems } from '../price-card-import';
 import { ChannelProblem } from './ChannelProblem';
@@ -36,7 +40,7 @@ import { useEditorEnv } from './use-editor-env';
  */
 const knownTemplateVersions: readonly string[] = ['PPT-2', 'PPT-3', 'PPT-4'];
 
-/** 从一张已登记价卡读回的开场：表单状态里的方案版本已经清空，等操作者填新版本号。 */
+/** 从一张已登记价卡读回的开场。新版本号不随它带来：由系统按方案标识排。 */
 export interface PriceCardRevision {
   nonce: number;
   planId: string;
@@ -68,7 +72,9 @@ function signatureOf(generated: GeneratedWorkbook | null): string {
  * 页面不抄一份。预览返回的问题按「行号 → 表单控件」的映射标回格子里，映射不到的放总清单。
  *
  * 离开保护：页面切到别的签时表单内容留着（签的内容不卸载）；载入示例或清空重填会覆盖已填的内容，先确认；刷新与关页
- * 由浏览器自己拦。价卡详情的「改出新版」用读回的工作簿开场，新版本号由操作者填，提交仍走预览与草稿。
+ * 由浏览器自己拦。价卡详情的「改出新版」用读回的工作簿开场，提交仍走预览与草稿。
+ *
+ * 版本号由系统排、不由人填：`state` 里那一格不作数，送出去的内容、校验与各步看到的都是顶上了系统排的号的那一份。
  */
 export function PriceCardEditorPanel({
   onOpenDrafts,
@@ -136,7 +142,24 @@ function Editor({
 
   const update = useCallback((change: (draftState: CardFormState) => CardFormState) => setState(change), []);
 
-  const generated = useMemo(() => formToWorkbook(state, spec), [state, spec]);
+  // 排号从不暂停：存过草稿的那一版还没批准，再排还是它（并说出「会替换」）；批准了或撤下了，就该排到下一个号。
+  const numberingNeverPaused = useRef(false);
+  const { numbering, renumber } = useNumberedVersion(
+    'price-card',
+    state.basics.planId,
+    async (planId) => {
+      const result = await readPriceCardVersionNumbering(planId);
+      return result.kind === 'outcome' && result.body.outcome === 'PRICE_CARD_VERSION_NUMBERING_READ'
+        ? { kind: 'ready', nextVersion: result.body.nextVersion, replacesPendingDraft: result.body.replacesPendingDraft, takenVersions: result.body.takenVersions }
+        : { kind: 'failed' };
+    },
+    numberingNeverPaused,
+  );
+  const planVersion = numberedVersion(numbering);
+  // 顶上了系统排的号的那一份。有没有改动照 `state` 比：号是系统排的，它变了不算人改了内容。
+  const numbered = useMemo<CardFormState>(() => ({ ...state, basics: { ...state.basics, planVersion } }), [state, planVersion]);
+
+  const generated = useMemo(() => formToWorkbook(numbered, spec), [numbered, spec]);
   const signature = useMemo(() => signatureOf(generated), [generated]);
   const stateText = useMemo(() => JSON.stringify(state), [state]);
   const dirty = stateText !== cleanState;
@@ -154,7 +177,7 @@ function Editor({
   }, [dirty, savedSignature, signature]);
 
   // 本地校验只对「点过下一步 / 预览」的步骤亮红，没碰过的步骤不提前吓人。
-  const allIssues = useMemo(() => validateAll(state, spec), [state, spec]);
+  const allIssues = useMemo(() => [...validateAll(numbered, spec), ...planVersionIssues(numbering)], [numbered, spec, numbering]);
   const issuesByStep = useMemo(() => {
     const byStep: Partial<Record<StepId, Issue[]>> = {};
     for (const issue of allIssues) (byStep[stepOfField(issue.field)] ??= []).push(issue);
@@ -205,7 +228,7 @@ function Editor({
 
   const index = stepOrder.indexOf(step);
   const next = () => {
-    const issues = validateStep(step, state, spec);
+    const issues = validateStep(step, numbered, spec);
     if (issues.length > 0) {
       setAttempted((previous) => new Set(previous).add(step));
       jump(issues[0].field);
@@ -248,6 +271,8 @@ function Editor({
     const answer = await submitPriceCardWorkbookDraft(preview.workbook);
     setDraft(answer);
     setPhase('idle');
+    // 存过之后这一版的处境变了（多了一份草稿，或被答内容已固定、已撤下），重排一次：号还对就原样，不对就换到下一个。
+    renumber();
     if (answer.kind === 'outcome') {
       if (answer.body.draft) {
         setSavedSignature(preview.signature);
@@ -271,7 +296,7 @@ function Editor({
     setRevision(null);
   };
 
-  // 详情里点「改出新版」时这个签可能已经挂着。nonce 变了才换开场，避免每次渲染把操作者刚填的版本号清掉。
+  // 详情里点「改出新版」时这个签可能已经挂着。nonce 变了才换开场，避免每次渲染把操作者刚改的内容冲掉。
   useEffect(() => {
     if (opening === null || opening.nonce === appliedOpening.current) return;
     appliedOpening.current = opening.nonce;
@@ -288,7 +313,12 @@ function Editor({
 
   const fresh = preview !== null && preview.signature === signature;
   const draftSaved = savedSignature !== null && savedSignature === signature;
-  const ctx = useMemo(() => ({ state, update, spec, env, errors }), [state, update, spec, env, errors]);
+  // 走到预览这一步时再排一次：表单可能开了很久，这期间别人也许已经在同一版上存了草稿。
+  useEffect(() => {
+    if (step === 'preview') renumber();
+  }, [step, renumber]);
+
+  const ctx = useMemo(() => ({ state: numbered, update, spec, env, errors, numbering, renumber }), [numbered, update, spec, env, errors, numbering, renumber]);
 
   const stepBody: Record<StepId, ReactElement> = {
     basics: <StepBasics />,
@@ -322,7 +352,7 @@ function Editor({
             <h2 className="type-title font-semibold text-idpxyz-textBright">{revision ? '改出新版' : '新建价卡'}</h2>
             <p className="type-body text-idpxyz-breadcrumb">
               {revision
-                ? `从 ${revision.planId} 版本 ${revision.fromVersion} 读回。请填写新的版本号；预览通过后存为草稿。`
+                ? `从 ${revision.planId} 版本 ${revision.fromVersion} 读回。新版本号由系统排；预览通过后存为草稿。`
                 : '按步骤填写，预览通过后存为草稿。要改已有的价卡，在详情里点「改出新版」，或用「导入价卡」上传 Excel。'}
             </p>
           </div>

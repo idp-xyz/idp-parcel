@@ -16,6 +16,7 @@ type pricingCatalogueWiring struct {
 	priceCards               pricinghttp.PriceCardCatalogueReader
 	priceCardContent         pricinghttp.PriceCardContentReader
 	priceCardWorkbook        pricinghttp.PriceCardWorkbookReader
+	priceCardVersionLabels   ports.PriceCardVersionLabelRead
 	sellPriceScopes          pricinghttp.SellPriceScopeReader
 	priceCardTemplateSpec    pricinghttp.PriceCardTemplateSpecReader
 	referenceSeries          pricinghttp.ReferenceSeriesCatalogueReader
@@ -40,6 +41,11 @@ func init() {
 			"/pricing-price-cards/workbook": {
 				method: http.MethodGet, face: operationsReadFace(),
 				probe: "/pricing-price-cards/workbook?id=SYN-PLAN-CN-SG-01&version=v1",
+			},
+			// 下一版叫什么：版本号由系统排，新建价卡与改出新版的表单照它答的号送。
+			"/pricing-price-cards/version-numbering": {
+				method: http.MethodGet, face: operationsReadFace(),
+				probe: "/pricing-price-cards/version-numbering?id=SYN-PLAN-CN-SG-01",
 			},
 			"/pricing-sell-price-scope": {
 				method: http.MethodGet, face: operationsReadFace(),
@@ -107,6 +113,7 @@ func init() {
 				priceCards:               pricingCatalog,
 				priceCardContent:         priceCardContent,
 				priceCardWorkbook:        priceCardWorkbook,
+				priceCardVersionLabels:   pricingCatalog,
 				sellPriceScopes:          priceCardContent,
 				priceCardTemplateSpec:    priceCardTemplateSpec,
 				referenceSeries:          pricingCatalog,
@@ -123,6 +130,7 @@ func init() {
 				{Pattern: "/pricing-price-cards", Handler: pricinghttp.NewQueryPriceCardsEndpoint(pricingCatalogueIntake, wiring.priceCards)},
 				{Pattern: "/pricing-price-cards/content", Handler: pricinghttp.NewQueryPriceCardContentEndpoint(pricingCatalogueIntake, wiring.priceCardContent)},
 				{Pattern: "/pricing-price-cards/workbook", Handler: pricinghttp.NewQueryPriceCardWorkbookEndpoint(pricingCatalogueIntake, wiring.priceCardWorkbook)},
+				{Pattern: "/pricing-price-cards/version-numbering", Handler: pricinghttp.NewQueryPriceCardVersionNumberingEndpoint(pricingCatalogueIntake, wiring.priceCardVersionLabels)},
 				{Pattern: "/pricing-sell-price-scope", Handler: pricinghttp.NewQuerySellPriceScopeEndpoint(pricingCatalogueIntake, wiring.sellPriceScopes, systemClock{})},
 				{Pattern: "/pricing-price-card-template/spec", Handler: pricinghttp.NewQueryPriceCardTemplateSpecEndpoint(pricingCatalogueIntake, wiring.priceCardTemplateSpec)},
 				{Pattern: "/pricing-reference-series", Handler: pricinghttp.NewQueryReferenceSeriesEndpoint(pricingCatalogueIntake, wiring.referenceSeries)},

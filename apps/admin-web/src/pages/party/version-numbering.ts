@@ -43,18 +43,18 @@ export function versionNumberingProblems(numbering: VersionNumbering): Record<st
   return {};
 }
 
-/** 格里号旁边的那句话。 */
-export function versionNumberingNote(numbering: VersionNumbering): string {
+/** 格里号旁边的那句话。`subject` 是页面上管这个对象叫什么：发布表单叫编号，价卡叫方案标识。 */
+export function versionNumberingNote(numbering: VersionNumbering, subject = '编号'): string {
   switch (numbering.status) {
     case 'idle':
-      return '填了编号，系统接着已有的版本往下排。';
+      return `填了${subject}，系统接着已有的版本往下排。`;
     case 'loading':
       return '正在排…';
     case 'failed':
-      return '没读到这个编号已有的版本。';
+      return `没读到这个${subject}已有的版本。`;
     case 'ready': {
       const taken = numbering.takenVersions;
-      return taken.length === 0 ? '这个编号的第一版。' : `系统排的，接在已有的 ${taken.length} 版之后。`;
+      return taken.length === 0 ? `这个${subject}的第一版。` : `系统排的，接在已有的 ${taken.length} 版之后。`;
     }
   }
 }

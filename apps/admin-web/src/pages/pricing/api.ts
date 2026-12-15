@@ -672,6 +672,26 @@ export function readPriceCardWorkbook(planId: string, planVersion: string) {
   return exchangeMasterData<PriceCardWorkbookReading>(priceCardWorkbookQuery(planId, planVersion));
 }
 
+/**
+ * 「这个定价方案下一版叫什么」的答复。版本号由系统排、不由人起：新建价卡与改出新版的表单不摆可填的版本一格，照
+ * `nextVersion` 送。排法只在服务端一处，表单不自己数——目录是分页读的，只看一页会把已有的号再排一次。
+ */
+export interface PriceCardVersionNumberingBody {
+  outcome: 'PRICE_CARD_VERSION_NUMBERING_READ';
+  planId: string;
+  nextVersion: string;
+  /** 下一版上已有一份没批准的草稿：照这个号再存一次是替换它。 */
+  replacesPendingDraft: boolean;
+  /** 已占住的号：登记过的各版，加上已批准与已撤下的草稿。 */
+  takenVersions: string[];
+}
+
+export function readPriceCardVersionNumbering(planId: string) {
+  return exchangeMasterData<PriceCardVersionNumberingBody>(
+    `/pricing-price-cards/version-numbering?${new URLSearchParams({ id: planId }).toString()}`,
+  );
+}
+
 /** 同一读口的电子表格下载。表达不了时服务端仍答 JSON 业务结论，不交残缺文件。 */
 export function downloadPriceCardSpreadsheet(planId: string, planVersion: string) {
   return exchangeMasterDataFile(priceCardWorkbookQuery(planId, planVersion, 'spreadsheet'));

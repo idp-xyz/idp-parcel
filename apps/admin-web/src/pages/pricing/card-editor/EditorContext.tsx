@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { PriceCardTemplateSpec } from '../api';
+import type { VersionNumbering } from '../../party/version-numbering';
 import type { CardFormState } from '../card-form/model';
 import type { EditorEnv } from './use-editor-env';
 
@@ -18,6 +19,9 @@ export interface EditorContextValue {
   env: EditorEnv;
   /** 控件定位串 → 这个控件上的问题（本地校验与预览返回的）。 */
   errors: ReadonlyMap<string, FieldError[]>;
+  /** 版本号是系统排的：排到哪一步了，以及没读出来时再问一次的口。 */
+  numbering: VersionNumbering;
+  renumber: () => void;
 }
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

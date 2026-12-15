@@ -21,6 +21,7 @@ import {
 } from '../service-products';
 import { FieldBox, SelectField, TextField, SectionTitle, hintClass } from './controls';
 import { useEditor } from './EditorContext';
+import { SystemPlanVersionField } from './SystemPlanVersionField';
 import { labelled, weightUnitOptions } from './options';
 
 /**
@@ -106,7 +107,7 @@ export function StepBasics() {
         <SectionTitle hint="这张价卡叫什么、给谁用。方案标识加版本在系统里唯一。">方案</SectionTitle>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <TextField id={field.basics('planId')} label="方案标识" required mono value={basics.planId} onChange={(planId) => patch({ planId })} hint="如 CN-SG-EXPRESS-SELL，一经使用不要改" />
-          <TextField id={field.basics('planVersion')} label="版本" required mono value={basics.planVersion} onChange={(planVersion) => patch({ planVersion })} hint="如 v1；调价时新建下一版" />
+          <SystemPlanVersionField />
           <TextField id={field.basics('scope')} label="适用范围" required mono value={basics.scope} onChange={(scope) => patch({ scope })} hint="这张价卡用于哪一块业务，填已有的范围标识" />
           <SelectField
             id={field.basics('direction')}

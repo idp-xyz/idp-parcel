@@ -917,6 +917,10 @@ func (unwiredPricingCatalogue) ListPriceCards(
 	return cataloguepage.Result[pricingports.PriceCardCatalogueRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredPricingCatalogue) PriceCardVersionLabels(context.Context, pricingdomain.TenantID, string) (pricingports.PriceCardVersionLabels, error) {
+	return pricingports.PriceCardVersionLabels{}, errOrchestrationNotWired
+}
+
 func (unwiredPricingCatalogue) ListReferenceSeries(
 	context.Context,
 	pricingdomain.TenantID,

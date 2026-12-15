@@ -12,6 +12,7 @@ func init() {
 	registerUnwired(pricingCatalogueWiring{
 		priceCards:               unwiredPricingCatalogue{},
 		referenceSeries:          unwiredPricingCatalogue{},
+		priceCardVersionLabels:   unwiredPricingCatalogue{},
 		priceCardContent:         unwiredPriceCardContent{},
 		priceCardWorkbook:        unwiredPriceCardWorkbook{},
 		sellPriceScopes:          unwiredSellPriceScope{},
