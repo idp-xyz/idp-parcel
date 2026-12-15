@@ -198,6 +198,54 @@ func (relationship PartyRelationship) Approve(approval ApprovalReference, approv
 	return relationship, nil
 }
 
+// CheckRevisionOf 判本关系能不能作为 previous 的下一版修订登进同一个关系编号。
+//
+// previous 还是候选时什么都不拦：候选是提议，不是商业事实，没有任何决定凭过它，批准前各格都可以更正。也只能这样——
+// 候选关系撤销不了（Revoke 只收已生效的），登错的一格若连更正都不许，它就永远留在册上既改不对也去不掉。
+//
+// previous 已生效之后，下一版要守四条：
+//   - 持有方、相对方与角色不变。一段关系是「谁对谁担任什么」，变了就是另一段关系；同一个编号下前后两版说的不是同一件
+//     事，引用过旧版的合同与快照再也对不上。要换，结束这一段、另登一段（只换持有方另有替代，见 SupersededBy）。
+//   - 下一版也要带批准。不带批准的一版会把已生效的关系悄悄退回候选——它从那一刻起不再支持任何决定，等于一次没有依据、
+//     没有时刻的撤销。要让它停，走撤销或到期。
+//   - 有效区间的起点不变。已经按「它从这一刻起成立」做过的决定不能被改写成当时并不成立，也不能倒填成当时已经成立。
+//   - 授权交付方的适用范围不变。它进授权判断（客户账户加节点），改它就是换了一份授权，而判断只读最新一版，旧的放行
+//     便读不出当时凭的是什么。其余角色的适用范围是登记者的一句备注，可以改。
+//
+// 终点、依据与批准可以随新一版变——续期、按期结束、补登依据走的就是这条路。已结束的关系不收新修订，那一道门在登记的
+// 应用层（它要读册上的最新一版）。
+func (relationship PartyRelationship) CheckRevisionOf(previous PartyRelationship) error {
+	if previous.status != RelationshipEffective {
+		return nil
+	}
+	if relationship.holder != previous.holder || relationship.counterparty != previous.counterparty ||
+		relationship.role != previous.role {
+		return fmt.Errorf(
+			"%w: 关系已生效，持有方、相对方与角色不能改；要换，结束这一段关系，另登一段新关系",
+			ErrInvalidRelationshipTransition,
+		)
+	}
+	if relationship.status != RelationshipEffective {
+		return fmt.Errorf(
+			"%w: 关系已生效，新一版修订也要带批准；要让它不再生效，登记撤销或到期",
+			ErrInvalidRelationshipTransition,
+		)
+	}
+	if !relationship.effective.StartsAt().Equal(previous.effective.StartsAt()) {
+		return fmt.Errorf(
+			"%w: 关系已生效，有效区间的起点不能改；起点登错了，撤销这一段，另登一段新关系",
+			ErrInvalidRelationshipTransition,
+		)
+	}
+	if relationship.role == AuthorizedDeliveringPartyRole && relationship.scope != previous.scope {
+		return fmt.Errorf(
+			"%w: 授权交付关系已生效，适用范围里的客户账户与节点不能改；要换授权范围，撤销这一段，另登一段新关系",
+			ErrInvalidRelationshipTransition,
+		)
+	}
+	return nil
+}
+
 // Expire 记下一段关系已到期：有效区间要有终点，且到期时刻不早于终点——终点未到的关系没有可到期的东西，开区间的
 // 关系只能撤销或替代。到期同样要依据：登记到期的人凭什么认定它到了期（期满通知、合同终止条款），事后要辩护的是这一笔。
 func (relationship PartyRelationship) Expire(basis RelationshipBasisReference, at time.Time) (PartyRelationship, error) {

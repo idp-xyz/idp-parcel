@@ -278,6 +278,35 @@ export function partyRelationshipApprovalPrefill(row: PartyRelationshipRecord, t
   return prefill;
 }
 
+/** 册上「已生效」那一格的状态码。 */
+export const effectiveRelationshipStatus = 'EFFECTIVE';
+
+/**
+ * 这段关系能不能「修改」：只有生效中的。待确认的走「批准」，那时各格都还能更正；已结束的登记册不再收新修订，要恢复就登
+ * 一段新关系。结束时间已过、还没登记到期的仍是生效中，可以改——续期正是这种时候要办的。
+ */
+export function partyRelationshipAmendable(row: Pick<PartyRelationshipRecord, 'status'>): boolean {
+  return row.status === effectiveRelationshipStatus;
+}
+
+/**
+ * 修改一段生效中的关系时带进表单的内容，与批准同一份（partyRelationshipApprovalPrefill）：修改也是同一个关系编号再登一笔
+ * 带批准的更新，各格照册带出，批准时间表单预填此刻、批准单据不填即取来源单据——这一版是此刻凭这份单据定下的。
+ *
+ * 表单在修改时只放开结束时间、覆盖范围的那句备注与来源单据（PartyRelationshipRegistrationForm 的 `amending`）：谁对谁、
+ * 什么角色、从何时起、授权代送放开的是哪个账户哪个网点，登记册不收改了这几样的新一版（PartyRelationship.CheckRevisionOf），
+ * 要换就结束这一段、另登一段。按期结束也走这里：登一版带结束时间的更新，到期之后再登记到期。
+ */
+export function partyRelationshipAmendPrefill(row: PartyRelationshipRecord, timeZone: string): Partial<PartyRelationshipDraft> {
+  return partyRelationshipApprovalPrefill(row, timeZone);
+}
+
+/** 修改表单开头的那句说明；授权代送方多说一样锁着的范围。 */
+export function partyRelationshipAmendIntro(role: string): string {
+  const fixed = role === authorizedDeliveringPartyRole ? '双方、角色、开始时间和授权的客户账户与网点' : '双方、角色和开始时间';
+  return `可以改结束时间${role === authorizedDeliveringPartyRole ? '' : '、覆盖范围'}和来源单据，保存即生效，原来那一版留在历史里。${fixed}不能改：要换，先结束这一段，再登一段新的。`;
+}
+
 /**
  * 送货交接单送来的那四样事实（DeliveryAuthorizationPreset）带进表单：送货的单位担任授权交付方，范围收到那个客户账户与
  * 开单的网点，开始时间取交接单的开单时间。
@@ -312,9 +341,9 @@ export function accountOwnerIn(accounts: readonly CustomerAccountRecord[], accou
 }
 
 /**
- * 授权交付方这段关系的对方该是谁。授权判断只认「对方是客户账户所属的单位」的关系：对方选了别家，这段关系登得进去，却
- * 永远不放行任何一次送货，而且登记时没有任何一处会报错。所以表单按账户把所属单位查出来——对方还空着就替人填上（fill），
- * 填了别家就提醒（mismatch）。只提醒不拦：拦不拦是登记册的事。
+ * 授权交付方这段关系的对方该是谁。授权是客户账户所属的单位给的：登记册只收「对方就是账户所属单位」的授权交付关系，
+ * 对方选了别家，保存时会被拒（RegisterRelationship 的账户门）。表单不等到保存才让人知道——按账户把所属单位查出来，对方
+ * 还空着就替人填上（fill），填了别家就先提醒（mismatch）。只提醒不拦：拦不拦是登记册的事。
  */
 export function deliveryCounterpartyAdvice(
   draft: Pick<PartyRelationshipDraft, 'role' | 'counterparty'>,

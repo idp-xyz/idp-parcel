@@ -44,6 +44,8 @@ import {
   deactivationPresetOf,
   deliveryAuthorizationPresetOf,
   withoutDeliveryAuthorizationPreset,
+  relationshipAmendTargetOf,
+  withoutRelationshipAmendTarget,
   relationshipsOfPartyIn,
   withoutRelationshipsOfParty,
   identityEditHash,
@@ -62,6 +64,8 @@ import {
 import type { BusinessPartyDraft } from './business-party-form';
 import {
   deliveryAuthorizationPrefill,
+  partyRelationshipAmendable,
+  partyRelationshipAmendPrefill,
   partyRelationshipApprovalPrefill,
   partyRelationshipFormIntro,
   type PartyRelationshipDraft,
@@ -700,6 +704,11 @@ export function BusinessPartiesPage() {
   // 送货交接单送来的授权预填（deliveryAuthorizationLinkHash）：读到就交给合作关系表单并从地址里去掉，理由同停用预填。
   // 与批准互斥——两样都是「照别处的一笔预填这张表单」，后来的那一样作数。
   const [authorizing, setAuthorizing] = useState<DeliveryAuthorizationPreset | null>(null);
+  // 正在修改的那一段生效中的关系：从合作关系右栏或名录右栏的「修改…」记下，登记表单照它预填、只放开能改的三样。与批准、
+  // 授权预填互斥。对象页在另一张标签上，只送得来关系编号（relationshipAmendHash）：先记在 amendTarget，按编号重取到最新
+  // 一版再交给 amending——不拿名录这一页上可能已经过时的行去填。
+  const [amending, setAmending] = useState<PartyRelationshipRecord | null>(null);
+  const [amendTarget, setAmendTarget] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<Record<BusinessPartyRegister, boolean>>(noUnsaved);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   // 此刻停在哪个视图按标签保留（票 business-party-redesign/13），理由同下面名录那几格：离开这张标签满新鲜期再回来，壳层按
@@ -839,10 +848,17 @@ export function BusinessPartiesPage() {
       current = withoutRelationshipsOfParty(current);
       window.history.replaceState(window.history.state, '', current);
     }
+    const amendment = relationshipAmendTargetOf(current);
+    if (amendment !== null) {
+      setAmendTarget(amendment);
+      current = withoutRelationshipAmendTarget(current);
+      window.history.replaceState(window.history.state, '', current);
+    }
     const authorization = deliveryAuthorizationPresetOf(current);
     if (authorization !== null) {
       setAuthorizing(authorization);
       setApproving(null);
+      setAmending(null);
       current = withoutDeliveryAuthorizationPreset(current);
       window.history.replaceState(window.history.state, '', current);
     }
@@ -926,6 +942,7 @@ export function BusinessPartiesPage() {
     setPreset(null);
     setApproving(null);
     setAuthorizing(null);
+    setAmending(null);
     if (pushedRegister.back()) return;
     window.location.replace(registerViewHash(window.location.hash, null));
   };
@@ -948,6 +965,7 @@ export function BusinessPartiesPage() {
     setPreset(null);
     setApproving(null);
     setAuthorizing(null);
+    setAmending(null);
     pushedRegister.forget();
     window.location.replace(listAfterRegistrationHash(window.location.hash));
     selectRegistered?.();
@@ -977,14 +995,53 @@ export function BusinessPartiesPage() {
     if (relationshipRegisterAddress) {
       afterDiscardingDrafts(() => {
         setAuthorizing(null);
+        setAmending(null);
         setApproving(row);
       });
       return;
     }
     setAuthorizing(null);
+    setAmending(null);
     setApproving(row);
     openRegister('party-relationship');
   };
+  /**
+   * 修改一段生效中的关系：同一张表单，照这一段预填、只放开结束时间、覆盖范围与来源单据。入口有两处——合作关系右栏，名录
+   * 右栏的「关联」签；后者此刻可能就地开着填了一半的表单，所以整件事放在「先问要不要放弃草稿」之后做，记下这一段与换地址
+   * 一起发生，不会出现问了一句、人点了留下、表单却已经记成要改这一段。
+   */
+  const startAmendment = (row: PartyRelationshipRecord) => {
+    afterDiscardingDrafts(() => {
+      setApproving(null);
+      setAuthorizing(null);
+      setAmending(row);
+      if (relationshipRegisterAddress) return;
+      if (view.kind === 'register') replaceHash(registerViewHash(window.location.hash, 'party-relationship'));
+      else pushedRegister.push(registerViewHash(window.location.hash, 'party-relationship'));
+    });
+  };
+  // 对象页送来的关系编号：按编号重取，读到生效中的那一段才开始修改；册上没有、或已不是生效中，说一句、表单照旧是空的。
+  useEffect(() => {
+    if (amendTarget === null) return;
+    let cancelled = false;
+    void listPartyRelationships({ q: amendTarget }).then((answer) => {
+      if (cancelled) return;
+      setAmendTarget(null);
+      const row = answer.kind === 'outcome' ? answer.body.relationships.find((candidate) => candidate.relationshipId === amendTarget) : undefined;
+      if (row && partyRelationshipAmendable(row)) {
+        setApproving(null);
+        setAuthorizing(null);
+        setAmending(row);
+      } else {
+        addToast({ type: 'error', title: `没有找到生效中的合作关系 ${amendTarget}，可能已经结束` });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // addToast 不进依赖：要跟的只有送来的那个编号。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [amendTarget]);
   const onRelationshipRegistered = (sent: PartyRelationshipDraft | null) => {
     // 表单摆在合作关系视图里，下面的表一直挂着：游标那一页不在取数层里，写口的整域作废碰不到它，这里连同不带条件的那一页一起
     // 重取（cursorRetry 此刻是合作关系视图报上来的那一个），刚登的那一段才进得了表。另两张表单在整页的登记视图里，这时都没
@@ -992,7 +1049,7 @@ export function BusinessPartiesPage() {
     cursorRetry.current();
     showRegistered(
       // 从送货交接单过来登的授权：那张单还停在「没有确认」，登完要回去再提交一次，toast 里说一句。
-      authorizing ? '授权已登记，回到送货交接单再提交一次确认' : '合作关系已登记',
+      authorizing ? '授权已登记，回到送货交接单再提交一次确认' : amending ? '合作关系已修改' : '合作关系已登记',
       false,
       sent &&
         (() => {
@@ -1011,6 +1068,13 @@ export function BusinessPartiesPage() {
   const knownRelationships = relationships.answer?.kind === 'outcome' ? relationships.answer.body.relationships : null;
   const knownEntities = entities.answer?.kind === 'outcome' ? entities.answer.body.entities : null;
   const knownOurCompanies = ourCompanyParties.answer?.kind === 'outcome' ? ourCompanyParties.answer.body.parties : null;
+  // 交给合作关系表单算下一个更新序号的那几行：正在批准或修改的那一段一定在内，而且用手上这一份——不带条件的那一页可能
+  // 没翻到它，或还是上一版，照那一页算出来的序号会被登记册拒。
+  const prefilledRelationship = approving ?? amending;
+  const formRelationships =
+    knownRelationships && prefilledRelationship
+      ? [...knownRelationships.filter((row) => row.relationshipId !== prefilledRelationship.relationshipId), prefilledRelationship]
+      : knownRelationships;
   const pinnedParties = useMemo(() => partiesPinnedByLegalEntities(knownEntities), [knownEntities]);
   // 一家单位的图标块，照读口在它那一行上答的类别取，与名录的行同一份：右栏的关系图与关系表里的对方按它画。只认得不带条件
   // 那一页里的单位；不在那一页上的交 null，由图按这段关系里的角色画（PartyRelationshipGraph 的 tileKindOf）。
@@ -1619,6 +1683,7 @@ export function BusinessPartiesPage() {
                       retryRelationships={relationships.retry}
                       tileKindOf={tileKindOf}
                       onShowRelationships={() => showRelationshipsFromPanel(detailRow.partyId)}
+                      onAmendRelationship={startAmendment}
                       onClose={() => selectParty(null)}
                       onOpenObjectPage={() => {
                         window.location.hash = businessPartyObjectHash(detailRow.partyId);
@@ -1869,6 +1934,7 @@ export function BusinessPartiesPage() {
                     <PartyRelationshipDetailPanel
                       row={row}
                       onApprove={startApproval}
+                      onAmend={startAmendment}
                       onClose={() => setSelectedRelationship(null)}
                       // 游标这一页不在取数层里：结束关系之后连同不带条件的那一页一起重取。
                       onEnded={() => {
@@ -1906,11 +1972,13 @@ export function BusinessPartiesPage() {
                       <header className="flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1 border-b border-idpxyz-border bg-idpxyz-editor px-6 py-2.5">
                         <Handshake className="h-4 w-4 shrink-0 text-idpxyz-breadcrumb" aria-hidden="true" />
                         <h2 id={relationshipFormHeadingId} className="shrink-0 type-section leading-5 text-idpxyz-textBright">
-                          {approving ? '批准合作关系' : registerActionLabels['party-relationship']}
+                          {approving ? '批准合作关系' : amending ? '修改合作关系' : registerActionLabels['party-relationship']}
                         </h2>
                         <p className="min-w-0 pl-1 type-body leading-5 text-idpxyz-breadcrumb">
                           {approving
                             ? `关系 ${approving.relationshipId} 现在是待确认。下面各格照册上这一笔带出，核对后保存（另有审批单号的在「高级」里填），它就按开始时间生效。`
+                            : amending
+                              ? `关系 ${amending.relationshipId} 生效中，下面照册上最新的一版带出。`
                             : authorizing
                               ? '从送货交接单带过来：送货的单位、客户账户、网点和开始时间已照那张单填好，核对后保存。开始时间要不晚于那张单的开单时间，否则它仍然确认不了；不想限定网点就清空「网点」。'
                               : partyRelationshipFormIntro}
@@ -1921,6 +1989,8 @@ export function BusinessPartiesPage() {
                           key={
                             approving
                               ? `approve:${approving.relationshipId}:${approving.revision}`
+                              : amending
+                                ? `amend:${amending.relationshipId}:${amending.revision}`
                               : authorizing
                                 ? `authorize:${JSON.stringify(authorizing)}`
                                 : 'new'
@@ -1928,11 +1998,14 @@ export function BusinessPartiesPage() {
                           prefill={
                             approving
                               ? partyRelationshipApprovalPrefill(approving, currentDisplayTimeZone())
+                              : amending
+                                ? partyRelationshipAmendPrefill(amending, currentDisplayTimeZone())
                               : authorizing
                                 ? deliveryAuthorizationPrefill(authorizing, currentDisplayTimeZone())
                                 : undefined
                           }
-                          knownRelationships={knownRelationships}
+                          amending={amending !== null}
+                          knownRelationships={formRelationships}
                           parties={parties.answer}
                           onRegistered={onRelationshipRegistered}
                           onUnsavedChange={reportUnsaved['party-relationship']}

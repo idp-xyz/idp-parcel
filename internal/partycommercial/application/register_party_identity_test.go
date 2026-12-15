@@ -399,6 +399,47 @@ func TestRelationshipRegistrationChecksBothPartiesAndApproval(t *testing.T) {
 	if storedCandidate.Relationship().Status() != domain.RelationshipCandidate {
 		t.Fatalf("candidate status = %v, want CANDIDATE", storedCandidate.Relationship().Status())
 	}
+
+	// 新一版修订只改得了这段关系允许改的东西（PartyRelationship.CheckRevisionOf）：续期收，换角色、去掉批准都拒，
+	// 拒了之后册上仍是原来那一版。
+	bounded, err := domain.NewEffectiveInterval(relationStartsAt, relationStartsAt.Add(365*24*time.Hour))
+	if err != nil {
+		t.Fatalf("new bounded interval: %v", err)
+	}
+	otherRole := command
+	otherRole.Revision = 2
+	otherRole.Spec.Role = domain.SupplierRole
+	refusedRole, err := handler.RegisterRelationship(ctx, otherRole)
+	if err != nil || refusedRole.Outcome() != application.PartyIdentityNotAccepted {
+		t.Fatalf("revision changing the role = (%v, %v), want NOT_ACCEPTED", refusedRole.Outcome(), err)
+	}
+	unapproved := command
+	unapproved.Revision = 2
+	unapproved.Approval = nil
+	refusedCandidate, err := handler.RegisterRelationship(ctx, unapproved)
+	if err != nil || refusedCandidate.Outcome() != application.PartyIdentityNotAccepted {
+		t.Fatalf("unapproved revision of an effective relationship = (%v, %v), want NOT_ACCEPTED", refusedCandidate.Outcome(), err)
+	}
+	renewed := command
+	renewed.Revision = 2
+	renewed.Spec.Effective = bounded
+	renewed.Spec.Basis = identityValue(t, domain.NewRelationshipBasisReference, "contract-1-renewal")
+	landedRenewal, err := handler.RegisterRelationship(ctx, renewed)
+	if err != nil || landedRenewal.Outcome() != application.PartyIdentityRegistered {
+		t.Fatalf("revision bounding the interval = (%v, %v), want REGISTERED", landedRenewal.Outcome(), err)
+	}
+	amended, _, err := registry.LoadLatestRelationship(ctx,
+		identityValue(t, domain.NewTenantID, "tenant-1"),
+		identityValue(t, domain.NewRelationshipID, "rel-1"))
+	if err != nil {
+		t.Fatalf("load amended relationship: %v", err)
+	}
+	if endsAt, has := amended.Relationship().Effective().EndsAt(); amended.Revision() != 2 || !has ||
+		!endsAt.Equal(relationStartsAt.Add(365*24*time.Hour)) || amended.Relationship().Role() != domain.CustomerRole ||
+		amended.Relationship().Status() != domain.RelationshipEffective {
+		t.Fatalf("amended relationship = revision %d, role %v, status %v, ends (%v, %v)",
+			amended.Revision(), amended.Relationship().Role(), amended.Relationship().Status(), endsAt, has)
+	}
 }
 
 // Covers: 停用命令的落点声明——册上没有的身份答未找到，修订错位被拒。

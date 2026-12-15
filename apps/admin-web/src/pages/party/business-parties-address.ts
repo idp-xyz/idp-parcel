@@ -205,6 +205,27 @@ export function withoutDeliveryAuthorizationPreset(hash: string): string {
 }
 
 /**
+ * 「修改这段合作关系」的地址键：单位的对象页在自己的标签上，够不着名录那张标签里的登记表单，就把关系编号写进地址；名录页
+ * 读到后按编号重取这一段、带进表单，再把键去掉（理由同 withoutDeactivationPreset）。只带编号不带内容——内容以读到的最新
+ * 一版为准，地址上带一份会是点下去那一刻的旧样子。只在登记键点名合作关系那一本时认。
+ */
+export const RELATIONSHIP_AMEND_PARAM = 'amend';
+
+export function relationshipAmendHash(relationshipId: string): string {
+  return hashWithQueryValue(registerViewHash(`#/${MODULE_ID}`, 'party-relationship'), RELATIONSHIP_AMEND_PARAM, relationshipId);
+}
+
+export function relationshipAmendTargetOf(hash: string): string | null {
+  if (hashQueryValue(hash, REGISTER_VIEW_PARAM) !== 'party-relationship') return null;
+  const relationshipId = hashQueryValue(hash, RELATIONSHIP_AMEND_PARAM);
+  return relationshipId.trim() === '' ? null : relationshipId;
+}
+
+export function withoutRelationshipAmendTarget(hash: string): string {
+  return hashWithQueryValue(hash, RELATIONSHIP_AMEND_PARAM, '');
+}
+
+/**
  * 「看这家单位名下的全部合作关系」的地址键。对象页在自己的标签上，够不着名录那张标签里的视图与检索词，就把要看的那一家写进
  * 地址；名录页读到后切到合作关系视图、按它的编码检索，再把这个键从地址里去掉——留着的话，换到别的标签再回来会再筛一次，
  * 把人之后自己改过的筛选冲掉（与 withoutDeactivationPreset 同一个理由）。

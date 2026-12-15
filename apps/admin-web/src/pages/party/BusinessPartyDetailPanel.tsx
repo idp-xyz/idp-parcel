@@ -5,7 +5,7 @@ import { primaryActionClass } from '../../components/primary-action';
 import { WorkspaceTabLabel } from '../../templates/workspace-tab-icons';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import type { ApiResult } from '../catalogue-api';
-import type { BusinessPartyRecord, PartyRelationshipListResponseBody, BusinessPartyListResponseBody } from './api';
+import type { BusinessPartyRecord, PartyRelationshipListResponseBody, PartyRelationshipRecord, BusinessPartyListResponseBody } from './api';
 import { businessPartyPanelTabsOf, shownBusinessPartyPanelTab, type BusinessPartyPanelTab } from './business-party-list';
 import { useTabReturn } from '../../templates/tab-return-context';
 import { businessPartyObjectHash, businessPartyObjectTabId, identityEditHash, profileEditHash } from './business-parties-address';
@@ -85,6 +85,7 @@ export function BusinessPartyDetailPanel({
   retryRelationships,
   tileKindOf,
   onShowRelationships,
+  onAmendRelationship,
   onClose,
   onOpenObjectPage,
   parties,
@@ -110,6 +111,8 @@ export function BusinessPartyDetailPanel({
   tileKindOf?: (partyId: string) => PartyTileKind | null;
   /** 去「合作关系」视图看这家单位名下的全部关系。 */
   onShowRelationships: () => void;
+  /** 「关联」签里生效中的关系点「修改…」：名录页把它带进合作关系视图里的登记表单。 */
+  onAmendRelationship?: (record: PartyRelationshipRecord) => void;
   onClose: () => void;
   onOpenObjectPage: () => void;
   /** 页面持有的参与方列表答案，给「更多 › 停用」的对话框与「登记合作关系」的双方候选。 */
@@ -404,6 +407,7 @@ export function BusinessPartyDetailPanel({
             relationshipRegistration={relationshipRegistration}
             relationshipDraft={relationshipDraft}
             onRelationshipEnded={mayWrite ? retryAllRelationships : undefined}
+            onAmendRelationship={mayWrite ? onAmendRelationship : undefined}
             accountWrites={mayWrite ? { parties } : undefined}
             onShowRelationships={onShowRelationships}
             target={relatedTarget}

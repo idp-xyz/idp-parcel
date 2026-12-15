@@ -7,7 +7,7 @@ import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { primaryActionClass } from '../../components/primary-action';
 import { BusinessPartyIdentityEditMode } from './BusinessPartyIdentityEditMode';
 import { partyLiveRelationshipsOf, partyTileKindOf, type PartyTileKind } from './business-parties-workbench';
-import { relationshipsOfPartyHash } from './business-parties-address';
+import { relationshipAmendHash, relationshipsOfPartyHash } from './business-parties-address';
 import { identityCorrectionActionLabel } from './business-party-form';
 import {
   closesTabOnExit,
@@ -285,6 +285,14 @@ export function BusinessPartyDetailPage({
       ? null
       : relationshipGraphDraftOf(partyId, draftParties, (id) => knownParties?.find((party) => party.partyId === id)?.partyName ?? null);
   // 去名录那张标签的合作关系视图看这家单位名下的全部关系：这一页在自己的标签上，够不着那张标签里的视图，走地址。
+  // 修改一段关系的表单在名录那张标签的合作关系视图里：带着关系编号过去，本页填了一半的登记表单先问一句。
+  const amendRelationship = (record: { relationshipId: string }) => {
+    const leave = () => {
+      window.location.hash = relationshipAmendHash(record.relationshipId);
+    };
+    if (registeringRelationship && relationshipUnsaved) setConfirming(() => leave);
+    else leave();
+  };
   const showAllRelationships = () => {
     const leave = () => {
       window.location.hash = relationshipsOfPartyHash(partyId);
@@ -566,6 +574,7 @@ export function BusinessPartyDetailPage({
                       relationshipRegistration={relationshipRegistration}
                       relationshipDraft={relationshipDraft}
                       onRelationshipEnded={writable ? retryAllRelationships : undefined}
+                      onAmendRelationship={writable ? amendRelationship : undefined}
                       accountWrites={writable ? { parties: listAnswer } : undefined}
                       onShowRelationships={showAllRelationships}
                       target={relatedTarget}

@@ -282,3 +282,121 @@ func TestCustomerAccountRejectsCrossTenantPartyBinding(t *testing.T) {
 		t.Fatal("跨租户绑定被压成了字段不全")
 	}
 }
+
+// Covers: CONTEXT「参与方关系」新一版修订能改什么——已生效之后持有方、相对方与角色不变，下一版必须带批准，有效区间
+// 起点不变，授权交付方的适用范围不变；终点、依据与其余角色的适用范围可以随新一版变。候选阶段各格都可更正。
+func TestARevisionOfAnEffectiveRelationshipKeepsWhoHoldsWhatTowardWhom(t *testing.T) {
+	approval := commercialValue(t, domain.NewApprovalReference, "approval-rev")
+	build := func(t *testing.T, change func(*domain.PartyRelationshipSpec), approved bool) domain.PartyRelationship {
+		t.Helper()
+		spec := domain.PartyRelationshipSpec{
+			Holder:       commercialValue(t, domain.NewPartyID, "party-1"),
+			Counterparty: commercialValue(t, domain.NewPartyID, "operator-1"),
+			Role:         domain.SupplierRole,
+			Scope:        commercialValue(t, domain.NewCommercialScopeReference, "scope-a"),
+			Basis:        commercialValue(t, domain.NewRelationshipBasisReference, "basis-1"),
+			Effective:    mustInterval(t),
+		}
+		if change != nil {
+			change(&spec)
+		}
+		built, err := domain.NewCandidateRelationship(spec)
+		if err != nil {
+			t.Fatalf("new candidate relationship: %v", err)
+		}
+		if !approved {
+			return built
+		}
+		live, err := built.Approve(approval, relationshipFrom)
+		if err != nil {
+			t.Fatalf("approve relationship: %v", err)
+		}
+		return live
+	}
+	laterStart := func(spec *domain.PartyRelationshipSpec) {
+		interval, err := domain.NewEffectiveInterval(relationshipFrom.Add(24*time.Hour), relationshipTo)
+		if err != nil {
+			t.Fatalf("new interval: %v", err)
+		}
+		spec.Effective = interval
+	}
+	otherScope := func(spec *domain.PartyRelationshipSpec) {
+		spec.Scope = commercialValue(t, domain.NewCommercialScopeReference, "scope-b")
+	}
+
+	effective := build(t, nil, true)
+	candidate := build(t, nil, false)
+
+	identityChanges := map[string]func(*domain.PartyRelationshipSpec){
+		"holder": func(spec *domain.PartyRelationshipSpec) {
+			spec.Holder = commercialValue(t, domain.NewPartyID, "party-2")
+		},
+		"counterparty": func(spec *domain.PartyRelationshipSpec) {
+			spec.Counterparty = commercialValue(t, domain.NewPartyID, "operator-2")
+		},
+		"role": func(spec *domain.PartyRelationshipSpec) { spec.Role = domain.CarrierAgentRole },
+	}
+	for name, change := range identityChanges {
+		if err := build(t, change, true).CheckRevisionOf(effective); !errors.Is(err, domain.ErrInvalidRelationshipTransition) {
+			t.Fatalf("%s changed on an effective relationship: error = %v, want ErrInvalidRelationshipTransition", name, err)
+		}
+		// 候选撤销不了，登错的一方只能靠更正改对。
+		if err := build(t, change, true).CheckRevisionOf(candidate); err != nil {
+			t.Fatalf("%s corrected while candidate: %v", name, err)
+		}
+	}
+
+	if err := build(t, nil, false).CheckRevisionOf(effective); !errors.Is(err, domain.ErrInvalidRelationshipTransition) {
+		t.Fatalf("unapproved revision of an effective relationship: error = %v", err)
+	}
+	if err := build(t, laterStart, true).CheckRevisionOf(effective); !errors.Is(err, domain.ErrInvalidRelationshipTransition) {
+		t.Fatalf("start moved on an effective relationship: error = %v", err)
+	}
+
+	allowed := map[string]func(*domain.PartyRelationshipSpec){
+		"same content": nil,
+		"open end": func(spec *domain.PartyRelationshipSpec) {
+			interval, err := domain.NewEffectiveInterval(relationshipFrom, time.Time{})
+			if err != nil {
+				t.Fatalf("new interval: %v", err)
+			}
+			spec.Effective = interval
+		},
+		"other basis": func(spec *domain.PartyRelationshipSpec) {
+			spec.Basis = commercialValue(t, domain.NewRelationshipBasisReference, "basis-2")
+		},
+		"scope note of a non-delivery role": otherScope,
+	}
+	for name, change := range allowed {
+		if err := build(t, change, true).CheckRevisionOf(effective); err != nil {
+			t.Fatalf("%s on an effective relationship: %v", name, err)
+		}
+	}
+
+	// 候选阶段：起点与范围同样可以更正，批不批准都行。
+	if err := build(t, laterStart, true).CheckRevisionOf(candidate); err != nil {
+		t.Fatalf("start corrected while candidate: %v", err)
+	}
+	if err := build(t, otherScope, false).CheckRevisionOf(candidate); err != nil {
+		t.Fatalf("scope corrected while candidate: %v", err)
+	}
+
+	// 授权交付方的范围进授权判断：生效之后不能换账户或节点。
+	delivery := func(account string) func(*domain.PartyRelationshipSpec) {
+		return func(spec *domain.PartyRelationshipSpec) {
+			scope, err := domain.NewAuthorizedDeliveryScope(commercialValue(t, domain.NewCustomerAccountID, account), nil)
+			if err != nil {
+				t.Fatalf("new authorized delivery scope: %v", err)
+			}
+			spec.Role = domain.AuthorizedDeliveringPartyRole
+			spec.Scope = scope.Reference()
+		}
+	}
+	authorized := build(t, delivery("acct-1"), true)
+	if err := build(t, delivery("acct-1"), true).CheckRevisionOf(authorized); err != nil {
+		t.Fatalf("delivery authorization restated: %v", err)
+	}
+	if err := build(t, delivery("acct-2"), true).CheckRevisionOf(authorized); !errors.Is(err, domain.ErrInvalidRelationshipTransition) {
+		t.Fatalf("delivery scope changed on an effective authorization: error = %v", err)
+	}
+}

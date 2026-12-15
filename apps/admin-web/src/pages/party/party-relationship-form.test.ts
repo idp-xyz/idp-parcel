@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { deepEqual, equal } from 'node:assert/strict';
+import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { CustomerAccountRecord, PartyRelationshipRecord } from './api';
 import { partyRoleLabels } from './presentation';
 import {
@@ -8,6 +8,9 @@ import {
   deliveryAuthorizationPrefill,
   deliveryCounterpartyAdvice,
   emptyPartyRelationshipDraft,
+  partyRelationshipAmendable,
+  partyRelationshipAmendIntro,
+  partyRelationshipAmendPrefill,
   partyRelationshipApprovalPrefill,
   partyRelationshipFieldPaths,
   partyRelationshipGapSummary,
@@ -412,4 +415,50 @@ test('授权交付方的对方：按账户所属单位，空着填、对不上�
   equal(deliveryCounterpartyAdvice({ ...delivering, counterparty: 'SYN-PARTY-SHIPPER-01' }, owner), null);
   equal(deliveryCounterpartyAdvice({ ...delivering, counterparty: '' }, null), null);
   equal(deliveryCounterpartyAdvice({ role: 'SUPPLIER', counterparty: '' }, owner), null);
+});
+
+// Covers: 「修改」只给生效中的关系——待确认的走批准，已结束的（撤销、到期、被替代）不再收新修订。带进表单的内容与批准同一份：
+// 各格照册带出、勾着立即生效；改了结束时间再送，载荷是同一个关系编号的一笔带批准的更新，起点往返同一秒、终点是新填的。
+// 说明里写清哪几样不能改，授权代送方多一样授权范围。
+test('修改：只给生效中的，内容照册带出，改了结束时间送的是同一编号带批准的更新', () => {
+  for (const status of ['CANDIDATE', 'REVOKED', 'EXPIRED', 'SUPERSEDED']) equal(partyRelationshipAmendable({ status }), false, status);
+  equal(partyRelationshipAmendable({ status: 'EFFECTIVE' }), true);
+
+  const row = {
+    tenantId: 'SYN-TENANT-01',
+    relationshipId: 'SYN-REL-AGENT-07',
+    revision: 2,
+    holderId: 'SYN-PARTY-AGENT-07',
+    counterpartyId: 'SYN-PARTY-SHIPPER-01',
+    role: 'SUPPLIER',
+    scope: '华东出口',
+    basis: 'SYN-REL-BASIS-07',
+    status: 'EFFECTIVE',
+    effectiveStartsAt: '2026-01-02T00:00:05Z',
+    registeredAt: '2026-01-02T00:00:00Z',
+  } as PartyRelationshipRecord;
+  const prefill = partyRelationshipAmendPrefill(row, 'Asia/Shanghai');
+  deepEqual(prefill, partyRelationshipApprovalPrefill(row, 'Asia/Shanghai'));
+  equal(prefill.approved, true);
+  equal(prefill.effectiveEndsAt, '');
+
+  const payload = partyRelationshipPayloadOf(
+    { ...emptyPartyRelationshipDraft(), ...prefill, revision: '3', effectiveEndsAt: '2027-01-01T00:00', basis: 'SYN-AMEND-01', approvedAt: '2026-12-15T10:00' },
+    'Asia/Shanghai',
+  );
+  const sent = payload.relationships[0];
+  equal(sent.relationshipId, 'SYN-REL-AGENT-07');
+  equal(sent.revision, 3);
+  equal(sent.holder, 'SYN-PARTY-AGENT-07');
+  equal(sent.role, 'SUPPLIER');
+  equal(sent.scope, '华东出口');
+  equal(sent.effectiveStartsAt, '2026-01-02T00:00:05Z');
+  equal(sent.effectiveEndsAt, '2026-12-31T16:00:00Z');
+  // 批准单据没另填，取这次修改的来源单据：这一版是凭它定下的。
+  deepEqual(sent.approval, { reference: 'SYN-AMEND-01', approvedAt: '2026-12-15T02:00:00Z' });
+
+  ok(partyRelationshipAmendIntro('SUPPLIER').includes('覆盖范围'));
+  ok(partyRelationshipAmendIntro('SUPPLIER').includes('不能改'));
+  ok(partyRelationshipAmendIntro('AUTHORIZED_DELIVERING_PARTY').includes('客户账户与网点'));
+  equal(partyRelationshipAmendIntro('AUTHORIZED_DELIVERING_PARTY').includes('、覆盖范围'), false);
 });

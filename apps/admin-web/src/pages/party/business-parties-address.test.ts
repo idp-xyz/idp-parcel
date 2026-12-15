@@ -7,6 +7,9 @@ import {
   deactivationLinkHash,
   deactivationPresetOf,
   deliveryAuthorizationLinkHash,
+  relationshipAmendHash,
+  relationshipAmendTargetOf,
+  withoutRelationshipAmendTarget,
   deliveryAuthorizationPresetOf,
   withoutDeliveryAuthorizationPreset,
   identityEditHash,
@@ -153,4 +156,17 @@ test('授权深链：落在合作关系登记、四样事实读得回、缺要�
     withoutDeliveryAuthorizationPreset('#/business-parties?q=SYN&register=party-relationship&authorize=A&account=B&node=C&since=D'),
     '#/business-parties?q=SYN&register=party-relationship',
   );
+});
+
+// Covers: 对象页送人去名录修改一段合作关系——地址落在合作关系那一本登记册、带着关系编号（保留字符照样读得回）；用过去掉
+// 之后登记键留着；没带、只有空白、或登记键不是合作关系都当没带。
+test('修改合作关系的深链：落在合作关系登记、编号读得回、用过即去', () => {
+  const id = 'REL-SYN/甲&01';
+  const hash = relationshipAmendHash(id);
+  deepEqual(businessPartiesViewOf(hash), { kind: 'register', register: 'party-relationship' });
+  equal(relationshipAmendTargetOf(hash), id);
+  equal(withoutRelationshipAmendTarget(hash), '#/business-parties?register=party-relationship');
+  equal(relationshipAmendTargetOf('#/business-parties?register=party-relationship'), null);
+  equal(relationshipAmendTargetOf('#/business-parties?register=party-relationship&amend=%20'), null);
+  equal(relationshipAmendTargetOf('#/business-parties?amend=REL-1'), null);
 });

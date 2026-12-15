@@ -61,6 +61,7 @@ function RelationshipRow({
   ending,
   onEndingChange,
   onEnded,
+  onAmend,
 }: {
   view: PartyRelationshipView;
   record: PartyRelationshipRecord | undefined;
@@ -72,6 +73,8 @@ function RelationshipRow({
   onEndingChange: (ending: boolean) => void;
   /** 有写授予的页面给；不给就只读，不摆「结束…」。 */
   onEnded?: () => void;
+  /** 有写授予、又有登记表单可去的页面给；不给不摆「修改…」。 */
+  onAmend?: (record: PartyRelationshipRecord) => void;
 }) {
   const detailId = useId();
   const other = view.otherPartyNameKnown && view.otherPartyName ? view.otherPartyName : null;
@@ -170,9 +173,16 @@ function RelationshipRow({
                   </Button>
                 </div>
               ) : (
-                <Button variant="ghost" size="sm" className="-ml-1.5 mt-1.5 h-6 px-1.5 type-body text-idpxyz-breadcrumb" onClick={() => onEndingChange(true)}>
-                  结束…
-                </Button>
+                <div className="-ml-1.5 mt-1.5 flex items-center gap-1">
+                  {onAmend ? (
+                    <Button variant="ghost" size="sm" className="h-6 px-1.5 type-body text-idpxyz-breadcrumb" onClick={() => onAmend(record)}>
+                      修改…
+                    </Button>
+                  ) : null}
+                  <Button variant="ghost" size="sm" className="h-6 px-1.5 type-body text-idpxyz-breadcrumb" onClick={() => onEndingChange(true)}>
+                    结束…
+                  </Button>
+                </div>
               )
             ) : null}
           </div>
@@ -275,6 +285,7 @@ export function BusinessPartyPanelRelated({
   relationshipRegistration,
   relationshipDraft = null,
   onRelationshipEnded,
+  onAmendRelationship,
   accountWrites,
   onShowRelationships,
   target,
@@ -302,6 +313,8 @@ export function BusinessPartyPanelRelated({
   relationshipDraft?: RelationshipGraphDraft | null;
   /** 生效中的关系就地「结束…」，答 `ENDED` 时回调（页面借它重取关系册）。不给就只读。 */
   onRelationshipEnded?: () => void;
+  /** 生效中的关系「修改…」：把那一段交给页面去开登记表单（改结束时间、覆盖范围、来源单据）。不给就不摆。 */
+  onAmendRelationship?: (record: PartyRelationshipRecord) => void;
   /** 客户账户的写入口（useCustomerAccountWrites）；不给就只读。 */
   accountWrites?: CustomerAccountWrites;
   /** 去「合作关系」视图看这家单位名下的全部关系。 */
@@ -435,6 +448,7 @@ export function BusinessPartyPanelRelated({
                           ending={ending === view.relationshipId}
                           onEndingChange={(next) => setEnding(next ? view.relationshipId : null)}
                           onEnded={onRelationshipEnded}
+                          onAmend={onAmendRelationship}
                         />
                       ))}
                     </div>

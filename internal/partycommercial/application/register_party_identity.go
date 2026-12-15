@@ -610,6 +610,13 @@ func (handler *RegisterPartyIdentityHandler) RegisterRelationship(
 				command.ID, latest.Relationship().Status(),
 			)), nil
 		}
+		// 新一版修订只能改这段关系允许改的东西（CheckRevisionOf）。同号重放与同号异内容不进这里：那是修订槽的事，
+		// 答已登记或内容冲突，不答未受理。
+		if command.Revision > latestRevision {
+			if err := relationship.CheckRevisionOf(latest.Relationship()); err != nil {
+				return notAccepted(err), nil
+			}
+		}
 	}
 	if result, rejected := checkRevisionSlot(command.Revision, found, latestRevision, false); rejected {
 		return result, nil

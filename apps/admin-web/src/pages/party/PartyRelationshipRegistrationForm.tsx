@@ -33,6 +33,7 @@ import {
   defaultRelationshipScope,
   emptyPartyRelationshipDraft,
   firstPartyRelationshipGapPath,
+  partyRelationshipAmendIntro,
   partyRelationshipFormIntro,
   partyRelationshipGapLabels,
   partyRelationshipGapSummary,
@@ -110,6 +111,12 @@ export interface PartyRelationshipRegistrationFormProps {
    * 人还什么都没填，不算有没提交的输入。只在挂载时读；换一段由调用方换 key 重挂。
    */
   prefill?: Partial<PartyRelationshipDraft>;
+  /**
+   * 修改一段生效中的关系（party-relationship-form.ts 的 partyRelationshipAmendPrefill）：只放开结束时间、覆盖范围的那句备注与
+   * 来源单据，其余照册带出、锁着——登记册不收改了那几格的新一版（PartyRelationship.CheckRevisionOf）；「立即生效」不摆，
+   * 已生效的关系新一版必须带批准，保存即生效。只在挂载时读。
+   */
+  amending?: boolean;
 }
 
 const info = moduleInfoById['business-parties'];
@@ -134,6 +141,7 @@ export function PartyRelationshipRegistrationForm({
   onCancel,
   introHidden = false,
   prefill,
+  amending = false,
 }: PartyRelationshipRegistrationFormProps) {
   // 本单位站在这段关系的哪一侧：缺省是它担任角色（持有方）；「换方向」之后是别人对它担任（相对方）。
   const [selfSide, setSelfSide] = useState<'HOLDER' | 'COUNTERPARTY'>('HOLDER');
@@ -161,6 +169,8 @@ export function PartyRelationshipRegistrationForm({
     onLanded: onRegistered,
   });
   const { draft, patch, locked, timeZone, unsaved } = form;
+  // 修改时锁着的那几格：送出中全锁（locked），修改时这几格本来就不让动。
+  const fixed = locked || amending;
   // 必填空格在点过保存之后才进问题表。按钮保持可点：点下去才是「还缺什么」的答复，不能在人还没问时把按钮变灰。
   const [attempted, setAttempted] = useState(false);
   const formRoot = useRef<HTMLDivElement>(null);
@@ -212,7 +222,7 @@ export function PartyRelationshipRegistrationForm({
     accountSettled && ownerToAsk !== null && askedOwner?.account === settledAccount && askedOwner.answered && askedOwner.owner === null;
   const counterpartyAdvice = deliveryCounterpartyAdvice(draft, accountOwner);
   // 对方那一格由本单位占着时（从对方的页上进来、换过方向）不替人改，只提醒。
-  const counterpartyOpen = !locked && (self === undefined || selfSide === 'HOLDER');
+  const counterpartyOpen = !fixed && (self === undefined || selfSide === 'HOLDER');
   const ownerPartyId = accountOwner?.partyId ?? null;
   useEffect(() => {
     if (counterpartyAdvice === 'fill' && counterpartyOpen && ownerPartyId !== null) patch({ counterparty: ownerPartyId });
@@ -238,7 +248,13 @@ export function PartyRelationshipRegistrationForm({
     ...partyRelationshipServerProblems(serverDetail, form.effectiveDraft, { ...form.problems, ...gaps }),
   };
   const gapSummary = partyRelationshipGapSummary(gaps, (path) => fieldLabels[path] ?? path);
-  const advancedOpen = advancedGroupOpen(advancedChoice, problems, deliveryScope ? advancedOnlyPaths : advancedAndScopePaths, known !== undefined);
+  // 修改时覆盖范围摆在外面，高级组里只剩编号、批准与序号，缺省收着——改的人不用看它们。
+  const advancedOpen = advancedGroupOpen(
+    advancedChoice,
+    problems,
+    deliveryScope || amending ? advancedOnlyPaths : advancedAndScopePaths,
+    known !== undefined && !amending,
+  );
   const revisionSummary = form.revisionField.edited
     ? `更新序号改为 ${form.revisionField.value}`
     : known
@@ -247,7 +263,7 @@ export function PartyRelationshipRegistrationForm({
   // 覆盖范围收在高级组里，收着时在摘要上说出登的是哪一句——人不展开也知道这段关系记成了管什么。
   const shownScope = draft.scope.trim() === '' ? defaultRelationshipScope : draft.scope.trim();
   const idSummary = draft.relationshipId !== '' ? `关系编号 ${draft.relationshipId}` : filled.relationshipId !== '' ? `关系编号 ${filled.relationshipId}（自动）` : '关系编号自动生成';
-  const advancedSummary = [idSummary, revisionSummary, ...(deliveryScope ? [] : [`覆盖范围：${shownScope}`])].join('；');
+  const advancedSummary = [idSummary, revisionSummary, ...(deliveryScope || amending ? [] : [`覆盖范围：${shownScope}`])].join('；');
 
   // 一句话那一行的几件。这一行里各件一律与输入框同高（h-7）：句子里的字夹在控件之间，控件高矮不一，字就对不齐——原生下拉
   // 自己的上下留白比输入框高一截，所以在这里压到同高。
@@ -255,7 +271,7 @@ export function PartyRelationshipRegistrationForm({
     <select
       className={`${selectClass} !h-7 !py-0`}
       value={draft.role}
-      disabled={locked}
+      disabled={fixed}
       aria-label="角色"
       onChange={(event) => patch({ role: event.target.value })}
     >
@@ -283,7 +299,7 @@ export function PartyRelationshipRegistrationForm({
       path={`relationships[0].${side}`}
       problems={problems}
       value={draft[side]}
-      locked={locked}
+      locked={fixed}
       onChange={(value) => patch(side === 'holder' ? { holder: value } : { counterparty: value })}
       answer={parties}
       optionsOf={businessPartyPickerOptions}
@@ -310,7 +326,9 @@ export function PartyRelationshipRegistrationForm({
     focusField(pointed.paths[0]);
   }, [form.state]);
   const partyCell = (side: 'holder' | 'counterparty') => (self && (side === 'holder') === selfHolds ? selfBox : partyPicker(side));
-  const sentenceHint = !self
+  const sentenceHint = amending
+    ? partyRelationshipAmendIntro(draft.role)
+    : !self
     ? '前一格是担任角色的单位，例如客户、承运商；后一格是它面对的那一方，通常是我们自己的公司主体，授权代送时是客户账户所属的单位。'
     : selfHolds
       ? '担任角色的是本单位。要登记别的单位对它担任角色，点「换方向」。'
@@ -322,6 +340,22 @@ export function PartyRelationshipRegistrationForm({
       </span>
       <span className="flex h-7 items-center type-value text-idpxyz-text">{word}</span>
     </div>
+  );
+
+  // 授权交付方以外的角色，覆盖范围是一句备注：新登时收在高级组里，修改时摆在外面——它是能改的三样之一。
+  const scopeNoteField = (
+    <Field label="覆盖范围" path="relationships[0].scope" problems={problems}>
+      <Input
+        value={draft.scope}
+        readOnly={locked}
+        className="type-value"
+        placeholder={defaultRelationshipScope}
+        onChange={(event) => patch({ scope: event.target.value })}
+      />
+      <span className="block type-body text-idpxyz-breadcrumb mt-1">
+        一句备注，说这段关系管哪些业务，例如「华东出口」。一般不用改；系统不按它做判断。
+      </span>
+    </Field>
   );
 
   const body = (
@@ -352,7 +386,7 @@ export function PartyRelationshipRegistrationForm({
                       variant="ghost"
                       size="sm"
                       className="h-7 type-body text-idpxyz-breadcrumb"
-                      disabled={locked}
+                      disabled={fixed}
                       onClick={swapDirection}
                       title={selfHolds ? '换成别的单位对本单位担任角色' : '换成本单位对别的单位担任角色'}
                     >
@@ -378,7 +412,7 @@ export function PartyRelationshipRegistrationForm({
                       {/* 账户册读口分页：能直接输入、带第一页候选作提示，不做成只列得出第一页的选单（票 party-commercial-uiux/13）。 */}
                       <Input
                         value={draft.scopeCustomerAccount}
-                        readOnly={locked}
+                        readOnly={fixed}
                         list={accountOptions.length > 0 ? accountListId : undefined}
                         className="font-mono type-value"
                         placeholder="可从提示里选，也可直接输入账户编码"
@@ -396,7 +430,7 @@ export function PartyRelationshipRegistrationForm({
                       <span className={fieldLabel}>网点（可选）</span>
                       <Input
                         value={draft.scopeNode}
-                        readOnly={locked}
+                        readOnly={fixed}
                         className="font-mono type-value"
                         placeholder="留空即不限网点"
                         onChange={(event) => patch({ scopeNode: event.target.value })}
@@ -410,7 +444,7 @@ export function PartyRelationshipRegistrationForm({
                   {accountOwner && counterpartyAdvice === 'mismatch' ? (
                     <p className="mt-1 flex flex-wrap items-center gap-2 type-body text-[color:var(--ds-status-warning-fg)]">
                       <span>
-                        这个客户账户属于 {accountOwner.name ?? accountOwner.partyId}，上面选的对方不是它。授权只对账户所属的单位有效，照这样保存，这段关系放行不了任何一次送货。
+                        这个客户账户属于 {accountOwner.name ?? accountOwner.partyId}，上面选的对方不是它。授权只能由账户所属的单位给，照这样保存会被拒绝。
                       </span>
                       {counterpartyOpen ? (
                         <Button variant="outline" size="sm" onClick={() => patch({ counterparty: accountOwner.partyId })}>
@@ -433,7 +467,7 @@ export function PartyRelationshipRegistrationForm({
               path="relationships[0].effectiveStartsAt"
               problems={problems}
               value={draft.effectiveStartsAt}
-              locked={locked}
+              locked={fixed}
               timeZone={timeZone}
               onChange={(effectiveStartsAt) => patch({ effectiveStartsAt })}
             />
@@ -457,8 +491,11 @@ export function PartyRelationshipRegistrationForm({
                 placeholder="合同编号、邮件或审批单号"
                 onChange={(event) => patch({ basis: event.target.value })}
               />
+              {amending ? (
+                <span className="block type-body text-idpxyz-breadcrumb mt-1">这次修改凭什么：补充协议、邮件或审批单号；没有新的单据就保留原来的。</span>
+              ) : null}
             </Field>
-
+            {amending && !deliveryScope ? scopeNoteField : null}
           </FormGroup>
 
           {/* 批准与「高级」两块都收着时各只有一行，够宽就并排（party-relationship-registration-form.css）；哪一块展开了就
@@ -466,6 +503,7 @@ export function PartyRelationshipRegistrationForm({
           <div className={`flex flex-col gap-4 ${!advancedOpen ? 'party-relationship-extras-collapsed' : ''}`}>
             {/* 批准是一件事实而不是几格文本：勾选框才是「有没有批准」的声明，不勾时批准那几格不进载荷、残字也不进。批准单据与
                 批准时间收在「高级」里：缺省取来源单据与此刻，日常不用碰。 */}
+            {amending ? null : (
             <div className="party-relationship-approval flex flex-col gap-3 rounded border border-idpxyz-border p-3">
               <label className="flex items-center gap-2 type-value text-idpxyz-text">
                 <input
@@ -478,12 +516,13 @@ export function PartyRelationshipRegistrationForm({
                 <span className="type-body text-idpxyz-breadcrumb">要等内部批准的去掉勾，先登为待确认，批准后在这里再确认一次</span>
               </label>
             </div>
+            )}
 
             <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
               <Field label="关系编号" path="relationships[0].relationshipId" problems={problems}>
                 <Input
                   value={draft.relationshipId}
-                  readOnly={locked}
+                  readOnly={fixed}
                   className="font-mono type-value"
                   placeholder={filled.relationshipId !== '' ? filled.relationshipId : '选好双方与角色后自动生成'}
                   onChange={(event) => patch({ relationshipId: event.target.value })}
@@ -521,20 +560,7 @@ export function PartyRelationshipRegistrationForm({
                 {...form.revisionField}
                 note="系统按已登记的记录自动算好，一般不用改。保存时提示序号对不上，说明列表已过时，刷新后再试。"
               />
-              {deliveryScope ? null : (
-                <Field label="覆盖范围" path="relationships[0].scope" problems={problems}>
-                  <Input
-                    value={draft.scope}
-                    readOnly={locked}
-                    className="type-value"
-                    placeholder={defaultRelationshipScope}
-                    onChange={(event) => patch({ scope: event.target.value })}
-                  />
-                  <span className="block type-body text-idpxyz-breadcrumb mt-1">
-                    一句备注，说这段关系管哪些业务，例如「华东出口」。一般不用改；系统不按它做判断。
-                  </span>
-                </Field>
-              )}
+              {deliveryScope || amending ? null : scopeNoteField}
             </AdvancedGroup>
           </div>
 
