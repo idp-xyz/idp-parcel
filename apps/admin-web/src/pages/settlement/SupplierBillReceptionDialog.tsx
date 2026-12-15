@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import {
   Button,
@@ -14,11 +14,14 @@ import { feedbackFor } from '../../components/action-feedback';
 import { primaryActionClass } from '../../components/primary-action';
 import { statusToneText } from '../../components/status-tone';
 import { listBusinessParties, type BusinessPartyRecord } from '../party/api';
+import { useNumberedVersion } from '../party/use-version-numbering';
+import { numberedVersion } from '../party/version-numbering';
 import { listCurrencies, type CurrencyRecord } from '../reference-data/api';
 import { selectableCurrencies } from '../reference-data/enabled-codes';
 import {
   findSupplierBillReceptions,
   listSettlementCharges,
+  readSupplierBillNumbering,
   receiveSupplierBill,
   registryConditions,
   type ApiResult,
@@ -34,8 +37,11 @@ import { adjustmentsAsExpectedCosts, listSupplierCostAdjustments, mergeCostsByVe
 import {
   billCurrencyScale,
   billLabel,
+  billNumberingKey,
+  billNumberingKeyParts,
+  billVersionNote,
+  billVersionProblem,
   claimedMinorOf,
-  claimIdForBill,
   classificationChoices,
   currentExpectedCosts,
   hasReceptionProblems,
@@ -53,8 +59,9 @@ import {
 // 「登记供应商账单」任务式表单（ADR-0340 决定一；票 document-numbering/11）：照供应商来件逐格录一份账单，并逐行说清对的是哪一笔
 // 预期成本、对上了没有。按 UC-SA-004 输入语义收：供应商、开给本公司哪个主体、供应商的账单号与版本、账期、币种、收到的时间、
 // 各行金额与依据；被追加的原账单可缺。供应商的账单号单放一格交给服务端，按外部标识记、按（供应商，账单号）查重（ADR-0357
-// 决定一）；主张标识是内部标识，页面在表单开出来时随机生成一个，同一家供应商的同一个账单号已在册上就沿用那一份的
-// （supplier-bills.ts 的 claimIdForBill），不让人填。
+// 决定一）；主张标识是内部标识，页面在表单开出来时随机生成一个，同一家供应商的同一个账单号已登记过就沿用那一份的，不让人填。
+// 版本也不让人填：它说的是这个账单号第几次来件，服务端数得出来（api.ts 的 readSupplierBillNumbering），表单照它答的版本与主张送，
+// 并在这个号已经登记过时当场说出来——不等交上去才答版本冲突。
 // 入口按「供应商账单接收」授予收起，在页面里判（ADR-0315）。
 
 const fieldClass =
@@ -76,7 +83,8 @@ const emptyDraft = (): Omit<ReceptionDraft, 'receivedAt'> & { receivedLocal: str
   supplier: '',
   legalEntity: '',
   billNumber: '',
-  version: '1',
+  // 版本是系统排的，这一格不作数；送出去的是排号答的那个。
+  version: '',
   period: '',
   currency: '',
   receivedLocal: instantToLocalInput(new Date()),
@@ -211,8 +219,26 @@ function ReceptionForm({
       setLookupNote(`这家供应商没有账单号是 ${number} 的账单。账单号逐字比，区分大小写。`);
     }
   };
-  const fullDraft: ReceptionDraft = { ...draft, receivedAt: localInputToInstant(draft.receivedLocal) };
-  const problems = receptionProblems(fullDraft, costsByVersion);
+  // 排号从不暂停：登记过后这张表单换成结果，再登一张时清空重来。答复里的主张记在 holders 里，按排号的键取。
+  const numberingNeverPaused = useRef(false);
+  const holders = useRef(new Map<string, string | null>());
+  const numberingKey = billNumberingKey(draft.supplier, draft.billNumber);
+  const { numbering, renumber } = useNumberedVersion(
+    'supplier-bill',
+    numberingKey,
+    async (key) => {
+      const { supplier, billNumber } = billNumberingKeyParts(key);
+      const result = await readSupplierBillNumbering(supplier, billNumber);
+      if (result.kind !== 'outcome' || result.body.outcome !== 'SUPPLIER_BILL_NUMBERING_READ') return { kind: 'failed' };
+      holders.current.set(key, result.body.claim ?? null);
+      return { kind: 'ready', nextVersion: result.body.nextVersion, replacesPendingDraft: false, takenVersions: result.body.takenVersions };
+    },
+    numberingNeverPaused,
+  );
+  const versionNote = billVersionNote(numbering);
+  const fullDraft: ReceptionDraft = { ...draft, version: numberedVersion(numbering), receivedAt: localInputToInstant(draft.receivedLocal) };
+  const localProblems = receptionProblems(fullDraft, costsByVersion);
+  const problems = { ...localProblems, fields: { ...localProblems.fields, version: billVersionProblem(numbering) } };
   const blocked = hasReceptionProblems(problems);
   const scale = billCurrencyScale(draft.currency);
   const total = draft.lines.reduce((sum, line) => {
@@ -249,9 +275,12 @@ function ReceptionForm({
     setTouched(true);
     if (blocked) return;
     setPending(true);
-    const payload = receptionPayload(fullDraft, costsByVersion, claimIdForBill(bills, draft.supplier, draft.billNumber, freshClaim));
+    // 这个账单号已登记过就落回那份主张（录的是它的新版本），没登记过用这张表单自己的。
+    const payload = receptionPayload(fullDraft, costsByVersion, holders.current.get(numberingKey) ?? freshClaim);
     const result = await receiveSupplierBill(payload);
     setPending(false);
+    // 交过之后这个号的处境可能变了（刚登上一版，或被答版本冲突），重排一次。
+    renumber();
     setAnswer({ result, billNumber: draft.billNumber });
     if (result.kind === 'outcome' && receptionSettled.has(result.body.outcome)) {
       onReceived(payload.claim, payload.version);
@@ -338,9 +367,21 @@ function ReceptionForm({
         <Field label="供应商的账单号（照账单上的号填）" problem={touched ? problems.fields.billNumber : null}>
           <input className={`${fieldClass} font-mono`} value={draft.billNumber} onChange={(event) => set('billNumber', event.target.value)} />
         </Field>
-        <Field label="版本（第一次来件填 1；供应商更正后重发同一个号填 2、3…）" problem={touched ? problems.fields.version : null}>
-          <input className={`${fieldClass} font-mono`} value={draft.version} onChange={(event) => set('version', event.target.value)} />
-        </Field>
+        <div>
+          <span className="mb-0.5 block type-caption text-idpxyz-textMuted">版本（系统按这个账单号第几次来件排）</span>
+          <div className="flex min-h-[30px] flex-wrap items-center gap-x-2 gap-y-1">
+            {numbering.status === 'ready' ? <span className="font-mono type-body font-medium text-idpxyz-text">{numbering.version}</span> : null}
+            <span className={`type-caption ${versionNote.caution ? `font-medium ${statusToneText.warning}` : 'text-idpxyz-textMuted'}`}>{versionNote.text}</span>
+            {numbering.status === 'failed' ? (
+              <Button type="button" size="sm" variant="outline" className="type-caption" onClick={renumber}>
+                重试
+              </Button>
+            ) : null}
+          </div>
+          {touched && problems.fields.version ? (
+            <span className={`mt-0.5 block type-caption ${statusToneText.warning}`}>{problems.fields.version}</span>
+          ) : null}
+        </div>
         <Field label="账期（照账单上写的）" problem={touched ? problems.fields.period : null}>
           <input className={fieldClass} value={draft.period} placeholder="例：2026-10" onChange={(event) => set('period', event.target.value)} />
         </Field>

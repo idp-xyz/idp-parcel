@@ -333,6 +333,27 @@ export function listSettlementStatements<Registry extends StatementRegistry>(
 }
 
 /**
+ * 「这家供应商的这个账单号，这次登的是第几版、落在哪份主张上」的答复。版本由系统排、不由人起：登记表单不摆可填的版本一格，
+ * 照 `nextVersion` 与 `claim` 送。排法只在服务端一处；账单册是分页读的，页面自己数会漏掉页外那几版。
+ */
+export interface SupplierBillNumberingBody {
+  outcome: 'SUPPLIER_BILL_NUMBERING_READ';
+  supplier: string;
+  supplierBillNumber: string;
+  /** 这个账单号已标识的主张；不出现即这是一张新账单，主张标识由页面自己起。 */
+  claim?: string;
+  nextVersion: string;
+  /** 这份主张已接收的各版，按登记先后。 */
+  takenVersions: string[];
+}
+
+export function readSupplierBillNumbering(supplier: string, billNumber: string): Promise<ApiResult<SupplierBillNumberingBody>> {
+  return exchangeMasterData<SupplierBillNumberingBody>(
+    `/settlement-supplier-bill-numbering?${new URLSearchParams({ supplier, billNumber }).toString()}`,
+  );
+}
+
+/**
  * 账单册的精确检索（按主张、供应商、供应商账单号，逐字比，在全册里找；给了账单号时供应商比的是号的分配方）：登记表单找别的页上的
  * 原账单、选中的账单不在这一页时右栏读回它，都用它——`q` 是包含匹配，会带进同前缀的别的账单。三个参数在读口登为选择器、保持原义。
  * 账单号只认服务端的账单号册：票 11 期间「供应商/账单号」形的旧主张没进册，要按主张身份找。

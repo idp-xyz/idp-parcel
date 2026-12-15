@@ -114,7 +114,7 @@
 **供应商账单与审核**
 
 - 预期成本、账单主张、审核应付分别存在，主张不因收到而成为审核应付。账单一行点名的预期成本必须是这张账单的供应商的、且是当前有效的那一版；供应商不同或没记供应商都不接收。
-- 同一供应商的同一账单号只标识一份主张；主张身份才是接收的幂等键。审核按行按金额范围给结果，同一行上各段互不重叠；通过的各段之和不超过这一行的已匹配金额。同一版预期成本被几张账单的行点名时，凭它通过的金额合起来不超过那一版的金额，超出的那一段答预期成本已用尽（`EXPECTED_COST_EXCEEDED`），只能争议或拒绝；贷项不抵回这个额度，纠错链上的各版各算各的。
+- 同一供应商的同一账单号只标识一份主张；主张身份才是接收的幂等键。主张的版本说的是这个账单号第几次来件，由系统排、不由人起：头一次是 1，登记过的号再登接着已有的写法往下数（排法与商业对象、价卡共用 `versionlabel.Next`）；接口送来的账单带着自己的版本，照收。审核按行按金额范围给结果，同一行上各段互不重叠；通过的各段之和不超过这一行的已匹配金额。同一版预期成本被几张账单的行点名时，凭它通过的金额合起来不超过那一版的金额，超出的那一段答预期成本已用尽（`EXPECTED_COST_EXCEEDED`），只能争议或拒绝；贷项不抵回这个额度，纠错链上的各版各算各的。
 - 争议的那一段不形成审核应付，也不阻塞其他金额；它只以点名它的再审解除，再审结果只能是通过或拒绝。
 - 审核授权、应付归哪个结算账户、金额上限各自另册登记；任一册没登记，审核停在未决或不形成应付，不默认放行。审核授权登的是一位操作者（发行方加主体标识），通过与拒绝只由他提交，决定上记的就是他；别人提交答「不是审核人」并带回登记的那位，挂争议不在此限。早先登成角色名或工号的那一行，审核停在未决、要按操作者重登一条，重登换掉它；册上已是操作者的，改登别人答冲突。
 - 已匹配金额大于已登记上限必须升级。比的是整行的已匹配金额，不是某一段。上限 0 是一份登记。
@@ -176,7 +176,7 @@
 | 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` `/settlement-supplier-cost-adjustment-registrations` `/settlement-supplier-cost-adjustment-withdrawals` |
 | 资金 | 事实采用：集成客户端 `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations`，人工 `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations`；映射、核销、撤销（三种运营决定）：`/settlement-funds-mapping-registrations` `/settlement-funds-application-registrations` `/settlement-funds-application-reversal-registrations` |
 | 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名），载荷与离线口同一份、走同一个用例，租户取登录身份；停着的计费的运营续办 `/settlement-evaluation-resumes`，载荷同离线口 `evaluation-resume` |
-| 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` |
+| 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-supplier-bill-numbering` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` |
 
 事件消费（`cmd/parcel-dispatch`）：发生项已形成发起 BUY 评价并处理失效；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代，集运单元上的实测为拉着那只袋子的发生项另起采购评价；评价未形成记停因；参数已登记触发续办；有效交付已终局记确认依据；到点截单；税费付款核对的采用；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额；旁拍里先重算按段记下的、再按游标分批推进整户的直接成本毛利重算请求。
 

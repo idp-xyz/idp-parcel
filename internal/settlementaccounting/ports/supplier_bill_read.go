@@ -148,3 +148,20 @@ type AuditedPayableCatalogueRead interface {
 		query cataloguepage.Query,
 	) (cataloguepage.Result[AuditedPayableCatalogueRow], error)
 }
+
+// SupplierBillVersions 是（供应商，账单号）标识的那份主张与它已接收的各版，给排下一版用（domain.NextBillClaimVersion）。
+// Claim 为空即这个号还没有标识任何主张：这次登的是一张新账单。Versions 不分页：排号要看全。
+type SupplierBillVersions struct {
+	Claim    string
+	Versions []string
+}
+
+// SupplierBillVersionRead 按（供应商，账单号）读它标识的主张与已接收的各版。号不在册上不是错，答空的那一格。
+type SupplierBillVersionRead interface {
+	SupplierBillVersions(
+		ctx context.Context,
+		tenant domain.TenantID,
+		supplier domain.SupplierPartyReference,
+		number domain.SupplierBillNumber,
+	) (SupplierBillVersions, error)
+}

@@ -8,6 +8,7 @@ func init() {
 		settlementStatementLines:    unwiredSettlementStatements{},
 		preAcceptanceEstimates:      unwiredPreAcceptanceEstimates{},
 		supplierBillLines:           unwiredSettlementStatements{},
+		supplierBillVersions:        unwiredSettlementStatements{},
 		auditedPayables:             unwiredSettlementStatements{},
 		settlementFundsApplications: unwiredSettlementFundsApplications{},
 		settlementOperatingResults:  unwiredSettlementOperatingResults{},

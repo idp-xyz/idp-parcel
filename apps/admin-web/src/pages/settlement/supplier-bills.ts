@@ -22,6 +22,7 @@ import type {
 import { billNumberConflictText, claimSupplierConflictText } from './supplier-bill-audit';
 import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
 import { majorAmountProblem, minorOfMajor } from './money';
+import type { VersionNumbering } from '../party/version-numbering';
 
 /** 应付单号的叫法，取单据编号词典那一份（ADR-0355 决定十一），不在各页另写。 */
 export const payableNumberName = documentTypeWords.AUDITED_PAYABLE.numberName;
@@ -44,19 +45,50 @@ export function billNumberOf(row: Pick<SupplierBillReceptionRecord, 'claim' | 's
   return row.supplierBillNumber ?? legacyBillNumberOf(row.claim, row.supplier);
 }
 
-/**
- * 登记一张账单用哪个主张标识：同一家供应商同一个账单号已在册上（新号旧号一样认），就沿用那份主张的标识——录的是它的新版本，
- * 服务端按版本答重放、版本冲突或接收新版本；不在册上就用页面新生成的那个（fresh）。服务端照样按（供应商，账单号）查重，页面这一步
- * 只是让「更正后重发」落回原主张，不靠它防重。
- */
-export function claimIdForBill(
-  rows: readonly Pick<SupplierBillReceptionRecord, 'claim' | 'supplier' | 'supplierBillNumber'>[],
-  supplier: string,
-  billNumber: string,
-  fresh: string,
-): string {
+/** 排号用的键：供应商与账单号合成一个，哪一格变了都算换了对象；有一格没填就是空串（无从排）。 */
+export function billNumberingKey(supplier: string, billNumber: string): string {
   const number = billNumber.trim();
-  return rows.find((row) => row.supplier === supplier && billNumberOf(row) === number)?.claim ?? fresh;
+  return supplier === '' || number === '' ? '' : `${supplier}\u0000${number}`;
+}
+
+/** billNumberingKey 拆回供应商与账单号。 */
+export function billNumberingKeyParts(key: string): { supplier: string; billNumber: string } {
+  const at = key.indexOf('\u0000');
+  return { supplier: key.slice(0, at), billNumber: key.slice(at + 1) };
+}
+
+/**
+ * 没排好时挂在版本一格上的话，非空即不放登记：带着空版本送上去，服务端只会答版本立不起来，而那一格人填不了。供应商或账单号
+ * 没填时不拦——那是那两格的事。
+ */
+export function billVersionProblem(numbering: VersionNumbering): string | null {
+  if (numbering.status === 'loading') return '正在查这个账单号登没登记过，查完再登记';
+  if (numbering.status === 'failed') return '没查出这个账单号登没登记过，点「重试」';
+  return null;
+}
+
+/**
+ * 版本一格里的话。版本说的是这个账单号第几次来件：第一次登记是 1；登记过的号再登，就是供应商更正后重发，系统接着往下排——
+ * 这一句要说得醒目，免得把一张已经登过的账单当新的再登一遍。
+ */
+export function billVersionNote(numbering: VersionNumbering): { text: string; caution: boolean } {
+  switch (numbering.status) {
+    case 'idle':
+      return { text: '选了供应商、填了账单号，系统按这个号第几次来件排。', caution: false };
+    case 'loading':
+      return { text: '正在查这个账单号登没登记过…', caution: false };
+    case 'failed':
+      return { text: '没查出这个账单号登没登记过。', caution: false };
+    case 'ready': {
+      const taken = numbering.takenVersions.length;
+      return taken === 0
+        ? { text: '这家供应商的这个账单号第一次登记。', caution: false }
+        : {
+            text: `这个账单号已经登记过 ${taken} 版，这次登的记为供应商更正后重发的第 ${taken + 1} 次来件。不是重发就不用再登。`,
+            caution: true,
+          };
+    }
+  }
 }
 
 /** 一份账单在页面上的主标识：取得到账单号显账单号，取不到照旧显主张标识。 */
@@ -331,7 +363,8 @@ export function receptionProblems(
       supplier: draft.supplier === '' ? '选是哪家供应商的账单' : null,
       legalEntity: draft.legalEntity === '' ? '选账单开给本公司哪个主体' : null,
       billNumber: draft.billNumber.trim() === '' ? '照账单填供应商的账单号' : null,
-      version: draft.version.trim() === '' ? '填版本；第一次来件填 1' : null,
+      // 版本是系统排的，人填不了：没排好时那一句由表单照排号的状态挂上（billVersionProblem）。
+      version: null,
       period: draft.period.trim() === '' ? '照账单填账期' : null,
       currency: draft.currency === '' ? '选账单的币种' : null,
       receivedAt: Number.isNaN(receivedAt) ? '填账单收到的时间' : receivedAt > now ? '收到的时间不能晚于现在' : null,
@@ -419,7 +452,7 @@ export function receptionAnswerText(
     case 'EXISTING_RESULT':
       return `${bill}已经登记过了，内容一样，没有重复登记。`;
     case 'VERSION_CONFLICT':
-      return `没有登记：同一家供应商的${bill}、同一个版本已经登记过另一份内容。先核对已登记的那份；供应商更正后重发的，把版本加一再登记。`;
+      return `没有登记：就在刚才，同一家供应商的${bill}、同一个版本被登记了另一份内容。先核对已登记的那份；确实是又一次更正后重发的，再点登记——系统已经排到下一版。`;
     case 'SOURCE_NOT_ACCEPTED':
       return withNotAcceptedTail(
         '没有登记：账单内容立不起来——选的预期成本不在册上，或金额与所选的对上方式不符（已对上要金额一样，数量或价格不符要金额不一样）。',

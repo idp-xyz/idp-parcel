@@ -7,7 +7,10 @@ import {
   billNumberOf,
   billProgress,
   billProgressOrder,
-  claimIdForBill,
+  billNumberingKey,
+  billNumberingKeyParts,
+  billVersionNote,
+  billVersionProblem,
   claimOfBillKey,
   claimedAmountProblem,
   claimedMinorOf,
@@ -66,15 +69,20 @@ test('账单号：先取服务端账单号册上的；旧行（主张标识形�
   equal(billLabel({ claim: 'SYN-BILL-DEMO-1', supplier: 'SYN-PARTY-CARRIER-TRUNK-01' }), 'SYN-BILL-DEMO-1');
 });
 
-test('主张标识：同一家供应商同一个账单号已在册上就沿用那份主张（新号旧号都认），否则用新生成的；两家供应商同号不混', () => {
-  const rows = [
-    { claim: 'BILL-OLD-1', supplier: 'A', supplierBillNumber: 'INV-1' },
-    { claim: 'A/INV-2', supplier: 'A' },
-  ];
-  equal(claimIdForBill(rows, 'A', ' INV-1 ', 'BILL-NEW'), 'BILL-OLD-1');
-  equal(claimIdForBill(rows, 'A', 'INV-2', 'BILL-NEW'), 'A/INV-2');
-  equal(claimIdForBill(rows, 'B', 'INV-1', 'BILL-NEW'), 'BILL-NEW');
-  equal(claimIdForBill(rows, 'A', 'INV-3', 'BILL-NEW'), 'BILL-NEW');
+test('版本由系统排：排号的键、没排好时拦住登记、登记过的号醒目地说是重发', () => {
+  equal(billNumberingKey('', 'INV-1'), '');
+  equal(billNumberingKey('A', '  '), '');
+  deepEqual(billNumberingKeyParts(billNumberingKey('A', ' INV-1 ')), { supplier: 'A', billNumber: 'INV-1' });
+  equal(billVersionProblem({ status: 'idle' }), null);
+  match(billVersionProblem({ status: 'loading' }) ?? '', /查完再登记/);
+  match(billVersionProblem({ status: 'failed' }) ?? '', /重试/);
+  const ready = (takenVersions: string[], version: string) => ({ status: 'ready', version, replacesPendingDraft: false, takenVersions }) as const;
+  equal(billVersionProblem(ready([], '1')), null);
+  deepEqual(billVersionNote(ready([], '1')), { text: '这家供应商的这个账单号第一次登记。', caution: false });
+  const again = billVersionNote(ready(['1', '2'], '3'));
+  equal(again.caution, true);
+  match(again.text, /已经登记过 2 版/);
+  match(again.text, /第 3 次来件/);
 });
 
 test('账单走到哪一步：先说要人动手的那件', () => {
@@ -262,7 +270,7 @@ test('接收答复说人话：受理、审核人未配置、重复、版本冲�
   equal(receptionAnswerText({ outcome: 'BILL_RECEIVED' }, 'INV-1'), '已登记账单 INV-1，对上的行可以在右栏审核。');
   match(receptionAnswerText({ outcome: 'BILL_RECEIVED', auditAuthority: 'UNCONFIGURED' }, 'INV-1'), /还没有登记审核人/);
   match(receptionAnswerText({ outcome: 'EXISTING_RESULT' }, 'INV-1'), /已经登记过了/);
-  match(receptionAnswerText({ outcome: 'VERSION_CONFLICT' }, 'INV-1'), /版本加一/);
+  match(receptionAnswerText({ outcome: 'VERSION_CONFLICT' }, 'INV-1'), /系统已经排到下一版/);
   match(receptionAnswerText({ outcome: 'SOURCE_NOT_ACCEPTED' }, 'INV-1'), /没有登记/);
   match(receptionAnswerText({ outcome: 'BILL_UNDECIDED', undecidedReason: 'CONVERSION_UNCONFIGURED' }, 'INV-1'), /换算依据.*未配置/);
   equal(

@@ -2557,6 +2557,15 @@ func (unwiredSettlementStatements) FindSupplierBillLines(
 	return settlementports.SupplierBillLines{}, false, errOrchestrationNotWired
 }
 
+func (unwiredSettlementStatements) SupplierBillVersions(
+	context.Context,
+	settlementdomain.TenantID,
+	settlementdomain.SupplierPartyReference,
+	settlementdomain.SupplierBillNumber,
+) (settlementports.SupplierBillVersions, error) {
+	return settlementports.SupplierBillVersions{}, errOrchestrationNotWired
+}
+
 func (unwiredSettlementStatements) ListAuditedPayables(
 	context.Context,
 	settlementdomain.TenantID,
