@@ -13,19 +13,23 @@
 // 令牌交换经 vite 代理 `/oidc` 同源转发，授权跳转是顶层导航、直达签发方。演示发行方对本地开发源放了 CORS，直连也通；
 // 留着同源转发，换令牌那一下就不依赖签发方放不放 CORS，换到不放的签发方时只改代理目标。
 //
-// 下面的发行方与客户端标识是演示部署形态：票 operator-channel/17 的演示发行方（Dex）与其上登记的公开客户端，不是
-// 租户实例参数，也不是任何部署的默认值。换部署时改这里，同步 vite.config.ts 的代理目标与签发方上的回调白名单。
+// 发行方是部署取值，从构建配置注进来（来历与落点见 oidc-issuer.ts）；客户端标识是演示部署形态：票 operator-channel/17 的
+// 演示发行方（Dex）上登记的公开客户端，不是租户实例参数。换部署时给 PARCEL_OIDC_ISSUER，同步签发方上的回调白名单。
 // - 发行方地址要与 parcel-api 的 IDP_PARCEL_OPERATOR_OIDC_ISSUER 逐字相同：parcel-api 拿令牌的 iss 逐字比，
 //   不折叠末尾斜杠。
 // - 客户端标识同时是 parcel-api 操作者族的受众（IDP_PARCEL_OPERATOR_OIDC_AUDIENCE），签发方把它写进访问令牌的 aud。
 // - 签发方只登了 http://localhost:5173/auth/callback 这一个回调、逐字匹配，而回调地址取页面的 origin，所以本地
 //   开发要按 localhost 打开管理台，按 127.0.0.1 打开会被签发方拒。
-export const ISSUER = 'http://127.0.0.1:5556/dex';
+import { issuerFrom, tokenProxyPathOf } from './oidc-issuer';
+
+// vite 的 define 把这个名字换成配置里的发行方；node 测试进程里没有它，typeof 探一下不会抛。
+declare const __PARCEL_OIDC_ISSUER__: string | undefined;
+export const ISSUER = issuerFrom(typeof __PARCEL_OIDC_ISSUER__ === 'string' ? __PARCEL_OIDC_ISSUER__ : undefined);
 const CLIENT_ID = 'idp-parcel-admin-web';
 const SCOPE = 'openid profile email offline_access';
 
-// 同源代理前缀：/oidc/dex/token → http://127.0.0.1:5556/dex/token（见 vite.config.ts）。
-const TOKEN_URL = '/oidc/dex/token';
+// 同源代理前缀：演示发行方即 /oidc/dex/token → http://127.0.0.1:5556/dex/token（见 vite.config.ts）。
+const TOKEN_URL = tokenProxyPathOf(ISSUER);
 const AUTHORIZE_URL = `${ISSUER}/auth`;
 
 export const CALLBACK_PATH = '/auth/callback';

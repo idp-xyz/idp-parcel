@@ -53,6 +53,8 @@ pnpm test       # scripts/run-tests.mjs
 
 前端一律带 `/api` 前缀发起，`vite.config.ts` 的开发代理剥前缀转发到 `cmd/parcel-api`（代理缺省目标 `:19080`；parcel-api 自身缺省监听 `:8080`，起后端时用 `IDP_PARCEL_HTTP_ADDR=:19080` 对齐，前端用 `PARCEL_API_TARGET` 改目标）。代理链已烟测：穿过代理后端收到 `/v1/shipment-requests`（前缀已剥），403 未配置包封原样穿回。
 
+登录发行方也是部署取值：`PARCEL_OIDC_ISSUER` 给发行方地址（要与 parcel-api 的 `IDP_PARCEL_OPERATOR_OIDC_ISSUER` 逐字相同），没给落到演示发行方 `http://127.0.0.1:5556/dex`。它与 `PARCEL_API_TARGET` 都可以写在本目录下不进仓的 `.env.local` 里，环境变量优先；换环境不改源码（落点与代理路径的推法见 `src/auth/oidc-issuer.ts`）。构建时同样读它，产物里的发行方就是构建那一刻给的值。
+
 本机暗礁：
 - **8080 被 Windows 服务（svchost）占用**（实测 2026-08-24）——本机起 parcel-api 需 `IDP_PARCEL_HTTP_ADDR` 换端口，并给前端配同值 `PARCEL_API_TARGET`；
 - **vite dev 只监听一个回环地址**，是哪一个随本机 `localhost` 的解析而定：2026-08-24 实测是 IPv6 `::1`（那时用 `127.0.0.1` 会被拒），2026-11-03 实测是 `127.0.0.1`。用 `ss -ltn | grep 5173` 看当下是哪个。
