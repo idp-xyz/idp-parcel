@@ -183,8 +183,8 @@ func TestSupplierAgreementCatalogueListsShellsAndTheirContent(t *testing.T) {
 	repository, _, catalogue, transactor := newSupplierAgreementContents(t)
 	ctx := t.Context()
 
-	withContent := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "agreement-1", "v1", "digest-a1")
-	bare := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "agreement-2", "v1", "digest-a2")
+	withContent := lastingVersionOfKind(t, domain.SupplierAgreementObject, "agreement-1", "v1", "digest-a1")
+	bare := lastingVersionOfKind(t, domain.SupplierAgreementObject, "agreement-2", "v1", "digest-a2")
 	mustSaveVersion(t, transactor, ctx, repository, withContent)
 	mustSaveVersion(t, transactor, ctx, repository, bare)
 	mustSaveSupplierAgreement(t, transactor, ctx, repository,

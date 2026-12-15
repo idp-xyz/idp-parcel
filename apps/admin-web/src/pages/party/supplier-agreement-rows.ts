@@ -3,7 +3,7 @@
 // 只有形状与词表。
 
 import type { ListColumn } from '../../templates';
-import { formatInstant, formatRange } from '../catalogue-view';
+import { formatInstant } from '../catalogue-view';
 import type { SupplierAgreementListResponseBody, SupplierAgreementRecord } from './api';
 import { commercialStatusLabels, labelOf } from './presentation';
 import { signingEvidenceColumnText } from './signing-evidence';
@@ -11,6 +11,7 @@ import { chargeConditionsText } from './charge-conditions';
 import { purchasePlanPinText } from './purchase-plan-pin';
 import type { RowRefs } from './ref-links';
 import type { VersionFacts } from './version-groups';
+import { versionPeriodText, versionStanding } from './version-period';
 
 export interface SupplierAgreementRow {
   key: string;
@@ -100,7 +101,7 @@ function bodyValues(record: SupplierAgreementRecord, closedCards: ReadonlySet<st
     chargeConditions: chargeConditionsText(record.chargeConditions),
     agreementScope: orMissing(record.agreementScope),
     agreementEffective: record.agreementEffectiveStartsAt
-      ? formatRange(record.agreementEffectiveStartsAt, record.agreementEffectiveEndsAt)
+      ? versionPeriodText(record.agreementEffectiveStartsAt, record.agreementEffectiveEndsAt, record)
       : missingNote,
     registeredAt: record.registeredAt ? formatInstant(record.registeredAt) : missingNote,
   };
@@ -120,14 +121,14 @@ export function supplierAgreementRowsOf(
     version: {
       objectId: record.objectId,
       version: record.version,
-      status: record.status,
+      status: versionStanding(record),
       effectiveStartsAt: record.effectiveStartsAt,
     },
     values: {
       identity: `${record.objectId}@${record.version}`,
       scope: record.scope,
-      status: labelOf(commercialStatusLabels, record.status),
-      effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
+      status: labelOf(commercialStatusLabels, versionStanding(record)),
+      effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
       publishedAt: formatInstant(record.publishedAt),
       contentRegistered: contentRegisteredCell(record),
       signingEvidence: signingEvidenceColumnText(record.signingEvidenceRegistered),

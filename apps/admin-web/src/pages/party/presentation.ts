@@ -17,7 +17,7 @@ export const serviceFormLabels: Record<string, string> = {
 
 // 状态词表都是用语词典（vocabulary/status.ts）的薄包装：词与色调只在词典一处定义，这里只留本册会出现的码，让筛选项、
 // 类型派生与 codeFilterOptions 有一张封闭的键表可用。
-export const commercialStatusLabels: Record<string, string> = statusTable(['DRAFT', 'PUBLISHED', 'EFFECTIVE', 'EXPIRED', 'RETIRED', 'SUPERSEDED']);
+export const commercialStatusLabels: Record<string, string> = statusTable(['DRAFT', 'PUBLISHED', 'EFFECTIVE', 'EXPIRED', 'CUT_OFF', 'RETIRED', 'SUPERSEDED']);
 
 function statusTable<Code extends string>(codes: readonly Code[]): Record<Code, string> {
   return Object.fromEntries(codes.map((code) => [code, labelFor(code)])) as Record<Code, string>;

@@ -344,7 +344,7 @@ func controlItemsFromJSON(raw []byte) ([]domain.PreAcceptanceControlItem, error)
 // ListPreAcceptanceFinancialControlPolicies 与 FindPreAcceptanceFinancialControlPolicy 都经它（ADR-0361）：列表在上面取页，
 // 读回在上面多两格键过滤。
 var preAcceptanceFinancialControlPolicyListed = `WITH listed AS (
-        SELECT version.object_id, version.version_label, version.scope_ref, version.status,
+        SELECT version.object_id, version.version_label, version.scope_ref,
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
                content.joint_pass_condition, content.registered_at AS policy_registered_at,
@@ -397,7 +397,7 @@ var preAcceptanceFinancialControlPolicyRead = catalogueRead[ports.PreAcceptanceF
 			return row, err
 		}
 		var err error
-		if row.Status, err = versionStatusWord(status, closure.retiredAt != nil); err != nil {
+		if row.Status, err = versionStatusWord(status); err != nil {
 			return row, err
 		}
 		row.SelectionEndsAt, row.HasSelectionCut, row.RetiredAt, row.Successor = closure.echo()

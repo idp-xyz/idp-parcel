@@ -152,7 +152,7 @@ export const priceCardStatusLabels: Readonly<
   IN_FORCE: { label: '生效中', tone: 'good' },
   NOT_YET: { label: '未生效', tone: 'info' },
   EXPIRED: { label: '已过期', tone: 'muted' },
-  CUT_OFF: { label: '已截止', tone: 'warn' },
+  CUT_OFF: { label: '已截止', tone: 'muted' },
   RETIRED: { label: '已退役', tone: 'muted' },
 };
 

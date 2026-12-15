@@ -500,8 +500,8 @@ func TestCustomerServiceRuleCatalogueListsShellsWithAndWithoutContent(t *testing
 	ctx := t.Context()
 	tenant := pcTenant(t, "tenant-1")
 
-	withContent := effectiveVersionOfKind(t, domain.CustomerServiceRuleObject, "csr-full", "v1", "digest-full")
-	bare := effectiveVersionOfKind(t, domain.CustomerServiceRuleObject, "csr-bare", "v1", "digest-bare")
+	withContent := lastingVersionOfKind(t, domain.CustomerServiceRuleObject, "csr-full", "v1", "digest-full")
+	bare := lastingVersionOfKind(t, domain.CustomerServiceRuleObject, "csr-bare", "v1", "digest-bare")
 	theirs := policyVersionInTenant(t, "tenant-2", domain.CustomerServiceRuleObject, "csr-theirs", "v1", "digest-theirs")
 	for _, version := range []domain.CommercialVersion{withContent, bare, theirs} {
 		mustSaveVersion(t, transactor, ctx, repository, version)

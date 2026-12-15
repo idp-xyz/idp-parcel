@@ -157,7 +157,7 @@ func (scan deliveryConditionScan) row() (*ports.DeliveryConditionCatalogueRow, e
 //
 // ListServiceProducts 与 FindServiceProduct 都经它（ADR-0361）：列表在上面取页，读回在上面多两格键过滤。
 var serviceProductListed = `WITH listed AS (
-        SELECT version.object_id, version.version_label, version.scope_ref, version.status,
+        SELECT version.object_id, version.version_label, version.scope_ref,
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
                product.form,` + deliveryConditionColumns + `,
@@ -213,7 +213,7 @@ func scanServiceProduct(rows pgx.Rows) (ports.ServiceProductCatalogueRow, error)
 		return row, err
 	}
 	var err error
-	if row.Status, err = versionStatusWord(status, closure.retiredAt != nil); err != nil {
+	if row.Status, err = versionStatusWord(status); err != nil {
 		return row, err
 	}
 	row.SelectionEndsAt, row.HasSelectionCut, row.RetiredAt, row.Successor = closure.echo()
@@ -756,7 +756,7 @@ func (catalogue *OperationsCatalogue) ListAsOfPolicyDeclarations(
 //
 // ListCustomerContracts 与 FindCustomerContract 都经它（ADR-0361）：列表在上面取页，读回在上面多两格键过滤。
 var customerContractListed = `WITH listed AS (
-        SELECT version.object_id, version.version_label, version.scope_ref, version.status,
+        SELECT version.object_id, version.version_label, version.scope_ref,
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
                content.rule_package_id, content.customer_account_id, content.declared_at AS content_declared_at,
@@ -842,7 +842,7 @@ func scanCustomerContract(rows pgx.Rows) (ports.CustomerContractCatalogueRow, er
 		return row, err
 	}
 	var err error
-	if row.Status, err = versionStatusWord(status, closure.retiredAt != nil); err != nil {
+	if row.Status, err = versionStatusWord(status); err != nil {
 		return row, err
 	}
 	row.SelectionEndsAt, row.HasSelectionCut, row.RetiredAt, row.Successor = closure.echo()
@@ -954,7 +954,7 @@ func bothOrNeither(neither bool) string {
 //
 // ListAuthorizationRules 与 FindAuthorizationRule 都经它（ADR-0361）：列表在上面取页，读回在上面多两格键过滤。
 var authorizationRuleListed = `WITH listed AS (
-        SELECT version.object_id, version.version_label, version.scope_ref, version.status,
+        SELECT version.object_id, version.version_label, version.scope_ref,
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
                content.declared_at AS authority_declared_at,
@@ -1044,7 +1044,7 @@ var authorizationRuleRead = catalogueRead[ports.AuthorizationRuleRow]{
 			}
 		}
 		var err error
-		if row.Status, err = versionStatusWord(status, closure.retiredAt != nil); err != nil {
+		if row.Status, err = versionStatusWord(status); err != nil {
 			return row, err
 		}
 		row.SelectionEndsAt, row.HasSelectionCut, row.RetiredAt, row.Successor = closure.echo()
@@ -1113,8 +1113,7 @@ func cancellationAuthorityRowsFromJSON(raw []byte) ([]ports.CancellationAuthorit
 }
 
 // catalogueClosureColumns 与 versionClosureJoins("version") 配对：目录只回显截止点（最新一条更正的终点）与退役的后继、时刻，
-// 不回显更正的起点与引用。版本行的状态列随发布固定，退役另册保存；不折进来，管理台就会在退役之后照旧显示`已生效`，
-// 与解析和点读答的两样。
+// 不回显更正的起点与引用。状态怎么折见 versionStatusCode。
 const catalogueClosureColumns = `latest_correction.corrected_ends_at, retirement.successor_label, retirement.retired_at`
 
 type catalogueClosureScan struct {
@@ -1138,26 +1137,29 @@ func (closure *catalogueClosureScan) echo() (cutAt time.Time, hasCut bool, retir
 	return cutAt, hasCut, retiredAt, successor
 }
 
-// versionStatusWord 把版本行的状态列折成目录上的那一格：退役了就是`已退役`，与整册装载施加退役之后的位置相同。
-func versionStatusWord(status int16, retired bool) (string, error) {
+// versionStatusWord 把 versionStatusCode 导出的那一列译成目录上的词。
+func versionStatusWord(status int16) (string, error) {
 	word := domain.CommercialVersionStatus(status).String()
 	if word == "" {
 		return "", fmt.Errorf("版本状态 %d 不在封闭集内", status)
 	}
-	if retired {
-		return domain.CommercialVersionRetired.String(), nil
-	}
 	return word, nil
 }
 
-// versionStatusCode 是版本壳各册 status 维落的那一列，与 versionStatusWord 同一个折法：版本行的状态列随发布固定、退役另册
-// 保存，目录行上那一格是折进退役之后的位置。筛选按同一个位置比，否则筛 RETIRED 筛不出已退役的版本、筛别的状态反倒混进
-// 它们。要在 versionClosureJoins("version") 之后用。
-var versionStatusCode = fmt.Sprintf(
-	"CASE WHEN retirement.retired_at IS NOT NULL THEN %d ELSE version.status END", domain.CommercialVersionRetired)
+// versionStatusCode 导出版本壳各册目录行上的状态，行上那一格与 status 维都用它，筛出来的与显示的才是同一回事。版本行的状态列
+// 随发布固定：退役另册保存，选用区间走到终点也没有人回头改它，照抄就会把早已不参选的旧版答成`已生效`。这里折进两件事：
+// 退役了答`已退役`；`已生效`而选用区间的终点已过答`已到期`，终点取最新一条更正的，没有更正取版本自己的——与解析收窄候选
+// 用的是同一段区间，左闭右开。库里的状态不动，时点取 now()，与身份各册同口径。要在 versionClosureJoins("version") 之后用。
+var versionStatusCode = fmt.Sprintf(`CASE
+                   WHEN retirement.retired_at IS NOT NULL THEN %d
+                   WHEN version.status = %d
+                        AND COALESCE(latest_correction.corrected_ends_at, version.effective_ends_at) <= now() THEN %d
+                   ELSE version.status
+               END`, domain.CommercialVersionRetired, domain.CommercialVersionEffective, domain.CommercialVersionExpired)
 
-// versionShellSelection 是版本壳各册在 listed 里导出、取页与读回打头的那几列：版本行的各列加 catalogueClosureColumns。
-const versionShellSelection = `object_id, version_label, scope_ref, status,
+// versionShellSelection 是版本壳各册在 listed 里导出、取页与读回打头的那几列：版本行的各列、versionStatusCode 导出的状态，加
+// catalogueClosureColumns。
+const versionShellSelection = `object_id, version_label, scope_ref, status_code,
 		        effective_starts_at, effective_ends_at, published_at,
 		        corrected_ends_at, successor_label, retired_at`
 
@@ -1190,7 +1192,7 @@ func versionShellPosition(sortField, objectID, version string, publishedAt time.
 //
 // ListSupplierAgreements 与 FindSupplierAgreement 都经它（ADR-0361）：列表在上面取页，读回在上面多两格键过滤。
 var supplierAgreementListed = `WITH listed AS (
-        SELECT version.object_id, version.version_label, version.scope_ref, version.status,
+        SELECT version.object_id, version.version_label, version.scope_ref,
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
                content.supplier_party_id, content.legal_entity_ref, content.purchase_plan_ref,
@@ -1258,7 +1260,7 @@ func scanSupplierAgreement(rows pgx.Rows) (ports.SupplierAgreementCatalogueRow, 
 		})
 	}
 	var err error
-	if row.Status, err = versionStatusWord(status, closure.retiredAt != nil); err != nil {
+	if row.Status, err = versionStatusWord(status); err != nil {
 		return row, err
 	}
 	// 收尾照版本点读的口径折进来（ADR-0233 决定五）：退役改状态并回显后继与时刻，截止回显最新一条更正的终点；原区间

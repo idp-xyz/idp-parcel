@@ -23,6 +23,7 @@ import type {
   SupplierAgreementListResponseBody,
 } from './api';
 import { commercialStatusLabels, labelOf } from './presentation';
+import { versionStanding } from './version-period';
 
 export interface KnownVersion {
   objectId: string;
@@ -135,7 +136,7 @@ export function contractKnownVersions(body: CustomerContractListResponseBody): K
     objectId: row.objectId,
     version: row.version,
     scope: row.scope,
-    status: row.status,
+    status: versionStanding(row),
     effectiveStartsAt: row.effectiveStartsAt,
     // 被截止的版本在读面上另回显截止点，壳上的原区间不被覆盖（ADR-0233）；解析选用的是截止后的区间。
     effectiveEndsAt: row.selectionEndsAt ?? row.effectiveEndsAt,
@@ -147,7 +148,7 @@ export function agreementKnownVersions(body: SupplierAgreementListResponseBody):
     objectId: row.objectId,
     version: row.version,
     scope: row.scope,
-    status: row.status,
+    status: versionStanding(row),
     effectiveStartsAt: row.effectiveStartsAt,
     // 被截止的协议版本在读面上另回显截止点，壳上的原区间不被覆盖（ADR-0233）；解析选用的是截止后的区间。
     effectiveEndsAt: row.selectionEndsAt ?? row.effectiveEndsAt,
@@ -159,7 +160,7 @@ export function productKnownVersions(body: ServiceProductListResponseBody): Know
     objectId: row.objectId,
     version: row.version,
     scope: row.scope,
-    status: row.status,
+    status: versionStanding(row),
     effectiveStartsAt: row.effectiveStartsAt,
     // 被截止的版本在读面上另回显截止点，壳上的原区间不被覆盖（ADR-0233）；解析选用的是截止后的区间。
     effectiveEndsAt: row.selectionEndsAt ?? row.effectiveEndsAt,
@@ -186,7 +187,7 @@ export function policyKnownVersions(body: CommercialPolicyListResponseBody): Kno
         objectId: row.objectId,
         version: row.version,
         scope: row.scope,
-        status: row.status,
+        status: versionStanding(row),
         effectiveStartsAt: row.effectiveStartsAt,
         // 同 agreementKnownVersions：重叠与「收尾…」按截止后的区间判。
         effectiveEndsAt: row.selectionEndsAt ?? row.effectiveEndsAt,

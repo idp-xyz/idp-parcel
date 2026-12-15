@@ -3,7 +3,6 @@ package postgres_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	adapter "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
@@ -21,9 +20,9 @@ func TestCustomerContractCatalogueSeparatesMissingContentFromEmptyBindings(t *te
 	catalogue, repository, transactor := newCatalogue(t)
 	ctx := t.Context()
 
-	bare := effectiveContract(t, "contract-1", "v1", "digest-bare")
-	empty := effectiveContract(t, "contract-2", "v1", "digest-empty")
-	bound := effectiveContract(t, "contract-3", "v1", "digest-bound")
+	bare := lastingVersionOfKind(t, domain.CustomerContractObject, "contract-1", "v1", "digest-bare")
+	empty := lastingVersionOfKind(t, domain.CustomerContractObject, "contract-2", "v1", "digest-empty")
+	bound := lastingVersionOfKind(t, domain.CustomerContractObject, "contract-3", "v1", "digest-bound")
 	mustSaveVersion(t, transactor, ctx, repository, bare)
 	mustSaveVersion(t, transactor, ctx, repository, empty)
 	mustSaveVersion(t, transactor, ctx, repository, bound)
@@ -303,7 +302,7 @@ func emptyContractContentOf(t *testing.T, contract domain.CommercialVersion) dom
 func effectiveSupplierAgreement(t *testing.T, tenant, objectID, label, digest string) domain.CommercialVersion {
 	t.Helper()
 
-	interval, err := domain.NewEffectiveInterval(effectiveAtRow, effectiveAtRow.Add(90*24*time.Hour))
+	interval, err := domain.NewEffectiveInterval(effectiveAtRow, effectiveEndRow)
 	if err != nil {
 		t.Fatalf("有效区间:%v", err)
 	}

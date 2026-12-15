@@ -8,6 +8,7 @@
 // 接单规则包）只有区间，历史里就只列区间。原区间与收尾回显分开显示，收尾不改写原区间。
 
 import { formatInstant, formatRange } from '../moment';
+import { versionStanding } from './version-period';
 
 /** 一版在目录行上的几项；各册记录形状不同，由调用方投出来。 */
 export interface HistoryFacts {
@@ -49,7 +50,7 @@ export function versionHistoryOf(all: readonly HistoryFacts[], of: HistoryFacts)
     )
     .map((row) => ({
       version: row.version,
-      status: row.status,
+      status: row.status === undefined ? undefined : versionStanding({ ...row, status: row.status }),
       interval: formatRange(row.effectiveStartsAt, row.effectiveEndsAt),
       closure: closureText(row),
     }));

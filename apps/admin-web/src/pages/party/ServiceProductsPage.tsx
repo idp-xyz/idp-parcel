@@ -12,7 +12,7 @@ import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
 import { ServiceProductFormRegistration } from './ServiceProductFormRegistration';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
 import { primaryActionClass } from '../../components/primary-action';
-import { catalogueViewState, formatInstant, formatRange } from '../catalogue-view';
+import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
@@ -28,6 +28,7 @@ import { closableKeys, closureKeyOf, closureTargetOf, type ClosureTarget } from 
 import { VersionClosureDialog } from './VersionClosureDialog';
 import { VersionDetailPanel } from './VersionDetailPanel';
 import { versionHistoryOf } from './version-history';
+import { versionPeriodText, versionStanding } from './version-period';
 import { serviceProductDraftFromRecord } from './service-product-form';
 import {
   serviceProductFormTargetOf,
@@ -54,9 +55,11 @@ import {
 } from './service-product-readiness';
 import {
   predecessorFormOf,
+  predecessorNameOf,
   serviceProductFormAbsentText,
   serviceProductFormHashFor,
   type PredecessorForm,
+  type PredecessorName,
 } from './service-product-succession';
 import { DeliveryConditionsCell } from './DeliveryConditionsCell';
 import { ServiceProductHelp } from './ServiceProductHelp';
@@ -90,19 +93,23 @@ function productColumns(
   onNamed: (() => void) | null,
   /** 同一产品上一版登过的形态（service-product-succession.ts）：未登记那一格点名它，登记照它预填。 */
   predecessorOf: (row: ServiceProductRecord) => PredecessorForm | null,
+  /** 同一产品上一版的名称：名称未登记那一格点名它，补登照它预填。 */
+  predecessorName: (row: ServiceProductRecord) => PredecessorName | null,
 ): WorkbenchColumn<ServiceProductRecord>[] {
   return [
   {
     key: 'name-standing',
     header: '名称',
     detailOnly: true,
-    render: (row) => <ServiceProductNameCell key={`${row.objectId}@${row.version}`} record={row} onNamed={onNamed} />,
+    render: (row) => (
+      <ServiceProductNameCell key={`${row.objectId}@${row.version}`} record={row} predecessor={predecessorName(row)} onNamed={onNamed} />
+    ),
   },
   {
     key: 'version-standing',
     header: '版本',
     detailOnly: true,
-    render: (row) => labelFor(row.status),
+    render: (row) => labelFor(versionStanding(row)),
   },
   {
     key: 'form-standing',
@@ -202,7 +209,7 @@ function productColumns(
     key: 'status',
     header: '状态',
     tableOnly: true,
-    render: (row) => <StatusPill code={row.status} />,
+    render: (row) => <StatusPill code={versionStanding(row)} />,
   },
   {
     key: 'delivery-conditions',
@@ -226,7 +233,7 @@ function productColumns(
     key: 'effective',
     header: '有效期',
     hideWhenDetailOpen: true,
-    render: (row) => <span className="font-mono type-body leading-4">{formatRange(row.effectiveStartsAt, row.effectiveEndsAt)}</span>,
+    render: (row) => <span className="font-mono type-body leading-4">{versionPeriodText(row.effectiveStartsAt, row.effectiveEndsAt, row)}</span>,
   },
   {
     key: 'published-at',
@@ -288,7 +295,9 @@ function ServiceProductVersionsWorkbench({
     ...(answer?.kind === 'outcome' ? productKnownVersions(answer.body) : []),
     ...(unfilteredBody ? productKnownVersions(unfilteredBody) : []),
   ]);
-  const columns = productColumns(mayWrite ? onRegisterForm : null, mayWrite ? retry : null, (row) => predecessorFormOf(row, pool));
+  const columns = productColumns(mayWrite ? onRegisterForm : null, mayWrite ? retry : null, (row) => predecessorFormOf(row, pool), (row) =>
+    predecessorNameOf(row, pool),
+  );
 
   return (
     <>
@@ -334,7 +343,7 @@ function ServiceProductVersionsWorkbench({
                 { label: '版本号', value: record.version },
                 { label: '服务形态码', value: record.form ?? '' },
               ]}
-              status={(record) => record.status}
+              status={versionStanding}
               history={(record) => versionHistoryOf(pool, record)}
               currentVersion={(record) => record.version}
               onSelectVersion={(version) => {
@@ -413,6 +422,7 @@ function ServiceProductObjectPage({ objectId, version }: VersionObjectAddress) {
       : null,
     mayWrite ? refresh : null,
     (record) => predecessorFormOf(record, historyPool),
+    (record) => predecessorNameOf(record, historyPool),
   );
   return (
     <>
@@ -422,7 +432,7 @@ function ServiceProductObjectPage({ objectId, version }: VersionObjectAddress) {
         version={version}
         row={row}
         columns={columns}
-        status={(record) => record.status}
+        status={versionStanding}
         technical={(record) => [
           { label: '产品标识', value: record.objectId },
           { label: '版本号', value: record.version },

@@ -505,7 +505,7 @@ func minimumMaterialsFromJSON(raw []byte) ([]domain.MinimumMaterialsRule, error)
 // 正文的范围与登记时刻改名导出，版本壳上已有同名的 scope_ref。
 // ListCustomerServiceRules 与 FindCustomerServiceRule 都经它（ADR-0361）：列表在上面取页，读回在上面多两格键过滤。
 var customerServiceRuleListed = `WITH listed AS (
-        SELECT version.object_id, version.version_label, version.scope_ref, version.status,
+        SELECT version.object_id, version.version_label, version.scope_ref,
                version.effective_starts_at, version.effective_ends_at, version.published_at,
                ` + catalogueClosureColumns + `,
                content.service_product_id, content.customer_contract_id,
@@ -584,7 +584,7 @@ func scanCustomerServiceRule(rows pgx.Rows) (ports.CustomerServiceRuleRow, error
 		return row, err
 	}
 	var err error
-	if row.Status, err = versionStatusWord(status, closure.retiredAt != nil); err != nil {
+	if row.Status, err = versionStatusWord(status); err != nil {
 		return row, err
 	}
 	row.SelectionEndsAt, row.HasSelectionCut, row.RetiredAt, row.Successor = closure.echo()

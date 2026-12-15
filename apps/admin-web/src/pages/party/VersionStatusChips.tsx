@@ -7,7 +7,7 @@ import type { VersionStatusFilter } from './version-groups';
 const chips: { id: VersionStatusFilter; label: string; title: string }[] = [
   { id: 'all', label: '全部', title: '所有版本' },
   { id: 'in-use', label: '在用', title: '状态为已生效的版本' },
-  { id: 'other', label: '其余', title: '已发布未生效、已退役、已到期、已替代的版本' },
+  { id: 'other', label: '其余', title: '已发布未生效、已截止、已退役、已到期、已替代的版本' },
 ];
 
 export function VersionStatusChips({

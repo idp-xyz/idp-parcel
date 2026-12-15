@@ -56,7 +56,7 @@ import { useLoaded } from './PublicationFormFields';
 import { StatusPill } from '../../components/StatusPill';
 import { DeliveryConditionsCell } from './DeliveryConditionsCell';
 import { detailColumnsOf, sellPriceListColumn } from './contract-sell-price-columns';
-import { catalogueViewState, formatInstant, formatRange } from '../catalogue-view';
+import { catalogueViewState, formatInstant } from '../catalogue-view';
 import {
   listBusinessParties,
   listCustomerAccounts,
@@ -69,6 +69,7 @@ import {
   type ResolutionKeyRecord,
 } from './api';
 import { labelOf, partyNameUnknownNote, registrationTitles } from './presentation';
+import { versionPeriodText, versionStanding } from './version-period';
 import { SigningEvidenceSection } from './SigningEvidenceSection';
 import { signingEvidenceColumnText } from './signing-evidence';
 
@@ -78,6 +79,7 @@ const contractStatusNotes: Record<string, string> = {
   PUBLISHED: '已发布，到生效时间起作数',
   EFFECTIVE: '现在按这一版办',
   EXPIRED: '已到期，新单不再按它办',
+  CUT_OFF: '已截止，新单按后继那一版办',
   RETIRED: '已退役，新单不再按它办',
   SUPERSEDED: '已被新版本替代',
 };
@@ -113,7 +115,7 @@ const columns: WorkbenchColumn<CustomerContractRecord>[] = [
   {
     key: 'status',
     header: '状态',
-    render: (row) => <StatusPill code={row.status} />,
+    render: (row) => <StatusPill code={versionStanding(row)} />,
   },
   {
     key: 'signing-evidence',
@@ -153,7 +155,7 @@ const columns: WorkbenchColumn<CustomerContractRecord>[] = [
     key: 'effective',
     header: '有效期',
     hideWhenDetailOpen: true,
-    render: (row) => <span className="font-mono type-body leading-4">{formatRange(row.effectiveStartsAt, row.effectiveEndsAt)}</span>,
+    render: (row) => <span className="font-mono type-body leading-4">{versionPeriodText(row.effectiveStartsAt, row.effectiveEndsAt, row)}</span>,
   },
   {
     key: 'published-at',
@@ -267,7 +269,7 @@ function CustomerContractObjectPage({ objectId, version }: VersionObjectAddress)
         version={version}
         row={row}
         columns={detailColumnsOf(contractColumns)}
-        status={(record) => record.status}
+        status={versionStanding}
         technical={(record) => [
           { label: '合同标识', value: record.objectId },
           { label: '版本号', value: record.version },
@@ -390,7 +392,7 @@ function CustomerContractsWorkbench({
               row={row}
               columns={detailColumnsOf(contractColumns)}
               title={(record) => ({ objectId: record.objectId, version: record.version })}
-              subtitle={(record) => `客户合同 · ${labelOf(contractStatusNotes, record.status)}`}
+              subtitle={(record) => `客户合同 · ${labelOf(contractStatusNotes, versionStanding(record))}`}
               technical={(record) => [
                 { label: '合同标识', value: record.objectId },
                 { label: '版本号', value: record.version },
@@ -399,7 +401,7 @@ function CustomerContractsWorkbench({
                 { label: '接单规则包标识', value: rulePackageFactOf(record) },
                 { label: '正文登记时间', value: record.declaredAt ?? '' },
               ]}
-              status={(record) => record.status}
+              status={versionStanding}
               history={(record) => versionHistoryOf(pool, record)}
               currentVersion={(record) => record.version}
               onSelectVersion={(version) => {

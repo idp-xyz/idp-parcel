@@ -23,11 +23,11 @@ func TestPreAcceptanceFinancialControlPolicyCatalogueListsShellsWithAndWithoutCo
 	ctx := t.Context()
 	tenant := pcTenant(t, "tenant-1")
 
-	withContent := effectiveVersionOfKind(t, domain.PreAcceptanceFinancialControlPolicyObject, "fcp-full", "v1", "digest-full")
-	bare := effectiveVersionOfKind(t, domain.PreAcceptanceFinancialControlPolicyObject, "fcp-bare", "v1", "digest-bare")
+	withContent := lastingVersionOfKind(t, domain.PreAcceptanceFinancialControlPolicyObject, "fcp-full", "v1", "digest-full")
+	bare := lastingVersionOfKind(t, domain.PreAcceptanceFinancialControlPolicyObject, "fcp-bare", "v1", "digest-bare")
 	theirs := policyVersionInTenant(t, "tenant-2", domain.PreAcceptanceFinancialControlPolicyObject, "fcp-theirs", "v1", "digest-theirs")
 	// 另一类版本壳不得混进本册：本册按第 5 类上列，不按「有没有正文」上列。
-	contract := effectiveVersionOfKind(t, domain.CustomerContractObject, "contract-1", "v1", "digest-contract")
+	contract := lastingVersionOfKind(t, domain.CustomerContractObject, "contract-1", "v1", "digest-contract")
 	for _, version := range []domain.CommercialVersion{withContent, bare, theirs, contract} {
 		mustSaveVersion(t, transactor, ctx, repository, version)
 	}

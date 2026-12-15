@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { registerDisplayName, type ServiceProductRecord } from './api';
+import type { PredecessorName } from './service-product-succession';
 
 /** 名称登记口的答复读成一句话。done 为真即这一版现在有名称了。 */
 export function displayNameNote(outcome: string): { done: boolean; text: string } {
@@ -25,14 +26,17 @@ export function displayNameNote(outcome: string): { done: boolean; text: string 
  */
 export function ServiceProductNameCell({
   record,
+  predecessor,
   onNamed,
 }: {
   record: ServiceProductRecord;
+  /** 同一产品上一版的名称（service-product-succession.ts）；发新版本多半不改叫法，补登时照它预填。没有为 null。 */
+  predecessor: PredecessorName | null;
   /** 有登记册授予的人才给；登上之后叫它重取目录。没有就只读。 */
   onNamed: (() => void) | null;
 }) {
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(predecessor?.name ?? '');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ done: boolean; text: string } | null>(null);
 
@@ -83,7 +87,11 @@ export function ServiceProductNameCell({
           <button type="button" className="type-body text-idpxyz-accent hover:underline" onClick={() => setEditing(true)}>
             未登记
           </button>
-          <p className="mt-0.5 type-caption text-idpxyz-textMuted">没有名称时各页只显示产品编号。点「未登记」补一个；登了不能改，要换叫法发新版本。</p>
+          <p className="mt-0.5 type-caption text-idpxyz-textMuted">
+            {predecessor
+              ? `上一版 ${predecessor.version} 叫「${predecessor.name}」，名称不随新版本带过来。点「未登记」可以照用；登了不能改，要换叫法发新版本。`
+              : '没有名称时各页只显示产品编号。点「未登记」补一个；登了不能改，要换叫法发新版本。'}
+          </p>
         </div>
       )}
       {note && !note.done ? <span className="type-body text-idpxyz-danger">{note.text}</span> : null}

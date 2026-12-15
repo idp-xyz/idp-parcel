@@ -12,7 +12,7 @@ import { serviceFormLabels } from './presentation';
 import { serviceProductFormAbsent, serviceProductFormAbsentNote } from './service-product-readiness';
 import { serviceProductFormHash } from './service-products-address';
 
-type ProductVersionRow = Pick<ServiceProductRecord, 'objectId' | 'version' | 'scope' | 'effectiveStartsAt' | 'form'>;
+type ProductVersionRow = Pick<ServiceProductRecord, 'objectId' | 'version' | 'scope' | 'effectiveStartsAt' | 'form' | 'displayName'>;
 
 /** 同一产品上一版登过的形态。 */
 export interface PredecessorForm {
@@ -26,20 +26,42 @@ function formLabel(form: string): string {
   return serviceFormLabels[form] ?? form;
 }
 
-/** 这一版前面（同一产品、同一范围、起点更早，同起点版号更小）最近的一版、而且登了形态的那一版；这一版自己登了就不找。 */
-export function predecessorFormOf(row: ProductVersionRow, pool: readonly ProductVersionRow[]): PredecessorForm | null {
-  if (!serviceProductFormAbsent(row.form)) return null;
+/** 同一产品上一版的名称。 */
+export interface PredecessorName {
+  version: string;
+  name: string;
+}
+
+/** 这一版前面（同一产品、同一范围、起点更早，同起点版号更小）满足 holds 的最近一版。 */
+function latestPredecessor(
+  row: ProductVersionRow,
+  pool: readonly ProductVersionRow[],
+  holds: (candidate: ProductVersionRow) => boolean,
+): ProductVersionRow | undefined {
   const start = Date.parse(row.effectiveStartsAt);
   const earlier = pool.filter((candidate) => {
     if (candidate.objectId !== row.objectId || candidate.scope !== row.scope || candidate.version === row.version) return false;
-    if (serviceProductFormAbsent(candidate.form)) return false;
+    if (!holds(candidate)) return false;
     const at = Date.parse(candidate.effectiveStartsAt);
     return at < start || (at === start && versionOrder.compare(candidate.version, row.version) < 0);
   });
-  const latest = earlier.sort(
+  return earlier.sort(
     (a, b) => Date.parse(b.effectiveStartsAt) - Date.parse(a.effectiveStartsAt) || versionOrder.compare(b.version, a.version),
   )[0];
+}
+
+/** 上一版里登了形态的那一版；这一版自己登了就不找。 */
+export function predecessorFormOf(row: ProductVersionRow, pool: readonly ProductVersionRow[]): PredecessorForm | null {
+  if (!serviceProductFormAbsent(row.form)) return null;
+  const latest = latestPredecessor(row, pool, (candidate) => !serviceProductFormAbsent(candidate.form));
   return latest ? { version: latest.version, form: latest.form ?? '' } : null;
+}
+
+/** 上一版里登了名称的那一版；这一版自己有名称就不找。名称也登在版本上，发新版本不带过去。 */
+export function predecessorNameOf(row: ProductVersionRow, pool: readonly ProductVersionRow[]): PredecessorName | null {
+  if (row.displayName) return null;
+  const latest = latestPredecessor(row, pool, (candidate) => Boolean(candidate.displayName));
+  return latest ? { version: latest.version, name: latest.displayName ?? '' } : null;
 }
 
 /** 形态未登记那一格的说明：上一版登过就点名它，没有就照旧说后果。 */

@@ -74,6 +74,8 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   APPROVED: good('已批准'),
   PUBLISHED: info('已发布'),
   RETIRED: muted('已退役'),
+  // 后继接手、选用区间走到截止点的旧版（party/version-period.ts）。与退役一样是正常换版的结局，不等人处理。
+  CUT_OFF: muted('已截止'),
 
   // —— 费用与账务 · settlement-accounting ——
   // 预估、暂估是费用的正常阶段不是风险，归中性；争议与未分配等人核，琥珀。

@@ -25,6 +25,8 @@ var (
 	approvedAtFixture = time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
 	publishedAtRow    = time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
 	effectiveAtRow    = time.Date(2026, 9, 2, 0, 0, 0, 0, time.UTC)
+	// 目录上的状态按 now() 导出（versionStatusCode）：要当`已生效`用的夹具，终点得落在任何一次测试运行之后。
+	effectiveEndRow = time.Date(2099, 12, 31, 0, 0, 0, 0, time.UTC)
 )
 
 func TestAPublishedVersionRoundTripsThroughTheRegistry(t *testing.T) {
@@ -316,15 +318,36 @@ func effectiveContract(t *testing.T, objectID, label, digest string) domain.Comm
 	return effectiveVersionOfKind(t, domain.CustomerContractObject, objectID, label, digest)
 }
 
+// effectiveVersionOfKind 的终点有几条解析摘要钉着，改不得；它会落在真实时间的过去，目录测试要`已生效`的版本用
+// lastingVersionOfKind。
 func effectiveVersionOfKind(
 	t *testing.T,
 	kind domain.CommercialObjectKind,
 	objectID, label, digest string,
 ) domain.CommercialVersion {
 	t.Helper()
+	return versionOfKindUntil(t, kind, objectID, label, digest, effectiveAtRow.Add(90*24*time.Hour))
+}
 
-	interval, err := domain.NewEffectiveInterval(
-		effectiveAtRow, effectiveAtRow.Add(90*24*time.Hour))
+// lastingVersionOfKind 同 effectiveVersionOfKind，终点在 effectiveEndRow。
+func lastingVersionOfKind(
+	t *testing.T,
+	kind domain.CommercialObjectKind,
+	objectID, label, digest string,
+) domain.CommercialVersion {
+	t.Helper()
+	return versionOfKindUntil(t, kind, objectID, label, digest, effectiveEndRow)
+}
+
+func versionOfKindUntil(
+	t *testing.T,
+	kind domain.CommercialObjectKind,
+	objectID, label, digest string,
+	endsAt time.Time,
+) domain.CommercialVersion {
+	t.Helper()
+
+	interval, err := domain.NewEffectiveInterval(effectiveAtRow, endsAt)
 	if err != nil {
 		t.Fatalf("有效区间：%v", err)
 	}

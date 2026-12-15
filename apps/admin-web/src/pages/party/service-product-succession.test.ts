@@ -3,6 +3,7 @@ import { deepEqual, equal, match } from 'node:assert/strict';
 import type { ProductChannelMappingRecord } from './api';
 import {
   predecessorFormOf,
+  predecessorNameOf,
   productChannelMappingsHash,
   serviceProductFormAbsentText,
   serviceProductFormHashFor,
@@ -36,6 +37,16 @@ test('没登形态的一版点名同一产品前面最近一版登过的形态�
   equal(predecessorFormOf(v2, [{ ...v1, scope: 'SYN-SCOPE-02' }, v2]), null, '另一范围不是同一产品');
   equal(serviceProductFormAbsentText({ version: 'v1', form: 'NETWORK_SERVICE' }), '上一版 v1 是网络服务产品；这一版还没登，还不能按网络服务或面单渠道被选中。');
   equal(serviceProductFormAbsentText(null), serviceProductFormAbsentNote);
+});
+
+test('没名称的一版点名同一产品前面最近一版的名称；自己有名称、前面都没登过的不找', () => {
+  const named = { ...v1, displayName: 'SYN 中新快递' };
+  deepEqual(predecessorNameOf(v2, [{ ...named, version: 'v0', effectiveStartsAt: '2026-10-01T00:00:00Z', displayName: 'SYN 旧名' }, named, v2]), {
+    version: 'v1',
+    name: 'SYN 中新快递',
+  });
+  equal(predecessorNameOf({ ...v2, displayName: 'SYN 新名' }, [named, v2]), null);
+  equal(predecessorNameOf(v2, [v1, v2]), null);
 });
 
 test('去登记的地址带上照哪一版预填；没有上一版的形态不带', () => {

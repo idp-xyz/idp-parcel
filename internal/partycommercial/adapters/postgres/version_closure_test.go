@@ -27,7 +27,7 @@ var (
 	cutRowPredecessorStart = time.Date(2026, 9, 2, 0, 0, 0, 0, time.UTC)
 	cutRowSuccessorStart   = time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
 	cutRowLaterStart       = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
-	cutRowEnd              = time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	cutRowEnd              = effectiveEndRow
 	cutRowCorrectedAt      = time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC)
 	cutRowRegisteredAt     = time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	cutRowBefore           = time.Date(2026, 9, 3, 0, 0, 0, 0, time.UTC)
@@ -538,7 +538,7 @@ func TestSupplierAgreementPointReadsFoldTheVersionClosure(t *testing.T) {
 		t.Fatalf("后继 v3 不支持采购：%+v %v", successor, err)
 	}
 
-	// 管理台目录照同一口径（评审 3）：v1 仍已生效、回显截止点；v2 已退役、回显后继与时刻；v3 不带收尾。
+	// 管理台目录照同一口径（评审 3）：v1 的截止点已过，答已到期、回显截止点；v2 已退役、回显后继与时刻；v3 不带收尾。
 	catalogue, err := adapter.NewOperationsCatalogue(fixture.db)
 	if err != nil {
 		t.Fatal(err)
@@ -551,9 +551,9 @@ func TestSupplierAgreementPointReadsFoldTheVersionClosure(t *testing.T) {
 	for index, row := range listed {
 		byVersion[row.VersionLabel] = index
 	}
-	if row := listed[byVersion["v1"]]; row.Status != domain.CommercialVersionEffective.String() || !row.HasSelectionCut ||
+	if row := listed[byVersion["v1"]]; row.Status != domain.CommercialVersionExpired.String() || !row.HasSelectionCut ||
 		!row.SelectionEndsAt.Equal(cutRowSuccessorStart) || row.Successor != "" {
-		t.Fatalf("目录 v1 = %+v, want 已生效且截止于 v2 的生效时点", row)
+		t.Fatalf("目录 v1 = %+v, want 已到期且截止于 v2 的生效时点", row)
 	}
 	if row := listed[byVersion["v2"]]; row.Status != domain.CommercialVersionRetired.String() || row.Successor != "v3" ||
 		!row.RetiredAt.Equal(cutRowRegisteredAt) {

@@ -15,7 +15,7 @@ import (
 
 // 本文件对真实 PostgreSQL 证以版本壳为行的各册按 ADR-0144 分页（票 catalogue-read-pagination-rollout/11）：服务产品、客户
 // 合同、供应商协议，与商业策略目录里授权规则、客户服务规则、接受前财务控制策略那几种 kind。翻页中途发布新版本不重不漏、空册
-// 答空页；status 按折进退役之后的位置筛，q 覆盖对象、版本、范围与各册另覆盖的正文格，% 按字面。夹具取值一律 SYN-。
+// 答空页；status 按折进退役与终点之后的位置筛，q 覆盖对象、版本、范围与各册另覆盖的正文格，% 按字面。夹具取值一律 SYN-。
 
 const (
 	shellPageTenant = "SYN-TENANT-01"
@@ -149,7 +149,20 @@ func shellVersionFixture(
 	status domain.CommercialVersionStatus,
 ) domain.CommercialVersion {
 	t.Helper()
-	interval, err := domain.NewEffectiveInterval(cutRowPredecessorStart, cutRowEnd)
+	return shellVersionUntil(t, kind, objectID, label, publishedAt, status, cutRowEnd)
+}
+
+// shellVersionUntil 同 shellVersionFixture，终点由调用方给。
+func shellVersionUntil(
+	t *testing.T,
+	kind domain.CommercialObjectKind,
+	objectID, label string,
+	publishedAt time.Time,
+	status domain.CommercialVersionStatus,
+	endsAt time.Time,
+) domain.CommercialVersion {
+	t.Helper()
+	interval, err := domain.NewEffectiveInterval(cutRowPredecessorStart, endsAt)
 	if err != nil {
 		t.Fatalf("有效区间：%v", err)
 	}
@@ -219,18 +232,20 @@ func TestVersionShellCataloguesPageWithoutRepeatsOrGapsWhileVersionsArrive(t *te
 }
 
 // Covers: 完成判据「筛选与 q 收窄、total 随之变；q 里的 % 按字面」。status 按折进退役之后的位置筛：同起点退役另册保存、版本行上
-// 仍是已生效，筛 RETIRED 要筛得出它，筛 EFFECTIVE 不得混进它。每册四版：已发布未生效的 PENDING、已生效的 LIVE（q 覆盖正文的册给它登正文）、
+// 仍是已生效，筛 RETIRED 要筛得出它，筛 EFFECTIVE 不得混进它；终点已过的版本行上也还是已生效，筛 EXPIRED 要筛得出它，筛
+// EFFECTIVE 同样不得混进它。每册五版：终点已过的 ENDED、已发布未生效的 PENDING、已生效的 LIVE（q 覆盖正文的册给它登正文）、
 // REISSUED 的 v1 让位给同起点的 v2 退役；发布时刻依次晚一分钟。
 func TestVersionShellCataloguesFilterTheFoldedStatusAndSearch(t *testing.T) {
 	fixture := newCutFixture(t)
 	catalogue := shellCatalogueOf(t, fixture)
 	for _, shell := range shellCatalogueCases(t, catalogue, pcTenant(t, shellPageTenant)) {
 		at := func(minutes int) time.Time { return publishedAtRow.Add(time.Duration(minutes) * time.Minute) }
+		ended := shellVersionUntil(t, shell.kind, shell.prefix+"ENDED", "v1", at(0), domain.CommercialVersionEffective, cutRowSuccessorStart)
 		pending := shellVersionFixture(t, shell.kind, shell.prefix+"PENDING", "v1", at(1), domain.CommercialVersionPublished)
 		live := shellVersionFixture(t, shell.kind, shell.prefix+"LIVE", "v1", at(2), domain.CommercialVersionEffective)
 		old := shellVersionFixture(t, shell.kind, shell.prefix+"REISSUED", "v1", at(3), domain.CommercialVersionEffective)
 		reissue := shellVersionFixture(t, shell.kind, shell.prefix+"REISSUED", "v2", at(4), domain.CommercialVersionEffective)
-		for _, version := range []domain.CommercialVersion{pending, live, old, reissue} {
+		for _, version := range []domain.CommercialVersion{ended, pending, live, old, reissue} {
 			fixture.save(t, version)
 		}
 		if shell.content != nil {
@@ -242,11 +257,12 @@ func TestVersionShellCataloguesFilterTheFoldedStatusAndSearch(t *testing.T) {
 
 		label := func(name string) string { return shell.prefix + name }
 		cases := []pageCase{
-			{"", label("REISSUED/v2") + "," + label("REISSUED/v1") + "," + label("LIVE/v1") + "," + label("PENDING/v1")},
+			{"", label("REISSUED/v2") + "," + label("REISSUED/v1") + "," + label("LIVE/v1") + "," + label("PENDING/v1") + "," + label("ENDED/v1")},
 			{"status=RETIRED", label("REISSUED/v1")},
+			{"status=EXPIRED", label("ENDED/v1")},
 			{"status=EFFECTIVE", label("REISSUED/v2") + "," + label("LIVE/v1")},
 			{"status=PUBLISHED&status=RETIRED", label("REISSUED/v1") + "," + label("PENDING/v1")},
-			{"sort=objectId", label("LIVE/v1") + "," + label("PENDING/v1") + "," + label("REISSUED/v1") + "," + label("REISSUED/v2")},
+			{"sort=objectId", label("ENDED/v1") + "," + label("LIVE/v1") + "," + label("PENDING/v1") + "," + label("REISSUED/v1") + "," + label("REISSUED/v2")},
 			{"sort=-objectId&q=reissued", label("REISSUED/v2") + "," + label("REISSUED/v1")},
 			{"q=v2", label("REISSUED/v2")},
 			{"q=SCOPE-1&status=EFFECTIVE", label("REISSUED/v2") + "," + label("LIVE/v1")},

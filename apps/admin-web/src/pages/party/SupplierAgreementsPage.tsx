@@ -25,6 +25,7 @@ import { hasUnsavedDraft, publicationGroup } from './unsaved-guard';
 import { supplierAgreementDraftFromRecord } from './supplier-agreement-form';
 import { VersionStatusChips } from './VersionStatusChips';
 import { groupedByObject, versionListConditions, versionPoolOf, type VersionStatusFilter } from './version-groups';
+import { versionStanding } from './version-period';
 import { useNameDirectory, withRefLinks } from './RefLink';
 import { withStatusBadge } from './detail-primitives';
 import {
@@ -166,7 +167,7 @@ function SupplierAgreementWorkbench({
               title={(record) => ({ objectId: record.source.objectId, version: record.source.version })}
               subtitle={(record) => `供应商协议 · ${record.values.contentRegistered === '已登记' ? '正文已登记' : record.values.contentRegistered}`}
               technical={supplierAgreementTechnicalRows}
-              status={(record) => record.source.status}
+              status={(record) => versionStanding(record.source)}
               history={(record) => versionHistoryOf(pool.map((candidate) => candidate.source), record.source)}
               currentVersion={(record) => record.source.version}
               onSelectVersion={(version) => {
@@ -256,7 +257,7 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
         version={version}
         row={row}
         columns={withRefLinks(withStatusBadge(supplierAgreementColumns), directory)}
-        status={(candidate) => candidate.source.status}
+        status={(candidate) => versionStanding(candidate.source)}
         technical={supplierAgreementTechnicalRows}
         history={record ? versionHistoryOf(historyPool, record) : []}
         extraSections={

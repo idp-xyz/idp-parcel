@@ -35,6 +35,7 @@ import type { RowRefs } from './ref-links';
 import { judgmentTypeLabels, ruleCategoryLabels } from './acceptance-rule-package-form';
 import type { CatalogueConditions } from '../catalogue-query';
 import { versionListConditions, type VersionFacts, type VersionStatusFilter } from './version-groups';
+import { versionPeriodText, versionStanding } from './version-period';
 
 /**
  * 这一行对应的读口记录，按册判别（票 party-commercial-uiux/14）：「发新版本」要从记录还原发布表单的草稿，行上只有转写好的
@@ -441,17 +442,17 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         version: {
           objectId: record.objectId,
           version: record.version,
-          status: record.status,
+          status: versionStanding(record),
           effectiveStartsAt: record.effectiveStartsAt,
         },
         values: {
           identity: `${record.objectId}@${record.version}`,
           scope: record.scope,
-          status: labelOf(commercialStatusLabels, record.status),
+          status: labelOf(commercialStatusLabels, versionStanding(record)),
           grant: grantCell(record),
           customerCancellation: cancellationCell(record, 'CUSTOMER'),
           operationsCancellation: cancellationCell(record, 'OPERATIONS'),
-          effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
+          effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           publishedAt: formatInstant(record.publishedAt),
         },
       }));
@@ -478,19 +479,19 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         version: {
           objectId: record.objectId,
           version: record.version,
-          status: record.status,
+          status: versionStanding(record),
           effectiveStartsAt: record.effectiveStartsAt,
         },
         values: {
           identity: `${record.objectId}@${record.version}`,
           scope: record.scope,
-          status: labelOf(commercialStatusLabels, record.status),
+          status: labelOf(commercialStatusLabels, versionStanding(record)),
           contentRegistered: contentRegisteredCell(record),
           jointPassCondition: record.content
             ? labelOf(jointPassConditionLabels, record.content.jointPassCondition)
             : '—',
           controls: controlsCell(record),
-          effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
+          effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           publishedAt: formatInstant(record.publishedAt),
         },
       }));
@@ -501,20 +502,20 @@ export function rowsOf(body: CommercialPolicyListResponseBody): PolicyRow[] {
         version: {
           objectId: record.objectId,
           version: record.version,
-          status: record.status,
+          status: versionStanding(record),
           effectiveStartsAt: record.effectiveStartsAt,
         },
         values: {
           identity: `${record.objectId}@${record.version}`,
           scope: record.scope,
-          status: labelOf(commercialStatusLabels, record.status),
+          status: labelOf(commercialStatusLabels, versionStanding(record)),
           contentRegistered: contentRegisteredCell(record),
           appliesTo: serviceRuleAppliesToCell(record),
           responsibleParty: record.content?.responsibleParty ?? '—',
           ruleScope: record.content?.scope ?? '—',
           claimDeadlines: serviceRuleClaimDeadlinesCell(record),
           minimumMaterials: serviceRuleMinimumMaterialsCell(record),
-          effective: formatRange(record.effectiveStartsAt, record.effectiveEndsAt),
+          effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           publishedAt: formatInstant(record.publishedAt),
         },
         refs: serviceRuleRefs(record),

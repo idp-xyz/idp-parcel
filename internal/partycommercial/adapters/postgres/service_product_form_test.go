@@ -3,7 +3,6 @@ package postgres_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	bentoapp "go.idp.xyz/idp-bento-go/application"
@@ -302,7 +301,7 @@ func rehydratedProductVersion(
 ) domain.CommercialVersion {
 	t.Helper()
 
-	interval, err := domain.NewEffectiveInterval(effectiveAtRow, effectiveAtRow.Add(90*24*time.Hour))
+	interval, err := domain.NewEffectiveInterval(effectiveAtRow, effectiveEndRow)
 	if err != nil {
 		t.Fatalf("有效区间：%v", err)
 	}
