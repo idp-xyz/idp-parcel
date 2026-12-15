@@ -331,9 +331,12 @@ export function BusinessPartyPanelRelated({
       setEnding(null);
       scrollTo(`[data-relationship-row="${CSS.escape(target.relationshipId)}"]`, rowScrollMargin);
     } else {
+      if (target.openAccountForm && accountFlow.canRegister) accountFlow.openForm();
       scrollTo(`[data-related-section="${target.section}"]`);
     }
     onTargetHandled();
+    // accountFlow 每次渲染都是新对象，不进依赖：这里只在目标换了的那一次用它。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, onTargetHandled, scrollTo]);
 
   const relationshipState = overview.relationships;

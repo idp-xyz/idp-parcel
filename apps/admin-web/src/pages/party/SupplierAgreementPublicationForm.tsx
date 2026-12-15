@@ -53,10 +53,12 @@ export interface SupplierAgreementPublicationFormProps {
   onPublished?: () => void;
   /** 基于目录里某一版预填（票 party-commercial-uiux/14）；换一次预填由页面换 key 重建本表单。 */
   start?: NewVersionStart<SupplierAgreementDraft>;
+  /** 地址上带进来的供应商（supplierAgreementForSupplierHash）：没有 `start` 时把供应商一格照它填好，其余照旧是空的。 */
+  initialSupplier?: string;
 }
 
-export function SupplierAgreementPublicationForm({ onPublished, start }: SupplierAgreementPublicationFormProps) {
-  const [draft, setDraft] = useState<SupplierAgreementDraft>(start?.draft ?? emptySupplierAgreementDraft());
+export function SupplierAgreementPublicationForm({ onPublished, start, initialSupplier = '' }: SupplierAgreementPublicationFormProps) {
+  const [draft, setDraft] = useState<SupplierAgreementDraft>(start?.draft ?? { ...emptySupplierAgreementDraft(), supplier: initialSupplier });
   const patch = (change: Partial<SupplierAgreementDraft>) => setDraft((current) => ({ ...current, ...change }));
   // 时刻按操作者的显示时区填、送出 UTC（票 party-commercial-uiux/10），与登记表单同一条换算。
   const timeZone = currentDisplayTimeZone();

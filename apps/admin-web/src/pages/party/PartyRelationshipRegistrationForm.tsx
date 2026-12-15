@@ -311,7 +311,7 @@ export function PartyRelationshipRegistrationForm({
   }, [form.state]);
   const partyCell = (side: 'holder' | 'counterparty') => (self && (side === 'holder') === selfHolds ? selfBox : partyPicker(side));
   const sentenceHint = !self
-    ? '前一格是担任角色的单位，例如客户、承运商；后一格是它面对的那一方，通常是我们自己的公司主体，授权交付时是客户所属的单位。'
+    ? '前一格是担任角色的单位，例如客户、承运商；后一格是它面对的那一方，通常是我们自己的公司主体，授权代送时是客户账户所属的单位。'
     : selfHolds
       ? '担任角色的是本单位。要登记别的单位对它担任角色，点「换方向」。'
       : '担任角色的是对方，本单位是它面对的那一方。要登记本单位担任角色，点「换方向」。';
@@ -404,7 +404,7 @@ export function PartyRelationshipRegistrationForm({
                     </label>
                   </div>
                   <span className="block type-body text-idpxyz-breadcrumb mt-1">
-                    这家单位替哪个客户账户交付，可以再限定到一个网点。
+                    这家单位替哪个客户账户送货，可以再限定到一个网点。
                     {accountOwner && counterpartyAdvice === null ? ` 这个账户属于 ${accountOwner.name ?? accountOwner.partyId}。` : null}
                   </span>
                   {accountOwner && counterpartyAdvice === 'mismatch' ? (

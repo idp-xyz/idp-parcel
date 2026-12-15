@@ -40,7 +40,12 @@ import { VersionClosureDialog } from './VersionClosureDialog';
 import { VersionDetailPanel } from './VersionDetailPanel';
 import { SigningEvidenceSection } from './SigningEvidenceSection';
 import { RegisterView } from './RegisterView';
-import { supplierAgreementsViewHash, supplierAgreementsViewOf, type SupplierAgreementsView } from './supplier-agreements-address';
+import {
+  supplierAgreementsSupplierOf,
+  supplierAgreementsViewHash,
+  supplierAgreementsViewOf,
+  type SupplierAgreementsView,
+} from './supplier-agreements-address';
 import { versionHistoryOf } from './version-history';
 import { useMayWriteRegistry, useRegistryWriteGrant } from '../use-operator-grants';
 import { entryHint } from '../operator-grants';
@@ -344,7 +349,9 @@ export function SupplierAgreementsPage() {
       <RegisterView title="签订协议" subtitle="供应商、我方公司主体、采购价格表与有效期；表单 → 预览 → 存为待批准 → 批准 → 发布" onBack={requestLeave}>
         <SupplierAgreementPublicationForm
           // 同一版再发起一次、或换一版，表单整个重建，不留上一次的预览与草稿。
-          key={request?.token ?? 0}
+          // 带着供应商进来的（往来单位页的「下一步」）也按它重建：换一家进来，表单不留上一家的草稿。
+          key={request?.token ?? `supplier:${supplierAgreementsSupplierOf(hash)}`}
+          initialSupplier={supplierAgreementsSupplierOf(hash)}
           onPublished={() => setReloadToken((value) => value + 1)}
           start={
             request

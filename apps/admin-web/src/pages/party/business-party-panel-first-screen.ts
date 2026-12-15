@@ -9,6 +9,7 @@
 // 我方公司不提「没有关系」：它多半是关系的相对方，持有的角色本来就少，提了是误报。已停用不在这里——停用横幅已经在说。
 
 import { formatCount } from './business-parties-workbench';
+import type { OverviewSectionState } from './party-overview';
 
 /**
  * 停用对话框说明后面跟的那一句（票 business-party-redesign/11）：这家单位名下还有几段在用的合作关系，与「还没有合作关系」
@@ -37,6 +38,35 @@ export function panelHintOf(
   if (row.status === 'REGISTERED') return { kind: 'pending' };
   if (row.status === 'EFFECTIVE' && !ours && liveRelationships === 0 && rolesHeld === 0) return { kind: 'no-relationship' };
   return null;
+}
+
+/** 这家单位接下来要办的事：登记了角色，却还缺让这个角色真正用得上的那一册。 */
+export type PanelNextStep = 'customer-account' | 'supplier-agreement';
+
+/**
+ * 「概要」签顶上的「下一步」。合作关系只说「它是我们的什么」，接单与算成本读的是另外两册：
+ * - 客户：接单按货主客户账户找合同（CONTEXT「合同版本必须关联货主客户账户」），没有未停用的账户就接不了它的单；
+ * - 供应商、承运商代理：成本估算与应付对账按供应商协议算，没有协议这两样都没有依据。
+ * 所以登了角色、那一册却是空的，就把下一步摆出来。两册各自答出（answered）才判：没答出、读不到都不说「还没有」。
+ * 只给已生效、又不是我方公司的单位——待生效、已停用的各有自己的那一条提示，我方公司的账户与协议登在别家名下。
+ * 供应商协议那一条是提醒不是缺件：只经别家转用的承运商确实不签协议，所以话里把这种情形说出来，名录的「待查」也不数它。
+ */
+export function panelNextStepsOf(
+  row: { status: string },
+  ours: boolean,
+  roles: readonly string[],
+  accounts: OverviewSectionState<{ status: string }>,
+  agreements: OverviewSectionState<unknown>,
+): PanelNextStep[] {
+  if (row.status !== 'EFFECTIVE' || ours) return [];
+  const steps: PanelNextStep[] = [];
+  if (roles.includes('CUSTOMER') && accounts.kind === 'answered' && !accounts.rows.some((account) => account.status !== 'DEACTIVATED')) {
+    steps.push('customer-account');
+  }
+  if ((roles.includes('SUPPLIER') || roles.includes('CARRIER_AGENT')) && agreements.kind === 'answered' && agreements.rows.length === 0) {
+    steps.push('supplier-agreement');
+  }
+  return steps;
 }
 
 export interface PanelHeaderActions {

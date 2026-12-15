@@ -96,7 +96,7 @@ test('待查判据', () => {
 
 // Covers: 票 16——授权交付方在关系册上显中文显示名而不是原码。
 test('授权交付方显中文显示名', () => {
-  equal(labelOf(partyRoleLabels, 'AUTHORIZED_DELIVERING_PARTY'), '授权交付方');
+  equal(labelOf(partyRoleLabels, 'AUTHORIZED_DELIVERING_PARTY'), '授权代送方');
 });
 
 // Covers: 选项表与封闭词一一对应、默认项在首位；角色词从 partyRoleLabels、状态词从 relationshipStatusLabels 派生
@@ -108,7 +108,7 @@ test('筛选选项表', () => {
   );
   deepEqual(
     partyRelationshipRoleFilterOptions.map((option) => option.label),
-    ['全部角色', '客户', '供应商', '承运商代理', '转售', '渠道账号持有', '授权交付方'],
+    ['全部角色', '客户', '供应商', '承运商代理', '转售', '渠道账号持有', '授权代送方'],
   );
   deepEqual(
     partyRelationshipStatusFilterOptions.map((option) => option.value),

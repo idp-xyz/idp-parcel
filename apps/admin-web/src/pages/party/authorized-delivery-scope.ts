@@ -46,7 +46,7 @@ export function spellAuthorizedDeliveryScope(input: AuthorizedDeliveryScopeInput
   const problems: string[] = [];
   let account: string | null = null;
   if (input.customerAccount.trim() === '') {
-    problems.push('客户账户要填：授权交付方的适用范围至少收到一个客户账户');
+    problems.push('客户账户要填：授权代送方的覆盖范围至少要指明一个客户账户');
   } else {
     account = queryEscape(input.customerAccount);
     if (account === null) problems.push('客户账户里有编不成 UTF-8 的字符');

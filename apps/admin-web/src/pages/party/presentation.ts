@@ -198,7 +198,8 @@ export const partyRoleLabels = {
   CARRIER_AGENT: '承运商代理',
   RESELLER: '转售',
   ACCOUNT_HOLDER: '渠道账号持有',
-  AUTHORIZED_DELIVERING_PARTY: '授权交付方',
+  // 屏幕上叫「授权代送方」：网点作业页说的是「送货」「授权代送关系」，同一样东西两页一个叫法。领域词仍是授权交付方。
+  AUTHORIZED_DELIVERING_PARTY: '授权代送方',
 } as const satisfies Record<string, string>;
 
 export type PartyRoleCode = keyof typeof partyRoleLabels;

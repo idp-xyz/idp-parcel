@@ -11,7 +11,25 @@ export function supplierAgreementsViewOf(hash: string): SupplierAgreementsView {
   return hashQueryValue(hash, SUPPLIER_AGREEMENTS_VIEW_PARAM) === 'publish' ? 'publish' : 'catalogue';
 }
 
-/** 进出登记视图的地址：只改这一个键，路径与检索词等别的键原样；回目录时键不写。 */
+/**
+ * 「签订协议」可以带着供应商进来：往来单位页给一家还没有协议的供应商指路时，把它的编码写进地址，表单的供应商一格照它填好。
+ * 只带这一格——我方公司主体、价格表与有效期要签的人自己定。
+ */
+export const SUPPLIER_AGREEMENTS_SUPPLIER_PARAM = 'supplier';
+
+/** 进出登记视图的地址：只改视图键，路径与检索词等别的键原样；回目录时键不写，带进来的供应商一并去掉，下次进来是空表单。 */
 export function supplierAgreementsViewHash(hash: string, view: SupplierAgreementsView): string {
-  return hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_VIEW_PARAM, view === 'catalogue' ? '' : view);
+  const next = hashWithQueryValue(hash, SUPPLIER_AGREEMENTS_VIEW_PARAM, view === 'catalogue' ? '' : view);
+  return view === 'catalogue' ? hashWithQueryValue(next, SUPPLIER_AGREEMENTS_SUPPLIER_PARAM, '') : next;
+}
+
+/** 给这家供应商签协议的地址。 */
+export function supplierAgreementForSupplierHash(partyId: string): string {
+  return hashWithQueryValue(supplierAgreementsViewHash('#/supplier-agreements', 'publish'), SUPPLIER_AGREEMENTS_SUPPLIER_PARAM, partyId);
+}
+
+/** 地址上带着的供应商；没带或只有空白答空串。 */
+export function supplierAgreementsSupplierOf(hash: string): string {
+  const supplier = hashQueryValue(hash, SUPPLIER_AGREEMENTS_SUPPLIER_PARAM);
+  return supplier.trim() === '' ? '' : supplier;
 }

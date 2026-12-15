@@ -87,7 +87,7 @@ test('本地只拦时刻不可解析；依据为空是服务端的话', () => {
 test('确认框复述关系一句话、生效边界本地 + UTC、依据与落点修订，并写明只影响边界之后的新决定、不可撤回', () => {
   const lines = endingConfirmLines(row(), 'revocation', { basis: 'SYN-REVOCATION-01', at: '2026-10-25T10:00' }, shanghai);
   deepEqual(lines, [
-    '关系：合成交付方一号（SYN-PARTY-DELIVERER-01） —授权交付方→ 合成货主一号（SYN-PARTY-SHIPPER-01）（SYN-REL-AUTHORIZED-DELIVERY-01）',
+    '关系：合成交付方一号（SYN-PARTY-DELIVERER-01） —授权代送方→ 合成货主一号（SYN-PARTY-SHIPPER-01）（SYN-REL-AUTHORIZED-DELIVERY-01）',
     '生效边界：2026-10-25 10:00:00 UTC+8（2026-10-25 02:00:00 UTC）起不再支持新的商业决定',
     '撤销依据：SYN-REVOCATION-01',
     '落点修订：r2（这一行当前为 r1）',
@@ -100,6 +100,6 @@ test('确认框复述关系一句话、生效边界本地 + UTC、依据与落�
 test('名称转不到时一句话里如实只写标识', () => {
   equal(
     relationshipSentence(row({ holderNameKnown: false, holderName: undefined })),
-    'SYN-PARTY-DELIVERER-01 —授权交付方→ 合成货主一号（SYN-PARTY-SHIPPER-01）',
+    'SYN-PARTY-DELIVERER-01 —授权代送方→ 合成货主一号（SYN-PARTY-SHIPPER-01）',
   );
 });

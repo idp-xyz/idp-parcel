@@ -78,6 +78,8 @@ export type PanelRelatedStates = Record<'relationships' | PanelRelatedObjectSect
 export interface PanelRelatedTarget {
   section: 'relationships' | PanelRelatedObjectSection;
   relationshipId?: string;
+  /** 落到客户账户那一段之后把「新增客户账户」的表单一并打开（概要的「下一步」用）；没有登记授予时只落到那一段。 */
+  openAccountForm?: boolean;
 }
 
 /**

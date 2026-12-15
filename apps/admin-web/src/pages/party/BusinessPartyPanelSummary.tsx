@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { ChevronRight, CircleMinus, Clock, Contact, Handshake, Info, Landmark, Link2, Mail, MapPin, MessageCircle, Phone, Receipt, Truck, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ChevronRight, CircleMinus, Clock, Contact, Handshake, Info, Landmark, Link2, Mail, MapPin, MessageCircle, Phone, Receipt, Truck, type LucideIcon } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { StatusPill } from '../../components/StatusPill';
 import { statusToneBanner, statusToneText } from '../../components/status-tone';
@@ -23,7 +23,8 @@ import {
   summaryRelationshipLimit,
   type PanelRelatedTarget,
 } from './business-party-panel-content';
-import type { PanelHint } from './business-party-panel-first-screen';
+import { panelNextStepsOf, type PanelHint, type PanelNextStep } from './business-party-panel-first-screen';
+import { supplierAgreementForSupplierHash } from './supplier-agreements-address';
 import {
   businessPartyProfileStateOf,
   customerLacksContacts,
@@ -78,21 +79,26 @@ function Banner({ icon: Icon, frame, iconTone, action, children }: { icon: Lucid
 /**
  * 随状态的提示条，摆在两列之上。出不出、说什么照 business-party-panel-first-screen.ts 的 panelHintOf 与停用横幅原来的规则；
  * 语气跟着状态徽章走：待生效是等着的事（警示、钟），已停用是结束了的事（中性、横），还没有合作关系是给下一步（提示）。
+ * 「下一步」（panelNextStepsOf）同是提示语气：角色登了，让它用得上的那一册还空着，话里说清那一册管什么，右端是去处。
  */
 function StatusBanners({
   row,
   hint,
+  nextSteps,
   mayWrite,
   relationshipFormOpen,
   onRegisterRelationship,
+  onOpenRelated,
 }: {
   row: BusinessPartyRecord;
   hint: PanelHint;
+  nextSteps: readonly PanelNextStep[];
   mayWrite: boolean;
   relationshipFormOpen: boolean;
   onRegisterRelationship: () => void;
+  onOpenRelated: (target: PanelRelatedTarget) => void;
 }) {
-  if (!row.deactivatedAt && hint === null) return null;
+  if (!row.deactivatedAt && hint === null && nextSteps.length === 0) return null;
   return (
     <div className="mb-3 flex flex-col gap-2">
       {row.deactivatedAt ? (
@@ -120,6 +126,42 @@ function StatusBanners({
           }
         >
           还没有合作关系。
+        </Banner>
+      ) : null}
+      {nextSteps.includes('customer-account') ? (
+        <Banner
+          icon={Info}
+          frame={statusToneBanner.info}
+          iconTone={statusToneText.info}
+          action={
+            <Button size="sm" variant="outline" className="h-7 type-body" onClick={() => onOpenRelated({ section: 'accounts', openAccountForm: true })}>
+              新增客户账户
+            </Button>
+          }
+        >
+          还没有客户账户，现在接不了它的单。客户账户是它下单、签合同和对账用的户头，合同也签在账户上。
+        </Banner>
+      ) : null}
+      {nextSteps.includes('supplier-agreement') ? (
+        <Banner
+          icon={Info}
+          frame={statusToneBanner.info}
+          iconTone={statusToneText.info}
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 type-body"
+              onClick={() => {
+                window.location.hash = supplierAgreementForSupplierHash(row.partyId);
+              }}
+            >
+              签订供应商协议
+              <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
+          }
+        >
+          还没有以它为供应商的协议。算它的成本、和它对账付款都按协议来；只是经别家转用、不直接和它结算的承运商不用签。
         </Banner>
       ) : null}
     </div>
@@ -537,9 +579,11 @@ export function BusinessPartyPanelSummary({
       <StatusBanners
         row={row}
         hint={hint}
+        nextSteps={panelNextStepsOf(row, pinned === true, roles, overview.accounts, overview.agreements)}
         mayWrite={mayWrite}
         relationshipFormOpen={relationshipFormOpen}
         onRegisterRelationship={onRegisterRelationship}
+        onOpenRelated={onOpenRelated}
       />
       <div className="business-party-panel-columns">
         <div className="business-party-panel-column">

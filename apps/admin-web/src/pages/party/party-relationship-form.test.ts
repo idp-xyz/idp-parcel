@@ -179,7 +179,7 @@ test('授权交付方：适用范围由两格拼，拼不出不送', () => {
   const missing = delivery({ scopeCustomerAccount: '', scopeNode: 'SYN-NODE-SHA-HUB' });
   equal('scope' in partyRelationshipPayloadOf(missing, 'UTC').relationships[0], false);
   deepEqual(partyRelationshipLocalProblems(missing, 'UTC'), {
-    'relationships[0].scope': ['客户账户要填：授权交付方的适用范围至少收到一个客户账户'],
+    'relationships[0].scope': ['客户账户要填：授权代送方的覆盖范围至少要指明一个客户账户'],
   });
 });
 
@@ -226,7 +226,7 @@ test('角色选项从 partyRoleLabels 派生', () => {
     Object.keys(partyRoleLabels),
   );
   deepEqual(options[0], { value: 'CUSTOMER', label: '客户' });
-  deepEqual(options[options.length - 1], { value: 'AUTHORIZED_DELIVERING_PARTY', label: '授权交付方' });
+  deepEqual(options[options.length - 1], { value: 'AUTHORIZED_DELIVERING_PARTY', label: '授权代送方' });
 });
 
 const scopeDetail = 'relationships[0].scope: party commercial: blank value: commercial scope reference';
