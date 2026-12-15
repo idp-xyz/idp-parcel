@@ -6,6 +6,7 @@ import type { ApiResult } from '../catalogue-api';
 import { currentDisplayTimeZone } from '../moment';
 import { pageTitleById } from '../../navigation';
 import { publicationBodySummary } from './publication-body-summary';
+import { useReferenceTitles } from './use-reference-titles';
 import { publicationSummary, type PublicationFact } from './publication-summary';
 import { DraftNote, FactList, PreviewNote, PublicationNote } from './PublicationAnswerNotes';
 import { fieldProblemText } from './field-problem-text';
@@ -122,6 +123,7 @@ export function PublicationDraftFlow({
   const [flow, setFlow] = useState<PublicationFlowState>(emptyFlow());
   const [busy, setBusy] = useState<FlowAction | null>(null);
   const [confirmingPublish, setConfirmingPublish] = useState(false);
+  const referenceTitles = useReferenceTitles();
 
   // 版本号由系统排、不由人起：表单草稿里那一格不算数，这里照服务端排的号顶进载荷（use-version-numbering.ts）。
   // 表单一锁定（存为待批准之后）就不再重排——后面几步绑的是这一份载荷，换号等于换了一份；解锁时再排一次。
@@ -221,7 +223,7 @@ export function PublicationDraftFlow({
   // 预览通过之后，表单此刻这份载荷就是之后存、批、发的那一份（改一格即作废后面各步），版本信息从它取（票 party-commercial-uiux/11）。
   const previewed = preview?.kind === 'outcome' && preview.body.outcome === 'PREVIEWED';
   const summary = previewed && action !== null ? publicationSummary(payload, currentDisplayTimeZone()) : null;
-  const bodySummary = previewed && action !== null ? publicationBodySummary(payload, currentDisplayTimeZone()) : [];
+  const bodySummary = previewed && action !== null ? publicationBodySummary(payload, currentDisplayTimeZone(), referenceTitles) : [];
   // 录入区只管预览与存为待批准；批准与发布各有自己的按钮区（票 party-commercial-uiux/19）。
   const recordAction = action === 'preview' || action === 'submit' ? action : null;
   const actionDisabled = busy !== null || (recordAction === 'preview' && hasLocalProblems);

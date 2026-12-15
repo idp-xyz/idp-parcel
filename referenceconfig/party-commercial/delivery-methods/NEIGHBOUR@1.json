@@ -1,0 +1,6 @@
+{
+  "identifier": "party-commercial/delivery-methods/NEIGHBOUR",
+  "version": 1,
+  "title": "邻居代收",
+  "note": "收件地址没有人时交给邻居，货的控制从那一刻转给代收的人。"
+}

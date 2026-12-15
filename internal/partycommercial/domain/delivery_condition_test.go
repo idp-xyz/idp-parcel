@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
+	"go.idp.xyz/idp-parcel/referenceconfig"
 )
 
 // 本文件钉票 party-commercial-context-gaps/11 完成判据 1（ADR-0133 决定四）：交付条件是服务产品版本声明、
@@ -100,6 +101,28 @@ func TestAProductLayerWithNoMethodOrMissingRuleIsNotADeclaration(t *testing.T) {
 
 	if _, err := domain.DeclareProductDeliveryConditions(product, deliveryTerms(t, "method-a", "method-a")); !errors.Is(err, domain.ErrConflictingDeliveryCondition) {
 		t.Fatalf("同一方式两行：err = %v，want ErrConflictingDeliveryCondition", err)
+	}
+}
+
+// Covers: 随产品发布的候选写成引用串，登记时必须指向已发布的一版；租户自己的说法不核。
+func TestADeliveryConditionCitationMustNameAReleasedReferenceConfiguration(t *testing.T) {
+	for name, probe := range map[string]struct {
+		value string
+		want  error
+	}{
+		"租户自己的说法": {"门卫代收", nil},
+		"已发布的候选":  {"REFCFG-1:party-commercial/delivery-methods/IN-PERSON@1", nil},
+		"没发布的版本":  {"REFCFG-1:party-commercial/delivery-methods/IN-PERSON@99", referenceconfig.ErrNotReleased},
+		"拼错的引用":   {"REFCFG-1:delivery-methods", referenceconfig.ErrInvalidReference},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := domain.NewDeliveryMethodReference(probe.value); !errors.Is(err, probe.want) {
+				t.Errorf("交付方式 err = %v, want %v", err, probe.want)
+			}
+			if _, err := domain.NewDeliveryRuleReference(probe.value); !errors.Is(err, probe.want) {
+				t.Errorf("规则 err = %v, want %v", err, probe.want)
+			}
+		})
 	}
 }
 

@@ -7,6 +7,7 @@ import {
   manualDeliveryAttemptEndpoint,
   manualDeliveryEndpoint,
   manualDeliveryForm,
+  manualDeliveryFormWith,
   manualHandoverEndpoint,
   manualHandoverForm,
   manualTransportFactTargets,
@@ -70,6 +71,18 @@ test('有效交付缺原件拦下', () => {
   const delivery = { attempt: 'ATT-1', object: 'SYN-PARCEL-1', method: 'HAND_TO_RECIPIENT', recipient: 'SYN-R', proof: 'SYN-POD-1' };
   equal(buildGuidedPayload(manualDeliveryForm, delivery).ok, false);
   equal(buildGuidedPayload(manualDeliveryForm, { ...delivery, originalDocument: 'SYN-SLIP-1' }).ok, true);
+});
+
+// Covers: 交付方式从读回的候选里选，也能照交付条件上自己的写法填；控制格不进报文，候选读不到退回手填。
+test('有效交付的交付方式：从候选里选或照着写，报文只有 method 一格', () => {
+  const form = manualDeliveryFormWith([{ value: 'SYN-METHOD-A', label: '当面交付' }]);
+  const base = { attempt: 'ATT-1', object: 'SYN-PARCEL-1', recipient: 'SYN-R', proof: 'SYN-POD-1', originalDocument: 'SYN-SLIP-1' };
+  const listed = buildGuidedPayload(form, { ...base, methodSource: 'LISTED', method: 'SYN-METHOD-A' });
+  const written = buildGuidedPayload(form, { ...base, methodSource: 'OWN', method: '门卫代收' });
+  equal(listed.ok && listed.payload.method, 'SYN-METHOD-A');
+  equal(written.ok && written.payload.method, '门卫代收');
+  equal(listed.ok && 'methodSource' in listed.payload, false);
+  equal(manualDeliveryFormWith(null), manualDeliveryForm);
 });
 
 // Covers: 四口各指自己的端点，选册键不重。

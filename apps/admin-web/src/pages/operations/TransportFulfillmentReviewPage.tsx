@@ -21,6 +21,8 @@ import { parcelNoOf } from '../shipment-request/ref-no';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { RouteWorkbench, SectionTabs, notConnectedOverride } from '../network/route-workbench';
 import { usePartyNames } from '../settlement/party-names';
+import type { ReferenceTitles } from '../party/reference-titles';
+import { useReferenceTitles } from '../party/use-reference-titles';
 import { usePlaceNames } from '../network/use-place-names';
 import { PageOnlyNote, PageOnlySearch } from '../visibility/page-only';
 import {
@@ -387,9 +389,14 @@ const sections: ReviewSection[] = [
 
 /**
  * 册行转写。班次两端与交接的交出方、接收方按 label 换成屏上写法：网点按此刻生效那一版的名称（use-place-names），承运商等参与方
- * 按往来单位册的名称（settlement/party-names），场外地点没有任何册登名称、照显编码。两端原编码各进技术详情。
+ * 按往来单位册的名称（settlement/party-names），场外地点没有任何册登名称、照显编码。两端原编码各进技术详情。签收方式先按随
+ * 产品发布的候选取名，再按词典里承运商回传的码取名。
  */
-function rowsOf(body: TransportFulfillmentListResponseBody, label: (code: string) => string): ReviewRow[] {
+function rowsOf(
+  body: TransportFulfillmentListResponseBody,
+  label: (code: string) => string,
+  referenceTitles: ReferenceTitles,
+): ReviewRow[] {
   const pair = (from: string | undefined, to: string | undefined) => `${from ? label(from) : '—'} → ${to ? label(to) : '—'}`;
   switch (body.outcome) {
     case 'TRANSPORT_SCHEDULES_LISTED':
@@ -448,7 +455,7 @@ function rowsOf(body: TransportFulfillmentListResponseBody, label: (code: string
         values: {
           object: record.object,
           attempt: record.attempt,
-          method: labelFor(record.method),
+          method: referenceTitles.get(record.method) ?? labelFor(record.method),
           methodCode: record.method,
           version: record.version,
           recipient: record.recipient,
@@ -604,6 +611,7 @@ function RegistrySection({
   bounceSeed: BounceFilter | null;
   onJumpToBounces: (booking: string) => void;
 }) {
+  const referenceTitles = useReferenceTitles();
   const isBounces = registry === 'booking-answer-bounce';
   const pushed = transportPushedStatus[registry];
   const pageStatus = registry === 'booking-request' ? bookingStandingOf : undefined;
@@ -620,7 +628,7 @@ function RegistrySection({
   );
   const { answer, pagination, retry } = useCatalogueCursor(conditions, loadTransportRecords);
   const body = answer?.kind === 'outcome' ? answer.body : null;
-  const pageRows = body ? rowsOf(body, label) : [];
+  const pageRows = body ? rowsOf(body, label, referenceTitles) : [];
   const rows = rowsOnPage(pageRows, refine, status, pageStatus);
   const applyBounceFilter = (next: BounceFilter) => {
     setBounceDraft({ booking: next.booking ?? '', source: next.source ?? '' });

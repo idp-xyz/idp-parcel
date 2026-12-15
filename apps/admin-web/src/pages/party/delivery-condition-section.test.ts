@@ -9,6 +9,10 @@ import {
   deliveryConditionRenderedPaths,
   emptyDeliveryConditionDraft,
   methodLinesOf,
+  splitMethods,
+  tightenableMethodsOf,
+  withMethodPicked,
+  withOwnMethods,
 } from './delivery-condition-section';
 
 // 钉票 admin-write-faces/25 ① 表单一节的纯逻辑：一格没填整节不声明、填任一格即声明；方式多行文本一行一项、空行不算；合同层
@@ -31,6 +35,33 @@ test('方式多行文本一行一项：去首尾空白、空行不算项、不�
     'METHOD/in-person',
   ]);
   deepEqual(methodLinesOf(''), []);
+});
+
+test('勾选与自己写的落在同一段文本上：勾选按候选次序，自己写的排在后面、逐行原样', () => {
+  const offered = ['SYN-A', 'SYN-B', 'SYN-C'];
+  const text = withMethodPicked(withMethodPicked('门卫代收', offered, 'SYN-C', true), offered, 'SYN-A', true);
+  equal(text, 'SYN-A\nSYN-C\n门卫代收');
+  deepEqual(splitMethods(text, offered), { picked: ['SYN-A', 'SYN-C'], ownText: '门卫代收' });
+  equal(withMethodPicked(text, offered, 'SYN-C', false), 'SYN-A\n门卫代收');
+  const typing = withOwnMethods(text, offered, '门卫代收\n');
+  equal(splitMethods(typing, offered).ownText, '门卫代收\n', '刚敲的回车不能被整理掉');
+  equal(withOwnMethods('SYN-A\n门卫代收', offered, ''), 'SYN-A');
+  deepEqual(splitMethods('', offered), { picked: [], ownText: '' });
+  equal(withMethodPicked('', offered, 'SYN-A', false), '', '什么都没勾时整节仍算没声明');
+});
+
+test('合同层只能在所收紧那一版产品声明过的方式里勾；没选、没声明各有各的答法', () => {
+  const products = [
+    {
+      objectId: 'SYN-PROD-01',
+      version: 'v2',
+      deliveryConditions: { methods: ['SYN-A'], recipientScopeRule: 'R', proofOfDeliveryRule: 'P', declaredAt: '2026-01-01T00:00:00Z' },
+    },
+    { objectId: 'SYN-PROD-01', version: 'v1' },
+  ];
+  deepEqual(tightenableMethodsOf(products, { tightensObjectId: 'SYN-PROD-01', tightensVersion: 'v2' }), ['SYN-A']);
+  deepEqual(tightenableMethodsOf(products, { tightensObjectId: 'SYN-PROD-01', tightensVersion: 'v1' }), []);
+  equal(tightenableMethodsOf(products, { tightensObjectId: '', tightensVersion: '' }), null);
 });
 
 test('产品层载荷三格、不带 tightens 键；合同层 tightens 两格永远在场（空着也送）', () => {

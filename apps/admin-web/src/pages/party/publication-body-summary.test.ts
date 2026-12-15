@@ -41,7 +41,19 @@ test('服务产品：没有交付条件说「未声明」，有则列方式与�
     tz,
   );
   equal(valueOf(facts, '产品层交付条件：交付方式'), 'A、B');
-  equal(valueOf(facts, '产品层交付条件：交付证明规则'), 'R2');
+  equal(valueOf(facts, '产品层交付条件：交付证明'), 'R2');
+  const named = publicationBodySummary(
+    payload('SERVICE_PRODUCT', {
+      serviceProduct: { deliveryConditions: { methods: ['A', 'B'], recipientScopeRule: 'R1', proofOfDeliveryRule: 'R2' } },
+    }),
+    tz,
+    new Map([
+      ['A', '当面交付'],
+      ['R1', '仅限收件人本人'],
+    ]),
+  );
+  equal(valueOf(named, '产品层交付条件：交付方式'), '当面交付、B', '认得的显名称，自己写的照原样');
+  equal(valueOf(named, '产品层交付条件：谁可以收件'), '仅限收件人本人');
 });
 
 test('客户合同：约定行按「策略 / 不适用 + 依据」复述，合同级控制翻成中文', () => {

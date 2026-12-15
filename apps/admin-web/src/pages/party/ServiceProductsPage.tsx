@@ -46,7 +46,6 @@ import {
   type VersionStatusFilter,
 } from './version-groups';
 import { StatusPill } from '../../components/StatusPill';
-import { labelFor } from '../../vocabulary/status';
 import { labelOf, registrationTitles, serviceFormLabels } from './presentation';
 import {
   serviceProductDeliveryAbsentNote,
@@ -106,10 +105,11 @@ function productColumns(
     ),
   },
   {
-    key: 'version-standing',
-    header: '版本',
+    // 版本号与状态在面板标题上；名称登了以后标题换成名称，编号在这里还找得到。
+    key: 'product-id',
+    header: '产品编号',
     detailOnly: true,
-    render: (row) => labelFor(versionStanding(row)),
+    render: (row) => <span className="font-mono type-body leading-4">{row.objectId}</span>,
   },
   {
     key: 'form-standing',
@@ -173,6 +173,7 @@ function productColumns(
   {
     key: 'product',
     header: '服务产品',
+    tableOnly: true,
     render: (row) => (
       <div className="min-w-40">
         <p className="font-medium text-idpxyz-text">{row.displayName || row.objectId}</p>
@@ -245,6 +246,12 @@ function productColumns(
 }
 
 const keyOf = (row: ServiceProductRecord) => `${row.objectId}@${row.version}`;
+
+/** 照某一版发新版本时，那一版自己没登名称就带上更早那一版的：名称多半不改，漏带了新版又只剩编号。 */
+function withInheritedName(row: ServiceProductRecord, pool: readonly ServiceProductRecord[]): ServiceProductRecord {
+  const inherited = predecessorNameOf(row, pool);
+  return inherited ? { ...row, displayName: inherited.name } : row;
+}
 
 // 渠道账号授权不在本端点体内，页面不以空列伪装该类读取已经实现；产品—渠道映射自
 // 票 admin-remainder-mechanism-batch/02 起有自己的页（channel-product-catalog）与
@@ -358,7 +365,7 @@ function ServiceProductVersionsWorkbench({
               }}
               actions={(record) => (
                 <>
-                  <Button variant="outline" size="sm" className="type-body" onClick={() => onStartNewVersion(record)}>
+                  <Button variant="outline" size="sm" className="type-body" onClick={() => onStartNewVersion(withInheritedName(record, pool))}>
                     发新版本
                   </Button>
                   {closable.has(closureKeyOf(record)) ? (

@@ -31,6 +31,7 @@ import { PartyRelationshipGraph } from './PartyRelationshipGraph';
 import { relationshipGraphOf, relationshipGraphWithDraft, type RelationshipGraphDraft } from './party-relationship-graph';
 import { PartyRoleTag, PartyTile, partyRoleTileKind } from './party-role-visuals';
 import { commercialStatusLabels, identityLayerAbsentNote, identityStatusLabels, labelOf, settlementMethodLabels } from './presentation';
+import { versionStanding } from './version-period';
 
 // 往来单位工作台右栏的「关联」签（票 business-party-redesign/05）：通栏，不套卡片。先是合作关系——图说「谁对谁担任什么」，
 // 表给每一段的对方、关系、状态与有效期，行点开是这一段的其余几格与「结束…」；再是另外四册里与这家单位有关的行。
@@ -532,7 +533,7 @@ export function BusinessPartyPanelRelated({
             <ObjectRow
               key={`${agreement.objectId}@${agreement.version}`}
               lead={`${agreement.objectId}@${agreement.version}`}
-              status={statusBadge(commercialStatusLabels, agreement.status)}
+              status={statusBadge(commercialStatusLabels, versionStanding(agreement))}
             >
               <StripFact label="公司主体" mono>
                 {agreement.legalEntity}

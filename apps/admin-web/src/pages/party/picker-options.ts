@@ -8,6 +8,7 @@
 import type { CustomerContractListResponseBody, ReferenceConfigurationListResponseBody, ServiceProductListResponseBody } from './api';
 import { commercialStatusLabels, labelOf } from './presentation';
 import type { PickerOption } from './PublicationFormFields';
+import { versionStanding } from './version-period';
 
 interface VersionRow {
   objectId: string;
@@ -62,7 +63,7 @@ export function serviceProductVersionChoices(body: ServiceProductListResponseBod
     .map((product) => ({
       objectId: product.objectId,
       version: product.version,
-      label: `${product.objectId} · ${product.version} · ${labelOf(commercialStatusLabels, product.status)}`,
+      label: `${product.displayName ? `${product.displayName} · ` : ''}${product.objectId} · ${product.version} · ${labelOf(commercialStatusLabels, versionStanding(product))}`,
     }));
 }
 

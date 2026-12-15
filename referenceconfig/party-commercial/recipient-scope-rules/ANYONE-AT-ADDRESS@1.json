@@ -1,0 +1,6 @@
+{
+  "identifier": "party-commercial/recipient-scope-rules/ANYONE-AT-ADDRESS",
+  "version": 1,
+  "title": "收件地址上的人都可以",
+  "note": "收件地址上的同住人、同事或前台接收都算。"
+}

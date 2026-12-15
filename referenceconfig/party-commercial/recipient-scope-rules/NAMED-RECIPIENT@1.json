@@ -1,0 +1,6 @@
+{
+  "identifier": "party-commercial/recipient-scope-rules/NAMED-RECIPIENT",
+  "version": 1,
+  "title": "仅限收件人本人",
+  "note": "只有委托上写的收件人本人能接收；智能柜与自提点的取件凭据也只发给本人。"
+}

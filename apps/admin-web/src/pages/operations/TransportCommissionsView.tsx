@@ -42,8 +42,8 @@ export function TransportCommissionsView() {
       if (result.kind !== 'outcome') return;
       setAgreements(
         result.body.agreements
-          // 已退役的版本不再参与新的选择，委托凭它也只会答未生效；只摆还在用的。
-          .filter((agreement) => agreement.contentRegistered && !agreement.successorVersion && agreement.status !== 'RETIRED')
+          // 已退役、已截止、已到期与还没生效的版本，委托凭它只会答未生效；只摆在用的。
+          .filter((agreement) => agreement.contentRegistered && !agreement.successorVersion && agreement.status === 'EFFECTIVE')
           .map((agreement) => ({
             objectId: agreement.objectId,
             version: agreement.version,

@@ -36,8 +36,11 @@ export interface KnownVersion {
   effectiveEndsAt?: string;
 }
 
-/** 这些状态的版本还在参与解析（或已计划生效），新版与它们区间重叠就会在重叠处冲突。 */
-const stillResolving = new Set(['EFFECTIVE', 'PUBLISHED']);
+/**
+ * 这些状态的版本在自己的区间里参与解析（或已计划生效），新版与它们区间重叠就会在重叠处冲突。走到终点的旧版也在内：解析按
+ * 被问的时刻选版本，新版的起点往前填、伸进旧版的区间，那一段照样两版同时立得住。
+ */
+const resolvesWithinPeriod = new Set(['EFFECTIVE', 'PUBLISHED', 'EXPIRED', 'CUT_OFF']);
 
 const versionOrder = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
@@ -82,7 +85,7 @@ function overlapsOf(versions: readonly KnownVersion[], input: HintInput): KnownV
   return versions.filter((row) => {
     // 同号的那一版由撞号那条说，不再当「旧版」报重叠。
     if (row.version === version) return false;
-    if (row.status === undefined || !stillResolving.has(row.status)) return false;
+    if (row.status === undefined || !resolvesWithinPeriod.has(row.status)) return false;
     const start = Date.parse(row.effectiveStartsAt);
     const end = row.effectiveEndsAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(row.effectiveEndsAt);
     if (Number.isNaN(start) || Number.isNaN(end)) return false;

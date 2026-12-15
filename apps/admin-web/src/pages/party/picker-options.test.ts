@@ -36,15 +36,17 @@ test('没有在用的版本就不写在用', () => {
   deepEqual(objectOptionsOf([{ objectId: 'C', version: 'v1', status: 'PUBLISHED' }]), [{ value: 'C', label: 'C · v1' }]);
 });
 
-test('对象加版本一起选：一版一项，状态写中文，新版在上', () => {
+test('对象加版本一起选：一版一项，有名称的写名称，状态写中文，新版在上', () => {
   const body = {
     products: [
       { objectId: 'P', version: 'v1', status: 'RETIRED' },
-      { objectId: 'P', version: 'v2', status: 'EFFECTIVE' },
+      { objectId: 'P', version: 'v2', status: 'EXPIRED', selectionEndsAt: '2026-06-01T00:00:00Z', displayName: 'SYN 中新快递' },
+      { objectId: 'P', version: 'v3', status: 'EFFECTIVE' },
     ],
   } as unknown as ServiceProductListResponseBody;
   deepEqual(serviceProductVersionChoices(body), [
-    { objectId: 'P', version: 'v2', label: 'P · v2 · 已生效' },
+    { objectId: 'P', version: 'v3', label: 'P · v3 · 已生效' },
+    { objectId: 'P', version: 'v2', label: 'SYN 中新快递 · P · v2 · 已截止' },
     { objectId: 'P', version: 'v1', label: 'P · v1 · 已退役' },
   ]);
 });

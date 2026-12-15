@@ -1,0 +1,6 @@
+{
+  "identifier": "party-commercial/proof-of-delivery-rules/SIGNATURE-OR-PHOTO",
+  "version": 1,
+  "title": "有人接收要签字，无人接收要拍照",
+  "note": "当面交付与邻居代收凭签字；放在约定位置、放入智能柜或送到自提点凭照片。"
+}

@@ -1,0 +1,6 @@
+{
+  "identifier": "party-commercial/proof-of-delivery-rules/PASSCODE",
+  "version": 1,
+  "title": "核对取件码或验证码",
+  "note": "收件人报出的取件码或验证码与系统记录一致。"
+}

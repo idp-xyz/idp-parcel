@@ -1,0 +1,6 @@
+{
+  "identifier": "party-commercial/recipient-scope-rules/RECIPIENT-OR-AUTHORIZED",
+  "version": 1,
+  "title": "收件人本人或其授权的人",
+  "note": "收件人本人，或收件人事先说明可以代收的人。"
+}

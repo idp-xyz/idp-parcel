@@ -77,6 +77,17 @@ test('区间首尾相接不算重叠；新版有止点且落在旧版开始之�
   deepEqual(versionHintOf(closed, { objectId: 'P', version: 'v2', startsAt: '2025-01-01T00:00:00Z', endsAt: '2026-01-01T00:00:00Z' })!.overlaps, []);
 });
 
+test('已截止、已到期的旧版：起点往前填进它的区间照样报重叠，接在它后面不报', () => {
+  for (const status of ['EXPIRED', 'CUT_OFF']) {
+    const ended: KnownVersion[] = [
+      { objectId: 'P', version: 'v1', status, effectiveStartsAt: '2026-01-01T00:00:00Z', effectiveEndsAt: '2026-06-01T00:00:00Z' },
+    ];
+    const input = { objectId: 'P', version: 'v2', endsAt: null };
+    deepEqual(versionHintOf(ended, { ...input, startsAt: '2026-05-01T00:00:00Z' })!.overlaps.map((row) => row.version), ['v1'], status);
+    deepEqual(versionHintOf(ended, { ...input, startsAt: '2026-06-01T00:00:00Z' })!.overlaps, [], status);
+  }
+});
+
 test('已计划生效的版本也算还在参与解析；起点没填或换不成时刻不判重叠', () => {
   const planned: KnownVersion[] = [
     { objectId: 'P', version: 'v1', status: 'PUBLISHED', effectiveStartsAt: '2030-01-01T00:00:00Z' },

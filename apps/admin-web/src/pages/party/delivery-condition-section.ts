@@ -3,14 +3,14 @@
 // 那种私有副本。全部是纯函数，node:test 钉着；组件 DeliveryConditionFields.tsx 只负责摆。
 //
 // **本文件不算摘要、不裁任何门、不判领域规则**（伞票 07 硬句）。三格都是开放引用（PAR-NET-09 / PAR-COM-05 / 06 实例半边）：
-// 方式是多行文本一行一项（照 customer-service-rule-form 的材料清单选形——正文里方式是「集合」不是「行」），两条规则引用
-// 手填；合同层的 tightens 两格也手填——壳上 `references.SERVICE_PRODUCT` 只有对象没有版本号，不从它推（pc-gaps/11 判断题 2）。
+// 随产品发布的几种列作候选，租户也可以写自己的说法。方式在草稿里是一段多行文本、一行一项，勾选与自己写的都落在这一段上；
+// 合同层的 tightens 两格从服务产品册里选——壳上 `references.SERVICE_PRODUCT` 只有对象没有版本号，不从它推（pc-gaps/11 判断题 2）。
 // 零方式、同方式两行、层与 tightens 的配对、「只能收紧」一律送上去由服务端答；本文件没有 localProblems。
 //
 // **一节可缺**（照 acceptance-rule-package-form 的 sectionDeclared）：一格都没填即整节缺席——这一版没有交付条件，不声明；
-// 填了任一格整节原样送，空格照送由服务端逐格点名。不预开、不预选、不给任何方式的候选。
+// 填了任一格整节原样送，空格照送由服务端逐格点名。不预开、不预选：候选列出来是给人挑，哪一种都不是默认。
 
-import type { DeliveryConditionRecord } from './api';
+import type { DeliveryConditionRecord, ServiceProductRecord } from './api';
 import type { DeliveryConditionPayload } from './publication-draft-api';
 
 /** 哪一册的正文格挂这一节：层由册定，合同层多 tightens 两格。 */
@@ -54,6 +54,43 @@ export function methodLinesOf(text: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line !== '');
+}
+
+/**
+ * 多行文本拆成两半：在候选里的是勾上的，其余是自己写的。自己写的那半逐行原样留着（空行、行尾空白都在），人正在打字时
+ * 不会被整理掉。
+ */
+export function splitMethods(text: string, offered: readonly string[]): { picked: string[]; ownText: string } {
+  const lines = text === '' ? [] : text.split(/\r?\n/);
+  const isOffered = (line: string) => offered.includes(line.trim());
+  return { picked: lines.filter(isOffered).map((line) => line.trim()), ownText: lines.filter((line) => !isOffered(line)).join('\n') };
+}
+
+function joinMethods(picked: readonly string[], ownText: string): string {
+  return ownText === '' ? picked.join('\n') : [...picked, ownText].join('\n');
+}
+
+/** 勾上或去掉一种候选；勾上的按候选的次序排，自己写的排在后面。 */
+export function withMethodPicked(text: string, offered: readonly string[], method: string, on: boolean): string {
+  const { picked, ownText } = splitMethods(text, offered);
+  return joinMethods(offered.filter((candidate) => (candidate === method ? on : picked.includes(candidate))), ownText);
+}
+
+/** 改自己写的那半，勾上的不动。 */
+export function withOwnMethods(text: string, offered: readonly string[], ownText: string): string {
+  return joinMethods(splitMethods(text, offered).picked, ownText);
+}
+
+/**
+ * 合同层能勾的方式：所收紧那一版产品声明的那几种。合同只能在产品之内收紧，摆别的出来勾了也发布不了。还没选产品版本、或
+ * 那一版不在读回的册里答 null；选了而那一版没有交付条件答空表——没有可收紧的东西，两者要说的话不同。
+ */
+export function tightenableMethodsOf(
+  products: readonly Pick<ServiceProductRecord, 'objectId' | 'version' | 'deliveryConditions'>[],
+  draft: Pick<DeliveryConditionDraft, 'tightensObjectId' | 'tightensVersion'>,
+): string[] | null {
+  const target = products.find((product) => product.objectId === draft.tightensObjectId && product.version === draft.tightensVersion);
+  return target ? [...(target.deliveryConditions?.methods ?? [])] : null;
 }
 
 /**

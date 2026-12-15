@@ -135,6 +135,22 @@ var releases = []release{
 	// 时点语义）。构造门是参与方与商业登记入口的 productTemplateFrom，已发布的每一版由它的测试逐版过一遍。
 	{"party-commercial/product-templates/DIRECT-PARCEL", 1, "b70f2f583432bd30b12b1a6f41dd8d5bc2bec810199098b958615191e5b3624a"},
 	{"party-commercial/product-templates/FBA-HEADHAUL", 1, "c3610b9f091924f10fc26f6d616040f8497906f630ef6a5c97dbf2af9eb9eb56"},
+	// 交付条件三格的候选：交付方式、收件范围规则、交付证明规则，服务产品与客户合同的交付条件引用它们，登记签收时也从同一份
+	// 方式里选。只是候选，租户照样可以写自己的说法。
+	{"party-commercial/delivery-methods/IN-PERSON", 1, "d47a5e7d1d17c61c5d35f4fecbe6a49982b88f1933eee2cd5213dd392901f292"},
+	{"party-commercial/delivery-methods/NEIGHBOUR", 1, "a951e474af794eb04af948a4f270781b958afe7f89f1c6bb2da3f9873bdd5d59"},
+	{"party-commercial/delivery-methods/SAFE-DROP", 1, "9b240f35a4a989f360f8ca3b572aab51628a8e5cb2988738104162706c11c60c"},
+	{"party-commercial/delivery-methods/PARCEL-LOCKER", 1, "13e84e3c926a6126aa9bdb67b6e27cbdd936edf11af6d8b1ca73a7d36f228686"},
+	{"party-commercial/delivery-methods/PICKUP-POINT", 1, "fb2ed3f2399e59cfb0ff062285c8abf321a997b8bbe7e4c06624a9f3725022cb"},
+	{"party-commercial/recipient-scope-rules/NAMED-RECIPIENT", 1, "f43a3efb5996baee4d5a6b33af2d9c12919e4ade895c6cad1034736f7a568106"},
+	{"party-commercial/recipient-scope-rules/RECIPIENT-OR-AUTHORIZED", 1, "a40c9fa308dc55c85cfed3966ed3d7ece86d6942888d2f367352e19b67cf85e1"},
+	{"party-commercial/recipient-scope-rules/ANYONE-AT-ADDRESS", 1, "2729f4ac0b9f65c556321ec166d9e2e768f85c80a4d3af299b8a63174e65145f"},
+	{"party-commercial/recipient-scope-rules/NO-ATTENDANCE-REQUIRED", 1, "e4c3c27a14a811d428add5f7d4840d328f5210ef7637baacd3580924e411511e"},
+	{"party-commercial/proof-of-delivery-rules/SIGNATURE", 1, "74bc2fa98ec438cc5eafd98f79920e115b5a4e4e1ed1e86425e666830d69d8de"},
+	{"party-commercial/proof-of-delivery-rules/PHOTO", 1, "70dc2dad6f55ff13f7f9f7cd992aa6ccd9cc491197502e7a66b5bd85b3025d48"},
+	{"party-commercial/proof-of-delivery-rules/SIGNATURE-AND-PHOTO", 1, "02a51f529a2fdf3b9ab7ad9d9e065dddcc6911e8a2ac1b464f8f7ada96dace8a"},
+	{"party-commercial/proof-of-delivery-rules/SIGNATURE-OR-PHOTO", 1, "46071ff441a1236837b57f24d9ad17575edca638c6a2ac25def39faa8fc39db7"},
+	{"party-commercial/proof-of-delivery-rules/PASSCODE", 1, "9dce8142073a1b548fc80dd3aaa99441096be132fc6f7f13a77341f041dcdf69"},
 }
 
 // Reference 指名一份参考配置的一个版本。

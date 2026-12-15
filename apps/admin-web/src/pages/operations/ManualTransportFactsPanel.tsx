@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Input } from '@idpxyz/ui-primitives';
 import { MultiRegistrationPanel } from '../../components/registration';
 import type { GuidedFormSeed, GuidedFormValues } from '../../components/guided-form/guided-forms';
 import type { EntryLinkState } from '../../templates/use-entry-link';
 import { useSettledKeyword } from '../use-catalogue-cursor';
-import { manualTransportFactProblemNote, manualTransportFactTargets } from './manual-transport-facts';
+import { listReferenceConfigurations } from '../party/api';
+import { useLoaded } from '../party/PublicationFormFields';
+import { deliveryMethodDirectory, latestReferenceOptionsIn } from '../party/reference-titles';
+import { manualTransportFactProblemNote, manualTransportFactTargets, manualTransportFactTargetsWith } from './manual-transport-facts';
 import {
   deliveredChoiceLabel,
   deliveredChoicesOf,
@@ -134,6 +137,12 @@ export function ManualTransportFactsPanel({ entry }: { entry: EntryLinkState }) 
     return linked ? { ...linked, nonce: 0 } : null;
   });
   const linkNonce = useRef(entry.nonce);
+  const references = useLoaded(listReferenceConfigurations);
+  const released = references?.kind === 'outcome' ? references.body : null;
+  const targets = useMemo(
+    () => manualTransportFactTargetsWith(released ? latestReferenceOptionsIn(released, deliveryMethodDirectory) : null),
+    [released],
+  );
   const pick = (targetId: string, values: GuidedFormValues) =>
     setSeed((current) => ({ targetId, values, nonce: (current?.nonce ?? 0) + 1 }));
   useEffect(() => {
@@ -146,7 +155,7 @@ export function ManualTransportFactsPanel({ entry }: { entry: EntryLinkState }) 
   return (
     <MultiRegistrationPanel
       moduleId="transport-fulfillment-review"
-      targets={manualTransportFactTargets}
+      targets={targets}
       problemNote={manualTransportFactProblemNote}
       seedTargetId={seed?.targetId}
       prefillByTarget={seed ? { [seed.targetId]: seed.values } : undefined}

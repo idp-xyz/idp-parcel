@@ -1,4 +1,4 @@
-import type { GuidedFieldSpec, GuidedFormDefinition } from '../../components/guided-form/guided-forms';
+import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues, GuidedSelectOption } from '../../components/guided-form/guided-forms';
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
 
@@ -200,10 +200,47 @@ export function manualTransportFactProblemNote(code: string): string {
   return `这次提交没有成功（错误码 ${code}）；稍后用同一个标识原样再录一次，仍不行请联系系统管理员。`;
 }
 
+/**
+ * 有效交付的交付方式从随产品发布的候选里选——服务产品与合同的交付条件引用的是同一份，登成同一个值两头才对得上；条件上写的
+ * 是租户自己的说法时改为照着写。候选读不到（`null`）退回原来的手填格。
+ */
+export function manualDeliveryFormWith(methods: readonly GuidedSelectOption[] | null): GuidedFormDefinition {
+  if (methods === null || methods.length === 0) return manualDeliveryForm;
+  const written = (values: GuidedFormValues) => values.methodSource === 'OWN';
+  return {
+    ...manualDeliveryForm,
+    fields: manualDeliveryForm.fields.flatMap((field): GuidedFieldSpec[] =>
+      field.path === 'method'
+        ? [
+            {
+              path: 'methodSource',
+              label: '交付方式怎么填',
+              kind: 'select',
+              required: true,
+              local: true,
+              initial: 'LISTED',
+              options: [
+                { value: 'LISTED', label: '从常用方式里选' },
+                { value: 'OWN', label: '照交付条件上自己的写法填' },
+              ],
+            },
+            { ...field, kind: 'select', options: methods, hint: '选服务产品或合同的交付条件允许的那一种', shownWhen: (values) => !written(values) },
+            { ...field, shownWhen: written },
+          ]
+        : [field],
+    ),
+  };
+}
+
 const post = (endpoint: string) => (snapshot: unknown) =>
   postMasterData<RegistrationResponseBody>(endpoint, snapshot) as Promise<ApiResult<RegistrationResponseBody>>;
 
 const entrant = '录入人由系统按登录身份记下；需要持有「手工登记运输事实」的授予。';
+
+/** 登记签的各口，有效交付那一口带上读回的交付方式候选。 */
+export function manualTransportFactTargetsWith(methods: readonly GuidedSelectOption[] | null): RegistrationTarget[] {
+  return manualTransportFactTargets.map((target) => (target.id === 'delivery' ? { ...target, form: manualDeliveryFormWith(methods) } : target));
+}
 
 export const manualTransportFactTargets: RegistrationTarget[] = [
   {

@@ -20,6 +20,7 @@ import {
 } from './legal-entity-references';
 import { sectionOf, type OverviewSectionState } from './party-overview';
 import { commercialStatusLabels, labelOf, policyKindLabels, problemNote, settlementMethodLabels } from './presentation';
+import { versionStanding } from './version-period';
 import { useRegisterList } from './register-list';
 
 // 公司主体的「关联」签（票 company-subject-ux/03）：这家公司名下的供应商协议、结算政策、信用政策、接单规则包。判读全在
@@ -251,7 +252,7 @@ export function LegalEntityReferencesSection({
           renderRow={(row) => (
             <RowLink key={`${row.objectId}@${row.version}`} href={referenceRowHash('supplier-agreement', row.objectId)}>
               <VersionHead objectId={row.objectId} version={row.version}>
-                {statusBadge(commercialStatusLabels, row.status)}
+                {statusBadge(commercialStatusLabels, versionStanding(row))}
               </VersionHead>
               <Line label="供应商">
                 <PartyRef partyId={row.supplier} nameOf={partyNameOf} />

@@ -9,6 +9,7 @@ import { ExistingVersionsNote } from './ExistingVersionsNote';
 import { policyKnownVersions } from './known-versions';
 import type { NewVersionStart } from './new-version';
 import { commercialStatusLabels, labelOf, settlementMethodLabels } from './presentation';
+import { versionStanding } from './version-period';
 import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } from './publication-draft-api';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import {
@@ -303,7 +304,7 @@ function ContractPicker({
         <SearchableSelect
           options={answer.body.contracts.map((contract) => ({
             value: contractChoiceKey(contract),
-            label: `${contract.objectId} · ${contract.version} · ${labelOf(commercialStatusLabels, contract.status)} · ${contract.scope}`,
+            label: `${contract.objectId} · ${contract.version} · ${labelOf(commercialStatusLabels, versionStanding(contract))} · ${contract.scope}`,
           }))}
           value={currentKey}
           disabled={locked}

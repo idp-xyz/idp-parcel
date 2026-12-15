@@ -2,7 +2,10 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"sort"
+
+	"go.idp.xyz/idp-parcel/referenceconfig"
 )
 
 var (
@@ -27,21 +30,27 @@ var (
 	ErrDeliveryConditionContractNotAdopted = errors.New("party commercial: the commercial closure did not adopt a customer contract version")
 )
 
-// DeliveryMethodReference 是一种交付方式的引用（安全投放、智能柜、邻居代收、本人签收……）。它是开放引用：词表属
-// PAR-NET-09 的实例登记，本上下文只查非空、不校验存在，也不内置任何一种——TF CONTEXT 硬句里那几个词是举例不是
-// 封闭集，今天没有一份 CONTEXT 词表能让本上下文替租户封闭它。
+// DeliveryMethodReference 是一种交付方式的引用（安全投放、智能柜、邻居代收、本人签收……）。它是开放引用：租户可以写
+// 自己的说法，本上下文不封闭词表、不给默认。随产品发布的那几种只是候选，写成参考配置引用串；带这个前缀的值登记时必须
+// 指向已发布的一版，理由同 RuleReference：拼错的引用登进去，各页显示不出名称，登记签收的人也对不上。
 type DeliveryMethodReference struct{ requiredValue }
 
 func NewDeliveryMethodReference(value string) (DeliveryMethodReference, error) {
+	if _, claimed, err := referenceconfig.OpenCitation(value); claimed && err != nil {
+		return DeliveryMethodReference{}, fmt.Errorf("delivery method reference: %w", err)
+	}
 	required, err := newRequiredValue("delivery method reference", value)
 	return DeliveryMethodReference{required}, err
 }
 
 // DeliveryRuleReference 是收件范围规则或交付证明规则的引用，同为开放引用（PAR-COM-05 / PAR-COM-06 实例半边）：
-// 本上下文登引用不登规则正文，也不判两条规则谁更严——收紧判据只落在方式集合上。
+// 本上下文登引用不登规则正文，也不判两条规则谁更严——收紧判据只落在方式集合上。参考配置引用串的核对同交付方式。
 type DeliveryRuleReference struct{ requiredValue }
 
 func NewDeliveryRuleReference(value string) (DeliveryRuleReference, error) {
+	if _, claimed, err := referenceconfig.OpenCitation(value); claimed && err != nil {
+		return DeliveryRuleReference{}, fmt.Errorf("delivery rule reference: %w", err)
+	}
 	required, err := newRequiredValue("delivery rule reference", value)
 	return DeliveryRuleReference{required}, err
 }

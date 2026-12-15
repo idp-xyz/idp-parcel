@@ -41,6 +41,7 @@ import type {
   SupplierAgreementBodyPayload,
 } from './publication-draft-api';
 import type { PublicationFact } from './publication-summary';
+import { noReferenceTitles, type ReferenceTitles } from './reference-titles';
 
 const none = '无';
 
@@ -72,12 +73,13 @@ function authorizationRuleBodyFacts(body: AuthorizationRuleBodyPayload | undefin
   ];
 }
 
-function deliveryConditionFacts(dc: DeliveryConditionPayload | undefined, layer: string): PublicationFact[] {
+function deliveryConditionFacts(dc: DeliveryConditionPayload | undefined, layer: string, titles: ReferenceTitles): PublicationFact[] {
+  const named = (reference: string) => titles.get(reference) ?? reference;
   if (!dc) return [{ label: layer, value: '未声明（这一版没有这一层的交付条件）' }];
   const facts: PublicationFact[] = [
-    { label: `${layer}：交付方式`, value: listOrNone(dc.methods) },
-    { label: `${layer}：收件范围规则`, value: dc.recipientScopeRule },
-    { label: `${layer}：交付证明规则`, value: dc.proofOfDeliveryRule },
+    { label: `${layer}：交付方式`, value: listOrNone(dc.methods.map(named)) },
+    { label: `${layer}：谁可以收件`, value: named(dc.recipientScopeRule) },
+    { label: `${layer}：交付证明`, value: named(dc.proofOfDeliveryRule) },
   ];
   if (dc.tightens) facts.push({ label: `${layer}：收紧的产品版本`, value: `${dc.tightens.objectId} ${dc.tightens.version}` });
   return facts;
@@ -86,7 +88,7 @@ function deliveryConditionFacts(dc: DeliveryConditionPayload | undefined, layer:
 /** 规则包不绑合同时那一格的说法：它是本产品默认，不是缺了一格。 */
 const productDefaultLabel = '不绑（本产品默认）';
 
-function contractFacts(body: CustomerContractBodyPayload | undefined): PublicationFact[] {
+function contractFacts(body: CustomerContractBodyPayload | undefined, titles: ReferenceTitles): PublicationFact[] {
   if (!body) return [{ label: '合同正文', value: '未填' }];
   const { contractContent, preAcceptanceControl } = body;
   const bindings = (contractContent.bindings ?? []).map((binding) =>
@@ -107,7 +109,7 @@ function contractFacts(body: CustomerContractBodyPayload | undefined): Publicati
     });
   }
   facts.push({ label: '销售价格约定', value: sellPriceArrangementText(body.sellPriceArrangement) });
-  return [...facts, ...deliveryConditionFacts(body.deliveryConditions, '合同层交付条件')];
+  return [...facts, ...deliveryConditionFacts(body.deliveryConditions, '合同层交付条件', titles)];
 }
 
 function agreementFacts(body: SupplierAgreementBodyPayload | undefined, timeZone: string): PublicationFact[] {
@@ -266,13 +268,17 @@ function serviceRuleFacts(body: CustomerServiceRuleBodyPayload | undefined): Pub
   ];
 }
 
-/** 按册取这一份载荷的正文要点；没有可复述的返回空数组。 */
-export function publicationBodySummary(payload: CommercialPublicationPayload, timeZone: string): PublicationFact[] {
+/** 按册取这一份载荷的正文要点；没有可复述的返回空数组。`titles` 是参考配置的名称，读不到时交付条件照显引用串。 */
+export function publicationBodySummary(
+  payload: CommercialPublicationPayload,
+  timeZone: string,
+  titles: ReferenceTitles = noReferenceTitles,
+): PublicationFact[] {
   switch (payload.kind) {
     case 'SERVICE_PRODUCT':
-      return deliveryConditionFacts(payload.serviceProduct?.deliveryConditions, '产品层交付条件');
+      return deliveryConditionFacts(payload.serviceProduct?.deliveryConditions, '产品层交付条件', titles);
     case 'CUSTOMER_CONTRACT':
-      return contractFacts(payload.customerContract);
+      return contractFacts(payload.customerContract, titles);
     case 'SUPPLIER_AGREEMENT':
       return agreementFacts(payload.supplierAgreement, timeZone);
     case 'ACCEPTANCE_RULE_PACKAGE':
