@@ -1,9 +1,12 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import type { PartyRelationshipRecord } from './api';
+import type { CustomerAccountRecord, PartyRelationshipRecord } from './api';
 import { partyRoleLabels } from './presentation';
 import {
+  accountOwnerIn,
   defaultRelationshipScope,
+  deliveryAuthorizationPrefill,
+  deliveryCounterpartyAdvice,
   emptyPartyRelationshipDraft,
   partyRelationshipApprovalPrefill,
   partyRelationshipFieldPaths,
@@ -13,6 +16,8 @@ import {
   partyRelationshipServerProblems,
   partyRelationshipSubmitGaps,
   partyRoleOptions,
+  relationshipIdFor,
+  withGeneratedRelationshipId,
   suggestedPartyRelationshipRevision,
   type PartyRelationshipDraft,
 } from './party-relationship-form';
@@ -139,9 +144,14 @@ test('本地只报编码层问题', () => {
   );
   deepEqual(partyRelationshipLocalProblems(draft({ approved: false, approvedAt: 'never' }), 'UTC'), {});
   deepEqual(partyRelationshipLocalProblems(draft({ approved: true, approvalReference: ' ', approvedAt: '' }), 'UTC'), {
-    'relationships[0].approval.reference': ['勾了「已批准」就要填批准单据'],
-    'relationships[0].approval.approvedAt': ['勾了「已批准」就要填批准时间'],
+    'relationships[0].approval.approvedAt': ['立即生效要有批准时间'],
   });
+  // 批准单据留空不是问题：送出时取来源单据。
+  equal(
+    partyRelationshipPayloadOf(draft({ approved: true, approvalReference: ' ', approvedAt: '2026-01-02T00:00', basis: 'SYN-BASIS-9' }), 'UTC')
+      .relationships[0].approval?.reference,
+    'SYN-BASIS-9',
+  );
   deepEqual(partyRelationshipLocalProblems(draft({ approved: false, approvalReference: '', approvedAt: '' }), 'UTC'), {});
   deepEqual(
     partyRelationshipLocalProblems(
@@ -208,23 +218,23 @@ test('建议修订号取关系册最新修订加一，不在册或列表未取�
   equal(suggestedPartyRelationshipRevision(null, 'SYN-REL-01'), 1);
 });
 
-// Covers: 角色下拉的选项只从 partyRoleLabels 派生——码是它的键、顺序同它，没有第二份封闭集写法；每项显中文与码。
+// Covers: 角色下拉的选项只从 partyRoleLabels 派生——码是它的键、顺序同它，没有第二份封闭集写法；每项只显中文。
 test('角色选项从 partyRoleLabels 派生', () => {
   const options = partyRoleOptions();
   deepEqual(
     options.map((option) => option.value),
     Object.keys(partyRoleLabels),
   );
-  deepEqual(options[0], { value: 'CUSTOMER', label: '客户 · CUSTOMER' });
-  deepEqual(options[options.length - 1], { value: 'AUTHORIZED_DELIVERING_PARTY', label: '授权交付方 · AUTHORIZED_DELIVERING_PARTY' });
+  deepEqual(options[0], { value: 'CUSTOMER', label: '客户' });
+  deepEqual(options[options.length - 1], { value: 'AUTHORIZED_DELIVERING_PARTY', label: '授权交付方' });
 });
 
 const scopeDetail = 'relationships[0].scope: party commercial: blank value: commercial scope reference';
 
 // Covers: 点保存才报的必填空格——空表点出标了星号而留空的那些，填齐的草稿没有；覆盖范围不算必填（哪种角色都不报）。
 test('点保存才报必填空格', () => {
+  // 关系编号不在其内：没填由表单照双方与角色生成。
   deepEqual(Object.keys(partyRelationshipSubmitGaps(emptyPartyRelationshipDraft())), [
-    'relationships[0].relationshipId',
     'relationships[0].holder',
     'relationships[0].counterparty',
     'relationships[0].role',
@@ -345,4 +355,61 @@ test('批准预填：照册带出各格、勾上已批准，往返不改内容',
     'Asia/Shanghai',
   );
   deepEqual([delivery.scopeCustomerAccount, delivery.scopeNode], ['SYN-ACCOUNT-01', 'SYN-NODE-SIN']);
+});
+
+// Covers: 关系编号照三样拼；同样三样登过就接 -2，-2 也登过接 -3。没填编号而三样齐了才生成；人起了编号、或三样缺一都原样。
+test('关系编号照双方与角色生成，撞上就接序号', () => {
+  equal(relationshipIdFor('SYN-P-1', 'SUPPLIER', 'SYN-LE-01', []), 'REL-SYN-P-1-SUPPLIER-SYN-LE-01');
+  equal(relationshipIdFor('SYN-P-1', 'SUPPLIER', 'SYN-LE-01', ['REL-SYN-P-1-SUPPLIER-SYN-LE-01']), 'REL-SYN-P-1-SUPPLIER-SYN-LE-01-2');
+  equal(
+    relationshipIdFor('SYN-P-1', 'SUPPLIER', 'SYN-LE-01', ['REL-SYN-P-1-SUPPLIER-SYN-LE-01', 'REL-SYN-P-1-SUPPLIER-SYN-LE-01-2']),
+    'REL-SYN-P-1-SUPPLIER-SYN-LE-01-3',
+  );
+  const blank = draft({ relationshipId: '', holder: 'SYN-P-1', role: 'SUPPLIER', counterparty: 'SYN-LE-01' });
+  equal(withGeneratedRelationshipId(blank, []).relationshipId, 'REL-SYN-P-1-SUPPLIER-SYN-LE-01');
+  equal(withGeneratedRelationshipId({ ...blank, relationshipId: 'SYN-OWN' }, []).relationshipId, 'SYN-OWN');
+  equal(withGeneratedRelationshipId({ ...blank, role: '' }, []).relationshipId, '');
+});
+
+// Covers: 送货交接单带来的预填——送货的单位担任授权交付方，范围收到那个客户账户与开单网点，开始时间是开单时间（换成操作者
+// 时区的墙钟），不是此刻：授权判断问的是开单那一刻。相对方不带。带着这份预填拼出的载荷，开始时刻往返回到同一秒、范围是
+// 服务端认的那一种拼法。
+test('授权预填：角色、范围与开始时间照交接单带，开始时刻往返同一秒，不带相对方', () => {
+  const preset = { deliveringParty: 'SYN-PARTY-DELIVERER-01', customerAccount: 'SYN-ACCOUNT-01', node: 'SYN-NODE-01', since: '2026-10-20T11:00:05Z' };
+  const prefill = deliveryAuthorizationPrefill(preset, 'Asia/Shanghai');
+  deepEqual(prefill, {
+    holder: 'SYN-PARTY-DELIVERER-01',
+    role: 'AUTHORIZED_DELIVERING_PARTY',
+    scopeCustomerAccount: 'SYN-ACCOUNT-01',
+    scopeNode: 'SYN-NODE-01',
+    effectiveStartsAt: '2026-10-20T19:00:05',
+  });
+  const payload = partyRelationshipPayloadOf(
+    { ...draft({}), ...prefill, counterparty: 'SYN-PARTY-SHIPPER-01', approved: true, approvedAt: '2026-10-21T09:00' },
+    'Asia/Shanghai',
+  );
+  equal(payload.relationships[0].effectiveStartsAt, '2026-10-20T11:00:05Z');
+  equal(payload.relationships[0].scope, 'customerAccount=SYN-ACCOUNT-01&node=SYN-NODE-01');
+  // 开单时间没带：不动开始时间那一格，表单照旧预填此刻。
+  equal('effectiveStartsAt' in deliveryAuthorizationPrefill({ ...preset, since: '' }, 'Asia/Shanghai'), false);
+});
+
+// Covers: 授权交付方的对方要对上客户账户所属的单位——对方空着就填（fill），填了别家就提醒（mismatch），对上了、账户查不到、
+// 或角色不是授权交付方都不说话。账户按编码逐字找，名称册上没答就只有编码。
+test('授权交付方的对方：按账户所属单位，空着填、对不上提醒、别的角色不管', () => {
+  const account = (over: Partial<CustomerAccountRecord>): CustomerAccountRecord =>
+    ({ accountId: 'SYN-ACCOUNT-01', customerPartyId: 'SYN-PARTY-SHIPPER-01', customerPartyName: '合成货主一', customerPartyNameKnown: true, ...over }) as CustomerAccountRecord;
+  const accounts = [account({}), account({ accountId: 'SYN-ACCOUNT-02', customerPartyId: 'SYN-PARTY-SHIPPER-02', customerPartyNameKnown: false })];
+  deepEqual(accountOwnerIn(accounts, 'SYN-ACCOUNT-01'), { partyId: 'SYN-PARTY-SHIPPER-01', name: '合成货主一' });
+  deepEqual(accountOwnerIn(accounts, 'SYN-ACCOUNT-02'), { partyId: 'SYN-PARTY-SHIPPER-02', name: null });
+  equal(accountOwnerIn(accounts, 'SYN-ACCOUNT-01 '), null);
+  equal(accountOwnerIn(accounts, 'SYN-ACCOUNT-09'), null);
+
+  const owner = accountOwnerIn(accounts, 'SYN-ACCOUNT-01');
+  const delivering = { role: 'AUTHORIZED_DELIVERING_PARTY' };
+  equal(deliveryCounterpartyAdvice({ ...delivering, counterparty: '' }, owner), 'fill');
+  equal(deliveryCounterpartyAdvice({ ...delivering, counterparty: 'SYN-PARTY-SHIPPER-02' }, owner), 'mismatch');
+  equal(deliveryCounterpartyAdvice({ ...delivering, counterparty: 'SYN-PARTY-SHIPPER-01' }, owner), null);
+  equal(deliveryCounterpartyAdvice({ ...delivering, counterparty: '' }, null), null);
+  equal(deliveryCounterpartyAdvice({ role: 'SUPPLIER', counterparty: '' }, owner), null);
 });

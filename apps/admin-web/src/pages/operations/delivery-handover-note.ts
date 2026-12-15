@@ -106,7 +106,7 @@ export function claimRowsOf(record: DeliveryHandoverNoteRecord): HandoverClaimRe
   return record.claims.map((claim) => {
     const concluded = claim.conclusion !== undefined && claim.conclusion !== '';
     const evidence = claim.deliveringParticipant
-      ? `交付方参与方 ${claim.deliveringParticipant} · 依据 ${claim.basis ?? '—'}`
+      ? `送货单位 ${claim.deliveringParticipant} · 来源单据 ${claim.basis ?? '—'}`
       : '';
     let confirm: ConfirmAvailability;
     if (!concluded) {
@@ -165,8 +165,8 @@ export type ConfirmationDraft = DeliveryHandoverConfirmationRequest;
 export function confirmationRequestOf(
   draft: ConfirmationDraft,
 ): { kind: 'ready'; request: DeliveryHandoverConfirmationRequest } | { kind: 'incomplete'; reason: string } {
-  if (draft.deliveringParticipant.trim() === '') return { kind: 'incomplete', reason: '先从参与方目录选交付方参与方' };
-  if (draft.basis.trim() === '') return { kind: 'incomplete', reason: '依据引用必填' };
+  if (draft.deliveringParticipant.trim() === '') return { kind: 'incomplete', reason: '先选送货的单位' };
+  if (draft.basis.trim() === '') return { kind: 'incomplete', reason: '来源单据必填' };
   return {
     kind: 'ready',
     request: {
@@ -187,11 +187,13 @@ export interface ConfirmationNote {
   landed: boolean;
   headline: string;
   details: string[];
+  /** 这一格答案的出路是去登记一段授权代送关系：页面据此摆「去登记」的入口，带上这次确认的送货单位与客户账户。 */
+  offersAuthorization: boolean;
 }
 
 function bindingSummaryOf(binding: HandoverBindingRecord): string {
   const evidence = binding.deliveringParticipant
-    ? ` · 交付方参与方 ${binding.deliveringParticipant} · 依据 ${binding.basis ?? '—'}`
+    ? ` · 送货单位 ${binding.deliveringParticipant} · 来源单据 ${binding.basis ?? '—'}`
     : '';
   return `${binding.customerAccount} ${labelOf(bindingConclusionLabels, binding.conclusion)}（${labelOf(bindingRouteLabels, binding.route)}）${evidence} · ${formatInstant(binding.concludedAt)}`;
 }
@@ -210,15 +212,23 @@ export function describeConfirmationAnswer(body: DeliveryHandoverConfirmationRes
         landed: true,
         headline,
         details: [...(body.binding ? [`这次确认：${bindingSummaryOf(body.binding)}`] : []), scope],
+        offersAuthorization: false,
       };
     case 'EXISTING_RESULT':
-      return { tone: 'answered', landed: false, headline, details: [...recorded, '同一账户同一结论已在册，确认不再落第二份', scope] };
+      return {
+        tone: 'answered',
+        landed: false,
+        headline,
+        details: [...recorded, '同一账户同一结论已在册，确认不再落第二份', scope],
+        offersAuthorization: false,
+      };
     case 'EXISTING_CONCLUSION':
       return {
         tone: 'answered',
         landed: false,
         headline,
         details: [...recorded, '结论是终态：这个账户已有的结论不被覆盖'],
+        offersAuthorization: false,
       };
     case 'NOT_IN_AUTHORIZED_DELIVERY_RELATIONSHIP':
       return {
@@ -227,8 +237,9 @@ export function describeConfirmationAnswer(body: DeliveryHandoverConfirmationRes
         headline,
         details: [
           '这位送货人在开单时、在这个网点，没有替这个客户送货的授权代送关系；没有确认',
-          '换一位有授权的送货人再确认，或先在往来单位里登记这段授权代送关系；也可以让客户自己在客户端确认',
+          '换一位有授权的送货人再确认，或先登记这段授权代送关系、回来再提交一次；也可以让客户自己在客户端确认',
         ],
+        offersAuthorization: true,
       };
     case 'AUTHORIZED_DELIVERY_NOT_CONFIGURED':
       return {
@@ -237,8 +248,9 @@ export function describeConfirmationAnswer(body: DeliveryHandoverConfirmationRes
         headline,
         details: [
           '一条授权代送关系都还没登记，送货人又不是这个客户本身；没有确认，系统不会默认放行',
-          '先在往来单位里登记授权代送关系；如果送货的就是这个客户本身，选它即可确认',
+          '先登记这段授权代送关系、回来再提交一次；如果送货的就是这个客户本身，选它即可确认',
         ],
+        offersAuthorization: true,
       };
     case 'HANDOVER_NOTE_STATE_MISMATCH':
       return {
@@ -246,10 +258,11 @@ export function describeConfirmationAnswer(body: DeliveryHandoverConfirmationRes
         landed: false,
         headline,
         details: [`交接单状态不符（${body.stateMismatch ?? '未带细分'}）；刷新详情后再看`],
+        offersAuthorization: false,
       };
     default:
       // 未收录的 outcome 原样示出：服务端新增一格时，页面宁可显示英文原名，也不把它归进某个既有说法。
-      return { tone: 'refused', landed: false, headline, details: [] };
+      return { tone: 'refused', landed: false, headline, details: [], offersAuthorization: false };
   }
 }
 

@@ -90,7 +90,7 @@ test('声称的账户：待确认的给「确认」，已确认、已否认的�
   equal(rows[0].values.route, '');
   equal(rows[1].values.conclusion, '已确认');
   equal(rows[1].values.route, '运营决定');
-  equal(rows[1].values.evidence, '交付方参与方 SYN-PARTY-DELIVERER-01 · 依据 SYN-BASIS-1');
+  equal(rows[1].values.evidence, '送货单位 SYN-PARTY-DELIVERER-01 · 来源单据 SYN-BASIS-1');
   equal(rows[1].values.concluded, `OPERATOR/https://id.syn.example/dex#syn-operator · ${formatInstant('2026-10-20T11:00:00Z')}`);
   equal(rows[1].confirm.kind, 'unavailable');
   equal(rows[2].values.conclusion, '已否认');
@@ -113,9 +113,9 @@ test('确认载荷：四格齐了才发，交付方参与方没选、依据引�
   const draft = { noteId: 'SYN-HN-PSXM13-1', customerAccount: 'SYN-ACCOUNT-01', deliveringParticipant: 'SYN-PARTY-DELIVERER-01', basis: 'SYN-BASIS-1' };
   deepEqual(confirmationRequestOf(draft), { kind: 'ready', request: draft });
   const noParticipant = confirmationRequestOf({ ...draft, deliveringParticipant: '' });
-  ok(noParticipant.kind === 'incomplete' && noParticipant.reason.includes('交付方参与方'), JSON.stringify(noParticipant));
+  ok(noParticipant.kind === 'incomplete' && noParticipant.reason.includes('送货的单位'), JSON.stringify(noParticipant));
   const blankBasis = confirmationRequestOf({ ...draft, basis: '   ' });
-  ok(blankBasis.kind === 'incomplete' && blankBasis.reason.includes('依据引用'), JSON.stringify(blankBasis));
+  ok(blankBasis.kind === 'incomplete' && blankBasis.reason.includes('来源单据'), JSON.stringify(blankBasis));
   const ready = confirmationRequestOf(draft);
   ok(ready.kind === 'ready');
   deepEqual(Object.keys(ready.request).sort(), ['basis', 'customerAccount', 'deliveringParticipant', 'noteId']);
@@ -150,6 +150,11 @@ test('确认答复：「不在授权交付关系内」与「未配置」是答�
     equal(note.landed, false);
     ok(note.details.some((line) => line.includes('没有确认')), note.details.join(' | '));
     ok(note.details.some((line) => line.includes('授权代送关系')), note.details.join(' | '));
+    // 两格都有同一条出路，页面据此摆「去登记这段授权」。
+    equal(note.offersAuthorization, true);
+  }
+  for (const outcome of ['BINDING_CONFIRMED', 'EXISTING_RESULT', 'EXISTING_CONCLUSION', 'HANDOVER_NOTE_STATE_MISMATCH', 'SOMETHING_NEW']) {
+    equal(describeConfirmationAnswer(answer({ outcome })).offersAuthorization, false, outcome);
   }
   ok(outside.details.some((line) => line.includes('换')), outside.details.join(' | '));
   ok(unconfigured.details.some((line) => line.includes('一条') && line.includes('登记')), unconfigured.details.join(' | '));

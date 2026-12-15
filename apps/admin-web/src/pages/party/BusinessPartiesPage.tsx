@@ -4,7 +4,7 @@ import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { usePushedAddress } from '../../templates/use-pushed-address';
 import { useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
 import { AlertTriangle, ArrowLeft, Ban, Clock, Handshake, MoreHorizontal, Plus } from 'lucide-react';
-import { Button, ConfirmDialog, DropdownMenu, MenuItem, Tabs, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
+import { Button, ConfirmDialog, DropdownMenu, MenuItem } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { toggleWorkbenchSort, useTabReturn, type WorkbenchSort } from '../../templates';
@@ -42,6 +42,8 @@ import {
   businessPartyObjectHash,
   businessPartyRegisters,
   deactivationPresetOf,
+  deliveryAuthorizationPresetOf,
+  withoutDeliveryAuthorizationPreset,
   relationshipsOfPartyIn,
   withoutRelationshipsOfParty,
   identityEditHash,
@@ -49,16 +51,21 @@ import {
   isRegisterPageBook,
   profileEditHash,
   profileEditRequested,
-  registerPageBooks,
   registerViewHash,
   listAfterRegistrationHash,
   withoutDeactivationPreset,
   type BusinessPartyRegister,
   type DeactivationPreset,
+  type DeliveryAuthorizationPreset,
   type RegisterPageBook,
 } from './business-parties-address';
 import type { BusinessPartyDraft } from './business-party-form';
-import { partyRelationshipApprovalPrefill, partyRelationshipFormIntro, type PartyRelationshipDraft } from './party-relationship-form';
+import {
+  deliveryAuthorizationPrefill,
+  partyRelationshipApprovalPrefill,
+  partyRelationshipFormIntro,
+  type PartyRelationshipDraft,
+} from './party-relationship-form';
 import { currentDisplayTimeZone } from '../moment';
 import { BusinessPartyDetailPage } from './BusinessPartyDetailPage';
 import { BusinessPartyDetailPanel } from './BusinessPartyDetailPanel';
@@ -388,14 +395,10 @@ const relationshipColumns: PartyWorkbenchColumn<PartyRelationshipRecord>[] = [
 ];
 
 /**
- * 登记入口与登记视图的用词。册名取读册自己的词，不为登记另造说法；「停用」取身份状态格里的封闭词（已停用）。切换条与页头
- * 只属于占整页的那两本册；合作关系的表单摆在合作关系视图里，它的说明在表单自己的头一段。
+ * 登记入口与登记视图的用词。册名取读册自己的词，不为登记另造说法；「停用」取身份状态格里的封闭词（已停用）。页头只属于占
+ * 整页的那两本册；合作关系的表单摆在合作关系视图里，它的说明在表单自己的头一段。两本册各有各的入口（「新增往来单位」、
+ * 某家单位菜单里的「停用」），页上不摆互相切换的签：来新增的人用不着停用，摆着只会让人以为新增还有第二步。
  */
-const registerBookLabels: Record<RegisterPageBook, string> = {
-  'business-party': '往来单位',
-  'identity-deactivation': '停用',
-};
-
 const registerActionLabels: Record<BusinessPartyRegister, string> = {
   'business-party': '新增往来单位',
   'party-relationship': '建立合作关系',
@@ -405,7 +408,7 @@ const registerActionLabels: Record<BusinessPartyRegister, string> = {
 const registerHeadings: Record<RegisterPageBook, { title: string; subtitle: string }> = {
   'business-party': {
     title: '新增往来单位',
-    subtitle: '先登记名称与编码；它是客户还是承运商，之后在「建立合作关系」里按角色登记',
+    subtitle: '填名称，选它是我们的客户还是供应商；编码自动生成，保存后立即生效',
   },
   'identity-deactivation': {
     title: '停用',
@@ -452,6 +455,8 @@ function RegisterForms({
   register,
   parties,
   knownParties,
+  ourCompanies,
+  knownRelationships,
   onPartyRegistered,
   onDeactivated,
   preset,
@@ -462,7 +467,10 @@ function RegisterForms({
   /** 页面持有的参与方列表答案：停用表单参与方那一册取它，不另读（票 13 第 5 条）。 */
   parties: ApiResult<BusinessPartyListResponseBody> | null;
   knownParties: readonly BusinessPartyRecord[] | null;
-  /** 登记表单落册后的回调，带着送出的草稿（JSON 镜像那条路为 null）；页面据它重取并选中刚登的那一行。 */
+  /** 新增往来单位那张表单一并登合作关系要的两样：我方公司的候选、已用的关系编号。 */
+  ourCompanies: readonly BusinessPartyRecord[] | null;
+  knownRelationships: readonly PartyRelationshipRecord[] | null;
+  /** 登记表单落册后的回调，带着登记成的那一笔；页面据它重取并选中刚登的那一行。 */
   onPartyRegistered: (sent: BusinessPartyDraft | null) => void;
   onDeactivated: () => void;
   /** 深链带来的停用预填。 */
@@ -478,6 +486,8 @@ function RegisterForms({
         <div className={register === 'business-party' ? 'contents' : 'hidden'}>
           <BusinessPartyRegistrationForm
             knownParties={knownParties}
+            ourCompanies={ourCompanies}
+            knownRelationships={knownRelationships}
             onRegistered={onPartyRegistered}
             onUnsavedChange={reportUnsaved['business-party']}
             onCancel={onCancelPartyRegistration}
@@ -687,6 +697,9 @@ export function BusinessPartiesPage() {
   // 正在批准的那一段待确认关系：点右栏的「批准这段关系」记下，登记表单照它预填；表单收掉或登完就清。不进地址——刷新之后
   // 表单是空的，人从右栏再点一次即可，不拿一份可能已经过时的行去预填。
   const [approving, setApproving] = useState<PartyRelationshipRecord | null>(null);
+  // 送货交接单送来的授权预填（deliveryAuthorizationLinkHash）：读到就交给合作关系表单并从地址里去掉，理由同停用预填。
+  // 与批准互斥——两样都是「照别处的一笔预填这张表单」，后来的那一样作数。
+  const [authorizing, setAuthorizing] = useState<DeliveryAuthorizationPreset | null>(null);
   const [unsaved, setUnsaved] = useState<Record<BusinessPartyRegister, boolean>>(noUnsaved);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   // 此刻停在哪个视图按标签保留（票 business-party-redesign/13），理由同下面名录那几格：离开这张标签满新鲜期再回来，壳层按
@@ -826,6 +839,13 @@ export function BusinessPartiesPage() {
       current = withoutRelationshipsOfParty(current);
       window.history.replaceState(window.history.state, '', current);
     }
+    const authorization = deliveryAuthorizationPresetOf(current);
+    if (authorization !== null) {
+      setAuthorizing(authorization);
+      setApproving(null);
+      current = withoutDeliveryAuthorizationPreset(current);
+      window.history.replaceState(window.history.state, '', current);
+    }
     const next = deactivationPresetOf(current);
     if (next === null) {
       setHash(current);
@@ -905,6 +925,7 @@ export function BusinessPartiesPage() {
     setConfirmingLeave(false);
     setPreset(null);
     setApproving(null);
+    setAuthorizing(null);
     if (pushedRegister.back()) return;
     window.location.replace(registerViewHash(window.location.hash, null));
   };
@@ -926,12 +947,15 @@ export function BusinessPartiesPage() {
     setConfirmingLeave(false);
     setPreset(null);
     setApproving(null);
+    setAuthorizing(null);
     pushedRegister.forget();
     window.location.replace(listAfterRegistrationHash(window.location.hash));
     selectRegistered?.();
   };
   const onPartyRegistered = (sent: BusinessPartyDraft | null) => {
     parties.retry();
+    // 新增往来单位那张表单一并登了合作关系：关系册也重取，新单位的页上才立刻看得见那几段。
+    relationships.retry();
     showRegistered(
       '往来单位已登记',
       unsaved['identity-deactivation'],
@@ -951,9 +975,13 @@ export function BusinessPartiesPage() {
    */
   const startApproval = (row: PartyRelationshipRecord) => {
     if (relationshipRegisterAddress) {
-      afterDiscardingDrafts(() => setApproving(row));
+      afterDiscardingDrafts(() => {
+        setAuthorizing(null);
+        setApproving(row);
+      });
       return;
     }
+    setAuthorizing(null);
     setApproving(row);
     openRegister('party-relationship');
   };
@@ -963,7 +991,8 @@ export function BusinessPartiesPage() {
     // 挂着，没有别的草稿要顾。
     cursorRetry.current();
     showRegistered(
-      '合作关系已登记',
+      // 从送货交接单过来登的授权：那张单还停在「没有确认」，登完要回去再提交一次，toast 里说一句。
+      authorizing ? '授权已登记，回到送货交接单再提交一次确认' : '合作关系已登记',
       false,
       sent &&
         (() => {
@@ -1062,25 +1091,13 @@ export function BusinessPartiesPage() {
             <h1 className="type-title font-semibold leading-tight text-idpxyz-textBright">{heading.title}</h1>
             <p className="truncate type-body text-idpxyz-breadcrumb">{heading.subtitle}</p>
           </div>
-          {/* 占整页的两本册之间切换：换册只换地址键值（openRegister），切走的表单留着挂载。 */}
-          <Tabs
-            value={registerPage}
-            onValueChange={(next) => openRegister(next as RegisterPageBook)}
-            className="ml-auto shrink-0 gap-0"
-          >
-            <TabsList aria-label="选择登记册">
-              {registerPageBooks.map((id) => (
-                <TabsTrigger key={id} value={id} className="type-body text-idpxyz-breadcrumb">
-                  {registerBookLabels[id]}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
         </div>
         <RegisterForms
           register={registerPage}
           parties={parties.answer}
           knownParties={knownParties}
+          ourCompanies={knownOurCompanies}
+          knownRelationships={knownRelationships}
           onPartyRegistered={onPartyRegistered}
           onDeactivated={parties.retry}
           preset={preset}
@@ -1893,14 +1910,28 @@ export function BusinessPartiesPage() {
                         </h2>
                         <p className="min-w-0 pl-1 type-body leading-5 text-idpxyz-breadcrumb">
                           {approving
-                            ? `关系 ${approving.relationshipId} 现在是待确认。下面各格照册上这一笔带出，填上批准单据与批准时间后保存，它就按开始时间生效。`
-                            : partyRelationshipFormIntro}
+                            ? `关系 ${approving.relationshipId} 现在是待确认。下面各格照册上这一笔带出，核对后保存（另有审批单号的在「高级」里填），它就按开始时间生效。`
+                            : authorizing
+                              ? '从送货交接单带过来：送货的单位、客户账户、网点和开始时间已照那张单填好，核对后保存。开始时间要不晚于那张单的开单时间，否则它仍然确认不了；不想限定网点就清空「网点」。'
+                              : partyRelationshipFormIntro}
                         </p>
                       </header>
                       <div className="px-6 py-4">
                         <PartyRelationshipRegistrationForm
-                          key={approving ? `approve:${approving.relationshipId}:${approving.revision}` : 'new'}
-                          prefill={approving ? partyRelationshipApprovalPrefill(approving, currentDisplayTimeZone()) : undefined}
+                          key={
+                            approving
+                              ? `approve:${approving.relationshipId}:${approving.revision}`
+                              : authorizing
+                                ? `authorize:${JSON.stringify(authorizing)}`
+                                : 'new'
+                          }
+                          prefill={
+                            approving
+                              ? partyRelationshipApprovalPrefill(approving, currentDisplayTimeZone())
+                              : authorizing
+                                ? deliveryAuthorizationPrefill(authorizing, currentDisplayTimeZone())
+                                : undefined
+                          }
                           knownRelationships={knownRelationships}
                           parties={parties.answer}
                           onRegistered={onRelationshipRegistered}

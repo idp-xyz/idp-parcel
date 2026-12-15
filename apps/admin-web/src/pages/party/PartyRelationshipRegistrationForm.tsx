@@ -6,6 +6,7 @@ import { moduleInfoById } from '../../navigation';
 import { RegistrationAnswerNote } from '../../components/registration';
 import type { ApiResult } from '../catalogue-api';
 import {
+  listCustomerAccounts,
   partyIdentityOutcomeLabels,
   type BusinessPartyListResponseBody,
   type PartyRelationshipRecord,
@@ -26,6 +27,8 @@ import {
 import { advancedGroupOpen } from './registration-form';
 import { pointedFieldProblem } from './caller-problem-facing';
 import {
+  accountOwnerIn,
+  deliveryCounterpartyAdvice,
   deliveryScopeSpellingOf,
   defaultRelationshipScope,
   emptyPartyRelationshipDraft,
@@ -39,8 +42,13 @@ import {
   partyRelationshipSubmitGaps,
   partyRoleOptions,
   suggestedPartyRelationshipRevision,
+  withGeneratedRelationshipId,
+  type AccountOwner,
   type PartyRelationshipDraft,
 } from './party-relationship-form';
+import { wallTimeOf } from './party-relationship-end-form';
+import { useSettledKeyword } from '../use-catalogue-cursor';
+import { currentDisplayTimeZone } from '../moment';
 import './party-relationship-registration-form.css';
 
 /**
@@ -48,8 +56,9 @@ import './party-relationship-registration-form.css';
  * 粘 JSON 时打错一个词只得到一个说不清的 400。壳在 useRegistrationForm，这里只摆本册的格。
  *
  * 格按人话排，头一行就是一句话（票 business-party-redesign/11）：〔担任角色的一方〕对〔另一方〕担任〔角色〕，照着读就是这段
- * 关系；下面是覆盖哪些业务、从什么时候到什么时候、依据哪份单据、批准了没有。关系编号仍要人起（服务端不生成），放在最后一格；
- * 更新序号由表单算好收在「高级」里。
+ * 关系；下面是从什么时候到什么时候、依据哪份单据。开始时间预填打开表单的这一刻，缺省保存后立即生效——要等内部批准的去掉
+ * 「立即生效」的勾，先登为待确认。关系编号照双方与角色生成（party-relationship-form.ts 的 relationshipIdFor），与更新序号、
+ * 覆盖范围、另有的批准单据一起收在「高级」里。
  *
  * 表单开在两种地方，是同一副骨架：某家单位的页上（右栏的「关联」签、对象页的「合作关系」块）给 `self`，句子里它那一方锁死、
  * 可以换方向；合作关系视图里表的上方不给 `self`，两方都选。后一处宽得多，各组在
@@ -57,7 +66,7 @@ import './party-relationship-registration-form.css';
  *
  * **本组件不算摘要、不裁任何门、不判领域规则**（伞票 admin-write-faces/07 硬句）：双方在不在册、角色与双方是否匹配、
  * 区间是否倒置、修订连不连续，一律送上去让服务端答，答回来的问题码经 field-problem-text.ts 译成人话；本地只拦编码层（修订号与
- * 各时刻），纯函数在 party-relationship-form.ts。**可缺键缺席而不是零值**——结束时间留空即长期有效、不勾「已批准」即待确认，
+ * 各时刻），纯函数在 party-relationship-form.ts。**可缺键缺席而不是零值**——结束时间留空即长期有效、不勾「立即生效」即待确认，
  * 理由在那个文件头上。
  *
  * 双方用 ReferencePickerFor 从参与方册选：候选显名称 · 编码 · 状态，不按状态过滤，读面不可用退回手填。候选取的是页面持有的
@@ -107,8 +116,13 @@ const info = moduleInfoById['business-parties'];
 const kind = 'party-relationship';
 const roleOptions = partyRoleOptions();
 // 高级组里的格：更新序号总在；授权交付方以外的角色，覆盖范围也收在这里（party-relationship-form.ts 的 defaultRelationshipScope）。
-const revisionPaths = ['relationships[0].revision'] as const;
-const revisionAndScopePaths = ['relationships[0].revision', 'relationships[0].scope'] as const;
+const advancedOnlyPaths = [
+  'relationships[0].revision',
+  'relationships[0].relationshipId',
+  'relationships[0].approval.reference',
+  'relationships[0].approval.approvedAt',
+] as const;
+const advancedAndScopePaths = [...advancedOnlyPaths, 'relationships[0].scope'] as const;
 
 export function PartyRelationshipRegistrationForm({
   knownRelationships,
@@ -125,10 +139,21 @@ export function PartyRelationshipRegistrationForm({
   const [selfSide, setSelfSide] = useState<'HOLDER' | 'COUNTERPARTY'>('HOLDER');
   const selfFields = (side: 'HOLDER' | 'COUNTERPARTY'): Partial<PartyRelationshipDraft> =>
     self === undefined ? {} : side === 'HOLDER' ? { holder: self.partyId } : { counterparty: self.partyId };
+  // 开始时间与批准时间预填打开表单的这一刻。只取一次：空白草稿要是每次渲染都换一个时刻，「有没有没提交的输入」就永远是有。
+  const [openedAt] = useState(() => wallTimeOf(new Date().toISOString(), currentDisplayTimeZone()));
   const form = useRegistrationForm<PartyRelationshipDraft>({
     kind,
-    // 空白草稿随方向走：只点了「换方向」、别的什么都没填，不算有没提交的输入。
-    empty: () => ({ ...emptyPartyRelationshipDraft(), scope: defaultRelationshipScope, ...prefill, ...selfFields(selfSide) }),
+    // 空白草稿随方向走：只点了「换方向」、别的什么都没填，不算有没提交的输入。缺省立即生效（approved）：日常登记的是已经谈定的
+    // 合作，先登成待确认再批准一遍是多出来的一步。
+    empty: () => ({
+      ...emptyPartyRelationshipDraft(),
+      scope: defaultRelationshipScope,
+      effectiveStartsAt: openedAt,
+      approved: true,
+      approvedAt: openedAt,
+      ...prefill,
+      ...selfFields(selfSide),
+    }),
     suggestion: (draft) => suggestedPartyRelationshipRevision(knownRelationships, draft.relationshipId),
     localProblems: partyRelationshipLocalProblems,
     payloadOf: partyRelationshipPayloadOf,
@@ -162,6 +187,38 @@ export function PartyRelationshipRegistrationForm({
   const accounts = useLoaded(loadCustomerAccountSuggestions);
   const accountOptions = accounts?.kind === 'outcome' ? customerAccountPickerOptions(accounts.body) : [];
   const accountListId = useId();
+  // 授权交付方：对方要对上客户账户所属的单位（理由见 deliveryCounterpartyAdvice），按账户把它查出来。先在提示用的那一页里
+  // 找；不在那一页就按编码去问一次——账户册分页，第一页里没有不等于册上没有。等输入停稳再问，不逐字发。
+  const settledAccount = useSettledKeyword(draft.role === authorizedDeliveringPartyRole ? draft.scopeCustomerAccount : '');
+  const listedOwner = accounts?.kind === 'outcome' ? accountOwnerIn(accounts.body.accounts, settledAccount) : null;
+  const [askedOwner, setAskedOwner] = useState<{ account: string; owner: AccountOwner | null; answered: boolean } | null>(null);
+  const ownerToAsk = accounts !== null && listedOwner === null && settledAccount.trim() !== '' ? settledAccount : null;
+  useEffect(() => {
+    if (ownerToAsk === null) return;
+    let cancelled = false;
+    void listCustomerAccounts({ q: ownerToAsk }).then((answer) => {
+      if (cancelled) return;
+      const answered = answer.kind === 'outcome';
+      setAskedOwner({ account: ownerToAsk, owner: answered ? accountOwnerIn(answer.body.accounts, ownerToAsk) : null, answered });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ownerToAsk]);
+  const accountSettled = settledAccount === draft.scopeCustomerAccount;
+  const accountOwner = !accountSettled ? null : (listedOwner ?? (askedOwner?.account === settledAccount ? askedOwner.owner : null));
+  // 册上答了、却没有这个账户：提醒核对。读不到册时不说「没找到」。
+  const accountMissing =
+    accountSettled && ownerToAsk !== null && askedOwner?.account === settledAccount && askedOwner.answered && askedOwner.owner === null;
+  const counterpartyAdvice = deliveryCounterpartyAdvice(draft, accountOwner);
+  // 对方那一格由本单位占着时（从对方的页上进来、换过方向）不替人改，只提醒。
+  const counterpartyOpen = !locked && (self === undefined || selfSide === 'HOLDER');
+  const ownerPartyId = accountOwner?.partyId ?? null;
+  useEffect(() => {
+    if (counterpartyAdvice === 'fill' && counterpartyOpen && ownerPartyId !== null) patch({ counterparty: ownerPartyId });
+    // patch 每次渲染都是新函数，不进依赖：要跟的只有这三样。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [counterpartyAdvice, counterpartyOpen, ownerPartyId]);
   // 高级组：null 即操作者还没点过，按 advancedGroupOpen 的缺省走（编号已在册时展开——这一笔是更新，让人看见序号）。
   const [advancedChoice, setAdvancedChoice] = useState<boolean | null>(null);
   const selfHolds = selfSide === 'HOLDER';
@@ -170,7 +227,10 @@ export function PartyRelationshipRegistrationForm({
     'relationships[0].holder': self ? (selfHolds ? '本单位' : '对方') : partyRelationshipGapLabels['relationships[0].holder'],
     'relationships[0].counterparty': self ? (selfHolds ? '对方' : '本单位') : partyRelationshipGapLabels['relationships[0].counterparty'],
   };
-  const gaps = attempted ? partyRelationshipSubmitGaps(form.effectiveDraft) : {};
+  // 关系编号没填就照双方与角色生成；已在册的编号不再用（撤销后重新合作是另一段关系）。
+  const takenIds = (knownRelationships ?? []).map((row) => row.relationshipId);
+  const filled = withGeneratedRelationshipId(form.effectiveDraft, takenIds);
+  const gaps = attempted ? partyRelationshipSubmitGaps(filled) : {};
   const serverDetail = form.state.kind === 'answered' && form.state.answer.kind === 'callerProblem' ? form.state.answer.detail : undefined;
   const problems = {
     ...form.problems,
@@ -178,7 +238,7 @@ export function PartyRelationshipRegistrationForm({
     ...partyRelationshipServerProblems(serverDetail, form.effectiveDraft, { ...form.problems, ...gaps }),
   };
   const gapSummary = partyRelationshipGapSummary(gaps, (path) => fieldLabels[path] ?? path);
-  const advancedOpen = advancedGroupOpen(advancedChoice, problems, deliveryScope ? revisionPaths : revisionAndScopePaths, known !== undefined);
+  const advancedOpen = advancedGroupOpen(advancedChoice, problems, deliveryScope ? advancedOnlyPaths : advancedAndScopePaths, known !== undefined);
   const revisionSummary = form.revisionField.edited
     ? `更新序号改为 ${form.revisionField.value}`
     : known
@@ -186,7 +246,8 @@ export function PartyRelationshipRegistrationForm({
       : '首次登记，序号由系统填';
   // 覆盖范围收在高级组里，收着时在摘要上说出登的是哪一句——人不展开也知道这段关系记成了管什么。
   const shownScope = draft.scope.trim() === '' ? defaultRelationshipScope : draft.scope.trim();
-  const advancedSummary = deliveryScope ? revisionSummary : `${revisionSummary}；覆盖范围：${shownScope}`;
+  const idSummary = draft.relationshipId !== '' ? `关系编号 ${draft.relationshipId}` : filled.relationshipId !== '' ? `关系编号 ${filled.relationshipId}（自动）` : '关系编号自动生成';
+  const advancedSummary = [idSummary, revisionSummary, ...(deliveryScope ? [] : [`覆盖范围：${shownScope}`])].join('；');
 
   // 一句话那一行的几件。这一行里各件一律与输入框同高（h-7）：句子里的字夹在控件之间，控件高矮不一，字就对不齐——原生下拉
   // 自己的上下留白比输入框高一截，所以在这里压到同高。
@@ -344,7 +405,23 @@ export function PartyRelationshipRegistrationForm({
                   </div>
                   <span className="block type-body text-idpxyz-breadcrumb mt-1">
                     这家单位替哪个客户账户交付，可以再限定到一个网点。
+                    {accountOwner && counterpartyAdvice === null ? ` 这个账户属于 ${accountOwner.name ?? accountOwner.partyId}。` : null}
                   </span>
+                  {accountOwner && counterpartyAdvice === 'mismatch' ? (
+                    <p className="mt-1 flex flex-wrap items-center gap-2 type-body text-[color:var(--ds-status-warning-fg)]">
+                      <span>
+                        这个客户账户属于 {accountOwner.name ?? accountOwner.partyId}，上面选的对方不是它。授权只对账户所属的单位有效，照这样保存，这段关系放行不了任何一次送货。
+                      </span>
+                      {counterpartyOpen ? (
+                        <Button variant="outline" size="sm" onClick={() => patch({ counterparty: accountOwner.partyId })}>
+                          对方改成它
+                        </Button>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  {accountMissing ? (
+                    <p className="mt-1 type-body text-[color:var(--ds-status-warning-fg)]">客户账户里没有找到这个编码，请核对。</p>
+                  ) : null}
                 </Field>
               </div>
             ) : null}
@@ -382,26 +459,13 @@ export function PartyRelationshipRegistrationForm({
               />
             </Field>
 
-            <Field label="关系编号 *" path="relationships[0].relationshipId" problems={problems}>
-              <Input
-                value={draft.relationshipId}
-                readOnly={locked}
-                className="font-mono type-value"
-                placeholder="如 REL-SHIPPER-01-CUSTOMER"
-                onChange={(event) => patch({ relationshipId: event.target.value })}
-              />
-              <span className="block type-body text-idpxyz-breadcrumb mt-1">
-                {known
-                  ? `这个编号已登记；这次保存会更新那段关系。`
-                  : '给这段关系起一个内部编号，登记后不能改。'}
-              </span>
-            </Field>
           </FormGroup>
 
           {/* 批准与「高级」两块都收着时各只有一行，够宽就并排（party-relationship-registration-form.css）；哪一块展开了就
               退回上下排。 */}
-          <div className={`flex flex-col gap-4 ${!draft.approved && !advancedOpen ? 'party-relationship-extras-collapsed' : ''}`}>
-            {/* 批准是一件事实而不是几格文本：勾选框才是「有没有批准」的声明，不勾时批准那几格不进载荷、残字也不进。 */}
+          <div className={`flex flex-col gap-4 ${!advancedOpen ? 'party-relationship-extras-collapsed' : ''}`}>
+            {/* 批准是一件事实而不是几格文本：勾选框才是「有没有批准」的声明，不勾时批准那几格不进载荷、残字也不进。批准单据与
+                批准时间收在「高级」里：缺省取来源单据与此刻，日常不用碰。 */}
             <div className="party-relationship-approval flex flex-col gap-3 rounded border border-idpxyz-border p-3">
               <label className="flex items-center gap-2 type-value text-idpxyz-text">
                 <input
@@ -410,22 +474,37 @@ export function PartyRelationshipRegistrationForm({
                   disabled={locked}
                   onChange={(event) => patch({ approved: event.target.checked })}
                 />
-                已批准
-                <span className="type-body text-idpxyz-breadcrumb">不勾则先作为待确认关系，批准后再保存一次</span>
+                立即生效
+                <span className="type-body text-idpxyz-breadcrumb">要等内部批准的去掉勾，先登为待确认，批准后在这里再确认一次</span>
               </label>
+            </div>
+
+            <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
+              <Field label="关系编号" path="relationships[0].relationshipId" problems={problems}>
+                <Input
+                  value={draft.relationshipId}
+                  readOnly={locked}
+                  className="font-mono type-value"
+                  placeholder={filled.relationshipId !== '' ? filled.relationshipId : '选好双方与角色后自动生成'}
+                  onChange={(event) => patch({ relationshipId: event.target.value })}
+                />
+                <span className="block type-body text-idpxyz-breadcrumb mt-1">
+                  {known ? '这个编号已登记；这次保存会更新那段关系。' : '留空就照双方与角色自动生成；登记后不能改。'}
+                </span>
+              </Field>
               {draft.approved ? (
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="批准单据 *" path="relationships[0].approval.reference" problems={problems}>
+                <>
+                  <Field label="批准单据" path="relationships[0].approval.reference" problems={problems}>
                     <Input
                       value={draft.approvalReference}
                       readOnly={locked}
                       className="font-mono type-value"
-                      placeholder="审批单号或批准邮件"
+                      placeholder="另有审批单号或批准邮件时填；不填同来源单据"
                       onChange={(event) => patch({ approvalReference: event.target.value })}
                     />
                   </Field>
                   <WallTimeField
-                    label="批准时间 *"
+                    label="批准时间"
                     path="relationships[0].approval.approvedAt"
                     problems={problems}
                     value={draft.approvedAt}
@@ -433,11 +512,8 @@ export function PartyRelationshipRegistrationForm({
                     timeZone={timeZone}
                     onChange={(approvedAt) => patch({ approvedAt })}
                   />
-                </div>
+                </>
               ) : null}
-            </div>
-
-            <AdvancedGroup open={advancedOpen} onToggle={() => setAdvancedChoice(!advancedOpen)} summary={advancedSummary}>
               <RevisionField
                 label="更新序号"
                 path="relationships[0].revision"
@@ -466,7 +542,7 @@ export function PartyRelationshipRegistrationForm({
   );
   // 动作行左边说话、右边「取消 / 保存」，主动作靠右，与对象页编辑态的页脚同一排法。
   const save = () => {
-    const nextGaps = partyRelationshipSubmitGaps(form.effectiveDraft);
+    const nextGaps = partyRelationshipSubmitGaps(filled);
     if (!form.canSend || Object.keys(nextGaps).length > 0) {
       const path = firstPartyRelationshipGapPath(nextGaps) ?? firstPartyRelationshipGapPath(form.problems);
       if (attempted) focusField(path);
@@ -474,7 +550,13 @@ export function PartyRelationshipRegistrationForm({
       setAttempted(true);
       return;
     }
-    form.send();
+    // 生成的编号先落进草稿再送：落册之后草稿与送出的那一份是同一份，不被算成还有没提交的输入；回调交回的也带着编号，
+    // 列表页据它选中刚登的那一段。
+    form.sendVia((sending, submitDraft) => {
+      const sent = withGeneratedRelationshipId(sending, takenIds);
+      if (sent.relationshipId !== sending.relationshipId) patch({ relationshipId: sent.relationshipId });
+      return submitDraft(partyRelationshipPayloadOf(sent, timeZone), sent);
+    });
   };
   return (
     <div ref={formRoot} className="party-relationship-form flex flex-col gap-4">

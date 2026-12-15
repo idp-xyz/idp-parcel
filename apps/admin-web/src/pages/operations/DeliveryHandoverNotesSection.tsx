@@ -19,6 +19,7 @@ import { useMayMakeDecision } from '../use-operator-grants';
 import { deliveryHandoverConfirmationDecision, hiddenDecisionHint } from '../operator-grants';
 import { labelFor } from '../../vocabulary/status';
 import { listBusinessParties, type BusinessPartyListResponseBody } from '../party/api';
+import { deliveryAuthorizationLinkHash } from '../party/business-parties-address';
 import {
   confirmDeliveryHandover,
   listDeliveryHandoverNotes,
@@ -279,6 +280,8 @@ function HandoverNoteDetail({ noteId, onClose, onLanded }: { noteId: string; onC
           {draft ? (
             <ConfirmationForm
               draft={draft}
+              node={note.handoverNote.node}
+              openedAt={note.handoverNote.openedAt}
               onChange={setDraft}
               onClose={() => setDraft(null)}
               onLanded={() => {
@@ -311,15 +314,21 @@ type SubmissionState =
   | { kind: 'idle' }
   | { kind: 'incomplete'; reason: string }
   | { kind: 'submitting' }
-  | { kind: 'answered'; answer: ApiResult<DeliveryHandoverConfirmationResponseBody> };
+  // sent 是这一格答案对着的那一份提交：答完之后人可能又改了表单，「去登记授权」要带的是被答的那一位送货单位，不是此刻格里的。
+  | { kind: 'answered'; answer: ApiResult<DeliveryHandoverConfirmationResponseBody>; sent: ConfirmationDraft };
 
 function ConfirmationForm({
   draft,
+  node,
+  openedAt,
   onChange,
   onClose,
   onLanded,
 }: {
   draft: ConfirmationDraft;
+  /** 交接单开立的网点与开单时刻：授权判断就问这两样，答「没有授权」时原样带去登记表单。 */
+  node: string;
+  openedAt: string;
   onChange: (draft: ConfirmationDraft) => void;
   onClose: () => void;
   onLanded: () => void;
@@ -344,7 +353,7 @@ function ConfirmationForm({
     }
     setState({ kind: 'submitting' });
     void confirmDeliveryHandover(built.request).then((answer) => {
-      setState({ kind: 'answered', answer });
+      setState({ kind: 'answered', answer, sent: built.request });
       if (answer.kind === 'outcome' && describeConfirmationAnswer(answer.body).landed) onLanded();
     });
   };
@@ -352,15 +361,15 @@ function ConfirmationForm({
   return (
     <div className="flex flex-col gap-2 border-t border-idpxyz-border pt-2">
       <p className="text-idpxyz-textMuted">
-        确认 <span className="font-mono">{draft.noteId}</span> 对客户账户 <span className="font-mono">{draft.customerAccount}</span> 的绑定：
-        指名交付方参与方与依据引用，服务端向参与方与商业问授权交付判断。操作者身份由接入渠道给，本表单不收也不送；运营决定只能确认，不能否认。
+        确认这张单上的货确实是替客户账户 <span className="font-mono">{draft.customerAccount}</span> 送的。选送货的单位、填来源单据后提交，
+        系统会核对这家单位有没有替这个客户送货的授权。这里只能确认，不能否认。
       </p>
       <div className="block">
-        <span className="text-idpxyz-textMuted">交付方参与方 *（参与方目录）</span>
+        <span className="text-idpxyz-textMuted">送货的单位 *</span>
         {parties?.kind === 'outcome' ? (
           <select
             className="ml-2 font-mono"
-            aria-label="交付方参与方"
+            aria-label="送货的单位"
             value={draft.deliveringParticipant}
             onChange={(event) => onChange({ ...draft, deliveringParticipant: event.target.value })}
           >
@@ -373,15 +382,15 @@ function ConfirmationForm({
           </select>
         ) : (
           <>
-            {parties === null ? <span className="ml-2 text-idpxyz-textMuted">读取参与方目录中…</span> : null}
+            {parties === null ? <span className="ml-2 text-idpxyz-textMuted">读取往来单位中…</span> : null}
             {parties !== null ? (
               <div className="ml-2">
-                <DeliveryScopeReadNote answer={parties} what="查阅参与方目录" />
-                <span className="text-idpxyz-textMuted">目录读不到时可逐字填参与方标识，判断照旧由参与方与商业作答：</span>
+                <DeliveryScopeReadNote answer={parties} what="查阅往来单位" />
+                <span className="text-idpxyz-textMuted">往来单位读不到时可以直接填单位编码，有没有授权照旧由系统核对：</span>
                 <Input
                   value={draft.deliveringParticipant}
                   className="font-mono type-value"
-                  placeholder="参与方标识"
+                  placeholder="单位编码"
                   onChange={(event) => onChange({ ...draft, deliveringParticipant: event.target.value })}
                 />
               </div>
@@ -390,11 +399,11 @@ function ConfirmationForm({
         )}
       </div>
       <label className="block">
-        <span className="text-idpxyz-textMuted">依据引用 *</span>
+        <span className="text-idpxyz-textMuted">来源单据 *</span>
         <Input
           value={draft.basis}
           className="font-mono type-value"
-          placeholder="柜台核验记录、委托书或工单的引用，逐字保存、不判真伪"
+          placeholder="柜台核验记录、委托书或工单的编号，照填照存"
           onChange={(event) => onChange({ ...draft, basis: event.target.value })}
         />
       </label>
@@ -406,12 +415,12 @@ function ConfirmationForm({
           收起
         </Button>
       </div>
-      <ConfirmationAnswerNote state={state} />
+      <ConfirmationAnswerNote state={state} node={node} openedAt={openedAt} />
     </div>
   );
 }
 
-function ConfirmationAnswerNote({ state }: { state: SubmissionState }) {
+function ConfirmationAnswerNote({ state, node, openedAt }: { state: SubmissionState; node: string; openedAt: string }) {
   switch (state.kind) {
     case 'idle':
     case 'submitting':
@@ -432,6 +441,25 @@ function ConfirmationAnswerNote({ state }: { state: SubmissionState }) {
                 <li key={line}>{line}</li>
               ))}
             </ul>
+          ) : null}
+          {/* 没有授权的两格答案都有同一条出路：去往来单位登记这段授权。直接送到那张表单，送货的单位、客户账户、网点与开单
+              时间照这次确认带过去；本页留在自己的标签上，登完回来再提交一次。 */}
+          {note.offersAuthorization ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-1.5"
+              onClick={() => {
+                window.location.hash = deliveryAuthorizationLinkHash({
+                  deliveringParty: state.sent.deliveringParticipant,
+                  customerAccount: state.sent.customerAccount,
+                  node,
+                  since: openedAt,
+                });
+              }}
+            >
+              去登记这段授权
+            </Button>
           ) : null}
         </div>
       );

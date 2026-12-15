@@ -6,6 +6,9 @@ import {
   businessPartyRegisters,
   deactivationLinkHash,
   deactivationPresetOf,
+  deliveryAuthorizationLinkHash,
+  deliveryAuthorizationPresetOf,
+  withoutDeliveryAuthorizationPreset,
   identityEditHash,
   identityEditRequested,
   isRegisterPageBook,
@@ -128,4 +131,26 @@ test('看某家单位名下全部合作关系的深链：落在列表、读得�
   equal(withoutRelationshipsOfParty('#/business-parties?q=SYN&relationships-of=SYN-PARTY-01'), '#/business-parties?q=SYN');
   equal(relationshipsOfPartyIn('#/business-parties'), null);
   equal(relationshipsOfPartyIn('#/business-parties?relationships-of=%20'), null);
+});
+
+// Covers: 送货交接单答「没有授权」时把人送到合作关系表单——地址落在合作关系那一本登记册，四样事实读得回（编码里的保留
+// 字符照样）；送货的单位或客户账户缺一样、或登记键不是合作关系，都当没带；开单时间认不出是时刻的只丢这一格；用过从地址
+// 去掉之后登记键与别的键留着。
+test('授权深链：落在合作关系登记、四样事实读得回、缺要紧的当没带、用过即去', () => {
+  const preset = { deliveringParty: 'SYN-PARTY/甲&01', customerAccount: 'SYN-ACCOUNT=01', node: 'SYN-NODE-01', since: '2026-10-20T11:00:00Z' };
+  const hash = deliveryAuthorizationLinkHash(preset);
+  deepEqual(businessPartiesViewOf(hash), { kind: 'register', register: 'party-relationship' });
+  deepEqual(deliveryAuthorizationPresetOf(hash), preset);
+  equal(withoutDeliveryAuthorizationPreset(hash), '#/business-parties?register=party-relationship');
+  equal(deliveryAuthorizationPresetOf(withoutDeliveryAuthorizationPreset(hash)), null);
+
+  const noNode = deliveryAuthorizationLinkHash({ ...preset, node: '', since: 'not-a-time' });
+  deepEqual(deliveryAuthorizationPresetOf(noNode), { ...preset, node: '', since: '' });
+  equal(deliveryAuthorizationPresetOf(deliveryAuthorizationLinkHash({ ...preset, customerAccount: ' ' })), null);
+  equal(deliveryAuthorizationPresetOf(deliveryAuthorizationLinkHash({ ...preset, deliveringParty: '' })), null);
+  equal(deliveryAuthorizationPresetOf('#/business-parties?authorize=SYN-PARTY-01&account=SYN-ACCOUNT-01'), null);
+  equal(
+    withoutDeliveryAuthorizationPreset('#/business-parties?q=SYN&register=party-relationship&authorize=A&account=B&node=C&since=D'),
+    '#/business-parties?q=SYN&register=party-relationship',
+  );
 });

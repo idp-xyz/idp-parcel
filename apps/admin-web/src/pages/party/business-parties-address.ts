@@ -152,6 +152,59 @@ export function withoutDeactivationPreset(hash: string): string {
 }
 
 /**
+ * 授权深链：送货交接单确认时答「不在授权范围内」或「未配置」，网点作业页把人直接送到「建立合作关系」那张表单，带上那次
+ * 确认的四样事实——谁来送、替哪个客户账户、在哪个网点、交接单何时开的。相对方不带：它是账户所属的单位，表单按账户去册上
+ * 查，地址上另带一份会与册上的对不上。四个键只在登记键点名合作关系那一本时认；送货的单位或客户账户缺一样就当没带，不猜。
+ * 开单时间认不出是时刻的当没带这一格，表单照旧预填此刻。
+ */
+export const AUTHORIZE_DELIVERING_PARAM = 'authorize';
+export const AUTHORIZE_ACCOUNT_PARAM = 'account';
+export const AUTHORIZE_NODE_PARAM = 'node';
+export const AUTHORIZE_SINCE_PARAM = 'since';
+
+export interface DeliveryAuthorizationPreset {
+  deliveringParty: string;
+  customerAccount: string;
+  /** 交接单开立的网点；空串即没带。 */
+  node: string;
+  /** 交接单的开单时刻（RFC 3339）；空串即没带。 */
+  since: string;
+}
+
+const deliveryAuthorizationParams = [
+  [AUTHORIZE_DELIVERING_PARAM, 'deliveringParty'],
+  [AUTHORIZE_ACCOUNT_PARAM, 'customerAccount'],
+  [AUTHORIZE_NODE_PARAM, 'node'],
+  [AUTHORIZE_SINCE_PARAM, 'since'],
+] as const;
+
+export function deliveryAuthorizationLinkHash(preset: DeliveryAuthorizationPreset): string {
+  return deliveryAuthorizationParams.reduce(
+    (hash, [param, field]) => hashWithQueryValue(hash, param, preset[field]),
+    registerViewHash(`#/${MODULE_ID}`, 'party-relationship'),
+  );
+}
+
+export function deliveryAuthorizationPresetOf(hash: string): DeliveryAuthorizationPreset | null {
+  if (hashQueryValue(hash, REGISTER_VIEW_PARAM) !== 'party-relationship') return null;
+  const deliveringParty = hashQueryValue(hash, AUTHORIZE_DELIVERING_PARAM);
+  const customerAccount = hashQueryValue(hash, AUTHORIZE_ACCOUNT_PARAM);
+  if (deliveringParty.trim() === '' || customerAccount.trim() === '') return null;
+  const since = hashQueryValue(hash, AUTHORIZE_SINCE_PARAM);
+  return {
+    deliveringParty,
+    customerAccount,
+    node: hashQueryValue(hash, AUTHORIZE_NODE_PARAM),
+    since: Number.isNaN(Date.parse(since)) ? '' : since,
+  };
+}
+
+/** 预填用过之后从地址里去掉，登记键留着（理由同 withoutDeactivationPreset）：刷新之后仍停在这张表单，只是空的。 */
+export function withoutDeliveryAuthorizationPreset(hash: string): string {
+  return deliveryAuthorizationParams.reduce((current, [param]) => hashWithQueryValue(current, param, ''), hash);
+}
+
+/**
  * 「看这家单位名下的全部合作关系」的地址键。对象页在自己的标签上，够不着名录那张标签里的视图与检索词，就把要看的那一家写进
  * 地址；名录页读到后切到合作关系视图、按它的编码检索，再把这个键从地址里去掉——留着的话，换到别的标签再回来会再筛一次，
  * 把人之后自己改过的筛选冲掉（与 withoutDeactivationPreset 同一个理由）。
