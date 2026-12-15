@@ -336,6 +336,7 @@ type LegalEntityProfileRevision struct {
 	basis         LegalEntityProfileBasisReference
 	effectiveFrom time.Time
 	content       LegalEntityProfileContent
+	registrantMark
 }
 
 func NewLegalEntityProfileRevision(

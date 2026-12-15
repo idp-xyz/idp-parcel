@@ -190,6 +190,7 @@ type BusinessPartyProfileRevision struct {
 	basis         BusinessPartyProfileBasisReference
 	effectiveFrom time.Time
 	content       BusinessPartyProfileContent
+	registrantMark
 }
 
 func NewBusinessPartyProfileRevision(

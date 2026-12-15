@@ -62,6 +62,8 @@ type RegisterBusinessPartyProfileCommand struct {
 	Basis         domain.BusinessPartyProfileBasisReference
 	EffectiveFrom time.Time
 	Parts         domain.BusinessPartyProfileParts
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // RegisterBusinessPartyProfileHandler 是参与方资料的写侧编排：领域门 → 修订连续性 → 登记门 → 落册。调用方逐命令各起事务。
@@ -122,7 +124,7 @@ func (handler *RegisterBusinessPartyProfileHandler) Register(
 			return businessPartyProfileNotAccepted(errors.New(refusal)), nil
 		}
 	}
-	outcome, err := handler.profiles.SaveBusinessPartyProfile(ctx, revision)
+	outcome, err := handler.profiles.SaveBusinessPartyProfile(ctx, revision.RegisteredBy(command.Registrant))
 	if err != nil {
 		return BusinessPartyProfileResult{}, fmt.Errorf("register business party profile: %w", err)
 	}

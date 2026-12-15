@@ -45,6 +45,7 @@ const customerAccountListed = `WITH account AS (
                party.party_name,
                account.revision, account.basis_ref, account.effective_from,
                account.deactivated_at, account.deactivation_basis, account.recorded_at,
+               COALESCE(account.registered_by, '') AS registered_by,
                CASE
                    WHEN account.deactivated_at IS NOT NULL AND account.deactivated_at <= now()
                        THEN 'DEACTIVATED'
@@ -94,7 +95,7 @@ func (catalogue *OperationsCatalogue) ListCustomerAccounts(
 	rows, err := querier.Query(ctx, customerAccountListed+" "+plan.PageSQL(
 		`tenant_id, account_id, customer_party_id, party_name,
 		 revision, basis_ref, effective_from,
-		 deactivated_at, deactivation_basis, recorded_at, status`, "listed"), plan.PageArgs...)
+		 deactivated_at, deactivation_basis, recorded_at, registered_by, status`, "listed"), plan.PageArgs...)
 	if err != nil {
 		return fail(err)
 	}
@@ -110,7 +111,7 @@ func (catalogue *OperationsCatalogue) ListCustomerAccounts(
 			&row.TenantID, &row.AccountID, &row.CustomerPartyID,
 			&partyName,
 			&row.Revision, &row.Basis, &row.EffectiveFrom,
-			&deactivatedAt, &deactivationBasis, &row.RegisteredAt,
+			&deactivatedAt, &deactivationBasis, &row.RegisteredAt, &row.RegisteredBy,
 			&row.Status,
 		); err != nil {
 			return fail(err)

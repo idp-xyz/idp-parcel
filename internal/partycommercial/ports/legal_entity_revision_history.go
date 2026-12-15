@@ -30,6 +30,8 @@ type LegalEntityRevisionRow struct {
 	DeactivationBasis string
 	HasDeactivation   bool
 	RegisteredAt      time.Time
+	// RegisteredBy 是登记这一笔的操作者引用（domain.registrantMark）；空串即未记录——本格落地之前的行与受控命令登记的行。
+	RegisteredBy string
 	// 身份层三格的判据同 GroupLegalEntityRow：历史修订 HasIdentityLayer 为假。
 	HasIdentityLayer        bool
 	RegistrationCountry     string

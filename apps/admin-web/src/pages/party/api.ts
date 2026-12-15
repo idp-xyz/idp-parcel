@@ -540,6 +540,8 @@ export interface LegalEntityProfileRevisionRecord extends LegalEntityProfileCont
   tenantId: string;
   legalEntityId: string;
   registeredAt: string;
+  /** 登记这一笔的操作者（发行方#sub）；册上没记就缺席（registrant.ts）。 */
+  registeredBy?: string;
 }
 
 // 参与方资料（ADR-0369；后端 businessPartyProfileRevisionBody）：往来单位的资料修订。子格与法人资料同形，各项都可缺——注册地址
@@ -556,6 +558,8 @@ export interface BusinessPartyProfileRevisionRecord {
   basis: string;
   effectiveFrom: string;
   registeredAt: string;
+  /** 登记这一笔的操作者（发行方#sub）；册上没记就缺席（registrant.ts）。 */
+  registeredBy?: string;
   names?: LocalizedPartyNameRecord[];
   registeredAddress?: RegisteredAddressRecord;
   officeAddress?: RegisteredAddressRecord;
@@ -638,6 +642,8 @@ export interface LegalEntityRevisionRecord extends IdentityLayerRecord {
   deactivatedAt?: string;
   deactivationBasis?: string;
   registeredAt: string;
+  /** 登记这一笔的操作者（发行方#sub）；册上没记就缺席（registrant.ts）。 */
+  registeredBy?: string;
 }
 
 // 顶层回显 legalEntityId：换一个法人时上一问的答案可能后到，页面据此核对答的是不是此刻问的那个法人，
@@ -672,6 +678,8 @@ export interface PartyRelationshipRecord {
   endBasis?: string;
   successorId?: string;
   registeredAt: string;
+  /** 登记这一笔的操作者（发行方#sub）；册上没记就缺席（registrant.ts）。 */
+  registeredBy?: string;
 }
 
 export interface PartyRelationshipListResponseBody {
@@ -767,6 +775,8 @@ export interface BusinessPartyRevisionRecord extends BusinessPartyIdentification
   deactivatedAt?: string;
   deactivationBasis?: string;
   registeredAt: string;
+  /** 登记这一笔的操作者（发行方#sub）；册上没记就缺席（registrant.ts）。 */
+  registeredBy?: string;
 }
 
 // 顶层回显 partyId，revisions 按修订号升序，参与方不在册答 200 + []——三条与 LegalEntityRevisionListResponseBody
@@ -795,6 +805,8 @@ export interface CustomerAccountRecord {
   deactivatedAt?: string;
   deactivationBasis?: string;
   registeredAt: string;
+  /** 登记这一笔的操作者（发行方#sub）；册上没记就缺席（registrant.ts）。 */
+  registeredBy?: string;
 }
 
 export interface CustomerAccountListResponseBody {

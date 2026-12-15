@@ -1,3 +1,5 @@
+import type { OperatorNames } from '../operator-access/operator-names';
+import { registrationLine } from './registrant';
 import { useMemo } from 'react';
 import { ClipboardList } from 'lucide-react';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
@@ -26,7 +28,8 @@ export const businessPartyRevisionHistory: RevisionHistoryRegister<BusinessParty
   load: listBusinessPartyRevisions,
   answerKey: (partyId, version) => [partyAnswersDomain, 'business-party', partyId, version, 'revisions'],
   echoedSubjectId: (body) => body.partyId,
-  timelineOf: (body) => businessPartyRevisionTimeline(body.revisions, formatInstant),
+  timelineOf: (body, names) =>
+    businessPartyRevisionTimeline(body.revisions, formatInstant, undefined, (by, when) => registrationLine(by, when, names)),
   noteOf: businessPartyRevisionHistoryNote,
 };
 
@@ -40,8 +43,13 @@ export function BusinessPartyIdentityHistory({ row }: { row: BusinessPartyRecord
   const register = useMemo(
     () => ({
       ...businessPartyRevisionHistory,
-      timelineOf: (body: BusinessPartyRevisionListResponseBody) =>
-        businessPartyRevisionTimeline(body.revisions, formatInstant, (country, typeCode) => typeNameOf(country, typeCode, 'IDENTITY')),
+      timelineOf: (body: BusinessPartyRevisionListResponseBody, names: OperatorNames) =>
+        businessPartyRevisionTimeline(
+          body.revisions,
+          formatInstant,
+          (country, typeCode) => typeNameOf(country, typeCode, 'IDENTITY'),
+          (by, when) => registrationLine(by, when, names),
+        ),
     }),
     [typeNameOf],
   );

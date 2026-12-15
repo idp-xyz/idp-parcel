@@ -399,7 +399,7 @@ var partyRelationshipListed = `WITH relation AS (
                relation.role, relation.scope_ref, relation.basis_ref, relation.status,
                relation.effective_starts_at, relation.effective_ends_at,
                relation.ended_at, relation.end_basis, relation.successor_party_id,
-               relation.recorded_at
+               relation.recorded_at, COALESCE(relation.registered_by, '') AS registered_by
           FROM relation
           LEFT JOIN party AS holder ON holder.party_id = relation.holder_party_id
           LEFT JOIN party AS counterparty ON counterparty.party_id = relation.counterparty_party_id
@@ -427,7 +427,7 @@ var partyRelationshipRead = catalogueRead[ports.PartyRelationshipRow]{
 		        role, scope_ref, basis_ref, status,
 		        effective_starts_at, effective_ends_at,
 		        ended_at, end_basis, successor_party_id,
-		        recorded_at`,
+		        recorded_at, registered_by`,
 	scan:     scanPartyRelationship,
 	position: partyRelationshipPosition,
 }
@@ -454,7 +454,7 @@ func scanPartyRelationship(rows pgx.Rows) (ports.PartyRelationshipRow, error) {
 		&row.Role, &row.Scope, &row.Basis, &row.Status,
 		&row.EffectiveStartsAt, &endsAt,
 		&endedAt, &endBasis, &successor,
-		&row.RegisteredAt,
+		&row.RegisteredAt, &row.RegisteredBy,
 	); err != nil {
 		return row, err
 	}

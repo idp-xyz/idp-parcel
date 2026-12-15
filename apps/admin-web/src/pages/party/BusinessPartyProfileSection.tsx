@@ -1,3 +1,5 @@
+import { useOperatorNames } from '../operator-access/use-operator-names';
+import { registrationLine } from './registrant';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, FileText, Landmark, MapPin, Receipt, Truck } from 'lucide-react';
@@ -302,6 +304,8 @@ export function BusinessPartyProfileVersions({
   const [changedOnly, setChangedOnly] = useState(true);
   const catalogueTypeNameOf = useTypeNameOf(useLoaded(listRegistrationNumberTypes));
   const detailId = useId();
+  // 每一版是谁登的按姓名说；姓名表读不到照旧示账号标识。
+  const operatorNames = useOperatorNames();
   const state = businessPartyProfileStateOf(query.answer, partyId);
   if (state.kind === 'note') return <p className="type-value leading-6 text-idpxyz-breadcrumb">{state.text}</p>;
   const body = state.body;
@@ -335,7 +339,9 @@ export function BusinessPartyProfileVersions({
               <span className="text-idpxyz-breadcrumb">{formatInstant(row.effectiveFrom, { precision: 'day' })} 起生效</span>
               <span className="type-body text-idpxyz-text">{businessPartyProfileRevisionSummaryOf(previous === undefined, comparison)}</span>
               <span className="font-mono type-body text-idpxyz-breadcrumb">来源单据 {row.basis}</span>
-              <span className="ml-auto type-body text-idpxyz-breadcrumb">登记于 {formatInstant(row.registeredAt, { precision: 'minute' })}</span>
+              <span className="ml-auto type-body text-idpxyz-breadcrumb" title={row.registeredBy}>
+                {registrationLine(row.registeredBy, formatInstant(row.registeredAt, { precision: 'minute' }), operatorNames)}
+              </span>
             </button>
             {open ? (
               <div id={`${detailId}-${row.revision}`} className="flex flex-col gap-2 border-t border-idpxyz-border bg-idpxyz-sidebar px-3 py-3">

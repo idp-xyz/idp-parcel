@@ -26,12 +26,15 @@ export function legalEntityRevisionTimeline(
   revisions: readonly LegalEntityRevisionRecord[],
   format: InstantFormatter,
   typeNameOf?: RegistrationNumberTypeNameOf,
+  /** 「谁在什么时候登的」一句的写法（identityRevisionTimeline 的 registration）；不给只说时间。 */
+  registration?: (registeredBy: string | undefined, when: string) => string,
 ): RevisionTimelineItem[] {
   return identityRevisionTimeline(
     revisions,
     format,
     (row) => legalEntityRevisionContent(row, typeNameOf),
     identityRevisionLabel,
+    registration,
   );
 }
 

@@ -29,6 +29,8 @@ type RevokePartyRelationshipCommand struct {
 	Revision int
 	Basis    domain.RelationshipBasisReference
 	At       time.Time
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // ExpirePartyRelationshipCommand 登记一段关系已到期，带到期依据。At 是到期时刻：不早于关系的区间终点（领域门），
@@ -39,6 +41,8 @@ type ExpirePartyRelationshipCommand struct {
 	Revision int
 	Basis    domain.RelationshipBasisReference
 	At       time.Time
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // SupersedePartyRelationshipCommand 以接替的持有方结束一段关系，并在同一笔里登记接替关系。
@@ -56,6 +60,8 @@ type SupersedePartyRelationshipCommand struct {
 	SuccessorRelationship domain.RelationshipID
 	Basis                 domain.RelationshipBasisReference
 	Approval              RelationshipApproval
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // PartyRelationshipEndingHandler 是参与方关系三个结束口的写侧编排。调用方逐命令各起事务（批不是聚合，AT-PC-011）；
@@ -104,7 +110,7 @@ func (handler *PartyRelationshipEndingHandler) Revoke(
 	if verdict.replayed {
 		return PartyRegistryResult{outcome: PartyIdentityAlreadyRegistered}, nil
 	}
-	return handler.endFresh(ctx, operation, latest, command.Revision, command.At,
+	return handler.endFresh(ctx, operation, latest, command.Revision, command.At, command.Registrant,
 		func(relationship domain.PartyRelationship) (domain.PartyRelationship, error) {
 			return relationship.Revoke(command.Basis, command.At)
 		})
@@ -133,7 +139,7 @@ func (handler *PartyRelationshipEndingHandler) Expire(
 	if verdict.replayed {
 		return PartyRegistryResult{outcome: PartyIdentityAlreadyRegistered}, nil
 	}
-	return handler.endFresh(ctx, operation, latest, command.Revision, command.At,
+	return handler.endFresh(ctx, operation, latest, command.Revision, command.At, command.Registrant,
 		func(relationship domain.PartyRelationship) (domain.PartyRelationship, error) {
 			return relationship.Expire(command.Basis, command.At)
 		})
@@ -176,6 +182,8 @@ func (handler *PartyRelationshipEndingHandler) Supersede(
 			Revision: 1,
 			Spec:     spec,
 			Approval: &command.Approval,
+			// 接替关系的头一笔与原关系的终止修订是同一位操作者的同一个动作。
+			Registrant: command.Registrant,
 		}, nil
 	}
 
@@ -213,7 +221,7 @@ func (handler *PartyRelationshipEndingHandler) Supersede(
 		return successorResult, nil
 	}
 
-	outcome, err := handler.registry.SaveRelationship(ctx, next)
+	outcome, err := handler.registry.SaveRelationship(ctx, next.RegisteredBy(command.Registrant))
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("%s: %w", operation, err)
 	}
@@ -321,13 +329,14 @@ func (handler *PartyRelationshipEndingHandler) endFresh(
 	latest domain.PartyRelationshipRegistration,
 	revision int,
 	at time.Time,
+	registrant domain.OperatorSubjectReference,
 	transit func(domain.PartyRelationship) (domain.PartyRelationship, error),
 ) (PartyRegistryResult, error) {
 	next, refusal := handler.checkEnding(latest, revision, at, transit)
 	if refusal != nil {
 		return notAccepted(refusal), nil
 	}
-	outcome, err := handler.registry.SaveRelationship(ctx, next)
+	outcome, err := handler.registry.SaveRelationship(ctx, next.RegisteredBy(registrant))
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("%s: %w", operation, err)
 	}

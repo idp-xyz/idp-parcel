@@ -34,6 +34,16 @@ var _ ports.PartyIdentityRegistry = (*PartyIdentityRegistrations)(nil)
 
 var _ ports.LegalEntityRegistrationLookup = (*PartyIdentityRegistrations)(nil)
 
+// registrantColumn 把一笔修订上的登记人折成 registered_by 的列值：没有操作者的落 NULL（受控命令登记的批），不落空串。
+// 它不进快照——登记人不是修订内容（domain.registrantMark）。
+func registrantColumn(registrant domain.OperatorSubjectReference, has bool) *string {
+	if !has {
+		return nil
+	}
+	text := registrant.String()
+	return &text
+}
+
 // identityRegistrationRow 收拢三本身份册共同的行内容：Save 的列值与快照由它折出，
 // 三册不各抄一份 INSERT 骨架。
 type identityRegistrationRow struct {
@@ -217,6 +227,7 @@ func (repository *PartyIdentityRegistrations) SaveBusinessParty(
 		"lifetime_registration_numbers": nil,
 		"identity_correction_basis":     nil,
 		"external_references":           nil,
+		"registered_by":                 registrantColumn(registration.Registrant()),
 	}
 	if layer, has := registration.IdentityLayer(); has {
 		numbers := lifetimeNumberDocumentsOf(layer)
@@ -285,6 +296,7 @@ func (repository *PartyIdentityRegistrations) SaveLegalEntity(
 		"registration_country":          nil,
 		"lifetime_registration_numbers": nil,
 		"identity_correction_basis":     nil,
+		"registered_by":                 registrantColumn(registration.Registrant()),
 	}
 	if layer, has := registration.IdentityLayer(); has {
 		numbers := lifetimeNumberDocumentsOf(layer)
@@ -335,12 +347,15 @@ func (repository *PartyIdentityRegistrations) SaveCustomerAccount(
 		identityLifecycleDocument: lifecycleDocumentOf(registration.Basis(), registration.Lifecycle()),
 	}
 	return repository.saveIdentityRow(ctx, identityRegistrationRow{
-		table:     "customer_account_registration",
-		idColumn:  "account_id",
-		tenant:    account.Tenant().String(),
-		id:        account.ID().String(),
-		revision:  registration.Revision(),
-		extra:     map[string]any{"customer_party_id": account.CustomerParty().String()},
+		table:    "customer_account_registration",
+		idColumn: "account_id",
+		tenant:   account.Tenant().String(),
+		id:       account.ID().String(),
+		revision: registration.Revision(),
+		extra: map[string]any{
+			"customer_party_id": account.CustomerParty().String(),
+			"registered_by":     registrantColumn(registration.Registrant()),
+		},
 		basis:     registration.Basis().String(),
 		lifecycle: registration.Lifecycle(),
 		document:  document,
@@ -425,8 +440,8 @@ func (repository *PartyIdentityRegistrations) SaveRelationship(
 			(tenant_id, relationship_id, revision,
 			 holder_party_id, counterparty_party_id, role, scope_ref, basis_ref, status,
 			 effective_starts_at, effective_ends_at, approval_ref, approved_at,
-			 ended_at, end_basis, successor_party_id, content_digest, snapshot)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+			 ended_at, end_basis, successor_party_id, content_digest, snapshot, registered_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 		 ON CONFLICT DO NOTHING`,
 		document.Tenant, document.RelationshipID, document.Revision,
 		document.Holder, document.Counterparty, document.Role, document.Scope,
@@ -434,7 +449,7 @@ func (repository *PartyIdentityRegistrations) SaveRelationship(
 		document.StartsAt, document.EndsAt,
 		nullableText(document.ApprovalRef), document.ApprovedAt,
 		document.EndedAt, nullableText(document.EndBasis), nullableText(document.Successor),
-		contentDigest, raw,
+		contentDigest, raw, registrantColumn(registration.Registrant()),
 	)
 	if err != nil {
 		return ports.PartyRegistrySaveOutcomeInvalid, fmt.Errorf("%s: %w", operation, err)

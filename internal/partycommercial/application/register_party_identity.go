@@ -86,6 +86,8 @@ type RegisterBusinessPartyCommand struct {
 	LifetimeNumbers         []domain.LifetimeRegistrationNumber
 	IdentityCorrectionBasis *domain.IdentityBasisReference
 	ExternalReferences      []domain.ExternalReference
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // RegisterLegalEntityCommand 登记责任法人身份的一笔修订。Party 是引用：法人必须钉在
@@ -103,6 +105,8 @@ type RegisterLegalEntityCommand struct {
 	RegistrationCountry     *domain.RegistrationCountryCode
 	LifetimeNumbers         []domain.LifetimeRegistrationNumber
 	IdentityCorrectionBasis *domain.IdentityBasisReference
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // RegisterCustomerAccountCommand 登记货主客户账户的一笔修订，判据同法人登记。
@@ -113,6 +117,8 @@ type RegisterCustomerAccountCommand struct {
 	Revision      int
 	Basis         domain.IdentityBasisReference
 	EffectiveFrom time.Time
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // RelationshipApproval 是关系登记随带的批准事实。登记一段从纸面搬进来的已批准关系
@@ -130,6 +136,8 @@ type RegisterPartyRelationshipCommand struct {
 	Revision int
 	Spec     domain.PartyRelationshipSpec
 	Approval *RelationshipApproval
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // PartyIdentityKind 点名停用命令指向哪本身份册。封闭三值：关系不在内——关系的
@@ -166,6 +174,8 @@ type DeactivatePartyIdentityCommand struct {
 	Revision int
 	Basis    domain.IdentityBasisReference
 	At       time.Time
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // RegisterPartyIdentityHandler 是参与方身份与关系登记的写侧编排：领域门 → 引用与
@@ -248,7 +258,7 @@ func (handler *RegisterPartyIdentityHandler) RegisterBusinessParty(
 		}
 	}
 
-	outcome, err := handler.registry.SaveBusinessParty(ctx, registration)
+	outcome, err := handler.registry.SaveBusinessParty(ctx, registration.RegisteredBy(command.Registrant))
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("register business party: %w", err)
 	}
@@ -378,7 +388,7 @@ func (handler *RegisterPartyIdentityHandler) RegisterLegalEntity(
 		}
 	}
 
-	outcome, err := handler.registry.SaveLegalEntity(ctx, registration)
+	outcome, err := handler.registry.SaveLegalEntity(ctx, registration.RegisteredBy(command.Registrant))
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("register legal entity: %w", err)
 	}
@@ -532,7 +542,7 @@ func (handler *RegisterPartyIdentityHandler) RegisterCustomerAccount(
 		return result, nil
 	}
 
-	outcome, err := handler.registry.SaveCustomerAccount(ctx, registration)
+	outcome, err := handler.registry.SaveCustomerAccount(ctx, registration.RegisteredBy(command.Registrant))
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("register customer account: %w", err)
 	}
@@ -622,7 +632,7 @@ func (handler *RegisterPartyIdentityHandler) RegisterRelationship(
 		return result, nil
 	}
 
-	outcome, err := handler.registry.SaveRelationship(ctx, registration)
+	outcome, err := handler.registry.SaveRelationship(ctx, registration.RegisteredBy(command.Registrant))
 	if err != nil {
 		return PartyRegistryResult{}, fmt.Errorf("register party relationship: %w", err)
 	}
@@ -688,7 +698,7 @@ func (handler *RegisterPartyIdentityHandler) Deactivate(
 		if next.Revision() != command.Revision {
 			return notAccepted(revisionMismatch(command.Revision, next.Revision())), nil
 		}
-		outcome, err := handler.registry.SaveBusinessParty(ctx, next)
+		outcome, err := handler.registry.SaveBusinessParty(ctx, next.RegisteredBy(command.Registrant))
 		if err != nil {
 			return PartyRegistryResult{}, fmt.Errorf("deactivate business party: %w", err)
 		}
@@ -718,7 +728,7 @@ func (handler *RegisterPartyIdentityHandler) Deactivate(
 		if next.Revision() != command.Revision {
 			return notAccepted(revisionMismatch(command.Revision, next.Revision())), nil
 		}
-		outcome, err := handler.registry.SaveLegalEntity(ctx, next)
+		outcome, err := handler.registry.SaveLegalEntity(ctx, next.RegisteredBy(command.Registrant))
 		if err != nil {
 			return PartyRegistryResult{}, fmt.Errorf("deactivate legal entity: %w", err)
 		}
@@ -748,7 +758,7 @@ func (handler *RegisterPartyIdentityHandler) Deactivate(
 		if next.Revision() != command.Revision {
 			return notAccepted(revisionMismatch(command.Revision, next.Revision())), nil
 		}
-		outcome, err := handler.registry.SaveCustomerAccount(ctx, next)
+		outcome, err := handler.registry.SaveCustomerAccount(ctx, next.RegisteredBy(command.Registrant))
 		if err != nil {
 			return PartyRegistryResult{}, fmt.Errorf("deactivate customer account: %w", err)
 		}

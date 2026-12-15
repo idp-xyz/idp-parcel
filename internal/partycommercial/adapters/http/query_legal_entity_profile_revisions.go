@@ -79,26 +79,28 @@ type legalEntityProfileRevisionListResponse struct {
 // legalEntityProfileRevisionBody 逐字段透出一笔资料修订。集合格总是数组（空即 []）；开票资料在不在用显式布尔
 // invoicingRegistered 说，不拿空抬头去推——缺开票资料是开立时答`资料不全`的成因之一，页面要能如实标出来。
 type legalEntityProfileRevisionBody struct {
-	TenantID               string                          `json:"tenantId"`
-	LegalEntityID          string                          `json:"legalEntityId"`
-	Revision               int                             `json:"revision"`
-	Basis                  string                          `json:"basis"`
-	EffectiveFrom          string                          `json:"effectiveFrom"`
-	RegisteredAddress      registeredAddressBody           `json:"registeredAddress"`
-	TaxRegistrationNumbers []taxRegistrationNumberBody     `json:"taxRegistrationNumbers"`
-	InvoicingRegistered    bool                            `json:"invoicingRegistered"`
-	InvoiceTitle           string                          `json:"invoiceTitle,omitempty"`
-	InvoiceTitleLanguage   string                          `json:"invoiceTitleLanguage,omitempty"`
-	InvoiceTitles          []domain.LocalizedInvoiceTitle  `json:"invoiceTitles,omitempty"`
-	Contacts               []legalEntityContactBody        `json:"contacts"`
-	RegisteredAt           string                          `json:"registeredAt"`
-	Representative         *legalEntityRepresentativeBody  `json:"representative,omitempty"`
-	OfficeAddress          *registeredAddressBody          `json:"officeAddress,omitempty"`
-	CorrespondenceAddress  *registeredAddressBody          `json:"correspondenceAddress,omitempty"`
-	BankAccounts           []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
-	Channels               *domain.ProfileChannels         `json:"channels,omitempty"`
-	CompanyFacts           *domain.LegalEntityCompanyFacts `json:"companyFacts,omitempty"`
-	Logo                   *domain.ProfileLogo             `json:"logo,omitempty"`
+	TenantID               string                         `json:"tenantId"`
+	LegalEntityID          string                         `json:"legalEntityId"`
+	Revision               int                            `json:"revision"`
+	Basis                  string                         `json:"basis"`
+	EffectiveFrom          string                         `json:"effectiveFrom"`
+	RegisteredAddress      registeredAddressBody          `json:"registeredAddress"`
+	TaxRegistrationNumbers []taxRegistrationNumberBody    `json:"taxRegistrationNumbers"`
+	InvoicingRegistered    bool                           `json:"invoicingRegistered"`
+	InvoiceTitle           string                         `json:"invoiceTitle,omitempty"`
+	InvoiceTitleLanguage   string                         `json:"invoiceTitleLanguage,omitempty"`
+	InvoiceTitles          []domain.LocalizedInvoiceTitle `json:"invoiceTitles,omitempty"`
+	Contacts               []legalEntityContactBody       `json:"contacts"`
+	RegisteredAt           string                         `json:"registeredAt"`
+	// RegisteredBy 是登记这一笔的操作者引用；册上没记（本格落地之前的行、受控命令登记的行）就缺席，不编一个出来。
+	RegisteredBy          string                          `json:"registeredBy,omitempty"`
+	Representative        *legalEntityRepresentativeBody  `json:"representative,omitempty"`
+	OfficeAddress         *registeredAddressBody          `json:"officeAddress,omitempty"`
+	CorrespondenceAddress *registeredAddressBody          `json:"correspondenceAddress,omitempty"`
+	BankAccounts          []domain.LegalEntityBankAccount `json:"bankAccounts,omitempty"`
+	Channels              *domain.ProfileChannels         `json:"channels,omitempty"`
+	CompanyFacts          *domain.LegalEntityCompanyFacts `json:"companyFacts,omitempty"`
+	Logo                  *domain.ProfileLogo             `json:"logo,omitempty"`
 }
 
 // city、subdivision、postalCode 三格内嵌：没填的缺席，地址照旧只有国家与各行。
@@ -158,6 +160,7 @@ func legalEntityProfileRevisionBodyOf(row ports.LegalEntityProfileRevisionRow) l
 		InvoicingRegistered:    row.HasInvoicing,
 		Contacts:               make([]legalEntityContactBody, 0, len(row.Contacts)),
 		RegisteredAt:           rfc3339(row.RegisteredAt),
+		RegisteredBy:           row.RegisteredBy,
 	}
 	for _, number := range row.TaxNumbers {
 		body.TaxRegistrationNumbers = append(body.TaxRegistrationNumbers, taxRegistrationNumberBody{CountryCode: number.CountryCode, TypeCode: number.TypeCode, Number: number.Number, ValidUntil: number.ValidUntil})

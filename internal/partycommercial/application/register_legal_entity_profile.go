@@ -72,6 +72,8 @@ type RegisterLegalEntityProfileCommand struct {
 	Invoicing     *domain.InvoicingDetails
 	Contacts      []domain.LegalEntityContact
 	Supplement    domain.LegalEntityProfileSupplement
+	// Registrant 是登记这一笔的操作者（domain.registrantMark）；受控命令没有操作者，留零值。
+	Registrant domain.OperatorSubjectReference
 }
 
 // RegisterLegalEntityProfileHandler 是法人资料的写侧编排：领域门 → 修订连续性 → 资料门（法人在册且未停用、
@@ -139,7 +141,7 @@ func (handler *RegisterLegalEntityProfileHandler) Register(
 		}
 	}
 
-	outcome, err := handler.profiles.SaveLegalEntityProfile(ctx, revision)
+	outcome, err := handler.profiles.SaveLegalEntityProfile(ctx, revision.RegisteredBy(command.Registrant))
 	if err != nil {
 		return LegalEntityProfileResult{}, fmt.Errorf("register legal entity profile: %w", err)
 	}

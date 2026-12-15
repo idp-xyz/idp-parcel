@@ -23,6 +23,8 @@ export function businessPartyRevisionTimeline(
   format: (iso: string) => string,
   /** 注册号类型码 → 类型名的查法（注册号类型目录）；不给或查不到就按码显。 */
   typeNameOf?: (country: string, typeCode: string) => string | undefined,
+  /** 「谁在什么时候登的」一句的写法（identityRevisionTimeline 的 registration）；不给只说时间。 */
+  registration?: (registeredBy: string | undefined, when: string) => string,
 ): RevisionTimelineItem[] {
   // 读口按修订号升序交回（ports.BusinessPartyRevisionHistoryRead），前一笔就是数组里的前一个。
   const previous = new Map<number, BusinessPartyRevisionRecord | null>(
@@ -34,6 +36,7 @@ export function businessPartyRevisionTimeline(
     format,
     (row) => [`名称 ${row.partyName}`, ...identificationChangeLines(previous.get(row.revision) ?? null, row, typeNameOf)].join(' · '),
     updateOrdinalLabel,
+    registration,
   );
 }
 

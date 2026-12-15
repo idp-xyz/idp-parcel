@@ -1,3 +1,5 @@
+import { useOperatorNames } from '../operator-access/use-operator-names';
+import { registrantLabel } from './registrant';
 import { useMemo, useState, type ReactNode } from 'react';
 import { isOperatorRefusal } from '../../auth/access-refusal';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@idpxyz/ui-primitives';
@@ -201,6 +203,7 @@ function RevisionDetails({
   typeNameOf?: RegistrationNumberTypeNameOf;
 }) {
   // 生效是「哪一天」，只显日期；登记时刻保留到分钟（spec 公司主体 UX「统一用语」）；完整时刻都在悬停里。
+  const operatorNames = useOperatorNames();
   return (
     <section aria-label={`${profileRevisionLabel(selected.revision)} 详情`} className="min-w-0 border-t border-idpxyz-border pt-4 md:border-l md:border-t-0 md:pl-4 md:pt-0">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -213,6 +216,7 @@ function RevisionDetails({
       <dl className="mt-3 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 type-body sm:grid-cols-2">
         <Metadata label="生效时间" value={<Instant value={selected.effectiveFrom} precision="day" />} />
         <Metadata label="登记时间" value={<Instant value={selected.registeredAt} precision="minute" />} />
+        <Metadata label="登记人" value={<span title={selected.registeredBy}>{registrantLabel(selected.registeredBy, operatorNames)}</span>} />
         <Metadata label="来源单据" value={selected.basis} wide />
       </dl>
 

@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import type { OperatorNames } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
+import { registrantLabel } from './registrant';
+import { useEffect, useMemo, useState } from 'react';
 import { useAnswer, useRetryWhenChanged } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
 import { commercialVersionReadbackEndpointNote, readCommercialVersion, readVersionOf } from './commercial-version-api';
@@ -446,7 +449,8 @@ function CustomerContractsWorkbench({
 // 客户账户册的列，与法人册同形：账户钉在一个客户参与方身份上，名称从参与方册转写；
 // 停用两件（时点 + 依据）与状态同格——停用签的快照每项必填 basis，读面若只显时点，
 // 写进去的依据就无处可见，停用签也就不能按「写签跟着读签走」落在这一页。
-const accountColumns: ListColumn<CustomerAccountRecord>[] = [
+/** 客户账户表的列；登记时间下面一行是登记这一笔的人，姓名表由表所在的组件读了传进来。 */
+const accountColumnsOf = (operatorNames: OperatorNames): ListColumn<CustomerAccountRecord>[] => [
   {
     id: 'customer-party',
     header: '客户',
@@ -498,8 +502,15 @@ const accountColumns: ListColumn<CustomerAccountRecord>[] = [
   {
     id: 'registered-at',
     header: '登记时间',
-    className: 'min-w-44 font-mono type-body leading-4',
-    render: (row) => formatInstant(row.registeredAt),
+    className: 'min-w-44 type-body leading-4',
+    render: (row) => (
+      <div>
+        <p className="font-mono">{formatInstant(row.registeredAt)}</p>
+        <p className="mt-0.5 text-idpxyz-textMuted" title={row.registeredBy}>
+          登记人 {registrantLabel(row.registeredBy, operatorNames)}
+        </p>
+      </div>
+    ),
   },
 ];
 
@@ -516,6 +527,8 @@ const accountColumns: ListColumn<CustomerAccountRecord>[] = [
  * 次序是读口的缺省序，本签不另排。不在答回来的那一页上再筛——截断之后再筛，答出的「没有」可能是假的。检索覆盖哪几格以读口为准。
  */
 function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContractsView) => void }) {
+  const operatorNames = useOperatorNames();
+  const accountColumns = useMemo(() => accountColumnsOf(operatorNames), [operatorNames]);
   const mayWrite = useMayWriteRegistry();
   const [search, setSearch] = useAddressKeyword();
   const conditions = { q: useSettledKeyword(search) };

@@ -201,10 +201,11 @@ func (repository *BusinessPartyProfiles) SaveBusinessPartyProfile(
 	contentDigest := hex.EncodeToString(digest[:])
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO party_commercial.business_party_profile_revision
-			(tenant_id, party_id, revision, basis_ref, effective_from, content_digest, snapshot)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+			(tenant_id, party_id, revision, basis_ref, effective_from, content_digest, snapshot, registered_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 ON CONFLICT DO NOTHING`,
 		document.Tenant, document.Party, document.Revision, document.Basis, document.EffectiveFrom, contentDigest, raw,
+		registrantColumn(revision.Registrant()),
 	)
 	if err != nil {
 		return ports.BusinessPartyProfileSaveOutcomeInvalid, fmt.Errorf("%s: %w", operation, err)
@@ -272,7 +273,7 @@ func (repository *BusinessPartyProfiles) ListBusinessPartyProfileRevisions(
 		return nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	rows, err := querier.Query(ctx,
-		`SELECT snapshot, recorded_at FROM party_commercial.business_party_profile_revision
+		`SELECT snapshot, recorded_at, COALESCE(registered_by, '') FROM party_commercial.business_party_profile_revision
 		  WHERE tenant_id = $1 AND party_id = $2 ORDER BY revision ASC`,
 		tenant.String(), party.String(),
 	)
@@ -284,14 +285,15 @@ func (repository *BusinessPartyProfiles) ListBusinessPartyProfileRevisions(
 	for rows.Next() {
 		var raw []byte
 		var recordedAt time.Time
-		if err := rows.Scan(&raw, &recordedAt); err != nil {
+		var registeredBy string
+		if err := rows.Scan(&raw, &recordedAt, &registeredBy); err != nil {
 			return nil, fmt.Errorf("%s: %w", operation, err)
 		}
 		revision, err := businessPartyProfileFromSnapshot(raw)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", operation, err)
 		}
-		revisions = append(revisions, ports.RecordedBusinessPartyProfileRevision{Revision: revision, RecordedAt: recordedAt})
+		revisions = append(revisions, ports.RecordedBusinessPartyProfileRevision{Revision: revision, RecordedAt: recordedAt, RegisteredBy: registeredBy})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("%s: %w", operation, err)

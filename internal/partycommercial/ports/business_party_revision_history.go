@@ -31,6 +31,8 @@ type BusinessPartyRevisionRow struct {
 	DeactivationBasis string
 	HasDeactivation   bool
 	RegisteredAt      time.Time
+	// RegisteredBy 是登记这一笔的操作者引用（domain.registrantMark）；空串即未记录——本格落地之前的行与受控命令登记的行。
+	RegisteredBy string
 	BusinessPartyIdentificationRow
 }
 

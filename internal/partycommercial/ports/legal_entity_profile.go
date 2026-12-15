@@ -88,12 +88,14 @@ type LegalEntityProfileRevisionRow struct {
 	TaxNumbers   []TaxRegistrationNumberRow
 	// HasInvoicing 为假即这笔修订没带开票资料；InvoiceTitle、InvoiceTitleLanguage 与 InvoiceTitles 只在它为真时有意义，
 	// 后两格缺席即空串、nil（ADR-0359 决定四）。
-	HasInvoicing          bool
-	InvoiceTitle          string
-	InvoiceTitleLanguage  string
-	InvoiceTitles         []domain.LocalizedInvoiceTitle
-	Contacts              []LegalEntityContactRow
-	RegisteredAt          time.Time
+	HasInvoicing         bool
+	InvoiceTitle         string
+	InvoiceTitleLanguage string
+	InvoiceTitles        []domain.LocalizedInvoiceTitle
+	Contacts             []LegalEntityContactRow
+	RegisteredAt         time.Time
+	// RegisteredBy 是登记这一笔的操作者引用（domain.registrantMark）；空串即未记录——本格落地之前的行与受控命令登记的行。
+	RegisteredBy          string
 	Representative        *LegalEntityRepresentativeRow
 	OfficeAddress         *LegalEntityAddressRow
 	CorrespondenceAddress *LegalEntityAddressRow

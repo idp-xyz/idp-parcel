@@ -1,3 +1,5 @@
+import { useOperatorNames } from '../operator-access/use-operator-names';
+import { registrantLabel } from './registrant';
 import { X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import type { PartyRelationshipRecord } from './api';
@@ -47,6 +49,8 @@ export function PartyRelationshipDetailPanel({
 }) {
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
+  // 最近这一笔是谁登的按姓名说；姓名表读不到照旧示账号标识。
+  const operatorNames = useOperatorNames();
   return (
     <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`参与方关系 ${row.relationshipId}`}>
       <div className="space-y-3 border-b border-idpxyz-border px-6 pb-3.5 pt-4">
@@ -97,6 +101,9 @@ export function PartyRelationshipDetailPanel({
           </Fact>
           <Fact inline label="登记时间">
             <Instant value={row.registeredAt} precision="minute" />
+          </Fact>
+          <Fact inline label="登记人">
+            <span title={row.registeredBy}>{registrantLabel(row.registeredBy, operatorNames)}</span>
           </Fact>
         </dl>
 

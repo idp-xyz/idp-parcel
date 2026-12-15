@@ -37,6 +37,8 @@ type BusinessPartyProfileRegistry interface {
 type RecordedBusinessPartyProfileRevision struct {
 	Revision   domain.BusinessPartyProfileRevision
 	RecordedAt time.Time
+	// RegisteredBy 是登记这一笔的操作者引用（domain.registrantMark）；空串即未记录——本格落地之前的行与受控命令登记的行。
+	RegisteredBy string
 }
 
 // BusinessPartyProfileHistoryRead 按单个往来单位交回登记册上的全部修订，按修订号升序。不在册与跨租户同形：零行、无错。

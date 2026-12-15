@@ -419,6 +419,7 @@ type PartyRelationshipRegistration struct {
 	id           RelationshipID
 	revision     int
 	relationship PartyRelationship
+	registrantMark
 }
 
 func NewPartyRelationshipRegistration(

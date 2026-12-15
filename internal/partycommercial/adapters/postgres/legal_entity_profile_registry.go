@@ -369,12 +369,13 @@ func (repository *LegalEntityProfiles) SaveLegalEntityProfile(
 		`INSERT INTO party_commercial.legal_entity_profile_revision
 			(tenant_id, legal_entity_id, revision, basis_ref, effective_from,
 			 address_country, address_lines, tax_registration_numbers, invoice_title, contacts,
-			 content_digest, snapshot, bank_accounts, invoice_titles, invoice_title_language)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+			 content_digest, snapshot, bank_accounts, invoice_titles, invoice_title_language, registered_by)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		 ON CONFLICT DO NOTHING`,
 		document.Tenant, document.LegalEntity, document.Revision, document.Basis, document.EffectiveFrom,
 		document.Address.Country, string(lines), string(taxNumbers), document.InvoiceTitle, string(contacts),
 		contentDigest, raw, bankAccounts, invoiceTitles, invoiceTitleLanguage,
+		registrantColumn(revision.Registrant()),
 	)
 	if err != nil {
 		return ports.LegalEntityProfileSaveOutcomeInvalid, fmt.Errorf("%s: %w", operation, err)
@@ -443,7 +444,7 @@ func (repository *LegalEntityProfiles) LoadLegalEntityProfileChain(
 	entity domain.LegalEntityReference,
 ) ([]domain.LegalEntityProfileRevision, error) {
 	const operation = "load legal entity profile chain"
-	documents, _, err := repository.listDocuments(ctx, operation, tenant, entity)
+	documents, _, _, err := repository.listDocuments(ctx, operation, tenant, entity)
 	if err != nil {
 		return nil, err
 	}
@@ -466,7 +467,7 @@ func (repository *LegalEntityProfiles) ListLegalEntityProfileRevisions(
 	entity domain.LegalEntityReference,
 ) ([]ports.LegalEntityProfileRevisionRow, error) {
 	const operation = "list legal entity profile revisions"
-	documents, recordedAt, err := repository.listDocuments(ctx, operation, tenant, entity)
+	documents, recordedAt, registeredBy, err := repository.listDocuments(ctx, operation, tenant, entity)
 	if err != nil {
 		return nil, err
 	}
@@ -491,6 +492,7 @@ func (repository *LegalEntityProfiles) ListLegalEntityProfileRevisions(
 			TaxNumbers:     make([]ports.TaxRegistrationNumberRow, 0, len(document.TaxNumbers)),
 			Contacts:       make([]ports.LegalEntityContactRow, 0, len(document.Contacts)),
 			RegisteredAt:   recordedAt[index],
+			RegisteredBy:   registeredBy[index],
 		}
 		for _, number := range document.TaxNumbers {
 			row.TaxNumbers = append(row.TaxNumbers, ports.TaxRegistrationNumberRow{CountryCode: number.CountryCode, TypeCode: number.TypeCode, Number: number.Number, ValidUntil: number.ValidUntil})
@@ -525,40 +527,43 @@ func (repository *LegalEntityProfiles) listDocuments(
 	operation string,
 	tenant domain.TenantID,
 	entity domain.LegalEntityReference,
-) ([][]byte, []time.Time, error) {
+) ([][]byte, []time.Time, []string, error) {
 	if tenant.String() == "" || entity.String() == "" {
-		return nil, nil, fmt.Errorf("%s: tenant and legal entity are required", operation)
+		return nil, nil, nil, fmt.Errorf("%s: tenant and legal entity are required", operation)
 	}
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", operation, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	rows, err := querier.Query(ctx,
-		`SELECT snapshot, recorded_at
+		`SELECT snapshot, recorded_at, COALESCE(registered_by, '')
 		   FROM party_commercial.legal_entity_profile_revision
 		  WHERE tenant_id = $1 AND legal_entity_id = $2
 		  ORDER BY revision`,
 		tenant.String(), entity.String(),
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", operation, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", operation, err)
 	}
 	defer rows.Close()
 	var documents [][]byte
 	var recordedAt []time.Time
+	var registeredBy []string
 	for rows.Next() {
 		var raw []byte
 		var at time.Time
-		if err := rows.Scan(&raw, &at); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", operation, err)
+		var by string
+		if err := rows.Scan(&raw, &at, &by); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: %w", operation, err)
 		}
 		documents = append(documents, raw)
 		recordedAt = append(recordedAt, at)
+		registeredBy = append(registeredBy, by)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", operation, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", operation, err)
 	}
-	return documents, recordedAt, nil
+	return documents, recordedAt, registeredBy, nil
 }
 
 // legalEntityProfileFromSnapshot 经真构造门重建一笔修订；任何一格过不了门即坏数据，上抛不吞。

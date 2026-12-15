@@ -6,6 +6,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/registrationjson"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/application"
+	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 )
 
 // 参与方关系的三个结束口（票 ps-external-mark-relations/17）：撤销 `/commercial-party-relationship-revocations`、到期
@@ -65,38 +66,44 @@ func NewSupersedePartyRelationshipEndpoint(intake PartyRelationshipSupersessionI
 
 func (intake *OperatorRegistryIntake) IntakePartyRelationshipRevocation(ctx context.Context, request *http.Request) (application.RevokePartyRelationshipCommand, error) {
 	var none application.RevokePartyRelationshipCommand
-	tenant, document, err := authenticateAndDecode[registrationjson.PartyRelationshipEndingBatchDocument](ctx, intake, request, endingBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[registrationjson.PartyRelationshipEndingBatchDocument](ctx, intake, request, endingBatchTenant)
 	if err != nil {
 		return none, err
 	}
 	if err := exactlyOneItem("revocations", len(document.Revocations), document.ItemCount()); err != nil {
 		return none, err
 	}
-	return malformedUnless(registrationjson.PartyRelationshipRevocationCommand(tenant, document.Revocations[0]))
+	return registeredBy(operator, func(command *application.RevokePartyRelationshipCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(malformedUnless(registrationjson.PartyRelationshipRevocationCommand(operator.Tenant, document.Revocations[0])))
 }
 
 func (intake *OperatorRegistryIntake) IntakePartyRelationshipExpiration(ctx context.Context, request *http.Request) (application.ExpirePartyRelationshipCommand, error) {
 	var none application.ExpirePartyRelationshipCommand
-	tenant, document, err := authenticateAndDecode[registrationjson.PartyRelationshipEndingBatchDocument](ctx, intake, request, endingBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[registrationjson.PartyRelationshipEndingBatchDocument](ctx, intake, request, endingBatchTenant)
 	if err != nil {
 		return none, err
 	}
 	if err := exactlyOneItem("expirations", len(document.Expirations), document.ItemCount()); err != nil {
 		return none, err
 	}
-	return malformedUnless(registrationjson.PartyRelationshipExpirationCommand(tenant, document.Expirations[0]))
+	return registeredBy(operator, func(command *application.ExpirePartyRelationshipCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(malformedUnless(registrationjson.PartyRelationshipExpirationCommand(operator.Tenant, document.Expirations[0])))
 }
 
 func (intake *OperatorRegistryIntake) IntakePartyRelationshipSupersession(ctx context.Context, request *http.Request) (application.SupersedePartyRelationshipCommand, error) {
 	var none application.SupersedePartyRelationshipCommand
-	tenant, document, err := authenticateAndDecode[registrationjson.PartyRelationshipEndingBatchDocument](ctx, intake, request, endingBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[registrationjson.PartyRelationshipEndingBatchDocument](ctx, intake, request, endingBatchTenant)
 	if err != nil {
 		return none, err
 	}
 	if err := exactlyOneItem("supersessions", len(document.Supersessions), document.ItemCount()); err != nil {
 		return none, err
 	}
-	return malformedUnless(registrationjson.PartyRelationshipSupersessionCommand(tenant, document.Supersessions[0]))
+	return registeredBy(operator, func(command *application.SupersedePartyRelationshipCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(malformedUnless(registrationjson.PartyRelationshipSupersessionCommand(operator.Tenant, document.Supersessions[0])))
 }
 
 func endingBatchTenant(document registrationjson.PartyRelationshipEndingBatchDocument) []byte {

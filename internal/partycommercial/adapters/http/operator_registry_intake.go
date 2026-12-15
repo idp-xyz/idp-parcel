@@ -196,81 +196,95 @@ func (intake *OperatorRegistryIntake) IntakeSameStartRetirement(ctx context.Cont
 // 不再过 malformedUnless——再包一层，答复的 detail 里会多出一遍哨兵原句。
 
 func (intake *OperatorRegistryIntake) IntakeBusinessPartyRegistration(ctx context.Context, request *http.Request) (application.RegisterBusinessPartyCommand, error) {
-	tenant, document, err := authenticateAndDecode[partyIdentityBatchDocument](ctx, intake, request, partyIdentityBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[partyIdentityBatchDocument](ctx, intake, request, partyIdentityBatchTenant)
 	if err != nil {
 		return application.RegisterBusinessPartyCommand{}, err
 	}
 	if err := document.exactlyOne("businessParties", len(document.BusinessParties)); err != nil {
 		return application.RegisterBusinessPartyCommand{}, err
 	}
-	return document.BusinessParties[0].command(tenant)
+	return registeredBy(operator, func(command *application.RegisterBusinessPartyCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(document.BusinessParties[0].command(operator.Tenant))
 }
 
 func (intake *OperatorRegistryIntake) IntakeLegalEntityRegistration(ctx context.Context, request *http.Request) (application.RegisterLegalEntityCommand, error) {
-	tenant, document, err := authenticateAndDecode[partyIdentityBatchDocument](ctx, intake, request, partyIdentityBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[partyIdentityBatchDocument](ctx, intake, request, partyIdentityBatchTenant)
 	if err != nil {
 		return application.RegisterLegalEntityCommand{}, err
 	}
 	if err := document.exactlyOne("legalEntities", len(document.LegalEntities)); err != nil {
 		return application.RegisterLegalEntityCommand{}, err
 	}
-	return document.LegalEntities[0].command(tenant)
+	return registeredBy(operator, func(command *application.RegisterLegalEntityCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(document.LegalEntities[0].command(operator.Tenant))
 }
 
 func (intake *OperatorRegistryIntake) IntakeCustomerAccountRegistration(ctx context.Context, request *http.Request) (application.RegisterCustomerAccountCommand, error) {
-	tenant, document, err := authenticateAndDecode[partyIdentityBatchDocument](ctx, intake, request, partyIdentityBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[partyIdentityBatchDocument](ctx, intake, request, partyIdentityBatchTenant)
 	if err != nil {
 		return application.RegisterCustomerAccountCommand{}, err
 	}
 	if err := document.exactlyOne("customerAccounts", len(document.CustomerAccounts)); err != nil {
 		return application.RegisterCustomerAccountCommand{}, err
 	}
-	return document.CustomerAccounts[0].command(tenant)
+	return registeredBy(operator, func(command *application.RegisterCustomerAccountCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(document.CustomerAccounts[0].command(operator.Tenant))
 }
 
 func (intake *OperatorRegistryIntake) IntakePartyRelationshipRegistration(ctx context.Context, request *http.Request) (application.RegisterPartyRelationshipCommand, error) {
-	tenant, document, err := authenticateAndDecode[partyIdentityBatchDocument](ctx, intake, request, partyIdentityBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[partyIdentityBatchDocument](ctx, intake, request, partyIdentityBatchTenant)
 	if err != nil {
 		return application.RegisterPartyRelationshipCommand{}, err
 	}
 	if err := document.exactlyOne("relationships", len(document.Relationships)); err != nil {
 		return application.RegisterPartyRelationshipCommand{}, err
 	}
-	return document.Relationships[0].command(tenant)
+	return registeredBy(operator, func(command *application.RegisterPartyRelationshipCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(document.Relationships[0].command(operator.Tenant))
 }
 
 func (intake *OperatorRegistryIntake) IntakePartyIdentityDeactivation(ctx context.Context, request *http.Request) (application.DeactivatePartyIdentityCommand, error) {
-	tenant, document, err := authenticateAndDecode[deactivationBatchDocument](ctx, intake, request, deactivationBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[deactivationBatchDocument](ctx, intake, request, deactivationBatchTenant)
 	if err != nil {
 		return application.DeactivatePartyIdentityCommand{}, err
 	}
 	if err := exactlyOneItem("deactivations", len(document.Deactivations), len(document.Deactivations)); err != nil {
 		return application.DeactivatePartyIdentityCommand{}, err
 	}
-	return document.Deactivations[0].command(tenant)
+	return registeredBy(operator, func(command *application.DeactivatePartyIdentityCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(document.Deactivations[0].command(operator.Tenant))
 }
 
 func (intake *OperatorRegistryIntake) IntakeLegalEntityProfileRegistration(ctx context.Context, request *http.Request) (application.RegisterLegalEntityProfileCommand, error) {
-	tenant, document, err := authenticateAndDecode[legalEntityProfileBatchDocument](ctx, intake, request, legalEntityProfileBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[legalEntityProfileBatchDocument](ctx, intake, request, legalEntityProfileBatchTenant)
 	if err != nil {
 		return application.RegisterLegalEntityProfileCommand{}, err
 	}
 	if err := exactlyOneItem("profiles", len(document.Profiles), len(document.Profiles)); err != nil {
 		return application.RegisterLegalEntityProfileCommand{}, err
 	}
-	return document.Profiles[0].command(tenant)
+	return registeredBy(operator, func(command *application.RegisterLegalEntityProfileCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(document.Profiles[0].command(operator.Tenant))
 }
 
 // IntakeBusinessPartyProfileRegistration 译参与方资料登记口的一项（ADR-0369），判据同法人资料口。
 func (intake *OperatorRegistryIntake) IntakeBusinessPartyProfileRegistration(ctx context.Context, request *http.Request) (application.RegisterBusinessPartyProfileCommand, error) {
-	tenant, document, err := authenticateAndDecode[businessPartyProfileBatchDocument](ctx, intake, request, businessPartyProfileBatchTenant)
+	operator, document, err := authenticateOperatorAndDecode[businessPartyProfileBatchDocument](ctx, intake, request, businessPartyProfileBatchTenant)
 	if err != nil {
 		return application.RegisterBusinessPartyProfileCommand{}, err
 	}
 	if err := exactlyOneItem("profiles", len(document.Profiles), len(document.Profiles)); err != nil {
 		return application.RegisterBusinessPartyProfileCommand{}, err
 	}
-	return document.Profiles[0].command(tenant)
+	return registeredBy(operator, func(command *application.RegisterBusinessPartyProfileCommand, registrant domain.OperatorSubjectReference) {
+		command.Registrant = registrant
+	})(document.Profiles[0].command(operator.Tenant))
 }
 
 // authenticateAndDecode 是各口共用的前半段：先认证，再以封闭形状解外壳（decodeClosedDocument），再执行自报租户那道拒
@@ -281,19 +295,42 @@ func authenticateAndDecode[Document any](
 	request *http.Request,
 	selfReportedTenant func(Document) []byte,
 ) (domain.TenantID, Document, error) {
+	operator, document, err := authenticateOperatorAndDecode(ctx, intake, request, selfReportedTenant)
+	return operator.Tenant, document, err
+}
+
+// authenticateOperatorAndDecode 与 authenticateAndDecode 是同一个前半段，多交回认证出的操作者：往来单位各册的登记口要把
+// 登记人记到行上（domain.registrantMark）。登记人只取认证结果，请求体里没有这一格——自报的登记人与自报的租户是同一类东西。
+func authenticateOperatorAndDecode[Document any](
+	ctx context.Context,
+	intake *OperatorRegistryIntake,
+	request *http.Request,
+	selfReportedTenant func(Document) []byte,
+) (OperatorIdentity, Document, error) {
 	var none Document
 	operator, err := intake.authenticate(ctx, request)
 	if err != nil {
-		return domain.TenantID{}, none, err
+		return OperatorIdentity{}, none, err
 	}
 	document, err := decodeClosedDocument[Document](request)
 	if err != nil {
-		return domain.TenantID{}, none, err
+		return OperatorIdentity{}, none, err
 	}
 	if err := refuseSelfReportedTenant(selfReportedTenant(document)); err != nil {
-		return domain.TenantID{}, none, err
+		return OperatorIdentity{}, none, err
 	}
-	return operator.Tenant, document, nil
+	return operator, document, nil
+}
+
+// registeredBy 把认证出的操作者标到译好的命令上；译不成的命令原样交回它的错。
+func registeredBy[Command any](operator OperatorIdentity, mark func(*Command, domain.OperatorSubjectReference)) func(Command, error) (Command, error) {
+	return func(command Command, err error) (Command, error) {
+		if err != nil {
+			return command, err
+		}
+		mark(&command, operator.Operator.Reference())
+		return command, nil
+	}
 }
 
 // authenticate 是各口的第一步：令牌不过的请求，请求体一个字节都不读。

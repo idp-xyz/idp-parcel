@@ -92,3 +92,15 @@ test('空修订链交回空项，注释句分得开「没有」与「没问到�
   // 参与方只有一条修订轴，不跟着法人册点名「身份修订」（票 group-legal-entities-uiux/01 只给法人册加名）。
   equal(/身份修订/.test(businessPartyRevisionHistoryNote(2)), false);
 });
+
+// Covers: 页面把「谁在什么时候登的」的写法交进来时，每笔的时间一格带上登记人；不交就只说时间（上面各条）。
+test('时间一格按交进来的写法带上登记人', () => {
+  const items = businessPartyRevisionTimeline(
+    [{ ...chain[0], registeredBy: 'https://issuer.example.invalid#SYN-OPERATOR-01' }, chain[1]],
+    tagged,
+    undefined,
+    (registeredBy, when) => `${registeredBy ?? '未记录'}@${when}`,
+  );
+  equal(items[0].timestamp.startsWith('https://issuer.example.invalid#SYN-OPERATOR-01@'), true);
+  equal(items[1].timestamp.startsWith('未记录@'), true);
+});

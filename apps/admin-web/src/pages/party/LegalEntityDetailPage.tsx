@@ -1,3 +1,4 @@
+import { registrationLine } from './registrant';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useWithdrawMissingObject } from '../my-work/use-missing-object';
 import { FileText } from 'lucide-react';
@@ -68,7 +69,8 @@ export function legalEntityRevisionHistoryOf(
     endpoint: 'GET /commercial-group-legal-entities/{legalEntityId}/revisions',
     load: listLegalEntityRevisions,
     echoedSubjectId: (body) => body.legalEntityId,
-    timelineOf: (body) => legalEntityRevisionTimeline(body.revisions, formatInstant, typeNameOf),
+    timelineOf: (body, names) =>
+      legalEntityRevisionTimeline(body.revisions, formatInstant, typeNameOf, (by, when) => registrationLine(by, when, names)),
     noteOf: revisionHistoryNote,
     // 与签上的「登记记录」计数同键（legal-entity-reads.ts）：签上先有数，点进签里不再问。
     answerKey: (legalEntityId, version) => legalEntityReadKey('identityRevisions', legalEntityId, version),

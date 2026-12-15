@@ -33,6 +33,8 @@ type CustomerAccountRow struct {
 	DeactivationBasis string
 	HasDeactivation   bool
 	RegisteredAt      time.Time
+	// RegisteredBy 是登记这一笔的操作者引用（domain.registrantMark）；空串即未记录——本格落地之前的行与受控命令登记的行。
+	RegisteredBy string
 }
 
 // CustomerAccountCatalogueRead 是货主客户账户目录的伴生列表读端口（ADR-0077）：管理台

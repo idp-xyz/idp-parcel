@@ -176,6 +176,7 @@ type BusinessPartyRegistration struct {
 	correction    IdentityBasisReference
 	hasCorrection bool
 	references    []ExternalReference
+	registrantMark
 }
 
 func NewBusinessPartyRegistration(
@@ -208,6 +209,8 @@ func (registration BusinessPartyRegistration) Deactivate(
 	}
 	registration.revision++
 	registration.lifecycle = deactivated
+	// 停用这一笔是谁登的由登记它的用例另标，不沿用上一笔的。
+	registration.registrantMark = registrantMark{}
 	registration.correction = IdentityBasisReference{}
 	registration.hasCorrection = false
 	registration.references = registration.ExternalReferences()
@@ -244,6 +247,7 @@ type LegalEntityRegistration struct {
 	hasIdentity   bool
 	correction    IdentityBasisReference
 	hasCorrection bool
+	registrantMark
 }
 
 func NewLegalEntityRegistration(
@@ -303,6 +307,8 @@ func (registration LegalEntityRegistration) Deactivate(
 	}
 	registration.revision++
 	registration.lifecycle = deactivated
+	// 停用这一笔是谁登的由登记它的用例另标，不沿用上一笔的。
+	registration.registrantMark = registrantMark{}
 	registration.correction = IdentityBasisReference{}
 	registration.hasCorrection = false
 	return registration, nil
@@ -341,6 +347,7 @@ type CustomerAccountRegistration struct {
 	revision  int
 	basis     IdentityBasisReference
 	lifecycle IdentityLifecycle
+	registrantMark
 }
 
 func NewCustomerAccountRegistration(
@@ -371,6 +378,8 @@ func (registration CustomerAccountRegistration) Deactivate(
 	}
 	registration.revision++
 	registration.lifecycle = deactivated
+	// 停用这一笔是谁登的由登记它的用例另标，不沿用上一笔的。
+	registration.registrantMark = registrantMark{}
 	return registration, nil
 }
 

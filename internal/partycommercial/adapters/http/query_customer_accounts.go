@@ -115,6 +115,8 @@ type customerAccountBody struct {
 	DeactivatedAt          string `json:"deactivatedAt,omitempty"`
 	DeactivationBasis      string `json:"deactivationBasis,omitempty"`
 	RegisteredAt           string `json:"registeredAt"`
+	// RegisteredBy 是登记这一笔的操作者引用；册上没记（本格落地之前的行、受控命令登记的行）就缺席，不编一个出来。
+	RegisteredBy string `json:"registeredBy,omitempty"`
 }
 
 func customerAccountBodyOf(row ports.CustomerAccountRow) customerAccountBody {
@@ -128,6 +130,7 @@ func customerAccountBodyOf(row ports.CustomerAccountRow) customerAccountBody {
 		Basis:                  row.Basis,
 		EffectiveFrom:          rfc3339(row.EffectiveFrom),
 		RegisteredAt:           rfc3339(row.RegisteredAt),
+		RegisteredBy:           row.RegisteredBy,
 	}
 	if row.HasPartyName {
 		body.CustomerPartyName = row.CustomerPartyName

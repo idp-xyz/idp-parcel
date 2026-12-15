@@ -40,6 +40,7 @@ export interface IdentityRevisionRecord {
   deactivatedAt?: string;
   deactivationBasis?: string;
   registeredAt: string;
+  registeredBy?: string;
 }
 
 /**
@@ -54,12 +55,16 @@ export interface IdentityRevisionRecord {
  *
  * `revisionLabel` 是标题里修订号的写法，缺省裸 rN。法人册另有资料修订一条轴，传进来的写法带轴名；条目 id
  * 只作键，不跟着变。
+ *
+ * `registration` 把「谁在什么时候登的」写成一句（registrant.ts 的 registrationLine，页面带着操作者姓名表传进来）；
+ * 不给就只说时间。
  */
 export function identityRevisionTimeline<Row extends IdentityRevisionRecord>(
   revisions: readonly Row[],
   format: InstantFormatter,
   content: (row: Row) => string,
   revisionLabel: (revision: number) => string = (revision) => `r${revision}`,
+  registration: (registeredBy: string | undefined, when: string) => string = (_registeredBy, when) => `登记于 ${when}`,
 ): RevisionTimelineItem[] {
   return revisions.map((row) => {
     const deactivated = row.deactivatedAt !== undefined;
@@ -75,7 +80,7 @@ export function identityRevisionTimeline<Row extends IdentityRevisionRecord>(
       id: `r${row.revision}`,
       title: deactivated ? `${label} · 已停用` : label,
       description,
-      timestamp: `登记于 ${format(row.registeredAt, { precision: 'minute' })}`,
+      timestamp: registration(row.registeredBy, format(row.registeredAt, { precision: 'minute' })),
       variant: deactivated ? 'warning' : 'default',
     };
   });

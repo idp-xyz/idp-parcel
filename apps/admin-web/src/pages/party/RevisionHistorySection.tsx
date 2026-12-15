@@ -1,3 +1,5 @@
+import type { OperatorNames } from '../operator-access/operator-names';
+import { useOperatorNames } from '../operator-access/use-operator-names';
 import { Button, Timeline } from '@idpxyz/ui-primitives';
 import { isOperatorRefusal } from '../../auth/access-refusal';
 import { OperatorRefusalNote, SectionError, TechnicalDetails, httpRows } from '../../components/states';
@@ -34,7 +36,7 @@ export interface RevisionHistoryRegister<Body> {
   /** 答案顶层回显的标识——与所问不符即丢弃。 */
   echoedSubjectId: (body: Body) => string;
   /** 判读成时间线条目（在 *-revisions.ts）。 */
-  timelineOf: (body: Body) => RevisionTimelineItem[];
+  timelineOf: (body: Body, names: OperatorNames) => RevisionTimelineItem[];
   /** 条数注释句（在 *-revisions.ts）。 */
   noteOf: (count: number) => string;
 }
@@ -76,6 +78,8 @@ export function RevisionHistorySection<Body>({
 }) {
   const { answer, retry } = useAnswer(register.answerKey(subjectId, version ?? String(revision)), () => register.load(subjectId));
   const note = 'mt-1 type-body text-idpxyz-breadcrumb';
+  // 每一笔的登记人按姓名说；姓名表读不到就是空表，照旧示账号标识（use-operator-names.ts）。
+  const names = useOperatorNames();
 
   if (answer === null) return <RevisionTimelineSkeleton />;
   if (answer.kind === 'unconfigured') {
@@ -123,7 +127,7 @@ export function RevisionHistorySection<Body>({
     );
   }
 
-  const items = register.timelineOf(answer.body);
+  const items = register.timelineOf(answer.body, names);
   return (
     <>
       <p className={note}>{register.noteOf(items.length)}</p>
