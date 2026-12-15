@@ -299,11 +299,11 @@ function otherLanguageNameChanges(
 export const serviceCategoriesGroup = '服务类型';
 
 /** 服务类型的改动，勾上或去掉的每一项一行；没动的不列——它是一组勾选，不是逐格的内容。 */
-function serviceCategoryChanges(before: readonly string[], after: readonly string[]): ProfileFieldChange[] {
+function serviceCategoryChanges(before: readonly string[], after: readonly string[], withUnchanged = false): ProfileFieldChange[] {
   const was = new Set(before);
   const now = new Set(after);
-  return orderedServiceCategories([...before, ...after])
-    .filter((code) => was.has(code) !== now.has(code))
+  return orderedServiceCategories([...new Set([...before, ...after])])
+    .filter((code) => withUnchanged || was.has(code) !== now.has(code))
     .map((code): ProfileFieldChange => ({
       id: `service-category-${code}`,
       group: serviceCategoriesGroup,
@@ -312,8 +312,68 @@ function serviceCategoryChanges(before: readonly string[], after: readonly strin
       field: labelOf(partyServiceCategoryLabels, code),
       before: was.has(code) ? '已勾选' : '',
       after: now.has(code) ? '已勾选' : '',
-      kind: now.has(code) ? 'added' : 'removed',
+      kind: was.has(code) === now.has(code) ? 'unchanged' : now.has(code) ? 'added' : 'removed',
     }));
+}
+
+// 法人资料才有的两组：往来单位的资料没有这几格，借来的比较里它们两边恒为空。
+const legalEntityOnlyGroups = new Set(['公司概况', '代表人信息']);
+const blankProfileContent: LegalEntityProfileContent = {
+  revision: 0,
+  basis: '',
+  effectiveFrom: '',
+  registeredAddress: { country: '', lines: [] },
+  taxRegistrationNumbers: [],
+  invoicingRegistered: false,
+  contacts: [],
+};
+
+/**
+ * 「资料版本」里一版相对它前一版改了什么，也是这一版的全部内容：两边都空着的项不列（那一项这两版都没登），没变的项留着、
+ * 标未变化——页面缺省只显有变化的，要看全貌就连没变的一起显。before 缺席即头一版，与一份空白资料比，登了的项都是新增；
+ * 「开票资料」那一格两边都有字（未登记 / 已登记），头一版没登开票时不列它，登了的照新增列、不带「未登记」那半句。
+ * 排法同保存前的核对（businessPartyProfileComparisonOf）：服务类型、其他语言名称在前，内容各格借法人资料的比较。
+ */
+export function businessPartyProfileRevisionChangesOf(
+  before: BusinessPartyProfileRevisionRecord | undefined,
+  after: BusinessPartyProfileRevisionRecord,
+  typeNameOf?: RegistrationNumberTypeNameOf,
+): ProfileComparison {
+  const comparison = compareLegalEntityProfiles(
+    before ? businessPartyProfileContentOf(before) : blankProfileContent,
+    businessPartyProfileContentOf(after),
+    typeNameOf,
+  );
+  const fields = [
+    ...serviceCategoryChanges(before?.serviceCategories ?? [], after.serviceCategories ?? [], true),
+    ...otherLanguageNameChanges(before?.names ?? [], after.names ?? []),
+    ...comparison.fields.filter((field) => !legalEntityOnlyGroups.has(field.group)),
+  ].filter((field) => field.before !== '' || field.after !== '');
+  if (before) return { ...comparison, fields };
+  return {
+    ...comparison,
+    fields: fields
+      .filter((field) => field.kind !== 'unchanged')
+      .map((field): ProfileFieldChange => ({ ...field, before: '', kind: 'added' })),
+  };
+}
+
+/** 版本行上的那句提要：头一版说首次登记，其余说改了几项；一项没改的也说出来——那一版只换了来源单据或生效时间。 */
+export function businessPartyProfileRevisionSummaryOf(first: boolean, comparison: ProfileComparison): string {
+  if (first) return '首次登记';
+  const changed = comparison.fields.filter((field) => field.kind !== 'unchanged').length;
+  return changed === 0 ? '内容与上一版相同' : `改了 ${changed} 项`;
+}
+
+/** 比较里的项按组收拢，组照头一次出现的次序：页面一组一个小标题，「已勾选」「邮箱」这类项才读得出说的是哪一块。 */
+export function profileChangesByGroup(fields: readonly ProfileFieldChange[]): { group: string; fields: ProfileFieldChange[] }[] {
+  const groups: { group: string; fields: ProfileFieldChange[] }[] = [];
+  for (const field of fields) {
+    const found = groups.find((entry) => entry.group === field.group);
+    if (found) found.fields.push(field);
+    else groups.push({ group: field.group, fields: [field] });
+  }
+  return groups;
 }
 
 /**

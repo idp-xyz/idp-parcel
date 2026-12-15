@@ -134,7 +134,23 @@ type businessPartyBody struct {
 	// ServiceCategories 是此刻生效的那一版资料上登的服务类型；没登是空数组，不缺席。
 	ServiceCategories  []string               `json:"serviceCategories"`
 	RelationshipCounts relationshipCountsBody `json:"relationshipCounts"`
+	// LeadContact 只在生效的资料上登了联系人时在场；ContactCount 是那一版一共登了几位，没登是 0。
+	LeadContact  *leadContactBody `json:"leadContact,omitempty"`
+	ContactCount int              `json:"contactCount"`
+	// HeldToward 是它担任角色所面对的各方：parties 是家数，names 至多头几家的名称，总是数组。
+	HeldToward relationshipCounterpartiesBody `json:"heldToward"`
 	businessPartyIdentificationBody
+}
+
+type leadContactBody struct {
+	Name  string `json:"name"`
+	Phone string `json:"phone,omitempty"`
+	Email string `json:"email,omitempty"`
+}
+
+type relationshipCounterpartiesBody struct {
+	Parties int      `json:"parties"`
+	Names   []string `json:"names"`
 }
 
 type relationshipCountsBody struct {
@@ -173,6 +189,11 @@ func businessPartyBodyOf(row ports.BusinessPartyRow) businessPartyBody {
 		body.DeactivatedAt = rfc3339(row.DeactivatedAt)
 		body.DeactivationBasis = row.DeactivationBasis
 	}
+	body.ContactCount = row.ContactCount
+	if row.HasLeadContact {
+		body.LeadContact = &leadContactBody{Name: row.LeadContact.Name, Phone: row.LeadContact.Phone, Email: row.LeadContact.Email}
+	}
+	body.HeldToward = relationshipCounterpartiesBody{Parties: row.HeldToward.Parties, Names: append([]string{}, row.HeldToward.Names...)}
 	body.businessPartyIdentificationBody = businessPartyIdentificationBodyOf(row.BusinessPartyIdentificationRow)
 	return body
 }

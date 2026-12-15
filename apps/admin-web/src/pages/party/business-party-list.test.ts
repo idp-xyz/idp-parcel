@@ -27,14 +27,14 @@ function record(categories: string[]): Pick<BusinessPartyRecord, 'categories'> {
 }
 
 // Covers: 检索词、状态、类型与排序编成一问——「全部」即那一维缺席，登记时间新→旧是读口的缺省序、不写进查询串（不带条件的第一页
-// 是裸路径）；生效时间两向都下推；名称列与认不得的列不在读口的可排维里，按缺省序问，不带 sort。
+// 是裸路径）；登记时间正向下推；名称列、已撤下的生效时间列与认不得的列不在可排的列里，按缺省序问，不带 sort。
 test('businessPartyListConditions 按读口声明的维下推', () => {
   equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', defaultBusinessPartySort)), '');
   equal(
-    catalogueConditionsQuery(businessPartyListConditions(' 承运 ', 'DEACTIVATED', 'ALL', { key: 'effective-from', dir: 1 })),
-    'sort=effectiveFrom&status=DEACTIVATED&q=%E6%89%BF%E8%BF%90',
+    catalogueConditionsQuery(businessPartyListConditions(' 承运 ', 'DEACTIVATED', 'ALL', { key: 'registered-at', dir: 1 })),
+    'sort=registeredAt&status=DEACTIVATED&q=%E6%89%BF%E8%BF%90',
   );
-  equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', { key: 'effective-from', dir: -1 })), 'sort=-effectiveFrom');
+  equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', { key: 'effective-from', dir: -1 })), '');
   equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', { key: 'registered-at', dir: 1 })), 'sort=registeredAt');
   equal(catalogueConditionsQuery(businessPartyListConditions('', 'ALL', 'ALL', { key: 'party-name', dir: 1 })), '');
   equal(catalogueConditionsQuery(businessPartyListConditions('', 'REGISTERED', 'ALL', { key: 'no-such-column', dir: 1 })), 'status=REGISTERED');

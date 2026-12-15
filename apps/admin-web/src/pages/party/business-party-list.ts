@@ -127,7 +127,6 @@ export function businessPartyCategoryOf(type: Exclude<BusinessPartyTypeFilter, '
 
 /** 表头可排的列 → 读口声明的可排维。名称列不可排：读口不按名称排。 */
 export const businessPartySortColumns: CatalogueSortColumns = {
-  'effective-from': 'effectiveFrom',
   'registered-at': 'registeredAt',
 };
 

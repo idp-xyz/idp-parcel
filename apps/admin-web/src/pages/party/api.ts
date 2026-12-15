@@ -734,6 +734,14 @@ export interface BusinessPartyRecord extends BusinessPartyIdentificationRecord {
   serviceCategories: string[];
   /** 它名下的关系段数，作为持有方（它担任角色）与作为相对方各记；只是行数，不带判断。 */
   relationshipCounts: { asHolder: PartyRelationshipTallyRecord; asCounterparty: PartyRelationshipTallyRecord };
+  /**
+   * 此刻生效的那一版资料上的联系人里摆给名录的那一位：有人被标为主要联系人就是那一位，否则是登记次序的头一位；没登联系人
+   * 即缺席。contactCount 是那一版一共登了几位。
+   */
+  leadContact?: { name: string; phone?: string; email?: string };
+  contactCount: number;
+  /** 它担任角色所面对的各方（在用关系的相对方去重）：parties 是家数，names 至多带头几家的名称，按名称排。 */
+  heldToward: { parties: number; names: string[] };
 }
 
 export interface BusinessPartyListResponseBody {

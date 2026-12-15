@@ -66,6 +66,8 @@ export function statusCountsOf(conditioned: FacetCounts | null): (value: string)
 export interface PartyRelationshipCell {
   count: number;
   candidates: number;
+  /** 「对谁」那一句；它只当相对方（别人对它担任角色）时没有这一句，是 null。 */
+  toward: string | null;
 }
 
 /**
@@ -75,9 +77,33 @@ export interface PartyRelationshipCell {
  * 此前不是我方公司的只数它担任角色的那一侧（票 business-party-redesign/15 改）：那是为了迁就类型列的旧词「暂无合作关系」——
  * 只当相对方的单位类型写着「暂无」，这一格就也得空着。类型列改说「未担任角色」之后两格各说各的，不必再少数一侧。
  */
-export function partyRelationshipCellOf(row: Pick<BusinessPartyRecord, 'relationshipCounts'>): PartyRelationshipCell | null {
+export function partyRelationshipCellOf(row: Pick<BusinessPartyRecord, 'relationshipCounts' | 'heldToward'>): PartyRelationshipCell | null {
   const { live, candidates } = partyLiveRelationshipsOf(row);
-  return live === 0 ? null : { count: live, candidates };
+  return live === 0 ? null : { count: live, candidates, toward: partyHeldTowardText(row.heldToward) };
+}
+
+/**
+ * 「合作关系」一格的头一行：这家单位是对谁担任角色。段数说不出这一点——两家我方公司的租户里，「1 段」是对深圳还是对上海，
+ * 要点开才知道。一家就写它的名称，多家写头一家加家数（名称按读口给的次序，读口按名称排）。
+ */
+export function partyHeldTowardText(toward: BusinessPartyRecord['heldToward']): string | null {
+  if (toward.parties === 0 || toward.names.length === 0) return null;
+  return toward.parties === 1 ? `对 ${toward.names[0]}` : `对 ${toward.names[0]} 等 ${toward.parties} 家`;
+}
+
+export interface PartyContactCell {
+  name: string;
+  /** 找到这个人的那一样：电话优先，没有电话是邮箱，都没登是空串。 */
+  reach: string;
+  /** 除这一位之外还登了几位。 */
+  others: number;
+}
+
+/** 列表「联系人」一格：读口在行上答的那一位，电话优先于邮箱（名录上找人多半是为了打电话）。没登联系人交 null。 */
+export function partyContactCellOf(row: Pick<BusinessPartyRecord, 'leadContact' | 'contactCount'>): PartyContactCell | null {
+  const contact = row.leadContact;
+  if (!contact) return null;
+  return { name: contact.name, reach: contact.phone ?? contact.email ?? '', others: Math.max(row.contactCount - 1, 0) };
 }
 
 /**

@@ -757,9 +757,12 @@ export function BusinessPartyPanelVersions({
   mayUpdateProfile,
   takesRevisions,
   onUpdateProfile,
+  registrationCountry,
 }: {
   partyId: string;
   profiles: AnswerQuery<BusinessPartyProfileRevisionListResponseBody>;
+  /** 往来单位登记的注册国家，交给 BusinessPartyProfileVersions 查监管登记号的类型名。 */
+  registrationCountry?: string;
   /** 「更新资料」的入口摆不摆：有写授予、这家单位还收新的一版资料。 */
   mayUpdateProfile: boolean;
   /** 这家单位还收不收新的一版资料（identity-write-entries.ts 的 identityTakesRevisions）：不收时空着的资料换一句说明。 */
@@ -781,7 +784,7 @@ export function BusinessPartyPanelVersions({
   }
   return (
     <div className="rounded-md bg-idpxyz-bg">
-      <BusinessPartyProfileVersions partyId={partyId} query={profiles} takesRevisions={takesRevisions} />
+      <BusinessPartyProfileVersions partyId={partyId} query={profiles} takesRevisions={takesRevisions} registrationCountry={registrationCountry} />
     </div>
   );
 }

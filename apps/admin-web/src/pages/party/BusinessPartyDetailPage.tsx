@@ -536,6 +536,7 @@ export function BusinessPartyDetailPage({
                         <div>
                           <BusinessPartyPanelVersions
                             partyId={row.partyId}
+                            registrationCountry={row.identityLayerRegistered ? row.registrationCountry : undefined}
                             profiles={profiles}
                             mayUpdateProfile={writable && takesRevisions}
                             takesRevisions={takesRevisions}

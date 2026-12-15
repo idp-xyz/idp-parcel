@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FileText, Landmark, MapPin, Receipt, Truck } from 'lucide-react';
+import { ChevronRight, FileText, Landmark, MapPin, Receipt, Truck } from 'lucide-react';
 import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { RegistrationAnswerNote } from '../../components/registration';
@@ -24,6 +24,9 @@ import {
   businessPartyProfileDraftBasedOn,
   businessPartyProfileLocalProblems,
   businessPartyProfileMissingFields,
+  businessPartyProfileRevisionChangesOf,
+  businessPartyProfileRevisionSummaryOf,
+  profileChangesByGroup,
   businessPartyProfilePayloadOf,
   businessPartyProfileStateOf,
   businessPartyProfileUpdateBasisOf,
@@ -49,7 +52,7 @@ import {
 } from './LegalEntityProfileReadout';
 import type { RegistrationNumberTypeNameOf } from './legal-entity-identity';
 import { invoiceTitleRowsOf, languageTagLabel, problemsWithMissing } from './legal-entity-profile';
-import { ChangePreview, LiveChanges, scrollToField, useTypeNameOf } from './legal-entity-profile-form-parts';
+import { ChangePreview, ChangeRow, LiveChanges, changeLabelOf, scrollToField, useTypeNameOf } from './legal-entity-profile-form-parts';
 import { CopyAside, RefText } from './detail-primitives';
 import { AdvancedGroup, FormGroup, RevisionField, WallTimeField, useRegistrationForm } from './party-registration-fields';
 import { partyAnswersDomain } from './party-writes';
@@ -274,38 +277,123 @@ export function BusinessPartyTaxAndInvoicing({
   );
 }
 
-/** 「资料版本」分区：全部已登记的版本，从新到旧；此刻有效的那一版标「当前」，未到生效时间的标「未生效」。 */
+/**
+ * 「资料版本」分区：全部已登记的版本，从新到旧；此刻有效的那一版标「当前」，未到生效时间的标「未生效」。每一行点开看这一版
+ * 相对前一版改了什么（businessPartyProfileRevisionChangesOf），头一版点开是它登了的全部内容；缺省开着最新的一版——人来这一签
+ * 多半是想知道最近一次改了什么。一次只开一版：两版同时开着，各自那张表说的「上一版」不是同一版，容易看串。
+ */
 export function BusinessPartyProfileVersions({
   partyId,
   query,
   takesRevisions,
   onUpdate,
+  registrationCountry,
 }: {
   partyId: string;
   query: AnswerQuery<BusinessPartyProfileRevisionListResponseBody>;
   /** 同 BusinessPartyProfileReadout 的那一格：不收新的一版资料时，空状态的去处换一句说明。 */
   takesRevisions: boolean;
   onUpdate?: () => void;
+  /** 同 BusinessPartyTaxAndInvoicing 的那一格：监管登记号的类型名按它查。 */
+  registrationCountry?: string;
 }) {
+  // undefined 即人还没点过，开着最新的一版；null 是人把它收起来了。
+  const [opened, setOpened] = useState<number | null | undefined>(undefined);
+  const [changedOnly, setChangedOnly] = useState(true);
+  const catalogueTypeNameOf = useTypeNameOf(useLoaded(listRegistrationNumberTypes));
+  const detailId = useId();
   const state = businessPartyProfileStateOf(query.answer, partyId);
   if (state.kind === 'note') return <p className="type-value leading-6 text-idpxyz-breadcrumb">{state.text}</p>;
   const body = state.body;
   if (body.revisions.length === 0) return <ProfileEmptyState {...profileVersionsEmptyNoteOf(takesRevisions)} onUpdate={onUpdate} />;
+  const typeNameOf: RegistrationNumberTypeNameOf = (country, ...rest) => catalogueTypeNameOf(registrationCountry ?? country, ...rest);
   const now = Date.now();
   const rows = [...body.revisions].sort((left, right) => right.revision - left.revision);
+  const openRevision = opened === undefined ? rows[0].revision : opened;
   return (
     <ol className="flex flex-col divide-y divide-idpxyz-border rounded-md border border-idpxyz-border">
-      {rows.map((row) => {
+      {rows.map((row, index) => {
         const current = row.revision === body.effectiveRevision;
         const future = Date.parse(row.effectiveFrom) > now;
+        const previous = rows[index + 1];
+        const comparison = businessPartyProfileRevisionChangesOf(previous, row, typeNameOf);
+        const open = openRevision === row.revision;
+        const shown = previous && changedOnly ? comparison.fields.filter((field) => field.kind !== 'unchanged') : comparison.fields;
         return (
-          <li key={row.revision} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-3 py-2 type-value">
-            <span className="font-medium text-idpxyz-textBright">第 {row.revision} 版</span>
-            {current ? <span className="rounded bg-idpxyz-hover px-1.5 py-0.5 type-body text-idpxyz-text">当前</span> : null}
-            {future ? <span className="rounded bg-idpxyz-hover px-1.5 py-0.5 type-body text-idpxyz-breadcrumb">未生效</span> : null}
-            <span className="text-idpxyz-breadcrumb">{formatInstant(row.effectiveFrom, { precision: 'day' })} 起生效</span>
-            <span className="font-mono type-body text-idpxyz-breadcrumb">来源单据 {row.basis}</span>
-            <span className="ml-auto type-body text-idpxyz-breadcrumb">登记于 {formatInstant(row.registeredAt, { precision: 'minute' })}</span>
+          <li key={row.revision} className="type-value">
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={`${detailId}-${row.revision}`}
+              className="flex w-full flex-wrap items-baseline gap-x-4 gap-y-1 px-3 py-2 text-left hover:bg-idpxyz-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-idpxyz-accent"
+              onClick={() => setOpened(open ? null : row.revision)}
+            >
+              <ChevronRight className={`h-3.5 w-3.5 shrink-0 self-center text-idpxyz-breadcrumb transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden="true" />
+              <span className="font-medium text-idpxyz-textBright">第 {row.revision} 版</span>
+              {current ? <span className="rounded bg-idpxyz-hover px-1.5 py-0.5 type-body text-idpxyz-text">当前</span> : null}
+              {future ? <span className="rounded bg-idpxyz-hover px-1.5 py-0.5 type-body text-idpxyz-breadcrumb">未生效</span> : null}
+              <span className="text-idpxyz-breadcrumb">{formatInstant(row.effectiveFrom, { precision: 'day' })} 起生效</span>
+              <span className="type-body text-idpxyz-text">{businessPartyProfileRevisionSummaryOf(previous === undefined, comparison)}</span>
+              <span className="font-mono type-body text-idpxyz-breadcrumb">来源单据 {row.basis}</span>
+              <span className="ml-auto type-body text-idpxyz-breadcrumb">登记于 {formatInstant(row.registeredAt, { precision: 'minute' })}</span>
+            </button>
+            {open ? (
+              <div id={`${detailId}-${row.revision}`} className="flex flex-col gap-2 border-t border-idpxyz-border bg-idpxyz-sidebar px-3 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 type-body text-idpxyz-breadcrumb">
+                  <span>{previous ? `与第 ${previous.revision} 版相比` : '首次登记，下面是这一版登了的全部内容。'}</span>
+                  {previous ? (
+                    <label className="inline-flex items-center gap-1.5 text-idpxyz-text">
+                      <input type="checkbox" checked={changedOnly} onChange={(event) => setChangedOnly(event.target.checked)} />
+                      只看改动
+                    </label>
+                  ) : null}
+                </div>
+                {comparison.contactMatchingLimited ? (
+                  <p role="note" className="type-body leading-5 text-idpxyz-breadcrumb">
+                    资料里没有联系人的稳定标识：无法唯一对应的联系人按移除和新增列出，不推测为同一人。
+                  </p>
+                ) : null}
+                {shown.length === 0 ? (
+                  <p role="status" className="type-body leading-5 text-idpxyz-text">
+                    {comparison.fields.length === 0
+                      ? '这一版没有登任何内容。'
+                      : '资料内容与上一版完全相同，这一版只换了来源单据或生效时间。去掉「只看改动」可以看全部内容。'}
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border border-idpxyz-border bg-idpxyz-bg">
+                    <table className="w-full min-w-[32rem] text-left type-body">
+                      <thead className="text-idpxyz-breadcrumb">
+                        <tr>
+                          <th className="w-[28%] px-3 py-2 font-medium">项目</th>
+                          {previous ? <th className="w-[36%] px-3 py-2 font-medium">第 {previous.revision} 版</th> : null}
+                          <th className="px-3 py-2 font-medium">{previous ? `第 ${row.revision} 版` : '内容'}</th>
+                        </tr>
+                      </thead>
+                      {profileChangesByGroup(shown).map((entry) => (
+                        <tbody key={entry.group}>
+                          <tr className="border-t border-idpxyz-border bg-idpxyz-sidebar">
+                            <th colSpan={previous ? 3 : 2} scope="rowgroup" className="px-3 py-1.5 text-left font-medium text-idpxyz-text">
+                              {entry.group}
+                            </th>
+                          </tr>
+                          {/* 头一版没有可比的上一版：只列内容，不摆一列空的「上一版」，也不在每一行前标「新增」。 */}
+                          {entry.fields.map((field) =>
+                            previous ? (
+                              <ChangeRow key={field.id} field={field} />
+                            ) : (
+                              <tr key={field.id} className="border-t border-idpxyz-border align-top">
+                                <td className="min-w-28 px-3 py-2 text-idpxyz-text">{changeLabelOf(field)}</td>
+                                <td className="whitespace-pre-wrap px-3 py-2 text-idpxyz-text [overflow-wrap:anywhere]">{field.after}</td>
+                              </tr>
+                            ),
+                          )}
+                        </tbody>
+                      ))}
+                    </table>
+                  </div>
+                )}
+              </div>
+            ) : null}
           </li>
         );
       })}

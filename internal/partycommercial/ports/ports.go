@@ -1126,7 +1126,30 @@ type BusinessPartyRow struct {
 	// ServiceCategories 是此刻生效的那一版参与方资料上登的服务类型，照 domain.PartyServiceCategoryWords 的次序；没登即空。
 	ServiceCategories  []string
 	RelationshipCounts PartyRelationshipCounts
+	// LeadContact 与 ContactCount 取自此刻生效的那一版参与方资料：名录上摆给人打电话、发邮件的那一位，以及一共登了几位。
+	// 那一位是头一个被标为某项用途主要联系人的；没有人被标，就是登记次序的头一位。没有生效的资料或没登联系人时
+	// HasLeadContact 为假、ContactCount 为零。
+	LeadContact    PartyLeadContact
+	HasLeadContact bool
+	ContactCount   int
+	// HeldToward 是它担任角色所面对的各方（在用关系的相对方，去重）：一共几家，以及按名称排的头几家的名称。段数回答
+	// 「有几段关系」，这一格回答「对谁」——同一方可以有几段不同角色的关系，所以家数不等于段数。
+	HeldToward PartyRelationshipCounterparties
 	BusinessPartyIdentificationRow
+}
+
+// PartyLeadContact 是名录行上摆的那一位联系人；电话与邮箱各自可缺。
+type PartyLeadContact struct {
+	Name  string
+	Phone string
+	Email string
+}
+
+// PartyRelationshipCounterparties 是一个参与方担任角色所面对的各方：Parties 是去重后的家数，Names 至多带头几家的名称
+// （名称查不到的带参与方标识），多出来的只算进家数。
+type PartyRelationshipCounterparties struct {
+	Parties int
+	Names   []string
 }
 
 // PartyRelationshipCounts 是一个业务参与方名下在用（候选或已生效）关系的段数，按它站在哪一侧分：作为持有方（它对别人

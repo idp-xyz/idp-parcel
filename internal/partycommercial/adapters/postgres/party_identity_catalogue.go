@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -43,6 +45,12 @@ func identityNumbersText(alias string) string {
 // 服务类型取自参与方资料册此刻生效的那一版（生效时点不晚于 now() 的修订里修订号最大的，判据同
 // domain.EffectiveBusinessPartyProfileRevision），读它快照里的 serviceCategories；没有生效的资料、或那一版没登，是空数组。
 //
+// 联系人取自同一版资料快照里的 contacts：行上摆一位（头一个带 primaryFor 的，没有就是登记次序的头一位）与总位数，
+// 另把各位的姓名、电话、邮箱连成一串给 q 检索——接到一个电话，按来电的人或号码找得到是哪家单位。
+//
+// toward 是它担任角色所面对的各方（在用关系的相对方去重）：家数，加按名称排的头三家的名称。名录那一格要答的是「对谁」，
+// 段数答不了；名称在本册查不到的（写入门失败才有的悬空引用）带标识。
+//
 // 「未停用」与 status 那一格同一句判据取反，时点同为 now()。先聚后连而不是逐行去探：探要对每个参与方扫一遍折叠出来的
 // 册，聚一遍之后是按标识的散列连接。类别照词表次序排，一项都没有时是只含无角色的一格，永不为空。
 var businessPartyListed = `WITH party AS (
@@ -70,6 +78,19 @@ var businessPartyListed = `WITH party AS (
           FROM relation
          WHERE status IN ('CANDIDATE', 'EFFECTIVE')
          GROUP BY counterparty_party_id
+     ), toward AS (
+        SELECT facing.party_id,
+               count(*) AS parties,
+               (array_agg(facing.party_name ORDER BY facing.party_name, facing.other_party_id))[1:3] AS names
+          FROM (
+                SELECT DISTINCT relation.holder_party_id AS party_id,
+                       relation.counterparty_party_id AS other_party_id,
+                       COALESCE(other.party_name, relation.counterparty_party_id) AS party_name
+                  FROM relation
+                  LEFT JOIN party AS other ON other.party_id = relation.counterparty_party_id
+                 WHERE relation.status IN ('CANDIDATE', 'EFFECTIVE')
+               ) AS facing
+         GROUP BY facing.party_id
      ), account AS (
         SELECT DISTINCT ON (account_id) customer_party_id, deactivated_at
           FROM party_commercial.customer_account_registration
@@ -89,7 +110,8 @@ var businessPartyListed = `WITH party AS (
           FROM entity
          WHERE NOT (deactivated_at IS NOT NULL AND deactivated_at <= now())
      ), profile AS (
-        SELECT DISTINCT ON (party_id) party_id, snapshot -> 'serviceCategories' AS services
+        SELECT DISTINCT ON (party_id) party_id, snapshot -> 'serviceCategories' AS services,
+               snapshot -> 'contacts' AS contacts
           FROM party_commercial.business_party_profile_revision
          WHERE tenant_id = $1 AND effective_from <= now()
          ORDER BY party_id, revision DESC
@@ -122,11 +144,21 @@ var businessPartyListed = `WITH party AS (
                    SELECT array_agg(entry.word ORDER BY array_position(` + partyServiceCategoryWordsSQL + `, entry.word))
                      FROM jsonb_array_elements_text(profile.services) AS entry(word)
                ), ARRAY[]::text[]) AS service_categories,
+               (SELECT entry.value
+                  FROM jsonb_array_elements(profile.contacts) WITH ORDINALITY AS entry(value, position)
+                 ORDER BY (jsonb_array_length(COALESCE(entry.value -> 'primaryFor', '[]'::jsonb)) > 0) DESC, entry.position
+                 LIMIT 1) AS lead_contact,
+               COALESCE(jsonb_array_length(profile.contacts), 0) AS contact_count,
+               (SELECT string_agg(
+                           concat_ws(' ', entry.value ->> 'name', entry.value ->> 'phone', entry.value ->> 'email'), chr(31))
+                  FROM jsonb_array_elements(profile.contacts) AS entry(value)) AS contact_text,
+               COALESCE(toward.names, ARRAY[]::text[]) AS toward_names, COALESCE(toward.parties, 0) AS toward_parties,
                COALESCE(held.live, 0) AS held_live, COALESCE(held.candidate, 0) AS held_candidate,
                COALESCE(faced.live, 0) AS faced_live, COALESCE(faced.candidate, 0) AS faced_candidate
           FROM party
           LEFT JOIN held ON held.party_id = party.party_id
           LEFT JOIN faced ON faced.party_id = party.party_id
+          LEFT JOIN toward ON toward.party_id = party.party_id
           LEFT JOIN billed ON billed.party_id = party.party_id
           LEFT JOIN pinned ON pinned.party_id = party.party_id
           LEFT JOIN profile ON profile.party_id = party.party_id
@@ -139,7 +171,8 @@ var partyCategoryWordsSQL = "ARRAY['" + strings.Join(domain.PartyCategoryWords()
 // partyServiceCategoryWordsSQL 是服务类型词表写成的 SQL 文本数组字面量，用法与拼法同 partyCategoryWordsSQL。
 var partyServiceCategoryWordsSQL = "ARRAY['" + strings.Join(domain.PartyServiceCategoryWords(), "','") + "']"
 
-// businessPartyRead：q 覆盖参与方号、名称与行上的识别信息（终身注册号、外部编码），即管理台检索的那几格。
+// businessPartyRead：q 覆盖参与方号、名称、行上的识别信息（终身注册号、外部编码）与生效资料上各位联系人的姓名、电话、
+// 邮箱，即管理台检索的那几格。
 var businessPartyRead = catalogueRead[ports.BusinessPartyRow]{
 	binding: ports.BusinessPartyPages.MustBind(cataloguepage.Columns{
 		Sorts:    map[string]string{"registeredAt": "recorded_at", "effectiveFrom": "effective_from", "partyId": "party_id"},
@@ -149,7 +182,7 @@ var businessPartyRead = catalogueRead[ports.BusinessPartyRow]{
 		},
 		// 类别与服务类型是多值维：一行的值里有所给的任一个即匹配（ADR-0378 决定四）。
 		MultiValued: []string{"categories", "serviceCategories"},
-		Keyword:     []string{"party_id", "party_name", "registration_numbers", "external_codes"},
+		Keyword:     []string{"party_id", "party_name", "registration_numbers", "external_codes", "contact_text"},
 	}),
 	listed: businessPartyListed,
 	selection: `tenant_id, party_id, party_name,
@@ -157,7 +190,8 @@ var businessPartyRead = catalogueRead[ports.BusinessPartyRow]{
 		        deactivated_at, deactivation_basis, recorded_at,
 		        registration_country, lifetime_registration_numbers,
 		        identity_correction_basis, external_references, status,
-		        categories, service_categories, held_live, held_candidate, faced_live, faced_candidate`,
+		        categories, service_categories, held_live, held_candidate, faced_live, faced_candidate,
+		        lead_contact, contact_count, toward_names, toward_parties`,
 	scan:     scanBusinessParty,
 	position: businessPartyPosition,
 }
@@ -177,6 +211,7 @@ func scanBusinessParty(rows pgx.Rows) (ports.BusinessPartyRow, error) {
 	var deactivatedAt *time.Time
 	var deactivationBasis *string
 	var identification businessPartyIdentificationColumns
+	var leadContact []byte
 	if err := rows.Scan(
 		&row.TenantID, &row.PartyID, &row.PartyName,
 		&row.Revision, &row.Basis, &row.EffectiveFrom,
@@ -187,8 +222,22 @@ func scanBusinessParty(rows pgx.Rows) (ports.BusinessPartyRow, error) {
 		&row.Categories, &row.ServiceCategories,
 		&row.RelationshipCounts.AsHolder.Live, &row.RelationshipCounts.AsHolder.Candidate,
 		&row.RelationshipCounts.AsCounterparty.Live, &row.RelationshipCounts.AsCounterparty.Candidate,
+		&leadContact, &row.ContactCount, &row.HeldToward.Names, &row.HeldToward.Parties,
 	); err != nil {
 		return row, err
+	}
+	if leadContact != nil {
+		// 快照里联系人的写法同 legalEntityProfileContactDoc；名录只要这三格。
+		var contact struct {
+			Name  string `json:"name"`
+			Phone string `json:"phone"`
+			Email string `json:"email"`
+		}
+		if err := json.Unmarshal(leadContact, &contact); err != nil {
+			return row, fmt.Errorf("decode lead contact of %s: %w", row.PartyID, err)
+		}
+		row.LeadContact = ports.PartyLeadContact{Name: contact.Name, Phone: contact.Phone, Email: contact.Email}
+		row.HasLeadContact = true
 	}
 	if err := identification.apply(&row.BusinessPartyIdentificationRow); err != nil {
 		return row, err

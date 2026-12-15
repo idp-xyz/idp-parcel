@@ -3,7 +3,7 @@ import { useMarkUnsavedInput } from '../../templates/unsaved-input';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { usePushedAddress } from '../../templates/use-pushed-address';
 import { useTabViewRef, useTabViewState } from '../../templates/workspace-view-state';
-import { AlertTriangle, ArrowLeft, Ban, Clock, Handshake, MoreHorizontal, Plus } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Handshake, MoreHorizontal, Plus } from 'lucide-react';
 import { Button, ConfirmDialog, DropdownMenu, MenuItem } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
@@ -96,6 +96,7 @@ import {
   formatCount,
   partyFilteredFooterCountText,
   partyFooterCountText,
+  partyContactCellOf,
   partyRelationshipCellOf,
   partyServiceOptionsOf,
   partyStatusOptionsOf,
@@ -169,13 +170,14 @@ const relationshipStatusDotClass: Record<string, string> = {
 };
 
 // 身份本体册的列（票 business-party-redesign/02 的版式）。主列只留运营要看的：单位（图标块按类型取，名称，名称下是编码与
-// 注册地）、类型（我方公司与持有的角色，成标签）、合作关系（它担任角色的在用关系有几段，其中待确认几段）、状态、生效时间、
-// 登记时间；修订号与登记依据进详情栏底部的「技术详情」。注册地不单占一列：登了的不多，一列大半是「—」。停用时点与状态同格：
-// 看这格的人要知道自何时起停用。登记时间上列是因为默认排序按它排（票 09 裁决 1）——排的键看不见，操作者判不出「为什么
-// 这一条在最上面」。
-// 各列定宽，多出来的宽度落在行尾，数据靠左成一块（PartyWorkbench.tsx）；列表窄了先收生效时间，再收登记时间与合作关系
-// （两个时间列的门槛是摆出来的各列定宽之和：放得下就摆，行尾的箭头让给它；登记时间留得久，因为默认按它排——只剩生效时间
-// 可点的话，点过一次就回不到默认的次序），单位、类型、状态三列总在；右栏开着、三列也放不下时类型一列先收窄，名称那一列后让。时刻只显到日，完整时刻在悬停里。表头可排的只有生效时间与登记时间：排序下推到读口
+// 注册地）、类型（我方公司与持有的角色，成标签）、联系人（生效资料上的那一位与找到他的电话或邮箱）、合作关系（对谁、在用的
+// 有几段、其中待确认几段）、状态、登记时间；修订号与登记依据进详情栏底部的「技术详情」。注册地不单占一列：登了的不多，一列
+// 大半是「—」。停用时点、尚未生效的生效时点与状态同格：看这格的人要知道自何时起；生效时间不另占一列——绝大多数单位登记
+// 当天就生效，一列日期与登记时间几乎逐行相同。登记时间上列是因为默认排序按它排（票 09 裁决 1）——排的键看不见，操作者判
+// 不出「为什么这一条在最上面」。
+// 各列定宽，多出来的宽度落在行尾，数据靠左成一块（PartyWorkbench.tsx）；列表窄了先收登记时间，再收合作关系，再收联系人
+// （各列的门槛是到它为止摆出来的各列定宽之和：放得下就摆），单位、类型、状态三列总在；右栏开着、三列也放不下时类型一列
+// 先收窄，名称那一列后让。时刻只显到日，完整时刻在悬停里。表头可排的只有生效时间与登记时间：排序下推到读口
 // （business-party-list.ts 的 businessPartySortColumns），读口不按名称排。
 // 类型与合作关系两列取读口在行上答的类别与关系段数（ADR-0378，票 business-party-redesign/09），不从别的册推。
 function identityColumnsOf(countries: ReadonlyMap<string, string>): PartyWorkbenchColumn<BusinessPartyRecord>[] {
@@ -228,24 +230,56 @@ function identityColumnsOf(countries: ReadonlyMap<string, string>): PartyWorkben
       },
     },
     {
+      key: 'contact',
+      header: '联系人',
+      width: 200,
+      minListWidth: 970,
+      skeleton: 88,
+      render: (row) => {
+        const cell = partyContactCellOf(row);
+        if (cell === null) return <span className="text-idpxyz-breadcrumb">—</span>;
+        return (
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-idpxyz-text">
+              {cell.name}
+              {cell.others > 0 ? <span className="ml-1.5 type-caption text-idpxyz-breadcrumb">另 {formatCount(cell.others)} 位</span> : null}
+            </span>
+            {cell.reach ? (
+              <span className="truncate type-caption leading-4 tabular-nums text-idpxyz-breadcrumb" title={cell.reach}>
+                {cell.reach}
+              </span>
+            ) : null}
+          </span>
+        );
+      },
+    },
+    {
       key: 'relationships',
       header: '合作关系',
-      width: 130,
-      minListWidth: 900,
-      skeleton: 44,
+      width: 250,
+      minListWidth: 1220,
+      skeleton: 120,
       render: (row) => {
         const cell = partyRelationshipCellOf(row);
         if (cell === null) return <span className="text-idpxyz-breadcrumb">—</span>;
         return (
-          <span className="flex flex-col whitespace-nowrap">
-            <span className="tabular-nums text-idpxyz-text">{formatCount(cell.count)} 段</span>
-            {/* 待确认用色点带出来，字仍是弱色：琥珀色字落在选中行底色上不足 4.5:1，色点是非文字。 */}
-            {cell.candidates > 0 ? (
-              <span className="inline-flex items-center gap-1 type-caption leading-4 text-idpxyz-breadcrumb">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
-                {formatCount(cell.candidates)} 段待确认
+          <span className="flex min-w-0 flex-col">
+            {/* 头一行说对谁；只当相对方的单位（多半是我方公司）没有这一句，头一行就是段数。 */}
+            {cell.toward ? (
+              <span className="truncate text-idpxyz-text" title={cell.toward}>
+                {cell.toward}
               </span>
             ) : null}
+            {/* 待确认用色点带出来，字仍是弱色：琥珀色字落在选中行底色上不足 4.5:1，色点是非文字。 */}
+            <span className={`inline-flex items-center gap-1 whitespace-nowrap tabular-nums ${cell.toward ? 'type-caption leading-4 text-idpxyz-breadcrumb' : 'text-idpxyz-text'}`}>
+              {formatCount(cell.count)} 段
+              {cell.candidates > 0 ? (
+                <>
+                  <span className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                  {formatCount(cell.candidates)} 段待确认
+                </>
+              ) : null}
+            </span>
           </span>
         );
       },
@@ -262,26 +296,13 @@ function identityColumnsOf(countries: ReadonlyMap<string, string>): PartyWorkben
             <span className="type-caption leading-4 text-idpxyz-breadcrumb">
               自 <Instant value={row.deactivatedAt} precision="day" />
             </span>
+          ) : row.status === 'REGISTERED' ? (
+            // 尚未生效的写出哪一天起生效；已生效的不写——生效那天多半就是登记那天，详情头区里有。
+            <span className="type-caption leading-4 text-idpxyz-breadcrumb">
+              <Instant value={row.effectiveFrom} precision="day" /> 起生效
+            </span>
           ) : null}
         </div>
-      ),
-    },
-    {
-      key: 'effective-from',
-      header: '生效时间',
-      width: 120,
-      skeleton: 76,
-      sortKey: 'effective-from',
-      minListWidth: 1110,
-      // 待生效配一个琥珀色时钟而不是把时刻标成琥珀色：琥珀色字落在选中行底色上不足 4.5:1
-      // （票 group-legal-entities-uiux/08 评审），图标是非文字，门槛 3:1。
-      render: (row) => (
-        <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums text-idpxyz-text">
-          {row.status === 'REGISTERED' ? (
-            <Clock className={`h-3 w-3 shrink-0 ${statusToneText.warning}`} aria-label="尚未生效" />
-          ) : null}
-          <Instant value={row.effectiveFrom} precision="day" />
-        </span>
       ),
     },
     {
@@ -290,7 +311,7 @@ function identityColumnsOf(countries: ReadonlyMap<string, string>): PartyWorkben
       width: 120,
       skeleton: 76,
       sortKey: 'registered-at',
-      minListWidth: 990,
+      minListWidth: 1340,
       render: (row) => (
         <span className="whitespace-nowrap tabular-nums text-idpxyz-breadcrumb">
           <Instant value={row.registeredAt} precision="day" />
@@ -637,8 +658,9 @@ function registerTotalOf<Body extends { page: CataloguePage }>(answer: ApiResult
  * 条件走、不随这一项自己走（选了角色，各状态只数这个角色的），册再大也是真数；当前条件的那一问还没答出就先不摆，不拿 0 占位。
  * 只有「待查」仍是页面在到手的那一页上筛的（读口没有这一维）：合作关系册一页装得下时筛得准、带数，装不下就标「只筛本页」。
  *
- * 登记从页头进：「建立合作关系」「新增往来单位」两枚按钮位置固定、不随视图换，停用收进旁边的「更多」。「新增往来单位」与停用
- * 各占整页的登记视图；「建立合作关系」不换整页，落到合作关系视图、表单摆在表的上方——登一段关系时人要看得见已有的那些
+ * 登记从页头进：「建立合作关系」「新增往来单位」两枚按钮位置固定、不随视图换。停用不在页头：每个对象在自己的页上停用
+ * （往来单位与公司主体的「更多」、客户账户那一行的「停用…」），那里知道停的是谁、名下还有什么；按地址进来的停用登记视图仍在。
+ * 「新增往来单位」占整页的登记视图；「建立合作关系」不换整页，落到合作关系视图、表单摆在表的上方——登一段关系时人要看得见已有的那些
  * （票 business-party-redesign/11）。三者都住在地址上（`?register=<册>`，判读在 business-parties-address.ts）：刷新仍停在
  * 原处、整页那两本之间换册只换键值不压历史，浏览器后退回列表。草稿有没提交的输入时，页内会把表单收掉的动作（左上角的返回钮、
  * 「取消」、换视图、去另一本册）先确认，刷新与关页由 beforeunload 拦；浏览器后退不拦——拦它得改写历史栈，壳层按 hashchange
@@ -1214,19 +1236,6 @@ export function BusinessPartiesPage() {
         <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
         {registerActionLabels['business-party']}
       </Button>
-      <DropdownMenu
-        align="right"
-        trigger={
-          <Button variant="outline" className="px-2 text-idpxyz-breadcrumb" aria-label="更多登记入口">
-            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        }
-      >
-        <MenuItem onSelect={() => openRegister('identity-deactivation')}>
-          <Ban className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-          {registerActionLabels['identity-deactivation']}
-        </MenuItem>
-      </DropdownMenu>
     </>
   ) : undefined;
   // 名录栏栏头里的同一组入口（主从分栏时页头不摆）：栏窄，主入口只写「新增」，另外两个收进「更多」。分栏时册上至少有选中的
@@ -1254,10 +1263,6 @@ export function BusinessPartiesPage() {
         <MenuItem onSelect={() => openRegister('party-relationship')}>
           <Handshake className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
           {registerActionLabels['party-relationship']}
-        </MenuItem>
-        <MenuItem onSelect={() => openRegister('identity-deactivation')}>
-          <Ban className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-          {registerActionLabels['identity-deactivation']}
         </MenuItem>
       </DropdownMenu>
     </>
@@ -1570,7 +1575,7 @@ export function BusinessPartiesPage() {
                 ))}
               </select>
             );
-          const searchBox = { value: search, onChange: setSearch, placeholder: '搜索名称、编码、注册号或外部编码' };
+          const searchBox = { value: search, onChange: setSearch, placeholder: '搜索名称、编码、注册号或联系人' };
           const noMatchText = businessPartyNoMatchNote;
           // 垫着上一页时表底照那一页写（共几家、第几页），后面由列表件跟一句「正在读取…」，翻页钮按不动。
           const shownPagination = held ? held.pagination : pagination;

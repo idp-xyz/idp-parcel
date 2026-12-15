@@ -102,11 +102,11 @@ export function ChangePreview({
 }
 
 /** 一处改动的名字：联系人的带上是谁，别的就是那一格的名字。核对表与右栏的「本次修改」同一句。 */
-function changeLabelOf(field: ProfileFieldChange): string {
+export function changeLabelOf(field: ProfileFieldChange): string {
   return field.contactKey ? `${field.subject}${field.detail ? `（${field.detail}）` : ''} · ${field.field}` : field.field;
 }
 
-function ChangeRow({ field }: { field: ProfileFieldChange }) {
+export function ChangeRow({ field }: { field: ProfileFieldChange }) {
   const label = changeLabelOf(field);
   return (
     <tr className="border-t border-idpxyz-border align-top">

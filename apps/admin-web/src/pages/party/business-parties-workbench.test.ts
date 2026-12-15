@@ -11,6 +11,8 @@ import {
   partyFooterCountText,
   partyFooterPageText,
   partyLiveRelationshipsOf,
+  partyContactCellOf,
+  partyHeldTowardText,
   partyRelationshipCellOf,
   partyServiceOptionsOf,
   partyStatusOptionsOf,
@@ -26,8 +28,17 @@ import {
 // 一格与类型列同一口径、图标块取哪一种、类型芯片摆不摆得下、各列怎么排、表底两句话。
 
 /** 一行上与类型有关的两格：读口答的类别，与两侧的关系段数（在用的、其中待确认的）。 */
-function row(categories: string[], held: [number, number] = [0, 0], faced: [number, number] = [0, 0]): Pick<BusinessPartyRecord, 'categories' | 'relationshipCounts'> {
-  return { categories, relationshipCounts: { asHolder: { live: held[0], candidate: held[1] }, asCounterparty: { live: faced[0], candidate: faced[1] } } };
+function row(
+  categories: string[],
+  held: [number, number] = [0, 0],
+  faced: [number, number] = [0, 0],
+  toward: string[] = [],
+): Pick<BusinessPartyRecord, 'categories' | 'relationshipCounts' | 'heldToward'> {
+  return {
+    categories,
+    relationshipCounts: { asHolder: { live: held[0], candidate: held[1] }, asCounterparty: { live: faced[0], candidate: faced[1] } },
+    heldToward: { parties: toward.length, names: toward.slice(0, 3) },
+  };
 }
 
 const counts = (entries: Record<string, number>) => new Map(Object.entries(entries));
@@ -66,14 +77,42 @@ test('facetOptionShown 看整册的分面', () => {
 });
 
 // Covers: 「合作关系」一格取行上答的段数，两侧都算——只当相对方的单位照样有数（它名下确有在用的关系）；待确认另数；
-// 一段都没有（只凭客户账户是客户的、刚登记的）交 null。
-test('合作关系一格取行上的段数，两侧都算', () => {
-  deepEqual(partyRelationshipCellOf(row(['CUSTOMER'], [2, 1])), { count: 2, candidates: 1 });
-  deepEqual(partyRelationshipCellOf(row(['NO_ROLE'], [0, 0], [3, 1])), { count: 3, candidates: 1 });
-  deepEqual(partyRelationshipCellOf(row(['CUSTOMER'], [3, 0], [1, 1])), { count: 4, candidates: 1 });
-  deepEqual(partyRelationshipCellOf(row(['OUR_COMPANY', 'ACCOUNT_HOLDER'], [1, 0], [3, 1])), { count: 4, candidates: 1 });
+// 一段都没有（只凭客户账户是客户的、刚登记的）交 null。「对谁」取行上答的各方：一家写名称，多家写头一家加家数，只当
+// 相对方的没有这一句。
+test('合作关系一格取行上的段数，两侧都算，并说出对谁', () => {
+  deepEqual(partyRelationshipCellOf(row(['CUSTOMER'], [2, 1], [0, 0], ['SYN 我方甲'])), { count: 2, candidates: 1, toward: '对 SYN 我方甲' });
+  deepEqual(partyRelationshipCellOf(row(['NO_ROLE'], [0, 0], [3, 1])), { count: 3, candidates: 1, toward: null });
+  deepEqual(partyRelationshipCellOf(row(['CUSTOMER'], [3, 0], [1, 1], ['SYN 我方甲', 'SYN 我方乙'])), {
+    count: 4,
+    candidates: 1,
+    toward: '对 SYN 我方甲 等 2 家',
+  });
+  deepEqual(partyRelationshipCellOf(row(['OUR_COMPANY', 'ACCOUNT_HOLDER'], [1, 0], [3, 1], ['SYN 渠道商'])), {
+    count: 4,
+    candidates: 1,
+    toward: '对 SYN 渠道商',
+  });
   equal(partyRelationshipCellOf(row(['CUSTOMER'])), null);
   equal(partyRelationshipCellOf(row(['NO_ROLE'])), null);
+  // 家数多过带回来的名称（读口只带头几家）：数照家数说。
+  equal(partyHeldTowardText({ parties: 5, names: ['SYN 甲', 'SYN 乙', 'SYN 丙'] }), '对 SYN 甲 等 5 家');
+  equal(partyHeldTowardText({ parties: 0, names: [] }), null);
+});
+
+// Covers: 「联系人」一格——读口在行上答的那一位，电话优先于邮箱，两样都没登只显姓名；另有几位另数；没登联系人交 null。
+test('联系人一格取行上的那一位，电话优先', () => {
+  deepEqual(partyContactCellOf({ leadContact: { name: 'SYN 林一', phone: '+00-000-0001', email: 'lin@example.invalid' }, contactCount: 3 }), {
+    name: 'SYN 林一',
+    reach: '+00-000-0001',
+    others: 2,
+  });
+  deepEqual(partyContactCellOf({ leadContact: { name: 'SYN 周二', email: 'zhou@example.invalid' }, contactCount: 1 }), {
+    name: 'SYN 周二',
+    reach: 'zhou@example.invalid',
+    others: 0,
+  });
+  deepEqual(partyContactCellOf({ leadContact: { name: 'SYN 吴三' }, contactCount: 1 }), { name: 'SYN 吴三', reach: '', others: 0 });
+  equal(partyContactCellOf({ contactCount: 0 }), null);
 });
 
 // Covers: 一家单位名下在用的段数两侧都算——右栏的「还没有合作关系」与停用对话框说的是「名下还有没有」，不分它站哪一侧。

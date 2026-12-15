@@ -90,7 +90,10 @@ export function BusinessPartyMoreMenu({
   // 停用开在本页的对话框里（票 business-party-edit-mode/01），不再送去列表页登记视图的停用表单。
   const [deactivating, setDeactivating] = useState(false);
   // 登过停用的身份上，登记册必拒的两项不摆（identity-write-entries.ts）：再停用一次、再更正一笔。分隔线只为停用那一项画，一并不摆。
-  const canDeactivate = mayWrite && identityMayBeDeactivated(row);
+  // 我方公司不在这里停用：它是公司主体在名录里的那一面，公司主体还在用就把这一面停掉，之后别的单位对这家公司登不了
+  // 新的合作关系，公司主体却照旧签合同。要停的是公司主体，这里只说去处。
+  const canDeactivate = mayWrite && !ours && identityMayBeDeactivated(row);
+  const deactivatesElsewhere = mayWrite && ours && identityMayBeDeactivated(row);
   const canCorrect = mayWrite && onCorrectIdentity !== undefined && identityTakesRevisions(row);
   return (
     <>
@@ -117,6 +120,10 @@ export function BusinessPartyMoreMenu({
           <PencilLine className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
           {identityCorrectionActionLabel(ours)}…
         </MenuItem>
+      ) : null}
+      {deactivatesElsewhere ? <MenuSeparator /> : null}
+      {deactivatesElsewhere ? (
+        <p className="max-w-[15rem] px-2 py-1.5 type-caption leading-4 text-idpxyz-breadcrumb">我方公司的停用在「公司主体」里办。</p>
       ) : null}
       {canDeactivate ? <MenuSeparator /> : null}
       {canDeactivate ? (

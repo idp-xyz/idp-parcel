@@ -383,6 +383,7 @@ export function BusinessPartyDetailPanel({
           <TabsContent value="profile" forceMount={visited.has('profile') || undefined} data-tab-scroller className={cardTabClass}>
             <BusinessPartyPanelVersions
               partyId={row.partyId}
+              registrationCountry={row.identityLayerRegistered ? row.registrationCountry : undefined}
               profiles={profiles}
               mayUpdateProfile={mayWrite && takesRevisions}
               takesRevisions={takesRevisions}

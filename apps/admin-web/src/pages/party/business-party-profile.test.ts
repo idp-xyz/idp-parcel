@@ -1,10 +1,13 @@
 import { test } from 'node:test';
-import { deepEqual, equal } from 'node:assert/strict';
+import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { BusinessPartyProfileRevisionRecord } from './api';
 import { languageTagLabel } from './legal-entity-profile';
 import {
   businessPartyProfileChanged,
   businessPartyProfileComparisonOf,
+  businessPartyProfileRevisionChangesOf,
+  businessPartyProfileRevisionSummaryOf,
+  profileChangesByGroup,
   businessPartyProfileDraftBasedOn,
   businessPartyProfileLocalProblems,
   businessPartyProfileMissingFields,
@@ -244,4 +247,40 @@ test('businessPartyProfileUpdateBasisOf：一张卡点出改动，几张卡点�
     `更新名称与地址：修改 其他语言名称 · ${languageTagLabel('en')}`,
   );
   equal(basisOf({ ...untouched, names: [], invoiceTitle: '合成货主一号有限公司' }), '更新资料：名称与地址、税务与开票');
+});
+
+// Covers: 「资料版本」点开一版看到的内容——头一版与空白比，登了的项都是新增、两边都空的项不列、法人资料才有的两组不出现；
+// 后一版与前一版比，没变的项留着标未变化（要看全貌时用），服务类型连没变的一起列；提要说首次登记、改了几项或内容相同。
+test('businessPartyProfileRevisionChangesOf：头一版全是新增，后一版只标出变了的，空项与法人专有的组不列', () => {
+  const first = { ...record, revision: 1, serviceCategories: ['CUSTOMS_BROKERAGE'] };
+  const initial = businessPartyProfileRevisionChangesOf(undefined, first);
+  ok(initial.fields.length > 0);
+  ok(initial.fields.every((field) => field.kind === 'added' && field.before === ''));
+  // 开票资料那一格两边都有字：登了开票的头一版照新增列，没登的不列它。
+  ok(initial.fields.some((field) => field.id === 'invoicing' && field.after === '已登记'));
+  equal(
+    businessPartyProfileRevisionChangesOf(undefined, { ...first, invoicingRegistered: false, invoiceTitle: undefined }).fields.some(
+      (field) => field.id === 'invoicing',
+    ),
+    false,
+  );
+  equal(initial.fields.some((field) => field.group === '公司概况' || field.group === '代表人信息'), false);
+  equal(initial.fields.some((field) => field.before === '' && field.after === ''), false);
+  equal(initial.fields[0].group, '服务类型');
+  equal(businessPartyProfileRevisionSummaryOf(true, initial), '首次登记');
+
+  const second = { ...first, revision: 2, serviceCategories: ['CUSTOMS_BROKERAGE', 'WAREHOUSING'] };
+  const later = businessPartyProfileRevisionChangesOf(first, second);
+  deepEqual(
+    later.fields.filter((field) => field.kind !== 'unchanged').map((field) => [field.group, field.field, field.kind]),
+    [['服务类型', '仓储', 'added']],
+  );
+  ok(later.fields.some((field) => field.group === '服务类型' && field.field === '报关清关' && field.kind === 'unchanged'));
+  equal(businessPartyProfileRevisionSummaryOf(false, later), '改了 1 项');
+  equal(businessPartyProfileRevisionSummaryOf(false, businessPartyProfileRevisionChangesOf(first, { ...first, revision: 2 })), '内容与上一版相同');
+
+  const grouped = profileChangesByGroup(later.fields);
+  equal(grouped[0].group, '服务类型');
+  equal(grouped.reduce((total, entry) => total + entry.fields.length, 0), later.fields.length);
+  equal(new Set(grouped.map((entry) => entry.group)).size, grouped.length);
 });
