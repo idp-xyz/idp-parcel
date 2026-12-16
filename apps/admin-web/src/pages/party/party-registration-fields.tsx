@@ -12,7 +12,8 @@ import {
   type CustomerAccountListResponseBody,
   type GroupLegalEntityListResponseBody,
 } from './api';
-import { identityStatusLabels, labelOf, partyNameUnknownNote } from './presentation';
+import { partyRolesOf } from './business-party-list';
+import { identityStatusLabels, labelOf, partyNameUnknownNote, partyRoleLabels } from './presentation';
 import { Field, type PickerOption } from './PublicationFormFields';
 import type { RegistrationNumberHint } from './registration-number-hint';
 import {
@@ -134,6 +135,7 @@ export function useRegistrationForm<Draft extends RevisionedDraft>(spec: Registr
 export function WallTimeField({
   label,
   path,
+  alsoPaths,
   problems,
   value,
   locked,
@@ -145,6 +147,8 @@ export function WallTimeField({
 }: {
   label: string;
   path: string;
+  /** 同一个时刻写到载荷的别处时，那几条路径上的问题也显在这一格。 */
+  alsoPaths?: readonly string[];
   problems: Record<string, string[]>;
   value: string;
   locked: boolean;
@@ -161,7 +165,7 @@ export function WallTimeField({
   plain?: boolean;
 }) {
   return (
-    <Field label={label} path={path} problems={problems}>
+    <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems}>
       <Input
         type={plain ? 'text' : 'datetime-local'}
         step={plain ? undefined : 1}
@@ -222,6 +226,23 @@ export function businessPartyPickerOptions(body: BusinessPartyListResponseBody):
     value: party.partyId,
     label: `${party.partyName} · ${party.partyId} · ${labelOf(identityStatusLabels, party.status)}`,
   }));
+}
+
+const supplierRoles: readonly string[] = ['SUPPLIER', 'CARRIER_AGENT'];
+
+/**
+ * 供应商格的候选：登了供应商或承运商代理关系的排在前面，其余的跟在后面、标明它此刻是什么。不把其余的收走：登记册不拿角色判任何事，
+ * 关系可以后登。
+ */
+export function supplierPickerOptions(body: BusinessPartyListResponseBody): PickerOption[] {
+  const ranked = body.parties.map((party) => {
+    const roles = partyRolesOf(party);
+    const supplies = roles.some((role) => supplierRoles.includes(role));
+    const standing = roles.length > 0 ? roles.map((role) => labelOf(partyRoleLabels, role)).join('、') : '还没登合作关系';
+    const status = party.status === 'EFFECTIVE' ? '' : ` · ${labelOf(identityStatusLabels, party.status)}`;
+    return { supplies, option: { value: party.partyId, label: `${party.partyName} · ${party.partyId} · ${standing}${status}` } };
+  });
+  return [...ranked.filter((entry) => entry.supplies), ...ranked.filter((entry) => !entry.supplies)].map((entry) => entry.option);
 }
 
 export function legalEntityPickerOptions(body: GroupLegalEntityListResponseBody): PickerOption[] {

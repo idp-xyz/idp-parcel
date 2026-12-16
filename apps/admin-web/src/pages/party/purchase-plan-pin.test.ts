@@ -6,7 +6,10 @@ import {
   agreementsPinning,
   closedPriceCardVersions,
   pinnedVersionOf,
+  planUsersOf,
+  purchasePlanNote,
   purchasePlanOptionsOf,
+  purchasePlanParts,
   purchasePlanPinText,
 } from './purchase-plan-pin';
 
@@ -46,14 +49,82 @@ function agreement(objectId: string, status: string, purchasePlan: string, addit
   };
 }
 
+const at = new Date('2026-06-01T00:00:00Z');
+
 test('选单每个方案先给随价卡调价（只写方案标识），锁定的各版跟在后面', () => {
-  const options = purchasePlanOptionsOf([card('SYN-PLAN-A', 'v1'), card('SYN-PLAN-A', 'v2'), card('SYN-PLAN-B', 'v1')]);
+  const options = purchasePlanOptionsOf([card('SYN-PLAN-A', 'v1'), card('SYN-PLAN-A', 'v2'), card('SYN-PLAN-B', 'v1')], { scope: '', now: at });
   deepEqual(
     options.map((option) => option.value),
     ['SYN-PLAN-A', 'SYN-PLAN-A@v1', 'SYN-PLAN-A@v2', 'SYN-PLAN-B', 'SYN-PLAN-B@v1'],
   );
-  equal(options[0].label, 'SYN-PLAN-A · 随价卡调价 · BUY · COST · SYN-SCOPE-01');
-  equal(options[1].label, 'SYN-PLAN-A@v1 · 锁定此版本（锁价合同）');
+  equal(options[0].label, 'SYN-PLAN-A · 随价卡调价，现在用 v1、v2');
+  equal(options[1].label, 'SYN-PLAN-A@v1 · 锁定这一版（锁价合同）');
+});
+
+test('选单只列成本价卡、只列与协议同一个范围的；收了尾的版本不给锁定项', () => {
+  const cards = [
+    card('SYN-PLAN-A', 'v1', { selectionEndsAt: '2026-05-01T00:00:00Z' }),
+    card('SYN-PLAN-A', 'v2'),
+    card('SYN-PLAN-B', 'v1', { scope: 'SYN-SCOPE-02' }),
+    card('SYN-PLAN-C', 'v1', { direction: 'SELL' }),
+    card('SYN-PLAN-D', 'v1', { retiredAt: '2026-05-01T00:00:00Z' }),
+  ];
+  const options = purchasePlanOptionsOf(cards, { scope: 'SYN-SCOPE-01', now: at });
+  deepEqual(options, [
+    { value: 'SYN-PLAN-A', label: 'SYN-PLAN-A · 随价卡调价，现在用 v2' },
+    { value: 'SYN-PLAN-A@v2', label: 'SYN-PLAN-A@v2 · 锁定这一版（锁价合同）' },
+    { value: 'SYN-PLAN-D', label: 'SYN-PLAN-D · 随价卡调价，现在没有在用的版本' },
+  ]);
+});
+
+test('选好的价格表下面说清成本怎么算，或者为什么算不出来', () => {
+  const cards = [
+    card('SYN-PLAN-A', 'v1', { selectionEndsAt: '2026-05-01T00:00:00Z' }),
+    card('SYN-PLAN-A', 'v2'),
+    card('SYN-PLAN-C', 'v1', { direction: 'SELL' }),
+  ];
+  const noteOf = (reference: string, scope = 'SYN-SCOPE-01', complete = true) =>
+    purchasePlanNote(reference, cards, { scope, now: at, complete, scopeName: (id) => `叫法 ${id}` });
+  equal(noteOf(''), null);
+  equal(noteOf('SYN-PLAN-A')?.warn, false);
+  equal(noteOf('SYN-PLAN-A@v2')?.warn, false);
+  equal(noteOf('SYN-PLAN-A@v1')?.text.startsWith('v1 已经停用'), true);
+  equal(noteOf('SYN-PLAN-A@v9')?.warn, true);
+  equal(noteOf('SYN-PLAN-C')?.text, '这不是成本价卡，供应商成本按它算不出来。');
+  equal(
+    noteOf('SYN-PLAN-A', 'SYN-SCOPE-02')?.text,
+    '这张价格表在「叫法 SYN-SCOPE-01」，协议在「叫法 SYN-SCOPE-02」。系统按协议的适用范围找价格表，找不到它。',
+  );
+  // 只读到目录的一页时，找不到不说成没有。
+  equal(noteOf('SYN-PLAN-X')?.warn, true);
+  equal(noteOf('SYN-PLAN-X', 'SYN-SCOPE-01', false), null);
+  equal(noteOf('SYN-PLAN-A@v9', 'SYN-SCOPE-01', false), null);
+});
+
+// 价卡上没有供应商：给报关行选了船公司的价格表，除了这里没有别处看得出来。
+test('价格表标出此刻谁在用：自己在用的排前面，选了别家的提醒核对', () => {
+  const users = planUsersOf([
+    { ...agreement('SYN-SA-1', 'EFFECTIVE', 'SYN-PLAN-A@v1', ['SYN-PLAN-B']), supplier: 'SYN-S1' },
+    { ...agreement('SYN-SA-2', 'RETIRED', 'SYN-PLAN-D'), supplier: 'SYN-S2' },
+    { ...agreement('SYN-SA-3', 'EFFECTIVE', 'SYN-PLAN-C'), supplier: 'SYN-S2' },
+  ]);
+  deepEqual([...users], [['SYN-PLAN-A', ['SYN-S1']], ['SYN-PLAN-B', ['SYN-S1']], ['SYN-PLAN-C', ['SYN-S2']]]);
+  const cards = [card('SYN-PLAN-A', 'v1'), card('SYN-PLAN-C', 'v1'), card('SYN-PLAN-D', 'v1')];
+  const context = { scope: '', now: at, supplier: 'SYN-S2', users, supplierName: (id: string) => `叫法 ${id}` };
+  deepEqual(
+    purchasePlanOptionsOf(cards, context).map((option) => option.label).filter((label) => label.includes('随价卡调价')),
+    ['SYN-PLAN-C · 随价卡调价，现在用 v1 · 叫法 SYN-S2在用', 'SYN-PLAN-D · 随价卡调价，现在用 v1', 'SYN-PLAN-A · 随价卡调价，现在用 v1 · 叫法 SYN-S1在用'],
+  );
+  const noteOf = (reference: string) => purchasePlanNote(reference, cards, { ...context, complete: true, scopeName: (id) => id });
+  deepEqual(noteOf('SYN-PLAN-A'), { warn: true, text: '这张价格表用在「叫法 SYN-S1」的协议上，请核对是不是选错了。' });
+  equal(noteOf('SYN-PLAN-C')?.warn, false);
+  equal(noteOf('SYN-PLAN-D')?.warn, false);
+});
+
+test('列表上一张价格表拆成两行说：哪一张，怎么跟价', () => {
+  deepEqual(purchasePlanParts('SYN-PLAN-A', new Set()), { planId: 'SYN-PLAN-A', pin: '随价卡调价', closed: false });
+  deepEqual(purchasePlanParts('SYN-PLAN-A@v2', new Set(['SYN-PLAN-A@v1'])), { planId: 'SYN-PLAN-A', pin: '锁定 v2', closed: false });
+  equal(purchasePlanParts('SYN-PLAN-A@v1', new Set(['SYN-PLAN-A@v1'])).closed, true);
 });
 
 test('引用串的写法：只写方案标识不锁版本，方案@版本锁那一版', () => {

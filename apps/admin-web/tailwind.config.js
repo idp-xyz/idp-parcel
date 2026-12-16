@@ -33,6 +33,10 @@ export default {
           textMuted: 'var(--idpxyz-textMuted)',
           inputBg: 'var(--idpxyz-inputBg)',
           breadcrumb: 'var(--idpxyz-breadcrumb)',
+          // 外壳令牌里没有这两个：危险色取语义状态色（主题运行时按当前主题写进根元素），链接就是强调色。类名写了而这里没有，Tailwind
+          // 不生成任何样式也不报错，报错文字会一直显成普通黑字。守卫在 src/theme-colors.test.ts。
+          danger: 'var(--ds-status-danger-fg)',
+          link: 'var(--idpxyz-accent)',
         },
       },
       ringColor: {

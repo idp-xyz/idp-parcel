@@ -1,48 +1,47 @@
 import { SystemVersionField } from './SystemVersionField';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
+import { statusToneText } from '../../components/status-tone';
 import { currentDisplayTimeZone } from '../moment';
-import { listPriceCards, type PriceCardListResponseBody } from '../pricing/api';
+import { listPriceCards } from '../pricing/api';
 import { pricingAnswersDomain } from '../pricing/pricing-writes';
 import { listBusinessParties, listGroupLegalEntities, listSupplierAgreements } from './api';
 import { ExistingVersionsNote } from './ExistingVersionsNote';
 import { agreementKnownVersions } from './known-versions';
 import type { NewVersionStart } from './new-version';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
-import { Field, ReferencePicker, selectClass, useLoaded } from './PublicationFormFields';
+import { Field, ReferencePicker, ReferencePickerFor, selectClass, useLoaded } from './PublicationFormFields';
 import { chargeConditionOptions, chargeConditionPaths, chargeReasonLabels, chargeReasons } from './charge-conditions';
 import { ScopePicker } from './ScopePicker';
-import { WallTimeField, businessPartyPickerOptions, legalEntityPickerOptions } from './party-registration-fields';
-import { purchasePlanOptionsOf } from './purchase-plan-pin';
+import { WallTimeField, legalEntityPickerOptions, supplierPickerOptions } from './party-registration-fields';
+import { planUsersOf, purchasePlanNote, purchasePlanOptionsOf, type PlanUsers } from './purchase-plan-pin';
+import { useCommercialNameDirectory } from './RefLink';
 import {
-  additionalPurchasePlanPath,
   additionalPurchasePlanPaths,
   emptySupplierAgreementDraft,
+  purchasePlanPath,
+  purchasePlansOf,
   supplierAgreementFieldPaths,
   supplierAgreementLocalProblems,
   supplierAgreementPayloadOf,
-  withShellCopiedIntoAgreement,
+  withPurchasePlans,
   type SupplierAgreementDraft,
 } from './supplier-agreement-form';
 
 const loadKnownVersions = () => listSupplierAgreements();
-
-// 上线顺序里协议先签、成本卡后导：目录空着时照价格政策那一格的办法先写下引用，价卡以后按它登记。
-const purchasePlanEmptyNote = '目录里还没有价卡。写下方案标识，采购价卡以后按这个标识登记；锁价合同才写成方案标识@版本。';
-
-// 默认随价卡调价（只写方案标识），锁定某一版是锁价合同才选的；写法与计价怎么认见 purchase-plan-pin.ts。
-const priceCardOptionsOf = (body: PriceCardListResponseBody) => purchasePlanOptionsOf(body.cards);
+const noPlanUsers: PlanUsers = new Map();
+const loadPriceCards = () => listPriceCards({ pageSize: 200 });
 
 /**
  * 供应商协议版本的逐字段表单（票 admin-write-faces/11；ADR-0101 决定八逐册裁形）。
  *
  * **为什么是逐字段表单**：低频、运营配置员操作、正文六格无子表——决定一判据（登记频次 × 操作者角色 × 载荷结构）
  * 的直接读数；本册正文不是矩阵，模板导入（决定二）只针对上百格的价卡。五步（预览摘要 → 存为待批准 → 批准 → 发布）由公共半边 PublicationDraftFlow 走，
- * 本组件只摆版本壳五格与协议正文六格，草稿 → 载荷在 supplier-agreement-form.ts。
+ * 本组件只摆格，草稿 → 载荷在 supplier-agreement-form.ts。
  *
  * **三样从读面选而不是手抄**：供应商与责任法人从主数据读面（业务参与方册、集团法人册）选，采购方案从价卡目录选
- * ——跨上下文只传引用，选出来的仍是引用串（`planId`，锁价合同是 `planId@planVersion`），表单不读方案内容；方案的方向与绑定换算是
- * PRICE_RULE 那册的事，这里不出现、不按方向过滤，目录行上的方向只是显给人看。读面在接入渠道未配置那堵墙前
+ * ——跨上下文只传引用，选出来的仍是引用串（`planId`，锁价合同是 `planId@planVersion`），表单不读方案内容。价卡只列成本价卡、只列与协议同一个
+ * 适用范围的：算成本按协议的范围找价卡，别的选上也找不到（purchase-plan-pin.ts）。读面在接入渠道未配置那堵墙前
  * （403）或读不到时退回手填，表单不因此变死（判据同 pricing 的 QuoteBasisField）。
  *
  * **表单不算摘要、不收也不送批准人、不裁任何门**（伞票 07 硬句）：连「必填」都不在本地拦——空字段、区间先后、
@@ -66,6 +65,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start, initialSu
   // 这个对象已有哪些版本（票 party-commercial-uiux/15）：读不到就不提示，不报错。
   const knownAnswer = useLoaded(loadKnownVersions);
   const known = knownAnswer?.kind === 'outcome' ? agreementKnownVersions(knownAnswer.body) : null;
+  const planUsers = useMemo(() => (knownAnswer?.kind === 'outcome' ? planUsersOf(knownAnswer.body.agreements) : noPlanUsers), [knownAnswer]);
 
   return (
     <PublicationDraftFlow
@@ -91,11 +91,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start, initialSu
       {({ problems, locked, versionNote }: PublicationFormContext) => (
         <div className="flex flex-col gap-5">
           <section className="flex flex-col gap-3">
-            <h3 className="type-value font-medium text-idpxyz-text">版本信息</h3>
-            {/* 版本上的范围与区间是登记册逐列比对的项，与正文自己的范围与区间是两样；版本上不带指名引用，引用全在正文里。 */}
-            <p className="type-caption text-idpxyz-textMuted">
-              这里填的是这一版本自己的适用范围与有效期，和下面协议条款里的范围与有效期分开。供应商、公司主体与采购价格表在条款里填。
-            </p>
+            <h3 className="type-value font-medium text-idpxyz-text">和谁签、什么时候有效</h3>
             <div className="grid grid-cols-2 gap-3">
               <Field label="协议编号 *" path="objectId" problems={problems}>
                 <Input
@@ -106,54 +102,6 @@ export function SupplierAgreementPublicationForm({ onPublished, start, initialSu
                 />
               </Field>
               <SystemVersionField />
-              {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
-              <div className="col-span-2">
-                <ScopePicker
-                  label="版本适用范围 *"
-                  path="scope"
-                  problems={problems}
-                  value={draft.scope}
-                  locked={locked}
-                  onChange={(scope) => patch({ scope })}
-                />
-              </div>
-              <WallTimeField
-                label="版本开始时间 *"
-                path="effectiveStartsAt"
-                problems={problems}
-                value={draft.effectiveStartsAt}
-                locked={locked}
-                timeZone={timeZone}
-                plain
-                onChange={(effectiveStartsAt) => patch({ effectiveStartsAt })}
-              />
-              <WallTimeField
-                label="版本结束时间"
-                path="effectiveEndsAt"
-                problems={problems}
-                value={draft.effectiveEndsAt}
-                locked={locked}
-                timeZone={timeZone}
-                plain
-                note="留空即长期有效。"
-                onChange={(effectiveEndsAt) => patch({ effectiveEndsAt })}
-              />
-            </div>
-            {versionNote}
-          </section>
-
-          <section className="flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="type-value font-medium text-idpxyz-text">协议正文（这一版的条款内容）</h3>
-              <Button variant="outline" disabled={locked} onClick={() => setDraft(withShellCopiedIntoAgreement)}>
-                范围与区间从版本信息带入
-              </Button>
-            </div>
-            {/* 方向由领域钉死为 BUY，正文没有方向格；采购方案只传方案版本引用串，表单不读方案内容，方向与绑定换算归价格政策那册。 */}
-            <p className="type-caption text-idpxyz-textMuted">
-              供应商协议约定的是我们向供应商采购，方向固定为买价，不用另填。采购价格表从价格表里选；换算方式在商业价格政策里约定。
-            </p>
-            <div className="grid grid-cols-2 gap-3">
               <ReferencePicker
                 label="供应商 *"
                 path="supplierAgreement.supplier"
@@ -162,9 +110,9 @@ export function SupplierAgreementPublicationForm({ onPublished, start, initialSu
                 locked={locked}
                 onChange={(supplier) => patch({ supplier })}
                 load={listBusinessParties}
-                optionsOf={businessPartyPickerOptions}
-                emptyNote="还没有登记任何业务参与方；先在业务参与方页登记供应商，再发布协议。"
-                readFace="业务参与方册"
+                optionsOf={supplierPickerOptions}
+                emptyNote="还没有登记任何往来单位；先在「往来单位」页登记供应商。"
+                readFace="往来单位名册"
               />
               <ReferencePicker
                 label="公司主体 *"
@@ -178,137 +126,185 @@ export function SupplierAgreementPublicationForm({ onPublished, start, initialSu
                 optionsOf={legalEntityPickerOptions}
                 emptyNote="还没有登记任何公司主体；先在「公司主体」页登记。"
                 readFace="公司主体册"
+                optionsNote="我方哪一家签、哪一家付款。"
               />
               {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
               <div className="col-span-2">
                 <ScopePicker
-                  label="协议适用范围 *"
-                  path="supplierAgreement.scope"
+                  label="适用范围 *"
+                  path="scope"
+                  alsoPaths={['supplierAgreement.scope']}
                   problems={problems}
-                  value={draft.agreementScope}
+                  value={draft.scope}
                   locked={locked}
-                  onChange={(agreementScope) => patch({ agreementScope })}
+                  onChange={(scope) => patch({ scope })}
+                  note="要和采购价格表在同一个范围，系统按它找价格表算成本。"
                 />
               </div>
-              <ReferencePicker
-                label="采购价格表 *"
-                path="supplierAgreement.purchasePlan"
-                problems={problems}
-                value={draft.purchasePlan}
-                locked={locked}
-                onChange={(purchasePlan) => patch({ purchasePlan })}
-                load={listPriceCards}
-                domain={pricingAnswersDomain}
-                optionsOf={priceCardOptionsOf}
-                emptyNote={purchasePlanEmptyNote}
-                unknownNote="手填，不在目录上"
-                manualWhenEmpty
-                manualPlaceholder="方案标识（锁价合同写成 方案标识@方案版本）"
-                readFace="价卡目录"
-              />
-              {/* 渠道商一份协议卖几家承运商、每家一张价卡：择优按哪张卡出价，那张就得是这份协议约定的。 */}
-              <div className="col-span-2 flex flex-col gap-2">
-                {draft.additionalPurchasePlans.map((plan, index) => (
-                  <div key={index} className="grid grid-cols-[1fr_auto] items-end gap-2">
-                    <ReferencePicker
-                      label={`另约定的采购价格表 ${index + 1}`}
-                      path={additionalPurchasePlanPath(index)}
-                      problems={problems}
-                      value={plan}
-                      locked={locked}
-                      onChange={(value) =>
-                        patch({ additionalPurchasePlans: draft.additionalPurchasePlans.map((current, at) => (at === index ? value : current)) })
-                      }
-                      load={listPriceCards}
-                      domain={pricingAnswersDomain}
-                      optionsOf={priceCardOptionsOf}
-                      emptyNote={purchasePlanEmptyNote}
-                      unknownNote="手填，不在目录上"
-                      manualWhenEmpty
-                      manualPlaceholder="方案标识（锁价合同写成 方案标识@方案版本）"
-                      readFace="价卡目录"
-                    />
-                    <Button
-                      variant="outline"
-                      disabled={locked}
-                      onClick={() => patch({ additionalPurchasePlans: draft.additionalPurchasePlans.filter((_, at) => at !== index) })}
-                    >
-                      删
-                    </Button>
-                  </div>
-                ))}
-                <div>
-                  <Button
-                    variant="outline"
-                    disabled={locked}
-                    onClick={() => patch({ additionalPurchasePlans: [...draft.additionalPurchasePlans, ''] })}
-                  >
-                    再约定一张采购价格表
-                  </Button>
-                  <span className="ml-2 type-body text-idpxyz-breadcrumb">
-                    一家渠道商卖几家承运商的服务、每家一张价格表时用；下单择优按哪张出价，那张就得在这份协议里。
-                  </span>
-                </div>
-              </div>
               <WallTimeField
-                label="协议开始时间 *"
-                path="supplierAgreement.effectiveStartsAt"
+                label="开始时间 *"
+                path="effectiveStartsAt"
+                alsoPaths={['supplierAgreement.effectiveStartsAt']}
                 problems={problems}
-                value={draft.agreementEffectiveStartsAt}
+                value={draft.effectiveStartsAt}
                 locked={locked}
                 timeZone={timeZone}
                 plain
-                onChange={(agreementEffectiveStartsAt) => patch({ agreementEffectiveStartsAt })}
+                onChange={(effectiveStartsAt) => patch({ effectiveStartsAt })}
               />
               <WallTimeField
-                label="协议结束时间"
-                path="supplierAgreement.effectiveEndsAt"
+                label="结束时间"
+                path="effectiveEndsAt"
+                alsoPaths={['supplierAgreement.effectiveEndsAt']}
                 problems={problems}
-                value={draft.agreementEffectiveEndsAt}
+                value={draft.effectiveEndsAt}
                 locked={locked}
                 timeZone={timeZone}
                 plain
                 note="留空即长期有效。"
-                onChange={(agreementEffectiveEndsAt) => patch({ agreementEffectiveEndsAt })}
+                onChange={(effectiveEndsAt) => patch({ effectiveEndsAt })}
               />
             </div>
+            {versionNote}
           </section>
 
-          <section className="flex flex-col gap-3">
-            <h3 className="type-value font-medium text-idpxyz-text">收费发生条件</h3>
-            <p className="type-caption text-idpxyz-textMuted">
-              哪些情况发生时向这家供应商计一笔成本、按什么计数。段运完时系统照这里判：「实际履约」没声明，这家承运的段运完也不形成供应商成本，账单无从核对。
-            </p>
-            <Field
-              label="按原因逐一声明"
-              path="supplierAgreement.chargeConditions"
-              alsoPaths={chargeConditionPaths(draft.chargeConditions).slice(1)}
-              problems={problems}
-              as="div"
-            >
-              <div className="grid grid-cols-2 gap-3">
-                {chargeReasons.map((reason) => (
-                  <label key={reason} className="flex flex-col gap-1">
-                    <span className="type-body text-idpxyz-text">{chargeReasonLabels[reason]}</span>
-                    <select
-                      className={selectClass}
-                      value={draft.chargeConditions[reason] ?? ''}
-                      disabled={locked}
-                      onChange={(event) => patch({ chargeConditions: { ...draft.chargeConditions, [reason]: event.target.value } })}
-                    >
-                      {chargeConditionOptions(reason).map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-              </div>
-            </Field>
-          </section>
+          <PurchasePlanFields draft={draft} patch={patch} problems={problems} locked={locked} users={planUsers} />
+          <ChargeConditionFields draft={draft} patch={patch} problems={problems} locked={locked} />
         </div>
       )}
     </PublicationDraftFlow>
+  );
+}
+
+interface SectionProps {
+  draft: SupplierAgreementDraft;
+  patch: (change: Partial<SupplierAgreementDraft>) => void;
+  problems: Record<string, string[]>;
+  locked: boolean;
+}
+
+/**
+ * 按哪张价格表付钱。渠道商一份协议卖几家承运商、每家一张价卡：择优按哪张卡出价，那张就得是这份协议约定的，所以可以有几张；
+ * 各张不分主次。每张下面说清这样写成本怎么算，或者为什么算不出来。
+ */
+function PurchasePlanFields({ draft, patch, problems, locked, users }: SectionProps & { users: PlanUsers }) {
+  const answer = useLoaded(loadPriceCards, { domain: pricingAnswersDomain });
+  const names = useCommercialNameDirectory();
+  // 表单开着的这段时间里「在用」按打开那一刻算，不随每次输入重算。
+  const now = useMemo(() => new Date(), []);
+  const listed = answer?.kind === 'outcome' ? answer.body : null;
+  const plans = purchasePlansOf(draft);
+  const context = {
+    scope: draft.scope,
+    now,
+    supplier: draft.supplier,
+    users,
+    supplierName: (supplier: string) => names.parties.get(supplier) ?? supplier,
+  };
+  const setPlans = (next: string[]) => patch(withPurchasePlans(next));
+  return (
+    <section className="flex flex-col gap-3">
+      <div>
+        <h3 className="type-value font-medium text-idpxyz-text">按哪张价格表付钱</h3>
+        <p className="mt-1 type-caption text-idpxyz-textMuted">
+          一家供应商卖几家承运商的服务、每家一张价格表的，就加几张；比价时只会用到这里写上的。
+        </p>
+      </div>
+      {plans.map((plan, index) => {
+        const note = listed
+          ? purchasePlanNote(plan, listed.cards, {
+              ...context,
+              complete: listed.page.next === null,
+              scopeName: (scope) => names.scopes.get(scope) ?? scope,
+            })
+          : null;
+        return (
+          <div key={index} className="grid grid-cols-[1fr_auto] items-start gap-2">
+            <div>
+              <ReferencePickerFor
+                answer={answer}
+                label={plans.length === 1 ? '采购价格表 *' : `采购价格表 ${index + 1} *`}
+                path={purchasePlanPath(index)}
+                problems={problems}
+                value={plan}
+                locked={locked}
+                onChange={(value) => setPlans(plans.map((current, at) => (at === index ? value : current)))}
+                optionsOf={(body) => purchasePlanOptionsOf(body.cards, context)}
+                // 上线顺序里协议可以先签、成本价卡后导：一张都没有时先写下标识，价卡以后按它登记。
+                emptyNote={
+                  draft.scope === ''
+                    ? '还没有成本价卡。可以先写下价格表标识，价卡以后按这个标识发布。'
+                    : '这个适用范围下还没有成本价卡。可以先写下价格表标识，价卡以后按这个标识发布。'
+                }
+                unknownNote="不在可选的价格表里"
+                manualWhenEmpty
+                manualPlaceholder="价格表标识（锁价合同写成 标识@版本）"
+                readFace="价格表"
+              />
+              {note ? (
+                <p className={`mt-1 type-body ${note.warn ? 'text-idpxyz-danger' : 'text-idpxyz-breadcrumb'}`}>{note.text}</p>
+              ) : null}
+            </div>
+            {plans.length > 1 ? (
+              <Button variant="outline" className="mt-5" disabled={locked} onClick={() => setPlans(plans.filter((_, at) => at !== index))}>
+                删除
+              </Button>
+            ) : null}
+          </div>
+        );
+      })}
+      <div>
+        <Button variant="outline" disabled={locked} onClick={() => setPlans([...plans, ''])}>
+          再加一张价格表
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+/** 运输怎么收费：协议对四种情况逐一写明收不收、按什么数。没写与写明不收费是两回事，见 charge-conditions.ts。 */
+function ChargeConditionFields({ draft, patch, problems, locked }: SectionProps) {
+  return (
+    <section className="flex flex-col gap-3">
+      <div>
+        <h3 className="type-value font-medium text-idpxyz-text">运输怎么收费</h3>
+        <p className="mt-1 type-caption text-idpxyz-textMuted">
+          货运完时，系统照这里给这家供应商计一笔成本，再拿去核对它的账单。报关这类不跟着运输走的费用，不在这里写。
+        </p>
+      </div>
+      <Field
+        label="下面几种情况，协议怎么写的"
+        path="supplierAgreement.chargeConditions"
+        alsoPaths={chargeConditionPaths(draft.chargeConditions).slice(1)}
+        problems={problems}
+        as="div"
+      >
+        <div className="grid grid-cols-2 gap-3">
+          {chargeReasons.map((reason) => {
+            const choice = draft.chargeConditions[reason] ?? '';
+            return (
+              <label key={reason} className="flex flex-col gap-1">
+                <span className="type-body text-idpxyz-text">{chargeReasonLabels[reason]}</span>
+                <select
+                  className={selectClass}
+                  value={choice}
+                  disabled={locked}
+                  onChange={(event) => patch({ chargeConditions: { ...draft.chargeConditions, [reason]: event.target.value } })}
+                >
+                  {chargeConditionOptions(reason).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {reason === 'ACTUAL_FULFILLMENT' && choice === '' ? (
+                  <span className={`type-body ${statusToneText.warning}`}>这家管运输的话要写：没写，货运完也不计成本，账单就没法核对。</span>
+                ) : null}
+              </label>
+            );
+          })}
+        </div>
+      </Field>
+    </section>
   );
 }

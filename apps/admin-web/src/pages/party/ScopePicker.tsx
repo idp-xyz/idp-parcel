@@ -22,6 +22,7 @@ import {
 export function ScopePicker({
   label,
   path,
+  alsoPaths,
   problems,
   value,
   locked,
@@ -30,6 +31,8 @@ export function ScopePicker({
 }: {
   label: string;
   path: string;
+  /** 同一格范围写到载荷的别处时，那几条路径上的问题也显在这一格。 */
+  alsoPaths?: readonly string[];
   problems: Record<string, string[]>;
   value: string;
   locked: boolean;
@@ -71,7 +74,7 @@ export function ScopePicker({
 
   if (answer?.kind !== 'outcome') {
     return (
-      <Field label={label} path={path} problems={problems}>
+      <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems}>
         <Input
           value={value}
           disabled={locked}
@@ -90,7 +93,7 @@ export function ScopePicker({
   const showRegistration = !locked && (registering || options.length === 0);
   return (
     // 格里有登记按钮与两只输入框，用 div 不用 label：label 会把点标题读成点第一个控件。
-    <Field label={label} path={path} problems={problems} as="div">
+    <Field label={label} path={path} alsoPaths={alsoPaths} problems={problems} as="div">
       {options.length === 0 ? (
         <p className="type-body text-idpxyz-textMuted">
           还没有登记任何业务范围。范围就是「哪一片业务」，编号由本公司自己起；先在下面登记一个。

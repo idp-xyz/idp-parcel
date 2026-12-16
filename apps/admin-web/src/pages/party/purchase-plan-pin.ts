@@ -12,6 +12,49 @@ export interface PurchasePlanOption {
   label: string;
 }
 
+/** 选单与提醒要一起看的：哪个范围的协议、以什么时刻算在用。范围还没选时是空串，不按范围收。 */
+export interface PurchasePlanContext {
+  scope: string;
+  now: Date;
+  /** 这份协议的供应商与各价格表此刻用在谁的协议上；不给就不标。 */
+  supplier?: string;
+  users?: PlanUsers;
+  supplierName?: (supplier: string) => string;
+}
+
+/** 方案标识 → 在用协议里约定了它的各家供应商。价卡上没有供应商，选错别家的只能从这里看出来。 */
+export type PlanUsers = ReadonlyMap<string, readonly string[]>;
+
+export function planUsersOf(agreements: readonly SupplierAgreementRecord[]): PlanUsers {
+  const users = new Map<string, string[]>();
+  for (const agreement of agreements) {
+    if (agreement.status !== 'EFFECTIVE' || !agreement.supplier) continue;
+    for (const reference of [agreement.purchasePlan, ...(agreement.additionalPurchasePlans ?? [])]) {
+      if (!reference) continue;
+      const planId = pinnedVersionOf(reference)?.planId ?? reference;
+      const suppliers = users.get(planId) ?? [];
+      if (!suppliers.includes(agreement.supplier)) users.set(planId, [...suppliers, agreement.supplier]);
+    }
+  }
+  return users;
+}
+
+const named = (context: PurchasePlanContext, suppliers: readonly string[]) =>
+  suppliers.map((supplier) => context.supplierName?.(supplier) ?? supplier).join('、');
+
+/** 排在前面的是这家供应商正在用的，其次是没人用的，最后是别家在用的。 */
+function planRank(planId: string, { supplier, users }: PurchasePlanContext): number {
+  const suppliers = users?.get(planId) ?? [];
+  if (suppliers.length === 0) return 1;
+  return supplier && suppliers.includes(supplier) ? 0 : 2;
+}
+
+/** 收尾或过了适用期的版本算不出新成本；还没到起点的留着，协议可以先签。 */
+function stillUsable(card: PriceCardRecord, now: Date): boolean {
+  const status = priceCardStatus(card, now);
+  return status === 'IN_FORCE' || status === 'NOT_YET';
+}
+
 /** 引用串里锁定的版本：`方案@版本` 交回两段，只写方案标识交回 null。 */
 export function pinnedVersionOf(reference: string): { planId: string; version: string } | null {
   const at = reference.indexOf('@');
@@ -19,19 +62,85 @@ export function pinnedVersionOf(reference: string): { planId: string; version: s
   return { planId: reference.slice(0, at), version: reference.slice(at + 1) };
 }
 
-/** 价卡目录 → 协议表单的候选：每个方案先给一项随价卡调价（只写方案标识），再给各版的锁定项。 */
-export function purchasePlanOptionsOf(cards: readonly PriceCardRecord[]): PurchasePlanOption[] {
+/**
+ * 价卡目录 → 协议表单的候选：每个方案先给一项随价卡调价（只写方案标识），再给各版的锁定项。只收成本价卡，并且与协议同一个适用
+ * 范围：算成本时按协议的范围找价卡，别的方向、别的范围的卡选上也找不到。收了尾的版本不给锁定项，锁上就算不出成本。
+ */
+export function purchasePlanOptionsOf(cards: readonly PriceCardRecord[], context: PurchasePlanContext): PurchasePlanOption[] {
+  const { scope, now } = context;
   const plans = new Map<string, PriceCardRecord[]>();
-  for (const card of cards) plans.set(card.planId, [...(plans.get(card.planId) ?? []), card]);
+  for (const card of cards) {
+    if (card.direction !== 'BUY' || (scope !== '' && card.scope !== scope)) continue;
+    plans.set(card.planId, [...(plans.get(card.planId) ?? []), card]);
+  }
   const options: PurchasePlanOption[] = [];
-  for (const [planId, versions] of plans) {
-    const first = versions[0];
-    options.push({ value: planId, label: `${planId} · 随价卡调价 · ${first.direction} · ${first.purpose} · ${first.scope}` });
-    for (const card of versions) {
-      options.push({ value: `${planId}@${card.planVersion}`, label: `${planId}@${card.planVersion} · 锁定此版本（锁价合同）` });
+  const ordered = [...plans].sort(([left], [right]) => planRank(left, context) - planRank(right, context));
+  for (const [planId, versions] of ordered) {
+    const suppliers = context.users?.get(planId) ?? [];
+    const usedBy = suppliers.length > 0 ? ` · ${named(context, suppliers)}在用` : '';
+    const inForce = versions.filter((card) => priceCardStatus(card, now) === 'IN_FORCE').map((card) => card.planVersion);
+    const current = inForce.length > 0 ? `现在用 ${inForce.join('、')}` : '现在没有在用的版本';
+    options.push({ value: planId, label: `${planId} · 随价卡调价，${current}${usedBy}` });
+    for (const card of versions.filter((candidate) => stillUsable(candidate, now))) {
+      options.push({ value: `${planId}@${card.planVersion}`, label: `${planId}@${card.planVersion} · 锁定这一版（锁价合同）${usedBy}` });
     }
   }
   return options;
+}
+
+export interface PurchasePlanNote {
+  /** true：照这样签，算不出成本。 */
+  warn: boolean;
+  text: string;
+}
+
+/**
+ * 选好的一张价格表下面那句话：这样写成本怎么算，或者为什么算不出来。`complete` 说手上的目录是不是全的：只读到一页时找不到不等于没有。
+ */
+export function purchasePlanNote(
+  reference: string,
+  cards: readonly PriceCardRecord[],
+  context: PurchasePlanContext & { complete: boolean; scopeName: (scope: string) => string },
+): PurchasePlanNote | null {
+  const { scope, now, complete, scopeName } = context;
+  if (reference.trim() === '') return null;
+  const pinned = pinnedVersionOf(reference);
+  const planId = pinned?.planId ?? reference;
+  const versions = cards.filter((card) => card.planId === planId);
+  if (versions.length === 0) {
+    return complete ? { warn: true, text: '价格表里还没有它。先这样签也可以，等它发布了才算得出成本。' } : null;
+  }
+  if (versions.every((card) => card.direction !== 'BUY')) return { warn: true, text: '这不是成本价卡，供应商成本按它算不出来。' };
+  if (scope !== '' && versions.every((card) => card.scope !== scope)) {
+    return {
+      warn: true,
+      text: `这张价格表在「${scopeName(versions[0].scope)}」，协议在「${scopeName(scope)}」。系统按协议的适用范围找价格表，找不到它。`,
+    };
+  }
+  // 两家共用一张价格表不合常理，但拦不得（同一家换了主体就会这样），只提醒核对。
+  const suppliers = context.users?.get(planId) ?? [];
+  if (context.supplier && suppliers.length > 0 && !suppliers.includes(context.supplier)) {
+    return { warn: true, text: `这张价格表用在「${named(context, suppliers)}」的协议上，请核对是不是选错了。` };
+  }
+  if (pinned === null) {
+    return versions.some((card) => priceCardStatus(card, now) === 'IN_FORCE')
+      ? { warn: false, text: '价卡发了新版，成本就按新版算。' }
+      : { warn: true, text: '它现在没有在用的版本，算不出成本。' };
+  }
+  const locked = versions.find((card) => card.planVersion === pinned.version);
+  if (locked === undefined) return complete ? { warn: true, text: `价格表里没有 ${pinned.version} 这一版。` } : null;
+  return stillUsable(locked, now)
+    ? { warn: false, text: `一直按 ${pinned.version} 算，价卡发了新版也不跟。` }
+    : { warn: true, text: `${pinned.version} 已经停用，按它算不出成本。改选随价卡调价，或锁定还在用的一版。` };
+}
+
+/** 一条引用拆成两行说的：哪个方案，怎么跟价。`closed` 同 purchasePlanPinText。 */
+export function purchasePlanParts(reference: string, closed: ReadonlySet<string>): { planId: string; pin: string; closed: boolean } {
+  const pinned = pinnedVersionOf(reference);
+  if (pinned === null) return { planId: reference, pin: '随价卡调价', closed: false };
+  return closed.has(reference)
+    ? { planId: pinned.planId, pin: `锁定 ${pinned.version}，这一版已停用，算不出成本`, closed: true }
+    : { planId: pinned.planId, pin: `锁定 ${pinned.version}`, closed: false };
 }
 
 /** 列表与发布摘要上的一格：引用串后括注写法，锁定且那一版已收尾的再点明。`closed` 是已收尾的 `方案@版本` 集合。 */

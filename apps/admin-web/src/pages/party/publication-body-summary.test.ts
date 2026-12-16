@@ -127,8 +127,10 @@ test('供应商协议、结算政策、信用政策：关键格与区间（显�
     }),
     tz,
   );
-  equal(valueOf(agreement, '采购方案'), 'PLAN@1（锁定 1）');
-  equal(valueOf(agreement, '协议有效区间')?.endsWith('持续有效'), true);
+  equal(valueOf(agreement, '采购价格表'), 'PLAN@1（锁定 1）');
+  // 正文与版本的区间相同，不重复列；范围不同，单列出算成本认的那一个。
+  equal(valueOf(agreement, '委托运输时认的有效期'), undefined);
+  equal(valueOf(agreement, '算成本用的适用范围'), 'AS');
   const settlement = publicationBodySummary(
     payload('SETTLEMENT_POLICY', {
       settlementPolicy: {

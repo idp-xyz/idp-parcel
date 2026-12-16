@@ -127,7 +127,7 @@ export function LegalEntityProfileHistory({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {currentReadProblem ? <p role="status" className={note}>{currentReadProblem}</p> : null}
-      <div className="grid min-w-0 gap-4 rounded-lg border border-idpxyz-border bg-idpxyz-panel p-4 md:grid-cols-[minmax(11rem,0.7fr)_minmax(0,1.3fr)]">
+      <div className="grid min-w-0 gap-4 rounded-lg border border-idpxyz-border bg-idpxyz-panelBg p-4 md:grid-cols-[minmax(11rem,0.7fr)_minmax(0,1.3fr)]">
         <div className="min-w-0">
           <label htmlFor="legal-entity-profile-revision" className="type-body font-medium text-idpxyz-text">选择资料版本</label>
           <select
@@ -154,7 +154,7 @@ export function LegalEntityProfileHistory({
                     aria-current={active ? 'true' : undefined}
                     aria-label={`${profileRevisionLabel(row.revision)}，${rowState.label}，${summary}`}
                     onClick={() => selectRevision(row.revision)}
-                    className={`w-full rounded-md border px-3 py-2 text-left transition-colors motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-idpxyz-accent ${active ? 'border-idpxyz-accent bg-idpxyz-activeItem' : 'border-transparent hover:bg-idpxyz-hoverItem'}`}
+                    className={`w-full rounded-md border px-3 py-2 text-left transition-colors motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-idpxyz-accent ${active ? 'border-idpxyz-accent bg-idpxyz-activeItem' : 'border-transparent hover:bg-idpxyz-hover'}`}
                   >
                     <span className="flex items-center justify-between gap-2">
                       <span className="type-value font-semibold text-idpxyz-text">{profileRevisionLabel(row.revision)}</span>

@@ -41,7 +41,6 @@ import type {
   PreAcceptanceFinancialControlPolicyBodyPayload,
   PricePolicyBodyPayload,
   SettlementPolicyBodyPayload,
-  SupplierAgreementBodyPayload,
 } from './publication-draft-api';
 import type { PublicationFact } from './publication-summary';
 import { emptyNameDirectory, nameWithId, partyWithId, type NameDirectory } from './ref-links';
@@ -122,19 +121,20 @@ function contractFacts(body: CustomerContractBodyPayload | undefined, names: Nam
   return [...facts, ...deliveryConditionFacts(body.deliveryConditions, '合同单独约定的交付条件', names)];
 }
 
-function agreementFacts(body: SupplierAgreementBodyPayload | undefined, timeZone: string, names: NameDirectory): PublicationFact[] {
-  if (!body) return [{ label: '协议正文', value: '未填' }];
+function agreementFacts(payload: CommercialPublicationPayload, timeZone: string, names: NameDirectory): PublicationFact[] {
+  const body = payload.supplierAgreement;
+  if (!body) return [{ label: '协议内容', value: '未填' }];
+  // 表单上范围与有效期只填一次，版本那几行已经说过；受控批文分开写、两处不一样时才另列，算成本与委托运输认的是这两行。
+  const ownScope = body.scope !== payload.scope;
+  const ownPeriod = body.effectiveStartsAt !== payload.effectiveStartsAt || body.effectiveEndsAt !== payload.effectiveEndsAt;
   return [
     { label: '供应商', value: partyWithId(names, body.supplier) },
     { label: '公司主体', value: partyWithId(names, body.legalEntity) },
     // 批准与发布前要看清是随价卡调价还是锁定某一版：锁定的那一版收尾后，这份协议之下的采购评价就选不到卡。
-    { label: '采购方案', value: purchasePlanPinText(body.purchasePlan) },
-    ...(body.additionalPurchasePlans && body.additionalPurchasePlans.length > 0
-      ? [{ label: '另约定的采购方案', value: body.additionalPurchasePlans.map((plan) => purchasePlanPinText(plan)).join('、') }]
-      : []),
-    { label: '协议适用范围', value: nameWithId(names.scopes, body.scope) },
-    { label: '协议有效区间', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) },
-    { label: '收费发生条件', value: chargeConditionsText(body.chargeConditions) },
+    { label: '采购价格表', value: [body.purchasePlan, ...(body.additionalPurchasePlans ?? [])].map((plan) => purchasePlanPinText(plan)).join('、') },
+    ...(ownScope ? [{ label: '算成本用的适用范围', value: nameWithId(names.scopes, body.scope) }] : []),
+    ...(ownPeriod ? [{ label: '委托运输时认的有效期', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) }] : []),
+    { label: '运输怎么收费', value: chargeConditionsText(body.chargeConditions) },
   ];
 }
 
@@ -288,7 +288,7 @@ export function publicationBodySummary(
     case 'CUSTOMER_CONTRACT':
       return contractFacts(payload.customerContract, names);
     case 'SUPPLIER_AGREEMENT':
-      return agreementFacts(payload.supplierAgreement, timeZone, names);
+      return agreementFacts(payload, timeZone, names);
     case 'ACCEPTANCE_RULE_PACKAGE':
       return rulePackageFacts(payload.acceptanceRulePackage, timeZone, names);
     case 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY':

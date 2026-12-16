@@ -29,7 +29,7 @@ const segment = (extra: Partial<WorkbenchSegment> = {}): WorkbenchSegment => ({
 
 test('段的说法：没指定、卡在协议没声明、形成了几项', () => {
   assert.equal(segmentStandingText(segment()), '还没指定委托：运完也不形成供应商成本');
-  assert.match(segmentStandingText(segment({ commission: 'TC-1', unformed: 'NOT_CONFIGURED' })), /没声明「实际履约」/);
+  assert.match(segmentStandingText(segment({ commission: 'TC-1', unformed: 'NOT_CONFIGURED' })), /没写运完一段怎么收费/);
   assert.equal(segmentStandingText(segment({ commission: 'TC-1', occurrences: 2 })), '已指定，形成 2 项发生项');
 });
 
@@ -54,7 +54,7 @@ test('协议选单上写出各版本的收费发生条件，让人选之前看�
   );
   const agreement = form.fields.find((field) => field.path === 'agreement');
   if (!agreement || !agreement.options) throw new Error('协议格不是选单');
-  assert.match(agreement.options[0].label, /v1：没声明.*v2：实际履约（这一段运完）按件计/);
+  assert.match(agreement.options[0].label, /v1：没写.*v2：运完一段（实际履约）：按件收费/);
 });
 
 test('提交委托选中协议：服务方照协议上的供应商带出，只有一版在用时带出协议版本，几版时留给人选', () => {

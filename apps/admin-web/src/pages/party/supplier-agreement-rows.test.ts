@@ -39,9 +39,8 @@ const agreements: SupplierAgreementListResponseBody = {
   ],
 };
 
-// 票 admin-write-faces/19 完成判据的列那一半：壳的列在前、正文（0021）的列在后。范围与区间各出现两次，
-// 前缀「版本」「协议」照发布签的格名分清——壳上的是版本的，正文里的是协议自己的，两样不是同一件事。
-test('目录列集：壳的列之后是正文各列，壳与正文的范围、区间各带前缀分清', () => {
+// 有效期一列摆正文里的那一个：委托运输能不能用这份协议认的是它。版本上的范围与区间收在技术详情里。
+test('目录列集：和谁签、哪张价格表、运输怎么收费、有效到什么时候', () => {
   deepEqual(
     supplierAgreementColumns.map((column) => column.header),
     [
@@ -51,9 +50,8 @@ test('目录列集：壳的列之后是正文各列，壳与正文的范围、�
       '状态',
       '签署证据',
       '采购价格表',
-      '收费发生条件',
-      '协议有效期',
-      '正文',
+      '运输怎么收费',
+      '有效期',
     ],
   );
 });
@@ -72,7 +70,7 @@ test('带正文的行逐键上列：正文「已登记」，协议区间带结�
   equal(full.values.supplier, 'supplier-1');
   equal(full.values.legalEntity, 'legal-1');
   equal(full.values.purchasePlan, 'plan-buy-1（随价卡调价）');
-  equal(full.values.chargeConditions, '没声明：段运完也不形成供应商成本');
+  equal(full.values.chargeConditions, '没写：货运完也不计成本');
   equal(full.values.agreementScope, 'scope-procurement');
   equal(full.values.agreementEffective, '2026-01-01 00:00:00 UTC → 2026-01-02 00:00:00 UTC');
   equal(full.values.registeredAt, '2026-01-01 01:00:00 UTC');
@@ -99,7 +97,7 @@ test('布尔说已登记而正文键缺了是响应不合契约，如实点名�
     agreements: [{ ...agreements.agreements[1], objectId: 'agreement-odd', contentRegistered: true }],
   });
 
-  equal(odd.values.contentRegistered, '数据异常：缺正文');
+  equal(odd.values.contentRegistered, '数据异常：内容不全');
   equal(odd.values.supplier, '数据异常：缺这一项');
   equal(odd.values.legalEntity, '数据异常：缺这一项');
   equal(odd.values.purchasePlan, '数据异常：缺这一项');

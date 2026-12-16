@@ -656,7 +656,7 @@ function BaseLine({
             disabled={locked}
             value={sourceRevision}
             onChange={(event) => setSourceRevision(event.target.value)}
-            className="h-7 min-w-0 max-w-full rounded-md border border-idpxyz-border bg-idpxyz-card px-2 type-body text-idpxyz-text"
+            className="h-7 min-w-0 max-w-full rounded-md border border-idpxyz-border bg-idpxyz-inputBg px-2 type-body text-idpxyz-text"
           >
             <option value="">选择资料版本</option>
             {options.map((row) => (

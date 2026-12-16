@@ -8,6 +8,7 @@ import {
   chargeConditionsPayloadOf,
   chargeConditionsText,
   emptyChargeConditionChoices,
+  missesFulfillmentCharge,
 } from './charge-conditions';
 
 test('四个原因默认没声明，载荷缺席、也不认领路径', () => {
@@ -43,13 +44,19 @@ test('每个原因只摆领域允许的数量形', () => {
   assert.deepEqual(values('FAILED_ATTEMPT'), ['', 'PER_ATTEMPT', 'PER_PIECE', NOT_CHARGED]);
 });
 
-test('一行话：没声明照实说后果，声明了逐条说', () => {
-  assert.equal(chargeConditionsText(undefined), '没声明：段运完也不形成供应商成本');
+test('一行话：没写照实说后果，写了逐条说', () => {
+  assert.equal(chargeConditionsText(undefined), '没写：货运完也不计成本');
   assert.equal(
     chargeConditionsText([
       { reason: 'ACTUAL_FULFILLMENT', charged: true, quantityForm: 'PER_SEGMENT' },
       { reason: 'BOOKING', charged: false },
     ]),
-    '实际履约（这一段运完）按段计；订舱不计费',
+    '运完一段（实际履约）：按段收费；订舱：不收费',
   );
+});
+
+test('没写运完一段怎么收费要提醒；写明不收费是写了', () => {
+  assert.equal(missesFulfillmentCharge(undefined), true);
+  assert.equal(missesFulfillmentCharge([{ reason: 'BOOKING', charged: false }]), true);
+  assert.equal(missesFulfillmentCharge([{ reason: 'ACTUAL_FULFILLMENT', charged: false }]), false);
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAnswer, useRetryWhenChanged } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
 import { commercialVersionReadbackEndpointNote, readCommercialVersion, readVersionOf } from './commercial-version-api';
@@ -22,11 +22,11 @@ import { listSupplierAgreements, type SupplierAgreementRecord } from './api';
 import { nextRequest, newVersionFrom, type NewVersionRequest } from './new-version';
 import { useReplaceDraftGuard } from './ReplaceDraftGuard';
 import { hasUnsavedDraft, publicationGroup } from './unsaved-guard';
-import { supplierAgreementDraftFromRecord } from './supplier-agreement-form';
+import { supplierAgreementDraftFromRecord, supplierAgreementScopeCaution } from './supplier-agreement-form';
 import { VersionStatusChips } from './VersionStatusChips';
 import { groupedByObject, versionListConditions, versionPoolOf, type VersionStatusFilter } from './version-groups';
 import { versionStanding } from './version-period';
-import { useNameDirectory, withRefLinks } from './RefLink';
+import { useCommercialNameDirectory, withRefLinks } from './RefLink';
 import { withStatusBadge } from './detail-primitives';
 import {
   supplierAgreementColumns,
@@ -53,7 +53,11 @@ import { entryHint } from '../operator-grants';
 import { listPriceCards } from '../pricing/api';
 import { pricingAnswersDomain } from '../pricing/pricing-writes';
 import { useLoaded } from './PublicationFormFields';
-import { closedPriceCardVersions } from './purchase-plan-pin';
+import { closedPriceCardVersions, purchasePlanParts } from './purchase-plan-pin';
+import { chargeConditionsText, missesFulfillmentCharge } from './charge-conditions';
+import type { NameDirectory } from './ref-links';
+import { labelOf } from './presentation';
+import type { ListColumn } from '../../templates';
 
 // 价卡目录取一页只为在价格表那一格标出锁定着已收尾版本的协议；目录长过一页时，页外的版本不标，不当作没收尾。
 const loadPriceCardsForPins = () => listPriceCards({ pageSize: 200 });
@@ -76,7 +80,65 @@ const info = moduleInfoById['supplier-agreements'];
 // 不是转写漏了；采购价格条件在正文里是采购定价方案的引用串，按引用上列、不读方案内容。
 
 // 右栏打开时收起的次要列：窄栏里仍读得清协议、供应商、我方与状态。
-const hiddenWhenDetailOpen = new Set(['purchasePlan', 'agreementEffective', 'contentRegistered']);
+const hiddenWhenDetailOpen = new Set(['signingEvidence', 'purchasePlan', 'chargeConditions', 'agreementEffective']);
+
+const agreementStatusNotes: Readonly<Record<string, string>> = {
+  PUBLISHED: '还没到生效时间',
+  EFFECTIVE: '现在按这一版办',
+  EXPIRED: '已经到期',
+  RETIRED: '已经停用',
+  SUPERSEDED: '已经停用',
+};
+
+/**
+ * 目录表与详情共用的列。行模型给的是一行话；协议、价格表与收费三格在这里分行摆：价格表一张一行，在用协议锁定着停用版本的
+ * 标红——照它一笔成本都算不出来，等账单对不上再回头找就晚了。没写运输怎么收费的只把字调淡、不标红：报关行的协议本来就不写。
+ */
+function agreementColumns(directory: NameDirectory, closedCards: ReadonlySet<string>): ListColumn<SupplierAgreementRow>[] {
+  const cells: Record<string, (row: SupplierAgreementRow) => ReactNode> = {
+    identity: (row) => (
+      <div className="min-w-40">
+        <p className="font-mono font-medium text-idpxyz-text">{row.source.objectId}</p>
+        <p className="mt-0.5 type-body leading-4 text-idpxyz-textMuted">版本 {row.source.version}</p>
+        {row.values.contentRegistered === '已登记' ? null : (
+          <p className="mt-0.5 type-body leading-4 text-idpxyz-danger">
+            {row.source.contentRegistered ? row.values.contentRegistered : '还没有登记协议内容'}
+          </p>
+        )}
+      </div>
+    ),
+    purchasePlan: (row) =>
+      row.source.purchasePlan ? (
+        <ul className="min-w-44 space-y-1">
+          {[row.source.purchasePlan, ...(row.source.additionalPurchasePlans ?? [])].map((reference) => {
+            const plan = purchasePlanParts(reference, closedCards);
+            return (
+              <li key={reference} className="leading-4">
+                <p className="font-mono text-idpxyz-text">{plan.planId}</p>
+                <p className={`font-sans type-caption ${plan.closed && inUse(row) ? 'text-idpxyz-danger' : 'text-idpxyz-textMuted'}`}>{plan.pin}</p>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <span>{row.values.purchasePlan ?? '—'}</span>
+      ),
+    chargeConditions: (row) =>
+      row.source.contentRegistered ? (
+        <span className={missesFulfillmentCharge(row.source.chargeConditions) ? 'text-idpxyz-textMuted' : undefined}>
+          {chargeConditionsText(row.source.chargeConditions)}
+        </span>
+      ) : (
+        <span>—</span>
+      ),
+  };
+  return withRefLinks(withStatusBadge(supplierAgreementColumns), directory).map((column) => ({
+    ...column,
+    render: cells[column.id] ?? column.render,
+  }));
+}
+
+const inUse = (row: SupplierAgreementRow) => versionStanding(row.source) === 'EFFECTIVE';
 
 // 目录读面。reloadToken 由页面在登记视图落定后递增，让回到目录时立刻刷新可见（票 admin-write-faces/11 完成判据）。
 //
@@ -94,7 +156,7 @@ function SupplierAgreementWorkbench({
 }) {
   // 检索词在地址里（`?q=`）：别处的引用链接带着它过来，筛到那一条；刷新与换标签回来也还在。
   const [search, setSearch] = useAddressKeyword();
-  const directory = useNameDirectory();
+  const directory = useCommercialNameDirectory();
   const [statusFilter, setStatusFilter] = useState<VersionStatusFilter>('all');
   // 没有登记册配置写授予的操作者不摆发新版本与收尾（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
@@ -121,7 +183,7 @@ function SupplierAgreementWorkbench({
     ...(unfilteredBody ? agreementKnownVersions(unfilteredBody) : []),
   ]);
   // 目录表与右栏详情用同一份列（引用链接与状态徽章已套好）；工作台的列按 key 认，照列的 id 搬过来。
-  const detailColumns = withRefLinks(withStatusBadge(supplierAgreementColumns), directory);
+  const detailColumns = agreementColumns(directory, closedCards);
   const workbenchColumns: WorkbenchColumn<SupplierAgreementRow>[] = detailColumns.map((column) => ({
     key: column.id,
     header: column.header,
@@ -134,7 +196,7 @@ function SupplierAgreementWorkbench({
       <WorkbenchPageTemplate<SupplierAgreementRow>
         title={info.title}
         viewStateKey="supplier-agreements"
-        subtitle="与承运商、代理等供应商签的协议：谁、按哪份采购价格表、有效到什么时候；要改条款就签新版本"
+        subtitle="和供应商签的协议：谁、按哪张价格表付钱、运输怎么收费、有效到什么时候；要改条款就签新版本"
         onRefresh={retry}
         refreshing={answer === null}
         primaryAction={
@@ -165,7 +227,7 @@ function SupplierAgreementWorkbench({
               row={row}
               columns={detailColumns}
               title={(record) => ({ objectId: record.source.objectId, version: record.source.version })}
-              subtitle={(record) => `供应商协议 · ${record.values.contentRegistered === '已登记' ? '正文已登记' : record.values.contentRegistered}`}
+              subtitle={(record) => `供应商协议 · ${labelOf(agreementStatusNotes, versionStanding(record.source))}`}
               technical={supplierAgreementTechnicalRows}
               status={(record) => versionStanding(record.source)}
               history={(record) => versionHistoryOf(pool.map((candidate) => candidate.source), record.source)}
@@ -228,7 +290,7 @@ function SupplierAgreementWorkbench({
 /** 一版供应商协议的对象页（票 commercial-version-object-pages/02）：内容按身份读回，历史与可收尾判断从目录来。 */
 function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress) {
   const mayWrite = useMayWriteRegistry();
-  const directory = useNameDirectory();
+  const directory = useCommercialNameDirectory();
   const readback = useAnswer(
     [partyAnswersDomain, 'commercial-version', 'SUPPLIER_AGREEMENT', objectId, version],
     () => readCommercialVersion<SupplierAgreementRecord>('SUPPLIER_AGREEMENT', objectId, version),
@@ -256,7 +318,7 @@ function SupplierAgreementObjectPage({ objectId, version }: VersionObjectAddress
         objectId={objectId}
         version={version}
         row={row}
-        columns={withRefLinks(withStatusBadge(supplierAgreementColumns), directory)}
+        columns={agreementColumns(directory, closedCards)}
         status={(candidate) => versionStanding(candidate.source)}
         technical={supplierAgreementTechnicalRows}
         history={record ? versionHistoryOf(historyPool, record) : []}
@@ -332,6 +394,7 @@ export function SupplierAgreementsPage() {
 
   // 右栏「签新版本」：记下是哪一版，进登记视图；发布表单据此预填并重建（票 party-commercial-uiux/14）。
   const [request, setRequest] = useState<NewVersionRequest<SupplierAgreementRecord> | null>(null);
+  const names = useCommercialNameDirectory();
   const beginNewVersion = (record: SupplierAgreementRecord) => {
     setRequest((previous) => nextRequest(previous, record));
     if (view !== 'publish') openPublish();
@@ -347,7 +410,7 @@ export function SupplierAgreementsPage() {
 
   if (view === 'publish') {
     return (
-      <RegisterView title="签订协议" subtitle="供应商、我方公司主体、采购价格表与有效期；表单 → 预览 → 存为待批准 → 批准 → 发布" onBack={requestLeave}>
+      <RegisterView title="签订协议" subtitle="和谁签、按哪张价格表付钱、运输怎么收费；填好 → 预览 → 存为待批准 → 批准 → 发布" onBack={requestLeave}>
         <SupplierAgreementPublicationForm
           // 同一版再发起一次、或换一版，表单整个重建，不留上一次的预览与草稿。
           // 带着供应商进来的（往来单位页的「下一步」）也按它重建：换一家进来，表单不留上一家的草稿。
@@ -359,6 +422,7 @@ export function SupplierAgreementsPage() {
               ? {
                   draft: supplierAgreementDraftFromRecord(request.source),
                   from: newVersionFrom('供应商协议', request.source.objectId, request.source.version),
+                  caution: supplierAgreementScopeCaution(request.source, (scope) => names.scopes.get(scope) ?? scope),
                 }
               : undefined
           }

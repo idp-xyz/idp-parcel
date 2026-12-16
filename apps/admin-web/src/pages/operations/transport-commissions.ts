@@ -104,7 +104,7 @@ export const serviceActionLabels: Record<string, string> = {
 
 // 续办各不相同：前三格要租户发一版协议再给委托换版，第四格给委托换版记下协议版本，第五格是数据缺陷、先修再换版或重新采用。
 const unformedLabels: Record<string, string> = {
-  NOT_CONFIGURED: '委托所凭的那一版协议没声明「实际履约」怎么计费；发一版声明了的协议，再给委托换版',
+  NOT_CONFIGURED: '委托所凭的那一版协议没写运完一段怎么收费；签一版写明了的协议，再给委托换版',
   AGREEMENT_NOT_EFFECTIVE: '段运完时委托所凭的那一版协议还没生效或已过期',
   AGREEMENT_TERMINATED: '委托所凭的那一版协议已终止或退役',
   PROCUREMENT_CONTEXT_MISSING: '委托没记下协议版本；给委托换版',
@@ -166,7 +166,7 @@ export function commissionSubmissionForm(agreements: readonly AgreementChoice[],
               const supplier = supplierOf(objectId);
               return { value: objectId, label: `${objectId} · ${partyName(supplier) ?? supplier} · ${describe(objectId)}` };
             }),
-            hint: '供应商成本按这份协议声明的收费发生条件形成；「没声明」的版本之下段运完也不计成本',
+            hint: '供应商成本按这份协议写的收费办法形成；「没写」的版本，货运完也不计成本',
             fills: (objectId, values) => agreementSubmissionFills(agreements, objectId, values),
           }
         : text('agreement', '供应商协议', { hint: '协议编号；协议页读不到时手填' }),

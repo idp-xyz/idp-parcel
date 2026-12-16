@@ -25,7 +25,7 @@ const legalFormSuggestions = [
   '株式会社',
 ] as const;
 
-const selectClass = 'h-9 w-full rounded-md border border-idpxyz-border bg-idpxyz-card px-3 type-value text-idpxyz-text';
+const selectClass = 'h-9 w-full rounded-md border border-idpxyz-border bg-idpxyz-inputBg px-3 type-value text-idpxyz-text';
 
 /**
  * 「公司概况」一组格：法律形式、成立日期、注册资本、上级公司与公司标志。都可以不填。上级公司的候选是本租户登记着、没停用

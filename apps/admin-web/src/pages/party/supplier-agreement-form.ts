@@ -20,9 +20,8 @@ import {
 export { planReferenceOf };
 
 /**
- * 草稿：版本壳五格 + 协议正文六格，全是文本。壳与正文各有自己的适用范围与区间——壳上的是**版本**的
- * 适用范围与区间（SaveVersion 逐列比对的项），正文里的是**协议**的（0021 正文，随发布同笔登记进供应商协议册），
- * 领域把两样分开收，表单也分开给；「从版本壳带入」只是抄一次，不是把两样并成一样。
+ * 草稿。适用范围与有效区间各只有一份，组载荷时同时写到版本上和协议正文里：发布与「在用」看的是版本上的，委托运输时能不能用、
+ * 算成本按哪个范围找价卡，看的是正文里的。两处填得不一样，协议会显示在用却用不上，所以不给人填两遍的机会。受控批文仍可分开写。
  */
 export interface SupplierAgreementDraft {
   objectId: string;
@@ -32,12 +31,9 @@ export interface SupplierAgreementDraft {
   effectiveEndsAt: string;
   supplier: string;
   legalEntity: string;
-  agreementScope: string;
   purchasePlan: string;
   /** 采购价格表之外另约定的几张。全是空行就不送；有一张填了就按行原样送，空行由服务端逐行报在它那一格上。 */
   additionalPurchasePlans: string[];
-  agreementEffectiveStartsAt: string;
-  agreementEffectiveEndsAt: string;
   /** 收费发生条件，按原因一格；全是没声明就不送。 */
   chargeConditions: ChargeConditionChoices;
 }
@@ -51,20 +47,16 @@ export function emptySupplierAgreementDraft(): SupplierAgreementDraft {
     effectiveEndsAt: '',
     supplier: '',
     legalEntity: '',
-    agreementScope: '',
     purchasePlan: '',
     additionalPurchasePlans: [],
-    agreementEffectiveStartsAt: '',
-    agreementEffectiveEndsAt: '',
     chargeConditions: emptyChargeConditionChoices(),
   };
 }
 
 /**
- * 「基于此版本发新版本」的预填（票 party-commercial-uiux/14）：同一份协议，对象标识与**版本**的适用范围照抄；正文里的供应商、
- * 责任法人、采购方案与**协议**的适用范围，在记录登记过正文（`contentRegistered`）时照抄——先看布尔，不拿正文键的有无去推。
- * 没抄的：版本号、版本的有效区间、协议的有效区间一律留空（版本号要人起，抄上一版的区间会让新旧两版重叠、解析时答
- * 「适用冲突」）。未登记正文时正文各格缺席，留空由人填。
+ * 「基于此版本发新版本」的预填（票 party-commercial-uiux/14）：同一份协议，对象标识照抄；正文里的供应商、责任法人与采购方案，在
+ * 记录登记过正文（`contentRegistered`）时照抄——先看布尔，不拿正文键的有无去推。适用范围取正文里的那一个，算成本认的是它；没有
+ * 正文才取版本上的。没抄的：版本号与有效区间（抄上一版的区间会让新旧两版重叠、解析时答「适用冲突」）。
  */
 export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord): SupplierAgreementDraft {
   const shell = { ...emptySupplierAgreementDraft(), objectId: record.objectId, scope: record.scope };
@@ -73,12 +65,33 @@ export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord
     ...shell,
     supplier: record.supplier ?? '',
     legalEntity: record.legalEntity ?? '',
-    agreementScope: record.agreementScope ?? '',
+    scope: record.agreementScope ?? record.scope,
     purchasePlan: record.purchasePlan ?? '',
     additionalPurchasePlans: [...(record.additionalPurchasePlans ?? [])],
     // 收费发生条件是协议条款，照上一版抄：新版多半只改价卡或区间，条件漏抄会让段运完不再形成成本。
     chargeConditions: chargeConditionChoicesOf(record.chargeConditions),
   };
+}
+
+/** 上一版的两个适用范围不一样（受控批文可以分开写）时，预填提示里点名带出来的是哪一个；一样就没有这句。 */
+export function supplierAgreementScopeCaution(record: SupplierAgreementRecord, scopeName: (scope: string) => string): string | undefined {
+  if (!record.contentRegistered || record.agreementScope === undefined || record.agreementScope === record.scope) return undefined;
+  return `上一版登了两个适用范围：发布时用「${scopeName(record.scope)}」，算成本用「${scopeName(record.agreementScope)}」。这里带出的是算成本的那一个，新版两处都用它，请核对。`;
+}
+
+/** 协议约定的各张采购价格表，按先后。第一张在载荷里单独一个键，页面上不分主次。 */
+export function purchasePlansOf(draft: Pick<SupplierAgreementDraft, 'purchasePlan' | 'additionalPurchasePlans'>): string[] {
+  return [draft.purchasePlan, ...draft.additionalPurchasePlans];
+}
+
+export function withPurchasePlans(plans: readonly string[]): Pick<SupplierAgreementDraft, 'purchasePlan' | 'additionalPurchasePlans'> {
+  const [first = '', ...rest] = plans;
+  return { purchasePlan: first, additionalPurchasePlans: rest };
+}
+
+/** 第 index 张采购价格表的问题落在哪条路径上。 */
+export function purchasePlanPath(index: number): string {
+  return index === 0 ? 'supplierAgreement.purchasePlan' : additionalPurchasePlanPath(index - 1);
 }
 
 /** 另约定的第 index 张采购价格表在载荷与问题里的路径；行数随人增删，认领表按当时的行数现算。 */
@@ -109,8 +122,8 @@ export const supplierAgreementFieldPaths: readonly string[] = [
 ];
 
 /**
- * 组件里显 Problems 的路径表（票 22 判据 3），按 SupplierAgreementPublicationForm 的 JSX 逐处抄：十一格各一 Field（供应商、
- * 法人、采购方案三格经 ReferencePicker 也是一 Field）。与上面的认领表由 publication-form-rendered-paths.test.ts 比对——
+ * 组件里显 Problems 的路径表（票 22 判据 3），按 SupplierAgreementPublicationForm 的 JSX 逐处抄：适用范围与两个时刻一格认领版本与
+ * 正文两条路径（alsoPaths），其余一格一条。与上面的认领表由 publication-form-rendered-paths.test.ts 比对——
  * 改 JSX 里的 path 要同步改这里。
  */
 export const supplierAgreementRenderedPaths: readonly string[] = [
@@ -140,8 +153,6 @@ export function supplierAgreementLocalProblems(
   for (const [path, raw] of [
     ['effectiveStartsAt', draft.effectiveStartsAt],
     ['effectiveEndsAt', draft.effectiveEndsAt],
-    ['supplierAgreement.effectiveStartsAt', draft.agreementEffectiveStartsAt],
-    ['supplierAgreement.effectiveEndsAt', draft.agreementEffectiveEndsAt],
   ] as const) {
     const moment = wallMomentProblem(raw, timeZone);
     if (moment !== null) problems[path] = [moment];
@@ -158,16 +169,15 @@ export function supplierAgreementPayloadOf(
   draft: SupplierAgreementDraft,
   timeZone: string = currentDisplayTimeZone(),
 ): CommercialPublicationPayload {
+  const scope = draft.scope.trim();
+  const effectiveStartsAt = wallMomentOf(draft.effectiveStartsAt, timeZone);
   const body: SupplierAgreementBodyPayload = {
     supplier: draft.supplier.trim(),
     legalEntity: draft.legalEntity.trim(),
-    scope: draft.agreementScope.trim(),
+    scope,
     purchasePlan: draft.purchasePlan.trim(),
-    effectiveStartsAt: wallMomentOf(draft.agreementEffectiveStartsAt, timeZone),
+    effectiveStartsAt,
   };
-  if (draft.agreementEffectiveEndsAt.trim() !== '') {
-    body.effectiveEndsAt = wallMomentOf(draft.agreementEffectiveEndsAt, timeZone);
-  }
   const additional = draft.additionalPurchasePlans.map((plan) => plan.trim());
   if (additional.some((plan) => plan !== '')) {
     body.additionalPurchasePlans = additional;
@@ -178,22 +188,14 @@ export function supplierAgreementPayloadOf(
     kind: 'SUPPLIER_AGREEMENT',
     objectId: draft.objectId.trim(),
     version: draft.version.trim(),
-    scope: draft.scope.trim(),
-    effectiveStartsAt: wallMomentOf(draft.effectiveStartsAt, timeZone),
+    scope,
+    effectiveStartsAt,
     supplierAgreement: body,
   };
   if (draft.effectiveEndsAt.trim() !== '') {
-    payload.effectiveEndsAt = wallMomentOf(draft.effectiveEndsAt, timeZone);
+    const effectiveEndsAt = wallMomentOf(draft.effectiveEndsAt, timeZone);
+    payload.effectiveEndsAt = effectiveEndsAt;
+    body.effectiveEndsAt = effectiveEndsAt;
   }
   return payload;
-}
-
-/** 「从版本壳带入」：把壳上的适用范围与区间抄进协议正文那三格，其余不动。抄的是文本，仍由服务端逐格判。 */
-export function withShellCopiedIntoAgreement(draft: SupplierAgreementDraft): SupplierAgreementDraft {
-  return {
-    ...draft,
-    agreementScope: draft.scope,
-    agreementEffectiveStartsAt: draft.effectiveStartsAt,
-    agreementEffectiveEndsAt: draft.effectiveEndsAt,
-  };
 }

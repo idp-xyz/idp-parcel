@@ -5,11 +5,14 @@ import {
   additionalPurchasePlanPaths,
   emptySupplierAgreementDraft,
   planReferenceOf,
+  purchasePlanPath,
+  purchasePlansOf,
   supplierAgreementDraftFromRecord,
   supplierAgreementFieldPaths,
   supplierAgreementLocalProblems,
   supplierAgreementPayloadOf,
-  withShellCopiedIntoAgreement,
+  supplierAgreementScopeCaution,
+  withPurchasePlans,
   type SupplierAgreementDraft,
 } from './supplier-agreement-form';
 import { chargeConditionsPayloadOf, emptyChargeConditionChoices } from './charge-conditions';
@@ -23,15 +26,12 @@ const filled: SupplierAgreementDraft = {
   version: 'v2',
   scope: 'SYN-SCOPE-01',
   effectiveStartsAt: '2026-10-01T08:00',
-  effectiveEndsAt: '',
+  effectiveEndsAt: '2027-01-01T00:00',
   supplier: 'supplier-1',
   legalEntity: 'legal-1 ',
-  agreementScope: 'scope-procurement',
   purchasePlan: 'plan-buy-1@v3',
   additionalPurchasePlans: [],
   chargeConditions: emptyChargeConditionChoices(),
-  agreementEffectiveStartsAt: '2026-10-01T08:00:00',
-  agreementEffectiveEndsAt: '2027-01-01T00:00',
 };
 
 // 时刻格是日期时间控件的本地墙钟，按显示时区换成 UTC，与登记表单同一条换算（票 party-commercial-uiux/10）。
@@ -42,10 +42,11 @@ test('草稿组成载荷：kind 固定 SUPPLIER_AGREEMENT，各格去首尾空�
     version: 'v2',
     scope: 'SYN-SCOPE-01',
     effectiveStartsAt: '2026-10-01T00:00:00Z',
+    effectiveEndsAt: '2026-12-31T16:00:00Z',
     supplierAgreement: {
       supplier: 'supplier-1',
       legalEntity: 'legal-1',
-      scope: 'scope-procurement',
+      scope: 'SYN-SCOPE-01',
       purchasePlan: 'plan-buy-1@v3',
       effectiveStartsAt: '2026-10-01T00:00:00Z',
       effectiveEndsAt: '2026-12-31T16:00:00Z',
@@ -55,23 +56,28 @@ test('草稿组成载荷：kind 固定 SUPPLIER_AGREEMENT，各格去首尾空�
 
 // 服务端按键在场与否分辨「没有上界」，空串会被当成一个填了空的时刻送进构造门；壳与正文两级同一条规矩。
 test('区间上界留空即键缺席，不送空串；壳上不带指名引用、不带方向', () => {
-  const payload = supplierAgreementPayloadOf({ ...filled, agreementEffectiveEndsAt: '  ' });
+  const payload = supplierAgreementPayloadOf({ ...filled, effectiveEndsAt: '  ' });
   ok(!('effectiveEndsAt' in payload));
   ok(!('effectiveEndsAt' in payload.supplierAgreement!));
   ok(!('references' in payload));
   ok(!('direction' in payload.supplierAgreement!));
+});
 
-  const bounded = supplierAgreementPayloadOf({ ...filled, effectiveEndsAt: '2027-01-01T00:00' }, 'Asia/Shanghai');
-  equal(bounded.effectiveEndsAt, '2026-12-31T16:00:00Z');
+// 发布与「在用」看版本上的范围与区间，委托运输与算成本看正文里的；填得不一样，协议显示在用却用不上。
+test('适用范围与区间只填一次，版本与正文写同一份', () => {
+  const payload = supplierAgreementPayloadOf(filled, 'Asia/Shanghai');
+  equal(payload.supplierAgreement?.scope, payload.scope);
+  equal(payload.supplierAgreement?.effectiveStartsAt, payload.effectiveStartsAt);
+  equal(payload.supplierAgreement?.effectiveEndsAt, payload.effectiveEndsAt);
 });
 
 // 票 party-commercial-uiux/10：时刻格换不成时刻是本地问题，落在那一格路径上，挡住预览；空着不是。
 test('时刻格换不成时刻才是本地问题，落在该格路径上', () => {
   deepEqual(
-    supplierAgreementLocalProblems({ ...filled, effectiveStartsAt: '2026-10-01', agreementEffectiveEndsAt: 'tomorrow' }, 'Asia/Shanghai'),
+    supplierAgreementLocalProblems({ ...filled, effectiveStartsAt: '2026-10-01', effectiveEndsAt: 'tomorrow' }, 'Asia/Shanghai'),
     {
       effectiveStartsAt: ['时间格式不对，请用日期时间选择器重新选'],
-      'supplierAgreement.effectiveEndsAt': ['时间格式不对，请用日期时间选择器重新选'],
+      effectiveEndsAt: ['时间格式不对，请用日期时间选择器重新选'],
     },
   );
   deepEqual(supplierAgreementLocalProblems(filled, 'Asia/Shanghai'), {});
@@ -90,7 +96,7 @@ test('载荷里没有身份也没有摘要', () => {
 // 公共半边把服务端点名、表单没认领的路径单列为「未认领」。表单自己能产出的每一条键都必须已认领，
 // 否则本册自己的格出了问题会被显示成别处的问题。
 test('表单认领的 JSON 路径覆盖载荷能产出的每一条键', () => {
-  const payload = supplierAgreementPayloadOf({ ...filled, effectiveEndsAt: '2027-01-01T00:00' });
+  const payload = supplierAgreementPayloadOf(filled);
   const produced: string[] = [];
   for (const [key, value] of Object.entries(payload)) {
     if (key === 'kind') continue;
@@ -115,26 +121,21 @@ test('价卡目录行 → 方案版本引用串', () => {
   equal(planReferenceOf({ planId: 'PLAN-CN-SG-COST', planVersion: 'v1' }), 'PLAN-CN-SG-COST@v1');
 });
 
-test('「从版本壳带入」只抄范围与区间两样，其余各格不动', () => {
-  const copied = withShellCopiedIntoAgreement({
-    ...filled,
-    effectiveEndsAt: '2027-01-01T00:00',
-    agreementScope: 'stale',
-    agreementEffectiveStartsAt: 'stale',
-    agreementEffectiveEndsAt: 'stale',
-  });
-  equal(copied.agreementScope, 'SYN-SCOPE-01');
-  equal(copied.agreementEffectiveStartsAt, '2026-10-01T08:00');
-  equal(copied.agreementEffectiveEndsAt, '2027-01-01T00:00');
-  equal(copied.supplier, 'supplier-1');
-  equal(copied.purchasePlan, 'plan-buy-1@v3');
+// 页面上各张价格表不分主次，载荷里第一张单独一个键：删掉第一张，后一张顶上来。
+test('几张价格表按先后合成一列，拆回载荷的两个键', () => {
+  const draft = { ...filled, additionalPurchasePlans: ['plan-buy-2'] };
+  deepEqual(purchasePlansOf(draft), ['plan-buy-1@v3', 'plan-buy-2']);
+  deepEqual(withPurchasePlans(['plan-buy-2']), { purchasePlan: 'plan-buy-2', additionalPurchasePlans: [] });
+  deepEqual(withPurchasePlans([]), { purchasePlan: '', additionalPurchasePlans: [] });
+  equal(purchasePlanPath(0), 'supplierAgreement.purchasePlan');
+  equal(purchasePlanPath(1), 'supplierAgreement.additionalPurchasePlans[0]');
 });
 
-test('空草稿十一格全空，另约定的价卡一张没有', () => {
+test('空草稿各格全空，另约定的价卡一张没有', () => {
   const { additionalPurchasePlans, chargeConditions, ...cells } = emptySupplierAgreementDraft();
   deepEqual(additionalPurchasePlans, []);
   deepEqual(chargeConditionsPayloadOf(chargeConditions), undefined);
-  equal(Object.keys(cells).length, 11);
+  equal(Object.keys(cells).length, 8);
   for (const [key, value] of Object.entries(cells)) equal(value, '', `${key} 不为空`);
 });
 
@@ -176,18 +177,25 @@ function agreementRecord(over: Partial<SupplierAgreementRecord> = {}): SupplierA
   };
 }
 
-// Covers: 票 party-commercial-uiux/14——基于此版本发新版本：对象标识、版本适用范围，以及正文里的供应商、责任法人、采购方案、协议
-// 适用范围照抄；版本号、版本区间、协议区间一律留空（抄上一版的区间会让新旧两版重叠，解析时答「适用冲突」）。
-test('基于此版本预填：抄对象、两层适用范围与三个引用，留版本号与两对区间', () => {
+// Covers: 票 party-commercial-uiux/14——基于此版本发新版本：对象标识，以及正文里的供应商、责任法人、采购方案、适用范围照抄；版本号与
+// 区间留空（抄上一版的区间会让新旧两版重叠，解析时答「适用冲突」）。
+test('基于此版本预填：抄对象、算成本用的适用范围与三个引用，留版本号与区间', () => {
   deepEqual(supplierAgreementDraftFromRecord(agreementRecord()), {
     ...emptySupplierAgreementDraft(),
     objectId: 'SYN-SUPPLIER-TRUNK-CN-SG-01',
-    scope: 'SYN-SCOPE-01',
+    scope: 'scope-procurement',
     supplier: 'supplier-1',
     legalEntity: 'legal-1',
-    agreementScope: 'scope-procurement',
     purchasePlan: 'plan-buy-1@v3',
   });
+});
+
+test('上一版两个适用范围不一样时点名带出的是哪一个；一样或没有内容时没有这句', () => {
+  const named = (scope: string) => `叫法 ${scope}`;
+  const caution = supplierAgreementScopeCaution(agreementRecord(), named);
+  ok(caution?.includes('算成本用「叫法 scope-procurement」'));
+  equal(supplierAgreementScopeCaution(agreementRecord({ agreementScope: 'SYN-SCOPE-01' }), named), undefined);
+  equal(supplierAgreementScopeCaution(agreementRecord({ contentRegistered: false }), named), undefined);
 });
 
 // Covers: 票 party-commercial-uiux/14——还原是组载荷的反向：人补上版本号与区间后，载荷正文里的供应商、法人、方案与协议范围
@@ -198,7 +206,6 @@ test('基于此版本预填：人补齐留空的格后，载荷正文与记录�
       ...supplierAgreementDraftFromRecord(agreementRecord()),
       version: 'v3',
       effectiveStartsAt: '2027-01-01T00:00',
-      agreementEffectiveStartsAt: '2027-01-01T00:00',
     },
     'Asia/Shanghai',
   );
@@ -209,7 +216,7 @@ test('基于此版本预填：人补齐留空的格后，载荷正文与记录�
     purchasePlan: 'plan-buy-1@v3',
     effectiveStartsAt: '2026-12-31T16:00:00Z',
   });
-  equal(payload.scope, 'SYN-SCOPE-01');
+  equal(payload.scope, 'scope-procurement');
   ok(!('effectiveEndsAt' in payload), '上一版的止点没有被带过来');
 });
 
@@ -241,7 +248,7 @@ test('基于此版本预填：未登记正文时只抄对象标识与版本适�
 test('基于此版本预填：正文里个别键缺席时，缺的格留空、其余照抄', () => {
   const draft = supplierAgreementDraftFromRecord(agreementRecord({ purchasePlan: undefined, agreementScope: undefined }));
   equal(draft.purchasePlan, '');
-  equal(draft.agreementScope, '');
+  equal(draft.scope, 'SYN-SCOPE-01', '正文里没有范围就取版本上的');
   equal(draft.supplier, 'supplier-1');
   equal(draft.legalEntity, 'legal-1');
 });
