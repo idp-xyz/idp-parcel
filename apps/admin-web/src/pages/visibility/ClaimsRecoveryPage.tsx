@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
@@ -9,7 +9,10 @@ import { manualTrace } from '../../vocabulary/provenance';
 import { labelFor } from '../../vocabulary/status';
 import { objectNouns } from '../../vocabulary/objects';
 import { formatInstant } from '../moment';
+import { commercialPolicyLoaders, listReferenceConfigurations } from '../party/api';
 import { matchesSearch } from '../party/list-order';
+import { useLoaded } from '../party/PublicationFormFields';
+import { noReferenceTitles, referenceTitlesOf, type ReferenceTitles } from '../party/reference-titles';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -27,6 +30,7 @@ import {
 import { exceptionProblemNote, notificationScope, recoveryMilestoneScope } from './case-presentation';
 import {
   claimMaterialEndpoints,
+  claimMaterialChoicesOf,
   claimMaterialForm,
   claimMaterialFormHints,
   claimMaterialKindLabels,
@@ -36,7 +40,9 @@ import {
   claimMaterialRefusalLabels,
   claimMaterialSnapshotHints,
   claimMaterialTitles,
+  missingMaterialsText,
   submitClaimMaterial,
+  type ClaimMaterialChoices,
 } from './claim-material-forms';
 import { absenceText, caseNumberName, claimNumberName } from './document-number';
 import { DocumentNumberCell } from './DocumentNumberCell';
@@ -101,7 +107,7 @@ function claimDeadline(item: ClaimItemRecord): string {
   return '—';
 }
 
-function claimColumns(names: PartyNames, onRegisterMaterials?: (row: ClaimItemRecord) => void): ListColumn<ClaimItemRecord>[] {
+function claimColumns(names: PartyNames, titles: ReferenceTitles, onRegisterMaterials?: (row: ClaimItemRecord) => void): ListColumn<ClaimItemRecord>[] {
   const materialsColumn: ListColumn<ClaimItemRecord>[] = onRegisterMaterials
     ? [
         {
@@ -152,7 +158,7 @@ function claimColumns(names: PartyNames, onRegisterMaterials?: (row: ClaimItemRe
       { label: '第几次更新', value: row.revision > 1 ? `第 ${row.revision} 次` : undefined },
       { label: '资格审核', value: row.screen ? `${labelFor(row.screen)}（${row.screen}）` : undefined },
       { label: '审核依据', value: row.screenBasis },
-      { label: '缺少的材料', value: row.missingMaterials },
+      { label: '缺少的材料', value: missingMaterialsText(row.missingMaterials, titles) },
       { label: '补充范围', value: row.supplementScope },
       { label: '补资料通知', value: row.supplementNotice },
       { label: '期限版本数', value: row.deadlineVersions > 1 ? String(row.deadlineVersions) : undefined },
@@ -170,9 +176,11 @@ const loadClaims = (conditions: ClaimsRecoveryConditions<'claim-item'>, after: s
 
 function CustomerClaimsTable({
   names,
+  titles,
   onRegisterMaterials,
 }: {
   names: PartyNames;
+  titles: ReferenceTitles;
   onRegisterMaterials?: (row: ClaimItemRecord) => void;
 }) {
   const [search, setSearch] = useState('');
@@ -191,7 +199,7 @@ function CustomerClaimsTable({
       search={{ value: search, onChange: setSearch, placeholder: '搜索赔号、包裹号、客户编码、批次…' }}
       filters={<PageOnlySearch value={refine} onChange={setRefine} subject="客户名称、索赔类型、状态" />}
       filterSummary={answer?.kind === 'outcome' ? countSummary('项', rows, claimStatus) : undefined}
-      columns={claimColumns(names, onRegisterMaterials)}
+      columns={claimColumns(names, titles, onRegisterMaterials)}
       rows={visible}
       rowKey={(row) => `${row.batch}:${row.itemId}`}
       emptyRowsNote={emptyRowsNoteOf('索赔', rows.length)}
@@ -372,13 +380,13 @@ function RecoveryMattersTable({ names }: { names: PartyNames }) {
 
 // —— 材料收讫签 ——
 
-const claimMaterialTargets: RegistrationTarget[] = claimMaterialKinds.map((kind) => ({
+const claimMaterialTargetsWith = (materials: ClaimMaterialChoices): RegistrationTarget[] => claimMaterialKinds.map((kind) => ({
   id: kind,
   label: claimMaterialKindLabels[kind],
   title: claimMaterialTitles[kind],
   endpoint: `POST ${claimMaterialEndpoints[kind]}`,
   snapshotHint: claimMaterialFormHints[kind],
-  form: claimMaterialForm(kind),
+  form: claimMaterialForm(kind, materials),
   snapshotFallback: claimMaterialSnapshotHints[kind],
   submit: (snapshot) => submitClaimMaterial(kind, snapshot),
   outcomeLabels: claimMaterialOutcomeLabels,
@@ -387,7 +395,7 @@ const claimMaterialTargets: RegistrationTarget[] = claimMaterialKinds.map((kind)
 
 function pickedClaimText(row: ClaimItemRecord): string {
   const name = row.documentNumber ?? `索赔项 ${row.itemId}`;
-  return `已带上 ${name}（批次 ${row.batch}）；材料编码与时间照实物填写。`;
+  return `已带上 ${name}（批次 ${row.batch}）；材料与时间照实物填写。`;
 }
 
 /**
@@ -397,6 +405,12 @@ function pickedClaimText(row: ClaimItemRecord): string {
 export function ClaimsRecoveryPage() {
   const names = usePartyNames();
   const mayWrite = useMayWriteRegistry();
+  const references = useLoaded(listReferenceConfigurations);
+  const rules = useLoaded(commercialPolicyLoaders.CUSTOMER_SERVICE_RULE);
+  const released = references?.kind === 'outcome' ? references.body : null;
+  const written = rules?.kind === 'outcome' ? rules.body : null;
+  const titles = useMemo(() => (released ? referenceTitlesOf(released) : noReferenceTitles), [released]);
+  const materialTargets = useMemo(() => claimMaterialTargetsWith(claimMaterialChoicesOf(released, written)), [released, written]);
   const [tab, setTab] = useState('claims');
   const [picked, setPicked] = useState<ClaimItemRecord | null>(null);
   const [pickNonce, setPickNonce] = useState(0);
@@ -414,6 +428,7 @@ export function ClaimsRecoveryPage() {
           <TabsContent value="claims" className={tabContent}>
             <CustomerClaimsTable
               names={names}
+              titles={titles}
               onRegisterMaterials={
                 mayWrite
                   ? (row) => {
@@ -435,7 +450,7 @@ export function ClaimsRecoveryPage() {
               </p>
               <MultiRegistrationPanel
                 moduleId="claims-recovery"
-                targets={claimMaterialTargets}
+                targets={materialTargets}
                 problemNote={exceptionProblemNote}
                 prefillByTarget={{ MATERIAL_RECEIPT: prefill, MATERIAL_RECEIPT_REVOCATION: prefill }}
                 pickNonce={pickNonce}

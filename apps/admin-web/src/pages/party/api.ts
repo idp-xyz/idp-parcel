@@ -249,6 +249,8 @@ export interface PreAcceptanceFinancialControlPolicyRecord extends VersionClosur
 // 起算事件、日历、索赔类型与材料条目都是引用（目录归 visibility-exception），按原词展示。
 export interface ClaimDeadlineRecord {
   kind: string;
+  /** 首次索赔期限给某一种索赔类型单列时点名的类型；缺席即管全部类型。 */
+  claimKind?: string;
   startEvent: string;
   durationDays: number;
   calendar: string;

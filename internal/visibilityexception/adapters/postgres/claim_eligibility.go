@@ -121,14 +121,12 @@ func claimRulesForTenant(
 		return ports.EligibilityRules{}, false, err
 	}
 
-	// 两维交候处：零值交给 adapters/partycommercial 的 ClaimServiceRules 去叠 PC 正文的答案；
+	// 三种索赔期限与最低材料留零值，交给 adapters/partycommercial 的 ClaimServiceRules 去叠 PC 正文的答案；
 	// 本册不承载它们，也不在这里替它们答「已核过未登记」。
 	return ports.EligibilityRules{
-		RuleVersion:    ruleVersion,
-		KindCovered:    covered,
-		FilingDeadline: ports.FilingDeadlineRule{},
-		Materials:      ports.MinimumMaterialsRule{},
-		Authorization:  authorization,
+		RuleVersion:   ruleVersion,
+		KindCovered:   covered,
+		Authorization: authorization,
 	}, true, nil
 }
 

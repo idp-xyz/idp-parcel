@@ -866,31 +866,44 @@ type EligibilityQuery struct {
 	Applicant domain.ApplicantReference
 }
 
-// FilingDeadlineRule 是首次索赔期限规则。CONTEXT 要求每个期限保存适用规则版本、
-// 起算事件、业务时区或日历、截止时间和适用范围——五样是一体的，缺一这条期限就算
-// 不出来。Registered 为假时其余字段一律不看：编排据此如实答未登记，不拿本方时钟
-// 凑一个默认时限，那会把「租户还没登记」变成一次有依据的超期拒赔。
-type FilingDeadlineRule struct {
+// ClaimDeadlineRule 是一条索赔期限规则：首次索赔、资料补充、结论复核三种期限同一形状。CONTEXT 要求每个期限保存适用规则版本、
+// 起算事件、业务时区或日历、截止时间和适用范围；规则这一侧交前三样、天数与范围，截止时间由编排拿起算时刻折出来，不在规则里。
+// Registered 为假时其余字段一律不看：编排据此如实答未登记，不拿本方时钟凑一个默认时限，那会把「租户还没登记」变成一次有依据的
+// 超期拒赔。
+//
+// StartEvent 与 Calendar 是规则里的原词，随依据入账；Zone 是日历折成的时区，nil 即系统算不了这份日历（早先发布的规则里有手写
+// 的词），编排据此停在「算不出」，不猜一个时区。
+type ClaimDeadlineRule struct {
 	Registered  bool
 	RuleVersion string
 	StartEvent  string
+	Days        int
 	Calendar    string
+	Zone        *time.Location
 	Scope       string
-	Deadline    time.Time
+}
+
+// ClaimStartFactView 答一件目标包裹的起算事件发生在什么时候。第二个返回值为假即「还没有」：没签收、没经我方收下、没有已接受的
+// 委托，一律如实答没有，由编排停在未决——不能拿「没有」当超期，也不能当没超期。依赖调不通作为错误返回。
+type ClaimStartFactView interface {
+	ClaimStartedAt(
+		ctx context.Context,
+		tenant domain.TenantID,
+		target domain.RequestScopeReference,
+		event domain.ClaimStartEvent,
+	) (time.Time, bool, error)
 }
 
 // MinimumMaterialsRule 是最低材料要求：这一索赔类型在这一版规则下必须齐备的材料。
 //
 // Required 里每一项都是目录签发的材料引用，编排只拿它与已收到的作差集——差出来的
-// 缺口因此全由目录的词构成。Notice 与 SupplementDeadline 是资料不足时四件落点里由
-// 规则决定的那两件（通知依据、当前截止）；缺少材料由差集得出，补充范围取索赔自己
-// 固定的目标范围。四件凑不齐就停在未决，不记一个残缺的第三态。
+// 缺口因此全由目录的词构成。资料不足时四件落点里，缺少材料由差集得出，补充范围取索赔自己
+// 固定的目标范围，通知依据与当前截止由资料补充期限那一条规则定（EligibilityRules.Supplement）。
+// 四件凑不齐就停在未决，不记一个残缺的第三态。
 type MinimumMaterialsRule struct {
-	Registered         bool
-	RuleVersion        string
-	Required           []domain.MaterialRequirementReference
-	Notice             domain.SupplementNoticeReference
-	SupplementDeadline time.Time
+	Registered  bool
+	RuleVersion string
+	Required    []domain.MaterialRequirementReference
 }
 
 // AuthorizationCatalogue 是申请人授权目录：登记情况、版本与授权名单。
@@ -916,7 +929,9 @@ type AuthorizationCatalogue struct {
 type EligibilityRules struct {
 	RuleVersion    string
 	KindCovered    bool
-	FilingDeadline FilingDeadlineRule
+	FilingDeadline ClaimDeadlineRule
+	Supplement     ClaimDeadlineRule
+	Review         ClaimDeadlineRule
 	Materials      MinimumMaterialsRule
 	Authorization  AuthorizationCatalogue
 }

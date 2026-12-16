@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/claim-materials/LOSS-ESTIMATE",
+  "version": 1,
+  "title": "维修或损失报价",
+  "note": "破损货物的维修报价或损失估算。只是候选，租户照样可以写自己的材料编码。"
+}

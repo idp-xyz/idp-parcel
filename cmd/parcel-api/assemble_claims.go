@@ -15,6 +15,7 @@ import (
 	pcapplication "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	visibilityhttp "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/http"
 	veidentity "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/identity"
+	veparcelshipment "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/parcelshipment"
 	vepartycommercial "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/partycommercial"
 	vepostgres "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/postgres"
 	visibilityapp "go.idp.xyz/idp-parcel/internal/visibilityexception/application"
@@ -93,9 +94,10 @@ func (claims transactionalClaims) ScreenClaim(
 // 受控 CLI `parcel-ve-register`）：零行是「查过了，一件都没收到」的有效事实，差集
 // 成立、限期补充可以推进——「无从查起」那一格随显式未配置桩退役。
 //
-// 资格缝的首次索赔期限与最低材料两维由消费侧适配器叠在 VE 自己的册上、从 PC 客户服务
+// 资格缝的三种索赔期限与最低材料由消费侧适配器叠在 VE 自己的册上、从 PC 客户服务
 // 规则正文读（票 ve-claims-read-seams/03）；按哪一版读，由目标包裹所属委托接受时固定的商业
-// 解析回指决定（ADR-0136），装配见 buildClaimEligibilityRules。
+// 解析回指决定（ADR-0136），装配见 buildClaimEligibilityRules。首次索赔期限从哪一刻起算由
+// buildClaimStartFacts 那一口答。
 //
 // 索赔单据号经 numbers 的取号编排取（ADR-0355 决定四）：numbers 必须是在同一个 db 上装的那一套，受理事务由 db 的
 // 事务器开，取号在里面才认得出事务归属。
@@ -113,6 +115,10 @@ func buildClaimsOrchestration(db *bentopg.DB, numbers docnumbering.Components) (
 	}
 	clock := systemClock{}
 	eligibility, err := buildClaimEligibilityRules(db)
+	if err != nil {
+		return transactionalClaims{}, err
+	}
+	startFacts, err := buildClaimStartFacts(db)
 	if err != nil {
 		return transactionalClaims{}, err
 	}
@@ -140,6 +146,7 @@ func buildClaimsOrchestration(db *bentopg.DB, numbers docnumbering.Components) (
 		Claims:       claimStore,
 		ClaimNumbers: claimNumbers,
 		Eligibility:  eligibility,
+		StartFacts:   startFacts,
 		Evidence:     evidence,
 		Recoveries:   recoveries,
 		Identities:   identities,
@@ -149,20 +156,37 @@ func buildClaimsOrchestration(db *bentopg.DB, numbers docnumbering.Components) (
 	return transactionalClaims{transactor: db.Transactor(), inner: handler}, nil
 }
 
+// buildClaimStartFacts 装配首次索赔期限的起算时刻读面：签收与我方收到取 VE 自己已接受的事实，接单取 PS 委托的接受决定。
+func buildClaimStartFacts(db *bentopg.DB) (veports.ClaimStartFactView, error) {
+	facts, err := vepostgres.NewAcceptedFacts(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: accepted facts: %w", err)
+	}
+	requests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: shipment requests: %w", err)
+	}
+	startFacts, err := veparcelshipment.NewClaimStartFacts(facts, requests)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: claim start facts: %w", err)
+	}
+	return startFacts, nil
+}
+
 // buildClaimEligibilityRules 装配资格规则读面：VE 自己的册（合同责任范围 + 申请人授权目录，多租户
-// 形状）在下，PC 客户服务规则正文的两维叠在上（ADR-0104 Consequences；适配器
+// 形状）在下，PC 客户服务规则正文的三种期限与最低材料叠在上（ADR-0104 Consequences；适配器
 // vepartycommercial.ClaimServiceRules）。
 //
-// 两维按哪一版规则读，由目标包裹所属委托接受时固定的商业解析回指决定（ADR-0136 决定一 / 二）：
+// 它们按哪一版规则读，由目标包裹所属委托接受时固定的商业解析回指决定（ADR-0136 决定一 / 二）：
 // 回指由 PS 的委托仓储按（租户，包裹身份）答（它兼实现 PS 的回指读口），闭包由 PC 的解析库按
 // （租户，回指）交回，正文经点读口。这里没有解析编排、没有时钟、没有键——VE 不自己解析商业依据，
 // 选用时点已固定在闭包里；不在任何一处拿系统时间或默认范围顶一个键，那会把「租户还没登记」变成
 // 一次有依据的解析。实例半边落在 PS 的解析键登记面（那一行的必需依据要含客户服务规则与客户合同，
 // ADR-0136 决定三 / 四），VE 侧没有键登记面。机制接上而登记面尚未让闭包形成时，PS 那一头对每个
-// 对象都答「没有」、两维停在未登记——与本票之前键来源留 nil 的可观察行为一字不变（ADR-0136
+// 对象都答「没有」、这几维停在未登记——与本票之前键来源留 nil 的可观察行为一字不变（ADR-0136
 // Consequences）。协作方缺一即装配失败（ADR-0079 决定八），没有可选的一半。
 //
-// 闭包采纳挂合同的那一版时，两维经 PC 层次读口取合同版与继承底座两层、按行拼（ADR-0176 决定二）。底座随接受时
+// 闭包采纳挂合同的那一版时，这几维经 PC 层次读口取合同版与继承底座两层、按行拼（ADR-0176 决定二）。底座随接受时
 // 的闭包固定（ADR-0268 决定一），层次读口按闭包上那一版经同一只点读口读正文；商业权威（发布库之上的
 // CommercialAuthority）只为没有底座一格的旧快照现选（决定三），与闭包回落层同一处选法读同一份权威，这里不另接
 // 一条取底座的路。

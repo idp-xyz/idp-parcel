@@ -4,11 +4,15 @@
 // 表单装出的就是受控登记命令 parcel-ve-register 的 claim-material-receipt 与 claim-material-receipt-revocation 吃的那一份，
 // 只差 tenantId：在线口的租户取登录的操作者，带了即拒。两口登的是作业事实不是规则册，所以不在 VE 目录的那张端点表里。
 //
-// 材料编码是索赔资格那一边签发的词，没有一个读口列出它，这一格只能手填；索赔行的「缺少的材料」是一份引用，不是可拆的码表。
+// 材料是客户服务规则的最低材料里写的那个引用，收讫登的与规则写的要同一个串，差集才对得上。候选因此取两处：随产品发布的那几种，加上
+// 这家在任何一版规则里写过的（租户可以写自己的材料）。两处都读回时用选单；有一处读不到就退回手填，挂着读到的那一半。
 
-import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues } from '../../components/guided-form/guided-forms';
+import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues, GuidedSelectOption } from '../../components/guided-form/guided-forms';
 import type { RegistrationResponseBody } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
+import type { CommercialPolicyListResponseBody, ReferenceConfigurationListResponseBody } from '../party/api';
+import { claimMaterialDirectory } from '../party/claim-deadline-terms';
+import { latestReferenceOptionsIn, referenceTitlesOf, type ReferenceTitles } from '../party/reference-titles';
 import type { ClaimItemRecord } from './case-api';
 
 export type ClaimMaterialKind = 'MATERIAL_RECEIPT' | 'MATERIAL_RECEIPT_REVOCATION';
@@ -39,19 +43,50 @@ const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {})
   ...extra,
 });
 
-/** 两口共用的五件里的前四件：哪一项索赔、哪一件材料、哪一次收到。撤销靠这四件加收讫时间指认那一笔，差一秒就指不到。 */
-const receiptIdentity: GuidedFieldSpec[] = [
-  text('batch', '客户的提交批次', { hint: '索赔行技术详情里的「客户的提交批次」' }),
-  text('item', '客户的索赔项编号', { hint: '索赔行技术详情里的「客户的索赔项编号」' }),
-  text('material', '材料编码', { hint: '索赔资格里要求的那件材料的编码，与资格审核用的同一个词' }),
-];
+/** 材料那一格的候选；`complete` 为假即有一处没读到，候选不全，这一格照样能手填。 */
+export interface ClaimMaterialChoices {
+  options: readonly GuidedSelectOption[];
+  complete: boolean;
+}
 
-export function claimMaterialForm(kind: ClaimMaterialKind): GuidedFormDefinition {
+export const noClaimMaterialChoices: ClaimMaterialChoices = { options: [], complete: false };
+
+export function claimMaterialChoicesOf(
+  references: ReferenceConfigurationListResponseBody | null,
+  rules: CommercialPolicyListResponseBody | null,
+): ClaimMaterialChoices {
+  const titles: ReferenceTitles = references ? referenceTitlesOf(references) : new Map();
+  const shipped = references ? latestReferenceOptionsIn(references, claimMaterialDirectory) : [];
+  const offered = new Set(shipped.map((option) => option.value));
+  const written = rules?.kind === 'CUSTOMER_SERVICE_RULE' ? rules.policies.flatMap((rule) => rule.content?.minimumMaterials ?? []) : [];
+  const own = [...new Set(written.flatMap((row) => row.materials))]
+    .filter((material) => !offered.has(material))
+    .map((material) => ({ value: material, label: titles.get(material) ?? material }));
+  return { options: [...shipped, ...own], complete: references !== null && rules !== null };
+}
+
+/** 「缺少的材料」是编排把几件引用用加号接成的一串，这里逐件换成名称；认不出的照原样。 */
+export function missingMaterialsText(missing: string | undefined, titles: ReferenceTitles): string | undefined {
+  return missing?.split('+').map((material) => titles.get(material) ?? material).join('、');
+}
+
+/** 两口共用的五件里的前四件：哪一项索赔、哪一件材料、哪一次收到。撤销靠这四件加收讫时间指认那一笔，差一秒就指不到。 */
+function receiptIdentity(materials: ClaimMaterialChoices): GuidedFieldSpec[] {
+  return [
+    text('batch', '客户的提交批次', { hint: '索赔行技术详情里的「客户的提交批次」' }),
+    text('item', '客户的索赔项编号', { hint: '索赔行技术详情里的「客户的索赔项编号」' }),
+    materials.complete
+      ? { path: 'material', label: '材料', kind: 'select', required: true, options: materials.options }
+      : text('material', '材料', { suggestions: materials.options, hint: '与客户服务规则的最低材料里写的同一个写法' }),
+  ];
+}
+
+export function claimMaterialForm(kind: ClaimMaterialKind, materials: ClaimMaterialChoices = noClaimMaterialChoices): GuidedFormDefinition {
   switch (kind) {
     case 'MATERIAL_RECEIPT':
       return {
         fields: [
-          ...receiptIdentity,
+          ...receiptIdentity(materials),
           { path: 'receivedAt', label: '收到时间', kind: 'datetime', required: true },
           text('receivedBy', '经手人', { hint: '实际收下材料的人；不一定是现在提交的人' }),
         ],
@@ -59,7 +94,7 @@ export function claimMaterialForm(kind: ClaimMaterialKind): GuidedFormDefinition
     case 'MATERIAL_RECEIPT_REVOCATION':
       return {
         fields: [
-          ...receiptIdentity,
+          ...receiptIdentity(materials),
           { path: 'receivedAt', label: '原收到时间', kind: 'datetime', required: true, hint: '要撤的那一笔登记时写的收到时间，一字不差' },
           { path: 'revokedAt', label: '撤销时间', kind: 'datetime', required: true, hint: '不能早于收到时间' },
           text('revokedBy', '撤销人'),
@@ -75,7 +110,7 @@ export function claimMaterialPrefill(row: Pick<ClaimItemRecord, 'batch' | 'itemI
 
 export const claimMaterialSnapshotHints: Record<ClaimMaterialKind, string> = {
   MATERIAL_RECEIPT:
-    '请填 batch（客户的提交批次）、item（客户的索赔项编号）、material（材料编码，与索赔资格里的同一个词）、receivedAt（收到时间，RFC 3339，北京时间写 +08:00）、' +
+    '请填 batch（客户的提交批次）、item（客户的索赔项编号）、material（材料，与客户服务规则的最低材料里写的同一个写法）、receivedAt（收到时间，RFC 3339，北京时间写 +08:00）、' +
     'receivedBy（经手人），五项都必填。内容与命令行工具（claim-material-receipt）吃的同一份；所属公司由系统记下，不用填。写错的字段名会被退回，不会当成没填。',
   MATERIAL_RECEIPT_REVOCATION:
     '请填 batch、item、material、receivedAt（要撤的那一笔原来写的收到时间），以及 revokedBy（撤销人）、revokedAt（撤销时间，不能早于收到时间），六项都必填。' +
@@ -100,11 +135,11 @@ export const claimMaterialOutcomeLabels: Record<string, string> = {
 
 export const claimMaterialRefusalLabels: Record<string, string> = {
   SCOPE_MISSING: '缺少索赔：请填客户的提交批次与索赔项编号。',
-  MATERIAL_MISSING: '缺少材料编码。',
+  MATERIAL_MISSING: '缺少材料。',
   TIME_MISSING: '缺少时间：请填收到时间；撤销还要填撤销时间。',
   RESPONSIBLE_MISSING: '缺少经手人或撤销人。',
   REVOCATION_BEFORE_RECEIPT: '撤销时间早于收到时间，请核对两个时间。',
-  RECEIPT_NOT_FOUND: '没找到要撤的那一笔：批次、索赔项、材料编码与原收到时间要与登记时一字不差，请核对后再提交。',
+  RECEIPT_NOT_FOUND: '没找到要撤的那一笔：批次、索赔项、材料与原收到时间要与登记时一字不差，请核对后再提交。',
 };
 
 export function submitClaimMaterial(kind: ClaimMaterialKind, snapshot: unknown): Promise<ApiResult<RegistrationResponseBody>> {

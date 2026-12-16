@@ -18,7 +18,6 @@ import type {
 import {
   authorityLevelLabels,
   authorizedActionLabels,
-  claimDeadlineKindLabels,
   commercialDirectionLabels,
   commercialStatusLabels,
   controlFailureDispositionLabels,
@@ -33,6 +32,8 @@ import {
   settlementMethodLabels,
   taxDispositionLabels,
 } from './presentation';
+import { claimDeadlineText, minimumMaterialsText } from './claim-deadline-terms';
+import { noReferenceTitles, type ReferenceTitles } from './reference-titles';
 import { emptyNameDirectory, nameWithId, partyNameOf, type NameDirectory, type RowRefs } from './ref-links';
 import { judgmentTypeLabels, ruleCategoryLabels } from './acceptance-rule-package-form';
 import type { CatalogueConditions } from '../catalogue-query';
@@ -255,13 +256,11 @@ function serviceRuleTargetRef(record: CustomerServiceRuleRecord): RowRefs {
 // 读作什么看正文挂在哪(ADR-0176 决定二):挂服务产品的那一版无行,索赔那一维答未登记;挂客户合同的那一版
 // 无行即继承同范围产品版的那一行。两句分开写,同一个空数组在两种版本上恢复动作不同。期限种类用表单那一张
 // 词表,与表单、预览同词;起算事件、日历、索赔类型与材料都是引用,原词直显。
-export function serviceRuleClaimDeadlinesCell(record: CustomerServiceRuleRecord): string {
+export function serviceRuleClaimDeadlinesCell(record: CustomerServiceRuleRecord, titles: ReferenceTitles = noReferenceTitles): string {
   if (!record.contentRegistered) return '未登记正文';
   if (!record.content) return '数据异常：缺正文';
   if (record.content.claimDeadlines.length === 0) return serviceRuleEmptyTableCell(record);
-  return record.content.claimDeadlines
-    .map((item) => `${labelOf(claimDeadlineKindLabels, item.kind)} · ${item.startEvent} · ${item.durationDays} 天 · ${item.calendar}`)
-    .join(' | ');
+  return record.content.claimDeadlines.map((item) => claimDeadlineText({ ...item, days: item.durationDays }, titles)).join(' | ');
 }
 
 function serviceRuleEmptyTableCell(record: CustomerServiceRuleRecord): string {
@@ -269,13 +268,11 @@ function serviceRuleEmptyTableCell(record: CustomerServiceRuleRecord): string {
   return '未登记';
 }
 
-export function serviceRuleMinimumMaterialsCell(record: CustomerServiceRuleRecord): string {
+export function serviceRuleMinimumMaterialsCell(record: CustomerServiceRuleRecord, titles: ReferenceTitles = noReferenceTitles): string {
   if (!record.contentRegistered) return '未登记正文';
   if (!record.content) return '数据异常：缺正文';
   if (record.content.minimumMaterials.length === 0) return serviceRuleEmptyTableCell(record);
-  return record.content.minimumMaterials
-    .map((item) => `${item.claimKind}:${item.materials.join('、')}`)
-    .join(' | ');
+  return record.content.minimumMaterials.map((item) => minimumMaterialsText(item, titles)).join(' | ');
 }
 
 // 额度三态:金额(含 0)、比例、两键都缺。零金额是登记方说出的「授予零信用」,与缺席相反;
@@ -533,8 +530,8 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
           appliesTo: serviceRuleAppliesToCell(record),
           responsibleParty: record.content?.responsibleParty ?? '—',
           ruleScope: record.content ? nameWithId(names.scopes, record.content.scope) : '—',
-          claimDeadlines: serviceRuleClaimDeadlinesCell(record),
-          minimumMaterials: serviceRuleMinimumMaterialsCell(record),
+          claimDeadlines: serviceRuleClaimDeadlinesCell(record, names.references),
+          minimumMaterials: serviceRuleMinimumMaterialsCell(record, names.references),
           effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           publishedAt: formatInstant(record.publishedAt),
         },

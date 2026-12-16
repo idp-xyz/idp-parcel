@@ -638,6 +638,7 @@ func TestPoliciesEndpointTranscribesCustomerServiceRuleContentOnlyWhenRegistered
 				RegisteredAt: catBaseAt.Add(time.Minute),
 				ClaimDeadlines: []ports.ClaimDeadlineRow{
 					{Kind: "FIRST_CLAIM", StartEvent: "event-delivered", DurationDays: 30, Calendar: "calendar-cn"},
+					{Kind: "FIRST_CLAIM", ClaimKind: "claim-loss", StartEvent: "event-accepted", DurationDays: 60, Calendar: "calendar-cn"},
 				},
 				MinimumMaterials: []ports.MinimumMaterialsRow{
 					{ClaimKind: "claim-loss", Materials: []string{"material-invoice", "material-photo"}},
@@ -696,8 +697,14 @@ func TestPoliciesEndpointTranscribesCustomerServiceRuleContentOnlyWhenRegistered
 		t.Fatal("按合同适用的正文长出了 serviceProduct 键")
 	}
 	deadlines, ok := content["claimDeadlines"].([]any)
-	if !ok || len(deadlines) != 1 {
+	if !ok || len(deadlines) != 2 {
 		t.Fatalf("claimDeadlines = %v", content["claimDeadlines"])
+	}
+	if _, has := deadlines[0].(map[string]any)["claimKind"]; has {
+		t.Fatalf("管全部索赔类型的一行长出了 claimKind 键：%v", deadlines[0])
+	}
+	if got := deadlines[1].(map[string]any)["claimKind"]; got != "claim-loss" {
+		t.Fatalf("点名的索赔类型 = %v", got)
 	}
 	deadline := deadlines[0].(map[string]any)
 	if deadline["kind"] != "FIRST_CLAIM" || deadline["startEvent"] != "event-delivered" ||

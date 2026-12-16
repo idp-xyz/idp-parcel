@@ -156,7 +156,7 @@ func projectionCommand(
 	if err != nil {
 		return none, fmt.Errorf("%w: intake version: %v", ErrUntranslatableAnswer, err)
 	}
-	kind, err := vedomain.NewSourceFactKind("node-intake")
+	kind, err := vedomain.NewSourceFactKind(vedomain.NodeIntakeFactKind)
 	if err != nil {
 		return none, fmt.Errorf("%w: source fact kind: %v", ErrUntranslatableAnswer, err)
 	}

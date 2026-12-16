@@ -735,6 +735,18 @@ export interface TimeZoneOption {
   label: string;
 }
 
+/** 运行环境认得的 IANA 时区名；老环境没有这项能力时只剩给进来的那一个，仍选得出来。 */
+export function supportedTimeZones(present: string): string[] {
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  try {
+    const zones = intl.supportedValuesOf?.('timeZone');
+    if (zones && zones.length > 0) return zones.includes(present) ? zones : [...zones, present];
+  } catch {
+    // 落到下面的最小集合。
+  }
+  return [present];
+}
+
 /**
  * 时区候选：运行环境认得的全部 IANA 名，按此刻偏移再按名字排，每项写成「UTC+8 · 中国标准时间 · Asia/Shanghai」——
  * 同一个中文名常对着好几个 IANA 名，名字本身得留着才分得开。不预选任何一项：单据编号时区是租户取值，产品不给默认。

@@ -81,10 +81,11 @@ func (repository *CommercialPublications) SaveCustomerServiceRule(
 		if _, err := executor.Exec(ctx,
 			`INSERT INTO party_commercial.customer_service_rule_claim_deadline
 				(tenant_id, object_kind, object_id, version_label,
-				 deadline_kind, start_event_ref, duration_days, calendar_ref)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+				 deadline_kind, claim_kind_ref, start_event_ref, duration_days, calendar_ref)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 			tenant, kind, objectID, label,
-			deadline.Kind().String(), deadline.StartEvent().String(), deadline.DurationDays(), deadline.Calendar().String(),
+			deadline.Kind().String(), claimDeadlineClaimKindColumn(deadline), deadline.StartEvent().String(),
+			deadline.DurationDays(), deadline.Calendar().String(),
 		); err != nil {
 			return ports.CustomerServiceRuleSaveOutcomeInvalid, fmt.Errorf("save customer service rule: %w", err)
 		}
@@ -153,11 +154,22 @@ func sameOptionalText(left, right *string) bool {
 		(left != nil && right != nil && *left == *right)
 }
 
-// customerServiceRuleItems 是两项正文按键归档后的比对形：期限按种类，材料按「类型 + 条目」逐条。
+// claimDeadlineClaimKindColumn 是 claim_kind_ref 列的写法：空串即管全部索赔类型（0060 迁移的列注）。
+func claimDeadlineClaimKindColumn(deadline domain.ClaimDeadlineRule) string {
+	claimKind, _ := deadline.ClaimKind()
+	return claimKind.String()
+}
+
+// customerServiceRuleItems 是两项正文按键归档后的比对形：期限按「种类 + 索赔类型」，材料按「类型 + 条目」逐条。
 // 比对按映射/集合进行，声明顺序不构成不同的内容。
 type customerServiceRuleItems struct {
-	deadlines map[string]scannedClaimDeadline
+	deadlines map[scannedClaimDeadlineKey]scannedClaimDeadline
 	materials map[string]bool
+}
+
+type scannedClaimDeadlineKey struct {
+	kind      string
+	claimKind string
 }
 
 type scannedClaimDeadline struct {
@@ -170,8 +182,8 @@ func (items customerServiceRuleItems) equal(other customerServiceRuleItems) bool
 	if len(items.deadlines) != len(other.deadlines) || len(items.materials) != len(other.materials) {
 		return false
 	}
-	for kind, deadline := range items.deadlines {
-		if other.deadlines[kind] != deadline {
+	for key, deadline := range items.deadlines {
+		if other.deadlines[key] != deadline {
 			return false
 		}
 	}
@@ -185,11 +197,12 @@ func (items customerServiceRuleItems) equal(other customerServiceRuleItems) bool
 
 func customerServiceRuleItemsOf(rule domain.CustomerServiceRuleVersion) customerServiceRuleItems {
 	items := customerServiceRuleItems{
-		deadlines: make(map[string]scannedClaimDeadline),
+		deadlines: make(map[scannedClaimDeadlineKey]scannedClaimDeadline),
 		materials: make(map[string]bool),
 	}
 	for _, deadline := range rule.ClaimDeadlines() {
-		items.deadlines[deadline.Kind().String()] = scannedClaimDeadline{
+		key := scannedClaimDeadlineKey{kind: deadline.Kind().String(), claimKind: claimDeadlineClaimKindColumn(deadline)}
+		items.deadlines[key] = scannedClaimDeadline{
 			startEvent: deadline.StartEvent().String(),
 			days:       deadline.DurationDays(),
 			calendar:   deadline.Calendar().String(),
@@ -234,11 +247,11 @@ func scanCustomerServiceRuleItems(
 	tenant string, kind uint8, objectID, label string,
 ) (customerServiceRuleItems, error) {
 	items := customerServiceRuleItems{
-		deadlines: make(map[string]scannedClaimDeadline),
+		deadlines: make(map[scannedClaimDeadlineKey]scannedClaimDeadline),
 		materials: make(map[string]bool),
 	}
 	rows, err := executor.Query(ctx,
-		`SELECT deadline_kind, start_event_ref, duration_days, calendar_ref
+		`SELECT deadline_kind, claim_kind_ref, start_event_ref, duration_days, calendar_ref
 		   FROM party_commercial.customer_service_rule_claim_deadline
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
 		tenant, kind, objectID, label)
@@ -246,13 +259,13 @@ func scanCustomerServiceRuleItems(
 		return items, err
 	}
 	for rows.Next() {
-		var deadlineKind string
+		var key scannedClaimDeadlineKey
 		var deadline scannedClaimDeadline
-		if err := rows.Scan(&deadlineKind, &deadline.startEvent, &deadline.days, &deadline.calendar); err != nil {
+		if err := rows.Scan(&key.kind, &key.claimKind, &deadline.startEvent, &deadline.days, &deadline.calendar); err != nil {
 			rows.Close()
 			return items, err
 		}
-		items.deadlines[deadlineKind] = deadline
+		items.deadlines[key] = deadline
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -318,11 +331,12 @@ func (repository *CustomerServiceRuleContents) LoadCustomerServiceRule(
 		                    json_agg(
 		                        json_build_object(
 		                            'kind',       deadline.deadline_kind,
+		                            'claimKind',  deadline.claim_kind_ref,
 		                            'startEvent', deadline.start_event_ref,
 		                            'days',       deadline.duration_days,
 		                            'calendar',   deadline.calendar_ref
 		                        )
-		                        ORDER BY deadline.deadline_kind
+		                        ORDER BY deadline.deadline_kind, deadline.claim_kind_ref
 		                    ),
 		                    '[]'::json
 		                )
@@ -404,6 +418,7 @@ func customerServiceRuleFrom(
 
 type claimDeadlineDocument struct {
 	Kind       string `json:"kind"`
+	ClaimKind  string `json:"claimKind"`
 	StartEvent string `json:"startEvent"`
 	Days       int    `json:"days"`
 	Calendar   string `json:"calendar"`
@@ -434,6 +449,15 @@ func claimDeadlinesFromJSON(raw []byte) ([]domain.ClaimDeadlineRule, error) {
 		deadline, err := domain.NewClaimDeadlineRule(kind, startEvent, document.Days, calendar)
 		if err != nil {
 			return nil, err
+		}
+		if document.ClaimKind != "" {
+			claimKind, err := domain.NewClaimKindReference(document.ClaimKind)
+			if err != nil {
+				return nil, err
+			}
+			if deadline, err = deadline.ForClaimKind(claimKind); err != nil {
+				return nil, err
+			}
 		}
 		deadlines = append(deadlines, deadline)
 	}
@@ -515,11 +539,12 @@ var customerServiceRuleListed = `WITH listed AS (
                            json_agg(
                                json_build_object(
                                    'kind',       deadline.deadline_kind,
+                                   'claimKind',  deadline.claim_kind_ref,
                                    'startEvent', deadline.start_event_ref,
                                    'days',       deadline.duration_days,
                                    'calendar',   deadline.calendar_ref
                                )
-                               ORDER BY deadline.deadline_kind
+                               ORDER BY deadline.deadline_kind, deadline.claim_kind_ref
                            ),
                            '[]'::json
                        )
@@ -650,6 +675,7 @@ func claimDeadlineRowsFromJSON(raw []byte) ([]ports.ClaimDeadlineRow, error) {
 	for _, document := range documents {
 		deadlines = append(deadlines, ports.ClaimDeadlineRow{
 			Kind:         document.Kind,
+			ClaimKind:    document.ClaimKind,
 			StartEvent:   document.StartEvent,
 			DurationDays: document.Days,
 			Calendar:     document.Calendar,

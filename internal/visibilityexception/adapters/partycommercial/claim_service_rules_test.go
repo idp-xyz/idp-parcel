@@ -341,8 +341,8 @@ func (fixture *fixture) firstDeadlineContent(t *testing.T) {
 
 // Covers: 判据 2「已登记」格与 ADR-0136 决定二三段——目标包裹原样作声明包裹身份问 PS、回指原样作解析标识问 PC、
 // 正文按闭包采用的那一版以查询租户点读；两维从正文翻译：Registered 为真、RuleVersion 冻三段版本引用、起算事件
-// 与日历照引用转写、Scope 取索赔目标范围、Required 与 PC 条目逐项相等；Deadline / SupplementDeadline / Notice 是
-// 票 03「裁决」留的格，必须仍是零值——填了就是造实例参数。VE 自己的册交出的其余三样一字不改。
+// 与日历照引用转写、Scope 取索赔目标范围、Required 与 PC 条目逐项相等；资料补充期限同一译法，没登的结论复核期限答
+// 未登记。手写的日历折不出时区就照实交空，不凑一个。VE 自己的册交出的其余三样一字不改。
 func TestClaimServiceRulesOverlayBothDimensionsFromTheAcceptanceTimeRule(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.content(t,
@@ -374,8 +374,15 @@ func TestClaimServiceRulesOverlayBothDimensionsFromTheAcceptanceTimeRule(t *test
 	if deadline.Scope != "parcel-1" {
 		t.Fatalf("Scope = %q，要取索赔自己固定的目标范围", deadline.Scope)
 	}
-	if !deadline.Deadline.IsZero() {
-		t.Fatalf("Deadline = %v；起算事实源与业务日历今天都没有，截止时刻只能留格", deadline.Deadline)
+	if deadline.Days != 30 || deadline.Zone != nil {
+		t.Fatalf("天数 = %d 时区 = %v；天数照转，手写的日历折不出时区", deadline.Days, deadline.Zone)
+	}
+	if supplement := rules.Supplement; !supplement.Registered || supplement.Days != 10 ||
+		supplement.StartEvent != "event-materials-requested" || supplement.RuleVersion != "tenant-1/csr-1/v1" {
+		t.Fatalf("资料补充期限维 = %#v", supplement)
+	}
+	if rules.Review.Registered {
+		t.Fatalf("PC 没登结论复核期限却答了登记：%#v", rules.Review)
 	}
 
 	materials := rules.Materials
@@ -389,9 +396,6 @@ func TestClaimServiceRulesOverlayBothDimensionsFromTheAcceptanceTimeRule(t *test
 		materials.Required[0].String() != "material-invoice" ||
 		materials.Required[1].String() != "material-photo" {
 		t.Fatalf("Required = %v，要与 PC 条目逐项相等（PC 按稳定顺序交回）", materials.Required)
-	}
-	if materials.Notice.String() != "" || !materials.SupplementDeadline.IsZero() {
-		t.Fatalf("Notice=%q SupplementDeadline=%v；两样今天都没有来源，只能留格", materials.Notice, materials.SupplementDeadline)
 	}
 
 	if rules.RuleVersion != "SYN-CLAIM-RULES-1" || !rules.KindCovered ||

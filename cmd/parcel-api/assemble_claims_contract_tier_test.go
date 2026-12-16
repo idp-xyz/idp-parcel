@@ -112,7 +112,7 @@ func TestTheWiredClaimsInheritTheRowsAContractTierRuleLeavesToTheProductBase(t *
 	productBody, err := pcdomain.NewCustomerServiceRuleVersion(productTier,
 		pcdomain.CustomerServiceRuleAppliesToServiceProduct(mustValue(t, pcdomain.NewCommercialObjectID, "SYN-PRODUCT-1")),
 		mustValue(t, pcdomain.NewPartyID, "SYN-OPERATOR-1"), scope,
-		[]pcdomain.ClaimDeadlineRule{mustDeadlineRule(t, pcdomain.FirstClaimDeadline, "SYN-EVENT-DELIVERED", 30, "SYN-CALENDAR-1")},
+		[]pcdomain.ClaimDeadlineRule{mustDeadlineRule(t, pcdomain.FirstClaimDeadline, claimStartsWhenDelivered, 30, shanghaiNaturalDays)},
 		[]pcdomain.MinimumMaterialsRule{mustMaterialsRule(t, "SYN-KIND-LOSS", "SYN-MAT-PHOTO", "SYN-MAT-INVOICE")})
 	if err != nil {
 		t.Fatalf("产品版正文：%v", err)
@@ -120,7 +120,7 @@ func TestTheWiredClaimsInheritTheRowsAContractTierRuleLeavesToTheProductBase(t *
 	contractBody, err := pcdomain.NewCustomerServiceRuleVersion(contractTier,
 		pcdomain.CustomerServiceRuleAppliesToCustomerContract(mustValue(t, pcdomain.NewCommercialObjectID, "SYN-CONTRACT-1")),
 		mustValue(t, pcdomain.NewPartyID, "SYN-OPERATOR-1"), scope,
-		[]pcdomain.ClaimDeadlineRule{mustDeadlineRule(t, pcdomain.FirstClaimDeadline, "SYN-EVENT-HANDED-OVER", 15, "SYN-CALENDAR-1")},
+		[]pcdomain.ClaimDeadlineRule{mustDeadlineRule(t, pcdomain.FirstClaimDeadline, claimStartsWhenOrderAccepted, 15, shanghaiNaturalDays)},
 		nil)
 	if err != nil {
 		t.Fatalf("合同版正文：%v", err)
@@ -181,7 +181,7 @@ func TestTheWiredClaimsInheritTheRowsAContractTierRuleLeavesToTheProductBase(t *
 	}
 	deadline := answer.FilingDeadline
 	if !deadline.Registered || deadline.RuleVersion != "SYN-TENANT-1/SYN-CSR-CONTRACT-1/v1" ||
-		deadline.StartEvent != "SYN-EVENT-HANDED-OVER" {
+		deadline.StartEvent != claimStartsWhenOrderAccepted {
 		t.Fatalf("首次索赔期限维 = %#v，合同版有这一行，要答合同版的定制起算事件并冻合同版", deadline)
 	}
 	materials := answer.Materials
@@ -189,6 +189,21 @@ func TestTheWiredClaimsInheritTheRowsAContractTierRuleLeavesToTheProductBase(t *
 		len(materials.Required) != 2 ||
 		materials.Required[0].String() != "SYN-MAT-INVOICE" || materials.Required[1].String() != "SYN-MAT-PHOTO" {
 		t.Fatalf("最低材料维 = %#v，合同版无这一行，要继承产品底座那一行并冻底座", materials)
+	}
+
+	// 合同版按接单起算：起算时刻读自这份委托的接受决定，不等签收。
+	startFacts, err := buildClaimStartFacts(db)
+	if err != nil {
+		t.Fatalf("装配起算时刻读面：%v", err)
+	}
+	if err := db.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
+		acceptedAt, recorded, readErr := startFacts.ClaimStartedAt(txCtx, command.TenantID, command.Target, visibilitydomain.ClaimStartsWhenOrderAccepted)
+		if want := time.Date(2026, 8, 21, 10, 30, 0, 0, time.UTC); readErr == nil && (!recorded || !acceptedAt.Equal(want)) {
+			t.Errorf("接单时间 = %s recorded=%v，want %s", acceptedAt, recorded, want)
+		}
+		return readErr
+	}); err != nil {
+		t.Fatalf("读接单时间：%v", err)
 	}
 
 	// ADR-0268 决定一：接受之后运营对产品底座登一条有效性更正，把它的选用区间挪到接受锚点之后——此刻按锚点现选已经

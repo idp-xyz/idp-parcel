@@ -56,6 +56,9 @@ const codeTexts: Record<string, (params: Record<string, string>) => string> = {
   ORDER_NOT_POSITIVE: () => '判断顺序必须是从 1 开始的正整数',
   CHARGED_UNDECLARED: () => '请选择是否计费',
   LIST_EMPTY_OR_DUPLICATE: () => '至少填一条，同一原因不能出现两次',
+  DEADLINE_START_EVENT_NOT_OFFERED: () => '系统不认识这个起算事件，算不出截止日；请从候选里重选',
+  DEADLINE_CALENDAR_NOT_COMPUTABLE: () => '系统按这份日历算不出截止日；请选一个时区',
+  DEADLINE_CLAIM_KIND_NOT_ALLOWED: () => '只有首次索赔期限能按索赔类型单列，这一种期限请留成全部类型',
 };
 
 // 问题在页面里以「行」的形式（一个字符串）流过各个表单组件，那些组件只认字符串。带码的问题在入口处就按码译好，并把原话

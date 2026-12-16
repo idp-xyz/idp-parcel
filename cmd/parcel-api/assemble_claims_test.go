@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,8 +206,8 @@ func TestTheWiredClaimsAnswerHonestlyAgainstARealDatabase(t *testing.T) {
 // 这就是生产装配今天对每一封索赔的可观察行为（PS 登记面尚未让闭包形成，ADR-0136 Consequences），与本票之前
 // 键来源留 nil 一字不变；态一「闭包未采用客户服务规则」——委托已接受、闭包只采用了客户合同，两维未登记（恢复
 // 动作是去 PS 解析键登记面列进必需依据，不是登正文）；态二「已登记」——闭包采用了客户合同与客户服务规则、PC
-// 登了正文，两维 Registered、RuleVersion 是 PC 三段版本引用、Required 与 PC 条目逐项相等、留格三样仍零值；编排
-// 侧照票 05 钉差材料 → SUPPLEMENT_DEADLINE_UNDERIVABLE、材料齐 → FILING_DEADLINE_UNDERIVABLE。
+// 登了正文，各维 Registered、RuleVersion 是 PC 三段版本引用、Required 与 PC 条目逐项相等；编排侧接着走完一遍：
+// 差材料 → 等待补充且带得出截止，材料齐而没有签收 → FILING_START_NOT_RECORDED，签收到了 → 按它算出截止并过审。
 //
 // **闭包怎么来**：ADR-0136 决定四让实例半边落在 PS 的解析键登记面。两态都真走它：两个货主客户账户各登一行
 // ——客户一的必需依据含客户合同 + 客户服务规则（PS 登记面自票 `.scratch/ps-port-remainder/issues/09-resolution-key-face-does-not-accept-customer-service-rule.md`
@@ -420,7 +421,10 @@ func TestTheWiredClaimsReadTheRuleAdoptedAtAcceptanceThroughParcelShipment(t *te
 		pcdomain.CustomerServiceRuleAppliesToCustomerContract(mustValue(t, pcdomain.NewCommercialObjectID, "SYN-CONTRACT-1")),
 		mustValue(t, pcdomain.NewPartyID, "SYN-OPERATOR-1"),
 		scope,
-		[]pcdomain.ClaimDeadlineRule{mustDeadlineRule(t, pcdomain.FirstClaimDeadline, "SYN-EVENT-DELIVERED", 30, "SYN-CALENDAR-1")},
+		[]pcdomain.ClaimDeadlineRule{
+			mustDeadlineRule(t, pcdomain.FirstClaimDeadline, claimStartsWhenDelivered, 30, shanghaiNaturalDays),
+			mustDeadlineRule(t, pcdomain.MaterialSupplementDeadline, supplementStartsWhenRequested, 10, shanghaiNaturalDays),
+		},
 		[]pcdomain.MinimumMaterialsRule{mustMaterialsRule(t, "SYN-KIND-LOSS", "SYN-MAT-PHOTO", "SYN-MAT-INVOICE")},
 	)
 	if err != nil {
@@ -442,12 +446,12 @@ func TestTheWiredClaimsReadTheRuleAdoptedAtAcceptanceThroughParcelShipment(t *te
 	after := readRules(queryFor(first))
 	deadline := after.FilingDeadline
 	if !deadline.Registered || deadline.RuleVersion != "SYN-TENANT-1/SYN-CSR-1/v1" ||
-		deadline.StartEvent != "SYN-EVENT-DELIVERED" || deadline.Calendar != "SYN-CALENDAR-1" ||
-		deadline.Scope != first.Target.String() {
-		t.Fatalf("首次索赔期限维 = %#v，要 Registered、PC 三段版本引用、照引用转写的起算事件与日历、索赔目标范围", deadline)
+		deadline.StartEvent != claimStartsWhenDelivered || deadline.Days != 30 || deadline.Calendar != shanghaiNaturalDays ||
+		deadline.Zone == nil || deadline.Zone.String() != "Asia/Shanghai" || deadline.Scope != first.Target.String() {
+		t.Fatalf("首次索赔期限维 = %#v，要 Registered、PC 三段版本引用、照引用转写的起算事件、天数与日历、索赔目标范围", deadline)
 	}
-	if !deadline.Deadline.IsZero() {
-		t.Fatalf("Deadline = %v；起算事实源与业务日历今天都没有，截止时刻只能留格", deadline.Deadline)
+	if supplement := after.Supplement; !supplement.Registered || supplement.Days != 10 || supplement.StartEvent != supplementStartsWhenRequested {
+		t.Fatalf("资料补充期限维 = %#v", supplement)
 	}
 	materials := after.Materials
 	if !materials.Registered || materials.RuleVersion != "SYN-TENANT-1/SYN-CSR-1/v1" ||
@@ -455,26 +459,17 @@ func TestTheWiredClaimsReadTheRuleAdoptedAtAcceptanceThroughParcelShipment(t *te
 		materials.Required[0].String() != "SYN-MAT-INVOICE" || materials.Required[1].String() != "SYN-MAT-PHOTO" {
 		t.Fatalf("最低材料维 = %#v，要 Registered、同一版本引用、与 PC 材料条目逐项相等", materials)
 	}
-	if materials.Notice.String() != "" || !materials.SupplementDeadline.IsZero() {
-		t.Fatalf("Notice=%q SupplementDeadline=%v；两样今天都没有来源，只能留格", materials.Notice, materials.SupplementDeadline)
-	}
-
-	// 材料维接通之后，零收讫的索赔走进「差材料」那一支；补充截止是留格的零值，编排停在
-	// ELIGIBILITY_SUPPLEMENT_DEADLINE_UNDERIVABLE（票 ve-claims-read-seams/05）——停在未决、不记第三态、
-	// 不拒赔，名字说的是「截止算不出」而不是「窗口已关」。
+	// 零收讫的索赔差材料：记成等待补充，截止按规则从这一刻起算，不停在未决也不拒赔。
 	screened, err = claims.ScreenClaim(ctx, screenCommand)
-	if err != nil || screened.Outcome() != visibilityapp.HandleClaimUndecided {
-		t.Fatalf("PC 登了正文后的审核：outcome=%v err=%v，要停在未决而不是拒赔或放行", screened.Outcome(), err)
+	if err != nil || screened.Outcome() != visibilityapp.ClaimAwaitingSupplement {
+		t.Fatalf("PC 登了正文后的审核：outcome=%v reason=%v err=%v，要进等待补充", screened.Outcome(), screened.UndecidedReason(), err)
 	}
-	if got := screened.UndecidedReason(); got != visibilityapp.EligibilitySupplementDeadlineUnderivable {
-		t.Fatalf("reason = %v, want ELIGIBILITY_SUPPLEMENT_DEADLINE_UNDERIVABLE——材料维已按 PC 清单核出缺口、补充截止留格", got)
-	}
-	if _, has := screened.Claim(); has {
-		t.Fatal("停在未决却交回了索赔项——未决时索赔项该一字不动、不随答案交出")
+	awaiting, _ := screened.Claim()
+	if requirement, present := awaiting.Supplement(); !present || !requirement.Deadline.After(time.Now()) {
+		t.Fatalf("等待补充没带出一个未来的截止：%#v", requirement)
 	}
 
-	// 材料按 PC 清单收齐之后，差材料那一支不再走到，停下的换成首次索赔期限维：规则登了而截止算不出
-	// ——ELIGIBILITY_FILING_DEADLINE_UNDERIVABLE，不是「未登记」（规则明明在 PC 里）。
+	// 材料按 PC 清单收齐、申请人也在授权名单里之后，停下的换成首次索赔期限维：按签收起算，而这件包裹还没有签收。
 	receipts, err := vepostgres.NewMaterialReceiptRegistrar(db)
 	if err != nil {
 		t.Fatalf("构造归集面写入方：%v", err)
@@ -498,17 +493,83 @@ func TestTheWiredClaimsReadTheRuleAdoptedAtAcceptanceThroughParcelShipment(t *te
 			t.Fatalf("登记收讫 %s 应成功，实得 %d", material, receiptOutcome)
 		}
 	}
+	if err := db.Transactor().WithinTransaction(ctx, func(txCtx context.Context) error {
+		outcome, registerErr := registrar.RegisterClaimAuthorization(txCtx, first.TenantID, veports.ClaimAuthorizationRegistration{
+			Header:     veports.CatalogApprovalHeader{Version: "SYN-CLAIM-AUTH-1", ApprovedBy: "SYN-OPERATOR-1"},
+			Customer:   first.Customer,
+			Applicants: []visibilitydomain.ApplicantReference{first.Applicant},
+		})
+		if registerErr == nil && outcome != veports.CatalogVersionRegistered {
+			return fmt.Errorf("登记授权目录 = %v", outcome)
+		}
+		return registerErr
+	}); err != nil {
+		t.Fatalf("登记授权目录：%v", err)
+	}
 	screened, err = claims.ScreenClaim(ctx, screenCommand)
 	if err != nil || screened.Outcome() != visibilityapp.HandleClaimUndecided {
 		t.Fatalf("材料齐后的审核：outcome=%v err=%v，要停在未决", screened.Outcome(), err)
 	}
-	if got := screened.UndecidedReason(); got != visibilityapp.EligibilityFilingDeadlineUnderivable {
-		t.Fatalf("reason = %v, want ELIGIBILITY_FILING_DEADLINE_UNDERIVABLE——规则在 PC 里，缺的是起算事实与日历能力", got)
+	if got := screened.UndecidedReason(); got != visibilityapp.EligibilityFilingStartNotRecorded {
+		t.Fatalf("reason = %v, want ELIGIBILITY_FILING_START_NOT_RECORDED——规则算得出，缺的是签收", got)
+	}
+
+	// 签收到了：上海时间 8 月 21 日签收，30 天数到 9 月 20 日结束，8 月 22 日提交的在期限内。
+	recordDelivery(t, db, first.TenantID, first.Target.String(), time.Date(2026, 8, 21, 8, 0, 0, 0, time.UTC))
+	screened, err = claims.ScreenClaim(ctx, screenCommand)
+	if err != nil || screened.Outcome() != visibilityapp.ClaimScreened {
+		t.Fatalf("签收之后的审核：outcome=%v reason=%v err=%v，要过审", screened.Outcome(), screened.UndecidedReason(), err)
+	}
+	passed, _ := screened.Claim()
+	wantBasis := "FILING_DEADLINE_MET/SYN-TENANT-1/SYN-CSR-1/v1/" + claimStartsWhenDelivered + "/" + shanghaiNaturalDays +
+		"/2026-08-21T08:00:00Z/2026-09-20T16:00:00Z"
+	if basis := passed.Snapshot().ScreenBasis; !strings.Contains(basis, wantBasis) {
+		t.Fatalf("审核依据 = %q，want 含 %q", basis, wantBasis)
 	}
 
 	// 委托二那项索赔不因委托一的闭包改口：两维按各自目标包裹的回指各选各的，闭包只采用了客户合同的仍未登记。
 	if again := readRules(queryFor(second)); again.FilingDeadline.Registered || again.Materials.Registered {
 		t.Fatalf("委托二的索赔借了委托一的规则：%#v", again)
+	}
+}
+
+const (
+	claimStartsWhenDelivered      = "REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1"
+	claimStartsWhenOrderAccepted  = "REFCFG-1:visibility-exception/first-claim-start-events/ORDER-ACCEPTED@1"
+	supplementStartsWhenRequested = "REFCFG-1:visibility-exception/material-supplement-start-events/SUPPLEMENT-REQUESTED@1"
+	shanghaiNaturalDays           = "NATURAL-DAYS:Asia/Shanghai"
+)
+
+// recordDelivery 往事实库放一条已接受的有效交付，与末端妥投事件落库后的样子同形。
+func recordDelivery(t *testing.T, db *bentopg.DB, tenant visibilitydomain.TenantID, parcel string, at time.Time) {
+	t.Helper()
+	fact, err := visibilitydomain.NewAcceptedSourceFact(visibilitydomain.AcceptedSourceFactSpec{
+		Source:     visibilitydomain.SourceTransportFulfillment,
+		Parcel:     mustValue(t, visibilitydomain.NewTrackedParcelReference, parcel),
+		Fact:       mustValue(t, visibilitydomain.NewSourceFactReference, "SYN-DELIVERY-1"),
+		Kind:       mustValue(t, visibilitydomain.NewSourceFactKind, visibilitydomain.EffectiveDeliveryFactKind),
+		Version:    mustValue(t, visibilitydomain.NewSourceFactVersion, "v1"),
+		OccurredAt: at, EffectiveAt: at, ReceivedAt: at,
+	})
+	if err != nil {
+		t.Fatalf("有效交付事实：%v", err)
+	}
+	store, err := vepostgres.NewAcceptedFacts(db)
+	if err != nil {
+		t.Fatalf("事实库：%v", err)
+	}
+	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		outcome, saveErr := store.Save(txCtx, veports.FactRecord{
+			Key:           veports.FactKey{Tenant: tenant, Source: fact.Source(), Fact: fact.Fact(), Version: fact.Version()},
+			ContentDigest: "sha256:syn-delivery-1",
+			Fact:          fact,
+		})
+		if saveErr == nil && outcome != veports.FactSaved {
+			return fmt.Errorf("存事实 = %v", outcome)
+		}
+		return saveErr
+	}); err != nil {
+		t.Fatalf("存有效交付事实：%v", err)
 	}
 }
 

@@ -157,6 +157,36 @@ func TestRegisterSpecificProblemCodes(t *testing.T) {
 		t.Errorf("期限种类：%+v", got)
 	}
 
+	// 算不出截止日的期限在提交时就拦：规则随委托接受固定，发布之后才发现就补不回来了。
+	uncomputable := problemsOfPayload(t, `{
+	  "kind": "CUSTOMER_SERVICE_RULE", "objectId": "csr-1", "version": "v1", "scope": "SYN-SCOPE-PC02C",
+	  "effectiveStartsAt": "2026-08-01T00:00:00Z",
+	  "customerServiceRule": {
+	    "serviceProduct": "product-1", "responsible": "resp-1", "scope": "scope-1",
+	    "claimDeadlines": [
+	      {"kind": "FIRST_CLAIM", "startEvent": "SYN-EVENT-DELIVERED", "days": 14, "calendar": "SYN-CALENDAR-1"},
+	      {"kind": "CONCLUSION_REVIEW", "startEvent": "REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1", "days": 14, "calendar": "NATURAL-DAYS:Mars/Olympus"},
+	      {"kind": "MATERIAL_SUPPLEMENT", "claimKind": "SYN-LOSS", "startEvent": "REFCFG-1:visibility-exception/material-supplement-start-events/SUPPLEMENT-REQUESTED@1", "days": 14, "calendar": "NATURAL-DAYS:Asia/Shanghai"},
+	      {"kind": "CONCLUSION_REVIEW", "startEvent": "REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1", "days": 14, "calendar": "NATURAL-DAYS:Asia/Shanghai"}
+	    ],
+	    "minimumMaterials": []
+	  }
+	}`)
+	for field, want := range map[string]struct{ code, value string }{
+		"customerServiceRule.claimDeadlines[0].startEvent": {commercialhttp.ProblemCodeDeadlineStartEventNotOffered, "SYN-EVENT-DELIVERED"},
+		"customerServiceRule.claimDeadlines[0].calendar":   {commercialhttp.ProblemCodeDeadlineCalendarNotComputable, "SYN-CALENDAR-1"},
+		"customerServiceRule.claimDeadlines[1].calendar":   {commercialhttp.ProblemCodeDeadlineCalendarNotComputable, "NATURAL-DAYS:Mars/Olympus"},
+		"customerServiceRule.claimDeadlines[2].claimKind":  {commercialhttp.ProblemCodeDeadlineClaimKindNotAllowed, "SYN-LOSS"},
+		"customerServiceRule.claimDeadlines[3].startEvent": {commercialhttp.ProblemCodeDeadlineStartEventNotOffered, "REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1"},
+	} {
+		if got := uncomputable[field]; got.Code != want.code || got.Params["value"] != want.value {
+			t.Errorf("%s：%+v，want %s / %s", field, got, want.code, want.value)
+		}
+	}
+	if len(uncomputable) != 5 {
+		t.Errorf("问题 = %+v，want 恰好五格", uncomputable)
+	}
+
 	control := problemsOfPayload(t, `{
 	  "kind": "PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY", "objectId": "fcp-1", "version": "v1", "scope": "SYN-SCOPE-PC02C",
 	  "effectiveStartsAt": "2026-08-01T00:00:00Z",

@@ -15,6 +15,7 @@ import {
   withClaimDeadlineRowAdded,
   withClaimDeadlineRowPatched,
   withClaimDeadlineRowRemoved,
+  withLossDeadlineRowAdded,
   withMinimumMaterialsRowAdded,
   withMinimumMaterialsRowPatched,
   withMinimumMaterialsRowRemoved,
@@ -37,8 +38,8 @@ const filled: ServiceRuleDraft = {
   responsible: 'operator-1 ',
   ruleScope: ' SYN-SCOPE-01',
   claimDeadlines: [
-    { kind: 'CONCLUSION_REVIEW', startEvent: ' event-conclusion-notified ', days: ' 15 ', calendar: 'calendar-cn' },
-    { kind: 'FIRST_CLAIM', startEvent: 'event-delivered', days: '30', calendar: ' calendar-cn ' },
+    { kind: 'CONCLUSION_REVIEW', claimKind: '', startEvent: ' event-conclusion-notified ', days: ' 15 ', calendar: 'calendar-cn' },
+    { kind: 'FIRST_CLAIM', claimKind: '', startEvent: 'event-delivered', days: '30', calendar: ' calendar-cn ' },
   ],
   minimumMaterials: [
     { claimKind: ' claim-loss ', materials: ' material-photo \n\n material-invoice\n' },
@@ -46,7 +47,7 @@ const filled: ServiceRuleDraft = {
 };
 
 // 时刻格是日期时间控件交出的本地墙钟，按显示时区换成 UTC（票 party-commercial-uiux/10）：上海当天零点是前一天 16 点 UTC。
-test('草稿组成载荷：kind 固定 CUSTOMER_SERVICE_RULE，适用对象同一个值送进正文与壳上的指名引用，各格去首尾空白，期限行四键 days 是整数，材料一行一项，本地墙钟按显示时区换成 UTC', () => {
+test('草稿组成载荷：kind 固定 CUSTOMER_SERVICE_RULE，适用对象同一个值送进正文与壳上的指名引用，各格去首尾空白，期限行管全部类型时四键 days 是整数，材料一行一项，本地墙钟按显示时区换成 UTC', () => {
   deepEqual(serviceRulePayloadOf(filled, 'Asia/Shanghai'), {
     kind: 'CUSTOMER_SERVICE_RULE',
     objectId: 'SYN-CSR-01',
@@ -184,7 +185,7 @@ test('载荷里没有身份、没有摘要，正文只有本册一格', () => {
 // 公共半边把服务端点名、表单没认领的路径单列为「未认领」。表单自己能产出的每一条键都必须已认领，两张子表按行展开、
 // 材料按项展开；反向只许多认领三样：行本身（服务端在各格立得住而行拼不成时点名整行）与 applicability 一格（两键恰一
 // 由服务端判成这一格的问题，载荷里没有这个键）。
-test('表单认领的 JSON 路径覆盖载荷能产出的每一条键；多认领的只有行本身与 applicability', () => {
+test('表单认领的 JSON 路径覆盖载荷能产出的每一条键；多认领的只有行本身、applicability 与留成全部类型的索赔类型', () => {
   const draft: ServiceRuleDraft = {
     ...filled,
     effectiveEndsAt: '2027-01-01T00:00',
@@ -217,6 +218,7 @@ test('表单认领的 JSON 路径覆盖载荷能产出的每一条键；多认�
       'customerServiceRule.applicability',
       'customerServiceRule.claimDeadlines[0]',
       'customerServiceRule.claimDeadlines[1]',
+      'customerServiceRule.claimDeadlines[1].claimKind',
       'customerServiceRule.minimumMaterials[0]',
       'customerServiceRule.minimumMaterials[1]',
     ],
@@ -263,6 +265,46 @@ test('两张表各自加行、删行、改行：加行追加一行空行，删�
   equal(materialsPatched.objectId, filled.objectId);
 });
 
+// 索赔类型只有首次索赔期限分：留成全部类型就不带键，点名一种才带；带着类型的别种期限也把这一格摆出来，好让人看见并去掉。
+test('索赔类型：点名一种才进载荷；只在首次索赔期限那一行、或已经带着类型的行上认领', () => {
+  const firstClaim = { kind: 'FIRST_CLAIM', claimKind: ' LOSS ', startEvent: 'S', days: '30', calendar: 'C' };
+  const draft: ServiceRuleDraft = { ...filled, claimDeadlines: [firstClaim, { ...firstClaim, claimKind: '' }, { ...firstClaim, kind: 'CONCLUSION_REVIEW', claimKind: '' }] };
+  const rows = serviceRulePayloadOf(draft).customerServiceRule!.claimDeadlines;
+  equal(rows[0].claimKind, 'LOSS');
+  ok(!('claimKind' in rows[1]));
+  const paths = serviceRuleFieldPaths(draft);
+  ok(paths.includes('customerServiceRule.claimDeadlines[1].claimKind'));
+  ok(!paths.includes('customerServiceRule.claimDeadlines[2].claimKind'));
+  const odd: ServiceRuleDraft = { ...draft, claimDeadlines: [{ ...firstClaim, kind: 'CONCLUSION_REVIEW' }] };
+  ok(serviceRuleFieldPaths(odd).includes('customerServiceRule.claimDeadlines[0].claimKind'));
+});
+
+// 起算事件各种期限各有各的候选：换了种类还留着原来那一件，服务端会整行拒，人却要自己想明白为什么。
+test('换期限种类：不属于新种类的起算事件与索赔类型跟着清掉；没换种类时别的格不动', () => {
+  const delivered = 'REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1';
+  const requested = 'REFCFG-1:visibility-exception/material-supplement-start-events/SUPPLEMENT-REQUESTED@1';
+  const row = { kind: 'FIRST_CLAIM', claimKind: 'LOSS', startEvent: delivered, days: '14', calendar: 'C' };
+  const draft: ServiceRuleDraft = { ...filled, claimDeadlines: [row] };
+  const patch = (change: Parameters<typeof withClaimDeadlineRowPatched>[2]) => withClaimDeadlineRowPatched(draft, 0, change).claimDeadlines[0];
+  deepEqual(patch({ kind: 'MATERIAL_SUPPLEMENT' }), { ...row, kind: 'MATERIAL_SUPPLEMENT', claimKind: '', startEvent: '' });
+  deepEqual(patch({ kind: 'MATERIAL_SUPPLEMENT', startEvent: requested }), { ...row, kind: 'MATERIAL_SUPPLEMENT', claimKind: '', startEvent: requested });
+  deepEqual(patch({ kind: 'FIRST_CLAIM' }), row);
+  deepEqual(patch({ days: '7' }), { ...row, days: '7' });
+});
+
+test('加一行照上一行的时区；给丢失单列一行插在那一行后面，起算事件与天数留着让人填', () => {
+  const shanghai = 'NATURAL-DAYS:Asia/Shanghai';
+  const general = { kind: 'FIRST_CLAIM', claimKind: '', startEvent: 'S', days: '14', calendar: shanghai };
+  const review = { kind: 'CONCLUSION_REVIEW', claimKind: '', startEvent: 'R', days: '30', calendar: shanghai };
+  const draft: ServiceRuleDraft = { ...filled, claimDeadlines: [general, review] };
+  deepEqual(withClaimDeadlineRowAdded(draft).claimDeadlines[2], { ...emptyClaimDeadlineDraft(), calendar: shanghai });
+  deepEqual(withLossDeadlineRowAdded(draft, 0).claimDeadlines, [
+    general,
+    { kind: 'FIRST_CLAIM', claimKind: 'LOSS', startEvent: '', days: '', calendar: shanghai },
+    review,
+  ]);
+});
+
 // 不预选、不给默认：适用对象二选一控件起始未选；两张表起始零行——无行是正文说出的真话，预开一行空行会替操作者预设
 // 「这张表有内容」，删行才能表达空表。
 test('空草稿：壳五格与父行三格全空，适用对象未选，两张表零行', () => {
@@ -274,7 +316,7 @@ test('空草稿：壳五格与父行三格全空，适用对象未选，两张�
   }
   deepEqual(draft.claimDeadlines, []);
   deepEqual(draft.minimumMaterials, []);
-  equal(Object.keys(emptyClaimDeadlineDraft()).length, 4);
+  equal(Object.keys(emptyClaimDeadlineDraft()).length, 5);
   equal(Object.keys(emptyMinimumMaterialsDraft()).length, 2);
 });
 
@@ -339,8 +381,8 @@ test('基于此版本预填：抄适用对象、责任方、正文范围与两�
     responsible: 'operator-1',
     ruleScope: 'SYN-SCOPE-RULE',
     claimDeadlines: [
-      { kind: 'FIRST_CLAIM', startEvent: 'event-delivered', days: '30', calendar: 'calendar-cn' },
-      { kind: 'CONCLUSION_REVIEW', startEvent: 'event-conclusion-notified', days: '15', calendar: 'calendar-cn' },
+      { kind: 'FIRST_CLAIM', claimKind: '', startEvent: 'event-delivered', days: '30', calendar: 'calendar-cn' },
+      { kind: 'CONCLUSION_REVIEW', claimKind: '', startEvent: 'event-conclusion-notified', days: '15', calendar: 'calendar-cn' },
     ],
     minimumMaterials: [{ claimKind: 'claim-loss', materials: 'material-photo\nmaterial-invoice' }],
   });

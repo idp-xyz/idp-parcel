@@ -9,11 +9,13 @@
 // 的格，不算裁：时长格填了编不进 JSON 整数的文本（判据同 pre-acceptance-financial-control-policy-form 的顺序格），
 // 时刻格的墙钟换不成时刻。
 //
-// 本册特有的两句：起算事件、日历、索赔类型与材料都是开放引用（解释权在 visibility-exception），本文件不替它们造一份
-// 枚举；VE 那侧的两本册（通知义务、索赔类型覆盖）与本册正文归谁未裁（pc-gaps/05），这里只发布 PC 这一侧的正文。
+// 本册特有的一句：起算事件、日历、索赔类型与材料在载荷里都是引用串（解释权在 visibility-exception），候选从哪里来、一行怎么念在
+// claim-deadline-terms.ts；系统算不算得出由服务端答，本文件不替它判。
 
 import { currentDisplayTimeZone } from '../moment';
 import type { CustomerServiceRuleRecord } from './api';
+import { firstClaimKind, lossClaimKind, naturalDaysZoneOf, startEventDirectoryOf, type ClaimDeadlineTerms } from './claim-deadline-terms';
+import { linesOf } from './picked-lines';
 import { integerOf, integerProblem, wallMomentOf, wallMomentProblem } from './publication-form-shared';
 import type {
   ClaimDeadlineRulePayload,
@@ -29,9 +31,10 @@ import type {
  */
 export type ServiceRuleAppliesTo = '' | 'serviceProduct' | 'customerContract';
 
-/** 一行索赔期限的草稿，四格全是文本：一个码（空即未选）、两个开放引用串、一个整数文本。 */
+/** 一行索赔期限的草稿，各格全是文本：期限种类的码（空即未选）、索赔类型（空即管全部类型）、两个引用串、一个整数文本。 */
 export interface ClaimDeadlineDraft {
   kind: string;
+  claimKind: string;
   startEvent: string;
   days: string;
   calendar: string;
@@ -63,7 +66,7 @@ export interface ServiceRuleDraft {
 }
 
 export function emptyClaimDeadlineDraft(): ClaimDeadlineDraft {
-  return { kind: '', startEvent: '', days: '', calendar: '' };
+  return { kind: '', claimKind: '', startEvent: '', days: '', calendar: '' };
 }
 
 export function emptyMinimumMaterialsDraft(): MinimumMaterialsDraft {
@@ -148,6 +151,7 @@ export function customerServiceRuleDraftFromRecord(record: CustomerServiceRuleRe
   draft.ruleScope = content.scope;
   draft.claimDeadlines = content.claimDeadlines.map((row) => ({
     kind: row.kind,
+    claimKind: row.claimKind ?? '',
     startEvent: row.startEvent,
     days: String(row.durationDays),
     calendar: row.calendar,
@@ -162,6 +166,11 @@ export function customerServiceRuleDraftFromRecord(record: CustomerServiceRuleRe
 const bodyPath = 'customerServiceRule';
 const deadlineRowPath = (index: number) => `${bodyPath}.claimDeadlines[${index}]`;
 const materialsRowPath = (index: number) => `${bodyPath}.minimumMaterials[${index}]`;
+
+/** 这一行摆不摆「索赔类型」一格：只有首次索赔期限分类型；别的种类带着一个类型时也摆出来，好让人看见并去掉。 */
+export function deadlineRowNamesClaimKind(row: Pick<ClaimDeadlineDraft, 'kind' | 'claimKind'>): boolean {
+  return row.kind === firstClaimKind || row.claimKind !== '';
+}
 
 /** 壳上指名引用的键：与正文里的适用对象是同一个值（判据同 customer-contract-form 的规则包一格）。 */
 const shellReferenceKeyOf: Record<Exclude<ServiceRuleAppliesTo, ''>, 'SERVICE_PRODUCT' | 'CUSTOMER_CONTRACT'> = {
@@ -181,16 +190,18 @@ export function serviceRuleFieldPaths(draft: ServiceRuleDraft): string[] {
     paths.push(`references.${shellReferenceKeyOf[draft.appliesTo]}`, `${bodyPath}.${draft.appliesTo}`);
   }
   paths.push(`${bodyPath}.responsible`, `${bodyPath}.scope`);
-  draft.claimDeadlines.forEach((_, index) => {
+  draft.claimDeadlines.forEach((item, index) => {
     const row = deadlineRowPath(index);
-    paths.push(row, `${row}.kind`, `${row}.startEvent`, `${row}.days`, `${row}.calendar`);
+    paths.push(row, `${row}.kind`);
+    if (deadlineRowNamesClaimKind(item)) paths.push(`${row}.claimKind`);
+    paths.push(`${row}.startEvent`, `${row}.days`, `${row}.calendar`);
   });
   // 材料清单只认领到项（materials[j]），不认领 `materials` 这一键本身：服务端对整张清单（空、重复）的话记在行上，
   // 对某一项的话记在那一项上，没有一条会落在键本身。
   draft.minimumMaterials.forEach((row, index) => {
     const path = materialsRowPath(index);
     paths.push(path, `${path}.claimKind`);
-    materialLinesOf(row.materials).forEach((_, item) => paths.push(`${path}.materials[${item}]`));
+    linesOf(row.materials).forEach((_, item) => paths.push(`${path}.materials[${item}]`));
   });
   return paths;
 }
@@ -198,7 +209,7 @@ export function serviceRuleFieldPaths(draft: ServiceRuleDraft): string[] {
 /**
  * 组件里显 Problems 的路径表（票 22 判据 3），按 CustomerServiceRulePublicationForm 的 JSX 逐处抄：壳五格与正文四格各一
  * Field；选定适用对象后，壳上引用 `references.<键>` 的问题带前缀显在对象标识格下；期限行与材料行各自显行本身，行里各格
- * 一 Field，材料清单某一项（materials[j]）的问题带项号汇到文本框下。与上面的认领表由
+ * 一 Field，材料清单某一项（materials[j]）的问题点名那一种材料、汇到勾选框下。与上面的认领表由
  * publication-form-rendered-paths.test.ts 比对——改 JSX 里的 path 要同步改这里。
  */
 export function serviceRuleRenderedPaths(draft: ServiceRuleDraft): string[] {
@@ -207,27 +218,18 @@ export function serviceRuleRenderedPaths(draft: ServiceRuleDraft): string[] {
     paths.push(`${bodyPath}.${draft.appliesTo}`, `references.${shellReferenceKeyOf[draft.appliesTo]}`);
   }
   paths.push(`${bodyPath}.responsible`, `${bodyPath}.scope`);
-  draft.claimDeadlines.forEach((_, index) => {
+  draft.claimDeadlines.forEach((item, index) => {
     const row = deadlineRowPath(index);
-    paths.push(row, `${row}.kind`, `${row}.startEvent`, `${row}.days`, `${row}.calendar`);
+    paths.push(row, `${row}.kind`);
+    if (deadlineRowNamesClaimKind(item)) paths.push(`${row}.claimKind`);
+    paths.push(`${row}.startEvent`, `${row}.days`, `${row}.calendar`);
   });
   draft.minimumMaterials.forEach((row, index) => {
     const path = materialsRowPath(index);
     paths.push(path, `${path}.claimKind`);
-    materialLinesOf(row.materials).forEach((_, item) => paths.push(`${path}.materials[${item}]`));
+    linesOf(row.materials).forEach((_, item) => paths.push(`${path}.materials[${item}]`));
   });
   return paths;
-}
-
-/**
- * 材料清单的多行文本 → 一项一串：按行切、去首尾空白、空行不是项。这是读一种输入格式，不是裁门——重复的项与整张空
- * 清单照发，「至少一项且不重复」由 NewMinimumMaterialsRule 答。
- */
-function materialLinesOf(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
 }
 
 /**
@@ -274,6 +276,8 @@ export function serviceRulePayloadOf(
         startEvent: row.startEvent.trim(),
         calendar: row.calendar.trim(),
       };
+      const claimKind = row.claimKind.trim();
+      if (claimKind !== '') item.claimKind = claimKind;
       const days = integerOf(row.days);
       if (days !== undefined) item.days = days;
       return item;
@@ -281,7 +285,7 @@ export function serviceRulePayloadOf(
     minimumMaterials: draft.minimumMaterials.map((row) => {
       const item: MinimumMaterialsRulePayload = {
         claimKind: row.claimKind.trim(),
-        materials: materialLinesOf(row.materials),
+        materials: linesOf(row.materials),
       };
       return item;
     }),
@@ -315,22 +319,48 @@ export function serviceRuleCodesOf(sets: readonly VocabularySetRecord[], name: s
   return set ? [...set.codes] : null;
 }
 
+/** 一行草稿的说法，给 claim-deadline-terms 的例子与提示用。 */
+export function claimDeadlineTermsOf(row: ClaimDeadlineDraft): ClaimDeadlineTerms {
+  return { kind: row.kind, claimKind: row.claimKind.trim(), startEvent: row.startEvent, days: integerOf(row.days), calendar: row.calendar };
+}
+
+/** 新的一行照上一行的时区：一份规则里各条期限按不同时区数天是少见的事，要不同再改。上一行的日历系统算不了就不抄。 */
 export function withClaimDeadlineRowAdded(draft: ServiceRuleDraft): ServiceRuleDraft {
-  return { ...draft, claimDeadlines: [...draft.claimDeadlines, emptyClaimDeadlineDraft()] };
+  const last = draft.claimDeadlines[draft.claimDeadlines.length - 1];
+  const calendar = last !== undefined && naturalDaysZoneOf(last.calendar) !== null ? last.calendar : '';
+  return { ...draft, claimDeadlines: [...draft.claimDeadlines, { ...emptyClaimDeadlineDraft(), calendar }] };
+}
+
+/** 在第 `index` 行后面给丢失单列一行首次索赔期限，时区照那一行；从哪件事起算、给几天留着让人填。 */
+export function withLossDeadlineRowAdded(draft: ServiceRuleDraft, index: number): ServiceRuleDraft {
+  const row = { ...emptyClaimDeadlineDraft(), kind: firstClaimKind, claimKind: lossClaimKind, calendar: draft.claimDeadlines[index]?.calendar ?? '' };
+  return { ...draft, claimDeadlines: [...draft.claimDeadlines.slice(0, index + 1), row, ...draft.claimDeadlines.slice(index + 1)] };
 }
 
 export function withClaimDeadlineRowRemoved(draft: ServiceRuleDraft, index: number): ServiceRuleDraft {
   return { ...draft, claimDeadlines: draft.claimDeadlines.filter((_, candidate) => candidate !== index) };
 }
 
+/** 换了期限种类，只对原来那一种说得通的两格跟着清掉：起算事件各种期限各有各的候选，索赔类型只有首次索赔期限分。 */
 export function withClaimDeadlineRowPatched(
   draft: ServiceRuleDraft,
   index: number,
   patch: Partial<ClaimDeadlineDraft>,
 ): ServiceRuleDraft {
+  const patched = (row: ClaimDeadlineDraft): ClaimDeadlineDraft => {
+    if (patch.kind === undefined || patch.kind === row.kind) return { ...row, ...patch };
+    const directory = startEventDirectoryOf(patch.kind);
+    const keepsStart = directory !== null && row.startEvent.startsWith(`REFCFG-1:${directory}`);
+    return {
+      ...row,
+      claimKind: patch.kind === firstClaimKind ? row.claimKind : '',
+      startEvent: keepsStart ? row.startEvent : '',
+      ...patch,
+    };
+  };
   return {
     ...draft,
-    claimDeadlines: draft.claimDeadlines.map((row, candidate) => (candidate === index ? { ...row, ...patch } : row)),
+    claimDeadlines: draft.claimDeadlines.map((row, candidate) => (candidate === index ? patched(row) : row)),
   };
 }
 

@@ -92,11 +92,11 @@ func (outcome HandleClaimOutcome) String() string {
 // 日历，授权维等查询补上申请人，重复关系维等一次领域裁断，材料维等证据归集接上。压
 // 成一格，看到未决的人就不知道该去做哪一件事。
 //
-// 时限一维再分两格：「规则未登记」与「规则已登记但截止算不出」。规则正文从
-// party-commercial 读回来之后（票 ve-claims-read-seams/03），版本、起算事件、日历都在而
-// 截止为零值是一种真实状态——截止要拿起算事实与日历派生，两样今天 VE 没有。折成
-// 「未登记」会把人支去 PC 补一版早就在的规则；补充截止那一格同理，零值不是一个过去的
-// 时刻，说成「窗口已关」会让人去查一份从未存在过的期限。
+// 时限一维再分四格：规则未登记（去客户服务规则里登这一条）、登记了而起算事件或日历系统
+// 算不了（早先手写的词，新接受的委托改用新版规则才算得出，已接受的改不了）、起算事件还没
+// 发生或还没传到（等它，或查是不是丢件却按签收起算）、起算时刻取不到（依赖坏了，重试）。
+// 折成一格「算不出」，人就不知道该改规则、等事实还是找运维。补充截止同理分「未登记」与
+// 「算不了」；它从本方判断的那一刻起算，没有「还没发生」。
 type HandleClaimUndecidedReason uint8
 
 const (
@@ -106,6 +106,8 @@ const (
 	EligibilityCatalogueNotConfigured
 	EligibilityFilingDeadlineNotRegistered
 	EligibilityFilingDeadlineUnderivable
+	EligibilityFilingStartNotRecorded
+	EligibilityFilingStartUnavailable
 	EligibilityAuthorizationNotRegistered
 	EligibilityApplicantNotCarried
 	EligibilityDuplicateUnresolved
@@ -113,7 +115,10 @@ const (
 	EligibilityEvidenceUnavailable
 	EligibilitySupplementIncomplete
 	EligibilitySupplementWindowClosed
+	EligibilitySupplementDeadlineNotRegistered
 	EligibilitySupplementDeadlineUnderivable
+	ConclusionReviewDeadlineNotRegistered
+	ConclusionReviewDeadlineUnderivable
 	RecoveryStoreUnavailable
 	RecoveryIdentityUnavailable
 )
@@ -130,6 +135,10 @@ func (reason HandleClaimUndecidedReason) String() string {
 		return "ELIGIBILITY_FILING_DEADLINE_NOT_REGISTERED"
 	case EligibilityFilingDeadlineUnderivable:
 		return "ELIGIBILITY_FILING_DEADLINE_UNDERIVABLE"
+	case EligibilityFilingStartNotRecorded:
+		return "ELIGIBILITY_FILING_START_NOT_RECORDED"
+	case EligibilityFilingStartUnavailable:
+		return "ELIGIBILITY_FILING_START_UNAVAILABLE"
 	case EligibilityAuthorizationNotRegistered:
 		return "ELIGIBILITY_AUTHORIZATION_NOT_REGISTERED"
 	case EligibilityApplicantNotCarried:
@@ -144,8 +153,14 @@ func (reason HandleClaimUndecidedReason) String() string {
 		return "ELIGIBILITY_SUPPLEMENT_INCOMPLETE"
 	case EligibilitySupplementWindowClosed:
 		return "ELIGIBILITY_SUPPLEMENT_WINDOW_CLOSED"
+	case EligibilitySupplementDeadlineNotRegistered:
+		return "ELIGIBILITY_SUPPLEMENT_DEADLINE_NOT_REGISTERED"
 	case EligibilitySupplementDeadlineUnderivable:
 		return "ELIGIBILITY_SUPPLEMENT_DEADLINE_UNDERIVABLE"
+	case ConclusionReviewDeadlineNotRegistered:
+		return "CONCLUSION_REVIEW_DEADLINE_NOT_REGISTERED"
+	case ConclusionReviewDeadlineUnderivable:
+		return "CONCLUSION_REVIEW_DEADLINE_UNDERIVABLE"
 	case RecoveryStoreUnavailable:
 		return "RECOVERY_STORE_UNAVAILABLE"
 	case RecoveryIdentityUnavailable:
@@ -195,8 +210,9 @@ type ScreenClaimCommand struct {
 	Item     domain.ClaimItemID
 }
 
-// ConcludeClaimCommand 携带授权审核方依据证据形成的责任结论与复核截止。结论与期限
-// 来自适用合同与证据判断，编排只入账不改写。
+// ConcludeClaimCommand 携带授权审核方依据证据形成的责任结论。复核截止由适用的客户服务规则算，
+// 不由审核方给：同一版规则下每一项结论的复核期限该是同一个算法。ReviewBy 只在那一版规则没登
+// 结论复核期限、或登的算不出时用，那时没有规则可依，截止只能由人定。
 type ConcludeClaimCommand struct {
 	TenantID   domain.TenantID
 	Batch      domain.ClaimBatchReference
@@ -296,11 +312,13 @@ type HandleClaimDeps struct {
 	// ClaimNumbers 为记录提交的索赔项取单据号；只在受理一项新索赔时调。
 	ClaimNumbers ports.ClaimNumberIssuer
 	Eligibility  ports.EligibilityRuleView
-	Evidence     ports.ClaimEvidenceView
-	Recoveries   ports.RecoveryStore
-	Identities   ports.RecoveryIdentityFactory
-	Settlement   ports.LiabilityHandoff
-	Clock        ports.Clock
+	// StartFacts 答首次索赔期限的起算事件发生在什么时候。
+	StartFacts ports.ClaimStartFactView
+	Evidence   ports.ClaimEvidenceView
+	Recoveries ports.RecoveryStore
+	Identities ports.RecoveryIdentityFactory
+	Settlement ports.LiabilityHandoff
+	Clock      ports.Clock
 }
 
 type HandleClaimHandler struct {
@@ -446,6 +464,8 @@ const (
 	basisFilingDeadlineExceeded = "FILING_DEADLINE_EXCEEDED"
 	basisFilingDeadlineAbsent   = "FILING_DEADLINE_RULE_NOT_REGISTERED"
 	basisFilingDeadlineUnknown  = "FILING_DEADLINE_UNDERIVABLE"
+	basisFilingStartNotRecorded = "FILING_START_NOT_RECORDED"
+	basisFilingStartUnavailable = "FILING_START_UNAVAILABLE"
 	basisAuthorizationAbsent    = "AUTHORIZATION_CATALOGUE_NOT_REGISTERED"
 	basisApplicantNotCarried    = "AUTHORIZATION_APPLICANT_NOT_CARRIED"
 	basisApplicantAuthorized    = "APPLICANT_AUTHORIZED"
@@ -513,19 +533,7 @@ func (handler *HandleClaimHandler) ScreenClaim(
 		return result, nil
 	}
 
-	// 申请人零值即存量索赔未带：目录照常答登记情况，缺席那一维由 judgeApplicantAuthorization
-	// 如实停下，不在这里拦。
-	applicant, _ := claim.Applicant()
-	rules, declared, err := handler.deps.Eligibility.RulesForClaim(ctx, ports.EligibilityQuery{
-		Tenant:    command.TenantID,
-		Batch:     command.Batch,
-		Item:      command.Item,
-		Customer:  claim.Customer(),
-		Contract:  claim.Contract(),
-		Target:    claim.Target(),
-		Kind:      claim.Kind(),
-		Applicant: applicant,
-	})
+	rules, declared, err := handler.rulesFor(ctx, command.TenantID, claim)
 	if err != nil {
 		return HandleClaimResult{outcome: HandleClaimUndecided, reason: EligibilityRulesUnavailable}, nil
 	}
@@ -542,7 +550,7 @@ func (handler *HandleClaimHandler) ScreenClaim(
 	// 报出——存量索赔缺申请人没有登记可补，出路只有按正确申请人重提。
 	verdicts := []dimensionVerdict{
 		judgeContractScope(rules),
-		judgeFilingDeadline(rules, claim),
+		handler.judgeFilingDeadline(ctx, command.TenantID, rules, claim),
 		handler.judgeDuplicateRelation(ctx, command.TenantID, claim),
 		handler.judgeMinimumMaterials(ctx, command.TenantID, command.Batch, command.Item, rules),
 		judgeApplicantAuthorization(rules, claim),
@@ -575,6 +583,26 @@ func (handler *HandleClaimHandler) ScreenClaim(
 	return HandleClaimResult{outcome: outcome, claim: claim}, nil
 }
 
+// rulesFor 取适用于一项索赔的资格规则。申请人零值即存量索赔未带：目录照常答登记情况，缺席那一维由
+// judgeApplicantAuthorization 如实停下，不在这里拦。
+func (handler *HandleClaimHandler) rulesFor(
+	ctx context.Context,
+	tenant domain.TenantID,
+	claim *domain.ClaimItem,
+) (ports.EligibilityRules, bool, error) {
+	applicant, _ := claim.Applicant()
+	return handler.deps.Eligibility.RulesForClaim(ctx, ports.EligibilityQuery{
+		Tenant:    tenant,
+		Batch:     claim.Batch(),
+		Item:      claim.ID(),
+		Customer:  claim.Customer(),
+		Contract:  claim.Contract(),
+		Target:    claim.Target(),
+		Kind:      claim.Kind(),
+		Applicant: applicant,
+	})
+}
+
 // applyScreen 按定局顺序把逐维结果落到索赔项上。第一个返回值为 HandleClaimOutcomeInvalid
 // 即本轮停在未决，第二个返回值指名停在哪一件事上——那时索赔项一字未动。
 //
@@ -604,19 +632,17 @@ func (handler *HandleClaimHandler) applyScreen(
 	}
 
 	if missing := collectMissingMaterials(verdicts); len(missing) > 0 {
-		// 零值截止不是一个过去的时刻：材料清单登了、补充截止算不出（起算事实与日历今天
-		// VE 没有，票 ve-claims-read-seams/03 留的格）。先于「不在未来」判，否则零值会
-		// 落进「窗口已关」——那会让人去查一份从未存在过的期限。
-		if rules.Materials.SupplementDeadline.IsZero() {
-			return HandleClaimOutcomeInvalid, EligibilitySupplementDeadlineUnderivable, nil
+		notice, deadline, undecided := supplementTerm(claim, rules.Supplement, now)
+		if undecided != HandleClaimUndecidedReasonNone {
+			return HandleClaimOutcomeInvalid, undecided, nil
 		}
 		// 补充期限已经不在未来：CONTEXT 说补充期限届满只触发资格复核，规则未定或延期
 		// 待确认时保持待决定并升级，**不能默认拒赔**。所以这里停在未决等人来看，既不
 		// 拿一个过去的截止去立第三态，也不把它读成逾期未补。
-		if !rules.Materials.SupplementDeadline.After(now) {
+		if !deadline.After(now) {
 			return HandleClaimOutcomeInvalid, EligibilitySupplementWindowClosed, nil
 		}
-		requirement, ok := supplementRequirementFor(claim, rules, missing)
+		requirement, ok := supplementRequirementFor(claim, missing, notice, deadline)
 		if !ok {
 			return HandleClaimOutcomeInvalid, EligibilitySupplementIncomplete, nil
 		}
@@ -646,14 +672,20 @@ func judgeContractScope(rules ports.EligibilityRules) dimensionVerdict {
 	return dimensionVerdict{outcome: dimensionPassed, basis: basisKindCovered}
 }
 
-// judgeFilingDeadline 核首次索赔期限。规则未登记时如实答核不了——起算事件与业务日历
-// 是租户登记的实例参数（`PAR-VIS-08`），拿本方时钟凑一个默认时限，就把「还没登记」
-// 变成了一次有依据的超期拒赔，而那一格按 ADR-0051 永久成立、补不回来。
+// judgeFilingDeadline 核首次索赔期限：规则给起算事件、天数与日历，起算时刻另取，两边合起来才有截止。
 //
-// 规则登了而截止算不出是另一格：版本、起算事件、日历都在，缺的是起算事实与按日历算日
-// 的能力（票 ve-claims-read-seams/03 留的格）。basis 带上这时候有的两样——版本与起算事件
-// ——读记录的人才知道缺的是事实不是规则；两格同为核不了，索赔项都一字不动。
-func judgeFilingDeadline(rules ports.EligibilityRules, claim *domain.ClaimItem) dimensionVerdict {
+// 核不了的四格各有各的恢复动作，分法见 HandleClaimUndecidedReason。规则未登记时不拿本方时钟凑一个默认时限，起算事件没有记录时
+// 也不判：没有起算时刻，既说不了超期也说不了没超期——当没超期放过，一件几个月前就送达、只是签收回报还没传到的包裹会被永久标成
+// 过审；当超期拒，丢件永远没有签收，拒了就补不回来。
+//
+// 截止连同它是怎么算出来的一并进依据（deadlineBasis）：事后看一次超期拒赔，要能从记录里读出从哪一刻起算、算到哪一刻，而不是再去
+// 重算一遍。
+func (handler *HandleClaimHandler) judgeFilingDeadline(
+	ctx context.Context,
+	tenant domain.TenantID,
+	rules ports.EligibilityRules,
+	claim *domain.ClaimItem,
+) dimensionVerdict {
 	rule := rules.FilingDeadline
 	if !rule.Registered {
 		return dimensionVerdict{
@@ -662,23 +694,84 @@ func judgeFilingDeadline(rules ports.EligibilityRules, claim *domain.ClaimItem) 
 			reason:  EligibilityFilingDeadlineNotRegistered,
 		}
 	}
-	if rule.Deadline.IsZero() || rule.RuleVersion == "" || rule.StartEvent == "" || rule.Calendar == "" {
+	event, recognised := domain.ClaimStartEventCited(rule.StartEvent)
+	if !recognised || rule.RuleVersion == "" || rule.Days <= 0 || rule.Zone == nil {
 		return dimensionVerdict{
 			outcome: dimensionUncheckable,
-			basis:   basisFilingDeadlineUnknown + "/" + rule.RuleVersion + "/" + rule.StartEvent,
+			basis:   basisFilingDeadlineUnknown + "/" + rule.RuleVersion + "/" + rule.StartEvent + "/" + rule.Calendar,
 			reason:  EligibilityFilingDeadlineUnderivable,
 		}
 	}
-	if claim.SubmittedAt().After(rule.Deadline) {
+	startedAt, recorded, err := handler.deps.StartFacts.ClaimStartedAt(ctx, tenant, claim.Target(), event)
+	if err != nil {
+		return dimensionVerdict{
+			outcome: dimensionUncheckable,
+			basis:   basisFilingStartUnavailable + "/" + rule.RuleVersion + "/" + rule.StartEvent,
+			reason:  EligibilityFilingStartUnavailable,
+		}
+	}
+	if !recorded {
+		return dimensionVerdict{
+			outcome: dimensionUncheckable,
+			basis:   basisFilingStartNotRecorded + "/" + rule.RuleVersion + "/" + rule.StartEvent,
+			reason:  EligibilityFilingStartNotRecorded,
+		}
+	}
+	deadline, derived := domain.NaturalDaysDeadline(startedAt, rule.Days, rule.Zone)
+	if !derived {
+		return dimensionVerdict{
+			outcome: dimensionUncheckable,
+			basis:   basisFilingDeadlineUnknown + "/" + rule.RuleVersion + "/" + rule.StartEvent + "/" + rule.Calendar,
+			reason:  EligibilityFilingDeadlineUnderivable,
+		}
+	}
+	if claim.SubmittedAt().After(deadline) {
 		return dimensionVerdict{
 			outcome: dimensionDenied,
-			basis:   basisFilingDeadlineExceeded + "/" + rule.RuleVersion + "/" + rule.StartEvent,
+			basis:   basisFilingDeadlineExceeded + "/" + deadlineBasis(rule, startedAt, deadline),
 		}
 	}
 	return dimensionVerdict{
 		outcome: dimensionPassed,
-		basis:   basisFilingDeadlineMet + "/" + rule.RuleVersion + "/" + rule.StartEvent,
+		basis:   basisFilingDeadlineMet + "/" + deadlineBasis(rule, startedAt, deadline),
 	}
+}
+
+// deadlineBasis 把一个算出来的截止连同它的来历写成一串：规则版本、起算事件、日历、起算时刻、截止时刻。适用范围不重复写——它就是
+// 索赔项自己固定的目标范围。
+func deadlineBasis(rule ports.ClaimDeadlineRule, startedAt, deadline time.Time) string {
+	return strings.Join([]string{
+		rule.RuleVersion,
+		rule.StartEvent,
+		rule.Calendar,
+		startedAt.UTC().Format(time.RFC3339),
+		deadline.UTC().Format(time.RFC3339),
+	}, "/")
+}
+
+// supplementTerm 答这一次要求补充的通知依据与截止。已经在等补充的索赔用它自己固定的那一份：期限从第一次要求补充起算，再次审核
+// 重算就成了每审一次往后推一次，而延期是另一个要批准的动作（ExtendSupplementDeadline）。第一次要求时按规则从此刻起算。
+func supplementTerm(
+	claim *domain.ClaimItem,
+	rule ports.ClaimDeadlineRule,
+	now time.Time,
+) (domain.SupplementNoticeReference, time.Time, HandleClaimUndecidedReason) {
+	none := domain.SupplementNoticeReference{}
+	if standing, awaiting := claim.Supplement(); awaiting {
+		return standing.Notice, standing.Deadline, HandleClaimUndecidedReasonNone
+	}
+	if !rule.Registered {
+		return none, time.Time{}, EligibilitySupplementDeadlineNotRegistered
+	}
+	deadline, derived := domain.NaturalDaysDeadline(now, rule.Days, rule.Zone)
+	if !derived || rule.RuleVersion == "" || !domain.SupplementStartsWhenRequested(rule.StartEvent) {
+		return none, time.Time{}, EligibilitySupplementDeadlineUnderivable
+	}
+	notice, err := domain.NewSupplementNoticeReference(deadlineBasis(rule, now, deadline))
+	if err != nil {
+		return none, time.Time{}, EligibilitySupplementDeadlineUnderivable
+	}
+	return notice, deadline, HandleClaimUndecidedReasonNone
 }
 
 // judgeApplicantAuthorization 核申请人授权：目录给名单，索赔给申请人，在列即过。
@@ -801,15 +894,16 @@ func (handler *HandleClaimHandler) judgeMinimumMaterials(
 
 // supplementRequirementFor 凑齐等待补充的四件落点。缺少材料由差集得出、补充范围取
 // 索赔自己固定的目标范围（CONTEXT 硬句：每个索赔项固定一个目标包裹或明确服务范围，
-// 要补的材料只能落在那个范围里）、通知依据与当前截止由规则给。
+// 要补的材料只能落在那个范围里）、通知依据与当前截止由 supplementTerm 给。
 //
 // 凑不齐即答不成立，调用方停在未决而不是记一个残缺的第三态：没有这四件的`等待补充`
 // 与`资格尚未审核`分不开（ADR-0051）。这里没有一处编排自造的词——材料名全来自目录
 // 签发的引用，编排只作差集与排序。
 func supplementRequirementFor(
 	claim *domain.ClaimItem,
-	rules ports.EligibilityRules,
 	missing []domain.MaterialRequirementReference,
+	notice domain.SupplementNoticeReference,
+	deadline time.Time,
 ) (domain.SupplementRequirement, bool) {
 	materials, err := domain.NewMissingMaterialsReference(joinMaterials(missing))
 	if err != nil {
@@ -819,8 +913,7 @@ func supplementRequirementFor(
 	if err != nil {
 		return domain.SupplementRequirement{}, false
 	}
-	requirement, err := domain.NewSupplementRequirement(
-		materials, scope, rules.Materials.Notice, rules.Materials.SupplementDeadline)
+	requirement, err := domain.NewSupplementRequirement(materials, scope, notice, deadline)
 	if err != nil {
 		return domain.SupplementRequirement{}, false
 	}
@@ -871,7 +964,12 @@ func (handler *HandleClaimHandler) ConcludeClaim(
 		return result, nil
 	}
 
-	if err := claim.ConcludeLiability(command.Conclusion, command.ReviewBy, handler.deps.Clock.Now()); err != nil {
+	now := handler.deps.Clock.Now()
+	reviewBy, undecided := handler.reviewDeadline(ctx, command, claim, now)
+	if undecided != HandleClaimUndecidedReasonNone {
+		return HandleClaimResult{outcome: HandleClaimUndecided, reason: undecided}, nil
+	}
+	if err := claim.ConcludeLiability(command.Conclusion, reviewBy, now); err != nil {
 		switch {
 		case errors.Is(err, domain.ErrClaimAlreadyConcluded):
 			return HandleClaimResult{
@@ -894,6 +992,38 @@ func (handler *HandleClaimHandler) ConcludeClaim(
 		claim:      claim,
 		handoffRef: handler.handOffLiability(ctx, command.TenantID, claim),
 	}, nil
+}
+
+// reviewDeadline 答这份责任结论的复核截止：适用规则登了结论复核期限就从此刻按它算，没登或算不出才用审核方给的那一个，两样都没有
+// 才停在未决。索赔还没过审或已有结论时不取规则：这两格由领域答，规则读不到不该把它们盖成未决——已有结论的重放还要把意图再交一次。
+func (handler *HandleClaimHandler) reviewDeadline(
+	ctx context.Context,
+	command ConcludeClaimCommand,
+	claim *domain.ClaimItem,
+	now time.Time,
+) (time.Time, HandleClaimUndecidedReason) {
+	screen, screened := claim.Screen()
+	if _, concluded := claim.Conclusion(); concluded || !screened || screen != domain.ClaimEligible || claim.Withdrawn() {
+		return command.ReviewBy, HandleClaimUndecidedReasonNone
+	}
+	rules, declared, err := handler.rulesFor(ctx, command.TenantID, claim)
+	if err != nil {
+		return time.Time{}, EligibilityRulesUnavailable
+	}
+	rule := rules.Review
+	registered := declared && rule.Registered
+	if registered && domain.ReviewStartsWhenConcluded(rule.StartEvent) {
+		if deadline, derived := domain.NaturalDaysDeadline(now, rule.Days, rule.Zone); derived {
+			return deadline, HandleClaimUndecidedReasonNone
+		}
+	}
+	if !command.ReviewBy.IsZero() {
+		return command.ReviewBy, HandleClaimUndecidedReasonNone
+	}
+	if registered {
+		return time.Time{}, ConclusionReviewDeadlineUnderivable
+	}
+	return time.Time{}, ConclusionReviewDeadlineNotRegistered
 }
 
 // ReviewClaim 受控复核：期限内换出新结论版本、原结论保留并把新版本交给结算；期限

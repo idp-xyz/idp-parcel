@@ -180,7 +180,7 @@ func pickupProjectionCommand(
 	if err != nil {
 		return none, fmt.Errorf("%w: pickup version: %v", ErrPickupUntranslatableAnswer, err)
 	}
-	kind, err := vedomain.NewSourceFactKind("offsite-pickup")
+	kind, err := vedomain.NewSourceFactKind(vedomain.OffsitePickupFactKind)
 	if err != nil {
 		return none, fmt.Errorf("%w: source fact kind: %v", ErrPickupUntranslatableAnswer, err)
 	}

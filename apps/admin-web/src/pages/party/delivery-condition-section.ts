@@ -11,6 +11,7 @@
 // 填了任一格整节原样送，空格照送由服务端逐格点名。不预开、不预选：候选列出来是给人挑，哪一种都不是默认。
 
 import type { DeliveryConditionRecord, ServiceProductRecord } from './api';
+import { linesOf } from './picked-lines';
 import type { DeliveryConditionPayload } from './publication-draft-api';
 
 /** 哪一册的正文格挂这一节：层由册定，合同层多 tightens 两格。 */
@@ -33,7 +34,7 @@ export function emptyDeliveryConditionDraft(): DeliveryConditionDraft {
 /**
  * 「基于此版本发新版本」的预填（票 party-commercial-uiux/14）：把目录行上的交付条件还原成这一节的草稿，合同与产品表单共用
  * 这一个还原。键缺席即这一版没有交付条件，还原成空草稿——这一节本来就可缺，空草稿组载荷时整节不进。方式集合还原成一行一项
- * 的文本（组载荷时按行切回，见 methodLinesOf；方式是开放引用，不含换行）；两条规则引用与合同层所收紧的服务产品版本两格照抄。
+ * 的文本（组载荷时按行切回，见 linesOf；方式是开放引用，不含换行）；两条规则引用与合同层所收紧的服务产品版本两格照抄。
  * 声明时刻是登记册记下的，草稿里没有这一格。tightens 只在合同层在场，产品层的记录不带它；万一带了，也只躺在草稿里，
  * 产品层不渲染、不送。
  */
@@ -46,39 +47,6 @@ export function deliveryConditionDraftFromRecord(record: DeliveryConditionRecord
     tightensObjectId: record.tightens?.objectId ?? '',
     tightensVersion: record.tightens?.version ?? '',
   };
-}
-
-/** 多行文本 → 一项一串：按行切、去首尾空白、空行不是项。读一种输入格式，不裁门——重复的项与整张空由服务端答。 */
-export function methodLinesOf(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== '');
-}
-
-/**
- * 多行文本拆成两半：在候选里的是勾上的，其余是自己写的。自己写的那半逐行原样留着（空行、行尾空白都在），人正在打字时
- * 不会被整理掉。
- */
-export function splitMethods(text: string, offered: readonly string[]): { picked: string[]; ownText: string } {
-  const lines = text === '' ? [] : text.split(/\r?\n/);
-  const isOffered = (line: string) => offered.includes(line.trim());
-  return { picked: lines.filter(isOffered).map((line) => line.trim()), ownText: lines.filter((line) => !isOffered(line)).join('\n') };
-}
-
-function joinMethods(picked: readonly string[], ownText: string): string {
-  return ownText === '' ? picked.join('\n') : [...picked, ownText].join('\n');
-}
-
-/** 勾上或去掉一种候选；勾上的按候选的次序排，自己写的排在后面。 */
-export function withMethodPicked(text: string, offered: readonly string[], method: string, on: boolean): string {
-  const { picked, ownText } = splitMethods(text, offered);
-  return joinMethods(offered.filter((candidate) => (candidate === method ? on : picked.includes(candidate))), ownText);
-}
-
-/** 改自己写的那半，勾上的不动。 */
-export function withOwnMethods(text: string, offered: readonly string[], ownText: string): string {
-  return joinMethods(splitMethods(text, offered).picked, ownText);
 }
 
 /**
@@ -110,7 +78,7 @@ export function deliveryConditionDeclared(draft: DeliveryConditionDraft, layer: 
  */
 export function deliveryConditionPayloadOf(draft: DeliveryConditionDraft, layer: DeliveryConditionLayer): DeliveryConditionPayload {
   const payload: DeliveryConditionPayload = {
-    methods: methodLinesOf(draft.methodsText),
+    methods: linesOf(draft.methodsText),
     recipientScopeRule: draft.recipientScopeRule.trim(),
     proofOfDeliveryRule: draft.proofOfDeliveryRule.trim(),
   };
@@ -126,7 +94,7 @@ export function deliveryConditionPayloadOf(draft: DeliveryConditionDraft, layer:
  */
 export function deliveryConditionFieldPaths(root: string, draft: DeliveryConditionDraft, layer: DeliveryConditionLayer): string[] {
   const paths = [root, `${root}.recipientScopeRule`, `${root}.proofOfDeliveryRule`];
-  methodLinesOf(draft.methodsText).forEach((_, index) => paths.push(`${root}.methods[${index}]`));
+  linesOf(draft.methodsText).forEach((_, index) => paths.push(`${root}.methods[${index}]`));
   if (layer === 'contract') paths.push(`${root}.tightens`, `${root}.tightens.objectId`, `${root}.tightens.version`);
   return paths;
 }
@@ -141,7 +109,7 @@ export function deliveryConditionFieldPaths(root: string, draft: DeliveryConditi
 export function deliveryConditionRenderedPaths(root: string, draft: DeliveryConditionDraft, layer: DeliveryConditionLayer): string[] {
   const paths = [root];
   if (layer === 'contract') paths.push(`${root}.tightens.objectId`, `${root}.tightens`, `${root}.tightens.version`);
-  methodLinesOf(draft.methodsText).forEach((_, index) => paths.push(`${root}.methods[${index}]`));
+  linesOf(draft.methodsText).forEach((_, index) => paths.push(`${root}.methods[${index}]`));
   paths.push(`${root}.recipientScopeRule`, `${root}.proofOfDeliveryRule`);
   return paths;
 }

@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/claim-materials/CLAIM-LETTER",
+  "version": 1,
+  "title": "索赔函",
+  "note": "客户写明索赔事由与金额的正式索赔文件。只是候选，租户照样可以写自己的材料编码。"
+}

@@ -154,7 +154,7 @@ func projectionCommand(record tfports.EffectiveDeliveryRecord) (veapplication.De
 	if err != nil {
 		return none, fmt.Errorf("%w: delivery version: %v", ErrUntranslatableAnswer, err)
 	}
-	kind, err := vedomain.NewSourceFactKind("effective-delivery")
+	kind, err := vedomain.NewSourceFactKind(vedomain.EffectiveDeliveryFactKind)
 	if err != nil {
 		return none, fmt.Errorf("%w: source fact kind: %v", ErrUntranslatableAnswer, err)
 	}

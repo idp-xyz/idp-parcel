@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Button, Input } from '@idpxyz/ui-primitives';
+import { Button } from '@idpxyz/ui-primitives';
 import type { PublicationFormContext } from './PublicationDraftFlow';
-import { Field, ProblemText, Problems, SearchableSelect, selectClass, useLoaded, type PickerOption } from './PublicationFormFields';
-import { itemProblemText } from './field-problem-text';
+import { Field, Problems, useLoaded } from './PublicationFormFields';
+import { linesOf, splitPicked } from './picked-lines';
+import { PickedItemProblems, PickMany, PickOrWrite } from './ReferenceChoices';
 import { listReferenceConfigurations, listServiceProducts } from './api';
 import { serviceProductVersionChoices } from './picker-options';
 import { ObjectVersionPicker } from './reference-inputs';
@@ -16,16 +17,13 @@ import {
 } from './reference-titles';
 import {
   deliveryConditionDeclared,
-  methodLinesOf,
-  splitMethods,
   tightenableMethodsOf,
-  withMethodPicked,
-  withOwnMethods,
   type DeliveryConditionDraft,
   type DeliveryConditionLayer,
 } from './delivery-condition-section';
 
 const note = 'block type-body text-idpxyz-breadcrumb mt-1';
+const ownMethodWords = { button: '写别的方式', label: '别的交付方式，一行一种' };
 
 /**
  * 交付条件一节的字段组（票 admin-write-faces/25；ADR-0133 决定四），产品版本表单与客户合同表单各挂一节、共用本组件：
@@ -133,127 +131,54 @@ function ConditionTerms({
         {layer === 'contract' ? (
           <ContractMethodChoices draft={draft} titleOf={(method) => titles.get(method) ?? method} locked={form.locked} onPatch={onPatch} />
         ) : (
-          <MethodChoices
+          <PickMany
             options={optionsIn(deliveryMethodDirectory)}
-            methodsText={draft.methodsText}
+            text={draft.methodsText}
             locked={form.locked}
             own="always"
+            words={ownMethodWords}
             onChange={(methodsText) => onPatch({ methodsText })}
           />
         )}
         {unread && layer === 'product' ? <span className={note}>{unread}</span> : null}
-        <MethodProblems root={root} draft={draft} form={form} titleOf={(method) => titles.get(method) ?? method} />
+        <PickedItemProblems
+          items={linesOf(draft.methodsText)}
+          pathOf={(index) => `${root}.methods[${index}]`}
+          problems={form.problems}
+          titleOf={(method) => titles.get(method) ?? method}
+        />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <RuleChoice
+        <PickOrWrite
           label={`谁可以收件${star}`}
           path={`${root}.recipientScopeRule`}
           options={optionsIn(recipientScopeDirectory)}
           titleOf={(rule) => titles.get(rule)}
           loading={references === null}
           unread={unread}
+          ownOption="别的规则，自己写"
           placeholder="写明谁可以收件"
           value={draft.recipientScopeRule}
-          form={form}
+          problems={form.problems}
+          locked={form.locked}
           onChange={(recipientScopeRule) => onPatch({ recipientScopeRule })}
         />
-        <RuleChoice
+        <PickOrWrite
           label={`交付证明${star}`}
           path={`${root}.proofOfDeliveryRule`}
           options={optionsIn(proofOfDeliveryDirectory)}
           titleOf={(rule) => titles.get(rule)}
           loading={references === null}
           unread={unread}
+          ownOption="别的规则，自己写"
           placeholder="写明凭什么算交付完成"
           value={draft.proofOfDeliveryRule}
-          form={form}
+          problems={form.problems}
+          locked={form.locked}
           onChange={(proofOfDeliveryRule) => onPatch({ proofOfDeliveryRule })}
         />
       </div>
     </>
-  );
-}
-
-/** 服务端对方式某一项的话落在 methods[i]；勾选框没有「第几项」，所以点名说是哪一种。 */
-function MethodProblems({
-  root,
-  draft,
-  form,
-  titleOf,
-}: {
-  root: string;
-  draft: DeliveryConditionDraft;
-  form: PublicationFormContext;
-  titleOf: (method: string) => string;
-}) {
-  const lines = methodLinesOf(draft.methodsText);
-  return (
-    <>
-      {lines.flatMap((method, index) =>
-        (form.problems[`${root}.methods[${index}]`] ?? []).map((line) => (
-          <span key={`${index}:${line}`} className="block type-caption text-idpxyz-danger mt-1">
-            {titleOf(method)}：<ProblemText problem={itemProblemText('methods', line)} />
-          </span>
-        )),
-      )}
-    </>
-  );
-}
-
-/**
- * 一组勾选框，外加自己写的那几行。`own`：产品层总给自己写的地方；合同层只在已经有不在候选里的内容时才给，好让人看见并
- * 删掉它，不请人去写产品没有的方式。
- */
-function MethodChoices({
-  options,
-  methodsText,
-  locked,
-  own,
-  onChange,
-}: {
-  options: readonly PickerOption[];
-  methodsText: string;
-  locked: boolean;
-  own: 'always' | 'leftover';
-  onChange: (methodsText: string) => void;
-}) {
-  const offered = options.map((option) => option.value);
-  const { picked, ownText } = splitMethods(methodsText, offered);
-  const [writing, setWriting] = useState(false);
-  const showOwn = ownText !== '' || (own === 'always' && (writing || options.length === 0));
-  return (
-    <div className="flex flex-col gap-2">
-      {options.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          {options.map((option) => (
-            <label key={option.value} className="inline-flex items-center gap-1 type-value text-idpxyz-text">
-              <input
-                type="checkbox"
-                checked={picked.includes(option.value)}
-                disabled={locked}
-                onChange={(event) => onChange(withMethodPicked(methodsText, offered, option.value, event.target.checked))}
-              />
-              {option.label}
-            </label>
-          ))}
-          {own === 'always' && !showOwn && !locked ? (
-            <Button variant="ghost" size="sm" type="button" onClick={() => setWriting(true)}>
-              写别的方式
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {showOwn ? (
-        <textarea
-          className={`${selectClass} min-h-[56px]`}
-          aria-label="别的交付方式，一行一种"
-          value={ownText}
-          disabled={locked}
-          placeholder={own === 'always' ? '别的交付方式，一行一种' : undefined}
-          onChange={(event) => onChange(withOwnMethods(methodsText, offered, event.target.value))}
-        />
-      ) : null}
-    </div>
   );
 }
 
@@ -276,7 +201,7 @@ function ContractMethodChoices({
   const chosen = draft.tightensObjectId.trim() !== '' && draft.tightensVersion.trim() !== '';
   const unreadable = products.kind !== 'outcome';
   const offered = (allowed ?? []).map((method) => ({ value: method, label: titleOf(method) }));
-  const { ownText } = splitMethods(draft.methodsText, allowed ?? []);
+  const { ownText } = splitPicked(draft.methodsText, allowed ?? []);
   const said = unreadable
     ? '暂时读不到服务产品册，直接写，一行一种；超出产品允许的方式发布时会被拒。'
     : !chosen
@@ -291,74 +216,15 @@ function ContractMethodChoices({
   const mayWrite = unreadable || (chosen && allowed === null);
   return (
     <>
-      <MethodChoices
+      <PickMany
         options={offered}
-        methodsText={draft.methodsText}
+        text={draft.methodsText}
         locked={locked}
         own={mayWrite ? 'always' : 'leftover'}
+        words={ownMethodWords}
         onChange={(methodsText) => onPatch({ methodsText })}
       />
       {said ? <span className={note}>{said}</span> : null}
     </>
-  );
-}
-
-const ownRule = 'OWN';
-
-/** 一条规则：从候选里选，或选「自己写」再写一句。候选读不到时只剩自己写。 */
-function RuleChoice({
-  label,
-  path,
-  options,
-  titleOf,
-  loading,
-  unread,
-  placeholder,
-  value,
-  form,
-  onChange,
-}: {
-  label: string;
-  path: string;
-  options: readonly PickerOption[];
-  titleOf: (rule: string) => string | undefined;
-  loading: boolean;
-  unread: string;
-  placeholder: string;
-  value: string;
-  form: PublicationFormContext;
-  onChange: (value: string) => void;
-}) {
-  const [writing, setWriting] = useState(false);
-  // 引用的是候选里已有更新一版的旧版：名称认得，照原样留着一项，不当成自己写的。
-  const known = value === '' || options.some((option) => option.value === value) || titleOf(value) !== undefined;
-  const own = !loading && (writing || options.length === 0 || !known);
-  return (
-    <Field label={label} path={path} problems={form.problems} as="div">
-      {loading || options.length > 0 ? (
-        <SearchableSelect
-          ariaLabel={label}
-          options={loading ? [] : [...options, { value: ownRule, label: '别的规则，自己写' }]}
-          value={own ? ownRule : value}
-          disabled={form.locked || loading}
-          unknownLabel={loading ? '正在读取候选…' : `${titleOf(value)}（旧版）`}
-          onChange={(next) => {
-            setWriting(next === ownRule);
-            onChange(next === ownRule ? '' : next);
-          }}
-        />
-      ) : null}
-      {own ? (
-        <Input
-          value={value}
-          readOnly={form.locked}
-          aria-label={`${label}：自己写`}
-          className={`type-value${options.length > 0 ? ' mt-1' : ''}`}
-          placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      ) : null}
-      {own && options.length === 0 && unread ? <span className={note}>{unread}</span> : null}
-    </Field>
   );
 }

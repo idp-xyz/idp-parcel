@@ -2,7 +2,8 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildGuidedPayload, guidedValuesOf, initialGuidedValues, type GuidedFormValues } from '../../components/guided-form/guided-forms';
-import { claimMaterialEndpoints, claimMaterialForm, claimMaterialPrefill, type ClaimMaterialKind } from './claim-material-forms';
+import type { CommercialPolicyListResponseBody, ReferenceConfigurationListResponseBody } from '../party/api';
+import { claimMaterialChoicesOf, claimMaterialEndpoints, claimMaterialForm, claimMaterialPrefill, missingMaterialsText, type ClaimMaterialChoices, type ClaimMaterialKind } from './claim-material-forms';
 
 // 钉「表单装出的就是命令行吃的那一份」：演示租户灌的三份收讫与撤销（scripts/demo-seeds/data/visibility，哪份是哪一口照灌种脚本
 // 300-visibility.sh 认）逐份摊回表单值、再由表单装出报文，与原件逐键相等。种子带 tenantId 是受控批量口的写法，在线口不收，比对前拿掉。
@@ -64,4 +65,43 @@ test('两口的端点与服务端挂的路径同字', () => {
     MATERIAL_RECEIPT: '/claim-material-receipt-registrations',
     MATERIAL_RECEIPT_REVOCATION: '/claim-material-receipt-revocations',
   });
+});
+
+const letter = 'REFCFG-1:visibility-exception/claim-materials/CLAIM-LETTER@1';
+const released = {
+  outcome: 'REFERENCE_CONFIGURATIONS_LISTED',
+  references: [{ citation: letter, identifier: 'visibility-exception/claim-materials/CLAIM-LETTER', version: 1, title: '索赔函' }],
+} as ReferenceConfigurationListResponseBody;
+const rules = {
+  outcome: 'COMMERCIAL_POLICIES_LISTED',
+  kind: 'CUSTOMER_SERVICE_RULE',
+  policies: [
+    { contentRegistered: true, content: { minimumMaterials: [{ claimKind: 'LOSS', materials: [letter, 'SYN-DOC-01'] }] } },
+    { contentRegistered: true, content: { minimumMaterials: [{ claimKind: 'DAMAGE', materials: ['SYN-DOC-01'] }] } },
+    { contentRegistered: false },
+  ],
+} as unknown as CommercialPolicyListResponseBody;
+
+// 收讫登的材料要与规则写的同一个串，差集才对得上：候选带上这家自己写过的，少一半就退回能手填的格，不让人被一份不全的选单卡住。
+test('材料候选是随产品的加上规则里写过的；两处都读回才是选单，缺一处仍能手填', () => {
+  const full = claimMaterialChoicesOf(released, rules);
+  deepEqual(full, {
+    options: [
+      { value: letter, label: '索赔函' },
+      { value: 'SYN-DOC-01', label: 'SYN-DOC-01' },
+    ],
+    complete: true,
+  });
+  const fieldOf = (choices: ClaimMaterialChoices) => claimMaterialForm('MATERIAL_RECEIPT', choices).fields.find((field) => field.path === 'material');
+  equal(fieldOf(full)?.kind, 'select');
+  for (const half of [claimMaterialChoicesOf(released, null), claimMaterialChoicesOf(null, rules), claimMaterialChoicesOf(null, null)]) {
+    equal(half.complete, false);
+    equal(fieldOf(half)?.kind, 'text');
+  }
+});
+
+test('缺少的材料逐件显名称，认不出的照原样；没有就是没有', () => {
+  const titles = new Map([[letter, '索赔函']]);
+  equal(missingMaterialsText(`${letter}+SYN-DOC-01`, titles), '索赔函、SYN-DOC-01');
+  equal(missingMaterialsText(undefined, titles), undefined);
 });

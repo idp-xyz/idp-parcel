@@ -1,6 +1,7 @@
 package commercialhttp
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -13,9 +14,10 @@ import (
 
 // CustomerServiceRuleBodyPayload 是客户服务规则册的正文载荷。适用对象两键恰一在场由这里判成一格问题（落在 applicability 上，
 // 判据同 CreditPolicyBodyPayload 的额度两键）——两格都填不是「更明确」，是两条适用声明挤在一条记录上。期限种类是本正文唯一的
-// 封闭集，只按 String() 原词反查，集合外含空串都是那一格的问题——表单不内置枚举，下拉的码来自词表读口（票 20）。起算事件、
-// 日历、索赔类型与材料都是开放引用（解释权在 visibility-exception），只查非空不校验存在性。两项合起来至少一行、每一种期限与
-// 每一种索赔类型至多一行是跨行的门，由领域规范化在预览上答成`未受理`带成因，不在这里判。
+// 封闭集，只按 String() 原词反查，集合外含空串都是那一格的问题——表单不内置枚举，下拉的码来自词表读口（票 20）。起算事件与
+// 日历必须是系统算得出截止日的那几种（ClaimDeadlineRule.Computable），在提交时就拦；索赔类型与材料是开放引用（解释权在
+// visibility-exception），只查非空不校验存在性。两项合起来至少一行、每一种期限在同一索赔类型上与每一种索赔类型的材料至多一行
+// 是跨行的门，由领域规范化在预览上答成`未受理`带成因，不在这里判。
 type CustomerServiceRuleBodyPayload struct {
 	ServiceProduct   string                        `json:"serviceProduct,omitempty"`
 	CustomerContract string                        `json:"customerContract,omitempty"`
@@ -25,10 +27,11 @@ type CustomerServiceRuleBodyPayload struct {
 	MinimumMaterials []MinimumMaterialsRulePayload `json:"minimumMaterials"`
 }
 
-// ClaimDeadlineRulePayload 是一行索赔期限：种类 × 起算事件引用 × 整数天 × 日历引用。days 用普通整数而不是指针：零与缺席在这里
-// 同义——都不是一条算得出东西的期限（判据同批文 claimDeadlineDocument）。
+// ClaimDeadlineRulePayload 是一行索赔期限：种类 × 索赔类型（缺席即全部类型）× 起算事件引用 × 整数天 × 日历引用。days 用普通
+// 整数而不是指针：零与缺席在这里同义——都不是一条算得出东西的期限（判据同批文 claimDeadlineDocument）。
 type ClaimDeadlineRulePayload struct {
 	Kind       string `json:"kind"`
+	ClaimKind  string `json:"claimKind,omitempty"`
 	StartEvent string `json:"startEvent"`
 	Days       int    `json:"days"`
 	Calendar   string `json:"calendar"`
@@ -77,8 +80,9 @@ func (payload CustomerServiceRuleBodyPayload) applicability(problems *Publicatio
 	}
 }
 
-// rule 把一行索赔期限折成领域值对象。四格各自过门后再拼——上面某格已记过问题时不再拼，免得把同一格的零值再记一遍
-// （判据同 PreAcceptanceControlItemPayload.item）。
+// rule 把一行索赔期限折成领域值对象。各格各自过门后再拼——上面某格已记过问题时不再拼，免得把同一格的零值再记一遍
+// （判据同 PreAcceptanceControlItemPayload.item）。拼好的一行再核算不算得出截止日：规则随委托接受固定，发布之后才发现算不出，
+// 那之间接受的包裹就补不回来了。
 func (payload ClaimDeadlineRulePayload) rule(problems *PublicationPayloadProblems, field string) domain.ClaimDeadlineRule {
 	before := len(problems.Problems)
 	kind, known := domain.ClaimDeadlineKindNamed(payload.Kind)
@@ -89,15 +93,53 @@ func (payload ClaimDeadlineRulePayload) rule(problems *PublicationPayloadProblem
 	if payload.Days <= 0 {
 		problems.add(field+".days", coded(ProblemCodeDaysNotPositive, map[string]string{"value": strconv.Itoa(payload.Days)}, fmt.Errorf("时长须为正整数天，收到 %d", payload.Days)))
 	}
-	calendar := requireField(problems, field+".calendar", domain.NewBusinessCalendarReference, payload.Calendar)
+	calendar := requireField(problems, field+".calendar", namedBusinessCalendar, payload.Calendar)
 	if len(problems.Problems) != before {
 		return domain.ClaimDeadlineRule{}
 	}
 	rule, err := domain.NewClaimDeadlineRule(kind, startEvent, payload.Days, calendar)
 	if err != nil {
 		problems.add(field, err)
+		return rule
 	}
-	return rule
+	computable := rule.Computable()
+	if errors.Is(computable, domain.ErrClaimDeadlineStartEventNotOffered) {
+		problems.add(field+".startEvent", coded(ProblemCodeDeadlineStartEventNotOffered, map[string]string{"value": payload.StartEvent}, domain.ErrClaimDeadlineStartEventNotOffered))
+	}
+	if errors.Is(computable, domain.ErrClaimDeadlineCalendarNotComputable) {
+		problems.add(field+".calendar", calendarNotComputable(payload.Calendar, domain.ErrClaimDeadlineCalendarNotComputable))
+	}
+	return payload.forClaimKind(problems, field, rule)
+}
+
+// forClaimKind 把点名的索赔类型挂到这一行上；没有点名的原样交回，管全部类型。
+func (payload ClaimDeadlineRulePayload) forClaimKind(problems *PublicationPayloadProblems, field string, rule domain.ClaimDeadlineRule) domain.ClaimDeadlineRule {
+	if payload.ClaimKind == "" {
+		return rule
+	}
+	claimKind := requireField(problems, field+".claimKind", domain.NewClaimKindReference, payload.ClaimKind)
+	if claimKind.String() == "" {
+		return rule
+	}
+	named, err := rule.ForClaimKind(claimKind)
+	if err != nil {
+		problems.add(field+".claimKind", coded(ProblemCodeDeadlineClaimKindNotAllowed, map[string]string{"value": payload.ClaimKind}, err))
+		return rule
+	}
+	return named
+}
+
+// namedBusinessCalendar 给写坏时区的自然日日历贴上它自己的问题码，与「不是自然日」答同一码：对填的人是同一件事——重选时区。
+func namedBusinessCalendar(value string) (domain.BusinessCalendarReference, error) {
+	calendar, err := domain.NewBusinessCalendarReference(value)
+	if errors.Is(err, domain.ErrClaimDeadlineCalendarNotComputable) {
+		return calendar, calendarNotComputable(value, err)
+	}
+	return calendar, err
+}
+
+func calendarNotComputable(value string, cause error) error {
+	return coded(ProblemCodeDeadlineCalendarNotComputable, map[string]string{"value": value}, cause)
 }
 
 // rule 把一行最低材料折成领域值对象。清单逐项点名（materials[j]）；索赔类型与清单各自过门后再拼，判据同上。空清单与清单内

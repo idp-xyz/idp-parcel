@@ -1770,9 +1770,11 @@ type AuthorityGrantRow struct {
 }
 
 // ClaimDeadlineRow 是客户服务规则正文里一条索赔期限的上列转写：种类（封闭三值，0023 库上
-// CHECK）× 起算事件引用 × 整数天 × 日历引用。天数是租户登记的取值，目录照实转写。
+// CHECK）× 索赔类型（空串即管全部类型，只有首次索赔期限会点名某一种）× 起算事件引用 × 整数天 × 日历引用。天数是租户登记的
+// 取值，目录照实转写。
 type ClaimDeadlineRow struct {
 	Kind         string
+	ClaimKind    string
 	StartEvent   string
 	DurationDays int
 	Calendar     string

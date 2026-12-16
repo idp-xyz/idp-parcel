@@ -16,7 +16,6 @@ import {
   authorityLevelLabels,
   authorizedActionLabels,
   cancellationPartyLabels,
-  claimDeadlineKindLabels,
   commercialDirectionLabels,
   controlFailureDispositionLabels,
   controlKindLabels,
@@ -28,6 +27,7 @@ import {
   settlementMethodLabels,
   taxDispositionLabels,
 } from './presentation';
+import { claimDeadlineText, minimumMaterialsText } from './claim-deadline-terms';
 import { sellPriceArrangementText } from './customer-contract-form';
 import { ruleCategoryLabels } from './acceptance-rule-package-form';
 import type {
@@ -261,19 +261,14 @@ function serviceRuleFacts(body: CustomerServiceRuleBodyPayload | undefined, name
       value:
         body.claimDeadlines.length === 0
           ? none
-          : body.claimDeadlines
-              .map(
-                (row) =>
-                  `${labelOf(claimDeadlineKindLabels, row.kind)}：自「${row.startEvent}」起 ${row.days ?? '—'} 天（日历 ${row.calendar}）`,
-              )
-              .join('；'),
+          : body.claimDeadlines.map((row) => claimDeadlineText(row, names.references)).join('；'),
     },
     {
       label: '最低材料',
       value:
         body.minimumMaterials.length === 0
           ? none
-          : body.minimumMaterials.map((row) => `${row.claimKind}：${listOrNone(row.materials)}`).join('；'),
+          : body.minimumMaterials.map((row) => minimumMaterialsText(row, names.references)).join('；'),
     },
   ];
 }

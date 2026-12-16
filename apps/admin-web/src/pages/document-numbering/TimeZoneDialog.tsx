@@ -21,6 +21,7 @@ import {
   effectiveFromProblem,
   numberingZoneStateOf,
   registrantWords,
+  supportedTimeZones,
   timeZoneHistoryOf,
   timeZoneOptionsOf,
   timeZoneRegistrationAnswerOf,
@@ -34,18 +35,6 @@ import {
 
 const fieldClass =
   'w-full rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-body text-idpxyz-text focus:border-idpxyz-accent focus:outline-none';
-
-/** 运行环境认得的 IANA 时区名；老环境没有这项能力时只剩裸 UTC 与这台电脑所在的区，仍选得出来。 */
-function supportedZones(browserZone: string): string[] {
-  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
-  try {
-    const zones = intl.supportedValuesOf?.('timeZone');
-    if (zones && zones.length > 0) return zones.includes(browserZone) ? zones : [...zones, browserZone];
-  } catch {
-    // 落到下面的最小集合。
-  }
-  return [browserZone];
-}
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -62,7 +51,7 @@ function RegistrationForm({ onRegistered }: { onRegistered: () => void }) {
   const options = useMemo(() => {
     const now = new Date();
     return timeZoneOptionsOf(
-      supportedZones(browserZone),
+      supportedTimeZones(browserZone),
       (zone) => zoneLabel(zone, now),
       (zone) => zoneOffsetMinutes(now, zone),
     );

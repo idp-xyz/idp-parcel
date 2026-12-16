@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/first-claim-start-events/RECEIVED",
+  "version": 1,
+  "title": "我方收到包裹",
+  "note": "起算时刻取目标包裹最早一次由我方收下的发生时间：网点收寄或上门揽收。没有经我方网点或揽收的包裹没有这个时刻。"
+}

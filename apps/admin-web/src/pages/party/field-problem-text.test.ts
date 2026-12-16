@@ -109,6 +109,9 @@ test('各问题码的话术', () => {
   equal(text('CHARGED_UNDECLARED'), '请选择是否计费');
   equal(text('LIST_EMPTY_OR_DUPLICATE'), '至少填一条，同一原因不能出现两次');
   equal(text('NOT_IN_SET'), '这一格不在可选范围内');
+  equal(text('DEADLINE_START_EVENT_NOT_OFFERED', { value: 'SYN-EVENT' }), '系统不认识这个起算事件，算不出截止日；请从候选里重选');
+  equal(text('DEADLINE_CALENDAR_NOT_COMPUTABLE', { value: 'SYN-CALENDAR' }), '系统按这份日历算不出截止日；请选一个时区');
+  equal(text('DEADLINE_CLAIM_KIND_NOT_ALLOWED', { value: 'LOSS' }), '只有首次索赔期限能按索赔类型单列，这一种期限请留成全部类型');
 });
 
 // Covers: AT-PC-070——没有码、兜底的 INVALID、前端不认得的新码都退回原话，再按原话的形状译；不会因为码不认得而吞掉问题。

@@ -1,22 +1,41 @@
 import { SystemVersionField } from './SystemVersionField';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import type { ApiResult } from '../catalogue-api';
-import { currentDisplayTimeZone } from '../moment';
+import { supportedTimeZones, timeZoneOptionsOf } from '../document-numbering/rows';
+import { currentDisplayTimeZone, zoneLabel, zoneOffsetMinutes } from '../moment';
+import { everyPage } from '../customs/every-page';
+import { listVisibilityCatalogues, visibilityCatalogueConditions } from '../visibility/catalogue-api';
 import { claimDeadlineKindLabels } from './presentation';
 import { ExistingVersionsNote } from './ExistingVersionsNote';
 import { policyKnownVersions } from './known-versions';
 import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } from './publication-draft-api';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import type { NewVersionStart } from './new-version';
-import { Field, ProblemText, ReferencePicker, VocabularySelect, selectClass, useLoaded } from './PublicationFormFields';
+import { Field, ProblemText, ReferencePicker, SearchableSelect, VocabularySelect, selectClass, useLoaded, type PickerOption } from './PublicationFormFields';
+import { PickedItemProblems, PickMany, PickOrWrite } from './ReferenceChoices';
 import { ResponsiblePartyInput } from './ReferenceSuggestions';
 import { ScopePicker } from './ScopePicker';
-import { listCustomerContracts, listServiceProducts, listCommercialPolicies, commercialPolicyLoaders } from './api';
+import { listCustomerContracts, listReferenceConfigurations, listServiceProducts, commercialPolicyLoaders } from './api';
+import {
+  claimDeadlineExample,
+  claimKindWord,
+  claimMaterialDirectory,
+  lossStartsOnDelivery,
+  naturalDaysCalendar,
+  naturalDaysZoneOf,
+  rowLeavingLossUncovered,
+  standardClaimKinds,
+  startEventDirectoryOf,
+} from './claim-deadline-terms';
+import { linesOf } from './picked-lines';
+import { latestReferenceOptionsIn, noReferenceTitles, referenceTitlesOf, type ReferenceTitles } from './reference-titles';
 import { customerContractObjectOptions, serviceProductObjectOptions } from './picker-options';
-import { fieldProblemText, itemProblemText } from './field-problem-text';
+import { fieldProblemText } from './field-problem-text';
 import { WallTimeField } from './party-registration-fields';
 import {
+  claimDeadlineTermsOf,
+  deadlineRowNamesClaimKind,
   emptyServiceRuleDraft,
   serviceRuleCodesOf,
   serviceRuleEmptyTableNote,
@@ -27,6 +46,7 @@ import {
   withClaimDeadlineRowAdded,
   withClaimDeadlineRowPatched,
   withClaimDeadlineRowRemoved,
+  withLossDeadlineRowAdded,
   withMinimumMaterialsRowAdded,
   withMinimumMaterialsRowPatched,
   withMinimumMaterialsRowRemoved,
@@ -50,10 +70,10 @@ const loadKnownVersions = commercialPolicyLoaders.CUSTOMER_SERVICE_RULE;
  * 的话照样挂在这里。同一个标识同时进壳上的指名引用（references.SERVICE_PRODUCT / CUSTOMER_CONTRACT），壳与正文
  * 的适用一致由服务端在发布写入前核，表单不替操作者抄第二遍。起始未选，不预选任何一种。
  *
- * **期限种类只从词表选，其余手填**：期限种类的下拉只吃服务端词表读口（票 20，`kind=CUSTOMER_SERVICE_RULE` 的
- * `kind` 一集）答的码 × 本页中文词表，表单不内置任何一格、不预选。起算事件、日历、索赔类型与材料都是开放引用串
- * 手填（解释权在可见性与异常那侧，本台不替它们造词）；时长是整数格。词表在未配置那堵墙前（403）或读不到时下拉
- * 显占位、不自造码，送预览会由服务端点名那一格。
+ * **期限的每一格都从系统算得了的选项里选**：期限种类的下拉只吃服务端词表读口（票 20，`kind=CUSTOMER_SERVICE_RULE` 的
+ * `kind` 一集）答的码 × 本页中文词表；起算事件是随产品发布的参考配置，按期限种类各有各的几件；日历是带时区的自然日，选时区。后两样
+ * 不留手写：截止日由可见性与异常那边照它们算，写一个系统不认识的词，这条期限就登了也算不出来。早先手写的值照原样显出来，点明要重选。
+ * 索赔类型与材料留一处自己写：租户可以在「索赔资格与授权」里登记自己的类型，材料要什么也是租户说了算。
  *
  * **表单不算摘要、不收也不送批准人、不裁任何门**（伞票 07 硬句）：空字段、集外的码、引用在不在册一律送上去，
  * 预览口逐格 problems 回来挂到对应格旁；两项合起来至少一行、每一种期限与每一种索赔类型至多一行是跨行的门，由
@@ -69,7 +89,6 @@ export interface CustomerServiceRulePublicationFormProps {
   start?: NewVersionStart<ServiceRuleDraft>;
 }
 
-const textareaClass = `${selectClass} font-mono min-h-[72px]`;
 const bodyPath = 'customerServiceRule';
 const kind = 'CUSTOMER_SERVICE_RULE';
 
@@ -97,6 +116,16 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
   // 这个对象已有哪些版本（票 party-commercial-uiux/15）：读不到就不提示，不报错。
   const knownAnswer = useLoaded(loadKnownVersions);
   const known = knownAnswer?.kind === 'outcome' ? policyKnownVersions(knownAnswer.body) : null;
+  const references = useLoaded(listReferenceConfigurations);
+  const released = references?.kind === 'outcome' ? references.body : null;
+  const titles = useMemo(() => (released ? referenceTitlesOf(released) : noReferenceTitles), [released]);
+  const candidates: Candidates = {
+    in: (directory) => (released ? latestReferenceOptionsIn(released, directory) : []),
+    titles,
+    loading: references === null,
+  };
+  const claimKinds = useClaimKinds();
+  const uncoveredByLoss = rowLeavingLossUncovered(draft.claimDeadlines.map(claimDeadlineTermsOf), draft.appliesTo === 'customerContract');
 
   return (
     <PublicationDraftFlow
@@ -176,7 +205,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
           <section className="flex flex-col gap-3">
             <h3 className="type-value font-medium text-idpxyz-text">规则正文（这一版的条款内容）</h3>
             <p className="type-caption text-idpxyz-textMuted">
-              先选这条规则随哪个服务产品或客户合同适用，再填责任方与规则适用范围，然后填两张表：索赔期限每种期限一行，最低材料每种索赔类型一行，两张表合起来至少要有一行。索赔类型、材料与起算事件的解释在可见性与异常那边，这里照原词填。
+              先选这条规则随哪个服务产品或客户合同适用，再填责任方与规则适用范围，然后填两张表：索赔期限说从哪件事起算、给几天，系统据此算出截止日；最低材料说每种索赔类型至少要交哪几件。两张表合起来至少要有一行。
             </p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="适用对象 *" path={`${bodyPath}.applicability`} problems={problems}>
@@ -269,7 +298,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
             </div>
             {draft.claimDeadlines.length === 0 ? (
               <p className="type-caption text-idpxyz-textMuted">
-                {serviceRuleEmptyTableNote(draft.appliesTo, 'claimDeadlines')}每一种期限只能有一行。
+                {serviceRuleEmptyTableNote(draft.appliesTo, 'claimDeadlines')}每一种期限一行；首次索赔期限可以给某一种索赔类型单列一行，单列的先于「全部类型」那一行。
               </p>
             ) : null}
             {draft.claimDeadlines.map((row, index) => (
@@ -281,6 +310,9 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                 locked={locked}
                 kindCodes={kindCodes}
                 vocabulary={vocabulary}
+                candidates={candidates}
+                claimKinds={claimKinds}
+                onAddLossRow={index === uncoveredByLoss ? () => setDraft((current) => withLossDeadlineRowAdded(current, index)) : undefined}
                 onChange={(change) => patchDeadline(index, change)}
                 onRemove={() => setDraft((current) => withClaimDeadlineRowRemoved(current, index))}
               />
@@ -304,6 +336,8 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                 row={row}
                 problems={problems}
                 locked={locked}
+                candidates={candidates}
+                claimKinds={claimKinds}
                 onChange={(change) => patchMaterials(index, change)}
                 onRemove={() => setDraft((current) => withMinimumMaterialsRowRemoved(current, index))}
               />
@@ -315,7 +349,80 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
   );
 }
 
-// 一行索赔期限：一个下拉 + 两个引用串 + 一个整数格，外加删行；行本身（claimDeadlines[i]）被点名时显在行下。
+/** 随产品发布的候选：按目录取，加上全部引用串的名称。 */
+interface Candidates {
+  in: (directory: string) => PickerOption[];
+  titles: ReferenceTitles;
+  loading: boolean;
+}
+
+interface ClaimKinds {
+  options: PickerOption[];
+  /** 这种类型有没有哪份合同登记过可以索赔；册读不到时答 null，不替它说没有。 */
+  covered: (code: string) => boolean | null;
+}
+
+/** 索赔类型的候选：产品自带的几种，加上各合同在「索赔资格与授权」里登记过的。那本册读不到时只有前一半，照样能自己写。 */
+function useClaimKinds(): ClaimKinds {
+  const answer = useLoaded(loadCoveredClaimKinds, { domain: 'visibility', fresh: true });
+  const covered = answer?.kind === 'outcome' ? answer.body : null;
+  return useMemo(() => {
+    const codes = [...new Set([...standardClaimKinds, ...(covered ?? [])])];
+    return {
+      options: codes.map((code) => ({ value: code, label: claimKindWord(code) })),
+      covered: (code) => (covered === null ? null : covered.includes(code)),
+    };
+  }, [covered]);
+}
+
+const note = 'block type-body text-idpxyz-breadcrumb mt-1';
+
+/** 索赔类型一格：从候选里选，或自己写。写了一种没有哪份合同能索赔的类型时提一句：那一行登了也用不上。 */
+function ClaimKindField({
+  label,
+  path,
+  emptyOption,
+  claimKinds,
+  value,
+  problems,
+  locked,
+  onChange,
+}: {
+  label: string;
+  path: string;
+  emptyOption?: string;
+  claimKinds: ClaimKinds;
+  value: string;
+  problems: Record<string, string[]>;
+  locked: boolean;
+  onChange: (value: string) => void;
+}) {
+  const code = value.trim();
+  const unused = code !== '' && !standardClaimKinds.includes(code) && claimKinds.covered(code) === false;
+  return (
+    <div>
+      <PickOrWrite
+        label={label}
+        path={path}
+        options={claimKinds.options}
+        titleOf={() => undefined}
+        loading={false}
+        unread=""
+        ownOption="别的类型，自己写"
+        emptyOption={emptyOption}
+        placeholder="与「索赔资格与授权」里登记的类型同一个写法"
+        value={value}
+        problems={problems}
+        locked={locked}
+        onChange={onChange}
+      />
+      {unused ? <span className={note}>没有哪份合同登记过可以按「{code}」索赔，这一行现在用不上。</span> : null}
+    </div>
+  );
+}
+
+// 一行索赔期限：期限种类、（首次索赔才有的）索赔类型、起算事件、天数、按哪个时区数天，外加删行；行本身（claimDeadlines[i]）被点名时
+// 显在行下。填全了举一个例子，让人看得见截止落在哪一天。
 function ClaimDeadlineRow({
   index,
   row,
@@ -323,6 +430,9 @@ function ClaimDeadlineRow({
   locked,
   kindCodes,
   vocabulary,
+  candidates,
+  claimKinds,
+  onAddLossRow,
   onChange,
   onRemove,
 }: {
@@ -332,11 +442,29 @@ function ClaimDeadlineRow({
   locked: boolean;
   kindCodes: string[] | null;
   vocabulary: ApiResult<PublicationVocabularyResponseBody> | null;
+  candidates: Candidates;
+  claimKinds: ClaimKinds;
+  /** 这一行从签收起算、又没有给丢失单列时给：点了在它后面加一行。 */
+  onAddLossRow?: () => void;
   onChange: (change: Partial<ClaimDeadlineDraft>) => void;
   onRemove: () => void;
 }) {
   const rowPath = `${bodyPath}.claimDeadlines[${index}]`;
   const rowLines = problems[rowPath] ?? [];
+  const startsIn = (kind: string) => {
+    const directory = startEventDirectoryOf(kind);
+    return directory === null ? [] : candidates.in(directory);
+  };
+  const starts = startsIn(row.kind);
+  const terms = claimDeadlineTermsOf(row);
+  const example = claimDeadlineExample(terms, candidates.titles, new Date());
+  const startNote = candidates.loading
+    ? '正在读取候选…'
+    : row.kind === ''
+      ? '先选期限种类。'
+      : starts.length === 0
+        ? '暂时读不到候选，请刷新页面再试。'
+        : '';
   return (
     <div className="rounded border border-idpxyz-border p-3 flex flex-col gap-2">
       <div className="flex items-center justify-between">
@@ -359,36 +487,68 @@ function ClaimDeadlineRow({
           problems={problems}
           value={row.kind}
           locked={locked}
-          onChange={(kind) => onChange({ kind })}
+          onChange={(next) => {
+            // 资料补充与结论复核各只有一件可起算的事，选了种类就填上，不让人再点一次。
+            const only = startsIn(next);
+            onChange(only.length === 1 && next !== row.kind ? { kind: next, startEvent: only[0].value } : { kind: next });
+          }}
         />
-        <Field label="起算事件 *" path={`${rowPath}.startEvent`} problems={problems}>
-          <Input
-            value={row.startEvent}
-            disabled={locked}
-            className="font-mono type-value"
-            placeholder="起算事件（照可见性与异常那边的原词填）"
-            onChange={(event) => onChange({ startEvent: event.target.value })}
+        {deadlineRowNamesClaimKind(row) ? (
+          <ClaimKindField
+            label="索赔类型"
+            path={`${rowPath}.claimKind`}
+            emptyOption="全部类型"
+            claimKinds={claimKinds}
+            value={row.claimKind}
+            problems={problems}
+            locked={locked}
+            onChange={(claimKind) => onChange({ claimKind })}
           />
+        ) : null}
+        <Field label="从哪件事起算 *" path={`${rowPath}.startEvent`} problems={problems}>
+          <SearchableSelect
+            options={starts}
+            value={row.startEvent}
+            disabled={locked || starts.length === 0}
+            unknownLabel={candidates.titles.has(row.startEvent) ? `${candidates.titles.get(row.startEvent)}（旧版）` : `${row.startEvent}（系统算不出，请重选）`}
+            onChange={(startEvent) => onChange({ startEvent })}
+          />
+          {startNote ? <span className={note}>{startNote}</span> : null}
         </Field>
-        <Field label="时长（天）*" path={`${rowPath}.days`} problems={problems}>
+        <Field label="天数 *" path={`${rowPath}.days`} problems={problems}>
           <Input
             value={row.days}
             disabled={locked}
-            className="font-mono type-value"
-            placeholder="正整数天数，按右侧的业务日历计"
+            inputMode="numeric"
+            className="type-value"
+            placeholder="例如 14；按自然日数，周末与节假日都算"
             onChange={(event) => onChange({ days: event.target.value })}
           />
         </Field>
-        <Field label="业务日历 *" path={`${rowPath}.calendar`} problems={problems}>
-          <Input
+        <Field label="按哪个时区数天 *" path={`${rowPath}.calendar`} problems={problems}>
+          <SearchableSelect
+            options={calendarOptions()}
             value={row.calendar}
             disabled={locked}
-            className="font-mono type-value"
-            placeholder="业务日历或时区的标识"
-            onChange={(event) => onChange({ calendar: event.target.value })}
+            unknownLabel={naturalDaysZoneOf(row.calendar) ?? `${row.calendar}（系统算不出，请重选）`}
+            onChange={(calendar) => onChange({ calendar })}
           />
         </Field>
       </div>
+      {example ? <p className="type-body text-idpxyz-text">{example}</p> : null}
+      {lossStartsOnDelivery(terms) ? (
+        <p className="type-body text-idpxyz-danger">丢失的包裹不会有签收，从签收起算就算不出截止日。请换成别的起算事件。</p>
+      ) : null}
+      {onAddLossRow ? (
+        <div className="flex flex-wrap items-center gap-2 type-body text-idpxyz-text">
+          <span>丢失的包裹不会有签收，这一行对它算不出截止日。</span>
+          {locked ? null : (
+            <Button variant="outline" size="sm" type="button" onClick={onAddLossRow}>
+              给丢失单列一行
+            </Button>
+          )}
+        </div>
+      ) : null}
       {rowLines.map((line) => (
         <span key={line} className="block type-caption text-idpxyz-danger">
           <ProblemText problem={fieldProblemText(line)} />
@@ -398,12 +558,16 @@ function ClaimDeadlineRow({
   );
 }
 
-// 一行最低材料：一个索赔类型引用串 + 多行文本的材料清单（一行一项），外加删行；行本身与清单某一项被点名时各显各处。
+const ownMaterialWords = { button: '写别的材料', label: '别的材料，一行一种' };
+
+// 一行最低材料：一种索赔类型 + 至少要交的几件材料，外加删行；行本身与清单某一项被点名时各显各处。
 function MinimumMaterialsRow({
   index,
   row,
   problems,
   locked,
+  candidates,
+  claimKinds,
   onChange,
   onRemove,
 }: {
@@ -411,15 +575,13 @@ function MinimumMaterialsRow({
   row: MinimumMaterialsDraft;
   problems: Record<string, string[]>;
   locked: boolean;
+  candidates: Candidates;
+  claimKinds: ClaimKinds;
   onChange: (change: Partial<MinimumMaterialsDraft>) => void;
   onRemove: () => void;
 }) {
   const rowPath = `${bodyPath}.minimumMaterials[${index}]`;
   const rowLines = problems[rowPath] ?? [];
-  // 服务端对清单某一项的话落在 materials[j]；清单在这里是一块多行文本，逐项的话汇到文本框下、带上项号。
-  const itemLines = Object.entries(problems)
-    .filter(([path]) => path.startsWith(`${rowPath}.materials[`))
-    .flatMap(([path, lines]) => lines.map((line) => ({ key: `${path}:${line}`, problem: itemProblemText(path.slice(rowPath.length + 1), line) })));
   return (
     <div className="rounded border border-idpxyz-border p-3 flex flex-col gap-2">
       <div className="flex items-center justify-between">
@@ -431,30 +593,36 @@ function MinimumMaterialsRow({
         </Button>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="索赔类型 *" path={`${rowPath}.claimKind`} problems={problems}>
-          <Input
-            value={row.claimKind}
-            disabled={locked}
-            className="font-mono type-value"
-            placeholder="索赔类型（照可见性与异常那边的原词填）"
-            onChange={(event) => onChange({ claimKind: event.target.value })}
-          />
-        </Field>
-        <Field label="材料清单 *（一行一项）" path={`${rowPath}.materials[j]`} problems={problems}>
-          <textarea
-            className={textareaClass}
-            value={row.materials}
-            disabled={locked}
-            placeholder={'一行一项材料，照可见性与异常那边的原词填；空行不算'}
-            onChange={(event) => onChange({ materials: event.target.value })}
-          />
-          {itemLines.map((item) => (
-            <span key={item.key} className="block type-caption text-idpxyz-danger mt-1">
-              <ProblemText problem={item.problem} />
-            </span>
-          ))}
-        </Field>
+        <ClaimKindField
+          label="索赔类型 *"
+          path={`${rowPath}.claimKind`}
+          claimKinds={claimKinds}
+          value={row.claimKind}
+          problems={problems}
+          locked={locked}
+          onChange={(claimKind) => onChange({ claimKind })}
+        />
       </div>
+      <Field label="至少要交的材料 *（可多选）" path={`${rowPath}.materials[j]`} problems={problems} as="div">
+        {candidates.loading ? (
+          <span className={note}>正在读取候选…</span>
+        ) : (
+          <PickMany
+            options={candidates.in(claimMaterialDirectory)}
+            text={row.materials}
+            locked={locked}
+            own="always"
+            words={ownMaterialWords}
+            onChange={(materials) => onChange({ materials })}
+          />
+        )}
+        <PickedItemProblems
+          items={linesOf(row.materials)}
+          pathOf={(item) => `${rowPath}.materials[${item}]`}
+          problems={problems}
+          titleOf={(material) => candidates.titles.get(material) ?? material}
+        />
+      </Field>
       {rowLines.map((line) => (
         <span key={line} className="block type-caption text-idpxyz-danger">
           <ProblemText problem={fieldProblemText(line)} />
@@ -462,6 +630,35 @@ function MinimumMaterialsRow({
       ))}
     </div>
   );
+}
+
+// 时区候选全表有几百项，每行每次渲染重算太费，按操作者显示时区算一次留着。操作者自己的时区排最前：多半就是它，但不预选。
+let calendarOptionsFor: { zone: string; options: PickerOption[] } | null = null;
+
+function calendarOptions(): PickerOption[] {
+  const present = currentDisplayTimeZone();
+  if (calendarOptionsFor?.zone === present) return calendarOptionsFor.options;
+  const now = new Date();
+  const zones = timeZoneOptionsOf(
+    supportedTimeZones(present),
+    (zone) => zoneLabel(zone, now),
+    (zone) => zoneOffsetMinutes(now, zone),
+  );
+  const options = [...zones.filter(({ zone }) => zone === present), ...zones.filter(({ zone }) => zone !== present)].map(({ zone, label }) => ({
+    value: naturalDaysCalendar(zone),
+    label,
+  }));
+  calendarOptionsFor = { zone: present, options };
+  return options;
+}
+
+// 稳定的函数引用，理由同下。
+async function loadCoveredClaimKinds(): Promise<ApiResult<string[]>> {
+  const answer = await everyPage(
+    (after) => listVisibilityCatalogues(visibilityCatalogueConditions('CLAIM_ELIGIBILITY'), after),
+    (body) => body.catalogues,
+  );
+  return answer.kind === 'outcome' ? { ...answer, body: [...new Set(answer.body.flatMap((row) => row.coveredKinds))] } : answer;
 }
 
 // 稳定的函数引用：useLoaded 以它为依赖，写成内联箭头会每次渲染重取。

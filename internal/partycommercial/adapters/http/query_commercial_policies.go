@@ -879,8 +879,10 @@ type customerServiceRuleContentBody struct {
 	MinimumMaterials []minimumMaterialsBody `json:"minimumMaterials"`
 }
 
+// claimDeadlineBody 的 claimKind 缺席即管全部索赔类型。
 type claimDeadlineBody struct {
 	Kind         string `json:"kind"`
+	ClaimKind    string `json:"claimKind,omitempty"`
 	StartEvent   string `json:"startEvent"`
 	DurationDays int    `json:"durationDays"`
 	Calendar     string `json:"calendar"`
@@ -920,6 +922,7 @@ func customerServiceRuleBodyOf(row ports.CustomerServiceRuleRow) customerService
 	for _, deadline := range row.ClaimDeadlines {
 		content.ClaimDeadlines = append(content.ClaimDeadlines, claimDeadlineBody{
 			Kind:         deadline.Kind,
+			ClaimKind:    deadline.ClaimKind,
 			StartEvent:   deadline.StartEvent,
 			DurationDays: deadline.DurationDays,
 			Calendar:     deadline.Calendar,

@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/claim-materials/PROOF-OF-VALUE",
+  "version": 1,
+  "title": "货值证明",
+  "note": "采购或销售的订单、付款记录等能证明实际货值的材料。只是候选，租户照样可以写自己的材料编码。"
+}

@@ -116,6 +116,29 @@ func (double *eligibilityRuleDouble) RulesForClaim(
 	return double.rules, double.declared, nil
 }
 
+// startFactDouble 摆出「起算事件发生在什么时候」。recorded 为假即还没有，与调不通（err）是两回事。
+type startFactDouble struct {
+	at         time.Time
+	recorded   bool
+	err        error
+	askedEvent domain.ClaimStartEvent
+	askedFor   string
+}
+
+func (double *startFactDouble) ClaimStartedAt(
+	_ context.Context,
+	tenant domain.TenantID,
+	target domain.RequestScopeReference,
+	event domain.ClaimStartEvent,
+) (time.Time, bool, error) {
+	double.askedEvent = event
+	double.askedFor = tenant.String() + "/" + target.String()
+	if double.err != nil {
+		return time.Time{}, false, double.err
+	}
+	return double.at, double.recorded, nil
+}
+
 // evidenceViewDouble 摆出「这项索赔已收到哪些材料」。known 为假即归集无从查起，与
 // 「一件都还没收到」（received 为空且 known 为真）是两回事——后者是有效事实。
 type evidenceViewDouble struct {
@@ -257,33 +280,58 @@ type claimFixture struct {
 	claims       *claimStoreDouble
 	claimNumbers *documentNumberDouble
 	eligibility  *eligibilityRuleDouble
+	startFacts   *startFactDouble
 	evidence     *evidenceViewDouble
 	recoveries   *recoveryStoreDouble
 	identities   *recoveryIdentityDouble
 	settlement   *liabilityDownstreamDouble
 }
 
+// 随产品发布的三种起算事件与一份自然日历，规则里写的就是这几串。
+const (
+	startsWhenDelivered  = "REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1"
+	startsWhenRequested  = "REFCFG-1:visibility-exception/material-supplement-start-events/SUPPLEMENT-REQUESTED@1"
+	startsWhenConcluded  = "REFCFG-1:visibility-exception/conclusion-review-start-events/CONCLUSION-FORMED@1"
+	shanghaiNaturalDays  = "NATURAL-DAYS:Asia/Shanghai"
+	serviceRuleReference = "tenant-1/csr-1/v1"
+)
+
+func shanghai(t *testing.T) *time.Location {
+	t.Helper()
+	zone, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatalf("时区：%v", err)
+	}
+	return zone
+}
+
+func deadlineRule(t *testing.T, event string, days int) ports.ClaimDeadlineRule {
+	t.Helper()
+	return ports.ClaimDeadlineRule{
+		Registered:  true,
+		RuleVersion: serviceRuleReference,
+		StartEvent:  event,
+		Days:        days,
+		Calendar:    shanghaiNaturalDays,
+		Zone:        shanghai(t),
+		Scope:       "parcel-1/loss",
+	}
+}
+
 // registeredRules 是每一维都登记齐备、且事实都对得上的那份规则：合同覆盖该类型、
-// 首次索赔期限在提交之后、最低材料清单为空（因而恒齐备）、授权目录已登记。各测试
+// 三种期限都登了且算得出、最低材料清单为空（因而恒齐备）、授权目录已登记。各测试
 // 只改自己要证的那一维，改动才读得出是在证什么。
 func registeredRules(t *testing.T) ports.EligibilityRules {
 	t.Helper()
 	return ports.EligibilityRules{
-		RuleVersion: "claim-eligibility/v1",
-		KindCovered: true,
-		FilingDeadline: ports.FilingDeadlineRule{
-			Registered:  true,
-			RuleVersion: "filing-deadline/v1",
-			StartEvent:  "DELIVERY_EXCEPTION_CONFIRMED",
-			Calendar:    "Asia/Shanghai",
-			Scope:       "parcel-1/loss",
-			Deadline:    claimSubmittedAt.Add(24 * time.Hour),
-		},
+		RuleVersion:    "claim-eligibility/v1",
+		KindCovered:    true,
+		FilingDeadline: deadlineRule(t, startsWhenDelivered, 14),
+		Supplement:     deadlineRule(t, startsWhenRequested, 10),
+		Review:         deadlineRule(t, startsWhenConcluded, 30),
 		Materials: ports.MinimumMaterialsRule{
-			Registered:         true,
-			RuleVersion:        "minimum-materials/v1",
-			Notice:             mustValue(t, domain.NewSupplementNoticeReference, "notify-policy/v1"),
-			SupplementDeadline: claimSubmittedAt.Add(14 * 24 * time.Hour),
+			Registered:  true,
+			RuleVersion: "minimum-materials/v1",
 		},
 		Authorization: ports.AuthorizationCatalogue{
 			Registered:  true,
@@ -304,22 +352,30 @@ func newClaimFixture(t *testing.T) *claimFixture {
 			rules:    registeredRules(t),
 			declared: true,
 		},
+		// 提交前三天签收：14 天的期限远未到。
+		startFacts: &startFactDouble{at: claimSubmittedAt.Add(-72 * time.Hour), recorded: true},
 		evidence:   &evidenceViewDouble{known: true},
 		recoveries: newRecoveryStore(),
 		identities: &recoveryIdentityDouble{},
 		settlement: &liabilityDownstreamDouble{},
 	}
-	fixture.handler = application.NewHandleClaimHandler(application.HandleClaimDeps{
+	fixture.handler = fixture.handlerAt(claimSubmittedAt.Add(time.Hour))
+	return fixture
+}
+
+// handlerAt 是同一批协作方、换一个时刻的编排：期限的测试要在截止前后各问一次。
+func (fixture *claimFixture) handlerAt(at time.Time) *application.HandleClaimHandler {
+	return application.NewHandleClaimHandler(application.HandleClaimDeps{
 		Claims:       fixture.claims,
 		ClaimNumbers: fixture.claimNumbers,
 		Eligibility:  fixture.eligibility,
+		StartFacts:   fixture.startFacts,
 		Evidence:     fixture.evidence,
 		Recoveries:   fixture.recoveries,
 		Identities:   fixture.identities,
 		Settlement:   fixture.settlement,
-		Clock:        fixedClock{at: claimSubmittedAt.Add(time.Hour)},
+		Clock:        fixedClock{at: at},
 	})
-	return fixture
 }
 
 // seedUnscreenedLegacyClaim 摆出一项受理时没有申请人维的存量索赔：
@@ -554,11 +610,14 @@ func TestMaterialsShortOfTheMinimumNeverLandsOnIneligible(t *testing.T) {
 	if requirement.Scope.String() != "parcel-1/loss" {
 		t.Fatalf("补充范围 = %q，want 索赔的目标范围", requirement.Scope.String())
 	}
-	if requirement.Notice.String() != "notify-policy/v1" {
-		t.Fatalf("通知依据 = %q", requirement.Notice.String())
+	// 时钟在上海时间 8 月 13 日 15:00，10 天从 14 日数起，到 23 日结束为止。
+	wantDeadline := time.Date(2026, 8, 24, 0, 0, 0, 0, shanghai(t))
+	if !requirement.Deadline.Equal(wantDeadline) {
+		t.Fatalf("当前截止 = %s，want %s", requirement.Deadline, wantDeadline.UTC())
 	}
-	if !requirement.Deadline.Equal(fixture.eligibility.rules.Materials.SupplementDeadline.UTC()) {
-		t.Fatalf("当前截止 = %s，want 规则给的补充期限", requirement.Deadline)
+	if want := serviceRuleReference + "/" + startsWhenRequested + "/" + shanghaiNaturalDays +
+		"/2026-08-13T07:00:00Z/2026-08-23T16:00:00Z"; requirement.Notice.String() != want {
+		t.Fatalf("通知依据 = %q，want 规则版本、起算事件、日历、起算与截止时刻 %q", requirement.Notice.String(), want)
 	}
 	if history := claim.SupplementDeadlineHistory(); len(history) != 1 {
 		t.Fatalf("期限历史 = %d 版，want 首版入账", len(history))
@@ -594,19 +653,39 @@ func TestEachUncheckableDimensionStopsOnItsOwnReason(t *testing.T) {
 		{
 			name: "首次索赔期限规则未登记",
 			arrange: func(fixture *claimFixture) {
-				fixture.eligibility.rules.FilingDeadline = ports.FilingDeadlineRule{}
+				fixture.eligibility.rules.FilingDeadline = ports.ClaimDeadlineRule{}
 			},
 			want: application.EligibilityFilingDeadlineNotRegistered,
 		},
 		{
-			// 规则登了（版本、起算事件、日历、范围俱在）而截止算不出——起算事实源与业务日历
-			// 今天 VE 没有（票 ve-claims-read-seams/03「裁决」）。与「没登」分格：前者去 PC 登
-			// 一版规则，后者要等派生能力；看着 NOT_REGISTERED 去补规则的人会发现规则早就在。
-			name: "首次索赔期限规则已登记但截止算不出",
+			// 起算事件是早先手写的词，不在随产品发布的那几种里：规则明明在，说成「没登」会让人去补一版早就在的规则。
+			name: "首次索赔期限的起算事件系统不认识",
 			arrange: func(fixture *claimFixture) {
-				fixture.eligibility.rules.FilingDeadline.Deadline = time.Time{}
+				fixture.eligibility.rules.FilingDeadline.StartEvent = "SYN-EVENT-DELIVERED"
 			},
 			want: application.EligibilityFilingDeadlineUnderivable,
+		},
+		{
+			name: "首次索赔期限的日历折不出时区",
+			arrange: func(fixture *claimFixture) {
+				fixture.eligibility.rules.FilingDeadline.Zone = nil
+			},
+			want: application.EligibilityFilingDeadlineUnderivable,
+		},
+		{
+			// 没签收，或丢了永远不会签收：既说不了超期也说不了没超期。
+			name: "起算事件还没有记录",
+			arrange: func(fixture *claimFixture) {
+				fixture.startFacts.recorded = false
+			},
+			want: application.EligibilityFilingStartNotRecorded,
+		},
+		{
+			name: "起算时刻取不到",
+			arrange: func(fixture *claimFixture) {
+				fixture.startFacts.err = errors.New("fact store down")
+			},
+			want: application.EligibilityFilingStartUnavailable,
 		},
 		{
 			name: "授权目录未登记",
@@ -766,7 +845,7 @@ func TestAClaimFiledAfterTheDeadlineIsRefusedRatherThanAskedForMaterials(t *test
 	if _, err := fixture.handler.ReceiveClaim(ctx, receiveCommand(t, "item-1")); err != nil {
 		t.Fatalf("receive: %v", err)
 	}
-	fixture.eligibility.rules.FilingDeadline.Deadline = claimSubmittedAt.Add(-time.Hour)
+	fixture.startFacts.at = claimSubmittedAt.Add(-30 * 24 * time.Hour)
 	fixture.eligibility.rules.Materials.Required = []domain.MaterialRequirementReference{
 		mustValue(t, domain.NewMaterialRequirementReference, "photos/damage"),
 	}
@@ -864,8 +943,7 @@ func TestAWithdrawnClaimDoesNotCountAsADuplicate(t *testing.T) {
 // （ADR-0051 第三条），既不能记一个残缺的第三态，也不能借 `ErrInvalidClaim` 上抛成
 // 技术故障：客户其实在等一份材料清单，而一次技术错误会让这项索赔从待办里消失。
 //
-// 缺的两件各有出处：通知依据由规则给，规则没给就补规则；当前截止已经不在未来时按
-// CONTEXT「补充期限届满只触发资格复核……不能默认拒赔」保持待决定并升级。
+// 通知依据与当前截止都出自资料补充期限那一条规则：没登、登了算不出各停各的原因。
 func TestMaterialsShortWithoutTheFourLandingPointsStaysUndecided(t *testing.T) {
 	ctx := context.Background()
 	short := []domain.MaterialRequirementReference{
@@ -877,26 +955,23 @@ func TestMaterialsShortWithoutTheFourLandingPointsStaysUndecided(t *testing.T) {
 		want    application.HandleClaimUndecidedReason
 	}{
 		{
-			name: "规则没给通知依据",
+			name: "资料补充期限没登记",
 			arrange: func(fixture *claimFixture) {
-				fixture.eligibility.rules.Materials.Notice = domain.SupplementNoticeReference{}
+				fixture.eligibility.rules.Supplement = ports.ClaimDeadlineRule{}
 			},
-			want: application.EligibilitySupplementIncomplete,
+			want: application.EligibilitySupplementDeadlineNotRegistered,
 		},
 		{
-			name: "补充期限已经不在未来",
+			name: "资料补充期限的起算事件系统不认识",
 			arrange: func(fixture *claimFixture) {
-				fixture.eligibility.rules.Materials.SupplementDeadline = claimSubmittedAt
+				fixture.eligibility.rules.Supplement.StartEvent = "SYN-EVENT-MATERIALS-REQUESTED"
 			},
-			want: application.EligibilitySupplementWindowClosed,
+			want: application.EligibilitySupplementDeadlineUnderivable,
 		},
 		{
-			// 零值截止不是一个过去的时刻：材料清单登了、补充截止算不出（起算事实与日历今天
-			// VE 没有，票 ve-claims-read-seams/03「裁决」）。说成「窗口已关」会让人去查一份
-			// 从未存在过的期限；这一格要等派生能力，恢复动作与前一格不同。
-			name: "补充截止算不出",
+			name: "资料补充期限的日历折不出时区",
 			arrange: func(fixture *claimFixture) {
-				fixture.eligibility.rules.Materials.SupplementDeadline = time.Time{}
+				fixture.eligibility.rules.Supplement.Zone = nil
 			},
 			want: application.EligibilitySupplementDeadlineUnderivable,
 		},
@@ -1051,26 +1126,12 @@ func TestAReviewAfterTheWindowIsRefusedKeepingTheOriginalConclusion(t *testing.T
 	fixture := newClaimFixture(t)
 	ctx := context.Background()
 	seedEligibleClaim(t, fixture, "item-1")
-	command := concludeCommand(t, "item-1")
-	command.ReviewBy = claimSubmittedAt.Add(90 * time.Minute) // 时钟在 +1h，复核截止 +1.5h
-	if _, err := fixture.handler.ConcludeClaim(ctx, command); err != nil {
+	if _, err := fixture.handler.ConcludeClaim(ctx, concludeCommand(t, "item-1")); err != nil {
 		t.Fatalf("conclude: %v", err)
 	}
 
-	// 把时钟拨过复核截止再复核。
-	late := newClaimFixture(t)
-	late.claims = fixture.claims
-	late.handler = application.NewHandleClaimHandler(application.HandleClaimDeps{
-		Claims:       fixture.claims,
-		ClaimNumbers: fixture.claimNumbers,
-		Eligibility:  fixture.eligibility,
-		Evidence:     fixture.evidence,
-		Recoveries:   fixture.recoveries,
-		Identities:   fixture.identities,
-		Settlement:   fixture.settlement,
-		Clock:        fixedClock{at: claimSubmittedAt.Add(2 * time.Hour)},
-	})
-	result, err := late.handler.ReviewClaim(ctx, application.ReviewClaimCommand{
+	// 规则给的复核期限是 30 天，把时钟拨过它再复核。
+	result, err := fixture.handlerAt(claimSubmittedAt.Add(40*24*time.Hour)).ReviewClaim(ctx, application.ReviewClaimCommand{
 		TenantID:   mustValue(t, domain.NewTenantID, "tenant-1"),
 		Batch:      mustValue(t, domain.NewClaimBatchReference, "claim-batch-1"),
 		Item:       mustValue(t, domain.NewClaimItemID, "item-1"),

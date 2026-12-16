@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/material-supplement-start-events/SUPPLEMENT-REQUESTED",
+  "version": 1,
+  "title": "要求客户补充资料",
+  "note": "起算时刻取资格审核判为资料不足、要求客户补充的那一刻。补充期限第一次形成后固定，再次审核不重算。"
+}

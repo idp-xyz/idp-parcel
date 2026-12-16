@@ -190,10 +190,16 @@ func TestCustomerServiceRuleRoundTripsBothItems(t *testing.T) {
 
 	version := effectiveVersionOfKind(t, domain.CustomerServiceRuleObject, "csr-1", "v1", "digest-csr1")
 	mustSaveVersion(t, transactor, ctx, repository, version)
+	loss := pcValue(t, domain.NewClaimKindReference, "claim-loss")
+	firstForLoss, err := deadlineRule(t, domain.FirstClaimDeadline, "event-accepted", 60, "calendar-cn").ForClaimKind(loss)
+	if err != nil {
+		t.Fatalf("点名丢件的期限：%v", err)
+	}
 	mustSaveCustomerServiceRule(t, transactor, ctx, repository, customerServiceRuleOn(t, version,
 		appliesToProduct(t, "product-1"),
 		[]domain.ClaimDeadlineRule{
 			deadlineRule(t, domain.ConclusionReviewDeadline, "event-conclusion-notified", 15, "calendar-cn"),
+			firstForLoss,
 			deadlineRule(t, domain.FirstClaimDeadline, "event-delivered", 30, "calendar-cn"),
 		},
 		[]domain.MinimumMaterialsRule{materialsRule(t, "claim-loss", "material-photo", "material-invoice")},
@@ -217,8 +223,11 @@ func TestCustomerServiceRuleRoundTripsBothItems(t *testing.T) {
 	}
 
 	deadlines := rule.ClaimDeadlines()
-	if len(deadlines) != 2 {
-		t.Fatalf("期限 %d 行, want 2", len(deadlines))
+	if len(deadlines) != 3 {
+		t.Fatalf("期限 %d 行, want 3", len(deadlines))
+	}
+	if named, found := rule.FirstClaimDeadlineNaming(loss); !found || named.DurationDays() != 60 || named.StartEvent().String() != "event-accepted" {
+		t.Fatalf("点名丢件的期限变形：found=%v %#v", found, named)
 	}
 	first, found := rule.ClaimDeadline(domain.FirstClaimDeadline)
 	if !found || first.DurationDays() != 30 || first.StartEvent().String() != "event-delivered" ||
@@ -316,6 +325,20 @@ func TestSavingACustomerServiceRuleTwiceIsAReplayAndAChangedItemConflicts(t *tes
 	)
 	if outcome := saveCustomerServiceRule(t, transactor, ctx, repository, extraDeadline); outcome != ports.CustomerServiceRuleContentConflict {
 		t.Fatalf("extra deadline outcome = %q, want CONTENT_CONFLICT", outcome)
+	}
+
+	// 同一条期限改成只管一种索赔类型，也是另一份正文：两行的天数、起算与日历都没变，只有管谁变了。
+	onlyForLoss, err := deadlineRule(t, domain.FirstClaimDeadline, "event-delivered", 30, "calendar-cn").
+		ForClaimKind(pcValue(t, domain.NewClaimKindReference, "claim-loss"))
+	if err != nil {
+		t.Fatalf("点名丢件的期限：%v", err)
+	}
+	narrowed := customerServiceRuleOn(t, version, applicability,
+		[]domain.ClaimDeadlineRule{onlyForLoss},
+		[]domain.MinimumMaterialsRule{materialsRule(t, "claim-loss", "material-photo")},
+	)
+	if outcome := saveCustomerServiceRule(t, transactor, ctx, repository, narrowed); outcome != ports.CustomerServiceRuleContentConflict {
+		t.Fatalf("narrowed deadline outcome = %q, want CONTENT_CONFLICT", outcome)
 	}
 
 	rule, found, err := contents.LoadCustomerServiceRule(ctx, tenant, version)
@@ -467,6 +490,27 @@ func TestCustomerServiceRuleColumnsRejectShapesTheDomainRefuses(t *testing.T) {
 	if err := insertDeadline("FIRST_CLAIM", 45); err == nil {
 		t.Fatal("同一种期限第二行进了索赔期限表")
 	}
+	insertDeadlineNaming := func(kind, claimKind string) error {
+		_, err := pool.Exec(ctx,
+			`INSERT INTO party_commercial.customer_service_rule_claim_deadline
+				(tenant_id, object_kind, object_id, version_label,
+				 deadline_kind, claim_kind_ref, start_event_ref, duration_days, calendar_ref)
+			 VALUES ('tenant-1', 10, 'csr-1', 'v1', $1, $2, 'event-delivered', 60, 'calendar-cn')`,
+			kind, claimKind)
+		return err
+	}
+	if err := insertDeadlineNaming("CONCLUSION_REVIEW", "claim-loss"); err == nil {
+		t.Fatal("结论复核期限点名了索赔类型，还进了索赔期限表")
+	}
+	if err := insertDeadlineNaming("FIRST_CLAIM", "  "); err == nil {
+		t.Fatal("空白的索赔类型进了索赔期限表")
+	}
+	if err := insertDeadlineNaming("FIRST_CLAIM", "claim-loss"); err != nil {
+		t.Fatalf("点名丢件的首次索赔期限进不去：%v", err)
+	}
+	if err := insertDeadlineNaming("FIRST_CLAIM", "claim-loss"); err == nil {
+		t.Fatal("同一种索赔类型第二行进了索赔期限表")
+	}
 
 	insertMaterial := func(claimKind, material string) error {
 		_, err := pool.Exec(ctx,
@@ -506,9 +550,14 @@ func TestCustomerServiceRuleCatalogueListsShellsWithAndWithoutContent(t *testing
 	for _, version := range []domain.CommercialVersion{withContent, bare, theirs} {
 		mustSaveVersion(t, transactor, ctx, repository, version)
 	}
+	forLoss, err := deadlineRule(t, domain.FirstClaimDeadline, "event-accepted", 60, "calendar-cn").
+		ForClaimKind(pcValue(t, domain.NewClaimKindReference, "claim-loss"))
+	if err != nil {
+		t.Fatalf("点名丢件的期限：%v", err)
+	}
 	mustSaveCustomerServiceRule(t, transactor, ctx, repository, customerServiceRuleOn(t, withContent,
 		domain.CustomerServiceRuleAppliesToCustomerContract(pcValue(t, domain.NewCommercialObjectID, "contract-1")),
-		[]domain.ClaimDeadlineRule{deadlineRule(t, domain.FirstClaimDeadline, "event-delivered", 30, "calendar-cn")},
+		[]domain.ClaimDeadlineRule{forLoss, deadlineRule(t, domain.FirstClaimDeadline, "event-delivered", 30, "calendar-cn")},
 		[]domain.MinimumMaterialsRule{
 			materialsRule(t, "claim-loss", "material-photo", "material-invoice"),
 			materialsRule(t, "claim-damage", "material-photo"),
@@ -537,7 +586,8 @@ func TestCustomerServiceRuleCatalogueListsShellsWithAndWithoutContent(t *testing
 		full.ResponsibleParty != "operator-1" || full.RuleScope != "scope-1" || full.Status != "EFFECTIVE" {
 		t.Fatalf("登了正文的行 = %#v", full)
 	}
-	if len(full.ClaimDeadlines) != 1 || full.ClaimDeadlines[0].Kind != "FIRST_CLAIM" ||
+	if len(full.ClaimDeadlines) != 2 || full.ClaimDeadlines[0].Kind != "FIRST_CLAIM" || full.ClaimDeadlines[0].ClaimKind != "" ||
+		full.ClaimDeadlines[1].ClaimKind != "claim-loss" || full.ClaimDeadlines[1].DurationDays != 60 ||
 		full.ClaimDeadlines[0].DurationDays != 30 || full.ClaimDeadlines[0].StartEvent != "event-delivered" ||
 		full.ClaimDeadlines[0].Calendar != "calendar-cn" {
 		t.Fatalf("期限行 = %#v", full.ClaimDeadlines)

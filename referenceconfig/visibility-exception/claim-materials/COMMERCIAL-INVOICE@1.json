@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/claim-materials/COMMERCIAL-INVOICE",
+  "version": 1,
+  "title": "商业发票",
+  "note": "证明货物品名、数量与申报价值的发票。只是候选，租户照样可以写自己的材料编码。"
+}

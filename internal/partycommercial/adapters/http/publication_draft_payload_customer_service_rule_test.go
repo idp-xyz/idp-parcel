@@ -17,8 +17,8 @@ import (
 // 解码问题、正文缺席与挂错类别同归`未受理`。
 
 const (
-	firstClaimRow       = `{"kind": "FIRST_CLAIM", "startEvent": "event-delivered", "days": 30, "calendar": "calendar-cn"}`
-	conclusionReviewRow = `{"kind": "CONCLUSION_REVIEW", "startEvent": "event-conclusion-notified", "days": 15, "calendar": "calendar-cn"}`
+	firstClaimRow       = `{"kind": "FIRST_CLAIM", "startEvent": "REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1", "days": 30, "calendar": "NATURAL-DAYS:Asia/Shanghai"}`
+	conclusionReviewRow = `{"kind": "CONCLUSION_REVIEW", "startEvent": "REFCFG-1:visibility-exception/conclusion-review-start-events/CONCLUSION-FORMED@1", "days": 15, "calendar": "NATURAL-DAYS:Asia/Shanghai"}`
 	lossMaterialsRow    = `{"claimKind": "claim-loss", "materials": ["material-photo", "material-invoice"]}`
 	damageMaterialsRow  = `{"claimKind": "claim-damage", "materials": ["material-photo"]}`
 )
@@ -114,11 +114,11 @@ func TestServiceRulePreviewAndSubmissionShareTheDigest(t *testing.T) {
 	}
 	// 翻译那一步只逐行过门、不排序：第一行仍是载荷里的第一行（结论复核）；归一是文档那一层的事。
 	first, second := body.Deadlines[0], body.Deadlines[1]
-	if first.Kind() != domain.ConclusionReviewDeadline || first.StartEvent().String() != "event-conclusion-notified" || first.DurationDays() != 15 ||
-		first.Calendar().String() != "calendar-cn" {
+	if first.Kind() != domain.ConclusionReviewDeadline || first.StartEvent().String() != "REFCFG-1:visibility-exception/conclusion-review-start-events/CONCLUSION-FORMED@1" || first.DurationDays() != 15 ||
+		first.Calendar().String() != "NATURAL-DAYS:Asia/Shanghai" {
 		t.Fatalf("first deadline = %#v", first)
 	}
-	if second.Kind() != domain.FirstClaimDeadline || second.DurationDays() != 30 || second.StartEvent().String() != "event-delivered" {
+	if second.Kind() != domain.FirstClaimDeadline || second.DurationDays() != 30 || second.StartEvent().String() != "REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1" {
 		t.Fatalf("second deadline = %#v", second)
 	}
 	if body.Materials[0].ClaimKind().String() != "claim-loss" || len(body.Materials[0].Materials()) != 2 ||
@@ -158,7 +158,7 @@ func TestServiceRulePayloadCollectsEveryFieldProblem(t *testing.T) {
 	    "scope": "",
 	    "claimDeadlines": [
 	      {"kind": "APPEAL", "startEvent": "", "days": 0, "calendar": " "},
-	      {"kind": "FIRST_CLAIM", "startEvent": "event-delivered", "days": 30, "calendar": "calendar-cn"}
+	      {"kind": "FIRST_CLAIM", "startEvent": "REFCFG-1:visibility-exception/first-claim-start-events/DELIVERED@1", "days": 30, "calendar": "NATURAL-DAYS:Asia/Shanghai"}
 	    ],
 	    "minimumMaterials": [
 	      {"claimKind": "", "materials": ["material-photo", ""]},
@@ -240,8 +240,15 @@ func TestServiceRulePreviewAnswersTheCrossRowGatesAndTheKind(t *testing.T) {
 
 	refused(t, serviceRulePayloadWith(nil, nil), domain.ErrInvalidCustomerServiceRuleVersion)
 
-	sameKind := serviceRulePayloadWith([]string{firstClaimRow, strings.Replace(conclusionReviewRow, `"kind": "CONCLUSION_REVIEW"`, `"kind": "FIRST_CLAIM"`, 1)}, nil)
+	sameKind := serviceRulePayloadWith([]string{firstClaimRow, strings.Replace(firstClaimRow, `"days": 30`, `"days": 45`, 1)}, nil)
 	refused(t, sameKind, domain.ErrDuplicateCustomerServiceRuleItem)
+
+	// 管全部类型的一行与点名丢件的一行各是各的键，并存是一版合法的正文。
+	lossDeadlineRow := strings.Replace(firstClaimRow, `"kind": "FIRST_CLAIM",`, `"kind": "FIRST_CLAIM", "claimKind": "claim-loss",`, 1)
+	if answer := previewServiceRule(t, serviceRulePayloadWith([]string{firstClaimRow, lossDeadlineRow}, nil)); answer.Outcome() != application.CommercialPublicationPreviewed {
+		t.Fatalf("a general row beside a row naming one claim kind = %q (cause %v)", answer.Outcome(), answer.RefusalCause())
+	}
+	refused(t, serviceRulePayloadWith([]string{lossDeadlineRow, lossDeadlineRow}, nil), domain.ErrDuplicateCustomerServiceRuleItem)
 
 	sameClaimKind := serviceRulePayloadWith(nil, []string{lossMaterialsRow, strings.Replace(damageMaterialsRow, `"claimKind": "claim-damage"`, `"claimKind": "claim-loss"`, 1)})
 	refused(t, sameClaimKind, domain.ErrDuplicateCustomerServiceRuleItem)

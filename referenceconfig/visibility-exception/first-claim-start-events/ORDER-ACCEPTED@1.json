@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/first-claim-start-events/ORDER-ACCEPTED",
+  "version": 1,
+  "title": "接单",
+  "note": "起算时刻取覆盖目标包裹的委托作出接受决定的时间。每一件能索赔的包裹都有这个时刻，丢件、未签收的包裹也算得出截止日。"
+}

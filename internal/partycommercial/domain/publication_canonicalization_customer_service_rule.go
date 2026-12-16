@@ -24,7 +24,7 @@ type CustomerServiceRuleBody struct {
 // filed 在折成文档前把正文过一遍与发布时相同的门，并交回按键归档的两张表。父行三格立不立得住答
 // ErrInvalidCustomerServiceRuleVersion（与 NewCustomerServiceRuleVersion 对同一件事的答复同一格），两张子表的跨行门只在
 // filedCustomerServiceRuleItems 一处——预览要在录入之前就把「两项都空」「同一种期限两行」答给操作者，不能等到发布那一刻。
-func (body CustomerServiceRuleBody) filed() (map[ClaimDeadlineKind]ClaimDeadlineRule, map[ClaimKindReference]MinimumMaterialsRule, error) {
+func (body CustomerServiceRuleBody) filed() (map[claimDeadlineKey]ClaimDeadlineRule, map[ClaimKindReference]MinimumMaterialsRule, error) {
 	if !body.Applicability.valid() || !body.Responsible.valid() || !body.Scope.valid() {
 		return nil, nil, ErrInvalidCustomerServiceRuleVersion
 	}
@@ -37,8 +37,8 @@ func (body CustomerServiceRuleBody) validate() error {
 }
 
 // canonicalCustomerServiceRuleBody 镜像批文 customerServiceRuleBody 的键名。适用对象两键恰一在场（缺席省略）；两张子表一律
-// 在场，空表写成 `[]`——「这一版对期限无客户差异」是正文说出的真话，与键缺席不是两种东西。期限按种类顺序、材料按索赔类型
-// 引用串顺序写出：两者各是那张表的键，因此就是它唯一的自然序——表单里换行序不是换正文，摘要不该跟着变（判据同
+// 在场，空表写成 `[]`——「这一版对期限无客户差异」是正文说出的真话，与键缺席不是两种东西。期限按种类、再按索赔类型
+// 的顺序，材料按索赔类型引用串顺序写出：两者各是那张表的键，因此就是它唯一的自然序——表单里换行序不是换正文，摘要不该跟着变（判据同
 // canonicalPreAcceptanceFinancialControlPolicyBody 按判断顺序写出）。
 type canonicalCustomerServiceRuleBody struct {
 	ServiceProduct   string                          `json:"serviceProduct,omitempty"`
@@ -49,10 +49,11 @@ type canonicalCustomerServiceRuleBody struct {
 	MinimumMaterials []canonicalMinimumMaterialsRule `json:"minimumMaterials"`
 }
 
-// canonicalClaimDeadlineRule 是一行索赔期限，四格都必在场：行的形状由 NewClaimDeadlineRule 守，文档不给缺格留位置。起算事件
-// 与日历是开放引用（customer_service_rule.go 头注：解释权在 visibility-exception），收串不校验存在性。
+// canonicalClaimDeadlineRule 是一行索赔期限，除索赔类型外四格都必在场：行的形状由 NewClaimDeadlineRule 守，文档不给缺格留
+// 位置。索赔类型缺席即管全部类型，省略不写——有这一格之前发布的正文折出来的文档因此一字不变，摘要照旧对得上。
 type canonicalClaimDeadlineRule struct {
 	Kind       string `json:"kind"`
+	ClaimKind  string `json:"claimKind,omitempty"`
 	StartEvent string `json:"startEvent"`
 	Days       int    `json:"days"`
 	Calendar   string `json:"calendar"`
@@ -101,8 +102,10 @@ func canonicalCustomerServiceRuleBodyOf(body CustomerServiceRuleBody) (*canonica
 		document.CustomerContract = contract.String()
 	}
 	for _, deadline := range sortedClaimDeadlines(filedDeadlines) {
+		claimKind, _ := deadline.ClaimKind()
 		document.ClaimDeadlines = append(document.ClaimDeadlines, canonicalClaimDeadlineRule{
 			Kind:       deadline.Kind().String(),
+			ClaimKind:  claimKind.String(),
 			StartEvent: deadline.StartEvent().String(),
 			Days:       deadline.DurationDays(),
 			Calendar:   deadline.Calendar().String(),
@@ -200,7 +203,15 @@ func (row canonicalClaimDeadlineRule) rule() (ClaimDeadlineRule, error) {
 	if err != nil {
 		return ClaimDeadlineRule{}, fmt.Errorf("calendar: %w", err)
 	}
-	return NewClaimDeadlineRule(kind, startEvent, row.Days, calendar)
+	rule, err := NewClaimDeadlineRule(kind, startEvent, row.Days, calendar)
+	if err != nil || row.ClaimKind == "" {
+		return rule, err
+	}
+	claimKind, err := NewClaimKindReference(row.ClaimKind)
+	if err != nil {
+		return ClaimDeadlineRule{}, fmt.Errorf("claimKind: %w", err)
+	}
+	return rule.ForClaimKind(claimKind)
 }
 
 func (row canonicalMinimumMaterialsRule) rule() (MinimumMaterialsRule, error) {

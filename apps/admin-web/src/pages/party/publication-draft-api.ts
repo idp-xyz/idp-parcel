@@ -338,6 +338,8 @@ export interface CustomerServiceRuleBodyPayload {
  */
 export interface ClaimDeadlineRulePayload {
   kind: string;
+  /** 只有首次索赔期限能点名一种索赔类型；不送即管全部类型。 */
+  claimKind?: string;
   startEvent: string;
   days?: number;
   calendar: string;

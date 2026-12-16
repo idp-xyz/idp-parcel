@@ -293,18 +293,18 @@ test('登了正文的客户服务规则按后端顺序逐项列出期限与材�
   equal(full.values.appliesTo, '客户合同:contract-1');
   equal(full.values.responsibleParty, 'operator-1');
   equal(full.values.ruleScope, 'scope-1');
-  // 期限种类与表单同词；起算事件与日历是引用，原词直显。
+  // 早先手写的起算事件与日历照原样显，并点明系统算不出截止日：要给这条规则发新版的人得看得见。
   equal(
     full.values.claimDeadlines,
-    '客户首次索赔期限 · event-delivered · 30 天 · calendar-cn | 资料补充期限 · event-claim-filed · 7 天 · calendar-cn',
+    '客户首次索赔期限：event-delivered 后 30 天，日历 calendar-cn（系统算不出截止日） | 资料补充期限：event-claim-filed 后 7 天，日历 calendar-cn（系统算不出截止日）',
   );
-  equal(full.values.minimumMaterials, 'claim-loss:material-invoice、material-photo');
+  equal(full.values.minimumMaterials, 'claim-loss：material-invoice、material-photo');
   equal(full.values.effective, '2026-01-01 00:00:00 UTC → 2026-01-01 01:00:00 UTC');
 
   equal(product.values.appliesTo, '服务产品:product-1');
   // 空数组是正文说出的真话，不是坏数据，也不是「未登记正文」；挂产品的那一版无行，索赔那一维答未登记（ADR-0176 决定二）。
   equal(product.values.claimDeadlines, '未登记');
-  equal(product.values.minimumMaterials, 'claim-damage:material-photo');
+  equal(product.values.minimumMaterials, 'claim-damage：material-photo');
 });
 
 // ADR-0176 决定二：挂客户合同的那一版无行即继承同范围产品版那一行——与挂产品的那一版同一个空数组，读法相反。

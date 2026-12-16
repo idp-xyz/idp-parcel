@@ -24,6 +24,7 @@ import (
 //go:embed all:party-commercial
 //go:embed all:parcel-shipment
 //go:embed all:network-routing
+//go:embed all:visibility-exception
 var assets embed.FS
 
 var (
@@ -151,6 +152,21 @@ var releases = []release{
 	{"party-commercial/proof-of-delivery-rules/SIGNATURE-AND-PHOTO", 1, "02a51f529a2fdf3b9ab7ad9d9e065dddcc6911e8a2ac1b464f8f7ada96dace8a"},
 	{"party-commercial/proof-of-delivery-rules/SIGNATURE-OR-PHOTO", 1, "46071ff441a1236837b57f24d9ad17575edca638c6a2ac25def39faa8fc39db7"},
 	{"party-commercial/proof-of-delivery-rules/PASSCODE", 1, "9dce8142073a1b548fc80dd3aaa99441096be132fc6f7f13a77341f041dcdf69"},
+	// 索赔期限的起算事件，按期限种类分三个目录：一种期限只从它自己那一目录里选。时刻怎么取归可见性与异常的
+	// ClaimStartEventCited 与折算，参与方与商业的 ClaimDeadlineRule.Computable 只核引用落在哪个目录。新增一个起算事件要
+	// 先有折算、再列在这里，列了而折不出的那一条会让租户发布一条算不出截止日的规则。
+	{"visibility-exception/first-claim-start-events/DELIVERED", 1, "8b5e33508b1b8f779aaf0f7171e516baf5f229f1b31a182658f4665dd9e4584a"},
+	{"visibility-exception/first-claim-start-events/RECEIVED", 1, "b943d977aab2ebb26fc3687fe8b1a4aa50387a012ad2119f261ca8e40b3b70be"},
+	{"visibility-exception/first-claim-start-events/ORDER-ACCEPTED", 1, "a1bbbc864021f99fdd8af387c540b5141b7ab45fa000e34c327aa99aaedbdb68"},
+	{"visibility-exception/material-supplement-start-events/SUPPLEMENT-REQUESTED", 1, "43c234678672908426f18d6bbb7dc1dcf392c55ad741fc205ec058f8e494169f"},
+	{"visibility-exception/conclusion-review-start-events/CONCLUSION-FORMED", 1, "2977bbec9bce6760c9f423016067bdb8a96dcb2a6629a7048c1ee61ecc68655b"},
+	// 索赔材料的候选：客户服务规则的最低材料与材料收讫两处引同一份，编码才对得上。只是候选，租户照样可以写自己的编码。
+	{"visibility-exception/claim-materials/CLAIM-LETTER", 1, "aece364806ef762f863a812d083f2b29dad0d823d3a2f8d2a7c50b7949ff0394"},
+	{"visibility-exception/claim-materials/COMMERCIAL-INVOICE", 1, "d476d73db4558a0891a9dadb38f256676091acde66a3f48e746fec580881c537"},
+	{"visibility-exception/claim-materials/PROOF-OF-VALUE", 1, "2d83e51511b285a04822287e1a3b0862463268a17be507b5dbb0729cfaab52e1"},
+	{"visibility-exception/claim-materials/DAMAGE-PHOTOS", 1, "ea5e2d10afecce32c8db6dc327f8434be420f229048a50bbe718ca2b84340fc8"},
+	{"visibility-exception/claim-materials/NON-RECEIPT-STATEMENT", 1, "33349071286c99c3ecbfe22307643831206b808ca37bf074fa238e96f44401a7"},
+	{"visibility-exception/claim-materials/LOSS-ESTIMATE", 1, "931e18bfeb80827658dbe0954a9d8c6497f8eaed92c8f3db383f4e459f7a771c"},
 }
 
 // Reference 指名一份参考配置的一个版本。

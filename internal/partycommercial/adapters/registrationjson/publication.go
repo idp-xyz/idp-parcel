@@ -323,9 +323,11 @@ type customerServiceRuleBodyDocument struct {
 
 // claimDeadlineDocument 是一条索赔期限：种类（封闭三值，镜像 pcdomain.ClaimDeadlineKind）× 起算事件引用 ×
 // 整数天 × 日历或时区引用。days 用普通整数而不是指针：零与缺席在这里同义——都不是一条算得出东西的
-// 期限，由 NewClaimDeadlineRule 拒。任何天数只在批文里出现，仓库不持有取值。
+// 期限，由 NewClaimDeadlineRule 拒。任何天数只在批文里出现，仓库不持有取值。claimKind 缺席即管全部索赔类型，只有首次索赔
+// 期限可以点名某一种（ClaimDeadlineRule.ForClaimKind）。算不算得出截止日不在批文上拦：已发布过的批文要能原样重放。
 type claimDeadlineDocument struct {
 	Kind       string `json:"kind"`
+	ClaimKind  string `json:"claimKind,omitempty"`
 	StartEvent string `json:"startEvent"`
 	Days       int    `json:"days"`
 	Calendar   string `json:"calendar"`
@@ -1142,6 +1144,15 @@ func customerServiceRuleBodyFrom(
 		rule, err := pcdomain.NewClaimDeadlineRule(kind, startEvent, deadline.Days, calendar)
 		if err != nil {
 			return nil, fmt.Errorf("期限 %s（%d 天）：%w", deadline.Kind, deadline.Days, err)
+		}
+		if deadline.ClaimKind != "" {
+			claimKind, err := pcdomain.NewClaimKindReference(deadline.ClaimKind)
+			if err != nil {
+				return nil, err
+			}
+			if rule, err = rule.ForClaimKind(claimKind); err != nil {
+				return nil, fmt.Errorf("期限 %s 点名索赔类型 %q：%w", deadline.Kind, deadline.ClaimKind, err)
+			}
 		}
 		deadlines = append(deadlines, rule)
 	}

@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/first-claim-start-events/DELIVERED",
+  "version": 1,
+  "title": "签收",
+  "note": "起算时刻取目标包裹当前有效的有效交付事实的发生时间；签收更正过的取更正后那一份，有几份的取最晚一份。没有签收的包裹（例如丢件）没有这个时刻。"
+}

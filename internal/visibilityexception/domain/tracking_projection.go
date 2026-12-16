@@ -127,13 +127,21 @@ func NewSourceFactKind(value string) (SourceFactKind, error) {
 }
 
 // 终局采用判断进投影时的两格事实类型。事实类型本是源上下文拥有的开放集合，本上下文
-// 不认其中任何一格；这两格例外：客户视图的终局一维只能来自 parcel-shipment 已采用的
+// 不认其中任何一格；终局这两格与下面起算时刻那三格例外：客户视图的终局一维只能来自 parcel-shipment 已采用的
 // 客户服务终局（CONTEXT），视图派生因此必须认得出「已采用」。PS 适配器翻译时写入、
 // 投影回答有没有终局时认读，同用这一处定义——各抄一份字面量，一边改名另一边就永远
 // 认不出终局，而没有任何东西会报。
 const (
 	FinalOutcomeAdoptedFactKind    = "final-outcome-adopted"
 	FinalOutcomeNotAdoptedFactKind = "final-outcome-not-adopted"
+)
+
+// 首次索赔期限的起算时刻要从已接受的事实里认出「签收」与「我方收到」（ClaimStartEvent），所以这三格事实类型也由本处定义、
+// 翻译它们的适配器同用，理由同上。
+const (
+	EffectiveDeliveryFactKind = "effective-delivery"
+	OffsitePickupFactKind     = "offsite-pickup"
+	NodeIntakeFactKind        = "node-intake"
 )
 
 // AcceptedSourceFactSpec 是一份已接受源事实引用所需的全部输入。

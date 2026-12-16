@@ -1,0 +1,6 @@
+{
+  "identifier": "visibility-exception/claim-materials/NON-RECEIPT-STATEMENT",
+  "version": 1,
+  "title": "收件人未收到货声明",
+  "note": "收件人签署的未收到货说明，用于丢失或签收有争议的包裹。只是候选，租户照样可以写自己的材料编码。"
+}

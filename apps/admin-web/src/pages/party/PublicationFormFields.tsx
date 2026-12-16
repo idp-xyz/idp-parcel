@@ -199,6 +199,7 @@ export function SearchableSelect({
   unknownNote,
   unknownLabel,
   ariaLabel,
+  emptyLabel = noneLabel,
 }: {
   options: readonly PickerOption[];
   value: string;
@@ -210,6 +211,8 @@ export function SearchableSelect({
   unknownNote?: string;
   /** 值本身不好读（对象与版本合成的键）时，那一项的整句显示；给了就压过括注。 */
   unknownLabel?: string;
+  /** 空值那一项的字。空着本身有意思的格（「全部类型」）给；不给就是「未选」。 */
+  emptyLabel?: string;
 }) {
   if (!usesSearchList(options.length)) {
     const known = options.some((option) => option.value === value);
@@ -221,7 +224,7 @@ export function SearchableSelect({
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
       >
-        <option value="">{noneLabel}</option>
+        <option value="">{emptyLabel}</option>
         {!known && value !== '' ? <option value={value}>{unknownLabel ?? unknownLabelOf(value, unknownNote)}</option> : null}
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -237,7 +240,7 @@ export function SearchableSelect({
       options={items.map((item) => ({ value: item.key, label: item.label }))}
       value={currentSearchKey(items, value)}
       onValueChange={(key) => onChange(valueOfSearchKey(items, key))}
-      placeholder={noneLabel}
+      placeholder={emptyLabel}
       searchPlaceholder="搜索名称或标识"
       emptyText="没有匹配的候选"
       disabled={disabled}

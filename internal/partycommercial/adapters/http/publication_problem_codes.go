@@ -35,6 +35,12 @@ const (
 	ProblemCodeChargedUndeclared = "CHARGED_UNDECLARED"
 	// ProblemCodeListEmptyOrDuplicate：清单为空，或同一原因出现了两条。没有参数。
 	ProblemCodeListEmptyOrDuplicate = "LIST_EMPTY_OR_DUPLICATE"
+	// ProblemCodeDeadlineStartEventNotOffered：起算事件不在这一种期限的候选里，系统折不出起算时刻。参数 `value`：收到的值。
+	ProblemCodeDeadlineStartEventNotOffered = "DEADLINE_START_EVENT_NOT_OFFERED"
+	// ProblemCodeDeadlineCalendarNotComputable：日历不是带时区的自然日，系统算不了日。参数 `value`：收到的值。
+	ProblemCodeDeadlineCalendarNotComputable = "DEADLINE_CALENDAR_NOT_COMPUTABLE"
+	// ProblemCodeDeadlineClaimKindNotAllowed：这一种期限不分索赔类型，不能点名某一种。参数 `value`：收到的值。
+	ProblemCodeDeadlineClaimKindNotAllowed = "DEADLINE_CLAIM_KIND_NOT_ALLOWED"
 )
 
 // codedProblem 是带问题码与参数的原因：Error() 仍是原话，errors.Is / As 照常穿过它。
