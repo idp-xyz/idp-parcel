@@ -62,7 +62,7 @@ test('第 5 步的判据按依赖排：合同之后是结算政策与客户服�
       ['接单规则包已登记', 'commercial-policies', false],
       ['每个在用的客户账户都已登记接单依据', 'party-contracts', false],
       ['至少一份供应商协议已发布', 'supplier-agreements', false],
-      ['每个在用的面单渠道服务产品都有生效的产品渠道设置', 'channel-product-catalog', false],
+      ['每个要出面单的服务产品版本都有产品渠道设置', 'channel-product-catalog', false],
       ['产品渠道设置中的每个渠道都有生效的账号使用授权', 'channel-product-catalog', false],
     ],
   );
@@ -72,7 +72,7 @@ test('登完规则包、还没给账户登接单依据时，第 5 步领去合�
   const checks = stepNumbered(5).checks.map((check) => ({
     page: check.page,
     optional: check.optional,
-    state: ['每个在用的客户账户都已登记接单依据', '至少一份供应商协议已发布', '每个在用的面单渠道服务产品都有生效的产品渠道设置'].includes(check.label) ? unmet : met,
+    state: ['每个在用的客户账户都已登记接单依据', '至少一份供应商协议已发布', '每个要出面单的服务产品版本都有产品渠道设置'].includes(check.label) ? unmet : met,
   }));
   equal(nextPageOf(checks, stepNumbered(5).pages[0]), 'party-contracts');
 });
@@ -116,7 +116,7 @@ test('空租户做完规则、还没签合同时，第 5 步先领去合同页�
       '接单规则包已登记',
       '每个在用的客户账户都已登记接单依据',
       '至少一份供应商协议已发布',
-      '每个在用的面单渠道服务产品都有生效的产品渠道设置',
+      '每个要出面单的服务产品版本都有产品渠道设置',
       '产品渠道设置中的每个渠道都有生效的账号使用授权',
     ].includes(check.label)
       ? unmet
@@ -386,7 +386,7 @@ test('同一服务产品两版同时在用要点名那一对；截止过、退�
   deepEqual(productOverlapVerdict([{ ...v1, effectiveEndsAt: '2026-12-05T00:00:00Z' }, { ...v2, effectiveStartsAt: '2026-11-15T00:00:00Z' }], now).met, true, '过去的重叠不再冲突');
 });
 
-test('交付条件只问网络服务产品；面单渠道产品要有生效且列了渠道的设置，渠道再逐个对授权与取数', () => {
+test('交付条件只问网络服务产品；要出面单的产品版本要有生效且列了渠道的设置，渠道再逐个对授权与取数', () => {
   const products = [
     { objectId: 'SYN-PROD-NET', version: 'v1', form: 'NETWORK_SERVICE' },
     { objectId: 'SYN-PROD-NET', version: 'v2', form: 'NETWORK_SERVICE', deliveryConditions: {} },
@@ -394,11 +394,13 @@ test('交付条件只问网络服务产品；面单渠道产品要有生效且�
   ];
   deepEqual(deliveryConditionVerdict(products), { met: false, fact: '缺：SYN-PROD-NET@v1' });
   const mappings = [
-    { productObjectId: 'SYN-PROD-LABEL', channels: ['SYN-CHANNEL-01', 'SYN-CHANNEL-02'], effectiveStartsAt: since },
-    { productObjectId: 'SYN-PROD-NET', channels: ['SYN-CHANNEL-03'], effectiveStartsAt: since, effectiveEndsAt: '2026-12-01T00:00:00Z' },
+    { productObjectId: 'SYN-PROD-LABEL', productVersionLabel: 'v1', channels: ['SYN-CHANNEL-01', 'SYN-CHANNEL-02'], effectiveStartsAt: since },
+    { productObjectId: 'SYN-PROD-NET', productVersionLabel: 'v2', channels: ['SYN-CHANNEL-03'], effectiveStartsAt: since, effectiveEndsAt: '2026-12-01T00:00:00Z' },
   ];
-  deepEqual(productChannelVerdict(products, mappings, now), { met: true, fact: '1 个面单渠道服务产品均已齐备' });
-  deepEqual(productChannelVerdict(products, [{ ...mappings[0], channels: [] }], now), { met: false, fact: '缺：SYN-PROD-LABEL' });
+  deepEqual(productChannelVerdict(products, mappings, now), { met: true, fact: '1 个要出面单的服务产品版本均已齐备' });
+  deepEqual(productChannelVerdict(products, [{ ...mappings[0], channels: [] }], now), { met: false, fact: '缺：SYN-PROD-LABEL@v1' });
+  const upcoming = { objectId: 'SYN-PROD-LABEL', version: 'v2', form: 'LABEL_CHANNEL_SERVICE', effectiveStartsAt: '2027-01-01T00:00:00Z' };
+  deepEqual(productChannelVerdict([...products, upcoming], mappings, now), { met: false, fact: '缺：SYN-PROD-LABEL@v2' }, '旧版设过不代新版');
   const uses = [
     { channel: 'SYN-CHANNEL-01', status: 'PUBLISHED', effectiveStartsAt: since },
     { channel: 'SYN-CHANNEL-02', status: 'REVOKED', effectiveStartsAt: since },

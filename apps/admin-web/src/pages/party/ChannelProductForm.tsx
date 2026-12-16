@@ -1,91 +1,101 @@
 import { useEffect, useState } from 'react';
-import { Button, Input } from '@idpxyz/ui-primitives';
-import { RegistrationAnswerNote, RegistrationPanel, type RegistrationPanelState } from '../../components/registration';
-import { primaryActionClass } from '../../components/primary-action';
-import { moduleInfoById } from '../../navigation';
-import { currentDisplayTimeZone } from '../moment';
-import {
-  channelProductOutcomeLabels,
-  commercialRegistrationEndpoints,
-  listBusinessParties,
-  listChannelProducts,
-  registerCommercial,
-} from './api';
+import { Input } from '@idpxyz/ui-primitives';
+import type { RegistrationPanelState } from '../../components/registration';
+import { currentDisplayTimeZone, wallTimeOf } from '../moment';
+import { channelProductOutcomeLabels, listBusinessParties, registerCommercial, type ChannelProductRecord } from './api';
+import { nextPartyCode } from './business-party-onboarding';
 import { Field, SearchableSelect, useLoaded } from './PublicationFormFields';
-import { WallTimeField, businessPartyPickerOptions } from './party-registration-fields';
-import { problemNote, registrationSnapshotHints, registrationTitles } from './presentation';
+import { WallTimeField, businessPartyPickerOptions, supplierPickerOptions } from './party-registration-fields';
 import {
   channelProductDirty,
+  channelProductDraftFromRecord,
   channelProductGaps,
+  channelProductIdPrefix,
+  channelProductOfferedAt,
   channelProductPayload,
   emptyChannelProductDraft,
-  nextChannelProductRevisionOf,
+  futureStartCaution,
   type ChannelProductDraft,
 } from './channel-product-form';
+import { RegisterFormFooter } from './RegisterFormFooter';
+import { everyChannelProduct } from './whole-register';
 
 /**
- * 「登记渠道产品」的逐格表单：本公司在哪家渠道服务方那里买的哪一项服务。映射与账号使用授权只收册上、在它们开始那一刻有效的
- * 渠道产品，择优只选此刻有效的，所以要先在这里登。按「更新」推进：同一个编号再登一笔、序号加一，旧的留在历史里；停用就是登下一笔并填上结束时间。
+ * 「登记渠道产品」与「修改」同一张表单：本公司在哪家渠道服务方那里买的哪一项服务。产品渠道设置与账号授权只收册上、在它们开始那一刻
+ * 有效的渠道产品，比价只选此刻有效的，所以要先在这里登。
  *
- * `start` 是从目录行「接着改」带来的草稿；给了就照它起表单。
+ * `editing` 是从目录行点「修改」带来的那一条，编号不能换。新登的编号撞上册上已有的就拦下：登记册按同一个编号接着往下记，不拦的话
+ * 想新登一个渠道，会无声地把别的渠道改掉。
  */
 export function ChannelProductForm({
-  start,
-  onRegistered,
+  editing,
+  onSaved,
   onUnsavedChange,
 }: {
-  start?: ChannelProductDraft;
-  onRegistered?: () => void;
+  editing?: ChannelProductRecord;
+  onSaved: (name: string) => void;
   onUnsavedChange?: (unsaved: boolean) => void;
 }) {
   const timeZone = currentDisplayTimeZone();
-  const [draft, setDraft] = useState<ChannelProductDraft>(() => start ?? emptyChannelProductDraft());
+  const [opened] = useState<ChannelProductDraft>(() =>
+    editing ? channelProductDraftFromRecord(editing, timeZone) : { ...emptyChannelProductDraft(), effectiveStartsAt: wallTimeOf(new Date(), timeZone) },
+  );
+  const [draft, setDraft] = useState<ChannelProductDraft>(opened);
   const [attempted, setAttempted] = useState(false);
   const [state, setState] = useState<RegistrationPanelState>({ kind: 'idle' });
-  const [snapshotUnsaved, setSnapshotUnsaved] = useState(false);
   const parties = useLoaded(listBusinessParties);
-  const productsAnswer = useLoaded(listChannelProducts);
-  const products = productsAnswer?.kind === 'outcome' ? productsAnswer.body.channelProducts : [];
+  const channelsAnswer = useLoaded(everyChannelProduct);
+  const channels = channelsAnswer?.kind === 'outcome' ? channelsAnswer.body : null;
   const patch = (change: Partial<ChannelProductDraft>) => setDraft((current) => ({ ...current, ...change }));
 
-  const dirty = channelProductDirty(draft) || snapshotUnsaved;
+  const dirty = channelProductDirty(draft, opened);
   useEffect(() => {
     onUnsavedChange?.(dirty);
   }, [dirty]);
 
-  // 更新序号由系统按册上最新一笔算，随请求送上去：登记册只收「最新一笔加一」，两个人同时改时后保存的那个会被拒掉。
-  const nextRevision = nextChannelProductRevisionOf(products, draft.channelProductId);
-  const sending = { ...draft, revision: String(nextRevision) };
+  // 不填编号就接着往下数一个；册没读到时数不出来，只能自己填。
+  const suggestedId = channels === null ? '' : nextPartyCode(channelProductIdPrefix, channels.map((row) => row.channelProductId));
+  const sending: ChannelProductDraft = editing ? draft : { ...draft, channelProductId: draft.channelProductId.trim() || suggestedId, revision: '1' };
+  const taken = editing ? undefined : channels?.find((row) => row.channelProductId === sending.channelProductId);
   const gaps = attempted ? channelProductGaps(sending, timeZone) : [];
   const problems: Record<string, string[]> = {};
   for (const gap of gaps) (problems[gap.path] ??= []).push(gap.text);
-  const partyOptions = parties?.kind === 'outcome' ? businessPartyPickerOptions(parties.body) : null;
+  if (taken) problems.channelProductId = [`这个编号已经给了「${taken.name}」。要改那一条，回列表点开它再点「修改」。`];
+  const gapCount = gaps.length + (attempted && taken ? 1 : 0);
 
   const submit = () => {
     setAttempted(true);
-    const payload = channelProductPayload(sending, timeZone);
+    const payload = taken ? null : channelProductPayload(sending, timeZone);
     if (payload === null) {
       setState({ kind: 'idle' });
       return;
     }
     setState({ kind: 'submitting' });
     void registerCommercial('channel-product', payload).then((answer) => {
-      setState({ kind: 'answered', answer });
       if (answer.kind === 'outcome' && (answer.body.outcome === 'REGISTERED' || answer.body.outcome === 'ALREADY_REGISTERED')) {
-        setDraft(emptyChannelProductDraft());
-        setAttempted(false);
-        onRegistered?.();
+        onSaved(sending.name.trim());
+        return;
       }
+      setState({ kind: 'answered', answer });
     });
   };
   const busy = state.kind === 'submitting';
+  const now = new Date();
+  const caution = futureStartCaution(
+    draft.effectiveStartsAt,
+    timeZone,
+    now,
+    { inForce: editing !== undefined && channelProductOfferedAt(editing, now) },
+    '这个渠道不参加比价',
+  );
 
   // 往来单位册读不到时退回手填编号：在不在册、停没停用由服务端判，读不到不等于没有。
-  const partyPicker = (path: 'provider' | 'carrier', label: string, value: string) =>
-    partyOptions === null ? (
+  const partyPicker = (path: 'provider' | 'carrier', label: string) => {
+    const options = parties?.kind === 'outcome' ? (path === 'provider' ? supplierPickerOptions(parties.body) : businessPartyPickerOptions(parties.body)) : null;
+    return options === null ? (
       <Input
         aria-label={label}
-        value={value}
+        value={draft[path]}
         disabled={busy}
         className="font-mono type-value"
         placeholder={parties === null ? '正在读往来单位…' : '往来单位读不到，先手填编号'}
@@ -93,34 +103,19 @@ export function ChannelProductForm({
       />
     ) : (
       <SearchableSelect
-        options={partyOptions}
-        value={value}
+        options={options}
+        value={draft[path]}
         disabled={busy}
         ariaLabel={label}
         unknownNote="往来单位册里没有这个编号"
         onChange={(next) => patch({ [path]: next })}
       />
     );
+  };
 
   return (
     <div className="flex-1 overflow-auto p-4">
       <div className="mx-auto flex max-w-3xl flex-col gap-4 rounded border border-idpxyz-border bg-idpxyz-bg p-4">
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="渠道产品编号 *" path="channelProductId" problems={problems}>
-            <Input
-              value={draft.channelProductId}
-              disabled={busy}
-              className="font-mono type-value"
-              placeholder="如 CH-US-USPS-GA"
-              onChange={(event) => patch({ channelProductId: event.target.value })}
-            />
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">由本公司起；面单、择优与映射各处都按这个编号指它。</span>
-          </Field>
-          <div className="self-end pb-1 type-body leading-5 text-idpxyz-breadcrumb">
-            {/* 第几次登记是系统按册上最新一笔数的，不摆成能改的格。 */}
-            {draft.channelProductId.trim() === '' ? null : nextRevision === 1 ? '新编号，保存即首次登记。' : `这个编号已登记过，保存会记为这个渠道产品的第 ${nextRevision} 次登记，之前的记录都保留。`}
-          </div>
-        </div>
         <Field label="名称 *" path="name" problems={problems}>
           <Input
             value={draft.name}
@@ -130,19 +125,17 @@ export function ChannelProductForm({
             onChange={(event) => patch({ name: event.target.value })}
           />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <Field label="渠道服务方 *" path="provider" problems={problems} as="div">
-            {partyPicker('provider', '渠道服务方 *', draft.provider)}
+            {partyPicker('provider', '渠道服务方 *')}
             <span className="mt-1 block type-body text-idpxyz-breadcrumb">
-              卖这项服务、开面单、开账单的那一方。经渠道商买的填渠道商；供应商协议的供应商要与它一致，择优才译得出依据。
+              卖这项服务、开面单、给我们开账单的那一方；经渠道商买的就选渠道商。要和它签有供应商协议，比价才算得出成本。
             </span>
           </Field>
           <Field label="标称承运商" path="carrier" problems={problems} as="div">
-            {partyPicker('carrier', '标称承运商', draft.carrier)}
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">实际送货的承运商，只供查看与筛选；与服务方是同一家或不想声明就留空。</span>
+            {partyPicker('carrier', '标称承运商')}
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">最后送货的那家，只供查看与筛选；和服务方是同一家就留空。</span>
           </Field>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
           <WallTimeField
             label="开始时间 *"
             path="effectiveStartsAt"
@@ -150,6 +143,7 @@ export function ChannelProductForm({
             value={draft.effectiveStartsAt}
             locked={busy}
             timeZone={timeZone}
+            note={caution ?? undefined}
             plain
             onChange={(value) => patch({ effectiveStartsAt: value })}
           />
@@ -160,50 +154,42 @@ export function ChannelProductForm({
             value={draft.effectiveEndsAt}
             locked={busy}
             timeZone={timeZone}
-            note="留空即长期有效；要停用这个渠道，登下一笔并填上结束时间。"
+            note={editing?.effectiveEndsAt ? '清空它就恢复长期有效。' : '留空即长期有效。'}
             plain
             onChange={(value) => patch({ effectiveEndsAt: value })}
           />
-        </div>
-        <Field label="来源单据 *" path="basis" problems={problems}>
-          <Input
-            value={draft.basis}
-            disabled={busy}
-            className="type-value"
-            placeholder="开通这个渠道的依据，如与服务方的开户确认单编号"
-            onChange={(event) => patch({ basis: event.target.value })}
-          />
-        </Field>
-
-        {gaps.length > 0 ? <p className="type-body text-idpxyz-danger">还有 {gaps.length} 处要改，见上面标红的格。</p> : null}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="default" className={primaryActionClass} disabled={busy} onClick={submit}>
-            {busy ? '登记中…' : '登记'}
-          </Button>
-          <RegistrationAnswerNote
-            state={state}
-            owner={moduleInfoById['channel-product-catalog'].owner}
-            outcomeLabels={channelProductOutcomeLabels}
-            problemNote={problemNote}
-          />
-        </div>
-        <p className="type-caption text-idpxyz-breadcrumb">按本地时刻（{timeZone}）填。登记后不能改这一笔；要调整，用同一个编号登下一笔。</p>
-
-        <details className="type-body text-idpxyz-textMuted">
-          <summary className="cursor-pointer select-none">高级：粘贴登记快照 JSON</summary>
-          <div className="mt-2">
-            <RegistrationPanel
-              moduleId="channel-product-catalog"
-              title={registrationTitles['channel-product']}
-              endpoint={`POST ${commercialRegistrationEndpoints['channel-product']}`}
-              snapshotHint={registrationSnapshotHints['channel-product']}
-              submit={(snapshot) => registerCommercial('channel-product', snapshot)}
-              outcomeLabels={channelProductOutcomeLabels}
-              problemNote={problemNote}
-              onUnsavedChange={setSnapshotUnsaved}
+          <Field label="来源单据 *" path="basis" problems={problems}>
+            <Input
+              value={draft.basis}
+              disabled={busy}
+              className="type-value"
+              placeholder={editing ? '这次改动所凭的单据编号' : '开通这个渠道所凭的单据编号，如开户确认单'}
+              onChange={(event) => patch({ basis: event.target.value })}
             />
-          </div>
-        </details>
+          </Field>
+          {editing ? null : (
+            <Field label="渠道产品编号" path="channelProductId" problems={problems}>
+              <Input
+                value={draft.channelProductId}
+                disabled={busy}
+                className="font-mono type-value"
+                placeholder={suggestedId || '如 CH-US-USPS-GA'}
+                onChange={(event) => patch({ channelProductId: event.target.value })}
+              />
+              <span className="mt-1 block type-body text-idpxyz-breadcrumb">
+                {suggestedId ? `不填就用 ${suggestedId}。` : ''}面单、比价与价格都按编号认它，登记后不能换。
+              </span>
+            </Field>
+          )}
+        </div>
+        <RegisterFormFooter
+          gapCount={gapCount}
+          state={state}
+          outcomeLabels={channelProductOutcomeLabels}
+          onSubmit={submit}
+          timeZone={timeZone}
+          note={editing ? `渠道产品编号 ${editing.channelProductId} 不变；改之前的内容留在版本历史里。` : '登记后随时可以修改，改之前的内容留在版本历史里。'}
+        />
       </div>
     </div>
   );

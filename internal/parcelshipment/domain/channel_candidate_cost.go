@@ -128,6 +128,9 @@ func compareFractionDigits(left, right string) int {
 // 格的即时处置都是「出局」——但提供方 CONTEXT 明写「四者不得互相替代」，且它们的续办完全
 // 不同：`待判断`去补事实，`不可计价`换渠道，`冲突`等治理裁决，`未形成`重试。票 `14` 的
 // 落选留痕要答的正是这个，压成一格就答不出。
+//
+// 另有三格不来自评价：候选此刻本就不能用（渠道已停用、账号使用授权或供应商协议不在用），择优在取成本之前就让它出局，
+// 没有算过它的价。它们与前四格同在「这个候选为什么没参选」这一格里，是因为决定记录、答复与清单只有一处说出局因由。
 type ChannelCostUnavailability uint8
 
 const (
@@ -144,6 +147,13 @@ const (
 	// ChannelCostNotFormed 对应提供方的`未形成`：请求不合法或计算没能完成。它是技术
 	// 或结构失败，不是业务结论，续办是重试。
 	ChannelCostNotFormed
+	// ChannelNotOffered 说这个渠道产品在择优那一刻没有在供（已停用，或还没开始）。
+	ChannelNotOffered
+	// ChannelAccountUseNotInForce 说这个候选登记的账号使用授权在择优那一刻用不了：持有人已撤销，或有效期没盖住。
+	ChannelAccountUseNotInForce
+	// ChannelAgreementNotInForce 说这个候选登记的供应商协议在择优那一刻不支持新的采购：一版在用的都没有，或锁定的那一版
+	// 已收尾、已终止、还没生效。
+	ChannelAgreementNotInForce
 )
 
 func (grade ChannelCostUnavailability) String() string {
@@ -156,6 +166,12 @@ func (grade ChannelCostUnavailability) String() string {
 		return "CONFLICT"
 	case ChannelCostNotFormed:
 		return "NOT_FORMED"
+	case ChannelNotOffered:
+		return "CHANNEL_NOT_OFFERED"
+	case ChannelAccountUseNotInForce:
+		return "ACCOUNT_USE_NOT_IN_FORCE"
+	case ChannelAgreementNotInForce:
+		return "AGREEMENT_NOT_IN_FORCE"
 	default:
 		return ""
 	}

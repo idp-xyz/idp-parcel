@@ -71,6 +71,18 @@ func TestChannelAccountUseCatalogueListsTheLatestRevisionOfEachAuthorization(t *
 		t.Fatalf("未撤销的那一笔 = %#v", rows[1])
 	}
 
+	// 修订链把两笔都交回、旧的在前：撤销只是链上的后一笔，前一笔照旧是当时有效的样子。
+	revisions, err := catalogue.ListChannelAccountUseRevisions(t.Context(), pcTenant(t, "tenant-1"), pcValue(t, domain.NewChannelAccountUseAuthorizationID, "cauth-1"))
+	if err != nil {
+		t.Fatalf("修订链：%v", err)
+	}
+	if len(revisions) != 2 || revisions[0].Revision != 1 || revisions[0].Status != "PUBLISHED" || revisions[0].HasRevocation || revisions[1] != revokedRow {
+		t.Fatalf("修订链 = %#v", revisions)
+	}
+	if absent, err := catalogue.ListChannelAccountUseRevisions(t.Context(), pcTenant(t, "tenant-2"), pcValue(t, domain.NewChannelAccountUseAuthorizationID, "cauth-1")); err != nil || len(absent) != 0 {
+		t.Fatalf("别的租户读到了修订链：%#v %v", absent, err)
+	}
+
 	for label, values := range map[string]url.Values{
 		"按账号":     {"accountId": {"ACCT-2"}},
 		"按被授权人":   {"granteeId": {"operator-2"}},

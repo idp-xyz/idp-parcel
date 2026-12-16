@@ -8,7 +8,7 @@ import { listPriceCards } from '../pricing/api';
 import { priceCardListConditions } from '../pricing/price-card-list';
 import { listChannelSelectionSourcings, type ChannelCandidateSourcingRecord, type ChannelSelectionSourcingRecord } from './api';
 
-/** 列表上的一格：怎么说，与它是不是锁着一版已不在用的（择优会停下或带着待判断参选的地方）。 */
+/** 列表上的一格：怎么说，与它是不是锁着一版已不在用的（这个候选出局或带着待判断参选的地方）。 */
 export interface PinCell {
   text: string;
   stale: boolean;
@@ -19,7 +19,7 @@ export function agreementPin(candidate: ChannelCandidateSourcingRecord, closed: 
   if (!candidate.agreementVersion) return { text: `${candidate.agreement}（随协议换版）`, stale: false };
   const pinned = `${candidate.agreement}@${candidate.agreementVersion}`;
   return closed.has(pinned)
-    ? { text: `${pinned}（锁定 · 这一版已不在用，择优会停在这里）`, stale: true }
+    ? { text: `${pinned}（锁定 · 这一版已不在用，这个渠道不参加比价）`, stale: true }
     : { text: `${pinned}（锁定）`, stale: false };
 }
 
@@ -63,7 +63,7 @@ export async function loadSourcingsPinning(
 
 /**
  * 已不在用的那几版协议，按 `协议@版本`：已退役、已过期、被替代，或截止点已过、区间已到头。目录没列到的版本不在其中：不知道就不标。
- * 「在用」照服务端答的状态加截止回显判，同 version-groups.ts；择优那一刻是否真的停下仍以服务端为准。
+ * 「在用」照服务端答的状态加截止回显判，同 version-groups.ts；择优那一刻是否真的出局仍以服务端为准。
  */
 export function closedAgreementVersions(records: readonly SupplierAgreementRecord[], now: Date): Set<string> {
   const at = now.getTime();

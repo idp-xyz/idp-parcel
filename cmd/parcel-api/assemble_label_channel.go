@@ -197,14 +197,6 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: channel selection decision identities: %w", err)
 	}
-	selection := shipmentapp.NewSelectChannelCandidateHandler(shipmentapp.SelectChannelCandidateDeps{
-		Assembly:    assembly,
-		Costs:       costs,
-		Decisions:   decisions,
-		DecisionIDs: decisionIDs,
-		Clock:       clock,
-		Rulings:     rulings,
-	})
 
 	// 票 29 的翻译器：五个 PC 读口必装（构造期拒 nil，票 lc/35 收 lc/29 评审那条）。账号使用授权与供应商协议按缝。
 	// 接受时解析回指直接装接受决定读口，不留缝。
@@ -244,6 +236,16 @@ func buildLabelChannelOrchestrationWith(db *bentopg.DB, seams labelChannelSeams)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: channel selection basis translator: %w", err)
 	}
+	// 择优先问这只翻译器哪几个候选此刻本就不能用，再去取成本：能不能用与译依据时核的是同一套读口、同一套判据。
+	selection := shipmentapp.NewSelectChannelCandidateHandler(shipmentapp.SelectChannelCandidateDeps{
+		Assembly:    assembly,
+		Costs:       costs,
+		Usability:   basisTranslator,
+		Decisions:   decisions,
+		DecisionIDs: decisionIDs,
+		Clock:       clock,
+		Rulings:     rulings,
+	})
 	var translator shipmentports.ChannelSelectionBasisTranslator = basisTranslator
 	if seams.Translator != nil {
 		translator = seams.Translator

@@ -53,7 +53,6 @@ func channelUseFixture(
 		pcValue(t, domain.NewChannelProductReference, "CH-SG-POST"),
 		pcValue(t, domain.NewCommercialScopeReference, "scope-a"),
 		interval,
-		domain.ChannelAccountTechnicallyAvailable,
 		domain.ChannelAccountBusinessAuthorized,
 		channelUseStartsAt,
 	)

@@ -10,8 +10,8 @@ import (
 
 // Covers: `AT-PC-009`「渠道账号技术可用但无业务授权 → 不发布账号使用授权」。
 //
-// 技术可达与业务授权分轴（ADR-0039）：前者成立不能顶替后者；字段不全是另一格错误。
-func TestTechnicallyAvailableAccountDoesNotPublishWithoutBusinessAuthorization(t *testing.T) {
+// 发布门只问业务授权：连得通与否不是它的入参，所以没有哪种答法能拿通道可达顶替持有人同意；字段不全是另一格错误。
+func TestAnAccountUseIsNotPublishedWithoutBusinessAuthorization(t *testing.T) {
 	account := commercialValue(t, domain.NewChannelAccountID, "channel-acct-1")
 	grantor := commercialValue(t, domain.NewPartyID, "holder-1")
 	grantee := commercialValue(t, domain.NewPartyID, "operator-1")
@@ -20,10 +20,9 @@ func TestTechnicallyAvailableAccountDoesNotPublishWithoutBusinessAuthorization(t
 	interval := mustInterval(t)
 	publishedAt := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
 
-	t.Run("technically available but business unauthorized refuses publication", func(t *testing.T) {
+	t.Run("business unauthorized refuses publication", func(t *testing.T) {
 		published, err := domain.PublishChannelAccountUseAuthorization(
 			account, grantor, grantee, channel, scope, interval,
-			domain.ChannelAccountTechnicallyAvailable,
 			domain.ChannelAccountBusinessUnauthorized,
 			publishedAt,
 		)
@@ -41,7 +40,6 @@ func TestTechnicallyAvailableAccountDoesNotPublishWithoutBusinessAuthorization(t
 	t.Run("unanswered business standing is unauthorized", func(t *testing.T) {
 		_, err := domain.PublishChannelAccountUseAuthorization(
 			account, grantor, grantee, channel, scope, interval,
-			domain.ChannelAccountTechnicallyAvailable,
 			domain.ChannelAccountBusinessStandingInvalid,
 			publishedAt,
 		)
@@ -50,10 +48,9 @@ func TestTechnicallyAvailableAccountDoesNotPublishWithoutBusinessAuthorization(t
 		}
 	})
 
-	t.Run("business authorized may publish even when also technically available", func(t *testing.T) {
+	t.Run("business authorized publishes", func(t *testing.T) {
 		published, err := domain.PublishChannelAccountUseAuthorization(
 			account, grantor, grantee, channel, scope, interval,
-			domain.ChannelAccountTechnicallyAvailable,
 			domain.ChannelAccountBusinessAuthorized,
 			publishedAt,
 		)
@@ -71,7 +68,6 @@ func TestTechnicallyAvailableAccountDoesNotPublishWithoutBusinessAuthorization(t
 	t.Run("incomplete fields stay distinct from business unauthorized", func(t *testing.T) {
 		_, err := domain.PublishChannelAccountUseAuthorization(
 			domain.ChannelAccountID{}, grantor, grantee, channel, scope, interval,
-			domain.ChannelAccountTechnicallyAvailable,
 			domain.ChannelAccountBusinessAuthorized,
 			publishedAt,
 		)
@@ -95,7 +91,6 @@ func TestTechnicallyAvailableAccountDoesNotPublishWithoutBusinessAuthorization(t
 		}
 		_, err = domain.PublishChannelAccountUseAuthorization(
 			account, grantor, grantee, channel, scope, interval,
-			domain.ChannelAccountTechnicallyAvailable,
 			domain.ChannelAccountBusinessUnauthorized,
 			publishedAt,
 		)
@@ -182,7 +177,6 @@ func publishedChannelAccountUse(t *testing.T) domain.ChannelAccountUseAuthorizat
 		commercialValue(t, domain.NewChannelProductReference, "channel-product-1"),
 		commercialValue(t, domain.NewCommercialScopeReference, "scope-a"),
 		mustInterval(t),
-		domain.ChannelAccountTechnicallyAvailable,
 		domain.ChannelAccountBusinessAuthorized,
 		time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
 	)

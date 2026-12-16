@@ -44,6 +44,56 @@ func TestASucceedingRevisionCannotSwapThePartiesItClaimsToContinue(t *testing.T)
 		}
 	})
 
+	t.Run("a revoked authorization has no successor", func(t *testing.T) {
+		revoked, err := first.Authorization().Revoke(basis, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatalf("revoke: %v", err)
+		}
+		second, err := first.Succeed(revoked)
+		if err != nil {
+			t.Fatalf("succeed: %v", err)
+		}
+		// 在撤销之上再登一笔已发布的修订，收回的授权就被放了出来，取最新修订的下游只看得见「有效」。
+		if _, err := second.Succeed(first.Authorization()); !errors.Is(err, domain.ErrChannelAccountUseRevokedHasNoSuccessor) {
+			t.Fatalf("error = %v, want ErrChannelAccountUseRevokedHasNoSuccessor；撤销过的授权又活了", err)
+		}
+	})
+
+	t.Run("only the effective interval may change", func(t *testing.T) {
+		prior := first.Authorization()
+		interval, err := domain.NewEffectiveInterval(prior.Effective().StartsAt(), time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatalf("interval: %v", err)
+		}
+		republish := func(channel domain.ChannelProductReference, scope domain.CommercialScopeReference) domain.ChannelAccountUseAuthorization {
+			t.Helper()
+			next, err := domain.PublishChannelAccountUseAuthorization(prior.Account(), prior.Grantor(), prior.Grantee(), channel, scope, interval,
+				domain.ChannelAccountBusinessAuthorized, time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC))
+			if err != nil {
+				t.Fatalf("republish: %v", err)
+			}
+			return next
+		}
+		extended, err := first.Succeed(republish(prior.Channel(), prior.Scope()))
+		if err != nil || extended.Revision() != 2 || extended.Authorization().Effective() != interval {
+			t.Fatalf("改有效期 = (%+v, %v)，want 修订 2 带新区间", extended, err)
+		}
+		for name, next := range map[string]domain.ChannelAccountUseAuthorization{
+			"换渠道产品": republish(commercialValue(t, domain.NewChannelProductReference, "channel-elsewhere"), prior.Scope()),
+			"换业务范围": republish(prior.Channel(), commercialValue(t, domain.NewCommercialScopeReference, "scope-elsewhere")),
+		} {
+			if _, err := first.Succeed(next); !errors.Is(err, domain.ErrChannelAccountUseTermsChanged) {
+				t.Fatalf("%s：error = %v, want ErrChannelAccountUseTermsChanged", name, err)
+			}
+		}
+	})
+
+	t.Run("a revocation cannot predate the grant", func(t *testing.T) {
+		if _, err := first.Authorization().Revoke(basis, first.Authorization().PublishedAt().Add(-time.Second)); !errors.Is(err, domain.ErrInvalidChannelAccountUseAuthorization) {
+			t.Fatalf("error = %v, want ErrInvalidChannelAccountUseAuthorization", err)
+		}
+	})
+
 	t.Run("a revision that swaps the grantee is refused", func(t *testing.T) {
 		stranger, err := domain.PublishChannelAccountUseAuthorization(
 			first.Authorization().Account(),
@@ -52,7 +102,6 @@ func TestASucceedingRevisionCannotSwapThePartiesItClaimsToContinue(t *testing.T)
 			first.Authorization().Channel(),
 			first.Authorization().Scope(),
 			first.Authorization().Effective(),
-			domain.ChannelAccountTechnicallyAvailable,
 			domain.ChannelAccountBusinessAuthorized,
 			time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
 		)
@@ -72,7 +121,6 @@ func TestASucceedingRevisionCannotSwapThePartiesItClaimsToContinue(t *testing.T)
 			first.Authorization().Channel(),
 			first.Authorization().Scope(),
 			first.Authorization().Effective(),
-			domain.ChannelAccountTechnicallyAvailable,
 			domain.ChannelAccountBusinessAuthorized,
 			time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
 		)

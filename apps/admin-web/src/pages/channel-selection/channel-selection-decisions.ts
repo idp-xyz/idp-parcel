@@ -37,10 +37,14 @@ export const conclusionLabels: Record<string, string> = {
 
 /**
  * 出局因由四格(domain ChannelCostUnavailability),一一对应 parcel-pricing 四种非完成结果。四格续办各不相同,页面不把它们
- * 折成一句「不可计价」:屏上先说出了什么事,再说去哪里做什么(exclusionAdvice)。账号使用授权、供应商协议与客户渠道约束
- * 不在这里——前两样在选出之后才核,停下时答的是停因码;约束在装配候选时就把不许的渠道筛掉了,它们不进候选。
+ * 折成一句「不可计价」:屏上先说出了什么事,再说去哪里做什么(exclusionAdvice)。渠道停用、授权失效、协议不在用三格
+ * 在比价之前就出局,没有价可看。登记配错的(授权给了别的公司、协议对不上服务方)不在这里——选出之后核到才停,答的是停因码;
+ * 客户渠道约束在装配候选时就把不许的渠道筛掉了,它们不进候选。
  */
 export const exclusionLabels: Record<string, string> = {
+  CHANNEL_NOT_OFFERED: '渠道已停用,或还没到它的开始时间',
+  ACCOUNT_USE_NOT_IN_FORCE: '账号授权用不了:已撤销,或不在有效期里',
+  AGREEMENT_NOT_IN_FORCE: '供应商协议没有在用的版本:已到期、已收尾,或还没生效',
   PENDING_EVIDENCE: '没有可用的采购价卡:取数登记里没给这个渠道指价卡,或指的那张此刻一版都不在用',
   RATECARD_EXCLUSION: '价卡不收这一件:超重、超尺寸或目的地不在这张卡的范围里',
   CONFLICT: '价卡有两版同时在用:旧版没收尾,新版就生效了,系统不替人挑',
@@ -49,6 +53,9 @@ export const exclusionLabels: Record<string, string> = {
 
 /** 出局因由逐格的续办:去哪一页、做什么。未收录的格不给建议,只照原名示出。 */
 export const exclusionAdvice: Record<string, string> = {
+  CHANNEL_NOT_OFFERED: '要接着用,到「渠道产品」改它的有效期;不用了,到「登记取数」把它从候选里去掉',
+  ACCOUNT_USE_NOT_IN_FORCE: '到「渠道产品 › 账号使用授权」改有效期;撤销过的另登一笔,再到「登记取数」改指新的那一笔',
+  AGREEMENT_NOT_IN_FORCE: '到「供应商协议」签新版本;取数锁定了旧版的,到「登记取数」改成随协议换版',
   PENDING_EVIDENCE: '到「价格表」登这个渠道的采购价卡,或在本页「登记取数」给它指一张在用的卡,再重新出面单',
   RATECARD_EXCLUSION: '这张卡不收这件货,换渠道:在出面单那里改用「建立(手工指名渠道)」,或在「登记取数」加一个收得下它的候选',
   CONFLICT: '到「价格表」把旧的那一版收尾(价格表 › 后继截止),再重新出面单',

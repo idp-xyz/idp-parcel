@@ -12,8 +12,8 @@ import (
 // channelAccountUseDocument 是使用授权登记口的在线载荷（ADR-0093）。本族没有受控 CLI，载荷只此一份；形状照本包在线口
 // 的惯例，tenantId 一格只为拒而存在（理由在 partyIdentityBatchDocument.TenantID）。
 //
-// 技术存续与业务存续两格是发布当时的答复（application.RegisterChannelAccountUseCommand 注释）：缺席译成未答，由领域的
-// 发布门判——「没人问过通道」与「问过且不通」要分得开，所以这里不替缺席补任何一格；集外取值拒收不吸收。
+// 业务存续是发布当时的答复（application.RegisterChannelAccountUseCommand 注释）：缺席译成未答，由领域的发布门判，这里不替
+// 缺席补；集外取值拒收不吸收。
 type channelAccountUseDocument struct {
 	TenantID          json.RawMessage `json:"tenantId"`
 	AuthorizationID   string          `json:"authorizationId"`
@@ -25,7 +25,6 @@ type channelAccountUseDocument struct {
 	Scope             string          `json:"scope"`
 	EffectiveStartsAt time.Time       `json:"effectiveStartsAt"`
 	EffectiveEndsAt   *time.Time      `json:"effectiveEndsAt"`
-	TechnicalStanding string          `json:"technicalStanding"`
 	BusinessStanding  string          `json:"businessStanding"`
 	PublishedAt       time.Time       `json:"publishedAt"`
 }
@@ -64,10 +63,6 @@ func (document channelAccountUseDocument) command(tenant domain.TenantID) (appli
 	if err != nil {
 		return none, err
 	}
-	technical, err := technicalStandingFromName(document.TechnicalStanding)
-	if err != nil {
-		return none, err
-	}
 	business, err := businessStandingFromName(document.BusinessStanding)
 	if err != nil {
 		return none, err
@@ -82,7 +77,6 @@ func (document channelAccountUseDocument) command(tenant domain.TenantID) (appli
 		Channel:     channel,
 		Scope:       scope,
 		Effective:   effective,
-		Technical:   technical,
 		Business:    business,
 		PublishedAt: document.PublishedAt,
 	}, nil
@@ -108,19 +102,6 @@ func (document channelAccountUseRevocationDocument) command(tenant domain.Tenant
 		return none, err
 	}
 	return application.RevokeChannelAccountUseCommand{Tenant: tenant, ID: id, Basis: basis, RevokedAt: document.RevokedAt}, nil
-}
-
-// technicalStandingFromName 是 domain.ChannelAccountTechnicalStanding 封闭集的名称镜像；空串即未答。
-func technicalStandingFromName(raw string) (domain.ChannelAccountTechnicalStanding, error) {
-	switch raw {
-	case "":
-		return domain.ChannelAccountTechnicalStandingInvalid, nil
-	case domain.ChannelAccountTechnicallyAvailable.String():
-		return domain.ChannelAccountTechnicallyAvailable, nil
-	case domain.ChannelAccountTechnicallyUnavailable.String():
-		return domain.ChannelAccountTechnicallyUnavailable, nil
-	}
-	return domain.ChannelAccountTechnicalStandingInvalid, fmt.Errorf("unknown technical standing %q", raw)
 }
 
 // businessStandingFromName 是 domain.ChannelAccountBusinessStanding 封闭集的名称镜像；空串即未答。

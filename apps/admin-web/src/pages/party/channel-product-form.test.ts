@@ -1,15 +1,18 @@
 import { test } from 'node:test';
-import { deepEqual, equal } from 'node:assert/strict';
+import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { ChannelProductRecord } from './api';
 import {
+  channelProductDeactivation,
   channelProductDirty,
   channelProductDraftFromRecord,
   channelProductGaps,
   channelProductOfferedAt,
   channelProductOptionsOf,
   channelProductPayload,
+  channelStartProblem,
   emptyChannelProductDraft,
-  nextChannelProductRevisionOf,
+  futureStartCaution,
+  startNotBeforeChannel,
   type ChannelProductDraft,
 } from './channel-product-form';
 
@@ -87,10 +90,52 @@ test('接着改一条：内容照最新一笔带出、序号取下一笔、依�
   });
 });
 
-test('更新序号的建议：册上最新一笔加一，没有就是 1', () => {
-  const register = [record('SYN-CH-A', 1), record('SYN-CH-A', 3), record('SYN-CH-B', 7)];
-  equal(nextChannelProductRevisionOf(register, ' SYN-CH-A '), 4);
-  equal(nextChannelProductRevisionOf(register, 'SYN-CH-NEW'), 1);
+test('停用：最新一笔原样带上结束时间与这次的依据，序号取下一笔', () => {
+  const current = record('SYN-CH-A', 2, { carrierPartyId: 'SYN-PARTY-CARRIER-01' });
+  deepEqual(channelProductDeactivation(current, { endsAt: '2026-03-01T00:00:00', basis: 'SYN-STOP-01' }, zone), {
+    problem: null,
+    payload: {
+      channelProducts: [
+        {
+          channelProductId: 'SYN-CH-A',
+          revision: 3,
+          name: '合成渠道 A',
+          provider: 'SYN-PARTY-PROVIDER-01',
+          carrier: 'SYN-PARTY-CARRIER-01',
+          basis: 'SYN-STOP-01',
+          effectiveStartsAt: '2026-01-03T16:00:00Z',
+          effectiveEndsAt: '2026-02-28T16:00:00Z',
+        },
+      ],
+    },
+  });
+  for (const draft of [
+    { endsAt: '', basis: 'SYN-STOP-01' },
+    { endsAt: '2026-03-01T00:00:00', basis: ' ' },
+    { endsAt: '2026-01-01T00:00:00', basis: 'SYN-STOP-01' },
+  ]) {
+    const answer = channelProductDeactivation(current, draft, zone);
+    equal(answer.payload, null);
+    ok(answer.problem);
+  }
+});
+
+test('正在用的改成以后才开始要提醒；还没开始用的、开始时间没往后挪的不提', () => {
+  const now = new Date('2026-03-01T00:00:00Z');
+  ok(futureStartCaution('2026-04-01T00:00:00', zone, now, { inForce: true }, '这个渠道不参加比价')?.includes('之前这个渠道不参加比价'));
+  equal(futureStartCaution('2026-04-01T00:00:00', zone, now, { inForce: false }, '这个渠道不参加比价'), null);
+  equal(futureStartCaution('2026-01-04T00:00:00', zone, now, { inForce: true }, '这个渠道不参加比价'), null);
+});
+
+test('别的册开始那一刻渠道要在用：早了说从何时起，晚了说已停用；选进更晚的渠道时开始时间跟着挪', () => {
+  const channel = record('SYN-CH-A', 1, { effectiveStartsAt: '2026-03-01T00:00:00Z', effectiveEndsAt: '2026-06-01T00:00:00Z' });
+  ok(channelStartProblem(channel, '2026-01-04T00:00:00', zone)?.includes('才开始用'));
+  ok(channelStartProblem(channel, '2026-06-01T08:00:00', zone)?.includes('已经停用'));
+  equal(channelStartProblem(channel, '2026-03-01T08:00:00', zone), null, '恰好从它开始那一刻起可以');
+  equal(channelStartProblem(channel, '', zone), null, '没填好的由那一格自己报');
+  equal(startNotBeforeChannel('2026-01-04T00:00:00', channel, zone), '2026-03-01T08:00:00');
+  equal(startNotBeforeChannel('2026-04-01T00:00:00', channel, zone), '2026-04-01T00:00:00');
+  equal(startNotBeforeChannel('2026-01-04T00:00:00', undefined, zone), '2026-01-04T00:00:00', '册上没有的渠道不挪');
 });
 
 test('候选显名称、编号与服务方名称；不在用的括注出来，不筛掉', () => {
@@ -108,13 +153,16 @@ test('候选显名称、编号与服务方名称；不在用的括注出来，�
   deepEqual(options, [
     { value: 'SYN-CH-A', label: '合成渠道 A · SYN-CH-A · 服务方 合成渠道商' },
     { value: 'SYN-CH-B', label: '合成渠道 A · SYN-CH-B · 服务方 SYN-PARTY-UNKNOWN（已停用）' },
-    { value: 'SYN-CH-C', label: '合成渠道 A · SYN-CH-C · 服务方 合成渠道商（还没开始）' },
+    { value: 'SYN-CH-C', label: '合成渠道 A · SYN-CH-C · 服务方 合成渠道商（未生效）' },
   ]);
   equal(channelProductOfferedAt({ effectiveStartsAt: '2026-01-01T00:00:00Z', effectiveEndsAt: '2026-03-01T00:00:00Z' }, at), false);
 });
 
-test('有没提交的输入：空表单不算，光有序号不算，动过别的格算', () => {
-  equal(channelProductDirty(emptyChannelProductDraft()), false);
-  equal(channelProductDirty({ ...emptyChannelProductDraft(), revision: '1' }), false);
-  equal(channelProductDirty({ ...emptyChannelProductDraft(), provider: 'SYN-PARTY-PROVIDER-01' }), true);
+test('动过没有对着打开时那一份比：代填的开始时间与带出来的原内容都不算', () => {
+  const opened = { ...emptyChannelProductDraft(), effectiveStartsAt: '2026-03-01T00:00:00' };
+  equal(channelProductDirty(opened, opened), false);
+  equal(channelProductDirty({ ...opened, provider: 'SYN-PARTY-PROVIDER-01' }, opened), true);
+  const editing = channelProductDraftFromRecord(record('SYN-CH-A', 2), zone);
+  equal(channelProductDirty(editing, editing), false);
+  equal(channelProductDirty({ ...editing, name: '改过的名称' }, editing), true);
 });

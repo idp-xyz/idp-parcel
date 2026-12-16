@@ -186,6 +186,36 @@ func TestAChannelSelectionDecisionRoundTripsThroughPostgres(t *testing.T) {
 }
 
 // Covers: 只追加的幂等——同一条决定重放答`已登记`，不撞键、不覆盖；库里仍只有一条。
+// Covers: 领域认的每一种出局因由，库上都收得下、读得回。封闭集在领域、库 CHECK 与读回三处各写一遍，漏改一处的表现是
+// 一次正常的择优记不下决定，面单随之建不起来。
+func TestEveryExclusionReasonRoundTripsThroughPostgres(t *testing.T) {
+	registry, transactor, _ := newChannelSelectionDecisions(t)
+	ctx := t.Context()
+	subject := selectionSubjectFixture(t, "scope-a", "mapping-1")
+
+	var costs []domain.ChannelCandidateCost
+	grades := map[string]domain.ChannelCostUnavailability{}
+	for grade := domain.ChannelCostUnavailabilityInvalid + 1; grade.String() != ""; grade++ {
+		id := "cand-" + grade.String()
+		grades[id] = grade
+		costs = append(costs, unpriceableCandidateFixture(t, id, grade))
+	}
+	if len(grades) != 7 {
+		t.Fatalf("领域认 %d 种因由，want 7；加了一种要同笔改库上的 CHECK", len(grades))
+	}
+	mustAppendDecision(t, transactor, ctx, registry, decisionFixture(t, "decision-all", "tenant-1", subject, selectionDecidedAt, costs...))
+
+	history, err := registry.ListBySubject(ctx, mustBuild(t, domain.NewTenantID, "tenant-1"), subject)
+	if err != nil || len(history) != 1 {
+		t.Fatalf("读回：%d 条 %v", len(history), err)
+	}
+	for _, result := range history[0].Results() {
+		if exclusion, present := result.Exclusion(); !present || exclusion != grades[result.Candidate().String()] {
+			t.Fatalf("%s 读回的因由 = %s", result.Candidate(), exclusion)
+		}
+	}
+}
+
 func TestReplayingTheSameDecisionAnswersAlreadyRecorded(t *testing.T) {
 	registry, transactor, _ := newChannelSelectionDecisions(t)
 	ctx := t.Context()

@@ -442,7 +442,7 @@ export const registrationTitles: Record<CommercialRegistrationKind, string> = {
 // 「一次一项，不是整批」要说：把受控 CLI 的整批粘进来会被拒，而拒绝理由只说形状不对，看不出自己多包了一层。
 //
 // 「不要带 tenantId」只给在线口已放行的那几签：身份族的隔离 Intake（`refuseSelfReportedTenant`）对载荷里的
-// tenantId 键在场即拒、含 null——租户由接入渠道填入，不采信自报（ADR-0100 决定二）。发布口与产品渠道族那几签的
+// tenantId 键在场即拒、含 null——租户由接入渠道填入，不采信自报（ADR-0100 决定二）。发布口与服务形态那两签的
 // 提示句照批文形状说，等那几口放行时随其票改。
 const tenantGridFilledByChannel = '不要带 tenantId：租户由你的登录身份决定，带了（含 null）会被拒。';
 
@@ -454,6 +454,12 @@ function snapshotHint(fields: string, options?: { tenantGridFilledByChannel: tru
   );
 }
 
+/** 渠道产品页的四类登记只有逐格填这一条路，不收粘贴的 JSON，也就没有形状要提示。 */
+type SnapshotRegistrationKind = Exclude<
+  CommercialRegistrationKind,
+  'product-channel-mapping' | 'channel-product' | 'channel-account-use' | 'channel-account-use-revocation'
+>;
+
 /**
  * 各类登记快照的形状提示。逐类把键名与封闭集词列出来：未知键一律被译装拒绝（打错的键
  * 静默丢弃会让操作员以为登进去的比实际多），而封闭集里的词打错在类名上看不出来。
@@ -462,7 +468,7 @@ function snapshotHint(fields: string, options?: { tenantGridFilledByChannel: tru
  * deactivation 那一签形成新修订。这句写进提示，是因为读面上「最新登记修订」那一格最
  * 容易被读成「改这一行」。
  */
-export const registrationSnapshotHints: Record<CommercialRegistrationKind, string> = {
+export const registrationSnapshotHints: Record<SnapshotRegistrationKind, string> = {
   publication: snapshotHint(
     '一项的键：tenantId、kind、objectId、version、scope、contentDigest、effectiveStartsAt、' +
       'approval{reference,source,approvedAt}、approvalRoleStanding，可选 effectiveEndsAt、references、declarations。' +
@@ -532,30 +538,6 @@ export const registrationSnapshotHints: Record<CommercialRegistrationKind, strin
     '不要带 tenantId：租户由登录身份决定。forms 数组里一项的键：productId、version、form，外加整批的 scope。' +
       'form 只能取 NETWORK_SERVICE（网络服务产品）或 LABEL_CHANNEL_SERVICE（面单渠道服务）。' +
       '所指的产品版本必须已发布且已生效：挂在未生效或已结束的版本上永远不会被选中。',
-  ),
-  'product-channel-mapping': snapshotHint(
-    'mappings 数组里一项的键：mappingId、revision、productId、productVersion、channels、basis、effectiveStartsAt，' +
-      '可选 effectiveEndsAt；外加整批的 tenantId 与 scope。' +
-      '不带 channels 算漏填；写 [] 才表示「这个产品暂无可用渠道」。映射钉在它的产品版本上：' +
-      '要改指别的产品，登记一个新的映射标识，而不是本映射的新修订。' +
-      'channels 里每一个都要是已登记、在 effectiveStartsAt 那一刻有效的渠道产品。',
-  ),
-  'channel-product': snapshotHint(
-    'channelProducts 数组里一项的键：channelProductId、revision、name、provider、basis、effectiveStartsAt，' +
-      '可选 carrier 与 effectiveEndsAt。provider 是渠道服务方（往来单位编号），carrier 是标称承运商；两者都要在往来单位册上、' +
-      '没有停用。首笔修订号是 1，之后连续；停用是登下一笔并带上 effectiveEndsAt。',
-    { tenantGridFilledByChannel: true },
-  ),
-  'channel-account-use': snapshotHint(
-    '一笔的键：authorizationId、revision、account、grantor、grantee、channel、scope、effectiveStartsAt、' +
-      'technicalStanding、businessStanding、publishedAt，可选 effectiveEndsAt。technicalStanding 取 TECHNICALLY_AVAILABLE 或 ' +
-      'TECHNICALLY_UNAVAILABLE；businessStanding 取 BUSINESS_AUTHORIZED 或 BUSINESS_UNAUTHORIZED，后者不登，答业务未授权。' +
-      'channel 要是已登记、在 effectiveStartsAt 那一刻有效的渠道产品。',
-    { tenantGridFilledByChannel: true },
-  ),
-  'channel-account-use-revocation': snapshotHint(
-    '一笔的键：authorizationId、basis、revokedAt。不带授权正文，正文从册上最新一笔取回。',
-    { tenantGridFilledByChannel: true },
   ),
 };
 

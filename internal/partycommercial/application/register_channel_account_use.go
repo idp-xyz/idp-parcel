@@ -66,9 +66,7 @@ func channelAccountUseNotAccepted(cause error) ChannelAccountUseResult {
 
 // RegisterChannelAccountUseCommand 登记一笔渠道账号使用授权修订。
 //
-// 技术存续与业务存续两个发布门入参在命令上而不在领域对象上：它们是**发布当时**的答复，
-// 聚合不留（ADR-0039 决定四）。调用方必须两个都答——技术存续未答同样过不了门，因为
-// 「没人问过通道」与「问过且不通」是两件事。
+// 业务存续这个发布门入参在命令上而不在领域对象上：它是**发布当时**的答复，聚合不留。未答同样过不了门。
 type RegisterChannelAccountUseCommand struct {
 	Tenant      domain.TenantID
 	ID          domain.ChannelAccountUseAuthorizationID
@@ -79,7 +77,6 @@ type RegisterChannelAccountUseCommand struct {
 	Channel     domain.ChannelProductReference
 	Scope       domain.CommercialScopeReference
 	Effective   domain.EffectiveInterval
-	Technical   domain.ChannelAccountTechnicalStanding
 	Business    domain.ChannelAccountBusinessStanding
 	PublishedAt time.Time
 }
@@ -110,18 +107,23 @@ func NewRegisterChannelAccountUseHandler(
 
 // Register 登记一笔使用授权修订。
 //
-// 首笔修订必须是 1；后续修订经领域信封的 Succeed 承继，账号与授权双方由它把门。这里不自己
-// 比对那三个值——判据只该有一处，抄第二份迟早与领域那份分岔。
+// 首笔修订必须是 1；后续修订经领域信封的 Succeed 承继，能改什么、撤销之后还能不能续由它把门。这里不自己
+// 比对那几个值——判据只该有一处，抄第二份迟早与领域那份分岔。
 func (handler *RegisterChannelAccountUseHandler) Register(
 	ctx context.Context,
 	command RegisterChannelAccountUseCommand,
 ) (ChannelAccountUseResult, error) {
 	const operation = "register channel account use authorization"
 
+	if command.Grantor == command.Grantee {
+		return channelAccountUseNotAccepted(errors.New(
+			"账号提供方与使用方是同一家。跟承运商或渠道商开的账号，提供方填那一家承运商或渠道商",
+		)), nil
+	}
 	authorization, err := domain.PublishChannelAccountUseAuthorization(
 		command.Account, command.Grantor, command.Grantee,
 		command.Channel, command.Scope, command.Effective,
-		command.Technical, command.Business, command.PublishedAt,
+		command.Business, command.PublishedAt,
 	)
 	if errors.Is(err, domain.ErrChannelAccountBusinessUnauthorized) {
 		return ChannelAccountUseResult{
@@ -164,7 +166,7 @@ func (handler *RegisterChannelAccountUseHandler) Register(
 		registration, err = latest.Succeed(authorization)
 	}
 	if err != nil {
-		return channelAccountUseNotAccepted(err), nil
+		return channelAccountUseNotAccepted(successionRefusal(err)), nil
 	}
 
 	return handler.save(ctx, operation, registration)
@@ -190,7 +192,13 @@ func (handler *RegisterChannelAccountUseHandler) Revoke(
 		)), nil
 	}
 
-	// 已撤销的再撤一次由领域门拒。撤销时刻会不同，第二次撤销于是不是同内容重放而是一条
+	if latest.Authorization().Status() == domain.ChannelAccountUseAuthorizationRevoked {
+		return channelAccountUseNotAccepted(errors.New("这笔授权已经撤销过了，不用再撤")), nil
+	}
+	if command.RevokedAt.Before(latest.Authorization().PublishedAt()) {
+		return channelAccountUseNotAccepted(errors.New("撤销时间早于这份授权发出的时间，核对一下撤销时间")), nil
+	}
+	// 已撤销的再撤一次由领域门拒，上面两句只为把话说清楚。撤销时刻会不同，第二次撤销于是不是同内容重放而是一条
 	// 与史实冲突的新修订——那会把「何时起不能用」改掉，而已经形成的交易正靠那一刻定依据。
 	revoked, err := latest.Authorization().Revoke(command.Basis, command.RevokedAt)
 	if err != nil {
@@ -202,6 +210,18 @@ func (handler *RegisterChannelAccountUseHandler) Revoke(
 	}
 
 	return handler.save(ctx, operation, registration)
+}
+
+// successionRefusal 把领域拒绝承继的两种原因说成登记的人读得懂、知道接下来怎么办的话；别的原样交回。
+func successionRefusal(err error) error {
+	switch {
+	case errors.Is(err, domain.ErrChannelAccountUseRevokedHasNoSuccessor):
+		return errors.New("这笔授权已经撤销，不能接着改。对方重新同意之后，另登一笔新的授权")
+	case errors.Is(err, domain.ErrChannelAccountUseTermsChanged):
+		return errors.New("同一笔授权只能改有效期。换账号、换授权双方、换渠道产品或换业务范围，要另登一笔新的授权")
+	default:
+		return err
+	}
 }
 
 func (handler *RegisterChannelAccountUseHandler) save(

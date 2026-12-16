@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,7 +12,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// 渠道账号使用授权目录读口挂在 OperationsCatalogue 上：上列各笔授权的最新修订（0018）。翻页、排序与 q 照 ADR-0144，声明在
+// 渠道账号使用授权目录读口挂在 OperationsCatalogue 上：上列各笔授权的最新修订，修订链按单笔授权展开（0018）。翻页、排序与 q 照 ADR-0144，声明在
 // ports.ChannelAccountUsePages。
 var _ ports.ChannelAccountUseCatalogueRead = (*OperationsCatalogue)(nil)
 
@@ -73,6 +74,41 @@ func scanChannelAccountUse(rows pgx.Rows) (ports.ChannelAccountUseRow, error) {
 		row.RevocationBasis = *revokedOn
 	}
 	return row, nil
+}
+
+// ListChannelAccountUseRevisions 交回一笔授权在登记册上的全部修订，按修订号升序；不在册交回空切片。
+func (catalogue *OperationsCatalogue) ListChannelAccountUseRevisions(
+	ctx context.Context,
+	tenant domain.TenantID,
+	authorization domain.ChannelAccountUseAuthorizationID,
+) ([]ports.ChannelAccountUseRow, error) {
+	querier, err := catalogue.db.ReadExecutor(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list channel account use revisions: %w", err)
+	}
+	rows, err := querier.Query(ctx,
+		`SELECT `+channelAccountUseColumns+`
+		   FROM party_commercial.channel_account_use_authorization
+		  WHERE tenant_id = $1 AND authorization_id = $2
+		  ORDER BY revision ASC`,
+		tenant.String(), authorization.String(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list channel account use revisions: %w", err)
+	}
+	defer rows.Close()
+	revisions := make([]ports.ChannelAccountUseRow, 0)
+	for rows.Next() {
+		row, err := scanChannelAccountUse(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list channel account use revisions: %w", err)
+		}
+		revisions = append(revisions, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list channel account use revisions: %w", err)
+	}
+	return revisions, nil
 }
 
 func channelAccountUsePosition(row ports.ChannelAccountUseRow, sort string) cataloguepage.Position {

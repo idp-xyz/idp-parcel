@@ -30,8 +30,8 @@ type ChannelAccountUseRow struct {
 	RegisteredAt      time.Time
 }
 
-// ChannelAccountUseCatalogueRead 是渠道账号使用授权目录的列表读口：行是各笔授权的最新修订。租户在签名上、Limit 非正拒，
-// 判据同 ChannelProductCatalogueRead。
+// ChannelAccountUseCatalogueRead 是渠道账号使用授权目录的列表读口与单笔授权的修订链：列表的行是各笔授权的最新修订，修订链按
+// 登记标识展开（首次登记、改有效期、撤销各是一笔）。租户在签名上、Limit 非正拒，判据同 ChannelProductCatalogueRead。
 type ChannelAccountUseCatalogueRead interface {
 	ListChannelAccountUses(
 		ctx context.Context,
@@ -39,6 +39,11 @@ type ChannelAccountUseCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ChannelAccountUseRow], error)
+	ListChannelAccountUseRevisions(
+		ctx context.Context,
+		tenant domain.TenantID,
+		authorization domain.ChannelAccountUseAuthorizationID,
+	) ([]ChannelAccountUseRow, error)
 }
 
 // ChannelAccountUsePages 是 /commercial-channel-account-uses 的查询声明。channelProductId、accountId 与 granteeId 是按一个

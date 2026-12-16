@@ -1,9 +1,18 @@
 package domain
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
-// ErrInvalidChannelAccountUseRegistration 拒绝立不住的账号使用授权登记信封。
-var ErrInvalidChannelAccountUseRegistration = errors.New("party commercial: invalid channel account use authorization registration")
+var (
+	// ErrInvalidChannelAccountUseRegistration 拒绝立不住的账号使用授权登记信封。
+	ErrInvalidChannelAccountUseRegistration = errors.New("party commercial: invalid channel account use authorization registration")
+	// ErrChannelAccountUseRevokedHasNoSuccessor 说前一修订已经撤销，这笔授权到此为止。续办是持有人重新同意后另登一笔。
+	ErrChannelAccountUseRevokedHasNoSuccessor = fmt.Errorf("%w: a revoked authorization has no successor", ErrInvalidChannelAccountUseRegistration)
+	// ErrChannelAccountUseTermsChanged 说后继修订换了账号、授权双方、渠道产品或业务范围。那是另一笔授权，另起登记标识。
+	ErrChannelAccountUseTermsChanged = fmt.Errorf("%w: account, parties, channel and scope cannot change", ErrInvalidChannelAccountUseRegistration)
+)
 
 // ChannelAccountUseAuthorizationID 是一笔账号使用授权在登记册上的稳定标识。判据同
 // ProductChannelMappingID：正文是账号×双方×区间，登记册需要一个可回指的键，键在信封上。
@@ -51,18 +60,25 @@ func NewChannelAccountUseAuthorizationRegistration(
 // Succeed 追加一条后继修订。它是本册表达「撤销」与「调整」的唯一方式——前一修订原样留在
 // 册上，因为它是那段时间里确实有效的授权证据。
 //
-// 账号与授权双方必须与前一修订一致。主键只守键唯一，守不住一条修订二把关系整个换掉，而那样
-// 的行在册上仍像同一笔授权的后继：下游按登记标识取最新修订，会取到一份从没有人授权过的关系。
-// 真要授给另一方或另一个账号，那是**另一笔**授权，另起登记标识。
+// 账号、授权双方、渠道产品与业务范围必须与前一修订一致，能改的只有有效期。主键只守键唯一，守不住一条修订二把关系整个
+// 换掉，而那样的行在册上仍像同一笔授权的后继：下游按登记标识取最新修订，会取到一份从没有人授权过的关系。真要授给另一方、
+// 另一个账号、另一个渠道或另一片业务，那是**另一笔**授权，另起登记标识。
+//
+// 已撤销的没有后继：在撤销之上再登一笔已发布的修订，等于没有经过持有人就把收回的授权放了出来，而取最新修订的下游只看得见
+// 「有效」。
 func (registration ChannelAccountUseAuthorizationRegistration) Succeed(
 	next ChannelAccountUseAuthorization,
 ) (ChannelAccountUseAuthorizationRegistration, error) {
 	prior := registration.authorization
-	if next.status == ChannelAccountUseAuthorizationStatusInvalid ||
-		next.account != prior.account ||
-		next.grantor != prior.grantor ||
-		next.grantee != prior.grantee {
+	if next.status == ChannelAccountUseAuthorizationStatusInvalid {
 		return ChannelAccountUseAuthorizationRegistration{}, ErrInvalidChannelAccountUseRegistration
+	}
+	if prior.status == ChannelAccountUseAuthorizationRevoked {
+		return ChannelAccountUseAuthorizationRegistration{}, ErrChannelAccountUseRevokedHasNoSuccessor
+	}
+	if next.account != prior.account || next.grantor != prior.grantor || next.grantee != prior.grantee ||
+		next.channel != prior.channel || next.scope != prior.scope {
+		return ChannelAccountUseAuthorizationRegistration{}, ErrChannelAccountUseTermsChanged
 	}
 	registration.revision++
 	registration.authorization = next

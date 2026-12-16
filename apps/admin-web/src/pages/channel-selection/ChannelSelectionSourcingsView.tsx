@@ -77,7 +77,7 @@ const columnsWith = (closed: ClosedPins): ListColumn<ChannelSelectionSourcingRec
   },
 ];
 
-/** 一格协议或价卡：锁定着已不在用的那一版时标警示色，那是择优要停下或带着待判断参选的地方。 */
+/** 一格协议或价卡：锁定着已不在用的那一版时标警示色，那个候选要么不参加比价，要么带着待判断参选。 */
 function PinLine({ label, cell }: { label: string; cell: PinCell }) {
   return (
     <span className={cell.stale ? 'text-idpxyz-danger' : 'text-idpxyz-textMuted'}>

@@ -326,6 +326,9 @@ func channelCostUnavailabilityFrom(value string) (domain.ChannelCostUnavailabili
 		domain.ChannelCostRatecardExclusion,
 		domain.ChannelCostConflict,
 		domain.ChannelCostNotFormed,
+		domain.ChannelNotOffered,
+		domain.ChannelAccountUseNotInForce,
+		domain.ChannelAgreementNotInForce,
 	} {
 		if candidate.String() == value {
 			return candidate, nil

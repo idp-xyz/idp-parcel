@@ -106,6 +106,9 @@ func init() {
 				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-channel-products/SYN-CHANNEL-01/revisions",
 			},
 			"/commercial-channel-account-uses": {method: http.MethodGet, face: operationsReadFace()},
+			"/commercial-channel-account-uses/{authorizationId}/revisions": {
+				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-channel-account-uses/SYN-CAU-01/revisions",
+			},
 			"/commercial-version-readbacks/{kind}/{objectId}/{version}": {
 				method: http.MethodGet, face: operationsReadFace(), probe: "/commercial-version-readbacks/SERVICE_PRODUCT/SYN-PROD-CN-SG-EXPRESS/v1",
 			},
@@ -258,8 +261,9 @@ func init() {
 				// 渠道产品目录与修订链：映射与账号使用授权指着的那一串渠道标识在这里有正文（谁卖的、标称走哪家承运）。
 				{Pattern: "/commercial-channel-products", Handler: commercialhttp.NewQueryChannelProductsEndpoint(commercialCatalogueIntake, wiring.channelProducts)},
 				{Pattern: "/commercial-channel-products/{channelProductId}/revisions", Handler: commercialhttp.NewQueryChannelProductRevisionsEndpoint(commercialCatalogueIntake, wiring.channelProducts)},
-				// 渠道账号使用授权目录：登记与撤销两个写口在登记写面上，这里只上列各笔授权的最新修订。
+				// 渠道账号使用授权目录：登记与撤销两个写口在登记写面上，这里上列各笔授权的最新修订，并按授权展开修订链（改过有效期、何时凭什么撤销）。
 				{Pattern: "/commercial-channel-account-uses", Handler: commercialhttp.NewQueryChannelAccountUsesEndpoint(commercialCatalogueIntake, wiring.channelAccountUses)},
+				{Pattern: "/commercial-channel-account-uses/{authorizationId}/revisions", Handler: commercialhttp.NewQueryChannelAccountUseRevisionsEndpoint(commercialCatalogueIntake, wiring.channelAccountUses)},
 				// 注册号类型目录（ADR-0145 决定一，票 legal-entity-profile/01）：按注册国家 / 地区登记的
 				// 类型、格式与所属层的最新修订。判号不走本口，走 ports.RegistrationNumberTypeLookup。
 				{Pattern: "/commercial-registration-number-types", Handler: commercialhttp.NewQueryRegistrationNumberTypesEndpoint(commercialCatalogueIntake, wiring.registrationNumberTypes)},

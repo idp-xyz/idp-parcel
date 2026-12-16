@@ -199,7 +199,6 @@ func publishedAuthorization(t testing.TB, channel, grantee, scope string, effect
 		assemblyValue(t, pcdomain.NewChannelProductReference, channel),
 		assemblyValue(t, pcdomain.NewCommercialScopeReference, scope),
 		effective,
-		pcdomain.ChannelAccountTechnicallyAvailable,
 		pcdomain.ChannelAccountBusinessAuthorized,
 		time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC),
 	)

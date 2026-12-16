@@ -33,6 +33,8 @@ var ErrChannelSelectionRecordingMisconfigured = errors.New("parcel shipment: cha
 type SelectChannelCandidateDeps struct {
 	Assembly ports.ChannelCandidateAssembly
 	Costs    ports.ChannelCandidateCostSource
+	// Usability 答哪几个候选此刻本就不能用，它们不进比价。为 nil 时全部候选都去取成本；生产装配必装。
+	Usability ports.ChannelCandidateUsability
 
 	// Decisions 是「渠道择优决定」的只追加登记册。择优落定后在**同一事务**里写一条：三种
 	// 非错误出口（选出、并列冲突、无人参选）各成一条；没有比较发生的停下（成本表对不上、
@@ -173,11 +175,8 @@ func (handler *SelectChannelCandidateHandler) run(
 		return none, fmt.Errorf("assemble channel candidates: %w", err)
 	}
 
-	costs, err := handler.deps.Costs.ChannelCandidateCosts(ctx, query, candidates)
+	costs, err := handler.costsOf(ctx, query, candidates)
 	if err != nil {
-		return none, fmt.Errorf("read channel candidate costs: %w", err)
-	}
-	if err := coversEveryCandidate(candidates, costs); err != nil {
 		return none, err
 	}
 
@@ -226,6 +225,61 @@ func (handler *SelectChannelCandidateHandler) run(
 		return none, err
 	}
 	return ChannelSelectionResult{outcome: ChannelSelectionSelected, selected: selected, hasSelected: true}.withDecision(decision, recorded), nil
+}
+
+// costsOf 交回每个候选的取值，次序与装配出的一致。此刻不能用的候选不去取成本，直接带着因由出局；一个能用的都没有时不问成本口
+// ——那一口先要一份计价输入，包裹申报不全会让整次择优停在「没有计价输入」上，而真正的原因是渠道一个都用不了。
+func (handler *SelectChannelCandidateHandler) costsOf(
+	ctx context.Context,
+	query ports.ChannelSelectionQuery,
+	candidates []domain.ChannelCandidateID,
+) ([]domain.ChannelCandidateCost, error) {
+	unusable := map[domain.ChannelCandidateID]domain.ChannelCostUnavailability{}
+	if handler.deps.Usability != nil {
+		answered, err := handler.deps.Usability.UnusableChannelCandidates(ctx, query, candidates)
+		if err != nil {
+			return nil, fmt.Errorf("read channel candidate usability: %w", err)
+		}
+		unusable = answered
+	}
+	usable := make([]domain.ChannelCandidateID, 0, len(candidates))
+	for _, candidate := range candidates {
+		if _, out := unusable[candidate]; !out {
+			usable = append(usable, candidate)
+		}
+	}
+	var priced []domain.ChannelCandidateCost
+	if len(usable) > 0 || len(candidates) == 0 {
+		var err error
+		if priced, err = handler.deps.Costs.ChannelCandidateCosts(ctx, query, usable); err != nil {
+			return nil, fmt.Errorf("read channel candidate costs: %w", err)
+		}
+	}
+	if err := coversEveryCandidate(usable, priced); err != nil {
+		return nil, err
+	}
+	if len(usable) == len(candidates) {
+		return priced, nil
+	}
+
+	pricedOf := make(map[domain.ChannelCandidateID]domain.ChannelCandidateCost, len(priced))
+	for _, cost := range priced {
+		pricedOf[cost.Candidate()] = cost
+	}
+	costs := make([]domain.ChannelCandidateCost, 0, len(candidates))
+	for _, candidate := range candidates {
+		grade, out := unusable[candidate]
+		if !out {
+			costs = append(costs, pricedOf[candidate])
+			continue
+		}
+		cost, err := domain.UnpriceableChannelCandidate(candidate, grade)
+		if err != nil {
+			return nil, fmt.Errorf("exclude unusable channel candidate %s: %w", candidate.String(), err)
+		}
+		costs = append(costs, cost)
+	}
+	return costs, nil
 }
 
 // selectedCandidateOf 把赢家与它在成本表上的那一份取值对上，带出评价痕迹与费率。找不到那一份是编排

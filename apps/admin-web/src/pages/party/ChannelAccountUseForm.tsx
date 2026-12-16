@@ -1,144 +1,183 @@
 import { useEffect, useState } from 'react';
-import { Button, Input } from '@idpxyz/ui-primitives';
-import { RegistrationAnswerNote, RegistrationPanel, type RegistrationPanelState } from '../../components/registration';
-import { primaryActionClass } from '../../components/primary-action';
-import { moduleInfoById } from '../../navigation';
-import { currentDisplayTimeZone } from '../moment';
+import { Input } from '@idpxyz/ui-primitives';
+import type { RegistrationPanelState } from '../../components/registration';
+import { currentDisplayTimeZone, wallTimeOf } from '../moment';
+import { channelAccountUseOutcomeLabels, listBusinessParties, listGroupLegalEntities, registerCommercial } from './api';
+import { channelProductOptionsOf, channelStartProblem, startNotBeforeChannel } from './channel-product-form';
 import {
-  channelAccountUseOutcomeLabels,
-  commercialRegistrationEndpoints,
-  listBusinessParties,
-  listChannelAccountUses,
-  listChannelProducts,
-  registerCommercial,
-} from './api';
-import { Field, SearchableSelect, useLoaded } from './PublicationFormFields';
-import { ScopePicker } from './ScopePicker';
-import { WallTimeField, businessPartyPickerOptions } from './party-registration-fields';
-import { problemNote, registrationSnapshotHints, registrationTitles } from './presentation';
-import { channelProductOptionsOf } from './channel-product-form';
-import {
-  businessStandingOptions,
   channelAccountUseDirty,
   channelAccountUseGaps,
   channelAccountUsePayload,
   emptyChannelAccountUseDraft,
-  nextAuthorizationRevisionOf,
-  technicalStandingOptions,
-  type BusinessStanding,
+  liveUsesLike,
+  newAuthorizationId,
+  ourCompanyOptions,
   type ChannelAccountUseDraft,
-  type TechnicalStanding,
 } from './channel-account-use-form';
+import { Field, Problems, SearchableSelect, useLoaded } from './PublicationFormFields';
+import { WallTimeField, businessPartyPickerOptions } from './party-registration-fields';
+import { RegisterFormFooter } from './RegisterFormFooter';
+import { ScopePicker } from './ScopePicker';
+import { everyChannelAccountUse, everyChannelProduct } from './whole-register';
 
 /**
- * 「登记账号使用授权」的逐格表单：账号持有人允许被授权人在哪个渠道产品上、哪个范围里、哪段期间用这个账号。渠道只从渠道产品
- * 册里选——服务端只收已登记、在授权开始那一刻有效的渠道产品。技术上能不能连与业务上给没给授权两格分开如实填；业务未授权时服务端不登。
- *
- * 换范围是另一笔授权（另起编号），不是这一笔的下一修订；结束授权走撤销，不在这里改。
+ * 「登记账号使用授权」的表单：在哪个渠道、用哪个账号、账号由谁提供、我们哪家公司用、管哪片业务、到什么时候。账号缺省认渠道服务方
+ * 开给我们的；客户自带或关联公司名下的另选单位。我们这一方只从公司主体里选。授权编号由系统起。
  */
 export function ChannelAccountUseForm({
-  onRegistered,
+  channel = '',
+  onSaved,
   onUnsavedChange,
 }: {
-  onRegistered?: () => void;
+  /** 从某个渠道产品点过来时已经选好的渠道。 */
+  channel?: string;
+  onSaved: (account: string) => void;
   onUnsavedChange?: (unsaved: boolean) => void;
 }) {
   const timeZone = currentDisplayTimeZone();
-  const [draft, setDraft] = useState<ChannelAccountUseDraft>(emptyChannelAccountUseDraft);
+  const [opened] = useState<ChannelAccountUseDraft>(() => ({
+    ...emptyChannelAccountUseDraft(),
+    channel,
+    effectiveStartsAt: wallTimeOf(new Date(), timeZone),
+  }));
+  const [draft, setDraft] = useState<ChannelAccountUseDraft>(opened);
   const [attempted, setAttempted] = useState(false);
   const [state, setState] = useState<RegistrationPanelState>({ kind: 'idle' });
-  const [snapshotUnsaved, setSnapshotUnsaved] = useState(false);
   const parties = useLoaded(listBusinessParties);
-  const channels = useLoaded(listChannelProducts);
-  const usesAnswer = useLoaded(listChannelAccountUses);
-  const uses = usesAnswer?.kind === 'outcome' ? usesAnswer.body.channelAccountUses : [];
+  const entities = useLoaded(listGroupLegalEntities);
+  const channelsAnswer = useLoaded(everyChannelProduct);
+  const usesAnswer = useLoaded(everyChannelAccountUse);
   const patch = (change: Partial<ChannelAccountUseDraft>) => setDraft((current) => ({ ...current, ...change }));
 
-  const dirty = channelAccountUseDirty(draft) || snapshotUnsaved;
+  const channels = channelsAnswer?.kind === 'outcome' ? channelsAnswer.body : null;
+  const uses = usesAnswer?.kind === 'outcome' ? usesAnswer.body : null;
+  const partyNames = new Map(parties?.kind === 'outcome' ? parties.body.parties.map((party) => [party.partyId, party.partyName]) : []);
+  const companies = entities?.kind === 'outcome' ? ourCompanyOptions(entities.body) : null;
+  const chosen = channels?.find((row) => row.channelProductId === draft.channel);
+  const provider = chosen?.providerPartyId ?? '';
+
+  // 只有一家公司的租户不必每次点一下。
+  const onlyCompany = companies?.length === 1 ? companies[0].value : '';
+  const effective: ChannelAccountUseDraft = { ...draft, grantee: draft.grantee || onlyCompany };
+  const dirty = channelAccountUseDirty(draft, opened);
   useEffect(() => {
     onUnsavedChange?.(dirty);
   }, [dirty]);
 
-  // 更新序号由系统按册上最新一笔算，随请求送上去：登记册只收「最新一笔加一」，两个人同时改时后保存的那个会被拒掉。
-  const nextRevision = nextAuthorizationRevisionOf(uses, draft.authorizationId);
-  const sending = { ...draft, revision: String(nextRevision) };
-  const gaps = attempted ? channelAccountUseGaps(sending, timeZone) : [];
+  const gaps = attempted ? channelAccountUseGaps(effective, timeZone) : [];
   const problems: Record<string, string[]> = {};
   for (const gap of gaps) (problems[gap.path] ??= []).push(gap.text);
-  const partyOptions = parties?.kind === 'outcome' ? businessPartyPickerOptions(parties.body) : null;
-  const partyNames = new Map(parties?.kind === 'outcome' ? parties.body.parties.map((party) => [party.partyId, party.partyName]) : []);
-  const channelOptions =
-    channels?.kind === 'outcome' ? channelProductOptionsOf(channels.body.channelProducts, partyNames, new Date()) : null;
+  const misfit = chosen ? channelStartProblem(chosen, draft.effectiveStartsAt, timeZone) : null;
+  if (misfit !== null) problems.channel = [...(problems.channel ?? []), misfit];
+  const now = new Date();
+  const alike = liveUsesLike(draft, uses ?? [], now);
 
   const submit = () => {
     setAttempted(true);
-    const payload = channelAccountUsePayload(sending, timeZone);
+    const payload =
+      uses === null || misfit !== null ? null : channelAccountUsePayload(effective, { provider, authorizationId: newAuthorizationId(draft.channel, uses) }, timeZone);
     if (payload === null) {
       setState({ kind: 'idle' });
       return;
     }
     setState({ kind: 'submitting' });
     void registerCommercial('channel-account-use', payload).then((answer) => {
-      setState({ kind: 'answered', answer });
       if (answer.kind === 'outcome' && (answer.body.outcome === 'REGISTERED' || answer.body.outcome === 'ALREADY_REGISTERED')) {
-        setDraft(emptyChannelAccountUseDraft());
-        setAttempted(false);
-        onRegistered?.();
+        onSaved(payload.account);
+        return;
       }
+      setState({ kind: 'answered', answer });
     });
   };
   const busy = state.kind === 'submitting';
 
-  // 往来单位册读不到时退回手填编号：在不在册由服务端判，读不到不等于没有。
-  const partyPicker = (path: 'grantor' | 'grantee', label: string) =>
-    partyOptions === null ? (
-      <Input
-        aria-label={label}
-        value={draft[path]}
-        disabled={busy}
-        className="font-mono type-value"
-        placeholder={parties === null ? '正在读往来单位…' : '往来单位读不到，先手填编号'}
-        onChange={(event) => patch({ [path]: event.target.value })}
-      />
-    ) : (
-      <SearchableSelect
-        options={partyOptions}
-        value={draft[path]}
-        disabled={busy}
-        ariaLabel={label}
-        unknownNote="往来单位册里没有这个编号"
-        onChange={(next) => patch({ [path]: next })}
-      />
-    );
+  // 渠道册定着服务方、授权册定着编号，缺一本都组不出一笔，不给填到最后才说不行。
+  if (channelsAnswer === null || usesAnswer === null) return <p className="p-6 type-body text-idpxyz-textMuted">正在读渠道产品与已有的授权…</p>;
+  if (channels === null || uses === null) return <p className="p-6 type-body text-idpxyz-textMuted">渠道产品或已有的授权这会儿读不到，稍后刷新再试。</p>;
+  if (channels.length === 0) return <p className="p-6 type-body text-idpxyz-textMuted">还没有登记任何渠道产品。先到「渠道产品」签登记，再回来登授权。</p>;
 
+  const providerWords = provider === '' ? '渠道服务方' : `渠道服务方（${partyNames.get(provider) ?? provider}）`;
   return (
     <div className="flex-1 overflow-auto p-4">
       <div className="mx-auto flex max-w-3xl flex-col gap-4 rounded border border-idpxyz-border bg-idpxyz-bg p-4">
-        <Field label="渠道产品 *" path="channel" problems={problems} as="div">
-          {channelOptions === null ? (
-            <p className="type-body text-idpxyz-textMuted">{channels === null ? '正在读渠道产品…' : '渠道产品这会儿读不到，稍后刷新再试。'}</p>
-          ) : channelOptions.length === 0 ? (
-            <p className="type-body text-idpxyz-textMuted">还没有登记任何渠道产品。先到「渠道产品」签登记，再回来登授权。</p>
-          ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="渠道产品 *" path="channel" problems={problems} as="div">
             <SearchableSelect
-              options={channelOptions}
+              options={channelProductOptionsOf(channels, partyNames, now)}
               value={draft.channel}
               disabled={busy}
               ariaLabel="渠道产品 *"
               unknownNote="渠道产品册里没有这个编号"
-              onChange={(value) => patch({ channel: value })}
+              onChange={(value) =>
+                patch({
+                  channel: value,
+                  effectiveStartsAt: startNotBeforeChannel(draft.effectiveStartsAt, channels.find((row) => row.channelProductId === value), timeZone),
+                })
+              }
             />
-          )}
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
+          </Field>
           <Field label="账号 *" path="account" problems={problems}>
             <Input
               value={draft.account}
               disabled={busy}
               className="font-mono type-value"
-              placeholder="服务方给的业务账号，不是登录密码"
+              placeholder="下单用的业务账号，不是登录密码"
               onChange={(event) => patch({ account: event.target.value })}
             />
+          </Field>
+        </div>
+
+        <fieldset className="flex flex-col gap-2" disabled={busy}>
+          <legend className="mb-1 type-body text-idpxyz-breadcrumb">账号由谁提供 *</legend>
+          <label className="flex items-center gap-1.5 type-value text-idpxyz-text">
+            <input type="radio" name="account-holder" checked={draft.holder === 'provider'} onChange={() => patch({ holder: 'provider' })} />
+            {providerWords}开给我们的
+          </label>
+          <label className="flex items-center gap-1.5 type-value text-idpxyz-text">
+            <input type="radio" name="account-holder" checked={draft.holder === 'other'} onChange={() => patch({ holder: 'other' })} />
+            别的单位的账号，借给我们用（客户自带、关联公司名下的）
+          </label>
+          {draft.holder === 'other' ? (
+            <div className="pl-5">
+              {parties?.kind === 'outcome' ? (
+                <SearchableSelect
+                  options={businessPartyPickerOptions(parties.body)}
+                  value={draft.otherHolder}
+                  disabled={busy}
+                  ariaLabel="提供账号的单位 *"
+                  unknownNote="往来单位册里没有这个编号"
+                  onChange={(value) => patch({ otherHolder: value })}
+                />
+              ) : (
+                <Input
+                  aria-label="提供账号的单位 *"
+                  value={draft.otherHolder}
+                  disabled={busy}
+                  className="font-mono type-value"
+                  placeholder={parties === null ? '正在读往来单位…' : '往来单位读不到，先手填编号'}
+                  onChange={(event) => patch({ otherHolder: event.target.value })}
+                />
+              )}
+              <Problems lines={problems.otherHolder ?? []} />
+            </div>
+          ) : null}
+        </fieldset>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="我们哪家公司用 *" path="grantee" problems={problems} as="div">
+            {companies === null ? (
+              <p className="type-body text-idpxyz-textMuted">{entities === null ? '正在读公司主体…' : '公司主体这会儿读不到，稍后刷新再试。'}</p>
+            ) : (
+              <SearchableSelect
+                options={companies}
+                value={effective.grantee}
+                disabled={busy}
+                ariaLabel="我们哪家公司用 *"
+                unknownNote="公司主体里没有这一家"
+                onChange={(value) => patch({ grantee: value })}
+              />
+            )}
+            <span className="mt-1 block type-body text-idpxyz-breadcrumb">要和这些运单的责任法人是同一家，不然出面单会停下。</span>
           </Field>
           <ScopePicker
             label="业务范围 *"
@@ -147,48 +186,17 @@ export function ChannelAccountUseForm({
             value={draft.scope}
             locked={busy}
             onChange={(scope) => patch({ scope })}
-            note="这笔授权管哪一片业务；换范围要另登一笔授权。"
+            note="这笔授权管哪一片业务。"
           />
-          <Field label="账号持有人 *" path="grantor" problems={problems} as="div">
-            {partyPicker('grantor', '账号持有人 *')}
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">账号开在谁名下；客户自带账号时是那位客户。</span>
-          </Field>
-          <Field label="被授权人 *" path="grantee" problems={problems} as="div">
-            {partyPicker('grantee', '被授权人 *')}
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">用这个账号下单的一方，一般是本公司自己。</span>
-          </Field>
-          <Field label="技术上 *" path="technicalStanding" problems={problems} as="div">
-            <SearchableSelect
-              options={technicalStandingOptions}
-              value={draft.technicalStanding}
-              disabled={busy}
-              ariaLabel="技术上 *"
-              onChange={(value) => patch({ technicalStanding: value as TechnicalStanding })}
-            />
-          </Field>
-          <Field label="业务授权 *" path="businessStanding" problems={problems} as="div">
-            <SearchableSelect
-              options={businessStandingOptions}
-              value={draft.businessStanding}
-              disabled={busy}
-              ariaLabel="业务授权 *"
-              onChange={(value) => patch({ businessStanding: value as BusinessStanding })}
-            />
-            <span className="mt-1 block type-body text-idpxyz-breadcrumb">技术上连得通不等于持有人同意用；还没同意就照实选，系统不会登。</span>
-          </Field>
-          <Field label="授权编号 *" path="authorizationId" problems={problems}>
-            <Input
-              value={draft.authorizationId}
-              disabled={busy}
-              className="font-mono type-value"
-              placeholder="如 CAU-US-MERIDIAN-01"
-              onChange={(event) => patch({ authorizationId: event.target.value })}
-            />
-          </Field>
-          <div className="self-end pb-1 type-body leading-5 text-idpxyz-breadcrumb">
-            {/* 第几次登记是系统按册上最新一笔数的，不摆成能改的格。 */}
-            {draft.authorizationId.trim() === '' ? null : nextRevision === 1 ? '新编号，保存即首次登记。' : `这个编号已登记过，保存会记为这笔授权的第 ${nextRevision} 次登记，之前的记录都保留。`}
-          </div>
+        </div>
+
+        {alike.length > 0 ? (
+          <p className="rounded border border-idpxyz-border bg-idpxyz-inputBg px-3 py-2 type-body leading-5 text-idpxyz-text">
+            这个渠道在这片业务上已经有有效的授权（账号 {alike.map((use) => use.account).join('、')}）。只想改有效期，回列表点开那一笔再点「改有效期」；换一个账号才在这里另登。
+          </p>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <WallTimeField
             label="开始时间 *"
             path="effectiveStartsAt"
@@ -196,6 +204,7 @@ export function ChannelAccountUseForm({
             value={draft.effectiveStartsAt}
             locked={busy}
             timeZone={timeZone}
+            note="渠道产品那时要已经在用。"
             plain
             onChange={(value) => patch({ effectiveStartsAt: value })}
           />
@@ -206,52 +215,41 @@ export function ChannelAccountUseForm({
             value={draft.effectiveEndsAt}
             locked={busy}
             timeZone={timeZone}
-            note="持有人约定了截止才填；提前收回走撤销。"
+            note="没有约定截止就留空；提前收回用「撤销」。"
             plain
             onChange={(value) => patch({ effectiveEndsAt: value })}
           />
           <WallTimeField
-            label="授权发出时间 *"
+            label="对方给出授权的时间 *"
             path="publishedAt"
             problems={problems}
             value={draft.publishedAt}
             locked={busy}
             timeZone={timeZone}
-            note="持有人给出这份授权的时刻。"
             plain
+            shortcuts={[
+              { label: '和开始时间相同', value: draft.effectiveStartsAt },
+              { label: '现在', value: wallTimeOf(now, timeZone) },
+            ]}
             onChange={(value) => patch({ publishedAt: value })}
           />
         </div>
-
-        {gaps.length > 0 ? <p className="type-body text-idpxyz-danger">还有 {gaps.length} 处要改，见上面标红的格。</p> : null}
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="default" className={primaryActionClass} disabled={busy} onClick={submit}>
-            {busy ? '登记中…' : '登记'}
-          </Button>
-          <RegistrationAnswerNote
-            state={state}
-            owner={moduleInfoById['channel-product-catalog'].owner}
-            outcomeLabels={channelAccountUseOutcomeLabels}
-            problemNote={problemNote}
-          />
+        <div>
+          <label className="flex items-center gap-1.5 type-value text-idpxyz-text">
+            <input type="checkbox" checked={draft.agreed} disabled={busy} onChange={(event) => patch({ agreed: event.target.checked })} />
+            对方已经同意我们用这个账号
+          </label>
+          <Problems lines={problems.agreed ?? []} />
         </div>
-        <p className="type-caption text-idpxyz-breadcrumb">按本地时刻（{timeZone}）填。登记后不能改这一笔。</p>
 
-        <details className="type-body text-idpxyz-textMuted">
-          <summary className="cursor-pointer select-none">高级：粘贴登记快照 JSON</summary>
-          <div className="mt-2">
-            <RegistrationPanel
-              moduleId="channel-product-catalog"
-              title={registrationTitles['channel-account-use']}
-              endpoint={`POST ${commercialRegistrationEndpoints['channel-account-use']}`}
-              snapshotHint={registrationSnapshotHints['channel-account-use']}
-              submit={(snapshot) => registerCommercial('channel-account-use', snapshot)}
-              outcomeLabels={channelAccountUseOutcomeLabels}
-              problemNote={problemNote}
-              onUnsavedChange={setSnapshotUnsaved}
-            />
-          </div>
-        </details>
+        <RegisterFormFooter
+          gapCount={gaps.length + (attempted && misfit !== null ? 1 : 0)}
+          state={state}
+          outcomeLabels={channelAccountUseOutcomeLabels}
+          onSubmit={submit}
+          timeZone={timeZone}
+          note="登记后可以改有效期或撤销；换账号、换渠道、换一方或换业务范围要另登一笔。"
+        />
       </div>
     </div>
   );

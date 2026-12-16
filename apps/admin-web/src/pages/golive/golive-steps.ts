@@ -222,7 +222,7 @@ const deliveryConditionCheck: GoLiveCheck = {
 };
 
 const productChannelCheck: GoLiveCheck = {
-  label: '每个在用的面单渠道服务产品都有生效的产品渠道设置',
+  label: '每个要出面单的服务产品版本都有产品渠道设置',
   page: 'channel-product-catalog',
   judge: async () =>
     fromAll(await Promise.all([productsInUse(), channelMappings()]), ([products, mappings]) => productChannelVerdict(products, mappings, new Date())),

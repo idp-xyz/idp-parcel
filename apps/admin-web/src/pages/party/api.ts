@@ -932,6 +932,19 @@ export function listChannelAccountUses(
   return exchangeMasterData<ChannelAccountUseListResponseBody>(catalogueRequestPath('/commercial-channel-account-uses', conditions, after));
 }
 
+/** 一笔授权的整条修订链：改过几次有效期、撤销的依据与时刻都在里面。 */
+export interface ChannelAccountUseRevisionListResponseBody {
+  outcome: 'CHANNEL_ACCOUNT_USE_REVISIONS_LISTED';
+  authorizationId: string;
+  revisions: ChannelAccountUseRecord[];
+}
+
+export function listChannelAccountUseRevisions(authorizationId: string): Promise<ApiResult<ChannelAccountUseRevisionListResponseBody>> {
+  return exchangeMasterData<ChannelAccountUseRevisionListResponseBody>(
+    `/commercial-channel-account-uses/${encodeURIComponent(authorizationId)}/revisions`,
+  );
+}
+
 // 本文件的目录读口都已迁到 ADR-0144（票 catalogue-read-pagination-rollout/11）：收条件与游标，答复带 page。两样都可缺——缺即
 // 第一页、缺省序、不筛，表单候选与名称转写这些不翻页的调用方照旧拿到第一页。可排维与筛选维以读口的声明为准，这里不抄一份。
 export function listServiceProducts(

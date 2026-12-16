@@ -94,7 +94,7 @@ func registerAccountUse(ctx context.Context, db *bentopg.DB) error {
 			Account: must(pcdomain.NewChannelAccountID, grant.account), Grantor: must(pcdomain.NewPartyID, accountHolder),
 			Grantee: must(pcdomain.NewPartyID, operator), Channel: must(pcdomain.NewChannelProductReference, grant.channel),
 			Scope: must(pcdomain.NewCommercialScopeReference, scopeID), Effective: effective,
-			Technical: pcdomain.ChannelAccountTechnicallyAvailable, Business: pcdomain.ChannelAccountBusinessAuthorized, PublishedAt: publishedAt,
+			Business: pcdomain.ChannelAccountBusinessAuthorized, PublishedAt: publishedAt,
 		}
 		// 登记编排要修订连续：册上已有这一条时同修订再投答未受理。种子只登首个修订，已在册就不再投。
 		if _, registered, err := registry.LoadLatest(ctx, command.Tenant, command.ID); err != nil {

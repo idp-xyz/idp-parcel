@@ -9,6 +9,7 @@
 import type { ProductChannelMappingRecord, ServiceProductRecord } from './api';
 import { formatInstant } from '../moment';
 import { serviceFormLabels } from './presentation';
+import { latestMappings, mappingCovers } from './product-channel-coverage';
 import { serviceProductFormAbsent, serviceProductFormAbsentNote } from './service-product-readiness';
 import { serviceProductFormHash } from './service-products-address';
 
@@ -94,21 +95,6 @@ export interface SuccessionWarning {
 /** 产品渠道设置那一签。 */
 export const productChannelMappingsHash = '#/channel-product-catalog?tab=mappings';
 
-function latestRevisions(mappings: readonly ProductChannelMappingRecord[]): ProductChannelMappingRecord[] {
-  const latest = new Map<string, ProductChannelMappingRecord>();
-  for (const mapping of mappings) {
-    const held = latest.get(mapping.mappingId);
-    if (held === undefined || mapping.revision > held.revision) latest.set(mapping.mappingId, mapping);
-  }
-  return [...latest.values()];
-}
-
-function covers(mapping: ProductChannelMappingRecord, at: number): boolean {
-  const start = Date.parse(mapping.effectiveStartsAt);
-  const end = mapping.effectiveEndsAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(mapping.effectiveEndsAt);
-  return !Number.isNaN(start) && start <= at && at < end;
-}
-
 export interface SuccessionInput {
   old: ProductVersionRow;
   successor: ProductVersionRow;
@@ -151,10 +137,10 @@ export function successionWarnings({ old, successor, mode, mappings, now }: Succ
     warnings.push({ key: 'channels-unread', text: '没能读到产品渠道设置，渠道接不接得上这一项没有核对。' });
     return warnings;
   }
-  const revisions = latestRevisions(mappings.filter((mapping) => mapping.productObjectId === old.objectId));
-  const oldLive = revisions.filter((mapping) => mapping.productVersionLabel === old.version && covers(mapping, now.getTime()));
+  const revisions = latestMappings(mappings.filter((mapping) => mapping.productObjectId === old.objectId));
+  const oldLive = revisions.filter((mapping) => mapping.productVersionLabel === old.version && mappingCovers(mapping, now.getTime()));
   const successorCovered = revisions.some(
-    (mapping) => mapping.productVersionLabel === successor.version && mapping.channels.length > 0 && covers(mapping, handover),
+    (mapping) => mapping.productVersionLabel === successor.version && mapping.channels.length > 0 && mappingCovers(mapping, handover),
   );
   if (oldLive.length > 0 && !successorCovered) {
     warnings.push({

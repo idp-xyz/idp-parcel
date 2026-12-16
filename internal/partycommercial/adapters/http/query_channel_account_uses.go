@@ -9,7 +9,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 )
 
-// ChannelAccountUseReader 是渠道账号使用授权目录端点消费的读口，判据在 ports.ChannelAccountUseCatalogueRead。
+// ChannelAccountUseReader 是渠道账号使用授权目录与修订历史两个端点消费的读口，判据在 ports.ChannelAccountUseCatalogueRead。
 type ChannelAccountUseReader interface {
 	ListChannelAccountUses(
 		ctx context.Context,
@@ -17,12 +17,23 @@ type ChannelAccountUseReader interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.ChannelAccountUseRow], error)
+	ListChannelAccountUseRevisions(
+		ctx context.Context,
+		tenant domain.TenantID,
+		authorization domain.ChannelAccountUseAuthorizationID,
+	) ([]ports.ChannelAccountUseRow, error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致。
 var _ ChannelAccountUseReader = ports.ChannelAccountUseCatalogueRead(nil)
 
-const outcomeChannelAccountUsesListed = "CHANNEL_ACCOUNT_USES_LISTED"
+const (
+	outcomeChannelAccountUsesListed         = "CHANNEL_ACCOUNT_USES_LISTED"
+	outcomeChannelAccountUseRevisionsListed = "CHANNEL_ACCOUNT_USE_REVISIONS_LISTED"
+)
+
+// channelAccountUseIDPathValue 是路由模式里的路径参数名；装配点的 Pattern 与这里必须同字。
+const channelAccountUseIDPathValue = "authorizationId"
 
 // NewQueryChannelAccountUsesEndpoint 交回渠道账号使用授权目录查阅的 HTTP 入口（GET /commercial-channel-account-uses）。行是
 // 各笔授权的最新修订；查询参数按 ports.ChannelAccountUsePages 解码，在 Intake 之后（未配置对一切请求同答 403，ADR-0055）。
@@ -64,6 +75,51 @@ func NewQueryChannelAccountUsesEndpoint(
 			Page:               page.Page(query.Limit),
 		})
 	})
+}
+
+// NewQueryChannelAccountUseRevisionsEndpoint 交回一笔授权的修订链（GET /commercial-channel-account-uses/{authorizationId}/revisions）：
+// 首次登记、改有效期、撤销各是一笔。不在册答 200 + 空数组，理由同 NewQueryProductChannelMappingRevisionsEndpoint。
+func NewQueryChannelAccountUseRevisionsEndpoint(
+	intake CommercialCatalogueIntake,
+	reader ChannelAccountUseReader,
+) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet {
+			response.Header().Set("Allow", http.MethodGet)
+			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+			return
+		}
+		query, err := intake.IntakeCatalogueQuery(request.Context(), request)
+		if err != nil {
+			writeCatalogueIntakeProblem(response, err)
+			return
+		}
+		authorization, err := domain.NewChannelAccountUseAuthorizationID(request.PathValue(channelAccountUseIDPathValue))
+		if err != nil {
+			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
+			return
+		}
+		rows, err := reader.ListChannelAccountUseRevisions(request.Context(), query.Scope.Tenant(), authorization)
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		bodies := make([]channelAccountUseBody, 0, len(rows))
+		for _, row := range rows {
+			bodies = append(bodies, channelAccountUseBodyOf(row))
+		}
+		writeJSON(response, http.StatusOK, channelAccountUseRevisionListResponse{
+			Outcome:         outcomeChannelAccountUseRevisionsListed,
+			AuthorizationID: authorization.String(),
+			Revisions:       bodies,
+		})
+	})
+}
+
+type channelAccountUseRevisionListResponse struct {
+	Outcome         string                  `json:"outcome"`
+	AuthorizationID string                  `json:"authorizationId"`
+	Revisions       []channelAccountUseBody `json:"revisions"`
 }
 
 type channelAccountUseListResponse struct {

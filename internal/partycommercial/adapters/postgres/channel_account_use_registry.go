@@ -34,7 +34,7 @@ var _ ports.ChannelAccountUseAuthorizationRegistry = (*ChannelAccountUseAuthoriz
 
 // channelAccountUseDocument 是登记快照的形状。
 //
-// 技术存续与业务存续两个发布门入参不在里面：聚合不留它们（ADR-0039 决定四），存一份等于
+// 业务存续这个发布门入参不在里面：聚合不留它，存一份等于
 // 把一个本上下文声明过不拥有的事实抄进册子，而没有任何东西会让它跟着现实更新。
 type channelAccountUseDocument struct {
 	Tenant           string     `json:"tenant"`

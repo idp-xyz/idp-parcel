@@ -88,25 +88,25 @@ func TestRegistrationNumberTypeDeactivationTakesOneItem(t *testing.T) {
 	}
 }
 
-// Covers: ADR-0093 决定六与票 operator-channel/04——使用授权登记的两格存续按封闭集译、缺席即未答交给发布门；撤销载荷
+// Covers: ADR-0093 决定六与票 operator-channel/04——使用授权登记的业务存续按封闭集译、缺席即未答交给发布门；撤销载荷
 // 装不下授权正文，带正文的格按未知键拒。
 func TestChannelAccountUseRegistrationAndRevocation(t *testing.T) {
 	intake := operatorIntake(t)
 	registration := `{"authorizationId": "SYN-CAU-01", "revision": 1, "account": "SYN-ACCOUNT-01", "grantor": "SYN-PARTY-01",
 		"grantee": "SYN-PARTY-02", "channel": "SYN-CHANNEL-01", "scope": "SYN-SCOPE", "effectiveStartsAt": "2026-01-01T00:00:00Z",
-		"technicalStanding": "TECHNICALLY_AVAILABLE", "businessStanding": "BUSINESS_AUTHORIZED", "publishedAt": "2026-09-25T00:00:00Z"}`
+		"businessStanding": "BUSINESS_AUTHORIZED", "publishedAt": "2026-09-25T00:00:00Z"}`
 	command, err := intake.IntakeChannelAccountUseRegistration(context.Background(), operatorRequest("t", registration))
 	if err != nil {
 		t.Fatalf("registration: %v", err)
 	}
-	if command.Tenant.String() != "SYN-TENANT-01" || command.Technical != domain.ChannelAccountTechnicallyAvailable ||
+	if command.Tenant.String() != "SYN-TENANT-01" ||
 		command.Business != domain.ChannelAccountBusinessAuthorized || command.PublishedAt.IsZero() {
 		t.Fatalf("command = %+v", command)
 	}
 	unanswered, err := intake.IntakeChannelAccountUseRegistration(context.Background(), operatorRequest("t",
-		strings.Replace(registration, `"technicalStanding": "TECHNICALLY_AVAILABLE", `, "", 1)))
-	if err != nil || unanswered.Technical != domain.ChannelAccountTechnicalStandingInvalid {
-		t.Fatalf("unanswered technical standing: %+v, %v", unanswered.Technical, err)
+		strings.Replace(registration, `"businessStanding": "BUSINESS_AUTHORIZED", `, "", 1)))
+	if err != nil || unanswered.Business != domain.ChannelAccountBusinessStandingInvalid {
+		t.Fatalf("unanswered business standing: %+v, %v", unanswered.Business, err)
 	}
 	if _, err := intake.IntakeChannelAccountUseRegistration(context.Background(), operatorRequest("t",
 		strings.Replace(registration, "BUSINESS_AUTHORIZED", "MAYBE", 1))); !errors.Is(err, commercialhttp.ErrMalformedRequest) {

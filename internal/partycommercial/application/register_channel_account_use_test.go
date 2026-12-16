@@ -3,6 +3,7 @@ package application_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -86,7 +87,6 @@ func registerChannelUseCommand(t *testing.T, grantee string, revision int) appli
 		Channel:     channelUseValue(t, domain.NewChannelProductReference, "CH-SG-POST"),
 		Scope:       channelUseValue(t, domain.NewCommercialScopeReference, "scope-a"),
 		Effective:   interval,
-		Technical:   domain.ChannelAccountTechnicallyAvailable,
 		Business:    domain.ChannelAccountBusinessAuthorized,
 		PublishedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
@@ -150,6 +150,69 @@ func TestASecondRevisionCannotBeUsedToSwapTheGrantee(t *testing.T) {
 	if len(registry.saved) != 1 {
 		t.Fatalf("登记册被写了 %d 次，want 1", len(registry.saved))
 	}
+}
+
+// Covers: 被拒的登记说得出为什么、接下来怎么办——撤销过的不能接着改，换渠道或范围要另登一笔，提供方与使用方不能是同一家；
+// 改有效期则照常成为下一笔修订。
+func TestARefusedAuthorizationRevisionSaysWhatToDoInstead(t *testing.T) {
+	registry := newChannelAccountUseRegistryStub()
+	handler := application.NewRegisterChannelAccountUseHandler(registry, channelProductsWith(t, "CH-SG-POST"))
+	register := func(reshape func(*application.RegisterChannelAccountUseCommand), revision int) application.ChannelAccountUseResult {
+		t.Helper()
+		command := registerChannelUseCommand(t, "operator-1", revision)
+		if reshape != nil {
+			reshape(&command)
+		}
+		result, err := handler.Register(t.Context(), command)
+		if err != nil {
+			t.Fatalf("register: %v", err)
+		}
+		return result
+	}
+	refused := func(name string, result application.ChannelAccountUseResult, says string) {
+		t.Helper()
+		if result.Outcome() != application.ChannelAccountUseNotAccepted || result.Cause() == nil || !strings.Contains(result.Cause().Error(), says) {
+			t.Fatalf("%s = (%s, %v)，want NOT_ACCEPTED 且说到「%s」", name, result.Outcome(), result.Cause(), says)
+		}
+	}
+
+	refused("提供方与使用方同一家", register(func(command *application.RegisterChannelAccountUseCommand) { command.Grantor = command.Grantee }, 1), "同一家")
+	if first := register(nil, 1); first.Outcome() != application.ChannelAccountUseRegistered {
+		t.Fatalf("first = (%s, %v)", first.Outcome(), first.Cause())
+	}
+	refused("换业务范围", register(func(command *application.RegisterChannelAccountUseCommand) {
+		command.Scope = channelUseValue(t, domain.NewCommercialScopeReference, "scope-b")
+	}, 2), "另登一笔")
+	extended := register(func(command *application.RegisterChannelAccountUseCommand) {
+		interval, err := domain.NewEffectiveInterval(command.Effective.StartsAt(), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		command.Effective = interval
+	}, 2)
+	if extended.Outcome() != application.ChannelAccountUseRegistered {
+		t.Fatalf("改有效期 = (%s, %v)", extended.Outcome(), extended.Cause())
+	}
+
+	revoke := func(at time.Time) application.ChannelAccountUseResult {
+		t.Helper()
+		result, err := handler.Revoke(t.Context(), application.RevokeChannelAccountUseCommand{
+			Tenant:    channelUseValue(t, domain.NewTenantID, "tenant-1"),
+			ID:        channelUseValue(t, domain.NewChannelAccountUseAuthorizationID, "cauth-1"),
+			Basis:     channelUseValue(t, domain.NewChannelAccountRevocationBasisReference, "holder-notice-1"),
+			RevokedAt: at,
+		})
+		if err != nil {
+			t.Fatalf("revoke: %v", err)
+		}
+		return result
+	}
+	refused("撤销早于授权发出", revoke(time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)), "早于")
+	if revoked := revoke(time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)); revoked.Outcome() != application.ChannelAccountUseRegistered {
+		t.Fatalf("revoke = (%s, %v)", revoked.Outcome(), revoked.Cause())
+	}
+	refused("撤销过又续", register(nil, 4), "已经撤销")
+	refused("撤销过再撤", revoke(time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)), "已经撤销")
 }
 
 // Covers: 撤销的两条边界——册上没有这笔就不造它，已撤销的不再撤第二次。

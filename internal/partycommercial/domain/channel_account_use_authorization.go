@@ -7,9 +7,8 @@ import (
 
 var (
 	ErrInvalidChannelAccountUseAuthorization = errors.New("party commercial: invalid channel account use authorization")
-	// ErrChannelAccountBusinessUnauthorized 是 AT-PC-009：账号技术上可用，但业务使用授权
-	// 未确认。恢复动作是取得持有人的业务授权；不得压成「字段不全」，也不得因通道可达而发布
-	// （ADR-0039）。
+	// ErrChannelAccountBusinessUnauthorized 是 AT-PC-009：业务使用授权未确认。恢复动作是取得
+	// 持有人的业务授权；不得压成「字段不全」，账号连得通也不能顶替它（ADR-0039）。
 	ErrChannelAccountBusinessUnauthorized = errors.New("party commercial: channel account business use is not authorized")
 )
 
@@ -19,26 +18,6 @@ type ChannelAccountID struct{ requiredValue }
 func NewChannelAccountID(value string) (ChannelAccountID, error) {
 	required, err := newRequiredValue("channel account ID", value)
 	return ChannelAccountID{required}, err
-}
-
-// ChannelAccountTechnicalStanding 回答「此刻技术上能否访问该账号」。它不授予业务使用许可。
-type ChannelAccountTechnicalStanding uint8
-
-const (
-	ChannelAccountTechnicalStandingInvalid ChannelAccountTechnicalStanding = iota
-	ChannelAccountTechnicallyUnavailable
-	ChannelAccountTechnicallyAvailable
-)
-
-func (standing ChannelAccountTechnicalStanding) String() string {
-	switch standing {
-	case ChannelAccountTechnicallyUnavailable:
-		return "TECHNICALLY_UNAVAILABLE"
-	case ChannelAccountTechnicallyAvailable:
-		return "TECHNICALLY_AVAILABLE"
-	default:
-		return ""
-	}
 }
 
 // ChannelAccountBusinessStanding 回答「持有人是否已授予业务使用」。零值 = 未确认。
@@ -110,7 +89,9 @@ type ChannelAccountUseAuthorization struct {
 }
 
 // PublishChannelAccountUseAuthorization 在业务授权已确认时发布一条使用授权。
-// 技术可用只是并存事实，不能单独让本函数成功。
+//
+// 这里不问账号技术上连不连得通：那一格既不让本函数成功、也不留在授权上，问了答案无处可用。连得通与否归渠道端点登记
+// 与每一次真实调用，不归授权（ADR-0039）。
 func PublishChannelAccountUseAuthorization(
 	account ChannelAccountID,
 	grantor PartyID,
@@ -118,17 +99,12 @@ func PublishChannelAccountUseAuthorization(
 	channel ChannelProductReference,
 	scope CommercialScopeReference,
 	effective EffectiveInterval,
-	technical ChannelAccountTechnicalStanding,
 	business ChannelAccountBusinessStanding,
 	publishedAt time.Time,
 ) (ChannelAccountUseAuthorization, error) {
 	if !account.valid() || !grantor.valid() || !grantee.valid() ||
 		!channel.valid() || !scope.valid() || !effective.valid() ||
 		publishedAt.IsZero() || grantor == grantee {
-		return ChannelAccountUseAuthorization{}, ErrInvalidChannelAccountUseAuthorization
-	}
-	// 技术存续必须有明确答复；未答不算「技术可用」。本闸门仍以业务授权为发布条件。
-	if technical != ChannelAccountTechnicallyAvailable && technical != ChannelAccountTechnicallyUnavailable {
 		return ChannelAccountUseAuthorization{}, ErrInvalidChannelAccountUseAuthorization
 	}
 	if business != ChannelAccountBusinessAuthorized {
@@ -149,10 +125,8 @@ func PublishChannelAccountUseAuthorization(
 // RehydrateChannelAccountUseAuthorization 从持久化快照重建一条使用授权。它只对持久化适配器
 // 开放（ADR-0028 的重建门）。
 //
-// 不走 PublishChannelAccountUseAuthorization 重建，是因为那扇门要技术存续与业务存续两个入参
-// 而聚合两者都不留（ADR-0039 决定四：本记录不拥有凭据）。走它就得在重建时凭空造两个答复，
-// 而那两个答复是**发布当时**的事实——重建时手上没有它们，编出来的值会让「当时技术不可用但业务
-// 已授权」这种正当情形在回读后长成另一副样子。发布门要防的是无授权发布，而一行存在本身就是
+// 不走 PublishChannelAccountUseAuthorization 重建，是因为那扇门要业务存续这个入参而聚合不留它。走它就得在
+// 重建时凭空造一个答复，而那个答复是**发布当时**的事实。发布门要防的是无授权发布，而一行存在本身就是
 // 那道门当初放行过的证据，不必也不能在回读时重演。
 func RehydrateChannelAccountUseAuthorization(
 	account ChannelAccountID,
@@ -232,13 +206,13 @@ func (authorization ChannelAccountUseAuthorization) PublishedAt() time.Time {
 // 委托与面单交易，继续引用当时有效的授权依据（CONTEXT「不删除已经形成的授权证据和交易快照」）。
 //
 // 时刻与依据同在或同缺。只记时刻答不出凭什么撤，只记依据答不出从哪一刻起不能用，而后续新使用
-// 的判定要的正是那一刻。
+// 的判定要的正是那一刻。时刻不得早于授权发出：还没给出的授权收不回来，库上的 CHECK 与这里同判。
 func (authorization ChannelAccountUseAuthorization) Revoke(
 	basis ChannelAccountRevocationBasisReference,
 	at time.Time,
 ) (ChannelAccountUseAuthorization, error) {
 	if authorization.status != ChannelAccountUseAuthorizationPublished ||
-		!basis.valid() || at.IsZero() {
+		!basis.valid() || at.IsZero() || at.Before(authorization.publishedAt) {
 		return ChannelAccountUseAuthorization{}, ErrInvalidChannelAccountUseAuthorization
 	}
 	authorization.status = ChannelAccountUseAuthorizationRevoked
@@ -260,8 +234,8 @@ func (authorization ChannelAccountUseAuthorization) RevokedOn() ChannelAccountRe
 	return authorization.revokedOn
 }
 
-// AllowsUseAt 回答一个新的业务使用能否依据本授权发起。技术可达不参与本判定——那是发布
-// 闸门另一轴的事。
+// AllowsUseAt 回答一个新的业务使用能否依据本授权发起。技术可达不参与本判定——那是
+// 渠道端点与每一次真实调用的事。
 //
 // 撤销自其自身时点起关闭后续使用，不回溯：撤销之前的时点仍答真，因为那时的交易确实有依据，
 // 而 CONTEXT 要求它们保留当时有效的授权依据。判据同 SupplierAgreement.SupportsProcurementAt。

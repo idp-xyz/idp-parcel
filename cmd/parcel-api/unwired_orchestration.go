@@ -2293,6 +2293,14 @@ func (unwiredCommercialCatalogue) ListChannelAccountUses(
 	return cataloguepage.Result[commercialports.ChannelAccountUseRow]{}, errOrchestrationNotWired
 }
 
+func (unwiredCommercialCatalogue) ListChannelAccountUseRevisions(
+	context.Context,
+	commercialdomain.TenantID,
+	commercialdomain.ChannelAccountUseAuthorizationID,
+) ([]commercialports.ChannelAccountUseRow, error) {
+	return nil, errOrchestrationNotWired
+}
+
 func (unwiredCommercialCatalogue) ListProductChannelMappings(
 	context.Context,
 	commercialdomain.TenantID,

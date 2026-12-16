@@ -2,10 +2,11 @@ import type { CheckVerdict } from './golive-judge';
 import type { GateConditionCatalogueRecord, GateRuleKeyRecord, NodeCustomsZoneRecord } from '../customs/api';
 import type { HeldGrants } from '../operator-grants';
 import type { NetworkVersionRecord } from '../network/api';
+import { versionsNeedingChannels, versionsWithoutChannels } from '../party/product-channel-coverage';
 import type { SettlementParameterRow } from '../settlement/parameters';
 
-// 上线向导里要把几本册对起来才判得出的判据：纯函数，node:test 钉着；取数在 golive-steps.ts。只做类型导入，工作台引向导时
-// 不把各域的 api 与词表钉进入口块。
+// 上线向导里要把几本册对起来才判得出的判据：纯函数，node:test 钉着；取数在 golive-steps.ts。只引类型与零依赖的判法，工作台引
+// 向导时不把各域的 api 与词表钉进入口块。
 //
 // 每个判据没做到时都说缺的是哪几个（「缺：A、B」），做到时说数了多少——实施人员照着补，不必再去各页一行行对。
 
@@ -470,25 +471,8 @@ export function registeredRowsVerdict(rows: readonly SettlementParameterRow[], r
 
 // —— 第 5、6 步：产品与渠道。
 
-/** 版本壳各册（服务产品、客户合同、供应商协议、授权规则、接受前财务控制、客户服务规则）判「在用」要的几格。 */
-export interface VersionInUseFacts {
-  status: string;
-  effectiveEndsAt?: string;
-  /** 截止过的版本，读面交回更正后的终点。状态不随截止变，过了这一刻就不再参选。 */
-  selectionEndsAt?: string;
-  retiredAt?: string;
-}
-
-const inUseStatuses: ReadonlySet<string> = new Set(['PUBLISHED', 'EFFECTIVE']);
-
-/**
- * 版本壳的一版此刻算不算在用：状态是已发布或生效，没退役，截止点与适用期终点都还没过。收尾不改状态——截止只记一条区间更正、
- * 退役只记一个时刻——所以只看状态会把已经让位的旧版也数进去。各册的读口都按这一句筛，不各写一份。
- */
-export function versionInUse(row: VersionInUseFacts, now: Date): boolean {
-  const passed = (value: string | undefined) => value !== undefined && !Number.isNaN(Date.parse(value)) && Date.parse(value) <= now.getTime();
-  return inUseStatuses.has(row.status) && !passed(row.retiredAt) && !passed(row.selectionEndsAt) && !passed(row.effectiveEndsAt);
-}
+// 「在用」的判法与各页共用一份。
+export { versionInUse, type VersionInUseFacts } from '../party/version-in-use';
 
 /** 在用的至少一版。 */
 export function inUseCountVerdict(rows: readonly unknown[], unit: string): CheckVerdict {
@@ -499,6 +483,7 @@ export interface ProductVersion {
   objectId: string;
   version: string;
   form?: string;
+  effectiveStartsAt?: string;
   deliveryConditions?: unknown;
 }
 
@@ -565,6 +550,7 @@ export function deliveryConditionVerdict(products: readonly ProductVersion[]): C
 
 export interface ChannelMapping {
   productObjectId: string;
+  productVersionLabel: string;
   channels: readonly string[];
   effectiveStartsAt: string;
   effectiveEndsAt?: string;
@@ -575,14 +561,12 @@ export function mappedChannels(mappings: readonly ChannelMapping[], now: Date): 
   return unique(mappings.filter((mapping) => inForce(mapping.effectiveStartsAt, mapping.effectiveEndsAt, now)).flatMap((mapping) => [...mapping.channels]));
 }
 
-/** 每个在用的面单渠道服务产品都有此刻生效、列了渠道的产品渠道设置：没有的产品择优无从选起，面单出不来。 */
+/** 每个要靠渠道出面单的在用产品版本都有产品渠道设置：设置钉在版本上，发了新版没设的，旧版一收尾面单就出不来。 */
 export function productChannelVerdict(products: readonly ProductVersion[], mappings: readonly ChannelMapping[], now: Date): CheckVerdict {
-  const labelProducts = unique(products.filter((product) => product.form === 'LABEL_CHANNEL_SERVICE').map((product) => product.objectId));
-  if (labelProducts.length === 0) return { met: true, fact: '暂无在用的面单渠道服务产品，无需配置' };
-  const mapped = new Set(
-    mappings.filter((mapping) => mapping.channels.length > 0 && inForce(mapping.effectiveStartsAt, mapping.effectiveEndsAt, now)).map((mapping) => mapping.productObjectId),
-  );
-  return everyCovered(labelProducts, (product) => (mapped.has(product) ? null : product), '个面单渠道服务产品', '暂无在用的面单渠道服务产品');
+  const needing = unique(versionsNeedingChannels(products, mappings, now).map(productRefOf));
+  if (needing.length === 0) return { met: true, fact: '没有要靠渠道出面单的服务产品，无需配置' };
+  const uncovered = new Set(versionsWithoutChannels(products, mappings, now).map(productRefOf));
+  return everyCovered(needing, (ref) => (uncovered.has(ref) ? ref : null), '个要出面单的服务产品版本', '没有要靠渠道出面单的服务产品');
 }
 
 export interface AccountUse {
