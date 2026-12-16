@@ -5,14 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// 本文件是承运商调整成本（domain.SupplierCostAdjustment）的登记与撤下，以及把它接进账单逐行匹配的那一处。
+// 本文件是人工登记的预期成本（domain.SupplierCostAdjustment）的登记与撤下，以及把它接进账单逐行匹配的那一处。
 //
-// 登记不发起评价、不动账单：它只把「这件包裹上多了一笔要付给这家供应商的钱」记成一份可以被账单行点名的预期成本。
+// 登记不发起评价、不动账单：它只把「有一笔要付给这家供应商的钱」记成一份可以被账单行点名的预期成本。
 // 账单接收编排经 MatchableExpectedCosts 取预期成本——评价形成的与人登的在那里并成一问，之后的匹配、审核、应付都不知道
 // 它是哪一种来源。
 //
@@ -85,12 +86,15 @@ func (result SupplierCostAdjustmentResult) Adjustment() (domain.SupplierCostAdju
 func (result SupplierCostAdjustmentResult) Refusal() string { return result.refusal }
 
 // RegisterSupplierCostAdjustmentCommand 是登记的输入，词都是登记的人给的原样。Adjustment 是他给这笔调整起的标识（不带
-// 前缀），同一标识同内容再投交回原来那一笔；EnteredBy 是认证出的操作者。
+// 前缀），同一标识同内容再投交回原来那一笔；EnteredBy 是认证出的操作者。指了 Declaration 就不给 Parcels：落在哪几件由那一批的
+// 成员定，两处各说一遍会说岔。
 type RegisterSupplierCostAdjustmentCommand struct {
 	TenantID    domain.TenantID
 	Adjustment  string
 	Supplier    string
-	Parcel      string
+	Parcels     []string
+	Declaration string
+	IncurredAt  time.Time
 	FeeItem     string
 	Kind        string
 	Basis       string
@@ -114,8 +118,9 @@ type SupplierCostAdjustmentDeps struct {
 }
 
 type SupplierCostAdjustmentHandler struct {
-	deps   SupplierCostAdjustmentDeps
-	direct DirectOperatingNotifier
+	deps         SupplierCostAdjustmentDeps
+	direct       DirectOperatingNotifier
+	declarations ports.DeclaredParcelsView
 }
 
 func NewSupplierCostAdjustmentHandler(deps SupplierCostAdjustmentDeps) (*SupplierCostAdjustmentHandler, error) {
@@ -125,13 +130,25 @@ func NewSupplierCostAdjustmentHandler(deps SupplierCostAdjustmentDeps) (*Supplie
 	return &SupplierCostAdjustmentHandler{deps: deps}, nil
 }
 
-// NoticeDirectOperating 装上按件直接成本的通知：调整成本登下或撤下之后，那件包裹的预估口径要重选一次料。
+// WithDeclarations 装上按报关批次取成员的读口。不装就登不了指着报关批次的那两种，答未受理。
+func (handler *SupplierCostAdjustmentHandler) WithDeclarations(declarations ports.DeclaredParcelsView) {
+	handler.declarations = declarations
+}
+
+// NoticeDirectOperating 装上按件直接成本的通知：登下或撤下之后，它落在的那几件要重选一次料。
 func (handler *SupplierCostAdjustmentHandler) NoticeDirectOperating(notifier DirectOperatingNotifier) {
 	handler.direct = notifier
 }
 
-// Register 登一笔调整成本：受理（领域构造门）→ 按标识分重放与冲突 → 落库 → 通知那件包裹重选料。
+// Register 登一笔：指了报关批次的先取成员 → 受理（领域构造门）→ 按标识分重放与冲突 → 落库 → 通知那几件重选料。
 func (handler *SupplierCostAdjustmentHandler) Register(ctx context.Context, command RegisterSupplierCostAdjustmentCommand) (SupplierCostAdjustmentResult, error) {
+	refusal, err := handler.parcelsOfDeclaration(ctx, &command)
+	if err != nil {
+		return SupplierCostAdjustmentResult{}, fmt.Errorf("register supplier cost adjustment: %w", err)
+	}
+	if refusal != "" {
+		return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentNotAccepted, refusal: refusal}, nil
+	}
 	adjustment, err := supplierCostAdjustmentFrom(command, handler.deps.Clock)
 	if err != nil {
 		return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentNotAccepted, refusal: err.Error()}, nil
@@ -142,6 +159,12 @@ func (handler *SupplierCostAdjustmentHandler) Register(ctx context.Context, comm
 	}
 	if found {
 		return replayedAdjustment(existing, adjustment), nil
+	}
+	if refusal, err = handler.customsFeeStanding(ctx, command.TenantID, adjustment); err != nil {
+		return SupplierCostAdjustmentResult{}, fmt.Errorf("register supplier cost adjustment: %w", err)
+	}
+	if refusal != "" {
+		return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentNotAccepted, refusal: refusal}, nil
 	}
 	inserted, err := handler.deps.Adjustments.InsertSupplierCostAdjustment(ctx, command.TenantID, adjustment)
 	if err != nil {
@@ -155,7 +178,7 @@ func (handler *SupplierCostAdjustmentHandler) Register(ctx context.Context, comm
 		}
 		return replayedAdjustment(winner, adjustment), nil
 	}
-	if err := handler.notice(ctx, command.TenantID, adjustment.Parcel()); err != nil {
+	if err := handler.notice(ctx, command.TenantID, adjustment.Parcels()); err != nil {
 		return SupplierCostAdjustmentResult{}, err
 	}
 	return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentRegistered, adjustment: adjustment, present: true}, nil
@@ -204,17 +227,62 @@ func (handler *SupplierCostAdjustmentHandler) Withdraw(ctx context.Context, comm
 		}
 		return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentPayableFormed, adjustment: latest, present: true}, nil
 	}
-	if err := handler.notice(ctx, command.TenantID, withdrawn.Parcel()); err != nil {
+	if err := handler.notice(ctx, command.TenantID, withdrawn.Parcels()); err != nil {
 		return SupplierCostAdjustmentResult{}, err
 	}
 	return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentWithdrawnNow, adjustment: withdrawn, present: true}, nil
 }
 
-func (handler *SupplierCostAdjustmentHandler) notice(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference) error {
-	if handler.direct == nil {
+// parcelsOfDeclaration 把指着报关批次的那一笔落到那一批的成员上，答不受理的原因；没指批次就什么也不做。
+func (handler *SupplierCostAdjustmentHandler) parcelsOfDeclaration(ctx context.Context, command *RegisterSupplierCostAdjustmentCommand) (string, error) {
+	command.Declaration = strings.TrimSpace(command.Declaration)
+	if command.Declaration == "" {
+		return "", nil
+	}
+	if len(command.Parcels) > 0 {
+		return "指了报关批次就不再列包裹：落在那一批的每一件上。", nil
+	}
+	if handler.declarations == nil {
+		return "这里还取不到报关批次的包裹，登不了指着报关批次的费用。", nil
+	}
+	declared, found, err := handler.declarations.DeclaredParcels(ctx, command.TenantID, command.Declaration)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "没有这个报关批次。", nil
+	}
+	command.Parcels = declared
+	return "", nil
+}
+
+// customsFeeStanding 一个报关批次只有一笔报关费：已经按协议算出，或已经登过一笔，都不再登。反过来先登了一笔、协议补上之后系统又算出
+// 来的，按件毛利认人登的那一笔（选料那一处办），这里不管。
+func (handler *SupplierCostAdjustmentHandler) customsFeeStanding(
+	ctx context.Context, tenant domain.TenantID, adjustment domain.SupplierCostAdjustment,
+) (string, error) {
+	if adjustment.Kind() != domain.CustomsFeeCost {
+		return "", nil
+	}
+	standing, err := handler.deps.Adjustments.StandingCustomsFee(ctx, tenant, adjustment.Declaration())
+	if err != nil {
+		return "", err
+	}
+	if standing.Evaluated {
+		return "这一批的报关费已按报关行的协议自动算出，不用再登。另外的查验、仓储费按「服务费」登。", nil
+	}
+	if standing.Manual != "" {
+		return "这一批已经登过报关费（" + standing.Manual + "）。登错了先撤下那一笔；另外的查验、仓储费按「服务费」登。", nil
+	}
+	return "", nil
+}
+
+func (handler *SupplierCostAdjustmentHandler) notice(ctx context.Context, tenant domain.TenantID, parcels []domain.ParcelReference) error {
+	if handler.direct == nil || len(parcels) == 0 {
 		return nil
 	}
-	if err := handler.direct.AfterParcel(ctx, tenant, parcel); err != nil {
+	// 同一笔上的几件一次点齐，不必再各自带出兄弟件：多一笔成本不改谁的重量与收入，别的共享金额怎么分不受它影响。
+	if err := handler.direct.RederiveParcels(ctx, tenant, parcels); err != nil {
 		return fmt.Errorf("supplier cost adjustment: direct operating results: %w", err)
 	}
 	return nil
@@ -240,7 +308,7 @@ func supplierCostAdjustmentFrom(command RegisterSupplierCostAdjustmentCommand, c
 	none := domain.SupplierCostAdjustment{}
 	spec := domain.SupplierCostAdjustmentSpec{
 		AmountMinor: command.AmountMinor, Basis: command.Basis, Original: command.Original, EnteredBy: command.EnteredBy,
-		RegisteredAt: clock.Now(),
+		Declaration: command.Declaration, IncurredAt: command.IncurredAt, RegisteredAt: clock.Now(),
 	}
 	var err error
 	if spec.Version, err = adjustmentVersionOf(command.Adjustment); err != nil {
@@ -249,8 +317,12 @@ func supplierCostAdjustmentFrom(command RegisterSupplierCostAdjustmentCommand, c
 	if spec.Supplier, err = domain.NewSupplierPartyReference(strings.TrimSpace(command.Supplier)); err != nil {
 		return none, err
 	}
-	if spec.Parcel, err = domain.NewParcelReference(strings.TrimSpace(command.Parcel)); err != nil {
-		return none, err
+	for _, given := range command.Parcels {
+		parcel, err := domain.NewParcelReference(strings.TrimSpace(given))
+		if err != nil {
+			return none, err
+		}
+		spec.Parcels = append(spec.Parcels, parcel)
 	}
 	if spec.FeeItem, err = domain.NewFeeItemReference(strings.TrimSpace(command.FeeItem)); err != nil {
 		return none, err

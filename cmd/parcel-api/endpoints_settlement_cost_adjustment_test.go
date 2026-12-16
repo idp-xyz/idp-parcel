@@ -5,6 +5,7 @@ import (
 
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
+	saports "go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 func init() {
@@ -14,7 +15,7 @@ func init() {
 	})
 }
 
-// unwiredSupplierCostAdjustments 是承运商调整成本登记、撤下与查看各口的占位：装配测试用它证每一行都接到了处理器、且未配置 Intake 拒在
+// unwiredSupplierCostAdjustments 是人工登记的预期成本登记、撤下与查看各口的占位：装配测试用它证每一行都接到了处理器、且未配置 Intake 拒在
 // 编排之前。读口读不回交回稳定错误而不是空册。
 type unwiredSupplierCostAdjustments struct{}
 
@@ -26,6 +27,6 @@ func (unwiredSupplierCostAdjustments) WithdrawSupplierCostAdjustment(context.Con
 	return saapplication.SupplierCostAdjustmentResult{}, errOrchestrationNotWired
 }
 
-func (unwiredSupplierCostAdjustments) ListSupplierCostAdjustments(context.Context, sadomain.TenantID, string, string, int) ([]sadomain.SupplierCostAdjustment, error) {
+func (unwiredSupplierCostAdjustments) ListSupplierCostAdjustments(context.Context, sadomain.TenantID, saports.SupplierCostAdjustmentFilter, int) ([]sadomain.SupplierCostAdjustment, error) {
 	return nil, errOrchestrationNotWired
 }

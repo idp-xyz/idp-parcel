@@ -40,7 +40,7 @@ const agreements: SupplierAgreementListResponseBody = {
 };
 
 // 有效期一列摆正文里的那一个：委托运输能不能用这份协议认的是它。版本上的范围与区间收在技术详情里。
-test('目录列集：和谁签、哪张价格表、运输怎么收费、有效到什么时候', () => {
+test('目录列集：和谁签、哪张价格表、怎么收费、有效到什么时候', () => {
   deepEqual(
     supplierAgreementColumns.map((column) => column.header),
     [
@@ -50,7 +50,7 @@ test('目录列集：和谁签、哪张价格表、运输怎么收费、有效�
       '状态',
       '签署证据',
       '采购价格表',
-      '运输怎么收费',
+      '怎么收费',
       '有效期',
     ],
   );
@@ -70,7 +70,7 @@ test('带正文的行逐键上列：正文「已登记」，协议区间带结�
   equal(full.values.supplier, 'supplier-1');
   equal(full.values.legalEntity, 'legal-1');
   equal(full.values.purchasePlan, 'plan-buy-1（随价卡调价）');
-  equal(full.values.chargeConditions, '没写：货运完也不计成本');
+  equal(full.values.chargeConditions, '没写：不会自动计成本');
   equal(full.values.agreementScope, 'scope-procurement');
   equal(full.values.agreementEffective, '2026-01-01 00:00:00 UTC → 2026-01-02 00:00:00 UTC');
   equal(full.values.registeredAt, '2026-01-01 01:00:00 UTC');

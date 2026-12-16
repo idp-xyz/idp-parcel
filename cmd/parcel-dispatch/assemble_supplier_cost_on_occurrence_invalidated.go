@@ -22,6 +22,27 @@ func withdrawSupplierCostOnChargeOccurrenceInvalidatedConsumer(
 	inboxStore *inbox.Store,
 	clock systemClock,
 ) (dispatch.Consumer, error) {
+	withdrawal, err := supplierCostWithdrawal(db, clock)
+	if err != nil {
+		return nil, err
+	}
+	occurrences, err := tfpostgres.NewChargeOccurrences(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: charge occurrences for supplier cost withdrawal: %w", err)
+	}
+	processing, err := satransport.NewWithdrawOnChargeOccurrenceInvalidatedAdapter(occurrences, withdrawal)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: withdraw on charge occurrence invalidated: %w", err)
+	}
+	consumer, err := sainbox.NewChargeOccurrenceInvalidatedConsumer(db.Transactor(), inboxStore, processing)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: supplier cost withdrawal consumer: %w", err)
+	}
+	return consumer, nil
+}
+
+// supplierCostWithdrawal 装撤下编排：运输收费与报关收费两路失效版本共用。
+func supplierCostWithdrawal(db *bentopg.DB, clock systemClock) (*saapplication.WithdrawSupplierExpectedCostHandler, error) {
 	costs, err := sapostgres.NewSupplierExpectedCosts(db)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: supplier expected costs for withdrawal: %w", err)
@@ -40,17 +61,5 @@ func withdrawSupplierCostOnChargeOccurrenceInvalidatedConsumer(
 		return nil, fmt.Errorf("parcel-dispatch: direct operating results: %w", err)
 	}
 	withdrawal.NoticeDirectOperating(direct)
-	occurrences, err := tfpostgres.NewChargeOccurrences(db)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: charge occurrences for supplier cost withdrawal: %w", err)
-	}
-	processing, err := satransport.NewWithdrawOnChargeOccurrenceInvalidatedAdapter(occurrences, withdrawal)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: withdraw on charge occurrence invalidated: %w", err)
-	}
-	consumer, err := sainbox.NewChargeOccurrenceInvalidatedConsumer(db.Transactor(), inboxStore, processing)
-	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: supplier cost withdrawal consumer: %w", err)
-	}
-	return consumer, nil
+	return withdrawal, nil
 }

@@ -42,7 +42,7 @@ func newCostAdjustmentFixture(t *testing.T) *settlementDecisionsFixture {
 }
 
 func costAdjustmentBody(adjustment, supplier, amount string) string {
-	return `{"adjustment":"` + adjustment + `","supplier":"` + supplier + `","parcel":"SYN-PARCEL-ADJ-1","feeItem":"SYN-FEE-ITEM-RESIDENTIAL-01",` +
+	return `{"adjustment":"` + adjustment + `","supplier":"` + supplier + `","parcels":["SYN-PARCEL-ADJ-1"],"feeItem":"SYN-FEE-ITEM-RESIDENTIAL-01",` +
 		`"kind":"SURCHARGE","basis":"residential delivery surcharge","currency":"CNY","amountMinor":"` + amount + `","original":"SYN-CARRIER-NOTICE-1"}`
 }
 

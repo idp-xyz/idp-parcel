@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -23,8 +24,9 @@ func adjustmentSpec(t *testing.T) domain.SupplierCostAdjustmentSpec {
 	must(err)
 	spec.Supplier, err = domain.NewSupplierPartyReference("SYN-PARTY-CARRIER")
 	must(err)
-	spec.Parcel, err = domain.NewParcelReference("SYN-PARCEL-1")
+	parcel, err := domain.NewParcelReference("SYN-PARCEL-1")
 	must(err)
+	spec.Parcels = []domain.ParcelReference{parcel}
 	spec.FeeItem, err = domain.NewFeeItemReference("SYN-FEE-RESIDENTIAL")
 	must(err)
 	spec.Currency, err = domain.NewCurrencyCode("USD")
@@ -44,7 +46,7 @@ func TestASupplierCostAdjustmentIsRegisteredOnlyWithItsWholeContent(t *testing.T
 	}
 	currency, amount := adjustment.Amount()
 	if adjustment.Version().String() != "ADJ/SYN-ADJ-1" || adjustment.Kind().String() != "SURCHARGE" || currency.String() != "USD" || amount != 550 ||
-		adjustment.Basis() != "residential delivery surcharge" || adjustment.Parcel().String() != "SYN-PARCEL-1" {
+		adjustment.Basis() != "residential delivery surcharge" || len(adjustment.Parcels()) != 1 || adjustment.Parcels()[0].String() != "SYN-PARCEL-1" {
 		t.Fatalf("调整成本 = %+v", adjustment)
 	}
 	if _, withdrawn := adjustment.Withdrawal(); withdrawn {
@@ -59,7 +61,11 @@ func TestASupplierCostAdjustmentIsRegisteredOnlyWithItsWholeContent(t *testing.T
 			spec.Version, _ = domain.NewSupplierCostVersionID("ADJ/ ")
 		},
 		"no supplier":        func(spec *domain.SupplierCostAdjustmentSpec) { spec.Supplier = domain.SupplierPartyReference{} },
-		"no parcel":          func(spec *domain.SupplierCostAdjustmentSpec) { spec.Parcel = domain.ParcelReference{} },
+		"no parcel":          func(spec *domain.SupplierCostAdjustmentSpec) { spec.Parcels = nil },
+		"blank parcel":       func(spec *domain.SupplierCostAdjustmentSpec) { spec.Parcels = []domain.ParcelReference{{}} },
+		"two parcels":        func(spec *domain.SupplierCostAdjustmentSpec) { spec.Parcels = manualCostParcels(t, 2) },
+		"a declaration":      func(spec *domain.SupplierCostAdjustmentSpec) { spec.Declaration = "SYN-DU-1" },
+		"an incurred time":   func(spec *domain.SupplierCostAdjustmentSpec) { spec.IncurredAt = adjustmentRegisteredAt },
 		"no fee item":        func(spec *domain.SupplierCostAdjustmentSpec) { spec.FeeItem = domain.FeeItemReference{} },
 		"no kind":            func(spec *domain.SupplierCostAdjustmentSpec) { spec.Kind = domain.SupplierCostAdjustmentKindInvalid },
 		"no currency":        func(spec *domain.SupplierCostAdjustmentSpec) { spec.Currency = domain.CurrencyCode{} },
@@ -138,5 +144,78 @@ func TestASupplierCostAdjustmentMatchesBillsAsAnExpectedCostUntilItIsWithdrawn(t
 	other, _ := domain.RegisterSupplierCostAdjustment(replayed)
 	if adjustment.SameRegistration(other) {
 		t.Fatal("金额不同却算同一次登记")
+	}
+}
+
+// manualCostParcels 交回 count 件合成包裹，按引用降序——登记那一侧自己排好，不靠给的人排。
+func manualCostParcels(t *testing.T, count int) []domain.ParcelReference {
+	t.Helper()
+	parcels := make([]domain.ParcelReference, 0, count)
+	for index := count; index > 0; index-- {
+		parcel, err := domain.NewParcelReference(fmt.Sprintf("SYN-PARCEL-%05d", index))
+		if err != nil {
+			t.Fatal(err)
+		}
+		parcels = append(parcels, parcel)
+	}
+	return parcels
+}
+
+func serviceFeeSpec(t *testing.T) domain.SupplierCostAdjustmentSpec {
+	t.Helper()
+	spec := adjustmentSpec(t)
+	spec.Kind, spec.Parcels = domain.ServiceFeeCost, nil
+	spec.Basis, spec.Original = "SYN 12 pallets x 4.00", "SYN-WAREHOUSE-AGREEMENT-1"
+	spec.IncurredAt = adjustmentRegisteredAt.AddDate(0, 0, -2)
+	return spec
+}
+
+// Covers: dox/contexts/settlement-accounting.md「供应商成本」——人工登记的服务费落在哪里：几件包裹、一个报关批次，或不落在包裹上
+// （整月仓租）；都必有发生时刻。报关费必指一个报关批次。包裹清单去重、升序，件数有上限。
+func TestAManualServiceFeeLandsOnParcelsOnADeclarationOrOnNothing(t *testing.T) {
+	unattributed, err := domain.RegisterSupplierCostAdjustment(serviceFeeSpec(t))
+	if err != nil || len(unattributed.Parcels()) != 0 || unattributed.Declaration() != "" ||
+		!unattributed.IncurredAt().Equal(adjustmentRegisteredAt.AddDate(0, 0, -2)) {
+		t.Fatalf("不指包裹的服务费 = %+v %v", unattributed, err)
+	}
+	if !unattributed.AsExpectedCost().FromAdjustment() {
+		t.Fatal("服务费没有照预期成本交给账单匹配")
+	}
+
+	spread := serviceFeeSpec(t)
+	spread.Parcels = append(manualCostParcels(t, 3), manualCostParcels(t, 1)...)
+	several, err := domain.RegisterSupplierCostAdjustment(spread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parcels := several.Parcels(); len(parcels) != 3 || parcels[0].String() != "SYN-PARCEL-00001" || parcels[2].String() != "SYN-PARCEL-00003" {
+		t.Fatalf("几件包裹 = %v，want 去重升序三件", parcels)
+	}
+
+	customs := serviceFeeSpec(t)
+	customs.Kind, customs.Declaration, customs.Parcels = domain.CustomsFeeCost, " SYN-DU-1 ", manualCostParcels(t, 2)
+	declared, err := domain.RegisterSupplierCostAdjustment(customs)
+	if err != nil || declared.Declaration() != "SYN-DU-1" || len(declared.Parcels()) != 2 {
+		t.Fatalf("指着报关批次的报关费 = %+v %v", declared, err)
+	}
+	if declared.SameRegistration(several) || several.SameRegistration(unattributed) {
+		t.Fatal("落在不同地方的两笔却算同一次登记")
+	}
+
+	for name, reshape := range map[string]func(*domain.SupplierCostAdjustmentSpec){
+		"a service fee without its time": func(spec *domain.SupplierCostAdjustmentSpec) { spec.IncurredAt = time.Time{} },
+		"a customs fee without a declaration": func(spec *domain.SupplierCostAdjustmentSpec) {
+			spec.Kind, spec.Parcels = domain.CustomsFeeCost, manualCostParcels(t, 1)
+		},
+		"a declaration without parcels": func(spec *domain.SupplierCostAdjustmentSpec) { spec.Declaration = "SYN-DU-1" },
+		"too many parcels": func(spec *domain.SupplierCostAdjustmentSpec) {
+			spec.Parcels = manualCostParcels(t, domain.MaxParcelsOnManualCost+1)
+		},
+	} {
+		spec := serviceFeeSpec(t)
+		reshape(&spec)
+		if _, err := domain.RegisterSupplierCostAdjustment(spec); !errors.Is(err, domain.ErrInvalidSupplierCostAdjustment) {
+			t.Errorf("%s: err = %v, want ErrInvalidSupplierCostAdjustment", name, err)
+		}
 	}
 }

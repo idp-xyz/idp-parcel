@@ -49,14 +49,8 @@ import { namedRef, usePartyNames, type PartyNames } from './party-names';
 import { SupplierBillPanel } from './SupplierBillPanel';
 import { SupplierBillReceptionDialog } from './SupplierBillReceptionDialog';
 import { SupplierCostAdjustmentsView } from './SupplierCostAdjustmentsView';
-import { RegistrationRefreshScope, MultiRegistrationPanel } from '../../components/registration';
-import type { GuidedFormValues } from '../../components/guided-form/guided-forms';
-import {
-  supplierCostAdjustmentProblemNote,
-  supplierCostAdjustmentRegistrationTarget,
-  supplierCostAdjustmentWithdrawalTarget,
-  withdrawalPrefill,
-} from './supplier-cost-adjustments';
+import { useOwnAddressChange } from '../../templates/use-own-address-change';
+import { MANUAL_COSTS_TAB, namesManualCosts, requestedDeclarationOf, withoutRequestedDeclaration } from './supplier-cost-adjustments';
 import {
   billKey,
   claimOfBillKey,
@@ -506,12 +500,13 @@ function AuditedPayablesWorkbench({
   );
 }
 
-const supplierBillsTabs = ['bills', 'payables', 'adjustments', 'adjustment-entry', 'adjustment-withdrawal'] as const;
+const supplierBillsTabs = ['bills', 'payables', MANUAL_COSTS_TAB] as const;
 type SupplierBillsTab = (typeof supplierBillsTabs)[number];
 
 /**
- * 供应商账单与应付：账单与应付两签各接一本册，账单签右栏审核形成的应付在应付签里按应付单号可查。后三签是承运商调整成本——
- * 评价算不出来的那笔应付依据：查看、登记、撤下。调整成本登了之后，在「登记供应商账单」里与预期成本列在同一格里选。
+ * 供应商账单与应付：账单与应付两签各接一本册，账单签右栏审核形成的应付在应付签里按应付单号可查。第三签是人工登记的成本——系统
+ * 照协议算不出来的那笔应付依据；登了之后，在「登记供应商账单」里与预期成本列在同一格里选。报关批次上算不出报关费的那一行指过来时，
+ * 地址上带着那一批，直接开出登记表单。
  */
 export function SupplierBillsPage() {
   // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
@@ -521,73 +516,59 @@ export function SupplierBillsPage() {
   const [tab, setTab] = useTabViewState<SupplierBillsTab>('supplier-bills.tab', 'bills');
   const [payableSearch, setPayableSearch] = useTabViewState('supplier-bills.payables.search', '');
   const [payablesReload, setPayablesReload] = useState(0);
-  const [withdrawing, setWithdrawing] = useState<GuidedFormValues | undefined>(undefined);
-  const [pickNonce, setPickNonce] = useState(0);
+  const [requested, setRequested] = useState('');
+  const followAddress = () => {
+    if (!namesManualCosts(window.location.hash)) return;
+    setTab(MANUAL_COSTS_TAB);
+    setRequested(requestedDeclarationOf(window.location.hash));
+  };
+  useOwnAddressChange(followAddress);
+  // 进页那一次没有地址变化可听，照地址开一次；之后人自己切的签不被它拉回来。
+  useEffect(followAddress, []);
 
   return (
-    <RegistrationRefreshScope>
-      <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-editor">
-        <Tabs
-          value={tab}
-          onValueChange={(value) => setTab(supplierBillsTabs.find((known) => known === value) ?? 'bills')}
-          className="flex flex-1 flex-col gap-0 overflow-hidden"
-        >
-          <TabsList className="shrink-0 px-4">
-            <TabsTrigger value="bills">供应商账单</TabsTrigger>
-            <TabsTrigger value="payables">审核应付</TabsTrigger>
-            <TabsTrigger value="adjustments">调整成本</TabsTrigger>
-            <TabsTrigger value="adjustment-entry">登记调整成本</TabsTrigger>
-            <TabsTrigger value="adjustment-withdrawal">撤下调整成本</TabsTrigger>
-          </TabsList>
-          <TabsContent value="bills" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            <SupplierBillsWorkbench
-              names={names}
-              legalEntities={legalEntities}
-              onAudited={() => setPayablesReload((value) => value + 1)}
-              onShowPayable={(number) => {
-                setPayableSearch(number);
-                setTab('payables');
-              }}
-            />
-          </TabsContent>
-          <TabsContent value="payables" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            <AuditedPayablesWorkbench
-              names={names}
-              legalEntities={legalEntities}
-              search={payableSearch}
-              setSearch={setPayableSearch}
-              reloadKey={payablesReload}
-            />
-          </TabsContent>
-          <TabsContent value="adjustments" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            <SupplierCostAdjustmentsView
-              names={names}
-              onWithdraw={(row) => {
-                setWithdrawing(withdrawalPrefill(row));
-                setPickNonce((nonce) => nonce + 1);
-                setTab('adjustment-withdrawal');
-              }}
-            />
-          </TabsContent>
-          <TabsContent value="adjustment-entry" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            <MultiRegistrationPanel
-              moduleId="supplier-bills"
-              targets={[supplierCostAdjustmentRegistrationTarget]}
-              problemNote={supplierCostAdjustmentProblemNote}
-            />
-          </TabsContent>
-          {/* forceMount：从调整成本签点「撤下」带过来的标识要写进已经挂着的表单。 */}
-          <TabsContent value="adjustment-withdrawal" forceMount className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
-            <MultiRegistrationPanel
-              moduleId="supplier-bills"
-              targets={[supplierCostAdjustmentWithdrawalTarget]}
-              problemNote={supplierCostAdjustmentProblemNote}
-              prefillByTarget={{ [supplierCostAdjustmentWithdrawalTarget.id]: withdrawing }}
-              pickNonce={pickNonce}
-            />
-          </TabsContent>
-        </Tabs>
-      </div>
-    </RegistrationRefreshScope>
+    <div className="flex flex-1 flex-col overflow-hidden bg-idpxyz-editor">
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setTab(supplierBillsTabs.find((known) => known === value) ?? 'bills')}
+        className="flex flex-1 flex-col gap-0 overflow-hidden"
+      >
+        <TabsList className="shrink-0 px-4">
+          <TabsTrigger value="bills">供应商账单</TabsTrigger>
+          <TabsTrigger value="payables">审核应付</TabsTrigger>
+          <TabsTrigger value={MANUAL_COSTS_TAB}>人工登记的成本</TabsTrigger>
+        </TabsList>
+        <TabsContent value="bills" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          <SupplierBillsWorkbench
+            names={names}
+            legalEntities={legalEntities}
+            onAudited={() => setPayablesReload((value) => value + 1)}
+            onShowPayable={(number) => {
+              setPayableSearch(number);
+              setTab('payables');
+            }}
+          />
+        </TabsContent>
+        <TabsContent value="payables" className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          <AuditedPayablesWorkbench
+            names={names}
+            legalEntities={legalEntities}
+            search={payableSearch}
+            setSearch={setPayableSearch}
+            reloadKey={payablesReload}
+          />
+        </TabsContent>
+        <TabsContent value={MANUAL_COSTS_TAB} className="flex flex-1 flex-col overflow-hidden data-[state=inactive]:hidden">
+          <SupplierCostAdjustmentsView
+            names={names}
+            requested={requested}
+            onRequestTaken={() => {
+              setRequested('');
+              window.history.replaceState(null, '', withoutRequestedDeclaration(window.location.hash));
+            }}
+          />
+        </TabsContent>
+      </Tabs>
+    </div>
   );
 }

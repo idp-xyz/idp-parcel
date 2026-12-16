@@ -318,7 +318,8 @@ func TestTheSourceRefusesToBuildWithoutTheVersionView(t *testing.T) {
 }
 
 // Covers: AT-TF-166 / 167 / 168 的供给一半（ADR-0209）——在册格把这一版协议声明的收费发生条件按字面搬成本上下文的词：
-// 计费带数量形、不计费不带、没声明的原因读不到；整节没声明交零值，由登记用例答未配置。
+// 计费带数量形、不计费不带、没声明的原因读不到；整节没声明交零值，由登记用例答未配置。协议上还写着报关怎么收费时，那一条归
+// 关务读，这里跳过，不拖累运输那几条。
 func TestTheRegisteredCheckCarriesTheDeclaredChargeConditions(t *testing.T) {
 	read := withBody(t, "supplier-1")
 	charged, err := pcdomain.NewChargedOccurrenceCondition(pcdomain.ActualFulfillmentChargeReason, pcdomain.PerSegmentQuantity)
@@ -329,7 +330,11 @@ func TestTheRegisteredCheckCarriesTheDeclaredChargeConditions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conditions, err := pcdomain.NewChargeOccurrenceConditions(charged, uncharged)
+	customs, err := pcdomain.NewChargedOccurrenceCondition(pcdomain.CustomsClearanceChargeReason, pcdomain.PerDeclarationQuantity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conditions, err := pcdomain.NewChargeOccurrenceConditions(charged, uncharged, customs)
 	if err != nil {
 		t.Fatal(err)
 	}

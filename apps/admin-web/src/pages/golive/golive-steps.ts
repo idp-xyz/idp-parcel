@@ -30,6 +30,7 @@ import {
   prepaidFreezeRequired,
   productChannelVerdict,
   registeredRowsVerdict,
+  supplierCostTriggerVerdict,
   routeStrategyVerdict,
   settlementMomentVerdict,
   singleVersionVerdict,
@@ -532,6 +533,13 @@ const supplierPayableCheck: GoLiveCheck = {
   page: 'settlement-parameters',
   judge: async () =>
     fromAll(await Promise.all([settlementParameters(), agreementsInUse()]), ([rows, agreements]) => supplierPayableVerdict(rows, agreements)),
+};
+
+const supplierCostTriggerCheck: GoLiveCheck = {
+  label: '协议里要收费的每种情形都已登记供应商成本触发',
+  page: 'settlement-parameters',
+  judge: async () =>
+    fromAll(await Promise.all([settlementParameters(), agreementsInUse()]), ([rows, agreements]) => supplierCostTriggerVerdict(rows, agreements)),
 };
 
 // —— 第 11 步：签收包裹走过的运输段。先读既没采用委托也没声明自营的段（读口的「没指定委托」，通常没几段），有才去读签收与这几段上的参与来对；段名按批放进筛选，
@@ -1072,7 +1080,7 @@ const steps: GoLiveStep[] = [
       parameterCheck('结算时点「确认费用」与「截单出账」都已登记', settlementMomentVerdict),
       parameterCheck('每个应收结算账户都已登记对账安排与对账周期', statementVerdict),
       supplierPayableCheck,
-      parameterCheck('供应商成本触发已登记', (rows) => registeredRowsVerdict(rows, 'buy-evaluation-trigger')),
+      supplierCostTriggerCheck,
       parameterCheck('经营口径已采用', (rows) => registeredRowsVerdict(rows, 'operating-basis-adoption')),
       operatingConversionCheck,
     ],

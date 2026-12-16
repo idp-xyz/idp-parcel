@@ -28,7 +28,7 @@ func NewSupplierCostAdjustments(db *bentopg.DB) (*SupplierCostAdjustments, error
 
 var _ ports.SupplierCostAdjustmentStore = (*SupplierCostAdjustments)(nil)
 
-const supplierCostAdjustmentColumns = `version, supplier_ref, parcel_id, fee_item, kind, basis, currency, amount_minor,
+const supplierCostAdjustmentColumns = `version, supplier_ref, parcel_ids, declaration_ref, incurred_at, fee_item, kind, basis, currency, amount_minor,
 	original, entered_by, registered_at, withdrawal_reason, withdrawn_by, withdrawn_at`
 
 func (store *SupplierCostAdjustments) FindSupplierCostAdjustment(ctx context.Context, tenant domain.TenantID, version domain.SupplierCostVersionID) (domain.SupplierCostAdjustment, bool, error) {
@@ -78,13 +78,22 @@ func (store *SupplierCostAdjustments) InsertSupplierCostAdjustment(ctx context.C
 		return false, fmt.Errorf("insert supplier cost adjustment: %w", err)
 	}
 	currency, amount := adjustment.Amount()
+	parcels := make([]string, 0, len(adjustment.Parcels()))
+	for _, parcel := range adjustment.Parcels() {
+		parcels = append(parcels, parcel.String())
+	}
+	var incurredAt *time.Time
+	if at := adjustment.IncurredAt(); !at.IsZero() {
+		incurredAt = &at
+	}
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO settlement_accounting.supplier_cost_adjustment
-		     (tenant_id, version, supplier_ref, parcel_id, fee_item, kind, basis, currency, amount_minor,
-		      original, entered_by, registered_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		     (tenant_id, version, supplier_ref, parcel_ids, declaration_ref, incurred_at, fee_item, kind, basis,
+		      currency, amount_minor, original, entered_by, registered_at)
+		 VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		 ON CONFLICT (tenant_id, version) DO NOTHING`,
-		tenant.String(), adjustment.Version().String(), adjustment.Supplier().String(), adjustment.Parcel().String(),
+		tenant.String(), adjustment.Version().String(), adjustment.Supplier().String(), parcels,
+		adjustment.Declaration(), incurredAt,
 		adjustment.FeeItem().String(), adjustment.Kind().String(), adjustment.Basis(), currency.String(), amount,
 		adjustment.Original(), adjustment.EnteredBy(), adjustment.RegisteredAt())
 	if err != nil {
@@ -140,8 +149,39 @@ func (store *SupplierCostAdjustments) HasPayableOnSupplierCostAdjustment(ctx con
 	return relied, nil
 }
 
-// ListSupplierCostAdjustments 按登记时刻从新到旧交回；parcel 与 supplier 各自为空即不按它筛。
-func (store *SupplierCostAdjustments) ListSupplierCostAdjustments(ctx context.Context, tenant domain.TenantID, parcel, supplier string, limit int) ([]domain.SupplierCostAdjustment, error) {
+// StandingCustomsFee 答一个报关批次已有的报关费。报关收费发生项的范围就是申报单元，凭它从预期成本找回批次。
+func (store *SupplierCostAdjustments) StandingCustomsFee(ctx context.Context, tenant domain.TenantID, declaration string) (ports.StandingCustomsFee, error) {
+	querier, err := store.db.ReadExecutor(ctx)
+	if err != nil {
+		return ports.StandingCustomsFee{}, fmt.Errorf("standing customs fee: %w", err)
+	}
+	var standing ports.StandingCustomsFee
+	if err := querier.QueryRow(ctx,
+		`SELECT EXISTS (
+		     SELECT 1
+		       FROM customs_compliance.customs_charge_occurrence AS charge
+		       JOIN settlement_accounting.supplier_expected_cost AS cost
+		         ON cost.tenant_id = charge.tenant_id
+		        AND cost.occurrence_id = charge.occurrence_ref
+		        AND cost.occurrence_version = charge.validity_version
+		      WHERE charge.tenant_id = $1 AND charge.scope_ref = $2
+		        AND NOT cost.withdrawn
+		        AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_expected_cost AS later
+		                         WHERE later.tenant_id = cost.tenant_id AND later.prior_version = cost.version)),
+		        COALESCE((SELECT manual.version
+		                    FROM settlement_accounting.supplier_cost_adjustment AS manual
+		                   WHERE manual.tenant_id = $1 AND manual.declaration_ref = $2
+		                     AND manual.kind = 'CUSTOMS_FEE' AND manual.withdrawn_at IS NULL), '')`,
+		tenant.String(), declaration).Scan(&standing.Evaluated, &standing.Manual); err != nil {
+		return ports.StandingCustomsFee{}, fmt.Errorf("standing customs fee: %w", err)
+	}
+	return standing, nil
+}
+
+// ListSupplierCostAdjustments 按登记时刻从新到旧交回，各格空着即不按它筛。
+func (store *SupplierCostAdjustments) ListSupplierCostAdjustments(
+	ctx context.Context, tenant domain.TenantID, filter ports.SupplierCostAdjustmentFilter, limit int,
+) ([]domain.SupplierCostAdjustment, error) {
 	if limit <= 0 {
 		return nil, fmt.Errorf("list supplier cost adjustments: limit must be positive")
 	}
@@ -152,10 +192,11 @@ func (store *SupplierCostAdjustments) ListSupplierCostAdjustments(ctx context.Co
 	rows, err := querier.Query(ctx,
 		`SELECT `+supplierCostAdjustmentColumns+`
 		   FROM settlement_accounting.supplier_cost_adjustment
-		  WHERE tenant_id = $1 AND ($2 = '' OR parcel_id = $2) AND ($3 = '' OR supplier_ref = $3)
+		  WHERE tenant_id = $1 AND ($2 = '' OR parcel_ids @> ARRAY[$2]) AND ($3 = '' OR supplier_ref = $3)
+		    AND (cardinality($4::text[]) = 0 OR declaration_ref = ANY($4))
 		  ORDER BY registered_at DESC, version
-		  LIMIT $4`,
-		tenant.String(), parcel, supplier, limit)
+		  LIMIT $5`,
+		tenant.String(), filter.Parcel, filter.Supplier, append([]string{}, filter.Declarations...), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list supplier cost adjustments: %w", err)
 	}
@@ -180,11 +221,14 @@ type supplierCostAdjustmentRow interface {
 
 func scanSupplierCostAdjustment(row supplierCostAdjustmentRow) (domain.SupplierCostAdjustment, error) {
 	none := domain.SupplierCostAdjustment{}
-	var version, supplier, parcel, feeItem, kind, currency string
+	var version, supplier, feeItem, kind, currency string
+	var parcels []string
+	var declaration *string
+	var incurredAt *time.Time
 	var spec domain.SupplierCostAdjustmentSpec
 	var reason, withdrawnBy *string
 	var withdrawnAt *time.Time
-	if err := row.Scan(&version, &supplier, &parcel, &feeItem, &kind, &spec.Basis, &currency, &spec.AmountMinor,
+	if err := row.Scan(&version, &supplier, &parcels, &declaration, &incurredAt, &feeItem, &kind, &spec.Basis, &currency, &spec.AmountMinor,
 		&spec.Original, &spec.EnteredBy, &spec.RegisteredAt, &reason, &withdrawnBy, &withdrawnAt); err != nil {
 		return none, err
 	}
@@ -195,8 +239,18 @@ func scanSupplierCostAdjustment(row supplierCostAdjustmentRow) (domain.SupplierC
 	if spec.Supplier, err = domain.NewSupplierPartyReference(supplier); err != nil {
 		return none, err
 	}
-	if spec.Parcel, err = domain.NewParcelReference(parcel); err != nil {
-		return none, err
+	for _, raw := range parcels {
+		parcel, err := domain.NewParcelReference(raw)
+		if err != nil {
+			return none, err
+		}
+		spec.Parcels = append(spec.Parcels, parcel)
+	}
+	if declaration != nil {
+		spec.Declaration = *declaration
+	}
+	if incurredAt != nil {
+		spec.IncurredAt = *incurredAt
 	}
 	if spec.FeeItem, err = domain.NewFeeItemReference(feeItem); err != nil {
 		return none, err

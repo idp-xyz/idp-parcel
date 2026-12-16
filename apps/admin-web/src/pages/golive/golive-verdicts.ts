@@ -2,6 +2,7 @@ import type { CheckVerdict } from './golive-judge';
 import type { GateConditionCatalogueRecord, GateRuleKeyRecord, NodeCustomsZoneRecord } from '../customs/api';
 import type { HeldGrants } from '../operator-grants';
 import type { NetworkVersionRecord } from '../network/api';
+import { chargeReasonLabels, type ChargeConditionPayload } from '../party/charge-conditions';
 import { versionsNeedingChannels, versionsWithoutChannels } from '../party/product-channel-coverage';
 import type { SettlementParameterRow } from '../settlement/parameters';
 
@@ -463,7 +464,18 @@ export function supplierPayableVerdict(rows: readonly SettlementParameterRow[], 
   );
 }
 
-/** 某本册至少登了一行：供应商成本触发、经营口径这类整租户一份的参数。 */
+/** 协议里写了要收费的每种情形都登了供应商成本触发：缺一种，那种事发生时预期成本停着不形成。没有一份协议写收费时照有没有登过答。 */
+export function supplierCostTriggerVerdict(
+  rows: readonly SettlementParameterRow[],
+  agreements: readonly { chargeConditions?: readonly ChargeConditionPayload[] }[],
+): CheckVerdict {
+  const charged = unique(agreements.flatMap((agreement) => (agreement.chargeConditions ?? []).filter((condition) => condition.charged).map((condition) => condition.reason)));
+  if (charged.length === 0) return registeredRowsVerdict(rows, 'buy-evaluation-trigger');
+  const registered = new Set(fieldsOf(rows, 'buy-evaluation-trigger').map((fields) => fields.occurrence_reason));
+  return everyCovered(charged, (reason) => (registered.has(reason) ? null : (chargeReasonLabels[reason] ?? reason)), '种协议里要收费的情形', '');
+}
+
+/** 某本册至少登了一行：经营口径这类整租户一份的参数。 */
 export function registeredRowsVerdict(rows: readonly SettlementParameterRow[], register: string): CheckVerdict {
   const count = fieldsOf(rows, register).length;
   return count > 0 ? { met: true, fact: `已登记 ${count} 项` } : { met: false, fact: '尚未登记' };

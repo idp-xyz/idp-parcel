@@ -224,6 +224,12 @@ export const statementDisputeRegistrationDecision = 'STATEMENT_DISPUTE_REGISTRAT
 /** 核实后处理对账单争议，与登记分开授予，原词取自 accessidentity.DecisionStatementDisputeResolution（ADR-0354 决定二）。 */
 export const statementDisputeResolutionDecision = 'STATEMENT_DISPUTE_RESOLUTION';
 
+/** 提交申报，也管写明一个报关批次由谁报关，原词取自 accessidentity.DecisionCustomsDeclarationSubmission。 */
+export const customsDeclarationSubmissionDecision = 'CUSTOMS_DECLARATION_SUBMISSION';
+
+/** 人工登记一笔供应商成本（承运商调整、报关费、服务费）与撤下，原词取自 accessidentity.DecisionSupplierCostAdjustmentRegistration。 */
+export const manualSupplierCostDecision = 'SUPPLIER_COST_ADJUSTMENT_REGISTRATION';
+
 /** 照来件登记一份供应商账单并逐行裁决匹配，原词取自 accessidentity.DecisionSupplierBillReception（ADR-0340 决定一）。 */
 export const supplierBillReceptionDecision = 'SUPPLIER_BILL_RECEPTION';
 /**

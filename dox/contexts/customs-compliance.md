@@ -1,12 +1,12 @@
 # 关务与贸易合规（`customs-compliance`）
 
-代码在 `internal/customscompliance`。对照 main `99fc0037d`（2026-11-12）写成。
+代码在 `internal/customscompliance`。对照 main `99fc0037d`（2026-11-12）写成；「报关费」一节随代码同笔写、有测试守着。
 
 **这份文件核到什么程度**：取值表、动作准入判断的答复与成因码、入口三节是从代码里读出来的。「规则」一节的句子是从旧 `docs/domain/customs-compliance/CONTEXT.md` 提炼的，每条只确认了代码里有对应的机制（类型、函数、测试名或码），没有逐条跑测试验证行为。有几块规则只有用例代码、没有接进任何进程，列在「入口」末段；旧文档写了而代码里没有的，单列在最后一节。
 
 ## 管什么，不管什么
 
-管：关务案件、申报单元、提交版本与提交尝试、申报发送、外部监管结果、监管凭证、监管限制与内部合规限制、税费付款协作与核对、放行门禁核对、动作准入判断、关务适用性判断、案件关闭与重开，以及这些判断所读的登记册（口岸、申报路径、节点关务区域、解释规则、门禁目录等）。
+管：关务案件、申报单元、提交版本与提交尝试、申报发送、外部监管结果、监管凭证、监管限制与内部合规限制、税费付款协作与核对、放行门禁核对、动作准入判断、关务适用性判断、由谁报关与报关收费发生项、案件关闭与重开，以及这些判断所读的登记册（口岸、申报路径、节点关务区域、解释规则、门禁目录等）。
 
 不管：
 
@@ -14,7 +14,7 @@
 - 节点收寄、实测、隔离、开封、销毁等执行事实——`node-operations`。申报成版只读其当前有效实测。
 - 班次、运输总单、运输舱单、装载与实际移动——`transport-fulfillment`。
 - 线路、路由计划与候选选择——`network-routing`。本上下文只答候选能不能过关务边界。
-- 实际付款、资金退回、代垫成立与客户代垫回收——银行或支付系统与 `settlement-accounting`。
+- 实际付款、资金退回、代垫成立与客户代垫回收——银行或支付系统与 `settlement-accounting`；报关费值多少钱也在那边，本上下文只答有没有这件事。
 - 参与方身份、角色权限与委派——`party-commercial`。
 - 外部监管舱单的形成与提交——承运商。本上下文只保存引用。
 - 最终监管决定——监管机构。内部判断不替代它。
@@ -45,6 +45,8 @@
 | 节点关务区域 | 租户为网络节点登记的关务区域。起讫区域不同即跨关务区域 |
 | 关务适用性判断 | 对一条路由候选能否用在册的口岸与申报路径过关务边界的即时作答 |
 | 关务案件关闭核对 | 在明确截点对案件全部适用义务逐项形成关闭依据的评估 |
+| 由谁报关 | 对一个申报单元说的事实：本公司自己报，或交给哪一份供应商协议的报关行。只指协议，不指版本 |
+| 报关收费发生项 | 报关行因一个申报单元全部放行而可以收的一笔钱（原因 `CUSTOMS_CLEARANCE`）。不是价格、成本或应付，也不是监管税费 |
 | 受控重开决定 | 已关闭案件收到仍属原案件的迟到事实后，允许继续处理的追加式决定 |
 
 ## 取值表（代码里的封闭集）
@@ -132,6 +134,12 @@
 - 「税费付款」这道门禁怎么读核对，是按监管程序登记的规则：对三个状态各自的接受集合，或声明不构成前置条件。待确认与冲突不可登记为接受；未登记答规则未配置。「毛重差异」这道门禁同挂门禁目录：声明不构成前置条件，或登记非负十进制容差加重量单位（容差是租户取值，未登记答规则未配置，不取零容差也不放过）；要判时逐成员拿此刻有效实测与当前提交版本固定毛重换算到规则单位比绝对差，等于容差算满足，成版时无固定毛重算不满足，提交版本未形成、成员无实测或实测定不下答未决。
 - 放行门禁核对绑定明确范围和拟执行动作，不能复用于其他动作。门禁满足不生成放行结果。门禁目录与税费、毛重两条规则按（动作，监管程序）登一份（申报范围记 `*`），这个程序下全部报关批次承接，某批次另登的一份顶替它，而且整份顶替：批次登了自己的目录，两条规则也只读批次自己的，没登答未配置，不拿本程序那一份补。登了目录这一步就要等全部放行，放行之外没有前提即只等放行；不受门禁须在目录上明说。两条规则登过不改：同键换一条答内容冲突，没有顶替的路。经在线口登的两条规则与节点关务区域记下登记人（`发行方#主体`），只作操作证据；离线口登的与登记人入库之前登的没有。
 
+**报关费**
+
+- 由谁报关逐个申报单元写，放行前后都能写，改写要说明原因；不写不影响申报与放行，只是报关费算不出来。它凭「提交申报」那一种决定的授予，不另立一种。
+- 报关行的收费在海关全部放行时形成；部分放行与附条件放行不形成。协议取放行那一刻在用的那一版，按它声明的「报关」收费发生条件定：按报关批次计，一个单元一条、成员是全部包裹；按件计，一件一条；声明不计费则不形成。没有在用的版本、有几版同时在用、没声明，各如实答，不猜一版。
+- 放行到达与写下由谁报关都调同一个判断，哪一件先到都行。判断把册上改成此刻该有的样子：换了报关行、改为自己报、放行被更正，先失效旧的再形成新的，发生项不删。现况（没写、自己报、等放行、没有在用版本、几版冲突、没声明、不收费、已形成）变了才交出一份，结算据此答这一批的成本到没到。协议补好之后把同样的内容再写一次就是重判；补的版本管不到已经放行的那一刻，那一批的报关费由结算按账单人工登记。
+
 **动作准入判断**
 
 - 适用哪些受门禁动作由本上下文定：出发对应装载出发，交出对应出库，交付对应交付；起讫节点关务区域不同时另加跨关务区域移动。消费方只交意图。
@@ -171,7 +179,7 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 运营决定 | `/customs-cases` `/customs-declaration-submissions` `/customs-submission-authorizations` `/customs-case-closures` `/customs-readiness-registrations` `/customs-readiness-revocations`（认提交申报那一种决定） `/customs-closure-obligation-catalog-registrations` `/customs-closure-obligation-registrations`（认关闭清关单那一种决定） `/customs-release-gate-verifications` `/customs-internal-restrictions` `/customs-internal-restriction-decisions` `/customs-regulatory-restrictions` `/customs-regulatory-restriction-releases` `/customs-regulatory-credential-manual-registrations` |
+| 运营决定 | `/customs-cases` `/customs-declaration-submissions` `/customs-submission-authorizations` `/customs-case-closures` `/customs-readiness-registrations` `/customs-readiness-revocations`（认提交申报那一种决定） `/customs-closure-obligation-catalog-registrations` `/customs-closure-obligation-registrations`（认关闭清关单那一种决定） `/customs-release-gate-verifications` `/customs-internal-restrictions` `/customs-internal-restriction-decisions` `/customs-regulatory-restrictions` `/customs-regulatory-restriction-releases` `/customs-regulatory-credential-manual-registrations` `/customs-declaration-handlings`（由谁报关，认提交申报那一种决定） |
 | 线下递交标记 `/customs-declaration-manual-lodgements`：没有对接报关行时，一版申报在线下递交后记一笔；落的是与系统发送同一种发送事实、守同一组门（尝试仍待发送、单元仍就绪且授权仍有效），结果恒为待确认，必带递交凭据，递交人与凭据另记留痕。外部舱单引用的手工首登与版本推进 `/customs-external-manifest-reference-manual-registrations` `/customs-external-manifest-reference-revision-manual-registrations`：同一只编排、同一条引用（一份舱单一条，不因谁录的分成两条），承运商由录入的人指名，必带原件，每版另记留痕。集成客户端送入（外部结果另有手工录入口 `/customs-external-result-manual-registrations`：关务人员照回执录入，进同一只接收编排，必带所凭原件，录入人与原件记在结果上、不进内容指纹；来源标识由服务端加 `MANUAL/` 前缀，与接口来的各自成行） | `/customs/external-results` `/customs/technical-receipts` `/customs-regulatory-credential-registrations` `/customs/external-manifest-references` `/customs/external-manifest-reference-revisions` |
 | 动作准入 | `/customs-action-admission-judgements` `/customs-unadmitted-objects` |
 | 登记 | `/customs-case-requirement-registrations` `/customs-jurisdiction-coverage-registrations` `/customs-interpretation-rule-registrations` `/customs-gate-catalog-registrations` `/customs-duty-payment-gate-rule-registrations` `/customs-weight-discrepancy-gate-rule-registrations` `/customs-candidate-port-registrations` `/customs-declaration-path-registrations` `/customs-node-zone-registrations` `/customs-duty-collaboration-registrations` `/customs-duty-payment-verification-registrations` |
@@ -179,7 +187,7 @@
 
 没有启用接入渠道时，这些口答 `ACCESS_CHANNEL_NOT_CONFIGURED`。申报提交、线下递交标记与外部结果接收（接口与人工录入两路）答未受理时带 `cause`（一句中文）与指得到的 `field`（线格式字段名）。
 
-后台（`cmd/parcel-dispatch`）：申报发送消费者经登记的通道发出`已登记待发送`的尝试；结算采纳资金事实后重新派生税费付款核对；出发前门禁重问；为 `network-routing` 提供关务适用性判断。
+后台（`cmd/parcel-dispatch`）：外部监管结果到达后判报关费；申报发送消费者经登记的通道发出`已登记待发送`的尝试；结算采纳资金事实后重新派生税费付款核对；出发前门禁重问；为 `network-routing` 提供关务适用性判断。
 
 离线口：`cmd/parcel-customs-register`，运营在数据库网络内手跑，不监听端口，输入是 JSON 文件。登记就绪判断与提交授权（含撤销）、解释规则、关闭义务目录与明细、门禁目录与明细、税费付款门禁规则、毛重差异门禁规则、建案要求规则、辖区覆盖、口岸、申报路径、监管凭证、税费付款协作事项与核对、节点关务区域、申报发送通道。门禁逐项认定、提交授权撤销与申报发送通道只有这一路，其余各有在线口，收同一份载荷。
 
@@ -188,13 +196,5 @@
 ## 旧文档写了、代码里还没有的
 
 - **申报货物项的形成**（把货物明细行按税号、原产地并项，补算、折算，选品名语言与编码口径）：读货物明细的口 `CustomerGoodsDetailsView` 及其适配器在，但 `application` 里没有消费它的代码；搜 `GoodsItem`、`申报货物项` 无结果。
-- **正式申报资料快照本体与字段级溯源**：代码只有 `DossierSnapshotReference` 这一个引用；搜 `Provenance`、`FieldSource`、`溯源` 只中一处注释。
-- **由本上下文评出申报就绪**（逐项确认资料、角色、合报资格、凭证、口岸、渠道与限制）：代码里就绪判断是登记进来的，依据只是一个引用（`ReadinessBasisReference`）。
-- **受控跨客户合报的兼容性判定**：搜 `合报`、`CrossCustomer`、`Consolidat` 只中注释。
-- **版本化自动提交政策**：搜 `AutoSubmi`、`AutomaticSubmi`、`自动提交` 无结果。提交只走运营决定口。
-- **合规判断进入人工复核的分流**（资料缺失、多个合理归类、受管制商品、高风险）：搜 `HighRisk`、`ManualReview`、`人工复核` 无结果。
-- **凭证额度或次数的占用、释放与核销**：凭证只记可选的次数额度；搜 `Occup`、`WriteOff`、`Reservation` 无类型，注释写明这段生命周期另有。
-- **监管补缴要求、监管税费退回决定**：搜 `Supplementary`、`补缴`、`RefundDecision`、`退回决定` 无结果。
-- **关务执行协作事项**（查验、扣留、处置各自的协作对象与交接）：搜 `ExecutionCollaboration`、`执行协作` 只中包注释；代码只有处置执行核对。
-- **后续关务案件及其与原案的关系**、同一迟到来源按范围分别重开与另建案件：搜 `FollowUpCase`、`PriorCase`、`RelatedCase`、`后续关务案件` 无类型。
-- **查询响应区分监管事件与状态快照**：搜 `StatusSnapshot`、`状态快照`、`QueryAttempt` 只中一处注释。
+- **正式申报资料快照本体与字段级溯源、由本上下文评出申报就绪**（逐项确认资料、角色、合报资格、凭证、口岸、渠道与限制）：快照只有 `DossierSnapshotReference` 这一个引用；就绪判断是登记进来的，依据也只是一个引用（`ReadinessBasisReference`）。
+- **没有类型、也没有用例的**：受控跨客户合报的兼容性判定；版本化自动提交政策（提交只走运营决定口）；合规判断进入人工复核的分流（资料缺失、多个合理归类、受管制商品、高风险）；凭证额度或次数的占用、释放与核销（凭证只记可选的次数额度）；监管补缴要求与监管税费退回决定；查验、扣留、处置各自的执行协作事项（只有处置执行核对）；后续关务案件及其与原案的关系、同一迟到来源按范围分别重开与另建案件；查询响应区分监管事件与状态快照。

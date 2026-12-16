@@ -144,7 +144,8 @@ func (source *SupplierAgreementSource) CheckSupplierAgreement(
 
 // chargeConditionsOf 把这一版协议声明的收费发生条件按字面译成本上下文的词（ADR-0209）。原因与数量形两边逐字相同；
 // 哪个原因能配哪个数量形是 PC 发布时判过的，这里不再判——再判一遍就是第二张表。整节没声明交零值，由登记用例答
-// `未配置`；任一词在本上下文立不起来，是两边词表走岔了，确定性的，包 ErrUntranslatableAnswer。
+// `未配置`；任一词在本上下文立不起来，是两边词表走岔了，确定性的，包 ErrUntranslatableAnswer。不是运输的原因（报关）跳过：
+// 那一条归关务读，本上下文形成不了它，拿它当词表走岔会让一份又运输又报关的协议连段上的成本都出不来。
 func chargeConditionsOf(content pcdomain.SupplierAgreement) (tfdomain.AgreementChargeConditions, error) {
 	var translated tfdomain.AgreementChargeConditions
 	declared, present := content.ChargeConditions()
@@ -152,6 +153,9 @@ func chargeConditionsOf(content pcdomain.SupplierAgreement) (tfdomain.AgreementC
 		return translated, nil
 	}
 	for _, condition := range declared.All() {
+		if !condition.Reason().TransportCharge() {
+			continue
+		}
 		reason, err := tfdomain.ParseChargeOccurrenceReason(condition.Reason().String())
 		if err != nil {
 			return tfdomain.AgreementChargeConditions{}, fmt.Errorf("%w: charge condition reason %q", ErrUntranslatableAnswer, condition.Reason())

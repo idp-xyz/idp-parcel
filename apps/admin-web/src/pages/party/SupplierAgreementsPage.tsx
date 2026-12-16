@@ -54,7 +54,7 @@ import { listPriceCards } from '../pricing/api';
 import { pricingAnswersDomain } from '../pricing/pricing-writes';
 import { useLoaded } from './PublicationFormFields';
 import { closedPriceCardVersions, purchasePlanParts } from './purchase-plan-pin';
-import { chargeConditionsText, missesFulfillmentCharge } from './charge-conditions';
+import { chargeConditionsText, missesEveryCost } from './charge-conditions';
 import type { NameDirectory } from './ref-links';
 import { labelOf } from './presentation';
 import type { ListColumn } from '../../templates';
@@ -92,7 +92,8 @@ const agreementStatusNotes: Readonly<Record<string, string>> = {
 
 /**
  * 目录表与详情共用的列。行模型给的是一行话；协议、价格表与收费三格在这里分行摆：价格表一张一行，在用协议锁定着停用版本的
- * 标红——照它一笔成本都算不出来，等账单对不上再回头找就晚了。没写运输怎么收费的只把字调淡、不标红：报关行的协议本来就不写。
+ * 标红——照它一笔成本都算不出来，等账单对不上再回头找就晚了。运输与报关都没写怎么收费的只把字调淡、不标红：仓租这类费用的
+ * 协议本来就不写，账单来了凭原件登记。
  */
 function agreementColumns(directory: NameDirectory, closedCards: ReadonlySet<string>): ListColumn<SupplierAgreementRow>[] {
   const cells: Record<string, (row: SupplierAgreementRow) => ReactNode> = {
@@ -125,7 +126,7 @@ function agreementColumns(directory: NameDirectory, closedCards: ReadonlySet<str
       ),
     chargeConditions: (row) =>
       row.source.contentRegistered ? (
-        <span className={missesFulfillmentCharge(row.source.chargeConditions) ? 'text-idpxyz-textMuted' : undefined}>
+        <span className={missesEveryCost(row.source.chargeConditions) ? 'text-idpxyz-textMuted' : undefined}>
           {chargeConditionsText(row.source.chargeConditions)}
         </span>
       ) : (
@@ -196,7 +197,7 @@ function SupplierAgreementWorkbench({
       <WorkbenchPageTemplate<SupplierAgreementRow>
         title={info.title}
         viewStateKey="supplier-agreements"
-        subtitle="和供应商签的协议：谁、按哪张价格表付钱、运输怎么收费、有效到什么时候；要改条款就签新版本"
+        subtitle="和供应商签的协议：谁、按哪张价格表付钱、怎么收费、有效到什么时候；要改条款就签新版本"
         onRefresh={retry}
         refreshing={answer === null}
         primaryAction={
@@ -410,7 +411,7 @@ export function SupplierAgreementsPage() {
 
   if (view === 'publish') {
     return (
-      <RegisterView title="签订协议" subtitle="和谁签、按哪张价格表付钱、运输怎么收费；填好 → 预览 → 存为待批准 → 批准 → 发布" onBack={requestLeave}>
+      <RegisterView title="签订协议" subtitle="和谁签、按哪张价格表付钱、怎么收费；填好 → 预览 → 存为待批准 → 批准 → 发布" onBack={requestLeave}>
         <SupplierAgreementPublicationForm
           // 同一版再发起一次、或换一版，表单整个重建，不留上一次的预览与草稿。
           // 带着供应商进来的（往来单位页的「下一步」）也按它重建：换一家进来，表单不留上一家的草稿。

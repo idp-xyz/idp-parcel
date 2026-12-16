@@ -48,6 +48,19 @@ type caseUnitDocument struct {
 	Members   []string  `json:"members"`
 	FormedAt  time.Time `json:"formedAt"`
 	Replaces  *string   `json:"replaces"`
+	Handling  *struct {
+		Kind      string    `json:"kind"`
+		Agreement string    `json:"agreement"`
+		Reason    string    `json:"reason"`
+		StatedBy  string    `json:"statedBy"`
+		StatedAt  time.Time `json:"statedAt"`
+	} `json:"handling"`
+	Charge *struct {
+		Standing  string    `json:"standing"`
+		Agreement string    `json:"agreement"`
+		Released  bool      `json:"released"`
+		JudgedAt  time.Time `json:"judgedAt"`
+	} `json:"charge"`
 }
 
 type caseClosureDocument struct {
@@ -92,7 +105,18 @@ func (views *OperationsRecordViews) ListCustomsCases(
 		        c.established_at, c.parcels, c.roles,
 		        (SELECT COALESCE(json_agg(json_build_object(
 		                    'unit', u.unit_id, 'procedure', u.procedure_ref, 'members', u.members,
-		                    'formedAt', u.formed_at, 'replaces', u.replaces_unit_id)
+		                    'formedAt', u.formed_at, 'replaces', u.replaces_unit_id,
+		                    'handling', (SELECT json_build_object(
+		                                     'kind', h.kind, 'agreement', COALESCE(h.agreement_ref, ''), 'reason', h.reason,
+		                                     'statedBy', h.stated_by, 'statedAt', h.stated_at)
+		                                   FROM customs_compliance.declaration_handling AS h
+		                                  WHERE h.tenant_id = u.tenant_id AND h.unit_id = u.unit_id
+		                                  ORDER BY h.sequence DESC LIMIT 1),
+		                    'charge', (SELECT json_build_object(
+		                                   'standing', j.standing, 'agreement', COALESCE(j.agreement_ref, ''),
+		                                   'released', j.release_ref IS NOT NULL, 'judgedAt', j.judged_at)
+		                                 FROM customs_compliance.customs_charge_judgement AS j
+		                                WHERE j.tenant_id = u.tenant_id AND j.unit_id = u.unit_id))
 		                    ORDER BY u.unit_id), '[]'::json)
 		           FROM customs_compliance.declaration_unit AS u
 		          WHERE u.tenant_id = c.tenant_id AND u.case_id = c.case_id),
@@ -147,6 +171,17 @@ func (views *OperationsRecordViews) ListCustomsCases(
 				Unit: unit.Unit, Procedure: unit.Procedure, Members: unit.Members, FormedAt: unit.FormedAt.UTC()}
 			if unit.Replaces != nil {
 				entry.ReplacesUnit = *unit.Replaces
+			}
+			if handling := unit.Handling; handling != nil {
+				entry.Handling = &ports.UnitHandlingRecord{
+					Kind: handling.Kind, Agreement: handling.Agreement, Reason: handling.Reason,
+					StatedBy: handling.StatedBy, StatedAt: handling.StatedAt.UTC(),
+				}
+			}
+			if charge := unit.Charge; charge != nil {
+				entry.Charge = &ports.UnitChargeRecord{
+					Standing: charge.Standing, Agreement: charge.Agreement, Released: charge.Released, JudgedAt: charge.JudgedAt.UTC(),
+				}
 			}
 			record.Units = append(record.Units, entry)
 		}

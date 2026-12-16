@@ -99,7 +99,7 @@ test('账单走到哪一步：先说要人动手的那件', () => {
 test('对上情况：分类经用语词典说中文，不出英文码', () => {
   equal(matchSummary(bill({ classificationCounts: { MATCHED: 3 } })), '3 行全对上');
   const summary = matchSummary(bill({ classificationCounts: { MATCHED: 1, PRICE_VARIANCE: 1, NO_MATCHING_OCCURRENCE: 1 } }));
-  equal(summary, '对上 1/3 行 · 找不到对应运输 1 · 价格不符 1');
+  equal(summary, '对上 1/3 行 · 找不到对应的成本 1 · 价格不符 1');
   equal(/[A-Z_]{4,}/.test(summary), false);
   equal(matchSummary(bill({ lineCount: 2, classificationCounts: { MATCHED: 1 } })), '对上 1/2 行 · 没有匹配记录 1');
 });
@@ -173,7 +173,7 @@ test('能拿来对账的预期成本只列所选供应商的、当前那一版�
   equal(unrecordedSupplierCount(costs, 'USD'), 0);
 });
 
-test('换了供应商，各行选的别家预期成本连同对上方式清掉，找不到对应运输与本家的留着', () => {
+test('换了供应商，各行选的别家预期成本连同对上方式清掉，找不到对应的成本与本家的留着', () => {
   const line = (expected: string, classification: string) => ({ expected, classification, claimed: '8500', feeItem: '', basis: '' });
   const lines = [line('V2', 'MATCHED'), line('L1', 'MATCHED'), line(NO_EXPECTED_COST, 'NO_MATCHING_OCCURRENCE'), line('', '')];
   deepEqual(linesForSupplier(lines, [cost({ version: 'V2', supplier: 'TRUNK' })]), [
@@ -184,7 +184,7 @@ test('换了供应商，各行选的别家预期成本连同对上方式清掉�
   ]);
 });
 
-test('对上方式照匹配门的形状给：金额相等才能选已对上，没有预期成本只能选找不到对应运输', () => {
+test('对上方式照匹配门的形状给：金额相等才能选已对上，没有预期成本只能选找不到对应的成本', () => {
   deepEqual(classificationChoices('V1', '8500', '8500').map((option) => option.value), ['MATCHED', 'DUPLICATE_BILLING']);
   deepEqual(classificationChoices('V1', '9000', '8500').map((option) => option.value), ['QUANTITY_VARIANCE', 'PRICE_VARIANCE', 'DUPLICATE_BILLING']);
   deepEqual(classificationChoices(NO_EXPECTED_COST, '9000', undefined).map((option) => option.value), ['NO_MATCHING_OCCURRENCE']);
@@ -232,7 +232,7 @@ test('登记表单的本地检查：缺格、金额写法、对上方式与依�
   ok(lines[0].classification, '金额不等却选已对上要拦');
   ok(lines[1].claimed && lines[1].basis, '金额写坏、差异不带依据要拦');
   ok(lines[2].expected);
-  ok(lines[3].feeItem, '找不到对应运输要人填费用项目');
+  ok(lines[3].feeItem, '找不到对应的成本要人填费用项目');
 });
 
 // 财务照账单读的是元：填 19.20 就是 1920 分，与预期成本比、交给接收口都按换过的最小单位。
@@ -290,7 +290,7 @@ test('接收答复说人话：选了别家供应商的预期成本、选了没�
       'INV-1',
       supplierName,
     ),
-    '没有登记：第 1 行选的预期成本 L1 是合成末端承运方的，不是这张账单的供应商的。改选这家的预期成本，或改成「找不到对应运输」。',
+    '没有登记：第 1 行选的预期成本 L1 是合成末端承运方的，不是这张账单的供应商的。改选这家的预期成本，或改成「找不到对应的成本」。',
   );
   // 取不到名称时退回标识。
   match(
@@ -311,7 +311,7 @@ test('接收答复说人话：选了别家供应商的预期成本、选了没�
 
 test('对不上的分类从取值表取界面词：不含已对上，不出英文码', () => {
   const words = differingClassificationWords();
-  ok(words.includes('价格不符') && words.includes('找不到对应运输'));
+  ok(words.includes('价格不符') && words.includes('找不到对应的成本'));
   equal(words.includes('已对上'), false);
   equal(/[A-Z_]{4,}/.test(words), false);
 });

@@ -33,7 +33,7 @@ function col(id: string, header: string, mono = false): ListColumn<SupplierAgree
   };
 }
 
-// 主列只留运营要看的：协议、供应商、我方公司主体、状态、采购价格表、运输怎么收费、有效期。有效期摆正文里的那一个：委托运输能不能
+// 主列只留运营要看的：协议、供应商、我方公司主体、状态、采购价格表、怎么收费、有效期。有效期摆正文里的那一个：委托运输能不能
 // 用它认的是这个。版本自己的范围与区间、发布与登记时间是登记册逐列比对的项，运营日常不看，收进详情抽屉底部的「技术详情」（supplierAgreementTechnicalRows）。方向不上列：后端刻意不透，前端转写常量等于第二个口径。
 export const supplierAgreementColumns: ListColumn<SupplierAgreementRow>[] = [
   col('identity', '协议', true),
@@ -42,8 +42,8 @@ export const supplierAgreementColumns: ListColumn<SupplierAgreementRow>[] = [
   col('status', '状态'),
   col('signingEvidence', '签署证据'),
   col('purchasePlan', '采购价格表', true),
-  // 收费发生条件决定货运完时形成不形成供应商成本；没写的协议在这一格上就看得出来，不用等账务那边对不上再回头找。
-  col('chargeConditions', '运输怎么收费'),
+  // 收费发生条件决定货运完、海关放行时形成不形成供应商成本；没写的协议在这一格上就看得出来，不用等账务那边对不上再回头找。
+  col('chargeConditions', '怎么收费'),
   col('agreementEffective', '有效期', true),
 ];
 

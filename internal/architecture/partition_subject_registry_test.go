@@ -83,6 +83,7 @@ var partitionDeclarationPrefixes = []string{
 var declaredPartitionSubjects = map[string]string{
 	// —— customs-compliance ——
 	"internal/customscompliance/adapters/postgres/case_closure_handoff.go":           partitionSubjectPrefix + "租户/关务案件",
+	"internal/customscompliance/adapters/postgres/customs_charge_handoff.go":         partitionSubjectPrefix + "租户/报关收费发生项（同一条的各版同区排队，先撤下旧版再依新版重述）；判断换答案那一封按租户/申报单元，另带 /customs-charge-judgement/ 段",
 	"internal/customscompliance/adapters/postgres/customs_case_handoff.go":           partitionPerEnvelopePrefix + "键即信封 ID（建案幂等键）",
 	"internal/customscompliance/adapters/postgres/declaration_submission_handoff.go": partitionPerEnvelopePrefix + "键即信封 ID（申报提交认领键）",
 	"internal/customscompliance/adapters/postgres/external_result_handoff.go":        partitionPerEnvelopePrefix + "键即信封 ID（外部结果来源标识）",

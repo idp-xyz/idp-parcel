@@ -32,6 +32,9 @@ const (
 	DirectReasonNotFinal              DirectOperatingReason = "NOT_FINAL"
 	DirectReasonSupplierCostUnformed  DirectOperatingReason = "SUPPLIER_COST_UNFORMED"
 	DirectReasonSupplierCostUnaudited DirectOperatingReason = "SUPPLIER_COST_UNAUDITED"
+	// 已放行的一批还没写由谁报关；写了委托哪家，但放行那一刻那家的协议算不出报关怎么收费。
+	DirectReasonCustomsHandlerUnstated  DirectOperatingReason = "CUSTOMS_HANDLER_UNSTATED"
+	DirectReasonCustomsChargeUnresolved DirectOperatingReason = "CUSTOMS_CHARGE_UNRESOLVED"
 	// 判不出
 	DirectReasonCustomerSideMissing DirectOperatingReason = "CUSTOMER_SIDE_MISSING"
 	DirectReasonSupplierSideMissing DirectOperatingReason = "SUPPLIER_SIDE_MISSING"
@@ -66,6 +69,7 @@ type DirectOperatingNotifier interface {
 	) error
 	AfterCharge(ctx context.Context, tenant domain.TenantID, charge domain.CustomerChargeID) error
 	AfterPayable(ctx context.Context, tenant domain.TenantID, payable domain.PayableID) error
+	RederiveParcels(ctx context.Context, tenant domain.TenantID, parcels []domain.ParcelReference) error
 }
 
 // DeriveDirectOperatingResultsHandler 在已采用的口径上选料，然后调既有的 Derive 或 Rederive。
@@ -313,6 +317,10 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	if len(coverage.gaps) > 0 {
 		return handler.segmentDisposition(ctx, tenant, parcel, basis, coverage.gaps)
 	}
+	// 报过关的包裹，报关费也要说得清：没写由谁报关、或报关行的协议算不出怎么收费时，那一笔不会有发生项，不点名就静默当零。
+	if len(facts.UnsettledCustomsCharges) > 0 {
+		return handler.customsDisposition(ctx, tenant, parcel, basis, facts.UnsettledCustomsCharges)
+	}
 	// 已知的每一段都要到齐：有一段的评价停着或还在算，预估少减了那一段；已确认口径还要每一段都审出应付，
 	// 否则只减了先到的那几张账单。先于「缺一侧」判断：供应商侧一笔都还没到、却知道成本在路上（评价已发起、
 	// 预期成本已形成）时，财务要做的是等评价或审账单，答判不出会让人以为没有供应商成本。
@@ -320,7 +328,7 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	if len(facts.UnformedSupplierCosts) > 0 {
 		gaps := make([]ports.SegmentGap, 0, len(facts.UnformedSupplierCosts))
 		for _, unformed := range facts.UnformedSupplierCosts {
-			gaps = append(gaps, ports.SegmentGap{Segment: unformed.Segment, Reason: string(DirectReasonSupplierCostUnformed), Occurrence: unformed.Occurrence})
+			gaps = append(gaps, ports.SegmentGap{Segment: unformed.Segment, Reason: string(DirectReasonSupplierCostUnformed), Occurrence: unformed.Occurrence, Declaration: unformed.Declaration})
 		}
 		return handler.dispositions.SaveDirectOperatingDisposition(ctx, tenant, parcel.String(), basis,
 			DirectOperatingIncompleteCost.String(), string(DirectReasonSupplierCostUnformed), gaps, handler.clock.Now())

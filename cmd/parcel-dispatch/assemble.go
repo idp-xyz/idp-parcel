@@ -31,6 +31,7 @@ import (
 	nrports "go.idp.xyz/idp-parcel/internal/networkrouting/ports"
 	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	noapplication "go.idp.xyz/idp-parcel/internal/nodeoperations/application"
+	ppcustoms "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/customscompliance"
 	ppidentity "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/identity"
 	ppinbox "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/inbox"
 	ppnodeops "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/nodeoperations"
@@ -2837,7 +2838,7 @@ const evaluationRequestFormationEvidence = ppdomain.EvidenceSynthetic
 // PP 的 `adapters/settlementaccounting`；PP application 不 import SA。这是 PP 第一条生产形成路：EvaluatePricingHandler
 // 此前在组合根里零调用。
 //
-// Inputs 装的是消费侧解析器（ADR-0171）：发生项成员走 TF，申报测量与地址要素走 PS，当前有效实测走节点作业。
+// Inputs 装的是消费侧解析器（ADR-0171）：发生项成员走 TF，报关收费发生项走 CC，申报测量与地址要素走 PS，当前有效实测走节点作业。
 // 没有实测时用申报，并在事实引用里标明来源是申报。不接一只永远答「不在」的替身。
 func formEvaluationOnEvaluationRequestConsumer(
 	db *bentopg.DB,
@@ -2861,8 +2862,16 @@ func formEvaluationOnEvaluationRequestConsumer(
 	if err != nil {
 		return nil, err
 	}
+	customsCharges, err := ccpostgres.NewCustomsCharges(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: customs charge members: %w", err)
+	}
+	members, err := ppcustoms.NewOccurrenceMembers(occurrences, customsCharges)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: occurrence members: %w", err)
+	}
 	inputs, err := pptransport.NewResolver(pptransport.ResolverDeps{
-		Members:      occurrences,
+		Members:      members,
 		Declared:     shipments,
 		Addresses:    shipments,
 		Measured:     measured,

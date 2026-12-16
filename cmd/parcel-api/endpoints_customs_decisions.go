@@ -12,6 +12,7 @@ type customsDecisionsWiring struct {
 	caseEstablishment       customshttp.CaseEstablisher
 	submissionAuthorization customshttp.SubmissionAuthorizationConfirmer
 	declarationSubmission   customshttp.DeclarationSubmitter
+	declarationHandling     customshttp.DeclarationHandlingStater
 }
 
 func init() {
@@ -26,6 +27,9 @@ func init() {
 			"/customs-declaration-submissions": {
 				method: http.MethodPost, face: decisionFace(accessidentity.DecisionCustomsDeclarationSubmission),
 			},
+			"/customs-declaration-handlings": {
+				method: http.MethodPost, face: decisionFace(accessidentity.DecisionCustomsDeclarationSubmission),
+			},
 		},
 		build: func(sources endpointSources) (customsDecisionsWiring, error) {
 			faces, err := buildCustomsDecisionFaces(sources.db, sources.documentNumbers)
@@ -33,6 +37,7 @@ func init() {
 				caseEstablishment:       faces.caseEstablishment,
 				submissionAuthorization: faces.submissionAuthorization,
 				declarationSubmission:   faces.declarationSubmission,
+				declarationHandling:     faces.declarationHandling,
 			}, err
 		},
 		mount: func(channels endpointChannels, wiring customsDecisionsWiring) []httpapi.BusinessEndpoint {
@@ -43,6 +48,8 @@ func init() {
 				{Pattern: "/customs-cases", Handler: customshttp.NewEstablishCaseEndpoint(channels.operatorDecisions.customs, wiring.caseEstablishment)},
 				{Pattern: "/customs-submission-authorizations", Handler: customshttp.NewConfirmSubmissionAuthorizationEndpoint(channels.operatorDecisions.customs, wiring.submissionAuthorization)},
 				{Pattern: "/customs-declaration-submissions", Handler: customshttp.NewSubmitDeclarationEndpoint(channels.operatorDecisions.customs, wiring.declarationSubmission)},
+				// 这一批由谁报关：报出去的人说的同一件事，认证同申报提交。
+				{Pattern: "/customs-declaration-handlings", Handler: customshttp.NewStateDeclarationHandlingEndpoint(channels.operatorDecisions.customs, wiring.declarationHandling)},
 			}
 		},
 	})

@@ -30,6 +30,7 @@ import {
   singleVersionVerdict,
   sourcingVerdict,
   statementVerdict,
+  supplierCostTriggerVerdict,
   supplierPayableVerdict,
   triageRuleVerdict,
 } from './golive-verdicts';
@@ -176,7 +177,7 @@ test('第 10 步拆成逐本参数的判据，每项都必做，信用状况没�
     ['结算时点「确认费用」与「截单出账」都已登记', 'settlement-parameters', false],
     ['每个应收结算账户都已登记对账安排与对账周期', 'settlement-parameters', false],
     ['每家有协议的供应商都已登记应付账户、审核授权与升级上限', 'settlement-parameters', false],
-    ['供应商成本触发已登记', 'settlement-parameters', false],
+    ['协议里要收费的每种情形都已登记供应商成本触发', 'settlement-parameters', false],
     ['经营口径已采用', 'settlement-parameters', false],
     ['在用价卡涉及多种币种时，每种外币都已登记本位币换算', 'settlement-parameters', false],
   ]);
@@ -357,6 +358,16 @@ test('有协议的供应商按签约主体逐家对应付账户、审核授权�
     supplierPayableVerdict(rows, [{ supplier: 'SYN-SUPPLIER-01', legalEntity: 'SYN-LE-01' }, { supplier: 'SYN-SUPPLIER-02', legalEntity: 'SYN-LE-01' }, {}]),
     { met: false, fact: '缺：SYN-SUPPLIER-01 / SYN-LE-01（升级上限）、SYN-SUPPLIER-02 / SYN-LE-01（应付账户、审核授权、升级上限）' },
   );
+});
+
+test('协议写了报关要收费而没登报关的成本触发，点名那一种；不收费的不要触发，没有协议写收费时照有没有登过答', () => {
+  const triggers = [row('buy-evaluation-trigger', { occurrence_reason: 'ACTUAL_FULFILLMENT' })];
+  const freight = { chargeConditions: [{ reason: 'ACTUAL_FULFILLMENT', charged: true, quantityForm: 'PER_PIECE' }, { reason: 'CANCELLATION', charged: false }] };
+  const broker = { chargeConditions: [{ reason: 'CUSTOMS_CLEARANCE', charged: true, quantityForm: 'PER_DECLARATION' }] };
+  equal(supplierCostTriggerVerdict(triggers, [freight]).met, true);
+  deepEqual(supplierCostTriggerVerdict(triggers, [freight, broker]), { met: false, fact: '缺：报关（海关全部放行）' });
+  equal(supplierCostTriggerVerdict(triggers, [{}]).met, true);
+  equal(supplierCostTriggerVerdict([], [{}]).met, false);
 });
 
 test('每个在用的服务产品版本都要登形态，没登的照「产品@版本」点名；没登形态的不算网络服务、交付条件那项不替它报', () => {

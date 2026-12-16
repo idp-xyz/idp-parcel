@@ -40,6 +40,26 @@ type DeclarationUnitRecord struct {
 	FormedAt  time.Time
 	// ReplacesUnit 空即不替代任何单元。
 	ReplacesUnit string
+	// Handling 空即还没写由谁报关；Charge 空即还没判过报关费。
+	Handling *UnitHandlingRecord
+	Charge   *UnitChargeRecord
+}
+
+// UnitHandlingRecord 是一个申报单元此刻由谁报关（最近一条陈述）。Agreement 只在委托报关行时有。
+type UnitHandlingRecord struct {
+	Kind      string
+	Agreement string
+	Reason    string
+	StatedBy  string
+	StatedAt  time.Time
+}
+
+// UnitChargeRecord 是最近一次判这个单元报关费的答复。Agreement 是判的时候用的那一版协议；Released 说那时已经全部放行没有。
+type UnitChargeRecord struct {
+	Standing  string
+	Agreement string
+	Released  bool
+	JudgedAt  time.Time
 }
 
 // CaseClosureRecord 是案件的关闭记录；ClosedAt 为零表示案件未关闭（本结构不会被构造）。

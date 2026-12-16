@@ -138,12 +138,14 @@ type ParcelDirectFacts struct {
 	Finalized             bool
 	UnformedSupplierCosts []UnformedOccurrence
 	UnauditedSupplierCost bool
-	Estimates             []DirectAmount
-	ExpectedCosts         []DirectAmount
-	Receivables           []DirectAmount
-	Payables              []DirectAmount
-	Credits               []DirectAmount
-	Shared                []SharedAmount
+	// UnsettledCustomsCharges 是载着它、已经全部放行、报关费却还说不清的申报单元：不点名出来，报关费就静默当零。
+	UnsettledCustomsCharges []UnsettledCustomsCharge
+	Estimates               []DirectAmount
+	ExpectedCosts           []DirectAmount
+	Receivables             []DirectAmount
+	Payables                []DirectAmount
+	Credits                 []DirectAmount
+	Shared                  []SharedAmount
 }
 
 // ParcelDirectFactsView 按包裹读直接成本选料要用的当前事实，并按费用、发生项、应付把触达的包裹找回来。
@@ -178,19 +180,29 @@ type ParcelSegmentsView interface {
 }
 
 // UnformedOccurrence 是一版预期成本还没形成的发生项。Segment 是它所计的那一段：只有实际履约发生项按段计（范围就是段），
-// 订舱、取消、失败尝试的发生项没有段，留空。
+// 订舱、取消、失败尝试的发生项没有段，留空。Declaration 是报关收费发生项所计的申报单元，别的发生项留空。
 type UnformedOccurrence struct {
-	Occurrence string
-	Version    string
-	Segment    string
+	Occurrence  string
+	Version     string
+	Segment     string
+	Declaration string
+}
+
+// UnsettledCustomsCharge 是一个已放行、报关费还说不清的申报单元。HandlerStated 为假即还没写由谁报关；为真即写了委托哪家，但放行
+// 那一刻那家的协议算不出报关怎么收费。两种续办不同，所以分开。
+type UnsettledCustomsCharge struct {
+	Declaration   string
+	HandlerStated bool
 }
 
 // SegmentGap 是答成本不全时点名的一段（或一项发生项）与它缺的那一样；原因词是 application.DirectOperatingReason 里段的那几个，
 // 或预期成本还没形成（SUPPLIER_COST_UNFORMED）——那时 Occurrence 点名哪一项发生项，Segment 是它所计的段，没有段留空。
+// 缺在报关费上时 Declaration 点名申报单元：报关收费发生项的预期成本没形成，或那一批的报关费还说不清。
 type SegmentGap struct {
-	Segment    string
-	Reason     string
-	Occurrence string
+	Segment     string
+	Reason      string
+	Occurrence  string
+	Declaration string
 }
 
 // DirectOperatingDispositionRecord 是一件包裹在某个已采用口径下答不出毛利的当前答案。

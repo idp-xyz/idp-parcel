@@ -186,6 +186,25 @@ type declarationUnitBody struct {
 	Members      []string `json:"members"`
 	FormedAt     string   `json:"formedAt"`
 	ReplacesUnit string   `json:"replacesUnit,omitempty"`
+	// Handling 缺席即还没写由谁报关；Charge 缺席即还没判过报关费。
+	Handling *unitHandlingBody `json:"handling,omitempty"`
+	Charge   *unitChargeBody   `json:"charge,omitempty"`
+}
+
+type unitHandlingBody struct {
+	Handling  string `json:"handling"`
+	Agreement string `json:"agreement,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	StatedBy  string `json:"statedBy"`
+	StatedAt  string `json:"statedAt"`
+}
+
+// unitChargeBody 的 released 说判的时候已经全部放行没有：没写由谁报关而已放行，报关费就此悬着。
+type unitChargeBody struct {
+	Standing  string `json:"standing"`
+	Agreement string `json:"agreement,omitempty"`
+	Released  bool   `json:"released"`
+	JudgedAt  string `json:"judgedAt"`
 }
 
 // caseClosureBody 只在案件已有关闭记录时在场；缺席即未关闭，不是「关闭状态未知」。
@@ -227,10 +246,22 @@ func NewQueryCustomsCasesEndpoint(intake CatalogueQueryIntake, reader CustomsCas
 				if members == nil {
 					members = []string{}
 				}
-				body.Units = append(body.Units, declarationUnitBody{
+				entry := declarationUnitBody{
 					Unit: unit.Unit, Procedure: unit.Procedure, Members: members,
 					FormedAt: instant(unit.FormedAt), ReplacesUnit: unit.ReplacesUnit,
-				})
+				}
+				if handling := unit.Handling; handling != nil {
+					entry.Handling = &unitHandlingBody{
+						Handling: handling.Kind, Agreement: handling.Agreement, Reason: handling.Reason,
+						StatedBy: handling.StatedBy, StatedAt: instant(handling.StatedAt),
+					}
+				}
+				if charge := unit.Charge; charge != nil {
+					entry.Charge = &unitChargeBody{
+						Standing: charge.Standing, Agreement: charge.Agreement, Released: charge.Released, JudgedAt: instant(charge.JudgedAt),
+					}
+				}
+				body.Units = append(body.Units, entry)
 			}
 			if closure := record.Closure; closure != nil {
 				body.Closure = &caseClosureBody{

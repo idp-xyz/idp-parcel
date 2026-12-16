@@ -1,6 +1,14 @@
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
-import { customsDecisionForm } from './decision-forms';
+import type { GuidedSelectOption } from '../../components/guided-form/guided-forms';
+import {
+  declarationHandlingPath,
+  handlingLanded,
+  handlingPayloadOf,
+  handlingRefusalText,
+  type DeclarationHandlingResponseBody,
+} from './declaration-handling';
+import { customsDecisionForm, declarationSubmissionFormWith } from './decision-forms';
 
 /**
  * 清关的运营决定口：建案、提交授权、申报提交、放行检查、关闭清关单，以及监管限制的建立与解除。
@@ -294,7 +302,36 @@ const answerWords: Record<
 };
 
 export function submitCustomsDecision(kind: CustomsDecisionKind, snapshot: unknown): Promise<ApiResult<RegistrationResponseBody>> {
+  if (kind === 'declaration-submission') return submitDeclarationWithHandling(snapshot);
   return postMasterData<RegistrationResponseBody>(customsDecisionEndpoints[kind], snapshot);
+}
+
+/** 提交版本在册的几格：新形成的、更正的、先前已经提交过的。只有这时才接着写由谁报关——别的格批次可能还不存在。 */
+const submissionStands: ReadonlySet<string> = new Set(['DECLARATION_SUBMITTED', 'DECLARATION_CORRECTED', 'EXISTING_VERSION']);
+
+/**
+ * 提交申报，提交版本在册之后接着写由谁报关。两件事各有一口：申报的报文是封闭的，收不了这一格。第二口没写成不影响申报，答复里
+ * 说明去哪里补。`post` 只为测试可换。
+ */
+export async function submitDeclarationWithHandling(
+  snapshot: unknown,
+  post: <Body>(path: string, body: unknown) => Promise<ApiResult<Body>> = postMasterData,
+): Promise<ApiResult<RegistrationResponseBody>> {
+  const { handling, ...declaration } = (snapshot ?? {}) as Record<string, unknown>;
+  const answer = await post<RegistrationResponseBody>(customsDecisionEndpoints['declaration-submission'], declaration);
+  if (answer.kind !== 'outcome' || !submissionStands.has(answer.body.outcome)) return answer;
+  const payload = handlingPayloadOf(String(declaration.unitId ?? ''), typeof handling === 'string' ? handling : '');
+  if (payload === null) return answer;
+  const stated = await post<DeclarationHandlingResponseBody>(declarationHandlingPath, payload);
+  const landed = stated.kind === 'outcome' && handlingLanded(stated.body);
+  const why = stated.kind === 'outcome' ? handlingRefusalText(stated.body) : '这一口没有答复。';
+  return {
+    ...answer,
+    body: {
+      ...answer.body,
+      pageLines: [landed ? '由谁报关已一起写下。' : `由谁报关没有写下：${why}到「报关批次」签再写一次。`],
+    },
+  };
 }
 
 /** 录入海关结果这一口自己的答复词：与别的口重名的格（已有结果、未决）在这里说的是另一件事。 */
@@ -404,6 +441,13 @@ export const caseDecisionTargets: RegistrationTarget[] = (
     'case-closure',
   ] as const
 ).map(customsDecisionTarget);
+
+/** 同一组口，申报提交那张表单的「由谁报关」换上读回来的那几份协议。 */
+export function caseDecisionTargetsWith(handlingOptions: readonly GuidedSelectOption[]): RegistrationTarget[] {
+  return caseDecisionTargets.map((target) =>
+    target.id === 'declaration-submission' ? { ...target, form: declarationSubmissionFormWith(handlingOptions) } : target,
+  );
+}
 
 /** 限制页登记签上追加的两个口。 */
 export const restrictionDecisionTargets: RegistrationTarget[] = (['regulatory-restriction', 'regulatory-restriction-release'] as const).map(

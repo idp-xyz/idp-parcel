@@ -212,16 +212,16 @@ export function payableNumberState(payable: Pick<AuditedPayableRecord, 'document
 
 // —— 登记供应商账单 ——
 
-/** 这一行没有对应的预期成本（「找不到对应运输」）时，预期成本那一格的取值。 */
+/** 这一行没有对应的预期成本（「找不到对应的成本」）时，预期成本那一格的取值。 */
 export const NO_EXPECTED_COST = '__none__';
 
 export interface ReceptionLineDraft {
-  /** 预期成本版本；NO_EXPECTED_COST 是找不到对应运输；空串是还没选。 */
+  /** 预期成本版本；NO_EXPECTED_COST 是找不到对应的成本；空串是还没选。 */
   expected: string;
   classification: string;
   /** 照账单上写的主单位金额（例如 19.20），提交前按币种的小数位换成最小单位（claimedMinorOf）。 */
   claimed: string;
-  /** 只在找不到对应运输时由人填；对上了预期成本时取那一版的费用项目。 */
+  /** 只在找不到对应的成本时由人填；对上了预期成本时取那一版的费用项目。 */
   feeItem: string;
   basis: string;
 }
@@ -267,7 +267,7 @@ export function unrecordedSupplierCount(costs: readonly SupplierExpectedCostReco
 }
 
 /**
- * 换了供应商之后，各行已选的预期成本不在这家的可选之列就清掉，连同对上方式——不留一个匹配门会拒的选择。「找不到对应运输」
+ * 换了供应商之后，各行已选的预期成本不在这家的可选之列就清掉，连同对上方式——不留一个匹配门会拒的选择。「找不到对应的成本」
  * 不点名预期成本，留着。
  */
 export function linesForSupplier(lines: readonly ReceptionLineDraft[], selectable: readonly SupplierExpectedCostRecord[]): ReceptionLineDraft[] {
@@ -307,7 +307,7 @@ const choice = (code: string): ClassificationChoice => ({ value: code, label: la
 
 /**
  * 一行能选的对上方式，照匹配门的形状（domain.MatchBillLine）：金额与预期成本相等才能选已对上；不等只能是数量或价格不符；
- * 重复收费两种情形都能选；没有对应预期成本就只有找不到对应运输。`claimedMinor` 是换成最小单位的主张金额（claimedMinorOf），
+ * 重复收费两种情形都能选；没有对应预期成本就只有找不到对应的成本。`claimedMinor` 是换成最小单位的主张金额（claimedMinorOf），
  * 读不出时是空串，按不等处理。
  */
 export function classificationChoices(expected: string, claimedMinor: string, expectedAmount: string | undefined): ClassificationChoice[] {
@@ -373,7 +373,7 @@ export function receptionProblems(
     lines: draft.lines.map((line) => {
       const choices = classificationChoices(line.expected, claimedMinorOf(line.claimed, scale), costsByVersion.get(line.expected)?.settlementAmount);
       return {
-        expected: line.expected === '' ? '选这一行对的是哪一笔预期成本，或选「找不到对应运输」' : null,
+        expected: line.expected === '' ? '选这一行对的是哪一笔预期成本，或选「找不到对应的成本」' : null,
         classification:
           line.expected === ''
             ? null
@@ -472,7 +472,7 @@ export function receptionAnswerText(
       if (!refused) return '没有登记：所选的预期成本是别家供应商的，改选这家供应商的预期成本再登记。';
       // 那一版的供应商说名称（supplierName 取不到名称时自己退回标识），与主张供应商冲突那一句同一种说法。
       const owner = refused.supplier ? supplierName(refused.supplier) : '别家供应商';
-      return `没有登记：第 ${refused.line} 行选的预期成本 ${refused.version} 是${owner}的，不是这张账单的供应商的。改选这家的预期成本，或改成「找不到对应运输」。`;
+      return `没有登记：第 ${refused.line} 行选的预期成本 ${refused.version} 是${owner}的，不是这张账单的供应商的。改选这家的预期成本，或改成「找不到对应的成本」。`;
     }
     case 'EXPECTED_COST_SUPPLIER_UNRECORDED': {
       const refused = body.expectedCostSupplier;

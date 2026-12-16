@@ -82,6 +82,8 @@ const dispositionReasonWords: Record<string, string> = {
   SEGMENT_UNCOMMISSIONED: '走过的段里有一段还没采用运输委托或声明本公司自营，那一段不会有成本',
   SEGMENT_OPEN: '走过的段里有一段还没关段',
   SEGMENT_COST_UNFORMED: '走过的段里有一段关了段，这一票的实际履约发生项没形成',
+  CUSTOMS_HANDLER_UNSTATED: '所在的报关批次已全部放行，还没写由谁报关',
+  CUSTOMS_CHARGE_UNRESOLVED: '所在的报关批次已全部放行，报关费算不出来',
 };
 
 // 每一种段的缺口说缺什么、去哪里补。采用委托在运输班次页的运输委托一栏，声明本公司自营与关段在运输段页。发生项没形成多半是委托所依的协议
@@ -98,6 +100,15 @@ const segmentGapWords: Record<string, { what: string; where: string }> = {
   },
 };
 
+// 海关全部放行了、报关费还没落定的批次：一批一句，点名批次。
+const customsGapWords: Record<string, { what: string; where: string }> = {
+  CUSTOMS_HANDLER_UNSTATED: { what: '已放行，还没写由谁报关', where: '去「清关单 › 报关批次」写明' },
+  CUSTOMS_CHARGE_UNRESOLVED: {
+    what: '已放行，报关费算不出来',
+    where: '去「清关单 › 报关批次」看缺什么；也可以照报关行的账单，在「供应商账单与应付 › 人工登记的成本」登一笔',
+  },
+};
+
 // 预期成本还没形成：停在哪一步（价卡没声明金额取整、没登价卡……）由结算参数「待处理」那一行说，这里只点名是哪一项、计哪一段。
 const unformedCostWords = {
   what: '的预期成本还没形成（采购计费停着或还在算）',
@@ -106,13 +117,14 @@ const unformedCostWords = {
 
 /** 点名的那一项怎么写：段号；停着的发生项写成「段号（发生项 X）」，没有段的写「发生项 X」。 */
 function gapName(gap: DirectOperatingSegmentGap): string {
+  if (gap.declaration) return gap.declaration;
   if (!gap.occurrence) return gap.segment;
   return gap.segment ? `${gap.segment}（发生项 ${gap.occurrence}）` : `发生项 ${gap.occurrence}`;
 }
 
 /**
  * 答不出毛利那一行写的话。缺的是某几段时按缺的那一样分组点名，每组说去哪里补：「2 段还没关段（SEG-LH、SEG-SG）：
- * 去「运输段」关段」；预期成本还没形成的点名停着的发生项与它计的段，指去「待处理」；别的原因照 dispositionReasonText。
+ * 去「运输段」关段」；预期成本还没形成的点名停着的发生项与它计的段，指去「待处理」；报关费没落定的点名报关批次；别的原因照 dispositionReasonText。
  */
 export function dispositionText(record: Pick<DirectOperatingDispositionRecord, 'reason' | 'segments'>): string {
   const segments = record.segments ?? [];
@@ -124,6 +136,8 @@ export function dispositionText(record: Pick<DirectOperatingDispositionRecord, '
   return [...groups]
     .map(([reason, refs]) => {
       if (reason === 'SUPPLIER_COST_UNFORMED') return `${refs.join('、')} ${unformedCostWords.what}：${unformedCostWords.where}`;
+      const customs = customsGapWords[reason];
+      if (customs) return `报关批次 ${refs.join('、')} ${customs.what}：${customs.where}`;
       const words = segmentGapWords[reason];
       const named = `（${refs.join('、')}）`;
       return words ? `${refs.length} 段${words.what}${named}：${words.where}` : `${reason}${named}`;

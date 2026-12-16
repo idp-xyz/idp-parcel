@@ -8,9 +8,11 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/inbox"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	ccpostgres "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	nopostgres "go.idp.xyz/idp-parcel/internal/nodeoperations/adapters/postgres"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/dispatch"
+	sacustoms "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/customscompliance"
 	saidentity "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/identity"
 	sainbox "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/inbox"
 	sanodeops "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/nodeoperations"
@@ -85,7 +87,15 @@ func reevaluateOnMeasurementChangeConsumer(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: charge occurrences for measurement change: %w", err)
 	}
-	buyProcessing, err := satransport.NewReevaluateBuyForMeasuredParcel(associations, occurrences, buy)
+	customsCharges, err := ccpostgres.NewCustomsCharges(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: customs charges for measurement change: %w", err)
+	}
+	carrying, err := sacustoms.NewCarryingOccurrences(occurrences, customsCharges)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: carrying occurrences for measurement change: %w", err)
+	}
+	buyProcessing, err := satransport.NewReevaluateBuyForMeasuredParcel(associations, carrying, buy)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: buy measurement change adapter: %w", err)
 	}

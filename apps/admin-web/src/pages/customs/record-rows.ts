@@ -17,6 +17,7 @@ import type {
 import { formatInstant } from '../catalogue-view';
 import { labelFor } from '../../vocabulary/status';
 import { documentNumberAbsenceNote, documentTypeWords } from '../../vocabulary/document-numbering';
+import { handlingChoiceOf, lastHandlingChoice } from './declaration-handling';
 import type { RegisterRow } from './register-rows';
 import { shortenEmbeddedPrincipalRefs } from '../../components/principal-ref';
 import { entrySourceLine, entrySourceWord, manualTrace } from '../../vocabulary/provenance';
@@ -134,6 +135,7 @@ export function caseRows(cases: CustomsCaseBody[], submissions: SubmissionVersio
           (record.closure.reopenCount > 0 ? `，重开 ${record.closure.reopenCount} 次` : '')
         : '未关案',
       establishedAt: formatInstant(record.establishedAt),
+      handlingChoice: lastHandlingChoice(cases, record),
     },
   }));
 }
@@ -153,6 +155,12 @@ export function unitRows(cases: CustomsCaseBody[]): RegisterRow[] {
         members: parcelList(unit.members),
         formedAt: formatInstant(unit.formedAt),
         replaces: unit.replacesUnit ?? dash,
+        // 写过的带它自己的，没写过的带同一条线上最近写的那一家；申报提交表单照它预填。
+        handlingChoice: handlingChoiceOf(unit.handling) || lastHandlingChoice(cases, record, unit),
+        handlingReason: unit.handling?.reason ?? '',
+        handlingStated: unit.handling ? `${shortenEmbeddedPrincipalRefs(unit.handling.statedBy)} · ${formatInstant(unit.handling.statedAt)}` : '',
+        chargeAgreement: unit.charge?.agreement ?? '',
+        chargeJudged: unit.charge ? formatInstant(unit.charge.judgedAt) : '',
       },
     })),
   );

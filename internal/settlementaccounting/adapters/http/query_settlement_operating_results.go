@@ -180,7 +180,7 @@ func serveOperatingResults(
 	for _, row := range dispositions {
 		var segments []segmentGapBody
 		for _, gap := range row.Segments {
-			segments = append(segments, segmentGapBody{Segment: gap.Segment, Reason: gap.Reason, Occurrence: gap.Occurrence})
+			segments = append(segments, segmentGapBody{Segment: gap.Segment, Reason: gap.Reason, Occurrence: gap.Occurrence, Declaration: gap.Declaration})
 		}
 		dispositionBodies = append(dispositionBodies, directOperatingDispositionBody{
 			Scope:       row.Scope,
@@ -286,6 +286,8 @@ type segmentGapBody struct {
 	Reason  string `json:"reason"`
 	// Occurrence 只在原因是预期成本还没形成时有：停着的那一项发生项。Segment 那时是它所计的段，没有段为空串。
 	Occurrence string `json:"occurrence,omitempty"`
+	// Declaration 只在缺的是报关费时有：哪一个报关批次（申报单元）。
+	Declaration string `json:"declaration,omitempty"`
 }
 
 // operatingResultBody 逐字段透出一份经营结果快照：口径三件（分析范围、账期、基准）、

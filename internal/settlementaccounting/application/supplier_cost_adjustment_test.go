@@ -22,6 +22,8 @@ type costAdjustmentStoreDouble struct {
 	// locked 依次记下被锁过的版本，found 依次记下被不带锁读过的版本。
 	locked []string
 	found  []string
+	// evaluated 是按协议已经算出报关费的批次。
+	evaluated map[string]bool
 }
 
 func newCostAdjustmentStoreDouble() *costAdjustmentStoreDouble {
@@ -64,7 +66,17 @@ func (double *costAdjustmentStoreDouble) HasPayableOnSupplierCostAdjustment(_ co
 	return double.payable[version.String()], nil
 }
 
-func (double *costAdjustmentStoreDouble) ListSupplierCostAdjustments(context.Context, domain.TenantID, string, string, int) ([]domain.SupplierCostAdjustment, error) {
+func (double *costAdjustmentStoreDouble) StandingCustomsFee(_ context.Context, _ domain.TenantID, declaration string) (ports.StandingCustomsFee, error) {
+	standing := ports.StandingCustomsFee{Evaluated: double.evaluated[declaration]}
+	for version, adjustment := range double.stored {
+		if _, withdrawn := adjustment.Withdrawal(); !withdrawn && adjustment.Kind() == domain.CustomsFeeCost && adjustment.Declaration() == declaration {
+			standing.Manual = version
+		}
+	}
+	return standing, nil
+}
+
+func (double *costAdjustmentStoreDouble) ListSupplierCostAdjustments(context.Context, domain.TenantID, ports.SupplierCostAdjustmentFilter, int) ([]domain.SupplierCostAdjustment, error) {
 	return nil, nil
 }
 
@@ -87,6 +99,13 @@ func (notices *parcelNotices) AfterCharge(context.Context, domain.TenantID, doma
 }
 
 func (notices *parcelNotices) AfterPayable(context.Context, domain.TenantID, domain.PayableID) error {
+	return nil
+}
+
+func (notices *parcelNotices) RederiveParcels(_ context.Context, _ domain.TenantID, parcels []domain.ParcelReference) error {
+	for _, parcel := range parcels {
+		notices.parcels = append(notices.parcels, parcel.String())
+	}
 	return nil
 }
 
@@ -116,7 +135,7 @@ func newCostAdjustmentFixture(t *testing.T) *costAdjustmentFixture {
 
 func (fixture *costAdjustmentFixture) command(adjustment string) application.RegisterSupplierCostAdjustmentCommand {
 	return application.RegisterSupplierCostAdjustmentCommand{
-		TenantID: fixture.tenant, Adjustment: adjustment, Supplier: "SYN-PARTY-CARRIER", Parcel: "SYN-PARCEL-1",
+		TenantID: fixture.tenant, Adjustment: adjustment, Supplier: "SYN-PARTY-CARRIER", Parcels: []string{"SYN-PARCEL-1"},
 		FeeItem: "SYN-FEE-RESIDENTIAL", Kind: "SURCHARGE", Basis: "residential delivery surcharge", Currency: "USD", AmountMinor: 550,
 		Original: "SYN-CARRIER-NOTICE-1", EnteredBy: "OPERATOR/SYN-CLERK",
 	}
@@ -153,7 +172,7 @@ func TestRegisteringASupplierCostAdjustmentIsIdempotentAndNeverOverwrites(t *tes
 		"unknown kind":  func(command *application.RegisterSupplierCostAdjustmentCommand) { command.Kind = "REFUND" },
 		"zero amount":   func(command *application.RegisterSupplierCostAdjustmentCommand) { command.AmountMinor = 0 },
 		"no original":   func(command *application.RegisterSupplierCostAdjustmentCommand) { command.Original = "" },
-		"no parcel":     func(command *application.RegisterSupplierCostAdjustmentCommand) { command.Parcel = "" },
+		"no parcel":     func(command *application.RegisterSupplierCostAdjustmentCommand) { command.Parcels = nil },
 	} {
 		command := fixture.command("SYN-ADJ-X")
 		reshape(&command)
@@ -273,5 +292,81 @@ func TestBillMatchingFindsAnAdjustmentWhereNoEvaluatedCostExists(t *testing.T) {
 	evaluated.err = errors.New("synthetic: cost register unavailable")
 	if _, _, err := load("ADJ/SYN-ADJ-1"); err == nil || !strings.Contains(err.Error(), "unavailable") {
 		t.Fatalf("评价那一侧读不动没有上抛：%v", err)
+	}
+}
+
+// declaredParcelsDouble 按报关批次答它载着哪几件。
+type declaredParcelsDouble map[string][]string
+
+func (double declaredParcelsDouble) DeclaredParcels(_ context.Context, _ domain.TenantID, declaration string) ([]string, bool, error) {
+	parcels, found := double[declaration]
+	return parcels, found, nil
+}
+
+// Covers: 登一笔指着报关批次的费用——落在那一批的成员上，登下之后那几件都重选料；再列包裹、没有这个批次、没接上关务各有一句原因；
+// 一个批次只有一笔报关费：已按协议算出、已经登过都不再登，同一标识同内容再投仍读回原样；同一批的服务费不受这条限制；撤下之后
+// 可以重登。
+func TestAManualCustomsFeeLandsOnTheDeclaredParcelsOncePerDeclaration(t *testing.T) {
+	fixture := newCostAdjustmentFixture(t)
+	fixture.store.evaluated = map[string]bool{"SYN-DU-AUTO": true}
+	customs := func(adjustment, declaration string) application.RegisterSupplierCostAdjustmentCommand {
+		command := fixture.command(adjustment)
+		command.Parcels, command.Kind, command.Declaration = nil, "CUSTOMS_FEE", declaration
+		command.IncurredAt = costAdjustmentAt.Add(-time.Hour)
+		return command
+	}
+	register := func(command application.RegisterSupplierCostAdjustmentCommand) application.SupplierCostAdjustmentResult {
+		t.Helper()
+		result, err := fixture.handler.Register(context.Background(), command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if unwired := register(customs("SYN-CUS-1", "SYN-DU-1")); unwired.Outcome() != application.SupplierCostAdjustmentNotAccepted {
+		t.Fatalf("没接上关务：%s", unwired.Outcome())
+	}
+	fixture.handler.WithDeclarations(declaredParcelsDouble{
+		"SYN-DU-1": {"SYN-PARCEL-2", "SYN-PARCEL-1"}, "SYN-DU-AUTO": {"SYN-PARCEL-3"},
+	})
+
+	registered := register(customs("SYN-CUS-1", " SYN-DU-1 "))
+	adjustment, _ := registered.Adjustment()
+	if registered.Outcome() != application.SupplierCostAdjustmentRegistered || adjustment.Declaration() != "SYN-DU-1" ||
+		strings.Join(fixture.notices.parcels, " ") != "SYN-PARCEL-1 SYN-PARCEL-2" {
+		t.Fatalf("登记 = %s %q，通知 %v", registered.Outcome(), registered.Refusal(), fixture.notices.parcels)
+	}
+	if replayed := register(customs("SYN-CUS-1", "SYN-DU-1")); replayed.Outcome() != application.SupplierCostAdjustmentAlreadyRegistered {
+		t.Fatalf("同内容再投 = %s", replayed.Outcome())
+	}
+
+	listed := customs("SYN-CUS-2", "SYN-DU-1")
+	listed.Parcels = []string{"SYN-PARCEL-1"}
+	for name, refused := range map[string]struct {
+		command application.RegisterSupplierCostAdjustmentCommand
+		says    string
+	}{
+		"列了包裹":   {listed, "不再列包裹"},
+		"没有这一批":  {customs("SYN-CUS-2", "SYN-DU-NONE"), "没有这个报关批次"},
+		"已按协议算出": {customs("SYN-CUS-2", "SYN-DU-AUTO"), "自动算出"},
+		"已经登过":   {customs("SYN-CUS-2", "SYN-DU-1"), "ADJ/SYN-CUS-1"},
+	} {
+		if result := register(refused.command); result.Outcome() != application.SupplierCostAdjustmentNotAccepted || !strings.Contains(result.Refusal(), refused.says) {
+			t.Errorf("%s = %s %q，want 含 %q", name, result.Outcome(), result.Refusal(), refused.says)
+		}
+	}
+
+	inspection := customs("SYN-INSPECTION-1", "SYN-DU-AUTO")
+	inspection.Kind = "SERVICE_FEE"
+	if result := register(inspection); result.Outcome() != application.SupplierCostAdjustmentRegistered {
+		t.Fatalf("同一批另外的查验费 = %s %q", result.Outcome(), result.Refusal())
+	}
+	if _, err := fixture.handler.Withdraw(context.Background(), application.WithdrawSupplierCostAdjustmentCommand{
+		TenantID: fixture.tenant, Adjustment: "SYN-CUS-1", Reason: "SYN-WRONG-AMOUNT", WithdrawnBy: "OPERATOR/SYN-CLERK",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if again := register(customs("SYN-CUS-2", "SYN-DU-1")); again.Outcome() != application.SupplierCostAdjustmentRegistered {
+		t.Fatalf("撤下之后重登 = %s %q", again.Outcome(), again.Refusal())
 	}
 }

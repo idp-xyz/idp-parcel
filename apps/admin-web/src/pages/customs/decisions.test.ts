@@ -1,6 +1,13 @@
 import { deepEqual, equal, match, ok } from 'node:assert/strict';
 import { test } from 'node:test';
-import { caseDecisionTargets, customsDecisionEndpoints, customsDecisionHints, customsDecisionTitles, restrictionDecisionTargets } from './decisions';
+import {
+  caseDecisionTargets,
+  customsDecisionEndpoints,
+  customsDecisionHints,
+  customsDecisionTitles,
+  restrictionDecisionTargets,
+  submitDeclarationWithHandling,
+} from './decisions';
 import { casesTabOf } from './cases-address';
 
 test('清关的每个运营决定口都有路径、标题与填写提示', () => {
@@ -55,6 +62,40 @@ test('申报提交的未决把实测定不下和读不到分开，并说出恢�
   ok(target?.undecidedReasonLabels?.MEMBER_MEASUREMENT_UNDETERMINED?.includes('采用'));
   ok(target?.undecidedReasonLabels?.MEMBER_MEASUREMENT_UNDETERMINED?.includes('作废'));
   ok(target?.undecidedReasonLabels?.MEMBER_MEASUREMENT_UNAVAILABLE?.includes('重试'));
+});
+
+// Covers: dox/contexts/customs-compliance.md「报关费」——申报的报文是封闭的，由谁报关另走一口；申报没落册就不写，写不成不改申报的答复。
+test('申报提交带着由谁报关：先交申报、再写由谁报关，第二口没写成说去哪里补', async () => {
+  const calls: { path: string; body: unknown }[] = [];
+  const post = (answers: Record<string, unknown>) =>
+    (<Body>(path: string, body: unknown) => {
+      calls.push({ path, body });
+      return Promise.resolve({ kind: 'outcome', status: 200, body: answers[path] as Body } as const);
+    });
+  const submission = customsDecisionEndpoints['declaration-submission'];
+  const snapshot = { unitId: 'SYN-DU-1', caseId: 'SYN-CASE', handling: 'ENTRUSTED/SYN-BROKER' };
+
+  const landed = await submitDeclarationWithHandling(
+    snapshot,
+    post({ [submission]: { outcome: 'DECLARATION_SUBMITTED' }, '/customs-declaration-handlings': { outcome: 'HANDLING_STATED' } }),
+  );
+  deepEqual(calls, [
+    { path: submission, body: { unitId: 'SYN-DU-1', caseId: 'SYN-CASE' } },
+    { path: '/customs-declaration-handlings', body: { unitId: 'SYN-DU-1', handling: 'ENTRUSTED', agreement: 'SYN-BROKER' } },
+  ]);
+  ok(landed.kind === 'outcome' && landed.body.outcome === 'DECLARATION_SUBMITTED' && landed.body.pageLines?.[0].includes('已一起写下'));
+
+  const refused = await submitDeclarationWithHandling(
+    snapshot,
+    post({ [submission]: { outcome: 'EXISTING_VERSION' }, '/customs-declaration-handlings': { outcome: 'HANDLING_NOT_ACCEPTED', cause: '改写要说明原因。' } }),
+  );
+  ok(refused.kind === 'outcome' && refused.body.outcome === 'EXISTING_VERSION');
+  ok(refused.kind === 'outcome' && refused.body.pageLines?.[0].includes('改写要说明原因。到「报关批次」签'));
+
+  calls.length = 0;
+  await submitDeclarationWithHandling(snapshot, post({ [submission]: { outcome: 'NOT_AUTHORIZED' } }));
+  await submitDeclarationWithHandling({ unitId: 'SYN-DU-1' }, post({ [submission]: { outcome: 'DECLARATION_SUBMITTED' } }));
+  deepEqual(calls.map((call) => call.path), [submission, submission]);
 });
 
 // Covers: 建清关单答 ESTABLISHED 时说「已建立清关单」，不借限制口那句；放行检查与关闭的未决原因有中文。

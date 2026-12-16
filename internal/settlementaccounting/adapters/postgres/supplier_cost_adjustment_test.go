@@ -33,8 +33,9 @@ func costAdjustment(t *testing.T, name, parcel string, amount int64) domain.Supp
 	must(err)
 	spec.Supplier, err = domain.NewSupplierPartyReference("SYN-PARTY-CARRIER")
 	must(err)
-	spec.Parcel, err = domain.NewParcelReference(parcel)
+	landed, err := domain.NewParcelReference(parcel)
 	must(err)
+	spec.Parcels = []domain.ParcelReference{landed}
 	spec.FeeItem, err = domain.NewFeeItemReference("SYN-FEE-RESIDENTIAL")
 	must(err)
 	spec.Currency, err = domain.NewCurrencyCode("USD")
@@ -136,19 +137,19 @@ func TestASupplierCostAdjustmentRoundTripsAndIsWithdrawnOnceUnlessAPayableRelies
 		t.Fatalf("有应付依着它却撤下了：%d", outcome)
 	}
 
-	all, err := store.ListSupplierCostAdjustments(ctx, tenant, "", "", 10)
+	all, err := store.ListSupplierCostAdjustments(ctx, tenant, ports.SupplierCostAdjustmentFilter{}, 10)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("全部 = %d 笔 %v", len(all), err)
 	}
-	byParcel, err := store.ListSupplierCostAdjustments(ctx, tenant, "SYN-PARCEL-2", "", 10)
+	byParcel, err := store.ListSupplierCostAdjustments(ctx, tenant, ports.SupplierCostAdjustmentFilter{Parcel: "SYN-PARCEL-2"}, 10)
 	if err != nil || len(byParcel) != 1 || byParcel[0].Version() != second.Version() {
 		t.Fatalf("按包裹 = %d 笔 %v", len(byParcel), err)
 	}
-	bySupplier, err := store.ListSupplierCostAdjustments(ctx, tenant, "", second.Supplier().String(), 10)
+	bySupplier, err := store.ListSupplierCostAdjustments(ctx, tenant, ports.SupplierCostAdjustmentFilter{Supplier: second.Supplier().String()}, 10)
 	if err != nil || len(bySupplier) != 2 {
 		t.Fatalf("按供应商 = %d 笔 %v", len(bySupplier), err)
 	}
-	if another, err := store.ListSupplierCostAdjustments(ctx, tenant, "", "SYN-SUPPLIER-ELSE", 10); err != nil || len(another) != 0 {
+	if another, err := store.ListSupplierCostAdjustments(ctx, tenant, ports.SupplierCostAdjustmentFilter{Supplier: "SYN-SUPPLIER-ELSE"}, 10); err != nil || len(another) != 0 {
 		t.Fatalf("别的供应商 = %d 笔 %v", len(another), err)
 	}
 

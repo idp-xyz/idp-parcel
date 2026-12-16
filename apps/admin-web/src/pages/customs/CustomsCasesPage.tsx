@@ -1,6 +1,13 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { useToast } from '@idpxyz/ui-theme-runtime';
+import { feedbackFor } from '../../components/action-feedback';
+import { statusToneText } from '../../components/status-tone';
+import { stopRowEvent } from '../../templates/selection-checkbox';
+import { customsDeclarationSubmissionDecision } from '../operator-grants';
+import { useMayMakeDecision } from '../use-operator-grants';
+import { useRefdataNames } from '../use-refdata-names';
 import { ListPageTemplate, type ListColumn, type ListCursorPaginationProps } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import {
@@ -10,7 +17,23 @@ import {
   MultiRegistrationPanel,
   RegistrationPanel,
 } from '../../components/registration';
-import { caseDecisionTargets, customsDecisionTitles } from './decisions';
+import { caseDecisionTargetsWith, customsDecisionTitles } from './decisions';
+import { DeclarationHandlingDialog } from './DeclarationHandlingDialog';
+import {
+  customsChargeNote,
+  handlingChoiceOf,
+  handlingLanded,
+  handlingOptions,
+  handlingPayloadOf,
+  handlingRefusalText,
+  handlingText,
+  manualCustomsFeeHash,
+  manualCustomsFeeNote,
+  type BrokerAgreementChoice,
+} from './declaration-handling';
+import { useBrokerAgreements } from './use-broker-agreements';
+import { formatMoney } from '../settlement/money';
+import { manualCustomsFeesOf, type SupplierCostAdjustmentRecord } from '../settlement/supplier-cost-adjustments';
 import { customsDecisionPrefill, type CustomsDecisionPrefill } from './decision-forms';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
@@ -37,8 +60,10 @@ import {
   registerCustomsConfiguration,
   registrationOutcomeLabels,
   registryConditions,
+  stateDeclarationHandling,
   type ClosureObligationCatalogueRecord,
   type CustomsCaseBody,
+  type DeclarationUnitBody,
   type ExternalResultBody,
   type ReadinessJudgmentRecord,
   type RegistryConditions,
@@ -172,8 +197,89 @@ const unitColumns = recordColumns(
     ['单据号', 'caseNumberNote'],
     ['监管程序', 'procedure'],
     ['替代批次', 'replaces'],
+    ['谁写的由谁报关', 'handlingStated'],
+    ['为什么改', 'handlingReason'],
+    ['算报关费用的协议版本', 'chargeAgreement'],
+    ['报关费哪时判的', 'chargeJudged'],
   ],
 );
+
+/** 一行对着的那张清关单与那一批。 */
+interface UnitOnPage {
+  record: CustomsCaseBody;
+  unit: DeclarationUnitBody;
+}
+
+interface UnitHandlingActions {
+  agreements: readonly BrokerAgreementChoice[] | null;
+  /** 批次 → 有人照账单登过的那笔报关费。 */
+  manualFees: ReadonlyMap<string, SupplierCostAdjustmentRecord>;
+  /** 这个人能不能写；不能写的只看。 */
+  mayState: boolean;
+  onState: (on: UnitOnPage) => void;
+  /** 照现在的协议把报关费重判一遍。 */
+  onRecompute: (on: UnitOnPage) => void;
+}
+
+/** 由谁报关与报关费两列，插在包裹号之后：要人办的事在表上就看得见、就地办。 */
+function unitColumnsWith(onPage: ReadonlyMap<string, UnitOnPage>, actions: UnitHandlingActions): ListColumn<RegisterRow>[] {
+  const handling: ListColumn<RegisterRow> = {
+    id: 'handling',
+    header: '由谁报关',
+    className: 'min-w-44',
+    render: (row) => {
+      const on = onPage.get(row.key);
+      if (!on) return '—';
+      const stated = on.unit.handling !== undefined;
+      return (
+        <div className="flex flex-col items-start gap-1" onClick={stopRowEvent} onDoubleClick={stopRowEvent}>
+          <span className={stated ? undefined : 'text-idpxyz-textMuted'}>{handlingText(on.unit.handling, actions.agreements)}</span>
+          {actions.mayState ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => actions.onState(on)}>
+              {stated ? '更改' : '写明'}
+            </Button>
+          ) : null}
+        </div>
+      );
+    },
+  };
+  const charge: ListColumn<RegisterRow> = {
+    id: 'charge',
+    header: '报关费',
+    className: 'min-w-56',
+    render: (row) => {
+      const on = onPage.get(row.key);
+      if (!on) return '—';
+      const judged = customsChargeNote(on.unit);
+      const manual = judged.tone === 'warning' ? actions.manualFees.get(on.unit.unit) : undefined;
+      const note = manual ? manualCustomsFeeNote(formatMoney(manual.amountMinor, manual.currency)) : judged;
+      return (
+        <div className="flex flex-col items-start gap-1" onClick={stopRowEvent} onDoubleClick={stopRowEvent}>
+          <span className={note.tone === 'warning' ? statusToneText.warning : note.tone === 'muted' ? 'text-idpxyz-textMuted' : statusToneText.success}>
+            {note.text}
+          </span>
+          {note.next ? <span className="max-w-80 type-caption leading-4 text-idpxyz-breadcrumb">{note.next}</span> : null}
+          {note.manual || (note.recompute && actions.mayState) ? (
+            <span className="flex flex-wrap items-center gap-3">
+              {note.recompute && actions.mayState ? (
+                <button type="button" className="text-idpxyz-link hover:underline" onClick={() => actions.onRecompute(on)}>
+                  重新算
+                </button>
+              ) : null}
+              {note.manual ? (
+                <a className="text-idpxyz-link hover:underline" href={manualCustomsFeeHash(on.unit.unit)}>
+                  照账单登一笔
+                </a>
+              ) : null}
+            </span>
+          ) : null}
+        </div>
+      );
+    },
+  };
+  const at = unitColumns.findIndex((column) => column.id === 'members') + 1;
+  return [...unitColumns.slice(0, at), handling, charge, ...unitColumns.slice(at)];
+}
 
 const snapshotColumns = recordColumns(
   [
@@ -466,33 +572,86 @@ function PendingCaseParcelsTable({ onEstablish }: { onEstablish: (row: RegisterR
   );
 }
 
-function DeclarationUnitsTable() {
+/** 这一页上系统没算出报关费的几批，问结算有没有人照账单登过。读不到就当没有：那一格照旧说缺什么。 */
+function useManualCustomsFees(cases: readonly CustomsCaseBody[]): ReadonlyMap<string, SupplierCostAdjustmentRecord> {
+  const [fees, setFees] = useState<ReadonlyMap<string, SupplierCostAdjustmentRecord>>(new Map());
+  const open = cases
+    .flatMap((record) => record.units)
+    .filter((unit) => customsChargeNote(unit).tone === 'warning')
+    .map((unit) => unit.unit);
+  const asked = JSON.stringify(open);
+  useEffect(() => {
+    let cancelled = false;
+    void manualCustomsFeesOf(JSON.parse(asked) as string[]).then((found) => {
+      if (!cancelled) setFees(found ?? new Map());
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [asked]);
+  return fees;
+}
+
+function DeclarationUnitsTable({ agreements }: { agreements: readonly BrokerAgreementChoice[] | null }) {
   const { search, setSearch, conditions } = useKeywordConditions();
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomsCases);
   const cases = outcomeBody(answer)?.cases ?? [];
   const rows = unitRows(cases);
+  const onPage = new Map(cases.flatMap((record) => record.units.map((unit) => [`unit:${unit.unit}`, { record, unit }] as const)));
+  const mayState = useMayMakeDecision(customsDeclarationSubmissionDecision);
+  const { addToast } = useToast();
+  // 人工登过的报关费按币种目录的小数位写：目录读回时重绘一次。
+  useRefdataNames();
+  const manualFees = useManualCustomsFees(cases);
+  const [stating, setStating] = useState<UnitOnPage | null>(null);
+  const recompute = async ({ unit }: UnitOnPage) => {
+    const payload = handlingPayloadOf(unit.unit, handlingChoiceOf(unit.handling));
+    if (payload === null) return;
+    const result = await stateDeclarationHandling(payload);
+    if (result.kind === 'outcome' && handlingLanded(result.body)) {
+      const charge = result.body.charge;
+      const note = charge ? customsChargeNote({ handling: unit.handling, charge: { ...charge, released: true } }) : null;
+      addToast({ type: note?.tone === 'warning' ? 'info' : 'success', title: note ? `重新算过了：${note.text}` : '重新算过了' });
+      retry();
+      return;
+    }
+    addToast({ type: 'error', title: result.kind === 'outcome' ? handlingRefusalText(result.body) : feedbackFor(result, '重新算').text });
+  };
   return (
-    <RecordTable
-      title="报关批次"
-      description="一次向海关申报的一批运单；资料和申报记录都挂在批次上"
-      // 读口翻的是清关单，批次嵌在清关单里：检索命中的是清关单，命中了就列出它的全部批次。
-      search={{ value: search, onChange: setSearch, placeholder: `搜${parcelNumberName}、${caseWords.numberName}、辖区` }}
-      pageOnly="批次号、程序"
-      columns={unitColumns}
-      rows={rows}
-      // 一页清关单可能都还没组成批次、后面几页却有：页上零批次只在只有这一页时才配空态，不然翻页条跟着空态一起收掉了。
-      records={onlyPage(pagination) ? rows.length : cases.length}
-      answer={answer}
-      retry={retry}
-      endpoint="GET /customs-case-records"
-      emptyTitle="还没有报关批次"
-      emptyDescription="清关单下还没有组成报关批次；批次组成之后才能固定资料、向海关申报。"
-      filterSummary={`本页 ${cases.length} 张清关单 · ${rows.length} 个批次`}
-      noun="报关批次"
-      emptyRowsNote={rows.length === 0 && cases.length > 0 ? '这一页的清关单还没有组成报关批次，翻页看看' : undefined}
-      pagination={pagination}
-      narrowed={catalogueConditionsNarrow(conditions) || pastFirstPage(pagination)}
-    />
+    <>
+      <RecordTable
+        title="报关批次"
+        description="一次向海关申报的一批运单；资料和申报记录都挂在批次上。写明由谁报关，海关全部放行之后系统照那份协议算报关费"
+        // 读口翻的是清关单，批次嵌在清关单里：检索命中的是清关单，命中了就列出它的全部批次。
+        search={{ value: search, onChange: setSearch, placeholder: `搜${parcelNumberName}、${caseWords.numberName}、辖区` }}
+        pageOnly="批次号、程序"
+        columns={unitColumnsWith(onPage, { agreements, manualFees, mayState, onState: setStating, onRecompute: (on) => void recompute(on) })}
+        rows={rows}
+        // 一页清关单可能都还没组成批次、后面几页却有：页上零批次只在只有这一页时才配空态，不然翻页条跟着空态一起收掉了。
+        records={onlyPage(pagination) ? rows.length : cases.length}
+        answer={answer}
+        retry={retry}
+        endpoint="GET /customs-case-records"
+        emptyTitle="还没有报关批次"
+        emptyDescription="清关单下还没有组成报关批次；批次组成之后才能固定资料、向海关申报。"
+        filterSummary={`本页 ${cases.length} 张清关单 · ${rows.length} 个批次`}
+        noun="报关批次"
+        emptyRowsNote={rows.length === 0 && cases.length > 0 ? '这一页的清关单还没有组成报关批次，翻页看看' : undefined}
+        pagination={pagination}
+        narrowed={catalogueConditionsNarrow(conditions) || pastFirstPage(pagination)}
+      />
+      {stating ? (
+        <DeclarationHandlingDialog
+          key={stating.unit.unit}
+          record={stating.record}
+          unit={stating.unit}
+          cases={cases}
+          agreements={agreements}
+          onClose={() => setStating(null)}
+          onSaved={retry}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -1071,6 +1230,8 @@ export function CustomsCasesPage() {
   const [pickNonce, setPickNonce] = useState(0);
   // 行上的按钮指名了要办的那一口时给；整行点选不指名，留在人选着的那一口。
   const [seedTarget, setSeedTarget] = useState<string | undefined>(undefined);
+  const agreements = useBrokerAgreements();
+  const decisionTargets = useMemo(() => caseDecisionTargetsWith(handlingOptions(agreements ?? [])), [agreements]);
   const pick = (row: RegisterRow, target?: string) => {
     setPrefill(customsDecisionPrefill(row));
     setSeedTarget(target);
@@ -1114,7 +1275,7 @@ export function CustomsCasesPage() {
               />
             </TabsContent>
             <TabsContent value="units" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-              <DeclarationUnitsTable />
+              <DeclarationUnitsTable agreements={agreements} />
             </TabsContent>
             <TabsContent value="snapshots" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
               <DeclarationSnapshotsTable />
@@ -1159,7 +1320,7 @@ export function CustomsCasesPage() {
               {/* 别的签里点中的那一行，把清关单、批次、版本这些标识带进用得上它的口；带不出的格手填。 */}
               <MultiRegistrationPanel
                 moduleId="customs-cases"
-                targets={caseDecisionTargets}
+                targets={decisionTargets}
                 problemNote={problemNote}
                 prefillByTarget={prefill}
                 pickNonce={pickNonce}

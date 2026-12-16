@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import { buildGuidedPayload, initialGuidedValues } from '../../components/guided-form/guided-forms';
 import { customsDecisionEndpoints, type CustomsDecisionKind } from './decisions';
-import { customsDecisionForm, customsDecisionPrefill } from './decision-forms';
+import { customsDecisionForm, customsDecisionPrefill, declarationSubmissionFormWith } from './decision-forms';
 
 test('每个清关运营决定口都有逐格表单，空表交不出去', () => {
   for (const kind of Object.keys(customsDecisionEndpoints) as CustomsDecisionKind[]) {
@@ -118,6 +118,17 @@ test('列表行按口带标识：清关单行带进提交申报、关闭核对�
     'obligation-item': { caseRef: 'CASE-1' },
     'case-closure': { caseId: 'CASE-1' },
   });
+});
+
+test('由谁报关随清关单行与批次行带进申报提交，选项读回协议之后换上', () => {
+  equal(customsDecisionPrefill({ key: 'case:1', values: { id: 'CASE-1', handlingChoice: 'ENTRUSTED/SYN-BROKER' } })['declaration-submission']?.handling, 'ENTRUSTED/SYN-BROKER');
+  equal(customsDecisionPrefill({ key: 'unit:U', values: { id: 'UNIT-1', handlingChoice: 'OWN' } })['declaration-submission']?.handling, 'OWN');
+  const optionsOf = (definition: ReturnType<typeof customsDecisionForm>) =>
+    definition.fields.find((field) => field.path === 'handling')?.options?.map((option) => option.value);
+  deepEqual(optionsOf(customsDecisionForm('declaration-submission')), ['OWN']);
+  deepEqual(optionsOf(declarationSubmissionFormWith([{ value: 'OWN', label: '自己' }, { value: 'ENTRUSTED/SYN-BROKER', label: '报关行' }])), [
+    'OWN', 'ENTRUSTED/SYN-BROKER',
+  ]);
 });
 
 test('报关批次行带进申报就绪的登记与撤销', () => {

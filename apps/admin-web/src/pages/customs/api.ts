@@ -13,6 +13,7 @@ import type { ManualEntryRecord } from '../../vocabulary/provenance';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
+import { declarationHandlingPath, type DeclarationHandlingPayload, type DeclarationHandlingResponseBody } from './declaration-handling';
 import { everyPage } from './every-page';
 
 export type { ApiResult } from '../catalogue-api';
@@ -669,6 +670,27 @@ export interface DeclarationUnitBody {
   members: string[];
   formedAt: string;
   replacesUnit?: string;
+  /** 由谁报关；缺席即还没写。 */
+  handling?: UnitHandlingBody;
+  /** 报关费最近一次判的结果；缺席即还没判过。 */
+  charge?: UnitChargeBody;
+}
+
+/** OWN 本公司自己报 / ENTRUSTED 交给 agreement 那份供应商协议的报关行。 */
+export interface UnitHandlingBody {
+  handling: string;
+  agreement?: string;
+  reason?: string;
+  statedBy: string;
+  statedAt: string;
+}
+
+/** standing 的各格见 declaration-handling 的 customsChargeNote；released 说判的时候已经全部放行没有。 */
+export interface UnitChargeBody {
+  standing: string;
+  agreement?: string;
+  released: boolean;
+  judgedAt: string;
 }
 
 /** 关闭记录只在案件已有关闭记录时在场;缺席即未关闭。 */
@@ -712,6 +734,11 @@ export function listCustomsCases(
   after: string | null = null,
 ): Promise<ApiResult<CustomsCaseListResponseBody>> {
   return exchangeMasterData<CustomsCaseListResponseBody>(catalogueRequestPath('/customs-case-records', conditions, after));
+}
+
+/** 写明一个报关批次由谁报关；同样的内容再交一次就是照现在的协议把报关费重判一遍。 */
+export function stateDeclarationHandling(payload: DeclarationHandlingPayload): Promise<ApiResult<DeclarationHandlingResponseBody>> {
+  return postMasterData<DeclarationHandlingResponseBody>(declarationHandlingPath, payload);
 }
 
 /** 一问带几个案件标识。几百个标识拼进一条查询串会超出代理对请求行长度的上限，分批问。 */

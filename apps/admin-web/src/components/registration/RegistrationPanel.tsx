@@ -91,7 +91,7 @@ export interface RegistrationResponseBody {
   detail?: string;
   /** 未受理时请求里不成立的那一格（请求体里的字段名）；缺席即这一口没指名。 */
   field?: string;
-  /** 未受理时服务端的原话（settlement-accounting 的承运商调整成本口是首例）；缺席即没带。 */
+  /** 未受理时服务端的原话（settlement-accounting 的人工登记成本口是首例）；缺席即没带。 */
   refusal?: string;
   /**
    * 外部资金事实更正的超核金额（settlement-accounting 的更正口是唯一来路，最小货币单位）。它只随超核的更正在场：更正

@@ -39,7 +39,16 @@ test('读不到发生项、没记供应商、不是运输段的，各格如实�
   equal(expectedCostOptionLabel(attempt, names).startsWith('SYN-PARCEL-03 · 范围 SYN-ATTEMPT-01 · '), true);
 });
 
-test('调整成本没有发生项：段那一格说是哪一种调整，包裹取它登记的那一件', () => {
+test('人工登记的没有发生项：段那一格说是哪一种、指着哪个报关批次，包裹取它登记的；不落在包裹上的如实说', () => {
   const adjustment = { ...cost, version: 'ADJ/SYN-CADJ-01', occurrenceReason: 'SURCHARGE', occurrenceScope: undefined, occurrenceBasis: undefined, occurrenceMembers: ['SYN-PARCEL-04'] };
-  equal(expectedCostOptionLabel(adjustment, names).startsWith('SYN-PARCEL-04 · 调整成本（附加费） · 合成干线承运 · '), true);
+  equal(expectedCostOptionLabel(adjustment, names).startsWith('SYN-PARCEL-04 · 人工登记（承运商附加费） · 合成干线承运 · '), true);
+  const customs = { ...adjustment, occurrenceReason: 'CUSTOMS_FEE', occurrenceScope: 'SYN-DU-1', occurrenceMembers: ['SYN-P1', 'SYN-P2'] };
+  equal(expectedCostOptionLabel(customs, names).startsWith('SYN-P1 等 2 件 · 人工登记（报关费） 报关批次 SYN-DU-1 · '), true);
+  const monthly = { ...adjustment, occurrenceReason: 'SERVICE_FEE', occurrenceMembers: [] };
+  equal(expectedCostOptionLabel(monthly, names).startsWith('不分到包裹 · 人工登记（服务费） · '), true);
+});
+
+test('照协议算出来的报关费摆它的报关批次，不说成运输段', () => {
+  const customs = { ...cost, occurrenceReason: 'CUSTOMS_CLEARANCE', occurrenceScope: 'SYN-DU-1', occurrenceBasis: 'SYN-RESULT-1' };
+  equal(expectedCostOptionLabel(customs, names).startsWith('SYN-PARCEL-01 等 2 件 · 报关批次 SYN-DU-1 · 合成干线承运 · '), true);
 });

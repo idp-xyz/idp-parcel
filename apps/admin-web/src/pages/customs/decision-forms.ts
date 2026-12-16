@@ -1,4 +1,5 @@
-import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues } from '../../components/guided-form/guided-forms';
+import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues, GuidedSelectOption } from '../../components/guided-form/guided-forms';
+import { OWN } from './declaration-handling';
 import type { CustomsDecisionKind } from './decisions';
 
 const text = (path: string, label: string, extra: Partial<GuidedFieldSpec> = {}): GuidedFieldSpec => ({
@@ -60,6 +61,20 @@ const releaseKind: GuidedFieldSpec = {
     { value: 'CONDITIONAL', label: '附条件放行' },
   ],
 };
+
+/**
+ * 随申报一起写明由谁报关：选项从供应商协议册来，读回之前只有「本公司自己报」。不必填——不写也能申报，报关费等写了才算得出来。
+ * 它不进申报那份报文，交的时候另走一口（decisions 的 submitDeclarationWithHandling）。
+ */
+function handlingField(options: readonly GuidedSelectOption[]): GuidedFieldSpec {
+  return {
+    path: 'handling',
+    label: '由谁报关',
+    kind: 'select',
+    options,
+    hint: '海关全部放行之后照这份协议算报关费。现在不填也能申报，以后在「报关批次」签补写',
+  };
+}
 
 function form(fields: readonly GuidedFieldSpec[], validate?: GuidedFormDefinition['validate']): GuidedFormDefinition {
   return validate ? { fields, validate } : { fields };
@@ -142,6 +157,7 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
     text('dossier', '申报资料快照引用'),
     text('roles', '角色快照引用'),
     text('target', '申报通道'),
+    handlingField([{ value: OWN, label: '本公司自己报（没有报关费）' }]),
   ]),
   'release-gate-verification': form([text('scope', '申报范围（报关批次）'), gateAction, text('boundary', '边界（监管程序）')]),
   'case-closure': form([
@@ -212,6 +228,12 @@ export function customsDecisionForm(kind: CustomsDecisionKind): GuidedFormDefini
   return forms[kind];
 }
 
+/** 申报提交表单，「由谁报关」换上读回来的那几份协议。 */
+export function declarationSubmissionFormWith(options: readonly GuidedSelectOption[]): GuidedFormDefinition {
+  const base = forms['declaration-submission'];
+  return { ...base, fields: base.fields.map((field) => (field.path === 'handling' ? handlingField(options) : field)) };
+}
+
 export type CustomsDecisionPrefill = Partial<Record<CustomsDecisionKind, GuidedFormValues>>;
 
 /** 只留行上的原始标识：空的、占位的横线、几项并成一格的都不带。 */
@@ -233,7 +255,7 @@ export function customsDecisionPrefill(row: { key: string; values: Record<string
   switch (row.key.slice(0, row.key.indexOf(':'))) {
     case 'case':
       return {
-        'declaration-submission': known({ caseId: v.id }),
+        'declaration-submission': known({ caseId: v.id, handling: v.handlingChoice }),
         'obligation-catalog': known({ caseRef: v.id }),
         'obligation-item': known({ caseRef: v.id }),
         'case-closure': known({ caseId: v.id }),
@@ -243,7 +265,7 @@ export function customsDecisionPrefill(row: { key: string; values: Record<string
         'readiness-registration': known({ unitId: v.id }),
         'readiness-revocation': known({ unitId: v.id }),
         'submission-authorization': known({ unitId: v.id }),
-        'declaration-submission': known({ unitId: v.id, caseId: v.caseId, procedure: v.procedure }),
+        'declaration-submission': known({ unitId: v.id, caseId: v.caseId, procedure: v.procedure, handling: v.handlingChoice }),
         'external-result-entry': known({ scope: v.id }),
         'release-gate-verification': known({ scope: v.id, boundary: v.procedure }),
       };

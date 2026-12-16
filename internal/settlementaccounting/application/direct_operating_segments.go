@@ -96,3 +96,24 @@ func (handler *DeriveDirectOperatingResultsHandler) segmentDisposition(
 	return handler.dispositions.SaveDirectOperatingDisposition(ctx, tenant, parcel.String(), basis,
 		DirectOperatingIncompleteCost.String(), gaps[0].Reason, gaps, handler.clock.Now())
 }
+
+// customsDisposition 答成本不全，点名报关费还说不清的每一批。整件答哪一个原因：先补由谁报关，再补协议怎么收费。
+func (handler *DeriveDirectOperatingResultsHandler) customsDisposition(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel domain.ParcelReference,
+	basis domain.OperatingBasis,
+	unsettled []ports.UnsettledCustomsCharge,
+) error {
+	gaps := make([]ports.SegmentGap, 0, len(unsettled))
+	whole := DirectReasonCustomsChargeUnresolved
+	for _, charge := range unsettled {
+		reason := DirectReasonCustomsChargeUnresolved
+		if !charge.HandlerStated {
+			reason, whole = DirectReasonCustomsHandlerUnstated, DirectReasonCustomsHandlerUnstated
+		}
+		gaps = append(gaps, ports.SegmentGap{Reason: string(reason), Declaration: charge.Declaration})
+	}
+	return handler.dispositions.SaveDirectOperatingDisposition(ctx, tenant, parcel.String(), basis,
+		DirectOperatingIncompleteCost.String(), string(whole), gaps, handler.clock.Now())
+}

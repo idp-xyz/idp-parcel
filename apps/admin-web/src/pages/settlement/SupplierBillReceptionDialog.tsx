@@ -18,6 +18,7 @@ import { useNumberedVersion } from '../party/use-version-numbering';
 import { numberedVersion } from '../party/version-numbering';
 import { listCurrencies, type CurrencyRecord } from '../reference-data/api';
 import { selectableCurrencies } from '../reference-data/enabled-codes';
+import { SupplierPartyOptions } from './SupplierPartyOptions';
 import {
   findSupplierBillReceptions,
   listSettlementCharges,
@@ -100,8 +101,8 @@ interface Catalogues {
 }
 
 /**
- * 表单要的几本册：往来单位、币种、供应商预期成本与承运商调整成本（公司主体由页面读好传进来）。哪本读不到就如实说，不拿空表
- * 冒充「没有」。调整成本与预期成本并进同一张表：账单行点名哪一样，交上去的都是那一格版本标识。
+ * 表单要的几本册：往来单位、币种、供应商预期成本与人工登记的成本（公司主体由页面读好传进来）。哪本读不到就如实说，不拿空表
+ * 冒充「没有」。人工登记的与预期成本并进同一张表：账单行点名哪一样，交上去的都是那一格版本标识。
  */
 function useReceptionCatalogues(open: boolean): Catalogues | null {
   const [catalogues, setCatalogues] = useState<Catalogues | null>(null);
@@ -109,7 +110,7 @@ function useReceptionCatalogues(open: boolean): Catalogues | null {
     if (!open) return;
     let cancelled = false;
     setCatalogues(null);
-    // 预期成本册按页答，这里只取第一页：页外的那几版在这张表单里选不到。调整成本这里取近的那些，选定供应商之后表单按它再取一次。
+    // 预期成本册按页答，这里只取第一页：页外的那几版在这张表单里选不到。人工登记的这里取近的那些，选定供应商之后表单按它再取一次。
     void Promise.all([
       listBusinessParties(),
       listCurrencies(),
@@ -121,7 +122,7 @@ function useReceptionCatalogues(open: boolean): Catalogues | null {
         parties.kind === 'outcome' ? null : `往来单位（${feedbackFor(parties, '读取').text}）`,
         currencies.kind === 'outcome' ? null : `币种（${feedbackFor(currencies, '读取').text}）`,
         costs.kind === 'outcome' ? null : `供应商预期成本（${feedbackFor(costs, '读取').text}）`,
-        adjustments.kind === 'outcome' ? null : `承运商调整成本（${feedbackFor(adjustments, '读取').text}）`,
+        adjustments.kind === 'outcome' ? null : `人工登记的成本（${feedbackFor(adjustments, '读取').text}）`,
       ].filter((item): item is string => item !== null);
       setCatalogues({
         parties: parties.kind === 'outcome' ? parties.body.parties.filter((party) => !party.deactivatedAt) : [],
@@ -158,7 +159,7 @@ function ReceptionForm({
   // 这张表单的新主张标识：开出来时定下，重发与改正后再交都用它，网络重发落回同一份；再登一张时换新的。
   const [freshClaim, setFreshClaim] = useState(() => newClaimId(new Date(), Math.random().toString(36).slice(2)));
 
-  // 调整成本查看口不带筛选只交回近的那些：选定供应商之后按它再取一次，这家登过的那几笔才都选得到。
+  // 人工登记的成本，查看口不带筛选只交回近的那些：选定供应商之后按它再取一次，这家登过的那几笔才都选得到。
   const [ownAdjustments, setOwnAdjustments] = useState<{ supplier: string; costs: SupplierExpectedCostRecord[]; problem: string | null }>({
     supplier: '',
     costs: [],
@@ -174,7 +175,7 @@ function ReceptionForm({
         supplier,
         costs: result.kind === 'outcome' ? adjustmentsAsExpectedCosts(result.body.rows) : [],
         problem:
-          result.kind === 'outcome' ? null : `读不到这家供应商的承运商调整成本（${feedbackFor(result, '读取').text}），能选的只有近的那些。`,
+          result.kind === 'outcome' ? null : `读不到这家供应商人工登记的成本（${feedbackFor(result, '读取').text}），能选的只有近的那些。`,
       });
     });
     return () => {
@@ -347,11 +348,7 @@ function ReceptionForm({
             }}
           >
             <option value="">选一家</option>
-            {catalogues.parties.map((party) => (
-              <option key={party.partyId} value={party.partyId}>
-                {party.partyName}（{party.partyId}）
-              </option>
-            ))}
+            <SupplierPartyOptions parties={catalogues.parties} />
           </select>
         </Field>
         <Field label="开给本公司哪个主体" problem={touched ? problems.fields.legalEntity : null}>
@@ -439,7 +436,7 @@ function ReceptionForm({
             ? '先选供应商，预期成本只列这家的。'
             : draft.currency === ''
               ? '先选币种，预期成本只列这家供应商同币种的。'
-              : `只列这家供应商 ${draft.currency} 的当前预期成本与在册的承运商调整成本；别家的对不上，不同币种没有换算依据也对不上。`}
+              : `只列这家供应商 ${draft.currency} 的当前预期成本与人工登记的成本；别家的对不上，不同币种没有换算依据也对不上。系统没算出来、但确实该付的，先到「人工登记的成本」登一笔再来选。`}
           {unrecorded > 0 ? `另有 ${unrecorded} 份预期成本还没记是哪家供应商的（较早形成的），这里不列，请运营补记之后再选。` : ''}
         </p>
         {touched && problems.fields.lines ? <p className={`type-caption ${statusToneText.warning}`}>{problems.fields.lines}</p> : null}
@@ -472,7 +469,7 @@ function ReceptionForm({
                         {expectedCostOptionLabel(cost, supplierName)}
                       </option>
                     ))}
-                    <option value={NO_EXPECTED_COST}>找不到对应运输（我们这边没有这笔）</option>
+                    <option value={NO_EXPECTED_COST}>找不到对应的成本（我们这边没有这笔）</option>
                   </select>
                 </Field>
                 <Field label="账单上这一行的金额" problem={touched ? lineProblems.claimed : null}>
@@ -583,7 +580,7 @@ export function SupplierBillReceptionDialog({
           </Button>
         </DialogHeader>
         <DialogBody className="type-body leading-5 text-idpxyz-text">
-          {catalogues === null ? <p>正在读供应商、公司主体、币种、预期成本与调整成本…</p> : <ReceptionForm catalogues={catalogues} legalEntities={legalEntities} bills={bills} onReceived={onReceived} />}
+          {catalogues === null ? <p>正在读供应商、公司主体、币种、预期成本与人工登记的成本…</p> : <ReceptionForm catalogues={catalogues} legalEntities={legalEntities} bills={bills} onReceived={onReceived} />}
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>

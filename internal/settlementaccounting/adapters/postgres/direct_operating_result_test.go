@@ -801,8 +801,8 @@ func TestALabelParcelWithACarrierAdjustmentSumsBothPayables(t *testing.T) {
 	seedExpectedCost(t, pool, tenant, parcel, "occ-adj", "occ-v1", "cost-adj-v1", "", 4000)
 	seedPayable(t, pool, tenant, "claim-adj-label", "SYN-PERIOD-2026-11", "cost-adj-v1", "pay-adj-label", 4000)
 	mustExec(t, pool, ctx, `INSERT INTO settlement_accounting.supplier_cost_adjustment
-		(tenant_id, version, supplier_ref, parcel_id, fee_item, kind, basis, currency, amount_minor, original, entered_by, registered_at)
-		VALUES ($1, 'ADJ/SYN-ADJ-1', 'SYN-PARTY-CARRIER', $2, 'SYN-FEE-RESIDENTIAL', 'SURCHARGE', 'residential delivery surcharge',
+		(tenant_id, version, supplier_ref, parcel_ids, fee_item, kind, basis, currency, amount_minor, original, entered_by, registered_at)
+		VALUES ($1, 'ADJ/SYN-ADJ-1', 'SYN-PARTY-CARRIER', ARRAY[$2], 'SYN-FEE-RESIDENTIAL', 'SURCHARGE', 'residential delivery surcharge',
 		        'CNY', 550, 'SYN-CARRIER-NOTICE-1', 'OPERATOR/SYN-CLERK', now())`, tenant, parcel)
 	seedPayable(t, pool, tenant, "claim-adj-surcharge", "SYN-PERIOD-2026-12", "ADJ/SYN-ADJ-1", "pay-adj-surcharge", 550)
 	adoptBoth(t, db, tenant)

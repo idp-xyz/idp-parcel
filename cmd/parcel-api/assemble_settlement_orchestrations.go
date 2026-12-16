@@ -9,7 +9,9 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	ccpostgres "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/docnumber"
+	sacustoms "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/customscompliance"
 	sadocnumber "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/documentnumber"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	saapplication "go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
@@ -216,7 +218,7 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: customer receipt postings for adjustments: %w", err)
 	}
-	// 账单逐行匹配认两种来源的预期成本：评价形成的，与人凭承运商原件登的调整成本。两者在这里并成一问，之后的匹配、审核
+	// 账单逐行匹配认两种来源的预期成本：评价形成的，与人凭供应商原件登的（承运商调整、报关费、服务费）。两者在这里并成一问，之后的匹配、审核
 	// 与应付不分来源。
 	costAdjustments, err := sapostgres.NewSupplierCostAdjustments(db)
 	if err != nil {
@@ -226,6 +228,11 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: supplier cost adjustment handler: %w", err)
 	}
+	declared, err := declaredParcels(db)
+	if err != nil {
+		return none, err
+	}
+	costAdjust.WithDeclarations(declared)
 	supplier := saapplication.NewReceiveSupplierBillHandler(saapplication.ReceiveSupplierBillDeps{
 		Receptions: receptions, Costs: saapplication.MatchableExpectedCosts{Evaluated: costs, Adjustments: costAdjustments}, Successions: costs, Authority: catalogues, Accounts: catalogues, Escalation: ceilings,
 		Payables: payables, Decisions: decisions, CreditNotes: creditNotes, Adjustments: costAdjustments, Numbers: numbers, Arrangements: arrangements,
@@ -544,4 +551,17 @@ func (orchestrations settlementOrchestrations) WithdrawSupplierCostAdjustment(
 		return saapplication.SupplierCostAdjustmentResult{}, err
 	}
 	return result, nil
+}
+
+// declaredParcels 装按报关批次取包裹的读口：登一笔指着报关批次的费用时，用它落到件上。
+func declaredParcels(db *bentopg.DB) (*sacustoms.DeclaredParcels, error) {
+	units, err := ccpostgres.NewDeclarationUnits(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: declaration units for manual costs: %w", err)
+	}
+	view, err := sacustoms.NewDeclaredParcels(units)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: declared parcels: %w", err)
+	}
+	return view, nil
 }

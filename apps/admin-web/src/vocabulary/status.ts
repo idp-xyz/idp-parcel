@@ -210,6 +210,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   NODE_INTAKE_RECORDED: muted('网点收寄'),
   // 供应商预期成本的收费发生原因。
   ACTUAL_FULFILLMENT: muted('实际履约'),
+  CUSTOMS_CLEARANCE: muted('报关（海关放行）'),
   PLANNED_FULFILLMENT: muted('计划履约'),
   CORRECTION: warn('纠错'),
   // 外部资金事实三种：只有到账是收到了钱；付款失败与退回都要人去看。
@@ -411,7 +412,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   LABEL_TRANSACTION_OPERATION: muted('经办面单交易'),
   LABEL_CHANNEL_RESULT_ENTRY: muted('录入面单渠道结果'),
   LABEL_CHANNEL_ENDPOINT_REGISTRATION: muted('登记渠道端点'),
-  SUPPLIER_COST_ADJUSTMENT_REGISTRATION: muted('登记承运商调整成本'),
+  SUPPLIER_COST_ADJUSTMENT_REGISTRATION: muted('人工登记供应商成本'),
   CHANNEL_SELECTION_SOURCING_REGISTRATION: muted('登记渠道择优取数'),
   LABEL_CHANNEL_TIE_RULING: muted('裁决渠道并列'),
   EXTERNAL_FUNDS_FACT: muted('外部收付款'),
@@ -523,7 +524,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   MATCHED: good('已对上'),
   QUANTITY_VARIANCE: warn('数量不符'),
   PRICE_VARIANCE: warn('价格不符'),
-  NO_MATCHING_OCCURRENCE: warn('找不到对应运输'),
+  NO_MATCHING_OCCURRENCE: warn('找不到对应的成本'),
   DUPLICATE_BILLING: warn('重复收费'),
 
   // —— 称重量方与复磅差额 · node-operations / settlement-accounting ——

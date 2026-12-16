@@ -14,12 +14,14 @@ import (
 	ccidentity "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/identity"
 	ccnodeops "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/nodeoperations"
 	ccparcelshipment "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/parcelshipment"
+	ccpartycommercial "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/partycommercial"
 	ccpostgres "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/postgres"
 	customsapp "go.idp.xyz/idp-parcel/internal/customscompliance/application"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
+	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 )
 
-// customsDecisionTransaction 把三口的编排各包进一笔事务：案件、授权与提交各册的写口按框架合同无事务即拒，事务边界归装配点；
+// customsDecisionTransaction 把各口的编排各包进一笔事务：案件、授权与提交各册的写口按框架合同无事务即拒，事务边界归装配点；
 // 案件与它的单据号、发布意图，提交版本与首次尝试和发布意图各同笔落地。
 //
 // 编排答未决时整笔回滚、再交回那一份答复：未决可能是读口在事务里报了 SQL 错误，PostgreSQL 已把整笔置为 aborted，照常提交只
@@ -61,10 +63,11 @@ type customsDecisionFaces struct {
 	caseEstablishment       customsDecisionTransaction[customsapp.EstablishCaseForParcelsCommand, customsapp.EstablishCaseResult]
 	submissionAuthorization customsDecisionTransaction[customsapp.ConfirmSubmissionAuthorizationCommand, customsapp.AuthorizationConfirmationResult]
 	declarationSubmission   customsDecisionTransaction[customsapp.SubmitDeclarationCommand, customsapp.SubmitDeclarationResult]
+	declarationHandling     customsDecisionTransaction[customsapp.StateDeclarationHandlingCommand, customsapp.StateDeclarationHandlingResult]
 }
 
-// buildCustomsDecisionFaces 装配 `/customs-cases`、`/customs-submission-authorizations` 与 `/customs-declaration-submissions`
-// 背后的真编排（票 product-strategy-boundary/18，ADR-0227）。缝全接真：
+// buildCustomsDecisionFaces 装配 `/customs-cases`、`/customs-submission-authorizations`、`/customs-declaration-submissions` 与
+// `/customs-declaration-handlings` 背后的真编排（票 product-strategy-boundary/18，ADR-0227）。缝全接真：
 //
 //   - 建案：parcel-shipment 委托仓储上那只按包裹反查当前已接受委托的口（经 CC 的消费侧适配器译出客户归属与来源引用）、建案要求
 //     规则册、案件册、案件标识签发、案件单据号（进程共用的那一套编号组件的取号编排，判撞查案件册；ADR-0355）与案件建立意图
@@ -72,6 +75,8 @@ type customsDecisionFaces struct {
 //   - 授权确认：就绪判断读口与提交授权册的读写两半。授权确认不入队：今天没有它的消费者。
 //   - 提交执行：提交册、案件册（反查核存在）、申报单元册、就绪与授权两个读口、版本标识签发与提交版本形成意图（VE 投影消费；
 //     发送通道归票 product-strategy-boundary/10「申报发送通道」一项，今天没有任何东西把它交给海关或报关服务商）。
+//   - 由谁报关：陈述册、申报单元册，以及当场重判报关费的那一只（放行读数、供应商协议此刻在用的那一版、报关收费发生项册与它的
+//     意图，结算消费）。
 //
 // 规则、就绪与授权三本册的内容是租户取值：没登时各口如实答未决并指名未配置，不为此种任何行。
 //
@@ -185,6 +190,19 @@ func buildCustomsDecisionFaces(db *bentopg.DB, numbers docnumbering.Components) 
 		return none, fmt.Errorf("parcel-api: declaration submission: %w", err)
 	}
 
+	handlings, err := ccpostgres.NewDeclarationHandlings(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: declaration handlings: %w", err)
+	}
+	charge, err := customsChargeJudge(db, store, clock, units, handlings)
+	if err != nil {
+		return none, err
+	}
+	handling, err := customsapp.NewStateDeclarationHandlingHandler(units, handlings, charge, clock)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: state declaration handling: %w", err)
+	}
+
 	transactor := db.Transactor()
 	return customsDecisionFaces{
 		caseEstablishment: customsDecisionTransaction[customsapp.EstablishCaseForParcelsCommand, customsapp.EstablishCaseResult]{
@@ -203,5 +221,44 @@ func buildCustomsDecisionFaces(db *bentopg.DB, numbers docnumbering.Components) 
 				return result.Outcome() == customsapp.DeclarationUndecided
 			},
 		},
+		declarationHandling: customsDecisionTransaction[customsapp.StateDeclarationHandlingCommand, customsapp.StateDeclarationHandlingResult]{
+			transactor: transactor, handle: handling.Handle,
+			rollBack: func(result customsapp.StateDeclarationHandlingResult) bool {
+				return result.Outcome() == customsapp.DeclarationHandlingUndecided
+			},
+		},
 	}, nil
+}
+
+// customsChargeJudge 装报关费重判：派发进程在放行到达时用的是同一只编排（cmd/parcel-dispatch），这里是操作者写下由谁报关的那一刻。
+func customsChargeJudge(
+	db *bentopg.DB, store *outbox.Store, clock systemClock, units *ccpostgres.DeclarationUnits, handlings *ccpostgres.DeclarationHandlings,
+) (*customsapp.JudgeCustomsChargeHandler, error) {
+	releases, err := ccpostgres.NewReleaseOutcomeView(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: release outcomes for the customs charge: %w", err)
+	}
+	contents, err := pcpostgres.NewSupplierAgreementContents(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: supplier agreements for the customs charge: %w", err)
+	}
+	agreements, err := ccpartycommercial.NewBrokerAgreementSource(contents)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: broker agreements: %w", err)
+	}
+	charges, err := ccpostgres.NewCustomsCharges(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: customs charges: %w", err)
+	}
+	handoff, err := ccpostgres.NewOutboxCustomsChargeHandoff(db, store, clock)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: customs charge handoff: %w", err)
+	}
+	judge, err := customsapp.NewJudgeCustomsChargeHandler(customsapp.JudgeCustomsChargeDeps{
+		Units: units, Releases: releases, Handlings: handlings, Agreements: agreements, Charges: charges, Handoff: handoff, Clock: clock,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: customs charge judge: %w", err)
+	}
+	return judge, nil
 }

@@ -300,7 +300,16 @@ const supplierExpectedCostColumns: ListColumn<SupplierExpectedCostRecord>[] = [
   {
     id: 'reason',
     header: '发生原因',
-    render: (row) => labelFor(row.occurrenceReason),
+    // 报关费说得出是哪一个报关批次；运输的几种由技术详情里的发生项说。
+    render: (row) =>
+      row.occurrenceReason === 'CUSTOMS_CLEARANCE' && row.occurrenceScope ? (
+        <div className="flex flex-col gap-0.5">
+          <span>{labelFor(row.occurrenceReason)}</span>
+          <span className="break-all font-mono type-caption text-idpxyz-textMuted">{row.occurrenceScope}</span>
+        </div>
+      ) : (
+        labelFor(row.occurrenceReason)
+      ),
   },
   {
     id: 'amount',
@@ -350,7 +359,7 @@ function SupplierExpectedCostsTable() {
   return (
     <ListPageTemplate<SupplierExpectedCostRecord>
       title="供应商预期成本"
-      description="按供应商协议预估的承运成本；只作预估，不进对账单，纠错时另起一版"
+      description="按供应商协议预估的运输与报关成本；只作预估，不进对账单，纠错时另起一版"
       search={{
         value: search,
         onChange: setSearch,
@@ -368,7 +377,7 @@ function SupplierExpectedCostsTable() {
         module: info,
         endpoint: 'GET /settlement-charges?registry=supplier-expected-cost',
         emptyTitle: '还没有供应商预期成本',
-        emptyDescription: '运输交接登记之后系统会按供应商协议算出预期成本，这里会随之出现；页面不会预置任何成本。',
+        emptyDescription: '运输交接登记、海关全部放行之后，系统会按供应商协议算出预期成本，这里随之出现。协议算不出来的，在「供应商账单与应付 › 人工登记的成本」登。',
         narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
       })}
     />

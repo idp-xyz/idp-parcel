@@ -63,6 +63,7 @@ export const parameterValueLabels: Record<string, string> = {
   PER_PARCEL_SELL_TRIAL_SUM: '逐件试算求和',
   OCCURRENCE_FORMED: '发生项形成时',
   ACTUAL_FULFILLMENT: '实际履约',
+  CUSTOMS_CLEARANCE: '报关（海关全部放行）',
   BOOKING: '订舱',
   CANCELLATION: '取消',
   FAILED_ATTEMPT: '派送未成',
@@ -211,7 +212,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     id: 'buy-evaluation-trigger',
     label: '供应商成本触发',
     group: 'billing',
-    purpose: '运输环节发生哪种事时，按供应商协议估一笔预期成本。',
+    purpose: '发生哪种事时，按供应商协议估一笔预期成本：运输环节的几种，以及海关全部放行（报关费）。',
     columns: [
       { field: 'occurrence_reason', label: '发生原因' },
       { field: 'moment', label: '时点' },
@@ -220,7 +221,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     ],
     form: {
       fields: [
-        select('occurrenceReason', '发生原因', ['ACTUAL_FULFILLMENT', 'BOOKING', 'CANCELLATION', 'FAILED_ATTEMPT']),
+        select('occurrenceReason', '发生原因', ['ACTUAL_FULFILLMENT', 'BOOKING', 'CANCELLATION', 'FAILED_ATTEMPT', 'CUSTOMS_CLEARANCE']),
         select('moment', '时点', ['OCCURRENCE_FORMED']),
         { ...feeItem, required: false },
       ],

@@ -293,16 +293,16 @@ func (catalogue *ChargeCatalogue) ListSupplierExpectedCosts(
 		return fail(err)
 	}
 	const source = `settlement_accounting.supplier_expected_cost`
-	// 发生项的范围、依据与成员只为让选预期成本的人认出是哪一票、哪一段：照 parcelsOfOccurrence 同一处读运输履约的发生项
-	// 与成员，按这一版成本所依的那一版发生项对；读不到就空着，不挡这一页。
+	// 发生项的范围、依据与成员只为让选预期成本的人认出是哪一票、哪一段：照 parcelsOfOccurrence 同一处读发生项与成员
+	// （chargeOccurrenceSource），按这一版成本所依的那一版发生项对；读不到就空着，不挡这一页。
 	const occurrenceColumns = `,
-		(SELECT o.scope_ref FROM transport_fulfillment.transport_charge_occurrence AS o
+		(SELECT o.scope_ref FROM ` + chargeOccurrenceSource + ` AS o
 		  WHERE o.tenant_id = supplier_expected_cost.tenant_id AND o.occurrence_ref = supplier_expected_cost.occurrence_id
 		    AND o.validity_version = supplier_expected_cost.occurrence_version),
-		(SELECT o.fact_basis FROM transport_fulfillment.transport_charge_occurrence AS o
+		(SELECT o.fact_basis FROM ` + chargeOccurrenceSource + ` AS o
 		  WHERE o.tenant_id = supplier_expected_cost.tenant_id AND o.occurrence_ref = supplier_expected_cost.occurrence_id
 		    AND o.validity_version = supplier_expected_cost.occurrence_version),
-		COALESCE((SELECT array_agg(m.object_ref ORDER BY m.object_ref) FROM transport_fulfillment.transport_charge_occurrence_member AS m
+		COALESCE((SELECT array_agg(m.object_ref ORDER BY m.object_ref) FROM ` + chargeOccurrenceMemberSource + ` AS m
 		  WHERE m.tenant_id = supplier_expected_cost.tenant_id AND m.occurrence_ref = supplier_expected_cost.occurrence_id
 		    AND m.validity_version = supplier_expected_cost.occurrence_version), '{}')`
 	var total int64

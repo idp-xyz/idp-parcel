@@ -201,7 +201,7 @@ const directParcelUnion = `SELECT parcel_id
 	   FROM settlement_accounting.shipment_sell_evaluation_request
 	  WHERE tenant_id = $1 AND customer_charge_id IS NOT NULL
 	 UNION
-	 SELECT parcel_id
+	 SELECT unnest(parcel_ids)
 	   FROM settlement_accounting.supplier_cost_adjustment
 	  WHERE tenant_id = $1`
 
@@ -292,9 +292,9 @@ func (reader *ParcelDirectFacts) WithoutDirectParcels(
 		       FROM settlement_accounting.shipment_sell_evaluation_request
 		      WHERE tenant_id = $1 AND customer_charge_id IS NOT NULL AND member_ids && $2::text[]
 		     EXCEPT
-		     SELECT parcel_id
+		     SELECT unnest(parcel_ids)
 		       FROM settlement_accounting.supplier_cost_adjustment
-		      WHERE tenant_id = $1 AND parcel_id = ANY($2)
+		      WHERE tenant_id = $1 AND parcel_ids && $2::text[]
 		 ) AS outside
 		 ORDER BY candidate COLLATE "C"`,
 		tenant.String(), raw)

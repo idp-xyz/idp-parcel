@@ -599,6 +599,8 @@ export interface DirectOperatingSegmentGap {
   reason: string;
   /** 只在预期成本还没形成时有：停着的那一项发生项。 */
   occurrence?: string;
+  /** 只在报关费还没落定时有（CUSTOMS_HANDLER_UNSTATED、CUSTOMS_CHARGE_UNRESOLVED）：那一个报关批次，这时 segment 是空串。 */
+  declaration?: string;
 }
 
 /** 还没走完的那份重算请求：何时记下（再登一次会重置），本次已重算几件。读口不估还剩几件。 */
@@ -876,7 +878,7 @@ export interface SupplierBillLineDecisionRecord {
 
 /**
  * 账单的一行连同匹配与审核去向。classification 缺席即接收记录上这一行没有匹配（只会出现在受控登记口或存量行上）；
- * expectedVersion 缺席是「找不到对应运输」的正面形状，那时也没有 expectedAmount 与 varianceAmount。varianceAmount 是主张减预期。
+ * expectedVersion 缺席是「找不到对应的成本」的正面形状，那时也没有 expectedAmount 与 varianceAmount。varianceAmount 是主张减预期。
  */
 export interface SupplierBillLineRecord {
   line: string;

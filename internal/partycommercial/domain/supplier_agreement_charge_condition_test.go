@@ -12,7 +12,7 @@ import (
 // 本文件证供应商协议正文的收费发生条件一节（票 demo-chain-gaps/29，ADR-0209）：逐原因声明计不计费，计费带数量形；
 // 数量形按原因配；带这一节的正文以 PCC-2 规范化，不带的仍是 PCC-1、逐字节不变。夹具全是合成串，证据只记 S。
 
-func chargedCondition(t *testing.T, reason domain.TransportChargeReason, form domain.ChargeQuantityForm) domain.ChargeOccurrenceCondition {
+func chargedCondition(t *testing.T, reason domain.SupplierChargeReason, form domain.ChargeQuantityForm) domain.ChargeOccurrenceCondition {
 	t.Helper()
 	condition, err := domain.NewChargedOccurrenceCondition(reason, form)
 	if err != nil {
@@ -21,7 +21,7 @@ func chargedCondition(t *testing.T, reason domain.TransportChargeReason, form do
 	return condition
 }
 
-func unchargedCondition(t *testing.T, reason domain.TransportChargeReason) domain.ChargeOccurrenceCondition {
+func unchargedCondition(t *testing.T, reason domain.SupplierChargeReason) domain.ChargeOccurrenceCondition {
 	t.Helper()
 	condition, err := domain.NewUnchargedOccurrenceCondition(reason)
 	if err != nil {
@@ -42,17 +42,18 @@ func trunkChargeConditions(t *testing.T) domain.ChargeOccurrenceConditions {
 	return conditions
 }
 
-// Covers: AT-PC-051——每个原因只收它的主要范围配得上的数量形：按件对四个原因都成立；按段只配实际履约、按尝试只配
-// 失败尝试、按订舱只配订舱与取消。配不上的、集外的原因与数量形一律拒。
+// Covers: AT-PC-051——每个原因只收它的主要范围配得上的数量形：按件对每个原因都成立；按段只配实际履约、按尝试只配
+// 失败尝试、按订舱只配订舱与取消、按报关批次只配报关。配不上的、集外的原因与数量形一律拒。
 func TestEachReasonTakesOnlyItsQuantityForms(t *testing.T) {
-	allowed := map[domain.TransportChargeReason][]domain.ChargeQuantityForm{
+	allowed := map[domain.SupplierChargeReason][]domain.ChargeQuantityForm{
 		domain.BookingChargeReason:           {domain.PerBookingQuantity, domain.PerPieceQuantity},
 		domain.CancellationChargeReason:      {domain.PerBookingQuantity, domain.PerPieceQuantity},
 		domain.FailedAttemptChargeReason:     {domain.PerAttemptQuantity, domain.PerPieceQuantity},
 		domain.ActualFulfillmentChargeReason: {domain.PerSegmentQuantity, domain.PerPieceQuantity},
+		domain.CustomsClearanceChargeReason:  {domain.PerDeclarationQuantity, domain.PerPieceQuantity},
 	}
 	forms := []domain.ChargeQuantityForm{
-		domain.PerSegmentQuantity, domain.PerPieceQuantity, domain.PerAttemptQuantity, domain.PerBookingQuantity,
+		domain.PerSegmentQuantity, domain.PerPieceQuantity, domain.PerAttemptQuantity, domain.PerBookingQuantity, domain.PerDeclarationQuantity,
 	}
 	for reason, accepted := range allowed {
 		for _, form := range forms {
@@ -76,13 +77,13 @@ func TestEachReasonTakesOnlyItsQuantityForms(t *testing.T) {
 			t.Errorf("%s 不计费的声明带着数量形", reason)
 		}
 	}
-	if _, err := domain.NewChargedOccurrenceCondition(domain.TransportChargeReasonInvalid, domain.PerPieceQuantity); err == nil {
+	if _, err := domain.NewChargedOccurrenceCondition(domain.SupplierChargeReasonInvalid, domain.PerPieceQuantity); err == nil {
 		t.Error("集外原因应拒")
 	}
 	if _, err := domain.NewChargedOccurrenceCondition(domain.ActualFulfillmentChargeReason, domain.ChargeQuantityFormInvalid); err == nil {
 		t.Error("集外数量形应拒")
 	}
-	if _, err := domain.NewUnchargedOccurrenceCondition(domain.TransportChargeReasonInvalid); err == nil {
+	if _, err := domain.NewUnchargedOccurrenceCondition(domain.SupplierChargeReasonInvalid); err == nil {
 		t.Error("集外原因不计费也应拒")
 	}
 }

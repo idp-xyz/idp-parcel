@@ -196,7 +196,7 @@ func chargeConditionsOf(entries []canonicalChargeCondition) (ChargeOccurrenceCon
 // ChargeOccurrenceConditionOf 按原词立一条声明：计费必带数量形，不计费必不带。凡把原词折成声明的入口都走这一处，
 // 对「不计费却带了数量形」因此只有一种读法——拒，而不是丢掉那一格。
 func ChargeOccurrenceConditionOf(reasonWord string, charged bool, formWord string) (ChargeOccurrenceCondition, error) {
-	reason, known := TransportChargeReasonNamed(reasonWord)
+	reason, known := SupplierChargeReasonNamed(reasonWord)
 	if !known {
 		return ChargeOccurrenceCondition{}, fmt.Errorf("%w: reason %q", ErrInvalidChargeOccurrenceCondition, reasonWord)
 	}

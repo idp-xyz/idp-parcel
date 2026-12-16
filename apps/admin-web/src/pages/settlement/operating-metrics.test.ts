@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { deepEqual, equal } from 'node:assert/strict';
+import { deepEqual, equal, ok } from 'node:assert/strict';
 import {
   allocationText,
   classifyOperatingMetrics,
@@ -148,4 +148,17 @@ test('重算请求没走完时横幅写出起始时刻与已重算件数；没�
     `按新的换算 / 分摊口径重算中（${formatInstant('2026-12-10T08:30:00Z')} 起）：已重算 37 件，期间看到的毛利可能还是旧口径`,
   );
   equal(rederiveBannerText(undefined), null);
+});
+
+// Covers: dox/contexts/settlement-accounting.md「供应商成本」——放行了而报关费没落定的批次挡住毛利，点名批次与去处。
+test('报关费没落定的点名报关批次：没写由谁报关去写明，算不出来的去看缺什么或照账单登一笔', () => {
+  const text = dispositionText({
+    reason: 'SUPPLIER_COST_UNFORMED',
+    segments: [
+      { segment: '', reason: 'CUSTOMS_HANDLER_UNSTATED', declaration: 'SYN-DU-1' },
+      { segment: '', reason: 'CUSTOMS_CHARGE_UNRESOLVED', declaration: 'SYN-DU-2' },
+    ],
+  });
+  ok(text.includes('报关批次 SYN-DU-1 已放行，还没写由谁报关'), text);
+  ok(text.includes('报关批次 SYN-DU-2 已放行，报关费算不出来') && text.includes('人工登记的成本'), text);
 });

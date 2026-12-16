@@ -11,7 +11,14 @@ import { agreementKnownVersions } from './known-versions';
 import type { NewVersionStart } from './new-version';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import { Field, ReferencePicker, ReferencePickerFor, selectClass, useLoaded } from './PublicationFormFields';
-import { chargeConditionOptions, chargeConditionPaths, chargeReasonLabels, chargeReasons } from './charge-conditions';
+import {
+  chargeConditionOptions,
+  chargeConditionPaths,
+  chargeReasonLabels,
+  customsChargeReason,
+  customsSharesSeveralPlans,
+  transportChargeReasons,
+} from './charge-conditions';
 import { ScopePicker } from './ScopePicker';
 import { WallTimeField, legalEntityPickerOptions, supplierPickerOptions } from './party-registration-fields';
 import { planUsersOf, purchasePlanNote, purchasePlanOptionsOf, type PlanUsers } from './purchase-plan-pin';
@@ -262,14 +269,36 @@ function PurchasePlanFields({ draft, patch, problems, locked, users }: SectionPr
   );
 }
 
-/** 运输怎么收费：协议对四种情况逐一写明收不收、按什么数。没写与写明不收费是两回事，见 charge-conditions.ts。 */
+/**
+ * 怎么收费：协议对运输的四种情况与报关逐一写明收不收、按什么数。没写与写明不收费是两回事，见 charge-conditions.ts。几格共用一个
+ * 载荷路径，服务端点名的问题挂在这一整节上。
+ */
 function ChargeConditionFields({ draft, patch, problems, locked }: SectionProps) {
+  const customsChoice = draft.chargeConditions[customsChargeReason] ?? '';
+  const nothingWritten = customsChoice === '' && (draft.chargeConditions.ACTUAL_FULFILLMENT ?? '') === '';
+  const choiceOf = (reason: string) => (
+    <label key={reason} className="flex flex-col gap-1">
+      <span className="type-body text-idpxyz-text">{chargeReasonLabels[reason]}</span>
+      <select
+        className={selectClass}
+        value={draft.chargeConditions[reason] ?? ''}
+        disabled={locked}
+        onChange={(event) => patch({ chargeConditions: { ...draft.chargeConditions, [reason]: event.target.value } })}
+      >
+        {chargeConditionOptions(reason).map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <section className="flex flex-col gap-3">
       <div>
-        <h3 className="type-value font-medium text-idpxyz-text">运输怎么收费</h3>
+        <h3 className="type-value font-medium text-idpxyz-text">怎么收费</h3>
         <p className="mt-1 type-caption text-idpxyz-textMuted">
-          货运完时，系统照这里给这家供应商计一笔成本，再拿去核对它的账单。报关这类不跟着运输走的费用，不在这里写。
+          货运完、海关放行时，系统照这里给这家供应商计一笔成本，再拿去核对它的账单。仓租、查验这类没有固定时点的费用不在这里写，账单来了在「供应商账单与应付」里凭原件登记。
         </p>
       </div>
       <Field
@@ -279,30 +308,30 @@ function ChargeConditionFields({ draft, patch, problems, locked }: SectionProps)
         problems={problems}
         as="div"
       >
-        <div className="grid grid-cols-2 gap-3">
-          {chargeReasons.map((reason) => {
-            const choice = draft.chargeConditions[reason] ?? '';
-            return (
-              <label key={reason} className="flex flex-col gap-1">
-                <span className="type-body text-idpxyz-text">{chargeReasonLabels[reason]}</span>
-                <select
-                  className={selectClass}
-                  value={choice}
-                  disabled={locked}
-                  onChange={(event) => patch({ chargeConditions: { ...draft.chargeConditions, [reason]: event.target.value } })}
-                >
-                  {chargeConditionOptions(reason).map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                {reason === 'ACTUAL_FULFILLMENT' && choice === '' ? (
-                  <span className={`type-body ${statusToneText.warning}`}>这家管运输的话要写：没写，货运完也不计成本，账单就没法核对。</span>
-                ) : null}
-              </label>
-            );
-          })}
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <p className="type-caption text-idpxyz-textMuted">运输</p>
+            <div className="grid grid-cols-2 gap-3">{transportChargeReasons.map(choiceOf)}</div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <p className="type-caption text-idpxyz-textMuted">报关</p>
+            <div className="grid grid-cols-2 gap-3">
+              {choiceOf(customsChargeReason)}
+              {customsChoice === 'PER_DECLARATION' ? (
+                <p className="self-end type-body text-idpxyz-breadcrumb">价格表也要按票定价：一批几件的，按件定价的表算不出来。</p>
+              ) : null}
+            </div>
+            {customsSharesSeveralPlans(draft.chargeConditions, purchasePlansOf(draft).length) ? (
+              <p className={`type-body ${statusToneText.warning}`}>
+                上面写了几张价格表，报关那一笔定不了用哪一张。请给报关单独签一份协议，只放报关的那张价格表。
+              </p>
+            ) : null}
+          </div>
+          {nothingWritten ? (
+            <p className={`type-body ${statusToneText.warning}`}>
+              运输和报关都没写：这家管运输或报关的话要写，不写就不会自动计成本，账单没法核对。
+            </p>
+          ) : null}
         </div>
       </Field>
     </section>

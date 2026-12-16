@@ -134,7 +134,7 @@ function agreementFacts(payload: CommercialPublicationPayload, timeZone: string,
     { label: '采购价格表', value: [body.purchasePlan, ...(body.additionalPurchasePlans ?? [])].map((plan) => purchasePlanPinText(plan)).join('、') },
     ...(ownScope ? [{ label: '算成本用的适用范围', value: nameWithId(names.scopes, body.scope) }] : []),
     ...(ownPeriod ? [{ label: '委托运输时认的有效期', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) }] : []),
-    { label: '运输怎么收费', value: chargeConditionsText(body.chargeConditions) },
+    { label: '怎么收费', value: chargeConditionsText(body.chargeConditions) },
   ];
 }
 

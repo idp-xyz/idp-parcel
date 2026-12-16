@@ -227,7 +227,7 @@ export function rangedAuditPayloads(
 
 /**
  * 一张审核表单开出来时的第一段：直接审时，能通过就先放「通过」、金额取还能通过的与还没审的两者之小；一分也通过不了（差异那一段、
- * 找不到对应运输、重复收费）就放「争议」、金额取还没审的全部。再审时放「通过」、金额取这段争议还没解的全部，人可以改成拒绝。
+ * 找不到对应的成本、重复收费）就放「争议」、金额取还没审的全部。再审时放「通过」、金额取这段争议还没解的全部，人可以改成拒绝。
  */
 export function firstAuditRow(context: AuditDraftContext, decision: string, scale: number | undefined): AuditRowDraft {
   const available = totalOf(context.free);

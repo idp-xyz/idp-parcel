@@ -112,15 +112,16 @@ func (repository *DirectOperatingDispositions) deleteResults(
 
 // segmentGapRow 是 segments 那一列里一项的线上形状。
 type segmentGapRow struct {
-	Segment    string `json:"segment"`
-	Reason     string `json:"reason"`
-	Occurrence string `json:"occurrence,omitempty"`
+	Segment     string `json:"segment"`
+	Reason      string `json:"reason"`
+	Occurrence  string `json:"occurrence,omitempty"`
+	Declaration string `json:"declaration,omitempty"`
 }
 
 func segmentGapRows(gaps []ports.SegmentGap) []segmentGapRow {
 	rows := make([]segmentGapRow, 0, len(gaps))
 	for _, gap := range gaps {
-		rows = append(rows, segmentGapRow{Segment: gap.Segment, Reason: gap.Reason, Occurrence: gap.Occurrence})
+		rows = append(rows, segmentGapRow{Segment: gap.Segment, Reason: gap.Reason, Occurrence: gap.Occurrence, Declaration: gap.Declaration})
 	}
 	return rows
 }
@@ -132,7 +133,7 @@ func segmentGapsFrom(raw []byte) ([]ports.SegmentGap, error) {
 	}
 	gaps := make([]ports.SegmentGap, 0, len(rows))
 	for _, row := range rows {
-		gaps = append(gaps, ports.SegmentGap{Segment: row.Segment, Reason: row.Reason, Occurrence: row.Occurrence})
+		gaps = append(gaps, ports.SegmentGap{Segment: row.Segment, Reason: row.Reason, Occurrence: row.Occurrence, Declaration: row.Declaration})
 	}
 	return gaps, nil
 }

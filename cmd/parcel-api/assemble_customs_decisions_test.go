@@ -186,6 +186,7 @@ func newCustomsDecisionFixture(t *testing.T) *customsDecisionFixture {
 		caseEstablishment:       faces.caseEstablishment,
 		submissionAuthorization: faces.submissionAuthorization,
 		declarationSubmission:   faces.declarationSubmission,
+		declarationHandling:     faces.declarationHandling,
 	}
 	endpoints := map[string]http.Handler{}
 	for _, feature := range endpointRegistry {
@@ -196,8 +197,8 @@ func newCustomsDecisionFixture(t *testing.T) *customsDecisionFixture {
 			endpoints[endpoint.Pattern] = endpoint.Handler
 		}
 	}
-	if len(endpoints) != 3 {
-		t.Fatalf("关务三口没按登记处挂上：%v", endpoints)
+	if len(endpoints) != 4 {
+		t.Fatalf("关务四口没按登记处挂上：%v", endpoints)
 	}
 	return &customsDecisionFixture{db: db, pool: pool, operators: operators, endpoints: endpoints, numbers: numbers}
 }
@@ -438,6 +439,7 @@ func TestEachCustomsFaceOpensOnlyForItsOwnDecisionKind(t *testing.T) {
 		{"/customs-submission-authorizations", customsCaseOfficer, `{"unitId":"` + customsDecisionUnit + `"}`},
 		{"/customs-declaration-submissions", customsApprover, customsSubmissionBody("CASE-ANY")},
 		{"/customs-declaration-submissions", customsCaseOfficer, customsSubmissionBody("CASE-ANY")},
+		{"/customs-declaration-handlings", customsCaseOfficer, `{"unitId":"` + customsDecisionUnit + `","handling":"OWN"}`},
 	} {
 		status, answer := fixture.post(t, attempt.pattern, attempt.operator, attempt.body)
 		code, _ := answer["error"].(map[string]any)

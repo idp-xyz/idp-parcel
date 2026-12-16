@@ -11,15 +11,17 @@ func init() {
 		caseEstablishment:       unwiredCaseEstablishment{},
 		submissionAuthorization: unwiredSubmissionAuthorization{},
 		declarationSubmission:   unwiredDeclarationSubmission{},
+		declarationHandling:     unwiredDeclarationHandling{},
 	})
 }
 
-// 关务三口的占位：装配测试里 Intake 拒在它们之前，一次也不会被调到；被调到就交回 errOrchestrationNotWired。三口各一个类型——
-// 方法同名、命令不同，一个类型挂不下三份 Handle。
+// 关务各口的占位：装配测试里 Intake 拒在它们之前，一次也不会被调到；被调到就交回 errOrchestrationNotWired。一口一个类型——
+// 方法同名、命令不同，一个类型挂不下几份 Handle。
 type (
 	unwiredCaseEstablishment       struct{}
 	unwiredSubmissionAuthorization struct{}
 	unwiredDeclarationSubmission   struct{}
+	unwiredDeclarationHandling     struct{}
 )
 
 func (unwiredCaseEstablishment) Handle(context.Context, customsapp.EstablishCaseForParcelsCommand) (customsapp.EstablishCaseResult, error) {
@@ -32,4 +34,8 @@ func (unwiredSubmissionAuthorization) Handle(context.Context, customsapp.Confirm
 
 func (unwiredDeclarationSubmission) Handle(context.Context, customsapp.SubmitDeclarationCommand) (customsapp.SubmitDeclarationResult, error) {
 	return customsapp.SubmitDeclarationResult{}, errOrchestrationNotWired
+}
+
+func (unwiredDeclarationHandling) Handle(context.Context, customsapp.StateDeclarationHandlingCommand) (customsapp.StateDeclarationHandlingResult, error) {
+	return customsapp.StateDeclarationHandlingResult{}, errOrchestrationNotWired
 }

@@ -79,7 +79,10 @@ func (reader *ParcelDirectFacts) LoadParcelDirectFacts(
 	if facts.UnformedSupplierCosts, err = unformedSupplierCosts(ctx, querier, tenant.String(), ids, versions); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: unformed supplier cost: %w", err)
 	}
-	if err := querier.QueryRow(ctx, unauditedSupplierCostSQL, tenant.String(), ids, versions).Scan(&facts.UnauditedSupplierCost); err != nil {
+	if facts.UnsettledCustomsCharges, err = unsettledCustomsCharges(ctx, querier, tenant.String(), parcel.String()); err != nil {
+		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: unsettled customs charges: %w", err)
+	}
+	if err := querier.QueryRow(ctx, unauditedSupplierCostSQL, tenant.String(), ids, versions, parcel.String()).Scan(&facts.UnauditedSupplierCost); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: unaudited supplier cost: %w", err)
 	}
 
@@ -145,11 +148,21 @@ func (reader *ParcelDirectFacts) LoadParcelDirectFacts(
 			return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: %s: %w", step.name, err)
 		}
 		split(rows, step.side, step.direct)
-		adjusted, err := directAmounts(ctx, querier, step.adjusted, tenant.String(), parcel.String(), false)
+		// 人工登记的只落在这一件上就是直接金额，落在几件上就与按票、按发生项的共享金额同一条路分。
+		adjusted, err := manualAmounts(ctx, querier, step.adjusted, tenant.String(), parcel.String())
 		if err != nil {
 			return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: %s on adjustments: %w", step.name, err)
 		}
-		*step.direct = append(*step.direct, adjusted...)
+		for _, row := range adjusted {
+			if len(row.parcels) == 1 {
+				*step.direct = append(*step.direct, row.amount)
+				continue
+			}
+			facts.Shared = append(facts.Shared, ports.SharedAmount{
+				Side: step.side, Source: row.amount.Source, Currency: row.amount.Currency, AmountMinor: row.amount.AmountMinor,
+				At: row.amount.At, FeeItem: row.feeItem, Members: row.parcels,
+			})
+		}
 	}
 	return facts, nil
 }
@@ -365,8 +378,8 @@ func (reader *ParcelDirectFacts) parcelsOfOccurrence(ctx context.Context, tenant
 	err = querier.QueryRow(ctx,
 		`SELECT occurrence.occurred_at,
 		        COALESCE(array_agg(member.object_ref ORDER BY member.object_ref) FILTER (WHERE member.object_ref IS NOT NULL), '{}')
-		   FROM transport_fulfillment.transport_charge_occurrence AS occurrence
-		   LEFT JOIN transport_fulfillment.transport_charge_occurrence_member AS member
+		   FROM `+chargeOccurrenceSource+` AS occurrence
+		   LEFT JOIN `+chargeOccurrenceMemberSource+` AS member
 		     ON member.tenant_id = occurrence.tenant_id
 		    AND member.occurrence_ref = occurrence.occurrence_ref
 		    AND member.validity_version = occurrence.validity_version
@@ -415,9 +428,9 @@ func (reader *ParcelDirectFacts) ParcelsOfPayable(
 		tenant.String(), payable.String(),
 	).Scan(&occurrence, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// 不是评价形成的成本：这笔应付依的若是一笔承运商调整成本，它直接指着包裹。
+		// 不是评价形成的成本：这笔应付依的若是一笔人工登记的成本，它直接指着包裹。
 		return reader.parcels(ctx,
-			`SELECT adjustment.parcel_id
+			`SELECT unnest(adjustment.parcel_ids)
 			   FROM settlement_accounting.audited_payable AS payable
 			   JOIN settlement_accounting.supplier_cost_adjustment AS adjustment
 			     ON adjustment.tenant_id = payable.tenant_id
@@ -482,6 +495,31 @@ func directAmounts(ctx context.Context, querier directAmountQuery, query, tenant
 		return nil, err
 	}
 	return amounts, nil
+}
+
+// manualAmount 是一笔人工登记的供应商金额，连同它的费用项目与落在的那几件（升序）。
+type manualAmount struct {
+	amount  ports.DirectAmount
+	feeItem string
+	parcels []string
+}
+
+func manualAmounts(ctx context.Context, querier directAmountQuery, query, tenant, parcel string) ([]manualAmount, error) {
+	rows, err := querier.Query(ctx, query, tenant, parcel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	amounts := []manualAmount{}
+	for rows.Next() {
+		var row manualAmount
+		if err := rows.Scan(&row.amount.Source, &row.amount.Currency, &row.amount.AmountMinor, &row.amount.At, &row.feeItem, &row.parcels); err != nil {
+			return nil, err
+		}
+		row.amount.At = row.amount.At.UTC()
+		amounts = append(amounts, row)
+	}
+	return amounts, rows.Err()
 }
 
 // occurrenceAmount 是一笔依发生项的供应商金额，连同它的费用项目与所依那一版发生项。
@@ -595,25 +633,46 @@ WITH RECURSIVE holder(unit_id) AS (
        AND fact.action = 'ADD_MEMBER'
 )`
 
-// 候选发生项：成员里直接有这一件，或有曾经装过它的集运单元。
+// 候选发生项：成员里直接有这一件，或有曾经装过它的集运单元。有人凭原件登了一个报关批次的报关费，就认那一笔，按协议算的那几条不再
+// 算进来，免得同一件事减两次；已经有审核应付依着的照算——那是真要付的钱。
 const candidateOccurrencesSQL = holderUnitsCTE + `
 SELECT occurrence.occurrence_ref,
        occurrence.validity_version,
        occurrence.occurred_at,
        array_agg(member.object_ref ORDER BY member.object_ref)
-  FROM transport_fulfillment.transport_charge_occurrence AS occurrence
-  JOIN transport_fulfillment.transport_charge_occurrence_member AS member
+  FROM ` + chargeOccurrenceSource + ` AS occurrence
+  JOIN ` + chargeOccurrenceMemberSource + ` AS member
     ON member.tenant_id = occurrence.tenant_id
    AND member.occurrence_ref = occurrence.occurrence_ref
    AND member.validity_version = occurrence.validity_version
  WHERE occurrence.tenant_id = $1
    AND EXISTS (
         SELECT 1
-          FROM transport_fulfillment.transport_charge_occurrence_member AS mine
+          FROM ` + chargeOccurrenceMemberSource + ` AS mine
          WHERE mine.tenant_id = occurrence.tenant_id
            AND mine.occurrence_ref = occurrence.occurrence_ref
            AND mine.validity_version = occurrence.validity_version
            AND (mine.object_ref = $2 OR mine.object_ref IN (SELECT unit_id FROM holder))
+   )
+   AND NOT (
+        EXISTS (
+            SELECT 1
+              FROM settlement_accounting.supplier_cost_adjustment AS manual
+             WHERE occurrence.reason = 'CUSTOMS_CLEARANCE'
+               AND manual.tenant_id = occurrence.tenant_id
+               AND manual.declaration_ref = occurrence.scope_ref
+               AND manual.kind = 'CUSTOMS_FEE'
+               AND manual.withdrawn_at IS NULL
+        )
+        AND NOT EXISTS (
+            SELECT 1
+              FROM settlement_accounting.supplier_expected_cost AS cost
+              JOIN settlement_accounting.audited_payable AS payable
+                ON payable.tenant_id = cost.tenant_id AND payable.expected_version = cost.version
+             WHERE cost.tenant_id = occurrence.tenant_id
+               AND cost.occurrence_id = occurrence.occurrence_ref
+               AND cost.occurrence_version = occurrence.validity_version
+        )
    )
  GROUP BY occurrence.occurrence_ref, occurrence.validity_version, occurrence.occurred_at`
 
@@ -639,17 +698,18 @@ SELECT cost.version,
            AND later.prior_version = cost.version
    )`
 
-// 这件包裹上没撤下的承运商调整成本：它直接指着包裹，不经发生项。$3 只为与其余几支同参。
+// 落在这件包裹上、没撤下的人工登记成本：它直接指着包裹，不经发生项。折本位币按服务发生那一刻，没有这一格的按登记时刻。
 const adjustmentCostSQL = `
 SELECT adjustment.version,
        adjustment.currency,
        adjustment.amount_minor,
-       adjustment.registered_at
+       COALESCE(adjustment.incurred_at, adjustment.registered_at),
+       adjustment.fee_item,
+       adjustment.parcel_ids
   FROM settlement_accounting.supplier_cost_adjustment AS adjustment
  WHERE adjustment.tenant_id = $1
-   AND adjustment.parcel_id = $2
-   AND adjustment.withdrawn_at IS NULL
-   AND $3::boolean IS FALSE`
+   AND adjustment.parcel_ids @> ARRAY[$2]::text[]
+   AND adjustment.withdrawn_at IS NULL`
 
 // 依着那几版发生项上预期成本的每一笔应付，不看它在哪一期账单上。
 const payableSQL = `
@@ -669,19 +729,20 @@ SELECT payable.payable_id,
    AND touched.occurrence_version = cost.occurrence_version
  WHERE payable.tenant_id = $1`
 
-// 依着承运商调整成本的应付：它经调整成本直接指到包裹。
+// 依着人工登记成本的应付：它经那一笔直接指到包裹。
 const adjustmentPayableSQL = `
 SELECT payable.payable_id,
        payable.currency,
        payable.amount_minor,
-       payable.audited_at
+       payable.audited_at,
+       adjustment.fee_item,
+       adjustment.parcel_ids
   FROM settlement_accounting.audited_payable AS payable
   JOIN settlement_accounting.supplier_cost_adjustment AS adjustment
     ON adjustment.tenant_id = payable.tenant_id
    AND adjustment.version = payable.expected_version
  WHERE payable.tenant_id = $1
-   AND adjustment.parcel_id = $2
-   AND $3::boolean IS FALSE`
+   AND adjustment.parcel_ids @> ARRAY[$2]::text[]`
 
 // 贷项经它回指的应付指到那几版发生项；每笔贷项只取它最新的那一版。
 const creditSQL = `
@@ -710,12 +771,14 @@ SELECT note.note_id || '@' || note.note_version,
            AND current_note.note_id = note.note_id
    )`
 
-// 依着承运商调整成本的应付上的贷项。
+// 依着人工登记成本的应付上的贷项。
 const adjustmentCreditSQL = `
 SELECT note.note_id || '@' || note.note_version,
        note.currency,
        note.amount_minor,
-       COALESCE(note.issued_at, note.recorded_at)
+       COALESCE(note.issued_at, note.recorded_at),
+       adjustment.fee_item,
+       adjustment.parcel_ids
   FROM settlement_accounting.supplier_credit_note AS note
   JOIN settlement_accounting.audited_payable AS payable
     ON payable.tenant_id = note.tenant_id
@@ -730,8 +793,7 @@ SELECT note.note_id || '@' || note.note_version,
          WHERE current_note.tenant_id = note.tenant_id
            AND current_note.note_id = note.note_id
    )
-   AND adjustment.parcel_id = $2
-   AND $3::boolean IS FALSE`
+   AND adjustment.parcel_ids @> ARRAY[$2]::text[]`
 
 // 取已接受委托上、接受基线那一版提交申报的服务产品，再取它当前生效版本的形态。
 // 处理尝试上的服务产品只在停顿时写下，接受之后认的是基线那一版，不是最近一次停顿。
@@ -805,7 +867,7 @@ func unformedSupplierCosts(ctx context.Context, querier directAmountQuery, tenan
 	unformed := []ports.UnformedOccurrence{}
 	for rows.Next() {
 		var row ports.UnformedOccurrence
-		if err := rows.Scan(&row.Occurrence, &row.Version, &row.Segment); err != nil {
+		if err := rows.Scan(&row.Occurrence, &row.Version, &row.Segment, &row.Declaration); err != nil {
 			return nil, err
 		}
 		unformed = append(unformed, row)
@@ -817,6 +879,7 @@ func unformedSupplierCosts(ctx context.Context, querier directAmountQuery, tenan
 // 或发起就停了。负向结束（零额）的那一段不该有成本，不算。没发起过评价的发生项不在此列：BUY 触发册上没有那个原因，结算
 // 不给它算成本。
 // 实际履约发生项的范围就是它计的那一段（transport-fulfillment 的 SegmentOccurrenceScope），照它点名段；别的原因没有段。
+// 报关收费发生项的范围是申报单元，同样点名出来，财务据它找到是哪一批。
 const unformedSupplierCostSQL = `
 SELECT unformed.occurrence_id,
        unformed.occurrence_version,
@@ -825,7 +888,12 @@ SELECT unformed.occurrence_id,
                   WHERE occurrence.tenant_id = $1
                     AND occurrence.occurrence_ref = unformed.occurrence_id
                     AND occurrence.validity_version = unformed.occurrence_version
-                    AND occurrence.reason = 'ACTUAL_FULFILLMENT'), '')
+                    AND occurrence.reason = 'ACTUAL_FULFILLMENT'), ''),
+       coalesce((SELECT charge.scope_ref
+                   FROM customs_compliance.customs_charge_occurrence AS charge
+                  WHERE charge.tenant_id = $1
+                    AND charge.occurrence_ref = unformed.occurrence_id
+                    AND charge.validity_version = unformed.occurrence_version), '')
   FROM (
     SELECT request.occurrence_id, request.occurrence_version
       FROM settlement_accounting.evaluation_request AS request
@@ -863,7 +931,44 @@ SELECT unformed.occurrence_id,
   ) AS unformed
  ORDER BY unformed.occurrence_id, unformed.occurrence_version`
 
+// unsettledCustomsCharges 交回载着这一件、已经全部放行、报关费却还说不清的申报单元，按单元排。
+func unsettledCustomsCharges(ctx context.Context, querier directAmountQuery, tenant, parcel string) ([]ports.UnsettledCustomsCharge, error) {
+	rows, err := querier.Query(ctx, unsettledCustomsChargeSQL, tenant, parcel)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	unsettled := []ports.UnsettledCustomsCharge{}
+	for rows.Next() {
+		var row ports.UnsettledCustomsCharge
+		if err := rows.Scan(&row.Declaration, &row.HandlerStated); err != nil {
+			return nil, err
+		}
+		unsettled = append(unsettled, row)
+	}
+	return unsettled, rows.Err()
+}
+
+// 判断册上说得清的几格不在此列：自己报、写明不收费、已记下发生项（成本到没到由发生项那一支答）；有人凭原件手登了这一批的报关费，
+// 也算说清了。还没放行的也不在：报关行的活还没做完，账还没到时候。
+const unsettledCustomsChargeSQL = `
+SELECT unit.unit_id, judgement.standing <> 'HANDLER_NOT_STATED'
+  FROM customs_compliance.declaration_unit AS unit
+  JOIN customs_compliance.customs_charge_judgement AS judgement
+    ON judgement.tenant_id = unit.tenant_id AND judgement.unit_id = unit.unit_id
+ WHERE unit.tenant_id = $1
+   AND unit.members @> jsonb_build_array($2::text)
+   AND judgement.release_ref IS NOT NULL
+   AND judgement.standing IN ('HANDLER_NOT_STATED', 'AGREEMENT_NOT_IN_FORCE', 'AGREEMENT_CONFLICTING', 'CHARGE_NOT_DECLARED')
+   AND NOT EXISTS (SELECT 1 FROM settlement_accounting.supplier_cost_adjustment AS manual
+                    WHERE manual.tenant_id = unit.tenant_id
+                      AND manual.declaration_ref = unit.unit_id
+                      AND manual.kind = 'CUSTOMS_FEE'
+                      AND manual.withdrawn_at IS NULL)
+ ORDER BY unit.unit_id`
+
 // 载有这一件、没有失效的某一版发生项，有当前预期成本，这一版发生项上却还没有一笔审核应付：供应商账单还没来，或来了还没审过。
+// 人工登记的同样要等审出应付（$4 是这一件）。
 const unauditedSupplierCostSQL = `
 SELECT EXISTS (
     SELECT 1
@@ -887,4 +992,12 @@ SELECT EXISTS (
                         WHERE payable.tenant_id = cost.tenant_id
                           AND paid.occurrence_id = cost.occurrence_id
                           AND paid.occurrence_version = cost.occurrence_version)
+) OR EXISTS (
+    SELECT 1
+      FROM settlement_accounting.supplier_cost_adjustment AS manual
+     WHERE manual.tenant_id = $1
+       AND manual.parcel_ids @> ARRAY[$4]::text[]
+       AND manual.withdrawn_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM settlement_accounting.audited_payable AS payable
+                        WHERE payable.tenant_id = manual.tenant_id AND payable.expected_version = manual.version)
 )`
