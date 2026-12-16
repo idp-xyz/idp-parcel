@@ -158,7 +158,7 @@ const kindRegisters: { [K in IdentityKind]: KindRegister<K> } = {
     targetsOf: (body) => body.parties.map(identityTargetOf.BUSINESS_PARTY),
   }),
   LEGAL_ENTITY: kindRegister('LEGAL_ENTITY', {
-    readFace: '法人册',
+    readFace: '公司主体册',
     load: listGroupLegalEntities,
     optionsOf: legalEntityPickerOptions,
     targetsOf: (body) => body.entities.map(identityTargetOf.LEGAL_ENTITY),
@@ -311,7 +311,7 @@ export function IdentityDeactivationForm({
             ))}
           </select>
           <span className="block type-body text-idpxyz-breadcrumb mt-1">
-            法人与客户账户也在这里停用；结果分别显示在集团与法人页、客户与合同页的「客户账户」签。
+            公司主体与客户账户也在这里停用；结果分别显示在「公司主体」页、「客户与合同」页的「客户账户」签。
           </span>
         </Field>
       ) : null}

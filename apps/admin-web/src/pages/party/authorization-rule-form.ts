@@ -77,7 +77,7 @@ export function emptyAuthorizationRuleDraft(): AuthorizationRuleDraft {
 
 /**
  * 「照版本信息填」：把壳上的适用范围与生效区间抄进授予一节。是操作者点了才抄的一次动作，不是默认值——授予的范围要
- * 对上客户账户解析键登记的那个范围，与这一版的适用范围不一定是同一个。
+ * 对上客户账户接单依据上登记的那个范围，与这一版的适用范围不一定是同一个。
  */
 export function grantWithShellRange(draft: AuthorizationRuleDraft): AuthorityGrantDraft {
   return {

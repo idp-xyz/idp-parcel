@@ -45,7 +45,7 @@ function stepNumbered(number: number) {
   return step;
 }
 
-test('第 5 步的判据按依赖排：合同之后是结算政策与客户服务规则，解析键在接单规则包之后、供应商协议之前，渠道两项殿后', () => {
+test('第 5 步的判据按依赖排：合同之后是结算政策与客户服务规则，接单依据在接单规则包之后、供应商协议之前，渠道两项殿后', () => {
   deepEqual(
     stepNumbered(5).checks.map((check) => [check.label, check.page, check.optional ?? false]),
     [
@@ -60,7 +60,7 @@ test('第 5 步的判据按依赖排：合同之后是结算政策与客户服�
       ['结算政策已发布', 'commercial-policies', false],
       ['客户服务规则已发布', 'commercial-policies', false],
       ['接单规则包已登记', 'commercial-policies', false],
-      ['每个在用的客户账户都已登记解析键', 'party-contracts', false],
+      ['每个在用的客户账户都已登记接单依据', 'party-contracts', false],
       ['至少一份供应商协议已发布', 'supplier-agreements', false],
       ['每个在用的面单渠道服务产品都有生效的产品渠道设置', 'channel-product-catalog', false],
       ['产品渠道设置中的每个渠道都有生效的账号使用授权', 'channel-product-catalog', false],
@@ -68,11 +68,11 @@ test('第 5 步的判据按依赖排：合同之后是结算政策与客户服�
   );
 });
 
-test('登完规则包、还没给账户登解析键时，第 5 步领去合同页，不先去供应商协议页', () => {
+test('登完规则包、还没给账户登接单依据时，第 5 步领去合同页，不先去供应商协议页', () => {
   const checks = stepNumbered(5).checks.map((check) => ({
     page: check.page,
     optional: check.optional,
-    state: ['每个在用的客户账户都已登记解析键', '至少一份供应商协议已发布', '每个在用的面单渠道服务产品都有生效的产品渠道设置'].includes(check.label) ? unmet : met,
+    state: ['每个在用的客户账户都已登记接单依据', '至少一份供应商协议已发布', '每个在用的面单渠道服务产品都有生效的产品渠道设置'].includes(check.label) ? unmet : met,
   }));
   equal(nextPageOf(checks, stepNumbered(5).pages[0]), 'party-contracts');
 });
@@ -80,27 +80,27 @@ test('登完规则包、还没给账户登解析键时，第 5 步领去合同�
 const effective = (accountId: string) => ({ accountId, status: 'EFFECTIVE' });
 const retired = (accountId: string) => ({ accountId, status: 'DEACTIVATED' });
 
-test('解析键要每个在用的客户账户都登了才算做到，一个在用账户都没有不算', () => {
-  deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01')], []), { met: false, fact: '1 个在用的客户账户中 0 个已登记解析键' });
+test('接单依据要每个在用的客户账户都登了才算做到，一个在用账户都没有不算', () => {
+  deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01')], []), { met: false, fact: '1 个在用的客户账户中 0 个已登记接单依据' });
   deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01'), effective('SYN-ACCOUNT-02')], [{ customerAccountId: 'SYN-ACCOUNT-01' }]), {
     met: false,
-    fact: '2 个在用的客户账户中 1 个已登记解析键',
+    fact: '2 个在用的客户账户中 1 个已登记接单依据',
   });
   deepEqual(
     resolutionKeyVerdict([effective('SYN-ACCOUNT-01'), effective('SYN-ACCOUNT-02')], [{ customerAccountId: 'SYN-ACCOUNT-01' }, { customerAccountId: 'SYN-ACCOUNT-02' }]),
-    { met: true, fact: '2 个在用的客户账户中 2 个已登记解析键' },
+    { met: true, fact: '2 个在用的客户账户中 2 个已登记接单依据' },
   );
-  deepEqual(resolutionKeyVerdict([], []), { met: false, fact: '0 个在用的客户账户中 0 个已登记解析键' });
+  deepEqual(resolutionKeyVerdict([], []), { met: false, fact: '0 个在用的客户账户中 0 个已登记接单依据' });
 });
 
 test('停用的账户不计入：没登键的停用账户不卡这一步，停用账户登过的键也不顶在用账户的数', () => {
   deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01'), retired('SYN-ACCOUNT-02')], [{ customerAccountId: 'SYN-ACCOUNT-01' }]), {
     met: true,
-    fact: '1 个在用的客户账户中 1 个已登记解析键',
+    fact: '1 个在用的客户账户中 1 个已登记接单依据',
   });
   deepEqual(resolutionKeyVerdict([effective('SYN-ACCOUNT-01'), retired('SYN-ACCOUNT-02')], [{ customerAccountId: 'SYN-ACCOUNT-02' }]), {
     met: false,
-    fact: '1 个在用的客户账户中 0 个已登记解析键',
+    fact: '1 个在用的客户账户中 0 个已登记接单依据',
   });
   deepEqual(effectiveAccountConditions.filters.status, ['EFFECTIVE']);
 });
@@ -114,7 +114,7 @@ test('空租户做完规则、还没签合同时，第 5 步先领去合同页�
       '结算政策已发布',
       '客户服务规则已发布',
       '接单规则包已登记',
-      '每个在用的客户账户都已登记解析键',
+      '每个在用的客户账户都已登记接单依据',
       '至少一份供应商协议已发布',
       '每个在用的面单渠道服务产品都有生效的产品渠道设置',
       '产品渠道设置中的每个渠道都有生效的账号使用授权',

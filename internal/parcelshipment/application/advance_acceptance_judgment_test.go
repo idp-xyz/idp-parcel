@@ -428,16 +428,6 @@ func newJudgmentFixture(t *testing.T) *judgmentFixture {
 	return value
 }
 
-func TestTheAcceptanceJudgmentMarksThisResolutionAsTheAcceptanceFix(t *testing.T) {
-	fixture := newJudgmentFixture(t)
-	if _, err := fixture.handler.Handle(context.Background(), fixture.command(t)); err != nil {
-		t.Fatalf("handle: %v", err)
-	}
-	if !fixture.commercial.lastQuery.AcceptanceFix {
-		t.Fatal("接受判断没有把这一次标成固定解析")
-	}
-}
-
 func (value *judgmentFixture) command(t *testing.T) application.AdvanceAcceptanceJudgmentCommand {
 	t.Helper()
 	return application.AdvanceAcceptanceJudgmentCommand{

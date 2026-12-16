@@ -233,13 +233,17 @@ func buildSourceDataAmendmentAuthorizer(db *bentopg.DB) (ports.SourceDataAmendme
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: resolution key store: %w", err)
 	}
-	requests, err := pspartycommercial.NewCustomerSelfAmendmentRequestSource(keys, systemClock{})
+	requests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: shipment requests: %w", err)
+	}
+	coordinates, err := pspartycommercial.NewCustomerSelfAmendmentRequestSource(requests, keys, systemClock{})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: customer self amendment request source: %w", err)
 	}
 	return pspartycommercial.NewSourceDataAmendmentAuthorizationAdapter(
 		pcapplication.NewAdjudicateCommercialAuthorizationHandlerWithDelegations(grants, delegations),
-		requests,
+		coordinates,
 	), nil
 }
 

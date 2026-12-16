@@ -46,7 +46,7 @@ import {
 //
 // 读口按判据动态引入：工作台引本模块也不把各域的 api 钉进入口块（与工作台「今日待办」同一做法）。列表读口带上筛选维只取第一页、
 // 看服务端给的总数，不把整册读到前端来数；还要逐行解析才判得出的（公司主体的资料状态），判据那一句写明看的是哪一页；要与另一本册
-// 逐个对上才数得准的（解析键对在用的客户账户），按筛选维把那一批读全，判据那一句写明为什么。
+// 逐个对上才数得准的（接单依据对在用的客户账户），按筛选维把那一批读全，判据那一句写明为什么。
 //
 // 手册里系统判断不了的（换账号复走、线下递交）不写成判据，列在 manual 里给人核对，不挡这一步；该有的册管理台还
 // 没有读口的（信用状况），同样列在 manual 里，写明为什么判不了。
@@ -714,8 +714,8 @@ function policyCheck(label: string, kind: import('../party/api').CommercialPolic
   });
 }
 
-// —— 第 5 步的解析键：接单按客户账户的解析键找范围、责任法人与必需的商业依据，哪个在用的账户没登，它的委托就接不下。只数此刻
-// 生效的账户：停用的不再接单，还没到生效时刻的还不接单，都不该把这一步卡住。解析键读口不分页、一个账户至多一行；登了键的要在
+// —— 第 5 步的接单依据：系统接单按客户账户登的这一份找范围、公司主体与必需的商业依据，哪个在用的账户没登，它的委托就接不下。只数此刻
+// 生效的账户：停用的不再接单，还没到生效时刻的还不接单，都不该把这一步卡住。接单依据的读口不分页、一个账户一项，各版都在里面；登了键的要在
 // 同一批在用账户里数——停用账户的键不算数——所以这里按状态筛、逐页把在用账户读全，不只看总数。
 
 /** 服务端按读的那一刻筛出生效的账户；每页取读口收的最大一档。 */
@@ -728,11 +728,11 @@ export function resolutionKeyVerdict(
 ): CheckVerdict {
   const effective = new Set(accounts.filter((account) => account.status === 'EFFECTIVE').map((account) => account.accountId));
   const keyed = new Set(keys.map((key) => key.customerAccountId).filter((account) => effective.has(account))).size;
-  return { met: effective.size > 0 && keyed === effective.size, fact: `${effective.size} 个在用的客户账户中 ${keyed} 个已登记解析键` };
+  return { met: effective.size > 0 && keyed === effective.size, fact: `${effective.size} 个在用的客户账户中 ${keyed} 个已登记接单依据` };
 }
 
 const resolutionKeyPerAccount: GoLiveCheck = {
-  label: '每个在用的客户账户都已登记解析键',
+  label: '每个在用的客户账户都已登记接单依据',
   page: 'party-contracts',
   judge: async () => {
     const api = await import('../party/api');
@@ -876,7 +876,7 @@ const steps: GoLiveStep[] = [
     owner: '业务配置员',
     pages: ['service-products', 'commercial-policies', 'party-contracts', 'supplier-agreements', 'channel-product-catalog'],
     // 判据按依赖排：「去」指第一项没做到的那一页，排在前面的必须是后面那项登得出来的前提。接单规则包要选一份已发布的客户合同，
-    // 所以合同排在规则包之前；倒过来，向导会先把人领到商业规则页去登一份登不出来的规则包。解析键要列出接单必需的商业依据，结算
+    // 所以合同排在规则包之前；倒过来，向导会先把人领到商业规则页去登一份登不出来的规则包。接单依据要列出接单必需的商业依据，结算
     // 政策、客户服务规则与接单规则包都在其中，所以它排在这几项之后；三项缺一，委托都接不下。渠道产品的服务方是供应商，账号使用
     // 授权凭的是与它的协议，所以渠道两项排在供应商协议之后。
     checks: [

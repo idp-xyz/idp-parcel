@@ -262,20 +262,55 @@ func TestADeclarationOnAnotherTenantsContractIsNotVisible(t *testing.T) {
 	}
 }
 
+// 合同总的说要控制，又写明结算的这个费用范围不做：答无控制并带上那一格的依据。闭包里此时没有控制策略，不看合同那一格
+// 就会答成租户没配好，委托一直等下去。
+func TestAChargeScopeTheContractWaivesBecomesNoControlWithItsBasis(t *testing.T) {
+	fixture := newPolicyFixtureWithClosure(t, fixedClosure(t, pcdomain.PrepaidMethod, false))
+	fixture.declare(t, "REQUIRED", nil)
+	fixture.agree(t, "charge-express", "clause-no-control")
+
+	policy, found, err := fixture.load(t)
+	if err != nil || !found {
+		t.Fatalf("读回控制策略：found=%v err=%v", found, err)
+	}
+	if policy.ControlRequired() {
+		t.Fatal("合同写明这个费用范围不做，却答出了要求控制")
+	}
+	if policy.Basis().String() != "clause-no-control" {
+		t.Fatalf("basis = %q, want clause-no-control", policy.Basis())
+	}
+}
+
+// 合同写明不做的是别的费用范围：这一户结算的范围照旧按闭包采用的策略做。
+func TestAWaiverForAnotherChargeScopeDoesNotLiftThisOne(t *testing.T) {
+	fixture := newPolicyFixture(t, pcdomain.PrepaidMethod)
+	fixture.declare(t, "REQUIRED", nil)
+	fixture.agree(t, "charge-duties", "clause-no-control")
+	fixture.registerContent(t, controlItemFor(t, pcdomain.PrepaidFreezeControl, "charge-express", 1))
+
+	policy, found, err := fixture.load(t)
+	if err != nil || !found || !policy.ControlRequired() {
+		t.Fatalf("found=%v required=%v err=%v，要照旧要求控制", found, policy.ControlRequired(), err)
+	}
+}
+
 // Covers: 装配疏漏不得伪装成未配置 —— 少给任一只读半边，构造期就拒。缺一半而静默答
 // 「未配置」会让一次接线遗漏与租户没登记长得一模一样。
 func TestTheAdapterRefusesToAssembleWithAMissingHalf(t *testing.T) {
-	if _, err := adapter.NewPreAcceptanceControlPolicy(nil, nil, nil); err == nil {
-		t.Fatal("三半都缺仍装配成功")
+	if _, err := adapter.NewPreAcceptanceControlPolicy(nil, nil, nil, nil); err == nil {
+		t.Fatal("四半都缺仍装配成功")
 	}
 	persistence := newPersistence(t)
-	if _, err := adapter.NewPreAcceptanceControlPolicy(nil, persistence.declarations, persistence.contents); err == nil {
+	if _, err := adapter.NewPreAcceptanceControlPolicy(nil, persistence.declarations, persistence.contracts, persistence.contents); err == nil {
 		t.Fatal("缺闭包读口仍装配成功")
 	}
-	if _, err := adapter.NewPreAcceptanceControlPolicy(persistence.resolutions, nil, persistence.contents); err == nil {
+	if _, err := adapter.NewPreAcceptanceControlPolicy(persistence.resolutions, nil, persistence.contracts, persistence.contents); err == nil {
 		t.Fatal("缺声明读口仍装配成功")
 	}
-	if _, err := adapter.NewPreAcceptanceControlPolicy(persistence.resolutions, persistence.declarations, nil); err == nil {
+	if _, err := adapter.NewPreAcceptanceControlPolicy(persistence.resolutions, persistence.declarations, nil, persistence.contents); err == nil {
+		t.Fatal("缺合同正文读口仍装配成功——少了它，合同写明不做的费用范围会读成租户没配好")
+	}
+	if _, err := adapter.NewPreAcceptanceControlPolicy(persistence.resolutions, persistence.declarations, persistence.contracts, nil); err == nil {
 		t.Fatal("缺正文读口仍装配成功——少了它`要求`那一格就只能回到从结算方式推控制")
 	}
 }
@@ -308,6 +343,33 @@ func (fixture *policyFixture) declareFor(t *testing.T, tenant, requirement strin
 		 VALUES ($1, 2, $2, $3, $4, $5)`,
 		tenant, fixture.contractID, fixture.contractLabe, requirement, basis); err != nil {
 		t.Fatalf("登记接受前财务控制声明：%v", err)
+	}
+}
+
+// agree 给夹具合同登一份正文，写明一个费用范围不做控制。正文表外键指向版本壳，壳一并落。
+func (fixture *policyFixture) agree(t *testing.T, chargeScope, basis string) {
+	t.Helper()
+	contract := effectiveVersion(t, pcdomain.CustomerContractObject, fixture.contractID, fixture.contractLabe, "digest-c1")
+	binding, err := pcdomain.NewInapplicableFinancialControl(
+		pcValue(t, pcdomain.NewChargeScopeReference, chargeScope), pcValue(t, pcdomain.NewInapplicabilityBasis, basis))
+	if err != nil {
+		t.Fatalf("控制绑定：%v", err)
+	}
+	content, err := pcdomain.NewCustomerContract(contract, pcValue(t, pcdomain.NewCustomerAccountID, "customer-1"),
+		pcValue(t, pcdomain.NewCommercialObjectID, "rules-1"), []pcdomain.FinancialControlBinding{binding})
+	if err != nil {
+		t.Fatalf("组合同正文：%v", err)
+	}
+	if err := fixture.persistence.transactor.WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		if outcome, err := fixture.persistence.publications.SaveVersion(txCtx, contract); err != nil || outcome != pcports.PublicationSaved {
+			return fmt.Errorf("save contract version: outcome=%s err=%w", outcome, err)
+		}
+		if outcome, err := fixture.persistence.publications.SaveCustomerContractContent(txCtx, content); err != nil || outcome != pcports.DeclarationSaved {
+			return fmt.Errorf("save contract content: outcome=%v err=%w", outcome, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("登记合同正文：%v", err)
 	}
 }
 
@@ -378,7 +440,7 @@ func newPolicyFixtureWithClosure(t *testing.T, closure pcdomain.CommercialClosur
 	}
 
 	built, err := adapter.NewPreAcceptanceControlPolicy(
-		persistence.resolutions, persistence.declarations, persistence.contents)
+		persistence.resolutions, persistence.declarations, persistence.contracts, persistence.contents)
 	if err != nil {
 		t.Fatalf("构造 SA→PC 控制策略适配器：%v", err)
 	}
@@ -398,6 +460,7 @@ func newPolicyFixtureWithClosure(t *testing.T, closure pcdomain.CommercialClosur
 type pcPersistence struct {
 	declarations *pcpostgres.PreAcceptanceControlDeclarations
 	resolutions  *pcpostgres.CommercialResolutions
+	contracts    *pcpostgres.CustomerContractContents
 	contents     *pcpostgres.PreAcceptanceFinancialControlPolicyContents
 	publications *pcpostgres.CommercialPublications
 	arrangements *pcpostgres.ContractSellPriceArrangements
@@ -420,6 +483,10 @@ func newPersistence(t *testing.T) pcPersistence {
 	if err != nil {
 		t.Fatalf("构造解析库：%v", err)
 	}
+	contracts, err := pcpostgres.NewCustomerContractContents(db)
+	if err != nil {
+		t.Fatalf("构造合同正文读口：%v", err)
+	}
 	contents, err := pcpostgres.NewPreAcceptanceFinancialControlPolicyContents(db)
 	if err != nil {
 		t.Fatalf("构造正文读口：%v", err)
@@ -435,6 +502,7 @@ func newPersistence(t *testing.T) pcPersistence {
 	return pcPersistence{
 		declarations: declarations,
 		resolutions:  resolutions,
+		contracts:    contracts,
 		contents:     contents,
 		publications: publications,
 		arrangements: arrangements,

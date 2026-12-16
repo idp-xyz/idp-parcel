@@ -24,7 +24,6 @@ type ResolutionKeyRow struct {
 	Scope             string
 	LegalEntity       string
 	AnchorPolicy      string
-	AnchorAt          time.Time
 	RequiredBases     []string
 	// 结算三维只在必需依据含结算政策时在场，空串表示缺席（ADR-0080）。合同维不在其中，
 	// 它是闭包解出来的结论——理由见 ResolutionKeyRegistration。
@@ -36,9 +35,63 @@ type ResolutionKeyRow struct {
 	CreditChargeType string
 }
 
-// ResolutionKeySaveOutcome 是一次登记在持久化面的落点（ADR-0031 同款）：`已登记`是
-// 重放，`内容冲突`是同一（租户+客户）被登记成另一套键参数——换范围或换锚点属于换一套
-// 解析口径，要以显式新决定处理，不静默覆盖。
+// SubmissionOccurrenceAnchorPolicy 是登记行写下的锚点策略版本：选商业版本的时刻取该次提交的来源发生时间。这件事由产品定、
+// 不由租户登（dox/decisions.md「对客报价」），所以登记面没有这一格。此前登的行各有自己的值，照行上的用：它进解析标识的
+// 指纹，换掉会让正在判断的委托解出另一份标识。
+const SubmissionOccurrenceAnchorPolicy = "SUBMISSION_OCCURRED_AT@1"
+
+// ResolutionKeyRevision 是登一版口径时，口径之外的三件事。
+type ResolutionKeyRevision struct {
+	// BaseVersion 是在哪一版上改的；0 是给账户登第一版。与库里最新一版对不上答`内容冲突`。
+	BaseVersion int
+	// EffectiveFrom 是从什么时刻提交的委托起用这一版，零值是从登记这一刻起。第一版没有这一格。
+	EffectiveFrom time.Time
+	// RegisteredBy 是认证出的操作者引用；受控 CLI 登的没有，留空。
+	RegisteredBy string
+}
+
+// ResolutionKeyAsOf 说要哪一刻作数的一版。
+type ResolutionKeyAsOf struct {
+	// SubmittedAt 是提交的来源发生时间，各版按它找起用了的。
+	SubmittedAt time.Time
+	// AcceptedAt 是委托的接受决定时刻，零值是还没接受。已接受的委托只看那一刻已登记的版本：后来登的新版即使起用时刻
+	// 排得更早，也不改已接受委托的口径。
+	AcceptedAt time.Time
+}
+
+// ResolutionKeyAsOfShipment 取一票委托该按哪一刻找口径。按委托问授权、问范围的各处都用它，不取现行的那一版：货主换了签约
+// 公司之后，换之前接受的委托仍归原来那家公司办。
+func ResolutionKeyAsOfShipment(request psdomain.ShipmentRequest) ResolutionKeyAsOf {
+	asOf := ResolutionKeyAsOf{SubmittedAt: request.CurrentSubmissionVersion().SourceSubmission().OccurredAt()}
+	if decision, decided := request.AcceptanceDecision(); decided && decision.Accepted() {
+		asOf.AcceptedAt = decision.DecidedAt()
+	}
+	return asOf
+}
+
+// findShipmentResolutionKey 按一票委托的来源身份读回它那一版口径。委托读不到、提交没有发生时间或账户没登过都交回 false。
+func findShipmentResolutionKey(
+	ctx context.Context,
+	requests shipmentRequestFinder,
+	keys ResolutionKeyStore,
+	identity psdomain.SourceIdentity,
+) (ResolutionKeyRow, bool, error) {
+	request, found, err := requests.FindBySourceIdentity(ctx, identity)
+	if err != nil {
+		return ResolutionKeyRow{}, false, err
+	}
+	if !found {
+		return ResolutionKeyRow{}, false, nil
+	}
+	asOf := ResolutionKeyAsOfShipment(request)
+	if asOf.SubmittedAt.IsZero() {
+		return ResolutionKeyRow{}, false, nil
+	}
+	return keys.FindResolutionKey(ctx, identity.TenantID().String(), identity.CustomerAccountID().String(), asOf)
+}
+
+// ResolutionKeySaveOutcome 是一次登记在持久化面的落点（ADR-0031 同款）：`已登记`是最新一版已经就是这一套，没有多登一版；
+// `内容冲突`是调用方改的那一版不是库里最新的一版，照写会盖掉别人的改动，一行不动。
 type ResolutionKeySaveOutcome uint8
 
 const (
@@ -64,17 +117,17 @@ func (outcome ResolutionKeySaveOutcome) String() string {
 // ResolutionKeyStore 是登记行的持久化半边，由 adapters/postgres 实现。查无行交回
 // (zero, false, nil)——显式未配置，与读取失败（error）分格。
 type ResolutionKeyStore interface {
-	RegisterResolutionKey(ctx context.Context, row ResolutionKeyRow) (ResolutionKeySaveOutcome, error)
-	FindResolutionKey(ctx context.Context, tenant, customer string) (ResolutionKeyRow, bool, error)
+	RegisterResolutionKey(ctx context.Context, row ResolutionKeyRow, revision ResolutionKeyRevision) (ResolutionKeySaveOutcome, error)
+	FindResolutionKey(ctx context.Context, tenant, customer string, asOf ResolutionKeyAsOf) (ResolutionKeyRow, bool, error)
 }
 
 // CommercialResolutionKeys 实现本包 ResolutionKeySource 的登记面半边
 // （syn-wall-door-audit 票 03 件 2）：把（租户+货主客户账户）映射到形成闭包解析键的
-// 四项实例参数——商业范围、责任法人候选、选择锚点与必需依据种类。
+// 实例参数——商业范围、责任法人候选与必需依据种类，按版本登记。
 //
 // 无行即显式未配置：FormResolutionKey 交回 formed=false，商业依据适配器据以停在
 // `COMMERCIAL_RESOLUTION_KEY_NOT_CONFIGURED`。本适配器不代拟任何一项，尤其不拿系统
-// 当前时间顶锚点（AT-PC-018）；锚点时刻与策略版本都来自登记行。
+// 当前时间顶锚点（AT-PC-018）：锚点时刻是调用方交来的那次提交的来源发生时间。
 type CommercialResolutionKeys struct {
 	store ResolutionKeyStore
 }
@@ -88,8 +141,7 @@ func NewCommercialResolutionKeys(store ResolutionKeyStore) (*CommercialResolutio
 
 var _ ResolutionKeySource = (*CommercialResolutionKeys)(nil)
 
-// ResolutionKeyRegistration 是一行登记的输入。全部字段都是显式实例参数：锚点时刻
-// 是登记下来的值，不是任何时钟；必需依据种类由登记方逐项指名。
+// ResolutionKeyRegistration 是一版登记的输入。口径各格都是显式实例参数，必需依据种类由登记方逐项指名。
 //
 // 结算三维逐维列出，而不是收一个 `pcdomain.SettlementSelector`：那个类型带合同维，而本
 // 登记面**不得承载合同维**（ADR-0080——合同是闭包解出的结论，登记它就是消费方在指定该
@@ -100,8 +152,6 @@ type ResolutionKeyRegistration struct {
 	CustomerAccountID psdomain.CustomerAccountID
 	Scope             pcdomain.CommercialScopeReference
 	LegalEntity       pcdomain.LegalEntityReference
-	AnchorPolicy      pcdomain.AnchorPolicyVersion
-	AnchorAt          time.Time
 	RequiredBases     []pcdomain.CommercialObjectKind
 	// 三维只在必需依据含结算政策时给出，否则必须全缺（ADR-0044 的「含则必填、不含则必缺」）。
 	SettlementCounterparty pcdomain.CounterpartyReference
@@ -113,9 +163,11 @@ type ResolutionKeyRegistration struct {
 	// 法人与时点不在其中——键上已有法人候选与锚点，重复携带就允许两者不一致。
 	CreditLevel      pcdomain.AuthorityLevel
 	CreditChargeType pcdomain.ChargeTypeReference
+
+	Revision ResolutionKeyRevision
 }
 
-// Register 登记一行解析键参数。集合与默认值的判读全在触库前做完——库内 CHECK 是同一
+// Register 登记一版解析键参数。集合与默认值的判读全在触库前做完——库内 CHECK 是同一
 // 判据的第二道镜像，不是唯一一道。
 func (adapter *CommercialResolutionKeys) Register(
 	ctx context.Context,
@@ -133,15 +185,14 @@ func (adapter *CommercialResolutionKeys) Register(
 		CustomerAccountID:      registration.CustomerAccountID.String(),
 		Scope:                  registration.Scope.String(),
 		LegalEntity:            registration.LegalEntity.String(),
-		AnchorPolicy:           registration.AnchorPolicy.String(),
-		AnchorAt:               registration.AnchorAt.UTC(),
+		AnchorPolicy:           SubmissionOccurrenceAnchorPolicy,
 		RequiredBases:          bases,
 		SettlementCounterparty: registration.SettlementCounterparty.String(),
 		SettlementChargeScope:  registration.SettlementChargeScope.String(),
 		SettlementCurrency:     registration.SettlementCurrency.String(),
 		CreditLevel:            registration.CreditLevel.String(),
 		CreditChargeType:       registration.CreditChargeType.String(),
-	})
+	}, registration.Revision)
 }
 
 // Validate 是 Register 落库之前那一道判。单独露出来，是为了让在线口在开事务之前就把「改载荷才会好」的拒绝与依赖故障分开答；
@@ -150,12 +201,14 @@ func (registration ResolutionKeyRegistration) Validate() error {
 	if registration.TenantID.String() == "" ||
 		registration.CustomerAccountID.String() == "" ||
 		registration.Scope.String() == "" ||
-		registration.LegalEntity.String() == "" ||
-		registration.AnchorPolicy.String() == "" {
+		registration.LegalEntity.String() == "" {
 		return fmt.Errorf("每一项键参数都必须显式给出")
 	}
-	if registration.AnchorAt.IsZero() {
-		return fmt.Errorf("锚点时刻必须显式登记，不得留零值待人补默认")
+	if registration.Revision.BaseVersion < 0 {
+		return fmt.Errorf("在哪一版上改要给正整数，给账户登第一版时留空")
+	}
+	if registration.Revision.BaseVersion == 0 && !registration.Revision.EffectiveFrom.IsZero() {
+		return fmt.Errorf("第一版从来都作数，不填起用时刻；起用时刻只随改版给")
 	}
 	if len(registration.RequiredBases) == 0 {
 		return fmt.Errorf("必需依据种类至少一项")
@@ -244,11 +297,14 @@ func (registration ResolutionKeyRegistration) validateCredit(needsCredit bool) e
 // 目的钉死在`接受控制`：商业依据适配器只服务接受流（其 adoptedResolution 注释），
 // 计价目的的键要求价格方向等另一套维度，届时按新决定另开登记面。
 //
+// submittedAt 是这一版提交的来源发生时间，口径的版本与选择锚点都按它。
+//
 // 查无行交回 (zero, false, nil)——显式未配置，与读取失败（error）分格：前者等租户
 // 登记，后者等依赖恢复，压成一格调用方就不知道该催人还是该重试。
 func (adapter *CommercialResolutionKeys) FormResolutionKey(
 	ctx context.Context,
 	query psports.CommercialBasisQuery,
+	submittedAt time.Time,
 ) (pcdomain.ClosureResolutionKey, bool, error) {
 	none := pcdomain.ClosureResolutionKey{}
 	tenant := query.Identity.TenantID().String()
@@ -257,7 +313,7 @@ func (adapter *CommercialResolutionKeys) FormResolutionKey(
 		return none, false, fmt.Errorf("form resolution key: tenant and customer account are required")
 	}
 
-	row, found, err := adapter.store.FindResolutionKey(ctx, tenant, customer)
+	row, found, err := adapter.store.FindResolutionKey(ctx, tenant, customer, ResolutionKeyAsOf{SubmittedAt: submittedAt})
 	if err != nil {
 		return none, false, fmt.Errorf("form resolution key: %w", err)
 	}
@@ -282,7 +338,7 @@ func (adapter *CommercialResolutionKeys) FormResolutionKey(
 	if err != nil {
 		return none, false, fmt.Errorf("form resolution key: %w", err)
 	}
-	if key.Anchor, err = pcdomain.NewSelectionAnchor(row.AnchorAt, anchorPolicy); err != nil {
+	if key.Anchor, err = pcdomain.NewSelectionAnchor(submittedAt, anchorPolicy); err != nil {
 		return none, false, fmt.Errorf("form resolution key: %w", err)
 	}
 	key.RequiredBases = make([]pcdomain.CommercialObjectKind, 0, len(row.RequiredBases))

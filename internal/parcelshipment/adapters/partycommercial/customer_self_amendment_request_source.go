@@ -16,7 +16,7 @@ const CustomerSelfServiceAuthorityLevel = "CUSTOMER_SELF_SERVICE"
 // CustomerSelfAmendmentRequestSource 实现 SourceDataAmendmentAuthorizationRequestSource：首方直客（ADR-0310 取舍 B，请求方即
 // 客户本人，不涉委派）的商业坐标映射。
 //
-//   - 责任法人、商业范围：读解析键登记面（ResolutionKeyStore），与受理链同一行登记；没登记交回「折不出来」，授权停在
+//   - 责任法人、商业范围：读解析键登记面（ResolutionKeyStore），与这票委托的受理链同一版口径；没登记交回「折不出来」，授权停在
 //     `授权不可用`，不拿别的来源顶。
 //   - 权限等级：CustomerSelfServiceAuthorityLevel。
 //   - 原因：询问里的结构化修订原因原样转写。
@@ -26,17 +26,22 @@ const CustomerSelfServiceAuthorityLevel = "CUSTOMER_SELF_SERVICE"
 //   - 时点：注入的时钟，不取载荷。
 //   - 请求方种类：客户账户。
 type CustomerSelfAmendmentRequestSource struct {
-	keys  ResolutionKeyStore
-	clock psports.Clock
+	requests shipmentRequestFinder
+	keys     ResolutionKeyStore
+	clock    psports.Clock
 }
 
 var _ SourceDataAmendmentAuthorizationRequestSource = (*CustomerSelfAmendmentRequestSource)(nil)
 
-func NewCustomerSelfAmendmentRequestSource(keys ResolutionKeyStore, clock psports.Clock) (*CustomerSelfAmendmentRequestSource, error) {
-	if keys == nil || clock == nil {
-		return nil, fmt.Errorf("parcel shipment party commercial: customer self amendment request source needs a key store and a clock")
+func NewCustomerSelfAmendmentRequestSource(
+	requests shipmentRequestFinder,
+	keys ResolutionKeyStore,
+	clock psports.Clock,
+) (*CustomerSelfAmendmentRequestSource, error) {
+	if requests == nil || keys == nil || clock == nil {
+		return nil, fmt.Errorf("parcel shipment party commercial: customer self amendment request source needs shipment requests, a key store and a clock")
 	}
-	return &CustomerSelfAmendmentRequestSource{keys: keys, clock: clock}, nil
+	return &CustomerSelfAmendmentRequestSource{requests: requests, keys: keys, clock: clock}, nil
 }
 
 func (source *CustomerSelfAmendmentRequestSource) FormRequestCoordinates(
@@ -44,7 +49,7 @@ func (source *CustomerSelfAmendmentRequestSource) FormRequestCoordinates(
 	query psports.SourceDataAmendmentAuthorizationQuery,
 ) (SourceDataAmendmentRequestCoordinates, bool, error) {
 	none := SourceDataAmendmentRequestCoordinates{}
-	row, found, err := source.keys.FindResolutionKey(ctx, query.Identity.TenantID().String(), query.Identity.CustomerAccountID().String())
+	row, found, err := findShipmentResolutionKey(ctx, source.requests, source.keys, query.Identity)
 	if err != nil {
 		return none, false, fmt.Errorf("form amendment coordinates: %w", err)
 	}

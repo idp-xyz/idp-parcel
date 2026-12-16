@@ -1262,18 +1262,27 @@ export function listCustomerAccounts(
   );
 }
 
-// 货主客户账户的解析键：这个账户接单时按哪个范围、哪个责任法人候选、哪个选择锚点、要哪几种商业依据去解析。一个账户一行，
-// 登下就不改；行存在委托那一侧，口在本上下文。结算两节只在必需依据含结算政策 / 信用政策时在场。
-export interface ResolutionKeyRecord {
-  customerAccountId: string;
+// 货主客户账户的接单依据（领域名「解析键」）：这个账户接单时按哪个范围、哪个公司主体、要哪几种商业依据去找。一个账户按版本登，
+// 改就是登新的一版，旧版留着；行存在委托那一侧，口在本上下文。结算两节只在必需依据含结算政策 / 信用政策时在场。
+export interface ResolutionKeyVersionRecord {
+  version: number;
+  /** 从什么时候提交的委托起用；缺席是第一版，从来都作数。 */
+  effectiveFrom?: string;
+  registeredAt: string;
+  registeredBy?: string;
   scope: string;
   legalEntity: string;
-  anchorPolicyVersion: string;
-  anchorAt: string;
   requiredBases: string[];
   settlement?: { counterparty: string; chargeScope: string; currency: string };
   credit?: { level: string; chargeType: string };
-  registeredAt: string;
+}
+
+export interface ResolutionKeyRecord {
+  customerAccountId: string;
+  /** 服务端按读的那一刻答的：此刻提交的委托用哪一版。 */
+  currentVersion: number;
+  /** 各版，新的在前。 */
+  versions: ResolutionKeyVersionRecord[];
 }
 
 export interface ResolutionKeyListResponseBody {
@@ -1281,7 +1290,7 @@ export interface ResolutionKeyListResponseBody {
   keys: ResolutionKeyRecord[];
 }
 
-/** 一个账户至多一行，读口不分页。 */
+/** 一个账户一行、各版在行里，读口不分页。 */
 export function listResolutionKeys(): Promise<ApiResult<ResolutionKeyListResponseBody>> {
   return exchangeMasterData<ResolutionKeyListResponseBody>('/commercial-resolution-keys');
 }
@@ -1293,11 +1302,11 @@ export function registerResolutionKey(payload: unknown): Promise<ApiResult<Regis
   return afterPartyWrite(postMasterData<RegistrationResponseBody>(resolutionKeyRegistrationEndpoint, payload));
 }
 
-/** 解析键登记的三格落点（登记面 `ResolutionKeySaveOutcome` 原名）。内容冲突不是失败：原行不变，换口径要另作决定。 */
+/** 接单依据登记的三格落点（登记面 `ResolutionKeySaveOutcome` 原名）。内容冲突是改的那一版已经不是最新的：没有写入，要在最新一版上重改。 */
 export const resolutionKeyOutcomeLabels: Record<string, string> = {
-  SAVED: '已登记。',
-  ALREADY_REGISTERED: '这个账户已登过同样的解析键，原行不变。',
-  CONTENT_CONFLICT: '这个账户已经登了另一套解析键，原行不变：一行登下就不改。',
+  SAVED: '已保存，回到列表就能看到这一版。',
+  ALREADY_REGISTERED: '内容和最新一版一样，没有新增版本。',
+  CONTENT_CONFLICT: '没有保存：这个账户的接单依据刚被别人登过或改过。请在最新一版上重新改。',
 };
 
 // 映射目录不并进 /commercial-service-products：那边上列版本壳（自票 25 起外加一节可缺的产品层交付条件），

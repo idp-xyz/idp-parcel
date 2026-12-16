@@ -33,16 +33,16 @@ test('每一册都给出要点，标签不重复（卡片按标签做键）', ()
   }
 });
 
-test('服务产品：没有交付条件说「未声明」，有则列方式与两条规则', () => {
-  equal(valueOf(publicationBodySummary(payload('SERVICE_PRODUCT', {}), tz), '产品层交付条件')?.startsWith('未声明'), true);
+test('服务产品：没有交付条件说「没有写」，有则列方式与两条规则', () => {
+  equal(valueOf(publicationBodySummary(payload('SERVICE_PRODUCT', {}), tz), '交付条件'), '没有写');
   const facts = publicationBodySummary(
     payload('SERVICE_PRODUCT', {
       serviceProduct: { deliveryConditions: { methods: ['A', 'B'], recipientScopeRule: 'R1', proofOfDeliveryRule: 'R2' } },
     }),
     tz,
   );
-  equal(valueOf(facts, '产品层交付条件：交付方式'), 'A、B');
-  equal(valueOf(facts, '产品层交付条件：交付证明'), 'R2');
+  equal(valueOf(facts, '交付条件：交付方式'), 'A、B');
+  equal(valueOf(facts, '交付条件：交付证明'), 'R2');
   const named = publicationBodySummary(
     payload('SERVICE_PRODUCT', {
       serviceProduct: { deliveryConditions: { methods: ['A', 'B'], recipientScopeRule: 'R1', proofOfDeliveryRule: 'R2' } },
@@ -56,31 +56,31 @@ test('服务产品：没有交付条件说「未声明」，有则列方式与�
       ]),
     },
   );
-  equal(valueOf(named, '产品层交付条件：交付方式'), '当面交付、B', '认得的显名称，自己写的照原样');
-  equal(valueOf(named, '产品层交付条件：谁可以收件'), '仅限收件人本人');
+  equal(valueOf(named, '交付条件：交付方式'), '当面交付、B', '认得的显名称，自己写的照原样');
+  equal(valueOf(named, '交付条件：谁可以收件'), '仅限收件人本人');
 });
 
-test('客户合同：约定行按「策略 / 不适用 + 依据」复述，合同级控制翻成中文', () => {
-  const facts = publicationBodySummary(
-    payload('CUSTOMER_CONTRACT', {
-      customerContract: {
-        contractContent: {
-          customerAccount: 'ACC-1',
-          rulePackage: 'RP-1',
-          bindings: [
-            { chargeScope: 'COD', policy: 'FC-1' },
-            { chargeScope: 'FREIGHT', inapplicabilityBasis: 'BASIS-1' },
-          ],
-        },
-        preAcceptanceControl: { requirement: 'NOT_APPLICABLE', notApplicableBasis: 'B2' },
-      },
-    }),
-    tz,
-  );
-  equal(valueOf(facts, '货主客户账户'), 'ACC-1');
-  equal(valueOf(facts, '费用范围约定'), 'COD → 控制策略 FC-1；FREIGHT → 不适用（依据：BASIS-1）');
-  equal(valueOf(facts, '合同级受理前财务控制'), '不适用（不适用依据：B2）');
-  equal(valueOf(facts, '销售价格约定'), '本版合同没有销售价格约定，计价范围取自结算账户的采用登记');
+test('客户合同：约定行说按哪份策略做、哪个范围不做；整份不用做的不再说约定表', () => {
+  const contract = (preAcceptanceControl: object, bindings: object[]) =>
+    publicationBodySummary(
+      payload('CUSTOMER_CONTRACT', {
+        customerContract: { contractContent: { customerAccount: 'ACC-1', rulePackage: 'RP-1', bindings }, preAcceptanceControl },
+      } as Partial<CommercialPublicationPayload>),
+      tz,
+    );
+  const facts = contract({ requirement: 'REQUIRED' }, [
+    { chargeScope: 'COD', policy: 'FC-1' },
+    { chargeScope: 'FREIGHT', inapplicabilityBasis: 'BASIS-1' },
+  ]);
+  equal(valueOf(facts, '客户账户'), 'ACC-1');
+  equal(valueOf(facts, '接单前的财务控制'), '要做');
+  equal(valueOf(facts, '按哪份控制策略做'), '费用范围 COD：按控制策略 FC-1 做；费用范围 FREIGHT：不做（BASIS-1）');
+  equal(valueOf(facts, '向客户收费按什么价'), '合同上没写，按结算账户上登记的计价范围取价');
+  equal(valueOf(contract({ requirement: 'REQUIRED' }, []), '按哪份控制策略做'), '没有约定，按适用范围找控制策略');
+
+  const waived = contract({ requirement: 'NOT_APPLICABLE', notApplicableBasis: 'B2' }, []);
+  equal(valueOf(waived, '接单前的财务控制'), '不用做（B2）');
+  equal(valueOf(waived, '按哪份控制策略做'), undefined);
 });
 
 test('引用别的对象的写「名称（标识）」，目录里没有的只写标识', () => {

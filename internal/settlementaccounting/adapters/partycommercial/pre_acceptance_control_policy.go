@@ -36,6 +36,7 @@ var ErrUntranslatableAnswer = errors.New("settlement accounting partycommercial 
 //   - 声明未登记 / 闭包未采用控制策略 / 策略正文未登记 / 正文在本费用范围下无控制项 →
 //     found=false。都是 `PAR-COM-15` 这一格：恢复动作是租户去补合同声明、解析键或策略正文，
 //     不是重试。
+//   - 合同写明本费用范围不做 → found=true，无控制，带上那一格的依据。
 //   - 声明在场且正文在场 → found=true，`不适用`带上合同给的依据；`要求`带上正文里本费用范围
 //     的控制项与共同通过条件、采用的控制策略版本，以及闭包里已采用结算政策的方式与引用
 //     （后两者按 CONTEXT 要保存在冻结与暴露上，不再决定走哪条控制路——从结算方式推控制方式
@@ -46,14 +47,16 @@ var ErrUntranslatableAnswer = errors.New("settlement accounting partycommercial 
 type PreAcceptanceControlPolicy struct {
 	closures     pcports.CommercialResolutionView
 	declarations pcports.PreAcceptanceControlDeclarationView
+	contracts    pcports.CustomerContractContentView
 	contents     pcports.PreAcceptanceFinancialControlPolicyContentView
 }
 
-// NewPreAcceptanceControlPolicy 装配三个只读半边。三者都不许为 nil：本适配器一旦被装上，
+// NewPreAcceptanceControlPolicy 装配四个只读半边。四者都不许为 nil：本适配器一旦被装上，
 // 就是要真去问商业侧的；缺一半而静默答「未配置」会让一次装配疏漏与租户没登记长得一样。
 func NewPreAcceptanceControlPolicy(
 	closures pcports.CommercialResolutionView,
 	declarations pcports.PreAcceptanceControlDeclarationView,
+	contracts pcports.CustomerContractContentView,
 	contents pcports.PreAcceptanceFinancialControlPolicyContentView,
 ) (*PreAcceptanceControlPolicy, error) {
 	if closures == nil {
@@ -62,10 +65,15 @@ func NewPreAcceptanceControlPolicy(
 	if declarations == nil {
 		return nil, fmt.Errorf("settlement accounting partycommercial adapter: control declaration view is nil")
 	}
+	if contracts == nil {
+		return nil, fmt.Errorf("settlement accounting partycommercial adapter: customer contract content view is nil")
+	}
 	if contents == nil {
 		return nil, fmt.Errorf("settlement accounting partycommercial adapter: control policy content view is nil")
 	}
-	return &PreAcceptanceControlPolicy{closures: closures, declarations: declarations, contents: contents}, nil
+	return &PreAcceptanceControlPolicy{
+		closures: closures, declarations: declarations, contracts: contracts, contents: contents,
+	}, nil
 }
 
 var _ saports.PreAcceptanceControlPolicyView = (*PreAcceptanceControlPolicy)(nil)
@@ -132,9 +140,14 @@ func (adapter *PreAcceptanceControlPolicy) LoadControlPolicy(
 
 	switch declaration.Requirement() {
 	case pcdomain.PreAcceptanceControlNotApplicable:
-		return noControlPolicyFrom(declaration)
+		basis, present := declaration.NotApplicableBasis()
+		if !present {
+			return sadomain.PreAcceptanceControlPolicy{}, false, fmt.Errorf(
+				"%w: a not-applicable declaration carries no basis", ErrUntranslatableAnswer)
+		}
+		return noControlPolicyFrom(basis.String())
 	case pcdomain.PreAcceptanceControlRequired:
-		return adapter.requiredPolicyFrom(ctx, commercialTenant, closure)
+		return adapter.requiredPolicyFrom(ctx, commercialTenant, closure, contract.Version())
 	default:
 		// 未声明的声明进不了 DeclarePreAcceptanceControl 的构造期，取到它只能是坏数据。
 		return sadomain.PreAcceptanceControlPolicy{}, false, fmt.Errorf(
@@ -142,16 +155,10 @@ func (adapter *PreAcceptanceControlPolicy) LoadControlPolicy(
 	}
 }
 
-// noControlPolicyFrom 把合同的`不适用`声明译成 SA 的无控制答复，依据必须一路带过来。
-func noControlPolicyFrom(
-	declaration pcdomain.PreAcceptanceControlDeclaration,
-) (sadomain.PreAcceptanceControlPolicy, bool, error) {
-	basis, present := declaration.NotApplicableBasis()
-	if !present {
-		return sadomain.PreAcceptanceControlPolicy{}, false, fmt.Errorf(
-			"%w: a not-applicable declaration carries no basis", ErrUntranslatableAnswer)
-	}
-	reference, err := sadomain.NewControlBasisReference(basis.String())
+// noControlPolicyFrom 把合同说的「不做」译成 SA 的无控制答复，依据必须一路带过来。整份合同的声明与某个费用范围
+// 那一格都走这里：两处说的是同一句话，只是管的范围不同。
+func noControlPolicyFrom(basis string) (sadomain.PreAcceptanceControlPolicy, bool, error) {
+	reference, err := sadomain.NewControlBasisReference(basis)
 	if err != nil {
 		return sadomain.PreAcceptanceControlPolicy{}, false, fmt.Errorf(
 			"%w: control basis reference: %v", ErrUntranslatableAnswer, err)
@@ -171,10 +178,14 @@ func noControlPolicyFrom(
 //
 // 费用范围从已采用结算政策的适用范围上取，不另收一格：资金作用域本就是从这份结算政策派生
 // 的，它适用的费用范围就是这次解析对上的那一个；再让调用方送一格进来，两处就可以不一致。
+//
+// 合同总的说要控制，仍可以写明某个费用范围不做。那一格先看：写了不做，闭包里就没有控制策略（商业侧没去选），
+// 不看它会把合同说过的「不做」读成租户还没配好。
 func (adapter *PreAcceptanceControlPolicy) requiredPolicyFrom(
 	ctx context.Context,
 	tenant pcdomain.TenantID,
 	closure pcdomain.CommercialClosure,
+	contract pcdomain.CommercialVersion,
 ) (sadomain.PreAcceptanceControlPolicy, bool, error) {
 	settlement, adopted := adoptedSettlementPolicy(closure)
 	if !adopted {
@@ -183,6 +194,16 @@ func (adapter *PreAcceptanceControlPolicy) requiredPolicyFrom(
 		// 重试无用。生产路径上走不到这里（资金作用域正是从这份结算政策派生的），但本适配器
 		// 不能假定自己只有那一个调用方。
 		return sadomain.PreAcceptanceControlPolicy{}, false, nil
+	}
+	agreement, agreed, err := adapter.contracts.LoadCustomerContract(ctx, tenant, contract)
+	if err != nil {
+		return sadomain.PreAcceptanceControlPolicy{}, false, fmt.Errorf("load customer contract content: %w", err)
+	}
+	if agreed {
+		binding, said := agreement.FinancialControlFor(settlement.Applicability().ChargeScope())
+		if said && binding.ExplicitlyInapplicable() {
+			return noControlPolicyFrom(binding.InapplicabilityBasis().String())
+		}
 	}
 	controlBasis, adopted := closure.AdoptedFor(pcdomain.PreAcceptanceFinancialControlPolicyObject)
 	if !adopted {

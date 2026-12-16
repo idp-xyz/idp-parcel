@@ -93,6 +93,20 @@ export function minimumMaterialsText(row: { claimKind: string; materials: readon
   return `${claimKindWord(row.claimKind)}：${names.length === 0 ? '无' : names.join('、')}`;
 }
 
+const kindOrder = ['FIRST_CLAIM', 'MATERIAL_SUPPLEMENT', 'CONCLUSION_REVIEW'];
+
+/**
+ * 几行索赔期限按办事的先后排：先提出索赔，再补充资料，最后申请复核。读口按期限代码的字母序给，照那个次序念，复核会排在最前面。
+ * 同一种的几行照原来的次序；不认得的种类排在最后。
+ */
+export function inClaimOrder<T extends { kind: string }>(rows: readonly T[]): T[] {
+  const rank = (kind: string) => {
+    const at = kindOrder.indexOf(kind);
+    return at === -1 ? kindOrder.length : at;
+  };
+  return [...rows].sort((a, b) => rank(a.kind) - rank(b.kind));
+}
+
 const actions: Readonly<Record<string, string>> = {
   FIRST_CLAIM: '提出索赔',
   MATERIAL_SUPPLEMENT: '补齐资料',

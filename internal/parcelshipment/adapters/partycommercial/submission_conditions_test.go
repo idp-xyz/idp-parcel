@@ -148,6 +148,7 @@ func documentsFixture(t *testing.T, rules pcports.AcceptanceRulePackageContentVi
 		Rules:        rules,
 		Keys:         fixture.keys,
 		Values:       fixture.values,
+		Requests:     requestOccurredAt(t, "tenant-1", "customer-1", "source-a", "key-1", "request-1", "version-1", anchorAt),
 	})
 	return fixture
 }

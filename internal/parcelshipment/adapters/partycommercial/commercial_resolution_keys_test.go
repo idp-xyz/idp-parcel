@@ -22,10 +22,11 @@ import (
 )
 
 // 本文件对真实 PostgreSQL 16 证解析键登记面（票 03 件 2）：登记后 FormResolutionKey
-// 折出完整闭包解析键；无行是显式未配置（formed=false，不是 error）；重放与冲突分格且
-// 冲突一行不动；租户与客户各自圈定；锚点与依据种类不设任何默认。
+// 折出完整闭包解析键，锚点取那次提交的来源发生时间；无行是显式未配置（formed=false，不是 error）；
+// 口径按版本登记，重放与冲突分格且冲突一行不动；租户与客户各自圈定；依据种类不设任何默认。
 
-var resolutionKeyAnchorAt = time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
+// resolutionKeySubmittedAt 是各用例里那次提交的来源发生时间。
+var resolutionKeySubmittedAt = time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 
 func newResolutionKeys(t *testing.T) (*adapter.CommercialResolutionKeys, bentoapp.Transactor) {
 	t.Helper()
@@ -93,8 +94,6 @@ func keyRegistration(t *testing.T, tenant, customer, scope string) adapter.Resol
 		CustomerAccountID: value(t, psdomain.NewCustomerAccountID, customer),
 		Scope:             value(t, pcdomain.NewCommercialScopeReference, scope),
 		LegalEntity:       value(t, pcdomain.NewLegalEntityReference, "legal-1"),
-		AnchorPolicy:      value(t, pcdomain.NewAnchorPolicyVersion, "anchor-policy/v1"),
-		AnchorAt:          resolutionKeyAnchorAt,
 		RequiredBases: []pcdomain.CommercialObjectKind{
 			pcdomain.CustomerContractObject,
 			pcdomain.AcceptanceRulePackageObject,
@@ -155,13 +154,13 @@ func mustRegisterKey(
 	}
 }
 
-// Covers: 票 03 件 2——登记面四项（范围/法人候选/锚点策略/必需依据种类）落库后，
-// FormResolutionKey 折出的键最小身份成立、目的钉在接受控制、锚点取登记值而不是任何时钟。
+// Covers: 票 03 件 2——登记面三项（范围/法人候选/必需依据种类）落库后，FormResolutionKey 折出的键
+// 最小身份成立、目的钉在接受控制、锚点取那次提交的来源发生时间而不是任何时钟，锚点策略由产品给。
 func TestARegisteredKeyFormsACompleteResolutionKey(t *testing.T) {
 	keys, transactor := newResolutionKeys(t)
 	mustRegisterKey(t, transactor, keys, keyRegistration(t, "tenant-1", "customer-1", "scope-1"), adapter.ResolutionKeySaved)
 
-	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"))
+	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt)
 	if err != nil {
 		t.Fatalf("FormResolutionKey：%v", err)
 	}
@@ -177,9 +176,9 @@ func TestARegisteredKeyFormsACompleteResolutionKey(t *testing.T) {
 	if key.Purpose != pcdomain.AcceptanceControlPurpose {
 		t.Fatalf("purpose = %v, want 接受控制", key.Purpose)
 	}
-	if !key.Anchor.At().Equal(resolutionKeyAnchorAt) ||
-		key.Anchor.PolicyVersion().String() != "anchor-policy/v1" {
-		t.Fatalf("锚点没有取登记值：%v %q", key.Anchor.At(), key.Anchor.PolicyVersion())
+	if !key.Anchor.At().Equal(resolutionKeySubmittedAt) ||
+		key.Anchor.PolicyVersion().String() != adapter.SubmissionOccurrenceAnchorPolicy {
+		t.Fatalf("锚点没有取提交的来源发生时间：%v %q", key.Anchor.At(), key.Anchor.PolicyVersion())
 	}
 	if len(key.RequiredBases) != 3 {
 		t.Fatalf("必需依据 = %v, want 3 项", key.RequiredBases)
@@ -199,7 +198,7 @@ func TestARegisteredCustomerServiceRuleBasisFormsAKeyRequiringIt(t *testing.T) {
 	}
 	mustRegisterKey(t, transactor, keys, registration, adapter.ResolutionKeySaved)
 
-	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"))
+	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt)
 	if err != nil {
 		t.Fatalf("FormResolutionKey：%v", err)
 	}
@@ -229,7 +228,7 @@ func TestARegisteredSettlementBasisFormsAThreeDimensionSelector(t *testing.T) {
 	mustRegisterKey(t, transactor, keys,
 		settlementKeyRegistration(t, "tenant-1", "customer-1", "scope-1"), adapter.ResolutionKeySaved)
 
-	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"))
+	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt)
 	if err != nil || !formed {
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
@@ -256,7 +255,7 @@ func TestARegisteredSettlementBasisFormsAThreeDimensionSelector(t *testing.T) {
 	}
 }
 
-// Covers: 换一维结算维度是换一套解析口径——与换范围、换锚点同级，判`内容冲突`且原登记
+// Covers: 换一维结算维度是换一套解析口径——与换范围同级，没说在哪一版上改就判`内容冲突`且原登记
 // 一行不动，不静默覆盖。漏比它，一次改维会被答成`已登记`而库里留着旧维。
 func TestChangingASettlementDimensionIsAContentConflict(t *testing.T) {
 	keys, transactor := newResolutionKeys(t)
@@ -268,7 +267,7 @@ func TestChangingASettlementDimensionIsAContentConflict(t *testing.T) {
 	changed.SettlementChargeScope = value(t, pcdomain.NewChargeScopeReference, "charge-economy")
 	mustRegisterKey(t, transactor, keys, changed, adapter.ResolutionKeyContentConflict)
 
-	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"))
+	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt)
 	if err != nil || !formed {
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
@@ -290,11 +289,11 @@ func TestTheDatabaseMirrorsTheSettlementPairingRule(t *testing.T) {
 		t.Helper()
 		_, err := pool.Exec(ctx,
 			`INSERT INTO parcel_shipment.commercial_resolution_key_registration
-				(tenant_id, customer_account_id, scope_ref, legal_entity_ref,
-				 anchor_policy_version, anchor_at, required_bases,
+				(tenant_id, customer_account_id, version, scope_ref, legal_entity_ref,
+				 anchor_policy_version, required_bases,
 				 settlement_counterparty_ref, settlement_charge_scope_ref, settlement_currency_code)
-			 VALUES ('tenant-1', $1, 'scope-1', 'legal-1', 'anchor-policy/v1', $2, $3, $4, $5, $6)`,
-			customer, resolutionKeyAnchorAt, bases, counterparty, chargeScope, currency)
+			 VALUES ('tenant-1', $1, 1, 'scope-1', 'legal-1', 'anchor-policy/v1', $2, $3, $4, $5)`,
+			customer, bases, counterparty, chargeScope, currency)
 		return err
 	}
 	text := func(value string) *string { return &value }
@@ -344,7 +343,7 @@ func TestARegisteredCreditBasisFormsATwoDimensionSelector(t *testing.T) {
 	mustRegisterKey(t, transactor, keys,
 		creditKeyRegistration(t, "tenant-1", "customer-1", "scope-1"), adapter.ResolutionKeySaved)
 
-	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"))
+	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt)
 	if err != nil || !formed {
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
@@ -363,8 +362,8 @@ func TestARegisteredCreditBasisFormsATwoDimensionSelector(t *testing.T) {
 	}
 }
 
-// Covers: 换一维信用维度是换一套解析口径——与换结算维度、换范围、换锚点同级，判`内容冲突`且原登记
-// 一行不动。漏比它，一次改维会被答成`已登记`而库里留着旧维。
+// Covers: 换一维信用维度是换一套解析口径——与换结算维度、换范围同级，没说在哪一版上改就判`内容冲突`
+// 且原登记一行不动。漏比它，一次改维会被答成`已登记`而库里留着旧维。
 func TestChangingACreditDimensionIsAContentConflict(t *testing.T) {
 	keys, transactor := newResolutionKeys(t)
 	original := creditKeyRegistration(t, "tenant-1", "customer-1", "scope-1")
@@ -375,7 +374,7 @@ func TestChangingACreditDimensionIsAContentConflict(t *testing.T) {
 	changed.CreditChargeType = value(t, pcdomain.NewChargeTypeReference, "charge-surcharge")
 	mustRegisterKey(t, transactor, keys, changed, adapter.ResolutionKeyContentConflict)
 
-	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"))
+	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt)
 	if err != nil || !formed {
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
@@ -395,11 +394,11 @@ func TestTheDatabaseMirrorsTheCreditPairingRule(t *testing.T) {
 		t.Helper()
 		_, err := pool.Exec(ctx,
 			`INSERT INTO parcel_shipment.commercial_resolution_key_registration
-				(tenant_id, customer_account_id, scope_ref, legal_entity_ref,
-				 anchor_policy_version, anchor_at, required_bases,
+				(tenant_id, customer_account_id, version, scope_ref, legal_entity_ref,
+				 anchor_policy_version, required_bases,
 				 credit_level, credit_charge_type)
-			 VALUES ('tenant-1', $1, 'scope-1', 'legal-1', 'anchor-policy/v1', $2, $3, $4, $5)`,
-			customer, resolutionKeyAnchorAt, bases, level, chargeType)
+			 VALUES ('tenant-1', $1, 1, 'scope-1', 'legal-1', 'anchor-policy/v1', $2, $3, $4)`,
+			customer, bases, level, chargeType)
 		return err
 	}
 	refusedBy := func(t *testing.T, err error, complaint, constraint string) {
@@ -442,7 +441,7 @@ func TestTheDatabaseMirrorsTheCreditPairingRule(t *testing.T) {
 }
 
 // registerCreditPolicy 把一份信用政策正文放进登记册：与 creditKeyRegistration 的两维逐维对齐，
-// 法人对齐键上的法人候选，有效区间盖住登记的锚点。夹具形状照抄 party-commercial 自己的领域测试
+// 法人对齐键上的法人候选，有效区间盖住那次提交的来源发生时间。夹具形状照抄 party-commercial 自己的领域测试
 // （那份在 _test.go 里，此处不可 import，只能重建）。
 func registerCreditPolicy(t *testing.T, registry *pcdomain.CommercialRegistry, scope string, minor int64) {
 	t.Helper()
@@ -478,7 +477,7 @@ func TestACreditKeyResolvesAgainstTheClosure(t *testing.T) {
 	keys, transactor := newResolutionKeys(t)
 	mustRegisterKey(t, transactor, keys,
 		creditKeyRegistration(t, "tenant-1", "customer-1", "scope-1"), adapter.ResolutionKeySaved)
-	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"))
+	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt)
 	if err != nil || !formed {
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
@@ -512,26 +511,26 @@ func TestACreditKeyResolvesAgainstTheClosure(t *testing.T) {
 func TestAnUnregisteredCustomerFormsNothing(t *testing.T) {
 	keys, transactor := newResolutionKeys(t)
 
-	if _, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1")); err != nil || formed {
+	if _, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt); err != nil || formed {
 		t.Fatalf("formed=%v err=%v；未登记应是显式未配置，不是错误", formed, err)
 	}
 
 	mustRegisterKey(t, transactor, keys, keyRegistration(t, "tenant-1", "customer-1", "scope-1"), adapter.ResolutionKeySaved)
 
 	t.Run("他租户", func(t *testing.T) {
-		if _, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-b", "customer-1")); err != nil || formed {
+		if _, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-b", "customer-1"), resolutionKeySubmittedAt); err != nil || formed {
 			t.Fatalf("formed=%v err=%v；他租户看见了本租户的登记", formed, err)
 		}
 	})
 	t.Run("他客户", func(t *testing.T) {
-		if _, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-b")); err != nil || formed {
+		if _, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-b"), resolutionKeySubmittedAt); err != nil || formed {
 			t.Fatalf("formed=%v err=%v；他客户看见了本客户的登记", formed, err)
 		}
 	})
 }
 
-// Covers: 登记的落点代数——同（租户+客户）同参数是重放，异参数是冲突且原登记一行不动：
-// 换范围或换锚点是换一套解析口径，要走显式新决定，不静默覆盖。
+// Covers: 登记的落点代数——同（租户+客户）同参数是重放；异参数而没说在哪一版上改是冲突，原登记一行不动：
+// 换范围是换一套解析口径，要走显式改版，不静默覆盖。
 func TestKeyRegistrationReplayAndConflictSplitByContent(t *testing.T) {
 	keys, transactor := newResolutionKeys(t)
 	original := keyRegistration(t, "tenant-1", "customer-1", "scope-1")
@@ -541,7 +540,7 @@ func TestKeyRegistrationReplayAndConflictSplitByContent(t *testing.T) {
 	changed := keyRegistration(t, "tenant-1", "customer-1", "scope-ANOTHER")
 	mustRegisterKey(t, transactor, keys, changed, adapter.ResolutionKeyContentConflict)
 
-	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"))
+	key, formed, err := keys.FormResolutionKey(t.Context(), basisQuery(t, "tenant-1", "customer-1"), resolutionKeySubmittedAt)
 	if err != nil || !formed {
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
@@ -550,21 +549,34 @@ func TestKeyRegistrationReplayAndConflictSplitByContent(t *testing.T) {
 	}
 }
 
-// Covers: 登记不设默认——锚点零值、空依据集合、集合外与需要额外选择维度的种类都在
-// 触库前被拒；写入拒绝在事务之外运行。
+// Covers: 登记不设默认——空依据集合、集合外与需要额外选择维度的种类都在触库前被拒，第一版带起用时刻、
+// 改的版本号为负同样拒；写入拒绝在事务之外运行。
 func TestKeyRegistrationRefusesDefaultsAndBareCalls(t *testing.T) {
 	keys, transactor := newResolutionKeys(t)
 
-	t.Run("锚点零值", func(t *testing.T) {
+	t.Run("第一版带起用时刻", func(t *testing.T) {
 		broken := keyRegistration(t, "tenant-1", "customer-1", "scope-1")
-		broken.AnchorAt = time.Time{}
+		broken.Revision.EffectiveFrom = resolutionKeySubmittedAt
 		var registerErr error
 		mustWithinKeyTransaction(t, transactor, t.Context(), func(txCtx context.Context) error {
 			_, registerErr = keys.Register(txCtx, broken)
 			return nil
 		})
 		if registerErr == nil {
-			t.Fatal("零值锚点被登记了——那就是等人来补默认")
+			t.Fatal("第一版收下了起用时刻——早于它提交的委托会没有口径可用")
+		}
+	})
+
+	t.Run("改的版本号为负", func(t *testing.T) {
+		broken := keyRegistration(t, "tenant-1", "customer-1", "scope-1")
+		broken.Revision.BaseVersion = -1
+		var registerErr error
+		mustWithinKeyTransaction(t, transactor, t.Context(), func(txCtx context.Context) error {
+			_, registerErr = keys.Register(txCtx, broken)
+			return nil
+		})
+		if registerErr == nil {
+			t.Fatal("负的版本号被收下了")
 		}
 	})
 

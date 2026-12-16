@@ -20,7 +20,7 @@ type commercialResolutionKeyWiring struct {
 	reader    commercialhttp.ResolutionKeyReader
 }
 
-// resolutionKeyRegistry 把在线口译出的一行交给 parcel-shipment 的解析键登记面，与受控 CLI `register-resolution-key` 是同一个
+// resolutionKeyRegistry 把在线口译出的一版交给 parcel-shipment 的解析键登记面，与受控 CLI `register-resolution-key` 是同一个
 // 登记面、同一道判。判不过的在开事务之前就包成请求畸形交回：那是改载荷才会好的拒绝，不是依赖故障。
 type resolutionKeyRegistry struct {
 	transactor bentoapp.Transactor
@@ -71,17 +71,22 @@ func shipmentResolutionKeyRegistration(
 		CustomerAccountID:      customer,
 		Scope:                  registration.Scope,
 		LegalEntity:            registration.LegalEntity,
-		AnchorPolicy:           registration.AnchorPolicy,
-		AnchorAt:               registration.AnchorAt,
 		RequiredBases:          registration.RequiredBases,
 		SettlementCounterparty: registration.SettlementCounterparty,
 		SettlementChargeScope:  registration.SettlementChargeScope,
 		SettlementCurrency:     registration.SettlementCurrency,
 		CreditLevel:            registration.CreditLevel,
 		CreditChargeType:       registration.CreditChargeType,
+		Revision: pspartycommercial.ResolutionKeyRevision{
+			BaseVersion:   registration.BaseVersion,
+			EffectiveFrom: registration.EffectiveFrom,
+			RegisteredBy:  registration.RegisteredBy.String(),
+		},
 	}, nil
 }
 
+// ListResolutionKeys 把按账户排、新版在前的各版折成一个账户一条。现行的是起用了的里头版本号最大的那一版：与接单时选版是同一条规则，
+// 此刻提交的委托用的就是它。
 func (registry resolutionKeyRegistry) ListResolutionKeys(
 	ctx context.Context,
 	tenant commercialdomain.TenantID,
@@ -93,19 +98,26 @@ func (registry resolutionKeyRegistry) ListResolutionKeys(
 	records := make([]commercialhttp.ResolutionKeyRecord, 0, len(listings))
 	for _, listing := range listings {
 		row := listing.Row
-		records = append(records, commercialhttp.ResolutionKeyRecord{
-			CustomerAccountID:      row.CustomerAccountID,
+		if len(records) == 0 || records[len(records)-1].CustomerAccountID != row.CustomerAccountID {
+			records = append(records, commercialhttp.ResolutionKeyRecord{CustomerAccountID: row.CustomerAccountID})
+		}
+		account := &records[len(records)-1]
+		if account.CurrentVersion == 0 && listing.Started {
+			account.CurrentVersion = listing.Version
+		}
+		account.Versions = append(account.Versions, commercialhttp.ResolutionKeyVersionRecord{
+			Version:                listing.Version,
+			EffectiveFrom:          listing.EffectiveFrom,
+			RegisteredAt:           listing.RegisteredAt,
+			RegisteredBy:           listing.RegisteredBy,
 			Scope:                  row.Scope,
 			LegalEntity:            row.LegalEntity,
-			AnchorPolicy:           row.AnchorPolicy,
-			AnchorAt:               row.AnchorAt,
 			RequiredBases:          row.RequiredBases,
 			SettlementCounterparty: row.SettlementCounterparty,
 			SettlementChargeScope:  row.SettlementChargeScope,
 			SettlementCurrency:     row.SettlementCurrency,
 			CreditLevel:            row.CreditLevel,
 			CreditChargeType:       row.CreditChargeType,
-			RegisteredAt:           listing.RegisteredAt,
 		})
 	}
 	return records, nil
@@ -132,7 +144,7 @@ func init() {
 		},
 		mount: func(channels endpointChannels, wiring commercialResolutionKeyWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
-				// 解析键的行存在 parcel-shipment，口挂在商业这一侧：它登的是商业解析的口径（范围、法人候选、锚点、必需依据），
+				// 解析键的行存在 parcel-shipment，口挂在商业这一侧：它登的是商业解析的口径（范围、法人候选、必需依据），
 				// 受控 CLI 也在 parcel-commercial 下。登记挂登记册配置写，列表挂主数据与运营查阅读。
 				{Pattern: "/commercial-resolution-keys", Handler: commercialhttp.NewQueryResolutionKeysEndpoint(channels.commercialCatalogue(), wiring.reader)},
 				{Pattern: "/commercial-resolution-key-registrations", Handler: commercialhttp.NewRegisterResolutionKeyEndpoint(channels.operatorRegistries.commercial, wiring.registrar)},

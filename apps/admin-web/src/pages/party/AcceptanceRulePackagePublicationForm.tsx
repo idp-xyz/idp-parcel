@@ -419,7 +419,7 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           readFace="客户合同册"
         />
         <ReferencePicker
-          label="责任法人 *"
+          label="公司主体 *"
           path={`${path}.legalEntity`}
           problems={form.problems}
           value={draft.body.legalEntity}
@@ -427,8 +427,8 @@ function RulePackageBodyFields({ draft, update, form, vocabulary, timeZone }: Se
           onChange={(legalEntity) => patchBody({ legalEntity })}
           load={listGroupLegalEntities}
           optionsOf={legalEntityPickerOptions}
-          emptyNote="还没有登记任何责任法人；先在集团与法人页登记。"
-          readFace="集团法人册"
+          emptyNote="还没有登记任何公司主体；先在「公司主体」页登记。"
+          readFace="公司主体册"
         />
         {/* 范围独占一行：格里除了选单还有就地登记的两只输入框。 */}
         <div className="col-span-2">

@@ -41,18 +41,19 @@ func publishCommandsFromJSON(raw []byte) ([]pcapplication.PublishCommercialAutho
 // ---- 解析键登记的 JSON 形状 ----
 
 type resolutionKeyDocument struct {
-	TenantID          string    `json:"tenantId"`
-	CustomerAccountID string    `json:"customerAccountId"`
-	Scope             string    `json:"scope"`
-	LegalEntity       string    `json:"legalEntity"`
-	AnchorPolicy      string    `json:"anchorPolicyVersion"`
-	AnchorAt          time.Time `json:"anchorAt"`
-	RequiredBases     []string  `json:"requiredBases"`
+	TenantID          string   `json:"tenantId"`
+	CustomerAccountID string   `json:"customerAccountId"`
+	Scope             string   `json:"scope"`
+	LegalEntity       string   `json:"legalEntity"`
+	RequiredBases     []string `json:"requiredBases"`
+	// BaseVersion 缺席是给账户登第一版；改口径时写在哪一版上改的。EffectiveFrom 只随改版给，缺席是从登记这一刻起。
+	BaseVersion   int       `json:"baseVersion,omitempty"`
+	EffectiveFrom time.Time `json:"effectiveFrom,omitzero"`
 	// Settlement 只在必需依据含 SETTLEMENT_POLICY 时给出，且只有三维——合同维由闭包解出
 	// 的客户合同来填，登记面结构上就没有它（ADR-0080）。
 	Settlement *settlementSelectorDocument `json:"settlement,omitempty"`
 	// Credit 只在必需依据含 CREDIT_POLICY 时给出，且只有两维——法人与时点不在其中，键上已有
-	// 法人候选与锚点，重复携带就允许两者不一致（ADR-0127 决定二）。
+	// 法人候选，时点取每次提交的来源发生时间，重复携带就允许两者不一致（ADR-0127 决定二）。
 	Credit *creditSelectorDocument `json:"credit,omitempty"`
 }
 
@@ -76,7 +77,10 @@ func keyRegistrationFromJSON(raw []byte) (pspartycommercial.ResolutionKeyRegistr
 		return none, fmt.Errorf("解析键登记不是本入口的形状：%w", err)
 	}
 
-	registration := pspartycommercial.ResolutionKeyRegistration{AnchorAt: document.AnchorAt}
+	registration := pspartycommercial.ResolutionKeyRegistration{Revision: pspartycommercial.ResolutionKeyRevision{
+		BaseVersion:   document.BaseVersion,
+		EffectiveFrom: document.EffectiveFrom,
+	}}
 	var err error
 	if registration.TenantID, err = psdomain.NewTenantID(document.TenantID); err != nil {
 		return none, err
@@ -88,9 +92,6 @@ func keyRegistrationFromJSON(raw []byte) (pspartycommercial.ResolutionKeyRegistr
 		return none, err
 	}
 	if registration.LegalEntity, err = pcdomain.NewLegalEntityReference(document.LegalEntity); err != nil {
-		return none, err
-	}
-	if registration.AnchorPolicy, err = pcdomain.NewAnchorPolicyVersion(document.AnchorPolicy); err != nil {
 		return none, err
 	}
 	for _, name := range document.RequiredBases {

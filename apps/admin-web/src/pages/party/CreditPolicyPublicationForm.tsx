@@ -171,7 +171,7 @@ function CreditPolicyFields({
         <div className="grid grid-cols-3 gap-3">
           {/* 从集团法人册选，不手敲标识（票 party-commercial-uiux/13）；选出来的只是引用，在不在册由服务端判。 */}
           <ReferencePicker
-            label="责任法人 *"
+            label="公司主体 *"
             path="creditPolicy.legalEntity"
             problems={problems}
             value={draft.legalEntity}
@@ -179,8 +179,8 @@ function CreditPolicyFields({
             onChange={(legalEntity) => patch({ legalEntity })}
             load={listGroupLegalEntities}
             optionsOf={legalEntityPickerOptions}
-            emptyNote="还没有登记任何责任法人；先在集团与法人页登记，再发布信用政策。"
-            readFace="集团法人册"
+            emptyNote="还没有登记任何公司主体；先在「公司主体」页登记，再发布信用政策。"
+            readFace="公司主体册"
           />
           {/* 授权层级与费用类型是开放引用集：没有词表可选，操作者照原词手填。 */}
           {field('creditPolicy.authorityLevel', '授权层级 *', 'authorityLevel', '按原词填写')}

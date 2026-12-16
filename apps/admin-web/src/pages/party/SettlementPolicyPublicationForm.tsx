@@ -165,7 +165,7 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
             </div>
             <p className="type-caption text-idpxyz-textMuted">
               结算政策说的是<strong>怎么结</strong>
-              （预付或账期），以及在哪个范围适用：责任法人、客户相对方、合同版本、费用范围、币种、生效区间，六项都要填。同一范围上有两种结法同时命中，就是适用冲突。接受前要不要做财务控制不在这里设，看客户合同与「接受前财务控制策略」。
+              （预付或账期），以及在哪个范围适用：公司主体、客户相对方、合同版本、费用范围、币种、生效区间，六项都要填。同一范围上有两种结法同时命中，就是适用冲突。接受前要不要做财务控制不在这里设，看客户合同与「接受前财务控制策略」。
             </p>
             <div className="grid grid-cols-2 gap-3">
               <VocabularySelect
@@ -183,7 +183,7 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                 unavailableNote="可选的结算方式由服务端提供，还没读到时这一格暂时选不了。"
               />
               <ReferencePicker
-                label="责任法人（集团法人）*"
+                label="公司主体 *"
                 path="settlementPolicy.legalEntity"
                 problems={problems}
                 value={draft.legalEntity}
@@ -192,8 +192,8 @@ export function SettlementPolicyPublicationForm({ onPublished, start }: Settleme
                 load={listGroupLegalEntities}
                 // 选项文字与全区选单同一种写法：名称 · 标识 · 中文状态（票 party-commercial-uiux/13）。
                 optionsOf={legalEntityPickerOptions}
-                emptyNote="还没有登记任何责任法人；先在集团与法人页登记。"
-                readFace="集团法人册"
+                emptyNote="还没有登记任何公司主体；先在「公司主体」页登记。"
+                readFace="公司主体册"
               />
               <ReferencePicker
                 label="客户相对方（业务参与方）*"

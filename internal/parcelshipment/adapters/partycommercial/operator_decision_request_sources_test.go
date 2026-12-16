@@ -21,6 +21,22 @@ func operatorDecisionIdentity(t *testing.T) psdomain.SourceIdentity {
 	return identity
 }
 
+// operatorDecisionRequests 只认得 operatorDecisionIdentity 那一票委托。
+func operatorDecisionRequests(t *testing.T) *occurredRequestFinder {
+	t.Helper()
+	return requestOccurredAt(t, "SYN-TENANT-01", "SYN-ACCOUNT-01", "SYN-SOURCE-A", "SYN-KEY-1", "SHR-1", "SUBV-1", operatorDecisionSubmittedAt)
+}
+
+var operatorDecisionSubmittedAt = time.Date(2026, 8, 30, 8, 0, 0, 0, time.UTC)
+
+// assertAskedAsOfTheShipment 核口径是按这票委托的提交时刻找的，不是现行的那一版。
+func assertAskedAsOfTheShipment(t *testing.T, asked adapter.ResolutionKeyAsOf) {
+	t.Helper()
+	if !asked.SubmittedAt.Equal(operatorDecisionSubmittedAt) || !asked.AcceptedAt.IsZero() {
+		t.Fatalf("口径按 %+v 找，want 这票委托的提交时刻 %s", asked, operatorDecisionSubmittedAt)
+	}
+}
+
 // assertOperatorDecisionRequest 核两份映射共有的那几格：法人与范围取自解析键登记行，等级是产品常量，时点取时钟，
 // 请求方是询问里的操作者、代委托身份上的客户账户。
 func assertOperatorDecisionRequest(t *testing.T, got pcdomain.AuthorizationRequest, action pcdomain.AuthorizedAction, operator string, at time.Time) {
@@ -48,7 +64,8 @@ func TestOperatorManualReviewRequestComesFromTheResolutionKeyAndTheProductConsta
 		Reviewer:          mustID(t, psdomain.NewReviewerReference, "SYN-ISSUER#SYN-OPERATOR-01"),
 		Evidence:          mustID(t, psdomain.NewReviewEvidenceReference, "SYN-REVIEW-EVIDENCE-1"),
 	}
-	source, err := adapter.NewOperatorManualReviewRequestSource(keyStoreDouble{row: row, found: true}, fixedClock{at: now})
+	var asked adapter.ResolutionKeyAsOf
+	source, err := adapter.NewOperatorManualReviewRequestSource(operatorDecisionRequests(t), keyStoreDouble{row: row, found: true, asked: &asked}, fixedClock{at: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,11 +74,12 @@ func TestOperatorManualReviewRequestComesFromTheResolutionKeyAndTheProductConsta
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
 	assertOperatorDecisionRequest(t, got, pcdomain.ManualReviewAction, "SYN-ISSUER#SYN-OPERATOR-01", now)
+	assertAskedAsOfTheShipment(t, asked)
 	if got.Reason().String() != "MANUAL_REVIEW_COMPLETION" || got.Evidence().String() != "SYN-REVIEW-EVIDENCE-1" {
 		t.Fatalf("原因 %q 证据 %q", got.Reason(), got.Evidence())
 	}
 
-	absent, err := adapter.NewOperatorManualReviewRequestSource(keyStoreDouble{}, fixedClock{at: now})
+	absent, err := adapter.NewOperatorManualReviewRequestSource(operatorDecisionRequests(t), keyStoreDouble{}, fixedClock{at: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +100,8 @@ func TestOperatorActiveRejectionRequestComesFromTheResolutionKeyAndTheProductCon
 		Decider:           mustID(t, psdomain.NewDeciderReference, "SYN-ISSUER#SYN-OPERATOR-02"),
 		Reason:            mustID(t, psdomain.NewRejectionReasonReference, "SYN-REJECTION-REASON-1"),
 	}
-	source, err := adapter.NewOperatorActiveRejectionRequestSource(keyStoreDouble{row: row, found: true}, fixedClock{at: now})
+	var asked adapter.ResolutionKeyAsOf
+	source, err := adapter.NewOperatorActiveRejectionRequestSource(operatorDecisionRequests(t), keyStoreDouble{row: row, found: true, asked: &asked}, fixedClock{at: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,12 +110,13 @@ func TestOperatorActiveRejectionRequestComesFromTheResolutionKeyAndTheProductCon
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
 	assertOperatorDecisionRequest(t, got, pcdomain.ActiveRejectionAction, "SYN-ISSUER#SYN-OPERATOR-02", now)
+	assertAskedAsOfTheShipment(t, asked)
 	if got.Reason().String() != "SYN-REJECTION-REASON-1" ||
 		got.Evidence().String() != "active-rejection:SYN-TENANT-01/SYN-ACCOUNT-01/SYN-SOURCE-A/SYN-KEY-1@SUBV-1" {
 		t.Fatalf("原因 %q 证据 %q", got.Reason(), got.Evidence())
 	}
 
-	absent, err := adapter.NewOperatorActiveRejectionRequestSource(keyStoreDouble{}, fixedClock{at: now})
+	absent, err := adapter.NewOperatorActiveRejectionRequestSource(operatorDecisionRequests(t), keyStoreDouble{}, fixedClock{at: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +136,8 @@ func TestOperatorContinuedAttemptCoordinatesComeFromTheResolutionKeyAndTheProduc
 		Reason:   mustID(t, psdomain.NewContinuedAttemptReasonReference, "SYN-REASON-1"),
 		At:       time.Date(2026, 9, 2, 8, 0, 0, 0, time.UTC),
 	}
-	source, err := adapter.NewOperatorContinuedAttemptRequestSource(keyStoreDouble{row: row, found: true})
+	var asked adapter.ResolutionKeyAsOf
+	source, err := adapter.NewOperatorContinuedAttemptRequestSource(operatorDecisionRequests(t), keyStoreDouble{row: row, found: true, asked: &asked})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,30 +145,37 @@ func TestOperatorContinuedAttemptCoordinatesComeFromTheResolutionKeyAndTheProduc
 	if err != nil || !formed {
 		t.Fatalf("formed=%v err=%v", formed, err)
 	}
+	assertAskedAsOfTheShipment(t, asked)
 	if got.LegalEntity.String() != "SYN-LE-01" || got.Scope.String() != "SYN-SCOPE-01" || got.Level.String() != "OPERATION_DECISION_HOLDER" ||
 		got.OperatorRole.String() != "SYN-LE-01/OPERATION_DECISION_HOLDER" ||
 		got.Evidence.String() != "continued-attempt:SYN-TENANT-01/SYN-ACCOUNT-01/SYN-SOURCE-A/SYN-KEY-1#SYN-PARCEL-1" {
 		t.Fatalf("坐标 = %+v", got)
 	}
 
-	absent, err := adapter.NewOperatorContinuedAttemptRequestSource(keyStoreDouble{})
+	absent, err := adapter.NewOperatorContinuedAttemptRequestSource(operatorDecisionRequests(t), keyStoreDouble{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, formed, err := absent.FormRequestCoordinates(t.Context(), query); err != nil || formed {
 		t.Fatalf("没登记解析键：formed=%v err=%v, want 折不出来", formed, err)
 	}
-	if _, err := adapter.NewOperatorContinuedAttemptRequestSource(nil); err == nil {
+	if _, err := adapter.NewOperatorContinuedAttemptRequestSource(operatorDecisionRequests(t), nil); err == nil {
 		t.Fatal("关闭 / 重开映射接受了空的解析键登记面")
+	}
+	if _, err := adapter.NewOperatorContinuedAttemptRequestSource(nil, keyStoreDouble{}); err == nil {
+		t.Fatal("关闭 / 重开映射接受了空的委托查找口")
 	}
 }
 
-// Covers: 两份映射都不接受缺件的构造——没有解析键登记面或没有时钟，折出来的请求就少了范围或时点。
+// Covers: 两份映射都不接受缺件的构造——没有委托查找口、解析键登记面或时钟，折出来的请求就少了范围或时点。
 func TestOperatorDecisionRequestSourcesRefuseMissingParts(t *testing.T) {
-	if _, err := adapter.NewOperatorManualReviewRequestSource(nil, fixedClock{}); err == nil {
+	if _, err := adapter.NewOperatorManualReviewRequestSource(operatorDecisionRequests(t), nil, fixedClock{}); err == nil {
 		t.Fatal("复核映射接受了空的解析键登记面")
 	}
-	if _, err := adapter.NewOperatorActiveRejectionRequestSource(keyStoreDouble{}, nil); err == nil {
+	if _, err := adapter.NewOperatorManualReviewRequestSource(nil, keyStoreDouble{}, fixedClock{}); err == nil {
+		t.Fatal("复核映射接受了空的委托查找口")
+	}
+	if _, err := adapter.NewOperatorActiveRejectionRequestSource(operatorDecisionRequests(t), keyStoreDouble{}, nil); err == nil {
 		t.Fatal("拒绝映射接受了空的时钟")
 	}
 }

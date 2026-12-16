@@ -302,7 +302,7 @@ function AuthorityGrantFields({
         </Button>
       </div>
       <p className="type-caption text-idpxyz-textMuted">
-        办人工复核、主动拒绝、受控关闭与重开时，系统拿客户账户解析键登记的公司主体与范围、等级 OPERATION_DECISION_HOLDER
+        办人工复核、主动拒绝、受控关闭与重开时，系统拿客户账户接单依据上的公司主体与范围、等级 OPERATION_DECISION_HOLDER
         来对这里的五格，对上了才放行。哪个人能办另由「操作者与授予」里的运营决定管。
       </p>
       <Problems lines={form.problems[grantBase]} />
@@ -322,7 +322,7 @@ function AuthorityGrantFields({
           unavailableNote="可选的授权动作由服务端提供，还没读到时这一格暂时选不了。"
         />
         <ReferencePicker
-          label="责任法人 *"
+          label="公司主体 *"
           path={`${grantBase}.legalEntity`}
           problems={form.problems}
           value={grant.legalEntity}

@@ -28,7 +28,7 @@ func TestResolutionKeyWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造解析键登记库：%v", err)
 	}
-	if _, err := keys.RegisterResolutionKey(ctx, pspartycommercial.ResolutionKeyRow{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if _, err := keys.RegisterResolutionKey(ctx, pspartycommercial.ResolutionKeyRow{}, pspartycommercial.ResolutionKeyRevision{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记解析键应返回 ErrTransactionRequired，实得：%v", err)
 	}
 }

@@ -30,11 +30,16 @@ type operatorDecisionScope struct {
 	level       pcdomain.AuthorityLevel
 }
 
-// findOperatorDecisionScope 读解析键登记面，与受理链同一行登记。没登记交回 found=false，调用方据以答「折不出来」，
+// findOperatorDecisionScope 读解析键登记面，与这票委托的受理链同一版口径。没登记交回 found=false，调用方据以答「折不出来」，
 // 不拿别的来源顶。
-func findOperatorDecisionScope(ctx context.Context, keys ResolutionKeyStore, identity psdomain.SourceIdentity) (operatorDecisionScope, bool, error) {
+func findOperatorDecisionScope(
+	ctx context.Context,
+	requests shipmentRequestFinder,
+	keys ResolutionKeyStore,
+	identity psdomain.SourceIdentity,
+) (operatorDecisionScope, bool, error) {
 	none := operatorDecisionScope{}
-	row, found, err := keys.FindResolutionKey(ctx, identity.TenantID().String(), identity.CustomerAccountID().String())
+	row, found, err := findShipmentResolutionKey(ctx, requests, keys, identity)
 	if err != nil {
 		return none, false, err
 	}
@@ -56,16 +61,21 @@ func findOperatorDecisionScope(ctx context.Context, keys ResolutionKeyStore, ide
 
 // operatorDecisionCoordinates 替复核与拒绝的授权询问折出提供方请求。
 type operatorDecisionCoordinates struct {
-	keys  ResolutionKeyStore
-	clock psports.Clock
+	requests shipmentRequestFinder
+	keys     ResolutionKeyStore
+	clock    psports.Clock
 }
 
-func newOperatorDecisionCoordinates(keys ResolutionKeyStore, clock psports.Clock) (operatorDecisionCoordinates, error) {
-	if keys == nil || clock == nil {
+func newOperatorDecisionCoordinates(
+	requests shipmentRequestFinder,
+	keys ResolutionKeyStore,
+	clock psports.Clock,
+) (operatorDecisionCoordinates, error) {
+	if requests == nil || keys == nil || clock == nil {
 		return operatorDecisionCoordinates{}, fmt.Errorf(
-			"parcel shipment party commercial: operator decision request source needs a key store and a clock")
+			"parcel shipment party commercial: operator decision request source needs shipment requests, a key store and a clock")
 	}
-	return operatorDecisionCoordinates{keys: keys, clock: clock}, nil
+	return operatorDecisionCoordinates{requests: requests, keys: keys, clock: clock}, nil
 }
 
 // form 把一次询问折成带 action 的提供方请求。请求方是提出这次决定的操作者、代的是委托身份上的那个客户账户：复核与拒绝
@@ -77,7 +87,7 @@ func (coordinates operatorDecisionCoordinates) form(
 	operator, reason, evidence string,
 ) (pcdomain.AuthorizationRequest, bool, error) {
 	none := pcdomain.AuthorizationRequest{}
-	asked, found, err := findOperatorDecisionScope(ctx, coordinates.keys, identity)
+	asked, found, err := findOperatorDecisionScope(ctx, coordinates.requests, coordinates.keys, identity)
 	if err != nil {
 		return none, false, err
 	}
@@ -125,8 +135,12 @@ type OperatorManualReviewRequestSource struct {
 
 var _ ManualReviewAuthorizationRequestSource = (*OperatorManualReviewRequestSource)(nil)
 
-func NewOperatorManualReviewRequestSource(keys ResolutionKeyStore, clock psports.Clock) (*OperatorManualReviewRequestSource, error) {
-	coordinates, err := newOperatorDecisionCoordinates(keys, clock)
+func NewOperatorManualReviewRequestSource(
+	requests shipmentRequestFinder,
+	keys ResolutionKeyStore,
+	clock psports.Clock,
+) (*OperatorManualReviewRequestSource, error) {
+	coordinates, err := newOperatorDecisionCoordinates(requests, keys, clock)
 	if err != nil {
 		return nil, err
 	}
@@ -159,8 +173,12 @@ type OperatorActiveRejectionRequestSource struct {
 
 var _ ActiveRejectionRequestSource = (*OperatorActiveRejectionRequestSource)(nil)
 
-func NewOperatorActiveRejectionRequestSource(keys ResolutionKeyStore, clock psports.Clock) (*OperatorActiveRejectionRequestSource, error) {
-	coordinates, err := newOperatorDecisionCoordinates(keys, clock)
+func NewOperatorActiveRejectionRequestSource(
+	requests shipmentRequestFinder,
+	keys ResolutionKeyStore,
+	clock psports.Clock,
+) (*OperatorActiveRejectionRequestSource, error) {
+	coordinates, err := newOperatorDecisionCoordinates(requests, keys, clock)
 	if err != nil {
 		return nil, err
 	}
@@ -193,16 +211,20 @@ func (source *OperatorActiveRejectionRequestSource) FormAuthorizationRequest(
 //   - 证据：指向这件包裹（`continued-attempt:<租户>/<账户>/<来源>/<原提交请求键>#<包裹>`）；货主指令那一份请求证据留在 PS 的
 //     决定上，不进 PC。
 type OperatorContinuedAttemptRequestSource struct {
-	keys ResolutionKeyStore
+	requests shipmentRequestFinder
+	keys     ResolutionKeyStore
 }
 
 var _ ContinuedAttemptDecisionAuthorizationRequestSource = (*OperatorContinuedAttemptRequestSource)(nil)
 
-func NewOperatorContinuedAttemptRequestSource(keys ResolutionKeyStore) (*OperatorContinuedAttemptRequestSource, error) {
-	if keys == nil {
-		return nil, fmt.Errorf("parcel shipment party commercial: continued attempt request source needs a key store")
+func NewOperatorContinuedAttemptRequestSource(
+	requests shipmentRequestFinder,
+	keys ResolutionKeyStore,
+) (*OperatorContinuedAttemptRequestSource, error) {
+	if requests == nil || keys == nil {
+		return nil, fmt.Errorf("parcel shipment party commercial: continued attempt request source needs shipment requests and a key store")
 	}
-	return &OperatorContinuedAttemptRequestSource{keys: keys}, nil
+	return &OperatorContinuedAttemptRequestSource{requests: requests, keys: keys}, nil
 }
 
 func (source *OperatorContinuedAttemptRequestSource) FormRequestCoordinates(
@@ -210,7 +232,7 @@ func (source *OperatorContinuedAttemptRequestSource) FormRequestCoordinates(
 	query psports.ContinuedAttemptDecisionAuthorizationQuery,
 ) (ContinuedAttemptDecisionRequestCoordinates, bool, error) {
 	none := ContinuedAttemptDecisionRequestCoordinates{}
-	asked, found, err := findOperatorDecisionScope(ctx, source.keys, query.Identity)
+	asked, found, err := findOperatorDecisionScope(ctx, source.requests, source.keys, query.Identity)
 	if err != nil {
 		return none, false, fmt.Errorf("form continued attempt coordinates: %w", err)
 	}

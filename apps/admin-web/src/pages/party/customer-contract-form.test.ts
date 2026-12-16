@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal, notEqual, ok } from 'node:assert/strict';
-import type { CustomerContractRecord } from './api';
+import type { CustomerContractRecord, PreAcceptanceControlRecord } from './api';
 import { emptyDeliveryConditionDraft } from './delivery-condition-section';
 import { payloadKey } from './publication-draft-flow';
 import {
@@ -19,7 +19,8 @@ import {
 
 // 本文件钉的是客户合同表单草稿 → 载荷那一层纯函数（票 admin-write-faces/10）：
 //   1. 一格两层，键名 = Go `CustomerContractBodyPayload` 的 json 标签（contractContent / preAcceptanceControl）；
-//   2. 二选一控件只决定送哪一格，**不代判**：没选的行、没选的要求原样送上去，答回来的是构造门的拒绝；
+//   2. 二选一控件只决定送哪一格，**不代判**：没选的行、没选的要求原样送上去，答回来的是构造门的拒绝；整份合同
+//      不用做控制时约定表不送；
 //   3. 策略侧没有「无控制」取值——「不适用」是行的一格，不是策略选单里的一项（ADR-0115 Decision 一）；
 //   4. 规则包同时进壳上的指名引用与正文，两处必须相等由服务端核。
 //   5. 第三层（票 admin-write-faces/25）：合同层交付条件一格都没填整节缺席，填了任一格整节送、tightens 两格空着也送。
@@ -117,7 +118,7 @@ test('二选一控件只决定送哪一格，不代判：没选模式的行只�
   ]);
 });
 
-test('合同级声明一节永远在场：没选要求就送空要求让服务端答；依据只随「不适用」送', () => {
+test('合同级声明一节永远在场：没选要求就送空要求让服务端答；依据只随「不用做」送', () => {
   const unselected = payloadOf(filled({ controlRequirement: '', controlNotApplicableBasis: 'typed-early' }));
   deepEqual(unselected.customerContract!.preAcceptanceControl, { requirement: '' });
 
@@ -128,10 +129,10 @@ test('合同级声明一节永远在场：没选要求就送空要求让服务�
     requirement: 'NOT_APPLICABLE',
     notApplicableBasis: 'CONTRACT-CLAUSE/NO-CONTROL',
   });
-  // 「不适用」却没写依据：照样送上去，缺依据由领域构造门答，表单不补一句。
+  // 「不用做」却没写依据：照样送上去，缺依据由领域构造门答，表单不补一句。
   const bare = payloadOf(filled({ controlRequirement: 'NOT_APPLICABLE', controlNotApplicableBasis: '' }));
   deepEqual(bare.customerContract!.preAcceptanceControl, { requirement: 'NOT_APPLICABLE' });
-  // 切回「要求控制」后早先填的依据不随行：要求控制不得带依据是领域门，但一格看不见的值送上去会让人找不到成因。
+  // 切回「要做」后早先填的依据不随行：要求控制不得带依据是领域门，但一格看不见的值送上去会让人找不到成因。
   const switchedBack = payloadOf(filled({ controlRequirement: 'REQUIRED', controlNotApplicableBasis: 'typed-early' }));
   deepEqual(switchedBack.customerContract!.preAcceptanceControl, { requirement: 'REQUIRED' });
 });
@@ -219,6 +220,19 @@ test('第三层：交付条件一格都没填整节缺席；填了任一格整�
   }
 });
 
+// Covers: 整份合同不用做控制时，约定表不摆、不送、也不认领路径——结算读到「不用做」就不再看它，空着的那一行还会被服务端退回；
+// 切回「要做」，早先填的行照旧都在。
+test('整份合同不用做控制时，按费用范围的约定表不送', () => {
+  const bindings = [{ ...emptyBindingDraft(), chargeScope: 'SYN-CHARGE-PREPAID', mode: 'policy' as const, policy: 'SYN-FIN-CONTROL-01' }];
+  const waived = filled({ bindings, controlRequirement: 'NOT_APPLICABLE', controlNotApplicableBasis: 'SYN-CLAUSE' });
+  equal('bindings' in payloadOf(waived).customerContract!.contractContent, false);
+  equal(customerContractFieldPaths(waived).some((path) => path.includes('.bindings')), false);
+
+  const required = { ...waived, controlRequirement: 'REQUIRED' as const };
+  deepEqual(payloadOf(required).customerContract!.contractContent.bindings, [{ chargeScope: 'SYN-CHARGE-PREPAID', policy: 'SYN-FIN-CONTROL-01' }]);
+  ok(customerContractFieldPaths(required).includes('customerContract.contractContent.bindings[0].policy'));
+});
+
 // 目录里一版客户合同的读面行：必填字段写全，可缺的键由各用例按需加。
 function contractRecord(over: Partial<CustomerContractRecord> = {}): CustomerContractRecord {
   return {
@@ -247,11 +261,15 @@ function contractRecord(over: Partial<CustomerContractRecord> = {}): CustomerCon
   };
 }
 
-// Covers: 票 party-commercial-uiux/14——基于此版本发新版本：对象标识、版本适用范围、规则包、两种约定行（指名策略 / 显式不适用）、
-// 合同层交付条件（含所收紧的产品版本）照抄；版本号、生效区间、货主客户账户、合同级控制声明读面没有或要人填，留空。
-test('基于此版本预填：抄正文与交付条件，留版本号、区间、客户账户与合同级控制声明', () => {
-  deepEqual(customerContractDraftFromRecord(contractRecord()), {
+const requiredControl = { requirement: 'REQUIRED' } as PreAcceptanceControlRecord;
+
+// Covers: 票 party-commercial-uiux/14——基于此版本发新版本：对象标识、版本适用范围、客户账户、规则包、两种约定行（按策略做 / 不做）、
+// 合同单独约定的交付条件（含比哪一版产品更严）照抄，合同级「要不要做」抄自页面找来的那条声明；版本号与生效区间要人填，留空。
+test('基于此版本预填：抄客户账户、正文、合同级控制声明与交付条件，留版本号与区间', () => {
+  deepEqual(customerContractDraftFromRecord(contractRecord({ customerAccountId: 'SYN-ACCOUNT-02' }), requiredControl), {
     ...emptyCustomerContractDraft(),
+    customerAccount: 'SYN-ACCOUNT-02',
+    controlRequirement: 'REQUIRED',
     objectId: 'SYN-CONTRACT-02',
     scope: 'SYN-SCOPE-01',
     rulePackage: 'SYN-RULEPKG-01',
@@ -269,20 +287,23 @@ test('基于此版本预填：抄正文与交付条件，留版本号、区间�
   });
 });
 
-// Covers: 票 party-commercial-uiux/14——还原是组载荷的反向：人补上版本号、起点与客户账户、选了合同级声明后，载荷里的规则包、
-// 两种约定行与交付条件与记录所读一致，不多一格也不少一格。
+// Covers: 合同级声明没读到就留空由人选，不猜；说了不用做的，凭什么一并抄。
+test('基于此版本预填：合同级控制声明没读到留空，不用做的带上理由', () => {
+  equal(customerContractDraftFromRecord(contractRecord()).controlRequirement, '');
+  const waived = customerContractDraftFromRecord(contractRecord(), {
+    requirement: 'NOT_APPLICABLE',
+    notApplicableBasis: 'SYN-CLAUSE',
+  } as PreAcceptanceControlRecord);
+  equal(waived.controlRequirement, 'NOT_APPLICABLE');
+  equal(waived.controlNotApplicableBasis, 'SYN-CLAUSE');
+});
+
+// Covers: 票 party-commercial-uiux/14——还原是组载荷的反向：人补上版本号与起点后，载荷里的规则包、两种约定行与交付条件与记录所读
+// 一致，不多一格也不少一格。
 test('基于此版本预填：人补齐留空的格后，载荷里的正文与记录一致', () => {
-  const restored = customerContractDraftFromRecord(contractRecord());
-  const payload = payloadOf(
-    {
-      ...restored,
-      version: 'v4',
-      effectiveStartsAt: '2027-01-01T00:00',
-      customerAccount: 'SYN-ACCOUNT-02',
-      controlRequirement: 'REQUIRED',
-    },
-    'Asia/Shanghai',
-  );
+  const restored = customerContractDraftFromRecord(contractRecord({ customerAccountId: 'SYN-ACCOUNT-02' }), requiredControl);
+  const payload = payloadOf({ ...restored, version: 'v4', effectiveStartsAt: '2027-01-01T00:00' }, 'Asia/Shanghai');
+  equal(payload.customerContract!.contractContent.customerAccount, 'SYN-ACCOUNT-02');
   deepEqual(payload.references, { ACCEPTANCE_RULE_PACKAGE: 'SYN-RULEPKG-01' });
   deepEqual(payload.customerContract!.contractContent.bindings, [
     { chargeScope: 'SYN-CHARGE-PREPAID', policy: 'SYN-FIN-CONTROL-01' },
@@ -315,13 +336,13 @@ test('基于此版本预填：未登记正文时只抄对象标识、适用范�
 });
 
 // Covers: 票 party-commercial-uiux/14——读面上可缺的键缺席时不崩也不硬塞：没有交付条件即整节空草稿（不由 contentRegistered 推）；
-// 规则包缺席即空；登记了正文但零约定，照空草稿预开一行；约定行两格都缺或都在（不合「恰一」）时不替人选模式，也不抄值。
+// 规则包缺席即空；登记了正文但零约定，是上一版说了「没有约定」，照抄成零行；约定行两格都缺或都在（不合「恰一」）时不替人选模式，也不抄值。
 test('基于此版本预填：可缺的键缺席时不崩也不硬塞', () => {
   const bare = customerContractDraftFromRecord(
     contractRecord({ rulePackageId: undefined, bindings: [], deliveryConditions: undefined, declaredAt: undefined }),
   );
   equal(bare.rulePackage, '');
-  deepEqual(bare.bindings, [emptyBindingDraft()], '零约定照空草稿预开一行等人填');
+  deepEqual(bare.bindings, [], '上一版没有约定，照抄成零行');
   deepEqual(bare.deliveryConditions, emptyDeliveryConditionDraft(), '键缺席即这一版没有交付条件');
   equal('deliveryConditions' in payloadOf(bare).customerContract!, false, '空的一节不进载荷');
 

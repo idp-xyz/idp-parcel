@@ -69,10 +69,17 @@ type CommercialRegistry struct {
 	// ViewRevision：账户是合同规范化正文的一格，变了合同的内容摘要就变，修订已随版本那一段跟着变。
 	contractAccounts map[commercialVersionKey]CustomerAccountID
 	// rulePackageContracts 是接单规则包正文适用性绑定的客户合同，按规则包版本键存；没绑的不在表里，那一份是产品
-	// 默认。contractControlPolicies 是客户合同正文控制绑定指名的财务控制策略，按合同版本键存。两者都只进选法、不进
-	// ViewRevision，理由与 contractAccounts 相同：它们折在各自那一版的内容摘要里，变了摘要就变。
-	rulePackageContracts    map[commercialVersionKey]CommercialObjectID
-	contractControlPolicies map[commercialVersionKey][]CommercialObjectID
+	// 默认。contractControls 是客户合同对接受前财务控制的约定，按合同版本键存。两者都只进选法、不进 ViewRevision，
+	// 理由与 contractAccounts 相同：它们折在各自那一版的内容摘要里，变了摘要就变。
+	rulePackageContracts map[commercialVersionKey]CommercialObjectID
+	contractControls     map[commercialVersionKey]contractControl
+}
+
+// contractControl 是一版客户合同对接受前财务控制说的话：整份合同不做（合同级声明`不适用`），或按费用范围逐格
+// 约定用哪一份策略、哪一格不做。
+type contractControl struct {
+	notRequired bool
+	bindings    map[ChargeScopeReference]FinancialControlBinding
 }
 
 func NewCommercialRegistry() *CommercialRegistry {
@@ -82,8 +89,8 @@ func NewCommercialRegistry() *CommercialRegistry {
 		retirements:      make(map[commercialVersionKey]VersionRetirement),
 		contractAccounts: make(map[commercialVersionKey]CustomerAccountID),
 
-		rulePackageContracts:    make(map[commercialVersionKey]CommercialObjectID),
-		contractControlPolicies: make(map[commercialVersionKey][]CommercialObjectID),
+		rulePackageContracts: make(map[commercialVersionKey]CommercialObjectID),
+		contractControls:     make(map[commercialVersionKey]contractControl),
 	}
 }
 
@@ -101,20 +108,68 @@ func (registry *CommercialRegistry) RegisterAcceptanceRulePackageContract(versio
 	return nil
 }
 
-// RegisterCustomerContractControlPolicy 记下一版客户合同正文控制绑定指名的一份财务控制策略。合同按费用范围各绑
-// 一格，几格指名同一份时登一次就够，重复登记不重复计。
-func (registry *CommercialRegistry) RegisterCustomerContractControlPolicy(version CommercialVersion, policy CommercialObjectID) error {
-	if version.kind != CustomerContractObject || !policy.valid() {
+// RegisterCustomerContractControlBindings 记下一版客户合同正文按费用范围对财务控制的约定，供闭包按委托的费用范围
+// 取用哪一份策略。约定表过的是合同正文那同一道门：每格都声明过、同一范围只约定一次。
+func (registry *CommercialRegistry) RegisterCustomerContractControlBindings(version CommercialVersion, bindings []FinancialControlBinding) error {
+	if version.kind != CustomerContractObject {
+		return ErrInvalidCustomerContract
+	}
+	declared, err := declaredBindingsByScope(bindings)
+	if err != nil {
+		return err
+	}
+	key := versionKeyOf(version)
+	control := registry.contractControls[key]
+	control.bindings = declared
+	registry.contractControls[key] = control
+	return nil
+}
+
+// RegisterCustomerContractWithoutControl 记下一版客户合同声明整份不做接受前财务控制（合同级声明`不适用`）。凭什么
+// 不做留在声明上，由结算点读；选法只要知道这一户不必去找控制策略。
+func (registry *CommercialRegistry) RegisterCustomerContractWithoutControl(version CommercialVersion) error {
+	if version.kind != CustomerContractObject {
 		return ErrInvalidCustomerContract
 	}
 	key := versionKeyOf(version)
-	for _, named := range registry.contractControlPolicies[key] {
-		if named == policy {
-			return nil
+	control := registry.contractControls[key]
+	control.notRequired = true
+	registry.contractControls[key] = control
+	return nil
+}
+
+// contractWaivesControl 答一版客户合同是不是说了这个费用范围不做接受前财务控制：整份合同不做，或这个范围那一格
+// 写着不做。没约定的范围答 false——「合同没说」不是「合同说了不做」。
+func (registry *CommercialRegistry) contractWaivesControl(contract CommercialVersion, scope ChargeScopeReference) bool {
+	if contract.kind != CustomerContractObject {
+		return false
+	}
+	control := registry.contractControls[versionKeyOf(contract)]
+	return control.notRequired || control.bindings[scope].ExplicitlyInapplicable()
+}
+
+// contractNamedControls 交回一版客户合同为这个费用范围指名的财务控制策略，与「合同有没有按费用范围约定过」。约定过
+// 而没写到这个范围，交回空的一份与 true：没约定的范围不读作允许通过，也不拿别的范围那一份顶上。不给费用范围时
+// （键上没有结算三维）交回合同指名过的全部。
+func (registry *CommercialRegistry) contractNamedControls(contract CommercialVersion, scope ChargeScopeReference) ([]CommercialObjectID, bool) {
+	if contract.kind != CustomerContractObject {
+		return nil, false
+	}
+	bindings := registry.contractControls[versionKeyOf(contract)].bindings
+	if scope.valid() {
+		policy, applies := bindings[scope].Policy()
+		if !applies {
+			return nil, len(bindings) > 0
+		}
+		return []CommercialObjectID{policy}, true
+	}
+	var named []CommercialObjectID
+	for _, binding := range bindings {
+		if policy, applies := binding.Policy(); applies {
+			named = append(named, policy)
 		}
 	}
-	registry.contractControlPolicies[key] = append(registry.contractControlPolicies[key], policy)
-	return nil
+	return named, len(named) > 0
 }
 
 // RegisterCustomerContractAccount 记下一版客户合同正文指名的客户账户，供闭包按键上的客户账户收窄客户合同候选。

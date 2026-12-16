@@ -118,7 +118,11 @@ func buildManualReviewOrchestration(db *bentopg.DB) (shipmenthttp.ManualReviewCo
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: resolution key store: %w", err)
 	}
-	reviewRequests, err := psparty.NewOperatorManualReviewRequestSource(keys, systemClock{})
+	requests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: shipment requests: %w", err)
+	}
+	reviewRequests, err := psparty.NewOperatorManualReviewRequestSource(requests, keys, systemClock{})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: manual review request source: %w", err)
 	}
@@ -211,7 +215,11 @@ func buildRejectionOrchestration(db *bentopg.DB) (shipmenthttp.ActiveRejectionHa
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: resolution key store: %w", err)
 	}
-	rejectionRequests, err := psparty.NewOperatorActiveRejectionRequestSource(keys, systemClock{})
+	requests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: shipment requests: %w", err)
+	}
+	rejectionRequests, err := psparty.NewOperatorActiveRejectionRequestSource(requests, keys, systemClock{})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: active rejection request source: %w", err)
 	}

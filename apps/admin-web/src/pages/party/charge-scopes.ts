@@ -1,7 +1,7 @@
 // 费用范围在用清单。
 //
 // 费用范围没有自己的册，是写在四处的同一个字：客户合同按它约定接受前财务控制，控制策略按它列控制项，结算政策按它定怎么结，
-// 账户的解析键按它去找结算政策。四处要逐字相同才对得上，写错一个字不报错，只是接单时找不到依据——所以填的时候把别处已经在
+// 账户的接单依据按它去找结算政策。四处要逐字相同才对得上，写错一个字不报错，只是接单时找不到依据——所以填的时候把别处已经在
 // 用的列出来给人选。纯函数，node:test 直接跑。
 
 import type { CommercialPolicyListResponseBody, CustomerContractListResponseBody, ResolutionKeyListResponseBody } from './api';
@@ -33,8 +33,11 @@ export function chargeScopesInUse(sources: ChargeScopeSources): PickerOption[] {
   if (sources.settlementPolicies?.kind === 'SETTLEMENT_POLICY') {
     for (const policy of sources.settlementPolicies.policies) add(policy.chargeScope, '结算政策', policy.objectId);
   }
+  // 让位给新版的旧版不算在用；登好了还没到起用时间的算。
   for (const key of sources.resolutionKeys?.keys ?? []) {
-    if (key.settlement) add(key.settlement.chargeScope, '解析键', key.customerAccountId);
+    for (const version of key.versions) {
+      if (version.version >= key.currentVersion && version.settlement) add(version.settlement.chargeScope, '接单依据', key.customerAccountId);
+    }
   }
   return [...uses.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -48,9 +51,9 @@ export function chargeScopesInUse(sources: ChargeScopeSources): PickerOption[] {
 export function chargeScopeHint(value: string, options: readonly PickerOption[]): string {
   const typed = value.trim();
   if (typed !== '' && options.length > 0 && !options.some((option) => option.value === typed)) {
-    return '别处还没有用这个费用范围。客户合同、控制策略、结算政策与解析键要写同一个才对得上，先核对是不是写错了。';
+    return '别处还没有用这个费用范围。客户合同、控制策略、结算政策与接单依据要写同一个才对得上，先核对是不是写错了。';
   }
   return options.length > 0
-    ? '从已在用的里选，或写一个新的；客户合同、控制策略、结算政策与解析键要写同一个才对得上。'
-    : '客户合同、控制策略、结算政策与解析键要写同一个才对得上。';
+    ? '从已在用的里选，或写一个新的；客户合同、控制策略、结算政策与接单依据要写同一个才对得上。'
+    : '客户合同、控制策略、结算政策与接单依据要写同一个才对得上。';
 }

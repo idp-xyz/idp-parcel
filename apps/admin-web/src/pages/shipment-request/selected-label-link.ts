@@ -3,7 +3,7 @@ import type { RegistrationTarget } from '../../components/registration';
 import { entryLinkHash } from '../../templates/entry-link';
 import type { ProductChannelMappingRecord } from '../party/api';
 
-// 运单详情上的「出面单」：去面单交易页经办签「建立（按映射择优）」那一口，带上这一票还在走的各件、客户账户解析键上的商业范围，
+// 运单详情上的「出面单」：去面单交易页经办签「建立（按映射择优）」那一口，带上这一票还在走的各件、客户账户接单依据上的商业范围，
 // 与申报的服务产品。服务产品不是那一口的格：到了那一页按它去读此刻生效的产品—渠道映射，一份就填上，几份就把映射那一格换成
 // 下拉让人挑，一份都没有就说一句。交易标识不带，由那一口按自己的前缀起。
 //

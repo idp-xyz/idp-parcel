@@ -166,9 +166,8 @@ func registerSelfServiceKey(t *testing.T, db *bentopg.DB) {
 	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
 		outcome, err := keys.RegisterResolutionKey(txCtx, pspartycommercial.ResolutionKeyRow{
 			TenantID: "SYN-TENANT-01", CustomerAccountID: "SYN-ACCOUNT-01", Scope: "SYN-SCOPE-01", LegalEntity: "SYN-LE-01",
-			AnchorPolicy: "SYN-ANCHOR-POLICY-01", AnchorAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
-			RequiredBases: []string{"ACCEPTANCE_RULE_PACKAGE"},
-		})
+			AnchorPolicy: pspartycommercial.SubmissionOccurrenceAnchorPolicy, RequiredBases: []string{"ACCEPTANCE_RULE_PACKAGE"},
+		}, pspartycommercial.ResolutionKeyRevision{})
 		if err == nil && outcome != pspartycommercial.ResolutionKeySaved {
 			err = errors.New("resolution key: " + outcome.String())
 		}

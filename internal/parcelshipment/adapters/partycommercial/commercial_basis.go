@@ -21,7 +21,7 @@ const (
 	reasonAsOfPoliciesUnreadable    = "PC-ASOF_POLICIES_UNREADABLE"
 	reasonPendingRoutingUnreadable  = "PC-PENDING_ROUTING_UNREADABLE"
 	reasonResolutionContentConflict = "PC-RESOLUTION_CONTENT_CONFLICT"
-	// 接受这一次要用来源发生时间当选择锚点，时刻为零不能退回账户行上的登记时刻。
+	// 选择锚点与口径的版本都按来源发生时间找，时刻为零就找不了，不拿别的时刻顶。
 	reasonAcceptanceOccurredAtNotConfigured = "ACCEPTANCE_OCCURRED_AT_NOT_CONFIGURED"
 )
 
@@ -29,9 +29,9 @@ const (
 //
 // 范围、法人候选、锚点策略与必需依据种类全是实例半边（试点参数）：没有租户时谁也说不出
 // 这份委托该在哪个商业范围下解析。nil 或第二个返回值为 false 都是「显式未配置」，本适配器
-// 据以交回`解析未决`——停下，不代拟一个范围。
+// 据以交回`解析未决`——停下，不代拟一个范围。submittedAt 是这一版提交的来源发生时间：折出的键拿它当选择锚点的时刻。
 type ResolutionKeySource interface {
-	FormResolutionKey(ctx context.Context, query psports.CommercialBasisQuery) (pcdomain.ClosureResolutionKey, bool, error)
+	FormResolutionKey(ctx context.Context, query psports.CommercialBasisQuery, submittedAt time.Time) (pcdomain.ClosureResolutionKey, bool, error)
 }
 
 // CommercialBasisAdapter 把 parcel-shipment 的商业依据端口接到 party-commercial 的应用
@@ -64,8 +64,7 @@ type CommercialBasisAdapterDeps struct {
 	Rules  pcports.AcceptanceRulePackageContentView
 	Keys   ResolutionKeySource
 	Values AsOfValueSource
-	// Requests 只在委托接受固定解析时用来读这一版提交的来源发生时间。不接时那一次停在未配置，
-	// 不拿账户行上的登记时刻顶。
+	// Requests 读这一版提交的来源发生时间。不接时解析停在未配置，不拿系统时钟顶。
 	Requests shipmentRequestFinder
 }
 
@@ -97,28 +96,21 @@ func (adapter *CommercialBasisAdapter) ResolveCommercialBasis(
 	if adapter.keys == nil {
 		return undeterminedResolution(reasonKeyNotConfigured)
 	}
-	key, formed, err := adapter.keys.FormResolutionKey(ctx, query)
+	// 已经固定进册的解析按标识读回，不在这里重选。新的一次解析按该版提交的来源发生时间找口径的版本、选各依据的版本，
+	// 不拿系统时钟顶：同一版提交隔多久重解，用的都是同一个时刻。
+	occurredAt, configured, err := acceptanceOccurredAt(ctx, adapter.requests, query)
+	if err != nil {
+		return psports.CommercialBasisResolution{}, err
+	}
+	if !configured {
+		return undeterminedResolution(reasonAcceptanceOccurredAtNotConfigured)
+	}
+	key, formed, err := adapter.keys.FormResolutionKey(ctx, query, occurredAt)
 	if err != nil {
 		return psports.CommercialBasisResolution{}, fmt.Errorf("form resolution key: %w", err)
 	}
 	if !formed {
 		return undeterminedResolution(reasonKeyNotConfigured)
-	}
-	// 已经固定进册的解析按标识读回，不在这里重选。这一次接受才用该版提交的来源发生时间当选择锚点：
-	// 策略版本仍是账户行上的那一版，时刻不用那一行登记的，也不拿系统时钟顶。旧解析因此不改口。
-	if query.AcceptanceFix {
-		occurredAt, configured, err := acceptanceOccurredAt(ctx, adapter.requests, query)
-		if err != nil {
-			return psports.CommercialBasisResolution{}, err
-		}
-		if !configured {
-			return undeterminedResolution(reasonAcceptanceOccurredAtNotConfigured)
-		}
-		anchor, err := pcdomain.NewSelectionAnchor(occurredAt, key.Anchor.PolicyVersion())
-		if err != nil {
-			return psports.CommercialBasisResolution{}, fmt.Errorf("acceptance selection anchor: %w", err)
-		}
-		key.Anchor = anchor
 	}
 
 	answer, err := adapter.resolve.Handle(ctx, pcapplication.ResolveCommercialBasisCommand{Key: key})
@@ -128,8 +120,7 @@ func (adapter *CommercialBasisAdapter) ResolveCommercialBasis(
 	return adapter.answeredResolution(ctx, answer)
 }
 
-// acceptanceOccurredAt 取这一版来源提交的发生时间。读不到、版本不在这份委托上、或时刻为零，都是未配置：
-// 不退回账户行上的登记时刻。读委托失败是依赖故障，与未配置分开。
+// acceptanceOccurredAt 取这一版来源提交的发生时间。读不到、版本不在这份委托上、或时刻为零，都是未配置。读委托失败是依赖故障，与未配置分开。
 func acceptanceOccurredAt(
 	ctx context.Context,
 	requests shipmentRequestFinder,

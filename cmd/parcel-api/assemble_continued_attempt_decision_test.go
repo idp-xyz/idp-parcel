@@ -108,6 +108,8 @@ func TestTheProductionContinuedAttemptAssemblyAsksAtTheProductLevel(t *testing.T
 		t.Fatalf("装配关闭 / 重开编排：%v", err)
 	}
 	identity, parcel := continuedAttemptIdentity(t, "SYN-PARCEL-CA-PRODUCT-LEVEL")
+	// 账户的解析键按版本登，用哪一版要看委托自己，所以这里得真有一票委托。
+	seedSubmittedShipmentRequest(t, db, identity)
 
 	keys, err := pspostgres.NewCommercialResolutionKeyStore(db)
 	if err != nil {
@@ -117,9 +119,8 @@ func TestTheProductionContinuedAttemptAssemblyAsksAtTheProductLevel(t *testing.T
 		outcome, err := keys.RegisterResolutionKey(txCtx, psparty.ResolutionKeyRow{
 			TenantID: identity.TenantID().String(), CustomerAccountID: identity.CustomerAccountID().String(),
 			Scope: synContinuedAttemptScope, LegalEntity: synContinuedAttemptLegalEntity,
-			AnchorPolicy: "SYN-ANCHOR-POLICY-CA", AnchorAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
-			RequiredBases: []string{"ACCEPTANCE_RULE_PACKAGE"},
-		})
+			AnchorPolicy: psparty.SubmissionOccurrenceAnchorPolicy, RequiredBases: []string{"ACCEPTANCE_RULE_PACKAGE"},
+		}, psparty.ResolutionKeyRevision{})
 		if err == nil && outcome != psparty.ResolutionKeySaved {
 			err = errors.New("resolution key: " + outcome.String())
 		}

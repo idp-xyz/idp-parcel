@@ -34,6 +34,26 @@ func TestAnAcceptedRequestDetailCarriesItsResolutionScopeAndDeliveryPlace(t *tes
 	}
 }
 
+// 账户后来换了口径，已接受委托的详情仍显接受时那一版的范围：那份闭包、对它的授权判断都按那一版。新版的起用时刻排得比这票
+// 提交还早也一样。
+func TestAnAcceptedRequestDetailKeepsTheScopeItWasAcceptedUnder(t *testing.T) {
+	pool := pgtest.Pool(t)
+	views, repository, transactor := newShipmentRequestViewsOn(t, pool)
+	acceptedRequestWithDeliveryPlaceChain(t, repository, transactor, "req-key-1", "request-1")
+	registerResolutionKeyScope(t, pool, "tenant-1", "customer-1", "scope-1")
+	registerResolutionKeyRevision(t, pool, "tenant-1", "customer-1", "scope-2",
+		pspartycommercial.ResolutionKeyRevision{BaseVersion: 1, EffectiveFrom: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)})
+
+	detail, found, err := views.FindVisibleByID(t.Context(), viewScope(t, "tenant-1", "customer-1"),
+		mustBuild(t, domain.NewShipmentRequestID, "request-1"))
+	if err != nil || !found {
+		t.Fatalf("查阅详情：found=%v err=%v", found, err)
+	}
+	if detail.CommercialScope != "scope-1" {
+		t.Fatalf("详情上的范围 = %q, want 接受时那一版的 scope-1", detail.CommercialScope)
+	}
+}
+
 func TestADeliveryPlaceOnTheDetailFollowsTheAdoptedRevision(t *testing.T) {
 	views, repository, transactor := newShipmentRequestViews(t)
 	acceptedRequestWithDeliveryPlaceChain(t, repository, transactor, "req-key-1", "request-1", [2]string{"dp-ver-1", ""})
@@ -76,6 +96,13 @@ func TestAMerelySubmittedRequestDetailCarriesNoReferences(t *testing.T) {
 
 func registerResolutionKeyScope(t *testing.T, pool *pgxpool.Pool, tenant, customer, scope string) {
 	t.Helper()
+	registerResolutionKeyRevision(t, pool, tenant, customer, scope, pspartycommercial.ResolutionKeyRevision{})
+}
+
+func registerResolutionKeyRevision(
+	t *testing.T, pool *pgxpool.Pool, tenant, customer, scope string, revision pspartycommercial.ResolutionKeyRevision,
+) {
+	t.Helper()
 	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
 	if err != nil {
 		t.Fatalf("构造框架 DB：%v", err)
@@ -84,14 +111,15 @@ func registerResolutionKeyScope(t *testing.T, pool *pgxpool.Pool, tenant, custom
 	if err != nil {
 		t.Fatalf("构造解析键持久化面：%v", err)
 	}
+	var outcome pspartycommercial.ResolutionKeySaveOutcome
 	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
-		_, err := store.RegisterResolutionKey(txCtx, pspartycommercial.ResolutionKeyRow{
+		var err error
+		outcome, err = store.RegisterResolutionKey(txCtx, pspartycommercial.ResolutionKeyRow{
 			TenantID: tenant, CustomerAccountID: customer, Scope: scope, LegalEntity: "legal-1",
-			AnchorPolicy: "anchor-policy/v1", AnchorAt: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
-			RequiredBases: []string{"CUSTOMER_CONTRACT"},
-		})
+			AnchorPolicy: "anchor-policy/v1", RequiredBases: []string{"CUSTOMER_CONTRACT"},
+		}, revision)
 		return err
-	}); err != nil {
-		t.Fatalf("登记解析键：%v", err)
+	}); err != nil || outcome != pspartycommercial.ResolutionKeySaved {
+		t.Fatalf("登记解析键：outcome=%s err=%v", outcome, err)
 	}
 }

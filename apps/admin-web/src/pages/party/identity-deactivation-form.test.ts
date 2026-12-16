@@ -172,10 +172,10 @@ test('认领的路径表', () => {
 test('停用确认框复述种类、名称与标识、本地与 UTC 两份时点、来源单据与版本号，并说清不能撤回', () => {
   const draft = { kind: 'LEGAL_ENTITY', id: 'SYN-LE-01', revision: '2', basis: 'SYN-DEREG-01', at: '2026-11-01T09:30' };
   const confirmation = deactivationConfirmation(draft, 'Asia/Shanghai', '合成运营方一号（演示） · SYN-LE-01 · 已生效');
-  equal(confirmation.title, '停用这个责任法人？');
+  equal(confirmation.title, '停用这个公司主体？');
   equal(confirmation.message.includes('不能撤回'), true);
   deepEqual(confirmation.facts, [
-    { label: '身份种类', value: '责任法人' },
+    { label: '身份种类', value: '公司主体' },
     { label: '身份', value: '合成运营方一号（演示） · SYN-LE-01 · 已生效' },
     { label: '停用时点', value: '2026-11-01 09:30:00 UTC+8（UTC 2026-11-01T01:30:00Z）' },
     { label: '停用来源单据', value: 'SYN-DEREG-01' },

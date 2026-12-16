@@ -15,15 +15,18 @@ import (
 )
 
 type keySourceDouble struct {
-	key    pcdomain.ClosureResolutionKey
-	formed bool
-	err    error
+	key         pcdomain.ClosureResolutionKey
+	formed      bool
+	err         error
+	submittedAt time.Time
 }
 
 func (double *keySourceDouble) FormResolutionKey(
 	_ context.Context,
 	_ psports.CommercialBasisQuery,
+	submittedAt time.Time,
 ) (pcdomain.ClosureResolutionKey, bool, error) {
+	double.submittedAt = submittedAt
 	return double.key, double.formed, double.err
 }
 
@@ -136,6 +139,7 @@ func newBasisFixture(t *testing.T, withContract bool) *basisFixture {
 		Contents:     fixture.contents,
 		Keys:         fixture.keys,
 		Values:       fixture.values,
+		Requests:     requestOccurredAt(t, "tenant-1", "customer-1", "source-a", "key-1", "request-1", "version-1", anchorAt),
 	})
 	return fixture
 }

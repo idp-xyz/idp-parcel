@@ -37,7 +37,9 @@ import {
   type PartyContractsView,
 } from './party-contracts-address';
 import { ResolutionKeyForm } from './ResolutionKeyForm';
-import { requiredBasesText, resolutionKeyCreditText, resolutionKeySettlementText } from './resolution-key-form';
+import { ResolutionKeysWorkbench } from './ResolutionKeysWorkbench';
+import { currentResolutionKey } from './resolution-key-form';
+import { contractVersionKey, controlPolicyTexts, declaredControls, rulePackageTexts } from './contract-candidates';
 import { versionHistoryOf } from './version-history';
 import { customerContractDraftFromRecord } from './customer-contract-form';
 import { KeepAliveTabs, KeepAliveTabsContent } from './keep-alive-tabs';
@@ -50,7 +52,8 @@ import {
   type VersionStatusFilter,
 } from './version-groups';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
-import { RefLink } from './RefLink';
+import { RefLink, useCommercialNameDirectory, useNameDirectory } from './RefLink';
+import { emptyNameDirectory, type NameDirectory } from './ref-links';
 import { loadCustomerAccountSuggestions } from './reference-inputs';
 import { useLoaded } from './PublicationFormFields';
 import { StatusPill } from '../../components/StatusPill';
@@ -58,16 +61,18 @@ import { DeliveryConditionsCell } from './DeliveryConditionsCell';
 import { detailColumnsOf, sellPriceListColumn } from './contract-sell-price-columns';
 import { catalogueViewState, formatInstant } from '../catalogue-view';
 import {
+  commercialPolicyLoaders,
   listBusinessParties,
   listCustomerAccounts,
   listCustomerContracts,
-  listGroupLegalEntities,
   listResolutionKeys,
   type CustomerAccountRecord,
   type CustomerContractListResponseBody,
   type CustomerContractRecord,
-  type ResolutionKeyRecord,
+  type PreAcceptanceControlRecord,
+  type ResolutionKeyListResponseBody,
 } from './api';
+import type { ApiResult } from '../catalogue-api';
 import { labelOf, partyNameUnknownNote, registrationTitles } from './presentation';
 import { versionPeriodText, versionStanding } from './version-period';
 import { SigningEvidenceSection } from './SigningEvidenceSection';
@@ -92,16 +97,24 @@ const info = moduleInfoById['party-contracts'];
 // 合同读面带出正文里指名的货主客户账户（customerAccountId）；责任法人合同自己没有，随接单规则包（规则包行上有）。账户的客户
 // 名称取自客户账户册的第一页，读不到就只显账户标识，不猜名字。账户册自己在本页「客户账户」签。
 // 正文登记了而不指名规则包是多产品合同的常态（ADR-0376 决定三）：规则包随服务产品选，不是缺项。写成「—」或空白会读成漏登。
-const unnamedRulePackage = '不指名（规则包随服务产品选）';
+const unnamedRulePackage = '没有指定，按服务产品选';
 
 function rulePackageFactOf(record: CustomerContractRecord): string {
   if (record.rulePackageId) return record.rulePackageId;
   return record.contentRegistered ? unnamedRulePackage : '';
 }
 
-// 主列只留运营要看的：合同与版本、客户、状态、规则与约定、有效期；适用范围、各标识进右栏详情的「技术详情」。
+/** 列里要用的各种叫法：范围与产品的名称，控制策略与规则包拿自己的正文说的那一句，以及每版合同整份要不要做财务控制。 */
+interface ContractWords {
+  names: NameDirectory;
+  controls: ReadonlyMap<string, PreAcceptanceControlRecord>;
+  controlPolicies: ReadonlyMap<string, string>;
+  rulePackages: ReadonlyMap<string, string>;
+}
+
+// 主列只留运营要看的：合同与版本、客户、状态、规则与约定、有效期；各标识进右栏详情的「技术详情」。
 // 右栏打开时收起次要列（hideWhenDetailOpen），窄栏里仍读得清主身份与状态。
-const columns: WorkbenchColumn<CustomerContractRecord>[] = [
+const contractColumnsOf = ({ names, controls, controlPolicies, rulePackages }: ContractWords): WorkbenchColumn<CustomerContractRecord>[] => [
   {
     key: 'contract',
     header: '合同',
@@ -118,6 +131,12 @@ const columns: WorkbenchColumn<CustomerContractRecord>[] = [
     render: (row) => <StatusPill code={versionStanding(row)} />,
   },
   {
+    key: 'scope',
+    header: '适用范围',
+    detailOnly: true,
+    render: (row) => <span title={row.scope}>{names.scopes.get(row.scope) ?? row.scope}</span>,
+  },
+  {
     key: 'signing-evidence',
     header: '签署证据',
     render: (row) => signingEvidenceColumnText(row.signingEvidenceRegistered),
@@ -129,7 +148,7 @@ const columns: WorkbenchColumn<CustomerContractRecord>[] = [
     render: (row) =>
       row.contentRegistered ? (
         row.rulePackageId ? (
-          <RefLink kind="rule-package" id={row.rulePackageId} />
+          <RefLink kind="rule-package" id={row.rulePackageId} name={rulePackages.get(row.rulePackageId)} />
         ) : (
           <span className="font-sans text-idpxyz-textMuted">{unnamedRulePackage}</span>
         )
@@ -138,10 +157,24 @@ const columns: WorkbenchColumn<CustomerContractRecord>[] = [
       ),
   },
   {
-    key: 'bindings',
+    // 目录表里只说怎么做；按哪个费用范围、用的哪一份策略在详情里写全。
+    key: 'bindings-summary',
     header: '接单前财务控制',
     hideWhenDetailOpen: true,
-    render: (row) => <ControlBindings row={row} />,
+    tableOnly: true,
+    render: (row) => (
+      <div className="min-w-32">
+        <ControlBindings row={row} control={controls.get(contractVersionKey(row.objectId, row.version))} controlPolicies={controlPolicies} brief />
+      </div>
+    ),
+  },
+  {
+    key: 'bindings',
+    header: '接单前财务控制',
+    detailOnly: true,
+    render: (row) => (
+      <ControlBindings row={row} control={controls.get(contractVersionKey(row.objectId, row.version))} controlPolicies={controlPolicies} />
+    ),
   },
   sellPriceListColumn,
   {
@@ -149,7 +182,7 @@ const columns: WorkbenchColumn<CustomerContractRecord>[] = [
     key: 'delivery-conditions',
     header: '交付条件',
     hideWhenDetailOpen: true,
-    render: (row) => <DeliveryConditionsCell conditions={row.deliveryConditions} />,
+    render: (row) => <DeliveryConditionsCell conditions={row.deliveryConditions} absentNote="按产品上的交付条件办" />,
   },
   {
     key: 'effective',
@@ -172,28 +205,46 @@ const contractFacts = (row: CustomerContractRecord): VersionFacts => ({
   effectiveStartsAt: row.effectiveStartsAt,
 });
 
-// 零绑定有两种，说法必须分开：没有正文行是「正文未登记」（去登记正文），有正文行
-// 而零子行是「已登记，未作约定」（无事可做，且该范围答「不存在」而不是「不适用」）。
-// 服务端为此专门给了 contentRegistered，页面照它分，不看数组长度。
-function ControlBindings({ row }: { row: CustomerContractRecord }) {
+// 零绑定有两种，说法必须分开：没有正文行是「正文未登记」（去登记正文），有正文行而零子行是合同没按费用范围约定，接单时按适用
+// 范围去找控制策略。服务端为此专门给了 contentRegistered，页面照它分，不看数组长度。整份合同声明不用做的先说：那时没有约定行，
+// 照零绑定念会说成「按适用范围找」。
+function ControlBindings({
+  row,
+  control,
+  controlPolicies,
+  brief = false,
+}: {
+  row: CustomerContractRecord;
+  control?: PreAcceptanceControlRecord;
+  controlPolicies: ReadonlyMap<string, string>;
+  brief?: boolean;
+}) {
   if (!row.contentRegistered) {
     return <span className="text-idpxyz-textMuted">正文未登记</span>;
   }
+  if (control?.requirement === 'NOT_APPLICABLE') {
+    return <span>不用做{control.notApplicableBasis ? `（${control.notApplicableBasis}）` : ''}</span>;
+  }
   if (row.bindings.length === 0) {
-    return <span className="text-idpxyz-textMuted">未对任何费用范围作约定</span>;
+    return <span className="text-idpxyz-textMuted">没有约定，按适用范围找控制策略</span>;
+  }
+  if (brief) {
+    const said = row.bindings.map((binding) =>
+      binding.policyId ? (controlPolicies.get(binding.policyId) ?? binding.policyId) : `不做（${binding.inapplicabilityBasis}）`,
+    );
+    return <span>{[...new Set(said)].join('；')}</span>;
   }
   return (
-    <ul className="space-y-0.5">
+    <ul className="space-y-1">
       {row.bindings.map((binding) => (
         <li key={binding.chargeScope} className="type-body leading-4">
-          <span className="font-mono text-idpxyz-text">{binding.chargeScope}</span>
-          <span className="text-idpxyz-textMuted"> · </span>
+          <p className="text-idpxyz-textMuted">
+            费用范围 <span className="font-mono text-idpxyz-text">{binding.chargeScope}</span>
+          </p>
           {binding.policyId ? (
-            <RefLink kind="financial-control-policy" id={binding.policyId} />
+            <RefLink kind="financial-control-policy" id={binding.policyId} name={controlPolicies.get(binding.policyId)} />
           ) : (
-            <span className="text-idpxyz-textMuted">
-              不适用（{binding.inapplicabilityBasis}）
-            </span>
+            <span className="text-idpxyz-textMuted">不做控制（{binding.inapplicabilityBasis}）</span>
           )}
         </li>
       ))}
@@ -229,6 +280,20 @@ function customerAccountColumn(names: ReadonlyMap<string, string>): WorkbenchCol
 /** 目录表与详情共用的列：合同列之后插客户列（账户标识旁的客户名称取账户册的第一页，读不到就没有名称）。 */
 function useContractColumns(): WorkbenchColumn<CustomerContractRecord>[] {
   const accountsAnswer = useLoaded(loadCustomerAccountSuggestions);
+  const controls = useLoaded(commercialPolicyLoaders.PRE_ACCEPTANCE_CONTROL);
+  const controlPolicies = useLoaded(commercialPolicyLoaders.PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY);
+  const rulePackages = useLoaded(commercialPolicyLoaders.ACCEPTANCE_RULE_PACKAGE);
+  const names = useCommercialNameDirectory();
+  const columns = useMemo(
+    () =>
+      contractColumnsOf({
+        names,
+        controls: declaredControls(controls?.kind === 'outcome' ? controls.body : undefined),
+        controlPolicies: controlPolicyTexts(controlPolicies?.kind === 'outcome' ? controlPolicies.body : undefined),
+        rulePackages: rulePackageTexts(rulePackages?.kind === 'outcome' ? rulePackages.body : undefined, names),
+      }),
+    [names, controls, controlPolicies, rulePackages],
+  );
   const accountNames = new Map(
     accountsAnswer?.kind === 'outcome'
       ? accountsAnswer.body.accounts.flatMap((account) =>
@@ -451,8 +516,33 @@ function CustomerContractsWorkbench({
 // 客户账户册的列，与法人册同形：账户钉在一个客户参与方身份上，名称从参与方册转写；
 // 停用两件（时点 + 依据）与状态同格——停用签的快照每项必填 basis，读面若只显时点，
 // 写进去的依据就无处可见，停用签也就不能按「写签跟着读签走」落在这一页。
-/** 客户账户表的列；登记时间下面一行是登记这一笔的人，姓名表由表所在的组件读了传进来。 */
-const accountColumnsOf = (operatorNames: OperatorNames): ListColumn<CustomerAccountRecord>[] => [
+/**
+ * 「签约公司」一格：取这个账户在用的那一版接单依据上的公司主体——哪家公司接这个账户的委托，登记在那里，账户册自己没有。那一册没读到
+ * 与账户没登是两回事，分开说。
+ */
+function ContractingEntity({
+  accountId,
+  keys,
+  directory,
+}: {
+  accountId: string;
+  keys: ApiResult<ResolutionKeyListResponseBody> | null;
+  directory: NameDirectory;
+}) {
+  if (keys === null) return <span className="text-idpxyz-textMuted">…</span>;
+  if (keys.kind !== 'outcome') return <span className="text-idpxyz-textMuted">接单依据读不到</span>;
+  const record = keys.body.keys.find((candidate) => candidate.customerAccountId === accountId);
+  const current = record ? currentResolutionKey(record) : null;
+  if (current === null) return <span className="text-idpxyz-textMuted">还没登接单依据，接不了单</span>;
+  return <RefLink kind="legal-entity" id={current.legalEntity} directory={directory} />;
+}
+
+/** 客户账户表的列；登记时间下面一行是登记这一笔的人。姓名表、接单依据与名称由表所在的组件读了传进来。 */
+const accountColumnsOf = (
+  operatorNames: OperatorNames,
+  keys: ApiResult<ResolutionKeyListResponseBody> | null,
+  directory: NameDirectory = emptyNameDirectory,
+): ListColumn<CustomerAccountRecord>[] => [
   {
     id: 'customer-party',
     header: '客户',
@@ -474,6 +564,11 @@ const accountColumnsOf = (operatorNames: OperatorNames): ListColumn<CustomerAcco
     header: '账户编码',
     className: 'font-mono type-body leading-4',
     render: (row) => row.accountId,
+  },
+  {
+    id: 'contracting-entity',
+    header: '签约公司',
+    render: (row) => <ContractingEntity accountId={row.accountId} keys={keys} directory={directory} />,
   },
   {
     id: 'status',
@@ -530,7 +625,9 @@ const accountColumnsOf = (operatorNames: OperatorNames): ListColumn<CustomerAcco
  */
 function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContractsView) => void }) {
   const operatorNames = useOperatorNames();
-  const accountColumns = useMemo(() => accountColumnsOf(operatorNames), [operatorNames]);
+  const keys = useRegisterList(listResolutionKeys).answer;
+  const directory = useNameDirectory();
+  const accountColumns = useMemo(() => accountColumnsOf(operatorNames, keys, directory), [operatorNames, keys, directory]);
   const mayWrite = useMayWriteRegistry();
   const [search, setSearch] = useAddressKeyword();
   const conditions = { q: useSettledKeyword(search) };
@@ -540,7 +637,7 @@ function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContrac
   return (
     <ListPageTemplate<CustomerAccountRecord>
       title="客户账户"
-      description="每个客户账户属于哪家客户、什么时候生效；运单、合同与对账都挂在账户上"
+      description="每个客户账户属于哪家客户、和我们哪家公司签约、什么时候生效；运单、合同与对账都挂在账户上"
       search={{
         value: search,
         onChange: setSearch,
@@ -570,112 +667,20 @@ function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContrac
   );
 }
 
-/**
- * 解析键：每个客户账户一行，说接单时按哪个范围、哪个责任法人、哪个时点、要哪几种商业依据去解析。行存在委托那一侧，登记口挂在商业
- * 这一侧；一行登下就不改，所以这一签只列、不编辑。读口不分页（行数随账户数），检索在本地对整本做。账户与法人的名称从各自的册转写，
- * 转不出就只显编号。
- */
-function ResolutionKeysTable({ onOpenView }: { onOpenView: (view: PartyContractsView) => void }) {
-  const mayWrite = useMayWriteRegistry();
-  const [search, setSearch] = useAddressKeyword();
-  const { answer, retry } = useRegisterList(listResolutionKeys);
-  const accounts = useRegisterList(listCustomerAccounts).answer;
-  const entities = useRegisterList(listGroupLegalEntities).answer;
-  const accountNames = new Map(
-    accounts?.kind === 'outcome'
-      ? accounts.body.accounts.filter((row) => row.customerPartyNameKnown).map((row) => [row.accountId, row.customerPartyName ?? ''])
-      : [],
-  );
-  const entityNames = new Map(
-    entities?.kind === 'outcome'
-      ? entities.body.entities.filter((row) => row.partyNameKnown).map((row) => [row.legalEntityId, row.partyName ?? ''])
-      : [],
-  );
-  const keys = answer?.kind === 'outcome' ? answer.body.keys : [];
-  const needle = search.trim().toLowerCase();
-  const rows = needle
-    ? keys.filter((key) =>
-        [key.customerAccountId, accountNames.get(key.customerAccountId) ?? '', key.legalEntity, entityNames.get(key.legalEntity) ?? '', key.scope]
-          .some((text) => text.toLowerCase().includes(needle)),
-      )
-    : keys;
-  const named = (name: string | undefined, id: string) => (
-    <div className="min-w-36">
-      {name ? <p className="font-medium text-idpxyz-text">{name}</p> : null}
-      <p className="mt-0.5 font-mono type-body leading-4 text-idpxyz-textMuted">{id}</p>
-    </div>
-  );
-  const columns: ListColumn<ResolutionKeyRecord>[] = [
-    { id: 'account', header: '客户账户', render: (row) => named(accountNames.get(row.customerAccountId), row.customerAccountId) },
-    { id: 'scope', header: '商业范围', className: 'font-mono type-body leading-4', render: (row) => row.scope },
-    { id: 'legal-entity', header: '责任法人', render: (row) => named(entityNames.get(row.legalEntity), row.legalEntity) },
-    {
-      id: 'anchor',
-      header: '选择锚点',
-      className: 'min-w-44 font-mono type-body leading-4',
-      render: (row) => (
-        <div>
-          <p>{row.anchorPolicyVersion}</p>
-          <p className="mt-0.5 text-idpxyz-textMuted">{formatInstant(row.anchorAt)}</p>
-        </div>
-      ),
-    },
-    { id: 'bases', header: '必需依据', className: 'min-w-48', render: (row) => requiredBasesText(row.requiredBases) },
-    {
-      id: 'settlement-credit',
-      header: '结算 / 信用',
-      className: 'min-w-44 font-mono type-body leading-4',
-      render: (row) => (
-        <div>
-          <p>{resolutionKeySettlementText(row)}</p>
-          <p className="mt-0.5 text-idpxyz-textMuted">{resolutionKeyCreditText(row)}</p>
-        </div>
-      ),
-    },
-    {
-      id: 'registered-at',
-      header: '登记时间',
-      className: 'min-w-44 font-mono type-body leading-4',
-      render: (row) => formatInstant(row.registeredAt),
-    },
-  ];
-
-  return (
-    <ListPageTemplate<ResolutionKeyRecord>
-      title="解析键"
-      description="每个客户账户接单时按哪个范围、哪个责任法人、哪个时点、要哪几种商业依据去解析；一行登下就不改"
-      search={{ value: search, onChange: setSearch, placeholder: '搜索客户、账户编码或法人' }}
-      filterSummary={answer?.kind === 'outcome' ? `共 ${keys.length} 个账户登了解析键` : undefined}
-      headerActions={
-        mayWrite ? (
-          <Button variant="default" className={primaryActionClass} onClick={() => onOpenView('register-key')}>
-            登记解析键
-          </Button>
-        ) : undefined
-      }
-      columns={columns}
-      rows={rows}
-      rowKey={(row) => row.customerAccountId}
-      emptyRowsNote="当前检索条件下没有匹配的解析键"
-      viewState={catalogueViewState(answer, keys.length, retry, {
-        module: info,
-        endpoint: 'GET /commercial-resolution-keys',
-        emptyTitle: '还没有给任何客户账户登解析键',
-        emptyDescription: `没登解析键的账户，接单停在「商业解析键未配置」。${entryHint(mayWrite, '用页头的「登记解析键」登第一个。')}`,
-        narrowed: needle !== '',
-      })}
-    />
-  );
+/** 发新版本的起点：上一版的合同行，连同它的合同级财务控制声明；那一条没读到时不带。 */
+interface ContractRevision {
+  record: CustomerContractRecord;
+  control?: PreAcceptanceControlRecord;
 }
 
 const viewTitles: Record<PartyContractsRegisterView, { title: string; subtitle: string }> = {
-  'publish-contract': { title: '签订合同', subtitle: '客户、接单规则、财务控制约定与交付条件；表单 → 预览 → 存为待批准 → 批准 → 发布' },
-  register: { title: registrationTitles['customer-account'], subtitle: '账户钉在一个客户参与方身份上，名称从往来单位转写' },
-  'register-key': { title: '登记解析键', subtitle: '这个客户账户接单时按哪个范围、法人、时点与哪几种依据解析；一个账户一行，登下不改' },
+  'publish-contract': { title: '签订合同', subtitle: '客户、接单规则、财务控制、销售价格与交付条件；填好 → 预览 → 存为待批准 → 批准 → 发布' },
+  register: { title: registrationTitles['customer-account'], subtitle: '客户在我们这里下单、结算用的账号；客户名称取自往来单位' },
+  'register-key': { title: '登记接单依据', subtitle: '接这个客户账户的委托时，按哪家公司主体、哪个范围、哪几种依据去找合同和规则' },
 };
 
 /**
- * 客户与合同（party-commercial）：合同版本册、货主客户账户册与解析键三本列表分签，外加「签订合同」「新增客户账户」「登记解析键」
+ * 客户与合同（party-commercial）：合同版本册、货主客户账户册与接单依据三本列表分签，外加「签订合同」「新增客户账户」「登记接单依据」
  * 三个登记视图。
  *
  * 两册同页分签而不并表：合同是商业版本（草稿→发布→退役），账户是参与方身份（登记→生效→停用），两套状态代数并进一张表，
@@ -734,6 +739,8 @@ export function PartyContractsPage() {
   const retryAccounts = accountsList.retry;
   const retryKeys = useRegisterList(listResolutionKeys).retry;
   const [keyFormUnsaved, setKeyFormUnsaved] = useState(false);
+  // 从「接单依据」列表某一户的「修改」进登记视图时记下是哪一户；从页头的按钮进来是空的。
+  const [keyAccount, setKeyAccount] = useState<string | undefined>(undefined);
   // 登记视图里的发布表单有没提交的输入时先问一句（票 party-commercial-uiux/17 的登记簿）。
   // 「新增客户账户」视图如今是结构化表单，它也登记进簿（useRegistrationForm 自带），一并问。
   const requestLeave = () =>
@@ -743,10 +750,14 @@ export function PartyContractsPage() {
       ? setConfirmingLeave(true)
       : leaveView();
 
-  // 右栏「签新版本」：记下是哪一版，进登记视图；发布表单据此预填并重建（票 party-commercial-uiux/14）。
-  const [request, setRequest] = useState<NewVersionRequest<CustomerContractRecord> | null>(null);
+  // 右栏「签新版本」：记下是哪一版，进登记视图；发布表单据此预填并重建（票 party-commercial-uiux/14）。合同级「接单前要不要做
+  // 财务控制」不在合同行上，另从那一册里找这一版的声明，发起的那一刻就定下来，不随那一册后到而改预填。
+  const controlsAnswer = useLoaded(commercialPolicyLoaders.PRE_ACCEPTANCE_CONTROL);
+  const [request, setRequest] = useState<NewVersionRequest<ContractRevision> | null>(null);
   const beginNewVersion = (record: CustomerContractRecord) => {
-    setRequest((previous) => nextRequest(previous, record));
+    const declared = declaredControls(controlsAnswer?.kind === 'outcome' ? controlsAnswer.body : undefined);
+    const control = declared.get(contractVersionKey(record.objectId, record.version));
+    setRequest((previous) => nextRequest(previous, { record, control }));
     if (view !== 'publish-contract') openView('publish-contract');
   };
   // 登记视图里已填未发布的草稿要被换掉时先问一句（票 party-commercial-uiux/17）。
@@ -770,14 +781,15 @@ export function PartyContractsPage() {
             start={
               request
                 ? {
-                    draft: customerContractDraftFromRecord(request.source),
-                    from: newVersionFrom('客户合同', request.source.objectId, request.source.version),
+                    draft: customerContractDraftFromRecord(request.source.record, request.source.control),
+                    from: newVersionFrom('客户合同', request.source.record.objectId, request.source.record.version),
+                    caution: request.source.control ? undefined : '没有读到上一版的「接单前要不要做财务控制」，请重新选。',
                   }
                 : undefined
             }
           />
         ) : view === 'register-key' ? (
-          <ResolutionKeyForm onRegistered={retryKeys} onUnsavedChange={setKeyFormUnsaved} />
+          <ResolutionKeyForm accountId={keyAccount} onRegistered={retryKeys} onUnsavedChange={setKeyFormUnsaved} />
         ) : (
           <CustomerAccountRegistrationForm
             knownAccounts={knownAccounts}
@@ -790,7 +802,7 @@ export function PartyContractsPage() {
           open={confirmingLeave}
           tone="warning"
           title="离开这一页？"
-          message="有内容还没有发布，离开后填写的内容不会保留。"
+          message="有内容还没有保存，离开后填写的内容不会保留。"
           confirmLabel="离开"
           cancelLabel="继续填写"
           onConfirm={leaveView}
@@ -808,7 +820,7 @@ export function PartyContractsPage() {
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="contracts">客户合同</TabsTrigger>
           <TabsTrigger value="accounts">客户账户</TabsTrigger>
-          <TabsTrigger value="keys">解析键</TabsTrigger>
+          <TabsTrigger value="keys">接单依据</TabsTrigger>
         </TabsList>
         <KeepAliveTabsContent value="contracts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           <CustomerContractsWorkbench publishedKey={publishedKey} onStartNewVersion={replaceGuard.start} onOpenView={openView} />
@@ -817,7 +829,12 @@ export function PartyContractsPage() {
           <CustomerAccountsTable onOpenView={openView} />
         </KeepAliveTabsContent>
         <KeepAliveTabsContent value="keys" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <ResolutionKeysTable onOpenView={openView} />
+          <ResolutionKeysWorkbench
+            onRegister={(accountId) => {
+              setKeyAccount(accountId);
+              openView('register-key');
+            }}
+          />
         </KeepAliveTabsContent>
       </KeepAliveTabs>
     </div>

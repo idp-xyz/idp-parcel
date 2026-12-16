@@ -469,13 +469,19 @@ func resolveRulePackageBasis(registry *CommercialRegistry, key ResolutionKey, co
 	return resolveAmong(registry, key, productTier)
 }
 
-// resolveFinancialControlBasis 选接受前财务控制策略：contract 是闭包解出的那一版客户合同。合同正文控制绑定指名
-// 了策略，就只在被指名的那几份里选——指名的没有一份生效答`无适用依据`，不回落到范围里别的那一份，合同已经说了
-// 是哪一份；合同一份都没指名（或闭包没请求合同），照旧按范围选。
-func resolveFinancialControlBasis(registry *CommercialRegistry, key ResolutionKey, contract CommercialVersion) Resolution {
+// resolveFinancialControlBasis 选接受前财务控制策略：contract 是闭包解出的那一版客户合同，chargeScope 是这一户结算
+// 的费用范围。合同按费用范围约定过，就只取这个范围指名的那一份——那一份没生效、或这个范围没约定，都答`无适用
+// 依据`，不回落到范围里别的那一份，合同已经说了是哪一份；合同没有约定（或闭包没请求合同），照旧按范围选。合同说了
+// 这个范围不做的，闭包不走到这里（contractWaivesControl）。
+func resolveFinancialControlBasis(
+	registry *CommercialRegistry,
+	key ResolutionKey,
+	contract CommercialVersion,
+	chargeScope ChargeScopeReference,
+) Resolution {
 	candidates := registry.applicable(key)
-	named := registry.contractControlPolicies[versionKeyOf(contract)]
-	if contract.kind != CustomerContractObject || len(named) == 0 {
+	named, agreed := registry.contractNamedControls(contract, chargeScope)
+	if !agreed {
 		return resolveAmong(registry, key, candidates)
 	}
 	chosen := make([]CommercialVersion, 0, 1)

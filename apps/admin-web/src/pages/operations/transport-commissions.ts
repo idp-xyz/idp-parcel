@@ -522,7 +522,7 @@ export function commissionTargets(
       title: '向一家供应商提交运输委托',
       endpoint: `POST ${commissionSubmissionEndpoint}`,
       form: commissionSubmissionForm(agreements, partyName),
-      snapshotHint: '协议快照与采购责任法人由系统核过协议之后取，不用填。',
+      snapshotHint: '协议快照与采购方公司主体由系统核过协议之后取，不用填。',
       submit: post(commissionSubmissionEndpoint),
       outcomeLabels: commissionSubmissionOutcomeLabels,
     },

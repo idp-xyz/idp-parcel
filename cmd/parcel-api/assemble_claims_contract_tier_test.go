@@ -142,8 +142,6 @@ func TestTheWiredClaimsInheritTheRowsAContractTierRuleLeavesToTheProductBase(t *
 			CustomerAccountID: submission.Identity.CustomerAccountID(),
 			Scope:             scope,
 			LegalEntity:       mustValue(t, pcdomain.NewLegalEntityReference, "SYN-LEGAL-1"),
-			AnchorPolicy:      mustValue(t, pcdomain.NewAnchorPolicyVersion, "SYN-ANCHOR-POLICY-1"),
-			AnchorAt:          time.Date(2026, 8, 21, 10, 0, 0, 0, time.UTC),
 			RequiredBases:     []pcdomain.CommercialObjectKind{pcdomain.CustomerContractObject, pcdomain.CustomerServiceRuleObject},
 		})
 		if registerErr == nil && outcome != pspartycommercial.ResolutionKeySaved {
@@ -153,7 +151,7 @@ func TestTheWiredClaimsInheritTheRowsAContractTierRuleLeavesToTheProductBase(t *
 	}); err != nil {
 		t.Fatalf("登解析键行：%v", err)
 	}
-	key, formed, err := keys.FormResolutionKey(ctx, psports.CommercialBasisQuery{Identity: submission.Identity})
+	key, formed, err := keys.FormResolutionKey(ctx, psports.CommercialBasisQuery{Identity: submission.Identity}, time.Date(2026, 8, 21, 10, 0, 0, 0, time.UTC))
 	if err != nil || !formed {
 		t.Fatalf("按登记行成键：formed=%v err=%v", formed, err)
 	}

@@ -837,15 +837,13 @@ type NetworkIntakeHandoff interface {
 
 // CommercialBasisQuery 是 parcel-shipment 请 party-commercial 据以解析的范围。它只
 // 携带引用：本上下文说明需要哪种依据，绝不指定应当选中哪个商业版本；产品身份不是版本。
+//
+// 选商业版本的时刻取 SubmissionVersion 那一版的来源发生时间，发生时间为零停在未配置。接受判断、接受前财务控制（判断与施加
+// 作用域）及形成决定前的重解问的都是这一份查询，因此固定同一次解析。
 type CommercialBasisQuery struct {
 	Identity          domain.SourceIdentity
 	ShipmentRequestID domain.ShipmentRequestID
 	SubmissionVersion domain.SubmissionVersionID
-	// AcceptanceFix 为真时，这一次是委托接受在固定解析。选择锚点的时刻取该提交版本的来源发生时间，
-	// 策略版本仍从账户那一行解析键读。发生时间为零就停在未配置，不退回那一行上的时刻。
-	// 这笔委托上接受判断、接受前财务控制（判断与施加作用域）及形成决定前的重解共用这一格。
-	// 账户级的受理前估价和信用不带这一格，仍用账户行上的时刻。
-	AcceptanceFix bool
 }
 
 // CommercialBasisResolution 是 parcel-shipment 视角下的一次商业解析结果。
@@ -1864,7 +1862,7 @@ type ShipmentRequestDetailRecord struct {
 	// 下面三格只在已接受的委托上可能非空，都只是引用、不含内容：运单详情拿它们预填手工建派送任务与按映射择优出面单。
 	// CommercialResolution 是接受决定上固定的商业解析回指（CommercialResolutionReferenceFor 的答案）。
 	CommercialResolution string
-	// CommercialScope 是这份委托的客户账户登的解析键上的商业范围：接受时那份闭包就按它解析，解析键登下就不改。没登为空。
+	// CommercialScope 是这份委托接受时用的那一版解析键上的商业范围：那份闭包按它解析，账户后来登的新版不改它。没登为空。
 	CommercialScope string
 	// DeliveryPlace 是收件地点引用的规范串（DeliveryPlaceReferenceFor 的答案）；收件资料两条修订分叉待复核时为空。
 	DeliveryPlace string

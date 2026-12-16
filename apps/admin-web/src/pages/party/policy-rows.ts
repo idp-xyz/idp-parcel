@@ -32,7 +32,7 @@ import {
   settlementMethodLabels,
   taxDispositionLabels,
 } from './presentation';
-import { claimDeadlineText, minimumMaterialsText } from './claim-deadline-terms';
+import { claimDeadlineText, inClaimOrder, minimumMaterialsText } from './claim-deadline-terms';
 import { noReferenceTitles, type ReferenceTitles } from './reference-titles';
 import { emptyNameDirectory, nameWithId, partyNameOf, type NameDirectory, type RowRefs } from './ref-links';
 import { judgmentTypeLabels, ruleCategoryLabels } from './acceptance-rule-package-form';
@@ -92,8 +92,8 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   ],
   PRE_ACCEPTANCE_CONTROL: [
     col('contract', '客户合同', true),
-    col('requirement', '控制要求'),
-    col('notApplicableBasis', '不适用依据', true),
+    col('requirement', '接单前要不要做'),
+    col('notApplicableBasis', '为什么不用做', true),
     col('declaredAt', '声明时间', true),
   ],
   PRICE_POLICY: [
@@ -260,7 +260,7 @@ export function serviceRuleClaimDeadlinesCell(record: CustomerServiceRuleRecord,
   if (!record.contentRegistered) return '未登记正文';
   if (!record.content) return '数据异常：缺正文';
   if (record.content.claimDeadlines.length === 0) return serviceRuleEmptyTableCell(record);
-  return record.content.claimDeadlines.map((item) => claimDeadlineText({ ...item, days: item.durationDays }, titles)).join(' | ');
+  return inClaimOrder(record.content.claimDeadlines).map((item) => claimDeadlineText({ ...item, days: item.durationDays }, titles)).join(' | ');
 }
 
 function serviceRuleEmptyTableCell(record: CustomerServiceRuleRecord): string {

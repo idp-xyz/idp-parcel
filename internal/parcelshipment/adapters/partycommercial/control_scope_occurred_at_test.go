@@ -21,9 +21,9 @@ import (
 	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 )
 
-// 同一客户先按账户行上的旧锚点把旧合同与旧结算政策固定下来，再发新版。这一版来源发生时间落在新版区间。
-// formAdoptedBasis 交给解析口的那一格（CommercialBasisAdapter 且 AcceptanceFix）与接受前财务控制的作用域
-// 必须交回同一次解析，合同与结算政策都是新版。账户行上的锚点时刻不变。夹具 SYN-，证据 S。
+// 同一客户先有一票更早的提交把旧合同与旧结算政策固定下来，再发新版。后一票的来源发生时间落在新版区间。
+// formAdoptedBasis 交给解析口的那一格（CommercialBasisAdapter）与接受前财务控制的作用域必须交回同一次解析，合同与
+// 结算政策都是新版。夹具 SYN-，证据 S。
 func TestControlScopeFixesTheSameCommercialResolutionAsThisAcceptance(t *testing.T) {
 	pool := pgtest.Pool(t)
 	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
@@ -91,7 +91,8 @@ func TestControlScopeFixesTheSameCommercialResolutionAsThisAcceptance(t *testing
 		versionID  = "SYN-VER-SCOPE"
 	)
 	requests := &occurredRequestFinder{byKey: map[string]psdomain.ShipmentRequest{
-		requestKey: acceptanceRequest(t, requestKey, shipment, versionID, acceptanceSecondAt),
+		requestKey:      acceptanceRequest(t, requestKey, shipment, versionID, acceptanceSecondAt),
+		"SYN-REQ-EARLY": acceptanceRequest(t, "SYN-REQ-EARLY", "SYN-SHIP-EARLY", "SYN-VER-EARLY", acceptanceFirstAt),
 	}}
 	asOf := &asOfPolicyDouble{policies: []pcdomain.AsOfPolicy{
 		providerPolicyFor(t, pcdomain.NetworkReachabilityJudgment),
@@ -108,14 +109,12 @@ func TestControlScopeFixesTheSameCommercialResolutionAsThisAcceptance(t *testing
 		Requests:     requests,
 	})
 
-	heldQuery := acceptanceQuery(t, requestKey, shipment, versionID)
-	heldQuery.AcceptanceFix = false
-	held := acceptCommercialBasis(t, transactor, basis, heldQuery)
+	held := acceptCommercialBasis(t, transactor, basis, acceptanceQuery(t, "SYN-REQ-EARLY", "SYN-SHIP-EARLY", "SYN-VER-EARLY"))
 	if contract, settlement := acceptanceAdoptedLabels(t, ctx, resolutions, tenant, held.Snapshot.ResolutionID().String()); contract != "SYN-CONTRACT/v1" || settlement != "SYN-SETTLE/v1" {
-		t.Fatalf("账户行锚点落下的合同/结算政策 = %s/%s，want SYN-CONTRACT/v1 与 SYN-SETTLE/v1", contract, settlement)
+		t.Fatalf("更早那一票落下的合同/结算政策 = %s/%s，want SYN-CONTRACT/v1 与 SYN-SETTLE/v1", contract, settlement)
 	}
-	if got := anchorOf(t, ctx, resolutions, tenant, held.Snapshot.ResolutionID().String()); !got.Equal(acceptanceRowAnchor) {
-		t.Fatalf("账户行锚点落下的时刻 = %s，want %s", got, acceptanceRowAnchor)
+	if got := anchorOf(t, ctx, resolutions, tenant, held.Snapshot.ResolutionID().String()); !got.Equal(acceptanceFirstAt) {
+		t.Fatalf("更早那一票落下的时刻 = %s，want %s", got, acceptanceFirstAt)
 	}
 
 	contractV2 := acceptanceVersion(t, pcdomain.CustomerContractObject, "SYN-CONTRACT", "v2", "digest-v2", acceptanceCutAt, time.Time{}, nil)
@@ -137,7 +136,7 @@ func TestControlScopeFixesTheSameCommercialResolutionAsThisAcceptance(t *testing
 
 	fixed := acceptCommercialBasis(t, transactor, basis, acceptanceQuery(t, requestKey, shipment, versionID))
 	if fixed.Snapshot.ResolutionID() == held.Snapshot.ResolutionID() {
-		t.Fatal("新版区间上的接受与账户行旧锚点落成了同一次解析")
+		t.Fatal("新版区间上的接受与更早那一票落成了同一次解析")
 	}
 	account := mustPS(t, sadomain.NewSettlementAccountID, "SYN-ACCOUNT-01")
 	source := pssettlement.NewPolicyBackedControlScopeSource(basis, acceptanceAccountDirectory{account: account})
@@ -170,14 +169,6 @@ func TestControlScopeFixesTheSameCommercialResolutionAsThisAcceptance(t *testing
 	}
 	if contract, settlement := acceptanceAdoptedLabels(t, ctx, resolutions, tenant, held.Snapshot.ResolutionID().String()); contract != "SYN-CONTRACT/v1" || settlement != "SYN-SETTLE/v1" {
 		t.Fatalf("新版之后旧解析的合同/结算政策 = %s/%s，want 仍是 v1", contract, settlement)
-	}
-
-	row, found, err := keyStore.FindResolutionKey(ctx, tenant.String(), customer.String())
-	if err != nil || !found {
-		t.Fatalf("读解析键：found=%v err=%v", found, err)
-	}
-	if !row.AnchorAt.Equal(acceptanceRowAnchor) || row.AnchorPolicy != "SYN-ANCHOR-POLICY-1" {
-		t.Fatalf("解析键锚点 = %s policy = %s，登记行被改了", row.AnchorAt, row.AnchorPolicy)
 	}
 }
 

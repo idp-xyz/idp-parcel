@@ -62,7 +62,7 @@ func (source *ScopedCancellationContent) CancellationContentFor(
 	if !present {
 		return none, false, nil
 	}
-	row, found, err := source.keys.FindResolutionKey(ctx, identity.TenantID().String(), identity.CustomerAccountID().String())
+	row, found, err := source.keys.FindResolutionKey(ctx, identity.TenantID().String(), identity.CustomerAccountID().String(), ResolutionKeyAsOfShipment(request))
 	if err != nil {
 		return none, false, fmt.Errorf("cancellation content: resolution key: %w", err)
 	}

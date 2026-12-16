@@ -72,7 +72,8 @@ func (repository *CommercialPublications) LoadForScope(
 		        credit.limit_minor, credit.limit_ratio_bps, credit.ratio_base,
 		        credit.effective_starts_at, credit.effective_ends_at,
 		        contract.customer_account_id,
-		        rule_package.contract_id, control.policies,
+		        rule_package.contract_id, control.bindings,
+		        COALESCE(control_declaration.requirement = 'NOT_APPLICABLE', false),
 		        `+retirementColumns+`
 		   FROM party_commercial.commercial_version AS version
 		   LEFT JOIN party_commercial.service_product_form AS product
@@ -105,14 +106,28 @@ func (repository *CommercialPublications) LoadForScope(
 		         AND rule_package.object_kind   = version.object_kind
 		         AND rule_package.object_id     = version.object_id
 		         AND rule_package.version_label = version.version_label
+		   LEFT JOIN party_commercial.pre_acceptance_control_declaration AS control_declaration
+		          ON control_declaration.tenant_id     = version.tenant_id
+		         AND control_declaration.object_kind   = version.object_kind
+		         AND control_declaration.object_id     = version.object_id
+		         AND control_declaration.version_label = version.version_label
 		   LEFT JOIN LATERAL (
-		        SELECT COALESCE(json_agg(DISTINCT binding.policy_id), '[]'::json) AS policies
+		        SELECT COALESCE(
+		                   json_agg(
+		                       json_build_object(
+		                           'chargeScope', binding.charge_scope_ref,
+		                           'policy', binding.policy_id,
+		                           'inapplicabilityBasis', binding.inapplicability_basis
+		                       )
+		                       ORDER BY binding.charge_scope_ref
+		                   ),
+		                   '[]'::json
+		               ) AS bindings
 		          FROM party_commercial.customer_contract_control_binding AS binding
 		         WHERE binding.tenant_id     = version.tenant_id
 		           AND binding.object_kind   = version.object_kind
 		           AND binding.object_id     = version.object_id
 		           AND binding.version_label = version.version_label
-		           AND binding.policy_id IS NOT NULL
 		   ) AS control ON TRUE
 		   LEFT JOIN LATERAL (
 		        SELECT COALESCE(
@@ -155,7 +170,8 @@ func (repository *CommercialPublications) LoadForScope(
 		var credit joinedCreditPolicy
 		var contractAccount *string
 		var rulePackageContract *string
-		var controlPolicies []byte
+		var controlBindings []byte
+		var controlNotRequired bool
 		var retirement scannedRetirement
 		if err := rows.Scan(append([]any{
 			&raw, &rawForm, &rawCorrections,
@@ -167,7 +183,7 @@ func (repository *CommercialPublications) LoadForScope(
 			&credit.legalEntity, &credit.level, &credit.chargeType,
 			&credit.limitMinor, &credit.limitBps, &credit.ratioBase, &credit.startsAt, &credit.endsAt,
 			&contractAccount,
-			&rulePackageContract, &controlPolicies,
+			&rulePackageContract, &controlBindings, &controlNotRequired,
 		}, retirement.targets()...)...); err != nil {
 			return nil, fmt.Errorf("load publication registry: %w", err)
 		}
@@ -221,7 +237,7 @@ func (repository *CommercialPublications) LoadForScope(
 				return nil, fmt.Errorf("load publication registry: %w", err)
 			}
 		}
-		if err := registerAcceptanceBasisBindings(registry, version, rulePackageContract, controlPolicies); err != nil {
+		if err := registerAcceptanceBasisBindings(registry, version, rulePackageContract, controlBindings, controlNotRequired); err != nil {
 			return nil, fmt.Errorf("load publication registry: %w", err)
 		}
 	}
@@ -231,13 +247,43 @@ func (repository *CommercialPublications) LoadForScope(
 	return registry, nil
 }
 
-// registerAcceptanceBasisBindings 把规则包绑的客户合同与合同指名的财务控制策略登进整册。规则包没绑合同（列为空）
-// 就不登——它是产品默认；合同一格都没指名策略同理，闭包照旧按范围选。
+// controlBindingRow 是合同控制绑定的一行：策略与不做的依据恰有一格在场，由表上的约束守住。
+type controlBindingRow struct {
+	ChargeScope          string  `json:"chargeScope"`
+	Policy               *string `json:"policy"`
+	InapplicabilityBasis *string `json:"inapplicabilityBasis"`
+}
+
+func (row controlBindingRow) binding() (domain.FinancialControlBinding, error) {
+	scope, err := domain.NewChargeScopeReference(row.ChargeScope)
+	if err != nil {
+		return domain.FinancialControlBinding{}, err
+	}
+	if row.Policy != nil {
+		policy, err := domain.NewCommercialObjectID(*row.Policy)
+		if err != nil {
+			return domain.FinancialControlBinding{}, err
+		}
+		return domain.NewAppliedFinancialControl(scope, policy)
+	}
+	if row.InapplicabilityBasis == nil {
+		return domain.FinancialControlBinding{}, domain.ErrInvalidFinancialControlBinding
+	}
+	basis, err := domain.NewInapplicabilityBasis(*row.InapplicabilityBasis)
+	if err != nil {
+		return domain.FinancialControlBinding{}, err
+	}
+	return domain.NewInapplicableFinancialControl(scope, basis)
+}
+
+// registerAcceptanceBasisBindings 把规则包绑的客户合同与合同对财务控制的约定登进整册。规则包没绑合同（列为空）
+// 就不登——它是产品默认；合同一格都没约定同理，闭包照旧按范围选。
 func registerAcceptanceBasisBindings(
 	registry *domain.CommercialRegistry,
 	version domain.CommercialVersion,
 	rulePackageContract *string,
-	controlPolicies []byte,
+	controlBindings []byte,
+	controlNotRequired bool,
 ) error {
 	if rulePackageContract != nil && *rulePackageContract != "" {
 		contract, err := domain.NewCommercialObjectID(*rulePackageContract)
@@ -248,20 +294,30 @@ func registerAcceptanceBasisBindings(
 			return fmt.Errorf("rule package contract: %w", err)
 		}
 	}
-	var policies []string
-	if len(controlPolicies) > 0 {
-		if err := json.Unmarshal(controlPolicies, &policies); err != nil {
-			return fmt.Errorf("contract control policies: %w", err)
+	if controlNotRequired {
+		if err := registry.RegisterCustomerContractWithoutControl(version); err != nil {
+			return fmt.Errorf("contract control declaration: %w", err)
 		}
 	}
-	for _, raw := range policies {
-		policy, err := domain.NewCommercialObjectID(raw)
+	var rows []controlBindingRow
+	if len(controlBindings) > 0 {
+		if err := json.Unmarshal(controlBindings, &rows); err != nil {
+			return fmt.Errorf("contract control bindings: %w", err)
+		}
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	bindings := make([]domain.FinancialControlBinding, 0, len(rows))
+	for _, row := range rows {
+		binding, err := row.binding()
 		if err != nil {
-			return fmt.Errorf("contract control policy: %w", err)
+			return fmt.Errorf("contract control binding %q: %w", row.ChargeScope, err)
 		}
-		if err := registry.RegisterCustomerContractControlPolicy(version, policy); err != nil {
-			return fmt.Errorf("contract control policy: %w", err)
-		}
+		bindings = append(bindings, binding)
+	}
+	if err := registry.RegisterCustomerContractControlBindings(version, bindings); err != nil {
+		return fmt.Errorf("contract control bindings: %w", err)
 	}
 	return nil
 }

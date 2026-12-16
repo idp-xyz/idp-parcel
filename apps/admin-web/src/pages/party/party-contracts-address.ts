@@ -1,7 +1,7 @@
 // 客户与合同页「地址 → 视图」的判读（票 commercial-registers-edit-containers/02）。纯函数、只引零依赖的 address-query，node:test 直接跑。
 //
-// 视图由 hash 的 `?tab=` 定：`contracts`（缺省，合同目录工作台）、`accounts`（客户账户册）、`keys`（解析键）三本是列表；
-// `publish-contract`（签订合同）、`register`（新增客户账户）、`register-key`（登记解析键）是整页登记视图。键值沿用此前页签的值。
+// 视图由 hash 的 `?tab=` 定：`contracts`（缺省，合同目录工作台）、`accounts`（客户账户册）、`keys`（接单依据）三本是列表；
+// `publish-contract`（签订合同）、`register`（新增客户账户）、`register-key`（登记接单依据）是整页登记视图。键值沿用此前页签的值。
 // 列表之间换签只替换地址，进登记视图压一条历史、出来后退或替换——做法与往来单位、服务产品页同一套。
 
 import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
@@ -18,7 +18,7 @@ export function partyContractsViewOf(hash: string): PartyContractsView {
   return (views as readonly string[]).includes(tab) ? (tab as PartyContractsView) : 'contracts';
 }
 
-/** 登记视图离开时回的是哪本列表：签订合同回合同，新增账户回账户，登记解析键回解析键。 */
+/** 登记视图离开时回的是哪本列表：签订合同回合同，新增账户回账户，登记接单依据回接单依据。 */
 export function partyContractsListOf(view: PartyContractsView): PartyContractsList {
   if (view === 'register' || view === 'accounts') return 'accounts';
   if (view === 'register-key' || view === 'keys') return 'keys';

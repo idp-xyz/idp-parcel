@@ -1298,7 +1298,12 @@ func acceptanceFinancialControl(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: pre-acceptance financial control policy contents: %w", err)
 	}
-	policy, err := sapartycommercial.NewPreAcceptanceControlPolicy(resolutions, declarations, contents)
+	// 合同总的说要控制，仍可以写明某个费用范围不做；那一格在合同正文上。
+	contracts, err := pcpostgres.NewCustomerContractContents(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: customer contract contents: %w", err)
+	}
+	policy, err := sapartycommercial.NewPreAcceptanceControlPolicy(resolutions, declarations, contracts, contents)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: pre-acceptance control policy: %w", err)
 	}

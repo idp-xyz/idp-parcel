@@ -3,7 +3,7 @@
 // pricing/series-form.ts 与 publication-draft-flow.ts。
 //
 // **本文件不算摘要、不裁任何门、不判领域规则**（伞票 07 硬句；票 10「恰一与『不适用必带依据』由服务端裁」）。
-// 二选一控件（行的「指名策略 / 显式不适用」、合同级的「要求 / 不适用」）只决定把哪一格放进载荷；没选、
+// 二选一控件（行的「按策略做 / 不做」、合同级的「要做 / 不用做」）只决定把哪一格放进载荷；没选、
 // 选了没填，照样送上去——答回来的是构造门对那一行 / 那一节的拒绝，不是表单替人补的一句。本册的载荷全是
 // 字符串格，本地问题只有时刻格的墙钟换不成时刻——没有那一格可送（customerContractLocalProblems）。
 //
@@ -21,7 +21,7 @@ import {
   type DeliveryConditionDraft,
 } from './delivery-condition-section';
 import { currentDisplayTimeZone } from '../moment';
-import type { ControlBindingRecord, CustomerContractRecord, SellPriceArrangementRecord } from './api';
+import type { ControlBindingRecord, CustomerContractRecord, PreAcceptanceControlRecord, SellPriceArrangementRecord } from './api';
 import type {
   CommercialPublicationPayload,
   ControlBindingPayload,
@@ -53,8 +53,8 @@ export interface CustomerContractDraft {
   effectiveStartsAt: string;
   effectiveEndsAt: string;
   /**
-   * 货主客户账户标识（ADR-0177 决定一）：只进正文，不进壳上的指名引用——账户是参与方身份，不是商业对象。闭包按解析键上的
-   * 客户账户只让这一户的合同参选；表单不预填、不从别处推。
+   * 货主客户账户标识（ADR-0177 决定一）：只进正文，不进壳上的指名引用——账户是参与方身份，不是商业对象。闭包按接单依据上的
+   * 客户账户只让这一户的合同参选；签新合同时表单不预填、不从别处推，发新版本时照抄上一版的。
    */
   customerAccount: string;
   /**
@@ -116,12 +116,16 @@ function bindingDraftFromRecord(binding: ControlBindingRecord): ControlBindingDr
 
 /**
  * 「基于此版本发新版本」的预填（票 party-commercial-uiux/14）：同一份合同，对象标识与版本信息里的适用范围照抄；正文只在记录
- * 登记过正文时才抄——接单规则包与按费用范围的约定行；合同层交付条件与正文各自可缺，不看 `contentRegistered`，键在场就还原。
- * 没抄的：版本号与生效区间一律留空（版本号要人起，抄上一版的区间会让新旧两版重叠、解析时答「适用冲突」）；货主客户账户
- * 读面没有，合同级「要不要接受前财务控制」的声明也不在合同目录行上（它在接受前财务控制册，按合同版本另记），都留空由人填。
- * 约定行为零（含未登记正文）时照空草稿预开一行等人填；那一行不填就送，服务端会点名它，不会悄悄发出去。
+ * 登记过正文时才抄——客户账户、接单规则包与按费用范围的约定行；合同层交付条件与正文各自可缺，不看 `contentRegistered`，键在场
+ * 就还原。合同级「要不要接受前财务控制」的声明不在合同目录行上（它在接受前财务控制册，按合同版本另记），由页面找出那一条递进来；
+ * 没找到就留空由人选。版本号与生效区间一律留空（抄上一版的区间会让新旧两版重叠、解析时答「适用冲突」）。
+ * 上一版登了正文而没有约定行，是它说了「没有约定」，照抄成零行；没登正文时照空草稿预开一行等人填，那一行不填就送，服务端会
+ * 点名它，不会悄悄发出去。
  */
-export function customerContractDraftFromRecord(record: CustomerContractRecord): CustomerContractDraft {
+export function customerContractDraftFromRecord(
+  record: CustomerContractRecord,
+  control?: PreAcceptanceControlRecord,
+): CustomerContractDraft {
   const base = emptyCustomerContractDraft();
   const shell = {
     ...base,
@@ -129,13 +133,33 @@ export function customerContractDraftFromRecord(record: CustomerContractRecord):
     scope: record.scope,
     deliveryConditions: deliveryConditionDraftFromRecord(record.deliveryConditions),
     ...sellPriceDraftFromRecord(record.sellPriceArrangement),
+    ...controlDraftFromRecord(control),
   };
   if (!record.contentRegistered) return shell;
   return {
     ...shell,
+    customerAccount: record.customerAccountId ?? '',
     rulePackage: record.rulePackageId ?? '',
-    bindings: record.bindings.length > 0 ? record.bindings.map(bindingDraftFromRecord) : base.bindings,
+    bindings: record.bindings.map(bindingDraftFromRecord),
   };
+}
+
+function controlDraftFromRecord(
+  control: PreAcceptanceControlRecord | undefined,
+): Pick<CustomerContractDraft, 'controlRequirement' | 'controlNotApplicableBasis'> {
+  if (control?.requirement === 'REQUIRED') return { controlRequirement: 'REQUIRED', controlNotApplicableBasis: '' };
+  if (control?.requirement === 'NOT_APPLICABLE') {
+    return { controlRequirement: 'NOT_APPLICABLE', controlNotApplicableBasis: control.notApplicableBasis ?? '' };
+  }
+  return { controlRequirement: '', controlNotApplicableBasis: '' };
+}
+
+/**
+ * 按费用范围的约定表这一版用不用得上。整份合同说了不做接受前财务控制，结算读到那一句就不再看约定表，所以那时表单不摆它、载荷
+ * 不带它——带上去只是一段没有人读的约定，空着的那一行还会被服务端退回来。还没选时照摆。
+ */
+export function controlBindingsApply(draft: CustomerContractDraft): boolean {
+  return draft.controlRequirement !== 'NOT_APPLICABLE';
 }
 
 // 一行只送被选的那一格：另一格是操作者切换模式前留下的旧值，送上去会让领域门拒一个页面上看不见的东西。
@@ -184,7 +208,7 @@ export function payloadOf(
     payload.references = { ACCEPTANCE_RULE_PACKAGE: draft.rulePackage };
     payload.customerContract!.contractContent.rulePackage = draft.rulePackage;
   }
-  if (draft.bindings.length > 0) {
+  if (controlBindingsApply(draft) && draft.bindings.length > 0) {
     payload.customerContract!.contractContent.bindings = draft.bindings.map(bindingPayloadOf);
   }
   if (deliveryConditionDeclared(draft.deliveryConditions, 'contract')) {
@@ -214,6 +238,13 @@ export function customerContractLocalProblems(
   return problems;
 }
 
+function bindingPaths(draft: CustomerContractDraft): string[] {
+  return draft.bindings.flatMap((_, index) => {
+    const row = `customerContract.contractContent.bindings[${index}]`;
+    return [row, `${row}.chargeScope`, `${row}.policy`, `${row}.inapplicabilityBasis`];
+  });
+}
+
 const shellPaths = ['objectId', 'version', 'scope', 'effectiveStartsAt', 'effectiveEndsAt'] as const;
 
 /**
@@ -230,10 +261,7 @@ export function customerContractFieldPaths(draft: CustomerContractDraft): string
     'customerContract.preAcceptanceControl.requirement',
     'customerContract.preAcceptanceControl.notApplicableBasis',
   ];
-  draft.bindings.forEach((_, index) => {
-    const row = `customerContract.contractContent.bindings[${index}]`;
-    paths.push(row, `${row}.chargeScope`, `${row}.policy`, `${row}.inapplicabilityBasis`);
-  });
+  if (controlBindingsApply(draft)) paths.push(...bindingPaths(draft));
   paths.push(...deliveryConditionFieldPaths(customerContractDeliveryConditionsPath, draft.deliveryConditions, 'contract'));
   paths.push(...sellPriceFieldPaths(draft));
   return paths;
@@ -241,8 +269,8 @@ export function customerContractFieldPaths(draft: CustomerContractDraft): string
 
 /**
  * 组件里显 Problems 的路径表（票 22 判据 3），按 CustomerContractPublicationForm 的 JSX 逐处抄：壳五格各一 Field；规则包
- * 一格连带壳上引用与正文根（alsoPaths）；合同级声明的「要求」一格，依据格隐着时由它代显依据格的问题（alsoPaths）；
- * 每条约定行 RowFrame 显行本身，费用范围一格，「指名策略 / 不适用依据」两格只显一格、隐着的那格的问题由显着的代显
+ * 一格连带壳上引用与正文根（alsoPaths）；合同级声明的「要不要做」一格，依据格隐着时由它代显依据格的问题（alsoPaths）；约定表
+ * 只在用得上时摆（controlBindingsApply），每条约定行 RowFrame 显行本身，费用范围一格，「控制策略 / 为什么不做」两格只显一格、隐着的那格的问题由显着的代显
  * （alsoPaths）——所以隐显都不影响这张表；交付条件一节照 DeliveryConditionFields 的 JSX。与上面的认领表由
  * publication-form-rendered-paths.test.ts 比对。
  */
@@ -256,16 +284,13 @@ export function customerContractRenderedPaths(draft: CustomerContractDraft): str
     'customerContract.preAcceptanceControl.requirement',
     'customerContract.preAcceptanceControl.notApplicableBasis',
   ];
-  draft.bindings.forEach((_, index) => {
-    const row = `customerContract.contractContent.bindings[${index}]`;
-    paths.push(row, `${row}.chargeScope`, `${row}.policy`, `${row}.inapplicabilityBasis`);
-  });
+  if (controlBindingsApply(draft)) paths.push(...bindingPaths(draft));
   paths.push(...deliveryConditionRenderedPaths(customerContractDeliveryConditionsPath, draft.deliveryConditions, 'contract'));
   paths.push(...sellPriceRenderedPaths(draft));
   return paths;
 }
 
-export const noSellPriceArrangementNote = '本版合同没有销售价格约定，计价范围取自结算账户的采用登记';
+export const noSellPriceArrangementNote = '合同上没写，按结算账户上登记的计价范围取价';
 
 /** 详情上一个来源旁边的那句。cards 还没读到是另一句，不把没读到写成没有卡。 */
 export function sellPriceScopeMark(cards: number | undefined): string {
@@ -278,9 +303,9 @@ export function sellPriceScopeMark(cards: number | undefined): string {
 /** 详情与批准页用的一句。键缺席不是空列表。此刻有没有在用的卡不在这里判：价卡目录按页、按包含匹配，对不上一个范围名。 */
 export function sellPriceArrangementText(arrangement: SellPriceArrangementRecord | SellPriceArrangementPayload | undefined): string {
   if (!arrangement) return noSellPriceArrangementNote;
-  if (arrangement.noSellPriceBasis) return `不计销售价（依据：${arrangement.noSellPriceBasis}）`;
+  if (arrangement.noSellPriceBasis) return `不向客户计价（依据：${arrangement.noSellPriceBasis}）`;
   const sources = arrangement.sources ?? [];
-  if (sources.length === 0) return '销售价格来源（还没有填写范围）';
+  if (sources.length === 0) return '按价卡计价，还没有填计价范围';
   return sources.map((source, index) => `${index + 1}. ${source.pricingScope}`).join('；');
 }
 

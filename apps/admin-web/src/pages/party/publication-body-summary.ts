@@ -27,7 +27,7 @@ import {
   settlementMethodLabels,
   taxDispositionLabels,
 } from './presentation';
-import { claimDeadlineText, minimumMaterialsText } from './claim-deadline-terms';
+import { claimDeadlineText, inClaimOrder, minimumMaterialsText } from './claim-deadline-terms';
 import { sellPriceArrangementText } from './customer-contract-form';
 import { ruleCategoryLabels } from './acceptance-rule-package-form';
 import type {
@@ -82,13 +82,13 @@ function authorizationRuleBodyFacts(
 
 function deliveryConditionFacts(dc: DeliveryConditionPayload | undefined, layer: string, names: NameDirectory): PublicationFact[] {
   const named = (reference: string) => names.references.get(reference) ?? reference;
-  if (!dc) return [{ label: layer, value: '未声明（这一版没有这一层的交付条件）' }];
+  if (!dc) return [{ label: layer, value: '没有写' }];
   const facts: PublicationFact[] = [
     { label: `${layer}：交付方式`, value: listOrNone(dc.methods.map(named)) },
     { label: `${layer}：谁可以收件`, value: named(dc.recipientScopeRule) },
     { label: `${layer}：交付证明`, value: named(dc.proofOfDeliveryRule) },
   ];
-  if (dc.tightens) facts.push({ label: `${layer}：收紧的产品版本`, value: `${nameWithId(names.serviceProducts, dc.tightens.objectId)} ${dc.tightens.version}` });
+  if (dc.tightens) facts.push({ label: `${layer}：比哪一版产品更严`, value: `${nameWithId(names.serviceProducts, dc.tightens.objectId)} ${dc.tightens.version}` });
   return facts;
 }
 
@@ -100,30 +100,33 @@ function contractFacts(body: CustomerContractBodyPayload | undefined, names: Nam
   const { contractContent, preAcceptanceControl } = body;
   const bindings = (contractContent.bindings ?? []).map((binding) =>
     binding.policy
-      ? `${binding.chargeScope} → 控制策略 ${binding.policy}`
-      : `${binding.chargeScope} → 不适用（依据：${binding.inapplicabilityBasis ?? '未填'}）`,
+      ? `费用范围 ${binding.chargeScope}：按控制策略 ${binding.policy} 做`
+      : `费用范围 ${binding.chargeScope}：不做（${binding.inapplicabilityBasis ?? '没写为什么'}）`,
   );
   const facts: PublicationFact[] = [
-    { label: '货主客户账户', value: contractContent.customerAccount },
-    { label: '接单规则包', value: contractContent.rulePackage ?? '不指名（规则包随服务产品选）' },
-    { label: '费用范围约定', value: bindings.length > 0 ? bindings.join('；') : '没有对任何费用范围作约定' },
+    { label: '客户账户', value: contractContent.customerAccount },
+    { label: '接单规则包', value: contractContent.rulePackage ?? '没有指定，按服务产品选' },
   ];
   if (preAcceptanceControl) {
-    const basis = preAcceptanceControl.notApplicableBasis ? `（不适用依据：${preAcceptanceControl.notApplicableBasis}）` : '';
+    const basis = preAcceptanceControl.notApplicableBasis ? `（${preAcceptanceControl.notApplicableBasis}）` : '';
     facts.push({
-      label: '合同级受理前财务控制',
+      label: '接单前的财务控制',
       value: `${labelOf(controlRequirementLabels, preAcceptanceControl.requirement)}${basis}`,
     });
   }
-  facts.push({ label: '销售价格约定', value: sellPriceArrangementText(body.sellPriceArrangement) });
-  return [...facts, ...deliveryConditionFacts(body.deliveryConditions, '合同层交付条件', names)];
+  // 整份合同不用做时没有约定表可言，不写一句「没有约定」让人以为漏了。
+  if (preAcceptanceControl?.requirement !== 'NOT_APPLICABLE' || bindings.length > 0) {
+    facts.push({ label: '按哪份控制策略做', value: bindings.length > 0 ? bindings.join('；') : '没有约定，按适用范围找控制策略' });
+  }
+  facts.push({ label: '向客户收费按什么价', value: sellPriceArrangementText(body.sellPriceArrangement) });
+  return [...facts, ...deliveryConditionFacts(body.deliveryConditions, '合同单独约定的交付条件', names)];
 }
 
 function agreementFacts(body: SupplierAgreementBodyPayload | undefined, timeZone: string, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '协议正文', value: '未填' }];
   return [
     { label: '供应商', value: partyWithId(names, body.supplier) },
-    { label: '责任法人', value: partyWithId(names, body.legalEntity) },
+    { label: '公司主体', value: partyWithId(names, body.legalEntity) },
     // 批准与发布前要看清是随价卡调价还是锁定某一版：锁定的那一版收尾后，这份协议之下的采购评价就选不到卡。
     { label: '采购方案', value: purchasePlanPinText(body.purchasePlan) },
     ...(body.additionalPurchasePlans && body.additionalPurchasePlans.length > 0
@@ -152,7 +155,7 @@ function rulePackageFacts(body: AcceptanceRulePackageBodyPayload | undefined, ti
   return [
     { label: '服务产品', value: nameWithId(names.serviceProducts, main.serviceProduct) },
     { label: '客户合同', value: main.contract ?? productDefaultLabel },
-    { label: '责任法人', value: partyWithId(names, main.legalEntity) },
+    { label: '公司主体', value: partyWithId(names, main.legalEntity) },
     { label: '规则适用范围', value: nameWithId(names.scopes, main.scope) },
     { label: '规则适用区间', value: range(main.effectiveStartsAt, main.effectiveEndsAt, timeZone) },
     {
@@ -220,7 +223,7 @@ function settlementFacts(body: SettlementPolicyBodyPayload | undefined, timeZone
   if (!body) return [{ label: '结算政策正文', value: '未填' }];
   return [
     { label: '结算方式', value: labelOf(settlementMethodLabels, body.method) },
-    { label: '责任法人', value: partyWithId(names, body.legalEntity) },
+    { label: '公司主体', value: partyWithId(names, body.legalEntity) },
     { label: '相对方', value: partyWithId(names, body.counterparty) },
     { label: '客户合同', value: `${body.contract.objectId} ${body.contract.version}` },
     { label: '费用范围', value: body.chargeScope },
@@ -241,7 +244,7 @@ function creditLimit(body: CreditPolicyBodyPayload): string {
 function creditFacts(body: CreditPolicyBodyPayload | undefined, timeZone: string, names: NameDirectory): PublicationFact[] {
   if (!body) return [{ label: '信用政策正文', value: '未填' }];
   return [
-    { label: '责任法人', value: partyWithId(names, body.legalEntity) },
+    { label: '公司主体', value: partyWithId(names, body.legalEntity) },
     { label: '授权层级', value: labelOf(authorityLevelLabels, body.authorityLevel) },
     { label: '费用类型', value: body.chargeType },
     { label: '额度', value: creditLimit(body) },
@@ -261,7 +264,7 @@ function serviceRuleFacts(body: CustomerServiceRuleBodyPayload | undefined, name
       value:
         body.claimDeadlines.length === 0
           ? none
-          : body.claimDeadlines.map((row) => claimDeadlineText(row, names.references)).join('；'),
+          : inClaimOrder(body.claimDeadlines).map((row) => claimDeadlineText(row, names.references)).join('；'),
     },
     {
       label: '最低材料',
@@ -281,7 +284,7 @@ export function publicationBodySummary(
 ): PublicationFact[] {
   switch (payload.kind) {
     case 'SERVICE_PRODUCT':
-      return deliveryConditionFacts(payload.serviceProduct?.deliveryConditions, '产品层交付条件', names);
+      return deliveryConditionFacts(payload.serviceProduct?.deliveryConditions, '交付条件', names);
     case 'CUSTOMER_CONTRACT':
       return contractFacts(payload.customerContract, names);
     case 'SUPPLIER_AGREEMENT':

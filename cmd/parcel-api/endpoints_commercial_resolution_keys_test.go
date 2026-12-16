@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
 	commercialdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
@@ -25,8 +24,6 @@ func TestResolutionKeyRegistryRefusesBeforeTheTransaction(t *testing.T) {
 		CustomerAccountID:      must(commercialdomain.NewCustomerAccountID("SYN-ACCT-01")).(commercialdomain.CustomerAccountID),
 		Scope:                  must(commercialdomain.NewCommercialScopeReference("SYN-SCOPE")).(commercialdomain.CommercialScopeReference),
 		LegalEntity:            must(commercialdomain.NewLegalEntityReference("SYN-LE-01")).(commercialdomain.LegalEntityReference),
-		AnchorPolicy:           must(commercialdomain.NewAnchorPolicyVersion("SYN-ANCHOR-01")).(commercialdomain.AnchorPolicyVersion),
-		AnchorAt:               time.Date(2026, 1, 3, 16, 0, 0, 0, time.UTC),
 		RequiredBases:          []commercialdomain.CommercialObjectKind{commercialdomain.SettlementPolicyObject},
 		SettlementCounterparty: must(commercialdomain.NewCounterpartyReference("SYN-PARTY-01")).(commercialdomain.CounterpartyReference),
 		SettlementChargeScope:  must(commercialdomain.NewChargeScopeReference("SYN-CHARGE")).(commercialdomain.ChargeScopeReference),

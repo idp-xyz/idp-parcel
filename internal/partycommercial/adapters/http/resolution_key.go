@@ -11,42 +11,53 @@ import (
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 )
 
-// 货主客户账户解析键的在线口：登记一行，与列出本租户登过的各行。键行由 parcel-shipment 持有（接受流据它形成闭包解析键），
-// 翻译与落库在装配点交入的登记处，本包只认线格式与认证出的租户。线格式是受控 CLI `register-resolution-key` 那一份去掉
-// tenantId；答复照它的三格：`SAVED` 新登，`ALREADY_REGISTERED` 同内容重放，`CONTENT_CONFLICT` 这个账户已登了另一套——
-// 一行登下就不改，换范围、法人、锚点或必需依据要另作决定。
+// 货主客户账户解析键（页面上叫「接单依据」）的在线口：登一版，与列出本租户登过的各版。键行由 parcel-shipment 持有（接受流据它
+// 形成闭包解析键），翻译与落库在装配点交入的登记处，本包只认线格式与认证出的操作者。线格式是受控 CLI `register-resolution-key`
+// 那一份去掉 tenantId；答复照它的三格：`SAVED` 登下了一版，`ALREADY_REGISTERED` 最新一版已经就是这一套，`CONTENT_CONFLICT`
+// baseVersion 不是库里最新的一版（含给登过的账户又登第一版），没有写入。
 
-// ResolutionKeyRegistration 是登记口译出的一行。结算三维与信用两维整节缺席即零值；「含则必填、不含则必缺」那几条由登记处判，
+// ResolutionKeyRegistration 是登记口译出的一版。结算三维与信用两维整节缺席即零值；「含则必填、不含则必缺」那几条由登记处判，
 // 判不过的包成 ErrMalformedRequest 交回。
 type ResolutionKeyRegistration struct {
 	Tenant                 domain.TenantID
 	CustomerAccountID      domain.CustomerAccountID
 	Scope                  domain.CommercialScopeReference
 	LegalEntity            domain.LegalEntityReference
-	AnchorPolicy           domain.AnchorPolicyVersion
-	AnchorAt               time.Time
 	RequiredBases          []domain.CommercialObjectKind
 	SettlementCounterparty domain.CounterpartyReference
 	SettlementChargeScope  domain.ChargeScopeReference
 	SettlementCurrency     domain.CurrencyCode
 	CreditLevel            domain.AuthorityLevel
 	CreditChargeType       domain.ChargeTypeReference
+	// BaseVersion 是在哪一版上改的，0 是给账户登第一版；EffectiveFrom 是从什么时刻提交的委托起用，零值是从现在起。
+	BaseVersion   int
+	EffectiveFrom time.Time
+	// RegisteredBy 只取认证结果，请求体里没有这一格。
+	RegisteredBy domain.OperatorSubjectReference
 }
 
-// ResolutionKeyRecord 是列表的一行，各格原样是登记值；没登的维是空串。
+// ResolutionKeyRecord 是一个账户登过的全部版本，新版在前。CurrentVersion 是此刻作数的那一版。
 type ResolutionKeyRecord struct {
-	CustomerAccountID      string
+	CustomerAccountID string
+	CurrentVersion    int
+	Versions          []ResolutionKeyVersionRecord
+}
+
+// ResolutionKeyVersionRecord 是其中一版，各格原样是登记值；没登的维是空串。
+type ResolutionKeyVersionRecord struct {
+	Version int
+	// EffectiveFrom 为零是第一版：从来都作数。
+	EffectiveFrom          time.Time
+	RegisteredAt           time.Time
+	RegisteredBy           string
 	Scope                  string
 	LegalEntity            string
-	AnchorPolicy           string
-	AnchorAt               time.Time
 	RequiredBases          []string
 	SettlementCounterparty string
 	SettlementChargeScope  string
 	SettlementCurrency     string
 	CreditLevel            string
 	CreditChargeType       string
-	RegisteredAt           time.Time
 }
 
 type ResolutionKeyRegistrationIntake interface {
@@ -69,11 +80,11 @@ type resolutionKeyDocument struct {
 	CustomerAccountID string                           `json:"customerAccountId"`
 	Scope             string                           `json:"scope"`
 	LegalEntity       string                           `json:"legalEntity"`
-	AnchorPolicy      string                           `json:"anchorPolicyVersion"`
-	AnchorAt          time.Time                        `json:"anchorAt"`
 	RequiredBases     []string                         `json:"requiredBases"`
 	Settlement        *resolutionKeySettlementDocument `json:"settlement,omitempty"`
 	Credit            *resolutionKeyCreditDocument     `json:"credit,omitempty"`
+	BaseVersion       int                              `json:"baseVersion,omitempty"`
+	EffectiveFrom     time.Time                        `json:"effectiveFrom,omitzero"`
 }
 
 type resolutionKeySettlementDocument struct {
@@ -88,19 +99,21 @@ type resolutionKeyCreditDocument struct {
 }
 
 func (intake *OperatorRegistryIntake) IntakeResolutionKeyRegistration(ctx context.Context, request *http.Request) (ResolutionKeyRegistration, error) {
-	tenant, document, err := authenticateAndDecode[resolutionKeyDocument](ctx, intake, request, func(document resolutionKeyDocument) []byte {
+	operator, document, err := authenticateOperatorAndDecode[resolutionKeyDocument](ctx, intake, request, func(document resolutionKeyDocument) []byte {
 		return document.TenantID
 	})
 	if err != nil {
 		return ResolutionKeyRegistration{}, err
 	}
-	return malformedUnless(document.registration(tenant))
+	registration, err := document.registration(operator.Tenant)
+	registration.RegisteredBy = operator.Operator.Reference()
+	return malformedUnless(registration, err)
 }
 
 // registration 逐格过构造门。给了结算或信用那一节却少一维在这里就拒，不折成缺席——那会让一次漏填变成一句「没要结算」。
 func (document resolutionKeyDocument) registration(tenant domain.TenantID) (ResolutionKeyRegistration, error) {
 	none := ResolutionKeyRegistration{}
-	registration := ResolutionKeyRegistration{Tenant: tenant, AnchorAt: document.AnchorAt}
+	registration := ResolutionKeyRegistration{Tenant: tenant, BaseVersion: document.BaseVersion, EffectiveFrom: document.EffectiveFrom}
 	var err error
 	if registration.CustomerAccountID, err = domain.NewCustomerAccountID(document.CustomerAccountID); err != nil {
 		return none, fmt.Errorf("customerAccountId: %w", err)
@@ -110,9 +123,6 @@ func (document resolutionKeyDocument) registration(tenant domain.TenantID) (Reso
 	}
 	if registration.LegalEntity, err = domain.NewLegalEntityReference(document.LegalEntity); err != nil {
 		return none, fmt.Errorf("legalEntity: %w", err)
-	}
-	if registration.AnchorPolicy, err = domain.NewAnchorPolicyVersion(document.AnchorPolicy); err != nil {
-		return none, fmt.Errorf("anchorPolicyVersion: %w", err)
 	}
 	for _, name := range document.RequiredBases {
 		kind, known := domain.CommercialObjectKindNamed(name)
@@ -204,26 +214,47 @@ type resolutionKeyListResponse struct {
 }
 
 type resolutionKeyBody struct {
-	CustomerAccountID string                           `json:"customerAccountId"`
-	Scope             string                           `json:"scope"`
-	LegalEntity       string                           `json:"legalEntity"`
-	AnchorPolicy      string                           `json:"anchorPolicyVersion"`
-	AnchorAt          string                           `json:"anchorAt"`
-	RequiredBases     []string                         `json:"requiredBases"`
-	Settlement        *resolutionKeySettlementDocument `json:"settlement,omitempty"`
-	Credit            *resolutionKeyCreditDocument     `json:"credit,omitempty"`
-	RegisteredAt      string                           `json:"registeredAt"`
+	CustomerAccountID string                     `json:"customerAccountId"`
+	CurrentVersion    int                        `json:"currentVersion"`
+	Versions          []resolutionKeyVersionBody `json:"versions"`
+}
+
+type resolutionKeyVersionBody struct {
+	Version int `json:"version"`
+	// EffectiveFrom 缺席是第一版：从来都作数。
+	EffectiveFrom string                           `json:"effectiveFrom,omitempty"`
+	RegisteredAt  string                           `json:"registeredAt"`
+	RegisteredBy  string                           `json:"registeredBy,omitempty"`
+	Scope         string                           `json:"scope"`
+	LegalEntity   string                           `json:"legalEntity"`
+	RequiredBases []string                         `json:"requiredBases"`
+	Settlement    *resolutionKeySettlementDocument `json:"settlement,omitempty"`
+	Credit        *resolutionKeyCreditDocument     `json:"credit,omitempty"`
 }
 
 func resolutionKeyBodyOf(record ResolutionKeyRecord) resolutionKeyBody {
 	body := resolutionKeyBody{
 		CustomerAccountID: record.CustomerAccountID,
-		Scope:             record.Scope,
-		LegalEntity:       record.LegalEntity,
-		AnchorPolicy:      record.AnchorPolicy,
-		AnchorAt:          rfc3339(record.AnchorAt),
-		RequiredBases:     append([]string{}, record.RequiredBases...),
-		RegisteredAt:      rfc3339(record.RegisteredAt),
+		CurrentVersion:    record.CurrentVersion,
+		Versions:          make([]resolutionKeyVersionBody, 0, len(record.Versions)),
+	}
+	for _, version := range record.Versions {
+		body.Versions = append(body.Versions, resolutionKeyVersionBodyOf(version))
+	}
+	return body
+}
+
+func resolutionKeyVersionBodyOf(record ResolutionKeyVersionRecord) resolutionKeyVersionBody {
+	body := resolutionKeyVersionBody{
+		Version:       record.Version,
+		RegisteredAt:  rfc3339(record.RegisteredAt),
+		RegisteredBy:  record.RegisteredBy,
+		Scope:         record.Scope,
+		LegalEntity:   record.LegalEntity,
+		RequiredBases: append([]string{}, record.RequiredBases...),
+	}
+	if !record.EffectiveFrom.IsZero() {
+		body.EffectiveFrom = rfc3339(record.EffectiveFrom)
 	}
 	if record.SettlementCounterparty != "" {
 		body.Settlement = &resolutionKeySettlementDocument{

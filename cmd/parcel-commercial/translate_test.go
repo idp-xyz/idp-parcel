@@ -1035,16 +1035,14 @@ func mustTime(t *testing.T, raw string) time.Time {
 	return value
 }
 
-// Covers: 解析键登记的进程口输入面——四项实例参数与必需依据种类逐项过构造门；
-// 集合外种类拒收。
+// Covers: 解析键登记的进程口输入面——三项实例参数与必需依据种类逐项过构造门；集合外种类拒收。改口径时
+// 带在哪一版上改与起用时刻，不带就是给账户登第一版。
 func TestKeyRegistrationTranslates(t *testing.T) {
 	registration, err := keyRegistrationFromJSON([]byte(`{
 		"tenantId": "tenant-1",
 		"customerAccountId": "customer-1",
 		"scope": "scope-1",
 		"legalEntity": "legal-1",
-		"anchorPolicyVersion": "anchor-policy/v1",
-		"anchorAt": "2026-07-01T00:00:00Z",
 		"requiredBases": ["CUSTOMER_CONTRACT", "ACCEPTANCE_RULE_PACKAGE"]
 	}`))
 	if err != nil {
@@ -1053,14 +1051,32 @@ func TestKeyRegistrationTranslates(t *testing.T) {
 	if registration.Scope.String() != "scope-1" || len(registration.RequiredBases) != 2 {
 		t.Fatalf("登记变形：%+v", registration)
 	}
+	if registration.Revision.BaseVersion != 0 || !registration.Revision.EffectiveFrom.IsZero() {
+		t.Fatalf("没写改版却带上了改版：%+v", registration.Revision)
+	}
+
+	revised, err := keyRegistrationFromJSON([]byte(`{
+		"tenantId": "tenant-1",
+		"customerAccountId": "customer-1",
+		"scope": "scope-1",
+		"legalEntity": "legal-2",
+		"requiredBases": ["CUSTOMER_CONTRACT"],
+		"baseVersion": 1,
+		"effectiveFrom": "2026-08-01T00:00:00+08:00"
+	}`))
+	if err != nil {
+		t.Fatalf("翻译改版：%v", err)
+	}
+	if revised.Revision.BaseVersion != 1 ||
+		!revised.Revision.EffectiveFrom.Equal(time.Date(2026, 7, 31, 16, 0, 0, 0, time.UTC)) {
+		t.Fatalf("改版变形：%+v", revised.Revision)
+	}
 
 	if _, err := keyRegistrationFromJSON([]byte(`{
 		"tenantId": "tenant-1",
 		"customerAccountId": "customer-1",
 		"scope": "scope-1",
 		"legalEntity": "legal-1",
-		"anchorPolicyVersion": "anchor-policy/v1",
-		"anchorAt": "2026-07-01T00:00:00Z",
 		"requiredBases": ["NOT_A_KIND"]
 	}`)); err == nil || !strings.Contains(err.Error(), "NOT_A_KIND") {
 		t.Fatalf("集合外依据种类没有被点名拒收：%v", err)
@@ -1075,8 +1091,6 @@ func TestSettlementSelectorTranslatesWithoutAContractDimension(t *testing.T) {
 		"customerAccountId": "customer-1",
 		"scope": "scope-1",
 		"legalEntity": "legal-1",
-		"anchorPolicyVersion": "anchor-policy/v1",
-		"anchorAt": "2026-07-01T00:00:00Z",
 		"requiredBases": ["CUSTOMER_CONTRACT", "ACCEPTANCE_RULE_PACKAGE", "SETTLEMENT_POLICY"],
 		"settlement": {"counterparty": "customer-1", "chargeScope": "charge-express", "currency": "CNY"}
 	}`))
@@ -1095,8 +1109,6 @@ func TestSettlementSelectorTranslatesWithoutAContractDimension(t *testing.T) {
 		"customerAccountId": "customer-1",
 		"scope": "scope-1",
 		"legalEntity": "legal-1",
-		"anchorPolicyVersion": "anchor-policy/v1",
-		"anchorAt": "2026-07-01T00:00:00Z",
 		"requiredBases": ["CUSTOMER_CONTRACT", "ACCEPTANCE_RULE_PACKAGE", "SETTLEMENT_POLICY"],
 		"settlement": {"counterparty": "customer-1", "chargeScope": "charge-express", "currency": "SYN"}
 	}`)); err == nil || !strings.Contains(err.Error(), "不在产品内置的目录里") || strings.Contains(err.Error(), "refdata") {
@@ -1105,12 +1117,10 @@ func TestSettlementSelectorTranslatesWithoutAContractDimension(t *testing.T) {
 
 	refusals := map[string]string{
 		"带合同维": `{"tenantId": "t", "customerAccountId": "c", "scope": "s", "legalEntity": "l",
-			"anchorPolicyVersion": "a", "anchorAt": "2026-07-01T00:00:00Z",
 			"requiredBases": ["CUSTOMER_CONTRACT", "SETTLEMENT_POLICY"],
 			"settlement": {"counterparty": "c", "contract": "contract-1/v1",
 				"chargeScope": "charge-express", "currency": "SYN"}}`,
 		"三维缺一": `{"tenantId": "t", "customerAccountId": "c", "scope": "s", "legalEntity": "l",
-			"anchorPolicyVersion": "a", "anchorAt": "2026-07-01T00:00:00Z",
 			"requiredBases": ["CUSTOMER_CONTRACT", "SETTLEMENT_POLICY"],
 			"settlement": {"counterparty": "c", "chargeScope": "charge-express"}}`,
 	}
@@ -1124,7 +1134,7 @@ func TestSettlementSelectorTranslatesWithoutAContractDimension(t *testing.T) {
 }
 
 // Covers: ADR-0127 决定二 —— 登记 JSON 的信用节只有两维（商业权限等级 × 费用类型）。法人与时点
-// 在这一层无从表达：键上已有法人候选与锚点，信用节里再写一个 legalEntity 是未知字段，
+// 在这一层无从表达：键上已有法人候选，时点取每次提交的来源发生时间，信用节里再写一个 legalEntity 是未知字段，
 // DisallowUnknownFields 当场拒；两维给一半同样拒，不折成缺席。
 //
 // 这一节是 ADR-0127 那条路在进程口的入口：登记面 validateCredit 要求含 CREDIT_POLICY 就两维必填，
@@ -1136,8 +1146,6 @@ func TestCreditSelectorTranslatesAsTwoDimensions(t *testing.T) {
 		"customerAccountId": "customer-1",
 		"scope": "scope-1",
 		"legalEntity": "legal-1",
-		"anchorPolicyVersion": "anchor-policy/v1",
-		"anchorAt": "2026-07-01T00:00:00Z",
 		"requiredBases": ["CUSTOMER_CONTRACT", "ACCEPTANCE_RULE_PACKAGE", "CREDIT_POLICY"],
 		"credit": {"level": "level-commercial", "chargeType": "charge-freight"}
 	}`))
@@ -1157,15 +1165,12 @@ func TestCreditSelectorTranslatesAsTwoDimensions(t *testing.T) {
 
 	refusals := map[string]string{
 		"带法人维": `{"tenantId": "t", "customerAccountId": "c", "scope": "s", "legalEntity": "l",
-			"anchorPolicyVersion": "a", "anchorAt": "2026-07-01T00:00:00Z",
 			"requiredBases": ["CUSTOMER_CONTRACT", "CREDIT_POLICY"],
 			"credit": {"level": "level-commercial", "chargeType": "charge-freight", "legalEntity": "l"}}`,
 		"两维缺一": `{"tenantId": "t", "customerAccountId": "c", "scope": "s", "legalEntity": "l",
-			"anchorPolicyVersion": "a", "anchorAt": "2026-07-01T00:00:00Z",
 			"requiredBases": ["CUSTOMER_CONTRACT", "CREDIT_POLICY"],
 			"credit": {"level": "level-commercial"}}`,
 		"两维写成空串": `{"tenantId": "t", "customerAccountId": "c", "scope": "s", "legalEntity": "l",
-			"anchorPolicyVersion": "a", "anchorAt": "2026-07-01T00:00:00Z",
 			"requiredBases": ["CUSTOMER_CONTRACT", "CREDIT_POLICY"],
 			"credit": {"level": "", "chargeType": ""}}`,
 	}

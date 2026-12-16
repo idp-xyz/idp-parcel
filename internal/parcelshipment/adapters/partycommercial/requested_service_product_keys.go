@@ -3,6 +3,7 @@ package partycommercial
 import (
 	"context"
 	"fmt"
+	"time"
 
 	psdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
 	psports "go.idp.xyz/idp-parcel/internal/parcelshipment/ports"
@@ -11,7 +12,7 @@ import (
 
 // RequestedServiceProductKeys 在登记面折出的闭包键上叠委托声明的服务产品（票 psb/17）。
 //
-// 登记面只知道（租户，客户账户）那一行，不知道这份委托声明了哪个产品。声明在提交版本上，
+// 登记面只知道（租户，客户账户）那一刻作数的一版，不知道这份委托声明了哪个产品。声明在提交版本上，
 // 由另一协作者按查询里的引用读出。两件事分两个协作者：登记面没折出键与读不到声明的恢复
 // 动作不同，压进一个方法里调用方分不清该催人登记还是该重试。
 type RequestedServiceProductKeys struct {
@@ -20,7 +21,7 @@ type RequestedServiceProductKeys struct {
 }
 
 type closureKeyFormer interface {
-	FormResolutionKey(ctx context.Context, query psports.CommercialBasisQuery) (pcdomain.ClosureResolutionKey, bool, error)
+	FormResolutionKey(ctx context.Context, query psports.CommercialBasisQuery, submittedAt time.Time) (pcdomain.ClosureResolutionKey, bool, error)
 }
 
 type declaredServiceProductSource interface {
@@ -49,8 +50,9 @@ var _ ResolutionKeySource = (*RequestedServiceProductKeys)(nil)
 func (adapter *RequestedServiceProductKeys) FormResolutionKey(
 	ctx context.Context,
 	query psports.CommercialBasisQuery,
+	submittedAt time.Time,
 ) (pcdomain.ClosureResolutionKey, bool, error) {
-	key, formed, err := adapter.keys.FormResolutionKey(ctx, query)
+	key, formed, err := adapter.keys.FormResolutionKey(ctx, query, submittedAt)
 	if err != nil || !formed || !closureRequestsServiceProduct(key) {
 		return key, formed, err
 	}

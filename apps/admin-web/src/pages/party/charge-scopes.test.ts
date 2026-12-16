@@ -21,13 +21,24 @@ const settlementPolicies = {
   ],
 } as unknown as CommercialPolicyListResponseBody;
 const resolutionKeys = {
-  keys: [{ customerAccountId: 'A1', settlement: { chargeScope: 'SYN-FREIGHT' } }, { customerAccountId: 'A2' }],
+  keys: [
+    {
+      customerAccountId: 'A1',
+      currentVersion: 2,
+      versions: [
+        { version: 3, settlement: { chargeScope: 'SYN-FREIGHT' } },
+        { version: 2, settlement: { chargeScope: 'SYN-FREIGHT' } },
+        { version: 1, settlement: { chargeScope: 'SYN-RETIRED' } },
+      ],
+    },
+    { customerAccountId: 'A2', currentVersion: 1, versions: [{ version: 1 }] },
+  ],
 } as unknown as ResolutionKeyListResponseBody;
 
-test('四处用着的费用范围合成一份，一个范围一项，同一对象的几版算一份', () => {
+test('四处用着的费用范围合成一份，一个范围一项，同一对象的几版算一份，让位了的旧版不算', () => {
   deepEqual(chargeScopesInUse({ contracts, controlPolicies, settlementPolicies, resolutionKeys }), [
     { value: 'SYN-DUTY', label: '已用在客户合同 1 份' },
-    { value: 'SYN-FREIGHT', label: '已用在客户合同 1 份、控制策略 1 份、结算政策 2 份、解析键 1 份' },
+    { value: 'SYN-FREIGHT', label: '已用在客户合同 1 份、控制策略 1 份、结算政策 2 份、接单依据 1 份' },
   ]);
 });
 

@@ -140,7 +140,7 @@ export function QuotationSendsPage() {
           <article className="space-y-2 rounded border border-idpxyz-border p-3" aria-label={`报价 ${selected.quotationId}`}>
             <h2 className="font-mono text-idpxyz-textBright">{selected.quotationId}</h2>
             <p>相对方 {selected.counterpartyName}</p>
-            <p>责任法人 {selected.legalEntityName}</p>
+            <p>公司主体 {selected.legalEntityName}</p>
             <p>
               有效期 {formatInstant(selected.validFrom)} 至 {formatInstant(selected.validUntil)}（终点不含）
             </p>

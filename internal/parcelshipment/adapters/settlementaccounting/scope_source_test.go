@@ -142,10 +142,9 @@ func TestAControlScopeIsDerivedFromTheAdoptedSettlementPolicy(t *testing.T) {
 	if gap != adapter.ControlScopeFormed {
 		t.Fatalf("gap = %d; 回显与目录都在，作用域却没形成", gap)
 	}
-	if !resolver.lastQuery.AcceptanceFix ||
-		resolver.lastQuery.ShipmentRequestID.String() != "request-1" ||
+	if resolver.lastQuery.ShipmentRequestID.String() != "request-1" ||
 		resolver.lastQuery.SubmissionVersion.String() != "version-1" {
-		t.Fatalf("查询 = %+v，want 这次委托的 request-1/version-1 且 AcceptanceFix——不置会按账户行旧锚点另固定一份",
+		t.Fatalf("查询 = %+v，want 这次委托的 request-1/version-1——问别的版本会按另一个提交时刻另固定一份",
 			resolver.lastQuery)
 	}
 	settlement := scope.Settlement

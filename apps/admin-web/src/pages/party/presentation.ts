@@ -118,8 +118,8 @@ export const creditRatioBaseLabels: Record<string, string> = {
 
 // 接受前财务控制要求封闭两格(domain PreAcceptanceControl)。
 export const controlRequirementLabels: Record<string, string> = {
-  REQUIRED: '要求',
-  NOT_APPLICABLE: '不适用',
+  REQUIRED: '要做',
+  NOT_APPLICABLE: '不用做',
 };
 
 // 策略正文的三个封闭集（domain PreAcceptanceControlKind / ControlFailureDisposition / JointPassCondition，
@@ -348,12 +348,13 @@ export function profileVersionLabel(revision: number): string {
   return `${profileVersionNoun} · ${updateOrdinalLabel(revision)}`;
 }
 
-// 可停用的身份种类封闭集（application.PartyIdentityKind 的名称镜像 identityKindFromName），中文取 CONTEXT 原词。
+// 可停用的身份种类封闭集（application.PartyIdentityKind 的名称镜像 identityKindFromName），中文取界面上的叫法：法人在 CONTEXT 里叫「责任法人」，
+// 页面一律叫「公司主体」。
 // 关系不在内：关系的终止走撤销 / 到期 / 替代，不叫停用（DeactivatePartyIdentityCommand 注释）。停用表单的种类
 // 下拉只从这里派生，不另抄一份封闭集。
 export const identityKindLabels = {
   BUSINESS_PARTY: '业务参与方',
-  LEGAL_ENTITY: '责任法人',
+  LEGAL_ENTITY: '公司主体',
   CUSTOMER_ACCOUNT: '货主客户账户',
 } as const satisfies Record<string, string>;
 
@@ -524,7 +525,7 @@ export const registrationSnapshotHints: Record<CommercialRegistrationKind, strin
       'kind 只能取 BUSINESS_PARTY、LEGAL_ENTITY、CUSTOMER_ACCOUNT 之一；关系不在其中，' +
       '关系的结束走撤销、到期或替代，不叫停用。revision 是停用这一笔的修订号（列表上最新的修订号 + 1）；' +
       '对不上说明有人刚登过一笔，或你看到的列表已过时。' +
-      '法人与客户账户也在这里停用，结果分别显示在集团与法人页、客户与合同页的「客户账户」签。',
+      '公司主体与客户账户也在这里停用，结果分别显示在「公司主体」页、「客户与合同」页的「客户账户」签。',
     { tenantGridFilledByChannel: true },
   ),
   'service-product-form': snapshotHint(

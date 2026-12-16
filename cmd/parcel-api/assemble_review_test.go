@@ -326,7 +326,6 @@ const (
 	synOperatorDecisionScope      = "SYN-SCOPE-OPERATOR-1"
 	synOperatorReviewRuleObject   = "SYN-OPERATOR-REVIEW-RULE-1"
 	synOperatorRejectRuleObject   = "SYN-OPERATOR-REJECTION-RULE-1"
-	synOperatorDecisionKeyAnchor  = "SYN-ANCHOR-POLICY-OPERATOR-1"
 	synOperatorDecisionKeyBasis   = "ACCEPTANCE_RULE_PACKAGE"
 	synOperatorDecisionOtherScope = "SYN-SCOPE-OPERATOR-OTHER"
 )
@@ -343,9 +342,8 @@ func registerOperatorDecisionKey(t *testing.T, db *bentopg.DB) {
 		outcome, err := keys.RegisterResolutionKey(txCtx, psparty.ResolutionKeyRow{
 			TenantID: identity.TenantID().String(), CustomerAccountID: identity.CustomerAccountID().String(),
 			Scope: synOperatorDecisionScope, LegalEntity: synReviewLegalEntity,
-			AnchorPolicy: synOperatorDecisionKeyAnchor, AnchorAt: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
-			RequiredBases: []string{synOperatorDecisionKeyBasis},
-		})
+			AnchorPolicy: psparty.SubmissionOccurrenceAnchorPolicy, RequiredBases: []string{synOperatorDecisionKeyBasis},
+		}, psparty.ResolutionKeyRevision{})
 		if err == nil && outcome != psparty.ResolutionKeySaved {
 			err = errors.New("resolution key: " + outcome.String())
 		}

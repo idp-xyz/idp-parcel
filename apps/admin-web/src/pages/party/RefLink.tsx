@@ -56,14 +56,17 @@ export function RefLink({
   id,
   text,
   directory,
+  name: given,
 }: {
   kind: RefKind;
   id: string;
   text?: string;
   /** 合同、规则包、策略没有名称，可不传。 */
   directory?: NameDirectory;
+  /** 没有登记名称的对象，由页面给一句认得出它的话，摆在名称的位置上。 */
+  name?: string;
 }) {
-  const name = directory ? refName(directory, kind, id) : null;
+  const name = given ?? (directory ? refName(directory, kind, id) : null);
   return (
     <a
       href={refHash(kind, id)}

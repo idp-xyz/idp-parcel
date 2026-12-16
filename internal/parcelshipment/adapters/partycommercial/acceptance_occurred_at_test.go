@@ -21,17 +21,17 @@ import (
 )
 
 // 同一客户先按旧合同接受，再发新一版合同换来源列表，再按落在新版区间里的发生时间接受第二份。
-// 第一份仍是旧列表，第二份是新列表。解析键那一行的锚点没变。夹具 SYN-，证据 S。
+// 第一份仍是旧列表，第二份是新列表。夹具 SYN-，证据 S。
 
 var (
 	acceptanceVersionStart = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	acceptanceRowAnchor    = time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 	acceptanceFirstAt      = time.Date(2026, 4, 20, 0, 0, 0, 0, time.UTC)
 	acceptanceCutAt        = time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	acceptanceSecondAt     = time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
 )
 
-func TestAcceptanceFixDoesNotFallBackToTheRegisteredAnchor(t *testing.T) {
+// 委托读不到发生时间时停在未配置，不拿系统时钟顶。
+func TestAResolutionWithoutASubmissionInstantStaysUndetermined(t *testing.T) {
 	fixture := newBasisFixture(t, true)
 	subject := adapter.NewCommercialBasisAdapter(adapter.CommercialBasisAdapterDeps{
 		Resolve:      pcapplication.NewResolveCommercialBasisHandler(fixture.authority, fixture.store, fixedClock{at: judgedAt}),
@@ -42,10 +42,7 @@ func TestAcceptanceFixDoesNotFallBackToTheRegisteredAnchor(t *testing.T) {
 		Keys:         fixture.keys,
 		Values:       fixture.values,
 	})
-	query := fixture.resolveQuery(t)
-	query.AcceptanceFix = true
-
-	resolution, err := subject.ResolveCommercialBasis(context.Background(), query)
+	resolution, err := subject.ResolveCommercialBasis(context.Background(), fixture.resolveQuery(t))
 	if err != nil {
 		t.Fatalf("解析：%v", err)
 	}
@@ -54,7 +51,7 @@ func TestAcceptanceFixDoesNotFallBackToTheRegisteredAnchor(t *testing.T) {
 		t.Fatalf("applicability = %s reason = %s，want 未配置", resolution.Applicability, resolution.Reason)
 	}
 	if fixture.store.found {
-		t.Fatal("发生时间没有拿到，却按账户行上的锚点落了一份解析")
+		t.Fatal("发生时间没有拿到，却落了一份解析")
 	}
 }
 
@@ -209,22 +206,9 @@ func TestALaterContractChangesTheSourceListOnlyForTheAcceptanceAtThatTime(t *tes
 		t.Fatalf("第二份锚点时刻 = %s，want 该版来源发生时间 %s", got, acceptanceSecondAt)
 	}
 
-	row, found, err := keyStore.FindResolutionKey(ctx, tenant.String(), customer.String())
-	if err != nil || !found {
-		t.Fatalf("读解析键：found=%v err=%v", found, err)
-	}
-	if !row.AnchorAt.Equal(acceptanceRowAnchor) || row.AnchorPolicy != "SYN-ANCHOR-POLICY-1" {
-		t.Fatalf("解析键锚点 = %s policy = %s，登记行被改了", row.AnchorAt, row.AnchorPolicy)
-	}
-
-	control := acceptanceQuery(t, "SYN-REQ-1", "SYN-SHIP-1", "SYN-VER-1")
-	control.AcceptanceFix = false
-	held := acceptCommercialBasis(t, transactor, basis, control)
-	if got := anchorOf(t, ctx, resolutions, tenant, held.Snapshot.ResolutionID().String()); !got.Equal(acceptanceRowAnchor) {
-		t.Fatalf("不标成接受固定时锚点 = %s，want 账户行上的 %s", got, acceptanceRowAnchor)
-	}
-	if got := sourceListOf(t, ctx, resolutions, arrangements, tenant, held.Snapshot.ResolutionID().String()); got != "SYN-SELL-OLD-1,SYN-SELL-OLD-2" {
-		t.Fatalf("接受前这条路的来源 = %s，want 仍按账户行时刻选旧列表", got)
+	again := acceptCommercialBasis(t, transactor, basis, acceptanceQuery(t, "SYN-REQ-1", "SYN-SHIP-1", "SYN-VER-1"))
+	if got := sourceListOf(t, ctx, resolutions, arrangements, tenant, again.Snapshot.ResolutionID().String()); got != "SYN-SELL-OLD-1,SYN-SELL-OLD-2" {
+		t.Fatalf("第一份在新合同之后重解，来源 = %s，want 仍按它的提交时刻选旧列表", got)
 	}
 }
 
@@ -330,8 +314,6 @@ func acceptanceKey(
 		CustomerAccountID: psdomain.CustomerAccountID(mustPS(t, psdomain.NewCustomerAccountID, customer.String())),
 		Scope:             scope,
 		LegalEntity:       value(t, pcdomain.NewLegalEntityReference, "SYN-LEGAL-01"),
-		AnchorPolicy:      value(t, pcdomain.NewAnchorPolicyVersion, "SYN-ANCHOR-POLICY-1"),
-		AnchorAt:          acceptanceRowAnchor,
 		RequiredBases: []pcdomain.CommercialObjectKind{
 			pcdomain.CustomerContractObject,
 			pcdomain.AcceptanceRulePackageObject,
@@ -355,7 +337,6 @@ func acceptanceQuery(t *testing.T, requestKey, shipment, version string) psports
 		Identity:          acceptanceIdentity(t, requestKey),
 		ShipmentRequestID: mustPS(t, psdomain.NewShipmentRequestID, shipment),
 		SubmissionVersion: mustPS(t, psdomain.NewSubmissionVersionID, version),
-		AcceptanceFix:     true,
 	}
 }
 
@@ -375,8 +356,31 @@ func acceptanceIdentity(t *testing.T, requestKey string) psdomain.SourceIdentity
 
 func acceptanceRequest(t *testing.T, requestKey, shipment, version string, occurredAt time.Time) psdomain.ShipmentRequest {
 	t.Helper()
+	return submittedRequestAt(t, acceptanceIdentity(t, requestKey), shipment, version, occurredAt)
+}
+
+// requestOccurredAt 交回一份只认得这一份来源身份的委托查找口，提交的来源发生时间由调用方给。
+func requestOccurredAt(t *testing.T, tenant, customer, source, requestKey, shipment, version string, occurredAt time.Time) *occurredRequestFinder {
+	t.Helper()
+	identity, err := psdomain.NewSourceIdentity(
+		mustPS(t, psdomain.NewTenantID, tenant),
+		mustPS(t, psdomain.NewCustomerAccountID, customer),
+		mustPS(t, psdomain.NewSource, source),
+		mustPS(t, psdomain.NewSourceRequestKey, requestKey),
+	)
+	if err != nil {
+		t.Fatalf("来源身份：%v", err)
+	}
+	return &occurredRequestFinder{byKey: map[string]psdomain.ShipmentRequest{
+		requestKey: submittedRequestAt(t, identity, shipment, version, occurredAt),
+	}}
+}
+
+func submittedRequestAt(t *testing.T, identity psdomain.SourceIdentity, shipment, version string, occurredAt time.Time) psdomain.ShipmentRequest {
+	t.Helper()
+	requestKey := identity.RequestKey().String()
 	fingerprint, err := psdomain.NewSourceSubmissionFingerprint(
-		acceptanceIdentity(t, requestKey),
+		identity,
 		mustPS(t, psdomain.NewPayloadDigest, "digest-"+requestKey),
 		occurredAt,
 		occurredAt.Add(time.Second),

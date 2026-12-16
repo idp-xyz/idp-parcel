@@ -53,7 +53,8 @@ func (authorizer *WarehouseAgencyAuthorizer) Allow(ctx context.Context, tenantID
 func (authorizer *WarehouseAgencyAuthorizer) Reference(
 	ctx context.Context, tenantID, ownerID, reasonText, evidenceText string,
 ) (string, psports.AuthorizationOutcome, error) {
-	row, found, err := authorizer.keys.FindResolutionKey(ctx, tenantID, ownerID)
+	// 代办问的是货主此刻有没有放行，不挂在某一票委托上，所以按当下那一版口径问。
+	row, found, err := authorizer.keys.FindResolutionKey(ctx, tenantID, ownerID, ResolutionKeyAsOf{SubmittedAt: authorizer.clock.Now()})
 	if err != nil {
 		return "", 0, fmt.Errorf("warehouse agency: %w", err)
 	}

@@ -98,11 +98,15 @@ func buildContinuedAttemptDecisionOrchestration(db *bentopg.DB) (shipmenthttp.Co
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: resolution key store: %w", err)
 	}
-	requests, err := psparty.NewOperatorContinuedAttemptRequestSource(keys)
+	requests, err := pspostgres.NewShipmentRequests(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: shipment requests: %w", err)
+	}
+	coordinates, err := psparty.NewOperatorContinuedAttemptRequestSource(requests, keys)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: continued attempt request source: %w", err)
 	}
-	orchestration, err := buildContinuedAttemptDecisionOrchestrationWith(db, continuedAttemptDecisionSeams{Requests: requests})
+	orchestration, err := buildContinuedAttemptDecisionOrchestrationWith(db, continuedAttemptDecisionSeams{Requests: coordinates})
 	if err != nil {
 		return nil, err
 	}

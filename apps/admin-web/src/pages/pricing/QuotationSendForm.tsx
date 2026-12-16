@@ -132,9 +132,9 @@ export function QuotationSendForm({
         </select>
       </label>
       <label className="type-caption text-idpxyz-textMuted">
-        责任法人
+        公司主体
         <select className={fieldClass} value={legalEntity} required onChange={(event) => setLegalEntity(event.target.value)}>
-          <option value="">选择责任法人</option>
+          <option value="">选择公司主体</option>
           {entities.map((entity) => (
             <option key={entity.id} value={entity.id}>
               {entity.name}（{entity.id}）

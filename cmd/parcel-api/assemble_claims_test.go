@@ -367,8 +367,6 @@ func TestTheWiredClaimsReadTheRuleAdoptedAtAcceptanceThroughParcelShipment(t *te
 				CustomerAccountID: identity.CustomerAccountID(),
 				Scope:             scope,
 				LegalEntity:       mustValue(t, pcdomain.NewLegalEntityReference, "SYN-LEGAL-1"),
-				AnchorPolicy:      mustValue(t, pcdomain.NewAnchorPolicyVersion, "SYN-ANCHOR-POLICY-1"),
-				AnchorAt:          time.Date(2026, 8, 21, 10, 0, 0, 0, time.UTC),
 				RequiredBases:     bases,
 			})
 			return registerErr
@@ -380,7 +378,7 @@ func TestTheWiredClaimsReadTheRuleAdoptedAtAcceptanceThroughParcelShipment(t *te
 	registerKey(secondSubmission.Identity, pcdomain.CustomerContractObject)
 	formKey := func(identity psdomain.SourceIdentity) pcdomain.ClosureResolutionKey {
 		t.Helper()
-		key, formed, err := keys.FormResolutionKey(ctx, psports.CommercialBasisQuery{Identity: identity})
+		key, formed, err := keys.FormResolutionKey(ctx, psports.CommercialBasisQuery{Identity: identity}, time.Date(2026, 8, 21, 10, 0, 0, 0, time.UTC))
 		if err != nil || !formed {
 			t.Fatalf("按登记行成键 %s：formed=%v err=%v", identity.CustomerAccountID(), formed, err)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	pspartycommercial "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/partycommercial"
 	psdomain "go.idp.xyz/idp-parcel/internal/parcelshipment/domain"
@@ -20,7 +21,7 @@ type formedKeyDouble struct {
 }
 
 func (double formedKeyDouble) FormResolutionKey(
-	context.Context, psports.CommercialBasisQuery,
+	context.Context, psports.CommercialBasisQuery, time.Time,
 ) (pcdomain.ClosureResolutionKey, bool, error) {
 	return double.key, double.formed, double.err
 }
@@ -67,7 +68,7 @@ func TestTheDeclaredServiceProductIsLaidOnTheFormedKey(t *testing.T) {
 		formed: true,
 	}, products)
 
-	key, formed, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{})
+	key, formed, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}, anchorAt)
 	if err != nil || !formed {
 		t.Fatalf("formed = %v err = %v", formed, err)
 	}
@@ -82,7 +83,7 @@ func TestAnUndeclaredServiceProductLeavesTheKeyAsFormed(t *testing.T) {
 		formed: true,
 	}, &productSourceDouble{})
 
-	key, formed, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{})
+	key, formed, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}, anchorAt)
 	if err != nil || !formed {
 		t.Fatalf("formed = %v err = %v", formed, err)
 	}
@@ -96,7 +97,7 @@ func TestAKeyThatDoesNotRequestAServiceProductIsNotTouched(t *testing.T) {
 	products := &productSourceDouble{product: declaredProduct(t, "SYN-PROD-CN-SG-EXPRESS")}
 	adapter := productKeys(t, formedKeyDouble{key: keyRequiring(pcdomain.CustomerContractObject), formed: true}, products)
 
-	key, formed, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{})
+	key, formed, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}, anchorAt)
 	if err != nil || !formed || key.ServiceProduct.String() != "" {
 		t.Fatalf("key product = %q formed = %v err = %v", key.ServiceProduct.String(), formed, err)
 	}
@@ -109,12 +110,12 @@ func TestAKeyThatDoesNotRequestAServiceProductIsNotTouched(t *testing.T) {
 func TestAnUnformedOrFailedKeyPassesThroughUntouched(t *testing.T) {
 	products := &productSourceDouble{product: declaredProduct(t, "SYN-PROD-CN-SG-EXPRESS")}
 	unformed := productKeys(t, formedKeyDouble{formed: false}, products)
-	if _, formed, err := unformed.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}); formed || err != nil {
+	if _, formed, err := unformed.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}, anchorAt); formed || err != nil {
 		t.Fatalf("未配置 → formed = %v err = %v", formed, err)
 	}
 	boom := errors.New("registration unreadable")
 	failed := productKeys(t, formedKeyDouble{err: boom}, products)
-	if _, _, err := failed.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}); !errors.Is(err, boom) {
+	if _, _, err := failed.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}, anchorAt); !errors.Is(err, boom) {
 		t.Fatalf("折键失败没有原样上抛：%v", err)
 	}
 	if products.calls != 0 {
@@ -128,7 +129,7 @@ func TestAnUnreadableDeclarationIsAnErrorNotAnUndeclaredProduct(t *testing.T) {
 	adapter := productKeys(t, formedKeyDouble{key: keyRequiring(pcdomain.ServiceProductObject), formed: true},
 		&productSourceDouble{err: boom})
 
-	if _, _, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}); !errors.Is(err, boom) {
+	if _, _, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}, anchorAt); !errors.Is(err, boom) {
 		t.Fatalf("读声明失败没有上抛：%v", err)
 	}
 }
@@ -139,7 +140,7 @@ func TestABlankDeclarationIsUntranslatable(t *testing.T) {
 	adapter := productKeys(t, formedKeyDouble{key: keyRequiring(pcdomain.ServiceProductObject), formed: true},
 		&productSourceDouble{product: declaredProduct(t, "   ")})
 
-	if _, _, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}); err == nil {
+	if _, _, err := adapter.FormResolutionKey(context.Background(), psports.CommercialBasisQuery{}, anchorAt); err == nil {
 		t.Fatal("全空白的声明被叠上了键或被当成了没声明")
 	}
 }

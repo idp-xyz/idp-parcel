@@ -1,5 +1,5 @@
 import { SystemVersionField } from './SystemVersionField';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { accessRefusalTitle, isOperatorRefusal, type OperatorRefusal } from '../../auth/access-refusal';
 import type { ApiResult } from '../catalogue-api';
@@ -10,17 +10,23 @@ import { contractKnownVersions } from './known-versions';
 import { controlRequirementLabels, labelOf } from './presentation';
 import { DeliveryConditionFields } from './DeliveryConditionFields';
 import type { NewVersionStart } from './new-version';
+import type { NameDirectory } from './ref-links';
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
-import { Field, RowFrame, SearchableSelect, fieldLabel, selectClass, useLoaded } from './PublicationFormFields';
+import { Field, RowFrame, SearchableSelect, fieldLabel, selectClass, useLoaded, type PickerOption } from './PublicationFormFields';
+import { useCommercialNameDirectory } from './RefLink';
+import { controlPolicyTexts, describedOptions, rulePackageTexts, sellPriceScopeOptions } from './contract-candidates';
+import { listPriceCards } from '../pricing/api';
+import { pricingAnswersDomain } from '../pricing/pricing-writes';
 import { ChargeScopeInput } from './ReferenceSuggestions';
 import { ScopePicker } from './ScopePicker';
 import type { DeliveryConditionDraft } from './delivery-condition-section';
 import { WallTimeField, customerAccountPickerOptions } from './party-registration-fields';
-import { SuggestInput, loadCustomerAccountSuggestions } from './reference-inputs';
+import { SuggestInput, SuggestedInput, loadCustomerAccountSuggestions } from './reference-inputs';
 import {
   customerContractDeliveryConditionsPath,
   customerContractFieldPaths,
   customerContractLocalProblems,
+  controlBindingsApply,
   emptyBindingDraft,
   emptyCustomerContractDraft,
   moveSellPriceSource,
@@ -39,15 +45,14 @@ const loadKnownVersions = () => listCustomerContracts();
  * 五步「表单 → 预览摘要 → 存为待批准 → 批准 → 发布」由 PublicationDraftFlow 走，本组件只摆本册的几格并把
  * 草稿组成载荷（纯函数在 customer-contract-form.ts）。
  *
- * **两层分两节、不合并**（ADR-0115）：0012 的合同正文（接单规则包 + 按费用范围的约定表）与 0007 的合同级
- * 「要不要接受前财务控制」声明是同一份合同的两层话——前者按范围答「用哪份 / 不适用」，后者答整份合同
- * 「要不要」；并成一节会让「不适用」在两个层面上撞成同一个词。第三节是合同层交付条件（0030，票 admin-write-faces/25）：
- * 可缺，一格都不填即这一版没有合同层声明；字段组与产品版本表单共用 DeliveryConditionFields。
+ * **财务控制一节里有两层话，各用各的词**（ADR-0115）：先问整份合同要不要做（0007 的合同级声明），要做才按费用范围说用哪份策略、
+ * 哪个范围不做（0012 正文的约定表）。整份不做时约定表不摆也不送：结算读到「不做」就不再看它，摆着只会让人白填。最后一节是合同
+ * 单独约定的交付条件（0030，票 admin-write-faces/25）：可缺，一格都不填即这一版没有声明；字段组与产品版本表单共用
+ * DeliveryConditionFields。
  *
- * **表单不算摘要、不裁任何门、不代判**（伞票 07 硬句；票 10 硬句）：约定行的「指名策略 / 显式不适用」与合同级
- * 的「要求 / 不适用」都是二选一控件，没选、选了没填照样送上去，答回来的是构造门对那一行 / 那一节的拒绝；
- * 同一范围约定两次、`不适用`缺依据由领域在预览上答成`未受理`带成因。**策略侧没有「无控制」选项**
- * （ADR-0115 Decision 一）：「明确无控制」只能经这两层声明表达。
+ * **表单不算摘要、不裁任何门、不代判**（伞票 07 硬句；票 10 硬句）：约定行的「按策略做 / 不做」与合同级的「要做 / 不用做」
+ * 都是二选一控件，没选、选了没填照样送上去，答回来的是构造门对那一行 / 那一节的拒绝；同一范围约定两次、`不适用`缺依据由领域在
+ * 预览上答成`未受理`带成因。**策略侧没有「无控制」选项**（ADR-0115 Decision 一）：「明确无控制」只能经这两层声明表达。
  *
  * 规则包从接单规则包册选、策略从接受前财务控制策略册选，都走既有的 listCommercialPolicies 读面（票 06 落的
  * 第九册），不新开口；读面在未配置那堵墙前时退回手填（判据同 pricing 的 QuoteBasisField），表单不因此变死。
@@ -60,11 +65,13 @@ export interface CustomerContractPublicationFormProps {
 }
 
 const sectionTitle = 'type-value font-medium text-idpxyz-text';
+const note = 'mt-1 block type-body text-idpxyz-breadcrumb';
 
 export function CustomerContractPublicationForm({ onPublished, start }: CustomerContractPublicationFormProps) {
   const [draft, setDraft] = useState<CustomerContractDraft>(start?.draft ?? emptyCustomerContractDraft());
-  const rulePackages = useObjectCandidates(loadRulePackages);
-  const controlPolicies = useObjectCandidates(loadControlPolicies);
+  const names = useCommercialNameDirectory();
+  const rulePackages = useObjectCandidates(loadRulePackages, (body) => describedOptions(rulePackageTexts(body, names)));
+  const controlPolicies = useObjectCandidates(loadControlPolicies, (body) => describedOptions(controlPolicyTexts(body)));
 
   const patch = (change: Partial<CustomerContractDraft>) => setDraft((current) => ({ ...current, ...change }));
   const patchBinding = (index: number, change: Partial<ControlBindingDraft>) =>
@@ -101,16 +108,11 @@ export function CustomerContractPublicationForm({ onPublished, start }: Customer
       {(form) => (
         <div className="flex flex-col gap-5">
           <ShellFields draft={draft} patch={patch} form={form} timeZone={timeZone} />
-          <ContractContentFields
-            draft={draft}
-            patch={patch}
-            patchBinding={patchBinding}
-            form={form}
-            rulePackages={rulePackages}
-            controlPolicies={controlPolicies}
-          />
-          <PreAcceptanceControlFields draft={draft} patch={patch} form={form} />
-          <SellPriceFields draft={draft} patch={patch} form={form} />
+          <ContractSubjectFields draft={draft} patch={patch} form={form} rulePackages={rulePackages} />
+          <PreAcceptanceControlFields draft={draft} patch={patch} form={form}>
+            <ControlBindingFields draft={draft} patch={patch} patchBinding={patchBinding} form={form} controlPolicies={controlPolicies} />
+          </PreAcceptanceControlFields>
+          <SellPriceFields draft={draft} patch={patch} form={form} names={names} />
           <DeliveryConditionFields
             root={customerContractDeliveryConditionsPath}
             layer="contract"
@@ -191,28 +193,23 @@ function ShellFields({
   );
 }
 
-// ——合同正文（0012）：接单规则包（可缺，ADR-0376 决定三）+ 按费用范围的约定表。规则包填了同时进壳上的指名引用与正文，
-// 两处必须相等由服务端核。
+// ——合同正文（0012）的前一半：客户账户与接单规则包（可缺，ADR-0376 决定三）。规则包填了同时进壳上的指名引用与正文，两处必须相等
+// 由服务端核。
 
-function ContractContentFields({
+function ContractSubjectFields({
   draft,
   patch,
-  patchBinding,
   form,
   rulePackages,
-  controlPolicies,
 }: {
   draft: CustomerContractDraft;
   patch: (change: Partial<CustomerContractDraft>) => void;
-  patchBinding: (index: number, change: Partial<ControlBindingDraft>) => void;
   form: PublicationFormContext;
   rulePackages: ObjectCandidates;
-  controlPolicies: ObjectCandidates;
 }) {
-  const bindingsBase = 'customerContract.contractContent.bindings';
   return (
     <section className="flex flex-col gap-2">
-      <h3 className={sectionTitle}>合同条款：接单规则与按费用范围的财务控制约定</h3>
+      <h3 className={sectionTitle}>客户与接单规则</h3>
       {/* 解析时只有键上那一个客户账户的合同参选。账户册读口分页，所以是能直接输入的格、带第一页候选作提示，不做成
           只列得出第一页的选单（票 party-commercial-uiux/13）。 */}
       <SuggestInput
@@ -238,13 +235,36 @@ function ContractContentFields({
           candidates={rulePackages}
           locked={form.locked}
           registerName="接单规则包册"
+          emptyLabel="不指定，按服务产品选"
           onChange={(rulePackage) => patch({ rulePackage })}
         />
-        <span className="block type-caption text-idpxyz-textMuted mt-1">多产品合同不指名：先用绑了这份合同的规则包，没有就用本产品默认的那一份。</span>
+        <span className={note}>不指定时，先用只给这份合同的规则包；没有，就用服务产品通用的那一份。</span>
       </Field>
+    </section>
+  );
+}
 
-      <div className="flex items-center justify-between mt-1">
-        <span className={fieldLabel}>按费用范围的约定（每个费用范围指名一份策略，或写明不适用）</span>
+// ——合同正文（0012）的后一半：按费用范围的约定表。两格都空、同一范围写两行、策略填了册上没有的标识，都照样送上去由服务端答，
+// 表单不代判。
+
+function ControlBindingFields({
+  draft,
+  patch,
+  patchBinding,
+  form,
+  controlPolicies,
+}: {
+  draft: CustomerContractDraft;
+  patch: (change: Partial<CustomerContractDraft>) => void;
+  patchBinding: (index: number, change: Partial<ControlBindingDraft>) => void;
+  form: PublicationFormContext;
+  controlPolicies: ObjectCandidates;
+}) {
+  const bindingsBase = 'customerContract.contractContent.bindings';
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <span className={fieldLabel}>按哪份控制策略做，一个费用范围写一行</span>
         <Button
           variant="outline"
           disabled={form.locked}
@@ -253,75 +273,60 @@ function ContractContentFields({
           加一行
         </Button>
       </div>
-      {/* 两格都空、同一范围写两行、策略填了册上没有的标识，都照样送上去由服务端答，表单不代判。 */}
-      <p className="type-caption text-idpxyz-textMuted">
-        每行只填其中一项：指名一份接受前财务控制策略，或写明不适用的依据；同一费用范围只写一行。一行都不加也可以，表示没有对任何费用范围作约定——这时查这些费用范围得到的是「不存在」，不是「不适用」。
+      <p className="type-body text-idpxyz-breadcrumb">
+        {draft.bindings.length === 0
+          ? '一行都不写，系统就按合同的适用范围去找控制策略。'
+          : '系统照客户「接单依据」上的费用范围找对应的一行。写了行，用到的范围就都要写上，没写到的接不了单。'}
       </p>
-      <div className="flex flex-col gap-2">
-        {draft.bindings.map((binding, index) => {
-          const row = `${bindingsBase}[${index}]`;
-          return (
-            <RowFrame
-              key={index}
-              path={row}
+      {draft.bindings.map((binding, index) => {
+        const row = `${bindingsBase}[${index}]`;
+        return (
+          <RowFrame
+            key={index}
+            path={row}
+            problems={form.problems}
+            locked={form.locked}
+            columns="grid-cols-[1fr_auto_1fr_auto]"
+            onRemove={() => patch({ bindings: draft.bindings.filter((_, at) => at !== index) })}
+          >
+            <ChargeScopeInput
+              label="费用范围 *"
+              path={`${row}.chargeScope`}
               problems={form.problems}
+              value={binding.chargeScope}
               locked={form.locked}
-              columns="grid-cols-[1fr_auto_1fr_auto]"
-              onRemove={() => patch({ bindings: draft.bindings.filter((_, at) => at !== index) })}
-            >
-              <ChargeScopeInput
-                label="费用范围 *"
-                path={`${row}.chargeScope`}
-                problems={form.problems}
-                value={binding.chargeScope}
-                locked={form.locked}
-                onChange={(chargeScope) => patchBinding(index, { chargeScope })}
-              />
-              <div>
-                <span className={fieldLabel}>约定 *</span>
-                <BindingModePicker
-                  value={binding.mode}
-                  locked={form.locked}
-                  onChange={(mode) => patchBinding(index, { mode })}
+              onChange={(chargeScope) => patchBinding(index, { chargeScope })}
+            />
+            <div>
+              <span className={fieldLabel}>怎么做 *</span>
+              <BindingModePicker value={binding.mode} locked={form.locked} onChange={(mode) => patchBinding(index, { mode })} />
+            </div>
+            {/* 两格只显一格，隐着的那格认领了就要有处显（票 22 判据 3）：它的问题由显着的那格代显，服务端点到哪一格都不被吞。 */}
+            {binding.mode === 'inapplicable' ? (
+              <Field label="为什么不做 *" path={`${row}.inapplicabilityBasis`} alsoPaths={[`${row}.policy`]} problems={form.problems}>
+                <Input
+                  value={binding.inapplicabilityBasis}
+                  readOnly={form.locked}
+                  className="type-value"
+                  placeholder="合同条款或商业依据"
+                  onChange={(event) => patchBinding(index, { inapplicabilityBasis: event.target.value })}
                 />
-              </div>
-              {/* 两格只显一格，隐着的那格认领了就要有处显（票 22 判据 3）：它的问题由显着的那格代显，服务端点到哪一格都不被吞。 */}
-              {binding.mode === 'inapplicable' ? (
-                <Field
-                  label="不适用依据 *"
-                  path={`${row}.inapplicabilityBasis`}
-                  alsoPaths={[`${row}.policy`]}
-                  problems={form.problems}
-                >
-                  <Input
-                    value={binding.inapplicabilityBasis}
-                    readOnly={form.locked}
-                    className="font-mono type-body"
-                    placeholder="为什么这个费用范围不需要接受前财务控制"
-                    onChange={(event) => patchBinding(index, { inapplicabilityBasis: event.target.value })}
-                  />
-                </Field>
-              ) : (
-                <Field
-                  label="接受前财务控制策略 *"
-                  path={`${row}.policy`}
-                  alsoPaths={[`${row}.inapplicabilityBasis`]}
-                  problems={form.problems}
-                >
-                  <ObjectPicker
-                    value={binding.policy}
-                    candidates={controlPolicies}
-                    locked={form.locked || binding.mode !== 'policy'}
-                    registerName="接受前财务控制策略册"
-                    onChange={(policy) => patchBinding(index, { policy })}
-                  />
-                </Field>
-              )}
-            </RowFrame>
-          );
-        })}
-      </div>
-    </section>
+              </Field>
+            ) : (
+              <Field label="控制策略 *" path={`${row}.policy`} alsoPaths={[`${row}.inapplicabilityBasis`]} problems={form.problems}>
+                <ObjectPicker
+                  value={binding.policy}
+                  candidates={controlPolicies}
+                  locked={form.locked || binding.mode !== 'policy'}
+                  registerName="接受前财务控制策略册"
+                  onChange={(policy) => patchBinding(index, { policy })}
+                />
+              </Field>
+            )}
+          </RowFrame>
+        );
+      })}
+    </div>
   );
 }
 
@@ -336,8 +341,8 @@ function BindingModePicker({
   onChange: (mode: BindingMode) => void;
 }) {
   const modes: { mode: Exclude<BindingMode, ''>; label: string }[] = [
-    { mode: 'policy', label: '指名策略' },
-    { mode: 'inapplicable', label: '显式不适用' },
+    { mode: 'policy', label: '按策略做' },
+    { mode: 'inapplicable', label: '不做' },
   ];
   return (
     <div className="flex items-center gap-1">
@@ -355,31 +360,31 @@ function BindingModePicker({
   );
 }
 
-// ——合同级声明（0007）：整份合同「要不要接受前财务控制」，依据只在`不适用`时在场。
+// ——合同级声明（0007）：整份合同「要不要接受前财务控制」，依据只在`不适用`时在场；`children` 是要做时才摆的约定表。
 
 function PreAcceptanceControlFields({
   draft,
   patch,
   form,
+  children,
 }: {
   draft: CustomerContractDraft;
   patch: (change: Partial<CustomerContractDraft>) => void;
   form: PublicationFormContext;
+  children: ReactNode;
 }) {
   const requirements: Exclude<ControlRequirementDraft, ''>[] = ['REQUIRED', 'NOT_APPLICABLE'];
   const basisPath = 'customerContract.preAcceptanceControl.notApplicableBasis';
   const basisShown = draft.controlRequirement === 'NOT_APPLICABLE';
   return (
     <section className="flex flex-col gap-2">
-      <h3 className={sectionTitle}>这份合同接单前要不要做财务控制</h3>
-      {/* 「不适用」必带依据：缺依据的不适用与一次默认放行分不开；「要求」不得带依据。两条都由服务端裁。 */}
-      <p className="type-caption text-idpxyz-textMuted">
-        这里回答整份合同接单前要不要做财务控制（预付冻结、信用校验）；上面的约定表按费用范围回答用哪份策略。选「不适用」要写明商业依据。
-      </p>
+      <h3 className={sectionTitle}>接单前的财务控制</h3>
+      {/* 「不用做」必带依据：缺依据的不适用与一次默认放行分不开；「要做」不得带依据。两条都由服务端裁。 */}
+      <p className="type-body text-idpxyz-breadcrumb">接单前先冻结预付款，或先查信用额度，钱不够就不接。不用做的，要写明凭什么。</p>
       <div className="grid grid-cols-[auto_1fr] gap-3 items-start">
-        {/* 依据格只在「不适用」时显；隐着时它认领的路径由「要求」这格代显（票 22 判据 3），显着时各显各的、不重复。 */}
+        {/* 依据格只在「不用做」时显；隐着时它认领的路径由这一格代显（票 22 判据 3），显着时各显各的、不重复。 */}
         <Field
-          label="要求 *"
+          label="这份合同要不要做 *"
           path="customerContract.preAcceptanceControl.requirement"
           alsoPaths={basisShown ? [] : [basisPath]}
           problems={form.problems}
@@ -399,17 +404,18 @@ function PreAcceptanceControlFields({
           </div>
         </Field>
         {basisShown ? (
-          <Field label="不适用依据 *" path={basisPath} problems={form.problems}>
+          <Field label="为什么不用做 *" path={basisPath} problems={form.problems}>
             <Input
               value={draft.controlNotApplicableBasis}
               readOnly={form.locked}
-              className="font-mono type-value"
-              placeholder="合同条款或商业依据，如 CONTRACT-CLAUSE/NO-PRE-ACCEPTANCE-CONTROL"
+              className="type-value"
+              placeholder="合同条款或商业依据"
               onChange={(event) => patch({ controlNotApplicableBasis: event.target.value })}
             />
           </Field>
         ) : null}
       </div>
+      {controlBindingsApply(draft) ? children : null}
     </section>
   );
 }
@@ -419,7 +425,7 @@ function PreAcceptanceControlFields({
 
 type ObjectCandidates =
   | { kind: 'loading' }
-  | { kind: 'listed'; objectIds: string[] }
+  | { kind: 'listed'; options: PickerOption[] }
   | { kind: 'unconfigured' }
   | OperatorRefusal
   | { kind: 'unavailable' };
@@ -429,44 +435,65 @@ const loadRulePackages = commercialPolicyLoaders.ACCEPTANCE_RULE_PACKAGE;
 
 const loadControlPolicies = commercialPolicyLoaders.PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY;
 
+/** 合同能取价的计价范围从价卡目录里来；一次取读口收的最大一档，翻不到的照样能写。 */
+const loadPriceCards = () => listPriceCards({ pageSize: 200 });
+
 function SellPriceFields({
   draft,
   patch,
   form,
+  names,
 }: {
   draft: CustomerContractDraft;
   patch: (change: Partial<CustomerContractDraft>) => void;
   form: PublicationFormContext;
+  names: NameDirectory;
 }) {
   const locked = form.locked;
+  const cards = useLoaded(loadPriceCards, { domain: pricingAnswersDomain });
+  const scopeOptions = cards?.kind === 'outcome' ? sellPriceScopeOptions(cards.body.cards, names) : [];
+  const scopeHint = (scope: string) =>
+    scope.trim() !== '' && scopeOptions.length > 0
+      ? '还没有向客户收费的价卡用这个计价范围，先核对是不是写错了；价卡没发之前算不出价。'
+      : '和价卡上写的计价范围一样，系统才找得到价。';
   const root = 'customerContract.sellPriceArrangement';
   const setMode = (sellPriceMode: SellPriceMode) => patch({ sellPriceMode });
   return (
     <section className="flex flex-col gap-2">
-      <h3 className={sectionTitle}>销售价格约定</h3>
-      <p className="type-caption text-idpxyz-textMuted">
-        二选一。来源按这里的顺序取价，顺序就是先后。不预填任何范围。还没选就先不送这一格，发出去的是没有销售价格约定的合同。
-      </p>
+      <h3 className={sectionTitle}>向客户收费按什么价</h3>
       <Field
-        label="怎么约定 *"
+        label="怎么计价 *"
         path={root}
         alsoPaths={[`${root}.noSellPriceBasis`, ...draft.sellPriceSources.map((_, index) => `${root}.sources[${index}].pricingScope`)]}
         problems={form.problems}
       >
         <select className={selectClass} value={draft.sellPriceMode} disabled={locked} onChange={(event) => setMode(event.target.value as SellPriceMode)}>
           <option value="">还没选</option>
-          <option value="sources">按顺序指名计价范围</option>
-          <option value="notPriced">不计销售价</option>
+          <option value="sources">按价卡计价</option>
+          <option value="notPriced">不向客户计价</option>
         </select>
       </Field>
+      {draft.sellPriceMode === '' ? (
+        <p className="type-body text-idpxyz-breadcrumb">不选也能发布，那样合同上没写按什么价，系统按结算账户上登记的计价范围取价。</p>
+      ) : null}
+      {draft.sellPriceMode === 'sources' ? (
+        <p className="type-body text-idpxyz-breadcrumb">写了几个计价范围时，从上往下找，先找到的先用。</p>
+      ) : null}
       {draft.sellPriceMode === 'sources' ? (
         <div className="flex flex-col gap-2">
           {draft.sellPriceSources.map((scope, index) => (
             <div key={index} className="grid grid-cols-[auto_1fr_auto] items-end gap-2">
               <span className="type-caption text-idpxyz-textMuted pb-2">{index + 1}</span>
-              <Field label={index === 0 ? '计价范围' : '计价范围'} path={`${root}.sources[${index}].pricingScope`} problems={form.problems}>
-                <Input value={scope} disabled={locked} onChange={(event) => patch({ sellPriceSources: draft.sellPriceSources.map((item, at) => (at === index ? event.target.value : item)) })} />
-              </Field>
+              <SuggestedInput
+                label="计价范围 *"
+                path={`${root}.sources[${index}].pricingScope`}
+                problems={form.problems}
+                value={scope}
+                locked={locked}
+                onChange={(next) => patch({ sellPriceSources: draft.sellPriceSources.map((item, at) => (at === index ? next : item)) })}
+                options={scopeOptions}
+                hint={scopeHint(scope)}
+              />
               <div className="flex gap-1 pb-0.5">
                 <Button type="button" variant="outline" disabled={locked || index === 0} onClick={() => patch({ sellPriceSources: moveSellPriceSource(draft.sellPriceSources, index, -1) })}>
                   上移
@@ -481,12 +508,12 @@ function SellPriceFields({
             </div>
           ))}
           <Button type="button" variant="outline" disabled={locked} onClick={() => patch({ sellPriceSources: [...draft.sellPriceSources, ''] })}>
-            加一个来源
+            再加一个计价范围
           </Button>
         </div>
       ) : null}
       {draft.sellPriceMode === 'notPriced' ? (
-        <Field label="不计销售价的依据 *" path={`${root}.noSellPriceBasis`} problems={form.problems}>
+        <Field label="为什么不计价 *" path={`${root}.noSellPriceBasis`} problems={form.problems}>
           <Input value={draft.noSellPriceBasis} disabled={locked} onChange={(event) => patch({ noSellPriceBasis: event.target.value })} />
         </Field>
       ) : null}
@@ -494,18 +521,16 @@ function SellPriceFields({
   );
 }
 
-function useObjectCandidates(load: () => Promise<ApiResult<CommercialPolicyListResponseBody>>): ObjectCandidates {
+function useObjectCandidates(
+  load: () => Promise<ApiResult<CommercialPolicyListResponseBody>>,
+  optionsOf: (body: CommercialPolicyListResponseBody) => PickerOption[],
+): ObjectCandidates {
   const answer = useLoaded(load);
   if (answer === null) return { kind: 'loading' };
   if (answer.kind === 'unconfigured') return { kind: 'unconfigured' };
   if (isOperatorRefusal(answer)) return { kind: answer.kind };
   if (answer.kind !== 'outcome') return { kind: 'unavailable' };
-  // 本表单只读这两册，两册的行都以 objectId 为对象标识；别的册按 kind 判别子分出去（它们的行形状各异）。
-  const policies: { objectId: string }[] =
-    answer.body.kind === 'ACCEPTANCE_RULE_PACKAGE' || answer.body.kind === 'PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY'
-      ? answer.body.policies
-      : [];
-  return { kind: 'listed', objectIds: Array.from(new Set(policies.map((policy) => policy.objectId))) };
+  return { kind: 'listed', options: optionsOf(answer.body) };
 }
 
 /** 从册选；册读不到时退回手填，并说清为什么（判据同 pricing 的 QuoteBasisField）。 */
@@ -514,12 +539,15 @@ function ObjectPicker({
   candidates,
   locked,
   registerName,
+  emptyLabel,
   onChange,
 }: {
   value: string;
   candidates: ObjectCandidates;
   locked: boolean;
   registerName: string;
+  /** 空着本身有意思的格（「不指定」）给；不给就是「未选」。 */
+  emptyLabel?: string;
   onChange: (objectId: string) => void;
 }) {
   if (candidates.kind === 'listed') {
@@ -527,14 +555,15 @@ function ObjectPicker({
       <>
         {/* 手填过、册上又没有的标识由选单保留为一项，免得它被静默吞掉——它对不对由服务端答。 */}
         <SearchableSelect
-          options={candidates.objectIds.map((objectId) => ({ value: objectId, label: objectId }))}
+          options={candidates.options}
           value={value}
           disabled={locked}
+          emptyLabel={emptyLabel}
           onChange={onChange}
         />
-        {candidates.objectIds.length === 0 ? (
+        {candidates.options.length === 0 ? (
           <span className="block type-caption text-idpxyz-textMuted mt-1">
-            {registerName}还是空的；先发布那一册的版本，再回来指名。
+            {registerName}还是空的；先去「商业规则与策略」发布一份，再回来选。
           </span>
         ) : null}
       </>

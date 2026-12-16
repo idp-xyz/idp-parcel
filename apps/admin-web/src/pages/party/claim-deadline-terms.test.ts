@@ -1,10 +1,11 @@
-import { equal, ok } from 'node:assert/strict';
+import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   claimDeadlineExample,
   claimDeadlineText,
   claimMaterialDirectory,
+  inClaimOrder,
   lossStartsOnDelivery,
   minimumMaterialsText,
   naturalDaysCalendar,
@@ -83,4 +84,16 @@ test('丢件没有签收：全部类型从签收起算、又没给丢失单列�
   equal(lossStartsOnDelivery({ ...loss, startEvent: delivered }), true);
   equal(lossStartsOnDelivery(loss), false);
   equal(lossStartsOnDelivery(general), false);
+});
+
+// Covers: 读口按期限代码的字母序给行，列表与预览照办事的先后念。
+test('索赔期限按先提出、再补充、后复核排，同一种的照原次序，不认得的排最后', () => {
+  const rows = [
+    { kind: 'SYN-UNKNOWN', at: 1 },
+    { kind: 'CONCLUSION_REVIEW', at: 2 },
+    { kind: 'FIRST_CLAIM', at: 3 },
+    { kind: 'MATERIAL_SUPPLEMENT', at: 4 },
+    { kind: 'FIRST_CLAIM', at: 5 },
+  ];
+  deepEqual(inClaimOrder(rows).map((row) => row.at), [3, 5, 4, 2, 1]);
 });

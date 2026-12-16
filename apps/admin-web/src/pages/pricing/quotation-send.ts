@@ -41,9 +41,9 @@ export const quotationSendOutcomeLabels: Record<string, string> = {
   COUNTERPARTY_NOT_REGISTERED: '相对方不在册',
   COUNTERPARTY_NOT_YET_EFFECTIVE: '相对方还没到生效时点',
   COUNTERPARTY_DEACTIVATED: '相对方已停用',
-  LEGAL_ENTITY_NOT_REGISTERED: '责任法人不在册',
-  LEGAL_ENTITY_NOT_YET_EFFECTIVE: '责任法人还没到生效时点',
-  LEGAL_ENTITY_DEACTIVATED: '责任法人已停用',
+  LEGAL_ENTITY_NOT_REGISTERED: '公司主体不在册',
+  LEGAL_ENTITY_NOT_YET_EFFECTIVE: '公司主体还没到生效时点',
+  LEGAL_ENTITY_DEACTIVATED: '公司主体已停用',
   NOT_ACCEPTED: '有效期或条款未受理',
   NOT_REPRESENTABLE: '这份价格内容表达不成对客价格表',
 };

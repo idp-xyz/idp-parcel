@@ -3,8 +3,6 @@
   "customerAccountId": "SYN-ACCOUNT-02",
   "scope": "SYN-SCOPE-01",
   "legalEntity": "SYN-LE-01",
-  "anchorPolicyVersion": "SYN-ANCHOR-POLICY-01",
-  "anchorAt": "2026-02-01T00:00:00Z",
   "requiredBases": [
     "SERVICE_PRODUCT",
     "ACCEPTANCE_RULE_PACKAGE",

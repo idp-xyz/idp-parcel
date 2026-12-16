@@ -54,23 +54,24 @@ export function DeliveryConditionFields({
   const [opened, setOpened] = useState(false);
   const showFields = opened || declared;
   const star = declared ? ' *' : '';
-  const layerName = layer === 'contract' ? ' · 合同层' : ' · 产品层';
 
   return (
     <section className="flex flex-col gap-2">
       <div className="flex items-center gap-3">
-        <h3 className="type-value font-medium text-idpxyz-text">交付条件（选填）{layerName}</h3>
+        <h3 className="type-value font-medium text-idpxyz-text">交付条件（选填）</h3>
         {showFields ? null : (
           <Button variant="outline" size="sm" type="button" disabled={form.locked} onClick={() => setOpened(true)}>
-            未声明
+            填写交付条件
           </Button>
         )}
       </div>
       {showFields ? (
         <p className="type-caption text-idpxyz-textMuted">
-          填了一格，整节都要交。
-          {layer === 'contract' ? '合同只能在所选产品版本允许的交付方式里收紧，先选产品版本。' : ''}
+          {layer === 'contract' ? '这份合同比产品要求更严时才填，只能在产品允许的范围里收紧，所以先选产品版本。' : ''}
+          填了一格，这一节就都要填。
         </p>
+      ) : layer === 'contract' ? (
+        <p className="type-body text-idpxyz-breadcrumb">不填，就按产品上写的交付条件办。</p>
       ) : null}
       {showFields && !declared && !form.locked ? (
         <Button variant="ghost" size="sm" type="button" className="self-start" onClick={() => setOpened(false)}>
@@ -82,7 +83,7 @@ export function DeliveryConditionFields({
         <div className="grid grid-cols-2 gap-3">
           {/* 对象与版本一起选，两格同时落，不让人手拼版本号（票 party-commercial-uiux/13）。 */}
           <ObjectVersionPicker
-            label={`所收紧的服务产品版本${star}`}
+            label={`比哪一版产品更严${star}`}
             objectPath={`${root}.tightens.objectId`}
             versionPath={`${root}.tightens.version`}
             alsoPaths={[`${root}.tightens`]}
@@ -93,7 +94,7 @@ export function DeliveryConditionFields({
             onChange={(choice) => onPatch({ tightensObjectId: choice.objectId, tightensVersion: choice.version })}
             load={listServiceProducts}
             choicesOf={serviceProductVersionChoices}
-            emptyNote="还没有发布任何服务产品；先发布服务产品，合同层才有可收紧的产品版本。"
+            emptyNote="还没有发布任何服务产品；先发布服务产品，再回来选。"
             readFace="服务产品册"
           />
         </div>

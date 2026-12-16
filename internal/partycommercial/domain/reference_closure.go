@@ -362,6 +362,7 @@ func ResolveCommercialClosure(
 		viewRevision: registry.ViewRevision(key.TenantID, key.Scope),
 	}
 	adopted := make([]AdoptedBasis, 0, len(key.RequiredBases))
+	waived := false
 	for _, kind := range resolutionOrder(key.RequiredBases) {
 		var contract CommercialVersion
 		if resolvesAfterContract(kind) && key.requires(CustomerContractObject) {
@@ -379,6 +380,13 @@ func ResolveCommercialClosure(
 			}
 			contract = resolvedContract
 		}
+		if kind == PreAcceptanceFinancialControlPolicyObject &&
+			registry.contractWaivesControl(contract, key.Settlement.ChargeScope) {
+			// 合同说了不做，就没有策略可找：照旧去找，同范围有两份策略的租户会答`适用冲突`，一份都没有的答`无适用
+			// 依据`，合同明说不用控制的委托反而接不下来。凭什么不做由结算从合同上点读。
+			waived = true
+			continue
+		}
 		var result Resolution
 		switch kind {
 		case SettlementPolicyObject:
@@ -393,8 +401,8 @@ func ResolveCommercialClosure(
 			// 与客户服务规则同一形状：合同层是正文绑在这份合同上的，零候选才回落到没绑合同的产品默认。
 			result = resolveRulePackageBasis(registry, key.singleBasisKey(kind), contract.ObjectID())
 		case PreAcceptanceFinancialControlPolicyObject:
-			// 管的是这一户的钱，按合同指名的那一份取（ADR-0376 决定三）；合同没指名才按范围选。
-			result = resolveFinancialControlBasis(registry, key.singleBasisKey(kind), contract)
+			// 管的是这一户的钱，按合同为这个费用范围指名的那一份取（ADR-0376 决定三）；合同没约定才按范围选。
+			result = resolveFinancialControlBasis(registry, key.singleBasisKey(kind), contract, key.Settlement.ChargeScope)
 		default:
 			result = ResolveCommercialBasis(registry, key.singleBasisKey(kind), standingOf)
 		}
@@ -447,11 +455,29 @@ func ResolveCommercialClosure(
 		if !namedReferencesConfirmed(adopted) {
 			return closurePending(key, NamedReferenceNotConfirmed, key.Anchor, closure.viewRevision)
 		}
+		if waived {
+			// 合同免掉的那一项从键上拿走，标识也按拿走之后的键算。快照按已采用的成员还原键（见快照的重建），留着它，
+			// 提交前按还原的键重解就算出另一个标识，一份仍然成立的解析被判成已失效。拿走不会让重解看漏：免不免写在
+			// 合同那一版上，发布后不改，换了合同版本采用的成员就变，标识随之变。
+			key.RequiredBases = without(key.RequiredBases, PreAcceptanceFinancialControlPolicyObject)
+			closure.key = key
+		}
 		closure.outcome = UniquelyResolved
 		closure.adopted = inMemberOrder(adopted, key.RequiredBases)
 		closure.resolutionID = closureIdentity(key, closure.viewRevision, closure.adopted)
 	}
 	return closure
+}
+
+// without 交回去掉一类之后的必需依据，不动调用方那一份。
+func without(bases []CommercialObjectKind, dropped CommercialObjectKind) []CommercialObjectKind {
+	kept := make([]CommercialObjectKind, 0, len(bases))
+	for _, kind := range bases {
+		if kind != dropped {
+			kept = append(kept, kind)
+		}
+	}
+	return kept
 }
 
 // resolutionOrder 把依合同解析的那几类（resolvesAfterContract）排到最后，其余成员保持调用方
