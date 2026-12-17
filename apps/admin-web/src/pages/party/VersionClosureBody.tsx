@@ -125,8 +125,14 @@ export function ClosureBody({
   onClosed: () => void;
 }) {
   const answer = useLoaded(loadVersionsOf[target.kind], { fresh: true });
-  const all = answer?.kind === 'outcome' ? answer.body : null;
+  const live = answer?.kind === 'outcome' ? answer.body : null;
+  // 写口一答到，参与方的缓存就整域作废、册面随即重读（api.ts），重读回来的旧版已经不在用。表单要是跟着重读走，成功的答复会连同
+  // 表单一起被换成「没有可收尾的」，看着像没收成。所以从提交起留住提交时那份册面，写成了就一直留着；没写成才放开，照新册面重判。
+  const [held, setHeld] = useState<readonly KnownVersion[] | null>(null);
+  const all = held ?? live;
   const old = all === null ? null : closureOldOf(all, target);
+  // 标题上的状态与区间说的是此刻，收尾落下后随重读换成「已退役」或截短后的区间。
+  const current = (live === null ? null : closureOldOf(live, target)) ?? old;
   const successors = all !== null && old !== null ? closureSuccessors(old, all) : [];
   const oldProblem = all === null ? null : closureOldProblem(old);
 
@@ -137,11 +143,11 @@ export function ClosureBody({
           <span className="type-value text-idpxyz-textMuted">收尾旧版</span>
           <span className="font-mono font-medium text-idpxyz-text">{target.objectId}</span>
           <span className="font-mono type-body leading-4 text-idpxyz-textMuted">{target.version}</span>
-          {old?.status ? statusBadge(commercialStatusLabels, old.status) : null}
+          {current?.status ? statusBadge(commercialStatusLabels, current.status) : null}
         </div>
         <p className="mt-0.5 type-body text-idpxyz-textMuted">
           {target.kindLabel}
-          {old ? ` · 生效区间 ${describeRange(old)}` : ''}
+          {current ? ` · 生效区间 ${describeRange(current)}` : ''}
         </p>
       </div>
       <div className="px-5 py-4">
@@ -154,7 +160,7 @@ export function ClosureBody({
           {target.kind === 'SUPPLIER_AGREEMENT' ? (
             <PinningSourcingsNote kind="agreement" objectId={target.objectId} version={target.version} />
           ) : null}
-          {answer === null ? (
+          {answer === null && held === null ? (
             <p className="type-body text-idpxyz-textMuted">正在读取这个对象的各个版本…</p>
           ) : all === null ? (
             <p className="type-body text-idpxyz-danger">
@@ -168,9 +174,25 @@ export function ClosureBody({
                 '需要的话先到发布页签发布新版本。'}
             </p>
           ) : target.kind === 'SERVICE_PRODUCT' ? (
-            <ServiceProductClosureForm target={target} old={old!} successors={successors} onClose={onClose} onClosed={onClosed} />
+            <ServiceProductClosureForm
+              target={target}
+              old={old!}
+              successors={successors}
+              onSubmitting={() => setHeld(all)}
+              onRefused={() => setHeld(null)}
+              onClose={onClose}
+              onClosed={onClosed}
+            />
           ) : (
-            <ClosureForm target={target} old={old!} successors={successors} onClose={onClose} onClosed={onClosed} />
+            <ClosureForm
+              target={target}
+              old={old!}
+              successors={successors}
+              onSubmitting={() => setHeld(all)}
+              onRefused={() => setHeld(null)}
+              onClose={onClose}
+              onClosed={onClosed}
+            />
           )}
         </div>
       </div>
@@ -182,6 +204,8 @@ function ClosureForm({
   target,
   old,
   successors,
+  onSubmitting,
+  onRefused,
   onClose,
   onClosed,
   warningsFor,
@@ -189,6 +213,10 @@ function ClosureForm({
   target: ClosureTarget;
   old: KnownVersion;
   successors: KnownVersion[];
+  /** 提交前一刻：外层从此留住这份册面，重读不换掉表单与答复。 */
+  onSubmitting: () => void;
+  /** 这一次没写成：外层放开，照重读的册面重判。 */
+  onRefused: () => void;
   onClose: () => void;
   onClosed: () => void;
   /** 只服务产品给：按选中的后继算形态与渠道接不接得上。 */
@@ -209,12 +237,15 @@ function ClosureForm({
   const submit = async () => {
     if (mode === null) return;
     setState({ kind: 'submitting' });
+    onSubmitting();
     const result = await closeCommercialVersion(mode, closurePayloadOf(target, mode, draft, timeZone));
     setConfirming(false);
     setState({ kind: 'answered', answer: result });
     if (result.kind === 'outcome' && closureAnswerOf(mode, target, result.body).done) {
       setFinished(true);
       onClosed();
+    } else {
+      onRefused();
     }
   };
 
@@ -238,7 +269,7 @@ function ClosureForm({
           ))}
         </select>
       </Field>
-      {successor !== null && mode !== null ? (
+      {successor !== null && mode !== null && !finished ? (
         <p className="type-body text-idpxyz-text">
           {mode === 'cut'
             ? `${successor.version} 晚于 ${old.version} 起点：${old.version} 将截止在 ${formatInstant(successor.effectiveStartsAt)}，此前照旧可选，此后不再参选。`
