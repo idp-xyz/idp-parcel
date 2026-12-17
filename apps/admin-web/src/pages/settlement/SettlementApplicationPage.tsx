@@ -28,6 +28,7 @@ import { problemNote, scopePostingText } from './presentation';
 import { fundsCorrectionPrefill, fundsRegistrationTargets } from './funds-registrations';
 import { formatMoney, technicalRows } from './ops-ui';
 import { useRefdataNames } from '../use-refdata-names';
+import { claimsRecoveryConditions, listClaimsRecoveryRecords, type RecoveryMatterRecord } from '../visibility/case-api';
 import { progressAwaitingPayment } from '../visibility/claims-address';
 import { listClaimCompensations, type CompensationDecisionRecord } from './claim-compensation-api';
 import {
@@ -37,7 +38,9 @@ import {
   fundsDecisionTargets,
   fundsMappingDecision,
   fundsReversalDecision,
+  recoveryOptions,
 } from './funds-decisions';
+import { usePartyNames } from './party-names';
 
 // 收付款核销页（主责上下文 settlement-accounting，UC-SA-005 映射外部收付款并形成运营核销）。接 GET /settlement-funds-applications，
 // 资金事实册只有一本、不设 registry 分派。
@@ -159,6 +162,8 @@ function SettlementApplicationTabs() {
   const statements = useOpenStatements(mayDecide);
   const compensations = useCompensationsToPay(may.mapping);
   const payables = useAuditedPayables(may.mapping);
+  const recoveries = useRecoveriesToCollect(may.mapping);
+  const names = usePartyNames();
   const choosable = mergedFacts(recent, facts, picked);
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
@@ -194,7 +199,7 @@ function SettlementApplicationTabs() {
             {/* 点中「收付款」里的一行再来这里，表单带上那笔钱；不点也能从下拉里选。 */}
             <MultiRegistrationPanel
               moduleId="settlement-application"
-              targets={fundsDecisionTargets(choosable, statements, may, compensations, payables)}
+              targets={fundsDecisionTargets(choosable, statements, may, { compensations, payables, recoveries: recoveryOptions(recoveries, names.party) })}
               problemNote={(code) => fundsDecisionProblemNote(code, problemNote)}
               prefillByTarget={fundsDecisionPrefill(picked)}
               pickNonce={pickNonce}
@@ -279,6 +284,23 @@ function useCompensationsToPay(enabled: boolean): CompensationDecisionRecord[] {
     let live = true;
     void listClaimCompensations({ sort: 'decidedAt', filters: { progress: progressAwaitingPayment } }).then((answer) => {
       if (live && answer.kind === 'outcome') setRows(answer.body.compensations);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled, signal]);
+  return rows;
+}
+
+/** 对方认可了、还没收齐的追偿：映射一笔到账或扣款时挑它收的是哪一项。 */
+function useRecoveriesToCollect(enabled: boolean): RecoveryMatterRecord[] {
+  const [rows, setRows] = useState<RecoveryMatterRecord[]>([]);
+  const signal = useRegistrationSignal();
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void listClaimsRecoveryRecords(claimsRecoveryConditions('recovery-matter', { sort: 'stageSince', filters: { stage: ['AWAITING_PAYMENT'] } })).then((answer) => {
+      if (live && answer.kind === 'outcome') setRows(answer.body.matters);
     });
     return () => {
       live = false;

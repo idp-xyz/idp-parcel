@@ -63,7 +63,7 @@ func TestFundsOnTheWrongSideAreRefusedSayingWhatToRegisterInstead(t *testing.T) 
 		{domain.FundsReceiptConfirmed, domain.TargetCustomerCompensation, "「已付出」"},
 		{domain.FundsPaymentConfirmed, domain.TargetStatement, "「资金退回」"},
 		{domain.FundsPaymentConfirmed, domain.TargetAccount, "「资金退回」"},
-		{domain.FundsPaymentConfirmed, domain.TargetRecoveryAcknowledgement, "只能核到供应商应付"},
+		{domain.FundsPaymentConfirmed, domain.TargetCollectedPrincipal, "只能核到供应商应付"},
 		{domain.FundsReturned, domain.TargetCustomerCompensation, "撤销它的核销"},
 	} {
 		what := refused.funds.String() + " 到 " + refused.target.String()

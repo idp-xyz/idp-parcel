@@ -139,20 +139,24 @@ func canonicalCustomerServiceRuleBodyOf(body CustomerServiceRuleBody) (*canonica
 		})
 	}
 	for _, rule := range sortedClaimCompensations(filed.compensations) {
-		claimKind, _ := rule.ClaimKind()
-		terms := rule.Terms()
-		document.ClaimCompensations = append(document.ClaimCompensations, canonicalClaimCompensationRule{
-			ClaimKind:                claimKind.String(),
-			Basis:                    terms.Basis.String(),
-			RatioBasisPoints:         terms.RatioBasisPoints,
-			Currency:                 terms.Currency.String(),
-			DeductibleMinor:          terms.DeductibleMinor,
-			ParcelCapMinor:           terms.ParcelCapMinor,
-			KilogramCapMinor:         terms.KilogramCapMinor,
-			FreightRefundBasisPoints: terms.FreightRefundBasisPoints,
-		})
+		document.ClaimCompensations = append(document.ClaimCompensations, canonicalClaimCompensationRuleOf(rule))
 	}
 	return document, nil
+}
+
+func canonicalClaimCompensationRuleOf(rule ClaimCompensationRule) canonicalClaimCompensationRule {
+	claimKind, _ := rule.ClaimKind()
+	terms := rule.Terms()
+	return canonicalClaimCompensationRule{
+		ClaimKind:                claimKind.String(),
+		Basis:                    terms.Basis.String(),
+		RatioBasisPoints:         terms.RatioBasisPoints,
+		Currency:                 terms.Currency.String(),
+		DeductibleMinor:          terms.DeductibleMinor,
+		ParcelCapMinor:           terms.ParcelCapMinor,
+		KilogramCapMinor:         terms.KilogramCapMinor,
+		FreightRefundBasisPoints: terms.FreightRefundBasisPoints,
+	}
 }
 
 // body 把文档里的一节折回领域正文。适用对象两键恰一在场折回两格封闭；每一行过各自的构造门，期限种类按 String() 原词反查；

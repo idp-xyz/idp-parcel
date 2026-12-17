@@ -3,6 +3,8 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -22,6 +24,10 @@ var (
 	// 不使用当前汇率（AT-SA-110）。
 	ErrCrossCurrencyApplication = errors.New("settlement accounting: cross-currency application needs a conversion basis")
 	ErrApplicationReversed      = errors.New("settlement accounting: the application is already reversed")
+	// ErrAllocationDirection：赔付或追偿认可上的借贷方向与这笔钱的来去不合。单立一条，登记的人才知道改的是方向而不是映射。
+	ErrAllocationDirection = fmt.Errorf("%w: allocation direction", ErrInvalidApplication)
+	// ErrRecoveryOffAgainstCustomer：一次核销里既付客户赔付、又从中扣供应商认的追偿款。两边是两个相对方，不能相抵。
+	ErrRecoveryOffAgainstCustomer = errors.New("settlement accounting: a supplier recovery cannot reduce a customer compensation")
 )
 
 // FundsFactReference 指名一条银行/支付系统拥有的外部资金事实。本上下文只引用——
@@ -500,8 +506,11 @@ func ApplySettlement(
 			// （AT-SA-168）。
 			return SettlementApplication{}, ErrInvalidApplication
 		}
-		if !claimAllocationDirected(allocation) || !fact.kind.Reaches(allocation.TargetKind) {
+		if !fact.kind.Reaches(allocation.TargetKind) {
 			return SettlementApplication{}, ErrInvalidApplication
+		}
+		if !claimAllocationDirected(allocation) || !fact.kind.settlesRecoveryBy(allocation) {
+			return SettlementApplication{}, ErrAllocationDirection
 		}
 		if allocation.TargetKind.IsCollectedPrincipal() {
 			// 认作代收本金的事实没有可核销的结算目标：它是受托资金，不是运营企业的应收应付。
@@ -516,6 +525,9 @@ func ApplySettlement(
 	if net <= 0 || net > fact.amountMinor {
 		return SettlementApplication{}, ErrApplicationImbalance
 	}
+	if recoveryDeductedFromCustomer(allocations) {
+		return SettlementApplication{}, ErrRecoveryOffAgainstCustomer
+	}
 	return SettlementApplication{
 		application:  application,
 		fact:         fact.fact,
@@ -528,16 +540,71 @@ func ApplySettlement(
 	}, nil
 }
 
-// claimAllocationDirected 守金额本体两格只收借向：这笔钱付掉一条赔付、收回一条追偿认可。贷向是拿这条金额去抵
-// 别的账，那是应收应付净额抵销，UC-SA-005「默认不做应收应付净额抵销」；要做得像供应商贷项那样先有抵销依据的规则。
+// claimAllocationDirected 守客户赔付只收借向：这笔钱付掉一条赔付。贷向是拿赔付去抵别的账，那一条路是把赔付记进客户对账单。追偿认可
+// 两个方向都有，哪个方向由收付款的种类定（settlesRecoveryBy）。
 func claimAllocationDirected(allocation SettlementAllocation) bool {
-	return !allocation.TargetKind.PointsAtClaimAmount() || allocation.Direction == AllocationDebit
+	return allocation.TargetKind != TargetCustomerCompensation || allocation.Direction == AllocationDebit
+}
+
+// settlesRecoveryBy 守追偿认可的两条结法：对方把钱汇来，记借方；从付给对方的款里扣下，与那几笔应付同在一次核销里，记贷方，凭什么扣
+// 写在核销依据上。
+func (kind FundsFactKind) settlesRecoveryBy(allocation SettlementAllocation) bool {
+	if allocation.TargetKind != TargetRecoveryAcknowledgement {
+		return true
+	}
+	if kind == FundsPaymentConfirmed {
+		return allocation.Direction == AllocationCredit
+	}
+	return allocation.Direction == AllocationDebit
+}
+
+// recoveryDeductedFromCustomer 说一次核销是不是拿对方认的追偿款去少付客户的赔付。两边是两个相对方，不能相抵：供应商赔不赔、赔多少，
+// 都不改变该给客户的数。
+func recoveryDeductedFromCustomer(allocations []SettlementAllocation) bool {
+	deducted, compensated := false, false
+	for _, allocation := range allocations {
+		deducted = deducted || allocation.TargetKind == TargetRecoveryAcknowledgement && allocation.Direction == AllocationCredit
+		compensated = compensated || allocation.TargetKind == TargetCustomerCompensation
+	}
+	return deducted && compensated
+}
+
+// RecoveryDeductions 交回一次核销从付款里扣下的各条追偿认可，与被它们抵的那几笔应付。没有扣的，两样都空。
+func (application SettlementApplication) RecoveryDeductions() (recoveries, payables []SettlementTargetReference) {
+	for _, allocation := range application.allocations {
+		switch {
+		case allocation.TargetKind == TargetRecoveryAcknowledgement && allocation.Direction == AllocationCredit:
+			recoveries = append(recoveries, allocation.Target)
+		case allocation.TargetKind == TargetPayable:
+			payables = append(payables, allocation.Target)
+		}
+	}
+	if len(recoveries) == 0 {
+		return nil, nil
+	}
+	return distinctTargets(recoveries), distinctTargets(payables)
+}
+
+// RecoveryTargets 交回一次核销碰到的各条追偿认可，按引用排好：锁按这个顺序取。
+func (application SettlementApplication) RecoveryTargets() []SettlementTargetReference {
+	var targets []SettlementTargetReference
+	for _, allocation := range application.allocations {
+		if allocation.TargetKind == TargetRecoveryAcknowledgement {
+			targets = append(targets, allocation.Target)
+		}
+	}
+	return distinctTargets(targets)
+}
+
+func distinctTargets(targets []SettlementTargetReference) []SettlementTargetReference {
+	slices.SortFunc(targets, func(left, right SettlementTargetReference) int { return strings.Compare(left.String(), right.String()) })
+	return slices.Compact(targets)
 }
 
 // Reaches 说这一种收付款能不能映射、核销到这一类目标，判的是钱的方向。
 //
 //   - 到账：客户付来的（对账单、结算账户、代收本金）、责任方赔来的（追偿认可）、供应商退现的费用贷项；
-//   - 已付出：付供应商的（审核应付，净付款时连同费用贷项）、付客户的赔付。退客户余款不在这里，那是退回；
+//   - 已付出：付供应商的（审核应付，净付款时连同费用贷项与从中扣下的追偿认可）、付客户的赔付。退客户余款不在这里，那是退回；
 //   - 资金退回：一笔收付退了回去，落在原来那一侧的账上。认作代收本金会把一笔退回记成又一笔本金。不落到金额本体两格：赔付付款被退回、追偿到账被退回，走的是原核销的
 //     撤销（AT-SA-112、AT-SA-155），把退回映射到那条赔付、认可上，就把一笔退回记成了又一笔付款或收款；
 //   - 付款失败：没有钱动过，哪里都到不了（映射与核销另以 ErrUnfundableFact 先答）。
@@ -546,7 +613,7 @@ func (kind FundsFactKind) Reaches(target SettlementTargetKind) bool {
 	case FundsReceiptConfirmed:
 		return target != TargetPayable && target != TargetCustomerCompensation
 	case FundsPaymentConfirmed:
-		return target == TargetPayable || target == TargetCreditNote || target == TargetCustomerCompensation
+		return target == TargetPayable || target == TargetCreditNote || target.PointsAtClaimAmount()
 	case FundsReturned:
 		return !target.PointsAtClaimAmount() && !target.IsCollectedPrincipal()
 	default:

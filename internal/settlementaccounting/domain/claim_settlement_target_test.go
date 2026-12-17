@@ -137,7 +137,7 @@ func TestClaimTargetDemandsAreSummedPerTargetInLockOrder(t *testing.T) {
 func TestAClaimTargetStandingAdmitsOnlyWithinItsOwnRemainder(t *testing.T) {
 	usd := settlementValue(t, domain.NewCurrencyCode, "USD")
 	eur := settlementValue(t, domain.NewCurrencyCode, "EUR")
-	standing, err := domain.NewClaimTargetStanding(usd, 5000, 3000)
+	standing, err := domain.NewClaimTargetStanding(domain.TargetCustomerCompensation, usd, 5000, 3000)
 	if err != nil {
 		t.Fatalf("构造未核销面：%v", err)
 	}
@@ -155,13 +155,113 @@ func TestAClaimTargetStandingAdmitsOnlyWithinItsOwnRemainder(t *testing.T) {
 	}
 
 	for name, build := range map[string]func() error{
-		"金额本体非正":    func() error { _, err := domain.NewClaimTargetStanding(usd, 0, 0); return err },
-		"已核销为负":     func() error { _, err := domain.NewClaimTargetStanding(usd, 5000, -1); return err },
-		"已核销超过金额本体": func() error { _, err := domain.NewClaimTargetStanding(usd, 5000, 5001); return err },
-		"币种缺席":      func() error { _, err := domain.NewClaimTargetStanding(domain.CurrencyCode{}, 5000, 0); return err },
+		"金额本体非正": func() error {
+			_, err := domain.NewClaimTargetStanding(domain.TargetCustomerCompensation, usd, 0, 0)
+			return err
+		},
+		"已核销为负": func() error {
+			_, err := domain.NewClaimTargetStanding(domain.TargetCustomerCompensation, usd, 5000, -1)
+			return err
+		},
+		"已核销超过金额本体": func() error {
+			_, err := domain.NewClaimTargetStanding(domain.TargetCustomerCompensation, usd, 5000, 5001)
+			return err
+		},
+		"不是金额本体": func() error {
+			_, err := domain.NewClaimTargetStanding(domain.TargetPayable, usd, 5000, 0)
+			return err
+		},
+		"币种缺席": func() error {
+			_, err := domain.NewClaimTargetStanding(domain.TargetCustomerCompensation, domain.CurrencyCode{}, 5000, 0)
+			return err
+		},
 	} {
 		if err := build(); !errors.Is(err, domain.ErrInvalidClaimTargetStanding) {
 			t.Fatalf("%s：err = %v，要 ErrInvalidClaimTargetStanding", name, err)
 		}
 	}
+}
+
+// Covers: 追偿认可会随对方改口往下降，降到已经收到的数以下时不算账不平：多收的是真收到的钱，这一条只是不再收新的核销。
+func TestARecoveryAcknowledgementLoweredBelowWhatWasCollectedJustStopsTakingMore(t *testing.T) {
+	usd := settlementValue(t, domain.NewCurrencyCode, "USD")
+	standing, err := domain.NewClaimTargetStanding(domain.TargetRecoveryAcknowledgement, usd, 3000, 5000)
+	if err != nil {
+		t.Fatalf("认可降到已收以下：%v", err)
+	}
+	if standing.RemainingMinor() != 0 {
+		t.Fatalf("remaining = %d，要 0", standing.RemainingMinor())
+	}
+	if err := standing.Admit(usd, 1); !errors.Is(err, domain.ErrApplicationImbalance) {
+		t.Fatalf("收够了还收：err = %v，要 ErrApplicationImbalance", err)
+	}
+}
+
+func recoveryAllocation(mapping domain.FundsMapping, direction domain.AllocationDirection, amount int64) domain.SettlementAllocation {
+	return domain.SettlementAllocation{
+		Mapping: mapping.Mapping(), TargetKind: mapping.TargetKind(), Target: mapping.Target(), Direction: direction, AmountMinor: amount,
+	}
+}
+
+// Covers: 供应商认的追偿款有两条结法——它汇来的钱记借方，从付给它的款里扣下的记贷方；方向反了就不成立。扣下的那一条与被抵的应付
+// 一起交回，供编排核对是不是同一家。
+func TestARecoveryIsSettledByItsReceiptOrTakenOffASupplierPayment(t *testing.T) {
+	receipt := adoptedFact(t, domain.FundsReceiptConfirmed, 3000)
+	received := mappingFor(t, receipt, "mapping-received", domain.TargetRecoveryAcknowledgement, "RM-1")
+	if _, err := applied(t, receipt, []domain.FundsMapping{received},
+		recoveryAllocation(received, domain.AllocationDebit, 3000)); err != nil {
+		t.Fatalf("对方汇来：%v", err)
+	}
+	if _, err := applied(t, receipt, []domain.FundsMapping{received},
+		recoveryAllocation(received, domain.AllocationCredit, 3000)); !errors.Is(err, domain.ErrAllocationDirection) {
+		t.Fatalf("汇来的记成贷方：err = %v", err)
+	}
+
+	payment := adoptedFact(t, domain.FundsPaymentConfirmed, 7000)
+	payableB := mappingFor(t, payment, "mapping-payable-b", domain.TargetPayable, "PAYABLE-B")
+	payableA := mappingFor(t, payment, "mapping-payable-a", domain.TargetPayable, "PAYABLE-A")
+	deducted := mappingFor(t, payment, "mapping-deducted", domain.TargetRecoveryAcknowledgement, "RM-1")
+	net, err := applied(t, payment, []domain.FundsMapping{payableB, payableA, deducted},
+		recoveryAllocation(payableB, domain.AllocationDebit, 4000),
+		recoveryAllocation(payableA, domain.AllocationDebit, 6000),
+		recoveryAllocation(deducted, domain.AllocationCredit, 3000))
+	if err != nil {
+		t.Fatalf("从付款里扣：%v", err)
+	}
+	if net.AppliedMinor() != 7000 {
+		t.Fatalf("付出去的净额 = %d，要 7000", net.AppliedMinor())
+	}
+	recoveries, payables := net.RecoveryDeductions()
+	if len(recoveries) != 1 || recoveries[0].String() != "RM-1" || len(payables) != 2 || payables[0].String() != "PAYABLE-A" || payables[1].String() != "PAYABLE-B" {
+		t.Fatalf("扣下的 = %v，被抵的应付 = %v", recoveries, payables)
+	}
+	if targets := net.RecoveryTargets(); len(targets) != 1 || targets[0].String() != "RM-1" {
+		t.Fatalf("碰到的认可 = %v", targets)
+	}
+	if _, err := applied(t, payment, []domain.FundsMapping{payableA, deducted},
+		recoveryAllocation(payableA, domain.AllocationDebit, 6000),
+		recoveryAllocation(deducted, domain.AllocationDebit, 1000)); !errors.Is(err, domain.ErrAllocationDirection) {
+		t.Fatalf("付款里把认可记成借方：err = %v", err)
+	}
+}
+
+// Covers: 「不与客户赔付净额抵销」——供应商认的追偿款不能拿去少付客户的赔付：供应商赔不赔都不改变该给客户的数。
+func TestARecoveryNeverReducesWhatACustomerIsPaid(t *testing.T) {
+	payment := adoptedFact(t, domain.FundsPaymentConfirmed, 2000)
+	compensation := mappingFor(t, payment, "mapping-compensation", domain.TargetCustomerCompensation, "compensation-1")
+	recovery := mappingFor(t, payment, "mapping-recovery", domain.TargetRecoveryAcknowledgement, "RM-1")
+	if _, err := applied(t, payment, []domain.FundsMapping{compensation, recovery},
+		recoveryAllocation(compensation, domain.AllocationDebit, 5000),
+		recoveryAllocation(recovery, domain.AllocationCredit, 3000)); !errors.Is(err, domain.ErrRecoveryOffAgainstCustomer) {
+		t.Fatalf("拿供应商的赔款少付客户：err = %v，要 ErrRecoveryOffAgainstCustomer", err)
+	}
+}
+
+func applied(
+	t *testing.T, fact domain.ExternalFundsFact, mappings []domain.FundsMapping, allocations ...domain.SettlementAllocation,
+) (domain.SettlementApplication, error) {
+	t.Helper()
+	return domain.ApplySettlement(fact, mappings, allocations,
+		settlementValue(t, domain.NewApplicationReference, "application-recovery"),
+		settlementValue(t, domain.NewApplicationBasisReference, "offset-instruction-1"), fundsAppliedAt)
 }

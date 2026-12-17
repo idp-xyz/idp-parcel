@@ -51,19 +51,6 @@ type CompensationStanding struct {
 	Decisions            []ports.ClaimCompensationStanding
 }
 
-// LossRefusal 是填的货损金额不成立。
-type LossRefusal string
-
-const (
-	LossAccepted LossRefusal = ""
-	// LossCurrencyUnknown：认不出的币种。
-	LossCurrencyUnknown LossRefusal = "CURRENCY_UNKNOWN"
-	// LossOverDeclared：条款以申报货值为限，填的货损超过了申报货值或换了币种。
-	LossOverDeclared LossRefusal = "OVER_DECLARED"
-	// LossNotUsed：条款不赔货值，填货损没有用处。
-	LossNotUsed LossRefusal = "NOT_USED"
-)
-
 // ClaimCompensationOutcome 是一次核定的业务答案。
 type ClaimCompensationOutcome uint8
 
@@ -153,7 +140,8 @@ type ClaimCompensationDeps struct {
 // ClaimCompensationHandler 算、定索赔的赔付。它只认索赔那一侧已有的责任结论，不另判责任；定下之后同一事务里重算客户余额、
 // 交出「赔付已核定」。
 type ClaimCompensationHandler struct {
-	deps ClaimCompensationDeps
+	deps     ClaimCompensationDeps
+	computer compensationComputer
 }
 
 func NewClaimCompensationHandler(deps ClaimCompensationDeps) (*ClaimCompensationHandler, error) {
@@ -163,7 +151,9 @@ func NewClaimCompensationHandler(deps ClaimCompensationDeps) (*ClaimCompensation
 		deps.PositionRaised == nil || deps.Downstream == nil || deps.Clock == nil {
 		return nil, fmt.Errorf("%w: claim compensation", ErrNilDependency)
 	}
-	return &ClaimCompensationHandler{deps: deps}, nil
+	return &ClaimCompensationHandler{deps: deps, computer: compensationComputer{
+		declaredValues: deps.DeclaredValues, weights: deps.Weights, conversions: deps.Conversions, rates: deps.Rates, clock: deps.Clock,
+	}}, nil
 }
 
 // Standing 交回一项索赔的赔付全貌；填了货损就照它算。第二个返回值是货损哪里不成立，此时仍交按条款默认算的那一份。
@@ -214,69 +204,27 @@ func (handler *ClaimCompensationHandler) assemble(
 	}
 	standing.Scope = scope
 
-	input := domain.CompensationInput{AccountCurrency: scope.Currency().String()}
-	if input.Freight, err = handler.deps.Freight.LoadParcelFreight(ctx, tenant, parcel); err != nil {
+	freight, err := handler.deps.Freight.LoadParcelFreight(ctx, tenant, parcel)
+	if err != nil {
 		return CompensationStanding{}, LossAccepted, fmt.Errorf("claim compensation: freight: %w", err)
 	}
-	terms, registered, err := handler.deps.Rules.CompensationTermsFor(ctx, tenant, parcel, claim.Kind)
+	var terms *domain.CompensationTerms
+	adopted, registered, err := handler.deps.Rules.CompensationTermsFor(ctx, tenant, parcel, claim.Kind)
 	if err != nil {
 		return CompensationStanding{}, LossAccepted, fmt.Errorf("claim compensation: terms: %w", err)
 	}
-	// 没有规则时也读申报货值：金额由人填，得有个依据摆在眼前，计算不用它。
-	if !registered || terms.Basis == domain.CompensateDeclaredValue {
-		standing.DeclaredValue, standing.DeclaredValueAbsence, err = handler.deps.DeclaredValues.LoadParcelDeclaredValue(ctx, tenant, parcel)
-		if err != nil {
-			return CompensationStanding{}, LossAccepted, fmt.Errorf("claim compensation: declared value: %w", err)
-		}
-	}
-	refusal := LossAccepted
 	if registered {
-		input.Terms = &terms
-		input.Loss, input.LossSource, refusal = handler.lossOf(terms, standing, entered)
-		if terms.KilogramCapMinor > 0 {
-			if input.Weight, err = handler.deps.Weights.LoadCompensationWeight(ctx, tenant, parcel); err != nil {
-				return CompensationStanding{}, LossAccepted, fmt.Errorf("claim compensation: weight: %w", err)
-			}
-		}
-		if input.Exchange, err = handler.exchangeFor(ctx, tenant, input.Loss.Currency, terms.Currency, input.AccountCurrency); err != nil {
-			return CompensationStanding{}, LossAccepted, err
-		}
+		terms = &adopted
 	}
-	if standing.Computation, err = domain.ComputeClaimCompensation(input); err != nil {
+	computed, err := handler.computer.compute(ctx, tenant, compensationCase{
+		Parcel: parcel, Terms: terms, Freight: freight, Currency: scope.Currency().String(), Entered: entered,
+	})
+	if err != nil {
 		return CompensationStanding{}, LossAccepted, fmt.Errorf("claim compensation: %w", err)
 	}
-	return standing, refusal, nil
-}
-
-// lossOf 定货损金额。以申报货值为限的，默认就是申报货值，往下改是部分受损；申报货值读不出来时才收核定的人填的数，它要写明依据。
-func (handler *ClaimCompensationHandler) lossOf(
-	terms domain.CompensationTerms,
-	standing CompensationStanding,
-	entered *domain.CompensationMoney,
-) (domain.CompensationMoney, domain.CompensationLossSource, LossRefusal) {
-	declared, known := standing.DeclaredValue, standing.DeclaredValueAbsence == ports.DeclaredValueKnown
-	fallback, source := domain.CompensationMoney{}, domain.CompensationLossSource("")
-	if terms.Basis == domain.CompensateDeclaredValue && known {
-		fallback, source = declared, domain.CompensationLossDeclared
-	}
-	if entered == nil {
-		return fallback, source, LossAccepted
-	}
-	if terms.Basis == domain.CompensateNoGoods {
-		return fallback, source, LossNotUsed
-	}
-	if _, recognised := handler.deps.Rates.MinorScale(entered.Currency); !recognised || entered.AmountMinor < 0 {
-		return fallback, source, LossCurrencyUnknown
-	}
-	if source == domain.CompensationLossDeclared {
-		if entered.Currency != declared.Currency || entered.AmountMinor > declared.AmountMinor {
-			return fallback, source, LossOverDeclared
-		}
-		if entered.AmountMinor == declared.AmountMinor {
-			return fallback, source, LossAccepted
-		}
-	}
-	return *entered, domain.CompensationLossEntered, LossAccepted
+	standing.DeclaredValue, standing.DeclaredValueAbsence = computed.DeclaredValue, computed.DeclaredValueAbsence
+	standing.Computation = computed.Computation
+	return standing, computed.Loss, nil
 }
 
 // scopeOf 走「包裹 → 接受时的商业解析 → 采用的结算政策 → 应收账户」那条链，与给这件包裹计费时落到的是同一个账户。
@@ -315,47 +263,6 @@ func (handler *ClaimCompensationHandler) scopeOf(
 		return domain.SettlementScope{}, "", fmt.Errorf("claim compensation: scope: %w", err)
 	}
 	return scope, "", nil
-}
-
-// exchangeFor 取这次折算要的汇率，取的是此刻的：赔付按核定那天的汇率折，与费用、成本各按自己发生那天折是同一条道理。
-// 只有一种币就不取；取不到的那一种不补，计算停在缺汇率上。
-func (handler *ClaimCompensationHandler) exchangeFor(
-	ctx context.Context,
-	tenant domain.TenantID,
-	currencies ...string,
-) (domain.CompensationExchange, error) {
-	exchange := domain.CompensationExchange{Scales: map[string]int{}}
-	for _, currency := range currencies {
-		if currency == "" {
-			continue
-		}
-		if scale, known := handler.deps.Rates.MinorScale(currency); known {
-			exchange.Scales[currency] = scale
-		}
-	}
-	if len(exchange.Scales) < 2 {
-		return exchange, nil
-	}
-	conversions, err := handler.deps.Conversions.ListOperatingConversions(ctx, tenant)
-	if err != nil {
-		return domain.CompensationExchange{}, fmt.Errorf("claim compensation: conversions: %w", err)
-	}
-	for _, conversion := range conversions {
-		exchange.Reporting = conversion.Reporting()
-		if _, needed := exchange.Scales[conversion.From()]; !needed {
-			continue
-		}
-		rate, found, err := handler.deps.Rates.RateAt(ctx, tenant, conversion.Series(), handler.deps.Clock.Now())
-		if err != nil {
-			return domain.CompensationExchange{}, fmt.Errorf("claim compensation: rate %s: %w", conversion.Series(), err)
-		}
-		if found {
-			exchange.Rates = append(exchange.Rates, domain.CompensationRate{
-				Currency: conversion.From(), Series: rate.Series, SeriesVersion: rate.SeriesVersion, Rate: rate.Rate,
-			})
-		}
-	}
-	return exchange, nil
 }
 
 // Decide 核定一次，须在事务里。先锁这一项先前的各次核定，再锁客户作用域（资金侧同一条锁序），锁住之后读到的「给出去没有」

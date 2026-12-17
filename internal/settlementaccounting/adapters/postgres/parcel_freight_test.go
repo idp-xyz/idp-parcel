@@ -56,7 +56,7 @@ func TestParcelFreightReadsWhatTheCustomerOwesForThisParcelNow(t *testing.T) {
 	}
 	got := map[string]domain.FreightCharge{}
 	for _, charge := range charges {
-		got[charge.Charge.String()] = charge
+		got[charge.Charge] = charge
 	}
 	freightItem, handling := saValue(t, domain.NewFeeItemReference, "freight"), saValue(t, domain.NewFeeItemReference, "handling")
 	for id, want := range map[string]domain.FreightCharge{
@@ -64,7 +64,7 @@ func TestParcelFreightReadsWhatTheCustomerOwesForThisParcelNow(t *testing.T) {
 		"SYN-CHG-B":    {FeeItem: freightItem, Currency: "CNY", NetMinor: 10000, SharedCount: 1},
 		"SYN-CHG-SHIP": {FeeItem: handling, Currency: "CNY", NetMinor: 9001, SharedCount: 2},
 	} {
-		want.Charge = saValue(t, domain.NewCustomerChargeID, id)
+		want.Charge = id
 		if got[id] != want {
 			t.Errorf("%s = %+v，want %+v", id, got[id], want)
 		}

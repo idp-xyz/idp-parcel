@@ -513,53 +513,40 @@ func claimItemPosition(row ports.ClaimItemCatalogueRow, _ string) cataloguepage.
 	}
 }
 
-// recoveryMatterPages 把 ports.RecoveryMatterPages 落到列上；q 里的案件单据号取自左联进来的案件行，没有号时不命中。
+// recoveryMatterPages 把 ports.RecoveryMatterPages 落到列上；q 里的案件与索赔单据号取自左联进来的两行，没有号时不命中。
 var recoveryMatterPages = ports.RecoveryMatterPages.MustBind(cataloguepage.Columns{
-	Sorts:    map[string]string{"openedAt": "m.opened_at"},
+	Sorts:    map[string]string{"openedAt": "m.opened_at", "stageSince": "m.stage_since"},
 	Identity: []string{"m.matter_id"},
-	Keyword:  []string{"m.matter_id", "m.case_id", "c.document_number", "m.counterparty_ref"},
+	Filters:  map[string]string{"stage": "m.stage"},
+	Keyword:  []string{"m.matter_id", "m.parcel_ref", "m.counterparty_ref", "c.document_number", "i.document_number"},
 })
 
-// ListRecoveryMatters 上列追偿事项册，按查询的 q 与排序取游标之后的一页；缺省是新近发起在前，同刻按事项标识倒序。两个动作
-// 种类各取最近一个过程节点（LATERAL 按到达序取末行）——预先通知与正式主张不合并，尚无动作的种类成对缺席。关联案件的单据号
-// 按（租户，案件标识）左联带出。
+// ListRecoveryMatters 上列追偿事项册，按查询的筛选、q 与排序取游标之后的一页；缺省是新近立项在前，同刻按事项标识倒序。
 func (review *CaseReview) ListRecoveryMatters(
 	ctx context.Context,
 	tenant domain.TenantID,
 	limit int,
 	query cataloguepage.Query,
 ) (cataloguepage.Result[ports.RecoveryMatterCatalogueRow], error) {
-	const withCase = `visibility_exception.recovery_matter m
+	const matters = `visibility_exception.recovery_matter m
 		LEFT JOIN visibility_exception.exception_case c
 		  ON c.tenant_id = m.tenant_id
-		 AND c.case_id = m.case_id`
+		 AND c.case_id = m.case_id
+		LEFT JOIN visibility_exception.claim_item i
+		  ON i.tenant_id = m.tenant_id
+		 AND i.batch_ref = m.claim_batch_ref
+		 AND i.item_id = m.claim_item_id`
 	page, err := readPage(ctx, review.db, recoveryMatterPages, query, tenant, "m.tenant_id = $1", limit,
 		pageSources{
-			count: withCase,
-			page: withCase + `
-				LEFT JOIN LATERAL (
-					SELECT a.milestone, a.attempt, a.occurred_at
-					  FROM visibility_exception.recovery_action a
-					 WHERE a.tenant_id = m.tenant_id
-					   AND a.matter_id = m.matter_id
-					   AND a.kind = 'PRELIMINARY_NOTICE'
-					 ORDER BY a.seq DESC
-					 LIMIT 1
-				) pre ON TRUE
-				LEFT JOIN LATERAL (
-					SELECT a.milestone, a.attempt, a.occurred_at
-					  FROM visibility_exception.recovery_action a
-					 WHERE a.tenant_id = m.tenant_id
-					   AND a.matter_id = m.matter_id
-					   AND a.kind = 'FORMAL_ASSERTION'
-					 ORDER BY a.seq DESC
-					 LIMIT 1
-				) formal ON TRUE`,
-			selection: `m.matter_id, m.case_id, COALESCE(c.document_number, ''), m.counterparty_ref, m.scope_ref,
-				m.basis_ref, m.legal_entity_ref, m.evidence_ref,
-				m.deadline, m.opened_at,
-				pre.milestone, pre.attempt, pre.occurred_at,
-				formal.milestone, formal.attempt, formal.occurred_at`,
+			count: matters,
+			page:  matters,
+			selection: `m.matter_id, m.parcel_ref, m.claim_kind_ref, m.counterparty_ref,
+				COALESCE(m.agreement_ref, ''), COALESCE(m.grounds, ''), m.legal_entity_ref,
+				COALESCE(m.case_id, ''), COALESCE(c.document_number, ''),
+				COALESCE(m.claim_batch_ref, ''), COALESCE(m.claim_item_id, ''), COALESCE(i.document_number, ''),
+				m.opened_by, m.opened_at, m.stage, m.stage_since,
+				COALESCE(m.next_deadline_kind, ''), m.next_deadline_at,
+				COALESCE(m.amount_currency, ''), COALESCE(m.amount_minor, 0), m.accepted_minor, m.collected_minor`,
 		},
 		scanRecoveryMatter, recoveryMatterPosition)
 	if err != nil {
@@ -569,46 +556,32 @@ func (review *CaseReview) ListRecoveryMatters(
 }
 
 func scanRecoveryMatter(rows pgx.Rows) (ports.RecoveryMatterCatalogueRow, error) {
-	var (
-		row            ports.RecoveryMatterCatalogueRow
-		preMilestone   *string
-		preAttempt     *int32
-		preOccurredAt  *time.Time
-		formMilestone  *string
-		formAttempt    *int32
-		formOccurredAt *time.Time
-	)
+	var row ports.RecoveryMatterCatalogueRow
 	if err := rows.Scan(
-		&row.MatterID, &row.CaseID, &row.CaseDocumentNumber, &row.Counterparty, &row.Scope,
-		&row.Basis, &row.LegalEntity, &row.Evidence,
-		&row.Deadline, &row.OpenedAt,
-		&preMilestone, &preAttempt, &preOccurredAt,
-		&formMilestone, &formAttempt, &formOccurredAt,
+		&row.MatterID, &row.Parcel, &row.Kind, &row.Counterparty,
+		&row.Agreement, &row.Grounds, &row.LegalEntity,
+		&row.CaseID, &row.CaseDocumentNumber,
+		&row.ClaimBatch, &row.ClaimItem, &row.ClaimDocumentNumber,
+		&row.OpenedBy, &row.OpenedAt, &row.Stage, &row.StageSince,
+		&row.NextDeadlineKind, &row.NextDeadline,
+		&row.AmountCurrency, &row.AmountMinor, &row.AcceptedMinor, &row.CollectedMinor,
 	); err != nil {
 		return ports.RecoveryMatterCatalogueRow{}, err
 	}
-	row.PreliminaryNotice = recoveryCell(preMilestone, preAttempt, preOccurredAt)
-	row.FormalAssertion = recoveryCell(formMilestone, formAttempt, formOccurredAt)
-	row.Deadline = row.Deadline.UTC()
-	row.OpenedAt = row.OpenedAt.UTC()
+	row.OpenedAt, row.StageSince = row.OpenedAt.UTC(), row.StageSince.UTC()
+	if row.NextDeadline != nil {
+		utc := row.NextDeadline.UTC()
+		row.NextDeadline = &utc
+	}
 	return row, nil
 }
 
-func recoveryMatterPosition(row ports.RecoveryMatterCatalogueRow, _ string) cataloguepage.Position {
-	return cataloguepage.Position{Value: cataloguepage.FormatInstant(row.OpenedAt), Identity: []string{row.MatterID}}
-}
-
-// recoveryCell 把 LATERAL 取回的三件拼成一格：三件同出同缺（同一行取的），任一在场
-// 即整格在场。
-func recoveryCell(milestone *string, attempt *int32, occurredAt *time.Time) *ports.RecoveryActionCell {
-	if milestone == nil {
-		return nil
+func recoveryMatterPosition(row ports.RecoveryMatterCatalogueRow, field string) cataloguepage.Position {
+	at := row.OpenedAt
+	if field == "stageSince" {
+		at = row.StageSince
 	}
-	return &ports.RecoveryActionCell{
-		Milestone:  *milestone,
-		Attempt:    int64(*attempt),
-		OccurredAt: occurredAt.UTC(),
-	}
+	return cataloguepage.Position{Value: cataloguepage.FormatInstant(at), Identity: []string{row.MatterID}}
 }
 
 // documentNumberColumns 把库里单据号两格转写成读行的两格：有号交号；没号交无号原因——两格都空的旧行说成「上线前开立」，

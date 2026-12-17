@@ -129,8 +129,7 @@ func inClaimTransaction[Command any](
 // buildClaimsOrchestration 装配 `/claims` 的真编排（UC-VE-007；接线票
 // `.scratch/parcel-api-remaining-endpoint-wiring/issues/04`）。
 //
-// 七条缝全部接真：索赔库、追偿库、追偿标识签发、责任结论的 Outbox 意图交付、生产
-// 时钟、资格规则目录与材料证据。资格缝走多租户读适配器（租户从查询来，票
+// 各条缝全部接真：索赔库、责任结论的 Outbox 意图交付、生产时钟、资格规则目录与材料证据。资格缝走多租户读适配器（租户从查询来，票
 // ve-claims-read-seams/01）：未登记租户答「声明不在场」的业务格，编排停在
 // ELIGIBILITY_CATALOGUE_NOT_CONFIGURED——那是待登记的实例参数，不再是接线未决。
 // 材料证据缝读收讫减撤销的现存集（归集面由票 ve-claims-read-seams/02 建起，登记走
@@ -174,14 +173,6 @@ func buildClaimsOrchestration(db *bentopg.DB, numbers docnumbering.Components) (
 	if err != nil {
 		return transactionalClaims{}, fmt.Errorf("parcel-api: claim handling records: %w", err)
 	}
-	recoveries, err := vepostgres.NewRecoveries(db)
-	if err != nil {
-		return transactionalClaims{}, fmt.Errorf("parcel-api: recovery store: %w", err)
-	}
-	identities, err := veidentity.NewRecoveryMatters()
-	if err != nil {
-		return transactionalClaims{}, fmt.Errorf("parcel-api: recovery identities: %w", err)
-	}
 	store, err := outbox.NewStore(db)
 	if err != nil {
 		return transactionalClaims{}, fmt.Errorf("parcel-api: outbox store: %w", err)
@@ -202,8 +193,6 @@ func buildClaimsOrchestration(db *bentopg.DB, numbers docnumbering.Components) (
 		Evidence:      evidence,
 		Compensations: compensations,
 		Handling:      handling,
-		Recoveries:    recoveries,
-		Identities:    identities,
 		Settlement:    settlement,
 		Clock:         clock,
 	})

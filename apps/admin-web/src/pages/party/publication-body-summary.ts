@@ -28,6 +28,7 @@ import {
   taxDispositionLabels,
 } from './presentation';
 import { claimCompensationText } from './claim-compensation-terms';
+import { supplierLiabilityLines } from './supplier-liability-terms';
 import { claimDeadlineText, inClaimOrder, minimumMaterialsText } from './claim-deadline-terms';
 import { sellPriceArrangementText } from './customer-contract-form';
 import { ruleCategoryLabels } from './acceptance-rule-package-form';
@@ -136,6 +137,7 @@ function agreementFacts(payload: CommercialPublicationPayload, timeZone: string,
     ...(ownScope ? [{ label: '算成本用的适用范围', value: nameWithId(names.scopes, body.scope) }] : []),
     ...(ownPeriod ? [{ label: '委托运输时认的有效期', value: range(body.effectiveStartsAt, body.effectiveEndsAt, timeZone) }] : []),
     { label: '怎么收费', value: chargeConditionsText(body.chargeConditions) },
+    { label: '出了事怎么赔', value: supplierLiabilityLines(body.liability, names.references).join('。') || '没有约定' },
   ];
 }
 

@@ -493,46 +493,26 @@ func TestCaseReviewListsClaimItems(t *testing.T) {
 	}
 }
 
-// TestCaseReviewListsRecoveryMatters 证追偿事项册：事项要件照行转写，两个动作种类
-// 各取最近一个过程节点、尚无动作的种类成对缺席，另一个租户的事项不可见。
+// TestCaseReviewListsRecoveryMatters 证追偿事项册：走到哪一步、下一个期限、核定与认可的数照保存时写下的交出来，关联索赔带单据号，
+// 没有的几格为空；按走到哪一步分面与筛选；另一个租户的事项不可见。
 func TestCaseReviewListsRecoveryMatters(t *testing.T) {
 	fixture := newCaseReviewFixture(t)
 	ctx := t.Context()
 	tenant := reviewValue(t, domain.NewTenantID, "tenant-a")
-	appendAction := func(matter string, kind domain.RecoveryActionKind, milestone domain.RecoveryActionMilestone, attempt int, at time.Time) {
-		t.Helper()
-		action, err := domain.RecordRecoveryAction(
-			reviewValue(t, domain.NewRecoveryMatterID, matter),
-			kind, "content/v1", milestone,
-			reviewValue(t, domain.NewLiabilityBasisReference, "supplier-agreement/v1"),
-			at, attempt)
-		if err != nil {
-			t.Fatalf("构造追偿动作：%v", err)
-		}
-		fixture.inTx(t, ctx, func(txCtx context.Context) error {
-			return fixture.recoveries.AppendAction(txCtx, tenant, action)
-		})
-	}
 
+	claimed := openedMatter(t, "recovery-1", "parcel-1", "supplier-1", "LOSS", "")
+	recoveryFarAlong(t, claimed)
+	bare := openedMatter(t, "recovery-2", "parcel-2", "supplier-1", "DAMAGE", "case-2")
 	fixture.inTx(t, ctx, func(txCtx context.Context) error {
-		if _, err := fixture.recoveries.Save(txCtx, tenant,
-			openedMatter(t, "recovery-1", "case-1", "supplier-1", "parcel-1/loss")); err != nil {
-			return err
+		for _, matter := range []*domain.RecoveryMatter{claimed, bare} {
+			if _, err := fixture.recoveries.Open(txCtx, tenant, matter); err != nil {
+				return err
+			}
 		}
-		if _, err := fixture.recoveries.Save(txCtx, tenant,
-			openedMatter(t, "recovery-2", "case-2", "insurer-1", "parcel-2/damage")); err != nil {
-			return err
-		}
-		_, err := fixture.recoveries.Save(txCtx,
-			reviewValue(t, domain.NewTenantID, "tenant-b"),
-			openedMatter(t, "recovery-9", "case-9", "supplier-9", "parcel-9/loss"))
+		_, err := fixture.recoveries.Open(txCtx, reviewValue(t, domain.NewTenantID, "tenant-b"),
+			openedMatter(t, "recovery-9", "parcel-9", "supplier-9", "LOSS", ""))
 		return err
 	})
-
-	appendAction("recovery-1", domain.PreliminaryNotice, domain.ActionPrepared, 1, claimBaseAt.Add(time.Hour))
-	appendAction("recovery-1", domain.PreliminaryNotice, domain.ActionSubmitted, 1, claimBaseAt.Add(2*time.Hour))
-	appendAction("recovery-1", domain.FormalAssertion, domain.SubmissionFailed, 1, claimBaseAt.Add(3*time.Hour))
-	appendAction("recovery-1", domain.FormalAssertion, domain.ActionSubmitted, 2, claimBaseAt.Add(4*time.Hour))
 
 	rows, err := rowsOf(fixture.review.ListRecoveryMatters(ctx, tenant, 10, firstPage(t, ports.RecoveryMatterPages)))
 	if err != nil {
@@ -541,32 +521,21 @@ func TestCaseReviewListsRecoveryMatters(t *testing.T) {
 	if len(rows) != 2 || rows[0].MatterID != "recovery-2" || rows[1].MatterID != "recovery-1" {
 		t.Fatalf("册面行序变形：%+v", rows)
 	}
+	far := rows[1]
+	if far.Parcel != "parcel-1" || far.Kind != "LOSS" || far.Counterparty != "supplier-1" || far.Agreement != "SYN-AGREEMENT-1/v2" ||
+		far.LegalEntity != "entity-1" || far.OpenedBy != "SYN-OPERATOR-1" || !far.OpenedAt.Equal(claimBaseAt) ||
+		far.Stage != "AWAITING_PAYMENT" || far.AmountCurrency != "USD" || far.AmountMinor != 5000 ||
+		far.AcceptedMinor == nil || *far.AcceptedMinor != 3000 || far.CollectedMinor != 1000 || far.NextDeadline != nil {
+		t.Errorf("走到收款的一行变形：%+v", far)
+	}
+	if fresh := rows[0]; fresh.Stage != "AMOUNT_PENDING" || fresh.CaseID != "case-2" || fresh.AcceptedMinor != nil || fresh.AmountCurrency != "" ||
+		fresh.NextDeadlineKind != "FORMAL_ASSERTION" || fresh.NextDeadline == nil || !fresh.NextDeadline.Equal(claimBaseAt.Add(14*24*time.Hour)) {
+		t.Errorf("刚立的一行变形：%+v", fresh)
+	}
 
-	acted := rows[1]
-	if acted.CaseID != "case-1" ||
-		acted.Counterparty != "supplier-1" ||
-		acted.Scope != "parcel-1/loss" ||
-		acted.Basis != "supplier-agreement/v1" ||
-		acted.LegalEntity != "entity-1" ||
-		acted.Evidence != "evidence/loss-1" ||
-		!acted.OpenedAt.Equal(claimBaseAt) ||
-		!acted.Deadline.Equal(claimBaseAt.Add(14*24*time.Hour)) {
-		t.Errorf("事项要件转写变形：%+v", acted)
-	}
-	if acted.PreliminaryNotice == nil ||
-		acted.PreliminaryNotice.Milestone != "SUBMITTED" ||
-		acted.PreliminaryNotice.Attempt != 1 ||
-		!acted.PreliminaryNotice.OccurredAt.Equal(claimBaseAt.Add(2*time.Hour)) {
-		t.Errorf("预先通知格没取到最近节点：%+v", acted.PreliminaryNotice)
-	}
-	if acted.FormalAssertion == nil ||
-		acted.FormalAssertion.Milestone != "SUBMITTED" ||
-		acted.FormalAssertion.Attempt != 2 ||
-		!acted.FormalAssertion.OccurredAt.Equal(claimBaseAt.Add(4*time.Hour)) {
-		t.Errorf("正式主张格没取到最近节点（失败后重试是新记录）：%+v", acted.FormalAssertion)
-	}
-	if untouched := rows[0]; untouched.PreliminaryNotice != nil || untouched.FormalAssertion != nil {
-		t.Errorf("无动作事项凭空长出动作格：%+v", untouched)
+	page, err := fixture.review.ListRecoveryMatters(ctx, tenant, 10, pageQuery(t, ports.RecoveryMatterPages, params("stage", "AWAITING_PAYMENT")))
+	if err != nil || len(page.Rows) != 1 || page.Rows[0].MatterID != "recovery-1" {
+		t.Fatalf("只看待收款 = %+v %v", page.Rows, err)
 	}
 }
 

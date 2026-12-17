@@ -122,12 +122,48 @@ func (repository *SupplierAgreementPurchasePlanReads) LoadSupplierAgreementPurch
 	return plans, true, nil
 }
 
+// SupplierAgreementLiabilities 实现 ports.SupplierAgreementLiabilityView：按两段式指称读那一版协议的责任条款。只读。
+type SupplierAgreementLiabilities struct {
+	db *bentopg.DB
+}
+
+func NewSupplierAgreementLiabilities(db *bentopg.DB) (*SupplierAgreementLiabilities, error) {
+	if db == nil {
+		return nil, fmt.Errorf("party commercial postgres: db is nil")
+	}
+	return &SupplierAgreementLiabilities{db: db}, nil
+}
+
+var _ ports.SupplierAgreementLiabilityView = (*SupplierAgreementLiabilities)(nil)
+
+// LoadSupplierAgreementLiability 取回那一版协议的责任条款。指称怎么比、歧义怎么报，与范围那一问同一处。
+func (repository *SupplierAgreementLiabilities) LoadSupplierAgreementLiability(
+	ctx context.Context,
+	tenant domain.TenantID,
+	agreement domain.CommercialVersionLabel,
+) (domain.SupplierLiability, bool, error) {
+	row, found, err := loadQualifiedSupplierAgreement(ctx, repository.db, tenant, agreement)
+	if err != nil {
+		return domain.SupplierLiability{}, false, fmt.Errorf("load supplier agreement liability: %w", err)
+	}
+	if !found {
+		return domain.SupplierLiability{}, false, nil
+	}
+	liability, agreed, err := supplierLiabilityFromColumns(row.claimLimits, row.compensations)
+	if err != nil {
+		return domain.SupplierLiability{}, false, fmt.Errorf("load supplier agreement liability: %w", err)
+	}
+	return liability, agreed, nil
+}
+
 // qualifiedSupplierAgreementRow 是按指称比中的那一版协议正文上，几只窄读口各取几格的那几列。
 type qualifiedSupplierAgreementRow struct {
 	scope           string
 	supplier        string
 	purchasePlan    string
 	additionalPlans []string
+	claimLimits     []byte
+	compensations   []byte
 }
 
 // loadQualifiedSupplierAgreement 按两段式指称找那一版协议的正文行，范围与供应商两问共用这一处比法。
@@ -151,7 +187,8 @@ func loadQualifiedSupplierAgreement(
 	}
 	rows, err := querier.Query(ctx,
 		`SELECT object_id, version_label, agreement_scope_ref, supplier_party_id,
-		        purchase_plan_ref, COALESCE(additional_purchase_plan_refs, '{}')
+		        purchase_plan_ref, COALESCE(additional_purchase_plan_refs, '{}'),
+		        `+supplierLiabilityColumns("supplier_agreement")+`
 		   FROM party_commercial.supplier_agreement
 		  WHERE tenant_id = $1 AND object_kind = $2 AND starts_with($3, object_id)`,
 		tenant.String(), uint8(domain.SupplierAgreementObject), agreement.String(),
@@ -165,7 +202,8 @@ func loadQualifiedSupplierAgreement(
 	for rows.Next() {
 		var objectText, versionText string
 		var row qualifiedSupplierAgreementRow
-		if err := rows.Scan(&objectText, &versionText, &row.scope, &row.supplier, &row.purchasePlan, &row.additionalPlans); err != nil {
+		if err := rows.Scan(&objectText, &versionText, &row.scope, &row.supplier, &row.purchasePlan, &row.additionalPlans,
+			&row.claimLimits, &row.compensations); err != nil {
 			return none, false, err
 		}
 		object, err := domain.NewCommercialObjectID(objectText)

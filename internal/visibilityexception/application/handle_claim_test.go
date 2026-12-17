@@ -176,106 +176,6 @@ func (double *evidenceViewDouble) ReceivedMaterials(
 	return double.received, double.known, nil
 }
 
-type recoveryKey struct {
-	tenant       domain.TenantID
-	caseID       domain.CaseID
-	counterparty domain.CounterpartyReference
-	scope        domain.RequestScopeReference
-}
-
-type recoveryStoreDouble struct {
-	byID    map[domain.RecoveryMatterID]domain.RecoveryMatter
-	current map[recoveryKey]domain.RecoveryMatter
-	actions []domain.RecoveryAction
-	findErr error
-	saveErr error
-}
-
-func newRecoveryStore() *recoveryStoreDouble {
-	return &recoveryStoreDouble{
-		byID:    map[domain.RecoveryMatterID]domain.RecoveryMatter{},
-		current: map[recoveryKey]domain.RecoveryMatter{},
-	}
-}
-
-func (double *recoveryStoreDouble) FindByID(
-	_ context.Context,
-	_ domain.TenantID,
-	id domain.RecoveryMatterID,
-) (domain.RecoveryMatter, bool, error) {
-	if double.findErr != nil {
-		return domain.RecoveryMatter{}, false, double.findErr
-	}
-	matter, found := double.byID[id]
-	return matter, found, nil
-}
-
-func (double *recoveryStoreDouble) FindCurrent(
-	_ context.Context,
-	tenant domain.TenantID,
-	caseID domain.CaseID,
-	counterparty domain.CounterpartyReference,
-	scope domain.RequestScopeReference,
-) (domain.RecoveryMatter, bool, error) {
-	if double.findErr != nil {
-		return domain.RecoveryMatter{}, false, double.findErr
-	}
-	matter, found := double.current[recoveryKey{tenant: tenant, caseID: caseID, counterparty: counterparty, scope: scope}]
-	return matter, found, nil
-}
-
-func (double *recoveryStoreDouble) Save(_ context.Context, tenant domain.TenantID, matter domain.RecoveryMatter) (ports.RecoverySaveOutcome, error) {
-	if double.saveErr != nil {
-		return ports.RecoverySaveOutcomeInvalid, double.saveErr
-	}
-	key := recoveryKey{tenant: tenant, caseID: matter.Case(), counterparty: matter.Counterparty(), scope: matter.Scope()}
-	if _, exists := double.current[key]; exists {
-		return ports.RecoveryAlreadyRecorded, nil
-	}
-	double.byID[matter.ID()] = matter
-	double.current[key] = matter
-	return ports.RecoverySaved, nil
-}
-
-func (double *recoveryStoreDouble) CountActions(
-	_ context.Context,
-	_ domain.TenantID,
-	matter domain.RecoveryMatterID,
-	kind domain.RecoveryActionKind,
-) (int, error) {
-	if double.findErr != nil {
-		return 0, double.findErr
-	}
-	count := 0
-	for _, action := range double.actions {
-		if action.Matter() == matter && action.Kind() == kind {
-			count++
-		}
-	}
-	return count, nil
-}
-
-func (double *recoveryStoreDouble) AppendAction(_ context.Context, _ domain.TenantID, action domain.RecoveryAction) error {
-	if double.saveErr != nil {
-		return double.saveErr
-	}
-	double.actions = append(double.actions, action)
-	return nil
-}
-
-type recoveryIdentityDouble struct {
-	next int
-	err  error
-}
-
-func (double *recoveryIdentityDouble) NextRecoveryMatterID(_ context.Context) (domain.RecoveryMatterID, error) {
-	if double.err != nil {
-		return domain.RecoveryMatterID{}, double.err
-	}
-	double.next++
-	return domain.NewRecoveryMatterID("recovery-" + string(rune('0'+double.next)))
-}
-
 type liabilityDownstreamDouble struct {
 	intents []ports.LiabilityHandoffIntent
 	err     error
@@ -301,8 +201,6 @@ type claimFixture struct {
 	startFacts    *startFactDouble
 	evidence      *evidenceViewDouble
 	handling      *claimHandlingDouble
-	recoveries    *recoveryStoreDouble
-	identities    *recoveryIdentityDouble
 	settlement    *liabilityDownstreamDouble
 }
 
@@ -375,8 +273,6 @@ func newClaimFixture(t *testing.T) *claimFixture {
 		startFacts: &startFactDouble{at: claimSubmittedAt.Add(-72 * time.Hour), recorded: true},
 		evidence:   &evidenceViewDouble{known: true},
 		handling:   &claimHandlingDouble{records: map[domain.ClaimReference][]domain.ClaimHandlingRecord{}},
-		recoveries: newRecoveryStore(),
-		identities: &recoveryIdentityDouble{},
 		settlement: &liabilityDownstreamDouble{},
 	}
 	fixture.handler = fixture.handlerAt(claimSubmittedAt.Add(time.Hour))
@@ -392,8 +288,6 @@ func (fixture *claimFixture) handlerAt(at time.Time) *application.HandleClaimHan
 		StartFacts:    fixture.startFacts,
 		Evidence:      fixture.evidence,
 		Handling:      fixture.handling,
-		Recoveries:    fixture.recoveries,
-		Identities:    fixture.identities,
 		Settlement:    fixture.settlement,
 		Compensations: &fixture.compensations,
 		Clock:         fixedClock{at: at},
@@ -485,20 +379,6 @@ func concludeCommand(t *testing.T, item string) application.ConcludeClaimCommand
 		Basis:      "派送员照片显示外箱完好，内件少一件",
 		ReviewBy:   claimSubmittedAt.Add(30 * 24 * time.Hour),
 		Operator:   claimOperator,
-	}
-}
-
-func openRecoveryCommand(t *testing.T) application.OpenRecoveryCommand {
-	t.Helper()
-	return application.OpenRecoveryCommand{
-		TenantID:     mustValue(t, domain.NewTenantID, "tenant-1"),
-		Case:         mustValue(t, domain.NewCaseID, "case-1"),
-		Counterparty: mustValue(t, domain.NewCounterpartyReference, "supplier-1"),
-		Basis:        mustValue(t, domain.NewLiabilityBasisReference, "supplier-agreement/v1"),
-		LegalEntity:  mustValue(t, domain.NewLegalEntityReference, "entity-1"),
-		Scope:        mustValue(t, domain.NewRequestScopeReference, "parcel-1/loss"),
-		Evidence:     mustValue(t, domain.NewRequestEvidenceReference, "evidence/loss-1"),
-		Deadline:     claimSubmittedAt.Add(14 * 24 * time.Hour),
 	}
 }
 
@@ -1180,90 +1060,7 @@ func TestAReviewAfterTheWindowIsRefusedKeepingTheOriginalConclusion(t *testing.T
 	}
 }
 
-// Covers: CONTEXT「供应商或保险追偿在相应通知或主张条件成立时即可独立发起，无需等待
-// 客户提出索赔、客户责任结论或客户赔付」——索赔库里空无一物照样开得出事项；幂等按
-// （案件+相对方+范围）。点名 `AT-VE-131`「供应商责任通知条件先成立→建立追偿事项并
-// 进入准备，不等待客户索赔或赔付」。
-func TestARecoveryMatterOpensIndependentlyOfAnyClaim(t *testing.T) {
-	fixture := newClaimFixture(t)
-	ctx := context.Background()
-
-	opened, err := fixture.handler.OpenRecovery(ctx, openRecoveryCommand(t))
-	if err != nil {
-		t.Fatalf("open recovery: %v", err)
-	}
-	if opened.Outcome() != application.RecoveryOpened {
-		t.Fatalf("outcome = %q, want RECOVERY_OPENED", opened.Outcome())
-	}
-	if len(fixture.claims.claims) != 0 {
-		t.Fatal("opening a recovery touched the claim store")
-	}
-
-	replay, err := fixture.handler.OpenRecovery(ctx, openRecoveryCommand(t))
-	if err != nil {
-		t.Fatalf("replay open: %v", err)
-	}
-	if replay.Outcome() != application.RecoveryExistingResult {
-		t.Fatalf("outcome = %q, want RECOVERY_EXISTING_RESULT", replay.Outcome())
-	}
-	if fixture.identities.next != 1 {
-		t.Fatalf("issued %d matter identities, want 1", fixture.identities.next)
-	}
-}
-
-// Covers: CONTEXT「每个追偿通知或主张动作必须分别记录准备完成、对外提交……提交失败
-// 和送达失败」与「期限内可以按规则重试……所有尝试和内容版本保留」——失败后的重试是
-// 新记录 attempt 递增；预先通知与正式主张各有各的尝试序列。点名 `AT-VE-136`「提交
-// 或送达失败后在期限内重试→保留全部尝试，失败不解释为对方拒绝」与 `AT-VE-133`
-// 「协议同时要求预先通知和后续正式主张→分别建动作和期限，一个动作不能替代另一个」
-// 的分序半边。
-func TestRecoveryActionsKeepEveryAttemptPerKind(t *testing.T) {
-	fixture := newClaimFixture(t)
-	ctx := context.Background()
-	opened, err := fixture.handler.OpenRecovery(ctx, openRecoveryCommand(t))
-	if err != nil {
-		t.Fatalf("open recovery: %v", err)
-	}
-	matter, _ := opened.Recovery()
-	record := func(kind domain.RecoveryActionKind, milestone domain.RecoveryActionMilestone) application.HandleClaimResult {
-		result, err := fixture.handler.RecordRecovery(ctx, application.RecordRecoveryCommand{
-			TenantID:   mustValue(t, domain.NewTenantID, "tenant-1"),
-			Matter:     matter.ID(),
-			Kind:       kind,
-			ContentRef: "notice-content/v1",
-			Milestone:  milestone,
-			OccurredAt: claimSubmittedAt.Add(2 * time.Hour),
-		})
-		if err != nil {
-			t.Fatalf("record recovery: %v", err)
-		}
-		return result
-	}
-
-	failed := record(domain.PreliminaryNotice, domain.SubmissionFailed)
-	action, _ := failed.RecoveryAction()
-	if action.Attempt() != 1 {
-		t.Fatalf("attempt = %d, want 1", action.Attempt())
-	}
-
-	retried := record(domain.PreliminaryNotice, domain.ActionSubmitted)
-	action, _ = retried.RecoveryAction()
-	if action.Attempt() != 2 {
-		t.Fatalf("attempt = %d, want 2; the retry is a new record", action.Attempt())
-	}
-
-	assertion := record(domain.FormalAssertion, domain.ActionPrepared)
-	action, _ = assertion.RecoveryAction()
-	if action.Attempt() != 1 {
-		t.Fatalf("assertion attempt = %d, want its own sequence starting at 1", action.Attempt())
-	}
-	if len(fixture.recoveries.actions) != 3 {
-		t.Fatalf("actions kept = %d, want all 3 attempts", len(fixture.recoveries.actions))
-	}
-}
-
-// Covers: 未决语义——索赔库、资格规则与追偿库调不通分别停在各自原因，不虚构受理、
-// 资格或事项。
+// Covers: 未决语义——索赔库与资格规则调不通分别停在各自原因，不虚构受理或资格。
 func TestUnavailableClaimDependenciesAreUndecidedUnderTheirOwnReasons(t *testing.T) {
 	store := newClaimFixture(t)
 	store.claims.findErr = errors.New("claim store unavailable")
@@ -1287,16 +1084,6 @@ func TestUnavailableClaimDependenciesAreUndecidedUnderTheirOwnReasons(t *testing
 	}
 	if result.UndecidedReason() != application.EligibilityRulesUnavailable {
 		t.Fatalf("reason = %q, want ELIGIBILITY_RULES_UNAVAILABLE", result.UndecidedReason())
-	}
-
-	recovery := newClaimFixture(t)
-	recovery.recoveries.findErr = errors.New("recovery store unavailable")
-	result, err = recovery.handler.OpenRecovery(context.Background(), openRecoveryCommand(t))
-	if err != nil {
-		t.Fatalf("open recovery: %v", err)
-	}
-	if result.UndecidedReason() != application.RecoveryStoreUnavailable {
-		t.Fatalf("reason = %q, want RECOVERY_STORE_UNAVAILABLE", result.UndecidedReason())
 	}
 }
 

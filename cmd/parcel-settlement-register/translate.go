@@ -28,7 +28,6 @@ const (
 	commandSettlementAccount           = "settlement-account"
 	commandSupplierAuditAuthority      = "supplier-audit-authority"
 	commandSupplierPayableAccount      = "supplier-payable-account"
-	commandClaimAmountRule             = "claim-amount-rule"
 	commandChargeConfirmationFacts     = "charge-confirmation-facts"
 	commandAmountGrammar               = "amount-grammar"
 	commandAllocationForm              = "allocation-form"
@@ -64,7 +63,6 @@ var allCommands = []string{
 	commandSettlementAccount,
 	commandSupplierAuditAuthority,
 	commandSupplierPayableAccount,
-	commandClaimAmountRule,
 	commandChargeConfirmationFacts,
 	commandAmountGrammar,
 	commandAllocationForm,
@@ -258,19 +256,6 @@ func commandFor(command string, raw []byte) (dispatchFunc, error) {
 				return "", 0, err
 			}
 			message, code := catalogueAnswer(commandSupplierPayableAccount, effect, registration.Account().String())
-			return message, code, nil
-		}, nil
-	case commandClaimAmountRule:
-		tenant, registration, err := registrationjson.ClaimAmountRuleFromJSON(raw)
-		if err != nil {
-			return nil, err
-		}
-		return func(ctx context.Context, registrar registrar) (string, int, error) {
-			effect, err := registrar.catalogues.RegisterClaimAmountRule(ctx, tenant, registration)
-			if err != nil {
-				return "", 0, err
-			}
-			message, code := catalogueAnswer(commandClaimAmountRule, effect, registration.Rule().String())
 			return message, code, nil
 		}, nil
 	case commandAmountGrammar:

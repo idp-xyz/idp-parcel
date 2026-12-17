@@ -63,8 +63,8 @@ var claimsRecoveryRegistryPages = map[string]*cataloguepage.Catalogue{
 // 本端点只消费存储读面（ADR-0077 Decision 一），准入复用运营追踪查阅的
 // OperationsTrackingIntake，判据同 /exception-triage-records。
 //
-// **金额零字段**：赔付金额、追回金额属结算与财务上下文（CONTEXT「证据、客户索赔与追偿」一节：「`UC-SA-007` 唯一形成赔付和追偿金额」），
-// 各册子的行上连键都不存在，前端模板的金额列由它们的读面回答。
+// **金额都是结算给的数**：赔付、应追偿与已收多少由结算形成（CONTEXT「证据、客户索赔与追偿」一节：「`UC-SA-007` 唯一形成赔付和追偿金额」），
+// 这里只带着它最近一次告诉的，页面认得出办到哪一步。
 //
 // 翻页、排序与筛选照 ADR-0144：registry 选定那一册，按该册声明解码（writePageQueryProblem 头注），坏参数答 400 带
 // 理由散文，答复加 page。registry 与其余查询参数一样在 Intake 之后才读：未配置 Intake 对一切请求同答 403（ADR-0055
@@ -250,32 +250,15 @@ func serveRecoveryMatters(
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
-	bodies := make([]recoveryMatterBody, 0, len(page.Rows))
+	bodies := make([]recoveryRowBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
-		body := recoveryMatterBody{
-			MatterID:           row.MatterID,
-			CaseID:             row.CaseID,
-			CaseDocumentNumber: row.CaseDocumentNumber,
-			Counterparty:       row.Counterparty,
-			Scope:              row.Scope,
-			Basis:              row.Basis,
-			LegalEntity:        row.LegalEntity,
-			Evidence:           row.Evidence,
-			OpenedAt:           catalogueInstant(row.OpenedAt),
-			Deadline:           catalogueInstant(row.Deadline),
-		}
-		if row.PreliminaryNotice != nil {
-			body.PreliminaryNotice = recoveryActionBodyOf(*row.PreliminaryNotice)
-		}
-		if row.FormalAssertion != nil {
-			body.FormalAssertion = recoveryActionBodyOf(*row.FormalAssertion)
-		}
-		bodies = append(bodies, body)
+		bodies = append(bodies, recoveryRowBodyOf(row))
 	}
 	writeJSON(response, http.StatusOK, recoveryMatterListResponse{
 		Outcome: outcomeRecoveryMattersListed,
 		Matters: bodies,
 		Page:    page.Page(limit),
+		Facets:  page.Facets,
 	})
 }
 
@@ -373,42 +356,9 @@ type claimCompensationAmountBody struct {
 }
 
 type recoveryMatterListResponse struct {
-	Outcome string               `json:"outcome"`
-	Matters []recoveryMatterBody `json:"matters"`
-	Page    cataloguepage.Page   `json:"page"`
-}
-
-// recoveryMatterBody 逐字段透出一件追偿事项及其两类最新行动节点。
-//
-// preliminaryNotice / formalAssertion 各取该类行动的最新一节（行动序列 0004 追加，
-// attempt 递增），缺席即该类行动尚未发生。对方响应与对外责任结论在事项与行动两表
-// 都没有登记格，结构上不存在（票 06 Comments 记明）——追偿的对外结论要等结论类
-// 登记进来，不由查阅面替谈判结果下判断。caseDocumentNumber 是关联案件的单据号，没有就缺席。
-type recoveryMatterBody struct {
-	MatterID           string              `json:"matterId"`
-	CaseID             string              `json:"caseId"`
-	CaseDocumentNumber string              `json:"caseDocumentNumber,omitempty"`
-	Counterparty       string              `json:"counterparty"`
-	Scope              string              `json:"scope"`
-	Basis              string              `json:"basis"`
-	LegalEntity        string              `json:"legalEntity"`
-	Evidence           string              `json:"evidence"`
-	Deadline           string              `json:"deadline"`
-	OpenedAt           string              `json:"openedAt"`
-	PreliminaryNotice  *recoveryActionBody `json:"preliminaryNotice,omitempty"`
-	FormalAssertion    *recoveryActionBody `json:"formalAssertion,omitempty"`
-}
-
-type recoveryActionBody struct {
-	Milestone  string `json:"milestone"`
-	Attempt    int64  `json:"attempt"`
-	OccurredAt string `json:"occurredAt"`
-}
-
-func recoveryActionBodyOf(cell ports.RecoveryActionCell) *recoveryActionBody {
-	return &recoveryActionBody{
-		Milestone:  cell.Milestone,
-		Attempt:    cell.Attempt,
-		OccurredAt: catalogueInstant(cell.OccurredAt),
-	}
+	Outcome string             `json:"outcome"`
+	Matters []recoveryRowBody  `json:"matters"`
+	Page    cataloguepage.Page `json:"page"`
+	// Facets 给出走到每一步的各有几项（stage）。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
 }

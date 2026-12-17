@@ -160,6 +160,7 @@ func (rig spreadRig) gatedHandler(t *testing.T, gate *raceGate) *application.Map
 		Balances:     postings,
 		Standings:    postings,
 		ClaimTargets: absentClaimTargets{},
+		Recoveries:   absentRecoveries{},
 		FactLocks:    gatedFactLock{SettlementApplications: applications, gate: gate},
 	})
 	if err != nil {

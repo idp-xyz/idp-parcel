@@ -561,27 +561,7 @@ func TestClaimItemPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 	})
 }
 
-// pagedMatter 造第 n 项追偿事项：各项同刻建立（claimBaseAt），次序全靠事项标识收尾。
-func pagedMatter(t *testing.T, n int) domain.RecoveryMatter {
-	t.Helper()
-	matter, err := domain.OpenRecoveryMatter(domain.RecoveryMatterSpec{
-		ID:           build(t, domain.NewRecoveryMatterID, fmt.Sprintf("SYN-MATTER-%d", n)),
-		Case:         build(t, domain.NewCaseID, fmt.Sprintf("SYN-CASE-%d", n)),
-		Counterparty: build(t, domain.NewCounterpartyReference, fmt.Sprintf("SYN-PARTY-%d", n)),
-		Basis:        build(t, domain.NewLiabilityBasisReference, "SYN-SUPPLIER-AGREEMENT/v1"),
-		LegalEntity:  build(t, domain.NewLegalEntityReference, "SYN-ENTITY-1"),
-		Scope:        build(t, domain.NewRequestScopeReference, fmt.Sprintf("SYN-PARCEL-%d/loss", n)),
-		Evidence:     build(t, domain.NewRequestEvidenceReference, fmt.Sprintf("SYN-EVIDENCE-%d", n)),
-		Deadline:     claimBaseAt.Add(14 * 24 * time.Hour),
-		OpenedAt:     claimBaseAt,
-	})
-	if err != nil {
-		t.Fatalf("建立追偿事项 %d：%v", n, err)
-	}
-	return matter
-}
-
-// Covers: 追偿事项册——同刻建立的行按事项标识倒序收尾；q 覆盖事项、案件与对方。
+// Covers: 追偿事项册——同刻建立的行按事项标识倒序收尾；q 覆盖事项、包裹、对方与案件单据号；只看某一步也翻得齐。
 func TestRecoveryMatterPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 	fixture := newCaseReviewFixture(t)
 	tenant := reviewValue(t, domain.NewTenantID, "SYN-TENANT-01")
@@ -591,9 +571,9 @@ func TestRecoveryMatterPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 		tenant:    tenant,
 		seed: func(t *testing.T, n int) {
 			t.Helper()
-			matter := pagedMatter(t, n)
+			matter := openedMatter(t, fmt.Sprintf("SYN-MATTER-%d", n), fmt.Sprintf("SYN-PARCEL-%d", n), fmt.Sprintf("SYN-PARTY-%d", n), "LOSS", "")
 			fixture.inTx(t, t.Context(), func(txCtx context.Context) error {
-				_, err := fixture.recoveries.Save(txCtx, tenant, matter)
+				_, err := fixture.recoveries.Open(txCtx, tenant, matter)
 				return err
 			})
 		},
@@ -604,10 +584,12 @@ func TestRecoveryMatterPagesHoldUnderInsertsAndNarrowing(t *testing.T) {
 		narrowed: []narrowing{
 			{params("q", "SYN-MATTER-3"), 1},
 			{params("q", "syn-party-2"), 1},
-			{params("q", "SYN-CASE-4"), 1},
+			{params("q", "SYN-PARCEL-4"), 1},
+			{params("q", "SYN-MATTER", "stage", "AMOUNT_PENDING"), 5},
 		},
 		sorts: map[string][]string{
-			"openedAt": numbered("SYN-MATTER-", 1, 2, 3, 4, 5, 6),
+			"openedAt":   numbered("SYN-MATTER-", 1, 2, 3, 4, 5, 6),
+			"stageSince": numbered("SYN-MATTER-", 1, 2, 3, 4, 5, 6),
 		},
 	})
 }

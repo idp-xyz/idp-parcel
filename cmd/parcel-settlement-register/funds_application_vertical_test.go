@@ -14,7 +14,6 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
-	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
 // 本文件对真实 PostgreSQL 16 证 buildRegistrar 装配的核销与核销撤销两条命令（隔离合成 S）：译装 → 用例 → 真库 → 真
@@ -34,20 +33,16 @@ func mustBuild[T any](t *testing.T, build func(string) (T, error), raw string) T
 }
 
 // seedClaimAmounts 登一条客户赔付 5000 CNY（SYN-COMP-1，SYN-T1），一条只在 SYN-T2 的赔付（SYN-COMP-T2-ONLY），以及
-// SYN-T1 名下一条应追偿 10000 与它的部分认可 6000（SYN-ACK-1）。
+// SYN-T1 名下一项应追偿 10000、对方认可 6000 的追偿（SYN-ACK-1）。
 func seedClaimAmounts(t *testing.T, db *bentopg.DB) {
 	t.Helper()
 	compensations, err := sapostgres.NewClaimCompensations(db)
 	if err != nil {
 		t.Fatalf("构造赔付核定册：%v", err)
 	}
-	receivables, err := sapostgres.NewRecoveryReceivables(db)
+	recoveries, err := sapostgres.NewRecoveryAmounts(db)
 	if err != nil {
-		t.Fatalf("构造应追偿库：%v", err)
-	}
-	acknowledgements, err := sapostgres.NewRecoveryAcknowledgements(db)
-	if err != nil {
-		t.Fatalf("构造认可库：%v", err)
+		t.Fatalf("构造应追偿金额册：%v", err)
 	}
 	formedAt := time.Date(2026, 8, 20, 8, 0, 0, 0, time.UTC)
 	claim, err := domain.NewCompensatedClaim("SYN-CLAIM-BATCH-1", "SYN-CLAIM-ITEM-1")
@@ -70,26 +65,18 @@ func seedClaimAmounts(t *testing.T, db *bentopg.DB) {
 		}
 		return decided
 	}
-	receivable, err := domain.FormRecoveryReceivable(domain.RecoveryReceivableSpec{
-		ID:             mustBuild(t, domain.NewRecoveryReceivableID, "SYN-RECOVERY-1"),
-		Matter:         mustBuild(t, domain.NewRecoveryMatterReference, "SYN-RECOVERY-MATTER-1"),
-		Responsibility: mustBuild(t, domain.NewResponsibilityConclusionReference, "SYN-RESPONSIBILITY-2/v1"),
-		Counterparty:   mustBuild(t, domain.NewRecoveryCounterpartyReference, "SYN-PARTY-CARRIER-01"),
-		RuleVersion:    mustBuild(t, domain.NewAmountRuleVersionReference, "SYN-CLAIM-RULE-1/v1"),
-		LegalEntity:    mustBuild(t, domain.NewLegalEntityReference, "SYN-LE-01"),
-		Currency:       mustBuild(t, domain.NewCurrencyCode, "CNY"),
-		AmountMinor:    10000,
-		FormedAt:       formedAt,
-	})
+	matter := mustBuild(t, domain.NewRecoveryMatterReference, "SYN-ACK-1")
+	parcel := mustBuild(t, domain.NewParcelReference, "SYN-PARCEL-1")
+	counterparty := mustBuild(t, domain.NewRecoveryCounterpartyReference, "SYN-PARTY-CARRIER-01")
+	entity := mustBuild(t, domain.NewLegalEntityReference, "SYN-LE-01")
+	currency := mustBuild(t, domain.NewCurrencyCode, "CNY")
+	recovery, err := domain.DecideRecoveryAmount(domain.RecoveryAmountDecision{
+		Matter: matter, Parcel: parcel, Counterparty: counterparty, Basis: "SYN-AGREEMENT-01/v1", LegalEntity: entity, Currency: currency,
+		GoodsMinor: 10000, Computation: domain.CompensationComputation{Currency: "CNY"}, Reason: "SYN-REASON-1",
+		DecidedBy: "SYN-OPERATOR-1", DecidedAt: formedAt,
+	}, nil)
 	if err != nil {
-		t.Fatalf("形成应追偿：%v", err)
-	}
-	acknowledgement, err := domain.AcknowledgeRecovery(receivable,
-		mustBuild(t, domain.NewAcknowledgementID, "SYN-ACK-1"),
-		mustBuild(t, domain.NewCounterpartyResponseReference, "SYN-RESPONSE-1/v1"),
-		domain.ResponsePartiallyAccepted, 6000, formedAt.Add(time.Hour))
-	if err != nil {
-		t.Fatalf("形成追偿认可：%v", err)
+		t.Fatalf("核定应追偿金额：%v", err)
 	}
 	tenant := mustBuild(t, domain.NewTenantID, claimTenant)
 	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
@@ -98,16 +85,13 @@ func seedClaimAmounts(t *testing.T, db *bentopg.DB) {
 				return err
 			}
 		}
-		if _, err := receivables.Save(txCtx, ports.ReceivableRecord{
-			Key: ports.ReceivableKey{TenantID: tenant, Receivable: receivable.ID()}, ContentDigest: "SYN-DIGEST-RECOVERY-1",
-			Receivable: receivable, RecordedAt: formedAt,
-		}); err != nil {
+		if _, err := recoveries.SaveRecoveryAmount(txCtx, tenant, recovery, formedAt); err != nil {
 			return err
 		}
-		_, err := acknowledgements.Save(txCtx, ports.AcknowledgementRecord{
-			Key: ports.AcknowledgementKey{TenantID: tenant, Acknowledgement: acknowledgement.ID()}, ContentDigest: "SYN-DIGEST-ACK-1",
-			Acknowledgement: acknowledgement, RecordedAt: formedAt.Add(time.Hour),
-		})
+		_, err := recoveries.RecordRecoveryAcknowledgement(txCtx, tenant, domain.RecoveryAcknowledgement{
+			Matter: matter, Response: 1, Parcel: parcel, Counterparty: counterparty, LegalEntity: entity, Currency: currency,
+			AcknowledgedMinor: 6000, AmountSequence: 1, Reference: "SYN-RESPONSE-1", RespondedAt: formedAt.Add(time.Hour),
+		}, formedAt.Add(time.Hour))
 		return err
 	}); err != nil {
 		t.Fatalf("登合成金额：%v", err)
@@ -283,6 +267,13 @@ func TestFundsApplicationCommandsRunThroughTheControlledEntryOnRealPostgres(t *t
 	run(commandFundsApplication,
 		applicationDocument("SYN-APPLICATION-R1", "SYN-FACT-RECOVERY-1", "SYN-MAPPING-RECOVERY-1", "RECOVERY_ACKNOWLEDGEMENT", "SYN-ACK-1", "4000"),
 		exitRegistered, "SETTLEMENT_APPLIED")
+
+	var collected int64
+	if err := pool.QueryRow(ctx,
+		`SELECT (payload ->> 'collectedMinor')::bigint FROM `+migrate.SchemaBento+`.outbox
+		  WHERE event_type = 'settlement-accounting.recovery-acknowledgement.collected'`).Scan(&collected); err != nil || collected != 4000 {
+		t.Fatalf("告诉追偿那一侧收到 = %d（%v），要 4000", collected, err)
+	}
 
 	if after := readClaimAmountRow(t, pool); after != amountBefore {
 		t.Fatalf("映射、核销与撤销改了客户赔付那一行：%+v → %+v", amountBefore, after)

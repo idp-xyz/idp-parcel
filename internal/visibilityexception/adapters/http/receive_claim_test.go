@@ -103,45 +103,6 @@ func (inertEvidence) ReceivedMaterials(
 	return nil, false, nil
 }
 
-type inertRecoveries struct{}
-
-func (inertRecoveries) FindByID(_ context.Context, _ domain.TenantID, _ domain.RecoveryMatterID) (domain.RecoveryMatter, bool, error) {
-	return domain.RecoveryMatter{}, false, nil
-}
-
-func (inertRecoveries) FindCurrent(
-	_ context.Context,
-	_ domain.TenantID,
-	_ domain.CaseID,
-	_ domain.CounterpartyReference,
-	_ domain.RequestScopeReference,
-) (domain.RecoveryMatter, bool, error) {
-	return domain.RecoveryMatter{}, false, nil
-}
-
-func (inertRecoveries) Save(_ context.Context, _ domain.TenantID, _ domain.RecoveryMatter) (ports.RecoverySaveOutcome, error) {
-	return ports.RecoverySaved, nil
-}
-
-func (inertRecoveries) CountActions(
-	_ context.Context,
-	_ domain.TenantID,
-	_ domain.RecoveryMatterID,
-	_ domain.RecoveryActionKind,
-) (int, error) {
-	return 0, nil
-}
-
-func (inertRecoveries) AppendAction(_ context.Context, _ domain.TenantID, _ domain.RecoveryAction) error {
-	return nil
-}
-
-type inertRecoveryIdentities struct{}
-
-func (inertRecoveryIdentities) NextRecoveryMatterID(_ context.Context) (domain.RecoveryMatterID, error) {
-	return domain.NewRecoveryMatterID("unused")
-}
-
 type inertSettlement struct{}
 
 func (inertSettlement) HandOffLiability(_ context.Context, _ ports.LiabilityHandoffIntent) error {
@@ -178,8 +139,6 @@ func newClaimReceiverIssuing(store *httpClaimStore, issue ports.DocumentNumberIs
 		ClaimNumbers: httpClaimNumbers{issue: issue},
 		Eligibility:  inertEligibility{},
 		Evidence:     inertEvidence{},
-		Recoveries:   inertRecoveries{},
-		Identities:   inertRecoveryIdentities{},
 		Settlement:   inertSettlement{},
 		Clock:        httpClock{at: claimHTTPSubmittedAt.Add(time.Minute)},
 	})

@@ -109,11 +109,14 @@ func TestClaimAndDispositionWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("构造追偿库：%v", err)
 	}
-	if _, err := recoveries.Save(ctx, domain.TenantID{}, domain.RecoveryMatter{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
-		t.Errorf("无事务保存追偿事项应返回 ErrTransactionRequired，实得：%v", err)
+	if _, err := recoveries.Open(ctx, domain.TenantID{}, &domain.RecoveryMatter{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务立追偿应返回 ErrTransactionRequired，实得：%v", err)
 	}
-	if err := recoveries.AppendAction(ctx, domain.TenantID{}, domain.RecoveryAction{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
-		t.Errorf("无事务追加追偿动作应返回 ErrTransactionRequired，实得：%v", err)
+	if err := recoveries.Save(ctx, domain.TenantID{}, &domain.RecoveryMatter{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务保存追偿应返回 ErrTransactionRequired，实得：%v", err)
+	}
+	if _, _, err := recoveries.Lock(ctx, domain.TenantID{}, domain.RecoveryMatterID{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务锁追偿应返回 ErrTransactionRequired，实得：%v", err)
 	}
 
 	dispositions, err := adapter.NewDispositionRequests(db)

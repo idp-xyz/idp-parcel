@@ -40,7 +40,7 @@ const agreements: SupplierAgreementListResponseBody = {
 };
 
 // 有效期一列摆正文里的那一个：委托运输能不能用这份协议认的是它。版本上的范围与区间收在技术详情里。
-test('目录列集：和谁签、哪张价格表、怎么收费、有效到什么时候', () => {
+test('目录与详情的列集：和谁签、哪张价格表、怎么收费、有效到什么时候、出了事怎么赔', () => {
   deepEqual(
     supplierAgreementColumns.map((column) => column.header),
     [
@@ -52,6 +52,7 @@ test('目录列集：和谁签、哪张价格表、怎么收费、有效到什�
       '采购价格表',
       '怎么收费',
       '有效期',
+      '出了事怎么赔',
     ],
   );
 });

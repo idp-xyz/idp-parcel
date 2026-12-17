@@ -244,3 +244,46 @@ func TestSupplierAgreementPayloadCarriesAdditionalPurchasePlans(t *testing.T) {
 		t.Fatalf("逐条问题 = %v", fields)
 	}
 }
+
+// 责任条款逐格点名：哪一行哪一格不行、为什么，客户端查得到自己的话术；立得住的到达领域正文。
+func TestSupplierAgreementPayloadNamesTheLiabilityCellAtFault(t *testing.T) {
+	payload := func(liability string) string {
+		return strings.Replace(supplierAgreementPayload, `"effectiveEndsAt": "2026-12-31T16:00:00Z"`,
+			`"effectiveEndsAt": "2026-12-31T16:00:00Z", "liability": `+liability, 1)
+	}
+	tenant := pcNew(t, domain.NewTenantID, pcTenant)
+	const good = `{"startsFrom": "DELIVERY", "claimDays": 30, "calendar": "NATURAL-DAYS:Asia/Shanghai", "countsWhen": "SENT"}`
+	for name, refused := range map[string]struct{ liability, field, code string }{
+		"没说从哪天数起": {`{"claimLimits": [{"claimDays": 30, "calendar": "NATURAL-DAYS:Asia/Shanghai", "countsWhen": "SENT"}]}`, "claimLimits[0].startsFrom", "NOT_IN_SET"},
+		"天数没填":    {`{"claimLimits": [{"startsFrom": "DELIVERY", "calendar": "NATURAL-DAYS:Asia/Shanghai", "countsWhen": "SENT"}]}`, "claimLimits[0].claimDays", "DAYS_NOT_POSITIVE"},
+		"通知排在后面": {`{"claimLimits": [{"startsFrom": "DELIVERY", "noticeDays": 40, "claimDays": 30, "calendar": "NATURAL-DAYS:Asia/Shanghai", "countsWhen": "SENT"}]}`,
+			"claimLimits[0].noticeDays", "NOTICE_AFTER_CLAIM"},
+		"没选时区":   {`{"claimLimits": [{"startsFrom": "DELIVERY", "claimDays": 30, "calendar": "WORKDAYS", "countsWhen": "SENT"}]}`, "claimLimits[0].calendar", "DEADLINE_CALENDAR_NOT_COMPUTABLE"},
+		"赔付没写比例": {`{"compensations": [{"basis": "DECLARED_VALUE"}]}`, "compensations[0].ratioBasisPoints", "SHARE_OUT_OF_RANGE"},
+		"同类两行":   {`{"claimLimits": [` + good + `, ` + good + `]}`, "", "LIST_EMPTY_OR_DUPLICATE"},
+		"空的一节":   {`{}`, "", "LIST_EMPTY_OR_DUPLICATE"},
+	} {
+		_, _, err := decodePublication(t, payload(refused.liability)).Publication(tenant)
+		var problems *commercialhttp.PublicationPayloadProblems
+		if !errors.As(err, &problems) {
+			t.Fatalf("%s：err = %v", name, err)
+		}
+		field := "supplierAgreement.liability"
+		if refused.field != "" {
+			field += "." + refused.field
+		}
+		if len(problems.Problems) != 1 || problems.Problems[0].Field != field || problems.Problems[0].Code != refused.code {
+			t.Fatalf("%s：problems = %+v, want %s %s", name, problems.Problems, field, refused.code)
+		}
+	}
+	_, content, err := decodePublication(t, payload(`{"claimLimits": [`+good+`],
+		"compensations": [{"claimKind": "loss", "basis": "PROVEN_VALUE", "ratioBasisPoints": 10000, "currency": "USD", "parcelCapMinor": 10000}]}`)).Publication(tenant)
+	if err != nil {
+		t.Fatalf("立得住的责任条款：%v", err)
+	}
+	liability := content.SupplierAgreement.Liability
+	if liability == nil || len(liability.Limits()) != 1 || len(liability.Compensations()) != 1 ||
+		liability.Compensations()[0].Terms().ParcelCapMinor != 10_000 {
+		t.Fatalf("责任条款没有到达领域：%+v", liability)
+	}
+}

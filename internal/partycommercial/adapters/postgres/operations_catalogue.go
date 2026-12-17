@@ -1210,6 +1210,7 @@ var supplierAgreementListed = `WITH listed AS (
                       WHERE condition.tenant_id = content.tenant_id AND condition.object_kind = content.object_kind
                         AND condition.object_id = content.object_id AND condition.version_label = content.version_label
                       ORDER BY condition.reason) AS charge_conditions,
+               ` + supplierLiabilityColumns("version") + `,
                ` + signingEvidenceRegisteredColumn + `,
                ` + versionStatusCode + ` AS status_code
           FROM party_commercial.commercial_version AS version
@@ -1230,7 +1231,7 @@ var supplierAgreementRead = catalogueRead[ports.SupplierAgreementCatalogueRow]{
 	listed: supplierAgreementListed,
 	selection: versionShellSelection + `, supplier_party_id, legal_entity_ref, purchase_plan_ref, additional_purchase_plan_refs,
 		        agreement_scope_ref, agreement_effective_starts_at, agreement_effective_ends_at, agreement_registered_at,
-		        signing_evidence_registered, charge_conditions`,
+		        signing_evidence_registered, charge_conditions, claim_limits, claim_compensations`,
 	scan: scanSupplierAgreement,
 	position: func(row ports.SupplierAgreementCatalogueRow, sortField string) cataloguepage.Position {
 		return versionShellPosition(sortField, row.ObjectID, row.VersionLabel, row.PublishedAt)
@@ -1245,12 +1246,14 @@ func scanSupplierAgreement(rows pgx.Rows) (ports.SupplierAgreementCatalogueRow, 
 	var supplier, legalEntity, purchasePlan, agreementScope *string
 	var agreementStartsAt, agreementEndsAt, registeredAt *time.Time
 	var conditions []string
+	var claimLimits, compensations []byte
 	targets := append([]any{
 		&row.ObjectID, &row.VersionLabel, &row.Scope, &status,
 		&row.EffectiveStartsAt, &endsAt, &row.PublishedAt}, closure.targets()...)
 	targets = append(targets,
 		&supplier, &legalEntity, &purchasePlan, &row.AdditionalPurchasePlans, &agreementScope,
-		&agreementStartsAt, &agreementEndsAt, &registeredAt, &row.SigningEvidenceRegistered, &conditions)
+		&agreementStartsAt, &agreementEndsAt, &registeredAt, &row.SigningEvidenceRegistered, &conditions,
+		&claimLimits, &compensations)
 	if err := rows.Scan(targets...); err != nil {
 		return row, err
 	}
@@ -1264,6 +1267,9 @@ func scanSupplierAgreement(rows pgx.Rows) (ports.SupplierAgreementCatalogueRow, 
 		})
 	}
 	var err error
+	if row.ClaimLimits, row.Compensations, err = supplierLiabilityRowsFromColumns(claimLimits, compensations); err != nil {
+		return row, fmt.Errorf("%s/%s 的责任条款: %w", row.ObjectID, row.VersionLabel, err)
+	}
 	if row.Status, err = versionStatusWord(status); err != nil {
 		return row, err
 	}

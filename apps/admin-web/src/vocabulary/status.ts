@@ -366,6 +366,9 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   CLAIM_LIABILITY_CONCLUSION: muted('索赔责任认定'),
   CLAIM_LIABILITY_REVIEW: muted('索赔结论复核'),
   CLAIM_COMPENSATION: muted('索赔赔付核定'),
+  RECOVERY_HANDLING: muted('追偿办理'),
+  RECOVERY_AMOUNT: muted('应追偿金额核定'),
+  RECOVERY_CLOSURE: muted('追偿结束'),
   SHIPMENT_REQUEST_RECORD_ON_BEHALF: muted('运单代录'),
   EVIDENCE_SUBMISSION: muted('证据登记'),
   EVIDENCE_APPRAISAL: muted('证据评价'),
@@ -565,8 +568,33 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
   'work-device': { REGISTERED: good('在用'), DEACTIVATED: muted('已停用') },
   // 价格评价：PENDING 等的是下游判断，FAILED 是评价没形成。
   'pricing-evaluation': { PENDING: warn('待判断'), FAILED: bad('未形成') },
-  // 追偿动作的过程节点：SUBMITTED 是向对方提交了，DELIVERED 是送达对方，ACKNOWLEDGED 是对方确认。
-  'claim-recovery': { SUBMITTED: info('已提交'), DELIVERED: good('已送达'), ACKNOWLEDGED: good('对方已确认') },
+  // 一次追偿通知或索赔走到哪（domain.RecoveryMilestone 封闭集）：送的是给责任方的函，不是派送包裹。
+  'claim-recovery': {
+    SUBMITTED: info('已发出'),
+    DELIVERED: good('已送达'),
+    ACKNOWLEDGED: good('对方确认收到'),
+    SUBMISSION_FAILED: bad('没发出去'),
+    DELIVERY_FAILED: bad('没送到'),
+  },
+  // 一项追偿走到哪一步（domain.RecoveryStage 封闭集）。等我方动手的琥珀，等对方的蓝。
+  'recovery-stage': {
+    AMOUNT_PENDING: warn('待定应追偿金额'),
+    TO_CLAIM: warn('待提出'),
+    AWAITING_ANSWER: info('等对方答复'),
+    MATERIALS_WANTED: warn('要补材料'),
+    AWAITING_PAYMENT: warn('待收款'),
+    RECOVERED: good('已收齐'),
+    REFUSED: bad('对方拒赔'),
+    ENDED: muted('已结束'),
+  },
+  // 对方怎么答的（domain.RecoveryAnswer 封闭集）。
+  'recovery-answer': {
+    MORE_INFORMATION: warn('要我们补材料'),
+    UNDER_REVIEW: info('还在审'),
+    ACCEPTED: good('全部认可'),
+    PARTIALLY_ACCEPTED: good('部分认可'),
+    REJECTED: bad('拒赔'),
+  },
   // 权威运输交接结果：REFUSED 是收货方拒收这一票实物。
   handover: { REFUSED: bad('已拒收') },
   // 关务关闭义务：HANDED_OVER 是义务交由他方承接，CONCLUDED 是义务终结。
@@ -681,8 +709,6 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     FAILED: bad('送达失败'),
     CUSTOMER_CONFIRMED: good('客户已确认'),
   },
-  // 追偿动作的送达失败：送的是给责任方的通知或主张，不是派送包裹；其余节点词在 claim-recovery 一册。
-  'recovery-action': { DELIVERY_FAILED: bad('送达失败') },
   // 索赔类型是合同责任范围里登记的开放引用；参考译法同上。
   'claim-kind': {
     LOSS: muted('丢失'),

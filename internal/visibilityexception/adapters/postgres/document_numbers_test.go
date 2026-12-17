@@ -676,10 +676,10 @@ func TestCaseReviewCarriesDocumentNumbersAndTheirAbsence(t *testing.T) {
 		if _, err := fixture.requests.Save(txCtx, tenant, sentRequest(t, "request-1", 1)); err != nil {
 			return err
 		}
-		if _, err := fixture.recoveries.Save(txCtx, tenant, openedMatter(t, "recovery-1", "case-1", "supplier-1", "parcel-1/loss")); err != nil {
+		if _, err := fixture.recoveries.Open(txCtx, tenant, openedMatter(t, "recovery-1", "parcel-1", "supplier-1", "LOSS", "case-1")); err != nil {
 			return err
 		}
-		_, err := fixture.recoveries.Save(txCtx, tenant, openedMatter(t, "recovery-2", "case-3", "supplier-1", "parcel-3/loss"))
+		_, err := fixture.recoveries.Open(txCtx, tenant, openedMatter(t, "recovery-2", "parcel-3", "supplier-1", "LOSS", "case-3"))
 		return err
 	})
 	requests, err := rowsOf(fixture.review.ListDispositionRequests(ctx, tenant, 10, firstPage(t, ports.DispositionRequestPages)))

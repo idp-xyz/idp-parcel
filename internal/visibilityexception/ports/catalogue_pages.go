@@ -123,16 +123,20 @@ var ClaimItemPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 
 // RecoveryMatterPages 是理赔追偿查阅追偿事项一册（GET /claims-recovery-records?registry=recovery-matter）的声明。
 //
-// 缺省序是立项时刻倒序，与迁移前同一口径。事项的进展落在分立的预通知与正式追偿两个动作上，行上没有状态一格，不放筛选维。q 覆盖
-// 事项标识、案件标识、案件单据号与相对方。
+// 缺省序是立项时刻倒序；stageSince 是停在这一步的起点，待办按它取等得最久的。stage 是走到哪一步（词表取自领域 RecoveryStage），写侧随
+// 每次保存落下。q 覆盖事项标识、包裹、相对方、案件单据号与索赔单据号。
 var RecoveryMatterPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Name: "claims-recovery-records/recovery-matter",
 	Sorts: []cataloguepage.SortDimension{
 		{Name: "openedAt", Kind: cataloguepage.Instant},
+		{Name: "stageSince", Kind: cataloguepage.Instant},
 	},
 	DefaultSort: cataloguepage.Sort{Field: "openedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
-	Selectors:   []string{"registry"},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "stage", Vocabulary: cataloguepage.Words[domain.RecoveryStage](), Facet: true},
+	},
+	Selectors: []string{"registry"},
 })
 
 // 目录查阅（GET /visibility-catalogues?kind=）各册。版本册的缺省序是生效起点倒序，与迁移前同一口径，标识是版本；版本行的当前与

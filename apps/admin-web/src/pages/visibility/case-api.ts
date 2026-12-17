@@ -291,38 +291,45 @@ export interface ClaimItemRecord {
   withdrawnAt?: string;
 }
 
-/** 某一动作种类的最近过程节点：milestone 封闭七值，attempt 是当前尝试序。 */
-export interface RecoveryActionRecord {
-  milestone: string;
-  attempt: number;
-  occurredAt: string;
+/** 还没赶上的期限里最早的那一个：kind 是哪一步（通知或正式索赔），at 是那一天结束的时刻。 */
+export interface RecoveryDueRecord {
+  kind: string;
+  at: string;
 }
 
 /**
- * 一件追偿事项。预先通知与正式主张各取最近节点、成对缺席即该种类尚无动作，两类
- * 不折并成「已追偿」。对方响应与外部责任结论在存储上没有登记格——页面不把
- * 「无响应」代判成拒绝（票 06 Comments）。
+ * 追偿册上的一行；期限、提出与答复的经过在 recovery-api.ts 的全貌里。agreement 与 grounds 只有一个在场：凭哪一版供应商协议追，或凭别的什么
+ * 依据。amount 缺席即应追偿多少还没核定；acceptedMinor 缺席即对方还没认可（或最近一次是拒赔），币种同 amount。
  */
 export interface RecoveryMatterRecord {
   matterId: string;
-  caseId: string;
-  /** 关联案件的单据号；案件没有号时缺席。 */
-  caseDocumentNumber?: string;
+  parcel: string;
+  kind: string;
   counterparty: string;
-  scope: string;
-  basis: string;
+  agreement?: string;
+  grounds?: string;
   legalEntity: string;
-  evidence: string;
-  deadline: string;
+  caseId?: string;
+  caseDocumentNumber?: string;
+  claimBatch?: string;
+  claimItem?: string;
+  claimDocumentNumber?: string;
+  openedBy: string;
   openedAt: string;
-  preliminaryNotice?: RecoveryActionRecord;
-  formalAssertion?: RecoveryActionRecord;
+  /** 走到哪一步，词见 recovery-stages.ts。 */
+  stage: string;
+  /** 从何时起停在这一步。 */
+  stageSince: string;
+  nextDeadline?: RecoveryDueRecord;
+  amount?: { currency: string; totalMinor: string };
+  acceptedMinor?: string;
+  collectedMinor: string;
 }
 
 export type ClaimsRecoveryListResponseBody =
   | { outcome: 'CUSTOMER_NOTIFICATIONS_LISTED'; notifications: CustomerNotificationRecord[]; page: CataloguePage }
   | { outcome: 'CLAIM_ITEMS_LISTED'; items: ClaimItemRecord[]; page: CataloguePage; facets?: CatalogueFacets }
-  | { outcome: 'RECOVERY_MATTERS_LISTED'; matters: RecoveryMatterRecord[]; page: CataloguePage };
+  | { outcome: 'RECOVERY_MATTERS_LISTED'; matters: RecoveryMatterRecord[]; page: CataloguePage; facets?: CatalogueFacets };
 
 interface ClaimsBodyByRegistry {
   'customer-notification': Extract<

@@ -192,10 +192,14 @@ func mapReceiptOntoAccount(t *testing.T, fixture *operatorRegistrationLoopFixtur
 	if err != nil {
 		t.Fatalf("构造上调交接：%v", err)
 	}
+	recoveries, err := sapostgres.NewOutboxRecoveryHandoff(db, store)
+	if err != nil {
+		t.Fatalf("构造追偿收款交接：%v", err)
+	}
 	funds, err := saapplication.NewMapExternalFundsHandler(saapplication.MapExternalFundsDeps{
 		Facts: facts, Mappings: mappings, Applications: applications, Downstream: downstream, FactHandoff: factHandoff,
 		Clock: systemClock{}, Books: postings, Balances: postings, Standings: postings, PositionRaised: raised,
-		ClaimTargets: claimTargets, FactLocks: applications,
+		ClaimTargets: claimTargets, Recoveries: recoveries, FactLocks: applications,
 	})
 	if err != nil {
 		t.Fatalf("构造资金映射编排：%v", err)

@@ -14,24 +14,21 @@ var (
 	ErrAmountGrammarOverflow = errors.New("settlement accounting: amount grammar overflow")
 )
 
-// AmountGrammarSubject 标明这三项数值挂在哪一种已经采用的引用上。赔付、退款和应追偿
-// 挂金额规则版本；代垫回收挂合同责任。两处不共用一行。
+// AmountGrammarSubject 标明这三项数值挂在哪一种已经采用的引用上：代垫回收挂合同责任。索赔赔付与应追偿不用它，它们的条款写在客户
+// 服务规则与供应商协议里。
 type AmountGrammarSubject uint8
 
 const (
 	AmountGrammarSubjectInvalid AmountGrammarSubject = iota
-	AmountGrammarClaimRule
 	AmountGrammarRecoveryContract
 )
 
 func (subject AmountGrammarSubject) valid() bool {
-	return subject == AmountGrammarClaimRule || subject == AmountGrammarRecoveryContract
+	return subject == AmountGrammarRecoveryContract
 }
 
 func (subject AmountGrammarSubject) String() string {
 	switch subject {
-	case AmountGrammarClaimRule:
-		return "CLAIM_RULE"
 	case AmountGrammarRecoveryContract:
 		return "RECOVERY_CONTRACT"
 	default:
@@ -41,8 +38,6 @@ func (subject AmountGrammarSubject) String() string {
 
 func AmountGrammarSubjectFromName(name string) (AmountGrammarSubject, error) {
 	switch name {
-	case "CLAIM_RULE":
-		return AmountGrammarClaimRule, nil
 	case "RECOVERY_CONTRACT":
 		return AmountGrammarRecoveryContract, nil
 	default:

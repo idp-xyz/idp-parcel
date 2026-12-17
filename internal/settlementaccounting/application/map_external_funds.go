@@ -343,6 +343,8 @@ type MapExternalFundsDeps struct {
 	// 的应付，追偿是对供应商或保险方的应收，默认不与客户应收共用余额、不做净额抵销——所以 Books、Balances、Standings
 	// 不从这两格挂。
 	ClaimTargets ports.ClaimSettlementTargets
+	// Recoveries 在核到追偿认可上时多办两件：从付款里扣的要核对是同一家供应商，收到多少在同一事务里告诉追偿那一侧。
+	Recoveries ports.RecoveryCollections
 	// FactLocks 锁一条事实并交回它上面未撤销核销的合计：同一笔钱换个核销引用再交，事实一级的上限在这里拦。
 	FactLocks ports.FundsFactApplicationLock
 }
@@ -371,6 +373,7 @@ func NewMapExternalFundsHandler(deps MapExternalFundsDeps) (*MapExternalFundsHan
 		{"operational balance advance", deps.Balances == nil},
 		{"credit standing advance", deps.Standings == nil},
 		{"claim settlement targets", deps.ClaimTargets == nil},
+		{"recovery collections", deps.Recoveries == nil},
 		{"funds fact application lock", deps.FactLocks == nil},
 	} {
 		if dependency.missing {
@@ -925,6 +928,10 @@ func (handler *MapExternalFundsHandler) Apply(
 		return FundsResult{outcome: ApplicationImbalanceOutcome}, nil
 	case errors.Is(err, domain.ErrUnfundableFact):
 		return FundsResult{outcome: UnfundableFactOutcome}, nil
+	case errors.Is(err, domain.ErrAllocationDirection):
+		return fundsRefused("方向不对：付给客户的赔付、对方汇来的追偿款都选「冲减」，从付给供应商的款里扣下的追偿款选「加回」"), nil
+	case errors.Is(err, domain.ErrRecoveryOffAgainstCustomer):
+		return fundsRefused("供应商认的追偿款不能从付给客户的赔付里扣：它只能抵付给同一家供应商的应付"), nil
 	case err != nil:
 		return fundsRefused("核销不成立：每条分配都要有同一映射背书（映射编号与目标对得上），核销时间要写"), nil
 	}
@@ -934,6 +941,9 @@ func (handler *MapExternalFundsHandler) Apply(
 	}
 	if stop {
 		return refused, nil
+	}
+	if refused, stop, err := handler.admitRecoveryDeductions(ctx, command.TenantID, application); err != nil || stop {
+		return refused, err
 	}
 	scopes, refused, stop, err := handler.admitApplicationScopes(ctx, command.TenantID, factRecord.Fact, application)
 	if err != nil {
@@ -952,6 +962,9 @@ func (handler *MapExternalFundsHandler) Apply(
 	switch saved {
 	case ports.SettlementApplicationSaved:
 		if err := handler.recomputeScopes(ctx, command.TenantID, scopes); err != nil {
+			return FundsResult{}, err
+		}
+		if err := handler.reportRecoveries(ctx, command.TenantID, application, "applied"); err != nil {
 			return FundsResult{}, err
 		}
 		handoff, err := handler.handOff(ctx, record)
@@ -988,7 +1001,7 @@ func (handler *MapExternalFundsHandler) Apply(
 // 重算与核销时同一组作用域（applicationScopes），已核销分配等额回到已确认未结（ADR-0181 决定一、AT-SA-113）；多作用域
 // 事实上撤下的那一截回到未分配，照 ADR-0283 的记法离开它原来指向的那个作用域。
 //
-// 锁取全序（ports.FundsFactApplicationLock 头注）的子序列：事实 → 运营余额作用域（按键序）。锁事实之后再读一次核销：
+// 锁取全序（ports.FundsFactApplicationLock 头注）：事实 → 追偿认可 → 运营余额作用域（按键序）。锁事实之后再读一次核销：
 // 并发两份撤销，后到的那份读到的已是撤销版，答已撤销。
 func (handler *MapExternalFundsHandler) Reverse(
 	ctx context.Context,
@@ -1047,6 +1060,11 @@ func (handler *MapExternalFundsHandler) Reverse(
 	if err != nil {
 		return FundsResult{}, err
 	}
+	for _, recovery := range existing.Application.RecoveryTargets() {
+		if err := handler.deps.Recoveries.LockRecoveryAcknowledgement(ctx, command.TenantID, recovery); err != nil {
+			return FundsResult{}, err
+		}
+	}
 	if err := handler.lockScopes(ctx, command.TenantID, scopes); err != nil {
 		return FundsResult{}, err
 	}
@@ -1062,6 +1080,9 @@ func (handler *MapExternalFundsHandler) Reverse(
 		return fundsRefused("这笔核销刚被别人撤销了，刷新再看"), nil
 	}
 	if err := handler.recomputeScopes(ctx, command.TenantID, scopes); err != nil {
+		return FundsResult{}, err
+	}
+	if err := handler.reportRecoveries(ctx, command.TenantID, reversed, "reversed"); err != nil {
 		return FundsResult{}, err
 	}
 	handoff, err := handler.handOff(ctx, existing)
@@ -1260,6 +1281,43 @@ func (handler *MapExternalFundsHandler) recomputeScope(
 		handler.deps.PositionRaised)
 }
 
+// admitRecoveryDeductions 核对从付款里扣下的追偿认可：被抵的应付要都欠着认赔的那一家、在同一个责任法人名下。甲认的赔付拿去少付乙，
+// 或在别的公司名下扣，两边的账就都不对了。
+func (handler *MapExternalFundsHandler) admitRecoveryDeductions(
+	ctx context.Context,
+	tenant domain.TenantID,
+	application domain.SettlementApplication,
+) (FundsResult, bool, error) {
+	recoveries, payables := application.RecoveryDeductions()
+	for _, recovery := range recoveries {
+		same, err := handler.deps.Recoveries.PayablesOwedToRecoveryCounterparty(ctx, tenant, recovery, payables)
+		if err != nil {
+			return FundsResult{}, false, err
+		}
+		if !same {
+			return fundsRefused(fmt.Sprintf("追偿 %s 是别的供应商认赔的，或在别的公司主体名下，不能从这几笔应付里扣", recovery)), true, nil
+		}
+	}
+	return FundsResult{}, false, nil
+}
+
+// reportRecoveries 把这一笔碰到的各条追偿认可此刻收到多少交给追偿那一侧。cause 连同核销引用认一封信：一次核销与它的撤销各一封。
+func (handler *MapExternalFundsHandler) reportRecoveries(
+	ctx context.Context,
+	tenant domain.TenantID,
+	application domain.SettlementApplication,
+	cause string,
+) error {
+	for _, recovery := range application.RecoveryTargets() {
+		if err := handler.deps.Recoveries.HandOffRecoveryCollected(
+			ctx, tenant, recovery, application.Application().String()+"/"+cause, handler.deps.Clock.Now(),
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // admitClaimTargets 按目标逐条判本次核销分给客户赔付、追偿认可两格的合计能不能落：在调用方的事务里先锁住那条金额，
 // 再读它的已核销净额——锁与随后的 Save 同一笔，并发核销同一条金额时后到的那笔读到的已核销含前一笔。锁在事实之后、
 // 作用域之前取，次序取 ClaimTargetDemands 给的顺序。金额本体只读不写：核销改的是核销状态与未分配余额，不是金额。
@@ -1349,7 +1407,7 @@ func offTargetCause(kind domain.FundsFactKind) string {
 	case domain.FundsReceiptConfirmed:
 		return "这是一笔到账，不能用来付供应商应付或客户赔付；付出去的钱要登记成「已付出」"
 	case domain.FundsPaymentConfirmed:
-		return "这是一笔付出去的钱，只能核到供应商应付、供应商贷项或客户赔付；退给客户的余款要登记成「资金退回」"
+		return "这是一笔付出去的钱，只能核到供应商应付、供应商贷项、客户赔付，或从付给供应商的款里扣下的追偿认可；退给客户的余款要登记成「资金退回」"
 	case domain.FundsReturned:
 		return "退回的钱不能映射到赔付、追偿认可或代收本金；原来那笔付款或收款退了，撤销它的核销"
 	default:

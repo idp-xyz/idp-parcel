@@ -8,18 +8,17 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// RegisterSettlementCatalogueHandler 把四本读口登记册的写入交给同一只时钟。落库时刻不是载荷的一格。
+// RegisterSettlementCatalogueHandler 把三本读口登记册的写入交给同一只时钟。落库时刻不是载荷的一格。
 type RegisterSettlementCatalogueHandler struct {
 	authorities ports.SupplierAuditAuthorityRegister
 	accounts    ports.SupplierPayableAccountRegister
-	rules       ports.ClaimAmountRuleRegister
 	facts       ports.ChargeConfirmationFactRegister
 	clock       ports.Clock
 	// enabled 接上之后，新登记的供应商应付账户的币种才过启用范围这道门（见 ports.EnabledCurrencies）。
 	enabled ports.EnabledCurrencies
 }
 
-// WithEnabledCurrencies 给登记编排接上启用范围的门。四本册里只有供应商应付账户带币种。
+// WithEnabledCurrencies 给登记编排接上启用范围的门。三本册里只有供应商应付账户带币种。
 func (handler *RegisterSettlementCatalogueHandler) WithEnabledCurrencies(enabled ports.EnabledCurrencies) *RegisterSettlementCatalogueHandler {
 	handler.enabled = enabled
 	return handler
@@ -28,17 +27,15 @@ func (handler *RegisterSettlementCatalogueHandler) WithEnabledCurrencies(enabled
 func NewRegisterSettlementCatalogueHandler(
 	authorities ports.SupplierAuditAuthorityRegister,
 	accounts ports.SupplierPayableAccountRegister,
-	rules ports.ClaimAmountRuleRegister,
 	facts ports.ChargeConfirmationFactRegister,
 	clock ports.Clock,
 ) (*RegisterSettlementCatalogueHandler, error) {
-	if authorities == nil || accounts == nil || rules == nil || facts == nil || clock == nil {
+	if authorities == nil || accounts == nil || facts == nil || clock == nil {
 		return nil, fmt.Errorf("%w: settlement catalogue", ErrNilDependency)
 	}
 	return &RegisterSettlementCatalogueHandler{
 		authorities: authorities,
 		accounts:    accounts,
-		rules:       rules,
 		facts:       facts,
 		clock:       clock,
 	}, nil
@@ -76,21 +73,6 @@ func (handler *RegisterSettlementCatalogueHandler) RegisterSupplierPayableAccoun
 		if err := refuseNewRegistrationInCurrency(ctx, handler.enabled, tenant, registration.Currency()); err != nil {
 			return 0, err
 		}
-	}
-	return effect, nil
-}
-
-func (handler *RegisterSettlementCatalogueHandler) RegisterClaimAmountRule(
-	ctx context.Context,
-	tenant domain.TenantID,
-	registration domain.ClaimAmountRuleRegistration,
-) (ports.CatalogueRegistrationEffect, error) {
-	if tenant.String() == "" {
-		return 0, fmt.Errorf("%w: claim amount rule", domain.ErrBlankValue)
-	}
-	effect, err := handler.rules.SaveClaimAmountRule(ctx, tenant, registration, handler.clock.Now())
-	if err != nil {
-		return 0, fmt.Errorf("register claim amount rule: %w", err)
 	}
 	return effect, nil
 }

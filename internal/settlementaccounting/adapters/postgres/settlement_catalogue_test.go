@@ -22,7 +22,6 @@ func TestSettlementCataloguesRefuseToRunOutsideATransaction(t *testing.T) {
 	at := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
 	authority := catalogueAuthority(t)
 	account := cataloguePayable(t, "ACCT-1")
-	rule := catalogueRule(t, "rule-1/v1")
 	facts := catalogueFacts(t, "CHARGE-1", "ACCT-1")
 
 	if _, err := catalogues.SaveSupplierAuditAuthority(t.Context(), tenant, authority, at); !errors.Is(err, bentopg.ErrTransactionRequired) {
@@ -30,9 +29,6 @@ func TestSettlementCataloguesRefuseToRunOutsideATransaction(t *testing.T) {
 	}
 	if _, err := catalogues.SaveSupplierPayableAccount(t.Context(), tenant, account, at); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("事务外应付账户 Save 应答 ErrTransactionRequired，实得：%v", err)
-	}
-	if _, err := catalogues.SaveClaimAmountRule(t.Context(), tenant, rule, at); !errors.Is(err, bentopg.ErrTransactionRequired) {
-		t.Fatalf("事务外金额规则 Save 应答 ErrTransactionRequired，实得：%v", err)
 	}
 	if _, err := catalogues.SaveChargeConfirmationFacts(t.Context(), tenant, facts, at); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("事务外确认事实 Save 应答 ErrTransactionRequired，实得：%v", err)
@@ -49,9 +45,6 @@ func TestEmptyCataloguesStayUnconfigured(t *testing.T) {
 	}
 	if _, found, err := catalogues.LoadSupplierPayableAccount(ctx, tenant, catalogueSupplier(t), catalogueEntity(t), catalogueCurrency(t)); err != nil || found {
 		t.Fatalf("空应付账户册 found=%v err=%v", found, err)
-	}
-	if _, found, err := catalogues.LoadClaimAmountRule(ctx, tenant, catalogueResponsibility(t)); err != nil || found {
-		t.Fatalf("空金额规则册 found=%v err=%v", found, err)
 	}
 	if _, found, err := catalogues.LoadConfirmedChargeFacts(ctx, tenant, catalogueCharge(t, "CHARGE-1")); err != nil || found {
 		t.Fatalf("空确认事实册 found=%v err=%v", found, err)
@@ -79,12 +72,6 @@ func TestRegisteredCataloguesAnswerAndADifferentBodyConflicts(t *testing.T) {
 		if effect, err := catalogues.SaveSupplierPayableAccount(ctx, tenant, cataloguePayable(t, "ACCT-1"), at); err != nil || effect != ports.CatalogueRegistered {
 			return errOrEffect(err, effect, ports.CatalogueRegistered)
 		}
-		if effect, err := catalogues.SaveClaimAmountRule(ctx, tenant, catalogueRule(t, "rule-1/v1"), at); err != nil || effect != ports.CatalogueRegistered {
-			return errOrEffect(err, effect, ports.CatalogueRegistered)
-		}
-		if effect, err := catalogues.SaveClaimAmountRule(ctx, tenant, catalogueRule(t, "rule-1/v2"), at); err != nil || effect != ports.CatalogueConflict {
-			return errOrEffect(err, effect, ports.CatalogueConflict)
-		}
 		if effect, err := catalogues.SaveChargeConfirmationFacts(ctx, tenant, catalogueFacts(t, "CHARGE-1", "ACCT-1"), at); err != nil || effect != ports.CatalogueRegistered {
 			return errOrEffect(err, effect, ports.CatalogueRegistered)
 		}
@@ -101,10 +88,6 @@ func TestRegisteredCataloguesAnswerAndADifferentBodyConflicts(t *testing.T) {
 	account, found, err := catalogues.LoadSupplierPayableAccount(t.Context(), tenant, catalogueSupplier(t), catalogueEntity(t), catalogueCurrency(t))
 	if err != nil || !found || account.String() != "ACCT-1" {
 		t.Fatalf("account=%s found=%v err=%v", account, found, err)
-	}
-	rule, found, err := catalogues.LoadClaimAmountRule(t.Context(), tenant, catalogueResponsibility(t))
-	if err != nil || !found || rule.String() != "rule-1/v1" {
-		t.Fatalf("rule=%s found=%v err=%v", rule, found, err)
 	}
 	facts, found, err := catalogues.LoadConfirmedChargeFacts(t.Context(), tenant, catalogueCharge(t, "CHARGE-1"))
 	if err != nil || !found || facts.SettlementAccount.String() != "ACCT-1" || facts.Direction != domain.ChargeReceivable {
@@ -251,11 +234,6 @@ func catalogueCurrency(t *testing.T) domain.CurrencyCode {
 	return catalogueRef(t, domain.NewCurrencyCode, "CNY")
 }
 
-func catalogueResponsibility(t *testing.T) domain.ResponsibilityConclusionReference {
-	t.Helper()
-	return catalogueRef(t, domain.NewResponsibilityConclusionReference, "RESP-1")
-}
-
 func catalogueCharge(t *testing.T, id string) domain.CustomerChargeID {
 	t.Helper()
 	return catalogueRef(t, domain.NewCustomerChargeID, id)
@@ -281,16 +259,6 @@ func cataloguePayable(t *testing.T, accountID string) domain.SupplierPayableAcco
 	registration, err := domain.NewSupplierPayableAccountRegistration(
 		catalogueSupplier(t), catalogueEntity(t), catalogueCurrency(t),
 		catalogueRef(t, domain.NewSettlementAccountID, accountID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return registration
-}
-
-func catalogueRule(t *testing.T, version string) domain.ClaimAmountRuleRegistration {
-	t.Helper()
-	registration, err := domain.NewClaimAmountRuleRegistration(
-		catalogueResponsibility(t), catalogueRef(t, domain.NewAmountRuleVersionReference, version))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -347,73 +348,34 @@ func TestClaimsRecoveryRecordsListClaimItemsVerbatim(t *testing.T) {
 	}
 }
 
-// Covers: 追偿事项册 200 + 行体逐字段透出——预先通知与正式主张各取最近节点、成对
-// 缺席表示该种类尚无动作，两类不折并成「已追偿」。
+// Covers: 追偿事项册 200 + 行体逐字段透出——没核定金额、没认可、不凭协议、没有关联案件的那几格整键缺席，不拿零或标识顶。
 func TestClaimsRecoveryRecordsListRecoveryMattersVerbatim(t *testing.T) {
 	intake := operationsIntakeDouble{query: operationsScope(t)}
-	deadline := operationsBaseAt.Add(30 * 24 * time.Hour)
-	noticeAt := operationsBaseAt.Add(2 * time.Hour)
-	assertionAt := operationsBaseAt.Add(48 * time.Hour)
+	due, accepted := operationsBaseAt.Add(30*24*time.Hour), int64(3000)
 	reader := &claimsReaderDouble{
 		matters: []ports.RecoveryMatterCatalogueRow{
 			{
-				MatterID:           "matter-1",
-				CaseID:             "case-1",
-				CaseDocumentNumber: "EX-20260801-0001",
-				Counterparty:       "carrier-x",
-				Scope:              "leg/CN-DE",
-				Basis:              "contract/carriage-7",
-				LegalEntity:        "entity-1",
-				Evidence:           "evidence/9",
-				Deadline:           deadline,
-				OpenedAt:           operationsBaseAt,
-				PreliminaryNotice: &ports.RecoveryActionCell{
-					Milestone: "DELIVERED", Attempt: 2, OccurredAt: noticeAt,
-				},
-				FormalAssertion: &ports.RecoveryActionCell{
-					Milestone: "SUBMITTED", Attempt: 1, OccurredAt: assertionAt,
-				},
+				MatterID: "matter-1", Parcel: "parcel-1", Kind: "LOSS", Counterparty: "carrier-x", Agreement: "SYN-AGREEMENT-X/v2",
+				LegalEntity: "entity-1", CaseID: "case-1", CaseDocumentNumber: "EX-20260801-0001",
+				ClaimBatch: "batch-1", ClaimItem: "item-1", ClaimDocumentNumber: "CLM-202608-00001",
+				OpenedBy: "operator-1", OpenedAt: operationsBaseAt, Stage: "AWAITING_PAYMENT", StageSince: due,
+				NextDeadlineKind: "FORMAL_ASSERTION", NextDeadline: &due,
+				AmountCurrency: "USD", AmountMinor: 5000, AcceptedMinor: &accepted, CollectedMinor: 1000,
 			},
 			{
-				MatterID:     "matter-2",
-				CaseID:       "case-2",
-				Counterparty: "carrier-y",
-				Scope:        "leg/DE-FR",
-				Basis:        "contract/carriage-8",
-				LegalEntity:  "entity-1",
-				Evidence:     "evidence/10",
-				Deadline:     deadline,
-				OpenedAt:     operationsBaseAt,
+				MatterID: "matter-2", Parcel: "parcel-2", Kind: "DAMAGE", Counterparty: "insurer-y", Grounds: "货运险保单",
+				LegalEntity: "entity-1", OpenedBy: "operator-1", OpenedAt: operationsBaseAt, Stage: "AMOUNT_PENDING", StageSince: operationsBaseAt,
 			},
 		},
 	}
 
-	response := crServe(t, intake, reader,
-		http.MethodGet, "/claims-recovery-records?registry=recovery-matter")
+	response := crServe(t, intake, reader, http.MethodGet, "/claims-recovery-records?registry=recovery-matter")
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
 	}
 	var body struct {
-		Outcome string `json:"outcome"`
-		Matters []struct {
-			MatterID           string `json:"matterId"`
-			CaseID             string `json:"caseId"`
-			CaseDocumentNumber any    `json:"caseDocumentNumber"`
-			Counterparty       string `json:"counterparty"`
-			Scope              string `json:"scope"`
-			Basis              string `json:"basis"`
-			Deadline           string `json:"deadline"`
-			OpenedAt           string `json:"openedAt"`
-			PreliminaryNotice  *struct {
-				Milestone  string `json:"milestone"`
-				Attempt    int64  `json:"attempt"`
-				OccurredAt string `json:"occurredAt"`
-			} `json:"preliminaryNotice"`
-			FormalAssertion *struct {
-				Milestone string `json:"milestone"`
-				Attempt   int64  `json:"attempt"`
-			} `json:"formalAssertion"`
-		} `json:"matters"`
+		Outcome string           `json:"outcome"`
+		Matters []map[string]any `json:"matters"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -421,29 +383,24 @@ func TestClaimsRecoveryRecordsListRecoveryMattersVerbatim(t *testing.T) {
 	if body.Outcome != "RECOVERY_MATTERS_LISTED" || len(body.Matters) != 2 {
 		t.Fatalf("outcome = %q matters = %d", body.Outcome, len(body.Matters))
 	}
-	acted := body.Matters[0]
-	if acted.MatterID != "matter-1" || acted.Counterparty != "carrier-x" ||
-		acted.Basis != "contract/carriage-7" ||
-		acted.Deadline != deadline.Format(time.RFC3339Nano) ||
-		acted.OpenedAt != operationsBaseAt.Format(time.RFC3339Nano) {
-		t.Fatalf("事项行走样：%+v", acted)
-	}
-	if acted.CaseDocumentNumber != "EX-20260801-0001" || body.Matters[1].CaseDocumentNumber != nil {
-		t.Fatalf("关联案件的单据号走样（没号时不得拿案件标识顶）：%+v / %+v", acted, body.Matters[1])
-	}
-	if acted.PreliminaryNotice == nil || acted.PreliminaryNotice.Milestone != "DELIVERED" ||
-		acted.PreliminaryNotice.Attempt != 2 ||
-		acted.PreliminaryNotice.OccurredAt != noticeAt.Format(time.RFC3339Nano) {
-		t.Fatalf("预先通知节点走样：%+v", acted.PreliminaryNotice)
-	}
-	if acted.FormalAssertion == nil || acted.FormalAssertion.Milestone != "SUBMITTED" ||
-		acted.FormalAssertion.Attempt != 1 {
-		t.Fatalf("正式主张节点走样：%+v", acted.FormalAssertion)
-	}
-	idle := body.Matters[1]
-	// 两类动作成对缺席：尚无动作是如实答案，不是「已拒绝」也不是空对象。
-	if idle.MatterID != "matter-2" || idle.PreliminaryNotice != nil || idle.FormalAssertion != nil {
-		t.Fatalf("无动作行不得带动作节点：%+v", idle)
+	opened := operationsBaseAt.Format(time.RFC3339Nano)
+	for index, want := range []map[string]any{
+		{
+			"matterId": "matter-1", "parcel": "parcel-1", "kind": "LOSS", "counterparty": "carrier-x", "agreement": "SYN-AGREEMENT-X/v2",
+			"legalEntity": "entity-1", "caseId": "case-1", "caseDocumentNumber": "EX-20260801-0001",
+			"claimBatch": "batch-1", "claimItem": "item-1", "claimDocumentNumber": "CLM-202608-00001",
+			"openedBy": "operator-1", "openedAt": opened, "stage": "AWAITING_PAYMENT", "stageSince": due.Format(time.RFC3339Nano),
+			"nextDeadline": map[string]any{"kind": "FORMAL_ASSERTION", "at": due.Format(time.RFC3339Nano)},
+			"amount":       map[string]any{"currency": "USD", "totalMinor": "5000"}, "acceptedMinor": "3000", "collectedMinor": "1000",
+		},
+		{
+			"matterId": "matter-2", "parcel": "parcel-2", "kind": "DAMAGE", "counterparty": "insurer-y", "grounds": "货运险保单",
+			"legalEntity": "entity-1", "openedBy": "operator-1", "openedAt": opened, "stage": "AMOUNT_PENDING", "stageSince": opened, "collectedMinor": "0",
+		},
+	} {
+		if got := body.Matters[index]; !reflect.DeepEqual(got, want) {
+			t.Errorf("第 %d 行走样：\n got %v\nwant %v", index+1, got, want)
+		}
 	}
 }
 

@@ -11,9 +11,10 @@ import {
   notificationMilestoneCodes,
   notificationScope,
   recoveryMilestoneCodes,
-  recoveryMilestoneScope,
   triageOutcomeCodes,
 } from './case-presentation';
+import { recoveryAnswerCodes, recoveryAnswerScope, recoveryMilestoneScope } from './recovery-handling';
+import { recoveryStageCodes, recoveryStageScope } from './recovery-stages';
 import {
   claimStatus,
   countByStatus,
@@ -45,7 +46,9 @@ test('各封闭集的码全部有中文', () => {
   for (const code of claimScreenCodes) hasChinese(code);
   for (const code of claimConclusionCodes) hasChinese(code);
   for (const code of notificationMilestoneCodes) hasChinese(code, notificationScope);
-  for (const code of recoveryMilestoneCodes) hasChinese(code, recoveryMilestoneScope(code));
+  for (const code of recoveryMilestoneCodes) hasChinese(code, recoveryMilestoneScope);
+  for (const code of recoveryStageCodes) hasChinese(code, recoveryStageScope);
+  for (const code of recoveryAnswerCodes) hasChinese(code, recoveryAnswerScope);
   for (const code of ['LOSS', 'DAMAGE']) hasChinese(code, 'claim-kind');
   for (const code of ['DELIVERY_FAILED', 'CUSTOMS_HOLD', 'ETA_GAP', 'SOURCE_FACT_CONFLICT', 'DEPARTURE_GATE_BLOCKED']) {
     hasChinese(code, 'exception-signal');
@@ -56,8 +59,8 @@ test('各封闭集的码全部有中文', () => {
 test('本区分册的译法', () => {
   equal(labelFor('DELIVERED', notificationScope), '已送达');
   equal(labelFor('DELIVERED'), '已签收');
-  equal(labelFor('DELIVERY_FAILED', recoveryMilestoneScope('DELIVERY_FAILED')), '送达失败');
-  equal(labelFor('SUBMITTED', recoveryMilestoneScope('SUBMITTED')), '已提交');
+  equal(labelFor('DELIVERY_FAILED', recoveryMilestoneScope), '没送到');
+  equal(labelFor('SUBMITTED', recoveryMilestoneScope), '已发出');
   equal(labelFor('ACCEPTED', 'disposition-judgment'), '已接受');
   equal(labelFor('MERGED', 'case-conclusion'), '已并入其他案件');
   equal(handlerLabel('CUSTOMS_COMPLIANCE'), '清关');

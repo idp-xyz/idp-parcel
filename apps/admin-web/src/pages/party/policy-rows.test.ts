@@ -308,7 +308,7 @@ test('登了正文的客户服务规则按后端顺序逐项列出期限与材�
   // 空数组是正文说出的真话，不是坏数据，也不是「未登记正文」；挂产品的那一版无行，索赔那一维答未登记（ADR-0176 决定二）。
   equal(product.values.claimDeadlines, '未登记');
   equal(product.values.minimumMaterials, 'claim-damage：material-photo');
-  equal(product.values.claimCompensations, '丢失：按客户证明的货值赔 50%；不退运费');
+  equal(product.values.claimCompensations, '丢失：按凭据证明的货值赔 50%；不退运费');
 });
 
 // ADR-0176 决定二：挂客户合同的那一版无行即继承同范围产品版那一行——与挂产品的那一版同一个空数组，读法相反。

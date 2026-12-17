@@ -46,10 +46,6 @@ func (double catalogueRegisterDouble) SaveSupplierPayableAccount(context.Context
 	return double.effect, nil
 }
 
-func (double catalogueRegisterDouble) SaveClaimAmountRule(context.Context, domain.TenantID, domain.ClaimAmountRuleRegistration, time.Time) (ports.CatalogueRegistrationEffect, error) {
-	return double.effect, nil
-}
-
 func (double catalogueRegisterDouble) SaveChargeConfirmationFacts(context.Context, domain.TenantID, domain.ChargeConfirmationFactRegistration, time.Time) (ports.CatalogueRegistrationEffect, error) {
 	return double.effect, nil
 }
@@ -134,7 +130,7 @@ func TestNewPayableAccountsAndEscalationCeilingsNeedTheirCurrencyEnabled(t *test
 	registrations := map[string]func(effect ports.CatalogueRegistrationEffect) (ports.CatalogueRegistrationEffect, error){
 		"供应商应付账户": func(effect ports.CatalogueRegistrationEffect) (ports.CatalogueRegistrationEffect, error) {
 			double := catalogueRegisterDouble{effect: effect}
-			handler, err := application.NewRegisterSettlementCatalogueHandler(double, double, double, double, accountClock{at: accountRegisteredAt})
+			handler, err := application.NewRegisterSettlementCatalogueHandler(double, double, double, accountClock{at: accountRegisteredAt})
 			if err != nil {
 				t.Fatalf("handler: %v", err)
 			}

@@ -150,7 +150,7 @@ func TestACompensationRoundTripsWithHowItWasComputed(t *testing.T) {
 		Weight:          domain.CompensationWeight{Kilograms: "3.5", Source: domain.CompensationWeightMeasured},
 		AccountCurrency: "USD",
 		Freight: []domain.FreightCharge{{
-			Charge:  saValue(t, domain.NewCustomerChargeID, "charge-1"),
+			Charge:  "charge-1",
 			FeeItem: saValue(t, domain.NewFeeItemReference, "SYN-FEE-FREIGHT"), Currency: "USD", NetMinor: 900, Confirmed: true, SharedCount: 1,
 		}},
 		Exchange: domain.CompensationExchange{Reporting: "CNY", Scales: map[string]int{"CNY": 2, "USD": 2},

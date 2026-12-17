@@ -117,30 +117,6 @@ func TestCommandPayloadsRoundTripAsSAC1(t *testing.T) {
 			},
 		},
 		{
-			name:     "receivable",
-			document: `{"canonicalization":"SAC-1","face":"FORM_RECEIVABLE","matter":"M","responsibility":"RESP","counterparty":"CP","legal_entity":"LE","currency":"CNY","amount_minor":7,"formed_at":"2026-03-05T02:11:12.345678901Z"}`,
-			digest:   "SAC-1:0b04f6a1207b9c300351ca1c4fd8270f3ecf1380d5ac3d6c397d1006494bd69a",
-			call: func() ([]byte, string, error) {
-				return domain.CanonicalizeReceivablePayload("M", "RESP", "CP", "LE", "CNY", 7, at)
-			},
-		},
-		{
-			name:     "acknowledge",
-			document: `{"canonicalization":"SAC-1","face":"ACKNOWLEDGE_RECEIVABLE","receivable":"R","response":"YES","standing":1,"acknowledged_minor":7,"acknowledged_at":"2026-03-05T02:11:12.345678901Z"}`,
-			digest:   "SAC-1:b460bc7f981c0d0420152d8317ceed16a12d28a1de840e5e7823ffa3f7ca99a3",
-			call: func() ([]byte, string, error) {
-				return domain.CanonicalizeAcknowledgeReceivablePayload("R", "YES", 1, 7, at)
-			},
-		},
-		{
-			name:     "claim adjustment",
-			document: `{"canonicalization":"SAC-1","face":"ADJUST_CLAIM_AMOUNT","target_kind":1,"target":"T","reason":2,"basis":"B","direction":1,"currency":"CNY","amount_minor":3,"period":"P","formed_at":"2026-03-05T02:11:12.345678901Z"}`,
-			digest:   "SAC-1:6f3230343e3ae97f53dfd1a3a7a0519003386e6b672094a1db179c8903e96efd",
-			call: func() ([]byte, string, error) {
-				return domain.CanonicalizeAdjustClaimAmountPayload(1, "T", 2, "B", 1, "CNY", 3, "P", at)
-			},
-		},
-		{
 			name:     "bill",
 			document: `{"canonicalization":"SAC-1","face":"RECEIVE_SUPPLIER_BILL","supplier":"SUP","period":"P","currency":"CNY","received_at":"2026-03-05T02:11:12.345678901Z","lines":[{"line":"L-A","fee_item":"FEE","claimed_minor":1},{"line":"L-B","fee_item":"FEE","claimed_minor":2}],"directives":[{"line":"L-A","classification":1,"expected_version":"EV","basis":"B"}]}`,
 			digest:   "SAC-1:ce945a0aa27725793ef7a7179df487aa119ab9e58b649f74762082ea79ed6826",

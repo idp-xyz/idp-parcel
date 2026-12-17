@@ -131,7 +131,7 @@ func TestFreightRefundNeedsConfirmedPerParcelCharges(t *testing.T) {
 	terms := &domain.CompensationTerms{RuleVersion: "rule/v1", Basis: domain.CompensateNoGoods, FreightRefundBasisPoints: 5000}
 	charge := func(id string, net int64, confirmed bool, shared int) domain.FreightCharge {
 		return domain.FreightCharge{
-			Charge: settlementValue(t, domain.NewCustomerChargeID, id), Currency: "USD", NetMinor: net, Confirmed: confirmed, SharedCount: shared,
+			Charge: id, Currency: "USD", NetMinor: net, Confirmed: confirmed, SharedCount: shared,
 		}
 	}
 	input := domain.CompensationInput{Terms: terms, AccountCurrency: "USD", Freight: []domain.FreightCharge{

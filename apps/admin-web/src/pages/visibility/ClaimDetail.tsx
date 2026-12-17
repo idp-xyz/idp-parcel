@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
@@ -18,6 +18,7 @@ import {
   claimRulingDecision,
   claimScreeningDecision,
   hiddenDecisionHint,
+  recoveryHandlingDecision,
 } from '../operator-grants';
 import { listReferenceConfigurations } from '../party/api';
 import { useLoaded } from '../party/PublicationFormFields';
@@ -69,6 +70,7 @@ import { Block, Blocked, NotYours, card } from './ClaimDetailParts';
 import { absenceText, claimNumberName } from './document-number';
 import { ExceptionDetailPanel } from './ExceptionDetailPanel';
 import { claimStatus } from './exception-list';
+import { RecoveryEntry } from './RecoveryEntry';
 import { useClaimTerms } from './use-claim-terms';
 import { useClaimWords } from './use-claim-words';
 
@@ -721,6 +723,7 @@ const standingCatchesUpMs = 4_000;
 
 export function ClaimDetail({ row, names, onClose, onChanged }: { row: ClaimItemRecord; names: PartyNames; onClose: () => void; onChanged: () => void }) {
   const { addToast } = useToast();
+  const mayRecover = useMayMakeDecision(recoveryHandlingDecision);
   const [answer, setAnswer] = useState<ApiResult<ClaimHandlingResponseBody> | null>(null);
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState<OperatorNote | null>(null);
@@ -790,6 +793,8 @@ export function ClaimDetail({ row, names, onClose, onChanged }: { row: ClaimItem
     return done;
   };
 
+  // 一份对象给到底：立项窗口按它认「还是同一次打开」。
+  const recoverySeed = useMemo(() => ({ parcel: claim.target, kind: claim.kind, claim: { batch, item: itemId } }), [claim.target, claim.kind, batch, itemId]);
   const open = openStages.includes(claim.stage);
   const concluded = concludedStages.includes(claim.stage);
   const supplementing = claim.stage === 'AWAITING_SUPPLEMENT' || claim.stage === 'SUPPLEMENT_OVERDUE';
@@ -880,6 +885,14 @@ export function ClaimDetail({ row, names, onClose, onChanged }: { row: ClaimItem
           {supplementing ? <SupplementBlock claim={claim} history={handling.deadlineHistory ?? []} busy={pending} run={run} /> : null}
           <MaterialsBlock claim={claim} handling={handling} words={words} open={open} busy={pending} onReceipt={onReceipt} />
           <TimelineBlock claim={claim} handling={handling} words={words} />
+          {mayRecover ? (
+            <Block title="向供应商追偿">
+              <RecoveryEntry
+                seed={recoverySeed}
+                note="责任在承运或报关的供应商时，赔给客户的可以向它追。不用等这项索赔办完：供应商的期限从它经手那天就在走。"
+              />
+            </Block>
+          ) : null}
           {open ? <WithdrawBlock claim={claim} busy={pending} run={run} /> : null}
         </>
       )}

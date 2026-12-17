@@ -92,7 +92,7 @@ func (double *claimTargetsDouble) LockClaimTarget(
 	if err != nil {
 		return domain.ClaimTargetStanding{}, false, err
 	}
-	standing, err := domain.NewClaimTargetStanding(currency, amount.minor, applied)
+	standing, err := domain.NewClaimTargetStanding(key.Kind, currency, amount.minor, applied)
 	return standing, err == nil, err
 }
 
@@ -508,8 +508,7 @@ func firstLocks(log []string) []string {
 	return order
 }
 
-// Covers: 锁序全序——核销先锁事实身份行，再按（格、引用）锁金额本体，再按作用域锁运营余额；撤销取的是这条全序的
-// 子序列（事实、作用域）。全仓取这几把锁的路径都按这一个次序，两笔事务不会互等成环。核销与撤销都在自己的事务里推进
+// Covers: 锁序全序——核销先锁事实身份行，再按（格、引用）锁金额本体，再按作用域锁运营余额；撤销也按这条全序取。全仓取这几把锁的路径都按这一个次序，两笔事务不会互等成环。核销与撤销都在自己的事务里推进
 // 指向对账单的那几个作用域（ADR-0181 决定一）。
 func TestApplyAndReverseTakeLocksInOneTotalOrderAndRecomputeTheirScopes(t *testing.T) {
 	fixture := newFundsFixture(t)
@@ -572,7 +571,8 @@ func TestApplyAndReverseTakeLocksInOneTotalOrderAndRecomputeTheirScopes(t *testi
 		TenantID: tenant, Application: "application-order", Basis: "payment-returned-1", ReversedAt: fundsAppliedAt.Add(time.Hour),
 	})
 	mustFunds(t, reversed, err, application.ApplicationReversedOutcome, "撤销")
-	want = []string{"fact:bank-receipt-1", "scope:account-a", "scope:account-b"}
+	want = []string{"fact:bank-receipt-1", "claim:RECOVERY_ACKNOWLEDGEMENT/acknowledgement-a", "claim:RECOVERY_ACKNOWLEDGEMENT/acknowledgement-b",
+		"scope:account-a", "scope:account-b"}
 	if got := firstLocks(*fixture.locks); !reflect.DeepEqual(got, want) {
 		t.Fatalf("撤销取锁的先后 = %v，要 %v", got, want)
 	}

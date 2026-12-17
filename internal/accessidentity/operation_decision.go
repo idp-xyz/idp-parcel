@@ -409,6 +409,16 @@ const (
 // 因此能定金额。改定先前的核定也是它。谁持有是租户取值。
 const DecisionClaimCompensation DecisionKind = "CLAIM_COMPENSATION"
 
+// 向供应商（或别的责任方）追偿的三种运营决定，谁持有是租户取值。
+const (
+	// DecisionRecoveryHandling 是办理追偿：立一项、记期限、通知与提出、记对方怎么答的。都照往来的原件记，不作金额判断。
+	DecisionRecoveryHandling DecisionKind = "RECOVERY_HANDLING"
+	// DecisionRecoveryClosure 是结束一项没追到或不再追的。与办理分开：办的人自己结掉一项，就没有第二个人看过放弃得对不对。
+	DecisionRecoveryClosure DecisionKind = "RECOVERY_CLOSURE"
+	// DecisionRecoveryAmount 是核定向对方主张多少。它与给客户的赔付分开授予：向谁要钱、给谁钱是两件事。
+	DecisionRecoveryAmount DecisionKind = "RECOVERY_AMOUNT"
+)
+
 // DecisionShipmentRequestRecordOnBehalf 是运单代录：运营照客户的指令原件，替客户提交运单、撤回运单、取消包裹。三个口共用
 // 这一种授予，每次必带所凭原件、记下代录人，不问合同委派（dox/decisions.md「运单代录」）。谁持有是租户取值。
 const DecisionShipmentRequestRecordOnBehalf DecisionKind = "SHIPMENT_REQUEST_RECORD_ON_BEHALF"
@@ -515,6 +525,7 @@ var decisionKinds = []DecisionKind{
 	DecisionExceptionSignalRecord,
 	DecisionClaimRecordOnBehalf, DecisionClaimEligibilityScreening, DecisionClaimEligibilityRuling,
 	DecisionClaimLiabilityConclusion, DecisionClaimLiabilityReview, DecisionClaimCompensation,
+	DecisionRecoveryHandling, DecisionRecoveryClosure, DecisionRecoveryAmount,
 	DecisionFundsMapping, DecisionFundsApplication, DecisionFundsApplicationReversal,
 	DecisionEnvelopeRedelivery,
 	DecisionGovernanceAdmissionOpening, DecisionGovernanceSuspension, DecisionGovernanceProposal,

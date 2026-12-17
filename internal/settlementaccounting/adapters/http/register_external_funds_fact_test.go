@@ -280,6 +280,25 @@ func (stores unreachableFundsSideStores) Save(
 	return ports.FundsMappingSaveOutcomeInvalid, nil
 }
 
+func (stores unreachableFundsSideStores) LockRecoveryAcknowledgement(context.Context, domain.TenantID, domain.SettlementTargetReference) error {
+	stores.fail()
+	return nil
+}
+
+func (stores unreachableFundsSideStores) PayablesOwedToRecoveryCounterparty(
+	context.Context, domain.TenantID, domain.SettlementTargetReference, []domain.SettlementTargetReference,
+) (bool, error) {
+	stores.fail()
+	return false, nil
+}
+
+func (stores unreachableFundsSideStores) HandOffRecoveryCollected(
+	context.Context, domain.TenantID, domain.SettlementTargetReference, string, time.Time,
+) error {
+	stores.fail()
+	return nil
+}
+
 func (stores unreachableFundsSideStores) FindClaimTarget(context.Context, domain.TenantID, domain.ClaimTargetKey) (bool, error) {
 	stores.fail()
 	return false, nil
@@ -405,6 +424,7 @@ func fundsHandlerOverBooks(t *testing.T, stub *fundsStoreStub, books ports.Custo
 		Balances:     idleBalanceAdvance{},
 		Standings:    idleCreditStanding{},
 		ClaimTargets: unreachableFundsSideStores{t: t},
+		Recoveries:   unreachableFundsSideStores{t: t},
 		FactLocks:    stub,
 	})
 	if err != nil {

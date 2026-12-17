@@ -566,3 +566,44 @@ func TestRecoveryUsesTheRegisteredGrammarInsteadOfTheAssertedAmount(t *testing.T
 		}
 	})
 }
+
+// amountGrammarDouble 在夹具里登记一份合成取值：万分比 10000、免赔 0、限额很大。
+// 这是测试替这条合同填的租户取值，生产代码没有这份默认。
+type amountGrammarDouble struct {
+	configured bool
+	grammar    domain.AmountGrammar
+	err        error
+}
+
+func (double *amountGrammarDouble) LoadAmountGrammar(
+	_ context.Context,
+	_ domain.TenantID,
+	_ domain.AmountGrammarSubject,
+	_ string,
+) (domain.AmountGrammar, bool, error) {
+	if double.err != nil {
+		return domain.AmountGrammar{}, false, double.err
+	}
+	if !double.configured {
+		return domain.AmountGrammar{}, false, nil
+	}
+	return double.grammar, true, nil
+}
+
+func identityAmountGrammar(t *testing.T) domain.AmountGrammar {
+	t.Helper()
+	grammar, err := domain.NewAmountGrammar(1_000_000_000_000, 10_000, 0)
+	if err != nil {
+		t.Fatalf("identity grammar: %v", err)
+	}
+	return grammar
+}
+
+func amountGrammarForTest(t *testing.T, limit, ratio, deductible int64) domain.AmountGrammar {
+	t.Helper()
+	grammar, err := domain.NewAmountGrammar(limit, ratio, deductible)
+	if err != nil {
+		t.Fatalf("grammar: %v", err)
+	}
+	return grammar
+}

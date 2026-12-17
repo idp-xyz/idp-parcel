@@ -242,6 +242,8 @@ type SupplierAgreementBodyDeclaration struct {
 	ChargeConditions *domain.ChargeOccurrenceConditions
 	// AdditionalPurchasePlans 是 PurchasePlan 之外另约定的采购价卡，可缺；理由同 ChargeConditions，随正文一次固定。
 	AdditionalPurchasePlans []domain.PricingPlanReference
+	// Liability 是责任条款，可缺；理由同 ChargeConditions，随正文一次固定。
+	Liability *domain.SupplierLiability
 }
 
 // PricePolicyBodyDeclaration 是价格规则版本的正文输入（票 party-commercial-context-gaps/06）：
@@ -763,6 +765,7 @@ func publicationContentOf(
 			Effective:               body.Effective,
 			ChargeConditions:        body.ChargeConditions,
 			AdditionalPurchasePlans: body.AdditionalPurchasePlans,
+			Liability:               body.Liability,
 		}
 		return content, true
 	case domain.ServiceProductObject:
@@ -1117,6 +1120,11 @@ func declarationWrites(
 		if len(body.AdditionalPurchasePlans) > 0 {
 			if agreement, err = agreement.WithAdditionalPurchasePlans(body.AdditionalPurchasePlans); err != nil {
 				return nil, fmt.Errorf("supplier agreement additional purchase plans: %w", err)
+			}
+		}
+		if body.Liability != nil {
+			if agreement, err = agreement.WithLiability(*body.Liability); err != nil {
+				return nil, fmt.Errorf("supplier agreement liability: %w", err)
 			}
 		}
 		writes = append(writes, declarationWrite{

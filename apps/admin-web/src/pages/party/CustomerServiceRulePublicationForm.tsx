@@ -2,13 +2,10 @@ import { SystemVersionField } from './SystemVersionField';
 import { useMemo, useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import type { ApiResult } from '../catalogue-api';
-import { supportedTimeZones, timeZoneOptionsOf } from '../document-numbering/rows';
-import { currentDisplayTimeZone, zoneLabel, zoneOffsetMinutes } from '../moment';
-import { everyPage } from '../customs/every-page';
-import { listVisibilityCatalogues, visibilityCatalogueConditions } from '../visibility/catalogue-api';
+import { currentDisplayTimeZone } from '../moment';
 import type { ClaimTermRecord } from '../visibility/claim-api';
 import { ClaimTermAdder } from '../visibility/ClaimTermAdder';
-import { claimKindOptions, claimMaterialOptions, titlesWithClaimTerms } from '../visibility/claim-terms';
+import { claimMaterialOptions, titlesWithClaimTerms } from '../visibility/claim-terms';
 import { useRefdataNames } from '../use-refdata-names';
 import { useClaimTerms } from '../visibility/use-claim-terms';
 import { claimDeadlineKindLabels } from './presentation';
@@ -25,15 +22,15 @@ import { listCustomerContracts, listReferenceConfigurations, listServiceProducts
 import {
   claimMaterialDirectory,
   claimDeadlineExample,
-  claimKindWord,
   lossStartsOnDelivery,
-  naturalDaysCalendar,
   naturalDaysZoneOf,
   rowLeavingLossUncovered,
-  standardClaimKinds,
   startEventDirectoryOf,
 } from './claim-deadline-terms';
-import { ClaimCompensationRow } from './ClaimCompensationRow';
+import type { ClaimCompensationDraft } from './claim-compensation-form';
+import { ClaimCompensationRow, customerCompensationWords } from './ClaimCompensationRow';
+import { ClaimKindField, termsUnreadNote, useClaimKinds, type ClaimKinds } from './ClaimKindField';
+import { calendarOptions } from './natural-days-options';
 import { linesOf } from './picked-lines';
 import { latestReferenceOptionsIn, noReferenceTitles, referenceTitlesOf, type ReferenceTitles } from './reference-titles';
 import { customerContractObjectOptions, serviceProductObjectOptions } from './picker-options';
@@ -59,7 +56,6 @@ import {
   withMinimumMaterialsRowAdded,
   withMinimumMaterialsRowPatched,
   withMinimumMaterialsRowRemoved,
-  type ClaimCompensationDraft,
   type ClaimDeadlineDraft,
   type MinimumMaterialsDraft,
   type ServiceRuleAppliesTo,
@@ -383,6 +379,8 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                 key={index}
                 index={index}
                 path={`${bodyPath}.claimCompensations[${index}]`}
+                book={kind}
+                words={customerCompensationWords}
                 row={row}
                 problems={problems}
                 locked={locked}
@@ -421,78 +419,7 @@ interface Candidates {
   termsUnread: boolean;
 }
 
-interface ClaimKinds {
-  options: PickerOption[];
-  terms: readonly ClaimTermRecord[];
-  termsUnread: boolean;
-  /** 这种类型有没有哪份合同登记过可以索赔；册读不到时答 null，不替它说没有。 */
-  covered: (code: string) => boolean | null;
-}
-
-/** 索赔类型的候选：产品自带的、租户自己登记的，加上各合同在「索赔资格与授权」里写过的。后两本册哪一本读不到就少哪一截。 */
-function useClaimKinds(terms: readonly ClaimTermRecord[], termsUnread: boolean): ClaimKinds {
-  const answer = useLoaded(loadCoveredClaimKinds, { domain: 'visibility', fresh: true });
-  const covered = answer?.kind === 'outcome' ? answer.body : null;
-  return useMemo(
-    () => ({
-      options: claimKindOptions(terms, covered ?? []),
-      terms,
-      termsUnread,
-      covered: (code) => (covered === null ? null : covered.includes(code)),
-    }),
-    [covered, terms, termsUnread],
-  );
-}
-
 const note = 'block type-body text-idpxyz-breadcrumb mt-1';
-const shippedKindNames = standardClaimKinds.map((code) => claimKindWord(code));
-const termsUnreadNote = '暂时读不到本公司自己登记的那几种，刷新后再看。';
-
-/** 索赔类型一格：从候选里选，缺的就地登一种。选了一种没有哪份合同能索赔的类型时提一句：那一行登了也用不上。 */
-function ClaimKindField({
-  label,
-  path,
-  emptyOption,
-  claimKinds,
-  value,
-  problems,
-  locked,
-  onChange,
-}: {
-  label: string;
-  path: string;
-  emptyOption?: string;
-  claimKinds: ClaimKinds;
-  value: string;
-  problems: Record<string, string[]>;
-  locked: boolean;
-  onChange: (value: string) => void;
-}) {
-  const code = value.trim();
-  const unused = code !== '' && !standardClaimKinds.includes(code) && claimKinds.covered(code) === false;
-  return (
-    <div>
-      <Field label={label} path={path} problems={problems} as="div">
-        <SearchableSelect
-          ariaLabel={label}
-          options={claimKinds.options}
-          value={value}
-          disabled={locked}
-          emptyLabel={emptyOption}
-          unknownLabel={`${code}（早先手写的）`}
-          onChange={onChange}
-        />
-      </Field>
-      {claimKinds.termsUnread ? <span className={note}>{termsUnreadNote}</span> : null}
-      {unused ? (
-        <span className={note}>
-          没有哪份合同登记过可以按「{claimKinds.options.find((option) => option.value === code)?.label ?? code}」索赔，这一行现在用不上；到「索赔资格与授权」把它加进可索赔范围。
-        </span>
-      ) : null}
-      {locked ? null : <ClaimTermAdder kind="CLAIM_KIND" terms={claimKinds.terms} shipped={shippedKindNames} onAdded={(term) => onChange(term.ref)} />}
-    </div>
-  );
-}
 
 // 一行索赔期限：期限种类、（首次索赔才有的）索赔类型、起算事件、天数、按哪个时区数天，外加删行；行本身（claimDeadlines[i]）被点名时
 // 显在行下。填全了举一个例子，让人看得见截止落在哪一天。
@@ -714,35 +641,6 @@ function MinimumMaterialsRow({
       ))}
     </div>
   );
-}
-
-// 时区候选全表有几百项，每行每次渲染重算太费，按操作者显示时区算一次留着。操作者自己的时区排最前：多半就是它，但不预选。
-let calendarOptionsFor: { zone: string; options: PickerOption[] } | null = null;
-
-function calendarOptions(): PickerOption[] {
-  const present = currentDisplayTimeZone();
-  if (calendarOptionsFor?.zone === present) return calendarOptionsFor.options;
-  const now = new Date();
-  const zones = timeZoneOptionsOf(
-    supportedTimeZones(present),
-    (zone) => zoneLabel(zone, now),
-    (zone) => zoneOffsetMinutes(now, zone),
-  );
-  const options = [...zones.filter(({ zone }) => zone === present), ...zones.filter(({ zone }) => zone !== present)].map(({ zone, label }) => ({
-    value: naturalDaysCalendar(zone),
-    label,
-  }));
-  calendarOptionsFor = { zone: present, options };
-  return options;
-}
-
-// 稳定的函数引用，理由同下。
-async function loadCoveredClaimKinds(): Promise<ApiResult<string[]>> {
-  const answer = await everyPage(
-    (after) => listVisibilityCatalogues(visibilityCatalogueConditions('CLAIM_ELIGIBILITY'), after),
-    (body) => body.catalogues,
-  );
-  return answer.kind === 'outcome' ? { ...answer, body: [...new Set(answer.body.flatMap((row) => row.coveredKinds))] } : answer;
 }
 
 // 稳定的函数引用：useLoaded 以它为依赖，写成内联箭头会每次渲染重取。

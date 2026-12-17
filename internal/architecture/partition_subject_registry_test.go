@@ -178,10 +178,10 @@ var declaredPartitionSubjects = map[string]string{
 	"internal/settlementaccounting/adapters/postgres/advance_recovery_handoff.go":       partitionPerEnvelopePrefix + "键即信封 ID（回收与其调整各自认领）",
 	"internal/settlementaccounting/adapters/postgres/charge_confirmation_handoff.go":    partitionPerEnvelopePrefix + "键即信封 ID（费用确认一拍）",
 	"internal/settlementaccounting/adapters/postgres/claim_compensation_handoff.go":     partitionSubjectPrefix + "租户/索赔批次/索赔项（同一项的各次核定同区排队，键与信封 ID 同经指纹）",
-	"internal/settlementaccounting/adapters/postgres/claim_settlement_handoff.go":       partitionPerEnvelopePrefix + "键即信封 ID（索赔结算各拍各自认领）",
 	"internal/settlementaccounting/adapters/postgres/evaluation_request_handoff.go":     partitionSubjectPrefix + "租户/评价请求（首发一请求一封，/submitted 状态段只进 ID；/evaluation-request/ 段）",
 	"internal/settlementaccounting/adapters/postgres/external_funds_fact_handoff.go":    partitionSubjectPrefix + "租户/资金事实（更正版本与原版本同区排队，/funds-fact/ 段）",
 	"internal/settlementaccounting/adapters/postgres/operating_handoff.go":              partitionSubjectPrefix + "租户/分摊（/allocation/ 段）与租户/经营结果键（范围/账期/口径，/operating-result/ 段）",
+	"internal/settlementaccounting/adapters/postgres/recovery_collection.go":            partitionSubjectPrefix + "租户/追偿事项（应追偿金额的核定与收到多少同区排队，键经 recovery-matter 指纹）",
 	"internal/settlementaccounting/adapters/postgres/settlement_application_handoff.go": partitionSubjectPrefix + "租户/核销申请（/application/ 段）",
 	"internal/settlementaccounting/adapters/postgres/statement_handoff.go":              partitionSubjectPrefix + "租户/对账单（发布与作废同区，/statement/ 段）",
 	"internal/settlementaccounting/adapters/postgres/supplier_bill_handoff.go":          partitionSubjectPrefix + "租户/账单主张（/bill/ 段）",
@@ -224,14 +224,15 @@ var declaredPartitionSubjects = map[string]string{
 	"internal/warehousefulfillment/adapters/postgres/charge_handoff.go":                partitionSubjectPrefix + "租户/收费发生项",
 
 	// —— visibility-exception ——
-	"internal/visibilityexception/adapters/postgres/customer_view_handoff.go":  partitionSubjectPrefix + "租户/客户",
-	"internal/visibilityexception/adapters/postgres/disposition_handoff.go":    partitionSubjectPrefix + "租户/异常案件",
-	"internal/visibilityexception/adapters/postgres/eta_handoff.go":            partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0074 决定四、五",
-	"internal/visibilityexception/adapters/postgres/liability_handoff.go":      partitionSubjectPrefix + "租户/索赔批次",
-	"internal/visibilityexception/adapters/postgres/notification_handoff.go":   partitionSubjectPrefix + "租户/客户",
-	"internal/visibilityexception/adapters/postgres/projection_handoff.go":     partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0074 决定四、五",
-	"internal/visibilityexception/adapters/postgres/triage_handoff.go":         partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0074 决定四、五",
-	"internal/visibilityexception/adapters/postgres/visibility_gap_handoff.go": partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0074 决定四、五",
+	"internal/visibilityexception/adapters/postgres/customer_view_handoff.go":     partitionSubjectPrefix + "租户/客户",
+	"internal/visibilityexception/adapters/postgres/disposition_handoff.go":       partitionSubjectPrefix + "租户/异常案件",
+	"internal/visibilityexception/adapters/postgres/eta_handoff.go":               partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0074 决定四、五",
+	"internal/visibilityexception/adapters/postgres/liability_handoff.go":         partitionSubjectPrefix + "租户/索赔批次",
+	"internal/visibilityexception/adapters/postgres/notification_handoff.go":      partitionSubjectPrefix + "租户/客户",
+	"internal/visibilityexception/adapters/postgres/projection_handoff.go":        partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0074 决定四、五",
+	"internal/visibilityexception/adapters/postgres/recovery_response_handoff.go": partitionSubjectPrefix + "租户/追偿答复（同一项追偿的各次定论同区排队）",
+	"internal/visibilityexception/adapters/postgres/triage_handoff.go":            partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0074 决定四、五",
+	"internal/visibilityexception/adapters/postgres/visibility_gap_handoff.go":    partitionSubjectPrefix + "租户/包裹" + partitionRulingMark + "ADR-0074 决定四、五",
 }
 
 // fileDeclaresPartition 判断一份语法树里有没有构造带 PartitionKey 字段的 eventing.Envelope。

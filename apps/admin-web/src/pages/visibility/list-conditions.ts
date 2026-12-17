@@ -19,6 +19,7 @@ import {
 import { casePhaseCodes, dispositionJudgmentCodes, triageOutcomeCodes } from './case-presentation';
 import { claimStagesAwaitingUs, claimsAwaitingUs, type ClaimStageFilter } from './claim-stages';
 import { everyProgress, progressAwaitingPayment, progressToPay, type CompensationFilter } from './claims-address';
+import { everyRecoveryStage, recoveriesAwaitingUs, recoveryStagesAwaitingUs, type RecoveryStageFilter } from './recovery-stages';
 
 /** 状态胶囊「全部」的 id：不带状态一维，也不在本页上筛。 */
 export const allStatuses = 'ALL';
@@ -143,9 +144,22 @@ export function compensationConditions(keyword: string, progress: CompensationFi
   };
 }
 
-// —— 客户通知、追偿（ports.CustomerNotificationPages 与 RecoveryMatterPages）——
+// —— 追偿（ports.RecoveryMatterPages）——
 
-/** 两册的胶囊与可排维页面上都没有，只下推检索词；registry 是册子选择器。 */
+export const defaultRecoverySort: WorkbenchSort = { key: 'opened', dir: -1 };
+
+/** 走到哪一步下推成 stage 一维；立项时间可排。期限不可排：读口上它是算出来的。 */
+export function recoveryMatterConditions(keyword: string, stage: RecoveryStageFilter, sort: WorkbenchSort): ClaimsRecoveryConditions<'recovery-matter'> {
+  return claimsRecoveryConditions('recovery-matter', {
+    q: keyword,
+    filters: stage === everyRecoveryStage ? {} : { stage: stage === recoveriesAwaitingUs ? recoveryStagesAwaitingUs : [stage] },
+    sort: workbenchSortParam(sort, { opened: 'openedAt' }, defaultRecoverySort),
+  });
+}
+
+// —— 客户通知（ports.CustomerNotificationPages）——
+
+/** 这一册的胶囊与可排维页面上都没有，只下推检索词；registry 是册子选择器。 */
 export function claimsRegistryConditions<Registry extends ClaimsRecoveryRegistry>(
   registry: Registry,
   keyword: string,

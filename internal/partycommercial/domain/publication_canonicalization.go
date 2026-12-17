@@ -56,7 +56,8 @@ func supportedPublicationCanonicalization(version string) bool {
 	return version == publicationCanonicalizationVersion ||
 		version == supplierChargeConditionCanonicalizationVersion ||
 		version == contractSellPriceArrangementCanonicalizationVersion ||
-		version == supplierAdditionalPurchasePlanCanonicalizationVersion
+		version == supplierAdditionalPurchasePlanCanonicalizationVersion ||
+		version == supplierLiabilityCanonicalizationVersion
 }
 
 // canonicalizationOfContent 答一份正文面按哪一版形状写。一份正文只有一种字节：折回的文档若声称的版本不是它的

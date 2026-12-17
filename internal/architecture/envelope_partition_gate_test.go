@@ -154,8 +154,6 @@ var allowedSameExpression = map[string]string{
 		"recovery-adjustment 引用 advance-recovery——Adjust 先核对回收在场，且不改写原回收",
 	"internal/settlementaccounting/adapters/postgres/charge_confirmation_handoff.go": annotationNoOrdering +
 		"一笔费用只确认一次，本上下文没有费用的更正、撤销或重确认入口",
-	"internal/settlementaccounting/adapters/postgres/claim_settlement_handoff.go": annotationDependsOnPrior +
-		"claim-adjustment 引用 receivable / acknowledgement——Adjust 核对目标在场，且不改写原金额（AT-SA-152）",
 
 	"internal/transportfulfillment/adapters/postgres/disposition_execution_handoff.go": annotationNoOrdering +
 		"同一处置不开两条旅程——StartAlternateJourneyHandler.Handle 幂等按（租户+原旅程+目的+处置依据）",

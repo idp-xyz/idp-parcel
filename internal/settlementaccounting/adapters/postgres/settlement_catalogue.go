@@ -193,59 +193,6 @@ func (repository *SettlementCatalogues) LoadSupplierPayableAccount(
 	return parsed, true, nil
 }
 
-func (repository *SettlementCatalogues) SaveClaimAmountRule(
-	ctx context.Context,
-	tenant domain.TenantID,
-	registration domain.ClaimAmountRuleRegistration,
-	at time.Time,
-) (ports.CatalogueRegistrationEffect, error) {
-	return repository.save(ctx, "claim_amount_rule", `
-		INSERT INTO settlement_accounting.claim_amount_rule (
-			tenant_id, responsibility_conclusion_id, rule_version, registered_at
-		) VALUES ($1, $2, $3, $4)`,
-		[]any{
-			tenant.String(), registration.Responsibility().String(), registration.Rule().String(), at.UTC(),
-		},
-		func(ctx context.Context, querier catalogueQuerier) (bool, error) {
-			var rule string
-			err := querier.QueryRow(ctx, `
-				SELECT rule_version
-				  FROM settlement_accounting.claim_amount_rule
-				 WHERE tenant_id = $1 AND responsibility_conclusion_id = $2`,
-				tenant.String(), registration.Responsibility().String(),
-			).Scan(&rule)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return false, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			return rule == registration.Rule().String(), nil
-		},
-	)
-}
-
-func (repository *SettlementCatalogues) LoadClaimAmountRule(
-	ctx context.Context,
-	tenant domain.TenantID,
-	responsibility domain.ResponsibilityConclusionReference,
-) (domain.AmountRuleVersionReference, bool, error) {
-	var rule string
-	found, err := repository.load(ctx, `
-		SELECT rule_version
-		  FROM settlement_accounting.claim_amount_rule
-		 WHERE tenant_id = $1 AND responsibility_conclusion_id = $2`,
-		[]any{tenant.String(), responsibility.String()}, &rule)
-	if err != nil || !found {
-		return domain.AmountRuleVersionReference{}, found, err
-	}
-	parsed, err := domain.NewAmountRuleVersionReference(rule)
-	if err != nil {
-		return domain.AmountRuleVersionReference{}, false, fmt.Errorf("load claim amount rule: %w", err)
-	}
-	return parsed, true, nil
-}
-
 func (repository *SettlementCatalogues) SaveChargeConfirmationFacts(
 	ctx context.Context,
 	tenant domain.TenantID,

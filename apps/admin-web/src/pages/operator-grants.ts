@@ -213,6 +213,15 @@ export const claimReviewDecision = 'CLAIM_LIABILITY_REVIEW';
 /** 核定索赔赔付的授予，原词取自 accessidentity.DecisionClaimCompensation。 */
 export const claimCompensationDecision = 'CLAIM_COMPENSATION';
 
+/** 办理追偿（立项、期限、提出、记答复）的授予，原词取自 accessidentity.DecisionRecoveryHandling。 */
+export const recoveryHandlingDecision = 'RECOVERY_HANDLING';
+
+/** 核定应追偿金额的授予，原词取自 accessidentity.DecisionRecoveryAmount。 */
+export const recoveryAmountDecision = 'RECOVERY_AMOUNT';
+
+/** 结束一项追偿的授予，与办理分开，原词取自 accessidentity.DecisionRecoveryClosure。 */
+export const recoveryClosureDecision = 'RECOVERY_CLOSURE';
+
 /** 运单代录的授予（运营决定一族）：替客户提交、撤回运单与取消包裹共用这一种，原词取自 accessidentity.DecisionShipmentRequestRecordOnBehalf。 */
 export const shipmentRecordOnBehalfDecision = 'SHIPMENT_REQUEST_RECORD_ON_BEHALF';
 

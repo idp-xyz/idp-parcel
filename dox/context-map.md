@@ -38,16 +38,16 @@
 | `nodeoperations` | `accessidentity`、`networkrouting`、`parcelshipment`、`partycommercial`、`transportfulfillment` |
 | `transportfulfillment` | `accessidentity`、`customscompliance`、`networkrouting`、`nodeoperations`、`parcelshipment`、`partycommercial` |
 | `customscompliance` | `accessidentity`、`parcelshipment`、`settlementaccounting` |
-| `visibilityexception` | `accessidentity`、`customscompliance`、`networkrouting`、`nodeoperations`、`parcelshipment`、`partycommercial`、`transportfulfillment` |
+| `visibilityexception` | `accessidentity`、`customscompliance`、`networkrouting`、`nodeoperations`、`parcelshipment`、`partycommercial`、`settlementaccounting`、`transportfulfillment` |
 | `parcelpricing` | `accessidentity`、`parcelshipment`、`settlementaccounting`、`transportfulfillment` |
-| `settlementaccounting` | `accessidentity`、`customscompliance`、`parcelpricing`、`parcelshipment`、`partycommercial`、`transportfulfillment` |
+| `settlementaccounting` | `accessidentity`、`customscompliance`、`nodeoperations`、`parcelpricing`、`parcelshipment`、`partycommercial`、`transportfulfillment`、`visibilityexception` |
 | `collectionremittance` | `accessidentity`、`settlementaccounting` |
 | `warehousefulfillment` | `accessidentity`、`parcelshipment`、`partycommercial` |
 
 读法：
 
 - 每个业务上下文都读 `accessidentity`，因为来源信封只在那里铸造。仓配另读 `partycommercial` 的客户账户册，只问货主客户账户在不在；读 `parcelshipment` 以货主名义提交委托、撤回或取消。
-- 没有任何上下文读 `visibilityexception` 与 `collectionremittance`；`partycommercial` 不读任何业务上下文。
+- 读 `visibilityexception` 的只有 `settlementaccounting`：核定赔付与应追偿金额时问那一项索赔或追偿；它反过来问结算哪几家供应商为这件包裹服务过。没有任何上下文读 `collectionremittance`；`partycommercial` 不读任何业务上下文。
 - 有几对是互相读的（如 `parcelshipment` 与 `networkrouting`、`parcelpricing` 与 `settlementaccounting`）。import 只说明消费方的代码引用了提供方的包，不说明事实朝哪边流。
 
 ## 跨上下文的几条规矩

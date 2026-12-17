@@ -171,19 +171,19 @@ func TestTheCatalogueCommandsTranslateBeforeTheTransaction(t *testing.T) {
 	if _, err := commandFor(commandSupplierPayableAccount, []byte(`{"accountId":"ACCT-1","extra":1}`)); err == nil {
 		t.Fatal("未知字段仍被收成应付账户查问")
 	}
-	registered, code := catalogueAnswer(commandClaimAmountRule, ports.CatalogueRegistered, "rule-1/v1")
-	if code != exitRegistered || !strings.Contains(registered, "rule-1/v1") {
+	registered, code := catalogueAnswer(commandAmountGrammar, ports.CatalogueRegistered, "contract-clause-7")
+	if code != exitRegistered || !strings.Contains(registered, "contract-clause-7") {
 		t.Fatalf("registered = %q code=%d", registered, code)
 	}
-	conflict, code := catalogueAnswer(commandClaimAmountRule, ports.CatalogueConflict, "rule-1/v1")
+	conflict, code := catalogueAnswer(commandAmountGrammar, ports.CatalogueConflict, "contract-clause-7")
 	if code != exitConflict || !strings.Contains(conflict, "冲突") {
 		t.Fatalf("conflict = %q code=%d", conflict, code)
 	}
 
 	grammar := []byte(`{
 		"tenantId": "SYN-T1",
-		"subjectKind": "CLAIM_RULE",
-		"subjectRef": "claim-rule/v2",
+		"subjectKind": "RECOVERY_CONTRACT",
+		"subjectRef": "contract-clause-7",
 		"limitMinor": 5000,
 		"ratioBasisPoints": 8000,
 		"deductibleMinor": 1000
@@ -191,7 +191,7 @@ func TestTheCatalogueCommandsTranslateBeforeTheTransaction(t *testing.T) {
 	if _, err := commandFor(commandAmountGrammar, grammar); err != nil {
 		t.Fatalf("amount-grammar 译装失败：%v", err)
 	}
-	if _, err := commandFor(commandAmountGrammar, []byte(`{"tenantId":"SYN-T1","subjectKind":"CLAIM_RULE","subjectRef":"claim-rule/v2","limitMinor":1,"ratioBasisPoints":10001,"deductibleMinor":0}`)); err == nil {
+	if _, err := commandFor(commandAmountGrammar, []byte(`{"tenantId":"SYN-T1","subjectKind":"RECOVERY_CONTRACT","subjectRef":"contract-clause-7","limitMinor":1,"ratioBasisPoints":10001,"deductibleMinor":0}`)); err == nil {
 		t.Fatal("超出万分比 10000 的比例被收成文法登记")
 	}
 	ceiling := []byte(`{

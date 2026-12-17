@@ -8,7 +8,6 @@ import { formatInstant } from '../moment';
 import { operatorOfEvidence } from '../operator-access/operator-names';
 import { claimCompensationDecision } from '../operator-grants';
 import { noGoodsValue } from '../party/claim-compensation-terms';
-import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
 import { currencyMinorScale } from '../refdata-names';
 import {
   decideClaimCompensation,
@@ -37,7 +36,7 @@ import {
   progressText,
   referenceSteps,
 } from '../settlement/claim-compensation-words';
-import { formatMoney, majorOfMinor, minorOfMajor } from '../settlement/money';
+import { formatMoney } from '../settlement/money';
 import { Field, inputClass } from '../shipment-request/controls';
 import { commandNoteOf } from '../shipment-request/words';
 import { useMayMakeDecision } from '../use-operator-grants';
@@ -46,24 +45,12 @@ import type { ClaimReference } from './claim-api';
 import type { ClaimWords } from './claim-handling';
 import { Block, Blocked, NotYours, card } from './ClaimDetailParts';
 import { CompensationSteps, StepRows } from './CompensationSteps';
+import { AmountField, LossFields, majorInputOf, minorFromInput, unreadableLossText, useEnteredLoss, useRecompute } from './entered-loss';
 
 // 索赔详情的「赔付」一段：责任认定之后定赔多少、怎么给，以及核定过的走到哪。
 //
 // 系统照客户下单时适用的赔付规则算出一个数，连同每一步摆出来；人可以改，改了要写依据。算在服务端：改一次货损就问一次，页面不另算。
 // 这一段直接读结算，不等索赔那一侧的状态跟上——那边要收到「赔付已核定」才翻过去，晚几秒。
-
-/** 敲字停一停再去重算，不为每一位数字问一次。 */
-const recomputeAfterMs = 400;
-
-function inputOf(minor: string | null | undefined, currency: string): string {
-  const scale = currencyMinorScale(currency);
-  return minor === null || minor === undefined || scale === undefined ? '' : majorOfMinor(BigInt(minor), scale);
-}
-
-function minorFrom(raw: string, currency: string): bigint | null {
-  const scale = currencyMinorScale(currency);
-  return scale === undefined || raw.trim() === '' ? null : minorOfMajor(raw, scale);
-}
 
 export function ClaimCompensationBlock({ claim, conclusionVersion, partial, words, onDecided }: {
   claim: ClaimReference;
@@ -237,8 +224,6 @@ function CompensationForm({ standing, partial, lossRefusal, onLoss, onCancel, on
   const basis = computation?.terms?.basis;
   const asksLoss = established && basis !== undefined && basis !== noGoodsValue;
   // 没动过的几格跟着系统给的走；动过的留着人填的，货损改了也不冲掉。
-  const [lossTyped, setLossTyped] = useState<string | null>(null);
-  const [lossCurrencyPicked, setLossCurrencyPicked] = useState<string | null>(null);
   const [goodsTyped, setGoodsTyped] = useState<string | null>(null);
   const [freightTyped, setFreightTyped] = useState<string | null>(null);
   const [method, setMethod] = useState(offsetMethod);
@@ -246,35 +231,15 @@ function CompensationForm({ standing, partial, lossRefusal, onLoss, onCancel, on
   const [blocked, setBlocked] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  // 货损改了、新的数还没回来时不让核定：那时两格金额还是照旧货损算的。
-  const [recomputing, setRecomputing] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const lossCurrency = declaredValue?.currency ?? lossCurrencyPicked ?? computation?.terms?.currency ?? currency;
-  const lossText = lossTyped ?? (declaredValue ? inputOf(declaredValue.amountMinor, declaredValue.currency) : '');
-  /** 填的货损换成最小单位；没动过、读不出的没有，此时照规则默认的算。 */
-  const lossOf = (typed: string | null, inCurrency: string): CompensationMoney | undefined => {
-    const minor = typed === null ? null : minorFrom(typed, inCurrency);
-    return minor === null ? undefined : { currency: inCurrency, amountMinor: minor.toString() };
-  };
-  const changeLoss = (typed: string | null, inCurrency: string) => {
-    setLossTyped(typed);
-    if (!declaredValue) setLossCurrencyPicked(inCurrency);
+  const { recomputing, schedule } = useRecompute();
+  const loss = useEnteredLoss(declaredValue, computation?.terms?.currency ?? currency, (next) => {
     setBlocked(null);
-    setRecomputing(true);
-    window.clearTimeout(timer.current);
-    const turn = window.setTimeout(() => {
-      void onLoss(lossOf(typed, inCurrency)).then(() => {
-        if (timer.current === turn) setRecomputing(false);
-      });
-    }, recomputeAfterMs);
-    timer.current = turn;
-  };
-  const goodsText = goodsTyped ?? inputOf(computation?.goodsMinor, currency);
-  const freightText = freightTyped ?? inputOf(computation?.freightMinor, currency);
-  const goods = established ? minorFrom(goodsText, currency) : 0n;
-  const freight = established ? minorFrom(freightText, currency) : 0n;
+    schedule(() => onLoss(next));
+  });
+  const goodsText = goodsTyped ?? majorInputOf(computation?.goodsMinor, currency);
+  const freightText = freightTyped ?? majorInputOf(computation?.freightMinor, currency);
+  const goods = established ? minorFromInput(goodsText, currency) : 0n;
+  const freight = established ? minorFromInput(freightText, currency) : 0n;
   const total = goods === null || freight === null ? null : goods + freight;
   const given = deliveredBefore(decisions);
   const entry = total === null ? null : total - given;
@@ -286,13 +251,12 @@ function CompensationForm({ standing, partial, lossRefusal, onLoss, onCancel, on
     setConfirming(false);
     if (goods === null || freight === null) return;
     setPending(true);
-    const entered = asksLoss ? lossOf(lossTyped, lossCurrency) : undefined;
     const reply = await decideClaimCompensation({
       claimBatch: claim.batch,
       claimItem: claim.item,
       conclusionVersion: claim.conclusionVersion,
       priorDecisions: decisions.length,
-      loss: entered ?? null,
+      loss: (asksLoss ? loss.money : undefined) ?? null,
       goodsMinor: goods.toString(),
       freightMinor: freight.toString(),
       method,
@@ -304,13 +268,11 @@ function CompensationForm({ standing, partial, lossRefusal, onLoss, onCancel, on
   };
   const press = () => {
     if (currencyMinorScale(currency) === undefined) return setBlocked('币种的小数位还没读到，稍后再试。');
-    if (asksLoss && lossTyped !== null && lossTyped.trim() !== '' && lossOf(lossTyped, lossCurrency) === undefined) {
-      return setBlocked('货损金额照凭据写数字，例如 120.00，并选好币种。');
-    }
+    if (asksLoss && loss.unreadable) return setBlocked(unreadableLossText);
     if (lossRefusal) return setBlocked(lossRefusalText(lossRefusal));
     if (goods === null) return setBlocked('请填赔多少货值；不赔的填 0。');
     if (freight === null) return setBlocked('请填退多少运费；不退的填 0。');
-    if (reasonAsk && reason.trim() === '') return setBlocked(`请写依据。${reasonAsk}`);
+    if (reasonAsk && reason.trim() === '') return setBlocked('请写依据。');
     if (method === payoutMethod && entry !== null && entry <= 0n) return setBlocked('这次没有要再付给客户的，给付方式选「记进下一张对账单」。');
     setBlocked(null);
     if (recovers) setConfirming(true);
@@ -333,61 +295,29 @@ function CompensationForm({ standing, partial, lossRefusal, onLoss, onCancel, on
           责任只部分成立，系统没有替你打折：{asksLoss ? '把货损改成我方要担的那一部分，' : '按我方要担的那一部分改下面的金额，'}写明依据。
         </p>
       ) : null}
-      {asksLoss ? (
-        <div className="space-y-1">
-          <div className="grid grid-cols-2 gap-2">
-            <Field
-              label="货损金额"
-              hint={declaredValue ? `整件丢了或全坏，就是申报的 ${formatMoney(declaredValue.amountMinor, declaredValue.currency)}；只坏了一部分的往下改。` : '照发票、采购单或检验结果填。'}
-            >
-              <input
-                className={`${inputClass} font-mono`}
-                inputMode="decimal"
-                aria-label="货损金额"
-                value={lossText}
-                disabled={pending}
-                onChange={(event) => changeLoss(event.target.value, lossCurrency)}
-              />
-            </Field>
-            <Field label="货损的币种">
-              {declaredValue ? (
-                <span className="block py-1.5 font-mono type-value text-idpxyz-text">{declaredValue.currency}</span>
-              ) : (
-                <EnabledCurrencyPicker value={lossCurrency} disabled={pending} ariaLabel="货损的币种" onChange={(next) => changeLoss(lossTyped, next)} />
-              )}
-            </Field>
-          </div>
-          <Blocked text={lossRefusal ? lossRefusalText(lossRefusal) : null} />
-        </div>
-      ) : null}
+      {asksLoss ? <LossFields loss={loss} declared={declaredValue} disabled={pending} refusal={lossRefusal ? lossRefusalText(lossRefusal) : null} /> : null}
       {established ? (
         <div className="grid grid-cols-2 gap-2">
-          <Field label={`赔货值（${currency}）`} required>
-            <input
-              className={`${inputClass} font-mono`}
-              inputMode="decimal"
-              aria-label="赔货值"
-              value={goodsText}
-              disabled={pending}
-              onChange={(event) => {
-                setGoodsTyped(event.target.value);
-                setBlocked(null);
-              }}
-            />
-          </Field>
-          <Field label={`退运费（${currency}）`} required>
-            <input
-              className={`${inputClass} font-mono`}
-              inputMode="decimal"
-              aria-label="退运费"
-              value={freightText}
-              disabled={pending}
-              onChange={(event) => {
-                setFreightTyped(event.target.value);
-                setBlocked(null);
-              }}
-            />
-          </Field>
+          <AmountField
+            label={`赔货值（${currency}）`}
+            ariaLabel="赔货值"
+            value={goodsText}
+            disabled={pending}
+            onChange={(next) => {
+              setGoodsTyped(next);
+              setBlocked(null);
+            }}
+          />
+          <AmountField
+            label={`退运费（${currency}）`}
+            ariaLabel="退运费"
+            value={freightText}
+            disabled={pending}
+            onChange={(next) => {
+              setFreightTyped(next);
+              setBlocked(null);
+            }}
+          />
         </div>
       ) : (
         <p className="text-idpxyz-text">{claim.liability === 'UNDETERMINABLE' ? '责任认定不了' : '责任不成立'}，这一项核定为不赔。</p>

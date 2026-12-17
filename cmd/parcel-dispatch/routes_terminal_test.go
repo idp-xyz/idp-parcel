@@ -255,10 +255,15 @@ func TestAnUndeclaredUnroutedEnvelopeIsParkedAsAnAssemblyGap(t *testing.T) {
 	}
 }
 
+const retiredRecoveryChain = "追偿的应收、认可与赔付调整没有过登记入口，哪个租户的发件箱里都不会有它；应追偿金额改由 recovery-amount.decided 交出，认可由追偿那一侧的答复记下"
+
 // retiredEventTypes 是回填名单里有、产品已不再发出的类型，值写它为什么不留历史放弃。迁移施加过就不回头改，而终局登记只收有人发出的
 // 类型，两头都登不了，所以记在这里。
 var retiredEventTypes = map[eventing.EventType]string{
-	"settlement-accounting.claim-amount.formed": "赔付金额没有过登记入口，哪个租户的发件箱里都不会有它；赔付改由核定赔付发 claim-compensation.decided",
+	"settlement-accounting.claim-amount.formed":             "赔付金额没有过登记入口，哪个租户的发件箱里都不会有它；赔付改由核定赔付发 claim-compensation.decided",
+	"settlement-accounting.claim-adjustment.formed":         retiredRecoveryChain,
+	"settlement-accounting.recovery-receivable.formed":      retiredRecoveryChain,
+	"settlement-accounting.recovery-acknowledgement.formed": retiredRecoveryChain,
 }
 
 // backfillSkipPattern 从迁移的回填里取出不抄的类型名单。

@@ -16,6 +16,7 @@ export interface DetailFact {
 export function ExceptionDetailPanel({
   ariaLabel,
   title,
+  titleIsName = false,
   status,
   subtitle,
   facts,
@@ -25,6 +26,8 @@ export function ExceptionDetailPanel({
 }: {
   ariaLabel: string;
   title: string;
+  /** 标题是一家单位的名字而不是编号：不用等宽字。 */
+  titleIsName?: boolean;
   status: RowStatus;
   subtitle?: ReactNode;
   facts: DetailFact[];
@@ -38,7 +41,7 @@ export function ExceptionDetailPanel({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate font-mono type-title font-semibold text-idpxyz-textBright" title={title}>
+              <h2 className={`truncate ${titleIsName ? '' : 'font-mono '}type-title font-semibold text-idpxyz-textBright`} title={title}>
                 {title}
               </h2>
               <RowStatusPill status={status} />

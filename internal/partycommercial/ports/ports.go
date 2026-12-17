@@ -2060,6 +2060,17 @@ type SellPriceArrangementCatalogueRow struct {
 	DeclaredAt       time.Time
 }
 
+// SupplierClaimLimitRow 是供应商协议责任条款里一行索赔期限的上列转写：索赔类型（空串即管全部类型）× 从哪天数起 × 通知天数（零即
+// 没约定要先通知）× 正式提出天数 × 日历引用 × 做到哪一步算提出。
+type SupplierClaimLimitRow struct {
+	ClaimKind  string
+	StartsFrom string
+	NoticeDays int
+	ClaimDays  int
+	Calendar   string
+	CountsWhen string
+}
+
 // SupplierAgreementCatalogueRow 是供应商协议目录上列的一行:一份已入册的供应商
 // 商业协议版本壳,连同它登记过的正文(供应商、责任法人、采购定价方案、协议自己的
 // 适用范围与区间,0021)。
@@ -2086,7 +2097,10 @@ type SupplierAgreementCatalogueRow struct {
 	AdditionalPurchasePlans []string
 	// ChargeConditions 是正文里的收费发生条件，按原因排序；这一版一个原因都没声明时为空。运输履约形成发生项时按它判，
 	// 列出来是让配置的人看得见哪份协议还没声明「实际履约」——没声明的协议之下，段采用了委托也只答`未配置`。
-	ChargeConditions           []SupplierAgreementChargeConditionRow
+	ChargeConditions []SupplierAgreementChargeConditionRow
+	// ClaimLimits 与 Compensations 是责任条款的两张表，按索赔类型排；没约定时为空。
+	ClaimLimits                []SupplierClaimLimitRow
+	Compensations              []ClaimCompensationRow
 	AgreementScope             string
 	AgreementEffectiveStartsAt time.Time
 	AgreementEffectiveEndsAt   time.Time

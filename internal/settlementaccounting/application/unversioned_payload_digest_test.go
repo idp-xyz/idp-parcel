@@ -81,9 +81,6 @@ func unversionedDigestCases(t *testing.T) []unversionedDigestCase {
 		fundsMappingUnversionedCase(t),
 		settlementApplicationUnversionedCase(t),
 		billReceptionUnversionedCase(t),
-		receivableUnversionedCase(t),
-		acknowledgementUnversionedCase(t),
-		claimAdjustmentUnversionedCase(t),
 	}
 }
 
@@ -594,107 +591,6 @@ func billReceptionUnversionedCase(t *testing.T) unversionedDigestCase {
 			changed.Claim.Lines[0].ClaimedMinor = 99999
 			result, err := fixture.handler.Handle(context.Background(), changed)
 			wantOutcome(t, result.Outcome(), err, application.BillVersionConflict)
-		},
-	}
-}
-
-func receivableUnversionedCase(t *testing.T) unversionedDigestCase {
-	fixture := newClaimFixture(t)
-	command := formReceivableCommand(t)
-	return unversionedDigestCase{
-		name:        "FORM_RECEIVABLE",
-		unversioned: "ccb16746cb74863a6772725dd68a4ad3a8ac4c2d901cefda0431a9df45ca913d",
-		first: func(t *testing.T) (string, func(string)) {
-			result, err := fixture.handler.FormReceivable(context.Background(), command)
-			wantOutcome(t, result.Outcome(), err, application.ReceivableFormed)
-			return onlyDigest(t, fixture.receivables.records,
-				func(record *ports.ReceivableRecord) *string { return &record.ContentDigest })
-		},
-		replay: func(t *testing.T) {
-			result, err := fixture.handler.FormReceivable(context.Background(), command)
-			wantOutcome(t, result.Outcome(), err, application.ReceivableExisting)
-		},
-		conflict: func(t *testing.T) {
-			changed := formReceivableCommand(t)
-			changed.AmountMinor = 7500
-			result, err := fixture.handler.FormReceivable(context.Background(), changed)
-			wantOutcome(t, result.Outcome(), err, application.ReceivableConflict)
-		},
-	}
-}
-
-func acknowledgementUnversionedCase(t *testing.T) unversionedDigestCase {
-	fixture := newClaimFixture(t)
-	tenant, _ := domain.NewTenantID("tenant-1")
-	command := application.AcknowledgeCommand{
-		TenantID:          tenant,
-		Acknowledgement:   "acknowledgement-1",
-		Receivable:        "receivable-1",
-		Response:          "carrier-response-1",
-		Standing:          domain.ResponsePartiallyAccepted,
-		AcknowledgedMinor: 4000,
-		AcknowledgedAt:    claimFormedAt.Add(24 * time.Hour),
-	}
-	return unversionedDigestCase{
-		name:        "ACKNOWLEDGE_RECEIVABLE",
-		unversioned: "7cb173d8d0d5fbb653707b3b3ee21042b261cd7ad9bccf9119e6af7f29ecbe7f",
-		first: func(t *testing.T) (string, func(string)) {
-			formed, err := fixture.handler.FormReceivable(context.Background(), formReceivableCommand(t))
-			wantOutcome(t, formed.Outcome(), err, application.ReceivableFormed)
-			result, err := fixture.handler.Acknowledge(context.Background(), command)
-			wantOutcome(t, result.Outcome(), err, application.RecoveryAcknowledged)
-			return onlyDigest(t, fixture.acknowledgements.records,
-				func(record *ports.AcknowledgementRecord) *string { return &record.ContentDigest })
-		},
-		replay: func(t *testing.T) {
-			result, err := fixture.handler.Acknowledge(context.Background(), command)
-			wantOutcome(t, result.Outcome(), err, application.AcknowledgementExisting)
-		},
-		conflict: func(t *testing.T) {
-			changed := command
-			changed.AcknowledgedMinor = 5000
-			result, err := fixture.handler.Acknowledge(context.Background(), changed)
-			wantOutcome(t, result.Outcome(), err, application.AcknowledgementConflict)
-		},
-	}
-}
-
-func claimAdjustmentUnversionedCase(t *testing.T) unversionedDigestCase {
-	fixture := newClaimFixture(t)
-	tenant, _ := domain.NewTenantID("tenant-1")
-	command := application.AdjustClaimAmountCommand{
-		TenantID:    tenant,
-		Adjustment:  "claim-adjustment-1",
-		TargetKind:  domain.AdjustsRecoveryReceivable,
-		Target:      "receivable-1",
-		Reason:      domain.ResponsibilityRevised,
-		Basis:       "responsibility-conclusion-2",
-		Direction:   domain.AdjustmentCredit,
-		Currency:    "USD",
-		AmountMinor: 1500,
-		Period:      "2026-10",
-		FormedAt:    claimFormedAt.Add(48 * time.Hour),
-	}
-	return unversionedDigestCase{
-		name:        "ADJUST_CLAIM_AMOUNT",
-		unversioned: "718e914696193648551e48f9588e4465b8ef44f79dda4aa89d738ab79b3c8761",
-		first: func(t *testing.T) (string, func(string)) {
-			formed, err := fixture.handler.FormReceivable(context.Background(), formReceivableCommand(t))
-			wantOutcome(t, formed.Outcome(), err, application.ReceivableFormed)
-			result, err := fixture.handler.Adjust(context.Background(), command)
-			wantOutcome(t, result.Outcome(), err, application.ClaimAdjustmentFormed)
-			return onlyDigest(t, fixture.adjustments.records,
-				func(record *ports.ClaimAdjustmentRecord) *string { return &record.ContentDigest })
-		},
-		replay: func(t *testing.T) {
-			result, err := fixture.handler.Adjust(context.Background(), command)
-			wantOutcome(t, result.Outcome(), err, application.ClaimAdjustmentExisting)
-		},
-		conflict: func(t *testing.T) {
-			changed := command
-			changed.AmountMinor = 1800
-			result, err := fixture.handler.Adjust(context.Background(), changed)
-			wantOutcome(t, result.Outcome(), err, application.ClaimAdjustmentConflict)
 		},
 	}
 }

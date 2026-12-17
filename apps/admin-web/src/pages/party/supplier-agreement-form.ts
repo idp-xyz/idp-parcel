@@ -8,6 +8,14 @@
 import { currentDisplayTimeZone } from '../moment';
 import type { SupplierAgreementRecord } from './api';
 import type { CommercialPublicationPayload, SupplierAgreementBodyPayload } from './publication-draft-api';
+import {
+  emptySupplierLiability,
+  supplierLiabilityDraftOf,
+  supplierLiabilityLocalProblems,
+  supplierLiabilityPayloadOf,
+  type SupplierLiabilityDraft,
+} from './supplier-liability-form';
+import type { ScaleOf } from './claim-compensation-terms';
 import { planReferenceOf, wallMomentOf, wallMomentProblem } from './publication-form-shared';
 import {
   chargeConditionChoicesOf,
@@ -36,6 +44,8 @@ export interface SupplierAgreementDraft {
   additionalPurchasePlans: string[];
   /** 收费发生条件，按原因一格；全是没声明就不送。 */
   chargeConditions: ChargeConditionChoices;
+  /** 责任条款：最晚哪天要向它提索赔、它赔多少。两张表都没有行就不送。 */
+  liability: SupplierLiabilityDraft;
 }
 
 export function emptySupplierAgreementDraft(): SupplierAgreementDraft {
@@ -50,6 +60,7 @@ export function emptySupplierAgreementDraft(): SupplierAgreementDraft {
     purchasePlan: '',
     additionalPurchasePlans: [],
     chargeConditions: emptyChargeConditionChoices(),
+    liability: emptySupplierLiability(),
   };
 }
 
@@ -58,7 +69,7 @@ export function emptySupplierAgreementDraft(): SupplierAgreementDraft {
  * 记录登记过正文（`contentRegistered`）时照抄——先看布尔，不拿正文键的有无去推。适用范围取正文里的那一个，算成本认的是它；没有
  * 正文才取版本上的。没抄的：版本号与有效区间（抄上一版的区间会让新旧两版重叠、解析时答「适用冲突」）。
  */
-export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord): SupplierAgreementDraft {
+export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord, scaleOf?: ScaleOf): SupplierAgreementDraft {
   const shell = { ...emptySupplierAgreementDraft(), objectId: record.objectId, scope: record.scope };
   if (!record.contentRegistered) return shell;
   return {
@@ -70,6 +81,7 @@ export function supplierAgreementDraftFromRecord(record: SupplierAgreementRecord
     additionalPurchasePlans: [...(record.additionalPurchasePlans ?? [])],
     // 收费发生条件是协议条款，照上一版抄：新版多半只改价卡或区间，条件漏抄会让段运完不再形成成本。
     chargeConditions: chargeConditionChoicesOf(record.chargeConditions),
+    liability: supplierLiabilityDraftOf(record.liability, scaleOf),
   };
 }
 
@@ -141,15 +153,15 @@ export const supplierAgreementRenderedPaths: readonly string[] = [
 ];
 
 /**
- * 本地组不出载荷的格，按 JSON 路径归组；空对象即可送预览。本册其余格全是文本、都编得进载荷类型，只有时刻格是日期
- * 时间控件的墙钟：换不成时刻就组不出那份载荷（票 party-commercial-uiux/10）。这与「必填」「区间先后」不是一回事，
- * 后两样仍送上去让服务端答。
+ * 本地组不出载荷的格，按 JSON 路径归组；空对象即可送预览。只有时刻格（日期时间控件的墙钟换不成时刻，票 party-commercial-uiux/10）
+ * 与责任条款里的天数、百分数和金额组不出来，其余格都是文本。这与「必填」「区间先后」不是一回事，后两样仍送上去让服务端答。
  */
 export function supplierAgreementLocalProblems(
   draft: SupplierAgreementDraft,
   timeZone: string = currentDisplayTimeZone(),
+  scaleOf?: ScaleOf,
 ): Record<string, string[]> {
-  const problems: Record<string, string[]> = {};
+  const problems: Record<string, string[]> = supplierLiabilityLocalProblems(draft.liability, scaleOf);
   for (const [path, raw] of [
     ['effectiveStartsAt', draft.effectiveStartsAt],
     ['effectiveEndsAt', draft.effectiveEndsAt],
@@ -168,6 +180,7 @@ export function supplierAgreementLocalProblems(
 export function supplierAgreementPayloadOf(
   draft: SupplierAgreementDraft,
   timeZone: string = currentDisplayTimeZone(),
+  scaleOf?: ScaleOf,
 ): CommercialPublicationPayload {
   const scope = draft.scope.trim();
   const effectiveStartsAt = wallMomentOf(draft.effectiveStartsAt, timeZone);
@@ -184,6 +197,8 @@ export function supplierAgreementPayloadOf(
   }
   const conditions = chargeConditionsPayloadOf(draft.chargeConditions);
   if (conditions) body.chargeConditions = conditions;
+  const liability = supplierLiabilityPayloadOf(draft.liability, scaleOf);
+  if (liability) body.liability = liability;
   const payload: CommercialPublicationPayload = {
     kind: 'SUPPLIER_AGREEMENT',
     objectId: draft.objectId.trim(),

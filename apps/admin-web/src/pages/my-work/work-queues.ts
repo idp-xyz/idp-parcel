@@ -255,6 +255,11 @@ export function compensationToPayTally(body: PageOf & { compensations: { decided
   return { total: totalOf(body, body.compensations), since: body.compensations.map((row) => row.decidedAt), oldestInHand: true };
 }
 
+/** 追偿停在要我方动手的某一步：从走到这一步那一刻算起。调用方按这个时刻正序取。 */
+export function recoveryTally(body: PageOf & { matters: { stageSince?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.matters), since: body.matters.map((row) => row.stageSince), oldestInHand: true };
+}
+
 /** 待关运输段：从段内最晚一次离场起在等人关。货全部被改判失效的段没有一次离场，那一件答不出起点。 */
 export function segmentAwaitingClosureTally(body: PageOf & { segments: { awaitingClosureSince?: string }[] }): QueueTally {
   return { total: totalOf(body, body.segments), since: body.segments.map((row) => row.awaitingClosureSince) };

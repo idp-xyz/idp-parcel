@@ -38,9 +38,6 @@ var terminalEvents = map[eventing.EventType]string{
 	// settlement-accounting
 	"settlement-accounting.advance-recovery.formed":          "对账单纳入与追偿链没有消费它的编排，回收记录在结算库里读",
 	"settlement-accounting.recovery-adjustment.formed":       "对账单纳入与追偿链没有消费它的编排，回收记录在结算库里读",
-	"settlement-accounting.claim-adjustment.formed":          "对账单纳入与追偿链没有消费它的编排，赔付记录在结算库里读",
-	"settlement-accounting.recovery-receivable.formed":       "对账单纳入与追偿链没有消费它的编排，赔付记录在结算库里读",
-	"settlement-accounting.recovery-acknowledgement.formed":  "对账单纳入与追偿链没有消费它的编排，赔付记录在结算库里读",
 	"settlement-accounting.charge-confirmation.formed":       "截单按状态在库里选已确认费用；直接毛利在确认的同一笔里重派生",
 	"settlement-accounting.cost-allocation.formed":           "经营结果读口直接读库，产品里没有分析消费方",
 	"settlement-accounting.operating-result.derived":         "经营结果读口直接读库，产品里没有分析消费方",

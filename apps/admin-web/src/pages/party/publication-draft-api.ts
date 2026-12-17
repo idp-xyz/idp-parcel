@@ -71,6 +71,24 @@ export interface SupplierAgreementBodyPayload {
   additionalPurchasePlans?: string[];
   /** 收费发生条件；一个原因都没声明时缺席，不送空数组。 */
   chargeConditions?: ChargeConditionPayload[];
+  /** 责任条款；两张表都没有行时缺席。 */
+  liability?: SupplierLiabilityPayload;
+}
+
+/** 责任条款（Go `SupplierLiabilityPayload`）：向这家供应商提索赔的期限，与它按什么赔、赔多少。 */
+export interface SupplierLiabilityPayload {
+  claimLimits?: SupplierClaimLimitPayload[];
+  compensations?: ClaimCompensationRulePayload[];
+}
+
+/** 一行索赔期限（Go `SupplierClaimLimitPayload`）：claimKind 缺席即全部类型，noticeDays 缺席即没约定要先通知。 */
+export interface SupplierClaimLimitPayload {
+  claimKind?: string;
+  startsFrom: string;
+  noticeDays?: number;
+  claimDays?: number;
+  calendar: string;
+  countsWhen: string;
 }
 
 /**

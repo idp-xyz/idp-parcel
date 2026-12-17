@@ -26,8 +26,7 @@ import (
 type claimTargetRig struct {
 	targets      *adapter.ClaimSettlementTargets
 	compensation *adapter.ClaimCompensations
-	receivables  *adapter.RecoveryReceivables
-	acks         *adapter.RecoveryAcknowledgements
+	recoveries   *adapter.RecoveryAmounts
 	facts        *adapter.ExternalFundsFacts
 	mappings     *adapter.FundsMappings
 	applications *adapter.SettlementApplications
@@ -49,11 +48,8 @@ func newClaimTargetRig(t *testing.T) claimTargetRig {
 	if rig.compensation, err = adapter.NewClaimCompensations(db); err != nil {
 		t.Fatalf("构造赔付核定册：%v", err)
 	}
-	if rig.receivables, err = adapter.NewRecoveryReceivables(db); err != nil {
-		t.Fatalf("构造应追偿库：%v", err)
-	}
-	if rig.acks, err = adapter.NewRecoveryAcknowledgements(db); err != nil {
-		t.Fatalf("构造认可库：%v", err)
+	if rig.recoveries, err = adapter.NewRecoveryAmounts(db); err != nil {
+		t.Fatalf("构造应追偿金额册：%v", err)
 	}
 	if rig.facts, err = adapter.NewExternalFundsFacts(db); err != nil {
 		t.Fatalf("构造资金事实库：%v", err)
@@ -72,22 +68,17 @@ func claimKey(t *testing.T, kind domain.SettlementTargetKind, target string) dom
 	return domain.ClaimTargetKey{Kind: kind, Target: saValue(t, domain.NewSettlementTargetReference, target)}
 }
 
-// seedClaimTargets 在 tenant-a 下登一条客户赔付 5000（compensation-1）与一条追偿认可 6000（acknowledgement-1），
+// seedClaimTargets 在 tenant-a 下登一条客户赔付 5000（compensation-1）与一条追偿认可 6000（RM-1，主张 10000），
 // 在 tenant-b 下登一条同名的客户赔付。
 func (rig claimTargetRig) seedClaimTargets(t *testing.T) {
 	t.Helper()
-	receivable := formedReceivableRecord(t, "tenant-a", "receivable-1")
 	saWithin(t, rig.transactor, t.Context(), func(txCtx context.Context) error {
 		for _, tenant := range []string{"tenant-a", "tenant-b"} {
 			if _, err := rig.compensation.Save(txCtx, saTenant(t, tenant), decidedCompensation(t, "compensation-1", "item-1", 5000, domain.CompensationPayout), nil, fundsAppliedAt); err != nil {
 				return err
 			}
 		}
-		if _, err := rig.receivables.Save(txCtx, receivable); err != nil {
-			return err
-		}
-		_, err := rig.acks.Save(txCtx, formedAcknowledgementRecord(t, "tenant-a", "acknowledgement-1", receivable.Receivable))
-		return err
+		return saveAcknowledgedRecovery(t, txCtx, rig.recoveries, "tenant-a", "RM-1", 10000, 6000)
 	})
 }
 
@@ -151,12 +142,12 @@ func TestClaimTargetsAreFoundOnlyInTheirOwnTenant(t *testing.T) {
 		want   bool
 	}{
 		{"tenant-a", claimKey(t, domain.TargetCustomerCompensation, "compensation-1"), true},
-		{"tenant-a", claimKey(t, domain.TargetRecoveryAcknowledgement, "acknowledgement-1"), true},
+		{"tenant-a", claimKey(t, domain.TargetRecoveryAcknowledgement, "RM-1"), true},
 		{"tenant-c", claimKey(t, domain.TargetCustomerCompensation, "compensation-1"), false},
-		{"tenant-b", claimKey(t, domain.TargetRecoveryAcknowledgement, "acknowledgement-1"), false},
+		{"tenant-b", claimKey(t, domain.TargetRecoveryAcknowledgement, "RM-1"), false},
 		{"tenant-a", claimKey(t, domain.TargetCustomerCompensation, "compensation-never"), false},
-		{"tenant-a", claimKey(t, domain.TargetRecoveryAcknowledgement, "receivable-1"), false},
-		{"tenant-a", claimKey(t, domain.TargetCustomerCompensation, "acknowledgement-1"), false},
+		{"tenant-a", claimKey(t, domain.TargetRecoveryAcknowledgement, "RM-never"), false},
+		{"tenant-a", claimKey(t, domain.TargetCustomerCompensation, "RM-1"), false},
 	} {
 		var found bool
 		saWithin(t, rig.transactor, ctx, func(txCtx context.Context) error {
@@ -179,7 +170,7 @@ func TestClaimTargetsAreFoundOnlyInTheirOwnTenant(t *testing.T) {
 			t.Fatalf("客户赔付未核销面 = %s %d/%d", compensation.Currency(), compensation.AppliedMinor(), compensation.AmountMinor())
 		}
 		acknowledgement, found, err := rig.targets.LockClaimTarget(txCtx, saTenant(t, "tenant-a"),
-			claimKey(t, domain.TargetRecoveryAcknowledgement, "acknowledgement-1"))
+			claimKey(t, domain.TargetRecoveryAcknowledgement, "RM-1"))
 		if err != nil || !found {
 			t.Fatalf("锁追偿认可：found=%v err=%v", found, err)
 		}
@@ -370,7 +361,7 @@ func TestMappingsAndApplicationsOnClaimTargetsRoundTrip(t *testing.T) {
 		ref   string
 	}{
 		{domain.FundsPaymentConfirmed, domain.TargetCustomerCompensation, "compensation-1"},
-		{domain.FundsReceiptConfirmed, domain.TargetRecoveryAcknowledgement, "acknowledgement-1"},
+		{domain.FundsReceiptConfirmed, domain.TargetRecoveryAcknowledgement, "RM-1"},
 	} {
 		name := target.kind.String()
 		fact := adoptedFactRecord(t, "tenant-a", "bank-fact-"+name, target.funds, 8000)

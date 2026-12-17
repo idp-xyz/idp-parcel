@@ -62,6 +62,7 @@ const codeTexts: Record<string, (params: Record<string, string>) => string> = {
   AMOUNT_NEGATIVE: () => '金额不能是负数',
   AMOUNT_CURRENCY_MISMATCH: () => '写了免赔或上限就要选币种；一项都没写时不要选币种',
   GOODS_TERMS_WITHOUT_BASIS: () => '选了不赔货值，就不能再写赔付比例、免赔或上限',
+  NOTICE_AFTER_CLAIM: () => '通知不能比正式提出索赔还晚',
   DEADLINE_CLAIM_KIND_NOT_ALLOWED: () => '只有首次索赔期限能按索赔类型单列，这一种期限请留成全部类型',
 };
 

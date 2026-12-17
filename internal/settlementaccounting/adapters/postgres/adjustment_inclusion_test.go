@@ -20,7 +20,7 @@ func TestAnAdjustmentReadThroughTheViewIsIncludedInASubsequentPeriod(t *testing.
 	adjustments, transactor, _ := newChargeAdjustments(t)
 	// 两个夹具各自一份 DB，事务归属也各自一份：纳入用它自己那份事务写，混用会被写入
 	// 执行器的归属检查拒掉——那道拒是框架在守，不是这里要证的东西。
-	inclusions, _, _, _, inclusionTransactor, _ := newCloseoutStores(t)
+	inclusions, _, _, inclusionTransactor, _ := newCloseoutStores(t)
 	ctx := t.Context()
 
 	key := adjustmentKey(t, "tenant-a", "adj-view-1")

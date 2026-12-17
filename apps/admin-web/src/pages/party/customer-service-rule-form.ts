@@ -15,20 +15,18 @@
 import { currentDisplayTimeZone } from '../moment';
 import type { CustomerServiceRuleRecord } from './api';
 import {
-  amountInputOf,
-  amountMinorOf,
-  amountTextProblem,
-  basisPointsOf,
-  noGoodsValue,
-  percentProblem,
-  type CompensationTermsView,
-  type ScaleOf,
-} from './claim-compensation-terms';
+  claimCompensationDraftOf,
+  claimCompensationPayloadOf,
+  compensationRowLocalProblems,
+  compensationRowPaths,
+  emptyClaimCompensationDraft,
+  type ClaimCompensationDraft,
+} from './claim-compensation-form';
+import type { ScaleOf } from './claim-compensation-terms';
 import { firstClaimKind, lossClaimKind, naturalDaysZoneOf, startEventDirectoryOf, type ClaimDeadlineTerms } from './claim-deadline-terms';
 import { linesOf } from './picked-lines';
 import { integerOf, integerProblem, wallMomentOf, wallMomentProblem } from './publication-form-shared';
 import type {
-  ClaimCompensationRulePayload,
   ClaimDeadlineRulePayload,
   CommercialPublicationPayload,
   CustomerServiceRuleBodyPayload,
@@ -57,18 +55,6 @@ export interface MinimumMaterialsDraft {
   materials: string;
 }
 
-/** 一行赔付规则的草稿：索赔类型（空即管全部类型）、按什么价值赔，比例与退运费填百分数，三格金额填主单位。 */
-export interface ClaimCompensationDraft {
-  claimKind: string;
-  basis: string;
-  ratio: string;
-  currency: string;
-  deductible: string;
-  parcelCap: string;
-  kilogramCap: string;
-  freightRefund: string;
-}
-
 /**
  * 草稿：版本壳五格 + 适用对象（控件取值 + 标识）+ 父行两格 + 三张子表。壳上的范围与区间是**版本**的（登记册逐列比对
  * 的项）；`ruleScope` 是正文自己的适用范围（0023 父行一格，CONTEXT「必须按服务产品和客户合同明确适用范围」）——两处
@@ -95,10 +81,6 @@ export function emptyClaimDeadlineDraft(): ClaimDeadlineDraft {
 
 export function emptyMinimumMaterialsDraft(): MinimumMaterialsDraft {
   return { claimKind: '', materials: '' };
-}
-
-export function emptyClaimCompensationDraft(): ClaimCompensationDraft {
-  return { claimKind: '', basis: '', ratio: '', currency: '', deductible: '', parcelCap: '', kilogramCap: '', freightRefund: '' };
 }
 
 /**
@@ -190,16 +172,7 @@ export function customerServiceRuleDraftFromRecord(record: CustomerServiceRuleRe
     claimKind: row.claimKind,
     materials: row.materials.join('\n'),
   }));
-  draft.claimCompensations = content.claimCompensations.map((row) => ({
-    claimKind: row.claimKind ?? '',
-    basis: row.basis,
-    ratio: row.ratioBasisPoints ? String(row.ratioBasisPoints / 100) : '',
-    currency: row.currency ?? '',
-    deductible: amountInputOf(row.deductibleMinor, row.currency, scaleOf),
-    parcelCap: amountInputOf(row.parcelCapMinor, row.currency, scaleOf),
-    kilogramCap: amountInputOf(row.kilogramCapMinor, row.currency, scaleOf),
-    freightRefund: row.freightRefundBasisPoints ? String(row.freightRefundBasisPoints / 100) : '',
-  }));
+  draft.claimCompensations = content.claimCompensations.map((row) => claimCompensationDraftOf(row, scaleOf));
   return draft;
 }
 
@@ -207,19 +180,6 @@ const bodyPath = 'customerServiceRule';
 const deadlineRowPath = (index: number) => `${bodyPath}.claimDeadlines[${index}]`;
 const materialsRowPath = (index: number) => `${bodyPath}.minimumMaterials[${index}]`;
 const compensationRowPath = (index: number) => `${bodyPath}.claimCompensations[${index}]`;
-
-/** 这一行摆不摆货值那几格：选了按什么价值赔才有比例、免赔与上限可言，不赔货值的行只剩退运费。 */
-export function compensationRowCoversGoods(row: Pick<ClaimCompensationDraft, 'basis'>): boolean {
-  return row.basis !== '' && row.basis !== noGoodsValue;
-}
-
-const goodsTermKeys = ['ratioBasisPoints', 'currency', 'deductibleMinor', 'parcelCapMinor', 'kilogramCapMinor'] as const;
-
-function compensationRowPaths(row: ClaimCompensationDraft, index: number): string[] {
-  const path = compensationRowPath(index);
-  const goods = compensationRowCoversGoods(row) ? goodsTermKeys.map((key) => `${path}.${key}`) : [];
-  return [path, `${path}.claimKind`, `${path}.basis`, ...goods, `${path}.freightRefundBasisPoints`];
-}
 
 /** 这一行摆不摆「索赔类型」一格：只有首次索赔期限分类型；别的种类带着一个类型时也摆出来，好让人看见并去掉。 */
 export function deadlineRowNamesClaimKind(row: Pick<ClaimDeadlineDraft, 'kind' | 'claimKind'>): boolean {
@@ -257,7 +217,7 @@ export function serviceRuleFieldPaths(draft: ServiceRuleDraft): string[] {
     paths.push(path, `${path}.claimKind`);
     linesOf(row.materials).forEach((_, item) => paths.push(`${path}.materials[${item}]`));
   });
-  draft.claimCompensations.forEach((row, index) => paths.push(...compensationRowPaths(row, index)));
+  draft.claimCompensations.forEach((row, index) => paths.push(...compensationRowPaths(row, compensationRowPath(index))));
   return paths;
 }
 
@@ -284,7 +244,7 @@ export function serviceRuleRenderedPaths(draft: ServiceRuleDraft): string[] {
     paths.push(path, `${path}.claimKind`);
     linesOf(row.materials).forEach((_, item) => paths.push(`${path}.materials[${item}]`));
   });
-  draft.claimCompensations.forEach((row, index) => paths.push(...compensationRowPaths(row, index)));
+  draft.claimCompensations.forEach((row, index) => paths.push(...compensationRowPaths(row, compensationRowPath(index))));
   return paths;
 }
 
@@ -309,19 +269,7 @@ export function serviceRuleLocalProblems(
     const problem = integerProblem(row.days);
     if (problem !== null) problems[`${deadlineRowPath(index)}.days`] = [problem];
   });
-  draft.claimCompensations.forEach((row, index) => {
-    const path = compensationRowPath(index);
-    const found: [string, string | null][] = [['freightRefundBasisPoints', percentProblem(row.freightRefund)]];
-    if (compensationRowCoversGoods(row)) {
-      found.push(
-        ['ratioBasisPoints', percentProblem(row.ratio)],
-        ['deductibleMinor', amountTextProblem(row.deductible, row.currency, scaleOf)],
-        ['parcelCapMinor', amountTextProblem(row.parcelCap, row.currency, scaleOf)],
-        ['kilogramCapMinor', amountTextProblem(row.kilogramCap, row.currency, scaleOf)],
-      );
-    }
-    for (const [key, problem] of found) if (problem !== null) problems[`${path}.${key}`] = [problem];
-  });
+  draft.claimCompensations.forEach((row, index) => Object.assign(problems, compensationRowLocalProblems(row, compensationRowPath(index), scaleOf)));
   return problems;
 }
 
@@ -381,29 +329,6 @@ export function serviceRulePayloadOf(
   }
   payload.customerServiceRule = body;
   return payload;
-}
-
-/** 一行赔付草稿 → 载荷：没填的格不送；不赔货值的行不带货值那几格，草稿里留着的旧值不跟着出去。 */
-export function claimCompensationPayloadOf(row: ClaimCompensationDraft, scaleOf?: ScaleOf): ClaimCompensationRulePayload {
-  const item: ClaimCompensationRulePayload = { basis: row.basis.trim() };
-  const put = <Key extends keyof ClaimCompensationRulePayload>(key: Key, value: ClaimCompensationRulePayload[Key] | '') => {
-    if (value !== undefined && value !== '') item[key] = value;
-  };
-  put('claimKind', row.claimKind.trim());
-  if (compensationRowCoversGoods(row)) {
-    put('ratioBasisPoints', basisPointsOf(row.ratio));
-    put('currency', row.currency.trim());
-    put('deductibleMinor', amountMinorOf(row.deductible, row.currency, scaleOf));
-    put('parcelCapMinor', amountMinorOf(row.parcelCap, row.currency, scaleOf));
-    put('kilogramCapMinor', amountMinorOf(row.kilogramCap, row.currency, scaleOf));
-  }
-  put('freightRefundBasisPoints', basisPointsOf(row.freightRefund));
-  return item;
-}
-
-/** 一行赔付草稿的说法，给例子用；还没选按什么赔时没有例子可举。 */
-export function claimCompensationTermsOf(row: ClaimCompensationDraft, scaleOf?: ScaleOf): CompensationTermsView {
-  return claimCompensationPayloadOf(row, scaleOf);
 }
 
 /**

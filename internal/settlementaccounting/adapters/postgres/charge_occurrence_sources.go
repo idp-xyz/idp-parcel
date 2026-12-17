@@ -5,10 +5,12 @@ package postgres
 
 // chargeOccurrenceSource 是两处发生项各版的合并，用在 FROM 里要自己起别名。
 const chargeOccurrenceSource = `(
-    SELECT tenant_id, occurrence_ref, validity_version, scope_ref, fact_basis, occurred_at, reason
+    SELECT tenant_id, occurrence_ref, validity_version, scope_ref, fact_basis, occurred_at, reason,
+           provider_ref, agreement_ref, legal_entity_ref, corrects_version, revision_kind
       FROM transport_fulfillment.transport_charge_occurrence
     UNION ALL
-    SELECT tenant_id, occurrence_ref, validity_version, scope_ref, fact_basis, occurred_at, reason
+    SELECT tenant_id, occurrence_ref, validity_version, scope_ref, fact_basis, occurred_at, reason,
+           provider_ref, agreement_ref, legal_entity_ref, corrects_version, revision_kind
       FROM customs_compliance.customs_charge_occurrence
 )`
 

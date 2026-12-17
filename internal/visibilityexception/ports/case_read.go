@@ -213,39 +213,32 @@ type ClaimItemCatalogueRow struct {
 	CompensationMinor    int64
 }
 
-// RecoveryActionCell 是追偿事项行上某一动作种类的最近过程节点：节点封闭七值
-// （PREPARED / SUBMITTED / CHANNEL_ACCEPTED / DELIVERED / ACKNOWLEDGED /
-// SUBMISSION_FAILED / DELIVERY_FAILED），Attempt 是该种类当前尝试序。
-type RecoveryActionCell struct {
-	Milestone  string
-	Attempt    int64
-	OccurredAt time.Time
-}
-
-// RecoveryMatterCatalogueRow 是追偿事项册上列的一行：事项要件（相对方、依据、责任
-// 法人、证据、范围、关联案件）与适用期限照行转写——要件成立即固定，行内无可回写列。
+// RecoveryMatterCatalogueRow 是追偿事项册上列的一行。Stage、NextDeadline 与 AcceptedMinor 由领域推出、写侧随每次保存落下，读侧照行转写。
 //
-// PreliminaryNotice 与 FormalAssertion 各取该种类**最近一个**过程节点（写侧按到达
-// 序追加，末行即最近；判据同 nodeoperations 集运单元最近封签）：预先通知与正式主张
-// 不能合并为一个模糊的「已追偿」（CONTEXT 硬句），两格成对缺席表示该种类尚无动作。
-// 过程节点逐行历史属详情读口，列面只取最近。页面「对方响应」与「外部责任结论」两栏
-// 在存储上没有登记格（0004 的事项行与动作行都没有响应/结论列），本行不带那两键，
-// 也不把「无响应」代判成拒绝（票 06 Comments 记明）。
-//
-// CaseDocumentNumber 同 DispositionRequestCatalogueRow：关联案件的单据号，没有就是空串。
+// CaseDocumentNumber 与 ClaimDocumentNumber 是关联案件、关联索赔的单据号，没有就是空串。AmountCurrency 为空就是应追偿多少还没核定。
 type RecoveryMatterCatalogueRow struct {
-	MatterID           string
-	CaseID             string
-	CaseDocumentNumber string
-	Counterparty       string
-	Scope              string
-	Basis              string
-	LegalEntity        string
-	Evidence           string
-	Deadline           time.Time
-	OpenedAt           time.Time
-	PreliminaryNotice  *RecoveryActionCell
-	FormalAssertion    *RecoveryActionCell
+	MatterID            string
+	Parcel              string
+	Kind                string
+	Counterparty        string
+	Agreement           string
+	Grounds             string
+	LegalEntity         string
+	CaseID              string
+	CaseDocumentNumber  string
+	ClaimBatch          string
+	ClaimItem           string
+	ClaimDocumentNumber string
+	OpenedBy            string
+	OpenedAt            time.Time
+	Stage               string
+	StageSince          time.Time
+	NextDeadlineKind    string
+	NextDeadline        *time.Time
+	AmountCurrency      string
+	AmountMinor         int64
+	AcceptedMinor       *int64
+	CollectedMinor      int64
 }
 
 // TriageReviewRead 是异常分诊与处置协调页（exception-triage）的伴生列表读端口。

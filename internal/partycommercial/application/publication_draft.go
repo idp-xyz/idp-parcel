@@ -584,6 +584,7 @@ func declarationsOfContent(content domain.PublicationContent) CommercialDeclarat
 			Effective:               body.Effective,
 			ChargeConditions:        body.ChargeConditions,
 			AdditionalPurchasePlans: body.AdditionalPurchasePlans,
+			Liability:               body.Liability,
 		}
 	}
 	if content.ServiceProduct != nil && content.ServiceProduct.DeliveryConditions != nil {

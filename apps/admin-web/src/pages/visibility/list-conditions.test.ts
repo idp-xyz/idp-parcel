@@ -14,6 +14,7 @@ import {
   dispositionRequestConditions,
   episodeOnPage,
   exceptionCaseConditions,
+  recoveryMatterConditions,
   requestOnPage,
   signalEpisodeConditions,
   supersededOnPage,
@@ -22,6 +23,7 @@ import {
   workbenchSortParam,
 } from './list-conditions';
 import { claimsAwaitingUs } from './claim-stages';
+import { recoveriesAwaitingUs } from './recovery-stages';
 import type { SignalEpisodeRecord } from './case-api';
 
 // 本文件钉物流动态与异常区各页屏上的检索、胶囊与表头怎么换成读口的条件（票 catalogue-read-pagination-rollout/14）：缺省序不进
@@ -108,10 +110,17 @@ test('赔付按走到哪筛：「要付的」展开成还没付清的两种', ()
   equal(path('TO_PAY'), '/settlement-claim-compensations?progress=AWAITING_PAYMENT&progress=PARTLY_PAID');
 });
 
-test('客户通知与追偿两册只下推检索词，registry 是选择器', () => {
+test('客户通知册只下推检索词，registry 是选择器', () => {
   deepEqual(claimsRegistryConditions('customer-notification', ' SYN '), { q: ' SYN ', selectors: { registry: 'customer-notification' } });
+});
+
+test('追偿按走到哪一步筛：「要我们办的」展开成轮到我方的几步，等对方答复的不在内', () => {
+  const path = (stage: Parameters<typeof recoveryMatterConditions>[1], dir: 1 | -1 = -1) =>
+    catalogueRequestPath('/claims-recovery-records', recoveryMatterConditions('', stage, { key: 'opened', dir }), null);
+  equal(path('ALL'), '/claims-recovery-records?registry=recovery-matter');
+  equal(path('AWAITING_ANSWER', 1), '/claims-recovery-records?registry=recovery-matter&sort=openedAt&stage=AWAITING_ANSWER');
   equal(
-    catalogueRequestPath('/claims-recovery-records', claimsRegistryConditions('recovery-matter', ''), null),
-    '/claims-recovery-records?registry=recovery-matter',
+    path(recoveriesAwaitingUs),
+    '/claims-recovery-records?registry=recovery-matter&stage=AMOUNT_PENDING&stage=AWAITING_PAYMENT&stage=MATERIALS_WANTED&stage=REFUSED&stage=TO_CLAIM',
   );
 });

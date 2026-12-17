@@ -127,7 +127,7 @@ test('一步算不出来就停在那里；没收过费用的照实说', () =>
 test('算不出来的说清为什么、怎么往下办：申报货值读不到与按凭据赔是两回事', () => {
   const blocked = (blocks: string[], declaredValueAbsence?: string) =>
     compensationBlockTexts({ computation: { ...computed, blocks }, ...(declaredValueAbsence ? { declaredValueAbsence } : {}) })[0];
-  match(blocked(['LOSS_MISSING']), /按客户证明的货值赔/);
+  match(blocked(['LOSS_MISSING']), /按凭据证明的货值赔/);
   match(blocked(['LOSS_MISSING'], 'NOT_DECLARED'), /下单时没有申报货值/);
   match(blocked(['LOSS_MISSING'], 'NOT_ALLOCATED'), /按整票申报/);
   for (const block of ['NO_TERMS', 'RATE_MISSING', 'WEIGHT_MISSING', 'FREIGHT_UNCONFIRMED', 'FREIGHT_SHARED']) {

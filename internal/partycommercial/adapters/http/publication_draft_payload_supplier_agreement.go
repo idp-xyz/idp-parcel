@@ -3,6 +3,7 @@ package commercialhttp
 import (
 	"errors"
 	"fmt"
+	"strconv"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 )
@@ -25,6 +26,24 @@ type SupplierAgreementBodyPayload struct {
 	ChargeConditions []ChargeConditionPayload `json:"chargeConditions,omitempty"`
 	// AdditionalPurchasePlans 镜像批文 additionalPurchasePlans：purchasePlan 之外另约定的采购价卡，缺键或空即只约定一张。
 	AdditionalPurchasePlans []string `json:"additionalPurchasePlans,omitempty"`
+	// Liability 镜像批文 liability：责任条款一节，缺键即这一版没约定。
+	Liability *SupplierLiabilityPayload `json:"liability,omitempty"`
+}
+
+// SupplierLiabilityPayload 是责任条款的两张表，可以只写一张；赔付行与客户服务规则的 claimCompensations 同一种行。
+type SupplierLiabilityPayload struct {
+	ClaimLimits   []SupplierClaimLimitPayload    `json:"claimLimits,omitempty"`
+	Compensations []ClaimCompensationRulePayload `json:"compensations,omitempty"`
+}
+
+// SupplierClaimLimitPayload 是一行索赔期限；claimKind 缺席即全部类型，noticeDays 缺席即没约定要先通知。
+type SupplierClaimLimitPayload struct {
+	ClaimKind  string `json:"claimKind,omitempty"`
+	StartsFrom string `json:"startsFrom"`
+	NoticeDays int    `json:"noticeDays,omitempty"`
+	ClaimDays  int    `json:"claimDays"`
+	Calendar   string `json:"calendar"`
+	CountsWhen string `json:"countsWhen"`
 }
 
 // ChargeConditionPayload 是协议对一个发生原因的声明，键名与批文同。charged 是指针，理由同批文：「不计费」要登记方
@@ -59,7 +78,85 @@ func (payload SupplierAgreementBodyPayload) body(problems *PublicationPayloadPro
 		body.AdditionalPurchasePlans = append(body.AdditionalPurchasePlans,
 			requireField(problems, field, domain.NewPricingPlanReference, raw))
 	}
+	if payload.Liability != nil {
+		body.Liability = payload.Liability.liability(problems)
+	}
 	return body
+}
+
+// liability 逐行过领域构造门，问题落在 supplierAgreement.liability 下各行各格上；有问题时交回 nil，由调用方按问题清单整体作答。
+func (payload SupplierLiabilityPayload) liability(problems *PublicationPayloadProblems) *domain.SupplierLiability {
+	const field = "supplierAgreement.liability"
+	before := len(problems.Problems)
+	limits := make([]domain.SupplierClaimLimit, 0, len(payload.ClaimLimits))
+	for index, row := range payload.ClaimLimits {
+		limits = append(limits, row.limit(problems, fmt.Sprintf("%s.claimLimits[%d]", field, index)))
+	}
+	compensations := make([]domain.ClaimCompensationRule, 0, len(payload.Compensations))
+	for index, row := range payload.Compensations {
+		compensations = append(compensations, row.rule(problems, fmt.Sprintf("%s.compensations[%d]", field, index)))
+	}
+	if len(problems.Problems) != before {
+		return nil
+	}
+	liability, err := domain.NewSupplierLiability(limits, compensations)
+	if err != nil {
+		problems.add(field, coded(ProblemCodeListEmptyOrDuplicate, nil, err))
+		return nil
+	}
+	return &liability
+}
+
+// limit 把一行索赔期限折成领域值：各格各自点名，都立得住再拼。
+func (payload SupplierClaimLimitPayload) limit(problems *PublicationPayloadProblems, field string) domain.SupplierClaimLimit {
+	before := len(problems.Problems)
+	start, known := domain.SupplierClaimStartNamed(payload.StartsFrom)
+	if !known {
+		problems.add(field+".startsFrom", notInSet("从哪天数起", payload.StartsFrom, ""))
+	}
+	receipt, known := domain.SupplierClaimReceiptNamed(payload.CountsWhen)
+	if !known {
+		problems.add(field+".countsWhen", notInSet("做到哪一步算提出", payload.CountsWhen, ""))
+	}
+	if payload.ClaimDays <= 0 {
+		problems.add(field+".claimDays", daysNotPositive(payload.ClaimDays))
+	}
+	if payload.NoticeDays < 0 {
+		problems.add(field+".noticeDays", daysNotPositive(payload.NoticeDays))
+	}
+	calendar := requireField(problems, field+".calendar", namedBusinessCalendar, payload.Calendar)
+	if len(problems.Problems) != before {
+		return domain.SupplierClaimLimit{}
+	}
+	limit, err := domain.NewSupplierClaimLimit(domain.SupplierClaimLimitTerms{
+		Start: start, NoticeDays: payload.NoticeDays, ClaimDays: payload.ClaimDays, Calendar: calendar, CountsWhen: receipt,
+	})
+	switch {
+	case errors.Is(err, domain.ErrSupplierNoticeAfterClaim):
+		problems.add(field+".noticeDays", coded(ProblemCodeNoticeAfterClaim, nil, err))
+		return limit
+	case errors.Is(err, domain.ErrClaimDeadlineCalendarNotComputable):
+		problems.add(field+".calendar", calendarNotComputable(payload.Calendar, err))
+		return limit
+	case err != nil:
+		problems.add(field, err)
+		return limit
+	case payload.ClaimKind == "":
+		return limit
+	}
+	claimKind := requireField(problems, field+".claimKind", domain.NewClaimKindReference, payload.ClaimKind)
+	if claimKind.String() == "" {
+		return limit
+	}
+	named, err := limit.ForClaimKind(claimKind)
+	if err != nil {
+		problems.add(field+".claimKind", err)
+	}
+	return named
+}
+
+func daysNotPositive(days int) error {
+	return coded(ProblemCodeDaysNotPositive, map[string]string{"value": strconv.Itoa(days)}, fmt.Errorf("时长须为正整数天，收到 %d", days))
 }
 
 // chargeConditionsField 逐条过领域构造门；某一条的问题落在 supplierAgreement.chargeConditions[<序>] 上，整节立不住

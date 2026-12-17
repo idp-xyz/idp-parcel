@@ -17,9 +17,8 @@ import (
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
 
-// 本文件对真实 PostgreSQL 16 证索赔与追偿库的行为：三判分步的判断历史原样往返、
-// 复核前版保留、三判形状由迁移 CHECK 把关、事项幂等由唯一约束承担、动作只增且
-// attempt 按（事项+种类）各自递增、租户隔离由 SQL 条件承担。断言一律在事务闭包外。
+// 本文件对真实 PostgreSQL 16 证索赔库的行为：三判分步的判断历史原样往返、复核前版保留、三判形状由迁移 CHECK 把关、
+// 租户隔离由 SQL 条件承担；追偿库的在 recovery_store_test.go。断言一律在事务闭包外。
 
 var claimBaseAt = time.Date(2026, 8, 14, 8, 0, 0, 0, time.UTC)
 
@@ -666,166 +665,6 @@ func TestLiveScopeClaimsListsOnlyTheSameLiveScope(t *testing.T) {
 	}
 }
 
-func openedMatter(t *testing.T, id, caseID, counterparty, scope string) domain.RecoveryMatter {
-	t.Helper()
-	matter, err := domain.OpenRecoveryMatter(domain.RecoveryMatterSpec{
-		ID:           claimValue(t, domain.NewRecoveryMatterID, id),
-		Case:         claimValue(t, domain.NewCaseID, caseID),
-		Counterparty: claimValue(t, domain.NewCounterpartyReference, counterparty),
-		Basis:        claimValue(t, domain.NewLiabilityBasisReference, "supplier-agreement/v1"),
-		LegalEntity:  claimValue(t, domain.NewLegalEntityReference, "entity-1"),
-		Scope:        claimValue(t, domain.NewRequestScopeReference, scope),
-		Evidence:     claimValue(t, domain.NewRequestEvidenceReference, "evidence/loss-1"),
-		Deadline:     claimBaseAt.Add(14 * 24 * time.Hour),
-		OpenedAt:     claimBaseAt,
-	})
-	if err != nil {
-		t.Fatalf("建立追偿事项：%v", err)
-	}
-	return matter
-}
-
-func (fixture *claimRecoveryFixture) appendAction(t *testing.T, ctx context.Context, tenant string, matter domain.RecoveryMatterID, kind domain.RecoveryActionKind, milestone domain.RecoveryActionMilestone, attempt int) {
-	t.Helper()
-	action, err := domain.RecordRecoveryAction(matter, kind, "content/v1", milestone,
-		claimValue(t, domain.NewLiabilityBasisReference, "supplier-agreement/v1"),
-		claimBaseAt.Add(time.Duration(attempt)*time.Hour), attempt)
-	if err != nil {
-		t.Fatalf("构造追偿动作：%v", err)
-	}
-	fixture.inTx(t, ctx, func(txCtx context.Context) error {
-		return fixture.recoveries.AppendAction(txCtx, claimValue(t, domain.NewTenantID, tenant), action)
-	})
-}
-
-// TestRecoveryMatterRoundTripsAndStaysIdempotent 证事项往返与幂等：FindByID 与
-// FindCurrent 读回同一事项（重建重走 OpenRecoveryMatter 全部不变量）；同（案件+
-// 相对方+范围）第二份 ON CONFLICT DO NOTHING，事务仍可用。
-func TestRecoveryMatterRoundTripsAndStaysIdempotent(t *testing.T) {
-	fixture := newClaimRecoveryFixture(t)
-	ctx := t.Context()
-
-	matter := openedMatter(t, "recovery-1", "case-1", "supplier-1", "parcel-1/loss")
-	fixture.inTx(t, ctx, func(txCtx context.Context) error {
-		_, err := fixture.recoveries.Save(txCtx, claimValue(t, domain.NewTenantID, "tenant-a"), matter)
-		return err
-	})
-
-	byID, exists, err := fixture.recoveries.FindByID(ctx,
-		claimValue(t, domain.NewTenantID, "tenant-a"),
-		claimValue(t, domain.NewRecoveryMatterID, "recovery-1"))
-	if err != nil || !exists {
-		t.Fatalf("按标识读回：%v exists=%v", err, exists)
-	}
-	if byID.Case() != matter.Case() || byID.Deadline() != matter.Deadline() ||
-		byID.LegalEntity() != matter.LegalEntity() || byID.Evidence() != matter.Evidence() {
-		t.Fatalf("事项没原样读回：%+v", byID)
-	}
-
-	current, exists, err := fixture.recoveries.FindCurrent(ctx,
-		claimValue(t, domain.NewTenantID, "tenant-a"),
-		claimValue(t, domain.NewCaseID, "case-1"),
-		claimValue(t, domain.NewCounterpartyReference, "supplier-1"),
-		claimValue(t, domain.NewRequestScopeReference, "parcel-1/loss"))
-	if err != nil || !exists || current.ID() != matter.ID() {
-		t.Fatalf("按幂等键读回：%v exists=%v id=%v", err, exists, current.ID())
-	}
-
-	// 另一租户不可见，同键另建互不干扰。
-	if _, exists, err := fixture.recoveries.FindCurrent(ctx,
-		claimValue(t, domain.NewTenantID, "tenant-b"),
-		claimValue(t, domain.NewCaseID, "case-1"),
-		claimValue(t, domain.NewCounterpartyReference, "supplier-1"),
-		claimValue(t, domain.NewRequestScopeReference, "parcel-1/loss")); err != nil || exists {
-		t.Fatalf("跨租户可见：err=%v exists=%v", err, exists)
-	}
-}
-
-// TestSecondRecoverySaveInTheSameTransactionKeepsTheTxUsable 证 ADR-0031：同幂等
-// 键二次 Save 不得走 23505（那会中止事务）；冲突后本事务还能继续语句，赢家原行仍在。
-func TestSecondRecoverySaveInTheSameTransactionKeepsTheTxUsable(t *testing.T) {
-	fixture := newClaimRecoveryFixture(t)
-	ctx := t.Context()
-	tenant := claimValue(t, domain.NewTenantID, "tenant-a")
-
-	first := openedMatter(t, "recovery-1", "case-1", "supplier-1", "parcel-1/loss")
-	impostor := openedMatter(t, "recovery-2", "case-1", "supplier-1", "parcel-1/loss")
-
-	var foundAfter bool
-	var winnerID domain.RecoveryMatterID
-	var secondOutcome ports.RecoverySaveOutcome
-	fixture.inTx(t, ctx, func(txCtx context.Context) error {
-		if _, err := fixture.recoveries.Save(txCtx, tenant, first); err != nil {
-			return err
-		}
-		saved, err := fixture.recoveries.Save(txCtx, tenant, impostor)
-		if err != nil {
-			return err
-		}
-		secondOutcome = saved
-		current, exists, err := fixture.recoveries.FindCurrent(txCtx, tenant,
-			claimValue(t, domain.NewCaseID, "case-1"),
-			claimValue(t, domain.NewCounterpartyReference, "supplier-1"),
-			claimValue(t, domain.NewRequestScopeReference, "parcel-1/loss"))
-		if err != nil {
-			return err
-		}
-		foundAfter = exists
-		winnerID = current.ID()
-		return nil
-	})
-	if secondOutcome != ports.RecoveryAlreadyRecorded {
-		t.Fatalf("第二份写入 outcome = %d，应为 ALREADY_RECORDED", secondOutcome)
-	}
-	if !foundAfter || winnerID.String() != "recovery-1" {
-		t.Fatalf("冲突后读回 found=%v id=%s，事务应仍可用且赢家是第一份", foundAfter, winnerID)
-	}
-}
-
-// TestRecoveryActionsKeepSeparateAttemptSequences 证动作序列：预先通知与正式主张
-// 各有各的尝试序列；同一尝试的多个过程节点各占一行不虚增序号（CountActions 取
-// MAX 不数行）；动作指不到事项就进不来（外键）。
-func TestRecoveryActionsKeepSeparateAttemptSequences(t *testing.T) {
-	fixture := newClaimRecoveryFixture(t)
-	ctx := t.Context()
-
-	matter := openedMatter(t, "recovery-1", "case-1", "supplier-1", "parcel-1/loss")
-	fixture.inTx(t, ctx, func(txCtx context.Context) error {
-		_, err := fixture.recoveries.Save(txCtx, claimValue(t, domain.NewTenantID, "tenant-a"), matter)
-		return err
-	})
-
-	matterID := claimValue(t, domain.NewRecoveryMatterID, "recovery-1")
-	// 通知第一次尝试的两个过程节点 + 提交失败后的第二次尝试；主张独立起序。
-	fixture.appendAction(t, ctx, "tenant-a", matterID, domain.PreliminaryNotice, domain.ActionPrepared, 1)
-	fixture.appendAction(t, ctx, "tenant-a", matterID, domain.PreliminaryNotice, domain.SubmissionFailed, 1)
-	fixture.appendAction(t, ctx, "tenant-a", matterID, domain.PreliminaryNotice, domain.ActionSubmitted, 2)
-	fixture.appendAction(t, ctx, "tenant-a", matterID, domain.FormalAssertion, domain.ActionPrepared, 1)
-
-	notices, err := fixture.recoveries.CountActions(ctx,
-		claimValue(t, domain.NewTenantID, "tenant-a"), matterID, domain.PreliminaryNotice)
-	if err != nil || notices != 2 {
-		t.Fatalf("通知序列 = %d（err=%v），想要 2——三行两次尝试，数行会虚增", notices, err)
-	}
-	assertions, err := fixture.recoveries.CountActions(ctx,
-		claimValue(t, domain.NewTenantID, "tenant-a"), matterID, domain.FormalAssertion)
-	if err != nil || assertions != 1 {
-		t.Fatalf("主张序列 = %d（err=%v），想要 1", assertions, err)
-	}
-	foreign, err := fixture.recoveries.CountActions(ctx,
-		claimValue(t, domain.NewTenantID, "tenant-b"), matterID, domain.PreliminaryNotice)
-	if err != nil || foreign != 0 {
-		t.Fatalf("跨租户序列 = %d（err=%v），想要 0", foreign, err)
-	}
-
-	if _, err := fixture.pool.Exec(ctx,
-		`INSERT INTO visibility_exception.recovery_action
-			(tenant_id, matter_id, kind, attempt, milestone, content_ref, obligation, occurred_at)
-		 VALUES ('tenant-a', 'recovery-ghost', 'PRELIMINARY_NOTICE', 1, 'PREPARED', 'c', 'o', now())`); err == nil {
-		t.Fatalf("没有事项的动作被库接受了")
-	}
-}
-
 // TestClaimRecoveryWritesRequireTransactionAndRollBack 证事务纪律：无事务写一律拒；
 // 事务失败后索赔、事项与动作都不存在。
 func TestClaimRecoveryWritesRequireTransactionAndRollBack(t *testing.T) {
@@ -837,12 +676,12 @@ func TestClaimRecoveryWritesRequireTransactionAndRollBack(t *testing.T) {
 		t.Fatalf("无事务写索赔被接受了")
 	}
 
-	matter := openedMatter(t, "recovery-1", "case-1", "supplier-1", "parcel-1/loss")
+	matter := openedMatter(t, "recovery-1", "parcel-1", "supplier-1", "LOSS", "case-1")
 	rollback := fixture.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
 		if _, err := fixture.claims.Save(txCtx, tenant, receivedClaim(t, "batch-1", "item-1")); err != nil {
 			return err
 		}
-		if _, err := fixture.recoveries.Save(txCtx, tenant, matter); err != nil {
+		if _, err := fixture.recoveries.Open(txCtx, tenant, matter); err != nil {
 			return err
 		}
 		return context.Canceled
@@ -856,7 +695,7 @@ func TestClaimRecoveryWritesRequireTransactionAndRollBack(t *testing.T) {
 		claimValue(t, domain.NewClaimItemID, "item-1")); err != nil || exists {
 		t.Fatalf("回滚后索赔仍在：err=%v exists=%v", err, exists)
 	}
-	if _, exists, err := fixture.recoveries.FindByID(ctx, tenant,
+	if _, exists, err := fixture.recoveries.Find(ctx, tenant,
 		claimValue(t, domain.NewRecoveryMatterID, "recovery-1")); err != nil || exists {
 		t.Fatalf("回滚后事项仍在：err=%v exists=%v", err, exists)
 	}

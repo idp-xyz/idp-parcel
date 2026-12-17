@@ -299,6 +299,8 @@ func TestRegistersWithoutClosedSetsAnswerAnEmptyList(t *testing.T) {
 		domain.CustomerServiceRuleObject:                 true,
 		// ADR-0129：信用政策册自此有一集（比例基数）。
 		domain.CreditPolicyObject: true,
+		// 责任条款的三集：从哪天数起、做到哪一步算提出、按什么价值赔。
+		domain.SupplierAgreementObject: true,
 	}
 	answered := 0
 	for raw := 0; raw <= math.MaxUint8; raw++ {

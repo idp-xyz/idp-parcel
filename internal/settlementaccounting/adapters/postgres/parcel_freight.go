@@ -67,13 +67,10 @@ func (reader *ParcelFreight) LoadParcelFreight(
 	var charges []domain.FreightCharge
 	for rows.Next() {
 		var (
-			id, feeItem string
-			charge      domain.FreightCharge
+			feeItem string
+			charge  domain.FreightCharge
 		)
-		if err := rows.Scan(&id, &feeItem, &charge.Currency, &charge.Confirmed, &charge.SharedCount, &charge.NetMinor); err != nil {
-			return nil, fmt.Errorf("load parcel freight: %w", err)
-		}
-		if charge.Charge, err = domain.NewCustomerChargeID(id); err != nil {
+		if err := rows.Scan(&charge.Charge, &feeItem, &charge.Currency, &charge.Confirmed, &charge.SharedCount, &charge.NetMinor); err != nil {
 			return nil, fmt.Errorf("load parcel freight: %w", err)
 		}
 		if charge.FeeItem, err = domain.NewFeeItemReference(feeItem); err != nil {

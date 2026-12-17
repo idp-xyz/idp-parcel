@@ -92,34 +92,6 @@ func (registration SupplierPayableAccountRegistration) SameRegistration(other Su
 		registration.account.String() == other.account.String()
 }
 
-// ClaimAmountRuleRegistration 把一条责任结论指到金额规则版本。怎样用该版本算出金额不在这一行。
-type ClaimAmountRuleRegistration struct {
-	responsibility ResponsibilityConclusionReference
-	rule           AmountRuleVersionReference
-}
-
-func NewClaimAmountRuleRegistration(
-	responsibility ResponsibilityConclusionReference,
-	rule AmountRuleVersionReference,
-) (ClaimAmountRuleRegistration, error) {
-	if !responsibility.valid() || !rule.valid() {
-		return ClaimAmountRuleRegistration{}, fmt.Errorf("%w: claim amount rule", ErrBlankValue)
-	}
-	return ClaimAmountRuleRegistration{responsibility: responsibility, rule: rule}, nil
-}
-
-func (registration ClaimAmountRuleRegistration) Responsibility() ResponsibilityConclusionReference {
-	return registration.responsibility
-}
-func (registration ClaimAmountRuleRegistration) Rule() AmountRuleVersionReference {
-	return registration.rule
-}
-
-func (registration ClaimAmountRuleRegistration) SameRegistration(other ClaimAmountRuleRegistration) bool {
-	return registration.responsibility.String() == other.responsibility.String() &&
-		registration.rule.String() == other.rule.String()
-}
-
 // ChargeConfirmationFactRegistration 是确认一笔费用之前要读到的七项。确认结果写在费用行上，不写回这一行。
 type ChargeConfirmationFactRegistration struct {
 	charge CustomerChargeID

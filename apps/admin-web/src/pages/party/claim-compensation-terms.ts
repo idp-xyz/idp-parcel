@@ -12,10 +12,10 @@ import { claimKindWord } from './claim-deadline-terms';
 import { labelOf } from './presentation';
 import { noReferenceTitles, type ReferenceTitles } from './reference-titles';
 
-/** 按什么价值赔。词由服务端词表给，这里只配中文；不赔货值这一格决定表单摆不摆货值那几格。 */
+/** 按什么价值赔。客户服务规则与供应商协议同用这几个词，所以不说是谁来证明。词由服务端词表给，这里只配中文；不赔货值这一格决定表单摆不摆货值那几格。 */
 export const compensationBasisLabels: Record<string, string> = {
   DECLARED_VALUE: '按客户申报的货值',
-  PROVEN_VALUE: '按客户证明的货值',
+  PROVEN_VALUE: '按凭据证明的货值',
   NO_GOODS_VALUE: '不赔货值',
 };
 

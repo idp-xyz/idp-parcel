@@ -8,6 +8,8 @@ import { postMasterData, type ApiResult } from '../catalogue-api';
 import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
 import type { AuditedPayableRecord, CustomerStatementRecord, ExternalFundsFactRecord } from './api';
 import { labelFor } from '../../vocabulary/status';
+import { claimKindWord } from '../party/claim-deadline-terms';
+import type { RecoveryMatterRecord } from '../visibility/case-api';
 import type { CompensationDecisionRecord } from './claim-compensation-api';
 import { formatMoney, minorOfMajor } from './money';
 
@@ -35,11 +37,12 @@ const targetKindOptions = Object.entries(fundsTargetKindLabels).map(([value, lab
 
 /**
  * 一种收付款到得了哪几类目标，与 domain.FundsFactKind 的 Reaches 同一张表：付出去的钱核不到客户的对账单上，到账核不到应付与赔付上。
+ * 追偿认可两边都到得了：对方汇来的是到账，从付给它的款里扣下的是付款。
  * 服务端照样把关；这里只是不摆选了必被拒的那几项。
  */
 const targetKindsReached: Record<string, readonly string[]> = {
   RECEIPT_CONFIRMED: ['STATEMENT', 'ACCOUNT', 'CREDIT_NOTE', 'RECOVERY_ACKNOWLEDGEMENT', 'COLLECTED_PRINCIPAL'],
-  PAYMENT_CONFIRMED: ['PAYABLE', 'CREDIT_NOTE', 'CUSTOMER_COMPENSATION'],
+  PAYMENT_CONFIRMED: ['PAYABLE', 'CREDIT_NOTE', 'CUSTOMER_COMPENSATION', 'RECOVERY_ACKNOWLEDGEMENT'],
   FUNDS_RETURNED: ['STATEMENT', 'ACCOUNT', 'PAYABLE', 'CREDIT_NOTE'],
 };
 
@@ -103,7 +106,7 @@ export function openStatementsHint(statements: readonly CustomerStatementRecord[
 const compensationTarget = 'CUSTOMER_COMPENSATION';
 
 /** 还没付清的赔付：挑着写，赔付编号是系统给的一串，不让人抄。 */
-export function compensationOptions(compensations: readonly CompensationDecisionRecord[]): { value: string; label: string }[] {
+export function compensationOptions(compensations: readonly CompensationDecisionRecord[]): FundsTargetOption[] {
   return compensations.map((row) => ({
     value: row.compensation,
     label: `${row.reference} · 还要付 ${formatMoney((BigInt(row.entryMinor) - BigInt(row.paidMinor)).toString(), row.currency)}`,
@@ -113,7 +116,7 @@ export function compensationOptions(compensations: readonly CompensationDecision
 const payableTarget = 'PAYABLE';
 
 /** 审核应付的候选：应付标识是系统生成的一串，标上应付单号、供应商与金额让人认得出。 */
-export function payableSuggestions(payables: readonly AuditedPayableRecord[]): { value: string; label: string }[] {
+export function payableSuggestions(payables: readonly AuditedPayableRecord[]): FundsTargetOption[] {
   return payables.map((row) => ({
     value: row.payable,
     label: [row.documentNumber, row.supplierBillNumber ? `账单 ${row.supplierBillNumber}` : undefined, row.supplier, formatMoney(row.amount, row.currency)]
@@ -122,54 +125,97 @@ export function payableSuggestions(payables: readonly AuditedPayableRecord[]): {
   }));
 }
 
+const recoveryTarget = 'RECOVERY_ACKNOWLEDGEMENT';
+
+/** 对方认可了、还没收齐的追偿：挑着写，编号是系统给的一串。损失类型也写出来：同一件包裹向同一家可以追两种损失。 */
+export function recoveryOptions(
+  matters: readonly Pick<RecoveryMatterRecord, 'matterId' | 'counterparty' | 'kind' | 'parcel' | 'amount' | 'acceptedMinor' | 'collectedMinor'>[],
+  partyName: (party: string) => string | undefined,
+): FundsTargetOption[] {
+  return matters.flatMap((row) =>
+    row.amount === undefined || row.acceptedMinor === undefined
+      ? []
+      : [
+          {
+            value: row.matterId,
+            label: `${partyName(row.counterparty) ?? row.counterparty} · ${claimKindWord(row.kind)} · ${row.parcel} · 还差 ${formatMoney((BigInt(row.acceptedMinor) - BigInt(row.collectedMinor)).toString(), row.amount.currency)}`,
+          },
+        ],
+  );
+}
+
+export interface FundsTargetOption {
+  value: string;
+  label: string;
+}
+
+/** 映射表单上能挑的几类目标；哪一类没给，那一类照旧手填。 */
+export interface FundsTargetCandidates {
+  compensations?: readonly CompensationDecisionRecord[];
+  payables?: readonly AuditedPayableRecord[];
+  recoveries?: readonly FundsTargetOption[];
+}
+
 /**
- * 目标编号：付赔付的从要付的几笔里挑；付应付的照样能手填，下面挂着审过的应付作候选；别的手填。一笔要付的赔付都没有时赔付也手填。
+ * 目标编号：付赔付的从要付的几笔里挑，收追偿的从还没收齐的几项里挑；付应付的照样能手填，下面挂着审过的应付作候选；别的手填。挑的
+ * 那两类一条候选都没有时也手填。
  */
-function targetFields(
-  statements: readonly CustomerStatementRecord[],
-  compensations: readonly CompensationDecisionRecord[],
-  payables: readonly AuditedPayableRecord[],
-): GuidedFormDefinition['fields'] {
-  const paysPayable = (values: GuidedFormValues) => values.targetKind === payableTarget;
-  const payable = {
-    path: 'targetRef',
-    label: '付的是哪一笔应付',
-    kind: 'text' as const,
-    required: true,
-    suggestions: payableSuggestions(payables),
-    hint: '填应付的编号；输入应付单号、账单号或供应商能从候选里挑',
-    shownWhen: paysPayable,
-  };
-  const typed = { path: 'targetRef', label: '目标编号', kind: 'text' as const, required: true, hint: openStatementsHint(statements) };
-  if (compensations.length === 0) return [payable, { ...typed, shownWhen: (values) => !paysPayable(values) }];
-  const paysCompensation = (values: GuidedFormValues) => values.targetKind === compensationTarget;
-  return [
-    payable,
+function targetFields(statements: readonly CustomerStatementRecord[], candidates: FundsTargetCandidates): GuidedFormDefinition['fields'] {
+  const { compensations = [], payables = [], recoveries = [] } = candidates;
+  const field = { path: 'targetRef', required: true };
+  const specific: { kind: string; field: GuidedFormDefinition['fields'][number] }[] = [
     {
-      path: 'targetRef',
-      label: '付的是哪一笔赔付',
-      kind: 'select',
-      required: true,
-      options: compensationOptions(compensations),
-      hint: '只列核定为另行付款、还没付清的',
-      shownWhen: paysCompensation,
+      kind: payableTarget,
+      field: {
+        ...field,
+        label: '付的是哪一笔应付',
+        kind: 'text',
+        suggestions: payableSuggestions(payables),
+        hint: '填应付的编号；输入应付单号、账单号或供应商能从候选里挑',
+      },
     },
-    { ...typed, shownWhen: (values) => !paysCompensation(values) && !paysPayable(values) },
+  ];
+  if (compensations.length > 0) {
+    specific.push({
+      kind: compensationTarget,
+      field: { ...field, label: '付的是哪一笔赔付', kind: 'select', options: compensationOptions(compensations), hint: '只列核定为另行付款、还没付清的' },
+    });
+  }
+  if (recoveries.length > 0) {
+    specific.push({
+      kind: recoveryTarget,
+      field: {
+        ...field,
+        label: '收的是哪一项追偿',
+        kind: 'select',
+        options: [...recoveries],
+        hint: '只列对方认可了、还没收齐的。从付给它的款里扣下的，这笔付款还要映射到被扣的那笔应付',
+      },
+    });
+  }
+  return [
+    ...specific.map((entry) => ({ ...entry.field, shownWhen: (values: GuidedFormValues) => values.targetKind === entry.kind })),
+    {
+      ...field,
+      label: '目标编号',
+      kind: 'text',
+      hint: openStatementsHint(statements),
+      shownWhen: (values) => !specific.some((entry) => entry.kind === values.targetKind),
+    },
   ];
 }
 
 export function fundsMappingForm(
   facts: readonly ExternalFundsFactRecord[],
   statements: readonly CustomerStatementRecord[],
-  compensations: readonly CompensationDecisionRecord[] = [],
-  payables: readonly AuditedPayableRecord[] = [],
+  candidates: FundsTargetCandidates = {},
 ): GuidedFormDefinition {
   return {
     fields: [
       factField(facts),
       { path: 'mappingRef', label: '映射编号', kind: 'text', required: true, autoIdPrefix: 'FM' },
       ...targetKindFields(facts),
-      ...targetFields(statements, compensations, payables),
+      ...targetFields(statements, candidates),
       { path: 'basis', label: '映射依据', kind: 'text', required: true, hint: '凭什么认定这笔钱是付这张单的：回单附言、客户来函或对账确认的编号' },
       { path: 'mappedAt', label: '映射时间', kind: 'datetime', required: true },
     ],
@@ -235,7 +281,7 @@ export function fundsApplicationForm(facts: readonly ExternalFundsFactRecord[]):
             required: true,
             options: [
               { value: 'DEBIT', label: '冲减（这笔钱付掉了目标的多少）' },
-              { value: 'CREDIT', label: '加回（退回、反向）' },
+              { value: 'CREDIT', label: '加回（退回、反向，或从这笔付款里扣下的追偿款）' },
             ],
           },
           { path: 'amount', label: '金额', kind: 'decimal', required: true, hint: '按核销币种的主单位填，如 182.00' },
@@ -339,8 +385,7 @@ export function fundsDecisionTargets(
   facts: readonly ExternalFundsFactRecord[],
   statements: readonly CustomerStatementRecord[],
   may: { mapping: boolean; application: boolean; reversal: boolean },
-  compensations: readonly CompensationDecisionRecord[] = [],
-  payables: readonly AuditedPayableRecord[] = [],
+  candidates: FundsTargetCandidates = {},
 ): RegistrationTarget[] {
   const targets: RegistrationTarget[] = [];
   if (may.mapping) {
@@ -349,7 +394,7 @@ export function fundsDecisionTargets(
       label: '映射',
       title: '认定一笔钱是付哪个目标的',
       endpoint: `POST ${fundsMappingEndpoint}`,
-      form: fundsMappingForm(facts, statements, compensations, payables),
+      form: fundsMappingForm(facts, statements, candidates),
       snapshotHint: '映射只是认定去处，不动金额；金额在「核销」里按分配核掉。一笔钱可以映射到几个目标。',
       submit: postShaped(fundsMappingEndpoint),
       outcomeLabels: fundsDecisionOutcomeLabels,

@@ -276,3 +276,122 @@ func TestSupplierAgreementAdditionalPurchasePlansRoundTrip(t *testing.T) {
 		t.Fatalf("目录行没带上另约定的卡或 q 没搜到：%#v", rows)
 	}
 }
+
+// 责任条款两张表随正文往返：同一份重放答`已登记`，改一格、整节拿掉都答`内容冲突`；按版本点读与目录行同样带上它。
+func TestSupplierAgreementLiabilityRoundTrips(t *testing.T) {
+	repository, contents, catalogue, transactor := newSupplierAgreementContents(t)
+	ctx := t.Context()
+	version := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "agreement-liability", "v1", "digest-liability")
+	mustSaveVersion(t, transactor, ctx, repository, version)
+	withLiability := func(claimDays int) domain.SupplierAgreement {
+		t.Helper()
+		general, err := domain.SupplierClaimLimitOf("", "DELIVERY", 7, claimDays, "NATURAL-DAYS:Asia/Shanghai", "DELIVERED")
+		if err != nil {
+			t.Fatalf("limit: %v", err)
+		}
+		loss, err := domain.SupplierClaimLimitOf("loss", "SERVICE", 0, 60, "NATURAL-DAYS:Asia/Shanghai", "SENT")
+		if err != nil {
+			t.Fatalf("limit: %v", err)
+		}
+		rule, err := domain.NewClaimCompensationRule(domain.ClaimCompensationTerms{
+			Basis: domain.CompensateDeclaredValue, RatioBasisPoints: 8_000, Currency: pcValue(t, domain.NewCurrencyCode, "USD"),
+			ParcelCapMinor: 10_000, FreightRefundBasisPoints: 10_000,
+		})
+		if err != nil {
+			t.Fatalf("rule: %v", err)
+		}
+		liability, err := domain.NewSupplierLiability([]domain.SupplierClaimLimit{general, loss}, []domain.ClaimCompensationRule{rule})
+		if err != nil {
+			t.Fatalf("liability: %v", err)
+		}
+		agreement, err := supplierAgreementOn(t, version, "supplier-liable", "plan-buy-1").WithLiability(liability)
+		if err != nil {
+			t.Fatalf("with liability: %v", err)
+		}
+		return agreement
+	}
+	mustSaveSupplierAgreement(t, transactor, ctx, repository, withLiability(30))
+
+	wanted, _ := withLiability(30).Liability()
+	agreement, found, err := contents.LoadSupplierAgreement(ctx, pcTenant(t, "tenant-1"), version)
+	if err != nil || !found {
+		t.Fatalf("读回：found=%v err=%v", found, err)
+	}
+	if got, agreed := agreement.Liability(); !agreed || !got.Equal(wanted) {
+		t.Fatalf("责任条款没有原样往返：%+v", got)
+	}
+	read, err := contents.LoadSupplierAgreementVersion(ctx, pcTenant(t, "tenant-1"), version.ObjectID(), version.Version())
+	if err != nil || !read.HasAgreement {
+		t.Fatalf("按版本点读：%+v %v", read, err)
+	}
+	if got, agreed := read.Agreement.Liability(); !agreed || !got.Equal(wanted) {
+		t.Fatalf("按版本点读没带上责任条款：%+v", got)
+	}
+	for _, attempt := range []struct {
+		agreement domain.SupplierAgreement
+		want      ports.SupplierAgreementSaveOutcome
+	}{
+		{withLiability(30), ports.SupplierAgreementAlreadyRegistered},
+		{withLiability(45), ports.SupplierAgreementContentConflict},
+		{supplierAgreementOn(t, version, "supplier-liable", "plan-buy-1"), ports.SupplierAgreementContentConflict},
+	} {
+		mustWithinPublicationTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+			outcome, err := repository.SaveSupplierAgreement(txCtx, attempt.agreement)
+			if err != nil {
+				return err
+			}
+			if outcome != attempt.want {
+				t.Fatalf("outcome = %q, want %q", outcome, attempt.want)
+			}
+			return nil
+		})
+	}
+	rows, err := rowsOf(catalogue.ListSupplierAgreements(ctx, pcTenant(t, "tenant-1"), 10, pageQuery(t, ports.SupplierAgreementPages, url.Values{"q": {"agreement-liability"}})))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("上列：%d 行，%v", len(rows), err)
+	}
+	if limits := rows[0].ClaimLimits; len(limits) != 2 || limits[0].NoticeDays != 7 || limits[0].CountsWhen != "DELIVERED" || limits[1].ClaimKind != "loss" {
+		t.Fatalf("目录行的期限 = %+v", limits)
+	}
+	if rules := rows[0].Compensations; len(rules) != 1 || rules[0].ParcelCapMinor != 10_000 || rules[0].Currency != "USD" {
+		t.Fatalf("目录行的赔付 = %+v", rules)
+	}
+}
+
+// Covers: 按两段式指称读那一版协议的责任条款——写了的原样交出，没写的那一版与没有的那一版都答没有，别的租户读不到。
+func TestSupplierAgreementLiabilityIsReadByItsQualifiedVersion(t *testing.T) {
+	repository, transactor, db := newDeclarationFixture(t)
+	ctx := t.Context()
+	limit, err := domain.SupplierClaimLimitOf("", "SERVICE", 0, 30, "NATURAL-DAYS:Asia/Shanghai", "SENT")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wanted, err := domain.NewSupplierLiability([]domain.SupplierClaimLimit{limit}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liable := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "agreement-liable", "v2", "digest-liable")
+	mustSaveVersion(t, transactor, ctx, repository, liable)
+	agreement, err := supplierAgreementOn(t, liable, "supplier-liable", "plan-buy-1").WithLiability(wanted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustSaveSupplierAgreement(t, transactor, ctx, repository, agreement)
+	silent := effectiveVersionOfKind(t, domain.SupplierAgreementObject, "agreement-silent", "v1", "digest-silent")
+	mustSaveVersion(t, transactor, ctx, repository, silent)
+	mustSaveSupplierAgreement(t, transactor, ctx, repository, supplierAgreementOn(t, silent, "supplier-silent", "plan-buy-1"))
+
+	view, err := adapter.NewSupplierAgreementLiabilities(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, agreed, err := view.LoadSupplierAgreementLiability(ctx, pcTenant(t, "tenant-1"), pcValue(t, domain.NewCommercialVersionLabel, "agreement-liable/v2"))
+	if err != nil || !agreed || !got.Equal(wanted) {
+		t.Fatalf("读回 = %+v %v %v", got, agreed, err)
+	}
+	for _, asked := range [][2]string{{"tenant-1", "agreement-silent/v1"}, {"tenant-1", "agreement-liable/v1"}, {"tenant-2", "agreement-liable/v2"}} {
+		if _, agreed, err := view.LoadSupplierAgreementLiability(ctx, pcTenant(t, asked[0]), pcValue(t, domain.NewCommercialVersionLabel, asked[1])); err != nil || agreed {
+			t.Errorf("%s 的 %s = %v %v", asked[0], asked[1], agreed, err)
+		}
+	}
+}

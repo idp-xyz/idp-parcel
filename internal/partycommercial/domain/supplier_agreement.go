@@ -29,6 +29,8 @@ type SupplierAgreement struct {
 	// additionalPlans 是 purchasePlan 之外本协议还约定的采购价卡，按声明顺序。渠道商一份协议卖几家承运商的服务、
 	// 每家各有价卡，计价输入又不带渠道维，所以一份协议要能约定多张卡；空即只约定 purchasePlan 那一张。
 	additionalPlans []PricingPlanReference
+	// liability 是可缺的责任条款一节：向它提索赔的期限与它赔多少。零值即没约定，追偿时期限与金额都由人定。
+	liability SupplierLiability
 }
 
 func NewSupplierAgreement(
@@ -74,6 +76,20 @@ func (agreement SupplierAgreement) WithAdditionalPurchasePlans(plans []PricingPl
 	}
 	agreement.additionalPlans = append([]PricingPlanReference(nil), plans...)
 	return agreement, nil
+}
+
+// WithLiability 交回带责任条款的同一版正文；同收费发生条件，只能随正文一次发布固定，已带的再加即拒。
+func (agreement SupplierAgreement) WithLiability(liability SupplierLiability) (SupplierAgreement, error) {
+	if !liability.valid() || agreement.liability.valid() || !agreement.supplier.valid() {
+		return SupplierAgreement{}, ErrInvalidSupplierAgreement
+	}
+	agreement.liability = liability
+	return agreement, nil
+}
+
+// Liability 交回这一版约定的责任条款；整节没约定答 false。
+func (agreement SupplierAgreement) Liability() (SupplierLiability, bool) {
+	return agreement.liability, agreement.liability.valid()
 }
 
 // distinctPurchasePlans 答一组另约定的卡各自立得住、互不重复且不重复主卡。

@@ -68,7 +68,7 @@ func (reader *ParcelDirectFacts) LoadParcelDirectFacts(
 	if err := querier.QueryRow(ctx, finalizedSQL, tenant.String(), parcel.String()).Scan(&facts.Finalized); err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: final outcome: %w", err)
 	}
-	occurrences, err := reader.occurrencesCarrying(ctx, querier, tenant, parcel.String())
+	occurrences, err := reader.occurrencesCarrying(ctx, querier, candidateOccurrencesSQL, tenant, parcel.String())
 	if err != nil {
 		return ports.ParcelDirectFacts{}, fmt.Errorf("load parcel direct facts: occurrences: %w", err)
 	}
@@ -172,10 +172,11 @@ func (reader *ParcelDirectFacts) LoadParcelDirectFacts(
 func (reader *ParcelDirectFacts) occurrencesCarrying(
 	ctx context.Context,
 	querier directAmountQuery,
+	candidatesSQL string,
 	tenant domain.TenantID,
 	parcel string,
 ) (map[occurrenceKey]occurrenceParcels, error) {
-	rows, err := querier.Query(ctx, candidateOccurrencesSQL, tenant.String(), parcel)
+	rows, err := querier.Query(ctx, candidatesSQL, tenant.String(), parcel)
 	if err != nil {
 		return nil, err
 	}
@@ -633,9 +634,14 @@ WITH RECURSIVE holder(unit_id) AS (
        AND fact.action = 'ADD_MEMBER'
 )`
 
-// 候选发生项：成员里直接有这一件，或有曾经装过它的集运单元。有人凭原件登了一个报关批次的报关费，就认那一笔，按协议算的那几条不再
-// 算进来，免得同一件事减两次；已经有审核应付依着的照算——那是真要付的钱。
-const candidateOccurrencesSQL = holderUnitsCTE + `
+// 候选发生项：成员里直接有这一件，或有曾经装过它的集运单元。
+const everyCandidateOccurrenceSQL = candidateOccurrenceHead + candidateOccurrenceTail
+
+// 算钱时用的候选。有人凭原件登了一个报关批次的报关费，就认那一笔，按协议算的那几条不再算进来，免得同一件事减两次；已经有审核应付
+// 依着的照算——那是真要付的钱。
+const candidateOccurrencesSQL = candidateOccurrenceHead + notReplacedByManualFee + candidateOccurrenceTail
+
+const candidateOccurrenceHead = holderUnitsCTE + `
 SELECT occurrence.occurrence_ref,
        occurrence.validity_version,
        occurrence.occurred_at,
@@ -653,7 +659,9 @@ SELECT occurrence.occurrence_ref,
            AND mine.occurrence_ref = occurrence.occurrence_ref
            AND mine.validity_version = occurrence.validity_version
            AND (mine.object_ref = $2 OR mine.object_ref IN (SELECT unit_id FROM holder))
-   )
+   )`
+
+const notReplacedByManualFee = `
    AND NOT (
         EXISTS (
             SELECT 1
@@ -673,7 +681,9 @@ SELECT occurrence.occurrence_ref,
                AND cost.occurrence_id = occurrence.occurrence_ref
                AND cost.occurrence_version = occurrence.validity_version
         )
-   )
+   )`
+
+const candidateOccurrenceTail = `
  GROUP BY occurrence.occurrence_ref, occurrence.validity_version, occurrence.occurred_at`
 
 // 载有这一件的那几版发生项（$2、$3 两列成对）上的当前链头预期成本。

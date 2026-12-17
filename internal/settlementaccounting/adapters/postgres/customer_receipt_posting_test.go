@@ -344,12 +344,32 @@ func mustFundsHandler(
 		Balances:     postings,
 		Standings:    postings,
 		ClaimTargets: absentClaimTargets{},
+		Recoveries:   absentRecoveries{},
 		FactLocks:    applications,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return handler
+}
+
+// absentRecoveries 是没有一条核到追偿认可上的用例装的那一口：碰到即说明装错了。
+type absentRecoveries struct{}
+
+func (absentRecoveries) LockRecoveryAcknowledgement(context.Context, domain.TenantID, domain.SettlementTargetReference) error {
+	return errors.New("本用例没有追偿认可")
+}
+
+func (absentRecoveries) PayablesOwedToRecoveryCounterparty(
+	context.Context, domain.TenantID, domain.SettlementTargetReference, []domain.SettlementTargetReference,
+) (bool, error) {
+	return false, errors.New("本用例没有追偿认可")
+}
+
+func (absentRecoveries) HandOffRecoveryCollected(
+	context.Context, domain.TenantID, domain.SettlementTargetReference, string, time.Time,
+) error {
+	return errors.New("本用例没有追偿认可")
 }
 
 // absentClaimTargets 让本文件的客户收款用例碰不到两格金额本体：本文件只映射对账单与账户。

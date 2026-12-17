@@ -8,6 +8,7 @@ import type { SupplierAgreementListResponseBody, SupplierAgreementRecord } from 
 import { commercialStatusLabels, labelOf } from './presentation';
 import { signingEvidenceColumnText } from './signing-evidence';
 import { chargeConditionsText } from './charge-conditions';
+import { supplierLiabilityLines } from './supplier-liability-terms';
 import { purchasePlanPinText } from './purchase-plan-pin';
 import type { RowRefs } from './ref-links';
 import type { VersionFacts } from './version-groups';
@@ -45,6 +46,7 @@ export const supplierAgreementColumns: ListColumn<SupplierAgreementRow>[] = [
   // 收费发生条件决定货运完、海关放行时形成不形成供应商成本；没写的协议在这一格上就看得出来，不用等账务那边对不上再回头找。
   col('chargeConditions', '怎么收费'),
   col('agreementEffective', '有效期', true),
+  col('liability', '出了事怎么赔'),
 ];
 
 /** 详情抽屉「技术详情」里的行：版本壳的范围与区间、两处时间与协议适用范围。 */
@@ -97,6 +99,7 @@ function bodyValues(record: SupplierAgreementRecord, closedCards: ReadonlySet<st
       ? [record.purchasePlan, ...(record.additionalPurchasePlans ?? [])].map((plan) => purchasePlanPinText(plan, closedCards)).join('、')
       : missingNote,
     chargeConditions: chargeConditionsText(record.chargeConditions),
+    liability: supplierLiabilityLines(record.liability).join('；') || '没有约定',
     agreementScope: orMissing(record.agreementScope),
     agreementEffective: record.agreementEffectiveStartsAt
       ? versionPeriodText(record.agreementEffectiveStartsAt, record.agreementEffectiveEndsAt, record)

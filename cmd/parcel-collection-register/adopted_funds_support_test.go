@@ -127,6 +127,10 @@ func newSettlementFunds(t *testing.T, pool *pgxpool.Pool) settlementFunds {
 	if err != nil {
 		t.Fatalf("构造赔付与追偿认可目标口：%v", err)
 	}
+	recoveries, err := sapostgres.NewOutboxRecoveryHandoff(db, outboxStore)
+	if err != nil {
+		t.Fatalf("构造追偿收款交接口：%v", err)
+	}
 	handler, err := saapplication.NewMapExternalFundsHandler(saapplication.MapExternalFundsDeps{
 		Facts:        facts,
 		Mappings:     mappings,
@@ -138,6 +142,7 @@ func newSettlementFunds(t *testing.T, pool *pgxpool.Pool) settlementFunds {
 		Balances:     postings,
 		Standings:    postings,
 		ClaimTargets: claimTargets,
+		Recoveries:   recoveries,
 		FactLocks:    applications,
 	})
 	if err != nil {

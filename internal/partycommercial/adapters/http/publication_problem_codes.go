@@ -50,6 +50,8 @@ const (
 	ProblemCodeAmountCurrencyMismatch = "AMOUNT_CURRENCY_MISMATCH"
 	// ProblemCodeGoodsTermsWithoutBasis：不赔货值的行上写了比例、免赔、上限或币种。没有参数。
 	ProblemCodeGoodsTermsWithoutBasis = "GOODS_TERMS_WITHOUT_BASIS"
+	// ProblemCodeNoticeAfterClaim：预先通知的天数比正式提出索赔的还长。没有参数。
+	ProblemCodeNoticeAfterClaim = "NOTICE_AFTER_CLAIM"
 )
 
 // codedProblem 是带问题码与参数的原因：Error() 仍是原话，errors.Is / As 照常穿过它。

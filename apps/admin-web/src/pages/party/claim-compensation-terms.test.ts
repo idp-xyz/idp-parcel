@@ -33,7 +33,7 @@ test('一行念出来：先货值后运费，没写的项不说，明说不赔�
   );
   // 币种目录还没读回时金额照最小单位写；规则读口给数、赔付核定读口给整数串，两种同一句话。
   const capped = { basis: 'PROVEN_VALUE', ratioBasisPoints: 8000, currency: 'USD' };
-  const said = '全部类型：按客户证明的货值赔 80%，先减免赔 500 USD，每公斤最多 2,000 USD；不退运费';
+  const said = '全部类型：按凭据证明的货值赔 80%，先减免赔 500 USD，每公斤最多 2,000 USD；不退运费';
   equal(claimCompensationText({ ...capped, deductibleMinor: 500, kilogramCapMinor: 2000 }), said);
   equal(claimCompensationText({ ...capped, deductibleMinor: '500', kilogramCapMinor: '2000' }), said);
 });

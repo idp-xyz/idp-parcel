@@ -81,6 +81,11 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 				}
 			}
 		}
+		if liability, agreed := agreement.Liability(); agreed {
+			if err := insertSupplierLiability(ctx, executor, version, liability); err != nil {
+				return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement liability: %w", err)
+			}
+		}
 		return ports.SupplierAgreementSaved, nil
 	}
 
@@ -88,7 +93,7 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 	err = executor.QueryRow(ctx,
 		`SELECT supplier_party_id, legal_entity_ref, agreement_scope_ref, purchase_plan_ref,
 		        effective_starts_at, effective_ends_at, `+supplierAgreementChargeConditionsColumn("supplier_agreement")+`,
-		        additional_purchase_plan_refs
+		        additional_purchase_plan_refs, `+supplierLiabilityColumns("supplier_agreement")+`
 		   FROM party_commercial.supplier_agreement
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
 		version.Tenant().String(),
@@ -96,7 +101,8 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		version.ObjectID().String(),
 		version.Version().String(),
 	).Scan(&existing.supplier, &existing.legalEntity, &existing.scope, &existing.purchasePlan,
-		&existing.startsAt, &existing.endsAt, &existing.conditions, &existing.additionalPlans)
+		&existing.startsAt, &existing.endsAt, &existing.conditions, &existing.additionalPlans,
+		&existing.claimLimits, &existing.compensations)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement: 撞键后读不回既有行")
 	}
@@ -108,6 +114,11 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement: %w", err)
 	}
 	conditions, declared := agreement.ChargeConditions()
+	existingLiability, existingAgreed, err := supplierLiabilityFromColumns(existing.claimLimits, existing.compensations)
+	if err != nil {
+		return ports.SupplierAgreementSaveOutcomeInvalid, fmt.Errorf("save supplier agreement: %w", err)
+	}
+	liability, agreed := agreement.Liability()
 	if existing.supplier == agreement.Supplier().String() &&
 		existing.legalEntity == agreement.LegalEntity().String() &&
 		existing.scope == agreement.Scope().String() &&
@@ -116,7 +127,8 @@ func (repository *CommercialPublications) SaveSupplierAgreement(
 		sameOptionalTime(existing.endsAt, endsAt) &&
 		existingDeclared == declared &&
 		existingConditions.Equal(conditions) &&
-		slices.Equal(existing.additionalPlans, additionalPlans) {
+		slices.Equal(existing.additionalPlans, additionalPlans) &&
+		existingAgreed == agreed && existingLiability.Equal(liability) {
 		return ports.SupplierAgreementAlreadyRegistered, nil
 	}
 	return ports.SupplierAgreementContentConflict, nil
@@ -133,6 +145,9 @@ type scannedSupplierAgreement struct {
 	conditions []byte
 	// additionalPlans 是另约定的采购价卡（0057），按声明顺序；没约定是空数组。
 	additionalPlans []string
+	// claimLimits 与 compensations 是责任条款两张表（0063）聚合成的 JSON 数组，没有行是空数组。
+	claimLimits   []byte
+	compensations []byte
 }
 
 func planStrings(plans []domain.PricingPlanReference) []string {
@@ -240,6 +255,7 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreement(
 		        supplier_agreement.effective_starts_at, supplier_agreement.effective_ends_at,
 		        `+supplierAgreementChargeConditionsColumn("supplier_agreement")+`,
 		        supplier_agreement.additional_purchase_plan_refs,
+		        `+supplierLiabilityColumns("supplier_agreement")+`,
 		        `+versionClosureColumns+`
 		   FROM party_commercial.supplier_agreement
 		   `+versionClosureJoins("supplier_agreement")+`
@@ -250,7 +266,7 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreement(
 		agreement.ObjectID().String(),
 		agreement.Version().String(),
 	).Scan(append([]any{&row.supplier, &row.legalEntity, &row.scope, &row.purchasePlan, &row.startsAt, &row.endsAt, &row.conditions,
-		&row.additionalPlans}, closure.targets()...)...)
+		&row.additionalPlans, &row.claimLimits, &row.compensations}, closure.targets()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -325,6 +341,7 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 	var supplier, legalEntity, scope, purchasePlan *string
 	var startsAt, endsAt *time.Time
 	var additionalPlans []string
+	var claimLimits, compensations []byte
 	var closure scannedVersionClosure
 	err = querier.QueryRow(ctx,
 		`SELECT version.snapshot,
@@ -332,6 +349,7 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 		        content.purchase_plan_ref, content.effective_starts_at, content.effective_ends_at,
 		        `+supplierAgreementChargeConditionsColumn("content")+`,
 		        content.additional_purchase_plan_refs,
+		        `+supplierLiabilityColumns("content")+`,
 		        `+versionClosureColumns+`
 		   FROM party_commercial.commercial_version AS version
 		   LEFT JOIN party_commercial.supplier_agreement AS content
@@ -348,8 +366,8 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 		uint8(domain.SupplierAgreementObject),
 		agreement.String(),
 		version.String(),
-	).Scan(append([]any{&raw, &supplier, &legalEntity, &scope, &purchasePlan, &startsAt, &endsAt, &conditions, &additionalPlans},
-		closure.targets()...)...)
+	).Scan(append([]any{&raw, &supplier, &legalEntity, &scope, &purchasePlan, &startsAt, &endsAt, &conditions, &additionalPlans,
+		&claimLimits, &compensations}, closure.targets()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, nil
 	}
@@ -403,6 +421,8 @@ func (repository *SupplierAgreementContents) LoadSupplierAgreementVersion(
 		endsAt:          endsAt,
 		conditions:      conditions,
 		additionalPlans: additionalPlans,
+		claimLimits:     claimLimits,
+		compensations:   compensations,
 	})
 	if err != nil {
 		return none, fmt.Errorf("load supplier agreement version: %w", err)
@@ -516,6 +536,15 @@ func supplierAgreementFrom(version domain.CommercialVersion, row scannedSupplier
 	}
 	if declared {
 		if agreement, err = agreement.WithChargeConditions(conditions); err != nil {
+			return domain.SupplierAgreement{}, err
+		}
+	}
+	liability, agreed, err := supplierLiabilityFromColumns(row.claimLimits, row.compensations)
+	if err != nil {
+		return domain.SupplierAgreement{}, err
+	}
+	if agreed {
+		if agreement, err = agreement.WithLiability(liability); err != nil {
 			return domain.SupplierAgreement{}, err
 		}
 	}

@@ -12,11 +12,14 @@ import (
 // 收费发生条件一节（ADR-0209）改的是本册既有的文档形状，照 ADR-0014 换号：带这一节的文档写成 PCC-2，不带的仍是
 // PCC-1、逐字节不变。不换号会让只认 PCC-1 的构建把带条件的文档静默读成不带条件的正文——json 读不认识的键是
 // 丢掉，不是报错——再算一遍摘要对不上，却报不出是形状变了。另约定的采购价卡同理：带它的文档写成 PCC-4（收费发生
-// 条件在这一版里照旧可缺），不带的仍按上面两版写。
+// 条件在这一版里照旧可缺），不带的仍按上面两版写。责任条款再同理：带它的文档写成 PCC-5，更早的两节在这一版里照旧可缺。
 
 // supplierAdditionalPurchasePlanCanonicalizationVersion 是供应商协议一节里多出的另约定采购价卡。只有带这一键的协议文档
 // 写成这一版。
 const supplierAdditionalPurchasePlanCanonicalizationVersion = "PCC-4"
+
+// supplierLiabilityCanonicalizationVersion 是供应商协议一节里多出的责任条款。只有带这一节的协议文档写成这一版。
+const supplierLiabilityCanonicalizationVersion = "PCC-5"
 
 // SupplierAgreementBody 是供应商商业协议版本的正文，以领域值对象给出：就是 NewSupplierAgreement 收的那几项，
 // 只是不带拥有它的（已生效）版本——预览与录入发生在发布之前，那时没有已生效版本可挂。
@@ -33,12 +36,15 @@ type SupplierAgreementBody struct {
 	ChargeConditions *ChargeOccurrenceConditions
 	// AdditionalPurchasePlans 是 PurchasePlan 之外另约定的采购价卡，按声明顺序；空即只约定一张。
 	AdditionalPurchasePlans []PricingPlanReference
+	// Liability 是可缺的责任条款一节；nil 即这一版没约定。
+	Liability *SupplierLiability
 }
 
 func (body SupplierAgreementBody) valid() bool {
 	return body.Supplier.valid() && body.LegalEntity.valid() && body.Scope.valid() &&
 		body.PurchasePlan.valid() && body.Effective.valid() &&
 		(body.ChargeConditions == nil || body.ChargeConditions.valid()) &&
+		(body.Liability == nil || body.Liability.valid()) &&
 		distinctPurchasePlans(body.PurchasePlan, body.AdditionalPurchasePlans)
 }
 
@@ -58,10 +64,13 @@ func canonicalizeSupplierAgreement(content PublicationContent) (CanonicalPublica
 	})
 }
 
-// canonicalizationOfSupplierAgreement 答这份正文按哪一版形状写：另约定了采购价卡写 PCC-4，否则带收费发生条件写
-// PCC-2，再否则 PCC-1。按内容取最低能表达它的那一版，不按构建取最新的一版——后者会让 v1 那类不带条件的正文换一个
+// canonicalizationOfSupplierAgreement 答这份正文按哪一版形状写：约定了责任条款写 PCC-5，否则另约定了采购价卡写 PCC-4，
+// 否则带收费发生条件写 PCC-2，再否则 PCC-1。按内容取最低能表达它的那一版，不按构建取最新的一版——后者会让 v1 那类不带条件的正文换一个
 // 摘要，册上已存的串就再也对不上。
 func canonicalizationOfSupplierAgreement(body SupplierAgreementBody) string {
+	if body.Liability != nil {
+		return supplierLiabilityCanonicalizationVersion
+	}
 	if len(body.AdditionalPurchasePlans) > 0 {
 		return supplierAdditionalPurchasePlanCanonicalizationVersion
 	}
@@ -84,6 +93,24 @@ type canonicalSupplierAgreementBody struct {
 	ChargeConditions []canonicalChargeCondition `json:"chargeConditions,omitempty"`
 	// AdditionalPurchasePlans 是 PCC-4 多出的一键，按声明顺序；更早的两版文档里没有它。
 	AdditionalPurchasePlans []string `json:"additionalPurchasePlans,omitempty"`
+	// Liability 是 PCC-5 多出的一节；更早的各版文档里没有它。
+	Liability *canonicalSupplierLiability `json:"liability,omitempty"`
+}
+
+// canonicalSupplierLiability 镜像批文 liability：两张表各按索赔类型引用串的顺序排，管全部类型的那一行在最前；没写的表省略。
+type canonicalSupplierLiability struct {
+	ClaimLimits   []canonicalSupplierClaimLimit    `json:"claimLimits,omitempty"`
+	Compensations []canonicalClaimCompensationRule `json:"compensations,omitempty"`
+}
+
+// canonicalSupplierClaimLimit 是一行索赔期限；没约定要先通知时没有 noticeDays 键。
+type canonicalSupplierClaimLimit struct {
+	ClaimKind  string `json:"claimKind,omitempty"`
+	StartsFrom string `json:"startsFrom"`
+	NoticeDays int    `json:"noticeDays,omitempty"`
+	ClaimDays  int    `json:"claimDays"`
+	Calendar   string `json:"calendar"`
+	CountsWhen string `json:"countsWhen"`
 }
 
 // canonicalChargeCondition 镜像批文 chargeConditions 下的一条：charged 两值都写出——false 是一句声明（不计费），
@@ -117,7 +144,78 @@ func canonicalSupplierAgreementBodyOf(body SupplierAgreementBody) *canonicalSupp
 	for _, plan := range body.AdditionalPurchasePlans {
 		document.AdditionalPurchasePlans = append(document.AdditionalPurchasePlans, plan.String())
 	}
+	if body.Liability != nil {
+		document.Liability = canonicalSupplierLiabilityOf(*body.Liability)
+	}
 	return document
+}
+
+func canonicalSupplierLiabilityOf(liability SupplierLiability) *canonicalSupplierLiability {
+	document := &canonicalSupplierLiability{}
+	for _, limit := range liability.Limits() {
+		claimKind, _ := limit.ClaimKind()
+		terms := limit.Terms()
+		document.ClaimLimits = append(document.ClaimLimits, canonicalSupplierClaimLimit{
+			ClaimKind:  claimKind.String(),
+			StartsFrom: terms.Start.String(),
+			NoticeDays: terms.NoticeDays,
+			ClaimDays:  terms.ClaimDays,
+			Calendar:   terms.Calendar.String(),
+			CountsWhen: terms.CountsWhen.String(),
+		})
+	}
+	for _, rule := range liability.Compensations() {
+		document.Compensations = append(document.Compensations, canonicalClaimCompensationRuleOf(rule))
+	}
+	return document
+}
+
+func (document canonicalSupplierLiability) liability() (SupplierLiability, error) {
+	limits := make([]SupplierClaimLimit, 0, len(document.ClaimLimits))
+	for index, row := range document.ClaimLimits {
+		limit, err := SupplierClaimLimitOf(row.ClaimKind, row.StartsFrom, row.NoticeDays, row.ClaimDays, row.Calendar, row.CountsWhen)
+		if err != nil {
+			return SupplierLiability{}, fmt.Errorf("liability.claimLimits[%d]: %w", index, err)
+		}
+		limits = append(limits, limit)
+	}
+	compensations := make([]ClaimCompensationRule, 0, len(document.Compensations))
+	for index, row := range document.Compensations {
+		rule, err := row.rule()
+		if err != nil {
+			return SupplierLiability{}, fmt.Errorf("liability.compensations[%d]: %w", index, err)
+		}
+		compensations = append(compensations, rule)
+	}
+	return NewSupplierLiability(limits, compensations)
+}
+
+// SupplierClaimLimitOf 把一行期限的原词折成领域值；claimKind 为空即管全部类型。文档、批文与库里的行都从这一处折，同一行只有一种
+// 读法。
+func SupplierClaimLimitOf(claimKind, startsFrom string, noticeDays, claimDays int, calendar, countsWhen string) (SupplierClaimLimit, error) {
+	start, known := SupplierClaimStartNamed(startsFrom)
+	if !known {
+		return SupplierClaimLimit{}, fmt.Errorf("%w: startsFrom %q", ErrInvalidSupplierClaimLimit, startsFrom)
+	}
+	receipt, known := SupplierClaimReceiptNamed(countsWhen)
+	if !known {
+		return SupplierClaimLimit{}, fmt.Errorf("%w: countsWhen %q", ErrInvalidSupplierClaimLimit, countsWhen)
+	}
+	reference, err := NewBusinessCalendarReference(calendar)
+	if err != nil {
+		return SupplierClaimLimit{}, err
+	}
+	limit, err := NewSupplierClaimLimit(SupplierClaimLimitTerms{
+		Start: start, NoticeDays: noticeDays, ClaimDays: claimDays, Calendar: reference, CountsWhen: receipt,
+	})
+	if err != nil || claimKind == "" {
+		return limit, err
+	}
+	kind, err := NewClaimKindReference(claimKind)
+	if err != nil {
+		return SupplierClaimLimit{}, err
+	}
+	return limit.ForClaimKind(kind)
 }
 
 // body 把文档里的一节折回领域正文。每一格都过领域构造门：快照是数据，正文立不立得住仍由构造门说。
@@ -175,6 +273,13 @@ func (document canonicalSupplierAgreementBody) body() (SupplierAgreementBody, er
 	}
 	if !distinctPurchasePlans(body.PurchasePlan, body.AdditionalPurchasePlans) {
 		return SupplierAgreementBody{}, fmt.Errorf("%w: additionalPurchasePlans repeats a plan", ErrInvalidSupplierAgreement)
+	}
+	if document.Liability != nil {
+		liability, err := document.Liability.liability()
+		if err != nil {
+			return SupplierAgreementBody{}, err
+		}
+		body.Liability = &liability
 	}
 	return body, nil
 }

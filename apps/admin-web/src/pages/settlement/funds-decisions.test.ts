@@ -1,10 +1,10 @@
 import { test } from 'node:test';
-import { deepEqual, equal, throws } from 'node:assert/strict';
-import type { RefdataNames } from '../refdata-names';
+import { deepEqual, equal, match, throws } from 'node:assert/strict';
+import { emptyRefdataNames, setCurrentRefdataNames, type RefdataNames } from '../refdata-names';
 import { buildGuidedPayload, guidedFieldShown, guidedValuesAfterChange, suggestionsOf } from '../../components/guided-form/guided-forms';
 import type { AuditedPayableRecord, ExternalFundsFactRecord } from './api';
 import type { CompensationDecisionRecord } from './claim-compensation-api';
-import { fundsApplicationForm, fundsApplicationPayload, fundsDecisionTargets, fundsMappingForm, FundsAmountError, minorAmountOf } from './funds-decisions';
+import { fundsApplicationForm, fundsApplicationPayload, fundsDecisionTargets, fundsMappingForm, FundsAmountError, minorAmountOf, recoveryOptions } from './funds-decisions';
 
 const names = { currencyScales: new Map([['CNY', 2], ['JPY', 0]]) } as unknown as RefdataNames;
 
@@ -49,7 +49,7 @@ test('核销的映射清单取分配点到的那几条，金额换成最小单�
 
 test('付赔付的那笔钱从要付的几笔里挑，别的目标照旧手填', () => {
   const toPay = [{ compensation: 'COMP-1', reference: 'SYN-CLM-1', entryMinor: '5000', paidMinor: '1200', currency: 'CNY' }] as CompensationDecisionRecord[];
-  const form = fundsMappingForm([], [], toPay);
+  const form = fundsMappingForm([], [], { compensations: toPay });
   const picked = form.fields.find((field) => field.label === '付的是哪一笔赔付');
   deepEqual(picked?.options?.map((option) => option.value), ['COMP-1']);
   const payloadOf = (targetKind: string, targetRef: string) => {
@@ -71,7 +71,7 @@ test('付应付的那笔钱挂着审过的应付作候选，应付单号、账�
     { payable: 'PAY-1', documentNumber: 'SYN-AP-01', supplierBillNumber: 'SYN-INV-9', supplier: 'SYN-CARRIER', amount: '9900', currency: 'CNY' },
     { payable: 'PAY-2', supplier: 'SYN-CARRIER', amount: '100', currency: 'CNY' },
   ] as AuditedPayableRecord[];
-  const asked = fundsMappingForm([], [], [], payables).fields.filter((field) => field.path === 'targetRef' && guidedFieldShown(field, { targetKind: 'PAYABLE' }));
+  const asked = fundsMappingForm([], [], { payables }).fields.filter((field) => field.path === 'targetRef' && guidedFieldShown(field, { targetKind: 'PAYABLE' }));
   deepEqual(asked.map((field) => field.label), ['付的是哪一笔应付']);
   const suggested = suggestionsOf(asked[0], {});
   deepEqual(suggested.map((option) => option.value), ['PAY-1', 'PAY-2']);
@@ -128,4 +128,20 @@ test('核销一条分配：选了所凭的映射，目标类别与编号随它�
   // 一条映射都没有：照旧手填。
   const typed = fundsApplicationForm([]).fields.find((field) => field.path === 'allocations')?.rowFields ?? [];
   equal(typed.find((field) => field.path === 'targetKind')?.derive, undefined);
+});
+
+test('收追偿的那笔钱从还没收齐的几项里挑；还没认可的不列，一项都没有时手填', () => {
+  const matter = { matterId: 'REC-1', counterparty: 'SYN-CARRIER', kind: 'LOSS', parcel: 'SYN-PARCEL-1', amount: { currency: 'CNY', totalMinor: '9000' }, acceptedMinor: '5000', collectedMinor: '1200' };
+  const { acceptedMinor: _, ...unanswered } = matter;
+  setCurrentRefdataNames({ ...emptyRefdataNames, ...names });
+  const options = recoveryOptions([matter, { ...unanswered, matterId: 'REC-2' }], (party) => (party === 'SYN-CARRIER' ? '合成承运' : undefined));
+  setCurrentRefdataNames(emptyRefdataNames);
+  deepEqual(options.map((option) => option.value), ['REC-1']);
+  match(options[0].label, /^合成承运 · 丢失 · SYN-PARCEL-1 · 还差 38\.00/);
+  const asked = (recoveries: typeof options) =>
+    fundsMappingForm([], [], { recoveries })
+      .fields.filter((field) => field.path === 'targetRef' && guidedFieldShown(field, { targetKind: 'RECOVERY_ACKNOWLEDGEMENT' }))
+      .map((field) => field.label);
+  deepEqual(asked(options), ['收的是哪一项追偿']);
+  deepEqual(asked([]), ['目标编号']);
 });

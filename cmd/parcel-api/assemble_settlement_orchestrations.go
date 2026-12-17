@@ -38,7 +38,6 @@ type settlementOrchestrations struct {
 	// costAdjust 是承运商调整成本的登记与撤下；costAdjustments 是它的册，查看口读它。
 	costAdjust      *saapplication.SupplierCostAdjustmentHandler
 	costAdjustments *sapostgres.SupplierCostAdjustments
-	claims          *saapplication.SettleClaimAmountsHandler
 }
 
 // buildSettlementOrchestrations 装结算编排。issuer 是编号组件的取号编排（endpointSources.documentNumbers 那一套，接在同一个 db
@@ -148,26 +147,6 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: supplier bill handoff: %w", err)
 	}
-	receivables, err := sapostgres.NewRecoveryReceivables(db)
-	if err != nil {
-		return none, fmt.Errorf("parcel-api: recovery receivables: %w", err)
-	}
-	acknowledgements, err := sapostgres.NewRecoveryAcknowledgements(db)
-	if err != nil {
-		return none, fmt.Errorf("parcel-api: recovery acknowledgements: %w", err)
-	}
-	claimAdjustments, err := sapostgres.NewClaimAmountAdjustments(db)
-	if err != nil {
-		return none, fmt.Errorf("parcel-api: claim amount adjustments: %w", err)
-	}
-	grammars, err := sapostgres.NewAmountGrammars(db)
-	if err != nil {
-		return none, fmt.Errorf("parcel-api: amount grammars: %w", err)
-	}
-	claimHandoff, err := sapostgres.NewOutboxClaimSettlementHandoff(db, store, clock)
-	if err != nil {
-		return none, fmt.Errorf("parcel-api: claim settlement handoff: %w", err)
-	}
 	attributionForms, err := sapostgres.NewChargeAttributions(db)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: charge attributions: %w", err)
@@ -263,10 +242,6 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 			Allocations: allocations, Results: results, Rules: rules, Downstream: operatingHandoff, Clock: clock,
 		}),
 		supplier: supplier,
-		claims: saapplication.NewSettleClaimAmountsHandler(saapplication.SettleClaimAmountsDeps{
-			Receivables: receivables, Acknowledgements: acknowledgements,
-			Adjustments: claimAdjustments, Rules: catalogues, Grammar: grammars, Downstream: claimHandoff, Clock: clock,
-		}),
 	}, nil
 }
 

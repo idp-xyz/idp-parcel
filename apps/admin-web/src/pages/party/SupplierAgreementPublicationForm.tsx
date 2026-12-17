@@ -21,6 +21,9 @@ import {
 } from './charge-conditions';
 import { ScopePicker } from './ScopePicker';
 import { WallTimeField, legalEntityPickerOptions, supplierPickerOptions } from './party-registration-fields';
+import { SupplierLiabilityFields } from './SupplierLiabilityFields';
+import { supplierLiabilityPaths } from './supplier-liability-form';
+import { useRefdataNames } from '../use-refdata-names';
 import { planUsersOf, purchasePlanNote, purchasePlanOptionsOf, type PlanUsers } from './purchase-plan-pin';
 import { useCommercialNameDirectory } from './RefLink';
 import {
@@ -42,7 +45,7 @@ const loadPriceCards = () => listPriceCards({ pageSize: 200 });
 /**
  * 供应商协议版本的逐字段表单（票 admin-write-faces/11；ADR-0101 决定八逐册裁形）。
  *
- * **为什么是逐字段表单**：低频、运营配置员操作、正文六格无子表——决定一判据（登记频次 × 操作者角色 × 载荷结构）
+ * **为什么是逐字段表单**：低频、运营配置员操作、正文几格加几张短表——决定一判据（登记频次 × 操作者角色 × 载荷结构）
  * 的直接读数；本册正文不是矩阵，模板导入（决定二）只针对上百格的价卡。五步（预览摘要 → 存为待批准 → 批准 → 发布）由公共半边 PublicationDraftFlow 走，
  * 本组件只摆格，草稿 → 载荷在 supplier-agreement-form.ts。
  *
@@ -67,6 +70,8 @@ export interface SupplierAgreementPublicationFormProps {
 export function SupplierAgreementPublicationForm({ onPublished, start, initialSupplier = '' }: SupplierAgreementPublicationFormProps) {
   const [draft, setDraft] = useState<SupplierAgreementDraft>(start?.draft ?? { ...emptySupplierAgreementDraft(), supplier: initialSupplier });
   const patch = (change: Partial<SupplierAgreementDraft>) => setDraft((current) => ({ ...current, ...change }));
+  // 责任条款的金额照币种的小数位换算；目录读回来时重画一次。
+  useRefdataNames();
   // 时刻按操作者的显示时区填、送出 UTC（票 party-commercial-uiux/10），与登记表单同一条换算。
   const timeZone = currentDisplayTimeZone();
   // 这个对象已有哪些版本（票 party-commercial-uiux/15）：读不到就不提示，不报错。
@@ -80,7 +85,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start, initialSu
       title="发布供应商协议版本"
       assemblePayload={() => supplierAgreementPayloadOf(draft, timeZone)}
       localProblems={supplierAgreementLocalProblems(draft, timeZone)}
-      fieldPaths={[...supplierAgreementFieldPaths, ...additionalPurchasePlanPaths(draft), ...chargeConditionPaths(draft.chargeConditions)]}
+      fieldPaths={[...supplierAgreementFieldPaths, ...additionalPurchasePlanPaths(draft), ...chargeConditionPaths(draft.chargeConditions), ...supplierLiabilityPaths(draft.liability)]}
       onPublished={onPublished}
       prefilledFrom={start?.from}
       prefilledCaution={start?.caution}
@@ -177,6 +182,7 @@ export function SupplierAgreementPublicationForm({ onPublished, start, initialSu
 
           <PurchasePlanFields draft={draft} patch={patch} problems={problems} locked={locked} users={planUsers} />
           <ChargeConditionFields draft={draft} patch={patch} problems={problems} locked={locked} />
+          <SupplierLiabilityFields liability={draft.liability} problems={problems} locked={locked} onChange={(liability) => patch({ liability })} />
         </div>
       )}
     </PublicationDraftFlow>

@@ -37,16 +37,6 @@ type SupplierPayableAccountRegister interface {
 	) (CatalogueRegistrationEffect, error)
 }
 
-// ClaimAmountRuleRegister 是索赔金额规则册的写口。读口是 ClaimAmountRuleView。
-type ClaimAmountRuleRegister interface {
-	SaveClaimAmountRule(
-		ctx context.Context,
-		tenant domain.TenantID,
-		registration domain.ClaimAmountRuleRegistration,
-		at time.Time,
-	) (CatalogueRegistrationEffect, error)
-}
-
 // ChargeConfirmationFactRegister 是确认事实册的写口。读口是 ConfirmedChargeFactsView。
 type ChargeConfirmationFactRegister interface {
 	SaveChargeConfirmationFacts(

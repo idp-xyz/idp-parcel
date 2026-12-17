@@ -1085,49 +1085,6 @@ type LiabilityHandoff interface {
 	HandOffLiability(ctx context.Context, intent LiabilityHandoffIntent) error
 }
 
-type RecoverySaveOutcome uint8
-
-const (
-	RecoverySaveOutcomeInvalid RecoverySaveOutcome = iota
-	RecoverySaved
-	RecoveryAlreadyRecorded
-)
-
-// RecoveryStore 保存追偿事项与动作记录。租户是最高数据隔离边界（ADR-0003），跨越它
-// 必须在签名上看得见。FindCurrent 按（案件+相对方+范围）承担事项幂等；动作是只增
-// 记录，CountActions 按（事项+动作种类）计数供 attempt 递增——预先通知与正式主张
-// 各有各的尝试序列，合并计数会让一类动作吃掉另一类的次序。
-//
-// Save 的写入代数同 ADR-0031：首发撞（案件+相对方+范围）唯一约束交回 AlreadyRecorded
-// （事务保持可用，编排读回赢家）；零行命中即已有，不是错误。
-type RecoveryStore interface {
-	FindByID(
-		ctx context.Context,
-		tenant domain.TenantID,
-		id domain.RecoveryMatterID,
-	) (domain.RecoveryMatter, bool, error)
-	FindCurrent(
-		ctx context.Context,
-		tenant domain.TenantID,
-		caseID domain.CaseID,
-		counterparty domain.CounterpartyReference,
-		scope domain.RequestScopeReference,
-	) (domain.RecoveryMatter, bool, error)
-	Save(ctx context.Context, tenant domain.TenantID, matter domain.RecoveryMatter) (RecoverySaveOutcome, error)
-	CountActions(
-		ctx context.Context,
-		tenant domain.TenantID,
-		matter domain.RecoveryMatterID,
-		kind domain.RecoveryActionKind,
-	) (int, error)
-	AppendAction(ctx context.Context, tenant domain.TenantID, action domain.RecoveryAction) error
-}
-
-// RecoveryIdentityFactory 签发追偿事项标识。与其余身份工厂分开，理由相同。
-type RecoveryIdentityFactory interface {
-	NextRecoveryMatterID(ctx context.Context) (domain.RecoveryMatterID, error)
-}
-
 // CatalogRegistrationOutcome 是一次目录登记的写入结果。三格照 ADR-0031 的写入代数：
 // 撞既有行是业务答案不是错误，交回`已登记`让编排如实答复，不捕 23505——那会把整个
 // 事务打进中止态，而登记口常与同一批别的目录写入共事务。

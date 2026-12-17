@@ -92,7 +92,7 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("结算读口册", err)
 	}
-	catalogueHandler, err := application.NewRegisterSettlementCatalogueHandler(catalogues, catalogues, catalogues, catalogues, clock)
+	catalogueHandler, err := application.NewRegisterSettlementCatalogueHandler(catalogues, catalogues, catalogues, clock)
 	if err != nil {
 		return fail("结算读口登记", err)
 	}

@@ -171,9 +171,10 @@ type CompensationWeight struct {
 	Source    CompensationWeightSource
 }
 
-// FreightCharge 是这件包裹名下一笔客户费用，金额已减去既有调整。
+// FreightCharge 是这件包裹名下一笔费用，金额已减去既有调整。赔客户时是向客户收的费用，向供应商追时是供应商向我们收的成本。
 type FreightCharge struct {
-	Charge CustomerChargeID
+	// Charge 指名是哪一笔：客户费用的标识，或供应商成本的来源。
+	Charge string
 	// FeeItem 只给人看：退的是哪一种费用，由核定的人过目，计算不按它分。
 	FeeItem     FeeItemReference
 	Currency    string
@@ -333,11 +334,16 @@ func (computation *CompensationComputation) computeFreight(terms CompensationTer
 		case charge.SharedCount > 1:
 			computation.Blocks = append(computation.Blocks, CompensationFreightShared)
 			return
-		case !charge.Confirmed || charge.Currency != input.AccountCurrency:
+		case !charge.Confirmed:
 			computation.Blocks = append(computation.Blocks, CompensationFreightUnconfirmed)
 			return
 		}
-		total += charge.NetMinor
+		net, ok := input.Exchange.convert(CompensationMoney{Currency: charge.Currency, AmountMinor: charge.NetMinor}, input.AccountCurrency)
+		if !ok {
+			computation.Blocks = append(computation.Blocks, CompensationRateMissing)
+			return
+		}
+		total += net.AmountMinor
 	}
 	refund, ok := shareOf(total, terms.FreightRefundBasisPoints)
 	if !ok {

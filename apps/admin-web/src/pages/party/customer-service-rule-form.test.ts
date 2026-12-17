@@ -2,10 +2,8 @@ import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { CustomerServiceRuleRecord } from './api';
 import {
-  claimCompensationPayloadOf,
   customerServiceRuleDraftFromRecord,
   emptyClaimDeadlineDraft,
-  emptyClaimCompensationDraft,
   emptyMinimumMaterialsDraft,
   emptyServiceRuleDraft,
   serviceRuleCodesOf,
@@ -24,9 +22,9 @@ import {
   withMinimumMaterialsRowAdded,
   withMinimumMaterialsRowPatched,
   withMinimumMaterialsRowRemoved,
-  type ClaimCompensationDraft,
   type ServiceRuleDraft,
 } from './customer-service-rule-form';
+import { claimCompensationPayloadOf, emptyClaimCompensationDraft, type ClaimCompensationDraft } from './claim-compensation-form';
 
 // 票 admin-write-faces/18：客户服务规则逐字段表单的纯逻辑。钉的是「草稿 → 载荷」这一步与它对公共半边
 // （publication-draft-flow）的两个承诺：载荷形状逐格镜像 Go 的 CommercialPublicationPayload.customerServiceRule

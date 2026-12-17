@@ -109,7 +109,7 @@ func (payload ClaimDeadlineRulePayload) rule(problems *PublicationPayloadProblem
 	}
 	startEvent := requireField(problems, field+".startEvent", domain.NewDeadlineStartEventReference, payload.StartEvent)
 	if payload.Days <= 0 {
-		problems.add(field+".days", coded(ProblemCodeDaysNotPositive, map[string]string{"value": strconv.Itoa(payload.Days)}, fmt.Errorf("时长须为正整数天，收到 %d", payload.Days)))
+		problems.add(field+".days", daysNotPositive(payload.Days))
 	}
 	calendar := requireField(problems, field+".calendar", namedBusinessCalendar, payload.Calendar)
 	if len(problems.Problems) != before {

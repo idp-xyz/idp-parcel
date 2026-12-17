@@ -221,6 +221,10 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造赔付与追偿认可目标口：%w", err)
 	}
+	recoveries, err := sapostgres.NewOutboxRecoveryHandoff(db, outboxStore)
+	if err != nil {
+		return none, fmt.Errorf("构造追偿收款交接口：%w", err)
+	}
 	positionRaised, err := sapostgres.NewOutboxOperationalPositionRaisedHandoff(db, outboxStore, systemClock{})
 	if err != nil {
 		return none, fmt.Errorf("构造运营余额上调交接：%w", err)
@@ -238,6 +242,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 		// 余额或信用状况上调时同事务交信，与在线登记口同一只：从这里映射的钱一样要叫醒停在`余额未登记`上的委托。
 		PositionRaised: positionRaised,
 		ClaimTargets:   claimTargets,
+		Recoveries:     recoveries,
 		FactLocks:      applications,
 	})
 	if err != nil {
@@ -272,7 +277,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 		return none, fmt.Errorf("构造结算读口登记册：%w", err)
 	}
 	catalogueHandler, err := application.NewRegisterSettlementCatalogueHandler(
-		catalogues, catalogues, catalogues, catalogues, systemClock{})
+		catalogues, catalogues, catalogues, systemClock{})
 	if err != nil {
 		return none, fmt.Errorf("构造结算读口登记：%w", err)
 	}

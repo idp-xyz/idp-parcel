@@ -111,7 +111,7 @@ func From(computation domain.CompensationComputation) Computation {
 	}
 	for _, charge := range computation.Freight {
 		document.Freight = append(document.Freight, Freight{
-			Charge: charge.Charge.String(), FeeItem: charge.FeeItem.String(), Currency: charge.Currency, NetMinor: charge.NetMinor,
+			Charge: charge.Charge, FeeItem: charge.FeeItem.String(), Currency: charge.Currency, NetMinor: charge.NetMinor,
 			Confirmed: charge.Confirmed, SharedWith: charge.SharedCount,
 		})
 	}
@@ -168,16 +168,16 @@ func Unmarshal(raw []byte) (domain.CompensationComputation, error) {
 		computation.Rates = append(computation.Rates, domain.CompensationRate(rate))
 	}
 	for _, charge := range document.Freight {
-		id, err := domain.NewCustomerChargeID(charge.Charge)
-		if err != nil {
-			return domain.CompensationComputation{}, fmt.Errorf("claim compensation computation: %w", err)
-		}
-		feeItem, err := domain.NewFeeItemReference(charge.FeeItem)
-		if err != nil {
-			return domain.CompensationComputation{}, fmt.Errorf("claim compensation computation: %w", err)
+		var feeItem domain.FeeItemReference
+		// 供应商成本可能没说是哪一种费用。
+		if charge.FeeItem != "" {
+			var err error
+			if feeItem, err = domain.NewFeeItemReference(charge.FeeItem); err != nil {
+				return domain.CompensationComputation{}, fmt.Errorf("claim compensation computation: %w", err)
+			}
 		}
 		computation.Freight = append(computation.Freight, domain.FreightCharge{
-			Charge: id, FeeItem: feeItem, Currency: charge.Currency, NetMinor: charge.NetMinor, Confirmed: charge.Confirmed, SharedCount: charge.SharedWith,
+			Charge: charge.Charge, FeeItem: feeItem, Currency: charge.Currency, NetMinor: charge.NetMinor, Confirmed: charge.Confirmed, SharedCount: charge.SharedWith,
 		})
 	}
 	if document.GoodsMinor != nil {

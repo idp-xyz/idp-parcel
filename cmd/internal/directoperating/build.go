@@ -22,6 +22,28 @@ import (
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 )
 
+// ParcelFacts 装「哪几次服务、哪几笔成本载有这件包裹」的读口，认得出集包单元里装了谁。经营结果与追偿读的是同一只：同一件包裹由谁承运，
+// 两处不能答得不一样。
+func ParcelFacts(db *bentopg.DB) (*sapostgres.ParcelDirectFacts, error) {
+	facts, err := sapostgres.NewParcelDirectFacts(db)
+	if err != nil {
+		return nil, fmt.Errorf("direct operating facts: %w", err)
+	}
+	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
+	if err != nil {
+		return nil, fmt.Errorf("direct operating consolidation memberships: %w", err)
+	}
+	identities, err := nopostgres.NewIntakeIdentities(db)
+	if err != nil {
+		return nil, fmt.Errorf("direct operating intake identities: %w", err)
+	}
+	units, err := sanodeoperations.NewUnitParcels(memberships, identities)
+	if err != nil {
+		return nil, fmt.Errorf("direct operating unit parcels: %w", err)
+	}
+	return facts.WithUnits(units), nil
+}
+
 // Build 在 db 上装一只直接成本毛利派生编排。outboxStore 给经营结果与分摊结果的交接信封用；时钟由各进程交入。
 func Build(db *bentopg.DB, outboxStore *outbox.Store, clock saports.Clock) (*saapplication.DeriveDirectOperatingResultsHandler, error) {
 	fail := func(what string, err error) (*saapplication.DeriveDirectOperatingResultsHandler, error) {
@@ -31,23 +53,10 @@ func Build(db *bentopg.DB, outboxStore *outbox.Store, clock saports.Clock) (*saa
 	if err != nil {
 		return fail("basis adoptions", err)
 	}
-	facts, err := sapostgres.NewParcelDirectFacts(db)
+	facts, err := ParcelFacts(db)
 	if err != nil {
-		return fail("facts", err)
+		return nil, err
 	}
-	memberships, err := nopostgres.NewConsolidationMembershipsAt(db)
-	if err != nil {
-		return fail("consolidation memberships", err)
-	}
-	identities, err := nopostgres.NewIntakeIdentities(db)
-	if err != nil {
-		return fail("intake identities", err)
-	}
-	units, err := sanodeoperations.NewUnitParcels(memberships, identities)
-	if err != nil {
-		return fail("unit parcels", err)
-	}
-	facts.WithUnits(units)
 	dispositions, err := sapostgres.NewDirectOperatingDispositions(db)
 	if err != nil {
 		return fail("dispositions", err)

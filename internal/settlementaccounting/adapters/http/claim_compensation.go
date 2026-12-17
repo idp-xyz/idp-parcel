@@ -176,10 +176,7 @@ func claimCompensationStandingBodyOf(claim domain.CompensatedClaim, standing app
 	for _, decision := range standing.Decisions {
 		body.Decisions = append(body.Decisions, claimCompensationBodyOf(decision))
 	}
-	if standing.DeclaredValue.Currency != "" {
-		declared := compensationjson.Money(standing.DeclaredValue)
-		body.DeclaredValue = &declared
-	}
+	body.DeclaredValue = moneyOrNil(standing.DeclaredValue)
 	if standing.Hold == "" {
 		body.Account = &compensationAccountBody{
 			LegalEntity: standing.Scope.LegalEntity().String(), Account: standing.Scope.Account().String(), Currency: standing.Scope.Currency().String(),
@@ -239,17 +236,24 @@ func compensationQueryFrom(conditions url.Values) (application.CompensationQuery
 	if err != nil {
 		return application.CompensationQuery{}, err
 	}
-	query := application.CompensationQuery{Claim: claim}
-	currency, minor := strings.TrimSpace(conditions.Get("lossCurrency")), strings.TrimSpace(conditions.Get("lossMinor"))
-	if currency == "" && minor == "" {
-		return query, nil
-	}
-	amount, err := minorFromWord("lossMinor", minor)
+	loss, err := enteredLossFrom(conditions)
 	if err != nil {
 		return application.CompensationQuery{}, err
 	}
-	query.Loss = &domain.CompensationMoney{Currency: currency, AmountMinor: amount}
-	return query, nil
+	return application.CompensationQuery{Claim: claim, Loss: loss}, nil
+}
+
+// enteredLossFrom 取核定的人填的货损；两格都没给就是没填。
+func enteredLossFrom(conditions url.Values) (*domain.CompensationMoney, error) {
+	currency, minor := strings.TrimSpace(conditions.Get("lossCurrency")), strings.TrimSpace(conditions.Get("lossMinor"))
+	if currency == "" && minor == "" {
+		return nil, nil
+	}
+	amount, err := minorFromWord("lossMinor", minor)
+	if err != nil {
+		return nil, err
+	}
+	return &domain.CompensationMoney{Currency: currency, AmountMinor: amount}, nil
 }
 
 type claimCompensationDecisionResponse struct {

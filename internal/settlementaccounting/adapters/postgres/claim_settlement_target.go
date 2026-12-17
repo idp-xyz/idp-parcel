@@ -28,7 +28,8 @@ func NewClaimSettlementTargets(db *bentopg.DB) (*ClaimSettlementTargets, error) 
 var _ ports.ClaimSettlementTargets = (*ClaimSettlementTargets)(nil)
 
 // claimTargetRowQuery 交回读那一条金额本体的语句：客户赔付取一次核定里要付出去的那一笔（另付的、没被改定取代的；记进对账单
-// 的随对账单结，不单独付款），追偿认可取认可金额——应追偿金额不是这一格的目标（domain.TargetRecoveryAcknowledgement 头注）。
+// 的随对账单结，不单独付款），追偿认可取认可金额，对方收回了认可的不算在册——应追偿金额不是这一格的目标
+// （domain.TargetRecoveryAcknowledgement 头注）。
 // 键都带租户：他租户的行与不存在同样读不到。
 func claimTargetRowQuery(kind domain.SettlementTargetKind) (string, error) {
 	switch kind {
@@ -43,7 +44,8 @@ func claimTargetRowQuery(kind domain.SettlementTargetKind) (string, error) {
 		return `SELECT currency, acknowledged_minor
 		          FROM settlement_accounting.recovery_acknowledgement
 		         WHERE tenant_id = $1
-		           AND acknowledgement_id = $2`, nil
+		           AND acknowledgement_id = $2
+		           AND acknowledged_minor > 0`, nil
 	default:
 		return "", fmt.Errorf("settlement target kind %q does not point at a claim amount", kind)
 	}
@@ -103,18 +105,7 @@ func (repository *ClaimSettlementTargets) LockClaimTarget(
 
 	var applied int64
 	err = executor.QueryRow(ctx,
-		`SELECT COALESCE(SUM(
-		            CASE elem->>'direction'
-		                WHEN 'DEBIT' THEN (elem->>'amountMinor')::bigint
-		                WHEN 'CREDIT' THEN -(elem->>'amountMinor')::bigint
-		                ELSE 0
-		            END), 0)
-		   FROM settlement_accounting.settlement_application AS app
-		  CROSS JOIN LATERAL jsonb_array_elements(app.allocations) AS elem
-		  WHERE app.tenant_id = $1
-		    AND app.reversal_basis IS NULL
-		    AND elem->>'targetKind' = $2
-		    AND elem->>'target' = $3`,
+		`SELECT `+appliedToClaimTargetSQL("$1", "$2", "$3"),
 		tenant.String(), key.Kind.String(), key.Target.String(),
 	).Scan(&applied)
 	if err != nil {
@@ -125,9 +116,22 @@ func (repository *ClaimSettlementTargets) LockClaimTarget(
 	if err != nil {
 		return domain.ClaimTargetStanding{}, false, fmt.Errorf("lock claim target: %w", err)
 	}
-	standing, err := domain.NewClaimTargetStanding(currency, amount, applied)
+	standing, err := domain.NewClaimTargetStanding(key.Kind, currency, amount, applied)
 	if err != nil {
 		return domain.ClaimTargetStanding{}, false, fmt.Errorf("lock claim target: %w", err)
 	}
 	return standing, true, nil
+}
+
+// appliedToClaimTargetSQL 求指向一条金额本体、没撤销的核销合计；三个参数是租户、哪一格、哪一条的 SQL 表达式。两个方向都算作核到
+// 它身上：付给客户的赔付、对方汇来的追偿款记借方，从付给供应商的款里扣下的追偿款记贷方，都让这一条少一截没结的。
+func appliedToClaimTargetSQL(tenant, kind, target string) string {
+	return `COALESCE((
+	    SELECT SUM((elem->>'amountMinor')::bigint)
+	      FROM settlement_accounting.settlement_application AS app
+	     CROSS JOIN LATERAL jsonb_array_elements(app.allocations) AS elem
+	     WHERE app.tenant_id = ` + tenant + `
+	       AND app.reversal_basis IS NULL
+	       AND elem->>'targetKind' = ` + kind + `
+	       AND elem->>'target' = ` + target + `), 0)::bigint`
 }

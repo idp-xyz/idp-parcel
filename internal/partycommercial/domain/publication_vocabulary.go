@@ -81,6 +81,14 @@ func PublicationVocabulary(kind CommercialObjectKind) ([]VocabularySet, error) {
 			{Name: "kind", Codes: closedCodes(ClaimDeadlineKind.valid, ClaimDeadlineKind.String)},
 			{Name: "basis", Codes: closedCodes(ClaimCompensationBasis.valid, ClaimCompensationBasis.String)},
 		}, nil
+	case SupplierAgreementObject:
+		// supplierAgreement.liability 里的三个封闭集：claimLimits[].startsFrom（从哪天数起）、claimLimits[].countsWhen（做到哪
+		// 一步算提出）、compensations[].basis（与客户服务规则同一集）。
+		return []VocabularySet{
+			{Name: "startsFrom", Codes: closedCodes(SupplierClaimStart.valid, SupplierClaimStart.String)},
+			{Name: "countsWhen", Codes: closedCodes(SupplierClaimReceipt.valid, SupplierClaimReceipt.String)},
+			{Name: "basis", Codes: closedCodes(ClaimCompensationBasis.valid, ClaimCompensationBasis.String)},
+		}, nil
 	case CreditPolicyObject:
 		// ADR-0129：creditPolicy.ratioBase 是本册正文里唯一的封闭集（比例额度的基数）。责任法人、权限等级与费用类型
 		// 都是开放引用；额度两格是数值。「未声明」是重建门读回存量的读法，不是一行能选的取值，valid 不收它。

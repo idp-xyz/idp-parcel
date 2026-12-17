@@ -2,7 +2,8 @@ import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
-import { claimsAtStageHash, compensationsAtHash, progressAwaitingPayment, progressToPay } from '../visibility/claims-address';
+import { claimsAtStageHash, compensationsAtHash, progressAwaitingPayment, progressToPay, recoveriesAtHash } from '../visibility/claims-address';
+import type { RecoveryStageCode } from '../visibility/recovery-stages';
 import {
   abandonedDeliveryTally,
   acceptanceReviewTally,
@@ -28,6 +29,7 @@ import {
   proposalToConfirmTally,
   publicationDraftTally,
   readingOf,
+  recoveryTally,
   rerouteSuggestionTally,
   segmentAwaitingClosureTally,
   stalledAcceptanceTally,
@@ -84,6 +86,12 @@ const openDrafts = () =>
 const claimsAt = async (stage: ClaimStageCode) => {
   const api = await import('../visibility/case-api');
   return api.listClaimsRecoveryRecords(api.claimsRecoveryConditions('claim-item', { sort: 'submittedAt', filters: { stage: [stage] } }));
+};
+
+const recoveriesAt = async (stage: RecoveryStageCode) => {
+  const api = await import('../visibility/case-api');
+  const answer = await api.listClaimsRecoveryRecords(api.claimsRecoveryConditions('recovery-matter', { sort: 'stageSince', filters: { stage: [stage] } }));
+  return readingOf(answer, recoveryTally);
 };
 
 const pendingBy = (sort: string) => ({ sort, filters: { state: ['PENDING'] } }) as const;
@@ -242,6 +250,51 @@ export const workQueues: readonly WorkQueueSpec[] = [
       const { listClaimCompensations } = await import('../settlement/claim-compensation-api');
       return readingOf(await listClaimCompensations({ sort: 'decidedAt', filters: { progress: progressAwaitingPayment } }), compensationToPayTally);
     },
+  },
+  {
+    key: 'recoveries-to-value',
+    page: 'claims-recovery',
+    part: '待定追偿金额',
+    hash: recoveriesAtHash('AMOUNT_PENDING'),
+    waiting: '要向供应商或责任方追，等核定该要多少',
+    decisions: ['RECOVERY_AMOUNT'],
+    load: () => recoveriesAt('AMOUNT_PENDING'),
+  },
+  {
+    key: 'recoveries-to-claim',
+    page: 'claims-recovery',
+    part: '追偿待提出',
+    hash: recoveriesAtHash('TO_CLAIM'),
+    waiting: '该要多少已经定了，等赶在期限前向对方提出',
+    decisions: ['RECOVERY_HANDLING'],
+    load: () => recoveriesAt('TO_CLAIM'),
+  },
+  {
+    key: 'recoveries-materials-wanted',
+    page: 'claims-recovery',
+    part: '追偿要补材料',
+    hash: recoveriesAtHash('MATERIALS_WANTED'),
+    waiting: '对方要补材料，补齐了才往下审',
+    decisions: ['RECOVERY_HANDLING'],
+    load: () => recoveriesAt('MATERIALS_WANTED'),
+  },
+  {
+    key: 'recoveries-refused',
+    page: 'claims-recovery',
+    part: '追偿被拒',
+    hash: recoveriesAtHash('REFUSED'),
+    waiting: '对方拒赔，等定再提一次还是不追了',
+    decisions: ['RECOVERY_HANDLING', 'RECOVERY_CLOSURE'],
+    load: () => recoveriesAt('REFUSED'),
+  },
+  {
+    key: 'recoveries-to-collect',
+    page: 'claims-recovery',
+    part: '追偿待收款',
+    hash: recoveriesAtHash('AWAITING_PAYMENT'),
+    waiting: '对方认可了，等收到钱或从应付里扣下、再核销',
+    decisions: ['FUNDS_MAPPING', 'FUNDS_APPLICATION'],
+    load: () => recoveriesAt('AWAITING_PAYMENT'),
   },
   {
     key: 'reconciliation',

@@ -42,6 +42,19 @@ export function compensationHoldText(hold: string): string | null {
 
 // ---- 怎么算出来的 ----
 
+/** 同一张计算单说给两处听：赔客户时照的是客户服务规则、退的是向客户收的费用；向供应商追偿时照的是它的协议、退的是它收的费用。 */
+export interface ComputationVoice {
+  rule: string;
+  charged: string;
+  noCharges: string;
+}
+
+export const customerVoice: ComputationVoice = {
+  rule: '客户下单时适用的规则',
+  charged: '已向客户收的费用',
+  noCharges: '这件包裹没有向客户收过费用',
+};
+
 /** 走一步写一行：这一步叫什么、得出多少、凭什么。 */
 export interface CompensationStep {
   label: string;
@@ -99,34 +112,37 @@ function noteOf(note: string | undefined): { note?: string } {
   return note === undefined ? {} : { note };
 }
 
-function chargedSteps(freight: readonly CompensationFreightRecord[]): CompensationStep[] {
+function chargedSteps(freight: readonly CompensationFreightRecord[], voice: ComputationVoice = customerVoice): CompensationStep[] {
   return freight.map((charge) => {
     const standing = !charge.confirmed ? '，还没有确认' : (charge.sharedWith ?? 1) > 1 ? `，${charge.sharedWith} 件共担` : '';
-    return { label: '已向客户收的费用', value: formatMoney(charge.netMinor, charge.currency), note: `${feeItemLabel(charge.feeItem)}${standing}` };
+    return { label: voice.charged, value: formatMoney(charge.netMinor, charge.currency), note: `${feeItemLabel(charge.feeItem)}${standing}` };
   });
 }
 
-/** 没有规则可照、金额全由人填时，把手边有的数摆出来：下单时申报的货值，和这件包裹已经向客户收的费用。 */
-export function referenceSteps(standing: Pick<CompensationStandingRecord, 'computation' | 'declaredValue'>): CompensationStep[] {
+/** 没有规则可照、金额全由人填时，把手边有的数摆出来：下单时申报的货值，和为这件包裹已经收的费用。 */
+export function referenceSteps(
+  standing: Pick<CompensationStandingRecord, 'computation' | 'declaredValue'>,
+  voice: ComputationVoice = customerVoice,
+): CompensationStep[] {
   const { computation, declaredValue } = standing;
   if (!computation || computation.terms) return [];
   return [
     ...(declaredValue ? [{ label: '下单时申报的货值', value: formatMoney(declaredValue.amountMinor, declaredValue.currency) }] : []),
-    ...chargedSteps(computation.freight),
+    ...chargedSteps(computation.freight, voice),
   ];
 }
 
-/** 运费退多少：先说这件包裹向客户收了哪几笔，再说退几成。规则不退运费时没有这一段。 */
-export function freightSteps(computation: CompensationComputationRecord): CompensationStep[] {
+/** 运费退多少：先说这件包裹收了哪几笔，再说退几成。规则不退运费时没有这一段。 */
+export function freightSteps(computation: CompensationComputationRecord, voice: ComputationVoice = customerVoice): CompensationStep[] {
   const refund = computation.terms?.freightRefundBasisPoints ?? 0;
   if (refund === 0) return [];
   const { freight } = computation;
-  const steps = chargedSteps(freight);
+  const steps = chargedSteps(freight, voice);
   if (computation.freightMinor !== null) {
     steps.push({
       label: `运费退 ${percentText(refund)}`,
       value: formatMoney(computation.freightMinor, computation.currency),
-      ...(freight.length === 0 ? { note: '这件包裹没有向客户收过费用' } : {}),
+      ...(freight.length === 0 ? { note: voice.noCharges } : {}),
     });
   }
   return steps;
@@ -149,7 +165,7 @@ export function compensationBlockTexts(standing: Pick<CompensationStandingRecord
       case 'LOSS_MISSING':
         return (
           declaredAbsenceTexts[standing.declaredValueAbsence ?? ''] ??
-          '规则按客户证明的货值赔。照发票、采购单这类凭据填货损金额，系统接着算。'
+          '规则按凭据证明的货值赔。照发票、采购单这类凭据填货损金额，系统接着算。'
         );
       case 'RATE_MISSING':
         return '要折算的币种没有今天能用的汇率。到「汇率与燃油费率」登记这一期再来，或者照合同自己折好填进去。';
@@ -200,7 +216,7 @@ export function deliveredBefore(decisions: readonly Pick<CompensationDecisionRec
 
 /** 这次为什么要写依据；照规则算、一个字没改的第一次核定不用。 */
 export function compensationReasonAsk(
-  standing: Pick<CompensationStandingRecord, 'computation' | 'decisions'>,
+  standing: Pick<CompensationStandingRecord, 'computation'> & { decisions: readonly unknown[] },
   goodsMinor: bigint | null,
   freightMinor: bigint | null,
 ): string | null {

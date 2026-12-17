@@ -53,13 +53,13 @@ func (view *ClaimCompensationTerms) CompensationTermsFor(
 	}
 	for _, version := range versions {
 		if row, named := version.ClaimCompensationNaming(kind); named {
-			terms, err := compensationTermsFrom(version, row)
+			terms, err := compensationTermsFrom(versionLabel(version.Version()), row)
 			return terms, err == nil, err
 		}
 	}
 	for _, version := range versions {
 		if row, general := version.ClaimCompensationForAll(); general {
-			terms, err := compensationTermsFrom(version, row)
+			terms, err := compensationTermsFrom(versionLabel(version.Version()), row)
 			return terms, err == nil, err
 		}
 	}
@@ -141,8 +141,13 @@ func (view *ClaimCompensationTerms) ruleVersions(
 	return versions, nil
 }
 
+func versionLabel(version pcdomain.CommercialVersion) string {
+	return version.Tenant().String() + "/" + version.ObjectID().String() + "/" + version.Version().String()
+}
+
+// compensationTermsFrom 译一行赔付条款。客户服务规则与供应商协议用同一种写法，来源只差 label 指名的是哪一版。
 func compensationTermsFrom(
-	version pcdomain.CustomerServiceRuleVersion,
+	label string,
 	rule pcdomain.ClaimCompensationRule,
 ) (sadomain.CompensationTerms, error) {
 	row := rule.Terms()
@@ -150,9 +155,8 @@ func compensationTermsFrom(
 	if !named {
 		return sadomain.CompensationTerms{}, fmt.Errorf("%w: compensation basis %q", ErrUntranslatableAnswer, row.Basis)
 	}
-	from := version.Version()
 	return sadomain.CompensationTerms{
-		RuleVersion:              from.Tenant().String() + "/" + from.ObjectID().String() + "/" + from.Version().String(),
+		RuleVersion:              label,
 		Basis:                    basis,
 		RatioBasisPoints:         row.RatioBasisPoints,
 		Currency:                 row.Currency.String(),

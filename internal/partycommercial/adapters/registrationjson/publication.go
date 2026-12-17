@@ -250,6 +250,25 @@ type supplierAgreementBodyDocument struct {
 	// additionalPurchasePlans 是 purchasePlan 之外另约定的采购价卡：渠道商一份协议卖几家承运商的服务、每家一张卡。
 	// 缺键即只约定一张；重复的卡由领域拒。
 	AdditionalPurchasePlans []string `json:"additionalPurchasePlans,omitempty"`
+	// liability 是责任条款一节：向它提索赔的期限与它赔多少。缺键即没约定；两张表都空由领域拒。
+	Liability *supplierLiabilityDocument `json:"liability,omitempty"`
+}
+
+// supplierLiabilityDocument 的两张表可以只写一张；赔付行与客户服务规则 claimCompensations 同一种。
+type supplierLiabilityDocument struct {
+	ClaimLimits   []supplierClaimLimitDocument `json:"claimLimits,omitempty"`
+	Compensations []claimCompensationDocument  `json:"compensations,omitempty"`
+}
+
+// supplierClaimLimitDocument 是一行索赔期限：索赔类型（缺席即全部类型）× 从哪天数起 × 通知天数（缺席即没约定先通知）× 正式提出
+// 天数 × 日历引用 × 做到哪一步才算提出。
+type supplierClaimLimitDocument struct {
+	ClaimKind  string `json:"claimKind,omitempty"`
+	StartsFrom string `json:"startsFrom"`
+	NoticeDays int    `json:"noticeDays,omitempty"`
+	ClaimDays  int    `json:"claimDays"`
+	Calendar   string `json:"calendar"`
+	CountsWhen string `json:"countsWhen"`
 }
 
 // chargeConditionDocument 是协议对一个发生原因的声明。charged 是 *bool：JSON 的 false 与缺席分不开，而「不计费」是
@@ -1460,7 +1479,34 @@ func supplierAgreementBodyFrom(
 		}
 		declaration.AdditionalPurchasePlans = append(declaration.AdditionalPurchasePlans, plan)
 	}
+	if document.Liability != nil {
+		liability, err := supplierLiabilityFrom(*document.Liability)
+		if err != nil {
+			return nil, fmt.Errorf("责任条款：%w", err)
+		}
+		declaration.Liability = &liability
+	}
 	return declaration, nil
+}
+
+func supplierLiabilityFrom(document supplierLiabilityDocument) (pcdomain.SupplierLiability, error) {
+	limits := make([]pcdomain.SupplierClaimLimit, 0, len(document.ClaimLimits))
+	for index, row := range document.ClaimLimits {
+		limit, err := pcdomain.SupplierClaimLimitOf(row.ClaimKind, row.StartsFrom, row.NoticeDays, row.ClaimDays, row.Calendar, row.CountsWhen)
+		if err != nil {
+			return pcdomain.SupplierLiability{}, fmt.Errorf("claimLimits[%d]：%w", index, err)
+		}
+		limits = append(limits, limit)
+	}
+	compensations := make([]pcdomain.ClaimCompensationRule, 0, len(document.Compensations))
+	for index, row := range document.Compensations {
+		rule, err := claimCompensationFrom(row)
+		if err != nil {
+			return pcdomain.SupplierLiability{}, fmt.Errorf("compensations[%d]：%w", index, err)
+		}
+		compensations = append(compensations, rule)
+	}
+	return pcdomain.NewSupplierLiability(limits, compensations)
 }
 
 // chargeConditionsFrom 把批文的条件一节逐条译成领域声明：原因与数量形是封闭集原词，集外拒；charged 缺键拒，不替

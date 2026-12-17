@@ -1,5 +1,12 @@
 import type { CompensationComputationRecord } from '../settlement/claim-compensation-api';
-import { compensationRuleText, freightSteps, goodsSteps, type CompensationStep } from '../settlement/claim-compensation-words';
+import {
+  compensationRuleText,
+  customerVoice,
+  freightSteps,
+  goodsSteps,
+  type CompensationStep,
+  type ComputationVoice,
+} from '../settlement/claim-compensation-words';
 
 // 那个数是怎么一步步来的：规则一句话，下面一步一行，右边是走到这一步的金额。核定时与核定之后看的是同一张。
 
@@ -19,14 +26,14 @@ export function StepRows({ steps }: { steps: CompensationStep[] }) {
   );
 }
 
-export function CompensationSteps({ computation }: { computation: CompensationComputationRecord }) {
+export function CompensationSteps({ computation, voice = customerVoice }: { computation: CompensationComputationRecord; voice?: ComputationVoice }) {
   const rule = compensationRuleText(computation);
   const goods = goodsSteps(computation);
-  const freight = freightSteps(computation);
+  const freight = freightSteps(computation, voice);
   if (!rule) return null;
   return (
     <div className="space-y-2">
-      <p className="text-idpxyz-text">客户下单时适用的规则：{rule}。</p>
+      <p className="text-idpxyz-text">{voice.rule}：{rule}。</p>
       {goods.length > 0 ? <StepRows steps={goods} /> : null}
       {freight.length > 0 ? <StepRows steps={freight} /> : null}
     </div>

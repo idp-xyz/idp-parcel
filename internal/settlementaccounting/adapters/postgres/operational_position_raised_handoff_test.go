@@ -43,7 +43,7 @@ func raisedFundsHandler(
 		Facts: mustFundsFacts(t, db), Mappings: mustFundsMappings(t, db), Applications: applications,
 		Downstream: nopHandoff{}, FactHandoff: nopHandoff{}, Clock: clock,
 		Books: postings, Balances: postings, Standings: postings, PositionRaised: raised,
-		ClaimTargets: absentClaimTargets{}, FactLocks: applications,
+		ClaimTargets: absentClaimTargets{}, Recoveries: absentRecoveries{}, FactLocks: applications,
 	})
 	if err != nil {
 		t.Fatal(err)

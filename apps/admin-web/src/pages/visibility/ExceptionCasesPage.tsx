@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { RegistrationRefreshScope, MultiRegistrationPanel } from '../../components/registration';
 import { exceptionDecisionTargets } from './decisions';
@@ -19,6 +19,8 @@ import { formatInstant } from '../moment';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
+import { recoveryHandlingDecision } from '../operator-grants';
+import { useMayMakeDecision } from '../use-operator-grants';
 import { listExceptionCaseRecords, type ExceptionCaseRecord } from './case-api';
 import { casePhaseCodes } from './case-presentation';
 import { ExceptionDetailPanel, RowStatusPill } from './ExceptionDetailPanel';
@@ -26,6 +28,7 @@ import { absenceText, caseNumberName, primaryReference } from './document-number
 import { DocumentNumberCell } from './DocumentNumberCell';
 import { codeStatus } from './exception-list';
 import { exceptionViewState } from './exception-view-state';
+import { RecoveryEntry } from './RecoveryEntry';
 import { allStatuses, defaultCaseSort, exceptionCaseConditions, type CasePhaseFilter } from './list-conditions';
 
 // 页面标题与主责出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
@@ -105,6 +108,9 @@ const columns: WorkbenchColumn<ExceptionCaseRecord>[] = [
 function CaseDetail({ record, onClose, onDecide }: { record: ExceptionCaseRecord; onClose: () => void; onDecide: () => void }) {
   const conclusion = conclusionText(record);
   const reference = primaryReference(record.documentNumber, record.caseId, record.documentNumberAbsence);
+  const mayRecover = useMayMakeDecision(recoveryHandlingDecision);
+  // 一份对象给到底：立项窗口按它认「还是同一次打开」。
+  const recoverySeed = useMemo(() => ({ parcel: record.rootParcel, caseId: record.caseId }), [record.rootParcel, record.caseId]);
   return (
     <ExceptionDetailPanel
       ariaLabel={`${objectNouns.exceptionCase} ${reference.text}`}
@@ -146,6 +152,9 @@ function CaseDetail({ record, onClose, onDecide }: { record: ExceptionCaseRecord
           {record.firstResponse ? '关闭这件案件…' : '接单或关闭…'}
         </Button>
       )}
+      {mayRecover ? (
+        <RecoveryEntry seed={recoverySeed} note="责任在供应商或别人一方的，可以现在就向它追；关不关案件都不影响追偿。" />
+      ) : null}
     </ExceptionDetailPanel>
   );
 }

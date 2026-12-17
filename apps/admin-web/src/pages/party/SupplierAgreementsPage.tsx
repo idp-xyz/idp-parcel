@@ -58,6 +58,7 @@ import { chargeConditionsText, missesEveryCost } from './charge-conditions';
 import type { NameDirectory } from './ref-links';
 import { labelOf } from './presentation';
 import type { ListColumn } from '../../templates';
+import { supplierLiabilityLines } from './supplier-liability-terms';
 
 // 价卡目录取一页只为在价格表那一格标出锁定着已收尾版本的协议；目录长过一页时，页外的版本不标，不当作没收尾。
 const loadPriceCardsForPins = () => listPriceCards({ pageSize: 200 });
@@ -81,6 +82,9 @@ const info = moduleInfoById['supplier-agreements'];
 
 // 右栏打开时收起的次要列：窄栏里仍读得清协议、供应商、我方与状态。
 const hiddenWhenDetailOpen = new Set(['signingEvidence', 'purchasePlan', 'chargeConditions', 'agreementEffective']);
+
+// 只在详情里摆的列：一行一句的条款放进目录表会把行撑高，目录要的是扫得快。
+const detailOnly = new Set(['liability']);
 
 const agreementStatusNotes: Readonly<Record<string, string>> = {
   PUBLISHED: '还没到生效时间',
@@ -132,6 +136,18 @@ function agreementColumns(directory: NameDirectory, closedCards: ReadonlySet<str
       ) : (
         <span>—</span>
       ),
+    liability: (row) => {
+      const lines = supplierLiabilityLines(row.source.liability, directory.references);
+      if (!row.source.contentRegistered) return <span>—</span>;
+      if (lines.length === 0) return <span className="text-idpxyz-textMuted">没有约定</span>;
+      return (
+        <ul className="space-y-1">
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      );
+    },
   };
   return withRefLinks(withStatusBadge(supplierAgreementColumns), directory).map((column) => ({
     ...column,
@@ -185,7 +201,7 @@ function SupplierAgreementWorkbench({
   ]);
   // 目录表与右栏详情用同一份列（引用链接与状态徽章已套好）；工作台的列按 key 认，照列的 id 搬过来。
   const detailColumns = agreementColumns(directory, closedCards);
-  const workbenchColumns: WorkbenchColumn<SupplierAgreementRow>[] = detailColumns.map((column) => ({
+  const workbenchColumns: WorkbenchColumn<SupplierAgreementRow>[] = detailColumns.filter((column) => !detailOnly.has(column.id)).map((column) => ({
     key: column.id,
     header: column.header,
     render: column.render,

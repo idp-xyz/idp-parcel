@@ -34,24 +34,14 @@ export const notificationMilestoneCodes = [
   'FAILED',
   'CUSTOMER_CONFIRMED',
 ] as const;
-/** 追偿动作过程节点封闭七值（0004 CHECK）。 */
+/** 一次追偿通知或索赔的几步（domain.RecoveryMilestone 的封闭词）；词典分册名在 recovery-handling.ts。 */
 export const recoveryMilestoneCodes = [
-  'PREPARED',
   'SUBMITTED',
-  'CHANNEL_ACCEPTED',
   'DELIVERED',
   'ACKNOWLEDGED',
   'SUBMISSION_FAILED',
   'DELIVERY_FAILED',
 ] as const;
-
-/**
- * 追偿节点码查哪本册：送达失败在 recovery-action 一册（送的是给责任方的主张，不是派送包裹），其余节点在 claim-recovery。
- * 两本册分开是因为词典只追加、不改已有册的条目。
- */
-export function recoveryMilestoneScope(code: string): string {
-  return code in scopedStatusVocabulary['recovery-action'] ? 'recovery-action' : 'claim-recovery';
-}
 
 /** 客户通知节点码的词典分册：册里有的取册里的词，其余（已提交渠道、渠道已接受）落总表。 */
 export const notificationScope = 'customer-notification';

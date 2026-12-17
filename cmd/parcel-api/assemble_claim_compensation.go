@@ -8,13 +8,9 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
-	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
-	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	pcapplication "go.idp.xyz/idp-parcel/internal/partycommercial/application"
 	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
-	sanodeops "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/nodeoperations"
-	sapricing "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/parcelpricing"
 	saparcelshipment "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/parcelshipment"
 	sapartycommercial "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/partycommercial"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
@@ -65,11 +61,11 @@ func buildClaimCompensations(db *bentopg.DB) (claimCompensationWiring, error) {
 	if err != nil {
 		return fail("claim view", err)
 	}
-	shipments, err := pspostgres.NewShipmentRequests(db)
+	facts, err := buildCompensationFacts(db)
 	if err != nil {
-		return fail("shipment requests", err)
+		return claimCompensationWiring{}, err
 	}
-	resolutions, err := saparcelshipment.NewParcelCommercialResolutions(shipments)
+	resolutions, err := saparcelshipment.NewParcelCommercialResolutions(facts.shipments)
 	if err != nil {
 		return fail("commercial resolutions", err)
 	}
@@ -103,38 +99,6 @@ func buildClaimCompensations(db *bentopg.DB) (claimCompensationWiring, error) {
 	if err != nil {
 		return fail("terms", err)
 	}
-	reviews, err := pppostgres.NewReferenceSeriesReviews(db)
-	if err != nil {
-		return fail("reference series reviews", err)
-	}
-	versions, err := pppostgres.NewReferenceSeriesVersions(db)
-	if err != nil {
-		return fail("reference series versions", err)
-	}
-	rates, err := sapricing.NewOperatingRateAdapter(reviews, versions)
-	if err != nil {
-		return fail("rates", err)
-	}
-	conversions, err := sapostgres.NewOperatingConversions(db)
-	if err != nil {
-		return fail("conversions", err)
-	}
-	declaredValues, err := saparcelshipment.NewParcelDeclaredValues(shipments, rates)
-	if err != nil {
-		return fail("declared values", err)
-	}
-	measurements, err := currentParcelMeasurementQuery(db)
-	if err != nil {
-		return claimCompensationWiring{}, err
-	}
-	measured, err := sanodeops.NewCurrentParcelWeights(measurements)
-	if err != nil {
-		return fail("measured weights", err)
-	}
-	weights, err := saparcelshipment.NewCompensationWeights(measured, shipments)
-	if err != nil {
-		return fail("weights", err)
-	}
 	freight, err := sapostgres.NewParcelFreight(db)
 	if err != nil {
 		return fail("freight", err)
@@ -165,7 +129,7 @@ func buildClaimCompensations(db *bentopg.DB) (claimCompensationWiring, error) {
 	}
 	handler, err := saapplication.NewClaimCompensationHandler(saapplication.ClaimCompensationDeps{
 		Claims: claimView, Resolutions: resolutions, Terms: settlementTerms, Accounts: accounts, Rules: rules,
-		DeclaredValues: declaredValues, Weights: weights, Freight: freight, Conversions: conversions, Rates: rates,
+		DeclaredValues: facts.declaredValues, Weights: facts.weights, Freight: freight, Conversions: facts.conversions, Rates: facts.rates,
 		Compensations: compensations, Balances: postings, Books: postings, PositionRaised: raised, Downstream: handoff,
 		Clock: systemClock{},
 	})

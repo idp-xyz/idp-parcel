@@ -16,6 +16,7 @@ import {
   type SupplierAgreementDraft,
 } from './supplier-agreement-form';
 import { chargeConditionsPayloadOf, emptyChargeConditionChoices } from './charge-conditions';
+import { emptySupplierLiability } from './supplier-liability-form';
 
 // 票 admin-write-faces/11：供应商协议逐字段表单的纯逻辑。钉的是「草稿 → 载荷」这一步与它对公共半边
 // （publication-draft-flow）的两个承诺：载荷形状逐格镜像 Go 的 CommercialPublicationPayload.supplierAgreement，
@@ -32,6 +33,7 @@ const filled: SupplierAgreementDraft = {
   purchasePlan: 'plan-buy-1@v3',
   additionalPurchasePlans: [],
   chargeConditions: emptyChargeConditionChoices(),
+  liability: emptySupplierLiability(),
 };
 
 // 时刻格是日期时间控件的本地墙钟，按显示时区换成 UTC，与登记表单同一条换算（票 party-commercial-uiux/10）。
@@ -132,7 +134,8 @@ test('几张价格表按先后合成一列，拆回载荷的两个键', () => {
 });
 
 test('空草稿各格全空，另约定的价卡一张没有', () => {
-  const { additionalPurchasePlans, chargeConditions, ...cells } = emptySupplierAgreementDraft();
+  const { additionalPurchasePlans, chargeConditions, liability, ...cells } = emptySupplierAgreementDraft();
+  deepEqual(liability, emptySupplierLiability());
   deepEqual(additionalPurchasePlans, []);
   deepEqual(chargeConditionsPayloadOf(chargeConditions), undefined);
   equal(Object.keys(cells).length, 8);

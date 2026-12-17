@@ -63,12 +63,12 @@ export interface ClaimDeadlineTerms {
   calendar: string;
 }
 
-function daysLater(day: string, days: number): string {
+export function daysLater(day: string, days: number): string {
   const [year, month, date] = day.split('-').map(Number);
   return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
 }
 
-function dayWords(day: string): string {
+export function dayWords(day: string): string {
   const [, month, date] = day.split('-').map(Number);
   return `${month} 月 ${date} 日`;
 }
@@ -114,7 +114,7 @@ const actions: Readonly<Record<string, string>> = {
 };
 
 // 一百年。再长的天数不举例子，免得多敲一个零举出五位数的年份；天数合不合理由发布人定。
-const maxExampleDays = 36_500;
+export const maxExampleDays = 36_500;
 
 /** 照这一行的填法举一个例子，从 `now` 那天起算；三格没填全、或有一格系统算不了时没有例子。 */
 export function claimDeadlineExample(row: ClaimDeadlineTerms, titles: ReferenceTitles, now: Date): string | null {

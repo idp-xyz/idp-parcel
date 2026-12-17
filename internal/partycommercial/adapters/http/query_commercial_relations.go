@@ -289,11 +289,13 @@ type supplierAgreementBody struct {
 	// AdditionalPurchasePlans 是另约定的采购价卡，没约定时缺席。
 	AdditionalPurchasePlans []string `json:"additionalPurchasePlans,omitempty"`
 	// ChargeConditions 是收费发生条件，一个原因都没声明时缺席。
-	ChargeConditions           []chargeConditionBody `json:"chargeConditions,omitempty"`
-	AgreementScope             string                `json:"agreementScope,omitempty"`
-	AgreementEffectiveStartsAt string                `json:"agreementEffectiveStartsAt,omitempty"`
-	AgreementEffectiveEndsAt   string                `json:"agreementEffectiveEndsAt,omitempty"`
-	RegisteredAt               string                `json:"registeredAt,omitempty"`
+	ChargeConditions []chargeConditionBody `json:"chargeConditions,omitempty"`
+	// Liability 是责任条款，整节没约定时缺席。
+	Liability                  *supplierLiabilityBody `json:"liability,omitempty"`
+	AgreementScope             string                 `json:"agreementScope,omitempty"`
+	AgreementEffectiveStartsAt string                 `json:"agreementEffectiveStartsAt,omitempty"`
+	AgreementEffectiveEndsAt   string                 `json:"agreementEffectiveEndsAt,omitempty"`
+	RegisteredAt               string                 `json:"registeredAt,omitempty"`
 
 	// 收尾（ADR-0233）：截止回显最新一条更正的终点，退役回显后继与时刻；没收尾时三格缺席。
 	SelectionEndsAt  string `json:"selectionEndsAt,omitempty"`
@@ -306,6 +308,35 @@ type chargeConditionBody struct {
 	Reason       string `json:"reason"`
 	Charged      bool   `json:"charged"`
 	QuantityForm string `json:"quantityForm,omitempty"`
+}
+
+// supplierLiabilityBody 与发布载荷 SupplierLiabilityPayload 同键，理由同 chargeConditionBody。
+type supplierLiabilityBody struct {
+	ClaimLimits   []supplierClaimLimitBody `json:"claimLimits,omitempty"`
+	Compensations []claimCompensationBody  `json:"compensations,omitempty"`
+}
+
+type supplierClaimLimitBody struct {
+	ClaimKind  string `json:"claimKind,omitempty"`
+	StartsFrom string `json:"startsFrom"`
+	NoticeDays int    `json:"noticeDays,omitempty"`
+	ClaimDays  int    `json:"claimDays"`
+	Calendar   string `json:"calendar"`
+	CountsWhen string `json:"countsWhen"`
+}
+
+func supplierLiabilityBodyOf(row ports.SupplierAgreementCatalogueRow) *supplierLiabilityBody {
+	if len(row.ClaimLimits) == 0 && len(row.Compensations) == 0 {
+		return nil
+	}
+	body := &supplierLiabilityBody{}
+	for _, limit := range row.ClaimLimits {
+		body.ClaimLimits = append(body.ClaimLimits, supplierClaimLimitBody(limit))
+	}
+	for _, compensation := range row.Compensations {
+		body.Compensations = append(body.Compensations, claimCompensationBody(compensation))
+	}
+	return body
 }
 
 // versionClosureBody 是五本目录（服务产品、客户合同、授权规则、接受前财务控制策略、客户服务规则）答复体共用的收尾三键，
@@ -354,6 +385,7 @@ func supplierAgreementBodyOf(row ports.SupplierAgreementCatalogueRow) supplierAg
 				Reason: condition.Reason, Charged: condition.Charged, QuantityForm: condition.QuantityForm,
 			})
 		}
+		body.Liability = supplierLiabilityBodyOf(row)
 		body.AgreementScope = row.AgreementScope
 		body.AgreementEffectiveStartsAt = rfc3339(row.AgreementEffectiveStartsAt)
 		body.RegisteredAt = rfc3339(row.RegisteredAt)

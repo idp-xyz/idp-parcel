@@ -2,13 +2,29 @@ import type { ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import type { ApiResult } from '../catalogue-api';
 import { EnabledCurrencyPicker } from '../reference-data/EnabledCurrencyPicker';
+import { claimCompensationTermsOf, compensationRowCoversGoods, type ClaimCompensationDraft } from './claim-compensation-form';
 import { compensationBasisLabels, compensationExample, noGoodsValue } from './claim-compensation-terms';
-import { claimCompensationTermsOf, compensationRowCoversGoods, type ClaimCompensationDraft } from './customer-service-rule-form';
 import { fieldProblemText } from './field-problem-text';
-import type { PublicationVocabularyResponseBody } from './publication-draft-api';
+import type { CommercialObjectKindName, PublicationVocabularyResponseBody } from './publication-draft-api';
 import { Field, ProblemText, VocabularySelect } from './PublicationFormFields';
 
 const note = 'block type-body text-idpxyz-breadcrumb mt-1';
+
+/** 同一种行在两份文件里话不一样：客户服务规则说的是赔给客户，供应商协议说的是对方赔给我们。 */
+export interface CompensationRowWords {
+  freightRefund: string;
+  provenValue: string;
+}
+
+export const customerCompensationWords: CompensationRowWords = {
+  freightRefund: '按这件包裹已确认的费用算，不受货值的上限约束。',
+  provenValue: '客户没有凭据证明货值时系统不估，由核定的人照收到的凭据填。',
+};
+
+export const supplierCompensationWords: CompensationRowWords = {
+  freightRefund: '按这件包裹付给这家供应商的费用算，不受货值的上限约束。',
+  provenValue: '要拿得出货值凭据对方才认；金额由核定的人照凭据填。',
+};
 
 /**
  * 一行赔付规则：哪种索赔、按什么价值赔、赔多少，以及退不退运费。选了不赔货值就只剩退运费一格——那是一句明说的「这一类不赔货」，
@@ -19,6 +35,8 @@ const note = 'block type-body text-idpxyz-breadcrumb mt-1';
 export function ClaimCompensationRow({
   index,
   path,
+  book,
+  words,
   row,
   problems,
   locked,
@@ -30,6 +48,9 @@ export function ClaimCompensationRow({
 }: {
   index: number;
   path: string;
+  /** 正在填的是哪一册：词表按册问。 */
+  book: CommercialObjectKindName;
+  words: CompensationRowWords;
   row: ClaimCompensationDraft;
   problems: Record<string, string[]>;
   locked: boolean;
@@ -68,7 +89,7 @@ export function ClaimCompensationRow({
           label="货物按什么价值赔 *"
           path={`${path}.basis`}
           setName="basis"
-          kind="CUSTOMER_SERVICE_RULE"
+          kind={book}
           codes={basisCodes}
           vocabulary={vocabulary}
           labels={compensationBasisLabels}
@@ -106,11 +127,11 @@ export function ClaimCompensationRow({
             placeholder="全退填 100；留空即不退"
             onChange={(event) => onChange({ freightRefund: event.target.value })}
           />
-          <span className={note}>按这件包裹已确认的费用算，不受货值的上限约束。</span>
+          <span className={note}>{words.freightRefund}</span>
         </Field>
       </div>
       {row.basis === 'PROVEN_VALUE' ? (
-        <p className="type-body text-idpxyz-text">客户没有凭据证明货值时系统不估，由核定的人照收到的凭据填。</p>
+        <p className="type-body text-idpxyz-text">{words.provenValue}</p>
       ) : null}
       {row.basis === noGoodsValue && row.freightRefund.trim() === '' ? (
         <p className="type-body text-idpxyz-text">这一行说的是：责任认定了也不赔。</p>

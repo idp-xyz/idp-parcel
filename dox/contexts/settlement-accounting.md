@@ -34,7 +34,7 @@
 | 审核决定 / 审核应付 | 审核人对一行主张上一段金额给的通过、争议或拒绝；通过的那一段形成审核应付 |
 | 供应商费用贷项 | 对既有主张或审核应付追加的贷记。不覆盖原应付，也不表示已返款 |
 | 客户赔付 | 索赔责任成立之后核定给客户的货值赔付与运费退还，一次核定是一笔。不因追偿延后或冲抵 |
-| 应追偿金额 / 追偿认可金额 | 有权向责任相对方主张的金额；对方明确认可的那部分。两者都不是到账 |
+| 应追偿金额 / 追偿认可金额 | 有权向责任相对方主张的金额，一次核定是一笔；对方明确认可的那部分，一项追偿一条。两者都不是到账 |
 | 客户代垫回收 | 依实际代垫成立判断（运营企业是否已实际垫付）与客户责任向客户形成的金额责任 |
 | 结算归属日 | 判断费用归入哪个结算周期的业务日期 |
 | 对账安排 | 一个结算账户对账所用的业务时区、截单时刻与对账周期 |
@@ -64,7 +64,7 @@
 | 结算方式 / 控制种类 | `PREPAID` `TERMS`；`PREPAID_FREEZE` `CREDIT_CHECK` |
 | 冻结状态 / 暴露状态 | `HELD` `RELEASED` `RESTRICTED` `CONVERTED`；`RECORDED` `RELEASED` `RESTRICTED` `CONVERTED` |
 | 实际代垫判断 | `ESTABLISHED` `NOT_ESTABLISHED` `UNDECIDED` `CONFLICTING` |
-| 赔付：怎么给；走到哪；核定的答案 | `OFFSET` `PAYOUT`；`AWAITING_STATEMENT` `ON_STATEMENT` `AWAITING_PAYMENT` `PARTLY_PAID` `PAID` `NOTHING_TO_GIVE` `SUPERSEDED`；`COMPENSATION_DECIDED` `COMPENSATION_STALE` `COMPENSATION_HELD` `NOT_ACCEPTED` |
+| 赔付：怎么给；走到哪；核定的答案。应追偿核定的答案 | `OFFSET` `PAYOUT`；`AWAITING_STATEMENT` `ON_STATEMENT` `AWAITING_PAYMENT` `PARTLY_PAID` `PAID` `NOTHING_TO_GIVE` `SUPERSEDED`；`COMPENSATION_DECIDED` `COMPENSATION_STALE` `COMPENSATION_HELD` `NOT_ACCEPTED`。`RECOVERY_AMOUNT_DECIDED` `RECOVERY_AMOUNT_STALE` `RECOVERY_AMOUNT_HELD` `NOT_ACCEPTED` |
 | 分法 | `BY_WEIGHT` `BY_PIECE` `BY_REVENUE` `NOT_APPLICABLE` |
 | 周期费用形态 | `MINIMUM_SPEND` `VOLUME_FLOOR` `TIERED_REBATE` `NOT_APPLICABLE` |
 | 经营口径 | `ESTIMATED` `CONFIRMED` `SETTLED` |
@@ -131,7 +131,7 @@
 **资金、核销与余额**
 
 - 外部资金事实进产品只有本上下文的采用这一口：集成客户端送来，或持授予的财务人员手工采用。
-- 映射、核销、核销撤销分别成立，都不改原费用、对账单或资金事实；撤销是反向关系，不删历史。每种资金事实只到得了自己那一侧的目标：到账不付应付与赔付，已付出不进客户对账单与账户，退回不进赔付与追偿认可，付款失败哪里都不到。供应商净付款同时用到审核应付与贷项时，带方向的分配之和必须等于真实付款金额。
+- 映射、核销、核销撤销分别成立，都不改原费用、对账单或资金事实；撤销是反向关系，不删历史。每种资金事实只到得了自己那一侧的目标：到账不付应付与赔付，已付出不进客户对账单与账户，退回不进赔付与追偿认可，付款失败哪里都不到。追偿款有两条路：对方汇来的到账冲减追偿认可；从付给这家供应商的款里扣下的，同一笔付款核到应付（冲减）与追偿认可（加回）。方向反了指名拒掉，也不许拿给客户的赔付去抵追偿。供应商净付款同时用到审核应付与贷项或扣下的追偿款时，带方向的分配之和必须等于真实付款金额。
 - 一条确认到账的事实可以整条认作代收本金；认作之后不核销、不进入账余额，与这条事实上任何别的映射互斥。
 - 入账余额与已确认未结在映射、核销、撤销、费用确认的同一事务里按唯一求法重算，不另推增量。已确认未结求出为负是账不平，推进失败，不截成 0。重算头一回立起一个作用域的余额行或信用状况行，或让入账余额减已确认未结变大、逾期由真转假时，同一事务交出「运营余额或信用状况已上调」（`settlement-accounting.operational-position.raised`，带租户与是哪一样）；往下推不交。
 - 一条事实落到几个客户应收作用域时，没核销的部分不计入任何作用域，由核销去分。
@@ -145,12 +145,12 @@
 - 费用确认的事务里，把估价中这件包裹的份额从冻结或暴露整份、一次转出；实际确认额完整入账，不截断到冻结金额。
 - 已接受委托下一件包裹有了有效取消，它在估价里的份额从冻结或暴露放掉，余下各件照旧占着；转了待处置或被拒的取消不放。一件的份额只离开占用一次（转出或放掉）。取消后来被认定依据不成立时不补占，这件日后的费用确认照常完整入账。
 
-**赔付、追偿与代垫（后两项编排在、无入口，见末节）**
+**赔付、追偿与代垫（代垫编排在、无入口，见末节）**
 
 - 赔付只在索赔责任成立（全部或部分）之后由持专门授予的人核定，系统先算、人来定。怎么赔取接受委托时固定的客户服务规则里管这种索赔的那一行（规则在 `party-commercial`）：货损折成规则币种、减免赔额、乘比例、不超过每件与每公斤两道上限里低的那道、折成结算账户的币种；运费另按比例退这件包裹已确认费用减调整后的净额，货值与运费记在同一笔里。按申报货值赔的，货损默认取下单时报的货值，只能往下改；按凭据赔的由核定的人填。汇率取核定那一刻的。没有规则、缺货损、缺汇率、缺重量、有费用没确认或几件共担时，那一部分答算不出来并说明停在哪，由人填，从不拿客户主张的金额顶。一次核定连同当时的规则、每一步的数与依据一起存下，不再改写；改定、金额与算的不同、货损是人填的、有一部分算不出来，都要写依据。记进解析到的客户应收账户：没有已接受的委托、没采用结算政策、账户没登记时核定不了。
 - 改定另立一次：先前没给出去的整笔作废，给出去了的（在没作废的对账单上，或已有付款对上、核销）留着，这一次只记差额，为负就是从客户收回、只能记进对账单。责任改判为不成立的只能核定为零。页面打开之后结论换了版或已有人核定过，答 `COMPENSATION_STALE`。怎么给有两种：记进对账单的由下一张带走调整的单减掉，单作废就回到没出账；另行付款的由财务登记付款后映射、核销到赔付编号上。核定同一事务里重算客户作用域的已确认未结，并交出「赔付已核定」给 `visibility-exception`；赔付不等待追偿。
-- 应追偿与追偿认可金额各自形成并可追加调整，互不覆盖，也不与赔付相抵。金额文法：主张减免赔，不足记 0；按万分比向下取整；以限额封顶。算出 0 不形成金额。数值没登记不形成金额，全零是一份登记。
-- 实际代垫按税费义务、资金事实和金额范围形成不可覆盖的判断版本；回收成立与否独立判断，变化追加调整。
+- 应追偿金额由持专门授予的人核定，与给客户的赔付分开授予；算法与赔付同一套，条款换成出事那次服务用的那一版供应商协议里管这种损失的那一行，运费换成这家供应商为这件包裹收的费用。赔了客户多少只列给核定的人参照，不进计算，两边不相抵。币种默认取这家向我们收费的那一种，人可以改。没有条款、不凭协议追的，金额由人填并写依据。改定另立一次，先前各次留着；定成零就是不追，归 `visibility-exception` 结束那一项；对方已经认可、或那一项已经结束的不再改定，答 `RECOVERY_AMOUNT_HELD`。认可金额照对方的定论记，一项追偿一条、身份就是那一项，收款映射到它；后到的旧答复不盖过新的，对方收回认可记成零。已收多少在核销与撤销的同一事务里交出。
+- 代垫回收的金额文法：垫付额减免赔，不足记 0；按万分比向下取整；以限额封顶。算出 0 不形成金额。数值没登记不形成金额，全零是一份登记。实际代垫按税费义务、资金事实和金额范围形成不可覆盖的判断版本；回收成立与否独立判断，变化追加调整。
 
 **调整、分摊与经营结果**
 
@@ -164,7 +164,7 @@
 - **评价请求**：已提交 → 上表各结论之一；停下的经续办另起一代。
 - **费用明细**：预估 → 确认 →（调整追加）。形成即定阶段，预估不随时间自动变暂估。**供应商预期成本**：首版 →（纠错版本、失效纠错版本）追加成链，只有链头当前有效。**人工登记的预期成本**：已登记 →（已撤下，终局）。
 - **供应商主张**：已接收并匹配 → 各段通过、争议或拒绝；争议 → 再审。通过与拒绝是终局。
-- **对账单**：草稿（可重算）→ 已发布 →（已作废，原单保留）。争议：已登记 → 接受、部分接受或拒绝为终局；待复核可再处置。**赔付核定**：已核定 → 已进对账单，或付款核销；改定时没给出去的那一次作废。
+- **对账单**：草稿（可重算）→ 已发布 →（已作废，原单保留）。争议：已登记 → 接受、部分接受或拒绝为终局；待复核可再处置。**赔付核定**：已核定 → 已进对账单，或付款核销；改定时没给出去的那一次作废。**应追偿核定**：已核定 →（改定另立一次）→ 对方认可或事项结束后不再改。
 - **资金冻结 / 信用暴露**：占用 → 已转出（费用确认）或已释放（接受失败、拒绝、放弃，或各件的份额都因取消放完）。两种都发生过记已转出。
 - **外部资金事实**：已采用 →（更正版本）；映射 → 核销 →（核销撤销）。
 
@@ -174,24 +174,24 @@
 
 | 做什么 | 路径 |
 |---|---|
-| 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` `/settlement-supplier-cost-adjustment-registrations` `/settlement-supplier-cost-adjustment-withdrawals` `/settlement-claim-compensation-decisions` |
+| 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` `/settlement-supplier-cost-adjustment-registrations` `/settlement-supplier-cost-adjustment-withdrawals` `/settlement-claim-compensation-decisions` `/settlement-recovery-amount-decisions` |
 | 资金 | 事实采用：集成客户端 `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations`，人工 `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations`；映射、核销、撤销（三种运营决定）：`/settlement-funds-mapping-registrations` `/settlement-funds-application-registrations` `/settlement-funds-application-reversal-registrations` |
 | 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名），载荷与离线口同一份、走同一个用例，租户取登录身份；停着的计费的运营续办 `/settlement-evaluation-resumes`，载荷同离线口 `evaluation-resume` |
-| 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-supplier-bill-numbering` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` `/settlement-claim-compensation`（一项索赔该赔多少，可带货损照它重算） `/settlement-claim-compensations` |
+| 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-supplier-bill-numbering` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` `/settlement-claim-compensation`（一项索赔该赔多少，可带货损照它重算） `/settlement-claim-compensations` `/settlement-recovery-amount`（一项追偿该要多少，可带币种与货损照它重算） |
 
-事件消费（`cmd/parcel-dispatch`）：发生项（运输的、报关的）已形成发起 BUY 评价并处理失效；报关费现况变了重选那一批各件的直接成本；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代，集运单元上的实测为拉着那只袋子的发生项另起采购评价；评价未形成记停因；参数已登记触发续办；有效交付已终局记确认依据；到点截单；税费付款核对的采用；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额；旁拍里先重算按段记下的、再按游标分批推进整户的直接成本毛利重算请求。
+事件消费（`cmd/parcel-dispatch`）：发生项（运输的、报关的）已形成发起 BUY 评价并处理失效；报关费现况变了重选那一批各件的直接成本；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代，集运单元上的实测为拉着那只袋子的发生项另起采购评价；评价未形成记停因；参数已登记触发续办；有效交付已终局记确认依据；到点截单；税费付款核对的采用；追偿对方的定论记成认可金额；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额；旁拍里先重算按段记下的、再按游标分批推进整户的直接成本毛利重算请求。
 
-离线口 `cmd/parcel-settlement-register`（数据库网络内手跑，不监听端口），子命令（账户与对账、评价与费用、审核与金额规则三组里，除 `sell-evaluation-trigger` `charge-confirmation-facts` `accounting-connector` `claim-amount-rule` `amount-grammar` `periodic-fee` 外都另有在线登记口）：
+离线口 `cmd/parcel-settlement-register`（数据库网络内手跑，不监听端口），子命令（账户与对账、评价与费用、审核与金额规则三组里，除 `sell-evaluation-trigger` `charge-confirmation-facts` `accounting-connector` `amount-grammar` `periodic-fee` 外都另有在线登记口）：
 
 - 资金：`external-funds-fact` `external-funds-fact-correction` `funds-mapping` `funds-application` `funds-application-reversal`。五个都另有在线口，进同一只编排。
 - 账户与对账：`settlement-account` `statement-arrangement` `statement-cycle` `charge-attribution` `settlement-moment`。
 - 评价与费用：`sell-billing-moment-adoption` `shipment-billing-moment-adoption` `pre-acceptance-estimate-adoption` `fee-item-mapping` `buy-evaluation-trigger` `sell-evaluation-trigger` `charge-confirmation-facts` `charge-confirmation-condition` `reweigh-adjustment-adoption`（结算账户采用「实测差异自动调整」）。
-- 审核与金额规则：`supplier-audit-authority` `supplier-payable-account` `audit-escalation-ceiling` `accounting-connector` `claim-amount-rule` `amount-grammar` `allocation-fee-item-rule`（共享金额的费用项目选哪一版分摊规则）`allocation-form` `periodic-fee` `operating-basis-adoption`（一户采用预估、已确认，或两者；不插默认行）`operating-conversion`（本位币与每种外币的汇率序列）。
+- 审核与金额规则：`supplier-audit-authority` `supplier-payable-account` `audit-escalation-ceiling` `accounting-connector` `amount-grammar`（代垫回收的免赔、比例与限额）`allocation-fee-item-rule`（共享金额的费用项目选哪一版分摊规则）`allocation-form` `periodic-fee` `operating-basis-adoption`（一户采用预估、已确认，或两者；不插默认行）`operating-conversion`（本位币与每种外币的汇率序列）。
 - 运维：`evaluation-resume`（运营续办）`expected-cost-supplier-backfill`（给还没记供应商的预期成本补上）`direct-operating-rederive`（判据改过之后点名租户记一份直接成本毛利的重算请求，派发进程分批重算存量）。
 
 ## 旧文档写了、代码里还没有的
 
-- **有编排、没有生产入口**：下列用例方法在 `application/` 里有实现和测试，`cmd/` 下没有任何端点、消费者或子命令调用它们——按单条来源登规则的分摊（`AllocateCostsHandler` 的 `Allocate` 与 `ApportionCostsHandler`；直接成本毛利分共享金额走 `AllocateWithRule`）；应追偿、追偿认可及其调整（`SettleClaimAmountsHandler`）；实际代垫判断与客户代垫回收（`AssessAdvanceRecoveryHandler` 的 `Assess`、`FormRecovery`、`Adjust`）；供应商费用贷项（`Credit`）。面单渠道包裹的直接成本经营结果已由各事实编排在成功之后调用 `Derive` 与 `Rederive`。
+- **有编排、没有生产入口**：下列用例方法在 `application/` 里有实现和测试，`cmd/` 下没有任何端点、消费者或子命令调用它们——按单条来源登规则的分摊（`AllocateCostsHandler` 的 `Allocate` 与 `ApportionCostsHandler`；直接成本毛利分共享金额走 `AllocateWithRule`）；实际代垫判断与客户代垫回收（`AssessAdvanceRecoveryHandler` 的 `Assess`、`FormRecovery`、`Adjust`）；供应商费用贷项（`Credit`）。面单渠道包裹的直接成本经营结果已由各事实编排在成功之后调用 `Derive` 与 `Rederive`。
 - **仓储收费**：采用登记、预计与确认在 `WarehouseChargeHandler`。确认依据 `WAREHOUSE_WORK_OCCURRED`，确认时点没登记只记依据。已确认费用上的更正按差额结清；没采用实测差异自动调整答未配置，贷记会使费用为负时仍答待人处理。有采用行时按（发生项，版本）记下 SELL 请求，带结算账户、结算币种、计价范围与计价基准时点，评价标识指向这一次计价。采用册读不动上抛，不当成链头。
 - **低毛利提示**：搜 `Margin`、`毛利提示` 无对应。**自动核销**（未指定范围时先精确匹配、再按到期日与账期顺序）：核销只按命令写全的分配形成。
 - **对账维度与结清维度的状态**：不记相对方确认，对账单上没有这两维状态；替代单与原单之间也没有可读的替代关系。

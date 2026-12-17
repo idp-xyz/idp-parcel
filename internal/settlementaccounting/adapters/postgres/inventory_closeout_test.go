@@ -25,7 +25,7 @@ var (
 )
 
 func TestASubsequentInclusionRoundTripsAndSecondSaveKeepsTheWinner(t *testing.T) {
-	inclusions, _, _, _, transactor, _ := newCloseoutStores(t)
+	inclusions, _, _, transactor, _ := newCloseoutStores(t)
 	ctx := t.Context()
 
 	record := formedInclusionRecord(t, "tenant-a", "inclusion-1", domain.IncludedAdjustment)
@@ -88,7 +88,7 @@ func TestASubsequentInclusionRoundTripsAndSecondSaveKeepsTheWinner(t *testing.T)
 }
 
 func TestAStatementDisputeReplaceWritesResolutionNotTheStatement(t *testing.T) {
-	_, disputes, _, _, transactor, _ := newCloseoutStores(t)
+	_, disputes, _, transactor, _ := newCloseoutStores(t)
 	ctx := t.Context()
 
 	opened := formedDisputeRecord(t, "tenant-a", "dispute-1", false)
@@ -152,7 +152,7 @@ func TestAStatementDisputeReplaceWritesResolutionNotTheStatement(t *testing.T) {
 // Covers: AT-SA-073、UC-SA-003「争议处理形成接受、部分接受、拒绝或待复核结果」——待复核不是终局，Replace 让它再处理；再处理成
 // 拒绝之后是终局，再来一次答 false。可不可再处理与「挂着未了结争议」的读面从同一份终局词形判（domain.DisputeResolutionKind.Final）。
 func TestAPendingReviewDisputeCanBeResolvedAgainUntilAFinalResolution(t *testing.T) {
-	_, disputes, _, _, transactor, _ := newCloseoutStores(t)
+	_, disputes, _, transactor, _ := newCloseoutStores(t)
 	ctx := t.Context()
 
 	opened := formedDisputeRecord(t, "tenant-a", "dispute-pending", false)
@@ -201,36 +201,24 @@ func TestAPendingReviewDisputeCanBeResolvedAgainUntilAFinalResolution(t *testing
 	}
 }
 
-func TestRecoveryAndClaimAdjustmentsRoundTrip(t *testing.T) {
-	_, _, recoveries, claims, transactor, _ := newCloseoutStores(t)
+func TestRecoveryAdjustmentsRoundTrip(t *testing.T) {
+	_, _, recoveries, transactor, _ := newCloseoutStores(t)
 	ctx := t.Context()
 
 	recovery := formedRecoveryAdjustmentRecord(t, "tenant-a", "recovery-adj-1")
-	claim := formedClaimAdjustmentRecord(t, "tenant-a", "claim-adj-1")
 	var savedRecovery ports.RecoveryAdjustmentSaveOutcome
-	var savedClaim ports.ClaimAdjustmentSaveOutcome
 	saWithin(t, transactor, ctx, func(txCtx context.Context) error {
 		var err error
-		if savedRecovery, err = recoveries.Save(txCtx, recovery); err != nil {
-			return err
-		}
-		savedClaim, err = claims.Save(txCtx, claim)
+		savedRecovery, err = recoveries.Save(txCtx, recovery)
 		return err
 	})
 	if savedRecovery != ports.RecoveryAdjustmentSaved {
 		t.Fatalf("save recovery adj：outcome=%d", savedRecovery)
 	}
-	if savedClaim != ports.ClaimAdjustmentSaved {
-		t.Fatalf("save claim adj：outcome=%d", savedClaim)
-	}
 
 	foundRecovery, exists, err := recoveries.FindByKey(ctx, recovery.Key)
 	if err != nil || !exists || foundRecovery.Adjustment.Reason() != domain.TaxAssessmentCorrected {
 		t.Fatalf("回收调整读回失败：exists=%v err=%v", exists, err)
-	}
-	foundClaim, exists, err := claims.FindByKey(ctx, claim.Key)
-	if err != nil || !exists || foundClaim.Adjustment.TargetKind() != domain.AdjustsRecoveryReceivable {
-		t.Fatalf("索赔调整读回失败：exists=%v err=%v", exists, err)
 	}
 
 	var recoveryOutcome ports.RecoveryAdjustmentSaveOutcome
@@ -250,7 +238,7 @@ func TestRecoveryAndClaimAdjustmentsRoundTrip(t *testing.T) {
 }
 
 func TestCloseoutWritesRefuseToRunOutsideATransaction(t *testing.T) {
-	inclusions, disputes, recoveries, claims, _, _ := newCloseoutStores(t)
+	inclusions, disputes, recoveries, _, _ := newCloseoutStores(t)
 	ctx := t.Context()
 
 	if _, err := inclusions.Save(ctx, formedInclusionRecord(t, "tenant-a", "inc-ntx", domain.IncludedLateCharge)); !errors.Is(err, bentopg.ErrTransactionRequired) {
@@ -262,13 +250,10 @@ func TestCloseoutWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if _, err := recoveries.Save(ctx, formedRecoveryAdjustmentRecord(t, "tenant-a", "radj-ntx")); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务保存回收调整应返回 ErrTransactionRequired，实得：%v", err)
 	}
-	if _, err := claims.Save(ctx, formedClaimAdjustmentRecord(t, "tenant-a", "cadj-ntx")); !errors.Is(err, bentopg.ErrTransactionRequired) {
-		t.Errorf("无事务保存索赔调整应返回 ErrTransactionRequired，实得：%v", err)
-	}
 }
 
 func TestCloseoutCheckConstraintsRejectImpossibleRows(t *testing.T) {
-	_, _, _, _, _, pool := newCloseoutStores(t)
+	_, _, _, _, pool := newCloseoutStores(t)
 	ctx := t.Context()
 
 	if _, err := pool.Exec(ctx,
@@ -308,23 +293,12 @@ func TestCloseoutCheckConstraintsRejectImpossibleRows(t *testing.T) {
 		         'DEBIT', 'USD', 0, 'period-1', now(), 'd', now())`); err == nil {
 		t.Fatal("一行「回收调整金额为零」溜进了调整库")
 	}
-
-	if _, err := pool.Exec(ctx,
-		`INSERT INTO settlement_accounting.claim_amount_adjustment
-			(tenant_id, adjustment_id, target_kind, target_ref, reason, basis_ref,
-			 direction, currency, amount_minor, period_ref, formed_at,
-			 content_digest, recorded_at)
-		 VALUES ('tenant-a', 'c-bad-1', 'RECOVERY_RECEIVABLE', 'receivable-1',
-		         'FUNDS_CHANGED', 'basis', 'DEBIT', 'USD', 100, 'period-1', now(), 'd', now())`); err == nil {
-		t.Fatal("一行「资金变化当调整原因」溜进了索赔调整库")
-	}
 }
 
 func newCloseoutStores(t *testing.T) (
 	*adapter.SubsequentInclusions,
 	*adapter.StatementDisputes,
 	*adapter.RecoveryAdjustments,
-	*adapter.ClaimAmountAdjustments,
 	bentoapp.Transactor,
 	*pgxpool.Pool,
 ) {
@@ -347,11 +321,7 @@ func newCloseoutStores(t *testing.T) (
 	if err != nil {
 		t.Fatalf("构造回收调整库：%v", err)
 	}
-	claims, err := adapter.NewClaimAmountAdjustments(db)
-	if err != nil {
-		t.Fatalf("构造索赔调整库：%v", err)
-	}
-	return inclusions, disputes, recoveries, claims, db.Transactor(), pool
+	return inclusions, disputes, recoveries, db.Transactor(), pool
 }
 
 func formedInclusionRecord(t *testing.T, tenant, id string, kind domain.InclusionKind) ports.InclusionRecord {
@@ -432,31 +402,6 @@ func formedRecoveryAdjustmentRecord(t *testing.T, tenant, id string) ports.Recov
 	}
 	return ports.RecoveryAdjustmentRecord{
 		Key:           ports.RecoveryAdjustmentKey{TenantID: saTenant(t, tenant), Adjustment: adjustment.ID()},
-		ContentDigest: "digest-" + id,
-		Adjustment:    adjustment,
-		RecordedAt:    adjustFormed,
-	}
-}
-
-func formedClaimAdjustmentRecord(t *testing.T, tenant, id string) ports.ClaimAdjustmentRecord {
-	t.Helper()
-	adjustment, err := domain.FormClaimAmountAdjustment(domain.ClaimAmountAdjustmentSpec{
-		ID:          saValue(t, domain.NewClaimAmountAdjustmentID, id),
-		TargetKind:  domain.AdjustsRecoveryReceivable,
-		Target:      saValue(t, domain.NewAdjustedAmountReference, "receivable-1"),
-		Reason:      domain.ResponsibilityRevised,
-		Basis:       saValue(t, domain.NewResponsibilityConclusionReference, "responsibility/v2"),
-		Direction:   domain.AdjustmentCredit,
-		Currency:    saValue(t, domain.NewCurrencyCode, "USD"),
-		AmountMinor: 2000,
-		Period:      saValue(t, domain.NewBillingPeriodReference, "period-2026-10"),
-		FormedAt:    adjustFormed,
-	})
-	if err != nil {
-		t.Fatalf("构造索赔调整：%v", err)
-	}
-	return ports.ClaimAdjustmentRecord{
-		Key:           ports.ClaimAdjustmentKey{TenantID: saTenant(t, tenant), Adjustment: adjustment.ID()},
 		ContentDigest: "digest-" + id,
 		Adjustment:    adjustment,
 		RecordedAt:    adjustFormed,

@@ -19,7 +19,7 @@ func TestSettlementOrchestrationsStayUnconfiguredWhenTheMomentIsNotRegistered(t 
 		t.Fatalf("装配结算编排：%v", err)
 	}
 	if orchestrations.confirm == nil || orchestrations.cutoff == nil || orchestrations.adjust == nil ||
-		orchestrations.allocate == nil || orchestrations.supplier == nil || orchestrations.claims == nil {
+		orchestrations.allocate == nil || orchestrations.supplier == nil {
 		t.Fatal("七个入口里有构造结果是空的")
 	}
 	tenant, err := sadomain.NewTenantID("SYN-TENANT-MOMENT")

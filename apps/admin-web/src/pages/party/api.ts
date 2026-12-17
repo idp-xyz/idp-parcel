@@ -3,6 +3,7 @@
 // 传输与五格判读收敛在共享 catalogue-api,本文件只保留本上下文的类型与查询函数。
 
 import type { ChargeConditionPayload } from './charge-conditions';
+import type { SupplierLiabilityPayload } from './publication-draft-api';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
@@ -381,6 +382,8 @@ export interface SupplierAgreementRecord {
   additionalPurchasePlans?: string[];
   /** 收费发生条件，按原因排序；一个都没声明时缺席。 */
   chargeConditions?: ChargeConditionPayload[];
+  /** 责任条款；整节没约定时缺席。 */
+  liability?: SupplierLiabilityPayload;
   agreementScope?: string;
   agreementEffectiveStartsAt?: string;
   agreementEffectiveEndsAt?: string;

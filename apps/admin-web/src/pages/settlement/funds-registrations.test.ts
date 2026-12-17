@@ -106,14 +106,14 @@ test('更正成立之后要收拾的事：多核了多少、哪几个账户的�
   match(unmoved, /余额还是更正之前的数/);
 });
 
-test('映射的去处随这笔钱的种类给：付出去的钱不摆对账单与账户，到账不摆应付与赔付；认不出是哪笔时全摆', () => {
+test('映射的去处随这笔钱的种类给：付出去的钱不摆对账单与账户，到账不摆应付与赔付，追偿两边都摆；认不出是哪笔时全摆', () => {
   const facts = fundsFactKindOptions.map((option) => fact({ fact: option.value, kind: option.value }));
   const form = fundsMappingForm(facts, []);
   const offered = (factRef: string) =>
     form.fields
       .filter((field) => field.path === 'targetKind' && (field.shownWhen?.({ factRef }) ?? true))
       .flatMap((field) => field.options?.map((option) => option.value) ?? []);
-  deepEqual(offered('PAYMENT_CONFIRMED'), ['PAYABLE', 'CREDIT_NOTE', 'CUSTOMER_COMPENSATION']);
+  deepEqual(offered('PAYMENT_CONFIRMED'), ['PAYABLE', 'CREDIT_NOTE', 'CUSTOMER_COMPENSATION', 'RECOVERY_ACKNOWLEDGEMENT']);
   deepEqual(offered('RECEIPT_CONFIRMED'), ['STATEMENT', 'ACCOUNT', 'CREDIT_NOTE', 'RECOVERY_ACKNOWLEDGEMENT', 'COLLECTED_PRINCIPAL']);
   deepEqual(offered('FUNDS_RETURNED'), ['STATEMENT', 'ACCOUNT', 'PAYABLE', 'CREDIT_NOTE']);
   deepEqual(offered('SYN-TYPED-BY-HAND'), Object.keys(fundsTargetKindLabels));

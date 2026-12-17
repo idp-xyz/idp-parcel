@@ -245,9 +245,10 @@ func TestAFundsFactReachesOnlyTargetsOnItsOwnSide(t *testing.T) {
 	for kind, reached := range map[domain.FundsFactKind][]domain.SettlementTargetKind{
 		domain.FundsReceiptConfirmed: {domain.TargetStatement, domain.TargetAccount, domain.TargetCreditNote,
 			domain.TargetRecoveryAcknowledgement, domain.TargetCollectedPrincipal},
-		domain.FundsPaymentConfirmed: {domain.TargetPayable, domain.TargetCreditNote, domain.TargetCustomerCompensation},
-		domain.FundsReturned:         {domain.TargetStatement, domain.TargetAccount, domain.TargetPayable, domain.TargetCreditNote},
-		domain.FundsPaymentFailed:    {},
+		domain.FundsPaymentConfirmed: {domain.TargetPayable, domain.TargetCreditNote, domain.TargetCustomerCompensation,
+			domain.TargetRecoveryAcknowledgement},
+		domain.FundsReturned:      {domain.TargetStatement, domain.TargetAccount, domain.TargetPayable, domain.TargetCreditNote},
+		domain.FundsPaymentFailed: {},
 	} {
 		for _, target := range targets {
 			if got, want := kind.Reaches(target), slices.Contains(reached, target); got != want {

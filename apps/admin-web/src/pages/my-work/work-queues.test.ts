@@ -24,6 +24,7 @@ import {
   publicationDraftTally,
   queueIsMine,
   readingOf,
+  recoveryTally,
   segmentAwaitingClosureTally,
   standingSentence,
   waitIsLowerBound,
@@ -230,6 +231,11 @@ test('客户索赔的两种等法', () => {
   equal(longestWaitOf(overdue, now), 5 * 3_600_000);
   deepEqual(compensationToPayTally({ page: { total: 1 }, compensations: [{ decidedAt: ago(2) }] }), { total: 1, since: [ago(2)], oldestInHand: true });
   ok(waitIsLowerBound(overdue));
+});
+
+// Covers: 追偿从走到这一步算起——金额定了之后才轮到去提，立项那天不是它等人的起点。
+test('追偿停在某一步的等法', () => {
+  deepEqual(recoveryTally({ page: { total: 3 }, matters: [{ stageSince: ago(6) }] }), { total: 3, since: [ago(6)], oldestInHand: true });
 });
 
 // Covers: 压得最久的排最上面，件数多少不决定先后；答不出等了多久的排在后面。

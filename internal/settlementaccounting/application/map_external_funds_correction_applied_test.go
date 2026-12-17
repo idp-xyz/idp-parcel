@@ -68,6 +68,7 @@ func fundsHandlerWith(
 		Balances:     balances,
 		Standings:    idleCreditStanding{},
 		ClaimTargets: fixture.claims,
+		Recoveries:   fixture.recoveries,
 		FactLocks:    lock,
 	})
 	if err != nil {

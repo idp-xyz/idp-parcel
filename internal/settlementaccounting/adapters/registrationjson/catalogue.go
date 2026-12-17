@@ -22,12 +22,6 @@ type supplierPayableAccountDocument struct {
 	AccountID     string `json:"accountId"`
 }
 
-type claimAmountRuleDocument struct {
-	TenantID                   string `json:"tenantId"`
-	ResponsibilityConclusionID string `json:"responsibilityConclusionId"`
-	RuleVersion                string `json:"ruleVersion"`
-}
-
 type chargeConfirmationFactDocument struct {
 	TenantID             string `json:"tenantId"`
 	ChargeID             string `json:"chargeId"`
@@ -82,26 +76,6 @@ func SupplierPayableAccountFromJSON(raw []byte) (domain.TenantID, domain.Supplie
 	)
 	if err != nil {
 		return domain.TenantID{}, domain.SupplierPayableAccountRegistration{}, err
-	}
-	return tenant, registration, nil
-}
-
-// ClaimAmountRuleFromJSON 译装一条金额规则版本指向。不计算限额、比例或免赔。
-func ClaimAmountRuleFromJSON(raw []byte) (domain.TenantID, domain.ClaimAmountRuleRegistration, error) {
-	var document claimAmountRuleDocument
-	if err := decodeStrict(raw, &document); err != nil {
-		return domain.TenantID{}, domain.ClaimAmountRuleRegistration{}, fmt.Errorf("金额规则登记输入不是本入口的形状：%w", err)
-	}
-	tenant, err := domain.NewTenantID(document.TenantID)
-	if err != nil {
-		return domain.TenantID{}, domain.ClaimAmountRuleRegistration{}, fmt.Errorf("tenantId：%w", err)
-	}
-	registration, err := domain.NewClaimAmountRuleRegistration(
-		catalogueRef(domain.NewResponsibilityConclusionReference, document.ResponsibilityConclusionID),
-		catalogueRef(domain.NewAmountRuleVersionReference, document.RuleVersion),
-	)
-	if err != nil {
-		return domain.TenantID{}, domain.ClaimAmountRuleRegistration{}, err
 	}
 	return tenant, registration, nil
 }

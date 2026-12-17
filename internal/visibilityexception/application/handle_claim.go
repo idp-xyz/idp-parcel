@@ -33,9 +33,6 @@ const (
 	ClaimReviewed
 	ClaimReviewWindowClosed
 	ClaimConcurrentlyChanged
-	RecoveryOpened
-	RecoveryExistingResult
-	RecoveryActionRecorded
 	HandleClaimUndecided
 	HandleClaimNotAccepted
 	// ClaimNumberingRuleCollision：索赔单据号撞上已用的号到了跳号上限（ADR-0355 决定八），这一次提交没有记下。它是业务
@@ -81,12 +78,6 @@ func (outcome HandleClaimOutcome) String() string {
 		return "REVIEW_WINDOW_CLOSED"
 	case ClaimConcurrentlyChanged:
 		return "CLAIM_CONCURRENTLY_CHANGED"
-	case RecoveryOpened:
-		return "RECOVERY_OPENED"
-	case RecoveryExistingResult:
-		return "RECOVERY_EXISTING_RESULT"
-	case RecoveryActionRecorded:
-		return "RECOVERY_ACTION_RECORDED"
 	case HandleClaimUndecided:
 		return "UNDECIDED"
 	case HandleClaimNotAccepted:
@@ -140,8 +131,6 @@ const (
 	EligibilitySupplementDeadlineUnderivable
 	ConclusionReviewDeadlineNotRegistered
 	ConclusionReviewDeadlineUnderivable
-	RecoveryStoreUnavailable
-	RecoveryIdentityUnavailable
 )
 
 func (reason HandleClaimUndecidedReason) String() string {
@@ -182,10 +171,6 @@ func (reason HandleClaimUndecidedReason) String() string {
 		return "CONCLUSION_REVIEW_DEADLINE_NOT_REGISTERED"
 	case ConclusionReviewDeadlineUnderivable:
 		return "CONCLUSION_REVIEW_DEADLINE_UNDERIVABLE"
-	case RecoveryStoreUnavailable:
-		return "RECOVERY_STORE_UNAVAILABLE"
-	case RecoveryIdentityUnavailable:
-		return "RECOVERY_IDENTITY_UNAVAILABLE"
 	default:
 		return ""
 	}
@@ -301,37 +286,9 @@ type ReviewClaimCommand struct {
 	Operator   string
 }
 
-// OpenRecoveryCommand 携带一项追偿事项的全部要件。这里没有任何索赔字段——追偿在
-// 通知或主张条件成立时独立发起，不等客户索赔、责任结论或赔付（CONTEXT）。
-type OpenRecoveryCommand struct {
-	TenantID     domain.TenantID
-	Case         domain.CaseID
-	Counterparty domain.CounterpartyReference
-	Basis        domain.LiabilityBasisReference
-	LegalEntity  domain.LegalEntityReference
-	Scope        domain.RequestScopeReference
-	Evidence     domain.RequestEvidenceReference
-	Deadline     time.Time
-}
-
-// RecordRecoveryCommand 追记一次追偿动作节点。时间取动作实际发生时刻（对外动作的
-// 业务时间），不取本方时钟。
-type RecordRecoveryCommand struct {
-	TenantID   domain.TenantID
-	Matter     domain.RecoveryMatterID
-	Kind       domain.RecoveryActionKind
-	ContentRef string
-	Milestone  domain.RecoveryActionMilestone
-	OccurredAt time.Time
-}
-
 type HandleClaimResult struct {
 	outcome    HandleClaimOutcome
 	claim      *domain.ClaimItem
-	matter     domain.RecoveryMatter
-	hasMatter  bool
-	action     domain.RecoveryAction
-	hasAction  bool
 	reason     HandleClaimUndecidedReason
 	handoffRef string
 	// notAcceptedReason 只在未受理且有可说的原因时在场。
@@ -356,16 +313,6 @@ func (result HandleClaimResult) Outcome() HandleClaimOutcome {
 // Claim 只在索赔项在场时给出。
 func (result HandleClaimResult) Claim() (*domain.ClaimItem, bool) {
 	return result.claim, result.claim != nil
-}
-
-// Recovery 只在追偿事项成立（本轮或此前）时给出。
-func (result HandleClaimResult) Recovery() (domain.RecoveryMatter, bool) {
-	return result.matter, result.hasMatter
-}
-
-// RecoveryAction 只在动作节点入账时给出。
-func (result HandleClaimResult) RecoveryAction() (domain.RecoveryAction, bool) {
-	return result.action, result.hasAction
 }
 
 func (result HandleClaimResult) NotAcceptedReason() HandleClaimNotAcceptedReason {
@@ -400,8 +347,6 @@ type HandleClaimDeps struct {
 	Compensations ports.ClaimCompensationView
 	// Handling 是办理记录：审核、裁定、延期、结论、复核、撤回各记一笔，与索赔那一步同一事务。
 	Handling   ports.ClaimHandlingLog
-	Recoveries ports.RecoveryStore
-	Identities ports.RecoveryIdentityFactory
 	Settlement ports.LiabilityHandoff
 	Clock      ports.Clock
 }
@@ -1287,115 +1232,6 @@ func (handler *HandleClaimHandler) ReviewClaim(
 		claim:      claim,
 		handoffRef: handler.handOffLiability(ctx, command.TenantID, claim),
 	}, nil
-}
-
-// OpenRecovery 独立建立追偿事项：不读任何索赔——通知或主张条件成立即可发起，客户
-// 索赔、责任结论与赔付都不是前置。幂等按（案件+相对方+范围）。
-func (handler *HandleClaimHandler) OpenRecovery(
-	ctx context.Context,
-	command OpenRecoveryCommand,
-) (HandleClaimResult, error) {
-	if command.TenantID.String() == "" ||
-		command.Case.String() == "" ||
-		command.Counterparty.String() == "" ||
-		command.Basis.String() == "" ||
-		command.LegalEntity.String() == "" ||
-		command.Scope.String() == "" ||
-		command.Evidence.String() == "" ||
-		command.Deadline.IsZero() {
-		return HandleClaimResult{outcome: HandleClaimNotAccepted}, nil
-	}
-
-	existing, found, err := handler.deps.Recoveries.FindCurrent(
-		ctx, command.TenantID, command.Case, command.Counterparty, command.Scope)
-	if err != nil {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: RecoveryStoreUnavailable}, nil
-	}
-	if found {
-		return HandleClaimResult{outcome: RecoveryExistingResult, matter: existing, hasMatter: true}, nil
-	}
-
-	matterID, err := handler.deps.Identities.NextRecoveryMatterID(ctx)
-	if err != nil {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: RecoveryIdentityUnavailable}, nil
-	}
-	matter, err := domain.OpenRecoveryMatter(domain.RecoveryMatterSpec{
-		ID:           matterID,
-		Case:         command.Case,
-		Counterparty: command.Counterparty,
-		Basis:        command.Basis,
-		LegalEntity:  command.LegalEntity,
-		Scope:        command.Scope,
-		Evidence:     command.Evidence,
-		Deadline:     command.Deadline,
-		OpenedAt:     handler.deps.Clock.Now(),
-	})
-	if err != nil {
-		return HandleClaimResult{}, fmt.Errorf("open recovery matter: %w", err)
-	}
-	saved, err := handler.deps.Recoveries.Save(ctx, command.TenantID, matter)
-	if err != nil {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: RecoveryStoreUnavailable}, nil
-	}
-	switch saved {
-	case ports.RecoverySaved:
-		return HandleClaimResult{outcome: RecoveryOpened, matter: matter, hasMatter: true}, nil
-	case ports.RecoveryAlreadyRecorded:
-		existing, found, err := handler.deps.Recoveries.FindCurrent(
-			ctx, command.TenantID, command.Case, command.Counterparty, command.Scope)
-		if err != nil || !found {
-			return HandleClaimResult{outcome: HandleClaimUndecided, reason: RecoveryStoreUnavailable}, nil
-		}
-		return HandleClaimResult{outcome: RecoveryExistingResult, matter: existing, hasMatter: true}, nil
-	default:
-		return HandleClaimResult{}, fmt.Errorf("open recovery: unexpected save outcome %d", saved)
-	}
-}
-
-// RecordRecovery 追记一次追偿动作节点：预先通知与正式主张各有各的尝试序列（attempt
-// 按事项+种类递增），失败后的重试是新记录不是改写，所有尝试与内容版本保留。义务判据
-// 取事项固定的责任依据——哪个节点满足期限义务由它背后的协议或条款说了算，这里不判。
-func (handler *HandleClaimHandler) RecordRecovery(
-	ctx context.Context,
-	command RecordRecoveryCommand,
-) (HandleClaimResult, error) {
-	if command.TenantID.String() == "" ||
-		command.Matter.String() == "" ||
-		command.Kind.String() == "" ||
-		command.ContentRef == "" ||
-		command.Milestone.String() == "" ||
-		command.OccurredAt.IsZero() {
-		return HandleClaimResult{outcome: HandleClaimNotAccepted}, nil
-	}
-
-	matter, found, err := handler.deps.Recoveries.FindByID(ctx, command.TenantID, command.Matter)
-	if err != nil {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: RecoveryStoreUnavailable}, nil
-	}
-	if !found {
-		return HandleClaimResult{outcome: HandleClaimNotAccepted}, nil
-	}
-
-	attempts, err := handler.deps.Recoveries.CountActions(ctx, command.TenantID, command.Matter, command.Kind)
-	if err != nil {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: RecoveryStoreUnavailable}, nil
-	}
-	action, err := domain.RecordRecoveryAction(
-		command.Matter,
-		command.Kind,
-		command.ContentRef,
-		command.Milestone,
-		matter.Basis(),
-		command.OccurredAt,
-		attempts+1,
-	)
-	if err != nil {
-		return HandleClaimResult{}, fmt.Errorf("record recovery action: %w", err)
-	}
-	if err := handler.deps.Recoveries.AppendAction(ctx, command.TenantID, action); err != nil {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: RecoveryStoreUnavailable}, nil
-	}
-	return HandleClaimResult{outcome: RecoveryActionRecorded, matter: matter, hasMatter: true, action: action, hasAction: true}, nil
 }
 
 // loadClaim 取回（租户+批次+项）指名的索赔。第三个返回值为 false 时第二个返回值即
