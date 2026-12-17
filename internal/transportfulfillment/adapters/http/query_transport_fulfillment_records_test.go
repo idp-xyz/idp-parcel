@@ -198,30 +198,38 @@ func (stub unreachableReviewCatalogue) ListSegmentCommissionAdoptions(
 	return cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow]{}, nil
 }
 
+func (stub unreachableReviewCatalogue) ListSegmentAutoClosureRules(
+	context.Context, domain.TenantID, int, cataloguepage.Query,
+) (cataloguepage.Result[domain.SegmentAutoClosureRule], error) {
+	stub.refuse("segment auto closure rule")
+	return cataloguepage.Result[domain.SegmentAutoClosureRule]{}, nil
+}
+
 // stubReviewCatalogue 是各本册子的读口替身，记下读口收到的键与查询对象。答复的总数即给定的行数，next 是给定的下一游标。
 type stubReviewCatalogue struct {
-	schedules       []ports.TransportScheduleCatalogueRow
-	templates       []ports.ScheduleTemplateCatalogueRow
-	pools           []ports.CapacityPoolCatalogueRow
-	handovers       []ports.TransportHandoverCatalogueRow
-	deliveries      []ports.EffectiveDeliveryCatalogueRow
-	masterDocuments []ports.CarrierMasterDocumentCatalogueRow
-	preparations    []ports.TransportPreparationCatalogueRow
-	pendings        []ports.DeliveryDispatchPendingRecord
-	cadences        []ports.DeliveryDispatchReaskCadenceRecord
-	unformed        []ports.ActualFulfillmentUnformedRecord
-	bookings        []ports.BookingRequestCatalogueRow
-	bounces         []ports.BookingAnswerBounceCatalogueRow
-	pendingResults  []ports.PendingAttemptResultRow
-	openTasks       []ports.OpenDeliveryTaskRow
-	delivered       []ports.DeliveredAttemptRow
-	segments        []ports.ActualFulfillmentSegmentCatalogueRow
-	participations  []ports.FulfillmentParticipationCatalogueRow
-	judgments       []ports.ActualCarrierJudgmentVersionRow
-	adoptions       []ports.SegmentCommissionAdoptionCatalogueRow
-	facets          cataloguepage.Facets
-	next            string
-	err             error
+	schedules        []ports.TransportScheduleCatalogueRow
+	templates        []ports.ScheduleTemplateCatalogueRow
+	pools            []ports.CapacityPoolCatalogueRow
+	handovers        []ports.TransportHandoverCatalogueRow
+	deliveries       []ports.EffectiveDeliveryCatalogueRow
+	masterDocuments  []ports.CarrierMasterDocumentCatalogueRow
+	preparations     []ports.TransportPreparationCatalogueRow
+	pendings         []ports.DeliveryDispatchPendingRecord
+	cadences         []ports.DeliveryDispatchReaskCadenceRecord
+	unformed         []ports.ActualFulfillmentUnformedRecord
+	bookings         []ports.BookingRequestCatalogueRow
+	bounces          []ports.BookingAnswerBounceCatalogueRow
+	pendingResults   []ports.PendingAttemptResultRow
+	openTasks        []ports.OpenDeliveryTaskRow
+	delivered        []ports.DeliveredAttemptRow
+	segments         []ports.ActualFulfillmentSegmentCatalogueRow
+	participations   []ports.FulfillmentParticipationCatalogueRow
+	judgments        []ports.ActualCarrierJudgmentVersionRow
+	adoptions        []ports.SegmentCommissionAdoptionCatalogueRow
+	autoClosureRules []domain.SegmentAutoClosureRule
+	facets           cataloguepage.Facets
+	next             string
+	err              error
 
 	gotTenant string
 	gotLimit  int
@@ -353,6 +361,12 @@ func (stub *stubReviewCatalogue) ListSegmentCommissionAdoptions(
 	return stubPage(stub, tenant, limit, query, stub.adoptions)
 }
 
+func (stub *stubReviewCatalogue) ListSegmentAutoClosureRules(
+	_ context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+) (cataloguepage.Result[domain.SegmentAutoClosureRule], error) {
+	return stubPage(stub, tenant, limit, query, stub.autoClosureRules)
+}
+
 func recordsEndpoint(register *stubReviewCatalogue) http.Handler {
 	return tfhttp.NewQueryTransportFulfillmentRecordsEndpoint(grantedIntake(), register)
 }
@@ -384,6 +398,7 @@ var fulfillmentRegistries = []string{
 	"carrier-master-document", "transport-preparation", "delivery-dispatch-pending", "delivery-dispatch-reask-cadence",
 	"actual-fulfillment-unformed", "booking-request", "booking-answer-bounce", "pending-attempt-result",
 	"actual-fulfillment-segment", "fulfillment-participation", "actual-carrier-judgment", "segment-commission-adoption",
+	"segment-auto-closure-rule",
 	"open-delivery-task", "delivered-attempt",
 }
 
@@ -923,6 +938,7 @@ func TestEmptyFulfillmentRegistersAnswerEmptyArrays(t *testing.T) {
 		"fulfillment-participation":       "participations",
 		"actual-carrier-judgment":         "judgments",
 		"segment-commission-adoption":     "adoptions",
+		"segment-auto-closure-rule":       "rules",
 		"open-delivery-task":              "tasks",
 		"delivered-attempt":               "attempts",
 	} {

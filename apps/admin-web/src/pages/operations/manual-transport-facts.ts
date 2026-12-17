@@ -196,7 +196,7 @@ export function manualTransportFactProblemNote(code: string): string {
     return '内容格式不对：请核对必填的格与所凭原件是否填了、结果是否选了、时间是否写全秒与时区（北京时间写 +08:00）。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') return '你没有这一项授予：交接、派送结果与交付要「手工登记运输事实」，建派送任务要「派送任务登记」。请管理员在「操作者与授予」里授。';
-  if (code === 'OUTSIDE_ADMISSION_SCOPE') return '这一种写入还没对本公司开放（准入范围或治理区间没登），请联系平台方。';
+  if (code === 'OUTSIDE_ADMISSION_SCOPE') return '公司还没有放行这件事，什么都没有保存。请管理员在「试点治理」里放行后再办。';
   return `这次提交没有成功（错误码 ${code}）；稍后用同一个标识原样再录一次，仍不行请联系系统管理员。`;
 }
 

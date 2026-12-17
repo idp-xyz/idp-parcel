@@ -45,13 +45,14 @@ type RehydrateParticipationSpec struct {
 }
 
 // RehydrateActualFulfillmentSegmentSpec 是一个段连同它全部成员在库面的样子。`ClosedBy` 是关段的操作证据（ADR-0303），
-// 可缺；没关的段带了它是坏行。
+// 可缺；`ClosedByRule` 是所按的自动关段规则版次，0 即不是按规则关的。没关的段带了哪一样、或两样同在，都是坏行。
 type RehydrateActualFulfillmentSegmentSpec struct {
 	TenantID       TenantID
 	Segment        FulfillmentSegmentReference
 	Closed         bool
 	ClosedAt       time.Time
 	ClosedBy       RegistrantReference
+	ClosedByRule   int
 	Participations []RehydrateParticipationSpec
 	// ServiceAction 零值即库面 NULL（未声明）；非零必须在封闭集合内——词由适配器经 ParseSegmentServiceAction
 	// 认回，这里只挡一个越过它的坏值。
@@ -73,6 +74,9 @@ func RehydrateActualFulfillmentSegment(spec RehydrateActualFulfillmentSegmentSpe
 	if spec.ClosedBy.Present() && !spec.Closed {
 		return ActualFulfillmentSegment{}, ErrInvalidFulfillmentSegment
 	}
+	if spec.ClosedByRule < 0 || spec.ClosedByRule > 0 && (!spec.Closed || spec.ClosedBy.Present()) {
+		return ActualFulfillmentSegment{}, ErrInvalidFulfillmentSegment
+	}
 	if spec.ServiceAction != SegmentServiceActionUndeclared && !spec.ServiceAction.Declared() {
 		return ActualFulfillmentSegment{}, ErrInvalidFulfillmentSegment
 	}
@@ -87,6 +91,7 @@ func RehydrateActualFulfillmentSegment(spec RehydrateActualFulfillmentSegmentSpe
 	if spec.Closed {
 		segment.closedAt = spec.ClosedAt.UTC()
 		segment.closedBy = spec.ClosedBy
+		segment.closedByRule = spec.ClosedByRule
 	}
 
 	for _, row := range spec.Participations {

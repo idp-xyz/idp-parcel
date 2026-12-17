@@ -45,14 +45,15 @@ func (repository *FulfillmentSegments) FindByKey(
 	var closed bool
 	var closedAt *time.Time
 	var closedBy *string
+	var closedByRule *int32
 	var recordedAt time.Time
 	var serviceAction *string
 	err = querier.QueryRow(ctx,
-		`SELECT closed, closed_at, closed_by, recorded_at, service_action
+		`SELECT closed, closed_at, closed_by, closed_by_rule, recorded_at, service_action
 		   FROM transport_fulfillment.actual_fulfillment_segment
 		  WHERE tenant_id = $1 AND segment_ref = $2`,
 		key.TenantID.String(), key.Segment.String(),
-	).Scan(&closed, &closedAt, &closedBy, &recordedAt, &serviceAction)
+	).Scan(&closed, &closedAt, &closedBy, &closedByRule, &recordedAt, &serviceAction)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.FulfillmentSegmentRecord{}, false, nil
 	}
@@ -84,6 +85,9 @@ func (repository *FulfillmentSegments) FindByKey(
 	}
 	if spec.ClosedBy, err = registrantFromColumn(closedBy); err != nil {
 		return ports.FulfillmentSegmentRecord{}, false, segmentRecordUnreadable(err)
+	}
+	if closedByRule != nil {
+		spec.ClosedByRule = int(*closedByRule)
 	}
 	// NULL 就是未声明（ADR-0114 决定一）；非空的词经封闭集合认回，词不在集合内是坏行，在这里响亮。
 	if serviceAction != nil {
@@ -197,8 +201,9 @@ func (repository *FulfillmentSegments) Save(
 // Join 把一个对象插进既有段（ADR-0097 第一个窄口）。**只插不改**：撞键即「该对象已在
 // 段内」，是业务答案不是错误——首次入场撞的是「每对象一个首登」那道部分唯一索引。
 //
-// 不校验段是否已关闭——那由外键之外的领域判断负责（`join` 在段已关闭时拒）。本口若替它判，
-// 就成了第二个口径。
+// 段关没关由领域判（`join` 在段已关闭时拒），本口只守它守不住的那一刻：调用方读回整段之后、插进来之前，段被关上了。段行上的共享锁
+// 让这一插与关段排出先后，锁到之后看见段已关就报错，调用方记成欠账，重来时由领域答`段已关闭`。不守这一刻，关了的段上会多出一件
+// 在场的货。
 func (repository *FulfillmentSegments) Join(
 	ctx context.Context,
 	key ports.FulfillmentSegmentKey,
@@ -212,6 +217,19 @@ func (repository *FulfillmentSegments) Join(
 	if _, chained := participation.Supersedes(); chained {
 		return ports.SegmentJoinOutcomeInvalid,
 			errors.New("join fulfillment segment: a superseding participation enters through Supersede")
+	}
+	var closed bool
+	if err := executor.QueryRow(ctx,
+		`SELECT closed
+		   FROM transport_fulfillment.actual_fulfillment_segment
+		  WHERE tenant_id = $1 AND segment_ref = $2
+		    FOR SHARE`,
+		key.TenantID.String(), key.Segment.String(),
+	).Scan(&closed); err != nil {
+		return ports.SegmentJoinOutcomeInvalid, fmt.Errorf("join fulfillment segment: %w", err)
+	}
+	if closed {
+		return ports.SegmentJoinOutcomeInvalid, errors.New("join fulfillment segment: the segment was closed after it was read")
 	}
 	tag, err := insertParticipationRow(ctx, executor, key, participation, endColumnsOf(participation), recordedAt, true)
 	if err != nil {
@@ -284,12 +302,12 @@ func lockedInheritedEnd(
 	carried := endColumnsOf(participation)
 	var locked participationEndColumns
 	err := executor.QueryRow(ctx,
-		`SELECT end_kind, end_basis, ended_at, terminated_by
+		`SELECT end_kind, end_basis, ended_at, terminated_by, end_recorded_at
 		   FROM transport_fulfillment.fulfillment_participation
 		  WHERE tenant_id = $1 AND segment_ref = $2 AND object_ref = $3 AND entry_basis = $4
 		    FOR UPDATE`,
 		key.TenantID.String(), key.Segment.String(), participation.Object().String(), replaced.String(),
-	).Scan(&locked.kind, &locked.basis, &locked.at, &locked.terminatedBy)
+	).Scan(&locked.kind, &locked.basis, &locked.at, &locked.terminatedBy, &locked.recordedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return carried, nil
 	}
@@ -395,7 +413,8 @@ func (repository *FulfillmentSegments) findSegmentKeys(
 	return keys, nil
 }
 
-// EndParticipation 填离场各列（ADR-0097 第二个窄口）：终点三件，明确终止时连同作出终止的操作者（ADR-0303）。
+// EndParticipation 填离场各列（ADR-0097 第二个窄口）：终点三件，明确终止时连同作出终止的操作者（ADR-0303）；另记下这次登记的时刻，
+// 自动关段据此算段安静了多久（quietSegmentPredicate）。
 //
 // 「在场」谓词是这个口的全部要害：**它让"改写一条已离场的参与"、"结束一条已被替代的参与"与"结束一条已失效的
 // 参与"都表达不出来**。行按入场依据指名——那是参与在链上的身份，调用方交来的就是领域判定的链尾。
@@ -432,7 +451,7 @@ func (repository *FulfillmentSegments) EndParticipation(
 
 	tag, err := executor.Exec(ctx,
 		`UPDATE transport_fulfillment.fulfillment_participation participation
-		    SET end_kind = $1, end_basis = $2, ended_at = $3, terminated_by = $4
+		    SET end_kind = $1, end_basis = $2, ended_at = $3, terminated_by = $4, end_recorded_at = now()
 		  WHERE participation.tenant_id = $5 AND participation.segment_ref = $6
 		    AND participation.object_ref = $7 AND participation.entry_basis = $8
 		    AND `+activeParticipationPredicate,
@@ -508,8 +527,8 @@ func insertParticipationRow(
 
 	statement := `INSERT INTO transport_fulfillment.fulfillment_participation
 		     (tenant_id, segment_ref, object_ref, planned_ref, entry_kind, entry_basis,
-		      entered_at, end_kind, end_basis, ended_at, terminated_by, recorded_at, supersedes_entry_basis, voided)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
+		      entered_at, end_kind, end_basis, ended_at, terminated_by, recorded_at, supersedes_entry_basis, voided, end_recorded_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`
 	if ignoreConflict {
 		statement += ` ON CONFLICT DO NOTHING`
 	}
@@ -529,6 +548,7 @@ func insertParticipationRow(
 		recordedAt.UTC(),
 		supersedes,
 		participation.Voided(),
+		end.recordedAt,
 	)
 	if err != nil {
 		return 0, err
@@ -537,13 +557,14 @@ func insertParticipationRow(
 }
 
 // participationEndColumns 是离场各列在库面的样子：终点三件同在或同缺（0006 的 CHECK）；terminatedBy 是明确终止的
-// 操作证据（0051），只随明确终止出现、可缺。离场各列与参与的其余各格分开传，是因为替代口要按锁后的在册值落这几列，
-// 其余各格仍取调用方交来的参与（lockedInheritedEnd）。
+// 操作证据（0051），只随明确终止出现、可缺；recordedAt 是离场那次登记的时刻，领域不带它，只有替代口从被替代的那一行承袭。离场各列
+// 与参与的其余各格分开传，是因为替代口要按锁后的在册值落这几列，其余各格仍取调用方交来的参与（lockedInheritedEnd）。
 type participationEndColumns struct {
 	kind         *string
 	basis        *string
 	at           *time.Time
 	terminatedBy *string
+	recordedAt   *time.Time
 }
 
 func endColumnsOf(participation domain.FulfillmentParticipation) participationEndColumns {

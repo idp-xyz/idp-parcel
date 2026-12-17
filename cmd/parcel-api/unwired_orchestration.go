@@ -283,6 +283,15 @@ func (unwiredParticipationEnder) End(
 	return tfapp.EndFulfillmentParticipationResult{}, errOrchestrationNotWired
 }
 
+type unwiredSegmentAutoClosureRuleRegistrar struct{}
+
+func (unwiredSegmentAutoClosureRuleRegistrar) Register(
+	context.Context,
+	tfapp.RegisterSegmentAutoClosureRuleCommand,
+) (tfapp.RegisterSegmentAutoClosureRuleResult, error) {
+	return tfapp.RegisterSegmentAutoClosureRuleResult{}, errOrchestrationNotWired
+}
+
 // unwiredCredentialRegistration 一个类型顶两个端点：凭证首登与改变适用关系共用 CredentialRegistrar
 // （票 label-channel/18）。
 type unwiredCredentialRegistration struct{}
@@ -583,6 +592,15 @@ func (unwiredTransportFulfillmentRecords) ListSegmentCommissionAdoptions(
 	cataloguepage.Query,
 ) (cataloguepage.Result[tfports.SegmentCommissionAdoptionCatalogueRow], error) {
 	return cataloguepage.Result[tfports.SegmentCommissionAdoptionCatalogueRow]{}, errOrchestrationNotWired
+}
+
+func (unwiredTransportFulfillmentRecords) ListSegmentAutoClosureRules(
+	context.Context,
+	tfdomain.TenantID,
+	int,
+	cataloguepage.Query,
+) (cataloguepage.Result[tfdomain.SegmentAutoClosureRule], error) {
+	return cataloguepage.Result[tfdomain.SegmentAutoClosureRule]{}, errOrchestrationNotWired
 }
 
 func (unwiredTransportFulfillmentRecords) ListActualFulfillmentUnformed(

@@ -826,6 +826,10 @@ func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispat
 	if err != nil {
 		return nil, err
 	}
+	autoClosure, err := closeSegmentsOnBeat(db, clock)
+	if err != nil {
+		return nil, err
+	}
 	return dispatchBesideSlowBeats{
 		Beat: parkedRedriveBeat{
 			inner: &stalledAcceptanceRedriveBeat{
@@ -844,8 +848,9 @@ func wireDispatcher(db *bentopg.DB, settings dispatchSettings, options ...dispat
 			gaps:     gaps,
 			redriver: redriver,
 		},
-		trackingPull:      trackingPullBeat{pull: trackingPull},
-		operatingRederive: operatingRederive,
+		trackingPull:       trackingPullBeat{pull: trackingPull},
+		operatingRederive:  operatingRederive,
+		segmentAutoClosure: autoClosure,
 	}, nil
 }
 

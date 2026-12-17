@@ -6,5 +6,6 @@ func init() {
 		dispatchTaskOpener: unwiredDispatchTaskOpener{},
 		loadAssigner:       unwiredLoadAssigner{},
 		participationEnder: unwiredParticipationEnder{},
+		autoClosureRules:   unwiredSegmentAutoClosureRuleRegistrar{},
 	})
 }

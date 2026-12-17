@@ -206,7 +206,10 @@ type ActualFulfillmentSegment struct {
 	closed   bool
 	closedAt time.Time
 	// closedBy 是作出关段决定的那位操作者（ADR-0303）：关段的操作证据，可缺。
-	closedBy       RegistrantReference
+	closedBy RegistrantReference
+	// closedByRule 是按第几版自动关段规则关的，0 即不是按规则关的。与 closedBy 不同在：决定是租户登记规则时作出的，没有一位
+	// 操作者对这一段作过决定。
+	closedByRule   int
 	participations []FulfillmentParticipation
 	// serviceAction 是登记方在段成立时声明的段服务动作（ADR-0114 决定一）；零值即未声明——那是
 	// 一种答案不是缺陷，所以这里没有默认值。声明门与读法在 segment_service_action.go。
@@ -283,6 +286,11 @@ func (segment ActualFulfillmentSegment) ClosedBy() (RegistrantReference, bool) {
 		return RegistrantReference{}, false
 	}
 	return segment.closedBy, true
+}
+
+// ClosedByRule 交回按第几版自动关段规则关的；人关的与没关的段答 false。
+func (segment ActualFulfillmentSegment) ClosedByRule() (int, bool) {
+	return segment.closedByRule, segment.closedByRule > 0
 }
 
 func (segment ActualFulfillmentSegment) Participations() []FulfillmentParticipation {
@@ -699,6 +707,20 @@ func (segment ActualFulfillmentSegment) CloseSegment(at time.Time, by Registrant
 	closed.closed = true
 	closed.closedAt = at.UTC()
 	closed.closedBy = by
+	return closed, nil
+}
+
+// CloseSegmentByRule 按租户登记的自动关段规则关段：前提与 CloseSegment 同一道，留痕记规则的版次而不是操作者。安静满了多久由登记册
+// 上的登记时刻判，段自己不知道，所以不在这里核。
+func (segment ActualFulfillmentSegment) CloseSegmentByRule(at time.Time, rule SegmentAutoClosureRule) (ActualFulfillmentSegment, error) {
+	if !rule.Enabled() || rule.TenantID() != segment.tenantID {
+		return ActualFulfillmentSegment{}, ErrInvalidSegmentAutoClosureRule
+	}
+	closed, err := segment.CloseSegment(at, RegistrantReference{})
+	if err != nil {
+		return ActualFulfillmentSegment{}, err
+	}
+	closed.closedByRule = rule.Version()
 	return closed, nil
 }
 

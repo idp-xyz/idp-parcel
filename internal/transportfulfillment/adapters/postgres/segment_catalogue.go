@@ -41,6 +41,7 @@ const actualFulfillmentSegmentListed = `WITH listed AS (
            members.objects,
            segment.closed_at,
            COALESCE(segment.closed_by, '') AS closed_by,
+           COALESCE(segment.closed_by_rule, 0) AS closed_by_rule,
            segment.recorded_at,
            judgment.sequence_no AS carrier_version,
            COALESCE(judgment.subject_kind, '') AS carrier_subject_kind,
@@ -147,7 +148,7 @@ func (catalogue *ReviewCatalogue) ListActualFulfillmentSegments(
 		actualFulfillmentSegmentListed+" "+plan.CountSQL("listed"),
 		actualFulfillmentSegmentListed+" "+plan.PageSQL(
 			`segment_ref, service_action, standing, carrier_standing, adoption_standing, established_at, object_count, in_control,
-			 awaiting_closure_since, closed_at, closed_by, recorded_at,
+			 awaiting_closure_since, closed_at, closed_by, closed_by_rule, recorded_at,
 			 carrier_version, carrier_subject_kind, carrier_subject, carrier_pending_reason, carrier_business_time,
 			 adoption_generation, adoption_commission, adoption_provider, adoption_started_at, adoption_withdrawn,
 			 self_generation, self_basis, self_declared_by, self_recorded_at, self_withdrawn`, "listed"),
@@ -200,7 +201,7 @@ func scanActualFulfillmentSegmentRow(scanned pgx.Row) (ports.ActualFulfillmentSe
 	if err := scanned.Scan(
 		&row.Segment, &row.ServiceAction, &row.Standing, &row.CarrierStanding, &row.AdoptionStanding,
 		&row.EstablishedAt, &row.ObjectCount, &row.InControl,
-		&awaitingSince, &closedAt, &row.ClosedBy, &row.RecordedAt,
+		&awaitingSince, &closedAt, &row.ClosedBy, &row.ClosedByRule, &row.RecordedAt,
 		&carrierVersion, &carrierKind, &carrierSubject, &carrierPending, &carrierBusinessTime,
 		&adoptionGeneration, &adoptionCommission, &adoptionProvider, &adoptionStartedAt, &adoptionWithdrawn,
 		&selfGeneration, &selfBasis, &selfDeclaredBy, &selfRecordedAt, &selfWithdrawn,

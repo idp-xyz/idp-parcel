@@ -430,4 +430,11 @@ type ReviewCatalogueRead interface {
 		limit int,
 		query cataloguepage.Query,
 	) (cataloguepage.Result[SegmentCommissionAdoptionCatalogueRow], error)
+	// ListSegmentAutoClosureRules 上列自动关段规则的各版（SegmentAutoClosureRulePages）。
+	ListSegmentAutoClosureRules(
+		ctx context.Context,
+		tenant domain.TenantID,
+		limit int,
+		query cataloguepage.Query,
+	) (cataloguepage.Result[domain.SegmentAutoClosureRule], error)
 }

@@ -92,7 +92,7 @@ export function manualReceptionProblemNote(code: string): string {
     return '内容格式不对：请核对网点、作业实物标签、交货人、所凭原件是否填了，接收、拒收、只扫号三种各要的格是否对，时间是否写全秒与时区、是否晚于此刻（照单补录的收货时间不能在将来）。';
   }
   if (code === 'OPERATOR_NOT_GRANTED') return '你没有「手工登记收寄」的授予；请管理员在「操作者与授予」里授。';
-  if (code === 'OUTSIDE_ADMISSION_SCOPE') return '这一种写入还没对本公司开放（准入范围或治理区间没登），请联系平台方。';
+  if (code === 'OUTSIDE_ADMISSION_SCOPE') return '公司还没有放行这件事，什么都没有保存。请管理员在「试点治理」里放行后再办。';
   return `这次提交没有成功（错误码 ${code}）；稍后用同一个登记标识原样再录一次，仍不行请联系系统管理员。`;
 }
 

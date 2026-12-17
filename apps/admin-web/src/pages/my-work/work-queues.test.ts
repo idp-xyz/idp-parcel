@@ -141,6 +141,12 @@ test('待关运输段从最晚一次离场起算，没有离场的那一段只�
   equal(waitIsLowerBound(reading), true);
 });
 
+// Covers: 开了自动关段，有离场的段到时由系统关，不算在等人；货全部改判失效的那一段系统关不了，照数。
+test('开了自动关段，待关的只数系统关不了的那些', () => {
+  const body = { segments: [{ awaitingClosureSince: ago(30) }, {}], page: { total: 2 } } as never;
+  deepEqual(segmentAwaitingClosureTally(body, true), { total: 1, since: [undefined] });
+});
+
 // Covers: 外部轨迹时间确认按来源汇总——件数是各来源之和，最久的一件必在各来源最早那一刻里；两个读口合成一行时，
 // 有一边拿不准最久的一件，合起来就拿不准。
 // Covers: 读口自己说清单不全（截断，或更早的一批没扫）——件数带「+」，最久的一件只说「至少」，页头那一句跟着说。

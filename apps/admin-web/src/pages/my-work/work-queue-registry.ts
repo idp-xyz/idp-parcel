@@ -164,7 +164,10 @@ export const workQueues: readonly WorkQueueSpec[] = [
       const api = await import('../operations/segment-records');
       // 段册没有「待关起点」这一可排维（没有离场的段那一格是空的），按成立时刻正序是最接近的：先成立的段大体也先走完。
       const conditions = api.segmentConditions('actual-fulfillment-segment', { sort: 'establishedAt', filters: { standing: ['AWAITING_CLOSURE'] } });
-      return readingOf(await api.listSegmentRecords(conditions), segmentAwaitingClosureTally);
+      const { listSegmentAutoClosureRules, segmentAutoClosureStateOf } = await import('../operations/segment-auto-closure');
+      const [rows, rules] = await Promise.all([api.listSegmentRecords(conditions), listSegmentAutoClosureRules()]);
+      const closesByItself = segmentAutoClosureStateOf(rules).quietHours !== undefined;
+      return readingOf(rows, (body) => segmentAwaitingClosureTally(body, closesByItself));
     },
   },
   {

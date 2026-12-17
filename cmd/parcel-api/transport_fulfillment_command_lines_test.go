@@ -188,6 +188,19 @@ var transportCommandLines = map[string]transportCommandLine{
 		status:  http.StatusOK,
 		outcome: "SEGMENT_NOT_FOUND",
 	},
+	// 自动关段规则：从没登过就停用——编排答`未受理`，200。登成的那一格由派发进程的自动关段测试走。
+	"/transport-fulfillment-segment-auto-closure-rule-registrations": {
+		endpoint: func(t *testing.T, db *bentopg.DB, decisions *tfhttp.OperatorDecisionIntake, work *tfhttp.WorkFactCommandIntake) http.Handler {
+			registrar, err := buildSegmentAutoClosureRuleRegistration(db)
+			if err != nil {
+				t.Fatalf("装配自动关段规则登记：%v", err)
+			}
+			return tfhttp.NewRegisterSegmentAutoClosureRuleEndpoint(decisions, registrar)
+		},
+		body:    `{"enabled":false,"quietHours":0,"afterVersion":0}`,
+		status:  http.StatusOK,
+		outcome: "INPUT_NOT_ACCEPTED",
+	},
 	// 有效时间显式判断：指名的轨迹事实不在册（外部轨迹只经 TrackingSource 入站口进，本表不开那条路）——编排如实答
 	// `未受理`，形成了的业务答案，200。
 	"/transport-fulfillment-effective-time-judgments": {

@@ -274,3 +274,51 @@ func domainNumbering(t *testing.T, number string) domain.DocumentNumbering {
 	}
 	return domain.NumberedDocument(value)
 }
+
+// Covers: dox/contexts/transport-fulfillment.md「生命周期」——自动关段规则册：最近一版在前，停用的那一版没有时长；段册上按规则关的段
+// 带规则版次、不带操作者。
+func TestAutoClosureRulesAndRuleClosedSegmentsAreTranscribed(t *testing.T) {
+	rule := func(version, hours int) domain.SegmentAutoClosureRule {
+		operator, err := domain.NewRegistrantReference("https://id.syn.example/dex#SYN-OPERATOR-01")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tenant, err := domain.NewTenantID("SYN-TENANT-01")
+		if err != nil {
+			t.Fatal(err)
+		}
+		built, err := domain.NewSegmentAutoClosureRule(tenant, version, hours, operator, catalogueBaseAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return built
+	}
+	closedAt := catalogueBaseAt
+	register := &stubReviewCatalogue{
+		autoClosureRules: []domain.SegmentAutoClosureRule{rule(2, 0), rule(1, 24)},
+		segments: []ports.ActualFulfillmentSegmentCatalogueRow{{
+			Segment: "SYN-SEG-1", Standing: ports.SegmentStandingClosed, EstablishedAt: catalogueBaseAt, RecordedAt: catalogueBaseAt,
+			ClosedAt: &closedAt, ClosedByRule: 1,
+		}},
+	}
+	rules := serveGet(recordsEndpoint(register), "/transport-fulfillment-records?registry=segment-auto-closure-rule")
+	var listed struct {
+		Rules []map[string]any `json:"rules"`
+	}
+	if err := json.Unmarshal(rules.Body.Bytes(), &listed); err != nil || len(listed.Rules) != 2 {
+		t.Fatalf("规则册：%v %s", err, rules.Body.String())
+	}
+	if _, has := listed.Rules[0]["quietHours"]; has || listed.Rules[0]["enabled"] != false || listed.Rules[1]["quietHours"] != float64(24) {
+		t.Fatalf("规则逐格：%v", listed.Rules)
+	}
+	segments := serveGet(recordsEndpoint(register), "/transport-fulfillment-records?registry=actual-fulfillment-segment")
+	var answered struct {
+		Segments []map[string]any `json:"segments"`
+	}
+	if err := json.Unmarshal(segments.Body.Bytes(), &answered); err != nil || len(answered.Segments) != 1 {
+		t.Fatalf("段册：%v %s", err, segments.Body.String())
+	}
+	if _, has := answered.Segments[0]["closedBy"]; has || answered.Segments[0]["closedByRule"] != float64(1) {
+		t.Fatalf("按规则关的段：%v", answered.Segments[0])
+	}
+}

@@ -20,7 +20,7 @@ const (
 	ObjectFilter  = "object"
 )
 
-// 段的状况词。CLOSED 是运营已关段；其余两格看段内此刻有没有在场的参与——在场的定义只在 postgres 读面
+// 段的状况词。CLOSED 是已关段，运营逐段关的与按自动关段规则关的同是这一格；其余两格看段内此刻有没有在场的参与——在场的定义只在 postgres 读面
 // activeParticipationPredicate 一处，与写侧结束参与、找在场段用的是同一句。AWAITING_CLOSURE 即领域关段的前置条件
 // 「全部参与已结束」已经成立，页面据它摆关段动作，不另算一遍。
 const (
@@ -166,10 +166,12 @@ type ActualFulfillmentSegmentCatalogueRow struct {
 	// AwaitingClosureSince 是待关段从何时起在等人关：有效参与里最晚的一次离场。只在待关段时给出；段上没有一次有效的离场
 	// （货全部被改判失效）时为 nil。
 	AwaitingClosureSince *time.Time
-	// ClosedAt 只在已关段时给出；ClosedBy 是作出关段决定的操作者，可缺（ADR-0303）。
-	ClosedAt   *time.Time
-	ClosedBy   string
-	RecordedAt time.Time
+	// ClosedAt 只在已关段时给出；ClosedBy 是作出关段决定的操作者，可缺（ADR-0303）。ClosedByRule 是系统按第几版自动关段规则关的，
+	// 0 即不是；两样不会同在。
+	ClosedAt     *time.Time
+	ClosedBy     string
+	ClosedByRule int
+	RecordedAt   time.Time
 	// Carrier 是当前一版承运商判断；nil 即还没有判断。
 	Carrier *SegmentCarrierHead
 	// Adoption 是最新一代采用（解除了的也在，Withdrawn 为真）；nil 即从没采用过。

@@ -73,6 +73,9 @@ type ReviewCatalogueReader interface {
 	ListSegmentCommissionAdoptions(
 		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
 	) (cataloguepage.Result[ports.SegmentCommissionAdoptionCatalogueRow], error)
+	ListSegmentAutoClosureRules(
+		ctx context.Context, tenant domain.TenantID, limit int, query cataloguepage.Query,
+	) (cataloguepage.Result[domain.SegmentAutoClosureRule], error)
 }
 
 // 编译期锁缝：读口形状与端口保持一致——本端点不新造查询语义。
@@ -116,6 +119,7 @@ const (
 	registryFulfillmentParticipation  = "fulfillment-participation"
 	registryActualCarrierJudgment     = "actual-carrier-judgment"
 	registrySegmentCommissionAdoption = "segment-commission-adoption"
+	registrySegmentAutoClosureRule    = "segment-auto-closure-rule"
 )
 
 // NewQueryTransportFulfillmentRecordsEndpoint 交回运输履约查阅页各本册子的 HTTP
@@ -217,6 +221,8 @@ func NewQueryTransportFulfillmentRecordsEndpoint(
 			serveActualCarrierJudgments(response, request, reader, tenant, query.Limit, pageQuery)
 		case registrySegmentCommissionAdoption:
 			serveSegmentCommissionAdoptions(response, request, reader, tenant, query.Limit, pageQuery)
+		case registrySegmentAutoClosureRule:
+			serveSegmentAutoClosureRules(response, request, reader, tenant, query.Limit, pageQuery)
 		}
 	})
 }
@@ -243,6 +249,7 @@ var recordsCatalogues = map[string]*cataloguepage.Catalogue{
 	registryFulfillmentParticipation:  ports.FulfillmentParticipationPages,
 	registryActualCarrierJudgment:     ports.ActualCarrierJudgmentPages,
 	registrySegmentCommissionAdoption: ports.SegmentCommissionAdoptionPages,
+	registrySegmentAutoClosureRule:    ports.SegmentAutoClosureRulePages,
 }
 
 func serveTransportSchedules(

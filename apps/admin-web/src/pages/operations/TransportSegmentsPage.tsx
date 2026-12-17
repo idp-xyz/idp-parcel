@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Maximize2, RefreshCw, ArrowLeft } from 'lucide-react';
+import { Maximize2, RefreshCw, ArrowLeft, Timer } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { MultiRegistrationPanel, type RegistrationResponseBody, type RegistrationTarget } from '../../components/registration';
 import { DetailPageTemplate, type WorkbenchChip, type WorkbenchColumn } from '../../templates';
@@ -21,6 +21,9 @@ import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { RowStatusPill } from '../visibility/ExceptionDetailPanel';
 import { openDocument, useDocumentParts, useReturnToList } from '../warehouse/use-document';
 import { allStatuses } from './list-conditions';
+import { SegmentAutoClosureDialog } from './SegmentAutoClosureDialog';
+import { autoClosureDueAt, autoClosureNote, segmentAutoClosureLabel, segmentClosureDecision } from './segment-auto-closure';
+import { useSegmentAutoClosure } from './use-segment-auto-closure';
 import {
   adoptionLine,
   adoptionStandingLabels,
@@ -103,6 +106,9 @@ function SegmentList() {
   const partyText = (id: string) => (parties.party(id) ? `${parties.party(id)} · ${id}` : id);
   const operators = useOperatorNames();
   const operatorText = (id: string) => operatorLabel(id, operators) ?? id;
+  const autoClosure = useSegmentAutoClosure();
+  const [autoClosureOpen, setAutoClosureOpen] = useState(false);
+  const mayClose = useMayMakeDecision(segmentClosureDecision);
   const [keyword, setKeyword] = useAddressKeyword();
   const [standing, setStanding] = useState(allStatuses);
   const [carrierStanding, setCarrierStanding] = useState('');
@@ -180,64 +186,98 @@ function SegmentList() {
   );
 
   return (
-    <RouteWorkbench<ActualFulfillmentSegmentRecord>
-      title={info.title}
-      subtitle="货真的交到谁手里才成立的那一段：谁在运、运了哪几件、有没有指定委托或声明本公司自营、能不能关段。计划里排的段在「路线规划」里，叫计划段。"
-      extraFilters={
-        <span className="inline-flex items-center gap-2">
-          {select('承运商', carrierStanding, setCarrierStanding, carrierStandingLabels)}
-          {select('委托', adoptionStanding, setAdoptionStanding, adoptionStandingLabels)}
-        </span>
-      }
-      answered={body !== null}
-      rows={rows}
-      rowKey={(row) => row.segment}
-      statusChips={chips}
-      onClearFilters={() => {
-        setStanding(allStatuses);
-        setCarrierStanding('');
-        setAdoptionStanding('');
-      }}
-      rowAttention={(row) => row.standing === 'AWAITING_CLOSURE'}
-      searchCells={() => []}
-      search={{ value: keyword, onChange: setKeyword, pushedDown: true }}
-      searchPlaceholder="搜运输段、段上的货、承运方编码或委托标识"
-      columns={columns}
-      renderDetail={(row, close) => (
-        <RecordDetailPanel
-          title={row.segment}
-          status={segmentStatusOf(row)}
-          subtitle="运输段"
-          facts={segmentFacts(row, partyText, operatorText)}
-          technical={techRows([
-            { label: '段标识', value: row.segment },
-            { label: '服务动作原词', value: row.serviceAction },
-            { label: '登记时间', value: instant(row.recordedAt) },
-          ])}
-          actions={
-            <Button variant="outline" size="sm" onClick={() => openDocument(segmentModuleId, [row.segment])}>
-              <Maximize2 className="mr-1 h-3.5 w-3.5" aria-hidden />
-              整页打开
-            </Button>
-          }
-          onClose={close}
-        />
-      )}
-      onRefresh={retry}
-      pagination={pagination}
-      viewState={catalogueViewState(answer, rows.length, retry, {
-        module: info,
-        endpoint: 'GET /transport-fulfillment-records?registry=actual-fulfillment-segment',
-        emptyTitle: '还没有运输段',
-        emptyDescription: '货交给承运方、登了交接或场外揽收之后，段会出现在这里。',
-        narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
-      })}
-    />
+    <>
+      <RouteWorkbench<ActualFulfillmentSegmentRecord>
+        title={info.title}
+        subtitle="货真的交到谁手里才成立的那一段：谁在运、运了哪几件、有没有指定委托或声明本公司自营、能不能关段。计划里排的段在「路线规划」里，叫计划段。"
+        extraFilters={
+          <span className="inline-flex items-center gap-2">
+            {select('承运商', carrierStanding, setCarrierStanding, carrierStandingLabels)}
+            {select('委托', adoptionStanding, setAdoptionStanding, adoptionStandingLabels)}
+          </span>
+        }
+        primaryAction={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              // 打开时重读：别人可能改过，上一回也可能没读到。
+              autoClosure.reload();
+              setAutoClosureOpen(true);
+            }}
+          >
+            <Timer className="mr-1 h-3.5 w-3.5" aria-hidden />
+            {segmentAutoClosureLabel(autoClosure.state)}
+          </Button>
+        }
+        answered={body !== null}
+        rows={rows}
+        rowKey={(row) => row.segment}
+        statusChips={chips}
+        onClearFilters={() => {
+          setStanding(allStatuses);
+          setCarrierStanding('');
+          setAdoptionStanding('');
+        }}
+        // 开了自动关段，等着系统关的段不用人去看；说不出从哪一刻起等的那些（货全部改判失效）仍要人关。
+        rowAttention={(row) => row.standing === 'AWAITING_CLOSURE' && !autoClosureDueAt(row.awaitingClosureSince, autoClosure.state.quietHours)}
+        searchCells={() => []}
+        search={{ value: keyword, onChange: setKeyword, pushedDown: true }}
+        searchPlaceholder="搜运输段、段上的货、承运方编码或委托标识"
+        columns={columns}
+        renderDetail={(row, close) => (
+          <RecordDetailPanel
+            title={row.segment}
+            status={segmentStatusOf(row)}
+            subtitle="运输段"
+            facts={segmentFacts(row, partyText, operatorText, autoClosure.state.quietHours)}
+            technical={techRows([
+              { label: '段标识', value: row.segment },
+              { label: '服务动作原词', value: row.serviceAction },
+              { label: '登记时间', value: instant(row.recordedAt) },
+            ])}
+            actions={
+              <Button variant="outline" size="sm" onClick={() => openDocument(segmentModuleId, [row.segment])}>
+                <Maximize2 className="mr-1 h-3.5 w-3.5" aria-hidden />
+                整页打开
+              </Button>
+            }
+            onClose={close}
+          />
+        )}
+        onRefresh={retry}
+        pagination={pagination}
+        viewState={catalogueViewState(answer, rows.length, retry, {
+          module: info,
+          endpoint: 'GET /transport-fulfillment-records?registry=actual-fulfillment-segment',
+          emptyTitle: '还没有运输段',
+          emptyDescription: '货交给承运方、登了交接或场外揽收之后，段会出现在这里。',
+          narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
+        })}
+      />
+      <SegmentAutoClosureDialog
+        open={autoClosureOpen}
+        onOpenChange={setAutoClosureOpen}
+        state={autoClosure.state}
+        mayWrite={mayClose}
+        operatorText={operatorText}
+        onChanged={() => {
+          autoClosure.reload();
+          retry();
+        }}
+      />
+    </>
   );
 }
 
 // 关段人、终止人、指定人与解除人都是令牌主体原串：屏上换成操作者名册里的姓名，查不到时说主体那一截（operatorLabel）。
-function segmentFacts(row: ActualFulfillmentSegmentRecord, partyText: (id: string) => string, operatorText: (id: string) => string) {
+function segmentFacts(
+  row: ActualFulfillmentSegmentRecord,
+  partyText: (id: string) => string,
+  operatorText: (id: string) => string,
+  autoClosureHours: number | undefined,
+) {
+  const dueAt = autoClosureDueAt(row.awaitingClosureSince, autoClosureHours);
   return [
     { label: '做什么', value: wordOf(segmentServiceActionLabels, row.serviceAction) },
     { label: '货', value: `${row.objectCount} 件，在段上 ${row.inControl} 件` },
@@ -247,9 +287,11 @@ function segmentFacts(row: ActualFulfillmentSegmentRecord, partyText: (id: strin
     {
       label: '关段',
       value: row.closedAt
-        ? `${instant(row.closedAt)} · ${row.closedBy ? operatorText(row.closedBy) : '—'}`
+        ? `${instant(row.closedAt)} · ${
+            row.closedByRule ? `系统按第 ${row.closedByRule} 版自动关段规则关` : row.closedBy ? operatorText(row.closedBy) : '—'
+          }`
         : row.awaitingClosureSince
-          ? `货已离段，${instant(row.awaitingClosureSince)} 起待关`
+          ? `货已离段，${instant(row.awaitingClosureSince)} 起待关${autoClosureNote(dueAt, Date.now(), instant)}`
           : '—',
     },
   ];
@@ -284,6 +326,7 @@ function SegmentDocument({ segment }: { segment: string }) {
   const partyText = (id: string) => (parties.party(id) ? `${parties.party(id)} · ${id}` : id);
   const operators = useOperatorNames();
   const operatorText = (id: string) => operatorLabel(id, operators) ?? id;
+  const autoClosure = useSegmentAutoClosure();
   const [data, setData] = useState<SegmentDocumentData | null>(null);
   const [workbench, setWorkbench] = useState<{ segments: WorkbenchSegment[]; commissions: WorkbenchCommission[] }>({
     segments: [],
@@ -445,7 +488,7 @@ function SegmentDocument({ segment }: { segment: string }) {
       basicFields={
         head
           ? [
-              ...segmentFacts(head, partyText, operatorText),
+              ...segmentFacts(head, partyText, operatorText, autoClosure.state.quietHours),
               ...(selfPerformed
                 ? [{ label: '发生项', value: selfPerformedCostText }]
                 : workbenchSegment

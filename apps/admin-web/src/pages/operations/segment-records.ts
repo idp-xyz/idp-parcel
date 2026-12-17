@@ -24,7 +24,12 @@ export const selfPerformanceWithdrawalEndpoint = '/transport-fulfillment-segment
 export const selfPerformanceDeclarationDecision = 'FULFILLMENT_SEGMENT_SELF_PERFORMANCE_DECLARATION';
 export const selfPerformanceWithdrawalDecision = 'FULFILLMENT_SEGMENT_SELF_PERFORMANCE_WITHDRAWAL';
 
-export type SegmentRegistry = 'actual-fulfillment-segment' | 'fulfillment-participation' | 'actual-carrier-judgment' | 'segment-commission-adoption';
+export type SegmentRegistry =
+  | 'actual-fulfillment-segment'
+  | 'fulfillment-participation'
+  | 'actual-carrier-judgment'
+  | 'segment-commission-adoption'
+  | 'segment-auto-closure-rule';
 
 export interface SegmentCarrierHead {
   version: number;
@@ -68,7 +73,10 @@ export interface ActualFulfillmentSegmentRecord {
   /** 只随待关段出现：段内最晚的一次离场，从这一刻起在等人关。段上没有一次离场时缺席。 */
   awaitingClosureSince?: string;
   closedAt?: string;
+  /** 人关的：作出关段决定的操作者，可缺。 */
   closedBy?: string;
+  /** 系统按第几版自动关段规则关的；人关的没有。 */
+  closedByRule?: number;
   recordedAt: string;
   /** 还没形成承运商判断即缺席。 */
   carrier?: SegmentCarrierHead;
@@ -132,6 +140,15 @@ export interface SegmentAdoptionGenerationRecord {
   withdrawal?: SegmentAdoptionWithdrawalRecord;
 }
 
+/** 自动关段规则的一版。停用的那一版没有时长。 */
+export interface SegmentAutoClosureRuleRecord {
+  version: number;
+  enabled: boolean;
+  quietHours?: number;
+  registeredBy: string;
+  recordedAt: string;
+}
+
 export interface SegmentBodyByRegistry {
   'actual-fulfillment-segment': {
     outcome: 'ACTUAL_FULFILLMENT_SEGMENTS_LISTED';
@@ -150,6 +167,7 @@ export interface SegmentBodyByRegistry {
     adoptions: SegmentAdoptionGenerationRecord[];
     page: CataloguePage;
   };
+  'segment-auto-closure-rule': { outcome: 'SEGMENT_AUTO_CLOSURE_RULES_LISTED'; rules: SegmentAutoClosureRuleRecord[]; page: CataloguePage };
 }
 
 /** 一问的条件：registry 是选册的选择器（ADR-0144 决定四），各册收哪些筛选维见 ports 上同名册的声明。 */
@@ -469,7 +487,7 @@ export const participationTerminationOutcomeLabels: Record<string, string> = {
 export function segmentProblemNote(code: string): string {
   if (code === 'MALFORMED_REQUEST') return '内容格式不对：核对必填的格是否都填了、时间是否写全秒与时区（北京时间写 +08:00）。';
   if (code === 'OPERATOR_NOT_GRANTED')
-    return '你没有这一项授予：关段要「运段关闭」，终止要「参与终止」，指定与解除委托要「运段委托采用」「运段委托采用解除」，声明与解除自营要「运段自营声明」「运段自营声明解除」。请管理员在「操作者与授予」里授。';
-  if (code === 'OUTSIDE_ADMISSION_SCOPE') return '这一种写入还没对本公司开放（准入范围或治理区间没登），请联系平台方。';
+    return '你没有这一项授予：关段与设自动关段要「运段关闭」，终止要「参与终止」，指定与解除委托要「运段委托采用」「运段委托采用解除」，声明与解除自营要「运段自营声明」「运段自营声明解除」。请管理员在「操作者与授予」里授。';
+  if (code === 'OUTSIDE_ADMISSION_SCOPE') return '公司还没有放行这件事，什么都没有保存。请管理员在「试点治理」里放行后再办。';
   return `这次提交没有成功（错误码 ${code}）；稍后原样再交一次，仍不行请联系系统管理员。`;
 }

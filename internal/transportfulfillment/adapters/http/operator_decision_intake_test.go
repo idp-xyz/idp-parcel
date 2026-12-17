@@ -299,6 +299,10 @@ var decisionLines = map[string]struct {
 		_, err := intake.IntakeSegmentClosure(context.Background(), request)
 		return err
 	}, decisionSegmentClosureBody},
+	"/transport-fulfillment-segment-auto-closure-rule-registrations": {func(intake *tfhttp.OperatorDecisionIntake, request *http.Request) error {
+		_, err := intake.IntakeSegmentAutoClosureRule(context.Background(), request)
+		return err
+	}, `{"enabled":true,"quietHours":24,"afterVersion":0}`},
 	"/transport-fulfillment-dispatch-task-registrations": {func(intake *tfhttp.OperatorDecisionIntake, request *http.Request) error {
 		_, err := intake.IntakeDispatchTask(context.Background(), request)
 		return err

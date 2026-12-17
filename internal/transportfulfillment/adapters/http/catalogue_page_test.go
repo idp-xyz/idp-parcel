@@ -236,6 +236,7 @@ func TestEveryRecordsRegistryIsItsOwnCatalogue(t *testing.T) {
 		{"fulfillment-participation", ports.FulfillmentParticipationPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-SEGMENT-1", "SYN-PARCEL-1", "SYN-HANDOVER/v1"}}},
 		{"actual-carrier-judgment", ports.ActualCarrierJudgmentPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-SEGMENT-1", "2"}}},
 		{"segment-commission-adoption", ports.SegmentCommissionAdoptionPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-SEGMENT-1", "1"}}},
+		{"segment-auto-closure-rule", ports.SegmentAutoClosureRulePages, cataloguepage.Position{Value: "2", Identity: []string{"2"}}},
 		{"open-delivery-task", ports.OpenDeliveryTaskPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-TASK-1"}}},
 		{"delivered-attempt", ports.DeliveredAttemptPages, cataloguepage.Position{Value: at, Identity: []string{"SYN-ATT-1"}}},
 	}
