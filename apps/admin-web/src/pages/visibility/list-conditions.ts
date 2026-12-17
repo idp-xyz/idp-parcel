@@ -17,6 +17,7 @@ import {
   type SignalEpisodeRecord,
 } from './case-api';
 import { casePhaseCodes, dispositionJudgmentCodes, triageOutcomeCodes } from './case-presentation';
+import { claimStagesAwaitingUs, claimsAwaitingUs, type ClaimStageFilter } from './claim-stages';
 
 /** 状态胶囊「全部」的 id：不带状态一维，也不在本页上筛。 */
 export const allStatuses = 'ALL';
@@ -115,9 +116,22 @@ export function requestOnPage(request: Pick<DispositionRequestRecord, 'judgment'
   return true;
 }
 
-// —— 客户索赔、客户通知、追偿（ports.ClaimItemPages 等三册）——
+// —— 客户索赔（ports.ClaimItemPages）——
 
-/** 三册的胶囊与可排维页面上都没有，只下推检索词；registry 是册子选择器。 */
+export const defaultClaimSort: WorkbenchSort = { key: 'submitted', dir: -1 };
+
+/** 走到哪一步下推成 stage 一维；提出时间可排。 */
+export function claimItemConditions(keyword: string, stage: ClaimStageFilter, sort: WorkbenchSort): ClaimsRecoveryConditions<'claim-item'> {
+  return claimsRecoveryConditions('claim-item', {
+    q: keyword,
+    filters: stage === allStatuses ? {} : { stage: stage === claimsAwaitingUs ? claimStagesAwaitingUs : [stage] },
+    sort: workbenchSortParam(sort, { submitted: 'submittedAt' }, defaultClaimSort),
+  });
+}
+
+// —— 客户通知、追偿（ports.CustomerNotificationPages 与 RecoveryMatterPages）——
+
+/** 两册的胶囊与可排维页面上都没有，只下推检索词；registry 是册子选择器。 */
 export function claimsRegistryConditions<Registry extends ClaimsRecoveryRegistry>(
   registry: Registry,
   keyword: string,

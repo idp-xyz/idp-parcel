@@ -63,15 +63,15 @@ func (store *httpClaimStore) FindByBatchItem(
 	return claim, found, nil
 }
 
-func (store *httpClaimStore) CountLiveScopeClaims(
+func (store *httpClaimStore) LiveScopeClaims(
 	_ context.Context,
 	_ domain.TenantID,
 	_ domain.CustomerAccountReference,
 	_ domain.RequestScopeReference,
 	_ domain.ClaimKindReference,
-	_ domain.ClaimItemID,
-) (int, error) {
-	return 0, store.findErr
+	_ domain.ClaimReference,
+) ([]domain.ClaimReference, error) {
+	return nil, store.findErr
 }
 
 func (store *httpClaimStore) Save(

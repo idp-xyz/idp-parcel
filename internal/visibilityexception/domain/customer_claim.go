@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -108,6 +109,23 @@ func NewMissingMaterialsReference(value string) (MissingMaterialsReference, erro
 	return MissingMaterialsReference{required}, err
 }
 
+// MissingMaterialsSeparator 把缺少的各件材料连成一个引用；库里判收齐没有（adapters/postgres 的 claimStageExpression）按同一个字符拆。
+const MissingMaterialsSeparator = "+"
+
+// allIn 答缺的那几件是不是都在已收讫的里面。
+func (missing MissingMaterialsReference) allIn(received []MaterialRequirementReference) bool {
+	held := make(map[string]struct{}, len(received))
+	for _, material := range received {
+		held[material.String()] = struct{}{}
+	}
+	for _, wanted := range strings.Split(missing.String(), MissingMaterialsSeparator) {
+		if _, ok := held[wanted]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // SupplementScopeReference 指名补充范围。
 type SupplementScopeReference struct{ requiredValue }
 
@@ -186,6 +204,19 @@ func (conclusion LiabilityConclusion) valid() bool {
 	return conclusion >= LiabilityFullyEstablished && conclusion <= LiabilityUndeterminable
 }
 
+// ParseLiabilityConclusion 按词认出责任结论；不认得的词答假。
+func ParseLiabilityConclusion(value string) (LiabilityConclusion, bool) {
+	for conclusion := LiabilityConclusion(1); conclusion.valid(); conclusion++ {
+		if conclusion.String() == value {
+			return conclusion, true
+		}
+	}
+	return LiabilityConclusionInvalid, false
+}
+
+// IsValid 说这是不是封闭四值之一，给收命令的一侧在调领域之前分格用。
+func (conclusion LiabilityConclusion) IsValid() bool { return conclusion.valid() }
+
 func (conclusion LiabilityConclusion) String() string {
 	switch conclusion {
 	case LiabilityFullyEstablished:
@@ -244,8 +275,10 @@ type ClaimItem struct {
 	concludedAt     time.Time
 	reviewBy        time.Time
 	priorConclusion LiabilityConclusion
-	withdrawn       bool
-	withdrawnAt     time.Time
+	// conclusionVersion 从 1 起，只在结论换了词时加一；维持原结论的复核不加。交给结算的意图按它认版本。
+	conclusionVersion int
+	withdrawn         bool
+	withdrawnAt       time.Time
 }
 
 // ReceiveClaimItem 受理一项索赔：先保留原始提交事实，资格判断是下一步（不在这里）。
@@ -357,6 +390,21 @@ func (claim *ClaimItem) PriorConclusion() (LiabilityConclusion, bool) {
 	return claim.priorConclusion, claim.priorConclusion.valid()
 }
 
+// ConclusionVersion 是当前责任结论的版本，尚无结论时为零。
+func (claim *ClaimItem) ConclusionVersion() int {
+	return claim.conclusionVersion
+}
+
+// ReviewBy 是当前责任结论固定的复核截止，尚无结论时为零值。
+func (claim *ClaimItem) ReviewBy() time.Time {
+	return claim.reviewBy
+}
+
+// Open 说这项索赔还能不能往下办：撤回了、或资格已定为不予受理，就到此为止。
+func (claim *ClaimItem) Open() bool {
+	return !claim.withdrawn && claim.screen != ClaimIneligible
+}
+
 // ClaimItemSnapshot 是持久化层重建索赔项所需的全量状态。三判各自的状态与依据、
 // 复核前版、撤回时间都是已发生的判断历史——重建不重演三判方法（重演需要按原次序
 // 原时间走一遍，而库里只有结果）。
@@ -384,8 +432,10 @@ type ClaimItemSnapshot struct {
 	ConcludedAt     time.Time
 	ReviewBy        time.Time
 	PriorConclusion LiabilityConclusion
-	Withdrawn       bool
-	WithdrawnAt     time.Time
+	// ConclusionVersion 与结论同在同缺：有结论必从 1 起，有前版必不小于 2。
+	ConclusionVersion int
+	Withdrawn         bool
+	WithdrawnAt       time.Time
 }
 
 // Snapshot 折出索赔项的全量状态供持久化。
@@ -409,8 +459,10 @@ func (claim *ClaimItem) Snapshot() ClaimItemSnapshot {
 		ConcludedAt:     claim.concludedAt,
 		ReviewBy:        claim.reviewBy,
 		PriorConclusion: claim.priorConclusion,
-		Withdrawn:       claim.withdrawn,
-		WithdrawnAt:     claim.withdrawnAt,
+
+		ConclusionVersion: claim.conclusionVersion,
+		Withdrawn:         claim.withdrawn,
+		WithdrawnAt:       claim.withdrawnAt,
 	}
 }
 
@@ -440,11 +492,12 @@ func RehydrateClaimItem(snapshot ClaimItemSnapshot) (*ClaimItem, error) {
 		if snapshot.Screen != ClaimEligible ||
 			snapshot.ConcludedAt.IsZero() || snapshot.ReviewBy.IsZero() ||
 			snapshot.ConcludedAt.After(snapshot.ReviewBy) ||
-			snapshot.Withdrawn {
+			snapshot.Withdrawn || snapshot.ConclusionVersion < 1 ||
+			(snapshot.PriorConclusion.valid() != (snapshot.ConclusionVersion > 1)) {
 			return nil, ErrInvalidClaim
 		}
 	} else if !snapshot.ConcludedAt.IsZero() || !snapshot.ReviewBy.IsZero() ||
-		snapshot.PriorConclusion.valid() {
+		snapshot.PriorConclusion.valid() || snapshot.ConclusionVersion != 0 {
 		return nil, ErrInvalidClaim
 	}
 	if snapshot.PriorConclusion.valid() && snapshot.PriorConclusion == snapshot.Conclusion {
@@ -496,8 +549,10 @@ func RehydrateClaimItem(snapshot ClaimItemSnapshot) (*ClaimItem, error) {
 		concludedAt:     snapshot.ConcludedAt.UTC(),
 		reviewBy:        snapshot.ReviewBy.UTC(),
 		priorConclusion: snapshot.PriorConclusion,
-		withdrawn:       snapshot.Withdrawn,
-		withdrawnAt:     snapshot.WithdrawnAt.UTC(),
+
+		conclusionVersion: snapshot.ConclusionVersion,
+		withdrawn:         snapshot.Withdrawn,
+		withdrawnAt:       snapshot.WithdrawnAt.UTC(),
 	}, nil
 }
 
@@ -553,7 +608,8 @@ func (claim *ClaimItem) AwaitSupplement(basis string, requirement SupplementRequ
 	return nil
 }
 
-// ExtendSupplementDeadline 获批延期：新期限版本入列，原期限保留。必须已在等待补充。
+// ExtendSupplementDeadline 获批延期：新期限版本入列，原期限保留。必须已在等待补充；新截止既要晚于原截止，也要还没到——原期限过了
+// 才来延期时，比原截止晚却已经过去的一天延了等于没延。
 func (claim *ClaimItem) ExtendSupplementDeadline(deadline time.Time, at time.Time) error {
 	if claim.withdrawn {
 		return ErrClaimWithdrawn
@@ -561,7 +617,7 @@ func (claim *ClaimItem) ExtendSupplementDeadline(deadline time.Time, at time.Tim
 	if claim.screen != ClaimAwaitingSupplement {
 		return ErrInvalidClaim
 	}
-	if at.IsZero() || at.Before(claim.submittedAt) || !deadline.After(claim.supplement.Deadline) {
+	if at.IsZero() || at.Before(claim.submittedAt) || !deadline.After(claim.supplement.Deadline) || !deadline.After(at) {
 		return ErrInvalidClaim
 	}
 	claim.deadlineHistory = append(claim.deadlineHistory, SupplementDeadlineVersion{
@@ -593,6 +649,7 @@ func (claim *ClaimItem) ConcludeLiability(
 		return ErrInvalidClaim
 	}
 	claim.conclusion = conclusion
+	claim.conclusionVersion = 1
 	claim.concludedAt = at.UTC()
 	claim.reviewBy = reviewBy.UTC()
 	return nil
@@ -619,25 +676,32 @@ func (claim *ClaimItem) Withdraw(at time.Time) error {
 // ReviewConclusion 在复核期限内依据有效异议或关键新证据形成新的结论版本：原结论
 // 保留在 PriorConclusion 上（CONTEXT 生命周期「形成受控复核和新的结论版本；原结论保留」）；
 // 期限届满后拒——CONTEXT 生命周期「后续复核请求形成有依据的不受理」，不改变原责任结论。
+//
+// 复核后维持原结论是复核的一种结果，不是没有内容的请求：客户提出异议，复核过、仍是原来那一个，也要有答复。那时结论、前版与
+// 版本一格不动，第一个返回值为假；复核本身由办理记录留下。
 func (claim *ClaimItem) ReviewConclusion(
 	conclusion LiabilityConclusion,
 	at time.Time,
-) error {
+) (bool, error) {
 	if claim.withdrawn {
-		return ErrClaimWithdrawn
+		return false, ErrClaimWithdrawn
 	}
 	current, concluded := claim.Conclusion()
 	if !concluded {
-		return ErrClaimNotScreened
+		return false, ErrClaimNotScreened
 	}
-	if at.IsZero() || !conclusion.valid() || conclusion == current {
-		return ErrInvalidClaim
+	if at.IsZero() || !conclusion.valid() {
+		return false, ErrInvalidClaim
 	}
 	if at.After(claim.reviewBy) {
-		return ErrReviewWindowClosed
+		return false, ErrReviewWindowClosed
+	}
+	if conclusion == current {
+		return false, nil
 	}
 	claim.priorConclusion = current
 	claim.conclusion = conclusion
+	claim.conclusionVersion++
 	claim.concludedAt = at.UTC()
-	return nil
+	return true, nil
 }

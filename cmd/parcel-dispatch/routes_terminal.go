@@ -62,7 +62,7 @@ var terminalEvents = map[eventing.EventType]string{
 	"transport-fulfillment.transport-commission.submitted": "供应商成本的来源是运输收费发生项，不是委托（ADR-0202 决定六）",
 
 	// visibility-exception
-	"visibility-exception.claim-liability.concluded":    "责任结论没有调用方，结算的赔付金额不由它驱动",
+	"visibility-exception.claim-liability.concluded":    "结算还没有登记赔付金额的入口，责任结论只在索赔读口读",
 	"visibility-exception.customer-notification.formed": "通知只记到已提交渠道，义务台账与升级判断产品里还没有",
 	"visibility-exception.customer-view.published":      "门户与客户读口按租户、客户、包裹直接读当前视图；客户通知由操作员逐条发起",
 	"visibility-exception.disposition-request.sent":     "处置请求没有装配，产品里不发",

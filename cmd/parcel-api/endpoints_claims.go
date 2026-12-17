@@ -15,6 +15,11 @@ type claimsWiring struct {
 	claims visibilityhttp.ClaimReceiver
 	// customerClaim 缺席即字面量未配置（customerClaimIntake 判 nil）。
 	customerClaim *visibilityhttp.CustomerClaimIntake
+	desk          visibilityhttp.ClaimHandlingDesk
+	handling      visibilityhttp.ClaimHandlingReader
+	entryOptions  visibilityhttp.ClaimEntryOptionsReader
+	terms         visibilityhttp.ClaimTermReader
+	termRegistrar visibilityhttp.ClaimTermRegistrar
 }
 
 func init() {
@@ -23,6 +28,17 @@ func init() {
 			"/v1/claims": {
 				method: http.MethodPost, face: customerClientFace(accessidentity.CustomerCapabilityClaimSubmission), ownIntake: true,
 			},
+			"/claim-manual-entries":        {method: http.MethodPost, face: decisionFace(accessidentity.DecisionClaimRecordOnBehalf)},
+			"/claim-withdrawals":           {method: http.MethodPost, face: decisionFace(accessidentity.DecisionClaimRecordOnBehalf)},
+			"/claim-eligibility-screens":   {method: http.MethodPost, face: decisionFace(accessidentity.DecisionClaimEligibilityScreening)},
+			"/claim-eligibility-rulings":   {method: http.MethodPost, face: decisionFace(accessidentity.DecisionClaimEligibilityRuling)},
+			"/claim-supplement-extensions": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionClaimEligibilityRuling)},
+			"/claim-liability-conclusions": {method: http.MethodPost, face: decisionFace(accessidentity.DecisionClaimLiabilityConclusion)},
+			"/claim-liability-reviews":     {method: http.MethodPost, face: decisionFace(accessidentity.DecisionClaimLiabilityReview)},
+			"/claim-handling":              {method: http.MethodGet, face: operationsReadFace(), probe: "/claim-handling?batch=SYN-BATCH-01&item=SYN-ITEM-01"},
+			"/claim-entry-options":         {method: http.MethodGet, face: operationsReadFace(), probe: "/claim-entry-options?parcel=SYN-PARCEL-01"},
+			"/claim-terms":                 {method: http.MethodGet, face: operationsReadFace()},
+			"/claim-term-registrations":    {method: http.MethodPost, face: registryWriteFace()},
 		},
 		build: func(sources endpointSources) (claimsWiring, error) {
 			claims, err := buildClaimsOrchestration(sources.db, sources.documentNumbers)
@@ -30,11 +46,33 @@ func init() {
 				return claimsWiring{claims: claims}, err
 			}
 			intake, err := buildCustomerClaimIntake(sources)
-			return claimsWiring{claims: claims, customerClaim: intake}, err
+			if err != nil {
+				return claimsWiring{claims: claims, customerClaim: intake}, err
+			}
+			terms, termRegistrar, err := buildClaimTerms(sources.db)
+			return claimsWiring{
+				claims: claims, customerClaim: intake,
+				desk: claims, handling: claims, entryOptions: claims,
+				terms: terms, termRegistrar: termRegistrar,
+			}, err
 		},
-		mount: func(_ endpointChannels, wiring claimsWiring) []httpapi.BusinessEndpoint {
+		mount: func(channels endpointChannels, wiring claimsWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
 				{Pattern: "/v1/claims", Handler: visibilityhttp.NewReceiveClaimEndpoint(customerClaimIntake(wiring.customerClaim), wiring.claims)},
+				// 索赔受理之后由人办的各步（UC-VE-007）：各按自己那一种运营决定认证。
+				{Pattern: "/claim-manual-entries", Handler: visibilityhttp.NewRecordClaimOnBehalfEndpoint(channels.operatorDecisions.visibility, wiring.desk)},
+				{Pattern: "/claim-withdrawals", Handler: visibilityhttp.NewWithdrawClaimEndpoint(channels.operatorDecisions.visibility, wiring.desk)},
+				{Pattern: "/claim-eligibility-screens", Handler: visibilityhttp.NewScreenClaimEndpoint(channels.operatorDecisions.visibility, wiring.desk)},
+				{Pattern: "/claim-eligibility-rulings", Handler: visibilityhttp.NewRuleClaimEndpoint(channels.operatorDecisions.visibility, wiring.desk)},
+				{Pattern: "/claim-supplement-extensions", Handler: visibilityhttp.NewExtendClaimSupplementEndpoint(channels.operatorDecisions.visibility, wiring.desk)},
+				{Pattern: "/claim-liability-conclusions", Handler: visibilityhttp.NewConcludeClaimEndpoint(channels.operatorDecisions.visibility, wiring.desk)},
+				{Pattern: "/claim-liability-reviews", Handler: visibilityhttp.NewReviewClaimEndpoint(channels.operatorDecisions.visibility, wiring.desk)},
+				// 一项索赔的全貌与代登记之前能选什么，挂运营查阅读。
+				{Pattern: "/claim-handling", Handler: visibilityhttp.NewQueryClaimHandlingEndpoint(channels.trackingProjections(), wiring.handling)},
+				{Pattern: "/claim-entry-options", Handler: visibilityhttp.NewQueryClaimEntryOptionsEndpoint(channels.trackingProjections(), wiring.entryOptions)},
+				// 租户自己的索赔类型与索赔材料目录。
+				{Pattern: "/claim-terms", Handler: visibilityhttp.NewQueryClaimTermsEndpoint(channels.trackingProjections(), wiring.terms)},
+				{Pattern: "/claim-term-registrations", Handler: visibilityhttp.NewRegisterClaimTermEndpoint(channels.operatorRegistries.visibility, wiring.termRegistrar)},
 			}
 		},
 	})

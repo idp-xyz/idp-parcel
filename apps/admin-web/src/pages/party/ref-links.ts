@@ -16,6 +16,8 @@ import type {
   ServiceProductRecord,
 } from './api';
 import { policiesHash } from './commercial-policies-address';
+import type { ClaimTermRecord } from '../visibility/claim-api';
+import { titlesWithClaimTerms } from '../visibility/claim-terms';
 import { noReferenceTitles, referenceTitlesOf, type ReferenceTitles } from './reference-titles';
 
 export type RefKind =
@@ -70,7 +72,7 @@ export interface NameDirectory {
   serviceProducts: ReadonlyMap<string, string>;
   /** 适用范围标识 → 名称。 */
   scopes: ReadonlyMap<string, string>;
-  /** 参考配置引用串 → 标题。 */
+  /** 参考配置引用串 → 标题，外加租户自己登记的索赔类型与材料。 */
   references: ReferenceTitles;
 }
 
@@ -87,6 +89,8 @@ export interface CommercialNameSources {
   products?: readonly Pick<ServiceProductRecord, 'objectId' | 'displayName' | 'effectiveStartsAt'>[];
   scopes?: readonly ScopeNameRecord[];
   references?: ReferenceConfigurationListResponseBody;
+  /** 租户自己登记的索赔类型与材料；名字并进 `references` 那张表。 */
+  claimTerms?: readonly ClaimTermRecord[];
 }
 
 /**
@@ -104,7 +108,7 @@ export function nameDirectoryOf(
     // 同一产品后一版的名称盖前一版的。
     serviceProducts: new Map(oldestFirst.map((product) => [product.objectId, product.displayName ?? ''])),
     scopes: new Map((commercial.scopes ?? []).map((scope) => [scope.scope, scope.name])),
-    references: commercial.references ? referenceTitlesOf(commercial.references) : noReferenceTitles,
+    references: titlesWithClaimTerms(commercial.references ? referenceTitlesOf(commercial.references) : noReferenceTitles, commercial.claimTerms ?? []),
     parties: new Map((parties?.parties ?? []).map((party) => [party.partyId, party.partyName])),
     legalEntities: new Map(
       (entities?.entities ?? []).flatMap((entity) =>

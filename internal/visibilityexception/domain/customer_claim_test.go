@@ -155,7 +155,7 @@ func TestWithdrawalEndsReviewButNotTheCase(t *testing.T) {
 
 // Covers: VE CONTEXT 生命周期「形成受控复核和新的结论版本；原结论保留」「后续复核请求形成有依据的不受理」
 // ——期限内换结论原结论进 PriorConclusion；届满独立哨兵拒；
-// 同值复核是矛盾输入。
+// 同值复核是维持原结论，不出新版。
 func TestReviewIsControlledByItsWindow(t *testing.T) {
 	claim := receivedClaim(t)
 	if err := claim.ScreenEligibility(domain.ClaimEligible, "ok", claimSubmittedAt.Add(time.Hour)); err != nil {
@@ -166,8 +166,11 @@ func TestReviewIsControlledByItsWindow(t *testing.T) {
 		t.Fatalf("conclude: %v", err)
 	}
 
-	if err := claim.ReviewConclusion(domain.LiabilityPartiallyEstablished, reviewBy.Add(-time.Hour)); err != nil {
-		t.Fatalf("review: %v", err)
+	if changed, err := claim.ReviewConclusion(domain.LiabilityPartiallyEstablished, reviewBy.Add(-time.Hour)); err != nil || !changed {
+		t.Fatalf("review: changed = %v err = %v", changed, err)
+	}
+	if claim.ConclusionVersion() != 2 {
+		t.Fatalf("version = %d; 换了结论要是新的一版", claim.ConclusionVersion())
 	}
 	prior, reviewed := claim.PriorConclusion()
 	if !reviewed || prior != domain.LiabilityNotEstablished {
@@ -178,11 +181,15 @@ func TestReviewIsControlledByItsWindow(t *testing.T) {
 		t.Fatalf("current = %q", current)
 	}
 
-	if err := claim.ReviewConclusion(domain.LiabilityFullyEstablished, reviewBy.Add(time.Hour)); !errors.Is(err, domain.ErrReviewWindowClosed) {
+	if _, err := claim.ReviewConclusion(domain.LiabilityFullyEstablished, reviewBy.Add(time.Hour)); !errors.Is(err, domain.ErrReviewWindowClosed) {
 		t.Fatalf("err = %v; 届满后复核还改了结论", err)
 	}
-	if err := claim.ReviewConclusion(domain.LiabilityPartiallyEstablished, reviewBy.Add(-time.Minute)); !errors.Is(err, domain.ErrInvalidClaim) {
-		t.Fatalf("err = %v; 同值复核分不出新旧", err)
+	// 复核后维持原结论：有答复，但没有新的一版，前版也不动。
+	if changed, err := claim.ReviewConclusion(domain.LiabilityPartiallyEstablished, reviewBy.Add(-time.Minute)); err != nil || changed {
+		t.Fatalf("uphold: changed = %v err = %v", changed, err)
+	}
+	if prior, _ := claim.PriorConclusion(); prior != domain.LiabilityNotEstablished || claim.ConclusionVersion() != 2 {
+		t.Fatalf("prior = %q version = %d; 维持原结论动了版本", prior, claim.ConclusionVersion())
 	}
 }
 

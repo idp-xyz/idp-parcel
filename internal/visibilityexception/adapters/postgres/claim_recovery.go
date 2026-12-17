@@ -58,6 +58,7 @@ func (repository *Claims) FindByBatchItem(
 		missingMaterials, supplementScope, supplementNotice *string
 		supplementDeadline                                  *time.Time
 		documentNumber, documentNumberAbsence               string
+		conclusionVersion                                   int
 	)
 	err = querier.QueryRow(ctx,
 		`SELECT revision, customer_ref, applicant_ref, contract_ref, target_ref, kind_ref, submitted_at,
@@ -65,7 +66,8 @@ func (repository *Claims) FindByBatchItem(
 		        prior_conclusion, withdrawn, withdrawn_at,
 		        missing_materials_ref, supplement_scope_ref, supplement_notice_ref,
 		        supplement_deadline,
-		        COALESCE(document_number, ''), COALESCE(document_number_absence, '')
+		        COALESCE(document_number, ''), COALESCE(document_number_absence, ''),
+		        COALESCE(conclusion_version, 0)
 		   FROM visibility_exception.claim_item
 		  WHERE tenant_id = $1 AND batch_ref = $2 AND item_id = $3`,
 		tenant.String(), batch.String(), item.String(),
@@ -73,7 +75,7 @@ func (repository *Claims) FindByBatchItem(
 		&screen, &screenBasis, &conclusion, &concludedAt, &reviewBy,
 		&priorConclusion, &withdrawn, &withdrawnAt,
 		&missingMaterials, &supplementScope, &supplementNotice, &supplementDeadline,
-		&documentNumber, &documentNumberAbsence)
+		&documentNumber, &documentNumberAbsence, &conclusionVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -87,6 +89,8 @@ func (repository *Claims) FindByBatchItem(
 		Batch:       batch,
 		SubmittedAt: submittedAt,
 		Withdrawn:   withdrawn,
+
+		ConclusionVersion: conclusionVersion,
 	}
 	if snapshot.Customer, err = domain.NewCustomerAccountReference(customer); err != nil {
 		return nil, false, fmt.Errorf("rebuild claim item: %w", err)
@@ -169,45 +173,70 @@ func (repository *Claims) FindByBatchItem(
 	return claim, true, nil
 }
 
-// CountLiveScopeClaims 数同租户下与本项同（客户账户+目标范围+索赔类型）的其他在办
-// 索赔，供资格审核的重复关系那一维取事实。
+// LiveScopeClaims 列同租户下与本项同（客户账户+目标范围+索赔类型）的其他索赔项，供资格审核的重复关系那一维取事实。
 //
-// 不带批次：重复是跨批次的事——同一客户把同一包裹的同一类型索赔分两批提交，正是这一
-// 维要认出来的情形，按批次收窄就永远数不到。已撤回的不数（`AT-VE-123`：撤回后重新
-// 提交同一范围要建立新索赔项并重新检查重复关系，把撤回那项算进来同一范围就再也提不了
-// 第二次）；本项自己按项标识排除——重判一项在办索赔不该把它数成自己的重复。
+// 不按批次收窄：重复是跨批次的事——同一客户把同一包裹的同一类型索赔分两批提交，正是这一维要认出来的情形。已撤回的不列
+// （`AT-VE-123`：撤回后重新提交同一范围要建立新索赔项并重新检查重复关系，把撤回那项算进来同一范围就再也提不了第二次）；本项自己
+// 按（批次+项）排除——重判一项在办索赔不该把它数成自己的重复，而只按项标识排除会把别的批次里同号的那一项也漏掉。
 //
-// 只回计数不回索赔：这一维要的是「有没有、有几个」，交出整份别的索赔会让调用方顺手
-// 读到与本次审核无关的内容。
-func (repository *Claims) CountLiveScopeClaims(
+// 只交标识不交索赔正文：这一维要的是「有哪几项」，正文由给人看的那一侧另取。
+func (repository *Claims) LiveScopeClaims(
 	ctx context.Context,
 	tenant domain.TenantID,
 	customer domain.CustomerAccountReference,
 	target domain.RequestScopeReference,
 	kind domain.ClaimKindReference,
-	excluding domain.ClaimItemID,
-) (int, error) {
+	excluding domain.ClaimReference,
+) ([]domain.ClaimReference, error) {
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("count live scope claims: %w", err)
+		return nil, fmt.Errorf("live scope claims: %w", err)
 	}
-
-	var count int
-	err = querier.QueryRow(ctx,
-		`SELECT count(*)
+	rows, err := querier.Query(ctx,
+		`SELECT batch_ref, item_id
 		   FROM visibility_exception.claim_item
 		  WHERE tenant_id = $1
 		    AND customer_ref = $2
 		    AND target_ref = $3
 		    AND kind_ref = $4
-		    AND item_id <> $5
-		    AND NOT withdrawn`,
-		tenant.String(), customer.String(), target.String(), kind.String(), excluding.String(),
-	).Scan(&count)
+		    AND (batch_ref, item_id) <> ($5, $6)
+		    AND NOT withdrawn
+		  ORDER BY submitted_at, batch_ref, item_id`,
+		tenant.String(), customer.String(), target.String(), kind.String(),
+		excluding.Batch.String(), excluding.Item.String(),
+	)
 	if err != nil {
-		return 0, fmt.Errorf("count live scope claims: %w", err)
+		return nil, fmt.Errorf("live scope claims: %w", err)
 	}
-	return count, nil
+	defer rows.Close()
+	var others []domain.ClaimReference
+	for rows.Next() {
+		var batch, item string
+		if err := rows.Scan(&batch, &item); err != nil {
+			return nil, fmt.Errorf("live scope claims: %w", err)
+		}
+		other, err := claimReferenceFrom(batch, item)
+		if err != nil {
+			return nil, fmt.Errorf("live scope claims: %w", err)
+		}
+		others = append(others, other)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("live scope claims: %w", err)
+	}
+	return others, nil
+}
+
+func claimReferenceFrom(batch, item string) (domain.ClaimReference, error) {
+	batchRef, err := domain.NewClaimBatchReference(batch)
+	if err != nil {
+		return domain.ClaimReference{}, err
+	}
+	itemID, err := domain.NewClaimItemID(item)
+	if err != nil {
+		return domain.ClaimReference{}, err
+	}
+	return domain.ClaimReference{Batch: batchRef, Item: itemID}, nil
 }
 
 // Save 落索赔的当前判断历史。同键整行更新（受理后每一步判断都经同一入口落库）；
@@ -269,6 +298,10 @@ func (repository *Claims) Save(
 	// 单据号两格同理只随首插落库、不进更新集：号在记录提交那一笔事务里取得，此后三判与撤回都不换号；上线前受理的旧行
 	// 在后续判断更新时保持两格都空，不被补号。
 	documentNumber, _ := snapshot.DocumentNumber.Number()
+	var conclusionVersion *int
+	if snapshot.ConclusionVersion > 0 {
+		conclusionVersion = &snapshot.ConclusionVersion
+	}
 
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO visibility_exception.claim_item
@@ -276,9 +309,9 @@ func (repository *Claims) Save(
 			 submitted_at, screen, screen_basis, conclusion, concluded_at, review_by,
 			 prior_conclusion, withdrawn, withdrawn_at,
 			 missing_materials_ref, supplement_scope_ref, supplement_notice_ref, supplement_deadline,
-			 revision, applicant_ref, document_number, document_number_absence)
+			 revision, applicant_ref, document_number, document_number_absence, conclusion_version)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
-			 $21 + 1, $22, $23, $24)
+			 $21 + 1, $22, $23, $24, $25)
 		 ON CONFLICT (tenant_id, batch_ref, item_id) DO UPDATE SET
 			screen = EXCLUDED.screen,
 			screen_basis = EXCLUDED.screen_basis,
@@ -286,6 +319,7 @@ func (repository *Claims) Save(
 			concluded_at = EXCLUDED.concluded_at,
 			review_by = EXCLUDED.review_by,
 			prior_conclusion = EXCLUDED.prior_conclusion,
+			conclusion_version = EXCLUDED.conclusion_version,
 			withdrawn = EXCLUDED.withdrawn,
 			withdrawn_at = EXCLUDED.withdrawn_at,
 			missing_materials_ref = EXCLUDED.missing_materials_ref,
@@ -318,6 +352,7 @@ func (repository *Claims) Save(
 		applicantRef,
 		nullIfBlank(documentNumber),
 		nullIfBlank(snapshot.DocumentNumber.StoredAbsence()),
+		conclusionVersion,
 	)
 	if err != nil {
 		return ports.ClaimSaveOutcomeInvalid, fmt.Errorf("save claim item: %w", err)

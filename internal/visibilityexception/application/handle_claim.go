@@ -46,6 +46,15 @@ const (
 	// 手里留着这一份，换了格式原样重发就记下，本上下文不替它另存一份；案件的命中没有提交方，信号多半只来一次，所以那一侧
 	// 把命中记进案件撞号册、由重驱再分诊。
 	ClaimNumberingRuleCollision
+	// ClaimConclusionUpheld：复核过、维持原结论。结论没有新版本，不再交给结算。
+	ClaimConclusionUpheld
+	// ClaimRulingRecorded：裁定记下了，并当场照它重核了一遍；核出什么在 Screening。
+	ClaimRulingRecorded
+	// ClaimRulingNotApplicable：系统对这件事已有答案（或它停在等事实、等依赖），没有要人裁定的。
+	ClaimRulingNotApplicable
+	ClaimSupplementExtended
+	ClaimWithdrawn
+	ClaimAlreadyWithdrawn
 )
 
 func (outcome HandleClaimOutcome) String() string {
@@ -82,6 +91,18 @@ func (outcome HandleClaimOutcome) String() string {
 		return "UNDECIDED"
 	case HandleClaimNotAccepted:
 		return "NOT_ACCEPTED"
+	case ClaimConclusionUpheld:
+		return "CONCLUSION_UPHELD"
+	case ClaimRulingRecorded:
+		return "RULING_RECORDED"
+	case ClaimRulingNotApplicable:
+		return "RULING_NOT_APPLICABLE"
+	case ClaimSupplementExtended:
+		return "SUPPLEMENT_EXTENDED"
+	case ClaimWithdrawn:
+		return "CLAIM_WITHDRAWN"
+	case ClaimAlreadyWithdrawn:
+		return "CLAIM_ALREADY_WITHDRAWN"
 	default:
 		return ""
 	}
@@ -177,13 +198,55 @@ const (
 	HandleClaimNotAcceptedReasonNone HandleClaimNotAcceptedReason = iota
 	// ClaimContentDiffersFromAccepted：同账户同（批次+项）已受理过一项，申请人、合同、目标或类型与之不同。
 	ClaimContentDiffersFromAccepted
+	// 以下各格只给内部操作员：客户提交面看不到它们指的那几件事。
+	ClaimNotOnFile
+	// ClaimBasisMissing：依据、理由或所凭原件没写。
+	ClaimBasisMissing
+	// ClaimApplicantNotAuthorized：申请人不在这个客户的授权名单里（`AT-VE-125`）。
+	ClaimApplicantNotAuthorized
+	// ClaimNotEligibleYet：资格还没通过，认定不了责任；或还没有责任结论，复核不了。
+	ClaimNotEligibleYet
+	ClaimIsWithdrawn
+	// ClaimNotAwaitingSupplement：没在等补充，无从延期。
+	ClaimNotAwaitingSupplement
+	// ClaimDeadlineNotLater：新截止不晚于原截止，或已经过去。
+	ClaimDeadlineNotLater
+	// ClaimSubmittedInFuture：客户提出的时间晚于现在。
+	ClaimSubmittedInFuture
+	// ClaimParcelNotAttributed：这件包裹认不出当前属于哪个客户，或那个客户不在这位操作员的客户可见范围里。两种同答一个词，不说
+	// 那件包裹存在。
+	ClaimParcelNotAttributed
+	// ClaimContractNotOfCustomer：合同责任范围没有登记在这个客户名下。
+	ClaimContractNotOfCustomer
 )
 
 func (reason HandleClaimNotAcceptedReason) String() string {
-	if reason == ClaimContentDiffersFromAccepted {
+	switch reason {
+	case ClaimContentDiffersFromAccepted:
 		return "CLAIM_CONTENT_DIFFERS_FROM_ACCEPTED"
+	case ClaimNotOnFile:
+		return "CLAIM_NOT_FOUND"
+	case ClaimBasisMissing:
+		return "BASIS_MISSING"
+	case ClaimApplicantNotAuthorized:
+		return "APPLICANT_NOT_AUTHORIZED"
+	case ClaimNotEligibleYet:
+		return "CLAIM_NOT_AT_THIS_STEP"
+	case ClaimIsWithdrawn:
+		return "CLAIM_WITHDRAWN"
+	case ClaimNotAwaitingSupplement:
+		return "NOT_AWAITING_SUPPLEMENT"
+	case ClaimDeadlineNotLater:
+		return "DEADLINE_NOT_LATER"
+	case ClaimSubmittedInFuture:
+		return "SUBMITTED_IN_FUTURE"
+	case ClaimParcelNotAttributed:
+		return "PARCEL_NOT_ATTRIBUTED"
+	case ClaimContractNotOfCustomer:
+		return "CONTRACT_NOT_OF_CUSTOMER"
+	default:
+		return ""
 	}
-	return ""
 }
 
 // ReceiveClaimCommand 携带一项索赔的原始提交。项标识由客户提交侧建立并随批次唯一，
@@ -203,30 +266,39 @@ type ReceiveClaimCommand struct {
 }
 
 // ScreenClaimCommand 请求对一项已受理索赔执行资格审核。结果由资格目录给出，命令不带
-// ——带了就是让调用方替规则作判断。
+// ——带了就是让调用方替规则作判断。SupplementBy 只在材料不齐、而适用规则没登资料补充期限或登的算不出时用：那时没有规则可依，
+// 给客户多少天只能由人定；规则算得出时不看它。
 type ScreenClaimCommand struct {
-	TenantID domain.TenantID
-	Batch    domain.ClaimBatchReference
-	Item     domain.ClaimItemID
+	TenantID     domain.TenantID
+	Batch        domain.ClaimBatchReference
+	Item         domain.ClaimItemID
+	SupplementBy time.Time
+	Operator     string
 }
 
 // ConcludeClaimCommand 携带授权审核方依据证据形成的责任结论。复核截止由适用的客户服务规则算，
 // 不由审核方给：同一版规则下每一项结论的复核期限该是同一个算法。ReviewBy 只在那一版规则没登
-// 结论复核期限、或登的算不出时用，那时没有规则可依，截止只能由人定。
+// 结论复核期限、或登的算不出时用，那时没有规则可依，截止只能由人定。Basis 是认定依据，必备：客户问「为什么只赔一部分」时，答得出的
+// 就是这一句。
 type ConcludeClaimCommand struct {
 	TenantID   domain.TenantID
 	Batch      domain.ClaimBatchReference
 	Item       domain.ClaimItemID
 	Conclusion domain.LiabilityConclusion
+	Basis      string
 	ReviewBy   time.Time
+	Operator   string
 }
 
-// ReviewClaimCommand 携带复核形成的新结论。复核期限由领域按原结论固定的截止判断。
+// ReviewClaimCommand 携带复核的结果，可以与原结论相同（维持）。复核期限由领域按原结论固定的截止判断。Basis 写明凭什么异议或新证据
+// 复核、为什么得出这个结果，必备。
 type ReviewClaimCommand struct {
 	TenantID   domain.TenantID
 	Batch      domain.ClaimBatchReference
 	Item       domain.ClaimItemID
 	Conclusion domain.LiabilityConclusion
+	Basis      string
+	Operator   string
 }
 
 // OpenRecoveryCommand 携带一项追偿事项的全部要件。这里没有任何索赔字段——追偿在
@@ -266,6 +338,15 @@ type HandleClaimResult struct {
 	notAcceptedReason HandleClaimNotAcceptedReason
 	// discardIssuing 见 DiscardIssuing。
 	discardIssuing bool
+	screening      *HandleClaimResult
+}
+
+// Screening 只在记下一次裁定时给出：照这次裁定当场重核得到的那一份结果。
+func (result HandleClaimResult) Screening() (HandleClaimResult, bool) {
+	if result.screening == nil {
+		return HandleClaimResult{}, false
+	}
+	return *result.screening, true
 }
 
 func (result HandleClaimResult) Outcome() HandleClaimOutcome {
@@ -315,6 +396,8 @@ type HandleClaimDeps struct {
 	// StartFacts 答首次索赔期限的起算事件发生在什么时候。
 	StartFacts ports.ClaimStartFactView
 	Evidence   ports.ClaimEvidenceView
+	// Handling 是办理记录：审核、裁定、延期、结论、复核、撤回各记一笔，与索赔那一步同一事务。
+	Handling   ports.ClaimHandlingLog
 	Recoveries ports.RecoveryStore
 	Identities ports.RecoveryIdentityFactory
 	Settlement ports.LiabilityHandoff
@@ -477,6 +560,10 @@ const (
 	basisMaterialsShort         = "MATERIALS_SHORT"
 	basisMaterialsAbsent        = "MATERIALS_RULE_NOT_REGISTERED"
 	basisEvidenceUnknown        = "MATERIALS_RECEIPT_UNKNOWN"
+	// 由人裁定的那几件事，依据写成「RULED_BY_OPERATOR/裁定词」；谁裁的、为什么在办理记录里。
+	basisRuledByOperator = "RULED_BY_OPERATOR"
+	// 补充截止没有规则可依、由审核方给时，通知依据写成这一个词加截止。
+	basisSupplementSetByOperator = "SUPPLEMENT_DEADLINE_SET_BY_OPERATOR"
 )
 
 // dimensionOutcome 是一维核对的落法。四格不合并：`核不了`与`这一维不通过`天差地别
@@ -485,9 +572,10 @@ type dimensionOutcome uint8
 
 const (
 	dimensionPassed dimensionOutcome = iota
-	// dimensionDenied 只许由 ADR-0051 认可的两个永久格给出：合同责任范围不承担该
-	// 索赔类型、超过首次索赔期限。别的维核出问题一律不落这一格——落进来就是一次
-	// 不可经补充翻案的拒赔。
+	// dimensionDenied 由系统自己核出来的只有 ADR-0051 认可的两个永久格：合同责任范围不承担该
+	// 索赔类型、超过首次索赔期限。别的维系统核出问题一律不落这一格——落进来就是一次
+	// 不可经补充翻案的拒赔。另外三种只能来自有授权的人带理由的裁定：裁定超期、裁定重复、
+	// 补充期限过了裁定材料未补（CONTEXT「形成有依据的不予受理」）。
 	dimensionDenied
 	dimensionShortOfMaterials
 	dimensionUncheckable
@@ -501,11 +589,15 @@ const (
 
 // dimensionVerdict 是一维的核对结果。basis 恒有；missing 只在差材料时有；reason 只
 // 在核不了时有。
+//
+// check 带着给人看的来由（照哪一版规则、从哪一刻起算、缺哪些）；核的是哪一件、落法与结果词由 checkOf 统一填。
 type dimensionVerdict struct {
-	outcome dimensionOutcome
-	basis   string
-	missing []domain.MaterialRequirementReference
-	reason  HandleClaimUndecidedReason
+	dimension domain.ClaimDimension
+	outcome   dimensionOutcome
+	basis     string
+	missing   []domain.MaterialRequirementReference
+	reason    HandleClaimUndecidedReason
+	check     domain.ClaimCheck
 }
 
 // ScreenClaim 执行资格审核：目录交出规则，编排拿着规则逐维核对事实。
@@ -532,13 +624,84 @@ func (handler *HandleClaimHandler) ScreenClaim(
 	if !ok {
 		return result, nil
 	}
+	if !present(command.Operator) {
+		return HandleClaimResult{outcome: HandleClaimNotAccepted}, nil
+	}
+	return handler.screen(ctx, command.TenantID, claim, command.Operator, command.SupplementBy)
+}
 
-	rules, declared, err := handler.rulesFor(ctx, command.TenantID, claim)
+// screen 核一遍五件事并把结果落到索赔上，同时在办理记录里留下这一次各核出什么。裁定之后的当场重核也走这里。
+func (handler *HandleClaimHandler) screen(
+	ctx context.Context,
+	tenant domain.TenantID,
+	claim *domain.ClaimItem,
+	operator string,
+	supplementBy time.Time,
+) (HandleClaimResult, error) {
+	now := handler.deps.Clock.Now()
+	rules, verdicts, undecided, err := handler.assess(ctx, tenant, claim, now)
 	if err != nil {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: EligibilityRulesUnavailable}, nil
+		return HandleClaimResult{}, err
+	}
+	if undecided != HandleClaimUndecidedReasonNone {
+		return HandleClaimResult{outcome: HandleClaimUndecided, reason: undecided}, nil
+	}
+	basis := composeScreenBasis(rules, verdicts)
+
+	outcome, reason, screenErr := handler.applyScreen(claim, verdicts, basis, rules, supplementBy, now)
+	if outcome == HandleClaimOutcomeInvalid {
+		return HandleClaimResult{outcome: HandleClaimUndecided, reason: reason}, nil
+	}
+	if outcome == HandleClaimNotAccepted {
+		// 授权核对答了「不匹配」：不受理（AT-VE-125），索赔项一字未动，没有东西要保存。
+		// 原因只说这一件、不带依据串——那里记着合同覆盖与期限判断，交到未获授权的申请人手里
+		// 就是泄露（同一条验收的后半句「不泄露其他客户资料」）。
+		return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimApplicantNotAuthorized}, nil
+	}
+	if screenErr != nil {
+		switch {
+		case errors.Is(screenErr, domain.ErrClaimAlreadyScreened):
+			return HandleClaimResult{outcome: ClaimScreenAlreadyRecorded, claim: claim}, nil
+		case errors.Is(screenErr, domain.ErrClaimWithdrawn):
+			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimIsWithdrawn}, nil
+		default:
+			return HandleClaimResult{}, fmt.Errorf("screen eligibility: %w", screenErr)
+		}
+	}
+	if answer, ok, err := handler.recordClaim(ctx, tenant, claim); !ok {
+		return answer, err
+	}
+	screen, _ := claim.Screen()
+	if err := handler.note(ctx, tenant, claim, domain.ClaimHandlingRecord{
+		Action:     domain.ClaimEligibilityScreened,
+		Screen:     screen,
+		Checks:     checksOf(verdicts),
+		RecordedBy: operator,
+		RecordedAt: now,
+	}); err != nil {
+		return HandleClaimResult{}, err
+	}
+	return HandleClaimResult{outcome: outcome, claim: claim}, nil
+}
+
+// assess 取规则、逐件核对，并把人裁定过的几件换上裁定的结果。第三个返回值非零即连规则都取不到，没有逐件的结果。
+func (handler *HandleClaimHandler) assess(
+	ctx context.Context,
+	tenant domain.TenantID,
+	claim *domain.ClaimItem,
+	now time.Time,
+) (ports.EligibilityRules, []dimensionVerdict, HandleClaimUndecidedReason, error) {
+	none := ports.EligibilityRules{}
+	rules, declared, err := handler.rulesFor(ctx, tenant, claim)
+	if err != nil {
+		return none, nil, EligibilityRulesUnavailable, nil
 	}
 	if !declared {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: EligibilityCatalogueNotConfigured}, nil
+		return none, nil, EligibilityCatalogueNotConfigured, nil
+	}
+	records, err := handler.deps.Handling.List(ctx, tenant, claim.Reference())
+	if err != nil {
+		return none, nil, ClaimStoreUnavailable, nil
 	}
 
 	// 五维一律核完再定局，不在中途短路：CONTEXT 要求资格结果保存合同、首次索赔期限、
@@ -550,37 +713,23 @@ func (handler *HandleClaimHandler) ScreenClaim(
 	// 报出——存量索赔缺申请人没有登记可补，出路只有按正确申请人重提。
 	verdicts := []dimensionVerdict{
 		judgeContractScope(rules),
-		handler.judgeFilingDeadline(ctx, command.TenantID, rules, claim),
-		handler.judgeDuplicateRelation(ctx, command.TenantID, claim),
-		handler.judgeMinimumMaterials(ctx, command.TenantID, command.Batch, command.Item, rules),
+		handler.judgeFilingDeadline(ctx, tenant, rules, claim),
+		handler.judgeDuplicateRelation(ctx, tenant, claim),
+		handler.judgeMinimumMaterials(ctx, tenant, claim.Batch(), claim.ID(), rules),
 		judgeApplicantAuthorization(rules, claim),
 	}
-	basis := composeScreenBasis(rules, verdicts)
-
-	outcome, reason, screenErr := handler.applyScreen(claim, verdicts, basis, rules)
-	if outcome == HandleClaimOutcomeInvalid {
-		return HandleClaimResult{outcome: HandleClaimUndecided, reason: reason}, nil
+	dimensions := []domain.ClaimDimension{
+		domain.ClaimContractScopeDimension,
+		domain.ClaimFilingDeadlineDimension,
+		domain.ClaimDuplicateDimension,
+		domain.ClaimMaterialsDimension,
+		domain.ClaimAuthorizationDimension,
 	}
-	if outcome == HandleClaimNotAccepted {
-		// 授权核对答了「不匹配」：不受理（AT-VE-125），索赔项一字未动，没有东西要保存。
-		// 依据串也不随答案交出——那里记着合同覆盖与期限判断，交到未获授权的申请人手里
-		// 就是泄露（同一条验收的后半句「不泄露其他客户资料」）。
-		return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim}, nil
+	for index := range verdicts {
+		verdicts[index].dimension = dimensions[index]
+		verdicts[index] = rule(verdicts[index], claim, records, now)
 	}
-	if screenErr != nil {
-		switch {
-		case errors.Is(screenErr, domain.ErrClaimAlreadyScreened):
-			return HandleClaimResult{outcome: ClaimScreenAlreadyRecorded, claim: claim}, nil
-		case errors.Is(screenErr, domain.ErrClaimWithdrawn):
-			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim}, nil
-		default:
-			return HandleClaimResult{}, fmt.Errorf("screen eligibility: %w", screenErr)
-		}
-	}
-	if answer, ok, err := handler.recordClaim(ctx, command.TenantID, claim); !ok {
-		return answer, err
-	}
-	return HandleClaimResult{outcome: outcome, claim: claim}, nil
+	return rules, verdicts, HandleClaimUndecidedReasonNone, nil
 }
 
 // rulesFor 取适用于一项索赔的资格规则。申请人零值即存量索赔未带：目录照常答登记情况，缺席那一维由
@@ -613,9 +762,9 @@ func (handler *HandleClaimHandler) applyScreen(
 	verdicts []dimensionVerdict,
 	basis string,
 	rules ports.EligibilityRules,
+	supplementBy time.Time,
+	now time.Time,
 ) (HandleClaimOutcome, HandleClaimUndecidedReason, error) {
-	now := handler.deps.Clock.Now()
-
 	// 不受理排在一切定局之前：未获授权的申请人不该从答案里读出这个账户的合同覆盖、
 	// 期限或材料判断（AT-VE-125），连`不予受理`都轮不到答给它。
 	for _, verdict := range verdicts {
@@ -632,7 +781,7 @@ func (handler *HandleClaimHandler) applyScreen(
 	}
 
 	if missing := collectMissingMaterials(verdicts); len(missing) > 0 {
-		notice, deadline, undecided := supplementTerm(claim, rules.Supplement, now)
+		notice, deadline, undecided := supplementTerm(claim, rules.Supplement, supplementBy, now)
 		if undecided != HandleClaimUndecidedReasonNone {
 			return HandleClaimOutcomeInvalid, undecided, nil
 		}
@@ -667,9 +816,9 @@ func (handler *HandleClaimHandler) applyScreen(
 // 范围，而换范围按 CONTEXT 是另一个索赔项。
 func judgeContractScope(rules ports.EligibilityRules) dimensionVerdict {
 	if !rules.KindCovered {
-		return dimensionVerdict{outcome: dimensionDenied, basis: basisKindNotCovered}
+		return dimensionVerdict{outcome: dimensionDenied, basis: basisKindNotCovered, check: domain.ClaimCheck{RuleVersion: rules.RuleVersion}}
 	}
-	return dimensionVerdict{outcome: dimensionPassed, basis: basisKindCovered}
+	return dimensionVerdict{outcome: dimensionPassed, basis: basisKindCovered, check: domain.ClaimCheck{RuleVersion: rules.RuleVersion}}
 }
 
 // judgeFilingDeadline 核首次索赔期限：规则给起算事件、天数与日历，起算时刻另取，两边合起来才有截止。
@@ -694,12 +843,14 @@ func (handler *HandleClaimHandler) judgeFilingDeadline(
 			reason:  EligibilityFilingDeadlineNotRegistered,
 		}
 	}
+	check := domain.ClaimCheck{RuleVersion: rule.RuleVersion, StartEvent: rule.StartEvent}
 	event, recognised := domain.ClaimStartEventCited(rule.StartEvent)
 	if !recognised || rule.RuleVersion == "" || rule.Days <= 0 || rule.Zone == nil {
 		return dimensionVerdict{
 			outcome: dimensionUncheckable,
 			basis:   basisFilingDeadlineUnknown + "/" + rule.RuleVersion + "/" + rule.StartEvent + "/" + rule.Calendar,
 			reason:  EligibilityFilingDeadlineUnderivable,
+			check:   check,
 		}
 	}
 	startedAt, recorded, err := handler.deps.StartFacts.ClaimStartedAt(ctx, tenant, claim.Target(), event)
@@ -708,6 +859,7 @@ func (handler *HandleClaimHandler) judgeFilingDeadline(
 			outcome: dimensionUncheckable,
 			basis:   basisFilingStartUnavailable + "/" + rule.RuleVersion + "/" + rule.StartEvent,
 			reason:  EligibilityFilingStartUnavailable,
+			check:   check,
 		}
 	}
 	if !recorded {
@@ -715,25 +867,31 @@ func (handler *HandleClaimHandler) judgeFilingDeadline(
 			outcome: dimensionUncheckable,
 			basis:   basisFilingStartNotRecorded + "/" + rule.RuleVersion + "/" + rule.StartEvent,
 			reason:  EligibilityFilingStartNotRecorded,
+			check:   check,
 		}
 	}
+	check.StartedAt = startedAt.UTC()
 	deadline, derived := domain.NaturalDaysDeadline(startedAt, rule.Days, rule.Zone)
 	if !derived {
 		return dimensionVerdict{
 			outcome: dimensionUncheckable,
 			basis:   basisFilingDeadlineUnknown + "/" + rule.RuleVersion + "/" + rule.StartEvent + "/" + rule.Calendar,
 			reason:  EligibilityFilingDeadlineUnderivable,
+			check:   check,
 		}
 	}
+	check.Deadline = deadline.UTC()
 	if claim.SubmittedAt().After(deadline) {
 		return dimensionVerdict{
 			outcome: dimensionDenied,
 			basis:   basisFilingDeadlineExceeded + "/" + deadlineBasis(rule, startedAt, deadline),
+			check:   check,
 		}
 	}
 	return dimensionVerdict{
 		outcome: dimensionPassed,
 		basis:   basisFilingDeadlineMet + "/" + deadlineBasis(rule, startedAt, deadline),
+		check:   check,
 	}
 }
 
@@ -750,22 +908,35 @@ func deadlineBasis(rule ports.ClaimDeadlineRule, startedAt, deadline time.Time) 
 }
 
 // supplementTerm 答这一次要求补充的通知依据与截止。已经在等补充的索赔用它自己固定的那一份：期限从第一次要求补充起算，再次审核
-// 重算就成了每审一次往后推一次，而延期是另一个要批准的动作（ExtendSupplementDeadline）。第一次要求时按规则从此刻起算。
+// 重算就成了每审一次往后推一次，而延期是另一个要批准的动作（ExtendSupplementDeadline）。第一次要求时按规则从此刻起算；规则没登或
+// 算不出时才用审核方给的那一天（setByOperator），一天也没给就停在未决。
 func supplementTerm(
 	claim *domain.ClaimItem,
 	rule ports.ClaimDeadlineRule,
+	setByOperator time.Time,
 	now time.Time,
 ) (domain.SupplementNoticeReference, time.Time, HandleClaimUndecidedReason) {
 	none := domain.SupplementNoticeReference{}
 	if standing, awaiting := claim.Supplement(); awaiting {
 		return standing.Notice, standing.Deadline, HandleClaimUndecidedReasonNone
 	}
+	withoutRule := func(reason HandleClaimUndecidedReason) (domain.SupplementNoticeReference, time.Time, HandleClaimUndecidedReason) {
+		if setByOperator.IsZero() {
+			return none, time.Time{}, reason
+		}
+		deadline := setByOperator.UTC()
+		notice, err := domain.NewSupplementNoticeReference(basisSupplementSetByOperator + "/" + deadline.Format(time.RFC3339))
+		if err != nil {
+			return none, time.Time{}, reason
+		}
+		return notice, deadline, HandleClaimUndecidedReasonNone
+	}
 	if !rule.Registered {
-		return none, time.Time{}, EligibilitySupplementDeadlineNotRegistered
+		return withoutRule(EligibilitySupplementDeadlineNotRegistered)
 	}
 	deadline, derived := domain.NaturalDaysDeadline(now, rule.Days, rule.Zone)
 	if !derived || rule.RuleVersion == "" || !domain.SupplementStartsWhenRequested(rule.StartEvent) {
-		return none, time.Time{}, EligibilitySupplementDeadlineUnderivable
+		return withoutRule(EligibilitySupplementDeadlineUnderivable)
 	}
 	notice, err := domain.NewSupplementNoticeReference(deadlineBasis(rule, now, deadline))
 	if err != nil {
@@ -794,6 +965,7 @@ func judgeApplicantAuthorization(rules ports.EligibilityRules, claim *domain.Cla
 			outcome: dimensionUncheckable,
 			basis:   basisApplicantNotCarried + "/" + rules.Authorization.RuleVersion,
 			reason:  EligibilityApplicantNotCarried,
+			check:   domain.ClaimCheck{RuleVersion: rules.Authorization.RuleVersion},
 		}
 	}
 	for _, authorized := range rules.Authorization.AuthorizedApplicants {
@@ -801,28 +973,31 @@ func judgeApplicantAuthorization(rules ports.EligibilityRules, claim *domain.Cla
 			return dimensionVerdict{
 				outcome: dimensionPassed,
 				basis:   basisApplicantAuthorized + "/" + rules.Authorization.RuleVersion,
+				check:   domain.ClaimCheck{RuleVersion: rules.Authorization.RuleVersion},
 			}
 		}
 	}
 	return dimensionVerdict{
 		outcome: dimensionRefused,
 		basis:   basisApplicantNotAuthorized + "/" + rules.Authorization.RuleVersion,
+		check:   domain.ClaimCheck{RuleVersion: rules.Authorization.RuleVersion},
 	}
 }
 
 // judgeDuplicateRelation 核重复关系：同租户下同（客户账户+目标范围+索赔类型）还有没有
 // 别的在办索赔。
 //
-// 数出来有重复时落`核不了`而不是`不予受理`：重复成立意味着什么是一次尚未作出的领域
-// 裁断——ADR-0051 只认可两个永久格，重复不在其中。在这里替它拍板，就是拿一个计数造出
-// 第三个永久拒赔格。没有重复则这一维肯定通过，那是事实本身给的答案，不需要规则。
+// 看到有重复时落`核不了`而不是`不予受理`：同一件包裹先报部分破损、后来整件丢了，是两次
+// 各有道理的索赔；同一件事报了两遍才是重复。哪一种只有看过两份材料的人分得清，所以由人
+// 裁定（rule 那一步），系统不拿一个计数造出永久拒赔格。没有重复则这一维肯定通过，那是
+// 事实本身给的答案，不需要规则。
 func (handler *HandleClaimHandler) judgeDuplicateRelation(
 	ctx context.Context,
 	tenant domain.TenantID,
 	claim *domain.ClaimItem,
 ) dimensionVerdict {
-	count, err := handler.deps.Claims.CountLiveScopeClaims(
-		ctx, tenant, claim.Customer(), claim.Target(), claim.Kind(), claim.ID())
+	others, err := handler.deps.Claims.LiveScopeClaims(
+		ctx, tenant, claim.Customer(), claim.Target(), claim.Kind(), claim.Reference())
 	if err != nil {
 		return dimensionVerdict{
 			outcome: dimensionUncheckable,
@@ -830,11 +1005,12 @@ func (handler *HandleClaimHandler) judgeDuplicateRelation(
 			reason:  ClaimStoreUnavailable,
 		}
 	}
-	if count > 0 {
+	if len(others) > 0 {
 		return dimensionVerdict{
 			outcome: dimensionUncheckable,
-			basis:   basisDuplicateFound + "/" + strconv.Itoa(count),
+			basis:   basisDuplicateFound + "/" + strconv.Itoa(len(others)),
 			reason:  EligibilityDuplicateUnresolved,
+			check:   domain.ClaimCheck{Others: others},
 		}
 	}
 	return dimensionVerdict{outcome: dimensionPassed, basis: basisDuplicateNone}
@@ -860,12 +1036,17 @@ func (handler *HandleClaimHandler) judgeMinimumMaterials(
 			reason:  EligibilityMaterialsNotRegistered,
 		}
 	}
+	check := domain.ClaimCheck{RuleVersion: rules.Materials.RuleVersion}
+	for _, required := range rules.Materials.Required {
+		check.Required = append(check.Required, required.String())
+	}
 	received, known, err := handler.deps.Evidence.ReceivedMaterials(ctx, tenant, batch, item)
 	if err != nil || !known {
 		return dimensionVerdict{
 			outcome: dimensionUncheckable,
 			basis:   basisEvidenceUnknown,
 			reason:  EligibilityEvidenceUnavailable,
+			check:   check,
 		}
 	}
 
@@ -877,6 +1058,7 @@ func (handler *HandleClaimHandler) judgeMinimumMaterials(
 	for _, required := range rules.Materials.Required {
 		if _, ok := present[required.String()]; !ok {
 			missing = append(missing, required)
+			check.Missing = append(check.Missing, required.String())
 		}
 	}
 	if len(missing) > 0 {
@@ -884,11 +1066,13 @@ func (handler *HandleClaimHandler) judgeMinimumMaterials(
 			outcome: dimensionShortOfMaterials,
 			basis:   basisMaterialsShort + "/" + rules.Materials.RuleVersion + "/" + joinMaterials(missing),
 			missing: missing,
+			check:   check,
 		}
 	}
 	return dimensionVerdict{
 		outcome: dimensionPassed,
 		basis:   basisMaterialsComplete + "/" + rules.Materials.RuleVersion,
+		check:   check,
 	}
 }
 
@@ -928,7 +1112,7 @@ func joinMaterials(materials []domain.MaterialRequirementReference) string {
 		values = append(values, material.String())
 	}
 	sort.Strings(values)
-	return strings.Join(values, "+")
+	return strings.Join(values, domain.MissingMaterialsSeparator)
 }
 
 func collectMissingMaterials(verdicts []dimensionVerdict) []domain.MaterialRequirementReference {
@@ -963,9 +1147,12 @@ func (handler *HandleClaimHandler) ConcludeClaim(
 	if !ok {
 		return result, nil
 	}
+	if !present(command.Basis) || !present(command.Operator) {
+		return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimBasisMissing}, nil
+	}
 
 	now := handler.deps.Clock.Now()
-	reviewBy, undecided := handler.reviewDeadline(ctx, command, claim, now)
+	reviewBy, ruleVersion, undecided := handler.reviewDeadline(ctx, command, claim, now)
 	if undecided != HandleClaimUndecidedReasonNone {
 		return HandleClaimResult{outcome: HandleClaimUndecided, reason: undecided}, nil
 	}
@@ -977,8 +1164,14 @@ func (handler *HandleClaimHandler) ConcludeClaim(
 				claim:      claim,
 				handoffRef: handler.handOffLiability(ctx, command.TenantID, claim),
 			}, nil
-		case errors.Is(err, domain.ErrClaimNotScreened), errors.Is(err, domain.ErrClaimWithdrawn):
+		case errors.Is(err, domain.ErrClaimNotScreened):
+			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimNotEligibleYet}, nil
+		case errors.Is(err, domain.ErrClaimWithdrawn):
+			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimIsWithdrawn}, nil
+		case !command.Conclusion.IsValid():
 			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim}, nil
+		case !reviewBy.After(now):
+			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimDeadlineNotLater}, nil
 		default:
 			return HandleClaimResult{}, fmt.Errorf("conclude liability: %w", err)
 		}
@@ -986,6 +1179,17 @@ func (handler *HandleClaimHandler) ConcludeClaim(
 	// 冲突时不交结算意图：结论没落库，交出去就是让下游按一份不存在的结论算钱。
 	if answer, ok, err := handler.recordClaim(ctx, command.TenantID, claim); !ok {
 		return answer, err
+	}
+	if err := handler.note(ctx, command.TenantID, claim, domain.ClaimHandlingRecord{
+		Action:      domain.ClaimLiabilityConcluded,
+		Note:        command.Basis,
+		Conclusion:  command.Conclusion,
+		Deadline:    reviewBy,
+		RuleVersion: ruleVersion,
+		RecordedBy:  command.Operator,
+		RecordedAt:  now,
+	}); err != nil {
+		return HandleClaimResult{}, err
 	}
 	return HandleClaimResult{
 		outcome:    ClaimConcluded,
@@ -995,39 +1199,40 @@ func (handler *HandleClaimHandler) ConcludeClaim(
 }
 
 // reviewDeadline 答这份责任结论的复核截止：适用规则登了结论复核期限就从此刻按它算，没登或算不出才用审核方给的那一个，两样都没有
-// 才停在未决。索赔还没过审或已有结论时不取规则：这两格由领域答，规则读不到不该把它们盖成未决——已有结论的重放还要把意图再交一次。
+// 才停在未决。第二个返回值是照哪一版规则算的，由审核方给时为空。索赔还没过审或已有结论时不取规则：这两格由领域答，规则读不到不该把它们盖成未决——已有结论的重放还要把意图再交一次。
 func (handler *HandleClaimHandler) reviewDeadline(
 	ctx context.Context,
 	command ConcludeClaimCommand,
 	claim *domain.ClaimItem,
 	now time.Time,
-) (time.Time, HandleClaimUndecidedReason) {
+) (time.Time, string, HandleClaimUndecidedReason) {
 	screen, screened := claim.Screen()
 	if _, concluded := claim.Conclusion(); concluded || !screened || screen != domain.ClaimEligible || claim.Withdrawn() {
-		return command.ReviewBy, HandleClaimUndecidedReasonNone
+		return command.ReviewBy, "", HandleClaimUndecidedReasonNone
 	}
 	rules, declared, err := handler.rulesFor(ctx, command.TenantID, claim)
 	if err != nil {
-		return time.Time{}, EligibilityRulesUnavailable
+		return time.Time{}, "", EligibilityRulesUnavailable
 	}
 	rule := rules.Review
 	registered := declared && rule.Registered
 	if registered && domain.ReviewStartsWhenConcluded(rule.StartEvent) {
 		if deadline, derived := domain.NaturalDaysDeadline(now, rule.Days, rule.Zone); derived {
-			return deadline, HandleClaimUndecidedReasonNone
+			return deadline, rule.RuleVersion, HandleClaimUndecidedReasonNone
 		}
 	}
 	if !command.ReviewBy.IsZero() {
-		return command.ReviewBy, HandleClaimUndecidedReasonNone
+		return command.ReviewBy, "", HandleClaimUndecidedReasonNone
 	}
 	if registered {
-		return time.Time{}, ConclusionReviewDeadlineUnderivable
+		return time.Time{}, "", ConclusionReviewDeadlineUnderivable
 	}
-	return time.Time{}, ConclusionReviewDeadlineNotRegistered
+	return time.Time{}, "", ConclusionReviewDeadlineNotRegistered
 }
 
-// ReviewClaim 受控复核：期限内换出新结论版本、原结论保留并把新版本交给结算；期限
-// 届满即不受理复核，原结论不变——那是有依据的业务答案，不是故障。
+// ReviewClaim 受控复核：期限内换出新结论版本、原结论保留并把新版本交给结算；复核后维持原结论的
+// 记下这次复核、不出新版本、不再交结算；期限届满即不受理复核，原结论不变——那是有依据的业务答案，
+// 不是故障。
 func (handler *HandleClaimHandler) ReviewClaim(
 	ctx context.Context,
 	command ReviewClaimCommand,
@@ -1037,24 +1242,43 @@ func (handler *HandleClaimHandler) ReviewClaim(
 		return result, nil
 	}
 
-	if err := claim.ReviewConclusion(command.Conclusion, handler.deps.Clock.Now()); err != nil {
+	if !present(command.Basis) || !present(command.Operator) {
+		return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimBasisMissing}, nil
+	}
+
+	now := handler.deps.Clock.Now()
+	changed, err := claim.ReviewConclusion(command.Conclusion, now)
+	if err != nil {
 		switch {
 		case errors.Is(err, domain.ErrReviewWindowClosed):
 			return HandleClaimResult{outcome: ClaimReviewWindowClosed, claim: claim}, nil
-		case errors.Is(err, domain.ErrClaimNotScreened),
-			errors.Is(err, domain.ErrClaimWithdrawn),
-			errors.Is(err, domain.ErrInvalidClaim):
-			// 未有结论无从复核、已撤回不复核、同结论的复核没有内容——都是调用方立不住
-			// 的请求，如实拒。
+		case errors.Is(err, domain.ErrClaimNotScreened):
+			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimNotEligibleYet}, nil
+		case errors.Is(err, domain.ErrClaimWithdrawn):
+			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim, notAcceptedReason: ClaimIsWithdrawn}, nil
+		case errors.Is(err, domain.ErrInvalidClaim):
 			return HandleClaimResult{outcome: HandleClaimNotAccepted, claim: claim}, nil
 		default:
 			return HandleClaimResult{}, fmt.Errorf("review conclusion: %w", err)
 		}
 	}
+	// 维持原结论也照样落一次修订：两个人同时复核同一项，一个维持、一个改判，后到的那个要看见自己判的已经不是当前那一版。
 	// 冲突时不交结算意图：换出的新结论版本没落库，交出去就是让结算按一份不存在的
 	// 复核改口径，而原结论在库里仍然有效。
 	if answer, ok, err := handler.recordClaim(ctx, command.TenantID, claim); !ok {
 		return answer, err
+	}
+	if err := handler.note(ctx, command.TenantID, claim, domain.ClaimHandlingRecord{
+		Action:     domain.ClaimLiabilityReviewed,
+		Note:       command.Basis,
+		Conclusion: command.Conclusion,
+		RecordedBy: command.Operator,
+		RecordedAt: now,
+	}); err != nil {
+		return HandleClaimResult{}, err
+	}
+	if !changed {
+		return HandleClaimResult{outcome: ClaimConclusionUpheld, claim: claim}, nil
 	}
 	return HandleClaimResult{
 		outcome:    ClaimReviewed,
@@ -1188,7 +1412,7 @@ func (handler *HandleClaimHandler) loadClaim(
 		return nil, HandleClaimResult{outcome: HandleClaimUndecided, reason: ClaimStoreUnavailable}, false
 	}
 	if !found {
-		return nil, HandleClaimResult{outcome: HandleClaimNotAccepted}, false
+		return nil, HandleClaimResult{outcome: HandleClaimNotAccepted, notAcceptedReason: ClaimNotOnFile}, false
 	}
 	return claim, HandleClaimResult{}, true
 }

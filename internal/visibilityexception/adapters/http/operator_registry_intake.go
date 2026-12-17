@@ -42,8 +42,8 @@ type OperatorRegistryAuthenticator interface {
 	AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (domain.TenantID, error)
 }
 
-// OperatorRegistryIntake 是操作者渠道在本包各目录登记口与材料收讫两口的 Intake（ADR-0100 决定四；票 operator-channel/04）。
-// 材料收讫登的是作业事实不是规则册，写准入仍取登记册配置写：与受控登记命令同一道边界，在线口不另开一格授予。
+// OperatorRegistryIntake 是操作者渠道在本包各目录登记口的 Intake（ADR-0100 决定四；票 operator-channel/04）。索赔材料收讫与撤销不在
+// 这里：那是办一项索赔时记下的事，按核资格那一种运营决定认证（claim_handling_decisions.go）。
 //
 // 译装只用 registrationjson 那一份：受控批量口与在线口共用同一套形状，在线那一路租户取认证结果，批文带 tenantId 即拒。
 // 先认证、后读批文：令牌不过的调用方看不到批文校验的结果。
@@ -61,8 +61,6 @@ var (
 	_ ExceptionDisclosureRulesRegistrationIntake = (*OperatorRegistryIntake)(nil)
 	_ ConflictSignalRuleRegistrationIntake       = (*OperatorRegistryIntake)(nil)
 	_ DepartureGateSignalRuleRegistrationIntake  = (*OperatorRegistryIntake)(nil)
-	_ MaterialReceiptRegistrationIntake          = (*OperatorRegistryIntake)(nil)
-	_ MaterialReceiptRevocationIntake            = (*OperatorRegistryIntake)(nil)
 )
 
 func NewOperatorRegistryIntake(authenticator OperatorRegistryAuthenticator) (*OperatorRegistryIntake, error) {
@@ -106,14 +104,6 @@ func (intake *OperatorRegistryIntake) IntakeConflictSignalRuleRegistration(ctx c
 
 func (intake *OperatorRegistryIntake) IntakeDepartureGateSignalRuleRegistration(ctx context.Context, request *http.Request) (application.RegisterDepartureGateSignalRuleCommand, error) {
 	return translateOnline(ctx, intake, request, registrationjson.DepartureGateSignalRuleFromJSONForTenant)
-}
-
-func (intake *OperatorRegistryIntake) IntakeMaterialReceiptRegistration(ctx context.Context, request *http.Request) (application.RegisterMaterialReceiptCommand, error) {
-	return translateOnline(ctx, intake, request, registrationjson.MaterialReceiptFromJSONForTenant)
-}
-
-func (intake *OperatorRegistryIntake) IntakeMaterialReceiptRevocation(ctx context.Context, request *http.Request) (application.RevokeMaterialReceiptCommand, error) {
-	return translateOnline(ctx, intake, request, registrationjson.MaterialReceiptRevocationFromJSONForTenant)
 }
 
 // translateOnline 是各登记口共用的那一段：认证、读批文、交 registrationjson 在线那一路。批文读不出、超限或译不出都答坏报文。

@@ -10,7 +10,7 @@ import { scopeLabels } from '../../vocabulary/status';
 import { zoneWords } from '../document-numbering/rows';
 import { formatInstant } from '../moment';
 import { claimDeadlineKindLabels, labelOf } from './presentation';
-import type { ReferenceTitles } from './reference-titles';
+import { noReferenceTitles, type ReferenceTitles } from './reference-titles';
 
 export const claimMaterialDirectory = 'visibility-exception/claim-materials/';
 
@@ -47,9 +47,9 @@ export function naturalDaysZoneOf(calendar: string): string | null {
 export const firstClaimKind = 'FIRST_CLAIM';
 export const lossClaimKind = 'LOSS';
 
-/** 索赔类型的中文词；租户自己登记的类型没有词，照原样显。 */
-export function claimKindWord(code: string): string {
-  return scopeLabels('claim-kind')[code] ?? code;
+/** 索赔类型叫什么：随产品的几种查词典，租户自己登记的查 `names`（名字并在引用串 → 标题那张表里），都没有就照原样显。 */
+export function claimKindWord(code: string, names: ReferenceTitles = noReferenceTitles): string {
+  return scopeLabels('claim-kind')[code] ?? names.get(code) ?? code;
 }
 
 /** 随产品就有的几种索赔类型。 */
@@ -81,7 +81,7 @@ export function claimDeadlineText(row: ClaimDeadlineTerms, titles: ReferenceTitl
   const zone = naturalDaysZoneOf(row.calendar);
   const title = titles.get(row.startEvent);
   const name = labelOf(claimDeadlineKindLabels, row.kind);
-  const subject = row.claimKind ? `${name}（${claimKindWord(row.claimKind)}）` : name;
+  const subject = row.claimKind ? `${name}（${claimKindWord(row.claimKind, titles)}）` : name;
   const calendar = zone === null ? `日历 ${row.calendar}` : `按${zoneWords(zone)}`;
   const known = titles.size === 0 || title !== undefined;
   return `${subject}：${title ?? `${row.startEvent} `}后 ${row.days ?? '—'} 天，${calendar}${known && zone !== null ? '' : '（系统算不出截止日）'}`;
@@ -90,7 +90,7 @@ export function claimDeadlineText(row: ClaimDeadlineTerms, titles: ReferenceTitl
 /** 最低材料一行：「丢失：索赔函、商业发票」。 */
 export function minimumMaterialsText(row: { claimKind: string; materials: readonly string[] }, titles: ReferenceTitles): string {
   const names = row.materials.map((material) => titles.get(material) ?? material);
-  return `${claimKindWord(row.claimKind)}：${names.length === 0 ? '无' : names.join('、')}`;
+  return `${claimKindWord(row.claimKind, titles)}：${names.length === 0 ? '无' : names.join('、')}`;
 }
 
 const kindOrder = ['FIRST_CLAIM', 'MATERIAL_SUPPLEMENT', 'CONCLUSION_REVIEW'];

@@ -20,6 +20,8 @@ const problemMessages: Record<string, string> = {
   CUSTOMER_ACCOUNT_NOT_VISIBLE:
     '这个客户不在你的数据可见范围里,不能替它录单。请管理员在「操作者与授予」里给你授这个客户的可见范围。',
   SHIPMENT_REQUEST_NOT_YET_ACCEPTED: '这票运单还没受理,改不了资料;受理前要改请走补充。',
+  // 授予说这个人能不能办，放行说公司这一阶段办不办这种事；两道各由各的页面管，所以这里指到试点治理而不是操作者与授予。
+  OUTSIDE_ADMISSION_SCOPE: '公司还没有放行这件事,什么都没有保存。请管理员在「试点治理」里放行后再办。',
   ACCESS_CHANNEL_NOT_CONFIGURED: '这台管理台还没接上操作者登录渠道,请部署的人配置后再试。',
 };
 

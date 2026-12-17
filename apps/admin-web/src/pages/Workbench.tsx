@@ -311,6 +311,7 @@ function ConfigurationGaps({ lines, now, onNavigate }: { lines: readonly QueueLi
 const entryCandidates: readonly { page: string; hint: string; decision?: string; administer?: boolean }[] = [
   { page: 'shipment-request', hint: '代客户录一票运单', decision: 'SHIPMENT_REQUEST_RECORD_ON_BEHALF' },
   { page: 'exception-triage', hint: '登记或了结异常信号', decision: 'EXCEPTION_SIGNAL_RECORD' },
+  { page: 'claims-recovery', hint: '替客户登记索赔', decision: 'CLAIM_RECORD_ON_BEHALF' },
   { page: 'node-operations-review', hint: '收货、交接与到发', decision: 'MANUAL_RECEPTION_ENTRY' },
   { page: 'customs-cases', hint: '建清关单、录结果', decision: 'CUSTOMS_CASE_ESTABLISHMENT' },
   { page: 'charges-billing', hint: '确认费用、出账', decision: 'CHARGE_CONFIRMATION' },

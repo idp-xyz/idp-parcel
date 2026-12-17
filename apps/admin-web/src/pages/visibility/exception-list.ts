@@ -14,6 +14,7 @@ import type {
   SignalEpisodeRecord,
 } from './case-api';
 import { notificationScope } from './case-presentation';
+import { claimStageScope } from './claim-stages';
 
 /** 一枚状态胶囊要的东西：有码给码（与分册），没有码时给派生词与色调。 */
 export interface RowStatus {
@@ -45,18 +46,13 @@ export function dispositionStatus(request: { judgment?: string; supersededBy?: s
   return request.judgment ? codeStatus(request.judgment, 'disposition-judgment') : { label: awaitingJudgmentLabel, tone: 'info' };
 }
 
-/** 尚未审核的索赔项：收到了、资格还没判，琥珀。 */
-export const unscreenedLabel = '待审核';
-
 /**
- * 索赔项的状态取最靠后的那一判：撤回 > 责任结论 > 资格审核 > 待审核。三判是分步的不同判断（收到、通过资格审核、确认
- * 赔偿责任），胶囊只示走到哪一步；各判的原值在详情与技术详情里分别照列，不压并。
+ * 索赔项的状态就是走到哪一步（读口按此刻算出，补充期限一过自己会变）；已有责任结论的显结论本身——走到这一步的人要看的是赔不赔，
+ * 不是「已有结论」四个字。
  */
-export function claimStatus(item: ClaimItemRecord): RowStatus {
-  if (item.withdrawn) return codeStatus('WITHDRAWN');
-  if (item.conclusion) return codeStatus(item.conclusion);
-  if (item.screen) return codeStatus(item.screen);
-  return { label: unscreenedLabel, tone: 'warn' };
+export function claimStatus(item: Pick<ClaimItemRecord, 'stage' | 'conclusion'>): RowStatus {
+  if (item.stage === 'CONCLUDED' && item.conclusion) return codeStatus(item.conclusion);
+  return codeStatus(item.stage, claimStageScope);
 }
 
 /** 一个通知节点都还没有：决定已作出、过程还没开始，琥珀。 */

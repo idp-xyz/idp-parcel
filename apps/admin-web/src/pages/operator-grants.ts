@@ -195,6 +195,21 @@ export const signalEpisodeEndDecision = 'SIGNAL_EPISODE_END';
 /** 手工登记异常的授予（运营决定一族），原词取自 accessidentity.DecisionExceptionSignalRecord。 */
 export const exceptionSignalRecordDecision = 'EXCEPTION_SIGNAL_RECORD';
 
+/** 索赔代登记的授予（运营决定一族）：替客户登记与撤回索赔共用这一种，原词取自 accessidentity.DecisionClaimRecordOnBehalf。 */
+export const claimRecordOnBehalfDecision = 'CLAIM_RECORD_ON_BEHALF';
+
+/** 核索赔资格、登记与撤销材料收讫的授予，原词取自 accessidentity.DecisionClaimEligibilityScreening。 */
+export const claimScreeningDecision = 'CLAIM_ELIGIBILITY_SCREENING';
+
+/** 裁定系统核不了的资格、延长补充期限的授予，原词取自 accessidentity.DecisionClaimEligibilityRuling。 */
+export const claimRulingDecision = 'CLAIM_ELIGIBILITY_RULING';
+
+/** 下索赔责任结论的授予，原词取自 accessidentity.DecisionClaimLiabilityConclusion。 */
+export const claimConclusionDecision = 'CLAIM_LIABILITY_CONCLUSION';
+
+/** 复核索赔责任结论的授予，原词取自 accessidentity.DecisionClaimLiabilityReview。 */
+export const claimReviewDecision = 'CLAIM_LIABILITY_REVIEW';
+
 /** 运单代录的授予（运营决定一族）：替客户提交、撤回运单与取消包裹共用这一种，原词取自 accessidentity.DecisionShipmentRequestRecordOnBehalf。 */
 export const shipmentRecordOnBehalfDecision = 'SHIPMENT_REQUEST_RECORD_ON_BEHALF';
 

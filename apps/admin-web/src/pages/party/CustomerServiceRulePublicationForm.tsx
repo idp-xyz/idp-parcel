@@ -6,6 +6,10 @@ import { supportedTimeZones, timeZoneOptionsOf } from '../document-numbering/row
 import { currentDisplayTimeZone, zoneLabel, zoneOffsetMinutes } from '../moment';
 import { everyPage } from '../customs/every-page';
 import { listVisibilityCatalogues, visibilityCatalogueConditions } from '../visibility/catalogue-api';
+import type { ClaimTermRecord } from '../visibility/claim-api';
+import { ClaimTermAdder } from '../visibility/ClaimTermAdder';
+import { claimKindOptions, claimMaterialOptions, titlesWithClaimTerms } from '../visibility/claim-terms';
+import { useClaimTerms } from '../visibility/use-claim-terms';
 import { claimDeadlineKindLabels } from './presentation';
 import { ExistingVersionsNote } from './ExistingVersionsNote';
 import { policyKnownVersions } from './known-versions';
@@ -13,14 +17,14 @@ import { fetchPublicationVocabulary, type PublicationVocabularyResponseBody } fr
 import { PublicationDraftFlow, type PublicationFormContext } from './PublicationDraftFlow';
 import type { NewVersionStart } from './new-version';
 import { Field, ProblemText, ReferencePicker, SearchableSelect, VocabularySelect, selectClass, useLoaded, type PickerOption } from './PublicationFormFields';
-import { PickedItemProblems, PickMany, PickOrWrite } from './ReferenceChoices';
+import { PickedItemProblems, PickMany } from './ReferenceChoices';
 import { ResponsiblePartyInput } from './ReferenceSuggestions';
 import { ScopePicker } from './ScopePicker';
 import { listCustomerContracts, listReferenceConfigurations, listServiceProducts, commercialPolicyLoaders } from './api';
 import {
+  claimMaterialDirectory,
   claimDeadlineExample,
   claimKindWord,
-  claimMaterialDirectory,
   lossStartsOnDelivery,
   naturalDaysCalendar,
   naturalDaysZoneOf,
@@ -73,7 +77,8 @@ const loadKnownVersions = commercialPolicyLoaders.CUSTOMER_SERVICE_RULE;
  * **期限的每一格都从系统算得了的选项里选**：期限种类的下拉只吃服务端词表读口（票 20，`kind=CUSTOMER_SERVICE_RULE` 的
  * `kind` 一集）答的码 × 本页中文词表；起算事件是随产品发布的参考配置，按期限种类各有各的几件；日历是带时区的自然日，选时区。后两样
  * 不留手写：截止日由可见性与异常那边照它们算，写一个系统不认识的词，这条期限就登了也算不出来。早先手写的值照原样显出来，点明要重选。
- * 索赔类型与材料留一处自己写：租户可以在「索赔资格与授权」里登记自己的类型，材料要什么也是租户说了算。
+ * 索赔类型与材料也只从候选里选：随产品的几种加上租户自己登记的，缺的就地登一个名字即选上，代码由系统给。让人自己写一串的话，同一件事
+ * 在规则、可索赔范围与收讫里各有各的写法，对不上就核不了。早先手写的照原样留着，看得见也删得掉。
  *
  * **表单不算摘要、不收也不送批准人、不裁任何门**（伞票 07 硬句）：空字段、集外的码、引用在不在册一律送上去，
  * 预览口逐格 problems 回来挂到对应格旁；两项合起来至少一行、每一种期限与每一种索赔类型至多一行是跨行的门，由
@@ -118,13 +123,17 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
   const known = knownAnswer?.kind === 'outcome' ? policyKnownVersions(knownAnswer.body) : null;
   const references = useLoaded(listReferenceConfigurations);
   const released = references?.kind === 'outcome' ? references.body : null;
-  const titles = useMemo(() => (released ? referenceTitlesOf(released) : noReferenceTitles), [released]);
+  const { terms, unread: termsUnread } = useClaimTerms();
+  const titles = useMemo(() => titlesWithClaimTerms(released ? referenceTitlesOf(released) : noReferenceTitles, terms), [released, terms]);
   const candidates: Candidates = {
     in: (directory) => (released ? latestReferenceOptionsIn(released, directory) : []),
+    materials: useMemo(() => claimMaterialOptions(released, terms), [released, terms]),
     titles,
     loading: references === null,
+    terms,
+    termsUnread,
   };
-  const claimKinds = useClaimKinds();
+  const claimKinds = useClaimKinds(terms, termsUnread);
   const uncoveredByLoss = rowLeavingLossUncovered(draft.claimDeadlines.map(claimDeadlineTermsOf), draft.appliesTo === 'customerContract');
 
   return (
@@ -349,35 +358,44 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
   );
 }
 
-/** 随产品发布的候选：按目录取，加上全部引用串的名称。 */
+/** 随产品发布的候选：按目录取，加上全部引用串的名称；材料那一格另并上租户自己登记的。 */
 interface Candidates {
   in: (directory: string) => PickerOption[];
+  materials: PickerOption[];
   titles: ReferenceTitles;
   loading: boolean;
+  terms: readonly ClaimTermRecord[];
+  termsUnread: boolean;
 }
 
 interface ClaimKinds {
   options: PickerOption[];
+  terms: readonly ClaimTermRecord[];
+  termsUnread: boolean;
   /** 这种类型有没有哪份合同登记过可以索赔；册读不到时答 null，不替它说没有。 */
   covered: (code: string) => boolean | null;
 }
 
-/** 索赔类型的候选：产品自带的几种，加上各合同在「索赔资格与授权」里登记过的。那本册读不到时只有前一半，照样能自己写。 */
-function useClaimKinds(): ClaimKinds {
+/** 索赔类型的候选：产品自带的、租户自己登记的，加上各合同在「索赔资格与授权」里写过的。后两本册哪一本读不到就少哪一截。 */
+function useClaimKinds(terms: readonly ClaimTermRecord[], termsUnread: boolean): ClaimKinds {
   const answer = useLoaded(loadCoveredClaimKinds, { domain: 'visibility', fresh: true });
   const covered = answer?.kind === 'outcome' ? answer.body : null;
-  return useMemo(() => {
-    const codes = [...new Set([...standardClaimKinds, ...(covered ?? [])])];
-    return {
-      options: codes.map((code) => ({ value: code, label: claimKindWord(code) })),
+  return useMemo(
+    () => ({
+      options: claimKindOptions(terms, covered ?? []),
+      terms,
+      termsUnread,
       covered: (code) => (covered === null ? null : covered.includes(code)),
-    };
-  }, [covered]);
+    }),
+    [covered, terms, termsUnread],
+  );
 }
 
 const note = 'block type-body text-idpxyz-breadcrumb mt-1';
+const shippedKindNames = standardClaimKinds.map((code) => claimKindWord(code));
+const termsUnreadNote = '暂时读不到本公司自己登记的那几种，刷新后再看。';
 
-/** 索赔类型一格：从候选里选，或自己写。写了一种没有哪份合同能索赔的类型时提一句：那一行登了也用不上。 */
+/** 索赔类型一格：从候选里选，缺的就地登一种。选了一种没有哪份合同能索赔的类型时提一句：那一行登了也用不上。 */
 function ClaimKindField({
   label,
   path,
@@ -401,22 +419,24 @@ function ClaimKindField({
   const unused = code !== '' && !standardClaimKinds.includes(code) && claimKinds.covered(code) === false;
   return (
     <div>
-      <PickOrWrite
-        label={label}
-        path={path}
-        options={claimKinds.options}
-        titleOf={() => undefined}
-        loading={false}
-        unread=""
-        ownOption="别的类型，自己写"
-        emptyOption={emptyOption}
-        placeholder="与「索赔资格与授权」里登记的类型同一个写法"
-        value={value}
-        problems={problems}
-        locked={locked}
-        onChange={onChange}
-      />
-      {unused ? <span className={note}>没有哪份合同登记过可以按「{code}」索赔，这一行现在用不上。</span> : null}
+      <Field label={label} path={path} problems={problems} as="div">
+        <SearchableSelect
+          ariaLabel={label}
+          options={claimKinds.options}
+          value={value}
+          disabled={locked}
+          emptyLabel={emptyOption}
+          unknownLabel={`${code}（早先手写的）`}
+          onChange={onChange}
+        />
+      </Field>
+      {claimKinds.termsUnread ? <span className={note}>{termsUnreadNote}</span> : null}
+      {unused ? (
+        <span className={note}>
+          没有哪份合同登记过可以按「{claimKinds.options.find((option) => option.value === code)?.label ?? code}」索赔，这一行现在用不上；到「索赔资格与授权」把它加进可索赔范围。
+        </span>
+      ) : null}
+      {locked ? null : <ClaimTermAdder kind="CLAIM_KIND" terms={claimKinds.terms} shipped={shippedKindNames} onAdded={(term) => onChange(term.ref)} />}
     </div>
   );
 }
@@ -558,7 +578,7 @@ function ClaimDeadlineRow({
   );
 }
 
-const ownMaterialWords = { button: '写别的材料', label: '别的材料，一行一种' };
+const leftoverMaterialWords = { button: '', label: '早先手写的材料，一行一种' };
 
 // 一行最低材料：一种索赔类型 + 至少要交的几件材料，外加删行；行本身与清单某一项被点名时各显各处。
 function MinimumMaterialsRow({
@@ -607,14 +627,25 @@ function MinimumMaterialsRow({
         {candidates.loading ? (
           <span className={note}>正在读取候选…</span>
         ) : (
-          <PickMany
-            options={candidates.in(claimMaterialDirectory)}
-            text={row.materials}
-            locked={locked}
-            own="always"
-            words={ownMaterialWords}
-            onChange={(materials) => onChange({ materials })}
-          />
+          <>
+            <PickMany
+              options={candidates.materials}
+              text={row.materials}
+              locked={locked}
+              own="leftover"
+              words={leftoverMaterialWords}
+              onChange={(materials) => onChange({ materials })}
+            />
+            {candidates.termsUnread ? <span className={note}>{termsUnreadNote}</span> : null}
+            {locked ? null : (
+              <ClaimTermAdder
+                kind="CLAIM_MATERIAL"
+                terms={candidates.terms}
+                shipped={candidates.in(claimMaterialDirectory).map((option) => option.label)}
+                onAdded={(term) => onChange({ materials: [...new Set([...linesOf(row.materials), term.ref])].join('\n') })}
+              />
+            )}
+          </>
         )}
         <PickedItemProblems
           items={linesOf(row.materials)}

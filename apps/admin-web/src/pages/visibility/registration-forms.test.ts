@@ -11,7 +11,7 @@ import { emptyVisibilityFormChoices, visibilityRegistrationForm, visibilitySnaps
 
 const seedRoot = '../../scripts/demo-seeds';
 
-/** 灌种脚本里的命令行子命令 → 表单口；索赔材料收讫两口的表单另在 claim-material-forms.ts，由它自己的测试比，这里答 null。 */
+/** 灌种脚本里的命令行子命令 → 表单口；索赔材料收讫在页面上逐件登，没有逐格表单，这里答 null。 */
 const kindOfCommand: Record<string, VisibilityFormKind | null> = {
   'milestone-mapping': 'MILESTONE_MAPPING',
   'triage-rules': 'TRIAGE_RULE',

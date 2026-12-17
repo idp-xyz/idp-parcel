@@ -356,12 +356,41 @@ func customerNotificationPosition(row ports.CustomerNotificationCatalogueRow, _ 
 	return cataloguepage.Position{Value: cataloguepage.FormatInstant(row.DecidedAt), Identity: []string{row.NotificationID}}
 }
 
+// claimStageExpression 是 domain.ClaimItem.Stage 在库里的同一组判据，列表拿它筛、分面与上列。补充期限过没过看库里此刻的时间：过了
+// 期限的要我方去办，没过的是在等客户，两种混在一格里，该办的就沉在等的底下。要的材料都有没撤销的收讫了，就回到待核资格。
+const claimStageExpression = `(CASE
+	WHEN i.withdrawn THEN 'WITHDRAWN'
+	WHEN i.conclusion IS NOT NULL THEN 'CONCLUDED'
+	WHEN i.screen = 'INELIGIBLE' THEN 'INELIGIBLE'
+	WHEN i.screen = 'ELIGIBLE' THEN 'AWAITING_CONCLUSION'
+	WHEN i.screen = 'AWAITING_SUPPLEMENT' AND NOT EXISTS (
+		SELECT 1
+		  FROM unnest(string_to_array(i.missing_materials_ref, '` + domain.MissingMaterialsSeparator + `')) AS wanted(material_ref)
+		 WHERE NOT EXISTS (
+			SELECT 1
+			  FROM visibility_exception.claim_material_receipt AS receipt
+			 WHERE receipt.tenant_id = i.tenant_id
+			   AND receipt.claim_batch_ref = i.batch_ref
+			   AND receipt.claim_item_id = i.item_id
+			   AND receipt.material_ref = wanted.material_ref
+			   AND NOT EXISTS (
+				SELECT 1
+				  FROM visibility_exception.claim_material_receipt_revocation AS revocation
+				 WHERE revocation.tenant_id = receipt.tenant_id
+				   AND revocation.claim_batch_ref = receipt.claim_batch_ref
+				   AND revocation.claim_item_id = receipt.claim_item_id
+				   AND revocation.material_ref = receipt.material_ref
+				   AND revocation.received_at = receipt.received_at))) THEN 'AWAITING_SCREEN'
+	WHEN i.screen = 'AWAITING_SUPPLEMENT' AND i.supplement_deadline > now() THEN 'AWAITING_SUPPLEMENT'
+	WHEN i.screen = 'AWAITING_SUPPLEMENT' THEN 'SUPPLEMENT_OVERDUE'
+	ELSE 'AWAITING_SCREEN' END)`
+
 // claimItemPages 把 ports.ClaimItemPages 落到列上。screen 与 conclusion 落在索赔项行自己的两判列上，尚未判的项该列为空、不落在
 // 任何一个词上；q 的单据号列可空，没有号的项不命中它。
 var claimItemPages = ports.ClaimItemPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"submittedAt": "i.submitted_at"},
 	Identity: []string{"i.batch_ref", "i.item_id"},
-	Filters:  map[string]string{"screen": "i.screen", "conclusion": "i.conclusion"},
+	Filters:  map[string]string{"stage": claimStageExpression, "screen": "i.screen", "conclusion": "i.conclusion"},
 	Keyword:  []string{"i.batch_ref", "i.item_id", "i.document_number", "i.customer_ref", "i.target_ref", "i.kind_ref"},
 })
 
@@ -398,7 +427,8 @@ func (review *CaseReview) ListClaimItems(
 				COALESCE(d.versions, 0),
 				COALESCE(i.conclusion, ''), i.concluded_at, i.review_by,
 				COALESCE(i.prior_conclusion, ''),
-				i.withdrawn, i.withdrawn_at`,
+				i.withdrawn, i.withdrawn_at, ` + claimStageExpression + `,
+				COALESCE(i.conclusion_version, 0)`,
 		},
 		scanClaimItem, claimItemPosition)
 	if err != nil {
@@ -426,7 +456,8 @@ func scanClaimItem(rows pgx.Rows) (ports.ClaimItemCatalogueRow, error) {
 		&row.DeadlineVersions,
 		&row.Conclusion, &concludedAt, &reviewBy,
 		&row.PriorConclusion,
-		&row.Withdrawn, &withdrawnAt,
+		&row.Withdrawn, &withdrawnAt, &row.Stage,
+		&row.ConclusionVersion,
 	); err != nil {
 		return ports.ClaimItemCatalogueRow{}, err
 	}

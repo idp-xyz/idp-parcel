@@ -205,6 +205,9 @@ type ClaimItemCatalogueRow struct {
 	PriorConclusion       string
 	Withdrawn             bool
 	WithdrawnAt           *time.Time
+	// Stage 是走到哪一步（domain.ClaimStage 的词），由读侧按三判与撤回推出。
+	Stage             string
+	ConclusionVersion int
 }
 
 // RecoveryActionCell 是追偿事项行上某一动作种类的最近过程节点：节点封闭七值

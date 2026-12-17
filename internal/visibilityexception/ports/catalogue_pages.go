@@ -102,7 +102,8 @@ var CustomerNotificationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 
 // ClaimItemPages 是理赔追偿查阅索赔项一册（GET /claims-recovery-records?registry=claim-item）的声明。
 //
-// 缺省序是提交时刻倒序，与迁移前同一口径；标识是批次与索赔项两段。索赔项的状态分在两判上：资格审核 screen（词表取自领域
+// 缺省序是提交时刻倒序，与迁移前同一口径；标识是批次与索赔项两段。stage 是走到哪一步（词表取自领域 ClaimStage），办理的人按它找自己
+// 该办的，所以给分面计数。索赔项的状态分在两判上：资格审核 screen（词表取自领域
 // EligibilityScreen）与责任结论 conclusion（词表取自领域 LiabilityConclusion），各放出一维，两维之间为与；尚未审核或尚无结论的
 // 项不落在那一维的任何词上。q 覆盖批次、索赔项、单据号、客户、目标与索赔类型。
 var ClaimItemPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
@@ -113,6 +114,7 @@ var ClaimItemPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	DefaultSort: cataloguepage.Sort{Field: "submittedAt", Descending: true},
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
+		{Name: "stage", Vocabulary: cataloguepage.Words[domain.ClaimStage](), Facet: true},
 		{Name: "screen", Vocabulary: cataloguepage.Words[domain.EligibilityScreen]()},
 		{Name: "conclusion", Vocabulary: cataloguepage.Words[domain.LiabilityConclusion]()},
 	},

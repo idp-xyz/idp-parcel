@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"go.idp.xyz/idp-bento-go/eventing"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -43,28 +44,33 @@ func NewOutboxLiabilityHandoff(
 
 var _ ports.LiabilityHandoff = (*OutboxLiabilityHandoff)(nil)
 
-// liabilityPayload 是意图载荷的传输形状：只有下游 FindByBatchItem 所需的租户/批次/
-// 项，不带资格依据或结论明细。
+// liabilityPayload 是意图载荷的传输形状：下游 FindByBatchItem 所需的租户/批次/项，加上
+// 是哪一版结论，不带资格依据或结论明细。
 type liabilityPayload struct {
 	TenantID string `json:"tenantId"`
 	Batch    string `json:"batch"`
 	ItemID   string `json:"itemId"`
+	// ConclusionVersion 让下游认得出自己算的是哪一版：复核换了结论，上一版的赔付金额就要重看。
+	ConclusionVersion int `json:"conclusionVersion"`
 }
 
-// HandOffLiability 把一份意图入队。信封 ID 取索赔项标识——意图由索赔项认领
-// （ADR-0043）。租户空白或索赔缺席是装配缺陷，响亮报错不入队。
+// HandOffLiability 把一份意图入队。信封 ID 由（租户，批次，项，结论版本）认领（ADR-0043）：项标识只在批次内
+// 唯一，只按它认领，两个批次里同号的两项会有一份被当成重放丢掉；不带版本，复核换出的新结论永远到不了
+// 结算。租户空白、索赔缺席或还没有结论是装配缺陷，响亮报错不入队。
 func (handoff *OutboxLiabilityHandoff) HandOffLiability(
 	ctx context.Context,
 	intent ports.LiabilityHandoffIntent,
 ) error {
-	if intent.Claim == nil || intent.TenantID.String() == "" {
-		return fmt.Errorf("hand off liability: tenant and claim are required")
+	if intent.Claim == nil || intent.TenantID.String() == "" || intent.Claim.ConclusionVersion() == 0 {
+		return fmt.Errorf("hand off liability: tenant and a concluded claim are required")
 	}
 
 	payload, err := json.Marshal(liabilityPayload{
 		TenantID: intent.TenantID.String(),
 		Batch:    intent.Claim.Batch().String(),
 		ItemID:   intent.Claim.ID().String(),
+
+		ConclusionVersion: intent.Claim.ConclusionVersion(),
 	})
 	if err != nil {
 		return fmt.Errorf("hand off liability: %w", err)
@@ -72,8 +78,9 @@ func (handoff *OutboxLiabilityHandoff) HandOffLiability(
 
 	now := handoff.clock.Now().UTC()
 	envelope := eventing.Envelope{
-		SpecVersion:  eventing.SpecVersion,
-		ID:           outboxintent.FingerprintEventID("liability", intent.Claim.ID().String()),
+		SpecVersion: eventing.SpecVersion,
+		ID: outboxintent.FingerprintEventID("liability", intent.TenantID.String(), intent.Claim.Batch().String(),
+			intent.Claim.ID().String(), strconv.Itoa(intent.Claim.ConclusionVersion())),
 		Source:       veEventSource,
 		Type:         liabilityEventType,
 		Version:      1,

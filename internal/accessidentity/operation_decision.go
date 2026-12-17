@@ -390,6 +390,21 @@ const DecisionSignalEpisodeEnd DecisionKind = "SIGNAL_EPISODE_END"
 // 谁持有是租户取值。
 const DecisionExceptionSignalRecord DecisionKind = "EXCEPTION_SIGNAL_RECORD"
 
+// 索赔受理之后各步的运营决定，五种分开授予（UC-VE-007「证据查看、索赔受理、延期批准、撤回确认、责任裁定、复核……分别授权」）。
+// 谁持有是租户取值。
+const (
+	// DecisionClaimRecordOnBehalf 是客服替客户登记一项索赔、凭客户的撤回要求替他撤回：都是照客户的原件转述，不作判断。
+	DecisionClaimRecordOnBehalf DecisionKind = "CLAIM_RECORD_ON_BEHALF"
+	// DecisionClaimEligibilityScreening 是按规则核资格，以及记下索赔材料收到了哪些：结论由规则与事实给，办的人不替它判断。
+	DecisionClaimEligibilityScreening DecisionKind = "CLAIM_ELIGIBILITY_SCREENING"
+	// DecisionClaimEligibilityRuling 是裁定系统核不了的那几件事、批准补充延期、对逾期未补的定去留：这几步由人判断，与照规则核分开。
+	DecisionClaimEligibilityRuling DecisionKind = "CLAIM_ELIGIBILITY_RULING"
+	// DecisionClaimLiabilityConclusion 是认定赔偿责任。
+	DecisionClaimLiabilityConclusion DecisionKind = "CLAIM_LIABILITY_CONCLUSION"
+	// DecisionClaimLiabilityReview 是复核责任结论，与认定分开授予，租户可以交给另一个人。
+	DecisionClaimLiabilityReview DecisionKind = "CLAIM_LIABILITY_REVIEW"
+)
+
 // DecisionShipmentRequestRecordOnBehalf 是运单代录：运营照客户的指令原件，替客户提交运单、撤回运单、取消包裹。三个口共用
 // 这一种授予，每次必带所凭原件、记下代录人，不问合同委派（dox/decisions.md「运单代录」）。谁持有是租户取值。
 const DecisionShipmentRequestRecordOnBehalf DecisionKind = "SHIPMENT_REQUEST_RECORD_ON_BEHALF"
@@ -494,6 +509,8 @@ var decisionKinds = []DecisionKind{
 	DecisionManualReceptionEntry,
 	DecisionManualTransportFactEntry,
 	DecisionExceptionSignalRecord,
+	DecisionClaimRecordOnBehalf, DecisionClaimEligibilityScreening, DecisionClaimEligibilityRuling,
+	DecisionClaimLiabilityConclusion, DecisionClaimLiabilityReview,
 	DecisionFundsMapping, DecisionFundsApplication, DecisionFundsApplicationReversal,
 	DecisionEnvelopeRedelivery,
 	DecisionGovernanceAdmissionOpening, DecisionGovernanceSuspension, DecisionGovernanceProposal,

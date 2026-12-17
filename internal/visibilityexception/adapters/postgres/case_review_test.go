@@ -29,6 +29,7 @@ type caseReviewFixture struct {
 	notifications *adapter.CustomerNotifications
 	claims        *adapter.Claims
 	recoveries    *adapter.Recoveries
+	registrar     *adapter.MaterialReceiptRegistrar
 	transactor    bentoapp.Transactor
 	pool          *pgxpool.Pool
 }
@@ -65,7 +66,12 @@ func newCaseReviewFixture(t *testing.T) *caseReviewFixture {
 	if err != nil {
 		t.Fatalf("构造追偿库：%v", err)
 	}
+	registrar, err := adapter.NewMaterialReceiptRegistrar(db)
+	if err != nil {
+		t.Fatalf("构造材料收讫登记：%v", err)
+	}
 	return &caseReviewFixture{
+		registrar:     registrar,
 		review:        review,
 		episodes:      episodes,
 		requests:      requests,
@@ -414,7 +420,7 @@ func TestCaseReviewListsClaimItems(t *testing.T) {
 		claimBaseAt.Add(240*time.Hour), claimBaseAt.Add(3*time.Hour)); err != nil {
 		t.Fatalf("形成结论：%v", err)
 	}
-	if err := reviewed.ReviewConclusion(domain.LiabilityPartiallyEstablished,
+	if _, err := reviewed.ReviewConclusion(domain.LiabilityPartiallyEstablished,
 		claimBaseAt.Add(4*time.Hour)); err != nil {
 		t.Fatalf("复核换版：%v", err)
 	}

@@ -12,7 +12,7 @@
 // internal/visibilityexception/ports 的 catalogue_pages.go 为准——集外的键答 400，这里不自造。
 
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
-import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
+import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 
 export type { ApiResult } from '../catalogue-api';
 
@@ -270,6 +270,10 @@ export interface ClaimItemRecord {
   kind: string;
   submittedAt: string;
   revision: number;
+  /** 走到哪一步（domain.ClaimStage 的封闭词），由资格、责任两判与补充期限按此刻算出。 */
+  stage: string;
+  /** 当前责任结论的版本；还没有结论时缺席。 */
+  conclusionVersion?: number;
   screen?: string;
   screenBasis?: string;
   missingMaterials?: string;
@@ -315,7 +319,7 @@ export interface RecoveryMatterRecord {
 
 export type ClaimsRecoveryListResponseBody =
   | { outcome: 'CUSTOMER_NOTIFICATIONS_LISTED'; notifications: CustomerNotificationRecord[]; page: CataloguePage }
-  | { outcome: 'CLAIM_ITEMS_LISTED'; items: ClaimItemRecord[]; page: CataloguePage }
+  | { outcome: 'CLAIM_ITEMS_LISTED'; items: ClaimItemRecord[]; page: CataloguePage; facets?: CatalogueFacets }
   | { outcome: 'RECOVERY_MATTERS_LISTED'; matters: RecoveryMatterRecord[]; page: CataloguePage };
 
 interface ClaimsBodyByRegistry {

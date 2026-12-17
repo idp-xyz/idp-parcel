@@ -164,7 +164,7 @@ func TestClaimJudgmentHistoryRoundTripsStepByStep(t *testing.T) {
 	if _, hasPrior := concluded.PriorConclusion(); hasPrior {
 		t.Fatalf("未复核的结论凭空长出前版")
 	}
-	if err := concluded.ReviewConclusion(domain.LiabilityFullyEstablished, claimBaseAt.Add(3*time.Hour)); err != nil {
+	if _, err := concluded.ReviewConclusion(domain.LiabilityFullyEstablished, claimBaseAt.Add(3*time.Hour)); err != nil {
 		t.Fatalf("重建后复核：%v", err)
 	}
 	fixture.saveClaim(t, ctx, "tenant-a", concluded)
@@ -599,26 +599,29 @@ func scopedClaim(t *testing.T, batch, item, customer, target, kind string) *doma
 	return claim
 }
 
-// TestCountLiveScopeClaimsCountsOnlyTheSameLiveScope 证重复关系那一维取到的事实：
-// 跨批次数得到（同一客户把同一范围分两批提交正是要认出来的情形）、本项自己不算自己、
+// TestLiveScopeClaimsListsOnlyTheSameLiveScope 证重复关系那一维取到的事实：
+// 跨批次看得到（同一客户把同一范围分两批提交正是要认出来的情形）、本项自己不算自己、别的批次里同号的一项照样算、
 // 已撤回不算（`AT-VE-123`：撤回后重新提交同一范围要重新检查重复关系，把撤回那项算
 // 进来同一范围就再也提不了第二次）、跨租户不算（ADR-0003），客户/范围/类型差一样
 // 就不是同一重复。
-func TestCountLiveScopeClaimsCountsOnlyTheSameLiveScope(t *testing.T) {
+func TestLiveScopeClaimsListsOnlyTheSameLiveScope(t *testing.T) {
 	fixture := newClaimRecoveryFixture(t)
 	ctx := t.Context()
 	count := func(item string) int {
 		t.Helper()
-		got, err := fixture.claims.CountLiveScopeClaims(ctx,
+		got, err := fixture.claims.LiveScopeClaims(ctx,
 			claimValue(t, domain.NewTenantID, "tenant-a"),
 			claimValue(t, domain.NewCustomerAccountReference, "customer-1"),
 			claimValue(t, domain.NewRequestScopeReference, "parcel-1/loss"),
 			claimValue(t, domain.NewClaimKindReference, "LOSS"),
-			claimValue(t, domain.NewClaimItemID, item))
+			domain.ClaimReference{
+				Batch: claimValue(t, domain.NewClaimBatchReference, "batch-1"),
+				Item:  claimValue(t, domain.NewClaimItemID, item),
+			})
 		if err != nil {
-			t.Fatalf("数重复：%v", err)
+			t.Fatalf("看重复：%v", err)
 		}
-		return got
+		return len(got)
 	}
 
 	fixture.saveClaim(t, ctx, "tenant-a", receivedClaim(t, "batch-1", "item-1"))
@@ -641,6 +644,17 @@ func TestCountLiveScopeClaimsCountsOnlyTheSameLiveScope(t *testing.T) {
 	if got := count("item-1"); got != 1 {
 		t.Fatalf("差一样或跨租户被数成了重复：count = %d，want 1", got)
 	}
+
+	// 另一批次里恰好同号的一项：项标识只在批次内唯一，按项标识排除就会把它当成本项自己。
+	fixture.saveClaim(t, ctx, "tenant-a", receivedClaim(t, "batch-4", "item-1"))
+	if got := count("item-1"); got != 2 {
+		t.Fatalf("别的批次里同号的一项没算进来：count = %d，want 2", got)
+	}
+	sameNumber := fixture.loadClaim(t, ctx, "tenant-a", "batch-4", "item-1")
+	if err := sameNumber.Withdraw(claimBaseAt.Add(time.Hour)); err != nil {
+		t.Fatalf("撤回：%v", err)
+	}
+	fixture.saveClaim(t, ctx, "tenant-a", sameNumber)
 
 	withdrawn := fixture.loadClaim(t, ctx, "tenant-a", "batch-2", "item-2")
 	if err := withdrawn.Withdraw(claimBaseAt.Add(time.Hour)); err != nil {

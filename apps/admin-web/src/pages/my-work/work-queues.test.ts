@@ -5,6 +5,7 @@ import {
   acceptanceReviewTally,
   billingStallTally,
   byUrgency,
+  claimItemTally,
   countText,
   customsHeldTally,
   customsNotConfiguredTally,
@@ -13,6 +14,7 @@ import {
   groupedQueues,
   longestWaitOf,
   mergedReading,
+  overdueClaimTally,
   ownPendingDrafts,
   ownPendingProposals,
   pendingCaseParcelTally,
@@ -217,6 +219,15 @@ test('队列归不归这个人办', () => {
   ok(!queueIsMine({ registryWrite: true }, holds('A')));
   ok(queueIsMine({ registryWrite: true }, { mayMakeDecision: () => false, mayWriteRegistry: true }));
   ok(!queueIsMine({}, { mayMakeDecision: () => true, mayWriteRegistry: false }));
+});
+
+// Covers: 索赔从客户提出算起；补充期限已过的从过期那一刻算起，读口不按期限排，件数多过一页时最久的一件只能说「至少」。
+test('客户索赔的两种等法', () => {
+  const waiting = claimItemTally({ page: { total: 3 }, items: [{ submittedAt: ago(30) }] });
+  deepEqual(waiting, { total: 3, since: [ago(30)], oldestInHand: true });
+  const overdue = readingOf({ kind: 'outcome', body: { page: { total: 2 }, items: [{ supplementDeadline: ago(5) }] } }, overdueClaimTally);
+  equal(longestWaitOf(overdue, now), 5 * 3_600_000);
+  ok(waitIsLowerBound(overdue));
 });
 
 // Covers: 压得最久的排最上面，件数多少不决定先后；答不出等了多久的排在后面。

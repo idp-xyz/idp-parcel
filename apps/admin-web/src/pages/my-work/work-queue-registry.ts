@@ -1,12 +1,15 @@
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
+import type { ClaimStageCode } from '../visibility/claim-stages';
+import { claimsAtStageHash } from '../visibility/claims-address';
 import {
   abandonedDeliveryTally,
   acceptanceReviewTally,
   authorizedDispositionTally,
   billingStallTally,
   channelTieTally,
+  claimItemTally,
   controlReleaseTally,
   customsHeldTally,
   customsNotConfiguredTally,
@@ -14,6 +17,7 @@ import {
   exceptionCaseTally,
   initialRouteTieTally,
   mergedReading,
+  overdueClaimTally,
   ownPendingDrafts,
   ownPendingProposals,
   pendingCaseParcelTally,
@@ -75,6 +79,11 @@ const proposals = () => once('proposals', async () => (await import('../governan
 // 最久的一页，「最久的一件」才不是从最新的一页里挑出来的。缺省已是正序的册（待受理复核、卡关等）不必点名。
 const openDrafts = () =>
   once('drafts', async () => (await import('../party/publication-draft-api')).listOpenPublicationDrafts({ sort: 'submittedAt' }));
+
+const claimsAt = async (stage: ClaimStageCode) => {
+  const api = await import('../visibility/case-api');
+  return api.listClaimsRecoveryRecords(api.claimsRecoveryConditions('claim-item', { sort: 'submittedAt', filters: { stage: [stage] } }));
+};
 
 const pendingBy = (sort: string) => ({ sort, filters: { state: ['PENDING'] } }) as const;
 
@@ -184,6 +193,33 @@ export const workQueues: readonly WorkQueueSpec[] = [
       const api = await import('../visibility/case-api');
       return readingOf(await api.listExceptionCaseRecords({ sort: 'establishedAt', filters: { phase: ['AWAITING_RESPONSE', 'IN_PROGRESS'] } }), exceptionCaseTally);
     },
+  },
+  {
+    key: 'claims-to-screen',
+    page: 'claims-recovery',
+    part: '待核资格',
+    hash: claimsAtStageHash('AWAITING_SCREEN'),
+    waiting: '客户提了索赔，等核对能不能受理',
+    decisions: ['CLAIM_ELIGIBILITY_SCREENING', 'CLAIM_ELIGIBILITY_RULING'],
+    load: async () => readingOf(await claimsAt('AWAITING_SCREEN'), claimItemTally),
+  },
+  {
+    key: 'claims-supplement-overdue',
+    page: 'claims-recovery',
+    part: '补充期限已过',
+    hash: claimsAtStageHash('SUPPLEMENT_OVERDUE'),
+    waiting: '客户没有按期补齐索赔材料，等人定延期、继续还是不予受理',
+    decisions: ['CLAIM_ELIGIBILITY_RULING'],
+    load: async () => readingOf(await claimsAt('SUPPLEMENT_OVERDUE'), overdueClaimTally),
+  },
+  {
+    key: 'claims-to-conclude',
+    page: 'claims-recovery',
+    part: '待认定责任',
+    hash: claimsAtStageHash('AWAITING_CONCLUSION'),
+    waiting: '索赔已受理，等认定该不该赔',
+    decisions: ['CLAIM_LIABILITY_CONCLUSION'],
+    load: async () => readingOf(await claimsAt('AWAITING_CONCLUSION'), claimItemTally),
   },
   {
     key: 'reconciliation',

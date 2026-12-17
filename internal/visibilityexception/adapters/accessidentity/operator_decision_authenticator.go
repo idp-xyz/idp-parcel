@@ -49,7 +49,20 @@ func (authenticator *OperatorDecisionAuthenticator) AuthenticateOperatorDecision
 		return visibilityhttp.OperatorIdentity{}, fmt.Errorf("visibility accessidentity: tenant: %w", err)
 	}
 	subject := envelope.Subject()
-	return visibilityhttp.OperatorIdentity{Tenant: tenant, Operator: subject.Issuer() + "#" + subject.Subject()}, nil
+	// 客户可见范围随同一只信封带出，替客户办事的口拿它收窄。
+	all, accounts := envelope.CustomerVisibility()
+	visible := make(map[string]struct{}, len(accounts))
+	for _, account := range accounts {
+		visible[account] = struct{}{}
+	}
+	return visibilityhttp.OperatorIdentity{
+		Tenant:   tenant,
+		Operator: subject.Issuer() + "#" + subject.Subject(),
+		Customers: func(account domain.CustomerAccountReference) bool {
+			_, seen := visible[account.String()]
+			return all || seen
+		},
+	}, nil
 }
 
 // answerDecision 在 answer 之上多译两格：运营决定带准入要求，所以会遇到「不在准入范围」与准入范围读不动。

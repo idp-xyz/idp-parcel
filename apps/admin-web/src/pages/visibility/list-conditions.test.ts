@@ -4,6 +4,7 @@ import { catalogueConditionsNarrow, catalogueRequestPath } from '../catalogue-qu
 import {
   allStatuses,
   awaitingJudgmentOnPage,
+  claimItemConditions,
   claimsRegistryConditions,
   defaultCaseSort,
   defaultEpisodeSort,
@@ -19,6 +20,7 @@ import {
   untriagedOnPage,
   workbenchSortParam,
 } from './list-conditions';
+import { claimsAwaitingUs } from './claim-stages';
 import type { SignalEpisodeRecord } from './case-api';
 
 // 本文件钉物流动态与异常区各页屏上的检索、胶囊与表头怎么换成读口的条件（票 catalogue-read-pagination-rollout/14）：缺省序不进
@@ -85,8 +87,20 @@ test('处置请求：答复下推成 judgment；「等对方答复」「已替�
   equal(requestOnPage({ judgment: 'ACCEPTED' }, 'ACCEPTED'), true);
 });
 
-test('索赔追偿三册只下推检索词，registry 是选择器', () => {
-  deepEqual(claimsRegistryConditions('claim-item', ' SYN '), { q: ' SYN ', selectors: { registry: 'claim-item' } });
+// Covers: 「要我们办的」展开成要我方动手的几步，等客户补材料的不在内；不筛时不带这一维；缺省次序由读口定，改成先提的在前才点名。
+test('客户索赔按走到哪一步筛', () => {
+  const path = (stage: Parameters<typeof claimItemConditions>[1], dir: 1 | -1 = -1) =>
+    catalogueRequestPath('/claims-recovery-records', claimItemConditions('', stage, { key: 'submitted', dir }), null);
+  equal(path(allStatuses), '/claims-recovery-records?registry=claim-item');
+  equal(path('SUPPLEMENT_OVERDUE'), '/claims-recovery-records?registry=claim-item&stage=SUPPLEMENT_OVERDUE');
+  equal(
+    path(claimsAwaitingUs, 1),
+    '/claims-recovery-records?registry=claim-item&sort=submittedAt&stage=AWAITING_CONCLUSION&stage=AWAITING_SCREEN&stage=SUPPLEMENT_OVERDUE',
+  );
+});
+
+test('客户通知与追偿两册只下推检索词，registry 是选择器', () => {
+  deepEqual(claimsRegistryConditions('customer-notification', ' SYN '), { q: ' SYN ', selectors: { registry: 'customer-notification' } });
   equal(
     catalogueRequestPath('/claims-recovery-records', claimsRegistryConditions('recovery-matter', ''), null),
     '/claims-recovery-records?registry=recovery-matter',

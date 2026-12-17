@@ -5,9 +5,10 @@ import { ListPageTemplate, type ListColumn } from '../../templates';
 import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { shortPrincipalRef } from '../../components/principal-ref';
-import { labelFor } from '../../vocabulary/status';
 import { objectNouns } from '../../vocabulary/objects';
+import { claimKindWord } from '../party/claim-deadline-terms';
 import { matchesSearch } from '../party/list-order';
+import type { ReferenceTitles } from '../party/reference-titles';
 import { catalogueConditionsNarrow } from '../catalogue-query';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -33,7 +34,10 @@ import {
   exceptionProblemNote,
   type ClaimPrerequisiteKind,
 } from './case-presentation';
+import { claimTermNames } from './claim-terms';
+import { ClaimTermsPanel } from './ClaimTermsPanel';
 import { exceptionViewState } from './exception-view-state';
+import { useClaimTerms } from './use-claim-terms';
 import { visibilityRegistrationForm } from './registration-forms';
 import { useVisibilityFormChoices } from './use-visibility-choices';
 import { PageOnlySearch } from './page-only';
@@ -43,7 +47,7 @@ import { RefreshAction } from '../refresh-action';
 const info = moduleInfoById['claim-prerequisites'];
 
 // 索赔资格与授权：两本册同答「谁、就什么可以提索赔」——可索赔范围按客户合同列出能索赔的类型，代提授权按客户列出谁能
-// 代客户提。改版后两册各一签、设定一签；列只放合同 / 客户、索赔类型、可代提的人与批准人，版本号与原码进技术详情。
+// 代客户提。两册各一签、设定一签，另有一签登本公司自己的索赔类型与材料（ClaimTermsPanel）；列只放合同 / 客户、索赔类型、可代提的人与批准人，版本号与原码进技术详情。
 // 某一笔索赔够不够资格、由谁提得成是案上判断，在「索赔与追偿」页，不在这里——这里是规则，不是案件。
 //
 // 两册登的是租户自己的规则：册上没有某份合同或某个客户，就是还没设定，页面不补默认值。
@@ -64,7 +68,7 @@ function emptyRowsNoteOf(subject: string, pageRows: number): string {
   return pageRows > 0 ? `这一页上没有匹配的${subject}；只筛本页的条件不看其余几页，翻页看看` : `没有匹配的${subject}`;
 }
 
-const claimKindsText = (kinds: readonly string[]) => kinds.map((kind) => labelFor(kind, 'claim-kind')).join('、');
+const claimKindsText = (kinds: readonly string[], names: ReferenceTitles) => kinds.map((kind) => claimKindWord(kind, names)).join('、');
 
 // 授权名单为空是「这个客户不允许任何人代提」的明确决定（0018），与「还没设定」（整行不在列表里）不是一回事：
 // 显示成「—」或空白会让人以为没填、去补一份已经作出的决定。
@@ -90,9 +94,9 @@ const approverColumn = <Row extends { approvedBy: string }>(): ListColumn<Row> =
 
 // —— 可索赔范围签 ——
 
-const eligibilityColumns: ListColumn<ClaimEligibilityRecord>[] = [
+const eligibilityColumns = (names: ReferenceTitles): ListColumn<ClaimEligibilityRecord>[] => [
   { id: 'contract', header: objectNouns.contract, className: 'font-mono type-body leading-4 text-idpxyz-textBright', render: (row) => row.contract },
-  { id: 'kinds', header: '可索赔的类型', render: (row) => claimKindsText(row.coveredKinds) },
+  { id: 'kinds', header: '可索赔的类型', render: (row) => claimKindsText(row.coveredKinds, names) },
   approverColumn<ClaimEligibilityRecord>(),
   technicalColumn((row) => [
     { label: '版本', value: row.version },
@@ -104,10 +108,12 @@ const eligibilityColumns: ListColumn<ClaimEligibilityRecord>[] = [
 function EligibilityTable() {
   const [search, setSearch] = useState('');
   const [refine, setRefine] = useState('');
+  const { terms } = useClaimTerms();
+  const kindNames = useMemo(() => claimTermNames(terms), [terms]);
   const conditions = visibilityCatalogueConditions('CLAIM_ELIGIBILITY', { q: useSettledKeyword(search) });
   const { answer, pagination, retry } = useCatalogueCursor(conditions, loadEligibility);
   const rows = answer?.kind === 'outcome' ? answer.body.catalogues : [];
-  const visible = rows.filter((row) => matchesSearch(refine, [claimKindsText(row.coveredKinds)]));
+  const visible = rows.filter((row) => matchesSearch(refine, [claimKindsText(row.coveredKinds, kindNames)]));
   return (
     <ListPageTemplate<ClaimEligibilityRecord>
       title={claimPrerequisiteKindLabels.CLAIM_ELIGIBILITY}
@@ -116,7 +122,7 @@ function EligibilityTable() {
       search={{ value: search, onChange: setSearch, placeholder: '搜合同、版本…' }}
       filters={<PageOnlySearch value={refine} onChange={setRefine} subject="索赔类型" />}
       filterSummary={answer?.kind === 'outcome' ? `本页 ${rows.length} 份合同` : undefined}
-      columns={eligibilityColumns}
+      columns={eligibilityColumns(kindNames)}
       rows={visible}
       rowKey={(row) => `${row.contract}@${row.version}`}
       emptyRowsNote={emptyRowsNoteOf('合同', rows.length)}
@@ -224,7 +230,7 @@ function PrerequisiteRegistration() {
 }
 
 /**
- * 索赔资格与授权：两签查阅，外加设定签（ADR-0085）。换名单走新版本，没有撤销，所以设定签只有新增一个动作。
+ * 索赔资格与授权：两签查阅，一签目录，外加设定签（ADR-0085）。换名单走新版本，没有撤销，所以设定签只有新增一个动作。
  * 设定签按授予收起（ADR-0315）：明确知道操作者没有登记册配置写授予时不摆。
  */
 export function ClaimPrerequisitesPage() {
@@ -237,6 +243,7 @@ export function ClaimPrerequisitesPage() {
           <TabsList className="px-4 shrink-0">
             <TabsTrigger value="eligibility">{claimPrerequisiteKindLabels.CLAIM_ELIGIBILITY}</TabsTrigger>
             <TabsTrigger value="authorization">{claimPrerequisiteKindLabels.CLAIM_AUTHORIZATION}</TabsTrigger>
+            <TabsTrigger value="terms">索赔类型与材料</TabsTrigger>
             {mayWrite ? <TabsTrigger value="register">新增设定</TabsTrigger> : null}
           </TabsList>
           <TabsContent value="eligibility" className={tabContent}>
@@ -244,6 +251,9 @@ export function ClaimPrerequisitesPage() {
           </TabsContent>
           <TabsContent value="authorization" className={tabContent}>
             <AuthorizationTable names={names} />
+          </TabsContent>
+          <TabsContent value="terms" className={tabContent}>
+            <ClaimTermsPanel />
           </TabsContent>
           {mayWrite ? (
             <TabsContent value="register" className={tabContent}>

@@ -12,6 +12,9 @@ import (
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
 
+// claimOperator 是办理各步的操作员，认证结果的写法（发行方#sub）。
+const claimOperator = "https://issuer.test#claims-1"
+
 var claimSubmittedAt = time.Date(2026, 8, 13, 6, 0, 0, 0, time.UTC)
 
 type claimKey struct {
@@ -50,29 +53,29 @@ func (double *claimStoreDouble) FindByBatchItem(
 	return claim, found, nil
 }
 
-// CountLiveScopeClaims 按（客户账户+目标范围+索赔类型）数同租户下未撤回的其他索赔，
+// LiveScopeClaims 按（客户账户+目标范围+索赔类型）列同租户下未撤回的其他索赔，
 // 与真库那条 SQL 同口径——重复关系那一维的事实由它给。
-func (double *claimStoreDouble) CountLiveScopeClaims(
+func (double *claimStoreDouble) LiveScopeClaims(
 	_ context.Context,
 	tenant domain.TenantID,
 	customer domain.CustomerAccountReference,
 	target domain.RequestScopeReference,
 	kind domain.ClaimKindReference,
-	excluding domain.ClaimItemID,
-) (int, error) {
+	excluding domain.ClaimReference,
+) ([]domain.ClaimReference, error) {
 	if double.findErr != nil {
-		return 0, double.findErr
+		return nil, double.findErr
 	}
-	count := 0
+	var others []domain.ClaimReference
 	for key, claim := range double.claims {
-		if key.tenant != tenant || claim.ID() == excluding || claim.Withdrawn() {
+		if key.tenant != tenant || claim.Reference() == excluding || claim.Withdrawn() {
 			continue
 		}
 		if claim.Customer() == customer && claim.Target() == target && claim.Kind() == kind {
-			count++
+			others = append(others, claim.Reference())
 		}
 	}
-	return count, nil
+	return others, nil
 }
 
 func (double *claimStoreDouble) Save(
@@ -94,6 +97,20 @@ func (double *claimStoreDouble) Save(
 	double.claims[claimKey{tenant: tenant, batch: claim.Batch(), item: claim.ID()}] = claim
 	double.saves++
 	return ports.ClaimSaved, nil
+}
+
+// claimHandlingDouble 是内存里的办理记录。
+type claimHandlingDouble struct {
+	records map[domain.ClaimReference][]domain.ClaimHandlingRecord
+}
+
+func (double *claimHandlingDouble) Append(_ context.Context, _ domain.TenantID, claim domain.ClaimReference, record domain.ClaimHandlingRecord) error {
+	double.records[claim] = append(double.records[claim], record)
+	return nil
+}
+
+func (double *claimHandlingDouble) List(_ context.Context, _ domain.TenantID, claim domain.ClaimReference) ([]domain.ClaimHandlingRecord, error) {
+	return double.records[claim], nil
 }
 
 type eligibilityRuleDouble struct {
@@ -282,6 +299,7 @@ type claimFixture struct {
 	eligibility  *eligibilityRuleDouble
 	startFacts   *startFactDouble
 	evidence     *evidenceViewDouble
+	handling     *claimHandlingDouble
 	recoveries   *recoveryStoreDouble
 	identities   *recoveryIdentityDouble
 	settlement   *liabilityDownstreamDouble
@@ -355,6 +373,7 @@ func newClaimFixture(t *testing.T) *claimFixture {
 		// 提交前三天签收：14 天的期限远未到。
 		startFacts: &startFactDouble{at: claimSubmittedAt.Add(-72 * time.Hour), recorded: true},
 		evidence:   &evidenceViewDouble{known: true},
+		handling:   &claimHandlingDouble{records: map[domain.ClaimReference][]domain.ClaimHandlingRecord{}},
 		recoveries: newRecoveryStore(),
 		identities: &recoveryIdentityDouble{},
 		settlement: &liabilityDownstreamDouble{},
@@ -371,6 +390,7 @@ func (fixture *claimFixture) handlerAt(at time.Time) *application.HandleClaimHan
 		Eligibility:  fixture.eligibility,
 		StartFacts:   fixture.startFacts,
 		Evidence:     fixture.evidence,
+		Handling:     fixture.handling,
 		Recoveries:   fixture.recoveries,
 		Identities:   fixture.identities,
 		Settlement:   fixture.settlement,
@@ -449,6 +469,7 @@ func screenCommand(t *testing.T, item string) application.ScreenClaimCommand {
 		TenantID: mustValue(t, domain.NewTenantID, "tenant-1"),
 		Batch:    mustValue(t, domain.NewClaimBatchReference, "claim-batch-1"),
 		Item:     mustValue(t, domain.NewClaimItemID, item),
+		Operator: claimOperator,
 	}
 }
 
@@ -459,7 +480,9 @@ func concludeCommand(t *testing.T, item string) application.ConcludeClaimCommand
 		Batch:      mustValue(t, domain.NewClaimBatchReference, "claim-batch-1"),
 		Item:       mustValue(t, domain.NewClaimItemID, item),
 		Conclusion: domain.LiabilityPartiallyEstablished,
+		Basis:      "派送员照片显示外箱完好，内件少一件",
 		ReviewBy:   claimSubmittedAt.Add(30 * 24 * time.Hour),
+		Operator:   claimOperator,
 	}
 }
 
@@ -916,20 +939,20 @@ func TestAWithdrawnClaimDoesNotCountAsADuplicate(t *testing.T) {
 		t.Fatalf("receive resubmission: %v", err)
 	}
 
-	count, err := fixture.claims.CountLiveScopeClaims(ctx, tenant,
+	others, err := fixture.claims.LiveScopeClaims(ctx, tenant,
 		mustValue(t, domain.NewCustomerAccountReference, "customer-1"),
 		mustValue(t, domain.NewRequestScopeReference, "parcel-1/loss"),
 		mustValue(t, domain.NewClaimKindReference, "LOSS"),
-		mustValue(t, domain.NewClaimItemID, "item-2"))
+		domain.ClaimReference{Batch: batch, Item: mustValue(t, domain.NewClaimItemID, "item-2")})
 	if err != nil {
-		t.Fatalf("count: %v", err)
+		t.Fatalf("live scope claims: %v", err)
 	}
-	if count != 0 {
-		t.Fatalf("撤回那项被数成了重复：count = %d", count)
+	if len(others) != 0 {
+		t.Fatalf("撤回那项被算成了重复：%v", others)
 	}
 
 	result, err := fixture.handler.ScreenClaim(ctx, application.ScreenClaimCommand{
-		TenantID: tenant, Batch: batch, Item: mustValue(t, domain.NewClaimItemID, "item-2"),
+		TenantID: tenant, Batch: batch, Item: mustValue(t, domain.NewClaimItemID, "item-2"), Operator: claimOperator,
 	})
 	if err != nil {
 		t.Fatalf("screen resubmission: %v", err)
@@ -1097,6 +1120,8 @@ func TestAReviewWithinTheWindowFormsANewConclusionVersionKeepingThePrior(t *test
 		Batch:      mustValue(t, domain.NewClaimBatchReference, "claim-batch-1"),
 		Item:       mustValue(t, domain.NewClaimItemID, "item-1"),
 		Conclusion: domain.LiabilityFullyEstablished,
+		Basis:      "客户补交开箱录像",
+		Operator:   claimOperator,
 	})
 	if err != nil {
 		t.Fatalf("review: %v", err)
@@ -1136,6 +1161,8 @@ func TestAReviewAfterTheWindowIsRefusedKeepingTheOriginalConclusion(t *testing.T
 		Batch:      mustValue(t, domain.NewClaimBatchReference, "claim-batch-1"),
 		Item:       mustValue(t, domain.NewClaimItemID, "item-1"),
 		Conclusion: domain.LiabilityFullyEstablished,
+		Basis:      "客户补交开箱录像",
+		Operator:   claimOperator,
 	})
 	if err != nil {
 		t.Fatalf("late review: %v", err)
@@ -1320,6 +1347,8 @@ func TestAConcurrentChangeIsItsOwnAnswerNotUndecided(t *testing.T) {
 		Batch:      mustValue(t, domain.NewClaimBatchReference, "claim-batch-1"),
 		Item:       mustValue(t, domain.NewClaimItemID, "item-1"),
 		Conclusion: domain.LiabilityFullyEstablished,
+		Basis:      "客户补交开箱录像",
+		Operator:   claimOperator,
 	})
 	if err != nil {
 		t.Fatalf("review: %v", err)

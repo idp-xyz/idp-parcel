@@ -180,47 +180,55 @@ func serveClaimItems(
 	}
 	bodies := make([]claimItemBody, 0, len(page.Rows))
 	for _, row := range page.Rows {
-		body := claimItemBody{
-			Batch:                 row.Batch,
-			ItemID:                row.ItemID,
-			DocumentNumber:        row.DocumentNumber,
-			DocumentNumberAbsence: row.DocumentNumberAbsence,
-			Customer:              row.Customer,
-			Applicant:             row.Applicant,
-			Contract:              row.Contract,
-			Target:                row.Target,
-			Kind:                  row.Kind,
-			Revision:              row.Revision,
-			SubmittedAt:           catalogueInstant(row.SubmittedAt),
-			Screen:                row.Screen,
-			ScreenBasis:           row.ScreenBasis,
-			MissingMaterials:      row.MissingMaterials,
-			SupplementScope:       row.SupplementScope,
-			SupplementNotice:      row.SupplementNotice,
-			DeadlineVersions:      row.DeadlineVersions,
-			Conclusion:            row.Conclusion,
-			PriorConclusion:       row.PriorConclusion,
-			Withdrawn:             row.Withdrawn,
-		}
-		if row.SupplementDeadline != nil {
-			body.SupplementDeadline = catalogueInstant(*row.SupplementDeadline)
-		}
-		if row.ConcludedAt != nil {
-			body.ConcludedAt = catalogueInstant(*row.ConcludedAt)
-		}
-		if row.ReviewBy != nil {
-			body.ReviewBy = catalogueInstant(*row.ReviewBy)
-		}
-		if row.WithdrawnAt != nil {
-			body.WithdrawnAt = catalogueInstant(*row.WithdrawnAt)
-		}
-		bodies = append(bodies, body)
+		bodies = append(bodies, claimItemBodyOf(row))
 	}
 	writeJSON(response, http.StatusOK, claimItemListResponse{
 		Outcome: outcomeClaimItemsListed,
 		Items:   bodies,
 		Page:    page.Page(limit),
+		Facets:  page.Facets,
 	})
+}
+
+// claimItemBodyOf 把一行索赔项折成线上的形状，列表与单项办理页共用这一份。
+func claimItemBodyOf(row ports.ClaimItemCatalogueRow) claimItemBody {
+	body := claimItemBody{
+		Batch:                 row.Batch,
+		ItemID:                row.ItemID,
+		DocumentNumber:        row.DocumentNumber,
+		DocumentNumberAbsence: row.DocumentNumberAbsence,
+		Customer:              row.Customer,
+		Applicant:             row.Applicant,
+		Contract:              row.Contract,
+		Target:                row.Target,
+		Kind:                  row.Kind,
+		Revision:              row.Revision,
+		SubmittedAt:           catalogueInstant(row.SubmittedAt),
+		Screen:                row.Screen,
+		ScreenBasis:           row.ScreenBasis,
+		MissingMaterials:      row.MissingMaterials,
+		SupplementScope:       row.SupplementScope,
+		SupplementNotice:      row.SupplementNotice,
+		DeadlineVersions:      row.DeadlineVersions,
+		Conclusion:            row.Conclusion,
+		PriorConclusion:       row.PriorConclusion,
+		Withdrawn:             row.Withdrawn,
+		Stage:                 row.Stage,
+		ConclusionVersion:     row.ConclusionVersion,
+	}
+	if row.SupplementDeadline != nil {
+		body.SupplementDeadline = catalogueInstant(*row.SupplementDeadline)
+	}
+	if row.ConcludedAt != nil {
+		body.ConcludedAt = catalogueInstant(*row.ConcludedAt)
+	}
+	if row.ReviewBy != nil {
+		body.ReviewBy = catalogueInstant(*row.ReviewBy)
+	}
+	if row.WithdrawnAt != nil {
+		body.WithdrawnAt = catalogueInstant(*row.WithdrawnAt)
+	}
+	return body
 }
 
 func serveRecoveryMatters(
@@ -306,6 +314,8 @@ type claimItemListResponse struct {
 	Outcome string             `json:"outcome"`
 	Items   []claimItemBody    `json:"items"`
 	Page    cataloguepage.Page `json:"page"`
+	// Facets 给出走到每一步的各有几项（stage）。
+	Facets cataloguepage.Facets `json:"facets,omitempty"`
 }
 
 // claimItemBody 逐字段透出一件客户索赔项的生命周期登记。
@@ -344,6 +354,9 @@ type claimItemBody struct {
 	PriorConclusion       string `json:"priorConclusion,omitempty"`
 	Withdrawn             bool   `json:"withdrawn"`
 	WithdrawnAt           string `json:"withdrawnAt,omitempty"`
+	// Stage 是走到哪一步（domain.ClaimStage 的词）；ConclusionVersion 是当前结论的版本，没有结论时缺席。
+	Stage             string `json:"stage"`
+	ConclusionVersion int    `json:"conclusionVersion,omitempty"`
 }
 
 type recoveryMatterListResponse struct {

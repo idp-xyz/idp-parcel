@@ -34,6 +34,7 @@ const (
 	recoveryPrefix     = "RCV"
 	casePrefix         = "XCS"
 	evidencePrefix     = "EVD"
+	claimTermPrefix    = "CLT"
 )
 
 // ProjectionVersions 实现 ports.ProjectionIdentityFactory。
@@ -279,4 +280,23 @@ func (factory *RecoveryMatters) NextRecoveryMatterID(
 		return domain.RecoveryMatterID{}, err
 	}
 	return domain.NewRecoveryMatterID(value)
+}
+
+// ClaimTermRefs 实现 ports.ClaimTermRefFactory。
+type ClaimTermRefs struct {
+	minter platformidentity.Minter
+}
+
+func NewClaimTermRefs(options ...platformidentity.Option) (*ClaimTermRefs, error) {
+	minter, err := platformidentity.NewMinter(claimTermPrefix, options...)
+	if err != nil {
+		return nil, err
+	}
+	return &ClaimTermRefs{minter: minter}, nil
+}
+
+var _ ports.ClaimTermRefFactory = (*ClaimTermRefs)(nil)
+
+func (factory *ClaimTermRefs) NextClaimTermRef(_ context.Context) (string, error) {
+	return factory.minter.Next()
 }

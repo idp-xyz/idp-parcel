@@ -11,7 +11,7 @@ import { labelFor, scopeLabels } from '../../vocabulary/status';
 import type { VisibilityCatalogueKind } from './catalogue-api';
 import { sourceContextLabels } from './presentation';
 
-/** 有逐格表单的各口：七本规则册、两本索赔前置册，外加录入预计到达；索赔材料收讫两口另在 claim-material-forms.ts。 */
+/** 有逐格表单的各口：七本规则册、两本索赔前置册，外加录入预计到达；索赔材料收讫在「索赔与追偿」的索赔详情里逐件登，不走这里。 */
 export type VisibilityFormKind = VisibilityCatalogueKind | 'ETA_ENTRY';
 
 /** 挑选框的候选，都取已有的读口；读不回时是空表，格照样能手填。 */
@@ -19,9 +19,11 @@ export interface VisibilityFormChoices {
   customers: readonly GuidedSelectOption[];
   /** 通知时限要对应的那几版「对客户显示」规则。 */
   disclosurePolicies: readonly GuidedSelectOption[];
+  /** 可以索赔的类型：随产品的几种加上租户在「索赔类型与材料」登记的。两处都读回才给，给了就是选单。 */
+  claimKinds: readonly GuidedSelectOption[];
 }
 
-export const emptyVisibilityFormChoices: VisibilityFormChoices = { customers: [], disclosurePolicies: [] };
+export const emptyVisibilityFormChoices: VisibilityFormChoices = { customers: [], disclosurePolicies: [], claimKinds: [] };
 
 function optionsOf(labels: Readonly<Record<string, string>>): GuidedSelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -258,7 +260,12 @@ export function visibilityRegistrationForm(kind: VisibilityFormKind, choices: Vi
             required: true,
             rowLabel: '类型',
             itemPath: 'kind',
-            rowFields: [text('kind', '索赔类型', { suggestions: optionsOf(scopeLabels('claim-kind')) })],
+            // 租户登记的类型，引用的是系统给的代码；让人手写等于要他去抄一串码，所以候选读得全时只给选。
+            rowFields: [
+              choices.claimKinds.length > 0
+                ? { path: 'kind', label: '索赔类型', kind: 'select', required: true, options: choices.claimKinds, hint: '没有要的类型，先到「索赔类型与材料」签加上' }
+                : text('kind', '索赔类型', { suggestions: optionsOf(scopeLabels('claim-kind')) }),
+            ],
           },
         ],
       };

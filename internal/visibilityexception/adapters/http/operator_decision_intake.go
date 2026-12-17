@@ -42,6 +42,8 @@ const maxDecisionBytes = 64 << 10
 type OperatorIdentity struct {
 	Tenant   domain.TenantID
 	Operator string
+	// Customers 是这位操作者看得见哪些客户账户，只有替客户办事的口读它；缺席当什么都看不见。
+	Customers application.CustomerSight
 }
 
 // OperatorDecisionAuthenticator 认证一次运营决定出示，交回出示者的身份。失败只交回本包的格：ErrAccessChannelNotConfigured、

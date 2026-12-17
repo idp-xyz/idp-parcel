@@ -7,8 +7,8 @@ import (
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/application"
 )
 
-// MaterialReceiptRegistrationIntake 把一次已认证的请求翻译成材料收讫登记命令。形状与受控登记命令 claim-material-receipt
-// 吃的同一份（registrationjson），租户取认证结果。
+// MaterialReceiptRegistrationIntake 把一次已认证的请求翻译成材料收讫登记命令。按核资格那一种运营决定认证：收没收到材料直接
+// 决定资格核得过核不过，经手人取认证结果，不收自报。受控登记命令 claim-material-receipt 走自己的批文（registrationjson）。
 type MaterialReceiptRegistrationIntake interface {
 	IntakeMaterialReceiptRegistration(
 		ctx context.Context,
@@ -45,8 +45,8 @@ func NewRevokeMaterialReceiptEndpoint(intake MaterialReceiptRevocationIntake, re
 	return newMaterialReceiptEndpoint(intake.IntakeMaterialReceiptRevocation, revoker.Handle)
 }
 
-// newMaterialReceiptEndpoint 是收讫两口共用的端点体。方法门、Intake 分流与目录登记一致（同一族登记批文、同一套坏报文判据），
-// 答案转写另立：目录登记没有已在场两格。
+// newMaterialReceiptEndpoint 是收讫两口共用的端点体。方法门与 Intake 分流同其余运营决定口，答案转写随目录登记那一套，
+// 另多已在场两格。
 func newMaterialReceiptEndpoint[Command any](
 	intake func(context.Context, *http.Request) (Command, error),
 	handle func(context.Context, Command) (application.MaterialReceiptResult, error),
@@ -59,7 +59,7 @@ func newMaterialReceiptEndpoint[Command any](
 		}
 		command, err := intake(request.Context(), request)
 		if err != nil {
-			writeCatalogRegistrationIntakeProblem(response, err)
+			writeCaseDecisionIntakeProblem(response, err)
 			return
 		}
 		result, err := handle(request.Context(), command)

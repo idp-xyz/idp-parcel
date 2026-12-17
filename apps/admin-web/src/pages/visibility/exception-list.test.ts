@@ -102,17 +102,18 @@ const claim = (overrides: Partial<ClaimItemRecord> = {}): ClaimItemRecord => ({
   kind: 'LOSS',
   submittedAt: '2026-10-28T12:00:11Z',
   revision: 1,
+  stage: 'AWAITING_SCREEN',
   deadlineVersions: 0,
   withdrawn: false,
   ...overrides,
 });
 
-// Covers: 索赔状态取最靠后的一判：撤回 > 结论 > 资格 > 待审核。
+// Covers: 索赔状态取读口答的那一步；已有结论的显结论本身，撤回的不显先前的结论。
 test('索赔状态取走到的那一步', () => {
-  deepEqual(claimStatus(claim()), { label: '待审核', tone: 'warn' });
-  equal(claimStatus(claim({ screen: 'ELIGIBLE' })).code, 'ELIGIBLE');
-  equal(claimStatus(claim({ screen: 'ELIGIBLE', conclusion: 'FULLY_ESTABLISHED' })).code, 'FULLY_ESTABLISHED');
-  equal(claimStatus(claim({ screen: 'ELIGIBLE', withdrawn: true })).label, '已撤回');
+  equal(claimStatus(claim()).label, '待核资格');
+  equal(claimStatus(claim({ stage: 'AWAITING_CONCLUSION', screen: 'ELIGIBLE' })).label, '待认定责任');
+  equal(claimStatus(claim({ stage: 'CONCLUDED', conclusion: 'FULLY_ESTABLISHED' })).code, 'FULLY_ESTABLISHED');
+  equal(claimStatus(claim({ stage: 'WITHDRAWN', withdrawn: true })).label, '已撤回');
 });
 
 const notification = (milestones: CustomerNotificationRecord['milestones']): CustomerNotificationRecord => ({
@@ -143,12 +144,12 @@ test('通知进度取最后一步', () => {
 
 // Covers: 计数按词、按首次出现排；排序按时刻比而不是字符串比。
 test('计数与排序', () => {
-  const rows = [claim(), claim({ screen: 'ELIGIBLE' }), claim()];
+  const rows = [claim(), claim({ stage: 'AWAITING_CONCLUSION', screen: 'ELIGIBLE' }), claim()];
   deepEqual(
     countByStatus(rows, claimStatus).map((item) => [item.label, item.count]),
     [
-      ['待审核', 2],
-      [labelFor('ELIGIBLE'), 1],
+      ['待核资格', 2],
+      ['待认定责任', 1],
     ],
   );
   const sorted = sortRowsBy(

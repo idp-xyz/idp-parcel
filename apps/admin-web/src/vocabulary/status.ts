@@ -359,6 +359,11 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   EXCEPTION_CASE_MERGE: muted('异常案件归并'),
   SIGNAL_EPISODE_END: muted('结束异常信号'),
   EXCEPTION_SIGNAL_RECORD: muted('登记异常'),
+  CLAIM_RECORD_ON_BEHALF: muted('索赔代登记'),
+  CLAIM_ELIGIBILITY_SCREENING: muted('索赔资格审核'),
+  CLAIM_ELIGIBILITY_RULING: muted('索赔资格裁定'),
+  CLAIM_LIABILITY_CONCLUSION: muted('索赔责任认定'),
+  CLAIM_LIABILITY_REVIEW: muted('索赔结论复核'),
   SHIPMENT_REQUEST_RECORD_ON_BEHALF: muted('运单代录'),
   EVIDENCE_SUBMISSION: muted('证据登记'),
   EVIDENCE_APPRAISAL: muted('证据评价'),
@@ -681,6 +686,24 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     LOSS: muted('丢失'),
     DAMAGE: muted('破损'),
     DELAY: muted('延误'),
+  },
+  // 索赔走到哪一步（domain.ClaimStage 封闭集）。等我方动手的几步琥珀，等客户的蓝；已有结论的一步在行上改显结论本身。
+  'claim-stage': {
+    AWAITING_SCREEN: warn('待核资格'),
+    AWAITING_SUPPLEMENT: info('等客户补材料'),
+    SUPPLEMENT_OVERDUE: warn('补充期限已过'),
+    AWAITING_CONCLUSION: warn('待认定责任'),
+    CONCLUDED: muted('已有结论'),
+    INELIGIBLE: muted('不予受理'),
+    WITHDRAWN: muted('已撤回'),
+  },
+  // 资格审核里一件事核出什么（domain.ClaimCheckOutcome 封闭集）。
+  'claim-check': {
+    PASSED: good('通过'),
+    DENIED: bad('不通过'),
+    SHORT_OF_MATERIALS: warn('缺材料'),
+    UNDECIDED: warn('要人判断'),
+    REFUSED: bad('不能受理'),
   },
   // 放行检查答复的依据种类（customs-compliance 的 AdmissionCause 封闭集），只在放行记录「逐项检查」一格里作说明用，故一律中性色；
   // 是哪一格答复由旁边的结论胶囊说，这里不再着色。

@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useRegisterList } from './register-list';
 import type { ListColumn } from '../../templates';
 import { listBusinessParties, listGroupLegalEntities, listReferenceConfigurations, listScopeNames, listServiceProducts } from './api';
+import { useClaimTerms } from '../visibility/use-claim-terms';
 import { emptyNameDirectory, nameDirectoryOf, refHash, refName, type NameDirectory, type RefKind, type RowRefs } from './ref-links';
 
 // 引用画成链接（票 party-commercial-uiux/07）。去处与名称的规则在 ref-links.ts，这里只摆。
@@ -36,14 +37,16 @@ export function useCommercialNameDirectory(): NameDirectory {
   const products = useRegisterList(listServiceProducts).answer;
   const scopes = useRegisterList(listScopeNames).answer;
   const references = useRegisterList(listReferenceConfigurations).answer;
+  const { terms: claimTerms } = useClaimTerms();
   return useMemo(
     () =>
       nameDirectoryOf(parties?.kind === 'outcome' ? parties.body : null, entities?.kind === 'outcome' ? entities.body : null, {
         products: products?.kind === 'outcome' ? products.body.products : undefined,
         scopes: scopes?.kind === 'outcome' ? scopes.body.scopes : undefined,
         references: references?.kind === 'outcome' ? references.body : undefined,
+        claimTerms,
       }),
-    [parties, entities, products, scopes, references],
+    [parties, entities, products, scopes, references, claimTerms],
   );
 }
 

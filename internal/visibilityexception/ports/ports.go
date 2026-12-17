@@ -822,14 +822,11 @@ const (
 // 可用，编排读回赢家再作答。三判分步意味着同一项索赔的每一步都经这一个入口落库，
 // 于是资格审核与撤回、复核与延期这些并发对能各自从旧快照出发——没有这一格，后写者的
 // 整行重写会把前一个转换悄悄抹掉，两边都以为自己成功。
-// CountLiveScopeClaims 数同租户下与本项同（客户账户+目标范围+索赔类型）的其他索赔
-// 项，供资格审核的重复关系那一维取事实。它只数事实，不判后果——重复成立意味着什么
-// 由规则说了算。
 //
-// 「其他」按项标识排除本项自己：重判一项已在办的索赔不该把它数成自己的重复。已撤回
-// 的不数：`AT-VE-123`「客户撤回后重新提交同一范围」明写要建立新索赔项并重新检查重复
-// 关系，把撤回那项算进来，同一范围就再也提不了第二次。其余状态一律数进来——已不予
-// 受理的算不算重复是一次尚未作出的领域裁断，在这里先替它拍板会把裁断藏进一个计数。
+// LiveScopeClaims 列同租户下与本项同（客户账户+目标范围+索赔类型）的其他索赔项，供资格审核的重复关系那一维取事实。它只交事实，
+// 不判后果。「其他」按（批次+项）排除本项自己——只按项标识排除，两个批次里同号的两项就互相看不见，而那正是一种重复提交。已撤回的
+// 不列：`AT-VE-123`「客户撤回后重新提交同一范围」明写要建立新索赔项并重新检查重复关系，把撤回那项算进来，同一范围就再也提不了第二次。
+// 其余状态一律列进来——已不予受理的算不算重复由裁定的人看着定。
 type ClaimStore interface {
 	FindByBatchItem(
 		ctx context.Context,
@@ -837,15 +834,94 @@ type ClaimStore interface {
 		batch domain.ClaimBatchReference,
 		item domain.ClaimItemID,
 	) (*domain.ClaimItem, bool, error)
-	CountLiveScopeClaims(
+	LiveScopeClaims(
 		ctx context.Context,
 		tenant domain.TenantID,
 		customer domain.CustomerAccountReference,
 		target domain.RequestScopeReference,
 		kind domain.ClaimKindReference,
-		excluding domain.ClaimItemID,
-	) (int, error)
+		excluding domain.ClaimReference,
+	) ([]domain.ClaimReference, error)
 	Save(ctx context.Context, tenant domain.TenantID, claim *domain.ClaimItem) (ClaimSaveOutcome, error)
+}
+
+// ClaimHandlingLog 是索赔办理记录：只增，按办的先后读回。写入须在调用方的事务里，与索赔那一步的落库同一提交——经过与状态只落一半，
+// 事后就说不清是谁让它走到这里的。
+type ClaimHandlingLog interface {
+	Append(ctx context.Context, tenant domain.TenantID, claim domain.ClaimReference, record domain.ClaimHandlingRecord) error
+	List(ctx context.Context, tenant domain.TenantID, claim domain.ClaimReference) ([]domain.ClaimHandlingRecord, error)
+}
+
+// ClaimEntryCatalogue 交出替一个货主客户登记索赔时能选的：他名下登记了哪几份合同责任范围、各保哪些类型，以及授权名单上有谁。
+// 名单没登记与登记了没有人分开交代，前者要去登记。
+type ClaimEntryCatalogue interface {
+	ClaimScopesOf(ctx context.Context, tenant domain.TenantID, customer domain.CustomerAccountReference) ([]ClaimScopeOption, error)
+	AuthorizedApplicantsOf(ctx context.Context, tenant domain.TenantID, customer domain.CustomerAccountReference) ([]string, bool, error)
+}
+
+// ClaimScopeOption 是一份合同责任范围与它承担的索赔类型。
+type ClaimScopeOption struct {
+	Contract     string
+	RuleVersion  string
+	CoveredKinds []string
+}
+
+// ClaimReceiptLedger 交出一项索赔名下的全部收讫行，连同撤销——页面要让人看见收到过什么、哪一次撤了，撤销时也要指得清是哪一次。
+// ClaimEvidenceView 只答现存的是哪几样，供审核求差。
+type ClaimReceiptLedger interface {
+	ListReceipts(ctx context.Context, tenant domain.TenantID, claim domain.ClaimReference) ([]ClaimReceiptEntry, error)
+}
+
+type ClaimReceiptEntry struct {
+	Material   string
+	ReceivedAt time.Time
+	ReceivedBy string
+	// RevokedBy 与 RevokedAt 同在同缺：在场即这一次收讫已撤销。
+	RevokedBy string
+	RevokedAt time.Time
+}
+
+// ClaimTermKind 是目录的两类词。
+type ClaimTermKind string
+
+const (
+	ClaimKindTerm     ClaimTermKind = "CLAIM_KIND"
+	ClaimMaterialTerm ClaimTermKind = "CLAIM_MATERIAL"
+)
+
+// MaxClaimTermName 是名称的长度上限（按字符）。名称进选单、进规则的摘要，不是写说明的地方。
+const MaxClaimTermName = 60
+
+// ClaimTerm 是租户自己的一种索赔类型或索赔材料：代码由系统生成，名称由人写。
+type ClaimTerm struct {
+	Kind ClaimTermKind
+	Ref  string
+	Name string
+}
+
+type ClaimTermSaveOutcome string
+
+const (
+	ClaimTermRegistered        ClaimTermSaveOutcome = "TERM_REGISTERED"
+	ClaimTermRenamed           ClaimTermSaveOutcome = "TERM_RENAMED"
+	ClaimTermAlreadyRegistered ClaimTermSaveOutcome = "TERM_ALREADY_REGISTERED"
+	// ClaimTermNameTaken：同一类里已经有另一个叫这个名字的，两个同名的在下拉里分不清。
+	ClaimTermNameTaken ClaimTermSaveOutcome = "TERM_NAME_TAKEN"
+	// ClaimTermNotFound：要改名的那个代码不在册。
+	ClaimTermNotFound ClaimTermSaveOutcome = "TERM_NOT_FOUND"
+)
+
+// ClaimTermRefFactory 签发目录里一个词的代码。代码只在系统里用，人看的是名称。
+type ClaimTermRefFactory interface {
+	NextClaimTermRef(ctx context.Context) (string, error)
+}
+
+// ClaimTerms 是索赔类型与索赔材料的租户目录。Save 按（类，代码）写，代码已在册即改名。
+type ClaimTerms interface {
+	ListTerms(ctx context.Context, tenant domain.TenantID) ([]ClaimTerm, error)
+	Save(ctx context.Context, tenant domain.TenantID, term ClaimTerm, at time.Time) (ClaimTermSaveOutcome, error)
+	// FindByName 供没带代码的登记认出「这个名字已经有了」，重发同一份不另立一个代码。
+	FindByName(ctx context.Context, tenant domain.TenantID, kind ClaimTermKind, name string) (ClaimTerm, bool, error)
 }
 
 // EligibilityQuery 是资格规则的查找键：按客户账户、合同版本、目标范围与索赔类型
@@ -974,16 +1050,16 @@ type ClaimEvidenceView interface {
 }
 
 // LiabilityHandoffIntent 把责任结论交给结算侧（`UC-SA-007` 赔付金额链的上游源——
-// 金额由结算形成，这里只交结论）。意图由索赔项认领，复核换出的新结论版本随重发到达；
-// 重放重发同一份（ADR-0043）。租户随意图到达（ADR-0003）：索赔对象没有租户维，下游
+// 金额由结算形成，这里只交结论）。意图由（索赔项，结论版本）认领：复核换了结论是新的一份，
+// 重放同一版重发同一份（ADR-0043）。租户随意图到达（ADR-0003）：索赔对象没有租户维，下游
 // 按（租户+批次+项）查库。
 type LiabilityHandoffIntent struct {
 	TenantID domain.TenantID
 	Claim    *domain.ClaimItem
 }
 
-// LiabilityHandoff 把责任结论写入 Outbox（`OutboxLiabilityHandoff`）。信封 ID 由索赔
-// 项标识认领，入队由 outboxintent.EnqueueOnce 承担；重放重发同一份（ADR-0043）。
+// LiabilityHandoff 把责任结论写入 Outbox（`OutboxLiabilityHandoff`）。信封 ID 由租户、索赔项与
+// 结论版本认领，入队由 outboxintent.EnqueueOnce 承担；重放重发同一份（ADR-0043）。
 type LiabilityHandoff interface {
 	HandOffLiability(ctx context.Context, intent LiabilityHandoffIntent) error
 }

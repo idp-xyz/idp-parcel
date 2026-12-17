@@ -19,6 +19,7 @@ import (
 	vepartycommercial "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/partycommercial"
 	vepostgres "go.idp.xyz/idp-parcel/internal/visibilityexception/adapters/postgres"
 	visibilityapp "go.idp.xyz/idp-parcel/internal/visibilityexception/application"
+	vedomain "go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
 	veports "go.idp.xyz/idp-parcel/internal/visibilityexception/ports"
 )
 
@@ -26,58 +27,100 @@ import (
 // 索赔库的写口（UPSERT 与只增历史）按框架合同无事务即拒，事务边界归装配点。编排交回
 // 业务答案（含未决与已有项）时事务提交；返回错误时整笔回滚。
 //
-// HTTP 端点只见 ClaimReceiver（受理）：资格审核与责任结论是另外两个判断，由内部授权
-// 角色走各自入口，客户提交面连形状都看不见（CONTEXT 三判分步）。ScreenClaim 在这里
-// 仍然包装，是给装配测试钉资格缝两态（未登记租户答待登记、已登记租户按册答）用的
-// ——审核面今天没有 HTTP 端点，但它审的是生产装配的同一个处理器，不另造一份。
+// 客户提交面（`/v1/claims`）只见 ClaimReceiver：审核、裁定、结论与复核由内部授权的人走各自的运营决定口，客户那一面连形状都看不见
+// （CONTEXT 三判分步）。两面用的是同一个处理器，代登记进来的索赔与客户自己提交的走同一条审核。
 type transactionalClaims struct {
 	transactor bentoapp.Transactor
 	inner      *visibilityapp.HandleClaimHandler
+	entry      *visibilityapp.ClaimEntryHandler
+	receipts   veports.ClaimReceiptLedger
 }
 
-var _ visibilityhttp.ClaimReceiver = transactionalClaims{}
+var (
+	_ visibilityhttp.ClaimReceiver           = transactionalClaims{}
+	_ visibilityhttp.ClaimHandlingDesk       = transactionalClaims{}
+	_ visibilityhttp.ClaimHandlingReader     = transactionalClaims{}
+	_ visibilityhttp.ClaimEntryOptionsReader = transactionalClaims{}
+)
 
-// errDiscardIssuing 让受理事务回滚而答案照交：编排取到了索赔单据号却没落下索赔（DiscardIssuing），提交就把那个号留成
-// 空号（ADR-0355 决定三）。
-var errDiscardIssuing = errors.New("parcel-api: the claim was not recorded, roll back the issued document number")
+// errClaimStepRolledBack 只在 inClaimTransaction 里流转：答复要求不提交时回调交它，逼事务回滚，答案照交。取到了索赔单据号却没落下
+// 索赔（DiscardIssuing）时提交，就把那个号留成空号（ADR-0355 决定三）。
+var errClaimStepRolledBack = errors.New("parcel-api: the claim step answered without committing, roll the transaction back")
 
 // ReceiveClaim 是索赔受理的开立事务：取号与落索赔同一笔（ADR-0355 决定三），编排说本轮取了号却没落单时回滚。
 func (claims transactionalClaims) ReceiveClaim(
 	ctx context.Context,
 	command visibilityapp.ReceiveClaimCommand,
 ) (visibilityapp.HandleClaimResult, error) {
-	var result visibilityapp.HandleClaimResult
-	err := claims.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
-		handled, handleErr := claims.inner.ReceiveClaim(txCtx, command)
-		if handleErr != nil {
-			return handleErr
-		}
-		result = handled
-		if handled.DiscardIssuing() {
-			return errDiscardIssuing
-		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, errDiscardIssuing) {
-		return visibilityapp.HandleClaimResult{}, err
-	}
-	return result, nil
+	return inClaimTransaction(ctx, claims.transactor, claims.inner.ReceiveClaim, command)
 }
 
-func (claims transactionalClaims) ScreenClaim(
+func (claims transactionalClaims) RecordOnBehalf(ctx context.Context, command visibilityapp.RecordClaimOnBehalfCommand) (visibilityapp.HandleClaimResult, error) {
+	return inClaimTransaction(ctx, claims.transactor, claims.entry.RecordOnBehalf, command)
+}
+
+func (claims transactionalClaims) ScreenClaim(ctx context.Context, command visibilityapp.ScreenClaimCommand) (visibilityapp.HandleClaimResult, error) {
+	return inClaimTransaction(ctx, claims.transactor, claims.inner.ScreenClaim, command)
+}
+
+func (claims transactionalClaims) RuleClaim(ctx context.Context, command visibilityapp.RuleClaimCommand) (visibilityapp.HandleClaimResult, error) {
+	return inClaimTransaction(ctx, claims.transactor, claims.inner.RuleClaim, command)
+}
+
+func (claims transactionalClaims) ExtendClaimSupplement(ctx context.Context, command visibilityapp.ExtendClaimSupplementCommand) (visibilityapp.HandleClaimResult, error) {
+	return inClaimTransaction(ctx, claims.transactor, claims.inner.ExtendClaimSupplement, command)
+}
+
+func (claims transactionalClaims) ConcludeClaim(ctx context.Context, command visibilityapp.ConcludeClaimCommand) (visibilityapp.HandleClaimResult, error) {
+	return inClaimTransaction(ctx, claims.transactor, claims.inner.ConcludeClaim, command)
+}
+
+func (claims transactionalClaims) ReviewClaim(ctx context.Context, command visibilityapp.ReviewClaimCommand) (visibilityapp.HandleClaimResult, error) {
+	return inClaimTransaction(ctx, claims.transactor, claims.inner.ReviewClaim, command)
+}
+
+func (claims transactionalClaims) WithdrawClaim(ctx context.Context, command visibilityapp.WithdrawClaimCommand) (visibilityapp.HandleClaimResult, error) {
+	return inClaimTransaction(ctx, claims.transactor, claims.inner.WithdrawClaim, command)
+}
+
+// DescribeClaim 与 Options 只读，不开事务。
+func (claims transactionalClaims) DescribeClaim(
 	ctx context.Context,
-	command visibilityapp.ScreenClaimCommand,
+	tenant vedomain.TenantID,
+	claim vedomain.ClaimReference,
+) (visibilityapp.ClaimDescription, bool, error) {
+	return claims.inner.DescribeClaim(ctx, claims.receipts, tenant, claim)
+}
+
+func (claims transactionalClaims) Options(
+	ctx context.Context,
+	tenant vedomain.TenantID,
+	parcel vedomain.TrackedParcelReference,
+) (visibilityapp.ClaimEntryOptions, bool, error) {
+	return claims.entry.Options(ctx, tenant, parcel)
+}
+
+// inClaimTransaction 办一步、按答复决定提交还是回滚。两种答复照交而事务回滚：取了单据号却没落单；索赔在这期间被别人先改过——那时
+// 这一步什么都不该留下，裁定那一步已经写进去的办理记录也在其内。
+func inClaimTransaction[Command any](
+	ctx context.Context,
+	transactor bentoapp.Transactor,
+	handle func(context.Context, Command) (visibilityapp.HandleClaimResult, error),
+	command Command,
 ) (visibilityapp.HandleClaimResult, error) {
 	var result visibilityapp.HandleClaimResult
-	err := claims.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
-		handled, handleErr := claims.inner.ScreenClaim(txCtx, command)
+	err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		handled, handleErr := handle(txCtx, command)
 		if handleErr != nil {
 			return handleErr
 		}
 		result = handled
+		if handled.DiscardIssuing() || handled.Outcome() == visibilityapp.ClaimConcurrentlyChanged {
+			return errClaimStepRolledBack
+		}
 		return nil
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, errClaimStepRolledBack) {
 		return visibilityapp.HandleClaimResult{}, err
 	}
 	return result, nil
@@ -91,8 +134,9 @@ func (claims transactionalClaims) ScreenClaim(
 // ve-claims-read-seams/01）：未登记租户答「声明不在场」的业务格，编排停在
 // ELIGIBILITY_CATALOGUE_NOT_CONFIGURED——那是待登记的实例参数，不再是接线未决。
 // 材料证据缝读收讫减撤销的现存集（归集面由票 ve-claims-read-seams/02 建起，登记走
-// 受控 CLI `parcel-ve-register`）：零行是「查过了，一件都没收到」的有效事实，差集
-// 成立、限期补充可以推进——「无从查起」那一格随显式未配置桩退役。
+// `/claim-material-receipt-registrations` 或受控 CLI `parcel-ve-register`）：零行是「查过了，一件都没收到」的有效事实，差集
+// 成立、限期补充可以推进——「无从查起」那一格随显式未配置桩退役。办理记录与索赔写在同一个 db 上，
+// 一步一笔事务。
 //
 // 资格缝的三种索赔期限与最低材料由消费侧适配器叠在 VE 自己的册上、从 PC 客户服务
 // 规则正文读（票 ve-claims-read-seams/03）；按哪一版读，由目标包裹所属委托接受时固定的商业
@@ -126,6 +170,10 @@ func buildClaimsOrchestration(db *bentopg.DB, numbers docnumbering.Components) (
 	if err != nil {
 		return transactionalClaims{}, fmt.Errorf("parcel-api: claim material receipts: %w", err)
 	}
+	handling, err := vepostgres.NewClaimHandling(db)
+	if err != nil {
+		return transactionalClaims{}, fmt.Errorf("parcel-api: claim handling records: %w", err)
+	}
 	recoveries, err := vepostgres.NewRecoveries(db)
 	if err != nil {
 		return transactionalClaims{}, fmt.Errorf("parcel-api: recovery store: %w", err)
@@ -148,12 +196,69 @@ func buildClaimsOrchestration(db *bentopg.DB, numbers docnumbering.Components) (
 		Eligibility:  eligibility,
 		StartFacts:   startFacts,
 		Evidence:     evidence,
+		Handling:     handling,
 		Recoveries:   recoveries,
 		Identities:   identities,
 		Settlement:   settlement,
 		Clock:        clock,
 	})
-	return transactionalClaims{transactor: db.Transactor(), inner: handler}, nil
+	accounts, err := buildCustomerTrackingViewAttributions(db)
+	if err != nil {
+		return transactionalClaims{}, err
+	}
+	contracts, err := vepostgres.NewMultiTenantClaimEligibilityRules(db)
+	if err != nil {
+		return transactionalClaims{}, fmt.Errorf("parcel-api: claim contract ownership: %w", err)
+	}
+	catalogue, err := vepostgres.NewClaimTerms(db)
+	if err != nil {
+		return transactionalClaims{}, fmt.Errorf("parcel-api: claim entry catalogue: %w", err)
+	}
+	entry, err := visibilityapp.NewClaimEntryHandler(visibilityapp.ClaimEntryDeps{
+		Claims: handler, Accounts: accounts, Contracts: contracts, Catalogue: catalogue,
+	})
+	if err != nil {
+		return transactionalClaims{}, fmt.Errorf("parcel-api: claim entry: %w", err)
+	}
+	return transactionalClaims{transactor: db.Transactor(), inner: handler, entry: entry, receipts: evidence}, nil
+}
+
+// transactionalClaimTerms 是索赔类型与索赔材料目录的登记口：查重名与写入在同一笔事务里。
+type transactionalClaimTerms struct {
+	transactor bentoapp.Transactor
+	inner      *visibilityapp.ClaimTermHandler
+}
+
+func (terms transactionalClaimTerms) Register(
+	ctx context.Context,
+	command visibilityapp.RegisterClaimTermCommand,
+) (veports.ClaimTerm, veports.ClaimTermSaveOutcome, error) {
+	var (
+		term    veports.ClaimTerm
+		outcome veports.ClaimTermSaveOutcome
+	)
+	err := terms.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		var err error
+		term, outcome, err = terms.inner.Register(txCtx, command)
+		return err
+	})
+	return term, outcome, err
+}
+
+func buildClaimTerms(db *bentopg.DB) (*vepostgres.ClaimTerms, transactionalClaimTerms, error) {
+	terms, err := vepostgres.NewClaimTerms(db)
+	if err != nil {
+		return nil, transactionalClaimTerms{}, fmt.Errorf("parcel-api: claim terms: %w", err)
+	}
+	refs, err := veidentity.NewClaimTermRefs()
+	if err != nil {
+		return nil, transactionalClaimTerms{}, fmt.Errorf("parcel-api: claim term references: %w", err)
+	}
+	handler, err := visibilityapp.NewClaimTermHandler(terms, refs, systemClock{})
+	if err != nil {
+		return nil, transactionalClaimTerms{}, err
+	}
+	return terms, transactionalClaimTerms{transactor: db.Transactor(), inner: handler}, nil
 }
 
 // buildClaimStartFacts 装配首次索赔期限的起算时刻读面：签收与我方收到取 VE 自己已接受的事实，接单取 PS 委托的接受决定。

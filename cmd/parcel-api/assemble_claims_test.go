@@ -85,6 +85,7 @@ func TestTheWiredClaimsAnswerHonestlyAgainstARealDatabase(t *testing.T) {
 		TenantID: command.TenantID,
 		Batch:    command.Batch,
 		Item:     command.Item,
+		Operator: "SYN-OPERATOR-1",
 	}
 	screened, err := claims.ScreenClaim(t.Context(), screenCommand)
 	if err != nil {
@@ -310,7 +311,7 @@ func TestTheWiredClaimsReadTheRuleAdoptedAtAcceptanceThroughParcelShipment(t *te
 		return answer
 	}
 	screenFor := func(command visibilityapp.ReceiveClaimCommand) visibilityapp.ScreenClaimCommand {
-		return visibilityapp.ScreenClaimCommand{TenantID: command.TenantID, Batch: command.Batch, Item: command.Item}
+		return visibilityapp.ScreenClaimCommand{TenantID: command.TenantID, Batch: command.Batch, Item: command.Item, Operator: "SYN-OPERATOR-1"}
 	}
 
 	// 态零：目标不属任何已接受委托——PS 答没有，不进 PC；两维未登记，编排照旧停在 FILING_DEADLINE_NOT_REGISTERED。

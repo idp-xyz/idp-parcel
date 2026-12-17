@@ -31,7 +31,14 @@ export const decisionBundles: readonly DecisionBundle[] = [
       'DELIVERY_HANDOVER_CONFIRMATION',
       'SHIPMENT_REQUEST_RECORD_ON_BEHALF',
       'EXCEPTION_SIGNAL_RECORD',
+      'CLAIM_RECORD_ON_BEHALF',
     ],
+  },
+  {
+    // 替客户登记索赔归客服；登记之后的审核、裁定、定责与复核归理赔，各是一种授予，人手少时一个人可以全拿。
+    id: 'claims',
+    label: '理赔',
+    kinds: ['CLAIM_ELIGIBILITY_SCREENING', 'CLAIM_ELIGIBILITY_RULING', 'CLAIM_LIABILITY_CONCLUSION', 'CLAIM_LIABILITY_REVIEW'],
   },
   {
     id: 'dispatch',

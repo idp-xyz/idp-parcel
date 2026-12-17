@@ -184,7 +184,7 @@ func TestMaterialReceiptEndpointsTranscribeTheUseCaseAnswersVerbatim(t *testing.
 
 func TestMaterialReceiptEndpointMapsMalformedIntakeToBadRequest(t *testing.T) {
 	endpoint := visibilityhttp.NewRegisterMaterialReceiptEndpoint(
-		receiptIntakeDouble{err: fmt.Errorf("载荷缺格: %w", visibilityhttp.ErrMalformedRegistration)},
+		receiptIntakeDouble{err: fmt.Errorf("载荷缺格: %w", visibilityhttp.ErrMalformedRequest)},
 		unreachableReceiptRegistrar[application.RegisterMaterialReceiptCommand]{t: t},
 	)
 	recorder := httptest.NewRecorder()

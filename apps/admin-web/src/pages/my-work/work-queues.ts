@@ -237,6 +237,19 @@ export function channelTieTally(body: PageOf & { decisions: { decidedAt?: string
   return { total: totalOf(body, body.decisions), since: body.decisions.map((row) => row.decidedAt), oldestInHand: true };
 }
 
+/**
+ * 客户索赔停在要我方动手的某一步：从客户提出那一刻算起，不从上一步办完算——客户等的是结果，中间换过几次手不与他相干。调用方按提出时刻
+ * 正序取。
+ */
+export function claimItemTally(body: PageOf & { items: { submittedAt?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.items), since: body.items.map((row) => row.submittedAt), oldestInHand: true };
+}
+
+/** 补充期限已过、还没定去留的索赔：从期限过了的那一刻起才轮到我方，在那之前等的是客户。读口不按期限排，最久的一件不敢说。 */
+export function overdueClaimTally(body: PageOf & { items: { supplementDeadline?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.items), since: body.items.map((row) => row.supplementDeadline) };
+}
+
 /** 待关运输段：从段内最晚一次离场起在等人关。货全部被改判失效的段没有一次离场，那一件答不出起点。 */
 export function segmentAwaitingClosureTally(body: PageOf & { segments: { awaitingClosureSince?: string }[] }): QueueTally {
   return { total: totalOf(body, body.segments), since: body.segments.map((row) => row.awaitingClosureSince) };

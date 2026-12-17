@@ -69,5 +69,47 @@ func readPage[Row any](
 		return cataloguepage.Result[Row]{}, err
 	}
 	rows.Close()
-	return cataloguepage.Finish(query, fetched, limit, total, position)
+	finished, err := cataloguepage.Finish(query, fetched, limit, total, position)
+	if err != nil {
+		return cataloguepage.Result[Row]{}, err
+	}
+	finished.Facets, err = countFacets(ctx, querier, binding, query, tenantCondition, tenant, sources.count)
+	if err != nil {
+		return cataloguepage.Result[Row]{}, err
+	}
+	return finished, nil
+}
+
+// countFacets 数本册点名的各分面维（ADR-0378 决定五），来源与数总数的是同一个；没点名的册一句都不发，交回 nil。
+func countFacets(
+	ctx context.Context,
+	querier bentopg.Querier,
+	binding *cataloguepage.Binding,
+	query cataloguepage.Query,
+	tenantCondition string,
+	tenant domain.TenantID,
+	source string,
+) (cataloguepage.Facets, error) {
+	plans, err := binding.FacetPlans(query, tenantCondition, []any{tenant.String()})
+	if err != nil || len(plans) == 0 {
+		return nil, err
+	}
+	facets := make(cataloguepage.Facets, len(plans))
+	for _, plan := range plans {
+		rows, err := querier.Query(ctx, plan.SQL(source), plan.Args...)
+		if err != nil {
+			return nil, err
+		}
+		found := make(map[string]int64)
+		var value string
+		var count int64
+		if _, err := pgx.ForEachRow(rows, []any{&value, &count}, func() error {
+			found[value] = count
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		facets[plan.Dimension] = plan.Counts(found)
+	}
+	return facets, nil
 }
