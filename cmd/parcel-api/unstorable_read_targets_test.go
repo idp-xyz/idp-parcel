@@ -257,6 +257,7 @@ func TestUnstorableReadValuesAreBadRequestsAgainstARealDatabase(t *testing.T) {
 	cases := []unstorableReadCase{
 		{"/tracking-projections", "/tracking-projections?parcel={v}", query},
 		{"/shipment-request-views", "/shipment-request-views?documentNumber={v}", query},
+		{"/shipment-parcel-numbers", "/shipment-parcel-numbers?numbers={v}", query},
 		{"/commercial-business-parties/{partyId}/revisions", "/commercial-business-parties/{v}/revisions", path},
 		{"/commercial-customer-accounts", "/commercial-customer-accounts?q={v}", query},
 		{"/customs-case-records", "/customs-case-records?case={v}", query},

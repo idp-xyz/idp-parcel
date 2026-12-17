@@ -109,6 +109,7 @@ export function MultiRegistrationPanel({
         prefill={prefillByTarget?.[selected.id]}
         pickNonce={pickNonce}
         formCompanion={selected.formCompanion}
+        fieldCompanion={selected.fieldCompanion}
         submit={selected.submit}
         outcomeLabels={selected.outcomeLabels}
         refusalReasonLabels={selected.refusalReasonLabels}

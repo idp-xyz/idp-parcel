@@ -1,11 +1,13 @@
 import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues, GuidedSelectOption } from '../../components/guided-form/guided-forms';
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
+import { goodsNumberReaders } from './handover-goods';
+import { goodsLookupUnavailable, goodsNotRecognised, submitHandoverSheet, type HandoverSheetResponseBody } from './handover-sheet';
 
 /**
  * 运输外包的手工登记（transport-fulfillment「入口」；dox/decisions.md「产品形态」）：没有场外作业设备的租户，货交给承运方、承运方
  * 派送签收，凭的是交接单与签收单。交接、派送结果、有效交付三口各接设备口背后的同一条编排，录入人由系统按登录身份记下、所凭原件
- * 必填；建派送任务是原有的运营决定，交付条件没声明、任务没自动形成时由运营照工作范围建。格名就是载荷的键，不替租户填任何取值。
+ * 必填；交接一张单登一次，单上的货逐件进册；建派送任务是原有的运营决定，交付条件没声明、任务没自动形成时由运营照工作范围建。格名就是载荷的键，不替租户填任何取值。
  */
 
 export const manualHandoverEndpoint = '/transport-fulfillment-handover-manual-entries';
@@ -35,9 +37,16 @@ const has = (payload: Record<string, unknown>, key: string) => typeof payload[ke
 
 export const manualHandoverForm: GuidedFormDefinition = {
   fields: [
-    text('object', '货物', { hint: '交出去的那件货：包裹身份（运单详情里的包裹号）或集运单元' }),
-    text('scope', '交接范围', { autoIdPrefix: 'HOS', hint: '这次交接的批次或交接单范围；同一张交接单上的货写同一个' }),
-    text('version', '交接版本', { autoIdPrefix: 'HOV', hint: '每开一次表单起一个；网络断了重录同一笔要用同一个' }),
+    {
+      path: 'objects',
+      label: '货物',
+      kind: 'string-list',
+      required: true,
+      placeholder: '一行一个号，可以整列粘贴',
+      hint: '这张交接单上的货，一次写全。包裹号、运单号（整票货都算）、客户包裹号、面单上的承运单号、集运单元号与箱袋号都认；装在袋里的货写袋就行',
+    },
+    text('scope', '交接范围', { autoIdPrefix: 'HOS', hint: '这张交接单；单上的货共用这一个' }),
+    text('version', '交接版本', { autoIdPrefix: 'HOV', hint: '每开一次表单起一个；网络断了重录同一张单要用同一个' }),
     text('releasedBy', '交出方', { hint: '交货的一方：网点编码，或上一段承运方的参与方标识' }),
     text('receivedBy', '接收方', { hint: '接货的一方：承运方的参与方标识，或下一个网点编码' }),
     {
@@ -56,7 +65,7 @@ export const manualHandoverForm: GuidedFormDefinition = {
     text('rule', '交接规则', { hint: '按哪条交接规则判的：承运协议或交接作业规范的引用' }),
     text('basis', '依据', { required: false, hint: '拒收与待确认时必填：原因或缺口' }),
     at('judgedAt', '交接时间'),
-    text('segment', '实际履约段', { required: false, autoIdPrefix: 'SEG', hint: '这次交接把货送进哪一段；空着就不立段，承运方之后派送不了' }),
+    text('segment', '实际履约段', { required: false, autoIdPrefix: 'SEG', hint: '这次交接把货送进哪一段，单上的货都进这一段；空着就不立段，承运方之后派送不了' }),
     text('plannedSegment', '计划履约段', { required: false, hint: '路线规划里这一段的引用，可空' }),
     {
       path: 'segmentServiceAction',
@@ -156,12 +165,11 @@ export const manualDeliveryForm: GuidedFormDefinition = {
   ],
 };
 
+/** 整张单的答复；逐件的话在 handoverSheetWords。 */
 export const handoverOutcomeLabels: Record<string, string> = {
-  HANDOVER_REGISTERED: '交接已登记；已交接的货进了你填的那一段，由接收方承担控制',
-  EXISTING_VERSION: '这一版先前已经登过（交回的是既有那一版，没有覆盖）',
-  SOURCE_CONFLICT: '这个交接版本已经用过、内容不同；换一个交接版本再录',
-  SOURCE_NOT_ACCEPTED: '内容不完整或不成立（例如拒收没填依据，或交接时间晚于现在），没有受理',
-  HANDOVER_UNDECIDED: '暂时定不了，稍后用同一个交接版本原样再录一次即可',
+  ENTRIES_PROCESSED: '这张交接单处理完了',
+  [goodsNotRecognised]: '有的号对不上货，整张单都没有登记；改好再提交',
+  [goodsLookupUnavailable]: '没读到货号，什么都没有登记；稍后原样再提交一次',
 };
 
 export const dispatchTaskOutcomeLabels: Record<string, string> = {
@@ -246,11 +254,12 @@ export const manualTransportFactTargets: RegistrationTarget[] = [
   {
     id: 'handover',
     label: '交接',
-    title: '照交接单登记一次交接',
+    title: '照交接单登记整张单',
     endpoint: `POST ${manualHandoverEndpoint}`,
     form: manualHandoverForm,
-    snapshotHint: `与作业设备报交接同一份内容，另加 originalDocument（所凭原件，必填）。${entrant}`,
-    submit: post(manualHandoverEndpoint),
+    snapshotHint: `一张交接单登一次：表头填一遍，单上的货一起进同一段。${entrant}`,
+    submit: (snapshot) =>
+      submitHandoverSheet(snapshot, goodsNumberReaders, (sheet) => postMasterData<HandoverSheetResponseBody>(manualHandoverEndpoint, sheet)),
     outcomeLabels: handoverOutcomeLabels,
   },
   {

@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
 import { InstantInput } from './InstantInput';
 import { emptyRowFor, fieldValueOf, guidedFieldShown, suggestionsOf, type GuidedFieldSpec, type GuidedFormValues, type GuidedSelectOption } from './guided-forms';
@@ -15,11 +15,14 @@ export function GuidedFields({
   values,
   errors,
   onChange,
+  companion,
 }: {
   fields: readonly GuidedFieldSpec[];
   values: GuidedFormValues;
   errors: Record<string, string>;
   onChange: (path: string, next: unknown) => void;
+  /** 紧挨着某一格下面的东西（挑单据、核对这一格写着的值），按格名给；没有就不摆。 */
+  companion?: (path: string, value: unknown, onChange: (next: unknown) => void) => ReactNode;
 }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -42,6 +45,7 @@ export function GuidedFields({
               suggestions={suggestionsOf(field, values)}
               onChange={(next) => onChange(field.path, next)}
             />
+            {companion?.(field.path, fieldValueOf(field, values), (next) => onChange(field.path, next))}
           </div>
         ),
       )}
@@ -149,7 +153,8 @@ function ScalarField({
       ) : field.kind === 'string-list' || field.kind === 'json' ? (
         <Textarea
           id={id}
-          rows={field.kind === 'json' ? 3 : 2}
+          // 一行一项的格随写着的行数长高：粘进几十个号还只露两行，人看不见自己粘了什么。
+          rows={field.kind === 'json' ? 3 : Math.min(12, Math.max(2, text.split('\n').length))}
           className="font-mono type-body"
           value={text}
           placeholder={field.placeholder ?? '一行一项，或用逗号分隔'}

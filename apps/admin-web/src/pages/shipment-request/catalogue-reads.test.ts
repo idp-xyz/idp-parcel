@@ -13,6 +13,7 @@ import {
   listPostIntakeDispositionRequests,
   listPostIntakeManualItems,
   listShipmentRequestViews,
+  lookUpParcelNumbers,
 } from './api';
 import type { CatalogueConditions } from '../catalogue-query';
 
@@ -85,12 +86,14 @@ test('有界查找的请求一字不变', async () => {
   await findShipmentRequestViewsByDocumentNumber('P20261102000001');
   await findShipmentRequestViewsByIds(['SHR-1', 'SHR-2']);
   await findShipmentRequestView('SHR-1');
+  await lookUpParcelNumbers(['P 1', 'DPCL-1']);
   await findAcceptanceReviewCase('SHR-1');
   await findPostIntakeManualItemsOfParcel('DPCL-PARCEL1');
   deepEqual(urls, [
     '/shipment-request-views?documentNumber=P20261102000001',
     '/shipment-request-views?shipmentRequestIds=SHR-1,SHR-2',
     '/shipment-request-views?shipmentRequestId=SHR-1',
+    '/shipment-parcel-numbers?numbers=P%201,DPCL-1',
     '/acceptance-review-queue?shipmentRequestId=SHR-1',
     '/post-intake-disposition-manual-items?parcel=DPCL-PARCEL1',
   ]);

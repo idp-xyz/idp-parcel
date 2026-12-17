@@ -1114,6 +1114,29 @@ export function listShipmentRequestViews(
   return exchange<ViewsPageResponseBody>(catalogueRequestPath('/shipment-request-views', conditions, after), { method: 'GET' });
 }
 
+/**
+ * 一个号对上的一件包裹(parcelshipment ports.ParcelNumberMatch)。kind 说这个号是什么:PARCEL_ID 包裹号、SHIPMENT_REQUEST_ID 与
+ * DOCUMENT_NUMBER 代表整票货(每件各一条)、CUSTOMER_PARCEL_NUMBER / CHANNEL_PARCEL_NUMBER / PLATFORM_BOX_LABEL 是别人给的号,
+ * 只在给号的那一方里唯一,一个号可能对上几件。没对上的号不在答复里。
+ */
+export interface ParcelNumberMatch {
+  number: string;
+  kind: string;
+  parcel: string;
+  /** 这件包裹已经取消;没取消时整键缺席。 */
+  cancelled?: boolean;
+  shipmentRequestId: string;
+  documentNumber?: string;
+}
+
+/** 一次最多问几个号(shipmenthttp 的上限)。 */
+export const parcelNumbersPerRequest = 100;
+
+/** 照单据上抄来的号找包裹:逐字比,只在已受理的运单里找。 */
+export function lookUpParcelNumbers(numbers: readonly string[]): Promise<ApiResult<{ outcome: 'LISTED'; matches: ParcelNumberMatch[] }>> {
+  return exchange(`/shipment-parcel-numbers?numbers=${numbers.map(encodeURIComponent).join(',')}`, { method: 'GET' });
+}
+
 /** 按运单号(单据号)在可见范围里找运单:逐字比,没有是空列表(ADR-0355 决定十一「可按单据号检索」)。 */
 export function findShipmentRequestViewsByDocumentNumber(
   documentNumber: string,

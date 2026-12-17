@@ -14,7 +14,7 @@ import {
 } from './manual-transport-facts';
 
 const handover = {
-  object: 'SYN-PARCEL-1',
+  objects: 'SYN-PARCEL-1\nSYN-PARCEL-2，SYN-PARCEL-3',
   scope: 'HOS-1',
   version: 'HOV-1',
   releasedBy: 'SYN-NODE-SHA-HUB',
@@ -31,11 +31,11 @@ const handover = {
 };
 
 // Covers: transport-fulfillment「入口」手工登记交接——表单组装成设备口同一份内容加所凭原件；空着的可选格不进载荷。
-test('已交接的一笔组装成交接载荷', () => {
+test('已交接的一张单组装成交接载荷，货一行一件', () => {
   const built = buildGuidedPayload(manualHandoverForm, handover);
   equal(built.ok, true);
   if (!built.ok) return;
-  deepEqual(built.payload, handover);
+  deepEqual(built.payload, { ...handover, objects: ['SYN-PARCEL-1', 'SYN-PARCEL-2', 'SYN-PARCEL-3'] });
 });
 
 // Covers: 拒收要依据、声明段动作要带段——编排会答未受理的搭配，表单先拦。

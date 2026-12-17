@@ -139,6 +139,8 @@ export interface RegistrationPanelProps {
    * 没有就不摆。
    */
   formCompanion?: (values: GuidedFormValues, update: (patch: GuidedFormValues) => void) => ReactNode;
+  /** 摆在逐格表单某一格紧下面的东西，入参是格名、这一格的值与改它的口；改动算人的输入。没有就不摆。 */
+  fieldCompanion?: (path: string, value: unknown, onChange: (next: unknown) => void) => ReactNode;
   /** 每次点中列表行加一，用来把标识写进已经打开的表单。 */
   pickNonce?: number;
   submit: (snapshot: unknown) => Promise<ApiResult<RegistrationResponseBody>>;
@@ -194,6 +196,7 @@ export function RegistrationPanel(props: RegistrationPanelProps) {
             form={undefined}
             prefill={undefined}
             formCompanion={undefined}
+            fieldCompanion={undefined}
             onUnsavedChange={undefined}
             snapshotHint={props.snapshotFallback}
             stacked
@@ -223,6 +226,7 @@ function RegistrationForm({
   onUnsavedChange,
   onRegistered,
   formCompanion,
+  fieldCompanion,
   stacked = false,
 }: RegistrationPanelProps & {
   /** 与折叠的原文框上下叠放时由外层滚动，自己不占满、不另起滚动条。 */
@@ -331,6 +335,7 @@ function RegistrationForm({
                 fields={form.fields}
                 values={values}
                 errors={fieldErrors}
+                companion={fieldCompanion}
                 onChange={(path, next) => {
                   setTouched(true);
                   setValues((current) => guidedValuesAfterChange(form.fields, current, path, next));

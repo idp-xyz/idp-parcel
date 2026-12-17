@@ -10,6 +10,7 @@ import (
 
 type shipmentViewsWiring struct {
 	requestViews     shipmenthttp.ShipmentRequestViewsReader
+	parcelNumbers    shipmenthttp.ParcelNumbersReader
 	reviewQueue      shipmenthttp.AcceptanceReviewQueueReader
 	reviewJudgments  shipmenthttp.RecordedJudgmentsReader
 	dispositionQueue shipmenthttp.AuthorizedDispositionQueueReader
@@ -19,6 +20,7 @@ func init() {
 	registerEndpoints(endpointFeature[shipmentViewsWiring]{
 		lines: map[string]endpointLine{
 			"/shipment-request-views":       {method: http.MethodGet, face: operationsReadFace()},
+			"/shipment-parcel-numbers":      {method: http.MethodGet, probe: "/shipment-parcel-numbers?numbers=SYN-NUMBER-01", face: operationsReadFace()},
 			"/acceptance-review-queue":      {method: http.MethodGet, face: operationsReadFace()},
 			"/authorized-disposition-queue": {method: http.MethodGet, face: operationsReadFace()},
 		},
@@ -35,6 +37,7 @@ func init() {
 			}
 			return shipmentViewsWiring{
 				requestViews:    requestViews,
+				parcelNumbers:   requestViews,
 				reviewQueue:     requestViews,
 				reviewJudgments: reviewJudgments,
 				// 授权处置队列读口就是委托查阅适配器（ports.AuthorizedDispositionQueue 在其上补齐，同表同作用域纪律）。
@@ -45,6 +48,8 @@ func init() {
 			shipmentViewsIntake := channels.shipmentViews()
 			return []httpapi.BusinessEndpoint{
 				{Pattern: "/shipment-request-views", Handler: shipmenthttp.NewQueryShipmentRequestViewsEndpoint(shipmentViewsIntake, wiring.requestViews)},
+				// 按号码认包裹：照单据录货的页面用，与委托查阅同一份作用域，Intake 沿用同一变量。
+				{Pattern: "/shipment-parcel-numbers", Handler: shipmenthttp.NewQueryParcelNumbersEndpoint(shipmentViewsIntake, wiring.parcelNumbers)},
 				// 复核队列查阅（票 09）：委托查阅面的子集视图，Intake 沿用同一变量。
 				{Pattern: "/acceptance-review-queue", Handler: shipmenthttp.NewQueryAcceptanceReviewQueueEndpoint(shipmentViewsIntake, wiring.reviewQueue, wiring.reviewJudgments)},
 				// 授权处置队列查阅（票 sa-preacceptance-policy-view/04，ADR-0132 决定二）：同为委托查阅面的子集视图，

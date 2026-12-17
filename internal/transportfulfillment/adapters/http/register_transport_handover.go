@@ -221,14 +221,26 @@ func handoverGateReadingViewOf(reading domain.HandoverGateReading) *handoverGate
 }
 
 func writeHandoverOutcome(response http.ResponseWriter, result application.RegisterTransportHandoverResult) {
-	outcome := result.Outcome().String()
-	if outcome == "" {
+	if result.Outcome().String() == "" {
 		writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
 		return
 	}
 
+	// ADR-0022：状态码只报有没有新落一版。首登与更正都持久化了新版本用 201；重放、冲突、
+	// 未受理、未决都是形成了的答案（200）。交出门禁读数是阻断也照样 201：交接落册了，读数是记录里的一格，不是这一次
+	// 登记的答复（ADR-0213 决定四）。
+	status := http.StatusOK
+	if result.Outcome() == application.HandoverRegistered ||
+		result.Outcome() == application.HandoverCorrected {
+		status = http.StatusCreated
+	}
+	writeJSON(response, status, handoverResponseOf(result))
+}
+
+// handoverResponseOf 把一件货的交接结果译成封闭响应；单件口与整张交接单那一口的每一件都用这一份。
+func handoverResponseOf(result application.RegisterTransportHandoverResult) handoverResponse {
 	body := handoverResponse{
-		Outcome:                      outcome,
+		Outcome:                      result.Outcome().String(),
 		UndecidedReason:              result.UndecidedReason().String(),
 		ContinuationReference:        result.ContinuationReference(),
 		HandoffReference:             result.HandoverHandoffReference(),
@@ -252,14 +264,5 @@ func writeHandoverOutcome(response http.ResponseWriter, result application.Regis
 			body.GateReading = handoverGateReadingViewOf(reading)
 		}
 	}
-
-	// ADR-0022：状态码只报有没有新落一版。首登与更正都持久化了新版本用 201；重放、冲突、
-	// 未受理、未决都是形成了的答案（200）。交出门禁读数是阻断也照样 201：交接落册了，读数是记录里的一格，不是这一次
-	// 登记的答复（ADR-0213 决定四）。
-	status := http.StatusOK
-	if result.Outcome() == application.HandoverRegistered ||
-		result.Outcome() == application.HandoverCorrected {
-		status = http.StatusCreated
-	}
-	writeJSON(response, status, body)
+	return body
 }

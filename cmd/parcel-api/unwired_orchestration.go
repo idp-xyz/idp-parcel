@@ -728,6 +728,14 @@ func (unwiredRequestViews) ListVisibleByDocumentNumber(
 	return nil, errOrchestrationNotWired
 }
 
+func (unwiredRequestViews) LookUpParcelNumbers(
+	context.Context,
+	shipmentdomain.ShipmentReadScope,
+	[]string,
+) ([]shipmentports.ParcelNumberMatch, error) {
+	return nil, errOrchestrationNotWired
+}
+
 func (unwiredRequestViews) ListVisibleByIDs(
 	context.Context,
 	shipmentdomain.ShipmentReadScope,

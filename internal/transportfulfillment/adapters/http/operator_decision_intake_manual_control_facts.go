@@ -12,7 +12,7 @@ import (
 // 人工登记运输事实的运营决定面（dox/decisions.md「产品形态」）：运输全部外包的租户没有场外作业设备，货交给承运方、承运方派送
 // 签收，凭的是交接单与签收单。交接、派送结果、有效交付三口各接设备口后面的同一条编排，判断与结果一字不差；不同的只有两样——
 // 认证换成一种运营决定，录入人取出示的操作者、所凭原件必填，两格同笔记进留痕册。三口共用一种决定：照单据录承运方做了什么
-// 是同一种权力，拆成三格只多出三份授予，不多挡住任何人。
+// 是同一种权力，拆成三格只多出三份授予，不多挡住任何人。交接那一口按整张单收，见 manual_handover_sheet.go。
 
 const OperatorDecisionManualTransportFactEntry OperatorDecision = "MANUAL_TRANSPORT_FACT_ENTRY"
 
@@ -27,16 +27,10 @@ func NewManualControlFactIntake(intake *OperatorDecisionIntake) ManualControlFac
 }
 
 var (
-	_ HandoverRegistrationIntake = ManualControlFactIntake{}
+	_ ManualHandoverSheetIntake  = ManualControlFactIntake{}
 	_ DeliveryAttemptIntake      = ManualControlFactIntake{}
 	_ DeliveryRegistrationIntake = ManualControlFactIntake{}
 )
-
-// manualHandoverPayload 是交接首登的线格式加所凭原件。
-type manualHandoverPayload struct {
-	HandoverRegistrationPayload
-	OriginalDocument string `json:"originalDocument"`
-}
 
 // manualDeliveryAttemptPayload 是派送尝试的线格式加所凭原件。
 type manualDeliveryAttemptPayload struct {
@@ -70,24 +64,6 @@ func originalRequired(original string) error {
 		return fmt.Errorf("%w: originalDocument is required for a manual entry", ErrMalformedRequest)
 	}
 	return nil
-}
-
-// IntakeHandoverRegistration 译人工登记交接（`/transport-fulfillment-handover-manual-entries`）。
-func (manual ManualControlFactIntake) IntakeHandoverRegistration(ctx context.Context, request *http.Request) (application.RegisterTransportHandoverCommand, error) {
-	var payload manualHandoverPayload
-	operator, err := manual.entrant(ctx, request, &payload)
-	if err != nil {
-		return application.RegisterTransportHandoverCommand{}, err
-	}
-	if err := originalRequired(payload.OriginalDocument); err != nil {
-		return application.RegisterTransportHandoverCommand{}, err
-	}
-	command, err := payload.HandoverRegistrationPayload.Command(operator.Tenant)
-	if err != nil {
-		return application.RegisterTransportHandoverCommand{}, err
-	}
-	command.EnteredBy, command.Original = operator.Operator, payload.OriginalDocument
-	return command, nil
 }
 
 // IntakeDeliveryAttempt 译人工登记派送结果（`/transport-fulfillment-delivery-attempt-manual-entries`）。

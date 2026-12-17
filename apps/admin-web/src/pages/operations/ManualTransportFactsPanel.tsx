@@ -3,7 +3,6 @@ import { Input } from '@idpxyz/ui-primitives';
 import { MultiRegistrationPanel } from '../../components/registration';
 import type { GuidedFormSeed, GuidedFormValues } from '../../components/guided-form/guided-forms';
 import type { EntryLinkState } from '../../templates/use-entry-link';
-import { useSettledKeyword } from '../use-catalogue-cursor';
 import { listReferenceConfigurations } from '../party/api';
 import { useLoaded } from '../party/PublicationFormFields';
 import { deliveryMethodDirectory, latestReferenceOptionsIn } from '../party/reference-titles';
@@ -22,28 +21,11 @@ import {
   transportFulfillmentConditions,
   type OpenDeliveryTaskRecord,
 } from './records-api';
+import { HandoverGoodsTools } from './HandoverGoodsTools';
+import { usePickerRows, type PickerRows } from './use-picker-rows';
 
 const selectClass =
   'w-full rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-value text-idpxyz-text focus:outline-none focus:border-idpxyz-accent';
-
-type PickerRows<Row> = { kind: 'loading' } | { kind: 'rows'; rows: Row[] } | { kind: 'unavailable' };
-
-/** 按检索词读一册挑选行；读不到时只说读不到，表单照样能手填。 */
-function usePickerRows<Row>(read: (q: string) => Promise<Row[] | null>, keyword: string): PickerRows<Row> {
-  const settled = useSettledKeyword(keyword);
-  const [state, setState] = useState<PickerRows<Row>>({ kind: 'loading' });
-  useEffect(() => {
-    let live = true;
-    setState({ kind: 'loading' });
-    void read(settled.trim()).then((rows) => {
-      if (live) setState(rows === null ? { kind: 'unavailable' } : { kind: 'rows', rows });
-    });
-    return () => {
-      live = false;
-    };
-  }, [settled]);
-  return state;
-}
 
 function readOpenDeliveryTasks(q: string): Promise<OpenDeliveryTaskRecord[] | null> {
   return listTransportFulfillmentRecords(transportFulfillmentConditions('open-delivery-task', q === '' ? { pageSize: 50 } : { q, pageSize: 50 })).then(
@@ -140,7 +122,16 @@ export function ManualTransportFactsPanel({ entry }: { entry: EntryLinkState }) 
   const references = useLoaded(listReferenceConfigurations);
   const released = references?.kind === 'outcome' ? references.body : null;
   const targets = useMemo(
-    () => manualTransportFactTargetsWith(released ? latestReferenceOptionsIn(released, deliveryMethodDirectory) : null),
+    () =>
+      manualTransportFactTargetsWith(released ? latestReferenceOptionsIn(released, deliveryMethodDirectory) : null).map((target) =>
+        target.id === 'handover'
+          ? {
+              ...target,
+              fieldCompanion: (path: string, value: unknown, onChange: (next: unknown) => void) =>
+                path === 'objects' ? <HandoverGoodsTools value={value} onChange={onChange} /> : null,
+            }
+          : target,
+      ),
     [released],
   );
   const pick = (targetId: string, values: GuidedFormValues) =>
