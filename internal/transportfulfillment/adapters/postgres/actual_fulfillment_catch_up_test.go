@@ -179,8 +179,19 @@ func unformedEntry(t *testing.T, key ports.ActualFulfillmentUnformedKey, endedAt
 	return entry
 }
 
-// Covers: AT-TF-302 的库面一半、AT-TF-304 的按租户隔离（S，ADR-0231 决定六）——未形成册：立一条、再答刷新（首次答复时刻不动）；了结为已形成或不计费之后不上列；
-// 册上没有的了结什么也不写；已形成的再答未形成又回到列上。列表只列本租户未形成的、参与终点最早的在前。
+func notChargedAnswer(t *testing.T, key ports.ActualFulfillmentUnformedKey, endedAt time.Time) ports.ActualFulfillmentNotCharged {
+	t.Helper()
+	return ports.ActualFulfillmentNotCharged{
+		Key:        key,
+		Commission: deliveryValue(t, domain.NewTransportCommissionReference, "commission-1"),
+		Revision:   1,
+		EndedAt:    endedAt,
+		Agreement:  deliveryValue(t, domain.NewAgreementSnapshotReference, "agreement-1/v1"),
+	}
+}
+
+// Covers: AT-TF-302 的库面一半、AT-TF-304 的按租户隔离（S，ADR-0231 决定六）——未形成册：立一条、再答刷新（首次答复时刻不动）；了结为已形成或记为不计费之后不上列；
+// 册上没有的，了结为已形成什么也不写，不计费立一条、没有为什么未形成；已形成的再答未形成又回到列上。列表只列本租户未形成的、参与终点最早的在前。
 func TestTheUnformedRegisterTracksAndListsOnlyWhatIsStillUnformed(t *testing.T) {
 	pool := pgtest.Pool(t)
 	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
@@ -232,14 +243,21 @@ func TestTheUnformedRegisterTracksAndListsOnlyWhatIsStillUnformed(t *testing.T) 
 		if err := register.SettleFormed(txCtx, settled, occurrence, at.Add(2*time.Hour)); err != nil {
 			return err
 		}
-		return register.SettleNotCharged(txCtx, unformedKey(t, "tenant-1", "SEG-C", "parcel-never"),
-			deliveryValue(t, domain.NewAgreementSnapshotReference, "agreement-1/v1"), at)
+		if err := register.SettleFormed(txCtx, unformedKey(t, "tenant-1", "SEG-C", "parcel-never"), occurrence, at); err != nil {
+			return err
+		}
+		return register.RecordNotCharged(txCtx, notChargedAnswer(t, unformedKey(t, "tenant-1", "SEG-C", "parcel-free"), ended), at)
 	})
 	if row, _, _ := register.FindByKey(ctx, settled); row.State != ports.ActualFulfillmentUnformedFormed || row.Occurrence != occurrence {
 		t.Fatalf("了结为已形成 = %+v", row)
 	}
 	if _, found, _ := register.FindByKey(ctx, unformedKey(t, "tenant-1", "SEG-C", "parcel-never")); found {
 		t.Fatal("册上没有的那一件被了结出了一行")
+	}
+	free, found, err := register.FindByKey(ctx, unformedKey(t, "tenant-1", "SEG-C", "parcel-free"))
+	if err != nil || !found || free.State != ports.ActualFulfillmentUnformedNotCharged || free.NotChargedBy != "agreement-1/v1" ||
+		free.Entry.Reason != ports.ActualFulfillmentUnformedReasonInvalid || free.Entry.Revision != 1 || !free.Entry.EndedAt.Equal(ended) {
+		t.Fatalf("第一次就答的不计费 = %+v %v %v", free, found, err)
 	}
 
 	listed, err := rowsOf(register.ListActualFulfillmentUnformed(ctx, early.TenantID, 50, firstPage(t, ports.ActualFulfillmentUnformedPages)))
@@ -252,6 +270,14 @@ func TestTheUnformedRegisterTracksAndListsOnlyWhatIsStillUnformed(t *testing.T) 
 	})
 	if row, _, _ := register.FindByKey(ctx, settled); row.State != ports.ActualFulfillmentUnformed || row.Occurrence != (ports.ChargeOccurrenceKey{}) {
 		t.Fatalf("已形成之后再答未形成 = %+v", row)
+	}
+
+	within(func(txCtx context.Context) error {
+		return register.RecordNotCharged(txCtx, notChargedAnswer(t, settled, ended), at.Add(4*time.Hour))
+	})
+	if row, _, _ := register.FindByKey(ctx, settled); row.State != ports.ActualFulfillmentUnformedNotCharged || row.NotChargedBy != "agreement-1/v1" ||
+		row.Entry.Reason != ports.UnformedAgreementTerminated || !row.FirstAnsweredAt.Equal(at) {
+		t.Fatalf("未形成之后改答不计费 = %+v, want 为什么未形成过照留", row)
 	}
 }
 
@@ -273,10 +299,8 @@ func TestTheUnformedRegisterRefusesWhatItCannotHold(t *testing.T) {
 		"RecordUnformed": func() error {
 			return register.RecordUnformed(t.Context(), unformedEntry(t, key, at, ports.UnformedNotConfigured), at)
 		},
-		"SettleFormed": func() error { return register.SettleFormed(t.Context(), key, ports.ChargeOccurrenceKey{}, at) },
-		"SettleNotCharged": func() error {
-			return register.SettleNotCharged(t.Context(), key, deliveryValue(t, domain.NewAgreementSnapshotReference, "agreement-1/v1"), at)
-		},
+		"SettleFormed":     func() error { return register.SettleFormed(t.Context(), key, ports.ChargeOccurrenceKey{}, at) },
+		"RecordNotCharged": func() error { return register.RecordNotCharged(t.Context(), notChargedAnswer(t, key, at), at) },
 		"SettleInvalidatedByDecision": func() error {
 			return register.SettleInvalidatedByDecision(t.Context(), key, ports.ChargeOccurrenceKey{}, at)
 		},

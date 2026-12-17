@@ -31,6 +31,20 @@ import (
 // publishTrunkVersion 经 PC 发布册发一版干线协议：label 那一版自 startsAt 起生效，charged 为真时声明实际履约按件计，否则不声明任何条件。
 func publishTrunkVersion(t *testing.T, db *bentopg.DB, label string, startsAt time.Time, charged bool) {
 	t.Helper()
+	if !charged {
+		publishTrunkVersionWith(t, db, label, startsAt)
+		return
+	}
+	perPiece, err := pcdomain.NewChargedOccurrenceCondition(pcdomain.ActualFulfillmentChargeReason, pcdomain.PerPieceQuantity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publishTrunkVersionWith(t, db, label, startsAt, perPiece)
+}
+
+// publishTrunkVersionWith 照 publishTrunkVersion 发一版，收费条件由调用方逐条给；一条不给就是没声明。
+func publishTrunkVersionWith(t *testing.T, db *bentopg.DB, label string, startsAt time.Time, declared ...pcdomain.ChargeOccurrenceCondition) {
+	t.Helper()
 	approvedAt := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 	interval, err := pcdomain.NewEffectiveInterval(startsAt, time.Time{})
 	if err != nil {
@@ -67,12 +81,8 @@ func publishTrunkVersion(t *testing.T, db *bentopg.DB, label string, startsAt ti
 	if err != nil {
 		t.Fatal(err)
 	}
-	if charged {
-		perPiece, err := pcdomain.NewChargedOccurrenceCondition(pcdomain.ActualFulfillmentChargeReason, pcdomain.PerPieceQuantity)
-		if err != nil {
-			t.Fatal(err)
-		}
-		conditions, err := pcdomain.NewChargeOccurrenceConditions(perPiece)
+	if len(declared) > 0 {
+		conditions, err := pcdomain.NewChargeOccurrenceConditions(declared...)
 		if err != nil {
 			t.Fatal(err)
 		}

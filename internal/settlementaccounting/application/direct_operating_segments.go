@@ -8,22 +8,32 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// 成本不全：网络服务包裹走过的某几段还到不了成本。三种按财务要去哪里补分开，读口连同点名的段一起交出。
+// 成本不全：网络服务包裹走过的某几段，这一件的成本还到不了。按要谁去做什么分开，读口连同点名的段一起交出。看的是这一件，不是整段：
+// 同一段上别的货还没走完，不耽误这一件算毛利。
 const (
 	// DirectReasonSegmentUncommissioned：有一段既没采用运输委托、也没声明本公司自营，说不出那一段的成本从哪里来。没采用的段不会有
 	// 发生项，也就不会有预期成本；声明了自营的段本就没有供应商成本，直接毛利不含租户自营作业的成本，所以它不落在这一格。
 	DirectReasonSegmentUncommissioned DirectOperatingReason = "SEGMENT_UNCOMMISSIONED"
-	// DirectReasonSegmentOpen：有一段采用了委托或声明了自营、还没关段。自营的段照样要关：关段才说得清这一段走完了。
+	// DirectReasonSegmentNotLeft：有一段这一件进去了还没离段。包裹都终局了它还在段上，是那一次交接或离段漏登了；离了段才知道运费怎么算。
+	DirectReasonSegmentNotLeft DirectOperatingReason = "SEGMENT_NOT_LEFT"
+	// DirectReasonSegmentOpen：有一段采用了委托，这一件离了段，系统却不会自己去算它的运费（明确终止离段的就是这样），段也没关。关段是
+	// 「这一段没有别的费用要登了」的那一句，关了才算到齐。
 	DirectReasonSegmentOpen DirectOperatingReason = "SEGMENT_OPEN"
-	// DirectReasonSegmentCostUnformed：有一段关了段，这一件的实际履约发生项在未形成册上还挂着（协议声明不计费的不算）。
+	// DirectReasonSegmentCostUnformed：有一段这一件离了段，它的实际履约发生项在未形成册上还挂着（协议声明不计费的不算）。
 	DirectReasonSegmentCostUnformed DirectOperatingReason = "SEGMENT_COST_UNFORMED"
+	// DirectReasonSegmentCostPending：有一段这一件刚离段，运费还在算。算出来的那一笔会带起重算，不用人做什么；当成到齐就会在那一会儿
+	// 把毛利算高。
+	DirectReasonSegmentCostPending DirectOperatingReason = "SEGMENT_COST_PENDING"
 )
 
-// segmentReasonOrder 是同一件上几段各缺不同一样时，整件答哪一个原因：先补委托，再关段，最后补发生项。点名的段照样全列。
+// segmentReasonOrder 是同一件上几段各缺不同一样时，整件答哪一个原因：要人做的在前，按做的先后排——补委托、补离段、关段、补发生项；
+// 等系统算完的在最后。点名的段照样全列。
 var segmentReasonOrder = []DirectOperatingReason{
 	DirectReasonSegmentUncommissioned,
+	DirectReasonSegmentNotLeft,
 	DirectReasonSegmentOpen,
 	DirectReasonSegmentCostUnformed,
+	DirectReasonSegmentCostPending,
 }
 
 // WithSegments 装上按包裹读它走过的各段的读口。生产装配必须装上；不装，网络服务包裹只认得已有发生项的段，没采用委托的段
@@ -72,14 +82,21 @@ func (handler *DeriveDirectOperatingResultsHandler) segmentCoverageOf(
 	return coverage, nil
 }
 
+// segmentReason 答这一件在这一段上缺哪一样，不缺答空。自营的段离了就算：没有供应商成本要等，也就不用等关段。
 func segmentReason(segment ports.ParcelSegment) DirectOperatingReason {
 	switch {
 	case !segment.Commissioned && !segment.SelfPerformed:
 		return DirectReasonSegmentUncommissioned
-	case !segment.Closed:
-		return DirectReasonSegmentOpen
+	case segment.NotLeft:
+		return DirectReasonSegmentNotLeft
+	case segment.SelfPerformed:
+		return ""
 	case segment.CostUnformed:
 		return DirectReasonSegmentCostUnformed
+	case segment.CostPending:
+		return DirectReasonSegmentCostPending
+	case segment.CostNotAsked && !segment.Closed:
+		return DirectReasonSegmentOpen
 	default:
 		return ""
 	}

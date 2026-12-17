@@ -163,14 +163,20 @@ type ParcelDirectFactsView interface {
 	CustomerAmounts(ctx context.Context, tenant domain.TenantID, parcel domain.ParcelReference, confirmed bool) ([]DirectAmount, error)
 }
 
-// ParcelSegment 是一件网络服务包裹走过的一个实际履约段（经集运单元走的也算）在采购成本上走到哪一步：采用了委托没有、声明了
-// 本公司自营没有、关段了没有、关段之后这一件的实际履约发生项是不是还挂着「未形成」。自营的段没有供应商成本，直接毛利本就不含它。
+// ParcelSegment 是一件网络服务包裹走过的一个实际履约段（经集运单元走的也算）在采购成本上走到哪一步。Commissioned、SelfPerformed 与
+// Closed 是段上的：采用了委托没有、声明了本公司自营没有（自营的段没有供应商成本，直接毛利本就不含它）、关段了没有。
+//
+// 其余四格是这一件的，每一格为真都说缺一样：NotLeft 还没离段；CostUnformed 离了段，发生项在未形成册上还挂着；CostPending 离了段，运费
+// 还没算出来；CostNotAsked 离了段，系统不会自己去算它的运费。哪一种怎么补见 application 的 segmentReason。
 type ParcelSegment struct {
 	Segment       string
 	Commissioned  bool
 	SelfPerformed bool
 	Closed        bool
+	NotLeft       bool
 	CostUnformed  bool
+	CostPending   bool
+	CostNotAsked  bool
 }
 
 // ParcelSegmentsView 按包裹读它走过的各段（集运单元按进段那一刻装着哪几件展开），并按段把走过它的包裹找回来。

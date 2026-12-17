@@ -118,6 +118,9 @@ func (assigner transactionalLoadAssigner) Form(
 type transactionalParticipationEnder struct {
 	transactor bentoapp.Transactor
 	inner      *tfapp.EndFulfillmentParticipationHandler
+	// rederive 在终止成立的同一笔里记下按段重算直接成本毛利（segmentRederiveRequester）。交接与交付结束的参与由派发进程形成实际履约
+	// 发生项那一拍记；明确终止的不形成发生项，没有那一拍。
+	rederive segmentRederiveRequester
 }
 
 var _ tfhttp.ParticipationEnder = transactionalParticipationEnder{}
@@ -133,6 +136,9 @@ func (ender transactionalParticipationEnder) End(
 			return handleErr
 		}
 		result = handled
+		if handled.Outcome() == tfapp.ParticipationEndedNow {
+			return requestSegmentRederive(txCtx, ender.rederive, command.TenantID, command.Segment)
+		}
 		return nil
 	})
 	if err != nil {
@@ -220,6 +226,7 @@ func buildSegmentOperations(db *bentopg.DB) (segmentOperations, error) {
 		},
 		enderOf: transactionalParticipationEnder{
 			transactor: transactor,
+			rederive:   rederive,
 			inner: tfapp.NewEndFulfillmentParticipationHandler(tfapp.EndFulfillmentParticipationDeps{
 				Segments:   segments,
 				Judgments:  judgments,

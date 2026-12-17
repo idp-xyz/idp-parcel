@@ -39,8 +39,8 @@ func NewParcelSegments(standings SegmentStandingSource, holders HolderUnitSource
 	return &ParcelSegments{standings: standings, holders: holders, units: units}, nil
 }
 
-// SegmentsOfParcel 按段号升序交回这件包裹走过的各段。同一段里经几个对象走过的，关段、采用与自营声明是段上的、各行一样；未形成任一个
-// 对象还挂着就算挂着。
+// SegmentsOfParcel 按段号升序交回这件包裹走过的各段。同一段里经几个对象走过的，关段、采用与自营声明是段上的、各行一样；离段与运费
+// 的答复任一个对象缺一样就算缺。
 func (view *ParcelSegments) SegmentsOfParcel(
 	ctx context.Context,
 	tenant sadomain.TenantID,
@@ -78,7 +78,10 @@ func (view *ParcelSegments) SegmentsOfParcel(
 			bySegment[standing.Segment] = segment
 			order = append(order, standing.Segment)
 		}
-		segment.CostUnformed = segment.CostUnformed || standing.CostUnformed
+		segment.NotLeft = segment.NotLeft || !standing.Left
+		segment.CostUnformed = segment.CostUnformed || standing.CostAnswer == tfports.SegmentCostUnformed
+		segment.CostPending = segment.CostPending || standing.CostAnswer == tfports.SegmentCostPending
+		segment.CostNotAsked = segment.CostNotAsked || standing.CostAnswer == tfports.SegmentCostNotAsked
 	}
 	slices.Sort(order)
 	segments := make([]saports.ParcelSegment, 0, len(order))
@@ -88,7 +91,7 @@ func (view *ParcelSegments) SegmentsOfParcel(
 	return segments, nil
 }
 
-// ParcelsOfSegment 按包裹标识升序交回走过这一段的包裹：是集运单元的按它进段那一刻装着哪几件展开，其余就是包裹。
+// ParcelsOfSegment 按包裹标识升序交回进过这一段的包裹，含参与此后被更正掉的：是集运单元的按它进段那一刻装着哪几件展开，其余就是包裹。
 func (view *ParcelSegments) ParcelsOfSegment(
 	ctx context.Context,
 	tenant sadomain.TenantID,

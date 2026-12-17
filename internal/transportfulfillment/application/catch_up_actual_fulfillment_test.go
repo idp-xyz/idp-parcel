@@ -16,7 +16,7 @@ import (
 // 本文件证实际履约补形成与实际履约未形成册（ADR-0231 决定一、二、五、六）：采用与换版的门铃把段上已结束的参与逐件交回自动形成的同一个
 // 后半；登记答「这一次不形成」时立或刷新册上一条，形成或认出已被盖住时了结。登记用例接的是真用例（替身只在它的读口与册上）。证据只记 S。
 
-// unformedRegisterDouble 照真册的写法：RecordUnformed 立或刷新，两种了结只改册上已有的那一条。
+// unformedRegisterDouble 照真册的写法：RecordUnformed 与 RecordNotCharged 立或改，两种了结只改册上已有的那一条。
 type unformedRegisterDouble struct {
 	records  map[ports.ActualFulfillmentUnformedKey]ports.ActualFulfillmentUnformedRecord
 	writeErr error
@@ -51,14 +51,17 @@ func (double *unformedRegisterDouble) SettleFormed(_ context.Context, key ports.
 	return nil
 }
 
-func (double *unformedRegisterDouble) SettleNotCharged(_ context.Context, key ports.ActualFulfillmentUnformedKey, agreement domain.AgreementSnapshotReference, at time.Time) error {
+func (double *unformedRegisterDouble) RecordNotCharged(_ context.Context, answer ports.ActualFulfillmentNotCharged, at time.Time) error {
 	if double.writeErr != nil {
 		return double.writeErr
 	}
-	if record, existed := double.records[key]; existed {
-		record.State, record.NotChargedBy, record.Occurrence, record.SettledAt = ports.ActualFulfillmentUnformedNotCharged, agreement.String(), ports.ChargeOccurrenceKey{}, at
-		double.records[key] = record
+	record, existed := double.records[answer.Key]
+	if !existed {
+		record.FirstAnsweredAt, record.LastAnsweredAt = at, at
 	}
+	record.Entry.Key, record.Entry.Commission, record.Entry.Revision, record.Entry.EndedAt = answer.Key, answer.Commission, answer.Revision, answer.EndedAt
+	record.State, record.NotChargedBy, record.Occurrence, record.SettledAt = ports.ActualFulfillmentUnformedNotCharged, answer.Agreement.String(), ports.ChargeOccurrenceKey{}, at
+	double.records[answer.Key] = record
 	return nil
 }
 
@@ -257,8 +260,10 @@ func TestClosedVersionsAreTracedAndAlreadyCoveredParticipationsAreNot(t *testing
 		rig, occurrences := catchUpRig(t, adoptedCommission(t), participationRow(t, trunkParcel, true))
 		occurrences.agreements.check.ChargeConditions = declaredConditions(t, declaredCondition{domain.ActualFulfillmentOccurrence, false, 0})
 		rig.onAdoption(t)
-		if _, found := rig.unformed.entry(t, trunkParcel); found {
-			t.Fatal("从没进过册的不计费进了册")
+		if entry, found := rig.unformed.entry(t, trunkParcel); !found || entry.State != ports.ActualFulfillmentUnformedNotCharged ||
+			entry.NotChargedBy != trunkSnapshot || entry.Entry.Reason != ports.ActualFulfillmentUnformedReasonInvalid ||
+			entry.Entry.Commission.String() != bkCommission || entry.Entry.Revision != 1 || entry.Entry.EndedAt.IsZero() {
+			t.Fatalf("第一次就答的不计费 = %+v %v", entry, found)
 		}
 		occurrences.agreements.check = ports.SupplierAgreementCheck{Standing: ports.SupplierAgreementTerminated}
 		rig.onAdoption(t)

@@ -9,7 +9,7 @@ import (
 )
 
 // 实际履约未形成册的存取口（ADR-0231 决定六）。补形成那一处答「这一次不形成」时立或刷新一条，之后形成了或认出已被盖住时了结为已形成，
-// 那一版改说不计费时了结为不计费，那一件的发生项是运营决定失效的那一版时了结为运营决定失效（ADR-0232 决定五）；写它的只有补形成那一处（自动形成与采用、换版之后的补形成共用的那一个后半），读它的是查阅页。
+// 那一版协议说不计费时记为不计费（第一次就这样答也立一条：结算要分得出「协议说不收」与「还没算出来」），那一件的发生项是运营决定失效的那一版时了结为运营决定失效（ADR-0232 决定五）；写它的只有补形成那一处（自动形成与采用、换版之后的补形成共用的那一个后半），读它的是查阅页与按件成本口（SegmentCostStanding）。
 
 // ErrActualFulfillmentUnformedWriteRefused 是册的写口给出的确定性拒绝：没有环境事务、库上的约束不让写。原样重来一万次都一样，调用方
 // 不该把它当成「册此刻读写不动」去重投；别的写入失败不带它。
@@ -66,7 +66,7 @@ const (
 	ActualFulfillmentUnformed
 	// ActualFulfillmentUnformedFormed：之后某一次形成了，或认出已有一项仍有效的发生项盖住它。
 	ActualFulfillmentUnformedFormed
-	// ActualFulfillmentUnformedNotCharged：之后某一次作答的那一版协议明说不计费。
+	// ActualFulfillmentUnformedNotCharged：最近一次作答的那一版协议明说不计费。从没答过未形成的那一条 Reason 为零值。
 	ActualFulfillmentUnformedNotCharged
 	// ActualFulfillmentUnformedInvalidatedByDecision：那一件的发生项链头是运营决定失效的那一版，自动形成不把它长回来（ADR-0232 决定五）。
 	// 不是已形成——没有一项仍有效的发生项盖住它；也不是待补的缺口——运营已判过它不成立，不该叫租户去发协议、给委托换版。
@@ -101,6 +101,15 @@ type ActualFulfillmentUnformedEntry struct {
 	Defect     string
 }
 
+// ActualFulfillmentNotCharged 是一次「协议明说这种事实不计费」的答复：在哪份委托下按第几版答的、参与哪一刻结束、作答的那一版协议快照。
+type ActualFulfillmentNotCharged struct {
+	Key        ActualFulfillmentUnformedKey
+	Commission domain.TransportCommissionReference
+	Revision   int
+	EndedAt    time.Time
+	Agreement  domain.AgreementSnapshotReference
+}
+
 // ActualFulfillmentUnformedRecord 是册上一条。时刻都是答复那一刻的登记时刻（派发时钟），只有 EndedAt 是业务时间。
 type ActualFulfillmentUnformedRecord struct {
 	Entry           ActualFulfillmentUnformedEntry
@@ -121,12 +130,12 @@ type ActualFulfillmentUnformedRecord struct {
 //
 //   - RecordUnformed：立一条，或把任一状态的那一条刷新为未形成，各格取这一次；首次答复时刻只在立的那一刻写。已形成的也刷新：调用方
 //     只在确认没有一项仍有效的发生项盖住它之后才记未形成，盖住它的那一项此后失效了，它就又是未形成的。
-//   - SettleFormed：把一条改成已形成；册上没有这一件就什么也不写——册只记未形成过的那几件，顺利形成的不进册。
-//   - SettleNotCharged：同上，改成不计费。
+//   - RecordNotCharged：立一条不计费，或把任一状态的那一条改成不计费，记下作答的那一版协议；原来为什么未形成照留。
+//   - SettleFormed：把一条改成已形成；册上没有这一件就什么也不写——顺利形成的有发生项在册，不必再进这本。
 //   - SettleInvalidatedByDecision：同上，改成运营决定失效，记下那一版失效版本。
 type ActualFulfillmentUnformedRegister interface {
 	RecordUnformed(ctx context.Context, entry ActualFulfillmentUnformedEntry, answeredAt time.Time) error
+	RecordNotCharged(ctx context.Context, answer ActualFulfillmentNotCharged, answeredAt time.Time) error
 	SettleFormed(ctx context.Context, key ActualFulfillmentUnformedKey, occurrence ChargeOccurrenceKey, at time.Time) error
-	SettleNotCharged(ctx context.Context, key ActualFulfillmentUnformedKey, agreement domain.AgreementSnapshotReference, at time.Time) error
 	SettleInvalidatedByDecision(ctx context.Context, key ActualFulfillmentUnformedKey, invalidated ChargeOccurrenceKey, at time.Time) error
 }

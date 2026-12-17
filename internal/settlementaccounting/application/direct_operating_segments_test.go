@@ -22,8 +22,8 @@ func (double parcelSegmentsDouble) ParcelsOfSegment(context.Context, domain.Tena
 	return nil, nil
 }
 
-// Covers: dox/contexts/settlement-accounting.md「规则」直接成本那一条——几段各缺不同一样时，整件的原因先说没采用委托、再说没关段、
-// 最后说发生项没形成，点名的段全列；面单渠道的包裹不读段。
+// Covers: dox/contexts/settlement-accounting.md「规则」直接成本那一条——几段各缺不同一样时，整件的原因先说要人做的、等系统算完的在最后，
+// 点名的段全列；段没关但这一件离了段、运费有了答复，不算缺；面单渠道的包裹不读段。
 func TestSegmentGapsNameEverySegmentAndLeadWithTheEarliestFix(t *testing.T) {
 	tenant := directTenant(t)
 	network := directParcel(t, "parcel-network")
@@ -39,17 +39,22 @@ func TestSegmentGapsNameEverySegmentAndLeadWithTheEarliestFix(t *testing.T) {
 	handler, results, dispositions := directHandler(t, facts, true, false)
 	handler.WithSegments(parcelSegmentsDouble{segments: []ports.ParcelSegment{
 		{Segment: "SEG-A", Commissioned: true, Closed: true, CostUnformed: true},
-		{Segment: "SEG-B", Commissioned: true},
-		{Segment: "SEG-C"},
-		{Segment: "SEG-D", Commissioned: true, Closed: true},
+		{Segment: "SEG-B", Commissioned: true, CostNotAsked: true},
+		{Segment: "SEG-C", NotLeft: true},
+		{Segment: "SEG-D", Commissioned: true},
+		{Segment: "SEG-E", Commissioned: true, Closed: true, CostPending: true},
+		{Segment: "SEG-F", Commissioned: true, NotLeft: true, CostNotAsked: true},
+		{Segment: "SEG-G", Commissioned: true, Closed: true, CostNotAsked: true},
 	}})
 	if err := handler.AfterParcel(context.Background(), tenant, network); err != nil {
 		t.Fatal(err)
 	}
 	want := []ports.SegmentGap{
 		{Segment: "SEG-C", Reason: "SEGMENT_UNCOMMISSIONED"},
+		{Segment: "SEG-F", Reason: "SEGMENT_NOT_LEFT"},
 		{Segment: "SEG-B", Reason: "SEGMENT_OPEN"},
 		{Segment: "SEG-A", Reason: "SEGMENT_COST_UNFORMED"},
+		{Segment: "SEG-E", Reason: "SEGMENT_COST_PENDING"},
 	}
 	if dispositions.saved != application.DirectOperatingIncompleteCost.String() ||
 		dispositions.reasons[domain.EstimatedBasis] != "SEGMENT_UNCOMMISSIONED" || !reflect.DeepEqual(dispositions.segments, want) {
@@ -66,9 +71,9 @@ func TestSegmentGapsNameEverySegmentAndLeadWithTheEarliestFix(t *testing.T) {
 	}
 }
 
-// 声明了本公司自营的段有了说法，不答没采用委托；它照样要关段，没关答没关段。自营且已关的段与采用了委托、已关、发生项已形成的段
-// 一起走过的网络服务包裹出毛利。
-func TestASelfPerformedSegmentIsCoveredButStillNeedsClosing(t *testing.T) {
+// 声明了本公司自营的段有了说法，不答没采用委托；这一件还在段上答没离段，离了就算，不等关段，也不看运费有没有答复——自营没有供应商成本。
+// 它与采用了委托、运费有了答复的段一起走过的网络服务包裹出毛利。
+func TestASelfPerformedSegmentCountsOnceTheParcelHasLeftIt(t *testing.T) {
 	tenant := directTenant(t)
 	network := directParcel(t, "parcel-network")
 	facts := ports.ParcelDirectFacts{
@@ -77,29 +82,29 @@ func TestASelfPerformedSegmentIsCoveredButStillNeedsClosing(t *testing.T) {
 		Estimates:     []ports.DirectAmount{{Source: "charge-1", Currency: "CNY", AmountMinor: 6900}},
 		ExpectedCosts: []ports.DirectAmount{{Source: "cost-1", Currency: "CNY", AmountMinor: 2475}},
 	}
-	open, results, dispositions := directHandler(t, &directFacts{byParcel: map[string]ports.ParcelDirectFacts{network.String(): facts}}, true, false)
-	open.WithSegments(parcelSegmentsDouble{segments: []ports.ParcelSegment{
-		{Segment: "SEG-PICKUP", SelfPerformed: true},
-		{Segment: "SEG-TRUNK", Commissioned: true, Closed: true},
+	aboard, results, dispositions := directHandler(t, &directFacts{byParcel: map[string]ports.ParcelDirectFacts{network.String(): facts}}, true, false)
+	aboard.WithSegments(parcelSegmentsDouble{segments: []ports.ParcelSegment{
+		{Segment: "SEG-PICKUP", SelfPerformed: true, NotLeft: true},
+		{Segment: "SEG-TRUNK", Commissioned: true},
 	}})
-	if err := open.AfterParcel(context.Background(), tenant, network); err != nil {
+	if err := aboard.AfterParcel(context.Background(), tenant, network); err != nil {
 		t.Fatal(err)
 	}
-	want := []ports.SegmentGap{{Segment: "SEG-PICKUP", Reason: "SEGMENT_OPEN"}}
-	if dispositions.reasons[domain.EstimatedBasis] != "SEGMENT_OPEN" || !reflect.DeepEqual(dispositions.segments, want) || results.saves != 0 {
-		t.Fatalf("自营未关段 = %s %+v，saves=%d", dispositions.reasons[domain.EstimatedBasis], dispositions.segments, results.saves)
+	want := []ports.SegmentGap{{Segment: "SEG-PICKUP", Reason: "SEGMENT_NOT_LEFT"}}
+	if dispositions.reasons[domain.EstimatedBasis] != "SEGMENT_NOT_LEFT" || !reflect.DeepEqual(dispositions.segments, want) || results.saves != 0 {
+		t.Fatalf("还在自营段上 = %s %+v，saves=%d", dispositions.reasons[domain.EstimatedBasis], dispositions.segments, results.saves)
 	}
 
-	closed, results, _ := directHandler(t, &directFacts{byParcel: map[string]ports.ParcelDirectFacts{network.String(): facts}}, true, false)
-	closed.WithSegments(parcelSegmentsDouble{segments: []ports.ParcelSegment{
-		{Segment: "SEG-PICKUP", SelfPerformed: true, Closed: true},
-		{Segment: "SEG-TRUNK", Commissioned: true, Closed: true},
+	left, results, _ := directHandler(t, &directFacts{byParcel: map[string]ports.ParcelDirectFacts{network.String(): facts}}, true, false)
+	left.WithSegments(parcelSegmentsDouble{segments: []ports.ParcelSegment{
+		{Segment: "SEG-PICKUP", SelfPerformed: true, CostNotAsked: true, CostUnformed: true},
+		{Segment: "SEG-TRUNK", Commissioned: true},
 	}})
-	if err := closed.AfterParcel(context.Background(), tenant, network); err != nil {
+	if err := left.AfterParcel(context.Background(), tenant, network); err != nil {
 		t.Fatal(err)
 	}
 	if results.saves != 1 {
-		t.Fatalf("自营已关段与已采用已关段一起走过时应出毛利，saves=%d", results.saves)
+		t.Fatalf("离了自营段、干线运费有了答复，应出毛利，saves=%d", results.saves)
 	}
 }
 
@@ -115,8 +120,8 @@ func TestAParcelWalkedOnlyOnSelfPerformedSegmentsHasItsCustomerSideAsMargin(t *t
 	}
 	selfRun, results, dispositions := directHandler(t, &directFacts{byParcel: map[string]ports.ParcelDirectFacts{network.String(): facts}}, true, true)
 	selfRun.WithSegments(parcelSegmentsDouble{segments: []ports.ParcelSegment{
-		{Segment: "SEG-PICKUP", SelfPerformed: true, Closed: true},
-		{Segment: "SEG-LAST-MILE", SelfPerformed: true, Closed: true},
+		{Segment: "SEG-PICKUP", SelfPerformed: true},
+		{Segment: "SEG-LAST-MILE", SelfPerformed: true},
 	}})
 	if err := selfRun.AfterParcel(context.Background(), tenant, network); err != nil {
 		t.Fatal(err)
@@ -132,8 +137,8 @@ func TestAParcelWalkedOnlyOnSelfPerformedSegmentsHasItsCustomerSideAsMargin(t *t
 
 	mixed, results, dispositions := directHandler(t, &directFacts{byParcel: map[string]ports.ParcelDirectFacts{network.String(): facts}}, true, false)
 	mixed.WithSegments(parcelSegmentsDouble{segments: []ports.ParcelSegment{
-		{Segment: "SEG-PICKUP", SelfPerformed: true, Closed: true},
-		{Segment: "SEG-TRUNK", Commissioned: true, Closed: true},
+		{Segment: "SEG-PICKUP", SelfPerformed: true},
+		{Segment: "SEG-TRUNK", Commissioned: true},
 	}})
 	if err := mixed.AfterParcel(context.Background(), tenant, network); err != nil {
 		t.Fatal(err)

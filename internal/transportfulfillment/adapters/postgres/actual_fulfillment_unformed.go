@@ -16,7 +16,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
-// ActualFulfillmentUnformeds 实现实际履约未形成册（ADR-0231 决定六；迁移 0048）：补形成写册的三口与查阅页读的列表口。
+// ActualFulfillmentUnformeds 实现实际履约未形成册（ADR-0231 决定六；迁移 0048）：补形成写册的各口与查阅页读的列表口。
 //
 // 写口一律要环境事务：册上那一行与补形成那一拍的其余写入同笔，否则一拍回滚了、册上那一条却留下来，就成了一件没人答过的未形成。读口走
 // ReadExecutor。所有语句显式带租户条件。
@@ -106,24 +106,35 @@ func (register *ActualFulfillmentUnformeds) SettleFormed(
 	return nil
 }
 
-// SettleNotCharged 把一条改成不计费，记下作答的那一版协议快照；册上没有这一件就什么也不写。
-func (register *ActualFulfillmentUnformeds) SettleNotCharged(
+// RecordNotCharged 立一条不计费，或把任一状态的那一条改成不计费，记下作答的那一版协议快照。新立的那一条没有为什么未形成；已有的照留。
+// 委托、号与参与终点取这一次：这一段换过委托之后，这一格答的是哪一份委托说不计费。
+func (register *ActualFulfillmentUnformeds) RecordNotCharged(
 	ctx context.Context,
-	key ports.ActualFulfillmentUnformedKey,
-	agreement domain.AgreementSnapshotReference,
-	at time.Time,
+	answer ports.ActualFulfillmentNotCharged,
+	answeredAt time.Time,
 ) error {
 	executor, err := register.db.RequireExecutor(ctx)
 	if err != nil {
-		return unformedWriteFailure("settle actual fulfillment unformed as not charged", err)
+		return unformedWriteFailure("record actual fulfillment as not charged", err)
 	}
 	if _, err := executor.Exec(ctx,
-		`UPDATE transport_fulfillment.actual_fulfillment_unformed
-		    SET state = 'NOT_CHARGED', not_charged_by = $4, occurrence_ref = NULL, occurrence_version = NULL, settled_at = $5
-		  WHERE tenant_id = $1 AND segment_ref = $2 AND object_ref = $3`,
-		key.TenantID.String(), key.Segment.String(), key.Object.String(), agreement.String(), at.UTC(),
+		`INSERT INTO transport_fulfillment.actual_fulfillment_unformed
+		     (tenant_id, segment_ref, object_ref, commission_id, commission_revision, ended_at,
+		      first_answered_at, last_answered_at, state, not_charged_by, settled_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $8, $8, 'NOT_CHARGED', $7, $8)
+		 ON CONFLICT (tenant_id, segment_ref, object_ref) DO UPDATE
+		    SET commission_id       = EXCLUDED.commission_id,
+		        commission_revision = EXCLUDED.commission_revision,
+		        ended_at            = EXCLUDED.ended_at,
+		        state               = 'NOT_CHARGED',
+		        not_charged_by      = EXCLUDED.not_charged_by,
+		        occurrence_ref      = NULL,
+		        occurrence_version  = NULL,
+		        settled_at          = EXCLUDED.settled_at`,
+		answer.Key.TenantID.String(), answer.Key.Segment.String(), answer.Key.Object.String(),
+		answer.Commission.String(), answer.Revision, answer.EndedAt.UTC(), answer.Agreement.String(), answeredAt.UTC(),
 	); err != nil {
-		return unformedWriteFailure("settle actual fulfillment unformed as not charged", err)
+		return unformedWriteFailure("record actual fulfillment as not charged", err)
 	}
 	return nil
 }
@@ -255,12 +266,13 @@ func actualFulfillmentUnformedPosition(record ports.ActualFulfillmentUnformedRec
 
 func scanActualFulfillmentUnformed(row pgx.Row) (ports.ActualFulfillmentUnformedRecord, error) {
 	var (
-		tenant, segment, object, commission, reason, state string
-		revision                                           *int
-		endedAt, firstAnsweredAt, lastAnsweredAt           time.Time
-		agreementObject, agreementVersion, defect          *string
-		occurrenceRef, occurrenceVersion, notChargedBy     *string
-		settledAt                                          *time.Time
+		tenant, segment, object, commission, state     string
+		revision                                       *int
+		endedAt, firstAnsweredAt, lastAnsweredAt       time.Time
+		reason                                         *string
+		agreementObject, agreementVersion, defect      *string
+		occurrenceRef, occurrenceVersion, notChargedBy *string
+		settledAt                                      *time.Time
 	)
 	if err := row.Scan(&tenant, &segment, &object, &commission, &revision, &endedAt, &reason,
 		&agreementObject, &agreementVersion, &defect, &firstAnsweredAt, &lastAnsweredAt, &state,
@@ -292,8 +304,11 @@ func scanActualFulfillmentUnformed(row pgx.Row) (ports.ActualFulfillmentUnformed
 	if entry.Commission, err = domain.NewTransportCommissionReference(commission); err != nil {
 		return ports.ActualFulfillmentUnformedRecord{}, err
 	}
-	if entry.Reason = unformedReasonOf(reason); entry.Reason == ports.ActualFulfillmentUnformedReasonInvalid {
-		return ports.ActualFulfillmentUnformedRecord{}, fmt.Errorf("unknown unformed reason %q", reason)
+	// 缺 reason 只有从没答过未形成的那一条（库面约束守着），Reason 留零值。
+	if reason != nil {
+		if entry.Reason = unformedReasonOf(*reason); entry.Reason == ports.ActualFulfillmentUnformedReasonInvalid {
+			return ports.ActualFulfillmentUnformedRecord{}, fmt.Errorf("unknown unformed reason %q", *reason)
+		}
 	}
 	if agreementObject != nil && agreementVersion != nil {
 		if entry.Agreement, err = domain.NewSupplierAgreementVersion(*agreementObject, *agreementVersion); err != nil {

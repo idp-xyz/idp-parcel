@@ -116,7 +116,17 @@ test('缺的是段时按缺的那一样分组点名，各说去哪里补；没�
         { segment: 'SYN-SEG-LM', reason: 'SEGMENT_OPEN' },
       ],
     }),
-    '2 段还没采用运输委托或声明本公司自营（SYN-SEG-LH、SYN-SEG-SG）：去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营；1 段还没关段（SYN-SEG-LM）：去「运输段」关段',
+    '2 段还没采用运输委托或声明本公司自营（SYN-SEG-LH、SYN-SEG-SG）：去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营；1 段上系统不会自己算这一票的运费（SYN-SEG-LM）：多半是人工终止离段的，有运费先补登，登完或没有运费就去「运输段」关段',
+  );
+  equal(
+    dispositionText({
+      reason: 'SEGMENT_NOT_LEFT',
+      segments: [
+        { segment: 'SYN-SEG-LM', reason: 'SEGMENT_NOT_LEFT' },
+        { segment: 'SYN-SEG-LH', reason: 'SEGMENT_COST_PENDING' },
+      ],
+    }),
+    '1 段上这一票还没离段（SYN-SEG-LM）：登记了下一次交接或签收就离段；1 段上这一票的运费还在算（SYN-SEG-LH）：系统算完会自己更新，不用处理',
   );
   equal(dispositionText({ reason: 'NOT_FINAL' }), dispositionReasonText('NOT_FINAL'));
   equal(dispositionText({ reason: 'SEGMENT_OPEN', segments: [{ segment: 'SYN-SEG-X', reason: 'SEGMENT_NEW' }] }), 'SEGMENT_NEW（SYN-SEG-X）');

@@ -14,10 +14,14 @@ import "fmt"
 //   - 拼进 SQL 文本的只有这个 int 序号与本函数里的常量，调用方不得往片段里再拼任何外部输入。
 func currentChargeOccurrenceHead(invalidatedParam int) string {
 	return fmt.Sprintf(`head.revision_kind IS DISTINCT FROM $%d
-		    AND NOT EXISTS (
+		    AND %s`, invalidatedParam, latestChargeOccurrenceVersion)
+}
+
+// latestChargeOccurrenceVersion 是 currentChargeOccurrenceHead 的后半句：没有别的版本以 corrects_version 回指它，即这一项的链头。
+// 链头自己可能就是失效版；只有要认出「运营判过它不成立」的查询单独引它，别的都引 currentChargeOccurrenceHead。
+const latestChargeOccurrenceVersion = `NOT EXISTS (
 		        SELECT 1
 		          FROM transport_fulfillment.transport_charge_occurrence AS successor
 		         WHERE successor.tenant_id = head.tenant_id
 		           AND successor.occurrence_ref = head.occurrence_ref
-		           AND successor.corrects_version = head.validity_version)`, invalidatedParam)
-}
+		           AND successor.corrects_version = head.validity_version)`

@@ -59,6 +59,10 @@ func TestTheWiredSegmentOperationsRunTheClosureSequenceAgainstARealDatabase(t *t
 	if err != nil || terminated.Outcome() != tfapp.ParticipationEndedNow {
 		t.Fatalf("明确终止：outcome=%v err=%v", terminated.Outcome(), err)
 	}
+	if !segmentRederiveRequested(t, db, "SYN-TENANT-1", "SYN-SEGMENT-1") {
+		t.Fatal("明确终止成立的那一笔应记下按段重算直接成本毛利的请求：它不形成发生项，没有别的一拍会记")
+	}
+	clearSegmentRederives(t, db)
 
 	closed, err := operations.closer.Close(t.Context(), closeCommand)
 	if err != nil || closed.Outcome() != tfapp.SegmentClosedNow {

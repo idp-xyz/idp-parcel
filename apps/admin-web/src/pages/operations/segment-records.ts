@@ -295,7 +295,7 @@ export function adoptionLine(row: Pick<ActualFulfillmentSegmentRecord, 'adoption
 }
 
 /** 单据页「发生项」那一格在自营段上的说法：自营之下不形成发生项，不说「没指定委托」。 */
-export const selfPerformedCostText = '本公司自营：不形成供应商成本，段关了即算成本已齐';
+export const selfPerformedCostText = '本公司自营：不形成供应商成本，货离段即算成本已齐';
 
 // ---- 计划段与运输段对照 ----
 
@@ -420,7 +420,7 @@ export const selfPerformanceWithdrawalForm: GuidedFormDefinition = {
 };
 
 export const selfPerformanceDeclarationOutcomeLabels: Record<string, string> = {
-  SELF_PERFORMANCE_DECLARED: '已声明：这一段由本公司自营，不再等供应商成本；段关了即算成本已齐',
+  SELF_PERFORMANCE_DECLARED: '已声明：这一段由本公司自营，不再等供应商成本；货离段即算成本已齐',
   EXISTING_SELF_PERFORMANCE: '这一段先前已经这样声明过（交回的是既有那一代）',
   SELF_PERFORMANCE_CONFLICT: '这一段当前那一代自营声明写的是另一句依据；要改先解除那一代',
   SEGMENT_NOT_FOUND: '没有这一段',

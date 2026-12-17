@@ -49,6 +49,44 @@ func TestTheWiredHandoverCorrectionTellsReplayFromConflictAgainstARealDatabase(t
 	}
 }
 
+// 更正让一件货从没进过那一段：同一笔记下按段重算直接成本毛利，重算时这一段仍找得回它——它此后没有这一段的任何事实来带起重算，只列此刻
+// 有效的参与就把它漏了，旧毛利一直留着。首登不记：它还要离段，离段那一侧会记。
+func TestAHandoverCorrectionThatTakesTheParcelOffASegmentAsksForItsMarginAgain(t *testing.T) {
+	orchestrations, pool := wiredHandoverOrchestrations(t)
+	db, err := bentopg.NewDB(pool, bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatalf("构造框架 DB：%v", err)
+	}
+	entering := registerHandoverCommand(t, "SYN-PARCEL-OFF-1", "SYN-SEGMENT-OFF-1", "")
+	if entered, err := orchestrations.handover.Register(t.Context(), entering); err != nil || entered.Outcome() != tfapp.HandoverRegistered {
+		t.Fatalf("进段：%v %v", entered.Outcome(), err)
+	}
+	if segmentRederiveRequested(t, db, "SYN-TENANT-1", "SYN-SEGMENT-OFF-1") {
+		t.Fatal("首登不该记按段重算")
+	}
+	corrected, err := orchestrations.handover.Correct(t.Context(),
+		refusingHandoverCorrection(t, "SYN-PARCEL-OFF-1", entering.Version, "SYN-HANDOVER-OFF/v2", "SYN-BASIS-OFF"))
+	if err != nil || corrected.Outcome() != tfapp.HandoverCorrected {
+		t.Fatalf("更正：%v %v", corrected.Outcome(), err)
+	}
+	if !segmentRederiveRequested(t, db, "SYN-TENANT-1", "SYN-SEGMENT-OFF-1") {
+		t.Fatal("更正落册的那一笔应记下按段重算直接成本毛利的请求")
+	}
+	standings, err := tfpostgres.NewSegmentCostStandings(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant := mustValue(t, tfdomain.NewTenantID, "SYN-TENANT-1")
+	rows, err := standings.SegmentCostStandingsOfObjects(t.Context(), tenant, []string{"SYN-PARCEL-OFF-1"})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("更正之后它没走过任何一段 = %+v %v", rows, err)
+	}
+	participants, err := standings.SegmentParticipants(t.Context(), tenant, "SYN-SEGMENT-OFF-1")
+	if err != nil || len(participants) == 0 || participants[0].Object != "SYN-PARCEL-OFF-1" {
+		t.Fatalf("按段找回 = %+v %v", participants, err)
+	}
+}
+
 // Covers: 票 operator-channel/41 附录 F-7「交接首登并发输家同版本异内容也答已有版本」——同一版本、异放行证据的两份首登
 // 并发，多轮里每一轮恰好一份登上，另一份答冲突。
 func TestConcurrentHandoverRegistrationsOfOneVersionWithDifferentContentConflictAgainstARealDatabase(t *testing.T) {

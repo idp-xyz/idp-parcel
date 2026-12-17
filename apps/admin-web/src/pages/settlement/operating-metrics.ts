@@ -80,24 +80,32 @@ const dispositionReasonWords: Record<string, string> = {
   ALLOCATION_BASIS_MISSING: '有一笔指到多件的金额，同摊的包裹里有一件取不到权重（计价重量或收入）',
   ALLOCATION_MEMBERS_UNRESOLVED: '有一笔指到多件的金额，集运单元里有实物认不出是哪件包裹',
   SEGMENT_UNCOMMISSIONED: '走过的段里有一段还没采用运输委托或声明本公司自营，那一段不会有成本',
-  SEGMENT_OPEN: '走过的段里有一段还没关段',
-  SEGMENT_COST_UNFORMED: '走过的段里有一段关了段，这一票的实际履约发生项没形成',
+  SEGMENT_NOT_LEFT: '这一票还在某一段上，离段之后才出',
+  SEGMENT_OPEN: '走过的段里有一段，这一票离段时系统不会自己算运费，要关了段才算到齐',
+  SEGMENT_COST_UNFORMED: '走过的段里有一段，这一票的运费算不出来（实际履约发生项没形成）',
+  SEGMENT_COST_PENDING: '走过的段里有一段，这一票的运费还在算',
   CUSTOMS_HANDLER_UNSTATED: '所在的报关批次已全部放行，还没写由谁报关',
   CUSTOMS_CHARGE_UNRESOLVED: '所在的报关批次已全部放行，报关费算不出来',
 };
 
-// 每一种段的缺口说缺什么、去哪里补。采用委托在运输班次页的运输委托一栏，声明本公司自营与关段在运输段页。发生项没形成多半是委托所依的协议
-// 那一版没声明收费条件、未生效或已终止，补好协议或给委托换版之后系统会补形成。
+// 每一种段的缺口说缺什么、去哪里补，说的都是这一票在这一段上的事：别的货还在不在段上、段关没关，只有系统不会自己算运费的那一种才看。
+// 采用委托在运输班次页的运输委托一栏，声明本公司自营与关段在运输段页。发生项没形成多半是委托所依的协议那一版没声明收费条件、未生效或已
+// 终止，补好协议或给委托换版之后系统会补形成。
 const segmentGapWords: Record<string, { what: string; where: string }> = {
   SEGMENT_UNCOMMISSIONED: {
     what: '还没采用运输委托或声明本公司自营',
     where: '去「运输班次 › 运输委托」采用，本公司自己跑的段去「运输段」声明本公司自营',
   },
-  SEGMENT_OPEN: { what: '还没关段', where: '去「运输段」关段' },
+  SEGMENT_NOT_LEFT: { what: '上这一票还没离段', where: '登记了下一次交接或签收就离段' },
+  SEGMENT_OPEN: {
+    what: '上系统不会自己算这一票的运费',
+    where: '多半是人工终止离段的，有运费先补登，登完或没有运费就去「运输段」关段',
+  },
   SEGMENT_COST_UNFORMED: {
-    what: '关了段、这一票的实际履约发生项没形成',
+    what: '上这一票的运费算不出来（实际履约发生项没形成）',
     where: '去「运输段」看这一段，委托所依的协议那一版要声明收费条件或换版',
   },
+  SEGMENT_COST_PENDING: { what: '上这一票的运费还在算', where: '系统算完会自己更新，不用处理' },
 };
 
 // 海关全部放行了、报关费还没落定的批次：一批一句，点名批次。
@@ -123,8 +131,8 @@ function gapName(gap: DirectOperatingSegmentGap): string {
 }
 
 /**
- * 答不出毛利那一行写的话。缺的是某几段时按缺的那一样分组点名，每组说去哪里补：「2 段还没关段（SEG-LH、SEG-SG）：
- * 去「运输段」关段」；预期成本还没形成的点名停着的发生项与它计的段，指去「待处理」；报关费没落定的点名报关批次；别的原因照 dispositionReasonText。
+ * 答不出毛利那一行写的话。缺的是某几段时按缺的那一样分组点名，每组说去哪里补：「2 段上这一票还没离段（SEG-LH、SEG-SG）：
+ * 登记了下一次交接或签收就离段」；预期成本还没形成的点名停着的发生项与它计的段，指去「待处理」；报关费没落定的点名报关批次；别的原因照 dispositionReasonText。
  */
 export function dispositionText(record: Pick<DirectOperatingDispositionRecord, 'reason' | 'segments'>): string {
   const segments = record.segments ?? [];

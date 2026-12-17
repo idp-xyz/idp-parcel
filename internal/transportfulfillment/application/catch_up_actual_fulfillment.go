@@ -295,8 +295,8 @@ func catchUpStopped(reason ActualFulfillmentFormationUndecidedReason, err error)
 //
 //   - 形成、已存在、冲突（同一身份异内容、成员或范围已被计过）：有一项发生项盖住这件参与，册上若有它就了结为已形成，记下那一项。
 //   - 未配置、协议未生效、已终止、缺采购上下文、不计费：先问一次「是不是已有一项仍有效的发生项盖住它」。委托换版之后，参与终点所凭的那
-//     一版可能已不是当初形成它的那一版，那一版答的「不形成」说的不是这件参与没有成本——盖住了就照已形成了结。没盖住时不计费了结为不
-//     计费（只在册上已有它时），其余立或刷新为未形成。
+//     一版可能已不是当初形成它的那一版，那一版答的「不形成」说的不是这件参与没有成本——盖住了就照已形成了结。没盖住时不计费立或
+//     改成不计费（第一次就这样答也立：结算按件判成本到没到齐，要分得出「协议说不收」与「还没算出来」），其余立或刷新为未形成。
 //
 // 问「盖住」先取发生项登记册的范围锁（FindCovering），再按身份读：同一段上并发的另一拍若正在形成同一件，后到者等它提交之后再判，
 // 不会一笔记已形成、一笔记未形成。
@@ -339,20 +339,23 @@ func (handler *FormActualFulfillmentOnParticipationEndHandler) keepUnformedRegis
 		return FormationUndecidedReasonNone, fmt.Errorf("keep actual fulfillment unformed: settled answer %s outside the register's set", registered.Outcome())
 	}
 
-	if registered.Outcome() == ChargeOccurrenceNotCharged {
-		agreement, err := domain.NewAgreementSnapshotReference(registered.Agreement())
-		if err != nil {
-			return FormationUndecidedReasonNone, fmt.Errorf("keep actual fulfillment unformed: not charged without its agreement: %w", err)
-		}
-		return handler.unlessCovered(ctx, tenant, segment, participation.Object(), func(now time.Time) error {
-			return handler.deps.Unformed.SettleNotCharged(ctx, key, agreement, now)
-		})
-	}
 	terms, named := registered.CommissionTerms()
 	if !named {
 		return FormationUndecidedReasonNone, fmt.Errorf("keep actual fulfillment unformed: %s on an adopted segment without the commission's terms", registered.Outcome())
 	}
 	_, _, endedAt, _ := participation.End()
+	if registered.Outcome() == ChargeOccurrenceNotCharged {
+		agreement, err := domain.NewAgreementSnapshotReference(registered.Agreement())
+		if err != nil {
+			return FormationUndecidedReasonNone, fmt.Errorf("keep actual fulfillment unformed: not charged without its agreement: %w", err)
+		}
+		answer := ports.ActualFulfillmentNotCharged{
+			Key: key, Commission: adoption.Adoption.Commission(), Revision: terms.Revision(), EndedAt: endedAt, Agreement: agreement,
+		}
+		return handler.unlessCovered(ctx, tenant, segment, participation.Object(), func(now time.Time) error {
+			return handler.deps.Unformed.RecordNotCharged(ctx, answer, now)
+		})
+	}
 	entry := ports.ActualFulfillmentUnformedEntry{
 		Key:        key,
 		Commission: adoption.Adoption.Commission(),
@@ -368,7 +371,7 @@ func (handler *FormActualFulfillmentOnParticipationEndHandler) keepUnformedRegis
 	})
 }
 
-// unlessCovered 先问「盖住」：盖住了照已形成了结册上那一条；没盖住才做 otherwise（记未形成、记缺陷或了结为不计费）。
+// unlessCovered 先问「盖住」：盖住了照已形成了结册上那一条；没盖住才做 otherwise（记未形成、记缺陷或记不计费）。
 func (handler *FormActualFulfillmentOnParticipationEndHandler) unlessCovered(
 	ctx context.Context,
 	tenant domain.TenantID,

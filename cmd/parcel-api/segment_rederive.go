@@ -9,7 +9,7 @@ import (
 	tfdomain "go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 )
 
-// segmentRederiveRequester 是采用、解除采用与关段成立时，在同一笔事务里记下「走过这一段的包裹要重算直接成本毛利」的那一口，
+// segmentRederiveRequester 是采用、解除采用、关段、明确终止离段与交接更正成立时，在同一笔事务里记下「走过这一段的包裹要重算直接成本毛利」的那一口，
 // 由 sapostgres.DirectOperatingRederives 满足。网络服务包裹的成本到没到齐按它走过的每一段判，段变了而结算一侧没有新事实，
 // 不记这一笔，那几件就一直停在旧答案上。
 type segmentRederiveRequester interface {

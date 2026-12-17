@@ -203,7 +203,7 @@ func (*unformedSink) SettleFormed(context.Context, ports.ActualFulfillmentUnform
 	return nil
 }
 
-func (*unformedSink) SettleNotCharged(context.Context, ports.ActualFulfillmentUnformedKey, domain.AgreementSnapshotReference, time.Time) error {
+func (*unformedSink) RecordNotCharged(context.Context, ports.ActualFulfillmentNotCharged, time.Time) error {
 	return nil
 }
 

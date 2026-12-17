@@ -20,7 +20,8 @@ import (
 
 // Covers: dox/contexts/settlement-accounting.md「规则」直接成本那一条——网络服务包裹走过的每一段都要到得了成本。照 IDP-FRESH
 // 上那一票的形状：尾程采用了委托、关了段、成本审过，干线与新加坡段都没采用委托。原先只认已有发生项的段，按尾程一段算出完整
-// 毛利；现在两种口径都答成本不全、点名那两段。采用、关段、形成各走一步，每一步由按段的重算请求重算，最后三段都到齐才出毛利。
+// 毛利；现在两种口径都答成本不全、点名那两段。采用、离段、运费有答复各走一步，每一步由按段的重算请求重算，最后三段都到齐才出毛利——
+// 干线与新加坡段到最后都没关，别的货还能上来，这一件的毛利不等它们关。
 func TestANetworkParcelWaitsForEverySegmentItWentThrough(t *testing.T) {
 	ctx := t.Context()
 	db, pool, handler, catalogue := directOperatingStack(t)
@@ -35,6 +36,8 @@ func TestANetworkParcelWaitsForEverySegmentItWentThrough(t *testing.T) {
 	for _, segment := range []string{"SYN-SEG-LH", "SYN-SEG-SG", "SYN-SEG-LM"} {
 		seedSegmentParticipation(t, pool, tenant, segment, parcel, time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC))
 	}
+	putBackOnSegment(t, pool, tenant, "SYN-SEG-SG", parcel)
+	// 尾程的离段登记在本册还不记离段登记时刻的时候：说不出它的运费当初答没答过，靠关段说清。
 	adoptSegmentCommission(t, pool, tenant, "SYN-SEG-LM", "SYN-TC-LM")
 	closeSegment(t, pool, tenant, "SYN-SEG-LM")
 	seedExpectedCost(t, pool, tenant, parcel, "occ-lm", "occ-v1", "cost-lm", "", 460)
@@ -55,22 +58,30 @@ func TestANetworkParcelWaitsForEverySegmentItWentThrough(t *testing.T) {
 	adoptSegmentCommission(t, pool, tenant, "SYN-SEG-LH", "SYN-TC-LH")
 	adoptSegmentCommission(t, pool, tenant, "SYN-SEG-SG", "SYN-TC-SG")
 	rederiveSegments(t, db, advance, tenant, "SYN-SEG-LH", "SYN-SEG-SG")
-	assertSegmentGaps(t, catalogue, tenant, "SEGMENT_OPEN", []ports.SegmentGap{
+	assertSegmentGaps(t, catalogue, tenant, "SEGMENT_NOT_LEFT", []ports.SegmentGap{
+		{Segment: "SYN-SEG-SG", Reason: "SEGMENT_NOT_LEFT"},
 		{Segment: "SYN-SEG-LH", Reason: "SEGMENT_OPEN"},
-		{Segment: "SYN-SEG-SG", Reason: "SEGMENT_OPEN"},
 	})
 
-	// 关段时干线那一件的实际履约发生项答了未形成（协议没声明收费条件）；新加坡段形成了发生项，没进过未形成册——从没进过的
-	// 读作已到齐，协议声明不计费的也是这样。
-	closeSegment(t, pool, tenant, "SYN-SEG-LH")
-	closeSegment(t, pool, tenant, "SYN-SEG-SG")
+	// 两段都以交接离段、登记时刻在册：系统会自己算运费，还没算出来之前不当成本到齐。
+	leaveSegment(t, pool, tenant, "SYN-SEG-LH", parcel)
+	leaveSegment(t, pool, tenant, "SYN-SEG-SG", parcel)
+	rederiveSegments(t, db, advance, tenant, "SYN-SEG-LH", "SYN-SEG-SG")
+	assertSegmentGaps(t, catalogue, tenant, "SEGMENT_COST_PENDING", []ports.SegmentGap{
+		{Segment: "SYN-SEG-LH", Reason: "SEGMENT_COST_PENDING"},
+		{Segment: "SYN-SEG-SG", Reason: "SEGMENT_COST_PENDING"},
+	})
+
+	// 干线那一件答了未形成（协议没声明收费条件），新加坡段形成了发生项。
 	seedUnformedFulfillment(t, pool, tenant, "SYN-SEG-LH", parcel, "SYN-TC-LH")
+	seedFulfillmentOccurrence(t, pool, tenant, "SYN-SEG-SG", parcel, "tco-sg")
 	rederiveSegments(t, db, advance, tenant, "SYN-SEG-LH", "SYN-SEG-SG")
 	assertSegmentGaps(t, catalogue, tenant, "SEGMENT_COST_UNFORMED", []ports.SegmentGap{
 		{Segment: "SYN-SEG-LH", Reason: "SEGMENT_COST_UNFORMED"},
 	})
 
 	settleUnformedFulfillment(t, pool, tenant, "SYN-SEG-LH", parcel, "occ-lh")
+	seedFulfillmentOccurrence(t, pool, tenant, "SYN-SEG-LH", parcel, "tco-lh")
 	seedExpectedCost(t, pool, tenant, parcel, "occ-lh", "occ-v1", "cost-lh", "", 2000)
 	seedPayable(t, pool, tenant, "claim-lh", "2026-11-20", "cost-lh", "pay-lh", 2000)
 	seedExpectedCost(t, pool, tenant, parcel, "occ-sg", "occ-v1", "cost-sg", "", 1500)
@@ -92,7 +103,7 @@ func TestANetworkParcelWaitsForEverySegmentItWentThrough(t *testing.T) {
 }
 
 // Covers: dox/contexts/settlement-accounting.md「规则」直接成本那一条的自营半句——租户自己跑的上门揽收段采用不了委托，声明本公司
-// 自营之前答没采用委托；声明之后那一段有了说法、改答没关段；关段之后与采用了委托、关了段、成本审过的干线一起出毛利，毛利只减干线。
+// 自营之前答没采用委托；声明之后那一段有了说法、这一件还在段上答没离段；离了段就与采用了委托、成本审过的干线一起出毛利，毛利只减干线。
 func TestANetworkParcelWithASelfPerformedSegmentGetsItsMargin(t *testing.T) {
 	ctx := t.Context()
 	db, pool, handler, catalogue := directOperatingStack(t)
@@ -107,8 +118,10 @@ func TestANetworkParcelWithASelfPerformedSegmentGetsItsMargin(t *testing.T) {
 	for _, segment := range []string{"SYN-SEG-PICKUP", "SYN-SEG-TRUNK"} {
 		seedSegmentParticipation(t, pool, tenant, segment, parcel, time.Date(2026, 11, 20, 1, 0, 0, 0, time.UTC))
 	}
+	putBackOnSegment(t, pool, tenant, "SYN-SEG-PICKUP", parcel)
 	adoptSegmentCommission(t, pool, tenant, "SYN-SEG-TRUNK", "SYN-TC-TRUNK")
-	closeSegment(t, pool, tenant, "SYN-SEG-TRUNK")
+	leaveSegment(t, pool, tenant, "SYN-SEG-TRUNK", parcel)
+	seedFulfillmentOccurrence(t, pool, tenant, "SYN-SEG-TRUNK", parcel, "tco-trunk")
 	seedExpectedCost(t, pool, tenant, parcel, "occ-trunk", "occ-v1", "cost-trunk", "", 2000)
 	seedPayable(t, pool, tenant, "claim-trunk", "2026-11-20", "cost-trunk", "pay-trunk", 2000)
 	adoptBoth(t, db, tenant)
@@ -122,15 +135,15 @@ func TestANetworkParcelWithASelfPerformedSegmentGetsItsMargin(t *testing.T) {
 
 	declareSegmentSelfPerformance(t, pool, tenant, "SYN-SEG-PICKUP")
 	rederiveSegments(t, db, advance, tenant, "SYN-SEG-PICKUP")
-	assertSegmentGaps(t, catalogue, tenant, "SEGMENT_OPEN", []ports.SegmentGap{
-		{Segment: "SYN-SEG-PICKUP", Reason: "SEGMENT_OPEN"},
+	assertSegmentGaps(t, catalogue, tenant, "SEGMENT_NOT_LEFT", []ports.SegmentGap{
+		{Segment: "SYN-SEG-PICKUP", Reason: "SEGMENT_NOT_LEFT"},
 	})
 
-	closeSegment(t, pool, tenant, "SYN-SEG-PICKUP")
+	leaveSegment(t, pool, tenant, "SYN-SEG-PICKUP", parcel)
 	rederiveSegments(t, db, advance, tenant, "SYN-SEG-PICKUP")
 	rows, err := catalogue.ListDirectOperatingDispositions(ctx, directTenantID(t, tenant))
 	if err != nil || len(rows) != 0 {
-		t.Fatalf("自营段关了之后不该还有答不出的答案：%+v err=%v", rows, err)
+		t.Fatalf("离了自营段之后不该还有答不出的答案：%+v err=%v", rows, err)
 	}
 	results := listDirectResults(t, catalogue, directTenantID(t, tenant))
 	if len(results) != 2 {
@@ -297,7 +310,8 @@ func assertSegmentGaps(t *testing.T, catalogue *adapter.OperatingCatalogue, tena
 	}
 }
 
-// seedSegmentParticipation 立一个实际履约段（已在册就不另立），这个对象在段里有一条已离场的有效参与。
+// seedSegmentParticipation 立一个实际履约段（已在册就不另立），这个对象在段里有一条已离场的有效参与，没有离段登记时刻（本册还不记它的
+// 时候登的那一种）；leaveSegment 把它改成登记时刻在册的，putBackOnSegment 改成还在段上。
 func seedSegmentParticipation(t *testing.T, pool *pgxpool.Pool, tenant, segment, object string, entered time.Time) {
 	t.Helper()
 	ctx := t.Context()
@@ -311,6 +325,41 @@ func seedSegmentParticipation(t *testing.T, pool *pgxpool.Pool, tenant, segment,
 		VALUES ($1, $2, $3, 'TRANSPORT_HANDOVER', 'SYN-HANDOVER-IN/' || $2 || '/' || $3, $4,
 		        'NEXT_HANDOVER', 'SYN-HANDOVER-OUT/' || $2, $4::timestamptz + interval '1 hour', $4)`,
 		tenant, segment, object, entered)
+}
+
+func leaveSegment(t *testing.T, pool *pgxpool.Pool, tenant, segment, object string) {
+	t.Helper()
+	mustExec(t, pool, t.Context(), `
+		UPDATE transport_fulfillment.fulfillment_participation
+		   SET end_kind = 'NEXT_HANDOVER', end_basis = 'SYN-HANDOVER-OUT/' || segment_ref,
+		       ended_at = entered_at + interval '1 hour', end_recorded_at = entered_at + interval '1 hour'
+		 WHERE tenant_id = $1 AND segment_ref = $2 AND object_ref = $3`, tenant, segment, object)
+}
+
+func putBackOnSegment(t *testing.T, pool *pgxpool.Pool, tenant, segment, object string) {
+	t.Helper()
+	mustExec(t, pool, t.Context(), `
+		UPDATE transport_fulfillment.fulfillment_participation
+		   SET end_kind = NULL, end_basis = NULL, ended_at = NULL, end_recorded_at = NULL
+		 WHERE tenant_id = $1 AND segment_ref = $2 AND object_ref = $3`, tenant, segment, object)
+}
+
+// seedFulfillmentOccurrence 落一项按件计的实际履约发生项，范围就是这一段、成员只有这一件。引用与 seedExpectedCost 连带落的那一项分开起：
+// 那一项只为挂预期成本，范围是占位的串，不说明盖住哪一段。
+func seedFulfillmentOccurrence(t *testing.T, pool *pgxpool.Pool, tenant, segment, object, occurrence string) {
+	t.Helper()
+	ctx := t.Context()
+	at := time.Date(2026, 11, 20, 2, 0, 0, 0, time.UTC)
+	mustExec(t, pool, ctx, `
+		INSERT INTO transport_fulfillment.transport_charge_occurrence
+			(tenant_id, occurrence_ref, validity_version, journey_ref, legal_entity_ref, provider_ref, agreement_ref, reason, fact_basis,
+			 scope_ref, quantity, unit_ref, occurred_at, recorded_at, condition_basis, registered_by)
+		VALUES ($1, $2, 'occ-v1', 'SYN-JOURNEY', 'SYN-ENTITY', 'SYN-PROVIDER', 'SYN-AGREEMENT/v1', 'ACTUAL_FULFILLMENT',
+		        'FULFILLMENT-SEGMENT/' || $3, $3, 1, 'PIECE', $4, $4, 'AGREEMENT_DECLARED', 'SYN-REGISTRANT')`,
+		tenant, occurrence, segment, at)
+	mustExec(t, pool, ctx, `
+		INSERT INTO transport_fulfillment.transport_charge_occurrence_member (tenant_id, occurrence_ref, validity_version, object_ref)
+		VALUES ($1, $2, 'occ-v1', $3)`, tenant, occurrence, object)
 }
 
 // adoptSegmentCommission 提交一份运输委托，让这一段采用它（第一代）。

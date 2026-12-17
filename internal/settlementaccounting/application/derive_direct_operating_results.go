@@ -312,8 +312,8 @@ func (handler *DeriveDirectOperatingResultsHandler) one(
 	if len(customer) == 0 {
 		return handler.disposition(ctx, tenant, parcel, basis, DirectOperatingIndeterminate, DirectReasonCustomerSideMissing)
 	}
-	// 网络服务包裹走过的每一段都要到得了成本：只认已有发生项的段，没采用委托、没关段、关了段发生项还没形成的那一段就静默算成
-	// 零成本。走过哪几段问运输履约的段册，不从发生项倒推。
+	// 网络服务包裹走过的每一段，这一件的成本都要到得了：只认已有发生项的段，没采用委托、还没离段、离了段运费还没有确定答复的那一段就
+	// 静默算成零成本。走过哪几段问运输履约的段册，不从发生项倒推。
 	if len(coverage.gaps) > 0 {
 		return handler.segmentDisposition(ctx, tenant, parcel, basis, coverage.gaps)
 	}

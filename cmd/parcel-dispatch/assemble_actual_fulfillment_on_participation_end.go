@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -9,10 +10,13 @@ import (
 
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/dispatch"
+	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
+	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	tfinbox "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/inbox"
 	tfpartycommercial "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/partycommercial"
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
 	tfapplication "go.idp.xyz/idp-parcel/internal/transportfulfillment/application"
+	tfdomain "go.idp.xyz/idp-parcel/internal/transportfulfillment/domain"
 	tfports "go.idp.xyz/idp-parcel/internal/transportfulfillment/ports"
 )
 
@@ -69,21 +73,113 @@ func formActualFulfillmentOnDeliveryConsumer(
 	return consumer, nil
 }
 
-// productionActualFulfillmentFormer 给协议核对口接 PC 的真点读口，其余交 actualFulfillmentFormerOver。
+// productionActualFulfillmentFormer 给协议核对口接 PC 的真点读口，其余交 actualFulfillmentFormerOver；外面再包一层按段重算直接成本毛利的
+// 请求（rederivingActualFulfillment）。
 func productionActualFulfillmentFormer(
 	db *bentopg.DB,
 	outboxStore *outbox.Store,
 	clock systemClock,
-) (*tfapplication.FormActualFulfillmentOnParticipationEndHandler, error) {
+) (rederivingActualFulfillment, error) {
 	agreementVersions, err := pcpostgres.NewSupplierAgreementContents(db)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: supplier agreement versions for actual fulfillment: %w", err)
+		return rederivingActualFulfillment{}, fmt.Errorf("parcel-dispatch: supplier agreement versions for actual fulfillment: %w", err)
 	}
 	agreements, err := tfpartycommercial.NewSupplierAgreementSource(agreementVersions)
 	if err != nil {
-		return nil, fmt.Errorf("parcel-dispatch: supplier agreement check for actual fulfillment: %w", err)
+		return rederivingActualFulfillment{}, fmt.Errorf("parcel-dispatch: supplier agreement check for actual fulfillment: %w", err)
 	}
-	return actualFulfillmentFormerOver(db, outboxStore, clock, agreements)
+	former, err := actualFulfillmentFormerOver(db, outboxStore, clock, agreements)
+	if err != nil {
+		return rederivingActualFulfillment{}, err
+	}
+	rederive, err := sapostgres.NewDirectOperatingRederives(db)
+	if err != nil {
+		return rederivingActualFulfillment{}, fmt.Errorf("parcel-dispatch: direct operating rederives for actual fulfillment: %w", err)
+	}
+	return rederivingActualFulfillment{inner: former, rederive: rederive, clock: clock}, nil
+}
+
+// rederivingActualFulfillment 在形成编排入账的同一笔里，给这一拍点名的每一段记下按段重算直接成本毛利。结算按件看离没离段、运费有没有
+// 答复（settlementaccounting 的 segmentReason），这一拍正是两样一起变的时候：自营与没采用委托的段只是离了，没有发生项；协议不计费、答
+// 不形成的也没有。只靠已形成信封带起重算，这几种就一直停在旧答案上。形成了的也照记，多算一次答案不变。
+//
+// 没入账的那几格（未决、缺陷）不记：整笔要回滚。
+type rederivingActualFulfillment struct {
+	inner    *tfapplication.FormActualFulfillmentOnParticipationEndHandler
+	rederive *sapostgres.DirectOperatingRederives
+	clock    tfports.Clock
+}
+
+var (
+	_ tfinbox.ActualFulfillmentFormer  = rederivingActualFulfillment{}
+	_ tfinbox.ActualFulfillmentCatchUp = rederivingActualFulfillment{}
+)
+
+func (former rederivingActualFulfillment) OnHandover(
+	ctx context.Context,
+	command tfapplication.FormActualFulfillmentOnHandoverCommand,
+) (tfapplication.FormActualFulfillmentResult, error) {
+	result, err := former.inner.OnHandover(ctx, command)
+	if err != nil {
+		return result, err
+	}
+	return result, former.requestSegments(ctx, command.TenantID, result)
+}
+
+func (former rederivingActualFulfillment) OnDelivery(
+	ctx context.Context,
+	command tfapplication.FormActualFulfillmentOnDeliveryCommand,
+) (tfapplication.FormActualFulfillmentResult, error) {
+	result, err := former.inner.OnDelivery(ctx, command)
+	if err != nil {
+		return result, err
+	}
+	return result, former.requestSegments(ctx, command.TenantID, result)
+}
+
+func (former rederivingActualFulfillment) CatchUpOnAdoption(
+	ctx context.Context,
+	command tfapplication.CatchUpActualFulfillmentOnAdoptionCommand,
+) (tfapplication.CatchUpActualFulfillmentResult, error) {
+	result, err := former.inner.CatchUpOnAdoption(ctx, command)
+	if err != nil {
+		return result, err
+	}
+	return result, former.requestSegments(ctx, command.TenantID, result.Formations()...)
+}
+
+func (former rederivingActualFulfillment) CatchUpOnRevision(
+	ctx context.Context,
+	command tfapplication.CatchUpActualFulfillmentOnRevisionCommand,
+) (tfapplication.CatchUpActualFulfillmentResult, error) {
+	result, err := former.inner.CatchUpOnRevision(ctx, command)
+	if err != nil {
+		return result, err
+	}
+	return result, former.requestSegments(ctx, command.TenantID, result.Formations()...)
+}
+
+func (former rederivingActualFulfillment) requestSegments(
+	ctx context.Context,
+	tenant tfdomain.TenantID,
+	formations ...tfapplication.FormActualFulfillmentResult,
+) error {
+	requested := map[string]bool{}
+	for _, formation := range formations {
+		segment := formation.Segment()
+		if segment == "" || requested[segment] || formation.Disposition() != tfapplication.FormationSettled {
+			continue
+		}
+		requested[segment] = true
+		saTenant, err := sadomain.NewTenantID(tenant.String())
+		if err != nil {
+			return fmt.Errorf("parcel-dispatch: segment rederive tenant: %w", err)
+		}
+		if err := former.rederive.RequestSegmentRederive(ctx, saTenant, segment, former.clock.Now()); err != nil {
+			return fmt.Errorf("parcel-dispatch: segment rederive on actual fulfillment: %w", err)
+		}
+	}
+	return nil
 }
 
 // actualFulfillmentFormerOver 把自动形成编排连同它调的登记用例接到给定的协议核对口上。协议核对口之外的接线只有这一处：生产

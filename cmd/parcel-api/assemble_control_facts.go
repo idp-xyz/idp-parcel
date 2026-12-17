@@ -8,6 +8,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
+	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	tfcustoms "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/customscompliance"
 	tfhttp "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/http"
 	tfpostgres "go.idp.xyz/idp-parcel/internal/transportfulfillment/adapters/postgres"
@@ -36,6 +37,9 @@ type transactionalHandover struct {
 	transactor bentoapp.Transactor
 	gate       *tfapp.HandoverGateReader
 	inner      *tfapp.RegisterTransportHandoverHandler
+	// rederive 在更正落册的同一笔里记下按段重算直接成本毛利（segmentRederiveRequester）。更正可能让一件货从没走过这一段，而它此后不再有
+	// 这一段的任何事实来带起重算。首登不用记：它带进段的货此后还要离段，离段那一侧会记。
+	rederive segmentRederiveRequester
 }
 
 var _ tfhttp.HandoverHandler = transactionalHandover{}
@@ -84,6 +88,9 @@ func (handover transactionalHandover) Correct(
 			return handleErr
 		}
 		result = handled
+		if record, landed := handled.Record(); landed && handled.Outcome() == tfapp.HandoverCorrected && record.SegmentDeclaration.Segment != "" {
+			return requestSegmentRederive(txCtx, handover.rederive, command.TenantID, record.SegmentDeclaration.Segment)
+		}
 		return nil
 	})
 	if err != nil {
@@ -222,11 +229,17 @@ func buildControlFactOrchestrations(db *bentopg.DB) (controlFactOrchestrations, 
 		return controlFactOrchestrations{}, fmt.Errorf("parcel-api: manual control fact entries: %w", err)
 	}
 
+	rederive, err := sapostgres.NewDirectOperatingRederives(db)
+	if err != nil {
+		return controlFactOrchestrations{}, fmt.Errorf("parcel-api: direct operating rederives: %w", err)
+	}
+
 	transactor := db.Transactor()
 	return controlFactOrchestrations{
 		handover: transactionalHandover{
 			transactor: transactor,
 			gate:       handoverGate,
+			rederive:   rederive,
 			inner: tfapp.NewRegisterTransportHandoverHandler(tfapp.RegisterTransportHandoverDeps{
 				Handovers:         handovers,
 				Segments:          segments,
