@@ -285,6 +285,8 @@ export interface ClaimItemRecord {
   concludedAt?: string;
   reviewBy?: string;
   priorConclusion?: string;
+  /** 已核定的赔付合计（最小币单位）；还没核定过时缺席，核定为不赔是 0。改定的以最近一次为准。 */
+  compensation?: { currency: string; amountMinor: string };
   withdrawn: boolean;
   withdrawnAt?: string;
 }

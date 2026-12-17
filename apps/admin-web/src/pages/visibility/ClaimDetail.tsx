@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { confirmDialogFooter } from '../../components/confirm-dialog-footer';
@@ -64,43 +64,20 @@ import {
 import { claimMaterialOptions } from './claim-terms';
 import type { ClaimItemRecord } from './case-api';
 import { claimConclusionCodes } from './case-presentation';
+import { ClaimCompensationBlock } from './ClaimCompensationBlock';
+import { Block, Blocked, NotYours, card } from './ClaimDetailParts';
 import { absenceText, claimNumberName } from './document-number';
 import { ExceptionDetailPanel } from './ExceptionDetailPanel';
 import { claimStatus } from './exception-list';
 import { useClaimTerms } from './use-claim-terms';
 import { useClaimWords } from './use-claim-words';
 
-// 一项索赔的办理详情：五件事各核出什么、缺什么材料、责任怎么认定，以及一路是怎么走到这里的。每一段只在轮到它的那一步摆出动作；
+// 一项索赔的办理详情：五件事各核出什么、缺什么材料、责任怎么认定、赔多少，以及一路是怎么走到这里的。每一段只在轮到它的那一步摆出动作；
 // 动作按授予收起，收起的地方说归谁办。判读与措辞在 claim-handling.ts，这里只摆。
 //
 // 摆出来的核对结果是读口按此刻现算的，与按下去之后落的是同一段代码算出来的；中间有人改了规则或登了材料，以落下的那一次为准，答复里会说。
 
 type Run = (label: string, send: () => Promise<ClaimDecisionAnswer>) => Promise<boolean>;
-
-const sectionTitle = 'type-section font-semibold text-idpxyz-textBright';
-const card = 'rounded-md border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2.5';
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-2 pt-3" aria-label={title}>
-      <h3 className={sectionTitle}>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-/** 收起的动作归谁办。 */
-function NotYours({ action, decision }: { action: string; decision: string }) {
-  return <p>{hiddenDecisionHint(action, `「${labelFor(decision)}」`)}</p>;
-}
-
-function Blocked({ text }: { text: string | null }) {
-  return text ? (
-    <p role="alert" className="type-caption leading-4 text-idpxyz-textBright">
-      {text}
-    </p>
-  ) : null;
-}
 
 // ---- 五件事 ----
 
@@ -578,7 +555,7 @@ function ConcludeBlock({ claim, handling, busy, run }: { claim: ClaimItemRecord;
           <Button type="button" className={primaryActionClass} disabled={busy} onClick={submit}>
             记下责任结论
           </Button>
-          <p className="type-caption leading-4">记下之后要改，只能在复核期内复核。系统还不算赔付金额，先照合同人工办理。</p>
+          <p className="type-caption leading-4">记下之后要改，只能在复核期内复核。责任成立的，接着核定赔多少。</p>
         </div>
       )}
     </Block>
@@ -736,6 +713,12 @@ function TimelineBlock({ claim, handling, words }: { claim: ClaimItemRecord; han
 /** 还在办、材料与撤回还有用的几步。 */
 const openStages: readonly string[] = ['AWAITING_SCREEN', 'AWAITING_SUPPLEMENT', 'SUPPLEMENT_OVERDUE', 'AWAITING_CONCLUSION'];
 
+/** 责任已有结论的两步：还没核定赔付的，与都办完了的。 */
+const concludedStages: readonly string[] = ['AWAITING_COMPENSATION', 'CONCLUDED'];
+
+/** 索赔这一侧要收到结算的「赔付已核定」才翻到下一步，隔这么久再读一次列表。 */
+const standingCatchesUpMs = 4_000;
+
 export function ClaimDetail({ row, names, onClose, onChanged }: { row: ClaimItemRecord; names: PartyNames; onClose: () => void; onChanged: () => void }) {
   const { addToast } = useToast();
   const [answer, setAnswer] = useState<ApiResult<ClaimHandlingResponseBody> | null>(null);
@@ -808,6 +791,7 @@ export function ClaimDetail({ row, names, onClose, onChanged }: { row: ClaimItem
   };
 
   const open = openStages.includes(claim.stage);
+  const concluded = concludedStages.includes(claim.stage);
   const supplementing = claim.stage === 'AWAITING_SUPPLEMENT' || claim.stage === 'SUPPLEMENT_OVERDUE';
   return (
     <ExceptionDetailPanel
@@ -875,7 +859,23 @@ export function ClaimDetail({ row, names, onClose, onChanged }: { row: ClaimItem
       ) : (
         <>
           {claim.stage === 'AWAITING_CONCLUSION' ? <ConcludeBlock claim={claim} handling={handling} busy={pending} run={runConclusion} /> : null}
-          {claim.stage === 'CONCLUDED' ? <ReviewBlock claim={claim} busy={pending} run={runConclusion} /> : null}
+          {concluded ? <ReviewBlock claim={claim} busy={pending} run={runConclusion} /> : null}
+          {concluded ? (
+            <ClaimCompensationBlock
+              claim={reference}
+              conclusionVersion={claim.conclusionVersion}
+              partial={claim.conclusion === 'PARTIALLY_ESTABLISHED'}
+              words={words}
+              onDecided={(text) => {
+                addToast({ type: 'success', title: text, message: claim.documentNumber ?? claim.itemId });
+                onChanged();
+                window.setTimeout(() => {
+                  void load();
+                  onChanged();
+                }, standingCatchesUpMs);
+              }}
+            />
+          ) : null}
           <EligibilityBlock claim={claim} handling={handling} words={words} busy={pending} run={run} />
           {supplementing ? <SupplementBlock claim={claim} history={handling.deadlineHistory ?? []} busy={pending} run={run} /> : null}
           <MaterialsBlock claim={claim} handling={handling} words={words} open={open} busy={pending} onReceipt={onReceipt} />

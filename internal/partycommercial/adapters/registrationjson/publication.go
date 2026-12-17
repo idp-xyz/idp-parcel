@@ -304,21 +304,35 @@ type fxCaliberDocument struct {
 }
 
 // customerServiceRuleBodyDocument 是一份客户服务规则正文（票 party-commercial-context-gaps/05，ADR-0104）：
-// 挂在哪个商业对象上、责任方、范围，与首发两项——索赔期限、最低材料。
+// 挂在哪个商业对象上、责任方、范围，与三项规则内容——索赔期限、最低材料、赔付规则。
 //
 // 适用对象是两个键恰一在场：serviceProduct 或 customerContract。两个都给或都不给在这里就拒收，不交给
 // 库上的 CHECK 去以一条技术错误报出一件领域上早该拒绝的事（判据同 creditPolicyBodyDocument 的两格额度）。
-// 两项清单可各自缺席，「合起来至少一项」由领域构造门在发布用例里拒——翻译层不代判也不代填。
+// 三项清单可各自缺席，「合起来至少一项」由领域构造门在发布用例里拒——翻译层不代判也不代填。
 //
-// 只有这两项，且不是漏掉：另四项（追踪披露、异常响应、客户更新、通知义务）按 ADR-0104 不进首发，批文里
+// 只有这三项，且不是漏掉：另四项（追踪披露、异常响应、客户更新、通知义务）按 ADR-0104 不进首发，批文里
 // 出现就是未知字段、由 DisallowUnknownFields 拒收；重启条件在该 ADR 的 Consequences。
 type customerServiceRuleBodyDocument struct {
-	ServiceProduct   string                     `json:"serviceProduct,omitempty"`
-	CustomerContract string                     `json:"customerContract,omitempty"`
-	Responsible      string                     `json:"responsible"`
-	Scope            string                     `json:"scope"`
-	ClaimDeadlines   []claimDeadlineDocument    `json:"claimDeadlines,omitempty"`
-	MinimumMaterials []minimumMaterialsDocument `json:"minimumMaterials,omitempty"`
+	ServiceProduct     string                      `json:"serviceProduct,omitempty"`
+	CustomerContract   string                      `json:"customerContract,omitempty"`
+	Responsible        string                      `json:"responsible"`
+	Scope              string                      `json:"scope"`
+	ClaimDeadlines     []claimDeadlineDocument     `json:"claimDeadlines,omitempty"`
+	MinimumMaterials   []minimumMaterialsDocument  `json:"minimumMaterials,omitempty"`
+	ClaimCompensations []claimCompensationDocument `json:"claimCompensations,omitempty"`
+}
+
+// claimCompensationDocument 是一行赔付规则：索赔类型（缺席即全部类型）× 按什么价值赔 × 比例（万分比）× 免赔与上限（currency 的
+// 最小单位）× 退运费比例（万分比）。哪几格可以同在由 NewClaimCompensationRule 判，翻译层不代判也不代填。
+type claimCompensationDocument struct {
+	ClaimKind                string `json:"claimKind,omitempty"`
+	Basis                    string `json:"basis"`
+	RatioBasisPoints         int64  `json:"ratioBasisPoints,omitempty"`
+	Currency                 string `json:"currency,omitempty"`
+	DeductibleMinor          int64  `json:"deductibleMinor,omitempty"`
+	ParcelCapMinor           int64  `json:"parcelCapMinor,omitempty"`
+	KilogramCapMinor         int64  `json:"kilogramCapMinor,omitempty"`
+	FreightRefundBasisPoints int64  `json:"freightRefundBasisPoints,omitempty"`
 }
 
 // claimDeadlineDocument 是一条索赔期限：种类（封闭三值，镜像 pcdomain.ClaimDeadlineKind）× 起算事件引用 ×
@@ -1176,13 +1190,54 @@ func customerServiceRuleBodyFrom(
 		}
 		materials = append(materials, rule)
 	}
+	compensations := make([]pcdomain.ClaimCompensationRule, 0, len(document.ClaimCompensations))
+	for _, entry := range document.ClaimCompensations {
+		rule, err := claimCompensationFrom(entry)
+		if err != nil {
+			return nil, fmt.Errorf("索赔类型 %q 的赔付规则：%w", entry.ClaimKind, err)
+		}
+		compensations = append(compensations, rule)
+	}
 	return &pcapplication.CustomerServiceRuleBodyDeclaration{
 		Applicability: applicability,
 		Responsible:   responsible,
 		Scope:         scope,
 		Deadlines:     deadlines,
 		Materials:     materials,
+		Compensations: compensations,
 	}, nil
+}
+
+func claimCompensationFrom(document claimCompensationDocument) (pcdomain.ClaimCompensationRule, error) {
+	none := pcdomain.ClaimCompensationRule{}
+	basis, known := pcdomain.ClaimCompensationBasisNamed(document.Basis)
+	if !known {
+		return none, fmt.Errorf("按什么价值赔 %q：%w", document.Basis, pcdomain.ErrInvalidClaimCompensationRule)
+	}
+	terms := pcdomain.ClaimCompensationTerms{
+		Basis:                    basis,
+		RatioBasisPoints:         document.RatioBasisPoints,
+		DeductibleMinor:          document.DeductibleMinor,
+		ParcelCapMinor:           document.ParcelCapMinor,
+		KilogramCapMinor:         document.KilogramCapMinor,
+		FreightRefundBasisPoints: document.FreightRefundBasisPoints,
+	}
+	if document.Currency != "" {
+		currency, err := pcdomain.NewCatalogueCurrencyCode(document.Currency)
+		if err != nil {
+			return none, err
+		}
+		terms.Currency = currency
+	}
+	rule, err := pcdomain.NewClaimCompensationRule(terms)
+	if err != nil || document.ClaimKind == "" {
+		return rule, err
+	}
+	claimKind, err := pcdomain.NewClaimKindReference(document.ClaimKind)
+	if err != nil {
+		return none, err
+	}
+	return rule.ForClaimKind(claimKind)
 }
 
 // customerServiceRuleApplicabilityFrom 只认恰一格在场。两格都给时不挑一格读——同一个标识串作产品与作

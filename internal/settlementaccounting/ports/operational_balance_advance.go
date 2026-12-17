@@ -62,7 +62,7 @@ type CustomerReceiptBooks interface {
 		fact domain.FundsFactReference,
 	) ([]domain.SettlementScope, error)
 
-	// CustomerDirectionNets 交回该作用域的 P、W、已确认应收。
+	// CustomerDirectionNets 交回该作用域的 P、W、已确认应收与记进对账单的赔付。
 	// P 逐条事实记一次确认到账（进）与资金退回（出），取这条事实在本作用域上可能的最小记入（ADR-0283）：指向本作用域、
 	// 尚未撤销的核销分配；收款只落到本作用域一个时再加没核销的部分，退回没核销的部分不论落到几个作用域都扣；一条事实
 	// 记到或扣掉的不超过它的金额。只有客户映射、只落到本作用域时这就是链头全额。W 只加总尚未撤销、且指向本作用域
@@ -71,7 +71,7 @@ type CustomerReceiptBooks interface {
 		ctx context.Context,
 		tenant domain.TenantID,
 		scope domain.SettlementScope,
-	) (postedNet, writeoffNet, confirmed int64, err error)
+	) (domain.CustomerDirectionNets, error)
 
 	// ConfirmedChargeAging 交回该作用域已确认客户应收的到期画像。
 	// 没有已确认费用时 ConfirmedCount 为 0。缺到期日时 MissingDueDate 为真，此时不写信用状况。

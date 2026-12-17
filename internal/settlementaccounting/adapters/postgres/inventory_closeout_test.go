@@ -314,7 +314,7 @@ func TestCloseoutCheckConstraintsRejectImpossibleRows(t *testing.T) {
 			(tenant_id, adjustment_id, target_kind, target_ref, reason, basis_ref,
 			 direction, currency, amount_minor, period_ref, formed_at,
 			 content_digest, recorded_at)
-		 VALUES ('tenant-a', 'c-bad-1', 'CUSTOMER_CLAIM_AMOUNT', 'amt-1',
+		 VALUES ('tenant-a', 'c-bad-1', 'RECOVERY_RECEIVABLE', 'receivable-1',
 		         'FUNDS_CHANGED', 'basis', 'DEBIT', 'USD', 100, 'period-1', now(), 'd', now())`); err == nil {
 		t.Fatal("一行「资金变化当调整原因」溜进了索赔调整库")
 	}

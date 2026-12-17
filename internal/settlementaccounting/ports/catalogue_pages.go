@@ -197,3 +197,17 @@ var WarehouseChargeRequestPages = cataloguepage.MustCatalogue(cataloguepage.Spec
 		{Name: "pricingScope"},
 	},
 })
+
+// ClaimCompensationPages 是赔付核定册（GET /settlement-claim-compensations）的声明。缺省新近核定在前：册上要找的多是刚定的
+// 那几笔。progress 是这一次给到客户没有，由读面从对账单行与资金核销现算，不是本行存着的；method 是走对账单还是另行付款。q 覆盖
+// 核定标识、索赔批次与项、包裹、结算账户。
+var ClaimCompensationPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
+	Name:        "claim-compensations",
+	Sorts:       []cataloguepage.SortDimension{{Name: "decidedAt", Kind: cataloguepage.Instant}},
+	DefaultSort: cataloguepage.Sort{Field: "decidedAt", Descending: true},
+	Identity:    []cataloguepage.ValueKind{cataloguepage.Text},
+	Filters: []cataloguepage.FilterDimension{
+		{Name: "progress", Vocabulary: CompensationProgressWords(), Facet: true},
+		{Name: "method", Vocabulary: []string{domain.CompensationOffset.String(), domain.CompensationPayout.String()}},
+	},
+})

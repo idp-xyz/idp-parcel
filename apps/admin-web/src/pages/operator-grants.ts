@@ -210,6 +210,9 @@ export const claimConclusionDecision = 'CLAIM_LIABILITY_CONCLUSION';
 /** 复核索赔责任结论的授予，原词取自 accessidentity.DecisionClaimLiabilityReview。 */
 export const claimReviewDecision = 'CLAIM_LIABILITY_REVIEW';
 
+/** 核定索赔赔付的授予，原词取自 accessidentity.DecisionClaimCompensation。 */
+export const claimCompensationDecision = 'CLAIM_COMPENSATION';
+
 /** 运单代录的授予（运营决定一族）：替客户提交、撤回运单与取消包裹共用这一种，原词取自 accessidentity.DecisionShipmentRequestRecordOnBehalf。 */
 export const shipmentRecordOnBehalfDecision = 'SHIPMENT_REQUEST_RECORD_ON_BEHALF';
 

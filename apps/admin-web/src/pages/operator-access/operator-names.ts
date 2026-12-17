@@ -21,6 +21,11 @@ export function operatorNamesOf(rows: ReadonlyArray<{ operator: string; name: st
   return new Map(rows.map((row) => [row.operator, row.name]));
 }
 
+/** 操作证据写作 `OPERATOR/<发行方>#<sub>`，姓名按不带前缀的标识登；没有前缀的就是标识本身。 */
+export function operatorOfEvidence(evidence: string): string {
+  return evidence.startsWith('OPERATOR/') ? evidence.slice('OPERATOR/'.length) : evidence;
+}
+
 /** 标识里 sub 那一截：发行方每个人都一样、又长，界面上不摆；没有井号的原样摆。 */
 export function operatorSubjectOf(operator: string): string {
   const mark = operator.lastIndexOf('#');

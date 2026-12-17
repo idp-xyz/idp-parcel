@@ -94,8 +94,9 @@ type CutOffStatementsOnCycleDeps struct {
 	AttributionDates ports.ChargeAttributionDateRecorder
 	Cutter           StatementCutter
 	Clock            ports.Clock
-	// Adjustments 只在本期没有费用时问一句：这一户有没有还没出账的调整。有就照样截单。
-	Adjustments ports.ChargeAdjustmentView
+	// Adjustments 与 Compensations 只在本期没有费用时各问一句：这一户有没有还没出账的调整或索赔赔付。有就照样截单。
+	Adjustments   ports.ChargeAdjustmentView
+	Compensations ports.UnbilledCompensations
 }
 
 type CutOffStatementsOnCycleHandler struct {
@@ -105,7 +106,7 @@ type CutOffStatementsOnCycleHandler struct {
 func NewCutOffStatementsOnCycleHandler(deps CutOffStatementsOnCycleDeps) (*CutOffStatementsOnCycleHandler, error) {
 	if deps.Ledger == nil || deps.Candidates == nil || deps.Arrangements == nil || deps.Accounts == nil ||
 		deps.Moments == nil || deps.Charges == nil || deps.Attributions == nil || deps.AttributionDates == nil ||
-		deps.Cutter == nil || deps.Clock == nil || deps.Adjustments == nil {
+		deps.Cutter == nil || deps.Clock == nil || deps.Adjustments == nil || deps.Compensations == nil {
 		return nil, fmt.Errorf("%w: cut off statements on cycle", ErrNilDependency)
 	}
 	return &CutOffStatementsOnCycleHandler{deps: deps}, nil
@@ -200,13 +201,17 @@ func (handler *CutOffStatementsOnCycleHandler) cutClosing(
 		return ports.StatementCycleCut{}, false, fmt.Errorf("%w: cycle cut candidates: %w", ErrCycleCutUndecided, err)
 	}
 	if len(candidates) == 0 {
-		// 本期没有费用。这一户有还没出账的调整，照样截一张只有调整行的单；没有才只记截止日。这里只问有没有，带哪几笔、
+		// 本期没有费用。这一户有还没出账的调整或赔付，照样截一张只有那些行的单；都没有才只记截止日。这里只问有没有，带哪几笔、
 		// 合计多少由截单编排自己读。
 		pending, err := handler.deps.Adjustments.ListUnbilledForCutoff(ctx, tenant, account.ID(), currency, nil, true)
 		if err != nil {
 			return ports.StatementCycleCut{}, false, fmt.Errorf("%w: unbilled adjustments: %w", ErrCycleCutUndecided, err)
 		}
-		if len(pending) == 0 {
+		owed, err := handler.deps.Compensations.ListUnbilledCompensations(ctx, tenant, account.ID(), currency)
+		if err != nil {
+			return ports.StatementCycleCut{}, false, fmt.Errorf("%w: unbilled claim compensations: %w", ErrCycleCutUndecided, err)
+		}
+		if len(pending) == 0 && len(owed) == 0 {
 			return ports.StatementCycleCut{Closing: closing, Outcome: cycleCutNoCharge, CutAt: now}, true, nil
 		}
 	}

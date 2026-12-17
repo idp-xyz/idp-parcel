@@ -18,6 +18,7 @@ import {
 } from './case-api';
 import { casePhaseCodes, dispositionJudgmentCodes, triageOutcomeCodes } from './case-presentation';
 import { claimStagesAwaitingUs, claimsAwaitingUs, type ClaimStageFilter } from './claim-stages';
+import { everyProgress, progressAwaitingPayment, progressToPay, type CompensationFilter } from './claims-address';
 
 /** 状态胶囊「全部」的 id：不带状态一维，也不在本页上筛。 */
 export const allStatuses = 'ALL';
@@ -127,6 +128,19 @@ export function claimItemConditions(keyword: string, stage: ClaimStageFilter, so
     filters: stage === allStatuses ? {} : { stage: stage === claimsAwaitingUs ? claimStagesAwaitingUs : [stage] },
     sort: workbenchSortParam(sort, { submitted: 'submittedAt' }, defaultClaimSort),
   });
+}
+
+// —— 赔付（settlement-accounting 的 ports.ClaimCompensationPages）——
+
+export const defaultCompensationSort: WorkbenchSort = { key: 'decided', dir: -1 };
+
+/** 走到哪下推成 progress 一维，「要付的」展开成还没付清的几个词；核定时间可排。 */
+export function compensationConditions(keyword: string, progress: CompensationFilter, sort: WorkbenchSort): CatalogueConditions {
+  return {
+    q: keyword,
+    filters: progress === everyProgress ? {} : { progress: progress === progressToPay ? progressAwaitingPayment : [progress] },
+    sort: workbenchSortParam(sort, { decided: 'decidedAt' }, defaultCompensationSort),
+  };
 }
 
 // —— 客户通知、追偿（ports.CustomerNotificationPages 与 RecoveryMatterPages）——

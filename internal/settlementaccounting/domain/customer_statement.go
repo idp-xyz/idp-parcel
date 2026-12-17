@@ -77,6 +77,8 @@ type StatementDraftSpec struct {
 	Adjustments         []ChargeAdjustment
 	// PriorStatements 是同一账户已经发布、未作废的对账单。调整可以挂在本期费用上，也可以挂在这些单的费用行上。
 	PriorStatements []PublishedStatement
+	// Compensations 是这一户记进对账单、还没上过单的赔付。它不挂在哪一笔费用上：赔的是货或退的是运费，依据是一次赔付核定。
+	Compensations []ClaimCompensation
 }
 
 // StatementDraft 是当前可重算的候选费用集合（UC-SA-003「草稿」）。草稿不是已发布
@@ -91,6 +93,7 @@ type StatementDraft struct {
 	lastAttributionDate AttributionDate
 	charges             []CustomerCharge
 	adjustments         []ChargeAdjustment
+	compensations       []StatementCompensationLine
 	// originalStatements 按费用记下：调整挂的费用不在本期、而在更早一张对账单上时，那张原账单的单号。
 	originalStatements map[CustomerChargeID]StatementNumber
 }
@@ -99,8 +102,7 @@ type StatementDraft struct {
 // 可入（AT-SA-059/060、AT-SA-212）。调整挂在本期费用上，或者挂在同一账户一张已发布、未作废对账单的费用行上；
 // 币种必须与这张单一致。别的费用的调整进来就是把别人的数记到这个账户头上。
 //
-// 本期可以一笔费用都没有、只有带过来的调整：费用出账之后才形成的调整不必等到客户下一次有新费用才出单。费用与调整
-// 都没有的不成草稿。
+// 本期可以一笔费用都没有、只有带过来的调整或赔付：它们不必等到客户下一次有新费用才出单。三样都没有的不成草稿。
 func CutStatementDraft(spec StatementDraftSpec) (StatementDraft, error) {
 	if !spec.Account.valid() ||
 		!spec.Period.valid() ||
@@ -108,7 +110,7 @@ func CutStatementDraft(spec StatementDraftSpec) (StatementDraft, error) {
 		!spec.Currency.valid() ||
 		spec.CutOffAt.IsZero() ||
 		!spec.LastAttributionDate.Valid() ||
-		(len(spec.Charges) == 0 && len(spec.Adjustments) == 0) {
+		(len(spec.Charges) == 0 && len(spec.Adjustments) == 0 && len(spec.Compensations) == 0) {
 		return StatementDraft{}, ErrInvalidStatementDraft
 	}
 	chargeIDs := make(map[CustomerChargeID]struct{}, len(spec.Charges))
@@ -156,6 +158,16 @@ func CutStatementDraft(spec StatementDraftSpec) (StatementDraft, error) {
 			return StatementDraft{}, ErrInvalidStatementDraft
 		}
 	}
+	compensations := make([]StatementCompensationLine, 0, len(spec.Compensations))
+	for _, compensation := range spec.Compensations {
+		if compensation.Method() != CompensationOffset || compensation.EntryMinor() == 0 ||
+			compensation.Scope().Account() != spec.Account || compensation.Scope().Currency() != spec.Currency {
+			return StatementDraft{}, ErrInvalidStatementDraft
+		}
+		compensations = append(compensations, StatementCompensationLine{
+			Compensation: compensation.ID(), Parcel: compensation.Parcel(), EntryMinor: compensation.EntryMinor(),
+		})
+	}
 	return StatementDraft{
 		account:             spec.Account,
 		period:              spec.Period,
@@ -165,6 +177,7 @@ func CutStatementDraft(spec StatementDraftSpec) (StatementDraft, error) {
 		lastAttributionDate: spec.LastAttributionDate,
 		charges:             append([]CustomerCharge(nil), spec.Charges...),
 		adjustments:         append([]ChargeAdjustment(nil), spec.Adjustments...),
+		compensations:       compensations,
 		originalStatements:  originalStatements,
 	}, nil
 }
@@ -214,7 +227,7 @@ func (draft StatementDraft) Adjustments() []ChargeAdjustment {
 	return append([]ChargeAdjustment(nil), draft.adjustments...)
 }
 
-// NetTotalMinor 是草稿净额：费用之和加借项减贷项。
+// NetTotalMinor 是草稿净额：费用之和加借项减贷项，再减赔给客户的。
 func (draft StatementDraft) NetTotalMinor() int64 {
 	total := int64(0)
 	for _, charge := range draft.charges {
@@ -228,6 +241,9 @@ func (draft StatementDraft) NetTotalMinor() int64 {
 		} else {
 			total -= amount
 		}
+	}
+	for _, line := range draft.compensations {
+		total -= line.EntryMinor
 	}
 	return total
 }
@@ -271,6 +287,14 @@ type StatementAdjustmentLine struct {
 	OriginalStatement StatementNumber
 }
 
+// StatementCompensationLine 是对账单内一条赔付：哪一次核定、为哪件包裹、给客户多少。EntryMinor 为正是赔给客户，抵减这张单的
+// 总额；为负是改定之后从客户收回，加在总额上。
+type StatementCompensationLine struct {
+	Compensation ClaimCompensationID
+	Parcel       ParcelReference
+	EntryMinor   int64
+}
+
 // PublishedStatement 是固定单号、费用范围和金额的不可覆盖快照（UC-SA-003「已发布
 // 对账单」）。类型上没有任何增删行或改额的方法——发布后到达的费用与调整只能经
 // SubsequentInclusion 进入**后续**账期；整单确实无效时作废留痕，替代单用新身份
@@ -282,10 +306,12 @@ type PublishedStatement struct {
 	currency    CurrencyCode
 	lines       []StatementLine
 	adjustments []StatementAdjustmentLine
-	totalMinor  int64
-	publishedAt time.Time
-	voidBasis   StatementVoidBasisReference
-	voidedAt    time.Time
+	// compensations 随单作废：带它的单作废之后，这几次赔付回到没上单，由后面的单再带。
+	compensations []StatementCompensationLine
+	totalMinor    int64
+	publishedAt   time.Time
+	voidBasis     StatementVoidBasisReference
+	voidedAt      time.Time
 }
 
 // CheckPublication 判这份草稿能不能按声明总额在 publishedAt 发布，不要单号：单号在发布事务里取，而取号只放在
@@ -336,6 +362,7 @@ func PublishStatement(
 			OriginalStatement: draft.originalStatements[adjustment.Charge()],
 		})
 	}
+	statement.compensations = append([]StatementCompensationLine(nil), draft.compensations...)
 	return statement, nil
 }
 
@@ -361,6 +388,10 @@ func (statement PublishedStatement) Lines() []StatementLine {
 
 func (statement PublishedStatement) AdjustmentLines() []StatementAdjustmentLine {
 	return append([]StatementAdjustmentLine(nil), statement.adjustments...)
+}
+
+func (statement PublishedStatement) CompensationLines() []StatementCompensationLine {
+	return append([]StatementCompensationLine(nil), statement.compensations...)
 }
 
 func (statement PublishedStatement) LineFor(charge CustomerChargeID) (StatementLine, bool) {
@@ -404,6 +435,7 @@ func (statement PublishedStatement) Void(
 	voided := statement
 	voided.lines = append([]StatementLine(nil), statement.lines...)
 	voided.adjustments = append([]StatementAdjustmentLine(nil), statement.adjustments...)
+	voided.compensations = append([]StatementCompensationLine(nil), statement.compensations...)
 	voided.voidBasis = basis
 	voided.voidedAt = voidedAt.UTC()
 	return voided, nil

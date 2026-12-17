@@ -1049,6 +1049,27 @@ type ClaimEvidenceView interface {
 	) ([]domain.MaterialRequirementReference, bool, error)
 }
 
+// ClaimCompensationView 取结算对一项索赔最近一次核定的赔付；没核定过答零值。
+type ClaimCompensationView interface {
+	FindClaimCompensation(
+		ctx context.Context,
+		tenant domain.TenantID,
+		batch domain.ClaimBatchReference,
+		item domain.ClaimItemID,
+	) (domain.ClaimCompensation, error)
+}
+
+// ClaimCompensationRegister 记下结算送来的一次核定。晚到的旧一次不盖过新一次。
+type ClaimCompensationRegister interface {
+	RecordClaimCompensation(
+		ctx context.Context,
+		tenant domain.TenantID,
+		batch domain.ClaimBatchReference,
+		item domain.ClaimItemID,
+		compensation domain.ClaimCompensation,
+	) error
+}
+
 // LiabilityHandoffIntent 把责任结论交给结算侧（`UC-SA-007` 赔付金额链的上游源——
 // 金额由结算形成，这里只交结论）。意图由（索赔项，结论版本）认领：复核换了结论是新的一份，
 // 重放同一版重发同一份（ADR-0043）。租户随意图到达（ADR-0003）：索赔对象没有租户维，下游

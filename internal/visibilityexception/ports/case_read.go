@@ -208,6 +208,9 @@ type ClaimItemCatalogueRow struct {
 	// Stage 是走到哪一步（domain.ClaimStage 的词），由读侧按三判与撤回推出。
 	Stage             string
 	ConclusionVersion int
+	// CompensationCurrency 为空就是结算还没核定过赔付；CompensationMinor 是最近一次核定一共定给客户多少。
+	CompensationCurrency string
+	CompensationMinor    int64
 }
 
 // RecoveryActionCell 是追偿事项行上某一动作种类的最近过程节点：节点封闭七值

@@ -16,15 +16,12 @@ import (
 // ErrUnexpectedClaimSave 说明索赔结算库交回了封闭集合以外的写入结果。
 var ErrUnexpectedClaimSave = errors.New("settlement accounting: unexpected claim settlement save outcome")
 
-// ClaimSettlementOutcome 是赔付与追偿金额编排的应用处理结果。金额各层独立不互推
-// （赔付、应追偿、认可、到账、核销分层），本编排只造前三层，真实资金归 UC-SA-005。
+// ClaimSettlementOutcome 是追偿金额编排的应用处理结果。金额各层独立不互推（应追偿、认可、到账、核销分层），本编排只造前
+// 两层，真实资金归 UC-SA-005。赔给客户的归 ClaimCompensationHandler。
 type ClaimSettlementOutcome uint8
 
 const (
 	ClaimSettlementOutcomeInvalid ClaimSettlementOutcome = iota
-	ClaimAmountFormed
-	ClaimAmountExisting
-	ClaimAmountConflict
 	ReceivableFormed
 	ReceivableExisting
 	ReceivableConflict
@@ -41,12 +38,6 @@ const (
 
 func (outcome ClaimSettlementOutcome) String() string {
 	switch outcome {
-	case ClaimAmountFormed:
-		return "CLAIM_AMOUNT_FORMED"
-	case ClaimAmountExisting:
-		return "EXISTING_CLAIM_AMOUNT"
-	case ClaimAmountConflict:
-		return "CLAIM_AMOUNT_CONFLICT"
 	case ReceivableFormed:
 		return "RECEIVABLE_FORMED"
 	case ReceivableExisting:
@@ -82,7 +73,6 @@ type ClaimUndecidedReason uint8
 
 const (
 	ClaimUndecidedReasonNone ClaimUndecidedReason = iota
-	ClaimAmountStoreUnavailable
 	ReceivableStoreUnavailable
 	AcknowledgementStoreUnavailable
 	ClaimAdjustmentStoreUnavailable
@@ -94,8 +84,6 @@ const (
 
 func (reason ClaimUndecidedReason) String() string {
 	switch reason {
-	case ClaimAmountStoreUnavailable:
-		return "CLAIM_AMOUNT_STORE_UNAVAILABLE"
 	case ReceivableStoreUnavailable:
 		return "RECEIVABLE_STORE_UNAVAILABLE"
 	case AcknowledgementStoreUnavailable:
@@ -113,22 +101,6 @@ func (reason ClaimUndecidedReason) String() string {
 	default:
 		return ""
 	}
-}
-
-// FormClaimAmountCommand 携带一笔客户方向金额。刻意没有规则字段——规则版本由视图
-// 给出（AT-SA-147）；责任结论引用必备（AT-SA-144 没有结论就没有金额）。
-type FormClaimAmountCommand struct {
-	TenantID       domain.TenantID
-	Amount         string
-	Kind           domain.CustomerClaimAmountKind
-	ClaimItem      string
-	Responsibility string
-	LegalEntity    string
-	OriginalCharge string
-	Currency       string
-	AmountMinor    int64
-	Period         string
-	FormedAt       time.Time
 }
 
 // FormReceivableCommand 携带一笔应追偿金额：责任条件满足即可独立形成，不等对方响应
@@ -176,7 +148,6 @@ type AdjustClaimAmountCommand struct {
 type ClaimSettlementResult struct {
 	outcome         ClaimSettlementOutcome
 	reason          ClaimUndecidedReason
-	amount          ports.ClaimAmountRecord
 	receivable      ports.ReceivableRecord
 	acknowledgement ports.AcknowledgementRecord
 	adjustment      ports.ClaimAdjustmentRecord
@@ -194,10 +165,6 @@ func (result ClaimSettlementResult) Outcome() ClaimSettlementOutcome {
 // UndecidedReason 只在`未决`时非零。
 func (result ClaimSettlementResult) UndecidedReason() ClaimUndecidedReason {
 	return result.reason
-}
-
-func (result ClaimSettlementResult) ClaimAmount() (ports.ClaimAmountRecord, bool) {
-	return result.amount, result.hasRecord && result.amount.Key.Amount.String() != ""
 }
 
 func (result ClaimSettlementResult) Receivable() (ports.ReceivableRecord, bool) {
@@ -226,7 +193,6 @@ func (result ClaimSettlementResult) ClaimHandoffReference() string {
 }
 
 type SettleClaimAmountsDeps struct {
-	Amounts          ports.CustomerClaimAmountStore
 	Receivables      ports.RecoveryReceivableStore
 	Acknowledgements ports.RecoveryAcknowledgementStore
 	Adjustments      ports.ClaimAmountAdjustmentStore
@@ -242,87 +208,6 @@ type SettleClaimAmountsHandler struct {
 
 func NewSettleClaimAmountsHandler(deps SettleClaimAmountsDeps) *SettleClaimAmountsHandler {
 	return &SettleClaimAmountsHandler{deps: deps}
-}
-
-// FormClaimAmount 形成一笔赔付/退款金额：规则版本由视图核对（未配置→未决不默认限额）
-// → FormCustomerClaimAmount（退款要原费用、赔付不带原费用——两族不混，领域把门）→
-// 幂等 → 意图交对账单纳入。
-func (handler *SettleClaimAmountsHandler) FormClaimAmount(
-	ctx context.Context,
-	command FormClaimAmountCommand,
-) (ClaimSettlementResult, error) {
-	amountID, err := domain.NewCustomerClaimAmountID(command.Amount)
-	if err != nil {
-		return ClaimSettlementResult{outcome: ClaimNotAccepted}, nil
-	}
-	responsibility, err := domain.NewResponsibilityConclusionReference(command.Responsibility)
-	if err != nil {
-		// 没有责任结论就没有金额（AT-SA-144）——缺结论是提交矛盾。
-		return ClaimSettlementResult{outcome: ClaimNotAccepted}, nil
-	}
-
-	rule, configured, err := handler.deps.Rules.LoadClaimAmountRule(ctx, command.TenantID, responsibility)
-	if err != nil {
-		return claimUndecided(ClaimRuleViewUnavailable, command.Amount), nil
-	}
-	if !configured {
-		// 金额规则目录是实例半边：未配置停在未决，不默认限额。
-		return claimUndecided(ClaimRuleUnconfigured, command.Amount), nil
-	}
-	composition, stop, err := composeRegisteredAmount(
-		ctx, handler.deps.Grammar, command.TenantID, domain.AmountGrammarClaimRule, rule.String(), command.AmountMinor)
-	if err != nil {
-		return ClaimSettlementResult{}, err
-	}
-	if stopped, ok := claimGrammarStop(stop, composition, command.Amount); ok {
-		return stopped, nil
-	}
-
-	formed := command
-	formed.AmountMinor = composition.AmountMinor()
-	amount, err := claimAmountFrom(formed, amountID, responsibility, rule)
-	if err != nil {
-		return ClaimSettlementResult{outcome: ClaimNotAccepted}, nil
-	}
-
-	key := ports.ClaimAmountKey{TenantID: command.TenantID, Amount: amountID}
-	digest := claimAmountDigest(command)
-	existing, found, err := handler.deps.Amounts.FindByKey(ctx, key)
-	if err != nil {
-		return claimUndecided(ClaimAmountStoreUnavailable, command.Amount), nil
-	}
-	if found {
-		switch domain.CompareStoredDigest(existing.ContentDigest, digest, unversionedClaimAmountDigest(command)) {
-		case domain.DifferentPayload:
-			return ClaimSettlementResult{outcome: ClaimAmountConflict}, nil
-		case domain.UnknownPayloadShape:
-			return claimUndecided(ClaimAmountStoreUnavailable, command.Amount), nil
-		}
-		return handler.existingAmount(ctx, existing), nil
-	}
-
-	record := ports.ClaimAmountRecord{Key: key, ContentDigest: digest, Amount: amount, RecordedAt: handler.deps.Clock.Now()}
-	saved, err := handler.deps.Amounts.Save(ctx, record)
-	if err != nil {
-		return claimUndecided(ClaimAmountStoreUnavailable, command.Amount), nil
-	}
-	switch saved {
-	case ports.ClaimAmountSaved:
-		result := ClaimSettlementResult{
-			outcome: ClaimAmountFormed, amount: record, hasRecord: true,
-			composition: composition, hasComposition: true,
-		}
-		result.handoff = handler.handOff(ctx, ports.ClaimSettlementIntent{ClaimAmount: record}, command.Amount)
-		return result, nil
-	case ports.ClaimAmountAlreadyFormed:
-		winner, found, err := handler.deps.Amounts.FindByKey(ctx, key)
-		if err != nil || !found {
-			return claimUndecided(ClaimAmountStoreUnavailable, command.Amount), nil
-		}
-		return handler.existingAmount(ctx, winner), nil
-	default:
-		return ClaimSettlementResult{}, fmt.Errorf("%w: %d", ErrUnexpectedClaimSave, saved)
-	}
 }
 
 // FormReceivable 形成一笔应追偿：责任条件满足即可独立形成（不等对方响应，AT-SA-149），
@@ -376,7 +261,11 @@ func (handler *SettleClaimAmountsHandler) FormReceivable(
 		case domain.UnknownPayloadShape:
 			return claimUndecided(ReceivableStoreUnavailable, command.Receivable), nil
 		}
-		return ClaimSettlementResult{outcome: ReceivableExisting, receivable: existing, hasRecord: true}, nil
+		// 重放也再交一次：首次投递失败时留给调用方的就是「重放这条命令」，信封标识由应追偿认领，再交是同一份。
+		return ClaimSettlementResult{
+			outcome: ReceivableExisting, receivable: existing, hasRecord: true,
+			handoff: handler.handOff(ctx, ports.ClaimSettlementIntent{Receivable: existing}, command.Receivable),
+		}, nil
 	}
 
 	record := ports.ReceivableRecord{Key: key, ContentDigest: digest, Receivable: receivable, RecordedAt: handler.deps.Clock.Now()}
@@ -539,17 +428,6 @@ func (handler *SettleClaimAmountsHandler) targetExists(
 	command AdjustClaimAmountCommand,
 ) (bool, *ClaimSettlementResult) {
 	switch command.TargetKind {
-	case domain.AdjustsCustomerClaimAmount:
-		amountID, err := domain.NewCustomerClaimAmountID(command.Target)
-		if err != nil {
-			return false, nil
-		}
-		_, found, err := handler.deps.Amounts.FindByKey(ctx, ports.ClaimAmountKey{TenantID: command.TenantID, Amount: amountID})
-		if err != nil {
-			undecided := claimUndecided(ClaimAmountStoreUnavailable, command.Target)
-			return false, &undecided
-		}
-		return found, nil
 	case domain.AdjustsRecoveryReceivable:
 		receivableID, err := domain.NewRecoveryReceivableID(command.Target)
 		if err != nil {
@@ -575,41 +453,6 @@ func (handler *SettleClaimAmountsHandler) targetExists(
 	default:
 		return false, nil
 	}
-}
-
-func claimAmountFrom(
-	command FormClaimAmountCommand,
-	amountID domain.CustomerClaimAmountID,
-	responsibility domain.ResponsibilityConclusionReference,
-	rule domain.AmountRuleVersionReference,
-) (domain.CustomerClaimAmount, error) {
-	spec := domain.CustomerClaimAmountSpec{
-		ID:             amountID,
-		Kind:           command.Kind,
-		Responsibility: responsibility,
-		RuleVersion:    rule,
-		AmountMinor:    command.AmountMinor,
-		FormedAt:       command.FormedAt,
-	}
-	var err error
-	if spec.ClaimItem, err = domain.NewClaimItemReference(command.ClaimItem); err != nil {
-		return domain.CustomerClaimAmount{}, err
-	}
-	if spec.LegalEntity, err = domain.NewLegalEntityReference(command.LegalEntity); err != nil {
-		return domain.CustomerClaimAmount{}, err
-	}
-	if spec.Currency, err = domain.NewCurrencyCode(command.Currency); err != nil {
-		return domain.CustomerClaimAmount{}, err
-	}
-	if spec.Period, err = domain.NewBillingPeriodReference(command.Period); err != nil {
-		return domain.CustomerClaimAmount{}, err
-	}
-	if strings.TrimSpace(command.OriginalCharge) != "" {
-		if spec.OriginalCharge, err = domain.NewCustomerChargeID(command.OriginalCharge); err != nil {
-			return domain.CustomerClaimAmount{}, err
-		}
-	}
-	return domain.FormCustomerClaimAmount(spec)
 }
 
 func receivableFrom(
@@ -697,20 +540,7 @@ func claimUndecided(reason ClaimUndecidedReason, subject string) ClaimSettlement
 	}
 }
 
-// existingAmount 按已有金额作答并重发同一份意图。
-func (handler *SettleClaimAmountsHandler) existingAmount(
-	ctx context.Context,
-	record ports.ClaimAmountRecord,
-) ClaimSettlementResult {
-	return ClaimSettlementResult{
-		outcome:   ClaimAmountExisting,
-		amount:    record,
-		hasRecord: true,
-		handoff:   handler.handOff(ctx, ports.ClaimSettlementIntent{ClaimAmount: record}, record.Key.Amount.String()),
-	}
-}
-
-// handOff 把记录交给下游（赔付/调整→对账单纳入，应追偿/认可→追偿链）。投递失败不翻
+// handOff 把记录交给追偿链。投递失败不翻
 // 结果，留续办引用重放时重发同一份。
 func (handler *SettleClaimAmountsHandler) handOff(
 	ctx context.Context,
@@ -726,12 +556,6 @@ func (handler *SettleClaimAmountsHandler) handOff(
 func claimContinuation(parts ...string) string {
 	digest := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return "CONT-" + hex.EncodeToString(digest[:8])
-}
-
-func claimAmountDigest(command FormClaimAmountCommand) string {
-	return settlementCanonicalDigest(domain.CanonicalizeClaimAmountPayload(
-		int64(command.Kind), command.ClaimItem, command.Responsibility, command.LegalEntity, command.OriginalCharge,
-		command.Currency, command.AmountMinor, command.Period, command.FormedAt))
 }
 
 func receivableDigest(command FormReceivableCommand) string {

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -10,7 +11,10 @@ var (
 	// ErrUnfundableFact：付款失败事实不形成收款或核销（AT-SA-111）——它是引用，不是钱。
 	ErrUnfundableFact      = errors.New("settlement accounting: the funds fact cannot fund a mapping")
 	ErrInvalidFundsMapping = errors.New("settlement accounting: invalid funds mapping")
-	ErrInvalidApplication  = errors.New("settlement accounting: invalid settlement application")
+	// ErrFundsOffTarget：这一种收付款到不了这一类目标——付出去的钱核不成客户欠的账，收进来的钱核不成要付的账。它是映射
+	// 不成立的一种，单列出来是因为恢复动作不同：多半是种类登错了，改的是那笔收付款而不是映射。
+	ErrFundsOffTarget     = fmt.Errorf("%w: the funds fact kind does not reach this target", ErrInvalidFundsMapping)
+	ErrInvalidApplication = errors.New("settlement accounting: invalid settlement application")
 	// ErrApplicationImbalance：分配合计必须等于本次核销使用的真实付款金额并不超过事实
 	// 金额——金额严格守恒（AT-SA-106），差一分都不是「约等于」。
 	ErrApplicationImbalance = errors.New("settlement accounting: allocations do not conserve the applied amount")
@@ -64,8 +68,11 @@ func NewFundsFactVersion(value string) (FundsFactVersion, error) {
 	return FundsFactVersion{required}, err
 }
 
-// FundsFactKind 是外部资金事实的封闭三值：确认到账、付款失败、资金退回。通知不在
+// FundsFactKind 是外部资金事实的封闭集：确认到账、付款失败、资金退回、已付出。通知不在
 // 其中——运营方收到付款通知但财务未确认时保持待确认，不更新已入账（AT-SA-115）。
+//
+// 到账与已付出分开，因为钱的方向不同：付给供应商、赔给客户的钱若只能登成到账，它就能被映射到客户账户上、记成客户的
+// 入账。取值的序号进采用的载荷摘要，新格只往后加。
 type FundsFactKind uint8
 
 const (
@@ -73,10 +80,12 @@ const (
 	FundsReceiptConfirmed
 	FundsPaymentFailed
 	FundsReturned
+	// FundsPaymentConfirmed 是运营企业付出去、来源已确认的一笔：付供应商、付客户赔付、付税费。
+	FundsPaymentConfirmed
 )
 
 func (kind FundsFactKind) valid() bool {
-	return kind >= FundsReceiptConfirmed && kind <= FundsReturned
+	return kind >= FundsReceiptConfirmed && kind <= FundsPaymentConfirmed
 }
 
 func (kind FundsFactKind) String() string {
@@ -87,6 +96,8 @@ func (kind FundsFactKind) String() string {
 		return "PAYMENT_FAILED"
 	case FundsReturned:
 		return "FUNDS_RETURNED"
+	case FundsPaymentConfirmed:
+		return "PAYMENT_CONFIRMED"
 	default:
 		return ""
 	}
@@ -255,9 +266,8 @@ func (kind SettlementTargetKind) IsCollectedPrincipal() bool {
 	return kind == TargetCollectedPrincipal
 }
 
-// PointsAtClaimAmount 说这一格指向 UC-SA-007 形成的一条金额本体。那几本册只增不改，映射指名的那一条就是
-// 映射时那一版：责任、规则或认可范围更正时追加调整或另立一条认可，各有各的身份，不改已有映射，也不并进
-// 它的未核销。
+// PointsAtClaimAmount 说这一格指向一条金额本体：一次赔付核定，或一条追偿认可。映射指名的那一条就是映射时那一版：赔付已映射
+// 或核销过就不再被改定取代，改定另记差额；认可范围更正时另立一条认可。各有各的身份，不改已有映射，也不并进它的未核销。
 func (kind SettlementTargetKind) PointsAtClaimAmount() bool {
 	return kind == TargetCustomerCompensation || kind == TargetRecoveryAcknowledgement
 }
@@ -336,7 +346,10 @@ func MapFundsToTarget(
 	if fact.kind == FundsPaymentFailed {
 		return FundsMapping{}, ErrUnfundableFact
 	}
-	if !basis.valid() || !returnedFundsKeptOffClaimAmounts(fact.kind, targetKind) {
+	if !fact.kind.Reaches(targetKind) {
+		return FundsMapping{}, ErrFundsOffTarget
+	}
+	if !basis.valid() {
 		return FundsMapping{}, ErrInvalidFundsMapping
 	}
 	if targetKind.IsCollectedPrincipal() && !wholeReceiptSetAsidePrincipal(fact, target) {
@@ -487,7 +500,7 @@ func ApplySettlement(
 			// （AT-SA-168）。
 			return SettlementApplication{}, ErrInvalidApplication
 		}
-		if !claimAllocationDirected(allocation) || !returnedFundsKeptOffClaimAmounts(fact.kind, allocation.TargetKind) {
+		if !claimAllocationDirected(allocation) || !fact.kind.Reaches(allocation.TargetKind) {
 			return SettlementApplication{}, ErrInvalidApplication
 		}
 		if allocation.TargetKind.IsCollectedPrincipal() {
@@ -521,10 +534,24 @@ func claimAllocationDirected(allocation SettlementAllocation) bool {
 	return !allocation.TargetKind.PointsAtClaimAmount() || allocation.Direction == AllocationDebit
 }
 
-// returnedFundsKeptOffClaimAmounts 守资金退回不落到金额本体两格上：赔付付款被退回、追偿到账被退回，走的是原核销的撤销
-// （AT-SA-112、AT-SA-155），把退回映射或核销到那条赔付、认可上，就把一笔退回记成了又一笔付款或收款。
-func returnedFundsKeptOffClaimAmounts(factKind FundsFactKind, targetKind SettlementTargetKind) bool {
-	return factKind != FundsReturned || !targetKind.PointsAtClaimAmount()
+// Reaches 说这一种收付款能不能映射、核销到这一类目标，判的是钱的方向。
+//
+//   - 到账：客户付来的（对账单、结算账户、代收本金）、责任方赔来的（追偿认可）、供应商退现的费用贷项；
+//   - 已付出：付供应商的（审核应付，净付款时连同费用贷项）、付客户的赔付。退客户余款不在这里，那是退回；
+//   - 资金退回：一笔收付退了回去，落在原来那一侧的账上。认作代收本金会把一笔退回记成又一笔本金。不落到金额本体两格：赔付付款被退回、追偿到账被退回，走的是原核销的
+//     撤销（AT-SA-112、AT-SA-155），把退回映射到那条赔付、认可上，就把一笔退回记成了又一笔付款或收款；
+//   - 付款失败：没有钱动过，哪里都到不了（映射与核销另以 ErrUnfundableFact 先答）。
+func (kind FundsFactKind) Reaches(target SettlementTargetKind) bool {
+	switch kind {
+	case FundsReceiptConfirmed:
+		return target != TargetPayable && target != TargetCustomerCompensation
+	case FundsPaymentConfirmed:
+		return target == TargetPayable || target == TargetCreditNote || target == TargetCustomerCompensation
+	case FundsReturned:
+		return !target.PointsAtClaimAmount() && !target.IsCollectedPrincipal()
+	default:
+		return false
+	}
 }
 
 // ApplySettlementInCurrency 是跨币种入口的守门面：目标币种与事实币种不同且无换算

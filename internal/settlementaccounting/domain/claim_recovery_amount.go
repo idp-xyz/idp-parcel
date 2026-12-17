@@ -6,20 +6,10 @@ import (
 )
 
 var (
-	ErrInvalidClaimAmount        = errors.New("settlement accounting: invalid customer claim amount")
 	ErrInvalidRecoveryReceivable = errors.New("settlement accounting: invalid recovery receivable")
 	ErrInvalidAcknowledgement    = errors.New("settlement accounting: invalid recovery acknowledgement")
 	ErrInvalidAmountAdjustment   = errors.New("settlement accounting: invalid claim amount adjustment")
 )
-
-// ClaimItemReference 指名 visibility-exception 拥有的客户索赔项。SA 只引用——资格、
-// 通知、对方响应与责任结论都在那边。
-type ClaimItemReference struct{ requiredValue }
-
-func NewClaimItemReference(value string) (ClaimItemReference, error) {
-	required, err := newRequiredValue("claim item reference", value)
-	return ClaimItemReference{required}, err
-}
 
 // ResponsibilityConclusionReference 指名 VE 责任结论的版本。没有责任结论就没有金额
 // ——结算保持待判断，不形成赔付或追偿（AT-SA-144）。
@@ -37,153 +27,6 @@ type AmountRuleVersionReference struct{ requiredValue }
 func NewAmountRuleVersionReference(value string) (AmountRuleVersionReference, error) {
 	required, err := newRequiredValue("amount rule version reference", value)
 	return AmountRuleVersionReference{required}, err
-}
-
-// CustomerClaimAmountKind 是客户方向金额的封闭二值：赔付义务（应付/贷记）与索赔费用
-// 退款（对既有费用追加贷记）。计价纠错与商业让利不在其中——那归 UC-SA-002，两族不混
-// （AT-SA-153）。
-type CustomerClaimAmountKind uint8
-
-const (
-	CustomerClaimAmountKindInvalid CustomerClaimAmountKind = iota
-	CustomerCompensationPayable
-	ClaimChargeRefund
-)
-
-func (kind CustomerClaimAmountKind) valid() bool {
-	return kind == CustomerCompensationPayable || kind == ClaimChargeRefund
-}
-
-func (kind CustomerClaimAmountKind) String() string {
-	switch kind {
-	case CustomerCompensationPayable:
-		return "COMPENSATION_PAYABLE"
-	case ClaimChargeRefund:
-		return "CLAIM_CHARGE_REFUND"
-	default:
-		return ""
-	}
-}
-
-// CustomerClaimAmountID 是客户赔付/索赔退款金额的稳定身份。
-type CustomerClaimAmountID struct{ requiredValue }
-
-func NewCustomerClaimAmountID(value string) (CustomerClaimAmountID, error) {
-	required, err := newRequiredValue("customer claim amount ID", value)
-	return CustomerClaimAmountID{required}, err
-}
-
-// CustomerClaimAmountSpec 是形成一笔客户方向索赔金额所需的全部输入。
-type CustomerClaimAmountSpec struct {
-	ID             CustomerClaimAmountID
-	Kind           CustomerClaimAmountKind
-	ClaimItem      ClaimItemReference
-	Responsibility ResponsibilityConclusionReference
-	RuleVersion    AmountRuleVersionReference
-	LegalEntity    LegalEntityReference
-	OriginalCharge CustomerChargeID
-	Currency       CurrencyCode
-	AmountMinor    int64
-	Period         BillingPeriodReference
-	FormedAt       time.Time
-}
-
-// CustomerClaimAmount 是运营企业对客户的赔付义务或索赔费用退款（UC-SA-007 唯一创建）。
-// 它不是客户应收、不是已付款——那些在 UC-SA-005 的映射与核销上；它也不携带任何追偿
-// 字段：客户赔付与追偿分层并行，追偿未决不阻塞赔付、也不与赔付净额抵销（AT-SA-148）。
-type CustomerClaimAmount struct {
-	id             CustomerClaimAmountID
-	kind           CustomerClaimAmountKind
-	claimItem      ClaimItemReference
-	responsibility ResponsibilityConclusionReference
-	ruleVersion    AmountRuleVersionReference
-	legalEntity    LegalEntityReference
-	originalCharge CustomerChargeID
-	currency       CurrencyCode
-	amountMinor    int64
-	period         BillingPeriodReference
-	formedAt       time.Time
-}
-
-// FormCustomerClaimAmount 依据责任结论与金额规则形成客户方向金额。索赔费用退款必须
-// 指名被贷记的原费用；赔付义务不得指名——指了就把赔付混成了费用调整（两族分离，
-// AT-SA-153）。
-func FormCustomerClaimAmount(spec CustomerClaimAmountSpec) (CustomerClaimAmount, error) {
-	if !spec.ID.valid() ||
-		!spec.Kind.valid() ||
-		!spec.ClaimItem.valid() ||
-		!spec.Responsibility.valid() ||
-		!spec.RuleVersion.valid() ||
-		!spec.LegalEntity.valid() ||
-		!spec.Currency.valid() ||
-		spec.AmountMinor <= 0 ||
-		!spec.Period.valid() ||
-		spec.FormedAt.IsZero() {
-		return CustomerClaimAmount{}, ErrInvalidClaimAmount
-	}
-	if spec.Kind == ClaimChargeRefund && !spec.OriginalCharge.valid() {
-		return CustomerClaimAmount{}, ErrInvalidClaimAmount
-	}
-	if spec.Kind == CustomerCompensationPayable && spec.OriginalCharge.valid() {
-		return CustomerClaimAmount{}, ErrInvalidClaimAmount
-	}
-	return CustomerClaimAmount{
-		id:             spec.ID,
-		kind:           spec.Kind,
-		claimItem:      spec.ClaimItem,
-		responsibility: spec.Responsibility,
-		ruleVersion:    spec.RuleVersion,
-		legalEntity:    spec.LegalEntity,
-		originalCharge: spec.OriginalCharge,
-		currency:       spec.Currency,
-		amountMinor:    spec.AmountMinor,
-		period:         spec.Period,
-		formedAt:       spec.FormedAt.UTC(),
-	}, nil
-}
-
-func (amount CustomerClaimAmount) ID() CustomerClaimAmountID {
-	return amount.id
-}
-
-func (amount CustomerClaimAmount) Kind() CustomerClaimAmountKind {
-	return amount.kind
-}
-
-func (amount CustomerClaimAmount) ClaimItem() ClaimItemReference {
-	return amount.claimItem
-}
-
-func (amount CustomerClaimAmount) Responsibility() ResponsibilityConclusionReference {
-	return amount.responsibility
-}
-
-func (amount CustomerClaimAmount) RuleVersion() AmountRuleVersionReference {
-	return amount.ruleVersion
-}
-
-func (amount CustomerClaimAmount) LegalEntity() LegalEntityReference {
-	return amount.legalEntity
-}
-
-// OriginalCharge 只在索赔费用退款上给出——退款贷记的是既有费用，赔付义务没有它。
-func (amount CustomerClaimAmount) OriginalCharge() (CustomerChargeID, bool) {
-	if !amount.originalCharge.valid() {
-		return CustomerChargeID{}, false
-	}
-	return amount.originalCharge, true
-}
-
-func (amount CustomerClaimAmount) Amount() (CurrencyCode, int64) {
-	return amount.currency, amount.amountMinor
-}
-
-func (amount CustomerClaimAmount) Period() BillingPeriodReference {
-	return amount.period
-}
-
-func (amount CustomerClaimAmount) FormedAt() time.Time {
-	return amount.formedAt
 }
 
 // RecoveryMatterReference 指名 VE 拥有的追偿事项。
@@ -445,24 +288,23 @@ func (reason ClaimAdjustmentReason) String() string {
 	}
 }
 
-// AdjustedAmountKind 指名被调整的金额层：赔付/退款、应追偿或认可。
+// AdjustedAmountKind 指名被调整的金额层：应追偿或认可。赔付不在其中：改定一次赔付是另一次核定，只记差额（ClaimCompensation）。
 type AdjustedAmountKind uint8
 
 const (
 	AdjustedAmountKindInvalid AdjustedAmountKind = iota
-	AdjustsCustomerClaimAmount
+	// 空出的这个号不回收：层的号写进内容摘要，挪号会让同一笔调整重投时被当成另一份内容。
+	_
 	AdjustsRecoveryReceivable
 	AdjustsAcknowledgement
 )
 
 func (kind AdjustedAmountKind) valid() bool {
-	return kind >= AdjustsCustomerClaimAmount && kind <= AdjustsAcknowledgement
+	return kind >= AdjustsRecoveryReceivable && kind <= AdjustsAcknowledgement
 }
 
 func (kind AdjustedAmountKind) String() string {
 	switch kind {
-	case AdjustsCustomerClaimAmount:
-		return "CUSTOMER_CLAIM_AMOUNT"
 	case AdjustsRecoveryReceivable:
 		return "RECOVERY_RECEIVABLE"
 	case AdjustsAcknowledgement:
@@ -502,7 +344,7 @@ type ClaimAmountAdjustmentSpec struct {
 	FormedAt    time.Time
 }
 
-// ClaimAmountAdjustment 是对既有赔付/应追偿/认可金额的追加借项或贷项（AT-SA-152）。
+// ClaimAmountAdjustment 是对既有应追偿/认可金额的追加借项或贷项（AT-SA-152）。
 // 原金额、已发布单据、真实收付和核销历史都不被它改写——它只带差额与新依据，适用
 // 后续账期。
 type ClaimAmountAdjustment struct {

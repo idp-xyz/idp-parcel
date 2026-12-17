@@ -37,17 +37,17 @@ func TestMappingACustomerReceiptAdvancesThePostedBalance(t *testing.T) {
 		if _, err := handler.AdoptFact(txCtx, receiptFact(tenant, "receipt-1", domain.FundsReceiptConfirmed, 10_000, "v1")); err != nil {
 			return err
 		}
-		payable, err := handler.Map(txCtx, receiptMap(tenant, "map-payable", "receipt-1", domain.TargetPayable, "payable-1"))
+		credit, err := handler.Map(txCtx, receiptMap(tenant, "map-credit", "receipt-1", domain.TargetCreditNote, "credit-1"))
 		if err != nil {
 			return err
 		}
-		if payable.Outcome() != application.FundsMapped {
-			t.Errorf("应付映射 = %s", payable.Outcome())
+		if credit.Outcome() != application.FundsMapped {
+			t.Errorf("供应商贷项映射 = %s", credit.Outcome())
 		}
 		return nil
 	})
 	if _, err := balances.LoadBalance(ctx, tenant, receiptScope(t)); !errors.Is(err, adapter.ErrBalanceNotRegistered) {
-		t.Fatalf("供应商应付映射推进了客户余额：%v", err)
+		t.Fatalf("供应商贷项映射推进了客户余额：%v", err)
 	}
 
 	saWithin(t, db.Transactor(), ctx, func(txCtx context.Context) error {

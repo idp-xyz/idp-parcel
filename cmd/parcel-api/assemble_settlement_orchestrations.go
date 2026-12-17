@@ -136,6 +136,10 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: supplier bill audit decisions: %w", err)
 	}
+	compensations, err := sapostgres.NewClaimCompensations(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: claim compensations: %w", err)
+	}
 	creditNotes, err := sapostgres.NewSupplierCreditNotes(db)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: supplier credit notes: %w", err)
@@ -143,10 +147,6 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	billHandoff, err := sapostgres.NewOutboxSupplierBillHandoff(db, store, clock)
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: supplier bill handoff: %w", err)
-	}
-	claimAmounts, err := sapostgres.NewCustomerClaimAmounts(db)
-	if err != nil {
-		return none, fmt.Errorf("parcel-api: claim amounts: %w", err)
 	}
 	receivables, err := sapostgres.NewRecoveryReceivables(db)
 	if err != nil {
@@ -207,7 +207,7 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	}
 	cutoff, err := saapplication.NewCutOffPublishStatementHandler(saapplication.CutOffPublishStatementDeps{
 		Statements: statements, Charges: charges, Billing: statements, Attributions: attributions,
-		AttributionDates: charges, Adjustments: adjustments, Inclusions: inclusions,
+		AttributionDates: charges, Adjustments: adjustments, Compensations: compensations, Inclusions: inclusions,
 		Disputes: disputes, Numbers: numbers, Arrangements: arrangements, Downstream: statementHandoff, Clock: clock,
 	})
 	if err != nil {
@@ -264,7 +264,7 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 		}),
 		supplier: supplier,
 		claims: saapplication.NewSettleClaimAmountsHandler(saapplication.SettleClaimAmountsDeps{
-			Amounts: claimAmounts, Receivables: receivables, Acknowledgements: acknowledgements,
+			Receivables: receivables, Acknowledgements: acknowledgements,
 			Adjustments: claimAdjustments, Rules: catalogues, Grammar: grammars, Downstream: claimHandoff, Clock: clock,
 		}),
 	}, nil

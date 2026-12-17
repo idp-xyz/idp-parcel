@@ -250,6 +250,11 @@ export function overdueClaimTally(body: PageOf & { items: { supplementDeadline?:
   return { total: totalOf(body, body.items), since: body.items.map((row) => row.supplementDeadline) };
 }
 
+/** 核定为另行付款、还没付清的赔付：从核定那一刻起在等付款。调用方按核定时刻正序取。 */
+export function compensationToPayTally(body: PageOf & { compensations: { decidedAt?: string }[] }): QueueTally {
+  return { total: totalOf(body, body.compensations), since: body.compensations.map((row) => row.decidedAt), oldestInHand: true };
+}
+
 /** 待关运输段：从段内最晚一次离场起在等人关。货全部被改判失效的段没有一次离场，那一件答不出起点。 */
 export function segmentAwaitingClosureTally(body: PageOf & { segments: { awaitingClosureSince?: string }[] }): QueueTally {
   return { total: totalOf(body, body.segments), since: body.segments.map((row) => row.awaitingClosureSince) };

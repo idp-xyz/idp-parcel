@@ -16,7 +16,7 @@ func TestARefusedFundsDecisionSaysWhatToFix(t *testing.T) {
 	ctx := context.Background()
 	result, err := fixture.handler.Map(ctx, principalMapCommand(t, "mapping-before-adoption"))
 	mustFunds(t, result, err, application.FundsNotAccepted, "事实未采用")
-	if !strings.Contains(result.Refusal(), "先在「外部资金事实」采用它") {
+	if !strings.Contains(result.Refusal(), "先在「登记收付款」里登记它") {
 		t.Fatalf("事实未采用的原因 = %q", result.Refusal())
 	}
 
@@ -47,6 +47,39 @@ func TestARefusedFundsDecisionSaysWhatToFix(t *testing.T) {
 	for _, record := range fixture.mappings.records {
 		if record.OperationEvidence != mapped.OperationEvidence {
 			t.Fatalf("映射行的提交方 = %q", record.OperationEvidence)
+		}
+	}
+}
+
+// Covers: 收付方向——到账不付应付与赔付，付出去的钱不进客户的对账单与账户；答的是哪一种收付款、该登记成什么，并指着目标类别
+// 那一格。被拒的什么都不落。
+func TestFundsOnTheWrongSideAreRefusedSayingWhatToRegisterInstead(t *testing.T) {
+	for _, refused := range []struct {
+		funds  domain.FundsFactKind
+		target domain.SettlementTargetKind
+		says   string
+	}{
+		{domain.FundsReceiptConfirmed, domain.TargetPayable, "「已付出」"},
+		{domain.FundsReceiptConfirmed, domain.TargetCustomerCompensation, "「已付出」"},
+		{domain.FundsPaymentConfirmed, domain.TargetStatement, "「资金退回」"},
+		{domain.FundsPaymentConfirmed, domain.TargetAccount, "「资金退回」"},
+		{domain.FundsPaymentConfirmed, domain.TargetRecoveryAcknowledgement, "只能核到供应商应付"},
+		{domain.FundsReturned, domain.TargetCustomerCompensation, "撤销它的核销"},
+	} {
+		what := refused.funds.String() + " 到 " + refused.target.String()
+		fixture := newFundsFixture(t)
+		ctx := context.Background()
+		fixture.claims.register("tenant-1", refused.target, "TARGET-1", "USD", 5000)
+		if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, refused.funds)); err != nil {
+			t.Fatalf("adopt: %v", err)
+		}
+		result, err := fixture.handler.Map(ctx, claimMapCommand(t, "mapping-off", refused.target, "TARGET-1"))
+		mustFunds(t, result, err, application.FundsNotAccepted, what)
+		if !strings.Contains(result.Refusal(), refused.says) || result.RefusalField() != "targetKind" {
+			t.Fatalf("%s 的原因 = %q（格 %q），要说出 %s", what, result.Refusal(), result.RefusalField(), refused.says)
+		}
+		if len(fixture.mappings.records) != 0 {
+			t.Fatalf("%s 被拒却落了映射", what)
 		}
 	}
 }

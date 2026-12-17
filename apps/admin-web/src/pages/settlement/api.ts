@@ -238,7 +238,7 @@ export interface SubsequentInclusionRecord {
 }
 
 /**
- * 一张已发布对账单。lineCount 与 adjustmentCount 是费用行与调整行的行数不是金额：明细归
+ * 一张已发布对账单。lineCount、adjustmentCount 与 compensationCount 是费用、调整与赔付各几行，不是金额：明细归
  * 详情面，但「这张单里有几行」与「一行都没有」得分得开。总额不由行数派生，两者各自照实
  * 转写——总额严格等于所含明细之和是写口的不变量，读侧重算一遍只会在两处各说一套。
  *
@@ -253,6 +253,7 @@ export interface CustomerStatementRecord {
   totalAmount: string;
   lineCount: number;
   adjustmentCount: number;
+  compensationCount: number;
   publishedAt: string;
   voidBasis?: string;
   voidedAt?: string;
@@ -427,13 +428,12 @@ export interface SettlementApplicationRecord {
  * 前者只加未撤销的核销，后者只加已撤销的，unappliedAmount = amount − appliedAmount。三个数
  * 摆开是因为「从未核销过」与「核销过又撤销了」在一个净额上长着同一张脸，而这两态的续办相反。
  *
- * kind 照实透出不译成收付方向：封闭三格里只有一格是「收到了钱」，折成收／付两向会把
- * 「付款失败」与「资金退回」压成同一格。
+ * kind 照实透出不译成收付方向：收到了钱与付出了钱各只有一格，折成收／付两向会把「付款失败」与「资金退回」也压进去。
  */
 export interface ExternalFundsFactRecord {
   fact: string;
   source: string;
-  /** 封闭三格 RECEIPT_CONFIRMED / PAYMENT_FAILED / FUNDS_RETURNED；词表在 presentation.ts。 */
+  /** 封闭集是 domain.FundsFactKind；词表在 vocabulary/status.ts。 */
   kind: string;
   currency: string;
   amount: string;
@@ -648,8 +648,8 @@ export function listSettlementOperatingResults<Registry extends OperatingRegistr
 // OPERATOR_NOT_GRANTED，由面板的接入拒绝那一格说清续办。路径不带 manual 的同名口仍在，是集成客户端族给有接口的外部系统用的，
 // 认的是客户端凭据而不是操作者令牌，管理台发过去只会被拒——本签因此不用它们。
 //
-// 页面收的是登记输入 JSON 本体，与受控 CLI <命令> -input 吃的同一份形状（译装在服务端只有 registrationjson 那一份），原样作请求体
-// 送出；租户取登录操作者的绑定，载荷带 tenantId 即拒。
+// 页面的两张表单在 funds-registrations.ts，送出的形状与受控 CLI <命令> -input 吃的同一份（译装在服务端只有 registrationjson 那一份）；
+// 租户取登录操作者的绑定，载荷带 tenantId 即拒。
 
 /** 采用 / 更正两口封闭二格，词与端点路径、受控 CLI 子命令逐字同一个。 */
 export type FundsRegistrationKind = 'external-funds-fact' | 'external-funds-fact-correction';
@@ -658,13 +658,6 @@ export const fundsRegistrationEndpoints: Record<FundsRegistrationKind, string> =
   'external-funds-fact': '/settlement-external-funds-fact-manual-registrations',
   'external-funds-fact-correction': '/settlement-external-funds-fact-correction-manual-registrations',
 };
-
-export function registerExternalFundsFact(
-  kind: FundsRegistrationKind,
-  snapshot: unknown,
-): Promise<ApiResult<RegistrationResponseBody>> {
-  return postMasterData<RegistrationResponseBody>(fundsRegistrationEndpoints[kind], snapshot);
-}
 
 /**
  * 采用 / 更正两口的登记答案代数（application.FundsOutcome 原名），逐格中文。两口共一张表：同一个枚举、
@@ -682,10 +675,18 @@ export function registerExternalFundsFact(
  * （外部更正走更正口回指链头，不在采用口顶替），受理门拒绝要改内容，重放则什么都不用做。
  */
 export const fundsRegistrationOutcomeLabels: Record<string, string> = {
-  FUNDS_FACT_ADOPTED: '已登记。这笔收付款进入待核销，还没有核到任何对账单或账户上。',
+  FUNDS_FACT_ADOPTED: '已登记。它还没有核到任何地方，接着在「核销」里认定它付的是什么。',
   EXISTING_FUNDS_FACT: '这笔收付款之前已经登记过，内容一样，没有重复登记。',
   FUNDS_FACT_CONFLICT: '同一笔收付款已经登记过，但内容不一样；请先核对已登记的那笔，金额要改请用「更正金额」。',
-  SOURCE_NOT_ACCEPTED: '没有登记：请检查流水号是否填了、金额是否大于零、更正时版本号是否指向当前版本。',
+  SOURCE_NOT_ACCEPTED: '没有登记：金额要大于零；更正时这笔钱若刚被别人更正过，重新打开这一页再改。',
+};
+
+/** 更正口的说法：被更正的那笔多半早就核过了，沿用登记口「还没有核到任何地方」那一句就是错的。 */
+export const fundsCorrectionOutcomeLabels: Record<string, string> = {
+  ...fundsRegistrationOutcomeLabels,
+  FUNDS_FACT_ADOPTED: '金额已更正。先前的核销都还在，剩下没核的按新金额重新算。',
+  EXISTING_FUNDS_FACT: '这次更正之前已经登记过，内容一样，没有重复登记。',
+  FUNDS_FACT_CONFLICT: '没有更正：这笔钱刚被别人更正成另一个金额；重新打开这一页，看清现在的金额再改。',
 };
 
 // —— 对账单争议的两个写口（ADR-0354）——
@@ -751,6 +752,8 @@ export interface StatementLinesResponseBody {
   /** 缺席即未作废。 */
   voidedAt?: string;
   lines?: { charge: string; amount: string }[];
+  /** 单上减掉的赔付；一笔都没有时缺席。amount 是记进账的数，从客户收回的为负。claim 是它赔的那项索赔的索赔号。 */
+  compensations?: { compensation: string; claim: string; parcel: string; amount: string }[];
 }
 
 export function getStatementLines(statement: string): Promise<ApiResult<StatementLinesResponseBody>> {

@@ -59,7 +59,7 @@
 | 披露结论 | `DISCLOSE` `NOT_YET_DISCLOSABLE` `AWAITING_AUTHORIZATION` |
 | 通知节点 | `GENERATED` `SUBMITTED_TO_CHANNEL` `CHANNEL_ACCEPTED` `DELIVERED` `FAILED` `CUSTOMER_CONFIRMED` |
 | 证据评价 | `RECEIVED` `CREDITED` `DISCREDITED` |
-| 索赔资格审核；走到哪一步 | `ELIGIBLE` `INELIGIBLE` `AWAITING_SUPPLEMENT`；`AWAITING_SCREEN` `AWAITING_SUPPLEMENT` `SUPPLEMENT_OVERDUE` `AWAITING_CONCLUSION` `CONCLUDED` `INELIGIBLE` `WITHDRAWN` |
+| 索赔资格审核；走到哪一步 | `ELIGIBLE` `INELIGIBLE` `AWAITING_SUPPLEMENT`；`AWAITING_SCREEN` `AWAITING_SUPPLEMENT` `SUPPLEMENT_OVERDUE` `AWAITING_CONCLUSION` `AWAITING_COMPENSATION` `CONCLUDED` `INELIGIBLE` `WITHDRAWN` |
 | 索赔裁定；租户目录 | `WITHIN_DEADLINE` `AFTER_DEADLINE` `NOT_DUPLICATE` `DUPLICATE` `MATERIALS_SUFFICIENT` `MATERIALS_NOT_SUPPLIED` `APPLICANT_VERIFIED`；`CLAIM_KIND` `CLAIM_MATERIAL` |
 | 索赔责任结论 | `FULLY_ESTABLISHED` `PARTIALLY_ESTABLISHED` `NOT_ESTABLISHED` `UNDETERMINABLE` |
 | 追偿动作种类 | `PRELIMINARY_NOTICE` `FORMAL_ASSERTION` |
@@ -148,7 +148,7 @@
 - 资格审核核五件事：谁提的、合同保不保、是否按期、有没有重复、材料齐不齐。系统算得出的由系统算，人不能改写；算不出的停在未决，由有权的人写理由裁定（按期与否、重复与否、材料够不够、申请人有没有权代提），裁定后当场重核一遍。名单登了而申请人不在上面的不受理；有一件不通过的定为不予受理，之后不再改。裁定「不是重复」只管当时看到的那几项，后来又多出同类索赔的重新要人判断。读口把此刻核会得到什么先算给人看，与落库是同一段代码。
 - 首次索赔期限与最低材料按目标包裹所属委托接受时固定的规则版本取；取不到就停在未登记。截止日由本上下文照规则算：有点名这种索赔类型的期限行用那一行，没有才用管全部类型的；起算时刻取那件事的事实（签收取最晚一份有效交付，我方收到取最早一份收寄，接单取委托的接受时刻）；起算当天不算，按规则的时区数满天数，到最后一天结束为止，正好在那一刻提交算按期。起算的事没有记录时答未决，既不当没超期放过，也不当超期拒；规则里是系统不认识的词同样答未决。算出的截止连同规则版本、起算与截止时刻记进审核依据。
 - 资料不足进入限期补充，固定缺少的材料与截止时间，截止按资料补充期限从第一次要求补充起算，再次审核不往后推，规则没登或算不出时由审核方给；延期形成新期限版本，原期限保留。要的材料收齐就回到待核资格，不论期限过没过。期限届满不自动了结：有权的人在延长期限、按现有材料继续、不予受理三样里定一样，并写理由。
-- 复核截止按结论复核期限从作出结论起算，规则没登或算不出时才用审核方给的那一个；复核在期限内形成新结论版本，原结论保留；过期答 `REVIEW_WINDOW_CLOSED`，原结论不变。复核后维持原结论的只记下这次复核，不出新版本。每换出一版结论交结算一次，按（批次、项、结论版本）认领。照哪一版规则算的截止记在办理记录上。已有责任结论的索赔撤不回，客户有异议走复核。
+- 复核截止按结论复核期限从作出结论起算，规则没登或算不出时才用审核方给的那一个；复核在期限内形成新结论版本，原结论保留；过期答 `REVIEW_WINDOW_CLOSED`，原结论不变。复核后维持原结论的只记下这次复核，不出新版本。每换出一版结论交结算一次，按（批次、项、结论版本）认领；赔多少在那边核定，本上下文只收「赔付已核定」，记下对哪一版结论、合计多少。责任成立而这一版结论还没核定过的，以及先前赔过、复核后改为不成立还没撤掉的，停在待核定赔付。照哪一版规则算的截止记在办理记录上。已有责任结论的索赔撤不回，客户有异议走复核。
 - 索赔类型与材料由随产品发布的几种加上租户自己登记的组成。租户只起名字，代码由系统生成，规则、可索赔范围与收讫引用的都是代码；同一类里不重名，可以改名，没有删除。
 - 追偿事项按相对方与责任依据分别建立，不等客户索赔；预先通知与正式主张是不同动作；各节点分别记录，失败可重试，每次尝试保留。
 
@@ -159,7 +159,7 @@
 - **发作期**：开启 → 重复命中 → 结束 → 再命中时开关联的新发作期。
 - **案件**：待响应 → 处理中 → 已关闭（含已归并）。
 - **处置请求**：已发送 → 源上下文判断（或受理有效期届满）→ 取消答复或被替代。
-- **索赔项**：已收到 → 资格审核（合格、不合格、限期补充；补充逾期再由人定去留）→ 责任结论 → 期限内复核；结论前可撤回。
+- **索赔项**：已收到 → 资格审核（合格、不合格、限期补充；补充逾期再由人定去留）→ 责任结论 → 待核定赔付（责任成立的）→ 已有结论；期限内可复核；结论前可撤回。
 - **通知、追偿动作**：从生成或准备起逐节点记录，到客户或对方确认为止。
 
 ## 入口
@@ -176,7 +176,7 @@
 | 运营只读 | `/tracking-projections` `/eta-prediction-records` `/exception-triage-records` `/exception-case-records` `/claims-recovery-records` `/claim-handling` `/claim-entry-options` `/claim-terms` `/visibility-catalogues` |
 | 目录登记 | `/visibility-catalogue-<种类>-registrations`，种类为 `milestone-mapping` `triage-rule` `notification-policy` `claim-eligibility` `claim-authorization` `disclosure-policy` `exception-disclosure-rule` `conflict-signal-rule` `departure-gate-signal-rule`；租户的索赔类型与材料 `/claim-term-registrations` |
 
-事件消费（`cmd/parcel-dispatch`）：节点收寄，场外揽收，运输交接，移动事实，有效交付，异常旅程，外部承运轨迹，出发门禁补问，关务案件建立，申报提交，关务外部结果，初始路由，接受决定，终局，以及本上下文自己的投影派生与 ETA 预测两种事件。撞号重驱也在这个进程里。
+事件消费（`cmd/parcel-dispatch`）：节点收寄，场外揽收，运输交接，移动事实，有效交付，异常旅程，外部承运轨迹，出发门禁补问，关务案件建立，申报提交，关务外部结果，初始路由，接受决定，终局，赔付已核定，以及本上下文自己的投影派生与 ETA 预测两种事件。撞号重驱也在这个进程里。
 
 离线口：`cmd/parcel-ve-register`，在数据库网络内手跑。上面的九种目录与索赔材料收讫及其撤销各有同名子命令，收同一份批文（在线口不收 `tenantId`）；只有这一路的是通知渠道的推送端点（`notification-channel`）。
 

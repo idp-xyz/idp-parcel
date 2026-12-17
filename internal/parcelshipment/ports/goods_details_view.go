@@ -30,3 +30,13 @@ type GoodsDetailsView interface {
 		anchor domain.SourceDataVersionAnchor,
 	) (domain.GoodsDetailsResolution, bool, error)
 }
+
+// ParcelGoodsValueView 按（租户，包裹）答它接受委托时报的货值，结算核定索赔赔付时拿它作货值的上限。只按货物明细算，不换汇、
+// 不取整。found=false 是统一不可见结果：这个租户下没有一份已接受委托含这一件。
+type ParcelGoodsValueView interface {
+	LoadParcelGoodsValue(
+		ctx context.Context,
+		tenant domain.TenantID,
+		parcel domain.DeclaredParcelID,
+	) (domain.ParcelGoodsValue, bool, error)
+}

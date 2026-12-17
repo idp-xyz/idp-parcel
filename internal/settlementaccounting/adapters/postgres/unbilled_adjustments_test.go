@@ -460,8 +460,8 @@ func TestAnAdjustmentOnlyStatementRoundTripsAndIsNotAChargePeriod(t *testing.T) 
 		return err
 	})
 	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "customer_statement_lines_or_adjustments_present" {
-		t.Fatalf("费用行与调整行都没有的单没被这条约束拒：%v", err)
+	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "customer_statement_has_lines" {
+		t.Fatalf("一行都没有的单没被这条约束拒：%v", err)
 	}
 }
 

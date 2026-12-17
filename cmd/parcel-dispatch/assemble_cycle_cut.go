@@ -124,6 +124,10 @@ func cutOffStatementsOnCycle(
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: statement disputes: %w", err)
 	}
+	compensations, err := sapostgres.NewClaimCompensations(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-dispatch: claim compensations: %w", err)
+	}
 	statementHandoff, err := sapostgres.NewOutboxStatementHandoff(db, outboxStore, clock)
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: statement handoff: %w", err)
@@ -142,7 +146,7 @@ func cutOffStatementsOnCycle(
 	}
 	cutoff, err := saapplication.NewCutOffPublishStatementHandler(saapplication.CutOffPublishStatementDeps{
 		Statements: statements, Charges: charges, Billing: statements, Attributions: attributions,
-		AttributionDates: charges, Adjustments: adjustments, Inclusions: inclusions,
+		AttributionDates: charges, Adjustments: adjustments, Compensations: compensations, Inclusions: inclusions,
 		Disputes: disputes, Numbers: numbers, Arrangements: arrangements, Downstream: statementHandoff, Clock: clock,
 	})
 	if err != nil {
@@ -163,7 +167,8 @@ func cutOffStatementsOnCycle(
 	handler, err := saapplication.NewCutOffStatementsOnCycleHandler(saapplication.CutOffStatementsOnCycleDeps{
 		Ledger: cycles, Candidates: cycles, Arrangements: arrangements, Accounts: accounts, Moments: moments,
 		Charges: charges, Attributions: attributions, AttributionDates: charges,
-		Cutter: cycleStatementCutter{moments: moments, cutoff: cutoff}, Clock: clock, Adjustments: adjustments,
+		Cutter: cycleStatementCutter{moments: moments, cutoff: cutoff}, Clock: clock,
+		Adjustments: adjustments, Compensations: compensations,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("parcel-dispatch: cut off statements on cycle: %w", err)

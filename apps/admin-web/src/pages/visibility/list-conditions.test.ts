@@ -5,6 +5,7 @@ import {
   allStatuses,
   awaitingJudgmentOnPage,
   claimItemConditions,
+  compensationConditions,
   claimsRegistryConditions,
   defaultCaseSort,
   defaultEpisodeSort,
@@ -95,8 +96,16 @@ test('客户索赔按走到哪一步筛', () => {
   equal(path('SUPPLEMENT_OVERDUE'), '/claims-recovery-records?registry=claim-item&stage=SUPPLEMENT_OVERDUE');
   equal(
     path(claimsAwaitingUs, 1),
-    '/claims-recovery-records?registry=claim-item&sort=submittedAt&stage=AWAITING_CONCLUSION&stage=AWAITING_SCREEN&stage=SUPPLEMENT_OVERDUE',
+    '/claims-recovery-records?registry=claim-item&sort=submittedAt&stage=AWAITING_COMPENSATION&stage=AWAITING_CONCLUSION&stage=AWAITING_SCREEN&stage=SUPPLEMENT_OVERDUE',
   );
+});
+
+test('赔付按走到哪筛：「要付的」展开成还没付清的两种', () => {
+  const path = (progress: Parameters<typeof compensationConditions>[1], dir: 1 | -1 = -1) =>
+    catalogueRequestPath('/settlement-claim-compensations', compensationConditions('', progress, { key: 'decided', dir }), null);
+  equal(path('ALL'), '/settlement-claim-compensations');
+  equal(path('ON_STATEMENT', 1), '/settlement-claim-compensations?sort=decidedAt&progress=ON_STATEMENT');
+  equal(path('TO_PAY'), '/settlement-claim-compensations?progress=AWAITING_PAYMENT&progress=PARTLY_PAID');
 });
 
 test('客户通知与追偿两册只下推检索词，registry 是选择器', () => {

@@ -166,7 +166,7 @@ func TestAClaimIsHandledFromEntryToReviewThroughTheProductionFaces(t *testing.T)
 	}
 	want := []string{"RECORDED_ON_BEHALF", "DIMENSION_RULED", "DIMENSION_RULED", "DIMENSION_RULED", "ELIGIBILITY_SCREENED",
 		"LIABILITY_CONCLUDED", "LIABILITY_REVIEWED", "LIABILITY_REVIEWED"}
-	if stageOf(after) != "CONCLUDED" || !reflect.DeepEqual(actions, want) {
+	if stageOf(after) != "AWAITING_COMPENSATION" || !reflect.DeepEqual(actions, want) {
 		t.Fatalf("stage = %v，经过 = %v，want %v", stageOf(after), actions, want)
 	}
 	claim := after["claim"].(map[string]any)

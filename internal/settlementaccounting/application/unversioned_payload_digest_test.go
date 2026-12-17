@@ -81,7 +81,6 @@ func unversionedDigestCases(t *testing.T) []unversionedDigestCase {
 		fundsMappingUnversionedCase(t),
 		settlementApplicationUnversionedCase(t),
 		billReceptionUnversionedCase(t),
-		claimAmountUnversionedCase(t),
 		receivableUnversionedCase(t),
 		acknowledgementUnversionedCase(t),
 		claimAdjustmentUnversionedCase(t),
@@ -599,31 +598,6 @@ func billReceptionUnversionedCase(t *testing.T) unversionedDigestCase {
 	}
 }
 
-func claimAmountUnversionedCase(t *testing.T) unversionedDigestCase {
-	fixture := newClaimFixture(t)
-	command := formClaimAmountCommand(t)
-	return unversionedDigestCase{
-		name:        "FORM_CLAIM_AMOUNT",
-		unversioned: "a771cae041ddca13c2367b16aa1be5908afd1241d7fa42af913f2925aed08e61",
-		first: func(t *testing.T) (string, func(string)) {
-			result, err := fixture.handler.FormClaimAmount(context.Background(), command)
-			wantOutcome(t, result.Outcome(), err, application.ClaimAmountFormed)
-			return onlyDigest(t, fixture.amounts.records,
-				func(record *ports.ClaimAmountRecord) *string { return &record.ContentDigest })
-		},
-		replay: func(t *testing.T) {
-			result, err := fixture.handler.FormClaimAmount(context.Background(), command)
-			wantOutcome(t, result.Outcome(), err, application.ClaimAmountExisting)
-		},
-		conflict: func(t *testing.T) {
-			changed := formClaimAmountCommand(t)
-			changed.AmountMinor = 9500
-			result, err := fixture.handler.FormClaimAmount(context.Background(), changed)
-			wantOutcome(t, result.Outcome(), err, application.ClaimAmountConflict)
-		},
-	}
-}
-
 func receivableUnversionedCase(t *testing.T) unversionedDigestCase {
 	fixture := newClaimFixture(t)
 	command := formReceivableCommand(t)
@@ -691,8 +665,8 @@ func claimAdjustmentUnversionedCase(t *testing.T) unversionedDigestCase {
 	command := application.AdjustClaimAmountCommand{
 		TenantID:    tenant,
 		Adjustment:  "claim-adjustment-1",
-		TargetKind:  domain.AdjustsCustomerClaimAmount,
-		Target:      "claim-amount-1",
+		TargetKind:  domain.AdjustsRecoveryReceivable,
+		Target:      "receivable-1",
 		Reason:      domain.ResponsibilityRevised,
 		Basis:       "responsibility-conclusion-2",
 		Direction:   domain.AdjustmentCredit,
@@ -703,10 +677,10 @@ func claimAdjustmentUnversionedCase(t *testing.T) unversionedDigestCase {
 	}
 	return unversionedDigestCase{
 		name:        "ADJUST_CLAIM_AMOUNT",
-		unversioned: "d2398381b7310df7b7ef3cbe8783f5f3aaee38456d422d1cbe74dee7fc29d9a6",
+		unversioned: "718e914696193648551e48f9588e4465b8ef44f79dda4aa89d738ab79b3c8761",
 		first: func(t *testing.T) (string, func(string)) {
-			formed, err := fixture.handler.FormClaimAmount(context.Background(), formClaimAmountCommand(t))
-			wantOutcome(t, formed.Outcome(), err, application.ClaimAmountFormed)
+			formed, err := fixture.handler.FormReceivable(context.Background(), formReceivableCommand(t))
+			wantOutcome(t, formed.Outcome(), err, application.ReceivableFormed)
 			result, err := fixture.handler.Adjust(context.Background(), command)
 			wantOutcome(t, result.Outcome(), err, application.ClaimAdjustmentFormed)
 			return onlyDigest(t, fixture.adjustments.records,

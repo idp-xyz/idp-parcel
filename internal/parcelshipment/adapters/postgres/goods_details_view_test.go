@@ -102,6 +102,21 @@ func TestTheGoodsDetailsViewReadsByAnchorAndKeepsAnOldAnchorStable(t *testing.T)
 		t.Fatalf("基线锚读回：found=%v err=%v 行数=%d, want 照旧两行、两个成员", found, err, len(onBaseline.Goods().Lines()))
 	}
 
+	// 赔付按接受时报的货值：修订之后照旧答基线那一版分到这件的 3/5；有一行没报价的那件答没报，他租户与不认识的件答不可见。
+	worth, found, err := repository.LoadParcelGoodsValue(ctx, tenant, parcel1)
+	if currency, amount, known := worth.Amount(); err != nil || !found || !known || currency != "USD" || amount.FloatString(2) != "7.20" {
+		t.Fatalf("parcel-1 的申报货值 = %s %v found=%v err=%v，want USD 7.20", currency, amount, found, err)
+	}
+	if unpriced, found, err := repository.LoadParcelGoodsValue(ctx, tenant, parcel2); err != nil || !found || unpriced.Outcome() != domain.ParcelGoodsValueNotDeclared {
+		t.Fatalf("parcel-2 = %v found=%v err=%v，want 没报", unpriced.Outcome(), found, err)
+	}
+	for _, unseen := range []struct{ tenant, parcel string }{{"tenant-2", "parcel-1"}, {"tenant-1", "parcel-9"}} {
+		if _, found, err := repository.LoadParcelGoodsValue(ctx, mustBuild(t, domain.NewTenantID, unseen.tenant),
+			mustBuild(t, domain.NewDeclaredParcelID, unseen.parcel)); err != nil || found {
+			t.Fatalf("%v 读到了货值 err=%v", unseen, err)
+		}
+	}
+
 	// 别的资料组的一版：收件资料范围上一份不带内容的补充。拿它的版本号当货物明细的锚，答不可见，不答「没报」。
 	deliveryScope, err := domain.NewShipmentScopedSourceData(requestID, domain.DeliveryPlaceDataGroup())
 	if err != nil {

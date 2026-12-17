@@ -193,8 +193,8 @@ type PublishStatementCommand struct {
 	CutOffAt            time.Time
 	PublishedAt         time.Time
 	// CarryUnbilledAdjustments 为真：DeclaredTotalMinor 只是本期费用的合计，本编排把这一户还没出账的调整——挂在本期
-	// 费用上的，和挂在同一账户已发布、未作废对账单上的——随单带走，金额在这里加进总额；本期一笔费用都没有时，出一张
-	// 只有调整行的单，净额可以为负。到点截单总是给真，运营发布口由发布的人选。调整只在这里读一次：让申报的一方先读
+	// 费用上的，和挂在同一账户已发布、未作废对账单上的——连同还没出账的索赔赔付随单带走，金额在这里加进总额；本期一笔
+	// 费用都没有时，出一张只有这两种行的单，净额可以为负。到点截单总是给真，运营发布口由发布的人选。调整只在这里读一次：让申报的一方先读
 	// 一遍再报数，两次读之间落下一笔调整，报的数就与行勾稽不平，到点截单那一期照记不平、不再重截。
 	// 为假：申报总额含本期费用上还没出账的调整，别的对账单上的调整不带。它不进发布摘要。
 	CarryUnbilledAdjustments bool
@@ -390,6 +390,7 @@ type CutOffPublishStatementDeps struct {
 	Attributions     *JudgeChargeAttributionHandler
 	AttributionDates ports.ChargeAttributionDateRecorder
 	Adjustments      ports.ChargeAdjustmentView
+	Compensations    ports.UnbilledCompensations
 	Inclusions       ports.SubsequentInclusionStore
 	Disputes         ports.StatementDisputeStore
 	Numbers          ports.DocumentNumberAssigner
@@ -405,7 +406,7 @@ type CutOffPublishStatementHandler struct {
 // NewCutOffPublishStatementHandler 在装配时核齐依赖：缺件在这里报，不等到截单那一刻才撞空指针。
 func NewCutOffPublishStatementHandler(deps CutOffPublishStatementDeps) (*CutOffPublishStatementHandler, error) {
 	if deps.Statements == nil || deps.Charges == nil || deps.Billing == nil || deps.Attributions == nil ||
-		deps.AttributionDates == nil || deps.Adjustments == nil || deps.Inclusions == nil ||
+		deps.AttributionDates == nil || deps.Adjustments == nil || deps.Compensations == nil || deps.Inclusions == nil ||
 		deps.Disputes == nil || deps.Numbers == nil || deps.Arrangements == nil ||
 		deps.Downstream == nil || deps.Clock == nil {
 		return nil, fmt.Errorf("%w: cut-off publish statement", ErrNilDependency)
@@ -483,9 +484,9 @@ func (handler *CutOffPublishStatementHandler) Publish(
 	if err != nil {
 		return statementUndecided(AdjustmentViewUnavailable, subject), nil
 	}
-	if len(admission.inPeriod) == 0 && len(attached.adjustments) == 0 {
-		// 本期没有费用，也没有要带的调整，不形成草稿。答本期无费用，不答未配置：补登什么都改变不了这个答案
-		// （ADR-0269 决定四）。本期没有费用而有带过来的调整，照样出一张只有调整行的单。
+	if len(admission.inPeriod) == 0 && len(attached.adjustments) == 0 && len(attached.compensations) == 0 {
+		// 本期没有费用，也没有要带的调整与赔付，不形成草稿。答本期无费用，不答未配置：补登什么都改变不了这个答案
+		// （ADR-0269 决定四）。本期没有费用而有带过来的调整或赔付，照样出一张只有这些行的单。
 		return StatementResult{outcome: StatementNoChargeInPeriod, exclusions: admission.exclusions}, nil
 	}
 	draft, err := draftFrom(command, admission.inPeriod, last, attached)
@@ -500,6 +501,9 @@ func (handler *CutOffPublishStatementHandler) Publish(
 		for _, adjustment := range attached.adjustments {
 			_, minor := adjustment.SettlementAmount()
 			declared += signedAdjustment(adjustment.Direction(), minor)
+		}
+		for _, compensation := range attached.compensations {
+			declared -= compensation.EntryMinor()
 		}
 	}
 	if err := draft.CheckPublication(declared, command.PublishedAt); errors.Is(err, domain.ErrStatementImbalance) {
@@ -1219,15 +1223,17 @@ func (handler *CutOffPublishStatementHandler) ResolveDispute(
 }
 
 // attachedAdjustments 是随这张单带走的调整。adjustments 是全部；priorCharge 按费用标识记下其中挂在别的对账单上的那些
-// 各在哪一张单上，priors 是那几张单，各列一次。
+// 各在哪一张单上，priors 是那几张单，各列一次。compensations 是同一趟带走的索赔赔付，它不挂在费用上，没有原账单可找。
 type attachedAdjustments struct {
-	adjustments []domain.ChargeAdjustment
-	priors      []domain.PublishedStatement
-	priorCharge map[string]domain.PublishedStatement
+	adjustments   []domain.ChargeAdjustment
+	priors        []domain.PublishedStatement
+	priorCharge   map[string]domain.PublishedStatement
+	compensations []domain.ClaimCompensation
 }
 
 // attachAdjustments 读这一户还没出账的调整：挂在本期费用上的；命令要求随单带走时，还有挂在同一账户已发布、未作废对账单
-// 上的。后一种逐笔找到它那张原账单；找不到是两侧说法矛盾，交回错误，不带一笔没有出处的金额。
+// 上的。后一种逐笔找到它那张原账单；找不到是两侧说法矛盾，交回错误，不带一笔没有出处的金额。要求随单带走时，还没出账的
+// 索赔赔付也在这里读，并锁到事务结束：同一时刻改定这一项赔付的人排在后面，看到的是「已上单」。
 func (handler *CutOffPublishStatementHandler) attachAdjustments(
 	ctx context.Context,
 	command PublishStatementCommand,
@@ -1267,6 +1273,11 @@ func (handler *CutOffPublishStatementHandler) attachAdjustments(
 			}
 		}
 		attached.adjustments = append(attached.adjustments, record.Adjustment)
+	}
+	if command.CarryUnbilledAdjustments {
+		if attached.compensations, err = handler.deps.Compensations.ListUnbilledCompensations(ctx, command.TenantID, account, currency); err != nil {
+			return attachedAdjustments{}, err
+		}
 	}
 	return attached, nil
 }
@@ -1347,6 +1358,7 @@ func draftFrom(command PublishStatementCommand, charges []domain.CustomerCharge,
 		Charges:             charges,
 		Adjustments:         attached.adjustments,
 		PriorStatements:     attached.priors,
+		Compensations:       attached.compensations,
 	}
 	var err error
 	if spec.Account, err = domain.NewSettlementAccountID(command.Account); err != nil {

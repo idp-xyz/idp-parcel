@@ -90,6 +90,7 @@ func statementFollowUpForCauses(t *testing.T) *application.CutOffPublishStatemen
 		Attributions:     &application.JudgeChargeAttributionHandler{},
 		AttributionDates: untouchedDates{},
 		Adjustments:      struct{ ports.ChargeAdjustmentView }{},
+		Compensations:    struct{ ports.UnbilledCompensations }{},
 		Inclusions:       struct{ ports.SubsequentInclusionStore }{},
 		Disputes:         struct{ ports.StatementDisputeStore }{},
 		Numbers:          struct{ ports.DocumentNumberAssigner }{},

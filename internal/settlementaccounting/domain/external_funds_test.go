@@ -3,6 +3,7 @@ package domain_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,7 +108,7 @@ func TestAnAdoptedFundsFactIsAReferenceNotABalance(t *testing.T) {
 	t.Run("the fact kind set is closed", func(t *testing.T) {
 		labels := map[string]struct{}{}
 		for _, kind := range []domain.FundsFactKind{
-			domain.FundsReceiptConfirmed, domain.FundsPaymentFailed, domain.FundsReturned,
+			domain.FundsReceiptConfirmed, domain.FundsPaymentFailed, domain.FundsReturned, domain.FundsPaymentConfirmed,
 		} {
 			label := kind.String()
 			if label == "" {
@@ -115,11 +116,11 @@ func TestAnAdoptedFundsFactIsAReferenceNotABalance(t *testing.T) {
 			}
 			labels[label] = struct{}{}
 		}
-		if len(labels) != 3 {
+		if len(labels) != 4 {
 			t.Fatalf("labels collapsed into %d", len(labels))
 		}
 		if domain.FundsFactKind(len(labels)+1).String() != "" {
-			t.Fatal("第四个事实取值带了标签——封闭集合被悄悄放开")
+			t.Fatal("集合外的事实取值带了标签——封闭集合被悄悄放开")
 		}
 	})
 }
@@ -185,7 +186,7 @@ func TestAFundsFactCarriesTheSourceProvidedPayerOnlyWhenGiven(t *testing.T) {
 }
 
 func TestMappingNeedsExplicitBasisBeyondCoincidence(t *testing.T) {
-	fact := adoptedFact(t, domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFact(t, domain.FundsPaymentConfirmed, 8000)
 
 	mapping := mappingFor(t, fact, "mapping-1", domain.TargetPayable, "payable-1")
 	if mapping.TargetKind() != domain.TargetPayable {
@@ -234,11 +235,42 @@ func TestMappingNeedsExplicitBasisBeyondCoincidence(t *testing.T) {
 	})
 }
 
+// Covers: 收付的方向——付给供应商、赔给客户的钱登成到账就能记进客户的入账，所以每一种只到得了自己那一侧的目标；到不了答
+// ErrFundsOffTarget，它仍是映射不成立的一种。
+func TestAFundsFactReachesOnlyTargetsOnItsOwnSide(t *testing.T) {
+	targets := []domain.SettlementTargetKind{
+		domain.TargetStatement, domain.TargetAccount, domain.TargetPayable, domain.TargetCreditNote,
+		domain.TargetCustomerCompensation, domain.TargetRecoveryAcknowledgement, domain.TargetCollectedPrincipal,
+	}
+	for kind, reached := range map[domain.FundsFactKind][]domain.SettlementTargetKind{
+		domain.FundsReceiptConfirmed: {domain.TargetStatement, domain.TargetAccount, domain.TargetCreditNote,
+			domain.TargetRecoveryAcknowledgement, domain.TargetCollectedPrincipal},
+		domain.FundsPaymentConfirmed: {domain.TargetPayable, domain.TargetCreditNote, domain.TargetCustomerCompensation},
+		domain.FundsReturned:         {domain.TargetStatement, domain.TargetAccount, domain.TargetPayable, domain.TargetCreditNote},
+		domain.FundsPaymentFailed:    {},
+	} {
+		for _, target := range targets {
+			if got, want := kind.Reaches(target), slices.Contains(reached, target); got != want {
+				t.Errorf("%s 到 %s = %v，要 %v", kind, target, got, want)
+			}
+		}
+	}
+
+	paid := adoptedFact(t, domain.FundsPaymentConfirmed, 8000)
+	_, err := domain.MapFundsToTarget(paid,
+		settlementValue(t, domain.NewMappingReference, "mapping-off"), domain.TargetStatement,
+		settlementValue(t, domain.NewSettlementTargetReference, "STMT-1"),
+		settlementValue(t, domain.NewMappingBasisReference, "payment-instruction-1"), fundsAppliedAt)
+	if !errors.Is(err, domain.ErrFundsOffTarget) || !errors.Is(err, domain.ErrInvalidFundsMapping) {
+		t.Fatalf("付出去的钱映射到客户对账单：err = %v，要 ErrFundsOffTarget", err)
+	}
+}
+
 // Covers: `AT-SA-167`「付款 80 分别形成指向应付 100 和贷项 -20 的带方向核销分配，分配
 // 合计等于真实付款，不改写为净应付」、`AT-SA-106`「金额严格守恒」、`AT-SA-107/108`
 // 「部分核销保留剩余未结」与 `AT-SA-168`「依据缺失只核销唯一可证明范围」。
 func TestApplicationConservesAmountsPerAllocation(t *testing.T) {
-	fact := adoptedFact(t, domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFact(t, domain.FundsPaymentConfirmed, 8000)
 	payableMapping := mappingFor(t, fact, "mapping-1", domain.TargetPayable, "payable-1")
 	creditMapping := mappingFor(t, fact, "mapping-2", domain.TargetCreditNote, "credit-note-1")
 	basis := settlementValue(t, domain.NewApplicationBasisReference, "offset-authority-1")
@@ -362,7 +394,7 @@ func TestApplicationConservesAmountsPerAllocation(t *testing.T) {
 // Covers: `AT-SA-112`/`AT-SA-113`「资金退回/付款撤销 → 追加核销撤销，恢复未结金额，
 // 不删除原收款引用」——撤销一次、依据必备、原核销与原分配原样保留。
 func TestReversalAppendsWithoutDeletingTheOriginal(t *testing.T) {
-	fact := adoptedFact(t, domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFact(t, domain.FundsPaymentConfirmed, 8000)
 	payableMapping := mappingFor(t, fact, "mapping-1", domain.TargetPayable, "payable-1")
 	application, err := domain.ApplySettlement(
 		fact,

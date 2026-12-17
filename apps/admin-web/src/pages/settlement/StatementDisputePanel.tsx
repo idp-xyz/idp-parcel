@@ -17,6 +17,7 @@ import {
   type DisputeResolutionPayload,
   type StatementLinesResponseBody,
 } from './api';
+import { StatementCompensations } from './StatementCompensations';
 import {
   amountProblem,
   chargesOnStatement,
@@ -361,6 +362,7 @@ export function StatementDisputePanel({
         </>
       ) : statement ? (
         <>
+          <StatementCompensations statement={statement} />
           <section className="mt-4">
             <h3 className="mb-1.5 type-body font-bold text-idpxyz-textBright">这张单上的争议</h3>
             <DisputeList statement={statement} />

@@ -218,7 +218,7 @@ func TestConcurrentReversalsOfOneApplicationAnswerAlreadyReversed(t *testing.T) 
 func TestAClaimTargetAppliedBeyondItsAmountExitsAsConflict(t *testing.T) {
 	rig := newCeilingRig(t)
 	seedClaimAmounts(t, rig.db)
-	rig.run(t, commandExternalFundsFact, receiptDocument("SYN-FACT-COMP-9", "8000"), exitRegistered, "FUNDS_FACT_ADOPTED")
+	rig.run(t, commandExternalFundsFact, paymentDocument("SYN-FACT-COMP-9", "8000"), exitRegistered, "FUNDS_FACT_ADOPTED")
 	rig.run(t, commandFundsMapping, claimMappingDocument("SYN-MAPPING-COMP-9", "SYN-FACT-COMP-9", "CUSTOMER_COMPENSATION", "SYN-COMP-1"),
 		exitRegistered, "FUNDS_MAPPED")
 	if _, err := rig.pool.Exec(t.Context(),

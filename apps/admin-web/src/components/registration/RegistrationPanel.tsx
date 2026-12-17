@@ -15,7 +15,6 @@ import {
 import { OperatorRefusalNote, TechnicalDetails, httpRows } from '../states';
 import { formFieldLabels, outcomeTechnicalRows, notAcceptedWords } from './answer-rows';
 import { callerProblemFacing } from '../../pages/party/caller-problem-facing';
-import { overAppliedNote, unreconciledScopesNote, type UnreconciledScope } from './over-applied-note';
 import { blockingItemLines, type BlockingItem } from './blocking-items';
 import { EntryHiddenNote, useEntryHiddenHint } from './EntryGuard';
 import { noticeRegistration } from './registration-landed';
@@ -93,17 +92,6 @@ export interface RegistrationResponseBody {
   field?: string;
   /** 未受理时服务端的原话（settlement-accounting 的人工登记成本口是首例）；缺席即没带。 */
   refusal?: string;
-  /**
-   * 外部资金事实更正的超核金额（settlement-accounting 的更正口是唯一来路，最小货币单位）。它只随超核的更正在场：更正
-   * 本身成立（outcome 仍是已采用，状态码不变），可新金额低于这条事实上未撤销核销的合计，差额在这里；缺席即没有超核。
-   * 不并进 `outcome` 的中文：已采用与「已采用而且有核销要人去撤」续办不同，折进一句会让后者被读成前者。
-   */
-  overAppliedMinor?: number;
-  /**
-   * 外部资金事实更正没推进的客户应收作用域（同一个更正口）。更正照采，可这些作用域账已不平，入账余额留在原值，要人核对
-   * 指向它们的核销与调整；缺席即没有作用域被跳过。
-   */
-  unreconciledScopes?: UnreconciledScope[];
   /** 关闭清关单被挡时挡着的各项（customs-compliance 的关闭口）；缺席即没被挡。 */
   blockingItems?: BlockingItem[];
   /**
@@ -120,6 +108,11 @@ export interface RegistrationResponseBody {
    * 不是服务端的格：由该口的 submit 在答复回来之后据答复里的结构化内容填上，面板只照列、不解释。缺席即没有。
    */
   pageLines?: string[];
+  /**
+   * 与 pageLines 同一个来路，说的是这一笔虽然成立、却留下了要人去收拾的事（把一笔收付款往小里更正，已经核销的就多了出来）。
+   * 不并进 `outcome` 的中文：「已更正」与「已更正而且有核销要撤」续办不同，折进一句会让后者被读成前者。
+   */
+  pageWarnings?: string[];
   pageLinks?: { label: string; href: string }[];
 }
 
@@ -430,8 +423,6 @@ export function RegistrationAnswerNote({
       // 往往正是「册上最新为几、收到几」那半句——登记方要改的就是那个数。
       const prose = answer.body.cause ?? answer.body.pendingCause;
       const landings = answer.body.declarations ?? [];
-      const overApplied = overAppliedNote(answer.body.overAppliedMinor);
-      const unreconciled = unreconciledScopesNote(answer.body.unreconciledScopes);
       const blocking = blockingItemLines(answer.body.blockingItems);
       const notAccepted = notAcceptedWords(answer.body, fieldLabels, detail !== undefined);
       return (
@@ -461,8 +452,9 @@ export function RegistrationAnswerNote({
               ))}
             </p>
           ) : null}
-          {overApplied ? <p className="mt-1 text-idpxyz-danger">{overApplied}</p> : null}
-          {unreconciled ? <p className="mt-1 text-idpxyz-danger">{unreconciled}</p> : null}
+          {(answer.body.pageWarnings ?? []).map((line) => (
+            <p key={line} className="mt-1 text-idpxyz-danger">{line}</p>
+          ))}
           {blocking.length > 0 ? (
             <div className="mt-1">
               <p>挡着关闭的事项：</p>

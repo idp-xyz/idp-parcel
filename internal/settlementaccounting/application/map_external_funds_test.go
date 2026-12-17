@@ -277,8 +277,8 @@ func (idleReceiptBooks) FactCustomerScopes(
 
 func (idleReceiptBooks) CustomerDirectionNets(
 	context.Context, domain.TenantID, domain.SettlementScope,
-) (int64, int64, int64, error) {
-	return 0, 0, 0, nil
+) (domain.CustomerDirectionNets, error) {
+	return domain.CustomerDirectionNets{}, nil
 }
 
 func (idleReceiptBooks) ConfirmedChargeAging(

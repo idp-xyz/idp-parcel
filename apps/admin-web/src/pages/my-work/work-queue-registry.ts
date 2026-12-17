@@ -2,7 +2,7 @@ import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
 import type { ClaimStageCode } from '../visibility/claim-stages';
-import { claimsAtStageHash } from '../visibility/claims-address';
+import { claimsAtStageHash, compensationsAtHash, progressAwaitingPayment, progressToPay } from '../visibility/claims-address';
 import {
   abandonedDeliveryTally,
   acceptanceReviewTally,
@@ -10,6 +10,7 @@ import {
   billingStallTally,
   channelTieTally,
   claimItemTally,
+  compensationToPayTally,
   controlReleaseTally,
   customsHeldTally,
   customsNotConfiguredTally,
@@ -220,6 +221,27 @@ export const workQueues: readonly WorkQueueSpec[] = [
     waiting: '索赔已受理，等认定该不该赔',
     decisions: ['CLAIM_LIABILITY_CONCLUSION'],
     load: async () => readingOf(await claimsAt('AWAITING_CONCLUSION'), claimItemTally),
+  },
+  {
+    key: 'claims-to-compensate',
+    page: 'claims-recovery',
+    part: '待核定赔付',
+    hash: claimsAtStageHash('AWAITING_COMPENSATION'),
+    waiting: '责任已经认定，等核定赔多少',
+    decisions: ['CLAIM_COMPENSATION'],
+    load: async () => readingOf(await claimsAt('AWAITING_COMPENSATION'), claimItemTally),
+  },
+  {
+    key: 'compensations-to-pay',
+    page: 'claims-recovery',
+    part: '赔付待付款',
+    hash: compensationsAtHash(progressToPay),
+    waiting: '赔付已经核定为另行付款，等财务付给客户、再核销',
+    decisions: ['FUNDS_MAPPING', 'FUNDS_APPLICATION'],
+    load: async () => {
+      const { listClaimCompensations } = await import('../settlement/claim-compensation-api');
+      return readingOf(await listClaimCompensations({ sort: 'decidedAt', filters: { progress: progressAwaitingPayment } }), compensationToPayTally);
+    },
   },
   {
     key: 'reconciliation',

@@ -213,8 +213,9 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   CUSTOMS_CLEARANCE: muted('报关（海关放行）'),
   PLANNED_FULFILLMENT: muted('计划履约'),
   CORRECTION: warn('纠错'),
-  // 外部资金事实三种：只有到账是收到了钱；付款失败与退回都要人去看。
+  // 外部资金事实的种类：到账是收到了钱，已付出是付出了钱；付款失败与退回都要人去看。
   RECEIPT_CONFIRMED: good('已到账'),
+  PAYMENT_CONFIRMED: good('已付出'),
   PAYMENT_FAILED: bad('付款失败'),
   FUNDS_RETURNED: warn('资金退回'),
   // 收付方向（是收付不是借贷）。
@@ -364,6 +365,7 @@ export const statusVocabulary: Record<string, StatusEntry> = {
   CLAIM_ELIGIBILITY_RULING: muted('索赔资格裁定'),
   CLAIM_LIABILITY_CONCLUSION: muted('索赔责任认定'),
   CLAIM_LIABILITY_REVIEW: muted('索赔结论复核'),
+  CLAIM_COMPENSATION: muted('索赔赔付核定'),
   SHIPMENT_REQUEST_RECORD_ON_BEHALF: muted('运单代录'),
   EVIDENCE_SUBMISSION: muted('证据登记'),
   EVIDENCE_APPRAISAL: muted('证据评价'),
@@ -693,9 +695,20 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     AWAITING_SUPPLEMENT: info('等客户补材料'),
     SUPPLEMENT_OVERDUE: warn('补充期限已过'),
     AWAITING_CONCLUSION: warn('待认定责任'),
+    AWAITING_COMPENSATION: warn('待核定赔付'),
     CONCLUDED: muted('已有结论'),
     INELIGIBLE: muted('不予受理'),
     WITHDRAWN: muted('已撤回'),
+  },
+  // 一次赔付核定走到哪（settlement-accounting 的 CompensationProgress 封闭集）。
+  'compensation-progress': {
+    AWAITING_PAYMENT: warn('待付款'),
+    PARTLY_PAID: warn('付了一部分'),
+    AWAITING_STATEMENT: info('待进对账单'),
+    ON_STATEMENT: good('已进对账单'),
+    PAID: good('已付清'),
+    NOTHING_TO_GIVE: muted('没有要给的'),
+    SUPERSEDED: muted('已被改定替代'),
   },
   // 资格审核里一件事核出什么（domain.ClaimCheckOutcome 封闭集）。
   'claim-check': {

@@ -346,8 +346,8 @@ func (idleReceiptBooks) FactCustomerScopes(
 
 func (idleReceiptBooks) CustomerDirectionNets(
 	context.Context, domain.TenantID, domain.SettlementScope,
-) (int64, int64, int64, error) {
-	return 0, 0, 0, nil
+) (domain.CustomerDirectionNets, error) {
+	return domain.CustomerDirectionNets{}, nil
 }
 
 func (idleReceiptBooks) ConfirmedChargeAging(
@@ -670,8 +670,8 @@ func (books unbalancedReceiptBooks) FactCustomerScopes(
 
 func (books unbalancedReceiptBooks) CustomerDirectionNets(
 	context.Context, domain.TenantID, domain.SettlementScope,
-) (int64, int64, int64, error) {
-	return 0, 100, 0, nil
+) (domain.CustomerDirectionNets, error) {
+	return domain.CustomerDirectionNets{Writeoff: 100}, nil
 }
 
 // Covers: 票 code/92 评审 N1——更正落到的作用域账已不平时，更正照采：状态码仍是 201 已采用，响应体的 unreconciledScopes 点名
@@ -759,10 +759,10 @@ func assertFundsAnswer(t *testing.T, endpoint http.Handler, spec fundsAnswerCase
 
 // fundsRefusals 是各`未受理`用例该带的原因与那一格（按用例名）：光秃秃的未受理让录入的人猜该改哪一格。
 var fundsRefusals = map[string][2]string{
-	"未受理":      {"资金事实编号写法不对", "factRef"},
+	"未受理":      {"收付款的流水号写法不对", "factRef"},
 	"回指自己":     {"新版本不能与被更正的版本相同", "version"},
 	"回指非链头":    {"被更正的版本 SYN-FACT-1/v0 不是这条事实当前的版本 SYN-FACT-1/v1", "corrects"},
-	"更正未采用的事实": {"资金事实 SYN-FACT-1 不在本公司的册上：先在「外部资金事实」采用它", "factRef"},
+	"更正未采用的事实": {"收付款 SYN-FACT-1 不在本公司的册上：先在「登记收付款」里登记它", "factRef"},
 }
 
 func assertNoAnswerFormed(t *testing.T, endpoint http.Handler, wantCode string) {

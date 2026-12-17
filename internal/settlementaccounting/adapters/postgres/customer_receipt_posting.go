@@ -188,12 +188,13 @@ func (repository *CustomerReceiptPostings) CustomerDirectionNets(
 	ctx context.Context,
 	tenant domain.TenantID,
 	scope domain.SettlementScope,
-) (postedNet, writeoffNet, confirmed int64, err error) {
+) (domain.CustomerDirectionNets, error) {
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("customer direction nets: %w", err)
+		return domain.CustomerDirectionNets{}, fmt.Errorf("customer direction nets: %w", err)
 	}
 
+	var nets domain.CustomerDirectionNets
 	err = querier.QueryRow(ctx,
 		`WITH mapped AS (`+mappingReceivableScopesSQL+`),
 		      here AS (
@@ -319,16 +320,38 @@ func (repository *CustomerReceiptPostings) CustomerDirectionNets(
 		           AND c.settlement_account_id = $3
 		           AND c.settlement_currency = $4
 		           AND adj.settlement_currency = c.settlement_currency
-		    ), 0)`,
+		    ), 0)
+		    + COALESCE((
+		        SELECT -SUM(entry.entry_minor)
+		          FROM settlement_accounting.claim_compensation AS entry
+		         WHERE entry.tenant_id = $1
+		           AND entry.method = 'OFFSET'
+		           AND entry.superseded_at IS NULL
+		           AND entry.entry_minor < 0
+		           AND entry.legal_entity_id = $2
+		           AND entry.account_id = $3
+		           AND entry.currency = $4
+		    ), 0),
+		    COALESCE((
+		        SELECT SUM(entry.entry_minor)
+		          FROM settlement_accounting.claim_compensation AS entry
+		         WHERE entry.tenant_id = $1
+		           AND entry.method = 'OFFSET'
+		           AND entry.superseded_at IS NULL
+		           AND entry.entry_minor > 0
+		           AND entry.legal_entity_id = $2
+		           AND entry.account_id = $3
+		           AND entry.currency = $4
+		    ), 0)::bigint`,
 		tenant.String(),
 		scope.LegalEntity().String(),
 		scope.Account().String(),
 		scope.Currency().String(),
-	).Scan(&postedNet, &writeoffNet, &confirmed)
+	).Scan(&nets.Posted, &nets.Writeoff, &nets.Confirmed, &nets.Compensated)
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("customer direction nets: %w", err)
+		return domain.CustomerDirectionNets{}, fmt.Errorf("customer direction nets: %w", err)
 	}
-	return postedNet, writeoffNet, confirmed, nil
+	return nets, nil
 }
 
 // LockOperationalBalanceScope 取（租户，结算作用域）的事务级咨询锁。不锁 operational_balance 行：作用域第一次重算时还没有

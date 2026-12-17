@@ -25,7 +25,7 @@ import (
 
 type claimTargetRig struct {
 	targets      *adapter.ClaimSettlementTargets
-	amounts      *adapter.CustomerClaimAmounts
+	compensation *adapter.ClaimCompensations
 	receivables  *adapter.RecoveryReceivables
 	acks         *adapter.RecoveryAcknowledgements
 	facts        *adapter.ExternalFundsFacts
@@ -46,8 +46,8 @@ func newClaimTargetRig(t *testing.T) claimTargetRig {
 	if rig.targets, err = adapter.NewClaimSettlementTargets(db); err != nil {
 		t.Fatalf("构造金额本体目标口：%v", err)
 	}
-	if rig.amounts, err = adapter.NewCustomerClaimAmounts(db); err != nil {
-		t.Fatalf("构造索赔金额库：%v", err)
+	if rig.compensation, err = adapter.NewClaimCompensations(db); err != nil {
+		t.Fatalf("构造赔付核定册：%v", err)
 	}
 	if rig.receivables, err = adapter.NewRecoveryReceivables(db); err != nil {
 		t.Fatalf("构造应追偿库：%v", err)
@@ -78,11 +78,10 @@ func (rig claimTargetRig) seedClaimTargets(t *testing.T) {
 	t.Helper()
 	receivable := formedReceivableRecord(t, "tenant-a", "receivable-1")
 	saWithin(t, rig.transactor, t.Context(), func(txCtx context.Context) error {
-		if _, err := rig.amounts.Save(txCtx, formedClaimAmountRecord(t, "tenant-a", "compensation-1", domain.CustomerCompensationPayable)); err != nil {
-			return err
-		}
-		if _, err := rig.amounts.Save(txCtx, formedClaimAmountRecord(t, "tenant-b", "compensation-1", domain.CustomerCompensationPayable)); err != nil {
-			return err
+		for _, tenant := range []string{"tenant-a", "tenant-b"} {
+			if _, err := rig.compensation.Save(txCtx, saTenant(t, tenant), decidedCompensation(t, "compensation-1", "item-1", 5000, domain.CompensationPayout), nil, fundsAppliedAt); err != nil {
+				return err
+			}
 		}
 		if _, err := rig.receivables.Save(txCtx, receivable); err != nil {
 			return err
@@ -107,7 +106,7 @@ func compensationApplicationOf(t *testing.T, id string, amount int64) compensati
 
 func compensationApplicationIn(t *testing.T, tenant, id string, amount int64) compensationApplication {
 	t.Helper()
-	fact := adoptedFactRecord(t, tenant, "bank-fact-"+id, domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFactRecord(t, tenant, "bank-fact-"+id, domain.FundsPaymentConfirmed, 8000)
 	mapping := mappingRecord(t, tenant, "mapping-"+id, fact.Fact, domain.TargetCustomerCompensation, "compensation-1")
 	application, err := domain.ApplySettlement(fact.Fact, []domain.FundsMapping{mapping.Mapping},
 		[]domain.SettlementAllocation{{
@@ -159,10 +158,12 @@ func TestClaimTargetsAreFoundOnlyInTheirOwnTenant(t *testing.T) {
 		{"tenant-a", claimKey(t, domain.TargetRecoveryAcknowledgement, "receivable-1"), false},
 		{"tenant-a", claimKey(t, domain.TargetCustomerCompensation, "acknowledgement-1"), false},
 	} {
-		found, err := rig.targets.FindClaimTarget(ctx, saTenant(t, probe.tenant), probe.key)
-		if err != nil {
-			t.Fatalf("%s 找 %s/%s：%v", probe.tenant, probe.key.Kind, probe.key.Target, err)
-		}
+		var found bool
+		saWithin(t, rig.transactor, ctx, func(txCtx context.Context) error {
+			var err error
+			found, err = rig.targets.FindClaimTarget(txCtx, saTenant(t, probe.tenant), probe.key)
+			return err
+		})
 		if found != probe.want {
 			t.Fatalf("%s 找 %s/%s = %v，要 %v", probe.tenant, probe.key.Kind, probe.key.Target, found, probe.want)
 		}
@@ -363,68 +364,72 @@ func TestTheMappingTargetCheckAdmitsTheClaimAmountKindsOnly(t *testing.T) {
 func TestMappingsAndApplicationsOnClaimTargetsRoundTrip(t *testing.T) {
 	rig := newClaimTargetRig(t)
 	ctx := t.Context()
-	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-roundtrip", domain.FundsReceiptConfirmed, 8000)
-	compensation := mappingRecord(t, "tenant-a", "mapping-compensation", fact.Fact, domain.TargetCustomerCompensation, "compensation-1")
-	recovery := mappingRecord(t, "tenant-a", "mapping-recovery", fact.Fact, domain.TargetRecoveryAcknowledgement, "acknowledgement-1")
-	application, err := domain.ApplySettlement(fact.Fact, []domain.FundsMapping{compensation.Mapping, recovery.Mapping},
-		[]domain.SettlementAllocation{
-			{Mapping: compensation.Mapping.Mapping(), TargetKind: domain.TargetCustomerCompensation, Target: compensation.Mapping.Target(),
-				Direction: domain.AllocationDebit, AmountMinor: 3000},
-			{Mapping: recovery.Mapping.Mapping(), TargetKind: domain.TargetRecoveryAcknowledgement, Target: recovery.Mapping.Target(),
-				Direction: domain.AllocationDebit, AmountMinor: 2000},
-		},
-		saValue(t, domain.NewApplicationReference, "application-roundtrip"),
-		saValue(t, domain.NewApplicationBasisReference, "payment-instruction-1"),
-		fundsAppliedAt)
-	if err != nil {
-		t.Fatalf("构造核销：%v", err)
-	}
-	record := ports.SettlementApplicationRecord{
-		Key:           ports.SettlementApplicationKey{TenantID: saTenant(t, "tenant-a"), Application: application.Application()},
-		ContentDigest: "digest-roundtrip", Application: application, RecordedAt: fundsAppliedAt,
-	}
-	saWithin(t, rig.transactor, ctx, func(txCtx context.Context) error {
-		if _, err := rig.facts.Save(txCtx, fact); err != nil {
-			return err
+	for _, target := range []struct {
+		funds domain.FundsFactKind
+		kind  domain.SettlementTargetKind
+		ref   string
+	}{
+		{domain.FundsPaymentConfirmed, domain.TargetCustomerCompensation, "compensation-1"},
+		{domain.FundsReceiptConfirmed, domain.TargetRecoveryAcknowledgement, "acknowledgement-1"},
+	} {
+		name := target.kind.String()
+		fact := adoptedFactRecord(t, "tenant-a", "bank-fact-"+name, target.funds, 8000)
+		mapping := mappingRecord(t, "tenant-a", "mapping-"+name, fact.Fact, target.kind, target.ref)
+		application, err := domain.ApplySettlement(fact.Fact, []domain.FundsMapping{mapping.Mapping},
+			[]domain.SettlementAllocation{{Mapping: mapping.Mapping.Mapping(), TargetKind: target.kind, Target: mapping.Mapping.Target(),
+				Direction: domain.AllocationDebit, AmountMinor: 3000}},
+			saValue(t, domain.NewApplicationReference, "application-"+name),
+			saValue(t, domain.NewApplicationBasisReference, "payment-instruction-1"),
+			fundsAppliedAt)
+		if err != nil {
+			t.Fatalf("构造到 %s 的核销：%v", name, err)
 		}
-		for _, mapping := range []ports.FundsMappingRecord{compensation, recovery} {
+		record := ports.SettlementApplicationRecord{
+			Key:           ports.SettlementApplicationKey{TenantID: saTenant(t, "tenant-a"), Application: application.Application()},
+			ContentDigest: "digest-roundtrip", Application: application, RecordedAt: fundsAppliedAt,
+		}
+		saWithin(t, rig.transactor, ctx, func(txCtx context.Context) error {
+			if _, err := rig.facts.Save(txCtx, fact); err != nil {
+				return err
+			}
 			if _, err := rig.mappings.Save(txCtx, mapping); err != nil {
 				return err
 			}
+			_, err := rig.applications.Save(txCtx, record)
+			return err
+		})
+		adopted, exists, err := rig.facts.FindByKey(ctx, fact.Key)
+		if err != nil || !exists || adopted.Fact.Kind() != target.funds {
+			t.Fatalf("收付款读回 = %s（exists=%v err=%v），要 %s", adopted.Fact.Kind(), exists, err, target.funds)
 		}
-		_, err := rig.applications.Save(txCtx, record)
-		return err
-	})
-	for _, mapping := range []ports.FundsMappingRecord{compensation, recovery} {
-		found, exists, err := rig.mappings.FindByKey(ctx, mapping.Key)
-		if err != nil || !exists || found.Mapping.TargetKind() != mapping.Mapping.TargetKind() || found.Mapping.Target() != mapping.Mapping.Target() {
-			t.Fatalf("映射 %s 读回 = %+v（exists=%v err=%v）", mapping.Key.Mapping, found.Mapping, exists, err)
+		mapped, exists, err := rig.mappings.FindByKey(ctx, mapping.Key)
+		if err != nil || !exists || mapped.Mapping.TargetKind() != target.kind || mapped.Mapping.Target() != mapping.Mapping.Target() {
+			t.Fatalf("到 %s 的映射读回 = %+v（exists=%v err=%v）", name, mapped.Mapping, exists, err)
 		}
-	}
-	found, exists, err := rig.applications.FindByKey(ctx, record.Key)
-	if err != nil || !exists {
-		t.Fatalf("核销读回：exists=%v err=%v", exists, err)
-	}
-	if got := found.Application.ClaimTargetDemands(); len(got) != 2 ||
-		got[0].Key.Kind != domain.TargetCustomerCompensation || got[1].Key.Kind != domain.TargetRecoveryAcknowledgement {
-		t.Fatalf("读回的分配 = %+v", got)
+		applied, exists, err := rig.applications.FindByKey(ctx, record.Key)
+		if err != nil || !exists {
+			t.Fatalf("到 %s 的核销读回：exists=%v err=%v", name, exists, err)
+		}
+		if got := applied.Application.ClaimTargetDemands(); len(got) != 1 || got[0].Key.Kind != target.kind || got[0].AmountMinor != 3000 {
+			t.Fatalf("到 %s 的分配读回 = %+v", name, got)
+		}
 	}
 }
 
 type claimAmountSnapshot struct {
-	amount     int64
-	currency   string
-	digest     string
-	recordedAt time.Time
+	amount      int64
+	currency    string
+	computation string
+	recordedAt  time.Time
 }
 
 func claimAmountRow(t *testing.T, pool *pgxpool.Pool, tenant, id string) claimAmountSnapshot {
 	t.Helper()
 	var row claimAmountSnapshot
 	if err := pool.QueryRow(t.Context(),
-		`SELECT amount_minor, currency, content_digest, recorded_at
-		   FROM settlement_accounting.customer_claim_amount WHERE tenant_id = $1 AND amount_id = $2`,
-		tenant, id).Scan(&row.amount, &row.currency, &row.digest, &row.recordedAt); err != nil {
+		`SELECT entry_minor, currency, computation::text, recorded_at
+		   FROM settlement_accounting.claim_compensation WHERE tenant_id = $1 AND compensation_id = $2`,
+		tenant, id).Scan(&row.amount, &row.currency, &row.computation, &row.recordedAt); err != nil {
 		t.Fatalf("直读金额本体：%v", err)
 	}
 	return row

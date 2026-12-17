@@ -32,6 +32,7 @@ import {
   settlementMethodLabels,
   taxDispositionLabels,
 } from './presentation';
+import { claimCompensationText } from './claim-compensation-terms';
 import { claimDeadlineText, inClaimOrder, minimumMaterialsText } from './claim-deadline-terms';
 import { noReferenceTitles, type ReferenceTitles } from './reference-titles';
 import { emptyNameDirectory, nameWithId, partyNameOf, type NameDirectory, type RowRefs } from './ref-links';
@@ -164,8 +165,8 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
   ],
   // 适用对象一栏而不是「服务产品 / 客户合同」两列:后端契约是两键恰一在场,分成两列会让每行必有一格空着,
   // 读的人分不出那是「这一格不适用」还是「缺了」(判据同信用政策的额度栏);合栏里显哪个就是哪个,不折成
-  // 一个「对象」词——同一个标识串作产品与作合同是两件事。两张子表各合成一栏,期限逐项带种类、起算事件、
-  // 天数与日历,材料按索赔类型带清单,顺序照后端给的(期限按种类序、材料按索赔类型序)。「适用范围」是
+  // 一个「对象」词——同一个标识串作产品与作合同是两件事。几张子表各合成一栏,期限逐项带种类、起算事件、
+  // 天数与日历,材料按索赔类型带清单,赔付规则按索赔类型带条款,顺序照后端给的(期限按种类序、材料按索赔类型序)。「适用范围」是
   // 版本壳上的,「规则范围」是正文上的(0023 父行 scope_ref),两处都上列、不抄成一处。
   CUSTOMER_SERVICE_RULE: [
     col('identity', '规则', true),
@@ -177,6 +178,7 @@ export const kindColumns: Record<CommercialPolicyKind, ListColumn<PolicyRow>[]> 
     col('ruleScope', '规则范围'),
     col('claimDeadlines', '索赔期限', true),
     col('minimumMaterials', '最低材料', true),
+    col('claimCompensations', '赔付规则', true),
     col('effective', '有效期', true),
     col('publishedAt', '发布时间', true),
   ],
@@ -251,8 +253,8 @@ function serviceRuleTargetRef(record: CustomerServiceRuleRecord): RowRefs {
   return {};
 }
 
-// 两张子表各自三态:未登记正文 / 已登记且有行 / 已登记而空数组。第三态与控制项那一栏相反,**不是坏
-// 数据**:0023 两张子表可各自为空(两项合起来至少一项由写入把守,那一条在这里判不出、也不该判)。空数组
+// 几张子表各自三态:未登记正文 / 已登记且有行 / 已登记而空数组。第三态与控制项那一栏相反,**不是坏
+// 数据**:0023 子表可各自为空(几项合起来至少一项由写入把守,那一条在这里判不出、也不该判)。空数组
 // 读作什么看正文挂在哪(ADR-0176 决定二):挂服务产品的那一版无行,索赔那一维答未登记;挂客户合同的那一版
 // 无行即继承同范围产品版的那一行。两句分开写,同一个空数组在两种版本上恢复动作不同。期限种类用表单那一张
 // 词表,与表单、预览同词;起算事件、日历、索赔类型与材料都是引用,原词直显。
@@ -273,6 +275,13 @@ export function serviceRuleMinimumMaterialsCell(record: CustomerServiceRuleRecor
   if (!record.content) return '数据异常：缺正文';
   if (record.content.minimumMaterials.length === 0) return serviceRuleEmptyTableCell(record);
   return record.content.minimumMaterials.map((item) => minimumMaterialsText(item, titles)).join(' | ');
+}
+
+export function serviceRuleClaimCompensationsCell(record: CustomerServiceRuleRecord, titles: ReferenceTitles = noReferenceTitles): string {
+  if (!record.contentRegistered) return '未登记正文';
+  if (!record.content) return '数据异常：缺正文';
+  if (record.content.claimCompensations.length === 0) return serviceRuleEmptyTableCell(record);
+  return record.content.claimCompensations.map((item) => claimCompensationText(item, titles)).join(' | ');
 }
 
 // 额度三态:金额(含 0)、比例、两键都缺。零金额是登记方说出的「授予零信用」,与缺席相反;
@@ -532,6 +541,7 @@ export function rowsOf(body: CommercialPolicyListResponseBody, names: NameDirect
           ruleScope: record.content ? nameWithId(names.scopes, record.content.scope) : '—',
           claimDeadlines: serviceRuleClaimDeadlinesCell(record, names.references),
           minimumMaterials: serviceRuleMinimumMaterialsCell(record, names.references),
+          claimCompensations: serviceRuleClaimCompensationsCell(record, names.references),
           effective: versionPeriodText(record.effectiveStartsAt, record.effectiveEndsAt, record),
           publishedAt: formatInstant(record.publishedAt),
         },

@@ -1787,6 +1787,19 @@ type MinimumMaterialsRow struct {
 	Materials []string
 }
 
+// ClaimCompensationRow 是客户服务规则正文里一行赔付规则的上列转写：索赔类型（空串即管全部类型）× 按什么价值赔 × 比例 × 免赔与
+// 上限 × 退运费比例。比例是万分比，金额是 Currency 的最小单位，零即没有这一项。
+type ClaimCompensationRow struct {
+	ClaimKind                string
+	Basis                    string
+	RatioBasisPoints         int64
+	Currency                 string
+	DeductibleMinor          int64
+	ParcelCapMinor           int64
+	KilogramCapMinor         int64
+	FreightRefundBasisPoints int64
+}
+
 // CustomerServiceRuleRow 是客户服务规则目录上列的一行：一份已入册的客户服务规则版本壳，
 // 连同它登记过的正文（0023，ADR-0104）。
 //
@@ -1795,8 +1808,8 @@ type MinimumMaterialsRow struct {
 // 未登记、两维停在未决的那个状态，目录必须让它可见（票 pc-gaps/05：本票漏了什么都不会红）。
 // HasContent 因此不能省，也不能拿任一正文字段的零值兼作它；正文各字段只在 HasContent 为真时
 // 有意义。ServiceProduct 与 CustomerContract 恰一在场（库上 CHECK 钉住），不设「两者皆无」的
-// 第三态，读回两空或两满即坏数据，由装载方上抛。两项清单可各自为空——「这一版对期限无客户
-// 差异」是正文说出的真话；两项合起来至少一项由写入把守，目录如实转写不判。
+// 第三态，读回两空或两满即坏数据，由装载方上抛。三项清单可各自为空——「这一版对期限无客户
+// 差异」是正文说出的真话；三项合起来至少一项由写入把守，目录如实转写不判。
 type CustomerServiceRuleRow struct {
 	ObjectID          string
 	VersionLabel      string
@@ -1815,6 +1828,7 @@ type CustomerServiceRuleRow struct {
 	RegisteredAt     time.Time
 	ClaimDeadlines   []ClaimDeadlineRow
 	MinimumMaterials []MinimumMaterialsRow
+	Compensations    []ClaimCompensationRow
 
 	// 收尾回显，含义同 SupplierAgreementCatalogueRow 的同名四格（ADR-0233 决定五）：原区间仍在 Effective* 两格，不被覆盖。
 	SelectionEndsAt time.Time

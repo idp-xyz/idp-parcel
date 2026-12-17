@@ -30,6 +30,8 @@ import {
   serviceRuleFieldPaths,
   serviceRuleRenderedPaths,
   withClaimDeadlineRowAdded,
+  withClaimCompensationRowAdded,
+  withClaimCompensationRowPatched,
   withMinimumMaterialsRowAdded,
   withMinimumMaterialsRowPatched,
   type ServiceRuleDraft,
@@ -139,6 +141,7 @@ test('customer service rule：适用对象两种选法、期限行、材料行�
     let draft: ServiceRuleDraft = { ...empty, appliesTo, appliesToId: 'SYN-OBJ-01' };
     draft = withClaimDeadlineRowAdded(withClaimDeadlineRowAdded(draft));
     draft = withMinimumMaterialsRowAdded(draft);
+    draft = withClaimCompensationRowPatched(withClaimCompensationRowAdded(draft), 0, { basis: 'DECLARED_VALUE' });
     draft = withMinimumMaterialsRowPatched(draft, 0, { materials: 'SYN-DOC-A\nSYN-DOC-B\n\nSYN-DOC-C' });
     assertEveryClaimedPathRendered(
       `CUSTOMER_SERVICE_RULE 适用对象=${appliesTo} 带两张表`,

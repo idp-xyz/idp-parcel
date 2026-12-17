@@ -244,8 +244,8 @@ export interface PreAcceptanceFinancialControlPolicyRecord extends VersionClosur
 // 控制策略册同款显式布尔——「壳在、正文不在」是合法状态，且正是 visibility-exception 点读答未登记、两维
 // 停在未决的那个状态，页面不拿 content 的有无去推它。正文里 serviceProduct / customerContract **恰一在场**
 // （后端 omitempty 让另一键不长出来）：同一个标识串作产品与作合同是两件事，前端不得把两键折成一格「对象」；
-// 两键皆无或皆有是响应不合契约。两张子表一律在场——无客户差异的那一项是空数组，那是正文说出的真话，不是
-// 缺键；两项合起来至少一项由写入把守。期限种类是封闭集（FIRST_CLAIM / MATERIAL_SUPPLEMENT / CONCLUSION_REVIEW），
+// 两键皆无或皆有是响应不合契约。三张子表一律在场——无客户差异的那一项是空数组，那是正文说出的真话，不是
+// 缺键；几项合起来至少一项由写入把守。期限种类是封闭集（FIRST_CLAIM / MATERIAL_SUPPLEMENT / CONCLUSION_REVIEW），
 // 起算事件、日历、索赔类型与材料条目都是引用（目录归 visibility-exception），按原词展示。
 export interface ClaimDeadlineRecord {
   kind: string;
@@ -259,6 +259,18 @@ export interface ClaimDeadlineRecord {
 export interface MinimumMaterialsRecord {
   claimKind: string;
   materials: string[];
+}
+
+/** 一行赔付规则：比例是万分比，金额是 currency 的最小单位；缺席的格就是规则没写。 */
+export interface ClaimCompensationRecord {
+  claimKind?: string;
+  basis: string;
+  ratioBasisPoints?: number;
+  currency?: string;
+  deductibleMinor?: number;
+  parcelCapMinor?: number;
+  kilogramCapMinor?: number;
+  freightRefundBasisPoints: number;
 }
 
 export interface CustomerServiceRuleRecord extends VersionClosureEcho {
@@ -278,6 +290,7 @@ export interface CustomerServiceRuleRecord extends VersionClosureEcho {
     registeredAt: string;
     claimDeadlines: ClaimDeadlineRecord[];
     minimumMaterials: MinimumMaterialsRecord[];
+    claimCompensations: ClaimCompensationRecord[];
   };
 }
 

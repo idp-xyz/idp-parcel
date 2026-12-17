@@ -188,9 +188,11 @@ func fundsFactKindFrom(raw string) (domain.FundsFactKind, error) {
 		return domain.FundsPaymentFailed, nil
 	case "FUNDS_RETURNED":
 		return domain.FundsReturned, nil
+	case "PAYMENT_CONFIRMED":
+		return domain.FundsPaymentConfirmed, nil
 	default:
 		return domain.FundsFactKindInvalid, fmt.Errorf(
-			"kind=%q 不在封闭三值（RECEIPT_CONFIRMED / PAYMENT_FAILED / FUNDS_RETURNED），缺席同样拒", raw)
+			"kind=%q 不在封闭词表（RECEIPT_CONFIRMED / PAYMENT_CONFIRMED / PAYMENT_FAILED / FUNDS_RETURNED），缺席同样拒", raw)
 	}
 }
 

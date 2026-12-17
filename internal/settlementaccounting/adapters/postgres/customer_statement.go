@@ -97,6 +97,12 @@ type statementAdjustmentRow struct {
 	OriginalStatement string `json:"original_statement,omitempty"`
 }
 
+type statementCompensationRow struct {
+	Compensation string `json:"compensation"`
+	Parcel       string `json:"parcel"`
+	EntryMinor   int64  `json:"entry_minor"`
+}
+
 const (
 	directionDebitRow  = "DEBIT"
 	directionCreditRow = "CREDIT"
@@ -104,7 +110,7 @@ const (
 
 // statementRowColumns 是读回一张对账单的列，FindByKey、FindByIntent 与 FindUnversionedInPeriod 共用，读法只有一份。
 const statementRowColumns = `statement_number, account_id, period_ref, currency, total_minor,
-		        content_digest, lines, adjustment_lines,
+		        content_digest, lines, adjustment_lines, compensation_lines,
 		        published_at, void_basis, voided_at, recorded_at, draft_version`
 
 // FindByKey 按（租户+单号）取回已发布对账单。否定结果只回 false，不区分「不存在」
@@ -227,16 +233,16 @@ func (repository *CustomerStatements) findStatements(
 	var records []ports.StatementRecord
 	for rows.Next() {
 		var (
-			number, account, period, currency string
-			totalMinor                        int64
-			digest                            string
-			linesJSON, adjustsJSON            []byte
-			publishedAt, recordedAt           time.Time
-			voidBasis, draftVersion           *string
-			voidedAt                          *time.Time
+			number, account, period, currency         string
+			totalMinor                                int64
+			digest                                    string
+			linesJSON, adjustsJSON, compensationsJSON []byte
+			publishedAt, recordedAt                   time.Time
+			voidBasis, draftVersion                   *string
+			voidedAt                                  *time.Time
 		)
 		if err := rows.Scan(&number, &account, &period, &currency, &totalMinor,
-			&digest, &linesJSON, &adjustsJSON,
+			&digest, &linesJSON, &adjustsJSON, &compensationsJSON,
 			&publishedAt, &voidBasis, &voidedAt, &recordedAt, &draftVersion); err != nil {
 			return nil, fmt.Errorf("find statement: %w", err)
 		}
@@ -253,7 +259,7 @@ func (repository *CustomerStatements) findStatements(
 			publishedAt: publishedAt,
 			voidBasis:   voidBasis,
 			voidedAt:    voidedAt,
-		}, linesJSON, adjustsJSON)
+		}, linesJSON, adjustsJSON, compensationsJSON)
 		if err != nil {
 			return nil, fmt.Errorf("find statement: %w", err)
 		}
@@ -297,7 +303,7 @@ func (repository *CustomerStatements) Save(
 		return ports.StatementSaveOutcomeInvalid, fmt.Errorf(
 			"save statement: a new statement must carry the draft version of its publication intent")
 	}
-	linesJSON, adjustsJSON, err := marshalStatementLines(statement)
+	linesJSON, adjustsJSON, compensationsJSON, err := marshalStatementLines(statement)
 	if err != nil {
 		return ports.StatementSaveOutcomeInvalid, fmt.Errorf("save statement: %w", err)
 	}
@@ -315,9 +321,9 @@ func (repository *CustomerStatements) Save(
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO settlement_accounting.customer_statement
 			(tenant_id, statement_number, account_id, period_ref, currency,
-			 total_minor, content_digest, lines, adjustment_lines,
+			 total_minor, content_digest, lines, adjustment_lines, compensation_lines,
 			 published_at, void_basis, voided_at, recorded_at, draft_version)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		 ON CONFLICT DO NOTHING`,
 		record.Key.TenantID.String(),
 		record.Key.Number.String(),
@@ -328,6 +334,7 @@ func (repository *CustomerStatements) Save(
 		record.ContentDigest,
 		linesJSON,
 		adjustsJSON,
+		compensationsJSON,
 		statement.PublishedAt(),
 		voidBasis,
 		voidedAt,
@@ -380,18 +387,16 @@ func (repository *CustomerStatements) Replace(
 	return tag.RowsAffected() > 0, nil
 }
 
-func marshalStatementLines(statement domain.PublishedStatement) ([]byte, []byte, error) {
-	lines := statement.Lines()
-	lineRows := make([]statementLineRow, 0, len(lines))
-	for _, line := range lines {
+func marshalStatementLines(statement domain.PublishedStatement) (lines, adjustments, compensations []byte, err error) {
+	lineRows := make([]statementLineRow, 0, len(statement.Lines()))
+	for _, line := range statement.Lines() {
 		lineRows = append(lineRows, statementLineRow{
 			Charge:      line.Charge.String(),
 			AmountMinor: line.AmountMinor,
 		})
 	}
-	adjustments := statement.AdjustmentLines()
-	adjustmentRows := make([]statementAdjustmentRow, 0, len(adjustments))
-	for _, adjustment := range adjustments {
+	adjustmentRows := make([]statementAdjustmentRow, 0, len(statement.AdjustmentLines()))
+	for _, adjustment := range statement.AdjustmentLines() {
 		direction := directionDebitRow
 		if adjustment.Direction == domain.AdjustmentCredit {
 			direction = directionCreditRow
@@ -404,15 +409,22 @@ func marshalStatementLines(statement domain.PublishedStatement) ([]byte, []byte,
 			OriginalStatement: adjustment.OriginalStatement.String(),
 		})
 	}
-	linesJSON, err := json.Marshal(lineRows)
-	if err != nil {
-		return nil, nil, err
+	compensationRows := make([]statementCompensationRow, 0, len(statement.CompensationLines()))
+	for _, line := range statement.CompensationLines() {
+		compensationRows = append(compensationRows, statementCompensationRow{
+			Compensation: line.Compensation.String(), Parcel: line.Parcel.String(), EntryMinor: line.EntryMinor,
+		})
 	}
-	adjustsJSON, err := json.Marshal(adjustmentRows)
-	if err != nil {
-		return nil, nil, err
+	if lines, err = json.Marshal(lineRows); err != nil {
+		return nil, nil, nil, err
 	}
-	return linesJSON, adjustsJSON, nil
+	if adjustments, err = json.Marshal(adjustmentRows); err != nil {
+		return nil, nil, nil, err
+	}
+	if compensations, err = json.Marshal(compensationRows); err != nil {
+		return nil, nil, nil, err
+	}
+	return lines, adjustments, compensations, nil
 }
 
 type statementColumns struct {
@@ -428,7 +440,7 @@ type statementColumns struct {
 func rebuildStatement(
 	key ports.StatementKey,
 	columns statementColumns,
-	linesJSON, adjustsJSON []byte,
+	linesJSON, adjustsJSON, compensationsJSON []byte,
 ) (domain.PublishedStatement, error) {
 	account, err := domain.NewSettlementAccountID(columns.account)
 	if err != nil {
@@ -488,15 +500,35 @@ func rebuildStatement(
 		adjustments = append(adjustments, line)
 	}
 
+	var compensationRows []statementCompensationRow
+	if err := json.Unmarshal(compensationsJSON, &compensationRows); err != nil {
+		return domain.PublishedStatement{}, err
+	}
+	compensations := make([]domain.StatementCompensationLine, 0, len(compensationRows))
+	for _, row := range compensationRows {
+		compensation, err := domain.NewClaimCompensationID(row.Compensation)
+		if err != nil {
+			return domain.PublishedStatement{}, err
+		}
+		parcel, err := domain.NewParcelReference(row.Parcel)
+		if err != nil {
+			return domain.PublishedStatement{}, err
+		}
+		compensations = append(compensations, domain.StatementCompensationLine{
+			Compensation: compensation, Parcel: parcel, EntryMinor: row.EntryMinor,
+		})
+	}
+
 	spec := domain.RehydratePublishedStatementSpec{
-		Number:      key.Number,
-		Account:     account,
-		Period:      period,
-		Currency:    currency,
-		Lines:       lines,
-		Adjustments: adjustments,
-		TotalMinor:  columns.totalMinor,
-		PublishedAt: columns.publishedAt,
+		Number:        key.Number,
+		Account:       account,
+		Period:        period,
+		Currency:      currency,
+		Lines:         lines,
+		Adjustments:   adjustments,
+		Compensations: compensations,
+		TotalMinor:    columns.totalMinor,
+		PublishedAt:   columns.publishedAt,
 	}
 	if columns.voidBasis != nil {
 		if spec.VoidBasis, err = domain.NewStatementVoidBasisReference(*columns.voidBasis); err != nil {

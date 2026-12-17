@@ -12,26 +12,6 @@ import (
 
 var claimFormedAt = time.Date(2026, 8, 12, 14, 0, 0, 0, time.UTC)
 
-func claimAmountSpec(t *testing.T, kind domain.CustomerClaimAmountKind) domain.CustomerClaimAmountSpec {
-	t.Helper()
-	spec := domain.CustomerClaimAmountSpec{
-		ID:             settlementValue(t, domain.NewCustomerClaimAmountID, "claim-amount-1"),
-		Kind:           kind,
-		ClaimItem:      settlementValue(t, domain.NewClaimItemReference, "claim-item-1"),
-		Responsibility: settlementValue(t, domain.NewResponsibilityConclusionReference, "responsibility/v1"),
-		RuleVersion:    settlementValue(t, domain.NewAmountRuleVersionReference, "amount-rule/v1"),
-		LegalEntity:    settlementValue(t, domain.NewLegalEntityReference, "legal-1"),
-		Currency:       settlementValue(t, domain.NewCurrencyCode, "USD"),
-		AmountMinor:    5000,
-		Period:         settlementValue(t, domain.NewBillingPeriodReference, "period-2026-09"),
-		FormedAt:       claimFormedAt,
-	}
-	if kind == domain.ClaimChargeRefund {
-		spec.OriginalCharge = settlementValue(t, domain.NewCustomerChargeID, "charge-1")
-	}
-	return spec
-}
-
 func formedReceivable(t *testing.T, amountMinor int64) domain.RecoveryReceivable {
 	t.Helper()
 	receivable, err := domain.FormRecoveryReceivable(domain.RecoveryReceivableSpec{
@@ -51,67 +31,6 @@ func formedReceivable(t *testing.T, amountMinor int64) domain.RecoveryReceivable
 	return receivable
 }
 
-// Covers: `AT-SA-144`「没有责任结论 → 不形成赔付或追偿金额」、`AT-SA-147`「保存采用
-// 规则版本」与 `AT-SA-153`「索赔费用退款与计价纠错分族」——赔付/退款二格各守完备性；
-// 类型上没有任何追偿或净额字段（分层，AT-SA-148）。
-func TestClaimAmountsFormOnlyFromResponsibilityConclusions(t *testing.T) {
-	amountType := reflect.TypeOf(domain.CustomerClaimAmount{})
-	for index := 0; index < amountType.NumField(); index++ {
-		name := strings.ToLower(amountType.Field(index).Name)
-		for _, forbidden := range []string{"recovery", "acknowledg", "net", "received"} {
-			if strings.Contains(name, forbidden) {
-				t.Fatalf("CustomerClaimAmount 携带 %q——赔付就能被追偿状态牵住或净额抵销", amountType.Field(index).Name)
-			}
-		}
-	}
-
-	compensation, err := domain.FormCustomerClaimAmount(claimAmountSpec(t, domain.CustomerCompensationPayable))
-	if err != nil {
-		t.Fatalf("form compensation: %v", err)
-	}
-	if _, present := compensation.OriginalCharge(); present {
-		t.Fatal("赔付义务凭空挂上了原费用——混进了费用调整族")
-	}
-
-	refund, err := domain.FormCustomerClaimAmount(claimAmountSpec(t, domain.ClaimChargeRefund))
-	if err != nil {
-		t.Fatalf("form refund: %v", err)
-	}
-	if _, present := refund.OriginalCharge(); !present {
-		t.Fatal("索赔退款丢了被贷记的原费用")
-	}
-
-	t.Run("without a responsibility conclusion nothing forms", func(t *testing.T) {
-		spec := claimAmountSpec(t, domain.CustomerCompensationPayable)
-		spec.Responsibility = domain.ResponsibilityConclusionReference{}
-		if _, err := domain.FormCustomerClaimAmount(spec); !errors.Is(err, domain.ErrInvalidClaimAmount) {
-			t.Fatalf("error = %v, want ErrInvalidClaimAmount（只有证据没有结论保持待判断）", err)
-		}
-	})
-
-	t.Run("a refund without its original charge is refused", func(t *testing.T) {
-		spec := claimAmountSpec(t, domain.ClaimChargeRefund)
-		spec.OriginalCharge = domain.CustomerChargeID{}
-		if _, err := domain.FormCustomerClaimAmount(spec); !errors.Is(err, domain.ErrInvalidClaimAmount) {
-			t.Fatalf("error = %v; 退款不知贷记哪笔费用", err)
-		}
-	})
-
-	t.Run("a compensation carrying a charge is refused", func(t *testing.T) {
-		spec := claimAmountSpec(t, domain.CustomerCompensationPayable)
-		spec.OriginalCharge = settlementValue(t, domain.NewCustomerChargeID, "charge-1")
-		if _, err := domain.FormCustomerClaimAmount(spec); !errors.Is(err, domain.ErrInvalidClaimAmount) {
-			t.Fatalf("error = %v; 赔付混成了费用调整", err)
-		}
-	})
-
-	t.Run("the claim amount kind set is closed", func(t *testing.T) {
-		if domain.CustomerClaimAmountKind(3).String() != "" {
-			t.Fatal("第三个客户金额取值带了标签——封闭集合被悄悄放开")
-		}
-	})
-}
-
 // Covers: `AT-SA-148`/`AT-SA-149`「客户赔付先行、应追偿独立形成，不等待对方认可或到账」
 // ——应追偿类型上没有已认可/已到账/已核销字段（分层结构防线）。
 func TestRecoveryReceivableIsIndependentOfAcknowledgement(t *testing.T) {
@@ -128,14 +47,6 @@ func TestRecoveryReceivableIsIndependentOfAcknowledgement(t *testing.T) {
 	receivable := formedReceivable(t, 10000)
 	if _, amount := receivable.Amount(); amount != 10000 {
 		t.Fatalf("amount = %d", amount)
-	}
-
-	compensation, err := domain.FormCustomerClaimAmount(claimAmountSpec(t, domain.CustomerCompensationPayable))
-	if err != nil {
-		t.Fatalf("form compensation alongside: %v（赔付不等追偿）", err)
-	}
-	if compensation.Responsibility() != receivable.Responsibility() {
-		t.Fatal("夹具应共用同一责任结论版本")
 	}
 }
 

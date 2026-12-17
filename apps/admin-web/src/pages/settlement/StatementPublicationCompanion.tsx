@@ -5,6 +5,7 @@ import { listSettlementCharges, registryConditions, type ApiResult, type Custome
 import { chargeParcelText } from './charge-confirmation-picker';
 import { formatMoney } from './money';
 import { feeItemLabel } from './ops-refs';
+import { UnbilledCompensations } from './UnbilledCompensations';
 import { publicationPatch, publishableChargesOf, type ReceivableAccount } from './statement-publication';
 
 // 发布对账单表单下面的那张勾选：已确认的客户费用一页一页读完（设页数上限），按表单上已选的账户与本期最后归属日筛出能进这张单的，
@@ -130,6 +131,7 @@ export function StatementPublicationCompanion({
           </p>
         </>
       )}
+      <UnbilledCompensations account={account} currency={currency} carried={values.carryUnbilledAdjustments === true} />
     </section>
   );
 }

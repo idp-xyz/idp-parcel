@@ -177,6 +177,7 @@ var declaredPartitionSubjects = map[string]string{
 	// —— settlement-accounting ——
 	"internal/settlementaccounting/adapters/postgres/advance_recovery_handoff.go":       partitionPerEnvelopePrefix + "键即信封 ID（回收与其调整各自认领）",
 	"internal/settlementaccounting/adapters/postgres/charge_confirmation_handoff.go":    partitionPerEnvelopePrefix + "键即信封 ID（费用确认一拍）",
+	"internal/settlementaccounting/adapters/postgres/claim_compensation_handoff.go":     partitionSubjectPrefix + "租户/索赔批次/索赔项（同一项的各次核定同区排队，键与信封 ID 同经指纹）",
 	"internal/settlementaccounting/adapters/postgres/claim_settlement_handoff.go":       partitionPerEnvelopePrefix + "键即信封 ID（索赔结算各拍各自认领）",
 	"internal/settlementaccounting/adapters/postgres/evaluation_request_handoff.go":     partitionSubjectPrefix + "租户/评价请求（首发一请求一封，/submitted 状态段只进 ID；/evaluation-request/ 段）",
 	"internal/settlementaccounting/adapters/postgres/external_funds_fact_handoff.go":    partitionSubjectPrefix + "租户/资金事实（更正版本与原版本同区排队，/funds-fact/ 段）",

@@ -127,23 +127,24 @@ func RehydrateAuditedPayable(spec RehydrateAuditedPayableSpec) (AuditedPayable, 
 // RehydratePublishedStatementSpec 是从行数据重建一份已发布对账单所需的全部字段。
 // VoidBasis 与 VoidedAt 以零值表示未作废——两者必须同在或同缺。
 type RehydratePublishedStatementSpec struct {
-	Number      StatementNumber
-	Account     SettlementAccountID
-	Period      BillingPeriodReference
-	Currency    CurrencyCode
-	Lines       []StatementLine
-	Adjustments []StatementAdjustmentLine
-	TotalMinor  int64
-	PublishedAt time.Time
-	VoidBasis   StatementVoidBasisReference
-	VoidedAt    time.Time
+	Number        StatementNumber
+	Account       SettlementAccountID
+	Period        BillingPeriodReference
+	Currency      CurrencyCode
+	Lines         []StatementLine
+	Adjustments   []StatementAdjustmentLine
+	Compensations []StatementCompensationLine
+	TotalMinor    int64
+	PublishedAt   time.Time
+	VoidBasis     StatementVoidBasisReference
+	VoidedAt      time.Time
 }
 
 // RehydratePublishedStatement 复验发布快照的三类不变量：
 //
-//   - 行完备：费用行与调整行至少有一样、费用不重复、金额恒正；调整行挂在单内费用上，或指名它那张原账单
+//   - 行完备：费用行、调整行与赔付行至少有一样、费用与赔付都不重复、费用与调整的金额恒正；调整行挂在单内费用上，或指名它那张原账单
 //     （费用出账之后才形成的调整由后面的单带上，那张单可以一笔费用都没有）——两样都不是的，是别人的数进了这个账户；
-//   - 勾稽（AT-SA-065 的读回半边）：总额必须等于行合计加借减贷——存进去时勾稽过的
+//   - 勾稽（AT-SA-065 的读回半边）：总额必须等于行合计加借减贷、再减赔付——存进去时勾稽过的
 //     数字读出来不平，说明这行被改写过；
 //   - 作废留痕（AT-SA-069）：依据与时刻同在或同缺，作废不早于发布；行与总额仍在
 //     ——留痕不是删内容。
@@ -153,7 +154,7 @@ func RehydratePublishedStatement(spec RehydratePublishedStatementSpec) (Publishe
 		!spec.Period.valid() ||
 		!spec.Currency.valid() ||
 		spec.PublishedAt.IsZero() ||
-		(len(spec.Lines) == 0 && len(spec.Adjustments) == 0) {
+		(len(spec.Lines) == 0 && len(spec.Adjustments) == 0 && len(spec.Compensations) == 0) {
 		return PublishedStatement{}, ErrInvalidRehydratedStatement
 	}
 
@@ -186,6 +187,15 @@ func RehydratePublishedStatement(spec RehydratePublishedStatementSpec) (Publishe
 			runningTotal -= adjustment.AmountMinor
 		}
 	}
+	compensated := make(map[ClaimCompensationID]struct{}, len(spec.Compensations))
+	for _, line := range spec.Compensations {
+		if _, duplicated := compensated[line.Compensation]; duplicated ||
+			!line.Compensation.valid() || !line.Parcel.valid() || line.EntryMinor == 0 {
+			return PublishedStatement{}, ErrInvalidRehydratedStatement
+		}
+		compensated[line.Compensation] = struct{}{}
+		runningTotal -= line.EntryMinor
+	}
 	if runningTotal != spec.TotalMinor {
 		return PublishedStatement{}, ErrStatementImbalance
 	}
@@ -199,14 +209,15 @@ func RehydratePublishedStatement(spec RehydratePublishedStatementSpec) (Publishe
 	}
 
 	statement := PublishedStatement{
-		number:      spec.Number,
-		account:     spec.Account,
-		period:      spec.Period,
-		currency:    spec.Currency,
-		lines:       append([]StatementLine(nil), spec.Lines...),
-		adjustments: append([]StatementAdjustmentLine(nil), spec.Adjustments...),
-		totalMinor:  spec.TotalMinor,
-		publishedAt: spec.PublishedAt.UTC(),
+		number:        spec.Number,
+		account:       spec.Account,
+		period:        spec.Period,
+		currency:      spec.Currency,
+		lines:         append([]StatementLine(nil), spec.Lines...),
+		adjustments:   append([]StatementAdjustmentLine(nil), spec.Adjustments...),
+		compensations: append([]StatementCompensationLine(nil), spec.Compensations...),
+		totalMinor:    spec.TotalMinor,
+		publishedAt:   spec.PublishedAt.UTC(),
 	}
 	if voided {
 		statement.voidBasis = spec.VoidBasis

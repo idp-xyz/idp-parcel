@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 // 不进整册装载（LoadForScope），理由见 ports.CustomerServiceRuleContentView。
 //
 // 判读纪律同六族声明表（declaration_publication.go）：**先读回既有正文再决定写不写**。正文横跨
-// 父子三表，逐行 DO NOTHING 会把半份新正文并进旧正文——冲突路径必须一行不写，否则「绝不覆盖」
+// 父子四表，逐行 DO NOTHING 会把半份新正文并进旧正文——冲突路径必须一行不写，否则「绝不覆盖」
 // 只对父行成立。
 
 // SaveCustomerServiceRule 登记一份客户服务规则版本的正文。撞键不覆盖：同内容是重放，异内容
@@ -37,7 +38,7 @@ func (repository *CommercialPublications) SaveCustomerServiceRule(
 
 	product, contract := customerServiceRuleApplicabilityColumns(rule.Applicability())
 	incoming := customerServiceRuleItemsOf(rule)
-	if (product == nil && contract == nil) || len(incoming.deadlines)+len(incoming.materials) == 0 {
+	if (product == nil && contract == nil) || len(incoming.deadlines)+len(incoming.materials)+len(incoming.compensations) == 0 {
 		// 零值规则过不了 NewCustomerServiceRuleVersion，走到这里只可能是绕开构造门的零值。拦在
 		// INSERT 前，否则 CHECK 会以一条技术错误报出一件领域上早该拒绝的事。
 		return ports.CustomerServiceRuleSaveOutcomeInvalid,
@@ -103,6 +104,20 @@ func (repository *CommercialPublications) SaveCustomerServiceRule(
 			}
 		}
 	}
+	for _, compensation := range rule.ClaimCompensations() {
+		claimKind, columns := claimCompensationColumnsOf(compensation)
+		if _, err := executor.Exec(ctx,
+			`INSERT INTO party_commercial.customer_service_rule_claim_compensation
+				(tenant_id, object_kind, object_id, version_label, claim_kind_ref, basis, ratio_basis_points,
+				 currency, deductible_minor, parcel_cap_minor, kilogram_cap_minor, freight_refund_basis_points)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''), $9, $10, $11, $12)`,
+			tenant, kind, objectID, label, claimKind,
+			columns.Basis, columns.RatioBasisPoints, columns.Currency, columns.DeductibleMinor,
+			columns.ParcelCapMinor, columns.KilogramCapMinor, columns.FreightRefundBasisPoints,
+		); err != nil {
+			return ports.CustomerServiceRuleSaveOutcomeInvalid, fmt.Errorf("save customer service rule: %w", err)
+		}
+	}
 	return ports.CustomerServiceRuleSaved, nil
 }
 
@@ -160,11 +175,144 @@ func claimDeadlineClaimKindColumn(deadline domain.ClaimDeadlineRule) string {
 	return claimKind.String()
 }
 
-// customerServiceRuleItems 是两项正文按键归档后的比对形：期限按「种类 + 索赔类型」，材料按「类型 + 条目」逐条。
+// customerServiceRuleItems 是三项正文按键归档后的比对形：期限按「种类 + 索赔类型」，材料按「类型 + 条目」逐条，赔付按索赔类型。
 // 比对按映射/集合进行，声明顺序不构成不同的内容。
 type customerServiceRuleItems struct {
 	deadlines map[scannedClaimDeadlineKey]scannedClaimDeadline
 	materials map[string]bool
+	// compensations 的键是索赔类型引用，空串即管全部类型的那一行。
+	compensations map[string]claimCompensationColumns
+}
+
+// claimCompensationColumns 是赔付规则子表除索赔类型外的列，也是两个读口 json 聚合出来的那一行；没有上限与免赔时金额是零、币种是
+// 空串（库里存 NULL）。
+type claimCompensationColumns struct {
+	Basis                    string `json:"basis"`
+	RatioBasisPoints         int64  `json:"ratioBasisPoints"`
+	Currency                 string `json:"currency"`
+	DeductibleMinor          int64  `json:"deductibleMinor"`
+	ParcelCapMinor           int64  `json:"parcelCapMinor"`
+	KilogramCapMinor         int64  `json:"kilogramCapMinor"`
+	FreightRefundBasisPoints int64  `json:"freightRefundBasisPoints"`
+}
+
+func claimCompensationColumnsOf(rule domain.ClaimCompensationRule) (string, claimCompensationColumns) {
+	claimKind, _ := rule.ClaimKind()
+	terms := rule.Terms()
+	return claimKind.String(), claimCompensationColumns{
+		Basis:                    terms.Basis.String(),
+		RatioBasisPoints:         terms.RatioBasisPoints,
+		Currency:                 terms.Currency.String(),
+		DeductibleMinor:          terms.DeductibleMinor,
+		ParcelCapMinor:           terms.ParcelCapMinor,
+		KilogramCapMinor:         terms.KilogramCapMinor,
+		FreightRefundBasisPoints: terms.FreightRefundBasisPoints,
+	}
+}
+
+// claimCompensationDocument 是 json 聚合出来的一行赔付规则。
+type claimCompensationDocument struct {
+	ClaimKind string `json:"claimKind"`
+	claimCompensationColumns
+}
+
+// claimCompensationJSON 是一行赔付规则的 json 聚合表达式，正文读口与目录读口共用。
+const claimCompensationJSON = `COALESCE(
+		                    json_agg(
+		                        json_build_object(
+		                            'claimKind',                compensation.claim_kind_ref,
+		                            'basis',                    compensation.basis,
+		                            'ratioBasisPoints',         compensation.ratio_basis_points,
+		                            'currency',                 COALESCE(compensation.currency, ''),
+		                            'deductibleMinor',          compensation.deductible_minor,
+		                            'parcelCapMinor',           compensation.parcel_cap_minor,
+		                            'kilogramCapMinor',         compensation.kilogram_cap_minor,
+		                            'freightRefundBasisPoints', compensation.freight_refund_basis_points
+		                        )
+		                        ORDER BY compensation.claim_kind_ref
+		                    ),
+		                    '[]'::json
+		                )`
+
+// rule 把一行列值折回领域构造门；立不住说明库与领域已经分叉，报错不吸收。
+func (document claimCompensationDocument) rule() (domain.ClaimCompensationRule, error) {
+	basis, known := domain.ClaimCompensationBasisNamed(document.Basis)
+	if !known {
+		return domain.ClaimCompensationRule{}, fmt.Errorf("unknown claim compensation basis %q", document.Basis)
+	}
+	terms := domain.ClaimCompensationTerms{
+		Basis:                    basis,
+		RatioBasisPoints:         document.RatioBasisPoints,
+		DeductibleMinor:          document.DeductibleMinor,
+		ParcelCapMinor:           document.ParcelCapMinor,
+		KilogramCapMinor:         document.KilogramCapMinor,
+		FreightRefundBasisPoints: document.FreightRefundBasisPoints,
+	}
+	if document.Currency != "" {
+		currency, err := domain.NewCurrencyCode(document.Currency)
+		if err != nil {
+			return domain.ClaimCompensationRule{}, err
+		}
+		terms.Currency = currency
+	}
+	rule, err := domain.NewClaimCompensationRule(terms)
+	if err != nil || document.ClaimKind == "" {
+		return rule, err
+	}
+	claimKind, err := domain.NewClaimKindReference(document.ClaimKind)
+	if err != nil {
+		return domain.ClaimCompensationRule{}, err
+	}
+	return rule.ForClaimKind(claimKind)
+}
+
+func claimCompensationDocumentsFromJSON(raw []byte) ([]claimCompensationDocument, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var documents []claimCompensationDocument
+	if err := json.Unmarshal(raw, &documents); err != nil {
+		return nil, fmt.Errorf("claim compensations are not this adapter's shape: %w", err)
+	}
+	return documents, nil
+}
+
+func claimCompensationsFromJSON(raw []byte) ([]domain.ClaimCompensationRule, error) {
+	documents, err := claimCompensationDocumentsFromJSON(raw)
+	if err != nil {
+		return nil, err
+	}
+	rules := make([]domain.ClaimCompensationRule, 0, len(documents))
+	for _, document := range documents {
+		rule, err := document.rule()
+		if err != nil {
+			return nil, err
+		}
+		rules = append(rules, rule)
+	}
+	return rules, nil
+}
+
+// claimCompensationRowsFromJSON 只转写，判据同 claimDeadlineRowsFromJSON。
+func claimCompensationRowsFromJSON(raw []byte) ([]ports.ClaimCompensationRow, error) {
+	documents, err := claimCompensationDocumentsFromJSON(raw)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]ports.ClaimCompensationRow, 0, len(documents))
+	for _, document := range documents {
+		rows = append(rows, ports.ClaimCompensationRow{
+			ClaimKind:                document.ClaimKind,
+			Basis:                    document.Basis,
+			RatioBasisPoints:         document.RatioBasisPoints,
+			Currency:                 document.Currency,
+			DeductibleMinor:          document.DeductibleMinor,
+			ParcelCapMinor:           document.ParcelCapMinor,
+			KilogramCapMinor:         document.KilogramCapMinor,
+			FreightRefundBasisPoints: document.FreightRefundBasisPoints,
+		})
+	}
+	return rows, nil
 }
 
 type scannedClaimDeadlineKey struct {
@@ -179,7 +327,8 @@ type scannedClaimDeadline struct {
 }
 
 func (items customerServiceRuleItems) equal(other customerServiceRuleItems) bool {
-	if len(items.deadlines) != len(other.deadlines) || len(items.materials) != len(other.materials) {
+	if len(items.deadlines) != len(other.deadlines) || len(items.materials) != len(other.materials) ||
+		!maps.Equal(items.compensations, other.compensations) {
 		return false
 	}
 	for key, deadline := range items.deadlines {
@@ -197,8 +346,9 @@ func (items customerServiceRuleItems) equal(other customerServiceRuleItems) bool
 
 func customerServiceRuleItemsOf(rule domain.CustomerServiceRuleVersion) customerServiceRuleItems {
 	items := customerServiceRuleItems{
-		deadlines: make(map[scannedClaimDeadlineKey]scannedClaimDeadline),
-		materials: make(map[string]bool),
+		deadlines:     make(map[scannedClaimDeadlineKey]scannedClaimDeadline),
+		materials:     make(map[string]bool),
+		compensations: make(map[string]claimCompensationColumns),
 	}
 	for _, deadline := range rule.ClaimDeadlines() {
 		key := scannedClaimDeadlineKey{kind: deadline.Kind().String(), claimKind: claimDeadlineClaimKindColumn(deadline)}
@@ -212,6 +362,10 @@ func customerServiceRuleItemsOf(rule domain.CustomerServiceRuleVersion) customer
 		for _, material := range materials.Materials() {
 			items.materials[materials.ClaimKind().String()+"\x1f"+material.String()] = true
 		}
+	}
+	for _, compensation := range rule.ClaimCompensations() {
+		claimKind, columns := claimCompensationColumnsOf(compensation)
+		items.compensations[claimKind] = columns
 	}
 	return items
 }
@@ -247,8 +401,9 @@ func scanCustomerServiceRuleItems(
 	tenant string, kind uint8, objectID, label string,
 ) (customerServiceRuleItems, error) {
 	items := customerServiceRuleItems{
-		deadlines: make(map[scannedClaimDeadlineKey]scannedClaimDeadline),
-		materials: make(map[string]bool),
+		deadlines:     make(map[scannedClaimDeadlineKey]scannedClaimDeadline),
+		materials:     make(map[string]bool),
+		compensations: make(map[string]claimCompensationColumns),
 	}
 	rows, err := executor.Query(ctx,
 		`SELECT deadline_kind, claim_kind_ref, start_event_ref, duration_days, calendar_ref
@@ -276,7 +431,25 @@ func scanCustomerServiceRuleItems(
 		   FROM party_commercial.customer_service_rule_minimum_material
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
 		tenant, kind, objectID, label)
-	return items, err
+	if err != nil {
+		return items, err
+	}
+	var compensationsJSON []byte
+	if err := executor.QueryRow(ctx,
+		`SELECT `+claimCompensationJSON+`
+		   FROM party_commercial.customer_service_rule_claim_compensation AS compensation
+		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4`,
+		tenant, kind, objectID, label).Scan(&compensationsJSON); err != nil {
+		return items, err
+	}
+	documents, err := claimCompensationDocumentsFromJSON(compensationsJSON)
+	if err != nil {
+		return items, err
+	}
+	for _, document := range documents {
+		items.compensations[document.ClaimKind] = document.claimCompensationColumns
+	}
+	return items, nil
 }
 
 // CustomerServiceRuleContents 实现 ports.CustomerServiceRuleContentView：按已唯一选出的客户服务
@@ -300,7 +473,7 @@ var _ ports.CustomerServiceRuleContentView = (*CustomerServiceRuleContents)(nil)
 // LoadCustomerServiceRule 取回客户服务规则正文。
 //
 // found=false = 正文未登记（无父行）。显式租户与版本必须同一身份，否则 error 且不交内容
-// （ADR-0003/0040，租户是身份不是过滤器）。父行与两张子表由一条语句取回：ReadExecutor 不保证
+// （ADR-0003/0040，租户是身份不是过滤器）。父行与三张子表由一条语句取回：ReadExecutor 不保证
 // 多条语句同一快照，分几次会拼出从未同时存在的父子状态。读回的正文过 NewCustomerServiceRuleVersion
 // 重建——有父无子在那里被拒，上抛不折成未登记；再过 ConsistentCustomerServiceRuleApplicability
 // 核壳与正文所挂对象一致（ADR-0104 Decision 四），分歧是坏数据不是「没配规则」。
@@ -323,7 +496,7 @@ func (repository *CustomerServiceRuleContents) LoadCustomerServiceRule(
 	}
 
 	var row scannedCustomerServiceRule
-	var deadlinesJSON, materialsJSON []byte
+	var deadlinesJSON, materialsJSON, compensationsJSON []byte
 	err = querier.QueryRow(ctx,
 		`SELECT parent.service_product_id, parent.customer_contract_id,
 		        parent.responsible_party_id, parent.scope_ref,
@@ -359,7 +532,13 @@ func (repository *CustomerServiceRuleContents) LoadCustomerServiceRule(
 		          WHERE material.tenant_id     = parent.tenant_id
 		            AND material.object_kind   = parent.object_kind
 		            AND material.object_id     = parent.object_id
-		            AND material.version_label = parent.version_label)
+		            AND material.version_label = parent.version_label),
+		        (SELECT `+claimCompensationJSON+`
+		           FROM party_commercial.customer_service_rule_claim_compensation AS compensation
+		          WHERE compensation.tenant_id     = parent.tenant_id
+		            AND compensation.object_kind   = parent.object_kind
+		            AND compensation.object_id     = parent.object_id
+		            AND compensation.version_label = parent.version_label)
 		   FROM party_commercial.customer_service_rule AS parent
 		  WHERE parent.tenant_id     = $1
 		    AND parent.object_kind   = $2
@@ -369,7 +548,7 @@ func (repository *CustomerServiceRuleContents) LoadCustomerServiceRule(
 		uint8(domain.CustomerServiceRuleObject),
 		rule.ObjectID().String(),
 		rule.Version().String(),
-	).Scan(&row.product, &row.contract, &row.responsible, &row.scope, &deadlinesJSON, &materialsJSON)
+	).Scan(&row.product, &row.contract, &row.responsible, &row.scope, &deadlinesJSON, &materialsJSON, &compensationsJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -377,7 +556,7 @@ func (repository *CustomerServiceRuleContents) LoadCustomerServiceRule(
 		return none, false, fmt.Errorf("load customer service rule: %w", err)
 	}
 
-	content, err := customerServiceRuleFrom(rule, row, deadlinesJSON, materialsJSON)
+	content, err := customerServiceRuleFrom(rule, row, deadlinesJSON, materialsJSON, compensationsJSON)
 	if err != nil {
 		return none, false, fmt.Errorf("load customer service rule: %w", err)
 	}
@@ -387,7 +566,7 @@ func (repository *CustomerServiceRuleContents) LoadCustomerServiceRule(
 func customerServiceRuleFrom(
 	version domain.CommercialVersion,
 	row scannedCustomerServiceRule,
-	deadlinesJSON, materialsJSON []byte,
+	deadlinesJSON, materialsJSON, compensationsJSON []byte,
 ) (domain.CustomerServiceRuleVersion, error) {
 	none := domain.CustomerServiceRuleVersion{}
 	applicability, err := customerServiceRuleApplicabilityFrom(row.product, row.contract)
@@ -413,7 +592,11 @@ func customerServiceRuleFrom(
 	if err != nil {
 		return none, err
 	}
-	return domain.NewCustomerServiceRuleVersion(version, applicability, responsible, scope, deadlines, materials)
+	compensations, err := claimCompensationsFromJSON(compensationsJSON)
+	if err != nil {
+		return none, err
+	}
+	return domain.NewCustomerServiceRuleVersion(version, applicability, responsible, scope, deadlines, materials, compensations...)
 }
 
 type claimDeadlineDocument struct {
@@ -521,9 +704,9 @@ func minimumMaterialsFromJSON(raw []byte) ([]domain.MinimumMaterialsRule, error)
 //
 // 装载方向与 ListAuthorizationRules 同派：版本侧驱动，正文左连接——壳可先入册、正文随发布登记，
 // 只列正文行会让未登正文的已发布规则版本从目录上消失，而那个状态正是 visibility-exception 点读答
-// 未登记的状态，目录必须让它可见。两张子表各由一个子查询聚成 json 数组，与父行同一条语句取回。
+// 未登记的状态，目录必须让它可见。三张子表各由一个子查询聚成 json 数组，与父行同一条语句取回。
 //
-// 目录不重建领域对象、不形成判断：有父行而两张子表都空是坏数据（领域要求至少一项），拦它归内容
+// 目录不重建领域对象、不形成判断：有父行而三张子表都空是坏数据（领域要求至少一项），拦它归内容
 // 读口 LoadCustomerServiceRule；这里照 ListAcceptanceRulePackages 的先例如实交回空集合。
 //
 // 正文的范围与登记时刻改名导出，版本壳上已有同名的 scope_ref。
@@ -568,6 +751,12 @@ var customerServiceRuleListed = `WITH listed AS (
                    AND material.object_kind   = version.object_kind
                    AND material.object_id     = version.object_id
                    AND material.version_label = version.version_label) AS minimum_materials,
+               (SELECT ` + claimCompensationJSON + `
+                  FROM party_commercial.customer_service_rule_claim_compensation AS compensation
+                 WHERE compensation.tenant_id     = version.tenant_id
+                   AND compensation.object_kind   = version.object_kind
+                   AND compensation.object_id     = version.object_id
+                   AND compensation.version_label = version.version_label) AS claim_compensations,
                ` + versionStatusCode + ` AS status_code
           FROM party_commercial.commercial_version AS version
           LEFT JOIN party_commercial.customer_service_rule AS content
@@ -586,7 +775,7 @@ var customerServiceRuleRead = catalogueRead[ports.CustomerServiceRuleRow]{
 		"service_product_id", "customer_contract_id", "responsible_party_id", "rule_scope_ref")),
 	listed: customerServiceRuleListed,
 	selection: versionShellSelection + `, service_product_id, customer_contract_id,
-		        responsible_party_id, rule_scope_ref, rule_registered_at, claim_deadlines, minimum_materials`,
+		        responsible_party_id, rule_scope_ref, rule_registered_at, claim_deadlines, minimum_materials, claim_compensations`,
 	scan: scanCustomerServiceRule,
 	position: func(row ports.CustomerServiceRuleRow, sortField string) cataloguepage.Position {
 		return versionShellPosition(sortField, row.ObjectID, row.VersionLabel, row.PublishedAt)
@@ -598,13 +787,13 @@ func scanCustomerServiceRule(rows pgx.Rows) (ports.CustomerServiceRuleRow, error
 	var status int16
 	var endsAt, registeredAt *time.Time
 	var product, contract, responsible, ruleScope *string
-	var deadlinesJSON, materialsJSON []byte
+	var deadlinesJSON, materialsJSON, compensationsJSON []byte
 	var closure catalogueClosureScan
 	targets := append([]any{
 		&row.ObjectID, &row.VersionLabel, &row.Scope, &status,
 		&row.EffectiveStartsAt, &endsAt, &row.PublishedAt}, closure.targets()...)
 	targets = append(targets, &product, &contract, &responsible, &ruleScope, &registeredAt,
-		&deadlinesJSON, &materialsJSON)
+		&deadlinesJSON, &materialsJSON, &compensationsJSON)
 	if err := rows.Scan(targets...); err != nil {
 		return row, err
 	}
@@ -636,6 +825,9 @@ func scanCustomerServiceRule(rows pgx.Rows) (ports.CustomerServiceRuleRow, error
 		return row, err
 	}
 	if row.MinimumMaterials, err = minimumMaterialsRowsFromJSON(materialsJSON); err != nil {
+		return row, err
+	}
+	if row.Compensations, err = claimCompensationRowsFromJSON(compensationsJSON); err != nil {
 		return row, err
 	}
 	return row, nil

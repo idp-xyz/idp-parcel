@@ -12,8 +12,8 @@ import (
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
-// ClaimSettlementTargets 实现 ports.ClaimSettlementTargets：资金映射与核销指向的两格金额本体。只读不写——那两本册
-// 由 UC-SA-007 唯一形成，映射与核销改的是核销状态与未分配余额，不碰金额行。
+// ClaimSettlementTargets 实现 ports.ClaimSettlementTargets：资金映射与核销指向的两格金额本体。只读不写——映射与核销改的是
+// 核销状态与未分配余额，不碰金额行。
 type ClaimSettlementTargets struct {
 	db *bentopg.DB
 }
@@ -27,15 +27,18 @@ func NewClaimSettlementTargets(db *bentopg.DB) (*ClaimSettlementTargets, error) 
 
 var _ ports.ClaimSettlementTargets = (*ClaimSettlementTargets)(nil)
 
-// claimTargetRowQuery 交回读那一条金额本体的语句：客户赔付取赔付金额，追偿认可取认可金额——应追偿金额不是这一格的
-// 目标（domain.TargetRecoveryAcknowledgement 头注）。键都带租户：他租户的行与不存在同样读不到。
+// claimTargetRowQuery 交回读那一条金额本体的语句：客户赔付取一次核定里要付出去的那一笔（另付的、没被改定取代的；记进对账单
+// 的随对账单结，不单独付款），追偿认可取认可金额——应追偿金额不是这一格的目标（domain.TargetRecoveryAcknowledgement 头注）。
+// 键都带租户：他租户的行与不存在同样读不到。
 func claimTargetRowQuery(kind domain.SettlementTargetKind) (string, error) {
 	switch kind {
 	case domain.TargetCustomerCompensation:
-		return `SELECT currency, amount_minor
-		          FROM settlement_accounting.customer_claim_amount
+		return `SELECT currency, entry_minor
+		          FROM settlement_accounting.claim_compensation
 		         WHERE tenant_id = $1
-		           AND amount_id = $2`, nil
+		           AND compensation_id = $2
+		           AND method = 'PAYOUT'
+		           AND superseded_at IS NULL`, nil
 	case domain.TargetRecoveryAcknowledgement:
 		return `SELECT currency, acknowledged_minor
 		          FROM settlement_accounting.recovery_acknowledgement
@@ -46,6 +49,7 @@ func claimTargetRowQuery(kind domain.SettlementTargetKind) (string, error) {
 	}
 }
 
+// FindClaimTarget 以共享锁读那一行：映射落下之前，改定赔付的人不能把这一笔取代掉——取代之后钱就付给了一笔已经不算数的赔付。
 func (repository *ClaimSettlementTargets) FindClaimTarget(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -55,13 +59,13 @@ func (repository *ClaimSettlementTargets) FindClaimTarget(
 	if err != nil {
 		return false, fmt.Errorf("find claim target: %w", err)
 	}
-	querier, err := repository.db.ReadExecutor(ctx)
+	querier, err := repository.db.RequireExecutor(ctx)
 	if err != nil {
 		return false, fmt.Errorf("find claim target: %w", err)
 	}
 	var currency string
 	var amount int64
-	err = querier.QueryRow(ctx, query, tenant.String(), key.Target.String()).Scan(&currency, &amount)
+	err = querier.QueryRow(ctx, query+` FOR SHARE`, tenant.String(), key.Target.String()).Scan(&currency, &amount)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

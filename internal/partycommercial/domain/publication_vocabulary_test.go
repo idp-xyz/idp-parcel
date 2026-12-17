@@ -243,19 +243,29 @@ func TestAuthorizationRuleVocabularyMatchesItsConstructorGate(t *testing.T) {
 }
 
 // Covers: 票 18「期限种类的封闭集由服务端词表读口供下拉」——键名照批文 claimDeadlines[].kind，码与 NewClaimDeadlineRule 同词、
-// 按 visibility-exception CONTEXT 三种期限的声明顺序；起算事件、日历、索赔类型与材料是开放引用，不成集合。
+// 按 visibility-exception CONTEXT 三种期限的声明顺序；按什么价值赔的码与 NewClaimCompensationRule 同词。起算事件、日历、索赔类型与
+// 材料是开放引用，不成集合。
 func TestCustomerServiceRuleVocabularyMatchesItsConstructorGate(t *testing.T) {
 	startEvent := commercialValue(t, domain.NewDeadlineStartEventReference, "event-delivered")
 	calendar := commercialValue(t, domain.NewBusinessCalendarReference, "calendar-cn")
 
 	sets := vocabularyOf(t, domain.CustomerServiceRuleObject)
 	assertSetsMatchGates(t, sets,
-		[]string{"kind"},
+		[]string{"kind", "basis"},
 		map[string][]string{
 			"kind": codesAccepted(func(raw uint8) bool {
 				_, err := domain.NewClaimDeadlineRule(domain.ClaimDeadlineKind(raw), startEvent, 30, calendar)
 				return err == nil
 			}, func(raw uint8) string { return domain.ClaimDeadlineKind(raw).String() }),
+			"basis": codesAccepted(func(raw uint8) bool {
+				basis := domain.ClaimCompensationBasis(raw)
+				terms := domain.ClaimCompensationTerms{Basis: basis, RatioBasisPoints: 10_000}
+				if basis == domain.CompensateNoGoodsValue {
+					terms.RatioBasisPoints = 0
+				}
+				_, err := domain.NewClaimCompensationRule(terms)
+				return err == nil
+			}, func(raw uint8) string { return domain.ClaimCompensationBasis(raw).String() }),
 		})
 	if got := strings.Join(sets[0].Codes, ","); got != "FIRST_CLAIM,MATERIAL_SUPPLEMENT,CONCLUSION_REVIEW" {
 		t.Fatalf("kind = %q", got)

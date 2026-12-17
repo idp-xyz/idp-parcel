@@ -67,6 +67,7 @@ function statementTechnicalRows(row: CustomerStatementRecord) {
     { label: '账期', value: row.period },
     { label: '费用行数', value: String(row.lineCount) },
     { label: '调整行数', value: String(row.adjustmentCount) },
+    { label: '赔付行数', value: String(row.compensationCount) },
     {
       label: '异议',
       value:
@@ -102,7 +103,12 @@ function customerStatementColumns(accountOwners: Map<string, string>, names: Par
       align: 'right',
       className: 'font-mono type-body leading-4 tabular-nums',
       // 总额照实转写不由行数派生：总额严格等于所含明细之和是写口的不变量，读侧重算一遍只会在两处各说一套。
-      render: (row) => formatMoney(row.totalAmount, row.currency),
+      render: (row) => (
+        <>
+          {formatMoney(row.totalAmount, row.currency)}
+          {row.compensationCount > 0 ? <span className="block type-caption text-idpxyz-textMuted">已减赔付 {row.compensationCount} 笔</span> : null}
+        </>
+      ),
     },
     {
       id: 'doc-state',

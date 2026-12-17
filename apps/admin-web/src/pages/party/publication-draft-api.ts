@@ -316,12 +316,12 @@ export interface PreAcceptanceControlItemPayload {
 }
 
 /**
- * 客户服务规则册正文（Go `CustomerServiceRuleBodyPayload`，票 admin-write-faces/18）：父行三格加两张子表（0023，
+ * 客户服务规则册正文（Go `CustomerServiceRuleBodyPayload`，票 admin-write-faces/18）：父行三格加三张子表（0023，
  * ADR-0104 Decision 二），键名镜像受控批文 customerServiceRuleBody。适用对象 `serviceProduct` / `customerContract`
  * 两键**恰一在场**由服务端判成 `customerServiceRule.applicability` 一格问题——两键都空或都填照样送上去，表单不替操作者
- * 挑一个。`claimDeadlines[].kind` 是本正文唯一的封闭集，码由词表读口供（fetchPublicationVocabulary('CUSTOMER_SERVICE_RULE')
- * 的 `kind` 一集），表单不内置枚举；起算事件、日历、索赔类型与材料都是开放引用（解释权在 visibility-exception），只查非空。
- * 两项合起来至少一行、每一种期限与每一种索赔类型至多一行是跨行的门，由服务端在预览上答成成因，不在这里判。
+ * 挑一个。`claimDeadlines[].kind` 与 `claimCompensations[].basis` 是封闭集，码由词表读口供（fetchPublicationVocabulary('CUSTOMER_SERVICE_RULE')
+ * 的 `kind`、`basis` 两集），表单不内置枚举；起算事件、日历、索赔类型与材料都是开放引用（解释权在 visibility-exception），只查非空。
+ * 几张表合起来至少一行、每一种期限与每一种索赔类型至多一行是跨行的门，由服务端在预览上答成成因，不在这里判。
  */
 export interface CustomerServiceRuleBodyPayload {
   serviceProduct?: string;
@@ -330,6 +330,23 @@ export interface CustomerServiceRuleBodyPayload {
   scope: string;
   claimDeadlines: ClaimDeadlineRulePayload[];
   minimumMaterials: MinimumMaterialsRulePayload[];
+  /** 没有赔付规则时不送：早先发布的版本没有这一键，送空数组会让同一份内容算出另一个摘要。 */
+  claimCompensations?: ClaimCompensationRulePayload[];
+}
+
+/**
+ * 一行赔付规则（Go `ClaimCompensationRulePayload`）：一种索赔类型（不送即管全部类型）认定责任之后按什么价值、赔多少。比例是万分比，
+ * 金额是 `currency` 的最小单位；没填的格不送，缺不缺由服务端按格答。
+ */
+export interface ClaimCompensationRulePayload {
+  claimKind?: string;
+  basis: string;
+  ratioBasisPoints?: number;
+  currency?: string;
+  deductibleMinor?: number;
+  parcelCapMinor?: number;
+  kilogramCapMinor?: number;
+  freightRefundBasisPoints?: number;
 }
 
 /**

@@ -112,6 +112,10 @@ test('各问题码的话术', () => {
   equal(text('DEADLINE_START_EVENT_NOT_OFFERED', { value: 'SYN-EVENT' }), '系统不认识这个起算事件，算不出截止日；请从候选里重选');
   equal(text('DEADLINE_CALENDAR_NOT_COMPUTABLE', { value: 'SYN-CALENDAR' }), '系统按这份日历算不出截止日；请选一个时区');
   equal(text('DEADLINE_CLAIM_KIND_NOT_ALLOWED', { value: 'LOSS' }), '只有首次索赔期限能按索赔类型单列，这一种期限请留成全部类型');
+  equal(text('SHARE_OUT_OF_RANGE', { value: '0' }), '必须大于 0、不超过 100；退运费可以留空，即不退');
+  equal(text('AMOUNT_NEGATIVE', { value: '-1' }), '金额不能是负数');
+  equal(text('AMOUNT_CURRENCY_MISMATCH'), '写了免赔或上限就要选币种；一项都没写时不要选币种');
+  equal(text('GOODS_TERMS_WITHOUT_BASIS'), '选了不赔货值，就不能再写赔付比例、免赔或上限');
 });
 
 // Covers: AT-PC-070——没有码、兜底的 INVALID、前端不认得的新码都退回原话，再按原话的形状译；不会因为码不认得而吞掉问题。

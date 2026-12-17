@@ -13,7 +13,6 @@ import (
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	adapter "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
-	"go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/ports"
 )
 
@@ -38,52 +37,52 @@ func newClaimSettlementHandoffFixture(t *testing.T) (*adapter.OutboxClaimSettlem
 	return handoff, db, pool
 }
 
-func claimAmountHandoffIntent(t *testing.T, id string) ports.ClaimSettlementIntent {
+func receivableHandoffIntent(t *testing.T, id string) ports.ClaimSettlementIntent {
 	t.Helper()
 	return ports.ClaimSettlementIntent{
-		ClaimAmount: formedClaimAmountRecord(t, "tenant-a", id, domain.CustomerCompensationPayable),
+		Receivable: formedReceivableRecord(t, "tenant-a", id),
 	}
 }
 
-// TestClaimSettlementFollowsTheTransactionalTemplate 证索赔金额意图复现样板四条：
-// 首发一行、回滚无痕、重发同一份、无事务拒。信封 ID 由索赔金额幂等键认领。
+// TestClaimSettlementFollowsTheTransactionalTemplate 证应追偿意图复现样板四条：
+// 首发一行、回滚无痕、重发同一份、无事务拒。信封 ID 由应追偿的幂等键认领。
 func TestClaimSettlementFollowsTheTransactionalTemplate(t *testing.T) {
 	handoff, db, pool := newClaimSettlementHandoffFixture(t)
 	ctx := t.Context()
 	transactor := db.Transactor()
 
 	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
-		return handoff.HandOffClaimSettlement(txCtx, claimAmountHandoffIntent(t, "amount-1"))
+		return handoff.HandOffClaimSettlement(txCtx, receivableHandoffIntent(t, "receivable-1"))
 	}); err != nil {
 		t.Fatalf("首发：%v", err)
 	}
-	if count := countSAIntents(t, pool, saID("claim-settlement", "tenant-a/claim-amount/amount-1")); count != 1 {
-		t.Fatalf("amount-1 行数 = %d, want 1", count)
+	if count := countSAIntents(t, pool, saID("claim-settlement", "tenant-a/receivable/receivable-1")); count != 1 {
+		t.Fatalf("receivable-1 行数 = %d, want 1", count)
 	}
 
 	rollback := errors.New("回滚")
 	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
-		if err := handoff.HandOffClaimSettlement(txCtx, claimAmountHandoffIntent(t, "amount-2")); err != nil {
+		if err := handoff.HandOffClaimSettlement(txCtx, receivableHandoffIntent(t, "receivable-2")); err != nil {
 			return err
 		}
 		return rollback
 	}); !errors.Is(err, rollback) {
 		t.Fatalf("事务应以回滚错误结束，实得：%v", err)
 	}
-	if count := countSAIntents(t, pool, saID("claim-settlement", "tenant-a/claim-amount/amount-2")); count != 0 {
-		t.Fatalf("回滚后 amount-2 行数 = %d, want 0", count)
+	if count := countSAIntents(t, pool, saID("claim-settlement", "tenant-a/receivable/receivable-2")); count != 0 {
+		t.Fatalf("回滚后 receivable-2 行数 = %d, want 0", count)
 	}
 
 	if err := transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
-		return handoff.HandOffClaimSettlement(txCtx, claimAmountHandoffIntent(t, "amount-1"))
+		return handoff.HandOffClaimSettlement(txCtx, receivableHandoffIntent(t, "receivable-1"))
 	}); err != nil {
 		t.Fatalf("重发：%v", err)
 	}
-	if count := countSAIntents(t, pool, saID("claim-settlement", "tenant-a/claim-amount/amount-1")); count != 1 {
+	if count := countSAIntents(t, pool, saID("claim-settlement", "tenant-a/receivable/receivable-1")); count != 1 {
 		t.Fatalf("重发后行数 = %d, want 1——重发的必须是同一份", count)
 	}
 
-	if err := handoff.HandOffClaimSettlement(ctx, claimAmountHandoffIntent(t, "amount-3")); !errors.Is(err, bentopg.ErrTransactionRequired) {
+	if err := handoff.HandOffClaimSettlement(ctx, receivableHandoffIntent(t, "receivable-3")); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatalf("无事务入队应返回 ErrTransactionRequired，实得：%v", err)
 	}
 }
@@ -95,18 +94,5 @@ func TestClaimSettlementRefusesABlankKey(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("缺幂等键的索赔结算意图入了队")
-	}
-}
-
-func TestClaimSettlementReceivableUsesItsOwnEnvelope(t *testing.T) {
-	handoff, db, pool := newClaimSettlementHandoffFixture(t)
-	intent := ports.ClaimSettlementIntent{Receivable: formedReceivableRecord(t, "tenant-a", "receivable-1")}
-	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
-		return handoff.HandOffClaimSettlement(txCtx, intent)
-	}); err != nil {
-		t.Fatalf("应追偿入队：%v", err)
-	}
-	if count := countSAIntents(t, pool, saID("claim-settlement", "tenant-a/receivable/receivable-1")); count != 1 {
-		t.Fatalf("receivable-1 行数 = %d, want 1", count)
 	}
 }

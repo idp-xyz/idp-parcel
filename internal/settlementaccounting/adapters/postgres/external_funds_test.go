@@ -277,7 +277,7 @@ func TestAMappingAndApplicationRoundTripAndReplaceOnlyWritesReversal(t *testing.
 	facts, mappings, applications, transactor, _ := newFundsStores(t)
 	ctx := t.Context()
 
-	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-1", domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-1", domain.FundsPaymentConfirmed, 8000)
 	payable := mappingRecord(t, "tenant-a", "mapping-1", fact.Fact, domain.TargetPayable, "payable-1")
 	credit := mappingRecord(t, "tenant-a", "mapping-2", fact.Fact, domain.TargetCreditNote, "credit-note-1")
 	application := applicationRecord(t, "tenant-a", "application-1", fact.Fact, payable.Mapping, credit.Mapping)
@@ -380,7 +380,7 @@ func TestFundsRecordsAreInvisibleAcrossTenants(t *testing.T) {
 	facts, mappings, applications, transactor, _ := newFundsStores(t)
 	ctx := t.Context()
 
-	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-shared", domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-shared", domain.FundsPaymentConfirmed, 8000)
 	mapping := mappingRecord(t, "tenant-a", "mapping-shared", fact.Fact, domain.TargetPayable, "payable-1")
 	application := applicationRecord(t, "tenant-a", "application-shared", fact.Fact, mapping.Mapping)
 	saWithin(t, transactor, ctx, func(txCtx context.Context) error {
@@ -410,7 +410,7 @@ func TestFundsWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	facts, mappings, applications, _, _ := newFundsStores(t)
 	ctx := t.Context()
 
-	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-1", domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-1", domain.FundsPaymentConfirmed, 8000)
 	if _, err := facts.Save(ctx, fact); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务 Save 事实：%v", err)
 	}
@@ -431,7 +431,7 @@ func TestFundsRollbackLeavesNothingBehind(t *testing.T) {
 	facts, mappings, applications, transactor, _ := newFundsStores(t)
 	ctx := t.Context()
 	rollback := errors.New("回滚")
-	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-1", domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-1", domain.FundsPaymentConfirmed, 8000)
 	mapping := mappingRecord(t, "tenant-a", "mapping-1", fact.Fact, domain.TargetPayable, "payable-1")
 	application := applicationRecord(t, "tenant-a", "application-1", fact.Fact, mapping.Mapping)
 

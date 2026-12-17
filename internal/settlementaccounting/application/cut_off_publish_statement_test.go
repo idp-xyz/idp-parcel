@@ -347,6 +347,7 @@ type statementFixture struct {
 	arrangements *arrangementsDouble
 	charges      *chargeStoreDouble
 	adjustments  *adjustmentViewDouble
+	owed         *unbilledCompensationsDouble
 	inclusions   *inclusionStoreDouble
 	disputes     *disputeStoreDouble
 	numbers      *documentNumbersDouble
@@ -364,6 +365,7 @@ func newStatementFixture(t *testing.T) *statementFixture {
 		arrangements: newArrangementsDouble(),
 		charges:      newChargeStore(),
 		adjustments:  newAdjustmentView(),
+		owed:         &unbilledCompensationsDouble{},
 		inclusions:   newInclusionStore(),
 		disputes:     newDisputeStore(),
 		numbers:      newDocumentNumbers(),
@@ -378,6 +380,7 @@ func newStatementFixture(t *testing.T) *statementFixture {
 		Attributions:     newAttributionJudge(t, fixture.forms, fixture.arrangements),
 		AttributionDates: fixture.charges,
 		Adjustments:      fixture.adjustments,
+		Compensations:    fixture.owed,
 		Inclusions:       fixture.inclusions,
 		Disputes:         fixture.disputes,
 		Numbers:          fixture.numbers,

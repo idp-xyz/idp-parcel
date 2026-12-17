@@ -271,9 +271,9 @@ type unbalancedBooks struct {
 
 func (books unbalancedBooks) CustomerDirectionNets(
 	ctx context.Context, tenant domain.TenantID, scope domain.SettlementScope,
-) (int64, int64, int64, error) {
+) (domain.CustomerDirectionNets, error) {
 	if books.unbalanced[scope.Account().String()] {
-		return 0, 100, 0, nil
+		return domain.CustomerDirectionNets{Writeoff: 100}, nil
 	}
 	return books.scopeBooksDouble.CustomerDirectionNets(ctx, tenant, scope)
 }

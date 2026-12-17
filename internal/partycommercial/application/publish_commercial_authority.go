@@ -272,17 +272,18 @@ type PricePolicyCaliberDeclaration struct {
 }
 
 // CustomerServiceRuleBodyDeclaration 是客户服务规则版本的正文输入（票 party-commercial-context-gaps/05，
-// ADR-0104）：挂在哪个商业对象上、责任方、范围，与首发两项——索赔期限、最低材料。
+// ADR-0104）：挂在哪个商业对象上、责任方、范围，与三项规则内容——索赔期限、最低材料、赔付规则。
 //
 // Applicability 直接收领域的两格封闭而不是摊成「产品、合同、哪一格」：产品或合同恰一在场那条判据
-// 只能有一处（判据同 CreditPolicyBodyDeclaration 收 CreditLimit）。两项清单可各自为空，但合起来至少
-// 一行由 NewCustomerServiceRuleVersion 把守——「对首发两项都无客户差异」不是一版规则，是不登记。
+// 只能有一处（判据同 CreditPolicyBodyDeclaration 收 CreditLimit）。三项清单可各自为空，但合起来至少
+// 一行由 NewCustomerServiceRuleVersion 把守——「对三项都无客户差异」不是一版规则，是不登记。
 type CustomerServiceRuleBodyDeclaration struct {
 	Applicability domain.CustomerServiceRuleApplicability
 	Responsible   domain.PartyID
 	Scope         domain.CommercialScopeReference
 	Deadlines     []domain.ClaimDeadlineRule
 	Materials     []domain.MinimumMaterialsRule
+	Compensations []domain.ClaimCompensationRule
 }
 
 // PreAcceptanceFinancialControlPolicyBodyDeclaration 是接受前财务控制策略版本的正文输入（票
@@ -874,6 +875,7 @@ func publicationContentOf(
 			Scope:         body.Scope,
 			Deadlines:     body.Deadlines,
 			Materials:     body.Materials,
+			Compensations: body.Compensations,
 		}
 		return content, true
 	default:
@@ -1177,7 +1179,7 @@ func declarationWrites(
 			return nil, err
 		}
 		rule, err := domain.NewCustomerServiceRuleVersion(
-			version, body.Applicability, body.Responsible, body.Scope, body.Deadlines, body.Materials)
+			version, body.Applicability, body.Responsible, body.Scope, body.Deadlines, body.Materials, body.Compensations...)
 		if err != nil {
 			return nil, fmt.Errorf("customer service rule body: %w", err)
 		}

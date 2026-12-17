@@ -347,12 +347,13 @@ func (rule MinimumMaterialsRule) Materials() []MaterialRequirementReference {
 }
 
 // CustomerServiceRuleVersion 是一个客户服务规则版本的正文：它挂在哪个商业对象上、责任方是谁、
-// 适用范围是什么，以及首发的两项规则内容——索赔期限与最低材料（ADR-0104）。另四项（追踪披露、
+// 适用范围是什么，以及三项规则内容——索赔期限、最低材料与赔付规则（ADR-0104）。另四项（追踪披露、
 // 异常响应、客户更新、通知义务）不在首发，重启条件记在该 ADR 的 Consequences。
 //
 // **本类型刻意不带内部异常检测阈值、事实有效性与最终赔付金额。** CONTEXT 明写这三样「不得写成
 // 客户可以直接覆盖的商业配置」——不建字段是唯一守得住的办法：留一个字段再靠约定不填，下一个人
-// 看到的是一个可填的口子，而那时没有任何东西会拦他。
+// 看到的是一个可填的口子，而那时没有任何东西会拦他。赔付规则只说怎么算，算出来的金额与核定都在
+// settlement-accounting（ClaimCompensationRule）。
 type CustomerServiceRuleVersion struct {
 	version       CommercialVersion
 	applicability CustomerServiceRuleApplicability
@@ -360,6 +361,7 @@ type CustomerServiceRuleVersion struct {
 	scope         CommercialScopeReference
 	deadlines     map[claimDeadlineKey]ClaimDeadlineRule
 	materials     map[ClaimKindReference]MinimumMaterialsRule
+	compensations map[ClaimKindReference]ClaimCompensationRule
 }
 
 // NewCustomerServiceRuleVersion 在版本已生效且类别正确时形成一个规则版本。
@@ -368,9 +370,9 @@ type CustomerServiceRuleVersion struct {
 // 选中都不报错，只是解析按错的类别去找；那个错要到下游取不到规则依据时才显形，而那时它长得
 // 像「这个客户没配规则」（ADR-0093 否决复用 AuthorizationRuleObject 时给的正是这条理由）。
 //
-// 两项正文合起来至少一行（ADR-0104 Decision 三）：一版客户服务规则存在的全部理由就是承载差异，
-// 「对首发两项都无客户差异」不是一版规则，是不登记；允许显式空会造出「登记了但什么都没说」与
-// 「没登记」两种在消费侧同形的空。每一种期限在同一索赔类型上、每一种索赔类型的材料都至多一行——两行就答不出该按哪条。
+// 三项正文合起来至少一行（ADR-0104 Decision 三）：一版客户服务规则存在的全部理由就是承载差异，
+// 「对三项都无客户差异」不是一版规则，是不登记；允许显式空会造出「登记了但什么都没说」与
+// 「没登记」两种在消费侧同形的空。每一种期限在同一索赔类型上、每一种索赔类型的材料与赔付都至多一行——两行就答不出该按哪条。
 func NewCustomerServiceRuleVersion(
 	version CommercialVersion,
 	applicability CustomerServiceRuleApplicability,
@@ -378,6 +380,7 @@ func NewCustomerServiceRuleVersion(
 	scope CommercialScopeReference,
 	deadlines []ClaimDeadlineRule,
 	materials []MinimumMaterialsRule,
+	compensations ...ClaimCompensationRule,
 ) (CustomerServiceRuleVersion, error) {
 	if version.kind != CustomerServiceRuleObject ||
 		version.status != CommercialVersionEffective ||
@@ -385,7 +388,7 @@ func NewCustomerServiceRuleVersion(
 		return CustomerServiceRuleVersion{}, ErrInvalidCustomerServiceRuleVersion
 	}
 
-	filedDeadlines, filedMaterials, err := filedCustomerServiceRuleItems(deadlines, materials)
+	filed, err := filedCustomerServiceRuleItems(deadlines, materials, compensations)
 	if err != nil {
 		return CustomerServiceRuleVersion{}, err
 	}
@@ -395,31 +398,41 @@ func NewCustomerServiceRuleVersion(
 		applicability: applicability,
 		responsible:   responsible,
 		scope:         scope,
-		deadlines:     filedDeadlines,
-		materials:     filedMaterials,
+		deadlines:     filed.deadlines,
+		materials:     filed.materials,
+		compensations: filed.compensations,
 	}, nil
 }
 
-// filedCustomerServiceRuleItems 是两项正文的跨行门：合起来至少一行、每一行立得住、每一种期限在同一索赔类型上与每一种
-// 索赔类型的材料都至多一行。抽成一处而不留在 NewCustomerServiceRuleVersion 里，是因为同一条规则要在两个时刻答——发布时形成
+// customerServiceRuleItems 是按键归档后的三项正文。
+type customerServiceRuleItems struct {
+	deadlines     map[claimDeadlineKey]ClaimDeadlineRule
+	materials     map[ClaimKindReference]MinimumMaterialsRule
+	compensations map[ClaimKindReference]ClaimCompensationRule
+}
+
+// filedCustomerServiceRuleItems 是三项正文的跨行门：合起来至少一行、每一行立得住、每一种期限在同一索赔类型上与每一种
+// 索赔类型的材料、赔付都至多一行。抽成一处而不留在 NewCustomerServiceRuleVersion 里，是因为同一条规则要在两个时刻答——发布时形成
 // 版本，与发布之前预览 / 录入把正文折成规范化文档时（CustomerServiceRuleBody）；两处各写一份，改一处漂另一处
 // 无人报（判据同 filedPreAcceptanceControlItems）。错误值与判定顺序与抽出前一字不变。
 func filedCustomerServiceRuleItems(
 	deadlines []ClaimDeadlineRule,
 	materials []MinimumMaterialsRule,
-) (map[claimDeadlineKey]ClaimDeadlineRule, map[ClaimKindReference]MinimumMaterialsRule, error) {
-	if len(deadlines)+len(materials) == 0 {
-		return nil, nil, ErrInvalidCustomerServiceRuleVersion
+	compensations []ClaimCompensationRule,
+) (customerServiceRuleItems, error) {
+	none := customerServiceRuleItems{}
+	if len(deadlines)+len(materials)+len(compensations) == 0 {
+		return none, ErrInvalidCustomerServiceRuleVersion
 	}
 
 	filedDeadlines := make(map[claimDeadlineKey]ClaimDeadlineRule, len(deadlines))
 	for _, deadline := range deadlines {
 		if !deadline.valid() {
-			return nil, nil, ErrInvalidClaimDeadlineRule
+			return none, ErrInvalidClaimDeadlineRule
 		}
 		key := claimDeadlineKey{kind: deadline.kind, claimKind: deadline.claimKind}
 		if _, duplicate := filedDeadlines[key]; duplicate {
-			return nil, nil, ErrDuplicateCustomerServiceRuleItem
+			return none, ErrDuplicateCustomerServiceRuleItem
 		}
 		filedDeadlines[key] = deadline
 	}
@@ -427,14 +440,20 @@ func filedCustomerServiceRuleItems(
 	filedMaterials := make(map[ClaimKindReference]MinimumMaterialsRule, len(materials))
 	for _, rule := range materials {
 		if !rule.claimKind.valid() || len(rule.materials) == 0 {
-			return nil, nil, ErrInvalidMinimumMaterialsRule
+			return none, ErrInvalidMinimumMaterialsRule
 		}
 		if _, duplicate := filedMaterials[rule.claimKind]; duplicate {
-			return nil, nil, ErrDuplicateCustomerServiceRuleItem
+			return none, ErrDuplicateCustomerServiceRuleItem
 		}
 		filedMaterials[rule.claimKind] = rule
 	}
-	return filedDeadlines, filedMaterials, nil
+	filedCompensations, err := filedClaimCompensations(compensations)
+	if err != nil {
+		return none, err
+	}
+	return customerServiceRuleItems{
+		deadlines: filedDeadlines, materials: filedMaterials, compensations: filedCompensations,
+	}, nil
 }
 
 func (rule CustomerServiceRuleVersion) Version() CommercialVersion {

@@ -360,6 +360,21 @@ func customerNotificationPosition(row ports.CustomerNotificationCatalogueRow, _ 
 // 期限的要我方去办，没过的是在等客户，两种混在一格里，该办的就沉在等的底下。要的材料都有没撤销的收讫了，就回到待核资格。
 const claimStageExpression = `(CASE
 	WHEN i.withdrawn THEN 'WITHDRAWN'
+	WHEN i.conclusion IN ('FULLY_ESTABLISHED', 'PARTIALLY_ESTABLISHED') AND NOT EXISTS (
+		SELECT 1
+		  FROM visibility_exception.claim_compensation_standing AS compensation
+		 WHERE compensation.tenant_id = i.tenant_id
+		   AND compensation.batch_ref = i.batch_ref
+		   AND compensation.item_id = i.item_id
+		   AND compensation.conclusion_version = i.conclusion_version) THEN 'AWAITING_COMPENSATION'
+	WHEN i.conclusion IN ('NOT_ESTABLISHED', 'UNDETERMINABLE') AND EXISTS (
+		SELECT 1
+		  FROM visibility_exception.claim_compensation_standing AS compensation
+		 WHERE compensation.tenant_id = i.tenant_id
+		   AND compensation.batch_ref = i.batch_ref
+		   AND compensation.item_id = i.item_id
+		   AND compensation.total_minor > 0
+		   AND compensation.conclusion_version <> i.conclusion_version) THEN 'AWAITING_COMPENSATION'
 	WHEN i.conclusion IS NOT NULL THEN 'CONCLUDED'
 	WHEN i.screen = 'INELIGIBLE' THEN 'INELIGIBLE'
 	WHEN i.screen = 'ELIGIBLE' THEN 'AWAITING_CONCLUSION'
@@ -413,7 +428,11 @@ func (review *CaseReview) ListClaimItems(
 				) d
 				  ON d.tenant_id = i.tenant_id
 				 AND d.batch_ref = i.batch_ref
-				 AND d.item_id = i.item_id`,
+				 AND d.item_id = i.item_id
+				LEFT JOIN visibility_exception.claim_compensation_standing paid
+				  ON paid.tenant_id = i.tenant_id
+				 AND paid.batch_ref = i.batch_ref
+				 AND paid.item_id = i.item_id`,
 			selection: `i.batch_ref, i.item_id,
 				COALESCE(i.document_number, ''), COALESCE(i.document_number_absence, ''),
 				i.customer_ref,
@@ -428,7 +447,8 @@ func (review *CaseReview) ListClaimItems(
 				COALESCE(i.conclusion, ''), i.concluded_at, i.review_by,
 				COALESCE(i.prior_conclusion, ''),
 				i.withdrawn, i.withdrawn_at, ` + claimStageExpression + `,
-				COALESCE(i.conclusion_version, 0)`,
+				COALESCE(i.conclusion_version, 0),
+				COALESCE(paid.currency, ''), COALESCE(paid.total_minor, 0)`,
 		},
 		scanClaimItem, claimItemPosition)
 	if err != nil {
@@ -458,6 +478,7 @@ func scanClaimItem(rows pgx.Rows) (ports.ClaimItemCatalogueRow, error) {
 		&row.PriorConclusion,
 		&row.Withdrawn, &withdrawnAt, &row.Stage,
 		&row.ConclusionVersion,
+		&row.CompensationCurrency, &row.CompensationMinor,
 	); err != nil {
 		return ports.ClaimItemCatalogueRow{}, err
 	}

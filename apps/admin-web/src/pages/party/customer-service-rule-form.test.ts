@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import type { CustomerServiceRuleRecord } from './api';
 import {
+  claimCompensationPayloadOf,
   customerServiceRuleDraftFromRecord,
   emptyClaimDeadlineDraft,
+  emptyClaimCompensationDraft,
   emptyMinimumMaterialsDraft,
   emptyServiceRuleDraft,
   serviceRuleCodesOf,
@@ -16,15 +18,19 @@ import {
   withClaimDeadlineRowPatched,
   withClaimDeadlineRowRemoved,
   withLossDeadlineRowAdded,
+  withClaimCompensationRowAdded,
+  withClaimCompensationRowPatched,
+  withClaimCompensationRowRemoved,
   withMinimumMaterialsRowAdded,
   withMinimumMaterialsRowPatched,
   withMinimumMaterialsRowRemoved,
+  type ClaimCompensationDraft,
   type ServiceRuleDraft,
 } from './customer-service-rule-form';
 
 // 票 admin-write-faces/18：客户服务规则逐字段表单的纯逻辑。钉的是「草稿 → 载荷」这一步与它对公共半边
 // （publication-draft-flow）的两个承诺：载荷形状逐格镜像 Go 的 CommercialPublicationPayload.customerServiceRule
-// （适用对象两键恰一 + 父行两格 + 两张子表逐行，键名照批文），表单认领的 JSON 路径覆盖它自己能产出的每一条键
+// （适用对象两键恰一 + 父行两格 + 几张子表逐行，键名照批文），表单认领的 JSON 路径覆盖它自己能产出的每一条键
 // （子表按行展开、材料清单按项展开）；外加「适用对象二选一控件」「期限种类只吃服务端词表」「两张子表可加行」三条选形。
 
 const filled: ServiceRuleDraft = {
@@ -44,6 +50,20 @@ const filled: ServiceRuleDraft = {
   minimumMaterials: [
     { claimKind: ' claim-loss ', materials: ' material-photo \n\n material-invoice\n' },
   ],
+  claimCompensations: [],
+};
+
+const scaleOf = (currency: string) => ({ USD: 2, JPY: 0 })[currency];
+
+const goodsRow: ClaimCompensationDraft = {
+  claimKind: ' LOSS ',
+  basis: 'DECLARED_VALUE',
+  ratio: ' 87.5 ',
+  currency: 'USD',
+  deductible: '',
+  parcelCap: '1,100.00',
+  kilogramCap: '20',
+  freightRefund: '100',
 };
 
 // 时刻格是日期时间控件交出的本地墙钟，按显示时区换成 UTC（票 party-commercial-uiux/10）：上海当天零点是前一天 16 点 UTC。
@@ -88,9 +108,9 @@ test('适用对象：选合同送 customerContract 与壳上 CUSTOMER_CONTRACT�
   ok(!('references' in blank));
 });
 
-// 服务端按键在场与否分辨「没有上界」；两张表零行仍各送 `[]`——「两项合起来至少一行」是跨行的门，由构造门答，表单不拦；
+// 服务端按键在场与否分辨「没有上界」；几张表零行仍各送 `[]`——「几张表合起来至少一行」是跨行的门，由构造门答，表单不拦；
 // 行序原样送，文档按种类序 / 索赔类型序归一是服务端规范化的事（换行序摘要不变由 Go 侧测试钉）。
-test('区间上界留空即键缺席；两张表零行仍送空数组；行序原样送', () => {
+test('区间上界留空即键缺席；几张表零行仍送空数组；行序原样送', () => {
   const payload = serviceRulePayloadOf({ ...filled, claimDeadlines: [], minimumMaterials: [] });
   ok(!('effectiveEndsAt' in payload));
   deepEqual(payload.customerServiceRule!.claimDeadlines, []);
@@ -305,17 +325,18 @@ test('加一行照上一行的时区；给丢失单列一行插在那一行后�
   ]);
 });
 
-// 不预选、不给默认：适用对象二选一控件起始未选；两张表起始零行——无行是正文说出的真话，预开一行空行会替操作者预设
+// 不预选、不给默认：适用对象二选一控件起始未选；几张表起始零行——无行是正文说出的真话，预开一行空行会替操作者预设
 // 「这张表有内容」，删行才能表达空表。
-test('空草稿：壳五格与父行三格全空，适用对象未选，两张表零行', () => {
+test('空草稿：壳五格与父行三格全空，适用对象未选，几张表零行', () => {
   const draft = emptyServiceRuleDraft();
-  equal(Object.keys(draft).length, 11);
+  equal(Object.keys(draft).length, 12);
   for (const [key, value] of Object.entries(draft)) {
-    if (key === 'claimDeadlines' || key === 'minimumMaterials') continue;
+    if (Array.isArray(value)) continue;
     equal(value, '', `${key} 不为空`);
   }
   deepEqual(draft.claimDeadlines, []);
   deepEqual(draft.minimumMaterials, []);
+  deepEqual(draft.claimCompensations, []);
   equal(Object.keys(emptyClaimDeadlineDraft()).length, 5);
   equal(Object.keys(emptyMinimumMaterialsDraft()).length, 2);
 });
@@ -323,16 +344,14 @@ test('空草稿：壳五格与父行三格全空，适用对象未选，两张�
 // 票 customer-service-rule-contract-applicability/05 做什么 1（ADR-0176 决定二）：零行读作什么随适用对象——挂产品即未登记，
 // 挂合同即继承同范围产品版；未选时两种都说。文案要与 VE 适配器的行为一致（票 04），不能把合同版的空表说成未登记。
 test('零行提示随适用对象：挂产品答未登记、挂合同答继承产品版、未选两种都说', () => {
-  const product = serviceRuleEmptyTableNote('serviceProduct', 'claimDeadlines');
+  const product = serviceRuleEmptyTableNote('serviceProduct');
   ok(product.includes('未登记'));
   ok(!product.includes('继承'));
-  const contract = serviceRuleEmptyTableNote('customerContract', 'minimumMaterials');
+  const contract = serviceRuleEmptyTableNote('customerContract');
   ok(contract.includes('继承'));
   ok(contract.includes('产品版也没有才按未登记处理'));
-  const unchosen = serviceRuleEmptyTableNote('', 'claimDeadlines');
+  const unchosen = serviceRuleEmptyTableNote('');
   ok(unchosen.includes('未登记') && unchosen.includes('继承'));
-  ok(serviceRuleEmptyTableNote('serviceProduct', 'claimDeadlines').includes('下方最低材料表'));
-  ok(serviceRuleEmptyTableNote('serviceProduct', 'minimumMaterials').includes('上方索赔期限表'));
 });
 
 // 同票做什么 2（ADR-0176 决定三）：只收紧提示只在挂合同时显，并说明没有删减写法、系统不比对两版孰严（判断项 Q3）。
@@ -341,6 +360,76 @@ test('只收紧提示只对挂合同的版本显', () => {
   equal(serviceRuleTightenOnlyNote('serviceProduct'), null);
   const note = serviceRuleTightenOnlyNote('customerContract');
   ok(note !== null && note.includes('只收紧') && note.includes('继承') && note.includes('不比对'));
+  // 赔多少是谈成的价码，不在只收紧之列；这一句漏了，合同谈高了的上限会被人当成不许写。
+  ok(note !== null && note.includes('可以比产品版多赔也可以少赔'));
+});
+
+test('赔付规则：百分数换成万分比、金额换成最小币单位，没填的格不送；零行时不送这一键', () => {
+  const row = { claimKind: 'LOSS', basis: 'DECLARED_VALUE', ratioBasisPoints: 8750, currency: 'USD', parcelCapMinor: 110000, kilogramCapMinor: 2000, freightRefundBasisPoints: 10000 };
+  deepEqual(serviceRulePayloadOf({ ...filled, claimCompensations: [goodsRow] }, 'UTC', scaleOf).customerServiceRule?.claimCompensations, [row]);
+  ok(!('claimCompensations' in serviceRulePayloadOf(filled, 'UTC').customerServiceRule!));
+});
+
+// 改选不赔货值之后，先前填的比例与上限在屏上看不见了，也就不能跟着送出去。
+test('赔付规则：不赔货值的行不带货值那几格，也不因为里面留着读不出的字被拦', () => {
+  const row: ClaimCompensationDraft = { ...goodsRow, claimKind: '', basis: 'NO_GOODS_VALUE', parcelCap: '一百', freightRefund: '' };
+  deepEqual(claimCompensationPayloadOf(row, scaleOf), { basis: 'NO_GOODS_VALUE' });
+  const draft = { ...filled, claimCompensations: [row] };
+  deepEqual(serviceRuleLocalProblems(draft, 'UTC', scaleOf), {});
+  deepEqual(
+    serviceRuleFieldPaths(draft).filter((path) => path.includes('claimCompensations')),
+    ['', '.claimKind', '.basis', '.freightRefundBasisPoints'].map((cell) => `customerServiceRule.claimCompensations[0]${cell}`),
+  );
+});
+
+test('赔付规则：换不成万分比或最小币单位的格拦在本地，说清楚怎么改', () => {
+  const problems = (change: Partial<ClaimCompensationDraft>) =>
+    serviceRuleLocalProblems({ ...filled, claimCompensations: [{ ...goodsRow, ...change }] }, 'UTC', scaleOf);
+  const cell = (key: string) => `customerServiceRule.claimCompensations[0].${key}`;
+  deepEqual(problems({}), {});
+  deepEqual(problems({ ratio: '1/2', freightRefund: '12.345' }), {
+    [cell('ratioBasisPoints')]: ['写百分数，例如 50 或 12.5；小数至多两位'],
+    [cell('freightRefundBasisPoints')]: ['写百分数，例如 50 或 12.5；小数至多两位'],
+  });
+  deepEqual(problems({ currency: '', kilogramCap: '' }), { [cell('parcelCapMinor')]: ['先选币种'] });
+  deepEqual(problems({ currency: 'JPY' }), { [cell('parcelCapMinor')]: ['写金额，这个币种没有小数'] });
+  deepEqual(problems({ currency: 'XYZ', kilogramCap: '' }), { [cell('parcelCapMinor')]: ['这个币种的小数位还没读到，稍后再试'] });
+});
+
+test('赔付规则：加一行沿用上一行的币种，改一行、删一行不动别的行', () => {
+  const two = withClaimCompensationRowAdded({ ...filled, claimCompensations: [goodsRow] });
+  deepEqual(two.claimCompensations[1], { ...emptyClaimCompensationDraft(), currency: 'USD' });
+  const patched = withClaimCompensationRowPatched(two, 1, { basis: 'PROVEN_VALUE' });
+  equal(patched.claimCompensations[1].basis, 'PROVEN_VALUE');
+  equal(patched.claimCompensations[0], goodsRow);
+  deepEqual(withClaimCompensationRowRemoved(patched, 0).claimCompensations, [patched.claimCompensations[1]]);
+});
+
+// 记录上的数 → 输入框 → 载荷走一圈要回到原来的数；币种小数位没读到时写不成主单位，那样的字必须换不回去，不能当成一万一千元送出。
+test('基于此版本预填：赔付规则还原成百分数与主单位金额，再组回载荷是同一行', () => {
+  const row = { claimKind: 'LOSS', basis: 'DECLARED_VALUE', ratioBasisPoints: 8750, currency: 'USD', deductibleMinor: 500, parcelCapMinor: 110000, freightRefundBasisPoints: 10000 };
+  const record: CustomerServiceRuleRecord = {
+    ...recordShell,
+    contentRegistered: true,
+    content: {
+      serviceProduct: 'SYN-PRODUCT-01',
+      responsibleParty: 'operator-1',
+      scope: 'SYN-SCOPE-RULE',
+      registeredAt: '2026-01-01T00:00:00Z',
+      claimDeadlines: [],
+      minimumMaterials: [],
+      claimCompensations: [row, { basis: 'NO_GOODS_VALUE', freightRefundBasisPoints: 0 }],
+    },
+  };
+  const draft = customerServiceRuleDraftFromRecord(record, scaleOf);
+  deepEqual(draft.claimCompensations, [
+    { claimKind: 'LOSS', basis: 'DECLARED_VALUE', ratio: '87.5', currency: 'USD', deductible: '5.00', parcelCap: '1100.00', kilogramCap: '', freightRefund: '100' },
+    { ...emptyClaimCompensationDraft(), basis: 'NO_GOODS_VALUE' },
+  ]);
+  deepEqual(serviceRulePayloadOf(draft, 'UTC', scaleOf).customerServiceRule?.claimCompensations, [row, { basis: 'NO_GOODS_VALUE' }]);
+  const unread = customerServiceRuleDraftFromRecord(record, () => undefined);
+  equal(unread.claimCompensations[0].parcelCap, '110000（最小币单位）');
+  ok(Object.keys(serviceRuleLocalProblems(unread, 'UTC', scaleOf)).includes('customerServiceRule.claimCompensations[0].parcelCapMinor'));
 });
 
 const recordShell = {
@@ -353,8 +442,8 @@ const recordShell = {
 };
 
 // Covers: 票 party-commercial-uiux/14——基于此版本发新版本：对象标识、版本适用范围、适用对象（随服务产品）、责任方、正文适用范围
-// 与两张子表照抄（时长转文本、材料一行一项）；版本号与版本的生效区间留空，哪怕记录上有终止时刻。
-test('基于此版本预填：抄适用对象、责任方、正文范围与两张子表，留版本号与生效区间', () => {
+// 与几张子表照抄（时长转文本、材料一行一项）；版本号与版本的生效区间留空，哪怕记录上有终止时刻。
+test('基于此版本预填：抄适用对象、责任方、正文范围与几张子表，留版本号与生效区间', () => {
   const record: CustomerServiceRuleRecord = {
     ...recordShell,
     effectiveEndsAt: '2026-12-31T00:00:00Z',
@@ -369,6 +458,7 @@ test('基于此版本预填：抄适用对象、责任方、正文范围与两�
         { kind: 'CONCLUSION_REVIEW', startEvent: 'event-conclusion-notified', durationDays: 15, calendar: 'calendar-cn' },
       ],
       minimumMaterials: [{ claimKind: 'claim-loss', materials: ['material-photo', 'material-invoice'] }],
+      claimCompensations: [],
     },
   };
   const draft = customerServiceRuleDraftFromRecord(record);
@@ -410,6 +500,7 @@ test('基于此版本预填：适用对象按在场的键定控件，两键皆�
     registeredAt: '2026-01-01T00:00:00Z',
     claimDeadlines: [],
     minimumMaterials: [{ claimKind: 'claim-loss', materials: ['material-photo'] }],
+    claimCompensations: [],
   };
   const contract = customerServiceRuleDraftFromRecord({
     ...recordShell,
@@ -439,7 +530,7 @@ test('基于此版本预填：适用对象按在场的键定控件，两键皆�
 });
 
 // Covers: 票 party-commercial-uiux/14——读面上可缺的正文：contentRegistered 为假时（响应里没有 content 键）只还原壳那几格，
-// 适用对象未选、两张表零行；即便响应带了 content，是否在册也只认这个布尔。
+// 适用对象未选、几张表零行；即便响应带了 content，是否在册也只认这个布尔。
 test('基于此版本预填：正文未登记只还原对象标识与版本适用范围', () => {
   const expected = { ...emptyServiceRuleDraft(), objectId: 'SYN-CSR-01', scope: 'SYN-SCOPE-01' };
   deepEqual(customerServiceRuleDraftFromRecord({ ...recordShell, contentRegistered: false }), expected);
@@ -454,6 +545,7 @@ test('基于此版本预填：正文未登记只还原对象标识与版本适�
         registeredAt: '2026-01-01T00:00:00Z',
         claimDeadlines: [],
         minimumMaterials: [],
+        claimCompensations: [],
       },
     }),
     expected,

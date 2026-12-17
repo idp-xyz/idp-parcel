@@ -24,8 +24,9 @@ import {
   type RecoveryMatterRecord,
 } from './case-api';
 import { notificationScope, recoveryMilestoneScope } from './case-presentation';
-import { claimStageOf } from './claims-address';
+import { claimNumberedHash, claimStageOf, compensationProgressOf, compensationsHash, everyProgress, withoutCompensations } from './claims-address';
 import { everyClaimStage } from './claim-stages';
+import { ClaimCompensationsWorkbench } from './ClaimCompensationsWorkbench';
 import { ClaimsWorkbench } from './ClaimsWorkbench';
 import { caseNumberName } from './document-number';
 import { DocumentNumberCell } from './DocumentNumberCell';
@@ -39,14 +40,16 @@ import { RefreshAction } from '../refresh-action';
 // 页面标题与主责出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['claims-recovery'];
 
-// 索赔与追偿（visibility-exception），三签各接 GET /claims-recovery-records 的一本册。客户索赔是办理台（ClaimsWorkbench）；客户通知与
-// 追偿两签只看：列只放运营要看的，各种内部标识、依据引用进每行末尾的「技术详情」。
+// 索赔与追偿（visibility-exception），客户索赔、客户通知、追偿三签各接 GET /claims-recovery-records 的一本册。客户索赔是办理台
+// （ClaimsWorkbench）；客户通知与追偿两签只看：列只放运营要看的，各种内部标识、依据引用进每行末尾的「技术详情」。赔付一签接结算的核定册
+// （ClaimCompensationsWorkbench）：索赔与它赔的钱是同一件事的两头，办的人不必为看钱换一页。
 //
-// 三个对象各有独立的生命周期，分签而不折进一张表：客户赔付不等追偿完成，追偿也不等客户索赔。全页没有金额列——赔付与追偿的金额在账务区
-// 形成。对方响应与外部责任结论在行上没有登记格，不上列、不代填；「对方没响应」不等于拒绝，这层真话靠不上列保住。
+// 几个对象各有独立的生命周期，分签而不折进一张表：客户赔付不等追偿完成，追偿也不等客户索赔。追偿没有金额列。对方响应与外部责任结论在行上没有登记格，不上列、不代填；「对方没响应」不等于拒绝，这层真话靠不上列保住。
 //
 // 这两签的检索框下推成 `q`，读口只认本册的编号与编码列；往来单位名称在 party-commercial，不在读口的列里——按它找留一个只筛本页的小框，
 // 字面写明。过滤条右端按状态的计数数的是这一页，字面写「本页」。
+
+const compensationsTab = 'compensations';
 
 const tabContent = 'flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden';
 
@@ -238,27 +241,40 @@ function RecoveryMattersTable({ names }: { names: PartyNames }) {
 }
 
 /**
- * 索赔与追偿。签的顺序按客户方向的发生先后：先有客户索赔这件运营最常处理的事，再是异常通知，追偿独立发起排最后。
+ * 索赔与追偿。签的顺序按客户方向的发生先后：先有客户索赔这件运营最常处理的事，赔付紧跟着它，再是异常通知，追偿独立发起排最后。
  * 客户名与责任方名从往来单位册转写，读不到时显编码。
  */
 export function ClaimsRecoveryPage() {
   const names = usePartyNames();
-  const [tab, setTab] = useState('claims');
-  // 首页的队列指名索赔走到哪一步：人停在别的签上时把签翻过来，不然点进来看到的不是那几项。
+  const [tab, setTabState] = useState(() => (compensationProgressOf(window.location.hash) === null ? 'claims' : compensationsTab));
+  // 首页的队列指名索赔走到哪一步、或要付的赔付：人停在别的签上时把签翻过来，不然点进来看到的不是那几项。
   useOwnAddressChange(() => {
-    if (claimStageOf(window.location.hash) !== everyClaimStage) setTab('claims');
+    if (compensationProgressOf(window.location.hash) !== null) setTabState(compensationsTab);
+    else if (claimStageOf(window.location.hash) !== everyClaimStage) setTabState('claims');
   });
+  const place = (next: string, hash: string) => {
+    setTabState(next);
+    if (hash.startsWith('#/')) window.history.replaceState(window.history.state, '', hash);
+  };
+  const setTab = (next: string) => {
+    const hash = window.location.hash;
+    place(next, next === compensationsTab ? compensationsHash(hash, compensationProgressOf(hash) ?? everyProgress) : withoutCompensations(hash));
+  };
   return (
     <RegistrationRefreshScope>
       <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
         <Tabs value={tab} onValueChange={setTab} className="flex-1 flex flex-col overflow-hidden gap-0">
           <TabsList className="px-4 shrink-0">
             <TabsTrigger value="claims">客户索赔</TabsTrigger>
+            <TabsTrigger value={compensationsTab}>赔付</TabsTrigger>
             <TabsTrigger value="notices">客户通知</TabsTrigger>
             <TabsTrigger value="recoveries">追偿</TabsTrigger>
           </TabsList>
           <TabsContent value="claims" className={tabContent}>
             <ClaimsWorkbench names={names} />
+          </TabsContent>
+          <TabsContent value={compensationsTab} className={tabContent}>
+            <ClaimCompensationsWorkbench names={names} onOpenClaim={(reference) => place('claims', claimNumberedHash(reference))} />
           </TabsContent>
           <TabsContent value="notices" className={tabContent}>
             <CustomerNoticesTable names={names} />

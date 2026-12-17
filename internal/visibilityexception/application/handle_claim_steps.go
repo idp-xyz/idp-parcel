@@ -319,13 +319,16 @@ type ClaimDescription struct {
 	Receipts []ports.ClaimReceiptEntry
 	// Stage 是此刻走到哪一步。
 	Stage domain.ClaimStage
+	// Compensation 是结算最近一次核定的赔付，没核定过是零值。
+	Compensation domain.ClaimCompensation
 	// Related 是核对结果与裁定记录里指到的别的索赔：看重复的人要看得见那几项是什么，不是只看见几个标识。
 	Related []RelatedClaim
 }
 
 type RelatedClaim struct {
-	Claim domain.ClaimItemSnapshot
-	Stage domain.ClaimStage
+	Claim        domain.ClaimItemSnapshot
+	Stage        domain.ClaimStage
+	Compensation domain.ClaimCompensation
 }
 
 // ClaimCheckView 在核对结果之外带上此刻可以由人裁定成哪几种。
@@ -364,11 +367,11 @@ func (handler *HandleClaimHandler) DescribeClaim(
 		return none, false, err
 	}
 	now := handler.deps.Clock.Now()
-	stage, err := handler.stageOf(ctx, tenant, claim, now)
+	stage, compensation, err := handler.stageOf(ctx, tenant, claim, now)
 	if err != nil {
 		return none, false, err
 	}
-	description := ClaimDescription{Claim: claim.Snapshot(), Stage: stage}
+	description := ClaimDescription{Claim: claim.Snapshot(), Stage: stage, Compensation: compensation}
 	if description.Records, err = handler.deps.Handling.List(ctx, tenant, reference); err != nil {
 		return none, false, err
 	}
@@ -454,28 +457,35 @@ func (handler *HandleClaimHandler) withRelated(
 		if !found {
 			continue
 		}
-		stage, err := handler.stageOf(ctx, tenant, related, now)
+		stage, compensation, err := handler.stageOf(ctx, tenant, related, now)
 		if err != nil {
 			return ClaimDescription{}, false, err
 		}
-		description.Related = append(description.Related, RelatedClaim{Claim: related.Snapshot(), Stage: stage})
+		description.Related = append(description.Related, RelatedClaim{Claim: related.Snapshot(), Stage: stage, Compensation: compensation})
 	}
 	return description, true, nil
 }
 
-// stageOf 答一项索赔走到哪一步。只有在等客户补材料的才去问收讫：别的步用不到它。
+// stageOf 答一项索赔走到哪一步，连同结算核定过的赔付。只有在等客户补材料的才去问收讫，有了结论的才去问赔付：别的步用不到它们。
 func (handler *HandleClaimHandler) stageOf(
 	ctx context.Context,
 	tenant domain.TenantID,
 	claim *domain.ClaimItem,
 	now time.Time,
-) (domain.ClaimStage, error) {
+) (domain.ClaimStage, domain.ClaimCompensation, error) {
+	if _, concluded := claim.Conclusion(); concluded {
+		compensation, err := handler.deps.Compensations.FindClaimCompensation(ctx, tenant, claim.Batch(), claim.ID())
+		if err != nil {
+			return domain.ClaimStageInvalid, domain.ClaimCompensation{}, fmt.Errorf("claim stage: %w", err)
+		}
+		return claim.Stage(now, nil, compensation), compensation, nil
+	}
 	if _, awaiting := claim.Supplement(); !awaiting {
-		return claim.Stage(now, nil), nil
+		return claim.Stage(now, nil, domain.ClaimCompensation{}), domain.ClaimCompensation{}, nil
 	}
 	received, _, err := handler.deps.Evidence.ReceivedMaterials(ctx, tenant, claim.Batch(), claim.ID())
 	if err != nil {
-		return domain.ClaimStageInvalid, fmt.Errorf("claim stage: %w", err)
+		return domain.ClaimStageInvalid, domain.ClaimCompensation{}, fmt.Errorf("claim stage: %w", err)
 	}
-	return claim.Stage(now, received), nil
+	return claim.Stage(now, received, domain.ClaimCompensation{}), domain.ClaimCompensation{}, nil
 }

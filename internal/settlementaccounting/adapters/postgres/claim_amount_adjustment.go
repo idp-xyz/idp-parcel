@@ -161,8 +161,6 @@ func rebuildClaimAmountAdjustment(
 
 func adjustedAmountKindFrom(raw string) (domain.AdjustedAmountKind, error) {
 	switch raw {
-	case domain.AdjustsCustomerClaimAmount.String():
-		return domain.AdjustsCustomerClaimAmount, nil
 	case domain.AdjustsRecoveryReceivable.String():
 		return domain.AdjustsRecoveryReceivable, nil
 	case domain.AdjustsAcknowledgement.String():

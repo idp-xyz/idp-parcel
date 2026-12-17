@@ -58,6 +58,10 @@ const codeTexts: Record<string, (params: Record<string, string>) => string> = {
   LIST_EMPTY_OR_DUPLICATE: () => '至少填一条，同一原因不能出现两次',
   DEADLINE_START_EVENT_NOT_OFFERED: () => '系统不认识这个起算事件，算不出截止日；请从候选里重选',
   DEADLINE_CALENDAR_NOT_COMPUTABLE: () => '系统按这份日历算不出截止日；请选一个时区',
+  SHARE_OUT_OF_RANGE: () => '必须大于 0、不超过 100；退运费可以留空，即不退',
+  AMOUNT_NEGATIVE: () => '金额不能是负数',
+  AMOUNT_CURRENCY_MISMATCH: () => '写了免赔或上限就要选币种；一项都没写时不要选币种',
+  GOODS_TERMS_WITHOUT_BASIS: () => '选了不赔货值，就不能再写赔付比例、免赔或上限',
   DEADLINE_CLAIM_KIND_NOT_ALLOWED: () => '只有首次索赔期限能按索赔类型单列，这一种期限请留成全部类型',
 };
 

@@ -60,25 +60,31 @@ func TestTheClaimStageIsTheSameInTheDatabaseAndInTheDomain(t *testing.T) {
 		}
 		return claim
 	}
-	concluded := screened("concluded", domain.ClaimEligible)
-	if err := concluded.ConcludeLiability(domain.LiabilityNotEstablished, claimBaseAt.Add(240*time.Hour), claimBaseAt.Add(2*time.Hour)); err != nil {
-		t.Fatal(err)
+	conclude := func(item string, conclusion domain.LiabilityConclusion) *domain.ClaimItem {
+		t.Helper()
+		claim := screened(item, domain.ClaimEligible)
+		if err := claim.ConcludeLiability(conclusion, claimBaseAt.Add(240*time.Hour), claimBaseAt.Add(2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		return claim
 	}
+	concluded := conclude("concluded", domain.LiabilityNotEstablished)
 	withdrawn := screened("withdrawn", domain.ClaimEligible)
 	if err := withdrawn.Withdraw(claimBaseAt.Add(2 * time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	claims := map[domain.ClaimStage]*domain.ClaimItem{
-		domain.ClaimAwaitsScreening:   receivedClaim(t, "batch-1", "received"),
-		domain.ClaimAwaitsSupplement:  supplement("supplement", now.Add(24*time.Hour)),
-		domain.ClaimSupplementOverdue: supplement("overdue", now.Add(-time.Hour)),
-		domain.ClaimAwaitsConclusion:  screened("eligible", domain.ClaimEligible),
-		domain.ClaimStageConcluded:    concluded,
-		domain.ClaimStageIneligible:   screened("ineligible", domain.ClaimIneligible),
-		domain.ClaimStageWithdrawn:    withdrawn,
+		domain.ClaimAwaitsScreening:    receivedClaim(t, "batch-1", "received"),
+		domain.ClaimAwaitsSupplement:   supplement("supplement", now.Add(24*time.Hour)),
+		domain.ClaimSupplementOverdue:  supplement("overdue", now.Add(-time.Hour)),
+		domain.ClaimAwaitsConclusion:   screened("eligible", domain.ClaimEligible),
+		domain.ClaimAwaitsCompensation: conclude("established", domain.LiabilityPartiallyEstablished),
+		domain.ClaimStageConcluded:     concluded,
+		domain.ClaimStageIneligible:    screened("ineligible", domain.ClaimIneligible),
+		domain.ClaimStageWithdrawn:     withdrawn,
 	}
 	for stage, claim := range claims {
-		if got := claim.Stage(now, nil); got != stage {
+		if got := claim.Stage(now, nil, domain.ClaimCompensation{}); got != stage {
 			t.Fatalf("领域答 %v，want %v", got, stage)
 		}
 		fixture.inTx(t, ctx, func(txCtx context.Context) error {
@@ -112,7 +118,7 @@ func TestTheClaimStageIsTheSameInTheDatabaseAndInTheDomain(t *testing.T) {
 	photos := claimValue(t, domain.NewMaterialRequirementReference, "photos/damage")
 	for _, waiting := range []domain.ClaimStage{domain.ClaimAwaitsSupplement, domain.ClaimSupplementOverdue} {
 		claim := claims[waiting]
-		if got := claim.Stage(now, []domain.MaterialRequirementReference{photos}); got != domain.ClaimAwaitsScreening {
+		if got := claim.Stage(now, []domain.MaterialRequirementReference{photos}, domain.ClaimCompensation{}); got != domain.ClaimAwaitsScreening {
 			t.Fatalf("%s 收齐后领域答 %v", waiting, got)
 		}
 		fixture.inTx(t, ctx, func(txCtx context.Context) error {
@@ -136,6 +142,84 @@ func TestTheClaimStageIsTheSameInTheDatabaseAndInTheDomain(t *testing.T) {
 		if rows := page(url.Values{"stage": {waiting.String()}}).Rows; len(rows) != 1 {
 			t.Fatalf("撤销收讫之后 %s 有 %d 项，want 1", waiting, len(rows))
 		}
+	}
+
+	// 有了结论还等不等核定赔付，看结算按哪一版结论核定过、定了多少。晚到的旧一次核定不盖过新的，所以每一格用各自的索赔项。
+	for _, probe := range []struct {
+		name       string
+		conclusion domain.LiabilityConclusion
+		sequence   int
+		version    int
+		total      int64
+		want       domain.ClaimStage
+	}{
+		{"established-decided", domain.LiabilityFullyEstablished, 1, 1, 5000, domain.ClaimStageConcluded},
+		{"established-zero", domain.LiabilityPartiallyEstablished, 1, 1, 0, domain.ClaimStageConcluded},
+		{"established-on-another-version", domain.LiabilityFullyEstablished, 1, 2, 5000, domain.ClaimAwaitsCompensation},
+		{"denied-after-paying", domain.LiabilityNotEstablished, 1, 2, 5000, domain.ClaimAwaitsCompensation},
+		{"denied-after-zero", domain.LiabilityNotEstablished, 1, 2, 0, domain.ClaimStageConcluded},
+		{"denied-and-settled", domain.LiabilityNotEstablished, 2, 1, 5000, domain.ClaimStageConcluded},
+	} {
+		claim := conclude(probe.name, probe.conclusion)
+		compensation, err := domain.NewClaimCompensation(probe.sequence, probe.version, "USD", probe.total, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := claim.Stage(now, nil, compensation); got != probe.want {
+			t.Errorf("%s 领域答 %v，want %v", probe.name, got, probe.want)
+		}
+		fixture.inTx(t, ctx, func(txCtx context.Context) error {
+			if _, err := fixture.claims.Save(txCtx, tenant, claim); err != nil {
+				return err
+			}
+			return fixture.compensations.RecordClaimCompensation(txCtx, tenant, claim.Batch(), claim.ID(), compensation)
+		})
+		rows := page(url.Values{"q": {probe.name}}).Rows
+		if len(rows) != 1 || rows[0].Stage != probe.want.String() || rows[0].CompensationCurrency != "USD" || rows[0].CompensationMinor != probe.total {
+			t.Errorf("%s 库里答 %+v，want %v", probe.name, rows, probe.want)
+		}
+	}
+}
+
+// Covers: 结算送来的核定只往后走——晚到的旧一次不盖过新的；没核定过与他租户的读回零值。
+func TestTheLatestCompensationStandsWhicheverArrivesLast(t *testing.T) {
+	db := claimDB(t)
+	compensations, err := adapter.NewClaimCompensations(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := adapter.NewClaims(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, claim := claimValue(t, domain.NewTenantID, "tenant-a"), claimReference(t, "batch-1", "item-1")
+	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+		_, err := claims.Save(txCtx, tenant, receivedClaim(t, "batch-1", "item-1"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	record := func(sequence int, total int64) {
+		t.Helper()
+		compensation, err := domain.NewClaimCompensation(sequence, 1, "USD", total, claimBaseAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
+			return compensations.RecordClaimCompensation(txCtx, tenant, claim.Batch, claim.Item, compensation)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(1, 5000)
+	record(3, 2000)
+	record(2, 9000)
+	standing, err := compensations.FindClaimCompensation(t.Context(), tenant, claim.Batch, claim.Item)
+	if currency, total := standing.Amount(); err != nil || standing.Sequence() != 3 || currency != "USD" || total != 2000 || !standing.DecidedAt().Equal(claimBaseAt) {
+		t.Fatalf("读回第 %d 次 %s %d err = %v", standing.Sequence(), currency, total, err)
+	}
+	if other, err := compensations.FindClaimCompensation(t.Context(), claimValue(t, domain.NewTenantID, "tenant-b"), claim.Batch, claim.Item); err != nil || other.Decided() {
+		t.Fatalf("他租户读到了核定：%+v err = %v", other, err)
 	}
 }
 
@@ -212,6 +296,14 @@ func TestClaimHandlingWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	log, err := adapter.NewClaimHandling(db)
 	if err != nil {
 		t.Fatal(err)
+	}
+	compensations, err := adapter.NewClaimCompensations(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compensations.RecordClaimCompensation(t.Context(), domain.TenantID{}, domain.ClaimBatchReference{}, domain.ClaimItemID{},
+		domain.ClaimCompensation{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务记赔付核定应返回 ErrTransactionRequired，实得：%v", err)
 	}
 	if err := log.Append(t.Context(), domain.TenantID{}, domain.ClaimReference{}, domain.ClaimHandlingRecord{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务记办理记录应返回 ErrTransactionRequired，实得：%v", err)

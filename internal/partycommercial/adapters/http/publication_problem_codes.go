@@ -41,6 +41,15 @@ const (
 	ProblemCodeDeadlineCalendarNotComputable = "DEADLINE_CALENDAR_NOT_COMPUTABLE"
 	// ProblemCodeDeadlineClaimKindNotAllowed：这一种期限不分索赔类型，不能点名某一种。参数 `value`：收到的值。
 	ProblemCodeDeadlineClaimKindNotAllowed = "DEADLINE_CLAIM_KIND_NOT_ALLOWED"
+	// ProblemCodeShareOutOfRange：比例不在允许的范围里（赔付比例大于零、不超过全额；退运费比例零到全额）。参数 `value`：收到的
+	// 万分比。
+	ProblemCodeShareOutOfRange = "SHARE_OUT_OF_RANGE"
+	// ProblemCodeAmountNegative：金额是负数。参数 `value`：收到的数。
+	ProblemCodeAmountNegative = "AMOUNT_NEGATIVE"
+	// ProblemCodeAmountCurrencyMismatch：免赔或上限与币种没有同时给。没有参数。
+	ProblemCodeAmountCurrencyMismatch = "AMOUNT_CURRENCY_MISMATCH"
+	// ProblemCodeGoodsTermsWithoutBasis：不赔货值的行上写了比例、免赔、上限或币种。没有参数。
+	ProblemCodeGoodsTermsWithoutBasis = "GOODS_TERMS_WITHOUT_BASIS"
 )
 
 // codedProblem 是带问题码与参数的原因：Error() 仍是原话，errors.Is / As 照常穿过它。

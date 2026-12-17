@@ -36,7 +36,7 @@ export const policyKindLabels: Record<CommercialPolicyKind, string> = {
   // 版本自己的「控制怎么做」正文（ADR-0115）。中文里把「策略」点出来，让两个 chip 在同一屏分得开。
   PRE_ACCEPTANCE_FINANCIAL_CONTROL_POLICY: '接受前财务控制策略',
   // PC CONTEXT 原词。VE 那侧的通知义务、索赔类型覆盖两本册与本册正文归谁,pc-gaps/05 记着要走 ADR;这里只列
-  // PC 这一侧的正文(适用对象、责任方、索赔期限、最低材料),册名不带「VE」也不带「索赔」,不替那个所有权裁决开口。
+  // PC 这一侧的正文(适用对象、责任方、索赔期限、最低材料、赔付规则),册名不带「VE」也不带「索赔」,不替那个所有权裁决开口。
   CUSTOMER_SERVICE_RULE: '客户服务规则',
 };
 
@@ -76,7 +76,7 @@ export const policyKindSources: Record<CommercialPolicyKind, string> = {
     '授权规则的各个版本。一版可以指名一份价格政策给价卡做方向授权，正文再声明取消授权目录或授予一个动作（人工复核、主动拒绝、受控关闭、重开等），二者取其一。',
   CREDIT_POLICY: '信用政策的各个版本及其正文；额度按金额或按比例，二者只取其一。',
   CUSTOMER_SERVICE_RULE:
-    '客户服务规则的各个版本：适用于哪个服务产品或客户合同、由谁负责，各种索赔期限从哪件事起算、给几天，每种索赔类型至少要交哪几件材料。',
+    '客户服务规则的各个版本：适用于哪个服务产品或客户合同、由谁负责，各种索赔期限从哪件事起算、给几天，每种索赔类型至少要交哪几件材料、认定责任之后赔多少。',
 };
 
 // 商业方向封闭三格(domain CommercialDirection),中文与计价方向同词——同一个方向概念不因出现在不同页而换名,

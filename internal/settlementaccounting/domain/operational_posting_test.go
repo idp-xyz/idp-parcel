@@ -8,7 +8,7 @@ import (
 )
 
 func TestPostedAndUnsettledSubtractsWriteoffFromBothSides(t *testing.T) {
-	posted, unsettled, err := domain.PostedAndUnsettled(10_000, 4_000, 7_000)
+	posted, unsettled, err := domain.CustomerDirectionNets{Posted: 10_000, Writeoff: 4_000, Confirmed: 7_000}.PostedAndUnsettled()
 	if err != nil {
 		t.Fatalf("求余额：%v", err)
 	}
@@ -18,7 +18,7 @@ func TestPostedAndUnsettledSubtractsWriteoffFromBothSides(t *testing.T) {
 }
 
 func TestPostedAndUnsettledKeepsANegativePostedNet(t *testing.T) {
-	posted, unsettled, err := domain.PostedAndUnsettled(-500, 0, 0)
+	posted, unsettled, err := domain.CustomerDirectionNets{Posted: -500, Writeoff: 0, Confirmed: 0}.PostedAndUnsettled()
 	if err != nil {
 		t.Fatalf("退回大于收款：%v", err)
 	}
@@ -28,7 +28,7 @@ func TestPostedAndUnsettledKeepsANegativePostedNet(t *testing.T) {
 }
 
 func TestPostedAndUnsettledRefusesANegativeUnsettled(t *testing.T) {
-	posted, unsettled, err := domain.PostedAndUnsettled(100, 50, 0)
+	posted, unsettled, err := domain.CustomerDirectionNets{Posted: 100, Writeoff: 50, Confirmed: 0}.PostedAndUnsettled()
 	if !errors.Is(err, domain.ErrNegativeConfirmedUnsettled) {
 		t.Fatalf("err = %v，want 已确认未结为负", err)
 	}

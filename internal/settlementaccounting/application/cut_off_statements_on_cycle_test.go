@@ -68,6 +68,7 @@ type cycleFixture struct {
 	arrangements *arrangementsDouble
 	cutter       *cycleCutterDouble
 	adjustments  *adjustmentViewDouble
+	owed         *unbilledCompensationsDouble
 	candidates   cycleCandidatesDouble
 	handler      *application.CutOffStatementsOnCycleHandler
 	record       ports.StatementCycleRecord
@@ -91,6 +92,7 @@ func newCycleFixture(t *testing.T, candidates map[string][]ports.CycleCutCandida
 		arrangements: newArrangementsDouble(),
 		cutter:       &cycleCutterDouble{moment: moment},
 		adjustments:  newAdjustmentView(),
+		owed:         &unbilledCompensationsDouble{},
 		candidates:   cycleCandidatesDouble{byClosing: candidates},
 		record:       ports.StatementCycleRecord{Tenant: confirmCommand(t).TenantID, Cycle: cycle},
 	}
@@ -101,7 +103,7 @@ func newCycleFixture(t *testing.T, candidates map[string][]ports.CycleCutCandida
 		Moments:  newMomentHandler(t, momentViewOf(moment)), Charges: newChargeStore(),
 		Attributions: newAttributionJudge(t, newAttributionFormsDouble(), fixture.arrangements), AttributionDates: newChargeStore(),
 		Cutter: fixture.cutter, Clock: confirmClock{at: time.Date(2026, 10, 31, 11, 0, 0, 0, time.UTC)},
-		Adjustments: fixture.adjustments,
+		Adjustments: fixture.adjustments, Compensations: fixture.owed,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -44,7 +44,6 @@ func TestAFactSetAsideAsCollectedPrincipalAcceptsNoOtherMapping(t *testing.T) {
 	}{
 		{"mapping-statement", domain.TargetStatement, "STMT-A"},
 		{"mapping-account", domain.TargetAccount, "account-b"},
-		{"mapping-payable", domain.TargetPayable, "PAYABLE-1"},
 		{"mapping-credit", domain.TargetCreditNote, "CREDIT-1"},
 	} {
 		result, err := fixture.handler.Map(ctx, claimMapCommand(t, other.mapping, other.kind, other.target))
@@ -68,7 +67,7 @@ func TestAFactWithAnyOtherMappingCannotBeSetAsideAsCollectedPrincipal(t *testing
 	}{
 		{"statement", domain.TargetStatement, "STMT-A"},
 		{"account", domain.TargetAccount, "account-b"},
-		{"payable", domain.TargetPayable, "PAYABLE-1"},
+		{"credit-note", domain.TargetCreditNote, "CREDIT-1"},
 	} {
 		t.Run(existing.name, func(t *testing.T) {
 			fixture := newFundsFixture(t)

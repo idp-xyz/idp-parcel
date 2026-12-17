@@ -272,3 +272,49 @@ func TestServiceRulePreviewAnswersTheCrossRowGatesAndTheKind(t *testing.T) {
 	underCreditKind := strings.Replace(serviceRulePayload, `"kind": "CUSTOMER_SERVICE_RULE"`, `"kind": "CREDIT_POLICY"`, 1)
 	refused(t, underCreditKind, domain.ErrPublicationContentKindMismatch)
 }
+
+// 赔付规则逐格点名：哪一格不行、为什么，客户端查得到自己的话术；立得住的一行到达领域正文，比例与金额原数往返。
+func TestServiceRulePayloadNamesTheCompensationCellAtFault(t *testing.T) {
+	payload := func(row string) string {
+		return `{
+	  "kind": "CUSTOMER_SERVICE_RULE", "objectId": "csr-1", "version": "v1", "scope": "SYN-SCOPE-PC02C",
+	  "effectiveStartsAt": "2026-08-01T00:00:00Z",
+	  "references": {"SERVICE_PRODUCT": "product-1"},
+	  "customerServiceRule": {"serviceProduct": "product-1", "responsible": "operator-1", "scope": "SYN-SCOPE-PC02C",
+	    "claimDeadlines": [], "minimumMaterials": [], "claimCompensations": [` + row + `]}}`
+	}
+	for name, refused := range map[string]struct{ row, field, code string }{
+		"没说按什么价值":  {`{"basis": "MARKET_VALUE", "ratioBasisPoints": 10000}`, "basis", "NOT_IN_SET"},
+		"赔货值没写比例":  {`{"basis": "DECLARED_VALUE"}`, "ratioBasisPoints", "SHARE_OUT_OF_RANGE"},
+		"退运费超过全额":  {`{"basis": "NO_GOODS_VALUE", "freightRefundBasisPoints": 10001}`, "freightRefundBasisPoints", "SHARE_OUT_OF_RANGE"},
+		"上限是负数":    {`{"basis": "DECLARED_VALUE", "ratioBasisPoints": 10000, "currency": "USD", "parcelCapMinor": -1}`, "parcelCapMinor", "AMOUNT_NEGATIVE"},
+		"有上限没币种":   {`{"basis": "DECLARED_VALUE", "ratioBasisPoints": 10000, "parcelCapMinor": 100}`, "currency", "AMOUNT_CURRENCY_MISMATCH"},
+		"不赔货值却写比例": {`{"basis": "NO_GOODS_VALUE", "ratioBasisPoints": 5000}`, "basis", "GOODS_TERMS_WITHOUT_BASIS"},
+	} {
+		_, _, err := decodePublication(t, payload(refused.row)).Publication(pcNew(t, domain.NewTenantID, pcTenant))
+		var problems *commercialhttp.PublicationPayloadProblems
+		if !errors.As(err, &problems) {
+			t.Fatalf("%s：err = %v", name, err)
+		}
+		if len(problems.Problems) != 1 || problems.Problems[0].Field != "customerServiceRule.claimCompensations[0]."+refused.field ||
+			problems.Problems[0].Code != refused.code {
+			t.Fatalf("%s：problems = %+v, want %s %s", name, problems.Problems, refused.field, refused.code)
+		}
+	}
+
+	_, content, err := decodePublication(t, payload(`{"claimKind": "claim-loss", "basis": "DECLARED_VALUE", "ratioBasisPoints": 10000,
+		"currency": "USD", "parcelCapMinor": 10000, "kilogramCapMinor": 2000, "freightRefundBasisPoints": 5000}`)).
+		Publication(pcNew(t, domain.NewTenantID, pcTenant))
+	if err != nil {
+		t.Fatalf("立得住的一行：%v", err)
+	}
+	rows := content.CustomerServiceRule.Compensations
+	if len(rows) != 1 {
+		t.Fatalf("赔付行 = %#v", rows)
+	}
+	claimKind, _ := rows[0].ClaimKind()
+	if terms := rows[0].Terms(); claimKind.String() != "claim-loss" || terms.ParcelCapMinor != 10_000 || terms.KilogramCapMinor != 2_000 ||
+		terms.FreightRefundBasisPoints != 5_000 || terms.Currency.String() != "USD" {
+		t.Fatalf("赔付行变形：%s %#v", claimKind, terms)
+	}
+}

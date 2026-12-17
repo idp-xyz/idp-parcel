@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import { deepEqual, equal, throws } from 'node:assert/strict';
 import type { RefdataNames } from '../refdata-names';
-import { buildGuidedPayload } from '../../components/guided-form/guided-forms';
-import type { ExternalFundsFactRecord } from './api';
-import { fundsApplicationForm, fundsApplicationPayload, fundsDecisionTargets, FundsAmountError, minorAmountOf } from './funds-decisions';
+import { buildGuidedPayload, guidedFieldShown, guidedValuesAfterChange, suggestionsOf } from '../../components/guided-form/guided-forms';
+import type { AuditedPayableRecord, ExternalFundsFactRecord } from './api';
+import type { CompensationDecisionRecord } from './claim-compensation-api';
+import { fundsApplicationForm, fundsApplicationPayload, fundsDecisionTargets, fundsMappingForm, FundsAmountError, minorAmountOf } from './funds-decisions';
 
 const names = { currencyScales: new Map([['CNY', 2], ['JPY', 0]]) } as unknown as RefdataNames;
 
@@ -44,6 +45,44 @@ test('核销的映射清单取分配点到的那几条，金额换成最小单�
     () => fundsApplicationPayload({ targetCurrency: 'CNY', allocations: [{ mappingRef: 'FM-01', amount: '1.234' }] }, names),
     FundsAmountError,
   );
+});
+
+test('付赔付的那笔钱从要付的几笔里挑，别的目标照旧手填', () => {
+  const toPay = [{ compensation: 'COMP-1', reference: 'SYN-CLM-1', entryMinor: '5000', paidMinor: '1200', currency: 'CNY' }] as CompensationDecisionRecord[];
+  const form = fundsMappingForm([], [], toPay);
+  const picked = form.fields.find((field) => field.label === '付的是哪一笔赔付');
+  deepEqual(picked?.options?.map((option) => option.value), ['COMP-1']);
+  const payloadOf = (targetKind: string, targetRef: string) => {
+    const built = buildGuidedPayload(form, {
+      factRef: 'SYN-FUNDS-01', mappingRef: 'FM-01', targetKind, targetRef, basis: 'SYN-BASIS', mappedAt: '2026-12-09T10:00:00+08:00',
+    });
+    return built.ok ? built.payload.targetRef : built.errors;
+  };
+  equal(payloadOf('CUSTOMER_COMPENSATION', 'COMP-1'), 'COMP-1');
+  equal(payloadOf('STATEMENT', 'SYN-STMT-01'), 'SYN-STMT-01');
+  const asked = (targetKind: string) =>
+    fundsMappingForm([], []).fields.filter((field) => field.path === 'targetRef' && guidedFieldShown(field, { targetKind })).map((field) => field.label);
+  deepEqual(asked('CUSTOMER_COMPENSATION'), ['目标编号']);
+  deepEqual(asked('STATEMENT'), ['目标编号']);
+});
+
+test('付应付的那笔钱挂着审过的应付作候选，应付单号、账单号与供应商都认得出', () => {
+  const payables = [
+    { payable: 'PAY-1', documentNumber: 'SYN-AP-01', supplierBillNumber: 'SYN-INV-9', supplier: 'SYN-CARRIER', amount: '9900', currency: 'CNY' },
+    { payable: 'PAY-2', supplier: 'SYN-CARRIER', amount: '100', currency: 'CNY' },
+  ] as AuditedPayableRecord[];
+  const asked = fundsMappingForm([], [], [], payables).fields.filter((field) => field.path === 'targetRef' && guidedFieldShown(field, { targetKind: 'PAYABLE' }));
+  deepEqual(asked.map((field) => field.label), ['付的是哪一笔应付']);
+  const suggested = suggestionsOf(asked[0], {});
+  deepEqual(suggested.map((option) => option.value), ['PAY-1', 'PAY-2']);
+  equal(suggested[0].label.startsWith('SYN-AP-01 · 账单 SYN-INV-9 · SYN-CARRIER'), true);
+  equal(suggested[1].label.startsWith('SYN-CARRIER · '), true);
+});
+
+test('核销选中一笔收付款，核销币种随它写上；手填的流水号认不出，不动币种', () => {
+  const form = fundsApplicationForm([{ fact: 'SYN-FUNDS-01', kind: 'RECEIPT_CONFIRMED', currency: 'CNY', amount: '1', unappliedAmount: '1', mappings: [], applications: [] }] as unknown as ExternalFundsFactRecord[]);
+  equal(guidedValuesAfterChange(form.fields, {}, 'factRef', 'SYN-FUNDS-01').targetCurrency, 'CNY');
+  equal('targetCurrency' in guidedValuesAfterChange(form.fields, {}, 'factRef', 'SYN-FUNDS-99'), false);
 });
 
 test('三张表单各看各的授予：没有哪一项就不摆哪一张', () => {

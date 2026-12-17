@@ -150,6 +150,7 @@ func customerStatementBodyOf(row ports.CustomerStatementCatalogueRow) customerSt
 		TotalAmount:          minorAmount(row.TotalMinor),
 		LineCount:            row.LineCount,
 		AdjustmentCount:      row.AdjustmentCount,
+		CompensationCount:    row.CompensationCount,
 		PublishedAt:          rfc3339(row.PublishedAt),
 		Voided:               row.VoidedAt != nil,
 		VoidBasis:            row.VoidBasis,
@@ -233,10 +234,10 @@ type customerStatementListResponse struct {
 
 // customerStatementBody 逐字段透出一张已发布对账单。
 //
-// lineCount 与 adjustmentCount 是费用行与调整行的**行数**，不是金额：明细是详情面
+// lineCount、adjustmentCount 与 compensationCount 是费用行、调整行与赔付行的**行数**，不是金额：明细是详情面
 // 的内容，但「这张单里有几行」与「一行都没有」得分得开。总额不由行数派生，两者各自
 // 照实转写——CONTEXT 要求总额严格等于所含明细之和，那是写口的不变量，读口重算一遍
-// 只会在两处各说一套。两个计数是行数不是金额，故用数不用串。
+// 只会在两处各说一套。几个计数是行数不是金额，故用数不用串。
 //
 // voidBasis 与 voidedAt 成对缺席表示未作废。作废不删行不改总额，替代单用新单号，
 // 所以「已作废」是这一行上的留痕而不是它的消失。voided 恒在场，与作废两格在场与否同说一件事：
@@ -249,6 +250,7 @@ type customerStatementBody struct {
 	TotalAmount          string                    `json:"totalAmount"`
 	LineCount            int64                     `json:"lineCount"`
 	AdjustmentCount      int64                     `json:"adjustmentCount"`
+	CompensationCount    int64                     `json:"compensationCount"`
 	PublishedAt          string                    `json:"publishedAt"`
 	Voided               bool                      `json:"voided"`
 	VoidBasis            string                    `json:"voidBasis,omitempty"`
@@ -435,6 +437,16 @@ type statementLinesResponse struct {
 	PublishedAt string              `json:"publishedAt,omitempty"`
 	VoidedAt    string              `json:"voidedAt,omitempty"`
 	Lines       []statementLineBody `json:"lines,omitempty"`
+	// Compensations 缺席就是这张单上没有赔付。
+	Compensations []statementCompensationBody `json:"compensations,omitempty"`
+}
+
+// statementCompensationBody 是单上的一行赔付。amount 为正是抵给客户的，为负是改定之后收回的。
+type statementCompensationBody struct {
+	Compensation string `json:"compensation"`
+	Claim        string `json:"claim"`
+	Parcel       string `json:"parcel"`
+	Amount       string `json:"amount"`
 }
 
 type statementLineBody struct {
@@ -476,6 +488,11 @@ func NewQueryStatementLinesEndpoint(intake CatalogueQueryIntake, reader Statemen
 		}
 		for _, line := range found.Lines {
 			body.Lines = append(body.Lines, statementLineBody{Charge: line.Charge, Amount: minorAmount(line.AmountMinor)})
+		}
+		for _, line := range found.Compensations {
+			body.Compensations = append(body.Compensations, statementCompensationBody{
+				Compensation: line.Compensation, Claim: line.Claim, Parcel: line.Parcel, Amount: minorAmount(line.AmountMinor),
+			})
 		}
 		writeJSON(response, http.StatusOK, body)
 	})

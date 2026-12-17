@@ -457,7 +457,7 @@ func (handler *MapExternalFundsHandler) CorrectFact(
 ) (FundsResult, error) {
 	factRef, err := domain.NewFundsFactReference(command.Fact)
 	if err != nil {
-		return fundsRefusedAt("资金事实编号写法不对", "factRef"), nil
+		return fundsRefusedAt("收付款的流水号写法不对", "factRef"), nil
 	}
 	corrects, err := domain.NewFundsFactVersion(command.Corrects)
 	if err != nil {
@@ -485,7 +485,7 @@ func (handler *MapExternalFundsHandler) CorrectFact(
 	}
 	if !found {
 		// 更正一个未采用的事实：提交矛盾，不是库的事。
-		return fundsRefusedAt(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact), "factRef"), nil
+		return fundsRefusedAt(fmt.Sprintf("收付款 %s 不在本公司的册上：先在「登记收付款」里登记它", command.Fact), "factRef"), nil
 	}
 
 	digest := correctDigest(command)
@@ -510,7 +510,7 @@ func (handler *MapExternalFundsHandler) CorrectFact(
 	}
 	if !found {
 		// 更正一个未采用的事实：提交矛盾，不是库的事。
-		return fundsRefusedAt(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact), "factRef"), nil
+		return fundsRefusedAt(fmt.Sprintf("收付款 %s 不在本公司的册上：先在「登记收付款」里登记它", command.Fact), "factRef"), nil
 	}
 	if head.Fact.Version() != corrects {
 		// 回指的不是当前链头：提交矛盾，不是库的事。
@@ -716,7 +716,7 @@ func (handler *MapExternalFundsHandler) Map(
 	}
 	factRef, err := domain.NewFundsFactReference(command.Fact)
 	if err != nil {
-		return fundsRefused("资金事实编号写法不对"), nil
+		return fundsRefused("收付款的流水号写法不对"), nil
 	}
 
 	factKey := ports.FundsFactKey{TenantID: command.TenantID, Fact: factRef}
@@ -726,7 +726,7 @@ func (handler *MapExternalFundsHandler) Map(
 		return fundsUndecided(FundsFactStoreUnavailable, command.Fact), nil
 	}
 	if !lockedFound {
-		return fundsRefused(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact)), nil
+		return fundsRefused(fmt.Sprintf("收付款 %s 不在本公司的册上：先在「登记收付款」里登记它", command.Fact)), nil
 	}
 	factRecord, found, err := handler.deps.Facts.FindByKey(ctx, factKey)
 	if err != nil {
@@ -734,7 +734,7 @@ func (handler *MapExternalFundsHandler) Map(
 	}
 	if !found {
 		// 映射一个未采用的事实：提交矛盾，先采用再映射。
-		return fundsRefused(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact)), nil
+		return fundsRefused(fmt.Sprintf("收付款 %s 不在本公司的册上：先在「登记收付款」里登记它", command.Fact)), nil
 	}
 	_, factMinor := factRecord.Fact.Amount()
 
@@ -743,8 +743,11 @@ func (handler *MapExternalFundsHandler) Map(
 		// 付款失败的事实没有可分配的资金——映射无从谈起。
 		return FundsResult{outcome: UnfundableFactOutcome}, nil
 	}
+	if errors.Is(err, domain.ErrFundsOffTarget) {
+		return fundsRefusedAt(offTargetCause(factRecord.Fact.Kind()), "targetKind"), nil
+	}
 	if err != nil {
-		return fundsRefused("映射不成立：依据与映射时间都要写；退回的钱不能映射到赔付或追偿认可；认作代收本金只能整笔、目标写这条事实自己"), nil
+		return fundsRefused("映射不成立：依据与映射时间都要写；认作代收本金只能整笔、目标写这条事实自己"), nil
 	}
 
 	key := ports.FundsMappingKey{TenantID: command.TenantID, Mapping: mappingRef}
@@ -839,7 +842,7 @@ func (handler *MapExternalFundsHandler) Apply(
 	}
 	factRef, err := domain.NewFundsFactReference(command.Fact)
 	if err != nil {
-		return fundsRefused("资金事实编号写法不对"), nil
+		return fundsRefused("收付款的流水号写法不对"), nil
 	}
 	targetCurrency, err := domain.NewCurrencyCode(command.TargetCurrency)
 	if err != nil {
@@ -856,14 +859,14 @@ func (handler *MapExternalFundsHandler) Apply(
 		return fundsUndecided(FundsFactStoreUnavailable, command.Fact), nil
 	}
 	if !found {
-		return fundsRefused(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact)), nil
+		return fundsRefused(fmt.Sprintf("收付款 %s 不在本公司的册上：先在「登记收付款」里登记它", command.Fact)), nil
 	}
 	factRecord, found, err := handler.deps.Facts.FindByKey(ctx, factKey)
 	if err != nil {
 		return fundsUndecided(FundsFactStoreUnavailable, command.Fact), nil
 	}
 	if !found {
-		return fundsRefused(fmt.Sprintf("资金事实 %s 不在本公司的册上：先在「外部资金事实」采用它", command.Fact)), nil
+		return fundsRefused(fmt.Sprintf("收付款 %s 不在本公司的册上：先在「登记收付款」里登记它", command.Fact)), nil
 	}
 	_, factMinor := factRecord.Fact.Amount()
 
@@ -1184,11 +1187,12 @@ func (handler *MapExternalFundsHandler) admitApplicationScopes(
 		if !scope.statement {
 			continue
 		}
-		postedNet, writeoffNet, confirmed, err := handler.deps.Books.CustomerDirectionNets(ctx, tenant, scope.scope)
+		nets, err := handler.deps.Books.CustomerDirectionNets(ctx, tenant, scope.scope)
 		if err != nil {
 			return nil, FundsResult{}, false, err
 		}
-		if _, _, err := domain.PostedAndUnsettled(postedNet, writeoffNet+scope.writeoff, confirmed); errors.Is(err, domain.ErrNegativeConfirmedUnsettled) {
+		nets.Writeoff += scope.writeoff
+		if _, _, err := nets.PostedAndUnsettled(); errors.Is(err, domain.ErrNegativeConfirmedUnsettled) {
 			return nil, fundsRefused("核销后这个客户账户的已确认未结会成负数：分给对账单的金额超过了它还没结的部分"), true, nil
 		}
 	}
@@ -1302,7 +1306,7 @@ func factFrom(command AdoptFundsFactCommand) (domain.ExternalFundsFact, error) {
 	}
 	var err error
 	if spec.Fact, err = domain.NewFundsFactReference(command.Fact); err != nil {
-		return domain.ExternalFundsFact{}, fundsFieldRefusal{"资金事实编号写法不对", "factRef"}
+		return domain.ExternalFundsFact{}, fundsFieldRefusal{"收付款的流水号写法不对", "factRef"}
 	}
 	if spec.Source, err = domain.NewFundsSourceRegistrationReference(command.Source); err != nil {
 		return domain.ExternalFundsFact{}, fundsFieldRefusal{"来源登记写法不对", "sourceRef"}
@@ -1337,6 +1341,20 @@ func mappingFrom(
 		}
 	}
 	return domain.MapFundsToTarget(fact, mappingRef, command.TargetKind, target, basis, command.MappedAt)
+}
+
+// offTargetCause 说这一种收付款为什么到不了所选的目标、该去哪里改。
+func offTargetCause(kind domain.FundsFactKind) string {
+	switch kind {
+	case domain.FundsReceiptConfirmed:
+		return "这是一笔到账，不能用来付供应商应付或客户赔付；付出去的钱要登记成「已付出」"
+	case domain.FundsPaymentConfirmed:
+		return "这是一笔付出去的钱，只能核到供应商应付、供应商贷项或客户赔付；退给客户的余款要登记成「资金退回」"
+	case domain.FundsReturned:
+		return "退回的钱不能映射到赔付、追偿认可或代收本金；原来那笔付款或收款退了，撤销它的核销"
+	default:
+		return "这一种收付款到不了所选的目标"
+	}
 }
 
 // collectedPrincipalExcludes 判这一笔映射与这条事实上已有的映射是否互斥：整条认作代收本金的事实不接受任何别的映射

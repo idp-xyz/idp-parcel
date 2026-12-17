@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -254,6 +255,12 @@ func TestAnUndeclaredUnroutedEnvelopeIsParkedAsAnAssemblyGap(t *testing.T) {
 	}
 }
 
+// retiredEventTypes 是回填名单里有、产品已不再发出的类型，值写它为什么不留历史放弃。迁移施加过就不回头改，而终局登记只收有人发出的
+// 类型，两头都登不了，所以记在这里。
+var retiredEventTypes = map[eventing.EventType]string{
+	"settlement-accounting.claim-amount.formed": "赔付金额没有过登记入口，哪个租户的发件箱里都不会有它；赔付改由核定赔付发 claim-compensation.decided",
+}
+
 // backfillSkipPattern 从迁移的回填里取出不抄的类型名单。
 var backfillSkipPattern = regexp.MustCompile(`(?s)o\.event_type IN \((.*?)\)`)
 
@@ -286,7 +293,16 @@ func TestTheBackfillLeavesTerminalNoSubscriberRowsInTheOutbox(t *testing.T) {
 	if len(skipped) == 0 {
 		t.Fatal("回填的不抄名单是空的")
 	}
+	emitted, _ := scanEventCatalogue(t).emitted()
+	for eventType := range retiredEventTypes {
+		if _, still := emitted[eventType]; still || !slices.Contains(skipped, eventType) {
+			t.Errorf("%s 登为已停用，可它还有人发出或不在回填名单里：删掉那一行", eventType)
+		}
+	}
 	for _, eventType := range skipped {
+		if _, retired := retiredEventTypes[eventType]; retired {
+			continue
+		}
 		if _, ok := terminalEvents[eventType]; !ok {
 			t.Errorf("回填不抄 %s，可它没登为终局事实：它的历史放弃会从页面上消失", eventType)
 		}

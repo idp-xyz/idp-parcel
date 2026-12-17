@@ -35,10 +35,10 @@ export const decisionBundles: readonly DecisionBundle[] = [
     ],
   },
   {
-    // 替客户登记索赔归客服；登记之后的审核、裁定、定责与复核归理赔，各是一种授予，人手少时一个人可以全拿。
+    // 替客户登记索赔归客服；登记之后的审核、裁定、定责、复核与核定赔付归理赔，各是一种授予，人手少时一个人可以全拿。
     id: 'claims',
     label: '理赔',
-    kinds: ['CLAIM_ELIGIBILITY_SCREENING', 'CLAIM_ELIGIBILITY_RULING', 'CLAIM_LIABILITY_CONCLUSION', 'CLAIM_LIABILITY_REVIEW'],
+    kinds: ['CLAIM_ELIGIBILITY_SCREENING', 'CLAIM_ELIGIBILITY_RULING', 'CLAIM_LIABILITY_CONCLUSION', 'CLAIM_LIABILITY_REVIEW', 'CLAIM_COMPENSATION'],
   },
   {
     id: 'dispatch',

@@ -6,6 +6,7 @@ import {
   billingStallTally,
   byUrgency,
   claimItemTally,
+  compensationToPayTally,
   countText,
   customsHeldTally,
   customsNotConfiguredTally,
@@ -227,6 +228,7 @@ test('客户索赔的两种等法', () => {
   deepEqual(waiting, { total: 3, since: [ago(30)], oldestInHand: true });
   const overdue = readingOf({ kind: 'outcome', body: { page: { total: 2 }, items: [{ supplementDeadline: ago(5) }] } }, overdueClaimTally);
   equal(longestWaitOf(overdue, now), 5 * 3_600_000);
+  deepEqual(compensationToPayTally({ page: { total: 1 }, compensations: [{ decidedAt: ago(2) }] }), { total: 1, since: [ago(2)], oldestInHand: true });
   ok(waitIsLowerBound(overdue));
 });
 

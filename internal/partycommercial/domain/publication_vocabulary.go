@@ -73,11 +73,13 @@ func PublicationVocabulary(kind CommercialObjectKind) ([]VocabularySet, error) {
 			{Name: "action", Codes: closedCodes(AuthorizedAction.valid, AuthorizedAction.String)},
 		}, nil
 	case CustomerServiceRuleObject:
-		// 票 18：customerServiceRuleBody 里唯一的封闭集是 claimDeadlines[].kind（三种期限，visibility-exception CONTEXT）。
+		// customerServiceRuleBody 里的封闭集是 claimDeadlines[].kind（三种期限，visibility-exception CONTEXT）与
+		// claimCompensations[].basis（货物损失按什么价值赔）。
 		// 起算事件、日历、索赔类型与材料都是开放引用（customer_service_rule.go 各自的头注：解释权在 VE），不成集合——
 		// 本上下文替它们造一份枚举就是发明 VE 的词。
 		return []VocabularySet{
 			{Name: "kind", Codes: closedCodes(ClaimDeadlineKind.valid, ClaimDeadlineKind.String)},
+			{Name: "basis", Codes: closedCodes(ClaimCompensationBasis.valid, ClaimCompensationBasis.String)},
 		}, nil
 	case CreditPolicyObject:
 		// ADR-0129：creditPolicy.ratioBase 是本册正文里唯一的封闭集（比例额度的基数）。责任法人、权限等级与费用类型

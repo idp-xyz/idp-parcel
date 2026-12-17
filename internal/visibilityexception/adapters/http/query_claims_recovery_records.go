@@ -3,6 +3,7 @@ package visibilityhttp
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
 	"go.idp.xyz/idp-parcel/internal/visibilityexception/domain"
@@ -216,6 +217,11 @@ func claimItemBodyOf(row ports.ClaimItemCatalogueRow) claimItemBody {
 		Stage:                 row.Stage,
 		ConclusionVersion:     row.ConclusionVersion,
 	}
+	if row.CompensationCurrency != "" {
+		body.Compensation = &claimCompensationAmountBody{
+			Currency: row.CompensationCurrency, AmountMinor: strconv.FormatInt(row.CompensationMinor, 10),
+		}
+	}
 	if row.SupplementDeadline != nil {
 		body.SupplementDeadline = catalogueInstant(*row.SupplementDeadline)
 	}
@@ -357,6 +363,13 @@ type claimItemBody struct {
 	// Stage 是走到哪一步（domain.ClaimStage 的词）；ConclusionVersion 是当前结论的版本，没有结论时缺席。
 	Stage             string `json:"stage"`
 	ConclusionVersion int    `json:"conclusionVersion,omitempty"`
+	// Compensation 是结算最近一次核定、一共定给客户多少；还没核定过就缺席。
+	Compensation *claimCompensationAmountBody `json:"compensation,omitempty"`
+}
+
+type claimCompensationAmountBody struct {
+	Currency    string `json:"currency"`
+	AmountMinor string `json:"amountMinor"`
 }
 
 type recoveryMatterListResponse struct {

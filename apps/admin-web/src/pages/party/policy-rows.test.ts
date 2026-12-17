@@ -204,6 +204,7 @@ test('客户服务规则册：chip 词表、列集与「谁喂它」都有它，
       '规则范围',
       '索赔期限',
       '最低材料',
+      '赔付规则',
       '有效期',
       '发布时间',
     ],
@@ -249,6 +250,7 @@ const customerServiceRules: CommercialPolicyListResponseBody = {
           { kind: 'MATERIAL_SUPPLEMENT', startEvent: 'event-claim-filed', durationDays: 7, calendar: 'calendar-cn' },
         ],
         minimumMaterials: [{ claimKind: 'claim-loss', materials: ['material-invoice', 'material-photo'] }],
+        claimCompensations: [],
       },
     },
     {
@@ -266,6 +268,7 @@ const customerServiceRules: CommercialPolicyListResponseBody = {
         registeredAt: '2026-01-01T00:00:00Z',
         claimDeadlines: [],
         minimumMaterials: [{ claimKind: 'claim-damage', materials: ['material-photo'] }],
+        claimCompensations: [{ claimKind: 'LOSS', basis: 'PROVEN_VALUE', ratioBasisPoints: 5000, freightRefundBasisPoints: 0 }],
       },
     },
   ],
@@ -305,6 +308,7 @@ test('登了正文的客户服务规则按后端顺序逐项列出期限与材�
   // 空数组是正文说出的真话，不是坏数据，也不是「未登记正文」；挂产品的那一版无行，索赔那一维答未登记（ADR-0176 决定二）。
   equal(product.values.claimDeadlines, '未登记');
   equal(product.values.minimumMaterials, 'claim-damage：material-photo');
+  equal(product.values.claimCompensations, '丢失：按客户证明的货值赔 50%；不退运费');
 });
 
 // ADR-0176 决定二：挂客户合同的那一版无行即继承同范围产品版那一行——与挂产品的那一版同一个空数组，读法相反。
@@ -317,6 +321,7 @@ test('挂合同的客户服务规则版本子表为空读作继承产品版，�
 
   equal(contractTier.values.appliesTo, '客户合同:contract-1');
   equal(contractTier.values.minimumMaterials, '沿用产品上的规定');
+  equal(contractTier.values.claimCompensations, '沿用产品上的规定');
 });
 
 test('客户服务规则布尔说已登记而正文节缺了是响应不合契约，如实点名而不是显示成空', () => {

@@ -53,6 +53,8 @@ export function claimNextStep(row: Pick<ClaimItemRecord, 'stage' | 'supplementDe
       return '补充期限已过，定延期、继续还是不予受理';
     case 'AWAITING_CONCLUSION':
       return '认定责任';
+    case 'AWAITING_COMPENSATION':
+      return '核定赔多少';
     case 'CONCLUDED':
       if (!row.reviewBy) return '—';
       return Date.parse(row.reviewBy) > now.getTime() ? `客户可申请复核，${formatInstant(row.reviewBy)} 前` : '复核期已过';

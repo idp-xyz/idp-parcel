@@ -293,16 +293,17 @@ func (double *liabilityDownstreamDouble) HandOffLiability(
 }
 
 type claimFixture struct {
-	handler      *application.HandleClaimHandler
-	claims       *claimStoreDouble
-	claimNumbers *documentNumberDouble
-	eligibility  *eligibilityRuleDouble
-	startFacts   *startFactDouble
-	evidence     *evidenceViewDouble
-	handling     *claimHandlingDouble
-	recoveries   *recoveryStoreDouble
-	identities   *recoveryIdentityDouble
-	settlement   *liabilityDownstreamDouble
+	compensations claimCompensationDouble
+	handler       *application.HandleClaimHandler
+	claims        *claimStoreDouble
+	claimNumbers  *documentNumberDouble
+	eligibility   *eligibilityRuleDouble
+	startFacts    *startFactDouble
+	evidence      *evidenceViewDouble
+	handling      *claimHandlingDouble
+	recoveries    *recoveryStoreDouble
+	identities    *recoveryIdentityDouble
+	settlement    *liabilityDownstreamDouble
 }
 
 // 随产品发布的三种起算事件与一份自然日历，规则里写的就是这几串。
@@ -385,16 +386,17 @@ func newClaimFixture(t *testing.T) *claimFixture {
 // handlerAt 是同一批协作方、换一个时刻的编排：期限的测试要在截止前后各问一次。
 func (fixture *claimFixture) handlerAt(at time.Time) *application.HandleClaimHandler {
 	return application.NewHandleClaimHandler(application.HandleClaimDeps{
-		Claims:       fixture.claims,
-		ClaimNumbers: fixture.claimNumbers,
-		Eligibility:  fixture.eligibility,
-		StartFacts:   fixture.startFacts,
-		Evidence:     fixture.evidence,
-		Handling:     fixture.handling,
-		Recoveries:   fixture.recoveries,
-		Identities:   fixture.identities,
-		Settlement:   fixture.settlement,
-		Clock:        fixedClock{at: at},
+		Claims:        fixture.claims,
+		ClaimNumbers:  fixture.claimNumbers,
+		Eligibility:   fixture.eligibility,
+		StartFacts:    fixture.startFacts,
+		Evidence:      fixture.evidence,
+		Handling:      fixture.handling,
+		Recoveries:    fixture.recoveries,
+		Identities:    fixture.identities,
+		Settlement:    fixture.settlement,
+		Compensations: &fixture.compensations,
+		Clock:         fixedClock{at: at},
 	})
 }
 

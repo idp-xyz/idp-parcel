@@ -29,11 +29,11 @@ func recomputeCustomerScope(
 		return time.Time{}, err
 	}
 	asOf := clock.Now()
-	postedNet, writeoffNet, confirmed, err := books.CustomerDirectionNets(ctx, tenant, scope)
+	nets, err := books.CustomerDirectionNets(ctx, tenant, scope)
 	if err != nil {
 		return time.Time{}, err
 	}
-	posted, unsettled, err := domain.PostedAndUnsettled(postedNet, writeoffNet, confirmed)
+	posted, unsettled, err := nets.PostedAndUnsettled()
 	if err != nil {
 		// 带上是哪个作用域：一笔映射、核销或撤销可能一次重算几个作用域，续办要人去核对的是账不平的那一个。
 		return time.Time{}, fmt.Errorf("%w：作用域 法人 %s、账户 %s、币种 %s", err,

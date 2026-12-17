@@ -140,9 +140,8 @@ type externalFundsFactListResponse struct {
 // （前者要人去分配，后者要人去看当初为什么撤）。撤销不删历史，那一截金额必须在某处
 // 仍然看得见。
 //
-// kind 照实透出不译成收付方向：封闭集 RECEIPT_CONFIRMED / PAYMENT_FAILED /
-// FUNDS_RETURNED 里只有一格是「收到了钱」，折成收/付两向会把「付款失败」与「资金
-// 退回」压成同一格。
+// kind 照实透出不译成收付方向：封闭集是 domain.FundsFactKind，收到了钱与付出了钱各只有一格，折成收/付两向会把
+// 「付款失败」与「资金退回」也压进去。
 //
 // operationEvidence 只在链头那一版记了提交方时在场（ADR-0236 决定三）：缺席是「那一路不记」，不写空串冒充「无人提交」。
 //

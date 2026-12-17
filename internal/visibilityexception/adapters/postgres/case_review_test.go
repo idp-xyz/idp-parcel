@@ -30,6 +30,7 @@ type caseReviewFixture struct {
 	claims        *adapter.Claims
 	recoveries    *adapter.Recoveries
 	registrar     *adapter.MaterialReceiptRegistrar
+	compensations *adapter.ClaimCompensations
 	transactor    bentoapp.Transactor
 	pool          *pgxpool.Pool
 }
@@ -70,8 +71,13 @@ func newCaseReviewFixture(t *testing.T) *caseReviewFixture {
 	if err != nil {
 		t.Fatalf("构造材料收讫登记：%v", err)
 	}
+	compensations, err := adapter.NewClaimCompensations(db)
+	if err != nil {
+		t.Fatalf("构造赔付核定：%v", err)
+	}
 	return &caseReviewFixture{
 		registrar:     registrar,
+		compensations: compensations,
 		review:        review,
 		episodes:      episodes,
 		requests:      requests,

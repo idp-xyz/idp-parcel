@@ -877,6 +877,20 @@ type customerServiceRuleContentBody struct {
 	RegisteredAt     string                 `json:"registeredAt"`
 	ClaimDeadlines   []claimDeadlineBody    `json:"claimDeadlines"`
 	MinimumMaterials []minimumMaterialsBody `json:"minimumMaterials"`
+	// 键名与发布载荷、规范化文档同一套；空清单即这一版没写赔付。
+	ClaimCompensations []claimCompensationBody `json:"claimCompensations"`
+}
+
+// claimCompensationBody 的 claimKind 缺席即管全部索赔类型；金额缺席即没有那一项。
+type claimCompensationBody struct {
+	ClaimKind                string `json:"claimKind,omitempty"`
+	Basis                    string `json:"basis"`
+	RatioBasisPoints         int64  `json:"ratioBasisPoints,omitempty"`
+	Currency                 string `json:"currency,omitempty"`
+	DeductibleMinor          int64  `json:"deductibleMinor,omitempty"`
+	ParcelCapMinor           int64  `json:"parcelCapMinor,omitempty"`
+	KilogramCapMinor         int64  `json:"kilogramCapMinor,omitempty"`
+	FreightRefundBasisPoints int64  `json:"freightRefundBasisPoints"`
 }
 
 // claimDeadlineBody 的 claimKind 缺席即管全部索赔类型。
@@ -911,13 +925,17 @@ func customerServiceRuleBodyOf(row ports.CustomerServiceRuleRow) customerService
 		return body
 	}
 	content := &customerServiceRuleContentBody{
-		ServiceProduct:   row.ServiceProduct,
-		CustomerContract: row.CustomerContract,
-		ResponsibleParty: row.ResponsibleParty,
-		Scope:            row.RuleScope,
-		RegisteredAt:     rfc3339(row.RegisteredAt),
-		ClaimDeadlines:   make([]claimDeadlineBody, 0, len(row.ClaimDeadlines)),
-		MinimumMaterials: make([]minimumMaterialsBody, 0, len(row.MinimumMaterials)),
+		ServiceProduct:     row.ServiceProduct,
+		CustomerContract:   row.CustomerContract,
+		ResponsibleParty:   row.ResponsibleParty,
+		Scope:              row.RuleScope,
+		RegisteredAt:       rfc3339(row.RegisteredAt),
+		ClaimDeadlines:     make([]claimDeadlineBody, 0, len(row.ClaimDeadlines)),
+		MinimumMaterials:   make([]minimumMaterialsBody, 0, len(row.MinimumMaterials)),
+		ClaimCompensations: make([]claimCompensationBody, 0, len(row.Compensations)),
+	}
+	for _, compensation := range row.Compensations {
+		content.ClaimCompensations = append(content.ClaimCompensations, claimCompensationBody(compensation))
 	}
 	for _, deadline := range row.ClaimDeadlines {
 		content.ClaimDeadlines = append(content.ClaimDeadlines, claimDeadlineBody{

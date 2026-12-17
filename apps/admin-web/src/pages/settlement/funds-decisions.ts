@@ -6,7 +6,9 @@ import type { GuidedFormDefinition, GuidedFormValues } from '../../components/gu
 import type { RegistrationResponseBody, RegistrationTarget } from '../../components/registration';
 import { postMasterData, type ApiResult } from '../catalogue-api';
 import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
-import type { CustomerStatementRecord, ExternalFundsFactRecord } from './api';
+import type { AuditedPayableRecord, CustomerStatementRecord, ExternalFundsFactRecord } from './api';
+import { labelFor } from '../../vocabulary/status';
+import type { CompensationDecisionRecord } from './claim-compensation-api';
 import { formatMoney, minorOfMajor } from './money';
 
 export const fundsMappingEndpoint = '/settlement-funds-mapping-registrations';
@@ -32,6 +34,32 @@ export const fundsTargetKindLabels: Record<string, string> = {
 const targetKindOptions = Object.entries(fundsTargetKindLabels).map(([value, label]) => ({ value, label }));
 
 /**
+ * 一种收付款到得了哪几类目标，与 domain.FundsFactKind 的 Reaches 同一张表：付出去的钱核不到客户的对账单上，到账核不到应付与赔付上。
+ * 服务端照样把关；这里只是不摆选了必被拒的那几项。
+ */
+const targetKindsReached: Record<string, readonly string[]> = {
+  RECEIPT_CONFIRMED: ['STATEMENT', 'ACCOUNT', 'CREDIT_NOTE', 'RECOVERY_ACKNOWLEDGEMENT', 'COLLECTED_PRINCIPAL'],
+  PAYMENT_CONFIRMED: ['PAYABLE', 'CREDIT_NOTE', 'CUSTOMER_COMPENSATION'],
+  FUNDS_RETURNED: ['STATEMENT', 'ACCOUNT', 'PAYABLE', 'CREDIT_NOTE'],
+};
+
+/**
+ * 「核到哪类」按所选那笔钱的种类给选项：每一种一格、同一个路径，只画对得上的那一格。手填的流水号不知道种类，全部都摆。
+ */
+function targetKindFields(facts: readonly ExternalFundsFactRecord[]): GuidedFormDefinition['fields'] {
+  const kindOf = (values: GuidedFormValues) => facts.find((fact) => fact.fact === values.factRef)?.kind ?? '';
+  const field = { path: 'targetKind', label: '核到哪类', kind: 'select' as const, required: true };
+  return [
+    ...Object.entries(targetKindsReached).map(([kind, reached]) => ({
+      ...field,
+      options: targetKindOptions.filter((option) => reached.includes(option.value)),
+      shownWhen: (values: GuidedFormValues) => kindOf(values) === kind,
+    })),
+    { ...field, options: targetKindOptions, shownWhen: (values) => !(kindOf(values) in targetKindsReached) },
+  ];
+}
+
+/**
  * 主单位的金额串换成最小单位的整数。小数位取币种目录；目录没读到或位数超了答 undefined，由调用方拦下，不猜。
  * 「182」「182.0」「182.00」在两位小数的币种上都是 18200。
  */
@@ -44,7 +72,7 @@ export function minorAmountOf(major: string, currency: string, names: RefdataNam
 }
 
 function factLabel(fact: ExternalFundsFactRecord): string {
-  return `${fact.fact} · ${formatMoney(fact.amount, fact.currency)} · 未核 ${formatMoney(fact.unappliedAmount, fact.currency)}`;
+  return `${fact.fact} · ${labelFor(fact.kind)} ${formatMoney(fact.amount, fact.currency)} · 未核 ${formatMoney(fact.unappliedAmount, fact.currency)}`;
 }
 
 function factField(facts: readonly ExternalFundsFactRecord[]) {
@@ -54,6 +82,17 @@ function factField(facts: readonly ExternalFundsFactRecord[]) {
     : { path: 'factRef', label: '收付款', kind: 'text' as const, required: true, hint: '银行流水号；先在「登记收付款」里登记' };
 }
 
+/** 核销那张：选中一笔钱，核销币种就照它的写——跨币种没有换算依据，另写一个只会被拒。 */
+function factFieldCarryingCurrency(facts: readonly ExternalFundsFactRecord[]) {
+  return {
+    ...factField(facts),
+    fills: (value: string): GuidedFormValues | undefined => {
+      const fact = facts.find((candidate) => candidate.fact === value);
+      return fact ? { targetCurrency: fact.currency } : undefined;
+    },
+  };
+}
+
 /** 此刻还能收钱的对账单：已发布、没作废。列进提示里，核到对账单时照抄单号。 */
 export function openStatementsHint(statements: readonly CustomerStatementRecord[]): string {
   const open = statements.filter((statement) => !statement.voidedAt).slice(0, 6);
@@ -61,13 +100,76 @@ export function openStatementsHint(statements: readonly CustomerStatementRecord[
   return `对账单写对账单号（${open.map((statement) => `${statement.statementNumber} ${statement.account} ${formatMoney(statement.totalAmount, statement.currency)}`).join('；')}）；账户写结算账户号`;
 }
 
-export function fundsMappingForm(facts: readonly ExternalFundsFactRecord[], statements: readonly CustomerStatementRecord[]): GuidedFormDefinition {
+const compensationTarget = 'CUSTOMER_COMPENSATION';
+
+/** 还没付清的赔付：挑着写，赔付编号是系统给的一串，不让人抄。 */
+export function compensationOptions(compensations: readonly CompensationDecisionRecord[]): { value: string; label: string }[] {
+  return compensations.map((row) => ({
+    value: row.compensation,
+    label: `${row.reference} · 还要付 ${formatMoney((BigInt(row.entryMinor) - BigInt(row.paidMinor)).toString(), row.currency)}`,
+  }));
+}
+
+const payableTarget = 'PAYABLE';
+
+/** 审核应付的候选：应付标识是系统生成的一串，标上应付单号、供应商与金额让人认得出。 */
+export function payableSuggestions(payables: readonly AuditedPayableRecord[]): { value: string; label: string }[] {
+  return payables.map((row) => ({
+    value: row.payable,
+    label: [row.documentNumber, row.supplierBillNumber ? `账单 ${row.supplierBillNumber}` : undefined, row.supplier, formatMoney(row.amount, row.currency)]
+      .filter(Boolean)
+      .join(' · '),
+  }));
+}
+
+/**
+ * 目标编号：付赔付的从要付的几笔里挑；付应付的照样能手填，下面挂着审过的应付作候选；别的手填。一笔要付的赔付都没有时赔付也手填。
+ */
+function targetFields(
+  statements: readonly CustomerStatementRecord[],
+  compensations: readonly CompensationDecisionRecord[],
+  payables: readonly AuditedPayableRecord[],
+): GuidedFormDefinition['fields'] {
+  const paysPayable = (values: GuidedFormValues) => values.targetKind === payableTarget;
+  const payable = {
+    path: 'targetRef',
+    label: '付的是哪一笔应付',
+    kind: 'text' as const,
+    required: true,
+    suggestions: payableSuggestions(payables),
+    hint: '填应付的编号；输入应付单号、账单号或供应商能从候选里挑',
+    shownWhen: paysPayable,
+  };
+  const typed = { path: 'targetRef', label: '目标编号', kind: 'text' as const, required: true, hint: openStatementsHint(statements) };
+  if (compensations.length === 0) return [payable, { ...typed, shownWhen: (values) => !paysPayable(values) }];
+  const paysCompensation = (values: GuidedFormValues) => values.targetKind === compensationTarget;
+  return [
+    payable,
+    {
+      path: 'targetRef',
+      label: '付的是哪一笔赔付',
+      kind: 'select',
+      required: true,
+      options: compensationOptions(compensations),
+      hint: '只列核定为另行付款、还没付清的',
+      shownWhen: paysCompensation,
+    },
+    { ...typed, shownWhen: (values) => !paysCompensation(values) && !paysPayable(values) },
+  ];
+}
+
+export function fundsMappingForm(
+  facts: readonly ExternalFundsFactRecord[],
+  statements: readonly CustomerStatementRecord[],
+  compensations: readonly CompensationDecisionRecord[] = [],
+  payables: readonly AuditedPayableRecord[] = [],
+): GuidedFormDefinition {
   return {
     fields: [
       factField(facts),
       { path: 'mappingRef', label: '映射编号', kind: 'text', required: true, autoIdPrefix: 'FM' },
-      { path: 'targetKind', label: '核到哪类', kind: 'select', required: true, options: targetKindOptions },
-      { path: 'targetRef', label: '目标编号', kind: 'text', required: true, hint: openStatementsHint(statements) },
+      ...targetKindFields(facts),
+      ...targetFields(statements, compensations, payables),
       { path: 'basis', label: '映射依据', kind: 'text', required: true, hint: '凭什么认定这笔钱是付这张单的：回单附言、客户来函或对账确认的编号' },
       { path: 'mappedAt', label: '映射时间', kind: 'datetime', required: true },
     ],
@@ -114,7 +216,7 @@ function allocationTargetFields(facts: readonly ExternalFundsFactRecord[]): Guid
 export function fundsApplicationForm(facts: readonly ExternalFundsFactRecord[]): GuidedFormDefinition {
   return {
     fields: [
-      factField(facts),
+      factFieldCarryingCurrency(facts),
       { path: 'applicationRef', label: '核销编号', kind: 'text', required: true, autoIdPrefix: 'FA' },
       { path: 'targetCurrency', label: '核销币种', kind: 'text', required: true, hint: '与收付款同一币种；跨币种没有换算依据，核不了' },
       {
@@ -221,7 +323,7 @@ export function fundsDecisionProblemNote(code: string, fallback: (code: string) 
 }
 
 // 换不出最小单位时不发请求，就地答一格调用方问题，理由散文由面板照常摆出。
-const post = (endpoint: string, shape: (snapshot: unknown) => unknown = (snapshot) => snapshot) =>
+export const postShaped = (endpoint: string, shape: (snapshot: unknown) => unknown = (snapshot) => snapshot) =>
   (snapshot: unknown): Promise<ApiResult<RegistrationResponseBody>> => {
     let body: unknown;
     try {
@@ -237,6 +339,8 @@ export function fundsDecisionTargets(
   facts: readonly ExternalFundsFactRecord[],
   statements: readonly CustomerStatementRecord[],
   may: { mapping: boolean; application: boolean; reversal: boolean },
+  compensations: readonly CompensationDecisionRecord[] = [],
+  payables: readonly AuditedPayableRecord[] = [],
 ): RegistrationTarget[] {
   const targets: RegistrationTarget[] = [];
   if (may.mapping) {
@@ -245,9 +349,9 @@ export function fundsDecisionTargets(
       label: '映射',
       title: '认定一笔钱是付哪个目标的',
       endpoint: `POST ${fundsMappingEndpoint}`,
-      form: fundsMappingForm(facts, statements),
+      form: fundsMappingForm(facts, statements, compensations, payables),
       snapshotHint: '映射只是认定去处，不动金额；金额在「核销」里按分配核掉。一笔钱可以映射到几个目标。',
-      submit: post(fundsMappingEndpoint),
+      submit: postShaped(fundsMappingEndpoint),
       outcomeLabels: fundsDecisionOutcomeLabels,
     });
   }
@@ -259,7 +363,7 @@ export function fundsDecisionTargets(
       endpoint: `POST ${fundsApplicationEndpoint}`,
       form: fundsApplicationForm(facts),
       snapshotHint: '每条分配都要凭一条已登的映射，目标与映射一致。没分完的部分留作未核销，不会被吞掉。',
-      submit: post(fundsApplicationEndpoint, (snapshot) => fundsApplicationPayload(snapshot as GuidedFormValues)),
+      submit: postShaped(fundsApplicationEndpoint, (snapshot) => fundsApplicationPayload(snapshot as GuidedFormValues)),
       outcomeLabels: fundsDecisionOutcomeLabels,
     });
   }
@@ -271,7 +375,7 @@ export function fundsDecisionTargets(
       endpoint: `POST ${fundsReversalEndpoint}`,
       form: fundsReversalForm(facts),
       snapshotHint: '撤销只登记核销失效，原分配留在历史里；一笔核销只能撤一次。',
-      submit: post(fundsReversalEndpoint),
+      submit: postShaped(fundsReversalEndpoint),
       outcomeLabels: fundsDecisionOutcomeLabels,
     });
   }

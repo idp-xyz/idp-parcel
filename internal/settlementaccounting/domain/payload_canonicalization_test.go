@@ -117,14 +117,6 @@ func TestCommandPayloadsRoundTripAsSAC1(t *testing.T) {
 			},
 		},
 		{
-			name:     "claim",
-			document: `{"canonicalization":"SAC-1","face":"FORM_CLAIM_AMOUNT","kind":1,"claim_item":"ITEM","responsibility":"RESP","legal_entity":"LE","original_charge":"CHG","currency":"CNY","amount_minor":6,"period":"P","formed_at":"2026-03-05T02:11:12.345678901Z"}`,
-			digest:   "SAC-1:cfe9d1111977f898ee7f6edae093d36d73499f98f0911c8d1444a249d8d4a23c",
-			call: func() ([]byte, string, error) {
-				return domain.CanonicalizeClaimAmountPayload(1, "ITEM", "RESP", "LE", "CHG", "CNY", 6, "P", at)
-			},
-		},
-		{
 			name:     "receivable",
 			document: `{"canonicalization":"SAC-1","face":"FORM_RECEIVABLE","matter":"M","responsibility":"RESP","counterparty":"CP","legal_entity":"LE","currency":"CNY","amount_minor":7,"formed_at":"2026-03-05T02:11:12.345678901Z"}`,
 			digest:   "SAC-1:0b04f6a1207b9c300351ca1c4fd8270f3ecf1380d5ac3d6c397d1006494bd69a",

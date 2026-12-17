@@ -6,7 +6,7 @@
 // 的和派生的呈现词，不是领域状态：领域里逐行记的是匹配分类与各段审核决定。
 
 import { withNotAcceptedTail } from '../../components/registration/answer-rows';
-import { noOperatorNames, type OperatorNames } from '../operator-access/operator-names';
+import { noOperatorNames, operatorOfEvidence, type OperatorNames } from '../operator-access/operator-names';
 import { shortPrincipalRef } from '../../components/principal-ref';
 import { documentNumberAbsenceNote, documentTypeWords } from '../../vocabulary/document-numbering';
 import { labelFor, type StatusTone } from '../../vocabulary/status';
@@ -112,7 +112,7 @@ export function claimOfBillKey(key: string): string {
  */
 export function operatorWords(evidence: string | undefined, names: OperatorNames = noOperatorNames): string {
   if (!evidence) return '不记提交方';
-  const operator = evidence.startsWith('OPERATOR/') ? evidence.slice('OPERATOR/'.length) : evidence;
+  const operator = operatorOfEvidence(evidence);
   return names.get(operator) ?? shortPrincipalRef(operator);
 }
 

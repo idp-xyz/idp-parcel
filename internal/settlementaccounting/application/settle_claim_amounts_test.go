@@ -16,41 +16,6 @@ var (
 	claimNowAt    = time.Date(2026, 9, 4, 9, 0, 0, 0, time.UTC)
 )
 
-type claimAmountStoreDouble struct {
-	records map[string]ports.ClaimAmountRecord
-	findErr error
-}
-
-func newClaimAmountStore() *claimAmountStoreDouble {
-	return &claimAmountStoreDouble{records: map[string]ports.ClaimAmountRecord{}}
-}
-
-func claimAmountKey(key ports.ClaimAmountKey) string {
-	return key.TenantID.String() + "|" + key.Amount.String()
-}
-
-func (double *claimAmountStoreDouble) FindByKey(
-	_ context.Context,
-	key ports.ClaimAmountKey,
-) (ports.ClaimAmountRecord, bool, error) {
-	if double.findErr != nil {
-		return ports.ClaimAmountRecord{}, false, double.findErr
-	}
-	record, found := double.records[claimAmountKey(key)]
-	return record, found, nil
-}
-
-func (double *claimAmountStoreDouble) Save(
-	_ context.Context,
-	record ports.ClaimAmountRecord,
-) (ports.ClaimAmountSaveOutcome, error) {
-	if _, exists := double.records[claimAmountKey(record.Key)]; exists {
-		return ports.ClaimAmountAlreadyFormed, nil
-	}
-	double.records[claimAmountKey(record.Key)] = record
-	return ports.ClaimAmountSaved, nil
-}
-
 type receivableStoreDouble struct {
 	records map[string]ports.ReceivableRecord
 	findErr error
@@ -229,7 +194,6 @@ type claimClock struct{ at time.Time }
 func (clock claimClock) Now() time.Time { return clock.at }
 
 type claimFixture struct {
-	amounts          *claimAmountStoreDouble
 	receivables      *receivableStoreDouble
 	acknowledgements *acknowledgementStoreDouble
 	adjustments      *claimAdjustmentStoreDouble
@@ -242,7 +206,6 @@ type claimFixture struct {
 func newClaimFixture(t *testing.T) *claimFixture {
 	t.Helper()
 	fixture := &claimFixture{
-		amounts:          newClaimAmountStore(),
 		receivables:      newReceivableStore(),
 		acknowledgements: newAcknowledgementStore(),
 		adjustments:      newClaimAdjustmentStore(),
@@ -251,7 +214,6 @@ func newClaimFixture(t *testing.T) *claimFixture {
 		handoff:          &claimHandoffDouble{},
 	}
 	fixture.handler = application.NewSettleClaimAmountsHandler(application.SettleClaimAmountsDeps{
-		Amounts:          fixture.amounts,
 		Receivables:      fixture.receivables,
 		Acknowledgements: fixture.acknowledgements,
 		Adjustments:      fixture.adjustments,
@@ -261,26 +223,6 @@ func newClaimFixture(t *testing.T) *claimFixture {
 		Clock:            claimClock{at: claimNowAt},
 	})
 	return fixture
-}
-
-func formClaimAmountCommand(t *testing.T) application.FormClaimAmountCommand {
-	t.Helper()
-	tenant, err := domain.NewTenantID("tenant-1")
-	if err != nil {
-		t.Fatalf("tenant: %v", err)
-	}
-	return application.FormClaimAmountCommand{
-		TenantID:       tenant,
-		Amount:         "claim-amount-1",
-		Kind:           domain.CustomerCompensationPayable,
-		ClaimItem:      "claim-item-1",
-		Responsibility: "responsibility-conclusion-1",
-		LegalEntity:    "legal-entity-1",
-		Currency:       "USD",
-		AmountMinor:    9000,
-		Period:         "2026-09",
-		FormedAt:       claimFormedAt,
-	}
 }
 
 func formReceivableCommand(t *testing.T) application.FormReceivableCommand {
@@ -297,74 +239,6 @@ func formReceivableCommand(t *testing.T) application.FormReceivableCommand {
 		AmountMinor:    7000,
 		FormedAt:       claimFormedAt,
 	}
-}
-
-// Covers: `AT-SA-144`「没有责任结论就没有金额」与 `AT-SA-147`「保存采用的规则版本」的
-// 编排面——规则版本由视图核对（未配置→未决不默认限额）；赔付/退款两格完备性领域把门
-// （退款要原费用、赔付不带）；幂等分重放/冲突；意图交对账单纳入。
-func TestClaimAmountsFormOnlyFromConclusionsAndRules(t *testing.T) {
-	fixture := newClaimFixture(t)
-	command := formClaimAmountCommand(t)
-
-	first, err := fixture.handler.FormClaimAmount(context.Background(), command)
-	if err != nil {
-		t.Fatalf("form: %v", err)
-	}
-	if first.Outcome() != application.ClaimAmountFormed {
-		t.Fatalf("outcome = %q, want CLAIM_AMOUNT_FORMED", first.Outcome())
-	}
-	record, _ := first.ClaimAmount()
-	if record.Amount.RuleVersion().String() != "claim-rule/v2" {
-		t.Fatal("规则版本没有来自视图核对")
-	}
-	if len(fixture.handoff.intents) != 1 {
-		t.Fatalf("intents = %d, want 1", len(fixture.handoff.intents))
-	}
-
-	t.Run("an unconfigured rule catalogue is undecided", func(t *testing.T) {
-		unconfigured := newClaimFixture(t)
-		unconfigured.rules.configured = false
-		result, err := unconfigured.handler.FormClaimAmount(context.Background(), formClaimAmountCommand(t))
-		if err != nil {
-			t.Fatalf("form: %v", err)
-		}
-		if result.Outcome() != application.ClaimUndecided ||
-			result.UndecidedReason() != application.ClaimRuleUnconfigured {
-			t.Fatalf("outcome = %q reason = %q（不默认限额）", result.Outcome(), result.UndecidedReason())
-		}
-	})
-
-	t.Run("a compensation carrying an original charge is not accepted", func(t *testing.T) {
-		mixed := formClaimAmountCommand(t)
-		mixed.Amount = "claim-amount-2"
-		mixed.OriginalCharge = "charge-1"
-		result, err := fixture.handler.FormClaimAmount(context.Background(), mixed)
-		if err != nil {
-			t.Fatalf("form: %v", err)
-		}
-		if result.Outcome() != application.ClaimNotAccepted {
-			t.Fatalf("outcome = %q（赔付不带原费用，两族不混 AT-SA-153）", result.Outcome())
-		}
-	})
-
-	t.Run("a replay returns the original and a flip is a conflict", func(t *testing.T) {
-		replay, err := fixture.handler.FormClaimAmount(context.Background(), command)
-		if err != nil {
-			t.Fatalf("replay: %v", err)
-		}
-		if replay.Outcome() != application.ClaimAmountExisting {
-			t.Fatalf("outcome = %q", replay.Outcome())
-		}
-		flipped := formClaimAmountCommand(t)
-		flipped.AmountMinor = 9500
-		conflict, err := fixture.handler.FormClaimAmount(context.Background(), flipped)
-		if err != nil {
-			t.Fatalf("conflict: %v", err)
-		}
-		if conflict.Outcome() != application.ClaimAmountConflict {
-			t.Fatalf("outcome = %q（改额走调整，不顶替原金额）", conflict.Outcome())
-		}
-	})
 }
 
 // Covers: `AT-SA-149`「责任条件满足即可独立形成，不等待对方响应」与 `AT-SA-150`「认可
@@ -443,15 +317,15 @@ func TestRecoveryAndAcknowledgementAreLayered(t *testing.T) {
 // 类别核对存在（无中生有拒）；带原因与新责任依据（领域把门）；幂等分重放/冲突。
 func TestAdjustmentsAttachToExistingAmounts(t *testing.T) {
 	fixture := newClaimFixture(t)
-	if _, err := fixture.handler.FormClaimAmount(context.Background(), formClaimAmountCommand(t)); err != nil {
-		t.Fatalf("form amount: %v", err)
+	if _, err := fixture.handler.FormReceivable(context.Background(), formReceivableCommand(t)); err != nil {
+		t.Fatalf("form receivable: %v", err)
 	}
 	tenant, _ := domain.NewTenantID("tenant-1")
 	adjust := application.AdjustClaimAmountCommand{
 		TenantID:    tenant,
 		Adjustment:  "claim-adjustment-1",
-		TargetKind:  domain.AdjustsCustomerClaimAmount,
-		Target:      "claim-amount-1",
+		TargetKind:  domain.AdjustsRecoveryReceivable,
+		Target:      "receivable-1",
 		Reason:      domain.ResponsibilityRevised,
 		Basis:       "responsibility-conclusion-2",
 		Direction:   domain.AdjustmentCredit,
@@ -472,7 +346,7 @@ func TestAdjustmentsAttachToExistingAmounts(t *testing.T) {
 	t.Run("adjusting an absent target is refused", func(t *testing.T) {
 		missing := adjust
 		missing.Adjustment = "claim-adjustment-2"
-		missing.Target = "claim-amount-9"
+		missing.Target = "receivable-9"
 		result, err := fixture.handler.Adjust(context.Background(), missing)
 		if err != nil {
 			t.Fatalf("adjust: %v", err)
@@ -482,20 +356,17 @@ func TestAdjustmentsAttachToExistingAmounts(t *testing.T) {
 		}
 	})
 
-	t.Run("a receivable-kind target is checked in its own store", func(t *testing.T) {
-		if _, err := fixture.handler.FormReceivable(context.Background(), formReceivableCommand(t)); err != nil {
-			t.Fatalf("form receivable: %v", err)
-		}
-		onReceivable := adjust
-		onReceivable.Adjustment = "claim-adjustment-3"
-		onReceivable.TargetKind = domain.AdjustsRecoveryReceivable
-		onReceivable.Target = "receivable-1"
-		result, err := fixture.handler.Adjust(context.Background(), onReceivable)
+	t.Run("an acknowledgement-kind target is checked in its own store", func(t *testing.T) {
+		onAcknowledgement := adjust
+		onAcknowledgement.Adjustment = "claim-adjustment-3"
+		onAcknowledgement.TargetKind = domain.AdjustsAcknowledgement
+		onAcknowledgement.Target = "receivable-1"
+		result, err := fixture.handler.Adjust(context.Background(), onAcknowledgement)
 		if err != nil {
 			t.Fatalf("adjust: %v", err)
 		}
-		if result.Outcome() != application.ClaimAdjustmentFormed {
-			t.Fatalf("outcome = %q", result.Outcome())
+		if result.Outcome() != application.ClaimNotAccepted {
+			t.Fatalf("outcome = %q; 拿应追偿的标识当认可调整过去了", result.Outcome())
 		}
 	})
 
@@ -516,7 +387,7 @@ func TestClaimSettlementRecoveryDiscipline(t *testing.T) {
 	t.Run("store and view failures are undecided with their reasons", func(t *testing.T) {
 		fixture := newClaimFixture(t)
 		fixture.rules.err = errors.New("view down")
-		result, err := fixture.handler.FormClaimAmount(context.Background(), formClaimAmountCommand(t))
+		result, err := fixture.handler.FormReceivable(context.Background(), formReceivableCommand(t))
 		if err != nil {
 			t.Fatalf("form: %v", err)
 		}
@@ -538,15 +409,15 @@ func TestClaimSettlementRecoveryDiscipline(t *testing.T) {
 	t.Run("a handoff failure keeps the outcome and is resent on replay", func(t *testing.T) {
 		fixture := newClaimFixture(t)
 		fixture.handoff.err = errors.New("downstream unavailable")
-		first, err := fixture.handler.FormClaimAmount(context.Background(), formClaimAmountCommand(t))
+		first, err := fixture.handler.FormReceivable(context.Background(), formReceivableCommand(t))
 		if err != nil {
 			t.Fatalf("form: %v", err)
 		}
-		if first.Outcome() != application.ClaimAmountFormed || first.ClaimHandoffReference() == "" {
+		if first.Outcome() != application.ReceivableFormed || first.ClaimHandoffReference() == "" {
 			t.Fatalf("outcome = %q handoff = %q（投递失败不翻结果）", first.Outcome(), first.ClaimHandoffReference())
 		}
 		fixture.handoff.err = nil
-		replay, err := fixture.handler.FormClaimAmount(context.Background(), formClaimAmountCommand(t))
+		replay, err := fixture.handler.FormReceivable(context.Background(), formReceivableCommand(t))
 		if err != nil {
 			t.Fatalf("replay: %v", err)
 		}
@@ -558,7 +429,7 @@ func TestClaimSettlementRecoveryDiscipline(t *testing.T) {
 	t.Run("the undecided reason set is closed", func(t *testing.T) {
 		labels := map[string]struct{}{}
 		for _, reason := range []application.ClaimUndecidedReason{
-			application.ClaimAmountStoreUnavailable, application.ReceivableStoreUnavailable,
+			application.ReceivableStoreUnavailable,
 			application.AcknowledgementStoreUnavailable, application.ClaimAdjustmentStoreUnavailable,
 			application.ClaimRuleViewUnavailable, application.ClaimRuleUnconfigured,
 			application.ClaimGrammarViewUnavailable, application.ClaimGrammarUnconfigured,
@@ -569,11 +440,11 @@ func TestClaimSettlementRecoveryDiscipline(t *testing.T) {
 			}
 			labels[label] = struct{}{}
 		}
-		if len(labels) != 8 {
+		if len(labels) != 7 {
 			t.Fatalf("labels collapsed into %d", len(labels))
 		}
 		if application.ClaimUndecidedReason(len(labels)+1).String() != "" {
-			t.Fatal("第九个未决原因带了标签——封闭集合被悄悄放开")
+			t.Fatal("封闭集合之外的未决原因带了标签——封闭集合被悄悄放开")
 		}
 	})
 }
@@ -585,18 +456,18 @@ func TestClaimAmountsUseTheRegisteredGrammarInsteadOfTheAssertedAmount(t *testin
 		t.Fatalf("grammar: %v", err)
 	}
 	fixture.grammar.grammar = grammar
-	command := formClaimAmountCommand(t)
+	command := formReceivableCommand(t)
 	command.AmountMinor = 10_000
 
-	formed, err := fixture.handler.FormClaimAmount(context.Background(), command)
+	formed, err := fixture.handler.FormReceivable(context.Background(), command)
 	if err != nil {
 		t.Fatalf("form: %v", err)
 	}
-	if formed.Outcome() != application.ClaimAmountFormed {
+	if formed.Outcome() != application.ReceivableFormed {
 		t.Fatalf("outcome = %q", formed.Outcome())
 	}
-	record, _ := formed.ClaimAmount()
-	_, amount := record.Amount.Amount()
+	record, _ := formed.Receivable()
+	_, amount := record.Receivable.Amount()
 	if amount != 5_000 {
 		t.Fatalf("金额 = %d，想要封顶后的 5000，不是主张 10000", amount)
 	}
@@ -608,7 +479,7 @@ func TestClaimAmountsUseTheRegisteredGrammarInsteadOfTheAssertedAmount(t *testin
 	t.Run("missing grammar parameters stay unconfigured", func(t *testing.T) {
 		unconfigured := newClaimFixture(t)
 		unconfigured.grammar.configured = false
-		result, err := unconfigured.handler.FormClaimAmount(context.Background(), formClaimAmountCommand(t))
+		result, err := unconfigured.handler.FormReceivable(context.Background(), formReceivableCommand(t))
 		if err != nil {
 			t.Fatalf("form: %v", err)
 		}
@@ -616,7 +487,7 @@ func TestClaimAmountsUseTheRegisteredGrammarInsteadOfTheAssertedAmount(t *testin
 			result.UndecidedReason() != application.ClaimGrammarUnconfigured {
 			t.Fatalf("outcome = %q reason = %q", result.Outcome(), result.UndecidedReason())
 		}
-		if len(unconfigured.amounts.records) != 0 {
+		if len(unconfigured.receivables.records) != 0 {
 			t.Fatal("未登记的文法仍写下了主张金额")
 		}
 	})
@@ -624,14 +495,14 @@ func TestClaimAmountsUseTheRegisteredGrammarInsteadOfTheAssertedAmount(t *testin
 	t.Run("a composed zero does not form an amount", func(t *testing.T) {
 		zeroed := newClaimFixture(t)
 		zeroed.grammar.grammar = amountGrammarForTest(t, 10_000, 10_000, 9_000)
-		result, err := zeroed.handler.FormClaimAmount(context.Background(), formClaimAmountCommand(t))
+		result, err := zeroed.handler.FormReceivable(context.Background(), formReceivableCommand(t))
 		if err != nil {
 			t.Fatalf("form: %v", err)
 		}
 		if result.Outcome() != application.ClaimAmountNotFormed {
 			t.Fatalf("outcome = %q", result.Outcome())
 		}
-		if len(zeroed.amounts.records) != 0 {
+		if len(zeroed.receivables.records) != 0 {
 			t.Fatal("算出 0 仍写下了金额")
 		}
 	})

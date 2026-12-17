@@ -396,6 +396,8 @@ type HandleClaimDeps struct {
 	// StartFacts 答首次索赔期限的起算事件发生在什么时候。
 	StartFacts ports.ClaimStartFactView
 	Evidence   ports.ClaimEvidenceView
+	// Compensations 答结算核定过多少赔付，办到哪一步要看它。
+	Compensations ports.ClaimCompensationView
 	// Handling 是办理记录：审核、裁定、延期、结论、复核、撤回各记一笔，与索赔那一步同一事务。
 	Handling   ports.ClaimHandlingLog
 	Recoveries ports.RecoveryStore

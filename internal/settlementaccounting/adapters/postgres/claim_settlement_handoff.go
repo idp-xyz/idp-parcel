@@ -15,13 +15,12 @@ import (
 )
 
 const (
-	claimAmountEventType     eventing.EventType = "settlement-accounting.claim-amount.formed"
 	receivableEventType      eventing.EventType = "settlement-accounting.recovery-receivable.formed"
 	acknowledgementEventType eventing.EventType = "settlement-accounting.recovery-acknowledgement.formed"
 	claimAdjustmentEventType eventing.EventType = "settlement-accounting.claim-adjustment.formed"
 )
 
-// OutboxClaimSettlementHandoff 把索赔结算四类记录写入 Outbox，实现
+// OutboxClaimSettlementHandoff 把追偿三类记录写入 Outbox，实现
 // ports.ClaimSettlementHandoff。入队一步由 outboxintent.EnqueueOnce 承担。
 type OutboxClaimSettlementHandoff struct {
 	db    *bentopg.DB
@@ -54,7 +53,6 @@ var _ ports.ClaimSettlementHandoff = (*OutboxClaimSettlementHandoff)(nil)
 
 type claimSettlementPayload struct {
 	TenantID        string `json:"tenantId"`
-	ClaimAmount     string `json:"claimAmount,omitempty"`
 	Receivable      string `json:"receivable,omitempty"`
 	Acknowledgement string `json:"acknowledgement,omitempty"`
 	Adjustment      string `json:"adjustment,omitempty"`
@@ -70,24 +68,6 @@ type claimSettlementShape struct {
 }
 
 func claimSettlementIdentity(intent ports.ClaimSettlementIntent) (claimSettlementShape, error) {
-	if intent.ClaimAmount.Key.Amount.String() != "" {
-		tenant := intent.ClaimAmount.Key.TenantID.String()
-		amount := intent.ClaimAmount.Key.Amount.String()
-		if tenant == "" {
-			return claimSettlementShape{}, fmt.Errorf("hand off claim settlement: claim amount tenant is required")
-		}
-		return claimSettlementShape{
-			eventID:    tenant + "/claim-amount/" + amount,
-			eventType:  claimAmountEventType,
-			tenant:     tenant,
-			subject:    amount,
-			occurredAt: intent.ClaimAmount.RecordedAt.UTC(),
-			payload: claimSettlementPayload{
-				TenantID:    tenant,
-				ClaimAmount: amount,
-			},
-		}, nil
-	}
 	if intent.Receivable.Key.Receivable.String() != "" {
 		tenant := intent.Receivable.Key.TenantID.String()
 		receivable := intent.Receivable.Key.Receivable.String()
@@ -142,7 +122,7 @@ func claimSettlementIdentity(intent ports.ClaimSettlementIntent) (claimSettlemen
 	}, nil
 }
 
-// HandOffClaimSettlement 把一份意图入队。四类记录各按自身幂等键认领并加类型段；都缺
+// HandOffClaimSettlement 把一份意图入队。三类记录各按自身幂等键认领并加类型段；都缺
 // 是装配缺陷。入队走 EnqueueOnce。
 func (handoff *OutboxClaimSettlementHandoff) HandOffClaimSettlement(
 	ctx context.Context,

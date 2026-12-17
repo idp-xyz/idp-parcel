@@ -2,38 +2,6 @@ package domain
 
 import "time"
 
-// RehydrateCustomerClaimAmountSpec 是索赔金额行在库里的样子。规则目录是否配置是编
-// 排视图的事，读回只复验行自身形状（两族不混、正金额、责任结论在场）。
-type RehydrateCustomerClaimAmountSpec struct {
-	ID             CustomerClaimAmountID
-	Kind           CustomerClaimAmountKind
-	ClaimItem      ClaimItemReference
-	Responsibility ResponsibilityConclusionReference
-	RuleVersion    AmountRuleVersionReference
-	LegalEntity    LegalEntityReference
-	OriginalCharge CustomerChargeID
-	Currency       CurrencyCode
-	AmountMinor    int64
-	Period         BillingPeriodReference
-	FormedAt       time.Time
-}
-
-func RehydrateCustomerClaimAmount(spec RehydrateCustomerClaimAmountSpec) (CustomerClaimAmount, error) {
-	return FormCustomerClaimAmount(CustomerClaimAmountSpec{
-		ID:             spec.ID,
-		Kind:           spec.Kind,
-		ClaimItem:      spec.ClaimItem,
-		Responsibility: spec.Responsibility,
-		RuleVersion:    spec.RuleVersion,
-		LegalEntity:    spec.LegalEntity,
-		OriginalCharge: spec.OriginalCharge,
-		Currency:       spec.Currency,
-		AmountMinor:    spec.AmountMinor,
-		Period:         spec.Period,
-		FormedAt:       spec.FormedAt,
-	})
-}
-
 // RehydrateRecoveryReceivableSpec 是应追偿行在库里的样子。责任结论是否仍成立是写入
 // 时已经判过的，读回不重审。
 type RehydrateRecoveryReceivableSpec struct {

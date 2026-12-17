@@ -9,6 +9,7 @@ import { listVisibilityCatalogues, visibilityCatalogueConditions } from '../visi
 import type { ClaimTermRecord } from '../visibility/claim-api';
 import { ClaimTermAdder } from '../visibility/ClaimTermAdder';
 import { claimKindOptions, claimMaterialOptions, titlesWithClaimTerms } from '../visibility/claim-terms';
+import { useRefdataNames } from '../use-refdata-names';
 import { useClaimTerms } from '../visibility/use-claim-terms';
 import { claimDeadlineKindLabels } from './presentation';
 import { ExistingVersionsNote } from './ExistingVersionsNote';
@@ -32,6 +33,7 @@ import {
   standardClaimKinds,
   startEventDirectoryOf,
 } from './claim-deadline-terms';
+import { ClaimCompensationRow } from './ClaimCompensationRow';
 import { linesOf } from './picked-lines';
 import { latestReferenceOptionsIn, noReferenceTitles, referenceTitlesOf, type ReferenceTitles } from './reference-titles';
 import { customerContractObjectOptions, serviceProductObjectOptions } from './picker-options';
@@ -47,6 +49,9 @@ import {
   serviceRuleLocalProblems,
   serviceRulePayloadOf,
   serviceRuleTightenOnlyNote,
+  withClaimCompensationRowAdded,
+  withClaimCompensationRowPatched,
+  withClaimCompensationRowRemoved,
   withClaimDeadlineRowAdded,
   withClaimDeadlineRowPatched,
   withClaimDeadlineRowRemoved,
@@ -54,6 +59,7 @@ import {
   withMinimumMaterialsRowAdded,
   withMinimumMaterialsRowPatched,
   withMinimumMaterialsRowRemoved,
+  type ClaimCompensationDraft,
   type ClaimDeadlineDraft,
   type MinimumMaterialsDraft,
   type ServiceRuleAppliesTo,
@@ -65,7 +71,7 @@ const loadKnownVersions = commercialPolicyLoaders.CUSTOMER_SERVICE_RULE;
 /**
  * 客户服务规则版本的逐字段表单（票 admin-write-faces/18；ADR-0101 决定八逐册裁形）。
  *
- * **为什么是逐字段表单、两张子表可加行**：低频、运营配置员操作、正文是两个引用加两张几行的表，不是矩阵。五步
+ * **为什么是逐字段表单、三张子表可加行**：低频、运营配置员操作、正文是两个引用加三张几行的表，不是矩阵。五步
  * （预览摘要 → 存为待批准 → 批准 → 发布）由公共半边 PublicationDraftFlow 走，本组件只摆版本壳五格与规则正文，
  * 草稿 → 载荷在 customer-service-rule-form.ts。
  *
@@ -81,9 +87,9 @@ const loadKnownVersions = commercialPolicyLoaders.CUSTOMER_SERVICE_RULE;
  * 在规则、可索赔范围与收讫里各有各的写法，对不上就核不了。早先手写的照原样留着，看得见也删得掉。
  *
  * **表单不算摘要、不收也不送批准人、不裁任何门**（伞票 07 硬句）：空字段、集外的码、引用在不在册一律送上去，
- * 预览口逐格 problems 回来挂到对应格旁；两项合起来至少一行、每一种期限与每一种索赔类型至多一行是跨行的门，由
- * 构造门在预览上答成成因。本地只拦组不出载荷的格（localProblems）：编不进 JSON 整数的时长文本、换不成时刻的时刻格；
- * 时刻按操作者显示时区的本地墙钟填、送出 UTC（票 party-commercial-uiux/10）。两张表起始零行：无行是正文说得出的
+ * 预览口逐格 problems 回来挂到对应格旁；几张表合起来至少一行、每一种期限与每一种索赔类型至多一行是跨行的门，由
+ * 构造门在预览上答成成因。本地只拦组不出载荷的格（localProblems）：编不进 JSON 整数的时长文本、换不成时刻的时刻格、换不成万分比与最小币单位的百分数和金额；
+ * 时刻按操作者显示时区的本地墙钟填、送出 UTC（票 party-commercial-uiux/10）。几张表起始零行：无行是正文说得出的
  * 真话，预开一行会替操作者预设「这张表有内容」。无行读作什么随适用对象变（ADR-0176 决定二：挂产品即未登记、挂合同即
  * 继承产品版），零行提示照选定的那一种说；挂合同时另显「只收紧」提示（决定三），表单不比对两版孰严。
  */
@@ -111,10 +117,15 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
     setDraft((current) => withClaimDeadlineRowPatched(current, index, change));
   const patchMaterials = (index: number, change: Partial<MinimumMaterialsDraft>) =>
     setDraft((current) => withMinimumMaterialsRowPatched(current, index, change));
+  const patchCompensation = (index: number, change: Partial<ClaimCompensationDraft>) =>
+    setDraft((current) => withClaimCompensationRowPatched(current, index, change));
+  // 金额照币种的小数位换算；目录读回来时重画一次，免得先填好的金额还停在「小数位没读到」。
+  useRefdataNames();
   // 词表读一次、只读一次：表单打开时取一份，行再多也不重取。
   const vocabulary = useLoaded(loadServiceRuleVocabulary);
   const sets = vocabulary?.kind === 'outcome' ? vocabulary.body.sets : null;
   const kindCodes = sets === null ? null : serviceRuleCodesOf(sets, 'kind');
+  const basisCodes = sets === null ? null : serviceRuleCodesOf(sets, 'basis');
   const chosen = appliesToChoices.find((choice) => choice.value === draft.appliesTo) ?? null;
   const tightenOnly = serviceRuleTightenOnlyNote(draft.appliesTo);
   const timeZone = currentDisplayTimeZone();
@@ -214,7 +225,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
           <section className="flex flex-col gap-3">
             <h3 className="type-value font-medium text-idpxyz-text">规则正文（这一版的条款内容）</h3>
             <p className="type-caption text-idpxyz-textMuted">
-              先选这条规则随哪个服务产品或客户合同适用，再填责任方与规则适用范围，然后填两张表：索赔期限说从哪件事起算、给几天，系统据此算出截止日；最低材料说每种索赔类型至少要交哪几件。两张表合起来至少要有一行。
+              先选这条规则随哪个服务产品或客户合同适用，再填责任方与规则适用范围，然后填三张表：索赔期限说从哪件事起算、给几天，系统据此算出截止日；最低材料说每种索赔类型至少要交哪几件；赔付规则说责任认定之后赔多少，系统据此算出金额。三张表合起来至少要有一行。
             </p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="适用对象 *" path={`${bodyPath}.applicability`} problems={problems}>
@@ -307,7 +318,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
             </div>
             {draft.claimDeadlines.length === 0 ? (
               <p className="type-caption text-idpxyz-textMuted">
-                {serviceRuleEmptyTableNote(draft.appliesTo, 'claimDeadlines')}每一种期限一行；首次索赔期限可以给某一种索赔类型单列一行，单列的先于「全部类型」那一行。
+                {serviceRuleEmptyTableNote(draft.appliesTo)}每一种期限一行；首次索赔期限可以给某一种索赔类型单列一行，单列的先于「全部类型」那一行。
               </p>
             ) : null}
             {draft.claimDeadlines.map((row, index) => (
@@ -335,7 +346,7 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
             </div>
             {draft.minimumMaterials.length === 0 ? (
               <p className="type-caption text-idpxyz-textMuted">
-                {serviceRuleEmptyTableNote(draft.appliesTo, 'minimumMaterials')}每一种索赔类型只能有一行；每行至少一项材料，且不能重复。
+                {serviceRuleEmptyTableNote(draft.appliesTo)}每一种索赔类型只能有一行；每行至少一项材料，且不能重复。
               </p>
             ) : null}
             {draft.minimumMaterials.map((row, index) => (
@@ -349,6 +360,48 @@ export function CustomerServiceRulePublicationForm({ onPublished, start }: Custo
                 claimKinds={claimKinds}
                 onChange={(change) => patchMaterials(index, change)}
                 onRemove={() => setDraft((current) => withMinimumMaterialsRowRemoved(current, index))}
+              />
+            ))}
+
+            <div className="flex items-center justify-between">
+              <h4 className="type-body font-medium text-idpxyz-text">赔付规则（{draft.claimCompensations.length} 行）</h4>
+              <Button variant="outline" disabled={locked} onClick={() => setDraft(withClaimCompensationRowAdded)}>
+                加一行
+              </Button>
+            </div>
+            {draft.claimCompensations.length === 0 ? (
+              <p className="type-caption text-idpxyz-textMuted">
+                {serviceRuleEmptyTableNote(draft.appliesTo)}没有登记赔付规则的索赔，系统算不出该赔多少，要核定的人逐笔填金额并写明依据。
+              </p>
+            ) : (
+              <p className="type-caption text-idpxyz-textMuted">
+                每一种索赔类型一行，另可有一行管全部类型；单列的先用。规则照接单那一刻固定：之后再改，不影响已经接的包裹。
+              </p>
+            )}
+            {draft.claimCompensations.map((row, index) => (
+              <ClaimCompensationRow
+                key={index}
+                index={index}
+                path={`${bodyPath}.claimCompensations[${index}]`}
+                row={row}
+                problems={problems}
+                locked={locked}
+                basisCodes={basisCodes}
+                vocabulary={vocabulary}
+                kindField={
+                  <ClaimKindField
+                    label="索赔类型"
+                    path={`${bodyPath}.claimCompensations[${index}].claimKind`}
+                    emptyOption="全部类型"
+                    claimKinds={claimKinds}
+                    value={row.claimKind}
+                    problems={problems}
+                    locked={locked}
+                    onChange={(claimKind) => patchCompensation(index, { claimKind })}
+                  />
+                }
+                onChange={(change) => patchCompensation(index, change)}
+                onRemove={() => setDraft((current) => withClaimCompensationRowRemoved(current, index))}
               />
             ))}
           </section>

@@ -71,11 +71,12 @@ type subsequentInclusionDocument struct {
 	IncludedAt       time.Time `json:"includedAt"`
 }
 
-// customerStatementColumns 是对账单册一行的列：单面、两个行数、发布与作废留痕、异议集与后续纳入集。对账单册与
+// customerStatementColumns 是对账单册一行的列：单面、三个行数、发布与作废留痕、异议集与后续纳入集。对账单册与
 // 挂着未了结争议的单两口同列同解码，同一张单两口读出来必须一样。
 const customerStatementColumns = `s.statement_number, s.account_id, s.period_ref, s.currency, s.total_minor,
 		        jsonb_array_length(s.lines)::bigint,
 		        jsonb_array_length(s.adjustment_lines)::bigint,
+		        jsonb_array_length(s.compensation_lines)::bigint,
 		        s.published_at, s.void_basis, s.voided_at,
 		        (SELECT COALESCE(
 		                    json_agg(
@@ -286,7 +287,7 @@ func scanCustomerStatement(scan func(dest ...any) error) (ports.CustomerStatemen
 	)
 	if err := scan(
 		&row.StatementNumber, &row.Account, &row.Period, &row.Currency, &row.TotalMinor,
-		&row.LineCount, &row.AdjustmentCount,
+		&row.LineCount, &row.AdjustmentCount, &row.CompensationCount,
 		&publishedAt, &voidBasis, &voidedAt,
 		&disputesJSON, &inclusionsJSON,
 	); err != nil {
@@ -542,7 +543,7 @@ func (catalogue *StatementCatalogue) ListSupplierBillReceptions(
 	return page, nil
 }
 
-// FindStatementLines 读一张已发布对账单自己的费用行（单上的不可覆盖快照），连同币种、发布与作废时刻；单不在册答 false。
+// FindStatementLines 读一张已发布对账单自己的费用行与赔付行（单上的不可覆盖快照），连同币种、发布与作废时刻；单不在册答 false。
 func (catalogue *StatementCatalogue) FindStatementLines(
 	ctx context.Context,
 	tenant domain.TenantID,
@@ -553,17 +554,23 @@ func (catalogue *StatementCatalogue) FindStatementLines(
 		return ports.StatementLines{}, false, fmt.Errorf("find statement lines: %w", err)
 	}
 	var (
-		found       ports.StatementLines
-		publishedAt time.Time
-		voidedAt    *time.Time
-		linesJSON   []byte
+		found             ports.StatementLines
+		publishedAt       time.Time
+		voidedAt          *time.Time
+		linesJSON         []byte
+		compensationsJSON []byte
+		claimsJSON        []byte
 	)
 	err = querier.QueryRow(ctx,
-		`SELECT statement_number, currency, published_at, voided_at, lines
-		   FROM settlement_accounting.customer_statement
+		`SELECT statement_number, currency, published_at, voided_at, lines, compensation_lines,
+		        (SELECT COALESCE(jsonb_object_agg(c.compensation_id, c.claim_reference), '{}'::jsonb)
+		           FROM settlement_accounting.claim_compensation AS c
+		          WHERE c.tenant_id = s.tenant_id
+		            AND s.compensation_lines @> jsonb_build_array(jsonb_build_object('compensation', c.compensation_id)))
+		   FROM settlement_accounting.customer_statement AS s
 		  WHERE tenant_id = $1 AND statement_number = $2`,
 		tenant.String(), number,
-	).Scan(&found.StatementNumber, &found.Currency, &publishedAt, &voidedAt, &linesJSON)
+	).Scan(&found.StatementNumber, &found.Currency, &publishedAt, &voidedAt, &linesJSON, &compensationsJSON, &claimsJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.StatementLines{}, false, nil
 	}
@@ -580,6 +587,19 @@ func (catalogue *StatementCatalogue) FindStatementLines(
 	found.Lines = make([]ports.StatementLineEntry, 0, len(documents))
 	for _, document := range documents {
 		found.Lines = append(found.Lines, ports.StatementLineEntry{Charge: document.Charge, AmountMinor: document.AmountMinor})
+	}
+	var compensations []statementCompensationRow
+	if err := json.Unmarshal(compensationsJSON, &compensations); err != nil {
+		return ports.StatementLines{}, false, fmt.Errorf("find statement lines: 赔付行解码：%w", err)
+	}
+	var claims map[string]string
+	if err := json.Unmarshal(claimsJSON, &claims); err != nil {
+		return ports.StatementLines{}, false, fmt.Errorf("find statement lines: 索赔称呼解码：%w", err)
+	}
+	for _, document := range compensations {
+		found.Compensations = append(found.Compensations, ports.StatementCompensationEntry{
+			Compensation: document.Compensation, Claim: claims[document.Compensation], Parcel: document.Parcel, AmountMinor: document.EntryMinor,
+		})
 	}
 	return found, true, nil
 }

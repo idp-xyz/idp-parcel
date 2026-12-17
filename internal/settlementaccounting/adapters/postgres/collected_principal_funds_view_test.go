@@ -121,7 +121,7 @@ func TestTheCollectedPrincipalViewAnswersTheHeadAndWhetherTheFactIsSetAside(t *t
 	}
 }
 
-// Covers: AT-SA-216（并发半边）——同一笔银行回款只有一个去处——并发的两路（一路整条认作代收本金，一路映到客户对账单或审核应付，或另一路也认作
+// Covers: AT-SA-216（并发半边）——同一笔银行回款只有一个去处——并发的两路（一路整条认作代收本金，一路映到客户对账单或供应商贷项，或另一路也认作
 // 代收本金）在事实锁上排队：恰好一路成功、另一路映射冲突，事实上恰好一条映射；成功的是对账单时入账余额记了这笔钱，
 // 成功的是代收本金时入账余额一个作用域也没碰（受托资金不进运营余额）。
 func TestAReceiptHasExactlyOneDestinationUnderConcurrentMappings(t *testing.T) {
@@ -131,7 +131,7 @@ func TestAReceiptHasExactlyOneDestinationUnderConcurrentMappings(t *testing.T) {
 		to   string
 	}{
 		{"statement", domain.TargetStatement, "stmt-1"},
-		{"payable", domain.TargetPayable, "payable-1"},
+		{"credit-note", domain.TargetCreditNote, "credit-1"},
 		{"another principal mapping", domain.TargetCollectedPrincipal, ""},
 	} {
 		t.Run(rival.name, func(t *testing.T) {
@@ -308,7 +308,7 @@ func TestTheCollectedPrincipalViewHoldsOffAnExternalCorrectionUntilTheReaderComm
 	}
 }
 
-// Covers: AT-SA-216——SetAside 只在这条事实上有一条目标为代收本金的映射时为真：事实已映到客户对账单、客户账户（计入运营入账余额）或审核应付，
+// Covers: AT-SA-216——SetAside 只在这条事实上有一条目标为代收本金的映射时为真：事实已映到客户对账单、客户账户（计入运营入账余额）或供应商贷项，
 // 读口一律答没认作。把「该事实有任何映射」当作认作，已记进运营余额的钱就还能被引作代收与清分的到账证据，同一笔回款重记一次。
 func TestTheCollectedPrincipalViewDoesNotCallAMappedFactSetAside(t *testing.T) {
 	for _, mapped := range []struct {
@@ -318,7 +318,7 @@ func TestTheCollectedPrincipalViewDoesNotCallAMappedFactSetAside(t *testing.T) {
 	}{
 		{"statement", domain.TargetStatement, "stmt-1"},
 		{"account", domain.TargetAccount, "acct-1"},
-		{"payable", domain.TargetPayable, "payable-1"},
+		{"credit-note", domain.TargetCreditNote, "credit-1"},
 	} {
 		t.Run(mapped.name, func(t *testing.T) {
 			db, _, handler, view, tenant, _ := principalFixture(t)

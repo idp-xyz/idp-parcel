@@ -44,6 +44,22 @@ func (repository *ShipmentRequests) LoadGoodsDetailsAt(
 	return resolution, found, nil
 }
 
+var _ ports.ParcelGoodsValueView = (*ShipmentRequests)(nil)
+
+// LoadParcelGoodsValue 从包裹找到它所属的已接受委托，再由聚合答这一件的申报货值。
+func (repository *ShipmentRequests) LoadParcelGoodsValue(
+	ctx context.Context,
+	tenant domain.TenantID,
+	parcel domain.DeclaredParcelID,
+) (domain.ParcelGoodsValue, bool, error) {
+	request, found, err := repository.findAcceptedRequestCoveringParcel(ctx, tenant, parcel)
+	if err != nil || !found {
+		return domain.ParcelGoodsValue{}, false, wrapGoodsDetailsView(err)
+	}
+	value, found := request.AcceptedGoodsValueOf(parcel)
+	return value, found, nil
+}
+
 func wrapGoodsDetailsView(err error) error {
 	if err == nil {
 		return nil

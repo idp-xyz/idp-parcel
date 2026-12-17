@@ -13,10 +13,12 @@ import { formatInstant } from '../moment';
 import { claimRecordOnBehalfDecision } from '../operator-grants';
 import { facetCountsOf, facetTotal } from '../party/business-parties-workbench';
 import { matchesSearch } from '../party/list-order';
+import { formatMoney } from '../settlement/money';
 import type { PartyNames } from '../settlement/party-names';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { useMayMakeDecision } from '../use-operator-grants';
+import { useRefdataNames } from '../use-refdata-names';
 import { listClaimsRecoveryRecords, type ClaimItemRecord, type ClaimsRecoveryConditions } from './case-api';
 import { claimKey, claimNextStep, claimReferenceOf, type ClaimWords } from './claim-handling';
 import { claimStageCodes, claimStageScope, claimStagesAwaitingUs, claimsAwaitingUs, type ClaimStageFilter } from './claim-stages';
@@ -35,7 +37,7 @@ import { useClaimWords } from './use-claim-words';
 // 「客户索赔」签：一项一行，说走到哪一步、下一步该谁做什么。点开一行在右栏把这一步办掉（ClaimDetail）；客户打电话或发邮件来的，用
 // 「登记索赔」替他登进来。胶囊按走到哪一步筛，计数是读口的分面，是整册的数，不是这一页的。
 //
-// 没有金额列：责任结论只说责任成不成立，赔多少归结算，那边还没有登记的入口。
+// 赔付一列是最近一次核定的合计，还没核定的空着；改定过几次、给出去没有，在详情里说。
 
 const info = moduleInfoById['claims-recovery'];
 
@@ -62,6 +64,17 @@ function claimColumns(names: PartyNames, words: ClaimWords, now: Date): Workbenc
       render: (row) => <span className={claimStagesAwaitingUs.includes(row.stage) ? 'text-idpxyz-textBright' : 'text-idpxyz-breadcrumb'}>{claimNextStep(row, now)}</span>,
     },
     {
+      key: 'compensation',
+      header: '赔付',
+      right: true,
+      hideWhenDetailOpen: true,
+      render: (row) => (
+        <span className="whitespace-nowrap font-mono tabular-nums text-idpxyz-text">
+          {row.compensation ? (row.compensation.amountMinor === '0' ? '不赔' : formatMoney(row.compensation.amountMinor, row.compensation.currency)) : ''}
+        </span>
+      ),
+    },
+    {
       key: 'target',
       header: objectNouns.parcelNumber,
       hideWhenDetailOpen: true,
@@ -84,6 +97,8 @@ function claimColumns(names: PartyNames, words: ClaimWords, now: Date): Workbenc
 }
 
 export function ClaimsWorkbench({ names }: { names: PartyNames }) {
+  // 赔付金额按币种目录的小数位写成主单位：目录读回时重绘一次。
+  useRefdataNames();
   const mayRecord = useMayMakeDecision(claimRecordOnBehalfDecision);
   const landed = useRegistrationLanded();
   const words = useClaimWords();
@@ -125,7 +140,7 @@ export function ClaimsWorkbench({ names }: { names: PartyNames }) {
     <WorkbenchPageTemplate<ClaimItemRecord>
       title="客户索赔"
       viewStateKey="claims-recovery"
-      subtitle="客户就丢失、破损、延误等提出的索赔：核资格、补材料、认定责任。"
+      subtitle="客户就丢失、破损、延误等提出的索赔：核资格、补材料、认定责任、核定赔付。"
       primaryAction={
         mayRecord ? (
           <>

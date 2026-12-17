@@ -277,21 +277,21 @@ func TestAScopeInAnotherCurrencyStillCountsAsAScope(t *testing.T) {
 	rig.assertCatalogued(t, "receipt-cny", 2, 5_000)
 }
 
-// Covers: ADR-0283 决定二在非客户目标上的落法——收款 5000 映到 stmt-1（A）与审核应付 payable-x：A 是这条事实唯一的客户
-// 应收作用域，没核销的部分推定归它，入账 5000；核 2000 到应付，那一截离开 A（3000）；再核 3000 到应付，A 归 0；撤销
+// Covers: ADR-0283 决定二在非客户目标上的落法——收款 5000 映到 stmt-1（A）与供应商贷项 credit-x：A 是这条事实唯一的客户
+// 应收作用域，没核销的部分推定归它，入账 5000；核 2000 到贷项，那一截离开 A（3000）；再核 3000 到贷项，A 归 0；撤销
 // 后一笔，那一截回到没核销的部分、回到 A。资金事实册上它只落在 1 个作用域上，没有未计入任何作用域的未分配。
 func TestAReceiptAppliedToANonCustomerTargetLeavesItsOnlyCustomerScope(t *testing.T) {
 	rig := newSpreadRig(t)
 
 	rig.adopt(t, "receipt-x", domain.FundsReceiptConfirmed, 5_000)
 	rig.mapTo(t, "map-x-stmt", "receipt-x", domain.TargetStatement, "stmt-1")
-	rig.mapTo(t, "map-x-payable", "receipt-x", domain.TargetPayable, "payable-x")
+	rig.mapTo(t, "map-x-credit", "receipt-x", domain.TargetCreditNote, "credit-x")
 	assertScope(t, rig.pool, "acct-1", 5_000, 0)
 	rig.assertCatalogued(t, "receipt-x", 1, 0)
 
-	rig.apply(t, "app-x-1", "receipt-x", "map-x-payable", domain.TargetPayable, "payable-x", 2_000)
+	rig.apply(t, "app-x-1", "receipt-x", "map-x-credit", domain.TargetCreditNote, "credit-x", 2_000)
 	assertScope(t, rig.pool, "acct-1", 3_000, 0)
-	rig.apply(t, "app-x-2", "receipt-x", "map-x-payable", domain.TargetPayable, "payable-x", 3_000)
+	rig.apply(t, "app-x-2", "receipt-x", "map-x-credit", domain.TargetCreditNote, "credit-x", 3_000)
 	assertScope(t, rig.pool, "acct-1", 0, 0)
 
 	rig.reverse(t, "app-x-2")
@@ -323,7 +323,8 @@ func (rig spreadRig) postedNet(t *testing.T) int64 {
 	var posted int64
 	saWithin(t, rig.db.Transactor(), t.Context(), func(txCtx context.Context) error {
 		var err error
-		posted, _, _, err = mustReceiptPostings(t, rig.db).CustomerDirectionNets(txCtx, rig.tenant, scope)
+		nets, err := mustReceiptPostings(t, rig.db).CustomerDirectionNets(txCtx, rig.tenant, scope)
+		posted = nets.Posted
 		return err
 	})
 	return posted

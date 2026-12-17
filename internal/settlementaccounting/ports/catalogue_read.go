@@ -204,7 +204,7 @@ type SubsequentInclusionEntry struct {
 // CustomerStatementCatalogueRow 是已发布对账单册上列的一行：单号、结算账户、周期、
 // 币种、总额快照、发布与作废留痕，外加挂在本单上的异议与后续账期纳入。
 //
-// LineCount 与 AdjustmentCount 是费用行与调整行的**行数**，不是金额：明细本身不上列
+// LineCount、AdjustmentCount 与 CompensationCount 是费用行、调整行与赔付行的**行数**，不是金额：明细本身不上列
 // （一张单的明细是详情面的内容，不是目录行的内容），但「这张单里有几行」与「一行都
 // 没有」得分得开。总额不由行数派生，两者各自照实转写——CONTEXT 要求总额严格等于所含
 // 明细之和，那是写口的不变量，读口重算一遍只会在两处各说一套。
@@ -219,6 +219,7 @@ type CustomerStatementCatalogueRow struct {
 	TotalMinor           int64
 	LineCount            int64
 	AdjustmentCount      int64
+	CompensationCount    int64
 	PublishedAt          time.Time
 	VoidBasis            string
 	VoidedAt             *time.Time
@@ -341,7 +342,15 @@ type StatementLineEntry struct {
 	AmountMinor int64
 }
 
-// StatementLines 是一张已发布对账单自己的费用行，连同币种、发布与作废时刻：登记争议要从单上选费用、核金额不越行、核提出时刻
+// StatementCompensationEntry 是对账单上的一行赔付，Claim 是它赔的那一项索赔的称呼。AmountMinor 为正是抵给客户的、从总额里减，为负是改定之后收回的、加回总额。
+type StatementCompensationEntry struct {
+	Compensation string
+	Claim        string
+	Parcel       string
+	AmountMinor  int64
+}
+
+// StatementLines 是一张已发布对账单自己的费用行与赔付行，连同币种、发布与作废时刻：登记争议要从单上选费用、核金额不越行、核提出时刻
 // 落在发布与作废之间（ADR-0354 决定一、三）。行取自单上的不可覆盖快照，不从费用册反查——费用册按页上列、也不认作废单。
 type StatementLines struct {
 	StatementNumber string
@@ -349,6 +358,7 @@ type StatementLines struct {
 	PublishedAt     time.Time
 	VoidedAt        *time.Time
 	Lines           []StatementLineEntry
+	Compensations   []StatementCompensationEntry
 }
 
 // StatementLineRead 按租户与单号读一张单的费用行；单不在册答 false。
@@ -402,9 +412,8 @@ type SettlementApplicationEntry struct {
 // 相反：前者要人去分配，后者要人去看当初为什么撤。撤销不删历史，所以那一截金额必须
 // 在某处仍然看得见。
 //
-// 事实种类照实转写不译成收付方向：kind 的封闭集是 RECEIPT_CONFIRMED / PAYMENT_FAILED
-// / FUNDS_RETURNED，三格里只有一格是「收到了钱」，折成收/付两向会把「付款失败」与
-// 「资金退回」压成同一格。
+// 事实种类照实转写不译成收付方向：kind 的封闭集是 domain.FundsFactKind，收到了钱与付出了钱各只有一格，折成收/付两向
+// 会把「付款失败」与「资金退回」也压进去。
 type ExternalFundsFactCatalogueRow struct {
 	Fact        string
 	Source      string

@@ -405,6 +405,10 @@ const (
 	DecisionClaimLiabilityReview DecisionKind = "CLAIM_LIABILITY_REVIEW"
 )
 
+// DecisionClaimCompensation 是核定一项索赔赔多少、怎么给（UC-SA-007）。它定下给客户的钱，与认定责任分开授予：认得了责任的人不
+// 因此能定金额。改定先前的核定也是它。谁持有是租户取值。
+const DecisionClaimCompensation DecisionKind = "CLAIM_COMPENSATION"
+
 // DecisionShipmentRequestRecordOnBehalf 是运单代录：运营照客户的指令原件，替客户提交运单、撤回运单、取消包裹。三个口共用
 // 这一种授予，每次必带所凭原件、记下代录人，不问合同委派（dox/decisions.md「运单代录」）。谁持有是租户取值。
 const DecisionShipmentRequestRecordOnBehalf DecisionKind = "SHIPMENT_REQUEST_RECORD_ON_BEHALF"
@@ -510,7 +514,7 @@ var decisionKinds = []DecisionKind{
 	DecisionManualTransportFactEntry,
 	DecisionExceptionSignalRecord,
 	DecisionClaimRecordOnBehalf, DecisionClaimEligibilityScreening, DecisionClaimEligibilityRuling,
-	DecisionClaimLiabilityConclusion, DecisionClaimLiabilityReview,
+	DecisionClaimLiabilityConclusion, DecisionClaimLiabilityReview, DecisionClaimCompensation,
 	DecisionFundsMapping, DecisionFundsApplication, DecisionFundsApplicationReversal,
 	DecisionEnvelopeRedelivery,
 	DecisionGovernanceAdmissionOpening, DecisionGovernanceSuspension, DecisionGovernanceProposal,

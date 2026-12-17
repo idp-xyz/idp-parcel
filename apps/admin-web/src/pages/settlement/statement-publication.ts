@@ -75,7 +75,7 @@ export function publicationPatch(
   };
 }
 
-/** 申明总额这一格的本地检查：照元写，小数位不多于币种的。0 也收——勾上带走调整时费用可以一笔都不列。 */
+/** 申明总额这一格的本地检查：照元写，小数位不多于币种的。0 也收——勾上带走调整与赔付时费用可以一笔都不列。 */
 export function declaredTotalProblem(raw: unknown, currency: unknown, names: RefdataNames = currentRefdataNames()): string | null {
   const scale = currencyMinorScale(String(currency ?? ''), names);
   if (scale === undefined) return '先选结算账户；币种的小数位还没读到时稍后再填申明总额';

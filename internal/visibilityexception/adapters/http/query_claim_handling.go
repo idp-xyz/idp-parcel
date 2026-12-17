@@ -189,7 +189,7 @@ type claimHandlingRecordBody struct {
 }
 
 func claimHandlingBodyOf(description application.ClaimDescription) claimHandlingResponse {
-	claim := claimItemBodyOf(claimRowOf(description.Claim, description.Stage))
+	claim := claimItemBodyOf(claimRowOf(description.Claim, description.Stage, description.Compensation))
 	body := claimHandlingResponse{Outcome: outcomeClaimDescribed, Claim: &claim}
 	for _, deadline := range description.Claim.DeadlineHistory {
 		body.DeadlineHistory = append(body.DeadlineHistory, catalogueInstant(deadline.Deadline))
@@ -230,7 +230,7 @@ func claimHandlingBodyOf(description application.ClaimDescription) claimHandling
 		body.Records = append(body.Records, entry)
 	}
 	for _, related := range description.Related {
-		body.Related = append(body.Related, claimItemBodyOf(claimRowOf(related.Claim, related.Stage)))
+		body.Related = append(body.Related, claimItemBodyOf(claimRowOf(related.Claim, related.Stage, related.Compensation)))
 	}
 	return body
 }
@@ -261,7 +261,11 @@ func presentInstant(value time.Time) string {
 }
 
 // claimRowOf 把领域快照折成列表那一行，单项页与列表同一个形状。
-func claimRowOf(claim domain.ClaimItemSnapshot, stage domain.ClaimStage) ports.ClaimItemCatalogueRow {
+func claimRowOf(
+	claim domain.ClaimItemSnapshot,
+	stage domain.ClaimStage,
+	compensation domain.ClaimCompensation,
+) ports.ClaimItemCatalogueRow {
 	row := ports.ClaimItemCatalogueRow{
 		Batch:             claim.Batch.String(),
 		ItemID:            claim.ID.String(),
@@ -284,6 +288,7 @@ func claimRowOf(claim domain.ClaimItemSnapshot, stage domain.ClaimStage) ports.C
 		Stage:             stage.String(),
 		ConclusionVersion: claim.ConclusionVersion,
 	}
+	row.CompensationCurrency, row.CompensationMinor = compensation.Amount()
 	if number, numbered := claim.DocumentNumber.Number(); numbered {
 		row.DocumentNumber = number
 	} else {

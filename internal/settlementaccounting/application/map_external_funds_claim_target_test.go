@@ -134,7 +134,7 @@ func TestACompensationPaymentMapsAndAppliesAgainstThatCompensationOnly(t *testin
 	fixture := newFundsFixture(t)
 	ctx := context.Background()
 	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-1", "USD", 5000)
-	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsReceiptConfirmed)); err != nil {
+	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsPaymentConfirmed)); err != nil {
 		t.Fatalf("adopt: %v", err)
 	}
 
@@ -221,7 +221,7 @@ func TestAClaimTargetInAnotherCurrencyStaysUndecidedWhateverTheCommandSays(t *te
 	fixture := newFundsFixture(t)
 	ctx := context.Background()
 	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-eur", "EUR", 5000)
-	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsReceiptConfirmed)); err != nil {
+	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsPaymentConfirmed)); err != nil {
 		t.Fatalf("adopt: %v", err)
 	}
 	mapped, err := fixture.handler.Map(ctx, claimMapCommand(t, "mapping-eur", domain.TargetCustomerCompensation, "compensation-eur"))
@@ -234,14 +234,13 @@ func TestAClaimTargetInAnotherCurrencyStaysUndecidedWhateverTheCommandSays(t *te
 	}
 }
 
-// Covers: 锁序——一次核销同时付两条赔付、收一条认可，按（格、引用）的顺序逐条锁；对账单那一片不进锁。
+// Covers: 锁序——一次核销同时付两条赔付，按（格、引用）的顺序逐条锁；审核应付那一片不进锁。
 func TestClaimTargetsAreLockedInOneOrder(t *testing.T) {
 	fixture := newFundsFixture(t)
 	ctx := context.Background()
 	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-b", "USD", 5000)
 	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-a", "USD", 5000)
-	fixture.claims.register("tenant-1", domain.TargetRecoveryAcknowledgement, "acknowledgement-1", "USD", 5000)
-	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsReceiptConfirmed)); err != nil {
+	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsPaymentConfirmed)); err != nil {
 		t.Fatalf("adopt: %v", err)
 	}
 	for _, target := range []struct {
@@ -249,30 +248,28 @@ func TestClaimTargetsAreLockedInOneOrder(t *testing.T) {
 		kind    domain.SettlementTargetKind
 		ref     string
 	}{
-		{"mapping-ack", domain.TargetRecoveryAcknowledgement, "acknowledgement-1"},
 		{"mapping-b", domain.TargetCustomerCompensation, "compensation-b"},
 		{"mapping-a", domain.TargetCustomerCompensation, "compensation-a"},
-		{"mapping-1", domain.TargetStatement, "STMT-2026-08-001"},
+		{"mapping-1", domain.TargetPayable, "PAYABLE-1"},
 	} {
 		result, err := fixture.handler.Map(ctx, claimMapCommand(t, target.mapping, target.kind, target.ref))
 		mustFunds(t, result, err, application.FundsMapped, "映射 "+target.ref)
 	}
 	command := applyCommand(t)
 	command.Application = "application-many"
-	command.MappingRefs = []string{"mapping-ack", "mapping-b", "mapping-a", "mapping-1"}
+	command.MappingRefs = []string{"mapping-b", "mapping-a", "mapping-1"}
 	command.Allocations = []application.AllocationDirective{
-		{Mapping: "mapping-ack", TargetKind: domain.TargetRecoveryAcknowledgement, Target: "acknowledgement-1", Direction: domain.AllocationDebit, AmountMinor: 1000},
 		{Mapping: "mapping-b", TargetKind: domain.TargetCustomerCompensation, Target: "compensation-b", Direction: domain.AllocationDebit, AmountMinor: 1000},
-		{Mapping: "mapping-1", TargetKind: domain.TargetStatement, Target: "STMT-2026-08-001", Direction: domain.AllocationDebit, AmountMinor: 1000},
+		{Mapping: "mapping-1", TargetKind: domain.TargetPayable, Target: "PAYABLE-1", Direction: domain.AllocationDebit, AmountMinor: 1000},
 		{Mapping: "mapping-a", TargetKind: domain.TargetCustomerCompensation, Target: "compensation-a", Direction: domain.AllocationDebit, AmountMinor: 1000},
 	}
 	result, err := fixture.handler.Apply(ctx, command)
-	mustFunds(t, result, err, application.SettlementApplied, "一笔付三条金额加一张对账单")
+	mustFunds(t, result, err, application.SettlementApplied, "一笔付两条赔付加一条应付")
 	var order []string
 	for _, key := range fixture.claims.locked {
 		order = append(order, key.Kind.String()+"/"+key.Target.String())
 	}
-	want := []string{"CUSTOMER_COMPENSATION/compensation-a", "CUSTOMER_COMPENSATION/compensation-b", "RECOVERY_ACKNOWLEDGEMENT/acknowledgement-1"}
+	want := []string{"CUSTOMER_COMPENSATION/compensation-a", "CUSTOMER_COMPENSATION/compensation-b"}
 	if !reflect.DeepEqual(order, want) {
 		t.Fatalf("锁序 = %v，要 %v", order, want)
 	}
@@ -284,7 +281,7 @@ func TestAClaimTargetStoreFailureIsUndecidedNamingTheTargetStore(t *testing.T) {
 	ctx := context.Background()
 
 	mapping := newFundsFixture(t)
-	if _, err := mapping.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsReceiptConfirmed)); err != nil {
+	if _, err := mapping.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsPaymentConfirmed)); err != nil {
 		t.Fatalf("adopt: %v", err)
 	}
 	mapping.claims.findErr = errors.New("claim books down")
@@ -296,7 +293,7 @@ func TestAClaimTargetStoreFailureIsUndecidedNamingTheTargetStore(t *testing.T) {
 
 	apply := newFundsFixture(t)
 	apply.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-1", "USD", 5000)
-	if _, err := apply.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsReceiptConfirmed)); err != nil {
+	if _, err := apply.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsPaymentConfirmed)); err != nil {
 		t.Fatalf("adopt: %v", err)
 	}
 	if _, err := apply.handler.Map(ctx, claimMapCommand(t, "mapping-compensation", domain.TargetCustomerCompensation, "compensation-1")); err != nil {
@@ -475,8 +472,8 @@ func (double *scopeBooksDouble) FactCustomerScopes(
 
 func (double *scopeBooksDouble) CustomerDirectionNets(
 	context.Context, domain.TenantID, domain.SettlementScope,
-) (int64, int64, int64, error) {
-	return 0, 0, 1_000_000, nil
+) (domain.CustomerDirectionNets, error) {
+	return domain.CustomerDirectionNets{Confirmed: 1_000_000}, nil
 }
 
 func (double *scopeBooksDouble) ConfirmedChargeAging(
@@ -517,8 +514,8 @@ func firstLocks(log []string) []string {
 func TestApplyAndReverseTakeLocksInOneTotalOrderAndRecomputeTheirScopes(t *testing.T) {
 	fixture := newFundsFixture(t)
 	ctx := context.Background()
-	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-b", "USD", 5000)
-	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-a", "USD", 5000)
+	fixture.claims.register("tenant-1", domain.TargetRecoveryAcknowledgement, "acknowledgement-b", "USD", 5000)
+	fixture.claims.register("tenant-1", domain.TargetRecoveryAcknowledgement, "acknowledgement-a", "USD", 5000)
 	fixture.books.registerStatement(t, "STMT-B", "account-b")
 	fixture.books.registerStatement(t, "STMT-A", "account-a")
 	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsReceiptConfirmed)); err != nil {
@@ -530,9 +527,9 @@ func TestApplyAndReverseTakeLocksInOneTotalOrderAndRecomputeTheirScopes(t *testi
 		ref     string
 	}{
 		{"mapping-stmt-b", domain.TargetStatement, "STMT-B"},
-		{"mapping-comp-b", domain.TargetCustomerCompensation, "compensation-b"},
+		{"mapping-ack-b", domain.TargetRecoveryAcknowledgement, "acknowledgement-b"},
 		{"mapping-stmt-a", domain.TargetStatement, "STMT-A"},
-		{"mapping-comp-a", domain.TargetCustomerCompensation, "compensation-a"},
+		{"mapping-ack-a", domain.TargetRecoveryAcknowledgement, "acknowledgement-a"},
 	} {
 		result, err := fixture.handler.Map(ctx, claimMapCommand(t, target.mapping, target.kind, target.ref))
 		mustFunds(t, result, err, application.FundsMapped, "映射 "+target.ref)
@@ -541,7 +538,7 @@ func TestApplyAndReverseTakeLocksInOneTotalOrderAndRecomputeTheirScopes(t *testi
 
 	command := applyCommand(t)
 	command.Application = "application-order"
-	command.MappingRefs = []string{"mapping-stmt-b", "mapping-comp-b", "mapping-stmt-a", "mapping-comp-a"}
+	command.MappingRefs = []string{"mapping-stmt-b", "mapping-ack-b", "mapping-stmt-a", "mapping-ack-a"}
 	command.Allocations = nil
 	for _, allocation := range []struct {
 		mapping string
@@ -549,9 +546,9 @@ func TestApplyAndReverseTakeLocksInOneTotalOrderAndRecomputeTheirScopes(t *testi
 		ref     string
 	}{
 		{"mapping-stmt-b", domain.TargetStatement, "STMT-B"},
-		{"mapping-comp-b", domain.TargetCustomerCompensation, "compensation-b"},
+		{"mapping-ack-b", domain.TargetRecoveryAcknowledgement, "acknowledgement-b"},
 		{"mapping-stmt-a", domain.TargetStatement, "STMT-A"},
-		{"mapping-comp-a", domain.TargetCustomerCompensation, "compensation-a"},
+		{"mapping-ack-a", domain.TargetRecoveryAcknowledgement, "acknowledgement-a"},
 	} {
 		command.Allocations = append(command.Allocations, application.AllocationDirective{
 			Mapping: allocation.mapping, TargetKind: allocation.kind, Target: allocation.ref,
@@ -560,7 +557,7 @@ func TestApplyAndReverseTakeLocksInOneTotalOrderAndRecomputeTheirScopes(t *testi
 	}
 	result, err := fixture.handler.Apply(ctx, command)
 	mustFunds(t, result, err, application.SettlementApplied, "一笔付两条赔付两张对账单")
-	want := []string{"fact:bank-receipt-1", "claim:CUSTOMER_COMPENSATION/compensation-a", "claim:CUSTOMER_COMPENSATION/compensation-b",
+	want := []string{"fact:bank-receipt-1", "claim:RECOVERY_ACKNOWLEDGEMENT/acknowledgement-a", "claim:RECOVERY_ACKNOWLEDGEMENT/acknowledgement-b",
 		"scope:account-a", "scope:account-b"}
 	if got := firstLocks(*fixture.locks); !reflect.DeepEqual(got, want) {
 		t.Fatalf("核销取锁的先后 = %v，要 %v", got, want)
@@ -644,7 +641,7 @@ func TestABrokenClaimTargetStandingIsADeterministicBooksError(t *testing.T) {
 	fixture := newFundsFixture(t)
 	ctx := context.Background()
 	fixture.claims.register("tenant-1", domain.TargetCustomerCompensation, "compensation-1", "USD", 5000)
-	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsReceiptConfirmed)); err != nil {
+	if _, err := fixture.handler.AdoptFact(ctx, adoptCommand(t, domain.FundsPaymentConfirmed)); err != nil {
 		t.Fatalf("adopt: %v", err)
 	}
 	if _, err := fixture.handler.Map(ctx, claimMapCommand(t, "mapping-compensation", domain.TargetCustomerCompensation, "compensation-1")); err != nil {

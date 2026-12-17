@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
-import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
+import { MultiRegistrationPanel, RegistrationRefreshScope, useRegistrationSignal } from '../../components/registration';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { labelFor } from '../../vocabulary/status';
@@ -14,21 +14,22 @@ import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { PageOnlySearch } from '../visibility/page-only';
 import { useMayMakeDecision } from '../use-operator-grants';
 import {
-  fundsRegistrationEndpoints,
-  fundsRegistrationOutcomeLabels,
+  listAuditedPayables,
   listSettlementFundsApplications,
   listSettlementStatements,
-  registerExternalFundsFact,
   registryConditions,
+  type AuditedPayableRecord,
   type CustomerStatementRecord,
   type ExternalFundsFactRecord,
   type FundsMappingRecord,
-  type FundsRegistrationKind,
 } from './api';
 import { pageEmptyNote } from './list-conditions';
-import { fundsRegistrationSnapshotHints, fundsRegistrationTitles, problemNote, scopePostingText } from './presentation';
+import { problemNote, scopePostingText } from './presentation';
+import { fundsCorrectionPrefill, fundsRegistrationTargets } from './funds-registrations';
 import { formatMoney, technicalRows } from './ops-ui';
 import { useRefdataNames } from '../use-refdata-names';
+import { progressAwaitingPayment } from '../visibility/claims-address';
+import { listClaimCompensations, type CompensationDecisionRecord } from './claim-compensation-api';
 import {
   fundsApplicationDecision,
   fundsDecisionPrefill,
@@ -84,7 +85,7 @@ const columns: ListColumn<ExternalFundsFactRecord>[] = [
     id: 'kind',
     header: '种类',
     align: 'center',
-    // 封闭三格照原样呈现：只有一格是「收到了钱」，折成收／付两向会把「付款失败」与「资金退回」压进同一格。
+    // 种类照原样呈现：折成收／付两向会把「付款失败」与「资金退回」也压进去。
     render: (row) => <StatusPill code={row.kind} />,
   },
   {
@@ -134,6 +135,14 @@ const columns: ListColumn<ExternalFundsFactRecord>[] = [
  * 采用；手工口 ADR-0236）。映射、核销与撤销在「核销」签（dox/decisions.md「结算与经营核算」）。
  */
 export function SettlementApplicationPage() {
+  return (
+    <RegistrationRefreshScope>
+      <SettlementApplicationTabs />
+    </RegistrationRefreshScope>
+  );
+}
+
+function SettlementApplicationTabs() {
   // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
   useRefdataNames();
   const mayRegister = useMayMakeDecision('EXTERNAL_FUNDS_FACT_ADOPTION');
@@ -146,70 +155,108 @@ export function SettlementApplicationPage() {
   const [facts, setFacts] = useState<ExternalFundsFactRecord[]>([]);
   const [picked, setPicked] = useState<ExternalFundsFactRecord | undefined>();
   const [pickNonce, setPickNonce] = useState(0);
+  const recent = useRecentFacts(mayRegister || mayDecide);
   const statements = useOpenStatements(mayDecide);
+  const compensations = useCompensationsToPay(may.mapping);
+  const payables = useAuditedPayables(may.mapping);
+  const choosable = mergedFacts(recent, facts, picked);
   return (
-    <RegistrationRefreshScope>
-      <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-        <Tabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0">
-          <TabsList className="px-4 shrink-0">
-            <TabsTrigger value="facts">收付款</TabsTrigger>
-            {mayRegister ? <TabsTrigger value="register">登记收付款</TabsTrigger> : null}
-            {mayDecide ? <TabsTrigger value="decide">核销</TabsTrigger> : null}
-          </TabsList>
-          <TabsContent value="facts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <ExternalFundsFactsTable
-              onFacts={setFacts}
-              onPick={(row) => {
-                setPicked(row);
-                setPickNonce((nonce) => nonce + 1);
-              }}
+    <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
+      <Tabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0">
+        <TabsList className="px-4 shrink-0">
+          <TabsTrigger value="facts">收付款</TabsTrigger>
+          {mayRegister ? <TabsTrigger value="register">登记收付款</TabsTrigger> : null}
+          {mayDecide ? <TabsTrigger value="decide">核销</TabsTrigger> : null}
+        </TabsList>
+        <TabsContent value="facts" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+          <ExternalFundsFactsTable
+            onFacts={setFacts}
+            onPick={(row) => {
+              setPicked(row);
+              setPickNonce((nonce) => nonce + 1);
+            }}
+          />
+        </TabsContent>
+        {mayRegister ? (
+          <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            {/* 登记与更正是两张表单：更正只带回指与金额。点中「收付款」里的一行再来这里，更正那张带上那笔钱。 */}
+            <MultiRegistrationPanel
+              moduleId="settlement-application"
+              targets={fundsRegistrationTargets(choosable)}
+              problemNote={problemNote}
+              prefillByTarget={fundsCorrectionPrefill(picked)}
+              pickNonce={pickNonce}
             />
           </TabsContent>
-          {mayRegister ? (
-            <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-              {/* 两口两张表单经选册切换而不是一张带模式的表单：登记与更正的输入形状互不相容（更正只带回指与金额），
-                  换册即换草稿那条纪律在 MultiRegistrationPanel 只有一处。 */}
-              <MultiRegistrationPanel
-                moduleId="settlement-application"
-                targets={fundsRegistrationTargets}
-                problemNote={problemNote}
-              />
-            </TabsContent>
-          ) : null}
-          {mayDecide ? (
-            <TabsContent value="decide" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-              {/* 点中「收付款」里的一行再来这里，表单带上那笔钱；不点也能从下拉里选。 */}
-              <MultiRegistrationPanel
-                moduleId="settlement-application"
-                targets={fundsDecisionTargets(facts, statements, may)}
-                problemNote={(code) => fundsDecisionProblemNote(code, problemNote)}
-                prefillByTarget={fundsDecisionPrefill(picked)}
-                pickNonce={pickNonce}
-              />
-            </TabsContent>
-          ) : null}
-        </Tabs>
-      </div>
-    </RegistrationRefreshScope>
+        ) : null}
+        {mayDecide ? (
+          <TabsContent value="decide" forceMount className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
+            {/* 点中「收付款」里的一行再来这里，表单带上那笔钱；不点也能从下拉里选。 */}
+            <MultiRegistrationPanel
+              moduleId="settlement-application"
+              targets={fundsDecisionTargets(choosable, statements, may, compensations, payables)}
+              problemNote={(code) => fundsDecisionProblemNote(code, problemNote)}
+              prefillByTarget={fundsDecisionPrefill(picked)}
+              pickNonce={pickNonce}
+            />
+          </TabsContent>
+        ) : null}
+      </Tabs>
+    </div>
   );
 }
 
-// 两本册的登记面配置，逐项取 api / presentation 里的同一份词，不在此处另造。
-const fundsRegistrationTargets: RegistrationTarget[] = (
-  ['external-funds-fact', 'external-funds-fact-correction'] as FundsRegistrationKind[]
-).map((kind) => ({
-  id: kind,
-  label: fundsRegistrationTitles[kind],
-  title: fundsRegistrationTitles[kind],
-  endpoint: `POST ${fundsRegistrationEndpoints[kind]}`,
-  snapshotHint: fundsRegistrationSnapshotHints[kind],
-  submit: (snapshot: unknown) => registerExternalFundsFact(kind, snapshot),
-  outcomeLabels: fundsRegistrationOutcomeLabels,
-}));
+/**
+ * 表单里能挑的收付款：最近的一页、表上翻到的那一页、点中的那一笔，同一笔取最近读回的那份。只用表上那一页不够——刚登记的那笔在
+ * 回到「收付款」签之前不在它里面，登记完直接去「核销」就挑不到。
+ */
+function mergedFacts(
+  recent: readonly ExternalFundsFactRecord[],
+  listed: readonly ExternalFundsFactRecord[],
+  picked: ExternalFundsFactRecord | undefined,
+): ExternalFundsFactRecord[] {
+  const merged = new Map<string, ExternalFundsFactRecord>();
+  for (const fact of [...recent, ...listed, ...(picked ? [picked] : [])]) if (!merged.has(fact.fact)) merged.set(fact.fact, fact);
+  return [...merged.values()];
+}
+
+/** 最近发生的一页收付款；本页登成一笔就重读。 */
+function useRecentFacts(enabled: boolean): ExternalFundsFactRecord[] {
+  const [facts, setFacts] = useState<ExternalFundsFactRecord[]>([]);
+  const signal = useRegistrationSignal();
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void listSettlementFundsApplications({ sort: '-occurredAt' }).then((answer) => {
+      if (live && answer.kind === 'outcome') setFacts(answer.body.facts);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled, signal]);
+  return facts;
+}
+
+/** 付供应商时的候选：最近审过的一页应付。读不到（没有授予）就没有候选，编号照样能手填。 */
+function useAuditedPayables(enabled: boolean): AuditedPayableRecord[] {
+  const [payables, setPayables] = useState<AuditedPayableRecord[]>([]);
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void listAuditedPayables().then((answer) => {
+      if (live && answer.kind === 'outcome') setPayables(answer.body.payables);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+  return payables;
+}
 
 /** 核到对账单时表单提示里列出的那几张：只在有核销授予时读。 */
 function useOpenStatements(enabled: boolean): CustomerStatementRecord[] {
   const [statements, setStatements] = useState<CustomerStatementRecord[]>([]);
+  const signal = useRegistrationSignal();
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -219,8 +266,25 @@ function useOpenStatements(enabled: boolean): CustomerStatementRecord[] {
     return () => {
       live = false;
     };
-  }, [enabled]);
+  }, [enabled, signal]);
   return statements;
+}
+
+/** 还没付清的赔付：映射一笔付款时挑它付的是哪一笔，只在有映射授予时读。 */
+function useCompensationsToPay(enabled: boolean): CompensationDecisionRecord[] {
+  const [rows, setRows] = useState<CompensationDecisionRecord[]>([]);
+  const signal = useRegistrationSignal();
+  useEffect(() => {
+    if (!enabled) return;
+    let live = true;
+    void listClaimCompensations({ sort: 'decidedAt', filters: { progress: progressAwaitingPayment } }).then((answer) => {
+      if (live && answer.kind === 'outcome') setRows(answer.body.compensations);
+    });
+    return () => {
+      live = false;
+    };
+  }, [enabled, signal]);
+  return rows;
 }
 
 function ExternalFundsFactsTable({

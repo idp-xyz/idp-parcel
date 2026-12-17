@@ -1,0 +1,34 @@
+import type { CompensationComputationRecord } from '../settlement/claim-compensation-api';
+import { compensationRuleText, freightSteps, goodsSteps, type CompensationStep } from '../settlement/claim-compensation-words';
+
+// 那个数是怎么一步步来的：规则一句话，下面一步一行，右边是走到这一步的金额。核定时与核定之后看的是同一张。
+
+export function StepRows({ steps }: { steps: CompensationStep[] }) {
+  return (
+    <dl className="divide-y divide-idpxyz-border border-y border-idpxyz-border">
+      {steps.map((step, index) => (
+        <div key={`${step.label}-${index}`} className="flex items-baseline justify-between gap-3 py-1.5">
+          <dt className="min-w-0 type-body leading-5 text-idpxyz-text">
+            {step.label}
+            {step.note ? <span className="ml-1.5 break-words type-caption text-idpxyz-breadcrumb">{step.note}</span> : null}
+          </dt>
+          <dd className="shrink-0 whitespace-nowrap font-mono type-body leading-5 text-idpxyz-textBright">{step.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function CompensationSteps({ computation }: { computation: CompensationComputationRecord }) {
+  const rule = compensationRuleText(computation);
+  const goods = goodsSteps(computation);
+  const freight = freightSteps(computation);
+  if (!rule) return null;
+  return (
+    <div className="space-y-2">
+      <p className="text-idpxyz-text">客户下单时适用的规则：{rule}。</p>
+      {goods.length > 0 ? <StepRows steps={goods} /> : null}
+      {freight.length > 0 ? <StepRows steps={freight} /> : null}
+    </div>
+  );
+}

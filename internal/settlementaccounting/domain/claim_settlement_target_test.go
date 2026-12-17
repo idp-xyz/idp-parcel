@@ -10,17 +10,21 @@ import (
 // Covers: `AT-SA-116`、`AT-SA-117` 的目标面——客户赔付与追偿认可两格是可映射目标，名字与库面 CHECK、批文词表同字；
 // 账户与费用之外的既有四格不动。
 func TestClaimAmountTargetsAreMappableKinds(t *testing.T) {
-	for kind, name := range map[domain.SettlementTargetKind]string{
-		domain.TargetCustomerCompensation:    "CUSTOMER_COMPENSATION",
-		domain.TargetRecoveryAcknowledgement: "RECOVERY_ACKNOWLEDGEMENT",
+	for kind, expected := range map[domain.SettlementTargetKind]struct {
+		name  string
+		funds domain.FundsFactKind
+	}{
+		domain.TargetCustomerCompensation:    {"CUSTOMER_COMPENSATION", domain.FundsPaymentConfirmed},
+		domain.TargetRecoveryAcknowledgement: {"RECOVERY_ACKNOWLEDGEMENT", domain.FundsReceiptConfirmed},
 	} {
+		name := expected.name
 		if kind.String() != name {
 			t.Fatalf("%d.String() = %q，要 %q", kind, kind.String(), name)
 		}
 		if !kind.PointsAtClaimAmount() {
 			t.Fatalf("%s 没被认成指向金额本体的一格", name)
 		}
-		fact := adoptedFact(t, domain.FundsReceiptConfirmed, 10000)
+		fact := adoptedFact(t, expected.funds, 10000)
 		if _, err := domain.MapFundsToTarget(fact,
 			settlementValue(t, domain.NewMappingReference, "mapping-"+name), kind,
 			settlementValue(t, domain.NewSettlementTargetReference, "amount-1"),
@@ -45,13 +49,13 @@ func TestClaimAmountTargetsAreMappableKinds(t *testing.T) {
 // Covers: UC-SA-005「默认不做应收应付净额抵销」在两格金额本体上的落法——指向它们的分配只能是借向；贷向（拿这条金额
 // 去抵别的账）在形成门与读回门都立不成。
 func TestAClaimAmountTargetTakesOnlyDebitAllocations(t *testing.T) {
-	fact := adoptedFact(t, domain.FundsReceiptConfirmed, 10000)
-	statement := mappingFor(t, fact, "mapping-statement", domain.TargetStatement, "STMT-1")
+	fact := adoptedFact(t, domain.FundsPaymentConfirmed, 10000)
+	payable := mappingFor(t, fact, "mapping-payable", domain.TargetPayable, "payable-1")
 	compensation := mappingFor(t, fact, "mapping-compensation", domain.TargetCustomerCompensation, "compensation-1")
 	_, err := domain.ApplySettlement(fact,
-		[]domain.FundsMapping{statement, compensation},
+		[]domain.FundsMapping{payable, compensation},
 		[]domain.SettlementAllocation{
-			{Mapping: statement.Mapping(), TargetKind: domain.TargetStatement, Target: statement.Target(),
+			{Mapping: payable.Mapping(), TargetKind: domain.TargetPayable, Target: payable.Target(),
 				Direction: domain.AllocationDebit, AmountMinor: 9000},
 			{Mapping: compensation.Mapping(), TargetKind: domain.TargetCustomerCompensation, Target: compensation.Target(),
 				Direction: domain.AllocationCredit, AmountMinor: 3000},
@@ -60,7 +64,7 @@ func TestAClaimAmountTargetTakesOnlyDebitAllocations(t *testing.T) {
 		settlementValue(t, domain.NewApplicationBasisReference, "offset-instruction-1"),
 		fundsAppliedAt)
 	if !errors.Is(err, domain.ErrInvalidApplication) {
-		t.Fatalf("赔付贷向抵应收：err = %v，要 ErrInvalidApplication", err)
+		t.Fatalf("赔付贷向抵应付：err = %v，要 ErrInvalidApplication", err)
 	}
 
 	_, err = domain.RehydrateSettlementApplication(domain.RehydrateSettlementApplicationSpec{
@@ -70,7 +74,7 @@ func TestAClaimAmountTargetTakesOnlyDebitAllocations(t *testing.T) {
 		FactMinor:    10000,
 		AppliedMinor: 6000,
 		Allocations: []domain.SettlementAllocation{
-			{Mapping: statement.Mapping(), TargetKind: domain.TargetStatement, Target: statement.Target(),
+			{Mapping: payable.Mapping(), TargetKind: domain.TargetPayable, Target: payable.Target(),
 				Direction: domain.AllocationDebit, AmountMinor: 9000},
 			{Mapping: compensation.Mapping(), TargetKind: domain.TargetCustomerCompensation, Target: compensation.Target(),
 				Direction: domain.AllocationCredit, AmountMinor: 3000},
@@ -86,8 +90,7 @@ func TestAClaimAmountTargetTakesOnlyDebitAllocations(t *testing.T) {
 // Covers: 「核销余额按目标各自算」——一次核销分给同一条金额本体的多片按目标合计，按（格、引用）排序交回：锁按这个
 // 顺序取，两笔并发核销不会互等成环；对账单与应付这几格不在其中。
 func TestClaimTargetDemandsAreSummedPerTargetInLockOrder(t *testing.T) {
-	fact := adoptedFact(t, domain.FundsReceiptConfirmed, 10000)
-	recovery := mappingFor(t, fact, "mapping-recovery", domain.TargetRecoveryAcknowledgement, "acknowledgement-1")
+	fact := adoptedFact(t, domain.FundsPaymentConfirmed, 10000)
 	compensationB := mappingFor(t, fact, "mapping-compensation-b", domain.TargetCustomerCompensation, "compensation-b")
 	compensationA := mappingFor(t, fact, "mapping-compensation-a", domain.TargetCustomerCompensation, "compensation-a")
 	payable := mappingFor(t, fact, "mapping-payable", domain.TargetPayable, "payable-1")
@@ -96,9 +99,9 @@ func TestClaimTargetDemandsAreSummedPerTargetInLockOrder(t *testing.T) {
 			Target: mapping.Target(), Direction: domain.AllocationDebit, AmountMinor: amount}
 	}
 	application, err := domain.ApplySettlement(fact,
-		[]domain.FundsMapping{recovery, compensationB, compensationA, payable},
+		[]domain.FundsMapping{compensationB, compensationA, payable},
 		[]domain.SettlementAllocation{
-			debit(recovery, 1000), debit(compensationB, 2000), debit(payable, 500),
+			debit(compensationB, 2000), debit(payable, 500),
 			debit(compensationA, 1500), debit(compensationB, 700),
 		},
 		settlementValue(t, domain.NewApplicationReference, "application-1"),
@@ -116,7 +119,6 @@ func TestClaimTargetDemandsAreSummedPerTargetInLockOrder(t *testing.T) {
 	}{
 		{domain.TargetCustomerCompensation, "compensation-a", 1500},
 		{domain.TargetCustomerCompensation, "compensation-b", 2700},
-		{domain.TargetRecoveryAcknowledgement, "acknowledgement-1", 1000},
 	}
 	if len(demands) != len(want) {
 		t.Fatalf("demands = %+v，要 %d 条", demands, len(want))

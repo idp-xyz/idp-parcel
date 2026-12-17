@@ -7,6 +7,7 @@ export const claimStageCodes = [
   'AWAITING_SUPPLEMENT',
   'SUPPLEMENT_OVERDUE',
   'AWAITING_CONCLUSION',
+  'AWAITING_COMPENSATION',
   'CONCLUDED',
   'INELIGIBLE',
   'WITHDRAWN',
@@ -18,7 +19,7 @@ export type ClaimStageCode = (typeof claimStageCodes)[number];
 export const claimStageScope = 'claim-stage';
 
 /** 在等我方动手的几步；等客户补材料的不算，那时轮到客户。列表的行首提醒与「要我们办的」都用这一份。 */
-export const claimStagesAwaitingUs: readonly string[] = ['AWAITING_SCREEN', 'SUPPLEMENT_OVERDUE', 'AWAITING_CONCLUSION'];
+export const claimStagesAwaitingUs: readonly string[] = ['AWAITING_SCREEN', 'SUPPLEMENT_OVERDUE', 'AWAITING_CONCLUSION', 'AWAITING_COMPENSATION'];
 
 /** 「要我们办的」：上面几步合成一枚胶囊，下推时展开成 stage 的几个词（维内为或）。 */
 export const claimsAwaitingUs = 'AWAITING_US';

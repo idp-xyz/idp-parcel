@@ -235,6 +235,7 @@ test('接受前财务控制策略、授权规则、客户服务规则：逐行�
   equal(valueOf(rule, '适用对象'), '服务产品 PROD');
   equal(valueOf(rule, '索赔期限'), '客户首次索赔期限：DELIVERED 后 14 天，日历 CAL（系统算不出截止日）');
   equal(valueOf(rule, '最低材料'), '丢失：POD、INVOICE');
+  equal(valueOf(rule, '赔付规则'), '无');
 });
 
 test('价格政策：方向与转换翻成中文；没有口径节说「未声明」，有则列含税口径', () => {

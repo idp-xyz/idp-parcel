@@ -62,7 +62,7 @@ func payableApplication(application, amountMinor string) string {
 
 func (rig ceilingRig) seedFact(t *testing.T) {
 	t.Helper()
-	rig.run(t, commandExternalFundsFact, receiptDocument("SYN-FACT-CEILING-1", "5000"), exitRegistered, "FUNDS_FACT_ADOPTED")
+	rig.run(t, commandExternalFundsFact, paymentDocument("SYN-FACT-CEILING-1", "5000"), exitRegistered, "FUNDS_FACT_ADOPTED")
 	rig.run(t, commandFundsMapping, claimMappingDocument("SYN-MAPPING-PAYABLE-1", "SYN-FACT-CEILING-1", "PAYABLE", "SYN-PAYABLE-1"),
 		exitRegistered, "FUNDS_MAPPED")
 }

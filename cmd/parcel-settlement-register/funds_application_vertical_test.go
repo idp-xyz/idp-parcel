@@ -37,9 +37,9 @@ func mustBuild[T any](t *testing.T, build func(string) (T, error), raw string) T
 // SYN-T1 名下一条应追偿 10000 与它的部分认可 6000（SYN-ACK-1）。
 func seedClaimAmounts(t *testing.T, db *bentopg.DB) {
 	t.Helper()
-	amounts, err := sapostgres.NewCustomerClaimAmounts(db)
+	compensations, err := sapostgres.NewClaimCompensations(db)
 	if err != nil {
-		t.Fatalf("构造索赔金额库：%v", err)
+		t.Fatalf("构造赔付核定册：%v", err)
 	}
 	receivables, err := sapostgres.NewRecoveryReceivables(db)
 	if err != nil {
@@ -50,26 +50,25 @@ func seedClaimAmounts(t *testing.T, db *bentopg.DB) {
 		t.Fatalf("构造认可库：%v", err)
 	}
 	formedAt := time.Date(2026, 8, 20, 8, 0, 0, 0, time.UTC)
-	compensation := func(tenant, id string) ports.ClaimAmountRecord {
-		amount, err := domain.FormCustomerClaimAmount(domain.CustomerClaimAmountSpec{
-			ID:             mustBuild(t, domain.NewCustomerClaimAmountID, id),
-			Kind:           domain.CustomerCompensationPayable,
-			ClaimItem:      mustBuild(t, domain.NewClaimItemReference, "SYN-CLAIM-ITEM-1"),
-			Responsibility: mustBuild(t, domain.NewResponsibilityConclusionReference, "SYN-RESPONSIBILITY-1/v1"),
-			RuleVersion:    mustBuild(t, domain.NewAmountRuleVersionReference, "SYN-CLAIM-RULE-1/v1"),
-			LegalEntity:    mustBuild(t, domain.NewLegalEntityReference, "SYN-LE-01"),
-			Currency:       mustBuild(t, domain.NewCurrencyCode, "CNY"),
-			AmountMinor:    5000,
-			Period:         mustBuild(t, domain.NewBillingPeriodReference, "SYN-PERIOD-2026-08"),
-			FormedAt:       formedAt,
-		})
+	claim, err := domain.NewCompensatedClaim("SYN-CLAIM-BATCH-1", "SYN-CLAIM-ITEM-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, err := domain.NewSettlementScope(mustBuild(t, domain.NewLegalEntityReference, "SYN-LE-01"),
+		mustBuild(t, domain.NewSettlementAccountID, "SYN-ACCOUNT-01"), mustBuild(t, domain.NewCurrencyCode, "CNY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compensation := func(id string) domain.ClaimCompensation {
+		decided, _, err := domain.DecideClaimCompensation(domain.ClaimCompensationDecision{
+			ID: mustBuild(t, domain.NewClaimCompensationID, id), Claim: claim, Reference: "SYN-CLM-1", Customer: "SYN-CUSTOMER-1", Parcel: mustBuild(t, domain.NewParcelReference, "SYN-PARCEL-1"),
+			ConclusionVersion: 1, Liability: domain.ClaimLiabilityEstablished, Scope: scope, GoodsMinor: 5000, Method: domain.CompensationPayout,
+			Computation: domain.CompensationComputation{Currency: "CNY"}, Reason: "SYN-REASON-1", DecidedBy: "SYN-OPERATOR-1", DecidedAt: formedAt,
+		}, nil)
 		if err != nil {
-			t.Fatalf("形成客户赔付：%v", err)
+			t.Fatalf("核定客户赔付：%v", err)
 		}
-		return ports.ClaimAmountRecord{
-			Key:           ports.ClaimAmountKey{TenantID: mustBuild(t, domain.NewTenantID, tenant), Amount: amount.ID()},
-			ContentDigest: "SYN-DIGEST-" + id, Amount: amount, RecordedAt: formedAt,
-		}
+		return decided
 	}
 	receivable, err := domain.FormRecoveryReceivable(domain.RecoveryReceivableSpec{
 		ID:             mustBuild(t, domain.NewRecoveryReceivableID, "SYN-RECOVERY-1"),
@@ -94,8 +93,8 @@ func seedClaimAmounts(t *testing.T, db *bentopg.DB) {
 	}
 	tenant := mustBuild(t, domain.NewTenantID, claimTenant)
 	if err := db.Transactor().WithinTransaction(t.Context(), func(txCtx context.Context) error {
-		for _, record := range []ports.ClaimAmountRecord{compensation(claimTenant, "SYN-COMP-1"), compensation("SYN-T2", "SYN-COMP-T2-ONLY")} {
-			if _, err := amounts.Save(txCtx, record); err != nil {
+		for owner, id := range map[string]string{claimTenant: "SYN-COMP-1", "SYN-T2": "SYN-COMP-T2-ONLY"} {
+			if _, err := compensations.Save(txCtx, mustBuild(t, domain.NewTenantID, owner), compensation(id), nil, formedAt); err != nil {
 				return err
 			}
 		}
@@ -116,9 +115,18 @@ func seedClaimAmounts(t *testing.T, db *bentopg.DB) {
 }
 
 func receiptDocument(fact string, amountMinor string) string {
+	return fundsFactDocument("RECEIPT_CONFIRMED", fact, amountMinor)
+}
+
+// paymentDocument 是付出去的一笔：付供应商应付与客户赔付的用例用它，到账到不了那两类目标。
+func paymentDocument(fact string, amountMinor string) string {
+	return fundsFactDocument("PAYMENT_CONFIRMED", fact, amountMinor)
+}
+
+func fundsFactDocument(kind, fact, amountMinor string) string {
 	return `{
 		"tenantId": "SYN-T1", "factRef": "` + fact + `", "sourceRef": "SYN-SOURCE-BANK-1",
-		"kind": "RECEIPT_CONFIRMED", "currency": "CNY", "amountMinor": ` + amountMinor + `,
+		"kind": "` + kind + `", "currency": "CNY", "amountMinor": ` + amountMinor + `,
 		"version": "` + fact + `/v1", "occurredAt": "2026-09-01T08:00:00Z"
 	}`
 }
@@ -149,17 +157,17 @@ func reversalDocument(application string) string {
 }
 
 type claimAmountRow struct {
-	amount     int64
-	digest     string
-	recordedAt time.Time
+	amount      int64
+	computation string
+	recordedAt  time.Time
 }
 
 func readClaimAmountRow(t *testing.T, pool *pgxpool.Pool) claimAmountRow {
 	t.Helper()
 	var row claimAmountRow
 	if err := pool.QueryRow(t.Context(),
-		`SELECT amount_minor, content_digest, recorded_at FROM settlement_accounting.customer_claim_amount
-		  WHERE tenant_id = $1 AND amount_id = $2`, claimTenant, "SYN-COMP-1").Scan(&row.amount, &row.digest, &row.recordedAt); err != nil {
+		`SELECT entry_minor, computation::text, recorded_at FROM settlement_accounting.claim_compensation
+		  WHERE tenant_id = $1 AND compensation_id = $2`, claimTenant, "SYN-COMP-1").Scan(&row.amount, &row.computation, &row.recordedAt); err != nil {
 		t.Fatalf("直读客户赔付：%v", err)
 	}
 	return row
@@ -208,7 +216,7 @@ func TestFundsApplicationCommandsRunThroughTheControlledEntryOnRealPostgres(t *t
 	}
 	amountBefore := readClaimAmountRow(t, pool)
 
-	run(commandExternalFundsFact, receiptDocument("SYN-FACT-COMP-1", "8000"), exitRegistered, "FUNDS_FACT_ADOPTED")
+	run(commandExternalFundsFact, paymentDocument("SYN-FACT-COMP-1", "8000"), exitRegistered, "FUNDS_FACT_ADOPTED")
 	run(commandFundsMapping, claimMappingDocument("SYN-MAPPING-COMP-1", "SYN-FACT-COMP-1", "CUSTOMER_COMPENSATION", "SYN-COMP-1"),
 		exitRegistered, "FUNDS_MAPPED")
 

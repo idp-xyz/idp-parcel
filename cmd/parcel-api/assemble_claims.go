@@ -190,17 +190,22 @@ func buildClaimsOrchestration(db *bentopg.DB, numbers docnumbering.Components) (
 	if err != nil {
 		return transactionalClaims{}, fmt.Errorf("parcel-api: liability handoff: %w", err)
 	}
+	compensations, err := vepostgres.NewClaimCompensations(db)
+	if err != nil {
+		return transactionalClaims{}, fmt.Errorf("parcel-api: claim compensations: %w", err)
+	}
 	handler := visibilityapp.NewHandleClaimHandler(visibilityapp.HandleClaimDeps{
-		Claims:       claimStore,
-		ClaimNumbers: claimNumbers,
-		Eligibility:  eligibility,
-		StartFacts:   startFacts,
-		Evidence:     evidence,
-		Handling:     handling,
-		Recoveries:   recoveries,
-		Identities:   identities,
-		Settlement:   settlement,
-		Clock:        clock,
+		Claims:        claimStore,
+		ClaimNumbers:  claimNumbers,
+		Eligibility:   eligibility,
+		StartFacts:    startFacts,
+		Evidence:      evidence,
+		Compensations: compensations,
+		Handling:      handling,
+		Recoveries:    recoveries,
+		Identities:    identities,
+		Settlement:    settlement,
+		Clock:         clock,
 	})
 	accounts, err := buildCustomerTrackingViewAttributions(db)
 	if err != nil {

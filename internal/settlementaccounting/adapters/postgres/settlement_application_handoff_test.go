@@ -42,7 +42,7 @@ func newSettlementApplicationHandoffFixture(t *testing.T) (*adapter.OutboxSettle
 
 func settlementApplicationHandoffIntent(t *testing.T, id string) ports.SettlementApplicationIntent {
 	t.Helper()
-	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-"+id, domain.FundsReceiptConfirmed, 8000)
+	fact := adoptedFactRecord(t, "tenant-a", "bank-fact-"+id, domain.FundsPaymentConfirmed, 8000)
 	mapping := mappingRecord(t, "tenant-a", "mapping-"+id, fact.Fact, domain.TargetPayable, "payable-1")
 	return ports.SettlementApplicationIntent{
 		Record: applicationRecord(t, "tenant-a", id, fact.Fact, mapping.Mapping),

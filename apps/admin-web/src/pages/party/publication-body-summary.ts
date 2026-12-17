@@ -27,6 +27,7 @@ import {
   settlementMethodLabels,
   taxDispositionLabels,
 } from './presentation';
+import { claimCompensationText } from './claim-compensation-terms';
 import { claimDeadlineText, inClaimOrder, minimumMaterialsText } from './claim-deadline-terms';
 import { sellPriceArrangementText } from './customer-contract-form';
 import { ruleCategoryLabels } from './acceptance-rule-package-form';
@@ -273,6 +274,7 @@ function serviceRuleFacts(body: CustomerServiceRuleBodyPayload | undefined, name
           ? none
           : body.minimumMaterials.map((row) => minimumMaterialsText(row, names.references)).join('；'),
     },
+    { label: '赔付规则', value: body.claimCompensations?.map((row) => claimCompensationText(row, names.references)).join('。') || none },
   ];
 }
 

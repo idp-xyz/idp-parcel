@@ -237,6 +237,8 @@ func fundsFactKindFrom(raw string) (domain.FundsFactKind, error) {
 		return domain.FundsPaymentFailed, nil
 	case domain.FundsReturned.String():
 		return domain.FundsReturned, nil
+	case domain.FundsPaymentConfirmed.String():
+		return domain.FundsPaymentConfirmed, nil
 	default:
 		return 0, fmt.Errorf("unknown funds fact kind %q", raw)
 	}

@@ -49,6 +49,7 @@ test('下一步说轮到谁；复核期过了就不再说客户可申请', () =>
   ok(claimNextStep({ stage: 'AWAITING_SUPPLEMENT', supplementDeadline: '2026-12-20T00:00:00Z' }, now).startsWith('等客户补材料'));
   ok(claimNextStep({ stage: 'CONCLUDED', reviewBy: '2026-12-20T00:00:00Z' }, now).startsWith('客户可申请复核'));
   equal(claimNextStep({ stage: 'CONCLUDED', reviewBy: '2026-12-15T00:00:00Z' }, now), '复核期已过');
+  equal(claimNextStep({ stage: 'AWAITING_COMPENSATION', reviewBy: '2026-12-20T00:00:00Z' }, now), '核定赔多少');
   equal(claimNextStep({ stage: 'INELIGIBLE' }, now), '—');
 });
 

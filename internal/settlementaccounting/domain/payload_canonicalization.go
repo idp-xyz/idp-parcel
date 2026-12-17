@@ -476,35 +476,6 @@ func CanonicalizeSupplierCreditNotePayload(payable string, amountMinor int64, re
 	})
 }
 
-// CanonicalizeClaimAmountPayload 定形「形成索赔金额」。
-func CanonicalizeClaimAmountPayload(kind int64, claimItem, responsibility, legalEntity, originalCharge, currency string, amountMinor int64, period string, formedAt time.Time) ([]byte, string, error) {
-	return marshalPayload(struct {
-		Canonicalization string `json:"canonicalization"`
-		Face             string `json:"face"`
-		Kind             int64  `json:"kind"`
-		ClaimItem        string `json:"claim_item"`
-		Responsibility   string `json:"responsibility"`
-		LegalEntity      string `json:"legal_entity"`
-		OriginalCharge   string `json:"original_charge"`
-		Currency         string `json:"currency"`
-		AmountMinor      int64  `json:"amount_minor"`
-		Period           string `json:"period"`
-		FormedAt         string `json:"formed_at"`
-	}{
-		Canonicalization: payloadCanonicalizationVersion,
-		Face:             "FORM_CLAIM_AMOUNT",
-		Kind:             kind,
-		ClaimItem:        claimItem,
-		Responsibility:   responsibility,
-		LegalEntity:      legalEntity,
-		OriginalCharge:   originalCharge,
-		Currency:         currency,
-		AmountMinor:      amountMinor,
-		Period:           period,
-		FormedAt:         canonicalInstant(formedAt),
-	})
-}
-
 // CanonicalizeReceivablePayload 定形「形成应收」。
 func CanonicalizeReceivablePayload(matter, responsibility, counterparty, legalEntity, currency string, amountMinor int64, formedAt time.Time) ([]byte, string, error) {
 	return marshalPayload(struct {

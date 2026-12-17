@@ -40,8 +40,8 @@ type statementPublicationDocument struct {
 	LastAttributionDate string   `json:"lastAttributionDate"`
 	DeclaredTotal       string   `json:"declaredTotal"`
 	CutOffAt            string   `json:"cutOffAt"`
-	// CarryUnbilledAdjustments 为真：这一户还没出账的调整——含挂在别的对账单费用上的——随这张单带走，申报合计只报费用，
-	// 费用可以一笔都不列。不写即假：申报合计含所列费用上还没出账的调整，别的对账单上的调整不带。
+	// CarryUnbilledAdjustments 为真：这一户还没出账的调整——含挂在别的对账单费用上的——与定了记进对账单的赔付随这张单带走，
+	// 申报合计只报费用，费用可以一笔都不列。不写即假：申报合计含所列费用上还没出账的调整，别的对账单上的调整与赔付都不带。
 	CarryUnbilledAdjustments bool `json:"carryUnbilledAdjustments"`
 }
 
@@ -83,7 +83,7 @@ func StatementPublicationFromJSONForTenant(
 		return application.PublishStatementCommand{}, fmt.Errorf("cutOffAt：%w", err)
 	}
 	if len(document.Charges) == 0 && !document.CarryUnbilledAdjustments {
-		return application.PublishStatementCommand{}, fmt.Errorf("charges：至少列一笔费用；只出调整时把 carryUnbilledAdjustments 写成 true")
+		return application.PublishStatementCommand{}, fmt.Errorf("charges：至少列一笔费用；只出调整或赔付时把 carryUnbilledAdjustments 写成 true")
 	}
 	return application.PublishStatementCommand{
 		TenantID:                 tenant,

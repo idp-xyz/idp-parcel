@@ -268,6 +268,15 @@ func TestWithdrawalOnBehalfNeedsTheOriginalAndTheCustomerInSight(t *testing.T) {
 	}
 }
 
+// claimCompensationDouble 答结算最近一次核定，零值是还没核定过。
+type claimCompensationDouble struct{ standing domain.ClaimCompensation }
+
+func (double *claimCompensationDouble) FindClaimCompensation(
+	context.Context, domain.TenantID, domain.ClaimBatchReference, domain.ClaimItemID,
+) (domain.ClaimCompensation, error) {
+	return double.standing, nil
+}
+
 type receiptLedgerDouble struct{}
 
 func (receiptLedgerDouble) ListReceipts(context.Context, domain.TenantID, domain.ClaimReference) ([]ports.ClaimReceiptEntry, error) {
@@ -328,6 +337,22 @@ func TestDescribingAClaimPreviewsWithoutRecording(t *testing.T) {
 	}
 	if settled.Checks[0].Outcome != domain.ClaimCheckPassed {
 		t.Fatal("定局之后拿今天的规则重算了合同那一件")
+	}
+
+	// 责任成立之后等结算核定赔付；核定送来之后就不等了，全貌上看得到定了多少。
+	if result, err := fixture.handler.ConcludeClaim(t.Context(), concludeCommand(t, "item-1")); err != nil || result.Outcome() != application.ClaimConcluded {
+		t.Fatalf("认定责任 = %v / %v", result.Outcome(), err)
+	}
+	if concluded := describe(); concluded.Stage != domain.ClaimAwaitsCompensation || concluded.Compensation.Decided() {
+		t.Fatalf("责任成立之后在 %v，赔付 %+v", concluded.Stage, concluded.Compensation)
+	}
+	decided, err := domain.NewClaimCompensation(1, 1, "USD", 4900, claim.SubmittedAt())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.compensations.standing = decided
+	if paid := describe(); paid.Stage != domain.ClaimStageConcluded || paid.Compensation != decided {
+		t.Fatalf("核定之后在 %v，赔付 %+v", paid.Stage, paid.Compensation)
 	}
 }
 

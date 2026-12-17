@@ -123,12 +123,30 @@ func materialsRule(t *testing.T, claimKind string, materials ...string) domain.M
 	return rule
 }
 
+// compensationRule 造一行赔付规则；claimKind 为空即管全部类型。
+func compensationRule(t *testing.T, claimKind string, terms domain.ClaimCompensationTerms) domain.ClaimCompensationRule {
+	t.Helper()
+	rule, err := domain.NewClaimCompensationRule(terms)
+	if err != nil {
+		t.Fatalf("赔付规则：%v", err)
+	}
+	if claimKind == "" {
+		return rule
+	}
+	named, err := rule.ForClaimKind(pcValue(t, domain.NewClaimKindReference, claimKind))
+	if err != nil {
+		t.Fatalf("赔付规则点名 %s：%v", claimKind, err)
+	}
+	return named
+}
+
 func customerServiceRuleOn(
 	t *testing.T,
 	version domain.CommercialVersion,
 	applicability domain.CustomerServiceRuleApplicability,
 	deadlines []domain.ClaimDeadlineRule,
 	materials []domain.MinimumMaterialsRule,
+	compensations ...domain.ClaimCompensationRule,
 ) domain.CustomerServiceRuleVersion {
 	t.Helper()
 	rule, err := domain.NewCustomerServiceRuleVersion(
@@ -138,6 +156,7 @@ func customerServiceRuleOn(
 		pcScope(t),
 		deadlines,
 		materials,
+		compensations...,
 	)
 	if err != nil {
 		t.Fatalf("new customer service rule version: %v", err)
@@ -182,7 +201,7 @@ func mustSaveCustomerServiceRule(
 
 // Covers: ADR-0104 Decision 二——两项正文各自成行往返：期限按种类、材料按索赔类型带条目清单，
 // 读回的每一行就是写下的那一行，且经领域构造门重建（壳与正文同一版本）。
-func TestCustomerServiceRuleRoundTripsBothItems(t *testing.T) {
+func TestCustomerServiceRuleRoundTripsItsItems(t *testing.T) {
 	fixture := newCustomerServiceRuleFixture(t)
 	repository, contents, transactor := fixture.repository, fixture.contents, fixture.transactor
 	ctx := t.Context()
@@ -195,6 +214,10 @@ func TestCustomerServiceRuleRoundTripsBothItems(t *testing.T) {
 	if err != nil {
 		t.Fatalf("点名丢件的期限：%v", err)
 	}
+	capped := domain.ClaimCompensationTerms{
+		Basis: domain.CompensateDeclaredValue, RatioBasisPoints: 8_000, Currency: pcValue(t, domain.NewCurrencyCode, "USD"),
+		DeductibleMinor: 500, ParcelCapMinor: 10_000, KilogramCapMinor: 2_000, FreightRefundBasisPoints: 10_000,
+	}
 	mustSaveCustomerServiceRule(t, transactor, ctx, repository, customerServiceRuleOn(t, version,
 		appliesToProduct(t, "product-1"),
 		[]domain.ClaimDeadlineRule{
@@ -203,11 +226,20 @@ func TestCustomerServiceRuleRoundTripsBothItems(t *testing.T) {
 			deadlineRule(t, domain.FirstClaimDeadline, "event-delivered", 30, "calendar-cn"),
 		},
 		[]domain.MinimumMaterialsRule{materialsRule(t, "claim-loss", "material-photo", "material-invoice")},
+		compensationRule(t, "claim-delay", domain.ClaimCompensationTerms{Basis: domain.CompensateNoGoodsValue}),
+		compensationRule(t, "", capped),
 	))
 
 	rule, found, err := contents.LoadCustomerServiceRule(ctx, tenant, version)
 	if err != nil || !found {
 		t.Fatalf("读回：found=%v err=%v", found, err)
+	}
+	if got, found := rule.ClaimCompensationForAll(); !found || got.Terms() != capped {
+		t.Fatalf("管全部类型的赔付行变形：found=%v %#v", found, got)
+	}
+	if got, found := rule.ClaimCompensationNaming(pcValue(t, domain.NewClaimKindReference, "claim-delay")); !found ||
+		got.Terms() != (domain.ClaimCompensationTerms{Basis: domain.CompensateNoGoodsValue}) {
+		t.Fatalf("点名延误的赔付行变形：found=%v %#v", found, got)
 	}
 	if !rule.Version().SameVersionAs(version) {
 		t.Fatal("正文挂回了另一个版本")
@@ -314,6 +346,15 @@ func TestSavingACustomerServiceRuleTwiceIsAReplayAndAChangedItemConflicts(t *tes
 	)
 	if outcome := saveCustomerServiceRule(t, transactor, ctx, repository, changedMaterials); outcome != ports.CustomerServiceRuleContentConflict {
 		t.Fatalf("changed materials outcome = %q, want CONTENT_CONFLICT", outcome)
+	}
+
+	addedCompensation := customerServiceRuleOn(t, version, applicability,
+		[]domain.ClaimDeadlineRule{deadlineRule(t, domain.FirstClaimDeadline, "event-delivered", 30, "calendar-cn")},
+		[]domain.MinimumMaterialsRule{materialsRule(t, "claim-loss", "material-photo")},
+		compensationRule(t, "", domain.ClaimCompensationTerms{Basis: domain.CompensateNoGoodsValue, FreightRefundBasisPoints: 10_000}),
+	)
+	if outcome := saveCustomerServiceRule(t, transactor, ctx, repository, addedCompensation); outcome != ports.CustomerServiceRuleContentConflict {
+		t.Fatalf("added compensation outcome = %q, want CONTENT_CONFLICT", outcome)
 	}
 
 	extraDeadline := customerServiceRuleOn(t, version, applicability,
@@ -562,6 +603,7 @@ func TestCustomerServiceRuleCatalogueListsShellsWithAndWithoutContent(t *testing
 			materialsRule(t, "claim-loss", "material-photo", "material-invoice"),
 			materialsRule(t, "claim-damage", "material-photo"),
 		},
+		compensationRule(t, "claim-loss", domain.ClaimCompensationTerms{Basis: domain.CompensateProvenValue, RatioBasisPoints: 10_000}),
 	))
 	mustSaveCustomerServiceRule(t, transactor, ctx, repository, customerServiceRuleOn(t, theirs,
 		appliesToProduct(t, "product-1"),
@@ -598,13 +640,18 @@ func TestCustomerServiceRuleCatalogueListsShellsWithAndWithoutContent(t *testing
 		full.MinimumMaterials[1].Materials[0] != "material-invoice" {
 		t.Fatalf("材料行 = %#v", full.MinimumMaterials)
 	}
+	if len(full.Compensations) != 1 || full.Compensations[0] != (ports.ClaimCompensationRow{
+		ClaimKind: "claim-loss", Basis: "PROVEN_VALUE", RatioBasisPoints: 10_000,
+	}) {
+		t.Fatalf("赔付行 = %#v", full.Compensations)
+	}
 	if full.RegisteredAt.IsZero() {
 		t.Fatal("登了正文的行没有登记时刻")
 	}
 
 	empty := byObject["csr-bare"]
 	if empty.HasContent || empty.ServiceProduct != "" || empty.CustomerContract != "" ||
-		len(empty.ClaimDeadlines) != 0 || len(empty.MinimumMaterials) != 0 || !empty.RegisteredAt.IsZero() {
+		len(empty.ClaimDeadlines) != 0 || len(empty.MinimumMaterials) != 0 || len(empty.Compensations) != 0 || !empty.RegisteredAt.IsZero() {
 		t.Fatalf("只有壳的行 = %#v，正文各格该全部缺席", empty)
 	}
 	if empty.Status != "EFFECTIVE" || empty.Scope != "scope-1" || empty.PublishedAt.IsZero() {

@@ -1158,11 +1158,12 @@ type FundsFactApplicationLock interface {
 	LockFundsFactApplications(ctx context.Context, key FundsFactKey) (appliedMinor int64, found bool, err error)
 }
 
-// ClaimSettlementTargets 读、锁资金映射指向的两格金额本体：客户赔付（`customer_claim_amount` 那一条）与追偿认可
+// ClaimSettlementTargets 读、锁资金映射指向的两格金额本体：客户赔付（`claim_compensation` 里另行付款的那一次核定）与追偿认可
 // （`recovery_acknowledgement` 那一条）。只读不写——映射与核销不改被指向的金额。按租户取：他租户的与不存在的同答
 // false，两者对调用方是同一件事（ADR-0029）。
 type ClaimSettlementTargets interface {
-	// FindClaimTarget 核这条金额在本租户的册上在不在。映射用它；金额本体只增不改，映射时不必锁。
+	// FindClaimTarget 核这条金额在本租户的册上在不在，映射用它。读时锁住那一行到事务结束：赔付没付之前可以被改定取代，
+	// 映射落下那一刻它必须还作数。无环境事务即拒。
 	FindClaimTarget(ctx context.Context, tenant domain.TenantID, key domain.ClaimTargetKey) (bool, error)
 	// LockClaimTarget 在调用方的事务里先锁住那条金额，再读指向它、尚未撤销的核销分配净额，交回它的未核销面。
 	// 锁与随后落核销同一笔事务：两笔并发核销同一条金额时后到的那笔等前一笔提交，读到的已核销含前一笔。
@@ -1349,34 +1350,6 @@ type ClaimAmountRuleView interface {
 	) (domain.AmountRuleVersionReference, bool, error)
 }
 
-// ClaimAmountKey 是客户方向索赔金额的幂等键。
-type ClaimAmountKey struct {
-	TenantID domain.TenantID
-	Amount   domain.CustomerClaimAmountID
-}
-
-// ClaimAmountRecord 是一笔赔付/退款金额越过提交边界留下的东西。
-type ClaimAmountRecord struct {
-	Key           ClaimAmountKey
-	ContentDigest string
-	Amount        domain.CustomerClaimAmount
-	RecordedAt    time.Time
-}
-
-type ClaimAmountSaveOutcome uint8
-
-const (
-	ClaimAmountSaveOutcomeInvalid ClaimAmountSaveOutcome = iota
-	ClaimAmountSaved
-	ClaimAmountAlreadyFormed
-)
-
-// CustomerClaimAmountStore 按幂等键找回并保存索赔金额（写入代数同 ADR-0031）。
-type CustomerClaimAmountStore interface {
-	FindByKey(ctx context.Context, key ClaimAmountKey) (ClaimAmountRecord, bool, error)
-	Save(ctx context.Context, record ClaimAmountRecord) (ClaimAmountSaveOutcome, error)
-}
-
 // ReceivableKey 是应追偿金额的幂等键。
 type ReceivableKey struct {
 	TenantID   domain.TenantID
@@ -1461,10 +1434,9 @@ type ClaimAmountAdjustmentStore interface {
 	Save(ctx context.Context, record ClaimAdjustmentRecord) (ClaimAdjustmentSaveOutcome, error)
 }
 
-// ClaimSettlementIntent 把赔付金额与调整交给对账单纳入、把应追偿与认可交给追偿链。
+// ClaimSettlementIntent 把应追偿、认可与它们的调整交给追偿链。
 // 各携其记录，消费方自分；重放重发同一份（ADR-0043）。
 type ClaimSettlementIntent struct {
-	ClaimAmount     ClaimAmountRecord
 	Receivable      ReceivableRecord
 	Acknowledgement AcknowledgementRecord
 	Adjustment      ClaimAdjustmentRecord

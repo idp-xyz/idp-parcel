@@ -324,6 +324,8 @@ const (
 	ClaimSupplementOverdue
 	// ClaimAwaitsConclusion 资格通过，等我方认定责任。
 	ClaimAwaitsConclusion
+	// ClaimAwaitsCompensation 有了责任结论，等我方核定赔多少；复核把结论改成不成立而先前赔过的，也在这里等人定收不收回。
+	ClaimAwaitsCompensation
 	ClaimStageConcluded
 	ClaimStageIneligible
 	ClaimStageWithdrawn
@@ -339,6 +341,8 @@ func (stage ClaimStage) String() string {
 		return "SUPPLEMENT_OVERDUE"
 	case ClaimAwaitsConclusion:
 		return "AWAITING_CONCLUSION"
+	case ClaimAwaitsCompensation:
+		return "AWAITING_COMPENSATION"
 	case ClaimStageConcluded:
 		return "CONCLUDED"
 	case ClaimStageIneligible:
@@ -353,11 +357,13 @@ func (stage ClaimStage) String() string {
 // Stage 答这项索赔此刻走到哪一步，received 是它名下现存的收讫材料。要的材料收齐了就轮到我方重核，不论补充期限过没过——留在「等
 // 客户」里没有人会回来看它，等到期限过了又会被当成客户逾期。列表按它筛，落在库里是同一组判据的一段表达式（adapters/postgres 的 claimStageExpression），两处由
 // 真库测试逐格对照。
-func (claim *ClaimItem) Stage(now time.Time, received []MaterialRequirementReference) ClaimStage {
+func (claim *ClaimItem) Stage(now time.Time, received []MaterialRequirementReference, compensation ClaimCompensation) ClaimStage {
 	_, concluded := claim.Conclusion()
 	switch {
 	case claim.withdrawn:
 		return ClaimStageWithdrawn
+	case concluded && claim.awaitsCompensation(compensation):
+		return ClaimAwaitsCompensation
 	case concluded:
 		return ClaimStageConcluded
 	case claim.screen == ClaimIneligible:

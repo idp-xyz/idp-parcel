@@ -180,6 +180,8 @@ func newNumberingStack(t *testing.T) numberingStack {
 	must(err)
 	adjustments, err := adapter.NewChargeAdjustments(db)
 	must(err)
+	compensations, err := adapter.NewClaimCompensations(db)
+	must(err)
 	inclusions, err := adapter.NewSubsequentInclusions(db)
 	must(err)
 	zones := zoneDouble{"account-1": "Asia/Shanghai", "ACCOUNT/syn-1": "Asia/Shanghai"}
@@ -187,7 +189,7 @@ func newNumberingStack(t *testing.T) numberingStack {
 	must(err)
 	stack.cutoff, err = application.NewCutOffPublishStatementHandler(application.CutOffPublishStatementDeps{
 		Statements: stack.statements, Charges: stack.charges, Billing: stack.statements, Attributions: attributions,
-		AttributionDates: stack.charges, Adjustments: adjustments, Inclusions: inclusions, Disputes: stack.disputes,
+		AttributionDates: stack.charges, Adjustments: adjustments, Compensations: compensations, Inclusions: inclusions, Disputes: stack.disputes,
 		Numbers: numbers, Arrangements: zones, Downstream: quietStatementHandoff{}, Clock: stack.clock,
 	})
 	must(err)

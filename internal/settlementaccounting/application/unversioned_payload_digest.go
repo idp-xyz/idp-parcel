@@ -257,21 +257,6 @@ func unversionedBillContentDigest(command ReceiveSupplierBillCommand) string {
 	return hex.EncodeToString(digest[:])
 }
 
-func unversionedClaimAmountDigest(command FormClaimAmountCommand) string {
-	digest := sha256.Sum256([]byte(strings.Join([]string{
-		fmt.Sprintf("%d", command.Kind),
-		command.ClaimItem,
-		command.Responsibility,
-		command.LegalEntity,
-		command.OriginalCharge,
-		command.Currency,
-		fmt.Sprintf("%d", command.AmountMinor),
-		command.Period,
-		command.FormedAt.UTC().Format(time.RFC3339Nano),
-	}, "\x00")))
-	return hex.EncodeToString(digest[:])
-}
-
 func unversionedReceivableDigest(command FormReceivableCommand) string {
 	digest := sha256.Sum256([]byte(strings.Join([]string{
 		command.Matter,

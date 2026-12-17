@@ -4,7 +4,6 @@
 
 import type {
   ChargeRegistry,
-  FundsRegistrationKind,
   OperatingRegistry,
   StatementRegistry,
 } from './api';
@@ -86,40 +85,3 @@ export const problemCodeNotes: Record<string, string> = {
 export function problemNote(code: string): string {
   return problemCodeNotes[code] ?? `这次提交没有成功（错误码 ${code}）；请记下关联标识联系系统管理员。`;
 }
-
-/**
- * 两口登记签的标题。动词取用例原词（采用）而不叫「登记」：外部资金事实由外部系统拥有，本上下文对它只形成
- * 引用与待匹配入口（UC-SA-005「采用」），采用时刻取服务端时钟、不是登记输入；更正是采用的一种（同一事实
- * 回指链头的新版本），标题照实说。
- */
-export const fundsRegistrationTitles: Record<FundsRegistrationKind, string> = {
-  'external-funds-fact': '登记一笔收付款',
-  'external-funds-fact-correction': '更正一笔收付款的金额',
-};
-
-/**
- * 登记输入形状的提示句。两类只差子命令一词（与端点路径、CLI 子命令同字），所以由一处拼出：逐类抄一遍会让
- * 同一句提示在其中一遍被改动时悄悄分叉。暂以 JSON 录入只是逐字段表单还没做（票 demo-chain-gaps/156）。
- */
-function snapshotHint(kind: FundsRegistrationKind, fields: string): string {
-  return `${fields} 填的是银行或支付系统给的原始记录，与集成接口送来的同一份形状（${kind}）；提交人与所属公司由系统记下，不用填。`;
-}
-
-/**
- * 各类登记输入的形状提示。逐类把键名与封闭集词列出来：未知键一律被译装拒绝（打错的键静默丢弃会让操作员以为
- * 登进去的比实际多），而封闭集里的词打错在族名上看不出来。金额与时刻原样递给领域：非正金额、零时刻、回指自己、
- * 回指非链头都在服务端答`未受理`，页面不代判。来源、账户、币种属实例半边，页面不预填任何真实值。
- */
-export const fundsRegistrationSnapshotHints: Record<FundsRegistrationKind, string> = {
-  'external-funds-fact': snapshotHint(
-    'external-funds-fact',
-    '请填 factRef（银行流水号或支付单号）、sourceRef（来源系统）、payerRef（付款人，没有可不填）、kind（RECEIPT_CONFIRMED 到账 / ' +
-      'PAYMENT_FAILED 付款失败 / FUNDS_RETURNED 资金退回）、currency、amountMinor（金额，按币种最小单位的整数）、version（版本，首次填 v1）、' +
-      'occurredAt（银行记录的发生时间，不是现在）。同一笔重复提交不会登两次；金额填错请用「更正金额」。',
-  ),
-  'external-funds-fact-correction': snapshotHint(
-    'external-funds-fact-correction',
-    '请填 factRef（要更正的那笔）、corrects（它现在的版本号）、version（这次更正的新版本号）、amountMinor（正确金额）、correctedAt（更正时间）。' +
-      '只能改金额；来源、付款人、币种、发生时间要改的话那是另一笔收付款，请另行登记。原来的金额会保留在历史里。',
-  ),
-};
