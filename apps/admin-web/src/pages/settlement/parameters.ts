@@ -453,7 +453,7 @@ export const stallCauseLabels: Record<string, string> = {
   EVALUATION_UNRATABLE: '价卡算不出这一件',
   EVALUATION_CONFLICT: '计价结果冲突',
   EVALUATION_FAILED: '计价失败',
-  AMOUNT_ROUNDING_UNDECLARED: '价卡这一版没声明金额取整，按它算出的费用进不了账：到「价格表」点「改出新版」补上，再「后继截止」这一版',
+  AMOUNT_ROUNDING_UNDECLARED: '价卡这一版没声明金额取整，按它算出的费用进不了账：到「价格表」点「改出新版」补上并发布，再把这一版收尾（后继截止或退役）',
   CONVERSION_STEP_MISSING: '缺币种折算',
 };
 

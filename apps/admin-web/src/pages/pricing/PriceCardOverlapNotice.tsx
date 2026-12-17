@@ -2,8 +2,8 @@ import type { PriceCardOverlap } from './api';
 import { priceCardOverlapLines } from './price-card-overlap';
 
 /** 琥珀色提示：适用期重叠不阻止保存、批准或发布。没有重叠就不占一行。 */
-export function PriceCardOverlapNotice({ overlaps }: { overlaps?: readonly PriceCardOverlap[] }) {
-  const lines = priceCardOverlapLines(overlaps);
+export function PriceCardOverlapNotice({ overlaps, direction }: { overlaps?: readonly PriceCardOverlap[]; direction?: string }) {
+  const lines = priceCardOverlapLines(overlaps, direction);
   if (lines.length === 0) return null;
   return (
     <div

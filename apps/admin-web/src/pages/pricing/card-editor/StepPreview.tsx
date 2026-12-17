@@ -173,7 +173,7 @@ export function StepPreview({
                   {priceCardDraftStatusLabels[draft.body.draft.status] ?? draft.body.draft.status}
                 </p>
               ) : null}
-              <PriceCardOverlapNotice overlaps={draft.body.reading.overlaps} />
+              <PriceCardOverlapNotice overlaps={draft.body.reading.overlaps} direction={draft.body.reading.content?.direction} />
               {draft.body.draft ? (
                 <Button variant="outline" size="sm" className="mt-2" onClick={onOpenDrafts}>
                   去草稿签批准
@@ -222,9 +222,12 @@ export function StepPreview({
           <p className="mb-3 rounded border border-idpxyz-border border-l-2 border-l-[color:var(--ds-status-success-fg)] px-3 py-2 type-body text-idpxyz-text">
             预览通过：这张价卡没有发现问题。
           </p>
-          <div className="mb-3">
-            <PriceCardOverlapNotice overlaps={reading?.overlaps} />
-          </div>
+          {/* 存过草稿之后上面那一块已经说过同样的话，不再说第二遍。 */}
+          {draft?.kind === 'outcome' ? null : (
+            <div className="mb-3">
+              <PriceCardOverlapNotice overlaps={reading?.overlaps} direction={content.direction} />
+            </div>
+          )}
           <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 type-body text-idpxyz-text">
             <dt className="text-idpxyz-breadcrumb">方案</dt>
             <dd className="font-mono">

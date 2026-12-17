@@ -15,6 +15,7 @@ import { priceCardListConditions } from './price-card-list';
 import { closureActionFor, closureAnswerNote } from './price-card-closure';
 import { loadAgreementsPinning, type PinningAgreements } from '../party/purchase-plan-pin';
 import { PinningSourcingsNote } from '../channel-selection/PinningSourcingsNote';
+import { LineCostPinsNote } from '../network/LineCostPinsNote';
 import { NotRepresentable, workbookAsNewVersion } from './card-form/workbook-to-form';
 import type { CardFormState } from './card-form/model';
 import {
@@ -480,23 +481,24 @@ export function PriceCardDetailPanel({
             </p>
             <p className="mt-1 type-body text-idpxyz-breadcrumb">
               {action.kind === 'cut'
-                ? `截止点取后继此刻的选用起点 ${formatInstant(action.successor.effectiveFrom)}，服务端定，不收第二格。`
-                : '退役时刻取登记时刻，服务端定；旧版整版不再参选。'}
+                ? `${row.planVersion} 用到 ${formatInstant(action.successor.effectiveFrom)} 为止，此后由 ${action.successor.planVersion} 接上。写入后不能撤回。`
+                : `两版同一天起算，所以 ${row.planVersion} 从提交这一刻起整版不再用，由 ${action.successor.planVersion} 接上。已经算出的费用不变，写入后不能撤回。`}
             </p>
             <PinningAgreementsNote pinning={pinning} version={row.planVersion} />
             <PinningSourcingsNote kind="buyPlan" objectId={row.planId} version={row.planVersion} />
+            <LineCostPinsNote planId={row.planId} version={row.planVersion} successor={action.successor.planVersion} />
             <label className="mt-2 block type-caption text-idpxyz-textMuted">
               依据
               <input
                 className="mt-0.5 w-full rounded border border-idpxyz-border bg-transparent px-2 py-1 type-body text-idpxyz-text"
                 value={reference}
                 onChange={(event) => setReference(event.target.value)}
-                placeholder="凭什么落下这一次收尾"
+                placeholder="做出这个决定的依据，例如决议或工单编号"
               />
             </label>
             <div className="mt-2 flex gap-2">
               <Button variant="default" size="sm" disabled={busy || reference.trim() === ''} onClick={() => void submitClosure()}>
-                {action.kind === 'cut' ? '落下截止' : '落下退役'}
+                {action.kind === 'cut' ? '确认截止' : '确认退役'}
               </Button>
               <Button
                 variant="outline"

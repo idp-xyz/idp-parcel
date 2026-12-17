@@ -144,7 +144,7 @@ export function ReadingAnswer({
         </p>
       ) : null}
       {reading.content ? <ContentSummary content={reading.content} /> : null}
-      <PriceCardOverlapNotice overlaps={reading.overlaps} />
+      <PriceCardOverlapNotice overlaps={reading.overlaps} direction={reading.content?.direction} />
       <ProblemTable problems={sortPriceCardProblems(reading.problems ?? [])} />
       <TechnicalDetails
         rows={technicalRows([

@@ -60,9 +60,11 @@ const noteClass: Record<DraftActionNote['tone'], string> = {
 export function DraftActionFeedback({
   note,
   overlaps,
+  direction,
 }: {
   note: DraftActionNote;
   overlaps?: readonly PriceCardOverlap[];
+  direction?: string;
 }) {
   return (
     <>
@@ -71,7 +73,7 @@ export function DraftActionFeedback({
         {note.tone === 'refused' && note.kind === 'loginRequired' ? <ReloginButton size="inline" /> : null}
       </p>
       {note.tone === 'answered' || note.tone === 'problem' ? <TechnicalDetails rows={note.technical} className="mt-1" /> : null}
-      <PriceCardOverlapNotice overlaps={overlaps} />
+      <PriceCardOverlapNotice overlaps={overlaps} direction={direction} />
     </>
   );
 }
@@ -215,7 +217,7 @@ export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: nu
                       {note ? (
                         <tr>
                           <td colSpan={columnCount} className="pb-2">
-                            <DraftActionFeedback note={note} overlaps={overlapByKey[key]} />
+                            <DraftActionFeedback note={note} overlaps={overlapByKey[key]} direction={row.content?.direction} />
                           </td>
                         </tr>
                       ) : null}

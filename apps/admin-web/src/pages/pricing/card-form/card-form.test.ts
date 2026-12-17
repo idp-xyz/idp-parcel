@@ -1004,7 +1004,7 @@ test('金额取整必填：三格空着各报一条，不预填', () => {
   deepEqual(validateStep('bounds', sampleState(), spec), []);
 });
 
-test('改出新版时原卡没写金额取整：三格留空，在「总额上下限」那一步报字段错，不默默放过', () => {
+test('改出新版时原卡没写金额取整：三格留空，在「总额与取整」那一步报字段错，不默默放过', () => {
   const original = full03Workbook();
   const card = original.sheets.card.map((row) => (String(row.field).startsWith('amountRounding') ? { ...row, value: null } : row));
   const state = workbookAsNewVersion({ ...original, sheets: { ...original.sheets, card } });

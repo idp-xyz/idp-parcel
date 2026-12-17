@@ -98,7 +98,7 @@ export function workbookToForm(workbook: PriceCardWorkbook): CardFormState {
   state.weight.chargeable = segments('CHARGEABLE');
   state.weight.volumetric = segments('VOLUMETRIC');
 
-  // 卡上没写金额取整时三格留空，不补默认：改出新版的人在「总额上下限」那一步被要求填上（validate.ts 的 boundsIssues），按这一版
+  // 卡上没写金额取整时三格留空，不补默认：改出新版的人在「总额与取整」那一步被要求填上（validate.ts 的 boundsIssues），按这一版
   // 原样交回去，结算照旧入不了账。
   if (card('amountRoundingMode') !== '') {
     state.amountRounding = {

@@ -43,13 +43,21 @@ test('四种收尾分开说，并且写明不阻止保存、批准或发布', ()
   equal(priceCardOverlapLines([]).length, 0);
 });
 
+test('成本价卡只说同一方案的旧版：别家供应商的卡不进它的候选，列出来没有一件能办', () => {
+  const lines = priceCardOverlapLines(samples, 'BUY');
+  equal(lines.length, 3);
+  ok(lines.every((line) => !line.text.includes('另一个方案')));
+  equal(priceCardOverlapLines(samples, 'SELL').length, 4);
+  equal(renderToStaticMarkup(createElement(PriceCardOverlapNotice, { overlaps: [samples[3]], direction: 'BUY' })), '');
+});
+
 test('提示是琥珀色说明，没有重叠就不占一行', () => {
   const html = renderToStaticMarkup(createElement(PriceCardOverlapNotice, { overlaps: samples }));
   match(html, /role="note"/);
   match(html, /aria-label="适用期重叠"/);
   match(html, /--ds-status-warning-fg/);
   match(html, /后继截止/);
-  match(html, /应走退役/);
+  match(html, /整版退役/);
   match(html, /盖不住旧版的尾部/);
   match(html, /另一个方案/);
   match(html, new RegExp(doesNotBlock));

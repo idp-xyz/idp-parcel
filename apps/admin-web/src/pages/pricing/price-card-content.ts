@@ -958,5 +958,5 @@ export function priceCardStatusLabel(code: PriceCardStatusCode): { label: string
 export function amountRoundingMissingWarning(view: Pick<PriceCardContentView, 'amountRounding'> | null, status: PriceCardStatusCode): string | null {
   if (view === null || view.amountRounding !== null) return null;
   if (status !== 'IN_FORCE' && status !== 'NOT_YET') return null;
-  return '这一版没声明金额取整：按它算出的费用进不了账。点「改出新版」补上，再「后继截止」这一版';
+  return '这一版没声明金额取整：按它算出的费用进不了账。点「改出新版」补上并发布，再回到这一版收尾（后继截止或退役）';
 }
