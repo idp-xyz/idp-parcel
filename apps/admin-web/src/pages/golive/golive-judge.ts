@@ -93,12 +93,18 @@ export function nextStepIndex(states: readonly StepState[]): number | null {
   return unknown === -1 ? null : unknown;
 }
 
-/** 下一步里该先去的那一页：第一项没做到（或判断不了）的必做判据所在的页；都没有就取这一步的头一页。 */
-export function nextPageOf(checks: readonly (JudgedCheck & { page: string })[], fallback: string): string {
-  const pending = checks.find((check) => !check.optional && check.state.kind === 'unmet');
-  if (pending) return pending.page;
-  const unknown = checks.find((check) => !check.optional && check.state.kind !== 'met');
-  return unknown ? unknown.page : fallback;
+export interface GoLiveTarget {
+  /** 用导航 id 取页名和判断访问权限。 */
+  page: string;
+  /** 同一页内需要定位具体业务时，给出完整地址。 */
+  hash?: string;
+}
+
+/** 先去第一项未完成的必做判据，保留页内业务定位。其次是无法判断的必做判据，最后才是步骤首页。 */
+export function nextTargetOf(checks: readonly (JudgedCheck & GoLiveTarget)[], fallback: string): GoLiveTarget {
+  const target = checks.find((check) => !check.optional && check.state.kind === 'unmet')
+    ?? checks.find((check) => !check.optional && check.state.kind !== 'met');
+  return target ? { page: target.page, hash: target.hash } : { page: fallback };
 }
 
 export function progressOf(states: readonly StepState[]): { done: number; total: number } {

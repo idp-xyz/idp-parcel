@@ -1,6 +1,6 @@
 import { afterEach, test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
-import { nextPageOf, type CheckState } from './golive-judge';
+import { nextTargetOf, type CheckState } from './golive-judge';
 import { effectiveAccountConditions, goLiveSteps, resolutionKeyVerdict } from './golive-steps';
 import {
   absenceUnprovable,
@@ -75,7 +75,7 @@ test('登完规则包、还没给账户登接单依据时，第 5 步领去合�
     optional: check.optional,
     state: ['每个在用的客户账户都已登记接单依据', '至少一份供应商协议已发布', '每个要出面单的服务产品版本都有产品渠道设置'].includes(check.label) ? unmet : met,
   }));
-  equal(nextPageOf(checks, stepNumbered(5).pages[0]), 'party-contracts');
+  equal(nextTargetOf(checks, stepNumbered(5).pages[0]).page, 'party-contracts');
 });
 
 const effective = (accountId: string) => ({ accountId, status: 'EFFECTIVE' });
@@ -123,17 +123,21 @@ test('空租户做完规则、还没签合同时，第 5 步先领去合同页�
       ? unmet
       : met,
   }));
-  equal(nextPageOf(checks, stepNumbered(5).pages[0]), 'party-contracts');
+  equal(nextTargetOf(checks, stepNumbered(5).pages[0]).page, 'party-contracts');
 });
 
-test('第 2 步要求三条审批与复核规则都登了，都在操作者与授予页补', () => {
-  const rules = stepNumbered(2).checks.filter((check) => check.label.endsWith('规则已登记'));
+test('第 2 步要求三条审批与复核规则都登了，均直达对应的审批规则', () => {
+  const step = stepNumbered(2);
+  equal(step.checks[0].page, 'operator-access');
+  const rules = step.checks.filter((check) => check.label.endsWith('规则已登记'));
+  const checks = rules.map((rule, index) => ({ ...rule, state: { kind: index === 1 ? 'unmet' : 'met' } as CheckState }));
+  deepEqual(nextTargetOf(checks, step.pages[0]), { page: 'approval-rules', hash: '#/approval-rules?kind=priceCardApproval' });
   deepEqual(
-    rules.map((check) => [check.label, check.page, check.optional ?? false]),
+    rules.map((check) => [check.label, check.page, check.hash, check.optional ?? false]),
     [
-      ['商业发布稿的审批规则已登记', 'operator-access', false],
-      ['价卡发布的审批规则已登记', 'operator-access', false],
-      ['汇率、燃油费率与分区表的复核规则已登记', 'operator-access', false],
+      ['商业发布稿的审批规则已登记', 'approval-rules', '#/approval-rules', false],
+      ['价卡发布的审批规则已登记', 'approval-rules', '#/approval-rules?kind=priceCardApproval', false],
+      ['汇率、燃油费率与分区表的复核规则已登记', 'approval-rules', '#/approval-rules?kind=referenceReview', false],
     ],
   );
 });

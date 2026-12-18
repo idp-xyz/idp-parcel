@@ -2,7 +2,7 @@
 // 登了之后服务产品、客户合同、供应商协议与各册商业规则的发布稿才批得了；没登时批准口答未配置，谁也批不了。
 //
 // 登记只对持操作者接入管理授予的人开：规则约束的正是持登记册配置写的人，不让被约束的人自己定。读回有两面——管它的人在
-// 「操作者与授予」里读，录入与批准的人在「审批与发布」里读，形状相同。本文件是接口与叫法，纯 TypeScript，node:test 直接测。
+// 「审批规则」里读，录入与批准的人在「审批与发布」里读，形状相同。本文件是接口与叫法，纯 TypeScript，node:test 直接测。
 
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 
@@ -117,7 +117,7 @@ export function approvalDutyRuleOutcomeNote(outcome: string): { done: boolean; t
   }
 }
 
-export const approvalRulePath = '设置 › 操作者与授予 › 审批规则';
+export const approvalRulePath = '设置 › 审批规则 › 商业发布';
 
 /** 没登规则时，录入与批准的人看到的指路话。 */
-export const approvalRuleMissingWords = `本公司还没有登记审批规则，发布稿现在谁也批不了。请管人的同事到「${approvalRulePath}」里登记。`;
+export const approvalRuleMissingWords = `本公司尚未登记审批规则，商业发布稿暂时无法批准。请权限管理员在「${approvalRulePath}」登记。`;

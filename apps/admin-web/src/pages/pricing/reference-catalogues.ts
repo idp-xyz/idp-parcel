@@ -120,7 +120,7 @@ export const catalogueReviewOutcomeLabels: Readonly<Record<string, string>> = {
   CONFLICT: '这一版已有一条结论或理由不同的复核；改主意请另记一条，原记录不改。',
   VERSION_UNKNOWN: '找不到要复核的这一版；先去登记它。',
   NEEDS_ANOTHER_REVIEWER: '贵公司规定登记人不能自己复核；请换一位同事来复核。',
-  NOT_CONFIGURED: '贵公司还没登记分区表与偏远表的复核规则，暂时不能复核；请管人的同事到「操作者与授予 › 审批规则」里登记。',
+  NOT_CONFIGURED: '贵公司还没登记分区表与偏远表的复核规则，暂时不能复核。请权限管理员在「设置 › 审批规则 › 计价基础数据」登记。',
   REVIEWER_NOT_QUALIFIED: '你没有复核这类数值的授予；请让有授予的同事来复核，或请管人的同事调整复核规则。',
   NOT_ACCEPTED: '结论或理由没填好，没有记下；选好结论、写明理由后再提交。',
   UNDECIDED: '这次没处理完，记没记上还不确定；稍后刷新列表确认，再决定要不要重提。',

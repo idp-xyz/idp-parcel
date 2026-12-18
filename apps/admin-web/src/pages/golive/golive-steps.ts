@@ -2,8 +2,9 @@ import type { QueueAnswer as TodoAnswer } from '../my-work/work-queues';
 import type { CataloguePage } from '../catalogue-query';
 import type { NetworkCatalogFamily } from '../network/api';
 import type { SettlementParameterRow } from '../settlement/parameters';
+import { approvalRulesHash } from '../operator-access/approval-address';
 import { checkGuidance } from './golive-guidance';
-import { checkStateOf, type CheckState, type CheckVerdict } from './golive-judge';
+import { checkStateOf, type CheckState, type CheckVerdict, type GoLiveTarget } from './golive-judge';
 import {
   absenceUnprovable,
   accountUseVerdict,
@@ -52,11 +53,9 @@ import {
 // 手册里系统判断不了的（换账号复走、线下递交）不写成判据，列在 manual 里给人核对，不挡这一步；该有的册管理台还
 // 没有读口的（信用状况），同样列在 manual 里，写明为什么判不了。
 
-export interface GoLiveCheck {
+export interface GoLiveCheck extends GoLiveTarget {
   /** 做完的标志，一句话。 */
   label: string;
-  /** 没做到时去哪一页补：导航 id，页名取导航。 */
-  page: string;
   /** 只作提醒、不挡这一步的标志。 */
   optional?: boolean;
   /** 没做到会怎样、到哪一页的哪一处去做：文字在 golive-guidance.ts，按 label 并进来。 */
@@ -78,9 +77,8 @@ export interface GoLiveStep {
   manual?: string[];
 }
 
-function check<Body>(spec: {
+function check<Body>(spec: GoLiveTarget & {
   label: string;
-  page: string;
   optional?: boolean;
   load: () => Promise<TodoAnswer<Body>>;
   judge: (body: Body) => CheckVerdict;
@@ -88,6 +86,7 @@ function check<Body>(spec: {
   return {
     label: spec.label,
     page: spec.page,
+    hash: spec.hash,
     optional: spec.optional,
     judge: async () => checkStateOf(await spec.load(), spec.judge),
   };
@@ -606,8 +605,7 @@ function operatorCheck(spec: {
   });
 }
 
-// —— 第 2 步的三条审批与复核规则：没登记时商业发布稿、价卡草稿与参考取值谁也批不了，第 5、6 步走到发布就停住。读的是「操作者
-// 与授予 › 审批规则」那两张卡用的同一对读口，守口同是操作者接入管理。
+// —— 第 2 步的三条审批与复核规则：没登记时商业发布稿、价卡草稿与参考取值谁也批不了，第 5、6 步走到发布就停住。由有用户及权限管理权限的人在「设置 › 审批规则」登记。
 
 function registeredFact(registered: boolean): CheckVerdict {
   return { met: registered, fact: registered ? '已登记' : '未登记' };
@@ -615,7 +613,8 @@ function registeredFact(registered: boolean): CheckVerdict {
 
 const commercialApprovalRule = check({
   label: '商业发布稿的审批规则已登记',
-  page: 'operator-access',
+  page: 'approval-rules',
+  hash: approvalRulesHash('commercial'),
   load: async () => (await import('../party/approval-duty-rule')).readApprovalDutyRuleForAdministration(),
   judge: (body) => registeredFact(body.registered),
 });
@@ -623,7 +622,8 @@ const commercialApprovalRule = check({
 function pricingDutyRuleCheck(label: string, kind: import('../pricing/duty-rules').PricingDutyRuleKind): GoLiveCheck {
   return check({
     label,
-    page: 'operator-access',
+    page: 'approval-rules',
+    hash: approvalRulesHash(kind),
     load: async () => (await import('../pricing/duty-rules')).readPricingDutyRules(),
     judge: (body) => registeredFact(body[kind].registered),
   });
@@ -786,7 +786,7 @@ const steps: GoLiveStep[] = [
     title: '账号与基础数据',
     goal: '让同事能够登录并各有授予，同时备好后续各步都要引用的审批规则、国家、币种与单据编号。',
     owner: '系统管理员、业务配置员',
-    pages: ['operator-access', 'reference-data', 'document-numbering'],
+    pages: ['operator-access', 'approval-rules', 'reference-data', 'document-numbering'],
     checks: [
       operatorCheck({
         label: '除首位管理员外，至少一位同事已登记并持有生效的授予',

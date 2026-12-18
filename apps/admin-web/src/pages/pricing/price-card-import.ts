@@ -82,7 +82,7 @@ export function sortPriceCardProblems(problems: readonly PriceCardProblem[]): Pr
  */
 export const priceCardApprovalOutcomeLabels: Record<string, string> = {
   DRAFT_APPROVED: '已批准，可以发布了',
-  NOT_CONFIGURED: '审批规则未配置：贵公司还没设置价卡由谁批准，暂时不能批准；请管理员先设置审批规则',
+  NOT_CONFIGURED: '审批规则未配置：贵公司还没设置价卡由谁批准，暂时不能批准。请权限管理员在「设置 › 审批规则 › 价卡发布」登记。',
   NEEDS_ANOTHER_APPROVER: '录入人不能自己批准：按贵公司的审批规则，请换一位同事批准',
   APPROVER_NOT_QUALIFIED: '没有批准权限：请让有价卡审批权限的同事批准',
   DRAFT_NOT_VALIDATED: '这一版检查没通过，不能批准；改好后重新导入',

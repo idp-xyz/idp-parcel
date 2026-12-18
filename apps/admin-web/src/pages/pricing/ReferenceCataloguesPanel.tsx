@@ -34,7 +34,7 @@ const inputClass = selectClass;
 
 /**
  * 「分区与偏远表」签：登过的各版目录、登一版新的、复核一版。登记需要业务配置管理，复核按租户的参考复核规则判断
- * （登记的人能不能自己复核），那条规则在「操作者与授予 › 审批规则」里登。
+ * （登记的人能不能自己复核），那条规则在「设置 › 审批规则 › 计价基础数据」里登。
  */
 export function ReferenceCataloguesPanel({ mayWrite }: { mayWrite: boolean }) {
   const [answer, setAnswer] = useState<ApiResult<ReferenceCatalogueListBody> | null>(null);

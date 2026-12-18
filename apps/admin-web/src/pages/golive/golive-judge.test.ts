@@ -5,7 +5,7 @@ import {
   checkTallyOf,
   missingItemParts,
   missingItemsOf,
-  nextPageOf,
+  nextTargetOf,
   nextStepIndex,
   nextStepSentence,
   outstandingOf,
@@ -54,9 +54,9 @@ test('下一步先去没做到的那一页，其次看不见的那一页', () =>
     { page: 'b', state: denied },
     { page: 'c', state: unmet },
   ];
-  equal(nextPageOf(checks, 'z'), 'c');
-  equal(nextPageOf([{ page: 'a', state: met }, { page: 'b', state: denied }], 'z'), 'b');
-  equal(nextPageOf([{ page: 'a', state: met }], 'z'), 'z');
+  equal(nextTargetOf(checks, 'z').page, 'c');
+  equal(nextTargetOf([{ page: 'a', state: met }, { page: 'b', state: denied }], 'z').page, 'b');
+  equal(nextTargetOf([{ page: 'a', state: met }], 'z').page, 'z');
   deepEqual(progressOf(['done', 'todo', 'done']), { done: 2, total: 3 });
 });
 

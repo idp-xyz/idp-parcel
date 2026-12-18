@@ -34,7 +34,6 @@ import {
   type OperatorWriteResponseBody,
 } from './api';
 import { PermissionForm } from './adjust-grants-form';
-import { ApprovalRulesView } from './ApprovalRulesView';
 import { operatorBrief } from './operator-brief';
 import { operatorWriteOutcomeLabel, shortSubject } from './presentation';
 import { PermissionLedger } from './permission-ledger';
@@ -45,7 +44,6 @@ import { category, currentBasis, grantWarnings, permissionName, revokeBlock } fr
 const info = moduleInfoById['operator-access'];
 const MODULE_ID = 'operator-access';
 const VIEW_PARAM = 'tab';
-const APPROVAL_RULES_TAB = 'approval-rules';
 
 const columns: WorkbenchColumn<OperatorRecord>[] = [
   {
@@ -502,7 +500,7 @@ function useOwnSubject(): { issuer: string; subject: string } | null {
 
 /**
  * 操作者与授予（ADR-0363 决定五）：工作台列本租户的操作者，右栏显绑定与授予、就地授予、对话框撤销；「新增操作者」是
- * `?tab=register` 的登记视图，登记完原地接着授予；「审批规则」是 `?tab=approval-rules`，定录入与批准的人分不分开。没有操作者接入管理授予的人不摆写入口（ADR-0315 同款）；读口答未授予时，
+ * `?tab=register` 的登记视图，登记完原地接着授予。没有操作者接入管理授予的人不摆写入口（ADR-0315 同款）；读口答未授予时，
  * 状态区把本人的主体标识显出来、点一下即复制——未在册的人靠它把标识交给管理员登记。
  *
  * 列表按游标翻页（ADR-0144，票 catalogue-read-pagination-rollout/14），次序是读口的缺省序（登记先后）。检索词（地址 `?q=`）停稳后
@@ -516,7 +514,7 @@ export function OperatorAccessPage() {
   const [hash, setHash] = useState(() => window.location.hash);
   useOwnAddressChange(() => setHash(window.location.hash));
   const requestedTab = hashQueryValue(hash, VIEW_PARAM);
-  const requested = requestedTab === 'register' || requestedTab === APPROVAL_RULES_TAB ? requestedTab : 'catalogue';
+  const requested = requestedTab === 'register' ? requestedTab : 'catalogue';
   const view = mayWrite ? requested : 'catalogue';
   useEffect(() => {
     if (requested !== 'catalogue' && grant.settled && !grant.mayAdminister) {
@@ -527,7 +525,6 @@ export function OperatorAccessPage() {
   }, [requested, grant.settled, grant.mayAdminister]);
   const pushed = usePushedAddress();
   const openRegister = () => pushed.push(hashWithQueryValue(window.location.hash, VIEW_PARAM, 'register'));
-  const openApprovalRules = () => pushed.push(hashWithQueryValue(window.location.hash, VIEW_PARAM, APPROVAL_RULES_TAB));
   const leaveRegister = () => {
     if (pushed.back()) return;
     const next = hashWithQueryValue(window.location.hash, VIEW_PARAM, '');
@@ -558,15 +555,6 @@ export function OperatorAccessPage() {
     retry();
     // retry 每次渲染是新函数，只认视图与落册标记。
   }, [view, registeredAway]);
-  if (view === APPROVAL_RULES_TAB) {
-    // 登记人示姓名：就取目录这一页上已经读到的人，读不到的由视图示账号标识那一截。
-    const named = new Map(operators.filter((operator) => operator.name).map((operator) => [`${operator.issuer}#${operator.subject}`, operator.name as string]));
-    return (
-      <RegisterView title="审批规则" subtitle="设置谁能审批，检查人员是否齐备。规则在本公司内生效" onBack={leaveRegister}>
-        <ApprovalRulesView onPermissions={leaveRegister} nameOf={(operator) => named.get(operator)} />
-      </RegisterView>
-    );
-  }
   if (view === 'register') {
     return (
       <RegisterView title="新增操作者" subtitle="登记已登录过的账号，并为其配置权限" onBack={leaveRegister}>
@@ -592,14 +580,9 @@ export function OperatorAccessPage() {
       refreshing={answer === null}
       primaryAction={
         mayWrite ? (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={openApprovalRules}>
-              审批规则
-            </Button>
-            <Button variant="default" className={primaryActionClass} onClick={openRegister}>
-              新增操作者
-            </Button>
-          </div>
+          <Button variant="default" className={primaryActionClass} onClick={openRegister}>
+            新增操作者
+          </Button>
         ) : undefined
       }
       search={{ value: search, onChange: setSearch, placeholder: `搜姓名、${subjectWord}、登记依据` }}

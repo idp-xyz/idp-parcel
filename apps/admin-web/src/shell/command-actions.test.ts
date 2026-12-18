@@ -147,11 +147,13 @@ const pageTitlesWithWarehouse: Record<string, string> = {
   'stock-imports': '建账导入',
   'work-devices': '扫描设备',
   'operator-access': '操作者与授予',
+  'approval-rules': '审批规则',
 };
 
-function buildWithWarehouse(recentObjects: RecentEntry[], warehouseOffered?: boolean) {
+function buildWithWarehouse(recentObjects: RecentEntry[], warehouseOffered?: boolean, administer?: boolean) {
   return buildCommandActions({
     pageTitleById: pageTitlesWithWarehouse,
+    standing: { read: true, administer },
     recentObjects,
     recentObjectHash: stubHash,
     shellToggles: {
@@ -166,6 +168,12 @@ function buildWithWarehouse(recentObjects: RecentEntry[], warehouseOffered?: boo
     ...(warehouseOffered === undefined ? {} : { warehouseOffered }),
   });
 }
+
+test('命令面板与侧栏遵循相同的审批规则权限', () => {
+  const visible = (admin: boolean) => buildWithWarehouse([], true, admin).some((action) => action.id === 'nav:approval-rules');
+  equal(visible(false), false);
+  equal(visible(true), true);
+});
 
 const warehouseNavIds = ['nav:warehouse-dashboard', 'nav:warehouse-outbound', 'nav:stock-imports'];
 

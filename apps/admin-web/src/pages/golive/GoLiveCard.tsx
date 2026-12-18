@@ -20,7 +20,11 @@ function GoLiveProgressLine({ onNavigate }: { onNavigate?: (id: string) => void 
   const next = progress.steps[progress.next];
   if (next.state !== 'todo') return null;
   const unjudged = progress.steps.slice(0, progress.next).filter((step) => step.state !== 'done').length;
-  const open = (page: string) => (onNavigate ? onNavigate(page) : (window.location.hash = `#/${page}`));
+  const open = (page: string, hash?: string) => {
+    if (hash) window.location.hash = hash;
+    else if (onNavigate) onNavigate(page);
+    else window.location.hash = `#/${page}`;
+  };
   return (
     <section className="rounded border border-idpxyz-border bg-idpxyz-bg">
       <h2 className="flex h-10 items-center gap-2 border-b border-idpxyz-border px-4 type-body font-bold text-idpxyz-textBright">
@@ -41,10 +45,12 @@ function GoLiveProgressLine({ onNavigate }: { onNavigate?: (id: string) => void 
         ) : null}
         <p className="mt-1 type-caption leading-5 text-idpxyz-text">{nextStepSentence(next)}</p>
         <div className="mt-2.5 flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => open(next.page)}>
-            前往{pageTitleById[next.page] ?? next.page}
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-          </Button>
+          {next.canOpen && (
+            <Button type="button" size="sm" variant="outline" onClick={() => open(next.page, next.hash)}>
+              前往{pageTitleById[next.page] ?? next.page}
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+          )}
           <Button type="button" size="sm" variant="ghost" onClick={() => open('golive-guide')}>
             打开{pageTitleById['golive-guide']}
           </Button>

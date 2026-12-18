@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
+import { approvalRulesHash } from '../operator-access/approval-address';
+import { useNavigationStanding } from '../use-navigation-standing';
 import { StatusPill } from '../../components/StatusPill';
 import type { ApiResult } from '../catalogue-api';
 import {
@@ -11,13 +14,16 @@ import {
 
 /**
  * 「审批与发布」页头的一格：本公司的审批规则是什么、登没登。批准的人点批准之前就该知道自己批不批得了——没登时谁也批不了，
- * 等点了批准才说，人已经核对完一整份内容。规则在「操作者与授予」里由管人的同事登，这里只读。
+ * 等点了批准才说，人已经核对完一整份内容。规则由权限管理员在「设置 › 审批规则」登记。
  *
  * 读不到（没有查阅读授予、网络不通）就不摆：这一格是提示，不为它挡住列表，也不摆一个说不清的状态。
  */
 export function ApprovalRuleBadge() {
+  const active = useWorkspaceTabPanel()?.isActiveTab ?? true;
+  const { navigation } = useNavigationStanding();
   const [answer, setAnswer] = useState<ApiResult<ApprovalDutyRuleReadBody> | null>(null);
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
     void readApprovalDutyRule().then((next) => {
       if (!cancelled) setAnswer(next);
@@ -25,13 +31,20 @@ export function ApprovalRuleBadge() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [active]);
   if (answer?.kind !== 'outcome') return null;
   if (!answer.body.registered || !answer.body.rule) {
     return (
-      <span className="inline-flex items-center gap-2" title={approvalRuleMissingWords}>
+      <span className="inline-flex flex-wrap items-center gap-2" title={approvalRuleMissingWords}>
         <StatusPill label="审批规则未登记" tone="warn" />
-        <span className="type-caption text-idpxyz-textMuted">现在谁也批不了；请管人的同事到「{approvalRulePath}」登记</span>
+        <span className="type-caption text-idpxyz-textMuted">商业发布稿暂时无法批准</span>
+        {navigation.administer ? (
+          <a className="type-caption text-idpxyz-accent underline" href={approvalRulesHash()}>
+            配置审批规则
+          </a>
+        ) : (
+          <span className="type-caption text-idpxyz-textMuted">请联系权限管理员登记</span>
+        )}
       </span>
     );
   }

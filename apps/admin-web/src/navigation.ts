@@ -55,6 +55,7 @@ import {
   Truck,
   UsersRound,
   Warehouse,
+  ClipboardList,
   ListChecks,
 } from 'lucide-react';
 import type { NavigationSection } from '@idpxyz/ui-workspace';
@@ -192,6 +193,7 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'work-devices', label: '扫描设备', icon: 'work-devices' },
       // 操作者与授予是本租户自己的账号管理（ADR-0363），与扫描设备同属共享接入身份，排在它后面。
       { id: 'operator-access', label: '操作者与授予', icon: 'operator-access' },
+      { id: 'approval-rules', label: '审批规则', icon: 'approval-rules' },
       { id: 'pending-publications', label: '审批与发布', icon: 'pending-publications' },
       // 事件投递是派发一拍的运维面，不属任何限界上下文、也不是公司登记的配置：送不到下游的事件停在这里等人重新投递。
       { id: 'event-deliveries', label: '事件投递', icon: 'event-deliveries' },
@@ -258,7 +260,7 @@ const warehouseOnlyNavigationSections: NavigationSection[] = [
   },
 ];
 
-/** 仓配系统工作区左侧栏：七组，并在基础资料末尾挂出两个工作区共用的扫描设备与操作者授予。 */
+/** 仓配系统工作区左侧栏：七组，并在基础资料末尾挂出两个工作区共用的扫描设备、操作者授予与审批规则。 */
 export const warehouseNavigationSections: NavigationSection[] = warehouseOnlyNavigationSections.map((section) =>
   section.title === warehouseBaseDataSection
     ? {
@@ -267,6 +269,7 @@ export const warehouseNavigationSections: NavigationSection[] = warehouseOnlyNav
           ...section.items,
           { id: 'work-devices', label: '扫描设备', icon: 'work-devices' },
           { id: 'operator-access', label: '操作者与授予', icon: 'operator-access' },
+          { id: 'approval-rules', label: '审批规则', icon: 'approval-rules' },
         ],
       }
     : section,
@@ -340,6 +343,7 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'claim-prerequisites': BadgeCheck,
   'work-devices': TabletSmartphone,
   'operator-access': KeyRound,
+  'approval-rules': ClipboardList,
   'reference-data': BookOpen,
   'tracking-projection': Radar,
   'exception-triage': AlertTriangle,
@@ -661,7 +665,13 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
       'docs/adr/0149-business-command-faces-split-into-frontline-operator-and-integration-client-families.md 决定二与越权风险点 2',
   },
 
-  // —— 设置 · 操作者与授予（共享接入身份；不是限界上下文）——
+  // —— 设置 · 操作者与授予、审批规则（共享接入身份；不是限界上下文）——
+  'approval-rules': {
+    title: '审批规则',
+    summary: '设置本公司的审批方式与权限要求，核对录入人和审批人是否齐备。',
+    owner: '共享接入身份（access identity）',
+    source: 'dox/contexts/access-identity.md',
+  },
   'operator-access': {
     title: '操作者与授予',
     summary: '本公司能登录管理台的操作者，以及每个人持有哪几格授予。',

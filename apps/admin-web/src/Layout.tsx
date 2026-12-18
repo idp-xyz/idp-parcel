@@ -35,6 +35,7 @@ import { WorkspaceStatusBar } from './shell/WorkspaceStatusBar';
 import { isOpenCommandPaletteShortcut } from './shell/command-actions';
 import { useSessionPrincipal } from './shell/session';
 import { useBoundTenant } from './pages/use-operator-binding';
+import { migrateApprovalHash } from './pages/operator-access/approval-address';
 import { useNavigationStanding } from './pages/use-navigation-standing';
 import { sectionsOpenTo } from './navigation-access';
 import { refreshWorkQueuesOfPage, useWorkQueueBadges } from './pages/my-work/work-queue-store';
@@ -139,8 +140,15 @@ function applyHash(state: WorkspaceState, hash: string): WorkspaceState {
   return tab ? openTab(state, tab) : activateTab(state, null);
 }
 
+// 恢复收藏或在已打开的工作区跟随旧链接，都在分配标签之前迁移，避免多出「操作者与授予」标签和历史记录。
+function currentWorkspaceHash(): string {
+  const hash = migrateApprovalHash(window.location.hash);
+  if (hash !== window.location.hash) window.history.replaceState(window.history.state, '', hash);
+  return hash;
+}
+
 function workspaceFromStorageAndLocation(): WorkspaceState {
-  return applyHash(loadWorkspaceState(window.localStorage, pageTitleById), window.location.hash);
+  return applyHash(loadWorkspaceState(window.localStorage, pageTitleById), currentWorkspaceHash());
 }
 
 // 模块 id 必须在导航词表内才记：未知 id 的地址上面已落回工作台，历史里若留下它，就成了一条查无出处的模块。
@@ -208,13 +216,15 @@ export function Layout() {
     // 首帧也记一次：刷新回到详情页、从收藏直接打开，都是「打开过」；同一对象去重置顶，重复记不会多出一条。
     recordRecentObjectFromHash();
     const onHashChange = (event: HashChangeEvent) => {
+      const hash = currentWorkspaceHash();
       tabAddresses.current = rememberTabAddress(tabAddresses.current, hashOfUrl(event.oldURL), pageTitleById);
-      noteActivationRef.current(workspaceRef.current.activeTabId, tabForHash(window.location.hash, pageTitleById)?.id ?? null);
-      setWorkspace((state) => applyHash(state, window.location.hash));
+      noteActivationRef.current(workspaceRef.current.activeTabId, tabForHash(hash, pageTitleById)?.id ?? null);
+      setWorkspace((state) => applyHash(state, hash));
       recordRecentObjectFromHash();
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    // 在保活页面读取地址前完成兼容跳转。
+    window.addEventListener('hashchange', onHashChange, true);
+    return () => window.removeEventListener('hashchange', onHashChange, true);
   }, []);
 
   /**
@@ -458,6 +468,7 @@ export function Layout() {
       <CommandPaletteHost
         open={commandPaletteOpen}
         onOpenChange={setCommandPaletteOpen}
+        standing={navigationStanding}
         readRecent={readRecentObjectsForPalette}
         recentObjectHash={recentObjectHash}
         inspector={inspectorToggle}
@@ -465,8 +476,8 @@ export function Layout() {
       />
 
       <div className="flex flex-1 overflow-hidden">
-        {/* 窄屏审批页保留返回列表入口，给规则和确认内容留足宽度。 */}
-        <div className="contents max-sm:[.flex:has([data-approval-view])>&]:hidden">
+        {/* 只在审批规则标签处于前台时收起窄屏侧栏，切回其他标签立即恢复。 */}
+        <div className={activeModuleId === 'approval-rules' ? 'hidden sm:contents' : 'contents'}>
           <Sidebar
             width={sidebarResize.size}
             onFileClick={setActive}

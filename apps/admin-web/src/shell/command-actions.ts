@@ -1,6 +1,7 @@
 import type { CommandPaletteAction } from '@idpxyz/ui-workspace';
 import type { DensityPreference, ThemePreference } from './preferences';
 import { densityToggleLabel, themeToggleLabel } from './top-bar-model';
+import { mayOpenPage, type NavigationStanding } from '../navigation-access';
 import { isWarehouseWithdrawn } from './workspace-mode';
 
 // 命令面板的动作集（票 admin-web-workspace-form/03 第 1 条）：面板能做的每一件事在这里生成，CommandPaletteHost 只挂。
@@ -46,6 +47,7 @@ export interface ShellToggles {
 export interface BuildCommandActionsInput {
   /** 导航词表：id → 页名。工作台也在里面，所以它也是一条「打开 工作台」。 */
   pageTitleById: Record<string, string>;
+  standing?: NavigationStanding;
   /** 已读好的最近对象，最近的在前；只取前 RECENT_ACTIONS_LIMIT 条。 */
   recentObjects: RecentEntry[];
   /**
@@ -130,8 +132,10 @@ export function buildCommandActions({
   shellToggles,
   navigate = assignLocationHash,
   warehouseOffered = true,
+  standing,
 }: BuildCommandActionsInput): CommandPaletteAction[] {
-  const listedPages = Object.entries(pageTitleById).filter(([id]) => !isWarehouseWithdrawn(id, warehouseOffered));
+  const available = (id: string) => !isWarehouseWithdrawn(id, warehouseOffered) && (!standing || mayOpenPage(id, standing));
+  const listedPages = Object.entries(pageTitleById).filter(([id]) => available(id));
   const navigation: CommandPaletteAction[] = listedPages.map(([id, title]) => ({
     id: `${NAVIGATION_ACTION_ID_PREFIX}${id}`,
     label: openLabel(title),
@@ -141,7 +145,7 @@ export function buildCommandActions({
   }));
 
   // 先剔除再按 RECENT_ACTIONS_LIMIT 取：被收起的仓配对象不该占掉能点开的名额。
-  const listedRecent = recentObjects.filter((entry) => !isWarehouseWithdrawn(entry.moduleId, warehouseOffered));
+  const listedRecent = recentObjects.filter((entry) => available(entry.moduleId));
   const recent: CommandPaletteAction[] = listedRecent.slice(0, RECENT_ACTIONS_LIMIT).map((entry) => ({
     id: `${RECENT_ACTION_ID_PREFIX}${entry.moduleId}/${entry.objectId}`,
     label: openLabel(entry.title),

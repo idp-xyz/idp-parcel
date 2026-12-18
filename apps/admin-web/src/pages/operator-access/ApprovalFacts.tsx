@@ -30,7 +30,6 @@ export function People({
   requireRead,
   existing,
   nameOf,
-  onPermissions,
   scheduled = false,
 }: {
   data: Snapshot;
@@ -40,7 +39,6 @@ export function People({
   requireRead: boolean;
   existing?: Version;
   nameOf: NameOf;
-  onPermissions?: () => void;
   scheduled?: boolean;
 }) {
   const { makers, approvers, blocked, issue, withoutRead } = eligibility(
@@ -65,11 +63,6 @@ export function People({
           <StatusPill label="查看权限不全" tone="warn" />
         ) : (
           distinct !== undefined && <StatusPill label="人员齐备" tone="good" />
-        )}
-        {onPermissions && (
-          <button type="button" className="ml-auto text-idpxyz-accent underline" onClick={onPermissions}>
-            配置权限
-          </button>
         )}
       </div>
       <div className="break-words text-idpxyz-textMuted">

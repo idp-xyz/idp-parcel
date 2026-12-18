@@ -20,9 +20,9 @@ const info = moduleInfoById['golive-guide'];
 /** 选中的步记在地址上：刷新、把链接发给同事，看到的是同一步。 */
 const STEP_PARAM = 'step';
 
-function go(page: string) {
+function go(page: string, hash?: string) {
   // 与工作台「我的工作」行点同一条路：写 hash，外壳经 hashchange 回流开签。
-  window.location.hash = `#/${page}`;
+  window.location.hash = hash ?? `#/${page}`;
 }
 
 function stepInAddress(): number | null {
@@ -133,9 +133,11 @@ function StepRail({ steps, selected, next, onSelect }: { steps: readonly JudgedS
   );
 }
 
-function PageLink({ page }: { page: string }) {
+function PageLink({ check }: { check: JudgedCheck }) {
+  const { page, hash, canOpen } = check;
+  if (!canOpen) return <span className="shrink-0 type-caption text-idpxyz-textMuted">{pageTitleById[page] ?? page}</span>;
   return (
-    <button type="button" className="shrink-0 type-caption text-idpxyz-accent hover:underline" onClick={() => go(page)}>
+    <button type="button" className="shrink-0 type-caption text-idpxyz-accent hover:underline" onClick={() => go(page, hash)}>
       {pageTitleById[page] ?? page}
     </button>
   );
@@ -224,10 +226,12 @@ function UnmetCard({ check, primary }: { check: JudgedCheck; primary: boolean })
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-idpxyz-border bg-idpxyz-editor px-4 py-2.5">
         <span className="shrink-0 type-caption text-idpxyz-textMuted">操作路径</span>
         <div className="min-w-0 flex-1">{check.how ? <HowPath how={check.how} /> : null}</div>
-        <Button type="button" size="sm" variant={primary ? 'default' : 'outline'} className={`shrink-0 ${primary ? primaryActionClass : ''}`} onClick={() => go(check.page)}>
-          前往{pageTitleById[check.page] ?? check.page}
-          <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-        </Button>
+        {check.canOpen ? (
+          <Button type="button" size="sm" variant={primary ? 'default' : 'outline'} className={`shrink-0 ${primary ? primaryActionClass : ''}`} onClick={() => go(check.page, check.hash)}>
+            前往{pageTitleById[check.page] ?? check.page}
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          </Button>
+        ) : <span className="type-caption text-idpxyz-textMuted">请联系管理员处理</span>}
       </div>
     </li>
   );
@@ -313,7 +317,7 @@ function StepDetail({ judged, prev, next, onSelect }: { judged: JudgedStep; prev
                   <p className="type-body text-idpxyz-text">{check.label}</p>
                   <p className="type-caption text-idpxyz-textMuted">{checkStateText(check.state)}</p>
                 </div>
-                <PageLink page={check.page} />
+                <PageLink check={check} />
               </li>
             ))}
           </ul>
@@ -338,7 +342,7 @@ function StepDetail({ judged, prev, next, onSelect }: { judged: JudgedStep; prev
                   {check.why ? <p className="type-caption text-idpxyz-textMuted">{check.why}</p> : null}
                   <p className="type-caption text-idpxyz-textMuted">现状：{checkStateText(check.state)}</p>
                 </div>
-                <PageLink page={check.page} />
+                <PageLink check={check} />
               </li>
             ))}
           </ul>
@@ -356,7 +360,7 @@ function StepDetail({ judged, prev, next, onSelect }: { judged: JudgedStep; prev
                   {check.optional ? <span className="ml-1 type-caption text-idpxyz-textMuted">（可选）</span> : null}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-right type-caption text-idpxyz-textMuted">{checkStateText(check.state)}</span>
-                <PageLink page={check.page} />
+                <PageLink check={check} />
               </li>
             ))}
           </ul>
@@ -480,10 +484,12 @@ export function GoLiveGuidePage() {
                   第 {next.step.number} 步　{next.step.title}
                 </button>
               </div>
-              <Button type="button" size="sm" className={primaryActionClass} onClick={() => go(next.page)}>
-                前往{pageTitleById[next.page] ?? next.page}
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-              </Button>
+              {next.canOpen && (
+                <Button type="button" size="sm" className={primaryActionClass} onClick={() => go(next.page, next.hash)}>
+                  前往{pageTitleById[next.page] ?? next.page}
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                </Button>
+              )}
             </div>
           ) : null}
         </section>

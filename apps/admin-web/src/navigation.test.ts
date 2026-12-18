@@ -28,9 +28,16 @@ test('仓配系统导航按岗位分七组，现场的人只用作业台一组',
   );
 });
 
-test('两个工作区共用的扫描设备与操作者授予挂在仓配基础资料末尾', () => {
+test('审批规则是设置里的独立菜单，介于人员授权和业务审批之间', () => {
+  const settings = parcelNavigationSections.find((section) => section.title === '设置')!;
+  const start = settings.items.findIndex((item) => item.id === 'operator-access');
+  deepEqual(settings.items.slice(start, start + 3).map((item) => item.id), ['operator-access', 'approval-rules', 'pending-publications']);
+  equal(pageTitleById['approval-rules'], '审批规则');
+});
+
+test('两个工作区共用的设备、操作者和审批规则挂在仓配基础资料末尾', () => {
   const baseData = warehouseNavigationSections[warehouseNavigationSections.length - 1];
-  deepEqual(baseData.items.slice(-2).map((item) => item.id), ['work-devices', 'operator-access']);
+  deepEqual(baseData.items.slice(-3).map((item) => item.id), ['work-devices', 'operator-access', 'approval-rules']);
 });
 
 test('导航每个条目都有页名，且条目 label 与页名一致', () => {

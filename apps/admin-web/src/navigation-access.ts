@@ -10,14 +10,14 @@ import { operationsReadFace, operatorAccessAdministrationFace } from './pages/op
  * 一页要什么才打得开：
  * - open：谁都打得开的页。「我的工作」两页只读这台电脑上的事实、不发请求；工作台各队列各自按授予去读，
  *   没有授予的那一支在页上如实说读不到；
- * - administer：操作者与授予，读操作者册要操作者接入管理；
+ * - administer：操作者与授予、审批规则都要求操作者接入管理；
  * - wizard：上线向导，管理员要从它起步，持操作者接入管理或主数据与运营查阅读的都摆；
  * - read：其余各页，首屏就读主数据与运营查阅读的册。
  */
 export type PageGate = 'open' | 'read' | 'administer' | 'wizard';
 
 const openPages: ReadonlySet<string> = new Set(['workbench', 'recent-objects', 'saved-views']);
-const administrationPages: ReadonlySet<string> = new Set(['operator-access']);
+const administrationPages: ReadonlySet<string> = new Set(['operator-access', 'approval-rules']);
 const wizardPages: ReadonlySet<string> = new Set(['golive-guide']);
 
 export function pageGateOf(pageId: string): PageGate {

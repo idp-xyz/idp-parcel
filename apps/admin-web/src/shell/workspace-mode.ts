@@ -20,7 +20,7 @@ export const workspaceHomeModule: Record<WorkspaceMode, string> = {
 };
 
 /** 两个工作区共用的基础设置页（切过去不强制改变当前工作区模式）。 */
-const sharedSettingsIds = new Set(['work-devices', 'operator-access']);
+const sharedSettingsIds = new Set(['work-devices', 'operator-access', 'approval-rules']);
 
 export function isWarehouseModule(moduleId: string): boolean {
   return moduleId === 'stock-imports' || moduleId.startsWith('warehouse-');

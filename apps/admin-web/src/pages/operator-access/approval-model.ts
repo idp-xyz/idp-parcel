@@ -1,9 +1,9 @@
 import { exchangeMasterData, postMasterData } from '../catalogue-api';
 import { currentDisplayTimeZone, wallTimeToRfc3339 } from '../moment';
 import { faceLabel } from './presentation';
+import { kinds, type Kind } from './approval-address';
 
-export const kinds = ['commercial', 'priceCardApproval', 'referenceReview'] as const;
-export type Kind = (typeof kinds)[number];
+export { kinds, type Kind };
 export const read = 'MASTER_DATA_AND_OPERATIONS_READ';
 const write = 'REGISTRY_CONFIGURATION_WRITE';
 const admin = 'OPERATOR_ACCESS_ADMINISTRATION';

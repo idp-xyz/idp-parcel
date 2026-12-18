@@ -1,5 +1,12 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { KeyRound } from 'lucide-react';
 import { Button, Dialog, DialogContent, Input } from '@idpxyz/ui-primitives';
+import { moduleInfoById } from '../../navigation';
+import { useOwnAddressChange } from '../../templates/use-own-address-change';
+import { useNavigationStanding } from '../use-navigation-standing';
+import { useUnsavedGuard } from '../party/unsaved-guard';
+import { approvalKindFromHash, approvalRulesHash } from './approval-address';
+import { listOperators } from './api';
 import { primaryActionClass } from '../../components/primary-action';
 import { StatusPill } from '../../components/StatusPill';
 import { currentDisplayTimeZone, formatInstant } from '../moment';
@@ -33,8 +40,59 @@ const selected = 'border-idpxyz-accent bg-[color:var(--ds-status-info-bg-subtle)
 const idle = 'border-idpxyz-border hover:border-idpxyz-accent';
 type Drafts = Partial<Record<Kind, Draft>>;
 
-export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; onPermissions: () => void }) {
-  const [kind, setKind] = useState<Kind>('commercial');
+const info = moduleInfoById['approval-rules'];
+
+export function ApprovalRulesPage() {
+  const { navigation } = useNavigationStanding();
+  if (navigation.administer === false) {
+    return (
+      <section className="space-y-3 p-4 type-body text-idpxyz-text">
+        <h1 className="type-title font-semibold">{info.title}</h1>
+        <p role="alert">当前账号没有「用户及权限管理」权限，无法查看或修改审批规则。</p>
+        <a className="text-idpxyz-accent underline" href="#/workbench">
+          返回工作台
+        </a>
+      </section>
+    );
+  }
+  return <ApprovalRulesView />;
+}
+
+// 现有人员随规则一起返回。仅在历史经办人已不在名单时，沿用操作者目录的姓名补充显示。
+function useHistoricalNames(data?: Snapshot) {
+  const [names, setNames] = useState(new Map<string, string>());
+  const actors = useMemo(() => new Set(data?.access.map((entry) => entry.actor)), [data]);
+  const missing = useMemo(
+    () =>
+      data &&
+      kinds.some((k) =>
+        data.rules[k].some(
+          (v) => (v.registeredBy && !actors.has(v.registeredBy)) || v.events.some((event) => !actors.has(event.actor)),
+        ),
+      ),
+    [actors, data],
+  );
+  useEffect(() => {
+    if (!missing) return;
+    let cancelled = false;
+    void listOperators().then((result) => {
+      if (cancelled || result.kind !== 'outcome') return;
+      const named = new Map<string, string>();
+      for (const operator of result.body.operators) {
+        if (operator.name) named.set(`${operator.issuer}#${operator.subject}`, operator.name);
+      }
+      setNames(named);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [missing]);
+  return (actor: string) => (actors.has(actor) ? undefined : names.get(actor));
+}
+
+function ApprovalRulesView() {
+  const [kind, setKind] = useState(() => approvalKindFromHash(window.location.hash));
+  useOwnAddressChange(() => setKind(approvalKindFromHash(window.location.hash)));
   const [drafts, setDrafts] = useState<Drafts>({});
   const [preview, setPreview] = useState<Change>();
   const [reason, setReason] = useState('');
@@ -46,7 +104,13 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
       return copy;
     });
   }, []);
-  const { data, now, busy, notice, problem, retry, refresh, save, clearNotice } = useApprovalPolicies(reset);
+  const { data, activeTab, now, busy, notice, problem, retry, refresh, save, clearNotice } = useApprovalPolicies(reset);
+  const nameOf = useHistoricalNames(data);
+  // 浏览器前进、后退也可能切换业务。确认框只属于打开它的规则，不能浮在另一个页面上。
+  useEffect(() => {
+    if (!activeTab || (preview && preview.items[0].kind !== kind)) setPreview(undefined);
+  }, [activeTab, kind, preview]);
+  useUnsavedGuard('approval-rules', !!retry || busy || Object.keys(drafts).length > 0 || !!(preview && reason));
   const locked = busy || !!retry;
   const message = (problem || notice) && (
     <div role="status" className={panel + ' flex flex-wrap items-center gap-2'}>
@@ -66,7 +130,13 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
       )}
     </div>
   );
-  if (!data) return <div className="p-4 type-body">{message || '正在读取审批规则…'}</div>;
+  if (!data)
+    return (
+      <section className="space-y-3 p-4 type-body text-idpxyz-text">
+        <h1 className="type-title font-semibold">{info.title}</h1>
+        {message || '正在读取审批规则…'}
+      </section>
+    );
 
   const rows = data.rules[kind];
   const { current, pending, latest } = status(rows, now);
@@ -93,14 +163,26 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
   return (
     <div data-approval-view className="min-h-0 flex-1 overflow-auto p-3 type-body text-idpxyz-text sm:p-4">
       <div className="mx-auto flex max-w-5xl flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <strong className="text-idpxyz-textBright">已登记 {registered.length} / 3</strong>
-          <span className={muted}>
-            生效中 {active.length} 项{registered.length < 3 && ' · 未登记的业务暂时无法审批'}
-          </span>
-          <Button className="ml-auto" size="sm" variant="outline" disabled={busy} onClick={() => void refresh()}>
+        <header className="flex flex-wrap items-center gap-3">
+          <div className="mr-auto">
+            <h1 className="type-title font-semibold text-idpxyz-textBright">{info.title}</h1>
+            <p className={'mt-1 ' + muted}>{info.summary}</p>
+          </div>
+          <a href="#/operator-access" className="inline-flex items-center gap-1.5 text-idpxyz-accent hover:underline">
+            <KeyRound className="h-4 w-4" aria-hidden />
+            配置权限
+          </a>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void refresh()}>
             刷新
           </Button>
+        </header>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <strong className="text-idpxyz-textBright">
+            已登记 {registered.length} / {kinds.length}
+          </strong>
+          <span className={muted}>
+            生效中 {active.length} 项{registered.length < kinds.length && ' · 未登记的业务暂时无法审批'}
+          </span>
         </div>
         <div role="group" aria-label="选择业务" className="grid gap-2 sm:grid-cols-3">
           {kinds.map((k) => {
@@ -112,7 +194,9 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
                 key={k}
                 aria-pressed={kind === k}
                 className={option + ' flex-col text-left ' + (kind === k ? selected : idle)}
-                onClick={() => setKind(k)}
+                onClick={() => {
+                  window.location.hash = approvalRulesHash(k);
+                }}
               >
                 <span className="flex w-full flex-wrap items-center justify-between gap-2">
                   <strong className="text-idpxyz-textBright">{policy[k].title}</strong>
@@ -149,7 +233,6 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
                 distinct={current.distinct}
                 requireRead={current.required === read}
                 existing={current}
-                onPermissions={onPermissions}
               />
             </div>
           )}
@@ -162,7 +245,8 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
                 {describe(kind, pending)}　{pendingTime > now ? formatInstant(pending.effectiveAt) + ' 起' : '复核通过后立即生效'}
               </p>
               <p className="break-all">
-                {person(data, nameOf, pending.registeredBy)} 提交于 {formatInstant(pending.registeredAt)}　{pending.events[0]?.reason}
+                {person(data, nameOf, pending.registeredBy)} 提交于 {formatInstant(pending.registeredAt)}　
+                {pending.events[0]?.reason}
               </p>
               <People
                 data={data}
@@ -231,7 +315,6 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
                   scheduled={planned.at > now}
                   distinct={draft.distinct}
                   requireRead={draft.requireRead}
-                  onPermissions={current ? undefined : onPermissions}
                 />
               )}
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -268,7 +351,9 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
                 </label>
                 <div className="space-y-1">
                   <p>
-                    {planned.body.items.some((i) => weakening(status(data.rules[i.kind], now).current, !!i.distinct, !!i.requireRead))
+                    {planned.body.items.some((i) =>
+                      weakening(status(data.rules[i.kind], now).current, !!i.distinct, !!i.requireRead),
+                    )
                       ? '生效时间（降低要求须先复核）'
                       : '生效时间'}
                   </p>
@@ -361,7 +446,9 @@ function Confirm({
   const stale =
     change.items.some((item) => {
       const { latest, pending } = status(data.rules[item.kind], now);
-      return item.version !== latest || (create ? !!pending : !pending || (change.action !== 'CANCEL' && pending.state !== 'PENDING'));
+      return (
+        item.version !== latest || (create ? !!pending : !pending || (change.action !== 'CANCEL' && pending.state !== 'PENDING'))
+      );
     }) ||
     (!!change.effectiveAt && Date.parse(change.effectiveAt) <= now);
   return (

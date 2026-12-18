@@ -41,7 +41,7 @@ test('首次加载按地址栏优先，其次读本地记忆', () => {
 // 仓配部署开关（shell/warehouse-switch.ts）带来的用例：关着时 warehouseOffered 为假；开着、不知道、还没答出时为真，
 // 也是缺省——这些情形要与没有这个开关时逐字一样，所以期望值写成字面表，不拿函数与它自己比。
 
-const sharedSettingsPages = ['work-devices', 'operator-access'];
+const sharedSettingsPages = ['work-devices', 'operator-access', 'approval-rules'];
 const warehousePages = ['warehouse-dashboard', 'warehouse-workstation', 'warehouse-outbound', 'warehouse-settings', 'stock-imports'];
 const parcelPages = ['workbench', 'shipment-request-inquiry', 'recent-objects', 'pending-publications'];
 
@@ -68,6 +68,8 @@ test('仓配可用或不知道时，工作区推导与开关进来之前逐字�
     ['work-devices', 'parcel', 'parcel'],
     ['operator-access', 'warehouse', 'warehouse'],
     ['operator-access', 'parcel', 'parcel'],
+    ['approval-rules', 'warehouse', 'warehouse'],
+    ['approval-rules', 'parcel', 'parcel'],
   ];
   for (const [moduleId, from, want] of table) {
     equal(resolveWorkspaceMode(moduleId, from), want, `${moduleId}（原 ${from}，不传）`);

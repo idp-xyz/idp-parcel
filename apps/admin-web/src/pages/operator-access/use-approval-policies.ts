@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
+import { approvalChanges } from './approval-changes';
 import { includesEvent, readPolicies, sendChange, type Change, type Snapshot } from './approval-model';
 
 const reasons: Record<string, string> = {
@@ -10,6 +12,14 @@ const reasons: Record<string, string> = {
 };
 
 export function useApprovalPolicies(onSaved: (c: Change) => void) {
+  const active = useWorkspaceTabPanel()?.isActiveTab ?? true;
+  const confirmSaved = useCallback(
+    (change: Change) => {
+      onSaved(change);
+      approvalChanges.dispatchEvent(new Event('change'));
+    },
+    [onSaved],
+  );
   const [data, setData] = useState<Snapshot>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -26,7 +36,7 @@ export function useApprovalPolicies(onSaved: (c: Change) => void) {
       if (result.kind === 'notGranted' || result.kind === 'loginRequired') setData(undefined);
       setProblem(
         result.kind === 'notGranted'
-          ? '需要权限管理权限才能查看审批规则。'
+          ? '需要「用户及权限管理」权限才能查看审批规则。'
           : result.kind === 'loginRequired'
             ? '请重新登录。'
             : '暂时无法读取最新规则与人员信息，请重试。',
@@ -39,6 +49,8 @@ export function useApprovalPolicies(onSaved: (c: Change) => void) {
     return result.body;
   }, []);
   useEffect(() => {
+    // 从人员授权页切回来立即核对候选人，保留当前标签内未保存的输入。
+    if (!active) return;
     const load = () => {
       if (!posting.current && !document.hidden) void refresh();
     };
@@ -47,27 +59,27 @@ export function useApprovalPolicies(onSaved: (c: Change) => void) {
     document.addEventListener('visibilitychange', load);
     const timer = setInterval(load, 30000);
     return () => {
-      sequence.current++;
+      if (!posting.current) sequence.current++;
       window.removeEventListener('focus', load);
       document.removeEventListener('visibilitychange', load);
       clearInterval(timer);
     };
-  }, [refresh]);
+  }, [active, refresh]);
   useEffect(() => {
-    if (!data) return;
+    if (!active || !data) return;
     const start = Date.now(),
       server = Date.parse(data.now);
     const timer = setInterval(() => setNow(server + Date.now() - start), 1000);
     return () => clearInterval(timer);
-  }, [data]);
+  }, [active, data]);
 
   useEffect(() => {
     if (retry && data && includesEvent(data, retry)) {
       setRetry(undefined);
       setNotice('已通过变更记录确认保存。');
-      onSaved(retry);
+      confirmSaved(retry);
     }
-  }, [data, retry, onSaved]);
+  }, [data, retry, confirmSaved]);
 
   async function save(change: Change) {
     if (posting.current) return;
@@ -81,7 +93,7 @@ export function useApprovalPolicies(onSaved: (c: Change) => void) {
     const confirmed = latest && includesEvent(latest, change);
     if (confirmed || recorded) {
       setRetry(undefined);
-      onSaved(change);
+      confirmSaved(change);
       setNotice(
         !confirmed
           ? '已保存，当前信息尚未更新，请刷新核对。'
@@ -105,7 +117,7 @@ export function useApprovalPolicies(onSaved: (c: Change) => void) {
         result.kind === 'outcome'
           ? (reasons[result.body.outcome] ?? '无法提交，请核对最新规则。')
           : result.kind === 'notGranted'
-            ? '当前账号没有权限管理权限。'
+            ? '当前账号没有「用户及权限管理」权限。'
             : '请核对输入及登录状态后重试。',
       );
     }
@@ -114,6 +126,7 @@ export function useApprovalPolicies(onSaved: (c: Change) => void) {
   }
   return {
     data,
+    activeTab: active,
     busy,
     problem,
     notice,

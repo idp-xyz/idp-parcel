@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { CommandPalette } from './command-palette';
 import { useDensity, useTheme } from '@idpxyz/ui-theme-runtime';
+import type { NavigationStanding } from '../navigation-access';
 import { pageTitleById } from '../navigation';
 import { buildCommandActions, type RecentEntry } from './command-actions';
 
@@ -22,6 +23,7 @@ import { buildCommandActions, type RecentEntry } from './command-actions';
 
 export interface CommandPaletteHostProps {
   open: boolean;
+  standing: NavigationStanding;
   onOpenChange: (open: boolean) => void;
   /** 读一遍最近对象，最近的在前；面板每次打开时调一次。没有存储时给 () => []。 */
   readRecent: () => RecentEntry[];
@@ -35,6 +37,7 @@ export interface CommandPaletteHostProps {
 
 export function CommandPaletteHost({
   open,
+  standing,
   onOpenChange,
   readRecent,
   recentObjectHash,
@@ -53,6 +56,7 @@ export function CommandPaletteHost({
       open
         ? buildCommandActions({
             pageTitleById,
+            standing,
             recentObjects: readRecent(),
             recentObjectHash,
             shellToggles: {
@@ -66,7 +70,7 @@ export function CommandPaletteHost({
             warehouseOffered,
           })
         : [],
-    [open, readRecent, recentObjectHash, theme, toggleTheme, density, toggleDensity, inspector.visible, inspector.toggle, warehouseOffered],
+    [open, standing, readRecent, recentObjectHash, theme, toggleTheme, density, toggleDensity, inspector.visible, inspector.toggle, warehouseOffered],
   );
 
   return <CommandPalette open={open} onClose={close} actions={actions} />;

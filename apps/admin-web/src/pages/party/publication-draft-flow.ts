@@ -99,7 +99,7 @@ export function currentAnswer<Body>(entry: KeyedAnswer<Body> | null, key: string
 }
 
 /**
- * 再点「批准」也不会换结果。`NOT_CONFIGURED` 是本公司还没登记审批职责规则：登记口在「操作者与授予」的「审批规则」里，
+ * 再点「批准」也不会换结果。`NOT_CONFIGURED` 是本公司还没登记审批职责规则：登记口在「设置 › 审批规则 › 商业发布」，
  * 由管人的同事来登，这页再送同一份载体仍是这一句。按钮收回，不把「再点一次」摆成续办。
  */
 export function approvalExhausted(flow: PublicationFlowState, key: string): boolean {

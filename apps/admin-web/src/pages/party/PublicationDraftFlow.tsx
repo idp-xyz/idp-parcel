@@ -230,7 +230,7 @@ export function PublicationDraftFlow({
   // 批准或发布答`已变更`：旧摘要再送也是同一个答案，按钮收回，下面另摆续办。
   const changed = changedDecisionOf(flow, key);
   const decision = decisionPanelOf(step, changed);
-  // 规则没登记时批准口的答复不会因再点一次而变：规则由管人的同事在「操作者与授予」里登，这页不另开写口。
+  // 规则没登记时批准口的答复不会因再点一次而变：规则由权限管理员在「设置 › 审批规则」里登，这页不另开写口。
   const approveSpent = approvalExhausted(flow, key);
   // 各步的答复只留最新的一步：后一步答了，前一步那句（「预览通过，还没有保存」「现在的状态：待批准」）说的就是过去的事，
   // 留在屏上会与后面的结果并排，读起来像这一版同时没保存、待批准又已发布。
