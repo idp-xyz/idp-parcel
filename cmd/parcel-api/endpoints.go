@@ -8,6 +8,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/cmd/internal/docnumbering"
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
+	identityhttp "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/http"
 	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
 	collectionhttp "go.idp.xyz/idp-parcel/internal/collectionremittance/adapters/http"
 	customshttp "go.idp.xyz/idp-parcel/internal/customscompliance/adapters/http"
@@ -64,6 +65,7 @@ const (
 	faceOperationDecision faceFamily = "运营决定"
 	faceWorkFact          faceFamily = "作业事实登记"
 	// faceOperatorAccessAdministration：操作者接入管理（ADR-0363 决定一）——操作者册的三个写面与本租户操作者册的查阅读。
+	faceInvitationRecipient          faceFamily = "登录本人及有效邀请"
 	faceOperatorAccessAdministration faceFamily = "操作者接入管理"
 	// 本人绑定查询单独核权，见 OperatorMinter.ResolveOperatorBinding。
 	faceOperatorBinding faceFamily = faceOperationsRead + "或" + faceOperatorAccessAdministration + "或商业发布审批或价卡发布审批或计价基础数据复核"
@@ -170,9 +172,10 @@ type endpointSources struct {
 	operatorRegistry accessidentity.OperatorRegistry
 	// operatorIssuer 是本进程信任的操作者发行方（与 operatorVerifier 同一件部署参数），操作者册查阅口回给管理台预填；渠道
 	// 未配置时为空，而那时整族答未配置、没有人读得到它。
-	operatorIssuer string
-	deviceRegistry *aipg.DeviceRegistry
-	admission      accessidentity.AdmissionScope
+	operatorIssuer  string
+	memberDirectory identityhttp.MemberDirectory
+	deviceRegistry  *aipg.DeviceRegistry
+	admission       accessidentity.AdmissionScope
 	// operatorMinter 与 customerClientMinter 是两族在本进程唯一的那一只铸造器。
 	operatorMinter       *accessidentity.OperatorMinter
 	customerClientMinter *accessidentity.CustomerClientMinter

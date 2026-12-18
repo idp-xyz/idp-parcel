@@ -15,7 +15,7 @@ import (
 // 操作者接入管理）与作业事实登记（ADR-0021）。
 var sameReleaseFamilies = map[faceFamily]bool{
 	faceOperationsRead: true, faceRegistryWrite: true, faceOperationDecision: true, faceWorkFact: true,
-	faceOperatorAccessAdministration: true, faceOperatorBinding: true,
+	faceOperatorAccessAdministration: true, faceOperatorBinding: true, faceInvitationRecipient: true,
 }
 
 // Covers: ADR-0140 决定二与 Consequences「装配测试对首方族端点断言前缀、对操作者族端点断言无前缀」——首方客户族的每一行带

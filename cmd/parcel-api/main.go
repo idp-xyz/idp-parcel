@@ -16,6 +16,7 @@ import (
 	"go.idp.xyz/idp-parcel/cmd/internal/docnumbering"
 	"go.idp.xyz/idp-parcel/cmd/internal/warehouseswitch"
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
+	"go.idp.xyz/idp-parcel/internal/accessidentity/adapters/gatekeeper"
 	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
 	pspostgres "go.idp.xyz/idp-parcel/internal/parcelshipment/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/buildinfo"
@@ -83,6 +84,10 @@ func run(logger *slog.Logger) error {
 	// 带原因退出。配没配都出声——操作者族未配置时整族答 403，而那与「配了但授予没登」在页面上同样
 	// 进不去，启动日志是分辨两者的第一处。核验方交给运营决定口的操作者铸造器（票 operator-channel/15），
 	// 在开池之后连同操作者册一起装。
+	directory, err := gatekeeper.Open(os.Getenv)
+	if err != nil {
+		return err
+	}
 	operatorVerifier, operatorChannelConfigured, err := buildOperatorCredentialVerifier(os.Getenv)
 	if err != nil {
 		return err
@@ -165,6 +170,7 @@ func run(logger *slog.Logger) error {
 		isolatedWrite:                 isolatedWrite,
 		selfAuthority:                 selfAuthority,
 		operatorVerifier:              operatorVerifier,
+		memberDirectory:               directory,
 		operatorIssuer:                strings.TrimSpace(os.Getenv(operatorIssuerEnv)),
 		integrationClientVerifier:     integrationClientVerifier,
 		customerClientVerifier:        customerClientVerifier,
@@ -215,6 +221,7 @@ type startupChannels struct {
 	isolatedWrite    *isolatedWriteAdmission
 	selfAuthority    string
 	operatorVerifier accessidentity.OperatorCredentialVerifier
+	memberDirectory  *gatekeeper.Directory
 	// operatorIssuer 是 operatorVerifier 信任的发行方串，操作者册查阅口回给管理台；未配置时为空。
 	operatorIssuer            string
 	integrationClientVerifier accessidentity.IntegrationClientCredentialVerifier
@@ -322,6 +329,7 @@ func assembleProductionEndpoints(db *bentopg.DB, startup startupChannels) ([]htt
 		isolatedWrite:                 startup.isolatedWrite,
 		selfAuthority:                 startup.selfAuthority,
 		operatorVerifier:              startup.operatorVerifier,
+		memberDirectory:               startup.memberDirectory,
 		operatorIssuer:                startup.operatorIssuer,
 		operatorRegistry:              operatorRegistry,
 		deviceRegistry:                deviceRegistry,

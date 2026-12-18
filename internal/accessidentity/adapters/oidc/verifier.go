@@ -126,6 +126,20 @@ func (verifier *Verifier) VerifyOperatorCredential(
 	return accessidentity.NewOperatorSubject(verifier.tokens.config.Issuer, verified.Subject)
 }
 
+// VerifyInvitationRecipient 只在接受邀请时使用签名内已核验的邮箱。普通登录仍只看发行方与主体。
+func (verifier *Verifier) VerifyInvitationRecipient(ctx context.Context, credential accessidentity.OperatorCredential) (accessidentity.OperatorSubject, string, error) {
+	claims, err := verifier.tokens.verify(ctx, credential.Token())
+	if err != nil {
+		return accessidentity.OperatorSubject{}, "", err
+	}
+	subject, err := accessidentity.NewOperatorSubject(verifier.tokens.config.Issuer, claims.Subject)
+	var email string
+	if string(claims.EmailVerified) == "true" {
+		_ = json.Unmarshal(claims.Email, &email)
+	}
+	return subject, email, err
+}
+
 type header struct {
 	Algorithm string          `json:"alg"`
 	KeyID     string          `json:"kid"`
@@ -142,11 +156,13 @@ var acceptedAlgorithms = []string{"RS256", "ES256"}
 const notBeforeLeeway = 5 * time.Minute
 
 type claims struct {
-	Issuer    string       `json:"iss"`
-	Subject   string       `json:"sub"`
-	Audience  audience     `json:"aud"`
-	Expiry    *numericDate `json:"exp"`
-	NotBefore *numericDate `json:"nbf"`
+	Email         json.RawMessage `json:"email"`
+	EmailVerified json.RawMessage `json:"email_verified"`
+	Issuer        string          `json:"iss"`
+	Subject       string          `json:"sub"`
+	Audience      audience        `json:"aud"`
+	Expiry        *numericDate    `json:"exp"`
+	NotBefore     *numericDate    `json:"nbf"`
 	// Confirmation 是 RFC 7800 的 cnf，原样留着：只有集成客户端族核对它（RFC 8705），操作者族不看。
 	Confirmation json.RawMessage `json:"cnf"`
 }

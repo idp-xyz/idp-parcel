@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import './index.css';
 import App from './App';
-import { AuthGate } from './auth/AuthGate';
+import { MemberEntry } from './pages/operator-access/JoinMember';
 import { configureBearerSource } from './auth/bearer';
 import { accessTokenForRequest } from './auth/oidc';
 // 从各域的 api 模块取，不经 barrel：入口静态引 barrel 会把那个域的页面钉回入口块（懒加载的理由见 page-registry）。
@@ -32,11 +32,11 @@ if (import.meta.env.DEV) {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AuthGate>
+    <MemberEntry>
       {/* 取数层挂在登录门里面：未登录时不渲任何会取数的页，缓存只活在一次登录后的这一页加载里（ADR-0360）。 */}
       <QueryClientProvider client={queryClient}>
         <App />
       </QueryClientProvider>
-    </AuthGate>
+    </MemberEntry>
   </StrictMode>,
 );

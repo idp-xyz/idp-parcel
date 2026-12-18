@@ -16,7 +16,7 @@ const basicPermissions = [
   { face: 'PRICE_CARD_APPROVAL', note: '批准销售或成本价卡，不含发布。使用管理台请同时授予数据查看' },
   { face: 'PRICING_REFERENCE_REVIEW', note: '复核汇率、燃油、分区和偏远档位。使用管理台请同时授予数据查看' },
   { face: 'REGISTRY_CONFIGURATION_WRITE', note: '维护和发布客户、产品、价格、线路等配置' },
-  { face: 'OPERATOR_ACCESS_ADMINISTRATION', note: '新增操作者，授予或撤销权限' },
+  { face: 'OPERATOR_ACCESS_ADMINISTRATION', note: '添加成员，授予或撤销权限' },
 ];
 const heading = 'font-semibold text-idpxyz-textBright';
 

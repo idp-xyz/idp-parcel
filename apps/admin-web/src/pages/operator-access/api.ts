@@ -51,7 +51,7 @@ export interface OperatorRecord {
 
 export interface OperatorListResponseBody {
   outcome: 'OPERATORS_LISTED';
-  /** 本进程信任的发行方：新增操作者时预填，不让人抄。 */
+  /** 本进程信任的发行方。 */
   issuer: string;
   /** 产品词表：可授能力面、决定种类、作业范围种类；页面据此摆选项，不抄第二份。 */
   faces: string[];
@@ -73,16 +73,6 @@ export function listOperators(
   after: string | null = null,
 ): Promise<ApiResult<OperatorListResponseBody>> {
   return exchangeMasterData<OperatorListResponseBody>(catalogueRequestPath('/operators', conditions, after));
-}
-
-export interface OperatorRegistrationPayload {
-  issuer: string;
-  subject: string;
-  basis: string;
-}
-
-export function registerOperator(payload: OperatorRegistrationPayload): Promise<ApiResult<OperatorWriteResponseBody>> {
-  return postMasterData<OperatorWriteResponseBody>('/operator-registrations', payload);
 }
 
 export interface OperatorGrantPayload {

@@ -16,6 +16,7 @@ import (
 // operatorIdentityWiring 的几只处理器连认证件一起由本特性建：缺席即答未配置（identityhttp 的各 Handler 判 nil）。
 type operatorIdentityWiring struct {
 	approvalRules, approvalChanges http.Handler
+	invitations, acceptances       http.Handler
 	workDevices                    http.Handler
 	operatorBinding                http.Handler
 	operatorGrants                 http.Handler
@@ -44,6 +45,8 @@ func init() {
 			"/operator-binding":                 {method: http.MethodGet, face: accessFace{family: faceOperatorBinding}, ownIntake: true},
 			"/operator-grants":                  {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/admission-coverage":               {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/operator-member-invitations":      {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-member-acceptances":      {method: http.MethodPost, face: accessFace{family: faceInvitationRecipient}, ownIntake: true},
 			"/operator-approval-policies":       {method: http.MethodGet, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operator-approval-policy-changes": {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operators":                        {method: http.MethodGet, face: operatorAccessAdministrationFace(), ownIntake: true},
@@ -90,6 +93,7 @@ func init() {
 			}
 			policies := accessidentity.ApprovalPolicies{
 				Roster: operatorBooks, Books: map[string]ruleversion.Book{accessidentity.CommercialApproval: pcpg.CommercialRuleVersions(sources.db), accessidentity.PriceCardApproval: pppg.PriceCardRuleVersions(sources.db), accessidentity.ReferenceReview: pppg.ReferenceRuleVersions(sources.db)}}
+			invitations, acceptances := identityhttp.MemberEndpoints(auth, sources.operatorVerifier, sources.db.Transactor(), operatorBooks, sources.memberDirectory)
 			rules, changes := identityhttp.ApprovalPolicyEndpoints(auth, sources.db.Transactor(), policies)
 			operatorGrants, err := buildOperatorGrants(sources.operatorMinter, policies.DedicatedApprovals)
 			if err != nil {
@@ -145,6 +149,7 @@ func init() {
 			}
 			return operatorIdentityWiring{
 				approvalRules: rules, approvalChanges: changes,
+				invitations: invitations, acceptances: acceptances,
 				operatorNames: operatorNames, operatorNameList: operatorNameList,
 				workScopeNames: workScopeNames, workScopeNameList: workScopeNameList,
 				workDevices: workDevices, operatorBinding: operatorBinding, operatorGrants: operatorGrants,
@@ -172,6 +177,8 @@ func init() {
 				{Pattern: "/admission-coverage", Handler: identityhttp.AdmissionCoverageHandler(wiring.admissionCoverage)},
 				// 操作者接入管理面（ADR-0363 决定二）：本租户操作者册的查阅读与三个写面，守口是操作者接入管理这一格，与登记册
 				// 配置写分格——能登业务数据的人不因此能给人授权。路径写成字面量，理由同上；与 identityhttp 的各路径常量一一对应。
+				{Pattern: "/operator-member-invitations", Handler: identityhttp.OperatorRegistrationsHandler(wiring.invitations)},
+				{Pattern: "/operator-member-acceptances", Handler: identityhttp.OperatorRegistrationsHandler(wiring.acceptances)},
 				{Pattern: "/operator-approval-policies", Handler: identityhttp.OperatorsHandler(wiring.approvalRules)},
 				{Pattern: "/operator-approval-policy-changes", Handler: identityhttp.OperatorGrantCorrectionsHandler(wiring.approvalChanges)},
 				{Pattern: "/operators", Handler: identityhttp.OperatorsHandler(wiring.operators)},

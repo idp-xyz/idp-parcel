@@ -21,12 +21,11 @@ import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment';
 import { useOperatorAccessGrant } from '../use-operator-grants';
 import { RegisterView } from '../party/RegisterView';
-import { RefText } from '../party/copy-affordance';
+import { MemberForm } from './MemberForm';
 import { operatorNameOutcomeNote, operatorNamePayload, operatorNameProblem, subjectWord } from './operator-names';
 import {
   listOperators,
   recordOperatorName,
-  registerOperator,
   revokeOperatorGrant,
   type OperatorGrantRecord,
   type OperatorListResponseBody,
@@ -313,159 +312,14 @@ function OperatorDetailPanel({
   );
 }
 
-/**
- * 「新增操作者」登记视图里的表单。一位操作者从登记到能干活在这一处走完：先登记（发行方从读口预填，主体标识与依据要人给，
- * 姓名可以先不填），落册后原地接着授予。分两处做的话，只登记不授予的人登录了什么都做不了，而回目录去找他只能认一截主体标识。
- * 授权使用与右栏相同的「配置权限」表单，勾中的每项单独编号，共用一次选择的授权原因。落册经 onRecorded 交回这个人是谁：目录回去时重取、
- * 并把他选中。「再登记一位」留着依据不清——同一批人常是同一份依据，那是人自己填的，不是代填。
- */
-function OperatorRegistrationForm({
-  issuer,
-  vocabulary,
-  onRecorded,
-  onBack,
-}: {
-  issuer: string;
-  /** 目录读口交回的产品词表；读口没答成时没有，授予那一段就改说回目录去给。 */
-  vocabulary: Pick<OperatorListResponseBody, 'faces' | 'decisionKinds' | 'workScopeKinds' | 'visibilityKinds'> | null;
-  onRecorded: (identity: { issuer: string; subject: string }) => void;
-  onBack: () => void;
-}) {
-  const [subject, setSubject] = useState('');
-  const [name, setName] = useState('');
-  const [basis, setBasis] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<ApiResult<OperatorWriteResponseBody> | null>(null);
-  const [nameMissed, setNameMissed] = useState(false);
-  const [registered, setRegistered] = useState<OperatorRecord | null>(null);
-  const nameProblem = operatorNameProblem(name);
-  const complete = subject.trim() !== '' && basis.trim() !== '' && issuer !== '' && nameProblem === null;
-  const submit = () => {
-    if (!complete || busy) return;
-    setBusy(true);
-    setNameMissed(false);
-    void (async () => {
-      const identity = { issuer, subject: subject.trim() };
-      const next = await registerOperator({ ...identity, basis: basis.trim() });
-      setAnswer(next);
-      if (next.kind === 'outcome' && next.body.outcome === 'RECORDED') {
-        // 姓名是另一个口：人已经落册，姓名没登上不回滚登记，照实说一句，之后在右栏里再登。
-        let recordedName: string | undefined;
-        if (name.trim() !== '') {
-          const named = await recordOperatorName(operatorNamePayload(issuer, identity.subject, name));
-          if (named.kind === 'outcome' && operatorNameOutcomeNote(named.body.outcome).done) recordedName = name.trim();
-          else setNameMissed(true);
-        }
-        setRegistered({
-          ...identity,
-          ...(recordedName ? { name: recordedName } : {}),
-          basis: basis.trim(),
-          recordedAt: new Date().toISOString(),
-          grants: [],
-        });
-        onRecorded(identity);
-      }
-      setBusy(false);
-    })();
-  };
-  const another = () => {
-    setSubject('');
-    setName('');
-    setAnswer(null);
-    setNameMissed(false);
-    setRegistered(null);
-  };
-
-  if (registered !== null) {
-    const called = registered.name ?? shortSubject(registered.subject);
-    const registration = (
-      <section className="flex flex-col gap-2 rounded border border-idpxyz-border p-3" role="status">
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusPill label="已登记" tone="good" />
-          <span className="type-value font-medium text-idpxyz-textBright">{called}</span>
-          <Button variant="outline" size="sm" className="ml-auto type-body" onClick={another}>
-            再登记一位
-          </Button>
-        </div>
-        <p className="type-body text-idpxyz-textMuted">账号已登记，保存权限后即可按授权范围使用管理台。</p>
-        {nameMissed && <p className="type-body text-idpxyz-danger">姓名未保存，可返回列表补充。</p>}
-        <TechnicalDetails
-          rows={[
-            { label: '发行方', value: registered.issuer },
-            { label: subjectWord, value: registered.subject },
-            { label: '登记依据', value: registered.basis },
-          ]}
-        />
-      </section>
-    );
-    return (
-      <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col py-4">
-        {vocabulary ? (
-          <PermissionForm
-            key={registered.subject}
-            operator={registered}
-            vocabulary={vocabulary}
-            registration={registration}
-            onClose={onBack}
-          />
-        ) : (
-          <>
-            {registration}
-            <p className="type-body text-idpxyz-textMuted">暂时无法加载权限列表。请返回列表，选中操作者后点击「配置权限」。</p>
-          </>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex-1 overflow-auto p-4">
-      <section className="mx-auto flex max-w-3xl flex-col gap-3 rounded border border-idpxyz-border bg-idpxyz-bg p-4">
-        <p className="type-body text-idpxyz-textMuted">
-          {subjectWord}不是邮箱，是登录系统给每个账号的一串码：请对方先登录一次，打开「操作者与授予」，把页面上显示的{subjectWord}复制给你。登记之后接着给授予，
-          否则他登录了也什么都做不了。
-        </p>
-        <TextInput label={subjectWord} value={subject} onChange={setSubject} placeholder="对方页面上显示的那一串" />
-        <label className="flex flex-col gap-1 type-body">
-          <span className="text-idpxyz-textMuted">姓名（可不填）</span>
-          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="这个人的名字" className="type-body" />
-          <span className="type-caption text-idpxyz-breadcrumb">填了，目录和各页上就示姓名而不是一截{subjectWord}。只填名字，不填电话、证件号这些。</span>
-        </label>
-        {nameProblem ? <p className="type-body text-idpxyz-danger">{nameProblem}</p> : null}
-        <TextInput label="登记依据" value={basis} onChange={setBasis} placeholder="入职单、授权函等依据引用" mono={false} />
-        {/* 发行方不是人填的（读口预填、本进程只信这一个），摆成一格输入框只会让人以为要核对它；收进技术详情，读口没答成时才明说登不了。 */}
-        {issuer === '' ? (
-          <p className="type-body text-idpxyz-danger">登录系统的地址这会儿没读到，登记不了。回目录刷新一下再来。</p>
-        ) : (
-          <TechnicalDetails rows={[{ label: '发行方', value: issuer }]} />
-        )}
-        <WriteAnswerLine answer={answer} />
-        <div className="flex items-center justify-end">
-          <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} disabled={!complete || busy} onClick={submit}>
-            {busy ? '登记中…' : '登记操作者'}
-          </Button>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-/**
- * 没有操作者接入管理授予的人在这一页看到的：这页不对他开放，但他要靠这页把自己的主体标识交给管理员——那串码别处拿不到。
- * 主体标识整个是按钮、点一下即复制；从一段话里手选一串几十位的码容易漏头尾，漏一位登记的就是另一个不存在的人。
- */
 function OwnIdentityCard({ own }: { own: { issuer: string; subject: string } }) {
   return (
     <div className="max-w-[460px] px-6 text-center">
       <ShieldX className="mx-auto mb-3 h-8 w-8 text-idpxyz-textMuted" aria-hidden />
       <p className="mb-1 type-section text-idpxyz-textBright">{accessRefusalTitle('notGranted')}</p>
       <p className="type-body leading-5 text-idpxyz-textMuted">
-        这一页只对管人的同事（持操作者接入管理授予）开放。要请管理员登记你、或给你授予，把下面这串{subjectWord}发给他。
+        此页仅限管理员使用。如需加入公司或调整权限，请把登录邮箱提供给管理员。
       </p>
-      <p className="mt-3 type-body text-idpxyz-text">
-        <RefText name={subjectWord} value={own.subject} />
-      </p>
-      <p className="mt-1 type-caption text-idpxyz-textMuted">点一下即复制。</p>
       <TechnicalDetails
         rows={[
           { label: '发行方', value: own.issuer },
@@ -499,10 +353,7 @@ function useOwnSubject(): { issuer: string; subject: string } | null {
 }
 
 /**
- * 操作者与授予（ADR-0363 决定五）：工作台列本租户的操作者，右栏显绑定与授予、就地授予、对话框撤销；「新增操作者」是
- * `?tab=register` 的登记视图，登记完原地接着授予。没有操作者接入管理授予的人不摆写入口（ADR-0315 同款）；读口答未授予时，
- * 状态区把本人的主体标识显出来、点一下即复制——未在册的人靠它把标识交给管理员登记。
- *
+ * 管理员可添加成员，未获管理权限时只展示本人信息。
  * 列表按游标翻页（ADR-0144，票 catalogue-read-pagination-rollout/14），次序是读口的缺省序（登记先后）。检索词（地址 `?q=`）停稳后
  * 下推成 q，读口只在主体标识、绑定依据与姓名上找：授予的标识与能力面挂在各个操作者名下、不是这一册的列（accessidentity 的
  * OperatorCataloguePages）。这一页原先在页内也按授予与能力面找，迁过来就只搜这几格——检索框的提示照实只写这几格，收窄在框上
@@ -557,16 +408,8 @@ export function OperatorAccessPage() {
   }, [view, registeredAway]);
   if (view === 'register') {
     return (
-      <RegisterView title="新增操作者" subtitle="登记已登录过的账号，并为其配置权限" onBack={leaveRegister}>
-        <OperatorRegistrationForm
-          issuer={body?.issuer ?? ''}
-          vocabulary={body}
-          onRecorded={(identity) => {
-            setRegisteredAway(true);
-            setSelectedKey(`${identity.issuer}|${identity.subject}`);
-          }}
-          onBack={leaveRegister}
-        />
+      <RegisterView title="添加成员" subtitle="填写成员资料，配置权限并确认添加方式" onBack={leaveRegister}>
+        <MemberForm vocabulary={body} onRecorded={() => setRegisteredAway(true)} onBack={leaveRegister} />
       </RegisterView>
     );
   }
@@ -581,7 +424,7 @@ export function OperatorAccessPage() {
       primaryAction={
         mayWrite ? (
           <Button variant="default" className={primaryActionClass} onClick={openRegister}>
-            新增操作者
+            添加成员
           </Button>
         ) : undefined
       }

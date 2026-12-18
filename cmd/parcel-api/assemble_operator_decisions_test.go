@@ -373,3 +373,8 @@ func TestSwappedDecisionFacesAnswerFromTheOperatorChannel(t *testing.T) {
 		}
 	}
 }
+
+func (v acceptingVerifier) VerifyInvitationRecipient(ctx context.Context, credential accessidentity.OperatorCredential) (accessidentity.OperatorSubject, string, error) {
+	subject, err := v.VerifyOperatorCredential(ctx, credential)
+	return subject, "member@example.invalid", err
+}
