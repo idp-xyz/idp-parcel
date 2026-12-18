@@ -41,6 +41,7 @@ type OperatorRequest struct {
 // 信封就等于它经过了铸造。包外仍能写出零值，所以零值做成不可用——Minted 为假、租户为空、不持有
 // 任何一格授予；消费方先问 Minted。
 type OperatorEnvelope struct {
+	authorizedAt     time.Time
 	tenantID         string
 	subject          OperatorSubject
 	grants           []CapabilityFace
@@ -51,6 +52,8 @@ type OperatorEnvelope struct {
 	warehouseCodes   []string
 }
 
+// AuthorizedAt 是这份信封判定授予所用的服务端时刻，审批选版与留痕复用它。
+func (envelope OperatorEnvelope) AuthorizedAt() time.Time  { return envelope.authorizedAt }
 func (envelope OperatorEnvelope) TenantID() string         { return envelope.tenantID }
 func (envelope OperatorEnvelope) Subject() OperatorSubject { return envelope.subject }
 func (envelope OperatorEnvelope) Source() string           { return OperatorSourceAdminConsole }
@@ -180,6 +183,7 @@ func (minter *OperatorMinter) MintOperator(
 	}
 	allCustomers, customers, allWarehouses, warehouses := foldDataVisibility(standing.grants, at)
 	return OperatorEnvelope{
+		authorizedAt:     at.UTC(),
 		tenantID:         standing.binding.tenantID,
 		subject:          subject,
 		grants:           grants,

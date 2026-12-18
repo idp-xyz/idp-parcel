@@ -39,6 +39,9 @@ func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ct
 	if err != nil {
 		return pricinghttp.OperatorIdentity{}, answer(err)
 	}
+	if !envelope.Minted() {
+		return pricinghttp.OperatorIdentity{}, pricinghttp.ErrOperatorNotGranted
+	}
 	// 保留配置员原有的草稿查阅权。独立审批权限只允许执行审批动作，查阅草稿还需数据查看。
 	if authenticator.draftRead && !envelope.Holds(identity.CapabilityRegistryConfigurationWrite) && !envelope.Holds(identity.CapabilityMasterDataAndOperationsRead) {
 		return pricinghttp.OperatorIdentity{}, pricinghttp.ErrOperatorNotGranted
@@ -55,7 +58,7 @@ func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ct
 			grants = append(grants, face.String())
 		}
 	}
-	return pricinghttp.OperatorIdentity{Tenant: tenant, Operator: subject.Issuer() + "#" + subject.Subject(), Grants: grants}, nil
+	return pricinghttp.OperatorIdentity{AuthorizedAt: envelope.AuthorizedAt(), Tenant: tenant, Operator: subject.Issuer() + "#" + subject.Subject(), Grants: grants}, nil
 }
 
 // grantableFaces 是译进授予集的能力面。信封只答「持不持某一格」、不交名单，所以这里逐格问；运营决定那一格按决定种类

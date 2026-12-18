@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/registrationjson"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/application"
@@ -32,8 +33,9 @@ const (
 // OperatorIdentity 是一次登记册配置写出示认证出的身份：操作者绑定的租户，与本上下文消费信封的那一个面——操作者主体
 // （主体引用 + 授予集，ADR-0126 决定五）。录入者取它的引用、批准者取它整个；其余各口只认租户。
 type OperatorIdentity struct {
-	Tenant   domain.TenantID
-	Operator domain.OperatorSubject
+	AuthorizedAt time.Time
+	Tenant       domain.TenantID
+	Operator     domain.OperatorSubject
 }
 
 // OperatorRegistryAuthenticator 认证一次登记册配置写出示，交回认证出的身份。失败只交回本包的格；从共享接入身份

@@ -67,7 +67,9 @@ func (intake *OperatorRegistryIntake) IntakeReferenceCatalogueReview(ctx context
 	if err != nil {
 		return application.ReviewReferenceCatalogueCommand{}, err
 	}
-	return payload.Command(operator.Tenant, operator.Operator, grants)
+	command, err := payload.Command(operator.Tenant, operator.Operator, grants)
+	command.AuthorizedAt = operator.AuthorizedAt
+	return command, err
 }
 
 // ReferenceCatalogueReviewPayload 是目录复核口的在线载荷：受控批量口目录复核文档去掉租户与复核人两格——两者与授予集都从

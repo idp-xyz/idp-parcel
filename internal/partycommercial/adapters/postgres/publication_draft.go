@@ -13,6 +13,7 @@ import (
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
+	versions "go.idp.xyz/idp-parcel/internal/platform/ruleversion/postgres"
 )
 
 // 待批准发布载体与审批职责规则的持久化面（0028；ADR-0126 Decision 三）。
@@ -493,6 +494,9 @@ func (repository *ApprovalDutyRules) LoadApprovalDutyRule(
 	querier, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
 		return none, false, fmt.Errorf("load approval duty rule: %w", err)
+	}
+	if err := versions.LockDecision(ctx, querier, tenant.String()); err != nil {
+		return none, false, err
 	}
 	var distinct, dedicated bool
 	var revision int

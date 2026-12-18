@@ -38,6 +38,9 @@ func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ct
 	if err != nil {
 		return commercialhttp.OperatorIdentity{}, answer(err)
 	}
+	if !envelope.Minted() {
+		return commercialhttp.OperatorIdentity{}, commercialhttp.ErrOperatorNotGranted
+	}
 	tenant, err := domain.NewTenantID(envelope.TenantID())
 	if err != nil {
 		return commercialhttp.OperatorIdentity{}, fmt.Errorf("party commercial accessidentity: tenant: %w", err)
@@ -46,7 +49,7 @@ func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ct
 	if err != nil {
 		return commercialhttp.OperatorIdentity{}, err
 	}
-	return commercialhttp.OperatorIdentity{Tenant: tenant, Operator: operator}, nil
+	return commercialhttp.OperatorIdentity{AuthorizedAt: envelope.AuthorizedAt(), Tenant: tenant, Operator: operator}, nil
 }
 
 // operatorSubjectOf 把信封译成本上下文的操作者主体。引用取（发行方、sub）这一对：sub 只在它的发行方之内唯一（ADR-0100

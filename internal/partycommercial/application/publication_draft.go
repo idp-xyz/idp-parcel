@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/ports"
@@ -238,11 +239,13 @@ func (outcome ApprovePublicationDraftOutcome) String() string {
 
 // ApprovePublicationDraftCommand 按版本身份四元指名载体，批准者是操作者主体（引用 + 授予集），由 Intake 从信封交进来。
 type ApprovePublicationDraftCommand struct {
-	Tenant   domain.TenantID
-	Kind     domain.CommercialObjectKind
-	ObjectID domain.CommercialObjectID
-	Version  domain.CommercialVersionLabel
-	Approver domain.OperatorSubject
+	// 仅从操作者信封取得，受控命令不带该时间。
+	AuthorizedAt time.Time
+	Tenant       domain.TenantID
+	Kind         domain.CommercialObjectKind
+	ObjectID     domain.CommercialObjectID
+	Version      domain.CommercialVersionLabel
+	Approver     domain.OperatorSubject
 	// ExpectedDigest 是调用方看到并要批准的那份内容的摘要（ADR-0314 决定二）：载体此刻的摘要与它不同，就答`已变更`，
 	// 不去批一份调用方没看过的内容。空串即不带前置条件——运营操作者面的 Intake 恒要求它在场，空只留给手上本就握着载体的调用方。
 	ExpectedDigest string
@@ -313,7 +316,10 @@ func (handler *ApprovePublicationDraftHandler) Handle(
 		return ApprovePublicationDraftResult{outcome: ApprovalDraftAlreadyPublished}, nil
 	}
 
-	approvedAt := handler.clock.Now()
+	approvedAt := command.AuthorizedAt
+	if approvedAt.IsZero() {
+		approvedAt = handler.clock.Now()
+	}
 	rule, configured, err := handler.rules.LoadApprovalDutyRule(ctx, command.Tenant, approvedAt)
 	if err != nil {
 		return ApprovePublicationDraftResult{}, fmt.Errorf("approve publication draft: %w", err)

@@ -79,3 +79,14 @@ func (b *Book) Prepare(tenant string, history []ruleversion.Row, request rulever
 	}
 	return func(ctx context.Context) error { return b.Save(ctx, tenant, row) }, ""
 }
+
+// 管理变更独占这一租户的锁。审批事务取共享锁后才发起选版查询，等待中的撤回提交后可读到新快照。
+const tenantLockKey = "hashtextextended('approval-policy:'||$1,0)"
+
+func LockChange(ctx context.Context, tx bentopg.Executor, tenant string) error {
+	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock("+tenantLockKey+")", tenant)
+	return err
+}
+func LockDecision(ctx context.Context, q bentopg.Querier, tenant string) error {
+	return q.QueryRow(ctx, "SELECT 1 FROM pg_advisory_xact_lock_shared("+tenantLockKey+")", tenant).Scan(new(int))
+}

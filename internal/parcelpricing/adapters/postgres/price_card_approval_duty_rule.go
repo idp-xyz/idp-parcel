@@ -11,6 +11,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/ports"
+	versions "go.idp.xyz/idp-parcel/internal/platform/ruleversion/postgres"
 )
 
 // PriceCardApprovalDutyRules 实现 ports.PriceCardApprovalDutyRuleRegistry：每个租户只取生效中的价卡发布审批职责规则（0012；
@@ -36,6 +37,9 @@ func (rules *PriceCardApprovalDutyRules) LoadPriceCardApprovalDutyRule(
 	querier, err := rules.db.ReadExecutor(ctx)
 	if err != nil {
 		return domain.PriceCardApprovalDutyRule{}, false, fmt.Errorf("load price card approval duty rule: %w", err)
+	}
+	if err := versions.LockDecision(ctx, querier, tenant.String()); err != nil {
+		return domain.PriceCardApprovalDutyRule{}, false, err
 	}
 	var distinct, dedicated bool
 	var revision int

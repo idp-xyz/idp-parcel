@@ -38,7 +38,8 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
   const [drafts, setDrafts] = useState<Drafts>({});
   const [preview, setPreview] = useState<Change>();
   const [reason, setReason] = useState('');
-  const reset = useCallback((change: Pick<Change, 'items'>) => {
+  const reset = useCallback((change: Pick<Change, 'items' | 'action'>) => {
+    if (change.action !== 'SUBMIT') return;
     setDrafts((old) => {
       const copy = { ...old };
       for (const item of change.items) delete copy[item.kind];
@@ -299,7 +300,7 @@ export function ApprovalRulesView({ nameOf, onPermissions }: { nameOf: NameOf; o
                     : planned.problem || '保存前将逐项核对人员、变更内容和生效条件。'}
                 </span>
                 {drafts[kind] && (
-                  <Button variant="outline" onClick={() => reset({ items: [{ kind, version: latest }] })}>
+                  <Button variant="outline" onClick={() => reset({ action: 'SUBMIT', items: [{ kind, version: latest }] })}>
                     重置
                   </Button>
                 )}

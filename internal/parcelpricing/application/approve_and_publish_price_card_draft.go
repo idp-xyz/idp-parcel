@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/ports"
@@ -61,9 +62,11 @@ func (outcome ApprovePriceCardDraftOutcome) String() string {
 
 // ApprovePriceCardDraftCommand 按（租户，方案版本）指名草稿；批准者是操作者主体（引用 + 授予集）。
 type ApprovePriceCardDraftCommand struct {
-	Tenant   domain.TenantID
-	Plan     domain.VersionReference
-	Approver domain.OperatorSubject
+	// 仅从操作者信封取得，受控命令不带该时间。
+	AuthorizedAt time.Time
+	Tenant       domain.TenantID
+	Plan         domain.VersionReference
+	Approver     domain.OperatorSubject
 }
 
 // ApprovePriceCardDraftResult 是批准的结果。Draft 是推进后的草稿，只在`已批准`时在场。
@@ -117,7 +120,10 @@ func (handler *ApprovePriceCardDraftHandler) Handle(ctx context.Context, command
 		return ApprovePriceCardDraftResult{Outcome: PriceCardApprovalDraftWithdrawn}, nil
 	}
 
-	approvedAt := handler.clock.Now()
+	approvedAt := command.AuthorizedAt
+	if approvedAt.IsZero() {
+		approvedAt = handler.clock.Now()
+	}
 	rule, configured, err := handler.rules.LoadPriceCardApprovalDutyRule(ctx, command.Tenant, approvedAt)
 	if err != nil {
 		return ApprovePriceCardDraftResult{}, fmt.Errorf("approve price card draft: %w", err)

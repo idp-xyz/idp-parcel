@@ -72,6 +72,8 @@ func (outcome ReviewReferenceSeriesOutcome) String() string {
 // 复核时刻可缺：缺时取时钟当下——复核就是复核责任方此刻作出的确认；受控批量口补录历史复核
 // 时才显式给时刻。
 type ReviewReferenceSeriesCommand struct {
+	// 仅从操作者信封取得，受控命令不带该时间。
+	AuthorizedAt  time.Time
 	Tenant        domain.TenantID
 	SeriesID      string
 	SeriesVersion string
@@ -145,7 +147,10 @@ func (handler *ReviewReferenceSeriesHandler) Handle(
 		return SeriesReviewVersionUnknown, nil
 	}
 
-	checkedAt := handler.deps.Clock.Now()
+	checkedAt := command.AuthorizedAt
+	if checkedAt.IsZero() {
+		checkedAt = handler.deps.Clock.Now()
+	}
 	reviewedAt := command.ReviewedAt
 	if reviewedAt.IsZero() {
 		reviewedAt = checkedAt

@@ -11,6 +11,7 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/ports"
+	versions "go.idp.xyz/idp-parcel/internal/platform/ruleversion/postgres"
 )
 
 // ReferenceReviewDutyRules 实现 ports.ReferenceReviewDutyRuleRegistry：一租户一条参考复核职责规则（0014；ADR-0262 决定一）。
@@ -38,6 +39,9 @@ func (rules *ReferenceReviewDutyRules) LoadReferenceReviewDutyRule(
 	querier, err := rules.db.ReadExecutor(ctx)
 	if err != nil {
 		return domain.ReferenceReviewDutyRule{}, false, fmt.Errorf("load reference review duty rule: %w", err)
+	}
+	if err := versions.LockDecision(ctx, querier, tenant.String()); err != nil {
+		return domain.ReferenceReviewDutyRule{}, false, err
 	}
 	var distinct, dedicated bool
 	var revision int

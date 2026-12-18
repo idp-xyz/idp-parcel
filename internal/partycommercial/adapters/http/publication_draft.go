@@ -198,7 +198,9 @@ func (intake *OperatorRegistryIntake) IntakePublicationDraftApproval(ctx context
 	if err != nil {
 		return application.ApprovePublicationDraftCommand{}, err
 	}
-	return payload.ApproveCommand(operator.Tenant, operator.Operator)
+	command, err := payload.ApproveCommand(operator.Tenant, operator.Operator)
+	command.AuthorizedAt = operator.AuthorizedAt
+	return command, err
 }
 
 func (intake *OperatorRegistryIntake) IntakePublicationDraftPublication(ctx context.Context, request *http.Request) (application.PublishPublicationDraftCommand, error) {

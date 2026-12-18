@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	ai "go.idp.xyz/idp-parcel/internal/accessidentity"
@@ -112,7 +114,36 @@ func TestApprovalPolicyLifecycle(t *testing.T) {
 	review.RequestID = "syn-5"
 	review.Action = "CANCEL"
 	review.Items[0].Version = 3
-	change("SYN-A", review, "RECORDED")
+	// 撤回尚未提交时，另一笔审批事务即使已到预约时刻，也不能读到将被撤回的一版。
+	actor, _ := ai.NewOperatorSubject("https://syn.example.invalid", "SYN-A")
+	if err := db.Transactor().WithinTransaction(ctx, func(tx context.Context) error {
+		outcome, err := p.Change(tx, tenant, actor, review)
+		if err != nil || outcome != "RECORDED" {
+			t.Fatal(outcome, err)
+		}
+		blocked := db.Transactor().WithinTransaction(ctx, func(other context.Context) error {
+			q, e := db.RequireExecutor(other)
+			if e != nil {
+				return e
+			}
+			if _, e = q.Exec(other, "SET LOCAL lock_timeout='150ms'"); e != nil {
+				return e
+			}
+			_, _, e = commercial.LoadApprovalDutyRule(other, pcTenant, future)
+			return e
+		})
+		var pgErr *pgconn.PgError
+		if !errors.As(blocked, &pgErr) || pgErr.Code != "55P03" {
+			t.Fatalf("审批应等待撤回提交，实际 %v", blocked)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	active, found, err := commercial.LoadApprovalDutyRule(ctx, pcTenant, future)
+	if err != nil || !found || active.Revision() != 2 {
+		t.Fatal(active, err)
+	}
 	check(2)
 	rows, err := p.History(ctx, tenant)
 	if err != nil || len(rows[ai.CommercialApproval]) != 3 || rows[ai.CommercialApproval][2].State != "CANCELLED" {

@@ -148,6 +148,8 @@ func (outcome ReviewReferenceCatalogueOutcome) String() string {
 // ReviewReferenceCatalogueCommand 按（目录标识、版本号）指名被复核的版本；复核时刻可缺，缺时取时钟当下。ReviewerGrants 同序列
 // 复核那一格：操作者面取自信封，受控批量口留空。目录没有来源喂价，也就没有系统代写那一格。
 type ReviewReferenceCatalogueCommand struct {
+	// 仅从操作者信封取得，受控命令不带该时间。
+	AuthorizedAt     time.Time
 	Tenant           domain.TenantID
 	CatalogueID      string
 	CatalogueVersion string
@@ -202,7 +204,10 @@ func (handler *ReviewReferenceCatalogueHandler) Handle(
 	if !found {
 		return CatalogueReviewVersionUnknown, nil
 	}
-	checkedAt := handler.deps.Clock.Now()
+	checkedAt := command.AuthorizedAt
+	if checkedAt.IsZero() {
+		checkedAt = handler.deps.Clock.Now()
+	}
 	rule, configured, err := handler.deps.DutyRules.LoadReferenceReviewDutyRule(ctx, command.Tenant, checkedAt)
 	if err != nil {
 		return CatalogueReviewUndecided, fmt.Errorf("review reference catalogue: %w", err)

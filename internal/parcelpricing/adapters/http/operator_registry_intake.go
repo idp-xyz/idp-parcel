@@ -38,8 +38,9 @@ const maxRegistrationBytes = 1 << 20
 
 // OperatorIdentity 是一次登记册配置写出示认证出的身份：租户与提交操作者的引用（发行方 + sub）。
 type OperatorIdentity struct {
-	Tenant   domain.TenantID
-	Operator string
+	AuthorizedAt time.Time
+	Tenant       domain.TenantID
+	Operator     string
 	// Grants 是铸造那一刻信封里持有的授予名。价卡草稿批准口与序列、目录两个复核口用它——批准门拿它比价卡发布审批职责
 	// 规则要求的那一格，复核门拿它比参考复核职责规则要求的那一格（ADR-0262 决定一）；其余各口只认提交操作者。
 	Grants []string
@@ -152,7 +153,9 @@ func (intake *OperatorRegistryIntake) IntakeReferenceSeriesReview(ctx context.Co
 	if err != nil {
 		return application.ReviewReferenceSeriesCommand{}, err
 	}
-	return payload.Command(operator.Tenant, operator.Operator, grants)
+	command, err := payload.Command(operator.Tenant, operator.Operator, grants)
+	command.AuthorizedAt = operator.AuthorizedAt
+	return command, err
 }
 
 // operatorGrants 把信封里的授予名译成领域的授予格。空名不是业务答案，是认证适配器交错了——原样报错，不当未持有处理。

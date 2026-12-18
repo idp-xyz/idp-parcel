@@ -68,13 +68,15 @@ func (fake *draftProgressFake) AdvancePriceCardDraft(_ context.Context, draft do
 
 // approvalDutyRuleFake 演「租户登了 / 没登审批职责规则」，并数被读了几次。
 type approvalDutyRuleFake struct {
+	at    time.Time
 	rule  domain.PriceCardApprovalDutyRule
 	found bool
 	err   error
 	reads int
 }
 
-func (fake *approvalDutyRuleFake) LoadPriceCardApprovalDutyRule(context.Context, domain.TenantID, time.Time) (domain.PriceCardApprovalDutyRule, bool, error) {
+func (fake *approvalDutyRuleFake) LoadPriceCardApprovalDutyRule(_ context.Context, _ domain.TenantID, at time.Time) (domain.PriceCardApprovalDutyRule, bool, error) {
+	fake.at = at
 	fake.reads++
 	return fake.rule, fake.found, fake.err
 }
@@ -459,5 +461,19 @@ func TestAPublicationWhoseDraftChangedUnderneathRollsBack(t *testing.T) {
 		application.PublishPriceCardDraftCommand{Tenant: draftTenant(t), Plan: approved.Plan()})
 	if err == nil {
 		t.Fatal("草稿被替换却没上抛：登记与草稿会分岔")
+	}
+}
+
+func TestApprovalUsesTheInstantOfTheGrantCheckAcrossAScheduledChange(t *testing.T) {
+	validated := validatedPriceCardDraft(t)
+	rules := configuredRule(t, true, "")
+	handler := newApproveHandler(t, newDraftProgressFake(validated), rules)
+	checked := progressClockAt.Add(-time.Microsecond)
+	result, err := handler.Handle(t.Context(), application.ApprovePriceCardDraftCommand{
+		Tenant: draftTenant(t), Plan: validated.Plan(), Approver: subject(t, draftApprover, pricingSupervisorGrant), AuthorizedAt: checked,
+	})
+	recorded, _ := result.Draft.ApprovedAt()
+	if err != nil || !rules.at.Equal(checked) || !recorded.Equal(checked) {
+		t.Fatal(err, rules.at, recorded)
 	}
 }

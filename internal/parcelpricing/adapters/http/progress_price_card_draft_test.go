@@ -115,7 +115,9 @@ func TestPublicationBasisIsOptionalAndClosed(t *testing.T) {
 type approvalIntakeDouble struct{}
 
 func (approvalIntakeDouble) IntakePriceCardDraftApproval(context.Context, *http.Request) (application.ApprovePriceCardDraftCommand, error) {
-	return application.ApprovePriceCardDraftCommand{}, nil
+	write, _ := domain.NewOperatorGrant("REGISTRY_CONFIGURATION_WRITE")
+	actor, _ := domain.NewOperatorSubject("SYN-ISS#SYN-APPROVER", []domain.OperatorGrant{write})
+	return application.ApprovePriceCardDraftCommand{Approver: actor}, nil
 }
 
 type approverDouble struct {
@@ -270,5 +272,25 @@ func TestThePublicationEndpointHandsTheRegistrationAnswerThrough(t *testing.T) {
 	pricinghttp.NewPublishPriceCardDraftEndpoint(publicationIntakeDouble{}, publisherDouble{}).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/x", nil))
 	if recorder.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET: %d", recorder.Code)
+	}
+}
+
+func TestApprovalDoesNotRevealDraftWithoutRead(t *testing.T) {
+	for _, c := range []struct {
+		faces []string
+		view  bool
+	}{
+		{[]string{"PRICE_CARD_APPROVAL"}, false},
+		{[]string{"PRICE_CARD_APPROVAL", "MASTER_DATA_AND_OPERATIONS_READ"}, true},
+	} {
+		intake, err := pricinghttp.NewOperatorRegistryIntake(grantedAuthenticator{grants: c.faces})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result := application.ApprovePriceCardDraftResult{Outcome: application.PriceCardDraftApproved, Draft: approvedDraftForAnswer(t), HasDraft: true}
+		status, answer := serve(t, pricinghttp.NewApprovePriceCardDraftEndpoint(intake, approverDouble{result: result}), progressRequest("/pricing-price-card-draft-approvals", "t", draftReference))
+		if status != http.StatusOK || answer.Outcome != "DRAFT_APPROVED" || (answer.Draft != nil) != c.view {
+			t.Fatalf("授予 %v，结果 %d %+v", c.faces, status, answer)
+		}
 	}
 }

@@ -58,6 +58,13 @@ func NewApprovePriceCardDraftEndpoint(intake PriceCardDraftApprovalIntake, appro
 			writeProblem(response, http.StatusInternalServerError, codeUnnamedOutcome)
 			return
 		}
+		// 独立批准权限不附带查阅。批准答复不能成为绕过草稿查阅权限的入口。
+		view, _ := domain.NewOperatorGrant("MASTER_DATA_AND_OPERATIONS_READ")
+		write, _ := domain.NewOperatorGrant("REGISTRY_CONFIGURATION_WRITE")
+		if !command.Approver.Holds(view) && !command.Approver.Holds(write) {
+			writeJSON(response, http.StatusOK, priceCardDraftProgressResponse{Outcome: result.Outcome.String()})
+			return
+		}
 		answer := priceCardDraftProgressResponse{Outcome: result.Outcome.String(), Overlaps: priceCardOverlapBodies(result.Overlaps)}
 		if draft, has := result.Draft, result.HasDraft; has {
 			row := priceCardDraftBodyOf(draft)
@@ -201,7 +208,7 @@ func (intake *OperatorRegistryIntake) IntakePriceCardDraftApproval(ctx context.C
 	if err != nil {
 		return application.ApprovePriceCardDraftCommand{}, fmt.Errorf("pricing http: approver: %w", err)
 	}
-	return application.ApprovePriceCardDraftCommand{Tenant: operator.Tenant, Plan: plan, Approver: approver}, nil
+	return application.ApprovePriceCardDraftCommand{AuthorizedAt: operator.AuthorizedAt, Tenant: operator.Tenant, Plan: plan, Approver: approver}, nil
 }
 
 // IntakePriceCardDraftPublication 是操作者渠道对发布的译法：先认证、后解载荷，租户取认证出的身份。

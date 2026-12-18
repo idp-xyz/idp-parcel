@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
 	ai "go.idp.xyz/idp-parcel/internal/accessidentity"
+	versions "go.idp.xyz/idp-parcel/internal/platform/ruleversion/postgres"
 )
 
 // 只返回审批相关的有效区间，包括未来起止和已安排撤销。资格计算不能只看操作者册当前一页。
@@ -34,7 +36,7 @@ func (registry *OperatorRegistry) LockApprovalChanges(ctx context.Context, tenan
 	if err != nil {
 		return time.Time{}, err
 	}
-	if _, err = q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('approval-policy:'||$1,0))`, tenant); err != nil {
+	if err = versions.LockChange(ctx, q, tenant); err != nil {
 		return time.Time{}, err
 	}
 	var at time.Time
