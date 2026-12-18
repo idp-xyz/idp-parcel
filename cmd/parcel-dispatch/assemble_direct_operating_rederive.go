@@ -44,7 +44,8 @@ func rederiveDirectOperatingOnBeat(db *bentopg.DB, outboxStore *outbox.Store, cl
 	if err != nil {
 		return directOperatingRederiveBeat{}, fmt.Errorf("parcel-dispatch: rederive requests: %w", err)
 	}
-	source, err := sapostgres.NewParcelDirectFacts(db)
+	// 与派生同一只读口：按发生项找包裹时要把集运单元展开成它那一刻装着的包裹，不装展开，单元本身会被当成一票去派生。
+	source, err := directoperating.ParcelFacts(db)
 	if err != nil {
 		return directOperatingRederiveBeat{}, fmt.Errorf("parcel-dispatch: rederive source: %w", err)
 	}
