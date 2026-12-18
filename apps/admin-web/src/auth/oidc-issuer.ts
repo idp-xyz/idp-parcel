@@ -29,5 +29,5 @@ export function tokenProxyPathOf(issuer: string): string {
 // 协议端点的部署路径与令牌中的发行方分开。换令牌仍经同源代理。
 export function endpointBaseOf(issuer: string, provider?: string): string {
   const base = issuer.replace(/\/$/, '');
-  return provider === 'hydra' ? base + '/oauth2' : base;
+  return provider === 'hydra' ? `${base}/oauth2` : base;
 }
