@@ -510,6 +510,11 @@ export interface OperatingComponentRecord {
   conversion?: OperatingComponentConversion;
   /** 只在从共享金额分来的那一项上有；amount 是分到这一件的份额。 */
   allocation?: OperatingComponentAllocation;
+  /** 下面四键是读口对着来源查回、给人认这一项用的：供应商参与方编码、费用项目码、计的段或报关批次。查不到的整键缺席。 */
+  supplier?: string;
+  feeItem?: string;
+  segment?: string;
+  declaration?: string;
 }
 
 /** 分摊留痕：sourceAmount 是来源金额（最小单位，原币）；weight / totalWeight 是十进制权重，按重带 unit、按收入时 unit 是币种。 */

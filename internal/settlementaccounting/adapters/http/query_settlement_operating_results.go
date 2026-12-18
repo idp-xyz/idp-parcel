@@ -26,7 +26,11 @@ type OperatingCatalogueReader interface {
 		query cataloguepage.Query,
 	) (cataloguepage.Result[ports.CostAllocationCatalogueRow], error)
 	OperatingBasisAdoption(ctx context.Context, tenant domain.TenantID) (ports.OperatingBasisAdoptionAnswer, error)
-	ListDirectOperatingDispositions(ctx context.Context, tenant domain.TenantID) ([]ports.DirectOperatingDispositionRecord, error)
+	ListDirectOperatingDispositions(
+		ctx context.Context,
+		tenant domain.TenantID,
+		filter ports.DirectOperatingDispositionFilter,
+	) ([]ports.DirectOperatingDispositionRecord, error)
 	PendingDirectOperatingRederive(ctx context.Context, tenant domain.TenantID) (ports.DirectOperatingRederiveStanding, bool, error)
 }
 
@@ -123,7 +127,12 @@ func serveOperatingResults(
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
 	}
-	dispositions, err := reader.ListDirectOperatingDispositions(request.Context(), tenant)
+	// 答不出的答案不分页，但与快照受同一组检索：按包裹筛、按口径筛、检索词都照样收窄，免得搜一票时整份答不出的照列。
+	dispositions, err := reader.ListDirectOperatingDispositions(request.Context(), tenant, ports.DirectOperatingDispositionFilter{
+		Scopes:  pageQuery.Filters["scope"],
+		Bases:   pageQuery.Filters["basis"],
+		Keyword: pageQuery.Keyword,
+	})
 	if err != nil {
 		writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
 		return
@@ -142,10 +151,14 @@ func serveOperatingResults(
 		components := make([]operatingComponentBody, 0, len(row.Components))
 		for _, component := range row.Components {
 			body := operatingComponentBody{
-				Source: component.Source,
-				Role:   component.Role,
-				Effect: component.Effect,
-				Amount: minorAmount(component.AmountMinor),
+				Source:      component.Source,
+				Role:        component.Role,
+				Effect:      component.Effect,
+				Amount:      minorAmount(component.AmountMinor),
+				Supplier:    component.Supplier,
+				FeeItem:     component.FeeItem,
+				Segment:     component.Segment,
+				Declaration: component.Declaration,
 			}
 			if conversion := component.Conversion; conversion != nil {
 				body.Conversion = &operatingConversionBody{
@@ -325,6 +338,11 @@ type operatingComponentBody struct {
 	Amount     string                   `json:"amount"`
 	Conversion *operatingConversionBody `json:"conversion,omitempty"`
 	Allocation *operatingAllocationBody `json:"allocation,omitempty"`
+	// 认这一项用的：供应商参与方、费用项目、计的段或报关批次。读口对着来源查回，查不到的整键缺席。
+	Supplier    string `json:"supplier,omitempty"`
+	FeeItem     string `json:"feeItem,omitempty"`
+	Segment     string `json:"segment,omitempty"`
+	Declaration string `json:"declaration,omitempty"`
 }
 
 // operatingAllocationBody 透出从共享金额分来的那一项：分摊结果与版本、来源金额（最小单位，原币）、规则版本与分法、这一件的

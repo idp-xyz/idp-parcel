@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ type stubOperatingCatalogue struct {
 
 	gotTenant string
 	gotLimit  int
+	gotFilter ports.DirectOperatingDispositionFilter
 }
 
 func (stub *stubOperatingCatalogue) ListOperatingResults(
@@ -51,8 +53,9 @@ func (stub *stubOperatingCatalogue) OperatingBasisAdoption(
 }
 
 func (stub *stubOperatingCatalogue) ListDirectOperatingDispositions(
-	context.Context, domain.TenantID,
+	_ context.Context, _ domain.TenantID, filter ports.DirectOperatingDispositionFilter,
 ) ([]ports.DirectOperatingDispositionRecord, error) {
+	stub.gotFilter = filter
 	return stub.dispositions, stub.err
 }
 
@@ -348,5 +351,63 @@ func TestOperatingResultsCarryAPendingRederive(t *testing.T) {
 	}
 	if _, has := raw["rederive"]; has {
 		t.Fatalf("没有重算请求不该带 rederive：%s", quiet.Body.String())
+	}
+}
+
+// 答不出的那一份不分页，但页面的检索同样收窄它：按包裹筛、按口径筛与检索词原样交给读口，不然搜一票时整份答不出的照列。
+func TestDispositionsAreNarrowedByTheSameQueryAsTheResults(t *testing.T) {
+	register := &stubOperatingCatalogue{}
+	response := serveGet(operatingEndpoint(register),
+		"/settlement-operating-results?registry=operating-result&scope=SYN-PARCEL-B&scope=SYN-PARCEL-A&basis=CONFIRMED&q=SYN-PARCEL")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
+	}
+	got := register.gotFilter
+	if strings.Join(got.Scopes, ",") != "SYN-PARCEL-A,SYN-PARCEL-B" || strings.Join(got.Bases, ",") != "CONFIRMED" || got.Keyword != "SYN-PARCEL" {
+		t.Fatalf("答不出那一份收到的检索走样：%+v", got)
+	}
+
+	register = &stubOperatingCatalogue{}
+	serveGet(operatingEndpoint(register), "/settlement-operating-results?registry=operating-result")
+	if len(register.gotFilter.Scopes) != 0 || len(register.gotFilter.Bases) != 0 || register.gotFilter.Keyword != "" {
+		t.Fatalf("没有检索时不该收窄：%+v", register.gotFilter)
+	}
+}
+
+// 组成项上认它用的几格照读口转写；读口没查到的整键缺席，页面据此退回只显来源标识。
+func TestOperatingComponentsCarryWhatTheyAreFor(t *testing.T) {
+	register := &stubOperatingCatalogue{results: []ports.OperatingResultCatalogueRow{{
+		Scope: "SYN-SCOPE-01", Period: "2026-07", Basis: "ESTIMATED", Currency: "SYN-CUR-01", MarginMinor: 100,
+		Version: "V1", AsOf: catalogueBaseAt, RecordedAt: catalogueBaseAt,
+		Components: []ports.OperatingComponentEntry{
+			{Source: "SYN-CHARGE-01", Role: "CUSTOMER_ESTIMATE", Effect: "INCREASES", AmountMinor: 300, FeeItem: "SYN-FEE-ITEM-FREIGHT"},
+			{Source: "SYN-COST-01", Role: "SUPPLIER_EXPECTED_COST", Effect: "DECREASES", AmountMinor: 150,
+				Supplier: "SYN-PARTY-CARRIER", FeeItem: "SYN-FEE-ITEM-TRUNK-COST", Segment: "SYN-SEG-01"},
+			{Source: "SYN-COST-02", Role: "SUPPLIER_EXPECTED_COST", Effect: "DECREASES", AmountMinor: 50,
+				Supplier: "SYN-PARTY-BROKER", Declaration: "SYN-DU-01"},
+		},
+	}}}
+	response := serveGet(operatingEndpoint(register), "/settlement-operating-results?registry=operating-result")
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Results []struct {
+			Components []map[string]any `json:"components"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	components := body.Results[0].Components
+	if components[0]["feeItem"] != "SYN-FEE-ITEM-FREIGHT" || components[0]["supplier"] != nil || components[0]["segment"] != nil {
+		t.Fatalf("客户费用一项走样：%v", components[0])
+	}
+	if components[1]["supplier"] != "SYN-PARTY-CARRIER" || components[1]["feeItem"] != "SYN-FEE-ITEM-TRUNK-COST" ||
+		components[1]["segment"] != "SYN-SEG-01" || components[1]["declaration"] != nil {
+		t.Fatalf("运输成本一项走样：%v", components[1])
+	}
+	if components[2]["declaration"] != "SYN-DU-01" || components[2]["feeItem"] != nil {
+		t.Fatalf("报关成本一项走样：%v", components[2])
 	}
 }

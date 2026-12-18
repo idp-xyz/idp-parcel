@@ -474,6 +474,12 @@ type OperatingComponentEntry struct {
 	Conversion *domain.ComponentConversion
 	// Allocation 只在从共享金额分来的那一项上有：分摊结果、来源金额、分法与这一件的权重。
 	Allocation *domain.ComponentAllocation
+	// 下面四格是读口对着来源查回来的、给人认这一项用的：哪家供应商、哪个费用项目、计的是哪一段或哪个报关批次。快照上只存来源
+	// 标识，这几格不进快照、也不参与毛利；来源查不到的那一格是空串，页面照旧只显来源标识。
+	Supplier    string
+	FeeItem     string
+	Segment     string
+	Declaration string
 }
 
 // OperatingResultCatalogueRow 是经营结果快照册上列的一行：口径三件（分析范围、账期、
@@ -550,5 +556,5 @@ type OperatingCatalogueRead interface {
 
 	// ListDirectOperatingDispositions 交这户答不出毛利的当前答案，不跟快照册翻页：
 	// 判不出、成本不全、待判断与「还没有结果」不是同一句话。
-	ListDirectOperatingDispositions(ctx context.Context, tenant domain.TenantID) ([]DirectOperatingDispositionRecord, error)
+	ListDirectOperatingDispositions(ctx context.Context, tenant domain.TenantID, filter DirectOperatingDispositionFilter) ([]DirectOperatingDispositionRecord, error)
 }

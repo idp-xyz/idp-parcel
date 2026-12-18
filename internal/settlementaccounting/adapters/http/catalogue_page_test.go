@@ -144,7 +144,7 @@ func (stub *pagingCatalogues) OperatingBasisAdoption(context.Context, domain.Ten
 	return ports.OperatingBasisAdoptionAnswer{Configured: true, Estimated: true, Confirmed: true}, nil
 }
 
-func (stub *pagingCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID) ([]ports.DirectOperatingDispositionRecord, error) {
+func (stub *pagingCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID, ports.DirectOperatingDispositionFilter) ([]ports.DirectOperatingDispositionRecord, error) {
 	return []ports.DirectOperatingDispositionRecord{}, nil
 }
 

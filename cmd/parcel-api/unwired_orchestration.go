@@ -2666,6 +2666,7 @@ func (unwiredSettlementOperatingResults) OperatingBasisAdoption(
 func (unwiredSettlementOperatingResults) ListDirectOperatingDispositions(
 	context.Context,
 	settlementdomain.TenantID,
+	settlementports.DirectOperatingDispositionFilter,
 ) ([]settlementports.DirectOperatingDispositionRecord, error) {
 	return nil, errOrchestrationNotWired
 }

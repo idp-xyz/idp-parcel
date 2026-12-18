@@ -133,6 +133,8 @@ var OperatingResultPages = cataloguepage.MustCatalogue(cataloguepage.Spec{
 	Identity:    []cataloguepage.ValueKind{cataloguepage.Text, cataloguepage.Text, cataloguepage.Text},
 	Filters: []cataloguepage.FilterDimension{
 		{Name: "basis", Vocabulary: cataloguepage.Words[domain.OperatingBasis]()},
+		// 按包裹筛，不设词表：经营核算页把运单号、客户包裹号经照号认包裹的读口认成几件包裹，再按这几件筛。
+		{Name: "scope"},
 	},
 	Selectors: []string{"registry"},
 })

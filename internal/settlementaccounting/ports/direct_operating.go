@@ -211,6 +211,14 @@ type SegmentGap struct {
 	Declaration string
 }
 
+// DirectOperatingDispositionFilter 是答不出那一份照快照的检索收窄：按包裹（维内为或）、按口径、检索词逐字包含于包裹标识
+// （不分大小写）。各格空即不收窄。
+type DirectOperatingDispositionFilter struct {
+	Scopes  []string
+	Bases   []string
+	Keyword string
+}
+
 // DirectOperatingDispositionRecord 是一件包裹在某个已采用口径下答不出毛利的当前答案。
 // 它不是经营结果快照：读口靠它把「判不出 / 成本不全 / 待判断」和「还没有结果」分开。Segments 只在缺的是某几段时才有。
 type DirectOperatingDispositionRecord struct {

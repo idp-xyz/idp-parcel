@@ -43,7 +43,7 @@ var _ ports.OperatingCatalogueRead = (*OperatingCatalogue)(nil)
 var operatingResultPages = ports.OperatingResultPages.MustBind(cataloguepage.Columns{
 	Sorts:    map[string]string{"scope": "scope_ref", "recordedAt": "recorded_at"},
 	Identity: []string{"scope_ref", "period_ref", "basis"},
-	Filters:  map[string]string{"basis": "basis"},
+	Filters:  map[string]string{"basis": "basis", "scope": "scope_ref"},
 	Keyword:  []string{"scope_ref", "period_ref", "version"},
 })
 
@@ -122,6 +122,10 @@ func (catalogue *OperatingCatalogue) ListOperatingResults(
 	if err := rows.Err(); err != nil {
 		return fail(err)
 	}
+	rows.Close()
+	if err := labelComponents(ctx, querier, tenant, entries); err != nil {
+		return fail(err)
+	}
 	page, err := cataloguepage.Finish(query, entries, limit, total,
 		func(row ports.OperatingResultCatalogueRow, sortField string) cataloguepage.Position {
 			position := cataloguepage.Position{Value: row.Scope, Identity: []string{row.Scope, row.Period, row.Basis}}
@@ -134,6 +138,98 @@ func (catalogue *OperatingCatalogue) ListOperatingResults(
 		return fail(err)
 	}
 	return page, nil
+}
+
+// componentLabelSQL 对着组成项的来源查回认它用的几格。来源是客户费用、供应商预期成本、人工登记的成本、审核应付或贷项的标识
+// （写侧组成项取的就是这几种，parcel_direct_facts.go 的各条取数语句）；应付与贷项经它所依的那一版预期成本或人工登记的成本
+// 认供应商与费用项目。预期成本计的是实际履约的运输发生项时，发生项的范围就是段；计的是报关发生项时，范围是报关批次。
+// 预期成本上没记供应商的旧版取发生项上的承运方。$2 是这一页各组成项的来源，查不到的不出行。
+const componentLabelSQL = `
+WITH wanted AS (SELECT DISTINCT unnest($2::text[]) AS source),
+keyed AS (
+    SELECT wanted.source, wanted.source AS cost_key
+      FROM wanted
+    UNION ALL
+    SELECT wanted.source, payable.expected_version
+      FROM wanted
+      JOIN settlement_accounting.audited_payable AS payable
+        ON payable.tenant_id = $1 AND payable.payable_id = wanted.source
+    UNION ALL
+    SELECT wanted.source, payable.expected_version
+      FROM wanted
+      JOIN settlement_accounting.supplier_credit_note AS note
+        ON note.tenant_id = $1 AND note.note_id || '@' || note.note_version = wanted.source
+      JOIN settlement_accounting.audited_payable AS payable
+        ON payable.tenant_id = note.tenant_id AND payable.payable_id = note.payable_id
+),
+labelled AS (
+    SELECT keyed.source,
+           COALESCE(cost.supplier_party_ref, transport.provider_ref, customs.provider_ref, '') AS supplier,
+           cost.fee_item,
+           COALESCE(transport.scope_ref, '') AS segment,
+           COALESCE(customs.scope_ref, '') AS declaration
+      FROM keyed
+      JOIN settlement_accounting.supplier_expected_cost AS cost
+        ON cost.tenant_id = $1 AND cost.version = keyed.cost_key
+      LEFT JOIN transport_fulfillment.transport_charge_occurrence AS transport
+        ON transport.tenant_id = cost.tenant_id AND transport.occurrence_ref = cost.occurrence_id
+       AND transport.validity_version = cost.occurrence_version AND transport.reason = 'ACTUAL_FULFILLMENT'
+      LEFT JOIN customs_compliance.customs_charge_occurrence AS customs
+        ON customs.tenant_id = cost.tenant_id AND customs.occurrence_ref = cost.occurrence_id
+       AND customs.validity_version = cost.occurrence_version
+    UNION ALL
+    SELECT keyed.source, adjustment.supplier_ref, adjustment.fee_item, '', COALESCE(adjustment.declaration_ref, '')
+      FROM keyed
+      JOIN settlement_accounting.supplier_cost_adjustment AS adjustment
+        ON adjustment.tenant_id = $1 AND adjustment.version = keyed.cost_key
+    UNION ALL
+    SELECT wanted.source, '', charge.fee_item, '', ''
+      FROM wanted
+      JOIN settlement_accounting.customer_charge AS charge
+        ON charge.tenant_id = $1 AND charge.charge_id = wanted.source
+)
+SELECT DISTINCT ON (source) source, supplier, fee_item, segment, declaration
+  FROM labelled
+ ORDER BY source`
+
+type componentLabel struct{ supplier, feeItem, segment, declaration string }
+
+// labelComponents 给这一页各组成项填上认它用的几格，一页一句。
+func labelComponents(ctx context.Context, querier directAmountQuery, tenant domain.TenantID, entries []ports.OperatingResultCatalogueRow) error {
+	sources := []string{}
+	for _, row := range entries {
+		for _, component := range row.Components {
+			sources = append(sources, component.Source)
+		}
+	}
+	if len(sources) == 0 {
+		return nil
+	}
+	rows, err := querier.Query(ctx, componentLabelSQL, tenant.String(), sources)
+	if err != nil {
+		return fmt.Errorf("component labels: %w", err)
+	}
+	defer rows.Close()
+	labels := map[string]componentLabel{}
+	for rows.Next() {
+		var source string
+		var label componentLabel
+		if err := rows.Scan(&source, &label.supplier, &label.feeItem, &label.segment, &label.declaration); err != nil {
+			return fmt.Errorf("component labels: %w", err)
+		}
+		labels[source] = label
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("component labels: %w", err)
+	}
+	for rowIndex := range entries {
+		for componentIndex := range entries[rowIndex].Components {
+			component := &entries[rowIndex].Components[componentIndex]
+			label := labels[component.Source]
+			component.Supplier, component.FeeItem, component.Segment, component.Declaration = label.supplier, label.feeItem, label.segment, label.declaration
+		}
+	}
+	return nil
 }
 
 // costAllocationPages 把成本分摊册的声明落到列上。
@@ -255,17 +351,22 @@ func (catalogue *OperatingCatalogue) OperatingBasisAdoption(
 func (catalogue *OperatingCatalogue) ListDirectOperatingDispositions(
 	ctx context.Context,
 	tenant domain.TenantID,
+	filter ports.DirectOperatingDispositionFilter,
 ) ([]ports.DirectOperatingDispositionRecord, error) {
 	querier, err := catalogue.db.ReadExecutor(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list direct operating dispositions: %w", err)
 	}
+	// 检索词用 strpos 比字面包含，与快照那边 ILIKE 的字面包含同义，又不用转义通配符。
 	rows, err := querier.Query(ctx,
 		`SELECT scope_ref, basis, disposition, reason, segments, recorded_at
 		   FROM settlement_accounting.direct_operating_disposition
 		  WHERE tenant_id = $1
+		    AND (cardinality($2::text[]) = 0 OR scope_ref = ANY($2))
+		    AND (cardinality($3::text[]) = 0 OR basis = ANY($3))
+		    AND ($4 = '' OR strpos(lower(scope_ref), lower($4)) > 0)
 		  ORDER BY scope_ref, basis`,
-		tenant.String(),
+		tenant.String(), nonNilStrings(filter.Scopes), nonNilStrings(filter.Bases), filter.Keyword,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("list direct operating dispositions: %w", err)
@@ -288,4 +389,12 @@ func (catalogue *OperatingCatalogue) ListDirectOperatingDispositions(
 		return nil, fmt.Errorf("list direct operating dispositions: %w", err)
 	}
 	return records, nil
+}
+
+// nonNilStrings 让空筛选落成空数组而不是 NULL：cardinality(NULL) 是 NULL，整条条件就不成立了。
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
 }

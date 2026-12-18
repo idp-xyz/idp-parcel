@@ -153,7 +153,7 @@ func (stub unreachableCatalogues) OperatingBasisAdoption(context.Context, domain
 	return ports.OperatingBasisAdoptionAnswer{}, nil
 }
 
-func (stub unreachableCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID) ([]ports.DirectOperatingDispositionRecord, error) {
+func (stub unreachableCatalogues) ListDirectOperatingDispositions(context.Context, domain.TenantID, ports.DirectOperatingDispositionFilter) ([]ports.DirectOperatingDispositionRecord, error) {
 	stub.refuse("direct operating disposition")
 	return nil, nil
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
@@ -13,29 +13,40 @@ import {
   listSettlementOperatingResults,
   registryConditions,
   type CostAllocationRecord,
+  type DirectOperatingDispositionRecord,
+  type OperatingResultRecord,
   type RegistryConditions,
 } from './api';
 import {
   allocationText,
   classifyOperatingMetrics,
+  componentFacts,
   conversionText,
-  dispositionPointsToStalls,
-  dispositionText,
+  dispositionClauses,
+  operatingLineGroups,
   operatingMetricsRowKey,
   operatingMetricsSummary,
   operatingResultTotalNoun,
+  operatingSearchConditions,
+  operatingSearchNote,
   rederiveBannerText,
-  type OperatingMetricsRow,
+  type OperatingBasisLine,
+  type OperatingParcelRow,
 } from './operating-metrics';
 import { formatMoney, technicalRows } from './ops-ui';
-import { settlementStallsHash } from './charge-stalls';
+import { useParcelNumbers } from '../shipment-request/use-parcel-numbers';
+import type { ParcelNumberCell } from '../shipment-request/parcel-numbers';
+import { shipmentDetailHash } from '../channel-selection/channel-selection-decisions';
 import { useRefdataNames } from '../use-refdata-names';
+import { useParcelSearch } from '../shipment-request/use-parcel-search';
+import { usePartyNames, type PartyNames } from './party-names';
 
 // 经营核算页（主责上下文 settlement-accounting，UC-SA-006 按口径、版本、币种与截至时点派生经营毛利）。两签都接
 // GET /settlement-operating-results 按 registry 分派。成本分摊在本页而不在费用页：分摊只改变经营归因、不转移原债权债务责任。
 //
-// 两本册已迁到 ADR-0144，各按游标翻页（模板的翻页条）。检索框下推成 `q`，两签检索的列读口都覆盖，页内不再筛；读口另有的
-// 可排维（落库时刻）与经营结果的 basis 一维，页面今天没有对应的表头排序与筛选条，不为此新加控件。条数只数这一页，字面写「本页」。
+// 两本册已迁到 ADR-0144，各按游标翻页（模板的翻页条）。检索都在读口做、页内不再筛：经营结果签的检索词先经照号认包裹认成包裹，按
+// 包裹一维筛，认不到才下推成 `q`；成本分摊签直接下推成 `q`。读口另有的可排维（落库时刻）与经营结果的 basis 一维，页面今天没有
+// 对应的表头排序与筛选条，不为此新加控件。条数只数这一页，字面写「本页」。
 const info = moduleInfoById['operating-metrics'];
 
 // 组成项逐项呈现而不按角色合计成四栏：求和这一层放在页面就成了第二处定义，而「审核应付与贷项按各自借贷方向分别计入
@@ -43,115 +54,209 @@ const info = moduleInfoById['operating-metrics'];
 // 不占的缝里）。
 
 // —— 经营结果签 ——
+//
+// 一票一行，已确认与预估在同一行里对着看：同一件包裹拆成两行时，答不出的原因要读两遍，赚了多少也要上下找。包裹先显运单号（照号
+// 认包裹的读口取回，点开是运单详情），包裹号小字跟着；读不到运单号的只显包裹号。答不出的原因里点名的段号、报关批次就是去处。
 
-function resultTechnicalRows(row: OperatingMetricsRow) {
-  if (row.kind === 'disposition') {
-    return technicalRows([
-      { label: '分析范围', value: row.record.scope },
-      { label: '答案', value: labelFor(row.record.disposition) },
-      { label: '原因', value: row.record.reason },
-      { label: '登记时间', value: formatInstant(row.record.recordedAt) },
-    ]);
+function lineTechnicalRows(line: OperatingBasisLine) {
+  const basis = labelFor(line.record.basis);
+  if (line.kind === 'disposition') {
+    return [
+      { label: `${labelFor(line.record.basis)} · 答案`, value: labelFor(line.record.disposition) },
+      { label: `${labelFor(line.record.basis)} · 原因`, value: line.record.reason },
+      { label: `${labelFor(line.record.basis)} · 登记时间`, value: formatInstant(line.record.recordedAt) },
+    ];
   }
-  return technicalRows([
-    { label: '分析范围', value: row.record.scope },
-    { label: '账期', value: row.record.period },
-    { label: '计算版本', value: row.record.version },
-    { label: '纠错自', value: row.record.corrects },
-    { label: '登记时间', value: formatInstant(row.record.recordedAt) },
-  ]);
+  return [
+    { label: `${labelFor(line.record.basis)} · 账期`, value: line.record.period },
+    { label: `${labelFor(line.record.basis)} · 计算版本`, value: line.record.version },
+    { label: `${labelFor(line.record.basis)} · 纠错自`, value: line.record.corrects },
+    { label: `${labelFor(line.record.basis)} · 登记时间`, value: formatInstant(line.record.recordedAt) },
+    // 组成项的来源标识只在这里：正文已按供应商、段与费用项目说清是哪一笔，标识留给对账与排查。
+    ...line.record.components.map((component) => ({
+      label: `${basis} · ${labelFor(component.role)}`,
+      value: component.source,
+    })),
+  ];
 }
 
-const operatingResultColumns: ListColumn<OperatingMetricsRow>[] = [
-  {
-    id: 'scope',
-    header: '分析范围',
-    className: 'font-mono type-body leading-4 text-idpxyz-textBright',
-    render: (row) => row.record.scope,
-  },
-  {
-    id: 'period',
-    header: '账期',
-    className: 'font-mono type-body leading-4',
-    render: (row) => (row.kind === 'result' ? row.record.period : '—'),
-  },
-  {
-    id: 'basis',
-    header: '口径',
-    align: 'center',
-    // 封闭三格。索赔调整后口径必须声明所依附的基础口径，属编排层组合，不是第四格。
-    render: (row) => <StatusPill code={row.record.basis} />,
-  },
-  {
-    id: 'margin',
-    header: '毛利',
-    align: 'right',
-    className: 'font-mono type-body leading-4 tabular-nums',
-    // 快照带符号照实呈现，负值即经营损失。答不出毛利的那一行不写数字：判不出、成本不全、待判断都不是把缺的一侧当零。
-    render: (row) =>
-      row.kind === 'result' ? (
-        <span className={row.record.margin.startsWith('-') ? 'text-[color:var(--ds-status-danger-fg)]' : 'text-idpxyz-textBright'}>
-          {formatMoney(row.record.margin, row.record.currency)}
-        </span>
-      ) : (
-        <StatusPill code={row.record.disposition} />
-      ),
-  },
-  {
-    id: 'components',
-    header: '组成',
-    // 角色照册转写，不是页面判出来的。答不出毛利的行没有组成项，也不留成空白。
-    render: (row) =>
-      row.kind === 'result' && row.record.components.length > 0 ? (
-        <div className="min-w-64 type-body leading-4">
-          {row.record.components.map((component) => (
-            <p key={`${component.role}:${component.source}:${component.effect}:${component.amount}`} className="whitespace-nowrap">
+function resultTechnicalRows(row: OperatingParcelRow) {
+  return technicalRows([{ label: '分析范围', value: row.scope }, ...row.lines.flatMap(lineTechnicalRows)]);
+}
+
+function ComponentList({ record, partyName }: { record: OperatingResultRecord; partyName: PartyNames['party'] }) {
+  // 角色照册转写，不是页面判出来的。每一项说是谁的、哪一段、什么费用；来源标识收在技术详情里。
+  if (record.components.length === 0) return <span className="text-idpxyz-textMuted">无组成项</span>;
+  return (
+    <>
+      {record.components.map((component) => {
+        const facts = componentFacts(component, partyName);
+        return (
+          <div key={`${component.role}:${component.source}:${component.effect}:${component.amount}`}>
+            <p>
               {labelFor(component.role)}
-              <span className="text-idpxyz-textMuted">（{labelFor(component.effect)}）</span> {formatMoney(component.amount, '', row.record.currency)}
+              <span className="text-idpxyz-textMuted">（{labelFor(component.effect)}）</span> {formatMoney(component.amount, '', record.currency)}
               {component.allocation ? <span className="ml-1 text-idpxyz-textMuted">{allocationText(component.allocation)}</span> : null}
               {component.conversion ? <span className="ml-1 text-idpxyz-textMuted">= {conversionText(component.conversion)}</span> : null}
-              <span className="ml-1 font-mono type-caption text-idpxyz-textMuted">{component.source}</span>
             </p>
+            {facts.supplier || facts.place || facts.feeItem ? (
+              <p className="type-caption text-idpxyz-textMuted">
+                {[
+                  facts.supplier ? <span key="supplier">{facts.supplier}</span> : null,
+                  facts.place ? (
+                    <span key="place">
+                      {facts.place.lead}{' '}
+                      <a href={facts.place.href} className="font-mono text-idpxyz-accent hover:underline">
+                        {facts.place.label}
+                      </a>
+                    </span>
+                  ) : null,
+                  facts.feeItem ? <span key="fee">费用项目 {facts.feeItem}</span> : null,
+                ]
+                  .filter((part) => part !== null)
+                  .flatMap((part, index) => (index === 0 ? [part] : [<Fragment key={`sep:${index}`}>，</Fragment>, part]))}
+              </p>
+            ) : null}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function DispositionReason({ record }: { record: DirectOperatingDispositionRecord }) {
+  return (
+    <>
+      {dispositionClauses(record).map((clause, index) => (
+        <p key={index}>
+          {clause.lead}
+          {clause.refs.map((ref, refIndex) => (
+            <Fragment key={`${ref.label}:${refIndex}`}>
+              {refIndex > 0 ? '、' : null}
+              {ref.href ? (
+                <a href={ref.href} className="font-mono text-idpxyz-accent hover:underline">
+                  {ref.label}
+                </a>
+              ) : (
+                <span className="font-mono">{ref.label}</span>
+              )}
+            </Fragment>
           ))}
-        </div>
-      ) : row.kind === 'result' ? (
-        <span className="text-idpxyz-textMuted">无组成项</span>
-      ) : (
-        <span className="text-idpxyz-textMuted">
-          {dispositionText(row.record)}
-          {dispositionPointsToStalls(row.record) ? (
-            <a href={settlementStallsHash} className="ml-1 whitespace-nowrap text-idpxyz-accent hover:underline">
-              去结算参数 › 待处理
+          {clause.rest}
+          {clause.link ? (
+            <a href={clause.link.href} className="ml-1 whitespace-nowrap text-idpxyz-accent hover:underline">
+              {clause.link.label}
             </a>
           ) : null}
-        </span>
-      ),
-  },
-  {
-    id: 'as-of',
-    header: '截至',
-    className: 'whitespace-nowrap font-mono type-body leading-4',
-    render: (row) => (row.kind === 'result' ? formatInstant(row.record.asOf) : formatInstant(row.record.recordedAt)),
-  },
-  {
-    id: 'technical',
-    header: '',
-    className: 'align-top',
-    render: (row) => <TechnicalDetails rows={resultTechnicalRows(row)} className="max-w-md open:min-w-[18rem]" />,
-  },
-];
+        </p>
+      ))}
+    </>
+  );
+}
+
+/**
+ * 一行里各口径的那几条：口径、毛利或答案、组成或原因（带截至时点），三格成一张小表。前两格定宽，各行的小表各算各的宽度时，
+ * 金额与原因在上下几行里也落在同一条竖线上。
+ */
+function BasisLines({ row, partyName }: { row: OperatingParcelRow; partyName: PartyNames['party'] }) {
+  return (
+    <div className="grid grid-cols-[4.5rem_6.5rem_minmax(18rem,1fr)] items-start gap-x-3 gap-y-2.5 type-body leading-5">
+      {operatingLineGroups(row).map((group) =>
+        group.kind === 'result' ? (
+          <Fragment key={`result:${group.basis}`}>
+            <StatusPill code={group.basis} />
+            {/* 快照带符号照实呈现，负值即经营损失，不另设「损失」栏。 */}
+            <span
+              className={`text-right font-mono tabular-nums ${group.record.margin.startsWith('-') ? 'text-[color:var(--ds-status-danger-fg)]' : 'text-idpxyz-textBright'}`}
+            >
+              {formatMoney(group.record.margin, group.record.currency)}
+            </span>
+            <div className="min-w-0">
+              <ComponentList record={group.record} partyName={partyName} />
+              <p className="type-caption text-idpxyz-textMuted">截至 {formatInstant(group.record.asOf)}</p>
+            </div>
+          </Fragment>
+        ) : (
+          <Fragment key={`disposition:${group.bases.join('+')}`}>
+            <span className="flex flex-col items-start gap-1">
+              {group.bases.map((basis) => (
+                <StatusPill key={basis} code={basis} />
+              ))}
+            </span>
+            {/* 答不出毛利的那一条不写数字：判不出、成本不全、待判断都不是把缺的一侧当零。 */}
+            <span className="flex justify-end">
+              <StatusPill code={group.record.disposition} />
+            </span>
+            <div className="min-w-0 text-idpxyz-text">
+              <DispositionReason record={group.record} />
+              <p className="type-caption text-idpxyz-textMuted">登记于 {formatInstant(group.record.recordedAt)}</p>
+            </div>
+          </Fragment>
+        ),
+      )}
+    </div>
+  );
+}
+
+function operatingResultColumns(
+  numberOf: (parcel: string) => ParcelNumberCell,
+  partyName: PartyNames['party'],
+): ListColumn<OperatingParcelRow>[] {
+  return [
+    {
+      id: 'parcel',
+      header: '包裹',
+      className: 'align-top',
+      render: (row) => {
+        const cell = numberOf(row.scope);
+        return (
+          <div className="min-w-44 leading-5">
+            {cell.documentNumber && cell.shipmentRequestId ? (
+              <a href={shipmentDetailHash(cell.shipmentRequestId)} className="type-body text-idpxyz-accent hover:underline">
+                {cell.documentNumber}
+              </a>
+            ) : null}
+            <p className="font-mono type-caption text-idpxyz-textMuted">
+              {row.scope}
+              {cell.cancelled ? '（已取消）' : ''}
+            </p>
+            {cell.note ? <p className="type-caption text-idpxyz-textMuted">{cell.note}</p> : null}
+          </div>
+        );
+      },
+    },
+    {
+      id: 'lines',
+      header: '毛利（已确认 / 预估）',
+      className: 'align-top',
+      render: (row) => <BasisLines row={row} partyName={partyName} />,
+    },
+    {
+      id: 'technical',
+      header: '',
+      className: 'align-top',
+      render: (row) => <TechnicalDetails rows={resultTechnicalRows(row)} className="max-w-md open:min-w-[18rem]" />,
+    },
+  ];
+}
 
 const loadOperatingResults = (conditions: RegistryConditions<'operating-result'>, after: string | null) =>
   listSettlementOperatingResults(conditions, after);
 
 function OperatingResultsTable() {
   const [search, setSearch] = useState('');
-  const conditions = registryConditions('operating-result', { q: useSettledKeyword(search) });
+  // 人手里拿的是运单号或客户包裹号：先认成包裹再按包裹筛，认不到的退回字面检索。
+  const found = useParcelSearch(useSettledKeyword(search));
+  const conditions = registryConditions('operating-result', operatingSearchConditions(found));
   const { answer, pagination, retry } = useCatalogueCursor(conditions, loadOperatingResults);
   const classified = answer?.kind === 'outcome' ? classifyOperatingMetrics(answer.body) : null;
   const rows = classified?.kind === 'listed' ? classified.rows : [];
   const unconfigured = classified?.kind === 'unconfigured';
   const rederiving = answer?.kind === 'outcome' ? rederiveBannerText(answer.body.rederive) : null;
+  const numberOf = useParcelNumbers(rows.map((row) => row.scope));
+  const names = usePartyNames();
+  const columns = useMemo(() => operatingResultColumns(numberOf, names.party), [numberOf, names.party]);
+  const searchNote = operatingSearchNote(found);
 
   return (
     <>
@@ -160,15 +265,17 @@ function OperatingResultsTable() {
           {rederiving}
         </p>
       ) : null}
-      <ListPageTemplate<OperatingMetricsRow>
+      <ListPageTemplate<OperatingParcelRow>
         title="经营结果"
-        description="按包裹的直接毛利：客户费用减去指到这一票的各段供应商成本，不含自营的收寄、分拣等作业成本；答不出的写明原因，不写成一条毛利"
-        search={{ value: search, onChange: setSearch, placeholder: '搜分析范围、账期、计算版本' }}
-        filterSummary={classified?.kind === 'listed' ? operatingMetricsSummary(rows) : undefined}
-        columns={operatingResultColumns}
+        description="按包裹的直接毛利：客户费用减去指到这一票的各段供应商成本，不含自营的收寄、分拣等作业成本。一票一行，已确认与预估对着看；算不出的写明缺什么，点段号或报关批次去补"
+        search={{ value: search, onChange: setSearch, placeholder: '搜运单号、客户包裹号或包裹号' }}
+        filterSummary={
+          classified?.kind === 'listed' ? [searchNote, operatingMetricsSummary(rows)].filter(Boolean).join('；') : undefined
+        }
+        columns={columns}
         rows={rows}
         rowKey={operatingMetricsRowKey}
-        emptyRowsNote="没有匹配的快照"
+        emptyRowsNote="没有匹配的包裹"
         pagination={pagination && { ...pagination, totalNoun: operatingResultTotalNoun }}
         viewState={
           unconfigured
