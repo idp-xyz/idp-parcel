@@ -626,6 +626,7 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
   // 资金核到的目标种类：PAYABLE 是供应商审核应付这一本，不是收付方向。
   'funds-target': { PAYABLE: muted('供应商审核应付') },
   // 基础数据目录里的封闭词（ADR-0335）：大洲与计量单位类别。COUNT、VOLUME 这类通用词只在这两本册里取这个意思，不进总表。
+  'country-standing': { NOT_CONFIGURED: muted('未启用'), PENDING_ENABLE: info('待启用'), PENDING_DISABLE: info('待停用') },
   'refdata-region': {
     ASIA: muted('亚洲'),
     EUROPE: muted('欧洲'),

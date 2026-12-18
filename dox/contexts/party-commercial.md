@@ -156,7 +156,7 @@
 - 计价目的的解析按绑定判：方案确认不了是解析未决，已退役也是，都不用默认价。
 - 结算方式按责任法人、相对方、合同版本、费用范围、币种、有效期间六维唯一解析。同一范围同时命中预付与账期是冲突。相对方指业务参与方，不是货主客户账户。
 - 信用政策按责任法人、等级、费用类型成版本；比例额度必须声明基数。
-- 启用范围登记册只追加，修订连续，生效时点不早于前一修订；码只能取自产品内置目录，ISO 已撤销的币种不能新启用、能停用。没登记过的码是未配置，不折成启用或停用。启用范围管住新登记：下列登记里出现的国家 / 地区与币种，登记那一刻必须是本租户启用着的，未配置与已停用同样不收——参与方身份的注册国家 / 地区，法人资料与参与方资料上各地址的国家、监管登记号点名的发号国家、收款账户的币种和注册资本的币种，新登一类注册号类型的国家，结算政策的币种（录入载体与发布各判一次）；别的上下文的登记来问同一道门：`network-routing` 服务区域覆盖的国家，`parcel-pricing` 价卡的币种与金额参考序列的币种，`settlement-accounting` 结算账户、供应商应付账户与越权升级上限的币种，`warehouse-fulfillment` 仓的地址国家与商品申报资料上的原产国、申报币种（头一次登记与换取值时），`collection-remittance` 新开分户账的币种。判的是登记那一刻，不是被登记对象的生效时点。只拦将要落册的新登记与新修订：重放、读回与已在册的行不经它，在册的注册号类型照常收更正与停用。
+- 启用范围登记册只追加，修订连续，生效时点不早于前一修订；码只能取自产品内置目录，ISO 已撤销的币种不能新启用、能停用。立即生效取服务端登记时刻，也可显式指定生效时刻，两种方式互斥。没登记过的码是未配置，不折成启用或停用。启用范围管住新登记：下列登记里出现的国家 / 地区与币种，登记那一刻必须是本租户启用着的，未配置与已停用同样不收——参与方身份的注册国家 / 地区，法人资料与参与方资料上各地址的国家、监管登记号点名的发号国家、收款账户的币种和注册资本的币种，新登一类注册号类型的国家，结算政策的币种（录入载体与发布各判一次）；别的上下文的登记来问同一道门：`network-routing` 服务区域覆盖的国家，`parcel-pricing` 价卡的币种与金额参考序列的币种，`settlement-accounting` 结算账户、供应商应付账户与越权升级上限的币种，`warehouse-fulfillment` 仓的地址国家与商品申报资料上的原产国、申报币种（头一次登记与换取值时），`collection-remittance` 新开分户账的币种。判的是登记那一刻，不是被登记对象的生效时点。只拦将要落册的新登记与新修订：重放、读回与已在册的行不经它，在册的注册号类型照常收更正与停用。
 
 ## 生命周期
 
@@ -178,7 +178,7 @@
 | 关系登记与结束 | `/commercial-party-relationship-registrations` `/commercial-party-relationship-expirations` `/commercial-party-relationship-revocations` `/commercial-party-relationship-supersessions` |
 | 身份与关系读口 | `/commercial-business-parties`（及 `/{partyId}/revisions` `/{partyId}/profile-revisions`） `/commercial-group-legal-entities`（及 `/{legalEntityId}/revisions` `/profile-revisions` `/profile-resolution`） `/commercial-customer-accounts` `/commercial-resolution-keys` `/commercial-party-relationships` |
 | 注册号类型目录 | `/commercial-registration-number-types` `/commercial-registration-number-type-registrations` `/commercial-registration-number-type-deactivations`；随产品发布的参考配置（可采用的候选）`/commercial-registration-number-type-references` |
-| 启用范围 | `/reference-data/enablement` `/reference-data/enablement-registrations` |
+| 启用范围 | `/reference-data/enablement` `/reference-data/enablement-registrations` `/reference-data/country-usage`（按国家汇总本租户各对象的最新登记，仓和商品按仓与货主可见范围收窄，统计不改变准入） |
 | 产品与渠道 | `/commercial-service-products` `/commercial-service-product-form-registrations` `/commercial-channel-products`（及 `/{channelProductId}/revisions`） `/commercial-channel-product-registrations` `/commercial-product-channel-mappings`（及 `/{mappingId}/revisions`） `/commercial-product-channel-mapping-registrations` `/commercial-channel-account-uses` `/commercial-channel-account-use-registrations` `/commercial-channel-account-use-revocations` |
 | 给人看的名册（范围叫法、服务产品名称；不进发布摘要，同内容再登答已登记、换叫法不覆盖） | `/commercial-scope-names` `/commercial-scope-name-registrations` `/commercial-service-product-display-name-registrations`（两个登记口挂登记册配置写） |
 | 待批准发布 | 引用格的候选（随产品发布的参考配置，产品模板不列）`/commercial-reference-configurations`；产品模板（给某一类服务产品起草接单规则包的起点：只带引哪一版提交条件、适用的校验组与时点语义，提交条件与「必要资料」组成对出现；带出后发布的仍是租户自己的那一版，登记依据不留模板）`/commercial-product-templates` `/commercial-publication-vocabularies` `/commercial-publication-previews` `/commercial-publication-drafts` `/commercial-open-publication-drafts` `/commercial-publication-draft-readbacks/{kind}/{objectId}/{version}` `/commercial-publication-draft-approvals` `/commercial-publication-draft-publications` |

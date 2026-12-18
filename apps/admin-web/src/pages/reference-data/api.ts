@@ -215,3 +215,27 @@ export interface EnablementAnswerBody {
 export function registerEnablement(payload: EnablementRegistrationPayload): Promise<ApiResult<EnablementAnswerBody>> {
   return postMasterData<EnablementAnswerBody>('/reference-data/enablement-registrations', payload);
 }
+
+type UsageCounts = Record<string, number>;
+
+export interface CountryUsage {
+  outcome: 'COUNTRY_USAGE_LISTED';
+  companies: UsageCounts;
+  parties: UsageCounts;
+  types: UsageCounts;
+  areas: UsageCounts;
+  fulfillment?: {
+    warehouses: UsageCounts;
+    goods: UsageCounts;
+    allWarehouses: boolean;
+    allCustomers: boolean;
+  };
+}
+
+export function listCountryUsage() {
+  return exchangeMasterData<CountryUsage>('/reference-data/country-usage');
+}
+
+export function registerCountryChange(change: Omit<EnablementRegistrationPayload, 'kind' | 'effectiveFrom'>) {
+  return postMasterData<EnablementAnswerBody>('/reference-data/enablement-registrations', { ...change, kind: 'COUNTRY', immediate: true });
+}

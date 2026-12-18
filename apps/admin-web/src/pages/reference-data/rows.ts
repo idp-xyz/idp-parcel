@@ -73,23 +73,27 @@ export function countByMinorUnitScale(rows: readonly CurrencyRecord[]): FilterCo
  * group 是国家组的码，'ALL' 或不给即不筛。检索除了码与名称，还认三位码、数字码与电话区号（带不带「+」都行）：
  * 报关单与承运商回执上写的常是这几样。也认当地法定货币的码：搜「EUR」列出用欧元的国家和地区。
  */
-export function filterCountries(rows: readonly CountryRecord[], filter: { search: string; region: string; group?: string }): CountryRecord[] {
+export function filterCountries(rows: readonly CountryRecord[], filter: { search: string; region: string; group?: string; more?: boolean }): CountryRecord[] {
   const group = filter.group ?? 'ALL';
-  return rows.filter(
-    (row) =>
-      (filter.region === 'ALL' || row.region === filter.region) &&
-      (group === 'ALL' || row.groups.includes(group)) &&
-      matchesSearch(filter.search, [
-        row.code,
-        row.nameZh,
-        row.nameEn,
-        regionLabel(row.region),
-        row.alpha3,
-        row.numeric,
-        ...(row.callingCode ? [row.callingCode, `+${row.callingCode}`] : []),
-        ...row.currencies,
-      ]),
+  const q = filter.search.trim().toUpperCase();
+  const isCode = (row: CountryRecord) => !!q && (row.code === q || row.alpha3 === q);
+  // 在完整目录判断是否命中代码，避免筛掉精确结果后，用子串命中别的国家。
+  const exactOnly = !filter.more && rows.some(isCode);
+  const rank = (row: CountryRecord) => {
+    if (isCode(row)) return 0;
+    if (row.nameZh === q || row.nameEn.toUpperCase() === q) return 1;
+    if (row.numeric === q || row.callingCode === q || '+' + row.callingCode === q || row.currencies.includes(q)) return 2;
+    return 3;
+  };
+  const matched = rows.filter((row) =>
+    (filter.region === 'ALL' || row.region === filter.region) &&
+    (group === 'ALL' || row.groups.includes(group)) &&
+    (exactOnly ? isCode(row) : matchesSearch(q, [
+      row.code, row.nameZh, row.nameEn, regionLabel(row.region), row.alpha3, row.numeric,
+      ...(row.callingCode ? [row.callingCode, '+' + row.callingCode] : []), ...row.currencies,
+    ])),
   );
+  return q ? matched.sort((a, b) => rank(a) - rank(b)) : matched;
 }
 
 /** 各国家组在这批行里各有几个；一个都没有的组不列。次序照 groups 给的。 */

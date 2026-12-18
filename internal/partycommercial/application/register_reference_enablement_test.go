@@ -332,3 +332,37 @@ func TestAnEnabledCodeTheCatalogueNoLongerHasCanStillBeReplayedAndDisabled(t *te
 		t.Fatalf("册上应是 XXX 的两行（老行与停用），实得 %d 行", len(registry.rows))
 	}
 }
+
+func TestCountryImmediateUsesServerClockAndProtectsSchedules(t *testing.T) {
+	registry := &fakeReferenceEnablementRegistry{}
+	now := enablementNow
+	save := func(c application.RegisterReferenceEnablementCommand) application.ReferenceEnablementOutcome {
+		return registerEnablement(t, application.NewRegisterReferenceEnablementHandler(registry, fixedEnablementClock{now}), c).Outcome()
+	}
+	c := enablementCommand(t, "SYN-COUNTRY", domain.ReferenceKindCountry, "CN", 1, domain.ReferenceEnablementEnabled, time.Time{})
+	c.Immediate = true
+	if save(c) != application.ReferenceEnablementRegistered || !registry.rows[0].EffectiveFrom().Equal(now) {
+		t.Fatal("立即生效须取服务端时间")
+	}
+	now = now.Add(time.Minute)
+	if save(c) != application.ReferenceEnablementAlreadyRegistered {
+		t.Fatal("同次请求重试不应冲突")
+	}
+	c.Status = domain.ReferenceEnablementDisabled
+	if save(c) != application.ReferenceEnablementContentConflict {
+		t.Fatal("不同内容不可覆盖")
+	}
+	c.Revision = 2
+	c.Immediate = false
+	c.EffectiveFrom = now.Add(time.Hour)
+	if save(c) != application.ReferenceEnablementRegistered {
+		t.Fatal("保留指定时间")
+	}
+	c.Revision = 3
+	c.Immediate = true
+	c.EffectiveFrom = time.Time{}
+	c.Status = domain.ReferenceEnablementEnabled
+	if save(c) != application.ReferenceEnablementNotAccepted || len(registry.rows) != 2 {
+		t.Fatal("不得覆盖待生效的修订")
+	}
+}

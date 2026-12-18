@@ -24,7 +24,8 @@ import {
   type EnablementStandingChoice,
 } from './enablement';
 import { enabledCodesOf } from './enabled-codes';
-import { callingCodeText, postalRuleText, subdivisionKindLabel } from './country-rules';
+import { CountryWorkspace } from './CountryWorkspace';
+import { subdivisionKindLabel } from './country-rules';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
@@ -33,12 +34,10 @@ import { useCatalogue } from './use-catalogue';
 import { convertQuantity, quantityProblem } from './unit-convert';
 import {
   listCountries,
-  listCountryGroups,
   listCurrencies,
   listSubdivisions,
   listUnits,
   type ApiResult,
-  type CountryGroupListResponseBody,
   type CountryListResponseBody,
   type CountryRecord,
   type SubdivisionListResponseBody,
@@ -49,21 +48,17 @@ import {
 } from './api';
 import {
   amountExample,
-  countByCountryGroup,
   countByCurrencyScope,
   countByMinorUnitScale,
-  countByRegion,
   countByUnitCategory,
   countSummary,
   currencyUsageText,
-  filterCountries,
   filterCurrencies,
   filterUnits,
   isWithdrawnCurrency,
   minorUnitScaleText,
   noMatchNote,
   referenceViewState,
-  regionLabel,
   shortUnitName,
   unitCategoryLabel,
   unitConversionText,
@@ -79,7 +74,7 @@ const info = moduleInfoById['reference-data'];
 // 国家 / 地区另带着跟它做业务要用的几样：另两种代码、电话区号、邮编怎么写、省州目录（点开一行才取）、所在的国家组与法定货币。
 // 币种另带数字代码与使用它的国家和地区；ISO 撤销了的币种照旧列着（已有的金额要查它的名称与小数位），标「已撤销」、不能启用。
 // 目录本身没有写入口——随产品发布，租户与操作者都改不了；要的码不在里面是发版的事，不是登记的事。国家和币种两签另有一列
-// “启用状态”与“启用 / 停用”动作：那是本公司自己的登记（ADR-0345），登记的码只能从目录里选，登记不改目录也不拦任何业务。
+// “启用状态”与“启用 / 停用”动作：那是本公司自己的登记（ADR-0345），登记的码只能从目录里选，登记不改目录，只约束使用该码的新登记。
 
 function filterChips(counts: readonly FilterCount[], total: number, active: string, select: (value: string) => void): WorkbenchChip[] {
   return [
@@ -145,37 +140,7 @@ function DetailPanel({
   );
 }
 
-// —— 国家 / 地区 ——
-
-const countryColumns: WorkbenchColumn<CountryRecord>[] = [
-  { key: 'code', header: '代码', width: '88px', render: (row) => codeCell(row.code) },
-  { key: 'name-zh', header: '中文名', render: (row) => <span className="text-idpxyz-textBright">{row.nameZh}</span> },
-  { key: 'name-en', header: '英文名', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-text">{row.nameEn}</span> },
-  { key: 'region', header: '区域', hideWhenDetailOpen: true, render: (row) => <span className="text-idpxyz-breadcrumb">{regionLabel(row.region)}</span> },
-  {
-    key: 'calling-code',
-    header: '电话区号',
-    width: '88px',
-    hideWhenDetailOpen: true,
-    minListWidth: 960,
-    render: (row) => <span className="font-mono text-idpxyz-text">{callingCodeText(row.callingCode)}</span>,
-  },
-  {
-    key: 'postal',
-    header: '邮编示例',
-    width: '128px',
-    hideWhenDetailOpen: true,
-    minListWidth: 1080,
-    render: (row) =>
-      row.postal.used ? (
-        <span className="font-mono text-idpxyz-text">{row.postal.examples?.[0] ?? ''}</span>
-      ) : (
-        <span className="text-idpxyz-breadcrumb">不写邮编</span>
-      ),
-  },
-];
-
-/** 主筛选之外另一维的胶囊（国家的国家组、币种的「谁在用」），跟启用状态分开；再点已按下的那一格回到全部。 */
+/** 币种的「谁在用」与启用状态分开。 */
 function DimensionChips({
   label,
   groups,
@@ -270,154 +235,6 @@ function SubdivisionSection({ country }: { country: CountryRecord }) {
   );
 }
 
-function CountriesTab() {
-  const { answer, retry, refreshing } = useCatalogue<CountryListResponseBody>(listCountries);
-  const enablement = useEnablement('COUNTRY');
-  const names = useOperatorNames();
-  const mayConfigure = useMayConfigureEnablement();
-  const [asking, setAsking] = useState<Parameters<typeof EnablementDialog>[0]['pending']>(null);
-  const [search, setSearch] = useState('');
-  const [region, setRegion] = useState('ALL');
-  const [group, setGroup] = useState('ALL');
-  const [standing, setStanding] = useState<EnablementStandingChoice>('ALL');
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  // 勾选只为成批启用 / 停用：筛到一个国家组、全选、一次启用，比逐行点二十几次省事。没有登记写授予的人不摆勾选框。
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-  const [bulkAction, setBulkAction] = useState<EnablementAction | null>(null);
-  const groups = useCatalogue<CountryGroupListResponseBody>(listCountryGroups).answer;
-  const currencies = useCatalogue<CurrencyListResponseBody>(listCurrencies).answer;
-  const currencyRows = currencies?.kind === 'outcome' ? currencies.body.currencies : [];
-  // 「欧元（EUR）」；币种目录没读回时只显码。
-  const currencyText = (code: string) => {
-    const name = currencyRows.find((row) => row.code === code)?.nameZh;
-    return name ? `${name}（${code}）` : code;
-  };
-  const answered = answer?.kind === 'outcome';
-  const enablementReady = enablement.answer?.kind === 'outcome';
-  const rows = answered ? answer.body.countries : [];
-  const groupRows = groups?.kind === 'outcome' ? groups.body.groups : [];
-  const groupName = (code: string) => groupRows.find((row) => row.code === code)?.nameZh ?? code;
-  const matched = filterCountries(rows, { search, region, group });
-  const visible = enablementReady ? filterByEnablementStanding(matched, standing, enablement.byCode) : matched;
-  const checkedCodes = rows.filter((row) => checked.has(row.code)).map((row) => row.code);
-  const toEnable = enablementReady ? bulkTargets(checkedCodes, enablement.byCode, 'ENABLE') : [];
-  const toDisable = enablementReady ? bulkTargets(checkedCodes, enablement.byCode, 'DISABLE') : [];
-  const bulkCodes = bulkAction === 'ENABLE' ? toEnable : bulkAction === 'DISABLE' ? toDisable : [];
-  const nameOf = (code: string) => rows.find((row) => row.code === code)?.nameZh ?? code;
-
-  return (
-    <>
-      <WorkbenchPageTemplate<CountryRecord>
-        title="国家和地区"
-        subtitle={`国家和地区的标准代码，以及当地的电话区号、邮编与省州写法。${enablementScopeNote}`}
-        onRefresh={() => {
-          retry();
-          enablement.reload();
-        }}
-        refreshing={refreshing || enablement.refreshing}
-        search={{ value: search, onChange: setSearch, placeholder: '搜代码、名称、三位码、电话区号、币种代码…' }}
-        statusChips={answered ? filterChips(countByRegion(rows), rows.length, region, setRegion) : undefined}
-        extraFilters={
-          answered ? (
-            <>
-              <DimensionChips
-                label="国家组"
-                groups={countByCountryGroup(filterCountries(rows, { search, region }), groupRows)}
-                active={group}
-                onChange={setGroup}
-              />
-              {enablementReady ? (
-                <EnablementStandingChips codes={matched.map((row) => row.code)} byCode={enablement.byCode} active={standing} onChange={setStanding} />
-              ) : null}
-            </>
-          ) : undefined
-        }
-        selection={mayConfigure && enablementReady ? { selected: checked, onChange: setChecked } : undefined}
-        bulkActions={
-          <>
-            {(['ENABLE', 'DISABLE'] as const).map((action) => {
-              const count = (action === 'ENABLE' ? toEnable : toDisable).length;
-              return (
-                <Button
-                  key={action}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={count === 0}
-                  title={count === 0 ? `所选里没有可以${actionLabel(action)}的` : undefined}
-                  onClick={() => setBulkAction(action)}
-                >
-                  {actionLabel(action)}
-                  {count > 0 ? ` ${count} 个` : ''}
-                </Button>
-              );
-            })}
-          </>
-        }
-        toolbarRight={answered ? countSummary(rows.length, visible.length, '个国家和地区') : undefined}
-        columns={[...countryColumns, ...enablementColumns<CountryRecord>(enablement, mayConfigure, (row) => row.nameZh, setAsking, names)]}
-        rows={visible}
-        rowKey={(row) => row.code}
-        selectedKey={selectedKey}
-        onSelect={setSelectedKey}
-        noMatchText={noMatchNote('国家和地区')}
-        onClearFilters={() => {
-          setSearch('');
-          setRegion('ALL');
-          setGroup('ALL');
-          setStanding('ALL');
-        }}
-        renderDetail={(key) => {
-          const row = rows.find((item) => item.code === key);
-          if (!row) return null;
-          const audit = enablementAudit(enablement.byCode.get(row.code), enablement.asOf, names);
-          return (
-            <DetailPanel
-              code={row.code}
-              name={row.nameZh}
-              facts={[
-                { label: '英文名', value: row.nameEn },
-                { label: '区域', value: regionLabel(row.region) },
-                { label: '三位代码', value: <span className="font-mono">{row.alpha3}</span> },
-                { label: '数字代码', value: <span className="font-mono">{row.numeric}</span> },
-                { label: '电话区号', value: row.callingCode ? <span className="font-mono">{callingCodeText(row.callingCode)}</span> : '没有独立的区号' },
-                { label: '邮编', value: postalRuleText(row.postal) },
-                ...(row.currencies.length > 0 ? [{ label: '法定货币', value: row.currencies.map(currencyText).join('、') }] : []),
-                ...(row.groups.length > 0 ? [{ label: '国家组', value: row.groups.map(groupName).join('、') }] : []),
-                ...audit.facts,
-              ]}
-              extra={<SubdivisionSection country={row} />}
-              note={
-                (row.userAssigned ? '这个代码不是 ISO 正式分配的，是承运商与邮政通行的写法。' : '') +
-                '邮编与省州的写法随产品发布、取自公开数据集，表单拿它做提醒，不拦登记。区域只用来分组查找，不是服务区域或覆盖范围；那些在“服务区域”里登记。'
-              }
-              technical={[
-                { label: '两位代码', value: row.code },
-                { label: '区域码', value: row.region },
-                ...(row.postal.pattern ? [{ label: '邮编格式（正则）', value: row.postal.pattern }] : []),
-                ...(row.subdivisionKind ? [{ label: '省州叫法码', value: row.subdivisionKind }] : []),
-                ...audit.technical,
-              ]}
-              onClose={() => setSelectedKey(null)}
-            />
-          );
-        }}
-        viewState={referenceViewState(answer, rows.length, retry, info, 'GET /reference-data/countries', '国家和地区')}
-      />
-      <EnablementDialog kind="COUNTRY" pending={asking} enablement={enablement} onClose={() => setAsking(null)} />
-      <BulkEnablementDialog
-        kind="COUNTRY"
-        action={bulkAction}
-        targets={bulkCodes.map((code) => ({ code, name: nameOf(code) }))}
-        noun="国家和地区"
-        enablement={enablement}
-        onAllLanded={() => setChecked(new Set())}
-        onClose={() => setBulkAction(null)}
-      />
-    </>
-  );
-}
-
 // —— 币种 ——
 
 function currencyColumns(countryName: (code: string) => string, currencyName: (code: string) => string): WorkbenchColumn<CurrencyRecord>[] {
@@ -436,7 +253,7 @@ function currencyColumns(countryName: (code: string) => string, currencyName: (c
   ];
 }
 
-function CurrenciesTab() {
+function CurrenciesTab({ currency }: { currency: string }) {
   const { answer, retry, refreshing } = useCatalogue<CurrencyListResponseBody>(listCurrencies);
   const enablement = useEnablement('CURRENCY');
   // 国家和地区的目录与启用范围只读来用：给「使用地区」译名，以及筛出「启用的国家在用」的币种。
@@ -445,11 +262,11 @@ function CurrenciesTab() {
   const names = useOperatorNames();
   const mayConfigure = useMayConfigureEnablement();
   const [asking, setAsking] = useState<Parameters<typeof EnablementDialog>[0]['pending']>(null);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(currency);
   const [scale, setScale] = useState('ALL');
   const [scope, setScope] = useState<CurrencyScope>('ALL');
   const [standing, setStanding] = useState<EnablementStandingChoice>('ALL');
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(currency || null);
   // 勾选只为成批启用 / 停用：筛出「启用的国家在用」、全选、一次启用。没有登记写授予的人不摆勾选框。
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [bulkAction, setBulkAction] = useState<EnablementAction | null>(null);
@@ -745,10 +562,16 @@ function tabOf(hash: string): string {
  */
 export function ReferenceDataPage() {
   const [tab, setTabState] = useState(() => tabOf(window.location.hash));
-  useOwnAddressChange(() => setTabState(tabOf(window.location.hash)));
-  const setTab = (next: string) => {
+  const [currency, setCurrency] = useState(() => hashQueryValue(window.location.hash, 'currency') ?? '');
+  useOwnAddressChange(() => {
+    setTabState(tabOf(window.location.hash));
+    setCurrency(hashQueryValue(window.location.hash, 'currency') ?? '');
+  });
+  const setTab = (next: string, code = '') => {
     setTabState(next);
-    window.location.replace(hashWithQueryValue(window.location.hash, TAB_PARAM, next === 'countries' ? '' : next));
+    setCurrency(code);
+    const target = hashWithQueryValue(window.location.hash, TAB_PARAM, next === 'countries' ? '' : next);
+    window.location.replace(hashWithQueryValue(target, 'currency', code));
   };
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
@@ -760,10 +583,15 @@ export function ReferenceDataPage() {
           <TabsTrigger value="registration-number-types">注册号类型</TabsTrigger>
         </TabsList>
         <TabsContent value="countries" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          {tab === 'countries' ? <CountriesTab /> : null}
+          {tab === 'countries' ? (
+            <CountryWorkspace
+              onCurrency={(code) => setTab('currencies', code)}
+              subdivisions={(row) => <SubdivisionSection key={row.code} country={row} />}
+            />
+          ) : null}
         </TabsContent>
         <TabsContent value="currencies" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          {tab === 'currencies' ? <CurrenciesTab /> : null}
+          {tab === 'currencies' ? <CurrenciesTab key={currency} currency={currency} /> : null}
         </TabsContent>
         <TabsContent value="units" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           {tab === 'units' ? <UnitsTab /> : null}

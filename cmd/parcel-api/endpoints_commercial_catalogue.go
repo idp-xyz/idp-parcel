@@ -6,6 +6,7 @@ import (
 
 	bentoapp "go.idp.xyz/idp-bento-go/application"
 
+	nrpostgres "go.idp.xyz/idp-parcel/internal/networkrouting/adapters/postgres"
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/partycommercial/adapters/registrationjson"
@@ -13,6 +14,7 @@ import (
 	commercialdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	commercialports "go.idp.xyz/idp-parcel/internal/partycommercial/ports"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
+	whpostgres "go.idp.xyz/idp-parcel/internal/warehousefulfillment/adapters/postgres"
 )
 
 type commercialCatalogueWiring struct {
@@ -37,6 +39,7 @@ type commercialCatalogueWiring struct {
 	legalEntityProfileResolver commercialhttp.LegalEntityProfileResolver
 	businessPartyProfiles      commercialhttp.BusinessPartyProfileHistoryReader
 	referenceEnablements       commercialhttp.ReferenceEnablementReader
+	countryUsage               commercialhttp.CountryUsageReader
 	signingEvidences           commercialhttp.SigningEvidenceReader
 	scopeNames                 commercialhttp.LabelNameReader
 	// labelNameRegistration 是两个名册登记口的写面，与同文件的查阅行共一只目录适配器；事务壳在 build 里套上。
@@ -120,6 +123,7 @@ func init() {
 			"/commercial-reference-configurations":            {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-product-templates":                   {method: http.MethodGet, face: operationsReadFace()},
 			"/reference-data/enablement":                      {method: http.MethodGet, face: operationsReadFace(), probe: "/reference-data/enablement?kind=COUNTRY"},
+			"/reference-data/country-usage":                   {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-signing-evidences/{kind}/{objectId}/{version}": {
 				method: http.MethodGet, face: operationsReadFace(),
 				probe: "/commercial-signing-evidences/CUSTOMER_CONTRACT/SYN-CONTRACT-01/v1",
@@ -191,6 +195,7 @@ func init() {
 				legalEntityProfileResolver:       commercialapp.NewResolveLegalEntityProfileHandler(legalEntityProfiles, partyIdentityRegistrations),
 				businessPartyProfiles:            businessPartyProfiles,
 				referenceEnablements:             commercialapp.NewQueryReferenceEnablementsHandler(referenceEnablements, systemClock{}),
+				countryUsage:                     countryUsageReader(sources, referenceEnablements),
 				signingEvidences:                 commercialapp.NewQuerySigningEvidenceHandler(signingEvidenceStore),
 				scopeNames:                       commercialCatalog,
 				labelNameRegistration:            transactionalLabelNames{transactor: sources.db.Transactor(), inner: commercialCatalog},
@@ -277,8 +282,39 @@ func init() {
 				// 启用范围读回（ADR-0345）：按种类读出本租户册上登过的每个码此刻的状态与全部修订；册上没有行的码不在结果里
 				// （未配置由缺席表达）。同 Intake 变量，挂操作者查阅读；此刻的状态由读侧编排对读的这一刻导出，不在装配点预先挑。
 				{Pattern: "/reference-data/enablement", Handler: commercialhttp.NewQueryReferenceEnablementsEndpoint(commercialCatalogueIntake, wiring.referenceEnablements)},
+				{Pattern: "/reference-data/country-usage", Handler: commercialhttp.NewCountryUsageEndpoint(commercialCatalogueIntake, wiring.countryUsage)},
 				{Pattern: "/commercial-signing-evidences/{kind}/{objectId}/{version}", Handler: commercialhttp.NewQuerySigningEvidencesEndpoint(commercialCatalogueIntake, wiring.signingEvidences)},
 			}
 		},
 	})
+}
+
+// 明细归各自的册，组合时只收国家码与数量；任一已开通的来源读失败都不把空白当零。
+func countryUsageReader(sources endpointSources, commercial *pcpostgres.ReferenceEnablements) commercialhttp.CountryUsageReader {
+	return func(ctx context.Context, tenant commercialdomain.TenantID, scope commercialhttp.CountryVisibility) (commercialhttp.CountryUsage, error) {
+		var result commercialhttp.CountryUsage
+		counts, err := commercial.CountryReferences(ctx, tenant)
+		if err != nil {
+			return result, err
+		}
+		result.Companies, result.Parties, result.Types = counts.Companies, counts.Parties, counts.Types
+		network, err := nrpostgres.NewNetworkCatalog(sources.db)
+		if err != nil {
+			return result, err
+		}
+		result.Areas, err = network.CountryAreaCounts(ctx, tenant.String())
+		if err != nil || !sources.warehouseFulfillment {
+			return result, err
+		}
+		warehouses, err := whpostgres.NewWarehouses(sources.db)
+		if err != nil {
+			return result, err
+		}
+		visible, goods, err := warehouses.CountryUsage(ctx, tenant.String(), whpostgres.CountryVisibility(scope))
+		if err != nil {
+			return result, err
+		}
+		result.Fulfillment = &commercialhttp.FulfillmentCountryUsage{Warehouses: visible, Goods: goods, AllWarehouses: scope.AllWarehouses, AllCustomers: scope.AllCustomers}
+		return result, nil
+	}
 }

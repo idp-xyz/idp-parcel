@@ -117,6 +117,7 @@ type RegisterReferenceEnablementCommand struct {
 	Revision      int
 	Status        domain.ReferenceEnablementStatus
 	EffectiveFrom time.Time
+	Immediate     bool
 	Source        domain.ReferenceEnablementSource
 	Registrant    domain.OperatorSubjectReference
 }
@@ -151,6 +152,9 @@ func (handler *RegisterReferenceEnablementHandler) Register(
 		Source:        command.Source,
 	}
 	recordedAt := handler.clock.Now()
+	if command.Immediate {
+		spec.EffectiveFrom = recordedAt.UTC()
+	}
 	candidate, err := domain.NewReferenceEnablementRegistration(
 		command.Tenant, command.Kind, command.Code, command.Revision, spec, command.Registrant, recordedAt)
 	retired := errors.Is(err, domain.ErrReferenceCodeNotInCatalogue)
@@ -169,6 +173,14 @@ func (handler *RegisterReferenceEnablementHandler) Register(
 	}
 	if retired && !(found && domain.RetiredCodeMayStillBeTouched(latest, command.Revision, command.Status)) {
 		return referenceEnablementNotAccepted(domain.ErrReferenceCodeNotInCatalogue, command, latest, found), nil
+	}
+	// 同次立即操作的重试不应因服务端时钟前进而冲突，也不能把别人的修订当作成功。
+	if command.Immediate && found && command.Revision <= latest.Revision() {
+		if command.Revision == latest.Revision() && latest.EffectiveFrom().Equal(latest.RecordedAt()) &&
+			latest.Status() == command.Status && latest.Source() == command.Source && latest.Registrant() == command.Registrant {
+			return ReferenceEnablementResult{outcome: ReferenceEnablementAlreadyRegistered}, nil
+		}
+		return ReferenceEnablementResult{outcome: ReferenceEnablementContentConflict}, nil
 	}
 	if !found || command.Revision > latest.Revision() {
 		if err := candidate.FollowsFrom(latest, found); err != nil {

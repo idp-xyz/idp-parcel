@@ -38,6 +38,7 @@ type referenceEnablementDocument struct {
 	Revision      *int            `json:"revision"`
 	Status        string          `json:"status"`
 	EffectiveFrom *time.Time      `json:"effectiveFrom"`
+	Immediate     bool            `json:"immediate"`
 	Source        string          `json:"source"`
 }
 
@@ -63,8 +64,12 @@ func (document referenceEnablementDocument) command(
 	if document.Revision == nil {
 		return none, fmt.Errorf("revision is required")
 	}
-	if document.EffectiveFrom == nil {
-		return none, fmt.Errorf("effectiveFrom is required")
+	if (document.EffectiveFrom != nil) == document.Immediate {
+		return none, fmt.Errorf("specify either immediate or effectiveFrom")
+	}
+	var effective time.Time
+	if document.EffectiveFrom != nil {
+		effective = *document.EffectiveFrom
 	}
 	source, err := domain.NewReferenceEnablementSource(document.Source)
 	if err != nil {
@@ -76,7 +81,8 @@ func (document referenceEnablementDocument) command(
 		Code:          code,
 		Revision:      *document.Revision,
 		Status:        status,
-		EffectiveFrom: *document.EffectiveFrom,
+		EffectiveFrom: effective,
+		Immediate:     document.Immediate,
 		Source:        source,
 		Registrant:    registrant,
 	}, nil

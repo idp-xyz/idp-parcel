@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ApiResult } from '../catalogue-api';
 
 /** 取一份读口的答案；挂载时取，刷新（retry）重取。读口函数是模块级恒等函数，只随刷新钮重取。 */
@@ -19,9 +19,9 @@ export function useCatalogue<Body>(load: () => Promise<ApiResult<Body>>) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadToken]);
-  const retry = () => {
+  const retry = useCallback(() => {
     setRefreshing(true);
     setReloadToken((token) => token + 1);
-  };
+  }, []);
   return { answer, retry, refreshing };
 }

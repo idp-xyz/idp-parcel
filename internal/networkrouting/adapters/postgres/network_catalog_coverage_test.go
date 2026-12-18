@@ -106,3 +106,17 @@ func TestCatalogServiceAreaCoverageShapeIsCheckedInTheDatabase(t *testing.T) {
 		}
 	}
 }
+
+func TestCountryUsageCountsLatestArea(t *testing.T) {
+	catalog, tx, _ := newNetworkCatalog(t)
+	ctx := t.Context()
+	tenant := scalar(t, domain.NewTenantID, "SYN-TENANT-1")
+	for index, code := range []string{"CN", "SG"} {
+		area := ports.ServiceAreaDefinitionVersion{Code: "SYN-AREA", Version: int32(index + 1), EffectiveFrom: catalogAsOf.Add(time.Duration(index) * time.Hour), HasCoverage: true, CoverageCountry: code}
+		within(t, tx, ctx, func(txCtx context.Context) error { return catalog.RegisterServiceAreaVersion(txCtx, tenant, area) })
+	}
+	counts, err := catalog.CountryAreaCounts(ctx, "SYN-TENANT-1")
+	if err != nil || counts["CN"] != 0 || counts["SG"] != 1 {
+		t.Fatalf("关联 %v 错误 %v", counts, err)
+	}
+}

@@ -360,3 +360,44 @@ type panicRegistrar struct{}
 func (panicRegistrar) Register(context.Context, application.RegisterReferenceEnablementCommand) (application.ReferenceEnablementResult, error) {
 	panic("未配置态不该调到登记编排")
 }
+
+func TestCountryImmediateIntake(t *testing.T) {
+	registry := &enablementRegistryDouble{}
+	write, _ := enablementEndpoints(t, registry)
+	doc := `{"kind":"COUNTRY","code":"SG","revision":1,"status":"ENABLED","immediate":true`
+	status, _ := enablementPost(t, write, "t1", doc+`,"effectiveFrom":"2026-12-01T00:00:00Z"}`)
+	if status != 400 || len(registry.rows) != 0 {
+		t.Fatal("两种时刻不能并存")
+	}
+	status, _ = enablementPost(t, write, "t1", doc+"}")
+	if status != 201 || len(registry.rows) != 1 || !registry.rows[0].EffectiveFrom().Equal(enablementReadAt) {
+		t.Fatalf("立即启用未按服务端时刻登记 %d", status)
+	}
+}
+
+func TestCountryUsageUsesAuthenticatedTenantAndNeverInventsCounts(t *testing.T) {
+	intake := enablementCatalogueIntake{tenants: map[string]string{"token": "SYN-A"}}
+	calls := 0
+	handler := commercialhttp.NewCountryUsageEndpoint(intake, func(_ context.Context, tenant domain.TenantID, scope commercialhttp.CountryVisibility) (commercialhttp.CountryUsage, error) {
+		calls++
+		if tenant.String() != "SYN-A" || scope.AllCustomers || scope.AllWarehouses {
+			t.Fatalf("范围来自请求 %v %v", tenant, scope)
+		}
+		return commercialhttp.CountryUsage{}, errors.New("查询失败")
+	})
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{"unknown", http.StatusForbidden}, {"token", http.StatusInternalServerError}} {
+		req := httptest.NewRequest(http.MethodGet, "/reference-data/country-usage?tenant=SYN-B&allCustomers=true", nil)
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != tc.want {
+			t.Fatalf("答复 %d 想要 %d", res.Code, tc.want)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("读了 %d 次", calls)
+	}
+}

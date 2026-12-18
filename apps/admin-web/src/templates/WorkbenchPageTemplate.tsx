@@ -84,6 +84,7 @@ export interface WorkbenchPageTemplateProps<Row> {
   /** 不传就不摆检索框。读口没有检索词的册子不摆一个按了没有用的框。 */
   search?: { value: string; onChange: (value: string) => void; placeholder?: string };
   statusChips?: WorkbenchChip[];
+  beforeToolbar?: ReactNode;
   extraFilters?: ReactNode;
   toolbarRight?: ReactNode;
   columns: WorkbenchColumn<Row>[];
@@ -165,6 +166,7 @@ export function WorkbenchPageTemplate<Row>({
   primaryAction,
   search,
   statusChips,
+  beforeToolbar,
   extraFilters,
   toolbarRight,
   columns,
@@ -580,6 +582,7 @@ export function WorkbenchPageTemplate<Row>({
         </div>
       </div>
 
+      {beforeToolbar}
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-idpxyz-border px-6 py-2.5">
         {search ? (
           <div className="flex w-64 items-center gap-2 rounded border border-idpxyz-border bg-idpxyz-inputBg px-3 py-1.5 type-body focus-within:border-idpxyz-accent focus-within:ring-1 focus-within:ring-idpxyz-accent">

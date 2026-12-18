@@ -229,3 +229,12 @@ test('国家按国家组筛，按另几种码也搜得到', () => {
     [{ value: 'EU', label: '欧盟成员国', count: 1 }],
   );
 });
+
+test('国家代码精确优先，展开才搜三位码中的片段，筛选仍生效', () => {
+  const list = [country('GS', '南乔治亚', 'South Georgia', 'SOUTH_AMERICA', { alpha3: 'SGS' }), country('SG', '新加坡', 'Singapore', 'ASIA', { alpha3: 'SGP', callingCode: '65' })];
+  const match = (search: string, more = false, region = 'ALL') => filterCountries(list, { search, region, more }).map(r => r.code);
+  deepEqual(match(' sg '), ['SG']);
+  deepEqual(match('sg', true), ['SG','GS']);
+  deepEqual(match('sg', false, 'SOUTH_AMERICA'), []);
+  deepEqual(match('SGP'), ['SG']);
+});

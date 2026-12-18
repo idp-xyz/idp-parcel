@@ -26,14 +26,22 @@ func NewOperatorOperationsReadAuthenticator(minter Minter) (*OperatorOperationsR
 }
 
 func (authenticator *OperatorOperationsReadAuthenticator) AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, error) {
+	tenant, _, err := authenticator.ReadCountryVisibility(ctx, bearerToken)
+	return tenant, err
+}
+
+func (authenticator *OperatorOperationsReadAuthenticator) ReadCountryVisibility(ctx context.Context, bearerToken string) (domain.TenantID, commercialhttp.CountryVisibility, error) {
+	var scope commercialhttp.CountryVisibility
 	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
 		identity.OperatorRequest{Face: identity.CapabilityMasterDataAndOperationsRead})
 	if err != nil {
-		return domain.TenantID{}, answer(err)
+		return domain.TenantID{}, scope, answer(err)
 	}
 	tenant, err := domain.NewTenantID(envelope.TenantID())
 	if err != nil {
-		return domain.TenantID{}, fmt.Errorf("party commercial accessidentity: tenant: %w", err)
+		return domain.TenantID{}, scope, fmt.Errorf("party commercial accessidentity: tenant: %w", err)
 	}
-	return tenant, nil
+	scope.AllCustomers, scope.Customers = envelope.CustomerVisibility()
+	scope.AllWarehouses, scope.Warehouses = envelope.WarehouseVisibility()
+	return tenant, scope, nil
 }
