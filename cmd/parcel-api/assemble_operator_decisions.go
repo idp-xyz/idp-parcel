@@ -137,17 +137,12 @@ func buildWorkDeviceCatalogue(minter *accessidentity.OperatorMinter, devices acc
 	return identityhttp.NewQueryWorkDevicesEndpoint(authenticator, devices)
 }
 
-// buildOperatorBinding 装操作者绑定查阅（票 group-legal-entities-uiux/11）：与作业设备册同一个认证件——主数据与运营查阅读，
-// 不判准入范围，答的只是信封上的绑定租户。
+// buildOperatorBinding 只查本人绑定，接入管理员可在尚无业务查阅授予时使用。
 func buildOperatorBinding(minter *accessidentity.OperatorMinter) (http.Handler, error) {
 	if minter == nil {
 		return nil, errors.New("operator binding needs a minter")
 	}
-	authenticator, err := identityhttp.NewOperatorCatalogueAuthenticator(minter)
-	if err != nil {
-		return nil, err
-	}
-	return identityhttp.NewQueryOperatorBindingEndpoint(authenticator)
+	return identityhttp.NewQueryOperatorBindingEndpoint(minter)
 }
 
 // operatorParcelTargets 把两只读适配器并成 Intake 按包裹寻址用的那一面：按包裹反查当前已接受的委托在委托仓储上，面单交易与

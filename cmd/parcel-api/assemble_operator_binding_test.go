@@ -10,25 +10,25 @@ import (
 	identityhttp "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/http"
 )
 
-// Covers: 票 group-legal-entities-uiux/11——操作者绑定查阅接在操作者查阅读上。发行方未配置答未配置；没有查阅读授予答未授予
-// （同 ADR-0100 决定四的同答，不说它绑在哪）；有授予答册上的绑定租户，查询串里自报的租户不算数。
+// Covers: 查阅员与只持接入管理的首位管理员都能看到自己的绑定租户。查询串里自报的租户不算数。
 func TestOperatorBindingAnswersFromTheOperatorChannel(t *testing.T) {
 	if identityhttp.OperatorBindingPath != "/operator-binding" {
 		t.Fatalf("路径常量 = %s，端点表字面量对不上", identityhttp.OperatorBindingPath)
 	}
 
-	granted, err := buildOperatorMinter(acceptingVerifier{}, operationsReaderRegister{}, admissionScopeUnset())
-	if err != nil {
-		t.Fatal(err)
+	issue := func(verifier accessidentity.OperatorCredentialVerifier, registry accessidentity.OperatorRegistry) *accessidentity.OperatorMinter {
+		t.Helper()
+		minter, err := buildOperatorMinter(verifier, registry, admissionScopeUnset())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return minter
 	}
-	ungranted, err := buildOperatorMinter(acceptingVerifier{}, registryWriterRegister{}, admissionScopeUnset())
-	if err != nil {
-		t.Fatal(err)
-	}
-	unconfigured, err := buildOperatorMinter(accessidentity.UnconfiguredOperatorCredentialVerifier{}, operationsReaderRegister{}, admissionScopeUnset())
-	if err != nil {
-		t.Fatal(err)
-	}
+	granted := issue(acceptingVerifier{}, operationsReaderRegister{})
+	admin := issue(acceptingVerifier{}, accessAdministratorRegister{})
+	expired := issue(acceptingVerifier{}, grantsRegister{specs: []grantSpec{{face: accessidentity.CapabilityOperatorAccessAdministration, expired: true}}})
+	ungranted := issue(acceptingVerifier{}, registryWriterRegister{})
+	unconfigured := issue(accessidentity.UnconfiguredOperatorCredentialVerifier{}, operationsReaderRegister{})
 
 	cases := []struct {
 		name   string
@@ -40,7 +40,11 @@ func TestOperatorBindingAnswersFromTheOperatorChannel(t *testing.T) {
 		{"issuer unconfigured", unconfigured, "presented.operator.token", http.StatusForbidden, "ACCESS_CHANNEL_NOT_CONFIGURED"},
 		{"no bearer token", granted, "", http.StatusUnauthorized, "OPERATOR_CREDENTIAL_REJECTED"},
 		{"write grant is not a read grant", ungranted, "presented.operator.token", http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
+		{"no grants", issue(acceptingVerifier{}, grantsRegister{}), "presented.operator.token", http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
+		{"expired administrator grant", expired, "presented.operator.token", http.StatusForbidden, "OPERATOR_NOT_GRANTED"},
+		{"registry unavailable", issue(acceptingVerifier{}, failingRegister{}), "presented.operator.token", http.StatusServiceUnavailable, "IDENTITY_DEPENDENCY_UNAVAILABLE"},
 		{"read grant answers the binding", granted, "presented.operator.token", http.StatusOK, ""},
+		{"first administrator sees own tenant without operations read", admin, "presented.operator.token", http.StatusOK, ""},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -70,7 +74,7 @@ func TestOperatorBindingAnswersFromTheOperatorChannel(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			// 夹具的操作者册把这个主体绑在 SYN-TENANT-01（operationsReaderRegister）。
+			// 两种账号都绑在 SYN-TENANT-01，查询串里带的是另一家。
 			if body.Outcome != "OPERATOR_BINDING_RESOLVED" || body.TenantID != "SYN-TENANT-01" {
 				t.Fatalf("body %s", response.Body.String())
 			}

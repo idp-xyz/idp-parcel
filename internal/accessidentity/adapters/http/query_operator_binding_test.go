@@ -1,6 +1,7 @@
 package identityhttp_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,8 +11,12 @@ import (
 	identityhttp "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/http"
 )
 
-// Covers: 票 group-legal-entities-uiux/11——答的是认证结果上的绑定租户；查询串里自报的租户不进答复，身份只来自操作者册。
-func TestQueryOperatorBindingAnswersTheEnvelopeTenant(t *testing.T) {
+func (fake authenticatorFake) ResolveOperatorBinding(context.Context, accessidentity.OperatorCredential) (string, error) {
+	return fake.tenant, fake.err
+}
+
+// Covers: 答的是认证结果上的绑定租户；查询串里自报的租户不进答复，身份只来自操作者册。
+func TestQueryOperatorBindingAnswersTheBoundTenant(t *testing.T) {
 	handler := bindingHandler(t, authenticatorFake{tenant: catalogueTenant})
 	request := httptest.NewRequest(http.MethodGet, identityhttp.OperatorBindingPath+"?tenant=SYN-TENANT-02", nil)
 	response := httptest.NewRecorder()
@@ -72,9 +77,9 @@ func TestOperatorBindingUnwiredAnswersUnconfigured(t *testing.T) {
 	}
 }
 
-func bindingHandler(t *testing.T, authenticator identityhttp.OperatorCatalogueAuthenticator) http.Handler {
+func bindingHandler(t *testing.T, resolver identityhttp.OperatorBindingResolver) http.Handler {
 	t.Helper()
-	handler, err := identityhttp.NewQueryOperatorBindingEndpoint(authenticator)
+	handler, err := identityhttp.NewQueryOperatorBindingEndpoint(resolver)
 	if err != nil {
 		t.Fatal(err)
 	}

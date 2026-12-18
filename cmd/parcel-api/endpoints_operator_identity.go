@@ -35,7 +35,7 @@ func init() {
 	registerEndpoints(endpointFeature[operatorIdentityWiring]{
 		lines: map[string]endpointLine{
 			"/work-devices":                 {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
-			"/operator-binding":             {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/operator-binding":             {method: http.MethodGet, face: accessFace{family: faceOperatorBinding}, ownIntake: true},
 			"/operator-grants":              {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/admission-coverage":           {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 			"/operators":                    {method: http.MethodGet, face: operatorAccessAdministrationFace(), ownIntake: true},

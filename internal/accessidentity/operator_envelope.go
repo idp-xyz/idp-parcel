@@ -92,6 +92,35 @@ func NewOperatorMinter(
 	return &OperatorMinter{verifier: verifier, registry: registry, admission: admission, now: now}, nil
 }
 
+// verifiedOperator 校验令牌并装载本人在册的绑定与授予。调用方仍要核对所需的授予。
+func (minter *OperatorMinter) verifiedOperator(ctx context.Context, credential OperatorCredential) (OperatorSubject, OperatorStanding, error) {
+	subject, err := minter.verifier.VerifyOperatorCredential(ctx, credential)
+	if err != nil {
+		return OperatorSubject{}, OperatorStanding{}, err
+	}
+	standing, found, err := minter.registry.FindOperator(ctx, subject)
+	if err != nil {
+		return OperatorSubject{}, OperatorStanding{}, fmt.Errorf("%w: %w", ErrOperatorRegistryUnavailable, err)
+	}
+	if !found {
+		return OperatorSubject{}, OperatorStanding{}, ErrOperatorNotGranted
+	}
+	return subject, standing, nil
+}
+
+// ResolveOperatorBinding 只答本人绑定的租户。首位管理员在分配业务权限之前也要能认出自己正在管理哪家公司。
+func (minter *OperatorMinter) ResolveOperatorBinding(ctx context.Context, credential OperatorCredential) (string, error) {
+	_, standing, err := minter.verifiedOperator(ctx, credential)
+	if err != nil {
+		return "", err
+	}
+	at := minter.now()
+	if !standing.HoldsAt(CapabilityMasterDataAndOperationsRead, at) && !standing.HoldsAt(CapabilityOperatorAccessAdministration, at) {
+		return "", ErrOperatorNotGranted
+	}
+	return standing.binding.tenantID, nil
+}
+
 // MintOperator 铸造一次操作者出示的信封：校验令牌 → 查操作者册 → 按请求的租户与能力面核授予。
 //
 // 核验方的三格（未配置、令牌不过、取不回公钥集）原样交回；查册之后：册读不动答依赖故障，其余一律
@@ -103,13 +132,9 @@ func (minter *OperatorMinter) MintOperator(
 	credential OperatorCredential,
 	request OperatorRequest,
 ) (OperatorEnvelope, error) {
-	subject, err := minter.verifier.VerifyOperatorCredential(ctx, credential)
+	subject, standing, err := minter.verifiedOperator(ctx, credential)
 	if err != nil {
 		return OperatorEnvelope{}, err
-	}
-	standing, found, err := minter.registry.FindOperator(ctx, subject)
-	if err != nil {
-		return OperatorEnvelope{}, fmt.Errorf("%w: %w", ErrOperatorRegistryUnavailable, err)
 	}
 	at := minter.now()
 	granted := standing.HoldsAt(request.Face, at)
@@ -119,7 +144,7 @@ func (minter *OperatorMinter) MintOperator(
 	// 请求没指名租户时取册上的绑定：一个操作者只绑一个租户，取绑定仍是「身份来自册、不来自请求」。
 	// 指名了就比对，指名的不是绑定的那个就答未授予。
 	named := strings.TrimSpace(request.TenantID)
-	if !found || (named != "" && standing.binding.tenantID != named) || !granted {
+	if (named != "" && standing.binding.tenantID != named) || !granted {
 		return OperatorEnvelope{}, ErrOperatorNotGranted
 	}
 	// 准入范围判在授予之后：没有授予的人不该从答复里看出这个租户登没登区间。

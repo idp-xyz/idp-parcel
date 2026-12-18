@@ -10,7 +10,7 @@ import (
 	identityhttp "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/http"
 )
 
-// buildOperatorGrants 装授予自查（ADR-0315）：与操作者绑定同一个铸造器、同一面守口——主数据与运营查阅读，不判准入范围，
+// buildOperatorGrants 装授予自查（ADR-0315）：只认主数据与运营查阅读，不判准入范围，
 // 答的只是信封上铸造那一刻生效的授予。
 func buildOperatorGrants(minter *accessidentity.OperatorMinter) (http.Handler, error) {
 	if minter == nil {
