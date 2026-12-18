@@ -255,13 +255,24 @@ func invitationGrants(v ai.MemberInvitation, who ai.OperatorSubject, now time.Ti
 }
 
 var errMemberConflict = errors.New("member already registered")
+var errOtherTenant = errors.New("member bound to another tenant")
+
+func memberOutcome(result memberResult, err error) (memberResult, error) {
+	switch {
+	case errors.Is(err, errOtherTenant):
+		return memberResult{Outcome: ai.OperatorSubjectBoundToAnotherTenant.String()}, nil
+	case errors.Is(err, errMemberConflict):
+		return memberResult{Outcome: "ALREADY_REGISTERED"}, nil
+	case errors.Is(err, ai.ErrInvalidInvitation):
+		return memberResult{Outcome: "UNAVAILABLE"}, nil
+	default:
+		return result, err
+	}
+}
 
 func (s memberService) add(ctx context.Context, v ai.MemberInvitation, who ai.OperatorSubject) (memberResult, error) {
 	err := s.tx.WithinTransaction(ctx, func(ctx context.Context) error { return s.record(ctx, v, who) })
-	if errors.Is(err, errMemberConflict) {
-		return memberResult{Outcome: "ALREADY_REGISTERED"}, nil
-	}
-	return memberResult{Outcome: "ADDED"}, err
+	return memberOutcome(memberResult{Outcome: "ADDED"}, err)
 }
 
 func (s memberService) accept(ctx context.Context, who ai.OperatorSubject, email, secret string, preview bool) (memberResult, error) {
@@ -291,6 +302,16 @@ func (s memberService) accept(ctx context.Context, who ai.OperatorSubject, email
 			return nil
 		}
 		if preview {
+			standing, found, e := s.book.FindOperator(ctx, who)
+			if e != nil {
+				return e
+			}
+			if found {
+				if standing.Binding().TenantID() != v.Tenant {
+					return errOtherTenant
+				}
+				return errMemberConflict
+			}
 			result = memberResult{Outcome: "READY", Company: v.Tenant, Name: v.Name, ExpiresAt: &v.ExpiresAt}
 			return nil
 		}
@@ -307,13 +328,7 @@ func (s memberService) accept(ctx context.Context, who ai.OperatorSubject, email
 		result.Outcome = "ADDED"
 		return nil
 	})
-	if errors.Is(err, errMemberConflict) {
-		return memberResult{Outcome: "ALREADY_REGISTERED"}, nil
-	}
-	if errors.Is(err, ai.ErrInvalidInvitation) {
-		return memberResult{Outcome: "UNAVAILABLE"}, nil
-	}
-	return result, err
+	return memberOutcome(result, err)
 }
 
 func (s memberService) record(ctx context.Context, v ai.MemberInvitation, who ai.OperatorSubject) error {
@@ -341,6 +356,9 @@ func (s memberService) record(ctx context.Context, v ai.MemberInvitation, who ai
 	outcome, err := s.book.RegisterOperator(ctx, binding)
 	if err != nil {
 		return err
+	}
+	if outcome == ai.OperatorSubjectBoundToAnotherTenant {
+		return errOtherTenant
 	}
 	if outcome != ai.OperatorRegistrationRecorded {
 		return errMemberConflict

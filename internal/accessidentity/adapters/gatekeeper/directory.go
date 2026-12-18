@@ -84,7 +84,7 @@ func (d *Directory) request(ctx context.Context, method, path string, body, out 
 	return json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(out)
 }
 
-func (d *Directory) Mailbox(ctx context.Context, tenant, id string) (string, error) {
+func (d *Directory) mailbox(ctx context.Context, tenant, id string) (string, error) {
 	if !d.Enabled(tenant) || !key.MatchString(id) {
 		return "", unavailable
 	}
@@ -93,8 +93,9 @@ func (d *Directory) Mailbox(ctx context.Context, tenant, id string) (string, err
 		Org      string `json:"tenant_id"`
 		Email    string `json:"email"`
 		Verified bool   `json:"email_verified"`
+		Status   string `json:"status"`
 	}
-	if d.request(ctx, "GET", "/internal/users/"+id+"/authz?tenant="+d.organization, nil, &user) != nil || user.ID != id || user.Org != d.organization || !user.Verified {
+	if d.request(ctx, "GET", "/internal/users/"+id+"/authz?tenant="+d.organization, nil, &user) != nil || user.ID != id || user.Org != d.organization || user.Status != "active" || !user.Verified {
 		return "", unavailable
 	}
 	return strings.ToLower(strings.TrimSpace(user.Email)), nil
@@ -124,7 +125,7 @@ func (d *Directory) Lookup(ctx context.Context, tenant, email string) (string, e
 		found = user.ID
 	}
 	if found != "" {
-		verified, err := d.Mailbox(ctx, tenant, found)
+		verified, err := d.mailbox(ctx, tenant, found)
 		if err != nil || verified != email {
 			return "", unavailable
 		}
@@ -167,9 +168,10 @@ func (d *Directory) ActivatedMailbox(ctx context.Context, tenant, invitation, su
 	}
 	for _, v := range reply.Invitations {
 		if v.ID == invitation && v.Org == d.organization && v.AcceptedAt != nil {
-			mailbox, err := d.Mailbox(ctx, tenant, subject)
-			if err == nil && mailbox == v.Email {
-				return mailbox, nil
+			// 组织编号由查询方传入，单独查用户不能证明仍在本组织。
+			id, err := d.Lookup(ctx, tenant, v.Email)
+			if err == nil && id != "" && id == subject {
+				return v.Email, nil
 			}
 			break
 		}

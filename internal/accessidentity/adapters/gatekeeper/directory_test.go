@@ -17,6 +17,7 @@ func TestDirectoryBindsOrganizationAndConfirmedIdentity(t *testing.T) {
 	const member = "SYN-USER"
 	code := strings.Repeat("a", 43)
 	scope, verified, accepted, revoked := org, true, false, false
+	listed, status := true, "active"
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (r.Header.Get("Authorization") == "Bearer SYN-MEMBERS") != strings.HasPrefix(r.URL.Path, "/mgmt/") {
 			t.Error("组织密钥范围不符")
@@ -25,9 +26,13 @@ func TestDirectoryBindsOrganizationAndConfirmedIdentity(t *testing.T) {
 		case "GET /mgmt/v1/me":
 			fmt.Fprintf(w, `{"tenant_id":%q}`, scope)
 		case "GET /mgmt/v1/members":
+			if !listed {
+				fmt.Fprint(w, `{"members":[]}`)
+				return
+			}
 			fmt.Fprintf(w, `{"members":[{"id":%q,"email":%q,"status":"active"}]}`, member, email)
 		case "GET /internal/users/SYN-USER/authz?tenant=SYN-ORG":
-			fmt.Fprintf(w, `{"tenant_id":%q,"user_id":%q,"email":%q,"email_verified":%t}`, org, member, email, verified)
+			fmt.Fprintf(w, `{"tenant_id":%q,"user_id":%q,"email":%q,"email_verified":%t,"status":%q}`, org, member, email, verified, status)
 		case "POST /internal/tenants/SYN-ORG/invitations":
 			var req struct {
 				Email string
@@ -84,6 +89,18 @@ func TestDirectoryBindsOrganizationAndConfirmedIdentity(t *testing.T) {
 	}
 	if _, err := d.ActivatedMailbox(ctx, tenant, "SYN-DIFFERENT", member); err == nil {
 		t.Fatal("不能借另一份邀请入册")
+	}
+	listed = false
+	if _, err := d.ActivatedMailbox(ctx, tenant, id, member); err == nil {
+		t.Error("不能仅凭登录邮箱绕过组织成员关系")
+	}
+	listed = true
+	status = "suspended"
+	if _, err := d.ActivatedMailbox(ctx, tenant, id, member); err == nil {
+		t.Error("组织或账号停用后不能接受邀请")
+	}
+	if _, err := d.Lookup(ctx, tenant, email); err == nil {
+		t.Error("组织或账号停用后不能直接添加")
 	}
 	if d.Revoke(ctx, tenant, id) != nil || !revoked {
 		t.Fatal("未撤销邀请")

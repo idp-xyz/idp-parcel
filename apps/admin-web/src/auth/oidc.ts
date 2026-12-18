@@ -20,17 +20,19 @@
 // - 客户端标识同时是 parcel-api 操作者族的受众（IDP_PARCEL_OPERATOR_OIDC_AUDIENCE），签发方把它写进访问令牌的 aud。
 // - 签发方只登了 http://localhost:5173/auth/callback 这一个回调、逐字匹配，而回调地址取页面的 origin，所以本地
 //   开发要按 localhost 打开管理台，按 127.0.0.1 打开会被签发方拒。
-import { issuerFrom, tokenProxyPathOf } from './oidc-issuer';
+import { endpointBaseOf, issuerFrom, tokenProxyPathOf } from './oidc-issuer';
 
 // vite 的 define 把这个名字换成配置里的发行方；node 测试进程里没有它，typeof 探一下不会抛。
 declare const __PARCEL_OIDC_ISSUER__: string | undefined;
+declare const __PARCEL_OIDC_PROVIDER__: string | undefined;
 export const ISSUER = issuerFrom(typeof __PARCEL_OIDC_ISSUER__ === 'string' ? __PARCEL_OIDC_ISSUER__ : undefined);
 const CLIENT_ID = 'idp-parcel-admin-web';
 const SCOPE = 'openid profile email offline_access';
 
 // 同源代理前缀：演示发行方即 /oidc/dex/token → http://127.0.0.1:5556/dex/token（见 vite.config.ts）。
-const TOKEN_URL = tokenProxyPathOf(ISSUER);
-const AUTHORIZE_URL = `${ISSUER}/auth`;
+const endpointBase = endpointBaseOf(ISSUER, typeof __PARCEL_OIDC_PROVIDER__ === 'string' ? __PARCEL_OIDC_PROVIDER__ : undefined);
+const TOKEN_URL = tokenProxyPathOf(endpointBase);
+const AUTHORIZE_URL = `${endpointBase}/auth`;
 
 export const CALLBACK_PATH = '/auth/callback';
 

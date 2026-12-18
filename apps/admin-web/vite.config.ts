@@ -23,7 +23,10 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     // src/auth/oidc.ts 的 ISSUER 读的就是这个名字。
-    define: { __PARCEL_OIDC_ISSUER__: JSON.stringify(oidcIssuer) },
+    define: {
+      __PARCEL_OIDC_ISSUER__: JSON.stringify(oidcIssuer),
+      __PARCEL_OIDC_PROVIDER__: JSON.stringify(env.PARCEL_OIDC_PROVIDER ?? ''),
+    },
     build: {
       rollupOptions: {
         output: {

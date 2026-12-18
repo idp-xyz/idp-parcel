@@ -44,7 +44,7 @@ function Receipt({ result, name, email, onBack }: { result: Answer; name: string
       show('请选中上方链接手动复制。');
     }
   };
-  const message = `${name}，请用 ${email} ${result.activation ? '激活账号并' : ''}登录后确认加入公司。邀请链接仅供本人使用。\n${link}`;
+  const message = `${name}，请${result.activation ? '为 ' + email + ' 激活账号，再使用设置的用户名' : '用 ' + email} 登录后确认加入公司。邀请链接仅供本人使用。\n${link}`;
   return (
     <section className={`${panel} mx-auto mt-5 w-full max-w-2xl space-y-4 break-words type-body`}>
       <h2 className={`flex items-center gap-2 ${heading}`}><CheckCircle2 className="h-5 w-5" aria-hidden />

@@ -39,6 +39,7 @@ export function memberProblem(outcome?: string): string {
     USE_EXISTING: '这个邮箱已有登录账号。请返回成员资料，选择「添加已有账号」。',
     ACCOUNT_NOT_FOUND: '没有找到可用的账号。请核对登录邮箱，或返回成员资料邀请新成员。',
     ALREADY_PENDING: '这个邮箱已有待接受的邀请。如需重新生成链接，请先在成员资料页撤销原邀请。',
+    SUBJECT_BOUND_TO_ANOTHER_TENANT: '该账号已绑定其他公司，无法加入。请核对登录账号或联系管理员。',
     ALREADY_REGISTERED: '该账号已经是公司成员。原有权限保持不变。',
     SIGNUP_UNAVAILABLE: '当前登录系统暂不支持自助开户，请联系账号管理员。',
     DIRECTORY_UNAVAILABLE: '暂时无法核对登录账号，请稍后重试。',

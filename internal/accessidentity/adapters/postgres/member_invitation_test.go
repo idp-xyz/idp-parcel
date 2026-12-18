@@ -124,11 +124,20 @@ func TestMemberInvitationAcceptance(t *testing.T) {
 	if standing.Binding().TenantID() != tenantOne || !standing.HoldsAt(ai.CapabilityMasterDataAndOperationsRead, time.Now()) {
 		t.Fatal("入册或授权缺失")
 	}
-	dir := &memberDirectory{existing: v.recipient.Subject()}
+	previous := v.recipient
+	v.recipient = subjectOf(t, syntheticIssuer, "SYN-ELSEWHERE")
+	r.bind(t, bindingOf(t, v.recipient, "SYN-OTHER-TENANT", "SYN-JOINED"))
+	other := makeInvite()
+	memberCall(t, claim, "SYN-LOGIN", strings.Replace(other, "{", `{"preview":true,`, 1), 200, "SUBJECT_BOUND_TO_ANOTHER_TENANT")
+	memberCall(t, claim, "SYN-LOGIN", other, 200, "SUBJECT_BOUND_TO_ANOTHER_TENANT")
+	cancel()
+	dir := &memberDirectory{existing: previous.Subject()}
 	admin, claim = identityhttp.MemberEndpoints(v, v, r.transactor, r.registry, dir)
 	createLink := create
 	create = strings.Replace(create, "LINK", "EXISTING", 1)
 	memberCall(t, admin, "SYN-ADMIN", create, 200, "ALREADY_REGISTERED")
+	dir.existing = v.recipient.Subject()
+	memberCall(t, admin, "SYN-ADMIN", create, 200, "SUBJECT_BOUND_TO_ANOTHER_TENANT")
 	dir.existing = "SYN-DIRECT"
 	memberCall(t, admin, "SYN-ADMIN", create, 200, "ADDED")
 	dir.existing = ""
