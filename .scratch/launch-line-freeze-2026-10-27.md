@@ -295,6 +295,7 @@ Status: Accepted——2026-10-27 用户同意（会话 tops-20 提议：「定�
 - 2026-12-11｜接管与阶段评审表单的「写入项」只能从本公司放行清单里选，清单之外的能力与事实类型在页上填不进去｜`contextualField`（`registration-forms.ts`，同上目录）；评审意见｜R3
 - 2026-12-11｜工作台数不出供应商账单与收付款核销的待办，首页照实列页名：前者的「待审核」是页面从几个和派生的呈现词、读口上没有这一格，后者「在等人」的口径还没定（预收款本来就留着不核销）｜`uncountedQueuePages`（`apps/admin-web/src/pages/my-work/work-queue-registry.ts`）；工作台第二期｜R3
 - 2026-12-11｜客户可见范围只切运单类的读口与事件投递；清关、异常案件、对账、运输段各册不按客户收窄，只见部分客户的操作者在这些页与工作台上看得到全部客户的件｜`CustomerVisibility` 的消费方（`internal/accessidentity/visibility.go`）；工作台第二期核对｜R3
+- 2026-12-18｜币种与国家的启停记录标签随值一起放大，批量选择与确认页各自用集合合并代码｜币种页评审，`ReferenceStatus.tsx`、`CurrencySelection.tsx`、`ReferenceDialogs.tsx`｜R3
 
 ## 六、docs-consistency/code 队列的复核（2026-10-27，tops-26）
 

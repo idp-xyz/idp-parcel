@@ -8,7 +8,7 @@ import { useOperatorNames } from '../operator-access/use-operator-names';
 import { operatorLabel } from '../operator-access/operator-names';
 import { formatInstant } from '../moment';
 import { useCatalogue } from './use-catalogue';
-import { listCountries, listCurrencies, type CurrencyRecord } from './api';
+import { listCountries, listCurrencies, listCurrencyUsage, type CurrencyRecord } from './api';
 import {
   countByMinorUnitScale,
   currencyUsageText,
@@ -54,6 +54,7 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
   const names = useOperatorNames();
   const mayWrite = useMayConfigureEnablement();
   const [key, select] = useState<string | null>(currency || null);
+  const associations = useCatalogue(listCurrencyUsage, key);
   const [search, setSearch] = useState(currency);
   const [more, setMore] = useState(false);
   const [scale, setScale] = useState('ALL');
@@ -89,7 +90,13 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
   const selected = eligible.filter((row) => checked.has(row.code));
   const hidden = selected.filter((row) => !shown.has(row.code)).length;
   const selectedKeys = new Set(selected.map((row) => row.code));
-  const refreshing = scope.refreshing || catalogue.refreshing || countries.refreshing || countryScope.refreshing;
+  const refreshing = scope.refreshing || catalogue.refreshing || countries.refreshing || countryScope.refreshing || associations.refreshing;
+  const refreshError =
+    key && associations.answer && (associations.answer.kind !== 'outcome' || associations.answer.body.outcome !== 'CURRENCY_USAGE_LISTED')
+      ? '未能读取业务关联和关联汇率，请在详情中重试。'
+      : !enabled || !asOf || countries.answer?.kind !== 'outcome'
+        ? '部分国家或币种信息读取失败，请重试。'
+        : undefined;
   const unavailable = !!countryScope.answer && !enabled;
   const reset = () => {
     setScale('ALL');
@@ -113,6 +120,7 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
     countryScope.reload();
     catalogue.retry();
     countries.retry();
+    if (key) associations.retry();
   };
   const close = () => setDialog(null);
   const clearChoice = (label: string, clear: () => void) => (
@@ -273,6 +281,7 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
         }
         onRefresh={refresh}
         refreshing={refreshing}
+        refreshError={refreshError}
         beforeToolbar={
           ready && (
             <div className="shrink-0 space-y-2 border-b border-idpxyz-border px-6 py-2 type-body">
@@ -449,6 +458,7 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
                 key={row.code}
                 row={row}
                 scope={scope}
+                associations={associations}
                 names={names}
                 countryName={countryName}
                 enabledCountries={enabled}

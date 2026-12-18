@@ -3,7 +3,7 @@ import { Button } from '@idpxyz/ui-primitives';
 import { X } from 'lucide-react';
 import { StatusPill } from '../../components/StatusPill';
 import type { OperatorNames } from '../operator-access/operator-names';
-import { listCurrencyUsage, type CurrencyRecord } from './api';
+import { listCurrencyUsage, type CurrencyRecord, type CurrencyUsage } from './api';
 import { useCatalogue } from './use-catalogue';
 import type { useScheduledEnablement } from './use-scheduled-enablement';
 import { CopyCode, ReferenceStanding, EnablementHistory } from './ReferenceStatus';
@@ -38,21 +38,28 @@ const usageLabels = [
   ['ledgers', '代收分户账'],
 ] as const;
 
+type UsageQuery = ReturnType<typeof useCatalogue<CurrencyUsage>>;
+
+// 停用确认须独立获取最新影响，不能复用已打开的详情。
 export function CurrencyImpact({
   codes,
-  detail = false,
   onRead,
 }: {
   codes: string[];
-  detail?: boolean;
   onRead?: (status: 'loading' | 'failed' | 'ready') => void;
 }) {
-  const { answer, retry, refreshing } = useCatalogue(listCurrencyUsage);
+  const query = useCatalogue(listCurrencyUsage);
+  const { answer, refreshing } = query;
   const state =
     !answer || refreshing ? 'loading' : answer.kind === 'outcome' && answer.body.outcome === 'CURRENCY_USAGE_LISTED' ? 'ready' : 'failed';
   useEffect(() => {
     onRead?.(state);
   }, [state, onRead]);
+  return <CurrencyAssociations codes={codes} query={query} />;
+}
+
+function CurrencyAssociations({ codes, query, detail = false }: { codes: string[]; query: UsageQuery; detail?: boolean }) {
+  const { answer, retry, refreshing } = query;
   if (!answer || refreshing) return <p role="status">正在读取业务关联…</p>;
   if (answer.kind !== 'outcome' || answer.body.outcome !== 'CURRENCY_USAGE_LISTED') {
     return (
@@ -115,7 +122,7 @@ export function CurrencyImpact({
             </div>
           ))}
           {[...unique.values()].some((r) => !r.available) && <p>请核对序列的生效期、当期取值和复核状态。</p>}
-          {detail && unique.size > 0 && (
+          {detail && (
             <Button variant="ghost" size="sm" disabled={refreshing} onClick={retry}>
               刷新关联
             </Button>
@@ -129,6 +136,7 @@ export function CurrencyImpact({
 export function CurrencyDetail({
   row,
   scope,
+  associations,
   names,
   countryName,
   enabledCountries,
@@ -140,6 +148,7 @@ export function CurrencyDetail({
 }: {
   row: CurrencyRecord;
   scope: Scope;
+  associations: UsageQuery;
   names: OperatorNames;
   countryName: CountryName;
   enabledCountries: string[] | null;
@@ -244,7 +253,7 @@ export function CurrencyDetail({
         )}
         <section className="space-y-2">
           <h3 className="type-section font-semibold">业务关联</h3>
-          <CurrencyImpact codes={[row.code]} detail />
+          <CurrencyAssociations codes={[row.code]} query={associations} detail />
         </section>
       </div>
     </div>

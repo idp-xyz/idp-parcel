@@ -82,6 +82,8 @@ export interface WorkbenchPageTemplateProps<Row> {
   /** 刷新钮；refreshing 由调用方按「有没有一问在途」给，收尾时模板报 toast。 */
   onRefresh?: () => void;
   refreshing?: boolean;
+  /** 列表仍可显示，但关联信息刷新失败时，避免误报整页刷新成功。 */
+  refreshError?: string;
   primaryAction?: ReactNode;
   /** 不传就不摆检索框。读口没有检索词的册子不摆一个按了没有用的框。 */
   search?: { value: string; onChange: (value: string) => void; placeholder?: string };
@@ -165,6 +167,7 @@ export function WorkbenchPageTemplate<Row>({
   kpis,
   onRefresh,
   refreshing = false,
+  refreshError,
   primaryAction,
   search,
   statusChips,
@@ -275,16 +278,16 @@ export function WorkbenchPageTemplate<Row>({
     if (!refreshSeen.current) return;
     refreshRequested.current = false;
     refreshSeen.current = false;
-    if (viewState.kind === 'ready' || viewState.kind === 'empty') {
+    if (!refreshError && (viewState.kind === 'ready' || viewState.kind === 'empty')) {
       addToast({ type: 'success', title: '已刷新' });
     } else {
       addToast({
         type: 'error',
         title: '刷新未形成答案',
-        message: 'description' in viewState ? viewState.description : undefined,
+        message: refreshError ?? ('description' in viewState ? viewState.description : undefined),
       });
     }
-  }, [refreshing, viewState, addToast]);
+  }, [refreshing, refreshError, viewState, addToast]);
 
   const handleRefresh = () => {
     if (!onRefresh || refreshing) return;
