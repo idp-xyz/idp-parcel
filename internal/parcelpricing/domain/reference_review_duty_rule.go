@@ -1,6 +1,11 @@
 package domain
 
-import "errors"
+import (
+	"errors"
+	"time"
+
+	"go.idp.xyz/idp-parcel/internal/platform/ruleversion"
+)
 
 // 参考复核职责规则（ADR-0262 决定一）：租户对计价参考序列与目录人工复核的治理规则，一租户一条，序列与目录共用——两者复核
 // 的都是一次外部事实的转录（ADR-0109 决定二）。它与价卡发布审批职责规则分立：租户对一周一期、常由一个人照公布页转录的
@@ -21,6 +26,7 @@ var (
 // ReferenceReviewDutyRule 声明两格：复核者须否与该版本的登记者为不同主体、复核者须持哪一格授予。两格都不要求也是一条合法的
 // 租户声明——单人可复核由租户说出，不由系统默认；规则未登记时人工复核答`未配置`、不放行，产品不写死双人也不写死单人。
 type ReferenceReviewDutyRule struct {
+	checkedAt        time.Time
 	revision         int
 	dedicated        bool
 	tenant           TenantID
@@ -64,7 +70,7 @@ func (rule ReferenceReviewDutyRule) admit(tenant TenantID, registrant string, re
 		// 保留旧版受控命令的授予语义。经独立审批入口进入的主体不能用新权限审批旧规则的单据。
 		approval, _ := NewOperatorGrant("PRICING_REFERENCE_REVIEW")
 		write, _ := NewOperatorGrant("REGISTRY_CONFIGURATION_WRITE")
-		if (rule.dedicated && !reviewer.Holds(approval)) || (!rule.dedicated && reviewer.Holds(approval) && !reviewer.Holds(write)) {
+		if !ruleversion.Allows(rule.dedicated, reviewer.Holds(approval), reviewer.Holds(write)) {
 			return ErrReferenceReviewerLacksRequiredGrant
 		}
 	}
@@ -83,3 +89,9 @@ func (rule ReferenceReviewDutyRule) WithRevision(revision int, dedicated bool) R
 	return rule
 }
 func (rule ReferenceReviewDutyRule) Revision() int { return rule.revision }
+
+// CheckedAt 记录实际核权时刻，不能用调用方提供的业务复核时间回选旧规则。
+func (rule ReferenceReviewDutyRule) CheckedAt(at time.Time) ReferenceReviewDutyRule {
+	rule.checkedAt = at
+	return rule
+}

@@ -11,7 +11,7 @@ ALTER TABLE parcel_pricing.price_card_approval_duty_rule
 CREATE VIEW parcel_pricing.active_price_card_approval_duty_rule AS
     SELECT DISTINCT ON (tenant_id) *
       FROM parcel_pricing.price_card_approval_duty_rule
-     WHERE state = 'APPROVED' AND effective_at <= CURRENT_TIMESTAMP
+     WHERE state = 'APPROVED' AND effective_at <= statement_timestamp()
      ORDER BY tenant_id, revision DESC;
 
 ALTER TABLE parcel_pricing.reference_review_duty_rule
@@ -26,11 +26,11 @@ ALTER TABLE parcel_pricing.reference_review_duty_rule
 CREATE VIEW parcel_pricing.active_reference_review_duty_rule AS
     SELECT DISTINCT ON (tenant_id) *
       FROM parcel_pricing.reference_review_duty_rule
-     WHERE state = 'APPROVED' AND effective_at <= CURRENT_TIMESTAMP
+     WHERE state = 'APPROVED' AND effective_at <= statement_timestamp()
      ORDER BY tenant_id, revision DESC;
 
 ALTER TABLE parcel_pricing.price_card_draft ADD COLUMN approval_revision integer CHECK (approval_revision > 0);
 
-ALTER TABLE parcel_pricing.reference_series_review ADD COLUMN approval_revision integer CHECK (approval_revision > 0);
+ALTER TABLE parcel_pricing.reference_series_review ADD COLUMN approval_revision integer CHECK (approval_revision > 0), ADD COLUMN approval_checked_at timestamptz;
 
-ALTER TABLE parcel_pricing.reference_catalogue_review ADD COLUMN approval_revision integer CHECK (approval_revision > 0);
+ALTER TABLE parcel_pricing.reference_catalogue_review ADD COLUMN approval_revision integer CHECK (approval_revision > 0), ADD COLUMN approval_checked_at timestamptz;

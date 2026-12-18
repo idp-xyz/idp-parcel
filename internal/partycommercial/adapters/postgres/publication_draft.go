@@ -484,7 +484,7 @@ var (
 
 func (repository *ApprovalDutyRules) LoadApprovalDutyRule(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, at time.Time,
 ) (domain.ApprovalDutyRule, bool, error) {
 	none := domain.ApprovalDutyRule{}
 	if tenant.String() == "" {
@@ -499,9 +499,10 @@ func (repository *ApprovalDutyRules) LoadApprovalDutyRule(
 	var level *string
 	err = querier.QueryRow(ctx,
 		`SELECT requires_distinct_subjects, required_approver_level, revision, jsonb_array_length(events) > 0
-		   FROM party_commercial.active_publication_approval_duty_rule
-		  WHERE tenant_id = $1`,
-		tenant.String(),
+		   FROM party_commercial.publication_approval_duty_rule
+		  WHERE tenant_id = $1 AND state = 'APPROVED' AND effective_at <= $2
+     ORDER BY revision DESC LIMIT 1`,
+		tenant.String(), at.UTC(),
 	).Scan(&distinct, &level, &revision, &dedicated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
@@ -620,7 +621,8 @@ func (repository *ApprovalDutyRules) saveRule(
 	err = executor.QueryRow(ctx,
 		`SELECT requires_distinct_subjects, required_approver_level, jsonb_array_length(events) > 0
 		   FROM party_commercial.publication_approval_duty_rule
-		  WHERE tenant_id = $1 ORDER BY revision DESC LIMIT 1`,
+		  WHERE tenant_id = $1
+          ORDER BY (state='APPROVED' AND effective_at <= statement_timestamp()) DESC, revision DESC LIMIT 1`,
 		rule.Tenant().String(),
 	).Scan(&existingDistinct, &existingLevel, &dedicated)
 	if errors.Is(err, pgx.ErrNoRows) {

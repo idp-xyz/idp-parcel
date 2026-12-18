@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"go.idp.xyz/idp-parcel/internal/platform/ruleversion"
 )
 
 // 本文件是价卡草稿「已校验 → 已批准 → 已发布」两步推进（ADR-0101 决定五、六；票 price-card-import/04）。批准与录入是
@@ -138,7 +140,7 @@ func (draft PriceCardDraft) Approve(approver OperatorSubject, rule PriceCardAppr
 		// 保留旧版受控命令的授予语义。经独立审批入口进入的主体不能用新权限审批旧规则的单据。
 		approval, _ := NewOperatorGrant("PRICE_CARD_APPROVAL")
 		write, _ := NewOperatorGrant("REGISTRY_CONFIGURATION_WRITE")
-		if (rule.dedicated && !approver.Holds(approval)) || (!rule.dedicated && approver.Holds(approval) && !approver.Holds(write)) {
+		if !ruleversion.Allows(rule.dedicated, approver.Holds(approval), approver.Holds(write)) {
 			return PriceCardDraft{}, ErrDraftApproverLacksRequiredGrant
 		}
 	}

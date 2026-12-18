@@ -277,7 +277,7 @@ type dutyRuleStore struct {
 	found bool
 }
 
-func (store dutyRuleStore) LoadApprovalDutyRule(context.Context, domain.TenantID) (domain.ApprovalDutyRule, bool, error) {
+func (store dutyRuleStore) LoadApprovalDutyRule(context.Context, domain.TenantID, time.Time) (domain.ApprovalDutyRule, bool, error) {
 	return store.rule, store.found, nil
 }
 

@@ -448,11 +448,11 @@ func TestDraftTableRejectsRowsTheRehydrationGateWouldRefuse(t *testing.T) {
 // Covers: PAR-COM-18 / ADR-0126 Decision 三 — 规则一租户一条：登记后读回逐格相同；缺行即未登记（found=false，
 // 不是 error）；同内容重放、异内容冲突且原行不动；他租户读不到。
 func TestApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
-	_, rules, transactor, _ := newDraftRegistry(t)
+	_, rules, transactor, db := newDraftRegistry(t)
 	ctx := t.Context()
 	tenant := pcTenant(t, "tenant-1")
 
-	if _, found, err := rules.LoadApprovalDutyRule(ctx, tenant); err != nil || found {
+	if _, found, err := rules.LoadApprovalDutyRule(ctx, tenant, time.Now()); err != nil || found {
 		t.Fatalf("未登记应答 found=false：found=%v err=%v", found, err)
 	}
 
@@ -472,7 +472,7 @@ func TestApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	if outcome := save(strict); outcome != ports.ApprovalDutyRuleSaved {
 		t.Fatalf("save outcome = %s", outcome)
 	}
-	loaded, found, err := rules.LoadApprovalDutyRule(ctx, tenant)
+	loaded, found, err := rules.LoadApprovalDutyRule(ctx, tenant, time.Now())
 	if err != nil || !found {
 		t.Fatalf("读回：found=%v err=%v", found, err)
 	}
@@ -481,6 +481,16 @@ func TestApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 		t.Fatalf("读回的规则变了：%#v", loaded)
 	}
 
+	// 已撤回的新版本不能把当前生效的旧登记重放误判为冲突。
+	mustWithinPublicationTransaction(t, transactor, ctx, func(txCtx context.Context) error {
+		executor, err := db.RequireExecutor(txCtx)
+		if err != nil {
+			return err
+		}
+		_, err = executor.Exec(txCtx, `INSERT INTO party_commercial.publication_approval_duty_rule
+    (tenant_id,revision,state,requires_distinct_subjects) VALUES($1,2,'CANCELLED',false)`, tenant.String())
+		return err
+	})
 	if outcome := save(strict); outcome != ports.ApprovalDutyRuleAlreadyRegistered {
 		t.Fatalf("replay outcome = %s", outcome)
 	}
@@ -491,11 +501,11 @@ func TestApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	if outcome := save(loose); outcome != ports.ApprovalDutyRuleContentConflict {
 		t.Fatalf("conflict outcome = %s", outcome)
 	}
-	if loaded, _, _ := rules.LoadApprovalDutyRule(ctx, tenant); !loaded.RequiresDistinctSubjects() {
+	if loaded, _, _ := rules.LoadApprovalDutyRule(ctx, tenant, time.Now()); !loaded.RequiresDistinctSubjects() {
 		t.Fatal("冲突写入改动了原行")
 	}
 
-	if _, found, err := rules.LoadApprovalDutyRule(ctx, pcTenant(t, "tenant-2")); err != nil || found {
+	if _, found, err := rules.LoadApprovalDutyRule(ctx, pcTenant(t, "tenant-2"), time.Now()); err != nil || found {
 		t.Fatalf("他租户读到了本租户的规则：found=%v err=%v", found, err)
 	}
 
@@ -508,7 +518,7 @@ func TestApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	if outcome := save(permissive); outcome != ports.ApprovalDutyRuleSaved {
 		t.Fatalf("permissive save = %s", outcome)
 	}
-	loaded, found, err = rules.LoadApprovalDutyRule(ctx, other)
+	loaded, found, err = rules.LoadApprovalDutyRule(ctx, other, time.Now())
 	if err != nil || !found || loaded.RequiresDistinctSubjects() {
 		t.Fatalf("permissive 读回：%#v %v %v", loaded, found, err)
 	}

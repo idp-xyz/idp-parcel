@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/application"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
@@ -19,7 +20,7 @@ type approvalDutyRuleRegistryDouble struct {
 	saved   []domain.PriceCardApprovalDutyRule
 }
 
-func (double *approvalDutyRuleRegistryDouble) LoadPriceCardApprovalDutyRule(context.Context, domain.TenantID) (domain.PriceCardApprovalDutyRule, bool, error) {
+func (double *approvalDutyRuleRegistryDouble) LoadPriceCardApprovalDutyRule(context.Context, domain.TenantID, time.Time) (domain.PriceCardApprovalDutyRule, bool, error) {
 	return domain.PriceCardApprovalDutyRule{}, false, nil
 }
 

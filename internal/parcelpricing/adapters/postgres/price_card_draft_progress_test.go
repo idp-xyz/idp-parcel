@@ -209,7 +209,7 @@ func TestTheProgressWritesNeedATransaction(t *testing.T) {
 func TestThePriceCardApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	store := newProgressStore(t)
 	tenant := evaluationValue(t, domain.NewTenantID, "SYN-TENANT-01")
-	if _, found, err := store.rules.LoadPriceCardApprovalDutyRule(t.Context(), tenant); err != nil || found {
+	if _, found, err := store.rules.LoadPriceCardApprovalDutyRule(t.Context(), tenant, time.Now()); err != nil || found {
 		t.Fatalf("没登的规则：found=%v err=%v", found, err)
 	}
 	supervisor := evaluationValue(t, domain.NewOperatorGrant, "SYN-GRANT-PRICING-SUPERVISOR")
@@ -228,7 +228,7 @@ func TestThePriceCardApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	if outcome := save(strict); outcome != ports.PriceCardApprovalDutyRuleSaved {
 		t.Fatalf("首登 = %v", outcome)
 	}
-	loaded, found, err := store.rules.LoadPriceCardApprovalDutyRule(t.Context(), tenant)
+	loaded, found, err := store.rules.LoadPriceCardApprovalDutyRule(t.Context(), tenant, time.Now())
 	if grant, required := loaded.RequiredGrant(); err != nil || !found || !loaded.RequiresDistinctSubjects() || !required || grant != supervisor {
 		t.Fatalf("读回 = %+v found=%v err=%v", loaded, found, err)
 	}
@@ -242,7 +242,7 @@ func TestThePriceCardApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	if outcome := save(loose); outcome != ports.PriceCardApprovalDutyRuleContentConflict {
 		t.Fatalf("异内容再登 = %v", outcome)
 	}
-	if kept, _, _ := store.rules.LoadPriceCardApprovalDutyRule(t.Context(), tenant); !kept.RequiresDistinctSubjects() {
+	if kept, _, _ := store.rules.LoadPriceCardApprovalDutyRule(t.Context(), tenant, time.Now()); !kept.RequiresDistinctSubjects() {
 		t.Fatal("冲突顶替了原行")
 	}
 
@@ -254,7 +254,7 @@ func TestThePriceCardApprovalDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	if outcome := save(permissive); outcome != ports.PriceCardApprovalDutyRuleSaved {
 		t.Fatalf("别的租户首登 = %v", outcome)
 	}
-	read, found, err := store.rules.LoadPriceCardApprovalDutyRule(t.Context(), other)
+	read, found, err := store.rules.LoadPriceCardApprovalDutyRule(t.Context(), other, time.Now())
 	if _, required := read.RequiredGrant(); err != nil || !found || read.RequiresDistinctSubjects() || required {
 		t.Fatalf("两格都不要求的规则读回 = %+v found=%v err=%v", read, found, err)
 	}

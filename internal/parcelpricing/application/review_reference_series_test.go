@@ -82,7 +82,7 @@ type dutyRuleViewDouble struct {
 	asked int
 }
 
-func (double *dutyRuleViewDouble) LoadReferenceReviewDutyRule(_ context.Context, _ domain.TenantID) (domain.ReferenceReviewDutyRule, bool, error) {
+func (double *dutyRuleViewDouble) LoadReferenceReviewDutyRule(_ context.Context, _ domain.TenantID, _ time.Time) (domain.ReferenceReviewDutyRule, bool, error) {
 	double.asked++
 	return double.rule, double.found, double.err
 }

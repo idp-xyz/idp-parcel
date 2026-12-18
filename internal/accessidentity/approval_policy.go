@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -80,77 +81,6 @@ func (p ApprovalPolicies) History(ctx context.Context, tenant string) (map[strin
 	return rows, nil
 }
 
-func currentApproval(history []ruleversion.Row, now time.Time) ruleversion.Row {
-	for _, v := range slices.Backward(history) {
-		if v.State == "APPROVED" && !v.EffectiveAt.After(now) {
-			return v
-		}
-	}
-	return ruleversion.Row{}
-}
-
-func nextApproval(history []ruleversion.Row, c ApprovalChange, item PolicyItem, actor string, now time.Time) (ruleversion.Row, string) {
-	none := ruleversion.Row{}
-	var last ruleversion.Row
-	if len(history) > 0 {
-		last = history[len(history)-1]
-	}
-	if last.Version != item.Version {
-		return none, "CONTENT_CONFLICT"
-	}
-	event := ruleversion.Event{Action: c.Action, Actor: actor, Reason: strings.TrimSpace(c.Reason), At: now, RequestID: c.RequestID}
-	scheduled := last.State == "APPROVED" && last.EffectiveAt.After(now)
-	if c.Action == "SUBMIT" {
-		if last.State == "PENDING" || scheduled {
-			return none, "OUTSTANDING_CHANGE"
-		}
-		v := ruleversion.Row{Version: last.Version + 1, Distinct: *item.Distinct, State: "APPROVED", RegisteredBy: actor, RegisteredAt: now, EffectiveAt: now, Events: []ruleversion.Event{event}}
-		if c.EffectiveAt != nil {
-			at := c.EffectiveAt.UTC().Truncate(time.Microsecond)
-			if !at.After(now) || at.Year() > 9999 {
-				return none, "INVALID_EFFECTIVE_TIME"
-			}
-			v.EffectiveAt = at
-		}
-		if item.RequireRead {
-			v.Required = string(CapabilityMasterDataAndOperationsRead)
-		}
-		old := currentApproval(history, now)
-		if old.Version > 0 {
-			hadRead := old.Required == string(CapabilityMasterDataAndOperationsRead)
-			if len(old.Events) > 0 && old.Distinct == v.Distinct && old.Required == v.Required {
-				return none, "NO_CHANGE"
-			}
-			if (old.Distinct && !v.Distinct) || (hadRead && !item.RequireRead) {
-				v.State = "PENDING"
-			}
-		}
-		return v, ""
-	}
-	if last.State != "PENDING" && !(scheduled && c.Action == "CANCEL") {
-		return none, "CONTENT_CONFLICT"
-	}
-	if c.Action != "CANCEL" && actor == last.RegisteredBy {
-		return none, "SELF_REVIEW"
-	}
-	switch c.Action {
-	case "APPROVE":
-		last.State = "APPROVED"
-		// 复核超过预约时刻时从复核通过起执行，不追溯生效。
-		if last.EffectiveAt.Before(now) {
-			last.EffectiveAt = now
-		}
-	case "REJECT":
-		last.State = "REJECTED"
-	case "CANCEL":
-		last.State = "CANCELLED"
-	default:
-		return none, "CONTENT_CONFLICT"
-	}
-	last.Events = append(slices.Clone(last.Events), event)
-	return last, ""
-}
-
 // 一家公司的一次修改只在一个事务中处理。先核完所有版本及原请求，再写任一册。
 // 复核、撤回和重试与发起一样受租户锁保护，旧请求即使在后续版本生效后重放也不再执行。
 func (p ApprovalPolicies) Change(ctx context.Context, tenant string, subject OperatorSubject, c ApprovalChange) (string, error) {
@@ -183,17 +113,20 @@ func (p ApprovalPolicies) Change(ctx context.Context, tenant string, subject Ope
 			}
 		}
 	}
-	edits := make([]ruleversion.Row, len(c.Items))
-	for i, item := range c.Items {
-		v, problem := nextApproval(rows[item.Kind], c, item, actor, now)
+	// 各业务册先按自己的领域规则形成提交动作。管理面只负责认证、幂等检查与事务协调。
+	commits := make([]ruleversion.Commit, 0, len(c.Items))
+	for _, item := range c.Items {
+		event := ruleversion.Event{Action: c.Action, Actor: actor, Reason: strings.TrimSpace(c.Reason), At: now, RequestID: c.RequestID, Digest: digest}
+		commit, problem := p.Books[item.Kind].Prepare(tenant, rows[item.Kind], ruleversion.Request{
+			Event: event, Version: item.Version, Distinct: item.Distinct, RequireRead: item.RequireRead, EffectiveAt: c.EffectiveAt,
+		})
 		if problem != "" {
 			return problem, nil
 		}
-		v.Events[len(v.Events)-1].Digest = digest
-		edits[i] = v
+		commits = append(commits, commit)
 	}
-	for i, item := range c.Items {
-		if err := p.Books[item.Kind].Save(ctx, tenant, edits[i]); err != nil {
+	for _, commit := range commits {
+		if err := commit(ctx); err != nil {
 			return "", err
 		}
 	}
@@ -210,4 +143,18 @@ func (p ApprovalPolicies) DedicatedApprovals(ctx context.Context, tenant string)
 		result[face] = dedicated
 	}
 	return result, nil
+}
+
+// MintRegistryOrApproval 仅在审批入口尝试独立权限。未持有时按旧版配置写鉴权。
+// 最终的基础权限由各业务册在审批事务中按生效版本核对。
+func MintRegistryOrApproval(ctx context.Context, minter interface {
+	MintOperator(context.Context, OperatorCredential, OperatorRequest) (OperatorEnvelope, error)
+}, credential OperatorCredential, approval CapabilityFace) (OperatorEnvelope, error) {
+	if approval != "" {
+		envelope, err := minter.MintOperator(ctx, credential, OperatorRequest{Face: approval})
+		if !errors.Is(err, ErrOperatorNotGranted) {
+			return envelope, err
+		}
+	}
+	return minter.MintOperator(ctx, credential, OperatorRequest{Face: CapabilityRegistryConfigurationWrite})
 }

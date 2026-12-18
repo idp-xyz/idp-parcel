@@ -125,3 +125,34 @@ func TestRegistryGradesTranslateIntoPricingGrades(t *testing.T) {
 		})
 	}
 }
+
+func TestDraftListingNeedsReadAlongsideIndependentApproval(t *testing.T) {
+	const approve = identity.CapabilityPriceCardApproval
+	const view = identity.CapabilityMasterDataAndOperationsRead
+	const write = identity.CapabilityRegistryConfigurationWrite
+	for _, c := range []struct {
+		faces                []identity.CapabilityFace
+		list, approval, edit bool
+	}{
+		{[]identity.CapabilityFace{approve}, false, true, false},
+		{[]identity.CapabilityFace{view}, false, false, false},
+		{[]identity.CapabilityFace{identity.CapabilityReferenceReview, view}, false, false, false},
+		{[]identity.CapabilityFace{approve, view}, true, true, false},
+		{[]identity.CapabilityFace{write}, true, true, true},
+	} {
+		auth := authenticator(t, operatorVerifier{}, operatorRegister{faces: c.faces})
+		for name, pair := range map[string]struct {
+			auth *ppaccess.OperatorRegistryAuthenticator
+			want bool
+		}{
+			"查阅":   {auth.ForPriceCardDraftRead(), c.list},
+			"批准入口": {auth.ForApproval(approve), c.approval},
+			"配置写":  {auth, c.edit},
+		} {
+			_, err := pair.auth.AuthenticateRegistryWrite(t.Context(), "SYN-TOKEN")
+			if (err == nil) != pair.want || err != nil && !errors.Is(err, pricinghttp.ErrOperatorNotGranted) {
+				t.Fatalf("%s %v: %v", name, c.faces, err)
+			}
+		}
+	}
+}

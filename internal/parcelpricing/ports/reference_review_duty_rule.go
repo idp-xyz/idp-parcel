@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 )
@@ -37,7 +38,7 @@ func (outcome ReferenceReviewDutyRuleSaveOutcome) String() string {
 
 // ReferenceReviewDutyRuleView 按租户读规则。found=false 就是未登记——人工复核据此答`未配置`、不放行，不以任何默认代替。
 type ReferenceReviewDutyRuleView interface {
-	LoadReferenceReviewDutyRule(ctx context.Context, tenant domain.TenantID) (domain.ReferenceReviewDutyRule, bool, error)
+	LoadReferenceReviewDutyRule(ctx context.Context, tenant domain.TenantID, at time.Time) (domain.ReferenceReviewDutyRule, bool, error)
 }
 
 // ReferenceReviewDutyRuleRegistry 在读口之上加登记写口，一租户一条：同内容重放，异内容答冲突、原行不被顶替。

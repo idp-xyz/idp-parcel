@@ -117,6 +117,10 @@ func (handler *RegisterApprovalDutyRuleHandler) Handle(
 	if err != nil {
 		return none, fmt.Errorf("register approval duty rule: %w", err)
 	}
+	if !found && outcome == ApprovalDutyRuleRegistrationConflict {
+		// 第一版可能尚未生效或已经撤回，旧登记口仍须如实答版本冲突。
+		return ApprovalDutyRuleRegistrationResult{Outcome: outcome}, nil
+	}
 	if !found {
 		return none, fmt.Errorf("register approval duty rule: the register answered %q but holds no rule", saved)
 	}

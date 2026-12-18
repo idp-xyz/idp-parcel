@@ -1,9 +1,9 @@
 package main
 
 import (
-	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	"net/http"
 
+	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	pricinghttp "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/http"
 	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
@@ -76,7 +76,7 @@ func init() {
 				// 登记册 Intake——Consequences 写明草稿查阅读口也挂操作者 Intake，所以读口不走查阅行的 Intake 变量，隔离读放行换不了
 				// 它。读口另立 `-draft-views` 路径：`/pricing-price-card-drafts` 已是录入口，一个路径只挂一个方法。
 				{Pattern: "/pricing-price-card-drafts", Handler: pricinghttp.NewSubmitPriceCardDraftEndpoint(channels.operatorRegistries.pricing, wiring.priceCardDraftSubmission)},
-				{Pattern: "/pricing-price-card-draft-views", Handler: pricinghttp.NewQueryPriceCardDraftsEndpoint(channels.operatorRegistries.priceCardApproval, wiring.priceCardDrafts)},
+				{Pattern: "/pricing-price-card-draft-views", Handler: pricinghttp.NewQueryPriceCardDraftsEndpoint(channels.operatorRegistries.priceCardDraftRead, wiring.priceCardDrafts)},
 				// 价卡草稿批准口与发布口（ADR-0101 决定五，票 price-card-import/04）：同挂操作者渠道的登记册 Intake——批准者主体与
 				// 授予集要从信封来（spec 自决第 4 格 2026-09-25 更正：本批各口直接挂这个 Intake）。发布在用例层交既有价卡登记，
 				// 不经 `/pricing-price-card-registrations` 那一口。

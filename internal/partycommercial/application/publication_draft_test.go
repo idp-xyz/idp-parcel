@@ -101,7 +101,7 @@ type approvalDutyRuleDouble struct {
 	err   error
 }
 
-func (double approvalDutyRuleDouble) LoadApprovalDutyRule(context.Context, domain.TenantID) (domain.ApprovalDutyRule, bool, error) {
+func (double approvalDutyRuleDouble) LoadApprovalDutyRule(context.Context, domain.TenantID, time.Time) (domain.ApprovalDutyRule, bool, error) {
 	return double.rule, double.found, double.err
 }
 

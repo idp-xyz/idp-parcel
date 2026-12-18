@@ -10,7 +10,9 @@ import (
 	ai "go.idp.xyz/idp-parcel/internal/accessidentity"
 	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
 	pppg "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
+	pp "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	pcpg "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
+	pc "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
 	"go.idp.xyz/idp-parcel/internal/platform/pgtest"
 	"go.idp.xyz/idp-parcel/internal/platform/ruleversion"
@@ -84,6 +86,29 @@ func TestApprovalPolicyLifecycle(t *testing.T) {
 	c.RequestID = "syn-4"
 	change("SYN-A", c, "RECORDED")
 	check(2)
+	commercial, err := pcpg.NewApprovalDutyRules(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pcTenant, _ := pc.NewTenantID(tenant)
+	future = future.Truncate(time.Microsecond)
+	for _, at := range []time.Time{future.Add(-time.Microsecond), future} {
+		rule, found, err := commercial.LoadApprovalDutyRule(ctx, pcTenant, at)
+		if err != nil || !found || rule.RequiresDistinctSubjects() != at.Equal(future) {
+			t.Fatalf("生效边界 %s %v %v", at, rule, err)
+		}
+	}
+	ppTenant, _ := pp.NewTenantID(tenant)
+	cards, _ := pppg.NewPriceCardApprovalDutyRules(db)
+	references, _ := pppg.NewReferenceReviewDutyRules(db)
+	card, found, err := cards.LoadPriceCardApprovalDutyRule(ctx, ppTenant, future)
+	if err != nil || !found || card.Revision() != 1 {
+		t.Fatal(card, err)
+	}
+	ref, found, err := references.LoadReferenceReviewDutyRule(ctx, ppTenant, future)
+	if err != nil || !found || ref.Revision() != 1 {
+		t.Fatal(ref, err)
+	}
 	review.RequestID = "syn-5"
 	review.Action = "CANCEL"
 	review.Items[0].Version = 3

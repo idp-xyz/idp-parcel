@@ -10,7 +10,7 @@ ALTER TABLE party_commercial.publication_approval_duty_rule
 CREATE VIEW party_commercial.active_publication_approval_duty_rule AS
     SELECT DISTINCT ON (tenant_id) *
       FROM party_commercial.publication_approval_duty_rule
-     WHERE state = 'APPROVED' AND effective_at <= CURRENT_TIMESTAMP
+     WHERE state = 'APPROVED' AND effective_at <= statement_timestamp()
      ORDER BY tenant_id, revision DESC;
 
 ALTER TABLE party_commercial.publication_draft ADD COLUMN approval_revision integer CHECK (approval_revision > 0);

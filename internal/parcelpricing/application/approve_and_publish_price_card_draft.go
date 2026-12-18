@@ -117,7 +117,8 @@ func (handler *ApprovePriceCardDraftHandler) Handle(ctx context.Context, command
 		return ApprovePriceCardDraftResult{Outcome: PriceCardApprovalDraftWithdrawn}, nil
 	}
 
-	rule, configured, err := handler.rules.LoadPriceCardApprovalDutyRule(ctx, command.Tenant)
+	approvedAt := handler.clock.Now()
+	rule, configured, err := handler.rules.LoadPriceCardApprovalDutyRule(ctx, command.Tenant, approvedAt)
 	if err != nil {
 		return ApprovePriceCardDraftResult{}, fmt.Errorf("approve price card draft: %w", err)
 	}
@@ -125,7 +126,7 @@ func (handler *ApprovePriceCardDraftHandler) Handle(ctx context.Context, command
 		return ApprovePriceCardDraftResult{Outcome: PriceCardApprovalNotConfigured}, nil
 	}
 
-	approved, err := draft.Approve(command.Approver, rule, handler.clock.Now())
+	approved, err := draft.Approve(command.Approver, rule, approvedAt)
 	switch {
 	case errors.Is(err, domain.ErrDraftApproverIsSubmitter):
 		return ApprovePriceCardDraftResult{Outcome: PriceCardApprovalNeedsAnotherApprover}, nil

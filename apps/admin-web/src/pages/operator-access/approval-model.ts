@@ -111,7 +111,7 @@ export function describe(kind: Kind, v?: Version) {
 }
 
 export function weakening(v: Version | undefined, distinct: boolean, requireRead: boolean) {
-  return !!v && ((v.distinct && !distinct) || (v.required === read && !requireRead));
+  return !!v && ((v.distinct && !distinct) || (!!v.required && v.required !== (requireRead ? read : undefined)));
 }
 
 export function includesEvent(data: Snapshot, change: Change) {

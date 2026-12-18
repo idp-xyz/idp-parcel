@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/partycommercial/domain"
 	"go.idp.xyz/idp-parcel/internal/platform/cataloguepage"
@@ -117,7 +118,7 @@ func (outcome ApprovalDutyRuleSaveOutcome) String() string {
 // ApprovalDutyRuleView 按租户读审批职责规则（PAR-COM-18）。found=false 就是未登记——批准门据此答`未配置`、
 // 不放行（ADR-0126 Decision 三；分界句同 ADR-0052：读一个空登记册并如实答未配置不是默认实现）。
 type ApprovalDutyRuleView interface {
-	LoadApprovalDutyRule(ctx context.Context, tenant domain.TenantID) (domain.ApprovalDutyRule, bool, error)
+	LoadApprovalDutyRule(ctx context.Context, tenant domain.TenantID, at time.Time) (domain.ApprovalDutyRule, bool, error)
 }
 
 // ApprovalDutyRuleRegistry 在读口之上加登记写口。规则是租户治理参数（实例半边）：登记入口是 parcel-commercial 的受控

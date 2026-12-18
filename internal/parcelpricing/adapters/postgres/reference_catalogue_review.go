@@ -57,8 +57,8 @@ func (register *ReferenceCatalogueReviews) Record(
 
 	tag, err := executor.Exec(ctx,
 		`INSERT INTO parcel_pricing.reference_catalogue_review
-			(tenant_id, catalogue_id, catalogue_version, reviewer, reviewed_at, decision, basis, approval_revision)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8::integer,0))
+			(tenant_id, catalogue_id, catalogue_version, reviewer, reviewed_at, decision, basis, approval_revision, approval_checked_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8::integer,0),$9)
 		 ON CONFLICT DO NOTHING`,
 		review.Tenant().String(),
 		review.Reference().ID(),
@@ -66,7 +66,7 @@ func (register *ReferenceCatalogueReviews) Record(
 		review.Reviewer(),
 		review.ReviewedAt().UTC(),
 		review.Decision().String(),
-		review.Basis(), review.ApprovalRevision(),
+		review.Basis(), review.ApprovalRevision(), review.ApprovalCheckedAt(),
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError

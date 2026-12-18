@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/ports"
@@ -44,11 +45,12 @@ func NewQueryPricingDutyRulesHandler(
 
 // Handle 册上没有不是错误：那一条的 OnRegister 为假，就是未登记。
 func (handler *QueryPricingDutyRulesHandler) Handle(ctx context.Context, tenant domain.TenantID) (PricingDutyRulesReadback, error) {
-	approval, approvalFound, err := handler.approval.LoadPriceCardApprovalDutyRule(ctx, tenant)
+	at := time.Now().UTC()
+	approval, approvalFound, err := handler.approval.LoadPriceCardApprovalDutyRule(ctx, tenant, at)
 	if err != nil {
 		return PricingDutyRulesReadback{}, fmt.Errorf("query pricing duty rules: %w", err)
 	}
-	review, reviewFound, err := handler.review.LoadReferenceReviewDutyRule(ctx, tenant)
+	review, reviewFound, err := handler.review.LoadReferenceReviewDutyRule(ctx, tenant, at)
 	if err != nil {
 		return PricingDutyRulesReadback{}, fmt.Errorf("query pricing duty rules: %w", err)
 	}

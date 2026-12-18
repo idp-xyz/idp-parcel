@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/application"
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
@@ -19,7 +20,7 @@ type dutyRuleRegistryDouble struct {
 	saved   []domain.ReferenceReviewDutyRule
 }
 
-func (double *dutyRuleRegistryDouble) LoadReferenceReviewDutyRule(context.Context, domain.TenantID) (domain.ReferenceReviewDutyRule, bool, error) {
+func (double *dutyRuleRegistryDouble) LoadReferenceReviewDutyRule(context.Context, domain.TenantID, time.Time) (domain.ReferenceReviewDutyRule, bool, error) {
 	return domain.ReferenceReviewDutyRule{}, false, nil
 }
 

@@ -145,16 +145,17 @@ func (handler *ReviewReferenceSeriesHandler) Handle(
 		return SeriesReviewVersionUnknown, nil
 	}
 
+	checkedAt := handler.deps.Clock.Now()
 	reviewedAt := command.ReviewedAt
 	if reviewedAt.IsZero() {
-		reviewedAt = handler.deps.Clock.Now()
+		reviewedAt = checkedAt
 	}
 	var review domain.SeriesReview
 	if command.delegatedUnderExemption {
 		review, err = domain.NewExemptionDelegatedSeriesReview(registration, command.Reviewer, reviewedAt, command.Decision, command.Basis)
 	} else {
 		// 人工复核按租户的参考复核职责规则判；规则未登记即`未配置`、不落复核行，不以默认双人或默认单人代替（ADR-0262 决定一）。
-		rule, configured, loadErr := handler.deps.DutyRules.LoadReferenceReviewDutyRule(ctx, command.Tenant)
+		rule, configured, loadErr := handler.deps.DutyRules.LoadReferenceReviewDutyRule(ctx, command.Tenant, checkedAt)
 		if loadErr != nil {
 			return SeriesReviewUndecided, fmt.Errorf("review reference series: %w", loadErr)
 		}
@@ -165,7 +166,7 @@ func (handler *ReviewReferenceSeriesHandler) Handle(
 		if subjectErr != nil {
 			return SeriesReviewNotAccepted, nil
 		}
-		review, err = domain.NewSeriesReview(registration, reviewer, rule, reviewedAt, command.Decision, command.Basis)
+		review, err = domain.NewSeriesReview(registration, reviewer, rule.CheckedAt(checkedAt), reviewedAt, command.Decision, command.Basis)
 	}
 	switch {
 	case errors.Is(err, domain.ErrSeriesReviewerIsRegistrant):

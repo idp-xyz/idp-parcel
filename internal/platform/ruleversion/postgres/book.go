@@ -12,12 +12,13 @@ import (
 )
 
 type Book struct {
+	decide                  ruleversion.Decide
 	db                      *bentopg.DB
 	table, active, required string
 }
 
-func NewBook(db *bentopg.DB, schema, table, required string) *Book {
-	return &Book{db: db, active: pgx.Identifier{schema, "active_" + table}.Sanitize(), table: pgx.Identifier{schema, table}.Sanitize(), required: pgx.Identifier{required}.Sanitize()}
+func NewBook(db *bentopg.DB, schema, table, required string, decide ruleversion.Decide) *Book {
+	return &Book{db: db, decide: decide, active: pgx.Identifier{schema, "active_" + table}.Sanitize(), table: pgx.Identifier{schema, table}.Sanitize(), required: pgx.Identifier{required}.Sanitize()}
 }
 
 func (b *Book) History(ctx context.Context, tenant string) ([]ruleversion.Row, error) {
@@ -69,4 +70,12 @@ func (b *Book) Dedicated(ctx context.Context, tenant string) (bool, error) {
 	var dedicated bool
 	err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM `+b.active+` WHERE tenant_id=$1 AND jsonb_array_length(events)>0)`, tenant).Scan(&dedicated)
 	return dedicated, err
+}
+
+func (b *Book) Prepare(tenant string, history []ruleversion.Row, request ruleversion.Request) (ruleversion.Commit, string) {
+	row, problem := b.decide(tenant, history, request)
+	if problem != "" {
+		return nil, problem
+	}
+	return func(ctx context.Context) error { return b.Save(ctx, tenant, row) }, ""
 }

@@ -34,15 +34,7 @@ func NewOperatorRegistryAuthenticator(minter Minter) (*OperatorRegistryAuthentic
 }
 
 func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (commercialhttp.OperatorIdentity, error) {
-	face := authenticator.approval
-	if face == "" {
-		face = identity.CapabilityRegistryConfigurationWrite
-	}
-	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken), identity.OperatorRequest{Face: face})
-	// 旧版用业务配置权限。规则在批准事务中按实际生效版本再次核对基础权限。
-	if authenticator.approval != "" && errors.Is(err, identity.ErrOperatorNotGranted) {
-		envelope, err = authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken), identity.OperatorRequest{Face: identity.CapabilityRegistryConfigurationWrite})
-	}
+	envelope, err := identity.MintRegistryOrApproval(ctx, authenticator.minter, identity.NewOperatorCredential(bearerToken), authenticator.approval)
 	if err != nil {
 		return commercialhttp.OperatorIdentity{}, answer(err)
 	}

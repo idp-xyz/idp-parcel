@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
@@ -32,7 +33,7 @@ func NewReferenceReviewDutyRules(db *bentopg.DB) (*ReferenceReviewDutyRules, err
 // LoadReferenceReviewDutyRule 读该租户的规则；没有行即 found=false，由复核门答`未配置`。在复核那笔事务里调时读的是同一笔。
 func (rules *ReferenceReviewDutyRules) LoadReferenceReviewDutyRule(
 	ctx context.Context,
-	tenant domain.TenantID,
+	tenant domain.TenantID, at time.Time,
 ) (domain.ReferenceReviewDutyRule, bool, error) {
 	querier, err := rules.db.ReadExecutor(ctx)
 	if err != nil {
@@ -43,9 +44,10 @@ func (rules *ReferenceReviewDutyRules) LoadReferenceReviewDutyRule(
 	var requiredGrant *string
 	err = querier.QueryRow(ctx,
 		`SELECT requires_distinct_subjects, required_grant, revision, jsonb_array_length(events) > 0
-		   FROM parcel_pricing.active_reference_review_duty_rule
-		  WHERE tenant_id = $1`,
-		tenant.String(),
+		   FROM parcel_pricing.reference_review_duty_rule
+		  WHERE tenant_id = $1 AND state = 'APPROVED' AND effective_at <= $2
+     ORDER BY revision DESC LIMIT 1`,
+		tenant.String(), at.UTC(),
 	).Scan(&distinct, &requiredGrant, &revision, &dedicated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ReferenceReviewDutyRule{}, false, nil
@@ -98,7 +100,8 @@ func (rules *ReferenceReviewDutyRules) SaveReferenceReviewDutyRule(
 	if err := executor.QueryRow(ctx,
 		`SELECT requires_distinct_subjects, required_grant, jsonb_array_length(events) > 0
 		   FROM parcel_pricing.reference_review_duty_rule
-		  WHERE tenant_id = $1 ORDER BY revision DESC LIMIT 1`,
+		  WHERE tenant_id = $1
+          ORDER BY (state='APPROVED' AND effective_at <= statement_timestamp()) DESC, revision DESC LIMIT 1`,
 		rule.Tenant().String(),
 	).Scan(&distinct, &recordedGrant, &dedicated); err != nil {
 		return ports.ReferenceReviewDutyRuleSaveOutcomeInvalid, fmt.Errorf("save reference review duty rule: 撞键后读册上那一行：%w", err)

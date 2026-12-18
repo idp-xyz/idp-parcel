@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"go.idp.xyz/idp-parcel/internal/platform/ruleversion"
 )
 
 // 本文件是待批准发布（ADR-0126 Decision 三）：运营操作者面录入的一份商业版本在发布之前的载体，
@@ -268,7 +270,7 @@ func (draft PublicationDraft) Approve(
 		// 保留旧版受控命令的授予语义。经独立审批入口进入的主体不能用新权限审批旧规则的单据。
 		approval, _ := NewAuthorityLevel("COMMERCIAL_APPROVAL")
 		write, _ := NewAuthorityLevel("REGISTRY_CONFIGURATION_WRITE")
-		if (rule.dedicated && !approver.Holds(approval)) || (!rule.dedicated && approver.Holds(approval) && !approver.Holds(write)) {
+		if !ruleversion.Allows(rule.dedicated, approver.Holds(approval), approver.Holds(write)) {
 			return PublicationDraft{}, ErrApproverLacksRequiredLevel
 		}
 	}

@@ -202,7 +202,8 @@ func (handler *ReviewReferenceCatalogueHandler) Handle(
 	if !found {
 		return CatalogueReviewVersionUnknown, nil
 	}
-	rule, configured, err := handler.deps.DutyRules.LoadReferenceReviewDutyRule(ctx, command.Tenant)
+	checkedAt := handler.deps.Clock.Now()
+	rule, configured, err := handler.deps.DutyRules.LoadReferenceReviewDutyRule(ctx, command.Tenant, checkedAt)
 	if err != nil {
 		return CatalogueReviewUndecided, fmt.Errorf("review reference catalogue: %w", err)
 	}
@@ -215,9 +216,9 @@ func (handler *ReviewReferenceCatalogueHandler) Handle(
 	}
 	reviewedAt := command.ReviewedAt
 	if reviewedAt.IsZero() {
-		reviewedAt = handler.deps.Clock.Now()
+		reviewedAt = checkedAt
 	}
-	review, err := domain.NewCatalogueReview(registration, reviewer, rule, reviewedAt, command.Decision, command.Basis)
+	review, err := domain.NewCatalogueReview(registration, reviewer, rule.CheckedAt(checkedAt), reviewedAt, command.Decision, command.Basis)
 	switch {
 	case errors.Is(err, domain.ErrCatalogueReviewerIsRegistrant):
 		return CatalogueReviewNeedsAnotherReviewer, nil

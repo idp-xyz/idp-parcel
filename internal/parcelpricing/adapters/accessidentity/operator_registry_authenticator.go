@@ -20,8 +20,9 @@ type Minter interface {
 // OperatorRegistryAuthenticator 实现 pricinghttp.OperatorRegistryAuthenticator：以登记册配置写能力面铸信封，不带准入要求
 // （ADR-0100 决定四）。
 type OperatorRegistryAuthenticator struct {
-	minter   Minter
-	approval identity.CapabilityFace
+	minter    Minter
+	approval  identity.CapabilityFace
+	draftRead bool
 }
 
 var _ pricinghttp.OperatorRegistryAuthenticator = (*OperatorRegistryAuthenticator)(nil)
@@ -34,17 +35,13 @@ func NewOperatorRegistryAuthenticator(minter Minter) (*OperatorRegistryAuthentic
 }
 
 func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (pricinghttp.OperatorIdentity, error) {
-	face := authenticator.approval
-	if face == "" {
-		face = identity.CapabilityRegistryConfigurationWrite
-	}
-	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken), identity.OperatorRequest{Face: face})
-	// 旧版用业务配置权限。规则在批准事务中按实际生效版本再次核对基础权限。
-	if authenticator.approval != "" && errors.Is(err, identity.ErrOperatorNotGranted) {
-		envelope, err = authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken), identity.OperatorRequest{Face: identity.CapabilityRegistryConfigurationWrite})
-	}
+	envelope, err := identity.MintRegistryOrApproval(ctx, authenticator.minter, identity.NewOperatorCredential(bearerToken), authenticator.approval)
 	if err != nil {
 		return pricinghttp.OperatorIdentity{}, answer(err)
+	}
+	// 保留配置员原有的草稿查阅权。独立审批权限只允许执行审批动作，查阅草稿还需数据查看。
+	if authenticator.draftRead && !envelope.Holds(identity.CapabilityRegistryConfigurationWrite) && !envelope.Holds(identity.CapabilityMasterDataAndOperationsRead) {
+		return pricinghttp.OperatorIdentity{}, pricinghttp.ErrOperatorNotGranted
 	}
 	tenant, err := domain.NewTenantID(envelope.TenantID())
 	if err != nil {
@@ -93,4 +90,9 @@ func answer(err error) error {
 func (authenticator OperatorRegistryAuthenticator) ForApproval(face identity.CapabilityFace) *OperatorRegistryAuthenticator {
 	authenticator.approval = face
 	return &authenticator
+}
+
+func (authenticator OperatorRegistryAuthenticator) ForPriceCardDraftRead() *OperatorRegistryAuthenticator {
+	authenticator.draftRead = true
+	return authenticator.ForApproval(identity.CapabilityPriceCardApproval)
 }

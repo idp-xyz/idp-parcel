@@ -99,7 +99,7 @@ func (store dutyRuleStore) count(t *testing.T, query string, args ...any) int {
 func TestTheReferenceReviewDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	store := newDutyRuleStore(t)
 	tenant := evaluationValue(t, domain.NewTenantID, "SYN-TENANT-01")
-	if _, found, err := store.rules.LoadReferenceReviewDutyRule(t.Context(), tenant); err != nil || found {
+	if _, found, err := store.rules.LoadReferenceReviewDutyRule(t.Context(), tenant, time.Now()); err != nil || found {
 		t.Fatalf("没登的规则：found=%v err=%v", found, err)
 	}
 	grant := evaluationValue(t, domain.NewOperatorGrant, dutyRuleGrant)
@@ -113,7 +113,7 @@ func TestTheReferenceReviewDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	if outcome := store.save(t, strict); outcome != ports.ReferenceReviewDutyRuleSaved {
 		t.Fatalf("首登 = %v", outcome)
 	}
-	loaded, found, err := store.rules.LoadReferenceReviewDutyRule(t.Context(), tenant)
+	loaded, found, err := store.rules.LoadReferenceReviewDutyRule(t.Context(), tenant, time.Now())
 	if got, required := loaded.RequiredGrant(); err != nil || !found || !loaded.RequiresDistinctSubjects() || !required || got != grant {
 		t.Fatalf("读回 = %+v found=%v err=%v", loaded, found, err)
 	}
@@ -128,7 +128,7 @@ func TestTheReferenceReviewDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 			t.Fatalf("%s：异内容再登 = %v", name, outcome)
 		}
 	}
-	if kept, _, _ := store.rules.LoadReferenceReviewDutyRule(t.Context(), tenant); !kept.RequiresDistinctSubjects() {
+	if kept, _, _ := store.rules.LoadReferenceReviewDutyRule(t.Context(), tenant, time.Now()); !kept.RequiresDistinctSubjects() {
 		t.Fatal("冲突顶替了原行")
 	}
 	if n := store.count(t, `SELECT count(*) FROM parcel_pricing.reference_review_duty_rule`); n != 1 {
@@ -139,7 +139,7 @@ func TestTheReferenceReviewDutyRuleIsRegisteredOncePerTenant(t *testing.T) {
 	if outcome := store.save(t, mustDutyRule(t, other, false, domain.OperatorGrant{})); outcome != ports.ReferenceReviewDutyRuleSaved {
 		t.Fatalf("别的租户首登 = %v", outcome)
 	}
-	read, found, err := store.rules.LoadReferenceReviewDutyRule(t.Context(), other)
+	read, found, err := store.rules.LoadReferenceReviewDutyRule(t.Context(), other, time.Now())
 	if _, required := read.RequiredGrant(); err != nil || !found || read.RequiresDistinctSubjects() || required || read.Tenant() != other {
 		t.Fatalf("两格都不要求的规则读回 = %+v found=%v err=%v", read, found, err)
 	}

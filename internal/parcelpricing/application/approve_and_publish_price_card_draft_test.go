@@ -74,7 +74,7 @@ type approvalDutyRuleFake struct {
 	reads int
 }
 
-func (fake *approvalDutyRuleFake) LoadPriceCardApprovalDutyRule(context.Context, domain.TenantID) (domain.PriceCardApprovalDutyRule, bool, error) {
+func (fake *approvalDutyRuleFake) LoadPriceCardApprovalDutyRule(context.Context, domain.TenantID, time.Time) (domain.PriceCardApprovalDutyRule, bool, error) {
 	fake.reads++
 	return fake.rule, fake.found, fake.err
 }

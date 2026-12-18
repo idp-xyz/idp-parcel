@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 )
@@ -37,7 +38,7 @@ func (outcome PriceCardApprovalDutyRuleSaveOutcome) String() string {
 
 // PriceCardApprovalDutyRuleView 按租户读规则。found=false 就是未登记——批准门据此答`未配置`、不放行，不以任何默认代替。
 type PriceCardApprovalDutyRuleView interface {
-	LoadPriceCardApprovalDutyRule(ctx context.Context, tenant domain.TenantID) (domain.PriceCardApprovalDutyRule, bool, error)
+	LoadPriceCardApprovalDutyRule(ctx context.Context, tenant domain.TenantID, at time.Time) (domain.PriceCardApprovalDutyRule, bool, error)
 }
 
 // PriceCardApprovalDutyRuleRegistry 在读口之上加登记写口，一租户一条：同内容重放，异内容答冲突、原行不被顶替。

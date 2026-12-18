@@ -17,7 +17,7 @@ func TestSaveRequiresTransaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	book := adapter.NewBook(db, "syn", "syn_rule", "syn_grant")
+	book := adapter.NewBook(db, "syn", "syn_rule", "syn_grant", nil)
 	if err := book.Save(t.Context(), "SYN", ruleversion.Row{}); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Fatal(err)
 	}

@@ -390,14 +390,14 @@ func buildOperatorDecisionIntakes(
 // operatorRegistryIntakes 是操作者渠道登记册配置写能力面在各上下文的 Intake（ADR-0100 决定四；票 operator-channel/04）。
 // 逐上下文补：每补一个上下文，这里多一格、端点表多换几行。
 type operatorRegistryIntakes struct {
-	commercialApproval                 *commercialhttp.OperatorRegistryIntake
-	priceCardApproval, referenceReview *pricinghttp.OperatorRegistryIntake
-	visibility                         *visibilityhttp.OperatorRegistryIntake
-	customs                            *customshttp.OperatorRegistryIntake
-	network                            *networkhttp.OperatorRegistryIntake
-	pricing                            *pricinghttp.OperatorRegistryIntake
-	commercial                         *commercialhttp.OperatorRegistryIntake
-	transport                          *tfhttp.OperatorRegistryIntake
+	commercialApproval                                     *commercialhttp.OperatorRegistryIntake
+	priceCardApproval, referenceReview, priceCardDraftRead *pricinghttp.OperatorRegistryIntake
+	visibility                                             *visibilityhttp.OperatorRegistryIntake
+	customs                                                *customshttp.OperatorRegistryIntake
+	network                                                *networkhttp.OperatorRegistryIntake
+	pricing                                                *pricinghttp.OperatorRegistryIntake
+	commercial                                             *commercialhttp.OperatorRegistryIntake
+	transport                                              *tfhttp.OperatorRegistryIntake
 	// nodeOperations 是节点作业的登记写面（ADR-0212 决定二末项：预报有效时窗册），与上面各格同一只铸造器。
 	nodeOperations *nodeopshttp.OperatorRegistryIntake
 	// warehouse 是仓配履约的登记册配置写（ADR-0375 决定四；ADR-0384 决定五：登记仓不另开能力面），warehouseOperationsRead 是它的
@@ -503,6 +503,10 @@ func buildOperatorRegistryIntakes(minter *accessidentity.OperatorMinter) (operat
 	if err != nil {
 		return operatorRegistryIntakes{}, err
 	}
+	draftRead, err := pricinghttp.NewOperatorRegistryIntake(pricingAuthenticator.ForPriceCardDraftRead())
+	if err != nil {
+		return operatorRegistryIntakes{}, err
+	}
 	priceApproval, err := pricinghttp.NewOperatorRegistryIntake(pricingAuthenticator.ForApproval(accessidentity.CapabilityPriceCardApproval))
 	if err != nil {
 		return operatorRegistryIntakes{}, err
@@ -559,6 +563,7 @@ func buildOperatorRegistryIntakes(minter *accessidentity.OperatorMinter) (operat
 		visibility, customs, network, pricing, commercial, transport
 	reads.nodeOperations = nodeOperations
 	reads.warehouse, reads.warehouseOperationsRead = warehouse, warehouseOperationsRead
+	reads.priceCardDraftRead = draftRead
 	reads.commercialApproval, reads.priceCardApproval, reads.referenceReview = commercialApproval, priceApproval, referenceReview
 	reads.pricingOperationsRead = pricingOperationsRead
 	reads.networkOperationsRead = networkOperationsRead

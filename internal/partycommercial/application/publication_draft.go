@@ -313,7 +313,8 @@ func (handler *ApprovePublicationDraftHandler) Handle(
 		return ApprovePublicationDraftResult{outcome: ApprovalDraftAlreadyPublished}, nil
 	}
 
-	rule, configured, err := handler.rules.LoadApprovalDutyRule(ctx, command.Tenant)
+	approvedAt := handler.clock.Now()
+	rule, configured, err := handler.rules.LoadApprovalDutyRule(ctx, command.Tenant, approvedAt)
 	if err != nil {
 		return ApprovePublicationDraftResult{}, fmt.Errorf("approve publication draft: %w", err)
 	}
@@ -321,7 +322,7 @@ func (handler *ApprovePublicationDraftHandler) Handle(
 		return ApprovePublicationDraftResult{outcome: ApprovalDutyRuleNotConfigured}, nil
 	}
 
-	approved, err := draft.Approve(command.Approver, rule, handler.clock.Now())
+	approved, err := draft.Approve(command.Approver, rule, approvedAt)
 	switch {
 	case errors.Is(err, domain.ErrApproverIsSubmitter):
 		return ApprovePublicationDraftResult{outcome: PublicationDraftNeedsAnotherApprover}, nil

@@ -158,3 +158,22 @@ func TestTheRuleNeedsARegistrantAndReadsBackAsNotRegisteredWhenAbsent(t *testing
 		t.Fatalf("可以要求的等级：%v", readback.HoldableLevels)
 	}
 }
+
+type inactiveFirstVersion struct{ dutyRuleBook }
+
+func (*inactiveFirstVersion) RegisterApprovalDutyRule(context.Context, domain.ApprovalDutyRule, domain.OperatorSubjectReference) (ports.ApprovalDutyRuleSaveOutcome, error) {
+	return ports.ApprovalDutyRuleContentConflict, nil
+}
+
+func TestLegacyRegistrationConflictsBeforeFirstVersionIsActive(t *testing.T) {
+	handler, err := application.NewRegisterApprovalDutyRuleHandler(&inactiveFirstVersion{}, holdableLevels{dutyRuleValue(t, domain.NewAuthorityLevel, "REGISTRY_CONFIGURATION_WRITE")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := handler.Handle(t.Context(), application.RegisterApprovalDutyRuleCommand{
+		Tenant: dutyRuleValue(t, domain.NewTenantID, "SYN-TENANT-01"), Registrant: dutyRuleValue(t, domain.NewOperatorSubjectReference, "SYN-ISS#SYN-ADMIN"),
+	})
+	if err != nil || result.Outcome != application.ApprovalDutyRuleRegistrationConflict || result.OnRegister {
+		t.Fatal(result, err)
+	}
+}
