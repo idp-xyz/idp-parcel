@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -119,7 +120,7 @@ func TestApprovalPolicyLifecycle(t *testing.T) {
 	if err := db.Transactor().WithinTransaction(ctx, func(tx context.Context) error {
 		outcome, err := p.Change(tx, tenant, actor, review)
 		if err != nil || outcome != "RECORDED" {
-			t.Fatal(outcome, err)
+			return fmt.Errorf("撤回结果 %s，错误 %v", outcome, err)
 		}
 		blocked := db.Transactor().WithinTransaction(ctx, func(other context.Context) error {
 			q, e := db.RequireExecutor(other)
@@ -134,7 +135,7 @@ func TestApprovalPolicyLifecycle(t *testing.T) {
 		})
 		var pgErr *pgconn.PgError
 		if !errors.As(blocked, &pgErr) || pgErr.Code != "55P03" {
-			t.Fatalf("审批应等待撤回提交，实际 %v", blocked)
+			return fmt.Errorf("审批应等待撤回提交，实际 %v", blocked)
 		}
 		return nil
 	}); err != nil {
