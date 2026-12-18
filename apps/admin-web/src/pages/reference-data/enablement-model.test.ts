@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import { currentEnablement } from './enablement';
 import type { EnablementRecord } from './api';
-import { parseCodes, pendingChange, splitReason, changeSource, reconcile } from './country-model';
+import { parseCodes, pendingChange, splitReason, changeSource, reconcile } from './enablement-model';
 
 test('粘贴批量代码按国家去重，不做子串匹配，不丢未知项', () => {
   deepEqual(

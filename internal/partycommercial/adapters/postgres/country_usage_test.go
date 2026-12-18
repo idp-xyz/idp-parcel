@@ -24,6 +24,10 @@ func TestCountryUsageCountsLatestPartyProfile(t *testing.T) {
 	}
 	check := func(expected int) {
 		t.Helper()
+		amounts, err := repo.CurrencyReferences(ctx, pcTenant(t, "tenant-1"))
+		if err != nil || amounts.Parties["CNY"] != expected {
+			t.Fatalf("币种关联 %v 错误 %v", amounts, err)
+		}
 		usage, err := repo.CountryReferences(ctx, pcTenant(t, "tenant-1"))
 		if err != nil || usage.Parties["CN"] != expected || usage.Parties["SG"] != expected {
 			t.Fatalf("关联 %v 错误 %v", usage, err)

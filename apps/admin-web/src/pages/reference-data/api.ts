@@ -236,6 +236,24 @@ export function listCountryUsage() {
   return exchangeMasterData<CountryUsage>('/reference-data/country-usage');
 }
 
-export function registerCountryChange(change: Omit<EnablementRegistrationPayload, 'kind' | 'effectiveFrom'>) {
-  return postMasterData<EnablementAnswerBody>('/reference-data/enablement-registrations', { ...change, kind: 'COUNTRY', immediate: true });
+export function registerImmediateChange(kind: EnablementKind, change: Omit<EnablementRegistrationPayload, 'kind' | 'effectiveFrom'>) {
+  return postMasterData<EnablementAnswerBody>('/reference-data/enablement-registrations', { ...change, kind, immediate: true });
+}
+
+export interface CurrencyRate {
+  series: string;
+  from: string;
+  to?: string;
+  available: boolean;
+}
+
+export interface CurrencyUsage {
+  outcome: 'CURRENCY_USAGE_LISTED';
+  counts: Record<string, UsageCounts>;
+  rates: Record<string, CurrencyRate[]>;
+  allCustomers: boolean;
+}
+
+export function listCurrencyUsage() {
+  return exchangeMasterData<CurrencyUsage>('/reference-data/currency-usage');
 }

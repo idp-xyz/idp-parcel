@@ -37,6 +37,8 @@ export interface WorkbenchChip {
 
 /** 圈进批量动作的行，按 rowKey 记。 */
 export interface WorkbenchSelection {
+  /** 不可操作的行不参与逐行选择和表头全选。 */
+  disabledKeys?: ReadonlySet<string>;
   selected: ReadonlySet<string>;
   onChange: (next: Set<string>) => void;
 }
@@ -292,6 +294,7 @@ export function WorkbenchPageTemplate<Row>({
   };
 
   const keys = rows.map(rowKey);
+  const selectable = selection?.disabledKeys ? keys.filter((key) => !selection.disabledKeys?.has(key)) : keys;
   const keysRef = useRef(keys);
   keysRef.current = keys;
   useEffect(() => {
@@ -387,9 +390,9 @@ export function WorkbenchPageTemplate<Row>({
               // 表多出来的宽度会全落到这一列上，勾选框旁边空出一大块。
               <th scope="col" className="py-2 pl-6 pr-0 text-center" style={{ width: '1%' }}>
                 <PageSelectAllCheckbox
-                  state={selectedOnPage(selection.selected, keys)}
-                  disabled={keys.length === 0}
-                  onToggle={() => selection.onChange(toggleAllOnPage(selection.selected, keys))}
+                  state={selectedOnPage(selection.selected, selectable)}
+                  disabled={selectable.length === 0}
+                  onToggle={() => selection.onChange(toggleAllOnPage(selection.selected, selectable))}
                 />
               </th>
             )}
@@ -460,6 +463,7 @@ export function WorkbenchPageTemplate<Row>({
                       type="checkbox"
                       className={checkboxClass}
                       aria-label={`选择 ${key}`}
+                      disabled={selection.disabledKeys?.has(key)}
                       checked={selection.selected.has(key)}
                       onChange={() => selection.onChange(toggleSelected(selection.selected, key))}
                     />

@@ -25,14 +25,18 @@ func TestCountryUsageRespectsVisibility(t *testing.T) {
 		spec.Declaration = declaration
 	}))
 	for _, tc := range []struct {
-		scope     adapter.CountryVisibility
+		scope     adapter.ReferenceVisibility
 		wh, goods int
 	}{
-		{adapter.CountryVisibility{}, 0, 0},
-		{adapter.CountryVisibility{Warehouses: []string{"SYN-WH-02"}, Customers: []string{"SYN-OTHER"}}, 1, 0},
-		{adapter.CountryVisibility{Customers: []string{"SYN-OWNER-01"}}, 0, 1},
-		{adapter.CountryVisibility{AllWarehouses: true, AllCustomers: true}, 2, 1},
+		{adapter.ReferenceVisibility{}, 0, 0},
+		{adapter.ReferenceVisibility{Warehouses: []string{"SYN-WH-02"}, Customers: []string{"SYN-OTHER"}}, 1, 0},
+		{adapter.ReferenceVisibility{Customers: []string{"SYN-OWNER-01"}}, 0, 1},
+		{adapter.ReferenceVisibility{AllWarehouses: true, AllCustomers: true}, 2, 1},
 	} {
+		currencies, err := stores.warehouses.CurrencyUsage(t.Context(), tenant, tc.scope)
+		if err != nil || currencies["USD"] != tc.goods {
+			t.Fatalf("申报币种 %v 错误 %v", currencies, err)
+		}
 		wh, g, err := stores.warehouses.CountryUsage(t.Context(), tenant, tc.scope)
 		if err != nil || wh["CN"] != tc.wh || g["SG"] != tc.goods {
 			t.Fatalf("范围 %v 仓 %v 商品 %v 错误 %v", tc.scope, wh, g, err)

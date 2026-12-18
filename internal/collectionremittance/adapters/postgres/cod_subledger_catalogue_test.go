@@ -249,3 +249,27 @@ func TestCodSubledgerCatalogueGuardsItsLimit(t *testing.T) {
 		t.Fatalf("limit=2 却上列了 %d 行:err=%v", len(entries), err)
 	}
 }
+
+func TestCurrencyUsageRespectsSubledgerCustomer(t *testing.T) {
+	fixture := newCatalogueFixture(t)
+	store, err := adapter.NewSubledgerStore(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{"SYN-A", "SYN-B"} {
+		fixture.seedSubledger(t, "SYN-TENANT", account, "SYN-ENTITY", "USD", "SYN-CHANNEL")
+	}
+	fixture.seedSubledger(t, "SYN-OTHER", "SYN-A", "SYN-ENTITY", "USD", "SYN-CHANNEL")
+	for _, test := range []struct {
+		all      bool
+		accounts []string
+		expected int
+	}{
+		{false, nil, 0}, {false, []string{"SYN-B"}, 1}, {true, nil, 2},
+	} {
+		counts, err := store.CurrencyUsage(t.Context(), "SYN-TENANT", test.all, test.accounts)
+		if err != nil || counts["USD"] != test.expected {
+			t.Fatalf("可见范围 %v 得到 %v 错误 %v", test, counts, err)
+		}
+	}
+}

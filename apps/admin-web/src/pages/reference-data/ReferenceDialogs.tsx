@@ -3,12 +3,13 @@ import { Button, Dialog, DialogContent, Input } from '@idpxyz/ui-primitives';
 import { X } from 'lucide-react';
 import { currentOperatorId } from '../../auth/oidc';
 import { selectClass } from '../party/PublicationFormFields';
-import { listCountryEnablements, registerCountryChange, type CountryRecord } from './api';
+import { listEnablements, registerImmediateChange, type CountryRecord, type EnablementKind } from './api';
 import { actionLabel, enablementByCode, enablementOutcomeNote, sourceProblem, type EnablementAction } from './enablement';
-import { changeSource, parseCodes, reasons, reconcile, type CountryIntent } from './country-model';
+import { changeSource, parseCodes, currencyReasons, reasons, reconcile, type EnablementIntent } from './enablement-model';
+import { CurrencyImpact } from './CurrencyDetail';
 import { CountryImpact } from './CountryDetail';
 
-function CountryDialog({
+export function ReferenceDialog({
   title,
   children,
   footer,
@@ -46,7 +47,7 @@ function CountryDialog({
 
 export function CountryHelp({ close }: { close: () => void }) {
   return (
-    <CountryDialog title="国家和地区使用说明" close={close}>
+    <ReferenceDialog title="国家和地区使用说明" close={close}>
       <p>目录由系统维护。本页的启用、停用只改变本公司新登记或修订时可用的国家和地区。</p>
       <p>
         登记公司主体、往来单位、资料、注册号类型及服务区域时需选择已启用的国家和地区。新增或更换仓库地址国家、商品申报原产国时也会校验。停用保留既有记录。
@@ -54,7 +55,7 @@ export function CountryHelp({ close }: { close: () => void }) {
       <p>币种需单独启用。启用国家和地区不会开通运输线路、服务区域或清关业务。</p>
       <p>用 / 聚焦搜索，可查中英文名称、两位或三位代码、数字码、电话区号和币种。用方向键浏览，Esc 关闭详情。</p>
       <p>表头全选只覆盖当前结果。切换筛选会保留选择，提交前可查看、移除跨筛选选中的项目。批量操作逐项生效。</p>
-    </CountryDialog>
+    </ReferenceDialog>
   );
 }
 
@@ -75,7 +76,7 @@ export function CountrySelection({
   const next = new Set([...chosen, ...codes]);
   const repeated = [...duplicates, ...codes.filter((code) => chosen.has(code))];
   return (
-    <CountryDialog
+    <ReferenceDialog
       title="批量选择国家和地区"
       close={close}
       footer={
@@ -142,32 +143,41 @@ export function CountrySelection({
           ))}
       </div>
       <p className="text-idpxyz-breadcrumb">仅更新勾选范围，不会自动启用或停用。</p>
-    </CountryDialog>
+    </ReferenceDialog>
   );
 }
 
+type Item = Pick<CountryRecord, 'code' | 'nameZh'>;
 export interface ChangePlan {
+  kind: EnablementKind;
   action: EnablementAction;
-  targets: { row: CountryRecord; revision: number }[];
+  targets: { row: Item; revision: number }[];
   hidden: number;
   skipped: number;
   initial: boolean;
 }
 
-type Result = { intent: CountryIntent; state: 'unknown' | 'retry' | 'conflict'; message: string };
+type Result = { intent: EnablementIntent; state: 'unknown' | 'retry' | 'conflict'; message: string };
 
-export function CountryChangeDialog({
+export function EnablementChangeDialog({
   plan,
   close,
   refresh,
   writable,
+  stale,
 }: {
+  stale?: boolean;
   plan: ChangePlan;
   close: () => void;
   refresh: (done: string[], summary: string) => void;
   writable: boolean;
 }) {
-  const { targets, action } = plan;
+  const { targets, action, kind } = plan;
+  const currency = kind === 'CURRENCY';
+  const [impactState, setImpactState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [acknowledged, setAcknowledged] = useState(false);
+  const awaitingImpact = currency && action === 'DISABLE' && (impactState === 'loading' || (impactState === 'failed' && !acknowledged));
+  const options = currency ? currencyReasons : reasons;
   const verb = actionLabel(action);
   const [reason, setReason] = useState(plan.initial && action === 'ENABLE' ? '系统初始化' : '');
   const [note, setNote] = useState('');
@@ -179,24 +189,24 @@ export function CountryChangeDialog({
   const unknown = results.filter((result) => result.state === 'unknown');
   const initial = results.length === 0;
   const rows = targets.map(({ row }) => row);
-  const nameOf = (row: CountryRecord) => row.nameZh + ' ' + row.code;
-  const title = verb + (rows.length === 1 ? nameOf(rows[0]) : rows.length + ' 个国家和地区');
+  const nameOf = (row: Item) => row.nameZh + ' ' + row.code;
+  const title = verb + (rows.length === 1 ? nameOf(rows[0]) : rows.length + (currency ? ' 个币种' : ' 个国家和地区'));
 
   async function execute() {
-    const intents: CountryIntent[] = initial
+    const intents: EnablementIntent[] = initial
       ? targets.map(({ row, revision }) => ({ code: row.code, revision, status: action === 'ENABLE' ? 'ENABLED' : 'DISABLED', source }))
       : retry.map((result) => result.intent);
     const errors = new Map<string, string>();
     if (unknown.length === 0) {
       for (const [index, intent] of intents.entries()) {
         setProgress('正在' + verb + ' ' + (index + 1) + ' / ' + intents.length + ' · ' + intent.code);
-        const answer = await registerCountryChange(intent).catch(() => ({ kind: 'transport' as const, message: '连接中断' }));
+        const answer = await registerImmediateChange(kind, intent).catch(() => ({ kind: 'transport' as const, message: '连接中断' }));
         const outcome = enablementOutcomeNote(answer, action);
         if (!outcome.landed) errors.set(intent.code, outcome.text);
       }
     }
     setProgress('正在核对实际状态…');
-    const read = await listCountryEnablements().catch(() => null);
+    const read = await listEnablements(kind).catch(() => null);
     const operator = await currentOperatorId().catch(() => null);
     const actual = read?.kind === 'outcome' ? enablementByCode(read.body.enablements) : null;
     const remaining: Result[] = results.filter((result) => result.state === 'conflict');
@@ -225,14 +235,21 @@ export function CountryChangeDialog({
   }
 
   return (
-    <CountryDialog
+    <ReferenceDialog
       title={title}
       close={close}
       busy={busy}
       footer={
         initial || unknown.length || retry.length ? (
           <Button
-            disabled={busy || (!writable && !unknown.length) || !reason || !!sourceProblem(source) || (reason === '其他' && !note.trim())}
+            disabled={
+              busy ||
+              (initial && (stale || awaitingImpact)) ||
+              (!writable && !unknown.length) ||
+              !reason ||
+              !!sourceProblem(source) ||
+              (reason === '其他' && !note.trim())
+            }
             onClick={execute}
           >
             {busy ? (
@@ -249,24 +266,35 @@ export function CountryChangeDialog({
       }
     >
       {rows.length > 1 && <div className="max-h-32 overflow-auto rounded bg-idpxyz-editor p-3">{rows.map(nameOf).join('、')}</div>}
+      {initial && stale && <p role="alert">启用状态已变化，请关闭并重新核对。</p>}
       {plan.hidden > 0 && <p role="alert">本次包含 {plan.hidden} 项当前筛选外的选择，请核对完整名单。</p>}
       {plan.skipped > 0 && <p>另有 {plan.skipped} 项状态无需变更或已有计划，已跳过。</p>}
       <p>
-        {action === 'ENABLE'
-          ? '按服务器时间立即生效，可用于新登记和修订。币种及运输线路仍需分别配置。'
-          : '确认后立即限制新登记及相关修订，包括主体、往来单位、资料、注册号类型、服务区域以及新增或更换的仓库地址国家和商品原产国。既有记录保留。'}
+        {currency
+          ? action === 'ENABLE'
+            ? '按服务器时间立即生效。可用于收款账户、价卡、结算等新登记。汇率需单独配置。'
+            : '停用后将限制涉及该币种的新增或修订，包括收款账户、价卡、结算政策、商品申报及分户账等。保留已有记录和历史金额，不会自动换币或停用关联国家。'
+          : action === 'ENABLE'
+            ? '按服务器时间立即生效，可用于新登记和修订。币种及运输线路仍需分别配置。'
+            : '确认后立即限制新登记及相关修订，包括主体、往来单位、资料、注册号类型、服务区域以及新增或更换的仓库地址国家和商品原产国。既有记录保留。'}
       </p>
       {action === 'DISABLE' && (
         <section className="space-y-2">
           <h3 className="font-semibold">关联数据</h3>
-          <CountryImpact rows={rows} />
+          {currency ? <CurrencyImpact codes={rows.map((row) => row.code)} onRead={setImpactState} /> : <CountryImpact rows={rows} />}
+          {currency && impactState === 'failed' && (
+            <label className="flex gap-2">
+              <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+              未能核对关联数据，我仍决定继续停用
+            </label>
+          )}
         </section>
       )}
       <label className="block space-y-1">
         <span>{verb}原因（必选）</span>
         <select className={selectClass} required disabled={busy || !initial} value={reason} onChange={(e) => setReason(e.target.value)}>
           <option value="">请选择原因</option>
-          {reasons[action].map((item) => (
+          {options[action].map((item) => (
             <option key={item}>{item}</option>
           ))}
         </select>
@@ -294,6 +322,6 @@ export function CountryChangeDialog({
           ))}
         </div>
       )}
-    </CountryDialog>
+    </ReferenceDialog>
   );
 }

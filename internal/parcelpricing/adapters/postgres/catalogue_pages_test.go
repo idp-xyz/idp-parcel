@@ -657,3 +657,12 @@ func TestPriceCardDraftPagesFilterSearchAndSortInTheDatabase(t *testing.T) {
 	empty := listDrafts(t, store, "SYN-TENANT-03", 10, firstPage(t, ports.PriceCardDraftPages))
 	assertPage(t, "空租户", planIDsOf(empty.Rows), empty.Total, empty.Next, []string{}, 0, false)
 }
+
+func TestCurrencyUsageCountsPlanVersionsInOneTenant(t *testing.T) {
+	fixture := newPagedPricing(t)
+	seedPriceCards(t, fixture)
+	result, err := fixture.cards.CurrencyUsage(t.Context(), "SYN-TENANT-01", pageBase.Add(time.Hour))
+	if err != nil || result.Cards["USD"] != 5 || len(result.ExchangeSeries) != 0 {
+		t.Fatalf("价卡币种统计 %v 错误 %v", result, err)
+	}
+}

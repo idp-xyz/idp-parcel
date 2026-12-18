@@ -1,9 +1,9 @@
 import { useEffect } from 'react';
 import type { EnablementKind } from './api';
 import { useEnablement } from './EnablementControls';
-import { pendingChange } from './country-model';
+import { pendingChange } from './enablement-model';
 
-// 国家列表与详情上的关联币种共用同一判据。仅在定时记录到点后刷新，以读回的状态决定动作。
+// 国家、币种及其关联详情共用同一判据。仅在定时记录到点后刷新，以读回的状态决定动作。
 export function useScheduledEnablement(kind: EnablementKind) {
   const scope = useEnablement(kind);
   const { asOf, byCode, reload } = scope;

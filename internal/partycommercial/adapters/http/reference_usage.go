@@ -9,13 +9,13 @@ import (
 )
 
 // 目录查阅只给租户；仓与商品汇总还须取得当前凭据对应的仓和客户范围，默认均不可见。
-type CountryVisibility struct {
+type ReferenceVisibility struct {
 	AllWarehouses, AllCustomers bool
 	Warehouses, Customers       []string
 }
 
-type scopedCountryReader interface {
-	ReadCountryVisibility(context.Context, string) (domain.TenantID, CountryVisibility, error)
+type scopedReferenceReader interface {
+	ReadReferenceVisibility(context.Context, string) (domain.TenantID, ReferenceVisibility, error)
 }
 
 type CountryUsage struct {
@@ -34,16 +34,40 @@ type FulfillmentCountryUsage struct {
 	AllCustomers  bool           `json:"allCustomers"`
 }
 
-type CountryUsageReader func(context.Context, domain.TenantID, CountryVisibility) (CountryUsage, error)
+type CountryUsageReader func(context.Context, domain.TenantID, ReferenceVisibility) (CountryUsage, error)
 
 func NewCountryUsageEndpoint(intake CommercialCatalogueIntake, read CountryUsageReader) http.Handler {
+	return newReferenceUsageEndpoint(intake, read, func(usage *CountryUsage) { usage.Outcome = "COUNTRY_USAGE_LISTED" })
+}
+
+type CurrencyUsage struct {
+	Outcome      string                    `json:"outcome"`
+	Counts       map[string]map[string]int `json:"counts"`
+	Rates        map[string][]CurrencyRate `json:"rates"`
+	AllCustomers bool                      `json:"allCustomers"`
+}
+
+type CurrencyRate struct {
+	Series    string `json:"series"`
+	From      string `json:"from"`
+	To        string `json:"to,omitempty"`
+	Available bool   `json:"available"`
+}
+
+type CurrencyUsageReader func(context.Context, domain.TenantID, ReferenceVisibility) (CurrencyUsage, error)
+
+func NewCurrencyUsageEndpoint(intake CommercialCatalogueIntake, read CurrencyUsageReader) http.Handler {
+	return newReferenceUsageEndpoint(intake, read, func(usage *CurrencyUsage) { usage.Outcome = "CURRENCY_USAGE_LISTED" })
+}
+
+func newReferenceUsageEndpoint[T any](intake CommercialCatalogueIntake, read func(context.Context, domain.TenantID, ReferenceVisibility) (T, error), label func(*T)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
 			writeProblem(w, http.StatusMethodNotAllowed, codeMethodNotAllowed)
 			return
 		}
-		tenant, scope, err := countryScope(intake, r)
+		tenant, scope, err := referenceScope(intake, r)
 		if err != nil {
 			writeCatalogueIntakeProblem(w, err)
 			return
@@ -57,17 +81,17 @@ func NewCountryUsageEndpoint(intake CommercialCatalogueIntake, read CountryUsage
 			writeProblem(w, http.StatusInternalServerError, codeNoAnswerFormed)
 			return
 		}
-		usage.Outcome = "COUNTRY_USAGE_LISTED"
+		label(&usage)
 		writeJSON(w, http.StatusOK, usage)
 	})
 }
 
-func countryScope(intake CommercialCatalogueIntake, r *http.Request) (domain.TenantID, CountryVisibility, error) {
+func referenceScope(intake CommercialCatalogueIntake, r *http.Request) (domain.TenantID, ReferenceVisibility, error) {
 	if operator, ok := intake.(*OperatorOperationsReadIntake); ok {
-		if scoped, ok := operator.authenticator.(scopedCountryReader); ok {
-			return scoped.ReadCountryVisibility(r.Context(), httpapi.BearerToken(r))
+		if scoped, ok := operator.authenticator.(scopedReferenceReader); ok {
+			return scoped.ReadReferenceVisibility(r.Context(), httpapi.BearerToken(r))
 		}
 	}
 	query, err := intake.IntakeCatalogueQuery(r.Context(), r)
-	return query.Scope.Tenant(), CountryVisibility{}, err
+	return query.Scope.Tenant(), ReferenceVisibility{}, err
 }

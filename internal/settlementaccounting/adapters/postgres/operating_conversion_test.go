@@ -46,6 +46,14 @@ func TestOperatingConversionKeepsOneReportingCurrency(t *testing.T) {
 	if got := save("USD", "CNY", "SYN-FX-USD-CNY"); got != ports.CatalogueRegistered {
 		t.Fatalf("同一本位币下再登一种外币 = %d", got)
 	}
+	accounts, err := adapter.NewSettlementAccounts(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs, err := accounts.CurrencyUsage(t.Context(), tenant.String())
+	if err != nil || len(refs.Conversions) != 2 || refs.Conversions[1].From != "USD" || refs.Conversions[1].To != "CNY" || refs.Conversions[1].Series != "SYN-FX-USD-CNY" {
+		t.Fatalf("经营换算关联 %v 错误 %v", refs, err)
+	}
 	rows, err := book.ListOperatingConversions(t.Context(), tenant)
 	if err != nil {
 		t.Fatal(err)

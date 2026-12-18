@@ -2,13 +2,13 @@ package postgres
 
 import "context"
 
-type CountryVisibility struct {
+type ReferenceVisibility struct {
 	AllWarehouses, AllCustomers bool
 	Warehouses, Customers       []string
 }
 
 // 先按授权限制仓和货主，再取每个仓与商品的最新版本，避免用汇总绕过可见范围。
-func (repository *Warehouses) CountryUsage(ctx context.Context, tenant string, scope CountryVisibility) (map[string]int, map[string]int, error) {
+func (repository *Warehouses) CountryUsage(ctx context.Context, tenant string, scope ReferenceVisibility) (map[string]int, map[string]int, error) {
 	db, err := repository.db.ReadExecutor(ctx)
 	if err != nil {
 		return nil, nil, err

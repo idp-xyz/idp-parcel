@@ -107,6 +107,7 @@ export function countByCountryGroup(rows: readonly CountryRecord[], groups: read
 export type CurrencyScope = 'ALL' | 'ENABLED_COUNTRIES' | 'WITHDRAWN';
 
 export interface CurrencyFilter {
+  more?: boolean;
   search: string;
   scale: string;
   scope?: CurrencyScope;
@@ -128,25 +129,30 @@ export function usedByEnabledCountries(row: CurrencyRecord, enabledCountries: re
 /**
  * 检索除了码、名称与符号，还认数字码与使用它的国家 / 地区（码与中文名）：人想找的常是「泰国用的钱」，不是 THB 这三个字母。
  */
+export function currencyAlias(code: string) {
+  return code === 'RMB' ? 'CNY' : code;
+}
+
 export function filterCurrencies(rows: readonly CurrencyRecord[], filter: CurrencyFilter): CurrencyRecord[] {
-  const scope = filter.scope ?? 'ALL';
-  const enabledCountries = filter.enabledCountries ?? [];
-  const countryName = filter.countryName;
-  return rows.filter(
-    (row) =>
-      (filter.scale === 'ALL' || String(row.minorUnitScale) === filter.scale) &&
-      (scope === 'ALL' ||
-        (scope === 'WITHDRAWN' ? isWithdrawnCurrency(row) : usedByEnabledCountries(row, enabledCountries))) &&
-      matchesSearch(filter.search, [
-        row.code,
-        row.nameZh,
-        row.nameEn,
-        row.symbol,
-        row.numeric,
-        ...row.countries,
-        ...(countryName ? row.countries.map(countryName) : []),
-      ]),
-  );
+  const { scope = 'ALL', countryName, enabledCountries = [] } = filter;
+  const q = filter.search.trim().toUpperCase();
+  const country = q === 'UK' ? 'GB' : q;
+  // 先在整本目录上确定查询意图。筛掉精确结果不能让一条子串匹配自动顶替它。
+  const ranked = rows.map((row) => {
+    const countries = countryName ? row.countries.map(countryName) : [];
+    let rank = 6;
+    if (!q || row.code === currencyAlias(q) || row.numeric === q) rank = 0;
+    else if (row.countries.includes(country) || countries.includes(q)) rank = 1;
+    else if (row.nameZh === q || row.nameEn.toUpperCase() === q) rank = 2;
+    else if (row.symbol.toUpperCase() === q) rank = 3;
+    else if (matchesSearch(q, [row.code, row.nameZh, row.nameEn, row.symbol, row.numeric, ...row.countries, ...countries])) rank = 4;
+    return {row,rank};
+  });
+  const best = Math.min(4,...ranked.map(({rank})=>rank));
+  return ranked.filter(({row,rank}) => rank <= (filter.more ? 4 : best) &&
+    (filter.scale === 'ALL' || String(row.minorUnitScale) === filter.scale) &&
+    (scope === 'ALL' || (scope === 'WITHDRAWN' ? isWithdrawnCurrency(row) : usedByEnabledCountries(row,enabledCountries))))
+    .sort((a,b) => a.rank-b.rank).map(({row})=>row);
 }
 
 /** 「谁在用」这一维的两格与各自的行数；一行都没有的那一格不列。 */

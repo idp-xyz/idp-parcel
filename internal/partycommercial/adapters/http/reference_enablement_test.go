@@ -378,7 +378,7 @@ func TestCountryImmediateIntake(t *testing.T) {
 func TestCountryUsageUsesAuthenticatedTenantAndNeverInventsCounts(t *testing.T) {
 	intake := enablementCatalogueIntake{tenants: map[string]string{"token": "SYN-A"}}
 	calls := 0
-	handler := commercialhttp.NewCountryUsageEndpoint(intake, func(_ context.Context, tenant domain.TenantID, scope commercialhttp.CountryVisibility) (commercialhttp.CountryUsage, error) {
+	handler := commercialhttp.NewCountryUsageEndpoint(intake, func(_ context.Context, tenant domain.TenantID, scope commercialhttp.ReferenceVisibility) (commercialhttp.CountryUsage, error) {
 		calls++
 		if tenant.String() != "SYN-A" || scope.AllCustomers || scope.AllWarehouses {
 			t.Fatalf("范围来自请求 %v %v", tenant, scope)
@@ -390,6 +390,33 @@ func TestCountryUsageUsesAuthenticatedTenantAndNeverInventsCounts(t *testing.T) 
 		want  int
 	}{{"unknown", http.StatusForbidden}, {"token", http.StatusInternalServerError}} {
 		req := httptest.NewRequest(http.MethodGet, "/reference-data/country-usage?tenant=SYN-B&allCustomers=true", nil)
+		req.Header.Set("Authorization", "Bearer "+tc.token)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != tc.want {
+			t.Fatalf("答复 %d 想要 %d", res.Code, tc.want)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("读了 %d 次", calls)
+	}
+}
+
+func TestCurrencyUsageUsesAuthenticatedTenantAndNeverInventsCounts(t *testing.T) {
+	intake := enablementCatalogueIntake{tenants: map[string]string{"token": "SYN-A"}}
+	calls := 0
+	handler := commercialhttp.NewCurrencyUsageEndpoint(intake, func(_ context.Context, tenant domain.TenantID, scope commercialhttp.ReferenceVisibility) (commercialhttp.CurrencyUsage, error) {
+		calls++
+		if tenant.String() != "SYN-A" || scope.AllCustomers || scope.AllWarehouses {
+			t.Fatalf("范围来自请求 %v %v", tenant, scope)
+		}
+		return commercialhttp.CurrencyUsage{}, errors.New("查询失败")
+	})
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{{"unknown", http.StatusForbidden}, {"token", http.StatusInternalServerError}} {
+		req := httptest.NewRequest(http.MethodGet, "/reference-data/currency-usage?tenant=SYN-B&allCustomers=true", nil)
 		req.Header.Set("Authorization", "Bearer "+tc.token)
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, req)

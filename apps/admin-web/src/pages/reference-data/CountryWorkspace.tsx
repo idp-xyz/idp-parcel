@@ -14,9 +14,10 @@ import { callingCodeText } from './country-rules';
 import { useScheduledEnablement } from './use-scheduled-enablement';
 import { useMayConfigureEnablement } from './EnablementControls';
 import { actionFor, actionLabel, standingOf, type EnablementAction } from './enablement';
-import { pendingChange } from './country-model';
-import { CopyCode, CountryDetail, CountryStanding } from './CountryDetail';
-import { CountrySelection, CountryChangeDialog, CountryHelp, type ChangePlan } from './CountryDialogs';
+import { pendingChange } from './enablement-model';
+import { CountryDetail } from './CountryDetail';
+import { CopyCode, ReferenceStanding } from './ReferenceStatus';
+import { CountrySelection, EnablementChangeDialog, CountryHelp, type ChangePlan } from './ReferenceDialogs';
 import './country-workspace.css';
 
 const statuses = [
@@ -29,9 +30,11 @@ const statuses = [
 type Filter = 'ALL' | EnablementStanding | 'PENDING';
 
 export function CountryWorkspace({
+  country,
   onCurrency,
   subdivisions,
 }: {
+  country: string;
   onCurrency: (code: string) => void;
   subdivisions: (row: CountryRecord) => ReactNode;
 }) {
@@ -40,8 +43,8 @@ export function CountryWorkspace({
   const scope = useScheduledEnablement('COUNTRY');
   const names = useOperatorNames();
   const mayWrite = useMayConfigureEnablement();
-  const [key, select] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
+  const [key, select] = useState<string | null>(country || null);
+  const [search, setSearch] = useState(country);
   const [more, setMore] = useState(false);
   const [region, setRegion] = useState('ALL');
   const [group, setGroup] = useState('ALL');
@@ -96,6 +99,7 @@ export function CountryWorkspace({
     if (!changes.length) return;
     setSummary('');
     setPlan({
+      kind: 'COUNTRY',
       action,
       initial,
       targets: changes.map((row) => ({ row, revision: (scope.byCode.get(row.code)?.latestRevision ?? 0) + 1 })),
@@ -135,7 +139,7 @@ export function CountryWorkspace({
         const change = pending(r);
         return (
           <>
-            <CountryStanding code={r.code} scope={scope} />
+            <ReferenceStanding code={r.code} scope={scope} />
             {change && (
               <div className="whitespace-normal text-idpxyz-breadcrumb">{formatInstant(change.effectiveFrom, { precision: 'minute' })}</div>
             )}
@@ -380,7 +384,7 @@ export function CountryWorkspace({
       {dialog === 'help' && <CountryHelp close={() => setDialog(null)} />}
       {dialog === 'selection' && <CountrySelection selected={checked} rows={rows} apply={setChecked} close={() => setDialog(null)} />}
       {plan && (
-        <CountryChangeDialog
+        <EnablementChangeDialog
           plan={plan}
           close={() => setPlan(null)}
           writable={writable && !scope.refreshing}

@@ -40,6 +40,7 @@ type commercialCatalogueWiring struct {
 	businessPartyProfiles      commercialhttp.BusinessPartyProfileHistoryReader
 	referenceEnablements       commercialhttp.ReferenceEnablementReader
 	countryUsage               commercialhttp.CountryUsageReader
+	currencyUsage              commercialhttp.CurrencyUsageReader
 	signingEvidences           commercialhttp.SigningEvidenceReader
 	scopeNames                 commercialhttp.LabelNameReader
 	// labelNameRegistration 是两个名册登记口的写面，与同文件的查阅行共一只目录适配器；事务壳在 build 里套上。
@@ -124,6 +125,7 @@ func init() {
 			"/commercial-product-templates":                   {method: http.MethodGet, face: operationsReadFace()},
 			"/reference-data/enablement":                      {method: http.MethodGet, face: operationsReadFace(), probe: "/reference-data/enablement?kind=COUNTRY"},
 			"/reference-data/country-usage":                   {method: http.MethodGet, face: operationsReadFace()},
+			"/reference-data/currency-usage":                  {method: http.MethodGet, face: operationsReadFace()},
 			"/commercial-signing-evidences/{kind}/{objectId}/{version}": {
 				method: http.MethodGet, face: operationsReadFace(),
 				probe: "/commercial-signing-evidences/CUSTOMER_CONTRACT/SYN-CONTRACT-01/v1",
@@ -196,6 +198,7 @@ func init() {
 				businessPartyProfiles:            businessPartyProfiles,
 				referenceEnablements:             commercialapp.NewQueryReferenceEnablementsHandler(referenceEnablements, systemClock{}),
 				countryUsage:                     countryUsageReader(sources, referenceEnablements),
+				currencyUsage:                    currencyUsageReader(sources, referenceEnablements),
 				signingEvidences:                 commercialapp.NewQuerySigningEvidenceHandler(signingEvidenceStore),
 				scopeNames:                       commercialCatalog,
 				labelNameRegistration:            transactionalLabelNames{transactor: sources.db.Transactor(), inner: commercialCatalog},
@@ -283,6 +286,7 @@ func init() {
 				// （未配置由缺席表达）。同 Intake 变量，挂操作者查阅读；此刻的状态由读侧编排对读的这一刻导出，不在装配点预先挑。
 				{Pattern: "/reference-data/enablement", Handler: commercialhttp.NewQueryReferenceEnablementsEndpoint(commercialCatalogueIntake, wiring.referenceEnablements)},
 				{Pattern: "/reference-data/country-usage", Handler: commercialhttp.NewCountryUsageEndpoint(commercialCatalogueIntake, wiring.countryUsage)},
+				{Pattern: "/reference-data/currency-usage", Handler: commercialhttp.NewCurrencyUsageEndpoint(commercialCatalogueIntake, wiring.currencyUsage)},
 				{Pattern: "/commercial-signing-evidences/{kind}/{objectId}/{version}", Handler: commercialhttp.NewQuerySigningEvidencesEndpoint(commercialCatalogueIntake, wiring.signingEvidences)},
 			}
 		},
@@ -291,7 +295,7 @@ func init() {
 
 // 明细归各自的册，组合时只收国家码与数量；任一已开通的来源读失败都不把空白当零。
 func countryUsageReader(sources endpointSources, commercial *pcpostgres.ReferenceEnablements) commercialhttp.CountryUsageReader {
-	return func(ctx context.Context, tenant commercialdomain.TenantID, scope commercialhttp.CountryVisibility) (commercialhttp.CountryUsage, error) {
+	return func(ctx context.Context, tenant commercialdomain.TenantID, scope commercialhttp.ReferenceVisibility) (commercialhttp.CountryUsage, error) {
 		var result commercialhttp.CountryUsage
 		counts, err := commercial.CountryReferences(ctx, tenant)
 		if err != nil {
@@ -310,7 +314,7 @@ func countryUsageReader(sources endpointSources, commercial *pcpostgres.Referenc
 		if err != nil {
 			return result, err
 		}
-		visible, goods, err := warehouses.CountryUsage(ctx, tenant.String(), whpostgres.CountryVisibility(scope))
+		visible, goods, err := warehouses.CountryUsage(ctx, tenant.String(), whpostgres.ReferenceVisibility(scope))
 		if err != nil {
 			return result, err
 		}

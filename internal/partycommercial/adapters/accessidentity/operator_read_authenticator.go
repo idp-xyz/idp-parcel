@@ -26,12 +26,12 @@ func NewOperatorOperationsReadAuthenticator(minter Minter) (*OperatorOperationsR
 }
 
 func (authenticator *OperatorOperationsReadAuthenticator) AuthenticateOperationsRead(ctx context.Context, bearerToken string) (domain.TenantID, error) {
-	tenant, _, err := authenticator.ReadCountryVisibility(ctx, bearerToken)
+	tenant, _, err := authenticator.ReadReferenceVisibility(ctx, bearerToken)
 	return tenant, err
 }
 
-func (authenticator *OperatorOperationsReadAuthenticator) ReadCountryVisibility(ctx context.Context, bearerToken string) (domain.TenantID, commercialhttp.CountryVisibility, error) {
-	var scope commercialhttp.CountryVisibility
+func (authenticator *OperatorOperationsReadAuthenticator) ReadReferenceVisibility(ctx context.Context, bearerToken string) (domain.TenantID, commercialhttp.ReferenceVisibility, error) {
+	var scope commercialhttp.ReferenceVisibility
 	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
 		identity.OperatorRequest{Face: identity.CapabilityMasterDataAndOperationsRead})
 	if err != nil {
