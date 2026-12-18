@@ -35,6 +35,8 @@ import {
   type OperatorRecord,
   type OperatorWriteResponseBody,
 } from './api';
+import { createGrantNumbering, grantBasis, isGrantRecorded } from './grant-checklist';
+import { GrantReasonFields } from './grant-reason-fields';
 import { AdjustGrantsForm } from './adjust-grants-form';
 import { ApprovalRulesView } from './ApprovalRulesView';
 import { decisionBundles, operatorBrief } from './operator-brief';
@@ -180,7 +182,7 @@ function NameForm({ operator, onRecorded, onClose }: { operator: OperatorRecord;
 
 /**
  * 「授予」就地表单（ADR-0363 决定五）：面从读口交回的产品词表里选；运营决定要决定种类、作业事实要作业范围，别的面没有细分。
- * 一格不代填：起点、依据、授予标识都要人给；终点留空即不设终点。本组件不裁任何门——撞键、主体不在册、区间倒置由服务端答。
+ * 编号随本次授权自动生成；授权原因由人选择。终点留空即不设终点。
  */
 function GrantForm({
   operator,
@@ -201,27 +203,26 @@ function GrantForm({
   const visibilityKinds = vocabulary.visibilityKinds ?? [];
   const [visibilityKind, setVisibilityKind] = useState(visibilityKinds[0] ?? '');
   const [visibilityReference, setVisibilityReference] = useState('');
-  const [grantId, setGrantId] = useState('');
+  const [numberGrant] = useState(createGrantNumbering);
   const [startsAt, setStartsAt] = useState(() => wallTimeOf(new Date(), timeZone));
   const [endsAt, setEndsAt] = useState('');
-  const [basis, setBasis] = useState('');
+  const [reason, setReason] = useState({ reason: '', note: '' });
+  const basis = grantBasis(reason);
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<ApiResult<OperatorWriteResponseBody> | null>(null);
   const startsRfc = wallTimeToRfc3339(startsAt, timeZone);
   const endsRfc = endsAt ? wallTimeToRfc3339(endsAt, timeZone) : null;
   const complete =
-    grantId.trim() !== '' &&
-    basis.trim() !== '' &&
+    basis !== '' &&
     startsRfc !== null &&
     (endsAt === '' || endsRfc !== null) &&
     (face !== 'OPERATION_DECISION' || decisionKind !== '') &&
     (face !== 'WORK_FACT_REGISTRATION' || (scopeKind !== '' && scopeReference.trim() !== '')) &&
     (face !== 'DATA_VISIBILITY' || (visibilityKind !== '' && visibilityReference.trim() !== ''));
   const submit = () => {
-    if (!complete || startsRfc === null) return;
+    if (busy || !complete || startsRfc === null) return;
     setBusy(true);
-    void registerOperatorGrant({
-      grantId: grantId.trim(),
+    const payload = numberGrant({
       issuer: operator.issuer,
       subject: operator.subject,
       capabilityFace: face,
@@ -230,11 +231,12 @@ function GrantForm({
       ...(face === 'DATA_VISIBILITY' ? { dataVisibility: { kind: visibilityKind, reference: visibilityReference.trim() } } : {}),
       effectiveStartsAt: startsRfc,
       ...(endsRfc ? { effectiveEndsAt: endsRfc } : {}),
-      basis: basis.trim(),
-    }).then((next) => {
+      basis,
+    });
+    void registerOperatorGrant(payload).then((next) => {
       setBusy(false);
       setAnswer(next);
-      if (next.kind === 'outcome' && next.body.outcome === 'RECORDED') onRecorded();
+      if (next.kind === 'outcome' && isGrantRecorded(next.body.outcome)) onRecorded();
     });
   };
   return (
@@ -292,9 +294,8 @@ function GrantForm({
           <TextInput label="可见范围引用" value={visibilityReference} onChange={setVisibilityReference} placeholder="标识，或 * 表示这一类全部" />
         </div>
       ) : null}
+      <GrantReasonFields value={reason} onChange={setReason} disabled={busy} />
       <div className="grid grid-cols-2 gap-3">
-        <TextInput label="授予标识" value={grantId} onChange={setGrantId} placeholder="本公司内唯一" />
-        <TextInput label="依据" value={basis} onChange={setBasis} placeholder="批准单据或依据引用" />
         <WallTimeInput label="生效起点" value={startsAt} onChange={setStartsAt} note={`按本地时刻（${timeZone}）填。`} />
         <WallTimeInput label="生效终点" value={endsAt} onChange={setEndsAt} note="留空即不设终点。" />
       </div>
@@ -397,8 +398,8 @@ function GrantLine({
       </div>
       <TechnicalDetails
         rows={[
-          { label: '授予标识', value: grant.grantId },
-          { label: '依据', value: grant.basis },
+          { label: '授权编号', value: grant.grantId },
+          { label: '授权原因', value: grant.basis },
           { label: '登记时间', value: grant.recordedAt },
           ...(grant.decisionKind ? [{ label: '决定种类', value: grant.decisionKind }] : []),
           ...(grant.workScope ? [{ label: '作业范围', value: `${grant.workScope.kind} ${grant.workScope.reference}` }] : []),
@@ -613,7 +614,7 @@ function OperatorDetailPanel({
 /**
  * 「新增操作者」登记视图里的表单。一位操作者从登记到能干活在这一处走完：先登记（发行方从读口预填，主体标识与依据要人给，
  * 姓名可以先不填），落册后原地接着授予。分两处做的话，只登记不授予的人登录了什么都做不了，而回目录去找他只能认一截主体标识。
- * 授予那一段就是右栏的「调整」表单，仍是每格一笔、标识前缀与依据由人给。落册经 onRecorded 交回这个人是谁：目录回去时重取、
+ * 授予那一段就是右栏的「调整」表单，勾中的每项单独编号，共用一次选择的授权原因。落册经 onRecorded 交回这个人是谁：目录回去时重取、
  * 并把他选中。「再登记一位」留着依据不清——同一批人常是同一份依据，那是人自己填的，不是代填。
  */
 function OperatorRegistrationForm({

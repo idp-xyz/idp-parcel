@@ -1,12 +1,11 @@
 import { test } from 'node:test';
-import { deepEqual, equal } from 'node:assert/strict';
-import { heldGrantLines, planGrantChecklist } from './grant-checklist';
+import { deepEqual, equal, notEqual } from 'node:assert/strict';
+import { createGrantNumbering, grantBasis, grantReasons, heldGrantLines, isGrantRecorded, planGrantChecklist } from './grant-checklist';
 import type { OperatorGrantRecord } from './api';
 
 const now = new Date('2026-11-27T08:00:00Z');
 const draft = {
-  prefix: 'SYN-G',
-  basis: 'SYN-BASIS',
+  basis: '岗位调整',
   effectiveStartsAt: '2026-11-27T00:00:00Z',
   issuer: 'http://iss',
   subject: 'sub',
@@ -21,7 +20,21 @@ function grant(partial: Partial<OperatorGrantRecord> & Pick<OperatorGrantRecord,
   };
 }
 
-test('不带细分的面各成一笔，标识是前缀加原词', () => {
+test('必须选择授权原因，补充说明可选', () => {
+  deepEqual(grantReasons, ['系统初始化', '新员工入职', '岗位调整', '临时授权', '其他']);
+  equal(grantBasis({ reason: '', note: '审批单' }), '');
+  equal(grantBasis({ reason: '   ', note: '审批单' }), '');
+  for (const reason of grantReasons) equal(grantBasis({ reason, note: '  ' }), reason);
+  equal(grantBasis({ reason: '其他', note: '  项目支援  ' }), '其他 · 项目支援');
+});
+
+test('首次登记和原样重试都能确认授权，内容冲突不能当作成功', () => {
+  equal(isGrantRecorded('RECORDED'), true);
+  equal(isGrantRecorded('ALREADY_REGISTERED'), true);
+  equal(isGrantRecorded('CONTENT_CONFLICT'), false);
+});
+
+test('批量授权共用原因，每笔自动编号，重试沿用原号', () => {
   const plan = planGrantChecklist(
     { faces: ['REGISTRY_CONFIGURATION_WRITE', 'MASTER_DATA_AND_OPERATIONS_READ'], decisionKinds: [], workScopes: [] },
     draft,
@@ -29,11 +42,15 @@ test('不带细分的面各成一笔，标识是前缀加原词', () => {
     now,
   );
   equal(plan.problem, null);
-  deepEqual(
-    plan.payloads.map((payload) => payload.grantId),
-    ['SYN-G-REGISTRY_CONFIGURATION_WRITE', 'SYN-G-MASTER_DATA_AND_OPERATIONS_READ'],
-  );
-  equal(plan.payloads[0].basis, 'SYN-BASIS');
+  const numberGrant = createGrantNumbering();
+  const [write, read] = plan.payloads.map(numberGrant);
+  equal(write.basis, '岗位调整');
+  equal(read.basis, '岗位调整');
+  notEqual(write.grantId.trim(), '');
+  notEqual(write.grantId, read.grantId);
+  equal(numberGrant({ ...plan.payloads[0] }).grantId, write.grantId);
+  notEqual(createGrantNumbering()(plan.payloads[0]).grantId, write.grantId);
+  notEqual(numberGrant({ ...plan.payloads[0], subject: 'another' }).grantId, write.grantId);
   equal(plan.payloads[0].decisionKind, undefined);
 });
 
@@ -50,15 +67,15 @@ test('运营决定与作业范围带上细分，不带细分的那两格被丢�
   );
   equal(plan.problem, null);
   deepEqual(
-    plan.payloads.map((payload) => [payload.capabilityFace, payload.decisionKind, payload.workScope?.reference, payload.grantId]),
+    plan.payloads.map((payload) => [payload.capabilityFace, payload.decisionKind, payload.workScope?.reference]),
     [
-      ['OPERATION_DECISION', 'WAVE_RELEASE', undefined, 'SYN-G-WAVE_RELEASE'],
-      ['WORK_FACT_REGISTRATION', undefined, 'SYN-NODE-SHA-HUB', 'SYN-G-NODE-SYN-NODE-SHA-HUB'],
+      ['OPERATION_DECISION', 'WAVE_RELEASE', undefined],
+      ['WORK_FACT_REGISTRATION', undefined, 'SYN-NODE-SHA-HUB'],
     ],
   );
 });
 
-test('数据可见范围带上引用，* 在标识里写成 ALL，裸面被丢掉', () => {
+test('数据可见范围带上引用，全部与名为 ALL 的账户各有编号，裸面被丢掉', () => {
   const plan = planGrantChecklist(
     {
       faces: ['DATA_VISIBILITY'],
@@ -66,6 +83,7 @@ test('数据可见范围带上引用，* 在标识里写成 ALL，裸面被丢�
       workScopes: [],
       visibilities: [
         { kind: 'CUSTOMER_ACCOUNT', reference: '*' },
+        { kind: 'CUSTOMER_ACCOUNT', reference: 'ALL' },
         { kind: 'WAREHOUSE', reference: 'IDP-WH-PVG' },
       ],
     },
@@ -74,11 +92,14 @@ test('数据可见范围带上引用，* 在标识里写成 ALL，裸面被丢�
     now,
   );
   equal(plan.problem, null);
+  const numbered = plan.payloads.map(createGrantNumbering());
+  equal(new Set(numbered.map((grant) => grant.grantId)).size, 3);
   deepEqual(
-    plan.payloads.map((payload) => [payload.capabilityFace, payload.dataVisibility?.reference, payload.grantId]),
+    plan.payloads.map((payload) => [payload.capabilityFace, payload.dataVisibility?.reference]),
     [
-      ['DATA_VISIBILITY', '*', 'SYN-G-CUSTOMER_ACCOUNT-ALL'],
-      ['DATA_VISIBILITY', 'IDP-WH-PVG', 'SYN-G-WAREHOUSE-IDP-WH-PVG'],
+      ['DATA_VISIBILITY', '*'],
+      ['DATA_VISIBILITY', 'ALL'],
+      ['DATA_VISIBILITY', 'IDP-WH-PVG'],
     ],
   );
 });
@@ -106,10 +127,8 @@ test('已经生效或未到的同一格跳过，已撤销的可以再授', () =>
   );
   equal(plan.problem, null);
   equal(plan.skipped, 2);
-  deepEqual(
-    plan.payloads.map((payload) => payload.grantId),
-    ['SYN-G-SEGMENT_CLOSURE'],
-  );
+  deepEqual(plan.payloads.map((payload) => payload.decisionKind), ['SEGMENT_CLOSURE']);
+  notEqual(createGrantNumbering()(plan.payloads[0]).grantId, 'OLD-REVOKED');
 });
 
 // Covers: 表单标「已有」的口径与跳过的口径相同——生效中、未到的算，已撤销、已到期的不算；带细分的作业范围与可见范围不收。
@@ -133,22 +152,13 @@ test('已有的各格：生效中与未到的算，已撤销与已到期的不�
   deepEqual([...held.decisionKinds], ['WAVE_RELEASE']);
 });
 
-test('前缀、依据、起点缺了就不生成', () => {
-  equal(planGrantChecklist({ faces: ['REGISTRY_CONFIGURATION_WRITE'], decisionKinds: [], workScopes: [] }, { ...draft, prefix: '  ' }, [], now).problem, '授予标识前缀、依据和生效起点都要填。');
+test('授权原因或起点缺了就不生成', () => {
+  const selection = { faces: ['REGISTRY_CONFIGURATION_WRITE'], decisionKinds: [], workScopes: [] };
+  equal(planGrantChecklist(selection, { ...draft, basis: '  ' }, [], now).problem, '请选择授权原因。');
+  equal(planGrantChecklist(selection, { ...draft, effectiveStartsAt: '' }, [], now).problem, '请填写生效起点。');
   equal(planGrantChecklist({ faces: [], decisionKinds: [], workScopes: [] }, draft, [], now).problem, '还没有勾选要授的。');
   equal(
     planGrantChecklist({ faces: [], decisionKinds: [], workScopes: [{ kind: 'NODE', reference: '  ' }] }, draft, [], now).problem,
     '作业范围的种类和引用都要填。',
   );
-});
-
-test('生成的标识与已有标识相撞时不提交', () => {
-  const plan = planGrantChecklist(
-    { faces: ['REGISTRY_CONFIGURATION_WRITE'], decisionKinds: [], workScopes: [] },
-    draft,
-    [grant({ grantId: 'SYN-G-REGISTRY_CONFIGURATION_WRITE', capabilityFace: 'MASTER_DATA_AND_OPERATIONS_READ', revocation: { revokedAt: '2026-01-02T00:00:00Z', basis: 'SYN-REVOKE' } })],
-    now,
-  );
-  equal(plan.payloads.length, 0);
-  equal(plan.problem, '授予标识 SYN-G-REGISTRY_CONFIGURATION_WRITE 已经用过，换一个前缀。');
 });

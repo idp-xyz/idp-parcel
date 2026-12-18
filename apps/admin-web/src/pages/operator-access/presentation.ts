@@ -74,7 +74,7 @@ export function effectiveGrantCount(operator: OperatorRecord, now: Date): number
 export const operatorWriteOutcomeLabels: Record<string, string> = {
   RECORDED: '已登记',
   ALREADY_REGISTERED: '已在册（同内容重放，未改动）',
-  CONTENT_CONFLICT: '同一键已在册、内容不同：册上原样不动，要改请换标识',
+  CONTENT_CONFLICT: '已有记录与这次提交的内容不同。请先核对已有记录。',
   SUBJECT_BOUND_TO_ANOTHER_TENANT: '这个账号已经登记在别的公司，不能再登进本公司',
   OPERATOR_NOT_REGISTERED: '操作者未在册：先登记操作者，再授予',
   GRANT_NOT_REGISTERED: '这条授予不在册，无法撤销',

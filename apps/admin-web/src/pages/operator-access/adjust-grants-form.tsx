@@ -3,29 +3,13 @@ import { Button, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { statusToneText } from '../../components/status-tone';
 import { selectClass } from '../party/PublicationFormFields';
-import type { ApiResult } from '../catalogue-api';
 import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment';
-import { registerOperatorGrant, type OperatorListResponseBody, type OperatorRecord, type OperatorWriteResponseBody } from './api';
-import { heldGrantLines, planGrantChecklist } from './grant-checklist';
+import type { OperatorListResponseBody, OperatorRecord } from './api';
+import { grantBasis, heldGrantLines, planGrantChecklist } from './grant-checklist';
 import { decisionBundles, unbundledDecisionKinds } from './operator-brief';
-import { dataVisibilityKindLabels, decisionKindLabel, faceLabel, operatorWriteOutcomeLabel, workScopeKindLabels } from './presentation';
-
-function grantWriteLine(answer: ApiResult<OperatorWriteResponseBody>): string {
-  switch (answer.kind) {
-    case 'outcome':
-      return operatorWriteOutcomeLabel(answer.body.outcome);
-    case 'callerProblem':
-      return `请求的格式不对（${answer.code}）`;
-    case 'notGranted':
-      return '你的账号没有操作者接入管理授予。';
-    case 'loginRequired':
-      return '登录已失效，请重新登录。';
-    case 'unconfigured':
-      return '操作者渠道尚未配置。';
-    default:
-      return '答案未形成，请稍后重试。';
-  }
-}
+import { GrantReasonFields } from './grant-reason-fields';
+import { dataVisibilityKindLabels, decisionKindLabel, faceLabel, workScopeKindLabels } from './presentation';
+import { useGrantBatch } from './use-grant-batch';
 
 /**
  * 不带细分的三格能力面。短词与目录「能做的事」一列同一个说法；后面那一句说它管什么——只摆三个短词时，头一回授权的管理员
@@ -67,13 +51,9 @@ export function AdjustGrantsForm({
   const [chosenDecisions, setChosenDecisions] = useState<string[]>([]);
   const [scopes, setScopes] = useState<{ kind: string; reference: string }[]>([]);
   const [visibilities, setVisibilities] = useState<{ kind: string; reference: string }[]>([]);
-  const [prefix, setPrefix] = useState('');
-  const [basis, setBasis] = useState('');
+  const [reason, setReason] = useState({ reason: '', note: '' });
   const [startsAt, setStartsAt] = useState(() => wallTimeOf(new Date(), timeZone));
   const [endsAt, setEndsAt] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [recorded, setRecorded] = useState(0);
-  const [results, setResults] = useState<{ grantId: string; text: string }[]>([]);
 
   const startsRfc = wallTimeToRfc3339(startsAt, timeZone);
   const endsRfc = endsAt === '' ? undefined : wallTimeToRfc3339(endsAt, timeZone);
@@ -83,8 +63,7 @@ export function AdjustGrantsForm({
     : planGrantChecklist(
         { faces: chosenFaces, decisionKinds: chosenDecisions, workScopes: scopes, visibilities },
         {
-          prefix,
-          basis,
+          basis: grantBasis(reason),
           effectiveStartsAt: startsRfc ?? '',
           ...(endsRfc ? { effectiveEndsAt: endsRfc } : {}),
           issuer: operator.issuer,
@@ -110,26 +89,9 @@ export function AdjustGrantsForm({
     setVisibilities((current) => (current.some((item) => item.kind === kind && item.reference === reference) ? current : [...current, { kind, reference }]));
   };
 
-  const submit = () => {
-    if (!plan || plan.payloads.length === 0 || problem || busy) return;
-    setBusy(true);
-    setResults([]);
-    void (async () => {
-      const rows: { grantId: string; text: string }[] = [];
-      let count = 0;
-      for (const payload of plan.payloads) {
-        const answer = await registerOperatorGrant(payload);
-        if (answer.kind === 'outcome' && answer.body.outcome === 'RECORDED') count += 1;
-        rows.push({ grantId: payload.grantId, text: grantWriteLine(answer) });
-        setResults([...rows]);
-      }
-      setRecorded((previous) => previous + count);
-      setBusy(false);
-    })();
-  };
-
+  const { submit, busy, recorded, results } = useGrantBatch(plan);
   const close = () => {
-    if (recorded > 0) onWritten();
+    if (recorded) onWritten();
     onClose();
   };
 
@@ -138,16 +100,9 @@ export function AdjustGrantsForm({
   return (
     <section className="flex flex-col gap-3 rounded border border-idpxyz-border bg-idpxyz-inputBg p-3">
       <h3 className="type-value font-medium text-idpxyz-text">{title}</h3>
-      <p className="type-caption text-idpxyz-textMuted">勾中的每一项各登一笔。他已经有的标着「已有」、不用再勾。这里不撤销，撤销仍在下面每一笔上。</p>
+      <p className="type-caption text-idpxyz-textMuted">勾选要新增的权限，共用一个授权原因。已有权限无需重复勾选，撤销请在权限详情中操作。</p>
+      <GrantReasonFields value={reason} onChange={setReason} disabled={busy} />
       <div className="grid grid-cols-2 gap-3">
-        <label className="flex flex-col gap-1 type-body">
-          <span className="text-idpxyz-textMuted">授予标识前缀</span>
-          <Input value={prefix} onChange={(event) => setPrefix(event.target.value)} placeholder="例如 IDP-GRANT" className="font-mono type-body" />
-        </label>
-        <label className="flex flex-col gap-1 type-body">
-          <span className="text-idpxyz-textMuted">依据</span>
-          <Input value={basis} onChange={(event) => setBasis(event.target.value)} placeholder="批准单据或依据引用" className="font-mono type-body" />
-        </label>
         <label className="flex flex-col gap-1 type-body">
           <span className="text-idpxyz-textMuted">生效起点</span>
           <Input type="datetime-local" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} className="font-mono type-body" />
@@ -308,14 +263,14 @@ export function AdjustGrantsForm({
         <ul className="flex flex-col gap-1">
           {results.map((row) => (
             <li key={row.grantId} className="type-caption text-idpxyz-textMuted">
-              <span className="font-mono">{row.grantId}</span> {row.text}
+              <span className="text-idpxyz-text">{row.label}</span> · {row.text}
             </li>
           ))}
         </ul>
       ) : null}
       <div className="flex items-center justify-end gap-2">
-        <Button variant="outline" size="sm" className="type-body" onClick={close}>
-          {recorded > 0 ? '完成' : '取消'}
+        <Button variant="outline" size="sm" className="type-body" onClick={close} disabled={busy}>
+          {recorded ? '完成' : '取消'}
         </Button>
         <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} disabled={busy || problem !== null || !plan || plan.payloads.length === 0} onClick={submit}>
           {busy ? '登记中…' : '登记'}

@@ -1,8 +1,26 @@
 import type { OperatorGrantPayload, OperatorGrantRecord } from './api';
 import { grantStandingAt } from './presentation';
 
-// 按清单授予：一次提交多笔，每一笔仍是现有的授予登记口。不造角色，也不代填标识——前缀、依据、起点由人给，
-// 每一笔的标识是前缀加上这一格的原词，提交前能逐笔看见。已经生效或未到的同一格跳过，已撤销的可以再授。
+export const grantReasons = ['系统初始化', '新员工入职', '岗位调整', '临时授权', '其他'] as const;
+
+export interface GrantReasonDraft {
+  reason: string;
+  note: string;
+}
+
+/** 授权原因和补充说明一同记入现有的依据字段，保留审批单号等原文。 */
+export function grantBasis({ reason, note }: GrantReasonDraft): string {
+  if (!grantReasons.some((option) => option === reason)) return '';
+  const detail = note.trim();
+  return detail ? `${reason} · ${detail}` : reason;
+}
+
+// 写入已成功但响应丢失时，原样重试会返回已登记，页面也要刷新权限列表。
+export function isGrantRecorded(outcome: string): boolean {
+  return outcome === 'RECORDED' || outcome === 'ALREADY_REGISTERED';
+}
+
+type GrantDraft = Omit<OperatorGrantPayload, 'grantId'>;
 
 /** 不带细分就不能授的几格：运营决定要种类，作业事实要范围，数据可见范围要种类和引用。 */
 const qualifiedFaces = new Set(['OPERATION_DECISION', 'WORK_FACT_REGISTRATION', 'DATA_VISIBILITY']);
@@ -15,7 +33,6 @@ export interface GrantChecklistSelection {
 }
 
 export interface GrantChecklistDraft {
-  prefix: string;
   basis: string;
   effectiveStartsAt: string;
   effectiveEndsAt?: string;
@@ -24,9 +41,9 @@ export interface GrantChecklistDraft {
 }
 
 export interface GrantChecklistPlan {
-  payloads: OperatorGrantPayload[];
+  payloads: GrantDraft[];
   skipped: number;
-  /** 人还没给齐，或生成的标识与已有的相撞。有这句话就不提交。 */
+  /** 有这句话就不提交。 */
   problem: string | null;
 }
 
@@ -42,19 +59,18 @@ function lineKey(line: {
   return `F:${line.capabilityFace}`;
 }
 
-function suffixOf(line: {
-  capabilityFace: string;
-  decisionKind?: string;
-  workScope?: { kind: string; reference: string };
-  dataVisibility?: { kind: string; reference: string };
-}): string {
-  if (line.decisionKind) return line.decisionKind;
-  if (line.workScope) return `${line.workScope.kind}-${line.workScope.reference}`;
-  if (line.dataVisibility) {
-    const reference = line.dataVisibility.reference === '*' ? 'ALL' : line.dataVisibility.reference;
-    return `${line.dataVisibility.kind}-${reference}`;
-  }
-  return line.capabilityFace;
+/** 每张表单在首次提交时逐笔编号。同一项重试沿用原号，防止网络中断后重复授权。 */
+export function createGrantNumbering() {
+  const ids = new Map<string, string>();
+  return (draft: GrantDraft): OperatorGrantPayload => {
+    const key = JSON.stringify([draft.issuer, draft.subject, lineKey(draft)]);
+    let grantId = ids.get(key);
+    if (!grantId) {
+      grantId = `GRANT-${crypto.randomUUID()}`;
+      ids.set(key, grantId);
+    }
+    return { ...draft, grantId };
+  };
 }
 
 /** 这个人此刻已经持有的各格里，清单上按勾选授的两类：不带细分的能力面与运营决定种类。 */
@@ -86,12 +102,10 @@ export function planGrantChecklist(
   already: readonly OperatorGrantRecord[],
   now: Date,
 ): GrantChecklistPlan {
-  const prefix = draft.prefix.trim();
   const basis = draft.basis.trim();
   const starts = draft.effectiveStartsAt.trim();
-  if (prefix === '' || basis === '' || starts === '') {
-    return { payloads: [], skipped: 0, problem: '授予标识前缀、依据和生效起点都要填。' };
-  }
+  if (!basis) return { payloads: [], skipped: 0, problem: '请选择授权原因。' };
+  if (!starts) return { payloads: [], skipped: 0, problem: '请填写生效起点。' };
 
   const lines: {
     capabilityFace: string;
@@ -128,14 +142,12 @@ export function planGrantChecklist(
   }
 
   const covered = new Set<string>();
-  const usedIds = new Set<string>();
   for (const grant of already) {
-    usedIds.add(grant.grantId);
     const standing = grantStandingAt(grant, now);
     if (standing === 'effective' || standing === 'pending') covered.add(lineKey(grant));
   }
 
-  const payloads: OperatorGrantPayload[] = [];
+  const payloads: GrantDraft[] = [];
   const seen = new Set<string>();
   let skipped = 0;
   for (const line of lines) {
@@ -146,13 +158,7 @@ export function planGrantChecklist(
       skipped += 1;
       continue;
     }
-    const grantId = `${prefix}-${suffixOf(line)}`;
-    if (usedIds.has(grantId)) {
-      return { payloads: [], skipped, problem: `授予标识 ${grantId} 已经用过，换一个前缀。` };
-    }
-    usedIds.add(grantId);
     payloads.push({
-      grantId,
       issuer: draft.issuer,
       subject: draft.subject,
       capabilityFace: line.capabilityFace,
