@@ -13,7 +13,8 @@ import { problemNote } from './presentation';
 import { cutPriceCardSuccessor, downloadPriceCardSpreadsheet, listPriceCards, readPriceCardWorkbook, retirePriceCardVersion, type PriceCardContentFoundBody, type PriceCardRecord } from './api';
 import { priceCardListConditions } from './price-card-list';
 import { closureActionFor, closureAnswerNote } from './price-card-closure';
-import { loadAgreementsPinning, type PinningAgreements } from '../party/purchase-plan-pin';
+import { loadAgreementsPinning, loadAgreementsUsingPlan, type PinningAgreements, type PlanUses } from '../party/purchase-plan-pin';
+import { priceCardUseLine } from './price-card-use';
 import { PinningSourcingsNote } from '../channel-selection/PinningSourcingsNote';
 import { LineCostPinsNote } from '../network/LineCostPinsNote';
 import { NotRepresentable, workbookAsNewVersion } from './card-form/workbook-to-form';
@@ -310,6 +311,20 @@ export function PriceCardDetailPanel({
       live = false;
     };
   }, [closing, row.planId, row.planVersion]);
+  // 成本价卡平时也说谁在用：「生效中」只说选得到，没有协议约定的卡不会按它算成本（price-card-use.ts）。
+  const [uses, setUses] = useState<PlanUses | 'unread' | null>(null);
+  useEffect(() => {
+    if (row.direction !== 'BUY') return;
+    let live = true;
+    setUses(null);
+    void loadAgreementsUsingPlan(row.planId).then((answer) => {
+      if (live) setUses(answer.kind === 'outcome' ? answer.body : 'unread');
+    });
+    return () => {
+      live = false;
+    };
+  }, [row.direction, row.planId]);
+  const useLine = row.direction === 'BUY' ? priceCardUseLine(uses) : null;
   const reloadSiblings = useCallback(async () => {
     const answer = await listPriceCards(priceCardListConditions(row.planId, 'ALL'));
     setSiblings(answer.kind === 'outcome' ? answer.body.cards.filter((card) => card.planId === row.planId) : []);
@@ -469,6 +484,18 @@ export function PriceCardDetailPanel({
       </FactStrip>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {useLine !== null ? (
+          <p
+            role="note"
+            className={
+              useLine.warn
+                ? 'mb-4 rounded border border-idpxyz-border border-l-2 border-l-[color:var(--ds-status-warning-fg)] px-3 py-2 type-body text-idpxyz-text'
+                : 'mb-4 type-body text-idpxyz-breadcrumb'
+            }
+          >
+            {useLine.text}
+          </p>
+        ) : null}
         {roundingWarning !== null ? (
           <p role="note" className="mb-4 rounded border border-idpxyz-border border-l-2 border-l-[color:var(--ds-status-warning-fg)] px-3 py-2 type-body text-idpxyz-text">
             {roundingWarning}

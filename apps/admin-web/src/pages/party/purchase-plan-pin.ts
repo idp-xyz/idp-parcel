@@ -196,3 +196,60 @@ export async function loadAgreementsPinning(planId: string, planVersion: string)
     body: { agreements: agreementsPinning(planId, planVersion, listed.body.agreements), truncated: listed.body.page.next !== null },
   };
 }
+
+/** 在用协议里约定了某个方案的一条：哪份协议、它的引用怎么写的（随价卡调价或锁定某一版）。 */
+export interface PlanUse {
+  agreement: SupplierAgreementRecord;
+  reference: string;
+}
+
+/**
+ * 此刻在用的供应商协议里约定了这个方案的各条，主价卡与另约定的都算，锁不锁版本都算。算成本只在协议约定的价卡里选（选卡规则见
+ * dox/contexts/parcel-pricing.md「选卡」），一条都没有的方案不会被用来算成本：成本价卡用不用由协议说了算，价卡上不另设开关。
+ */
+export function agreementsUsingPlan(planId: string, agreements: readonly SupplierAgreementRecord[]): PlanUse[] {
+  const uses: PlanUse[] = [];
+  for (const agreement of agreements) {
+    if (agreement.status !== 'EFFECTIVE') continue;
+    for (const reference of [agreement.purchasePlan, ...(agreement.additionalPurchasePlans ?? [])]) {
+      if (reference && (pinnedVersionOf(reference)?.planId ?? reference) === planId) uses.push({ agreement, reference });
+    }
+  }
+  return uses;
+}
+
+/** 在用协议约定了的各方案标识。 */
+export function plansInUseOf(agreements: readonly SupplierAgreementRecord[]): Set<string> {
+  const plans = new Set<string>();
+  for (const agreement of agreements) {
+    if (agreement.status !== 'EFFECTIVE') continue;
+    for (const reference of [agreement.purchasePlan, ...(agreement.additionalPurchasePlans ?? [])]) {
+      if (reference) plans.add(pinnedVersionOf(reference)?.planId ?? reference);
+    }
+  }
+  return plans;
+}
+
+export interface PlanUses {
+  uses: PlanUse[];
+  /** 检索那一页后面还有；页面据它不下「没有协议用」的断言。 */
+  truncated: boolean;
+}
+
+/** 成本价卡详情要的那一问：按方案标识检索在用的供应商协议（检索词覆盖正文里的价格表），再在本地逐字认定。 */
+export async function loadAgreementsUsingPlan(planId: string): Promise<ApiResult<PlanUses>> {
+  const listed = await listSupplierAgreements({ q: planId, filters: versionStatusFilters('in-use'), pageSize: 200 });
+  if (listed.kind !== 'outcome') return listed;
+  return {
+    kind: 'outcome',
+    status: listed.status,
+    body: { uses: agreementsUsingPlan(planId, listed.body.agreements), truncated: listed.body.page.next !== null },
+  };
+}
+
+/** 价格表列表要的：在用协议约定了的各方案。没读到，或在用协议不止一页没读全，交回 null：不全的集合会把没读到的说成没人用。 */
+export async function loadPlansInUse(): Promise<ReadonlySet<string> | null> {
+  const listed = await listSupplierAgreements({ filters: versionStatusFilters('in-use'), pageSize: 200 });
+  if (listed.kind !== 'outcome' || listed.body.page.next !== null) return null;
+  return plansInUseOf(listed.body.agreements);
+}

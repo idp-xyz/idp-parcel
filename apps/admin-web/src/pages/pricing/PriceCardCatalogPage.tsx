@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { WorkbenchPageTemplate, type WorkbenchChip, type WorkbenchColumn } from '../../templates';
@@ -32,6 +32,8 @@ import {
   type PriceCardStatusFilter,
 } from './price-card-list';
 import { listPriceCards, registerPriceCard, registrationOutcomeLabels, type PriceCardRecord } from './api';
+import { priceCardUnusedNote } from './price-card-use';
+import { loadPlansInUse } from '../party/purchase-plan-pin';
 
 /** 适用期一格：终点取适用期、后继截止与退役里最早的那个，收尾截掉的说是哪一种。 */
 function PriceCardPeriod({ row }: { row: PriceCardRecord }) {
@@ -49,68 +51,78 @@ const info = moduleInfoById['price-card-catalog'];
 
 // 列只留运营认得出一张卡所需的几样：方案、方向、范围、币种与单位、适用期、状态。标识之外的系统引用（规范化版本、内容摘要、
 // 源文件身份、发布授权、登记责任方）都不在列上，进右栏底部的「技术详情」。
-const columns: WorkbenchColumn<PriceCardRecord>[] = [
-  {
-    key: 'plan',
-    header: '价卡',
-    render: (row) => (
-      <div className="min-w-36">
-        <div className="break-all font-medium text-[color:var(--ds-text-link-hover)]">{row.planId}</div>
-        <div className="mt-0.5 type-body text-idpxyz-breadcrumb">版本 {row.planVersion}</div>
-      </div>
-    ),
-  },
-  {
-    key: 'direction',
-    header: '方向',
-    render: (row) => (
-      <div className="whitespace-nowrap">
-        <div>{priceDirectionLabels[row.direction] ?? row.direction}</div>
-        <div className="type-body text-idpxyz-breadcrumb">{priceCardPurposeLabels[row.purpose] ?? row.purpose}</div>
-      </div>
-    ),
-  },
-  {
-    key: 'scope',
-    header: '适用范围',
-    render: (row) => {
-      // 适用产品挂在范围下面一行：选卡先按范围、再在范围里按产品分层（ADR-0382 决定二）。不是售价卡就没有这一行。
-      const products = servedProductsText(row.direction, row.serviceProducts);
-      return (
-        <div>
-          <span className="break-all">{row.scope}</span>
-          {products !== null ? (
-            <div className="mt-0.5 break-all type-body text-idpxyz-breadcrumb">
-              {servedProductsLabel} {products}
-            </div>
-          ) : null}
+function priceCardColumns(plansInUse: ReadonlySet<string> | null | undefined): WorkbenchColumn<PriceCardRecord>[] {
+  return [
+    {
+      key: 'plan',
+      header: '价卡',
+      render: (row) => (
+        <div className="min-w-36">
+          <div className="break-all font-medium text-[color:var(--ds-text-link-hover)]">{row.planId}</div>
+          <div className="mt-0.5 type-body text-idpxyz-breadcrumb">版本 {row.planVersion}</div>
         </div>
-      );
+      ),
     },
-  },
-  {
-    key: 'units',
-    header: '币种与单位',
-    hideWhenDetailOpen: true,
-    render: (row) => <PriceCardUnits row={row} />,
-  },
-  {
-    key: 'period',
-    header: '适用期',
-    hideWhenDetailOpen: true,
-    render: (row) => (
-      <PriceCardPeriod row={row} />
-    ),
-  },
-  {
-    key: 'status',
-    header: '状态',
-    render: (row) => {
-      const status = priceCardStatusLabel(priceCardStatus(row, new Date()));
-      return <StatusPill label={status.label} tone={status.tone} />;
+    {
+      key: 'direction',
+      header: '方向',
+      render: (row) => (
+        <div className="whitespace-nowrap">
+          <div>{priceDirectionLabels[row.direction] ?? row.direction}</div>
+          <div className="type-body text-idpxyz-breadcrumb">{priceCardPurposeLabels[row.purpose] ?? row.purpose}</div>
+        </div>
+      ),
     },
-  },
-];
+    {
+      key: 'scope',
+      header: '适用范围',
+      render: (row) => {
+        // 适用产品挂在范围下面一行：选卡先按范围、再在范围里按产品分层（ADR-0382 决定二）。不是售价卡就没有这一行。
+        const products = servedProductsText(row.direction, row.serviceProducts);
+        return (
+          <div>
+            <span className="break-all">{row.scope}</span>
+            {products !== null ? (
+              <div className="mt-0.5 break-all type-body text-idpxyz-breadcrumb">
+                {servedProductsLabel} {products}
+              </div>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'units',
+      header: '币种与单位',
+      hideWhenDetailOpen: true,
+      render: (row) => <PriceCardUnits row={row} />,
+    },
+    {
+      key: 'period',
+      header: '适用期',
+      hideWhenDetailOpen: true,
+      render: (row) => (
+        <PriceCardPeriod row={row} />
+      ),
+    },
+    {
+      key: 'status',
+      header: '状态',
+      render: (row) => {
+        const now = new Date();
+        const status = priceCardStatusLabel(priceCardStatus(row, now));
+        // 成本价卡的「生效中」只说选得到；没有协议约定它，就不会按它算成本（price-card-use.ts）。
+        const unused = priceCardUnusedNote(row, plansInUse, now);
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <StatusPill label={status.label} tone={status.tone} />
+            {unused ? <span className="whitespace-nowrap type-caption text-idpxyz-textMuted">{unused}</span> : null}
+          </div>
+        );
+      },
+    },
+  ];
+}
 
 /**
  * 价格表：已登记价卡版本的工作台。单击一行在右栏看这张卡有哪些费用项、每项怎么收、什么时候收（价卡内容读口）。
@@ -138,6 +150,18 @@ function PriceCardCatalogTable({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   // 收尾答复由页面垫着：落下之后跟着重取列表，重取在途会把详情面板卸了重挂，面板自己的 state 垫不过去。
   const [closureNote, setClosureNote] = useState<string | null>(null);
+  // 在用协议约定了哪些方案，整页问一次；读不全就不标「没有供应商协议用它」。
+  const [plansInUse, setPlansInUse] = useState<ReadonlySet<string> | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void loadPlansInUse().then((plans) => {
+      if (live) setPlansInUse(plans);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const columns = useMemo(() => priceCardColumns(plansInUse), [plansInUse]);
 
   const rows = answer?.kind === 'outcome' ? answer.body.cards : [];
   const visible = priceCardsOfStatus(rows, status, new Date());

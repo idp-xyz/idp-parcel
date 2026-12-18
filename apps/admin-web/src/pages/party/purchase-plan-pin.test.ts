@@ -4,9 +4,11 @@ import type { PriceCardRecord } from '../pricing/api';
 import type { SupplierAgreementRecord } from './api';
 import {
   agreementsPinning,
+  agreementsUsingPlan,
   closedPriceCardVersions,
   pinnedVersionOf,
   planUsersOf,
+  plansInUseOf,
   purchasePlanNote,
   purchasePlanOptionsOf,
   purchasePlanParts,
@@ -161,4 +163,18 @@ test('收尾一版价卡前列出在用协议里锁定着这一版的；随价�
     pinning.map((row) => row.objectId),
     ['SYN-SA-LOCKED', 'SYN-SA-EXTRA'],
   );
+});
+
+test('约定了一个方案的在用协议：主价卡与另约定的都算，锁不锁版本都算；不在用的协议与别的方案不算', () => {
+  const agreements = [
+    agreement('SYN-SA-FLOATING', 'EFFECTIVE', 'SYN-PLAN-A'),
+    agreement('SYN-SA-EXTRA', 'EFFECTIVE', 'SYN-PLAN-B', ['SYN-PLAN-A@v1']),
+    agreement('SYN-SA-PREFIX', 'EFFECTIVE', 'SYN-PLAN-AB'),
+    agreement('SYN-SA-RETIRED', 'RETIRED', 'SYN-PLAN-A'),
+  ];
+  deepEqual(
+    agreementsUsingPlan('SYN-PLAN-A', agreements).map((use) => `${use.agreement.objectId}:${use.reference}`),
+    ['SYN-SA-FLOATING:SYN-PLAN-A', 'SYN-SA-EXTRA:SYN-PLAN-A@v1'],
+  );
+  deepEqual([...plansInUseOf(agreements)].sort(), ['SYN-PLAN-A', 'SYN-PLAN-AB', 'SYN-PLAN-B']);
 });
