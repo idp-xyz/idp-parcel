@@ -16,7 +16,7 @@ test('一句话按各自的两个角色说', () => {
       { requiresDistinctSubjects: false, requiredGrant: 'MASTER_DATA_AND_OPERATIONS_READ' },
       approverLevelWordsOf,
     ),
-    '登记的人与复核的人可以是同一个人；复核的人另须持有「只读」授予',
+    '登记的人与复核的人可以是同一个人；复核的人另须持有「数据查看」授予',
   );
 });
 

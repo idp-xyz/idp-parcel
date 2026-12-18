@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	"net/http"
 
 	commercialhttp "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/http"
@@ -28,7 +29,7 @@ func init() {
 			"/commercial-publications":                   {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-publication-previews":           {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-publication-drafts":             {method: http.MethodPost, face: registryWriteFace()},
-			"/commercial-publication-draft-approvals":    {method: http.MethodPost, face: registryWriteFace()},
+			"/commercial-publication-draft-approvals":    {method: http.MethodPost, face: approvalFace(accessidentity.CapabilityCommercialApproval)},
 			"/commercial-publication-draft-publications": {method: http.MethodPost, face: registryWriteFace()},
 			"/commercial-publication-vocabularies": {
 				method: http.MethodGet, face: registryWriteFace(), probe: "/commercial-publication-vocabularies?kind=ACCEPTANCE_RULE_PACKAGE",
@@ -94,7 +95,7 @@ func init() {
 				// 收受控批文（声明摘要 + 批准三格），这一口收载体引用，两口消费的用例不同。
 				{Pattern: "/commercial-publication-previews", Handler: commercialhttp.NewPreviewCommercialPublicationEndpoint(channels.operatorRegistries.commercial, wiring.commercialPublicationPreview)},
 				{Pattern: "/commercial-publication-drafts", Handler: commercialhttp.NewSubmitPublicationDraftEndpoint(channels.operatorRegistries.commercial, wiring.commercialPublicationDrafts)},
-				{Pattern: "/commercial-publication-draft-approvals", Handler: commercialhttp.NewApprovePublicationDraftEndpoint(channels.operatorRegistries.commercial, wiring.commercialPublicationDrafts)},
+				{Pattern: "/commercial-publication-draft-approvals", Handler: commercialhttp.NewApprovePublicationDraftEndpoint(channels.operatorRegistries.commercialApproval, wiring.commercialPublicationDrafts)},
 				{Pattern: "/commercial-publication-draft-publications", Handler: commercialhttp.NewPublishPublicationDraftEndpoint(channels.operatorRegistries.commercial, wiring.commercialPublicationDrafts)},
 				// 商业发布词表读口（票 admin-write-faces/20）：按 kind 答该册正文各封闭集的码，表单据此供下拉。它不要租户，
 				// 却与四口同挂操作者渠道的登记册 Intake（ADR-0151 决定五），理由不是预览口那条：它唯一的消费者是四口喂的表单，

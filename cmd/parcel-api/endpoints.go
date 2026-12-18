@@ -74,6 +74,7 @@ const (
 // accessFace 是一行的接入面。细分格各只对一族有意义：运营决定按决定种类认证，作业事实按作业范围种类收，集成客户端
 // 按外部事实种类授予，首方客户按客户面能力授予。
 type accessFace struct {
+	approval accessidentity.CapabilityFace
 	family   faceFamily
 	decision accessidentity.DecisionKind
 	// alsoDecisions 是同一口按载荷另认的决定种类：供应商账单审核口按这一次给的结果认审核应付或争议决定（ADR-0357 决定二），
@@ -88,7 +89,10 @@ type accessFace struct {
 func unconfiguredFace() accessFace   { return accessFace{family: faceUnconfigured} }
 func isolatedReadFace() accessFace   { return accessFace{family: faceIsolatedRead} }
 func operationsReadFace() accessFace { return accessFace{family: faceOperationsRead} }
-func registryWriteFace() accessFace  { return accessFace{family: faceRegistryWrite} }
+func approvalFace(dedicated accessidentity.CapabilityFace) accessFace {
+	return accessFace{family: faceRegistryWrite, approval: dedicated}
+}
+func registryWriteFace() accessFace { return accessFace{family: faceRegistryWrite} }
 
 func operatorAccessAdministrationFace() accessFace {
 	return accessFace{family: faceOperatorAccessAdministration}

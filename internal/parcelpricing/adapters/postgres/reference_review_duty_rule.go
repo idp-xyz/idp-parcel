@@ -38,14 +38,15 @@ func (rules *ReferenceReviewDutyRules) LoadReferenceReviewDutyRule(
 	if err != nil {
 		return domain.ReferenceReviewDutyRule{}, false, fmt.Errorf("load reference review duty rule: %w", err)
 	}
-	var distinct bool
+	var distinct, dedicated bool
+	var revision int
 	var requiredGrant *string
 	err = querier.QueryRow(ctx,
-		`SELECT requires_distinct_subjects, required_grant
-		   FROM parcel_pricing.reference_review_duty_rule
+		`SELECT requires_distinct_subjects, required_grant, revision, jsonb_array_length(events) > 0
+		   FROM parcel_pricing.active_reference_review_duty_rule
 		  WHERE tenant_id = $1`,
 		tenant.String(),
-	).Scan(&distinct, &requiredGrant)
+	).Scan(&distinct, &requiredGrant, &revision, &dedicated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ReferenceReviewDutyRule{}, false, nil
 	}
@@ -56,7 +57,7 @@ func (rules *ReferenceReviewDutyRules) LoadReferenceReviewDutyRule(
 	if err != nil {
 		return domain.ReferenceReviewDutyRule{}, false, fmt.Errorf("load reference review duty rule: %w", err)
 	}
-	return rule, true, nil
+	return rule.WithRevision(revision, dedicated), true, nil
 }
 
 // SaveReferenceReviewDutyRule 登记一条规则：同租户首登入册；再登同内容是重放，异内容答冲突、原行不被顶替。
@@ -92,17 +93,17 @@ func (rules *ReferenceReviewDutyRules) SaveReferenceReviewDutyRule(
 		return ports.ReferenceReviewDutyRuleSaved, nil
 	}
 
-	var distinct bool
+	var distinct, dedicated bool
 	var recordedGrant *string
 	if err := executor.QueryRow(ctx,
-		`SELECT requires_distinct_subjects, required_grant
+		`SELECT requires_distinct_subjects, required_grant, jsonb_array_length(events) > 0
 		   FROM parcel_pricing.reference_review_duty_rule
-		  WHERE tenant_id = $1`,
+		  WHERE tenant_id = $1 ORDER BY revision DESC LIMIT 1`,
 		rule.Tenant().String(),
-	).Scan(&distinct, &recordedGrant); err != nil {
+	).Scan(&distinct, &recordedGrant, &dedicated); err != nil {
 		return ports.ReferenceReviewDutyRuleSaveOutcomeInvalid, fmt.Errorf("save reference review duty rule: 撞键后读册上那一行：%w", err)
 	}
-	if distinct == rule.RequiresDistinctSubjects() && sameOptional(recordedGrant, requiredGrant) {
+	if !dedicated && distinct == rule.RequiresDistinctSubjects() && sameOptional(recordedGrant, requiredGrant) {
 		return ports.ReferenceReviewDutyRuleAlreadyRegistered, nil
 	}
 	return ports.ReferenceReviewDutyRuleContentConflict, nil

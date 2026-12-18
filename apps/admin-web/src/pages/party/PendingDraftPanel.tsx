@@ -30,7 +30,7 @@ import {
   unreadableWord,
 } from './pending-publications';
 import { publicationKindLabels } from './publication-summary';
-import { useMayWriteRegistry } from '../use-operator-grants';
+import { useApprovalEntry, useMayWriteRegistry } from '../use-operator-grants';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 
 export interface PendingDraftIdentity {
@@ -93,7 +93,7 @@ export function PendingDraftPanel({
   const draft = readback?.kind === 'outcome' ? readback.body.draft : undefined;
   // 读不回的载体没有可批准或发布的内容，动作按钮不摆；按下去服务端本也只会答 DRAFT_NOT_READABLE。
   const decisions = draft ? draftDecisions(draft) : { approve: false, publish: false };
-  // 没有登记册配置写授予的操作者不摆批准与发布（ADR-0315）；摆不摆只是呈现，两个写口照旧在服务端判授予。
+  const mayApprove = useApprovalEntry('/commercial-publication-draft-approvals');
   const mayWrite = useMayWriteRegistry();
   const timeZone = currentDisplayTimeZone();
   const names = useOperatorNames();
@@ -179,7 +179,7 @@ export function PendingDraftPanel({
       {/* 栏底动作行：有可做的决定才摆；没有写授予的人看到的是一句说明，不是一排灰按钮。 */}
       {actionable ? (
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-idpxyz-border px-5 py-3">
-          {mayWrite ? (
+          {(decisions.approve ? mayApprove : mayWrite) ? (
             <>
               {decisions.approve ? (
                 <Button variant="default" size="sm" className={primaryActionClass} disabled={busy !== null} onClick={() => decide('approve')}>
@@ -200,7 +200,7 @@ export function PendingDraftPanel({
               ) : null}
             </>
           ) : (
-            <p className="type-body leading-4 text-idpxyz-textMuted">你的账号没有批准与发布的权限；需要时请联系管理员开通。</p>
+            <p className="type-body leading-4 text-idpxyz-textMuted">你的账号没有{decisions.approve ? '批准' : '发布'}权限，请联系管理员。</p>
           )}
         </div>
       ) : null}

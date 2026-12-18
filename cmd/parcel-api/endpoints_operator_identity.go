@@ -4,16 +4,21 @@ import (
 	"errors"
 	"net/http"
 
+	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	identityhttp "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/http"
 	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
+	pppg "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
+	pcpg "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/httpapi"
+	"go.idp.xyz/idp-parcel/internal/platform/ruleversion"
 )
 
 // operatorIdentityWiring 的几只处理器连认证件一起由本特性建：缺席即答未配置（identityhttp 的各 Handler 判 nil）。
 type operatorIdentityWiring struct {
-	workDevices     http.Handler
-	operatorBinding http.Handler
-	operatorGrants  http.Handler
+	approvalRules, approvalChanges http.Handler
+	workDevices                    http.Handler
+	operatorBinding                http.Handler
+	operatorGrants                 http.Handler
 	// 准入现状：本租户清单上每一对准入要求此刻放没放行。
 	admissionCoverage http.Handler
 	// 操作者接入管理面各口（ADR-0363 决定二）：本租户操作者册的查阅读与各写面。
@@ -35,21 +40,23 @@ type operatorIdentityWiring struct {
 func init() {
 	registerEndpoints(endpointFeature[operatorIdentityWiring]{
 		lines: map[string]endpointLine{
-			"/work-devices":                 {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
-			"/operator-binding":             {method: http.MethodGet, face: accessFace{family: faceOperatorBinding}, ownIntake: true},
-			"/operator-grants":              {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
-			"/admission-coverage":           {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
-			"/operators":                    {method: http.MethodGet, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/operator-registrations":       {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/operator-grant-registrations": {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/operator-grant-corrections":   {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/operator-grant-revocations":   {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/work-device-registrations":    {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/work-device-deactivations":    {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/operator-names":               {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/operator-name-list":           {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
-			"/work-scope-names":             {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
-			"/work-scope-name-list":         {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/work-devices":                     {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/operator-binding":                 {method: http.MethodGet, face: accessFace{family: faceOperatorBinding}, ownIntake: true},
+			"/operator-grants":                  {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/admission-coverage":               {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/operator-approval-policies":       {method: http.MethodGet, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-approval-policy-changes": {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operators":                        {method: http.MethodGet, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-registrations":           {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-grant-registrations":     {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-grant-corrections":       {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-grant-revocations":       {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/work-device-registrations":        {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/work-device-deactivations":        {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-names":                   {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-name-list":               {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
+			"/work-scope-names":                 {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/work-scope-name-list":             {method: http.MethodGet, face: operationsReadFace(), ownIntake: true},
 		},
 		build: func(sources endpointSources) (operatorIdentityWiring, error) {
 			workDevices, err := buildWorkDeviceCatalogue(sources.operatorMinter, sources.deviceRegistry)
@@ -57,10 +64,6 @@ func init() {
 				return operatorIdentityWiring{}, err
 			}
 			operatorBinding, err := buildOperatorBinding(sources.operatorMinter)
-			if err != nil {
-				return operatorIdentityWiring{}, err
-			}
-			operatorGrants, err := buildOperatorGrants(sources.operatorMinter)
 			if err != nil {
 				return operatorIdentityWiring{}, err
 			}
@@ -78,6 +81,17 @@ func init() {
 				return operatorIdentityWiring{}, errors.New("operator access administration needs a db")
 			}
 			operatorBooks, err := aipg.NewOperatorRegistry(sources.db)
+			if err != nil {
+				return operatorIdentityWiring{}, err
+			}
+			auth, err := identityhttp.NewOperatorAccessAdministrationAuthenticator(sources.operatorMinter)
+			if err != nil {
+				return operatorIdentityWiring{}, err
+			}
+			policies := accessidentity.ApprovalPolicies{
+				Roster: operatorBooks, Books: map[string]ruleversion.Book{accessidentity.CommercialApproval: pcpg.CommercialRuleVersions(sources.db), accessidentity.PriceCardApproval: pppg.PriceCardRuleVersions(sources.db), accessidentity.ReferenceReview: pppg.ReferenceRuleVersions(sources.db)}}
+			rules, changes := identityhttp.ApprovalPolicyEndpoints(auth, sources.db.Transactor(), policies)
+			operatorGrants, err := buildOperatorGrants(sources.operatorMinter, policies.DedicatedApprovals)
 			if err != nil {
 				return operatorIdentityWiring{}, err
 			}
@@ -130,6 +144,7 @@ func init() {
 				return operatorIdentityWiring{}, err
 			}
 			return operatorIdentityWiring{
+				approvalRules: rules, approvalChanges: changes,
 				operatorNames: operatorNames, operatorNameList: operatorNameList,
 				workScopeNames: workScopeNames, workScopeNameList: workScopeNameList,
 				workDevices: workDevices, operatorBinding: operatorBinding, operatorGrants: operatorGrants,
@@ -157,6 +172,8 @@ func init() {
 				{Pattern: "/admission-coverage", Handler: identityhttp.AdmissionCoverageHandler(wiring.admissionCoverage)},
 				// 操作者接入管理面（ADR-0363 决定二）：本租户操作者册的查阅读与三个写面，守口是操作者接入管理这一格，与登记册
 				// 配置写分格——能登业务数据的人不因此能给人授权。路径写成字面量，理由同上；与 identityhttp 的各路径常量一一对应。
+				{Pattern: "/operator-approval-policies", Handler: identityhttp.OperatorsHandler(wiring.approvalRules)},
+				{Pattern: "/operator-approval-policy-changes", Handler: identityhttp.OperatorGrantCorrectionsHandler(wiring.approvalChanges)},
 				{Pattern: "/operators", Handler: identityhttp.OperatorsHandler(wiring.operators)},
 				{Pattern: "/operator-registrations", Handler: identityhttp.OperatorRegistrationsHandler(wiring.operatorRegistrations)},
 				{Pattern: "/operator-grant-registrations", Handler: identityhttp.OperatorGrantRegistrationsHandler(wiring.operatorGrantRegistrations)},

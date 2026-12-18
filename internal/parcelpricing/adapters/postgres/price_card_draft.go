@@ -286,14 +286,14 @@ func (drafts *PriceCardDrafts) AdvancePriceCardDraft(ctx context.Context, draft 
 	tag, err := executor.Exec(ctx,
 		`UPDATE parcel_pricing.price_card_draft
 		    SET status = $4, approver = $5, approved_at = $6, published_at = $7,
-		        withdrawn_by = $12, withdrawn_at = $13, withdrawal_reason = $14
+		        withdrawn_by = $12, withdrawn_at = $13, withdrawal_reason = $14, approval_revision=COALESCE(approval_revision,NULLIF($15::integer,0))
 		  WHERE tenant_id = $1 AND plan_id = $2 AND plan_version = $3
 		    AND status = $8 AND submitter = $9 AND submitted_at = $10 AND content_digest = $11
 		    AND ($8 <> 'APPROVED' OR (approver = $5 AND approved_at = $6))`,
 		draft.Tenant().String(), draft.Plan().ID(), draft.Plan().Version(),
 		draft.Status().String(), approver, approvedAt.UTC(), publishedAt,
 		previous.String(), draft.Submitter(), draft.SubmittedAt().UTC(), content.Plan.ContentDigest(),
-		withdrawnBy, withdrawnAt, withdrawalReason,
+		withdrawnBy, withdrawnAt, withdrawalReason, draft.ApprovalRevision(),
 	)
 	if err != nil {
 		return ports.PriceCardDraftAdvanceOutcomeInvalid, fmt.Errorf("advance price card draft: %w", err)

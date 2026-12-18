@@ -42,7 +42,7 @@ import type { OperatorNames } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import { technicalRows } from '../settlement/ops-ui';
-import { useMayWriteRegistry } from '../use-operator-grants';
+import { useApprovalEntry, useMayWriteRegistry } from '../use-operator-grants';
 import { QuotationSendForm } from './QuotationSendForm';
 
 const info = moduleInfoById['price-card-catalog'];
@@ -96,8 +96,9 @@ interface DraftOverlay {
  * 不在答回来的这一页上再筛。
  */
 export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: number }) {
-  // 没有登记册写授予的操作者只看不摆批准 / 发布 / 撤下：写口照旧自己判授予，这里只是呈现（ADR-0315）。
+  // 批准按当前规则取端点授予，发布和撤下仍要业务配置管理。
   const mayWrite = useMayWriteRegistry();
+  const mayApprove = useApprovalEntry('/pricing-price-card-draft-approvals');
   const names = useOperatorNames();
   const [status, setStatus] = useState<string | null>(null);
   const conditions = draftListConditions(status);
@@ -202,7 +203,7 @@ export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: nu
                         open={expanded.has(key)}
                         pending={pending?.key === key ? pending.action : null}
                         locked={pending !== null}
-                        mayWrite={mayWrite}
+                        mayWrite={mayWrite} mayApprove={mayApprove}
                         names={names}
                         onToggle={() => toggle(key)}
                         onAct={(action, reason) => void act(row, action, reason)}
@@ -244,7 +245,7 @@ function DraftRow({
   open,
   pending,
   locked,
-  mayWrite,
+  mayWrite, mayApprove,
   names,
   onToggle,
   onAct,
@@ -253,7 +254,7 @@ function DraftRow({
   open: boolean;
   pending: PriceCardDraftAction | null;
   locked: boolean;
-  mayWrite: boolean;
+  mayWrite: boolean; mayApprove: boolean;
   names: OperatorNames;
   onToggle: () => void;
   onAct: (action: PriceCardDraftAction, reason?: string) => void;
@@ -325,7 +326,7 @@ function DraftRow({
             {open ? '收起问题' : `查看问题（${problems.length} 条）`}
           </button>
         ) : null}
-        {actions.includes('approve') && mayWrite ? (
+        {actions.includes('approve') && mayApprove ? (
           <Button size="sm" onClick={() => onAct('approve')} disabled={locked}>
             {pending === 'approve' ? `${priceCardDraftActionLabels.approve}中…` : priceCardDraftActionLabels.approve}
           </Button>

@@ -138,6 +138,7 @@ func NewRegisterApprovalDutyRuleEndpoint(
 // approvalDutyRuleBody 是册上那一条规则的线上形状。requiredApproverLevel 缺席即不要求；registeredBy 缺席即这一条是受控
 // 命令登的，没有操作者。
 type approvalDutyRuleBody struct {
+	Dedicated                bool   `json:"dedicated,omitempty"`
 	RequiresDistinctSubjects bool   `json:"requiresDistinctSubjects"`
 	RequiredApproverLevel    string `json:"requiredApproverLevel,omitempty"`
 	RegisteredAt             string `json:"registeredAt"`
@@ -149,6 +150,7 @@ func approvalDutyRuleBodyOf(readback application.ApprovalDutyRuleRegistrationRes
 		return nil
 	}
 	body := &approvalDutyRuleBody{
+		Dedicated:                readback.Record.Rule.RequiresDedicatedApproval(),
 		RequiresDistinctSubjects: readback.Record.Rule.RequiresDistinctSubjects(),
 		RegisteredAt:             rfc3339(readback.Record.RegisteredAt),
 		RegisteredBy:             readback.Record.Registrant.String(),

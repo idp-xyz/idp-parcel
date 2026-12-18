@@ -90,6 +90,10 @@ const (
 	// 写面与本租户操作者册的查阅读。它不守任何业务登记册——持它的人不因此能登业务数据，登记册配置写的人也不因此能给
 	// 人授权，租户才分得开「账号管理员」与「配置员」。有租户维，与预留的治理登记那一格不是一回事。
 	CapabilityOperatorAccessAdministration CapabilityFace = "OPERATOR_ACCESS_ADMINISTRATION"
+	// 新版规则的三种人工审批权限独立授予，均不授予配置写入或发布。
+	CapabilityCommercialApproval CapabilityFace = "COMMERCIAL_APPROVAL"
+	CapabilityPriceCardApproval  CapabilityFace = "PRICE_CARD_APPROVAL"
+	CapabilityReferenceReview    CapabilityFace = "PRICING_REFERENCE_REVIEW"
 	// CapabilityDataVisibility 是数据可见范围（ADR-0385）：看得见哪些客户账户、哪些仓。它不是端点门，端点门仍是
 	// 主数据与运营查阅读；这一格只把范围放进信封。只能经 NewDataVisibilityGrant 建，必带种类与引用。没授不是全部。
 	CapabilityDataVisibility CapabilityFace = "DATA_VISIBILITY"
@@ -114,7 +118,7 @@ func ParseCapabilityFace(value string) (CapabilityFace, error) {
 func (face CapabilityFace) checkGrantable() error {
 	switch face {
 	case CapabilityRegistryConfigurationWrite, CapabilityMasterDataAndOperationsRead, CapabilityOperationDecision,
-		CapabilityWorkFactRegistration, CapabilityOperatorAccessAdministration, CapabilityDataVisibility:
+		CapabilityWorkFactRegistration, CapabilityOperatorAccessAdministration, CapabilityDataVisibility, CapabilityCommercialApproval, CapabilityPriceCardApproval, CapabilityReferenceReview:
 		return nil
 	case reservedGovernanceRegistration:
 		return ErrCapabilityFaceReserved
@@ -129,7 +133,7 @@ func (face CapabilityFace) String() string { return string(face) }
 func GrantableCapabilityFaces() []CapabilityFace {
 	return []CapabilityFace{
 		CapabilityRegistryConfigurationWrite, CapabilityMasterDataAndOperationsRead, CapabilityOperationDecision,
-		CapabilityWorkFactRegistration, CapabilityOperatorAccessAdministration, CapabilityDataVisibility,
+		CapabilityWorkFactRegistration, CapabilityOperatorAccessAdministration, CapabilityDataVisibility, CapabilityCommercialApproval, CapabilityPriceCardApproval, CapabilityReferenceReview,
 	}
 }
 

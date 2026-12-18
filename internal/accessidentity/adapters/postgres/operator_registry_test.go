@@ -528,6 +528,9 @@ func TestOperatorRegistrationWritesRefuseToRunOutsideATransaction(t *testing.T) 
 	subject := subjectOf(t, syntheticIssuer, "SYN-OPERATOR-01")
 	ctx := t.Context()
 
+	if _, err := register.registry.LockApprovalChanges(ctx, tenantOne); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("无事务锁定规则 %v", err)
+	}
 	if _, err := register.registry.RegisterOperator(ctx,
 		bindingOf(t, subject, tenantOne, "SYN-OPERATOR-BASIS-01")); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记主体：err = %v, want ErrTransactionRequired", err)

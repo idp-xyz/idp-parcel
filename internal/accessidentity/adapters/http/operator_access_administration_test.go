@@ -253,7 +253,7 @@ func TestQueryOperatorsListsTheTenantWithVocabulary(t *testing.T) {
 	if listed.Outcome != "OPERATORS_LISTED" || listed.Issuer != "https://id.syn.example/dex" {
 		t.Fatalf("body = %s", response.Body.String())
 	}
-	wantFaces := []string{"REGISTRY_CONFIGURATION_WRITE", "MASTER_DATA_AND_OPERATIONS_READ", "OPERATION_DECISION", "WORK_FACT_REGISTRATION", "OPERATOR_ACCESS_ADMINISTRATION", "DATA_VISIBILITY"}
+	wantFaces := []string{"REGISTRY_CONFIGURATION_WRITE", "MASTER_DATA_AND_OPERATIONS_READ", "OPERATION_DECISION", "WORK_FACT_REGISTRATION", "OPERATOR_ACCESS_ADMINISTRATION", "DATA_VISIBILITY", "COMMERCIAL_APPROVAL", "PRICE_CARD_APPROVAL", "PRICING_REFERENCE_REVIEW"}
 	if strings.Join(listed.Faces, ",") != strings.Join(wantFaces, ",") {
 		t.Fatalf("faces = %v", listed.Faces)
 	}

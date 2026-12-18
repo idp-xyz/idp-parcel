@@ -128,7 +128,7 @@ export function mergeSelection(base: Selection, extra: Selection): Selection {
 
 export function needsPreview(add: Permission[], remove: OperatorGrantRecord[], imported: boolean) {
   return imported || remove.length > 0 || add.length > 1 ||
-    add.some((line) => line.capabilityFace === adminFace || line.dataVisibility?.reference === '*');
+    add.some((line) => [adminFace, 'COMMERCIAL_APPROVAL', 'PRICE_CARD_APPROVAL', 'PRICING_REFERENCE_REVIEW'].includes(line.capabilityFace) || line.dataVisibility?.reference === '*');
 }
 
 /** 对变更后的组合给出提示。可见范围和操作权限各自独立，不能因为缺失依赖就擅自补授。 */

@@ -192,7 +192,7 @@ export function operatorBrief(operator: OperatorRecord, now: Date): OperatorBrie
   const faces = new Set(live.map((grant) => grant.capabilityFace));
   const decisions = new Set(live.map((grant) => grant.decisionKind).filter((kind): kind is string => Boolean(kind)));
   const parts: string[] = [];
-  for (const face of ['OPERATOR_ACCESS_ADMINISTRATION', 'REGISTRY_CONFIGURATION_WRITE']) {
+  for (const face of ['OPERATOR_ACCESS_ADMINISTRATION', 'REGISTRY_CONFIGURATION_WRITE', 'COMMERCIAL_APPROVAL', 'PRICE_CARD_APPROVAL', 'PRICING_REFERENCE_REVIEW']) {
     if (faces.has(face)) parts.push(faceLabel(face));
   }
   for (const bundle of decisionBundles) {

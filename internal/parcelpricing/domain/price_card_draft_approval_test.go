@@ -296,3 +296,25 @@ func TestOperatorSubjectAndApprovalDutyRuleConstruction(t *testing.T) {
 		t.Fatal("不要求授予的规则答成了要求")
 	}
 }
+
+func TestVersionedApprovalRequiresItsOwnGrant(t *testing.T) {
+	draft := validatedDraft(t)
+	const actor = "SYN-OTHER"
+	const approval = "PRICE_CARD_APPROVAL"
+	const write = "REGISTRY_CONFIGURATION_WRITE"
+	const read = "MASTER_DATA_AND_OPERATIONS_READ"
+	rule := approvalDutyRule(t, true, read).WithRevision(2, true)
+	for _, grants := range [][]string{{write, read}, {approval}, {read, "PRICING_REFERENCE_REVIEW"}} {
+		if _, err := draft.Approve(operatorSubject(t, actor, grants...), rule, draftApprovedAt); !errors.Is(err, domain.ErrDraftApproverLacksRequiredGrant) {
+			t.Fatalf("错误授予 %v: %v", grants, err)
+		}
+	}
+	approved, err := draft.Approve(operatorSubject(t, actor, approval, read), rule, draftApprovedAt)
+	if err != nil || approved.ApprovalRevision() != 2 {
+		t.Fatal(approved, err)
+	}
+	legacy := approvalDutyRule(t, true, "").WithRevision(1, false)
+	if _, err := draft.Approve(operatorSubject(t, actor, approval), legacy, draftApprovedAt); !errors.Is(err, domain.ErrDraftApproverLacksRequiredGrant) {
+		t.Fatal(err)
+	}
+}

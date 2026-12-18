@@ -17,6 +17,7 @@ const outcomeOperatorGrantsResolved = "OPERATOR_GRANTS_RESOLVED"
 
 // OperatorGrantsHeld 是认证件交回的：信封上铸造那一刻生效的能力面与运营决定种类。
 type OperatorGrantsHeld struct {
+	TenantID  string
 	Faces     []accessidentity.CapabilityFace
 	Decisions []accessidentity.DecisionKind
 	// AllCustomers 与 CustomerAccounts 是信封上的客户可见范围（CustomerVisibility）：管理台替客户录单时只列看得见的客户账户，
@@ -29,6 +30,7 @@ type OperatorGrantsHeld struct {
 // 任一种即过授予那一格）。管理台拿它与本会话持有的授予比，明确过不了的写入口不摆、改说谁能用；端点表是这份对照唯一的来处，
 // 管理台不另抄一份「哪一口要哪一种」——抄的那份会在端点表改授予时无声地变旧，持授予的人看不到按钮，或没授予的人照摆不误。
 type OperatorEntryGate struct {
+	Approval  accessidentity.CapabilityFace
 	Path      string
 	Face      accessidentity.CapabilityFace
 	Decisions []accessidentity.DecisionKind
@@ -64,7 +66,7 @@ func (authenticator grantsAuthenticator) AuthenticateGrantsRead(ctx context.Cont
 	}
 	allCustomers, customerAccounts := envelope.CustomerVisibility()
 	return OperatorGrantsHeld{
-		Faces: envelope.Grants(), Decisions: envelope.Decisions(),
+		TenantID: envelope.TenantID(), Faces: envelope.Grants(), Decisions: envelope.Decisions(),
 		AllCustomers: allCustomers, CustomerAccounts: customerAccounts,
 	}, nil
 }
@@ -92,6 +94,12 @@ func UnconfiguredOperatorGrants() http.Handler {
 //
 // gates 是端点表上各写口要的授予，随每次答复原样带回（entries）：它不随人变，只随部署的端点表变。
 func NewQueryOperatorGrantsEndpoint(authenticator OperatorGrantsAuthenticator, gates ...OperatorEntryGate) (http.Handler, error) {
+	return QueryOperatorGrantsWithRules(authenticator, nil, gates...)
+}
+
+type ApprovalLookup func(context.Context, string) (map[accessidentity.CapabilityFace]bool, error)
+
+func QueryOperatorGrantsWithRules(authenticator OperatorGrantsAuthenticator, lookup ApprovalLookup, gates ...OperatorEntryGate) (http.Handler, error) {
 	if authenticator == nil {
 		return nil, errors.New("access identity http: operator grants endpoint needs an authenticator")
 	}
@@ -128,6 +136,19 @@ func NewQueryOperatorGrantsEndpoint(authenticator OperatorGrantsAuthenticator, g
 		}
 		for _, kind := range held.Decisions {
 			body.Decisions = append(body.Decisions, string(kind))
+		}
+		if lookup != nil {
+			dedicated, err := lookup(request.Context(), held.TenantID)
+			if err != nil {
+				writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+				return
+			}
+			body.Entries = append([]operatorEntryGateResponse{}, entries...)
+			for i, gate := range gates {
+				if dedicated[gate.Approval] {
+					body.Entries[i].Grant = gate.Approval.String()
+				}
+			}
 		}
 		writeJSON(response, http.StatusOK, body)
 	}), nil

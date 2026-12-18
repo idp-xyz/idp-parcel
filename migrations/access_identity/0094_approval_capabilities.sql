@@ -1,0 +1,7 @@
+ALTER TABLE access_identity.operator_grant
+    DROP CONSTRAINT operator_grant_capability_face_decided,
+    ADD CONSTRAINT operator_grant_capability_face_decided CHECK (capability_face IN (
+        'REGISTRY_CONFIGURATION_WRITE', 'MASTER_DATA_AND_OPERATIONS_READ', 'OPERATION_DECISION',
+        'WORK_FACT_REGISTRATION', 'OPERATOR_ACCESS_ADMINISTRATION', 'DATA_VISIBILITY',
+        'COMMERCIAL_APPROVAL', 'PRICE_CARD_APPROVAL', 'PRICING_REFERENCE_REVIEW'
+    ));

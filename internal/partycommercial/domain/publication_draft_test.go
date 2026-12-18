@@ -518,3 +518,25 @@ func shellInterval(t *testing.T, startsAt, endsAt time.Time) domain.EffectiveInt
 	}
 	return interval
 }
+
+func TestVersionedApprovalRequiresItsOwnGrant(t *testing.T) {
+	draft := pendingCreditDraft(t, 500_000)
+	const actor = "SYN-OTHER"
+	const approval = "COMMERCIAL_APPROVAL"
+	const write = "REGISTRY_CONFIGURATION_WRITE"
+	const read = "MASTER_DATA_AND_OPERATIONS_READ"
+	rule := dutyRule(t, true, read).WithRevision(2, true)
+	for _, grants := range [][]string{{write, read}, {approval}, {read, "PRICING_REFERENCE_REVIEW"}} {
+		if _, err := draft.Approve(operator(t, actor, grants...), rule, draftApprovedAt); !errors.Is(err, domain.ErrApproverLacksRequiredLevel) {
+			t.Fatalf("错误授予 %v: %v", grants, err)
+		}
+	}
+	approved, err := draft.Approve(operator(t, actor, approval, read), rule, draftApprovedAt)
+	if err != nil || approved.ApprovalRevision() != 2 {
+		t.Fatal(approved, err)
+	}
+	legacy := dutyRule(t, true, "").WithRevision(1, false)
+	if _, err := draft.Approve(operator(t, actor, approval), legacy, draftApprovedAt); !errors.Is(err, domain.ErrApproverLacksRequiredLevel) {
+		t.Fatal(err)
+	}
+}

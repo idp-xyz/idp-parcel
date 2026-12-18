@@ -324,7 +324,8 @@ func (repository *PublicationDrafts) AdvanceDraft(
 
 	tag, err := executor.Exec(ctx,
 		`UPDATE party_commercial.publication_draft
-		    SET status = $5, approver_ref = $6, approved_at = $7, published_at = $8
+		    SET status = $5, approver_ref = $6, approved_at = $7, published_at = $8,
+		        approval_revision = COALESCE(approval_revision, NULLIF($17::integer, 0))
 		  WHERE tenant_id = $1 AND object_kind = $2 AND object_id = $3 AND version_label = $4
 		    AND status = $9 AND content_digest = $10
 		    AND submitter_ref = $11 AND submitted_at = $12
@@ -335,7 +336,7 @@ func (repository *PublicationDrafts) AdvanceDraft(
 		uint8(draft.Status()), approver.String(), approvedAt.UTC(), publishedAt,
 		uint8(prior), draft.Canonical().Digest().String(),
 		draft.Submitter().String(), draft.SubmittedAt().UTC(),
-		draft.Scope().String(), startsAt, endsAt, references,
+		draft.Scope().String(), startsAt, endsAt, references, draft.ApprovalRevision(),
 	)
 	if err != nil {
 		return ports.PublicationDraftAdvanceOutcomeInvalid, fmt.Errorf("advance publication draft: %w", err)
@@ -493,14 +494,15 @@ func (repository *ApprovalDutyRules) LoadApprovalDutyRule(
 	if err != nil {
 		return none, false, fmt.Errorf("load approval duty rule: %w", err)
 	}
-	var distinct bool
+	var distinct, dedicated bool
+	var revision int
 	var level *string
 	err = querier.QueryRow(ctx,
-		`SELECT requires_distinct_subjects, required_approver_level
-		   FROM party_commercial.publication_approval_duty_rule
+		`SELECT requires_distinct_subjects, required_approver_level, revision, jsonb_array_length(events) > 0
+		   FROM party_commercial.active_publication_approval_duty_rule
 		  WHERE tenant_id = $1`,
 		tenant.String(),
-	).Scan(&distinct, &level)
+	).Scan(&distinct, &level, &revision, &dedicated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -511,7 +513,7 @@ func (repository *ApprovalDutyRules) LoadApprovalDutyRule(
 	if err != nil {
 		return none, false, fmt.Errorf("load approval duty rule: %w", err)
 	}
-	return rule, true, nil
+	return rule.WithRevision(revision, dedicated), true, nil
 }
 
 // ReadApprovalDutyRuleRecord 读册上那一条规则连同登记事实。登记人一格为空的行是受控命令登的，交回零值登记人。
@@ -527,15 +529,16 @@ func (repository *ApprovalDutyRules) ReadApprovalDutyRuleRecord(
 	if err != nil {
 		return none, false, fmt.Errorf("read approval duty rule record: %w", err)
 	}
-	var distinct bool
+	var distinct, dedicated bool
+	var revision int
 	var level, registeredBy *string
 	var registeredAt time.Time
 	err = querier.QueryRow(ctx,
-		`SELECT requires_distinct_subjects, required_approver_level, registered_at, registered_by
-		   FROM party_commercial.publication_approval_duty_rule
+		`SELECT requires_distinct_subjects, required_approver_level, registered_at, registered_by, revision, jsonb_array_length(events) > 0
+		   FROM party_commercial.active_publication_approval_duty_rule
 		  WHERE tenant_id = $1`,
 		tenant.String(),
-	).Scan(&distinct, &level, &registeredAt, &registeredBy)
+	).Scan(&distinct, &level, &registeredAt, &registeredBy, &revision, &dedicated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, false, nil
 	}
@@ -546,7 +549,7 @@ func (repository *ApprovalDutyRules) ReadApprovalDutyRuleRecord(
 	if err != nil {
 		return none, false, fmt.Errorf("read approval duty rule record: %w", err)
 	}
-	record := ports.ApprovalDutyRuleRecord{Rule: rule, RegisteredAt: registeredAt}
+	record := ports.ApprovalDutyRuleRecord{Rule: rule.WithRevision(revision, dedicated), RegisteredAt: registeredAt}
 	if registeredBy != nil {
 		if record.Registrant, err = domain.NewOperatorSubjectReference(*registeredBy); err != nil {
 			return none, false, fmt.Errorf("read approval duty rule record: %w", err)
@@ -612,21 +615,21 @@ func (repository *ApprovalDutyRules) saveRule(
 		return ports.ApprovalDutyRuleSaved, nil
 	}
 
-	var existingDistinct bool
+	var existingDistinct, dedicated bool
 	var existingLevel *string
 	err = executor.QueryRow(ctx,
-		`SELECT requires_distinct_subjects, required_approver_level
+		`SELECT requires_distinct_subjects, required_approver_level, jsonb_array_length(events) > 0
 		   FROM party_commercial.publication_approval_duty_rule
-		  WHERE tenant_id = $1`,
+		  WHERE tenant_id = $1 ORDER BY revision DESC LIMIT 1`,
 		rule.Tenant().String(),
-	).Scan(&existingDistinct, &existingLevel)
+	).Scan(&existingDistinct, &existingLevel, &dedicated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ports.ApprovalDutyRuleSaveOutcomeInvalid, fmt.Errorf("save approval duty rule: 撞键后读不回既有行")
 	}
 	if err != nil {
 		return ports.ApprovalDutyRuleSaveOutcomeInvalid, fmt.Errorf("save approval duty rule: %w", err)
 	}
-	if existingDistinct == rule.RequiresDistinctSubjects() && sameOptionalString(existingLevel, level) {
+	if !dedicated && existingDistinct == rule.RequiresDistinctSubjects() && sameOptionalString(existingLevel, level) {
 		return ports.ApprovalDutyRuleAlreadyRegistered, nil
 	}
 	return ports.ApprovalDutyRuleContentConflict, nil

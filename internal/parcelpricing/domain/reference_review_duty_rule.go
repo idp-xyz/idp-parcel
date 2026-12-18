@@ -21,6 +21,8 @@ var (
 // ReferenceReviewDutyRule 声明两格：复核者须否与该版本的登记者为不同主体、复核者须持哪一格授予。两格都不要求也是一条合法的
 // 租户声明——单人可复核由租户说出，不由系统默认；规则未登记时人工复核答`未配置`、不放行，产品不写死双人也不写死单人。
 type ReferenceReviewDutyRule struct {
+	revision         int
+	dedicated        bool
 	tenant           TenantID
 	distinctSubjects bool
 	requiredGrant    OperatorGrant
@@ -58,6 +60,14 @@ func (rule ReferenceReviewDutyRule) admit(tenant TenantID, registrant string, re
 	if rule.tenant != tenant {
 		return ErrReferenceReviewDutyRuleTenantMismatch
 	}
+	if rule.revision > 0 {
+		// 保留旧版受控命令的授予语义。经独立审批入口进入的主体不能用新权限审批旧规则的单据。
+		approval, _ := NewOperatorGrant("PRICING_REFERENCE_REVIEW")
+		write, _ := NewOperatorGrant("REGISTRY_CONFIGURATION_WRITE")
+		if (rule.dedicated && !reviewer.Holds(approval)) || (!rule.dedicated && reviewer.Holds(approval) && !reviewer.Holds(write)) {
+			return ErrReferenceReviewerLacksRequiredGrant
+		}
+	}
 	if grant, required := rule.RequiredGrant(); required && !reviewer.Holds(grant) {
 		return ErrReferenceReviewerLacksRequiredGrant
 	}
@@ -66,3 +76,10 @@ func (rule ReferenceReviewDutyRule) admit(tenant TenantID, registrant string, re
 	}
 	return nil
 }
+
+// WithRevision 区分历史登记与新版的审批权限。额外的查看要求在持有基础权限后仍需检查。
+func (rule ReferenceReviewDutyRule) WithRevision(revision int, dedicated bool) ReferenceReviewDutyRule {
+	rule.revision, rule.dedicated = revision, dedicated
+	return rule
+}
+func (rule ReferenceReviewDutyRule) Revision() int { return rule.revision }

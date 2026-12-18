@@ -60,7 +60,7 @@ export const pricingDutyRuleCopy: Readonly<Record<PricingDutyRuleKind, PricingDu
     description: '售价卡和成本卡的草稿，录入后要有人批准才能发布。这里定批准要守的规则；没登记时，价卡草稿谁也批不了。',
     maker: '录入的人',
     checker: '批准的人',
-    distinctNote: '自己录入的价卡草稿不能自己批准，要另一位持「登记册」授予的同事来批。',
+    distinctNote: '自己录入的价卡草稿不能自己批准，要另一位具有相应审批权限的同事来批。',
     sameNote: '录入的人可以自己批准。只有一位同事负责价格时选这个，否则没人批得了。',
   },
   referenceReview: {
@@ -69,7 +69,7 @@ export const pricingDutyRuleCopy: Readonly<Record<PricingDutyRuleKind, PricingDu
       '登记的汇率、燃油费率、分区表和偏远档位表，要有人复核通过才参与计价。这里定复核要守的规则；没登记时，这些数值谁也复核不了。',
     maker: '登记的人',
     checker: '复核的人',
-    distinctNote: '自己登记的数值不能自己复核，要另一位持「登记册」授予的同事来核。',
+    distinctNote: '自己登记的数值不能自己复核，要另一位具有相应审批权限的同事来核。',
     sameNote: '登记的人可以自己复核。只有一位同事负责这些数值时选这个，否则没人复核得了。',
   },
 };
@@ -90,7 +90,7 @@ export function pricingDutyRuleOutcomeNote(outcome: string): { done: boolean; te
     case 'ALREADY_REGISTERED':
       return { done: true, text: '册上已经是这一条，没有重复登记。' };
     case 'CONTENT_CONFLICT':
-      return { done: false, text: '没有登记：本公司已经登过另一条，登记后不能在页面上更改。' };
+      return { done: false, text: '没有登记：本公司已经登过另一条，请在审批规则页核对当前版本。' };
     case 'GRANT_NOT_HOLDABLE':
       return { done: false, text: '没有登记：要求的那一格授予没有人持得到，登了就谁也办不了。请从列表里另选。' };
     case 'NOT_ACCEPTED':

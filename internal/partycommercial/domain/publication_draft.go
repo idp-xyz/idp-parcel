@@ -92,6 +92,8 @@ func (subject OperatorSubject) valid() bool {
 // 授予。两格都不要求也是一条合法的租户声明——「单人可批」由租户说出，不由系统默认（ADR-0101 决定六、
 // ADR-0126 Decision 三：不写死双人也不写死单人）。
 type ApprovalDutyRule struct {
+	revision         int
+	dedicated        bool
 	tenant           TenantID
 	distinctSubjects bool
 	approverLevel    AuthorityLevel
@@ -164,15 +166,16 @@ type PublicationDraftShell struct {
 
 // PublicationDraft 是一份待批准发布。值类型：每次推进返回新值、不改接收者，状态只能向前。
 type PublicationDraft struct {
-	shell       CommercialVersion
-	content     PublicationContent
-	canonical   CanonicalPublicationContent
-	submitter   OperatorSubjectReference
-	submittedAt time.Time
-	status      PublicationDraftStatus
-	approver    OperatorSubjectReference
-	approvedAt  time.Time
-	publishedAt time.Time
+	approvalRevision int
+	shell            CommercialVersion
+	content          PublicationContent
+	canonical        CanonicalPublicationContent
+	submitter        OperatorSubjectReference
+	submittedAt      time.Time
+	status           PublicationDraftStatus
+	approver         OperatorSubjectReference
+	approvedAt       time.Time
+	publishedAt      time.Time
 }
 
 // SubmitPublicationDraft 由录入形成一份`待批准`载体。摘要在这里算——调用方交的是正文不是摘要；壳与正文的
@@ -261,10 +264,19 @@ func (draft PublicationDraft) Approve(
 	if rule.distinctSubjects && approver.reference == draft.submitter {
 		return PublicationDraft{}, ErrApproverIsSubmitter
 	}
+	if rule.revision > 0 {
+		// 保留旧版受控命令的授予语义。经独立审批入口进入的主体不能用新权限审批旧规则的单据。
+		approval, _ := NewAuthorityLevel("COMMERCIAL_APPROVAL")
+		write, _ := NewAuthorityLevel("REGISTRY_CONFIGURATION_WRITE")
+		if (rule.dedicated && !approver.Holds(approval)) || (!rule.dedicated && approver.Holds(approval) && !approver.Holds(write)) {
+			return PublicationDraft{}, ErrApproverLacksRequiredLevel
+		}
+	}
 	if level, required := rule.RequiredApproverLevel(); required && !approver.Holds(level) {
 		return PublicationDraft{}, ErrApproverLacksRequiredLevel
 	}
 	draft.status = PublicationDraftApproved
+	draft.approvalRevision = rule.Revision()
 	draft.approver = approver.reference
 	draft.approvedAt = approvedAt.UTC()
 	return draft, nil
@@ -504,3 +516,15 @@ func RehydratePublicationDraft(spec RehydratePublicationDraftSpec) (PublicationD
 func rehydratedDraftRefusal(reason string) error {
 	return fmt.Errorf("%w：%s", ErrInvalidRehydratedPublicationDraft, reason)
 }
+
+// WithRevision 区分历史登记与新版的审批权限。额外的查看要求在持有基础权限后仍需检查。
+func (rule ApprovalDutyRule) WithRevision(revision int, dedicated bool) ApprovalDutyRule {
+	rule.revision, rule.dedicated = revision, dedicated
+	return rule
+}
+func (rule ApprovalDutyRule) Revision() int { return rule.revision }
+
+// ApprovalRevision 是人工审批采用的规则版本，零表示没有版本凭据。
+func (v PublicationDraft) ApprovalRevision() int { return v.approvalRevision }
+
+func (rule ApprovalDutyRule) RequiresDedicatedApproval() bool { return rule.dedicated }

@@ -86,6 +86,8 @@ func (subject OperatorSubject) valid() bool { return trimmed(subject.reference) 
 // 两格都不要求也是一条合法的租户声明——「单人可批」由租户说出，不由系统默认；规则未登记时批准门答`未配置`、不放行
 // （ADR-0101 决定六：不写死双人，也不写死单人）。
 type PriceCardApprovalDutyRule struct {
+	revision         int
+	dedicated        bool
 	tenant           TenantID
 	distinctSubjects bool
 	requiredGrant    OperatorGrant
@@ -132,10 +134,19 @@ func (draft PriceCardDraft) Approve(approver OperatorSubject, rule PriceCardAppr
 	if rule.distinctSubjects && approver.reference == draft.submitter {
 		return PriceCardDraft{}, ErrDraftApproverIsSubmitter
 	}
+	if rule.revision > 0 {
+		// 保留旧版受控命令的授予语义。经独立审批入口进入的主体不能用新权限审批旧规则的单据。
+		approval, _ := NewOperatorGrant("PRICE_CARD_APPROVAL")
+		write, _ := NewOperatorGrant("REGISTRY_CONFIGURATION_WRITE")
+		if (rule.dedicated && !approver.Holds(approval)) || (!rule.dedicated && approver.Holds(approval) && !approver.Holds(write)) {
+			return PriceCardDraft{}, ErrDraftApproverLacksRequiredGrant
+		}
+	}
 	if grant, required := rule.RequiredGrant(); required && !approver.Holds(grant) {
 		return PriceCardDraft{}, ErrDraftApproverLacksRequiredGrant
 	}
 	draft.status = PriceCardDraftStatusApproved
+	draft.approvalRevision = rule.Revision()
 	draft.approver = approver.reference
 	draft.approvedAt = approvedAt.UTC()
 	return draft, nil
@@ -187,3 +198,10 @@ func (draft PriceCardDraft) MarkPublished(publishedAt time.Time) (PriceCardDraft
 	draft.publishedAt = publishedAt.UTC()
 	return draft, nil
 }
+
+// WithRevision 区分历史登记与新版的审批权限。额外的查看要求在持有基础权限后仍需检查。
+func (rule PriceCardApprovalDutyRule) WithRevision(revision int, dedicated bool) PriceCardApprovalDutyRule {
+	rule.revision, rule.dedicated = revision, dedicated
+	return rule
+}
+func (rule PriceCardApprovalDutyRule) Revision() int { return rule.revision }

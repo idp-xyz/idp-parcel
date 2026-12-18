@@ -32,13 +32,13 @@ test('规则读成一句话：分不分开在前，另要的授予在后；没�
   equal(approvalDutyRuleSentence({ requiresDistinctSubjects: false, registeredAt: at }), '录入的人与批准的人可以是同一个人');
   equal(
     approvalDutyRuleSentence({ requiresDistinctSubjects: true, requiredApproverLevel: 'MASTER_DATA_AND_OPERATIONS_READ', registeredAt: at }),
-    '录入的人与批准的人必须是不同的人；批准的人另须持有「只读」授予',
+    '录入的人与批准的人必须是不同的人；批准的人另须持有「数据查看」授予',
   );
 });
 
 test('授予的叫法与操作者页同词；不认识的码原样显，不编一个名字', () => {
   equal(approverLevelWordsOf(undefined), '不另外要求');
-  equal(approverLevelWordsOf('REGISTRY_CONFIGURATION_WRITE'), '「登记册」');
+  equal(approverLevelWordsOf('REGISTRY_CONFIGURATION_WRITE'), '「业务配置管理」');
   equal(approverLevelWordsOf('SYN-LEVEL-NEW'), 'SYN-LEVEL-NEW');
 });
 

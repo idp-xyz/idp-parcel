@@ -1,3 +1,4 @@
+import { useApprovalEntry } from '../use-operator-grants';
 import { useEffect, useState } from 'react';
 import { Button, Textarea } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
@@ -32,7 +33,7 @@ import {
 const inputClass = selectClass;
 
 /**
- * 「分区与偏远表」签：登过的各版目录、登一版新的、复核一版。登记与复核都挂登记册配置写；复核另守租户的参考复核规则
+ * 「分区与偏远表」签：登过的各版目录、登一版新的、复核一版。登记需要业务配置管理，复核按租户的参考复核规则判断
  * （登记的人能不能自己复核），那条规则在「操作者与授予 › 审批规则」里登。
  */
 export function ReferenceCataloguesPanel({ mayWrite }: { mayWrite: boolean }) {
@@ -183,6 +184,7 @@ function CatalogueDetail({
   onReviewed: () => void;
 }) {
   const names = useOperatorNames();
+  const mayReview = useApprovalEntry('/pricing-reference-catalogue-reviews');
   return (
     <div className="flex flex-col gap-3 rounded border border-idpxyz-border bg-idpxyz-bg p-3">
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 type-body">
@@ -226,9 +228,9 @@ function CatalogueDetail({
           </tbody>
         </table>
       </div>
+      {mayReview && <ReviewForm record={record} onReviewed={onReviewed} />}
       {mayWrite ? (
         <div className="flex flex-col gap-3">
-          <ReviewForm record={record} onReviewed={onReviewed} />
           <div>
             <Button variant="outline" size="sm" onClick={onCorrect}>
               更正此版本

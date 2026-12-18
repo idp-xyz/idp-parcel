@@ -20,7 +20,8 @@ type Minter interface {
 // OperatorRegistryAuthenticator 实现 commercialhttp.OperatorRegistryAuthenticator：以登记册配置写能力面铸信封。
 // 不带准入要求——登记一个版本不形成生产事实，ADR-0055 决定五两项对登记写面不适用（ADR-0100 决定四）。
 type OperatorRegistryAuthenticator struct {
-	minter Minter
+	minter   Minter
+	approval identity.CapabilityFace
 }
 
 var _ commercialhttp.OperatorRegistryAuthenticator = (*OperatorRegistryAuthenticator)(nil)
@@ -33,8 +34,15 @@ func NewOperatorRegistryAuthenticator(minter Minter) (*OperatorRegistryAuthentic
 }
 
 func (authenticator *OperatorRegistryAuthenticator) AuthenticateRegistryWrite(ctx context.Context, bearerToken string) (commercialhttp.OperatorIdentity, error) {
-	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken),
-		identity.OperatorRequest{Face: identity.CapabilityRegistryConfigurationWrite})
+	face := authenticator.approval
+	if face == "" {
+		face = identity.CapabilityRegistryConfigurationWrite
+	}
+	envelope, err := authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken), identity.OperatorRequest{Face: face})
+	// 旧版用业务配置权限。规则在批准事务中按实际生效版本再次核对基础权限。
+	if authenticator.approval != "" && errors.Is(err, identity.ErrOperatorNotGranted) {
+		envelope, err = authenticator.minter.MintOperator(ctx, identity.NewOperatorCredential(bearerToken), identity.OperatorRequest{Face: identity.CapabilityRegistryConfigurationWrite})
+	}
 	if err != nil {
 		return commercialhttp.OperatorIdentity{}, answer(err)
 	}
@@ -58,7 +66,7 @@ func operatorSubjectOf(envelope identity.OperatorEnvelope) (domain.OperatorSubje
 		return domain.OperatorSubject{}, fmt.Errorf("party commercial accessidentity: operator subject: %w", err)
 	}
 	var levels []domain.AuthorityLevel
-	for _, face := range grantableFaces {
+	for _, face := range append([]identity.CapabilityFace{identity.CapabilityCommercialApproval}, grantableFaces...) {
 		if !envelope.Holds(face) {
 			continue
 		}
@@ -97,4 +105,10 @@ func answer(err error) error {
 		return fmt.Errorf("%w: %w", commercialhttp.ErrIdentityDependencyUnavailable, err)
 	}
 	return err
+}
+
+// ForApproval 仅供审批端点使用，配置写入及发布继续用原认证件。
+func (authenticator OperatorRegistryAuthenticator) ForApproval(face identity.CapabilityFace) *OperatorRegistryAuthenticator {
+	authenticator.approval = face
+	return &authenticator
 }

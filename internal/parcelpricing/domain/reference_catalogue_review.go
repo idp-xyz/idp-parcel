@@ -18,12 +18,13 @@ var (
 // 那一套）。结论封闭集与序列复核共用一套（通过 / 退回）——词只定一次。它是追加在版本之旁的独立事实，
 // 不改登记行一个字节。
 type CatalogueReview struct {
-	tenant     TenantID
-	reference  VersionReference
-	reviewer   string
-	reviewedAt time.Time
-	decision   SeriesReviewDecision
-	basis      string
+	approvalRevision int
+	tenant           TenantID
+	reference        VersionReference
+	reviewer         string
+	reviewedAt       time.Time
+	decision         SeriesReviewDecision
+	basis            string
 }
 
 // NewCatalogueReview 立一条人工复核，判法与 NewSeriesReview 同一条规则：以被复核的登记为入参，规则要比的登记责任方从
@@ -43,12 +44,13 @@ func NewCatalogueReview(
 		return CatalogueReview{}, err
 	}
 	return CatalogueReview{
-		tenant:     registration.tenant,
-		reference:  registration.reference,
-		reviewer:   reviewer.reference,
-		reviewedAt: reviewedAt.UTC(),
-		decision:   decision,
-		basis:      basis,
+		approvalRevision: rule.Revision(),
+		tenant:           registration.tenant,
+		reference:        registration.reference,
+		reviewer:         reviewer.reference,
+		reviewedAt:       reviewedAt.UTC(),
+		decision:         decision,
+		basis:            basis,
 	}, nil
 }
 
@@ -99,3 +101,6 @@ func SelectInForceCatalogueVersion(candidates []ReviewedCatalogueVersion, at tim
 	}
 	return selectInForceVersion(reviewed, at)
 }
+
+// ApprovalRevision 是人工审批采用的规则版本，零表示没有版本凭据。
+func (v CatalogueReview) ApprovalRevision() int { return v.approvalRevision }

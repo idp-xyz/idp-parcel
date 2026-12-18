@@ -135,6 +135,7 @@ type PriceCardDraftSubmission struct {
 
 // PriceCardDraft 是草稿册的一行。值类型：读回与推进都交回新值，不改接收者。
 type PriceCardDraft struct {
+	approvalRevision int
 	tenant           TenantID
 	plan             VersionReference
 	status           PriceCardDraftStatus
@@ -501,3 +502,6 @@ func RehydratePriceCardDraft(spec RehydratePriceCardDraftSpec) (PriceCardDraft, 
 func rehydratedDraftRefusal(reason string) error {
 	return fmt.Errorf("%w：%s", ErrInvalidRehydratedPriceCardDraft, reason)
 }
+
+// ApprovalRevision 是人工审批采用的规则版本，零表示没有版本凭据。
+func (v PriceCardDraft) ApprovalRevision() int { return v.approvalRevision }

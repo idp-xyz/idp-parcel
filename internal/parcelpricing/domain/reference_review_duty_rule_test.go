@@ -81,6 +81,9 @@ func TestAManualSeriesReviewIsJudgedByTheTenantReviewDutyRule(t *testing.T) {
 		{"两格都要求、另一个人且空授予集", reviewDutyRule(t, "tenant-1", true, grant), reviewerSubject(t, "SYN-PRC-SERIES-REVIEWER"), domain.ErrReferenceReviewerLacksRequiredGrant},
 		{"两格都要求、登记者本人持有授予", reviewDutyRule(t, "tenant-1", true, grant), reviewerSubject(t, registrant, grant), domain.ErrSeriesReviewerIsRegistrant},
 		{"他租户的规则", reviewDutyRule(t, "tenant-2", false, ""), reviewerSubject(t, "SYN-PRC-SERIES-REVIEWER"), domain.ErrReferenceReviewDutyRuleTenantMismatch},
+		{"新版独立复核", reviewDutyRule(t, "tenant-1", true, "").WithRevision(2, true), reviewerSubject(t, "SYN-A", "PRICING_REFERENCE_REVIEW"), nil},
+		{"新版拒绝配置权限", reviewDutyRule(t, "tenant-1", true, "").WithRevision(2, true), reviewerSubject(t, "SYN-A", "REGISTRY_CONFIGURATION_WRITE"), domain.ErrReferenceReviewerLacksRequiredGrant},
+		{"新版不能少附加权限", reviewDutyRule(t, "tenant-1", true, grant).WithRevision(2, true), reviewerSubject(t, "SYN-A", "PRICING_REFERENCE_REVIEW"), domain.ErrReferenceReviewerLacksRequiredGrant},
 		{"零值规则", domain.ReferenceReviewDutyRule{}, reviewerSubject(t, "SYN-PRC-SERIES-REVIEWER"), domain.ErrInvalidReferenceReviewDutyRule},
 	}
 	for _, testCase := range cases {

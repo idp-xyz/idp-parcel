@@ -12,7 +12,7 @@ import (
 
 // buildOperatorGrants 装授予自查（ADR-0315）：只认主数据与运营查阅读，不判准入范围，
 // 答的只是信封上铸造那一刻生效的授予。
-func buildOperatorGrants(minter *accessidentity.OperatorMinter) (http.Handler, error) {
+func buildOperatorGrants(minter *accessidentity.OperatorMinter, lookups ...identityhttp.ApprovalLookup) (http.Handler, error) {
 	if minter == nil {
 		return nil, errors.New("operator grants needs a minter")
 	}
@@ -20,7 +20,11 @@ func buildOperatorGrants(minter *accessidentity.OperatorMinter) (http.Handler, e
 	if err != nil {
 		return nil, err
 	}
-	return identityhttp.NewQueryOperatorGrantsEndpoint(authenticator, operatorEntryGates()...)
+	var lookup identityhttp.ApprovalLookup
+	if len(lookups) != 0 {
+		lookup = lookups[0]
+	}
+	return identityhttp.QueryOperatorGrantsWithRules(authenticator, lookup, operatorEntryGates()...)
 }
 
 // buildAdmissionCoverageRead 装准入现状查阅：认证件同作业设备册——主数据与运营查阅读，不判准入范围；读件由
@@ -49,7 +53,7 @@ func operatorEntryGates() []identityhttp.OperatorEntryGate {
 			if !ok {
 				continue
 			}
-			gates = append(gates, identityhttp.OperatorEntryGate{Path: path, Face: face, Decisions: line.face.decisionKinds()})
+			gates = append(gates, identityhttp.OperatorEntryGate{Path: path, Face: face, Approval: line.face.approval, Decisions: line.face.decisionKinds()})
 		}
 	}
 	sort.Slice(gates, func(i, j int) bool { return gates[i].Path < gates[j].Path })

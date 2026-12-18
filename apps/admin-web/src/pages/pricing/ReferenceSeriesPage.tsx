@@ -11,7 +11,7 @@ import { catalogueConditionsNarrow } from '../catalogue-query';
 import { catalogueViewState } from '../catalogue-view';
 import { technicalRows } from '../settlement/ops-ui';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
-import { useMayWriteRegistry } from '../use-operator-grants';
+import { useApprovalEntry, useMayWriteRegistry } from '../use-operator-grants';
 import {
   evidenceGradeLabels,
   labelOf,
@@ -139,6 +139,7 @@ const columns: ListColumn<ReferenceSeriesRecord>[] = [
 // 两个动作都不改原行：复核是追加在版本之旁的独立事实，更正是登记一个回指它的新版本。
 // 页面上因此没有「编辑」——登记册不可覆盖（ADR-0013）。没有写授予时整列收起（ADR-0315）。
 function columnsWithActions(
+  mayReview: boolean, mayWrite: boolean,
   onReview: (target: SeriesReviewTarget) => void,
   onCorrect: (row: ReferenceSeriesRecord) => void,
 ): ListColumn<ReferenceSeriesRecord>[] {
@@ -151,7 +152,7 @@ function columnsWithActions(
       className: 'w-[180px]',
       render: (row) => (
         <div className="flex items-center justify-center gap-2">
-          <Button
+          {mayReview && <Button
             variant="outline"
             onClick={() =>
               onReview({
@@ -162,10 +163,10 @@ function columnsWithActions(
             }
           >
             复核
-          </Button>
-          <Button variant="outline" onClick={() => onCorrect(row)}>
+          </Button>}
+          {mayWrite && <Button variant="outline" onClick={() => onCorrect(row)}>
             更正
-          </Button>
+          </Button>}
         </div>
       ),
     },
@@ -195,6 +196,7 @@ function ReferenceSeriesTable({
   requestReload: () => void;
   mayWrite: boolean;
 }) {
+  const mayReview = useApprovalEntry('/pricing-reference-series-reviews');
   const [keyword, setKeyword] = useAddressKeyword();
   // 复核面板与更正面板只开一个：两者都挂在目录之下，同时开着会让人把 A 的依据写到 B 里。
   const [reviewing, setReviewing] = useState<SeriesReviewTarget | null>(null);
@@ -236,7 +238,7 @@ function ReferenceSeriesTable({
               : `本页 ${rows.length} 个版本`
             : undefined
         }
-        columns={mayWrite ? columnsWithActions(openReview, openCorrection) : columns}
+        columns={mayWrite || mayReview ? columnsWithActions(mayReview, mayWrite, openReview, openCorrection) : columns}
         rows={rows}
         rowKey={(row) => `${row.seriesId}@${row.seriesVersion}`}
         emptyRowsNote="当前条件下没有版本"

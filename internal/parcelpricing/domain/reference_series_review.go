@@ -41,12 +41,13 @@ func (decision SeriesReviewDecision) String() string { return string(decision) }
 // 追加在版本之旁的独立事实，不改登记行一个字节；复核确认的是转录，不是凭证——证据等级
 // 是取值凭证的属性，一版 ASSERTED 复核通过之后照样只有断言强度。
 type SeriesReview struct {
-	tenant     TenantID
-	reference  VersionReference
-	reviewer   string
-	reviewedAt time.Time
-	decision   SeriesReviewDecision
-	basis      string
+	approvalRevision int
+	tenant           TenantID
+	reference        VersionReference
+	reviewer         string
+	reviewedAt       time.Time
+	decision         SeriesReviewDecision
+	basis            string
 }
 
 // NewSeriesReview 立一条人工复核：复核者是操作者主体（引用加授予集），门由租户的参考复核职责规则说（ADR-0262 决定一）。
@@ -66,7 +67,9 @@ func NewSeriesReview(
 	if err := rule.admit(registration.tenant, registration.registrant, reviewer, ErrSeriesReviewerIsRegistrant); err != nil {
 		return SeriesReview{}, err
 	}
-	return newSeriesReview(registration, reviewer.reference, reviewedAt, decision, basis), nil
+	review := newSeriesReview(registration, reviewer.reference, reviewedAt, decision, basis)
+	review.approvalRevision = rule.Revision()
+	return review, nil
 }
 
 // NewExemptionDelegatedSeriesReview 立一条免复核声明下的系统代写复核：租户对该来源的免人工复核声明本身就是它对这一来源的
@@ -187,3 +190,6 @@ func selectInForceVersion(candidates []reviewedVersion, at time.Time) (VersionRe
 	})
 	return eligible[0].reference, true
 }
+
+// ApprovalRevision 是人工审批采用的规则版本，零表示没有版本凭据。
+func (v SeriesReview) ApprovalRevision() int { return v.approvalRevision }

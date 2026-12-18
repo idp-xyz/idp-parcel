@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { exchangeMasterData } from './catalogue-api';
-import { heldGrantsFromSelfQuery, mayAdministerAccess, mayMakeDecision, mayReadOperations, mayWriteRegistry, type HeldGrants, type OperatorGrantsResponseBody } from './operator-grants';
+import { heldGrantsFromSelfQuery, mayCallEntry, mayAdministerAccess, mayMakeDecision, mayReadOperations, mayWriteRegistry, type HeldGrants, type OperatorGrantsResponseBody } from './operator-grants';
 
 // 一页加载只问一次：各页的写入口都要这同一个答案，而操作者换授予要整页重载才重新问（授予在铸造那一刻取，
 // 令牌之外没有会话态）。在途与答出的都记在模块级，各页同时挂载也只发一次请求；答出的值留着，后挂载的页第一帧就拿到，
@@ -113,4 +113,28 @@ export function useOperatorAccessGrant(): { settled: boolean; mayAdminister: boo
     };
   }, []);
   return { settled: held !== undefined, mayAdminister: mayAdministerAccess(held) };
+}
+
+// 规则可以在页面打开后定时切换，审批入口不能一直使用登录时缓存的对照表。
+// 业务批准仍由服务端在事务中按实际生效版本裁定。
+export function useApprovalEntry(path: string): boolean {
+  const [held,setHeld] = useState(settled);
+  useEffect(() => {
+    let sequence = 0;
+    const refresh = async () => {
+      if (document.hidden) return;
+      const id = ++sequence;
+      const answer = await exchangeMasterData<OperatorGrantsResponseBody>('/operator-grants');
+      if (id === sequence) setHeld(heldGrantsFromSelfQuery(answer));
+    };
+    void refresh();
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener('focus',refresh);
+    return () => {
+      sequence++;
+      clearInterval(timer);
+      window.removeEventListener('focus',refresh);
+    };
+  }, []);
+  return mayCallEntry(held,path);
 }

@@ -562,8 +562,8 @@ export function OperatorAccessPage() {
     // 登记人示姓名：就取目录这一页上已经读到的人，读不到的由视图示账号标识那一截。
     const named = new Map(operators.filter((operator) => operator.name).map((operator) => [`${operator.issuer}#${operator.subject}`, operator.name as string]));
     return (
-      <RegisterView title="审批规则" subtitle="录入的人与批准的人要不要分开。登记之后，发布稿才批得了" onBack={leaveRegister}>
-        <ApprovalRulesView nameOf={(operator) => named.get(operator)} />
+      <RegisterView title="审批规则" subtitle="设置谁能审批，检查人员是否齐备。规则在本公司内生效" onBack={leaveRegister}>
+        <ApprovalRulesView onPermissions={leaveRegister} nameOf={(operator) => named.get(operator)} />
       </RegisterView>
     );
   }

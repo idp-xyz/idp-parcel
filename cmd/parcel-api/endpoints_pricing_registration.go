@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	"net/http"
 
 	pricinghttp "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/http"
@@ -21,7 +22,7 @@ func init() {
 		lines: map[string]endpointLine{
 			"/pricing-price-card-registrations":          {method: http.MethodPost, face: registryWriteFace()},
 			"/pricing-reference-series-registrations":    {method: http.MethodPost, face: registryWriteFace()},
-			"/pricing-reference-series-reviews":          {method: http.MethodPost, face: registryWriteFace()},
+			"/pricing-reference-series-reviews":          {method: http.MethodPost, face: approvalFace(accessidentity.CapabilityReferenceReview)},
 			"/pricing-reference-series-previews":         {method: http.MethodPost, face: registryWriteFace()},
 			"/pricing-reference-catalogue-registrations": {method: http.MethodPost, face: registryWriteFace()},
 			"/pricing-warehouse-plans":                   {method: http.MethodPost, face: registryWriteFace()},
@@ -76,7 +77,7 @@ func init() {
 				// 动作也是命令行，挂操作者渠道的登记册 Intake。**这一口比两个登记口更不能松**
 				// ——租户的参考复核职责规则比的就是复核责任方与他在信封里的授予（ADR-0262 决定一），
 				// 任何采信自报身份的 Intake 都等于把那道门拆了。
-				{Pattern: "/pricing-reference-series-reviews", Handler: pricinghttp.NewReviewReferenceSeriesEndpoint(channels.operatorRegistries.pricing, wiring.referenceSeriesReview)},
+				{Pattern: "/pricing-reference-series-reviews", Handler: pricinghttp.NewReviewReferenceSeriesEndpoint(channels.operatorRegistries.referenceReview, wiring.referenceSeriesReview)},
 				// 序列登记前预览（票 pricing-reference-series-operations/08，ADR-0101 决定四）：不写库，
 				// 但拟登本体要信封里的租户与登记责任方才立得住，等的与登记口是同一样东西，所以同挂
 				// 操作者渠道的登记册 Intake，不走查阅行的 Intake 变量。

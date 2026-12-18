@@ -7,6 +7,7 @@
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 
 export interface ApprovalDutyRuleRecord {
+  dedicated?: boolean;
   requiresDistinctSubjects: boolean;
   /** 批准的人另须持有的那一格授予；缺席即不另外要求。 */
   requiredApproverLevel?: string;
@@ -70,7 +71,7 @@ export function approvalDutyRulePayloadOf(draft: ApprovalDutyRuleDraft): Approva
 }
 
 export const separationChoices: ReadonlyArray<{ value: 'DISTINCT' | 'SAME_ALLOWED'; label: string; note: string }> = [
-  { value: 'DISTINCT', label: '必须是不同的人', note: '自己录入的发布稿不能自己批准，要另一位持「登记册」授予的同事来批。' },
+  { value: 'DISTINCT', label: '必须是不同的人', note: '自己录入的发布稿不能自己批准，要另一位具有相应审批权限的同事来批。' },
   { value: 'SAME_ALLOWED', label: '可以是同一个人', note: '录入的人可以自己批准。只有一位同事负责配置时选这个，否则没人批得了。' },
 ];
 
@@ -81,8 +82,8 @@ export function separationWords(rule: Pick<ApprovalDutyRuleRecord, 'requiresDist
 
 // 可以要求的授予今天就是能力面的那几格；叫法与「操作者与授予」里勾选的那几格同词。
 const approverLevelWords: Record<string, string> = {
-  REGISTRY_CONFIGURATION_WRITE: '登记册',
-  MASTER_DATA_AND_OPERATIONS_READ: '只读',
+  REGISTRY_CONFIGURATION_WRITE: '业务配置管理',
+  MASTER_DATA_AND_OPERATIONS_READ: '数据查看',
 };
 
 /** 批准的人另须持有哪一格授予；没有就是不另外要求。词表之外的码原样显。 */
@@ -93,6 +94,9 @@ export function approverLevelWordsOf(level: string | undefined): string {
 
 /** 一句话说完这条规则，给「审批与发布」页头与批准栏用。 */
 export function approvalDutyRuleSentence(rule: ApprovalDutyRuleRecord): string {
+  if (rule.dedicated) {
+    return '录入人与审批人' + separationWords(rule) + '，审批人须有「商业发布审批」' + (rule.requiredApproverLevel ? '和' + approverLevelWordsOf(rule.requiredApproverLevel) : '');
+  }
   const level = rule.requiredApproverLevel ? `；批准的人另须持有${approverLevelWordsOf(rule.requiredApproverLevel)}授予` : '';
   return `录入的人与批准的人${separationWords(rule)}${level}`;
 }
@@ -105,7 +109,7 @@ export function approvalDutyRuleOutcomeNote(outcome: string): { done: boolean; t
     case 'ALREADY_REGISTERED':
       return { done: true, text: '册上已经是这一条，没有重复登记。' };
     case 'CONTENT_CONFLICT':
-      return { done: false, text: '没有登记：本公司已经登过另一条审批规则，登记后不能在页面上更改。下面是册上现在的那一条。' };
+      return { done: false, text: '没有登记：本公司已经登过另一条审批规则，请在审批规则页核对当前版本。下面是册上现在的那一条。' };
     case 'APPROVER_LEVEL_NOT_HOLDABLE':
       return { done: false, text: '没有登记：要求的那一格授予没有人持得到，登了就谁也批不了。请从列表里另选。' };
     default:

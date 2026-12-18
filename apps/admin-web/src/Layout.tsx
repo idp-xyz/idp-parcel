@@ -465,14 +465,17 @@ export function Layout() {
       />
 
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar
-          width={sidebarResize.size}
-          onFileClick={setActive}
-          activeFile={activeModuleId}
-          navigationSections={activeNavigationSections}
-          iconMap={sidebarIconMap}
-        />
-        <div className="resize-handle-h" onMouseDown={sidebarResize.handleMouseDown} />
+        {/* 窄屏审批页保留返回列表入口，给规则和确认内容留足宽度。 */}
+        <div className="contents max-sm:[.flex:has([data-approval-view])>&]:hidden">
+          <Sidebar
+            width={sidebarResize.size}
+            onFileClick={setActive}
+            activeFile={activeModuleId}
+            navigationSections={activeNavigationSections}
+            iconMap={sidebarIconMap}
+          />
+          <div className="resize-handle-h" onMouseDown={sidebarResize.handleMouseDown} />
+        </div>
         {/* main 地标：读屏用户跳过导航直达页面内容的锚点。data-density 是密度两档在 DOM 上的落点（第一轮 01 第 4 条），
             给只能从 DOM 读档的消费者（样式选择器、探针）用；ListPageTemplate 走的是 useDensity，不读它。
             Provider 只包主区：检查器的内容只能来自主区里的页面。 */}

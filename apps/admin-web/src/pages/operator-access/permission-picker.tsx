@@ -11,6 +11,9 @@ import { ReferencePicker } from './permission-sources';
 
 const basicPermissions = [
   { face: 'MASTER_DATA_AND_OPERATIONS_READ', note: '查看权限范围内的业务数据' },
+  { face: 'COMMERCIAL_APPROVAL', note: '批准商业发布稿，不含发布。使用管理台请同时授予数据查看' },
+  { face: 'PRICE_CARD_APPROVAL', note: '批准销售或成本价卡，不含发布。使用管理台请同时授予数据查看' },
+  { face: 'PRICING_REFERENCE_REVIEW', note: '复核汇率、燃油、分区和偏远档位。使用管理台请同时授予数据查看' },
   { face: 'REGISTRY_CONFIGURATION_WRITE', note: '维护和发布客户、产品、价格、线路等配置' },
   { face: 'OPERATOR_ACCESS_ADMINISTRATION', note: '新增操作者，授予或撤销权限' },
 ];

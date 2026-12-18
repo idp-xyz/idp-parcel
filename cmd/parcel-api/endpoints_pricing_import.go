@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	"net/http"
 
 	pricinghttp "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/http"
@@ -23,7 +24,7 @@ func init() {
 			"/pricing-price-card-previews":           {method: http.MethodPost, face: registryWriteFace(), multipartUpload: true},
 			"/pricing-price-card-drafts":             {method: http.MethodPost, face: registryWriteFace(), multipartUpload: true},
 			"/pricing-price-card-draft-views":        {method: http.MethodGet, face: registryWriteFace()},
-			"/pricing-price-card-draft-approvals":    {method: http.MethodPost, face: registryWriteFace()},
+			"/pricing-price-card-draft-approvals":    {method: http.MethodPost, face: approvalFace(accessidentity.CapabilityPriceCardApproval)},
 			"/pricing-price-card-draft-publications": {method: http.MethodPost, face: registryWriteFace()},
 			"/pricing-price-card-draft-withdrawals":  {method: http.MethodPost, face: registryWriteFace()},
 		},
@@ -75,11 +76,11 @@ func init() {
 				// 登记册 Intake——Consequences 写明草稿查阅读口也挂操作者 Intake，所以读口不走查阅行的 Intake 变量，隔离读放行换不了
 				// 它。读口另立 `-draft-views` 路径：`/pricing-price-card-drafts` 已是录入口，一个路径只挂一个方法。
 				{Pattern: "/pricing-price-card-drafts", Handler: pricinghttp.NewSubmitPriceCardDraftEndpoint(channels.operatorRegistries.pricing, wiring.priceCardDraftSubmission)},
-				{Pattern: "/pricing-price-card-draft-views", Handler: pricinghttp.NewQueryPriceCardDraftsEndpoint(channels.operatorRegistries.pricing, wiring.priceCardDrafts)},
+				{Pattern: "/pricing-price-card-draft-views", Handler: pricinghttp.NewQueryPriceCardDraftsEndpoint(channels.operatorRegistries.priceCardApproval, wiring.priceCardDrafts)},
 				// 价卡草稿批准口与发布口（ADR-0101 决定五，票 price-card-import/04）：同挂操作者渠道的登记册 Intake——批准者主体与
 				// 授予集要从信封来（spec 自决第 4 格 2026-09-25 更正：本批各口直接挂这个 Intake）。发布在用例层交既有价卡登记，
 				// 不经 `/pricing-price-card-registrations` 那一口。
-				{Pattern: "/pricing-price-card-draft-approvals", Handler: pricinghttp.NewApprovePriceCardDraftEndpoint(channels.operatorRegistries.pricing, wiring.priceCardDraftApproval)},
+				{Pattern: "/pricing-price-card-draft-approvals", Handler: pricinghttp.NewApprovePriceCardDraftEndpoint(channels.operatorRegistries.priceCardApproval, wiring.priceCardDraftApproval)},
 				{Pattern: "/pricing-price-card-draft-publications", Handler: pricinghttp.NewPublishPriceCardDraftEndpoint(channels.operatorRegistries.pricing, wiring.priceCardDraftPublication)},
 				// 撤下已批准的价卡草稿。与发布同一张登记写面，载荷不收撤下人。
 				{Pattern: "/pricing-price-card-draft-withdrawals", Handler: pricinghttp.NewWithdrawPriceCardDraftEndpoint(channels.operatorRegistries.pricing, wiring.priceCardDraftWithdrawal)},
