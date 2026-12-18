@@ -1,3 +1,4 @@
+import { NoResults } from '../../components/states';
 import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -102,6 +103,13 @@ export function PermissionPicker({ selection, change, operator, now, vocabulary,
   const visibility = vocabulary.visibilityKinds ?? [];
   const showVisibility = !!visibility.length && ['数据可见范围 全部客户 全部仓库', ...Object.values(dataVisibilityKindLabels)].some((s) => s.includes(query.trim()));
   const showWork = !!vocabulary.workScopeKinds.length && ['现场作业', ...Object.values(workScopeKindLabels)].some((s) => s.includes(query.trim()));
+  const noMatch = (
+    <NoResults
+      compact
+      message="没有符合条件的权限"
+      onClear={query || view !== 'all' ? () => { setQuery(''); setView('all'); } : undefined}
+    />
+  );
   return (
     <div className="space-y-4 type-body">
       <div className="flex flex-wrap gap-2">
@@ -134,7 +142,7 @@ export function PermissionPicker({ selection, change, operator, now, vocabulary,
               </div>
             );
           })}
-          {!existing.length && !added.length && <p className="py-4 text-center text-idpxyz-textMuted">没有符合条件的权限</p>}
+          {!existing.length && !added.length && noMatch}
         </div>
       ) : (
         <>
@@ -225,7 +233,7 @@ export function PermissionPicker({ selection, change, operator, now, vocabulary,
             <h3 className={heading}>现场作业</h3>
             <ScopeRows selection={selection} change={change} visibility={false} kinds={vocabulary.workScopeKinds} />
           </div>}
-          {!basics.length && !groups.length && !showVisibility && !showWork && <p className="text-center text-idpxyz-textMuted">没有符合条件的权限</p>}
+          {!basics.length && !groups.length && !showVisibility && !showWork && noMatch}
         </>
       )}
     </div>

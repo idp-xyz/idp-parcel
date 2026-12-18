@@ -77,6 +77,7 @@ import {
   registrationSnapshotHints,
   registrationTitles,
 } from './presentation';
+import { entryHint } from '../operator-grants';
 import { useMayWriteRegistry, useRegistryWriteGrant } from '../use-operator-grants';
 import { useRefdataNames } from '../use-refdata-names';
 
@@ -257,7 +258,8 @@ function PolicyRegisters({
           module: info,
           endpoint: `GET /commercial-policies?kind=${kind}`,
           emptyTitle: `还没有任何${policyKindLabels[kind]}`,
-          emptyDescription: '这本册还是空的；用页头的「发布新版本」发布第一版。',
+          emptyDescription: `发布后，可以在这里查看规则的生效时间和历史版本。${entryHint(mayWrite, '')}`,
+          emptyAction: mayWrite ? { label: '发布第一版', onClick: onOpenPublish } : undefined,
           narrowed: narrowed || pastFirstPage(pagination),
         })}
       />

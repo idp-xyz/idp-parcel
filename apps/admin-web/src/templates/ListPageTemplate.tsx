@@ -46,6 +46,7 @@ import {
 import { downloadTextFile } from './download-text-file';
 import { skeletonOf } from './loading-shape';
 import { PageSelectAllCheckbox, checkboxClass, stopRowEvent } from './selection-checkbox';
+import { NoResults } from '../components/states';
 import { StateSlot, type TemplateViewState, type StateSlotProps } from './state-slot';
 import { useInspector } from './inspector-context';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
@@ -234,11 +235,12 @@ export interface ListPageTemplateProps<Row> {
    */
   onRowOpen?: (row: Row) => void;
   /**
-   * ready 态下 rows 为空时表格区显的一行（如「当前筛选条件下没有匹配」）。它与 viewState 的空态是两个事实：
+   * ready 态下 rows 为空时表格区的提示（如「当前筛选条件下没有匹配」）。它与 viewState 的空态是两个事实：
    * 空态说的是数据源为空，这一行说的是调用方在已取回数据上筛没了——调用方仍报 ready，模板不从 rows.length
-   * 推断任何一态。不传则空表体照旧只显表头。
+   * 推断任何一态。未指定提示且没有搜索词时保留空表头。
    */
   emptyRowsNote?: ReactNode;
+  onClearFilters?: () => void;
   /** 不传则不渲染分页条（如队列页一次拉全量）。按 `mode` 分页码形与游标形；不写 `mode` 即页码形，与今天同。 */
   pagination?: ListPaginationProps | ListCursorPaginationProps;
   /**
@@ -370,6 +372,7 @@ export function ListPageTemplate<Row>({
   inspector,
   onRowOpen,
   emptyRowsNote,
+  onClearFilters,
   pagination,
   viewState,
   stateOverride,
@@ -616,9 +619,14 @@ export function ListPageTemplate<Row>({
           {/* 主表放进 surface 层容器（外圈留白 + 边框 + 圆角 + sidebar 一档底色）。容器吃满剩余高度与宽度：行少时表面照样铺到
               页底，页面上不留一块没有归属的空地；滚动发生在容器内，表头吸顶对着容器的滚动口。翻页条留在容器外的页底，
               它的位置不随行数变。 */}
-          <div className="flex min-h-0 flex-1 flex-col p-2">
-            <div className="min-h-0 flex-1 overflow-auto rounded-md border border-idpxyz-border bg-idpxyz-sidebar">
-              <Table stickyHeader>
+          {rows.length === 0 && (emptyRowsNote != null || search?.value) ? (
+            <div className="min-h-0 flex-1 overflow-auto">
+              <NoResults message={emptyRowsNote ?? '没有匹配的记录'} search={search} onClear={onClearFilters} />
+            </div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col p-2">
+              <div className="min-h-0 flex-1 overflow-auto rounded-md border border-idpxyz-border bg-idpxyz-sidebar">
+                <Table stickyHeader>
                   <TableHeader>
                     <TableRow>
                       {selection && (
@@ -642,18 +650,6 @@ export function ListPageTemplate<Row>({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {rows.length === 0 && emptyRowsNote !== undefined ? (
-                      // 这一行不是数据行：不给悬停底色，纵向收紧到一行说明的高度——容器已经吃满剩余高度，空表体不该再用一整格
-                      // 数据行的留白把「筛没了」这句话顶开。
-                      <TableRow className="hover:bg-transparent">
-                        <TableCell
-                          colSpan={columns.length + (selection ? 1 : 0)}
-                          className="py-1.5 text-center text-idpxyz-textMuted"
-                        >
-                          {emptyRowsNote}
-                        </TableCell>
-                      </TableRow>
-                    ) : null}
                     {rows.map((row) => {
                       const key = rowKey(row);
                       // 检查器正显示的行带一层底色与 data-inspected：多选的勾说的是「圈进批量动作」，这一层说的是
@@ -729,8 +725,9 @@ export function ListPageTemplate<Row>({
                     })}
                   </TableBody>
                 </Table>
+              </div>
             </div>
-          </div>
+          )}
           {pagination && (
             <div className="border-t border-idpxyz-border px-4 py-1.5 shrink-0">
               {pagination.mode === 'cursor' ? (

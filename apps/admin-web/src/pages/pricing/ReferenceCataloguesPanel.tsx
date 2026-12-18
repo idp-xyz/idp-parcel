@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button, Textarea } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { StatusPill } from '../../components/StatusPill';
-import { OperatorRefusalNote } from '../../components/states';
+import { EmptyState, OperatorRefusalNote } from '../../components/states';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
 import type { RegistrationResponseBody } from '../../components/registration';
 import type { ApiResult } from '../catalogue-api';
@@ -82,9 +82,16 @@ export function ReferenceCataloguesPanel({ mayWrite }: { mayWrite: boolean }) {
             <p className="type-body text-idpxyz-danger">这会儿没读到目录。</p>
           )
         ) : answer.body.catalogues.length === 0 ? (
-          <p className="rounded border border-idpxyz-border p-4 type-body text-idpxyz-textMuted">
-            还没有登记任何分区表或偏远档位表。{mayWrite ? '点「登记目录」粘贴承运商的原表。' : ''}
-          </p>
+          <EmptyState
+            compact
+            title="还没有登记分区表或偏远档位表"
+            description="登记并复核承运商的原表后，价卡可以引用这些目录。"
+            action={mayWrite && !draft && (
+              <Button type="button" size="sm" variant="outline" className="type-body" onClick={() => setDraft(emptyCatalogueDraft)}>
+                登记目录
+              </Button>
+            )}
+          />
         ) : (
           <table className="w-full type-body">
             <thead className="text-left text-idpxyz-textMuted">

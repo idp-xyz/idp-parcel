@@ -276,7 +276,7 @@ function rowOf(family: NetworkCatalogFamily, record: NetworkVersionRecord): Row 
   return { ...record, key: `${family}:${identity}@${record.version}` };
 }
 
-function NetworkCatalogTable({ onNewVersion }: { onNewVersion?: (family: NetworkCatalogFamily, values: GuidedFormValues) => void }) {
+function NetworkCatalogTable({ onNewVersion, onRegister }: { onRegister: () => void; onNewVersion?: (family: NetworkCatalogFamily, values: GuidedFormValues) => void }) {
   const [familyId, setFamilyId] = useState<NetworkCatalogFamily>('node');
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = networkCatalogConditions(familyId, { q: useSettledKeyword(keyword) });
@@ -325,7 +325,8 @@ function NetworkCatalogTable({ onNewVersion }: { onNewVersion?: (family: Network
         module: info,
         endpoint: `GET /network-catalog?family=${familyId}`,
         emptyTitle: `还没有登记${familyLabels[familyId]}`,
-        emptyDescription: entryHint(mayWrite, `在「新增或更新」签里登记${familyLabels[familyId]}后，会在这里出现。`),
+        emptyDescription: entryHint(mayWrite, `请选择「${familyLabels[familyId]}」并登记，保存后会显示在这里。`),
+        emptyAction: mayWrite ? { label: '前往新增或更新', onClick: onRegister } : undefined,
         narrowed: catalogueConditionsNarrow(conditions),
       })}
     />
@@ -395,7 +396,7 @@ export function NetworkCatalogPage() {
             {mayWrite ? <TabsTrigger value="register">新增或更新</TabsTrigger> : null}
           </TabsList>
           <TabsContent value="catalog" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <NetworkCatalogTable onNewVersion={mayWrite ? startNewVersion : undefined} />
+            <NetworkCatalogTable onNewVersion={mayWrite ? startNewVersion : undefined} onRegister={() => setTab('register')} />
           </TabsContent>
           {mayWrite ? (
             <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">

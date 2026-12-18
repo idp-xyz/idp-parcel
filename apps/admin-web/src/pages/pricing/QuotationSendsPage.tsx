@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
-import { LoadingState, OperatorRefusalNote, OperatorRefusalState, TechnicalDetails, UnconfiguredState, httpRows } from '../../components/states';
+import { EmptyState, LoadingState, OperatorRefusalNote, OperatorRefusalState, TechnicalDetails, UnconfiguredState, httpRows } from '../../components/states';
 import { moduleInfoById } from '../../navigation';
 import { currentDisplayTimeZone, formatInstant } from '../moment';
 import { useMayWriteRegistry } from '../use-operator-grants';
@@ -85,8 +85,9 @@ export function QuotationSendsPage() {
     URL.revokeObjectURL(url);
   };
 
+  const empty = list?.kind === 'outcome' && list.body.items.length === 0;
   return (
-    <section className="space-y-4 p-5" aria-label={info.title}>
+    <section className="flex h-full flex-col gap-4 overflow-auto p-5" aria-label={info.title}>
       <header>
         <h1 className="type-title font-semibold text-idpxyz-textBright">{info.title}</h1>
         <p className="type-body text-idpxyz-textMuted">{info.summary}</p>
@@ -97,12 +98,18 @@ export function QuotationSendsPage() {
           {message}
         </div>
       ) : null}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className={empty && !selected ? 'min-h-0 flex-1' : 'grid gap-4 lg:grid-cols-2'}>
         {list === null ? (
           <LoadingState label="正在读发出记录" />
+        ) : empty ? (
+          <EmptyState
+            compact={!!selected}
+            title="还没有发出记录"
+            description="从价格表发出报价后，可以在这里下载报价单、记录客户答复。"
+            action={<a className="type-body text-idpxyz-accent hover:underline" href="#/price-card-catalog">查看价格表</a>}
+          />
         ) : list.kind === 'outcome' ? (
           <ul className="divide-y divide-idpxyz-border rounded border border-idpxyz-border">
-            {list.body.items.length === 0 ? <li className="px-3 py-2 type-body text-idpxyz-textMuted">还没有发出记录</li> : null}
             {list.body.items.map((item) => (
               <li key={item.quotationId}>
                 <button type="button" className="w-full px-3 py-2 text-left hover:bg-idpxyz-hover" onClick={() => void open(item.quotationId)}>

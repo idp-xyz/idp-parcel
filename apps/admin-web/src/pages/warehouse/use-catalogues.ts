@@ -9,6 +9,7 @@ import {
   type ZoneRecord,
 } from './api';
 import type { GuidedFormValues, GuidedSelectOption, WarehouseLookupKind } from './guided-forms';
+import type { OwnerAnswer } from './owner-account-empty';
 import { warehouseKindLabel, zoneUsageLabel } from './rows';
 import { cardChargeCodes, currentChargeCodeCatalogue } from '../../vocabulary/charge-code-catalogue';
 import { chargeCodeWithCode } from '../../vocabulary/status';
@@ -20,6 +21,7 @@ export interface WarehouseLookups {
   locations: LocationRecord[];
   packaging: PackagingRecord[];
   owners: CustomerAccountRecord[];
+  ownerAnswer: OwnerAnswer;
   serviceProducts: ServiceProductRecord[];
   loaded: boolean;
   reload: () => void;
@@ -32,6 +34,7 @@ const emptyLookups: Omit<WarehouseLookups, 'reload'> = {
   locations: [],
   packaging: [],
   owners: [],
+  ownerAnswer: null,
   serviceProducts: [],
   loaded: false,
 };
@@ -64,6 +67,7 @@ export function useWarehouseLookups(): WarehouseLookups {
         locationTypes: lt.kind === 'outcome' ? lt.body.locationTypes ?? [] : [],
         locations: loc.kind === 'outcome' ? loc.body.locations ?? [] : [],
         packaging: pkg.kind === 'outcome' ? pkg.body.packagingMaterials ?? [] : [],
+        ownerAnswer: acct,
         owners: acct.kind === 'outcome'
           ? [...(acct.body.accounts ?? [])].sort((a, b) => a.accountId.localeCompare(b.accountId))
           : [],

@@ -388,10 +388,8 @@ function ServiceProductVersionsWorkbench({
           module: info,
           endpoint: 'GET /commercial-service-products',
           emptyTitle: '还没有发布任何服务产品',
-          emptyDescription: `合同、价格与接单规则都要挂在服务产品上。${entryHint(
-            mayWrite,
-            '用页头的「新增产品版本」发布第一个版本。版本发布后，目录里的「未登记」给这一版补形态。',
-          )}`,
+          emptyDescription: `合同、价格和接单规则都需要关联服务产品。发布后可在目录中补充产品形态。${entryHint(mayWrite, '')}`,
+          emptyAction: mayWrite ? { label: '新增首个产品版本', onClick: () => onOpenView('publish') } : undefined,
           narrowed: narrowed || pastFirstPage(pagination),
         })}
       />

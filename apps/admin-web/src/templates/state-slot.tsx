@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Button } from '@idpxyz/ui-primitives';
 import { Skeleton, SkeletonCard, SkeletonEventList, SkeletonTable } from '@idpxyz/ui-patterns';
 import {
   LoadingState,
@@ -14,13 +15,18 @@ import { revealClass, useDelayedReveal } from '../components/use-delayed-reveal'
 
 export type { LoadingShape } from './loading-shape';
 
+export interface EmptyAction {
+  label: string;
+  onClick: () => void;
+}
+
 // 页面状态的判别联合：模板只认 kind，不自己猜「没数据算不算空」——
 // 空态与未配置态的区分是业务判断（闸门未放行 ≠ 暂无数据），必须由调用方给出。
 // 接入那一格分三态（票 operator-channel/07）：未配置、需要登录、没有授予，各自一格，不并进 unconfigured。
 export type TemplateViewState =
   | { kind: 'ready' }
   | { kind: 'loading'; shape?: LoadingShape; cols?: number; rows?: number }
-  | { kind: 'empty'; title?: string; description?: string }
+  | { kind: 'empty'; title?: string; description?: string; action?: EmptyAction }
   | { kind: 'error'; title?: string; description?: string; onRetry?: () => void; technical?: readonly TechnicalRow[] }
   | { kind: 'unconfigured'; title?: string; description?: string; facts?: UnconfiguredFacts }
   | { kind: 'loginRequired'; title?: string; description?: string; facts?: UnconfiguredFacts }
@@ -94,7 +100,15 @@ export function StateSlot({ state, override }: StateSlotProps) {
           {override?.empty ? (
             override.empty()
           ) : (
-            <EmptyState title={state.title} description={state.description} />
+            <EmptyState
+              title={state.title}
+              description={state.description}
+              action={state.action && (
+                <Button type="button" size="sm" variant="outline" className="type-body" onClick={state.action.onClick}>
+                  {state.action.label}
+                </Button>
+              )}
+            />
           )}
         </>
       );

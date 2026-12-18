@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { Button, DateTimePicker } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
+import { ownerAccountState, ownerPlaceholder } from './owner-account-empty';
 import type { TemplateViewState } from '../../templates/state-slot';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { primaryActionClass } from '../../components/primary-action';
@@ -91,6 +92,7 @@ function PreAdviceList() {
     [drawer.lookups.warehouses],
   );
   const refresh = () => {
+    if (owners.length === 0) drawer.lookups.reload();
     retry();
     setRefreshes((count) => count + 1);
   };
@@ -222,21 +224,18 @@ function PreAdviceList() {
     setExpectedUntil('');
   };
   const viewState: TemplateViewState =
-    owner === ''
-      ? drawer.lookups.loaded
-        ? {
-            kind: 'empty',
-            title: '还没有货主客户账户',
-            description: '入库预报按货主归属。先在国际小包那边的「客户」里登记货主的客户账户。',
-          }
-        : { kind: 'loading', shape: 'table' }
+    owner === '' || drawer.lookups.owners.length === 0
+      ? ownerAccountState('入库预报', drawer.lookups.ownerAnswer, drawer.lookups.reload)
       : held
         ? { kind: 'ready' }
         : catalogueViewState(answer, rows.length, refresh, {
             module: info,
             endpoint: 'GET /warehouse-fulfillment-inbound-pre-advices',
             emptyTitle: '这位货主还没有入库预报',
-            emptyDescription: '点右上角「代录入库预报」新建，或等货主经客户接口提交。',
+            emptyDescription: '货主通过接口提交或工作人员代录后，入库预报会显示在这里。',
+            emptyAction: drawer.has('pre-advice-on-behalf')
+              ? { label: '代录首份入库预报', onClick: () => drawer.open('pre-advice-on-behalf', { ownerAccount: owner }) }
+              : undefined,
             narrowed: narrowed || pastFirstPage(pagination),
           });
   const shownPagination = pagination ?? held?.pagination;
@@ -275,7 +274,7 @@ function PreAdviceList() {
                 value={owner}
                 onChange={(event) => setPicked(event.target.value)}
               >
-                {owners.length === 0 ? <option value="">没有货主客户账户</option> : null}
+                {owners.length === 0 ? <option value="">{ownerPlaceholder(drawer.lookups.ownerAnswer)}</option> : null}
                 {owners.map((account) => (
                   <option key={account.accountId} value={account.accountId}>
                     {account.customerPartyName ? `${account.customerPartyName} · ${account.accountId}` : account.accountId}

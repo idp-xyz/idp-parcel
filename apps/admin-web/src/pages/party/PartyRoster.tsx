@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Inbox } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
+import { NoResults } from '../../components/states';
 import { statusToneSurface } from '../../components/status-tone';
 import { revealClass, useDelayedReveal } from '../../components/use-delayed-reveal';
 import { cursorPagerControls } from '../../templates/cursor-pagination';
@@ -131,15 +132,7 @@ export function PartyRoster<Row>({
 
   const list =
     rows.length === 0 ? (
-      <div className="flex flex-col items-center px-4 py-12 text-center text-idpxyz-breadcrumb">
-        <Inbox className="mb-3 h-7 w-7 opacity-50" aria-hidden="true" />
-        <p className="type-value">{noMatchText}</p>
-        {onClearFilters && (
-          <Button variant="ghost" size="sm" className="mt-2 type-body text-idpxyz-breadcrumb" onClick={onClearFilters}>
-            清除筛选
-          </Button>
-        )}
-      </div>
+      <NoResults message={noMatchText} search={search} onClear={onClearFilters} />
     ) : (
       <ul aria-busy={held || undefined} className={`${held ? 'pointer-events-none' : ''} ${busyShown ? 'opacity-50' : ''}`}>
         {rows.map((row) => {
@@ -186,7 +179,7 @@ export function PartyRoster<Row>({
           ) : viewState.kind === 'loading' ? (
             <RosterSkeleton />
           ) : (
-            <div className="px-4 pb-8 pt-10">
+            <div className={viewState.kind === 'empty' ? 'h-full' : 'px-4 pb-8 pt-10'}>
               <StateSlot state={viewState} override={stateOverride} />
             </div>
           )}

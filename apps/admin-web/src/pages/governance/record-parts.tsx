@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Inbox } from 'lucide-react';
+import { EmptyState } from '../../components/states';
 import { formatInstant } from '../catalogue-view';
 
 // 各册共用的摆法：一条登记一段（标题行 + 两列「名称 / 值」），空册一块说明。只有生产权威区间用表——它每行同形、成百上千；
@@ -8,15 +8,7 @@ import { formatInstant } from '../catalogue-view';
 
 /** 空册：一块说明，说清这一册记什么、怎么会有第一条。一行灰字读起来像数据缺件。 */
 export function EmptyRegister({ title, hint }: { title: string; hint: string }) {
-  return (
-    <div className="flex max-w-[1080px] flex-col items-center px-4 py-12 text-center">
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-idpxyz-hover">
-        <Inbox className="h-5 w-5 text-idpxyz-textMuted" aria-hidden />
-      </span>
-      <p className="mt-3 type-body font-bold text-idpxyz-textBright">{title}</p>
-      <p className="mt-1 max-w-md type-caption leading-5 text-idpxyz-textMuted">{hint}</p>
-    </div>
-  );
+  return <EmptyState compact title={title} description={hint} />;
 }
 
 /** 时刻：显到分钟、不折行；悬停给到秒带时区的全文。 */

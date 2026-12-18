@@ -248,7 +248,8 @@ export function ProductChannelMappingWorkbench({
           module: info,
           endpoint: 'GET /commercial-product-channel-mappings',
           emptyTitle: '还没有给任何产品设置渠道',
-          emptyDescription: `产品没有可走的渠道，比价就无从选起。${entryHint(mayWrite, '用页头的「设置产品渠道」登记第一条。')}`,
+          emptyDescription: `为服务产品设置可用渠道后，系统才能在比价时选择渠道。${entryHint(mayWrite, '')}`,
+          emptyAction: mayWrite ? { label: '设置首条产品渠道', onClick: onOpenRegister } : undefined,
           narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
         })}
       />

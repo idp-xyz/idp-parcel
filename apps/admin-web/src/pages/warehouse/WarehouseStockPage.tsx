@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
+import { ownerAccountState, ownerPlaceholder } from './owner-account-empty';
 import type { TemplateViewState } from '../../templates/state-slot';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { statusToneText } from '../../components/status-tone';
@@ -330,7 +331,10 @@ export function WarehouseStockPage() {
     () => new Map(lookups.owners.map((account) => [account.accountId, account.customerPartyName ?? ''])),
     [lookups.owners],
   );
-  const refresh = () => setTick((count) => count + 1);
+  const refresh = () => {
+    if (lookups.owners.length === 0) lookups.reload();
+    setTick((count) => count + 1);
+  };
   const chooseView = (next: string) => {
     setView(next as StockViewKind);
   };
@@ -348,10 +352,8 @@ export function WarehouseStockPage() {
             ? '当前没有冻结或占用'
             : '当前没有库存流水';
   const viewState: TemplateViewState =
-    owner.trim() === ''
-      ? lookups.loaded
-        ? { kind: 'empty', title: '还没有货主客户账户', description: '库存按货主记。先在国际小包那边的「客户」里登记货主的客户账户。' }
-        : { kind: 'loading', shape: 'table' }
+    owner.trim() === '' || lookups.owners.length === 0
+      ? ownerAccountState('库存', lookups.ownerAnswer, lookups.reload)
       : answer === null
         ? { kind: 'loading', shape: 'table' }
         : catalogueViewState(answer, rowCount, refresh, {
@@ -479,7 +481,7 @@ function StockFrame<Row>({
                 if (event.target.value) frame.setOwner(event.target.value);
               }}
             >
-              {frame.lookups.owners.length === 0 ? <option value="">没有货主客户账户</option> : null}
+              {frame.lookups.owners.length === 0 ? <option value="">{ownerPlaceholder(frame.lookups.ownerAnswer)}</option> : null}
               {frame.lookups.owners.map((account) => (
                 <option key={account.accountId} value={account.accountId}>
                   {account.customerPartyName ? `${account.customerPartyName} · ${account.accountId}` : account.accountId}
@@ -508,6 +510,7 @@ function StockFrame<Row>({
       onSelect={frame.setOpenKey}
       rowAlign="baseline"
       noMatchText={noMatch}
+      onClearFilters={frame.state ? () => frame.setState('') : undefined}
       renderDetail={renderDetail}
       viewState={frame.viewState}
       listFooter={frame.pager ? <WmsPagerBar {...frame.pager} /> : undefined}

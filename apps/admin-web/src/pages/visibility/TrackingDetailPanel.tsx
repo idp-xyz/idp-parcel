@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { EmptyState } from '../../components/states';
 import { Button } from '@idpxyz/ui-primitives';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails, type TechnicalRow } from '../../components/TechnicalDetails';
@@ -65,7 +66,7 @@ export function TrackingDetailPanel({ row, onClose }: { row: TrackingRow; onClos
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <h3 className="type-body font-medium text-idpxyz-breadcrumb">各段最后一步</h3>
         {row.latestBySource.length === 0 ? (
-          <p className="mt-2 type-body text-idpxyz-breadcrumb">还没有任何动态。</p>
+          <EmptyState compact title="还没有任何动态" />
         ) : (
           <ol className="mt-2 space-y-2">
             {row.latestBySource.map((entry) => (

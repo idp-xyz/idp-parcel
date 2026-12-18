@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, RefreshCw, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
+import { NoResults } from '../components/states';
 import { useToast } from '@idpxyz/ui-theme-runtime';
 import { useSplitResize, useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { pageTitleById } from '../navigation';
@@ -374,15 +375,7 @@ export function WorkbenchPageTemplate<Row>({
 
   const table =
     rows.length === 0 ? (
-      <div className="flex flex-col items-center justify-center py-16 text-idpxyz-breadcrumb">
-        <Inbox className="mb-3 h-8 w-8 opacity-50" aria-hidden="true" />
-        <p className="type-value">{noMatchText}</p>
-        {onClearFilters && (
-          <Button variant="ghost" size="sm" className="mt-2 type-body text-idpxyz-breadcrumb" onClick={onClearFilters}>
-            清除筛选
-          </Button>
-        )}
-      </div>
+      <NoResults message={noMatchText} search={search} onClear={onClearFilters} />
     ) : (
       <table className="w-full type-body">
         <thead className="sticky top-0 z-10 bg-idpxyz-panelBg">

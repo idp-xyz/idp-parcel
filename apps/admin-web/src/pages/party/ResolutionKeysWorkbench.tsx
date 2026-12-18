@@ -202,7 +202,8 @@ export function ResolutionKeysWorkbench({ onRegister }: { onRegister: (accountId
         module: info,
         endpoint: 'GET /commercial-resolution-keys',
         emptyTitle: '还没有给任何客户账户登记接单依据',
-        emptyDescription: `没登的账户，委托提交后接不下来。${entryHint(mayWrite, '用页头的「登记接单依据」登第一个。')}`,
+        emptyDescription: `登记接单依据后，系统才能受理该客户账户的委托。${entryHint(mayWrite, '')}`,
+        emptyAction: mayWrite ? { label: '登记首条接单依据', onClick: () => onRegister() } : undefined,
         narrowed: needle !== '',
       })}
     />

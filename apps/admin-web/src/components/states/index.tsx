@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, RotateCw } from 'lucide-react';
-import { TrulyEmptyState } from '@idpxyz/ui-primitives';
 import { TechnicalDetails, type TechnicalRow } from '../TechnicalDetails';
 import { revealClass, useDelayedReveal } from '../use-delayed-reveal';
 
+export { EmptyState, NoResults, type EmptyStateProps } from './empty-state';
 export { SectionError, type SectionErrorProps } from './section-error';
 export { TechnicalDetails, httpRows, type TechnicalRow } from '../TechnicalDetails';
 export {
@@ -40,30 +40,6 @@ export function LoadingState({ label }: { label?: string }) {
         <div className="h-4 w-2/3 rounded bg-idpxyz-hover" />
       </div>
       {label ? <p className="mt-4 type-body text-idpxyz-textMuted">{label}</p> : null}
-    </div>
-  );
-}
-
-export interface EmptyStateProps {
-  title?: string;
-  description?: string;
-  /** 「下一步动作」位：空态不该是死胡同，能给动作就给。 */
-  action?: ReactNode;
-}
-
-/**
- * 空态：答案已形成且为「没有记录」。与「未接线/未配置」是两种不同的真话，不得混用。
- *
- * 形取 ui-primitives 的 TrulyEmptyState（票 admin-web-ux-alignment/06 第 3 条），字归本仓：标题与说明**总是**传过去，原语自己的
- * 英文缺省句（无 title / description 时才出）到不了页面。`action` 不映到它的 `onCreate`——那颗按钮的字「Create First Record」写死在
- * 原语里，映过去就是把英文按钮放到页面上；本仓的动作位仍收 ReactNode，摆在卡片下方。筛空那一行（FilteredEmptyState）不在这里，
- * 票面裁决 2：它的文案不可定制、不换。
- */
-export function EmptyState({ title, description, action }: EmptyStateProps) {
-  return (
-    <div className="flex w-full flex-col items-center">
-      <TrulyEmptyState title={title ?? '暂无记录'} description={description ?? '当前条件下没有可显示的内容。'} />
-      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
   );
 }

@@ -2,7 +2,8 @@ import { useOperatorNames } from '../operator-access/use-operator-names';
 import { registrationLine } from './registrant';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, FileText, Landmark, MapPin, Receipt, Truck } from 'lucide-react';
+import { PanelCardEmpty } from './BusinessPartyPanelParts';
+import { ChevronRight, Landmark, MapPin, Receipt, Truck } from 'lucide-react';
 import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { RegistrationAnswerNote } from '../../components/registration';
@@ -118,22 +119,13 @@ export const ourCompanyProfileNoteParts = {
  */
 function ProfileEmptyState({ title, lines, onUpdate }: { title: string; lines: readonly string[]; onUpdate?: () => void }) {
   return (
-    <div className="mt-3 flex items-start gap-3 rounded-md border border-dashed border-idpxyz-border px-4 py-4">
-      <FileText className="mt-0.5 h-5 w-5 shrink-0 text-idpxyz-breadcrumb" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
-        <p className="type-value font-medium text-idpxyz-text">{title}</p>
-        {lines.map((line) => (
-          <p key={line} className="mt-1 type-body leading-5 text-idpxyz-breadcrumb">
-            {line}
-          </p>
-        ))}
-        {onUpdate ? (
-          <Button size="sm" variant="outline" className="mt-3 type-body" onClick={onUpdate}>
-            更新资料
-          </Button>
-        ) : null}
-      </div>
-    </div>
+    <PanelCardEmpty title={title} lines={lines}>
+      {onUpdate ? (
+        <Button size="sm" variant="outline" className="type-body" onClick={onUpdate}>
+          更新资料
+        </Button>
+      ) : null}
+    </PanelCardEmpty>
   );
 }
 

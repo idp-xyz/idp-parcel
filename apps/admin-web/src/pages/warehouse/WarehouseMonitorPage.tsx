@@ -239,7 +239,7 @@ export function WarehouseMonitorPage() {
   // 换对象的这一帧，上一份列表还在 state 里。路径先跟当前对象走，等这一份读到再带上它的说明。
   const aligned = stack.length > 0 || view.title === node.label;
   const crumb = stack.length > 0 ? [...stack.map((item) => item.title), view.title].join(' / ') : node.label;
-  const subtitle = aligned && !needsOwner && view.note !== '' ? `${crumb}。${view.note}` : crumb;
+  const subtitle = aligned && !needsOwner && view.lines.length > 0 && view.note !== '' ? `${crumb}。${view.note}` : crumb;
   const narrowed = warehouse !== '' || owner !== '' || effectiveStatus !== '';
   const clearFilters = () => {
     setWarehouse('');
@@ -249,13 +249,17 @@ export function WarehouseMonitorPage() {
     setSheetPage(1);
   };
   const readFailed = aligned && view.note.endsWith('没读成。');
+  const firstPage = sheetPage === 1 && !monitorCursorCanPrevious(cursor);
+  const emptyBook = stack.length === 0 && firstPage && !narrowed && view.lines.length === 0 && !view.next;
   const viewState: TemplateViewState = needsOwner
     ? { kind: 'empty', title: '先选货主', description: '这个对象按货主取数。先选一位货主，再看。' }
     : !aligned || (loading && view.lines.length === 0)
       ? { kind: 'loading', shape: 'table' }
       : readFailed
         ? { kind: 'error', description: view.note, onRetry: () => setNonce((current) => current + 1) }
-        : { kind: 'ready' };
+        : emptyBook
+          ? { kind: 'empty', title: `还没有${node.label}记录`, description: '仓库产生相关业务记录后，会显示在这里。' }
+          : { kind: 'ready' };
   const showPager = stack.length === 0 && viewState.kind === 'ready';
 
   return (
@@ -332,8 +336,8 @@ export function WarehouseMonitorPage() {
       selectedKey={needsOwner ? null : openKey}
       onSelect={setOpenKey}
       rowAlign="baseline"
-      noMatchText={view.note || '这一页没有。'}
-      onClearFilters={narrowed ? clearFilters : undefined}
+      noMatchText={stack.length > 0 ? view.note : firstPage ? '当前筛选条件下没有匹配的记录' : '本页没有匹配的记录，可以返回上一页。'}
+      onClearFilters={stack.length === 0 && narrowed ? clearFilters : undefined}
       renderDetail={(key) => (
         <MonitorDetail
           documentNode={stack.length === 0 ? node.id : ''}

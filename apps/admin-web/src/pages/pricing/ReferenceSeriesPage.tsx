@@ -191,10 +191,12 @@ function ReferenceSeriesTable({
   reloadToken,
   requestReload,
   mayWrite,
+  onRegister,
 }: {
   reloadToken: number;
   requestReload: () => void;
   mayWrite: boolean;
+  onRegister: () => void;
 }) {
   const mayReview = useApprovalEntry('/pricing-reference-series-reviews');
   const [keyword, setKeyword] = useAddressKeyword();
@@ -247,8 +249,9 @@ function ReferenceSeriesTable({
           module: info,
           endpoint: 'GET /pricing-reference-series',
           emptyTitle: '还没有登记任何汇率或燃油费率',
+          emptyAction: mayWrite ? { label: '登记第一条数值', onClick: onRegister } : undefined,
           emptyDescription: mayWrite
-            ? '在「登记数值」签里登记第一条；价格表里用到汇率或燃油费率的费用项要等它登记、复核通过后才算得出来。'
+            ? '登记并复核通过后，价格表才能使用相应的汇率或燃油费率计算费用。'
             : '请有登记权限的同事登记；价格表里用到汇率或燃油费率的费用项要等它登记、复核通过后才算得出来。',
           narrowed: catalogueConditionsNarrow(conditions),
         })}
@@ -301,7 +304,12 @@ export function ReferenceSeriesPage() {
           value="catalog"
           className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
         >
-          <ReferenceSeriesTable reloadToken={reloadToken} requestReload={requestReload} mayWrite={mayWrite} />
+          <ReferenceSeriesTable
+            reloadToken={reloadToken}
+            requestReload={requestReload}
+            mayWrite={mayWrite}
+            onRegister={() => setTab('form')}
+          />
         </TabsContent>
         {mayWrite ? (
           <TabsContent

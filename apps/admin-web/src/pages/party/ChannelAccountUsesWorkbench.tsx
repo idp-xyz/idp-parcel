@@ -310,7 +310,8 @@ export function ChannelAccountUsesWorkbench({ mayWrite, onOpenRegister }: { mayW
           module: info,
           endpoint: 'GET /commercial-channel-account-uses',
           emptyTitle: '还没有登记任何账号使用授权',
-          emptyDescription: `每个渠道都要说明用谁的账号走，比价时才会把它算进去。${entryHint(mayWrite, `用页头的「${registrationTitles['channel-account-use']}」登记第一笔。`)}`,
+          emptyDescription: `指定渠道使用的账号后，系统才会在比价时考虑这个渠道。${entryHint(mayWrite, '')}`,
+          emptyAction: mayWrite ? { label: '登记首笔账号授权', onClick: onOpenRegister } : undefined,
           narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
         })}
       />

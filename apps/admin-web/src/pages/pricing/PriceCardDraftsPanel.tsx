@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@idpxyz/ui-primitives';
+import { NoResults } from '../../components/states';
 import { ReloginButton } from '../../auth/ReloginButton';
 import { moduleInfoById } from '../../navigation';
 import { useRetryWhenChanged } from '../../query/answers';
@@ -179,7 +180,7 @@ export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: nu
           </div>
           {viewState.kind === 'ready' ? (
             rows.length === 0 ? (
-              <p className="type-body leading-4 text-idpxyz-textMuted">当前状态下没有草稿。</p>
+              <NoResults compact message="当前状态下没有草稿。" onClear={status ? () => setStatus(null) : undefined} />
             ) : (
             <table className="w-full text-left type-body leading-4">
               <thead className="text-idpxyz-textMuted">

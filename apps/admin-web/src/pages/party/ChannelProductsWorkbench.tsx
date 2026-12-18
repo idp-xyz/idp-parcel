@@ -287,7 +287,8 @@ export function ChannelProductsWorkbench({
           module: info,
           endpoint: 'GET /commercial-channel-products',
           emptyTitle: '还没有登记任何渠道产品',
-          emptyDescription: `没有渠道产品，产品渠道设置与账号授权都无从指起。${entryHint(mayWrite, `用页头的「${registrationTitles['channel-product']}」登记第一个。`)}`,
+          emptyDescription: `登记渠道产品后，可以为服务产品设置渠道、授权使用账号。${entryHint(mayWrite, '')}`,
+          emptyAction: mayWrite ? { label: '登记首个渠道产品', onClick: onOpenRegister } : undefined,
           narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
         })}
       />

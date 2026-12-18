@@ -72,6 +72,30 @@ test('带检索或筛选条件答出零行仍是 ready，不带条件的零行�
   deepEqual(catalogueViewState(answer, 3, () => {}, options), { kind: 'ready' });
 });
 
+test('首次登记入口只随确认为空的目录出现，筛选无结果、未获授权和读取中均不展示', () => {
+  const action = { label: '新增客户账户', onClick: () => {} };
+  const options = {
+    module: moduleInfo,
+    endpoint: 'GET /commercial-customer-accounts',
+    emptyTitle: '暂无客户账户',
+    emptyDescription: '登记后可以签订合同。',
+    emptyAction: action,
+  };
+  const answer = { kind: 'outcome' as const, status: 200, body: {} };
+  const retry = () => {};
+  const empty = catalogueViewState(answer, 0, retry, options);
+  ok(empty.kind === 'empty');
+  deepEqual(empty, { kind: 'empty', title: options.emptyTitle, description: options.emptyDescription, action });
+  for (const state of [
+    catalogueViewState(null, 0, retry, options),
+    catalogueViewState({ kind: 'notGranted' }, 0, retry, options),
+    catalogueViewState(answer, 0, retry, { ...options, narrowed: true }),
+    catalogueViewState(answer, 1, retry, options),
+  ]) {
+    equal('action' in state, false);
+  }
+});
+
 // 票 operator-channel/07：接入那一格拆三态之后，目录页的需要登录与没有授予各成一态，不并进未配置、不当错误重试、
 // 也不当「目录为空」。续办句在状态件里（与哪一册无关），这里只交找谁与依据。
 // Covers: 两格各成同名的一态，事实只带主责上下文与场景出处；未配置照旧是未配置。

@@ -1512,7 +1512,7 @@ export function BusinessPartiesPage() {
       setService('ALL');
     };
     const emptyTitle = '还没有登记任何往来单位';
-    const emptyDescription = `客户、承运商、代理都从这里登记。${entryHint(mayWrite, '用页头的「新增往来单位」登记第一家。')}`;
+    const emptyDescription = `客户、承运商和代理都在这里登记。${entryHint(mayWrite, '')}`;
     refresh = cursorPageRefresh;
     body = (
       <CatalogueCursorScope key="identities" conditions={conditions} load={listBusinessParties}>

@@ -287,7 +287,8 @@ function SupplierAgreementWorkbench({
           module: info,
           endpoint: 'GET /commercial-supplier-agreements',
           emptyTitle: '还没有签订任何供应商协议',
-          emptyDescription: `找承运商、代理走货要先有协议。${entryHint(mayWrite, '用页头的「签订协议」签第一份。')}`,
+          emptyDescription: `委托承运商或代理走货前，需要先签订协议。${entryHint(mayWrite, '')}`,
+          emptyAction: mayWrite ? { label: '签订首份供应商协议', onClick: onOpenPublish } : undefined,
           narrowed: narrowed || pastFirstPage(pagination),
         })}
       />

@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, toggleWorkbenchSort, type WorkbenchColumn, type WorkbenchSort } from '../../templates';
+import { ownerAccountState, ownerPlaceholder } from './owner-account-empty';
 import type { TemplateViewState } from '../../templates/state-slot';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { primaryActionClass } from '../../components/primary-action';
@@ -74,6 +75,7 @@ function GoodsList() {
   const held = heldCataloguePage(answer, previous, (body) => body.goods.length > 0 && body.goods.every((row) => row.ownerAccount === owner));
   const rows = answer?.kind === 'outcome' ? answer.body.goods : (held?.body.goods ?? noRows);
   const refresh = () => {
+    if (owners.length === 0) drawer.lookups.reload();
     retry();
     setRefreshes((count) => count + 1);
   };
@@ -129,17 +131,18 @@ function GoodsList() {
     setSort(null);
   };
   const viewState: TemplateViewState =
-    owner === ''
-      ? drawer.lookups.loaded
-        ? { kind: 'empty', title: '还没有货主客户账户', description: '商品按货主归属。先在国际小包那边的「客户」里登记货主的客户账户。' }
-        : { kind: 'loading', shape: 'table' }
+    owner === '' || drawer.lookups.owners.length === 0
+      ? ownerAccountState('商品', drawer.lookups.ownerAnswer, drawer.lookups.reload)
       : held
         ? { kind: 'ready' }
         : catalogueViewState(answer, rows.length, refresh, {
             module: info,
             endpoint: 'GET /warehouse-fulfillment-goods',
             emptyTitle: '该货主还没有商品档案',
-            emptyDescription: '点右上角「代录新商品」为该货主建立首个商品修订。',
+            emptyDescription: '货主提交或工作人员代录商品后，商品档案会显示在这里。',
+            emptyAction: drawer.has('goods-on-behalf')
+              ? { label: '代录首个商品', onClick: () => drawer.open('goods-on-behalf', { ownerAccount: owner }) }
+              : undefined,
             narrowed,
           });
   const shownPagination = owner === '' ? undefined : (pagination ?? held?.pagination);
@@ -173,7 +176,7 @@ function GoodsList() {
                   setOpenKey(null);
                 }}
               >
-                {owners.length === 0 ? <option value="">没有货主客户账户</option> : null}
+                {owners.length === 0 ? <option value="">{ownerPlaceholder(drawer.lookups.ownerAnswer)}</option> : null}
                 {owners.map((account) => (
                   <option key={account.accountId} value={account.accountId}>
                     {account.customerPartyName ? `${account.customerPartyName} · ${account.accountId}` : account.accountId}

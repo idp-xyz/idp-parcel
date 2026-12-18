@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { useMayMakeDecision } from '../use-operator-grants';
+import { shipmentRecordOnBehalfDecision } from '../operator-grants';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import {
   WorkbenchPageTemplate,
@@ -137,6 +139,7 @@ function viewStateOf(
   rowCount: number,
   retry: () => void,
   narrowed: boolean,
+  mayRecordOnBehalf: boolean,
 ): TemplateViewState {
   if (answer === null) return { kind: 'loading', shape: 'table' };
   switch (answer.kind) {
@@ -145,7 +148,10 @@ function viewStateOf(
         ? {
             kind: 'empty',
             title: '还没有运单',
-            description: '客户下单或在「新建与撤回」录入后，这里就会出现。',
+            description: '客户下单或工作人员代录后，运单会显示在这里。',
+            action: mayRecordOnBehalf
+              ? { label: '前往新建与撤回', onClick: () => { window.location.hash = '#/shipment-request'; } }
+              : undefined,
           }
         : { kind: 'ready' };
     case 'unconfigured':
@@ -192,6 +198,7 @@ function viewStateOf(
 }
 
 export function ShipmentRequestListPage() {
+  const mayRecordOnBehalf = useMayMakeDecision(shipmentRecordOnBehalfDecision);
   // 检索词在地址里（`?q=`）：刷新、收藏打开都是新实例——检索词靠地址活下来。
   const [search, setSearch] = useAddressKeyword();
   const tabReturn = useTabReturn();
@@ -247,7 +254,7 @@ export function ShipmentRequestListPage() {
           <ShipmentRequestDetailPage shipmentRef={row.shipmentRequestId} panel={{ onClose: () => setSelectedKey(null) }} />
         ) : null;
       }}
-      viewState={viewStateOf(answer, rows.length, retry, catalogueConditionsNarrow(conditions))}
+      viewState={viewStateOf(answer, rows.length, retry, catalogueConditionsNarrow(conditions), mayRecordOnBehalf)}
     />
   );
 }

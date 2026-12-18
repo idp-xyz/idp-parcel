@@ -228,8 +228,9 @@ function PriceCardCatalogTable({
         module: info,
         endpoint: 'GET /pricing-price-cards',
         emptyTitle: '还没有价卡',
+        emptyAction: mayWrite ? { label: '新建第一张价卡', onClick: onCreate } : undefined,
         emptyDescription: mayWrite
-          ? '点「新建价卡」逐项填写，或在「导入价卡」签上传 Excel；批准、发布后就会出现在这里。'
+          ? '可以逐项填写，也可以在「导入价卡」上传 Excel。价卡获批并发布后会显示在这里。'
           : '请有价卡维护权限的同事新建或导入价卡；批准、发布后就会出现在这里。',
         narrowed: catalogueConditionsNarrow(conditions),
       })}

@@ -1,5 +1,6 @@
 import { Children, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { EmptyState } from '../../components/states';
 import { Instant } from './detail-primitives';
 import type { PartyRelationshipView } from './party-overview';
 import './business-party-panel.css';
@@ -53,15 +54,12 @@ export function PanelCard({
 /** 卡身里的一句「没有」：居中、弱色，下面可以再跟一两行说明与一个去处。 */
 export function PanelCardEmpty({ title, lines = [], children }: { title: string; lines?: readonly string[]; children?: ReactNode }) {
   return (
-    <div className="px-4 py-6 text-center">
-      <p className="type-value leading-6 text-idpxyz-breadcrumb">{title}</p>
-      {lines.map((line) => (
-        <p key={line} className="type-body leading-5 text-idpxyz-breadcrumb">
-          {line}
-        </p>
-      ))}
-      {Children.toArray(children).length > 0 ? <div className="mt-3 flex flex-wrap justify-center gap-2">{children}</div> : null}
-    </div>
+    <EmptyState
+      compact
+      title={title}
+      description={lines.length ? lines.map((line) => <p key={line}>{line}</p>) : undefined}
+      action={Children.toArray(children).length > 0 ? children : undefined}
+    />
   );
 }
 

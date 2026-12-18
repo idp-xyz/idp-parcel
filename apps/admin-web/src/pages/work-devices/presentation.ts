@@ -26,12 +26,16 @@ export function workDeviceViewState(
   retry: () => void,
   module: ModuleInfo,
   narrowed = false,
+  onManage?: () => void,
 ): TemplateViewState {
   return catalogueViewState(answer, rowCount, retry, {
     module,
     endpoint: 'GET /work-devices',
     emptyTitle: '还没有登记扫描设备',
-    emptyDescription: '网点和场外作业用的扫描设备登记后会出现在这里。新增或停用设备请联系管理员。',
+    emptyDescription: onManage
+      ? '网点、场外和仓库使用的扫描设备登记后会显示在这里。'
+      : '网点和场外作业用的扫描设备登记后会出现在这里。新增或停用设备请联系管理员。',
+    emptyAction: onManage ? { label: '前往登记与停用', onClick: onManage } : undefined,
     narrowed,
   });
 }

@@ -1,3 +1,4 @@
+import { NoResults } from '../../components/states';
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button, Dialog, DialogContent, Input } from '@idpxyz/ui-primitives';
@@ -235,7 +236,13 @@ export function PermissionLedger({ operator, readOnly, now, onRevoke, onConfigur
                 </div>
               );
             })}
-            {!filtered.length && <p className="py-5 text-center text-idpxyz-textMuted">没有符合条件的权限</p>}
+            {!filtered.length && (
+              <NoResults
+                compact
+                message="没有符合条件的权限"
+                onClear={query || group ? () => { setQuery(''); setGroup(''); setIds([]); } : undefined}
+              />
+            )}
           </div>
           {correcting && selected.length > 0 && (
             <CorrectionDialog grants={selected} onClose={() => setCorrecting(false)} onWritten={onWritten} />

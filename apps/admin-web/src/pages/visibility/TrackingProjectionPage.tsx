@@ -221,7 +221,7 @@ function TrackingProjections() {
   const labels = countTrackingByStatus(rows).map((item) => item.label);
   if (status !== 'ALL' && !labels.includes(status)) labels.push(status);
   const toggleStatus = (label: string) => setStatus(status === label ? 'ALL' : label);
-  const statusChips: WorkbenchChip[] | undefined = answered
+  const statusChips: WorkbenchChip[] | undefined = answered && labels.length > 0
     ? [
         { id: 'ALL', label: '全部', active: status === 'ALL', onClick: () => setStatus('ALL') },
         ...labels.map((label) => ({ id: label, label, active: status === label, onClick: () => toggleStatus(label) })),
@@ -236,7 +236,7 @@ function TrackingProjections() {
       refreshing={answer === null}
       search={{ value: search, onChange: setSearch, placeholder: '搜包裹号…' }}
       statusChips={statusChips}
-      extraFilters={answered ? <PageOnlyNote>状态只筛本页</PageOnlyNote> : undefined}
+      extraFilters={statusChips ? <PageOnlyNote>状态只筛本页</PageOnlyNote> : undefined}
       pagination={pagination}
       columns={columns}
       rows={visible}

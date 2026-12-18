@@ -14,7 +14,7 @@ import {
   type PanelRelatedObjectSection,
   type PanelRelatedTarget,
 } from './business-party-panel-content';
-import { PanelBand, RelationshipPeriod, panelLinkClass, panelTextLinkClass } from './BusinessPartyPanelParts';
+import { PanelBand, PanelCardEmpty, RelationshipPeriod, panelLinkClass, panelTextLinkClass } from './BusinessPartyPanelParts';
 import { RefText } from './copy-affordance';
 import { Instant, InstantRange, UnknownPartyName, statusBadge } from './detail-primitives';
 import {
@@ -391,7 +391,7 @@ export function BusinessPartyPanelRelated({
             )}
             {relationshipState.rows.length === 0 && relationshipDraft === null ? (
               relationshipsComplete ? (
-                <p className="px-6 py-6 text-center type-value leading-6 text-idpxyz-breadcrumb">还没有与这家单位的合作关系。</p>
+                <PanelCardEmpty title="还没有与这家单位的合作关系" />
               ) : null
             ) : (
               <>

@@ -91,10 +91,6 @@ const prefetchedRowLimit = 20;
 // 主责上下文与场景出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['group-legal-entities'];
 
-function emptyDescriptionOf(mayWrite: boolean): string {
-  return `签约、开票都要用我们自己公司的名义。${entryHint(mayWrite, '用页头的「新增公司主体」登记第一个。')}`;
-}
-
 /** 「待处理」胶囊的悬停说明：判据在 legal-entity-list.ts 的 legalEntityNeedsAttention，这里只把它说成运营的话。 */
 const attentionFilterTitle = '注册地或注册号缺失，或关联的往来单位查不到';
 
@@ -731,7 +727,8 @@ function LegalEntityListView({
         module: info,
         endpoint: 'GET /commercial-group-legal-entities',
         emptyTitle: '还没有登记任何公司主体',
-        emptyDescription: emptyDescriptionOf(mayWrite),
+        emptyDescription: `登记公司主体后，就可以用这家公司的名义签约、开票和结算。${entryHint(mayWrite, '')}`,
+        emptyAction: mayWrite ? { label: '登记第一家公司', onClick: onOpenRegister } : undefined,
         narrowed: catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
       })}
       />

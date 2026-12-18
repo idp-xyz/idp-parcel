@@ -504,7 +504,8 @@ function CustomerContractsWorkbench({
           module: info,
           endpoint: 'GET /commercial-customer-contracts',
           emptyTitle: '还没有签订任何客户合同',
-          emptyDescription: `客户下单要按合同办。${entryHint(mayWrite, '用页头的「签订合同」签第一份。')}`,
+          emptyDescription: `客户下单时会按合同约定的产品和价格执行。${entryHint(mayWrite, '')}`,
+          emptyAction: mayWrite ? { label: '签订首份客户合同', onClick: () => onOpenView('publish-contract') } : undefined,
           narrowed: narrowed || pastFirstPage(pagination),
         })}
       />
@@ -660,7 +661,8 @@ function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContrac
         module: info,
         endpoint: 'GET /commercial-customer-accounts',
         emptyTitle: '还没有登记任何客户账户',
-        emptyDescription: `客户下单、对账都要先有账户。${entryHint(mayWrite, '用页头的「新增客户账户」登记第一个。')}`,
+        emptyDescription: `客户下单、对账前，需要先登记客户账户。${entryHint(mayWrite, '')}`,
+        emptyAction: mayWrite ? { label: '登记首个客户账户', onClick: () => onOpenView('register') } : undefined,
         narrowed: catalogueConditionsNarrow(conditions),
       })}
     />

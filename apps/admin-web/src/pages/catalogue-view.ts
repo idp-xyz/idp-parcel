@@ -1,7 +1,7 @@
 import { isOperatorRefusal } from '../auth/access-refusal';
 import type { ModuleInfo } from '../navigation';
 import { httpRows } from '../components/states/technical-details';
-import type { TemplateViewState } from '../templates/state-slot';
+import type { EmptyAction, TemplateViewState } from '../templates/state-slot';
 import type { ApiResult } from './catalogue-api';
 
 interface CatalogueViewOptions {
@@ -9,6 +9,8 @@ interface CatalogueViewOptions {
   endpoint: string;
   emptyTitle: string;
   emptyDescription: string;
+  /** 仅在当前操作者能进入相应表单时传入。 */
+  emptyAction?: EmptyAction;
   /**
    * 这一问带没带收窄条件（检索词或筛选维下推到已迁 ADR-0144 的读口，catalogue-query 的 catalogueConditionsNarrow）。带着条件答出
    * 零行说的是「这组条件下没有」，不是册为空：仍报 ready，由页面经模板的 emptyRowsNote 说那一句；不带条件的零行才配空态。
@@ -32,6 +34,7 @@ export function catalogueViewState<Body>(
         kind: 'empty',
         title: options.emptyTitle,
         description: options.emptyDescription,
+        ...(options.emptyAction && { action: options.emptyAction }),
       };
     }
     return { kind: 'ready' };

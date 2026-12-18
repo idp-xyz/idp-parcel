@@ -8,8 +8,9 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Inbox, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
+import { NoResults } from '../../components/states';
 import { useSplitResize } from '@idpxyz/ui-workspace';
 import { loadingRevealDelayMs, revealClass, useDelayedReveal } from '../../components/use-delayed-reveal';
 import { cursorPagerControls } from '../../templates/cursor-pagination';
@@ -295,15 +296,7 @@ export function PartyWorkbench<Row>({
 
   const table =
     rows.length === 0 ? (
-      <div className="flex flex-col items-center justify-center py-16 text-idpxyz-breadcrumb">
-        <Inbox className="mb-3 h-8 w-8 opacity-50" aria-hidden="true" />
-        <p className="type-value">{noMatchText}</p>
-        {onClearFilters && (
-          <Button variant="ghost" size="sm" className="mt-2 type-body text-idpxyz-breadcrumb" onClick={onClearFilters}>
-            清除筛选
-          </Button>
-        )}
-      </div>
+      <NoResults message={noMatchText} search={search} onClear={onClearFilters} />
     ) : (
       <table className="w-full table-fixed type-body" style={tableStyle} aria-busy={held || undefined}>
         {colgroup}
@@ -390,7 +383,7 @@ export function PartyWorkbench<Row>({
               skeleton
             ) : (
               // 说明块落在上三分之一，贴近工具条和视线，不垂直居中：屏幕一高，居中的块会掉到下半屏。
-              <div className="flex justify-center px-6 pb-8 pt-[14vh]">
+              <div className={viewState.kind === 'empty' ? 'h-full' : 'flex justify-center px-6 pb-8 pt-[14vh]'}>
                 <StateSlot state={viewState} override={stateOverride} />
               </div>
             )}

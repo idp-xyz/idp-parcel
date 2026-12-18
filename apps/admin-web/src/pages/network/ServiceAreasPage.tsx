@@ -121,7 +121,7 @@ function AreaDetail({
 }
 
 // 与网络与网点页同一读口(family=service-area),同一种接法:检索词沿地址上的 ?q= 停稳后下推,翻页走游标(ADR-0144)。
-function ServiceAreasTable({ onNewVersion }: { onNewVersion?: (values: GuidedFormValues) => void }) {
+function ServiceAreasTable({ onNewVersion, onRegister }: { onRegister: () => void; onNewVersion?: (values: GuidedFormValues) => void }) {
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = networkCatalogConditions('service-area', { q: useSettledKeyword(keyword) });
   const { answer, pagination, retry } = useCatalogueCursor(conditions, listNetworkCatalog);
@@ -157,7 +157,8 @@ function ServiceAreasTable({ onNewVersion }: { onNewVersion?: (values: GuidedFor
         module: info,
         endpoint: 'GET /network-catalog?family=service-area',
         emptyTitle: '还没有登记服务区域',
-        emptyDescription: entryHint(mayWrite, '在「新增或更新」签里登记服务区域后，会在这里出现；没有服务区域之前，路线规划找不到派送范围。'),
+        emptyDescription: entryHint(mayWrite, `登记服务区域后，路线规划才能确定派送范围。`),
+        emptyAction: mayWrite ? { label: '前往新增或更新', onClick: onRegister } : undefined,
         narrowed: catalogueConditionsNarrow(conditions),
       })}
     />
@@ -205,7 +206,7 @@ export function ServiceAreasPage() {
             {mayWrite ? <TabsTrigger value="register">新增或更新</TabsTrigger> : null}
           </TabsList>
           <TabsContent value="catalog" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-            <ServiceAreasTable onNewVersion={mayWrite ? startNewVersion : undefined} />
+            <ServiceAreasTable onNewVersion={mayWrite ? startNewVersion : undefined} onRegister={() => setTab('register')} />
           </TabsContent>
           {mayWrite ? (
             <TabsContent value="register" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">

@@ -139,10 +139,12 @@ const deviceTargets: readonly GuidedActionTarget[] = [
 
 function DeviceTable({
   mayAdminister,
+  onManage,
   onPrefillDeactivate,
 }: {
   mayAdminister: boolean;
   onPrefillDeactivate: (deviceId: string) => void;
+  onManage: () => void;
 }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<WorkDeviceStatusFilter>('ALL');
@@ -221,6 +223,7 @@ function DeviceTable({
       }
       filterSummary={counts === null ? undefined : `共 ${counts.ALL} 台，在用 ${counts.REGISTERED} 台`}
       emptyRowsNote="当前筛选条件下没有匹配的设备"
+      onClearFilters={status !== 'ALL' ? () => setStatus('ALL') : undefined}
       columns={columns}
       rows={devices}
       rowKey={(row) => row.deviceId}
@@ -232,6 +235,7 @@ function DeviceTable({
         retry,
         info,
         catalogueConditionsNarrow(conditions) || pastFirstPage(pagination),
+        mayAdminister ? onManage : undefined,
       )}
     />
   );
@@ -260,7 +264,7 @@ export function WorkDeviceCataloguePage() {
           {mayAdminister ? <TabsTrigger value="manage">登记与停用</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="list" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
-          <DeviceTable mayAdminister={mayAdminister} onPrefillDeactivate={openDeactivate} />
+          <DeviceTable mayAdminister={mayAdminister} onPrefillDeactivate={openDeactivate} onManage={() => setTab('manage')} />
         </TabsContent>
         {mayAdminister ? (
           <TabsContent value="manage" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
