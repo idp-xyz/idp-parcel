@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	bentoapp "go.idp.xyz/idp-bento-go/application"
@@ -37,7 +38,7 @@ const codeMalformedRequest = "MALFORMED_REQUEST"
 // maxAdministrationPayloadBytes 是一次登记载荷的读取上限：单项不过几百字节，超出的只会是误投的批文或别的东西。
 const maxAdministrationPayloadBytes = 64 << 10
 
-// OperatorAccessAdministrator 是认证件交回的：信封上的租户与调用者主体。主体给撤销口判防锁死（ADR-0363 决定三），别的口不读它。
+// OperatorAccessAdministrator 是认证件交回的：信封上的租户与调用者主体。主体用于防锁死和记录实际经办人。
 type OperatorAccessAdministrator struct {
 	TenantID string
 	Subject  accessidentity.OperatorSubject
@@ -163,6 +164,9 @@ func NewQueryOperatorsEndpoint(
 			return
 		}
 		body := operatorsResponseOf(issuer, result.Rows)
+		for i, row := range result.Rows {
+			body.Operators[i].Self = row.Binding().Subject() == administrator.Subject
+		}
 		body.Page = result.Page(limit)
 		writeJSON(response, http.StatusOK, body)
 	}), nil
@@ -207,16 +211,23 @@ func NewRegisterOperatorGrantEndpoint(
 	return writeEndpoint(authenticator, transactor, func(
 		ctx context.Context, administrator OperatorAccessAdministrator, request *http.Request,
 	) (func(context.Context) (accessidentity.OperatorRegistrationOutcome, error), error) {
-		var payload registrationjson.GrantItem
+		var payload struct {
+			registrationjson.GrantItem
+			BatchID string `json:"batchId"`
+		}
 		if err := decodeClosedDocument(request, &payload); err != nil {
 			return nil, err
 		}
-		grant, err := registrationjson.GrantFrom(administrator.TenantID, payload)
+		payload.BatchID = strings.TrimSpace(payload.BatchID)
+		if len(payload.BatchID) > 128 {
+			return nil, errMalformedPayload
+		}
+		grant, err := registrationjson.GrantFrom(administrator.TenantID, payload.GrantItem)
 		if err != nil {
 			return nil, err
 		}
 		return func(txCtx context.Context) (accessidentity.OperatorRegistrationOutcome, error) {
-			return registrar.RegisterGrant(txCtx, grant)
+			return registrar.RegisterGrant(txCtx, grant.AttributedTo(administrator.Subject, payload.BatchID))
 		}, nil
 	}), nil
 }
@@ -237,11 +248,18 @@ func NewRegisterOperatorGrantRevocationEndpoint(
 	return writeEndpoint(authenticator, transactor, func(
 		ctx context.Context, administrator OperatorAccessAdministrator, request *http.Request,
 	) (func(context.Context) (accessidentity.OperatorRegistrationOutcome, error), error) {
-		var payload registrationjson.RevocationItem
+		var payload struct {
+			registrationjson.RevocationItem
+			BatchID string `json:"batchId"`
+		}
 		if err := decodeClosedDocument(request, &payload); err != nil {
 			return nil, err
 		}
-		revocation, err := registrationjson.RevocationFrom(administrator.TenantID, payload)
+		payload.BatchID = strings.TrimSpace(payload.BatchID)
+		if len(payload.BatchID) > 128 {
+			return nil, errMalformedPayload
+		}
+		revocation, err := registrationjson.RevocationFrom(administrator.TenantID, payload.RevocationItem)
 		if err != nil {
 			return nil, err
 		}
@@ -253,12 +271,12 @@ func NewRegisterOperatorGrantRevocationEndpoint(
 			if found && recorded.LocksOutCallerIfRevoked(administrator.Subject, now()) {
 				return accessidentity.OperatorRevocationWouldLockOutCaller, nil
 			}
-			return registrar.RegisterRevocation(txCtx, revocation)
+			return registrar.RegisterRevocation(txCtx, revocation.AttributedTo(administrator.Subject, payload.BatchID))
 		}, nil
 	}), nil
 }
 
-// writeEndpoint 是三个写口共同的骨架：只收 POST → 认证 → 译载荷（坏形状答 400）→ 在自己的事务里登记 → 按答复定状态码。
+// writeEndpoint 是管理写口共同的骨架：只收 POST → 认证 → 译载荷（坏形状答 400）→ 在自己的事务里登记 → 按答复定状态码。
 // translate 交回要在事务里跑的那一步，译失败即 400：译在事务之外，坏载荷不开事务。
 func writeEndpoint(
 	authenticator OperatorAccessAdministrationAuthenticator,
@@ -332,6 +350,7 @@ type operatorsResponse struct {
 }
 
 type operatorBody struct {
+	Self    bool   `json:"self,omitempty"`
 	Issuer  string `json:"issuer"`
 	Subject string `json:"subject"`
 	// Name 是登过的姓名；没登即缺席。
@@ -344,6 +363,7 @@ type operatorBody struct {
 // operatorGrantBody 的可选格按能力面在场：决定种类只在「运营决定」上，作业范围只在「作业事实登记」上，终点不设即缺席，
 // 没撤销即没有 revocation。缺席而不是 null，管理台按键在不在判。
 type operatorGrantBody struct {
+	Actions           []grantActionBody   `json:"actions,omitempty"`
 	GrantID           string              `json:"grantId"`
 	CapabilityFace    string              `json:"capabilityFace"`
 	DecisionKind      string              `json:"decisionKind,omitempty"`
@@ -367,8 +387,9 @@ type dataVisibilityBody struct {
 }
 
 type revocationBody struct {
-	RevokedAt string `json:"revokedAt"`
-	Basis     string `json:"basis"`
+	RecordedAt string `json:"recordedAt,omitempty"`
+	RevokedAt  string `json:"revokedAt"`
+	Basis      string `json:"basis"`
 }
 
 func operatorsResponseOf(issuer string, rows []accessidentity.OperatorCatalogueRow) operatorsResponse {
@@ -438,6 +459,12 @@ func operatorGrantBodyOf(row accessidentity.RecordedGrantRow) operatorGrantBody 
 	}
 	if revocation, revoked := row.Recorded().Revocation(); revoked {
 		body.Revocation = &revocationBody{RevokedAt: instant(revocation.RevokedAt()), Basis: revocation.Basis()}
+		if at := row.RevocationRecordedAt(); !at.IsZero() {
+			body.Revocation.RecordedAt = instant(at)
+		}
+	}
+	for _, a := range row.Actions() {
+		body.Actions = append(body.Actions, grantActionBody{Kind: a.Kind, Revision: a.Revision, Issuer: a.Issuer, Subject: a.Subject, Name: a.Name, BatchID: a.BatchID, Basis: a.Basis, RecordedAt: instant(a.RecordedAt)})
 	}
 	return body
 }

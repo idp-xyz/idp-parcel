@@ -75,15 +75,15 @@ test('运营决定与作业范围带上细分，不带细分的那两格被丢�
   );
 });
 
-test('数据可见范围带上引用，全部与名为 ALL 的账户各有编号，裸面被丢掉', () => {
+test('全部范围通过显式选项授权，指定项保留原标识，裸面被丢掉', () => {
   const plan = planGrantChecklist(
     {
       faces: ['DATA_VISIBILITY'],
       decisionKinds: [],
       workScopes: [],
+      allVisibilityKinds: ['CUSTOMER_ACCOUNT'],
       visibilities: [
-        { kind: 'CUSTOMER_ACCOUNT', reference: '*' },
-        { kind: 'CUSTOMER_ACCOUNT', reference: 'ALL' },
+        { kind: 'WAREHOUSE', reference: 'ALL' },
         { kind: 'WAREHOUSE', reference: 'IDP-WH-PVG' },
       ],
     },

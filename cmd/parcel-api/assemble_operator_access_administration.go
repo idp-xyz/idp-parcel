@@ -97,6 +97,17 @@ func buildOperatorGrantRegistration(minter *accessidentity.OperatorMinter, trans
 	return identityhttp.NewRegisterOperatorGrantEndpoint(authenticator, transactor, registrar)
 }
 
+func buildOperatorGrantCorrection(minter *accessidentity.OperatorMinter, transactor bentoapp.Transactor, book accessidentity.GrantBasisCorrector) (http.Handler, error) {
+	if minter == nil {
+		return nil, errors.New("operator grant correction needs a minter")
+	}
+	authenticator, err := identityhttp.NewOperatorAccessAdministrationAuthenticator(minter)
+	if err != nil {
+		return nil, err
+	}
+	return identityhttp.NewCorrectOperatorGrantEndpoint(authenticator, transactor, book)
+}
+
 // buildOperatorGrantRevocation 的 catalogue 给写入前的防锁死判断取那笔授予（ADR-0363 决定三）；「此刻」取进程时钟。
 func buildOperatorGrantRevocation(
 	minter *accessidentity.OperatorMinter,

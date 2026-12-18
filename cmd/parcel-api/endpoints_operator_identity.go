@@ -21,6 +21,7 @@ type operatorIdentityWiring struct {
 	operatorRegistrations      http.Handler
 	operatorGrantRegistrations http.Handler
 	operatorGrantRevocations   http.Handler
+	operatorGrantCorrections   http.Handler
 	workDeviceRegistrations    http.Handler
 	workDeviceDeactivations    http.Handler
 	// 操作者姓名：登在操作者接入管理面，读在主数据与运营查阅读面。
@@ -41,6 +42,7 @@ func init() {
 			"/operators":                    {method: http.MethodGet, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operator-registrations":       {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operator-grant-registrations": {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
+			"/operator-grant-corrections":   {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/operator-grant-revocations":   {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/work-device-registrations":    {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
 			"/work-device-deactivations":    {method: http.MethodPost, face: operatorAccessAdministrationFace(), ownIntake: true},
@@ -95,6 +97,10 @@ func init() {
 			if err != nil {
 				return operatorIdentityWiring{}, err
 			}
+			grantCorrections, err := buildOperatorGrantCorrection(sources.operatorMinter, sources.db.Transactor(), operatorBooks)
+			if err != nil {
+				return operatorIdentityWiring{}, err
+			}
 			deviceBooks, err := aipg.NewDeviceRegistry(sources.db)
 			if err != nil {
 				return operatorIdentityWiring{}, err
@@ -130,7 +136,8 @@ func init() {
 				admissionCoverage: admissionCoverage,
 				operators:         operators, operatorRegistrations: operatorRegistrations,
 				operatorGrantRegistrations: operatorGrantRegistrations, operatorGrantRevocations: operatorGrantRevocations,
-				workDeviceRegistrations: workDeviceRegistrations, workDeviceDeactivations: workDeviceDeactivations,
+				operatorGrantCorrections: grantCorrections,
+				workDeviceRegistrations:  workDeviceRegistrations, workDeviceDeactivations: workDeviceDeactivations,
 			}, nil
 		},
 		mount: func(_ endpointChannels, wiring operatorIdentityWiring) []httpapi.BusinessEndpoint {
@@ -153,6 +160,7 @@ func init() {
 				{Pattern: "/operators", Handler: identityhttp.OperatorsHandler(wiring.operators)},
 				{Pattern: "/operator-registrations", Handler: identityhttp.OperatorRegistrationsHandler(wiring.operatorRegistrations)},
 				{Pattern: "/operator-grant-registrations", Handler: identityhttp.OperatorGrantRegistrationsHandler(wiring.operatorGrantRegistrations)},
+				{Pattern: "/operator-grant-corrections", Handler: identityhttp.OperatorGrantCorrectionsHandler(wiring.operatorGrantCorrections)},
 				{Pattern: "/operator-grant-revocations", Handler: identityhttp.OperatorGrantRevocationsHandler(wiring.operatorGrantRevocations)},
 				{Pattern: "/work-device-registrations", Handler: identityhttp.WorkDeviceRegistrationsHandler(wiring.workDeviceRegistrations)},
 				{Pattern: "/work-device-deactivations", Handler: identityhttp.WorkDeviceDeactivationsHandler(wiring.workDeviceDeactivations)},

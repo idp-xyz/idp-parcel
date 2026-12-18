@@ -24,7 +24,8 @@ func TestOperatorAccessAdministrationAnswersFromTheOperatorChannel(t *testing.T)
 	for path, constant := range map[string]string{
 		"/operators": identityhttp.OperatorsPath, "/operator-registrations": identityhttp.OperatorRegistrationsPath,
 		"/operator-grant-registrations": identityhttp.OperatorGrantRegistrationsPath, "/operator-grant-revocations": identityhttp.OperatorGrantRevocationsPath,
-		"/work-device-registrations": identityhttp.WorkDeviceRegistrationsPath, "/work-device-deactivations": identityhttp.WorkDeviceDeactivationsPath,
+		"/operator-grant-corrections": identityhttp.OperatorGrantCorrectionsPath,
+		"/work-device-registrations":  identityhttp.WorkDeviceRegistrationsPath, "/work-device-deactivations": identityhttp.WorkDeviceDeactivationsPath,
 		"/operator-names": identityhttp.OperatorNamesPath, "/operator-name-list": identityhttp.OperatorNameListPath,
 		"/work-scope-names": identityhttp.WorkScopeNamesPath, "/work-scope-name-list": identityhttp.WorkScopeNameListPath,
 	} {

@@ -2,77 +2,22 @@ import { useState, type ReactNode, type SyntheticEvent } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
-import { statusToneText } from '../../components/status-tone';
-import { selectClass } from '../party/PublicationFormFields';
 import { currentDisplayTimeZone, wallTimeToRfc3339 } from '../moment';
-import type { OperatorListResponseBody, OperatorRecord } from './api';
-import { grantBasis, heldGrantLines, planGrantChecklist } from './grant-checklist';
-import { decisionBundles, unbundledDecisionKinds } from './operator-brief';
+import type { OperatorGrantRecord, OperatorRecord } from './api';
+import { grantBasis, heldGrantLines, planGrantChecklist, type GrantDraft } from './grant-checklist';
 import { GrantReasonFields } from './grant-reason-fields';
-import { dataVisibilityKindLabels, decisionKindLabel, faceLabel, shortSubject, workScopeKindLabels } from './presentation';
-import { useGrantBatch } from './use-grant-batch';
-
-const basicPermissions = [
-  { face: 'MASTER_DATA_AND_OPERATIONS_READ', note: '查看权限范围内的业务数据' },
-  { face: 'REGISTRY_CONFIGURATION_WRITE', note: '维护和发布客户、产品、价格、线路等配置' },
-  { face: 'OPERATOR_ACCESS_ADMINISTRATION', note: '新增操作者，授予或撤销权限' },
-];
+import { grantStandingAt, shortSubject } from './presentation';
+import { permissionChanges, useGrantBatch } from './use-grant-batch';
+import { FailedChanges, PermissionWarnings, period, useGrantClock } from './permission-common';
+import { PermissionPicker } from './permission-picker';
+import { PermissionShortcuts } from './permission-sources';
+import {
+  category, emptySelection, grantWarnings, mergeSelection, needsPreview, permissionName, readFace, revokeBlock,
+  type Selection, type Vocabulary,
+} from './permission-model';
 
 const heading = 'type-body font-semibold text-idpxyz-textBright';
 const grid = 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3';
-const owned = <span className={`type-caption ${statusToneText.success}`}>已拥有</span>;
-
-function toggle(items: string[], value: string) {
-  return items.includes(value) ? items.filter((item) => item !== value) : [...items, value];
-}
-
-type Scope = { kind: string; reference: string };
-
-function ScopeRows({ rows, kinds, onChange, visibility = false }: {
-  rows: Scope[];
-  kinds: string[];
-  onChange: (rows: Scope[]) => void;
-  visibility?: boolean;
-}) {
-  const labels = visibility ? dataVisibilityKindLabels : workScopeKindLabels;
-  const replace = (index: number, value: Scope) => onChange(rows.map((row, at) => at === index ? value : row));
-  return (
-    <>
-      {rows.map((row, index) => (
-        <div key={index} className="grid grid-cols-[1fr_1.5fr_auto] items-center gap-2">
-          <select
-            aria-label={visibility ? '数据类型' : '作业类型'}
-            className={`${selectClass} !h-7 !py-0`}
-            value={row.kind}
-            onChange={(event) => replace(index, { ...row, kind: event.target.value })}
-          >
-            {kinds.map((kind) => <option key={kind} value={kind}>{labels[kind] ?? kind}</option>)}
-          </select>
-          <Input
-            aria-label={visibility ? '客户或仓库标识' : '作业范围标识'}
-            value={row.reference}
-            onChange={(event) => replace(index, { ...row, reference: event.target.value })}
-            placeholder={visibility ? '客户或仓库标识' : '仓库、网点或场外标识'}
-            className="min-w-0 type-body"
-          />
-          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(rows.filter((_, at) => at !== index))}>
-            移除
-          </Button>
-        </div>
-      ))}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="self-start type-body"
-        onClick={() => onChange([...rows, { kind: kinds[0], reference: '' }])}
-      >
-        {visibility ? '指定客户或仓库' : '添加作业范围'}
-      </Button>
-    </>
-  );
-}
-
 // 原生日期框只填一部分时，value 也会是空串。用 null 区分未填完整和主动留空，避免误授长期权限。
 function TimeField({ label, value, onChange }: {
   label: string;
@@ -99,237 +44,189 @@ function TimeField({ label, value, onChange }: {
   );
 }
 
+function Preview({ add, remove, kept, timing, revocationBasis, warnings, source }: {
+  add: GrantDraft[];
+  remove: OperatorGrantRecord[];
+  kept: OperatorGrantRecord[];
+  timing: string;
+  revocationBasis: string;
+  warnings: string[];
+  source: string;
+}) {
+  return (
+    <div className="space-y-4 break-all type-body">
+      <div className="space-y-1">
+        <h3 className={heading}>确认权限变更</h3>
+        {source && <p className="text-idpxyz-textMuted">{source}</p>}
+        <p>新增 {add.length} 项 · 撤销 {remove.length} 项 · 保留 {kept.length} 项（含待生效）</p>
+      </div>
+      <PermissionWarnings items={warnings} />
+      {!!add.length && (
+        <div className="space-y-1">
+          <h4 className={heading}>新增 · {timing}</h4>
+          <p>授权原因　{add[0].basis}</p>
+          {add.map((line, i) => <p key={i}>{category(line)} · {permissionName(line)}</p>)}
+        </div>
+      )}
+      {!!remove.length && (
+        <div className="space-y-1">
+          <h4 className="font-semibold text-idpxyz-danger">立即撤销</h4>
+          <p>撤销原因　{revocationBasis}</p>
+          {remove.map((g) => <p key={g.grantId}>{category(g)} · {permissionName(g)}　{period(g)}</p>)}
+        </div>
+      )}
+      {!!kept.length && <details>
+        <summary className="cursor-pointer">保留权限（{kept.length}）</summary>
+        {kept.map((g) => <p key={g.grantId} className="mt-1">{category(g)} · {permissionName(g)}　{period(g)}</p>)}
+      </details>}
+      <p className="type-caption text-idpxyz-textMuted">按清单逐项保存。若部分保存成功，可单独重试未确认项。</p>
+    </div>
+  );
+}
+
 /** 单项和多项授权共用一个面板。只滚动选项，标题和操作栏始终可见。 */
 export function PermissionForm({
-  operator,
-  vocabulary,
-  onWritten,
-  onClose,
-  registration,
+  operator, vocabulary, onWritten, onClose, registration, initialRemovals = [],
 }: {
   operator: OperatorRecord;
-  vocabulary: Pick<OperatorListResponseBody, 'faces' | 'decisionKinds' | 'workScopeKinds' | 'visibilityKinds'>;
+  vocabulary: Vocabulary;
   onWritten?: () => void;
   onClose: () => void;
   registration?: ReactNode;
+  initialRemovals?: OperatorGrantRecord[];
 }) {
   const timeZone = currentDisplayTimeZone();
-  const offered = new Set(vocabulary.decisionKinds);
-  const groups = decisionBundles
-    .map((bundle) => ({ label: bundle.label, kinds: bundle.kinds.filter((kind) => offered.has(kind)) }))
-    .filter((bundle) => bundle.kinds.length > 0);
-  const others = unbundledDecisionKinds(vocabulary.decisionKinds);
-  if (others.length) groups.push({ label: '其他', kinds: others });
-  const visibilityKinds = vocabulary.visibilityKinds ?? [];
-  const [now, setNow] = useState(() => new Date());
-  const held = heldGrantLines(operator.grants, now);
-  const [chosenFaces, setChosenFaces] = useState<string[]>([]);
-  const [chosenDecisions, setChosenDecisions] = useState<string[]>([]);
-  const [scopes, setScopes] = useState<Scope[]>([]);
-  const [allVisibility, setAllVisibility] = useState<string[]>([]);
-  const [visibilities, setVisibilities] = useState<Scope[]>([]);
+  const [selection, change] = useState(emptySelection);
+  const [removing, remove] = useState(initialRemovals);
   const [reason, setReason] = useState({ reason: '', note: '' });
+  const [revokeReason, setRevokeReason] = useState('');
   const [startsAt, setStartsAt] = useState<string | null>('');
   const [endsAt, setEndsAt] = useState<string | null>('');
+  const [bulk, setBulk] = useState(false);
+  const [source, setSource] = useState('');
+  const [preview, setPreview] = useState(false);
   const toInstant = (value: string | null) => value === '' ? undefined : wallTimeToRfc3339(value ?? '', timeZone) ?? '';
-
-  const makePlan = (at: Date) => planGrantChecklist(
-    {
-      faces: chosenFaces,
-      decisionKinds: chosenDecisions,
-      workScopes: scopes,
-      visibilities: [...allVisibility.map((kind) => ({ kind, reference: '*' })), ...visibilities],
-    },
-    {
-      basis: grantBasis(reason),
-      effectiveStartsAt: toInstant(startsAt),
-      effectiveEndsAt: toInstant(endsAt),
-      issuer: operator.issuer,
-      subject: operator.subject,
-    },
-    operator.grants,
-    at,
-  );
-  const plan = makePlan(now);
-  const timing = startsAt === null || endsAt === null
-    ? '请补全时间或清空该字段'
-    : [
-        startsAt ? `${startsAt.replace('T', ' ')} 生效` : '立即生效',
-        endsAt ? `${endsAt.replace('T', ' ')} 到期` : '长期有效',
-      ].join(' · ');
-  const finish = () => {
-    onWritten?.();
-    onClose();
+  const now = useGrantClock(operator.grants, toInstant(endsAt));
+  const held = heldGrantLines(operator.grants, now);
+  const retained = heldGrantLines(operator.grants.filter((g) => !removing.includes(g)), now);
+  const kept = operator.grants.filter((g) => !removing.includes(g) && ['effective', 'pending'].includes(grantStandingAt(g, now)));
+  const makePlan = (at: Date) => {
+    const plan = planGrantChecklist(selection, {
+      basis: grantBasis(reason), effectiveStartsAt: toInstant(startsAt), effectiveEndsAt: toInstant(endsAt),
+      issuer: operator.issuer, subject: operator.subject,
+    }, operator.grants, at, removing);
+    const revokeProblem = removing.map((g) => revokeBlock(g, !!operator.self, at)).find(Boolean) ||
+      (removing.length && !revokeReason.trim() ? '请填写撤销原因。' : '');
+    const granting = !!plan.selectedCount || !!selection.workScopes.length || !!selection.visibilities.length;
+    return { ...plan, problem: ((granting || !removing.length) && plan.problem) || revokeProblem };
   };
-  const { submit, busy, completed, saved, failures } = useGrantBatch(finish);
-  const retry = failures.length > 0;
+  const plan = makePlan(now);
+  const temporary = reason.reason === '临时授权';
+  const timing = startsAt === null || endsAt === null ? '请补全时间或清空该字段' : [
+    startsAt ? `${startsAt.replace('T', ' ')} 生效` : '立即生效',
+    endsAt ? `${endsAt.replace('T', ' ')} 到期` : temporary ? '请填写结束时间' : '长期有效',
+  ].join(' · ');
+  const finish = () => { onWritten?.(); onClose(); };
+  const batch = useGrantBatch(finish);
+  const retry = batch.failures.length > 0;
   const close = retry ? finish : onClose;
+  const warnings = plan.selectedCount + removing.length ? grantWarnings(operator.grants, plan.selected, removing, now) : [];
+  const needsRead = plan.selected.some((g) => g.decisionKind || g.workScope || g.dataVisibility)
+    && vocabulary.faces.includes(readFace) && !held.faces.has(readFace) && !selection.faces.includes(readFace);
+  const review = needsPreview(plan.selected, removing, bulk);
   const save = () => {
+    if (retry) return void batch.retry();
     const at = new Date();
     const current = makePlan(at);
-    // 表单停留期间，选定的结束时间可能已经过去。
-    if (!retry && current.problem) {
-      setNow(at);
+    if (current.problem || current.selectedCount !== plan.selectedCount) {
+      setPreview(false);
       return;
     }
-    void submit(current);
+    if (review && !preview) return setPreview(true);
+    void batch.submit(permissionChanges(current.payloads, removing, revokeReason.trim(), at.toISOString()));
   };
-
-  const toggleBundle = (kinds: string[]) => {
-    const open = kinds.filter((kind) => !held.decisionKinds.has(kind));
-    setChosenDecisions((current) => {
-      const all = open.every((kind) => current.includes(kind));
-      return all ? current.filter((kind) => !open.includes(kind)) : [...new Set([...current, ...open])];
+  const apply = (extra: Selection, from: string) => {
+    const allVisibilityKinds = extra.allVisibilityKinds.filter((kind) =>
+      !held.allVisibilityKinds.has(kind) && !selection.visibilities.some((row) => row.kind === kind));
+    const combined = mergeSelection(selection, {
+      ...extra, allVisibilityKinds,
+      faces: extra.faces.filter((face) => !held.faces.has(face) && vocabulary.faces.includes(face)),
+      decisionKinds: extra.decisionKinds.filter((kind) => !held.decisionKinds.has(kind) && vocabulary.decisionKinds.includes(kind)),
+      visibilities: extra.visibilities.filter(({ kind }) => !retained.allVisibilityKinds.has(kind)),
     });
+    change(combined);
+    setBulk(true);
+    setSource([...new Set([...source.split('、'), from].filter(Boolean))].join('、'));
   };
-
   return (
     <section className="flex min-h-0 flex-1 flex-col bg-idpxyz-bg" aria-label="配置权限">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-idpxyz-border px-5 py-3">
         <h2 className="min-w-0 truncate type-title font-semibold text-idpxyz-textBright">
           配置权限 · {operator.name ?? shortSubject(operator.subject)}
         </h2>
-        <Button aria-label="关闭权限配置" variant="ghost" size="icon" onClick={close} disabled={busy}>
+        <Button aria-label="关闭权限配置" variant="ghost" size="icon" onClick={close} disabled={batch.busy}>
           <X className="h-4 w-4" aria-hidden="true" />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        {retry ? (
-          <div role="alert" className="flex flex-col gap-3 type-body">
-            <h3 className={heading}>已保存 {saved} 项，另有 {failures.length} 项未确认</h3>
-            <ul className="flex flex-col gap-2">
-              {failures.map(({ payload, label, text }) => (
-                <li key={payload.grantId} className="break-words">
-                  {label} · <span className="text-idpxyz-danger">{text}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+      <div key={retry ? 'failed' : preview ? 'preview' : 'edit'} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        {retry ? <FailedChanges batch={batch} /> : preview ? (
+          <Preview add={plan.selected} remove={removing} kept={kept} timing={timing} warnings={warnings}
+            source={source} revocationBasis={revokeReason.trim()} />
         ) : (
-          <fieldset className="flex min-w-0 flex-col gap-5" disabled={busy}>
+          <fieldset className="flex min-w-0 flex-col gap-4" disabled={batch.busy}>
             {registration}
-            <GrantReasonFields value={reason} onChange={setReason} disabled={busy} />
-            <div className="flex flex-col gap-2">
-              <h3 className={heading}>基本权限</h3>
-              {basicPermissions.filter(({ face }) => vocabulary.faces.includes(face)).map(({ face, note }) => (
-                <div key={face} className="flex flex-wrap items-center gap-x-2 type-body">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={held.faces.has(face) || chosenFaces.includes(face)}
-                      disabled={held.faces.has(face)}
-                      onChange={() => setChosenFaces((current) => toggle(current, face))}
-                    />
-                    {faceLabel(face)}
-                  </label>
-                  {held.faces.has(face) && owned}
-                  <span className="type-caption text-idpxyz-textMuted">{note}</span>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-col gap-2">
-              <h3 className={heading}>业务权限</h3>
-              {groups.map((group) => {
-                const heldCount = group.kinds.filter((kind) => held.decisionKinds.has(kind)).length;
-                const selected = group.kinds.filter((kind) => chosenDecisions.includes(kind)).length;
-                const allHeld = heldCount === group.kinds.length;
-                const all = heldCount + selected === group.kinds.length;
-                return (
-                  <details key={group.label} className="group rounded border border-idpxyz-border">
-                    <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 type-body">
-                      <ChevronRight className="h-3.5 w-3.5 text-idpxyz-textMuted group-open:rotate-90" aria-hidden="true" />
-                      <span>{group.label}</span>
-                      <span className="type-caption text-idpxyz-textMuted">{group.kinds.length} 项</span>
-                      {heldCount > 0 && <span className={`type-caption ${statusToneText.success}`}>已拥有 {heldCount} 项</span>}
-                      {selected > 0 && <span className="type-caption text-idpxyz-text">已选 {selected} 项</span>}
-                      <label className="ml-auto flex items-center gap-1.5 type-caption" onClick={(event) => event.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          aria-label={`${group.label}整组`}
-                          checked={all}
-                          ref={(node) => { if (node) node.indeterminate = !all && heldCount + selected > 0; }}
-                          disabled={allHeld}
-                          onChange={() => toggleBundle(group.kinds)}
-                        />
-                        全选
-                      </label>
-                    </summary>
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-3 gap-y-2 border-t border-idpxyz-border p-3">
-                      {group.kinds.map((kind) => (
-                        <label key={kind} className="flex min-w-0 items-start gap-2 type-body">
-                          <input
-                            type="checkbox"
-                            className="mt-1"
-                            checked={held.decisionKinds.has(kind) || chosenDecisions.includes(kind)}
-                            disabled={held.decisionKinds.has(kind)}
-                            onChange={() => setChosenDecisions((current) => toggle(current, kind))}
-                          />
-                          <span>{decisionKindLabel(kind)}</span>
-                          {held.decisionKinds.has(kind) && owned}
-                        </label>
-                      ))}
-                    </div>
-                  </details>
-                );
-              })}
-            </div>
-            {visibilityKinds.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h3 className={heading}>数据可见范围</h3>
-                <div className="flex flex-wrap gap-x-5 gap-y-2">
-                  {visibilityKinds.map((kind) => (
-                    <label key={kind} className="flex items-center gap-2 type-body">
-                      <input
-                        type="checkbox"
-                        checked={held.allVisibilityKinds.has(kind) || allVisibility.includes(kind)}
-                        disabled={held.allVisibilityKinds.has(kind)}
-                        onChange={() => setAllVisibility((current) => toggle(current, kind))}
-                      />
-                      全部{kind === 'CUSTOMER_ACCOUNT' ? '客户' : dataVisibilityKindLabels[kind] ?? kind}
-                      {held.allVisibilityKinds.has(kind) && owned}
-                    </label>
-                  ))}
-                </div>
-                <ScopeRows rows={visibilities} kinds={visibilityKinds} onChange={setVisibilities} visibility />
+            {!!removing.length && <label className="space-y-1 type-body">
+              <span className="text-idpxyz-danger">撤销原因（{removing.length} 项，确认后立即撤销）</span>
+              <Input value={revokeReason} required placeholder="填写撤销原因" onChange={(e) => setRevokeReason(e.target.value)} />
+            </label>}
+            {(!removing.length || !!plan.selectedCount || !!selection.visibilities.length || !!selection.workScopes.length) && (
+              <div className="space-y-2">
+                <GrantReasonFields value={reason} onChange={setReason} disabled={batch.busy} />
+                <details key={String(temporary)} className="group" open={temporary}>
+                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 type-body">
+                    <ChevronRight className="h-3.5 w-3.5 text-idpxyz-textMuted group-open:rotate-90" aria-hidden />
+                    <span className={heading}>高级设置</span>
+                    <span className="type-caption text-idpxyz-textMuted">{timing}</span>
+                  </summary>
+                  <div className={`${grid} mt-3`}>
+                    <TimeField label="生效时间" value={startsAt} onChange={setStartsAt} />
+                    <TimeField label={temporary ? '结束时间（必填）' : '结束时间'} value={endsAt} onChange={setEndsAt} />
+                  </div>
+                  <p className="mt-2 type-caption text-idpxyz-textMuted">按 {timeZone} 填写。生效时间留空即刻生效，{temporary ? '临时授权必须指定结束时间。' : '结束时间留空长期有效。'}</p>
+                </details>
               </div>
             )}
-            {vocabulary.workScopeKinds.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <h3 className={heading}>现场作业</h3>
-                <ScopeRows rows={scopes} kinds={vocabulary.workScopeKinds} onChange={setScopes} />
-              </div>
-            )}
-            <details className="group border-t border-idpxyz-border pt-3">
-              <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 type-body">
-                <ChevronRight className="h-3.5 w-3.5 text-idpxyz-textMuted group-open:rotate-90" aria-hidden="true" />
-                <span className={heading}>高级设置</span>
-                <span className="type-caption text-idpxyz-textMuted">{timing}</span>
-              </summary>
-              <div className={`${grid} mt-3`}>
-                <TimeField label="生效时间" value={startsAt} onChange={setStartsAt} />
-                <TimeField label="结束时间" value={endsAt} onChange={setEndsAt} />
-              </div>
-              <p className="mt-2 type-caption text-idpxyz-textMuted">按 {timeZone} 填写。生效时间留空即刻生效，结束时间留空长期有效。</p>
-            </details>
+            <PermissionShortcuts operator={operator} vocabulary={vocabulary} apply={apply} />
+            {source && <p role="status" className="break-words type-caption text-idpxyz-textMuted">预选来源　{source}。保留原选择，跳过已有权限和冲突范围，请核对已选项。</p>}
+            <PermissionPicker operator={operator} vocabulary={vocabulary} now={now} selection={selection} change={change}
+              selected={plan.selected} removing={removing} remove={remove} onBulk={() => setBulk(true)} />
           </fieldset>
         )}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-idpxyz-border bg-idpxyz-bg px-5 py-3">
+      {!retry && !preview && !!warnings.length && (
+        <div className="max-h-[20vh] shrink-0 space-y-1 overflow-y-auto px-5 pb-1">
+          <PermissionWarnings items={warnings} />
+          {needsRead && <Button type="button" variant="outline" size="sm" disabled={batch.busy}
+            onClick={() => change({ ...selection, faces: [...selection.faces, readFace] })}>补选数据查看</Button>}
+        </div>
+      )}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-idpxyz-border px-5 py-3">
         <div className="flex min-h-9 min-w-0 flex-1 flex-col justify-center type-body" role="status">
-          {busy ? `正在保存 ${completed} / ${retry ? failures.length : plan.selectedCount}` : retry ? `已保存 ${saved} 项权限` : (
+          {batch.busy ? batch.progress : retry ? `已保存 ${batch.saved} 项权限` : (
             <>
-              <div>
-                <span className="font-medium text-idpxyz-text">已选择 {plan.selectedCount} 项权限</span>
-                {plan.skipped > 0 && <span className="ml-2 type-caption text-idpxyz-textMuted">已跳过 {plan.skipped} 项已有权限</span>}
-              </div>
-              <p className="type-caption text-idpxyz-textMuted">{plan.problem ?? timing}</p>
+              <span className="font-medium">新增 {plan.selectedCount} 项 · 撤销 {removing.length} 项
+                {!!plan.skipped && <span className="ml-2 type-caption text-idpxyz-textMuted">跳过已有 {plan.skipped} 项</span>}
+              </span>
+              <span className="type-caption text-idpxyz-textMuted">{plan.problem || (plan.selectedCount ? timing : '确认后立即撤销')}</span>
             </>
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="outline" onClick={close} disabled={busy}>{retry ? '返回详情' : '取消'}</Button>
-          <Button variant="default" className={primaryActionClass} disabled={busy || (!retry && !!plan.problem)} onClick={save}>
-            {busy ? '保存中…' : retry ? '重试未确认项' : '保存权限'}
+          <Button variant="outline" onClick={preview && !retry ? () => setPreview(false) : close} disabled={batch.busy}>
+            {retry ? '返回详情' : preview ? '返回修改' : '取消'}
+          </Button>
+          <Button variant="default" className={primaryActionClass} disabled={batch.busy || (!retry && !!plan.problem)} onClick={save}>
+            {batch.busy ? '保存中…' : retry ? '重试未确认项' : preview ? '确认保存' : review ? '预览变更' : '保存权限'}
           </Button>
         </div>
       </div>

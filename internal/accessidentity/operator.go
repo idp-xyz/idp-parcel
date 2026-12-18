@@ -172,6 +172,7 @@ func (interval EffectiveInterval) Contains(at time.Time) bool {
 // 撤了再授是两笔授予，不是一笔的两次修改——拿（主体、能力面）当键，后一笔就得覆盖前一笔，
 // 而前一笔正是那段时间里他确实有权的证据。
 type OperatorGrant struct {
+	attribution    GrantAttribution
 	tenantID       string
 	grantID        string
 	subject        OperatorSubject
@@ -231,10 +232,11 @@ func (grant OperatorGrant) Basis() string               { return grant.basis }
 // 时刻与依据缺一不成立：只记时刻答不出凭什么撤，只记依据答不出从哪一刻起不能用，而此后
 // 每一次授予核查要的正是那一刻。撤销是一次外部决定，无处可导，所以它是登记，不是推导。
 type GrantRevocation struct {
-	tenantID  string
-	grantID   string
-	revokedAt time.Time
-	basis     string
+	attribution GrantAttribution
+	tenantID    string
+	grantID     string
+	revokedAt   time.Time
+	basis       string
 }
 
 func NewGrantRevocation(tenantID, grantID string, revokedAt time.Time, basis string) (GrantRevocation, error) {

@@ -93,7 +93,14 @@ func (registry *OperatorRegistry) ListOperators(
 		`SELECT o.issuer, o.subject, o.basis_ref, o.recorded_at, o.name,
 		        g.grant_id, g.capability_face, g.effective_starts_at, g.effective_ends_at, g.basis_ref,
 		        g.decision_kind, g.work_scope_kind, g.work_scope_ref, g.visibility_kind, g.visibility_ref,
-		        g.recorded_at, r.revoked_at, r.basis_ref
+		        g.recorded_at, r.revoked_at, r.basis_ref, r.recorded_at,
+            (SELECT jsonb_agg(jsonb_build_object(
+                'Kind',a.action_kind,'Revision',a.revision,'Issuer',a.actor_issuer,'Subject',a.actor_subject,
+                'Name',an.name,'BatchID',a.batch_id,'Basis',a.basis_ref,'RecordedAt',a.recorded_at
+             ) ORDER BY a.sequence_no)
+             FROM access_identity.operator_grant_action a
+             LEFT JOIN access_identity.operator_name an ON an.tenant_id=a.tenant_id AND an.issuer=a.actor_issuer AND an.subject=a.actor_subject
+             WHERE a.tenant_id=g.tenant_id AND a.grant_id=g.grant_id)
 		   FROM (`+pageSQL+`) AS o
 		   LEFT JOIN access_identity.operator_grant g
 		     ON g.issuer = o.issuer AND g.subject = o.subject AND g.tenant_id = o.tenant_id
@@ -138,10 +145,12 @@ func (registry *OperatorRegistry) ListOperators(
 			visibilityKind, visibilityRef     *string
 			revokedAt                         *time.Time
 			revocationBasis                   *string
+			revokedRecordedAt                 *time.Time
+			actions                           []accessidentity.GrantAction
 		)
 		if err := rows.Scan(&issuer, &subjectID, &basis, &operatorRecordedAt, &name,
 			&grantID, &face, &startsAt, &endsAt, &grantBasis,
-			&decisionKind, &scopeKind, &scopeRef, &visibilityKind, &visibilityRef, &grantRecordedAt, &revokedAt, &revocationBasis,
+			&decisionKind, &scopeKind, &scopeRef, &visibilityKind, &visibilityRef, &grantRecordedAt, &revokedAt, &revocationBasis, &revokedRecordedAt, &actions,
 		); err != nil {
 			return fail(err)
 		}
@@ -175,7 +184,11 @@ func (registry *OperatorRegistry) ListOperators(
 		if err != nil {
 			return fail(fmt.Errorf("授予 %s：%w", *grantID, err))
 		}
-		grants = append(grants, row)
+		var revokedRegistration time.Time
+		if revokedRecordedAt != nil {
+			revokedRegistration = *revokedRecordedAt
+		}
+		grants = append(grants, row.WithHistory(actions, revokedRegistration))
 	}
 	if err := rows.Err(); err != nil {
 		return fail(err)

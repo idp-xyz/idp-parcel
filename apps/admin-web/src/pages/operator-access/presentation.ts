@@ -49,7 +49,7 @@ export type GrantStanding = 'effective' | 'pending' | 'expired' | 'revoked';
 
 export const grantStandingLabels: Record<GrantStanding, string> = {
   effective: '生效中',
-  pending: '未到生效起点',
+  pending: '待生效',
   expired: '已到期',
   revoked: '已撤销',
 };
@@ -74,6 +74,7 @@ export function effectiveGrantCount(operator: OperatorRecord, now: Date): number
 export const operatorWriteOutcomeLabels: Record<string, string> = {
   RECORDED: '已登记',
   ALREADY_REGISTERED: '已在册（同内容重放，未改动）',
+  INVALID_GRANT_PERIOD: '临时授权须有结束时间，新增权限不能已过期。',
   CONTENT_CONFLICT: '已有记录与这次提交的内容不同。请先核对已有记录。',
   SUBJECT_BOUND_TO_ANOTHER_TENANT: '这个账号已经登记在别的公司，不能再登进本公司',
   OPERATOR_NOT_REGISTERED: '操作者未在册：先登记操作者，再授予',
