@@ -146,10 +146,8 @@ export function PermissionForm({
     void batch.submit(permissionChanges(current.payloads, removing, revokeReason.trim(), at.toISOString()));
   };
   const apply = (extra: Selection, from: string) => {
-    const allVisibilityKinds = extra.allVisibilityKinds.filter((kind) =>
-      !held.allVisibilityKinds.has(kind) && !selection.visibilities.some((row) => row.kind === kind));
     const combined = mergeSelection(selection, {
-      ...extra, allVisibilityKinds,
+      ...extra, allVisibilityKinds: [],
       faces: extra.faces.filter((face) => !held.faces.has(face) && vocabulary.faces.includes(face)),
       decisionKinds: extra.decisionKinds.filter((kind) => !held.decisionKinds.has(kind) && vocabulary.decisionKinds.includes(kind)),
       visibilities: extra.visibilities.filter(({ kind }) => !retained.allVisibilityKinds.has(kind)),

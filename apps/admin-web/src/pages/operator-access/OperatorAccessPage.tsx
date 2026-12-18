@@ -38,8 +38,8 @@ import { ApprovalRulesView } from './ApprovalRulesView';
 import { operatorBrief } from './operator-brief';
 import { operatorWriteOutcomeLabel, shortSubject } from './presentation';
 import { PermissionLedger } from './permission-ledger';
-import { PermissionWarnings, useGrantClock } from './permission-common';
-import { grantWarnings, permissionName, revokeBlock } from './permission-model';
+import { PermissionWarnings, period, useGrantClock } from './permission-common';
+import { category, currentBasis, grantWarnings, permissionName, revokeBlock } from './permission-model';
 
 // 主责出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['operator-access'];
@@ -165,11 +165,13 @@ function NameForm({ operator, onRecorded, onClose }: { operator: OperatorRecord;
 function RevokeDialog({ operator, grant, onClose, onRevoked }: { operator: OperatorRecord; grant: OperatorGrantRecord | null; onClose: () => void; onRevoked: () => void }) {
   const timeZone = currentDisplayTimeZone();
   const [revokedAt, setRevokedAt] = useState('');
+  const [batchId, setBatchId] = useState('');
   const [basis, setBasis] = useState('');
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<ApiResult<OperatorWriteResponseBody> | null>(null);
   // 换一条、或关掉再开：时刻、依据、答复与在途标记都回到初态，上一条的东西不留。
   useEffect(() => {
+    setBatchId(grant ? crypto.randomUUID() : '');
     setRevokedAt(wallTimeOf(new Date(), timeZone));
     setBasis('');
     setAnswer(null);
@@ -180,18 +182,22 @@ function RevokeDialog({ operator, grant, onClose, onRevoked }: { operator: Opera
   const submit = () => {
     if (busy || !complete || grant === null || revokedRfc === null) return;
     setBusy(true);
-    void revokeOperatorGrant({ batchId: crypto.randomUUID(), grantId: grant.grantId, revokedAt: revokedRfc, basis: basis.trim() }).then((next) => {
+    void revokeOperatorGrant({ batchId, grantId: grant.grantId, revokedAt: revokedRfc, basis: basis.trim() }).then((next) => {
       setBusy(false);
       setAnswer(next);
       if (next.kind === 'outcome' && (next.body.outcome === 'RECORDED' || next.body.outcome === 'ALREADY_REGISTERED')) onRevoked();
     });
   };
   return (
-    <Dialog open={grant !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
+    <Dialog open={grant !== null} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent size="md" className="p-0" aria-label="撤销授予">
         {grant ? (
-          <div className="flex flex-col gap-3 p-5">
-            <h2 className="type-title font-semibold text-idpxyz-textBright">撤销 {operator.name ?? shortSubject(operator.subject)} 的「{permissionName(grant)}」权限？</h2>
+          <div className="flex max-h-[85vh] flex-col gap-3 overflow-y-auto break-words p-5">
+            <h2 className="type-title font-semibold text-idpxyz-textBright">撤销 {operator.name ?? shortSubject(operator.subject)} 的「{category(grant)} · {permissionName(grant)}」权限？</h2>
+            <div className="space-y-1 type-body">
+              <p>原有效期　{period(grant)}</p>
+              <p>授权原因　{currentBasis(grant)}</p>
+            </div>
             <p className="type-body text-idpxyz-textMuted">
               撤销将从指定时刻生效。授权历史会保留，如需恢复权限，请重新授权。
             </p>
@@ -201,7 +207,7 @@ function RevokeDialog({ operator, grant, onClose, onRevoked }: { operator: Opera
             <TextInput label="撤销原因" value={basis} onChange={setBasis} placeholder="请填写撤销原因或审批单号" />
             <WriteAnswerLine answer={answer} />
             <div className="flex items-center justify-end gap-2">
-              <Button variant="outline" size="sm" className="type-body" onClick={onClose}>
+              <Button variant="outline" size="sm" className="type-body" disabled={busy} onClick={onClose}>
                 再想想
               </Button>
               <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} disabled={!complete || busy} onClick={submit}>
