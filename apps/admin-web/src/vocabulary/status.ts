@@ -20,6 +20,7 @@
 // （ADR-0150），它登记的码先译好；别的租户登了新码，页面如实露码并告警，由那张票补译，不猜。
 
 import { catalogueEntry } from './charge-code-catalogue';
+import { referenceChargeCodeNames } from './charge-code-library';
 
 export type StatusTone = 'good' | 'info' | 'warn' | 'bad' | 'muted';
 
@@ -649,25 +650,9 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     PROVINCE: muted('省'),
     STATE: muted('州'),
   },
-  // 计价费用代码（parcel-pricing 的「计价费用代码」）：开放词表，由价卡声明；这里收随产品发布的参考译法，演示租户
-  // 按真实租户对待（ADR-0150），它价卡上的码先译好，别的租户的新码如实露码并告警，由那张票补译，不猜。
-  'charge-code': {
-    BASE_FREIGHT: muted('基础运费'),
-    FUEL_SURCHARGE: muted('燃油附加费'),
-    REMOTE_AREA_SURCHARGE: muted('偏远地区费'),
-    REMOTE_AREA_EXTENDED_SURCHARGE: muted('偏远地区费（二档）'),
-    OVERSIZE_SURCHARGE: muted('超尺寸费'),
-    OVERWEIGHT_SURCHARGE: muted('超重费'),
-    RESIDENTIAL_DELIVERY_SURCHARGE: muted('住宅派送费'),
-    MINIMUM_CHARGE: muted('最低收费'),
-    MAXIMUM_CHARGE: muted('最高收费'),
-    // 成本卡常见的分段与附加费码：干线、末端、清关各是一段供应商成本，住宅与派送区域附加费是承运商公布费率表里的通用两项。
-    LINEHAUL_FREIGHT: muted('干线运费'),
-    LAST_MILE_FREIGHT: muted('末端派送费'),
-    CUSTOMS_CLEARANCE: muted('清关费'),
-    RESIDENTIAL_SURCHARGE: muted('住宅附加费'),
-    DELIVERY_AREA_SURCHARGE: muted('派送区域附加费'),
-  },
+  // 计价费用代码（parcel-pricing 的「计价费用代码」）：开放词表，码由租户在价格表「费用代码」签登记、名称由租户起；这里只是
+  // 目录读不回时的参考名称，由行业参考费用代码库生成，不在这里另写一份。参考库之外的码如实露码并告警。
+  'charge-code': Object.fromEntries(Object.entries(referenceChargeCodeNames()).map(([code, name]) => [code, muted(name)])),
   'refdata-unit-category': {
     WEIGHT: muted('重量'),
     LENGTH: muted('长度'),
