@@ -73,23 +73,26 @@ export function rowsInEnablementScope<Row extends { code: string }>(
   return rows.filter((row) => !retired(row) || standingOf(byCode, row.code) === 'ENABLED');
 }
 
+// 读口使用 RFC3339Nano。在同一毫秒内还须比较小数秒余下的六位，防止提前切换未来修订。
+export function compareEnablementTimes(left: string, right: string): number {
+  const difference = Date.parse(left) - Date.parse(right);
+  if (difference !== 0) return difference;
+  const fraction = (value: string) => Number((value.match(/\.(\d+)/)?.[1] ?? '').padEnd(9, '0').slice(3, 9));
+  return fraction(left) - fraction(right);
+}
+
 /**
  * 此刻生效的那一笔，登记人在这一笔上。读回只把登记人放在各修订里，不放在码的汇总上；
  * 哪一笔说了算与 EnablementStandingAt 同一条：生效时点不晚于这份读回的 asOf，先比生效时点、再比修订。
  * 没有这样的一笔（没登记，或全是以后才生效）就没有登记人。asOf 解析不了时不猜是谁。
  */
 export function currentEnablement(record: EnablementRecord | undefined, asOf: string): EnablementRevisionRecord | null {
-  const at = Date.parse(asOf);
-  if (record === undefined || Number.isNaN(at)) return null;
   let standing: EnablementRevisionRecord | null = null;
-  let standingFrom = Number.NEGATIVE_INFINITY;
-  for (const row of record.history) {
-    const from = Date.parse(row.effectiveFrom);
-    if (Number.isNaN(from) || from > at) continue;
-    if (standing === null || from > standingFrom || (from === standingFrom && row.revision > standing.revision)) {
-      standing = row;
-      standingFrom = from;
-    }
+  for (const row of record?.history ?? []) {
+    const from = compareEnablementTimes(row.effectiveFrom, asOf);
+    if (Number.isNaN(from) || from > 0) continue;
+    const order = standing ? compareEnablementTimes(row.effectiveFrom, standing.effectiveFrom) : 1;
+    if (standing === null || order > 0 || (order === 0 && row.revision > standing.revision)) standing = row;
   }
   return standing;
 }

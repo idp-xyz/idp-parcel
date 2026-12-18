@@ -1,5 +1,5 @@
 import type { CountryRecord, EnablementRecord, EnablementRegistrationPayload } from './api';
-import type { EnablementAction } from './enablement';
+import { compareEnablementTimes, type EnablementAction } from './enablement';
 
 export function parseCodes(value: string, rows: readonly Pick<CountryRecord, 'code' | 'alpha3'>[]) {
   const index = new Map<string, string>();
@@ -24,10 +24,9 @@ export function parseCodes(value: string, rows: readonly Pick<CountryRecord, 'co
 }
 
 export function pendingChange(record: EnablementRecord | undefined, asOf: string) {
-  const now = Date.parse(asOf);
   return record?.history
-    .filter((row) => Date.parse(row.effectiveFrom) > now)
-    .sort((a, b) => Date.parse(a.effectiveFrom) - Date.parse(b.effectiveFrom) || b.revision - a.revision)[0];
+    .filter((row) => compareEnablementTimes(row.effectiveFrom, asOf) > 0)
+    .sort((a, b) => compareEnablementTimes(a.effectiveFrom, b.effectiveFrom) || b.revision - a.revision)[0];
 }
 
 export const reasons = {
@@ -55,7 +54,8 @@ export function reconcile(intent: CountryIntent, record: EnablementRecord | unde
     record.standing === intent.status &&
     row?.status === intent.status &&
     row.source === intent.source &&
-    row.registeredBy === operator
+    row.registeredBy === operator &&
+    compareEnablementTimes(row.effectiveFrom, row.recordedAt) === 0
   )
     return 'done';
   return 'conflict';

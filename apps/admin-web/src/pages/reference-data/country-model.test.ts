@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
+import { currentEnablement } from './enablement';
 import type { EnablementRecord } from './api';
 import { parseCodes, pendingChange, splitReason, changeSource, reconcile } from './country-model';
 
@@ -35,7 +36,19 @@ test('丢失答复先核验，成功不重发，原修订没变才可重试，�
   equal(reconcile(intent, undefined, 'user'), 'retry');
   equal(reconcile(intent, { ...next, standing: 'ENABLED' }, 'another'), 'conflict');
   equal(reconcile(intent, next, 'user'), 'conflict');
-  equal(reconcile(intent, { ...next, standing: 'ENABLED' }, 'user'), 'done');
+  equal(reconcile(intent, { ...next, standing: 'ENABLED' }, 'user'), 'conflict');
+  const immediate = { ...revision, effectiveFrom: revision.recordedAt };
+  equal(reconcile(intent, { ...next, standing: 'ENABLED', history: [immediate] }, 'user'), 'done');
   equal(reconcile(intent, { ...next, standing: 'ENABLED', latestRevision: 2 }, 'user'), 'conflict');
   equal(reconcile({ ...intent, source: '其他' }, { ...next, standing: 'ENABLED' }, 'user'), 'conflict');
+});
+
+test('同毫秒内的定时变更不能提前当作生效，读回仍以服务器时刻为准', () => {
+  const before = { ...revision, effectiveFrom: '2030-01-01T00:00:00.1231Z' };
+  const after = { ...revision, revision: 2, effectiveFrom: '2030-01-01T00:00:00.1239Z' };
+  const record = { ...next, latestRevision: 2, history: [after, before] };
+  equal(pendingChange(record, before.effectiveFrom), after);
+  equal(currentEnablement(record, before.effectiveFrom), before);
+  equal(currentEnablement(record, after.effectiveFrom), after);
+  equal(pendingChange(record, after.effectiveFrom), undefined);
 });

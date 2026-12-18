@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { CircleHelp, ClipboardList, X } from 'lucide-react';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
@@ -11,7 +11,8 @@ import { useCatalogue } from './use-catalogue';
 import { listCountries, listCountryGroups, type CountryRecord, type EnablementStanding } from './api';
 import { countByRegion, filterCountries, referenceViewState, regionLabel } from './rows';
 import { callingCodeText } from './country-rules';
-import { useEnablement, useMayConfigureEnablement } from './EnablementControls';
+import { useScheduledEnablement } from './use-scheduled-enablement';
+import { useMayConfigureEnablement } from './EnablementControls';
 import { actionFor, actionLabel, standingOf, type EnablementAction } from './enablement';
 import { pendingChange } from './country-model';
 import { CopyCode, CountryDetail, CountryStanding } from './CountryDetail';
@@ -27,22 +28,6 @@ const statuses = [
 ] as const;
 type Filter = 'ALL' | EnablementStanding | 'PENDING';
 
-function useScheduledRefresh(asOf: string | undefined, next: number, reload: () => void) {
-  useEffect(() => {
-    if (!asOf || !Number.isFinite(next)) return;
-    // 以同一份响应里的服务器时间推算，避免本机时钟快慢造成提前切换。
-    const timer = window.setTimeout(reload, Math.min(2147483647, Math.max(0, next - Date.parse(asOf)) + 100));
-    const wake = () => {
-      if (!document.hidden) reload();
-    };
-    document.addEventListener('visibilitychange', wake);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', wake);
-    };
-  }, [asOf, next, reload]);
-}
-
 export function CountryWorkspace({
   onCurrency,
   subdivisions,
@@ -52,7 +37,7 @@ export function CountryWorkspace({
 }) {
   const { answer, retry, refreshing } = useCatalogue(listCountries);
   const catalogue = useCatalogue(listCountryGroups);
-  const scope = useEnablement('COUNTRY');
+  const scope = useScheduledEnablement('COUNTRY');
   const names = useOperatorNames();
   const mayWrite = useMayConfigureEnablement();
   const [key, select] = useState<string | null>(null);
@@ -72,8 +57,6 @@ export function CountryWorkspace({
   const writable = mayWrite && ready && answer?.kind === 'outcome';
   const standing = (row: CountryRecord) => standingOf(scope.byCode, row.code);
   const pending = (row: CountryRecord) => pendingChange(scope.byCode.get(row.code), scope.asOf ?? '');
-  const planned = rows.filter(pending);
-  useScheduledRefresh(scope.asOf, Math.min(...planned.map((row) => Date.parse(pending(row)!.effectiveFrom))), scope.reload);
   const matches = (row: CountryRecord, value: Filter) =>
     value === 'ALL' || (value === 'PENDING' ? !!pending(row) : standing(row) === value);
   const initial = ready && scope.byCode.size === 0;

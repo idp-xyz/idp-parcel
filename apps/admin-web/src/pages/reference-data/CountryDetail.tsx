@@ -7,13 +7,13 @@ import { formatInstant } from '../moment';
 import { operatorLabel, type OperatorNames } from '../operator-access/operator-names';
 import { listCountryUsage, listCurrencies, type CountryRecord, type EnablementRevisionRecord } from './api';
 import { useCatalogue } from './use-catalogue';
-import { useEnablement } from './EnablementControls';
-import { actionFor, actionLabel, currentEnablement, standingOf, type EnablementAction } from './enablement';
+import { useScheduledEnablement } from './use-scheduled-enablement';
+import { actionFor, actionLabel, compareEnablementTimes, currentEnablement, standingOf, type EnablementAction } from './enablement';
 import { pendingChange, splitReason } from './country-model';
 import { callingCodeText, postalRuleText } from './country-rules';
 import { regionLabel } from './rows';
 
-type Scope = ReturnType<typeof useEnablement>;
+type Scope = ReturnType<typeof useScheduledEnablement>;
 
 export function CopyCode({ code }: { code: string }) {
   const [feedback, setFeedback] = useState('');
@@ -61,7 +61,7 @@ export function CountryStanding({ scope, code }: { scope: Scope; code: string })
 
 function CurrencyLinks({ row, onCurrency, writable }: { row: CountryRecord; onCurrency: (code: string) => void; writable: boolean }) {
   const { answer } = useCatalogue(listCurrencies);
-  const scope = useEnablement('CURRENCY');
+  const scope = useScheduledEnablement('CURRENCY');
   return (
     <div className="space-y-2">
       {row.currencies.map((code) => {
@@ -211,7 +211,7 @@ export function CountryDetail({
                 <div key={entry.revision} className="mt-2 border-l-2 border-idpxyz-border pl-3">
                   <strong>
                     第 {entry.revision} 次 · {entry.status === 'ENABLED' ? '启用' : '停用'}
-                    {entry === current ? '（当前）' : Date.parse(entry.effectiveFrom) > Date.parse(scope.asOf ?? '') ? '（待生效）' : ''}
+                    {entry === current ? '（当前）' : compareEnablementTimes(entry.effectiveFrom, scope.asOf ?? '') > 0 ? '（待生效）' : ''}
                   </strong>
                   <Audit entry={entry} names={names} />
                 </div>
