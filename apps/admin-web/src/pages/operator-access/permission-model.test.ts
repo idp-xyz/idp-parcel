@@ -73,7 +73,10 @@ test('岗位模板按产品词表筛选，复制不混入失效或未来授权�
     { ...base, effectiveEndsAt: pending.effectiveStartsAt },
     { ...base, revocation: { basis: 'SYN', revokedAt: pending.effectiveStartsAt } }, { ...base, effectiveEndsAt: now.toISOString() }], now);
   deepEqual(copied.faces, [admin.capabilityFace]);
-  deepEqual(copied.allVisibilityKinds, ['WAREHOUSE']);
+  deepEqual(copied.allVisibilityKinds, []);
+  equal(planGrantChecklist(copied, draft, [], now).payloads.some((g) => g.dataVisibility?.reference === '*'), false);
+  const concrete = { kind: 'WAREHOUSE', reference: 'SYN-WH' };
+  deepEqual(permissionsFrom([{ ...visible, dataVisibility: concrete }], now).visibilities, [concrete]);
   const merged = mergeSelection(selection, copied);
   deepEqual(merged.faces, [base.capabilityFace, admin.capabilityFace]);
   deepEqual(mergeSelection(merged, copied), merged);

@@ -130,7 +130,7 @@ export function PermissionShortcuts({ operator, vocabulary, apply }: {
       </div>
       {copy && (
         <div className="space-y-2 rounded border border-idpxyz-border p-3">
-          <p className="type-caption text-idpxyz-textMuted">只预选同公司当前生效的长期权限。限期、待生效、已安排撤销及已失效的权限不会复制。</p>
+          <p className="type-caption text-idpxyz-textMuted">只预选同公司当前生效的长期权限。限期、待生效、已安排撤销及已失效的权限不会复制。全部客户、全部仓库须另行勾选。</p>
           <CataloguePicker kind="operator" label="操作者" target={operator} onPick={(row) => setSource(row.operator)} />
           {source && (
             <div className="flex flex-wrap items-center justify-between gap-2">

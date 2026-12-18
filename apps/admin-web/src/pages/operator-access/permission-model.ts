@@ -106,7 +106,7 @@ export function permissionsFrom(grants: OperatorGrantRecord[], at: Date): Select
     if (grant.effectiveEndsAt || grant.revocation || grantStandingAt(grant, at) !== 'effective') continue;
     if (grant.decisionKind) selection.decisionKinds.push(grant.decisionKind);
     else if (grant.workScope) selection.workScopes.push(grant.workScope);
-    else if (grant.dataVisibility?.reference === '*') selection.allVisibilityKinds.push(grant.dataVisibility.kind);
+    else if (grant.dataVisibility?.reference === '*') continue; // 全部范围必须由管理员亲自勾选。
     else if (grant.dataVisibility) selection.visibilities.push(grant.dataVisibility);
     else selection.faces.push(grant.capabilityFace);
   }
