@@ -43,6 +43,7 @@ import {
   problemNote,
   purposeLabels,
 } from './presentation';
+import { estimateLengthUnits, estimateWeightUnits } from './estimate-units';
 import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
 
 // 运营试算页（票 operator-workspace-gaps/06；UC-PP-001；ADR-0152）。判读在 estimate-form.ts 与传输层，这里只摆。
@@ -51,9 +52,6 @@ import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
 // 顺手，就是替路由作了它的决定。试算不形成承诺、不进结算、不入册——页面上没有「保存」或「生成报价」。
 
 const info = moduleInfoById['pricing-estimate'];
-
-const WEIGHT_UNITS = ['G', 'KG', 'OZ', 'LB'] as const;
-const LENGTH_UNITS = ['CM', 'IN'] as const;
 
 const selectClass =
   'rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-value text-idpxyz-text focus:outline-none focus:border-idpxyz-accent';
@@ -203,7 +201,7 @@ export function PricingEstimatePage() {
                 <Input value={draft.weightValue} placeholder="如 1.2" onChange={(event) => patch({ weightValue: event.target.value })} />
                 <select className={selectClass} value={draft.weightUnit} onChange={(event) => patch({ weightUnit: event.target.value })}>
                   <option value="">单位</option>
-                  {WEIGHT_UNITS.map((unit) => (
+                  {estimateWeightUnits.map((unit) => (
                     <option key={unit} value={unit}>
                       {labelOf(weightUnitLabels, unit)}
                     </option>
@@ -218,7 +216,7 @@ export function PricingEstimatePage() {
                 <Input value={draft.height} placeholder="高" onChange={(event) => patch({ height: event.target.value })} />
                 <select className={selectClass} value={draft.lengthUnit} onChange={(event) => patch({ lengthUnit: event.target.value })}>
                   <option value="">单位</option>
-                  {LENGTH_UNITS.map((unit) => (
+                  {estimateLengthUnits.map((unit) => (
                     <option key={unit} value={unit}>
                       {labelOf(lengthUnitLabels, unit)}
                     </option>

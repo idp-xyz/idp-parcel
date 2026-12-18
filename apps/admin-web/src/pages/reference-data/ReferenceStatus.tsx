@@ -10,14 +10,14 @@ import { pendingChange, splitReason } from './enablement-model';
 
 type Scope = ReturnType<typeof useScheduledEnablement>;
 
-export function CopyCode({ code }: { code: string }) {
+export function CopyCode({ code, label = '代码' }: { code: string; label?: string }) {
   const [feedback, setFeedback] = useState('');
   return (
     <button
       type="button"
       className="inline-flex items-center gap-1 font-mono font-medium text-idpxyz-accent"
-      aria-label={'复制代码 ' + code}
-      title={feedback || '复制代码'}
+      aria-label={'复制' + label + ' ' + code}
+      title={feedback || '复制' + label}
       onClick={async (e) => {
         e.stopPropagation();
         try {

@@ -1,12 +1,13 @@
 // 基础数据页的行模型、检索与分组纯逻辑（ADR-0335 决定七）。node:test 钉着；页面只负责摆。
 //
 // 三本目录都整表取回、在前端检索与分组：目录是产品内置的几百行常量，不分页、不分租户，读口的 ?q= / ?region= / ?category=
-// 留给表单候选之类的后续消费者。检索规则与服务端同口径：按码或名称、不分大小写、子串匹配，空检索不筛。
+// 留给表单候选之类的后续消费者。页面优先展示精确匹配，空检索不筛。
 
 import type { ModuleInfo } from '../../navigation';
 import type { TemplateViewState } from '../../templates/state-slot';
 import { catalogueViewState } from '../catalogue-view';
 import type { ApiResult } from '../catalogue-api';
+import { unitFamily } from './unit-options';
 import { matchesSearch } from '../party/list-order';
 import { labelFor } from '../../vocabulary/status';
 import type { CountryRecord, CurrencyRecord, UnitRecord } from './api';
@@ -187,12 +188,58 @@ export function amountExample(row: CurrencyRecord): string {
   return `${fraction === '' ? whole : `${whole}.${fraction}`} ${row.code}`;
 }
 
-export function filterUnits(rows: readonly UnitRecord[], filter: { search: string; category: string }): UnitRecord[] {
-  return rows.filter(
+const unitAliases = new Map([
+  ['公斤', 'KG'],
+  ['千公克', 'KG'],
+  ['公克', 'G'],
+  ['kgs', 'KG'],
+  ['lbs', 'LB'],
+  ['pounds', 'LB'],
+  ['英磅', 'LB'],
+  ['公分', 'CM'],
+  ['inches', 'IN'],
+  ['feet', 'FT'],
+  ['meter', 'M'],
+  ['centimeter', 'CM'],
+  ['millimeter', 'MM'],
+  ['立方', 'M3'],
+  ['方', 'M3'],
+  ['m^3', 'M3'],
+  ['cm^3', 'CM3'],
+  ['ft^3', 'FT3'],
+  ['in^3', 'IN3'],
+  ['liter', 'L'],
+  ['milliliter', 'ML'],
+  ['pieces', 'PCS'],
+]);
+
+export function filterUnits(rows: readonly UnitRecord[], filter: { search: string; category: string; more?: boolean }): UnitRecord[] {
+  const term = filter.search.trim().toLowerCase();
+  const inScope = (row: UnitRecord) => filter.category === 'ALL' || row.category === filter.category;
+  if (!term) return rows.filter(inScope);
+  const code = rows.find((row) => row.code.toLowerCase() === term);
+  const alias = unitAliases.get(term);
+  const exact = code
+    ? [code]
+    : rows.filter(
+        (row) =>
+          (alias && unitFamily(row.code) === alias) ||
+          [row.symbol, row.commonCode, row.nameZh, row.nameEn, unitCategoryLabel(row.category)].some(
+            (value) => value.toLowerCase() === term,
+          ),
+      );
+  // 在全目录识别代码后再筛类别，以免查米时因当前选中体积而误中毫升。
+  const hits = exact.filter(inScope);
+  if (exact.length && !filter.more) return hits;
+  const families = new Set(exact.map((row) => unitFamily(row.code)));
+  const others = rows.filter(
     (row) =>
-      (filter.category === 'ALL' || row.category === filter.category) &&
-      matchesSearch(filter.search, [row.code, row.nameZh, row.nameEn, row.symbol, row.commonCode, unitCategoryLabel(row.category)]),
+      inScope(row) &&
+      !exact.includes(row) &&
+      (families.has(unitFamily(row.code)) ||
+        matchesSearch(term, [row.code, row.nameZh, row.nameEn, row.symbol, row.commonCode, unitCategoryLabel(row.category)])),
   );
+  return [...hits, ...others];
 }
 
 /** 去掉名称里的括注：“立方米（CBM 写法）”在句子里读作“立方米”。 */
