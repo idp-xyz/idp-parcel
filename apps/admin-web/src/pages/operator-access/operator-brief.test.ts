@@ -65,14 +65,14 @@ test('关务组带上手工递交、录结果、录舱单与监管限制', () =>
   equal(customs?.kinds.length, 14);
 });
 
-test('只读、管人、客服受理和看得见的范围按生效授予说', () => {
-  equal(operatorBrief(person([read]), now).duty, '只读');
+test('数据查看、用户及权限管理、客服受理和看得见的范围按生效授予说', () => {
+  equal(operatorBrief(person([read]), now).duty, '数据查看');
   equal(operatorBrief(person([read]), now).visibility, '看不见业务数据');
   const admin = operatorBrief(
     person([read, grant({ grantId: 'ADMIN', capabilityFace: 'OPERATOR_ACCESS_ADMINISTRATION' })]),
     now,
   );
-  equal(admin.duty, '管人');
+  equal(admin.duty, '用户及权限管理');
   equal(admin.visibility, '看不见业务数据');
   const acceptance = decisionBundles[0].kinds;
   const suwan = operatorBrief(
@@ -106,7 +106,7 @@ test('只读、管人、客服受理和看得见的范围按生效授予说', ()
     ]),
     now,
   );
-  equal(viewer.duty, '只读');
+  equal(viewer.duty, '数据查看');
   equal(viewer.visibility, '客户全部 · 仓全部');
   const revoked = operatorBrief(
     person([
@@ -120,7 +120,7 @@ test('只读、管人、客服受理和看得见的范围按生效授予说', ()
     ]),
     now,
   );
-  equal(revoked.duty, '只读');
+  equal(revoked.duty, '数据查看');
   const manySites = operatorBrief(
     person([
       read,

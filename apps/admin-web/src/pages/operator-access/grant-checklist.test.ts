@@ -131,7 +131,7 @@ test('已经生效或未到的同一格跳过，已撤销的可以再授', () =>
   notEqual(createGrantNumbering()(plan.payloads[0]).grantId, 'OLD-REVOKED');
 });
 
-// Covers: 表单标「已有」的口径与跳过的口径相同——生效中、未到的算，已撤销、已到期的不算；带细分的作业范围与可见范围不收。
+// Covers: 表单标「已有」的口径与跳过的口径相同——生效中、未到的算，已撤销、已到期的不算；带细分的单独标记整类可见范围。
 test('已有的各格：生效中与未到的算，已撤销与已到期的不算', () => {
   const held = heldGrantLines(
     [
@@ -150,15 +150,50 @@ test('已有的各格：生效中与未到的算，已撤销与已到期的不�
   );
   deepEqual([...held.faces], ['MASTER_DATA_AND_OPERATIONS_READ']);
   deepEqual([...held.decisionKinds], ['WAVE_RELEASE']);
+  deepEqual([...held.allVisibilityKinds], ['CUSTOMER_ACCOUNT']);
 });
 
-test('授权原因或起点缺了就不生成', () => {
+test('默认按保存时刻生效且长期有效，高级设置可以指定区间，结束必须晚于开始', () => {
+  const selection = { faces: ['MASTER_DATA_AND_OPERATIONS_READ'], decisionKinds: [], workScopes: [] };
+  const immediate = { ...draft, effectiveStartsAt: undefined };
+  const plan = planGrantChecklist(selection, immediate, [], now);
+  equal(plan.problem, null);
+  equal(plan.payloads[0].effectiveStartsAt, now.toISOString());
+  equal(plan.payloads[0].effectiveEndsAt, undefined);
+  const incomplete = planGrantChecklist(selection, { ...immediate, effectiveEndsAt: '' }, [], now);
+  equal(incomplete.problem, '请检查结束时间。');
+  equal(incomplete.payloads.length, 0);
+  const end = '2026-12-01T11:00:00Z';
+  const scheduled = planGrantChecklist(selection, { ...draft, effectiveEndsAt: end }, [], now);
+  equal(scheduled.payloads[0].effectiveStartsAt, draft.effectiveStartsAt);
+  equal(scheduled.payloads[0].effectiveEndsAt, end);
+  for (const effectiveEndsAt of [now.toISOString(), draft.effectiveStartsAt]) {
+    const invalid = planGrantChecklist(selection, { ...immediate, effectiveEndsAt }, [], now);
+    equal(invalid.problem, '结束时间必须晚于生效时间。');
+    equal(invalid.payloads.length, 0);
+  }
+});
+
+test('未选原因时也统计新增项，已有权限和重复勾选不计数', () => {
+  const selection = { faces: ['OPERATOR_ACCESS_ADMINISTRATION', 'MASTER_DATA_AND_OPERATIONS_READ'], decisionKinds: ['WAVE_RELEASE', 'WAVE_RELEASE'], workScopes: [] };
+  const existing = [grant({ grantId: 'ADMIN', capabilityFace: 'OPERATOR_ACCESS_ADMINISTRATION' })];
+  const plan = planGrantChecklist(selection, { ...draft, basis: '' }, existing, now);
+  equal(plan.selectedCount, 2);
+  equal(plan.skipped, 1);
+  equal(plan.problem, '请选择授权原因。');
+  equal(plan.payloads.length, 0);
+  const ready = planGrantChecklist(selection, draft, existing, now);
+  equal(ready.selectedCount, ready.payloads.length);
+  equal(ready.selectedCount, 2);
+});
+
+test('授权原因缺失或生效时间无效就不生成', () => {
   const selection = { faces: ['REGISTRY_CONFIGURATION_WRITE'], decisionKinds: [], workScopes: [] };
   equal(planGrantChecklist(selection, { ...draft, basis: '  ' }, [], now).problem, '请选择授权原因。');
-  equal(planGrantChecklist(selection, { ...draft, effectiveStartsAt: '' }, [], now).problem, '请填写生效起点。');
-  equal(planGrantChecklist({ faces: [], decisionKinds: [], workScopes: [] }, draft, [], now).problem, '还没有勾选要授的。');
+  equal(planGrantChecklist(selection, { ...draft, effectiveStartsAt: '' }, [], now).problem, '请检查生效时间。');
+  equal(planGrantChecklist({ faces: [], decisionKinds: [], workScopes: [] }, draft, [], now).problem, '请选择要新增的权限。');
   equal(
     planGrantChecklist({ faces: [], decisionKinds: [], workScopes: [{ kind: 'NODE', reference: '  ' }] }, draft, [], now).problem,
-    '作业范围的种类和引用都要填。',
+    '请选择作业类型并填写范围标识。',
   );
 });

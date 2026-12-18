@@ -184,7 +184,7 @@ function RuleForm({
             </option>
           ))}
         </select>
-        <span className="type-caption text-idpxyz-breadcrumb">批准这一步本来就要「登记册」授予。一般不用再另外要求。</span>
+        <span className="type-caption text-idpxyz-breadcrumb">批准这一步已要求「业务配置管理」权限，通常无需额外设置。</span>
       </label>
 
       {answer !== null ? <RegistrationAnswerLine answer={answer} /> : null}

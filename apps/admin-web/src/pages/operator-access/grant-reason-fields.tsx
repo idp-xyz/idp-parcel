@@ -16,7 +16,7 @@ export function GrantReasonFields({
       <label className="flex min-w-0 flex-col gap-1 type-body">
         <span className="text-idpxyz-textMuted">授权原因</span>
         <select
-          className={selectClass}
+          className={`${selectClass} !h-7 !py-0`}
           required
           disabled={disabled}
           value={value.reason}

@@ -2,7 +2,7 @@
 // 组外的决定种类归「其他」。看得见的客户和仓只认生效中的数据可见范围；没有就是看不见，* 才是全部。
 
 import type { OperatorGrantRecord, OperatorRecord } from './api';
-import { grantStandingAt, workScopeKindLabels } from './presentation';
+import { faceLabel, grantStandingAt, workScopeKindLabels } from './presentation';
 
 export interface DecisionBundle {
   id: string;
@@ -192,8 +192,9 @@ export function operatorBrief(operator: OperatorRecord, now: Date): OperatorBrie
   const faces = new Set(live.map((grant) => grant.capabilityFace));
   const decisions = new Set(live.map((grant) => grant.decisionKind).filter((kind): kind is string => Boolean(kind)));
   const parts: string[] = [];
-  if (faces.has('OPERATOR_ACCESS_ADMINISTRATION')) parts.push('管人');
-  if (faces.has('REGISTRY_CONFIGURATION_WRITE')) parts.push('登记册');
+  for (const face of ['OPERATOR_ACCESS_ADMINISTRATION', 'REGISTRY_CONFIGURATION_WRITE']) {
+    if (faces.has(face)) parts.push(faceLabel(face));
+  }
   for (const bundle of decisionBundles) {
     const held = bundle.kinds.filter((kind) => decisions.has(kind)).length;
     if (held === 0) continue;
@@ -212,7 +213,7 @@ export function operatorBrief(operator: OperatorRecord, now: Date): OperatorBrie
       parts.push(`现场作业 ${kind} ${scope.reference}`);
     }
   }
-  if (parts.length === 0) parts.push(faces.has('MASTER_DATA_AND_OPERATIONS_READ') ? '只读' : '还不能做业务');
+  if (parts.length === 0) parts.push(faces.has('MASTER_DATA_AND_OPERATIONS_READ') ? faceLabel('MASTER_DATA_AND_OPERATIONS_READ') : '还不能做业务');
   const customer = visibilityPhrase(operator.grants, 'CUSTOMER_ACCOUNT', '客户', now);
   const warehouse = visibilityPhrase(operator.grants, 'WAREHOUSE', '仓', now);
   const visibility =

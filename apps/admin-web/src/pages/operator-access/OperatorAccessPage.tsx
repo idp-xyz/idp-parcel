@@ -22,22 +22,18 @@ import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment
 import { useOperatorAccessGrant } from '../use-operator-grants';
 import { RegisterView } from '../party/RegisterView';
 import { RefText } from '../party/copy-affordance';
-import { selectClass } from '../party/PublicationFormFields';
 import { operatorNameOutcomeNote, operatorNamePayload, operatorNameProblem, subjectWord } from './operator-names';
 import {
   listOperators,
   recordOperatorName,
   registerOperator,
-  registerOperatorGrant,
   revokeOperatorGrant,
   type OperatorGrantRecord,
   type OperatorListResponseBody,
   type OperatorRecord,
   type OperatorWriteResponseBody,
 } from './api';
-import { createGrantNumbering, grantBasis, isGrantRecorded } from './grant-checklist';
-import { GrantReasonFields } from './grant-reason-fields';
-import { AdjustGrantsForm } from './adjust-grants-form';
+import { PermissionForm } from './adjust-grants-form';
 import { ApprovalRulesView } from './ApprovalRulesView';
 import { decisionBundles, operatorBrief } from './operator-brief';
 import {
@@ -47,9 +43,7 @@ import {
   grantStandingLabels,
   operatorWriteOutcomeLabel,
   shortSubject,
-  dataVisibilityKindLabels,
   decisionKindLabel,
-  workScopeKindLabels,
   type GrantStanding,
 } from './presentation';
 
@@ -180,138 +174,6 @@ function NameForm({ operator, onRecorded, onClose }: { operator: OperatorRecord;
   );
 }
 
-/**
- * 「授予」就地表单（ADR-0363 决定五）：面从读口交回的产品词表里选；运营决定要决定种类、作业事实要作业范围，别的面没有细分。
- * 编号随本次授权自动生成；授权原因由人选择。终点留空即不设终点。
- */
-function GrantForm({
-  operator,
-  vocabulary,
-  onRecorded,
-  onClose,
-}: {
-  operator: OperatorRecord;
-  vocabulary: Pick<OperatorListResponseBody, 'faces' | 'decisionKinds' | 'workScopeKinds' | 'visibilityKinds'>;
-  onRecorded: () => void;
-  onClose: () => void;
-}) {
-  const timeZone = currentDisplayTimeZone();
-  const [face, setFace] = useState(vocabulary.faces[0] ?? '');
-  const [decisionKind, setDecisionKind] = useState(vocabulary.decisionKinds[0] ?? '');
-  const [scopeKind, setScopeKind] = useState(vocabulary.workScopeKinds[0] ?? '');
-  const [scopeReference, setScopeReference] = useState('');
-  const visibilityKinds = vocabulary.visibilityKinds ?? [];
-  const [visibilityKind, setVisibilityKind] = useState(visibilityKinds[0] ?? '');
-  const [visibilityReference, setVisibilityReference] = useState('');
-  const [numberGrant] = useState(createGrantNumbering);
-  const [startsAt, setStartsAt] = useState(() => wallTimeOf(new Date(), timeZone));
-  const [endsAt, setEndsAt] = useState('');
-  const [reason, setReason] = useState({ reason: '', note: '' });
-  const basis = grantBasis(reason);
-  const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<ApiResult<OperatorWriteResponseBody> | null>(null);
-  const startsRfc = wallTimeToRfc3339(startsAt, timeZone);
-  const endsRfc = endsAt ? wallTimeToRfc3339(endsAt, timeZone) : null;
-  const complete =
-    basis !== '' &&
-    startsRfc !== null &&
-    (endsAt === '' || endsRfc !== null) &&
-    (face !== 'OPERATION_DECISION' || decisionKind !== '') &&
-    (face !== 'WORK_FACT_REGISTRATION' || (scopeKind !== '' && scopeReference.trim() !== '')) &&
-    (face !== 'DATA_VISIBILITY' || (visibilityKind !== '' && visibilityReference.trim() !== ''));
-  const submit = () => {
-    if (busy || !complete || startsRfc === null) return;
-    setBusy(true);
-    const payload = numberGrant({
-      issuer: operator.issuer,
-      subject: operator.subject,
-      capabilityFace: face,
-      ...(face === 'OPERATION_DECISION' ? { decisionKind } : {}),
-      ...(face === 'WORK_FACT_REGISTRATION' ? { workScope: { kind: scopeKind, reference: scopeReference.trim() } } : {}),
-      ...(face === 'DATA_VISIBILITY' ? { dataVisibility: { kind: visibilityKind, reference: visibilityReference.trim() } } : {}),
-      effectiveStartsAt: startsRfc,
-      ...(endsRfc ? { effectiveEndsAt: endsRfc } : {}),
-      basis,
-    });
-    void registerOperatorGrant(payload).then((next) => {
-      setBusy(false);
-      setAnswer(next);
-      if (next.kind === 'outcome' && isGrantRecorded(next.body.outcome)) onRecorded();
-    });
-  };
-  return (
-    <section className="flex flex-col gap-3 rounded border border-idpxyz-border bg-idpxyz-inputBg p-3">
-      <h3 className="type-value font-medium text-idpxyz-text">授予能力面</h3>
-      <label className="flex flex-col gap-1 type-body">
-        <span className="text-idpxyz-textMuted">能力面</span>
-        <select className={selectClass} value={face} onChange={(event) => setFace(event.target.value)}>
-          {vocabulary.faces.map((candidate) => (
-            <option key={candidate} value={candidate}>
-              {faceLabel(candidate)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {face === 'OPERATION_DECISION' ? (
-        <label className="flex flex-col gap-1 type-body">
-          <span className="text-idpxyz-textMuted">决定种类</span>
-          <select className={selectClass} value={decisionKind} onChange={(event) => setDecisionKind(event.target.value)}>
-            {vocabulary.decisionKinds.map((candidate) => (
-              <option key={candidate} value={candidate} title={candidate}>
-                {decisionKindLabel(candidate)}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {face === 'WORK_FACT_REGISTRATION' ? (
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 type-body">
-            <span className="text-idpxyz-textMuted">作业范围种类</span>
-            <select className={selectClass} value={scopeKind} onChange={(event) => setScopeKind(event.target.value)}>
-              {vocabulary.workScopeKinds.map((candidate) => (
-                <option key={candidate} value={candidate}>
-                  {workScopeKindLabels[candidate] ?? candidate}
-                </option>
-              ))}
-            </select>
-          </label>
-          <TextInput label="作业范围引用" value={scopeReference} onChange={setScopeReference} placeholder="网点或场外作业范围标识" />
-        </div>
-      ) : null}
-      {face === 'DATA_VISIBILITY' ? (
-        <div className="grid grid-cols-2 gap-3">
-          <label className="flex flex-col gap-1 type-body">
-            <span className="text-idpxyz-textMuted">可见范围种类</span>
-            <select className={selectClass} value={visibilityKind} onChange={(event) => setVisibilityKind(event.target.value)}>
-              {visibilityKinds.map((candidate) => (
-                <option key={candidate} value={candidate}>
-                  {dataVisibilityKindLabels[candidate] ?? candidate}
-                </option>
-              ))}
-            </select>
-          </label>
-          <TextInput label="可见范围引用" value={visibilityReference} onChange={setVisibilityReference} placeholder="标识，或 * 表示这一类全部" />
-        </div>
-      ) : null}
-      <GrantReasonFields value={reason} onChange={setReason} disabled={busy} />
-      <div className="grid grid-cols-2 gap-3">
-        <WallTimeInput label="生效起点" value={startsAt} onChange={setStartsAt} note={`按本地时刻（${timeZone}）填。`} />
-        <WallTimeInput label="生效终点" value={endsAt} onChange={setEndsAt} note="留空即不设终点。" />
-      </div>
-      <WriteAnswerLine answer={answer} />
-      <div className="flex items-center justify-end gap-2">
-        <Button variant="outline" size="sm" className="type-body" onClick={onClose}>
-          取消
-        </Button>
-        <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} disabled={!complete || busy} onClick={submit}>
-          {busy ? '登记中…' : '登记授予'}
-        </Button>
-      </div>
-    </section>
-  );
-}
-
 /** 「撤销」对话框：撤销时刻与依据都要人给；答复原样示在框里，落册后页面重取。 */
 function RevokeDialog({ grant, onClose, onRevoked }: { grant: OperatorGrantRecord | null; onClose: () => void; onRevoked: () => void }) {
   const timeZone = currentDisplayTimeZone();
@@ -329,12 +191,12 @@ function RevokeDialog({ grant, onClose, onRevoked }: { grant: OperatorGrantRecor
   const revokedRfc = wallTimeToRfc3339(revokedAt, timeZone);
   const complete = grant !== null && basis.trim() !== '' && revokedRfc !== null;
   const submit = () => {
-    if (!complete || grant === null || revokedRfc === null) return;
+    if (busy || !complete || grant === null || revokedRfc === null) return;
     setBusy(true);
     void revokeOperatorGrant({ grantId: grant.grantId, revokedAt: revokedRfc, basis: basis.trim() }).then((next) => {
       setBusy(false);
       setAnswer(next);
-      if (next.kind === 'outcome' && next.body.outcome === 'RECORDED') onRevoked();
+      if (next.kind === 'outcome' && (next.body.outcome === 'RECORDED' || next.body.outcome === 'ALREADY_REGISTERED')) onRevoked();
     });
   };
   return (
@@ -342,13 +204,13 @@ function RevokeDialog({ grant, onClose, onRevoked }: { grant: OperatorGrantRecor
       <DialogContent size="md" className="p-0" aria-label="撤销授予">
         {grant ? (
           <div className="flex flex-col gap-3 p-5">
-            <h2 className="type-title font-semibold text-idpxyz-textBright">撤销授予 {grant.grantId}？</h2>
+            <h2 className="type-title font-semibold text-idpxyz-textBright">撤销「{grantQualifier(grant) || faceLabel(grant.capabilityFace)}」权限？</h2>
             <p className="type-body text-idpxyz-textMuted">
-              {faceLabel(grant.capabilityFace)}
-              {grantQualifier(grant) ? ` · ${grantQualifier(grant)}` : ''}。撤销自撤销时刻起生效，写入后没有撤回的入口。
+              撤销将从指定时刻生效。授权历史会保留，如需恢复权限，请重新授权。
             </p>
+            <p className="break-all type-caption text-idpxyz-textMuted">授权编号 {grant.grantId}</p>
             <WallTimeInput label="撤销时刻" value={revokedAt} onChange={setRevokedAt} note={`默认是打开这个窗口的时刻；按本地时刻（${timeZone}）填。`} />
-            <TextInput label="依据" value={basis} onChange={setBasis} placeholder="撤销的单据或依据引用" />
+            <TextInput label="撤销原因" value={basis} onChange={setBasis} placeholder="请填写撤销原因或审批单号" />
             <WriteAnswerLine answer={answer} />
             <div className="flex items-center justify-end gap-2">
               <Button variant="outline" size="sm" className="type-body" onClick={onClose}>
@@ -428,10 +290,21 @@ function OperatorDetailPanel({
   onClose: () => void;
   onWritten: () => void;
 }) {
-  const [granting, setGranting] = useState(false);
-  const [adjusting, setAdjusting] = useState(false);
+  const [configuring, setConfiguring] = useState(false);
   const [naming, setNaming] = useState(false);
   const [revoking, setRevoking] = useState<OperatorGrantRecord | null>(null);
+  if (configuring && !readOnly) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col">
+        <PermissionForm
+          operator={operator}
+          vocabulary={vocabulary}
+          onWritten={onWritten}
+          onClose={() => setConfiguring(false)}
+        />
+      </div>
+    );
+  }
   const now = new Date();
   const brief = operatorBrief(operator, now);
   const offered = new Set(vocabulary.decisionKinds);
@@ -447,16 +320,11 @@ function OperatorDetailPanel({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {!readOnly && !granting && !adjusting ? (
-              <>
-                <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} onClick={() => setAdjusting(true)}>
-                  调整…
-                </Button>
-                <Button variant="outline" size="sm" className="type-body" onClick={() => setGranting(true)}>
-                  单笔…
-                </Button>
-              </>
-            ) : null}
+            {!readOnly && !naming && (
+              <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} onClick={() => setConfiguring(true)}>
+                配置权限
+              </Button>
+            )}
             <Button className="text-idpxyz-breadcrumb" variant="ghost" size="icon" onClick={onClose} aria-label="关闭详情" title="关闭（Esc）">
               <X className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -477,25 +345,6 @@ function OperatorDetailPanel({
               onWritten();
             }}
             onClose={() => setNaming(false)}
-          />
-        ) : null}
-        {granting ? (
-          <GrantForm
-            operator={operator}
-            vocabulary={vocabulary}
-            onRecorded={() => {
-              setGranting(false);
-              onWritten();
-            }}
-            onClose={() => setGranting(false)}
-          />
-        ) : null}
-        {adjusting ? (
-          <AdjustGrantsForm
-            operator={operator}
-            vocabulary={vocabulary}
-            onWritten={onWritten}
-            onClose={() => setAdjusting(false)}
           />
         ) : null}
         <section className="flex flex-col gap-2">
@@ -614,7 +463,7 @@ function OperatorDetailPanel({
 /**
  * 「新增操作者」登记视图里的表单。一位操作者从登记到能干活在这一处走完：先登记（发行方从读口预填，主体标识与依据要人给，
  * 姓名可以先不填），落册后原地接着授予。分两处做的话，只登记不授予的人登录了什么都做不了，而回目录去找他只能认一截主体标识。
- * 授予那一段就是右栏的「调整」表单，勾中的每项单独编号，共用一次选择的授权原因。落册经 onRecorded 交回这个人是谁：目录回去时重取、
+ * 授权使用与右栏相同的「配置权限」表单，勾中的每项单独编号，共用一次选择的授权原因。落册经 onRecorded 交回这个人是谁：目录回去时重取、
  * 并把他选中。「再登记一位」留着依据不清——同一批人常是同一份依据，那是人自己填的，不是代填。
  */
 function OperatorRegistrationForm({
@@ -625,7 +474,7 @@ function OperatorRegistrationForm({
 }: {
   issuer: string;
   /** 目录读口交回的产品词表；读口没答成时没有，授予那一段就改说回目录去给。 */
-  vocabulary: Pick<OperatorListResponseBody, 'decisionKinds' | 'workScopeKinds' | 'visibilityKinds'> | null;
+  vocabulary: Pick<OperatorListResponseBody, 'faces' | 'decisionKinds' | 'workScopeKinds' | 'visibilityKinds'> | null;
   onRecorded: (identity: { issuer: string; subject: string }) => void;
   onBack: () => void;
 }) {
@@ -676,42 +525,42 @@ function OperatorRegistrationForm({
 
   if (registered !== null) {
     const called = registered.name ?? shortSubject(registered.subject);
-    return (
-      <div className="flex-1 overflow-auto p-4">
-        <div className="mx-auto flex max-w-3xl flex-col gap-3">
-          <section className="flex flex-col gap-2 rounded border border-idpxyz-border bg-idpxyz-bg p-4" role="status">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusPill label="已登记" tone="good" />
-              <span className="type-value font-medium text-idpxyz-textBright">{called}</span>
-              <Button variant="outline" size="sm" className="ml-auto type-body" onClick={another}>
-                再登记一位
-              </Button>
-            </div>
-            <p className="type-body text-idpxyz-textMuted">
-              他现在还没有任何授予，登录了也什么都做不了。接着在下面勾上他要做的事和看得见的范围；也可以先回目录，之后在他的右栏里给。
-            </p>
-            {nameMissed ? <p className="type-body text-idpxyz-danger">人已登记，姓名没有登上；回到目录后在他的右栏里再登。</p> : null}
-            <TechnicalDetails
-              rows={[
-                { label: '发行方', value: registered.issuer },
-                { label: subjectWord, value: registered.subject },
-                { label: '登记依据', value: registered.basis },
-              ]}
-            />
-          </section>
-          {vocabulary ? (
-            <AdjustGrantsForm
-              key={registered.subject}
-              title={`给${registered.name ? ` ${registered.name} ` : '他'}授予`}
-              operator={registered}
-              vocabulary={vocabulary}
-              onWritten={() => undefined}
-              onClose={onBack}
-            />
-          ) : (
-            <p className="type-body text-idpxyz-textMuted">可授的选项这会儿没读到。回到目录，在他的右栏里点「调整…」给授予。</p>
-          )}
+    const registration = (
+      <section className="flex flex-col gap-2 rounded border border-idpxyz-border p-3" role="status">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusPill label="已登记" tone="good" />
+          <span className="type-value font-medium text-idpxyz-textBright">{called}</span>
+          <Button variant="outline" size="sm" className="ml-auto type-body" onClick={another}>
+            再登记一位
+          </Button>
         </div>
+        <p className="type-body text-idpxyz-textMuted">账号已登记，保存权限后即可按授权范围使用管理台。</p>
+        {nameMissed && <p className="type-body text-idpxyz-danger">姓名未保存，可返回列表补充。</p>}
+        <TechnicalDetails
+          rows={[
+            { label: '发行方', value: registered.issuer },
+            { label: subjectWord, value: registered.subject },
+            { label: '登记依据', value: registered.basis },
+          ]}
+        />
+      </section>
+    );
+    return (
+      <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col py-4">
+        {vocabulary ? (
+          <PermissionForm
+            key={registered.subject}
+            operator={registered}
+            vocabulary={vocabulary}
+            registration={registration}
+            onClose={onBack}
+          />
+        ) : (
+          <>
+            {registration}
+            <p className="type-body text-idpxyz-textMuted">暂时无法加载权限列表。请返回列表，选中操作者后点击「配置权限」。</p>
+          </>
+        )}
       </div>
     );
   }
@@ -865,7 +714,7 @@ export function OperatorAccessPage() {
   }
   if (view === 'register') {
     return (
-      <RegisterView title="新增操作者" subtitle="把一个已经登录过的账号登进本公司的操作者册，接着给他授予" onBack={leaveRegister}>
+      <RegisterView title="新增操作者" subtitle="登记已登录过的账号，并为其配置权限" onBack={leaveRegister}>
         <OperatorRegistrationForm
           issuer={body?.issuer ?? ''}
           vocabulary={body}

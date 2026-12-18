@@ -34,7 +34,8 @@ export interface GrantChecklistSelection {
 
 export interface GrantChecklistDraft {
   basis: string;
-  effectiveStartsAt: string;
+  /** 未指定时以本次保存的时刻为准。 */
+  effectiveStartsAt?: string;
   effectiveEndsAt?: string;
   issuer: string;
   subject: string;
@@ -42,6 +43,7 @@ export interface GrantChecklistDraft {
 
 export interface GrantChecklistPlan {
   payloads: GrantDraft[];
+  selectedCount: number;
   skipped: number;
   /** 有这句话就不提交。 */
   problem: string | null;
@@ -73,26 +75,29 @@ export function createGrantNumbering() {
   };
 }
 
-/** 这个人此刻已经持有的各格里，清单上按勾选授的两类：不带细分的能力面与运营决定种类。 */
+/** 已拥有或待生效的权限在面板中标明，避免重复选择。 */
 export interface HeldGrantLines {
   faces: ReadonlySet<string>;
   decisionKinds: ReadonlySet<string>;
+  allVisibilityKinds: ReadonlySet<string>;
 }
 
 /**
  * 清单表单给每一格标「已有」用的。口径与 planGrantChecklist 跳过的那一格相同：生效中或未到的算已有，已撤销、已到期的不算
- * （可以再授）。作业范围与可见范围是逐条填的，不在勾选清单上，这里不收。
+ * （可以再授）。具体的作业范围和可见范围在提交前逐条去重。
  */
 export function heldGrantLines(already: readonly OperatorGrantRecord[], now: Date): HeldGrantLines {
   const faces = new Set<string>();
   const decisionKinds = new Set<string>();
+  const allVisibilityKinds = new Set<string>();
   for (const grant of already) {
     const standing = grantStandingAt(grant, now);
     if (standing !== 'effective' && standing !== 'pending') continue;
     if (grant.decisionKind) decisionKinds.add(grant.decisionKind);
+    else if (grant.dataVisibility?.reference === '*') allVisibilityKinds.add(grant.dataVisibility.kind);
     else if (!qualifiedFaces.has(grant.capabilityFace)) faces.add(grant.capabilityFace);
   }
-  return { faces, decisionKinds };
+  return { faces, decisionKinds, allVisibilityKinds };
 }
 
 /** 把勾选收成要登记的载荷。同一格只留一笔。 */
@@ -103,9 +108,15 @@ export function planGrantChecklist(
   now: Date,
 ): GrantChecklistPlan {
   const basis = draft.basis.trim();
-  const starts = draft.effectiveStartsAt.trim();
-  if (!basis) return { payloads: [], skipped: 0, problem: '请选择授权原因。' };
-  if (!starts) return { payloads: [], skipped: 0, problem: '请填写生效起点。' };
+  const starts = draft.effectiveStartsAt === undefined ? now.toISOString() : draft.effectiveStartsAt.trim();
+  let problem: string | null = null;
+  if (!basis) problem = '请选择授权原因。';
+  else if (!Number.isFinite(Date.parse(starts))) problem = '请检查生效时间。';
+  else if (draft.effectiveEndsAt !== undefined) {
+    const end = Date.parse(draft.effectiveEndsAt);
+    if (!Number.isFinite(end)) problem = '请检查结束时间。';
+    else if (end <= Date.parse(starts)) problem = '结束时间必须晚于生效时间。';
+  }
 
   const lines: {
     capabilityFace: string;
@@ -125,7 +136,8 @@ export function planGrantChecklist(
     const kind = scope.kind.trim();
     const reference = scope.reference.trim();
     if (kind === '' || reference === '') {
-      return { payloads: [], skipped: 0, problem: '作业范围的种类和引用都要填。' };
+      problem ??= '请选择作业类型并填写范围标识。';
+      continue;
     }
     lines.push({ capabilityFace: 'WORK_FACT_REGISTRATION', workScope: { kind, reference } });
   }
@@ -133,12 +145,10 @@ export function planGrantChecklist(
     const kind = scope.kind.trim();
     const reference = scope.reference.trim();
     if (kind === '' || reference === '') {
-      return { payloads: [], skipped: 0, problem: '可见范围的种类和引用都要填。引用填 * 表示这一类全部。' };
+      problem ??= '请选择数据类型并填写客户或仓库标识。';
+      continue;
     }
     lines.push({ capabilityFace: 'DATA_VISIBILITY', dataVisibility: { kind, reference } });
-  }
-  if (lines.length === 0) {
-    return { payloads: [], skipped: 0, problem: '还没有勾选要授的。' };
   }
 
   const covered = new Set<string>();
@@ -170,5 +180,7 @@ export function planGrantChecklist(
       basis,
     });
   }
-  return { payloads, skipped, problem: null };
+  const selectedCount = payloads.length;
+  if (!selectedCount) problem ??= skipped ? '所选权限均已拥有或待生效。' : '请选择要新增的权限。';
+  return { payloads: problem ? [] : payloads, selectedCount, skipped, problem };
 }

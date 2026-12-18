@@ -5,17 +5,17 @@ import type { OperatorGrantRecord, OperatorRecord } from './api';
 
 /** 能力面的中文，原词取自 accessidentity.CapabilityFace 各常量；词表之外的码原样显。 */
 export const capabilityFaceLabels: Record<string, string> = {
-  REGISTRY_CONFIGURATION_WRITE: '登记册配置写',
-  MASTER_DATA_AND_OPERATIONS_READ: '主数据与运营查阅读',
+  REGISTRY_CONFIGURATION_WRITE: '业务配置管理',
+  MASTER_DATA_AND_OPERATIONS_READ: '数据查看',
   OPERATION_DECISION: '运营决定',
   WORK_FACT_REGISTRATION: '作业事实登记',
-  OPERATOR_ACCESS_ADMINISTRATION: '操作者接入管理',
+  OPERATOR_ACCESS_ADMINISTRATION: '用户及权限管理',
   DATA_VISIBILITY: '数据可见范围',
 };
 
 export const dataVisibilityKindLabels: Record<string, string> = {
   CUSTOMER_ACCOUNT: '客户账户',
-  WAREHOUSE: '仓',
+  WAREHOUSE: '仓库',
 };
 
 export const workScopeKindLabels: Record<string, string> = {

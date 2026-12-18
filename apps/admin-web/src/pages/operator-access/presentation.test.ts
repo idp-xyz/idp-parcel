@@ -24,7 +24,7 @@ test('授予此刻的状态照区间与撤销判', () => {
   equal(grantQualifier({ decisionKind: 'NOT_A_DECISION' }), 'NOT_A_DECISION');
   equal(grantQualifier({ workScope: { kind: 'NODE', reference: 'SYN-NODE-01' } }), '网点 SYN-NODE-01');
   equal(grantQualifier({ dataVisibility: { kind: 'CUSTOMER_ACCOUNT', reference: '*' } }), '客户账户 全部');
-  equal(grantQualifier({ dataVisibility: { kind: 'WAREHOUSE', reference: 'IDP-WH-PVG' } }), '仓 IDP-WH-PVG');
+  equal(grantQualifier({ dataVisibility: { kind: 'WAREHOUSE', reference: 'IDP-WH-PVG' } }), '仓库 IDP-WH-PVG');
   equal(grantQualifier({}), '');
 });
 
