@@ -63,9 +63,9 @@ test('自查口没有授予只确定没有查阅，写与管理入口仍照摆',
   equal(mayMakeDecision(held, 'MANUAL_REVIEW_COMPLETION'), true);
 });
 
-test('自查口被挡住的人按操作者册读口的答复分成只管人和什么都没有，答不出不猜', () => {
-  equal(standingWithoutRead({ kind: 'outcome' }), 'administratorOnly');
-  equal(standingWithoutRead({ kind: 'notGranted' }), 'nothing');
+test('自查被拒时，操作者册的答复只判断管理权限，答不出不猜', () => {
+  equal(standingWithoutRead({ kind: 'outcome' }), 'administrator');
+  equal(standingWithoutRead({ kind: 'notGranted' }), 'notAdministrator');
   equal(standingWithoutRead({ kind: 'loginRequired' }), 'unknown');
   equal(standingWithoutRead({ kind: 'transport' }), 'unknown');
   equal(standingWithoutRead(null), 'unknown');

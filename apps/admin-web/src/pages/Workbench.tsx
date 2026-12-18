@@ -6,8 +6,10 @@ import { statusToneBanner, statusToneText } from '../components/status-tone';
 import { listRecentObjects, recentObjectHash, type RecentObject } from './my-work/recent-objects';
 import { listSavedViews, savedViewHash, type SavedView } from './my-work/saved-views';
 import { useNavigationStanding } from './use-navigation-standing';
-import { mayOpenPage, noGrantNote, nothingOpenTo, type NavigationStanding } from '../navigation-access';
+import { useOperatorBinding } from './use-operator-binding';
+import { businessAccessNote, mayOpenPage, nothingOpenTo, type NavigationStanding } from '../navigation-access';
 import { ensureSession } from '../auth/oidc';
+import { ReloginButton } from '../auth/ReloginButton';
 import { subjectWord } from './operator-access/operator-names';
 import { moduleTitleOf } from './my-work/shared';
 import { hashWithQueryValue, ADDRESS_KEYWORD_PARAM } from '../templates/address-query';
@@ -576,10 +578,11 @@ export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void })
   // 一次读进 state：工作台每次从别页回来都重挂载，重读即最新；本页只读不写这两份存储，写方是外壳（记）与两页（清 / 删）。
   const [recent] = useState<RecentObject[]>(() => listRecentObjects(window.localStorage));
   const [views] = useState<SavedView[]>(() => listSavedViews(window.localStorage));
-  // 没有查阅授予的人是只管人、还是什么都没有，照自查与操作者册那一问分；答出之前是不知道，首页那一句先不摆，不先说错再改口。
   const { navigation, withoutRead: standing } = useNavigationStanding();
-  const nothingOpen = nothingOpenTo(parcelNavigationSections, navigation);
-  const ownSubject = useOwnSubjectClaim(nothingOpen);
+  const binding = useOperatorBinding();
+  const note = nothingOpenTo(parcelNavigationSections, navigation) ? businessAccessNote(binding, pageTitleById['operator-access']) : null;
+  const showSubject = note !== null && binding?.kind === 'notGranted';
+  const ownSubject = useOwnSubjectClaim(showSubject);
   const { held, standing: duty } = useDutyStanding();
   const entries = entriesFor(navigation, held, duty);
 
@@ -609,21 +612,22 @@ export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void })
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto max-w-[1360px] px-7 py-6">
-        {standing === 'administratorOnly' && (
+        {standing === 'administrator' && (
           <p className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2 type-body text-idpxyz-text">
-            你现在只能管理账号。要查看运单、客户和价格，先到
+            你可以管理账号和审批规则。要查看运单、客户和价格，请在
             <button type="button" className="mx-1 text-idpxyz-accent underline" onClick={() => onNavigate?.('operator-access')}>
               操作者与授予
             </button>
-            给自己加上主数据与运营查阅。
+            中为当前账号授予「数据查看」权限。
           </p>
         )}
-        {nothingOpen && (
-          <p className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2 type-body text-idpxyz-text">
-            {noGrantNote(pageTitleById['operator-access'])}
-            {ownSubject ? (
+        {note && (
+          <p role="status" className="mb-4 rounded border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2 type-body text-idpxyz-text">
+            {note}
+            {binding?.kind === 'loginRequired' && <ReloginButton size="inline" />}
+            {showSubject && ownSubject ? (
               <span className="mt-1 block text-idpxyz-textMuted">
-                管理员登记你时要用你的{subjectWord}：<span className="font-mono select-all text-idpxyz-text">{ownSubject}</span>
+                如需登记，请将{subjectWord}提供给管理员。<span className="block break-all font-mono select-all text-idpxyz-text">{ownSubject}</span>
               </span>
             ) : null}
           </p>

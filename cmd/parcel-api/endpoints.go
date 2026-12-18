@@ -65,8 +65,8 @@ const (
 	faceWorkFact          faceFamily = "作业事实登记"
 	// faceOperatorAccessAdministration：操作者接入管理（ADR-0363 决定一）——操作者册的三个写面与本租户操作者册的查阅读。
 	faceOperatorAccessAdministration faceFamily = "操作者接入管理"
-	// 只有本人绑定查询接受这两种授予中的任一种。
-	faceOperatorBinding faceFamily = faceOperationsRead + "或" + faceOperatorAccessAdministration
+	// 本人绑定查询单独核权，见 OperatorMinter.ResolveOperatorBinding。
+	faceOperatorBinding faceFamily = faceOperationsRead + "或" + faceOperatorAccessAdministration + "或商业发布审批或价卡发布审批或计价基础数据复核"
 	// faceIntegrationClient：集成客户端族（ADR-0149）。
 	faceIntegrationClient faceFamily = "集成客户端"
 )

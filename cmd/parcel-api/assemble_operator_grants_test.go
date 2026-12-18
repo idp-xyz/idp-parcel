@@ -85,6 +85,7 @@ func TestOperatorGrantsAnswerFromTheOperatorChannel(t *testing.T) {
 			[]string{"MASTER_DATA_AND_OPERATIONS_READ"}, []string{}},
 		{"write without read is not a read grant", []grantSpec{write}, "presented.operator.token", http.StatusForbidden, "OPERATOR_NOT_GRANTED", nil, nil},
 		{"first administrator cannot read grants through the business channel", []grantSpec{{face: accessidentity.CapabilityOperatorAccessAdministration}}, "presented.operator.token", http.StatusForbidden, "OPERATOR_NOT_GRANTED", nil, nil},
+		{"approval grants do not grant business read", []grantSpec{{face: accessidentity.CapabilityCommercialApproval}, {face: accessidentity.CapabilityPriceCardApproval}, {face: accessidentity.CapabilityReferenceReview}}, "presented.operator.token", http.StatusForbidden, "OPERATOR_NOT_GRANTED", nil, nil},
 		{"no bearer token", []grantSpec{read}, "", http.StatusUnauthorized, "OPERATOR_CREDENTIAL_REJECTED", nil, nil},
 	}
 	for _, testCase := range cases {

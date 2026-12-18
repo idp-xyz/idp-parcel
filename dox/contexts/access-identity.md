@@ -177,7 +177,7 @@
 | 列本租户登了姓名的操作者（标识写成「发行方#sub」） | `/operator-name-list` | 主数据与运营查阅读 |
 | 审批规则、人员区间、版本与经办记录 | `/operator-approval-policies` `/operator-approval-policy-changes` | 操作者接入管理 |
 | 登操作者、登授予、撤授予、更正授权原因；登作业设备、停用作业设备 | `/operator-registrations` `/operator-grant-registrations` `/operator-grant-revocations` `/operator-grant-corrections` `/work-device-registrations` `/work-device-deactivations` | 操作者接入管理 |
-| 仅查本会话操作者绑定的租户，供管理台顶栏显示公司编码 | `/operator-binding` | 主数据与运营查阅读或操作者接入管理 |
+| 仅查本会话操作者绑定的租户，供管理台顶栏显示公司编码 | `/operator-binding` | 主数据与运营查阅读、操作者接入管理、商业发布审批、价卡发布审批、计价基础数据复核中任一项生效 |
 | 查本人的授予、端点表上各写口要哪一格（运营决定到种类）与本人的客户可见范围，管理台据此收起明确做不了的写入口、原处说谁能用，替客户录单只列看得见的客户 | `/operator-grants` | 主数据与运营查阅读 |
 | 查作业设备册 | `/work-devices` | 主数据与运营查阅读 |
 | 本租户每一对有人问的准入要求此刻放没放行，没放行的卡在哪（试点治理页「现状」） | `/admission-coverage` | 主数据与运营查阅读 |

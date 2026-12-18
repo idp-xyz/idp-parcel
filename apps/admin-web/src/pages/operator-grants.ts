@@ -60,16 +60,12 @@ export function heldGrantsFromSelfQuery(answer: ApiResult<OperatorGrantsResponse
   return heldGrantsOf(answer);
 }
 
-/**
- * 自查口被挡住的人此刻站在哪。自查口只对持主数据与运营查阅读的人答，被挡住时分不出「只有操作者接入管理」和「什么都没有、
- * 甚至还没登记」——这两种人下一步该做的事相反：前一种给自己加查阅，后一种把主体标识交给管理员。操作者册的读口只对持
- * 操作者接入管理的人答成，拿它的答复来分；它也答不出时仍是不知道，不替人猜。
- */
-export type StandingWithoutRead = 'administratorOnly' | 'nothing' | 'unknown';
+/** 自查被拒后，操作者册只能证实有没有接入管理权限，无法判断审批等其他授予。 */
+export type StandingWithoutRead = 'administrator' | 'notAdministrator' | 'unknown';
 
 export function standingWithoutRead(operatorCatalogue: Pick<ApiResult<unknown>, 'kind'> | null): StandingWithoutRead {
-  if (operatorCatalogue?.kind === 'outcome') return 'administratorOnly';
-  if (operatorCatalogue?.kind === 'notGranted') return 'nothing';
+  if (operatorCatalogue?.kind === 'outcome') return 'administrator';
+  if (operatorCatalogue?.kind === 'notGranted') return 'notAdministrator';
   return 'unknown';
 }
 

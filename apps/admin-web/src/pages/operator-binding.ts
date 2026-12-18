@@ -2,11 +2,21 @@
 // 租户——`id_token` 里没有租户声明，绑定只登在服务端（ADR-0100 决定二）。纯函数，node:test 钉着；取数与钩子在
 // use-operator-binding.ts。只做类型导入，好让 run-tests 的 CommonJS 发射直接加载本文件。
 
+import type { AccessRefusal } from '../auth/access-refusal';
 import type { ApiResult } from './catalogue-api';
 
 export interface OperatorBindingResponseBody {
   outcome: string;
   tenantId: string;
+}
+
+export type OperatorBinding = { kind: 'bound'; tenantId: string } | AccessRefusal | { kind: 'unknown' };
+
+/** 只有明确拒绝时才提示核对账号登记，读不出绑定时保留重试。 */
+export function operatorBindingOf(answer: ApiResult<OperatorBindingResponseBody>): OperatorBinding {
+  if (answer.kind === 'notGranted' || answer.kind === 'loginRequired' || answer.kind === 'unconfigured') return answer;
+  const tenantId = boundTenantOf(answer);
+  return tenantId ? { kind: 'bound', tenantId } : { kind: 'unknown' };
 }
 
 /**

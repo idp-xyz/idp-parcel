@@ -5,6 +5,7 @@
 
 import type { HeldGrants, StandingWithoutRead } from './pages/operator-grants';
 import { operationsReadFace, operatorAccessAdministrationFace } from './pages/operator-grants';
+import type { OperatorBinding } from './pages/operator-binding';
 
 /**
  * 一页要什么才打得开：
@@ -39,7 +40,7 @@ export interface NavigationStanding {
 export function navigationStandingOf(held: HeldGrants | undefined, standing: StandingWithoutRead): NavigationStanding {
   if (held === undefined) return { read: undefined, administer: undefined };
   if (held.readProbeRefused) {
-    return { read: false, administer: standing === 'administratorOnly' ? true : standing === 'nothing' ? false : undefined };
+    return { read: false, administer: standing === 'unknown' ? undefined : standing === 'administrator' };
   }
   return { read: held.faces.has(operationsReadFace), administer: held.faces.has(operatorAccessAdministrationFace) };
 }
@@ -67,12 +68,21 @@ export function sectionsOpenTo<Section extends { items: readonly { id: string }[
     .filter((section) => section.items.length > 0);
 }
 
-/** 收完只剩不发请求的那几页：这个账号确知什么都打不开，首页说一句请管理员授予。不知道时不说。 */
+/** 只剩本地页面不代表没有授权，独立审批人也可能缺少主数据与运营查阅读。 */
 export function nothingOpenTo(sections: readonly { items: readonly { id: string }[] }[], standing: NavigationStanding): boolean {
   return sectionsOpenTo(sections, standing).every((section) => section.items.every((item) => pageGateOf(item.id) === 'open'));
 }
 
-/** 什么都打不开时首页那一句。页名取左栏上那一页的名字。 */
-export function noGrantNote(operatorAccessTitle: string): string {
-  return `你的账号还没有任何授权，请管理员在「${operatorAccessTitle}」里给你授权。`;
+/** 查阅与管理均被拒后，已确认公司的人无需重新登记。 */
+export function businessAccessNote(binding: OperatorBinding | null, operatorAccessTitle: string): string | null {
+  if (binding === null) return null;
+  if (binding.kind === 'bound') {
+    return `当前账号缺少「数据查看」权限，无法查看待审批的单据。请联系管理员在「${operatorAccessTitle}」中补授该权限。`;
+  }
+  if (binding.kind === 'notGranted') {
+    return `当前账号无法访问业务页面。请联系管理员在「${operatorAccessTitle}」中核对账号登记和「数据查看」权限。`;
+  }
+  if (binding.kind === 'loginRequired') return '请重新登录以确认账号所属公司。';
+  if (binding.kind === 'unconfigured') return '公司查询的接入渠道尚未配置，请联系系统管理员。';
+  return '暂时无法确认账号所属公司，请刷新页面重试。';
 }

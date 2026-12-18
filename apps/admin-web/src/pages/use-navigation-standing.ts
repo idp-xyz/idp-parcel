@@ -3,7 +3,7 @@ import { navigationStandingOf, type NavigationStanding } from '../navigation-acc
 import { standingWithoutRead, type StandingWithoutRead } from './operator-grants';
 import { useHeldGrants } from './use-operator-grants';
 
-// 自查口被挡住的人只管人还是什么都没有，多问一次操作者册的读口来分（standingWithoutRead）。左栏与首页都要这一问：同
+// 自查被拒后，再从操作者册判断能否管理账号（standingWithoutRead）。左栏与首页都要这一问，同
 // loadHeldGrants 一样记在模块级，一页加载只问一次；答不出（unknown）不记，下一次挂载再问。那一页的 api 动态引入，静态引会
 // 把它钉进入口块。
 let pending: Promise<StandingWithoutRead> | null = null;

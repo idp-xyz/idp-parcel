@@ -111,17 +111,23 @@ func (minter *OperatorMinter) verifiedOperator(ctx context.Context, credential O
 	return subject, standing, nil
 }
 
-// ResolveOperatorBinding 只答本人绑定的租户。首位管理员在分配业务权限之前也要能认出自己正在管理哪家公司。
+// ResolveOperatorBinding 只答本人绑定的租户。管理员和审批人即使没有主数据与运营查阅读，也要能辨认公司。
+// 这里不铸造业务信封，查阅和审批各自仍按请求核权。
 func (minter *OperatorMinter) ResolveOperatorBinding(ctx context.Context, credential OperatorCredential) (string, error) {
 	_, standing, err := minter.verifiedOperator(ctx, credential)
 	if err != nil {
 		return "", err
 	}
 	at := minter.now()
-	if !standing.HoldsAt(CapabilityMasterDataAndOperationsRead, at) && !standing.HoldsAt(CapabilityOperatorAccessAdministration, at) {
-		return "", ErrOperatorNotGranted
+	for _, face := range [...]CapabilityFace{
+		CapabilityMasterDataAndOperationsRead, CapabilityOperatorAccessAdministration,
+		CapabilityCommercialApproval, CapabilityPriceCardApproval, CapabilityReferenceReview,
+	} {
+		if standing.HoldsAt(face, at) {
+			return standing.binding.tenantID, nil
+		}
 	}
-	return standing.binding.tenantID, nil
+	return "", ErrOperatorNotGranted
 }
 
 // MintOperator 铸造一次操作者出示的信封：校验令牌 → 查操作者册 → 按请求的租户与能力面核授予。
