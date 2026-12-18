@@ -17,8 +17,10 @@ var ErrIncompleteOperatorCatalogueRow = errors.New("access identity: operator ca
 // RecordedGrantRow 是操作者册查阅交回的一笔授予：册上的授予（连同撤销）加它的登记时刻。登记时刻不进 OperatorGrant——
 // 它不是授予的内容，重放比对不看它；查阅页按它排序、显示「谁先登的」，所以只在查阅行上带。
 type RecordedGrantRow struct {
-	recorded   RecordedGrant
-	recordedAt time.Time
+	actions           []GrantAction
+	revokedRecordedAt time.Time
+	recorded          RecordedGrant
+	recordedAt        time.Time
 }
 
 func NewRecordedGrantRow(recorded RecordedGrant, recordedAt time.Time) (RecordedGrantRow, error) {

@@ -15,7 +15,7 @@ import { accessRefusalCode, accessRefusalTitle } from '../../auth/access-refusal
 import { ensureSession } from '../../auth/oidc';
 import type { ApiResult } from '../catalogue-api';
 import { catalogueConditionsNarrow } from '../catalogue-query';
-import { catalogueViewState, formatInstant } from '../catalogue-view';
+import { catalogueViewState } from '../catalogue-view';
 import { useCatalogueCursor, useSettledKeyword } from '../use-catalogue-cursor';
 import { pastFirstPage } from '../shipment-request/cursor-pager';
 import { currentDisplayTimeZone, wallTimeOf, wallTimeToRfc3339 } from '../moment';
@@ -35,30 +35,17 @@ import {
 } from './api';
 import { PermissionForm } from './adjust-grants-form';
 import { ApprovalRulesView } from './ApprovalRulesView';
-import { decisionBundles, operatorBrief } from './operator-brief';
-import {
-  faceLabel,
-  grantQualifier,
-  grantStandingAt,
-  grantStandingLabels,
-  operatorWriteOutcomeLabel,
-  shortSubject,
-  decisionKindLabel,
-  type GrantStanding,
-} from './presentation';
+import { operatorBrief } from './operator-brief';
+import { operatorWriteOutcomeLabel, shortSubject } from './presentation';
+import { PermissionLedger } from './permission-ledger';
+import { PermissionWarnings, useGrantClock } from './permission-common';
+import { grantWarnings, permissionName, revokeBlock } from './permission-model';
 
 // 主责出处的唯一来源是 navigation 的 moduleInfoById，只读引用，不抄第二份。
 const info = moduleInfoById['operator-access'];
 const MODULE_ID = 'operator-access';
 const VIEW_PARAM = 'tab';
 const APPROVAL_RULES_TAB = 'approval-rules';
-
-const standingTone: Record<GrantStanding, 'good' | 'info' | 'warn' | 'muted'> = {
-  effective: 'good',
-  pending: 'info',
-  expired: 'muted',
-  revoked: 'warn',
-};
 
 const columns: WorkbenchColumn<OperatorRecord>[] = [
   {
@@ -175,7 +162,7 @@ function NameForm({ operator, onRecorded, onClose }: { operator: OperatorRecord;
 }
 
 /** 「撤销」对话框：撤销时刻与依据都要人给；答复原样示在框里，落册后页面重取。 */
-function RevokeDialog({ grant, onClose, onRevoked }: { grant: OperatorGrantRecord | null; onClose: () => void; onRevoked: () => void }) {
+function RevokeDialog({ operator, grant, onClose, onRevoked }: { operator: OperatorRecord; grant: OperatorGrantRecord | null; onClose: () => void; onRevoked: () => void }) {
   const timeZone = currentDisplayTimeZone();
   const [revokedAt, setRevokedAt] = useState('');
   const [basis, setBasis] = useState('');
@@ -189,11 +176,11 @@ function RevokeDialog({ grant, onClose, onRevoked }: { grant: OperatorGrantRecor
     setBusy(false);
   }, [grant?.grantId]);
   const revokedRfc = wallTimeToRfc3339(revokedAt, timeZone);
-  const complete = grant !== null && basis.trim() !== '' && revokedRfc !== null;
+  const complete = grant !== null && !revokeBlock(grant, !!operator.self, new Date()) && basis.trim() !== '' && revokedRfc !== null;
   const submit = () => {
     if (busy || !complete || grant === null || revokedRfc === null) return;
     setBusy(true);
-    void revokeOperatorGrant({ grantId: grant.grantId, revokedAt: revokedRfc, basis: basis.trim() }).then((next) => {
+    void revokeOperatorGrant({ batchId: crypto.randomUUID(), grantId: grant.grantId, revokedAt: revokedRfc, basis: basis.trim() }).then((next) => {
       setBusy(false);
       setAnswer(next);
       if (next.kind === 'outcome' && (next.body.outcome === 'RECORDED' || next.body.outcome === 'ALREADY_REGISTERED')) onRevoked();
@@ -204,10 +191,11 @@ function RevokeDialog({ grant, onClose, onRevoked }: { grant: OperatorGrantRecor
       <DialogContent size="md" className="p-0" aria-label="撤销授予">
         {grant ? (
           <div className="flex flex-col gap-3 p-5">
-            <h2 className="type-title font-semibold text-idpxyz-textBright">撤销「{grantQualifier(grant) || faceLabel(grant.capabilityFace)}」权限？</h2>
+            <h2 className="type-title font-semibold text-idpxyz-textBright">撤销 {operator.name ?? shortSubject(operator.subject)} 的「{permissionName(grant)}」权限？</h2>
             <p className="type-body text-idpxyz-textMuted">
               撤销将从指定时刻生效。授权历史会保留，如需恢复权限，请重新授权。
             </p>
+            <PermissionWarnings items={grantWarnings(operator.grants, [], [grant], new Date())} />
             <p className="break-all type-caption text-idpxyz-textMuted">授权编号 {grant.grantId}</p>
             <WallTimeInput label="撤销时刻" value={revokedAt} onChange={setRevokedAt} note={`默认是打开这个窗口的时刻；按本地时刻（${timeZone}）填。`} />
             <TextInput label="撤销原因" value={basis} onChange={setBasis} placeholder="请填写撤销原因或审批单号" />
@@ -227,56 +215,6 @@ function RevokeDialog({ grant, onClose, onRevoked }: { grant: OperatorGrantRecor
   );
 }
 
-const grantGrid = 'grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-2';
-
-function GrantLine({
-  grant,
-  now,
-  readOnly,
-  onRevoke,
-  label,
-}: {
-  grant: OperatorGrantRecord;
-  now: Date;
-  readOnly: boolean;
-  onRevoke: () => void;
-  /** 格子上的名字。缺省用能力面或决定种类的中文。 */
-  label?: string;
-}) {
-  const standing = grantStandingAt(grant, now);
-  const text = label ?? (grant.decisionKind ? decisionKindLabel(grant.decisionKind) : faceLabel(grant.capabilityFace));
-  return (
-    <li className="flex min-w-0 flex-col gap-0.5 rounded border border-idpxyz-border px-2.5 py-1.5 type-body">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="text-idpxyz-text">{text}</span>
-          <StatusPill label={grantStandingLabels[standing]} tone={standingTone[standing]} />
-        </div>
-        {!readOnly && (standing === 'effective' || standing === 'pending') ? (
-          <Button variant="ghost" size="sm" className="type-caption shrink-0 text-idpxyz-textMuted" onClick={onRevoke}>
-            撤销
-          </Button>
-        ) : null}
-      </div>
-      <TechnicalDetails
-        rows={[
-          { label: '授权编号', value: grant.grantId },
-          { label: '授权原因', value: grant.basis },
-          { label: '登记时间', value: grant.recordedAt },
-          ...(grant.decisionKind ? [{ label: '决定种类', value: grant.decisionKind }] : []),
-          ...(grant.workScope ? [{ label: '作业范围', value: `${grant.workScope.kind} ${grant.workScope.reference}` }] : []),
-          ...(grant.dataVisibility ? [{ label: '可见范围', value: `${grant.dataVisibility.kind} ${grant.dataVisibility.reference}` }] : []),
-          { label: '生效', value: `${formatInstant(grant.effectiveStartsAt)} → ${grant.effectiveEndsAt ? formatInstant(grant.effectiveEndsAt) : '不设终点'}` },
-          ...(grant.revocation ? [{ label: '撤销', value: `${formatInstant(grant.revocation.revokedAt)} · ${grant.revocation.basis}` }] : []),
-        ]}
-      />
-    </li>
-  );
-}
-
-/**
- * 右栏按三句展开：能做的事、看得见、登记事实。调整一次登多笔，撤销仍是一笔。没有管理授予时只看。
- */
 function OperatorDetailPanel({
   operator,
   vocabulary,
@@ -290,7 +228,8 @@ function OperatorDetailPanel({
   onClose: () => void;
   onWritten: () => void;
 }) {
-  const [configuring, setConfiguring] = useState(false);
+  const now = useGrantClock(operator.grants);
+  const [configuring, setConfiguring] = useState<OperatorGrantRecord[] | null>(null);
   const [naming, setNaming] = useState(false);
   const [revoking, setRevoking] = useState<OperatorGrantRecord | null>(null);
   if (configuring && !readOnly) {
@@ -300,15 +239,13 @@ function OperatorDetailPanel({
           operator={operator}
           vocabulary={vocabulary}
           onWritten={onWritten}
-          onClose={() => setConfiguring(false)}
+          initialRemovals={configuring}
+          onClose={() => setConfiguring(null)}
         />
       </div>
     );
   }
-  const now = new Date();
   const brief = operatorBrief(operator, now);
-  const offered = new Set(vocabulary.decisionKinds);
-  const knownBundles = new Set(decisionBundles.flatMap((bundle) => bundle.kinds));
   return (
     <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`操作者 ${operator.name ?? operator.subject}`}>
       <div className="space-y-2 border-b border-idpxyz-border px-5 pb-3 pt-4">
@@ -321,7 +258,12 @@ function OperatorDetailPanel({
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {!readOnly && !naming && (
-              <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} onClick={() => setConfiguring(true)}>
+              <Button variant="ghost" size="sm" className="type-body" onClick={() => setNaming(true)}>
+                {operator.name ? '改姓名' : '登姓名'}
+              </Button>
+            )}
+            {!readOnly && !naming && (
+              <Button variant="default" size="sm" className={`${primaryActionClass} type-body`} onClick={() => setConfiguring([])}>
                 配置权限
               </Button>
             )}
@@ -332,11 +274,6 @@ function OperatorDetailPanel({
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-3">
-        {!readOnly && !naming ? (
-          <Button variant="outline" size="sm" className="type-body self-start" onClick={() => setNaming(true)}>
-            {operator.name ? '改姓名…' : '登姓名…'}
-          </Button>
-        ) : null}
         {naming ? (
           <NameForm
             operator={operator}
@@ -347,97 +284,8 @@ function OperatorDetailPanel({
             onClose={() => setNaming(false)}
           />
         ) : null}
-        <section className="flex flex-col gap-2">
-          <h3 className="type-body font-medium text-idpxyz-text">能做的事</h3>
-          {operator.grants.some(
-            (grant) => grant.capabilityFace !== 'OPERATION_DECISION' && grant.capabilityFace !== 'DATA_VISIBILITY' && grant.capabilityFace !== 'WORK_FACT_REGISTRATION',
-          ) ? (
-            <ul className={grantGrid}>
-              {operator.grants
-                .filter(
-                  (grant) =>
-                    grant.capabilityFace !== 'OPERATION_DECISION' &&
-                    grant.capabilityFace !== 'DATA_VISIBILITY' &&
-                    grant.capabilityFace !== 'WORK_FACT_REGISTRATION',
-                )
-                .map((grant) => (
-                  <GrantLine key={grant.grantId} grant={grant} now={now} readOnly={readOnly} onRevoke={() => setRevoking(grant)} />
-                ))}
-            </ul>
-          ) : operator.grants.some((grant) => grant.decisionKind || grant.capabilityFace === 'WORK_FACT_REGISTRATION') ? null : (
-            <p className="type-body text-idpxyz-textMuted">还不能做业务。</p>
-          )}
-          {operator.grants.some((grant) => grant.capabilityFace === 'WORK_FACT_REGISTRATION') ? (
-            <div className="flex flex-col gap-2">
-              <h4 className="type-body text-idpxyz-textMuted">现场作业</h4>
-              <ul className={grantGrid}>
-                {operator.grants
-                  .filter((grant) => grant.capabilityFace === 'WORK_FACT_REGISTRATION')
-                  .map((grant) => (
-                    <GrantLine
-                      key={grant.grantId}
-                      grant={grant}
-                      now={now}
-                      readOnly={readOnly}
-                      label={grantQualifier(grant) || faceLabel(grant.capabilityFace)}
-                      onRevoke={() => setRevoking(grant)}
-                    />
-                  ))}
-              </ul>
-            </div>
-          ) : null}
-          {decisionBundles.map((bundle) => {
-            const grants = operator.grants.filter((grant) => grant.decisionKind && bundle.kinds.includes(grant.decisionKind));
-            if (grants.length === 0) return null;
-            const held = grants.filter((grant) => grantStandingAt(grant, now) === 'effective').length;
-            const total = bundle.kinds.filter((kind) => offered.has(kind)).length;
-            return (
-              <div key={bundle.id} className="flex flex-col gap-2">
-                <h4 className="type-body text-idpxyz-textMuted">
-                  {bundle.label} {held}/{total || bundle.kinds.length}
-                </h4>
-                <ul className={grantGrid}>
-                  {grants.map((grant) => (
-                    <GrantLine key={grant.grantId} grant={grant} now={now} readOnly={readOnly} onRevoke={() => setRevoking(grant)} />
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-          {operator.grants.some((grant) => grant.decisionKind && !knownBundles.has(grant.decisionKind)) ? (
-            <div className="flex flex-col gap-2">
-              <h4 className="type-body text-idpxyz-textMuted">其他</h4>
-              <ul className={grantGrid}>
-                {operator.grants
-                  .filter((grant) => grant.decisionKind && !knownBundles.has(grant.decisionKind))
-                  .map((grant) => (
-                    <GrantLine key={grant.grantId} grant={grant} now={now} readOnly={readOnly} onRevoke={() => setRevoking(grant)} />
-                  ))}
-              </ul>
-            </div>
-          ) : null}
-        </section>
-        <section className="flex flex-col gap-2">
-          <h3 className="type-body font-medium text-idpxyz-text">看得见</h3>
-          {operator.grants.some((grant) => grant.capabilityFace === 'DATA_VISIBILITY') ? (
-            <ul className={grantGrid}>
-              {operator.grants
-                .filter((grant) => grant.capabilityFace === 'DATA_VISIBILITY')
-                .map((grant) => (
-                  <GrantLine
-                    key={grant.grantId}
-                    grant={grant}
-                    now={now}
-                    readOnly={readOnly}
-                    label={grantQualifier(grant) || faceLabel(grant.capabilityFace)}
-                    onRevoke={() => setRevoking(grant)}
-                  />
-                ))}
-            </ul>
-          ) : (
-            <p className="type-body text-idpxyz-textMuted">看不见业务数据。没授客户或仓，就是这一类什么都看不见。</p>
-          )}
-        </section>
+        <PermissionLedger operator={operator} readOnly={readOnly} now={now} onRevoke={setRevoking}
+          onConfigure={setConfiguring} onWritten={onWritten} />
         <TechnicalDetails
           title="登记事实"
           rows={[
@@ -449,6 +297,7 @@ function OperatorDetailPanel({
         />
       </div>
       <RevokeDialog
+        operator={operator}
         grant={revoking}
         onClose={() => setRevoking(null)}
         onRevoked={() => {

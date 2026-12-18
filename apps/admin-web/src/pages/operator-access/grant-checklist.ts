@@ -20,7 +20,7 @@ export function isGrantRecorded(outcome: string): boolean {
   return outcome === 'RECORDED' || outcome === 'ALREADY_REGISTERED';
 }
 
-type GrantDraft = Omit<OperatorGrantPayload, 'grantId'>;
+export type GrantDraft = Omit<OperatorGrantPayload, 'grantId'>;
 
 /** 不带细分就不能授的几格：运营决定要种类，作业事实要范围，数据可见范围要种类和引用。 */
 const qualifiedFaces = new Set(['OPERATION_DECISION', 'WORK_FACT_REGISTRATION', 'DATA_VISIBILITY']);
@@ -29,6 +29,7 @@ export interface GrantChecklistSelection {
   faces: readonly string[];
   decisionKinds: readonly string[];
   workScopes: readonly { kind: string; reference: string }[];
+  allVisibilityKinds?: readonly string[];
   visibilities?: readonly { kind: string; reference: string }[];
 }
 
@@ -42,6 +43,7 @@ export interface GrantChecklistDraft {
 }
 
 export interface GrantChecklistPlan {
+  selected: GrantDraft[];
   payloads: GrantDraft[];
   selectedCount: number;
   skipped: number;
@@ -106,16 +108,19 @@ export function planGrantChecklist(
   draft: GrantChecklistDraft,
   already: readonly OperatorGrantRecord[],
   now: Date,
+  removing: readonly OperatorGrantRecord[] = [],
 ): GrantChecklistPlan {
   const basis = draft.basis.trim();
   const starts = draft.effectiveStartsAt === undefined ? now.toISOString() : draft.effectiveStartsAt.trim();
   let problem: string | null = null;
   if (!basis) problem = '请选择授权原因。';
   else if (!Number.isFinite(Date.parse(starts))) problem = '请检查生效时间。';
+  else if (!draft.effectiveEndsAt && basis.split('·')[0].trim() === '临时授权') problem = '临时授权请填写结束时间。';
   else if (draft.effectiveEndsAt !== undefined) {
     const end = Date.parse(draft.effectiveEndsAt);
     if (!Number.isFinite(end)) problem = '请检查结束时间。';
     else if (end <= Date.parse(starts)) problem = '结束时间必须晚于生效时间。';
+    else if (end <= now.getTime()) problem = '结束时间已过，请选择未来的时间。';
   }
 
   const lines: {
@@ -139,13 +144,29 @@ export function planGrantChecklist(
       problem ??= '请选择作业类型并填写范围标识。';
       continue;
     }
+    if (reference === '*') {
+      problem ??= '作业范围请指定具体标识，不能填星号。';
+      continue;
+    }
     lines.push({ capabilityFace: 'WORK_FACT_REGISTRATION', workScope: { kind, reference } });
   }
+  const all = new Set(selection.allVisibilityKinds);
+  for (const kind of all) lines.push({ capabilityFace: 'DATA_VISIBILITY', dataVisibility: { kind, reference: '*' } });
+  // 缩小范围时可以同批撤销全部并补授具体项，去重仍按完整的原清单。
+  const held = heldGrantLines(already.filter((grant) => !removing.includes(grant)), now);
   for (const scope of selection.visibilities ?? []) {
     const kind = scope.kind.trim();
     const reference = scope.reference.trim();
     if (kind === '' || reference === '') {
       problem ??= '请选择数据类型并填写客户或仓库标识。';
+      continue;
+    }
+    if (reference === '*') {
+      problem ??= '请使用全部范围复选框，指定项不能填星号。';
+      continue;
+    }
+    if (all.has(kind) || held.allVisibilityKinds.has(kind)) {
+      problem ??= '已有或已选全部范围，请移除同类指定项。';
       continue;
     }
     lines.push({ capabilityFace: 'DATA_VISIBILITY', dataVisibility: { kind, reference } });
@@ -182,5 +203,5 @@ export function planGrantChecklist(
   }
   const selectedCount = payloads.length;
   if (!selectedCount) problem ??= skipped ? '所选权限均已拥有或待生效。' : '请选择要新增的权限。';
-  return { payloads: problem ? [] : payloads, selectedCount, skipped, problem };
+  return { selected: payloads, payloads: problem ? [] : payloads, selectedCount, skipped, problem };
 }

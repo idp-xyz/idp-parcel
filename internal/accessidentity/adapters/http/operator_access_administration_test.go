@@ -85,6 +85,7 @@ type registrarFake struct {
 	bindings    []accessidentity.OperatorBinding
 	grants      []accessidentity.OperatorGrant
 	revocations []accessidentity.GrantRevocation
+	corrections []accessidentity.GrantBasisCorrection
 }
 
 func (fake *registrarFake) RegisterOperator(_ context.Context, binding accessidentity.OperatorBinding) (accessidentity.OperatorRegistrationOutcome, error) {
@@ -99,6 +100,11 @@ func (fake *registrarFake) RegisterGrant(_ context.Context, grant accessidentity
 
 func (fake *registrarFake) RegisterRevocation(_ context.Context, revocation accessidentity.GrantRevocation) (accessidentity.OperatorRegistrationOutcome, error) {
 	fake.revocations = append(fake.revocations, revocation)
+	return fake.outcome, fake.err
+}
+
+func (fake *registrarFake) CorrectGrantBasis(_ context.Context, correction accessidentity.GrantBasisCorrection) (accessidentity.OperatorRegistrationOutcome, error) {
+	fake.corrections = append(fake.corrections, correction)
 	return fake.outcome, fake.err
 }
 
@@ -372,6 +378,7 @@ type writeFixture struct {
 }
 
 const (
+	validCorrectionPayload = `{"grantId":"SYN-GRANT-NEW","basis":"岗位调整","expectedRevision":0,"batchId":"SYN-BATCH"}`
 	validOperatorPayload   = `{"issuer":"https://id.syn.example/dex","subject":"SYN-OPERATOR-02","basis":"SYN-BASIS-OP-02"}`
 	validGrantPayload      = `{"grantId":"SYN-GRANT-NEW","issuer":"https://id.syn.example/dex","subject":"SYN-OPERATOR-02","capabilityFace":"REGISTRY_CONFIGURATION_WRITE","effectiveStartsAt":"2026-01-01T00:00:00Z","basis":"SYN-BASIS-GRANT"}`
 	validRevocationPayload = `{"grantId":"SYN-GRANT-NEW","revokedAt":"2026-11-04T08:00:00Z","basis":"SYN-BASIS-REVOKE"}`
@@ -399,14 +406,17 @@ func writeFixtures(t *testing.T, authenticator identityhttp.OperatorAccessAdmini
 		build(identityhttp.OperatorGrantRevocationsPath, validRevocationPayload, func(tx *transactorFake, registrar *registrarFake, catalogue *operatorCatalogueFake) (http.Handler, error) {
 			return identityhttp.NewRegisterOperatorGrantRevocationEndpoint(authenticator, tx, registrar, catalogue, func() time.Time { return administrationAt })
 		}),
+		build(identityhttp.OperatorGrantCorrectionsPath, validCorrectionPayload, func(tx *transactorFake, registrar *registrarFake, _ *operatorCatalogueFake) (http.Handler, error) {
+			return identityhttp.NewCorrectOperatorGrantEndpoint(authenticator, tx, registrar)
+		}),
 	}
 }
 
 func (fixture writeFixture) registrations() int {
-	return len(fixture.registrar.bindings) + len(fixture.registrar.grants) + len(fixture.registrar.revocations)
+	return len(fixture.registrar.bindings) + len(fixture.registrar.grants) + len(fixture.registrar.revocations) + len(fixture.registrar.corrections)
 }
 
-// Covers: ADR-0363 决定二——三个写口各走三格准入；认证不过不读载荷、不开事务；只收 POST。
+// Covers: ADR-0363 决定二——各写口走三格准入；认证不过不读载荷、不开事务；只收 POST。
 func TestOperatorWriteEndpointsAnswerGrades(t *testing.T) {
 	for _, testCase := range admissionGrades() {
 		for _, fixture := range writeFixtures(t, adminAuthenticatorFake{err: testCase.err}, accessidentity.OperatorRegistrationRecorded, nil) {
@@ -443,6 +453,11 @@ func TestOperatorWriteEndpointsRejectMalformedPayloads(t *testing.T) {
 			`{"grantId":"G","issuer":"i","subject":"s","capabilityFace":"GOVERNANCE_REGISTRATION","effectiveStartsAt":"2026-01-01T00:00:00Z","basis":"B"}`,
 			`{"grantId":"G","issuer":"i","subject":"s","capabilityFace":"REGISTRY_CONFIGURATION_WRITE","decisionKind":"SEGMENT_CLOSURE","effectiveStartsAt":"2026-01-01T00:00:00Z","basis":"B"}`,
 			`{"grantId":"G","issuer":"i","subject":"s","capabilityFace":"REGISTRY_CONFIGURATION_WRITE","basis":"B"}`,
+		},
+		identityhttp.OperatorGrantCorrectionsPath: {
+			"", "null", `{"tenantId":"SYN-TENANT",` + validCorrectionPayload[1:], `{"actor":"SYN-ADMIN",` + validCorrectionPayload[1:],
+			`{"grantId":"G","basis":"B","batchId":"SYN-B"}`, `{"grantId":"G","basis":"B","expectedRevision":-1,"batchId":"SYN-B"}`,
+			`{"grantId":"G","basis":"B","expectedRevision":0,"batchId":" "}`,
 		},
 		identityhttp.OperatorGrantRevocationsPath: {
 			"", "null", `{"grantId":"G","revokedAt":"2026-11-04T08:00:00Z","basis":"B","tenantId":"SYN-TENANT-01"}`,
@@ -495,6 +510,10 @@ func TestOperatorWriteEndpointsMapOutcomesToStatus(t *testing.T) {
 	fixtures := writeFixtures(t, adminAuthenticatorFake{administrator: administrator(t)}, accessidentity.OperatorRegistrationRecorded, nil)
 	for _, fixture := range fixtures {
 		serveJSON(fixture.handler, http.MethodPost, fixture.path, fixture.valid)
+	}
+	correction := fixtures[3].registrar.corrections[0]
+	if correction.TenantID != catalogueTenant || correction.Actor != administrator(t).Subject || correction.BatchID != "SYN-BATCH" || correction.Basis != "岗位调整" {
+		t.Fatal("更正未按信封写入或遗漏批次与依据")
 	}
 	if fixtures[0].registrar.bindings[0].TenantID() != catalogueTenant || fixtures[1].registrar.grants[0].TenantID() != catalogueTenant ||
 		fixtures[2].registrar.revocations[0].TenantID() != catalogueTenant {

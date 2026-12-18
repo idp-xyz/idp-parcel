@@ -1,18 +1,31 @@
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 
-// 操作者册的读面与三个写面（ADR-0363；票 operator-access-administration/02）。形状以票 01 的契约为准：租户只取自信封，载荷不带
+// 操作者册的读面与写面（ADR-0363；票 operator-access-administration/02）。形状以票 01 的契约为准：租户只取自信封，载荷不带
 // tenantId；答复沿用 OperatorRegistrationOutcome 代数，RECORDED 答 201、其余 200。
 //
-// 读面已迁到 ADR-0144（票 catalogue-read-pagination-rollout/13）：翻页走游标，答复带 page；没有筛选维，q 只认主体标识与绑定
+// 读面已迁到 ADR-0144（票 catalogue-read-pagination-rollout/13）：翻页走游标，答复带 page；q 搜姓名、主体标识与绑定
 // 依据（accessidentity 的 OperatorCataloguePages）。列表按游标取、不经取数层（ADR-0360），写口答到之后由页面重取当前这一页。
 
+export interface GrantAction {
+  kind: 'GRANT' | 'REVOKE' | 'CORRECT';
+  issuer?: string;
+  subject?: string;
+  name?: string;
+  batchId?: string;
+  recordedAt: string;
+  revision: number;
+  basis: string;
+}
+
 export interface OperatorGrantRevocationRecord {
+  recordedAt?: string;
   revokedAt: string;
   basis: string;
 }
 
 export interface OperatorGrantRecord {
+  actions?: GrantAction[];
   grantId: string;
   capabilityFace: string;
   decisionKind?: string;
@@ -26,6 +39,7 @@ export interface OperatorGrantRecord {
 }
 
 export interface OperatorRecord {
+  self?: boolean;
   issuer: string;
   subject: string;
   /** 登过的姓名；没登就没有这一格。 */
@@ -72,6 +86,7 @@ export function registerOperator(payload: OperatorRegistrationPayload): Promise<
 }
 
 export interface OperatorGrantPayload {
+  batchId?: string;
   grantId: string;
   issuer: string;
   subject: string;
@@ -89,6 +104,7 @@ export function registerOperatorGrant(payload: OperatorGrantPayload): Promise<Ap
 }
 
 export interface OperatorGrantRevocationPayload {
+  batchId?: string;
   grantId: string;
   revokedAt: string;
   basis: string;
@@ -96,6 +112,17 @@ export interface OperatorGrantRevocationPayload {
 
 export function revokeOperatorGrant(payload: OperatorGrantRevocationPayload): Promise<ApiResult<OperatorWriteResponseBody>> {
   return postMasterData<OperatorWriteResponseBody>('/operator-grant-revocations', payload);
+}
+
+export interface GrantCorrectionPayload {
+  grantId: string;
+  expectedRevision: number;
+  basis: string;
+  batchId: string;
+}
+
+export function correctGrantBasis(payload: GrantCorrectionPayload): Promise<ApiResult<OperatorWriteResponseBody>> {
+  return postMasterData<OperatorWriteResponseBody>('/operator-grant-corrections', payload);
 }
 
 /** 登、改或删一位操作者的姓名：不带 name 是删掉。守口同上面三个写面，是操作者接入管理。 */

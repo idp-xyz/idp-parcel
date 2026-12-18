@@ -103,6 +103,15 @@ func (registry *OperatorRegistry) RegisterGrant(
 		return accessidentity.OperatorNotRegistered, nil
 	}
 
+	if grant.Attribution().Actor.Subject() != "" && !grant.CanRegisterOnline(time.Now()) {
+		var replay bool
+		if err := executor.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM access_identity.operator_grant WHERE tenant_id=$1 AND grant_id=$2)`, grant.TenantID(), grant.GrantID()).Scan(&replay); err != nil {
+			return "", err
+		}
+		if !replay {
+			return accessidentity.OperatorGrantInvalidPeriod, nil
+		}
+	}
 	startsAt := grant.Interval().StartsAt()
 	var endsAt *time.Time
 	if end, bounded := grant.Interval().EndsAt(); bounded {
@@ -125,7 +134,7 @@ func (registry *OperatorRegistry) RegisterGrant(
 		return "", fmt.Errorf("%s: %w", operation, err)
 	}
 	if tag.RowsAffected() > 0 {
-		return accessidentity.OperatorRegistrationRecorded, nil
+		return registry.recordGrantAction(ctx, grant.TenantID(), grant.GrantID(), "GRANT", grant.Basis(), grant.Attribution(), 0)
 	}
 
 	var (
@@ -201,7 +210,7 @@ func (registry *OperatorRegistry) RegisterRevocation(
 		return "", fmt.Errorf("%s: %w", operation, err)
 	}
 	if tag.RowsAffected() > 0 {
-		return accessidentity.OperatorRegistrationRecorded, nil
+		return registry.recordGrantAction(ctx, revocation.TenantID(), revocation.GrantID(), "REVOKE", revocation.Basis(), revocation.Attribution(), 0)
 	}
 
 	var (

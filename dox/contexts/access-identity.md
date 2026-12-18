@@ -89,6 +89,7 @@
 | `SUBJECT_BOUND_TO_ANOTHER_TENANT` `CLIENT_BOUND_TO_ANOTHER_TENANT` `PUSH_SOURCE_BOUND_TO_ANOTHER_TENANT` | 主体已绑在别的租户上。不说是哪个租户 |
 | `OPERATOR_NOT_REGISTERED` `CLIENT_NOT_REGISTERED` `GRANT_NOT_REGISTERED` `DEVICE_NOT_REGISTERED` `PUSH_SOURCE_NOT_REGISTERED` `SIGNING_KEY_NOT_REGISTERED` `MAPPING_NOT_REGISTERED` | 本租户册上没有被指名的那一行 |
 | `MAPPING_OVERLAPS` | 待登的对照与同键已有的一行生效期重叠 |
+| `INVALID_GRANT_PERIOD` | 在线新增的权限已到期，或新增、更正为临时授权但没有结束时间 |
 | `REVOCATION_WOULD_LOCK_OUT_CALLER` | 在线撤销口上，撤的是调用者自己此刻生效的操作者接入管理授予 |
 
 ## 规则
@@ -105,6 +106,9 @@
 - 一个主体绑定唯一租户。绑定没有生效区间，也不可撤销或改指；停用一个人或一个客户端，撤它名下的授予。
 - 每一行登记都要带依据；起点、撤销时刻不代填，没有「从现在起」的缺省。
 - 授予带自己的登记标识。撤了再授是两笔授予，不覆盖前一笔。
+- 管理台在线授予、撤销和更正原因时，经办人取自认证结果，与变更同事务记入授权历史。旧记录缺经办人或批次就留空。批次只关联逐项结果，确认失败可按原请求重试。
+- 原因更正按租户和授权编号逐版追加。明细显示最近的原因，原始依据、效力及区间保持不变。更正须给出当前版本；同一批次同一操作人重试同一内容答已登记，版本或内容冲突拒绝覆盖。
+- 临时授权须有结束时间，在线新增权限的结束时间须晚于登记时刻。受控导入可补登历史事实，原记录仍可重放。
 - 生效区间含起点、不含终点；终点缺席即不设终点。「是否生效」由区间与撤销对时点导出，不存成状态。
 - 「运营决定」的授予必须带决定种类，「作业事实登记」的授予必须带作业范围；整格问 `HoldsAt` 对这两格一律答否，要按种类问 `HoldsDecisionAt`、按范围问 `HoldsWorkFactAt`。
 - 「数据可见范围」的授予必须带种类与引用（`NewDataVisibilityGrant`）。没授不是全部：某一类一笔都没授，这一类什么都看不见；要全部就显式授引用 `*`。同一类里既有 `*` 又有点名时全部覆盖点名。铸造时按生效中的这几笔折成信封上的客户可见范围与仓可见范围（`CustomerVisibility`、`WarehouseVisibility`），委托查阅与仓册各按自己那一类切；它不进能力面持有集，端点门仍是主数据与运营查阅读。
@@ -168,7 +172,7 @@
 | 查本租户操作者册（行上带姓名，`q` 找主体、绑定依据与姓名）、产品词表与信任的发行方 | `/operators` | 操作者接入管理 |
 | 登、改、删操作者姓名（不带 `name` 是删） | `/operator-names` | 操作者接入管理 |
 | 列本租户登了姓名的操作者（标识写成「发行方#sub」） | `/operator-name-list` | 主数据与运营查阅读 |
-| 登操作者、登授予、撤授予；登作业设备、停用作业设备 | `/operator-registrations` `/operator-grant-registrations` `/operator-grant-revocations` `/work-device-registrations` `/work-device-deactivations` | 操作者接入管理 |
+| 登操作者、登授予、撤授予、更正授权原因；登作业设备、停用作业设备 | `/operator-registrations` `/operator-grant-registrations` `/operator-grant-revocations` `/operator-grant-corrections` `/work-device-registrations` `/work-device-deactivations` | 操作者接入管理 |
 | 仅查本会话操作者绑定的租户，供管理台顶栏显示公司编码 | `/operator-binding` | 主数据与运营查阅读或操作者接入管理 |
 | 查本人的授予、端点表上各写口要哪一格（运营决定到种类）与本人的客户可见范围，管理台据此收起明确做不了的写入口、原处说谁能用，替客户录单只列看得见的客户 | `/operator-grants` | 主数据与运营查阅读 |
 | 查作业设备册 | `/work-devices` | 主数据与运营查阅读 |
