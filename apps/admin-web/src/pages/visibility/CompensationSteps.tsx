@@ -7,6 +7,7 @@ import {
   type CompensationStep,
   type ComputationVoice,
 } from '../settlement/claim-compensation-words';
+import { useFeeItemNames } from '../settlement/use-fee-item-names';
 
 // 那个数是怎么一步步来的：规则一句话，下面一步一行，右边是走到这一步的金额。核定时与核定之后看的是同一张。
 
@@ -27,6 +28,8 @@ export function StepRows({ steps }: { steps: CompensationStep[] }) {
 }
 
 export function CompensationSteps({ computation, voice = customerVoice }: { computation: CompensationComputationRecord; voice?: ComputationVoice }) {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const rule = compensationRuleText(computation);
   const goods = goodsSteps(computation);
   const freight = freightSteps(computation, voice);

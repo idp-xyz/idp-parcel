@@ -45,6 +45,9 @@ const (
 	// PriceCardRegistrationCurrencyNotEnabled：价表的币种本租户此刻没有启用（没登记过或已停用，见 ports.EnabledCurrencies）。
 	// 未入册。续办是先去启用这个币种，不是改卡。
 	PriceCardRegistrationCurrencyNotEnabled
+	// PriceCardRegistrationChargeCodeNotCatalogued：卡上有计价费用代码不在本租户的计价费用代码目录里。未入册。续办是在目录
+	// 登这个码，或把卡上的码改成目录里的。
+	PriceCardRegistrationChargeCodeNotCatalogued
 )
 
 func (outcome RegisterPriceCardOutcome) String() string {
@@ -71,6 +74,8 @@ func (outcome RegisterPriceCardOutcome) String() string {
 		return "DIRECTION_AUTHORIZATION_DIRECTION_MISMATCH"
 	case PriceCardRegistrationCurrencyNotEnabled:
 		return "CURRENCY_NOT_ENABLED"
+	case PriceCardRegistrationChargeCodeNotCatalogued:
+		return "CHARGE_CODE_NOT_CATALOGUED"
 	default:
 		return ""
 	}
@@ -94,6 +99,9 @@ type RegisterPriceCardCommand struct {
 // 价卡册自己。Clock 是登记时刻；没装时用当前时刻。
 //
 // EnabledCurrencies 接上之后，新登记的卡的币种才过启用范围这道门。没装就不判；生产装配与受控登记口都装。
+//
+// ChargeCodes 接上之后，新登记的卡上每个计价费用代码都要在目录里（内置的最低、最高收费不问）。没装就不判，生产装配与
+// 受控登记口都装，与启用币种同一个办法。
 type RegisterPriceCardDeps struct {
 	Catalog                      ports.PriceCardCatalog
 	Registered                   ports.PricingParameterRegisteredHandoff
@@ -102,6 +110,7 @@ type RegisterPriceCardDeps struct {
 	RegisteredContent            ports.PriceCardVersionLoader
 	Clock                        ports.Clock
 	EnabledCurrencies            ports.EnabledCurrencies
+	ChargeCodes                  ports.ChargeCodeCatalogue
 }
 
 // ErrPriceCardRegistrationHandoffMissing 说明装配没给价卡登记接「参数已登记」交接口。
@@ -164,6 +173,15 @@ func (handler *RegisterPriceCardHandler) Handle(
 		}
 		if notEnabled {
 			return PriceCardRegistrationCurrencyNotEnabled, nil
+		}
+		// 代码目录同一个位置：重放不问，目录是只增的，已入册那一版的码当初核过就一直在。
+		missing, codeErr := uncataloguedChargeCodes(ctx, handler.deps.ChargeCodes,
+			command.Registration.Tenant(), command.Registration.Plan().ChargeCodes())
+		if codeErr != nil {
+			return PriceCardRegistrationUndecided, fmt.Errorf("register price card: %w", codeErr)
+		}
+		if len(missing) > 0 {
+			return PriceCardRegistrationChargeCodeNotCatalogued, nil
 		}
 	}
 

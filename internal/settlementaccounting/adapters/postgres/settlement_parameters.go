@@ -26,13 +26,15 @@ func NewSettlementParameters(db *bentopg.DB) (*SettlementParameters, error) {
 
 var _ ports.SettlementParameterRead = (*SettlementParameters)(nil)
 
-// settlementParameterRegisters 是开在线登记口的那几本册与它们的表。表名写死在这里，不从请求来。
+// settlementParameterRegisters 是开在线登记口的那几本册与它们的表。表名写死在这里，不从请求来。费用项目目录读的是每个
+// 编码最新一版的视图：改过名的编码只列一行。
 var settlementParameterRegisters = []struct{ register, table, order string }{
 	{"settlement-account", "settlement_account", "direction, account_id"},
 	{"supplier-payable-account", "supplier_payable_account", "supplier_id, legal_entity_id, currency"},
 	{"pre-acceptance-estimate-adoption", "pre_acceptance_estimate_adoption", "account_id"},
 	{"sell-billing-moment-adoption", "sell_billing_moment_adoption", "account_id"},
 	{"shipment-billing-moment-adoption", "shipment_billing_moment_adoption", "account_id"},
+	{"fee-item", "fee_item_current", "fee_item"},
 	{"fee-item-mapping", "fee_item_mapping", "pricing_charge_code"},
 	{"buy-evaluation-trigger", "buy_evaluation_trigger", "occurrence_reason, revision"},
 	{"reweigh-adjustment-adoption", "reweigh_adjustment_adoption", "account_id"},

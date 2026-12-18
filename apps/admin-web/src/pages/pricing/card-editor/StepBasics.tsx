@@ -22,6 +22,9 @@ import {
 import { FieldBox, SelectField, TextField, SectionTitle, hintClass } from './controls';
 import { useEditor } from './EditorContext';
 import { SystemPlanVersionField } from './SystemPlanVersionField';
+import { cardChargeCodeOptions } from '../../../vocabulary/charge-code-catalogue';
+import { chargeCodeWithCode } from '../../../vocabulary/status';
+import { useChargeCodeCatalogue } from '../use-charge-code-catalogue';
 import { labelled, weightUnitOptions } from './options';
 
 /**
@@ -94,6 +97,9 @@ function ServiceProductsField({ chosen, onChange }: { chosen: readonly string[];
 
 export function StepBasics() {
   const { state, update, spec, env } = useEditor();
+  const catalogue = useChargeCodeCatalogue();
+  const feeCodes = state.fees.map((fee) => fee.code);
+  const baseCodeOptions = cardChargeCodeOptions(catalogue, state.basics.baseChargeCode, feeCodes, chargeCodeWithCode);
   const { basics } = state;
   const patch = (change: Partial<BasicsState>) => update((draft) => ({ ...draft, basics: { ...draft.basics, ...change } }));
   const purposes = allowedValues(spec, sheetNames.card, 'purpose');
@@ -230,16 +236,16 @@ export function StepBasics() {
       <details className="rounded border border-idpxyz-border px-3 py-2">
         <summary className="cursor-pointer select-none type-body text-idpxyz-breadcrumb">更多设置</summary>
         <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-          <TextField
+          <SelectField
             id={field.basics('baseChargeCode')}
             label="基础运费的费用代码"
-            mono
             value={basics.baseChargeCode}
-            onChange={(baseChargeCode) => patch({ baseChargeCode: baseChargeCode.toUpperCase() })}
+            options={baseCodeOptions}
+            onChange={(baseChargeCode) => patch({ baseChargeCode })}
             hint={`账单上基础运费这一行的代码，一般不用改（默认 ${defaultBaseChargeCode}）`}
           />
         </div>
-        <p className={`${hintClass} mt-2`}>大写字母、数字和下划线。</p>
+        <p className={`${hintClass} mt-2`}>只能选「费用代码」签里登过的代码。</p>
       </details>
     </div>
   );

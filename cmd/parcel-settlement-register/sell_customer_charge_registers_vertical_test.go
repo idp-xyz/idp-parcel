@@ -73,6 +73,22 @@ func TestTheSellCustomerChargeRegistersRegisterOnRealPostgres(t *testing.T) {
 		t.Fatalf("采用行 = %d（首登那一份 %d），要只有首登那一行", rows("sell_billing_moment_adoption"), n)
 	}
 
+	// 映射的计价那一头只收计价费用代码目录里有的码：没登答用法格、一行不落。登进计价目录（这里直写那一行，登记口由
+	// parcel-pricing-register 的用例证）之后再看费用项目那一头。
+	mustExecute(commandFeeItemMapping, feeItemMappingDocument("BASE_FREIGHT", "SYN-FEE-FREIGHT"), exitUsage, "不在计价费用代码目录里")
+	if _, err := pool.Exec(ctx, `INSERT INTO parcel_pricing.charge_code (tenant_id, charge_code, revision, name, registered_at)
+		VALUES ('SYN-T1', 'BASE_FREIGHT', 1, '基础运费', now())`); err != nil {
+		t.Fatalf("登计价费用代码：%v", err)
+	}
+	// 映射只收费用项目目录里有的编码：目录里没有答用法格、一行不落；登进目录之后照常登。
+	mustExecute(commandFeeItemMapping, feeItemMappingDocument("BASE_FREIGHT", "SYN-FEE-FREIGHT"), exitUsage, "不在费用项目目录里")
+	if rows("fee_item_mapping") != 0 {
+		t.Fatal("费用项目不在目录里，映射行仍落了")
+	}
+	mustExecute(commandFeeItem, `{"tenantId": "SYN-T1", "feeItem": "SYN-FEE-FREIGHT", "name": "运费"}`, exitRegistered, "已登记")
+	mustExecute(commandFeeItem, `{"tenantId": "SYN-T1", "feeItem": "SYN-FEE-FREIGHT", "name": "运费"}`, exitRegistered, "已存在")
+	mustExecute(commandFeeItem, `{"tenantId": "SYN-T1", "feeItem": "SYN-FEE-SURCHARGE", "name": "附加费"}`, exitRegistered, "已登记")
+	mustExecute(commandFeeItem, `{"tenantId": "SYN-T1", "feeItem": "syn-fee", "name": "运费"}`, exitUsage, "译装被拒")
 	mustExecute(commandFeeItemMapping, feeItemMappingDocument("BASE_FREIGHT", "SYN-FEE-FREIGHT"), exitRegistered, "已登记")
 	mustExecute(commandFeeItemMapping, feeItemMappingDocument("BASE_FREIGHT", "SYN-FEE-FREIGHT"), exitRegistered, "已存在")
 	mustExecute(commandFeeItemMapping, feeItemMappingDocument("BASE_FREIGHT", "SYN-FEE-SURCHARGE"), exitConflict, "冲突")

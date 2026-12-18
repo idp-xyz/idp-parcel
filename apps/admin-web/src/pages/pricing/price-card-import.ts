@@ -28,7 +28,15 @@ export const priceCardPreviewOutcomeLabels: Record<string, string> = {
   DIRECTION_AUTHORIZATION_EXPIRED_OR_CLOSED: '引用的价格方向授权已到期或已收尾。检查没有通过',
   DIRECTION_AUTHORIZATION_DIRECTION_MISMATCH: '引用的授权方向和价卡方向不一致。检查没有通过',
   CURRENCY_NOT_ENABLED: '这张价卡的币种本公司还没有启用，或已经停用。检查没有通过；先到「基础数据 › 币种」启用它，再重新检查',
+  CHARGE_CODE_NOT_CATALOGUED: '这张价卡上有费用代码不在「费用代码」目录里。检查没有通过；先到「费用代码」签登记它们，再重新检查',
 };
+
+/** 检查答「代码不在目录里」时点名是哪几个码；别的答案答 null。 */
+export function uncataloguedChargeCodesText(reading: { outcome: string; uncataloguedChargeCodes?: string[] }): string | null {
+  const codes = reading.uncataloguedChargeCodes ?? [];
+  if (reading.outcome !== 'CHARGE_CODE_NOT_CATALOGUED' || codes.length === 0) return null;
+  return `目录里没有的代码：${codes.join('、')}`;
+}
 
 export const priceCardDraftOutcomeLabels: Record<string, string> = {
   DRAFT_SUBMITTED: '已存为草稿，到「草稿与审批」签里批准、发布',

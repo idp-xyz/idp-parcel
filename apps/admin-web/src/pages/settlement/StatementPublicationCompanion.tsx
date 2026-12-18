@@ -7,6 +7,7 @@ import { formatMoney } from './money';
 import { feeItemLabel } from './ops-refs';
 import { UnbilledCompensations } from './UnbilledCompensations';
 import { publicationPatch, publishableChargesOf, type ReceivableAccount } from './statement-publication';
+import { useFeeItemNames } from './use-fee-item-names';
 
 // 发布对账单表单下面的那张勾选：已确认的客户费用一页一页读完（设页数上限），按表单上已选的账户与本期最后归属日筛出能进这张单的，
 // 默认全勾；勾选一变，费用格与申明总额跟着写回表单。读不到费用册时退回手填费用标识。
@@ -42,6 +43,8 @@ export function StatementPublicationCompanion({
   update: (patch: GuidedFormValues) => void;
   accounts: readonly ReceivableAccount[];
 }) {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const account = String(values.account ?? '').trim();
   const last = String(values.lastAttributionDate ?? '').trim();
   const accountCurrency = accounts.find((entry) => entry.account === account)?.currency;

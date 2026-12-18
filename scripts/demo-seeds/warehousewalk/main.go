@@ -1332,6 +1332,10 @@ func walkBilling(ctx context.Context, db *bentopg.DB) error {
 	if err != nil {
 		return err
 	}
+	feeItems, err := adapter.NewFeeItems(db)
+	if err != nil {
+		return err
+	}
 	moments, err := adapter.NewSettlementMoments(db)
 	if err != nil {
 		return err
@@ -1344,8 +1348,14 @@ func walkBilling(ctx context.Context, db *bentopg.DB) error {
 	if err != nil {
 		return err
 	}
+	chargeCodes, err := pricingstore.NewChargeCodes(db)
+	if err != nil {
+		return err
+	}
 	when := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
-	pricing := seedPricing{handler: pricingapp.NewWarehousePlanHandler(plans, true, &countingIDs{prefix: "WEV-SEED"})}
+	// 方案只收计价费用代码目录里有的码，与在线登记口同一道门。
+	pricing := seedPricing{handler: pricingapp.NewWarehousePlanHandler(plans, true, &countingIDs{prefix: "WEV-SEED"}).
+		RequireCataloguedChargeCodes(chargeCodes)}
 	handler := application.NewWarehouseChargeHandler(
 		store, pricing, accounts, mappings, charges, conditions, conditions, momentHandler, supersessions,
 		&countingIDs{prefix: "CHG-SEED"}, seedClock{at: when},
@@ -1364,6 +1374,9 @@ func walkBilling(ctx context.Context, db *bentopg.DB) error {
 		} else if effect != ports.SettlementAccountRegistered && effect != ports.SettlementAccountReplay {
 			return fmt.Errorf("结算账户 %v", effect)
 		}
+		if err := saveWarehouseChargeCodes(ctx, chargeCodes, tenant.String(), when); err != nil {
+			return err
+		}
 		if outcome, err := pricing.handler.Register(ctx, tenant.String(), seedPlan()); err != nil {
 			return err
 		} else if outcome != pricingapp.WarehousePlanRecorded && outcome != pricingapp.WarehousePlanExisting {
@@ -1381,6 +1394,15 @@ func walkBilling(ctx context.Context, db *bentopg.DB) error {
 			if adopted != application.WarehouseChargeFormed && adopted != application.WarehouseChargeExisting {
 				return fmt.Errorf("采用 %s：%s", ow, adopted)
 			}
+		}
+		// 映射与确认条件只认费用项目目录里有的编码，所以先把仓储作业费登进目录；名称是演示租户的合成取值。
+		warehouseFee, err := domain.NewFeeItemRegistration(
+			mustRef(domain.NewFeeItemReference, "SYN-FEE-WH"), mustRef(domain.NewFeeItemName, "仓储作业费"))
+		if err != nil {
+			return err
+		}
+		if _, err := feeItems.SaveFeeItem(ctx, tenant, warehouseFee, when); err != nil {
+			return err
 		}
 		if err := saveMapping(ctx, mappings, tenant, "INBOUND_PIECE", when); err != nil {
 			return err
@@ -1437,6 +1459,32 @@ func settleConfirmed(
 	}
 	if _, minor := stored.OriginalAmount(); minor != wantMinor {
 		return fmt.Errorf("%s 金额 %d", fact.ID, minor)
+	}
+	return nil
+}
+
+// saveWarehouseChargeCodes 把演示方案用到的三个码登进计价费用代码目录；名称是演示租户的合成取值。
+func saveWarehouseChargeCodes(ctx context.Context, codes *pricingstore.ChargeCodes, tenant string, at time.Time) error {
+	tenantID, err := pricingdomain.NewTenantID(tenant)
+	if err != nil {
+		return err
+	}
+	for _, entry := range [][2]string{{"INBOUND_PIECE", "入库操作费"}, {"STORAGE_FREE", "仓储免租期"}, {"STORAGE_PIECE", "仓储费"}} {
+		code, err := pricingdomain.NewChargeCode(entry[0])
+		if err != nil {
+			return err
+		}
+		name, err := pricingdomain.NewChargeCodeName(entry[1])
+		if err != nil {
+			return err
+		}
+		registration, err := pricingdomain.NewChargeCodeRegistration(code, name)
+		if err != nil {
+			return err
+		}
+		if _, err := codes.SaveChargeCode(ctx, tenantID, registration, at); err != nil {
+			return err
+		}
 	}
 	return nil
 }

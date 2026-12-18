@@ -29,6 +29,7 @@ import {
   type ReferenceRow,
 } from './price-card-content';
 import { usePriceCardContent } from './use-price-card-content';
+import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
 import { QuotationSendForm } from './QuotationSendForm';
 import { servedProductsLabel, servedProductsText } from './service-products';
 
@@ -266,10 +267,12 @@ export function PriceCardUnits({ row }: { row: PriceCardRecord }) {
 }
 
 function useParsedView(answer: ReturnType<typeof usePriceCardContent>['answer']): PriceCardContentView | null {
+  // 费用名称取「费用代码」目录：目录读回后重新念一遍，名称才换成租户起的。
+  const catalogue = useChargeCodeCatalogue();
   return useMemo(() => {
     if (answer === null || answer.kind !== 'outcome' || answer.body.outcome !== 'PRICE_CARD_CONTENT_FOUND') return null;
     return parsePriceCardContent(answer.body.document);
-  }, [answer]);
+  }, [answer, catalogue]);
 }
 
 export function PriceCardDetailPanel({

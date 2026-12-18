@@ -53,6 +53,8 @@ export const registrationOutcomeLabels: Record<string, string> = {
   DIRECTION_AUTHORIZATION_DIRECTION_MISMATCH: '这张价卡引用的授权方向和价卡方向不一致，没有登记',
   // 价卡与金额参考序列共用这一格：启用范围管住新登记，续办是去启用币种，不是改内容。
   CURRENCY_NOT_ENABLED: '币种本公司还没有启用，或已经停用，没有登记；先到「基础数据 › 币种」启用它，再提交',
+  // 代码只在「费用代码」目录一处定义：续办是去目录登记那个码，不是改卡的别处。
+  CHARGE_CODE_NOT_CATALOGUED: '价卡上有费用代码不在「费用代码」目录里，没有登记；先到「费用代码」签登记它，再提交',
 };
 
 export function registerPriceCard(
@@ -166,6 +168,8 @@ export interface PriceCardImportReading {
   problems?: PriceCardProblem[];
   /** 已校验时，与这张卡适用期有交的在册版本。没有则缺席。不改变 outcome。 */
   overlaps?: PriceCardOverlap[];
+  /** 只在答 CHARGE_CODE_NOT_CATALOGUED 时在场：卡上「费用代码」目录里没有的那几个码。 */
+  uncataloguedChargeCodes?: string[];
 }
 
 export interface PriceCardDraftRow {

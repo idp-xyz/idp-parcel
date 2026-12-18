@@ -30,7 +30,9 @@ export type WarehouseLookupKind =
   | 'return-staging-location'
   | 'packaging'
   | 'owner'
-  | 'service-product';
+  | 'service-product'
+  // 计价费用代码目录（价格表「费用代码」签）：仓储计费方案的规则只用目录里登过的码。
+  | 'charge-code';
 
 export interface GuidedSelectOption {
   value: string;
@@ -48,6 +50,8 @@ export interface GuidedFieldSpec {
   options?: readonly GuidedSelectOption[];
   /** 从实时名册加载候选下拉列表（仍允许手输），库区与库位按同表单已选仓库联动过滤。 */
   lookup?: WarehouseLookupKind;
+  /** 名册读回了就只能从中选，不另给手填框：值只在名册那一处定义（如计价费用代码）。名册没读回或是空的照旧可填，登记口照样核对。 */
+  lookupOnly?: boolean;
   /** 新开表单时自动生成可读单据/决定标识的前缀（保留可手动改写）。 */
   autoIdPrefix?: string;
   /**

@@ -214,7 +214,7 @@ func parseReviewDocument(raw []byte) (application.ReviewReferenceSeriesCommand, 
 }
 
 func main() {
-	kind := flag.String("kind", "", "登记种类：price-card、price-card-cut、price-card-retirement、reference-series、reference-series-review、reference-catalogue、reference-catalogue-review 或 reference-review-duty-rule")
+	kind := flag.String("kind", "", "登记种类：price-card、price-card-cut、price-card-retirement、reference-series、reference-series-review、reference-catalogue、reference-catalogue-review、reference-review-duty-rule 或 charge-code")
 	file := flag.String("file", "", "登记快照 JSON 路径")
 	flag.Usage = usage
 	flag.Parse()
@@ -259,6 +259,8 @@ func main() {
 		message, code = executeClosure(ctx, *kind, raw, wired.closer, db.Transactor())
 	case *kind == kindReferenceReviewDutyRule:
 		message, code = executeReviewDutyRule(ctx, raw, wired.rules, db.Transactor())
+	case *kind == kindChargeCode:
+		message, code = executeChargeCode(ctx, raw, wired.chargeCodes, db.Transactor())
 	default:
 		message, code = execute(ctx, *kind, raw, wired.cards, wired.series, wired.reviewer, wired.catalogues, db.Transactor())
 	}
@@ -289,12 +291,13 @@ func usage() {
 
 // assembly 是本工具消费的各用例，装配与 main 分开，真库用例拿同一份装配走随产品发出的那条接线。
 type assembly struct {
-	cards      *application.RegisterPriceCardHandler
-	series     *application.RegisterReferenceSeriesHandler
-	reviewer   *application.ReviewReferenceSeriesHandler
-	catalogues catalogueRegistrars
-	closer     *application.ClosePriceCardVersionHandler
-	rules      *application.RegisterReferenceReviewDutyRuleHandler
+	cards       *application.RegisterPriceCardHandler
+	series      *application.RegisterReferenceSeriesHandler
+	reviewer    *application.ReviewReferenceSeriesHandler
+	catalogues  catalogueRegistrars
+	closer      *application.ClosePriceCardVersionHandler
+	rules       *application.RegisterReferenceReviewDutyRuleHandler
+	chargeCodes *application.RegisterChargeCodeHandler
 }
 
 // assemble 在一只 db 上装各用例。「参数已登记」交接口与登记册同一只 db：价卡登记与序列、目录复核通过的那一行与信封落在
@@ -361,11 +364,20 @@ func assemble(db *bentopg.DB, newerCanonicalization bool) (assembly, error) {
 	if err != nil {
 		return assembly{}, fmt.Errorf("构造启用范围的门：%w", err)
 	}
+	// 价卡只收计价费用代码目录里有的码，与在线登记口同一道门；灌卡之前先用 -kind charge-code 登用到的码。
+	codes, err := adapter.NewChargeCodes(db)
+	if err != nil {
+		return assembly{}, fmt.Errorf("构造计价费用代码目录：%w", err)
+	}
+	chargeCodes, err := application.NewRegisterChargeCodeHandler(codes, systemClock{})
+	if err != nil {
+		return assembly{}, fmt.Errorf("构造代码登记用例：%w", err)
+	}
 	return assembly{
 		cards: application.NewRegisterPriceCardHandler(application.RegisterPriceCardDeps{
 			Catalog: cards, Registered: registered, NewerCanonicalizationEnabled: newerCanonicalization,
 			DirectionAuthorizations: authorizations, RegisteredContent: cards, Clock: systemClock{},
-			EnabledCurrencies: currencies,
+			EnabledCurrencies: currencies, ChargeCodes: codes,
 		}),
 		series: application.NewRegisterReferenceSeriesHandler(application.RegisterReferenceSeriesDeps{
 			Register: series, EnabledCurrencies: currencies, RegisteredVersions: series,
@@ -380,8 +392,9 @@ func assemble(db *bentopg.DB, newerCanonicalization bool) (assembly, error) {
 				PricedScopes: cards,
 			}),
 		},
-		closer: closer,
-		rules:  rules,
+		closer:      closer,
+		rules:       rules,
+		chargeCodes: chargeCodes,
 	}, nil
 }
 
@@ -533,7 +546,9 @@ func priceCardExitCode(outcome application.RegisterPriceCardOutcome) int {
 		application.PriceCardRegistrationDirectionAuthorizationNotInForce,
 		application.PriceCardRegistrationDirectionAuthorizationDirectionMismatch,
 		// 币种租户没启用：卡没入册，续办是先去启用这个币种，与授权没过同归治理格。
-		application.PriceCardRegistrationCurrencyNotEnabled:
+		application.PriceCardRegistrationCurrencyNotEnabled,
+		// 卡上有目录里没有的码：续办是先在目录里登这个码，同归治理格。
+		application.PriceCardRegistrationChargeCodeNotCatalogued:
 		return exitGovernance
 	case application.PriceCardRegistrationNotAccepted:
 		return exitUsage

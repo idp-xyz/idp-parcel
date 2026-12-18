@@ -193,7 +193,7 @@ func TestRegisteringAConversionOrAFeeItemRuleLeavesOneRederiveRequest(t *testing
 		t.Fatal(err)
 	}
 	ruleRequests := &recordingRederiveRequests{}
-	rules, err := application.NewRegisterAllocationFeeItemRuleHandler(&feeItemRuleBook{}, ruleRequests, directClock{at: operatingAsOf})
+	rules, err := application.NewRegisterAllocationFeeItemRuleHandler(&feeItemRuleBook{}, cataloguedFeeItems{"SYN-FEE-LINEHAUL"}, ruleRequests, directClock{at: operatingAsOf})
 	if err != nil {
 		t.Fatal(err)
 	}

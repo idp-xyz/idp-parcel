@@ -42,6 +42,8 @@ import {
 } from './parameters';
 import { noParameterReferences, parameterFormWith, type ParameterReferences } from './parameter-references';
 import { problemNote } from './presentation';
+import { refreshFeeItemNames, useFeeItemNames } from './use-fee-item-names';
+import { useChargeCodeCatalogue } from '../pricing/use-charge-code-catalogue';
 
 // 结算参数页（主责上下文 settlement-accounting）。计费时点、费用项目映射、确认条件、对账安排、供应商应付账户与审核授权这些
 // 都是租户取值：没登，运单走完了也不出费用、对账单发不出来、供应商账单审不了。页面把各本册登了什么摆出来，连同因为缺参数而
@@ -66,7 +68,9 @@ function targetOf(
     snapshotHint:
       register.id === auditAuthorityRegister
         ? `${register.purpose} 登记册不覆盖：同一组已登了一位操作者，再登别人会答冲突；早先登的不是操作者的那一行，按操作者重登会换掉它。`
-        : `${register.purpose} 登记册不覆盖：同一格登了不同内容会答冲突。`,
+        : register.revisedBy
+          ? `${register.purpose} ${register.revisedBy}`
+          : `${register.purpose} 登记册不覆盖：同一格登了不同内容会答冲突。`,
     form: register.id === auditAuthorityRegister ? auditAuthorityFormWith(form, auditorOptions) : form,
     submit: (snapshot: unknown) => registerSettlementParameter(register.id, register.toSnapshot ? register.toSnapshot(snapshot) : snapshot),
     outcomeLabels: parameterOutcomeLabels,
@@ -93,6 +97,10 @@ const stallColumns: ListColumn<SettlementParameterRow>[] = [
 ];
 
 export function SettlementParametersPage() {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
+  // 费用项目映射的计价费用代码只从计价的「费用代码」目录里选：目录读回时重绘。
+  useChargeCodeCatalogue();
   // 升级上限按币种目录的小数位写成主单位：目录读回时整页重绘一次。
   useRefdataNames();
   const mayWrite = useMayWriteRegistry();
@@ -105,6 +113,8 @@ export function SettlementParametersPage() {
   // 登记之后的重读不先清空：清空会让各签的册面与表单下的候选闪成「正在读取」，人刚看到的答复旁边空一下。
   const reload = useCallback(() => {
     void listSettlementParameters().then(setAnswer);
+    // 刚在「费用项目」那本册上起了名或改了名：别的页也该马上按新名称显示。
+    refreshFeeItemNames();
   }, []);
 
   const rows = answer?.kind === 'outcome' ? answer.body.rows : [];
@@ -117,7 +127,7 @@ export function SettlementParametersPage() {
   });
   const operatorNames = useOperatorNames();
   const auditorOptions = useAuditorOptions(mayWrite, operatorNames);
-  const references = useParameterReferences(mayWrite, rows);
+  const references = useParameterReferences(mayWrite, rows, answer?.kind === 'outcome');
   // 续办入口按授予收起（ADR-0315）：明确没有登记册写授予时这一列不摆，页头那句说谁能续办。
   const resumeHidden = useEntryHiddenHint(evaluationResumeEndpoint, '续办停着的计费');
   const [resuming, setResuming] = useState<SettlementParameterRow | null>(null);
@@ -215,8 +225,8 @@ function useAuditorOptions(mayWrite: boolean, names: OperatorNames): readonly Gu
  * 表单候选的来源（parameter-references）：能登记时才读商业侧那几本册的第一页与启用着的币种；读不到的那一本是空，对应的格退回手填。
  * 结算参数各本册取页面已经读回的那一份，登记之后跟着重读。
  */
-function useParameterReferences(mayWrite: boolean, rows: readonly SettlementParameterRow[]): ParameterReferences {
-  const [loaded, setLoaded] = useState<Omit<ParameterReferences, 'rows' | 'currencies'> & { currencyCodes: readonly string[] }>({
+function useParameterReferences(mayWrite: boolean, rows: readonly SettlementParameterRow[], feeItemsLoaded: boolean): ParameterReferences {
+  const [loaded, setLoaded] = useState<Omit<ParameterReferences, 'rows' | 'currencies' | 'feeItemsLoaded'> & { currencyCodes: readonly string[] }>({
     ...noParameterReferences,
     currencyCodes: [],
   });
@@ -247,7 +257,7 @@ function useParameterReferences(mayWrite: boolean, rows: readonly SettlementPara
   }, [mayWrite]);
   const { currencyCodes, ...rest } = loaded;
   // 币种的中文名随目录读回，每次绘制按此刻的名表写。
-  return { ...rest, currencies: enabledCurrencyOptions(currencyCodes, currentRefdataNames()), rows };
+  return { ...rest, currencies: enabledCurrencyOptions(currencyCodes, currentRefdataNames()), rows, feeItemsLoaded };
 }
 
 function ParameterGroupView({
@@ -351,7 +361,7 @@ function RegisterCard({
                       </td>
                     ) : (
                       <td key={column.field} className="py-2 pr-3 font-mono">
-                        {parameterCellText(column.field, row.fields[column.field], row.fields)}
+                        {parameterCellText(column.field, row.fields[column.field], row.fields, register.id)}
                       </td>
                     ),
                   )}

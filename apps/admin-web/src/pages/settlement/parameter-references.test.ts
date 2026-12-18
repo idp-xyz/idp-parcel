@@ -1,4 +1,5 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
+import { emptyChargeCodeCatalogue, setCurrentChargeCodeCatalogue } from '../../vocabulary/charge-code-catalogue';
 import { test } from 'node:test';
 import {
   guidedFieldShown,
@@ -65,13 +66,15 @@ const references: ParameterReferences = {
     account('fee-item-mapping', { pricing_charge_code: 'BASE_FREIGHT', fee_item: 'SYN-FEE-FREIGHT' }),
     account('buy-evaluation-trigger', { occurrence_reason: 'BOOKING', fee_item_ref: 'SYN-FEE-BOOKING' }),
     account('allocation-fee-item-rule', { fee_item: 'SYN-FEE-FREIGHT', rule_version: 'SYN-RULE/v1' }),
+    account('fee-item', { fee_item: 'SYN-FEE-FREIGHT', name: '运费', revision: '2' }),
+    account('fee-item', { fee_item: 'SYN-FEE-CUSTOMS', revision: '1' }),
   ],
 };
 
-function formOf(registerId: string) {
+function formOf(registerId: string, refs: ParameterReferences = references) {
   const register = parameterRegisters.find((candidate) => candidate.id === registerId);
   ok(register, registerId);
-  return parameterFormWith(register, references);
+  return parameterFormWith(register, refs);
 }
 
 /** 此刻画着的那一格：同一路径按别的格切换写法时只取画着的。 */
@@ -130,20 +133,56 @@ test('供应商应付账户：供应商只列有协议的，选中后主体、�
   deepEqual(valuesOf(fields, 'accountId', { supplierId: 'SYN-PARTY-CARRIER-02' }), []);
 });
 
-test('各签的引用格都挂上候选：停用的主体不列，币种只列启用着的，账户只列应收的，费用项目与规则版本取各本册上登过的', () => {
+test('各签的引用格都挂上候选：停用的主体不列，币种只列启用着的，账户只列应收的，费用项目取目录，规则版本取分摊规则册上登过的', () => {
   const ceiling = formOf('audit-escalation-ceiling').fields;
   deepEqual(valuesOf(ceiling, 'legalEntityId', {}), ['SYN-LE-01']);
   deepEqual(valuesOf(ceiling, 'currency', {}), ['CNY']);
   equal(guidedValuesAfterChange(ceiling, {}, 'supplierId', 'SYN-PARTY-CARRIER-01').currency, 'CNY');
   deepEqual(valuesOf(formOf('sell-billing-moment-adoption').fields, 'accountId', {}), ['SYN-ACC-AR-01']);
   deepEqual(valuesOf(formOf('statement-cycle').fields, 'accountId', {}), ['SYN-ACC-AR-01']);
-  deepEqual(valuesOf(formOf('charge-attribution').fields, 'feeItem', {}), ['SYN-FEE-FREIGHT', 'SYN-FEE-BOOKING']);
+  // 费用项目只从目录里挑：映射与触发册上出现过、目录里没有的编码不列。
+  deepEqual(valuesOf(formOf('charge-attribution').fields, 'feeItem', {}), ['SYN-FEE-FREIGHT', 'SYN-FEE-CUSTOMS']);
+  deepEqual(
+    suggestionsOf(shownField(formOf('charge-attribution').fields, 'feeItem', {}), {}).map((option) => option.label),
+    ['运费（SYN-FEE-FREIGHT）', 'SYN-FEE-CUSTOMS（还没起名）'],
+  );
+  // 结算参数读回了，引用费用项目的格只能选目录里的；目录册自己的编码格照旧可填。
+  const loadedForm = formOf('charge-attribution', { ...references, feeItemsLoaded: true }).fields;
+  const selectOnly = shownField(loadedForm, 'feeItem', {});
+  equal(selectOnly.kind, 'select');
+  deepEqual(selectOnly.options?.map((option) => option.value), ['SYN-FEE-FREIGHT', 'SYN-FEE-CUSTOMS']);
+  equal(shownField(formOf('fee-item', { ...references, feeItemsLoaded: true }).fields, 'feeItem', {}).kind, 'text');
+  // 在目录册上选中已有编码，名称格带上现在的名称，好在上面改。
+  equal(guidedValuesAfterChange(formOf('fee-item').fields, {}, 'feeItem', 'SYN-FEE-FREIGHT').name, '运费');
   deepEqual(valuesOf(formOf('allocation-form').fields, 'ruleVersion', {}), ['SYN-RULE/v1']);
+  // 计价费用代码：映射册上登过的在前，参考价卡的常用码随后；标签带名称。
+  const chargeCodes = suggestionsOf(shownField(formOf('fee-item-mapping').fields, 'pricingChargeCode', {}), {});
+  equal(chargeCodes[0]?.value, 'BASE_FREIGHT');
+  equal(chargeCodes[0]?.label, '基础运费（BASE_FREIGHT）');
+  equal(chargeCodes.filter((option) => option.value === 'BASE_FREIGHT').length, 1);
+  ok(chargeCodes.some((option) => option.value === 'FUEL_SURCHARGE'));
   const conversion = formOf('operating-conversion').fields;
   deepEqual(valuesOf(conversion, 'fromCurrency', {}), ['CNY']);
   deepEqual(valuesOf(conversion, 'reportingCurrency', {}), ['CNY']);
   // 新开的结算账户编号不挂候选：它是这一笔要起的号。
   deepEqual(valuesOf(formOf('settlement-account').fields, 'accountId', {}), []);
+});
+
+test('计价费用代码：计价的「费用代码」目录读回之后只能选，候选就是目录里的码（含内置两码），标签取目录上的名称', () => {
+  try {
+    setCurrentChargeCodeCatalogue({
+      loaded: true,
+      entries: [{ chargeCode: 'BASE_FREIGHT', name: '首重运费' }, { chargeCode: 'SYN_HANDLING' }, { chargeCode: 'MINIMUM_CHARGE', name: '最低收费', builtIn: true }],
+    });
+    const field = shownField(formOf('fee-item-mapping').fields, 'pricingChargeCode', {});
+    equal(field.kind, 'select');
+    deepEqual(
+      field.options?.map((option) => [option.value, option.label]),
+      [['BASE_FREIGHT', '首重运费（BASE_FREIGHT）'], ['SYN_HANDLING', 'SYN_HANDLING'], ['MINIMUM_CHARGE', '最低收费（MINIMUM_CHARGE）']],
+    );
+  } finally {
+    setCurrentChargeCodeCatalogue(emptyChargeCodeCatalogue);
+  }
 });
 
 test('应收账户对不上结算政策时，答复按表单上的格名说是哪一格、政策上写的是什么', () => {

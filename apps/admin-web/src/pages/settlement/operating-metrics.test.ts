@@ -18,6 +18,7 @@ import { parcelSearchLimit } from '../shipment-request/parcel-numbers';
 import { formatInstant } from '../catalogue-view';
 import { segmentHash } from '../operations/segment-records';
 import { settlementStallsHash } from './parameters-address';
+import { setCurrentFeeItemNames } from './fee-item-names';
 import type { OperatingResultListResponseBody } from './api';
 
 const page = { size: 0, next: null, total: 0 };
@@ -232,8 +233,9 @@ test('检索词认到包裹的按这几件筛并说认到几件；认不到、�
   equal(operatingSearchNote(many), `「SYN-YD-BIG」认到 ${parcelSearchLimit + 1} 件包裹，超过一次能筛的 ${parcelSearchLimit} 件，改按包裹号字面检索`);
 });
 
-test('组成项说是谁的、哪一段或哪个报关批次、什么费用：供应商读不到名称时显编码，认不出种类的费用项目照码，查不到的格缺席', () => {
+test('组成项说是谁的、哪一段或哪个报关批次、什么费用：供应商读不到名称时显编码，目录上没起名的费用项目照码，查不到的格缺席', () => {
   const names = (party: string) => (party === 'SYN-PARTY-CARRIER' ? '合成承运' : undefined);
+  setCurrentFeeItemNames(new Map([['SYN-FEE-ITEM-TRUNK-COST-01', '干线成本'], ['SYN-FEE-ITEM-FREIGHT', '运费']]));
   deepEqual(componentFacts({ supplier: 'SYN-PARTY-CARRIER', feeItem: 'SYN-FEE-ITEM-TRUNK-COST-01', segment: 'SYN-SEG-01' }, names), {
     supplier: '合成承运',
     feeItem: '干线成本',
@@ -246,4 +248,5 @@ test('组成项说是谁的、哪一段或哪个报关批次、什么费用：�
   });
   deepEqual(componentFacts({ feeItem: 'SYN-FEE-ITEM-FREIGHT' }, names), { feeItem: '运费' });
   deepEqual(componentFacts({}, names), {});
+  setCurrentFeeItemNames(new Map());
 });

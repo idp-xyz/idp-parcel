@@ -44,6 +44,7 @@ const (
 	commandPreAcceptanceEstimate       = "pre-acceptance-estimate-adoption"
 	commandSellBillingMomentAdoption   = "sell-billing-moment-adoption"
 	commandShipmentBillingMoment       = "shipment-billing-moment-adoption"
+	commandFeeItem                     = "fee-item"
 	commandFeeItemMapping              = "fee-item-mapping"
 	commandEvaluationResume            = "evaluation-resume"
 	commandExpectedCostSupplier        = "expected-cost-supplier-backfill"
@@ -79,6 +80,7 @@ var allCommands = []string{
 	commandPreAcceptanceEstimate,
 	commandSellBillingMomentAdoption,
 	commandShipmentBillingMoment,
+	commandFeeItem,
 	commandFeeItemMapping,
 	commandEvaluationResume,
 	commandExpectedCostSupplier,
@@ -217,6 +219,19 @@ func commandFor(command string, raw []byte) (dispatchFunc, error) {
 				return "", 0, err
 			}
 			message, code := catalogueAnswer(commandShipmentBillingMoment, effect, adoption.Account().String())
+			return message, code, nil
+		}, nil
+	case commandFeeItem:
+		tenant, registration, err := registrationjson.FeeItemFromJSON(raw)
+		if err != nil {
+			return nil, err
+		}
+		return func(ctx context.Context, registrar registrar) (string, int, error) {
+			effect, err := registrar.feeItems.RegisterFeeItem(ctx, tenant, registration)
+			if err != nil {
+				return "", 0, err
+			}
+			message, code := catalogueAnswer(commandFeeItem, effect, registration.FeeItem().String())
 			return message, code, nil
 		}, nil
 	case commandFeeItemMapping:

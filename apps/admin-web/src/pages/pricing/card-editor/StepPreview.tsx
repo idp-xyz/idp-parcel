@@ -10,7 +10,7 @@ import type { Issue } from '../card-form/validate';
 import { unlocatedWords, type LocatedProblem, type MappedProblems } from '../card-form/problems';
 import { parsePriceCardContent, type PriceCardContentView } from '../price-card-content';
 import { PriceCardViewSections } from '../PriceCardDetailPanel';
-import { priceCardDraftStatusLabels, priceCardPreviewOutcomeLabels } from '../price-card-import';
+import { priceCardDraftStatusLabels, priceCardPreviewOutcomeLabels, uncataloguedChargeCodesText } from '../price-card-import';
 import { SectionTitle, hintClass } from './controls';
 import { ChannelProblem } from './ChannelProblem';
 import { stepTitles } from '../card-form/model';
@@ -212,6 +212,7 @@ export function StepPreview({
           {reading.outcome !== 'HAS_PROBLEMS' && reading.outcome !== 'NOT_ACCEPTED' && (preview?.mapped.located.length ?? 0) + (preview?.mapped.unlocated.length ?? 0) === 0 ? (
             <p className="type-body text-[color:var(--ds-status-danger-fg)]">
               {priceCardPreviewOutcomeLabels[reading.outcome] ?? reading.outcome}
+              {uncataloguedChargeCodesText(reading) ? `。${uncataloguedChargeCodesText(reading)}` : ''}
             </p>
           ) : null}
         </section>

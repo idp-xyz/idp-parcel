@@ -9,6 +9,7 @@ import { field } from './fields';
 import { feePath } from './workbook';
 import { chargeCodePattern, feeHasConditionBuilder, feeHasGroup, stepOrder, type CardFormState, type FeeItemState, type StepId } from './model';
 import { conditionCategoryChoices } from './options';
+import { cardChargeCodes, currentChargeCodeCatalogue } from '../../../vocabulary/charge-code-catalogue';
 import { allowedValues, cardFieldKeys, isTextColumn, rateColumns, sheetNames } from './spec';
 import { shipmentWeightAggregationField, shipmentWeightRoundingPointField } from './workbook';
 
@@ -100,6 +101,8 @@ function basicsIssues(state: CardFormState, spec: PriceCardTemplateSpec): Issue[
   }
   if (!chargeCodePattern.test(basics.baseChargeCode.trim())) {
     issues.push({ field: field.basics('baseChargeCode'), where: '基本信息', text: '基础运费代码只能是大写字母、数字和下划线，且以字母开头' });
+  } else if (uncatalogued(basics.baseChargeCode)) {
+    issues.push({ field: field.basics('baseChargeCode'), where: '基本信息', text: uncataloguedText(basics.baseChargeCode) });
   }
   // 规格口给了币种取值就按它查；没给（旧后端）只拦没填。币种目录与规格口不一致时以规格口为准。
   const currencies = allowedValues(spec, sheetNames.tables, 'currency');
@@ -178,13 +181,26 @@ function weightIssues(state: CardFormState, spec: PriceCardTemplateSpec): Issue[
   return issues;
 }
 
+// 代码只在「费用代码」目录一处定义：目录读回了才按它拦，没读回（没有授予、依赖故障）不拿空目录拦人，提交时服务端照样判。
+function uncatalogued(code: string): boolean {
+  const catalogue = currentChargeCodeCatalogue();
+  return catalogue.loaded && !cardChargeCodes(catalogue).includes(code.trim());
+}
+
+function uncataloguedText(code: string): string {
+  return `费用代码 ${code.trim()} 不在「费用代码」目录里，先到「费用代码」签登记它，或换一个已登记的`;
+}
+
 function feeIssues(state: CardFormState, spec: PriceCardTemplateSpec, fee: FeeItemState, index: number): Issue[] {
   const issues: Issue[] = [];
   const where = feePath(index, fee);
   const check = pick(issues, where);
-  check.required(field.fee(fee.uid, 'name'), '费用名称', fee.name);
-  if (!chargeCodePattern.test(fee.code.trim())) {
+  if (fee.code.trim() === '') {
+    issues.push({ field: field.fee(fee.uid, 'code'), where, text: '请选择费用' });
+  } else if (!chargeCodePattern.test(fee.code.trim())) {
     issues.push({ field: field.fee(fee.uid, 'code'), where, text: '费用代码只能是大写字母、数字和下划线，且以字母开头' });
+  } else if (uncatalogued(fee.code)) {
+    issues.push({ field: field.fee(fee.uid, 'code'), where, text: uncataloguedText(fee.code) });
   }
   if (fee.kind === 'FIXED' || fee.kind === 'CONDITIONAL') check.number(field.fee(fee.uid, 'amount'), '金额', fee.amount);
   if (fee.kind === 'PERCENT') {

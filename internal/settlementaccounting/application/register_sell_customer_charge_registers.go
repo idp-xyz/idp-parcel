@@ -141,20 +141,29 @@ func announceEvaluationParameter(
 // RegisterFeeItemMappingHandler 登记一行费用项目映射（ADR-0190 决定五），同一事务交「评价参数已登记」：映射不全而停在
 // `待判断`的 SELL 请求由它续办（ADR-0229 决定五）。只增不改的判定在册上，这里不重判。
 type RegisterFeeItemMappingHandler struct {
-	mappings ports.FeeItemMappingRegister
-	handoff  ports.EvaluationParameterRegisteredHandoff
-	clock    ports.Clock
+	mappings     ports.FeeItemMappingRegister
+	catalogue    ports.FeeItemCatalogue
+	handoff      ports.EvaluationParameterRegisteredHandoff
+	clock        ports.Clock
+	pricingCodes ports.PricingChargeCodeCatalogue
+}
+
+// RequireCataloguedChargeCodes 装上计价费用代码目录这道门：映射的那一头只收目录里有的码。没装就不判；生产装配与受控登记口都装。
+func (handler *RegisterFeeItemMappingHandler) RequireCataloguedChargeCodes(codes ports.PricingChargeCodeCatalogue) *RegisterFeeItemMappingHandler {
+	handler.pricingCodes = codes
+	return handler
 }
 
 func NewRegisterFeeItemMappingHandler(
 	mappings ports.FeeItemMappingRegister,
+	catalogue ports.FeeItemCatalogue,
 	handoff ports.EvaluationParameterRegisteredHandoff,
 	clock ports.Clock,
 ) (*RegisterFeeItemMappingHandler, error) {
-	if mappings == nil || handoff == nil || clock == nil {
+	if mappings == nil || catalogue == nil || handoff == nil || clock == nil {
 		return nil, fmt.Errorf("%w: fee item mapping register", ErrNilDependency)
 	}
-	return &RegisterFeeItemMappingHandler{mappings: mappings, handoff: handoff, clock: clock}, nil
+	return &RegisterFeeItemMappingHandler{mappings: mappings, catalogue: catalogue, handoff: handoff, clock: clock}, nil
 }
 
 func (handler *RegisterFeeItemMappingHandler) RegisterFeeItemMapping(
@@ -164,6 +173,18 @@ func (handler *RegisterFeeItemMappingHandler) RegisterFeeItemMapping(
 ) (ports.CatalogueRegistrationEffect, error) {
 	if tenant.String() == "" || mapping.ChargeCode().String() == "" {
 		return 0, fmt.Errorf("%w: fee item mapping command", domain.ErrBlankValue)
+	}
+	if handler.pricingCodes != nil {
+		found, err := handler.pricingCodes.PricingChargeCodeCatalogued(ctx, tenant, mapping.ChargeCode())
+		if err != nil {
+			return 0, fmt.Errorf("look up pricing charge code catalogue: %w", err)
+		}
+		if !found {
+			return 0, &PricingChargeCodeNotCataloguedError{code: mapping.ChargeCode().String()}
+		}
+	}
+	if err := requireCatalogued(ctx, handler.catalogue, tenant, mapping.FeeItem()); err != nil {
+		return 0, err
 	}
 	registeredAt := handler.clock.Now()
 	effect, err := handler.mappings.SaveFeeItemMapping(ctx, tenant, mapping, registeredAt)

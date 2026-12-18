@@ -16,6 +16,7 @@ import { foldedRowsOf } from './goods-view';
 import { lastAttemptOf } from './last-attempt';
 import { decimalMoney, majorUnitMoney } from './major-unit-money';
 import { useServiceProductName } from './use-service-product-name';
+import { useChargeCodeCatalogue } from '../pricing/use-charge-code-catalogue';
 import { estimateBlockStateOf, normalisedEstimateOf, type EstimateBlockState, type EstimateSectionView, type ParcelEstimateView } from './pre-acceptance-estimate';
 import { ParcelNo } from './refs';
 import { ResumeNoteText } from './resume-note';
@@ -34,6 +35,8 @@ export function PreAcceptanceFinancialControl({
 }) {
   const { answer, retry } = usePreAcceptanceEstimates(view.shipmentRequestId);
   const names = useRefdataNames();
+  // 估价各行按计价「费用代码」目录上的名称显示，目录读回时重绘。
+  useChargeCodeCatalogue();
   const estimate = estimateBlockStateOf(
     answer,
     { currentVersion: view.submissionVersionId, controlOutcome: view.financialControl?.outcome },

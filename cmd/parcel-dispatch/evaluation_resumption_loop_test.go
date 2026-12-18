@@ -4,7 +4,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	bentoapp "go.idp.xyz/idp-bento-go/application"
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
@@ -202,7 +204,8 @@ func TestABuyOccurrenceStalledOnAMissingFeeItemResumesAfterTheTriggerIsRevised(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	register, err := saapplication.NewRegisterBuyEvaluationTriggerHandler(triggers, handoff, systemClock{})
+	register, err := saapplication.NewRegisterBuyEvaluationTriggerHandler(
+		triggers, catalogueFeeItems(t, fixture.db, fixture.transactor, trunkFeeItem), handoff, systemClock{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +405,8 @@ func TestASellRequestPendingOnAnIncompleteMappingResumesAfterTheMappingIsRegiste
 	if err != nil {
 		t.Fatal(err)
 	}
-	register, err := saapplication.NewRegisterFeeItemMappingHandler(mappings, handoff, systemClock{})
+	register, err := saapplication.NewRegisterFeeItemMappingHandler(
+		mappings, catalogueFeeItems(t, fixture.db, fixture.transactor, "SYN-FEE-ITEM-FREIGHT-01"), handoff, systemClock{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,4 +490,26 @@ func TestTheResumptionLanesListOnlyDependenciesThatHealOnRetry(t *testing.T) {
 		t.Fatalf("PP 请求两路的未决名单 = %v / %v，want 只剩看不见与形成未决两枚",
 			evaluationRequestSubmittedUndecidedSentinels, sellEvaluationRequestSubmittedUndecidedSentinels)
 	}
+}
+
+// catalogueFeeItems 先把要用的编码登进费用项目目录：触发与映射只收目录里有的编码。名称是合成的。
+func catalogueFeeItems(t *testing.T, db *bentopg.DB, transactor bentoapp.Transactor, codes ...string) *sapostgres.FeeItems {
+	t.Helper()
+	items, err := sapostgres.NewFeeItems(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant := saValue(t, sadomain.NewTenantID, demoTenant)
+	for _, code := range codes {
+		registration, err := sadomain.NewFeeItemRegistration(
+			saValue(t, sadomain.NewFeeItemReference, code), saValue(t, sadomain.NewFeeItemName, "合成费用项目"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustWithinTX(t, transactor, t.Context(), func(ctx context.Context) error {
+			_, err := items.SaveFeeItem(ctx, tenant, registration, time.Now().UTC())
+			return err
+		})
+	}
+	return items
 }

@@ -126,6 +126,16 @@ function FieldControl({
             重生成
           </Button>
         </div>
+      ) : hasLookup && field.lookupOnly ? (
+        <select className={selectClass} value={text} onChange={(event) => onChange(event.target.value)}>
+          <option value="">从已登记名册选择…</option>
+          {text && !knownOption ? <option value={text}>{`${text}（不在名册里）`}</option> : null}
+          {lookupOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
       ) : hasLookup ? (
         <div className="flex flex-col gap-1">
           <select

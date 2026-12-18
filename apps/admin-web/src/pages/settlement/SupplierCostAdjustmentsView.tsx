@@ -26,6 +26,7 @@ import {
   listSupplierCostAdjustments,
   type SupplierCostAdjustmentRecord,
 } from './supplier-cost-adjustments';
+import { useFeeItemNames } from './use-fee-item-names';
 
 const info = moduleInfoById['supplier-bills'];
 
@@ -148,6 +149,8 @@ export function SupplierCostAdjustmentsView({
   requested: string;
   onRequestTaken: () => void;
 }) {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const [parcel, setParcel] = useState('');
   const operatorNames = useOperatorNames();
   const mayRegister = useMayMakeDecision(manualSupplierCostDecision);

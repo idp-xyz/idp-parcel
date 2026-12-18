@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -8,6 +9,8 @@ import (
 
 	"go.idp.xyz/idp-parcel/internal/accessidentity"
 	aipg "go.idp.xyz/idp-parcel/internal/accessidentity/adapters/postgres"
+	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
+	sadomain "go.idp.xyz/idp-parcel/internal/settlementaccounting/domain"
 )
 
 // 本文件对真实 PostgreSQL 证承运商调整成本的生产装配：登记口与撤下口按特性登记处挂上，登下的那一笔进的是账单接收编排取
@@ -33,12 +36,44 @@ func newCostAdjustmentFixture(t *testing.T) *settlementDecisionsFixture {
 		t.Fatal(err)
 	}
 	registerOperatorIn(t, fixture.db, operators, decisionsTenant, adjustmentClerk, interval, accessidentity.DecisionSupplierCostAdjustmentRegistration)
+	catalogueAdjustmentFeeItem(t, fixture)
 	for _, pattern := range []string{costAdjustmentRegistrationFace, costAdjustmentWithdrawalFace} {
 		if fixture.endpoints[pattern] == nil {
 			t.Fatalf("%s 没按登记处挂上", pattern)
 		}
 	}
 	return fixture
+}
+
+// catalogueAdjustmentFeeItem 把调整成本记的那个费用项目登进目录：人工登记的成本只收目录里有的编码。名称是合成的。
+func catalogueAdjustmentFeeItem(t *testing.T, fixture *settlementDecisionsFixture) {
+	t.Helper()
+	items, err := sapostgres.NewFeeItems(fixture.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenant, err := sadomain.NewTenantID(decisionsTenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := sadomain.NewFeeItemReference("SYN-FEE-ITEM-RESIDENTIAL-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := sadomain.NewFeeItemName("住宅派送附加费")
+	if err != nil {
+		t.Fatal(err)
+	}
+	registration, err := sadomain.NewFeeItemRegistration(code, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+		_, err := items.SaveFeeItem(ctx, tenant, registration, time.Now().UTC())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func costAdjustmentBody(adjustment, supplier, amount string) string {

@@ -40,6 +40,7 @@ import { shipmentDetailHash } from '../channel-selection/channel-selection-decis
 import { useRefdataNames } from '../use-refdata-names';
 import { useParcelSearch } from '../shipment-request/use-parcel-search';
 import { usePartyNames, type PartyNames } from './party-names';
+import { useFeeItemNames } from './use-fee-item-names';
 
 // 经营核算页（主责上下文 settlement-accounting，UC-SA-006 按口径、版本、币种与截至时点派生经营毛利）。两签都接
 // GET /settlement-operating-results 按 registry 分派。成本分摊在本页而不在费用页：分摊只改变经营归因、不转移原债权债务责任。
@@ -244,6 +245,8 @@ const loadOperatingResults = (conditions: RegistryConditions<'operating-result'>
   listSettlementOperatingResults(conditions, after);
 
 function OperatingResultsTable() {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const [search, setSearch] = useState('');
   // 人手里拿的是运单号或客户包裹号：先认成包裹再按包裹筛，认不到的退回字面检索。
   const found = useParcelSearch(useSettledKeyword(search));

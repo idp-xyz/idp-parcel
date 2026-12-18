@@ -43,6 +43,7 @@ import {
   problemNote,
   purposeLabels,
 } from './presentation';
+import { useChargeCodeCatalogue } from './use-charge-code-catalogue';
 
 // 运营试算页（票 operator-workspace-gaps/06；UC-PP-001；ADR-0152）。判读在 estimate-form.ts 与传输层，这里只摆。
 //
@@ -68,6 +69,8 @@ function Field({ label, hint, problem, children }: { label: string; hint?: strin
 }
 
 export function PricingEstimatePage() {
+  // 费用行按「费用代码」目录上的名称显示：目录读回时重绘。
+  useChargeCodeCatalogue();
   const [draft, setDraft] = useState<EstimateDraft>(emptyEstimateDraft);
   const [answer, setAnswer] = useState<ApiResult<EstimateResponseBody> | null>(null);
   const [submitting, setSubmitting] = useState(false);

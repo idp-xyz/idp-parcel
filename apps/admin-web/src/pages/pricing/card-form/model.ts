@@ -288,38 +288,4 @@ export function feeHasGroup(kind: FeeKind): boolean {
   return kind !== 'FIXED';
 }
 
-// ---- 费用代码建议 ----
-
-const codeKeywords: readonly (readonly [string, string])[] = [
-  ['燃油', 'FUEL_SURCHARGE'],
-  ['偏远', 'REMOTE_AREA_SURCHARGE'],
-  ['超尺寸', 'OVERSIZE_SURCHARGE'],
-  ['超长', 'OVERSIZE_SURCHARGE'],
-  ['超重', 'OVERWEIGHT_SURCHARGE'],
-  ['住宅', 'RESIDENTIAL_DELIVERY_SURCHARGE'],
-];
-
-/**
- * 按名称建议一个费用代码（大写字母、数字、下划线）。认得的名称用产品里已有的代码；纯英文名转大写下划线；其余按类型给一个
- * 通用代码。与已有代码重名时补序号。只是建议，运营可以改。
- */
-export function suggestChargeCode(kind: FeeKind, name: string, taken: readonly string[]): string {
-  const text = name.trim();
-  let base = '';
-  for (const [keyword, code] of codeKeywords) {
-    if (text.includes(keyword)) {
-      base = code;
-      break;
-    }
-  }
-  if (base === '' && /^[A-Za-z][A-Za-z0-9 _-]*$/.test(text)) {
-    base = text.toUpperCase().replace(/[ -]+/g, '_');
-  }
-  if (base === '') base = kind === 'FIXED' ? 'FIXED_CHARGE' : 'OTHER_SURCHARGE';
-  if (!taken.includes(base)) return base;
-  for (let n = 2; ; n += 1) {
-    if (!taken.includes(`${base}_${n}`)) return `${base}_${n}`;
-  }
-}
-
 export const chargeCodePattern = /^[A-Z][A-Z0-9_]*$/;

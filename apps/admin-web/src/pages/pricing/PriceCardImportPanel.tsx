@@ -25,6 +25,7 @@ import {
   priceCardDraftOutcomeLabels,
   priceCardDraftStatusLabels,
   priceCardPreviewOutcomeLabels,
+  uncataloguedChargeCodesText,
   sortPriceCardProblems,
 } from './price-card-import';
 
@@ -144,6 +145,7 @@ export function ReadingAnswer({
         </p>
       ) : null}
       {reading.content ? <ContentSummary content={reading.content} /> : null}
+      {uncataloguedChargeCodesText(reading) ? <p className="font-mono">{uncataloguedChargeCodesText(reading)}</p> : null}
       <PriceCardOverlapNotice overlaps={reading.overlaps} direction={reading.content?.direction} />
       <ProblemTable problems={sortPriceCardProblems(reading.problems ?? [])} />
       <TechnicalDetails

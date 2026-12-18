@@ -11,6 +11,7 @@ import (
 	bentopg "go.idp.xyz/idp-bento-go/postgres"
 
 	"go.idp.xyz/idp-parcel/cmd/internal/enablement/enablementtest"
+	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
 	pricingdomain "go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	pcdomain "go.idp.xyz/idp-parcel/internal/partycommercial/domain"
@@ -18,11 +19,49 @@ import (
 )
 
 // publishDirectionAuthorizationForCard 为这张卡引用的授权补一版已生效、方向相同的价格政策。
-// 只给既有登记用例留一条过得了门的授权，授权号取自卡上的引用，不写成产品默认。
+// 只给既有登记用例留一条过得了门的授权，授权号取自卡上的引用，不写成产品默认。顺带把卡上的码登进计价费用代码目录：目录与
+// 授权一样是卡外的前置登记，这些用例不钉它；要钉「码没登」那一格的用例直接调 publishDirectionAuthorization。
 func publishDirectionAuthorizationForCard(t *testing.T, db *bentopg.DB, registration pricingdomain.PriceCardRegistration) {
 	t.Helper()
 	if err := publishDirectionAuthorization(t.Context(), db, registration); err != nil {
 		t.Fatal(err)
+	}
+	catalogueChargeCodes(t, db, registration.Tenant().String(), registration.Plan().ChargeCodes()...)
+}
+
+// catalogueChargeCodes 把这些码登进这个租户的计价费用代码目录，名称取码本身（合成）；内置码不必登，跳过。
+func catalogueChargeCodes(t *testing.T, db *bentopg.DB, tenant string, codes ...string) {
+	t.Helper()
+	store, err := pppostgres.NewChargeCodes(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tenantID, err := pricingdomain.NewTenantID(tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range codes {
+		if pricingdomain.IsBuiltInChargeCode(raw) {
+			continue
+		}
+		code, err := pricingdomain.NewChargeCode(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name, err := pricingdomain.NewChargeCodeName(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		registration, err := pricingdomain.NewChargeCodeRegistration(code, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transactor().WithinTransaction(t.Context(), func(ctx context.Context) error {
+			_, err := store.SaveChargeCode(ctx, tenantID, registration, time.Now())
+			return err
+		}); err != nil {
+			t.Fatalf("登计价费用代码 %s：%v", raw, err)
+		}
 	}
 }
 

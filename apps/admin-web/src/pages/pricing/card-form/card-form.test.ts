@@ -16,13 +16,13 @@ import {
   newFee,
   newRateRow,
   newSegment,
-  suggestChargeCode,
   type CardFormState,
 } from './model';
 import { conditionCategoryChoices, currencyChoices, enabledCurrencyChoices } from './options';
 import { mapProblems, problemCountsByStep, problemWords, unlocatedWords } from './problems';
 import { sampleState } from './sample';
 import { validateAll, validateStep } from './validate';
+import { emptyChargeCodeCatalogue, setCurrentChargeCodeCatalogue } from '../../../vocabulary/charge-code-catalogue';
 import { planVersionCaution, planVersionIssues, planVersionNote } from './version-numbering';
 import { formToWorkbook, specTakesServiceProducts, specTakesShipmentWeightAggregation } from './workbook';
 import { NotRepresentable, workbookAsNewVersion, workbookToForm } from './workbook-to-form';
@@ -389,15 +389,44 @@ test('示例：与 FULL-03 同构——换上 FULL-03 的标识，生成的工�
   deepEqual(shape(fromSample), shape(full03));
 });
 
-// ---- 费用代码建议 ----
+// ---- 费用代码只从目录里选 ----
 
-test('费用代码：认得的名称用产品里已有的代码，纯英文转大写下划线，重名补序号', () => {
-  equal(suggestChargeCode('PERCENT', '燃油附加费', []), 'FUEL_SURCHARGE');
-  equal(suggestChargeCode('CONDITIONAL', '超尺寸费', []), 'OVERSIZE_SURCHARGE');
-  equal(suggestChargeCode('CONDITIONAL', 'peak season fee', []), 'PEAK_SEASON_FEE');
-  equal(suggestChargeCode('CONDITIONAL', '旺季费', []), 'OTHER_SURCHARGE');
-  equal(suggestChargeCode('FIXED', '操作费', []), 'FIXED_CHARGE');
-  equal(suggestChargeCode('CONDITIONAL', '超尺寸费', ['OVERSIZE_SURCHARGE']), 'OVERSIZE_SURCHARGE_2');
+test('费用代码：目录读回之后，卡上目录里没有的码点名到选费用那一格；目录没读回不拦，服务端照样判', () => {
+  const state = sampleState();
+  const fuel = state.fees.find((fee) => fee.code === 'FUEL_SURCHARGE');
+  ok(fuel);
+  try {
+    setCurrentChargeCodeCatalogue({
+      loaded: true,
+      entries: ['BASE_FREIGHT', 'OVERSIZE_SURCHARGE', 'OVERWEIGHT_SURCHARGE', 'REMOTE_AREA_SURCHARGE', 'MINIMUM_CHARGE'].map((chargeCode) => ({
+        chargeCode,
+        builtIn: chargeCode === 'MINIMUM_CHARGE',
+      })),
+    });
+    const issues = validateAll(state, spec);
+    deepEqual(
+      issues.map((issue) => [issue.field, issue.text]),
+      [[field.fee(fuel.uid, 'code'), '费用代码 FUEL_SURCHARGE 不在「费用代码」目录里，先到「费用代码」签登记它，或换一个已登记的']],
+    );
+    state.basics.baseChargeCode = 'MINIMUM_CHARGE';
+    ok(validateAll(state, spec).some((issue) => issue.field === field.basics('baseChargeCode')), '内置码不能当基础运费的码');
+  } finally {
+    setCurrentChargeCodeCatalogue(emptyChargeCodeCatalogue);
+  }
+  deepEqual(validateAll(sampleState(), spec), []);
+});
+
+test('费用代码：规则说明写目录上的名称，目录没有名称时用卡上的说明', () => {
+  const state = sampleState();
+  try {
+    setCurrentChargeCodeCatalogue({ loaded: true, entries: [{ chargeCode: 'FUEL_SURCHARGE', name: '燃油费' }, { chargeCode: 'OVERSIZE_SURCHARGE' }] });
+    const { workbook } = formToWorkbook(state, spec);
+    const descriptions = workbook.sheets.surcharges.map((row) => [row.chargeCode, row.description]);
+    ok(descriptions.some(([code, description]) => code === 'FUEL_SURCHARGE' && description === '燃油费'), JSON.stringify(descriptions));
+    ok(descriptions.some(([code, description]) => code === 'OVERSIZE_SURCHARGE' && description === '超尺寸费（合成演示值）'), JSON.stringify(descriptions));
+  } finally {
+    setCurrentChargeCodeCatalogue(emptyChargeCodeCatalogue);
+  }
 });
 
 // ---- 问题定位 ----

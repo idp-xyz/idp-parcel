@@ -78,6 +78,7 @@ export const warehouseActionOutcomeLabels: Record<string, string> = {
   CONTENT_INVALID: '内容不合，没有落库',
   NOT_ACCEPTED: '没有受理',
   NOT_CONFIGURED: '未配置：所需的租户取值或规则还没登记',
+  CHARGE_CODE_NOT_CATALOGUED: '没有登记：方案上有费用代码不在价格表「费用代码」目录里，先到那一签登记它',
   NOT_FOUND: '查无此记录',
   WAREHOUSE_NOT_FOUND: '这个仓还没登记',
   WAREHOUSE_NOT_ACCEPTING: '这个仓不受理这一操作',

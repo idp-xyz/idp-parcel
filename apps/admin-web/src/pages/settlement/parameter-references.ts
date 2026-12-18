@@ -14,7 +14,9 @@ import type {
   SettlementPolicyRecord,
   SupplierAgreementRecord,
 } from '../party/api';
-import { rowsOfRegister, type ParameterRegister, type SettlementParameterRow } from './parameters';
+import { pricingChargeCodeText, rowsOfRegister, type ParameterRegister, type SettlementParameterRow } from './parameters';
+import { scopeLabels } from '../../vocabulary/status';
+import { currentChargeCodeCatalogue, mappableChargeCodes } from '../../vocabulary/charge-code-catalogue';
 
 /** 表单候选的来源：商业侧几本册的第一页、此刻启用着的币种，和结算参数读口读回的各本册。 */
 export interface ParameterReferences {
@@ -26,6 +28,8 @@ export interface ParameterReferences {
   policies: readonly SettlementPolicyRecord[];
   agreements: readonly SupplierAgreementRecord[];
   rows: readonly SettlementParameterRow[];
+  /** 结算参数读回了：费用项目目录就在 rows 里，引用费用项目的格只能从中选；没读回时照旧可填，不拿空目录拦人。 */
+  feeItemsLoaded: boolean;
 }
 
 export const noParameterReferences: ParameterReferences = {
@@ -36,6 +40,7 @@ export const noParameterReferences: ParameterReferences = {
   policies: [],
   agreements: [],
   rows: [],
+  feeItemsLoaded: false,
 };
 
 const settlementAccountRegister = 'settlement-account';
@@ -144,14 +149,34 @@ export function accountOptions(refs: ParameterReferences, direction: 'RECEIVABLE
   );
 }
 
-/** 各本册上已经登过的费用项目：映射、确认条件、归属日、分摊规则与成本触发里出现的都算。 */
+/** 费用项目目录上的编码：引用费用项目的各本册只收这些。没起名的照编码列，标明还没起名。 */
 export function feeItemOptions(refs: ParameterReferences): GuidedSelectOption[] {
   return distinctOptions(
-    refs.rows
-      .flatMap((row) => [row.fields.fee_item, row.fields.fee_item_ref])
-      .filter((value): value is string => value !== undefined && value !== '')
-      .map((value) => ({ value, label: value })),
+    rowsOfRegister([...refs.rows], 'fee-item')
+      .filter((row) => row.fields.fee_item)
+      .map((row) => {
+        const code = row.fields.fee_item ?? '';
+        return { value: code, label: row.fields.name ? `${row.fields.name}（${code}）` : `${code}（还没起名）` };
+      }),
   );
+}
+
+/**
+ * 计价费用代码的候选：代码只在价格表「费用代码」签一处定义，目录读回了就只列目录里的码（含内置的最低、最高收费——补出来的
+ * 那一行也要映到一个费用项目）。目录没读回（没有计价的查阅授予、依赖故障）时退回映射册上登过的码加参考常用码，只作提示，
+ * 登记口照样只收目录里的码。
+ */
+export function pricingChargeCodeOptions(refs: ParameterReferences): GuidedSelectOption[] {
+  const catalogue = currentChargeCodeCatalogue();
+  const mapped = rowsOfRegister([...refs.rows], 'fee-item-mapping').map((row) => row.fields.pricing_charge_code ?? '');
+  const codes = catalogue.loaded ? mappableChargeCodes(catalogue) : [...mapped, ...Object.keys(scopeLabels('charge-code'))];
+  return distinctOptions(codes.map((code) => ({ value: code, label: pricingChargeCodeText(code) })));
+}
+
+/** 目录上选中一个已有编码：名称格带上它现在的名称，改名就在这上面改。 */
+function feeItemNameFills(refs: ParameterReferences, code: string): GuidedFormValues | undefined {
+  const name = rowsOfRegister([...refs.rows], 'fee-item').find((row) => row.fields.fee_item === code)?.fields.name;
+  return name ? { name } : undefined;
 }
 
 /** 分摊规则册上登过的规则版本：分法按版本登，挑的是那边已有的一版。 */
@@ -272,9 +297,16 @@ function referencedFields(registerId: string, field: GuidedFieldSpec, refs: Para
       }
       return withSuggestions(accountOptions(refs, 'RECEIVABLE'));
     case 'feeItem':
-      return withSuggestions(feeItemOptions(refs));
+      // 目录册自己的编码格是在定义编码，照旧可填；别的册只引用，目录读回了就只能选。
+      if (registerId === 'fee-item') return withSuggestions(feeItemOptions(refs), { fills: (value) => feeItemNameFills(refs, value) });
+      return refs.feeItemsLoaded ? [{ ...field, kind: 'select', options: feeItemOptions(refs) }] : withSuggestions(feeItemOptions(refs));
     case 'ruleVersion':
       return withSuggestions(ruleVersionOptions(refs));
+    case 'pricingChargeCode':
+      // 目录读回了只能选，读不回照旧可填（不拿空目录拦人）。
+      return currentChargeCodeCatalogue().loaded
+        ? [{ ...field, kind: 'select', options: pricingChargeCodeOptions(refs) }]
+        : withSuggestions(pricingChargeCodeOptions(refs));
     default:
       return [field];
   }

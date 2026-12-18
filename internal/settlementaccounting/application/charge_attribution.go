@@ -149,17 +149,19 @@ func (handler *JudgeChargeAttributionHandler) judge(
 // RegisterChargeAttributionHandler 登记一条费用项目的归属日形态。落库时刻不是载荷的一格。
 type RegisterChargeAttributionHandler struct {
 	attributions ports.ChargeAttributionRegister
+	catalogue    ports.FeeItemCatalogue
 	clock        ports.Clock
 }
 
 func NewRegisterChargeAttributionHandler(
 	attributions ports.ChargeAttributionRegister,
+	catalogue ports.FeeItemCatalogue,
 	clock ports.Clock,
 ) (*RegisterChargeAttributionHandler, error) {
-	if attributions == nil || clock == nil {
+	if attributions == nil || catalogue == nil || clock == nil {
 		return nil, fmt.Errorf("%w: charge attribution register", ErrNilDependency)
 	}
-	return &RegisterChargeAttributionHandler{attributions: attributions, clock: clock}, nil
+	return &RegisterChargeAttributionHandler{attributions: attributions, catalogue: catalogue, clock: clock}, nil
 }
 
 func (handler *RegisterChargeAttributionHandler) RegisterChargeAttribution(
@@ -169,6 +171,9 @@ func (handler *RegisterChargeAttributionHandler) RegisterChargeAttribution(
 ) (ports.CatalogueRegistrationEffect, error) {
 	if tenant.String() == "" {
 		return 0, fmt.Errorf("%w: tenant", domain.ErrBlankValue)
+	}
+	if err := requireCatalogued(ctx, handler.catalogue, tenant, registration.FeeItem()); err != nil {
+		return 0, err
 	}
 	return handler.attributions.SaveChargeAttribution(ctx, tenant, registration, handler.clock.Now())
 }

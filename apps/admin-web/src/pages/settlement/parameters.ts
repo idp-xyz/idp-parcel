@@ -1,6 +1,8 @@
 import { minuteOfDayText, type GuidedFieldSpec, type GuidedFormDefinition } from '../../components/guided-form/guided-forms';
 import { formatMoney, minorOfMajor } from './money';
 import { currencyMinorScale, currentRefdataNames, type RefdataNames } from '../refdata-names';
+import { feeItemWithCode } from './fee-item-names';
+import { knownChargeCodeName } from '../../vocabulary/status';
 
 /**
  * 结算参数页（GET /settlement-parameters 读、POST /settlement-parameter-registrations 登）的册表与词表。
@@ -33,6 +35,8 @@ export interface ParameterRegister {
   purpose: string;
   columns: readonly ParameterColumn[];
   form: GuidedFormDefinition;
+  /** 同一个键换内容是追加一版、不答冲突的册，照实说怎么改；没有就是「答冲突」那句。 */
+  revisedBy?: string;
   /** 表单交的与登记口收的不同形时，提交前换一道（金额按元填、口上收最小单位）；没有就原样交。 */
   toSnapshot?: (snapshot: unknown) => unknown;
 }
@@ -104,7 +108,7 @@ const select = (path: string, label: string, values: string[], extra: Partial<Gu
 
 const account = text('accountId', '结算账户', { hint: '账户册上已登记的结算账户编号' });
 const pricingScope = text('pricingScopeId', '计价范围', { required: false, hint: '只对这一个计价范围生效时填；不填即这一户全部计价范围' });
-const feeItem = text('feeItem', '费用项目', { hint: '本公司自己的费用项目编号，与费用项目映射里登的同一个' });
+const feeItem = text('feeItem', '费用项目', { hint: '从费用项目目录里选；目录里没有的，先到「计费」签的「费用项目」登记' });
 const supplier = text('supplierId', '供应商');
 const legalEntity = text('legalEntityId', '本公司主体');
 const currency = text('currency', '币种', { placeholder: 'CNY' });
@@ -191,6 +195,26 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     form: { fields: [account, select('billingMoment', '计费时点', ['SHIPMENT_MEMBERS_INTAKE_ADOPTED']), pricingScope] },
   },
   {
+    id: 'fee-item',
+    label: '费用项目',
+    group: 'billing',
+    purpose:
+      '本公司的标准费用项目（charge code）：编码与名称。映射、成本触发、确认条件、归属日、分摊规则和人工登记的成本只认这里登过的编码；' +
+      '各页按名称显示。编码登了就不改。',
+    revisedBy: '改名照同一个编码再登一次，追加一版，旧名称留在记录里；同一编码、同一名称再登读回原样。',
+    columns: [
+      { field: 'fee_item', label: '编码' },
+      { field: 'name', label: '名称' },
+      { field: 'revision', label: '版次' },
+    ],
+    form: {
+      fields: [
+        text('feeItem', '编码', { placeholder: 'IDP-FEE-FREIGHT', hint: '大写字母、数字、点、横线或下划线；给已有的编码改名就选它' }),
+        text('name', '名称', { placeholder: '运费', hint: '各页显示的名字，至多 40 字' }),
+      ],
+    },
+  },
+  {
     id: 'fee-item-mapping',
     label: '费用项目映射',
     group: 'billing',
@@ -202,7 +226,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     ],
     form: {
       fields: [
-        text('pricingChargeCode', '计价费用代码', { placeholder: 'BASE_FREIGHT', hint: '价卡上的费用代码' }),
+        text('pricingChargeCode', '计价费用代码', { placeholder: 'BASE_FREIGHT', hint: '只能选价格表「费用代码」签里登过的代码；没有要的，先到那一签登记' }),
         feeItem,
         text('basisRef', '依据'),
       ],
@@ -429,7 +453,7 @@ export const parameterOutcomeLabels: Record<string, string> = {
   REGISTERED: '已登记',
   ALREADY_REGISTERED: '此前已登记过同样的内容',
   CONFLICT: '同一格已登过不同的内容，不覆盖；要改请联系实施核对',
-  TARGET_MISSING: '指向的结算账户还没登记',
+  TARGET_MISSING: '指向的对象还没登记：照原因先登它，再交这一行',
   CURRENCY_NOT_ENABLED: '这个币种本公司还没启用',
   INPUT_NOT_ACCEPTED: '有一格不成立，没有登记：照原因改了再交',
 };
@@ -470,13 +494,28 @@ export interface SettlementParameterRow {
 }
 
 /** 一格的显示文字：封闭词译中文，周截日译星期几，时刻截到分钟，上限按同一行的币种写成主单位。 */
-export function parameterCellText(field: string, value: string | undefined, row: Record<string, string> = {}): string {
+export function parameterCellText(field: string, value: string | undefined, row: Record<string, string> = {}, register = ''): string {
+  const catalogue = register === 'fee-item';
+  // 费用项目目录上迁移收进来的编码没有名称：说清是还没起名，不是一格空着。
+  if (catalogue && field === 'name' && (value === undefined || value === '')) return '还没起名';
   if (value === undefined || value === '') return '—';
+  // 别的册上的费用项目按目录上的名称显示；目录册自己名称另占一列，编码列只摆编码。
+  if ((field === 'fee_item' || field === 'fee_item_ref') && !catalogue) return feeItemWithCode(value);
+  if (field === 'pricing_charge_code') return pricingChargeCodeText(value);
   if (field === 'ceiling_minor') return formatMoney(value, row.currency ?? '');
   if (field === 'closing_weekday') return weekdayWords[Number(value)] ?? value;
   if (field === 'closing_month_day') return value === '0' ? '月末' : `${value} 号`;
   if (field === 'cutoff_minute') return minuteOfDayText(value);
   return parameterValueLabels[value] ?? value;
+}
+
+/**
+ * 计价费用代码按计价「费用代码」目录上的名称显示（目录没读回或没起名落参考译法），带上代码本身：映射是代码对费用项目，财务核的
+ * 时候两样都要看得见。名称归计价，映射不另起一个名称，免得同一个码在两处叫法不同。都查不到的码照码显示。
+ */
+export function pricingChargeCodeText(code: string): string {
+  const label = knownChargeCodeName(code);
+  return label ? `${label}（${code}）` : code;
 }
 
 export function rowsOfRegister(rows: readonly SettlementParameterRow[], register: string): SettlementParameterRow[] {

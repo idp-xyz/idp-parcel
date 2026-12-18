@@ -31,33 +31,8 @@ export function sourceFactLabel(ref: string | undefined): string | undefined {
   return sourceFactFamilyLabels[family] ?? ref;
 }
 
-/**
- * 费用项目码 → 中文。费用项目码本身是租户取值（演示租户的形是 `SYN-FEE-ITEM-<种类>-<序号>`），这里按码里的种类段翻，
- * 不写死任何租户的整码；认不出种类段的码原样上屏，并由调用方记下（codeLabel 会提醒一次）。费用项目目录上线后这张表
- * 应换成读那本册的名称。
- */
-export const feeItemKindLabels: Record<string, string> = {
-  FREIGHT: '运费',
-  'TRUNK-COST': '干线成本',
-  'LAST-MILE': '末端派送费',
-  'LAST-MILE-COST': '末端派送成本',
-  CUSTOMS: '清关费',
-  'CUSTOMS-COST': '清关成本',
-  'COD-SERVICE': '代收服务费',
-  FUEL: '燃油附加费',
-  INSURANCE: '保价费',
-  STORAGE: '仓储费',
-  RETURN: '退运费',
-  HANDLING: '操作费',
-};
-
-const feeItemPattern = /^(?:[A-Z]+-)?FEE-ITEM-(.+?)(?:-\d+)?$/;
-
-export function feeItemLabel(code: string): string {
-  const kind = feeItemPattern.exec(code)?.[1];
-  if (!kind) return code;
-  return feeItemKindLabels[kind] ?? code;
-}
+// 费用项目的显示名读费用项目目录（fee-item-names.ts）；这里转出，原来从本文件取它的各页不必改引用。
+export { feeItemLabel } from './fee-item-names';
 
 /** 一笔费用上计价重量与它的来源的几格。读口照评价转写，评价没答的缺席。 */
 export type PricedWeightFields = {

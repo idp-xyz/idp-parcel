@@ -953,7 +953,7 @@ export const pricingGuidedForms: Record<string, GuidedFormDefinition> = {
         kind: 'rows',
         required: true,
         rowFields: [
-          { path: 'code', label: '费用代码', kind: 'text', required: true, placeholder: 'INBOUND_PIECE' },
+          { path: 'code', label: '费用代码', kind: 'text', required: true, lookup: 'charge-code', lookupOnly: true, placeholder: '价格表「费用代码」签里登过的代码' },
           { path: 'kind', label: '发生项种类', kind: 'text', required: true, placeholder: 'INBOUND_HANDLING' },
           {
             path: 'level',

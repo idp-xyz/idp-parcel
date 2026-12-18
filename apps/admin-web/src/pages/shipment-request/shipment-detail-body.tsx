@@ -60,6 +60,7 @@ import {
   type HolderFact,
 } from './shipment-journey';
 import type { CustomsCaseSummary, ShipmentJourneyData } from './use-shipment-journey';
+import { useFeeItemNames } from '../settlement/use-fee-item-names';
 
 // 运单详情的正文。从上到下：卡点提示（有才出）、进度、现在与行程、寄收、单据（关务、包裹、费用、异常、记录各一行摘要，
 // 点开看细）、技术详情。宽的时候现在与行程在左、寄收与单据在右，放进运单列表的右栏时叠成一栏。同一件事只出现一次。
@@ -495,6 +496,8 @@ function CustomerCharges({
   accepted: boolean;
   ended?: string;
 }) {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const title = <p className="mb-1 type-caption text-idpxyz-textMuted">客户费用</p>;
   if (charges === null) {
     return (

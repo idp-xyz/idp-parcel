@@ -1,0 +1,153 @@
+package pricinghttp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+
+	"go.idp.xyz/idp-parcel/internal/parcelpricing/application"
+	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
+)
+
+// 计价费用代码目录的两个在线口：登记 `/pricing-charge-code-registrations` 与列出 `/pricing-charge-codes`。登记是登记册配置写，
+// 与价卡登记同挂操作者渠道的登记册 Intake（提交方是维护价卡的人，授予同一份）；列出挂查阅行 Intake，价卡编辑器、试算与
+// 结算的费用项目映射都按它显示名称、给候选。
+
+// ChargeCodeRegistrationIntake 把一次已认证的接入请求翻译成目录登记命令。租户只来自认证结果。
+type ChargeCodeRegistrationIntake interface {
+	IntakeChargeCodeRegistration(ctx context.Context, request *http.Request) (application.RegisterChargeCodeCommand, error)
+}
+
+// ChargeCodeRegistrar 是登记口转交的编排；事务边界在装配侧给出。
+type ChargeCodeRegistrar interface {
+	Handle(ctx context.Context, command application.RegisterChargeCodeCommand) (application.RegisterChargeCodeResult, error)
+}
+
+// ChargeCodeListReader 是列出口消费的读口。
+type ChargeCodeListReader interface {
+	Handle(ctx context.Context, tenant domain.TenantID) ([]application.ChargeCodeListing, error)
+}
+
+var (
+	_ ChargeCodeRegistrationIntake = (*OperatorRegistryIntake)(nil)
+	_ ChargeCodeListReader         = (*application.ListChargeCodesHandler)(nil)
+)
+
+// ChargeCodePayload 是登记载荷，与受控登记口 parcel-pricing-register -kind charge-code 的文档同形，只少 tenantId 一格。
+type ChargeCodePayload struct {
+	ChargeCode string `json:"chargeCode"`
+	Name       string `json:"name"`
+}
+
+// DecodeChargeCodePayload 封闭解码：未知键与尾随内容都答坏报文。
+func DecodeChargeCodePayload(body io.Reader) (ChargeCodePayload, error) {
+	var payload ChargeCodePayload
+	decoder := json.NewDecoder(body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&payload); err != nil {
+		return ChargeCodePayload{}, fmt.Errorf("%w: charge code payload: %v", ErrMalformedRequest, err)
+	}
+	if decoder.More() {
+		return ChargeCodePayload{}, fmt.Errorf("%w: charge code payload: trailing content", ErrMalformedRequest)
+	}
+	return payload, nil
+}
+
+func (intake *OperatorRegistryIntake) IntakeChargeCodeRegistration(ctx context.Context, request *http.Request) (application.RegisterChargeCodeCommand, error) {
+	operator, body, err := intake.authenticate(ctx, request)
+	if err != nil {
+		return application.RegisterChargeCodeCommand{}, err
+	}
+	if operator.Tenant.String() == "" {
+		return application.RegisterChargeCodeCommand{}, ErrOperatorIdentityMissing
+	}
+	payload, err := DecodeChargeCodePayload(body)
+	if err != nil {
+		return application.RegisterChargeCodeCommand{}, err
+	}
+	return application.RegisterChargeCodeCommand{Tenant: operator.Tenant, Code: payload.ChargeCode, Name: payload.Name}, nil
+}
+
+type chargeCodeRegistrationAnswer struct {
+	Outcome    string `json:"outcome"`
+	ChargeCode string `json:"chargeCode,omitempty"`
+	Field      string `json:"field,omitempty"`
+}
+
+// NewRegisterChargeCodeEndpoint 交回目录登记的 HTTP 入口。判据同本包其余登记口：`已登记`取 201，重放与`未受理`是治理答案取 200。
+func NewRegisterChargeCodeEndpoint(intake ChargeCodeRegistrationIntake, registrar ChargeCodeRegistrar) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost {
+			response.Header().Set("Allow", http.MethodPost)
+			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+			return
+		}
+		command, err := intake.IntakeChargeCodeRegistration(request.Context(), request)
+		if err != nil {
+			writeRegistrationIntakeProblem(response, err)
+			return
+		}
+		result, err := registrar.Handle(request.Context(), command)
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		answer := chargeCodeRegistrationAnswer{Outcome: string(result.Outcome), Field: result.Field}
+		if result.Outcome != application.ChargeCodeNotAccepted {
+			answer.ChargeCode = command.Code
+		}
+		status := http.StatusOK
+		if result.Outcome == application.ChargeCodeRecorded {
+			status = http.StatusCreated
+		}
+		writeJSON(response, status, answer)
+	})
+}
+
+const outcomeChargeCodesListed = "CHARGE_CODES_LISTED"
+
+type chargeCodeListResponse struct {
+	Outcome string           `json:"outcome"`
+	Items   []chargeCodeBody `json:"items"`
+}
+
+// chargeCodeBody 是目录上一个代码的最新一版。名称为空（迁移收进来还没起名）时缺键；内置码没登过时没有版次与登记时刻。
+type chargeCodeBody struct {
+	ChargeCode   string `json:"chargeCode"`
+	Name         string `json:"name,omitempty"`
+	Revision     int    `json:"revision,omitempty"`
+	RegisteredAt string `json:"registeredAt,omitempty"`
+	BuiltIn      bool   `json:"builtIn,omitempty"`
+}
+
+// NewQueryChargeCodesEndpoint 交回目录列出的 HTTP 入口。一个租户的代码以十计，不分页。
+func NewQueryChargeCodesEndpoint(intake PricingCatalogueIntake, reader ChargeCodeListReader) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet {
+			response.Header().Set("Allow", http.MethodGet)
+			writeProblem(response, http.StatusMethodNotAllowed, codeMethodNotAllowed)
+			return
+		}
+		query, err := intake.IntakeCatalogueQuery(request.Context(), request)
+		if err != nil {
+			writeCatalogueIntakeProblem(response, err)
+			return
+		}
+		listings, err := reader.Handle(request.Context(), query.Scope.Tenant())
+		if err != nil {
+			writeProblem(response, http.StatusInternalServerError, codeNoAnswerFormed)
+			return
+		}
+		items := make([]chargeCodeBody, 0, len(listings))
+		for _, listing := range listings {
+			body := chargeCodeBody{ChargeCode: listing.Code, Name: listing.Name, Revision: listing.Revision, BuiltIn: listing.BuiltIn}
+			if !listing.RegisteredAt.IsZero() {
+				body.RegisteredAt = rfc3339(listing.RegisteredAt)
+			}
+			items = append(items, body)
+		}
+		writeJSON(response, http.StatusOK, chargeCodeListResponse{Outcome: outcomeChargeCodesListed, Items: items})
+	})
+}

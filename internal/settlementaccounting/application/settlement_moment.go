@@ -95,17 +95,19 @@ func (handler *RegisterSettlementMomentHandler) RegisterSettlementMoment(
 // 用哪种依据确认哪类费用是租户取值，本口不预选；落库时刻不是载荷的一格。
 type RegisterChargeConfirmationConditionHandler struct {
 	conditions ports.ChargeConfirmationConditionRegister
+	catalogue  ports.FeeItemCatalogue
 	clock      ports.Clock
 }
 
 func NewRegisterChargeConfirmationConditionHandler(
 	conditions ports.ChargeConfirmationConditionRegister,
+	catalogue ports.FeeItemCatalogue,
 	clock ports.Clock,
 ) (*RegisterChargeConfirmationConditionHandler, error) {
-	if conditions == nil || clock == nil {
+	if conditions == nil || catalogue == nil || clock == nil {
 		return nil, fmt.Errorf("%w: charge confirmation condition register", ErrNilDependency)
 	}
-	return &RegisterChargeConfirmationConditionHandler{conditions: conditions, clock: clock}, nil
+	return &RegisterChargeConfirmationConditionHandler{conditions: conditions, catalogue: catalogue, clock: clock}, nil
 }
 
 func (handler *RegisterChargeConfirmationConditionHandler) RegisterChargeConfirmationCondition(
@@ -116,6 +118,9 @@ func (handler *RegisterChargeConfirmationConditionHandler) RegisterChargeConfirm
 ) (ports.CatalogueRegistrationEffect, error) {
 	if tenant.String() == "" || feeItem.String() == "" || kind.String() == "" {
 		return 0, fmt.Errorf("%w: charge confirmation condition", domain.ErrBlankValue)
+	}
+	if err := requireCatalogued(ctx, handler.catalogue, tenant, feeItem); err != nil {
+		return 0, err
 	}
 	return handler.conditions.SaveConfirmationCondition(ctx, tenant, feeItem, kind, handler.clock.Now())
 }

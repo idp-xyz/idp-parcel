@@ -13,6 +13,7 @@ func init() {
 		settlementFundsApplications: unwiredSettlementFundsApplications{},
 		settlementOperatingResults:  unwiredSettlementOperatingResults{},
 		settlementParameters:        unwiredSettlementParameters{},
+		feeItems:                    unwiredSettlementParameters{},
 		parameterRegistration:       unwiredSettlementParameters{},
 	})
 }

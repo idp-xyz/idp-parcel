@@ -21,6 +21,11 @@ echo "== 结算账户与受理前估价采用登记（settlement-accounting：�
 # 采用的同值，估价与随后的预估客户费用因此选同一张卡（ADR-0190 越权风险点 9）。没登这一行的户，收寄采用之后不计费。
 "$BIN/parcel-settlement-register" sell-billing-moment-adoption \
   -input "$SEEDS/settlement/05-sell-billing-moment-adoption-account-01.json"
+# 费用项目目录：映射、BUY 触发、确认条件与归属日只收目录里有的编码，所以先登这两项。名称是演示租户的合成取值。
+"$BIN/parcel-settlement-register" fee-item \
+  -input "$SEEDS/settlement/31-fee-item-freight.json"
+"$BIN/parcel-settlement-register" fee-item \
+  -input "$SEEDS/settlement/32-fee-item-trunk-cost.json"
 # 费用项目映射（ADR-0190 决定五）：售价卡出的基础运费与偏远附加都映到同一个合成费用项目——一份评价只映一个费用
 # 项目才形成，把附加并进运费是 SYN 简化（ADR-0190 越权风险点 2）。
 "$BIN/parcel-settlement-register" fee-item-mapping \

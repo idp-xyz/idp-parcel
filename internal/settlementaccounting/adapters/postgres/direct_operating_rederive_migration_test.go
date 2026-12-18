@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -144,5 +145,71 @@ func TestForgettingUnitAnswersQueuesARederiveForTheTenantsThatHeldThem(t *testin
 		  FROM settlement_accounting.direct_operating_rederive_request ORDER BY tenant_id`),
 		[]string{"SYN-TENANT-01|PENDING|PARCELS|-|0|true|true", "SYN-TENANT-02|PENDING|PARCELS|-|0|true|true"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("重算请求 = %v\nwant %v", got, want)
+	}
+}
+
+// Covers: 迁移 settlement_accounting/0086 把目录建起来之前散在参数册与费用里的编码收进目录作第一版、名称留空：每个租户
+// 每个编码一行，没登费用项目的 BUY 触发不收；读口照编码交回、名称为空。
+func TestTheFeeItemCatalogueMigrationCollectsTheCodesAlreadyInUse(t *testing.T) {
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, pgtest.FreshDatabase(t))
+	if err != nil {
+		t.Fatalf("连空库：%v", err)
+	}
+	defer conn.Close(context.WithoutCancel(ctx))
+	if _, err := conn.Exec(ctx, `CREATE SCHEMA settlement_accounting`); err != nil {
+		t.Fatalf("建 schema：%v", err)
+	}
+	assets, err := migrations.SettlementAccounting()
+	if err != nil {
+		t.Fatalf("读迁移：%v", err)
+	}
+	const target = "0086_fee_item_catalogue"
+	var catalogue *migrations.Asset
+	for index := range assets {
+		if assets[index].Name == target {
+			catalogue = &assets[index]
+			break
+		}
+		if _, err := conn.Exec(ctx, assets[index].SQL); err != nil {
+			t.Fatalf("施加 %s：%v", assets[index].Name, err)
+		}
+	}
+	if catalogue == nil {
+		t.Fatalf("没有找到迁移 %s", target)
+	}
+	if _, err := conn.Exec(ctx, `
+		INSERT INTO settlement_accounting.fee_item_mapping (tenant_id, pricing_charge_code, fee_item, basis_ref, registered_at)
+		VALUES ('SYN-TENANT-01', 'BASE_FREIGHT', 'SYN-FEE-FREIGHT', 'SYN-CLAUSE-1', now()),
+		       ('SYN-TENANT-01', 'MINIMUM_CHARGE', 'SYN-FEE-FREIGHT', 'SYN-CLAUSE-2', now()),
+		       ('SYN-TENANT-02', 'BASE_FREIGHT', 'SYN-FEE-FREIGHT', 'SYN-CLAUSE-1', now());
+		INSERT INTO settlement_accounting.buy_evaluation_trigger (tenant_id, occurrence_reason, moment, fee_item_ref, registered_at, revision)
+		VALUES ('SYN-TENANT-01', 'ACTUAL_FULFILLMENT', 'OCCURRENCE_FORMED', NULL, now(), 1),
+		       ('SYN-TENANT-01', 'ACTUAL_FULFILLMENT', 'OCCURRENCE_FORMED', 'SYN-FEE-LINEHAUL', now(), 2);
+		INSERT INTO settlement_accounting.charge_confirmation_condition (tenant_id, fee_item, required_basis_kind, registered_at)
+		VALUES ('SYN-TENANT-01', 'SYN-FEE-WH', 'WAREHOUSE_WORK_OCCURRED', now());
+		INSERT INTO settlement_accounting.allocation_fee_item_rule (tenant_id, fee_item, rule_version, registered_at)
+		VALUES ('SYN-TENANT-02', 'SYN-FEE-SHARED', 'SYN-ALLOC-RULE-01@1', now())`); err != nil {
+		t.Fatalf("落旧参数：%v", err)
+	}
+	if _, err := conn.Exec(ctx, catalogue.SQL); err != nil {
+		t.Fatalf("施加 %s：%v", target, err)
+	}
+	rows, err := conn.Query(ctx, `
+		SELECT tenant_id || '/' || fee_item || '/' || revision || '/' || COALESCE(name, '∅')
+		  FROM settlement_accounting.fee_item_current ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"SYN-TENANT-01/SYN-FEE-FREIGHT/1/∅", "SYN-TENANT-01/SYN-FEE-LINEHAUL/1/∅", "SYN-TENANT-01/SYN-FEE-WH/1/∅",
+		"SYN-TENANT-02/SYN-FEE-FREIGHT/1/∅", "SYN-TENANT-02/SYN-FEE-SHARED/1/∅",
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("目录 = %v\nwant %v", got, want)
 	}
 }

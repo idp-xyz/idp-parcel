@@ -274,7 +274,13 @@ func TestAWithdrawalWaitsForTheAuditHoldingTheAdjustment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := application.NewSupplierCostAdjustmentHandler(application.SupplierCostAdjustmentDeps{Adjustments: store, Clock: directStackClock{}})
+	feeItems, err := adapter.NewFeeItems(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := application.NewSupplierCostAdjustmentHandler(application.SupplierCostAdjustmentDeps{
+		Adjustments: store, FeeItems: feeItems, Clock: directStackClock{},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

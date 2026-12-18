@@ -114,7 +114,9 @@ type WithdrawSupplierCostAdjustmentCommand struct {
 
 type SupplierCostAdjustmentDeps struct {
 	Adjustments ports.SupplierCostAdjustmentStore
-	Clock       ports.Clock
+	// FeeItems 是费用项目目录：一笔调整记在哪个费用项目上，那个编码要在目录里。
+	FeeItems ports.FeeItemCatalogue
+	Clock    ports.Clock
 }
 
 type SupplierCostAdjustmentHandler struct {
@@ -124,8 +126,8 @@ type SupplierCostAdjustmentHandler struct {
 }
 
 func NewSupplierCostAdjustmentHandler(deps SupplierCostAdjustmentDeps) (*SupplierCostAdjustmentHandler, error) {
-	if deps.Adjustments == nil || deps.Clock == nil {
-		return nil, errors.New("settlement accounting: supplier cost adjustments need a store and a clock")
+	if deps.Adjustments == nil || deps.FeeItems == nil || deps.Clock == nil {
+		return nil, errors.New("settlement accounting: supplier cost adjustments need a store, the fee item catalogue and a clock")
 	}
 	return &SupplierCostAdjustmentHandler{deps: deps}, nil
 }
@@ -159,6 +161,13 @@ func (handler *SupplierCostAdjustmentHandler) Register(ctx context.Context, comm
 	}
 	if found {
 		return replayedAdjustment(existing, adjustment), nil
+	}
+	if err := requireCatalogued(ctx, handler.deps.FeeItems, command.TenantID, adjustment.FeeItem()); err != nil {
+		var missing *FeeItemNotCataloguedError
+		if errors.As(err, &missing) {
+			return SupplierCostAdjustmentResult{outcome: SupplierCostAdjustmentNotAccepted, refusal: missing.Error()}, nil
+		}
+		return SupplierCostAdjustmentResult{}, fmt.Errorf("register supplier cost adjustment: %w", err)
 	}
 	if refusal, err = handler.customsFeeStanding(ctx, command.TenantID, adjustment); err != nil {
 		return SupplierCostAdjustmentResult{}, fmt.Errorf("register supplier cost adjustment: %w", err)

@@ -31,10 +31,14 @@ func buildPriceCardImportPreview(db *bentopg.DB) (*pricingapp.PreviewPriceCardIm
 	if err != nil {
 		return nil, err
 	}
+	codes, err := pppostgres.NewChargeCodes(db)
+	if err != nil {
+		return nil, fmt.Errorf("parcel-api: charge code catalogue for preview: %w", err)
+	}
 	handler, err := pricingapp.NewPreviewPriceCardImportHandler(pricecardtemplate.Reader{},
 		pricingapp.WithWorkbookReader(pricecardtemplate.Reader{}), pricingapp.WithPriceCardOverlapFinder(cards),
 		pricingapp.WithDirectionAuthorizationReader(authorizations, systemClock{}),
-		pricingapp.WithEnabledCurrencies(currencies))
+		pricingapp.WithEnabledCurrencies(currencies), pricingapp.WithChargeCodeCatalogue(codes))
 	if err != nil {
 		return nil, fmt.Errorf("parcel-api: price card import preview: %w", err)
 	}
@@ -184,10 +188,14 @@ func buildPriceCardDraftPublication(db *bentopg.DB, newerCanonicalization bool) 
 	if err != nil {
 		return transactionalPriceCardDraftPublication{}, err
 	}
+	codes, err := pppostgres.NewChargeCodes(db)
+	if err != nil {
+		return transactionalPriceCardDraftPublication{}, fmt.Errorf("parcel-api: charge code catalogue for publication: %w", err)
+	}
 	registrar := pricingapp.NewRegisterPriceCardHandler(pricingapp.RegisterPriceCardDeps{
 		Catalog: catalog, Registered: registered, NewerCanonicalizationEnabled: newerCanonicalization,
 		DirectionAuthorizations: authorizations, RegisteredContent: catalog, Clock: systemClock{},
-		EnabledCurrencies: currencies,
+		EnabledCurrencies: currencies, ChargeCodes: codes,
 	})
 	basisView, err := pcpostgres.NewQuotationPublication(db)
 	if err != nil {

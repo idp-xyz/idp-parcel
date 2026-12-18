@@ -116,12 +116,12 @@ func TestRegisteringASellBillingMomentAdoptionPassesTheRegisterAnswerThrough(t *
 }
 
 func TestRegisteringAFeeItemMappingPassesTheRegisterAnswerThrough(t *testing.T) {
-	if _, err := application.NewRegisterFeeItemMappingHandler(&feeItemMappingRegisterDouble{}, &parameterHandoffDouble{}, nil); !errors.Is(err, application.ErrNilDependency) {
+	if _, err := application.NewRegisterFeeItemMappingHandler(&feeItemMappingRegisterDouble{}, cataloguedFeeItems{}, &parameterHandoffDouble{}, nil); !errors.Is(err, application.ErrNilDependency) {
 		t.Fatalf("缺时钟 err = %v", err)
 	}
 	register := &feeItemMappingRegisterDouble{effect: ports.CatalogueReplay}
 	handoff := &parameterHandoffDouble{}
-	handler, err := application.NewRegisterFeeItemMappingHandler(register, handoff, fixedClock{at: sellRegisterAt})
+	handler, err := application.NewRegisterFeeItemMappingHandler(register, cataloguedFeeItems{"SYN-FEE-FREIGHT"}, handoff, fixedClock{at: sellRegisterAt})
 	if err != nil {
 		t.Fatalf("构造：%v", err)
 	}

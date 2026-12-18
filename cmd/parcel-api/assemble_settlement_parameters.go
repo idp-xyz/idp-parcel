@@ -10,8 +10,10 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
+	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
 	pcpostgres "go.idp.xyz/idp-parcel/internal/partycommercial/adapters/postgres"
 	settlementhttp "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/http"
+	sapricing "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/parcelpricing"
 	sapartycommercial "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/partycommercial"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/registrationjson"
@@ -42,6 +44,7 @@ type settlementParameterRegistrar struct {
 	basisAdoptions   *application.RegisterOperatingBasisAdoptionHandler
 	conversions      *application.RegisterOperatingConversionHandler
 	feeItemRules     *application.RegisterAllocationFeeItemRuleHandler
+	feeItems         *application.RegisterFeeItemHandler
 	forms            *application.RegisterAllocationFormHandler
 	transactor       bentoapp.Transactor
 }
@@ -110,11 +113,19 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("评价参数已登记交接口", err)
 	}
+	feeItemStore, err := sapostgres.NewFeeItems(db)
+	if err != nil {
+		return fail("费用项目目录", err)
+	}
+	feeItemHandler, err := application.NewRegisterFeeItemHandler(feeItemStore, clock)
+	if err != nil {
+		return fail("费用项目登记", err)
+	}
 	triggerStore, err := sapostgres.NewBuyEvaluationTriggers(db)
 	if err != nil {
 		return fail("评价请求触发册", err)
 	}
-	triggerHandler, err := application.NewRegisterBuyEvaluationTriggerHandler(triggerStore, parameterHandoff, clock)
+	triggerHandler, err := application.NewRegisterBuyEvaluationTriggerHandler(triggerStore, feeItemStore, parameterHandoff, clock)
 	if err != nil {
 		return fail("评价请求触发登记", err)
 	}
@@ -122,7 +133,7 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("归属日判定册", err)
 	}
-	attributionHandler, err := application.NewRegisterChargeAttributionHandler(attributionStore, clock)
+	attributionHandler, err := application.NewRegisterChargeAttributionHandler(attributionStore, feeItemStore, clock)
 	if err != nil {
 		return fail("归属日判定登记", err)
 	}
@@ -146,7 +157,7 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("确认条件目录", err)
 	}
-	conditionHandler, err := application.NewRegisterChargeConfirmationConditionHandler(conditionStore, clock)
+	conditionHandler, err := application.NewRegisterChargeConfirmationConditionHandler(conditionStore, feeItemStore, clock)
 	if err != nil {
 		return fail("确认条件登记", err)
 	}
@@ -193,10 +204,20 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("费用项目映射册", err)
 	}
-	feeItemMappingHandler, err := application.NewRegisterFeeItemMappingHandler(feeItemMappingStore, parameterHandoff, clock)
+	feeItemMappingHandler, err := application.NewRegisterFeeItemMappingHandler(feeItemMappingStore, feeItemStore, parameterHandoff, clock)
 	if err != nil {
 		return fail("费用项目映射登记", err)
 	}
+	// 映射的计价那一头只收计价费用代码目录里有的码：代码只在计价一处定义，这里只选。
+	pricingCodes, err := pppostgres.NewChargeCodes(db)
+	if err != nil {
+		return fail("计价费用代码目录", err)
+	}
+	pricingCodeGate, err := sapricing.NewChargeCodeCatalogueAdapter(pricingCodes)
+	if err != nil {
+		return fail("计价费用代码目录", err)
+	}
+	feeItemMappingHandler.RequireCataloguedChargeCodes(pricingCodeGate)
 	reweighAdoptionStore, err := sapostgres.NewReweighAdjustmentAdoptions(db)
 	if err != nil {
 		return fail("实测差异自动调整采用册", err)
@@ -230,7 +251,7 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 	if err != nil {
 		return fail("费用项目分摊规则册", err)
 	}
-	feeItemRuleHandler, err := application.NewRegisterAllocationFeeItemRuleHandler(feeItemRuleStore, rederiver, clock)
+	feeItemRuleHandler, err := application.NewRegisterAllocationFeeItemRuleHandler(feeItemRuleStore, feeItemStore, rederiver, clock)
 	if err != nil {
 		return fail("费用项目分摊规则登记", err)
 	}
@@ -261,6 +282,7 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 		basisAdoptions:   basisAdoptionHandler,
 		conversions:      conversionHandler,
 		feeItemRules:     feeItemRuleHandler,
+		feeItems:         feeItemHandler,
 		forms:            formHandler,
 		transactor:       db.Transactor(),
 	}, nil
@@ -287,7 +309,13 @@ func (registrar *settlementParameterRegistrar) RegisterParameter(ctx context.Con
 	// 以下几格事务已回滚、什么都没落，答案按恢复动作分：先办别的事、改报文，余下是没形成答案。
 	var notEnabled *application.CurrencyNotEnabledError
 	var offPolicy *application.SettlementPolicyNotAcceptedError
+	var uncatalogued *application.FeeItemNotCataloguedError
+	var uncataloguedCode *application.PricingChargeCodeNotCataloguedError
 	switch {
+	case errors.As(err, &uncatalogued):
+		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterTargetMissing, Detail: uncatalogued.Error()}, nil
+	case errors.As(err, &uncataloguedCode):
+		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterTargetMissing, Detail: uncataloguedCode.Error()}, nil
 	case errors.As(err, &notEnabled):
 		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterCurrencyDisabled, Detail: notEnabled.Error()}, nil
 	case errors.As(err, &offPolicy):
@@ -389,6 +417,18 @@ func parameterStepFor(kind string, raw []byte) (parameterStep, error) {
 				return settlementhttp.ParameterAnswer{}, err
 			}
 			return catalogueOutcome(effect, adoption.Account().String())
+		}, nil
+	case "fee-item":
+		tenant, registration, err := registrationjson.FeeItemFromJSON(raw)
+		if err != nil {
+			return nil, rejected(err)
+		}
+		return func(ctx context.Context, r *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+			effect, err := r.feeItems.RegisterFeeItem(ctx, tenant, registration)
+			if err != nil {
+				return settlementhttp.ParameterAnswer{}, err
+			}
+			return catalogueOutcome(effect, registration.FeeItem().String())
 		}, nil
 	case "fee-item-mapping":
 		tenant, mapping, err := registrationjson.FeeItemMappingFromJSON(raw)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
+	"go.idp.xyz/idp-parcel/internal/parcelpricing/ports"
 )
 
 // WarehousePlanOutcome 是登记或评价一张仓储计费方案的结果。
@@ -21,6 +22,8 @@ const (
 	WarehousePlanPriced        WarehousePlanOutcome = "PRICED"
 	WarehousePlanPending       WarehousePlanOutcome = "PENDING"
 	WarehousePlanZero          WarehousePlanOutcome = "ZERO"
+	// WarehousePlanChargeCodeNotCatalogued：方案上有计价费用代码不在本租户的代码目录里，不入册。
+	WarehousePlanChargeCodeNotCatalogued WarehousePlanOutcome = "CHARGE_CODE_NOT_CATALOGUED"
 )
 
 // WarehousePlanStore 记下仓储计费方案与它的评价。写入在没有环境事务时拒绝。
@@ -38,10 +41,18 @@ type WarehousePlanHandler struct {
 	identities interface {
 		Next() (string, error)
 	}
+	chargeCodes ports.ChargeCodeCatalogue
 }
 
 func NewWarehousePlanHandler(plans WarehousePlanStore, enabled bool, identities interface{ Next() (string, error) }) *WarehousePlanHandler {
 	return &WarehousePlanHandler{plans: plans, enabled: enabled, identities: identities}
+}
+
+// RequireCataloguedChargeCodes 让登记核方案上的计价费用代码都在目录里，与价卡登记同一道门。只评价、不登记的装配（派发进程）
+// 不用装；登记口都装。
+func (handler *WarehousePlanHandler) RequireCataloguedChargeCodes(catalogue ports.ChargeCodeCatalogue) *WarehousePlanHandler {
+	handler.chargeCodes = catalogue
+	return handler
 }
 
 func (handler *WarehousePlanHandler) Register(ctx context.Context, tenant string, plan domain.WarehousePlan) (WarehousePlanOutcome, error) {
@@ -61,6 +72,17 @@ func (handler *WarehousePlanHandler) Register(ctx context.Context, tenant string
 			return WarehousePlanExisting, nil
 		}
 		return WarehousePlanConflict, nil
+	}
+	tenantID, err := domain.NewTenantID(tenant)
+	if err != nil {
+		return WarehousePlanNotAccepted, nil
+	}
+	missing, err := uncataloguedChargeCodes(ctx, handler.chargeCodes, tenantID, built.ChargeCodes())
+	if err != nil {
+		return "", fmt.Errorf("register warehouse plan: %w", err)
+	}
+	if len(missing) > 0 {
+		return WarehousePlanChargeCodeNotCatalogued, nil
 	}
 	if err := handler.plans.SavePlan(ctx, tenant, built); err != nil {
 		return "", fmt.Errorf("register warehouse plan: %w", err)

@@ -3,6 +3,8 @@ import * as assert from 'node:assert/strict';
 import { buildGuidedPayload, initialGuidedValues, type GuidedBuildResult } from '../../components/guided-form/guided-forms';
 import { emptyRefdataNames, setCurrentRefdataNames, type RefdataNames } from '../refdata-names';
 import { ceilingSnapshot, parameterCellText, parameterRegisters, registersOfGroup, rowsOfRegister, stallCauseText, type ParameterRegister, type SettlementParameterRow } from './parameters';
+import { setCurrentFeeItemNames } from './fee-item-names';
+import { emptyChargeCodeCatalogue, setCurrentChargeCodeCatalogue } from '../../vocabulary/charge-code-catalogue';
 
 function registerOf(id: string): ParameterRegister {
   const found = parameterRegisters.find((register) => register.id === id);
@@ -16,10 +18,10 @@ function payloadOf(built: GuidedBuildResult): Record<string, unknown> {
 }
 
 describe('结算参数册表', () => {
-  it('十九本册各在一组，册名不重', () => {
+  it('二十本册各在一组，册名不重', () => {
     const ids = parameterRegisters.map((register) => register.id);
-    assert.equal(ids.length, 19);
-    assert.equal(new Set(ids).size, 19);
+    assert.equal(ids.length, 20);
+    assert.equal(new Set(ids).size, 20);
     const grouped = (['accounts', 'billing', 'confirmation', 'payable-audit', 'operating'] as const).flatMap((group) =>
       registersOfGroup(group).map((register) => register.id),
     );
@@ -98,6 +100,30 @@ describe('结算参数的显示', () => {
     assert.equal(parameterCellText('closing_month_day', '0'), '月末');
     assert.equal(parameterCellText('adopt_estimated', 'true'), '采用');
     assert.equal(parameterCellText('ceiling_minor', '100000', { currency: 'CNY' }), '100,000 CNY');
+  });
+
+  it('费用项目：别的册按目录名称带编码，目录册自己编码列只摆编码，没起名的说还没起名', () => {
+    setCurrentFeeItemNames(new Map([['SYN-FEE-FREIGHT', '运费']]));
+    assert.equal(parameterCellText('fee_item', 'SYN-FEE-FREIGHT', {}, 'fee-item-mapping'), '运费（SYN-FEE-FREIGHT）');
+    assert.equal(parameterCellText('fee_item', 'SYN-FEE-CUSTOMS', {}, 'fee-item-mapping'), 'SYN-FEE-CUSTOMS');
+    assert.equal(parameterCellText('fee_item', 'SYN-FEE-FREIGHT', {}, 'fee-item'), 'SYN-FEE-FREIGHT');
+    assert.equal(parameterCellText('name', '', { fee_item: 'SYN-FEE-CUSTOMS' }, 'fee-item'), '还没起名');
+    assert.equal(parameterCellText('name', undefined, {}, 'some-other-register'), '—');
+    setCurrentFeeItemNames(new Map());
+  });
+
+  it('计价费用代码按计价的参考译法带代码显示，没有译法的照码', () => {
+    assert.equal(parameterCellText('pricing_charge_code', 'BASE_FREIGHT', {}, 'fee-item-mapping'), '基础运费（BASE_FREIGHT）');
+    assert.equal(parameterCellText('pricing_charge_code', 'SYN_TENANT_OWN_CODE', {}, 'fee-item-mapping'), 'SYN_TENANT_OWN_CODE');
+  });
+
+  it('计价费用代码：计价「费用代码」目录上起了名的，按目录上的名称显示', () => {
+    try {
+      setCurrentChargeCodeCatalogue({ loaded: true, entries: [{ chargeCode: 'SYN_TENANT_OWN_CODE', name: '操作费' }] });
+      assert.equal(parameterCellText('pricing_charge_code', 'SYN_TENANT_OWN_CODE', {}, 'fee-item-mapping'), '操作费（SYN_TENANT_OWN_CODE）');
+    } finally {
+      setCurrentChargeCodeCatalogue(emptyChargeCodeCatalogue);
+    }
   });
 
   it('停因说到缺哪一格，没收录的照原名', () => {

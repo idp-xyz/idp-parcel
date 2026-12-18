@@ -2636,6 +2636,10 @@ func (unwiredSettlementParameters) RegisterParameter(context.Context, settlement
 	return settlementhttp.ParameterAnswer{}, errOrchestrationNotWired
 }
 
+func (unwiredSettlementParameters) ListFeeItems(context.Context, settlementdomain.TenantID) ([]settlementports.FeeItemEntry, error) {
+	return nil, errOrchestrationNotWired
+}
+
 type unwiredSettlementOperatingResults struct{}
 
 func (unwiredSettlementOperatingResults) ListOperatingResults(

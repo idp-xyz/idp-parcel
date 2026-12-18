@@ -124,7 +124,7 @@ func newCostAdjustmentFixture(t *testing.T) *costAdjustmentFixture {
 	}
 	fixture := &costAdjustmentFixture{tenant: tenant, store: newCostAdjustmentStoreDouble(), notices: &parcelNotices{}}
 	fixture.handler, err = application.NewSupplierCostAdjustmentHandler(application.SupplierCostAdjustmentDeps{
-		Adjustments: fixture.store, Clock: billClock{at: costAdjustmentAt},
+		Adjustments: fixture.store, FeeItems: cataloguedFeeItems{"SYN-FEE-RESIDENTIAL"}, Clock: billClock{at: costAdjustmentAt},
 	})
 	if err != nil {
 		t.Fatal(err)

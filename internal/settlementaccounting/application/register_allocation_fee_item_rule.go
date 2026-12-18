@@ -13,20 +13,22 @@ import (
 // 本口不预选；那一版选用哪套分法另在分法册。新登一行同笔记下这一户的重算请求，先前因没登规则答成本不全的包裹由派发进程
 // 分批重算出数。
 type RegisterAllocationFeeItemRuleHandler struct {
-	rules    ports.AllocationFeeItemRuleStore
-	rederive TenantOperatingRederiveRequester
-	clock    ports.Clock
+	rules     ports.AllocationFeeItemRuleStore
+	catalogue ports.FeeItemCatalogue
+	rederive  TenantOperatingRederiveRequester
+	clock     ports.Clock
 }
 
 func NewRegisterAllocationFeeItemRuleHandler(
 	rules ports.AllocationFeeItemRuleStore,
+	catalogue ports.FeeItemCatalogue,
 	rederive TenantOperatingRederiveRequester,
 	clock ports.Clock,
 ) (*RegisterAllocationFeeItemRuleHandler, error) {
-	if rules == nil || rederive == nil || clock == nil {
+	if rules == nil || catalogue == nil || rederive == nil || clock == nil {
 		return nil, fmt.Errorf("%w: allocation fee item rule", ErrNilDependency)
 	}
-	return &RegisterAllocationFeeItemRuleHandler{rules: rules, rederive: rederive, clock: clock}, nil
+	return &RegisterAllocationFeeItemRuleHandler{rules: rules, catalogue: catalogue, rederive: rederive, clock: clock}, nil
 }
 
 func (handler *RegisterAllocationFeeItemRuleHandler) Register(
@@ -38,6 +40,13 @@ func (handler *RegisterAllocationFeeItemRuleHandler) Register(
 	feeItem = strings.TrimSpace(feeItem)
 	if tenant.String() == "" || feeItem == "" || rule.String() == "" {
 		return 0, fmt.Errorf("%w: allocation fee item rule", domain.ErrBlankValue)
+	}
+	reference, err := domain.NewFeeItemReference(feeItem)
+	if err != nil {
+		return 0, err
+	}
+	if err := requireCatalogued(ctx, handler.catalogue, tenant, reference); err != nil {
+		return 0, err
 	}
 	at := handler.clock.Now()
 	effect, err := handler.rules.SaveAllocationFeeItemRule(ctx, tenant, feeItem, rule, at)

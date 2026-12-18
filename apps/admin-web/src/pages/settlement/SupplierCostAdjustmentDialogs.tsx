@@ -14,7 +14,6 @@ import { listCurrencies, type CurrencyRecord } from '../reference-data/api';
 import { enableCurrenciesHint, selectableCurrencies } from '../reference-data/enabled-codes';
 import { listSettlementParameters } from './api';
 import { instantToLocalInput } from './dispute-forms';
-import { feeItemLabel } from './ops-refs';
 import { formatMoney } from './ops-ui';
 import { feeItemOptions, noParameterReferences } from './parameter-references';
 import { rowsOfRegister, type SettlementParameterRow } from './parameters';
@@ -47,6 +46,7 @@ import {
   type SupplierCostAdjustmentDraft,
   type SupplierCostAdjustmentRecord,
 } from './supplier-cost-adjustments';
+import { useFeeItemNames } from './use-fee-item-names';
 
 const fieldClass =
   'w-full rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-body text-idpxyz-text focus:border-idpxyz-accent focus:outline-none';
@@ -149,6 +149,8 @@ export function SupplierCostRegistrationDialog({
   onClose: () => void;
   onRegistered: () => void;
 }) {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const { addToast } = useToast();
   const catalogues = useCatalogues();
   const units = useDeclarationUnits();
@@ -311,21 +313,30 @@ export function SupplierCostRegistrationDialog({
                     />
                   </Field>
                 )}
-                <Field label="费用项目" problem={shown.feeItem}>
-                  <input
-                    className={`${fieldClass} font-mono`}
-                    list="manual-cost-fee-items"
-                    value={draft.feeItem}
-                    onChange={(event) => set({ feeItem: event.target.value })}
-                  />
-                  <datalist id="manual-cost-fee-items">
-                    {feeItems.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {feeItemLabel(item.value)}
-                      </option>
-                    ))}
-                  </datalist>
-                </Field>
+                {/* 费用项目只在结算参数的目录上定义：目录读回了只能从中选，读不回照旧可填（登记口照样只收目录里的编码）。 */}
+                {parameters !== null ? (
+                  <Field
+                    label="费用项目"
+                    problem={shown.feeItem}
+                    hint={feeItems.length === 0 ? '目录里还没有费用项目，先到结算参数「计费」签的「费用项目」登记' : undefined}
+                  >
+                    <select className={fieldClass} value={draft.feeItem} onChange={(event) => set({ feeItem: event.target.value })}>
+                      <option value="">选一项</option>
+                      {draft.feeItem !== '' && !feeItems.some((item) => item.value === draft.feeItem) ? (
+                        <option value={draft.feeItem}>{draft.feeItem}（不在费用项目目录里）</option>
+                      ) : null}
+                      {feeItems.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                ) : (
+                  <Field label="费用项目" problem={shown.feeItem}>
+                    <input className={`${fieldClass} font-mono`} value={draft.feeItem} onChange={(event) => set({ feeItem: event.target.value })} />
+                  </Field>
+                )}
                 <Field label="币种" problem={shown.currency} hint={catalogues.currencies.length === 0 ? `没有可选的币种，${enableCurrenciesHint}` : undefined}>
                   <select className={fieldClass} value={draft.currency} onChange={(event) => set({ currency: event.target.value })}>
                     <option value="">选一种</option>

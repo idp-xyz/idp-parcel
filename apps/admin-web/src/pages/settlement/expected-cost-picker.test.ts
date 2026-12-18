@@ -3,6 +3,10 @@ import { test } from 'node:test';
 
 import type { SupplierExpectedCostRecord } from './api';
 import { expectedCostOptionLabel } from './expected-cost-picker';
+import { setCurrentFeeItemNames } from './fee-item-names';
+
+// 费用项目按目录上的名称显示；这里替目录给一个名称。
+setCurrentFeeItemNames(new Map([['SYN-FEE-ITEM-FREIGHT-01', '运费']]));
 
 const cost: SupplierExpectedCostRecord = {
   version: 'SYN-COST-01',

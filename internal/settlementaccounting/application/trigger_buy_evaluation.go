@@ -168,20 +168,22 @@ func (handler *TriggerBuyEvaluationHandler) Trigger(
 // 费用项目的（ADR-0229 决定七），同一事务交「评价参数已登记」：答`未配置`而停在发起停办册上的发生项由它续办
 // （ADR-0229 决定四、五）。落库时刻不是载荷的一格。
 type RegisterBuyEvaluationTriggerHandler struct {
-	triggers ports.BuyEvaluationTriggerRegister
-	handoff  ports.EvaluationParameterRegisteredHandoff
-	clock    ports.Clock
+	triggers  ports.BuyEvaluationTriggerRegister
+	catalogue ports.FeeItemCatalogue
+	handoff   ports.EvaluationParameterRegisteredHandoff
+	clock     ports.Clock
 }
 
 func NewRegisterBuyEvaluationTriggerHandler(
 	triggers ports.BuyEvaluationTriggerRegister,
+	catalogue ports.FeeItemCatalogue,
 	handoff ports.EvaluationParameterRegisteredHandoff,
 	clock ports.Clock,
 ) (*RegisterBuyEvaluationTriggerHandler, error) {
-	if triggers == nil || handoff == nil || clock == nil {
+	if triggers == nil || catalogue == nil || handoff == nil || clock == nil {
 		return nil, fmt.Errorf("%w: buy evaluation trigger register", ErrNilDependency)
 	}
-	return &RegisterBuyEvaluationTriggerHandler{triggers: triggers, handoff: handoff, clock: clock}, nil
+	return &RegisterBuyEvaluationTriggerHandler{triggers: triggers, catalogue: catalogue, handoff: handoff, clock: clock}, nil
 }
 
 func (handler *RegisterBuyEvaluationTriggerHandler) RegisterBuyEvaluationTrigger(
@@ -191,6 +193,12 @@ func (handler *RegisterBuyEvaluationTriggerHandler) RegisterBuyEvaluationTrigger
 ) (ports.CatalogueRegistrationEffect, error) {
 	if tenant.String() == "" {
 		return 0, fmt.Errorf("%w: tenant", domain.ErrBlankValue)
+	}
+	// 没登费用项目的一版不问目录：那一版本来就答未配置，等补登带费用项目的下一版。
+	if feeItem, registered := registration.FeeItem(); registered {
+		if err := requireCatalogued(ctx, handler.catalogue, tenant, feeItem); err != nil {
+			return 0, err
+		}
 	}
 	registeredAt := handler.clock.Now()
 	effect, err := handler.triggers.SaveBuyEvaluationTrigger(ctx, tenant, registration, registeredAt)

@@ -28,6 +28,7 @@ import type { GuidedFormValues } from './guided-forms';
 import { fitColumnWidth, nameOf, shortInstant } from './list-cells';
 import { useWarehouseLookups, type WarehouseLookups } from './use-catalogues';
 import { labelOf, WmsBadge, WmsTwoLine } from './wms-ui';
+import { useChargeCodeCatalogue } from '../pricing/use-charge-code-catalogue';
 
 const info = moduleInfoById['warehouse-pricing'];
 const moduleId = 'warehouse-pricing';
@@ -609,6 +610,8 @@ function Clear({ onClear }: { onClear: () => void }) {
 /** 仓储计费四签。都没有自己的单据页：点一行在右边看。 */
 export function WarehousePricingPage() {
   const lookups = useWarehouseLookups();
+  // 方案规则的费用代码从计价的「费用代码」目录里选：目录读回时重绘。
+  useChargeCodeCatalogue();
   const targetMap = useWarehouseTargetMap(pricingActionSpecs);
   const [tab, setTab] = useTabViewState('warehouse-pricing.tab', 'plans');
   const [drawer, setDrawer] = useState<ActiveDrawerAction | null>(null);

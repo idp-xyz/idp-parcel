@@ -41,6 +41,7 @@
 | 版本清单 | 一次评价实际用到的全部版本引用 |
 | 规范化版本 | 价卡内容写成规范文档所用的格式版本，摘要按它算 |
 | 不可计价 | 规则明确排除了这个对象。不是零金额，也不是缺资料 |
+| 计价费用代码目录 | 本租户在价卡与仓储计费方案上可用的费用代码，连同租户起的名称。代码登了不改，改名追加一版 |
 
 ## 取值表（代码里的封闭集）
 
@@ -109,6 +110,7 @@
 **费用行**
 
 - 每条费用行有计价费用代码、方向、范围、基数和方法。
+- 计价费用代码只在计价费用代码目录上定义；价卡（编辑器与 Excel 导入）、仓储计费方案与结算的费用项目映射都只能选目录里的码，服务端在预览、登记、发布与映射登记时核对，有码不在目录答 `CHARGE_CODE_NOT_CATALOGUED` 并点名是哪几个，一行不落。内置的最低收费、最高收费（`MINIMUM_CHARGE` `MAXIMUM_CHARGE`）总在目录上、不登记，不能当卡上的费用代码，映射可以选。名称是租户取值：目录建起之前卡、草稿与方案上已有的码由迁移收进目录，常见的几个带参考名称，其余名称留空、页面照码显示。
 - 判定条件只读已声明的特征，可读体积重、自身计价重量与地址性质；恰等于阈值不触发。读地址性质而输入没声明时评价待判断，不套默认。
 - 未命中的规则也要在解释里留痕。
 - 互斥组内多条满足时取声明优先级最高的，同级取金额最高的；仍选不出唯一一条是冲突。
@@ -151,8 +153,9 @@
 | 参考序列 | `/pricing-reference-series` `/pricing-reference-series-previews` `/pricing-reference-series-registrations` `/pricing-reference-series-reviews` `/pricing-reference-series-coverage` |
 | 分区与偏远目录 | `/pricing-reference-catalogues` `/pricing-reference-catalogue-registrations` `/pricing-reference-catalogue-reviews` |
 | 职责规则 | `/pricing-duty-rules-administration` `/pricing-price-card-approval-duty-rule-registrations` `/pricing-reference-review-duty-rule-registrations` |
+| 计价费用代码目录 | `/pricing-charge-codes`（读，含内置两码） `/pricing-charge-code-registrations`（登记与改名，持登记册配置写授予） |
 
-离线口（运营在数据库网络内手跑，不监听端口）：`cmd/parcel-pricing-register`（配置登记）、`cmd/parcel-pricing-feed`（序列批量喂价）、`cmd/parcel-pricing-template`（写出价卡导入空白模板）。
+离线口（运营在数据库网络内手跑，不监听端口）：`cmd/parcel-pricing-register`（配置登记，费用代码用 `-kind charge-code`）、`cmd/parcel-pricing-feed`（序列批量喂价）、`cmd/parcel-pricing-template`（写出价卡导入空白模板）。
 
 ## 旧文档写了、代码里还没有的
 

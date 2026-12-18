@@ -60,6 +60,8 @@ type priceCardPreviewResponse struct {
 	Content         *priceCardContentBody  `json:"content,omitempty"`
 	Problems        []priceCardProblemBody `json:"problems"`
 	Overlaps        []priceCardOverlapBody `json:"overlaps,omitempty"`
+	// UncataloguedChargeCodes 只在答 CHARGE_CODE_NOT_CATALOGUED 时有：卡上目录里没有的那几个码。
+	UncataloguedChargeCodes []string `json:"uncataloguedChargeCodes,omitempty"`
 }
 
 type sourceFileBody struct {
@@ -137,6 +139,7 @@ func priceCardPreviewResponseOf(preview application.PriceCardImportPreview) pric
 		body.Content = &content
 	}
 	body.Overlaps = priceCardOverlapBodies(preview.Overlaps)
+	body.UncataloguedChargeCodes = preview.UncataloguedChargeCodes
 	return body
 }
 

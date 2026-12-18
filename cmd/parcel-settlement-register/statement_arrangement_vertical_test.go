@@ -57,6 +57,7 @@ func TestTheStatementArrangementRegistersRevisionsOnRealPostgres(t *testing.T) {
 		t.Fatalf("对账安排 = %d 版，要 2（换截单时刻是新一版，旧版留着）", rows())
 	}
 
+	mustExecute(commandFeeItem, `{"tenantId": "SYN-T1", "feeItem": "SYN-FEE-FREIGHT", "name": "运费"}`, exitRegistered, "已登记")
 	mustExecute(commandChargeAttribution, `{"tenantId": "SYN-T1", "feeItem": "SYN-FEE-FREIGHT", "form": "CHARGE_CONFIRMED"}`, exitRegistered, "已登记")
 	mustExecute(commandChargeAttribution, `{"tenantId": "SYN-T1", "feeItem": "SYN-FEE-FREIGHT", "form": "SOURCE_OCCURRED"}`, exitConflict, "冲突")
 }

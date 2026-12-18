@@ -14,6 +14,8 @@ import { featureMeasure } from '../price-card-content';
 import { feeHasGroup, type CardFormState, type ConditionRow, type FeeItemState, type RateRow } from './model';
 import { cardFieldKeys, columnTitle, familySheet, sheetNames } from './spec';
 import { canonicalServiceProducts, declaresServiceProducts } from '../service-products';
+import { catalogueEntry } from '../../../vocabulary/charge-code-catalogue';
+import { knownChargeCodeName } from '../../../vocabulary/status';
 
 /** card 表里适用服务产品那一格的字段名，与方案文档的键同名（ADR-0382）；多个产品以英文分号分隔，同 amountRoundingPoints。 */
 export const serviceProductsCardField = 'serviceProducts';
@@ -198,11 +200,14 @@ export function formToWorkbook(state: CardFormState, spec: PriceCardTemplateSpec
   state.fees.forEach((fee, index) => {
     const n = index + 1;
     const path = feePath(index, fee);
-    const nameTarget: Target = { field: field.fee(fee.uid, 'name'), label: '名称' };
+    // 名称不再在编辑器里填，取「费用代码」目录：说明那一格有问题时指回选费用的那一格。
+    const nameTarget: Target = { field: field.fee(fee.uid, 'code'), label: '费用' };
     const codeTarget: Target = { field: field.fee(fee.uid, 'code'), label: '费用代码' };
     const amountTarget: Target = { field: field.fee(fee.uid, 'amount'), label: '金额' };
     const chargeCode = trim(fee.code);
-    const description = trim(fee.name);
+    // 规则说明写目录上此刻的名称：目录改过名，改出新版时跟着换。目录没有名称时用选码时带出、或从卡上读回的说明，再落参考译法，
+    // 最后才用码本身——说明那一格必填。
+    const description = catalogueEntry(chargeCode)?.name || trim(fee.name) || knownChargeCodeName(chargeCode) || chargeCode;
     origins.ids[idOf(`fee:${fee.uid}:rule`, `${planId}-RULE-${n}`)] = path;
 
     if (fee.kind === 'FIXED') {

@@ -32,6 +32,8 @@ const (
 	PriceCardImportDirectionAuthorizationDirectionMismatch
 	// PriceCardImportCurrencyNotEnabled 与登记用例同一个结论：模板读得通，但价表的币种本租户此刻没有启用。不得答成已校验。
 	PriceCardImportCurrencyNotEnabled
+	// PriceCardImportChargeCodeNotCatalogued 与登记用例同一个结论：卡上有计价费用代码不在目录里，是哪几个随答复交回。
+	PriceCardImportChargeCodeNotCatalogued
 )
 
 func (outcome PreviewPriceCardImportOutcome) String() string {
@@ -50,6 +52,8 @@ func (outcome PreviewPriceCardImportOutcome) String() string {
 		return PriceCardRegistrationDirectionAuthorizationDirectionMismatch.String()
 	case PriceCardImportCurrencyNotEnabled:
 		return PriceCardRegistrationCurrencyNotEnabled.String()
+	case PriceCardImportChargeCodeNotCatalogued:
+		return PriceCardRegistrationChargeCodeNotCatalogued.String()
 	default:
 		return ""
 	}
@@ -75,6 +79,8 @@ type PriceCardImportPreview struct {
 	Content         *ports.PriceCardTemplateContent
 	Problems        []ports.PriceCardTemplateProblem
 	Overlaps        []domain.PriceCardOverlap
+	// UncataloguedChargeCodes 只在答「代码不在目录」时有：卡上目录里没有的那几个码，升序。
+	UncataloguedChargeCodes []string
 }
 
 // ErrWorkbookCarrierNotWired：收到页面表单提交的工作簿，而本编排没有装配工作簿读口。是装配错误，不是业务答案。
@@ -91,6 +97,7 @@ type priceCardImportOptions struct {
 	basis          ports.PublicationBasisReader
 	basisRecords   ports.PublicationBasisRecord
 	currencies     ports.EnabledCurrencies
+	chargeCodes    ports.ChargeCodeCatalogue
 }
 
 // WithWorkbookReader 装上页面表单提交的工作簿读口。预览与录入要装同一个，同一份内容过两口才得同一个来源标识与同一份读法。
@@ -118,6 +125,12 @@ func WithEnabledCurrencies(enabled ports.EnabledCurrencies) PriceCardImportOptio
 	return func(options *priceCardImportOptions) { options.currencies = enabled }
 }
 
+// WithChargeCodeCatalogue 让预览走与登记同一道代码目录的门：卡上有目录里没有的码，预览就不答已校验，并点名是哪几个。
+// 没装就不判。
+func WithChargeCodeCatalogue(catalogue ports.ChargeCodeCatalogue) PriceCardImportOption {
+	return func(options *priceCardImportOptions) { options.chargeCodes = catalogue }
+}
+
 // WithPublicationBasis 装上发布依据门和依据落笔。没装时发布不设这道门，也不记依据。
 func WithPublicationBasis(reader ports.PublicationBasisReader, records ports.PublicationBasisRecord) PriceCardImportOption {
 	return func(options *priceCardImportOptions) {
@@ -142,6 +155,7 @@ type PreviewPriceCardImportHandler struct {
 	authorizations ports.DirectionAuthorizationReader
 	clock          ports.Clock
 	currencies     ports.EnabledCurrencies
+	chargeCodes    ports.ChargeCodeCatalogue
 }
 
 func NewPreviewPriceCardImportHandler(reader ports.PriceCardTemplateReader, options ...PriceCardImportOption) (*PreviewPriceCardImportHandler, error) {
@@ -152,6 +166,7 @@ func NewPreviewPriceCardImportHandler(reader ports.PriceCardTemplateReader, opti
 	return &PreviewPriceCardImportHandler{
 		reader: reader, workbook: resolved.workbook, overlaps: resolved.overlaps,
 		authorizations: resolved.authorizations, clock: resolved.clock, currencies: resolved.currencies,
+		chargeCodes: resolved.chargeCodes,
 	}, nil
 }
 
@@ -181,6 +196,14 @@ func (handler *PreviewPriceCardImportHandler) Handle(ctx context.Context, comman
 		}
 		if notEnabled {
 			preview.Outcome = PriceCardImportCurrencyNotEnabled
+			return preview, nil
+		}
+		missing, err := uncataloguedChargeCodes(ctx, handler.chargeCodes, command.Tenant, preview.Content.Plan.ChargeCodes())
+		if err != nil {
+			return PriceCardImportPreview{}, fmt.Errorf("preview price card import: %w", err)
+		}
+		if len(missing) > 0 {
+			preview.Outcome, preview.UncataloguedChargeCodes = PriceCardImportChargeCodeNotCatalogued, missing
 			return preview, nil
 		}
 	}

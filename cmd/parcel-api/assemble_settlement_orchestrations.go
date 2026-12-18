@@ -203,7 +203,13 @@ func buildSettlementOrchestrations(db *bentopg.DB, issuer *docnumber.Assigner) (
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: supplier cost adjustments: %w", err)
 	}
-	costAdjust, err := saapplication.NewSupplierCostAdjustmentHandler(saapplication.SupplierCostAdjustmentDeps{Adjustments: costAdjustments, Clock: clock})
+	feeItems, err := sapostgres.NewFeeItems(db)
+	if err != nil {
+		return none, fmt.Errorf("parcel-api: fee item catalogue: %w", err)
+	}
+	costAdjust, err := saapplication.NewSupplierCostAdjustmentHandler(saapplication.SupplierCostAdjustmentDeps{
+		Adjustments: costAdjustments, FeeItems: feeItems, Clock: clock,
+	})
 	if err != nil {
 		return none, fmt.Errorf("parcel-api: supplier cost adjustment handler: %w", err)
 	}

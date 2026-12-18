@@ -32,6 +32,7 @@ import { AmountCell, TwoLine, technicalRows } from './ops-ui';
 import { adjustmentText, feeItemLabel, parcelFromRef, pricedWeightLabel, pricedWeightText, sourceFactLabel, supersededByText, weightBasisText } from './ops-refs';
 import { namedRef, usePartyNames, type PartyNames } from './party-names';
 import { useRefdataNames } from '../use-refdata-names';
+import { useFeeItemNames } from './use-fee-item-names';
 
 // 费用与计费页（主责上下文 settlement-accounting：费用项目、费用明细与费用调整的版本与依据）。
 // 页头与列只说运营的话；上下文名、用例号与各种引用都留在本文件的注释和每行的「技术详情」折叠里。
@@ -218,6 +219,8 @@ function CustomerChargesTable({
   onChargePick: (charge: string) => void;
   onConfirm?: (charge: string) => void;
 }) {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const parameters = useRegisterRead(loadSettlementParameters).answer;
   const stalls = parameters?.kind === 'outcome' ? customerChargeStallsOf(parameters.body.rows) : [];
   const stallNote = customerChargeStallNote(stalls);
@@ -349,6 +352,8 @@ const loadSupplierExpectedCosts = (conditions: RegistryConditions<'supplier-expe
   listSettlementCharges(conditions, after);
 
 function SupplierExpectedCostsTable() {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const [search, setSearch] = useState('');
   const [refine, setRefine] = useState('');
   const conditions = registryConditions('supplier-expected-cost', { q: useSettledKeyword(search) });

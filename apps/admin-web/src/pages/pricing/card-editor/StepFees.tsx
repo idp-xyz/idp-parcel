@@ -11,7 +11,6 @@ import {
   feeKindOrder,
   newFee,
   newRateRow,
-  suggestChargeCode,
   type FeeItemState,
   type FeeKind,
 } from '../card-form/model';
@@ -21,6 +20,9 @@ import { ConditionBuilder } from './ConditionBuilder';
 import { useEditor } from './EditorContext';
 import { RateGrid } from './StepBase';
 import type { PriceCardSpecColumn } from '../api';
+import { cardChargeCodeOptions } from '../../../vocabulary/charge-code-catalogue';
+import { chargeCodeWithCode, knownChargeCodeName } from '../../../vocabulary/status';
+import { useChargeCodeCatalogue } from '../use-charge-code-catalogue';
 
 const newGroupValue = '__new__';
 
@@ -39,7 +41,10 @@ function FeeCard({ fee, index }: { fee: FeeItemState; index: number }) {
   const [creatingGroup, setCreatingGroup] = useState(false);
   const patch = (change: Partial<FeeItemState>) =>
     update((draft) => ({ ...draft, fees: draft.fees.map((item) => (item.uid === fee.uid ? { ...item, ...change } : item)) }));
-  const otherCodes = state.fees.filter((item) => item.uid !== fee.uid).map((item) => item.code);
+  const catalogue = useChargeCodeCatalogue();
+  const otherCodes = [state.basics.baseChargeCode, ...state.fees.filter((item) => item.uid !== fee.uid).map((item) => item.code)];
+  // 一张卡上一个码只出现一次：别的费用项与基础运费占着的码不再列。
+  const codeOptions: Option[] = cardChargeCodeOptions(catalogue, fee.code, otherCodes, chargeCodeWithCode);
   const groups = [...new Set(state.fees.filter((item) => item.uid !== fee.uid && item.groupName.trim() !== '').map((item) => item.groupName.trim()))];
   const groupValue = creatingGroup ? newGroupValue : fee.groupName;
   const groupOptions: Option[] = [
@@ -67,23 +72,16 @@ function FeeCard({ fee, index }: { fee: FeeItemState; index: number }) {
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <TextField
-          id={field.fee(fee.uid, 'name')}
-          label="费用名称"
-          required
-          value={fee.name}
-          placeholder="如 超重费"
-          onChange={(name) => patch({ name, code: fee.codeEdited ? fee.code : suggestChargeCode(fee.kind, name, otherCodes) })}
-          hint="账单和报价上显示的名字"
-        />
-        <TextField
+        {/* 代码与名称只在「费用代码」签一处定义（两本目录、各一处定义、别处只选）：这里只选，名称随目录。 */}
+        <SelectField
           id={field.fee(fee.uid, 'code')}
-          label="费用代码"
+          label="费用"
           required
-          mono
           value={fee.code}
-          onChange={(code) => patch({ code: code.toUpperCase().replace(/[\s-]+/g, '_'), codeEdited: true })}
-          hint={fee.codeEdited ? '大写字母、数字和下划线' : '已按名称建议一个，可以改'}
+          options={codeOptions}
+          placeholder={catalogue.loaded ? '请选择' : '正在读取费用代码…'}
+          onChange={(code) => patch({ code, name: knownChargeCodeName(code) ?? code, codeEdited: true })}
+          hint="账单和报价上显示的名字取自「费用代码」签；没有要的费用，先到那一签登记"
         />
       </div>
 

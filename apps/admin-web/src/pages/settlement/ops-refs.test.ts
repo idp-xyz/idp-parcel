@@ -4,7 +4,6 @@ import { labelFor } from '../../vocabulary/status';
 import {
   accountCounterparties,
   adjustmentText,
-  feeItemLabel,
   parcelFromRef,
   pricedWeightText,
   sourceFactLabel,
@@ -27,15 +26,6 @@ test('来源事实的族翻成中文，族认不出时整条原样回显', () =>
   equal(sourceFactLabel('final-outcome/DPCL-X/EFFECTIVE_DELIVERY/DRV-1'), '签收终局');
   equal(sourceFactLabel('something-else/x'), 'something-else/x');
   equal(sourceFactLabel(undefined), undefined);
-});
-
-test('费用项目按码里的种类段翻中文，不写死租户整码；认不出原样回显', () => {
-  equal(feeItemLabel('SYN-FEE-ITEM-FREIGHT-01'), '运费');
-  equal(feeItemLabel('SYN-FEE-ITEM-TRUNK-COST-01'), '干线成本');
-  equal(feeItemLabel('ACME-FEE-ITEM-FREIGHT-07'), '运费');
-  equal(feeItemLabel('FEE-ITEM-LAST-MILE'), '末端派送费');
-  equal(feeItemLabel('SYN-FEE-ITEM-MYSTERY-01'), 'SYN-FEE-ITEM-MYSTERY-01');
-  equal(feeItemLabel('FREIGHT'), 'FREIGHT');
 });
 
 test('结算账户到相对方的对应只取已确认费用上登了的，首次出现为准', () => {

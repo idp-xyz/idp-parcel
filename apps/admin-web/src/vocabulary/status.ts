@@ -19,6 +19,8 @@
 // 里程碑目录本身是租户登记的实例参数。这里收的是随产品发布的**参考译法**：演示租户 SYN-TENANT-01 按真实租户对待
 // （ADR-0150），它登记的码先译好；别的租户登了新码，页面如实露码并告警，由那张票补译，不猜。
 
+import { catalogueEntry } from './charge-code-catalogue';
+
 export type StatusTone = 'good' | 'info' | 'warn' | 'bad' | 'muted';
 
 export interface StatusEntry {
@@ -858,9 +860,26 @@ export function labelFor(code: string, scope?: string): string {
   return statusEntryFor(code, scope).label;
 }
 
-/** 计价费用代码的界面词；查不到的码原样作词并告警一次（与状态码同一机制）。 */
+/**
+ * 计价费用代码的界面词：租户在「费用代码」目录上起的名称优先，没起名落参考译法。目录里有、参考译法里没有的码按码本身显示，
+ * 不告警——那是租户自己的码；目录与参考译法都查不到的才原样作词并告警一次（与状态码同一机制）。
+ */
 export function chargeCodeLabel(code: string): string {
+  const entry = catalogueEntry(code);
+  if (entry?.name) return entry.name;
+  if (entry && scopedStatusVocabulary['charge-code']?.[code] === undefined) return code;
   return labelFor(code, 'charge-code');
+}
+
+/** 认得的名称：目录上起的名称，否则参考译法；都没有答 undefined，不告警。价卡上写进规则说明那一格用它。 */
+export function knownChargeCodeName(code: string): string | undefined {
+  return catalogueEntry(code)?.name || scopedStatusVocabulary['charge-code']?.[code]?.label;
+}
+
+/** 名称连码，选单与配置页里人要对得上码时用，例如「基础运费（BASE_FREIGHT）」。名称就是码本身时只示码。 */
+export function chargeCodeWithCode(code: string): string {
+  const label = chargeCodeLabel(code);
+  return label === code ? code : `${label}（${code}）`;
 }
 
 export function toneFor(code: string, scope?: string): StatusTone {

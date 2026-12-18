@@ -56,6 +56,7 @@ import {
   type ReceptionDraft,
   type ReceptionLineDraft,
 } from './supplier-bills';
+import { useFeeItemNames } from './use-fee-item-names';
 
 // 「登记供应商账单」任务式表单（ADR-0340 决定一；票 document-numbering/11）：照供应商来件逐格录一份账单，并逐行说清对的是哪一笔
 // 预期成本、对上了没有。按 UC-SA-004 输入语义收：供应商、开给本公司哪个主体、供应商的账单号与版本、账期、币种、收到的时间、
@@ -152,6 +153,8 @@ function ReceptionForm({
   bills: readonly SupplierBillReceptionRecord[];
   onReceived: (claim: string, version: string) => void;
 }) {
+  // 费用项目按目录上的名称显示：名表读回时重绘。
+  useFeeItemNames();
   const [draft, setDraft] = useState(emptyDraft);
   const [touched, setTouched] = useState(false);
   const [pending, setPending] = useState(false);

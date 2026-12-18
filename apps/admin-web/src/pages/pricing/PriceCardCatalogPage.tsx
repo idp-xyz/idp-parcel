@@ -16,6 +16,7 @@ import { PriceCardEditorPanel, type PriceCardRevision } from './card-editor/Pric
 import { PriceCardDraftsPanel } from './PriceCardDraftsPanel';
 import { PriceCardImportPanel } from './PriceCardImportPanel';
 import { ReferenceCataloguesPanel } from './ReferenceCataloguesPanel';
+import { ChargeCodesPanel } from './ChargeCodesPanel';
 import { PriceCardDetailPanel, PriceCardUnits } from './PriceCardDetailPanel';
 import { problemNote } from './presentation';
 import { priceCardStatus, priceCardStatusLabel } from './price-card-content';
@@ -259,6 +260,7 @@ export function PriceCardCatalogPage() {
             {mayWrite ? <TabsTrigger value="import">导入价卡</TabsTrigger> : null}
             <TabsTrigger value="drafts">草稿与审批</TabsTrigger>
             <TabsTrigger value="catalogues">分区与偏远表</TabsTrigger>
+            <TabsTrigger value="charge-codes">费用代码</TabsTrigger>
             {mayWrite ? <TabsTrigger value="advanced">高级：JSON 导入</TabsTrigger> : null}
           </TabsList>
           <TabsContent
@@ -308,6 +310,12 @@ export function PriceCardCatalogPage() {
             className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
           >
             <ReferenceCataloguesPanel mayWrite={mayWrite} />
+          </TabsContent>
+          <TabsContent
+            value="charge-codes"
+            className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden"
+          >
+            <ChargeCodesPanel mayWrite={mayWrite} />
           </TabsContent>
           {mayWrite ? (
             <TabsContent

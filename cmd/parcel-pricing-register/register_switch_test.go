@@ -30,6 +30,7 @@ func TestTheNewerCanonicalizationRefusalHasItsOwnExitCode(t *testing.T) {
 		application.PriceCardRegistrationDirectionAuthorizationNotInForce:        exitGovernance,
 		application.PriceCardRegistrationDirectionAuthorizationDirectionMismatch: exitGovernance,
 		application.PriceCardRegistrationCurrencyNotEnabled:                      exitGovernance,
+		application.PriceCardRegistrationChargeCodeNotCatalogued:                 exitGovernance,
 	}
 	for outcome, want := range codes {
 		if code := priceCardExitCode(outcome); code != want {
@@ -101,6 +102,24 @@ func TestTheControlledRegistrationOfANewerCanonicalizationWaitsForTheSwitch(t *t
 	}
 	enableCardCurrency(t, db, registration)
 	enableCardCurrency(t, db, seeded)
+	// 卡上的码目录里还没有：答 CHARGE_CODE_NOT_CATALOGUED、归治理格。照种子的次序用 -kind charge-code 登齐之后照常入册——
+	// 这也证种子登的那几个码盖得住种子卡。
+	if message, code := run(on, newer); code != exitGovernance || !strings.Contains(message, "CHARGE_CODE_NOT_CATALOGUED") {
+		t.Fatalf("码没登：%q code=%d", message, code)
+	}
+	documents, err := filepath.Glob(filepath.Join(seeds, "charge-codes", "*.json"))
+	if err != nil || len(documents) == 0 {
+		t.Fatalf("种子代码文档：%v %v", documents, err)
+	}
+	for _, document := range documents {
+		raw, err := os.ReadFile(document)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if message, code := executeChargeCode(t.Context(), raw, on.chargeCodes, db.Transactor()); code != exitRegistered {
+			t.Fatalf("登 %s：%q code=%d", filepath.Base(document), message, code)
+		}
+	}
 	if message, code := run(on, newer); code != exitRegistered || !strings.Contains(message, "RECORDED") {
 		t.Fatalf("开关开着：%q code=%d", message, code)
 	}

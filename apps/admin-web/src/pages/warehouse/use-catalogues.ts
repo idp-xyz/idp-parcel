@@ -10,6 +10,8 @@ import {
 } from './api';
 import type { GuidedFormValues, GuidedSelectOption, WarehouseLookupKind } from './guided-forms';
 import { warehouseKindLabel, zoneUsageLabel } from './rows';
+import { cardChargeCodes, currentChargeCodeCatalogue } from '../../vocabulary/charge-code-catalogue';
+import { chargeCodeWithCode } from '../../vocabulary/status';
 
 export interface WarehouseLookups {
   warehouses: WarehouseRecord[];
@@ -96,6 +98,9 @@ export function resolveLookupOptions(
   }
 
   switch (kind) {
+    case 'charge-code':
+      // 目录由用到它的页面挂 useChargeCodeCatalogue 读回；内置的最低、最高收费不是一条规则，不列。
+      return cardChargeCodes(currentChargeCodeCatalogue()).map((code) => ({ value: code, label: chargeCodeWithCode(code) }));
     case 'warehouse':
       return lookups.warehouses.map((w) => ({
         value: w.warehouseCode,

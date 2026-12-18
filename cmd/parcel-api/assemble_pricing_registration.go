@@ -204,10 +204,14 @@ func buildPriceCardRegistrationOrchestration(db *bentopg.DB, newerCanonicalizati
 	if err != nil {
 		return transactionalPriceCardRegistration{}, err
 	}
+	codes, err := pppostgres.NewChargeCodes(db)
+	if err != nil {
+		return transactionalPriceCardRegistration{}, fmt.Errorf("parcel-api: charge code catalogue: %w", err)
+	}
 	handler := pricingapp.NewRegisterPriceCardHandler(pricingapp.RegisterPriceCardDeps{
 		Catalog: catalog, Registered: registered, NewerCanonicalizationEnabled: newerCanonicalization,
 		DirectionAuthorizations: authorizations, RegisteredContent: catalog, Clock: systemClock{},
-		EnabledCurrencies: currencies,
+		EnabledCurrencies: currencies, ChargeCodes: codes,
 	})
 	return transactionalPriceCardRegistration{transactor: db.Transactor(), inner: handler}, nil
 }
@@ -328,8 +332,12 @@ func buildWarehousePlanRegistrationOrchestration(db *bentopg.DB, newerCanonicali
 	if err != nil {
 		return transactionalWarehousePlan{}, fmt.Errorf("parcel-api: warehouse plans: %w", err)
 	}
+	codes, err := pppostgres.NewChargeCodes(db)
+	if err != nil {
+		return transactionalWarehousePlan{}, fmt.Errorf("parcel-api: charge code catalogue for warehouse plans: %w", err)
+	}
 	return transactionalWarehousePlan{
 		transactor: db.Transactor(),
-		inner:      pricingapp.NewWarehousePlanHandler(store, newerCanonicalization, identities),
+		inner:      pricingapp.NewWarehousePlanHandler(store, newerCanonicalization, identities).RequireCataloguedChargeCodes(codes),
 	}, nil
 }

@@ -60,7 +60,9 @@ import (
 	"go.idp.xyz/idp-bento-go/postgres/outbox"
 
 	"go.idp.xyz/idp-parcel/cmd/internal/enablement"
+	pppostgres "go.idp.xyz/idp-parcel/internal/parcelpricing/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/platform/migrate"
+	sapricing "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/parcelpricing"
 	sapartycommercial "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/partycommercial"
 	sapostgres "go.idp.xyz/idp-parcel/internal/settlementaccounting/adapters/postgres"
 	"go.idp.xyz/idp-parcel/internal/settlementaccounting/application"
@@ -102,6 +104,7 @@ type registrar struct {
 	basisAdoptions   *application.RegisterOperatingBasisAdoptionHandler
 	conversions      *application.RegisterOperatingConversionHandler
 	feeItemRules     *application.RegisterAllocationFeeItemRuleHandler
+	feeItems         *application.RegisterFeeItemHandler
 	resumes          *application.OperatorResumeEvaluationHandler
 	backfills        *application.BackfillExpectedCostSupplierHandler
 	rederive         application.TenantOperatingRederiveRequester
@@ -313,11 +316,20 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造评价参数已登记交接口：%w", err)
 	}
+	// 费用项目目录：触发、映射、确认条件、归属日与分摊规则登记前都问它，编码不在目录里的不收。
+	feeItemStore, err := sapostgres.NewFeeItems(db)
+	if err != nil {
+		return none, fmt.Errorf("构造费用项目目录：%w", err)
+	}
+	feeItemHandler, err := application.NewRegisterFeeItemHandler(feeItemStore, systemClock{})
+	if err != nil {
+		return none, fmt.Errorf("构造费用项目登记：%w", err)
+	}
 	triggerStore, err := sapostgres.NewBuyEvaluationTriggers(db)
 	if err != nil {
 		return none, fmt.Errorf("构造评价请求触发登记册：%w", err)
 	}
-	triggerHandler, err := application.NewRegisterBuyEvaluationTriggerHandler(triggerStore, parameterHandoff, systemClock{})
+	triggerHandler, err := application.NewRegisterBuyEvaluationTriggerHandler(triggerStore, feeItemStore, parameterHandoff, systemClock{})
 	if err != nil {
 		return none, fmt.Errorf("构造评价请求触发登记：%w", err)
 	}
@@ -341,7 +353,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造归属日判定登记册：%w", err)
 	}
-	attributionHandler, err := application.NewRegisterChargeAttributionHandler(attributionStore, systemClock{})
+	attributionHandler, err := application.NewRegisterChargeAttributionHandler(attributionStore, feeItemStore, systemClock{})
 	if err != nil {
 		return none, fmt.Errorf("构造归属日判定登记：%w", err)
 	}
@@ -373,7 +385,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造确认条件目录：%w", err)
 	}
-	conditionHandler, err := application.NewRegisterChargeConfirmationConditionHandler(conditionStore, systemClock{})
+	conditionHandler, err := application.NewRegisterChargeConfirmationConditionHandler(conditionStore, feeItemStore, systemClock{})
 	if err != nil {
 		return none, fmt.Errorf("构造确认条件登记：%w", err)
 	}
@@ -422,10 +434,20 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造费用项目映射册：%w", err)
 	}
-	feeItemMappingHandler, err := application.NewRegisterFeeItemMappingHandler(feeItemMappingStore, parameterHandoff, systemClock{})
+	feeItemMappingHandler, err := application.NewRegisterFeeItemMappingHandler(feeItemMappingStore, feeItemStore, parameterHandoff, systemClock{})
 	if err != nil {
 		return none, fmt.Errorf("构造费用项目映射登记：%w", err)
 	}
+	// 映射的计价那一头只收计价费用代码目录里有的码，与在线登记口同一道门。
+	pricingCodes, err := pppostgres.NewChargeCodes(db)
+	if err != nil {
+		return none, fmt.Errorf("构造计价费用代码目录：%w", err)
+	}
+	pricingCodeGate, err := sapricing.NewChargeCodeCatalogueAdapter(pricingCodes)
+	if err != nil {
+		return none, fmt.Errorf("构造计价费用代码目录：%w", err)
+	}
+	feeItemMappingHandler.RequireCataloguedChargeCodes(pricingCodeGate)
 	reweighAdoptionStore, err := sapostgres.NewReweighAdjustmentAdoptions(db)
 	if err != nil {
 		return none, fmt.Errorf("构造实测差异自动调整采用册：%w", err)
@@ -466,7 +488,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 	if err != nil {
 		return none, fmt.Errorf("构造费用项目分摊规则册：%w", err)
 	}
-	feeItemRuleHandler, err := application.NewRegisterAllocationFeeItemRuleHandler(feeItemRuleStore, rederive, systemClock{})
+	feeItemRuleHandler, err := application.NewRegisterAllocationFeeItemRuleHandler(feeItemRuleStore, feeItemStore, rederive, systemClock{})
 	if err != nil {
 		return none, fmt.Errorf("构造费用项目分摊规则登记：%w", err)
 	}
@@ -498,6 +520,7 @@ func buildRegistrar(db *bentopg.DB) (registrar, error) {
 		basisAdoptions:   basisAdoptionHandler,
 		conversions:      conversionHandler,
 		feeItemRules:     feeItemRuleHandler,
+		feeItems:         feeItemHandler,
 		transactor:       db.Transactor(),
 	}, nil
 }
@@ -553,6 +576,16 @@ func execute(ctx context.Context, command string, raw []byte, registrar registra
 	}
 	if errors.Is(err, sadomain.ErrCatalogueTargetMissing) {
 		return fmt.Sprintf("%s: 未登记——指向的结算账户还不在账户册上，先登记账户再交这一行：%v", command, err), exitUsage
+	}
+	var uncatalogued *application.FeeItemNotCataloguedError
+	if errors.As(err, &uncatalogued) {
+		// 事务已回滚。同一份再交仍会被拒，要先用 fee-item 把这个编码登进目录，归用法格。
+		return fmt.Sprintf("%s: 未登记——%v", command, uncatalogued), exitUsage
+	}
+	var uncataloguedCode *application.PricingChargeCodeNotCataloguedError
+	if errors.As(err, &uncataloguedCode) {
+		// 同上：先用 parcel-pricing-register -kind charge-code 把这个码登进计价费用代码目录。
+		return fmt.Sprintf("%s: 未登记——%v", command, uncataloguedCode), exitUsage
 	}
 	if err != nil {
 		return fmt.Sprintf("%s: 未决：%v", command, err), exitUndecided
