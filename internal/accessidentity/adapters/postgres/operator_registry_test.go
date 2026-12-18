@@ -521,7 +521,7 @@ func TestOperatorRegisterTablesGuardTheInvariantsThemselves(t *testing.T) {
 		tenantOne, "SYN-GRANT-01", grantStartsAt, "")
 }
 
-// Covers: PBC-08——三个写口只经框架事务，拿不到事务句柄时答 ErrTransactionRequired，不退回连接池
+// Covers: PBC-08——操作者册写口只经框架事务，拿不到事务句柄时答 ErrTransactionRequired，不退回连接池
 // 自动提交。
 func TestOperatorRegistrationWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	register := newOperatorRegister(t)
@@ -540,6 +540,11 @@ func TestOperatorRegistrationWritesRefuseToRunOutsideATransaction(t *testing.T) 
 	if _, err := register.registry.RegisterRevocation(ctx,
 		revocationOf(t, tenantOne, "SYN-GRANT-01", grantStartsAt, "SYN-REVOKE-BASIS-01")); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务登记撤销：err = %v, want ErrTransactionRequired", err)
+	}
+	if _, err := register.registry.CorrectGrantBasis(ctx, accessidentity.GrantBasisCorrection{
+		TenantID: tenantOne, GrantID: "SYN-GRANT-01", Actor: subject, BatchID: "SYN-BATCH", Basis: "岗位调整",
+	}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Errorf("无事务更正原因：err = %v, want ErrTransactionRequired", err)
 	}
 	if _, found, err := register.registry.FindOperator(ctx, subject); found || err != nil {
 		t.Fatalf("无事务登记之后：found %v, err %v; want 未落册", found, err)
