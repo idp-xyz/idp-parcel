@@ -238,6 +238,21 @@ func (assigner *Assigner) Assign(ctx context.Context, request IssueRequest) (Ass
 			if err := assigner.series.RecordIssuedNumber(ctx, series, number); err != nil {
 				return Assignment{}, fmt.Errorf("document numbering: record issued number %s: %w", number, err)
 			}
+			if index, ok := assigner.series.(interface {
+				RecordIssuers(context.Context, SeriesKey, []string) error
+			}); ok && len(request.Context) > 0 {
+				var codes []string
+				for _, value := range request.Context {
+					if code := cleanContextValue(value); code != "" {
+						codes = append(codes, code)
+					}
+				}
+				if len(codes) > 0 {
+					if err := index.RecordIssuers(ctx, series, codes); err != nil {
+						return Assignment{}, fmt.Errorf("document numbering: index series: %w", err)
+					}
+				}
+			}
 			result.Outcome, result.Number, result.Skipped = NumberAssigned, number, skipped
 			return result, nil
 		}

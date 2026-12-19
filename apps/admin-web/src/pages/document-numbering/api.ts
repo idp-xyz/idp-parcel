@@ -232,8 +232,8 @@ export interface UsagePage {
   usage: SeriesUsageRecord[];
   more: boolean;
 }
-export function readSeries(code: string, period: string, series: string, offset: number) {
-  const params = new URLSearchParams({ usageType: code, period, series, offset: String(offset) });
+export function readSeries(code: string, period: string, series: string, offset: number, issuer: string) {
+  const params = new URLSearchParams({ usageType: code, period, series, issuer, offset: String(offset) });
   return exchangeMasterData<UsagePage>('/document-numbering/rules?' + params);
 }
 export function withdrawVersion(code: string | undefined, effectiveFrom: string, change: Change) {

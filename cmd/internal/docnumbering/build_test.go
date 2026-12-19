@@ -156,6 +156,22 @@ func TestReviewedScheduleLifecycle(t *testing.T) {
 	if _, e = n.Registrations.RegisterTimeZone(ctx, zone); !errors.Is(e, docnumber.ErrReviewChanged) {
 		t.Fatalf("stale write %v", e)
 	}
+	// 开立方未用于分段时也能查到实际使用过的号段，不能把共享流水误当成客户独立流水。
+	err = db.Transactor().WithinTransaction(ctx, func(tx context.Context) error {
+		_, err := n.Assigner.Assign(tx, docnumber.IssueRequest{Tenant: tenant, Type: "SHIPMENT", Context: map[docnumber.ContextToken]string{docnumber.ContextOwner: "SYN-OWNER"}, IsUsed: func(context.Context, string) (bool, error) { return false, nil }})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := docnumber.UsageQuery{Type: "SHIPMENT", Issuer: "SYN-OWNER"}
+	used, err := n.Reader.FindSeries(ctx, tenant, q)
+	if err != nil || len(used) != 1 || used[0].Series != "" || used[0].LastSequence != 1 {
+		t.Fatalf("issuer lookup: %+v %v", used, err)
+	}
+	if other, err := n.Reader.FindSeries(ctx, "SYN-OTHER", q); err != nil || len(other) != 0 {
+		t.Fatalf("cross tenant: %+v %v", other, err)
+	}
 	future := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Second)
 	zone.TimeZone = "America/New_York"
 	zone.Change = version()

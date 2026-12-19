@@ -150,6 +150,9 @@ func execute(ctx context.Context, kind string, raw []byte, built registrar) (str
 		if message, code, done := failure(kind, err); done {
 			return message, code
 		}
+		if result.Outcome == docnumber.VersionWithdrawn {
+			return answer(kind, result.Outcome, "已撤回 "+command.EffectiveFrom.Format(time.RFC3339Nano))
+		}
 		return answer(kind, result.Outcome, fmt.Sprintf("%s，%s 起", result.Version.TimeZone, result.Version.EffectiveFrom.Format(time.RFC3339)))
 	case kindRule:
 		var input ruleInput
@@ -163,6 +166,9 @@ func execute(ctx context.Context, kind string, raw []byte, built registrar) (str
 		result, err := built.RegisterRule(ctx, command)
 		if message, code, done := failure(kind, err); done {
 			return message, code
+		}
+		if result.Outcome == docnumber.VersionWithdrawn {
+			return answer(kind, result.Outcome, "已撤回 "+command.EffectiveFrom.Format(time.RFC3339Nano))
 		}
 		return answer(kind, result.Outcome, fmt.Sprintf("%s %s，%s 起", result.Version.Type, result.Version.Template, result.Version.EffectiveFrom.Format(time.RFC3339)))
 	case kindScrambleSecret:
@@ -191,7 +197,7 @@ func failure(kind string, err error) (string, int, bool) {
 	switch {
 	case err == nil:
 		return "", 0, false
-	case errors.Is(err, docnumber.ErrRegistrationRejected):
+	case errors.Is(err, docnumber.ErrChangeInvalid), errors.Is(err, docnumber.ErrReviewChanged), errors.Is(err, docnumber.ErrScheduleClosed), errors.Is(err, docnumber.ErrRegistrationRejected):
 		return fmt.Sprintf("%s: 被拒：%v", kind, err), exitUsage, true
 	default:
 		return fmt.Sprintf("%s: 未决：%v", kind, err), exitUndecided, true
@@ -201,7 +207,7 @@ func failure(kind string, err error) (string, int, bool) {
 func answer(kind string, outcome docnumber.RegistrationOutcome, version string) (string, int) {
 	message := fmt.Sprintf("%s: %s（%s）", kind, outcome, version)
 	switch outcome {
-	case docnumber.VersionRegistered, docnumber.VersionExisting:
+	case docnumber.VersionRegistered, docnumber.VersionExisting, docnumber.VersionWithdrawn:
 		return message, exitRegistered
 	case docnumber.EffectiveFromTaken:
 		return message + "——同一生效时刻已登了另一版，未登", exitTaken

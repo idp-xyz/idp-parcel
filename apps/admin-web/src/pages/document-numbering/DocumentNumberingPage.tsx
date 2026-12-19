@@ -9,7 +9,7 @@ import { statusToneBanner } from '../../components/status-tone';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { catalogueViewState } from '../catalogue-view';
-import { formatInstant, wallTimeToRfc3339 } from '../moment';
+import { formatInstant } from '../moment';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { readDocumentNumbering, type ApiResult, type DocumentNumberingReadBody } from './api';
 import {
@@ -28,7 +28,7 @@ import { TimeZoneDialog } from './TimeZoneDialog';
 import { TemplateParts } from './TemplateParts';
 import { NewFormatForm } from './NewFormatForm';
 import { WithdrawDialog, link } from './ChangeFields';
-import { pendingVersions, nextBoundary } from './planning';
+import { pendingVersions, nextLocalDay } from './planning';
 
 function useRulebook() {
   const [answer, set] = useState<ApiResult<DocumentNumberingReadBody> | null>(null);
@@ -55,10 +55,10 @@ function useRulebook() {
   useEffect(() => {
     if (!body) return;
     const zone = body.numberingTimeZone.timeZone;
-    const midnight = zone && wallTimeToRfc3339(nextBoundary(body.at, zone, 'day'), zone);
+    const midnight = zone ? nextLocalDay(body.at, zone) : Infinity;
     const plans = [...body.numberingTimeZoneVersions, ...body.documentTypes.flatMap((t) => t.versions)];
     const due = pendingVersions(plans, body.at)[0];
-    const next = Math.min(due ? Date.parse(due.effectiveFrom) : Infinity, midnight ? Date.parse(midnight) : Infinity);
+    const next = Math.min(due ? Date.parse(due.effectiveFrom) : Infinity, midnight);
     const timer = Number.isFinite(next)
       ? window.setTimeout(reload, Math.min(2147483647, Math.max(0, next - Date.parse(body.at)) + 80))
       : undefined;
@@ -350,7 +350,7 @@ export function DocumentNumberingPage() {
           {detail}
         </Drawer>
       )}
-      {active && modalBody && (
+      {modalBody && (
         <>
           {mayWrite && withdraw && <WithdrawDialog body={modalBody} {...withdraw} changed={changed} close={() => setWithdraw(undefined)} />}
           {mayWrite && editing && editor && (
@@ -366,7 +366,9 @@ export function DocumentNumberingPage() {
             />
           )}
           {zoneOpen && <TimeZoneDialog body={modalBody} mayWrite={mayWrite} close={() => showZone(false)} changed={changed} />}
-          {secretOpen && <ScrambleSecretDialog open body={modalBody} onOpenChange={showSecret} mayWrite={mayWrite} onGenerated={reload} />}
+          {active && secretOpen && (
+            <ScrambleSecretDialog open body={modalBody} onOpenChange={showSecret} mayWrite={mayWrite} onGenerated={reload} />
+          )}
         </>
       )}
     </div>

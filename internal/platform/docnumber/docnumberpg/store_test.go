@@ -362,6 +362,18 @@ func TestStoreWritesRefuseToRunOutsideATransaction(t *testing.T) {
 	if _, _, err := store.EstablishScrambleSecret(t.Context(), tenant, "syn-scramble-secret-0123456789abcdef", "SYN-TEST", at); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务落加扰密钥应返回 ErrTransactionRequired，实得：%v", err)
 	}
+	if err := store.LockChanges(t.Context(), "SYN"); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("LockChanges: %v", err)
+	}
+	if err := store.LockForIssue(t.Context(), "SYN"); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("LockForIssue: %v", err)
+	}
+	if err := store.Withdraw(t.Context(), "SYN", "", time.Now(), "SYN", "SYN"); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("Withdraw: %v", err)
+	}
+	if err := store.RecordIssuers(t.Context(), docnumber.SeriesKey{}, []string{"SYN"}); !errors.Is(err, bentopg.ErrTransactionRequired) {
+		t.Fatalf("RecordIssuers: %v", err)
+	}
 	if err := store.RequireTransaction(t.Context()); !errors.Is(err, bentopg.ErrTransactionRequired) {
 		t.Errorf("无事务时 RequireTransaction 应返回 ErrTransactionRequired，实得：%v", err)
 	}

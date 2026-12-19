@@ -57,7 +57,13 @@ func previewReview(request PreviewRequest, p Preview) string {
 	request.At = request.At.UTC()
 	request.StartSequence = normalizedStart(request.StartSequence)
 	request.CheckAlgorithm = normalizedCheck(request.CheckAlgorithm)
-	return fingerprint([]any{request, p.TimeZone, p.Sample, p.ResetPeriod, p.Overlaps})
+	// 秒、毫秒和随机部件会变。核对目标当地日期与重叠的规则身份，不把动态样例当作规则。
+	overlaps := make([]Overlap, len(p.Overlaps))
+	copy(overlaps, p.Overlaps)
+	for i := range overlaps {
+		overlaps[i].Example = ""
+	}
+	return fingerprint([]any{request, p.TimeZone, p.At.Format("2006-01-02"), p.ResetPeriod, overlaps})
 }
 
 func (c Change) Managed() bool { return c != (Change{}) }
@@ -115,9 +121,9 @@ func (reader *Reader) VerifyRule(ctx context.Context, command RegisterRuleComman
 const UsagePageSize = 20
 
 type UsageQuery struct {
-	Type           TypeCode
-	Period, Series string
-	Offset         int
+	Type                   TypeCode
+	Period, Series, Issuer string
+	Offset                 int
 }
 
 type seriesFinder interface {
@@ -125,7 +131,7 @@ type seriesFinder interface {
 }
 
 func (reader *Reader) FindSeries(ctx context.Context, tenant string, q UsageQuery) ([]SeriesUsage, error) {
-	if _, ok := reader.catalogue.Declaration(q.Type); !ok || strings.TrimSpace(tenant) == "" || q.Offset < 0 || len(q.Series) > 512 || len(q.Period) > 30 || strings.ContainsRune(q.Period+q.Series, 0) {
+	if _, ok := reader.catalogue.Declaration(q.Type); !ok || strings.TrimSpace(tenant) == "" || q.Offset < 0 || len(q.Issuer) > 512 || len(q.Series) > 512 || len(q.Period) > 30 || strings.ContainsRune(q.Period+q.Series+q.Issuer, 0) {
 		return nil, ErrChangeInvalid
 	}
 	store, ok := reader.series.(seriesFinder)

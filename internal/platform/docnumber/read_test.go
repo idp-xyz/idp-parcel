@@ -147,3 +147,23 @@ func TestPreviewSelectsZoneAtTargetTime(t *testing.T) {
 		t.Fatalf("simulation: %s %v", got.TimeZone, err)
 	}
 }
+
+func TestImmediatePreviewReviewStableAcrossSeconds(t *testing.T) {
+	reader := newReader(t, &memoryBook{}, SecretTable{})
+	req := PreviewRequest{Tenant: testTenant, Type: "SHIPMENT", Template: "SYN-{yyyy}{mm}{dd}{hh}{mi}{ss}{ms}{seq:6}", TimeZone: "Asia/Shanghai"}
+	sample, err := reader.Preview(t.Context(), req)
+	if err != nil || sample.Outcome != PreviewRendered {
+		t.Fatal(err, sample)
+	}
+	req.TimeZone = ""
+	shifted := sample
+	shifted.At = sample.At.Add(time.Second * 3)
+	shifted.Sample = "SYN-OTHER-CLOCK"
+	if previewReview(req, sample) != previewReview(req, shifted) {
+		t.Fatal("same rule, same day, different second")
+	}
+	shifted.At = sample.At.AddDate(0, 0, 1)
+	if previewReview(req, sample) == previewReview(req, shifted) {
+		t.Fatal("review reused across days")
+	}
+}

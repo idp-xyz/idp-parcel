@@ -49,11 +49,15 @@ func (store *Store) FindSeries(ctx context.Context, tenant string, q docnumber.U
 	}
 	rows, err := db.Query(ctx, `
  SELECT series,period,last_sequence,COALESCE(last_number,''),last_issued_at
- FROM document_numbering.series_usage
+ FROM document_numbering.series_usage u
  WHERE tenant_id=$1 AND type_code=$2 AND ($3='' OR period=$3)
    AND ($4='' OR strpos(lower(series),lower($4))>0)
+   AND ($7='' OR EXISTS(
+       SELECT 1 FROM document_numbering.series_issuer a
+       WHERE (a.tenant_id,a.type_code,a.series,a.period)=(u.tenant_id,u.type_code,u.series,u.period)
+         AND strpos(lower(a.issuer_code),lower($7))>0))
  ORDER BY last_issued_at DESC,period DESC,series
- LIMIT $5 OFFSET $6`, tenant, string(q.Type), q.Period, q.Series, docnumber.UsagePageSize+1, q.Offset)
+ LIMIT $5 OFFSET $6`, tenant, string(q.Type), q.Period, q.Series, docnumber.UsagePageSize+1, q.Offset, q.Issuer)
 	if err != nil {
 		return nil, err
 	}
@@ -76,5 +80,18 @@ func (store *Store) LockForIssue(ctx context.Context, tenant string) error {
 		return err
 	}
 	_, err = db.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(hashtext('document_numbering'),hashtext($1))", tenant)
+	return err
+}
+
+// 与实际出号共用开立事务。只保存检索关系，不改变共享号段的计数。
+func (store *Store) RecordIssuers(ctx context.Context, key docnumber.SeriesKey, codes []string) error {
+	db, err := store.db.RequireExecutor(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+ INSERT INTO document_numbering.series_issuer(tenant_id,type_code,series,period,issuer_code)
+ SELECT $1,$2,$3,$4,code FROM unnest($5::text[]) code
+ ORDER BY code ON CONFLICT DO NOTHING`, key.Tenant, string(key.Type), key.Series, key.Period, codes)
 	return err
 }

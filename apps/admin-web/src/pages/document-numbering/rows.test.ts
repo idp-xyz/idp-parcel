@@ -148,6 +148,7 @@ test('用到哪儿了', () => {
   const split = usageViewOf(
     typeRecord({
       documentType: 'INBOUND_PRE_ADVICE',
+      template:'SYN-{site}{owner}{yyyy}{mm}{seq:6}',
       currentPeriod: '202611',
       usage: [
         { period: '202611', series: [{ token: 'site', value: 'SYN-WH-A' }, { token: 'owner', value: 'SYN-OWNER-1' }], lastSequence: 3, lastIssuedAt: at },

@@ -1,7 +1,7 @@
 import type { DocumentNumberingReadBody, RuleVersionRecord, TimeZoneVersionRecord, PreviewBody } from './api';
 import { formatPartsOf } from './format-builder';
 import { compareEnablementTimes as compare } from '../reference-data/enablement';
-import { wallTimeToRfc3339 } from '../moment';
+import { wallTimeToRfc3339, wallTimeOf, zoneOffsetMinutes } from '../moment';
 import { wallTimeIn } from './rows';
 
 type Version = RuleVersionRecord | TimeZoneVersionRecord;
@@ -18,8 +18,8 @@ export function zoneAt(body: DocumentNumberingReadBody, at?: string) {
 }
 export function effectiveTime(wall: string | null, zone: string, now: string) {
   if (wall === null) return { instant: undefined, error: '' };
-  const instant = wall && wallTimeToRfc3339(wall, zone);
-  if (!instant) return { error: '请填写有效的日期和时间。' };
+  const instant = wall && exactWallTime(wall, zone);
+  if (!instant) return { error: wall ? '此时间无效或处于时区跳时、重复时段，请换一个时间。' : '请填写生效日期和时间。' };
   if (compare(instant, now) <= 0) return { error: '请选择未来时间。要从现在起使用，请选立即生效。' };
   return { instant, error: '' };
 }
@@ -56,4 +56,33 @@ export function templateChoices(original: string, tokens: string[]) {
     { label: '连续', value: prefix + '{seq:8}' },
     ...tokens.map((token) => ({ label: '按业务代码', token, value: prefix + '{' + token + '}-{yyyy}{mm}{dd}-{seq:6}' })),
   ];
+}
+
+// 计划只接受能唯一映射到实际时刻的当地时间，避免换季时跳过或重复的钟点被静默改写。
+export function exactWallTime(wall: string, zone: string) {
+  const instant = wallTimeToRfc3339(wall, zone);
+  if (!instant) return null;
+  const expected = wall.length === 16 ? wall + ':00' : wall;
+  const time = Date.parse(instant);
+  if (wallTimeOf(new Date(time), zone) !== expected) return null;
+  const offset = zoneOffsetMinutes(new Date(time), zone);
+  for (const shift of [-86400000, 86400000]) {
+    const delta = offset - zoneOffsetMinutes(new Date(time + shift), zone);
+    if (delta && wallTimeOf(new Date(time + delta * 60000), zone) === expected) return null;
+  }
+  return instant;
+}
+
+// 当地日历可能没有午夜零点。仅在日期变化后刷新，不能把前一晚当成下一次边界。
+export function nextLocalDay(at: string, zone: string) {
+  const start = Date.parse(at);
+  const day = wallTimeIn(new Date(start), zone).slice(0, 10);
+  let low = start,
+    high = start + 36 * 3600000;
+  while (high - low > 1) {
+    const mid = Math.floor((high + low) / 2);
+    if (wallTimeIn(new Date(mid), zone).slice(0, 10) > day) high = mid;
+    else low = mid;
+  }
+  return high;
 }

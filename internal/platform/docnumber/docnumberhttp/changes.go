@@ -49,7 +49,7 @@ func writeUsage(w http.ResponseWriter, r *http.Request, reader RegisterReader, t
 		return
 	}
 	values := r.URL.Query()
-	q := docnumber.UsageQuery{Type: docnumber.TypeCode(values.Get("usageType")), Period: values.Get("period"), Series: values.Get("series")}
+	q := docnumber.UsageQuery{Type: docnumber.TypeCode(values.Get("usageType")), Period: values.Get("period"), Series: values.Get("series"), Issuer: values.Get("issuer")}
 	if values.Has("offset") {
 		n, err := strconv.Atoi(values.Get("offset"))
 		if err != nil || n < 0 {

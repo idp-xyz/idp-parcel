@@ -1,3 +1,4 @@
+import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button, Dialog, DialogContent, DialogTitle } from '@idpxyz/ui-primitives';
 import { X } from 'lucide-react';
@@ -31,6 +32,7 @@ export function ChangeDialog({
   footer?: ReactNode;
   wide?: boolean;
 }) {
+  const active = useWorkspaceTabPanel()?.isActiveTab ?? true;
   const [discard, ask] = useState(false);
   useEffect(() => {
     if (!dirty) return;
@@ -46,7 +48,7 @@ export function ChangeDialog({
   };
   return (
     <Dialog
-      open
+      open={active}
       onOpenChange={(open) => {
         if (!open) cancel();
       }}

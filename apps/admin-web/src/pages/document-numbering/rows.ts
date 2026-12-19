@@ -4,6 +4,7 @@
 // 只为了**读给人听**：`P{yyyy}{mm}{dd}{seq:6}` 读成「P · 年 月 日 · 6 位流水」。拆不认识的部件原样露出，不判它错——
 // 判错是预览口的事，前端另判一份就会在平台加部件那天与服务端说两样话。
 
+import { formatPartsOf } from './format-builder';
 import { compareEnablementTimes as compareTimes } from '../reference-data/enablement';
 import { operatorRefusalMessage, isOperatorRefusal } from '../../auth/access-refusal';
 import { shortPrincipalRef } from '../../components/principal-ref';
@@ -269,8 +270,11 @@ export interface UsageView {
 export function usageViewOf(record: DocumentTypeRecord): UsageView {
   const startSequence = startSequenceOf(record.startSequence);
   const periodKnown = record.currentPeriod !== undefined;
+  const needed = new Set<string>(formatPartsOf(record.template).flatMap((p) => (p.kind === 'context' ? [p.token] : [])));
   const rows: UsageRow[] = (record.usage ?? []).map((usage) => {
-    const current = periodKnown && usage.period === record.currentPeriod;
+    // 同一个周期内也可能从共享号段切换为按客户、网点等分段。
+    const sameSeries = needed.size === usage.series.length && usage.series.every((v) => needed.has(v.token));
+    const current = periodKnown && usage.period === record.currentPeriod && sameSeries;
     return {
       key: `${usage.period}|${usage.series.map((value) => `${value.token}=${value.value}`).join('|')}`,
       period: usage.period,

@@ -128,3 +128,9 @@ func TestTheScrambleSecretKindNeverPrintsTheSecret(t *testing.T) {
 		t.Fatalf("登记事实 = %+v %v", standing, err)
 	}
 }
+
+func TestWithdrawalIsACompletedChange(t *testing.T) {
+	if _, code := answer(kindRule, "VERSION_WITHDRAWN", "SYN"); code != exitRegistered {
+		t.Fatalf("withdrawal exit: %d", code)
+	}
+}

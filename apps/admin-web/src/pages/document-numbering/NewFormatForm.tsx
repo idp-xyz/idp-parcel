@@ -3,7 +3,7 @@ import { Button } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
 import { statusToneBanner } from '../../components/status-tone';
 import { contextTokenGuideOf, checkTokenGuide, templateTokenGuide, contextTokenWord } from '../../vocabulary/document-numbering';
-import { wallTimeOf, wallTimeToRfc3339, formatInstant } from '../moment';
+import { wallTimeOf, formatInstant } from '../moment';
 import { FormatBuilder } from './FormatBuilder';
 import { ChangeDialog, PlanFields, usePlan, ZonePicker, field as fieldClass, link, type Changed } from './ChangeFields';
 import {
@@ -28,7 +28,16 @@ import {
   type RuleDraft,
 } from './rows';
 import { templateUsesCheck, formatPartsOf } from './format-builder';
-import { nextBoundary, pendingVersions, sequenceWarning, templateChoices, widthOf, previewEligible, zoneAt } from './planning';
+import {
+  nextBoundary,
+  exactWallTime,
+  pendingVersions,
+  sequenceWarning,
+  templateChoices,
+  widthOf,
+  previewEligible,
+  zoneAt,
+} from './planning';
 import { TemplateParts } from './TemplateParts';
 
 // 旧结果不能在新请求等待期间继续显示或用于确认。重读规则册、切换生效时刻、退出模拟都重新核对。
@@ -91,7 +100,7 @@ export function NewFormatForm({
   const start = startSequenceFrom(startInput);
   const number = sim && sampleSeq ? startSequenceFrom(sampleSeq) : start;
   const zone = sim ? simZone : zoneAt(body, plan.instant);
-  const sampleAt = sim && sampleTime && zone ? wallTimeToRfc3339(sampleTime, zone) : plan.instant;
+  const sampleAt = sim && sampleTime && zone ? exactWallTime(sampleTime, zone) : plan.instant;
   const timingProblem = sim ? (!zone ? '请选择模拟时区。' : sampleTime && !sampleAt ? '请输入有效的模拟时间。' : '') : plan.error;
   const payload =
     number && template.trim() && !timingProblem

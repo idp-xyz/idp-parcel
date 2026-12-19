@@ -15,15 +15,16 @@ import { versionLabel } from './TimeZoneDialog';
 
 function Usage({ row, at }: { row: RuleRow; at: string }) {
   const [period, filterPeriod] = useState('');
+  const [issuer, filterIssuer] = useState('');
   const [series, filterSeries] = useState('');
   const [offset, page] = useState(0);
   const [attempt, retry] = useState(0);
-  const key = JSON.stringify([row.code, at, period, series, offset, attempt]);
+  const key = JSON.stringify([row.code, at, period, series, issuer, offset, attempt]);
   const [data, set] = useState<{ key: string; answer: ApiResult<UsagePage> }>();
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(async () => {
-      const answer = await readSeries(row.code, period.trim().replace(/-/g, ''), series.trim(), offset);
+      const answer = await readSeries(row.code, period.trim().replace(/-/g, ''), series.trim(), offset, issuer.trim());
       if (!cancelled) set({ key, answer });
     }, 220);
     return () => {
@@ -50,10 +51,10 @@ function Usage({ row, at }: { row: RuleRow; at: string }) {
           />
         </label>
         <label>
-          开立方或号段
+          号段
           <input
             className={field}
-            placeholder="客户、网点或仓库代码"
+            placeholder="代码或号段关键字"
             value={series}
             onChange={(e) => {
               filterSeries(e.target.value);
@@ -61,7 +62,20 @@ function Usage({ row, at }: { row: RuleRow; at: string }) {
             }}
           />
         </label>
+        <label className="col-span-2">
+          开立方
+          <input
+            className={field}
+            placeholder="客户、网点或仓库代码"
+            value={issuer}
+            onChange={(e) => {
+              filterIssuer(e.target.value);
+              page(0);
+            }}
+          />
+        </label>
       </div>
+      {issuer && <p className="text-idpxyz-breadcrumb">查询开立方使用过的号段，显示整段用量。升级前未记录的开立方无法检索。</p>}
       <p className="text-idpxyz-breadcrumb">
         按最近使用时间排列，流水含已跳过的空号。预计值不预留号码。
         {row.record.dateTimeZone.source === 'ISSUER_BUSINESS_TIME_ZONE'
@@ -199,7 +213,7 @@ export function RuleDetailPanel({
             <div className="space-y-2 rounded-md border border-idpxyz-border bg-idpxyz-editor p-3">
               <p className="text-idpxyz-breadcrumb">编号示例</p>
               {row.sample ? (
-                <div className="break-all type-title">
+                <div className="break-all type-value">
                   <CopyCode label="示例" code={row.sample} />
                 </div>
               ) : (
@@ -210,7 +224,7 @@ export function RuleDetailPanel({
               </div>
               <p className="text-idpxyz-breadcrumb">按起始流水展示，实际开单时可能续号或跳号。</p>
             </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-3">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-3 [&_dd]:type-value">
               <dt>重置周期</dt>
               <dd>{row.reset.short}</dd>
               <dt>起始流水号</dt>
