@@ -46,8 +46,9 @@ func NewReader(deps ReaderDeps) (*Reader, error) {
 
 // RegisterView 是一个租户此刻的规则册。
 type RegisterView struct {
-	Tenant string
-	At     time.Time
+	Revision string
+	Tenant   string
+	At       time.Time
 	// NumberingTimeZone 是此刻生效的单据编号时区；没有任何一版生效时为 nil，即「单据编号时区未配置」。
 	NumberingTimeZone         *TimeZoneVersion
 	NumberingTimeZoneVersions []TimeZoneVersion
@@ -115,6 +116,7 @@ func (reader *Reader) Read(ctx context.Context, tenant string) (RegisterView, er
 	if err != nil {
 		return RegisterView{}, fmt.Errorf("document numbering: read rule versions: %w", err)
 	}
+	view.Revision = revisionOf(versions, zones, now)
 	byType := map[TypeCode][]RuleVersion{}
 	for _, version := range versions {
 		version.StartSequence, version.CheckAlgorithm = normalizedStart(version.StartSequence), normalizedCheck(version.CheckAlgorithm)
@@ -166,7 +168,7 @@ func (reader *Reader) Read(ctx context.Context, tenant string) (RegisterView, er
 func latestEffective(versions []RuleVersion, at time.Time) (*RuleVersion, bool) {
 	var found *RuleVersion
 	for index := range versions {
-		if !versions[index].EffectiveFrom.After(at) {
+		if versions[index].Withdrawal == nil && !versions[index].EffectiveFrom.After(at) {
 			found = &versions[index]
 		}
 	}
@@ -181,7 +183,7 @@ type PreviewRequest struct {
 	// StartSequence 为零读成从 1 数起，CheckAlgorithm 为空读成不带校验位，同登记。
 	StartSequence  int64
 	CheckAlgorithm CheckAlgorithm
-	// TimeZone 是预览用的 IANA 时区；空则取租户此刻的单据编号时区。
+	// TimeZone 是预览用的 IANA 时区；空则取样例时刻有效的单据编号时区。
 	TimeZone string
 	// At 是样例时刻；零值取此刻。登记新规则带生效时刻时传它，样例就是生效那一刻的号。
 	At time.Time
@@ -201,6 +203,7 @@ const (
 
 // Preview 是预览的结果。
 type Preview struct {
+	Review  string
 	Outcome PreviewOutcome
 	// Rejection 是拒因哨兵（模板检查各格、ErrTypeNotDeclared、ErrStartSequenceOutOfRange、ErrScrambleSecretNotConfigured、
 	// ErrTimeZoneNotRecognized）。
@@ -221,6 +224,7 @@ type Preview struct {
 
 // Overlap 指一份可能重叠的早先模板。EffectiveFrom 在产品默认上为零值。
 type Overlap struct {
+	Example       string
 	Source        RuleSource
 	Template      string
 	EffectiveFrom time.Time
@@ -258,8 +262,11 @@ func (reader *Reader) Preview(ctx context.Context, request PreviewRequest) (Prev
 	}
 	preview := Preview{ResetPeriod: resetPeriodOf(checked.template)}
 
-	now := reader.clock.Now()
-	location, zone, err := reader.previewTimeZone(ctx, request, now)
+	at := request.At
+	if at.IsZero() {
+		at = reader.clock.Now()
+	}
+	location, zone, err := reader.previewTimeZone(ctx, request, at)
 	switch {
 	case errors.Is(err, ErrTimeZoneNotRecognized):
 		return Preview{Outcome: PreviewRejected, Rejection: ErrTimeZoneNotRecognized}, nil
@@ -268,10 +275,6 @@ func (reader *Reader) Preview(ctx context.Context, request PreviewRequest) (Prev
 	case location == nil:
 		preview.Outcome = PreviewTimeZoneNotConfigured
 		return preview, nil
-	}
-	at := request.At
-	if at.IsZero() {
-		at = now
 	}
 	at = at.In(location)
 	preview.TimeZone, preview.At = zone, at
@@ -295,6 +298,10 @@ func (reader *Reader) Preview(ctx context.Context, request PreviewRequest) (Prev
 		return Preview{}, err
 	}
 	preview.Overlaps = overlaps
+	// 只对配置实际采用的时区签发核对值。模拟换算不构成登记依据。
+	if request.TimeZone == "" {
+		preview.Review = previewReview(request, preview)
+	}
 	return preview, nil
 }
 
@@ -335,7 +342,7 @@ func (reader *Reader) overlaps(ctx context.Context, request PreviewRequest, decl
 		return nil, fmt.Errorf("document numbering: read rule versions: %w", err)
 	}
 	for _, version := range versions {
-		if version.Type == request.Type {
+		if version.Type == request.Type && version.Withdrawal == nil {
 			earlier = append(earlier, Overlap{Source: SourceTenantRule, Template: version.Template, EffectiveFrom: version.EffectiveFrom, check: version.CheckAlgorithm})
 		}
 	}
@@ -363,6 +370,10 @@ func (reader *Reader) overlaps(ctx context.Context, request PreviewRequest, decl
 		// 重置周期与分号段的部件都相同，两份模板才共用同一条序列。
 		sharedSequence := checked.template.Granularity() == candidate.template.Granularity() && slices.Equal(checked.context, candidate.context)
 		if shapesMeet(candidateShapes, previousShapes, sharedSequence) {
+			previous.Example, err = checked.sample(request.Tenant, previewScrambleSecret, 1, at, zeroDigits)
+			if err != nil {
+				return nil, err
+			}
 			found = append(found, previous)
 		}
 	}

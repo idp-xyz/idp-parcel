@@ -4,6 +4,7 @@
 // 只为了**读给人听**：`P{yyyy}{mm}{dd}{seq:6}` 读成「P · 年 月 日 · 6 位流水」。拆不认识的部件原样露出，不判它错——
 // 判错是预览口的事，前端另判一份就会在平台加部件那天与服务端说两样话。
 
+import { compareEnablementTimes as compareTimes } from '../reference-data/enablement';
 import { operatorRefusalMessage, isOperatorRefusal } from '../../auth/access-refusal';
 import { shortPrincipalRef } from '../../components/principal-ref';
 import type { TechnicalRow } from '../../components/TechnicalDetails';
@@ -60,8 +61,7 @@ export function documentTypeAreaOf(code: string): string {
 // —— 格式的读法 ——
 
 export type TemplateSegment =
-  | { kind: 'literal'; text: string }
-  | { kind: 'token'; raw: string; label: string; date: boolean; known: boolean };
+  { kind: 'literal'; text: string } | { kind: 'token'; raw: string; label: string; date: boolean; known: boolean };
 
 // 与平台库的部件写法同形（`{名}` 或 `{名:位数}`）；只用来切分，不用来判合法。
 const tokenPattern = /\{([a-z0-9]+)(?::(\d+))?\}/g;
@@ -77,7 +77,8 @@ function tokenLabel(name: string, width: number | undefined, documentType?: stri
   const word = templateTokenWords[name];
   if (word === undefined) return { label: `{${name}}`, known: false };
   // 知道是哪类单据时说准是谁的代码：同是 {site}，交接单上是网点、入库预报上是仓。
-  if (documentType !== undefined && contextTokenNames.has(name)) return { label: `${contextTokenWord(documentType, name)}代码`, known: true };
+  if (documentType !== undefined && contextTokenNames.has(name))
+    return { label: `${contextTokenWord(documentType, name)}代码`, known: true };
   if (name === 'yy') return { label: '年（两位）', known: true };
   if (name === 'seq' || name === 'seq36') {
     return { label: width ? `${width} 位${word}` : word, known: true };
@@ -284,12 +285,13 @@ export function usageViewOf(record: DocumentTypeRecord): UsageView {
   });
   const inPeriod = rows.filter((row) => row.current);
   let short: string;
-  if (!periodKnown) short = rows.length === 0 ? '—' : `最近到 ${rows[0].lastSequence}`;
+  if (rows.length >= 20) short = '查看完整号段';
+  else if (!periodKnown) short = rows.length === 0 ? '—' : `最近到 ${rows[0].lastSequence}`;
   else if (inPeriod.length === 0) short = '本期未出号';
   else if (inPeriod.length === 1 && inPeriod[0].seriesWords === '') short = `本期到 ${inPeriod[0].lastSequence}`;
   else short = `本期 ${inPeriod.length} 条号段`;
   let idleNote = '';
-  if (periodKnown && inPeriod.length === 0) {
+  if (rows.length < 20 && periodKnown && inPeriod.length === 0) {
     idleNote =
       record.currentPeriod === ''
         ? `还没出过号，第一个号用流水 ${startSequence}。`
@@ -343,7 +345,15 @@ export function filterRuleRows(rows: readonly RuleRow[], filter: { search: strin
   return rows.filter(
     (row) =>
       (filter.source === 'ALL' || row.source === filter.source) &&
-      matchesSearch(filter.search, [row.type.name, row.type.numberName, row.area, row.sample ?? '', row.template, templateReading(row.template, row.code), row.code]),
+      matchesSearch(filter.search, [
+        row.type.name,
+        row.type.numberName,
+        row.area,
+        row.sample ?? '',
+        row.template,
+        templateReading(row.template, row.code),
+        row.code,
+      ]),
   );
 }
 
@@ -370,7 +380,7 @@ export function ruleCountSummary(total: number, shown: number): string {
 // —— 历次版本 ——
 
 /** 一版此刻的处境：词取用语词典总表（生效中 / 未生效 / 已替代）。 */
-export type VersionStanding = 'IN_FORCE' | 'NOT_YET_EFFECTIVE' | 'SUPERSEDED';
+export type VersionStanding = 'WITHDRAWN' | 'IN_FORCE' | 'NOT_YET_EFFECTIVE' | 'SUPERSEDED';
 
 export interface RuleHistoryEntry {
   key: string;
@@ -386,17 +396,16 @@ export interface RuleHistoryEntry {
 }
 
 /** 与服务端同一判法：生效时刻不晚于 at 的版本里取最后一版（版本按生效时刻升序，生效时刻两两不同）。 */
-function inForceIndex(effectiveFroms: readonly string[], at: string): number {
-  const now = Date.parse(at);
+function inForceIndex(effectiveFroms: readonly { effectiveFrom: string; withdrawal?: unknown }[], at: string): number {
   let found = -1;
   effectiveFroms.forEach((value, index) => {
-    if (Date.parse(value) <= now) found = index;
+    if (!value.withdrawal && compareTimes(value.effectiveFrom, at) <= 0) found = index;
   });
   return found;
 }
 
 function standingOf(index: number, inForce: number, effectiveFrom: string, at: string): VersionStanding {
-  if (Date.parse(effectiveFrom) > Date.parse(at)) return 'NOT_YET_EFFECTIVE';
+  if (compareTimes(effectiveFrom, at) > 0) return 'NOT_YET_EFFECTIVE';
   return index === inForce ? 'IN_FORCE' : 'SUPERSEDED';
 }
 
@@ -405,11 +414,8 @@ function standingOf(index: number, inForce: number, effectiveFrom: string, at: s
  * 产品默认的处境按读口答的来源定，不自己再算一遍。
  */
 export function ruleHistoryOf(record: DocumentTypeRecord, at: string): RuleHistoryEntry[] {
-  const versions = [...record.versions].sort((left, right) => Date.parse(left.effectiveFrom) - Date.parse(right.effectiveFrom));
-  const inForce = inForceIndex(
-    versions.map((version) => version.effectiveFrom),
-    at,
-  );
+  const versions = [...record.versions].sort((left, right) => compareTimes(left.effectiveFrom, right.effectiveFrom));
+  const inForce = inForceIndex(versions, at);
   const entries: RuleHistoryEntry[] = versions.map((version: RuleVersionRecord, index) => ({
     key: `${version.effectiveFrom}|${version.template}`,
     productDefault: false,
@@ -418,7 +424,7 @@ export function ruleHistoryOf(record: DocumentTypeRecord, at: string): RuleHisto
     effectiveFrom: version.effectiveFrom,
     registeredBy: version.registeredBy,
     registeredAt: version.registeredAt,
-    standing: standingOf(index, inForce, version.effectiveFrom, at),
+    standing: version.withdrawal ? 'WITHDRAWN' : standingOf(index, inForce, version.effectiveFrom, at),
   }));
   entries.reverse();
   entries.push({
@@ -441,11 +447,8 @@ export interface TimeZoneHistoryEntry {
 }
 
 export function timeZoneHistoryOf(versions: readonly TimeZoneVersionRecord[], at: string): TimeZoneHistoryEntry[] {
-  const sorted = [...versions].sort((left, right) => Date.parse(left.effectiveFrom) - Date.parse(right.effectiveFrom));
-  const inForce = inForceIndex(
-    sorted.map((version) => version.effectiveFrom),
-    at,
-  );
+  const sorted = [...versions].sort((left, right) => compareTimes(left.effectiveFrom, right.effectiveFrom));
+  const inForce = inForceIndex(sorted, at);
   return sorted
     .map((version, index) => ({
       key: `${version.effectiveFrom}|${version.timeZone}`,
@@ -453,7 +456,7 @@ export function timeZoneHistoryOf(versions: readonly TimeZoneVersionRecord[], at
       effectiveFrom: version.effectiveFrom,
       registeredBy: version.registeredBy,
       registeredAt: version.registeredAt,
-      standing: standingOf(index, inForce, version.effectiveFrom, at),
+      standing: version.withdrawal ? 'WITHDRAWN' : standingOf(index, inForce, version.effectiveFrom, at),
     }))
     .reverse();
 }
@@ -476,11 +479,12 @@ export function numberingZoneStateOf(body: DocumentNumberingReadBody): Numbering
   const upcoming = timeZoneHistoryOf(body.numberingTimeZoneVersions, body.at)
     .filter((entry) => entry.standing === 'NOT_YET_EFFECTIVE')
     .pop();
-  return upcoming ? { configured: false, upcoming: { zone: upcoming.timeZone, effectiveFrom: upcoming.effectiveFrom } } : { configured: false };
+  return upcoming
+    ? { configured: false, upcoming: { zone: upcoming.timeZone, effectiveFrom: upcoming.effectiveFrom } }
+    : { configured: false };
 }
 
-export const numberingZoneMissingSentence =
-  '单据编号时区未配置——开立方没有业务时区的单据（如运单、异常案件）暂不带单据号。';
+export const numberingZoneMissingSentence = '单据编号时区未配置——开立方没有业务时区的单据（如运单、异常案件）暂不带单据号。';
 
 // —— 新格式表单 ——
 
@@ -493,7 +497,11 @@ export interface RuleDraft {
 
 export function templateProblem(draft: RuleDraft, current: RuleDraft): string | null {
   if (draft.template.trim() === '') return '格式还是空的：至少要有一段流水号';
-  if (draft.template === current.template && draft.startSequence === current.startSequence && draft.checkAlgorithm === current.checkAlgorithm) {
+  if (
+    draft.template === current.template &&
+    draft.startSequence === current.startSequence &&
+    draft.checkAlgorithm === current.checkAlgorithm
+  ) {
     return '格式、起始流水与校验位都和此刻用的一样，不用再登记';
   }
   return null;
@@ -549,6 +557,9 @@ export function failureWords(answer: Exclude<ApiResult<unknown>, { kind: 'outcom
   if (answer.kind === 'unconfigured') return `${what}：这一口的接入渠道尚未配置，要部署方配置后才能用。`;
   if (isOperatorRefusal(answer)) return operatorRefusalMessage(answer.kind, what);
   if (answer.kind === 'callerProblem') {
+    if (answer.code === 'REVIEW_CHANGED') return '规则、时区或预览已变化。请刷新并重新核对后再提交。';
+    if (answer.code === 'SCHEDULE_CLOSED') return '生效时间已过或计划已撤回，请刷新后查看最新状态。';
+    if (answer.code === 'CHANGE_INVALID') return '变更信息不完整，请核对生效时间和原因。';
     const words = registrationRejectionWords[answer.code];
     if (words) return words;
     return answer.detail ?? `${what}：服务端认为这次请求的写法不对，请刷新页面后重试。`;

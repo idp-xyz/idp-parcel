@@ -160,6 +160,14 @@ func (assigner *Assigner) Assign(ctx context.Context, request IssueRequest) (Ass
 		return Assignment{}, fmt.Errorf("%w: %s", ErrIssuerTimeZoneNotDeclared, request.Type)
 	}
 
+	// 等待正在提交的排期撤回，再取服务端时刻，避免在生效边界使用刚被撤回的版本。
+	if fence, ok := assigner.transactions.(interface {
+		LockForIssue(context.Context, string) error
+	}); ok {
+		if err := fence.LockForIssue(ctx, request.Tenant); err != nil {
+			return Assignment{}, err
+		}
+	}
 	now := assigner.clock.Now()
 	rule, err := effectiveRuleOf(ctx, assigner.catalogue, assigner.book, request.Tenant, request.Type, now)
 	if err != nil {

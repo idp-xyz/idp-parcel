@@ -109,10 +109,10 @@ func TestDocumentNumberingEndpointsAnswerFromTheOperatorChannel(t *testing.T) {
 		{func(h documentNumberingHandlers) http.Handler { return h.read }, http.MethodGet, docnumberhttp.RulesPath, "", reader, writer},
 		{func(h documentNumberingHandlers) http.Handler { return h.preview }, http.MethodPost, docnumberhttp.PreviewsPath,
 			`{"documentType":"SHIPMENT","template":"P{yyyy}{seq:6}","timeZone":"Asia/Shanghai"}`, reader, writer},
-		{func(h documentNumberingHandlers) http.Handler { return h.ruleRegistration }, http.MethodPost, docnumberhttp.RuleRegistrationsPath,
-			`{"documentType":"SHIPMENT","template":"P{yyyy}{seq:6}","effectiveFrom":"2026-12-01T00:00:00+08:00"}`, writer, reader},
 		{func(h documentNumberingHandlers) http.Handler { return h.timeZoneRegistration }, http.MethodPost, docnumberhttp.TimeZoneRegistrationsPath,
 			`{"timeZone":"Asia/Shanghai","effectiveFrom":"2026-01-01T00:00:00+08:00"}`, writer, reader},
+		{func(h documentNumberingHandlers) http.Handler { return h.ruleRegistration }, http.MethodPost, docnumberhttp.RuleRegistrationsPath,
+			`{"documentType":"SHIPMENT","template":"SYN-{yyyy}{seq:6}","effectiveFrom":"2026-12-01T00:00:00+08:00"}`, writer, reader},
 		{func(h documentNumberingHandlers) http.Handler { return h.scrambleSecretGeneration }, http.MethodPost, docnumberhttp.ScrambleSecretGenerationsPath,
 			`{}`, writer, reader},
 	}
@@ -219,11 +219,19 @@ func TestDocumentNumberingRegisterRoundTrip(t *testing.T) {
 		t.Fatal("RETURN_PRE_ADVICE missing from the empty register")
 	}
 
+	// 没有可用于核对重叠的实际时区，即使直接提交旧版报文也不能绕过。
+	early := `{"documentType":"SHIPMENT","template":"P{yyyy}{mm}{seq:8}","effectiveFrom":"2026-12-01T00:00:00+08:00"}`
+	if res := documentNumberingRequest(t, writeHandlers.ruleRegistration, http.MethodPost, docnumberhttp.RuleRegistrationsPath, token, early); res.Code != http.StatusConflict || problemCode(t, res) != "REVIEW_CHANGED" {
+		t.Fatalf("missing zone %d %s", res.Code, res.Body.String())
+	}
 	zoneBody := `{"timeZone":"Asia/Shanghai","effectiveFrom":"2026-01-01T00:00:00+08:00"}`
 	first := documentNumberingRequest(t, writeHandlers.timeZoneRegistration, http.MethodPost, docnumberhttp.TimeZoneRegistrationsPath, token, zoneBody)
 	replay := documentNumberingRequest(t, writeHandlers.timeZoneRegistration, http.MethodPost, docnumberhttp.TimeZoneRegistrationsPath, token, zoneBody)
 	if first.Code != http.StatusCreated || replay.Code != http.StatusOK || documentNumberingBody(t, replay)["outcome"] != "VERSION_EXISTING" {
 		t.Fatalf("time zone: %d %d %s", first.Code, replay.Code, replay.Body.String())
+	}
+	if res := documentNumberingRequest(t, writeHandlers.ruleRegistration, http.MethodPost, docnumberhttp.RuleRegistrationsPath, token, early); res.Code != http.StatusConflict || problemCode(t, res) != "REVIEW_CHANGED" {
+		t.Fatalf("unconfirmed overlap %d %s", res.Code, res.Body.String())
 	}
 	version, _ := documentNumberingBody(t, first)["version"].(map[string]any)
 	if version["registeredBy"] != "OPERATOR/https://id.syn.example/dex#SYN-OPERATOR-01" {

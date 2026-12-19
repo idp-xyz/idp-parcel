@@ -1,3 +1,4 @@
+import { useBoundTenant } from '../use-operator-binding';
 import { useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import {
@@ -54,6 +55,9 @@ export function ScrambleSecretDialog({
 }) {
   const state = scrambleSecretStateOf(body);
   const names = useOperatorNames();
+  const company = useBoundTenant();
+  const [confirming, confirm] = useState(false);
+  const [checked, check] = useState(false);
   const [pending, setPending] = useState(false);
   const [answer, setAnswer] = useState<RegistrationAnswerView | null>(null);
 
@@ -62,18 +66,25 @@ export function ScrambleSecretDialog({
     const next = scrambleSecretGenerationAnswerOf(await generateScrambleSecret());
     setPending(false);
     setAnswer(next);
+    confirm(false);
+    check(false);
     if (next.landed) onGenerated();
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(open) => {
+        if (!pending) onOpenChange(open);
+      }}
+    >
       <DialogContent size="lg" className="max-h-[85vh] overflow-y-auto">
         <DialogHeader className="items-start">
           <div>
-            <DialogTitle>加扰密钥</DialogTitle>
+            <DialogTitle>高级设置 · 加扰密钥</DialogTitle>
             <DialogDescription className="mt-1">{scrambleSecretPurposeSentence}</DialogDescription>
           </div>
-          <Button type="button" variant="ghost" size="icon" aria-label="关闭" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" size="icon" aria-label="关闭" disabled={pending} onClick={() => onOpenChange(false)}>
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </DialogHeader>
@@ -107,9 +118,43 @@ export function ScrambleSecretDialog({
           </Section>
           {state.known && !state.configured ? (
             mayWrite ? (
-              <Button type="button" size="sm" className={primaryActionClass} disabled={pending} onClick={() => void generate()}>
-                {pending ? '生成中…' : '生成加扰密钥'}
-              </Button>
+              confirming ? (
+                <section className="space-y-3 rounded border border-idpxyz-border p-3">
+                  <h3 className="font-semibold">确认生成加扰密钥</h3>
+                  <p>
+                    公司　<strong>{company}</strong>
+                  </p>
+                  <p>每家公司只能生成一次。生成后不能更换或删除，现有规则不会自动切换为加扰流水。</p>
+                  <label className="block">
+                    <input type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} /> 我已核对公司，了解此操作不可撤销
+                  </label>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={pending}
+                      onClick={() => {
+                        confirm(false);
+                        check(false);
+                      }}
+                    >
+                      取消
+                    </Button>
+                    <Button
+                      size="sm"
+                      className={primaryActionClass}
+                      disabled={pending || !checked || !company}
+                      onClick={() => void generate()}
+                    >
+                      {pending ? '生成中…' : '确认生成'}
+                    </Button>
+                  </div>
+                </section>
+              ) : (
+                <Button size="sm" variant="outline" disabled={!company || pending || !!answer?.landed} onClick={() => confirm(true)}>
+                  生成加扰密钥
+                </Button>
+              )
             ) : (
               <p className="text-idpxyz-breadcrumb">生成加扰密钥要登记册配置写授予，需要时请联系管理员。</p>
             )
@@ -122,7 +167,7 @@ export function ScrambleSecretDialog({
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => onOpenChange(false)}>
             关闭
           </Button>
         </DialogFooter>

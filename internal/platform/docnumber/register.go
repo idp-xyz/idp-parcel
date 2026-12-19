@@ -11,9 +11,11 @@ import (
 // RuleVersion 是规则册上一类单据的一版租户规则（ADR-0355 决定五、六）：模板、起始流水、校验位算法与生效时刻，外加
 // 谁在什么时刻登的。只增不改：换规则是新的一版，已开立的单据号不随之改。
 type RuleVersion struct {
-	Tenant   string
-	Type     TypeCode
-	Template string
+	Reason     string
+	Withdrawal *Withdrawal
+	Tenant     string
+	Type       TypeCode
+	Template   string
 	// StartSequence 是每个周期流水数起的那个数。这一版生效时本周期的流水不到它就跳到它，已经超过就接着数
 	// （SeriesLedger.AdvanceSeries）；没给读成 1。
 	StartSequence int64
@@ -34,6 +36,8 @@ func (version RuleVersion) sameRule(other RuleVersion) bool {
 // TimeZoneVersion 是租户单据编号时区的一版（ADR-0355 决定七）：IANA 时区名与生效时刻。它是租户取值，产品不给
 // 默认；没有任何一版生效时，开立方没有业务时区的单据开立不带号。
 type TimeZoneVersion struct {
+	Reason        string
+	Withdrawal    *Withdrawal
 	Tenant        string
 	TimeZone      string
 	EffectiveFrom time.Time
@@ -99,6 +103,9 @@ type TimeZoneRegistration struct {
 
 // RegisterRuleCommand 登记一版规则。RegisteredBy 是登记人（在线口取操作者主体，受控登记口写明那一道运维边界）。
 type RegisterRuleCommand struct {
+	// Online 表明调用来自管理端，兼容旧报文时也须重新检查重叠风险。
+	Online   bool
+	Change   Change
 	Tenant   string
 	Type     TypeCode
 	Template string
@@ -112,6 +119,7 @@ type RegisterRuleCommand struct {
 
 // RegisterTimeZoneCommand 登记一版单据编号时区。
 type RegisterTimeZoneCommand struct {
+	Change        Change
 	Tenant        string
 	TimeZone      string
 	EffectiveFrom time.Time
@@ -173,6 +181,7 @@ func (registrar *Registrar) RegisterRule(ctx context.Context, command RegisterRu
 	}
 
 	version := RuleVersion{
+		Reason:         command.Change.Reason,
 		Tenant:         command.Tenant,
 		Type:           command.Type,
 		Template:       command.Template,
@@ -189,6 +198,8 @@ func (registrar *Registrar) RegisterRule(ctx context.Context, command RegisterRu
 	switch {
 	case appended:
 		return RuleRegistration{Outcome: VersionRegistered, Version: stored}, nil
+	case stored.Withdrawal != nil:
+		return RuleRegistration{}, ErrScheduleClosed
 	case stored.sameRule(version):
 		return RuleRegistration{Outcome: VersionExisting, Version: stored}, nil
 	default:
@@ -206,6 +217,7 @@ func (registrar *Registrar) RegisterTimeZone(ctx context.Context, command Regist
 	}
 
 	version := TimeZoneVersion{
+		Reason:        command.Change.Reason,
 		Tenant:        command.Tenant,
 		TimeZone:      command.TimeZone,
 		EffectiveFrom: storedInstant(command.EffectiveFrom),
@@ -219,6 +231,8 @@ func (registrar *Registrar) RegisterTimeZone(ctx context.Context, command Regist
 	switch {
 	case appended:
 		return TimeZoneRegistration{Outcome: VersionRegistered, Version: stored}, nil
+	case stored.Withdrawal != nil:
+		return TimeZoneRegistration{}, ErrScheduleClosed
 	case stored.TimeZone == version.TimeZone:
 		return TimeZoneRegistration{Outcome: VersionExisting, Version: stored}, nil
 	default:

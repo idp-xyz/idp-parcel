@@ -59,7 +59,13 @@ func (store *Store) RequireTransaction(ctx context.Context) error {
 	return nil
 }
 
-const ruleColumns = `tenant_id, type_code, template, start_sequence, check_algorithm, effective_from, registered_by, registered_at`
+const ruleQuery = `SELECT ` + ruleColumns + `,
+       (SELECT jsonb_build_object('At',w.withdrawn_at,'By',w.withdrawn_by,'Reason',w.reason)
+        FROM document_numbering.schedule_withdrawal w
+        WHERE w.tenant_id=v.tenant_id AND w.type_code=v.type_code AND w.effective_from=v.effective_from)
+ FROM document_numbering.rule_version v`
+
+const ruleColumns = `tenant_id, type_code, template, start_sequence, check_algorithm, effective_from, registered_by, registered_at, reason`
 
 // AppendRuleVersion 追加一版；同（租户，类型，生效时刻）已在册时不落，交回在册那一版。并发两笔同键追加时，后到者的
 // INSERT 等前者提交后走 DO NOTHING，随后的 SELECT 在读已提交下看得见前者那一行。
@@ -70,19 +76,18 @@ func (store *Store) AppendRuleVersion(ctx context.Context, version docnumber.Rul
 	}
 	stored, err := scanRule(executor.QueryRow(ctx, `
 		INSERT INTO document_numbering.rule_version (`+ruleColumns+`)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (tenant_id, type_code, effective_from) DO NOTHING
-		RETURNING `+ruleColumns,
+		RETURNING `+ruleColumns+`, NULL::jsonb`,
 		version.Tenant, string(version.Type), version.Template, version.StartSequence, string(version.CheckAlgorithm),
-		version.EffectiveFrom, version.RegisteredBy, version.RegisteredAt))
+		version.EffectiveFrom, version.RegisteredBy, version.RegisteredAt, version.Reason))
 	if err == nil {
 		return stored, true, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return docnumber.RuleVersion{}, false, fmt.Errorf("append rule version: %w", err)
 	}
-	existing, err := scanRule(executor.QueryRow(ctx, `
-		SELECT `+ruleColumns+` FROM document_numbering.rule_version
+	existing, err := scanRule(executor.QueryRow(ctx, ruleQuery+`
 		WHERE tenant_id = $1 AND type_code = $2 AND effective_from = $3`,
 		version.Tenant, string(version.Type), version.EffectiveFrom))
 	if err != nil {
@@ -96,9 +101,9 @@ func (store *Store) EffectiveRuleVersion(ctx context.Context, tenant string, cod
 	if err != nil {
 		return docnumber.RuleVersion{}, false, fmt.Errorf("read effective rule version: %w", err)
 	}
-	version, err := scanRule(querier.QueryRow(ctx, `
-		SELECT `+ruleColumns+` FROM document_numbering.rule_version
+	version, err := scanRule(querier.QueryRow(ctx, ruleQuery+`
 		WHERE tenant_id = $1 AND type_code = $2 AND effective_from <= $3
+          AND NOT EXISTS (SELECT 1 FROM document_numbering.schedule_withdrawal w WHERE w.tenant_id=v.tenant_id AND w.type_code=v.type_code AND w.effective_from=v.effective_from)
 		ORDER BY effective_from DESC
 		LIMIT 1`,
 		tenant, string(code), at))
@@ -116,8 +121,7 @@ func (store *Store) RuleVersions(ctx context.Context, tenant string) ([]docnumbe
 	if err != nil {
 		return nil, fmt.Errorf("read rule versions: %w", err)
 	}
-	rows, err := querier.Query(ctx, `
-		SELECT `+ruleColumns+` FROM document_numbering.rule_version
+	rows, err := querier.Query(ctx, ruleQuery+`
 		WHERE tenant_id = $1
 		ORDER BY type_code, effective_from`, tenant)
 	if err != nil {
@@ -216,7 +220,13 @@ func (store *Store) RecentSeriesUsage(ctx context.Context, tenant string, perTyp
 	return usage, nil
 }
 
-const timeZoneColumns = `tenant_id, time_zone, effective_from, registered_by, registered_at`
+const timeZoneQuery = `SELECT ` + timeZoneColumns + `,
+       (SELECT jsonb_build_object('At',w.withdrawn_at,'By',w.withdrawn_by,'Reason',w.reason)
+        FROM document_numbering.schedule_withdrawal w
+        WHERE w.tenant_id=v.tenant_id AND w.type_code='' AND w.effective_from=v.effective_from)
+ FROM document_numbering.numbering_time_zone_version v`
+
+const timeZoneColumns = `tenant_id, time_zone, effective_from, registered_by, registered_at, reason`
 
 // AppendTimeZoneVersion 追加一版单据编号时区，同键语义同 AppendRuleVersion。
 func (store *Store) AppendTimeZoneVersion(ctx context.Context, version docnumber.TimeZoneVersion) (docnumber.TimeZoneVersion, bool, error) {
@@ -226,18 +236,17 @@ func (store *Store) AppendTimeZoneVersion(ctx context.Context, version docnumber
 	}
 	stored, err := scanTimeZone(executor.QueryRow(ctx, `
 		INSERT INTO document_numbering.numbering_time_zone_version (`+timeZoneColumns+`)
-		VALUES ($1, $2, $3, $4, $5)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (tenant_id, effective_from) DO NOTHING
-		RETURNING `+timeZoneColumns,
-		version.Tenant, version.TimeZone, version.EffectiveFrom, version.RegisteredBy, version.RegisteredAt))
+		RETURNING `+timeZoneColumns+`, NULL::jsonb`,
+		version.Tenant, version.TimeZone, version.EffectiveFrom, version.RegisteredBy, version.RegisteredAt, version.Reason))
 	if err == nil {
 		return stored, true, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return docnumber.TimeZoneVersion{}, false, fmt.Errorf("append numbering time zone version: %w", err)
 	}
-	existing, err := scanTimeZone(executor.QueryRow(ctx, `
-		SELECT `+timeZoneColumns+` FROM document_numbering.numbering_time_zone_version
+	existing, err := scanTimeZone(executor.QueryRow(ctx, timeZoneQuery+`
 		WHERE tenant_id = $1 AND effective_from = $2`,
 		version.Tenant, version.EffectiveFrom))
 	if err != nil {
@@ -251,9 +260,9 @@ func (store *Store) EffectiveTimeZoneVersion(ctx context.Context, tenant string,
 	if err != nil {
 		return docnumber.TimeZoneVersion{}, false, fmt.Errorf("read effective numbering time zone: %w", err)
 	}
-	version, err := scanTimeZone(querier.QueryRow(ctx, `
-		SELECT `+timeZoneColumns+` FROM document_numbering.numbering_time_zone_version
+	version, err := scanTimeZone(querier.QueryRow(ctx, timeZoneQuery+`
 		WHERE tenant_id = $1 AND effective_from <= $2
+          AND NOT EXISTS (SELECT 1 FROM document_numbering.schedule_withdrawal w WHERE w.tenant_id=v.tenant_id AND w.type_code='' AND w.effective_from=v.effective_from)
 		ORDER BY effective_from DESC
 		LIMIT 1`,
 		tenant, at))
@@ -271,8 +280,7 @@ func (store *Store) TimeZoneVersions(ctx context.Context, tenant string) ([]docn
 	if err != nil {
 		return nil, fmt.Errorf("read numbering time zone versions: %w", err)
 	}
-	rows, err := querier.Query(ctx, `
-		SELECT `+timeZoneColumns+` FROM document_numbering.numbering_time_zone_version
+	rows, err := querier.Query(ctx, timeZoneQuery+`
 		WHERE tenant_id = $1
 		ORDER BY effective_from`, tenant)
 	if err != nil {
@@ -367,7 +375,7 @@ func scanRule(row pgx.Row) (docnumber.RuleVersion, error) {
 	var version docnumber.RuleVersion
 	var code, check string
 	if err := row.Scan(&version.Tenant, &code, &version.Template, &version.StartSequence, &check,
-		&version.EffectiveFrom, &version.RegisteredBy, &version.RegisteredAt); err != nil {
+		&version.EffectiveFrom, &version.RegisteredBy, &version.RegisteredAt, &version.Reason, &version.Withdrawal); err != nil {
 		return docnumber.RuleVersion{}, err
 	}
 	version.Type, version.CheckAlgorithm = docnumber.TypeCode(code), docnumber.CheckAlgorithm(check)
@@ -377,7 +385,7 @@ func scanRule(row pgx.Row) (docnumber.RuleVersion, error) {
 
 func scanTimeZone(row pgx.Row) (docnumber.TimeZoneVersion, error) {
 	var version docnumber.TimeZoneVersion
-	if err := row.Scan(&version.Tenant, &version.TimeZone, &version.EffectiveFrom, &version.RegisteredBy, &version.RegisteredAt); err != nil {
+	if err := row.Scan(&version.Tenant, &version.TimeZone, &version.EffectiveFrom, &version.RegisteredBy, &version.RegisteredAt, &version.Reason, &version.Withdrawal); err != nil {
 		return docnumber.TimeZoneVersion{}, err
 	}
 	version.EffectiveFrom, version.RegisteredAt = version.EffectiveFrom.UTC(), version.RegisteredAt.UTC()

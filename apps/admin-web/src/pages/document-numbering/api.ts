@@ -39,7 +39,20 @@ export interface SeriesUsageRecord {
   lastIssuedAt: string;
 }
 
-export interface RuleVersionRecord {
+export interface Change {
+  revision: string;
+  reason: string;
+  immediate?: boolean;
+  review?: string;
+  confirmOverlap?: boolean;
+  withdraw?: boolean;
+}
+interface History {
+  reason?: string;
+  withdrawal?: { at: string; by: string; reason: string };
+}
+
+export interface RuleVersionRecord extends History {
   /** 只在登记口的答复里有；读口的历次版本挂在类型下面，不重复带。 */
   documentType?: string;
   template: string;
@@ -53,7 +66,7 @@ export interface RuleVersionRecord {
   registeredAt: string;
 }
 
-export interface TimeZoneVersionRecord {
+export interface TimeZoneVersionRecord extends History {
   /** IANA 时区名，租户取值。 */
   timeZone: string;
   effectiveFrom: string;
@@ -112,6 +125,7 @@ export interface ScrambleSecretRecord {
 
 export interface DocumentNumberingReadBody {
   outcome: 'DOCUMENT_NUMBERING_READ';
+  revision?: string;
   /** 服务端答这一问的时刻：「此刻生效」都按它判。 */
   at: string;
   numberingTimeZone: NumberingTimeZoneRecord;
@@ -139,6 +153,7 @@ export interface PreviewPayload {
 }
 
 export interface PreviewOverlapRecord {
+  example?: string;
   source: RuleSource;
   template: string;
   /** 产品默认没有生效时刻。 */
@@ -149,6 +164,7 @@ export interface PreviewOverlapRecord {
 export type PreviewBody =
   | {
       outcome: 'PREVIEW_RENDERED';
+      review?: string;
       sample: string;
       timeZone: string;
       at: string;
@@ -170,7 +186,8 @@ export interface RuleRegistrationPayload {
   template: string;
   startSequence: number;
   checkAlgorithm: CheckAlgorithm;
-  effectiveFrom: string;
+  effectiveFrom?: string;
+  change: Change;
 }
 
 export type RegistrationOutcome = 'VERSION_REGISTERED' | 'VERSION_EXISTING' | 'EFFECTIVE_FROM_TAKEN';
@@ -186,7 +203,8 @@ export function registerRuleVersion(payload: RuleRegistrationPayload): Promise<A
 
 export interface TimeZoneRegistrationPayload {
   timeZone: string;
-  effectiveFrom: string;
+  effectiveFrom?: string;
+  change: Change;
 }
 
 export interface TimeZoneRegistrationBody {
@@ -207,4 +225,22 @@ export interface ScrambleSecretGenerationBody {
 /** 给本公司生成加扰密钥。载荷是空对象：密钥由服务端出，没有可填的格。挂登记册配置写。 */
 export function generateScrambleSecret(): Promise<ApiResult<ScrambleSecretGenerationBody>> {
   return postMasterData<ScrambleSecretGenerationBody>('/document-numbering/scramble-secret-generations', {});
+}
+
+export interface UsagePage {
+  outcome: 'SERIES_USAGE';
+  usage: SeriesUsageRecord[];
+  more: boolean;
+}
+export function readSeries(code: string, period: string, series: string, offset: number) {
+  const params = new URLSearchParams({ usageType: code, period, series, offset: String(offset) });
+  return exchangeMasterData<UsagePage>('/document-numbering/rules?' + params);
+}
+export function withdrawVersion(code: string | undefined, effectiveFrom: string, change: Change) {
+  const path = code ? '/document-numbering/rule-registrations' : '/document-numbering/time-zone-registrations';
+  return postMasterData<{ outcome: 'VERSION_WITHDRAWN' }>(path, {
+    documentType: code,
+    effectiveFrom,
+    change: { ...change, withdraw: true },
+  });
 }

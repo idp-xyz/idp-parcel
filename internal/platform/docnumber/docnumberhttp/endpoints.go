@@ -165,8 +165,9 @@ type ScrambleSecretGenerator interface {
 
 // RuleRegistrationPayload 是规则版本登记的线格式。受控登记口把它原样嵌进自己的输入、另加租户。
 type RuleRegistrationPayload struct {
-	DocumentType string `json:"documentType"`
-	Template     string `json:"template"`
+	Change       changePayload `json:"change,omitempty"`
+	DocumentType string        `json:"documentType"`
+	Template     string        `json:"template"`
 	// StartSequence 与 CheckAlgorithm 可不给：不给是从 1 数起、不带校验位，与产品默认同。
 	StartSequence  int64     `json:"startSequence"`
 	CheckAlgorithm string    `json:"checkAlgorithm"`
@@ -175,14 +176,14 @@ type RuleRegistrationPayload struct {
 
 // Command 把载荷连同租户与登记人译成命令。生效时刻缺席不是零，是没说——规则版本没有默认生效时刻。
 func (payload RuleRegistrationPayload) Command(tenant, registeredBy string) (docnumber.RegisterRuleCommand, error) {
-	if payload.EffectiveFrom.IsZero() {
+	if payload.EffectiveFrom.IsZero() != payload.Change.Immediate {
 		return docnumber.RegisterRuleCommand{}, fmt.Errorf("%w: effectiveFrom is required; it has no default", errMalformed)
 	}
 	if strings.ContainsRune(payload.DocumentType+payload.Template+payload.CheckAlgorithm, 0) {
 		return docnumber.RegisterRuleCommand{}, fmt.Errorf("%w: payload carries NUL", errMalformed)
 	}
 	return docnumber.RegisterRuleCommand{
-		Tenant:         tenant,
+		Change: docnumber.Change(payload.Change), Tenant: tenant,
 		Type:           docnumber.TypeCode(payload.DocumentType),
 		Template:       payload.Template,
 		StartSequence:  payload.StartSequence,
@@ -194,26 +195,27 @@ func (payload RuleRegistrationPayload) Command(tenant, registeredBy string) (doc
 
 // TimeZoneRegistrationPayload 是单据编号时区登记的线格式。时区是租户取值，缺了就拒，不替它补 UTC。
 type TimeZoneRegistrationPayload struct {
-	TimeZone      string    `json:"timeZone"`
-	EffectiveFrom time.Time `json:"effectiveFrom"`
+	Change        changePayload `json:"change,omitempty"`
+	TimeZone      string        `json:"timeZone"`
+	EffectiveFrom time.Time     `json:"effectiveFrom"`
 }
 
 func (payload TimeZoneRegistrationPayload) Command(tenant, registeredBy string) (docnumber.RegisterTimeZoneCommand, error) {
-	if payload.EffectiveFrom.IsZero() {
+	if payload.EffectiveFrom.IsZero() != payload.Change.Immediate {
 		return docnumber.RegisterTimeZoneCommand{}, fmt.Errorf("%w: effectiveFrom is required; it has no default", errMalformed)
 	}
 	if strings.ContainsRune(payload.TimeZone, 0) {
 		return docnumber.RegisterTimeZoneCommand{}, fmt.Errorf("%w: payload carries NUL", errMalformed)
 	}
 	return docnumber.RegisterTimeZoneCommand{
-		Tenant:        tenant,
+		Change: docnumber.Change(payload.Change), Tenant: tenant,
 		TimeZone:      payload.TimeZone,
 		EffectiveFrom: payload.EffectiveFrom,
 		RegisteredBy:  registeredBy,
 	}, nil
 }
 
-// previewPayload 是预览口的线格式。timeZone 与 at 可不给：不给时区取租户的单据编号时区，不给时刻取此刻。
+// 未指定时区时取样例时刻生效的公司时区。显式指定时区只模拟，不返回提交核对值。
 type previewPayload struct {
 	DocumentType   string     `json:"documentType"`
 	Template       string     `json:"template"`
@@ -239,6 +241,10 @@ func NewReadEndpoint(authenticator OperationsReadAuthenticator, reader RegisterR
 		}
 		tenant, ok := authenticateRead(response, request, authenticator)
 		if !ok {
+			return
+		}
+		if request.URL.Query().Has("usageType") {
+			writeUsage(response, request, reader, tenant)
 			return
 		}
 		view, err := reader.Read(request.Context(), tenant)
@@ -317,6 +323,7 @@ func NewRuleRegistrationEndpoint(authenticator RegistryWriteAuthenticator, regis
 			writeProblem(response, http.StatusBadRequest, codeMalformedRequest)
 			return
 		}
+		command.Online = true
 		result, err := registrar.RegisterRule(request.Context(), command)
 		if !writeRegistrationFailure(response, err) {
 			return
@@ -490,6 +497,17 @@ func writeRegistrationFailure(response http.ResponseWriter, err error) bool {
 	if err == nil {
 		return true
 	}
+	switch {
+	case errors.Is(err, docnumber.ErrReviewChanged):
+		writeProblem(response, http.StatusConflict, "REVIEW_CHANGED")
+		return false
+	case errors.Is(err, docnumber.ErrScheduleClosed):
+		writeProblem(response, http.StatusConflict, "SCHEDULE_CLOSED")
+		return false
+	case errors.Is(err, docnumber.ErrChangeInvalid):
+		writeProblem(response, http.StatusBadRequest, "CHANGE_INVALID")
+		return false
+	}
 	if errors.Is(err, docnumber.ErrRegistrationRejected) {
 		if code, known := reasonCode(err); known {
 			writeProblem(response, http.StatusBadRequest, code)
@@ -503,6 +521,9 @@ func writeRegistrationFailure(response http.ResponseWriter, err error) bool {
 func writeRegistration(response http.ResponseWriter, outcome docnumber.RegistrationOutcome, version any) {
 	status := http.StatusOK
 	switch outcome {
+	case docnumber.VersionWithdrawn:
+		writeJSON(response, status, map[string]string{"outcome": string(outcome)})
+		return
 	case docnumber.VersionRegistered:
 		status = http.StatusCreated
 	case docnumber.VersionExisting, docnumber.EffectiveFromTaken:
@@ -520,18 +541,20 @@ type registrationResponse struct {
 }
 
 type ruleVersionDetails struct {
-	DocumentType   string    `json:"documentType"`
-	Template       string    `json:"template"`
-	StartSequence  int64     `json:"startSequence"`
-	CheckAlgorithm string    `json:"checkAlgorithm"`
-	EffectiveFrom  time.Time `json:"effectiveFrom"`
-	RegisteredBy   string    `json:"registeredBy"`
-	RegisteredAt   time.Time `json:"registeredAt"`
+	Reason         string             `json:"reason,omitempty"`
+	Withdrawal     *withdrawalDetails `json:"withdrawal,omitempty"`
+	DocumentType   string             `json:"documentType"`
+	Template       string             `json:"template"`
+	StartSequence  int64              `json:"startSequence"`
+	CheckAlgorithm string             `json:"checkAlgorithm"`
+	EffectiveFrom  time.Time          `json:"effectiveFrom"`
+	RegisteredBy   string             `json:"registeredBy"`
+	RegisteredAt   time.Time          `json:"registeredAt"`
 }
 
 func ruleVersionBody(version docnumber.RuleVersion) ruleVersionDetails {
 	return ruleVersionDetails{
-		DocumentType:   string(version.Type),
+		Reason: version.Reason, Withdrawal: withdrawalBody(version.Withdrawal), DocumentType: string(version.Type),
 		Template:       version.Template,
 		StartSequence:  max(version.StartSequence, docnumber.MinStartSequence),
 		CheckAlgorithm: checkAlgorithmCode(version.CheckAlgorithm),
@@ -550,15 +573,17 @@ func checkAlgorithmCode(algorithm docnumber.CheckAlgorithm) string {
 }
 
 type timeZoneVersionDetails struct {
-	TimeZone      string    `json:"timeZone"`
-	EffectiveFrom time.Time `json:"effectiveFrom"`
-	RegisteredBy  string    `json:"registeredBy"`
-	RegisteredAt  time.Time `json:"registeredAt"`
+	Reason        string             `json:"reason,omitempty"`
+	Withdrawal    *withdrawalDetails `json:"withdrawal,omitempty"`
+	TimeZone      string             `json:"timeZone"`
+	EffectiveFrom time.Time          `json:"effectiveFrom"`
+	RegisteredBy  string             `json:"registeredBy"`
+	RegisteredAt  time.Time          `json:"registeredAt"`
 }
 
 func timeZoneVersionBody(version docnumber.TimeZoneVersion) timeZoneVersionDetails {
 	return timeZoneVersionDetails{
-		TimeZone:      version.TimeZone,
+		Reason: version.Reason, Withdrawal: withdrawalBody(version.Withdrawal), TimeZone: version.TimeZone,
 		EffectiveFrom: version.EffectiveFrom,
 		RegisteredBy:  version.RegisteredBy,
 		RegisteredAt:  version.RegisteredAt,
@@ -566,6 +591,7 @@ func timeZoneVersionBody(version docnumber.TimeZoneVersion) timeZoneVersionDetai
 }
 
 type readResponse struct {
+	Revision                  string                   `json:"revision,omitempty"`
 	Outcome                   string                   `json:"outcome"`
 	At                        time.Time                `json:"at"`
 	NumberingTimeZone         numberingTimeZoneStatus  `json:"numberingTimeZone"`
@@ -627,7 +653,7 @@ type dateTimeZoneDetails struct {
 }
 
 func readBody(view docnumber.RegisterView) readResponse {
-	body := readResponse{
+	body := readResponse{Revision: view.Revision,
 		Outcome:                   outcomeRead,
 		At:                        view.At,
 		NumberingTimeZone:         numberingTimeZoneStatus{Status: statusNotConfigured},
@@ -672,14 +698,7 @@ func readBody(view docnumber.RegisterView) readResponse {
 			details.CurrentPeriod = &period
 		}
 		for _, row := range typeView.Usage {
-			usage := seriesUsageDetails{
-				Period: row.Period, Series: []seriesValueDetails{},
-				LastSequence: row.LastSequence, LastNumber: row.LastNumber, LastIssuedAt: row.LastIssuedAt,
-			}
-			for _, value := range docnumber.SeriesValues(row.Series) {
-				usage.Series = append(usage.Series, seriesValueDetails{Token: string(value.Token), Value: value.Value})
-			}
-			details.Usage = append(details.Usage, usage)
+			details.Usage = append(details.Usage, usageBody(row))
 		}
 		if typeView.EffectiveVersion != nil {
 			effectiveFrom := typeView.EffectiveVersion.EffectiveFrom
@@ -694,6 +713,7 @@ func readBody(view docnumber.RegisterView) readResponse {
 }
 
 type previewResponse struct {
+	Review      string           `json:"review,omitempty"`
 	Outcome     string           `json:"outcome"`
 	Reason      string           `json:"reason,omitempty"`
 	Sample      string           `json:"sample,omitempty"`
@@ -705,13 +725,14 @@ type previewResponse struct {
 }
 
 type overlapDetails struct {
+	Example       string     `json:"example,omitempty"`
 	Source        string     `json:"source"`
 	Template      string     `json:"template"`
 	EffectiveFrom *time.Time `json:"effectiveFrom,omitempty"`
 }
 
 func previewBody(preview docnumber.Preview) (previewResponse, error) {
-	body := previewResponse{Outcome: string(preview.Outcome), ResetPeriod: string(preview.ResetPeriod)}
+	body := previewResponse{Review: preview.Review, Outcome: string(preview.Outcome), ResetPeriod: string(preview.ResetPeriod)}
 	switch preview.Outcome {
 	case docnumber.PreviewRejected:
 		code, known := reasonCode(preview.Rejection)
@@ -729,7 +750,7 @@ func previewBody(preview docnumber.Preview) (previewResponse, error) {
 		}
 		body.Overlaps = []overlapDetails{}
 		for _, overlap := range preview.Overlaps {
-			details := overlapDetails{Source: string(overlap.Source), Template: overlap.Template}
+			details := overlapDetails{Example: overlap.Example, Source: string(overlap.Source), Template: overlap.Template}
 			if !overlap.EffectiveFrom.IsZero() {
 				effectiveFrom := overlap.EffectiveFrom
 				details.EffectiveFrom = &effectiveFrom

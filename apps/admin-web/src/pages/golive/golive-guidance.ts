@@ -44,7 +44,7 @@ export const checkGuidance: Readonly<Record<string, CheckGuidance>> = {
   },
   '运单号可以生成（已登记单据编号时区）': {
     why: '运单号按该时区的日期生成；未登记时，已受理的运单取不到运单号。',
-    how: '单据编号 › 登记单据编号时区',
+    how: '单据编号 › 设置编号时区，确认公司的业务日切时间后选择立即或定时生效',
   },
 
   // —— 公司主体

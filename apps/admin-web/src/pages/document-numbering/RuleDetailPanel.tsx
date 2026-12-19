@@ -1,226 +1,292 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { checkAlgorithmWords } from '../../vocabulary/document-numbering';
-import { AlertTriangle, PenLine, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
+import { X } from 'lucide-react';
 import { primaryActionClass } from '../../components/primary-action';
-import { StatusPill } from '../../components/StatusPill';
-import { statusToneBanner, statusToneText } from '../../components/status-tone';
-import { TechnicalDetails } from '../../components/TechnicalDetails';
+import { checkAlgorithmShortWords } from '../../vocabulary/document-numbering';
 import { formatInstant } from '../moment';
 import { useOperatorNames } from '../operator-access/use-operator-names';
-import { NewFormatForm } from './NewFormatForm';
-import { registrantWords, ruleHistoryOf, type RuleRow } from './rows';
+import { CopyCode } from '../reference-data/ReferenceStatus';
+import { readSeries, type UsagePage, type ApiResult, type RuleVersionRecord } from './api';
+import { checkAlgorithmOf, registrantWords, ruleHistoryOf, usageViewOf, type RuleRow, type RuleDraft } from './rows';
 import { TemplateParts } from './TemplateParts';
+import { field, link } from './ChangeFields';
+import { pendingVersions, sequenceWarning, widthOf } from './planning';
+import { versionLabel } from './TimeZoneDialog';
 
-// 右栏：一类单据此刻怎么出号、各号段用到了哪儿、历次规则版本与生效时刻；类型代码与模板原文进技术详情
-// （票 document-numbering/03）。
-// 「改用新的编号格式」按登记册配置写授予收起（ADR-0315）：只在明确知道没有授予时不摆。
-
-const SOURCE_SCOPE = 'document-numbering-source';
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+function Usage({ row, at }: { row: RuleRow; at: string }) {
+  const [period, filterPeriod] = useState('');
+  const [series, filterSeries] = useState('');
+  const [offset, page] = useState(0);
+  const [attempt, retry] = useState(0);
+  const key = JSON.stringify([row.code, at, period, series, offset, attempt]);
+  const [data, set] = useState<{ key: string; answer: ApiResult<UsagePage> }>();
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const answer = await readSeries(row.code, period.trim().replace(/-/g, ''), series.trim(), offset);
+      if (!cancelled) set({ key, answer });
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [key]);
+  const answer = data?.key === key ? data.answer : null;
+  const body = answer?.kind === 'outcome' && answer.body.outcome === 'SERIES_USAGE' ? answer.body : null;
+  const entries = body ? usageViewOf({ ...row.record, usage: body.usage }).rows : [];
   return (
-    <div className="min-w-0 rounded-md border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2">
-      <dt className="type-body text-idpxyz-breadcrumb">{label}</dt>
-      <dd className="mt-0.5 break-words type-body font-semibold leading-snug text-idpxyz-textBright">{children}</dd>
-    </div>
+    <section className="space-y-3">
+      <div className="grid grid-cols-2 gap-2">
+        <label>
+          周期
+          <input
+            className={field}
+            placeholder="例如 2026-12 或 20261203"
+            value={period}
+            onChange={(e) => {
+              filterPeriod(e.target.value);
+              page(0);
+            }}
+          />
+        </label>
+        <label>
+          开立方或号段
+          <input
+            className={field}
+            placeholder="客户、网点或仓库代码"
+            value={series}
+            onChange={(e) => {
+              filterSeries(e.target.value);
+              page(0);
+            }}
+          />
+        </label>
+      </div>
+      <p className="text-idpxyz-breadcrumb">
+        按最近使用时间排列，流水含已跳过的空号。预计值不预留号码。
+        {row.record.dateTimeZone.source === 'ISSUER_BUSINESS_TIME_ZONE'
+          ? '开立方的周期取决于自身时区，请按对应周期查询。'
+          : '本期按公司编号时区判断。'}
+      </p>
+      {!answer ? (
+        <p role="status">正在查询…</p>
+      ) : !body ? (
+        <p role="alert">
+          用量读取失败。
+          <button className={link} onClick={() => retry((n) => n + 1)}>
+            重试
+          </button>
+        </p>
+      ) : entries.length === 0 ? (
+        <p>未找到符合条件的流水记录。</p>
+      ) : (
+        entries.map((item) => {
+          const known = item.current && row.record.dateTimeZone.source !== 'ISSUER_BUSINESS_TIME_ZONE';
+          const warning = sequenceWarning(row.template, item.nextSequence ?? item.lastSequence);
+          return (
+            <div key={item.key} className="space-y-1.5 border-b border-idpxyz-border pb-3">
+              <div className="flex flex-wrap justify-between gap-1">
+                <strong>
+                  {item.periodWords} {known ? '· 本期' : ''}
+                </strong>
+                <span className="break-all">{item.seriesWords || '不分号段'}</span>
+              </div>
+              <p className="break-all">最近实际编号　{item.lastNumber ? <CopyCode code={item.lastNumber} label="编号" /> : '未记录'}</p>
+              <p className="tabular-nums">
+                已用至 {item.lastSequence}　{known && '预计下一个流水 ' + item.nextSequence}
+              </p>
+              <p className="text-idpxyz-breadcrumb">{formatInstant(item.lastIssuedAt)}</p>
+              {warning && known && <p className="text-idpxyz-danger">{warning}</p>}
+            </div>
+          );
+        })
+      )}
+      {(offset > 0 || body?.more) && (
+        <div className="flex items-center justify-between">
+          <Button size="sm" variant="outline" disabled={!offset} onClick={() => page(offset - 20)}>
+            上一页
+          </Button>
+          <span>第 {offset / 20 + 1} 页</span>
+          <Button size="sm" variant="outline" disabled={!body?.more} onClick={() => page(offset + 20)}>
+            下一页
+          </Button>
+        </div>
+      )}
+    </section>
   );
+}
+
+function draftOf(version: RuleVersionRecord): RuleDraft {
+  return {
+    template: version.template,
+    startSequence: version.startSequence ?? 1,
+    checkAlgorithm: checkAlgorithmOf(version.checkAlgorithm),
+  };
 }
 
 export function RuleDetailPanel({
   row,
   at,
   mayWrite,
-  onClose,
-  onRegistered,
-  onOpenScrambleSecret,
+  edit,
+  zone,
+  withdraw,
+  close,
 }: {
   row: RuleRow;
-  /** 读口答这一问的时刻：历次版本的「生效中 / 未生效」按它判，与服务端同一刻。 */
   at: string;
   mayWrite: boolean;
-  onClose: () => void;
-  onRegistered: () => void;
-  onOpenScrambleSecret: () => void;
+  edit: (draft: RuleDraft) => void;
+  zone: () => void;
+  withdraw: (at: string) => void;
+  close: () => void;
 }) {
-  const [formOpen, setFormOpen] = useState(false);
-  // 换了一类单据就收起表单：表单里填的是上一类的格式。
-  useEffect(() => setFormOpen(false), [row.code]);
-  const history = ruleHistoryOf(row.record, at);
+  const [tab, select] = useState('当前规则');
   const names = useOperatorNames();
-
+  const history = ruleHistoryOf(row.record, at);
+  const next = pendingVersions(row.record.versions, at)[0];
+  const width = widthOf(row.template);
+  const copy = (draft: RuleDraft) => (
+    <button className={link} onClick={() => edit(draft)}>
+      复制为新规则
+    </button>
+  );
   return (
-    <div className="flex h-full w-full flex-col bg-idpxyz-bg" aria-label={`${row.type.name}的编号规则`}>
-      <div className="flex items-start justify-between gap-3 border-b border-idpxyz-border px-5 pb-3 pt-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate type-title font-semibold text-idpxyz-textBright">{row.type.name}</h2>
-            <StatusPill code={row.source} scope={SOURCE_SCOPE} />
-          </div>
-          <p className="mt-0.5 type-body text-idpxyz-breadcrumb">{row.type.numberName}怎么出</p>
+    <div className="flex h-full min-w-0 flex-col bg-idpxyz-bg type-body text-idpxyz-text">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+        <div>
+          <h2 className="type-title font-semibold text-idpxyz-textBright">{row.type.name}</h2>
+          <p className="text-idpxyz-breadcrumb">
+            {row.area} · {row.source === 'PRODUCT_DEFAULT' ? '产品默认' : '本公司规则'}
+          </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {mayWrite && !formOpen ? (
-            <Button size="sm" variant="default" className={`${primaryActionClass} type-body`} onClick={() => setFormOpen(true)}>
-              <PenLine className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              改用新的编号格式
+        <div className="flex items-center gap-2">
+          {mayWrite && (
+            <Button size="sm" className={primaryActionClass} onClick={() => edit(row)}>
+              修改编号规则
             </Button>
-          ) : null}
-          <Button className="text-idpxyz-breadcrumb" variant="ghost" size="icon" onClick={onClose} aria-label="关闭详情" title="关闭（Esc）">
-            <X className="h-4 w-4" aria-hidden="true" />
+          )}
+          <Button size="icon" variant="ghost" aria-label="关闭详情" onClick={close}>
+            <X size={17} />
           </Button>
         </div>
       </div>
-
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-        {!row.type.known ? (
-          <p className="type-body text-idpxyz-breadcrumb">界面还没有这一类单据的叫法，先显示它的类型代码。</p>
-        ) : null}
-        {row.dateZone.withoutNumber ? (
-          <div className={`flex items-start gap-2 rounded border px-3 py-2 type-body leading-5 ${statusToneBanner.warning}`}>
-            <AlertTriangle className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${statusToneText.warning}`} aria-hidden="true" />
-            <span>
-              单据编号时区未配置——此刻开立的{row.type.name}照常开立，但不带{row.type.numberName}，事后也不补。登记单据编号时区在页头。
-            </span>
-          </div>
-        ) : null}
-
-        <dl className="grid grid-cols-2 gap-2.5">
-          <Fact label="样例号">
-            {row.sample ? (
-              <span className="font-mono type-section">{row.sample}</span>
-            ) : (
-              <span className="font-normal text-idpxyz-breadcrumb">登记单据编号时区后才有样例</span>
+      <div className="flex gap-4 border-b border-idpxyz-border px-5">
+        {['当前规则', '流水使用情况', '变更历史'].map((name) => (
+          <button
+            key={name}
+            aria-pressed={name === tab}
+            className="border-b-2 border-transparent py-2 aria-pressed:border-idpxyz-accent aria-pressed:text-idpxyz-accent"
+            onClick={() => select(name)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div key={tab} className="min-h-0 flex-1 space-y-4 overflow-auto p-5">
+        {tab === '当前规则' ? (
+          <>
+            {row.dateZone.withoutNumber && (
+              <div className="flex flex-wrap justify-between gap-1 rounded bg-idpxyz-activeItem p-3">
+                新开单据暂不带号，后续不补号。
+                {mayWrite && (
+                  <button className={link} onClick={zone}>
+                    设置编号时区
+                  </button>
+                )}
+              </div>
             )}
-          </Fact>
-          <Fact label="格式">
-            <TemplateParts template={row.template} documentType={row.code} />
-          </Fact>
-          <Fact label="流水重排">{row.reset.sentence || row.reset.short}</Fact>
-          <Fact label="流水从几数起">
-            <span className="tabular-nums">{row.startSequence}</span>
-            {row.startSequence > 1 ? <span className="ml-1.5 font-normal text-idpxyz-breadcrumb">每个周期的第一个号</span> : null}
-          </Fact>
-          <Fact label="校验位">
-            {row.checkAlgorithm === 'NONE' ? <span className="font-normal">不带</span> : (checkAlgorithmWords[row.checkAlgorithm] ?? row.checkAlgorithm)}
-          </Fact>
-          <Fact label="生效">
-            {row.source === 'TENANT_RULE' && row.effectiveFrom ? (
-              `${formatInstant(row.effectiveFrom)} 起`
-            ) : (
-              <span className="font-normal">产品默认：本公司没有登自己的格式时就用它</span>
+            <div className="space-y-2 rounded-md border border-idpxyz-border bg-idpxyz-editor p-3">
+              <p className="text-idpxyz-breadcrumb">编号示例</p>
+              {row.sample ? (
+                <div className="break-all type-title">
+                  <CopyCode label="示例" code={row.sample} />
+                </div>
+              ) : (
+                <span>暂无公司时区示例</span>
+              )}
+              <div>
+                <TemplateParts template={row.template} documentType={row.code} />
+              </div>
+              <p className="text-idpxyz-breadcrumb">按起始流水展示，实际开单时可能续号或跳号。</p>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-3">
+              <dt>重置周期</dt>
+              <dd>{row.reset.short}</dd>
+              <dt>起始流水号</dt>
+              <dd>{row.startSequence}</dd>
+              <dt>流水位数</dt>
+              <dd>{width ? '至少 ' + width + ' 位，超出后请核对编号长度' : '按格式生成'}</dd>
+              <dt>校验位</dt>
+              <dd>{checkAlgorithmShortWords[row.checkAlgorithm]}</dd>
+              <dt>编号时区</dt>
+              <dd>{row.dateZone.sentence}</dd>
+              <dt>生效时间</dt>
+              <dd>{row.effectiveFrom ? formatInstant(row.effectiveFrom) : '产品默认'}</dd>
+            </dl>
+            {next && (
+              <div className="space-y-2 rounded border border-idpxyz-border p-3">
+                <p>待生效 · {formatInstant(next.effectiveFrom)}</p>
+                <TemplateParts template={next.template} documentType={row.code} />
+                <p>
+                  起始流水 {row.startSequence} → {next.startSequence ?? 1}　校验位 {checkAlgorithmShortWords[row.checkAlgorithm]} →{' '}
+                  {checkAlgorithmShortWords[checkAlgorithmOf(next.checkAlgorithm)]}
+                </p>
+                <button className={link} onClick={() => select('变更历史')}>
+                  查看全部计划
+                </button>
+              </div>
             )}
-          </Fact>
-        </dl>
-        <div className="type-body leading-5 text-idpxyz-text">
-          <p className="text-idpxyz-breadcrumb">日期所用时区</p>
-          <p className="mt-0.5">{row.dateZone.sentence}</p>
-          {row.sample ? (
-            <p className="mt-1 text-idpxyz-breadcrumb">
-              样例按单据编号时区与一个周期的第一个流水出，只示号的形状，不占号
-              {row.contextTokens.some((entry) => row.sample?.includes(entry.sample)) ? '；开立方的代码用占位顶着' : ''}。
-            </p>
-          ) : null}
-        </div>
-
-        <section aria-label="用到哪儿了">
-          <h3 className="type-value font-semibold text-idpxyz-textBright">用到哪儿了</h3>
-          {row.usage.idleNote ? <p className="mt-0.5 type-body text-idpxyz-text">{row.usage.idleNote}</p> : null}
-          {row.usage.rows.length === 0 ? (
-            row.usage.idleNote ? null : <p className="mt-0.5 type-body text-idpxyz-breadcrumb">这类单据还没出过号。</p>
-          ) : (
-            <>
-              <p className="mt-0.5 type-body text-idpxyz-breadcrumb">
-                每条号段每个周期出到了第几个流水，最近的在上。被跳过的空号也算在流水里。
-                {row.usage.periodKnown ? '' : '单据编号时区未配置，认不出哪几行是本期。'}
+            <button className={link} onClick={() => select('流水使用情况')}>
+              查看流水使用情况
+            </button>
+            <details>
+              <summary className={link}>技术详情</summary>
+              <p className="mt-2 break-all font-mono">
+                {row.code} · {row.template}
               </p>
-              <table className="mt-2 w-full text-left type-body">
-                <thead className="text-idpxyz-breadcrumb">
-                  <tr className="border-b border-idpxyz-border">
-                    <th className="py-1 pr-2 font-normal">周期</th>
-                    {row.usage.rows.some((entry) => entry.seriesWords !== '') ? <th className="py-1 pr-2 font-normal">号段</th> : null}
-                    <th className="py-1 pr-2 text-right font-normal">已到流水</th>
-                    <th className="py-1 pr-4 text-right font-normal">下一个</th>
-                    <th className="py-1 pr-2 font-normal">上一个号</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {row.usage.rows.map((entry) => (
-                    <tr key={entry.key} className="border-b border-idpxyz-border align-top last:border-b-0">
-                      <td className="whitespace-nowrap py-1 pr-2 text-idpxyz-text">
-                        {entry.periodWords}
-                        {entry.current ? <span className="ml-1 text-idpxyz-breadcrumb">本期</span> : null}
-                      </td>
-                      {row.usage.rows.some((other) => other.seriesWords !== '') ? (
-                        <td className="break-all py-1 pr-2 text-idpxyz-text">{entry.seriesWords || '不分号段'}</td>
-                      ) : null}
-                      <td className="py-1 pr-2 text-right tabular-nums text-idpxyz-textBright">{entry.lastSequence}</td>
-                      <td className="py-1 pr-4 text-right tabular-nums text-idpxyz-text">{entry.nextSequence ?? '—'}</td>
-                      <td className="break-all py-1 pr-2 font-mono text-idpxyz-text" title={`${formatInstant(entry.lastIssuedAt)} 出的`}>
-                        {entry.lastNumber ?? <span className="font-sans text-idpxyz-breadcrumb">升级前出的，没记号</span>}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-        </section>
-
-        {formOpen ? (
-          <NewFormatForm
-            row={row}
-            readAt={at}
-            onRegistered={onRegistered}
-            onClose={() => setFormOpen(false)}
-            onOpenScrambleSecret={onOpenScrambleSecret}
-          />
-        ) : null}
-
-        <section>
-          <h3 className="type-value font-semibold text-idpxyz-textBright">历次规则版本</h3>
-          <p className="mt-0.5 type-body text-idpxyz-breadcrumb">
-            版本只增不改；生效时刻到了的最新一版管此后开立的单据，本公司没有登过或登的都还没生效时用产品默认。
-          </p>
-          <ol className="mt-2 space-y-2">
-            {history.map((entry) => (
-              <li key={entry.key} className="rounded-md border border-idpxyz-border px-3 py-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusPill code={entry.standing} />
-                  <span className="type-body text-idpxyz-textBright">
-                    {entry.productDefault ? '产品默认' : `${formatInstant(entry.effectiveFrom ?? '')} 起`}
-                  </span>
+            </details>
+          </>
+        ) : tab === '流水使用情况' ? (
+          <Usage row={row} at={at} />
+        ) : (
+          history.map((item) => {
+            const v = row.record.versions.find((r) => r.effectiveFrom === item.effectiveFrom);
+            const draft = v ? draftOf(v) : { template: row.defaultTemplate, startSequence: 1, checkAlgorithm: 'NONE' as const };
+            return (
+              <section key={item.key} className="space-y-2 border-b border-idpxyz-border pb-3 break-words">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <strong>
+                    {versionLabel[item.standing]} · {item.effectiveFrom ? formatInstant(item.effectiveFrom) : '产品默认'}
+                  </strong>
+                  {mayWrite && item.standing === 'NOT_YET_EFFECTIVE' && v && (
+                    <button className={link} onClick={() => withdraw(v.effectiveFrom)}>
+                      撤回计划
+                    </button>
+                  )}
                 </div>
-                <div className="mt-1">
-                  <TemplateParts template={entry.template} documentType={row.code} />
-                </div>
-                {entry.extras ? <p className="mt-1 type-body text-idpxyz-text">{entry.extras}</p> : null}
-                {entry.registeredBy ? (
-                  <p className="mt-1 type-body text-idpxyz-breadcrumb">
-                    <span title={entry.registeredBy}>{registrantWords(entry.registeredBy, names)}</span> 登记于 {formatInstant(entry.registeredAt ?? '')}
-                  </p>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        {!mayWrite ? (
-          <p className="type-body text-idpxyz-breadcrumb">改格式要登记册配置写授予，需要时请联系管理员。</p>
-        ) : null}
-
-        <TechnicalDetails
-          rows={[
-            { label: '类型代码', value: row.code },
-            { label: '此刻的模板', value: row.template },
-            { label: '校验位算法码', value: row.checkAlgorithm },
-            { label: '本期周期键', value: row.record.currentPeriod ?? '（算不出）' },
-            { label: '产品默认模板', value: row.defaultTemplate },
-            { label: '日期时区来路', value: String(row.record.dateTimeZone.source) },
-            { label: '重置周期码', value: row.record.resetPeriod },
-            ...row.record.versions.map((version) => ({ label: `${formatInstant(version.effectiveFrom)} 起`, value: version.template })),
-          ]}
-        />
+                <TemplateParts template={item.template} documentType={row.code} />
+                <p>
+                  起始流水 {draft.startSequence} · 校验位 {checkAlgorithmShortWords[draft.checkAlgorithm]}
+                </p>
+                {v && (
+                  <>
+                    <p>{v.reason || '未记录变更原因'}</p>
+                    <p className="text-idpxyz-breadcrumb">
+                      {registrantWords(v.registeredBy, names)} · 登记于 {formatInstant(v.registeredAt)}
+                    </p>
+                    {v.withdrawal && (
+                      <p>
+                        撤回　{registrantWords(v.withdrawal.by, names)} · {formatInstant(v.withdrawal.at)} · {v.withdrawal.reason}
+                      </p>
+                    )}
+                  </>
+                )}
+                {mayWrite && item.standing !== 'IN_FORCE' && copy(draft)}
+              </section>
+            );
+          })
+        )}
       </div>
     </div>
   );

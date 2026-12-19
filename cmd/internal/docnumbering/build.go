@@ -66,7 +66,7 @@ func Build(db *bentopg.DB) (Components, error) {
 		return Components{}, err
 	}
 	return Components{
-		Registrations: Registrations{transactor: db.Transactor(), inner: registrar, secrets: secrets},
+		Registrations: Registrations{transactor: db.Transactor(), inner: registrar, secrets: secrets, store: store, reader: reader},
 		Reader:        reader,
 		Assigner:      assigner,
 	}, nil
@@ -79,6 +79,8 @@ func (serverClock) Now() time.Time { return time.Now().UTC() }
 
 // Registrations 把一次规则册登记或加扰密钥生成包进一笔事务；编排返回 error 时整笔回滚。
 type Registrations struct {
+	store      *docnumberpg.Store
+	reader     *docnumber.Reader
 	transactor bentoapp.Transactor
 	inner      *docnumber.Registrar
 	secrets    *docnumber.SecretGenerator
@@ -90,6 +92,24 @@ func (registrations Registrations) RegisterRule(ctx context.Context, command doc
 	}
 	var result docnumber.RuleRegistration
 	err := registrations.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		if err := registrations.store.LockChanges(txCtx, command.Tenant); err != nil {
+			return err
+		}
+		at, err := registrations.reader.ReviewChange(txCtx, command.Tenant, command.Change, command.EffectiveFrom)
+		if err != nil {
+			return err
+		}
+		if command.Change.Withdraw {
+			if command.RegisteredBy == "" || command.Tenant == "" || command.Type == "" {
+				return docnumber.ErrChangeInvalid
+			}
+			result.Outcome = docnumber.VersionWithdrawn
+			return registrations.store.Withdraw(txCtx, command.Tenant, command.Type, at, command.RegisteredBy, command.Change.Reason)
+		}
+		if err = registrations.reader.VerifyRule(txCtx, command); err != nil {
+			return err
+		}
+		command.EffectiveFrom = at
 		handled, err := registrations.inner.RegisterRule(txCtx, command)
 		result = handled
 		return err
@@ -106,6 +126,21 @@ func (registrations Registrations) RegisterTimeZone(ctx context.Context, command
 	}
 	var result docnumber.TimeZoneRegistration
 	err := registrations.transactor.WithinTransaction(ctx, func(txCtx context.Context) error {
+		if err := registrations.store.LockChanges(txCtx, command.Tenant); err != nil {
+			return err
+		}
+		at, err := registrations.reader.ReviewChange(txCtx, command.Tenant, command.Change, command.EffectiveFrom)
+		if err != nil {
+			return err
+		}
+		if command.Change.Withdraw {
+			if command.RegisteredBy == "" || command.Tenant == "" {
+				return docnumber.ErrChangeInvalid
+			}
+			result.Outcome = docnumber.VersionWithdrawn
+			return registrations.store.Withdraw(txCtx, command.Tenant, "", at, command.RegisteredBy, command.Change.Reason)
+		}
+		command.EffectiveFrom = at
 		handled, err := registrations.inner.RegisterTimeZone(txCtx, command)
 		result = handled
 		return err

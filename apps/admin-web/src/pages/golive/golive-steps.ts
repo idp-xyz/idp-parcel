@@ -820,7 +820,10 @@ const steps: GoLiveStep[] = [
         load: async () => (await import('../document-numbering/api')).readDocumentNumbering(),
         judge: (body) => {
           const shipment = body.documentTypes.find((row) => row.documentType === 'SHIPMENT');
-          return shipment?.sample ? { met: true, fact: `样例号 ${shipment.sample}` } : { met: false, fact: '暂时无法生成运单号' };
+          const affected = body.documentTypes.filter((row) => row.dateTimeZone?.source === 'TENANT_NUMBERING_TIME_ZONE').length;
+          return body.numberingTimeZone?.status === 'CONFIGURED' && shipment?.sample
+            ? { met: true, fact: `编号时区 ${body.numberingTimeZone.timeZone} · 运单示例 ${shipment.sample}` }
+            : { met: false, fact: `请设置编号时区，当前 ${affected} 类单据暂不带号，此前开立的单据不会补号。` };
         },
       }),
     ],

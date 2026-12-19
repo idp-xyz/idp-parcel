@@ -126,3 +126,88 @@ func TestBuildAssemblesOneSetOnARealDatabase(t *testing.T) {
 		t.Fatalf("after the rolled-back collision the first value should be free again: %+v %v", assigned, err)
 	}
 }
+
+func TestReviewedScheduleLifecycle(t *testing.T) {
+	db, err := bentopg.NewDB(pgtest.Pool(t), bentopg.WithSchema(migrate.SchemaBento))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := Build(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const tenant = "SYN-PLAN"
+	ctx := t.Context()
+	read := func() docnumber.RegisterView {
+		v, e := n.Reader.Read(ctx, tenant)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v
+	}
+	version := func() docnumber.Change {
+		return docnumber.Change{Revision: read().Revision, Reason: "系统初始化", Immediate: true}
+	}
+	zone := docnumber.RegisterTimeZoneCommand{Tenant: tenant, RegisteredBy: "SYN-OPS", TimeZone: "Asia/Shanghai", Change: version()}
+	z, e := n.Registrations.RegisterTimeZone(ctx, zone)
+	if e != nil || z.Outcome != docnumber.VersionRegistered || read().NumberingTimeZone.Reason != "系统初始化" {
+		t.Fatalf("zone %+v %v", z, e)
+	}
+	if _, e = n.Registrations.RegisterTimeZone(ctx, zone); !errors.Is(e, docnumber.ErrReviewChanged) {
+		t.Fatalf("stale write %v", e)
+	}
+	future := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Second)
+	zone.TimeZone = "America/New_York"
+	zone.Change = version()
+	zone.Change.Immediate = false
+	zone.EffectiveFrom = future
+	if _, e = n.Registrations.RegisterTimeZone(ctx, zone); e != nil {
+		t.Fatal(e)
+	}
+	const template = "P{yyyy}{mm}{seq:8}"
+	req := docnumber.PreviewRequest{Tenant: tenant, Type: "SHIPMENT", Template: template, At: future}
+	p, e := n.Reader.Preview(ctx, req)
+	if e != nil || p.TimeZone != zone.TimeZone || len(p.Overlaps) == 0 || p.Review == "" {
+		t.Fatalf("%+v %v", p, e)
+	}
+	rule := docnumber.RegisterRuleCommand{Tenant: tenant, Type: req.Type, Template: template, RegisteredBy: "SYN-OPS", EffectiveFrom: future, Change: version()}
+	rule.Change.Immediate = false
+	rule.Change.Review = p.Review
+	if _, e = n.Registrations.RegisterRule(ctx, rule); !errors.Is(e, docnumber.ErrReviewChanged) {
+		t.Fatalf("unconfirmed %v", e)
+	}
+	rule.Change.ConfirmOverlap = true
+	rule.StartSequence = 2
+	if _, e = n.Registrations.RegisterRule(ctx, rule); !errors.Is(e, docnumber.ErrReviewChanged) {
+		t.Fatalf("stale preview %v", e)
+	}
+	rule.StartSequence = 1
+	if _, e = n.Registrations.RegisterRule(ctx, rule); e != nil {
+		t.Fatal(e)
+	}
+	rule.Change = docnumber.Change{Revision: read().Revision, Reason: "调整排期", Withdraw: true}
+	if out, e := n.Registrations.RegisterRule(ctx, rule); e != nil || out.Outcome != docnumber.VersionWithdrawn {
+		t.Fatalf("%+v %v", out, e)
+	}
+	zone.Change = docnumber.Change{Revision: read().Revision, Reason: "调整排期", Withdraw: true}
+	if _, e = n.Registrations.RegisterTimeZone(ctx, zone); e != nil {
+		t.Fatal(e)
+	}
+	v := read()
+	if v.NumberingTimeZoneVersions[1].Withdrawal == nil || v.NumberingTimeZoneVersions[1].Withdrawal.By != "SYN-OPS" {
+		t.Fatal(v.NumberingTimeZoneVersions)
+	}
+	for _, r := range v.Types {
+		if r.Declaration.Code == "SHIPMENT" && (len(r.Versions) != 1 || r.Versions[0].Withdrawal == nil) {
+			t.Fatal(r)
+		}
+	}
+	if after, e := n.Reader.Preview(ctx, req); e != nil || after.TimeZone != "Asia/Shanghai" {
+		t.Fatalf("withdrawal: %v %v", after, e)
+	}
+	zone.Change.Revision = v.Revision
+	zone.EffectiveFrom = z.Version.EffectiveFrom
+	if _, e = n.Registrations.RegisterTimeZone(ctx, zone); !errors.Is(e, docnumber.ErrScheduleClosed) {
+		t.Fatal("withdrew active zone")
+	}
+}

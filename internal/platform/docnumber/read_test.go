@@ -128,3 +128,22 @@ func TestPreview(t *testing.T) {
 		t.Fatalf("overlap with the tenant's earlier version not hinted: %+v", fromTenantZone.Overlaps)
 	}
 }
+
+func TestPreviewSelectsZoneAtTargetTime(t *testing.T) {
+	later := utcEvening.Add(24 * time.Hour)
+	book := &memoryBook{zones: []TimeZoneVersion{
+		{Tenant: testTenant, TimeZone: "America/New_York", EffectiveFrom: utcEvening.Add(-time.Hour)},
+		{Tenant: testTenant, TimeZone: "Asia/Shanghai", EffectiveFrom: later},
+	}}
+	reader := newReader(t, book, SecretTable{})
+	request := PreviewRequest{Tenant: testTenant, Type: "SHIPMENT", Template: "P{yyyy}{mm}{dd}{seq:6}", At: later}
+	got, err := reader.Preview(t.Context(), request)
+	if err != nil || got.TimeZone != "Asia/Shanghai" {
+		t.Fatalf("target zone: %s %v", got.TimeZone, err)
+	}
+	request.TimeZone = "Europe/London"
+	got, err = reader.Preview(t.Context(), request)
+	if err != nil || got.TimeZone != "Europe/London" {
+		t.Fatalf("simulation: %s %v", got.TimeZone, err)
+	}
+}
