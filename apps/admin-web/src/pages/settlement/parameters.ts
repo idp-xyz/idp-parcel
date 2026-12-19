@@ -39,6 +39,11 @@ export interface ParameterRegister {
   revisedBy?: string;
   /** 表单交的与登记口收的不同形时，提交前换一道（金额按元填、口上收最小单位）；没有就原样交。 */
   toSnapshot?: (snapshot: unknown) => unknown;
+  /**
+   * 在别的页维护的册：这里只摆登了什么、给去那一页的路，登记入口不在这里摆。同一件事两处都能登，就有两套口径。
+   * form 仍留着：它写明登记口收的那一份长什么样。
+   */
+  maintainedOn?: { href: string; label: string; what: string };
 }
 
 /** 上限这一格的本地检查：照元写，小数位不多于币种的；0 也是一份登记（每一行都要升级），不拦。 */
@@ -108,7 +113,7 @@ const select = (path: string, label: string, values: string[], extra: Partial<Gu
 
 const account = text('accountId', '结算账户', { hint: '账户册上已登记的结算账户编号' });
 const pricingScope = text('pricingScopeId', '计价范围', { required: false, hint: '只对这一个计价范围生效时填；不填即这一户全部计价范围' });
-const feeItem = text('feeItem', '费用项目', { hint: '从费用项目目录里选；目录里没有的，先到「计费」签的「费用项目」登记' });
+const feeItem = text('feeItem', '费用项目', { hint: '从费用项目目录里选；目录里没有的，先到「账务 › 费用项目」登记' });
 const supplier = text('supplierId', '供应商');
 const legalEntity = text('legalEntityId', '本公司主体');
 const currency = text('currency', '币种', { placeholder: 'CNY' });
@@ -199,8 +204,9 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     label: '费用项目',
     group: 'billing',
     purpose:
-      '本公司的标准费用项目（charge code）：编码与名称。映射、成本触发、确认条件、归属日、分摊规则和人工登记的成本只认这里登过的编码；' +
-      '各页按名称显示。编码登了就不改。',
+      '费用代码的归类：每个费用代码在「账务 › 费用代码」页归入这里的一项。确认条件、归属日、分摊规则、成本触发和人工登记的成本都按费用项目登，' +
+      '只认这里登过的编码；各页按名称显示。编码登了就不改。在「账务 › 费用项目」页登记与改名。',
+    maintainedOn: { href: '#/fee-items', label: '账务 › 费用项目', what: '去维护' },
     revisedBy: '改名照同一个编码再登一次，追加一版，旧名称留在记录里；同一编码、同一名称再登读回原样。',
     columns: [
       { field: 'fee_item', label: '编码' },
@@ -218,7 +224,8 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     id: 'fee-item-mapping',
     label: '费用项目映射',
     group: 'billing',
-    purpose: '价卡算出的每个费用代码，记成本公司的哪个费用项目。缺一个代码，那一笔就停在映射不全。',
+    purpose: '价卡算出的每个费用代码，记成本公司的哪个费用项目。缺一个代码，那一笔就停在映射不全。在「账务 › 费用代码」页逐码归入。',
+    maintainedOn: { href: '#/charge-codes', label: '账务 › 费用代码', what: '去归类' },
     columns: [
       { field: 'pricing_charge_code', label: '计价费用代码' },
       { field: 'fee_item', label: '费用项目' },
@@ -226,7 +233,7 @@ export const parameterRegisters: readonly ParameterRegister[] = [
     ],
     form: {
       fields: [
-        text('pricingChargeCode', '计价费用代码', { placeholder: 'BASE_FREIGHT', hint: '只能选价格表「费用代码」签里登过的代码；没有要的，先到那一签登记' }),
+        text('pricingChargeCode', '计价费用代码', { placeholder: 'BASE_FREIGHT', hint: '只能选「账务 › 费用代码」里登过的代码' }),
         feeItem,
         text('basisRef', '依据'),
       ],

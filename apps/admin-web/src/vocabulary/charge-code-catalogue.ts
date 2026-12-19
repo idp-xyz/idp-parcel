@@ -1,8 +1,8 @@
-// 计价费用代码目录（parcel-pricing，GET /pricing-charge-codes）的界面那一半。代码只在价格表「费用代码」签一处定义；价卡编辑器、
-// 导入检查、试算与结算的费用项目映射都从这里取候选、取名称，别处只选不填。
+// 计价费用代码目录（parcel-pricing，GET /pricing-charge-codes）的界面那一半。代码只在「账务 → 费用代码」一页定义，由财务统一维护；
+// 价卡编辑器、导入检查、试算、仓储计费方案与结算的费用项目映射都从这里取候选、取名称，别处只选不填。
 //
 // 名称以租户在目录上起的为准；随产品发布的参考译法（status.ts 的 'charge-code' 一册）只在租户还没起名时兜底，也给「费用代码」
-// 签登记新代码时预填名称。目录没读回（没有授予、依赖故障）时各页照旧按参考译法显示，不拿空目录当「没有这个码」。
+// 页登记新代码时预填名称。目录没读回（没有授予、依赖故障）时各页照旧按参考译法显示，不拿空目录当「没有这个码」。
 //
 // 本文件是纯函数，不引组件库、不取数，node:test 钉着；取数与订阅在 pages/pricing/use-charge-code-catalogue.ts。
 
@@ -15,6 +15,10 @@ export interface ChargeCodeRecord {
   registeredAt?: string;
   /** 产品内置的最低、最高收费：不必登，价卡设了总价下限、上限时由系统补那一行。 */
   builtIn?: boolean;
+  /** 此刻用到这个码的在用价卡数（按方案算）。 */
+  priceCardsInUse?: number;
+  /** 此刻用到这个码的在用仓储计费方案数（每个范围生效的那一版）。 */
+  warehousePlansInUse?: number;
 }
 
 export interface ChargeCodeListResponseBody {

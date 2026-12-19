@@ -245,7 +245,7 @@ export function StepBasics() {
             hint={`账单上基础运费这一行的代码，一般不用改（默认 ${defaultBaseChargeCode}）`}
           />
         </div>
-        <p className={`${hintClass} mt-2`}>只能选「费用代码」签里登过的代码。</p>
+        <p className={`${hintClass} mt-2`}>只能选「账务 › 费用代码」里登过的代码。</p>
       </details>
     </div>
   );

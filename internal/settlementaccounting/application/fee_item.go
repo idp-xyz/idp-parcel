@@ -29,7 +29,7 @@ type PricingChargeCodeNotCataloguedError struct {
 }
 
 func (err *PricingChargeCodeNotCataloguedError) Error() string {
-	return fmt.Sprintf("计价费用代码 %s 不在计价费用代码目录里，先到价格表的「费用代码」登记它", err.code)
+	return fmt.Sprintf("计价费用代码 %s 不在计价费用代码目录里，先到「账务 › 费用代码」登记它", err.code)
 }
 
 // ChargeCode 是那个目录里没有的码。

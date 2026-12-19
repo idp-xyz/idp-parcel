@@ -40,3 +40,15 @@ type ChargeCodeEntry struct {
 type ChargeCodeCatalogueRead interface {
 	ListChargeCodes(ctx context.Context, tenant domain.TenantID) ([]ChargeCodeEntry, error)
 }
+
+// ChargeCodeUsage 是一个代码在 at 这一刻被几张在用的价卡、几个在用的仓储计费方案用到。价卡按方案算，一个方案只算一张。
+type ChargeCodeUsage struct {
+	PriceCards     int
+	WarehousePlans int
+}
+
+// ChargeCodeUsageRead 数每个代码此刻用在几处。在用的价卡是 at 这一刻选得中的版本（适用期、截止与退役的折法同选卡），
+// 在用的仓储计费方案是每个范围此刻生效的那一版。价卡数的是结算时会出的码（含总额上下限补的内置码）。没用到的码不在答复里。
+type ChargeCodeUsageRead interface {
+	ChargeCodeUsage(ctx context.Context, tenant domain.TenantID, at time.Time) (map[string]ChargeCodeUsage, error)
+}

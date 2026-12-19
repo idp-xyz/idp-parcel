@@ -188,7 +188,7 @@ function uncatalogued(code: string): boolean {
 }
 
 function uncataloguedText(code: string): string {
-  return `费用代码 ${code.trim()} 不在「费用代码」目录里，先到「费用代码」签登记它，或换一个已登记的`;
+  return `费用代码 ${code.trim()} 不在「费用代码」目录里，先到「账务 › 费用代码」登记它，或换一个已登记的`;
 }
 
 function feeIssues(state: CardFormState, spec: PriceCardTemplateSpec, fee: FeeItemState, index: number): Issue[] {

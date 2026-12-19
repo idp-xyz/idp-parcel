@@ -16,14 +16,14 @@
 - 运输收费发生项与履约事实——`transport-fulfillment`；由谁报关与报关收费发生项——`customs-compliance`。费用只引用来源，不回写。
 - 申报、监管核定、税费付款核对——`customs-compliance`。异常案件、索赔项、责任结论、对方响应——`visibility-exception`。
 - 代收本金与代收分户账——`collection-remittance`。代收本金不是物流收入，不进运营余额。
-- 银行流水、支付清算、法定税务与发票、总账、会计收入确认、坏账减值——外部财务系统。本上下文是物流业务结算分户账，不是 ERP。
+- 银行流水、支付清算、法定税务与发票、总账、会计收入确认、坏账减值——外部财务系统。本上下文是物流业务结算分户账，不是 ERP：会计科目照租户财务系统登在这里，只为给费用代码选收入科目与成本科目、往后导出凭证，不记账、不算余额。
 
 ## 词
 
 | 词 | 意思 |
 |---|---|
 | 结算账户 | 归集同方向费用、余额、对账和核销的业务账户。固定责任法人、结算相对方、收付方向、结算币种、结算政策。不是货主客户账户，不是银行账户 |
-| 费用项目 | 一种收费或成本经济含义的稳定定义，不含金额。本公司的标准费用项目（charge code）登在费用项目目录上：编码登了不改，名称由租户起、改名追加一版；各本参数册与费用只记编码，会计科目不在本上下文 |
+| 费用项目 | 一种收费或成本经济含义的稳定定义，不含金额，是结算规则与经营核算用的费用归类，不是会计科目：每个计价费用代码经费用项目映射归入一项。由财务在管理台「账务 → 费用项目」一页登在费用项目目录上，每项连同归入的代码与按项登的确认条件、归属日、分摊规则同屏列出：编码登了不改，名称由租户起、改名追加一版；各本参数册与费用只记编码。会计科目另登，每个费用代码收付两头各选一个（见「费用形成与确认」） |
 | 主要计费范围 | 一条费用承担金额责任的唯一业务范围 |
 | 计价基准时点 | 选版本与输入依据所用的业务时点，由发起评价的那一路内置给出。不是计算执行或消息到达的时间 |
 | 费用明细 / 费用调整 | 一个费用项目在一个主要计费范围上形成的金额记录；调整是对既有费用追加的借项或贷项。预估、暂估、确认、调整分别保留，不互相覆盖 |
@@ -102,7 +102,7 @@
 - 实测变化为包裹的销售评价另起一代。新评价对着这条代次链上最近的一笔费用办，中间停下的各代没有费用、跳过：那笔费用还没确认，新预估替代它，被替代的不再确认；新评价合计为零时没有新预估，那笔费用同样记为被替代、不再确认，之后的一代形成新预估时补为它的后继；已确认，不另建费用，这一户采用了「实测差异自动调整」才记一笔计价纠错，没采用就停下。差额按结算币判：新评价的结算币金额减去费用加已有计价纠错的净额，商业让利不算在内，结算币差额为零不记；新评价的原币种与费用及既有计价纠错的原币种都相同、原币差额不为零且与结算币差额同号时，连原币差额一并记，否则这一笔按结算币记，原币即结算币、不带换算依据。已被更晚一代办过钱的旧一代不再动钱，照记那一代的结论。
 - 原币金额、合同结算币金额、换算依据是从同一个评价采用来的一组；同币种时两额必须相等且没有换算步骤。换算已在评价内完成，本上下文不重算。
 - 确认前，责任法人、结算相对方、收付方向、结算账户、依据、主要计费范围、来源事实登在确认事实册上；册上没有这一行，确认停在未决。
-- 费用项目映射、BUY 触发、确认条件、归属日、分摊规则与人工登记的预期成本只收费用项目目录里有的编码，目录里没有的登记答目标不在册（人工登记答未受理），一行不落；映射的计价那一头同样只收计价费用代码目录里有的码（见 parcel-pricing.md「费用行」）。目录建起之前各册与费用里已有的编码由迁移收进目录，名称留空，页面照编码显示。确认条件按费用项目点名要哪一种确认依据；用哪种依据确认哪个费用项目是租户取值。依据记下后，这一户采用了确认时点就当场确认，没采用只记依据。
+- 费用项目映射、BUY 触发、确认条件、归属日、分摊规则与人工登记的预期成本只收费用项目目录里有的编码，目录里没有的登记答目标不在册（人工登记答未受理），一行不落；映射的计价那一头同样只收计价费用代码目录里有的码（见 parcel-pricing.md「费用行」）。映射在管理台「账务 → 费用代码」一页逐码归入、可成批归入，与代码的登记同屏，在用又没归类的码排前标出；结算参数页只列已登的映射。会计科目在「账务 → 会计科目」一页登：一级 4 位、明细是上级编码接 1 到 4 位数字（点可有可无），编码、类别、余额方向与上级登了不改，名称与停用改一版追加一版；停用前下级都已停用、没有代码记在上面。费用代码每一头的科目只收在用的末级科目，收入一头不收借方损益与成本类，成本一头不收贷方损益，往来科目两头都收（代收代付按代理人不算收入），所有者权益都不收；改选追加一版。产品随发布带《企业会计准则》《小企业会计准则》两套参考模板，采用与否、编码与名称是租户取值。目录建起之前各册与费用里已有的编码由迁移收进目录，名称留空，页面照编码显示。确认条件按费用项目点名要哪一种确认依据；用哪种依据确认哪个费用项目是租户取值。依据记下后，这一户采用了确认时点就当场确认，没采用只记依据。
 
 **供应商成本**
 
@@ -176,7 +176,7 @@
 |---|---|
 | 运营决定 | `/settlement-charge-confirmations` `/settlement-statement-publications` `/settlement-supplier-bill-receptions` `/settlement-supplier-bill-audits` `/settlement-statement-disputes` `/settlement-statement-dispute-resolutions` `/settlement-charge-adjustments` `/settlement-statement-voids` `/settlement-late-charge-inclusions` `/settlement-adjustment-inclusions` `/settlement-supplier-cost-adjustment-registrations` `/settlement-supplier-cost-adjustment-withdrawals` `/settlement-claim-compensation-decisions` `/settlement-recovery-amount-decisions` |
 | 资金 | 事实采用：集成客户端 `/settlement-external-funds-fact-registrations` `/settlement-external-funds-fact-correction-registrations`，人工 `/settlement-external-funds-fact-manual-registrations` `/settlement-external-funds-fact-correction-manual-registrations`；映射、核销、撤销（三种运营决定）：`/settlement-funds-mapping-registrations` `/settlement-funds-application-registrations` `/settlement-funds-application-reversal-registrations` |
-| 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名），载荷与离线口同一份、走同一个用例，租户取登录身份；停着的计费的运营续办 `/settlement-evaluation-resumes`，载荷同离线口 `evaluation-resume` |
+| 结算参数登记（登记册配置写） | `/settlement-parameter-registrations`：一次点名一本册（`kind` 取离线口的子命令名；只开在线口的 `ledger-account` 会计科目、`charge-code-ledger-account` 费用代码的科目两本除外），载荷与离线口同一份、走同一个用例，租户取登录身份；停着的计费的运营续办 `/settlement-evaluation-resumes`，载荷同离线口 `evaluation-resume` |
 | 只读 | `/settlement-parameters`（各参数册登了什么，连同因缺参数停着的计费） `/settlement-fee-items`（费用项目目录上每个编码的最新名称，各页据此显示） `/settlement-charges` `/settlement-statements` `/settlement-disputed-statements` `/settlement-statement-lines` `/settlement-pre-acceptance-estimates` `/settlement-funds-applications` `/settlement-operating-results` `/settlement-supplier-bill-lines` `/settlement-supplier-bill-numbering` `/settlement-audited-payables` `/settlement-supplier-cost-adjustments` `/settlement-claim-compensation`（一项索赔该赔多少，可带货损照它重算） `/settlement-claim-compensations` `/settlement-recovery-amount`（一项追偿该要多少，可带币种与货损照它重算） |
 
 事件消费（`cmd/parcel-dispatch`）：发生项（运输的、报关的）已形成发起 BUY 评价并处理失效；报关费现况变了重选那一批各件的直接成本；评价已记录形成预估客户费用与供应商预期成本；实测变化为已有销售评价与载有该包裹的收费发生项上的采购评价另起下一代，集运单元上的实测为拉着那只袋子的发生项另起采购评价；评价未形成记停因；参数已登记触发续办；有效交付已终局记确认依据；到点截单；税费付款核对的采用；追偿对方的定论记成认可金额；接受前控制的施加与释放；包裹取消已记录放掉这件的占用份额；旁拍里先重算按段记下的、再按游标分批推进整户的直接成本毛利重算请求。

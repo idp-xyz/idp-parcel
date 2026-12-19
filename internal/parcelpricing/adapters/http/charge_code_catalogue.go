@@ -11,9 +11,9 @@ import (
 	"go.idp.xyz/idp-parcel/internal/parcelpricing/domain"
 )
 
-// 计价费用代码目录的两个在线口：登记 `/pricing-charge-code-registrations` 与列出 `/pricing-charge-codes`。登记是登记册配置写，
-// 与价卡登记同挂操作者渠道的登记册 Intake（提交方是维护价卡的人，授予同一份）；列出挂查阅行 Intake，价卡编辑器、试算与
-// 结算的费用项目映射都按它显示名称、给候选。
+// 计价费用代码目录的两个在线口：登记 `/pricing-charge-code-registrations` 与列出 `/pricing-charge-codes`。目录由财务在管理台
+// 「账务 → 费用代码」一页统一维护，数据仍归计价保管（价卡、仓储计费方案登记时按它核码）。登记是登记册配置写；列出挂查阅行
+// Intake，价卡编辑器、试算与结算的费用项目映射都按它显示名称、给候选，并带上每个码此刻用在几张价卡、几个仓储计费方案上。
 
 // ChargeCodeRegistrationIntake 把一次已认证的接入请求翻译成目录登记命令。租户只来自认证结果。
 type ChargeCodeRegistrationIntake interface {
@@ -114,12 +114,15 @@ type chargeCodeListResponse struct {
 }
 
 // chargeCodeBody 是目录上一个代码的最新一版。名称为空（迁移收进来还没起名）时缺键；内置码没登过时没有版次与登记时刻。
+// 两个在用数总在场，零也照写：零是「此刻没有在用的卡出这个码」，与缺键不是一回事。
 type chargeCodeBody struct {
-	ChargeCode   string `json:"chargeCode"`
-	Name         string `json:"name,omitempty"`
-	Revision     int    `json:"revision,omitempty"`
-	RegisteredAt string `json:"registeredAt,omitempty"`
-	BuiltIn      bool   `json:"builtIn,omitempty"`
+	ChargeCode          string `json:"chargeCode"`
+	Name                string `json:"name,omitempty"`
+	Revision            int    `json:"revision,omitempty"`
+	RegisteredAt        string `json:"registeredAt,omitempty"`
+	BuiltIn             bool   `json:"builtIn,omitempty"`
+	PriceCardsInUse     int    `json:"priceCardsInUse"`
+	WarehousePlansInUse int    `json:"warehousePlansInUse"`
 }
 
 // NewQueryChargeCodesEndpoint 交回目录列出的 HTTP 入口。一个租户的代码以十计，不分页。
@@ -142,7 +145,10 @@ func NewQueryChargeCodesEndpoint(intake PricingCatalogueIntake, reader ChargeCod
 		}
 		items := make([]chargeCodeBody, 0, len(listings))
 		for _, listing := range listings {
-			body := chargeCodeBody{ChargeCode: listing.Code, Name: listing.Name, Revision: listing.Revision, BuiltIn: listing.BuiltIn}
+			body := chargeCodeBody{
+				ChargeCode: listing.Code, Name: listing.Name, Revision: listing.Revision, BuiltIn: listing.BuiltIn,
+				PriceCardsInUse: listing.InUse.PriceCards, WarehousePlansInUse: listing.InUse.WarehousePlans,
+			}
 			if !listing.RegisteredAt.IsZero() {
 				body.RegisteredAt = rfc3339(listing.RegisteredAt)
 			}

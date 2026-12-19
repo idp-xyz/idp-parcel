@@ -5,6 +5,7 @@ import {
   BadgeCheck,
   BadgeDollarSign,
   Banknote,
+  BookMarked,
   BookOpen,
   Boxes,
   Building2,
@@ -25,6 +26,7 @@ import {
   Landmark,
   Library,
   LineChart,
+  ListTree,
   Megaphone,
   Milestone,
   Network,
@@ -48,6 +50,7 @@ import {
   Split,
   Stamp,
   Star,
+  Tags,
   TabletSmartphone,
   KeyRound,
   Ticket,
@@ -173,7 +176,12 @@ export const parcelNavigationSections: NavigationSection[] = [
       { id: 'settlement-application', label: '收付款核销', icon: 'settlement-application' },
       { id: 'cod-ledger', label: '代收货款', icon: 'cod-ledger' },
       { id: 'operating-metrics', label: '经营核算', icon: 'operating-metrics' },
-      // 结算参数是公司自己登的计费与对账取值，账务各页都靠它走得动；用得最少，排在账务最末。
+      // 会计科目、费用项目、费用代码与结算参数都是财务定的主数据与取值，账务各页靠它们走得动；用得最少，排在账务最末。照货代
+      // 系统的科目表加费用定义：费用代码逐个选收入科目与成本科目，并归入一个费用项目（结算规则与经营核算的归类）；价卡、仓储
+      // 计费方案与结算都只从费用代码选。
+      { id: 'ledger-accounts', label: '会计科目', icon: 'ledger-accounts' },
+      { id: 'fee-items', label: '费用项目', icon: 'fee-items' },
+      { id: 'charge-codes', label: '费用代码', icon: 'charge-codes' },
       { id: 'settlement-parameters', label: '结算参数', icon: 'settlement-parameters' },
     ],
   },
@@ -354,6 +362,9 @@ export const sidebarIconMap: Record<string, ElementType> = {
   'supplier-bills': ReceiptText,
   'settlement-application': Banknote,
   'operating-metrics': LineChart,
+  'ledger-accounts': BookMarked,
+  'fee-items': ListTree,
+  'charge-codes': Tags,
   'settlement-parameters': SlidersHorizontal,
   'cod-ledger': Coins,
   'stage-admission': ShieldCheck,
@@ -803,9 +814,27 @@ export const moduleInfoById: Record<string, ModuleInfo> = {
     source:
       'docs/application/settlement-accounting/UC-SA-005-MAP-EXTERNAL-FUNDS-AND-APPLY-SETTLEMENT.md 与 CONTEXT.md「核销」「真实收付映射」',
   },
+  'ledger-accounts': {
+    title: '会计科目',
+    summary: '照本公司财务系统登的会计科目：费用代码从这里选收入科目与成本科目，往后生成凭证交给财务系统。产品不记账。',
+    owner: '结算与经营核算（settlement-accounting）',
+    source: 'dox/contexts/settlement-accounting.md 费用形成与确认',
+  },
+  'fee-items': {
+    title: '费用项目',
+    summary: '本公司结算与经营核算用的费用归类：费用代码归入其中一项，确认条件、归属日、分摊规则按项登，经营结果按项归拢。',
+    owner: '结算与经营核算（settlement-accounting）',
+    source: 'dox/contexts/settlement-accounting.md 费用形成与确认',
+  },
+  'charge-codes': {
+    title: '费用代码',
+    summary: '全公司收付费用的代码、名称、收付各记的会计科目和归入的费用项目：价卡、仓储计费方案与结算都只从这里选。',
+    owner: '结算与经营核算（settlement-accounting）；代码目录由计价（parcel-pricing）保管',
+    source: 'dox/contexts/settlement-accounting.md 费用形成与确认；dox/contexts/parcel-pricing.md 计价费用代码目录',
+  },
   'settlement-parameters': {
     title: '结算参数',
-    summary: '计费时点、费用项目映射、确认与对账安排、供应商应付与审核：账务各页靠这些参数走得动。',
+    summary: '计费时点、费用项目、确认与对账安排、供应商应付与审核：账务各页靠这些参数走得动。',
     owner: '结算与经营核算（settlement-accounting）',
     source: 'dox/contexts/settlement-accounting.md 结算参数的在线登记',
   },

@@ -176,7 +176,7 @@ test('第 10 步拆成逐本参数的判据，每项都必做，信用状况没�
     ['每个应收结算账户都已采用计费时点', 'settlement-parameters', false],
     ['做接受前财务控制的客户，其应收结算账户都已采用受理前估价', 'settlement-parameters', false],
     ['财务控制使用预付冻结时，已有到账记入客户余额', 'settlement-application', false],
-    ['在用价卡上的每个计价费用代码都已映射到费用项目', 'settlement-parameters', false],
+    ['在用价卡上的每个计价费用代码都已映射到费用项目', 'charge-codes', false],
     ['在用价卡映射到的每个费用项目都已登记确认条件与归属日', 'settlement-parameters', false],
     ['结算时点「确认费用」与「截单出账」都已登记', 'settlement-parameters', false],
     ['每个应收结算账户都已登记对账安排与对账周期', 'settlement-parameters', false],

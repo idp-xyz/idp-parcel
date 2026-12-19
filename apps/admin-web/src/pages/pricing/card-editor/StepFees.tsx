@@ -72,7 +72,7 @@ function FeeCard({ fee, index }: { fee: FeeItemState; index: number }) {
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {/* 代码与名称只在「费用代码」签一处定义（两本目录、各一处定义、别处只选）：这里只选，名称随目录。 */}
+        {/* 代码与名称只在「账务 › 费用代码」一页定义（两本目录、各一处定义、别处只选）：这里只选，名称随目录。 */}
         <SelectField
           id={field.fee(fee.uid, 'code')}
           label="费用"
@@ -81,7 +81,7 @@ function FeeCard({ fee, index }: { fee: FeeItemState; index: number }) {
           options={codeOptions}
           placeholder={catalogue.loaded ? '请选择' : '正在读取费用代码…'}
           onChange={(code) => patch({ code, name: knownChargeCodeName(code) ?? code, codeEdited: true })}
-          hint="账单和报价上显示的名字取自「费用代码」签；没有要的费用，先到那一签登记"
+          hint="账单和报价上显示的名字取自「账务 › 费用代码」；没有要的费用，先到那一页登记"
         />
       </div>
 

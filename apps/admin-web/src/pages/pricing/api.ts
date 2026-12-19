@@ -54,7 +54,7 @@ export const registrationOutcomeLabels: Record<string, string> = {
   // 价卡与金额参考序列共用这一格：启用范围管住新登记，续办是去启用币种，不是改内容。
   CURRENCY_NOT_ENABLED: '币种本公司还没有启用，或已经停用，没有登记；先到「基础数据 › 币种」启用它，再提交',
   // 代码只在「费用代码」目录一处定义：续办是去目录登记那个码，不是改卡的别处。
-  CHARGE_CODE_NOT_CATALOGUED: '价卡上有费用代码不在「费用代码」目录里，没有登记；先到「费用代码」签登记它，再提交',
+  CHARGE_CODE_NOT_CATALOGUED: '价卡上有费用代码不在「费用代码」目录里，没有登记；先到「账务 › 费用代码」登记它，再提交',
 };
 
 export function registerPriceCard(

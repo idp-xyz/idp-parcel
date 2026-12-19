@@ -16,6 +16,7 @@ import {
   priceCardPublicationOutcomeLabels,
   sortPriceCardProblems,
   withProgressedDraft,
+  uncataloguedChargeCodesText,
 } from './price-card-import';
 import type { PriceCardDraftRow, PriceCardProblem } from './api';
 
@@ -260,4 +261,12 @@ test('草稿册没形成答案时说的是草稿册，不是目录，仍可重�
   const identity = draftListViewState({ kind: 'noAnswer', status: 503, code: 'IDENTITY_DEPENDENCY_UNAVAILABLE' }, retry, pricingModule);
   ok(identity.kind === 'error');
   equal(identity.description, '服务端问题码：IDENTITY_DEPENDENCY_UNAVAILABLE');
+});
+
+test('导入检查答「代码不在目录里」时点名是哪几个码', () => {
+  equal(
+    uncataloguedChargeCodesText({ outcome: 'CHARGE_CODE_NOT_CATALOGUED', uncataloguedChargeCodes: ['PEAK', 'SYN_HANDLING'] }),
+    '目录里没有的代码：PEAK、SYN_HANDLING',
+  );
+  equal(uncataloguedChargeCodesText({ outcome: 'VALIDATED' }), null);
 });

@@ -651,7 +651,7 @@ export const scopedStatusVocabulary: Record<string, Record<string, StatusEntry>>
     PROVINCE: muted('省'),
     STATE: muted('州'),
   },
-  // 计价费用代码（parcel-pricing 的「计价费用代码」）：开放词表，码由租户在价格表「费用代码」签登记、名称由租户起；这里只是
+  // 计价费用代码（parcel-pricing 的「计价费用代码」）：开放词表，码由租户在「账务 › 费用代码」页登记、名称由租户起；这里只是
   // 目录读不回时的参考名称，由行业参考费用代码库生成，不在这里另写一份。参考库之外的码如实露码并告警。
   'charge-code': Object.fromEntries(Object.entries(referenceChargeCodeNames()).map(([code, name]) => [code, muted(name)])),
   'refdata-unit-category': {

@@ -58,6 +58,29 @@ func TestAPlanListsEveryChargeCodeItUses(t *testing.T) {
 	}
 }
 
+// 结算要映射的码比目录核对多出总额上下限补的内置码，只多声明了的那一端；不声明上下限的卡两份一样。
+func TestASettledPlanAddsTheBuiltInCodeOfEachDeclaredBound(t *testing.T) {
+	floored := boundedPlan(t, "5", "")
+	want := append(floored.ChargeCodes(), "MINIMUM_CHARGE")
+	sort.Strings(want)
+	if got := floored.SettledChargeCodes(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("只声明下限 = %v，想要 %v", got, want)
+	}
+	both := boundedPlan(t, "5", "50")
+	want = append(both.ChargeCodes(), "MAXIMUM_CHARGE", "MINIMUM_CHARGE")
+	sort.Strings(want)
+	if got := both.SettledChargeCodes(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("两端都声明 = %v，想要 %v", got, want)
+	}
+	plain := dependencyPlanWith(t,
+		[]domain.FixedChargeRule{fixedRule(t, "handling", domain.ChargeEffectAdd, "10", 1)},
+		nil,
+	)
+	if got := plain.SettledChargeCodes(); !reflect.DeepEqual(got, plain.ChargeCodes()) {
+		t.Fatalf("不声明上下限 = %v，想要 %v", got, plain.ChargeCodes())
+	}
+}
+
 func TestAWarehousePlanListsItsRuleCodesOnce(t *testing.T) {
 	plan := domain.WarehousePlan{Rules: []domain.WarehouseChargeRule{{Code: "STORAGE_PIECE"}, {Code: "INBOUND_PIECE"}, {Code: "STORAGE_PIECE"}}}
 	if got := plan.ChargeCodes(); !reflect.DeepEqual(got, []string{"INBOUND_PIECE", "STORAGE_PIECE"}) {

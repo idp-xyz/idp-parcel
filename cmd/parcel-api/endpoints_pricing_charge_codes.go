@@ -30,7 +30,8 @@ func init() {
 		},
 		mount: func(channels endpointChannels, wiring pricingChargeCodeWiring) []httpapi.BusinessEndpoint {
 			return []httpapi.BusinessEndpoint{
-				// 代码目录与价卡登记同挂操作者渠道的登记册 Intake：维护目录的就是维护价卡的人，授予同一份。
+				// 代码目录由财务在「账务 → 费用代码」页维护，数据归计价保管，登记挂计价的登记册 Intake；授予按能力面给，
+				// 与结算参数同是登记册配置写。
 				{Pattern: "/pricing-charge-code-registrations", Handler: pricinghttp.NewRegisterChargeCodeEndpoint(channels.operatorRegistries.pricing, wiring.registrar)},
 				{Pattern: "/pricing-charge-codes", Handler: pricinghttp.NewQueryChargeCodesEndpoint(channels.pricingCatalogue(), wiring.list)},
 			}
@@ -71,7 +72,7 @@ func buildPricingChargeCodes(db *bentopg.DB) (pricingChargeCodeWiring, error) {
 	if err != nil {
 		return pricingChargeCodeWiring{}, fmt.Errorf("parcel-api: charge code registration: %w", err)
 	}
-	list, err := pricingapp.NewListChargeCodesHandler(codes)
+	list, err := pricingapp.NewListChargeCodesHandler(codes, codes, systemClock{})
 	if err != nil {
 		return pricingChargeCodeWiring{}, fmt.Errorf("parcel-api: charge code list: %w", err)
 	}

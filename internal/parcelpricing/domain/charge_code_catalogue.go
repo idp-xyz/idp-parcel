@@ -88,6 +88,16 @@ func (plan PricingPlanVersion) ChargeCodes() []string {
 	return distinctSortedCodes(codes)
 }
 
+// SettledChargeCodes 列出这张卡算出的费用可能带的全部代码：ChargeCodes 之外，再加总额上下限占用的内置码（只占声明了的那一端）。
+// 结算按码找费用项目映射，要映射的就是这一份；目录核对仍按 ChargeCodes，内置码不必登记。
+func (plan PricingPlanVersion) SettledChargeCodes() []string {
+	codes := plan.ChargeCodes()
+	for _, code := range plan.structures.reservedChargeCodes() {
+		codes = append(codes, code.value)
+	}
+	return distinctSortedCodes(codes)
+}
+
 // ChargeCodes 列出这张仓储计费方案各条规则的计价费用代码，去重后升序。
 func (plan WarehousePlan) ChargeCodes() []string {
 	codes := make([]string, 0, len(plan.Rules))

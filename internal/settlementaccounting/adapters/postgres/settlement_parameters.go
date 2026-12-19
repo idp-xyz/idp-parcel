@@ -26,8 +26,8 @@ func NewSettlementParameters(db *bentopg.DB) (*SettlementParameters, error) {
 
 var _ ports.SettlementParameterRead = (*SettlementParameters)(nil)
 
-// settlementParameterRegisters 是开在线登记口的那几本册与它们的表。表名写死在这里，不从请求来。费用项目目录读的是每个
-// 编码最新一版的视图：改过名的编码只列一行。
+// settlementParameterRegisters 是开在线登记口的那几本册与它们的表。表名写死在这里，不从请求来。费用项目目录、会计科目与
+// 费用代码的科目读的是每个键最新一版的视图：改过的只列一行。
 var settlementParameterRegisters = []struct{ register, table, order string }{
 	{"settlement-account", "settlement_account", "direction, account_id"},
 	{"supplier-payable-account", "supplier_payable_account", "supplier_id, legal_entity_id, currency"},
@@ -49,6 +49,8 @@ var settlementParameterRegisters = []struct{ register, table, order string }{
 	{"operating-conversion", "operating_conversion", "from_currency"},
 	{"allocation-fee-item-rule", "allocation_fee_item_rule", "fee_item"},
 	{"allocation-form", "allocation_form_choice", "rule_version"},
+	{"ledger-account", "ledger_account_current", "account_code"},
+	{"charge-code-ledger-account", "charge_code_ledger_account_current", "pricing_charge_code, side"},
 }
 
 // rowAsText 把一行读成「列名 → 串」：时刻经 to_jsonb 成 ISO 串，空格丢掉。租户与入库时刻不是这本册的内容，不出。

@@ -9,7 +9,7 @@ import {
 } from '../../vocabulary/charge-code-catalogue';
 
 // 计价费用代码目录的取数与订阅：一户几十个码，一个标签页里读一次、全站共用（与 use-fee-item-names 同一做法）。读不回不缓存，
-// 下次挂载再问；「费用代码」签登了一笔之后由那一签叫 refreshChargeCodeCatalogue 重读，别的页随之重绘。
+// 下次挂载再问；「账务 → 费用代码」页登了一笔之后由那一页叫 refreshChargeCodeCatalogue 重读，别的页随之重绘。
 
 export const chargeCodeListPath = '/pricing-charge-codes';
 

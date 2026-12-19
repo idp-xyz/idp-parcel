@@ -52,6 +52,17 @@ func (double *chargeCodeCatalogueDouble) ListChargeCodes(context.Context, domain
 	return entries, nil
 }
 
+// chargeCodeUsageDouble 是在用数读口的替身：交回给定的那一份，记下问的时刻。
+type chargeCodeUsageDouble struct {
+	usage map[string]ports.ChargeCodeUsage
+	asked []time.Time
+}
+
+func (double *chargeCodeUsageDouble) ChargeCodeUsage(_ context.Context, _ domain.TenantID, at time.Time) (map[string]ports.ChargeCodeUsage, error) {
+	double.asked = append(double.asked, at)
+	return double.usage, nil
+}
+
 func TestTheChargeCodeCatalogueRegistersARenameAsARevisionAndRefusesMalformedInput(t *testing.T) {
 	catalogue := &chargeCodeCatalogueDouble{}
 	handler, err := application.NewRegisterChargeCodeHandler(catalogue, fixedClock{at: time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)})
@@ -83,10 +94,15 @@ func TestTheChargeCodeCatalogueRegistersARenameAsARevisionAndRefusesMalformedInp
 	}
 }
 
-// 内置的最低、最高收费两码没登过也列，名称取产品的叫法；登过的照登的名称。
+// 内置的最低、最高收费两码没登过也列，名称取产品的叫法；登过的照登的名称。每个码带上此刻的在用数，没登过的内置码也带。
 func TestTheChargeCodeListShowsBuiltInCodesEvenWhenNotRegistered(t *testing.T) {
 	catalogue := &chargeCodeCatalogueDouble{catalogued: map[string]string{"BASE_FREIGHT": "基础运费", "MINIMUM_CHARGE": "保底运费"}}
-	handler, err := application.NewListChargeCodesHandler(catalogue)
+	usage := &chargeCodeUsageDouble{usage: map[string]ports.ChargeCodeUsage{
+		"BASE_FREIGHT":   {PriceCards: 2},
+		"MAXIMUM_CHARGE": {PriceCards: 1},
+	}}
+	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	handler, err := application.NewListChargeCodesHandler(catalogue, usage, fixedClock{at: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,12 +113,16 @@ func TestTheChargeCodeListShowsBuiltInCodesEvenWhenNotRegistered(t *testing.T) {
 	type row struct {
 		Code, Name string
 		BuiltIn    bool
+		Cards      int
 	}
 	var got []row
 	for _, listing := range listings {
-		got = append(got, row{listing.Code, listing.Name, listing.BuiltIn})
+		got = append(got, row{listing.Code, listing.Name, listing.BuiltIn, listing.InUse.PriceCards})
 	}
-	want := []row{{"BASE_FREIGHT", "基础运费", false}, {"MAXIMUM_CHARGE", "最高收费", true}, {"MINIMUM_CHARGE", "保底运费", true}}
+	want := []row{{"BASE_FREIGHT", "基础运费", false, 2}, {"MAXIMUM_CHARGE", "最高收费", true, 1}, {"MINIMUM_CHARGE", "保底运费", true, 0}}
+	if len(usage.asked) != 1 || !usage.asked[0].Equal(now) {
+		t.Fatalf("在用数按 %v 问，想要此刻 %v", usage.asked, now)
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("目录 = %+v，想要 %+v", got, want)
 	}

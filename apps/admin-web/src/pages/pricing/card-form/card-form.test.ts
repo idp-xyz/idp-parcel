@@ -406,7 +406,7 @@ test('费用代码：目录读回之后，卡上目录里没有的码点名到�
     const issues = validateAll(state, spec);
     deepEqual(
       issues.map((issue) => [issue.field, issue.text]),
-      [[field.fee(fuel.uid, 'code'), '费用代码 FUEL_SURCHARGE 不在「费用代码」目录里，先到「费用代码」签登记它，或换一个已登记的']],
+      [[field.fee(fuel.uid, 'code'), '费用代码 FUEL_SURCHARGE 不在「费用代码」目录里，先到「账务 › 费用代码」登记它，或换一个已登记的']],
     );
     state.basics.baseChargeCode = 'MINIMUM_CHARGE';
     ok(validateAll(state, spec).some((issue) => issue.field === field.basics('baseChargeCode')), '内置码不能当基础运费的码');

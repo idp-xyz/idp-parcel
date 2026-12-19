@@ -46,6 +46,8 @@ type settlementParameterRegistrar struct {
 	feeItemRules     *application.RegisterAllocationFeeItemRuleHandler
 	feeItems         *application.RegisterFeeItemHandler
 	forms            *application.RegisterAllocationFormHandler
+	ledgerAccounts   *application.RegisterLedgerAccountHandler
+	ledgerMappings   *application.RegisterChargeCodeLedgerAccountHandler
 	transactor       bentoapp.Transactor
 }
 
@@ -218,6 +220,18 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 		return fail("计价费用代码目录", err)
 	}
 	feeItemMappingHandler.RequireCataloguedChargeCodes(pricingCodeGate)
+	ledgerAccountStore, err := sapostgres.NewLedgerAccounts(db)
+	if err != nil {
+		return fail("会计科目册", err)
+	}
+	ledgerAccountHandler, err := application.NewRegisterLedgerAccountHandler(ledgerAccountStore, ledgerAccountStore, clock)
+	if err != nil {
+		return fail("会计科目登记", err)
+	}
+	ledgerMappingHandler, err := application.NewRegisterChargeCodeLedgerAccountHandler(ledgerAccountStore, ledgerAccountStore, pricingCodeGate, clock)
+	if err != nil {
+		return fail("费用代码科目登记", err)
+	}
 	reweighAdoptionStore, err := sapostgres.NewReweighAdjustmentAdoptions(db)
 	if err != nil {
 		return fail("实测差异自动调整采用册", err)
@@ -283,6 +297,8 @@ func buildSettlementParameterRegistrar(db *bentopg.DB) (*settlementParameterRegi
 		conversions:      conversionHandler,
 		feeItemRules:     feeItemRuleHandler,
 		feeItems:         feeItemHandler,
+		ledgerAccounts:   ledgerAccountHandler,
+		ledgerMappings:   ledgerMappingHandler,
 		forms:            formHandler,
 		transactor:       db.Transactor(),
 	}, nil
@@ -311,7 +327,18 @@ func (registrar *settlementParameterRegistrar) RegisterParameter(ctx context.Con
 	var offPolicy *application.SettlementPolicyNotAcceptedError
 	var uncatalogued *application.FeeItemNotCataloguedError
 	var uncataloguedCode *application.PricingChargeCodeNotCataloguedError
+	var accountMissing *application.LedgerAccountNotRegisteredError
+	var accountRefused *application.LedgerAccountNotAcceptedError
+	var accountConflict *application.LedgerAccountConflictError
 	switch {
+	case errors.As(err, &accountMissing):
+		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterTargetMissing, Detail: accountMissing.Error()}, nil
+	case errors.As(err, &accountRefused):
+		return settlementhttp.ParameterAnswer{
+			Outcome: settlementhttp.ParameterInputNotAccepted, Detail: accountRefused.Error(), Field: accountRefused.Field(),
+		}, nil
+	case errors.As(err, &accountConflict):
+		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterConflict, Detail: accountConflict.Error()}, nil
 	case errors.As(err, &uncatalogued):
 		return settlementhttp.ParameterAnswer{Outcome: settlementhttp.ParameterTargetMissing, Detail: uncatalogued.Error()}, nil
 	case errors.As(err, &uncataloguedCode):
@@ -417,6 +444,30 @@ func parameterStepFor(kind string, raw []byte) (parameterStep, error) {
 				return settlementhttp.ParameterAnswer{}, err
 			}
 			return catalogueOutcome(effect, adoption.Account().String())
+		}, nil
+	case "ledger-account":
+		tenant, registration, err := registrationjson.LedgerAccountFromJSON(raw)
+		if err != nil {
+			return nil, rejected(err)
+		}
+		return func(ctx context.Context, r *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+			effect, err := r.ledgerAccounts.RegisterLedgerAccount(ctx, tenant, registration)
+			if err != nil {
+				return settlementhttp.ParameterAnswer{}, err
+			}
+			return catalogueOutcome(effect, registration.Code().String())
+		}, nil
+	case "charge-code-ledger-account":
+		tenant, mapping, err := registrationjson.ChargeCodeLedgerAccountFromJSON(raw)
+		if err != nil {
+			return nil, rejected(err)
+		}
+		return func(ctx context.Context, r *settlementParameterRegistrar) (settlementhttp.ParameterAnswer, error) {
+			effect, err := r.ledgerMappings.RegisterChargeCodeLedgerAccount(ctx, tenant, mapping)
+			if err != nil {
+				return settlementhttp.ParameterAnswer{}, err
+			}
+			return catalogueOutcome(effect, mapping.ChargeCode().String())
 		}, nil
 	case "fee-item":
 		tenant, registration, err := registrationjson.FeeItemFromJSON(raw)

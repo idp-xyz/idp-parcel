@@ -31,7 +31,7 @@ export type WarehouseLookupKind =
   | 'packaging'
   | 'owner'
   | 'service-product'
-  // 计价费用代码目录（价格表「费用代码」签）：仓储计费方案的规则只用目录里登过的码。
+  // 计价费用代码目录（「账务 › 费用代码」页）：仓储计费方案的规则只用目录里登过的码。
   | 'charge-code';
 
 export interface GuidedSelectOption {

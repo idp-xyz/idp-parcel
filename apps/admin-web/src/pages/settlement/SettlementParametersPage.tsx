@@ -99,7 +99,7 @@ const stallColumns: ListColumn<SettlementParameterRow>[] = [
 export function SettlementParametersPage() {
   // 费用项目按目录上的名称显示：名表读回时重绘。
   useFeeItemNames();
-  // 费用项目映射的计价费用代码只从计价的「费用代码」目录里选：目录读回时重绘。
+  // 费用项目映射一栏按「费用代码」目录上的名称显示计价费用代码：目录读回时重绘。
   useChargeCodeCatalogue();
   // 升级上限按币种目录的小数位写成主单位：目录读回时整页重绘一次。
   useRefdataNames();
@@ -282,6 +282,8 @@ function ParameterGroupView({
   onAnswered: () => void;
 }) {
   const registers = registersOfGroup(group);
+  // 在别的页维护的册（费用项目映射在「账务 › 费用代码」）这里只摆、不登。
+  const registrable = registers.filter((register) => !register.maintainedOn);
   return (
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-center justify-between">
@@ -293,7 +295,7 @@ function ParameterGroupView({
       {registers.map((register) => (
         <RegisterCard key={register.id} register={register} rows={rowsOfRegister(rows, register.id)} operatorNames={operatorNames} />
       ))}
-      {mayWrite ? (
+      {mayWrite && registrable.length > 0 ? (
         <Card>
           <CardHeader>
             <CardTitle>登记</CardTitle>
@@ -301,14 +303,14 @@ function ParameterGroupView({
           <CardContent className="flex flex-col p-0">
             <MultiRegistrationPanel
               moduleId="settlement-parameters"
-              targets={registers.map((register) => targetOf(register, auditorOptions, references))}
+              targets={registrable.map((register) => targetOf(register, auditorOptions, references))}
               problemNote={problemNote}
               // 登成一笔就悄悄重读整页的册面：刚登的那一行要出现在这一签的册里，补登之后停着的计费也可能已经续办。
               onRegistered={() => onAnswered()}
             />
           </CardContent>
         </Card>
-      ) : (
+      ) : mayWrite ? null : (
         <p className="type-body text-idpxyz-textMuted">登记结算参数要持有「登记册配置写」授予。</p>
       )}
     </div>
@@ -330,6 +332,13 @@ function RegisterCard({
       <CardHeader>
         <CardTitle>{register.label}</CardTitle>
         <p className="type-body text-idpxyz-textMuted">{register.purpose}</p>
+        {register.maintainedOn ? (
+          <p className="type-body">
+            <a className="text-idpxyz-link hover:underline" href={register.maintainedOn.href}>
+              {register.maintainedOn.what}：{register.maintainedOn.label}
+            </a>
+          </p>
+        ) : null}
       </CardHeader>
       <CardContent>
         {rows.length === 0 ? (

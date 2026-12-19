@@ -85,6 +85,8 @@ type ChargeCodeListing struct {
 	Revision     int
 	RegisteredAt time.Time
 	BuiltIn      bool
+	// InUse 是此刻用到这个码的在用价卡与仓储计费方案数：财务按它先给会出费用的码归类。
+	InUse ports.ChargeCodeUsage
 }
 
 // builtInChargeCodeNames 是内置码随产品发布的叫法。租户照同一个码登一版就换成自己的名称。
@@ -95,17 +97,23 @@ var builtInChargeCodeNames = map[string]string{
 
 type ListChargeCodesHandler struct {
 	codes ports.ChargeCodeCatalogueRead
+	usage ports.ChargeCodeUsageRead
+	clock ports.Clock
 }
 
-func NewListChargeCodesHandler(codes ports.ChargeCodeCatalogueRead) (*ListChargeCodesHandler, error) {
-	if codes == nil {
-		return nil, errors.New("parcel pricing: listing charge codes needs the catalogue")
+func NewListChargeCodesHandler(codes ports.ChargeCodeCatalogueRead, usage ports.ChargeCodeUsageRead, clock ports.Clock) (*ListChargeCodesHandler, error) {
+	if codes == nil || usage == nil || clock == nil {
+		return nil, errors.New("parcel pricing: listing charge codes needs the catalogue, the usage read and a clock")
 	}
-	return &ListChargeCodesHandler{codes: codes}, nil
+	return &ListChargeCodesHandler{codes: codes, usage: usage, clock: clock}, nil
 }
 
 func (handler *ListChargeCodesHandler) Handle(ctx context.Context, tenant domain.TenantID) ([]ChargeCodeListing, error) {
 	entries, err := handler.codes.ListChargeCodes(ctx, tenant)
+	if err != nil {
+		return nil, fmt.Errorf("list charge codes: %w", err)
+	}
+	usage, err := handler.usage.ChargeCodeUsage(ctx, tenant, handler.clock.Now())
 	if err != nil {
 		return nil, fmt.Errorf("list charge codes: %w", err)
 	}
@@ -115,14 +123,14 @@ func (handler *ListChargeCodesHandler) Handle(ctx context.Context, tenant domain
 		stored[entry.Code] = struct{}{}
 		listings = append(listings, ChargeCodeListing{
 			Code: entry.Code, Name: entry.Name, Revision: entry.Revision, RegisteredAt: entry.RegisteredAt,
-			BuiltIn: domain.IsBuiltInChargeCode(entry.Code),
+			BuiltIn: domain.IsBuiltInChargeCode(entry.Code), InUse: usage[entry.Code],
 		})
 	}
 	for _, code := range domain.BuiltInChargeCodes() {
 		if _, ok := stored[code.String()]; ok {
 			continue
 		}
-		listings = append(listings, ChargeCodeListing{Code: code.String(), Name: builtInChargeCodeNames[code.String()], BuiltIn: true})
+		listings = append(listings, ChargeCodeListing{Code: code.String(), Name: builtInChargeCodeNames[code.String()], BuiltIn: true, InUse: usage[code.String()]})
 	}
 	sort.Slice(listings, func(i, j int) bool { return listings[i].Code < listings[j].Code })
 	return listings, nil
