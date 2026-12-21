@@ -7,6 +7,7 @@ import { GuidedFields } from '../guided-form/GuidedFields';
 import {
   buildGuidedPayload,
   carriedGuidedValues,
+  carriesContent,
   guidedValuesAfterChange,
   initialGuidedValues,
   type GuidedFormDefinition,
@@ -259,12 +260,20 @@ function RegistrationForm({
     setValues((current) => {
       const next = { ...current };
       for (const [path, value] of Object.entries(before)) {
-        if (!(path in carried) && next[path] === value) next[path] = '';
+        if (path in carried || next[path] !== value) continue;
+        // 行表收成一行空的，与刚打开这张表单时一样；写空串会让必填的行表一行都没有。
+        const field = form.fields.find((candidate) => candidate.path === path);
+        next[path] = field?.kind === 'rows' ? initialGuidedValues([field])[path] : '';
       }
       return { ...next, ...carried };
     });
+    if (Object.keys(carried).length === 0) return;
+    // 换了一行，上一行的答复与没填对的提示说的都不是这一行。还在提交的那一笔照等它的答复。
+    setState((current) => (current.kind === 'submitting' ? current : { kind: 'idle' }));
+    setFieldErrors({});
+    setFormError(null);
   }, [pickNonce]);
-  const carriedLabels = form ? form.fields.filter((field) => prefill?.[field.path] !== undefined).map((field) => field.label) : [];
+  const carriedLabels = form ? form.fields.filter((field) => carriesContent(prefill?.[field.path])).map((field) => field.label) : [];
   const landedInScope = useRegistrationLanded();
   // 先把答复摆上再叫重读：重读只换读签那一页，这一句照旧留在面板里。
   const answered = (answer: ApiResult<RegistrationResponseBody>) => {

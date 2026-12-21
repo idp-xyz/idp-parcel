@@ -100,8 +100,8 @@ test('表单挂上页上的候选', () => {
   ok(write?.local && write.required && write.options?.length === 2);
   ok(form.fields.find((field) => field.path === 'interval.capability')?.carried);
   ok(form.fields.find((field) => field.path === 'interval.factKind')?.carried);
-  deepEqual(write?.fills?.('OPERATION_DECISION:WAVE_RELEASE', {}), { 'interval.capability': 'OPERATION_DECISION', 'interval.factKind': 'WAVE_RELEASE' });
-  deepEqual(write?.fills?.('', {}), { 'interval.capability': '', 'interval.factKind': '' });
+  deepEqual(write?.fills?.('OPERATION_DECISION:WAVE_RELEASE', {}, {}), { 'interval.capability': 'OPERATION_DECISION', 'interval.factKind': 'WAVE_RELEASE' });
+  deepEqual(write?.fills?.('', {}, {}), { 'interval.capability': '', 'interval.factKind': '' });
   deepEqual(form.fields.find((field) => field.path === 'interval.objectScope')?.suggestions, context.scopes);
   deepEqual(form.fields.find((field) => field.path === 'interval.authority')?.suggestions, [{ value: 'SYN-AUTH/parcel', label: 'SYN-AUTH/parcel' }]);
   ok(formSections.takeover.some((section) => section.paths.includes('interval.write')));

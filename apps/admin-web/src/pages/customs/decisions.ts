@@ -8,7 +8,8 @@ import {
   handlingRefusalText,
   type DeclarationHandlingResponseBody,
 } from './declaration-handling';
-import { customsDecisionForm, declarationSubmissionFormWith } from './decision-forms';
+import type { CaseEstablishmentSources } from './case-establishment-form';
+import { caseEstablishmentForm, customsDecisionForm, declarationSubmissionFormWith } from './decision-forms';
 
 /**
  * 清关的运营决定口：建案、提交授权、申报提交、放行检查、关闭清关单，以及监管限制的建立与解除。
@@ -74,66 +75,36 @@ const identityNote = ' 所属公司与决定人由系统按登录身份记下，
 
 export const customsDecisionHints: Record<CustomsDecisionKind, string> = {
   'case-establishment':
-    '请填 jurisdiction（辖区）、direction（IMPORT 进口 / EXPORT 出口）、procedure（监管程序）、obligation（关务义务：指名这一次申报的那一项义务，例如带上委托单号；' +
-    '四项相同即同一张清关单）、parcels（包裹号数组）、' +
-    'roles（参与方角色数组，每项填 role、party、authority 三格）。包裹只给号：客户归属与来源资料由系统按已接受的委托取。' +
-    identityNote,
+    '从「待建清关单」点进来时，这一票的辖区、方向、监管程序、关务义务与包裹号都已带好。包裹只给号：客户归属与来源资料由系统按已接受的委托取。' + identityNote,
   'readiness-registration':
-    '请填 unitId（报关批次）、basisRef（就绪依据：资料核对单或存档引用）、judgedAt（判定时间，RFC 3339）。提交授权与提交申报都读它；' +
-    '同一批次同依据同时间重登答已在册，换依据要先撤销再登。需要持有「提交申报」这一种运营决定。' +
-    identityNote,
-  'readiness-revocation':
-    '请填 unitId（报关批次）、cause（撤销原因）、at（撤销时间，RFC 3339）。原判断原样留着，只是不再有效；撤销之后不能再授权或提交。' + identityNote,
+    '提交授权与提交申报都读它。同一批次同依据同时间重登答已在册；换依据要先撤销再登。需要持有「提交申报」这一种运营决定。' + identityNote,
+  'readiness-revocation': '原判断原样留着，只是不再有效；撤销之后不能再授权或提交。' + identityNote,
   'obligation-catalog':
-    '请填 caseRef（清关单标识）、registeredAt（建立时间，RFC 3339）。关闭清关单前先建这份清单；清单空着即没有要了结的事，可以关闭。' +
-    '需要持有「关闭清关单」这一种运营决定。' +
-    identityNote,
-  'obligation-item':
-    '请填 caseRef（清关单标识）、obligation（义务，例如申报、放行、税费）、scope（范围，例如报关批次）、state（CONCLUDED 已了结 / ' +
-    'HANDED_OVER 已移交 / UNRESOLVED 未解决 / CONFLICT 冲突）、basis（依据，例如放行回执的标识）、appliesFrom（从何时起适用，RFC 3339）。' +
-    '已移交的另填 handedTo（接收责任方）；冲突的另填 conflictsWith（至少两份相互矛盾的事实）。' +
-    '情况变了（例如未解决的放行等到了回执）就用更晚的 appliesFrom 再登一版，从那一刻起顶替前一版；不能往前补。' +
-    identityNote,
-  'submission-authorization': '请填 unitId（报关批次）。确认的是这一批次可以提交申报。' + identityNote,
-  'declaration-submission':
-    '请填 unitId（报关批次）、caseId（清关单）、procedure（监管程序）、members（成员包裹号数组）、dossier（申报资料快照引用）、' +
-    'roles（角色快照引用）、target（申报通道）。这里只形成提交版本，发送由系统随后完成。' +
-    identityNote,
-  'release-gate-verification':
-    '请填 scope（申报范围）、action（检查哪一步：OUTBOUND_RELEASE 出库 / LOADING_DEPARTURE 装载出发 / CROSS_CUSTOMS_MOVEMENT 跨关区移动 / ' +
-    'FINAL_DELIVERY 交付）、boundary（边界）。' +
-    identityNote,
-  'case-closure': '请填 caseId（清关单）、cutoffAt（截点，RFC 3339 时间，例如 2026-11-13T08:00:00Z）。还有未了结的事项时答不能关闭并列出来。' + identityNote,
+    '关闭清关单前先建这份清单，再把要核对的事逐项登进去；清单里一项都没有时关不了。需要持有「关闭清关单」这一种运营决定。' + identityNote,
+  'obligation-item': '清单上的事项逐项登记，全部已了结或已移交才能关闭清关单。新登的一版只从它的起点往后算，不能往前补。' + identityNote,
+  'submission-authorization': '确认的是这一批次可以提交申报。' + identityNote,
+  'declaration-submission': '这里只形成提交版本，发送由系统随后完成。' + identityNote,
+  'release-gate-verification': '检查这个报关批次此刻能不能走这一步，并把结果记下来。' + identityNote,
+  'case-closure': '按截点时刻清单上的情况判；还有未了结的事项时答不能关闭并列出来。' + identityNote,
   'manual-lodgement':
-    '没有对接报关行或单一窗口时用这一个：这一版申报你已经在线下递交了，在这里记一笔。请填 version（提交版本，取「提交申报」答复里的 versionId）、' +
-    'original（递交凭据：回单、邮件或受理单的编号或存档引用，必填）。可选：lodgedAt（实际递交的时间，RFC 3339，不能晚于现在、不能早于这一版形成的时间；不填取现在）、' +
-    'reference（对方给的受理号）。系统不发送任何东西；这一版记为「已递交、待确认」，海关的受理与放行随后用「录入海关结果」录进来。' +
-    '登记之后申报准备或提交授权已经失效的，要先重新取得。' +
+    '没有对接报关行或单一窗口时用这一个：这一版申报你已经在线下递交了，在这里记一笔。系统不发送任何东西；这一版记为「已递交、待确认」，' +
+    '海关的受理与放行随后用「录入海关结果」录进来。登记之后申报准备或提交授权已经失效的，要先重新取得。' +
     identityNote,
   'external-result-entry':
-    '没有对接海关或报关行系统时，照回执在这里录入。请填 sourceId（给这条结果起的标识，同一份回执只用一个）、layer（结果层：REGULATORY_RECEIPT 海关已接收 / ' +
-    'BUSINESS_ACCEPTANCE 海关已受理 / PROCESS_DECISION 过程决定 / ASSESSED_DUTY 核定税费 / RELEASE_RESULT 放行结果 / DISPOSITION_DECISION 处置决定）、' +
-    'role（发出结果的机构角色）、rawSemantics（回执原文）、claimedVersion（回执对应的申报版本）、attempt（第几次提交，整数）、scope（申报范围）、' +
-    'occurredAt（回执上的业务时间，RFC 3339）、original（所凭原件的编号或存档引用，必填）。' +
-    '放行结果（layer 填 RELEASE_RESULT）必须另填 release，是一个对象：kind（FULL 完整放行 / PARTIAL 部分放行 / CONDITIONAL 附条件放行）、authority（放行机构）、' +
-    'condition（附条件放行时填条件原文）。更正前一条时填 correctsSourceId。系统会在你填的标识前加上 MANUAL/，与接口送来的结果分开；' +
-    '要更正一条人工录入的结果，correctsSourceId 填带 MANUAL/ 的那个标识。' +
+    '没有对接海关或报关行系统时，照回执在这里录入。放行结果必须另填放行种类与放行机构，附条件放行还要填条件原文。系统会在你填的标识前' +
+    '加上 MANUAL/，与接口送来的结果分开；要更正一条人工录入的结果，「更正哪一条」填带 MANUAL/ 的那个标识。' +
     identityNote,
   'manifest-reference-entry':
-    '监管舱单由承运商在外部形成并提交，这里只记它的引用。没有对接承运商系统时，照承运商给的材料录入。请填 manifestId（舱单号）、version（版本）、' +
-    'procedure（监管程序）、direction（IMPORT 进口 / EXPORT 出口）、scope（范围）、carrier（责任承运商）、original（所凭原件的编号或存档引用，必填）。' +
-    '一份舱单只有一条引用：同一版重录答已在册，同一版内容不同答冲突，要换版本请用「录入外部舱单的新版本」。' +
+    '监管舱单由承运商在外部形成并提交，这里只记它的引用。没有对接承运商系统时，照承运商给的材料录入。一份舱单只有一条引用：同一版重录答' +
+    '已在册，同一版内容不同答冲突，要换版本请用「录入外部舱单的新版本」。' +
     identityNote,
   'manifest-revision-entry':
-    '承运商更正、撤销、替代了舱单或改了范围时用这一个。请填 manifestId、version（新版本）、scope（新范围）、carrier（责任承运商）、' +
-    'original（所凭原件，必填）。程序与方向随在册的引用，不随版本改。' +
-    identityNote,
+    '承运商更正、撤销、替代了舱单或改了范围时用这一个。程序与方向随在册的引用，不随版本改。' + identityNote,
   'regulatory-restriction':
-    '请填 restrictionId（给这条限制起的标识）、decision（依据的那条海关结果的来源标识）、constrains（限制哪几步，数组，取值同放行检查的 action）。' +
-    '依据必须是已登记、可归属、未被更正的海关结果。' +
-    identityNote,
+    '依据必须是已登记、可归属、未被更正的过程决定或处置决定。限制的范围与从何时起生效都取自那条结果，这里只说限制哪几步。' + identityNote,
   'regulatory-restriction-release':
-    '请填 restrictionId（要解除的限制）、result（解除所依据的那条海关放行结果的来源标识）。只有完整放行的结果能解除。' + identityNote,
+    '依据必须与限制同一范围、在限制生效之后：完整放行，或一条过程决定、处置决定。部分放行与附条件放行不能解除；一条决定够不够解除，由你读原文判断。' +
+    identityNote,
 };
 
 /**
@@ -442,11 +413,16 @@ export const caseDecisionTargets: RegistrationTarget[] = (
   ] as const
 ).map(customsDecisionTarget);
 
-/** 同一组口，申报提交那张表单的「由谁报关」换上读回来的那几份协议。 */
-export function caseDecisionTargetsWith(handlingOptions: readonly GuidedSelectOption[]): RegistrationTarget[] {
-  return caseDecisionTargets.map((target) =>
-    target.id === 'declaration-submission' ? { ...target, form: declarationSubmissionFormWith(handlingOptions) } : target,
-  );
+/** 同一组口，表单换上读回来的候选：建清关单的参与方与授权依据，申报提交的「由谁报关」。 */
+export function caseDecisionTargetsWith(
+  handlingOptions: readonly GuidedSelectOption[],
+  establishment: CaseEstablishmentSources,
+): RegistrationTarget[] {
+  return caseDecisionTargets.map((target) => {
+    if (target.id === 'case-establishment') return { ...target, form: caseEstablishmentForm(establishment) };
+    if (target.id === 'declaration-submission') return { ...target, form: declarationSubmissionFormWith(handlingOptions) };
+    return target;
+  });
 }
 
 /** 限制页登记签上追加的两个口。 */

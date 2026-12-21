@@ -2,7 +2,7 @@ import { MasterCodeField } from '../../pages/document-numbering/MasterCodeField'
 import { useId, type ReactNode } from 'react';
 import { Button, Input, Textarea } from '@idpxyz/ui-primitives';
 import { InstantInput } from './InstantInput';
-import { emptyRowFor, fieldValueOf, guidedFieldShown, suggestionsOf, type GuidedFieldSpec, type GuidedFormValues, type GuidedSelectOption } from './guided-forms';
+import { emptyRowFor, fieldValueOf, guidedFieldShown, guidedValuesAfterChange, suggestedName, suggestionsOf, type GuidedFieldSpec, type GuidedFormValues, type GuidedSelectOption } from './guided-forms';
 
 const selectClass =
   'w-full rounded border border-idpxyz-border bg-idpxyz-inputBg px-2 py-1.5 type-value text-idpxyz-text focus:outline-none focus:border-idpxyz-accent';
@@ -34,6 +34,7 @@ export function GuidedFields({
             key={field.path}
             field={field}
             rows={Array.isArray(values[field.path]) ? (values[field.path] as GuidedFormValues[]) : []}
+            form={values}
             errors={errors}
             onChange={(next) => onChange(field.path, next)}
           />
@@ -117,6 +118,7 @@ function ScalarField({
   }
 
   const text = typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value);
+  const pickedName = suggestedName(suggestions, text.trim());
   if (field.derive) {
     // 派生格只读：下拉示所选那一项的中文，空着时说它随什么带出（写在 placeholder 里）。
     const shown = field.kind === 'select' ? (field.options?.find((option) => option.value === text)?.label ?? text) : text;
@@ -182,6 +184,7 @@ function ScalarField({
           ) : null}
         </>
       )}
+      {pickedName ? <span className="type-caption text-idpxyz-text">{pickedName}</span> : null}
       {error ? <span className="type-caption text-idpxyz-danger">{error}</span> : field.hint ? <span className="type-caption text-idpxyz-textMuted">{field.hint}</span> : null}
     </div>
   );
@@ -190,11 +193,14 @@ function ScalarField({
 function RowsField({
   field,
   rows,
+  form,
   errors,
   onChange,
 }: {
   field: GuidedFieldSpec;
   rows: GuidedFormValues[];
+  /** 整份表单的值：行里一格的候选与连带可能要看表单上别的格。 */
+  form: GuidedFormValues;
   errors: Record<string, string>;
   onChange: (next: GuidedFormValues[]) => void;
 }) {
@@ -230,8 +236,8 @@ function RowsField({
                 field={sub}
                 value={fieldValueOf(sub, row)}
                 error={errors[`${field.path}[${index}].${sub.path}`]}
-                suggestions={suggestionsOf(sub, row)}
-                onChange={(next) => onChange(rows.map((item, i) => (i === index ? { ...item, [sub.path]: next } : item)))}
+                suggestions={suggestionsOf(sub, row, form)}
+                onChange={(next) => onChange(rows.map((item, i) => (i === index ? guidedValuesAfterChange(rowFields, item, sub.path, next, form) : item)))}
               />
             ))}
           </div>

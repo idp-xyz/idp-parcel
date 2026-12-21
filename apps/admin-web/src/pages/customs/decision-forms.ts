@@ -1,4 +1,10 @@
 import type { GuidedFieldSpec, GuidedFormDefinition, GuidedFormValues, GuidedSelectOption } from '../../components/guided-form/guided-forms';
+import {
+  caseEstablishmentFormWith,
+  caseEstablishmentPrefill,
+  noCaseEstablishmentSources,
+  type CaseEstablishmentSources,
+} from './case-establishment-form';
 import { OWN } from './declaration-handling';
 import type { CustomsDecisionKind } from './decisions';
 
@@ -51,6 +57,8 @@ const resultLayer: GuidedFieldSpec = {
   ],
 };
 
+const originalHint = '编号或存档引用';
+
 const releaseKind: GuidedFieldSpec = {
   path: 'release.kind',
   label: '放行种类',
@@ -85,15 +93,20 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
     text('jurisdiction', '辖区'),
     direction('direction', '方向'),
     text('procedure', '监管程序'),
-    text('obligation', '关务义务', { hint: '指名这一次申报，例如带上委托单号；辖区、方向、程序、义务四项相同即同一张清关单' }),
-    { path: 'parcels', label: '包裹号', kind: 'string-list', required: true, hint: '一行一个包裹号' },
+    text('obligation', '关务义务', { hint: '指名这一次申报，写成「义务名/运单号」；辖区、方向、程序、义务四项相同即同一张清关单' }),
+    { path: 'parcels', label: '包裹号', kind: 'string-list', required: true, hint: '一行一个包裹号；同一票的几件建在同一张里' },
     {
       path: 'roles',
       label: '参与方角色',
       kind: 'rows',
       required: true,
       rowLabel: '角色',
-      rowFields: [text('role', '角色'), text('party', '参与方'), text('authority', '权限')],
+      hint: '从待建清关单点进来时，照这个客户同一监管程序最近的一张带出；没有先例的留空。建好之后改不了，提交前请核对',
+      rowFields: [
+        text('role', '角色', { hint: '例如申报人' }),
+        text('party', '参与方', { hint: '公司主体，或代理报关的供应商' }),
+        text('authority', '授权依据', { hint: '海关备案号，或委托报关协议号；这一家用过的会列出来' }),
+      ],
     },
   ]),
   'readiness-registration': form([
@@ -165,10 +178,10 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
     { path: 'cutoffAt', label: '截点', kind: 'datetime', required: true },
   ]),
   'manual-lodgement': form([
-    text('version', '提交版本'),
-    text('original', '递交凭据'),
-    { path: 'lodgedAt', label: '实际递交时间', kind: 'datetime', hint: '不填则取现在' },
-    text('reference', '受理号', { required: false }),
+    text('version', '提交版本', { hint: '在「申报记录」签点那一行就会带进来' }),
+    text('original', '递交凭据', { hint: '回单、邮件或受理单的编号或存档引用' }),
+    { path: 'lodgedAt', label: '实际递交时间', kind: 'datetime', hint: '不填则取现在；不能晚于现在，也不能早于这一版形成的时间' },
+    text('reference', '受理号', { required: false, hint: '对方给的受理号' }),
   ]),
   'external-result-entry': form(
     [
@@ -180,7 +193,7 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
       { path: 'attempt', label: '第几次提交', kind: 'integer', required: true },
       text('scope', '申报范围（报关批次）'),
       { path: 'occurredAt', label: '回执上的业务时间', kind: 'datetime', required: true },
-      text('original', '所凭原件'),
+      text('original', '所凭原件', { hint: originalHint }),
       text('correctsSourceId', '更正哪一条', { required: false, hint: '更正人工录入的结果时带上 MANUAL/' }),
       releaseKind,
       text('release.authority', '放行机构', { required: false }),
@@ -207,21 +220,21 @@ const forms: Record<CustomsDecisionKind, GuidedFormDefinition> = {
     direction('direction', '方向'),
     text('scope', '范围'),
     text('carrier', '责任承运商'),
-    text('original', '所凭原件'),
+    text('original', '所凭原件', { hint: originalHint }),
   ]),
   'manifest-revision-entry': form([
     text('manifestId', '舱单号'),
     text('version', '新版本'),
     text('scope', '新范围'),
     text('carrier', '责任承运商'),
-    text('original', '所凭原件'),
+    text('original', '所凭原件', { hint: originalHint }),
   ]),
   'regulatory-restriction': form([
-    text('restrictionId', '限制标识'),
-    text('decision', '依据的海关结果'),
+    text('restrictionId', '限制标识', { hint: '给这条限制起的标识，解除时要用' }),
+    text('decision', '依据的海关结果', { hint: '那条海关结果的标识' }),
     { path: 'constrains', label: '限制哪几步', kind: 'choices', required: true, options: guardedActions },
   ]),
-  'regulatory-restriction-release': form([text('restrictionId', '要解除的限制'), text('result', '依据的放行结果')]),
+  'regulatory-restriction-release': form([text('restrictionId', '要解除的限制'), text('result', '依据的海关结果', { hint: '那条放行或决定的标识' })]),
 };
 
 export function customsDecisionForm(kind: CustomsDecisionKind): GuidedFormDefinition {
@@ -232,6 +245,11 @@ export function customsDecisionForm(kind: CustomsDecisionKind): GuidedFormDefini
 export function declarationSubmissionFormWith(options: readonly GuidedSelectOption[]): GuidedFormDefinition {
   const base = forms['declaration-submission'];
   return { ...base, fields: base.fields.map((field) => (field.path === 'handling' ? handlingField(options) : field)) };
+}
+
+/** 建立清关单的表单，接上读回来的候选。 */
+export function caseEstablishmentForm(sources: CaseEstablishmentSources): GuidedFormDefinition {
+  return caseEstablishmentFormWith(forms['case-establishment'], sources);
 }
 
 export type CustomsDecisionPrefill = Partial<Record<CustomsDecisionKind, GuidedFormValues>>;
@@ -249,8 +267,12 @@ function known(values: Record<string, string | undefined>): GuidedFormValues {
  * 清关列表的一行给哪一口带哪几格。按口分开写，不按格名合并：「版本」在线下递交上是申报版本，在舱单上是舱单版本。
  * 只带指名已有单据的格。新版本号、更正对象这类要人判断的格不带——带了就会被原样交出去。
  * 申报范围与边界：放行检查与海关结果按报关批次与它的监管程序判。
+ * establishment 只有待建的一行用得上：关务义务的写法与参与方角色照先例带。
  */
-export function customsDecisionPrefill(row: { key: string; values: Record<string, string> }): CustomsDecisionPrefill {
+export function customsDecisionPrefill(
+  row: { key: string; values: Record<string, string> },
+  establishment: CaseEstablishmentSources = noCaseEstablishmentSources,
+): CustomsDecisionPrefill {
   const v = row.values;
   switch (row.key.slice(0, row.key.indexOf(':'))) {
     case 'case':
@@ -281,11 +303,8 @@ export function customsDecisionPrefill(row: { key: string; values: Record<string
       };
     case 'manifest':
       return { 'manifest-revision-entry': known({ manifestId: v.manifest, carrier: v.carrier }) };
-    // 待建清关单的一行带这一侧的辖区、方向、程序与包裹号；关务义务与参与方角色没有登记册可取，留给人填。
     case 'pending':
-      return {
-        'case-establishment': known({ jurisdiction: v.jurisdiction, direction: v.direction, procedure: v.procedure, parcels: v.parcel }),
-      };
+      return { 'case-establishment': caseEstablishmentPrefill(v, establishment) };
     default:
       return {};
   }

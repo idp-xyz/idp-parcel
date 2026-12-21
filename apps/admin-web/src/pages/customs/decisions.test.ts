@@ -10,11 +10,13 @@ import {
 } from './decisions';
 import { casesTabOf } from './cases-address';
 
-test('清关的每个运营决定口都有路径、标题与填写提示', () => {
+// 每个口都是逐格表单，报文键名在页面上没有地方可填：说明里出现键名，读的人找不到它指哪一格。
+test('清关的每个运营决定口都有路径、标题与说明，说明里不出现报文键名', () => {
   for (const kind of Object.keys(customsDecisionEndpoints) as (keyof typeof customsDecisionEndpoints)[]) {
     match(customsDecisionEndpoints[kind], /^\/customs-[a-z-]+$/);
     ok(customsDecisionTitles[kind].length > 0, kind);
-    ok(customsDecisionHints[kind].includes('请填'), kind);
+    ok(customsDecisionHints[kind].length > 0, kind);
+    equal(/[a-z]/.test(customsDecisionHints[kind]), false, kind);
   }
 });
 
@@ -51,7 +53,7 @@ test('运营决定签在地址里认得出来', () => {
 
 test('录入海关结果的提示说清放行内容怎么填、标识会加前缀，答复词用它自己的那一份', () => {
   const hint = customsDecisionHints['external-result-entry'];
-  for (const word of ['release', 'FULL', 'PARTIAL', 'CONDITIONAL', 'authority', 'original', 'MANUAL/']) ok(hint.includes(word), word);
+  for (const word of ['放行种类', '放行机构', '条件原文', 'MANUAL/']) ok(hint.includes(word), word);
   const target = caseDecisionTargets.find((candidate) => candidate.id === 'external-result-entry');
   equal(target?.outcomeLabels.EXISTING_RESULT, '这条结果已经录过，内容相同');
   ok(target?.undecidedReasonLabels?.RELEASE_SEMANTICS_UNINTERPRETED);

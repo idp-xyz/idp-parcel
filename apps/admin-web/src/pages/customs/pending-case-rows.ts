@@ -9,7 +9,34 @@ import { labelFor } from '../../vocabulary/status';
 
 export const pendingCaseSideWords: Record<PendingCaseParcelBody['direction'], string> = { EXPORT: '出口', IMPORT: '进口' };
 
-export function pendingCaseRows(parcels: readonly PendingCaseParcelBody[]): RegisterRow[] {
+/**
+ * 同一票委托的几件包裹在同一侧、同一条规则上还没建单的那几件，行上一起带给建案表单：关务义务按运单号写，分开建的话第二件会撞上
+ * 辖区、方向、程序、义务四项相同的那一张。
+ */
+function waybillParcels(parcels: readonly PendingCaseParcelBody[], of: PendingCaseParcelBody, candidate: PendingCaseParcelBody['candidates'][number]) {
+  return parcels
+    .filter(
+      (parcel) =>
+        parcel.shipmentRequest === of.shipmentRequest &&
+        parcel.direction === of.direction &&
+        parcel.candidates.some((other) => other.jurisdiction === candidate.jurisdiction && other.procedure === candidate.procedure),
+    )
+    .map((parcel) => parcel.parcel);
+}
+
+/**
+ * 清单被截断时可能只列了一部分包裹的那几票。读口按建单先后、同一委托相邻地列：列不下的从末尾截，末一票可能缺件；只扫了最近
+ * 受理的一批时，起头那一票可能有几件落在没扫到的那一边。
+ */
+export function possiblyPartialShipments(body: PendingCaseParcelsResponseBody): ReadonlySet<string> {
+  const partial = new Set<string>();
+  if (body.parcels.length === 0) return partial;
+  if (body.truncated) partial.add(body.parcels[body.parcels.length - 1].shipmentRequest);
+  if (body.olderUnscanned) partial.add(body.parcels[0].shipmentRequest);
+  return partial;
+}
+
+export function pendingCaseRows(parcels: readonly PendingCaseParcelBody[], partial: ReadonlySet<string> = new Set()): RegisterRow[] {
   return parcels.flatMap((parcel) =>
     parcel.candidates.map((candidate) => ({
       // 行键以 pending: 起头，decision-forms 的 customsDecisionPrefill 按它认出这一行给建立清关单带哪几格。
@@ -17,13 +44,14 @@ export function pendingCaseRows(parcels: readonly PendingCaseParcelBody[]): Regi
       values: {
         waybill: parcel.documentNumber ?? '—',
         parcel: parcel.parcel,
+        waybillParcels: waybillParcels(parcels, parcel, candidate).join('\n'),
         side: pendingCaseSideWords[parcel.direction],
         direction: parcel.direction,
         route: `${parcel.senderCountry} → ${parcel.deliveryCountry}`,
         country: parcel.country,
         jurisdiction: candidate.jurisdiction,
         procedure: candidate.procedure,
-        candidates: candidateNote(parcel, candidate),
+        candidates: candidateNote(parcel, candidate, partial.has(parcel.shipmentRequest)),
         submittedAt: formatInstant(parcel.submittedAt),
         shipmentRequest: parcel.shipmentRequest,
         customer: parcel.customer,
@@ -36,8 +64,9 @@ export function pendingCaseRows(parcels: readonly PendingCaseParcelBody[]): Regi
 }
 
 /** 「规则」那一格：辖区登了覆盖的不用再核；没登的说明要核什么；几条并列时说清是几条。 */
-function candidateNote(parcel: PendingCaseParcelBody, candidate: PendingCaseParcelBody['candidates'][number]): string {
+function candidateNote(parcel: PendingCaseParcelBody, candidate: PendingCaseParcelBody['candidates'][number], partial: boolean): string {
   const notes: string[] = [];
+  if (partial) notes.push('清单没列全，这一票可能还有别的包裹，建之前先核对');
   if (!candidate.coverageRegistered) notes.push(`这个辖区没登覆盖哪些国家，请核对它管不管${parcel.country}`);
   if (parcel.candidates.length > 1) notes.push(`这一侧有 ${parcel.candidates.length} 条可用的规则，选对的那一条`);
   return notes.join('；');

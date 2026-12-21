@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { deepEqual, equal } from 'node:assert/strict';
 import type { PendingCaseParcelBody, PendingCaseParcelsResponseBody } from './api';
-import { endedCaseSummary, pendingCaseEmpty, pendingCaseRows, pendingCaseSummary } from './pending-case-rows';
+import { endedCaseSummary, pendingCaseEmpty, pendingCaseRows, pendingCaseSummary, possiblyPartialShipments } from './pending-case-rows';
 import { customsDecisionPrefill } from './decision-forms';
 
 const exportSide: PendingCaseParcelBody = {
@@ -63,11 +63,40 @@ test('同一侧有几条可用的规则就几行，各行注明要选；辖区�
   equal(new Set(rows.map((row) => row.key)).size, 2);
 });
 
-test('建立清关单带辖区、方向、程序与包裹号，义务与角色不带', () => {
+test('建立清关单带这一侧的辖区、方向、程序与包裹号，没读到先例时义务留空、角色留一行空的', () => {
   const [row] = pendingCaseRows([exportSide]);
   deepEqual(customsDecisionPrefill(row), {
-    'case-establishment': { jurisdiction: 'SYN-JUR-CN', direction: 'EXPORT', procedure: 'SYN-PROC-CN-EXPORT', parcels: 'SYN-PCL-01' },
+    'case-establishment': {
+      jurisdiction: 'SYN-JUR-CN',
+      direction: 'EXPORT',
+      procedure: 'SYN-PROC-CN-EXPORT',
+      obligation: '',
+      parcels: 'SYN-PCL-01',
+      roles: [{ role: '', party: '', authority: '' }],
+    },
   });
+});
+
+// Covers: 四项相同即同一张清关单——义务按运单号写，同一票的几件要一起带，分开建第二件就撞上。
+test('同一票同一侧的几件一起带；另一侧、别的委托的不带', () => {
+  const second = { ...exportSide, parcel: 'SYN-PCL-02' };
+  const other = { ...exportSide, parcel: 'SYN-PCL-03', shipmentRequest: 'SHR-OTHER' };
+  const rows = pendingCaseRows([exportSide, second, other, importSide]);
+  equal(rows.find((row) => row.values.parcel === 'SYN-PCL-02')?.values.waybillParcels, 'SYN-PCL-01\nSYN-PCL-02');
+  equal(rows.find((row) => row.values.parcel === 'SYN-PCL-03')?.values.waybillParcels, 'SYN-PCL-03');
+  equal(rows.find((row) => row.values.direction === 'IMPORT')?.values.waybillParcels, importSide.parcel);
+});
+
+// Covers: 清单从末尾截、同一委托相邻——只带得出一部分包裹的那一票要说出来，不然余下的会另成一张。
+test('清单没列全时，可能缺件的那一票在行上写明', () => {
+  const first = { ...exportSide, parcel: 'SYN-PCL-A', shipmentRequest: 'SHR-A' };
+  const last = { ...exportSide, parcel: 'SYN-PCL-Z', shipmentRequest: 'SHR-Z' };
+  deepEqual([...possiblyPartialShipments(body([first, last]))], []);
+  deepEqual([...possiblyPartialShipments(body([first, last], 1, true))], ['SHR-Z']);
+  deepEqual([...possiblyPartialShipments(body([first, last], 1, true, true))], ['SHR-Z', 'SHR-A']);
+  const rows = pendingCaseRows([first, last], new Set(['SHR-Z']));
+  equal(rows[0].values.candidates.includes('清单没列全'), false);
+  equal(rows[1].values.candidates.startsWith('清单没列全，这一票可能还有别的包裹'), true);
 });
 
 test('摘要数包裹与侧，截断时照实说还有没列出的', () => {

@@ -59,9 +59,10 @@ export interface GuidedFieldSpec {
   autoIdPrefix?: string;
   /**
    * 文本格的建议值：输入框下挂一份候选，照样可以手输。给函数时按这一格所在的那一行算（顶层格给整份表单的值），一行里的
-   * 建议因此随同一行别的格变——账号使用授权只列这一行候选渠道上的。没有候选就不挂。
+   * 建议因此随同一行别的格变——账号使用授权只列这一行候选渠道上的。第二个入参是整份表单的值：清关单一行角色的授权依据
+   * 还要看表单上的辖区。没有候选就不挂。
    */
-  suggestions?: readonly GuidedSelectOption[] | ((row: GuidedFormValues) => readonly GuidedSelectOption[]);
+  suggestions?: readonly GuidedSelectOption[] | ((row: GuidedFormValues, form: GuidedFormValues) => readonly GuidedSelectOption[]);
   /** kind 为 rows 时每一行的列定义。 */
   rowFields?: readonly GuidedFieldSpec[];
   rowLabel?: string;
@@ -101,10 +102,11 @@ export interface GuidedFieldSpec {
   /** kind 为 rows 时，每行只取这一格，报文里是这些值的数组——段链与网点名单是编码的数组，一行一个才挂得上挑选框。 */
   itemPath?: string;
   /**
-   * 这一格填成某个值时顺带写进同一份表单的别的格（只给顶层格）：选中一份结算政策，主体、对方与币种照那份政策上写的落下。
-   * 交回 undefined 是这个值认不出（还在输入、或不在已读回的候选里），什么都不带；带进来的格人照样能改。
+   * 这一格填成某个值时顺带写进别的格：选中一份结算政策，主体、对方与币种照那份政策上写的落下。顶层格写进整份表单，行里的格
+   * 只写进它那一行；第三个入参总是整份表单的值。交回 undefined 是这个值认不出（还在输入、或不在已读回的候选里），什么都不带；
+   * 带进来的格人照样能改。
    */
-  fills?: (value: string, values: GuidedFormValues) => GuidedFormValues | undefined;
+  fills?: (value: string, values: GuidedFormValues, form: GuidedFormValues) => GuidedFormValues | undefined;
 }
 
 /** 这一格此刻在不在表单上（shownWhen）。 */
@@ -113,19 +115,20 @@ export function guidedFieldShown(field: GuidedFieldSpec, values: GuidedFormValue
 }
 
 /**
- * 人改了一格之后整份表单的值：改的那一格落下，它的 fills 认得这个值时连带的几格一并写进去。同一路径摆着几种写法时
- * （按别的格切换的 shownWhen），按改之前此刻画着的那一种算。
+ * 人改了一格之后这一组格的值：改的那一格落下，它的 fills 认得这个值时连带的几格一并写进去。同一路径摆着几种写法时
+ * （按别的格切换的 shownWhen），按改之前此刻画着的那一种算。改的是行里的一格时 values 是那一行，form 另给整份表单的值。
  */
 export function guidedValuesAfterChange(
   fields: readonly GuidedFieldSpec[],
   values: GuidedFormValues,
   path: string,
   next: unknown,
+  form?: GuidedFormValues,
 ): GuidedFormValues {
   const changed = { ...values, [path]: next };
   const field = fields.find((candidate) => candidate.path === path && guidedFieldShown(candidate, values));
   if (field?.fills === undefined || typeof next !== 'string') return changed;
-  const filled = field.fills(next, changed);
+  const filled = field.fills(next, changed, form ?? changed);
   return filled === undefined ? changed : { ...changed, ...filled };
 }
 
@@ -210,6 +213,14 @@ export function carriedGuidedValues(fields: readonly GuidedFieldSpec[], carried:
     if (value !== undefined) known[field.path] = value;
   }
   return known;
+}
+
+/** 带进来的这一格有没有内容：空串、一行都没填的行表是「这一行没有可带的」，不该对人说成带入了。 */
+export function carriesContent(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.some((item) => (typeof item === 'object' && item !== null ? Object.values(item).some(carriesContent) : carriesContent(item)));
+  }
+  return value !== undefined && value !== null && value !== '';
 }
 
 export function emptyRowFor(rowFields: readonly GuidedFieldSpec[]): GuidedFormValues {
@@ -456,10 +467,16 @@ function valueOfRaw(field: GuidedFieldSpec, raw: unknown): unknown {
   }
 }
 
-/** 一格此刻的建议值；row 是这一格所在的那一行，顶层格是整份表单的值。 */
-export function suggestionsOf(field: GuidedFieldSpec, row: GuidedFormValues): readonly GuidedSelectOption[] {
+/** 一格此刻的建议值；row 是这一格所在的那一行，form 是整份表单的值，顶层格两者相同、不必另给。 */
+export function suggestionsOf(field: GuidedFieldSpec, row: GuidedFormValues, form: GuidedFormValues = row): readonly GuidedSelectOption[] {
   if (field.suggestions === undefined) return [];
-  return typeof field.suggestions === 'function' ? field.suggestions(row) : field.suggestions;
+  return typeof field.suggestions === 'function' ? field.suggestions(row, form) : field.suggestions;
+}
+
+/** 格里填着的值在候选里的名字；候选只写了值本身、或值不在候选里就没有。格里显的是标识，人核对的是名字。 */
+export function suggestedName(options: readonly GuidedSelectOption[], value: string): string | undefined {
+  const picked = options.find((option) => option.value === value);
+  return picked && picked.label !== picked.value ? picked.label : undefined;
 }
 
 /** 当天第几分钟写回 HH:MM；不是 0–1439 的整数就原样交回。册上示截单时刻、表单回填都用它。 */

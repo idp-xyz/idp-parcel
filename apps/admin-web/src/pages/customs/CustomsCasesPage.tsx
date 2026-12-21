@@ -34,6 +34,7 @@ import {
   type BrokerAgreementChoice,
 } from './declaration-handling';
 import { useBrokerAgreements } from './use-broker-agreements';
+import { useCaseEstablishmentSources } from './use-case-establishment';
 import { formatMoney } from '../settlement/money';
 import { manualCustomsFeesOf, type SupplierCostAdjustmentRecord } from '../settlement/supplier-cost-adjustments';
 import { customsDecisionPrefill, type CustomsDecisionPrefill } from './decision-forms';
@@ -75,7 +76,7 @@ import {
 } from './api';
 import { everyPage } from './every-page';
 import { admissionRejudgementNote } from './admission-rejudgement';
-import { endedCaseSummary, pendingCaseEmpty, pendingCaseRows, pendingCaseSummary } from './pending-case-rows';
+import { endedCaseSummary, pendingCaseEmpty, pendingCaseRows, pendingCaseSummary, possiblyPartialShipments } from './pending-case-rows';
 import { casesHash, casesTabOf, casesTabs, unadmittedOnlyOf, type CasesTab } from './cases-address';
 import { problemNote, registrationFormHints, registrationSnapshotHints, registrationTitles } from './presentation';
 import { customsRegistrationForm, emptyCustomsFormChoices } from './registration-forms';
@@ -506,11 +507,11 @@ function CustomsCasesTable() {
 }
 
 // 待建清关单：已受理的跨境运单里，登了要建清关单的那一侧还没有清关单的。不翻页——建一张少一行，人照着从上往下做；读口一次
-// 至多列一页那么多，只扫最近受理的一批；还有没列出的、更早受理的没查的，都在摘要里照实说。一行的「建立清关单」把辖区、方向、程序与包裹号带进运营决定签的建案表单，
-// 关务义务与参与方角色没有登记册可取，人在表单里填。
+// 至多列一页那么多，只扫最近受理的一批；还有没列出的、更早受理的没查的，都在摘要里照实说。一行的「建立清关单」把这一票带进运营决定签的建案表单：关务义务按
+// 运单号写，参与方角色照同一客户的先例带（case-establishment-form.ts）。
 //
 // 走完了（送达、退回等）却一直没建过单的另看一组：建单已经赶不上报关，剩下的是要不要补报。按钮照留，补报也从这里起。
-const pendingColumns = (ended: boolean, onEstablish: (row: RegisterRow) => void): ListColumn<RegisterRow>[] => [
+const pendingColumns = (ended: boolean, ready: boolean, onEstablish: (row: RegisterRow) => void): ListColumn<RegisterRow>[] => [
   ...recordColumns(
     [
       { id: 'waybill', header: '运单号', mono: true, nowrap: true },
@@ -540,7 +541,9 @@ const pendingColumns = (ended: boolean, onEstablish: (row: RegisterRow) => void)
     render: (row) => (
       <button
         type="button"
-        className="border rounded px-3 py-1 type-body leading-5"
+        className="border rounded px-3 py-1 type-body leading-5 disabled:opacity-50"
+        // 先例还没读回时带不全，等读回再点。
+        disabled={!ready}
         onClick={(event) => {
           // 不让这一下再冒成整行的点选：整行点选只带格、不换签。
           event.stopPropagation();
@@ -556,7 +559,7 @@ const pendingColumns = (ended: boolean, onEstablish: (row: RegisterRow) => void)
 const loadPendingCaseParcels = () => listPendingCaseParcels();
 
 // 读口没有检索参数（不翻页、一次一页），检索框只筛这一页，所以不另摆只筛本页的小框。
-function PendingCaseParcelsTable({ onEstablish }: { onEstablish: (row: RegisterRow) => void }) {
+function PendingCaseParcelsTable({ ready, onEstablish }: { ready: boolean; onEstablish: (row: RegisterRow) => void }) {
   const [search, setSearch] = useTabViewState('PendingCaseParcelsTable.search', '');
   // 不跟着记住：首页待办点进来要看的是待建，上次留着这一勾就会给出另一张表。
   const [endedOnly, setEndedOnly] = useState(false);
@@ -565,7 +568,9 @@ function PendingCaseParcelsTable({ onEstablish }: { onEstablish: (row: RegisterR
   const body = outcomeBody(answer);
   // 补报完最后一侧之后那一格跟着收起，不能让人停在一张空表上找不到回去的开关。
   const endedShown = endedOnly && (body === null || body.endedCount > 0);
-  const rows = pendingCaseRows((endedShown ? body?.endedParcels : body?.parcels) ?? []);
+  const rows = endedShown
+    ? pendingCaseRows(body?.endedParcels ?? [])
+    : pendingCaseRows(body?.parcels ?? [], body ? possiblyPartialShipments(body) : undefined);
   const empty = pendingCaseEmpty(body);
   return (
     <ListPageTemplate<RegisterRow>
@@ -586,7 +591,7 @@ function PendingCaseParcelsTable({ onEstablish }: { onEstablish: (row: RegisterR
         ) : undefined
       }
       filterSummary={body ? (endedShown ? endedCaseSummary(body) : pendingCaseSummary(body)) : undefined}
-      columns={pendingColumns(endedShown, onEstablish)}
+      columns={pendingColumns(endedShown, ready, onEstablish)}
       rows={rows.filter((row) => matchesSearch(search, Object.values(row.values)))}
       rowKey={(row) => row.key}
       emptyRowsNote={pageEmptyNote('待建清关单', rows.length)}
@@ -1315,9 +1320,10 @@ export function CustomsCasesPage() {
   // 行上的按钮指名了要办的那一口时给；整行点选不指名，留在人选着的那一口。
   const [seedTarget, setSeedTarget] = useState<string | undefined>(undefined);
   const agreements = useBrokerAgreements();
-  const decisionTargets = useMemo(() => caseDecisionTargetsWith(handlingOptions(agreements ?? [])), [agreements]);
+  const { sources: establishment, ready: establishmentReady } = useCaseEstablishmentSources(tab === 'pending' || tab === 'decisions', agreements);
+  const decisionTargets = useMemo(() => caseDecisionTargetsWith(handlingOptions(agreements ?? []), establishment), [agreements, establishment]);
   const pick = (row: RegisterRow, target?: string) => {
-    setPrefill(customsDecisionPrefill(row));
+    setPrefill(customsDecisionPrefill(row, establishment));
     setSeedTarget(target);
     setPickNonce((nonce) => nonce + 1);
   };
@@ -1352,6 +1358,7 @@ export function CustomsCasesPage() {
             </TabsContent>
             <TabsContent value="pending" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
               <PendingCaseParcelsTable
+                ready={establishmentReady}
                 onEstablish={(row) => {
                   pick(row, 'case-establishment');
                   place('decisions', false);
