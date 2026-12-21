@@ -54,7 +54,7 @@ const columns: ListColumn<LabelChannelEndpointRow>[] = [
 
 /** 「渠道端点」签：哪些渠道账号接了连接器、接到哪里。每个账号只列最新一次登记；登记在「经办」签的「登记渠道端点」。 */
 export function LabelChannelEndpointsView() {
-  const { answer, reload } = useRegisterRead(listLabelChannelEndpoints);
+  const { answer, reload } = useRegisterRead('shipment-request', listLabelChannelEndpoints);
   const rows = answer?.kind === 'outcome' ? answer.body.rows : [];
 
   return (

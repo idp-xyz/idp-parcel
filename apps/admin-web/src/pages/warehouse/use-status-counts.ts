@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { queryClient } from '../../query/client';
+import { useTenantKey } from '../use-operator-binding';
+import { loaderKey, useAnswer, useRetryWhenChanged } from '../../query/answers';
 import type { ApiResult } from '../catalogue-api';
 import { catalogueConditionsQuery, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 
@@ -17,35 +20,26 @@ export function useStatusCounts<Body extends { page: CataloguePage }>(
   values: readonly string[],
   refresh: number,
 ): Readonly<Record<string, number | null>> {
-  const [counts, setCounts] = useState<Record<string, number | null>>({});
-  const signature = `${catalogueConditionsQuery(base)}\n${dimension}\n${values.join(',')}`;
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const once = await load(base, null);
-      const facet = once.kind === 'outcome' ? (once.body as { facets?: CatalogueFacets }).facets?.[dimension] : undefined;
-      if (facet) {
-        const fromFacet: Record<string, number | null> = {};
-        for (const value of values) {
-          fromFacet[value] = facet.find((item) => item.value === value)?.count ?? 0;
-        }
-        if (!cancelled) setCounts(fromFacet);
-        return;
-      }
-      const entries = await Promise.all(
-        values.map(async (value): Promise<[string, number | null]> => {
-          const answer = await load({ ...base, filters: { ...base.filters, [dimension]: [value] } }, null);
-          return [value, answer.kind === 'outcome' ? answer.body.page.total : null];
-        }),
-      );
-      if (!cancelled) setCounts(Object.fromEntries(entries));
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // base 与 values 每次渲染可以是新对象，认的是它们的签名。
-  }, [load, signature, refresh]);
-
-  return counts;
+  const tenant = useTenantKey();
+  const key = [...loaderKey('warehouse', load), 'counts', catalogueConditionsQuery(base), dimension];
+  const { answer, retry } = useAnswer(key, () => load(base, null));
+  const facet = answer?.kind === 'outcome' ? (answer.body as { facets?: CatalogueFacets }).facets?.[dimension] : undefined;
+  // 不提供分面的旧接口按状态分别查询。某一个失败只让这一格为空并立即过期。
+  const parts = useQueries({
+    queries: !facet && answer?.kind === 'outcome' ? values.map(value => ({
+      queryKey: [tenant, ...key, value],
+      queryFn: () => load({ ...base, filters: { ...base.filters, [dimension]: [value] } }, null),
+    })) : [],
+  }, queryClient);
+  useRetryWhenChanged(refresh, () => {
+    retry();
+    for (const part of parts) void part.refetch({ cancelRefetch: false });
+  });
+  if (answer?.kind !== 'outcome') return {};
+  return Object.fromEntries(values.map((value, i) => {
+    const part = parts[i]?.data;
+    const count = facet ? facet.find(item => item.value === value)?.count ?? 0
+      : part?.kind === 'outcome' ? part.body.page.total : null;
+    return [value, count];
+  }));
 }

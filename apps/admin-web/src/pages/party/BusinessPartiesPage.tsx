@@ -554,7 +554,7 @@ function CatalogueCursorScope<C extends CatalogueConditions, Body extends { page
   load: (conditions: C, after: string | null) => Promise<ApiResult<Body>>;
   children: (cursor: CatalogueCursor<Body>) => ReactNode;
 }) {
-  return <>{children(useCatalogueCursor(conditions, load, table))}</>;
+  return <>{children(useCatalogueCursor('party', conditions, load, table))}</>;
 }
 
 // 垫着上一页重读时（held-catalogue-page.ts）表格区的页面态：摆着的是行，不是骨架，也不是空态。

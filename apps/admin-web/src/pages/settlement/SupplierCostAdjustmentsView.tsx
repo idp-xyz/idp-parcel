@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
@@ -11,7 +11,7 @@ import { catalogueViewState, formatInstant } from '../catalogue-view';
 import { hiddenDecisionHint, manualSupplierCostDecision } from '../operator-grants';
 import { useSettledKeyword } from '../use-catalogue-cursor';
 import { useMayMakeDecision } from '../use-operator-grants';
-import { useRegisterRead } from '../use-register-read';
+import { useAnswer } from '../../query/answers';
 import { feeItemLabel } from './ops-refs';
 import { formatMoney } from './ops-ui';
 import { namedRef, type PartyNames } from './party-names';
@@ -157,8 +157,9 @@ export function SupplierCostAdjustmentsView({
   const [registering, setRegistering] = useState(false);
   const [withdrawing, setWithdrawing] = useState<SupplierCostAdjustmentRecord | null>(null);
   const settled = useSettledKeyword(parcel);
-  const read = useCallback(() => listSupplierCostAdjustments(settled), [settled]);
-  const { answer, reload } = useRegisterRead(read);
+  const { answer, retry: reload } = useAnswer(
+    ['settlement', 'cost-adjustments', settled], () => listSupplierCostAdjustments(settled),
+  );
   const rows = answer?.kind === 'outcome' ? answer.body.rows : [];
   const open = mayRegister && (registering || requested !== '');
 

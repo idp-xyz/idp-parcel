@@ -80,6 +80,8 @@ export function useTabScroll(key: string, ready: boolean) {
   }, [snapshot, ready]);
   return {
     ref,
+    // 手动恢复的滚动位置已经是目标坐标，后到的异步区块不再由浏览器二次调整。
+    style: { overflowAnchor: 'none' as const },
     onScroll: (event: UIEvent<HTMLDivElement>) => {
       if (!ready) return;
       snapshot.current.scrollTop = event.currentTarget.scrollTop;

@@ -215,11 +215,11 @@ const loadSupplierAgreements = () => listSupplierAgreements({ pageSize: 200 });
  * 收窄、价卡方案按这一行的协议收窄。哪本册读不到，那几格就只能手填；候选渠道册读不到退回手填编号。
  */
 function SourcingEntry() {
-  const products = useRegisterRead(loadChannelProducts).answer;
-  const scopes = useRegisterRead(loadScopeNames).answer;
-  const cards = useRegisterRead(loadPriceCards).answer;
-  const uses = useRegisterRead(loadChannelAccountUses).answer;
-  const agreements = useRegisterRead(loadSupplierAgreements).answer;
+  const products = useRegisterRead('party', loadChannelProducts).answer;
+  const scopes = useRegisterRead('party', loadScopeNames).answer;
+  const cards = useRegisterRead('pricing', loadPriceCards).answer;
+  const uses = useRegisterRead('party', loadChannelAccountUses).answer;
+  const agreements = useRegisterRead('party', loadSupplierAgreements).answer;
   const channels = products?.kind === 'outcome' ? channelProductOptionsOf(products.body.channelProducts, new Map(), new Date()) : null;
   const registers: SourcingRegisters = {
     ...emptySourcingRegisters,
@@ -246,7 +246,7 @@ function TiedDecisions({ onRule }: { onRule: RuleTie }) {
   const [scopeDraft, setScopeDraft] = useState(subject?.scope ?? '');
   const [mappingDraft, setMappingDraft] = useState(subject?.mapping ?? '');
   const [view, setView] = useTabViewState<TiedChannelSelectionView>('TiedDecisions.view', 'awaiting');
-  const { answer, pagination, retry } = useCatalogueCursor(tiedChannelSelectionConditions(view, subject), listTiedChannelSelectionDecisions, 'listTiedChannelSelectionDecisions');
+  const { answer, pagination, retry } = useCatalogueCursor('channel-selection', tiedChannelSelectionConditions(view, subject), listTiedChannelSelectionDecisions, 'listTiedChannelSelectionDecisions');
   // 地址上的检索词是决定号:从出面单的答复点过来时直接打开那一条。
   const [addressedDecision, changeAddress] = useAddressKeyword();
   const [inspecting, selectDecision] = useTabViewState<string | null>('TiedDecisions.selected', addressedDecision.trim() === '' ? null : addressedDecision.trim());

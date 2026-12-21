@@ -47,7 +47,7 @@ const columns: ListColumn<TrackingSourceEndpointRecord>[] = [
 
 /** 「轨迹源端点」签：哪些轨迹源由系统去拉。每个源只列最新一次登记。 */
 export function TrackingSourceEndpointsView() {
-  const { answer, reload } = useRegisterRead(listTrackingSourceEndpoints);
+  const { answer, reload } = useRegisterRead('operations', listTrackingSourceEndpoints);
   const rows = answer?.kind === 'outcome' ? answer.body.endpoints : [];
 
   return (

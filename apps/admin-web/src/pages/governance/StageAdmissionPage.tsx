@@ -104,19 +104,19 @@ function registerCount(answer: ApiResult<{ page: CataloguePage }> | null): numbe
  * 暂停决定、恢复决定、对象级接管；恢复与接管的盘点明细住 jsonb，属详情读法，本页列引用与时点。
  */
 export function StageAdmissionPage() {
-  const intervalsCursor = useCatalogueCursor(noConditions, listAuthorityIntervals, 'listAuthorityIntervals');
-  const suspensionsCursor = useCatalogueCursor(noConditions, listSuspensions, 'listSuspensions');
-  const resumptionsCursor = useCatalogueCursor(noConditions, listResumptions, 'listResumptions');
-  const takeoversCursor = useCatalogueCursor(noConditions, listTakeovers, 'listTakeovers');
-  const reviewsCursor = useCatalogueCursor(noConditions, listStageReviews, 'listStageReviews');
+  const intervalsCursor = useCatalogueCursor('governance', noConditions, listAuthorityIntervals, 'listAuthorityIntervals');
+  const suspensionsCursor = useCatalogueCursor('governance', noConditions, listSuspensions, 'listSuspensions');
+  const resumptionsCursor = useCatalogueCursor('governance', noConditions, listResumptions, 'listResumptions');
+  const takeoversCursor = useCatalogueCursor('governance', noConditions, listTakeovers, 'listTakeovers');
+  const reviewsCursor = useCatalogueCursor('governance', noConditions, listStageReviews, 'listStageReviews');
   // 页头指标各读一次，与登记记录签里各册的翻页互不牵连：人翻到阶段决定第二页，页头的「最近阶段决定」不该跟着变。
-  const coverage = useRegisterRead(readAdmissionCoverage);
-  const latestReviews = useRegisterRead(readLatestStageReviews);
-  const unresumed = useRegisterRead(readUnresumedSuspensions);
+  const coverage = useRegisterRead('governance', readAdmissionCoverage);
+  const latestReviews = useRegisterRead('governance', readLatestStageReviews);
+  const unresumed = useRegisterRead('governance', readUnresumedSuspensions);
   // 提议册不进整页的页面态：它读不到只是那一张卡说读不到，不该把现状与五册一起挡掉。
-  const proposals = useRegisterRead(listProposals);
+  const proposals = useRegisterRead('governance', listProposals);
   // 名称表同提议册一样不进整页的页面态：读不到时各处照旧显示范围编号，页面照常可用。
-  const scopeNameRead = useRegisterRead(listScopeNames);
+  const scopeNameRead = useRegisterRead('governance', listScopeNames);
   const shownScopeNames = useLastAnswer(scopeNameRead.answer);
   const mayNameScopes = useMayMakeDecision('GOVERNANCE_ADMISSION_OPENING');
   const [namingScope, setNamingScope] = useState<string | null>(null);

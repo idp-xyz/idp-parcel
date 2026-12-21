@@ -66,7 +66,7 @@ export function InstructionList({ filters }: { filters: QueueFilters }) {
     sort: sort.dir === 1 ? receivedKey : `-${receivedKey}`,
     filters: status === allQueues ? baseFilters : { ...baseFilters, status: [status] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listInstructions, 'listInstructions');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listInstructions, 'listInstructions');
   const held = heldCataloguePage(answer, previous, (body) => body.instructions.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.instructions : (held?.body.instructions ?? noRows);
   const counts = useStatusCounts(listInstructions, base, 'status', queueStatuses, refreshes);

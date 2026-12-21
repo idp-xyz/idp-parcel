@@ -74,7 +74,7 @@ function UnclaimedList() {
     sort: sort.dir === -1 ? `-${receivedKey}` : receivedKey,
     filters: status === allQueues ? baseFilters : { ...baseFilters, status: [status] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listUnclaimedArrivals, 'listUnclaimedArrivals');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listUnclaimedArrivals, 'listUnclaimedArrivals');
   const held = heldCataloguePage(answer, previous, (body) => body.arrivals.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.arrivals : (held?.body.arrivals ?? []);
   const counts = useStatusCounts(listUnclaimedArrivals, base, 'status', queueStatuses, refreshes);

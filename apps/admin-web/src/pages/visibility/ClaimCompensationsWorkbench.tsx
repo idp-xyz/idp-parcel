@@ -131,7 +131,7 @@ export function ClaimCompensationsWorkbench({ names, onOpenClaim }: { names: Par
     if (hash.startsWith('#/')) window.history.replaceState(window.history.state, '', compensationsHash(hash, next));
   };
   const conditions = compensationConditions(useSettledKeyword(search), progress, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listClaimCompensations, 'listClaimCompensations');
+  const { answer, pagination, retry } = useCatalogueCursor('settlement', conditions, listClaimCompensations, 'listClaimCompensations');
   const rows = answer?.kind === 'outcome' ? answer.body.compensations : [];
   const counts = facetCountsOf(answer?.kind === 'outcome' ? answer.body.facets : null, 'progress');
   const countOf = (...codes: readonly string[]) => (counts === null ? null : codes.reduce((sum, code) => sum + (counts.get(code) ?? 0), 0));

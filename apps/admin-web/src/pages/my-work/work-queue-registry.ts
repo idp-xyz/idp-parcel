@@ -1,3 +1,5 @@
+import { queryClient } from '../../query/client';
+import { currentTenantKey } from '../../query/session';
 import { casesHash, unadmittedObjectsHash } from '../customs/cases-address';
 import { disputedStatementsHash } from '../settlement/reconciliation-address';
 import { settlementStallsHash } from '../settlement/parameters-address';
@@ -60,28 +62,28 @@ export interface WorkQueueSpec extends QueueDuty {
 }
 
 // 一轮刷新里几支队列问同一个读口（卡关与配置缺口、提议的待确认与我发起的），只问一次：答复按键记几秒。
-const shared = new Map<string, { at: number; answer: Promise<unknown> }>();
 const SHARED_FOR = 5_000;
 
-/** 人刚在某页办完事、要重读那一页的队列时先忘掉记着的答复：办之前问到的不能再当新的用。 */
-export function forgetSharedAnswers(): void {
-  shared.clear();
+export function forgetSharedAnswers(page?: string): void {
+  const queryKey = [currentTenantKey(), 'queue', ...(page ? [page] : [])];
+  void queryClient.cancelQueries({ queryKey });
+  void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
 }
 
-function once<Answer>(key: string, ask: () => Promise<Answer>): Promise<Answer> {
-  const held = shared.get(key);
-  if (held && Date.now() - held.at < SHARED_FOR) return held.answer as Promise<Answer>;
-  const answer = ask();
-  shared.set(key, { at: Date.now(), answer });
-  return answer;
+function once<Answer extends { kind: string }>(key: string, ask: () => Promise<Answer>): Promise<Answer> {
+  return queryClient.fetchQuery({
+    queryKey: [currentTenantKey(), 'queue', key],
+    queryFn: ask,
+    staleTime: q => q.state.data?.kind === 'outcome' ? SHARED_FOR : 0,
+  });
 }
 
-const unadmittedObjects = () => once('unadmitted', async () => (await import('../customs/api')).listUnadmittedObjects());
-const proposals = () => once('proposals', async () => (await import('../governance/registration-api')).listProposals());
+const unadmittedObjects = () => once('customs-cases', async () => (await import('../customs/api')).listUnadmittedObjects());
+const proposals = () => once('stage-admission', async () => (await import('../governance/registration-api')).listProposals());
 // 下面几支队列所在的册缺省是新的在前。首页要的是等得最久的那几件，所以点名按时刻正序取：件数超过一页时，手上那一页正是
 // 最久的一页，「最久的一件」才不是从最新的一页里挑出来的。缺省已是正序的册（待受理复核、卡关等）不必点名。
 const openDrafts = () =>
-  once('drafts', async () => (await import('../party/publication-draft-api')).listOpenPublicationDrafts({ sort: 'submittedAt' }));
+  once('pending-publications', async () => (await import('../party/publication-draft-api')).listOpenPublicationDrafts({ sort: 'submittedAt' }));
 
 const claimsAt = async (stage: ClaimStageCode) => {
   const api = await import('../visibility/case-api');

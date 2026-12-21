@@ -170,7 +170,7 @@ export function ExceptionCasesPage() {
   const [decideTarget, setDecideTarget] = useState<string | undefined>(undefined);
   const [tab, setTab] = useTabViewState('ExceptionCasesPage.tab', 'cases');
   const conditions = exceptionCaseConditions(useSettledKeyword(search), phase, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExceptionCaseRecords, 'listExceptionCaseRecords');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, listExceptionCaseRecords, 'listExceptionCaseRecords');
   const rows = answer?.kind === 'outcome' ? answer.body.cases : [];
   const togglePhase = (code: CasePhaseFilter) => setPhase(phase === code ? allStatuses : code);
   const statusChips: WorkbenchChip[] = [

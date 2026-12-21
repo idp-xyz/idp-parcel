@@ -64,7 +64,7 @@ export function AdjustmentList({ filters }: { filters: QueueFilters }) {
     sort: sort.dir === 1 ? submittedKey : `-${submittedKey}`,
     filters: status === allQueues ? baseFilters : { ...baseFilters, status: [status] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listAdjustments, 'listAdjustments');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listAdjustments, 'listAdjustments');
   const held = heldCataloguePage(answer, previous, (body) => body.adjustments.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.adjustments : (held?.body.adjustments ?? noRows);
   const counts = useStatusCounts(listAdjustments, base, 'status', queueStatuses, refreshes);

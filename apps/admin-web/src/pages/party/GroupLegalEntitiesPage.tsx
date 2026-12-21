@@ -522,7 +522,7 @@ function LegalEntityListView({
   const [exporting, setExporting] = useState(false);
 
   const conditions = legalEntityListConditions(useSettledKeyword(search), status, registrationCountry, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listGroupLegalEntities, 'listGroupLegalEntities');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listGroupLegalEntities, 'listGroupLegalEntities');
   const pageEntities = answer?.kind === 'outcome' ? answer.body.entities : null;
   const entities = pageEntities ?? [];
   const readiness = useCompanyProfiles(invoiceOnly ? entities : []);

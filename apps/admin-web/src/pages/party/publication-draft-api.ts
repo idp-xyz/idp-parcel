@@ -17,7 +17,6 @@
 import type { ChargeConditionPayload } from './charge-conditions';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
-import { afterPartyWrite } from './party-writes';
 import { approvalRuleMissingWords } from './approval-duty-rule';
 
 /**
@@ -596,22 +595,22 @@ export function previewCommercialPublication(
 export function submitPublicationDraft(
   payload: CommercialPublicationPayload,
 ): Promise<ApiResult<PublicationDraftResponseBody>> {
-  return afterPartyWrite(postMasterData<PublicationDraftResponseBody>(publicationDraftEndpoints.submit, payload));
+  return postMasterData<PublicationDraftResponseBody>(publicationDraftEndpoints.submit, payload);
 }
 
 export function approvePublicationDraft(
   reference: PublicationDraftReferencePayload,
 ): Promise<ApiResult<PublicationDraftResponseBody>> {
-  return afterPartyWrite(postMasterData<PublicationDraftResponseBody>(publicationDraftEndpoints.approve, reference));
+  return postMasterData<PublicationDraftResponseBody>(publicationDraftEndpoints.approve, reference);
 }
 
 export function publishPublicationDraft(
   reference: PublicationDraftReferencePayload,
 ): Promise<ApiResult<PublicationDraftPublicationResponseBody>> {
-  return afterPartyWrite(postMasterData<PublicationDraftPublicationResponseBody>(
+  return postMasterData<PublicationDraftPublicationResponseBody>(
     publicationDraftEndpoints.publish,
     reference,
-  ));
+  );
 }
 
 // ——以下为答案代数的逐格中文。四口各一张表而不并成一张：`NOT_ACCEPTED` 在预览与录入两栏说的都是

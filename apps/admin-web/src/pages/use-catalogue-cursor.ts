@@ -1,6 +1,8 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { useTabViewState } from '../templates/workspace-view-state';
 import { usePagePosition } from '../templates/use-page-position';
+import { useAnswer } from '../query/answers';
+import type { QueryDomain } from '../query/resources';
 import { useReloadOnRegistration } from '../components/registration/registration-refresh';
 import { cursorPageNumber, type ListCursorPaginationProps } from '../templates';
 import type { ApiResult } from './catalogue-api';
@@ -39,6 +41,7 @@ export interface CatalogueCursor<Body> {
  * 渲染重取；`conditions` 每次渲染可以是新对象，认的是它的签名。
  */
 export function useCatalogueCursor<C extends CatalogueConditions, Body extends { page: CataloguePage }>(
+  domain: QueryDomain,
   conditions: C,
   load: (conditions: C, after: string | null) => Promise<ApiResult<Body>>,
   table: string,
@@ -54,35 +57,47 @@ export function useCatalogueCursor<C extends CatalogueConditions, Body extends {
   if (state !== stored) dispatch({ kind: 'conditions', signature });
   const request = catalogueCursorRequest(state);
 
+  // 翻页轨迹与垫底页归当前视图，取数、并发合并和作废归 QueryClient。
+  // attempt 只区分本地加载态，同条件的刷新复用原查询键。
+  const query = useAnswer(
+    [domain, 'catalogue', table, signature, request.after ?? ''],
+    () => load(sized, request.after),
+  );
+  const index = cursorPageNumber(state.trail);
+  const manualRead = useRef<string | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    void load(sized, request.after).then((answer) => {
-      if (cancelled) return;
-      const index = cursorPageNumber(state.trail);
-      if (answer.kind === 'outcome') {
-        const next = answer.body.page.next;
-        if (position.advance(index) && next && !state.trail.afters.includes(next)) {
-          dispatch({ kind: 'next', next });
-          return;
-        }
-        position.remember(index);
+    // 用户点了刷新时，不能让写前的缓存提前结束刷新动画或报告成功。
+    if (manualRead.current === request.key && query.fetching) return;
+    manualRead.current = null;
+    if (!query.answer) return;
+    if (query.fetching) {
+      // 重挂时立即显已有的成功答案，但不据过时的 next 恢复后续页。
+      if (!position.advance(index)) dispatch({ kind: 'answered', key: request.key, answer: query.answer });
+      return;
+    }
+    if (query.answer.kind === 'outcome') {
+      const next = query.answer.body.page.next;
+      if (position.advance(index) && next && !state.trail.afters.includes(next)) {
+        dispatch({ kind: 'next', next });
+        return;
       }
-      dispatch({ kind: 'answered', key: request.key, answer });
-    });
-    return () => {
-      cancelled = true;
-    };
-    // sized 不作依赖：它的签名已在 request.key 里，而它本身每次渲染都是新对象，作依赖会每次渲染重取。
-  }, [load, request.key]);
-  // 同页登成一笔（登记刷新范围）就悄悄重读：新答复回来之前照旧摆着手上那一页。
-  useReloadOnRegistration(() => dispatch({ kind: 'refresh' }));
+      position.remember(index);
+    }
+    dispatch({ kind: 'answered', key: request.key, answer: query.answer });
+  }, [query.answer, query.fetching, request.key]);
+  useReloadOnRegistration(query.retry);
 
   const answer = catalogueCursorAnswer(state);
   const page = answer?.kind === 'outcome' ? answer.body.page : null;
   return {
     answer,
     previous: catalogueCursorPrevious(state),
-    retry: () => dispatch({ kind: 'retry' }),
+    retry: () => {
+      const event = { kind: 'retry' } as const;
+      manualRead.current = catalogueCursorRequest(catalogueCursorReducer(state, event)).key;
+      dispatch(event);
+      query.retry();
+    },
     pagination:
       page === null
         ? undefined

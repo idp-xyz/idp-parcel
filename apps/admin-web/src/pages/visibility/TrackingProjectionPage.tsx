@@ -213,7 +213,7 @@ function TrackingProjections() {
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('TrackingProjections.selectedKey', null);
   const conditions = trackingListConditions(useSettledKeyword(search), sort);
   // null 表示取数中；答案（含各种未形成）一律进 answer，页面不吞任何一格。换条件回第一页、翻页与重取都在 useCatalogueCursor 里。
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listTrackingProjections, 'listTrackingProjections');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, listTrackingProjections, 'listTrackingProjections');
 
   const rows = answer?.kind === 'outcome' ? answer.body.projections.map(trackingRowOf) : [];
   const answered = answer?.kind === 'outcome';

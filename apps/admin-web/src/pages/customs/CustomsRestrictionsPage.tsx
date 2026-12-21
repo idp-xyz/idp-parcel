@@ -145,7 +145,7 @@ function ReleaseGatesTable() {
   const [search, setSearch] = useTabViewState('ReleaseGatesTable.search', '');
   const [refine, setRefine] = useTabViewState('ReleaseGatesTable.refine', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listGateConditions, 'listGateConditions');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listGateConditions, 'listGateConditions');
   const gates = answer?.kind === 'outcome' ? answer.body.gates : [];
   const rows = gateRows(gates);
   const unmet = gates.reduce((sum, gate) => sum + gate.findings.filter((finding) => finding.state !== 'MET').length, 0);
@@ -193,7 +193,7 @@ function GateRulesTable({ registry }: { registry: GateRuleRegistry }) {
   const [search, setSearch] = useTabViewState('GateRulesTable.search', '');
   const [refine, setRefine] = useTabViewState('GateRulesTable.refine', '');
   const conditions = registryConditions(registry, { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listGateRules, 'listGateRules');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listGateRules, 'listGateRules');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows: RegisterRow[] =
     body === null ? [] : body.outcome === 'DUTY_PAYMENT_GATE_RULES_LISTED' ? dutyPaymentGateRuleRows(body.rules) : weightDiscrepancyGateRuleRows(body.rules);
@@ -264,7 +264,7 @@ function DutyCollaborationsTable() {
   const [search, setSearch] = useTabViewState('DutyCollaborationsTable.search', '');
   const [refine, setRefine] = useTabViewState('DutyCollaborationsTable.refine', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listDutyCollaborations, 'listDutyCollaborations');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listDutyCollaborations, 'listDutyCollaborations');
   const collaborations = answer?.kind === 'outcome' ? answer.body.collaborations : [];
   const rows = collaborationRows(collaborations);
   const notRequired = collaborations.filter((item) => item.kind === 'EXPLICITLY_NOT_REQUIRED').length;
@@ -314,7 +314,7 @@ function DutyVerificationsTable() {
   const [search, setSearch] = useTabViewState('DutyVerificationsTable.search', '');
   const [refine, setRefine] = useTabViewState('DutyVerificationsTable.refine', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listDutyVerifications, 'listDutyVerifications');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listDutyVerifications, 'listDutyVerifications');
   const verifications = answer?.kind === 'outcome' ? answer.body.verifications : [];
   const rows = verificationRows(verifications);
 

@@ -116,7 +116,7 @@ function NoteLine({ note }: { note: OperatorNote | null }) {
 export function AcceptanceReviewPage() {
   const [selectedId, setSelectedId] = useTabViewState<string | null>('AcceptanceReviewPage.selectedId', null);
   const [reloadKey, setReloadKey] = useState(0);
-  const { answer: queueAnswer, pagination, retry: retryQueue } = useCatalogueCursor({}, listAcceptanceReviewQueue, 'listAcceptanceReviewQueue');
+  const { answer: queueAnswer, pagination, retry: retryQueue } = useCatalogueCursor('shipment-request', {}, listAcceptanceReviewQueue, 'listAcceptanceReviewQueue');
   const [caseLoaded, setCaseLoaded] = useState<{ id: string; answer: ApiResult<AcceptanceReviewCaseResponseBody> } | null>(null);
   const [commandPending, setCommandPending] = useState(false);
   const [commandNote, setCommandNote] = useState<OperatorNote | null>(null);

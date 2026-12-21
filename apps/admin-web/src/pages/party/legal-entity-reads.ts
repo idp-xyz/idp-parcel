@@ -62,8 +62,8 @@ export function useLegalEntityRead<Kind extends LegalEntityReadKind>(
 export function prefetchLegalEntityReads(row: { legalEntityId: string; revision: number; status: string }): void {
   const version = legalEntityReadVersion(row);
   for (const kind of Object.keys(fetchers) as LegalEntityReadKind[]) {
-    const fetch = fetchers[kind] as (legalEntityId: string) => Promise<ApiResult<unknown>>;
-    prefetchAnswer(legalEntityReadKey(kind, row.legalEntityId, version), () => fetch(row.legalEntityId));
+    const load = fetchers[kind] as (legalEntityId: string) => Promise<ApiResult<unknown>>;
+    prefetchAnswer(legalEntityReadKey(kind, row.legalEntityId, version), () => load(row.legalEntityId));
   }
 }
 

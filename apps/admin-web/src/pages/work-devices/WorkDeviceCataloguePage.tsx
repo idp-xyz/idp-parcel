@@ -150,7 +150,7 @@ function DeviceTable({
   const [search, setSearch] = useTabViewState('DeviceTable.search', '');
   const [status, setStatus] = useTabViewState<WorkDeviceStatusFilter>('DeviceTable.status', 'ALL');
   const conditions = workDeviceConditions({ search: useSettledKeyword(search), status });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listWorkDevices, 'listWorkDevices');
+  const { answer, pagination, retry } = useCatalogueCursor('work-devices', conditions, listWorkDevices, 'listWorkDevices');
   const devices = answer?.kind === 'outcome' ? answer.body.devices : [];
   const [whole, setWhole] = useState<ApiResult<WorkDeviceListResponseBody> | null>(null);
   useEffect(() => {

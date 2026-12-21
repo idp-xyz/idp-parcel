@@ -118,7 +118,7 @@ export function PendingPublicationsPage() {
   const [search, setSearch] = useAddressKeyword();
   const [status, setStatus] = useTabViewState<PendingStatusFilter>('PendingPublicationsPage.status', 'ALL');
   const conditions = pendingListConditions(useSettledKeyword(search), status);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listOpenPublicationDrafts, 'listOpenPublicationDrafts');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listOpenPublicationDrafts, 'listOpenPublicationDrafts');
   // 右栏开着的那一行。记整行而不只记键：发布之后那一行离开列表，栏不能跟着关——人要看完发布的答复；行留在表里直到换行或关栏。
   const [selectedKey, selectKey] = useTabViewState<string | null>('pending-publications.selected', null);
   const [held, hold] = useState<PendingDraftRow | null>(null);

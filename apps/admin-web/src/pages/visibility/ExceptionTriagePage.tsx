@@ -414,7 +414,7 @@ function SignalEpisodesWorkbench() {
   const [sort, setSort] = useTabViewState<WorkbenchSort>('SignalEpisodesWorkbench.sort', defaultEpisodeSort);
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('SignalEpisodesWorkbench.selectedKey', null);
   const conditions = signalEpisodeConditions(useSettledKeyword(search), status, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadEpisodes, 'loadEpisodes');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, loadEpisodes, 'loadEpisodes');
   const rows = answer?.kind === 'outcome' ? answer.body.episodes : [];
   const visible = rows.filter(
     (row) => episodeOnPage(row, status) && matchesSearch(refine, [labelFor(row.kind, episodeKindScope)]),
@@ -557,7 +557,7 @@ function DispositionRequestsWorkbench() {
   const [sort, setSort] = useTabViewState<WorkbenchSort>('DispositionRequestsWorkbench.sort', defaultRequestSort);
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('DispositionRequestsWorkbench.selectedKey', null);
   const conditions = dispositionRequestConditions(useSettledKeyword(search), status, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRequests, 'loadRequests');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, loadRequests, 'loadRequests');
   const rows = answer?.kind === 'outcome' ? answer.body.requests : [];
   const visible = rows.filter(
     (row) =>

@@ -7,7 +7,6 @@ import type { SupplierLiabilityPayload } from './publication-draft-api';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CatalogueFacets, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
-import { afterPartyWrite } from './party-writes';
 
 export type { ApiResult } from '../catalogue-api';
 
@@ -982,11 +981,11 @@ export function listScopeNames(): Promise<ApiResult<{ outcome: string; scopes: S
 }
 
 export function registerScopeName(scope: string, name: string): Promise<ApiResult<{ outcome: string }>> {
-  return afterPartyWrite(postMasterData('/commercial-scope-name-registrations', { scope, name }));
+  return postMasterData('/commercial-scope-name-registrations', { scope, name });
 }
 
 export function registerDisplayName(objectId: string, version: string, name: string): Promise<ApiResult<{ outcome: string }>> {
-  return afterPartyWrite(postMasterData('/commercial-service-product-display-name-registrations', { objectId, version, name }));
+  return postMasterData('/commercial-service-product-display-name-registrations', { objectId, version, name });
 }
 
 /**
@@ -1225,9 +1224,7 @@ export interface RegistrationNumberTypeWriteResponseBody {
 export function registerRegistrationNumberType(
   payload: RegistrationNumberTypeRegistrationPayload,
 ): Promise<ApiResult<RegistrationNumberTypeWriteResponseBody>> {
-  return afterPartyWrite(
-    postMasterData<RegistrationNumberTypeWriteResponseBody>('/commercial-registration-number-type-registrations', { types: [payload] }),
-  );
+  return postMasterData<RegistrationNumberTypeWriteResponseBody>('/commercial-registration-number-type-registrations', { types: [payload] });
 }
 
 /** 停用是修订链上的新一笔：revision 是册上最新修订加一，错位即拒。停用之后这一类不再收新修订，也不能再启用。 */
@@ -1242,11 +1239,9 @@ export interface RegistrationNumberTypeDeactivationPayload {
 export function deactivateRegistrationNumberType(
   payload: RegistrationNumberTypeDeactivationPayload,
 ): Promise<ApiResult<RegistrationNumberTypeWriteResponseBody>> {
-  return afterPartyWrite(
-    postMasterData<RegistrationNumberTypeWriteResponseBody>('/commercial-registration-number-type-deactivations', {
-      deactivations: [payload],
-    }),
-  );
+  return postMasterData<RegistrationNumberTypeWriteResponseBody>('/commercial-registration-number-type-deactivations', {
+    deactivations: [payload],
+  });
 }
 
 export function listPartyRelationships(
@@ -1328,7 +1323,7 @@ export const resolutionKeyRegistrationEndpoint = '/commercial-resolution-key-reg
 
 /** 载荷是受控 CLI `register-resolution-key` 那一份去掉 tenantId；租户取登录身份。 */
 export function registerResolutionKey(payload: unknown): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPartyWrite(postMasterData<RegistrationResponseBody>(resolutionKeyRegistrationEndpoint, payload));
+  return postMasterData<RegistrationResponseBody>(resolutionKeyRegistrationEndpoint, payload);
 }
 
 /** 接单依据登记的三格落点（登记面 `ResolutionKeySaveOutcome` 原名）。内容冲突是改的那一版已经不是最新的：没有写入，要在最新一版上重改。 */
@@ -1420,7 +1415,7 @@ export function registerCommercial(
   kind: CommercialRegistrationKind,
   snapshot: unknown,
 ): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPartyWrite(postMasterData<RegistrationResponseBody>(commercialRegistrationEndpoints[kind], snapshot));
+  return postMasterData<RegistrationResponseBody>(commercialRegistrationEndpoints[kind], snapshot);
 }
 
 /**
@@ -1536,7 +1531,7 @@ export function endPartyRelationship(
   action: PartyRelationshipEndingAction,
   payload: unknown,
 ): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPartyWrite(postMasterData<RegistrationResponseBody>(partyRelationshipEndingEndpoints[action], payload));
+  return postMasterData<RegistrationResponseBody>(partyRelationshipEndingEndpoints[action], payload);
 }
 
 /**
@@ -1577,5 +1572,5 @@ export function closeCommercialVersion(
   mode: VersionClosureMode,
   payload: unknown,
 ): Promise<ApiResult<VersionClosureResponseBody>> {
-  return afterPartyWrite(postMasterData<VersionClosureResponseBody>(versionClosureEndpoints[mode], payload));
+  return postMasterData<VersionClosureResponseBody>(versionClosureEndpoints[mode], payload);
 }

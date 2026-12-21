@@ -388,7 +388,7 @@ export function OperatorAccessPage() {
   const [search, setSearch] = useAddressKeyword('private');
   const [selected, saveSelection] = useTabViewState<string | null>('OperatorAccessPage.selectedKey', null);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listOperators, 'listOperators');
+  const { answer, pagination, retry } = useCatalogueCursor('operator-access', conditions, listOperators, 'listOperators');
   const own = useOwnSubject();
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const operators = body?.operators ?? [];

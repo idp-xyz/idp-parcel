@@ -1,32 +1,21 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { exchangeMasterData } from './catalogue-api';
 import { operatorBindingOf, type OperatorBinding, type OperatorBindingResponseBody } from './operator-binding';
+import { bindingKey, tenantKeyOf } from '../query/session';
+import { queryClient } from '../query/client';
 
-// 工作台、顶栏和查询缓存共用本会话的绑定答复，换操作者时整页重载。只有确认的公司保留到重载，失败后再次挂载可重试。
-let binding: OperatorBinding | null = null;
-let pending: Promise<void> | null = null;
-const listeners = new Set<() => void>();
+export { currentTenantKey } from '../query/session';
 
-function loadBinding(): void {
-  if (pending !== null) return;
-  pending = exchangeMasterData<OperatorBindingResponseBody>('/operator-binding').then((answer) => {
-    binding = operatorBindingOf(answer);
-    if (binding.kind !== 'bound') pending = null;
-    for (const listener of listeners) listener();
-  });
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
+// 本会话首次绑定前，查询不能套用业务租户键。只有确认绑定的结果可一直复用。
 export function useOperatorBinding(): OperatorBinding | null {
-  const current = useSyncExternalStore(subscribe, () => binding, () => null);
-  useEffect(loadBinding, []);
-  return current;
+  const { data } = useQuery({
+    queryKey: bindingKey,
+    queryFn: () => exchangeMasterData<OperatorBindingResponseBody>('/operator-binding'),
+    select: operatorBindingOf,
+    staleTime: query => query.state.data && operatorBindingOf(query.state.data).kind === 'bound' ? Infinity : 0,
+    gcTime: Infinity,
+  }, queryClient);
+  return data ?? null;
 }
 
 export function useBoundTenant(): string | undefined {
@@ -34,16 +23,6 @@ export function useBoundTenant(): string | undefined {
   return current?.kind === 'bound' ? current.tenantId : undefined;
 }
 
-// 缓存按租户隔离。首次查绑定之前等候，查询失败后仍允许各业务读口自行判断权限（ADR-0360）。
-function tenantKeyOf(current: OperatorBinding | null): string | null {
-  if (current === null) return null;
-  return current.kind === 'bound' ? current.tenantId : '(unbound)';
-}
-
 export function useTenantKey(): string | null {
   return tenantKeyOf(useOperatorBinding());
-}
-
-export function currentTenantKey(): string | null {
-  return tenantKeyOf(binding);
 }

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useAnswer } from '../../query/answers';
+import { useEffect, useRef } from 'react';
 import type { ApiResult } from '../catalogue-api';
 import { listReturnsPage, type ReturnsListQuery, type ReturnsPageBody } from './api';
 
@@ -14,28 +15,13 @@ export interface ReturnsPageState {
  * 退货预报或到仓记录的一页。换条件时留着上一页，新的答到再换，表不先闪成空白。
  */
 export function useReturnsPage(query: ReturnsListQuery): ReturnsPageState {
-  const key = JSON.stringify(query);
-  const [slot, setSlot] = useState<{ key: string; answer: ApiResult<ReturnsPageBody> } | null>(null);
-  const [reloads, setReloads] = useState(0);
-  const [reloading, setReloading] = useState(false);
-  const reload = () => setReloads((count) => count + 1);
-
+  const { answer, retry, fetching } = useAnswer(
+    ['warehouse', 'returns', JSON.stringify(query)], () => listReturnsPage(query),
+  );
+  const previous = useRef<ApiResult<ReturnsPageBody> | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    if (slot !== null) setReloading(true);
-    void listReturnsPage(query).then((answer) => {
-      if (cancelled) return;
-      setSlot({ key, answer });
-      setReloading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // query 每次渲染是新对象，认的是它的签名。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, reloads]);
-
-  if (slot?.key === key) return { answer: slot.answer, reload, reloading };
-  if (slot?.answer.kind === 'outcome') return { answer: slot.answer, reload, reloading: true };
-  return { answer: null, reload, reloading };
+    if (answer) previous.current = answer.kind === 'outcome' ? answer : null;
+  }, [answer]);
+  const displayed = answer ?? previous.current;
+  return { answer: displayed, reload: retry, reloading: !!displayed && fetching };
 }

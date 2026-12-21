@@ -147,7 +147,7 @@ function PriceCardCatalogTable({
   const [search, setSearch] = useAddressKeyword();
   const [status, setStatus] = useTabViewState<PriceCardStatusFilter>('PriceCardCatalogTable.status', 'ALL');
   const conditions = priceCardListConditions(useSettledKeyword(search), status);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPriceCards, 'listPriceCards');
+  const { answer, pagination, retry } = useCatalogueCursor('pricing', conditions, listPriceCards, 'listPriceCards');
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('PriceCardCatalogTable.selectedKey', null);
   // 收尾答复由页面垫着：落下之后跟着重取列表，重取在途会把详情面板卸了重挂，面板自己的 state 垫不过去。
   const [closureNote, setClosureNote] = useState<string | null>(null);

@@ -210,7 +210,7 @@ export function ShipmentRequestListPage() {
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ShipmentRequestListPage.selectedKey', null);
   const conditions = shipmentListConditions(useSettledKeyword(search), state, sort);
   // null 表示取数中；答案（含各种未形成）一律进 answer，页面不吞任何一格。换条件回第一页、翻页与重取都在 useCatalogueCursor 里。
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listShipmentRequestViews, 'listShipmentRequestViews');
+  const { answer, pagination, retry } = useCatalogueCursor('shipment-request', conditions, listShipmentRequestViews, 'listShipmentRequestViews');
   const names = useCustomerNames();
 
   // 只认本标签名下的地址：列表与详情是两张标签，藏着的列表若照读详情标签的地址会自己翻成详情。

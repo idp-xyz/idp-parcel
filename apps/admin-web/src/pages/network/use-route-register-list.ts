@@ -61,7 +61,7 @@ export function useRouteRegisterList<Body extends { page: CataloguePage }>(
     picked,
     sortColumn && sort ? routeSortParam(sort, sortColumn) : undefined,
   );
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, load, register);
+  const { answer, pagination, retry } = useCatalogueCursor('network', conditions, load, register);
   return {
     keyword,
     setKeyword,

@@ -125,7 +125,7 @@ function AreaDetail({
 function ServiceAreasTable({ onNewVersion, onRegister }: { onRegister: () => void; onNewVersion?: (values: GuidedFormValues) => void }) {
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = networkCatalogConditions('service-area', { q: useSettledKeyword(keyword) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listNetworkCatalog, 'listNetworkCatalog');
+  const { answer, pagination, retry } = useCatalogueCursor('network', conditions, listNetworkCatalog, 'listNetworkCatalog');
   const areas = answer?.kind === 'outcome' ? answer.body.versions : [];
   const mayWrite = useMayWriteRegistry();
   const names = usePlaceNames();

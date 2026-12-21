@@ -9,10 +9,14 @@ import { answerStaleTimeOf, type AnswerLike } from './freshness';
 // - 不随窗口聚焦重读：人切回浏览器不代表要刷新；标签保活之后藏着的页也挂着，聚焦一次会让每张开过的页一齐重读。
 export const queryClient = new QueryClient({
   defaultOptions: {
+    // 离线也立即交给传输层报告结果，不挂起写入或在恢复网络后重放。
+    mutations: { retry: false, networkMode: 'always' },
     queries: {
+      networkMode: 'always',
       staleTime: (query) => answerStaleTimeOf(query.state.data as AnswerLike | undefined),
       retry: false,
       refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
     },
   },
 });

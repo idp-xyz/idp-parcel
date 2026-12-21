@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
+import { useRegisterList } from '../party/register-list';
 import { listBusinessParties, listCustomerAccounts } from '../party/api';
 
 // 账务与清关各页把参与方编码、客户账户号转写成名称用的一问（设计原则二「说运营的话」，词典「客户账户 → 客户（显示名称）」）。
@@ -15,41 +16,21 @@ export interface PartyNames {
 }
 
 export function usePartyNames(): PartyNames {
-  const [parties, setParties] = useState<Map<string, string>>(() => new Map());
-  const [accounts, setAccounts] = useState<Map<string, string>>(() => new Map());
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([listBusinessParties(), listCustomerAccounts()]).then(([partyAnswer, accountAnswer]) => {
-      if (cancelled) return;
-      if (partyAnswer.kind === 'outcome') {
-        setParties(new Map(partyAnswer.body.parties.map((party) => [party.partyId, party.partyName])));
-      }
-      if (accountAnswer.kind === 'outcome') {
-        setAccounts(
-          new Map(
-            accountAnswer.body.accounts
-              .filter((account) => account.customerPartyNameKnown && account.customerPartyName)
-              .map((account) => [account.accountId, account.customerPartyName as string]),
-          ),
-        );
-      }
-      setSettled(true);
-    });
-    return () => {
-      cancelled = true;
+  const { answer: parties } = useRegisterList(listBusinessParties);
+  const { answer: accounts } = useRegisterList(listCustomerAccounts);
+  return useMemo(() => {
+    const partyNames = new Map(parties?.kind === 'outcome'
+      ? parties.body.parties.map(party => [party.partyId, party.partyName] as const) : []);
+    const accountNames = new Map(accounts?.kind === 'outcome' ? accounts.body.accounts
+      .filter(account => account.customerPartyNameKnown && account.customerPartyName)
+      .map(account => [account.accountId, account.customerPartyName] as const) : []);
+    return {
+      party: (id: string | undefined) => id ? partyNames.get(id) : undefined,
+      account: (id: string | undefined) => id ? accountNames.get(id) : undefined,
+      settled: !!parties && !!accounts,
     };
-  }, []);
-
-  return {
-    party: (partyId) => (partyId ? parties.get(partyId) : undefined),
-    account: (accountId) => (accountId ? accounts.get(accountId) : undefined),
-    settled,
-  };
+  }, [parties, accounts]);
 }
-
-/** 名称在前、编码在后的一格要用的两件；名称读不到时主字就是编码本身、次字缺席。 */
 export function namedRef(name: string | undefined, code: string | undefined): { primary: string; secondary?: string } {
   if (!code) return { primary: '—' };
   return name ? { primary: name, secondary: code } : { primary: code };

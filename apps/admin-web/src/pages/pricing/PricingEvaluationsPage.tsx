@@ -74,7 +74,7 @@ export function PricingEvaluationsPage() {
   const [search, setSearch] = useAddressKeyword();
   const [status, setStatus] = useTabViewState<string | null>('PricingEvaluationsPage.status', null);
   const conditions = { q: useSettledKeyword(search), filters: { status: status === null ? [] : [status] } };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPricingEvaluations, 'listPricingEvaluations');
+  const { answer, pagination, retry } = useCatalogueCursor('pricing', conditions, listPricingEvaluations, 'listPricingEvaluations');
   const evaluations = answer?.kind === 'outcome' ? answer.body.evaluations : [];
 
   return (

@@ -1,5 +1,4 @@
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
-import { afterPartyWrite } from './party-writes';
 
 // 签署证据挂在客户合同或供应商协议的某一版旁边。写面不送 tenantId、recordedBy：那两格由认证信封填。
 
@@ -124,11 +123,9 @@ export function registerSigningEvidence(
   version: string,
   draft: SigningEvidenceDraft,
 ): Promise<ApiResult<SigningEvidenceWriteBody>> {
-  return afterPartyWrite(
-    postMasterData<SigningEvidenceWriteBody>(
-      signingEvidenceRegistrationPath,
-      signingEvidenceRegistrationPayload(kind, objectId, version, draft),
-    ),
+  return postMasterData<SigningEvidenceWriteBody>(
+    signingEvidenceRegistrationPath,
+    signingEvidenceRegistrationPayload(kind, objectId, version, draft),
   );
 }
 
@@ -136,10 +133,8 @@ export function registerSigningEvidenceRequirement(
   requiresCustomerContract: boolean,
   requiresSupplierAgreement: boolean,
 ): Promise<ApiResult<SigningEvidenceWriteBody>> {
-  return afterPartyWrite(
-    postMasterData<SigningEvidenceWriteBody>(
-      signingEvidenceRequirementPath,
-      signingEvidenceRequirementPayload(requiresCustomerContract, requiresSupplierAgreement),
-    ),
+  return postMasterData<SigningEvidenceWriteBody>(
+    signingEvidenceRequirementPath,
+    signingEvidenceRequirementPayload(requiresCustomerContract, requiresSupplierAgreement),
   );
 }

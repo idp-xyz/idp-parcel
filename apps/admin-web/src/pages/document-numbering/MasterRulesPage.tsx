@@ -13,7 +13,8 @@ import { useMayWriteRegistry } from '../use-operator-grants';
 import { ChangeDialog, field } from './ChangeFields';
 import { MasterRuleDetailPanel } from './MasterRuleDetailPanel';
 import { NumberingWorkbench } from './NumberingWorkbench';
-import { previewMasterRule, readMasterRules, saveMasterRule } from './master-api';
+import { useMasterRules } from './use-master-rules';
+import { previewMasterRule, saveMasterRule } from './master-api';
 import {
   changeOf, formatIssues, masterIssue, masterNames, visibleMasterRules,
   type MasterAnswer, type MasterChange, type MasterRule,
@@ -36,26 +37,12 @@ const columns: WorkbenchColumn<MasterRule>[] = [
 export function MasterRulesPage() {
   const mayWrite = useMayWriteRegistry();
   const active = useWorkspaceTabPanel()?.isActiveTab ?? true;
-  const [answer, setAnswer] = useState<Awaited<ReturnType<typeof readMasterRules>> | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [tick, setTick] = useState(0);
+  const { answer, fetching: refreshing, retry: refresh } = useMasterRules(active);
   const [search, setSearch] = useTabViewState('master-codes.search', '');
   const [source, setSource] = useTabViewState('master-codes.source', 'ALL');
   const [selected, select] = useTabViewState<string | null>('master-codes.selected', null);
   const [editing, setEditing] = useState<{ rule: MasterRule; initial: MasterChange }>();
   const [notice, setNotice] = useState('');
-  const refresh = () => setTick(n => n + 1);
-  useEffect(() => {
-    if (!active) return;
-    let current = true;
-    setRefreshing(true);
-    void readMasterRules().then(result => {
-      if (!current) return;
-      setAnswer(result);
-      setRefreshing(false);
-    });
-    return () => { current = false; };
-  }, [tick, active]);
   const rows = answer?.kind === 'outcome' ? answer.body.rules : [];
   const visible = visibleMasterRules(rows, search, source);
   const custom = rows.filter(r => r.revision > 0).length;
@@ -102,7 +89,6 @@ export function MasterRulesPage() {
           setEditing(undefined);
           if (source === 'DEFAULT') setSource('ALL');
           setNotice(`${masterNames[editing.rule.kind]}编码规则已生效，已分配的编码保持不变。`);
-          refresh();
         }} />
       )}
     </>

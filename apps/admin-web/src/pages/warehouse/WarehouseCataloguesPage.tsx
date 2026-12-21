@@ -314,7 +314,7 @@ function FamilyTable({
     return { selectors: { family }, q: settled, filters: Object.keys(filters).length > 0 ? filters : undefined };
   }, [family, settled, supportsWarehouseFilter, warehouseFilter]);
 
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listWarehouseCatalogue, 'listWarehouseCatalogue');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listWarehouseCatalogue, 'listWarehouseCatalogue');
   const [lastRefresh, setLastRefresh] = useState(refreshKey);
   if (refreshKey !== lastRefresh) {
     setLastRefresh(refreshKey);

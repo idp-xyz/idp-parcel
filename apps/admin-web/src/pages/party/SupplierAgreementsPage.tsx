@@ -180,7 +180,7 @@ function SupplierAgreementWorkbench({
   const mayWrite = useMayWriteRegistry();
   const conditions = versionListConditions(useSettledKeyword(search), statusFilter);
   const narrowed = catalogueConditionsNarrow(conditions);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSupplierAgreements, 'listSupplierAgreements');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listSupplierAgreements, 'listSupplierAgreements');
   // 这一页可能带着条件、也只是一页，缺同一协议被筛掉或落在页外的版本：右栏的历史与「收尾…」再并进不带条件的那一页（取数层
   // 缓存，发布表单与收尾对话框读的是同一份）。写口答到后那一页随参与方整域作废自己重取，游标这一页由写后的 retry 重取。
   const unfiltered = useRegisterList(listSupplierAgreements);

@@ -294,7 +294,7 @@ function CatalogueSection({
   const [status, setStatus] = useTabViewState(`CatalogueSection.${view}.status`, allStatuses);
   const [refine, setRefine] = useTabViewState(`CatalogueSection.${view}.refine`, '');
   const conditions = registryConditions(registry, { q: useSettledKeyword(keyword) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPortsPaths, `listPortsPaths.${view}`);
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listPortsPaths, `listPortsPaths.${view}`);
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const pageRows: CatalogueRow[] =
     body === null

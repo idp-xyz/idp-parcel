@@ -84,7 +84,7 @@ function markConfirmText({ row, basis }: PendingMark): string {
 export function ControlReleaseRefusalsPage() {
   const [selectedId, setSelectedId] = useTabViewState<string | null>('ControlReleaseRefusalsPage.selectedId', null);
   // 处理之后重取停在当前这一页(游标不动)。
-  const { answer, pagination, retry } = useCatalogueCursor({}, listControlReleaseRefusals, 'listControlReleaseRefusals');
+  const { answer, pagination, retry } = useCatalogueCursor('shipment-request', {}, listControlReleaseRefusals, 'listControlReleaseRefusals');
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState<RefusalHandlingNote | null>(null);
   const [pendingMark, setPendingMark] = useState<PendingMark | null>(null);

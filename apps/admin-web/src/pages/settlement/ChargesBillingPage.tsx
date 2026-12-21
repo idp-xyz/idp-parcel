@@ -222,13 +222,13 @@ function CustomerChargesTable({
 }) {
   // 费用项目按目录上的名称显示：名表读回时重绘。
   useFeeItemNames();
-  const parameters = useRegisterRead(loadSettlementParameters).answer;
+  const parameters = useRegisterRead('settlement', loadSettlementParameters).answer;
   const stalls = parameters?.kind === 'outcome' ? customerChargeStallsOf(parameters.body.rows) : [];
   const stallNote = customerChargeStallNote(stalls);
   const [search, setSearch] = useTabViewState('CustomerChargesTable.search', '');
   const [refine, setRefine] = useTabViewState('CustomerChargesTable.refine', '');
   const conditions = registryConditions('customer-charge', { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadCustomerCharges, 'loadCustomerCharges');
+  const { answer, pagination, retry } = useCatalogueCursor('settlement', conditions, loadCustomerCharges, 'loadCustomerCharges');
   const charges = answer?.kind === 'outcome' ? answer.body.charges : [];
   const visibleCharges = charges.filter((row) => matchesSearch(refine, [names.party(row.counterparty ?? row.pendingCounterparty), feeItemLabel(row.feeItem)]));
   const confirmed = charges.filter((row) => row.stage === 'CONFIRMED').length;
@@ -358,7 +358,7 @@ function SupplierExpectedCostsTable() {
   const [search, setSearch] = useTabViewState('SupplierExpectedCostsTable.search', '');
   const [refine, setRefine] = useTabViewState('SupplierExpectedCostsTable.refine', '');
   const conditions = registryConditions('supplier-expected-cost', { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadSupplierExpectedCosts, 'loadSupplierExpectedCosts');
+  const { answer, pagination, retry } = useCatalogueCursor('settlement', conditions, loadSupplierExpectedCosts, 'loadSupplierExpectedCosts');
   const costs = answer?.kind === 'outcome' ? answer.body.costs : [];
   const visibleCosts = costs.filter((row) => matchesSearch(refine, [feeItemLabel(row.feeItem)]));
 
@@ -406,7 +406,7 @@ export function ChargesBillingPage() {
   const [tab, setTab] = useTabViewState('ChargesBillingPage.tab', 'customer');
   const confirmationEndpoint = chargeDecisionTargets.find((target) => target.id === 'charge-confirmation')?.endpoint ?? '';
   const confirmHidden = useEntryHiddenHint(confirmationEndpoint, '确认费用');
-  const pending = useRegisterRead(loadPendingCharges).answer;
+  const pending = useRegisterRead('settlement', loadPendingCharges).answer;
   const confirmOptions = pending?.kind === 'outcome' ? chargeConfirmationOptionsOf(pending.body.charges, names.party) : null;
   return (
     <RegistrationRefreshScope>

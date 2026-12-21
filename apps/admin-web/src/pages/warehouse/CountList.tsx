@@ -70,7 +70,7 @@ export function CountList({ filters }: { filters: QueueFilters }) {
     sort: sort.dir === 1 ? createdKey : `-${createdKey}`,
     filters: status === allQueues ? baseFilters : { ...baseFilters, status: [status] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listCounts, 'listCounts');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listCounts, 'listCounts');
   const held = heldCataloguePage(answer, previous, (body) => body.counts.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.counts : (held?.body.counts ?? noRows);
   const counts = useStatusCounts(listCounts, base, 'status', queueStatuses, refreshes);

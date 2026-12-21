@@ -1008,7 +1008,7 @@ export function RegistrationNumberTypesTab() {
       ...(country.trim() === '' ? {} : { countryCode: [country.trim().toUpperCase()] }),
     },
   };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listRegistrationNumberTypes, 'listRegistrationNumberTypes');
+  const { answer, pagination, retry } = useCatalogueCursor('reference-data', conditions, listRegistrationNumberTypes, 'listRegistrationNumberTypes');
   const rows = answer?.kind === 'outcome' ? answer.body.registrationNumberTypes : [];
   const keyOf = (row: RegistrationNumberTypeRecord) => typeKeyOf(row.countryCode, row.typeCode);
 

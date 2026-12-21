@@ -69,6 +69,7 @@ function GoodsList() {
   const owner = picked !== '' ? picked : (owners[0]?.accountId ?? '');
   const sort = codeSort(storedSort);
   const { answer, previous, pagination, retry } = useCatalogueCursor(
+    'warehouse',
     { selectors: { ownerAccount: owner }, q: settled, sort: sort.dir === 1 ? codeKey : `-${codeKey}` },
     loadGoods,
     'goods',

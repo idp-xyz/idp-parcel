@@ -113,7 +113,7 @@ function EligibilityTable() {
   const { terms } = useClaimTerms();
   const kindNames = useMemo(() => claimTermNames(terms), [terms]);
   const conditions = visibilityCatalogueConditions('CLAIM_ELIGIBILITY', { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadEligibility, 'loadEligibility');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, loadEligibility, 'loadEligibility');
   const rows = answer?.kind === 'outcome' ? answer.body.catalogues : [];
   const visible = rows.filter((row) => matchesSearch(refine, [claimKindsText(row.coveredKinds, kindNames)]));
   return (
@@ -177,7 +177,7 @@ function AuthorizationTable({ names }: { names: PartyNames }) {
   const [search, setSearch] = useTabViewState('AuthorizationTable.search', '');
   const [refine, setRefine] = useTabViewState('AuthorizationTable.refine', '');
   const conditions = visibilityCatalogueConditions('CLAIM_AUTHORIZATION', { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadAuthorization, 'loadAuthorization');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, loadAuthorization, 'loadAuthorization');
   const rows = answer?.kind === 'outcome' ? answer.body.catalogues : [];
   const visible = rows.filter((row) => matchesSearch(refine, [names.account(row.customer), ...row.applicants]));
   return (

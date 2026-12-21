@@ -106,7 +106,7 @@ export function ProductChannelMappingWorkbench({
   const [selectedId, setSelectedId] = useTabViewState<string | null>('ProductChannelMappingWorkbench.selectedId', null);
   const [revisionNo, setRevisionNo] = useTabViewState<number | null>('ProductChannelMappingWorkbench.revisionNo', null);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listProductChannelMappings, 'listProductChannelMappings');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listProductChannelMappings, 'listProductChannelMappings');
   const mappings = answer?.kind === 'outcome' ? answer.body.mappings : [];
   const directory = useCommercialNameDirectory();
   const { registers } = useChannelRegisters();

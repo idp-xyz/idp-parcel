@@ -169,7 +169,7 @@ function CustomerStatementsTable({
   const [refine, setRefine] = useTabViewState('CustomerStatementsTable.refine', '');
   const [voidedHidden, setVoidedHidden] = useTabViewState('CustomerStatementsTable.voidedHidden', false);
   const conditions = statementListConditions(disputedOnly, useSettledKeyword(search), voidedHidden);
-  const { answer, pagination, retry: retryStatements } = useCatalogueCursor(conditions, loadStatements, 'loadStatements');
+  const { answer, pagination, retry: retryStatements } = useCatalogueCursor('settlement', conditions, loadStatements, 'loadStatements');
   const [ownersKey, setOwnersKey] = useState(0);
   const [accountOwners, setAccountOwners] = useState<Map<string, string>>(() => new Map());
   const [selected, setSelected] = useTabViewState<string | null>('CustomerStatementsTable.selected', null);

@@ -21,7 +21,7 @@ import { pageEmptyNote } from '../settlement/list-conditions';
 import { PageOnlySearch } from '../visibility/page-only';
 import { operatorLabel } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
-import { useCatalogue } from '../reference-data/use-catalogue';
+import { useAnswer } from '../../query/answers';
 import { countryLabel } from '../refdata-names';
 import { useRefdataNames } from '../use-refdata-names';
 import {
@@ -130,7 +130,7 @@ function ComplianceRulesTable() {
   const selected = registries.find((candidate) => candidate.id === registry) ?? registries[0];
   // 册名在条件里：换册即换了条件签名，回第一页，旧册的游标不会带到新册上。
   const conditions = registryConditions(registry, { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listComplianceRules, 'listComplianceRules');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listComplianceRules, 'listComplianceRules');
   const rows = answer?.kind === 'outcome' ? rowsOf(answer.body) : [];
   const visibleRows = rows.filter((row) => matchesSearch(refine, Object.values(row.values)));
 
@@ -197,7 +197,7 @@ const coverageColumns: ListColumn<CoverageRow>[] = [
 
 function JurisdictionCoverageTable() {
   const [search, setSearch] = useTabViewState('JurisdictionCoverageTable.search', '');
-  const { answer, retry } = useCatalogue(listJurisdictionCoverages);
+  const { answer, retry } = useAnswer(['customs', 'jurisdiction-coverages'], listJurisdictionCoverages);
   useReloadOnRegistration(retry);
   const refdata = useRefdataNames();
   const operators = useOperatorNames();

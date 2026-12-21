@@ -4,6 +4,8 @@
 // 只记业务答案里的「查到了」。未配置、没有授予、查无、传输失败都不记：它们会因为配置、授予、登记而变，记住就成了
 // 「重试也不会好」的假象。纯逻辑、不碰 React 与 fetch（fetch 由调用方注入），node:test 直接钉。
 
+import { queryClient } from '../../query/client';
+import { currentTenantKey } from '../../query/session';
 import type { ApiResult, PriceCardContentBody } from './api';
 
 export type ContentAnswer = ApiResult<PriceCardContentBody>;
@@ -26,8 +28,7 @@ function isFound(answer: ContentAnswer): boolean {
 }
 
 export function createContentLoader(fetcher: ContentFetcher, maxConcurrent: number): ContentLoader {
-  const remembered = new Map<string, ContentAnswer>();
-  const inFlight = new Map<string, Promise<ContentAnswer>>();
+  const queryKey = (key: string) => [currentTenantKey(), 'price-card-content', key] as const;
   const waiting: Array<() => void> = [];
   let running = 0;
 
@@ -50,24 +51,21 @@ export function createContentLoader(fetcher: ContentFetcher, maxConcurrent: numb
   };
 
   return {
-    peek: (key) => remembered.get(key) ?? null,
+    peek(key) {
+      const result = queryClient.getQueryData<ContentAnswer>(queryKey(key));
+      return result && isFound(result) ? result : null;
+    },
     load(key, planId, planVersion) {
-      const known = remembered.get(key);
-      if (known !== undefined) return Promise.resolve(known);
-      const pending = inFlight.get(key);
-      if (pending !== undefined) return pending;
-      const started = acquire()
-        .then(() => fetcher(planId, planVersion))
-        .finally(release)
-        .then((answer) => {
-          if (isFound(answer)) remembered.set(key, answer);
-          return answer;
-        })
-        .finally(() => {
-          inFlight.delete(key);
-        });
-      inFlight.set(key, started);
-      return started;
+      return queryClient.fetchQuery({
+        queryKey: queryKey(key),
+        queryFn: async () => {
+          await acquire();
+          try { return await fetcher(planId, planVersion); }
+          finally { release(); }
+        },
+        // 已查到的价卡版本不可改写，内容摘要变化会生成新键。
+        staleTime: query => query.state.data && isFound(query.state.data) ? Infinity : 0,
+      });
     },
   };
 }

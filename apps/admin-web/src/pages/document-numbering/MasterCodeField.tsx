@@ -1,37 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
-import { assignMasterCode, readMasterRules } from './master-api';
-import { masterIssue, type MasterKind, type MasterRule } from './master-codes';
+import { useMasterRules } from './use-master-rules';
+import { assignMasterCode } from './master-api';
+import { masterIssue, type MasterKind } from './master-codes';
 
 // 请求标识跟随一次建档意图。丢失响应时重试用原标识，配套登记也沿用同一结果。
 export function useMasterCode(kind: MasterKind | null) {
-  const [rules, setRules] = useState<MasterRule[]>();
   const [ticket, setTicket] = useState<{ kind: MasterKind; code: string }>();
   const [error, setError] = useState('');
-  const [tick, setTick] = useState(0);
   const request = useRef<Partial<Record<MasterKind, string>>>({});
   const enabled = kind !== null;
+  const { answer, retry, pending } = useMasterRules(enabled);
+  const rules = answer?.kind === 'outcome' ? answer.body.rules : undefined;
   useEffect(() => {
     if (!enabled) return;
-    let current = true;
-    void readMasterRules().then(answer => {
-      if (!current) return;
-      if (answer.kind === 'outcome') setRules(answer.body.rules);
-      else setError('未能读取编码规则。');
-    });
-    return () => { current = false; };
-  }, [enabled, tick]);
-  useEffect(() => {
-    if (!enabled) return;
-    const refreshPreview = () => setTick(n => n + 1);
-    window.addEventListener('focus', refreshPreview);
-    return () => window.removeEventListener('focus', refreshPreview);
-  }, [enabled]);
+    window.addEventListener('focus', retry);
+    return () => window.removeEventListener('focus', retry);
+  }, [enabled, retry]);
   const rule = rules?.find(row => row.kind === kind);
   const reserved = kind && ticket?.kind === kind ? ticket.code : '';
   const preview = reserved || rule?.next || '';
-  const issue = error || (rule && !preview ? '当前前缀的流水已用完，请在「编号规则」中更换前缀。' : '');
-  const reload = () => { setError(''); setRules(undefined); setTick(n => n + 1); };
+  const issue = error || (enabled && answer && !rules ? '未能读取编码规则。' : '') || (rule && !preview ? '当前前缀的流水已用完，请在「编号规则」中更换前缀。' : '');
+  const reload = () => { setError(''); retry(); };
   function releaseIntent() {
     // 只丢弃表单的请求标识。已发出的编码在服务器上继续保留。
     if (!kind || !reserved) return;
@@ -52,7 +42,7 @@ export function useMasterCode(kind: MasterKind | null) {
     setError(answer.kind === 'outcome' ? masterIssue(answer.body) || '取号失败。' : '未能确认取号结果，请重试。');
     return '';
   }
-  return { rule, preview, reserved, issue, reload, take, releaseIntent, pending: enabled && !rules && !error,
+  return { rule, preview, reserved, issue, reload, take, releaseIntent, pending: pending && !rules && !error,
     partyManual: rules?.find(r => r.kind === 'BUSINESS_PARTY')?.allowManual };
 }
 

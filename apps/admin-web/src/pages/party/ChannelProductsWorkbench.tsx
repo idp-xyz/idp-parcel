@@ -157,7 +157,7 @@ export function ChannelProductsWorkbench({
   const [revisionNo, setRevisionNo] = useTabViewState<number | null>('ChannelProductsWorkbench.revisionNo', null);
   const [deactivating, setDeactivating] = useState<ChannelProductRecord | null>(null);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listChannelProducts, 'listChannelProducts');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listChannelProducts, 'listChannelProducts');
   const products = answer?.kind === 'outcome' ? answer.body.channelProducts : [];
   const directory = useCommercialNameDirectory();
   const { registers, settled } = useChannelRegisters();

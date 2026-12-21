@@ -99,7 +99,7 @@ export function WarehouseAgentsPage() {
     sort: waitedSortParam(sort.dir),
     filters: { ...baseFilters, status: [queue] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listOutboundRequests, 'listOutboundRequests');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listOutboundRequests, 'listOutboundRequests');
   const held = heldCataloguePage(answer, previous, (body) => body.requests.length > 0);
   const pageRows = answer?.kind === 'outcome' ? answer.body.requests : (held?.body.requests ?? noRows);
   const rows = pageRows.filter((row) => belongsOnAgentPage(row, agentCodeSet, lookups.loaded));

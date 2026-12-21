@@ -4,7 +4,6 @@
 // 形状以 internal/visibilityexception/adapters/http 的 claim_handling_decisions.go、query_claim_handling.go 与 claim_terms.go 为准，
 // 此处只做镜像。办的人一律取登录身份，载荷里没有经办人那一格。
 
-import { invalidateWhenAnswered } from '../../query/answers';
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import type { ClaimItemRecord } from './case-api';
 
@@ -200,8 +199,5 @@ export function listClaimTerms(): Promise<ApiResult<ClaimTermListResponseBody>> 
 
 /** 不带 ref 即新登，带 ref 即给那一项改名。 */
 export function registerClaimTerm(kind: ClaimTermKind, name: string, ref?: string): Promise<ApiResult<ClaimTermSaveResponseBody>> {
-  return invalidateWhenAnswered(
-    [visibilityAnswersDomain],
-    postMasterData<ClaimTermSaveResponseBody>('/claim-term-registrations', ref ? { kind, ref, name } : { kind, name }),
-  );
+  return postMasterData<ClaimTermSaveResponseBody>('/claim-term-registrations', ref ? { kind, ref, name } : { kind, name });
 }

@@ -7,7 +7,6 @@ import { postMasterData, type ApiResult } from '../catalogue-api';
 import type { RegistrationResponseBody } from '../../components/registration';
 import type { ChargeCodeCatalogue, ChargeCodeRecord } from '../../vocabulary/charge-code-catalogue';
 import { chargeCodeLibrary, chargeCodeLibraryEntry, type ChargeCodeLibraryEntry } from '../../vocabulary/charge-code-library';
-import { afterPricingWrite } from '../pricing/pricing-writes';
 import { registerSettlementParameter } from './api';
 import { feeItemOptions, noParameterReferences } from './parameter-references';
 import { chargeCodeLedgerAccounts } from './ledger-accounts';
@@ -170,12 +169,10 @@ export async function registerChargeCodes(
 }
 
 export function registerChargeCode(draft: ChargeCodeDraft): Promise<ApiResult<ChargeCodeRegistrationAnswer>> {
-  return afterPricingWrite(
-    postMasterData<ChargeCodeRegistrationAnswer>(chargeCodeRegistrationPath, {
-      chargeCode: draft.chargeCode.trim(),
-      name: draft.name.trim(),
-    }),
-  );
+  return postMasterData<ChargeCodeRegistrationAnswer>(chargeCodeRegistrationPath, {
+    chargeCode: draft.chargeCode.trim(),
+    name: draft.name.trim(),
+  });
 }
 
 // —— 归入费用项目 ——

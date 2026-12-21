@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useSubdivisions } from '../use-address-rules';
+import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { UnitWorkspace } from './UnitWorkspace';
-import { listSubdivisions, type ApiResult, type CountryRecord, type SubdivisionListResponseBody } from './api';
+import type { CountryRecord } from './api';
 import { CurrencyWorkspace } from './CurrencyWorkspace';
 import { CountryWorkspace } from './CountryWorkspace';
 import { subdivisionKindLabel } from './country-rules';
@@ -14,18 +15,7 @@ import { RegistrationNumberTypesTab } from './RegistrationNumberTypesTab';
  * 目录没收这个国家 / 地区的省州时整段不摆——那不是「没有省州」，是地址上不靠一张固定名单。
  */
 function SubdivisionSection({ country }: { country: CountryRecord }) {
-  const [answer, setAnswer] = useState<ApiResult<SubdivisionListResponseBody> | null>(null);
-  useEffect(() => {
-    if (country.subdivisionCount === 0) return undefined;
-    let cancelled = false;
-    setAnswer(null);
-    void listSubdivisions(country.code).then((result) => {
-      if (!cancelled) setAnswer(result);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [country.code, country.subdivisionCount]);
+  const answer = useSubdivisions(country.code, country.subdivisionCount > 0);
   if (country.subdivisionCount === 0) return null;
   const kind = subdivisionKindLabel(country.subdivisionKind);
   const rows = answer?.kind === 'outcome' ? answer.body.subdivisions : [];

@@ -77,7 +77,7 @@ function StockImportList() {
     sort: sort.dir === 1 ? submittedKey : `-${submittedKey}`,
     filters: status === allQueues ? baseFilters : { ...baseFilters, status: [status] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listStockImports, 'listStockImports');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listStockImports, 'listStockImports');
   const held = heldCataloguePage(answer, previous, (body) => body.imports.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.imports : (held?.body.imports ?? noRows);
   const counts = useStatusCounts(listStockImports, base, 'status', queueStatuses, refreshes);

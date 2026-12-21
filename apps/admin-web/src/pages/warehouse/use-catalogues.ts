@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useAnswer } from '../../query/answers';
+import { useRegisterList } from '../party/register-list';
+import { useCallback, useMemo } from 'react';
 import { listCustomerAccounts, listServiceProducts, type CustomerAccountRecord, type ServiceProductRecord } from '../party/api';
 import {
   listWarehouseCatalogue,
@@ -43,43 +45,37 @@ const emptyLookups: Omit<WarehouseLookups, 'reload'> = {
  * 仓配全局实时字典：拉取仓库、库区、库位、库位类型、包材、货主客户账户与服务产品，
  * 供全部引导表单做下拉选择与级联筛选（选了仓就只列该仓的库区与在用库位），不再靠手敲记编码。
  */
+function useFamily(family: string) {
+  return useAnswer(['warehouse', 'lookup', family], () => listWarehouseCatalogue({ selectors: { family } }));
+}
+
 export function useWarehouseLookups(): WarehouseLookups {
-  const [data, setData] = useState<Omit<WarehouseLookups, 'reload'>>(emptyLookups);
-  const [tick, setTick] = useState(0);
-
-  const reload = useCallback(() => setTick((n) => n + 1), []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([
-      listWarehouseCatalogue({ selectors: { family: 'warehouse' } }),
-      listWarehouseCatalogue({ selectors: { family: 'zone' } }),
-      listWarehouseCatalogue({ selectors: { family: 'location-type' } }),
-      listWarehouseCatalogue({ selectors: { family: 'location' } }),
-      listWarehouseCatalogue({ selectors: { family: 'packaging' } }),
-      listCustomerAccounts(),
-      listServiceProducts(),
-    ]).then(([wh, zn, lt, loc, pkg, acct, prod]) => {
-      if (cancelled) return;
-      setData({
-        warehouses: wh.kind === 'outcome' ? wh.body.warehouses ?? [] : [],
-        zones: zn.kind === 'outcome' ? zn.body.zones ?? [] : [],
-        locationTypes: lt.kind === 'outcome' ? lt.body.locationTypes ?? [] : [],
-        locations: loc.kind === 'outcome' ? loc.body.locations ?? [] : [],
-        packaging: pkg.kind === 'outcome' ? pkg.body.packagingMaterials ?? [] : [],
-        ownerAnswer: acct,
-        owners: acct.kind === 'outcome'
-          ? [...(acct.body.accounts ?? [])].sort((a, b) => a.accountId.localeCompare(b.accountId))
-          : [],
-        serviceProducts: prod.kind === 'outcome' ? prod.body.products ?? [] : [],
-        loaded: true,
-      });
-    });
-    return () => {
-      cancelled = true;
+  const { answer: wh, retry: warehouses } = useFamily('warehouse');
+  const { answer: zn, retry: zones } = useFamily('zone');
+  const { answer: lt, retry: types } = useFamily('location-type');
+  const { answer: loc, retry: locations } = useFamily('location');
+  const { answer: pkg, retry: packaging } = useFamily('packaging');
+  const { answer: acct, retry: accounts } = useRegisterList(listCustomerAccounts);
+  const { answer: prod, retry: products } = useRegisterList(listServiceProducts);
+  const reload = useCallback(() => {
+    for (const retry of [warehouses, zones, types, locations, packaging, accounts, products]) retry();
+  }, [warehouses, zones, types, locations, packaging, accounts, products]);
+  const data = useMemo(() => {
+    if (!wh || !zn || !lt || !loc || !pkg || !acct || !prod) return emptyLookups;
+    return {
+      warehouses: wh.kind === 'outcome' ? wh.body.warehouses ?? [] : [],
+      zones: zn.kind === 'outcome' ? zn.body.zones ?? [] : [],
+      locationTypes: lt.kind === 'outcome' ? lt.body.locationTypes ?? [] : [],
+      locations: loc.kind === 'outcome' ? loc.body.locations ?? [] : [],
+      packaging: pkg.kind === 'outcome' ? pkg.body.packagingMaterials ?? [] : [],
+      ownerAnswer: acct,
+      owners: acct.kind === 'outcome'
+        ? [...(acct.body.accounts ?? [])].sort((a, b) => a.accountId.localeCompare(b.accountId))
+        : [],
+      serviceProducts: prod.kind === 'outcome' ? prod.body.products ?? [] : [],
+      loaded: true,
     };
-  }, [tick]);
-
+  }, [wh, zn, lt, loc, pkg, acct, prod]);
   return { ...data, reload };
 }
 

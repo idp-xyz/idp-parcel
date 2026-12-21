@@ -120,7 +120,7 @@ function OutboundList() {
     sort: waitedSortParam(sort.dir),
     filters: queue === allQueues ? baseFilters : { ...baseFilters, status: queueStatusesOf(queue) },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listOutboundRequests, 'listOutboundRequests');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listOutboundRequests, 'listOutboundRequests');
   // 重取在途时垫着上一页的行：不然每做完一个动作，列表退回骨架、详情栏跟着收起再打开，栏里刚做完的那张单要重读一遍。
   // 垫着的只是行，各队的数量仍只认各自那一问。
   const held = heldCataloguePage(answer, previous, (body) => body.requests.length > 0);

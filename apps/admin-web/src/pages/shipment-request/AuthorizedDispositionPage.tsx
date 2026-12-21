@@ -109,7 +109,7 @@ function NoteLine({ note }: { note: DispositionCommandNote | null }) {
 export function AuthorizedDispositionPage() {
   const [selectedId, setSelectedId] = useTabViewState<string | null>('AuthorizedDispositionPage.selectedId', null);
   const [reloadKey, setReloadKey] = useState(0);
-  const { answer: queueAnswer, pagination, retry: retryQueue } = useCatalogueCursor({}, listAuthorizedDispositionQueue, 'listAuthorizedDispositionQueue');
+  const { answer: queueAnswer, pagination, retry: retryQueue } = useCatalogueCursor('shipment-request', {}, listAuthorizedDispositionQueue, 'listAuthorizedDispositionQueue');
   const [caseLoaded, setCaseLoaded] = useState<{ id: string; answer: ApiResult<AcceptanceReviewCaseResponseBody> } | null>(null);
   const [commandPending, setCommandPending] = useState(false);
   const [commandNote, setCommandNote] = useState<DispositionCommandNote | null>(null);

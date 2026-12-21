@@ -186,7 +186,7 @@ export function ChannelAccountUsesWorkbench({ mayWrite, onOpenRegister }: { mayW
   const [revisionNo, setRevisionNo] = useTabViewState<number | null>('ChannelAccountUsesWorkbench.revisionNo', null);
   const [acting, setActing] = useState<{ action: 'amend' | 'revoke'; use: ChannelAccountUseRecord } | null>(null);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listChannelAccountUses, 'listChannelAccountUses');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listChannelAccountUses, 'listChannelAccountUses');
   const uses = answer?.kind === 'outcome' ? answer.body.channelAccountUses : [];
   const directory = useCommercialNameDirectory();
   const { registers, settled } = useChannelRegisters();

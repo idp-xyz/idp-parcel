@@ -627,7 +627,7 @@ function RegistrySection({
     registry,
     reviewListConditions(useSettledKeyword(keyword), pushed, status, isBounces ? bounceFilterDimensions(bounceFilter) : {}),
   );
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadTransportRecords, 'loadTransportRecords');
+  const { answer, pagination, retry } = useCatalogueCursor('operations', conditions, loadTransportRecords, 'loadTransportRecords');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const pageRows = body ? rowsOf(body, label, referenceTitles) : [];
   const rows = rowsOnPage(pageRows, refine, status, pageStatus);

@@ -104,7 +104,7 @@ export function DeliveryPreAdvicesSection({ sections }: { sections: ReactNode })
 }
 
 function PreAdviceCursor({ controls, conditions }: { controls: DeliveryScopeControls; conditions: CatalogueConditions }) {
-  return <PreAdviceWorkbench controls={controls} conditions={conditions} cursor={useCatalogueCursor(conditions, listDeliveryPreAdvices, 'listDeliveryPreAdvices')} />;
+  return <PreAdviceWorkbench controls={controls} conditions={conditions} cursor={useCatalogueCursor('operations', conditions, listDeliveryPreAdvices, 'listDeliveryPreAdvices')} />;
 }
 
 function PreAdviceWorkbench({

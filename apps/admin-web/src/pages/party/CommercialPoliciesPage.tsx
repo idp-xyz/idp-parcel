@@ -144,7 +144,7 @@ function PolicyRegisters({
   const withStatus = policyKindHasVersionStatus(kind);
   const conditions = commercialPolicyConditions(kind, policyListConditions(kind, useSettledKeyword(search), statusFilter));
   const narrowed = catalogueConditionsNarrow(conditions);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCommercialPolicyPage, 'listCommercialPolicyPage');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listCommercialPolicyPage, 'listCommercialPolicyPage');
   // 这一页可能带着条件、也只是一页，缺同一对象被筛掉或落在页外的版本：右栏的历史与「收尾…」再并进这本册不带条件的那一页（每册
   // 一个读函数，换册就是另一份缓存）。写口答到后那一页随参与方整域作废自己重取，游标这一页由写后的 retry 重取。
   const unfiltered = useRegisterList(commercialPolicyLoaders[kind]);

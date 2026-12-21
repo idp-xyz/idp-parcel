@@ -97,7 +97,7 @@ function FactCursor({
   conditions: ExternalTrackingFactConditions;
   children: (cursor: CatalogueCursor<ExternalTrackingFactListResponseBody>) => ReactNode;
 }) {
-  return <>{children(useCatalogueCursor(conditions, listExternalTrackingFacts, 'listExternalTrackingFacts'))}</>;
+  return <>{children(useCatalogueCursor('operations', conditions, listExternalTrackingFacts, 'listExternalTrackingFacts'))}</>;
 }
 
 export function EffectiveTimeJudgmentPage() {

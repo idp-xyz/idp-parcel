@@ -1,9 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ApiResult } from '../pages/catalogue-api';
 import { currentTenantKey, useTenantKey } from '../pages/use-operator-binding';
 import { queryClient } from './client';
-import { answerToShow } from './freshness';
+import { answerFreshForMs, answerToShow } from './freshness';
 
 // 页面经这里读（ADR-0360）。键依次是租户段（use-operator-binding 的 useTenantKey）、域、资源、参数；页面只给后三段。
 //
@@ -20,6 +20,7 @@ export interface AnswerQuery<Body> {
   retry: () => void;
   /** 有一问在途，或还没答过——工作台刷新钮据此转圈、收尾报 toast。 */
   pending: boolean;
+  fetching: boolean;
 }
 
 export interface AnswerOptions {
@@ -42,14 +43,15 @@ export function useAnswer<Body>(key: AnswerKey, load: Loader<Body>, options?: An
     queryFn: () => load(),
     enabled,
     ...(fresh ? { staleTime: 0 } : {}),
-  });
+  }, queryClient);
+  const retry = useCallback(() => {
+    if (enabled) void query.refetch({ cancelRefetch: false });
+  }, [enabled, query.refetch]);
   return {
     answer: fresh && !query.isFetchedAfterMount ? null : answerToShow(query.data, query.isFetching),
-    retry: () => {
-      // 已有一问在途（多半是写后作废刚发起的那一问）就等它答，不掐掉重发一遍。
-      if (enabled) void query.refetch({ cancelRefetch: false });
-    },
-    pending: query.isFetching || query.data === undefined,
+    retry,
+    pending: enabled && (query.isFetching || query.data === undefined),
+    fetching: query.isFetching,
   };
 }
 
@@ -91,23 +93,23 @@ export function prefetchAnswer<Body>(key: AnswerKey, load: Loader<Body>): void {
   void queryClient.prefetchQuery({ queryKey: [tenant, ...key], queryFn: () => load() });
 }
 
-/**
- * 写口答到之后作废受影响的答案（ADR-0360 决定三）：以 `prefix` 打头的键一律过期，挂着的页（含藏着的标签）后台重问，
- * 没挂的下次用到再问。按前缀不按租户：一页加载里只有一个租户。
- */
+// 用户主动刷新当前租户的某组查询。业务写入的自动作废由 executeCommand 负责。
 export function invalidateAnswers(prefix: AnswerKey): void {
-  void queryClient.invalidateQueries({
-    predicate: (query) => prefix.every((part, index) => query.queryKey[index + 1] === part),
-  });
+  const tenant = currentTenantKey();
+  if (tenant !== null) void queryClient.invalidateQueries({ queryKey: [tenant, ...prefix] });
 }
 
-/**
- * 写口答到之后作废一个前缀下的答案。只看 kind：outcome 是写口答到了（答的可能是业务上的「不予登记」，作废一次无害）；
- * 没答到的什么都没变，不作废。各域的写口出口（party-writes.ts、pricing-writes.ts）都经这里。
- */
-export function invalidateWhenAnswered<Answer extends { kind: string }>(prefix: AnswerKey, request: Promise<Answer>): Promise<Answer> {
-  return request.then((answer) => {
-    if (answer.kind === 'outcome') invalidateAnswers(prefix);
-    return answer;
+/** 跨页汇总的只读索引。null 表示有一页没答成，下次使用时立即重问。 */
+export function useLookup<T>(key: AnswerKey, load: () => Promise<T | null>, refresh?: unknown): T | null {
+  const tenant = useTenantKey();
+  const query = useQuery({
+    queryKey: [tenant, ...key],
+    queryFn: () => load(),
+    enabled: tenant !== null,
+    staleTime: query => query.state.data == null ? 0 : answerFreshForMs,
+  }, queryClient);
+  useRetryWhenChanged(refresh, () => {
+    if (tenant !== null) void query.refetch({ cancelRefetch: false });
   });
+  return query.data ?? null;
 }

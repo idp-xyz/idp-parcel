@@ -135,7 +135,7 @@ function CustomerNoticesTable({ names }: { names: PartyNames }) {
   const [search, setSearch] = useTabViewState('CustomerNoticesTable.search', '');
   const [refine, setRefine] = useTabViewState('CustomerNoticesTable.refine', '');
   const conditions = claimsRegistryConditions('customer-notification', useSettledKeyword(search));
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadNotifications, 'loadNotifications');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, loadNotifications, 'loadNotifications');
   const rows = answer?.kind === 'outcome' ? answer.body.notifications : [];
   const visible = rows.filter((row) => matchesSearch(refine, [names.account(row.customer), notificationStatus(row).label]));
   return (

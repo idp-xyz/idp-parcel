@@ -321,7 +321,7 @@ function ExternalFundsFactsTable({
   const [search, setSearch] = useTabViewState('ExternalFundsFactsTable.search', '');
   const [refine, setRefine] = useTabViewState('ExternalFundsFactsTable.refine', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSettlementFundsApplications, 'listSettlementFundsApplications');
+  const { answer, pagination, retry } = useCatalogueCursor('settlement', conditions, listSettlementFundsApplications, 'listSettlementFundsApplications');
   const facts = answer?.kind === 'outcome' ? answer.body.facts : [];
   const visibleFacts = facts.filter((row) => matchesSearch(refine, [row.currency, mappedTo(row.mappings)]));
   const unapplied = facts.filter((row) => row.unappliedAmount !== '0').length;

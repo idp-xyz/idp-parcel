@@ -1,3 +1,4 @@
+import { executeCommand, readRequest } from '../query/requests';
 import { accessRefusalOf, type AccessRefusal } from '../auth/access-refusal';
 import { withBearer } from '../auth/bearer';
 import { problemCodeOf, problemDetailOf, problemReasonOf } from './problem-body';
@@ -20,77 +21,6 @@ export function configureMasterDataApi(config: { basePrefix: string }) {
   apiBase = config.basePrefix.replace(/\/$/, '');
 }
 
-function requestUrl(path: string): string {
-  return `${apiBase}${path}`;
-}
-
-// 主数据页共用同一套 HTTP 结果代数；非 2xx 不吸收到业务 outcome。
-export async function exchangeMasterData<Body>(path: string): Promise<ApiResult<Body>> {
-  let response: Response;
-  try {
-    response = await fetch(requestUrl(path), {
-      method: 'GET',
-      headers: await withBearer({ Accept: 'application/json' }),
-    });
-  } catch (error) {
-    return {
-      kind: 'transport',
-      message: error instanceof Error ? error.message : String(error),
-    };
-  }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    return {
-      kind: 'transport',
-      message: `响应不是 JSON（HTTP ${response.status}），请求可能未到达 parcel-api`,
-    };
-  }
-
-  if (response.ok) {
-    return { kind: 'outcome', status: response.status, body: payload as Body };
-  }
-
-  return classifyMasterDataResponse<Body>(response, payload);
-}
-
-// 登记写面共用同一套结果代数（ADR-0085：在线登记口与登记 CLI 消费同一登记用例，答案
-// 代数一致）。它与查阅那半只差方法与请求体——分成两个函数而不是加一个可选参数，是为了
-// 让「这一次是读还是写」在调用点看得见：写行的 Intake 与读行不是同一个，隔离读准入
-// （ADR-0078）换得了读行换不了写行，调用点长得一样会让这条区别在阅读时消失。
-export async function postMasterData<Body>(
-  path: string,
-  payload: unknown,
-): Promise<ApiResult<Body>> {
-  let response: Response;
-  try {
-    response = await fetch(requestUrl(path), {
-      method: 'POST',
-      headers: await withBearer({ Accept: 'application/json', 'Content-Type': 'application/json' }),
-      body: JSON.stringify(payload),
-    });
-  } catch (error) {
-    return {
-      kind: 'transport',
-      message: error instanceof Error ? error.message : String(error),
-    };
-  }
-
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    return {
-      kind: 'transport',
-      message: `响应不是 JSON（HTTP ${response.status}），请求可能未到达 parcel-api`,
-    };
-  }
-
-  return classifyMasterDataResponse<Body>(response, body);
-}
-
 /** 作业台提交一笔等到这一限。到了就停，工位用同一个事实号再送，不另铸一笔。 */
 export const workFactTimeoutMs = 20_000;
 
@@ -101,112 +31,87 @@ export interface WorkFactHeaders {
   scopeReference: string;
 }
 
-/**
- * 模拟一线作业端发送作业事实：走操作者 Bearer 令牌并附带设备与作业范围三格请求头。
- * 后端按 MintWorkFact 核操作者该范围的 WORK_FACT_REGISTRATION 授予与设备在用状态，前端不绕过任何门禁。
- */
-export async function postWorkFact<Body>(
-  path: string,
-  payload: unknown,
-  headers: WorkFactHeaders,
-): Promise<ApiResult<Body>> {
+type RequestOptions = {
+  method: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  body?: BodyInit | null;
+  workFact?: boolean;
+};
+
+type FileResult = { kind: 'file'; blob: Blob; fileName: string };
+
+async function send<Body>(url: string, init: RequestOptions, file: true): Promise<ApiResult<Body> | FileResult>;
+async function send<Body>(url: string, init: RequestOptions, file?: false): Promise<ApiResult<Body>>;
+async function send<Body>(url: string, init: RequestOptions, file = false): Promise<ApiResult<Body> | FileResult> {
   let response: Response;
   try {
-    response = await fetch(requestUrl(path), {
-      method: 'POST',
-      headers: await withBearer({
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'Parcel-Device-Id': headers.deviceId,
-        'Parcel-Work-Scope-Kind': headers.scopeKind,
-        'Parcel-Work-Scope-Reference': headers.scopeReference,
-      }),
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(workFactTimeoutMs),
+    const { workFact, headers, ...request } = init;
+    response = await fetch(url, {
+      ...request,
+      headers: await withBearer(headers ?? {}),
+      ...(workFact ? { signal: AbortSignal.timeout(workFactTimeoutMs) } : {}),
     });
+    if (file && response.ok && !response.headers.get('Content-Type')?.includes('json')) {
+      return { kind: 'file', blob: await response.blob(), fileName: dispositionFileName(response.headers.get('Content-Disposition') ?? '') };
+    }
   } catch (error) {
-    const timedOut = error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    const timedOut = init.workFact && error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError');
     return {
       kind: 'transport',
       message: timedOut ? '超过时限，没有送到' : error instanceof Error ? error.message : String(error),
     };
   }
-
-  let body: unknown;
   try {
-    body = await response.json();
+    return classifyMasterDataResponse<Body>(response, await response.json());
   } catch {
-    return {
-      kind: 'transport',
-      message: `响应不是 JSON（HTTP ${response.status}），请求可能未到达 parcel-api`,
-    };
+    return { kind: 'transport', message: `响应不是 JSON（HTTP ${response.status}），请求可能未到达 parcel-api` };
   }
-
-  return classifyMasterDataResponse<Body>(response, body);
 }
 
-// 上传写面与 JSON 写面分开：价卡导入的表单恰有一个文件格（ADR-0101），Content-Type 必须由
-// 浏览器带上 multipart 边界。这里若写死 application/json，服务端会把整份字节当成坏的表单拒掉，
-// 而页面会把那一格 400 读成「文件有问题」。
-export async function postMasterDataForm<Body>(
-  path: string,
-  body: FormData,
+// 三类 API 保留各自的路径配置。查询合并的是已解析的结果，Response 流只消费一次。
+export function exchangeJson<Body>(base: string, path: string, init: RequestOptions): Promise<ApiResult<Body>> {
+  const url = base + path;
+  const run = () => send<Body>(url, init);
+  return init.method === 'GET' ? readRequest(url, 'json', run) : executeCommand(path, run);
+}
+
+export function exchangeMasterData<Body>(path: string): Promise<ApiResult<Body>> {
+  return exchangeJson(apiBase, path, { method: 'GET', headers: { Accept: 'application/json' } });
+}
+
+export function postMasterData<Body>(path: string, payload: unknown): Promise<ApiResult<Body>> {
+  return postJson(apiBase, path, payload, { Accept: 'application/json' });
+}
+
+export async function postJson<Body>(
+  base: string, path: string, payload: unknown, headers: Record<string, string> = {}, workFact = false,
 ): Promise<ApiResult<Body>> {
-  let response: Response;
+  let body: string;
   try {
-    response = await fetch(requestUrl(path), {
-      method: 'POST',
-      headers: await withBearer({ Accept: 'application/json' }),
-      body,
-    });
+    body = JSON.stringify(payload);
   } catch (error) {
-    return {
-      kind: 'transport',
-      message: error instanceof Error ? error.message : String(error),
-    };
+    return { kind: 'transport', message: error instanceof Error ? error.message : String(error) };
   }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    return {
-      kind: 'transport',
-      message: `响应不是 JSON（HTTP ${response.status}），请求可能未到达 parcel-api`,
-    };
-  }
-
-  return classifyMasterDataResponse<Body>(response, payload);
+  return exchangeJson(base, path, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body, workFact });
 }
 
-/** 读一口可能交回文件而不是 JSON 的查阅。JSON 答复（含业务结论）走与查阅相同的判别；文件答复交回字节与文件名。 */
-export async function exchangeMasterDataFile(path: string): Promise<{ kind: 'file'; blob: Blob; fileName: string } | ApiResult<unknown>> {
-  let response: Response;
-  try {
-    response = await fetch(requestUrl(path), {
-      method: 'GET',
-      headers: await withBearer({}),
-    });
-  } catch (error) {
-    return {
-      kind: 'transport',
-      message: error instanceof Error ? error.message : String(error),
-    };
-  }
-  const type = response.headers.get('Content-Type') ?? '';
-  if (type.includes('json') || !response.ok) {
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      return {
-        kind: 'transport',
-        message: `响应不是 JSON（HTTP ${response.status}），请求可能未到达 parcel-api`,
-      };
-    }
-    return classifyMasterDataResponse(response, payload);
-  }
-  return { kind: 'file', blob: await response.blob(), fileName: dispositionFileName(response.headers.get('Content-Disposition') ?? '') };
+export function postWorkFact<Body>(path: string, payload: unknown, headers: WorkFactHeaders): Promise<ApiResult<Body>> {
+  return postJson(apiBase, path, payload, {
+    Accept: 'application/json',
+    'Parcel-Device-Id': headers.deviceId,
+    'Parcel-Work-Scope-Kind': headers.scopeKind,
+    'Parcel-Work-Scope-Reference': headers.scopeReference,
+  }, true);
+}
+
+// multipart 边界由浏览器写入。
+export function postMasterDataForm<Body>(path: string, body: FormData): Promise<ApiResult<Body>> {
+  return exchangeJson(apiBase, path, { method: 'POST', headers: { Accept: 'application/json' }, body });
+}
+
+export function exchangeMasterDataFile(path: string): Promise<FileResult | ApiResult<unknown>> {
+  const url = apiBase + path;
+  return readRequest(url, 'file', () => send<unknown>(url, { method: 'GET' }, true));
 }
 
 /** 附件的文件名。带中文的名字写在 filename* 上，filename 只是给不认它的客户端的退路。 */

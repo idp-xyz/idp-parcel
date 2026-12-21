@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLookup } from '../../query/answers';
 import { listDisposalRules, type DisposalRuleRecord } from './api';
 
 // 一个租户的仓不会多到几十页；多到这里还没读全就当没读全，不拿读了一半的当作全部。
@@ -23,15 +23,5 @@ async function loadDisposalRules(): Promise<ReadonlyMap<string, DisposalRuleReco
 
 /** 待认领的「下一步」与认领期限要对着仓的处置规则判；`refresh` 变一次重读一遍。 */
 export function useDisposalRules(refresh: number): ReadonlyMap<string, DisposalRuleRecord> | null {
-  const [rules, setRules] = useState<ReadonlyMap<string, DisposalRuleRecord> | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    void loadDisposalRules().then((loaded) => {
-      if (!cancelled) setRules(loaded);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [refresh]);
-  return rules;
+  return useLookup(['warehouse', 'disposal-rules'], loadDisposalRules, refresh);
 }

@@ -121,7 +121,7 @@ function PlansTab({
   const settled = useSettledKeyword(keyword);
   const sort = newestSort(storedSort, field);
   const conditions: CatalogueConditions = { q: settled, sort: sort.dir === 1 ? field : `-${field}` };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listWarehousePlans, 'listWarehousePlans');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('pricing', conditions, listWarehousePlans, 'listWarehousePlans');
   const [last, setLast] = useState(refreshKey);
   if (refreshKey !== last) {
     setLast(refreshKey);
@@ -253,7 +253,7 @@ function AdoptionsTab({
   const settled = useSettledKeyword(keyword);
   const sort = newestSort(storedSort, field);
   const conditions: CatalogueConditions = { q: settled, sort: sort.dir === 1 ? field : `-${field}` };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listWarehouseAdoptions, 'listWarehouseAdoptions');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listWarehouseAdoptions, 'listWarehouseAdoptions');
   const [last, setLast] = useState(refreshKey);
   if (refreshKey !== last) {
     setLast(refreshKey);
@@ -379,7 +379,7 @@ function OccurrencesTab({
   const settled = useSettledKeyword(keyword);
   const sort = newestSort(storedSort, field);
   const conditions: CatalogueConditions = { q: settled, sort: sort.dir === 1 ? field : `-${field}` };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listChargeOccurrences, 'listChargeOccurrences');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listChargeOccurrences, 'listChargeOccurrences');
   const [last, setLast] = useState(refreshKey);
   if (refreshKey !== last) {
     setLast(refreshKey);
@@ -492,7 +492,7 @@ function RequestsTab({ refreshKey }: { refreshKey: number }) {
   const settled = useSettledKeyword(keyword);
   const sort = newestSort(storedSort, field);
   const conditions: CatalogueConditions = { q: settled, sort: sort.dir === 1 ? field : `-${field}` };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listWarehouseChargeRequests, 'listWarehouseChargeRequests');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listWarehouseChargeRequests, 'listWarehouseChargeRequests');
   const [last, setLast] = useState(refreshKey);
   if (refreshKey !== last) {
     setLast(refreshKey);

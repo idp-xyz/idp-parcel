@@ -114,7 +114,7 @@ export function DeliveryHandoverNotesSection({ sections }: { sections: ReactNode
 
 function HandoverNoteCursor({ controls, conditions }: { controls: DeliveryScopeControls; conditions: CatalogueConditions }) {
   return (
-    <HandoverNoteWorkbench controls={controls} conditions={conditions} cursor={useCatalogueCursor(conditions, listDeliveryHandoverNotes, 'listDeliveryHandoverNotes')} />
+    <HandoverNoteWorkbench controls={controls} conditions={conditions} cursor={useCatalogueCursor('operations', conditions, listDeliveryHandoverNotes, 'listDeliveryHandoverNotes')} />
   );
 }
 

@@ -122,7 +122,7 @@ function SegmentList() {
       ...(adoptionStanding ? { adoptionStanding: [adoptionStanding] } : {}),
     },
   });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadSegments, 'loadSegments');
+  const { answer, pagination, retry } = useCatalogueCursor('operations', conditions, loadSegments, 'loadSegments');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body?.segments ?? [];
   // 分面不含段状况自己那一维（ADR-0378 决定五）：各格就是点下它会得到几段，「全部」是三格之和。

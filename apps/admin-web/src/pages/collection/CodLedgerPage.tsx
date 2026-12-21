@@ -120,7 +120,7 @@ export function CodLedgerPage() {
   const [search, setSearch] = useTabViewState('CodLedgerPage.search', '');
   const [customerName, setCustomerName] = useState('');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCodSubledgers, 'listCodSubledgers');
+  const { answer, pagination, retry } = useCatalogueCursor('collection', conditions, listCodSubledgers, 'listCodSubledgers');
   const subledgers = answer?.kind === 'outcome' ? answer.body.subledgers : [];
   const visibleSubledgers = subledgers.filter((row) => matchesSearch(customerName, [names.account(row.customer)]));
 

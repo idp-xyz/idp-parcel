@@ -190,7 +190,7 @@ function RuleBookTable({
   const [refine, setRefine] = useTabViewState('RuleBookTable.refine', '');
   const names = useCustomerNames();
   const conditions = visibilityCatalogueConditions(kind, { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRuleBook, 'loadRuleBook');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, loadRuleBook, 'loadRuleBook');
 
   const rows = answer?.kind === 'outcome' ? ruleRowsOf(answer.body, names, new Date()) : [];
   const visibleRows = rows.filter((row) => ruleRowMatches(row, refine));

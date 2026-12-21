@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { loaderKey, useAnswer } from '../../query/answers';
+import { useEffect, useRef } from 'react';
 import { accessRefusalTitle, type AccessRefusalKind } from '../../auth/access-refusal';
 import type { ApiResult } from '../catalogue-api';
 
@@ -28,32 +29,16 @@ export function useKeyedLoad<T>(
   load: (key: string) => Promise<ApiResult<T>>,
   options?: { holdPrevious?: boolean },
 ): { answer: ApiResult<T> | null; loading: boolean; reload: () => void; held: boolean; reloading: boolean } {
-  const holdPrevious = options?.holdPrevious ?? false;
-  const [slot, setSlot] = useState<{ key: string; answer: ApiResult<T> | null } | null>(null);
-  const [reloads, setReloads] = useState(0);
-  // 同一把键再读的那一问还在途。换键不记在这里：那种是 held，上一张还摆着。
-  const [reloading, setReloading] = useState(false);
-  const reload = useCallback(() => setReloads((count) => count + 1), []);
-
+  const { answer, fetching, retry: reload } = useAnswer(
+    [...loaderKey('warehouse', load), activeKey ?? ''],
+    () => load(activeKey!), { enabled: !!activeKey },
+  );
+  const previous = useRef<ApiResult<T> | null>(null);
   useEffect(() => {
-    if (!activeKey) return;
-    let cancelled = false;
-    if (!holdPrevious) {
-      setSlot((current) => (current?.key === activeKey ? current : { key: activeKey, answer: null }));
-    }
-    setReloading(true);
-    void load(activeKey).then((answer) => {
-      if (cancelled) return;
-      setSlot({ key: activeKey, answer });
-      setReloading(false);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeKey, load, reloads, holdPrevious]);
-
+    if (!activeKey || !options?.holdPrevious) previous.current = null;
+    else if (answer) previous.current = answer.kind === 'outcome' ? answer : null;
+  }, [activeKey, options?.holdPrevious, answer]);
   if (!activeKey) return { answer: null, loading: false, reload, held: false, reloading: false };
-  if (!slot || slot.answer === null) return { answer: null, loading: true, reload, held: false, reloading: false };
-  if (slot.key !== activeKey) return { answer: slot.answer, loading: true, reload, held: true, reloading: false };
-  return { answer: slot.answer, loading: false, reload, held: false, reloading };
+  const held = !answer && !!options?.holdPrevious && !!previous.current;
+  return { answer: held ? previous.current : answer, loading: !answer, reload, held, reloading: !!answer && fetching };
 }

@@ -65,7 +65,7 @@ export function PickDifferenceList({ filters }: { filters: QueueFilters }) {
     sort: sort.dir === 1 ? recordedKey : `-${recordedKey}`,
     filters: status === allQueues ? baseFilters : { ...baseFilters, status: [status] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listPickDifferences, 'listPickDifferences');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listPickDifferences, 'listPickDifferences');
   const held = heldCataloguePage(answer, previous, (body) => body.differences.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.differences : (held?.body.differences ?? noRows);
   const counts = useStatusCounts(listPickDifferences, base, 'status', queueStatuses, refreshes);

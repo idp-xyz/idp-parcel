@@ -281,7 +281,7 @@ function NetworkCatalogTable({ onNewVersion, onRegister }: { onRegister: () => v
   const [familyId, setFamilyId] = useTabViewState<NetworkCatalogFamily>('NetworkCatalogTable.familyId', 'node');
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = networkCatalogConditions(familyId, { q: useSettledKeyword(keyword) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listNetworkCatalog, 'listNetworkCatalog');
+  const { answer, pagination, retry } = useCatalogueCursor('network', conditions, listNetworkCatalog, 'listNetworkCatalog');
   const mayWrite = useMayWriteRegistry();
   const names = usePlaceNames();
   // 手上的答复认的是此刻这一问的条件签名(族在其中),答的一定是当前族,不会把上一族的行套进这一族的列。

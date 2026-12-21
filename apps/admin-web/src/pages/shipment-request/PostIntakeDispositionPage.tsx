@@ -86,7 +86,7 @@ export function PostIntakeDispositionPage() {
 
   const [selectedId, setSelectedId] = useTabViewState<string | null>('PostIntakeDispositionPage.selectedId', null);
   // 决定之后重取停在当前这一页(游标不动)。
-  const { answer, pagination, retry } = useCatalogueCursor({}, listPostIntakeDispositionRequests, 'listPostIntakeDispositionRequests');
+  const { answer, pagination, retry } = useCatalogueCursor('shipment-request', {}, listPostIntakeDispositionRequests, 'listPostIntakeDispositionRequests');
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState<OperatorNote | null>(null);
   const [destination, setDestination] = useState('');
@@ -326,7 +326,7 @@ function ManualItemsSection({ mayRegister, reloadKey }: { mayRegister: boolean; 
   const [localReload, setLocalReload] = useState(0);
   const [parcelInput, setParcelInput] = useState('');
   const [parcel, setParcel] = useState<string | undefined>(undefined);
-  const pendingItems = useCatalogueCursor({}, listPostIntakeManualItems, 'listPostIntakeManualItems');
+  const pendingItems = useCatalogueCursor('shipment-request', {}, listPostIntakeManualItems, 'listPostIntakeManualItems');
   const [readback, setReadback] = useState<ApiResult<PostIntakeManualItemsResponseBody> | null>(null);
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ManualItemsSection.selectedKey', null);
   const [outcome, setOutcome] = useState<ManualItemOutcome>('HANDLED');

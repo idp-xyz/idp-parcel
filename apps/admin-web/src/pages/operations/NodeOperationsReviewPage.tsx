@@ -408,7 +408,7 @@ function RegistrySection({
   // 处置面板是另一本册、自己翻页；作业落地后随上方列表一起重读，重挂即回到它的第一页。
   const [unitsKey, setUnitsKey] = useState(0);
   const conditions = nodeOperationsConditions(registry, reviewListConditions(useSettledKeyword(keyword), pushed, status));
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadNodeRecords, 'loadNodeRecords');
+  const { answer, pagination, retry } = useCatalogueCursor('operations', conditions, loadNodeRecords, 'loadNodeRecords');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const places = usePlaceNames();
   // 网点一格按此刻生效那一版显名称，编码进技术详情（review-workbench 的 withPlaceNames）。
@@ -615,7 +615,7 @@ const loadIdentityReviewUnits = (_conditions: CatalogueConditions, after: string
  * 胶囊筛的是逐行那本册，不套到这里。
  */
 function IdentityReviewUnits({ onLanded }: { onLanded: () => void }) {
-  const { answer, pagination, retry } = useCatalogueCursor(noConditions, loadIdentityReviewUnits, 'loadIdentityReviewUnits');
+  const { answer, pagination, retry } = useCatalogueCursor('operations', noConditions, loadIdentityReviewUnits, 'loadIdentityReviewUnits');
   if (answer === null) return null;
   if (answer.kind !== 'outcome') {
     const reason =

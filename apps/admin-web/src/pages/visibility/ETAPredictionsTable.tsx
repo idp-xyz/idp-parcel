@@ -49,7 +49,7 @@ const columns: ListColumn<ETAPredictionRow>[] = [
 export function ETAPredictionsTable() {
   const [search, setSearch] = useTabViewState('ETAPredictionsTable.search', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listETAPredictions, 'listETAPredictions');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, listETAPredictions, 'listETAPredictions');
   const rows = answer?.kind === 'outcome' ? answer.body.predictions.map(etaPredictionRowOf) : [];
   const manual = rows.filter((row) => row.entryWord === manualEntryWord).length;
   return (

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { listSupplierAgreements, type SupplierAgreementRecord } from '../party/api';
+import { useAnswer } from '../../query/answers';
+import { useMemo } from 'react';
+import { listSupplierAgreements } from '../party/api';
 import { useCommercialNameDirectory } from '../party/RefLink';
 import { partyNameOf } from '../party/ref-links';
 import { brokerAgreementChoices, type BrokerAgreementChoice } from './declaration-handling';
@@ -10,16 +11,9 @@ import { everyPage } from './every-page';
  * 本公司自己报，已经写过的照显协议标识。
  */
 export function useBrokerAgreements(): readonly BrokerAgreementChoice[] | null {
-  const [agreements, setAgreements] = useState<readonly SupplierAgreementRecord[] | null>(null);
   const names = useCommercialNameDirectory();
-  useEffect(() => {
-    let cancelled = false;
-    void everyPage((after) => listSupplierAgreements({ pageSize: 200 }, after), (body) => body.agreements).then((answer) => {
-      if (!cancelled && answer.kind === 'outcome') setAgreements(answer.body);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const { answer } = useAnswer(['party', 'broker-agreements'], () =>
+    everyPage(after => listSupplierAgreements({ pageSize: 200 }, after), body => body.agreements));
+  const agreements = answer?.kind === 'outcome' ? answer.body : null;
   return useMemo(() => (agreements === null ? null : brokerAgreementChoices(agreements, (id) => partyNameOf(names, id))), [agreements, names]);
 }

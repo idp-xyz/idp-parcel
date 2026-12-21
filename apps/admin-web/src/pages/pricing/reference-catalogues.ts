@@ -4,7 +4,6 @@
 
 import { exchangeMasterData, postMasterData, type ApiResult } from '../catalogue-api';
 import type { RegistrationResponseBody } from '../../components/registration';
-import { afterPricingWrite } from './pricing-writes';
 
 export interface ReferenceCatalogueEntry {
   prefix: string;
@@ -54,7 +53,7 @@ export interface ReferenceCataloguePayload {
 }
 
 export function registerReferenceCatalogue(payload: ReferenceCataloguePayload): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPricingWrite(postMasterData<RegistrationResponseBody>('/pricing-reference-catalogue-registrations', payload));
+  return postMasterData<RegistrationResponseBody>('/pricing-reference-catalogue-registrations', payload);
 }
 
 export interface ReferenceCatalogueReviewRequest {
@@ -65,7 +64,7 @@ export interface ReferenceCatalogueReviewRequest {
 }
 
 export function reviewReferenceCatalogue(request: ReferenceCatalogueReviewRequest): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPricingWrite(postMasterData<RegistrationResponseBody>('/pricing-reference-catalogue-reviews', request));
+  return postMasterData<RegistrationResponseBody>('/pricing-reference-catalogue-reviews', request);
 }
 
 export const catalogueKindLabels: Readonly<Record<string, string>> = {

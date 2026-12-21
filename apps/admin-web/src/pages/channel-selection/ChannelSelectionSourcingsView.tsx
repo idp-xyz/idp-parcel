@@ -88,7 +88,7 @@ function PinLine({ label, cell }: { label: string; cell: PinCell }) {
 
 /** 「取数登记」签：各商业范围此刻按哪一份取数择优。每个范围只列最新一次登记。 */
 export function ChannelSelectionSourcingsView() {
-  const { answer, reload } = useRegisterRead(listChannelSelectionSourcings);
+  const { answer, reload } = useRegisterRead('channel-selection', listChannelSelectionSourcings);
   const rows = useMemo(() => (answer?.kind === 'outcome' ? answer.body.rows : []), [answer]);
   // 锁定着的协议与价卡此刻还在不在用：另查一次，查到之前不标。
   const [closed, setClosed] = useState<ClosedPins>(noClosedPins);

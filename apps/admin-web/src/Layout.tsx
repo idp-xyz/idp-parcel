@@ -41,7 +41,7 @@ import { migrateApprovalHash } from './pages/operator-access/approval-address';
 import { useNavigationStanding } from './pages/use-navigation-standing';
 import { sectionsOpenTo } from './navigation-access';
 import { refreshWorkQueuesOfPage, useWorkQueueBadges } from './pages/my-work/work-queue-store';
-import { prefetchRefdataNames } from './pages/use-refdata-names';
+import { RefdataNamesContext, useRefdataCatalogue } from './pages/use-refdata-names';
 import { answerFreshForMs } from './query/freshness';
 import { tabHasUnsavedInput } from './templates/unsaved-input';
 import { CurrentTabContext } from './templates/current-tab';
@@ -180,6 +180,7 @@ export function Layout() {
 
 function Workspace({ scope }: { scope: string | null }) {
   const storage = usePersonalStorage();
+  const refdataNames = useRefdataCatalogue();
   const readRecentObjectsForPalette = useCallback(() => listRecentObjects(storage), [storage]);
   const [memory] = useState(() => new ViewMemory(viewStorage('sessionStorage', scope)));
   const [workspace, setWorkspace] = useState(() => workspaceFromStorageAndLocation(scope));
@@ -432,9 +433,7 @@ function Workspace({ scope }: { scope: string | null }) {
   }, [workspace.tabs]);
 
   // 首屏渲完、浏览器空闲时预取各域页面块，此后切页不再等块（懒加载与预取的取舍见 page-registry）。
-  // 国家 / 币种译名不等空闲：目录小、整表一次读完，外壳一挂上就读，首开的表直接带译名（理由在 prefetchRefdataNames）。
   useEffect(() => {
-    prefetchRefdataNames();
     // 类型里总有 requestIdleCallback，旧版 Safari 实际没有，退回定时。
     if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(() => prefetchPages());
     else window.setTimeout(prefetchPages, 1500);
@@ -525,6 +524,7 @@ function Workspace({ scope }: { scope: string | null }) {
             Provider 只包主区：检查器的内容只能来自主区里的页面。 */}
         <main className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor min-w-0" data-density={density}>
           <InspectorProvider value={inspectorController}>
+          <RefdataNamesContext.Provider value={refdataNames}>
           <WorkspaceViewStateProvider memory={memory} tabIds={workspace.tabs.map((tab) => tab.id)}>
           <TabReturnProvider value={tabReturn}>
           <div ref={editorHostRef} className="contents">
@@ -558,6 +558,7 @@ function Workspace({ scope }: { scope: string | null }) {
           {workbenchOverTabs && workbenchHost ? createPortal(<Workbench onNavigate={setActive} />, workbenchHost) : null}
           </TabReturnProvider>
           </WorkspaceViewStateProvider>
+          </RefdataNamesContext.Provider>
           </InspectorProvider>
         </main>
         {/* 不供检查器内容的页（多数列表页、工作台页、对象页）右边什么都不留：常驻一条只写「本页没有内容」的空栏

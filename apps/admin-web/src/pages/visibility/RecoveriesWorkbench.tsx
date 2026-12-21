@@ -120,7 +120,7 @@ export function RecoveriesWorkbench({ names }: { names: PartyNames }) {
   };
 
   const conditions = recoveryMatterConditions(useSettledKeyword(search), stage, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRecoveries, 'loadRecoveries');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, loadRecoveries, 'loadRecoveries');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body?.matters ?? [];
   const visible = rows.filter((row) => matchesSearch(refine, [names.party(row.counterparty), words.kind(row.kind)]));

@@ -91,7 +91,7 @@ function WaveList() {
   if (status !== allQueues) filters.status = [status];
   const conditions: CatalogueConditions = { q: settled, filters, sort: sort.dir === -1 ? '-releasedAt' : 'releasedAt' };
   const base: CatalogueConditions = { q: settled, filters: warehouse ? { warehouseCode: [warehouse] } : {} };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listWaves, 'listWaves');
+  const { answer, previous, pagination, retry } = useCatalogueCursor('warehouse', conditions, listWaves, 'listWaves');
   const held = heldCataloguePage(answer, previous, (body) => body.waves.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.waves : (held?.body.waves ?? []);
   // 只数还有任务等着拣的两种：已完成与已取消只增不减，数出来的不是待办。

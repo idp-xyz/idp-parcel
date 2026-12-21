@@ -13,7 +13,6 @@ import { exchangeMasterData, exchangeMasterDataFile, postMasterData, postMasterD
 import type { ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
 import type { RegistrationResponseBody } from '../../components/registration';
-import { afterPricingWrite } from './pricing-writes';
 
 export type { ApiResult } from '../catalogue-api';
 
@@ -60,7 +59,7 @@ export const registrationOutcomeLabels: Record<string, string> = {
 export function registerPriceCard(
   snapshot: unknown,
 ): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPricingWrite(postMasterData<RegistrationResponseBody>('/pricing-price-card-registrations', snapshot));
+  return postMasterData<RegistrationResponseBody>('/pricing-price-card-registrations', snapshot);
 }
 
 // ---- 价卡收尾（ADR-0234）：后继截止与退役 ----
@@ -87,11 +86,11 @@ export interface PriceCardClosureAnswerBody {
 }
 
 export function cutPriceCardSuccessor(payload: PriceCardClosurePayload): Promise<ApiResult<PriceCardClosureAnswerBody>> {
-  return afterPricingWrite(postMasterData<PriceCardClosureAnswerBody>(priceCardSuccessorCutPath, payload));
+  return postMasterData<PriceCardClosureAnswerBody>(priceCardSuccessorCutPath, payload);
 }
 
 export function retirePriceCardVersion(payload: PriceCardClosurePayload): Promise<ApiResult<PriceCardClosureAnswerBody>> {
-  return afterPricingWrite(postMasterData<PriceCardClosureAnswerBody>(priceCardRetirementPath, payload));
+  return postMasterData<PriceCardClosureAnswerBody>(priceCardRetirementPath, payload);
 }
 
 // ---- 价卡导入（ADR-0101 决定三、四；票 price-card-import/02、03、05）----
@@ -217,9 +216,7 @@ export function submitPriceCardDraft(
   file: Blob,
   fileName: string,
 ): Promise<ApiResult<PriceCardDraftSubmissionBody>> {
-  return afterPricingWrite(
-    postMasterDataForm<PriceCardDraftSubmissionBody>(priceCardDraftPath, priceCardUploadForm(file, fileName)),
-  );
+  return postMasterDataForm<PriceCardDraftSubmissionBody>(priceCardDraftPath, priceCardUploadForm(file, fileName));
 }
 
 // ---- 新建价卡（页面表单提交的结构化工作簿；ADR-0349 决定四、六）----
@@ -286,7 +283,7 @@ export function previewPriceCardWorkbook(workbook: PriceCardWorkbook): Promise<A
 export function submitPriceCardWorkbookDraft(
   workbook: PriceCardWorkbook,
 ): Promise<ApiResult<PriceCardDraftSubmissionBody>> {
-  return afterPricingWrite(postMasterData<PriceCardDraftSubmissionBody>(priceCardDraftPath, workbook));
+  return postMasterData<PriceCardDraftSubmissionBody>(priceCardDraftPath, workbook);
 }
 
 // ---- 价卡草稿签（ADR-0101 决定五；票 price-card-import/03、04、06）----
@@ -337,25 +334,25 @@ export function listPriceCardDrafts(
 export function approvePriceCardDraft(
   payload: PriceCardDraftReferencePayload,
 ): Promise<ApiResult<PriceCardDraftProgressBody>> {
-  return afterPricingWrite(postMasterData<PriceCardDraftProgressBody>(priceCardDraftApprovalPath, payload));
+  return postMasterData<PriceCardDraftProgressBody>(priceCardDraftApprovalPath, payload);
 }
 
 export function publishPriceCardDraft(
   payload: PriceCardDraftReferencePayload,
 ): Promise<ApiResult<PriceCardDraftProgressBody>> {
-  return afterPricingWrite(postMasterData<PriceCardDraftProgressBody>(priceCardDraftPublicationPath, payload));
+  return postMasterData<PriceCardDraftProgressBody>(priceCardDraftPublicationPath, payload);
 }
 
 export function withdrawPriceCardDraft(
   payload: PriceCardDraftWithdrawalPayload,
 ): Promise<ApiResult<PriceCardDraftProgressBody>> {
-  return afterPricingWrite(postMasterData<PriceCardDraftProgressBody>(priceCardDraftWithdrawalPath, payload));
+  return postMasterData<PriceCardDraftProgressBody>(priceCardDraftWithdrawalPath, payload);
 }
 
 export function registerReferenceSeries(
   snapshot: unknown,
 ): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPricingWrite(postMasterData<RegistrationResponseBody>('/pricing-reference-series-registrations', snapshot));
+  return postMasterData<RegistrationResponseBody>('/pricing-reference-series-registrations', snapshot);
 }
 
 // ---- 序列版本复核（ADR-0099 决定二；票 pricing-reference-series-operations/04 切片 04b）----
@@ -412,7 +409,7 @@ export const seriesReviewOutcomeLabels: Record<string, string> = {
 export function reviewReferenceSeries(
   request: SeriesReviewRequest,
 ): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPricingWrite(postMasterData<RegistrationResponseBody>('/pricing-reference-series-reviews', request));
+  return postMasterData<RegistrationResponseBody>('/pricing-reference-series-reviews', request);
 }
 
 export interface PriceCardRecord {
@@ -592,7 +589,7 @@ export function previewReferenceSeries(
 export function registerReferenceSeriesPayload(
   payload: SeriesRegistrationPayload,
 ): Promise<ApiResult<RegistrationResponseBody>> {
-  return afterPricingWrite(postMasterData<RegistrationResponseBody>('/pricing-reference-series-registrations', payload));
+  return postMasterData<RegistrationResponseBody>('/pricing-reference-series-registrations', payload);
 }
 
 /**

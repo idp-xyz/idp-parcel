@@ -253,7 +253,7 @@ function OperatingResultsTable() {
   // 人手里拿的是运单号或客户包裹号：先认成包裹再按包裹筛，认不到的退回字面检索。
   const found = useParcelSearch(useSettledKeyword(search));
   const conditions = registryConditions('operating-result', operatingSearchConditions(found));
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadOperatingResults, 'loadOperatingResults');
+  const { answer, pagination, retry } = useCatalogueCursor('settlement', conditions, loadOperatingResults, 'loadOperatingResults');
   const classified = answer?.kind === 'outcome' ? classifyOperatingMetrics(answer.body) : null;
   const rows = classified?.kind === 'listed' ? classified.rows : [];
   const unconfigured = classified?.kind === 'unconfigured';
@@ -371,7 +371,7 @@ const loadCostAllocations = (conditions: RegistryConditions<'cost-allocation'>, 
 function CostAllocationsTable() {
   const [search, setSearch] = useTabViewState('CostAllocationsTable.search', '');
   const conditions = registryConditions('cost-allocation', { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadCostAllocations, 'loadCostAllocations');
+  const { answer, pagination, retry } = useCatalogueCursor('settlement', conditions, loadCostAllocations, 'loadCostAllocations');
   const allocations = answer?.kind === 'outcome' ? answer.body.allocations : [];
 
   return (

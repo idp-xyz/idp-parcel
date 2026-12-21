@@ -400,7 +400,7 @@ function CustomerContractsWorkbench({
   // 翻页（version-groups.ts）；换条件回第一页。检索覆盖哪几格以读口为准。
   const conditions = versionListConditions(useSettledKeyword(search), statusFilter);
   const narrowed = catalogueConditionsNarrow(conditions);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomerContracts, 'listCustomerContracts');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listCustomerContracts, 'listCustomerContracts');
   // 这一页可能带着条件、也只是一页，缺同一合同被筛掉或落在页外的版本：右栏的历史与「收尾…」再并进不带条件的那一页（取数层
   // 缓存，发布表单与收尾对话框读的是同一份）。写口答到后那一页随参与方整域作废自己重取，游标这一页由写后的 retry 重取。
   const unfiltered = useRegisterList(listCustomerContracts);
@@ -633,7 +633,7 @@ function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContrac
   const mayWrite = useMayWriteRegistry();
   const [search, setSearch] = useAddressKeyword();
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomerAccounts, 'listCustomerAccounts');
+  const { answer, pagination, retry } = useCatalogueCursor('party', conditions, listCustomerAccounts, 'listCustomerAccounts');
   const accounts = answer?.kind === 'outcome' ? answer.body.accounts : [];
 
   return (

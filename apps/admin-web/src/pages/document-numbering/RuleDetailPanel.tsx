@@ -1,12 +1,13 @@
+import { useAnswer } from '../../query/answers';
+import { useSettledKeyword } from '../use-catalogue-cursor';
 import { useTabViewState } from '../../templates/workspace-view-state';
-import { useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { checkAlgorithmShortWords } from '../../vocabulary/document-numbering';
 import { formatInstant } from '../moment';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { CopyCode } from '../reference-data/ReferenceStatus';
 import { NumberingDetail, NumberPreview, RuleFacts } from './NumberingWorkbench';
-import { readSeries, type UsagePage, type ApiResult, type RuleVersionRecord } from './api';
+import { readSeries, type RuleVersionRecord } from './api';
 import { checkAlgorithmOf, registrantWords, ruleHistoryOf, usageViewOf, type RuleRow, type RuleDraft } from './rows';
 import { TemplateParts } from './TemplateParts';
 import { field, link } from './ChangeFields';
@@ -18,21 +19,15 @@ function Usage({ row, at }: { row: RuleRow; at: string }) {
   const [issuer, filterIssuer] = useTabViewState(`usage.${row.code}.issuer`, '');
   const [series, filterSeries] = useTabViewState(`usage.${row.code}.series`, '');
   const [offset, page] = useTabViewState(`usage.${row.code}.offset`, 0);
-  const [attempt, retry] = useState(0);
-  const key = JSON.stringify([row.code, at, period, series, issuer, offset, attempt]);
-  const [data, set] = useState<{ key: string; answer: ApiResult<UsagePage> }>();
-  useEffect(() => {
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      const answer = await readSeries(row.code, period.trim().replace(/-/g, ''), series.trim(), offset, issuer.trim());
-      if (!cancelled) set({ key, answer });
-    }, 220);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [key]);
-  const answer = data?.key === key ? data.answer : null;
+  const filters = JSON.stringify([period, series, issuer]);
+  const settled = useSettledKeyword(filters);
+  const ready = filters === settled;
+  const usage = useAnswer(
+    ['document-numbering', 'usage', row.code, at, settled, offset],
+    () => readSeries(row.code, period.trim().replace(/-/g, ''), series.trim(), offset, issuer.trim()),
+    { enabled: ready },
+  );
+  const answer = ready ? usage.answer : null;
   const body = answer?.kind === 'outcome' && answer.body.outcome === 'SERIES_USAGE' ? answer.body : null;
   const entries = body ? usageViewOf({ ...row.record, usage: body.usage }).rows : [];
   return (
@@ -87,7 +82,7 @@ function Usage({ row, at }: { row: RuleRow; at: string }) {
       ) : !body ? (
         <p role="alert">
           用量读取失败。
-          <button className={link} onClick={() => retry((n) => n + 1)}>
+          <button className={link} onClick={usage.retry}>
             重试
           </button>
         </p>

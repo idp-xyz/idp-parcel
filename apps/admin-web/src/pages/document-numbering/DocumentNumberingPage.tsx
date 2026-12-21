@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAnswer } from '../../query/answers';
+import { useEffect, useRef, useState } from 'react';
 import { Clock, Settings2, AlertTriangle, X } from 'lucide-react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
@@ -11,7 +12,7 @@ import { useTabViewState } from '../../templates/workspace-view-state';
 import { catalogueViewState } from '../catalogue-view';
 import { formatInstant } from '../moment';
 import { useMayWriteRegistry } from '../use-operator-grants';
-import { readDocumentNumbering, type ApiResult, type DocumentNumberingReadBody } from './api';
+import { readDocumentNumbering, type DocumentNumberingReadBody } from './api';
 import {
   countRuleRows,
   filterRuleRows,
@@ -35,27 +36,13 @@ import { WithdrawDialog, link } from './ChangeFields';
 import { pendingVersions, nextLocalDay } from './planning';
 
 function useRulebook() {
-  const [answer, set] = useState<ApiResult<DocumentNumberingReadBody> | null>(null);
-  const [tick, bump] = useState(0);
-  const [refreshing, mark] = useState(false);
-  const reload = useCallback(() => {
-    mark(true);
-    bump((n) => n + 1);
-  }, []);
-  const [last, setLast] = useState<DocumentNumberingReadBody>();
-  useEffect(() => {
-    let current = true;
-    void readDocumentNumbering().then((result) => {
-      if (!current) return;
-      set(result);
-      if (result.kind === 'outcome') setLast(result.body);
-      mark(false);
-    });
-    return () => {
-      current = false;
-    };
-  }, [tick]);
+  const { answer, retry: reload, fetching: refreshing } = useAnswer(
+    ['document-numbering', 'rules'], readDocumentNumbering, { fresh: true },
+  );
+  // 编辑对话框遇到重读失败仍保留打开时的内容，失去版本号后不能提交。
   const body = answer?.kind === 'outcome' ? answer.body : null;
+  const [last, setLast] = useState<DocumentNumberingReadBody>();
+  useEffect(() => { if (body) setLast(body); }, [body]);
   useEffect(() => {
     if (!body) return;
     const zone = body.numberingTimeZone.timeZone;
@@ -210,7 +197,6 @@ function DocumentRulesPage() {
     showZone(false);
     setWithdraw(undefined);
     notify(text);
-    reload();
   };
   const detail = selected && body && (
     <RuleDetailPanel

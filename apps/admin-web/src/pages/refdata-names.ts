@@ -56,14 +56,14 @@ export interface RefdataNamesResult {
 
 /** 把两次读口的答复折成名表：哪本读回了就用哪本，读不回的那本留空（页面按码显示）。 */
 export function refdataNamesFromAnswers(
-  countries: ApiResult<CountryListResponseBody>,
-  currencies: ApiResult<CurrencyListResponseBody>,
+  countries: ApiResult<CountryListResponseBody> | null,
+  currencies: ApiResult<CurrencyListResponseBody> | null,
 ): RefdataNamesResult {
   const countryNames = new Map<string, string>();
   const currencyNames = new Map<string, string>();
   const currencyScales = new Map<string, number>();
-  if (countries.kind === 'outcome') for (const row of countries.body.countries) countryNames.set(row.code, row.nameZh);
-  if (currencies.kind === 'outcome') {
+  if (countries?.kind === 'outcome') for (const row of countries.body.countries) countryNames.set(row.code, row.nameZh);
+  if (currencies?.kind === 'outcome') {
     for (const row of currencies.body.currencies) {
       currencyNames.set(row.code, row.nameZh);
       if (Number.isInteger(row.minorUnitScale)) currencyScales.set(row.code, row.minorUnitScale);
@@ -71,6 +71,6 @@ export function refdataNamesFromAnswers(
   }
   return {
     names: { countries: countryNames, currencies: currencyNames, currencyScales },
-    complete: countries.kind === 'outcome' && currencies.kind === 'outcome',
+    complete: countries?.kind === 'outcome' && currencies?.kind === 'outcome',
   };
 }

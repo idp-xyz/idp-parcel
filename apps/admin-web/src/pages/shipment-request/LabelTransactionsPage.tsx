@@ -219,7 +219,7 @@ export function LabelTransactionsPage() {
 function LabelTransactionsReview() {
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = { q: useSettledKeyword(keyword) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listLabelTransactions, 'listLabelTransactions');
+  const { answer, pagination, retry } = useCatalogueCursor('shipment-request', conditions, listLabelTransactions, 'listLabelTransactions');
 
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body?.rows ?? [];

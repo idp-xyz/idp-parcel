@@ -25,11 +25,8 @@
 // page;不带参数即裸路径。每册收哪些键以 internal/parcelshipment/ports 的 catalogue_pages.go 为准——集外的键
 // 答 400,这里不自造。按运单号、按一组标识、按标识取单份、按包裹读回是有界查找,不翻页,照旧。
 
-import { accessRefusalOf } from '../../auth/access-refusal';
-import { withBearer } from '../../auth/bearer';
-import { exchangeMasterDataFile, type ApiResult } from '../catalogue-api';
+import { exchangeJson, postJson, exchangeMasterDataFile, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
-import { problemCodeOf, problemDetailOf } from '../problem-body';
 
 // 路径前缀已裁决:前端统一带 /api 发起,开发代理剥前缀转发;由装配侧在 bootstrap
 // 调 configureShipmentRequestApi({ basePrefix: '/api' }) 注入。默认空串只是未装配
@@ -1382,50 +1379,9 @@ export function rejectShipmentRequest(
 }
 
 function post<Body>(path: string, payload: unknown): Promise<ApiResult<Body>> {
-  return exchange<Body>(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  return postJson(apiBase, path, payload);
 }
 
-// 请求头只收普通对象：Bearer 由 withBearer 并进同一个对象（auth/bearer.ts）。
-type RequestShape = Pick<RequestInit, 'method' | 'body'> & { headers?: Record<string, string> };
-
-async function exchange<Body>(path: string, init: RequestShape): Promise<ApiResult<Body>> {
-  let response: Response;
-  try {
-    response = await fetch(apiBase + path, { ...init, headers: await withBearer(init.headers ?? {}) });
-  } catch (cause) {
-    return {
-      kind: 'transport',
-      message: cause instanceof Error ? cause.message : String(cause),
-    };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    return {
-      kind: 'transport',
-      message: `响应不是 JSON(HTTP ${response.status}),请求可能未到达 parcel-api`,
-    };
-  }
-
-  if (response.ok) {
-    return { kind: 'outcome', status: response.status, body: parsed as Body };
-  }
-
-  const code = problemCodeOf(parsed);
-  const refusal = accessRefusalOf(response.status, code);
-  if (refusal) return refusal;
-  if (response.status >= 500) {
-    return { kind: 'noAnswer', status: response.status, code };
-  }
-  // 只在服务端真给了一句字符串时才带上这一格,缺席不多出一个值为 undefined 的键(与主数据那边同一判法)。
-  const detail = problemDetailOf(parsed);
-  return detail === undefined
-    ? { kind: 'callerProblem', status: response.status, code }
-    : { kind: 'callerProblem', status: response.status, code, detail };
+function exchange<Body>(path: string, init: { method: 'GET' }): Promise<ApiResult<Body>> {
+  return exchangeJson(apiBase, path, init);
 }

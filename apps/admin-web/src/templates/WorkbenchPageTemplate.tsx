@@ -323,10 +323,14 @@ export function WorkbenchPageTemplate<Row>({
     return () => window.removeEventListener('keydown', onKey);
   }, [activeTab, selectedKey, detailOpen, onSelect, ready]);
 
+  // 缓存命中时首帧已经有行。恢复的选中项不能抢走用户上次手动滚到的位置。
+  const previousSelection = useRef(layoutSnapshot.current.scrollTop > 0 ? selectedKey : null);
   // 选中行换了就把它滚进可视区：方向键一路按下去不该把选中行按到屏幕外。焦点原在列表的某一行上时，焦点也跟到新选中
   // 的行：点过一行再按方向键，焦点框不该留在原来那行、和新行的选中底色各在一处（用户 2026-11-03 指出）。只在焦点原本
   // 就落在本列表的一行上时才移；焦点在检索框、详情栏、页头按钮或页面空白处时，方向键照样能换选中，但焦点不被拉回列表。
   useEffect(() => {
+    if (previousSelection.current === selectedKey) return;
+    previousSelection.current = selectedKey;
     if (selectedKey === null) return;
     const list = listRef.current;
     const row = list?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(selectedKey)}"]`);

@@ -117,7 +117,7 @@ export function ClaimsWorkbench({ names }: { names: PartyNames }) {
   };
 
   const conditions = claimItemConditions(useSettledKeyword(search), stage, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadClaims, 'loadClaims');
+  const { answer, pagination, retry } = useCatalogueCursor('visibility', conditions, loadClaims, 'loadClaims');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body?.items ?? [];
   const visible = rows.filter((row) => matchesSearch(refine, [names.account(row.customer), words.kind(row.kind)]));

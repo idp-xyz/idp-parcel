@@ -472,7 +472,7 @@ function RecordTable(props: RecordTableProps) {
 
 function CustomsCasesTable() {
   const { search, setSearch, conditions } = useKeywordConditions('CustomsCasesTable');
-  const cases = useCatalogueCursor(conditions, listCustomsCases, 'CustomsCasesTable');
+  const cases = useCatalogueCursor('customs', conditions, listCustomsCases, 'CustomsCasesTable');
   const submissions = useEveryPageAnswer(allSubmissions);
   const results = useEveryPageAnswer(allResults);
   const answer = combined(cases.answer, submissions.answer, results.answer);
@@ -622,7 +622,7 @@ function useManualCustomsFees(cases: readonly CustomsCaseBody[]): ReadonlyMap<st
 
 function DeclarationUnitsTable({ agreements }: { agreements: readonly BrokerAgreementChoice[] | null }) {
   const { search, setSearch, conditions } = useKeywordConditions('DeclarationUnitsTable');
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomsCases, 'DeclarationUnitsTable');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listCustomsCases, 'DeclarationUnitsTable');
   const cases = outcomeBody(answer)?.cases ?? [];
   const rows = unitRows(cases);
   const onPage = new Map(cases.flatMap((record) => record.units.map((unit) => [`unit:${unit.unit}`, { record, unit }] as const)));
@@ -685,7 +685,7 @@ function DeclarationUnitsTable({ agreements }: { agreements: readonly BrokerAgre
 
 function DeclarationSnapshotsTable() {
   const { search, setSearch, conditions } = useKeywordConditions('DeclarationSnapshotsTable');
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSubmissionVersions, 'DeclarationSnapshotsTable');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listSubmissionVersions, 'DeclarationSnapshotsTable');
   const submissions = outcomeBody(answer)?.submissions ?? [];
   return (
     <RecordTable
@@ -710,7 +710,7 @@ function DeclarationSnapshotsTable() {
 
 function SubmissionVersionsTable() {
   const { search, setSearch, conditions } = useKeywordConditions('SubmissionVersionsTable');
-  const submissionsCursor = useCatalogueCursor(conditions, listSubmissionVersions, 'SubmissionVersionsTable');
+  const submissionsCursor = useCatalogueCursor('customs', conditions, listSubmissionVersions, 'SubmissionVersionsTable');
   const resultsAnswer = useEveryPageAnswer(allResults);
   const submissions: SubmissionVersionBody[] = outcomeBody(submissionsCursor.answer)?.submissions ?? [];
   const results: ExternalResultBody[] = outcomeBody(resultsAnswer.answer) ?? [];
@@ -741,7 +741,7 @@ function SubmissionVersionsTable() {
 
 function ExternalResultsTable() {
   const { search, setSearch, conditions } = useKeywordConditions('ExternalResultsTable');
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExternalResults, 'listExternalResults');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listExternalResults, 'listExternalResults');
   const results = outcomeBody(answer)?.results ?? [];
   return (
     <RecordTable
@@ -785,7 +785,7 @@ const manifestColumns = recordColumns(
 
 function ManifestReferencesTable() {
   const { search, setSearch, conditions } = useKeywordConditions('ManifestReferencesTable');
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExternalManifestReferences, 'listExternalManifestReferences');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listExternalManifestReferences, 'listExternalManifestReferences');
   const manifests = outcomeBody(answer)?.manifests ?? [];
   return (
     <RecordTable
@@ -899,7 +899,7 @@ const stuckActionsColumn = (
 
 function UnadmittedObjectsList() {
   const { search, setSearch, conditions } = useKeywordConditions('UnadmittedObjectsList');
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listUnadmittedObjects, 'listUnadmittedObjects');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listUnadmittedObjects, 'listUnadmittedObjects');
   const body = outcomeBody(answer);
   const judgements = body?.judgements ?? [];
   // 网点一格按此刻生效那一版显名称，原编码进技术详情（record-rows 的 judgementRows 收查名）。
@@ -949,7 +949,7 @@ function UnadmittedObjectsList() {
 function JudgementsList({ object }: { object: string }) {
   const [search, setSearch] = useTabViewState('JudgementsList.search', '');
   const conditions: CatalogueConditions = { q: useSettledKeyword(search), filters: { object: object === '' ? [] : [object] } };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listAdmissionJudgements, 'listAdmissionJudgements');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listAdmissionJudgements, 'listAdmissionJudgements');
   const judgements = outcomeBody(answer)?.judgements ?? [];
   const places = usePlaceNames();
   const operatorNames = useOperatorNames();
@@ -1187,7 +1187,7 @@ function ClosureObligationsTable() {
   const [refine, setRefine] = useTabViewState('ClosureObligationsTable.refine', '');
   const [reloadKey, setReloadKey] = useState(0);
   const conditions = registryConditions('closure-obligation', { q: useSettledKeyword(search) });
-  const cursor = useCatalogueCursor(conditions, loadClosureObligations, 'loadClosureObligations');
+  const cursor = useCatalogueCursor('customs', conditions, loadClosureObligations, 'loadClosureObligations');
   const catalogues = outcomeBody(cursor.answer)?.catalogues ?? [];
   const cases = useCasesOnPage([...new Set(catalogues.map((catalogue) => catalogue.case))].sort(), reloadKey);
   // 号还在途时整签照加载中：先画出来再换号，号那一格会从内部标识跳成单据号。
@@ -1255,7 +1255,7 @@ const credentialColumns: ListColumn<RegisterRow>[] = [
 function CredentialsTable() {
   const [search, setSearch] = useTabViewState('CredentialsTable.search', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCredentials, 'listCredentials');
+  const { answer, pagination, retry } = useCatalogueCursor('customs', conditions, listCredentials, 'listCredentials');
   const credentials = outcomeBody(answer)?.credentials ?? [];
   const rows = credentialRows(credentials);
 

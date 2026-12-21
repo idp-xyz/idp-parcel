@@ -25,11 +25,8 @@
 // 裸路径。收哪些键以 internal/visibilityexception/ports 的 TrackingProjectionPages 为准——集外的键答 400,这里不自造。
 // 按包裹、按版本取单件的两支不翻页,请求照旧。
 
-import { accessRefusalOf } from '../../auth/access-refusal';
-import { withBearer } from '../../auth/bearer';
-import type { ApiResult } from '../catalogue-api';
+import { exchangeJson, type ApiResult } from '../catalogue-api';
 import { catalogueRequestPath, type CatalogueConditions, type CataloguePage } from '../catalogue-query';
-import { problemCodeOf, problemDetailOf } from '../problem-body';
 
 export type { ApiResult } from '../catalogue-api';
 
@@ -125,43 +122,6 @@ export function findProjectionVersion(
   );
 }
 
-// 请求头只收普通对象：Bearer 由 withBearer 并进同一个对象（auth/bearer.ts）。
-type RequestShape = Pick<RequestInit, 'method' | 'body'> & { headers?: Record<string, string> };
-
-async function exchange<Body>(path: string, init: RequestShape): Promise<ApiResult<Body>> {
-  let response: Response;
-  try {
-    response = await fetch(apiBase + path, { ...init, headers: await withBearer(init.headers ?? {}) });
-  } catch (cause) {
-    return {
-      kind: 'transport',
-      message: cause instanceof Error ? cause.message : String(cause),
-    };
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  } catch {
-    return {
-      kind: 'transport',
-      message: `响应不是 JSON(HTTP ${response.status}),请求可能未到达 parcel-api`,
-    };
-  }
-
-  if (response.ok) {
-    return { kind: 'outcome', status: response.status, body: parsed as Body };
-  }
-
-  const code = problemCodeOf(parsed);
-  const refusal = accessRefusalOf(response.status, code);
-  if (refusal) return refusal;
-  if (response.status >= 500) {
-    return { kind: 'noAnswer', status: response.status, code };
-  }
-  // 读口按 ADR-0144 拒掉的查询随 400 带一句理由散文；只在服务端真给了字符串时才带这一格，同 catalogue-api。
-  const detail = problemDetailOf(parsed);
-  return detail === undefined
-    ? { kind: 'callerProblem', status: response.status, code }
-    : { kind: 'callerProblem', status: response.status, code, detail };
+function exchange<Body>(path: string, init: { method: 'GET' }): Promise<ApiResult<Body>> {
+  return exchangeJson(apiBase, path, init);
 }

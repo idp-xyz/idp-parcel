@@ -207,7 +207,7 @@ function ReferenceSeriesTable({
   // 「只看这条序列」与搜索词是两种收窄，分开持有；判据在 catalogue-filter.ts。
   const [focus, setFocus] = useState<SeriesKey | null>(null);
   const conditions = seriesConditions({ focus, keyword: useSettledKeyword(keyword) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listReferenceSeries, 'listReferenceSeries');
+  const { answer, pagination, retry } = useCatalogueCursor('pricing', conditions, listReferenceSeries, 'listReferenceSeries');
   // 首次挂载由 useCatalogueCursor 自己取，这里只认落册之后的变化。
   useRetryWhenChanged(reloadToken, retry);
 
