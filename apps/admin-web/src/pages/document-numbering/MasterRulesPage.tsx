@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Button, Drawer, Input } from '@idpxyz/ui-primitives';
+import { Button, Input } from '@idpxyz/ui-primitives';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
-import { ChevronRight, Pencil, X } from 'lucide-react';
-import { FieldLabel, LabeledField } from '../../components/FieldHelp';
+import { ChevronRight, X } from 'lucide-react';
+import { LabeledField } from '../../components/FieldHelp';
 import { primaryActionClass } from '../../components/primary-action';
+import { StatusPill } from '../../components/StatusPill';
 import { moduleInfoById } from '../../navigation';
-import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
+import type { WorkbenchColumn } from '../../templates';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { catalogueViewState } from '../catalogue-view';
-import { formatInstant } from '../moment';
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { ChangeDialog, field } from './ChangeFields';
+import { MasterRuleDetailPanel } from './MasterRuleDetailPanel';
+import { NumberingWorkbench } from './NumberingWorkbench';
 import { previewMasterRule, readMasterRules, saveMasterRule } from './master-api';
 import {
   changeOf, formatIssues, masterIssue, masterNames, visibleMasterRules,
@@ -22,11 +24,13 @@ const columns: WorkbenchColumn<MasterRule>[] = [
   { key: 'next', header: '下一编码预览', render: r => <span className="break-all font-mono tabular-nums">{r.next || '流水已用完'}</span> },
   { key: 'width', minListWidth: 835, header: '流水位数', width: '92px', render: r => `${r.width} 位` },
   { key: 'start', minListWidth: 935, header: '起始流水', width: '110px', render: r => r.start.toLocaleString('zh-CN') },
+  {
+    key: 'source', minListWidth: 524, header: '规则来源', width: '125px',
+    render: r => <StatusPill code={r.revision ? 'TENANT_RULE' : 'PRODUCT_DEFAULT'} scope="document-numbering-source" />,
+  },
   { key: 'manual', minListWidth: 411, header: '编码方式', width: '116px', render: r => r.allowManual ? '自动或手填' : '仅自动' },
-  { key: 'count', minListWidth: 492, header: '已登记', width: '83px', render: r => r.count.toLocaleString('zh-CN') },
+  { key: 'count', minListWidth: 615, header: '已登记', width: '83px', render: r => r.count.toLocaleString('zh-CN') },
   { key: 'pending', minListWidth: 710, header: '已取未登', width: '94px', render: r => r.pending.toLocaleString('zh-CN') },
-  { key: 'source', minListWidth: 606, header: '规则来源', width: '104px', render: r => r.revision ? '本公司规则' : '系统默认' },
-  { key: 'detail', minListWidth: 500, header: '', width: '48px', render: () => <ChevronRight size={15} aria-hidden="true" className="text-idpxyz-breadcrumb" /> },
 ];
 
 export function MasterRulesPage() {
@@ -38,7 +42,7 @@ export function MasterRulesPage() {
   const [search, setSearch] = useTabViewState('master-codes.search', '');
   const [source, setSource] = useTabViewState('master-codes.source', 'ALL');
   const [selected, select] = useTabViewState<string | null>('master-codes.selected', null);
-  const [editing, setEditing] = useState<MasterRule>();
+  const [editing, setEditing] = useState<{ rule: MasterRule; initial: MasterChange }>();
   const [notice, setNotice] = useState('');
   const refresh = () => setTick(n => n + 1);
   useEffect(() => {
@@ -56,26 +60,35 @@ export function MasterRulesPage() {
   const visible = visibleMasterRules(rows, search, source);
   const custom = rows.filter(r => r.revision > 0).length;
   const rule = visible.find(r => r.kind === selected);
+  const detail = rule && (
+    <MasterRuleDetailPanel
+      key={rule.kind}
+      rule={rule}
+      close={() => select(null)}
+      edit={mayWrite && !refreshing ? format => setEditing({ rule, initial: changeOf(rule, format) }) : undefined}
+    />
+  );
   const chip = (id: string, label: string, count: number) => ({
     id, label, count, active: source === id, onClick: () => setSource(source === id ? 'ALL' : id),
   });
   return (
     <>
-      <WorkbenchPageTemplate<MasterRule>
+      <NumberingWorkbench<MasterRule>
+        drawerLabel="主数据编码详情"
+        detail={detail}
         title="主数据编码"
         subtitle="编码在登记后固定，停用后不再分配。预览不占号。"
         onRefresh={refresh}
         refreshing={refreshing}
         search={{ value: search, onChange: setSearch, placeholder: '搜索类型、前缀或编码…' }}
-        statusChips={answer?.kind === 'outcome' ? [chip('ALL', '全部', rows.length), chip('DEFAULT', '系统默认', rows.length - custom), chip('CUSTOM', '本公司规则', custom)] : undefined}
+        statusChips={answer?.kind === 'outcome' ? [chip('ALL', '全部来源', rows.length), chip('DEFAULT', '产品默认', rows.length - custom), chip('CUSTOM', '本公司规则', custom)] : undefined}
         beforeToolbar={notice && <div role="status" className="flex items-center gap-3 border-b border-idpxyz-border px-6 py-2 type-body">{notice}
           <button aria-label="关闭提示" onClick={() => setNotice('')}><X size={14} /></button></div>}
         toolbarRight={answer?.kind === 'outcome' ? `共 ${visible.length} 类` : undefined}
         columns={columns}
         rows={visible}
         rowKey={r => r.kind}
-        selectedKey={null}
-        renderDetail={() => null}
+        selectedKey={selected}
         onSelect={select}
         noMatchText="没有匹配的主数据类型。"
         onClearFilters={() => { setSource('ALL'); setSearch(''); }}
@@ -84,18 +97,11 @@ export function MasterRulesPage() {
           emptyTitle: '暂无主数据编码规则', emptyDescription: '请刷新后重试。',
         })}
       />
-      {active && rule && !editing && (
-        <Drawer open aria-label="主数据编码详情" onOpenChange={open => { if (!open) select(null); }}>
-          <MasterDetail rule={rule} close={() => select(null)} edit={mayWrite && !refreshing ? () => setEditing(rule) : undefined} />
-        </Drawer>
-      )}
       {editing && mayWrite && (
-        <MasterEditor rule={editing} close={() => setEditing(undefined)} changed={() => {
+        <MasterEditor rule={editing.rule} initial={editing.initial} close={() => setEditing(undefined)} changed={() => {
           setEditing(undefined);
-          select(null);
-          setSource('ALL');
-          setSearch('');
-          setNotice(`${masterNames[editing.kind]}编码规则已生效，已分配的编码保持不变。`);
+          if (source === 'DEFAULT') setSource('ALL');
+          setNotice(`${masterNames[editing.rule.kind]}编码规则已生效，已分配的编码保持不变。`);
           refresh();
         }} />
       )}
@@ -103,47 +109,8 @@ export function MasterRulesPage() {
   );
 }
 
-function MasterDetail({ rule, close, edit }: { rule: MasterRule; close: () => void; edit?: () => void }) {
-  const shared = rule.space === 'BUSINESS_PARTY';
-  const values = [
-    ['编码前缀', rule.prefix], ['流水位数', `至少 ${rule.width} 位`], ['起始流水', rule.start],
-    ['编码方式', rule.allowManual ? '自动或手填' : '仅自动'],
-    ['已登记', rule.count], ['已取号未登记', rule.pending], ['当前前缀最高流水', rule.high || '—'], ['最近取号', rule.last || '—'],
-  ];
-  return (
-    <section className="flex h-full min-h-0 flex-col bg-idpxyz-bg text-idpxyz-text type-body">
-      <header className="flex items-center gap-3 border-b border-idpxyz-border px-5 py-4">
-        <h2 className="flex-1 type-title font-semibold text-idpxyz-textBright">{masterNames[rule.kind]}</h2>
-        {edit && <Button size="sm" className={primaryActionClass} onClick={edit}><Pencil size={14} />修改规则</Button>}
-        <Button size="sm" variant="ghost" aria-label="关闭详情" onClick={close}><X size={16} /></Button>
-      </header>
-      <div className="min-h-0 flex-1 space-y-5 overflow-auto p-5">
-        <div className="rounded-lg bg-idpxyz-editor p-4">
-          <FieldLabel label="下一编码预览" help="按当前使用情况估算。实际编码以服务器取号结果为准。" />
-          <div className="mt-1 break-all font-mono type-title font-semibold text-idpxyz-textBright">{rule.next || '流水已用完，请更换前缀'}</div>
-        </div>
-        <dl className="grid grid-cols-2 gap-4">
-          {values.map(([label, value]) => <div key={label}><dt className="text-idpxyz-breadcrumb">{label}</dt><dd className="mt-1 break-all font-medium">{value}</dd></div>)}
-        </dl>
-        {shared && <p className="text-idpxyz-breadcrumb">客户、供应商与普通往来单位共用查重范围。手填权限由「往来单位」规则统一管理。</p>}
-        <section className="border-t border-idpxyz-border pt-4">
-          <h3 className="font-semibold">变更历史</h3>
-          {rule.history.length === 0 && <p className="mt-2 text-idpxyz-breadcrumb">正在使用系统默认规则。</p>}
-          <ol className="divide-y divide-idpxyz-border">
-            {rule.history.map(v => <li key={v.revision} className="space-y-1 py-3">
-              <div className="flex justify-between gap-2"><strong>第 {v.revision} 版</strong><span>{formatInstant(v.at)}</span></div>
-              <p>{v.prefix} · {v.width} 位 · 从 {v.start} 起{rule.space === rule.kind ? v.allowManual ? ' · 自动或手填' : ' · 仅自动' : ''}</p>
-              <p className="break-words">{v.reason}</p><p className="break-all text-idpxyz-breadcrumb">{v.by}</p>
-            </li>)}
-          </ol>
-        </section>
-      </div>
-    </section>
-  );
-}
-
-function MasterEditor({ rule, close, changed }: { rule: MasterRule; close: () => void; changed: () => void }) {
-  const [draft, setDraft] = useState(() => changeOf(rule));
+function MasterEditor({ rule, initial, close, changed }: { rule: MasterRule; initial: MasterChange; close: () => void; changed: () => void }) {
+  const [draft, setDraft] = useState(initial);
   const [reason, setReason] = useState('');
   const [preview, setPreview] = useState<MasterAnswer>();
   const [error, setError] = useState('');

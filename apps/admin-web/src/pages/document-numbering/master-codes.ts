@@ -50,8 +50,17 @@ export interface MasterAnswer {
   high?: number;
 }
 
-export const changeOf = ({ kind, revision, prefix, width, start, allowManual }: MasterRule): MasterChange =>
-  ({ kind, revision, prefix, width, start, allowManual, reason: '' });
+export function masterTemplate(format: MasterFormat) {
+  return `${format.prefix}-{seq:${format.width}}`;
+}
+
+// 复制历史格式时仍以当前版本做并发校验。客户和供应商沿用往来单位此刻的手填权限。
+export function changeOf(rule: MasterRule, format: MasterFormat = rule): MasterChange {
+  const { kind, revision } = rule;
+  const { prefix, width, start } = format;
+  const allowManual = rule.space === kind ? format.allowManual : rule.allowManual;
+  return { kind, revision, prefix, width, start, allowManual, reason: '' };
+}
 
 export function formatIssues(draft: MasterChange) {
   const errors: Partial<Record<'prefix' | 'width' | 'start', string>> = {};

@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, Settings2, AlertTriangle, X } from 'lucide-react';
-import { Button, Drawer, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
+import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { moduleInfoById } from '../../navigation';
 import { primaryActionClass } from '../../components/primary-action';
 import { StatusPill } from '../../components/StatusPill';
 import { statusToneBanner } from '../../components/status-tone';
-import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
+import type { WorkbenchColumn } from '../../templates';
 import { useTabViewState } from '../../templates/workspace-view-state';
 import { catalogueViewState } from '../catalogue-view';
 import { formatInstant } from '../moment';
@@ -24,6 +24,7 @@ import {
 } from './rows';
 import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
+import { NumberingWorkbench } from './NumberingWorkbench';
 import { MasterRulesPage } from './MasterRulesPage';
 import { RuleDetailPanel } from './RuleDetailPanel';
 import { ScrambleSecretDialog } from './ScrambleSecretDialog';
@@ -190,18 +191,6 @@ function DocumentRulesPage() {
   const [editor, edit] = useState<Editor>();
   const [withdraw, setWithdraw] = useState<{ code: string; label: string; at: string }>();
   const [message, notify] = useState('');
-  const root = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState(false);
-  useLayoutEffect(() => {
-    const el = root.current!;
-    const resize = () => {
-      if (el.clientWidth) setCompact(el.clientWidth < 950);
-    };
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
   const rows = body ? ruleRowsOf(body) : [];
   const counts = countRuleRows(rows);
   const zone = body && numberingZoneStateOf(body);
@@ -246,8 +235,10 @@ function DocumentRulesPage() {
   const editing = last && editor && ruleRowsOf(last).find((r) => r.code === editor.code);
   const modalBody = last && (!body || refreshing ? { ...last, revision: undefined } : last);
   return (
-    <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <WorkbenchPageTemplate<RuleRow>
+    <>
+      <NumberingWorkbench<RuleRow>
+        drawerLabel="编号规则详情"
+        detail={detail}
         title="单据编号"
         subtitle="管理编号格式、流水重置周期和生效时间。"
         primaryAction={
@@ -356,12 +347,11 @@ function DocumentRulesPage() {
         columns={columns(body?.at ?? '')}
         rows={visible}
         rowKey={(r) => r.code}
-        selectedKey={compact ? null : key}
+        selectedKey={key}
         onSelect={select}
         rowAttention={(r) => r.dateZone.withoutNumber}
         noMatchText="当前条件下没有匹配的单据。"
         onClearFilters={reset}
-        renderDetail={() => detail}
         viewState={catalogueViewState(answer, rows.length, reload, {
           module: moduleInfoById['document-numbering'],
           endpoint: 'GET /document-numbering/rules',
@@ -369,17 +359,6 @@ function DocumentRulesPage() {
           emptyDescription: '请重试或联系管理员。',
         })}
       />
-      {active && compact && detail && (
-        <Drawer
-          open
-          aria-label="编号规则详情"
-          onOpenChange={(open) => {
-            if (!open) select(null);
-          }}
-        >
-          {detail}
-        </Drawer>
-      )}
       {modalBody && (
         <>
           {mayWrite && withdraw && <WithdrawDialog body={modalBody} {...withdraw} changed={changed} close={() => setWithdraw(undefined)} />}
@@ -401,6 +380,6 @@ function DocumentRulesPage() {
           )}
         </>
       )}
-    </div>
+    </>
   );
 }

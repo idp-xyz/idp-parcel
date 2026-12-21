@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { deepEqual, equal, match } from 'node:assert/strict';
-import { changeOf, formatIssues, masterIssue, visibleMasterRules, type MasterRule } from './master-codes';
+import { changeOf, formatIssues, masterIssue, masterTemplate, visibleMasterRules, type MasterRule } from './master-codes';
 
 const company: MasterRule = {
   kind: 'LEGAL_ENTITY', space: 'LEGAL_ENTITY', revision: 0, prefix: 'LE', width: 4, start: 1, allowManual: true,
@@ -29,4 +29,21 @@ test('规则列表支持类型、编码和来源筛选，预览冲突给出明�
   match(masterIssue({ outcome: 'PREFIX_CONFLICT', conflictKind: 'WAREHOUSE' }), /仓库/);
   match(masterIssue({ outcome: 'STALE_RULE' }), /刷新/);
   match(masterIssue({ outcome: 'EXHAUSTED' }), /用完/);
+});
+
+test('详情按编码规则展示格式，流水超过最少位数仍显示原规则', () => {
+  equal(masterTemplate(company), 'LE-{seq:4}');
+  const expanded = { ...company, next: 'LE-10000' };
+  equal(masterTemplate(expanded), 'LE-{seq:4}');
+});
+
+test('复制历史规则只带入格式，保留当前版本并清空原因', () => {
+  const previous = { revision: 1, prefix: 'OLD', width: 6, start: 300, allowManual: false, at: '', by: 'SYN', reason: 'SYN' };
+  const current = { ...company, revision: 3 };
+  deepEqual(changeOf(current, previous), {
+    kind: 'LEGAL_ENTITY', revision: 3, prefix: 'OLD', width: 6, start: 300, allowManual: false, reason: '',
+  });
+  for (const kind of ['CUSTOMER', 'SUPPLIER'] as const) {
+    equal(changeOf({ ...current, kind, space: 'BUSINESS_PARTY' }, previous).allowManual, true);
+  }
 });

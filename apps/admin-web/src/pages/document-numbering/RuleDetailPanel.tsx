@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
-import { X } from 'lucide-react';
-import { primaryActionClass } from '../../components/primary-action';
 import { checkAlgorithmShortWords } from '../../vocabulary/document-numbering';
 import { formatInstant } from '../moment';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { CopyCode } from '../reference-data/ReferenceStatus';
+import { NumberingDetail, NumberPreview, RuleFacts } from './NumberingWorkbench';
 import { readSeries, type UsagePage, type ApiResult, type RuleVersionRecord } from './api';
 import { checkAlgorithmOf, registrantWords, ruleHistoryOf, usageViewOf, type RuleRow, type RuleDraft } from './rows';
 import { TemplateParts } from './TemplateParts';
@@ -155,7 +154,6 @@ export function RuleDetailPanel({
   withdraw: (at: string) => void;
   close: () => void;
 }) {
-  const [tab, select] = useState('当前规则');
   const names = useOperatorNames();
   const history = ruleHistoryOf(row.record, at);
   const next = pendingVersions(row.record.versions, at)[0];
@@ -166,39 +164,14 @@ export function RuleDetailPanel({
     </button>
   );
   return (
-    <div className="flex h-full min-w-0 flex-col bg-idpxyz-bg type-body text-idpxyz-text">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
-        <div>
-          <h2 className="type-title font-semibold text-idpxyz-textBright">{row.type.name}</h2>
-          <p className="text-idpxyz-breadcrumb">
-            {row.area} · {row.source === 'PRODUCT_DEFAULT' ? '产品默认' : '本公司规则'}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {mayWrite && (
-            <Button size="sm" className={primaryActionClass} onClick={() => edit(row)}>
-              修改编号规则
-            </Button>
-          )}
-          <Button size="icon" variant="ghost" aria-label="关闭详情" onClick={close}>
-            <X size={17} />
-          </Button>
-        </div>
-      </div>
-      <div className="flex gap-4 border-b border-idpxyz-border px-5">
-        {['当前规则', '流水使用情况', '变更历史'].map((name) => (
-          <button
-            key={name}
-            aria-pressed={name === tab}
-            className="border-b-2 border-transparent py-2 aria-pressed:border-idpxyz-accent aria-pressed:text-idpxyz-accent"
-            onClick={() => select(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
-      <div key={tab} className="min-h-0 flex-1 space-y-4 overflow-auto p-5">
-        {tab === '当前规则' ? (
+    <NumberingDetail
+      title={row.type.name}
+      subtitle={`${row.area} · ${row.source === 'PRODUCT_DEFAULT' ? '产品默认' : '本公司规则'}`}
+      edit={mayWrite ? () => edit(row) : undefined}
+      close={close}
+    >
+      {(tab, select) => (
+        tab === '当前规则' ? (
           <>
             {row.dateZone.withoutNumber && (
               <div className="flex flex-wrap justify-between gap-1 rounded bg-idpxyz-activeItem p-3">
@@ -210,21 +183,16 @@ export function RuleDetailPanel({
                 )}
               </div>
             )}
-            <div className="space-y-2 rounded-md border border-idpxyz-border bg-idpxyz-editor p-3">
-              <p className="text-idpxyz-breadcrumb">编号示例</p>
-              {row.sample ? (
-                <div className="break-all type-value">
-                  <CopyCode label="示例" code={row.sample} />
-                </div>
-              ) : (
-                <span>暂无公司时区示例</span>
-              )}
-              <div>
-                <TemplateParts template={row.template} documentType={row.code} />
-              </div>
-              <p className="text-idpxyz-breadcrumb">按起始流水展示，实际开单时可能续号或跳号。</p>
-            </div>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-3 [&_dd]:type-value">
+            <NumberPreview
+              title="编号示例"
+              code={row.sample}
+              copyLabel="示例"
+              empty="暂无公司时区示例"
+              template={row.template}
+              documentType={row.code}
+              note="按起始流水展示，实际开单时可能续号或跳号。"
+            />
+            <RuleFacts>
               <dt>重置周期</dt>
               <dd>{row.reset.short}</dd>
               <dt>起始流水号</dt>
@@ -237,7 +205,7 @@ export function RuleDetailPanel({
               <dd>{row.dateZone.sentence}</dd>
               <dt>生效时间</dt>
               <dd>{row.effectiveFrom ? formatInstant(row.effectiveFrom) : '产品默认'}</dd>
-            </dl>
+            </RuleFacts>
             {next && (
               <div className="space-y-2 rounded border border-idpxyz-border p-3">
                 <p>待生效 · {formatInstant(next.effectiveFrom)}</p>
@@ -300,8 +268,8 @@ export function RuleDetailPanel({
               </section>
             );
           })
-        )}
-      </div>
-    </div>
+        )
+      )}
+    </NumberingDetail>
   );
 }
