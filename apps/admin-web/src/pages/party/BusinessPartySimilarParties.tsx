@@ -38,6 +38,8 @@ function match(d: PartyOnboardingDraft, profile: FirstProfile, row: BusinessPart
 
 async function search(words: string[]) {
   const replies = await Promise.all(words.map((q) => listBusinessParties({ q })));
+  const failure = replies.find((r) => r.kind !== 'outcome');
+  if (failure) return failure;
   const groups: (SimilarPartyAnswer | null)[] = replies.map((r) =>
     r.kind === 'outcome' ? { parties: r.body.parties, hasNext: !!r.body.page.next } : null,
   );

@@ -38,6 +38,8 @@ import './business-party-create.css';
 
 export interface BusinessPartyRegistrationFormProps {
   ourCompanies: readonly BusinessPartyRecord[] | null;
+  companyReadFailed: boolean;
+  retryCompanies: () => void;
   onRegistered: (sent: BusinessPartyDraft | null) => void;
   onUnsavedChange: (unsaved: boolean) => void;
   onCancel: () => void;
@@ -64,6 +66,8 @@ export function BusinessPartyRegistrationForm(props: BusinessPartyRegistrationFo
 
 function CreationForm({
   ourCompanies,
+  companyReadFailed,
+  retryCompanies,
   onRegistered,
   onUnsavedChange,
   onCancel,
@@ -89,6 +93,8 @@ function CreationForm({
   const root = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   const running = useRef(false);
+  // 图片缩放可能晚于后续输入。回调只合并图片字段，不还原选图时的整份表单。
+  const latest = useRef(session);
   useEffect(() => {
     mounted.current = true;
     const timer = window.setInterval(() => setNow(Date.now()), 15000);
@@ -108,6 +114,7 @@ function CreationForm({
   const update = useCallback(
     (s: CreationSession) => {
       if (!mounted.current) throw new Error('已退出登记页');
+      latest.current = s;
       setSession(s);
       const modified = JSON.stringify(s) !== JSON.stringify(newSession(confirmed));
       setStorageWarning(!storeCreation(storage, modified ? s : null));
@@ -115,7 +122,7 @@ function CreationForm({
     },
     [storage, confirmed],
   );
-  const patch = (v: Partial<PartyOnboardingDraft>) => update({ ...session, draft: { ...d, ...v } });
+  const patch = (v: Partial<PartyOnboardingDraft>) => update({ ...latest.current, draft: { ...latest.current.draft, ...v } });
   const reset = () => {
     update(newSession(confirmed));
     setRecovered(false);
@@ -136,6 +143,12 @@ function CreationForm({
         setConfiguring(false);
         return;
       }
+      if (job && !storeCreation(storage, latest.current)) {
+        setStorageWarning(true);
+        setError('无法保留进度，请在本页继续办理，或核对已登记内容后结束本次办理。');
+        return;
+      }
+      if (job) setStorageWarning(false);
       if (dirty) setDialog('cancel');
       else onCancel();
     };
@@ -277,7 +290,9 @@ function CreationForm({
   const profileProps = {
     profile,
     profileLocked,
-    changeProfile: (v: Partial<typeof profile>) => update({ ...session, profile: { ...profile, ...v } }),
+    changeProfile: (v: Partial<typeof profile>) => {
+      if (mounted.current) update({ ...latest.current, profile: { ...latest.current.profile, ...v } });
+    },
   };
   const starts = instant(filled.effectiveFrom, zone);
   const future = starts > now;
@@ -302,7 +317,7 @@ function CreationForm({
                   : job
                     ? '已保留办理进度，请核对下方结果。'
                     : '已恢复本账号在当前标签中的草稿。'}
-                <button type="button" disabled={busy} className="create-link" onClick={() => setDialog('discard')}>
+                <button type="button" disabled={busy || processing} className="create-link" onClick={() => setDialog('discard')}>
                   {job ? '结束本次办理' : '清空草稿'}
                 </button>
                 {existing && (
@@ -328,6 +343,8 @@ function CreationForm({
               fixed={identityLocked}
               d={{ ...d, ourCompanies: d.ourCompanies ?? onboardingCompaniesOf(d, candidates) }}
               companies={companies}
+              companyReadFailed={companyReadFailed}
+              retryCompanies={retryCompanies}
               relations={relations}
               time={displayTime}
               now={now}
@@ -337,7 +354,9 @@ function CreationForm({
               {...form}
               countries={countries}
               types={types}
-              configure={() => setConfiguring(true)}
+              configure={() => {
+                if (!processing) setConfiguring(true);
+              }}
               reload={() => {
                 enabled.retry();
                 if (country) typeQuery.retry();
@@ -423,7 +442,7 @@ function CreationForm({
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="ghost" disabled={busy || processing} onClick={() => leaveCreation.current?.()}>
-              {partial ? '稍后继续' : '取消'}
+              {job ? (storageWarning ? '重试保留进度' : '稍后继续') : '取消'}
             </Button>
             {!job && (
               <Button variant="outline" disabled={disabled} onClick={() => void submit(true)}>
@@ -478,6 +497,12 @@ function CreationForm({
           if (dialog === 'duplicate') void submit(continueAfter, true);
           else if (dialog === 'discard') reset();
           else {
+            if (job && !storeCreation(storage, latest.current)) {
+              setStorageWarning(true);
+              setDialog(null);
+              setError('浏览器无法保留进度，请在本页完成办理。');
+              return;
+            }
             if (!job) storeCreation(storage, null);
             onCancel();
           }
