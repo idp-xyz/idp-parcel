@@ -1,3 +1,4 @@
+import { usePagePosition } from '../../templates/use-page-position';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
@@ -86,15 +87,16 @@ export function WarehouseMonitorPage() {
   const [status, setStatus] = useTabViewState('warehouse-monitor.status', '');
   const [nonce, setNonce] = useState(0);
   const [cursor, setCursor] = useState<MonitorCursor>(monitorCursorStart);
-  const [pageSize, setPageSize] = useState(catalogueDefaultPageSize);
-  const [sheetPage, setSheetPage] = useState(1);
+  const [pageSize, setPageSize] = useTabViewState('WarehouseMonitorPage.pageSize', catalogueDefaultPageSize);
+  const [sheetPage, setSheetPage] = useTabViewState('WarehouseMonitorPage.sheetPage', 1);
   const [stack, setStack] = useState<View[]>([]);
   const [view, setView] = useState<View>({ title: opening.label, headers: [], lines: [], note: '', next: null });
   const [loading, setLoading] = useState(true);
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openKey, setOpenKey] = useTabViewState<string | null>('WarehouseMonitorPage.openKey', null);
   const generation = useRef(0);
   const statusOk = node.status?.includes(status) ?? status === '';
   const effectiveStatus = statusOk ? status : '';
+  const position = usePagePosition('monitor', JSON.stringify([node.id, warehouse, owner, effectiveStatus, pageSize]));
   const needsOwner = Boolean(node.needsOwner) && owner.trim() === '';
 
   useEffect(() => {
@@ -106,11 +108,18 @@ export function WarehouseMonitorPage() {
       void (async () => {
         const next = await readView(node, warehouse, owner, effectiveStatus, cursor.after, pageSize, sheetPage);
         if (mine !== generation.current) return;
+        if (!monitorIsSheet(node)) {
+          if (position.advance(cursor.trail.length) && next.next && !cursor.trail.includes(next.next)) {
+            setCursor(monitorCursorNext(cursor, next.next));
+            return;
+          }
+          position.remember(cursor.trail.length);
+        }
         setView(next);
         setLoading(false);
       })();
     }, 250);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); generation.current++; };
   }, [node, warehouse, owner, effectiveStatus, nonce, cursor.after, pageSize, sheetPage]);
 
   const ownerNames = useMemo(

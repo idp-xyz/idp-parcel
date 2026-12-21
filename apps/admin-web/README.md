@@ -93,3 +93,12 @@ pnpm test       # scripts/run-tests.mjs
 ## 已知跟进
 - 产品色：`ui-tokens` 的 `productAccent` 尚未登记 parcel，`App.tsx` 暂用默认色；登记属上游 idp-ui 仓的改动。
 - 产物体积：`vendor` 块超过 Vite 的 500 kB 告警线。主因是 `@idpxyz/ui-primitives` 主入口里的 `IconPicker`：它以 `import *` 引整套 `lucide-react` 与 `country-flag-icons`，并在模块顶层遍历，本应用用不到也摇不掉。根治是上游把它挪到子路径入口，本仓换装新包时把超线改成构建失败（`.scratch/admin-web-bundle-size/` 票 02）。页面已按域懒加载（`src/page-registry.tsx`），入口块在告警线内；`react-vendor`/`ui-kit`/`vendor` 三块仍按变更频率拆以保缓存。
+
+### 工作区的视图恢复
+
+操作台按服务端确认的租户、登录发行方及账号区分视图。浏览器刷新时仍走登录流程，登录成功后重新读取业务数据。标签布局、最近对象和手动保存的视图按身份分开。旧版没有归属的本机记录保留原样，不自动分配给登录者。
+
+- 页内可分享的入口沿用地址。其他选项用 `useTabViewState` 登记，每个工作区标签内的不同册、页签、详情使用独立且稳定的键。筛选、排序、单行定位和滚动位置只在当前浏览器标签的会话期保留。关闭应用内标签释放该标签的自动快照。
+- 可输入姓名等个人信息的检索框使用 `useAddressKeyword('private')` 或仅内存的 `useTabViewState(key, initial, false)`。表单、审批选择、批量勾选、业务行和接口答复不用视图持久化。对象形状在 `view-memory.ts` 中逐项校验。
+- 目录分页以稳定的列表键区分。只保存页码和用于比对条件的摘要，重新从第一页取游标。条件或页大小变化时回到第一页，数据减少时停在可达的末页。
+- 状态栏的「重置视图」恢复当前工作区标签的初始入口和局部布局。已经登记的未保存输入会阻止重置。操作不修改手动保存的视图。

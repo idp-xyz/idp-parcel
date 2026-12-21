@@ -1,3 +1,4 @@
+import { useTabScroll } from './workspace-view-state';
 import { useState, type ReactNode } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import {
@@ -126,6 +127,8 @@ export function ReviewFlowTemplate<K extends string = ReviewDecisionKind>({
   viewState,
   stateOverride,
 }: ReviewFlowTemplateProps<K>) {
+  const queueScroll = useTabScroll(`review.${queueTitle}`, viewState.kind === 'ready');
+  const detailScroll = useTabScroll(`review.${detailTitle}.${selectedId}`, viewState.kind === 'ready' && !!selectedId);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
 
@@ -183,7 +186,7 @@ export function ReviewFlowTemplate<K extends string = ReviewDecisionKind>({
               <span className="type-caption font-medium text-idpxyz-textMuted">{queueTitle}</span>
               <span className="type-caption text-idpxyz-textMuted">{queue.length}</span>
             </div>
-            <div className="flex-1 overflow-auto">
+            <div {...queueScroll} className="flex-1 overflow-auto">
               {queue.length === 0 ? (
                 <p className="px-3 py-4 type-body text-idpxyz-textMuted">队列为空。</p>
               ) : (
@@ -221,7 +224,7 @@ export function ReviewFlowTemplate<K extends string = ReviewDecisionKind>({
           </div>
 
           {/* 详情 + 决定 + 审计：随选中项切换。 */}
-          <div className="flex-1 overflow-auto">
+          <div {...detailScroll} className="flex-1 overflow-auto">
             {selected ? (
               <div className="mx-auto flex max-w-[820px] flex-col gap-4 p-4">
                 <Card>

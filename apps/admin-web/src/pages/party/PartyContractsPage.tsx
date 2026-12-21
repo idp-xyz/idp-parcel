@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import type { OperatorNames } from '../operator-access/operator-names';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { registrantLabel } from './registrant';
@@ -391,7 +392,7 @@ function CustomerContractsWorkbench({
   onOpenView: (view: PartyContractsView) => void;
 }) {
   // 检索词在地址里（`?q=`）：别处的引用链接带着它过来，筛到那一条。与客户账户签共用同一个检索词——它们在一页上。
-  const [statusFilter, setStatusFilter] = useState<VersionStatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useTabViewState<VersionStatusFilter>('CustomerContractsWorkbench.statusFilter', 'all');
   const [search, setSearch] = useAddressKeyword();
   // 没有登记册配置写授予的操作者不摆发新版本与收尾（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
@@ -399,7 +400,7 @@ function CustomerContractsWorkbench({
   // 翻页（version-groups.ts）；换条件回第一页。检索覆盖哪几格以读口为准。
   const conditions = versionListConditions(useSettledKeyword(search), statusFilter);
   const narrowed = catalogueConditionsNarrow(conditions);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomerContracts);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomerContracts, 'listCustomerContracts');
   // 这一页可能带着条件、也只是一页，缺同一合同被筛掉或落在页外的版本：右栏的历史与「收尾…」再并进不带条件的那一页（取数层
   // 缓存，发布表单与收尾对话框读的是同一份）。写口答到后那一页随参与方整域作废自己重取，游标这一页由写后的 retry 重取。
   const unfiltered = useRegisterList(listCustomerContracts);
@@ -408,7 +409,7 @@ function CustomerContractsWorkbench({
   // 右栏里的「收尾…」：记下是哪一版，对话框据此重读册面（票 party-commercial-uiux/16）。
   const [closing, setClosing] = useState<ClosureTarget | null>(null);
   // 右栏里的那一行：行键，与详情抽屉时代同一个键（票 party-commercial-uiux/21）。
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('CustomerContractsWorkbench.selectedKey', null);
 
   const contracts = answer?.kind === 'outcome' ? answer.body.contracts : [];
   const unfilteredBody = unfiltered.answer?.kind === 'outcome' ? unfiltered.answer.body : null;
@@ -632,7 +633,7 @@ function CustomerAccountsTable({ onOpenView }: { onOpenView: (view: PartyContrac
   const mayWrite = useMayWriteRegistry();
   const [search, setSearch] = useAddressKeyword();
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomerAccounts);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomerAccounts, 'listCustomerAccounts');
   const accounts = answer?.kind === 'outcome' ? answer.body.accounts : [];
 
   return (

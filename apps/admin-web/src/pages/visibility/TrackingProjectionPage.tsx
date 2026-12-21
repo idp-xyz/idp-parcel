@@ -1,4 +1,6 @@
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { RegistrationRefreshScope, RegistrationPanel } from '../../components/registration';
 import {
   etaEntryEndpoint,
@@ -10,7 +12,6 @@ import {
   submitETAEntry,
 } from './eta-entry';
 import { emptyVisibilityFormChoices, visibilityRegistrationForm } from './registration-forms';
-import { useState } from 'react';
 import {
   WorkbenchPageTemplate,
   toggleWorkbenchSort,
@@ -175,7 +176,7 @@ const etaEntryForm = visibilityRegistrationForm('ETA_ENTRY', emptyVisibilityForm
 export function TrackingProjectionPage() {
   return (
     <RegistrationRefreshScope>
-      <Tabs defaultValue="projections" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+      <ViewTabs defaultValue="projections" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="projections">物流动态</TabsTrigger>
           <TabsTrigger value="eta-predictions">预计到达</TabsTrigger>
@@ -200,19 +201,19 @@ export function TrackingProjectionPage() {
             problemNote={etaEntryProblemNote}
           />
         </TabsContent>
-      </Tabs>
+      </ViewTabs>
     </RegistrationRefreshScope>
   );
 }
 
 function TrackingProjections() {
   const [search, setSearch] = useAddressKeyword();
-  const [status, setStatus] = useState<'ALL' | string>('ALL');
-  const [sort, setSort] = useState<WorkbenchSort>(defaultTrackingSort);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [status, setStatus] = useTabViewState<'ALL' | string>('TrackingProjections.status', 'ALL');
+  const [sort, setSort] = useTabViewState<WorkbenchSort>('TrackingProjections.sort', defaultTrackingSort);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('TrackingProjections.selectedKey', null);
   const conditions = trackingListConditions(useSettledKeyword(search), sort);
   // null 表示取数中；答案（含各种未形成）一律进 answer，页面不吞任何一格。换条件回第一页、翻页与重取都在 useCatalogueCursor 里。
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listTrackingProjections);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listTrackingProjections, 'listTrackingProjections');
 
   const rows = answer?.kind === 'outcome' ? answer.body.projections.map(trackingRowOf) : [];
   const answered = answer?.kind === 'outcome';

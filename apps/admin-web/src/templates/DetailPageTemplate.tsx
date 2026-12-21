@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useTabScroll, useTabViewState } from './workspace-view-state';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import {
   PageHeader,
@@ -375,14 +376,10 @@ function WorkspaceTabs({
   activeTab?: WorkspaceTabId;
   onActiveTabChange?: (tab: WorkspaceTabId) => void;
 }) {
-  const [ownActive, setOwnActive] = useState<WorkspaceTabId | undefined>(undefined);
+  const [ownActive, setOwnActive] = useTabViewState<WorkspaceTabId | undefined>('detail.tab', undefined);
   const active = activeTab ?? ownActive;
-  const scrollRef = useRef<HTMLDivElement>(null);
   const value = active !== undefined && tabs.some((tab) => tab.id === active) ? active : tabs[0]?.id;
-  // 各签共用一个滚动容器：换签不回到顶上的话，在长的一签里滚到半截再换，新的一签就从半截开始显。
-  useLayoutEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 });
-  }, [value]);
+  const scroll = useTabScroll(`detail.${value}`, value !== undefined);
   if (tabs.length === 0) return <div className="flex-1 overflow-auto" />;
   return (
     <Tabs
@@ -407,7 +404,7 @@ function WorkspaceTabs({
         ))}
       </TabsList>
       {/* data-tab-scroller：签内容里要「落到某一段」的件凭它找到滚动区，量着滚，不用 scrollIntoView 连外层一起带动。 */}
-      <div ref={scrollRef} data-tab-scroller className="flex-1 overflow-auto">
+      <div {...scroll} data-tab-scroller className="flex-1 overflow-auto">
         <ContentColumns aside={aside} fluid={fluid}>
           {tabs.map((tab) => (
             <TabsContent

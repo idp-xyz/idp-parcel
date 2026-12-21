@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { ConfirmDialog } from '@idpxyz/ui-primitives';
@@ -113,9 +114,9 @@ function NoteLine({ note }: { note: OperatorNote | null }) {
  * 列表那一支已迁到 ADR-0144,按游标翻页,翻页条在页底。本页没有检索框与筛选条,读口收的检索词与筛选维不接,只翻页。
  */
 export function AcceptanceReviewPage() {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useTabViewState<string | null>('AcceptanceReviewPage.selectedId', null);
   const [reloadKey, setReloadKey] = useState(0);
-  const { answer: queueAnswer, pagination, retry: retryQueue } = useCatalogueCursor({}, listAcceptanceReviewQueue);
+  const { answer: queueAnswer, pagination, retry: retryQueue } = useCatalogueCursor({}, listAcceptanceReviewQueue, 'listAcceptanceReviewQueue');
   const [caseLoaded, setCaseLoaded] = useState<{ id: string; answer: ApiResult<AcceptanceReviewCaseResponseBody> } | null>(null);
   const [commandPending, setCommandPending] = useState(false);
   const [commandNote, setCommandNote] = useState<OperatorNote | null>(null);

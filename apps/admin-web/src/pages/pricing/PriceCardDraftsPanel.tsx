@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { Fragment, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@idpxyz/ui-primitives';
 import { NoResults } from '../../components/states';
@@ -101,9 +102,9 @@ export function PriceCardDraftsPanel({ refreshSignal = 0 }: { refreshSignal?: nu
   const mayWrite = useMayWriteRegistry();
   const mayApprove = useApprovalEntry('/pricing-price-card-draft-approvals');
   const names = useOperatorNames();
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useTabViewState<string | null>('PriceCardDraftsPanel.status', null);
   const conditions = draftListConditions(status);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPriceCardDrafts);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPriceCardDrafts, 'listPriceCardDrafts');
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [pending, setPending] = useState<{ key: string; action: PriceCardDraftAction } | null>(null);
   // 批准、发布答回的行与那一口的答复只叠在取到它们的那一份答复上：刷新、翻页都是重读，各行按册上重读的样子摆，上一轮动作的

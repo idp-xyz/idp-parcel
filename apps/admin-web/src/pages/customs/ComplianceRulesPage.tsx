@@ -1,5 +1,7 @@
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useMemo, useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import {
@@ -123,12 +125,12 @@ function rowsOf(body: ComplianceRulesListResponseBody): RuleRow[] {
 // 两本登记册分别呈现,避免把「是否建案」与「如何解释外部结果」折成一套规则。
 function ComplianceRulesTable() {
   const [registry, setRegistry] = useState<ComplianceRegistry>('case-requirement');
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('ComplianceRulesTable.search', '');
+  const [refine, setRefine] = useTabViewState('ComplianceRulesTable.refine', '');
   const selected = registries.find((candidate) => candidate.id === registry) ?? registries[0];
   // 册名在条件里：换册即换了条件签名，回第一页，旧册的游标不会带到新册上。
   const conditions = registryConditions(registry, { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listComplianceRules);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listComplianceRules, 'listComplianceRules');
   const rows = answer?.kind === 'outcome' ? rowsOf(answer.body) : [];
   const visibleRows = rows.filter((row) => matchesSearch(refine, Object.values(row.values)));
 
@@ -194,7 +196,7 @@ const coverageColumns: ListColumn<CoverageRow>[] = [
 ];
 
 function JurisdictionCoverageTable() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('JurisdictionCoverageTable.search', '');
   const { answer, retry } = useCatalogue(listJurisdictionCoverages);
   useReloadOnRegistration(retry);
   const refdata = useRefdataNames();
@@ -286,7 +288,7 @@ export function ComplianceRulesPage() {
   return (
     <RegistrationRefreshScope>
       <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-        <Tabs defaultValue="rules" className="flex-1 flex flex-col overflow-hidden gap-0">
+        <ViewTabs defaultValue="rules" className="flex-1 flex flex-col overflow-hidden gap-0">
           <TabsList className="px-4 shrink-0">
             <TabsTrigger value="rules">合规规则</TabsTrigger>
             <TabsTrigger value="coverage">辖区覆盖</TabsTrigger>
@@ -316,7 +318,7 @@ export function ComplianceRulesPage() {
               />
             </TabsContent>
           ) : null}
-        </Tabs>
+        </ViewTabs>
       </div>
     </RegistrationRefreshScope>
   );

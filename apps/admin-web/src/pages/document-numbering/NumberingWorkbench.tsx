@@ -1,3 +1,4 @@
+import { useTabScroll, useTabViewState } from '../../templates/workspace-view-state';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Drawer } from '@idpxyz/ui-primitives';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
@@ -53,7 +54,9 @@ export function NumberingDetail({ title, subtitle, edit, close, children }: {
   close: () => void;
   children: (tab: DetailTab, select: (next: DetailTab) => void) => ReactNode;
 }) {
-  const [tab, select] = useState<DetailTab>('当前规则');
+  const [stored, select] = useTabViewState<DetailTab>(`numbering.${title}.tab`, '当前规则');
+  const tab = detailTabs.includes(stored) ? stored : '当前规则';
+  const scroll = useTabScroll(`numbering.${title}.${tab}`, true);
   return (
     <div className="flex h-full min-w-0 flex-col bg-idpxyz-bg type-body text-idpxyz-text">
       <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
@@ -85,7 +88,7 @@ export function NumberingDetail({ title, subtitle, edit, close, children }: {
           </button>
         ))}
       </div>
-      <div key={tab} className="min-h-0 flex-1 space-y-4 overflow-auto p-5">
+      <div key={tab} {...scroll} className="min-h-0 flex-1 space-y-4 overflow-auto p-5">
         {children(tab, select)}
       </div>
     </div>

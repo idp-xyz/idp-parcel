@@ -48,7 +48,7 @@ export function InternalJobList({ filters }: { filters: QueueFilters }) {
   if (filters.warehouse) baseFilters.warehouseCode = [filters.warehouse];
   if (filters.kind) baseFilters.kind = [filters.kind];
   const conditions: CatalogueConditions = { q: settled, sort: sort.dir === 1 ? receivedKey : `-${receivedKey}`, filters: baseFilters };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listInternalJobs);
+  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listInternalJobs, 'listInternalJobs');
   const held = heldCataloguePage(answer, previous, (body) => body.jobs.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.jobs : (held?.body.jobs ?? noRows);
   const refresh = () => {

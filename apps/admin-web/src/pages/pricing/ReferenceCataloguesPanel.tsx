@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useApprovalEntry } from '../use-operator-grants';
 import { useEffect, useState } from 'react';
 import { Button, Textarea } from '@idpxyz/ui-primitives';
@@ -38,7 +39,7 @@ const inputClass = selectClass;
  */
 export function ReferenceCataloguesPanel({ mayWrite }: { mayWrite: boolean }) {
   const [answer, setAnswer] = useState<ApiResult<ReferenceCatalogueListBody> | null>(null);
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openKey, setOpenKey] = useTabViewState<string | null>('ReferenceCataloguesPanel.openKey', null);
   const [draft, setDraft] = useState<CatalogueDraft | null>(null);
   const load = () => {
     setAnswer(null);

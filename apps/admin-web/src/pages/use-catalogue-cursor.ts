@@ -1,4 +1,6 @@
 import { useEffect, useReducer, useState } from 'react';
+import { useTabViewState } from '../templates/workspace-view-state';
+import { usePagePosition } from '../templates/use-page-position';
 import { useReloadOnRegistration } from '../components/registration/registration-refresh';
 import { cursorPageNumber, type ListCursorPaginationProps } from '../templates';
 import type { ApiResult } from './catalogue-api';
@@ -39,11 +41,13 @@ export interface CatalogueCursor<Body> {
 export function useCatalogueCursor<C extends CatalogueConditions, Body extends { page: CataloguePage }>(
   conditions: C,
   load: (conditions: C, after: string | null) => Promise<ApiResult<Body>>,
+  table: string,
 ): CatalogueCursor<Body> {
-  const [pageSize, setPageSize] = useState(catalogueDefaultPageSize);
+  const [pageSize, setPageSize] = useTabViewState(`catalogue.${table}.pageSize`, catalogueDefaultPageSize);
   // 页大小是条件的一部分：换档之后旧游标对不上这一档，签名一变就回第一页。
   const sized = { ...conditions, pageSize };
   const signature = catalogueConditionsQuery(sized);
+  const position = usePagePosition(`catalogue.${table}`, signature);
   const [stored, dispatch] = useReducer(catalogueCursorReducer<Body>, signature, startCatalogueCursor<Body>);
   // 条件变了：这一帧就按第一页算，同时把它记进状态——组件可以在渲染里更新自己的状态，React 丢掉这一帧、带着新状态重渲。
   const state = catalogueCursorReducer(stored, { kind: 'conditions', signature });
@@ -53,7 +57,17 @@ export function useCatalogueCursor<C extends CatalogueConditions, Body extends {
   useEffect(() => {
     let cancelled = false;
     void load(sized, request.after).then((answer) => {
-      if (!cancelled) dispatch({ kind: 'answered', key: request.key, answer });
+      if (cancelled) return;
+      const index = cursorPageNumber(state.trail);
+      if (answer.kind === 'outcome') {
+        const next = answer.body.page.next;
+        if (position.advance(index) && next && !state.trail.afters.includes(next)) {
+          dispatch({ kind: 'next', next });
+          return;
+        }
+        position.remember(index);
+      }
+      dispatch({ kind: 'answered', key: request.key, answer });
     });
     return () => {
       cancelled = true;

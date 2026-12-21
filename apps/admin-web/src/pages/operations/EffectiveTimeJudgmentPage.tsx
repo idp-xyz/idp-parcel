@@ -1,5 +1,7 @@
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
+import { Button, Card, CardContent, CardHeader, CardTitle, Input, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { TrackingEntryPanel } from './TrackingEntryPanel';
 import { TrackingSourceEndpointsView } from './TrackingSourceEndpointsView';
 import { trackingSourceEndpointProblemNote, trackingSourceEndpointTarget } from './tracking-source-endpoints';
@@ -95,7 +97,7 @@ function FactCursor({
   conditions: ExternalTrackingFactConditions;
   children: (cursor: CatalogueCursor<ExternalTrackingFactListResponseBody>) => ReactNode;
 }) {
-  return <>{children(useCatalogueCursor(conditions, listExternalTrackingFacts))}</>;
+  return <>{children(useCatalogueCursor(conditions, listExternalTrackingFacts, 'listExternalTrackingFacts'))}</>;
 }
 
 export function EffectiveTimeJudgmentPage() {
@@ -119,10 +121,10 @@ export function EffectiveTimeJudgmentPage() {
   useEffect(() => {
     if (pendingSources.length === 1 && source === '' && sourceDraft === '') chooseSource(pendingSources[0].source);
   }, [pendingSources, source, sourceDraft, chooseSource]);
-  const [view, setView] = useState<ExternalTrackingFactView>('pending');
-  const [keyword, setKeyword] = useState('');
+  const [view, setView] = useTabViewState<ExternalTrackingFactView>('EffectiveTimeJudgmentPage.view', 'pending');
+  const [keyword, setKeyword] = useTabViewState('EffectiveTimeJudgmentPage.keyword', '');
   // 「待确认」视图里每一条都是待确认，按确认方式筛没有意义：胶囊只在「全部轨迹」视图里摆，切视图即清。
-  const [status, setStatus] = useState(allStatuses);
+  const [status, setStatus] = useTabViewState('EffectiveTimeJudgmentPage.status', allStatuses);
   // 页头「按轨迹编号确认」开的面板：指名一条不在当前列表里的轨迹（换了来源、或列表还没刷到）。行上的确认在右栏里。
   const [judgingByRef, setJudgingByRef] = useState(false);
   const mayJudge = useMayMakeDecision(effectiveTimeJudgmentDecision);
@@ -229,7 +231,7 @@ export function EffectiveTimeJudgmentPage() {
 
   return (
     <RegistrationRefreshScope>
-      <Tabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
+      <ViewTabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0 bg-idpxyz-editor">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="facts">轨迹</TabsTrigger>
           <TabsTrigger value="entry">录入轨迹</TabsTrigger>
@@ -254,7 +256,7 @@ export function EffectiveTimeJudgmentPage() {
             problemNote={trackingSourceEndpointProblemNote}
           />
         </TabsContent>
-      </Tabs>
+      </ViewTabs>
     </RegistrationRefreshScope>
   );
 }

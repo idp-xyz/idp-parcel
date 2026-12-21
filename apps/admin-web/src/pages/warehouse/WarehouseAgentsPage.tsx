@@ -67,10 +67,10 @@ export function WarehouseAgentsPage() {
   const [drawer, setDrawer] = useState<ActiveDrawerAction | null>(null);
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [ledger, setLedger] = useState<ApiResult<AgentOverviewBody> | null>(null);
-  const [ledgerSize, setLedgerSize] = useState(catalogueDefaultPageSize);
-  const [connectorsPage, setConnectorsPage] = useState(1);
-  const [statementsPage, setStatementsPage] = useState(1);
-  const [resultsPage, setResultsPage] = useState(1);
+  const [ledgerSize, setLedgerSize] = useTabViewState('WarehouseAgentsPage.ledgerSize', catalogueDefaultPageSize);
+  const [connectorsPage, setConnectorsPage] = useTabViewState('WarehouseAgentsPage.connectorsPage', 1);
+  const [statementsPage, setStatementsPage] = useTabViewState('WarehouseAgentsPage.statementsPage', 1);
+  const [resultsPage, setResultsPage] = useTabViewState('WarehouseAgentsPage.resultsPage', 1);
   const [refreshes, setRefreshes] = useState(0);
   const settled = useSettledKeyword(keyword);
 
@@ -99,7 +99,7 @@ export function WarehouseAgentsPage() {
     sort: waitedSortParam(sort.dir),
     filters: { ...baseFilters, status: [queue] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listOutboundRequests);
+  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listOutboundRequests, 'listOutboundRequests');
   const held = heldCataloguePage(answer, previous, (body) => body.requests.length > 0);
   const pageRows = answer?.kind === 'outcome' ? answer.body.requests : (held?.body.requests ?? noRows);
   const rows = pageRows.filter((row) => belongsOnAgentPage(row, agentCodeSet, lookups.loaded));

@@ -206,7 +206,7 @@ export function PartyWorkbench<Row>({
     if (list && list.clientWidth > 0) setListWidth(list.clientWidth);
   }, [detailOpen, split.ratio]);
 
-  const layoutSnapshot = useTabViewRef(`party-workbench.${viewStateKey}.layout`, () => ({ ratio: 50, scrollTop: 0, scrollLeft: 0 }));
+  const layoutSnapshot = useTabViewRef(`party-workbench.${viewStateKey}.layout`, () => ({ ratio: 50, scrollTop: 0, scrollLeft: 0 }), true);
   const splitRestored = useRef(false);
   useLayoutEffect(() => {
     split.setRatio(layoutSnapshot.current.ratio);

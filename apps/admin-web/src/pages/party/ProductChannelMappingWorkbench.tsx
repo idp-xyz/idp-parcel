@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { Button } from '@idpxyz/ui-primitives';
 import { useAnswer } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
@@ -103,10 +103,10 @@ export function ProductChannelMappingWorkbench({
   onEdit: (record: ProductChannelMappingRecord) => void;
 }) {
   const [search, setSearch] = useAddressKeyword();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [revisionNo, setRevisionNo] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useTabViewState<string | null>('ProductChannelMappingWorkbench.selectedId', null);
+  const [revisionNo, setRevisionNo] = useTabViewState<number | null>('ProductChannelMappingWorkbench.revisionNo', null);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listProductChannelMappings);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listProductChannelMappings, 'listProductChannelMappings');
   const mappings = answer?.kind === 'outcome' ? answer.body.mappings : [];
   const directory = useCommercialNameDirectory();
   const { registers } = useChannelRegisters();

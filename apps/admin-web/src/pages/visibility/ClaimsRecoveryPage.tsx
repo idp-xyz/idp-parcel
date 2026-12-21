@@ -1,4 +1,6 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
+import { hashQueryValue, hashWithQueryValue } from '../../templates/address-query';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
@@ -130,10 +132,10 @@ const loadNotifications = (conditions: ClaimsRecoveryConditions<'customer-notifi
   listClaimsRecoveryRecords(conditions, after);
 
 function CustomerNoticesTable({ names }: { names: PartyNames }) {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('CustomerNoticesTable.search', '');
+  const [refine, setRefine] = useTabViewState('CustomerNoticesTable.refine', '');
   const conditions = claimsRegistryConditions('customer-notification', useSettledKeyword(search));
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadNotifications);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadNotifications, 'loadNotifications');
   const rows = answer?.kind === 'outcome' ? answer.body.notifications : [];
   const visible = rows.filter((row) => matchesSearch(refine, [names.account(row.customer), notificationStatus(row).label]));
   return (
@@ -164,6 +166,7 @@ function CustomerNoticesTable({ names }: { names: PartyNames }) {
 
 /** 地址指名的那一签；赔付与追偿两签的地址上总写着自己那个参数。 */
 function tabNamedIn(hash: string): string | null {
+  if (hashQueryValue(hash, 'tab') === 'notices') return 'notices';
   if (compensationProgressOf(hash) !== null) return compensationsTab;
   if (recoveryStageOf(hash) !== null) return recoveriesTab;
   return claimStageOf(hash) === everyClaimStage ? null : claimsTab;
@@ -184,7 +187,7 @@ export function ClaimsRecoveryPage() {
   });
   const place = (next: string, hash: string) => {
     setTabState(next);
-    if (hash.startsWith('#/')) window.history.replaceState(window.history.state, '', hash);
+    if (hash.startsWith('#/')) window.history.replaceState(window.history.state, '', hashWithQueryValue(hash, 'tab', next === 'notices' ? 'notices' : ''));
   };
   const setTab = (next: string) => {
     const hash = window.location.hash;

@@ -1,6 +1,8 @@
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { restrictionDecisionTargets } from './decisions';
-import { useMemo, useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { useMemo } from 'react';
+import { TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
@@ -140,10 +142,10 @@ function onPage<Row extends GateRow>(rows: Row[], refine: string): Row[] {
 }
 
 function ReleaseGatesTable() {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('ReleaseGatesTable.search', '');
+  const [refine, setRefine] = useTabViewState('ReleaseGatesTable.refine', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listGateConditions);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listGateConditions, 'listGateConditions');
   const gates = answer?.kind === 'outcome' ? answer.body.gates : [];
   const rows = gateRows(gates);
   const unmet = gates.reduce((sum, gate) => sum + gate.findings.filter((finding) => finding.state !== 'MET').length, 0);
@@ -188,10 +190,10 @@ const gateRuleDescriptions: Record<GateRuleRegistry, string> = {
 
 function GateRulesTable({ registry }: { registry: GateRuleRegistry }) {
   const names = useOperatorNames();
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('GateRulesTable.search', '');
+  const [refine, setRefine] = useTabViewState('GateRulesTable.refine', '');
   const conditions = registryConditions(registry, { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listGateRules);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listGateRules, 'listGateRules');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows: RegisterRow[] =
     body === null ? [] : body.outcome === 'DUTY_PAYMENT_GATE_RULES_LISTED' ? dutyPaymentGateRuleRows(body.rules) : weightDiscrepancyGateRuleRows(body.rules);
@@ -259,10 +261,10 @@ const collaborationColumns: ListColumn<RegisterRow>[] = [
 ];
 
 function DutyCollaborationsTable() {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('DutyCollaborationsTable.search', '');
+  const [refine, setRefine] = useTabViewState('DutyCollaborationsTable.refine', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listDutyCollaborations);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listDutyCollaborations, 'listDutyCollaborations');
   const collaborations = answer?.kind === 'outcome' ? answer.body.collaborations : [];
   const rows = collaborationRows(collaborations);
   const notRequired = collaborations.filter((item) => item.kind === 'EXPLICITLY_NOT_REQUIRED').length;
@@ -309,10 +311,10 @@ const verificationColumns: ListColumn<RegisterRow>[] = [
 ];
 
 function DutyVerificationsTable() {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('DutyVerificationsTable.search', '');
+  const [refine, setRefine] = useTabViewState('DutyVerificationsTable.refine', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listDutyVerifications);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listDutyVerifications, 'listDutyVerifications');
   const verifications = answer?.kind === 'outcome' ? answer.body.verifications : [];
   const rows = verificationRows(verifications);
 
@@ -382,7 +384,7 @@ const dutyColumns: ListColumn<PlaceholderRow>[] = [
 ];
 
 function ComplianceRestrictionsTable() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('ComplianceRestrictionsTable.search', '');
   return (
     <ListPageTemplate<PlaceholderRow>
       title="内部限制"
@@ -397,7 +399,7 @@ function ComplianceRestrictionsTable() {
 }
 
 function RegulatoryDutiesTable() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('RegulatoryDutiesTable.search', '');
   return (
     <ListPageTemplate<PlaceholderRow>
       title="海关核定税费"
@@ -467,7 +469,7 @@ export function CustomsRestrictionsPage() {
   return (
     <RegistrationRefreshScope>
       <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-        <Tabs defaultValue="gates" className="flex-1 flex flex-col overflow-hidden gap-0">
+        <ViewTabs defaultValue="gates" className="flex-1 flex flex-col overflow-hidden gap-0">
           <TabsList className="px-4 shrink-0">
             <TabsTrigger value="gates">放行检查</TabsTrigger>
             <TabsTrigger value="duty-payment-rules">税费付款规则</TabsTrigger>
@@ -504,7 +506,7 @@ export function CustomsRestrictionsPage() {
               <RestrictionsRegistration />
             </TabsContent>
           ) : null}
-        </Tabs>
+        </ViewTabs>
       </div>
     </RegistrationRefreshScope>
   );

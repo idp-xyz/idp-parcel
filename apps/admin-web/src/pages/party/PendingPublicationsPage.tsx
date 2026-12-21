@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { useEffect, useState } from 'react';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { catalogueViewState } from '../catalogue-view';
@@ -115,14 +116,23 @@ const statusFilters: ReadonlyArray<{ id: PendingStatusFilter; label: string }> =
 export function PendingPublicationsPage() {
   // 检索词在地址里（`?q=`），刷新与换标签回来也还在。
   const [search, setSearch] = useAddressKeyword();
-  const [status, setStatus] = useState<PendingStatusFilter>('ALL');
+  const [status, setStatus] = useTabViewState<PendingStatusFilter>('PendingPublicationsPage.status', 'ALL');
   const conditions = pendingListConditions(useSettledKeyword(search), status);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listOpenPublicationDrafts);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listOpenPublicationDrafts, 'listOpenPublicationDrafts');
   // 右栏开着的那一行。记整行而不只记键：发布之后那一行离开列表，栏不能跟着关——人要看完发布的答复；行留在表里直到换行或关栏。
-  const [selected, setSelected] = useState<PendingDraftRow | null>(null);
+  const [selectedKey, selectKey] = useTabViewState<string | null>('pending-publications.selected', null);
+  const [held, hold] = useState<PendingDraftRow | null>(null);
+  const setSelected = (row: PendingDraftRow | null) => {
+    selectKey(row?.key ?? null);
+    hold(row);
+  };
 
   const rows = answer?.kind === 'outcome' ? pendingRowsOf(answer.body) : [];
   const visible = pendingRowsOnPage(rows, status);
+  const selected = visible.find(row => row.key === selectedKey) ?? held;
+  useEffect(() => {
+    if (selected && selected.key !== held?.key) hold(selected);
+  }, [selected, held]);
   // 选中的那一行已不在（发布后离开列表、或被筛掉）时钉在表尾，栏才开得住。钉着的行标成「已离开列表」而不显旧状态：
   // 列表里的状态是上一次取回的，栏里读回的才是现在的，两处并排显两个状态会让人以为没发出去。
   const shown = selected !== null && !visible.some((row) => row.key === selected.key) ? [...visible, { ...selected, left: true }] : visible;

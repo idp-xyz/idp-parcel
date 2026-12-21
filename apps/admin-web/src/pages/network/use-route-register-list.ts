@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { useAddressKeyword, type ListCursorPaginationProps, type WorkbenchChip, type WorkbenchSort } from '../../templates';
 import type { ApiResult } from '../catalogue-api';
@@ -50,9 +51,9 @@ export function useRouteRegisterList<Body extends { page: CataloguePage }>(
 ): RouteRegisterList<Body> {
   const status = routeStatusDimensions[register];
   const [keyword, setKeyword] = useAddressKeyword();
-  const [picked, setPicked] = useState(allStatuses);
-  const [refine, setRefine] = useState('');
-  const [sort, setSort] = useState<WorkbenchSort | null>(sortColumn ? newestFirst(sortColumn) : null);
+  const [picked, setPicked] = useTabViewState(`route.${register}.picked`, allStatuses);
+  const [refine, setRefine] = useTabViewState(`route.${register}.refine`, '');
+  const [sort, setSort] = useTabViewState<WorkbenchSort | null>(`route.${register}.sort`, sortColumn ? newestFirst(sortColumn) : null);
   const [refreshes, setRefreshes] = useState(0);
   const conditions = routeListConditions(
     useSettledKeyword(keyword),
@@ -60,7 +61,7 @@ export function useRouteRegisterList<Body extends { page: CataloguePage }>(
     picked,
     sortColumn && sort ? routeSortParam(sort, sortColumn) : undefined,
   );
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, load);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, load, register);
   return {
     keyword,
     setKeyword,

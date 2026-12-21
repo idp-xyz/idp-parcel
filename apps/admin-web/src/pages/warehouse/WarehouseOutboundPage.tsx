@@ -87,7 +87,7 @@ export function WarehouseOutboundPage() {
  */
 function OutboundList() {
   const drawer = useActionDrawer(outboundWaveActionSpecs);
-  const [keyword, setKeyword] = useTabViewState('warehouse-outbound.keyword', '');
+  const [keyword, setKeyword] = useTabViewState('warehouse-outbound.keyword', '', false); // 可输入收件人姓名，只在内存中保留
   const [storedQueue, setQueue] = useTabViewState<string>('warehouse-outbound.status', allQueues);
   const queue = knownQueue(storedQueue);
   const [owner, setOwner] = useTabViewState('warehouse-outbound.owner', '');
@@ -120,7 +120,7 @@ function OutboundList() {
     sort: waitedSortParam(sort.dir),
     filters: queue === allQueues ? baseFilters : { ...baseFilters, status: queueStatusesOf(queue) },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listOutboundRequests);
+  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listOutboundRequests, 'listOutboundRequests');
   // 重取在途时垫着上一页的行：不然每做完一个动作，列表退回骨架、详情栏跟着收起再打开，栏里刚做完的那张单要重读一遍。
   // 垫着的只是行，各队的数量仍只认各自那一问。
   const held = heldCataloguePage(answer, previous, (body) => body.requests.length > 0);

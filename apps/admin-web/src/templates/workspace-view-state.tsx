@@ -1,58 +1,89 @@
 import {
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useState,
-  type Dispatch,
-  type MutableRefObject,
-  type ReactNode,
-  type SetStateAction,
+  createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type UIEvent,
+  type Dispatch, type MutableRefObject, type ReactNode, type SetStateAction,
 } from 'react';
-import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
+import { useCurrentTabId } from './current-tab';
+import type { ViewMemory } from './view-memory';
 
-type ViewStateStore = Map<string, Map<string, MutableRefObject<unknown>>>;
-const ViewStateContext = createContext<ViewStateStore | null>(null);
+const ViewStateContext = createContext<ViewMemory | null>(null);
 
-/** 只在当前工作区内保留呈现状态；关掉标签即释放，不把业务答案或草稿写入浏览器存储。 */
-export function WorkspaceViewStateProvider({ tabIds, children }: { tabIds: readonly string[]; children: ReactNode }) {
-  const [store] = useState<ViewStateStore>(() => new Map());
+export function WorkspaceViewStateProvider({ memory, tabIds, children }: {
+  memory: ViewMemory; tabIds: readonly string[]; children: ReactNode;
+}) {
+  useLayoutEffect(() => { memory.retain(tabIds); }, [memory, tabIds]);
   useLayoutEffect(() => {
-    const open = new Set(tabIds);
-    for (const tabId of store.keys()) {
-      if (!open.has(tabId)) store.delete(tabId);
-    }
-  }, [store, tabIds]);
-  return <ViewStateContext.Provider value={store}>{children}</ViewStateContext.Provider>;
+    const save = () => memory.flush();
+    const onHidden = () => { if (document.hidden) save(); };
+    window.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('pagehide', save);
+      document.removeEventListener('visibilitychange', onHidden);
+      save();
+    };
+  }, [memory]);
+  return <ViewStateContext.Provider value={memory}>{children}</ViewStateContext.Provider>;
 }
 
-/** 滚动位置、分栏比例等无需驱动渲染的快照，按工作区标签隔离。 */
-export function useTabViewRef<T>(key: string | null, initial: T | (() => T)): MutableRefObject<T> {
-  const store = useContext(ViewStateContext);
-  const tabId = useWorkspaceTabPanel()?.tabId;
-  const [snapshot] = useState<MutableRefObject<T>>(() => {
-    const saved = tabId && key ? store?.get(tabId)?.get(key) : undefined;
-    return (saved as MutableRefObject<T> | undefined) ?? {
-      current: typeof initial === 'function' ? (initial as () => T)() : initial,
-    };
-  });
+// 只有布局快照及明确接入的视图值可以跨刷新。业务行等任意 ref 仍只在当前内存中保留。
+export function useTabViewRef<T>(key: string | null, initial: T | (() => T), persist = false): MutableRefObject<T> {
+  const memory = useContext(ViewStateContext);
+  const tab = useCurrentTabId();
+  const snapshot = useMemo(() => {
+    const value = typeof initial === 'function' ? (initial as () => T)() : initial;
+    return memory && tab && key ? memory.read(tab, key, value, persist) : { current: value, persist };
+  }, [memory, tab, key, persist]);
   useLayoutEffect(() => {
-    if (!store || !tabId || !key) return;
-    let entries = store.get(tabId);
-    if (!entries) {
-      entries = new Map();
-      store.set(tabId, entries);
-    }
-    entries.set(key, snapshot);
-  }, [store, tabId, key, snapshot]);
+    if (memory && tab && key) memory.track(tab, key, snapshot);
+  }, [memory, tab, key, snapshot]);
   return snapshot;
 }
 
-/** 页面卸载前已经提交的界面状态，回到同一标签时作为初值恢复。 */
-export function useTabViewState<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
-  const snapshot = useTabViewRef(key, initial);
-  const [value, setValue] = useState<T>(() => snapshot.current);
-  useLayoutEffect(() => {
-    snapshot.current = value;
-  }, [snapshot, value]);
+/** 只用于筛选、单选、排序等呈现状态。不能接表单、业务答复和批量勾选。 */
+export function useTabViewState<T>(key: string | null, initial: T | (() => T), persist = true): [T, Dispatch<SetStateAction<T>>] {
+  const snapshot = useTabViewRef(key, initial, persist);
+  const [state, setState] = useState(() => ({ snapshot, value: snapshot.current }));
+  const value = state.snapshot === snapshot ? state.value : snapshot.current;
+  if (state.snapshot !== snapshot) setState({ snapshot, value });
+  const setValue = useMemo<Dispatch<SetStateAction<T>>>(() => next => setState(previous => {
+    const updated = typeof next === 'function' ? (next as (value: T) => T)(previous.value) : next;
+    return Object.is(updated, previous.value) ? previous : { snapshot, value: updated };
+  }), [snapshot]);
+  useLayoutEffect(() => { snapshot.current = value; }, [snapshot, value]);
   return [value, setValue];
+}
+
+// 数据准备好再移动滚动条。异步面板先渲染占位时，等内容撑开再恢复，开始手动滚动后不抢位置。
+export function useTabScroll(key: string, ready: boolean) {
+  const snapshot = useTabViewRef(`${key}.layout`, () => ({ ratio: 50, scrollTop: 0, scrollLeft: 0 }), true);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!ready || !el) return;
+    const { scrollTop, scrollLeft } = snapshot.current;
+    const restore = () => {
+      el.scrollTop = scrollTop;
+      el.scrollLeft = scrollLeft;
+      if (el.scrollTop >= scrollTop - 1 && el.scrollLeft >= scrollLeft - 1) observer.disconnect();
+    };
+    const observer = new ResizeObserver(restore);
+    for (const child of el.children) observer.observe(child);
+    const stop = () => observer.disconnect();
+    el.addEventListener('wheel', stop, { passive: true });
+    el.addEventListener('pointerdown', stop);
+    restore();
+    return () => {
+      stop();
+      el.removeEventListener('wheel', stop);
+      el.removeEventListener('pointerdown', stop);
+    };
+  }, [snapshot, ready]);
+  return {
+    ref,
+    onScroll: (event: UIEvent<HTMLDivElement>) => {
+      if (!ready) return;
+      snapshot.current.scrollTop = event.currentTarget.scrollTop;
+      snapshot.current.scrollLeft = event.currentTarget.scrollLeft;
+    },
+  };
 }

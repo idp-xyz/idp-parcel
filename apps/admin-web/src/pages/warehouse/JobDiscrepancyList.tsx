@@ -52,7 +52,7 @@ export function JobDiscrepancyList({ filters }: { filters: QueueFilters }) {
     ...base,
     filters: status === allQueues ? baseFilters : { ...baseFilters, status: [status] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listJobDiscrepancies);
+  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listJobDiscrepancies, 'listJobDiscrepancies');
   const held = heldCataloguePage(answer, previous, (body) => body.discrepancies.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.discrepancies : (held?.body.discrepancies ?? noRows);
   const counts = useStatusCounts(listJobDiscrepancies, base, 'status', queueStatuses, refreshes);

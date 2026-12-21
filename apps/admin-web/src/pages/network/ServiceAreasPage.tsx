@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
@@ -124,7 +125,7 @@ function AreaDetail({
 function ServiceAreasTable({ onNewVersion, onRegister }: { onRegister: () => void; onNewVersion?: (values: GuidedFormValues) => void }) {
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = networkCatalogConditions('service-area', { q: useSettledKeyword(keyword) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listNetworkCatalog);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listNetworkCatalog, 'listNetworkCatalog');
   const areas = answer?.kind === 'outcome' ? answer.body.versions : [];
   const mayWrite = useMayWriteRegistry();
   const names = usePlaceNames();
@@ -190,7 +191,7 @@ function ServiceAreaRegistration({ prefill }: { prefill?: GuidedFormValues }) {
  */
 export function ServiceAreasPage() {
   const mayWrite = useMayWriteRegistry();
-  const [tab, setTab] = useState('catalog');
+  const [tab, setTab] = useTabViewState('ServiceAreasPage.tab', 'catalog');
   // 「照这一版改出新版」带进登记签的预填；序号每次加一，登记表单据此整个重建，不留上一份的草稿与答复。
   const [seed, setSeed] = useState<{ values: GuidedFormValues; serial: number } | null>(null);
   const startNewVersion = (values: GuidedFormValues) => {

@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { ReviewFlowTemplate, type DetailField, type ReviewDecisionOption } from '../../templates';
@@ -83,9 +84,9 @@ export function PostIntakeDispositionPage() {
   const mayDecide = useMayMakeDecision(postIntakeDispositionDecision);
   const mayRegister = useMayMakeDecision(postIntakeManualItemDecision);
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useTabViewState<string | null>('PostIntakeDispositionPage.selectedId', null);
   // 决定之后重取停在当前这一页(游标不动)。
-  const { answer, pagination, retry } = useCatalogueCursor({}, listPostIntakeDispositionRequests);
+  const { answer, pagination, retry } = useCatalogueCursor({}, listPostIntakeDispositionRequests, 'listPostIntakeDispositionRequests');
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState<OperatorNote | null>(null);
   const [destination, setDestination] = useState('');
@@ -325,9 +326,9 @@ function ManualItemsSection({ mayRegister, reloadKey }: { mayRegister: boolean; 
   const [localReload, setLocalReload] = useState(0);
   const [parcelInput, setParcelInput] = useState('');
   const [parcel, setParcel] = useState<string | undefined>(undefined);
-  const pendingItems = useCatalogueCursor({}, listPostIntakeManualItems);
+  const pendingItems = useCatalogueCursor({}, listPostIntakeManualItems, 'listPostIntakeManualItems');
   const [readback, setReadback] = useState<ApiResult<PostIntakeManualItemsResponseBody> | null>(null);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ManualItemsSection.selectedKey', null);
   const [outcome, setOutcome] = useState<ManualItemOutcome>('HANDLED');
   const [noteText, setNoteText] = useState('');
   const [blocked, setBlocked] = useState<string | null>(null);

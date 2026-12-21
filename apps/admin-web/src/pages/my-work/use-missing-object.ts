@@ -1,3 +1,4 @@
+import { usePersonalStorage } from '../../shell/view-scope';
 import { useEffect } from 'react';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { hashForTab } from '../../shell/workspace-state';
@@ -12,11 +13,12 @@ import { recentObjectFromHash, withdrawRecentObject } from './recent-objects';
  * 一次触发，跟在它后面再撤。
  */
 export function useWithdrawMissingObject(missing: boolean): void {
+  const storage = usePersonalStorage();
   const tabId = useCurrentTabId();
   const active = useWorkspaceTabPanel()?.isActiveTab ?? true;
   useEffect(() => {
     if (!missing || !active || tabId === undefined) return;
     const address = recentObjectFromHash(hashForTab(tabId));
-    if (address) withdrawRecentObject(window.localStorage, address);
-  }, [missing, active, tabId]);
+    if (address) withdrawRecentObject(storage, address);
+  }, [missing, active, tabId, storage]);
 }

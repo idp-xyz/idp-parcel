@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ListColumn, TemplateViewState } from '../../templates';
 import { RecordDetailPanel, RouteWorkbench, techRows } from '../network/route-workbench';
@@ -76,9 +77,9 @@ const columns: ListColumn<PreAdviceReviewRow>[] = [
  * 撤回与否的胶囊下推成 withdrawn 一维，按的是整本册，换胶囊回第一页。
  */
 export function DeliveryPreAdvicesSection({ sections }: { sections: ReactNode }) {
-  const [filter, setFilter] = useState<DeliveryScopeListFilter>({ node: '', day: '', documentNumber: '' });
-  const [status, setStatus] = useState(allStatuses);
-  const [keyword, setKeyword] = useState('');
+  const [filter, setFilter] = useTabViewState<DeliveryScopeListFilter>('DeliveryPreAdvicesSection.filter', { node: '', day: '', documentNumber: '' });
+  const [status, setStatus] = useTabViewState('DeliveryPreAdvicesSection.status', allStatuses);
+  const [keyword, setKeyword] = useTabViewState('DeliveryPreAdvicesSection.keyword', '');
   const conditions = deliveryScopeConditions(
     preAdviceFilterKeys,
     filter,
@@ -103,7 +104,7 @@ export function DeliveryPreAdvicesSection({ sections }: { sections: ReactNode })
 }
 
 function PreAdviceCursor({ controls, conditions }: { controls: DeliveryScopeControls; conditions: CatalogueConditions }) {
-  return <PreAdviceWorkbench controls={controls} conditions={conditions} cursor={useCatalogueCursor(conditions, listDeliveryPreAdvices)} />;
+  return <PreAdviceWorkbench controls={controls} conditions={conditions} cursor={useCatalogueCursor(conditions, listDeliveryPreAdvices, 'listDeliveryPreAdvices')} />;
 }
 
 function PreAdviceWorkbench({
@@ -116,7 +117,7 @@ function PreAdviceWorkbench({
   cursor: CatalogueCursor<DeliveryPreAdviceListResponseBody> | null;
 }) {
   const { sections, filter, onFilter, status, onStatus, keyword, onKeyword } = controls;
-  const [refine, setRefine] = useState('');
+  const [refine, setRefine] = useTabViewState('PreAdviceWorkbench.refine', '');
   const names = useCustomerNames();
   const places = usePlaceNames();
   const answer = cursor?.answer ?? null;

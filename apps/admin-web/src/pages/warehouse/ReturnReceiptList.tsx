@@ -1,3 +1,4 @@
+import { useNumberedPage } from '../../templates/use-page-position';
 import { useMemo, useState, type ReactNode } from 'react';
 import { TabletSmartphone } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -46,9 +47,7 @@ export function ReturnReceiptList({ filters }: { filters: QueueFilters }) {
   const defaultOrder = filters.status === homeQueue ? 'oldest' : 'newest';
   const order = isReturnOrder(filters.sort) ? filters.sort : defaultOrder;
   const sliceKey = `${filters.keyword}\n${filters.status}\n${filters.owner}\n${filters.warehouse}\n${order}\n${pageSize}`;
-  const [paging, setPaging] = useState({ key: sliceKey, page: 1 });
-  if (paging.key !== sliceKey) setPaging({ key: sliceKey, page: 1 });
-  const page = paging.key === sliceKey ? paging.page : 1;
+  const [page, setPage] = useNumberedPage('ReturnReceiptList', sliceKey);
   const { answer, reload, reloading } = useReturnsPage({
     view: 'receipts',
     page,
@@ -243,14 +242,14 @@ export function ReturnReceiptList({ filters }: { filters: QueueFilters }) {
               summary={`第 ${page} / ${pageCount} 页 · 共 ${total} 条`}
               canPrevious={page > 1}
               canNext={page < pageCount}
-              onPrevious={() => setPaging({ key: sliceKey, page: page - 1 })}
-              onNext={() => setPaging({ key: sliceKey, page: page + 1 })}
+              onPrevious={() => setPage(page - 1)}
+              onNext={() => setPage(page + 1)}
               pageSize={{
                 value: pageSize,
                 options: returnsPageSizes,
                 onChange: (next) => {
                   setPageSize(next);
-                  setPaging({ key: sliceKey, page: 1 });
+                  setPage(1);
                 },
               }}
             />

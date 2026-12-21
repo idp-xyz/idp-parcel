@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, ConfirmDialog, DropdownMenu, MenuItem, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ChevronDown } from 'lucide-react';
@@ -69,7 +70,7 @@ const amountCell = 'py-1.5 pr-3 text-right font-mono tabular-nums';
 export function VouchersPage() {
   useRefdataNames();
   const { entities, failed, entity, choose } = useLedgerEntities();
-  const [tab, setTab] = useState('preview');
+  const [tab, setTab] = useTabViewState('VouchersPage.tab', 'preview');
   const [batchesRevision, setBatchesRevision] = useState(0);
   const [said, setSaid] = useState<VoucherAnswer | null>(null);
 

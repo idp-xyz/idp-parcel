@@ -1,3 +1,4 @@
+import { useTabScroll } from '../../templates/workspace-view-state';
 import { type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { X } from 'lucide-react';
@@ -110,6 +111,7 @@ export function CountryDetail({
   const current = currentEnablement(record, scope.asOf ?? '');
   const pending = pendingChange(record, scope.asOf ?? '');
   const action = actionFor(standingOf(scope.byCode, row.code));
+  const scroll = useTabScroll(`country.${row.code}`, true);
   return (
     <div className="flex h-full flex-col bg-idpxyz-bg type-body text-idpxyz-text">
       <header className="flex items-start justify-between gap-2 border-b border-idpxyz-border px-5 py-3">
@@ -123,7 +125,7 @@ export function CountryDetail({
           <X size={16} />
         </Button>
       </header>
-      <div className="min-h-0 flex-1 space-y-5 overflow-auto px-5 py-4">
+      <div {...scroll} className="min-h-0 flex-1 space-y-5 overflow-auto px-5 py-4">
         <section className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="type-section font-semibold">本公司启用状态</h3>

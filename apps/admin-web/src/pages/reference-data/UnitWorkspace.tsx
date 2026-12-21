@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, CircleHelp, X } from 'lucide-react';
 import { Button, Drawer } from '@idpxyz/ui-primitives';
@@ -76,11 +77,12 @@ export function UnitWorkspace() {
   const active = useWorkspaceTabPanel()?.isActiveTab ?? true;
   const container = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
-  const [category, setCategory] = useState('ALL');
-  const [search, setSearch] = useState('');
-  const [more, setMore] = useState(false);
+  const [category, setCategory] = useTabViewState('UnitWorkspace.category', 'ALL');
+  const [search, setSearch] = useTabViewState('UnitWorkspace.search', '');
+  const [more, setMore] = useTabViewState('UnitWorkspace.more', false);
   const [modal, setModal] = useState<'quick' | 'help' | null>(null);
-  const [draft, setDraft] = useState<ConversionDraft | null>(null);
+  const [selectedCode, setSelectedCode] = useTabViewState<string | null>('units.selected', null);
+  const [draft, setDraft] = useState<ConversionDraft | null>(() => selectedCode ? { from: selectedCode, amount: '1' } : null);
   // 按实际可用宽度收起分栏，兼顾侧栏展开、拖动和窄窗口。
   useLayoutEffect(() => {
     const el = container.current;
@@ -107,12 +109,15 @@ export function UnitWorkspace() {
     setCategory('ALL');
     changeSearch('');
   };
-  const onSelect = (code: string | null) =>
+  const onSelect = (code: string | null) => {
+    setSelectedCode(code);
     setDraft((previous) => (!code ? null : previous?.from === code ? previous : { from: code, amount: '1' }));
-  const close = () => setDraft(null);
+  };
+  const close = () => onSelect(null);
   const changeConversion = (next: ConversionDraft) => {
     // 详情切换同类来源时，仅清掉会隐藏新行的检索条件。
     if (!visible.some((row) => row.code === next.from)) changeSearch('');
+    setSelectedCode(next.from);
     setDraft(next);
   };
   const selected = visible.find((row) => row.code === draft?.from);

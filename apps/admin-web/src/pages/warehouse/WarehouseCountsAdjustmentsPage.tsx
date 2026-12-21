@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { AdjustmentDocument } from './AdjustmentDocument';
 import { AdjustmentList } from './AdjustmentList';
@@ -33,12 +33,12 @@ export function WarehouseCountsAdjustmentsPage() {
 }
 
 function CountsAdjustmentsHome() {
-  const [tab, setTab] = useState('counts');
+  const [tab, setTab] = useTabViewState('CountsAdjustmentsHome.tab', 'counts');
   // 页签切走时那一张列表会卸载，筛选态放在这里，换回来还在。
-  const countFilters = useQueueFilters('ALL');
-  const adjustmentFilters = useQueueFilters('PENDING');
-  const discrepancyFilters = useQueueFilters('PENDING');
-  const pickDifferenceFilters = useQueueFilters('PENDING');
+  const countFilters = useQueueFilters('countFilters', 'ALL');
+  const adjustmentFilters = useQueueFilters('adjustmentFilters', 'PENDING');
+  const discrepancyFilters = useQueueFilters('discrepancyFilters', 'PENDING');
+  const pickDifferenceFilters = useQueueFilters('pickDifferenceFilters', 'PENDING');
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">

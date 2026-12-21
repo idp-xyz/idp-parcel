@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTabScroll, useTabViewState } from './workspace-view-state';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   PageHeader,
@@ -387,7 +388,9 @@ export function ListPageTemplate<Row>({
   // 是「单击了哪一行」（onRowClick），选中高亮只是告诉人右栏说的是哪一行。标签保活：切走时它留着，切回来再把那一行交回
   // 检查器（壳层换标签时清空检查器）。
   const inspectorController = useInspector();
-  const [inspectedKey, setInspectedKey] = useState<string | null>(null);
+  const listKey = `list.${title}`;
+  const scroll = useTabScroll(listKey, viewState.kind === 'ready' && rows.length > 0);
+  const [inspectedKey, setInspectedKey] = useTabViewState<string | null>(`${listKey}.selected`, null);
   const offersInspector = inspector !== undefined;
   // 检查器是活动标签的：藏着的列表页不声明、不往里交内容，否则壳层会为一张看不见的页留着右栏，或拿它的行盖掉眼前这页的。
   const activeTab = useWorkspaceTabPanel()?.isActiveTab ?? true;
@@ -417,7 +420,12 @@ export function ListPageTemplate<Row>({
   // inspector 与 rowKey 不作依赖：它们常是每次渲染新建的函数，用本次渲染的那一份就对。
   useEffect(() => {
     if (!activeTab || !inspector || inspectedKey === null) return;
-    const row = rows.find((candidate) => rowKey(candidate) === inspectedKey);
+    if (viewState.kind === 'loading') {
+      if (shownContentJson.current !== null) inspectorController.clear();
+      shownContentJson.current = null;
+      return;
+    }
+    const row = viewState.kind === 'ready' ? rows.find(candidate => rowKey(candidate) === inspectedKey) : undefined;
     if (row === undefined) {
       shownContentJson.current = null;
       setInspectedKey(null);
@@ -429,7 +437,7 @@ export function ListPageTemplate<Row>({
     if (json === shownContentJson.current) return;
     shownContentJson.current = json;
     inspectorController.show(content);
-  }, [rows, inspectedKey, activeTab]);
+  }, [rows, inspectedKey, activeTab, viewState.kind]);
 
   const crumb =
     breadcrumb ?? (moduleId ? resolveBreadcrumb(moduleId, navigationSections, pageTitleById) : null);
@@ -474,7 +482,7 @@ export function ListPageTemplate<Row>({
   };
 
   // 「更多筛选」展开与否是模板自己的呈现状态，不回流给调用方：调用方只关心筛选值。
-  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+  const [moreFiltersOpen, setMoreFiltersOpen] = useTabViewState(`${listKey}.more`, false);
   const slots = filterBarSlots({
     sort: sort !== undefined,
     savedViews: savedViewsLive !== undefined,
@@ -625,7 +633,7 @@ export function ListPageTemplate<Row>({
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col p-2">
-              <div className="min-h-0 flex-1 overflow-auto rounded-md border border-idpxyz-border bg-idpxyz-sidebar">
+              <div {...scroll} className="min-h-0 flex-1 overflow-auto rounded-md border border-idpxyz-border bg-idpxyz-sidebar">
                 <Table stickyHeader>
                   <TableHeader>
                     <TableRow>

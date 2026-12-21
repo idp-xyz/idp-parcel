@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
@@ -144,10 +145,10 @@ function PriceCardCatalogTable({
   onRevise: (revision: PriceCardRevision) => void;
 }) {
   const [search, setSearch] = useAddressKeyword();
-  const [status, setStatus] = useState<PriceCardStatusFilter>('ALL');
+  const [status, setStatus] = useTabViewState<PriceCardStatusFilter>('PriceCardCatalogTable.status', 'ALL');
   const conditions = priceCardListConditions(useSettledKeyword(search), status);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPriceCards);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPriceCards, 'listPriceCards');
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('PriceCardCatalogTable.selectedKey', null);
   // 收尾答复由页面垫着：落下之后跟着重取列表，重取在途会把详情面板卸了重挂，面板自己的 state 垫不过去。
   const [closureNote, setClosureNote] = useState<string | null>(null);
   // 在用协议约定了哪些方案，整页问一次；读不全就不标「没有供应商协议用它」。
@@ -240,7 +241,7 @@ function PriceCardCatalogTable({
 export function PriceCardCatalogPage() {
   // 没有登记册配置写授予的操作者不摆「新建价卡」与导入入口：写口照旧自己判授予，这里只是呈现（ADR-0315）。
   const mayWrite = useMayWriteRegistry();
-  const [tab, setTab] = useState('catalog');
+  const [tab, setTab] = useTabViewState('PriceCardCatalogPage.tab', 'catalog');
   // 授予答出来之后才知道没有写授予：停在「新建价卡」的话回到目录，不留一个空签。
   // 导入签与高级签同属写入口，一并收起；草稿签是查阅面，留着（批准 / 发布按钮在签内另按授予收起）。
   useEffect(() => {

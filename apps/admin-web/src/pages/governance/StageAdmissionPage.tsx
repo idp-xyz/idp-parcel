@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useRef, useState, type ReactNode } from 'react';
 import { PauseCircle, RefreshCw } from 'lucide-react';
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderTitle } from '@idpxyz/ui-patterns';
@@ -103,11 +104,11 @@ function registerCount(answer: ApiResult<{ page: CataloguePage }> | null): numbe
  * 暂停决定、恢复决定、对象级接管；恢复与接管的盘点明细住 jsonb，属详情读法，本页列引用与时点。
  */
 export function StageAdmissionPage() {
-  const intervalsCursor = useCatalogueCursor(noConditions, listAuthorityIntervals);
-  const suspensionsCursor = useCatalogueCursor(noConditions, listSuspensions);
-  const resumptionsCursor = useCatalogueCursor(noConditions, listResumptions);
-  const takeoversCursor = useCatalogueCursor(noConditions, listTakeovers);
-  const reviewsCursor = useCatalogueCursor(noConditions, listStageReviews);
+  const intervalsCursor = useCatalogueCursor(noConditions, listAuthorityIntervals, 'listAuthorityIntervals');
+  const suspensionsCursor = useCatalogueCursor(noConditions, listSuspensions, 'listSuspensions');
+  const resumptionsCursor = useCatalogueCursor(noConditions, listResumptions, 'listResumptions');
+  const takeoversCursor = useCatalogueCursor(noConditions, listTakeovers, 'listTakeovers');
+  const reviewsCursor = useCatalogueCursor(noConditions, listStageReviews, 'listStageReviews');
   // 页头指标各读一次，与登记记录签里各册的翻页互不牵连：人翻到阶段决定第二页，页头的「最近阶段决定」不该跟着变。
   const coverage = useRegisterRead(readAdmissionCoverage);
   const latestReviews = useRegisterRead(readLatestStageReviews);
@@ -124,7 +125,7 @@ export function StageAdmissionPage() {
   const shownUnresumed = useLastAnswer(unresumed.answer);
   const shownProposals = useLastAnswer(proposals.answer);
   const acting = useActingOperator();
-  const [tab, setTab] = useState('admission');
+  const [tab, setTab] = useTabViewState('StageAdmissionPage.tab', 'admission');
   const cursors = [reviewsCursor, intervalsCursor, suspensionsCursor, resumptionsCursor, takeoversCursor];
   const reads = [coverage, latestReviews, unresumed];
   const answers: Array<ApiResult<unknown> | null> = [

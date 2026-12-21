@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { useMemo } from 'react';
+import { TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { RegistrationRefreshScope, MultiRegistrationPanel, type RegistrationTarget } from '../../components/registration';
@@ -106,12 +108,12 @@ const eligibilityColumns = (names: ReferenceTitles): ListColumn<ClaimEligibility
 ];
 
 function EligibilityTable() {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('EligibilityTable.search', '');
+  const [refine, setRefine] = useTabViewState('EligibilityTable.refine', '');
   const { terms } = useClaimTerms();
   const kindNames = useMemo(() => claimTermNames(terms), [terms]);
   const conditions = visibilityCatalogueConditions('CLAIM_ELIGIBILITY', { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadEligibility);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadEligibility, 'loadEligibility');
   const rows = answer?.kind === 'outcome' ? answer.body.catalogues : [];
   const visible = rows.filter((row) => matchesSearch(refine, [claimKindsText(row.coveredKinds, kindNames)]));
   return (
@@ -172,10 +174,10 @@ function authorizationColumns(names: PartyNames): ListColumn<ClaimAuthorizationR
 }
 
 function AuthorizationTable({ names }: { names: PartyNames }) {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('AuthorizationTable.search', '');
+  const [refine, setRefine] = useTabViewState('AuthorizationTable.refine', '');
   const conditions = visibilityCatalogueConditions('CLAIM_AUTHORIZATION', { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadAuthorization);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadAuthorization, 'loadAuthorization');
   const rows = answer?.kind === 'outcome' ? answer.body.catalogues : [];
   const visible = rows.filter((row) => matchesSearch(refine, [names.account(row.customer), ...row.applicants]));
   return (
@@ -239,7 +241,7 @@ export function ClaimPrerequisitesPage() {
   return (
     <RegistrationRefreshScope>
       <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-        <Tabs defaultValue="eligibility" className="flex-1 flex flex-col overflow-hidden gap-0">
+        <ViewTabs defaultValue="eligibility" className="flex-1 flex flex-col overflow-hidden gap-0">
           <TabsList className="px-4 shrink-0">
             <TabsTrigger value="eligibility">{claimPrerequisiteKindLabels.CLAIM_ELIGIBILITY}</TabsTrigger>
             <TabsTrigger value="authorization">{claimPrerequisiteKindLabels.CLAIM_AUTHORIZATION}</TabsTrigger>
@@ -260,7 +262,7 @@ export function ClaimPrerequisitesPage() {
               <PrerequisiteRegistration />
             </TabsContent>
           ) : null}
-        </Tabs>
+        </ViewTabs>
       </div>
     </RegistrationRefreshScope>
   );

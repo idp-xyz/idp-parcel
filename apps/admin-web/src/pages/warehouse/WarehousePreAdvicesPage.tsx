@@ -81,7 +81,7 @@ function PreAdviceList() {
   const base: CatalogueConditions = { selectors: { ownerAccount: owner }, q: settled, filters: arrivalWindow };
   const conditions: CatalogueConditions =
     queue === allQueues ? base : { ...base, filters: { ...arrivalWindow, status: [queue] } };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, loadPreAdvices);
+  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, loadPreAdvices, 'loadPreAdvices');
   const held = heldCataloguePage(answer, previous, (body) => body.preAdvices.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.preAdvices : (held?.body.preAdvices ?? []);
   // 标题上的数量是这一货主在当前检索下的整份，不是这一页剩下的几张。读口不答分面，每个状态问一次总数。

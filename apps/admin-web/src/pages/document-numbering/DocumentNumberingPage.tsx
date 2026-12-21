@@ -185,7 +185,7 @@ function DocumentRulesPage() {
   const [search, setSearch] = useTabViewState('document-numbering.search', '');
   const [source, setSource] = useTabViewState<SourceFilter>('document-numbering.source', 'ALL');
   const [key, select] = useTabViewState<string | null>('document-numbering.selected', null);
-  const [filter, setFilter] = useState('ALL');
+  const [filter, setFilter] = useTabViewState('document-numbering.filter', 'ALL');
   const [zoneOpen, showZone] = useState(false);
   const [secretOpen, showSecret] = useState(false);
   const [editor, edit] = useState<Editor>();

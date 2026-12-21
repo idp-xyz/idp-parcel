@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { checkAlgorithmShortWords } from '../../vocabulary/document-numbering';
@@ -13,10 +14,10 @@ import { pendingVersions, sequenceWarning, widthOf } from './planning';
 import { versionLabel } from './TimeZoneDialog';
 
 function Usage({ row, at }: { row: RuleRow; at: string }) {
-  const [period, filterPeriod] = useState('');
-  const [issuer, filterIssuer] = useState('');
-  const [series, filterSeries] = useState('');
-  const [offset, page] = useState(0);
+  const [period, filterPeriod] = useTabViewState(`usage.${row.code}.period`, '');
+  const [issuer, filterIssuer] = useTabViewState(`usage.${row.code}.issuer`, '');
+  const [series, filterSeries] = useTabViewState(`usage.${row.code}.series`, '');
+  const [offset, page] = useTabViewState(`usage.${row.code}.offset`, 0);
   const [attempt, retry] = useState(0);
   const key = JSON.stringify([row.code, at, period, series, issuer, offset, attempt]);
   const [data, set] = useState<{ key: string; answer: ApiResult<UsagePage> }>();

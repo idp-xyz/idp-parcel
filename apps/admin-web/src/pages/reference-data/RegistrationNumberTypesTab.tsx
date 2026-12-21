@@ -1,3 +1,4 @@
+import { useTabScroll, useTabViewState } from '../../templates/workspace-view-state';
 import { FieldLabel, LabeledField } from '../../components/FieldHelp';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
@@ -867,6 +868,7 @@ function DetailPanel({
   onRetime: () => void;
   onDeactivate: () => void;
 }) {
+  const scroll = useTabScroll(`type.${record.countryCode}.${record.typeCode}`, true);
   const source = typeSourceOf(record.basis);
   const live = record.status !== 'DEACTIVATED';
   const words = formatWordsOf(record.formatPattern);
@@ -908,7 +910,7 @@ function DetailPanel({
           </Button>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div {...scroll} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
         <dl className="grid grid-cols-2 gap-2.5">
           {facts.map((fact) => (
             <div key={fact.label} className="min-w-0 rounded-md border border-idpxyz-border bg-idpxyz-sidebar px-3 py-2">
@@ -981,10 +983,10 @@ function DetailPanel({
 
 export function RegistrationNumberTypesTab() {
   const mayWrite = useMayWriteRegistry();
-  const [layer, setLayer] = useState('ALL');
-  const [status, setStatus] = useState('ALL');
-  const [country, setCountry] = useState('');
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [layer, setLayer] = useTabViewState('RegistrationNumberTypesTab.layer', 'ALL');
+  const [status, setStatus] = useTabViewState('RegistrationNumberTypesTab.status', 'ALL');
+  const [country, setCountry] = useTabViewState('RegistrationNumberTypesTab.country', '');
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('RegistrationNumberTypesTab.selectedKey', null);
   // 添加视图与更正视图住在这一签里、不上地址：它们是这一签的子视图，离开这一签就该收起。
   const [adding, setAdding] = useState<{ correcting: RegistrationNumberTypeRecord | null } | null>(null);
   const [deactivating, setDeactivating] = useState<RegistrationNumberTypeRecord | null>(null);
@@ -1006,7 +1008,7 @@ export function RegistrationNumberTypesTab() {
       ...(country.trim() === '' ? {} : { countryCode: [country.trim().toUpperCase()] }),
     },
   };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listRegistrationNumberTypes);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listRegistrationNumberTypes, 'listRegistrationNumberTypes');
   const rows = answer?.kind === 'outcome' ? answer.body.registrationNumberTypes : [];
   const keyOf = (row: RegistrationNumberTypeRecord) => typeKeyOf(row.countryCode, row.typeCode);
 

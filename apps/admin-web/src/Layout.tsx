@@ -23,6 +23,8 @@ import {
   type TabReturnController,
 } from './templates';
 import { pageById, prefetchPages } from './page-registry';
+import { ViewMemory, returnAddress, viewStorage } from './templates/view-memory';
+import { guardReturnAddress, PersonalStorageContext, usePersonalStorage, useViewScope } from './shell/view-scope';
 import { WorkspaceViewStateProvider } from './templates/workspace-view-state';
 import { PageChunkBoundary, PageLoading } from './shell/PageChunkBoundary';
 import { Workbench } from './pages/Workbench';
@@ -128,9 +130,6 @@ import {
 // 各的会在「谁先 preventDefault」上互相猜。命令面板（shell/CommandPaletteHost）因此只是受控件：open 态在这里、TopBar 搜索位与快捷键
 // 两个入口指向同一份态。面板读最近对象用的是 recent-objects.ts 那一份读函数与地址写法，由外壳注入，host 不认识存储。
 
-/** 命令面板每次打开时重读一遍最近对象；模块级常量而不是每次渲染新建，host 的 useMemo 依赖它的引用。 */
-const readRecentObjectsForPalette = () => listRecentObjects(window.localStorage);
-
 /** 说明页只有开关关着的部署才用到：按需取块，不占入口块。模块级常量，各标签与每次渲染共用同一个 lazy，不会重挂也不会重复取块。 */
 const WarehouseNotEnabled = lazy(() => import('./shell/WarehouseNotEnabled').then((m) => ({ default: m.WarehouseNotEnabled })));
 
@@ -147,18 +146,20 @@ function currentWorkspaceHash(): string {
   return hash;
 }
 
-function workspaceFromStorageAndLocation(): WorkspaceState {
-  return applyHash(loadWorkspaceState(window.localStorage, pageTitleById), currentWorkspaceHash());
+function workspaceFromStorageAndLocation(scope: string | null): WorkspaceState {
+  const hash = guardReturnAddress(scope, currentWorkspaceHash());
+  if (hash !== window.location.hash) window.history.replaceState(window.history.state, '', hash);
+  return applyHash(loadWorkspaceState(viewStorage('localStorage', scope), pageTitleById), hash);
 }
 
 // 模块 id 必须在导航词表内才记：未知 id 的地址上面已落回工作台，历史里若留下它，就成了一条查无出处的模块。
 // 标题只从模块名与对象标识拼，不发请求取名——对象名称属业务数据，列表页打开时自己知道、进详情页再显。
-function recordRecentObjectFromHash(): void {
+function recordRecentObjectFromHash(storage: ReturnType<typeof viewStorage>): void {
   const hit = recentObjectFromHash(window.location.hash);
   if (!hit) return;
   const moduleTitle = pageTitleById[hit.moduleId];
   if (moduleTitle === undefined) return;
-  recordRecentObject(window.localStorage, {
+  recordRecentObject(storage, {
     moduleId: hit.moduleId,
     objectId: hit.objectId,
     title: recentObjectTitle(moduleTitle, hit.moduleId, hit.objectId),
@@ -170,12 +171,27 @@ function recordRecentObjectFromHash(): void {
 const MAIN_EDITOR_GROUP_ID = 'main';
 
 export function Layout() {
-  const [workspace, setWorkspace] = useState<WorkspaceState>(workspaceFromStorageAndLocation);
+  const scope = useViewScope();
+  const storage = useMemo(() => viewStorage('localStorage', scope ?? null), [scope]);
+  return scope === undefined ? <PageLoading /> : (
+    <PersonalStorageContext.Provider value={storage}><Workspace scope={scope} /></PersonalStorageContext.Provider>
+  );
+}
+
+function Workspace({ scope }: { scope: string | null }) {
+  const storage = usePersonalStorage();
+  const readRecentObjectsForPalette = useCallback(() => listRecentObjects(storage), [storage]);
+  const [memory] = useState(() => new ViewMemory(viewStorage('sessionStorage', scope)));
+  const [workspace, setWorkspace] = useState(() => workspaceFromStorageAndLocation(scope));
   // 事件回调（快捷键、EditorGroup 的各 on*）里读最新状态用 ref，不靠闭包——它们在同一帧里可能连着来两次。
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   // 各标签上次停在的完整地址：hashchange 时按 oldURL 记下离开的那一格，回程时读。只在回程那一刻被读、不驱动渲染，放 ref。
-  const tabAddresses = useRef<TabAddressBook>(new Map());
+  const [restoredAddresses] = useState(() => new Map(workspace.tabs.map(({ id }) => {
+    const address = memory.read(id, 'address', '#/' + id, true).current;
+    return [id, returnAddress(id, address)];
+  })));
+  const tabAddresses = useRef<TabAddressBook>(restoredAddresses);
   // 保活与新鲜期：哪些标签打开过（打开过才挂页面）、各标签被切走的时刻、每张标签第几次挂载（进 renderTab 的 key，加一即按
   // 新开页重挂）。这几样与换活动标签在同一个事件里改、同一次渲染生效——放到渲染之后再判，回来那一帧会先露出旧内容再换成
   // 重读中的空白，新打开的标签也会先空一帧。
@@ -205,8 +221,13 @@ export function Layout() {
   noteActivationRef.current = noteActivation;
 
   useEffect(() => {
-    saveWorkspaceState(window.localStorage, workspace);
-  }, [workspace]);
+    saveWorkspaceState(storage, workspace);
+    const open = new Set(workspace.tabs.map(t => t.id));
+    tabAddresses.current = new Map([...tabAddresses.current].filter(([id]) => open.has(id)));
+    for (const [id, hash] of tabAddresses.current) {
+      memory.track(id, 'address', { current: returnAddress(id, hash), persist: true });
+    }
+  }, [workspace, storage, memory]);
 
   // 对象页递来自己的名称，记到它那张标签上（shell/object-tab-names.ts）；标签栏摆的是换过字的那一份。
   useEffect(() => subscribeObjectTabNames((tabId, name) => setWorkspace((state) => nameObjectTab(state, tabId, name))), []);
@@ -214,13 +235,13 @@ export function Layout() {
 
   useEffect(() => {
     // 首帧也记一次：刷新回到详情页、从收藏直接打开，都是「打开过」；同一对象去重置顶，重复记不会多出一条。
-    recordRecentObjectFromHash();
+    recordRecentObjectFromHash(storage);
     const onHashChange = (event: HashChangeEvent) => {
       const hash = currentWorkspaceHash();
       tabAddresses.current = rememberTabAddress(tabAddresses.current, hashOfUrl(event.oldURL), pageTitleById);
       noteActivationRef.current(workspaceRef.current.activeTabId, tabForHash(hash, pageTitleById)?.id ?? null);
       setWorkspace((state) => applyHash(state, hash));
-      recordRecentObjectFromHash();
+      recordRecentObjectFromHash(storage);
     };
     // 在保活页面读取地址前完成兼容跳转。
     window.addEventListener('hashchange', onHashChange, true);
@@ -299,19 +320,19 @@ export function Layout() {
   // 仓配是可选能力：部署开关明确关着才收起仓配入口，答出之前与答不出都照旧摆（shell/use-warehouse-switch.ts）。
   const warehouseOffered = useWarehouseOffered();
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(() =>
-    loadWorkspaceMode(window.localStorage, activeModuleId, warehouseOffered),
+    loadWorkspaceMode(storage, activeModuleId, warehouseOffered),
   );
   useEffect(() => {
     setWorkspaceMode((current) => {
       const next = resolveWorkspaceMode(activeModuleId, current, warehouseOffered);
-      if (next !== current) saveWorkspaceMode(window.localStorage, next);
+      if (next !== current) saveWorkspaceMode(storage, next);
       return next;
     });
   }, [activeModuleId, warehouseOffered]);
 
   const handleWorkspaceModeChange = (nextMode: WorkspaceMode) => {
     setWorkspaceMode(nextMode);
-    saveWorkspaceMode(window.localStorage, nextMode);
+    saveWorkspaceMode(storage, nextMode);
     if (nextMode === 'warehouse' && !isWarehouseModule(activeModuleId)) {
       setActive(workspaceHomeModule.warehouse);
     } else if (nextMode === 'parcel' && isWarehouseModule(activeModuleId)) {
@@ -435,6 +456,18 @@ export function Layout() {
 
   // 按标签 id 键住内容：两张标签同一模块（列表与它的一份详情）时不复用同一个页面实例，页内状态不串。键里再带第几次挂载：
   // 离开满新鲜期回来时加一，按新开页重挂。页面块按域懒加载：加载态与取不回来都只占这一张标签的页面区。
+  const resetView = () => {
+    const id = workspaceRef.current.activeTabId;
+    if (!id || tabHasUnsavedInput(id)) return;
+    memory.reset(id);
+    inspectorController.clear();
+    const addresses = new Map(tabAddresses.current);
+    addresses.delete(id);
+    tabAddresses.current = addresses;
+    window.history.replaceState(window.history.state, '', addressForTab(addresses, id));
+    setMountGenerations(prev => new Map(prev).set(id, (prev.get(id) ?? 0) + 1));
+  };
+
   const renderTab = (tabId: string) => {
     if (!visitedTabs.has(tabId)) return null;
     const moduleId = moduleIdOfTab(tabId);
@@ -460,7 +493,7 @@ export function Layout() {
         moduleTitle={pageTitleById[activeModuleId] || activeModuleId}
         principal={principal}
         tenantName={boundTenant}
-        onSignOut={logout}
+        onSignOut={() => { memory.signOut(); logout(); }}
         onOpenCommandPalette={openCommandPalette}
         workspaceMode={workspaceMode}
         onWorkspaceModeChange={warehouseOffered ? handleWorkspaceModeChange : undefined}
@@ -492,7 +525,7 @@ export function Layout() {
             Provider 只包主区：检查器的内容只能来自主区里的页面。 */}
         <main className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor min-w-0" data-density={density}>
           <InspectorProvider value={inspectorController}>
-          <WorkspaceViewStateProvider tabIds={workspace.tabs.map((tab) => tab.id)}>
+          <WorkspaceViewStateProvider memory={memory} tabIds={workspace.tabs.map((tab) => tab.id)}>
           <TabReturnProvider value={tabReturn}>
           <div ref={editorHostRef} className="contents">
           <EditorGroup
@@ -560,7 +593,7 @@ export function Layout() {
           </div>
         )}
       </div>
-      <WorkspaceStatusBar location={workspaceLocationLabel(activeTab, pageTitleById[WORKBENCH_MODULE_ID])} />
+      <WorkspaceStatusBar tabId={workspace.activeTabId} reset={resetView} location={workspaceLocationLabel(activeTab, pageTitleById[WORKBENCH_MODULE_ID])} />
     </div>
   );
 }

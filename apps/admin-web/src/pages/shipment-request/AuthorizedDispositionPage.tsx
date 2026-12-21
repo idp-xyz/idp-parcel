@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { Undo2, XCircle } from 'lucide-react';
 import { ConfirmDialog } from '@idpxyz/ui-primitives';
@@ -106,9 +107,9 @@ function NoteLine({ note }: { note: DispositionCommandNote | null }) {
  * 列表已迁到 ADR-0144,按游标翻页,翻页条在页底。本页没有检索框与筛选条,读口收的检索词与筛选维不接,只翻页。
  */
 export function AuthorizedDispositionPage() {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useTabViewState<string | null>('AuthorizedDispositionPage.selectedId', null);
   const [reloadKey, setReloadKey] = useState(0);
-  const { answer: queueAnswer, pagination, retry: retryQueue } = useCatalogueCursor({}, listAuthorizedDispositionQueue);
+  const { answer: queueAnswer, pagination, retry: retryQueue } = useCatalogueCursor({}, listAuthorizedDispositionQueue, 'listAuthorizedDispositionQueue');
   const [caseLoaded, setCaseLoaded] = useState<{ id: string; answer: ApiResult<AcceptanceReviewCaseResponseBody> } | null>(null);
   const [commandPending, setCommandPending] = useState(false);
   const [commandNote, setCommandNote] = useState<DispositionCommandNote | null>(null);

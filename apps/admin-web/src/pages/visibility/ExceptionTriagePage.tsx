@@ -1,3 +1,5 @@
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import {
   Button,
@@ -407,12 +409,12 @@ function SignalEpisodesWorkbench() {
   const mayRecord = useMayMakeDecision(exceptionSignalRecordDecision);
   const [recording, setRecording] = useState(false);
   const [search, setSearch] = useAddressKeyword();
-  const [refine, setRefine] = useState('');
-  const [status, setStatus] = useState<string>(allStatuses);
-  const [sort, setSort] = useState<WorkbenchSort>(defaultEpisodeSort);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [refine, setRefine] = useTabViewState('SignalEpisodesWorkbench.refine', '');
+  const [status, setStatus] = useTabViewState<string>('SignalEpisodesWorkbench.status', allStatuses);
+  const [sort, setSort] = useTabViewState<WorkbenchSort>('SignalEpisodesWorkbench.sort', defaultEpisodeSort);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('SignalEpisodesWorkbench.selectedKey', null);
   const conditions = signalEpisodeConditions(useSettledKeyword(search), status, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadEpisodes);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadEpisodes, 'loadEpisodes');
   const rows = answer?.kind === 'outcome' ? answer.body.episodes : [];
   const visible = rows.filter(
     (row) => episodeOnPage(row, status) && matchesSearch(refine, [labelFor(row.kind, episodeKindScope)]),
@@ -549,13 +551,13 @@ function RequestDetail({ request, onClose }: { request: DispositionRequestRecord
 }
 
 function DispositionRequestsWorkbench() {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
-  const [status, setStatus] = useState<string>(allStatuses);
-  const [sort, setSort] = useState<WorkbenchSort>(defaultRequestSort);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [search, setSearch] = useTabViewState('DispositionRequestsWorkbench.search', '');
+  const [refine, setRefine] = useTabViewState('DispositionRequestsWorkbench.refine', '');
+  const [status, setStatus] = useTabViewState<string>('DispositionRequestsWorkbench.status', allStatuses);
+  const [sort, setSort] = useTabViewState<WorkbenchSort>('DispositionRequestsWorkbench.sort', defaultRequestSort);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('DispositionRequestsWorkbench.selectedKey', null);
   const conditions = dispositionRequestConditions(useSettledKeyword(search), status, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRequests);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRequests, 'loadRequests');
   const rows = answer?.kind === 'outcome' ? answer.body.requests : [];
   const visible = rows.filter(
     (row) =>
@@ -616,7 +618,7 @@ function DispositionRequestsWorkbench() {
 export function ExceptionTriagePage() {
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="signals" className="flex-1 flex flex-col overflow-hidden gap-0">
+      <ViewTabs defaultValue="signals" className="flex-1 flex flex-col overflow-hidden gap-0">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="signals">异常信号</TabsTrigger>
           <TabsTrigger value="requests">处置请求</TabsTrigger>
@@ -627,7 +629,7 @@ export function ExceptionTriagePage() {
         <TabsContent value="requests" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           <DispositionRequestsWorkbench />
         </TabsContent>
-      </Tabs>
+      </ViewTabs>
     </div>
   );
 }

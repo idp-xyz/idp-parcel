@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
@@ -146,10 +147,10 @@ function DeviceTable({
   onPrefillDeactivate: (deviceId: string) => void;
   onManage: () => void;
 }) {
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<WorkDeviceStatusFilter>('ALL');
+  const [search, setSearch] = useTabViewState('DeviceTable.search', '');
+  const [status, setStatus] = useTabViewState<WorkDeviceStatusFilter>('DeviceTable.status', 'ALL');
   const conditions = workDeviceConditions({ search: useSettledKeyword(search), status });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listWorkDevices);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listWorkDevices, 'listWorkDevices');
   const devices = answer?.kind === 'outcome' ? answer.body.devices : [];
   const [whole, setWhole] = useState<ApiResult<WorkDeviceListResponseBody> | null>(null);
   useEffect(() => {
@@ -247,7 +248,7 @@ function DeviceTable({
  */
 export function WorkDeviceCataloguePage() {
   const { mayAdminister } = useOperatorAccessGrant();
-  const [tab, setTab] = useState('list');
+  const [tab, setTab] = useTabViewState('WorkDeviceCataloguePage.tab', 'list');
   const [seed, setSeed] = useState<GuidedFormSeed | null>(null);
 
   const openDeactivate = (deviceId: string) => {

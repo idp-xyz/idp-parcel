@@ -1,6 +1,7 @@
+import { ViewTabs } from '../../templates/ViewTabs';
 import type { ReactNode } from 'react';
 import { ExternalLink, X } from 'lucide-react';
-import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
+import { Button, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { WorkspaceTabLabel } from '../../templates';
 import { StatusPill } from '../../components/StatusPill';
 import { TechnicalDetails, type TechnicalRow } from '../../components/TechnicalDetails';
@@ -81,7 +82,7 @@ export function VersionDetailPanel<Row>({
         </div>
         <p className="type-body text-idpxyz-textMuted">{subtitle(row)}</p>
       </div>
-      <Tabs key={`${head.objectId}@${head.version}`} defaultValue="detail" className="flex min-h-0 flex-1 flex-col gap-0">
+      <ViewTabs key={`${head.objectId}@${head.version}`} defaultValue="detail" className="flex min-h-0 flex-1 flex-col gap-0">
         <TabsList className="mx-5 mt-2 h-9 w-auto shrink-0 gap-5">
           <TabsTrigger value="detail">
             <WorkspaceTabLabel id="summary">详情</WorkspaceTabLabel>
@@ -107,7 +108,7 @@ export function VersionDetailPanel<Row>({
             <HistoryList entries={history(row)} current={currentVersion(row)} onSelect={onSelectVersion} emptyNote={emptyHistoryNote} />
           </TabsContent>
         </div>
-      </Tabs>
+      </ViewTabs>
     </div>
   );
 }

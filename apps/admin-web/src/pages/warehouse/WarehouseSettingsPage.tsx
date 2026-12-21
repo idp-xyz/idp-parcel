@@ -200,7 +200,7 @@ export function WarehouseSettingsPage() {
   const [drawer, setDrawer] = useState<ActiveDrawerAction | null>(null);
   const [overviewAnswer, setOverviewAnswer] = useState<ApiResult<SettingsOverviewBody> | null>(null);
   const [overviewTick, setOverviewTick] = useState(0);
-  const { answer: rulesAnswer, retry: reloadRules } = useCatalogueCursor({}, listDisposalRules);
+  const { answer: rulesAnswer, retry: reloadRules } = useCatalogueCursor({}, listDisposalRules, 'listDisposalRules');
   const disposalRules = rulesAnswer?.kind === 'outcome' ? rulesAnswer.body.disposalRules : [];
   const overview = overviewAnswer?.kind === 'outcome' ? overviewAnswer.body : null;
 

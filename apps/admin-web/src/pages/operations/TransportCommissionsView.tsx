@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
@@ -32,7 +33,7 @@ export function TransportCommissionsView() {
   const names = usePartyNames();
   const [answer, setAnswer] = useState<ApiResult<CommissionWorkbenchResponseBody> | null>(null);
   const [agreements, setAgreements] = useState<AgreementChoice[]>([]);
-  const [awaitingOnly, setAwaitingOnly] = useState(true);
+  const [awaitingOnly, setAwaitingOnly] = useTabViewState('TransportCommissionsView.awaitingOnly', true);
   const [picked, setPicked] = useState<WorkbenchSegment | null>(null);
   const [pickNonce, setPickNonce] = useState(0);
   const load = useCallback(() => {

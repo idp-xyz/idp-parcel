@@ -1,3 +1,5 @@
+import { usePersonalStorage } from '../../shell/view-scope';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { Button, ConfirmDialog, Tag } from '@idpxyz/ui-primitives';
@@ -30,27 +32,28 @@ function stop(event: MouseEvent) {
 }
 
 export function SavedViewsPage() {
-  const [list, setList] = useState<SavedView[]>(() => listSavedViews(window.localStorage));
-  const [keyword, setKeyword] = useState('');
-  const [moduleId, setModuleId] = useState<string | null>(null);
+  const storage = usePersonalStorage();
+  const [list, setList] = useState<SavedView[]>(() => listSavedViews(storage));
+  const [keyword, setKeyword] = useTabViewState('SavedViewsPage.keyword', '');
+  const [moduleId, setModuleId] = useTabViewState<string | null>('SavedViewsPage.moduleId', null);
   const [removing, setRemoving] = useState<SavedView | null>(null);
 
-  const reload = () => setList(listSavedViews(window.localStorage));
+  const reload = () => setList(listSavedViews(storage));
   // 别的页存下视图时人不在这页上；标签保活，回到本页不重挂，所以本标签每次变成活动时重读（本机存储，不发请求）。
   const activeTab = useWorkspaceTabPanel()?.isActiveTab ?? true;
   useEffect(() => {
-    if (activeTab) setList(listSavedViews(window.localStorage));
+    if (activeTab) setList(listSavedViews(storage));
   }, [activeTab]);
   const rows = filterSavedViews(list, { keyword, moduleId });
   const open = (row: SavedView) => {
     window.location.hash = savedViewHash(row);
   };
   const makeDefault = (row: SavedView) => {
-    setDefaultSavedView(window.localStorage, row.id);
+    setDefaultSavedView(storage, row.id);
     reload();
   };
   const remove = () => {
-    if (removing) removeSavedView(window.localStorage, removing.id);
+    if (removing) removeSavedView(storage, removing.id);
     setRemoving(null);
     reload();
   };

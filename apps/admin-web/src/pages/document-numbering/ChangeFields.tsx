@@ -1,3 +1,4 @@
+import { useMarkUnsavedInput } from '../../templates/unsaved-input';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button, Dialog, DialogContent, DialogTitle } from '@idpxyz/ui-primitives';
@@ -34,6 +35,7 @@ export function ChangeDialog({
 }) {
   const active = useWorkspaceTabPanel()?.isActiveTab ?? true;
   const [discard, ask] = useState(false);
+  useMarkUnsavedInput(dirty || busy);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {

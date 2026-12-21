@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
@@ -47,9 +47,9 @@ const columns: ListColumn<ETAPredictionRow>[] = [
 ];
 
 export function ETAPredictionsTable() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('ETAPredictionsTable.search', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listETAPredictions);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listETAPredictions, 'listETAPredictions');
   const rows = answer?.kind === 'outcome' ? answer.body.predictions.map(etaPredictionRowOf) : [];
   const manual = rows.filter((row) => row.entryWord === manualEntryWord).length;
   return (

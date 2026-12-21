@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Maximize2, RefreshCw, ArrowLeft, Timer } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -110,9 +111,9 @@ function SegmentList() {
   const [autoClosureOpen, setAutoClosureOpen] = useState(false);
   const mayClose = useMayMakeDecision(segmentClosureDecision);
   const [keyword, setKeyword] = useAddressKeyword();
-  const [standing, setStanding] = useState(allStatuses);
-  const [carrierStanding, setCarrierStanding] = useState('');
-  const [adoptionStanding, setAdoptionStanding] = useState('');
+  const [standing, setStanding] = useTabViewState('segments.standing', allStatuses);
+  const [carrierStanding, setCarrierStanding] = useTabViewState('segments.carrierStanding', '');
+  const [adoptionStanding, setAdoptionStanding] = useTabViewState('segments.adoptionStanding', '');
   const conditions = segmentConditions('actual-fulfillment-segment', {
     q: useSettledKeyword(keyword),
     filters: {
@@ -121,7 +122,7 @@ function SegmentList() {
       ...(adoptionStanding ? { adoptionStanding: [adoptionStanding] } : {}),
     },
   });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadSegments);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadSegments, 'loadSegments');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body?.segments ?? [];
   // 分面不含段状况自己那一维（ADR-0378 决定五）：各格就是点下它会得到几段，「全部」是三格之和。

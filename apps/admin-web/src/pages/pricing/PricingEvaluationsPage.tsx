@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { ListPageTemplate, useAddressKeyword, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { StatusPill } from '../../components/StatusPill';
@@ -72,9 +72,9 @@ const columns: ListColumn<PricingEvaluationRecord>[] = [
  */
 export function PricingEvaluationsPage() {
   const [search, setSearch] = useAddressKeyword();
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useTabViewState<string | null>('PricingEvaluationsPage.status', null);
   const conditions = { q: useSettledKeyword(search), filters: { status: status === null ? [] : [status] } };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPricingEvaluations);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPricingEvaluations, 'listPricingEvaluations');
   const evaluations = answer?.kind === 'outcome' ? answer.body.evaluations : [];
 
   return (

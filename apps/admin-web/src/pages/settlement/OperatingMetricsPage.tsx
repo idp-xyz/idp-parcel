@@ -1,5 +1,7 @@
-import { Fragment, useMemo, useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { Fragment, useMemo } from 'react';
+import { TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { StatusPill } from '../../components/StatusPill';
@@ -247,11 +249,11 @@ const loadOperatingResults = (conditions: RegistryConditions<'operating-result'>
 function OperatingResultsTable() {
   // 费用项目按目录上的名称显示：名表读回时重绘。
   useFeeItemNames();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('OperatingResultsTable.search', '');
   // 人手里拿的是运单号或客户包裹号：先认成包裹再按包裹筛，认不到的退回字面检索。
   const found = useParcelSearch(useSettledKeyword(search));
   const conditions = registryConditions('operating-result', operatingSearchConditions(found));
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadOperatingResults);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadOperatingResults, 'loadOperatingResults');
   const classified = answer?.kind === 'outcome' ? classifyOperatingMetrics(answer.body) : null;
   const rows = classified?.kind === 'listed' ? classified.rows : [];
   const unconfigured = classified?.kind === 'unconfigured';
@@ -367,9 +369,9 @@ const loadCostAllocations = (conditions: RegistryConditions<'cost-allocation'>, 
   listSettlementOperatingResults(conditions, after);
 
 function CostAllocationsTable() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('CostAllocationsTable.search', '');
   const conditions = registryConditions('cost-allocation', { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadCostAllocations);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadCostAllocations, 'loadCostAllocations');
   const allocations = answer?.kind === 'outcome' ? answer.body.allocations : [];
 
   return (
@@ -404,7 +406,7 @@ export function OperatingMetricsPage() {
   useRefdataNames();
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="results" className="flex-1 flex flex-col overflow-hidden gap-0">
+      <ViewTabs defaultValue="results" className="flex-1 flex flex-col overflow-hidden gap-0">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="results">经营结果</TabsTrigger>
           <TabsTrigger value="allocations">成本分摊</TabsTrigger>
@@ -415,7 +417,7 @@ export function OperatingMetricsPage() {
         <TabsContent value="allocations" className="flex-1 flex flex-col overflow-hidden data-[state=inactive]:hidden">
           <CostAllocationsTable />
         </TabsContent>
-      </Tabs>
+      </ViewTabs>
     </div>
   );
 }

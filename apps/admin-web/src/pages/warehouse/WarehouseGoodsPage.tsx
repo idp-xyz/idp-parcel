@@ -71,6 +71,7 @@ function GoodsList() {
   const { answer, previous, pagination, retry } = useCatalogueCursor(
     { selectors: { ownerAccount: owner }, q: settled, sort: sort.dir === 1 ? codeKey : `-${codeKey}` },
     loadGoods,
+    'goods',
   );
   const held = heldCataloguePage(answer, previous, (body) => body.goods.length > 0 && body.goods.every((row) => row.ownerAccount === owner));
   const rows = answer?.kind === 'outcome' ? answer.body.goods : (held?.body.goods ?? noRows);

@@ -209,7 +209,7 @@ function SupplierBillsWorkbench({
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('supplier-bills.bills.selected', null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const conditions = billListConditions(useSettledKeyword(search), sort);
-  const { answer, pagination, refreshing, refresh: retry } = useRefreshHold(useCatalogueCursor(conditions, loadBills));
+  const { answer, pagination, refreshing, refresh: retry } = useRefreshHold(useCatalogueCursor(conditions, loadBills, 'loadBills'));
 
   const answered = answer?.kind === 'outcome';
   const rows = answer?.kind === 'outcome' ? answer.body.receptions : [];
@@ -443,7 +443,7 @@ function AuditedPayablesWorkbench({
   const [sort, setSort] = useTabViewState<WorkbenchSort>('supplier-bills.payables.sort', defaultPayableSort);
   const [selectedKey, setSelectedKey] = useTabViewState<string | null>('supplier-bills.payables.selected', null);
   const conditions = payableListConditions(useSettledKeyword(search), sort);
-  const { answer, pagination, refreshing, refresh: retry } = useRefreshHold(useCatalogueCursor(conditions, listAuditedPayables));
+  const { answer, pagination, refreshing, refresh: retry } = useRefreshHold(useCatalogueCursor(conditions, listAuditedPayables, 'listAuditedPayables'));
   // 账单签审过一行，应付册就多了一笔，跟着重读。
   useRetryWhenChanged(reloadKey, retry);
 

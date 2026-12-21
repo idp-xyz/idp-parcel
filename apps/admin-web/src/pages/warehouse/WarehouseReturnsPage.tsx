@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { WmsDocumentPage } from './document-page';
 import { returnsModule, returnsTarget } from './return-address';
@@ -28,10 +28,10 @@ export function WarehouseReturnsPage() {
 }
 
 function ReturnsHome() {
-  const [tab, setTab] = useState('advices');
+  const [tab, setTab] = useTabViewState('ReturnsHome.tab', 'advices');
   // 筛选放在页签外面：切走的那一张列表会卸载，放在列表里就丢了。每一张列表自己按页去读。
-  const adviceFilters = useQueueFilters('ALL');
-  const receiptFilters = useQueueFilters('AWAITING_DISPOSITION');
+  const adviceFilters = useQueueFilters('adviceFilters', 'ALL');
+  const receiptFilters = useQueueFilters('receiptFilters', 'AWAITING_DISPOSITION');
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">

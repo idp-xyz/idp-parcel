@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
@@ -52,9 +53,9 @@ export function LedgerAccountsPage() {
   const rows = answer?.kind === 'outcome' ? ledgerAccountRows(answer.body.rows) : [];
   const [form, setForm] = useState<FormState | null>(null);
   const [picking, setPicking] = useState(false);
-  const [category, setCategory] = useState<LedgerAccountCategory | 'all'>('all');
-  const [showInactive, setShowInactive] = useState(false);
-  const [keyword, setKeyword] = useState('');
+  const [category, setCategory] = useTabViewState<LedgerAccountCategory | 'all'>('LedgerAccountsPage.category', 'all');
+  const [showInactive, setShowInactive] = useTabViewState('LedgerAccountsPage.showInactive', false);
+  const [keyword, setKeyword] = useTabViewState('LedgerAccountsPage.keyword', '');
   const [stopping, setStopping] = useState<string | null>(null);
   const [rowAnswer, setRowAnswer] = useState<{ code: string; text: string; failed: boolean } | null>(null);
   const needle = keyword.trim().toLowerCase();

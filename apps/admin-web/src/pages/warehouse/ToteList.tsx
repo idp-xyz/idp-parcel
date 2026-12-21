@@ -54,7 +54,7 @@ export function ToteList() {
     ...(sort.dir === -1 ? { sort: '-toteCode' } : {}),
   };
   const conditions: CatalogueConditions = state === 'ALL' ? base : { ...base, filters: { ...base.filters, state: [state] } };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listTotes);
+  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listTotes, 'listTotes');
   const held = heldCataloguePage(answer, previous, (body) => body.totes.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.totes : (held?.body.totes ?? noRows);
   const counts = useStatusCounts(listTotes, { q: settled, filters: warehouse ? { warehouseCode: [warehouse] } : {} }, 'state', liveToteStates, refreshes);

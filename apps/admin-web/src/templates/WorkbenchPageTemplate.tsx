@@ -245,8 +245,8 @@ export function WorkbenchPageTemplate<Row>({
     if (list && list.clientWidth > 0) setListWidth(list.clientWidth);
   }, [hasResponsiveColumns, detailOpen, split.ratio]);
   const layoutSnapshot = useTabViewRef(
-    viewStateKey ? `workbench.${viewStateKey}.layout` : null,
-    () => ({ ratio: 50, scrollTop: 0, scrollLeft: 0 }),
+    `workbench.${viewStateKey ?? title}.layout`,
+    () => ({ ratio: 50, scrollTop: 0, scrollLeft: 0 }), true,
   );
   const splitRestored = useRef(false);
   useLayoutEffect(() => {

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { EmptyState, LoadingState, OperatorRefusalNote, OperatorRefusalState, TechnicalDetails, UnconfiguredState, httpRows } from '../../components/states';
 import { moduleInfoById } from '../../navigation';
@@ -34,6 +35,9 @@ function writeNote(answer: ApiResult<unknown>, what: string, fallback: string): 
 export function QuotationSendsPage() {
   const [list, setList] = useState<ApiResult<QuotationSendListBody> | null>(null);
   const [note, setNote] = useState(quotationDeliveryNote);
+  const [selectedId, select] = useTabViewState<string | null>('quotation-sends.selected', null);
+  const restore = useRef(selectedId);
+  const request = useRef(0);
   const [selected, setSelected] = useState<QuotationSendBody | null>(null);
   const [detail, setDetail] = useState<QuotationSendDetailBody | null>(null);
   const [message, setMessage] = useState<ReactNode | null>(null);
@@ -58,13 +62,17 @@ export function QuotationSendsPage() {
   }, [load]);
 
   const open = async (quotationId: string) => {
+    const current = ++request.current;
     const answer = await readQuotationSend(quotationId);
+    if (request.current !== current) return;
     if (answer.kind !== 'outcome' || !answer.body.send) {
       setMessage(answer.kind === 'outcome' ? answer.body.deliveryNote : '这一条没有读回来');
+      select(null);
       setSelected(null);
       setDetail(null);
       return;
     }
+    select(quotationId);
     setSelected(answer.body.send);
     setDetail(answer.body);
     setNote(answer.body.deliveryNote);
@@ -84,6 +92,14 @@ export function QuotationSendsPage() {
     link.click();
     URL.revokeObjectURL(url);
   };
+
+  useEffect(() => {
+    if (list?.kind !== 'outcome' || !restore.current) return;
+    const id = restore.current;
+    restore.current = null;
+    if (list.body.items.some(item => item.quotationId === id)) void open(id);
+    else select(null);
+  }, [list]);
 
   const empty = list?.kind === 'outcome' && list.body.items.length === 0;
   return (

@@ -1,3 +1,5 @@
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useMemo, useState } from 'react';
 import { Ban, FlaskConical, FolderPlus, Link2, Search } from 'lucide-react';
 import { useToast } from '@idpxyz/ui-theme-runtime';
@@ -115,16 +117,16 @@ const demoTriageDecisions: ReviewDecisionOption<DemoTriageDecisionId>[] = [
 // 本页不发任何请求——所有数据来自 demo.ts 的隔离合成 S 假数据。
 export function TemplatePreviewPage() {
   const { addToast } = useToast();
-  const [stateKind, setStateKind] = useState<PreviewStateKind>('ready');
+  const [stateKind, setStateKind] = useTabViewState<PreviewStateKind>('TemplatePreviewPage.stateKind', 'ready');
 
   // 列表模板的演示交互状态：真实过滤、排序与分页，让搜索框、各个结构位与页码都可操作——接了的位必须有真动作，
   // 演示页不能自己违反「留位不留假动作」。
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [destinationFilter, setDestinationFilter] = useState<string>('all');
-  const [sortKey, setSortKey] = useState<DemoListSortKey>('submitted-desc');
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [searchTerm, setSearchTerm] = useTabViewState('TemplatePreviewPage.searchTerm', '');
+  const [statusFilter, setStatusFilter] = useTabViewState<string>('TemplatePreviewPage.statusFilter', 'all');
+  const [destinationFilter, setDestinationFilter] = useTabViewState<string>('TemplatePreviewPage.destinationFilter', 'all');
+  const [sortKey, setSortKey] = useTabViewState<DemoListSortKey>('TemplatePreviewPage.sortKey', 'submitted-desc');
+  const [page, setPage] = useTabViewState('TemplatePreviewPage.page', 1);
+  const [pageSize, setPageSize] = useTabViewState('TemplatePreviewPage.pageSize', 10);
   // 保存视图只存在本页内存里：切一个视图就把它的筛选态快照套回来，存一个就把当前筛选态快照进列表。
   const [savedViews, setSavedViews] = useState<DemoListSavedView[]>(demoListSavedViews);
   const [currentViewId, setCurrentViewId] = useState<string | null>(null);
@@ -331,7 +333,7 @@ export function TemplatePreviewPage() {
         ))}
       </div>
 
-      <Tabs defaultValue="list" className="flex-1 flex flex-col overflow-hidden gap-0">
+      <ViewTabs defaultValue="list" className="flex-1 flex flex-col overflow-hidden gap-0">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="list">列表模板</TabsTrigger>
           <TabsTrigger value="detail">详情模板</TabsTrigger>
@@ -560,7 +562,7 @@ export function TemplatePreviewPage() {
             />
           )}
         </TabsContent>
-      </Tabs>
+      </ViewTabs>
     </div>
   );
 }

@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { useMemo } from 'react';
+import { TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import type { ModuleInfo } from '../../navigation';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import type { InspectorContent } from '../../templates/inspector';
@@ -183,12 +185,12 @@ function RuleBookTable({
   description: string;
   mayWrite: boolean;
 }) {
-  const [kind, setKind] = useState<RuleBookKind>(kinds[0]);
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [kind, setKind] = useTabViewState<RuleBookKind>('RuleBookTable.kind', kinds[0]);
+  const [search, setSearch] = useTabViewState('RuleBookTable.search', '');
+  const [refine, setRefine] = useTabViewState('RuleBookTable.refine', '');
   const names = useCustomerNames();
   const conditions = visibilityCatalogueConditions(kind, { q: useSettledKeyword(search) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRuleBook);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRuleBook, 'loadRuleBook');
 
   const rows = answer?.kind === 'outcome' ? ruleRowsOf(answer.body, names, new Date()) : [];
   const visibleRows = rows.filter((row) => ruleRowMatches(row, refine));
@@ -284,7 +286,7 @@ export function RuleBookPage({
   return (
     <RegistrationRefreshScope>
       <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-        <Tabs defaultValue="catalogue" className="flex-1 flex flex-col overflow-hidden gap-0">
+        <ViewTabs defaultValue="catalogue" className="flex-1 flex flex-col overflow-hidden gap-0">
           <TabsList className="px-4 shrink-0">
             <TabsTrigger value="catalogue">{info.title}</TabsTrigger>
             {mayWrite ? <TabsTrigger value="register">{registerLabel}</TabsTrigger> : null}
@@ -297,7 +299,7 @@ export function RuleBookPage({
               <RuleBookRegistration moduleId={moduleId} kinds={kinds} />
             </TabsContent>
           ) : null}
-        </Tabs>
+        </ViewTabs>
       </div>
     </RegistrationRefreshScope>
   );

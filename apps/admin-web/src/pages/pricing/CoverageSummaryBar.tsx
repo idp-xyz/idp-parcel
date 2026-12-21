@@ -55,7 +55,7 @@ export function CoverageSummaryBar({
   focusedSeries = null,
   reloadToken = 0,
 }: CoverageSummaryBarProps = {}) {
-  const { answer, pagination, retry } = useCatalogueCursor({}, listReferenceSeriesCoverage);
+  const { answer, pagination, retry } = useCatalogueCursor({}, listReferenceSeriesCoverage, 'listReferenceSeriesCoverage');
   useRetryWhenChanged(reloadToken, retry);
   const [pendingAnswer, setPendingAnswer] =
     useState<ApiResult<PendingSeriesEvaluationsResponseBody> | null>(null);

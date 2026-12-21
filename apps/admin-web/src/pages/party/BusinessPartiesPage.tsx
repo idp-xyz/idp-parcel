@@ -544,15 +544,17 @@ const noUnsaved: Record<BusinessPartyRegister, boolean> = {
  * `load` 要是模块级的读口函数（useCatalogueCursor 的约定）。
  */
 function CatalogueCursorScope<C extends CatalogueConditions, Body extends { page: CataloguePage }>({
+  table,
   conditions,
   load,
   children,
 }: {
+  table: string;
   conditions: C;
   load: (conditions: C, after: string | null) => Promise<ApiResult<Body>>;
   children: (cursor: CatalogueCursor<Body>) => ReactNode;
 }) {
-  return <>{children(useCatalogueCursor(conditions, load))}</>;
+  return <>{children(useCatalogueCursor(conditions, load, table))}</>;
 }
 
 // 垫着上一页重读时（held-catalogue-page.ts）表格区的页面态：摆着的是行，不是骨架，也不是空态。
@@ -757,7 +759,7 @@ export function BusinessPartiesPage() {
   // 筛选、排序与选中的那一家按标签保留（templates/workspace-view-state.tsx），不是普通的组件状态：离开这张标签满新鲜期再回来，
   // 壳层按新开页把本页重挂（Layout.tsx 的 returnNeedsFreshMount）。从名录右栏去对象页更新资料、改完回来，多半已经过了那段
   // 时间——不保留的话，回来时分栏收了、选中的那一行也没了（票 business-party-redesign/11）。
-  const [search, setSearch] = useAddressKeyword();
+  const [search, setSearch] = useAddressKeyword('private');
   const [status, setStatus] = useTabViewState<BusinessPartyStatusFilter>('business-parties.status', 'ALL');
   const [type, setType] = useTabViewState<BusinessPartyTypeFilter>('business-parties.type', 'ALL');
   const [service, setService] = useTabViewState<BusinessPartyServiceFilter>('business-parties.service', 'ALL');
@@ -1515,7 +1517,7 @@ export function BusinessPartiesPage() {
     const emptyDescription = `客户、承运商和代理都在这里登记。${entryHint(mayWrite, '')}`;
     refresh = cursorPageRefresh;
     body = (
-      <CatalogueCursorScope key="identities" conditions={conditions} load={listBusinessParties}>
+      <CatalogueCursorScope key="identities" table="identities" conditions={conditions} load={listBusinessParties}>
         {({ answer, previous, pagination, retry }) => {
           // 这一问还在途而上一页有行可垫（票 06，heldCataloguePage）：旧行照摆，表不退回骨架。垫着的只是行——下面的数与空态
           // 仍只认此刻这一问的答复。一行都没有的上一页不垫：那时摆出来的是「筛空」那句话，说的却是上一组条件。
@@ -1816,7 +1818,7 @@ export function BusinessPartiesPage() {
       : `谁是我们的客户、谁是承运商，都由合作关系说。${entryHint(mayWrite, '用页头的「建立合作关系」登记第一段。')}`;
     refresh = cursorPageRefresh;
     body = (
-      <CatalogueCursorScope key="relationships" conditions={relationshipConditions} load={listPartyRelationships}>
+      <CatalogueCursorScope key="relationships" table="relationships" conditions={relationshipConditions} load={listPartyRelationships}>
         {({ answer, previous, pagination, retry }) => {
           // 这一问还在途而上一页有行可垫（票 06）：做法与名录同；「只看待查」筛完一行不剩的上一页不垫。
           const held = heldCataloguePage(

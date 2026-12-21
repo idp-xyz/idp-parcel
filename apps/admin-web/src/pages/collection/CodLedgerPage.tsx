@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
@@ -116,10 +117,10 @@ export function CodLedgerPage() {
   // 金额按币种目录的小数位写成主单位（formatMoney）：目录读回时整页重绘一次。
   useRefdataNames();
   const names = usePartyNames();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('CodLedgerPage.search', '');
   const [customerName, setCustomerName] = useState('');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCodSubledgers);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCodSubledgers, 'listCodSubledgers');
   const subledgers = answer?.kind === 'outcome' ? answer.body.subledgers : [];
   const visibleSubledgers = subledgers.filter((row) => matchesSearch(customerName, [names.account(row.customer)]));
 

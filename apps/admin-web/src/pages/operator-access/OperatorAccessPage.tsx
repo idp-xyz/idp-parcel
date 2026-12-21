@@ -1,3 +1,5 @@
+import { pageQuery } from '../../templates/page-position';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { ShieldX, X } from 'lucide-react';
 import { Button, Dialog, DialogContent, Input } from '@idpxyz/ui-primitives';
@@ -383,14 +385,18 @@ export function OperatorAccessPage() {
     setHash(next);
   };
 
-  const [search, setSearch] = useAddressKeyword();
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [search, setSearch] = useAddressKeyword('private');
+  const [selected, saveSelection] = useTabViewState<string | null>('OperatorAccessPage.selectedKey', null);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listOperators);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listOperators, 'listOperators');
   const own = useOwnSubject();
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const operators = body?.operators ?? [];
   const keyOf = (operator: OperatorRecord) => `${operator.issuer}|${operator.subject}`;
+  // 只用本次目录中唯一匹配的行恢复选中。发行方与账号标识不进入视图存储。
+  const matches = selected ? operators.filter(row => pageQuery(keyOf(row)) === selected) : [];
+  const selectedKey = matches.length === 1 ? keyOf(matches[0]) : null;
+  const setSelectedKey = (key: string | null) => saveSelection(key === null ? null : pageQuery(key));
   const viewState: TemplateViewState = catalogueViewState(answer, operators.length, retry, {
     module: info,
     endpoint: 'GET /operators',

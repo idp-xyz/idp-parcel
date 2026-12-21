@@ -1,3 +1,4 @@
+import { usePersonalStorage } from '../shell/view-scope';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -34,8 +35,8 @@ function replaceHash(next: string): void {
   window.dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
-function viewFor(moduleId: string, id: string): SavedView | null {
-  return listSavedViews(window.localStorage).find((view) => view.id === id && view.moduleId === moduleId) ?? null;
+function viewFor(storage: ReturnType<typeof usePersonalStorage>, moduleId: string, id: string): SavedView | null {
+  return listSavedViews(storage).find((view) => view.id === id && view.moduleId === moduleId) ?? null;
 }
 
 function applyStored(moduleId: string, view: SavedView): void {
@@ -54,11 +55,13 @@ export function useAddressSavedViews(
     | undefined;
   dialog: ReactNode;
 } {
+  const storage = usePersonalStorage();
   const active = enabled && moduleId !== undefined && !skippedModules.has(moduleId);
   const tabId = useWorkspaceTabPanel()?.tabId;
   const [hash, setHash] = useState(() => (typeof window === 'undefined' ? '' : window.location.hash));
   const [views, setViews] = useState<SavedView[]>([]);
   const [naming, setNaming] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [name, setName] = useState('');
 
   useOwnAddressChange(() => setHash(window.location.hash));
@@ -73,7 +76,7 @@ export function useAddressSavedViews(
       if (addressQueryWithoutView(current) !== '') return;
       const id = savedViewIdFromHash(current);
       if (!id) return;
-      const named = viewFor(moduleId, id);
+      const named = viewFor(storage, moduleId, id);
       if (named) applyStored(moduleId, named);
     };
     window.addEventListener('hashchange', listener, true);
@@ -82,22 +85,22 @@ export function useAddressSavedViews(
 
   useEffect(() => {
     if (!active || !moduleId) return;
-    setViews(listSavedViews(window.localStorage).filter((view) => view.moduleId === moduleId));
+    setViews(listSavedViews(storage).filter((view) => view.moduleId === moduleId));
     const id = savedViewIdFromHash(window.location.hash);
     if (id) {
-      const named = viewFor(moduleId, id);
+      const named = viewFor(storage, moduleId, id);
       if (named) applyStored(moduleId, named);
       return;
     }
     if (addressQueryWithoutView(window.location.hash) !== '') return;
-    const fallback = defaultSavedViewFor(window.localStorage, moduleId);
+    const fallback = defaultSavedViewFor(storage, moduleId);
     if (fallback) applyStored(moduleId, fallback);
   }, [active, moduleId]);
 
   if (!active || !moduleId) return { props: undefined, dialog: null };
 
   const current = savedViewIdFromHash(hash);
-  const reload = () => setViews(listSavedViews(window.localStorage).filter((view) => view.moduleId === moduleId));
+  const reload = () => setViews(listSavedViews(storage).filter((view) => view.moduleId === moduleId));
 
   const dialog = naming ? (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 px-4" role="presentation">
@@ -107,14 +110,17 @@ export function useAddressSavedViews(
         className="w-full max-w-sm rounded-md border border-idpxyz-border bg-idpxyz-sidebar p-4 shadow-xl"
         onSubmit={(event) => {
           event.preventDefault();
-          const saved = saveView(window.localStorage, {
+          const saved = saveView(storage, {
             moduleId,
             name,
             state: { query: addressQueryWithoutView(window.location.hash) } satisfies SavedAddressQuery,
           });
+          if (!saved || !viewFor(storage, moduleId, saved.id)) {
+            setSaveError(true);
+            return;
+          }
           setNaming(false);
           setName('');
-          if (!saved) return;
           reload();
           replaceHash(hashForSavedView(moduleId, addressQueryWithoutView(window.location.hash), saved.id));
         }}
@@ -123,6 +129,7 @@ export function useAddressSavedViews(
           保存当前筛选
         </h2>
         <p className="mt-1 type-caption text-idpxyz-textMuted">存在这台电脑上，换一台就没有了。起个认得出的名字。</p>
+        {saveError && <p role="alert" className="mt-2 text-idpxyz-danger">未能保存视图，请检查浏览器存储空间和权限。</p>}
         <Input
           autoFocus
           value={name}
@@ -148,11 +155,12 @@ export function useAddressSavedViews(
       current: views.some((view) => view.id === current) ? current : null,
       list: views.map((view) => ({ id: view.id, label: view.isDefault ? `${view.name}（默认）` : view.name })),
       onSave: () => {
+        setSaveError(false);
         setName('');
         setNaming(true);
       },
       onSelect: (id) => {
-        const picked = viewFor(moduleId, id);
+        const picked = viewFor(storage, moduleId, id);
         if (picked) applyStored(moduleId, picked);
       },
     },

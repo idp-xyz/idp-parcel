@@ -45,7 +45,7 @@ import {
 import { useMayWriteRegistry } from '../use-operator-grants';
 import { CountryLabel } from '../refdata-labels';
 import { identityLayerAbsentNote } from './presentation';
-import { useTabViewState } from '../../templates/workspace-view-state';
+import { useTabScroll, useTabViewState } from '../../templates/workspace-view-state';
 import { WorkspaceTabLabel } from '../../templates/workspace-tab-icons';
 
 type PanelTab = 'overview' | 'contacts' | 'profile' | 'history' | 'related';
@@ -96,6 +96,7 @@ export function LegalEntityDetailPanel({
   const [tab, setTab] = useTabViewState<PanelTab>('legal-entity.panel-tab', 'overview');
   // 去过的签留着挂载（隐藏而不卸载）：Radix 默认卸掉非活动签，法人资料与修订历史两区每切回来一次就重取一次、闪一次加载态。
   // 只留「去过的」，不一开栏就把所有签挂上——方向键逐行翻时不为没看的签取数。
+  const scroll = useTabScroll(`company.${row.legalEntityId}.${tab}`, true);
   const [visited, setVisited] = useState<ReadonlySet<PanelTab>>(() => new Set<PanelTab>(['overview', tab]));
   // 没有登记册配置写授予的操作者不摆登记与发布入口（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry() && canReviseCompanyProfile(row);
@@ -252,7 +253,7 @@ export function LegalEntityDetailPanel({
             <TabCount count={referenced} />
           </TabsTrigger>
         </TabsList>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+        <div {...scroll} className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
           {/* 正文撑满栏宽：卡随栏的宽度排一列或两列（legal-entity-profile-readout.css 的容器查询），不另设上限——
               设了上限，栏拖宽之后卡停在上限处、右边空出一条。标签列与值列的间距由卡内两列各自收住，不靠限宽。 */}
           <div className="w-full">

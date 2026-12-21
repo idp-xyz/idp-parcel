@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState, type ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { useAnswer } from '../../query/answers';
@@ -152,11 +153,11 @@ export function ChannelProductsWorkbench({
   onGrant: (channelProductId: string) => void;
 }) {
   const [search, setSearch] = useAddressKeyword();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [revisionNo, setRevisionNo] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useTabViewState<string | null>('ChannelProductsWorkbench.selectedId', null);
+  const [revisionNo, setRevisionNo] = useTabViewState<number | null>('ChannelProductsWorkbench.revisionNo', null);
   const [deactivating, setDeactivating] = useState<ChannelProductRecord | null>(null);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listChannelProducts);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listChannelProducts, 'listChannelProducts');
   const products = answer?.kind === 'outcome' ? answer.body.channelProducts : [];
   const directory = useCommercialNameDirectory();
   const { registers, settled } = useChannelRegisters();

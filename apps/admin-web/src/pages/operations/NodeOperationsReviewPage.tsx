@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import type { TemplateViewState } from '../../templates';
@@ -359,7 +360,7 @@ const loadNodeRecords = (conditions: NodeOperationsConditions<NodeOperationsRegi
 const pendingCauseOfRow = (row: ReviewRow) => row.values.pendingCause;
 
 export function NodeOperationsReviewPage() {
-  const [sectionId, setSectionId] = useState<SectionId>(sections[0].id);
+  const [sectionId, setSectionId] = useTabViewState<SectionId>('NodeOperationsReviewPage.sectionId', sections[0].id);
   const delivery = deliverySections.find((candidate) => candidate.id === sectionId);
   const section = sections.find((candidate) => candidate.id === sectionId) ?? sections[0];
 
@@ -393,10 +394,10 @@ function RegistrySection({
 }) {
   const pushed = nodePushedStatus[registry];
   const pageStatus = registry === 'unidentified-item' ? pendingCauseOfRow : undefined;
-  const [keyword, setKeyword] = useState('');
+  const [keyword, setKeyword] = useTabViewState(`RegistrySection.${section.id}.keyword`, '');
   // 下推的胶囊存读口词表里的词，只筛本页的胶囊存页上的状态词；一区只有其中一种。
-  const [status, setStatus] = useState(allStatuses);
-  const [refine, setRefine] = useState('');
+  const [status, setStatus] = useTabViewState(`RegistrySection.${section.id}.status`, allStatuses);
+  const [refine, setRefine] = useTabViewState(`RegistrySection.${section.id}.refine`, '');
   const [recheck, setRecheck] = useState<RecheckState | null>(null);
   const [supplementAnswer, setSupplementAnswer] = useState<SupplementAnswer | null>(null);
   const mayRecheck = useMayMakeDecision(pendingIdentityRecheckDecision);
@@ -407,7 +408,7 @@ function RegistrySection({
   // 处置面板是另一本册、自己翻页；作业落地后随上方列表一起重读，重挂即回到它的第一页。
   const [unitsKey, setUnitsKey] = useState(0);
   const conditions = nodeOperationsConditions(registry, reviewListConditions(useSettledKeyword(keyword), pushed, status));
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadNodeRecords);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadNodeRecords, 'loadNodeRecords');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const places = usePlaceNames();
   // 网点一格按此刻生效那一版显名称，编码进技术详情（review-workbench 的 withPlaceNames）。
@@ -614,7 +615,7 @@ const loadIdentityReviewUnits = (_conditions: CatalogueConditions, after: string
  * 胶囊筛的是逐行那本册，不套到这里。
  */
 function IdentityReviewUnits({ onLanded }: { onLanded: () => void }) {
-  const { answer, pagination, retry } = useCatalogueCursor(noConditions, loadIdentityReviewUnits);
+  const { answer, pagination, retry } = useCatalogueCursor(noConditions, loadIdentityReviewUnits, 'loadIdentityReviewUnits');
   if (answer === null) return null;
   if (answer.kind !== 'outcome') {
     const reason =

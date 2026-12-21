@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { primaryActionClass } from '../../components/primary-action';
@@ -96,7 +97,7 @@ export function ChargeCodesPage() {
   const rows = chargeCodeRows(catalogue, parameterRows, mappingsLoaded);
   // 从费用项目页点「归入的费用代码」过来，地址上带着那一项：照它筛。
   const feeItemOfAddress = () => hashQueryValue(window.location.hash, FEE_ITEM_FILTER_PARAM) || allFeeItems;
-  const [filter, setFilter] = useState<ChargeCodeFilter>(() => ({ ...noChargeCodeFilter, feeItem: feeItemOfAddress() }));
+  const [filter, setFilter] = useTabViewState<ChargeCodeFilter>('ChargeCodesPage.filter', () => ({ ...noChargeCodeFilter, feeItem: feeItemOfAddress() }));
   useOwnAddressChange(() => setFilter((current) => ({ ...current, feeItem: feeItemOfAddress() })));
   const shown = filterChargeCodeRows(rows, filter, (code) => feeItemWithCode(code));
   const counts = standingCounts(rows);

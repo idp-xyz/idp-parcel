@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { useReloadOnRegistration, RegistrationRefreshScope, RegistrationPanel } from '../../components/registration';
@@ -518,7 +519,7 @@ export function TransportFulfillmentReviewPage() {
   // 别的页送来的表单链接指名手工登记签的某一口时，切到这一签；之后人点哪一签就是哪一签。
   const entry = useEntryLink();
   const linksManualFact = entry.link !== null && manualTransportFactTargets.some((target) => target.id === entry.link?.targetId);
-  const [tab, setTab] = useState(linksManualFact ? 'manual-transport-facts' : 'review');
+  const [tab, setTab] = useTabViewState('TransportFulfillmentReviewPage.tab', linksManualFact ? 'manual-transport-facts' : 'review');
   useEffect(() => {
     if (entry.nonce > 0 && linksManualFact) setTab('manual-transport-facts');
   }, [entry.nonce]);
@@ -558,7 +559,7 @@ export function TransportFulfillmentReviewPage() {
 }
 
 function TransportFulfillmentReview() {
-  const [sectionId, setSectionId] = useState<SectionId>(sections[0].id);
+  const [sectionId, setSectionId] = useTabViewState<SectionId>('TransportFulfillmentReview.sectionId', sections[0].id);
   // 订舱区一行跳到挡回区时带过去的那一单；挡回区按它起筛，换签即作废。
   const [bounceSeed, setBounceSeed] = useState<BounceFilter | null>(null);
   const places = usePlaceNames();
@@ -615,18 +616,18 @@ function RegistrySection({
   const isBounces = registry === 'booking-answer-bounce';
   const pushed = transportPushedStatus[registry];
   const pageStatus = registry === 'booking-request' ? bookingStandingOf : undefined;
-  const [keyword, setKeyword] = useState('');
+  const [keyword, setKeyword] = useTabViewState(`RegistrySection.${section.id}.keyword`, '');
   // 下推的胶囊存读口词表里的词，只筛本页的胶囊存页上的状态词；一区只有其中一种。
-  const [status, setStatus] = useState(allStatuses);
-  const [refine, setRefine] = useState('');
+  const [status, setStatus] = useTabViewState(`RegistrySection.${section.id}.status`, allStatuses);
+  const [refine, setRefine] = useTabViewState(`RegistrySection.${section.id}.refine`, '');
   // 挡回册的两个筛选分草稿与已提交两格：每次筛选是一次真请求。
-  const [bounceDraft, setBounceDraft] = useState<BounceFilter>(bounceSeed ?? { booking: '', source: '' });
-  const [bounceFilter, setBounceFilter] = useState<BounceFilter>(bounceSeed ?? {});
+  const [bounceFilter, setBounceFilter] = useTabViewState<BounceFilter>('transport.bounceFilter', bounceSeed ?? {});
+  const [bounceDraft, setBounceDraft] = useState<BounceFilter>(bounceSeed ?? bounceFilter);
   const conditions = transportFulfillmentConditions(
     registry,
     reviewListConditions(useSettledKeyword(keyword), pushed, status, isBounces ? bounceFilterDimensions(bounceFilter) : {}),
   );
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadTransportRecords);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadTransportRecords, 'loadTransportRecords');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const pageRows = body ? rowsOf(body, label, referenceTitles) : [];
   const rows = rowsOnPage(pageRows, refine, status, pageStatus);
@@ -736,8 +737,8 @@ function UnlistedSection({ section, tabs }: { section: ReviewSection; tabs: Reac
   const [reloadKey, setReloadKey] = useState(0);
   // 汇总区的范围入参分两格：输入框里的草稿与已提交的那一个。合成一格就会逐键触发查询,
   // 而这一区每问一次都是一次真请求。
-  const [scopeDraft, setScopeDraft] = useState('');
-  const [scope, setScope] = useState('');
+  const [scope, setScope] = useTabViewState('transport.scope', '');
+  const [scopeDraft, setScopeDraft] = useState(scope);
   const [summaryLoaded, setSummaryLoaded] = useState<{
     scope: string;
     answer: ApiResult<HandoverScopeSummaryResponseBody>;

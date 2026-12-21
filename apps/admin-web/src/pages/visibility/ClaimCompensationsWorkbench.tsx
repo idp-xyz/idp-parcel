@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { StatusPill } from '../../components/StatusPill';
@@ -118,11 +119,11 @@ function CompensationDetail({ row, names, words, onClose, onOpenClaim }: {
 export function ClaimCompensationsWorkbench({ names, onOpenClaim }: { names: PartyNames; onOpenClaim: (reference: string) => void }) {
   useRefdataNames();
   const words = useClaimWords();
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('ClaimCompensationsWorkbench.search', '');
+  const [refine, setRefine] = useTabViewState('ClaimCompensationsWorkbench.refine', '');
   const [progress, setProgressState] = useState<CompensationFilter>(() => compensationProgressOf(window.location.hash) ?? everyProgress);
-  const [sort, setSort] = useState<WorkbenchSort>(defaultCompensationSort);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [sort, setSort] = useTabViewState<WorkbenchSort>('ClaimCompensationsWorkbench.sort', defaultCompensationSort);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ClaimCompensationsWorkbench.selectedKey', null);
   useOwnAddressChange(() => setProgressState((current) => compensationProgressOf(window.location.hash) ?? current));
   const setProgress = (next: CompensationFilter) => {
     setProgressState(next);
@@ -130,7 +131,7 @@ export function ClaimCompensationsWorkbench({ names, onOpenClaim }: { names: Par
     if (hash.startsWith('#/')) window.history.replaceState(window.history.state, '', compensationsHash(hash, next));
   };
   const conditions = compensationConditions(useSettledKeyword(search), progress, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listClaimCompensations);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listClaimCompensations, 'listClaimCompensations');
   const rows = answer?.kind === 'outcome' ? answer.body.compensations : [];
   const counts = facetCountsOf(answer?.kind === 'outcome' ? answer.body.facets : null, 'progress');
   const countOf = (...codes: readonly string[]) => (counts === null ? null : codes.reduce((sum, code) => sum + (counts.get(code) ?? 0), 0));

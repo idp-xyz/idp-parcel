@@ -1,3 +1,4 @@
+import { ResetView } from './ResetView';
 import { Rows3, Rows4 } from 'lucide-react';
 import { useDensity, useTheme } from '@idpxyz/ui-theme-runtime';
 import { densityToggleLabel } from './top-bar-model';
@@ -17,9 +18,11 @@ import { densityWord, themeWord } from './workspace-state';
 export interface WorkspaceStatusBarProps {
   /** 活动位置的人话，见 shell/workspace-state.ts 的 workspaceLocationLabel。 */
   location: string;
+  tabId: string | null;
+  reset: () => void;
 }
 
-export function WorkspaceStatusBar({ location }: WorkspaceStatusBarProps) {
+export function WorkspaceStatusBar({ location, tabId, reset }: WorkspaceStatusBarProps) {
   const { theme } = useTheme();
   const { density, toggleDensity } = useDensity();
   return (
@@ -30,6 +33,7 @@ export function WorkspaceStatusBar({ location }: WorkspaceStatusBarProps) {
         </span>
       </div>
       <div className="flex items-center gap-3">
+        {tabId && <ResetView key={tabId} tab={tabId} reset={reset} />}
         <button
           type="button"
           onClick={toggleDensity}

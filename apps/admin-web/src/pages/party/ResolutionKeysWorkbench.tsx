@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { Button } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, useAddressKeyword, type WorkbenchColumn } from '../../templates';
 import { primaryActionClass } from '../../components/primary-action';
@@ -44,9 +44,9 @@ export function ResolutionKeysWorkbench({ onRegister }: { onRegister: (accountId
   const accounts = useRegisterList(listCustomerAccounts).answer;
   const directory = useCommercialNameDirectory();
   const operatorNames = useOperatorNames();
-  const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
+  const [selectedAccount, setSelectedAccount] = useTabViewState<string | null>('ResolutionKeysWorkbench.selectedAccount', null);
   // 右栏里看的是哪一版；换一行就回到那个账户在用的一版。
-  const [shownVersion, setShownVersion] = useState<number | null>(null);
+  const [shownVersion, setShownVersion] = useTabViewState<number | null>('ResolutionKeysWorkbench.shownVersion', null);
   const select = (account: string | null) => {
     setSelectedAccount(account);
     setShownVersion(null);

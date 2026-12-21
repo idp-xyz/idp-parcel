@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { CheckCircle2, ChevronRight, Search } from 'lucide-react';
 import { Button, Input } from '@idpxyz/ui-primitives';
@@ -89,9 +90,9 @@ export function AdmissionCoveragePanel({
   const mayOpen = useMayMakeDecision('GOVERNANCE_ADMISSION_OPENING');
   const mayPropose = useMayMakeDecision('GOVERNANCE_PROPOSAL');
   const names = useScopeNames();
-  const [filter, setFilter] = useState<Filter>(summary.admitted === summary.total ? 'all' : 'blocked');
-  const [query, setQuery] = useState('');
-  const [showCodes, setShowCodes] = useState(false);
+  const [filter, setFilter] = useTabViewState<Filter>('AdmissionCoveragePanel.filter', summary.admitted === summary.total ? 'all' : 'blocked');
+  const [query, setQuery] = useTabViewState('AdmissionCoveragePanel.query', '');
+  const [showCodes, setShowCodes] = useTabViewState('AdmissionCoveragePanel.showCodes', false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [opening, setOpening] = useState<Opening | null>(null);
   const [rescoping, setRescoping] = useState<CoverageRow[] | null>(null);

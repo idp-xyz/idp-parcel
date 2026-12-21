@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useMemo, useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { RegistrationRefreshScope, MultiRegistrationPanel } from '../../components/registration';
@@ -161,15 +162,15 @@ function CaseDetail({ record, onClose, onDecide }: { record: ExceptionCaseRecord
 
 export function ExceptionCasesPage() {
   const [search, setSearch] = useAddressKeyword();
-  const [phase, setPhase] = useState<CasePhaseFilter>(allStatuses);
-  const [sort, setSort] = useState<WorkbenchSort>(defaultCaseSort);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [phase, setPhase] = useTabViewState<CasePhaseFilter>('ExceptionCasesPage.phase', allStatuses);
+  const [sort, setSort] = useTabViewState<WorkbenchSort>('ExceptionCasesPage.sort', defaultCaseSort);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ExceptionCasesPage.selectedKey', null);
   const [pickNonce, setPickNonce] = useState(0);
   // 详情上那颗钮指名的口；只点行时不指名，运营决定签上人自己选的口不被换掉。
   const [decideTarget, setDecideTarget] = useState<string | undefined>(undefined);
-  const [tab, setTab] = useState('cases');
+  const [tab, setTab] = useTabViewState('ExceptionCasesPage.tab', 'cases');
   const conditions = exceptionCaseConditions(useSettledKeyword(search), phase, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExceptionCaseRecords);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExceptionCaseRecords, 'listExceptionCaseRecords');
   const rows = answer?.kind === 'outcome' ? answer.body.cases : [];
   const togglePhase = (code: CasePhaseFilter) => setPhase(phase === code ? allStatuses : code);
   const statusChips: WorkbenchChip[] = [

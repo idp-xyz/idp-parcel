@@ -1,3 +1,4 @@
+import { usePagePosition } from '../../templates/use-page-position';
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { WorkbenchPageTemplate, type WorkbenchColumn } from '../../templates';
@@ -218,8 +219,6 @@ export function WarehouseStockPage() {
   const [tick, setTick] = useState(0);
   const [drawer, setDrawer] = useState<ActiveDrawerAction | null>(null);
   const [goodsNames, setGoodsNames] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const [paging, setPaging] = useState({ conditions: '', page: 1 });
-  const [trail, setTrail] = useState<CursorTrail>(() => startCursorTrail(''));
 
   const owner = storedOwner;
   const settled = useSettledKeyword(keyword);
@@ -239,6 +238,9 @@ export function WarehouseStockPage() {
 
   // 页码与游标跟着查阅条件：货主、仓、看法、检索词、状态或页大小一换就从第一页看起。流水按游标翻，其余四种按页码。
   const conditions = `${owner.trim()}|${warehouse}|${view}|${settled.trim()}|${state}|${view === 'movements' ? movementSize : sheetSize}`;
+  const position = usePagePosition('stock', conditions);
+  const [paging, setPaging] = useState({ conditions, page: position.page });
+  const [trail, setTrail] = useState<CursorTrail>(() => startCursorTrail(conditions));
   if (trail.query !== conditions) {
     setTrail(startCursorTrail(conditions));
     setPaging({ conditions, page: 1 });
@@ -282,6 +284,15 @@ export function WarehouseStockPage() {
     setLoading(true);
     void queryOwnerStock(trimmed, warehouse, view, after, serverSize, serverPage, settled, state).then((res) => {
       if (!cancelled) {
+        if (res.kind === 'outcome') {
+          const page = serverPage ?? cursorPageNumber(cursor);
+          const next = res.body.page?.next;
+          if (view === 'movements' && position.advance(page) && next && !cursor.afters.includes(next)) {
+            setTrail(nextCursorPage(cursor, next));
+            return;
+          }
+          position.remember(page);
+        }
         setSlot({ scope, answer: res });
         setLoading(false);
       }

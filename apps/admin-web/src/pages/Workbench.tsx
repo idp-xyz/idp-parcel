@@ -1,3 +1,4 @@
+import { usePersonalStorage } from '../shell/view-scope';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AlertTriangle, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -576,8 +577,9 @@ function QueueBoard({ rail, onNavigate }: { rail: ReactNode; onNavigate?: (id: s
 
 export function Workbench({ onNavigate }: { onNavigate?: (id: string) => void }) {
   // 一次读进 state：工作台每次从别页回来都重挂载，重读即最新；本页只读不写这两份存储，写方是外壳（记）与两页（清 / 删）。
-  const [recent] = useState<RecentObject[]>(() => listRecentObjects(window.localStorage));
-  const [views] = useState<SavedView[]>(() => listSavedViews(window.localStorage));
+  const storage = usePersonalStorage();
+  const [recent] = useState<RecentObject[]>(() => listRecentObjects(storage));
+  const [views] = useState<SavedView[]>(() => listSavedViews(storage));
   const { navigation, withoutRead: standing } = useNavigationStanding();
   const binding = useOperatorBinding();
   const note = nothingOpenTo(parcelNavigationSections, navigation) ? businessAccessNote(binding, pageTitleById['operator-access']) : null;

@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, useAddressKeyword, type ListColumn } from '../../templates';
@@ -206,7 +207,7 @@ function ReferenceSeriesTable({
   // 「只看这条序列」与搜索词是两种收窄，分开持有；判据在 catalogue-filter.ts。
   const [focus, setFocus] = useState<SeriesKey | null>(null);
   const conditions = seriesConditions({ focus, keyword: useSettledKeyword(keyword) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listReferenceSeries);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listReferenceSeries, 'listReferenceSeries');
   // 首次挂载由 useCatalogueCursor 自己取，这里只认落册之后的变化。
   useRetryWhenChanged(reloadToken, retry);
 
@@ -283,7 +284,7 @@ export function ReferenceSeriesPage() {
   const requestReload = () => setReloadToken((token) => token + 1);
   // 没有登记册写授予的操作者不摆登记签与行上的复核 / 更正：写口照旧自己判授予，这里只是呈现（ADR-0315）。
   const mayWrite = useMayWriteRegistry();
-  const [tab, setTab] = useState('catalog');
+  const [tab, setTab] = useTabViewState('ReferenceSeriesPage.tab', 'catalog');
   useEffect(() => {
     if (!mayWrite && tab !== 'catalog') setTab('catalog');
   }, [mayWrite, tab]);

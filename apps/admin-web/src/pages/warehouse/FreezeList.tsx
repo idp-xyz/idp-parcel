@@ -67,7 +67,7 @@ export function FreezeList({ filters }: { filters: QueueFilters }) {
     sort: sort.dir === 1 ? frozenKey : `-${frozenKey}`,
     filters: status === allQueues ? baseFilters : { ...baseFilters, status: [status] },
   };
-  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listFreezes);
+  const { answer, previous, pagination, retry } = useCatalogueCursor(conditions, listFreezes, 'listFreezes');
   const held = heldCataloguePage(answer, previous, (body) => body.freezes.length > 0);
   const rows = answer?.kind === 'outcome' ? answer.body.freezes : (held?.body.freezes ?? noRows);
   const counts = useStatusCounts(listFreezes, base, 'status', queueStatuses, refreshes);

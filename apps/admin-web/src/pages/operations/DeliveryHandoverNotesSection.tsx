@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import type { ListColumn, TemplateViewState } from '../../templates';
@@ -85,9 +86,9 @@ const columns: ListColumn<HandoverNoteReviewRow>[] = [
  * 开放与否的胶囊下推成 closed 一维，按的是整本册，换胶囊回第一页。
  */
 export function DeliveryHandoverNotesSection({ sections }: { sections: ReactNode }) {
-  const [filter, setFilter] = useState<DeliveryScopeListFilter>({ node: '', day: '', documentNumber: '' });
-  const [status, setStatus] = useState(allStatuses);
-  const [keyword, setKeyword] = useState('');
+  const [filter, setFilter] = useTabViewState<DeliveryScopeListFilter>('DeliveryHandoverNotesSection.filter', { node: '', day: '', documentNumber: '' });
+  const [status, setStatus] = useTabViewState('DeliveryHandoverNotesSection.status', allStatuses);
+  const [keyword, setKeyword] = useTabViewState('DeliveryHandoverNotesSection.keyword', '');
   const conditions = deliveryScopeConditions(
     handoverNoteFilterKeys,
     filter,
@@ -113,7 +114,7 @@ export function DeliveryHandoverNotesSection({ sections }: { sections: ReactNode
 
 function HandoverNoteCursor({ controls, conditions }: { controls: DeliveryScopeControls; conditions: CatalogueConditions }) {
   return (
-    <HandoverNoteWorkbench controls={controls} conditions={conditions} cursor={useCatalogueCursor(conditions, listDeliveryHandoverNotes)} />
+    <HandoverNoteWorkbench controls={controls} conditions={conditions} cursor={useCatalogueCursor(conditions, listDeliveryHandoverNotes, 'listDeliveryHandoverNotes')} />
   );
 }
 
@@ -127,7 +128,7 @@ function HandoverNoteWorkbench({
   cursor: CatalogueCursor<DeliveryHandoverNoteListResponseBody> | null;
 }) {
   const { sections, filter, onFilter, status, onStatus, keyword, onKeyword } = controls;
-  const [refine, setRefine] = useState('');
+  const [refine, setRefine] = useTabViewState('HandoverNoteWorkbench.refine', '');
   const places = usePlaceNames();
   const answer = cursor?.answer ?? null;
   const body = answer?.kind === 'outcome' ? answer.body : null;

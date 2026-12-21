@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import {
   Button,
@@ -161,7 +162,7 @@ const unselectedColumns: ListColumn<DecisionRow>[] = [
 
 /** 渠道择优页:并列的决定、裁决并列、取数登记与登记取数四签。 */
 export function ChannelSelectionDecisionsPage() {
-  const [tab, setTab] = useState('tied');
+  const [tab, setTab] = useTabViewState('ChannelSelectionDecisionsPage.tab', 'tied');
   const [ruling, setRuling] = useState<GuidedFormValues | undefined>(undefined);
   const [pickNonce, setPickNonce] = useState(0);
   return (
@@ -241,18 +242,22 @@ type RuleTie = (decision: ChannelSelectionDecisionRecord, candidate: string) => 
 
 function TiedDecisions({ onRule }: { onRule: RuleTie }) {
   // 收窄入参分两格:输入框里的草稿与已提交的那一个。合成一格就会逐键触发查询,而每问一次都是一次真请求。
-  const [scopeDraft, setScopeDraft] = useState('');
-  const [mappingDraft, setMappingDraft] = useState('');
-  const [subject, setSubject] = useState<ChannelSelectionSubjectFilter | undefined>(undefined);
-  const [view, setView] = useState<TiedChannelSelectionView>('awaiting');
-  const { answer, pagination, retry } = useCatalogueCursor(tiedChannelSelectionConditions(view, subject), listTiedChannelSelectionDecisions);
+  const [subject, setSubject] = useTabViewState<ChannelSelectionSubjectFilter | undefined>('TiedDecisions.subject', undefined);
+  const [scopeDraft, setScopeDraft] = useState(subject?.scope ?? '');
+  const [mappingDraft, setMappingDraft] = useState(subject?.mapping ?? '');
+  const [view, setView] = useTabViewState<TiedChannelSelectionView>('TiedDecisions.view', 'awaiting');
+  const { answer, pagination, retry } = useCatalogueCursor(tiedChannelSelectionConditions(view, subject), listTiedChannelSelectionDecisions, 'listTiedChannelSelectionDecisions');
   // 地址上的检索词是决定号:从出面单的答复点过来时直接打开那一条。
-  const [addressedDecision] = useAddressKeyword();
-  const [inspecting, setInspecting] = useState<string | null>(addressedDecision.trim() === '' ? null : addressedDecision.trim());
+  const [addressedDecision, changeAddress] = useAddressKeyword();
+  const [inspecting, selectDecision] = useTabViewState<string | null>('TiedDecisions.selected', addressedDecision.trim() === '' ? null : addressedDecision.trim());
   const [inspectDraft, setInspectDraft] = useState('');
   useEffect(() => {
-    if (addressedDecision.trim() !== '') setInspecting(addressedDecision.trim());
-  }, [addressedDecision]);
+    if (addressedDecision.trim() !== '') selectDecision(addressedDecision.trim());
+  }, [addressedDecision, selectDecision]);
+  const setInspecting = (id: string | null) => {
+    if (addressedDecision) changeAddress('');
+    selectDecision(id);
+  };
 
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body ? decisionRowsOf(body) : [];

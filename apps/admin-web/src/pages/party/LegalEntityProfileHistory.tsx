@@ -1,6 +1,7 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useOperatorNames } from '../operator-access/use-operator-names';
 import { registrantLabel } from './registrant';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { isOperatorRefusal } from '../../auth/access-refusal';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@idpxyz/ui-primitives';
 import { OperatorRefusalNote, SectionError, TechnicalDetails, httpRows } from '../../components/states';
@@ -67,9 +68,9 @@ export function LegalEntityProfileHistory({
    */
   version?: string;
 }) {
-  const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
-  const [baselineNumber, setBaselineNumber] = useState<number | null | undefined>(undefined);
-  const [changedOnly, setChangedOnly] = useState(true);
+  const [selectedNumber, setSelectedNumber] = useTabViewState<number | null>(`company.${legalEntityId}.revision`, null);
+  const [baselineNumber, setBaselineNumber] = useTabViewState<number | null | undefined>(`company.${legalEntityId}.baseline`, undefined);
+  const [changedOnly, setChangedOnly] = useTabViewState('LegalEntityProfileHistory.changedOnly', true);
   const historyQuery = useLegalEntityRead('profileRevisions', legalEntityId, version);
   const currentQuery = useLegalEntityRead('profile', legalEntityId, version);
   const history = historyQuery.answer;

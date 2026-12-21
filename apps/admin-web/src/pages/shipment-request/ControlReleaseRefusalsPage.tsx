@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { CheckCheck, Landmark } from 'lucide-react';
 import { ConfirmDialog } from '@idpxyz/ui-primitives';
@@ -81,9 +82,9 @@ function markConfirmText({ row, basis }: PendingMark): string {
  * 筛选维不接,只翻页。
  */
 export function ControlReleaseRefusalsPage() {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useTabViewState<string | null>('ControlReleaseRefusalsPage.selectedId', null);
   // 处理之后重取停在当前这一页(游标不动)。
-  const { answer, pagination, retry } = useCatalogueCursor({}, listControlReleaseRefusals);
+  const { answer, pagination, retry } = useCatalogueCursor({}, listControlReleaseRefusals, 'listControlReleaseRefusals');
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState<RefusalHandlingNote | null>(null);
   const [pendingMark, setPendingMark] = useState<PendingMark | null>(null);

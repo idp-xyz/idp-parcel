@@ -1,5 +1,7 @@
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { RegistrationRefreshScope, MultiRegistrationPanel } from '../../components/registration';
 import { statementDecisionTargets } from './decisions';
 import { accountOptionsOf, receivableAccountsOf, statementPublicationTargetsWith, type ReceivableAccount } from './statement-publication';
@@ -163,14 +165,14 @@ function CustomerStatementsTable({
   onDisputedOnlyChange: (next: boolean) => void;
   onStatementPick: (statement: string) => void;
 }) {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
-  const [voidedHidden, setVoidedHidden] = useState(false);
+  const [search, setSearch] = useTabViewState('CustomerStatementsTable.search', '');
+  const [refine, setRefine] = useTabViewState('CustomerStatementsTable.refine', '');
+  const [voidedHidden, setVoidedHidden] = useTabViewState('CustomerStatementsTable.voidedHidden', false);
   const conditions = statementListConditions(disputedOnly, useSettledKeyword(search), voidedHidden);
-  const { answer, pagination, retry: retryStatements } = useCatalogueCursor(conditions, loadStatements);
+  const { answer, pagination, retry: retryStatements } = useCatalogueCursor(conditions, loadStatements, 'loadStatements');
   const [ownersKey, setOwnersKey] = useState(0);
   const [accountOwners, setAccountOwners] = useState<Map<string, string>>(() => new Map());
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useTabViewState<string | null>('CustomerStatementsTable.selected', null);
 
   useEffect(() => {
     let cancelled = false;
@@ -306,7 +308,7 @@ export function ReconciliationPage() {
   return (
     <RegistrationRefreshScope>
       <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-        <Tabs defaultValue="statements" className="flex-1 flex flex-col overflow-hidden gap-0">
+        <ViewTabs defaultValue="statements" className="flex-1 flex flex-col overflow-hidden gap-0">
           <TabsList className="px-4 shrink-0">
             <TabsTrigger value="statements">对账单</TabsTrigger>
             <TabsTrigger value="decisions">运营决定</TabsTrigger>
@@ -332,7 +334,7 @@ export function ReconciliationPage() {
               pickNonce={pickNonce}
             />
           </TabsContent>
-        </Tabs>
+        </ViewTabs>
       </div>
     </RegistrationRefreshScope>
   );

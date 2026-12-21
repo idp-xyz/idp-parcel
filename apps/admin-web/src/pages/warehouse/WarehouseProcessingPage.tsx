@@ -45,10 +45,10 @@ function ProcessingHome() {
     return () => window.removeEventListener('hashchange', sync);
   }, []);
   // 页签切走时那一张列表会卸载，筛选态放在这里，换回来还在。
-  const instructionFilters = useQueueFilters('PENDING');
-  const freezeFilters = useQueueFilters('FROZEN');
+  const instructionFilters = useQueueFilters('instructionFilters', 'PENDING');
+  const freezeFilters = useQueueFilters('freezeFilters', 'FROZEN');
   // 库内作业没有状态，这里的状态位不用，只用检索词、仓、种类与排序。
-  const jobFilters = useQueueFilters('ALL');
+  const jobFilters = useQueueFilters('jobFilters', 'ALL');
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">

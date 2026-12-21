@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { moduleInfoById } from '../../navigation';
@@ -277,10 +278,10 @@ function rowOf(family: NetworkCatalogFamily, record: NetworkVersionRecord): Row 
 }
 
 function NetworkCatalogTable({ onNewVersion, onRegister }: { onRegister: () => void; onNewVersion?: (family: NetworkCatalogFamily, values: GuidedFormValues) => void }) {
-  const [familyId, setFamilyId] = useState<NetworkCatalogFamily>('node');
+  const [familyId, setFamilyId] = useTabViewState<NetworkCatalogFamily>('NetworkCatalogTable.familyId', 'node');
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = networkCatalogConditions(familyId, { q: useSettledKeyword(keyword) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listNetworkCatalog);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listNetworkCatalog, 'listNetworkCatalog');
   const mayWrite = useMayWriteRegistry();
   const names = usePlaceNames();
   // 手上的答复认的是此刻这一问的条件签名(族在其中),答的一定是当前族,不会把上一族的行套进这一族的列。
@@ -381,7 +382,7 @@ function NetworkRegistrationTab({ seed }: { seed: NewVersionSeed | null }) {
  */
 export function NetworkCatalogPage() {
   const mayWrite = useMayWriteRegistry();
-  const [tab, setTab] = useState('catalog');
+  const [tab, setTab] = useTabViewState('NetworkCatalogPage.tab', 'catalog');
   const [seed, setSeed] = useState<NewVersionSeed | null>(null);
   const startNewVersion = (family: NetworkCatalogFamily, values: GuidedFormValues) => {
     setSeed((previous) => ({ family, values, serial: (previous?.serial ?? 0) + 1 }));

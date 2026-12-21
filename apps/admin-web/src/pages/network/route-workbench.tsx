@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
 import {
@@ -100,10 +101,10 @@ export function RouteWorkbench<Row>({
   onClearFilters,
   noun = '条',
 }: RouteWorkbenchProps<Row>) {
-  const [localSearch, setLocalSearch] = useState('');
-  const [status, setStatus] = useState('ALL');
-  const [sort, setSort] = useState<WorkbenchSort>(defaultSort ?? { key: '', dir: 1 });
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [localSearch, setLocalSearch] = useTabViewState(`route.${title}.localSearch`, '');
+  const [status, setStatus] = useTabViewState(`route.${title}.status`, 'ALL');
+  const [sort, setSort] = useTabViewState<WorkbenchSort>(`route.${title}.sort`, defaultSort ?? { key: '', dir: 1 });
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>(`route.${title}.selectedKey`, null);
 
   const search = externalSearch ?? { value: localSearch, onChange: setLocalSearch };
   const pushedDown = externalSearch?.pushedDown === true;

@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -104,10 +105,10 @@ export function ClaimsWorkbench({ names }: { names: PartyNames }) {
   const words = useClaimWords();
   const [recording, setRecording] = useState(false);
   const [search, setSearch] = useAddressKeyword();
-  const [refine, setRefine] = useState('');
+  const [refine, setRefine] = useTabViewState('ClaimsWorkbench.refine', '');
   const [stage, setStageState] = useState<ClaimStageFilter>(() => claimStageOf(window.location.hash));
-  const [sort, setSort] = useState<WorkbenchSort>(defaultClaimSort);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [sort, setSort] = useTabViewState<WorkbenchSort>('ClaimsWorkbench.sort', defaultClaimSort);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ClaimsWorkbench.selectedKey', null);
   useOwnAddressChange(() => setStageState(claimStageOf(window.location.hash)));
   const setStage = (next: ClaimStageFilter) => {
     setStageState(next);
@@ -116,7 +117,7 @@ export function ClaimsWorkbench({ names }: { names: PartyNames }) {
   };
 
   const conditions = claimItemConditions(useSettledKeyword(search), stage, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadClaims);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadClaims, 'loadClaims');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body?.items ?? [];
   const visible = rows.filter((row) => matchesSearch(refine, [names.account(row.customer), words.kind(row.kind)]));

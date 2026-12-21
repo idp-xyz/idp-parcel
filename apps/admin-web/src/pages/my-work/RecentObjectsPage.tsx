@@ -1,3 +1,5 @@
+import { usePersonalStorage } from '../../shell/view-scope';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { useWorkspaceTabPanel } from '@idpxyz/ui-workspace';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
@@ -47,13 +49,14 @@ const columns: ListColumn<RecentObject>[] = [
 ];
 
 export function RecentObjectsPage() {
-  const [list, setList] = useState<RecentObject[]>(() => listRecentObjects(window.localStorage));
+  const storage = usePersonalStorage();
+  const [list, setList] = useState<RecentObject[]>(() => listRecentObjects(storage));
   const activeTab = useWorkspaceTabPanel()?.isActiveTab ?? true;
   useEffect(() => {
-    if (activeTab) setList(listRecentObjects(window.localStorage));
+    if (activeTab) setList(listRecentObjects(storage));
   }, [activeTab]);
-  const [keyword, setKeyword] = useState('');
-  const [moduleId, setModuleId] = useState<string | null>(null);
+  const [keyword, setKeyword] = useTabViewState('RecentObjectsPage.keyword', '');
+  const [moduleId, setModuleId] = useTabViewState<string | null>('RecentObjectsPage.moduleId', null);
   const [confirmingClear, setConfirmingClear] = useState(false);
 
   const rows = filterRecentObjects(list, { keyword, moduleId });
@@ -61,7 +64,7 @@ export function RecentObjectsPage() {
     window.location.hash = recentObjectHash(row);
   };
   const clear = () => {
-    clearRecentObjects(window.localStorage);
+    clearRecentObjects(storage);
     setList([]);
     setModuleId(null);
     setConfirmingClear(false);

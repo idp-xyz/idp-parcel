@@ -8,6 +8,10 @@ import { useCurrentTabId } from './current-tab';
 
 const unsavedCountByTab = new Map<string, number>();
 
+export function tabsWithUnsavedInput(): string[] {
+  return [...unsavedCountByTab.keys()];
+}
+
 /** 这张标签上此刻有没有没提交的输入。 */
 export function tabHasUnsavedInput(tabId: string): boolean {
   return (unsavedCountByTab.get(tabId) ?? 0) > 0;

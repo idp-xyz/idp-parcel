@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useOwnAddressChange } from '../../templates/use-own-address-change';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
@@ -402,8 +403,8 @@ function outcomeBody<Body>(answer: ApiResult<Body> | null): Body | null {
 }
 
 /** 一签的检索词下推成 `q`，停稳之后才发；换词即换了条件签名，回第一页。 */
-function useKeywordConditions(): { search: string; setSearch: (value: string) => void; conditions: CatalogueConditions } {
-  const [search, setSearch] = useState('');
+function useKeywordConditions(table: string): { search: string; setSearch: (value: string) => void; conditions: CatalogueConditions } {
+  const [search, setSearch] = useTabViewState(`${table}.search`, '');
   return { search, setSearch, conditions: { q: useSettledKeyword(search) } };
 }
 
@@ -439,7 +440,7 @@ interface RecordTableProps {
 const DecisionPick = createContext<(row: RegisterRow) => void>(() => {});
 
 function RecordTable(props: RecordTableProps) {
-  const [refine, setRefine] = useState('');
+  const [refine, setRefine] = useTabViewState(`${props.title}.refine`, '');
   const pick = useContext(DecisionPick);
   return (
     <ListPageTemplate<RegisterRow>
@@ -466,8 +467,8 @@ function RecordTable(props: RecordTableProps) {
 }
 
 function CustomsCasesTable() {
-  const { search, setSearch, conditions } = useKeywordConditions();
-  const cases = useCatalogueCursor(conditions, listCustomsCases);
+  const { search, setSearch, conditions } = useKeywordConditions('CustomsCasesTable');
+  const cases = useCatalogueCursor(conditions, listCustomsCases, 'CustomsCasesTable');
   const submissions = useEveryPageAnswer(allSubmissions);
   const results = useEveryPageAnswer(allResults);
   const answer = combined(cases.answer, submissions.answer, results.answer);
@@ -545,7 +546,7 @@ const loadPendingCaseParcels = () => listPendingCaseParcels();
 
 // 读口没有检索参数（不翻页、一次一页），检索框只筛这一页，所以不另摆只筛本页的小框。
 function PendingCaseParcelsTable({ onEstablish }: { onEstablish: (row: RegisterRow) => void }) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('PendingCaseParcelsTable.search', '');
   const pick = useContext(DecisionPick);
   const { answer, retry } = useEveryPageAnswer(loadPendingCaseParcels);
   const body = outcomeBody(answer);
@@ -593,8 +594,8 @@ function useManualCustomsFees(cases: readonly CustomsCaseBody[]): ReadonlyMap<st
 }
 
 function DeclarationUnitsTable({ agreements }: { agreements: readonly BrokerAgreementChoice[] | null }) {
-  const { search, setSearch, conditions } = useKeywordConditions();
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomsCases);
+  const { search, setSearch, conditions } = useKeywordConditions('DeclarationUnitsTable');
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCustomsCases, 'DeclarationUnitsTable');
   const cases = outcomeBody(answer)?.cases ?? [];
   const rows = unitRows(cases);
   const onPage = new Map(cases.flatMap((record) => record.units.map((unit) => [`unit:${unit.unit}`, { record, unit }] as const)));
@@ -656,8 +657,8 @@ function DeclarationUnitsTable({ agreements }: { agreements: readonly BrokerAgre
 }
 
 function DeclarationSnapshotsTable() {
-  const { search, setSearch, conditions } = useKeywordConditions();
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSubmissionVersions);
+  const { search, setSearch, conditions } = useKeywordConditions('DeclarationSnapshotsTable');
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSubmissionVersions, 'DeclarationSnapshotsTable');
   const submissions = outcomeBody(answer)?.submissions ?? [];
   return (
     <RecordTable
@@ -681,8 +682,8 @@ function DeclarationSnapshotsTable() {
 }
 
 function SubmissionVersionsTable() {
-  const { search, setSearch, conditions } = useKeywordConditions();
-  const submissionsCursor = useCatalogueCursor(conditions, listSubmissionVersions);
+  const { search, setSearch, conditions } = useKeywordConditions('SubmissionVersionsTable');
+  const submissionsCursor = useCatalogueCursor(conditions, listSubmissionVersions, 'SubmissionVersionsTable');
   const resultsAnswer = useEveryPageAnswer(allResults);
   const submissions: SubmissionVersionBody[] = outcomeBody(submissionsCursor.answer)?.submissions ?? [];
   const results: ExternalResultBody[] = outcomeBody(resultsAnswer.answer) ?? [];
@@ -712,8 +713,8 @@ function SubmissionVersionsTable() {
 }
 
 function ExternalResultsTable() {
-  const { search, setSearch, conditions } = useKeywordConditions();
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExternalResults);
+  const { search, setSearch, conditions } = useKeywordConditions('ExternalResultsTable');
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExternalResults, 'listExternalResults');
   const results = outcomeBody(answer)?.results ?? [];
   return (
     <RecordTable
@@ -756,8 +757,8 @@ const manifestColumns = recordColumns(
 );
 
 function ManifestReferencesTable() {
-  const { search, setSearch, conditions } = useKeywordConditions();
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExternalManifestReferences);
+  const { search, setSearch, conditions } = useKeywordConditions('ManifestReferencesTable');
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listExternalManifestReferences, 'listExternalManifestReferences');
   const manifests = outcomeBody(answer)?.manifests ?? [];
   return (
     <RecordTable
@@ -836,8 +837,8 @@ const judgementKeywordHint = `搜${parcelNumberName}、网点编码、判断标�
 const judgementPageOnly = '网点名称、动作、结论';
 
 function UnadmittedObjectsList() {
-  const { search, setSearch, conditions } = useKeywordConditions();
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listUnadmittedObjects);
+  const { search, setSearch, conditions } = useKeywordConditions('UnadmittedObjectsList');
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listUnadmittedObjects, 'listUnadmittedObjects');
   const body = outcomeBody(answer);
   const judgements = body?.judgements ?? [];
   // 网点一格按此刻生效那一版显名称，原编码进技术详情（record-rows 的 judgementRows 收查名）。
@@ -864,9 +865,9 @@ function UnadmittedObjectsList() {
 }
 
 function JudgementsList({ object }: { object: string }) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('JudgementsList.search', '');
   const conditions: CatalogueConditions = { q: useSettledKeyword(search), filters: { object: object === '' ? [] : [object] } };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listAdmissionJudgements);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listAdmissionJudgements, 'listAdmissionJudgements');
   const judgements = outcomeBody(answer)?.judgements ?? [];
   const places = usePlaceNames();
   const blocked = judgements.filter((judgement) => judgement.answer === 'BLOCKED').length;
@@ -975,7 +976,7 @@ const allAuthorities = () =>
 // 各的页又对不上同一批批次。检索因此在并好的全部批次上做，不下推——下推到两册各筛一遍，一个批次只在一册里命中时另一栏同样会被报成
 // 「未登记」。两册各放的 effective 一维同理不下推，本表也不设按现况的筛选：两道准备各自失效，按一册的现况筛，另一册的那一栏就缺了。
 function SubmissionPreconditionsTable() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('SubmissionPreconditionsTable.search', '');
   const readiness = useEveryPageAnswer(allReadiness);
   const authority = useEveryPageAnswer(allAuthorities);
   const answer = combined(readiness.answer, authority.answer);
@@ -1099,11 +1100,11 @@ const loadClosureObligations = (conditions: RegistryConditions<'closure-obligati
 // 清关单读口没答只让号那一格降级（显案件标识并注明读不到），不拖垮这一签——核对事项本身照样读得到。检索下推成 `q`，读口只覆盖
 // 案件标识；清关单号是另一本册上的格，与事项、处理情况一起留给只筛本页的小框。
 function ClosureObligationsTable() {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('ClosureObligationsTable.search', '');
+  const [refine, setRefine] = useTabViewState('ClosureObligationsTable.refine', '');
   const [reloadKey, setReloadKey] = useState(0);
   const conditions = registryConditions('closure-obligation', { q: useSettledKeyword(search) });
-  const cursor = useCatalogueCursor(conditions, loadClosureObligations);
+  const cursor = useCatalogueCursor(conditions, loadClosureObligations, 'loadClosureObligations');
   const catalogues = outcomeBody(cursor.answer)?.catalogues ?? [];
   const cases = useCasesOnPage([...new Set(catalogues.map((catalogue) => catalogue.case))].sort(), reloadKey);
   // 号还在途时整签照加载中：先画出来再换号，号那一格会从内部标识跳成单据号。
@@ -1169,9 +1170,9 @@ const credentialColumns: ListColumn<RegisterRow>[] = [
 ];
 
 function CredentialsTable() {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useTabViewState('CredentialsTable.search', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCredentials);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCredentials, 'listCredentials');
   const credentials = outcomeBody(answer)?.credentials ?? [];
   const rows = credentialRows(credentials);
 

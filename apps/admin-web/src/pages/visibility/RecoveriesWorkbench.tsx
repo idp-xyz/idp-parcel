@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
 import { Button } from '@idpxyz/ui-primitives';
@@ -107,10 +108,10 @@ export function RecoveriesWorkbench({ names }: { names: PartyNames }) {
   const entityName = (id: string) => (entities?.kind === 'outcome' ? entities.body.entities.find((entity) => entity.legalEntityId === id)?.partyName : undefined) ?? id;
   const [opening, setOpening] = useState(false);
   const [search, setSearch] = useAddressKeyword();
-  const [refine, setRefine] = useState('');
+  const [refine, setRefine] = useTabViewState('RecoveriesWorkbench.refine', '');
   const [stage, setStageState] = useState<RecoveryStageFilter>(() => recoveryStageOf(window.location.hash) ?? everyRecoveryStage);
-  const [sort, setSort] = useState<WorkbenchSort>(defaultRecoverySort);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [sort, setSort] = useTabViewState<WorkbenchSort>('RecoveriesWorkbench.sort', defaultRecoverySort);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('RecoveriesWorkbench.selectedKey', null);
   useOwnAddressChange(() => setStageState((current) => recoveryStageOf(window.location.hash) ?? current));
   const setStage = (next: RecoveryStageFilter) => {
     setStageState(next);
@@ -119,7 +120,7 @@ export function RecoveriesWorkbench({ names }: { names: PartyNames }) {
   };
 
   const conditions = recoveryMatterConditions(useSettledKeyword(search), stage, sort);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRecoveries);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, loadRecoveries, 'loadRecoveries');
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body?.matters ?? [];
   const visible = rows.filter((row) => matchesSearch(refine, [names.party(row.counterparty), words.kind(row.kind)]));

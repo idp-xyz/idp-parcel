@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAnswer, useRetryWhenChanged } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
@@ -174,12 +175,12 @@ function SupplierAgreementWorkbench({
   // 检索词在地址里（`?q=`）：别处的引用链接带着它过来，筛到那一条；刷新与换标签回来也还在。
   const [search, setSearch] = useAddressKeyword();
   const directory = useCommercialNameDirectory();
-  const [statusFilter, setStatusFilter] = useState<VersionStatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useTabViewState<VersionStatusFilter>('SupplierAgreementWorkbench.statusFilter', 'all');
   // 没有登记册配置写授予的操作者不摆发新版本与收尾（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
   const conditions = versionListConditions(useSettledKeyword(search), statusFilter);
   const narrowed = catalogueConditionsNarrow(conditions);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSupplierAgreements);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSupplierAgreements, 'listSupplierAgreements');
   // 这一页可能带着条件、也只是一页，缺同一协议被筛掉或落在页外的版本：右栏的历史与「收尾…」再并进不带条件的那一页（取数层
   // 缓存，发布表单与收尾对话框读的是同一份）。写口答到后那一页随参与方整域作废自己重取，游标这一页由写后的 retry 重取。
   const unfiltered = useRegisterList(listSupplierAgreements);
@@ -187,7 +188,7 @@ function SupplierAgreementWorkbench({
   // 右栏里的「收尾…」：记下是哪一版，对话框据此重读册面（票 party-commercial-uiux/16）。
   const [closing, setClosing] = useState<ClosureTarget | null>(null);
   // 右栏里的那一行：行键，与详情抽屉时代同一个键（票 party-commercial-uiux/21）。
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('SupplierAgreementWorkbench.selectedKey', null);
 
   const closedCards = useClosedPriceCards();
   const rows = answer?.kind === 'outcome' ? supplierAgreementRowsOf(answer.body, closedCards) : [];

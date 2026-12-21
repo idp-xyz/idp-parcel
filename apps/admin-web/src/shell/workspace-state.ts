@@ -184,7 +184,7 @@ export function returnNeedsFreshMount(
 /**
  * 标签 id → 离开它时地址栏里的完整 hash（含第三段与查询串，如检索词的 `?q=`）。回到一张标签时落回这里而不是只写前两段的
  * 首址：检索词这类只活在地址里的页内状态，否则在点标签、关标签落邻居、详情「返回列表」三条回程上都会被剥掉。
- * 只在会话内，不进 localStorage：刷新后活动标签的地址本就在地址栏里，非活动标签回到首址。
+ * 完整地址只在内存中。刷新后活动标签从地址栏取址，非活动标签由工作区恢复允许保留的查询参数。
  */
 export type TabAddressBook = ReadonlyMap<string, string>;
 

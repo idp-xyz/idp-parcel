@@ -1,5 +1,7 @@
+import { ViewTabs } from '../../templates/ViewTabs';
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
+import { TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, type ListColumn } from '../../templates';
 import { moduleInfoById } from '../../navigation';
 import { MultiRegistrationPanel, RegistrationRefreshScope, useRegistrationSignal } from '../../components/registration';
@@ -167,7 +169,7 @@ function SettlementApplicationTabs() {
   const choosable = mergedFacts(recent, facts, picked);
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-idpxyz-editor">
-      <Tabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0">
+      <ViewTabs defaultValue="facts" className="flex-1 flex flex-col overflow-hidden gap-0">
         <TabsList className="px-4 shrink-0">
           <TabsTrigger value="facts">收付款</TabsTrigger>
           {mayRegister ? <TabsTrigger value="register">登记收付款</TabsTrigger> : null}
@@ -206,7 +208,7 @@ function SettlementApplicationTabs() {
             />
           </TabsContent>
         ) : null}
-      </Tabs>
+      </ViewTabs>
     </div>
   );
 }
@@ -316,10 +318,10 @@ function ExternalFundsFactsTable({
   onFacts: (facts: ExternalFundsFactRecord[]) => void;
   onPick: (row: ExternalFundsFactRecord) => void;
 }) {
-  const [search, setSearch] = useState('');
-  const [refine, setRefine] = useState('');
+  const [search, setSearch] = useTabViewState('ExternalFundsFactsTable.search', '');
+  const [refine, setRefine] = useTabViewState('ExternalFundsFactsTable.refine', '');
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSettlementFundsApplications);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listSettlementFundsApplications, 'listSettlementFundsApplications');
   const facts = answer?.kind === 'outcome' ? answer.body.facts : [];
   const visibleFacts = facts.filter((row) => matchesSearch(refine, [row.currency, mappedTo(row.mappings)]));
   const unapplied = facts.filter((row) => row.unappliedAmount !== '0').length;

@@ -1,3 +1,4 @@
+import { useTabScroll } from '../../templates/workspace-view-state';
 import { Button } from '@idpxyz/ui-primitives';
 import { X } from 'lucide-react';
 import { TechnicalDetails } from '../../components/TechnicalDetails';
@@ -57,6 +58,7 @@ export function UnitDetail({
   close: () => void;
 }) {
   const aliases = rows.filter((row) => row.code !== unit.code && unitFamily(row.code) === unitFamily(unit.code));
+  const scroll = useTabScroll(`unit.${unit.code}`, true);
   return (
     <div
       className="flex h-full min-w-0 flex-col bg-idpxyz-bg type-body text-idpxyz-text"
@@ -80,7 +82,7 @@ export function UnitDetail({
           <X size={16} />
         </Button>
       </header>
-      <div className="min-h-0 flex-1 space-y-4 overflow-auto px-5 py-4">
+      <div {...scroll} className="min-h-0 flex-1 space-y-4 overflow-auto px-5 py-4">
         <div className="space-y-1">
           <p className="font-medium tabular-nums text-idpxyz-textBright">
             {unit.code === unit.baseUnit ? unitCategoryLabel(unit.category) : ''}

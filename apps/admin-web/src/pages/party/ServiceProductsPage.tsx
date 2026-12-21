@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { Button, ConfirmDialog } from '@idpxyz/ui-primitives';
 import { useAnswer, useRetryWhenChanged } from '../../query/answers';
@@ -276,13 +277,13 @@ function ServiceProductVersionsWorkbench({
   onRegisterForm: (record: ServiceProductRecord, predecessor: PredecessorForm | null) => void;
 }) {
   // 检索词在地址里（`?q=`）：别处的引用链接带着它过来，筛到那一条；刷新与换标签回来也还在。
-  const [statusFilter, setStatusFilter] = useState<VersionStatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useTabViewState<VersionStatusFilter>('ServiceProductVersionsWorkbench.statusFilter', 'all');
   const [search, setSearch] = useAddressKeyword();
   // 没有登记册配置写授予的操作者不摆发新版本与收尾（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
   const conditions = versionListConditions(useSettledKeyword(search), statusFilter);
   const narrowed = catalogueConditionsNarrow(conditions);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listServiceProducts);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listServiceProducts, 'listServiceProducts');
   // 这一页可能带着条件、也只是一页，缺同一产品被筛掉或落在页外的版本：右栏的历史与「收尾…」再并进不带条件的那一页（取数层
   // 缓存，发布表单与收尾对话框读的是同一份）。写口答到后那一页随参与方整域作废自己重取，游标这一页不在取数层里，由写后的
   // retry 重取。
@@ -291,7 +292,7 @@ function ServiceProductVersionsWorkbench({
   // 右栏里的「收尾…」：记下是哪一版，对话框据此重读册面（票 party-commercial-uiux/16）。
   const [closing, setClosing] = useState<ClosureTarget | null>(null);
   // 右栏里的那一行（票 commercial-registers-edit-containers/01）：行键，与详情抽屉时代同一个键。
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>('ServiceProductVersionsWorkbench.selectedKey', null);
 
   const products = answer?.kind === 'outcome' ? answer.body.products : [];
   const unfilteredBody = unfiltered.answer?.kind === 'outcome' ? unfiltered.answer.body : null;

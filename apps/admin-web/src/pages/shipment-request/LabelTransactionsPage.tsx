@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useTabViewState } from '../../templates/workspace-view-state';
+import { useEffect } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@idpxyz/ui-primitives';
 import { ListPageTemplate, useAddressKeyword, type ListColumn } from '../../templates';
 import { RegistrationRefreshScope, EntryGuarded, MultiRegistrationPanel } from '../../components/registration';
@@ -169,7 +170,7 @@ export function LabelTransactionsPage() {
   // 运单详情的「出面单」送来表单链接时切到经办签；之后人点哪一签就是哪一签。
   const entry = useEntryLink();
   const linksEntry = entry.link !== null && labelTransactionEntryTargets.some((target) => target.id === entry.link?.targetId);
-  const [tab, setTab] = useState(linksEntry ? 'entry' : 'review');
+  const [tab, setTab] = useTabViewState('LabelTransactionsPage.tab', linksEntry ? 'entry' : 'review');
   useEffect(() => {
     if (entry.nonce > 0 && linksEntry) setTab('entry');
   }, [entry.nonce]);
@@ -218,7 +219,7 @@ export function LabelTransactionsPage() {
 function LabelTransactionsReview() {
   const [keyword, setKeyword] = useAddressKeyword();
   const conditions = { q: useSettledKeyword(keyword) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listLabelTransactions);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listLabelTransactions, 'listLabelTransactions');
 
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const rows = body?.rows ?? [];

@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { CircleHelp, ClipboardList, X } from 'lucide-react';
@@ -53,13 +54,13 @@ export function CurrencyWorkspace({ currency, onCountry }: { currency: string; o
   const countryScope = useScheduledEnablement('COUNTRY');
   const names = useOperatorNames();
   const mayWrite = useMayConfigureEnablement();
-  const [key, select] = useState<string | null>(currency || null);
+  const [key, select] = useTabViewState<string | null>(`currencies.${currency}.key`, currency || null);
   const associations = useCatalogue(listCurrencyUsage, key);
-  const [search, setSearch] = useState(currency);
-  const [more, setMore] = useState(false);
-  const [scale, setScale] = useState('ALL');
-  const [usage, setUsage] = useState<UsageFilter>('ALL');
-  const [status, setStatus] = useState<StatusFilter>('ALL');
+  const [search, setSearch] = useTabViewState(`currencies.${currency}.search`, currency);
+  const [more, setMore] = useTabViewState(`currencies.${currency}.more`, false);
+  const [scale, setScale] = useTabViewState(`currencies.${currency}.scale`, 'ALL');
+  const [usage, setUsage] = useTabViewState<UsageFilter>(`currencies.${currency}.usage`, 'ALL');
+  const [status, setStatus] = useTabViewState<StatusFilter>(`currencies.${currency}.status`, 'ALL');
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<'help' | 'selection' | null>(null);
   const [plan, setPlan] = useState<ChangePlan | null>(null);

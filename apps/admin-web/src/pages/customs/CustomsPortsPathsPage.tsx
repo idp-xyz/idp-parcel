@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button, Tabs, TabsList, TabsTrigger, TabsContent } from '@idpxyz/ui-primitives';
 import type { WorkbenchColumn } from '../../templates';
@@ -289,11 +290,11 @@ function CatalogueSection({
 }) {
   const names = usePlaceNames();
   const registry = registryOf[view];
-  const [keyword, setKeyword] = useState('');
-  const [status, setStatus] = useState(allStatuses);
-  const [refine, setRefine] = useState('');
+  const [keyword, setKeyword] = useTabViewState(`CatalogueSection.${view}.keyword`, '');
+  const [status, setStatus] = useTabViewState(`CatalogueSection.${view}.status`, allStatuses);
+  const [refine, setRefine] = useTabViewState(`CatalogueSection.${view}.refine`, '');
   const conditions = registryConditions(registry, { q: useSettledKeyword(keyword) });
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPortsPaths);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listPortsPaths, `listPortsPaths.${view}`);
   const body = answer?.kind === 'outcome' ? answer.body : null;
   const pageRows: CatalogueRow[] =
     body === null
@@ -361,7 +362,7 @@ function CatalogueSection({
 }
 
 function PortsPathsWorkbench({ onNewVersion }: { onNewVersion?: (kind: PortsPathsRegistry, values: GuidedFormValues) => void }) {
-  const [view, setView] = useState<View>('ports');
+  const [view, setView] = useTabViewState<View>('PortsPathsWorkbench.view', 'ports');
   const sections = <SectionTabs sections={views} active={view} onChange={setView} />;
   if (view !== 'regions') return <CatalogueSection key={view} view={view} sections={sections} onNewVersion={onNewVersion} />;
   // 区域维未建模：说「还不能在这里查看」，与「没有记录」「接入渠道未配置」都分开；不发请求。
@@ -444,7 +445,7 @@ function PortsPathsRegistration({ seed }: { seed: NewVersionSeed | null }) {
 export function CustomsPortsPathsPage() {
   // 写入口按授予收起（ADR-0315）：明确没有登记册写授予时不摆登记签。
   const mayWrite = useMayWriteRegistry();
-  const [tab, setTab] = useState('catalog');
+  const [tab, setTab] = useTabViewState('CustomsPortsPathsPage.tab', 'catalog');
   const [seed, setSeed] = useState<NewVersionSeed | null>(null);
   const startNewVersion = (kind: PortsPathsRegistry, values: GuidedFormValues) => {
     setSeed((previous) => ({ kind, values, serial: (previous?.serial ?? 0) + 1 }));

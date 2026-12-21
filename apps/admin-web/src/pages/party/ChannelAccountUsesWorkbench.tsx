@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState } from 'react';
 import { Button, Input } from '@idpxyz/ui-primitives';
 import { useAnswer } from '../../query/answers';
@@ -181,11 +182,11 @@ function AmendDialog({ use, channelName, onClose }: { use: ChannelAccountUseReco
  */
 export function ChannelAccountUsesWorkbench({ mayWrite, onOpenRegister }: { mayWrite: boolean; onOpenRegister: () => void }) {
   const [search, setSearch] = useAddressKeyword();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [revisionNo, setRevisionNo] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useTabViewState<string | null>('ChannelAccountUsesWorkbench.selectedId', null);
+  const [revisionNo, setRevisionNo] = useTabViewState<number | null>('ChannelAccountUsesWorkbench.revisionNo', null);
   const [acting, setActing] = useState<{ action: 'amend' | 'revoke'; use: ChannelAccountUseRecord } | null>(null);
   const conditions = { q: useSettledKeyword(search) };
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listChannelAccountUses);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listChannelAccountUses, 'listChannelAccountUses');
   const uses = answer?.kind === 'outcome' ? answer.body.channelAccountUses : [];
   const directory = useCommercialNameDirectory();
   const { registers, settled } = useChannelRegisters();

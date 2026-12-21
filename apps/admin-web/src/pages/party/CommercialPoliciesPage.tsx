@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useAnswer, useRetryWhenChanged } from '../../query/answers';
 import { partyAnswersDomain } from './party-writes';
@@ -130,20 +131,20 @@ function PolicyRegisters({
 }) {
   // 检索词在地址里（`?q=`）：合同上的规则包、控制策略链接带着它过来，筛到那一条。换册时由页面清掉（见 usePoliciesPlace）。
   const [search, setSearch] = useAddressKeyword();
-  const [statusFilter, setStatusFilter] = useState<VersionStatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useTabViewState<VersionStatusFilter>(`PolicyRegisters.${kind}.statusFilter`, 'all');
   // 没有登记册配置写授予的操作者不摆发新版本与收尾（ADR-0315）；摆不摆只是呈现，写口照旧在服务端判授予。
   const mayWrite = useMayWriteRegistry();
   // 点行上的「收尾…」：记下是哪一版，抽屉据此重读册面（票 party-commercial-uiux/16）。
   const [closing, setClosing] = useState<ClosureTarget | null>(null);
   // 点行打开的版本详情：记行键（票 party-commercial-uiux/21）。
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useTabViewState<string | null>(`PolicyRegisters.${kind}.selectedKey`, null);
   // 读口已迁到 ADR-0144（票 catalogue-read-pagination-rollout/11）：册名是选择器，检索词停稳后下推，「在用 / 其余」只在带状态的
   // 册下推成 status 维（policy-rows.ts 的 policyKindHasVersionStatus），按对象号翻页（同文件的 policyListConditions）；换册、
   // 换条件都回第一页。各册检索覆盖哪几格以读口为准。
   const withStatus = policyKindHasVersionStatus(kind);
   const conditions = commercialPolicyConditions(kind, policyListConditions(kind, useSettledKeyword(search), statusFilter));
   const narrowed = catalogueConditionsNarrow(conditions);
-  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCommercialPolicyPage);
+  const { answer, pagination, retry } = useCatalogueCursor(conditions, listCommercialPolicyPage, 'listCommercialPolicyPage');
   // 这一页可能带着条件、也只是一页，缺同一对象被筛掉或落在页外的版本：右栏的历史与「收尾…」再并进这本册不带条件的那一页（每册
   // 一个读函数，换册就是另一份缓存）。写口答到后那一页随参与方整域作废自己重取，游标这一页由写后的 retry 重取。
   const unfiltered = useRegisterList(commercialPolicyLoaders[kind]);

@@ -1,3 +1,4 @@
+import { useTabViewState } from '../../templates/workspace-view-state';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@idpxyz/ui-primitives';
 import { CircleHelp, ClipboardList, X } from 'lucide-react';
@@ -43,12 +44,12 @@ export function CountryWorkspace({
   const scope = useScheduledEnablement('COUNTRY');
   const names = useOperatorNames();
   const mayWrite = useMayConfigureEnablement();
-  const [key, select] = useState<string | null>(country || null);
-  const [search, setSearch] = useState(country);
-  const [more, setMore] = useState(false);
-  const [region, setRegion] = useState('ALL');
-  const [group, setGroup] = useState('ALL');
-  const [status, setStatus] = useState<Filter>('ALL');
+  const [key, select] = useTabViewState<string | null>(`countries.${country}.key`, country || null);
+  const [search, setSearch] = useTabViewState(`countries.${country}.search`, country);
+  const [more, setMore] = useTabViewState(`countries.${country}.more`, false);
+  const [region, setRegion] = useTabViewState(`countries.${country}.region`, 'ALL');
+  const [group, setGroup] = useTabViewState(`countries.${country}.group`, 'ALL');
+  const [status, setStatus] = useTabViewState<Filter>(`countries.${country}.status`, 'ALL');
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<'help' | 'selection' | null>(null);
   const [plan, setPlan] = useState<ChangePlan | null>(null);
